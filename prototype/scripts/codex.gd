@@ -9,6 +9,7 @@ extends RefCounted
 const Enemy := preload("res://scripts/enemy.gd")
 const Leech := preload("res://scripts/leech.gd")
 const Boss := preload("res://scripts/boss.gd")
+const Nest := preload("res://scripts/nest.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -94,9 +95,10 @@ static func bestiary() -> Array:
 		"tip_values": {"seconds": ceili(NoiseMgr.LURE_LOCK)}})
 	out.append({"title": "NEST", "tag": "Mission objective", "accent": Color(1.0, 0.5, 0.2), "beast": "nest", "group": "SPECIAL",
 		"portrait": _portrait_of("nest", {"type": "sprite", "sheet": "nest", "anim": "pulse"}),
-		"stats": [["HP", "60"], ["Noise when destroyed", "+8"]],
+		"stats": [["HP", str(int(Nest.MAX_HP))], ["Noise when destroyed", "+%d" % int(Nest.N_DESTROY)]],
 		"text": "The Vein's limbs. As long as one lives, the mother sleeps and cannot be hurt. A nest does not attack and bots will not shoot it; destroying one is the squad's decision. It is loud, and it bursts with acid.",
-		"tip": "Clear the area first, destroy nests one at a time and let the noise settle between them. When a nest swells, jump back: the acid burns within 2 m. Fire eats a nest fast, but scorches everyone next to it."})
+		"tip": "Clear the area first, destroy nests one at a time and let the noise settle between them. When a nest swells, jump back: the acid burns within {acid} m. Fire eats a nest fast, but scorches everyone next to it.",
+		"tip_values": {"acid": roundi(Nest.SCORCH_R / PX_PER_M)}})
 	out.append({"title": "THE VEIN", "tag": "Boss — Mother of Nests", "accent": Color(0.85, 0.28, 0.22), "beast": "vein", "group": "BOSSES",
 		"portrait": _portrait_of("vein", {"type": "sprite", "sheet": "vein", "anim": "idle"} if Sprites.has("vein") else {"type": "vein"}),
 		"stats": [["HP", _t("%d (+%d per extra player)") % [int(Boss.BASE_HP), int(Boss.HP_PER_EXTRA_HUMAN)]],

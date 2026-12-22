@@ -2100,12 +2100,18 @@ func _nest_pulse() -> void:
 	var dets: Array[float] = []
 	var pulse: Array[float] = []
 	for k in 4:
-		n.pose(1.0 / 60.0, "pulse", k % 2 == 1, Color.WHITE, 0.0, 6, true)
+		n.pose(0.3, "pulse", k % 2 == 1, Color.WHITE, 0.0, 6, true)
 		dets.append(n.global_transform.basis.determinant())
 		pulse.append(float((n.get("_mats")[0] as ShaderMaterial).get_shader_parameter("pulse")))
-		OS.delay_msec(120)
 	check("nest: never mirrored " + str(dets), dets.all(func(v: float) -> bool: return v > 0.0))
 	check("nest: pulses on its own clock " + str(pulse), absf(pulse[0] - pulse[1]) + absf(pulse[1] - pulse[2]) + absf(pulse[2] - pulse[3]) > 0.1)
+	# w grze fazę podaje `nest.gd`, a „Reduce Effects” zatrzymuje ruch
+	var told: Array[float] = []
+	for calm: bool in [false, true]:
+		n.motion_context({"kind": "nest", "beat": 0.25, "calm": calm})
+		n.pose(1.0 / 60.0, "pulse", false, Color.WHITE, 0.0, 6, true)
+		told.append(float((n.get("_mats")[0] as ShaderMaterial).get_shader_parameter("pulse")))
+	check("nest: phase from the game, still with Reduce Effects " + str(told), is_equal_approx(told[0], 1.0) and is_zero_approx(told[1]))
 	n.free()
 
 ## D1–D7. Nie wystarczy poprawny pierwszy krok i brak penetracji skóry.

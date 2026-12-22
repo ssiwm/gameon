@@ -180,7 +180,11 @@ func _nests() -> void:
 		return
 	check("gniazdo w hali stoi przed Żyłą (z %.2f m), pozostałe na pasie wrogów" % float(view.nest_z(nest, bosses)),
 		float(view.nest_z(nest, bosses)) > float(view.ENEMY_Z) + 0.8 and others)
-	check("gniazdo: puls dźwięku i modelu na jednym zegarze", is_equal_approx(float(nest.PULSE_RATE), float(model.NEST_RATE)))
+	var clock := float(nest._pulse_t)
+	nest._process(0.5)
+	check("gniazdo: puls z zegara gry (%.2f s) i ta sama faza w widoku, bez symulacji to samo tempo" % (float(nest._pulse_t) - clock), is_equal_approx(float(nest._pulse_t) - clock, 0.5)
+		and is_equal_approx(float(nest.view_info()["beat"]), float(nest._beat_phase())) and is_equal_approx(float(nest.PULSE_RATE), float(model.NEST_RATE)))
+	check("gniazdo: poświata bez cienia własnej bryły i w pasie gniazda", bool(nest._glow.no_shadow) and nest._glow.has_meta("nest"))
 
 	var was := player.global_position
 	var listener: Vector2 = Audio._listener_pos
@@ -208,16 +212,28 @@ func _nests() -> void:
 	nest._process(0.016)
 	check("gniazdo: jedno uderzenie na okres poświaty", _voice("nest_pulse") == null)
 
-	# trafienie: serwer z `take_bullet`, klient z ubytku HP; płonięcie i strumień ognia nie trzaskają skorupą
+	# trafienie: słaba śrucina trzaska skorupą, strumień ognia nie; klient wie to z licznika trafień, bo duży ubytek HP bywa z samego płonięcia
 	var hits: Array[bool] = []
-	for step: Array in [["srv", 8.0], ["srv", 3.0], ["cli", 6.0], ["cli", nest.BURN_DPS * 0.5]]:
+	nest._synced = true
+	for step: Array in [["bullet", 2.5], ["fire", 6.0], ["cli", 2.5, 1], ["cli", 6.0, 0]]:
 		_hush("nest_hit")
-		if step[0] == "srv":
-			nest.take_bullet(nest.global_position + Vector2(-10, 0), step[1])
+		if step[0] == "cli":
+			nest._sync(nest.hp - float(step[1]), true, nest._hits + int(step[2]), 0.0)
 		else:
-			nest._sync(nest.hp - float(step[1]), true)
+			nest.take_hit({"amount": step[1], "pos": nest.global_position, "type": step[0]})
 		hits.append(_voice("nest_hit") != null)
-	check("gniazdo: trafienie słychać u serwera i klienta, płonięcia nie %s" % str(hits), hits == [true, false, true, false])
+	check("gniazdo: trafienie słychać u serwera i klienta, ognia nie %s" % str(hits), hits == [true, false, true, false])
+	nest.reset_enemy()
+
+	# dołączenie w trakcie misji: pierwszy stan (ranne, zniszczone) bez spóźnionego trafienia i pęknięcia, a widok nie odgrywa śmierci
+	var late := []
+	for state: Array in [[30.0, true], [0.0, false]]:
+		for fam in ["nest_hit", "nest_swell"]:
+			_hush(fam)
+		nest._synced = false
+		nest._sync(state[0], state[1], 7, 1.0)
+		late.append_array([_voice("nest_hit") == null and _voice("nest_swell") == null, bool(nest.view_info()["gone"]), is_equal_approx(float(nest._pulse_t), 1.0)])
+	check("gniazdo: dołączający widzi stan bez spóźnionych efektów %s" % str(late), late == [true, false, true, true, true, true])
 	nest.reset_enemy()
 
 	# pęknięcie (sam obraz i dźwięk, bez zniszczenia): napięcie od razu, wybuch po BURST_AT, dawne pożyczone dźwięki nie grają
@@ -227,12 +243,22 @@ func _nests() -> void:
 	var spy := NestView.new()
 	main.add_child(spy)
 	Vfx.view3d = spy
+	nest._set_alive(false)
 	nest._destroy_fx()
 	var asked := [spy.scans]
 	var got := [_voice("nest_swell") != null, _voice("nest_burst") != null]
 	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
 	got.append_array([_voice("nest_burst") != null, _voice("flare_ignite") != null, cap.call("nest_swell"), cap.call("nest_burst")])
 	asked.append(spy.scans)
+	# reset misji w czasie nabrzmiewania: całe gniazdo nie może wybuchnąć
+	nest._set_alive(true)
+	nest._set_alive(false)
+	_hush("nest_burst")
+	nest._destroy_fx()
+	var swell_light: Node = nest._fx_light
+	nest._set_alive(true)
+	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
+	check("gniazdo: reset w czasie nabrzmiewania odwołuje pęknięcie i światło", _voice("nest_burst") == null and not is_instance_valid(swell_light))
 	Vfx.view3d = was_view
 	spy.queue_free()
 	check("gniazdo: światło nabrzmiewania i błysk kwasu nie czekają na przegląd świateł co 0,5 s %s" % str(asked), asked == [1, 2])

@@ -517,7 +517,7 @@
 "Mission objective","Cel misji"
 "Noise when destroyed","Hałas po zniszczeniu"
 "The Vein's limbs. As long as one lives, the mother sleeps and cannot be hurt. A nest does not attack and bots will not shoot it; destroying one is the squad's decision. It is loud, and it bursts with acid.","Odnóża Żyły. Dopóki jedno żyje, matka śpi i nie można jej zranić. Gniazdo nie atakuje, a boty go nie ostrzelają; zniszczenie to decyzja drużyny. Jest głośne i pęka kwasem."
-"Clear the area first, destroy nests one at a time and let the noise settle between them. When a nest swells, jump back: the acid burns within 2 m. Fire eats a nest fast, but scorches everyone next to it.","Najpierw oczyść teren, niszcz gniazda po jednym i pozwól hałasowi opaść między nimi. Gdy gniazdo nabrzmiewa, odskocz: kwas parzy w promieniu 2 m. Ogień szybko je trawi, ale parzy każdego, kto stoi obok."
+"Clear the area first, destroy nests one at a time and let the noise settle between them. When a nest swells, jump back: the acid burns within {acid} m. Fire eats a nest fast, but scorches everyone next to it.","Najpierw oczyść teren, niszcz gniazda po jednym i pozwól hałasowi opaść między nimi. Gdy gniazdo nabrzmiewa, odskocz: kwas parzy w promieniu {acid} m. Ogień szybko je trawi, ale parzy każdego, kto stoi obok."
 "THE VEIN","ŻYŁA"
 "Boss — Mother of Nests","Boss — Matka Gniazd"
 "Maw closed","Paszcza zamknięta"

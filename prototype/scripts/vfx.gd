@@ -194,11 +194,12 @@ static func _track(b: Node) -> void:
 	tw.tween_property(b, "modulate:a", 0.0, 1.0)
 	tw.tween_callback(b.queue_free)
 
-## Szczątki wroga: kilka kawałków rozrzuconych od trafienia + krew na podłożu.
-static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := Vector2.ZERO) -> void:
+## Szczątki wroga: kilka kawałków rozrzuconych od trafienia + krew na podłożu. `body = false`: samo mięso, bez kości i bez bryzgu krwi
+## (gniazdo Żyły nie ma szkieletu, a bryzg daje sobie samo, nest.gd).
+static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := Vector2.ZERO, body := true) -> void:
 	count = gib_budget(maxi(1, int(round(float(count) * Settings.vfx_mult()))))
 	if Sprites.newitem:
-		_gibs_hd(parent, pos, color, count, push)
+		_gibs_hd(parent, pos, color, count, push, body)
 		return
 	for i in count:
 		var v := Vector2(randf_range(-90.0, 90.0), randf_range(-220.0, -80.0)) + push * 0.6
@@ -206,7 +207,8 @@ static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := V
 		var c := color.darkened(randf_range(0.0, 0.35))
 		debris(parent, pos + Vector2(randf_range(-4, 4), randf_range(-8, 0)), v, s, c, 0.15, 10.0,
 			func(b: RigidBody2D) -> void: splat(b.get_parent(), b.global_position, 2.5))
-	blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
+	if body:
+		blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
 	splat(parent, pos, 6.0)
 
 ## Ile z `want` kawałków ciała zmieści się w budżecie tej klatki (GIBS_FRAME); po jego wyczerpaniu GIBS_CROWD (nie więcej niż `want`).
@@ -221,11 +223,11 @@ static func gib_budget(want: int) -> int:
 
 ## Grafika HD szczątków: kawałki mięsa (nieregularne, z połyskiem), kości (z zgrubieniami na końcach) i wnętrzności (falujące, wilgotne).
 ## Kolor mięsa wynika z koloru stwora; kości są zawsze kościane, flaki różowo-czerwone (zmieszane z kolorem stwora).
-static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push: Vector2) -> void:
+static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push: Vector2, body := true) -> void:
 	for i in count:
 		var v := Vector2(randf_range(-90.0, 90.0), randf_range(-220.0, -80.0)) + push * 0.6
 		var roll := randf()
-		var kind := 0 if roll < 0.5 else (1 if roll < 0.78 else 2)
+		var kind := 0 if roll < 0.5 else (1 if roll < 0.78 and body else 2)
 		var sz := randf_range(3.0, 5.5)
 		var vis := _gib_visual(kind, sz, color)
 		var cs := Vector2(sz, sz * 0.8) if kind == 0 else (Vector2(sz * 1.5, 1.6) if kind == 1 else Vector2(sz * 1.2, 1.8))
@@ -233,7 +235,8 @@ static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push:
 			func(b: RigidBody2D) -> void: splat(b.get_parent(), b.global_position, 2.5), vis)
 		if gb != null and view3d != null and is_instance_valid(view3d):
 			view3d.call("mirror_gib", gb, kind, sz)           # model szczątka (mięso / kość / wnętrzności) zamiast ogólnej bryłki
-	blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
+	if body:
+		blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
 	splat(parent, pos, 6.0)
 
 static func _gib_visual(kind: int, sz: float, color: Color) -> Node2D:

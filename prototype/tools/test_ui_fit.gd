@@ -11,6 +11,7 @@ const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
 const Boss := preload("res://scripts/boss.gd")
+const Nest := preload("res://scripts/nest.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const MicScreen := preload("res://scripts/mic_screen.gd")
@@ -32,6 +33,7 @@ const TAB_NAMES := ["SETTINGS", "BESTIARY", "WEAPONS", "GEAR", "PERKS", "ARCHIVE
 const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 
 var _fails := 0
+var _nest_seen := 0
 var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
 var _skip_w_en := {}                    ## klucz tabliczki → szerokość pasa bez dekali po angielsku (`_hub_signs_checks`)
 var _seen := {}                        ## zgłoszone już (język, karta, kontrolka) — wpisy kodeksu powtarzają te same błędy
@@ -110,6 +112,8 @@ func run(host: Node) -> int:
 							_fail("%s: wskazówka Stalkera nie pokazuje czasu wabika lub przypisanego przycisku: %s" % [loc, tip])
 					if page._entries[i].get("beast", "") == "vein":
 						_vein_entry(loc, page)
+					if page._entries[i].get("beast", "") == "nest":
+						_nest_entry(loc, page)
 		if loc == "en":
 			# zmiana języka przy otwartym menu (ustawienia → Język): karta przebudowuje się w nowym języku
 			TranslationServer.set_locale("pl")
@@ -131,6 +135,8 @@ func run(host: Node) -> int:
 					_vein_entry("pl", again, " po zmianie języka")
 		pm.queue_free()
 		await tree.process_frame
+	if _nest_seen != LOCALES.size():
+		_fail("kodeks: wpis gniazda sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_nest_seen, LOCALES.size()])
 	if _vein_seen != LOCALES.size() + 1:
 		_fail("kodeks: wpis Żyły sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_vein_seen, LOCALES.size() + 1])
 	await _operators_checks(host)
@@ -1135,6 +1141,25 @@ func _vein_entry(loc: String, page: Node, what := "") -> void:
 		_fail("portret Żyły%s: %s, mipmapy %s, na karcie %s" % [what, tex.get_size() if tex != null else "brak", tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Żyły%s (liczby z walki, portret %d×%d)" % [loc, what, tex.get_width(), tex.get_height()])
+
+## Wpis gniazda (1.7.971): HP, hałas i zasięg kwasu ze stałych `nest.gd`, portret z mipmapami.
+func _nest_entry(loc: String, page: Node) -> void:
+	_nest_seen += 1
+	var before := _fails
+	var tip: String = page._tip.text
+	var stats: Array[String] = []
+	for c in page._stats.get_children():
+		stats.append((c as Label).text)
+	if not stats.has(str(int(Nest.MAX_HP))) or not stats.has("+%d" % int(Nest.N_DESTROY)):
+		_fail("%s: wpis gniazda bez HP albo hałasu z `nest.gd`: %s" % [loc, stats])
+	var want := ("kwas parzy w promieniu %d m." if loc == "pl" else "the acid burns within %d m.") % roundi(Nest.SCORCH_R / 16.0)
+	if not tip.contains(want) or tip.contains("{"):
+		_fail("%s: porada o gnieździe bez „%s”: %s" % [loc, want, tip])
+	var tex := load("res://art/portraits/nest.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret gniazda: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis gniazda (liczby z `nest.gd`, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _check_tab(pm: Control, loc: String, t: int, what := "") -> void:
 	var card: Control = pm._card

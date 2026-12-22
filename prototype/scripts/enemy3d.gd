@@ -694,7 +694,7 @@ const DEFORM_FRAG := {
 		// kilka cienkich strużek kwasu różnej długości; w mroku ekspozycja gry podbija już emisję 0,03, a równa poświata robiła zielony papier
 		float way = (atan(vb.y, vb.x) * 23.0 + 1.6 * sin(vb.z * 24.0 + vb.x * 11.0) + 0.5 * sin(vb.z * 61.0)) / 6.2831853;
 		float len = fract(sin(floor(way) * 78.233) * 43758.5453);
-		float trick = smoothstep(0.17, 0.03, abs(fract(way) - 0.5)) * step(0.45, len) * (1.0 - smoothstep(0.0, 0.05, vb.z - stump - 0.34 * (len - 0.45)));
+		float trick = smoothstep(0.17, 0.03, abs(fract(way) - 0.5)) * step(0.45, len) * smoothstep(0.0, 0.05, vb.z - stump + 0.55 * (len - 0.45));     // od brzegu w dół
 		float low = 1.0 - smoothstep(stump - 0.12, stump + 0.10, vb.z);
 		EMISSION = acid_col * acid * (0.035 * trick + 0.010 * low * low + 0.004 * a_seam);
 	}
@@ -1097,12 +1097,14 @@ var _vein_rig: VeinMotion = null             ## Żyła: sterownik własnego szki
 var _vein_info: Dictionary = {}              ## Żyła: ostatni kontrakt `view_info()` przekazany do `_vein_rig`
 var _burn_on := false                        ## gniazdo płonie (nest.gd `view_info` „burn”, każdy peer)
 var _char_amt := 0.0                         ## 0..1: zwęglenie gniazda (nest.gd „char”)
+var _nest_beat := -1.0                       ## faza pulsu gniazda 0..1 (nest.gd „beat”); −1: model bez symulacji (portret, test) bije własnym zegarem
+var _nest_calm := 1.0                        ## 0 przy „Reduce Effects”: gniazdo nie pulsuje
 ## Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): pory świecą maską żaru (`eye_glow`) i oddychają z pulsem, w trafieniu rozbłyskują; płonące — szczeliny
 ## żarzą się i migoczą, a zwęglone po zgaśnięciu tli się słabo
 const NEST_GLOW_PULSE := 0.45                ## ± jasności porów z pulsem
 ## Obrót gniazda [°] według miejsca na mapie: wszystkie pokazują kamerze stronę z porami, każde trochę inaczej (z tyłu porów prawie nie ma)
 const NEST_YAW := [0.0, -14.0, -30.0, -50.0]
-const NEST_RATE := 2.2                       ## rad/s pulsu, jak poświata w nest.gd: 0,35 uderzenia na sekundę, czyli tyle co serce śpiącej Żyły
+const NEST_RATE := 2.2                       ## rad/s pulsu modelu bez symulacji (= nest.gd PULSE_RATE)
 const NEST_BEAT := 0.6                       ## siła tętna mięsa (Żyła w drugiej fazie: 0,6)
 const NEST_HIT_GLOW := 3.5                   ## dodatkowa jasność porów w szczycie trafienia
 const NEST_EMBER := Vector2(1.4, 0.22)       ## żar szczelin: płonące, zwęglone po zgaśnięciu
@@ -1307,6 +1309,8 @@ func motion_context(info: Dictionary) -> void:
 	_fed = bool(info.get("fed", false))
 	_burn_on = bool(info.get("burn", false))
 	_char_amt = float(info.get("char", 0.0))
+	_nest_beat = float(info.get("beat", -1.0))
+	_nest_calm = 0.0 if bool(info.get("calm", false)) else 1.0
 	_disguised = bool(info.get("disguised", false))
 	if _disguised and not _disguise_seen:
 		_disguise_w = 1.0
@@ -5195,16 +5199,16 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			_pivot.position.y = lerpf(fh * 0.5 - _model_h * _scale * 0.5, fh, iw)
 		"nest":
 			_pivot.rotation.y = deg_to_rad(float(NEST_YAW[posmod(int(global_position.x / PX / 16.0), NEST_YAW.size())])) - rotation.y
-			# zegar poświaty z nest.gd, nie klatki arkusza: `pulse` to jedyna animacja gniazda, więc jest ustawiona od razu, a `Sprites.play`
+			# faza poświaty z nest.gd, nie klatki arkusza: `pulse` to jedyna animacja gniazda, więc jest ustawiona od razu, a `Sprites.play`
 			# uruchamia tylko zmianę animacji — gniazdo stało bez ruchu
-			ph = fposmod((Time.get_ticks_msec() * 0.001 * NEST_RATE + global_position.x / PX * 0.01) / TAU, 1.0)
-			var pulse := sin(ph * TAU)
+			ph = _nest_beat if _nest_beat >= 0.0 else fposmod(_t * NEST_RATE / TAU, 1.0)
+			var pulse := sin(ph * TAU) * _nest_calm
 			prm["pulse"] = pulse
 			prm["char_amt"] = _char_amt
 			prm["burst"] = 0.0                                        # (śmierć ustawia w `_deform_overlay`; po wskrzeszeniu całe)
 			prm["acid"] = 0.0
 			prm["H"] = _model_h
-			prm["beat"] = Vector2(ph, 0.0 if _dead else NEST_BEAT * (1.0 - _char_amt))
+			prm["beat"] = Vector2(ph, 0.0 if _dead else NEST_BEAT * (1.0 - _char_amt) * _nest_calm)
 			var fade := 1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0
 			if not _dead:                                             # (martwe: oczy gasną w `pose`)
 				# pory oddychają z pulsem; zwęglone tracą żar porów (świeci już tylko tlący się węgiel)

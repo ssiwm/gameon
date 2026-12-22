@@ -1986,9 +1986,14 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 			break
 	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
 
-var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z i gniazdo przed Żyłą: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+var _front_nest := Vector3.ZERO            ## tak samo gniazdo przed Żyłą, ale na całą jego wysokość (strefa trafień 30 px)
 const NEST_FRONT_Z := 1.25                 ## m: gniazdo w hali stoi 16 px od śpiącej Żyły, więc przy ENEMY_Z całe siedziało w jej ciele i nie było widać celu misji
 const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jeszcze jej ciało
+const NEST_LIGHT_Z := 0.8                  ## m bliżej kamery niż zwykłe światło: przy 1 m stało w samej skórze i dół gniazda świecił jak lawa
+const NEST_FLAMES := 96
+const NEST_FIRE_R := 0.92                  ## m: pierścień płomieni tuż za skorupą
+const NEST_FRONT_S := 0.6                  ## s po zniszczeniu: bryzg i błysk pęknięcia też przed Żyłą, a potem jej krew zostaje przy niej
 
 ## Głębokość gniazda, liczona raz: Żyła przenosi się dopiero po zniszczeniu wszystkich, a kikut nie może przeskoczyć. Tylko widok.
 static func nest_z(src: Node2D, bosses: Array) -> float:
@@ -2025,6 +2030,8 @@ func _lane_lift(pos: Vector2) -> float:
 	for w in _front_lane:
 		if absf(w.x - pos.x) < 14.0 and pos.y < w.y + 4.0 and pos.y > w.y - 18.0:
 			return w.z
+	if absf(_front_nest.x - pos.x) < 14.0 and pos.y < _front_nest.y + 4.0 and pos.y > _front_nest.y - 34.0:
+		return _front_nest.z
 	return 0.0
 
 static func clash_z(gap: float) -> float:
@@ -2096,6 +2103,7 @@ func _sync_enemies(delta: float) -> void:
 	var frame_no := Engine.get_process_frames()
 	var enemy_i := 0
 	_front_lane.clear()
+	_front_nest = Vector3.ZERO
 	for id in _enemies.keys():
 		enemy_i += 1
 		var pair: Array = _enemies[id]
@@ -2143,6 +2151,8 @@ func _sync_enemies(delta: float) -> void:
 		if bool(st["alive"]) and not alive:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
+			if bool(info.get("gone", false)):
+				e.set("finished", true)                                    # zniszczone, zanim ten gracz dołączył (nest.gd): bez spóźnionej śmierci
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
@@ -2223,8 +2233,8 @@ func _sync_enemies(delta: float) -> void:
 		elif String(info["kind"]) == "nest":
 			if not st.has("cz"):
 				st["cz"] = nest_z(src, get_tree().get_nodes_in_group("boss"))
-			if float(st["cz"]) > ENEMY_Z:
-				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+			if float(st["cz"]) > ENEMY_Z and (alive or float(e.get("_dead_t")) < NEST_FRONT_S):
+				_front_nest = Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z)
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
@@ -8006,7 +8016,7 @@ func _sync_burning() -> void:
 			var fade := clampf(float(src.get("life")) / 0.8, 0.0, 1.0)
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
-			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + _lane_lift(src.global_position))
+			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + _lane_lift(src.global_position))      # (gniazdo: w jego osi)
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -8027,9 +8037,28 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 	if _burn.has(id):
 		_burn[id][3] = _life + seconds
 		return
-	var f := _make_fire_line(0.6, 0.75)
+	var nest := host.is_in_group("nests")
+	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(0.6, 0.75)
+	if nest:
+		_ring_fire(f)
 	_world.add_child(f)
 	_burn[id] = [host, f, "host", _life + seconds]
+
+## Gniazdo jest grube na 2 m: płomienie z linii w jego osi paliły się w środku i nie było ich widać. Pierścień wychodzi przed skorupę i na boki.
+func _ring_fire(root: Node3D) -> void:
+	for ch in root.get_children():
+		var p := ch as CPUParticles3D
+		if p == null:
+			continue
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		p.emission_ring_axis = Vector3.UP
+		p.emission_ring_radius = NEST_FIRE_R
+		p.emission_ring_inner_radius = NEST_FIRE_R * 0.85
+		p.emission_ring_height = 1.2                            # ogień wspina się po skorupie, nie leży u podstawy
+		p.position.y = 0.4
+		if p.name == "Flame":
+			(p.mesh as QuadMesh).size = Vector2(0.22, 0.72)     # języki: z bliska okrągłe plamy zwykłego ognia wyglądały jak bańki
+			p.amount = NEST_FLAMES
 
 ## Wołane z `Vfx.shock`: fala uderzeniowa jako rozszerzający się pierścień zwrócony do kamery.
 func mirror_shock(pos: Vector2, radius: float) -> void:
@@ -10248,7 +10277,7 @@ void fragment() {
 		ALBEDO = mix(vec3(0.16, 0.30, 0.04), vec3(0.08, 0.16, 0.02), thick);
 		ROUGHNESS = 0.12;
 		SPECULAR = 0.6;
-		EMISSION = vec3(0.45, 1.0, 0.18) * acid * (0.35 + 0.5 * thick + 1.6 * bub);
+		EMISSION = vec3(0.30, 1.0, 0.07) * acid * (0.07 + 0.13 * thick + 0.75 * bub);     // ekspozycja mroku mocno to podbija: jaśniejsza kałuża była białą plamą
 		ALPHA = a * mix(0.75, 0.92, thick) * fade;
 	}
 }
@@ -12510,8 +12539,8 @@ func _sync_lights() -> void:
 		var lz := PICKUP_GLOW_Z if pick else 1.0
 		if li.get_parent() != null and (li.get_parent() as Node).is_in_group("handcar"):
 			gp.y += Level3D.TRENCH_D / PX                      # latarnia drezyny zjeżdża z nią do koryta toru (jak model)
-		elif li.get_parent() != null and (li.get_parent() as Node).is_in_group("nests"):
-			lz += _lane_lift(gp)                               # poświata gniazda w hali: przed Żyłą, jak jego model
+		elif li.has_meta("nest"):
+			lz += NEST_LIGHT_Z + _lane_lift(gp)                # światło gniazda przed skorupą, a w hali razem z modelem przed Żyłą
 		var lrange := clampf(rng_px * PX, PICKUP_GLOW_RANGE.x, PICKUP_GLOW_RANGE.y) if pick else clampf(rng_px * PX, 3.0, 24.0)
 		l3.light_color = li.color
 		if l3a != null and is_instance_valid(l3a) and not (l3 is SpotLight3D):

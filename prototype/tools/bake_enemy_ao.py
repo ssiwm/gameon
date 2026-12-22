@@ -512,7 +512,7 @@ def format_kind(kind, force):
 
 
 def check():
-    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek i Żyła w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek, Żyła i gniazdo w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
     for kind in AO_KINDS + SOURCE_AO_KINDS:
