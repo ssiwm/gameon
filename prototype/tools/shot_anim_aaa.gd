@@ -11,6 +11,7 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Look := preload("res://scripts/look.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Hand := preload("res://scripts/hand_release.gd")
+const Parts := preload("res://scripts/parts.gd")
 
 const DT := 1.0 / 60.0
 const STEPS := 100                       ## klatek prowadzenia przed zdjęciem (mniej: `steps` kadru)
@@ -188,7 +189,9 @@ func _list_jobs() -> void:
 	if _only != null:
 		_list_draw_steps()
 		_list_holds()
+		_list_bow()
 		_list_braids()
+		_list_braid_poses()
 
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
@@ -237,12 +240,51 @@ func _list_holds() -> void:
 					_job("pusty", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "act": ["reload_t", t, 1.8], "variant": Motion.EMPTY, "cam": [float(view), 1.18, 2.4, 0.16, 0.06]})
 					_job("rzut_w_biegu", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "anim": "run", "speed": 75.0, "act": ["throw_t", t], "prop": "flare", "steps": 90 + i * 5, "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
 
+## Kusza: ładowanie z pustej co 5% fazy, strzał ostatniego bełtu i strzał z drugim bełtem w broni (`c6_twin`: naciąg w cyklu). Tylko na
+## życzenie: `--only=kusza/female_scav_-18`.
+func _list_bow() -> void:
+	for lk in LOOKS:
+		for view in [-34, -18, 20, 150]:
+			var cam := [float(view), 1.16, 2.6, 0.20, 0.06]
+			for i in 20:
+				var t := 0.05 + 0.05 * i
+				_job("kusza", "%s_%d_ladowanie_%02d" % [lk, view, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "bolts": 0, "act": ["reload_t", t, 1.5], "variant": Motion.EMPTY, "cam": cam})
+				for left in 2:
+					_job("kusza", "%s_%d_strzal%d_%02d" % [lk, view, left, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "bolts": left, "act": ["cycle_t", t, 0.8], "cam": cam})
+		for a in [["crouch", 0.0], ["crouch_walk", 50.0], ["walk", 50.0], ["run", 95.0]]:
+			for t in [0.10, 0.30, 0.55, 0.70, 0.90]:
+				_job("kusza_pozy", "%s_%s_%02d" % [lk, a[0], roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "anim": a[0], "speed": a[1], "bolts": 0, "act": ["reload_t", t, 1.5],
+						"variant": Motion.EMPTY, "cam": [-18.0, 0.95, 2.9, 0.20, 0.06]})
+		for id in ["c6_twin", "c6_bands", "c6_tether"]:
+			for i in 10:
+				var t := 0.10 + 0.10 * i
+				for left in (2 if id == "c6_twin" else 1):                # z jednym bełtem w broni dokłada się tylko zapasowy
+					_job("kusza_czesci", "%s_%s_ladowanie%d_%02d" % [lk, id, left, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "parts": [id], "bolts": left, "act": ["reload_t", t, 1.8],
+							"variant": Motion.TACTICAL if left > 0 else Motion.EMPTY, "cam": [-18.0, 1.16, 2.6, 0.20, 0.06]})
+
 ## Warkocz w postoju, marszu i biegu z czterech stron pleców. Tylko na życzenie: `--only=warkocz_gesto/female_scav`.
 func _list_braids() -> void:
 	for lk in ["female_scav", "female_medic"]:
 		for a in [["idle", 0.0], ["walk", 45.0], ["run", 95.0]]:
 			for view in [115, 152, 180, 215]:
 				_job("warkocz_gesto", "%s_%s_%d" % [lk, a[0], view], {"look": lk, "anim": a[0], "speed": a[1], "cam": [float(view), 1.36, 1.5, -0.05, 0.05]})
+
+## Warkocz w każdej pozie, w obie strony patrzenia: z kamery gry i zza pleców. Tylko na życzenie: `--only=warkocz_poza/female_scav_bieg`.
+func _list_braid_poses() -> void:
+	var poses := {
+		"postoj": {}, "bieg": {"anim": "run", "speed": 95.0}, "bieg_tylem": {"anim": "run", "speed": 95.0, "back": true},
+		"kucanie": {"anim": "crouch"}, "kucanie_marsz": {"anim": "crouch_walk", "speed": 45.0}, "ladunek_40": {"act": ["place_t", 0.40, Hand.PLACE_S], "prop": "charge"},
+		"ladunek_62": {"act": ["place_t", 0.62, Hand.PLACE_S], "prop": "charge"}, "kleczenie": {"anim": "revive", "work": "cleankit"},
+		"podciaganie": {"anim": "jump", "mantle": 1.35}, "skok": {"seq": [[0, "idle"], [84, "jump"]]}, "krzyk": {"scream": 1.0}, "cel_gora": {"aim": 55.0},
+		"cel_dol": {"aim": -50.0}, "zwrot": {"turn_at": 94}, "upadek": {"seq": [[0, "idle"], [76, "down"]]}, "lezenie": {"seq": [[0, "idle"], [20, "down"]]},
+		"wstawanie": {"seq": [[0, "idle"], [10, "down"], [80, "idle"]]}, "bron_na_plecach": {"gun": "p64", "stow": "m83", "anim": "run", "speed": 95.0}}
+	for lk in ["female_scav", "female_medic"]:
+		for p: String in poses:
+			for facing in [1, -1]:
+				for view in [0, 150 * facing]:
+					var spec: Dictionary = (poses[p] as Dictionary).duplicate()
+					spec.merge({"look": lk, "facing": facing, "cam": [float(view), 1.4, 1.5, 0.0, 0.0], "face": true})
+					_job("warkocz_poza", "%s_%s_%s_%s" % [lk, p, "prawo" if facing > 0 else "lewo", "gra" if view == 0 else "tyl"], spec)
 
 # ---------------------------------------------------------------- prowadzenie postaci
 
@@ -337,6 +379,12 @@ func _step(live: Dictionary) -> void:
 		c3.throw_prop = String(j.get("prop", ""))
 		c3.reload_variant = int(j.get("variant", 0))
 		c3.set(String(a[0]), t)
+		if String(a[0]) == "cycle_t" and t >= 0.0 and c3._gun_key == "ciegno6":
+			c3.fire_t = t * float(a[2]) if t * float(a[2]) < 0.6 else -1.0
+			c3.bow.rounds = int(j["bolts"])
+			var kick := Motion.recoil_at("ciegno6", c3.fire_t)
+			c3.gun_recoil_m = kick.x
+			c3.gun_recoil_rad = kick.y
 		if j.has("draw"):
 			var second := t >= 0.44
 			c3.set_gun(String(j["draw"][1 if second else 0]))
@@ -348,7 +396,12 @@ func _step(live: Dictionary) -> void:
 		c3._life.shift = 1.0
 	if live["chars"].size() > 1 and k > 0:
 		_care(live["chars"][0], live["chars"][1])
-	c3.update(DT, anim, 1.0, Vector2.RIGHT, float(j.get("speed", 0.0)), true)
+	for q: Array in j.get("seq", []):
+		if k >= int(q[0]):
+			anim = q[1]
+	var facing := float(j.get("facing", 1.0)) * (-1.0 if k >= int(j.get("turn_at", steps)) else 1.0)
+	var aim := Vector2.RIGHT.rotated(-deg_to_rad(float(j.get("aim", 0.0)))) * Vector2(facing, 1.0)
+	c3.update(DT, anim, facing, aim, float(j.get("speed", 0.0)) if anim in ["run", "walk", "crouch_walk"] else 0.0, anim != "down")
 	_attach(live["chars"][0])
 	if j.has("face"):
 		_aim_face(live)
@@ -365,8 +418,12 @@ func _start(j: Dictionary, slot: int) -> Dictionary:
 		stow = ""
 	var chars: Array[Dictionary] = [_spawn(j["look"], gun, stow, j.get("acc_back", 0), at)]
 	var c3: Char3D = chars[0]["c3"]
+	if j.has("parts"):
+		c3.set_gun(gun, Parts.encode_ids(gun, j["parts"]))
 	if j.has("skin"):
 		c3.set_face(int(j["skin"]))
+	if j.has("bolts") and j["act"][0] == "reload_t":
+		c3.bow.rounds = int(j["bolts"])
 	if j.has("damage"):
 		c3.set_damage(float(j["damage"]), 1.7)
 	if j.has("patient"):

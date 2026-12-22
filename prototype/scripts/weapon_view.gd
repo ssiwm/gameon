@@ -87,6 +87,30 @@ class Draw:
 	static func secs_of(kit: Vector3i, d: WeaponDef, mastery := 1.0) -> float:
 		return d.draw_time * mastery if owned(kit, d.id) else Controller.POWER_DRAW
 
+## Bełty w CIĘGNO-6 innego gracza (char3d.gd `bow.rounds`). Magazynek nie jest replikowany, więc liczy je z tego, co widać: strzał zabiera
+## bełt, przeładowanie doprowadzone do końca uzupełnia, a zaczęte jako EMPTY znaczy, że kusza jest pusta. Wspólne z range_others.gd.
+class Bolts:
+	const DONE := 0.9                    ## od tej fazy zakończone przeładowanie nie jest przerwanym (ostatnia klatka u zdalnego gracza)
+	var left := -1                       ## −1 — nie wiadomo (gracz dopiero dołączył albo wziął kuszę): wygląda na naładowaną
+	var _phase := -1.0
+
+	static func full(fit: int) -> int:
+		return Weapons.def_build(Weapons.CIEGNO6, Weapons.build_of(0, fit)).mag
+
+	func shot(fit: int) -> void:
+		left = maxi(full(fit) if left < 0 else left, 1) - 1
+
+	func step(p: Node, motion: Motion, fit: int) -> int:
+		var loading := motion.action.y == Motion.RELOAD and motion.action.z == Weapons.CIEGNO6
+		if int(p.get("weapon")) != Weapons.CIEGNO6 and not Draw.owned(p.get("kit"), Weapons.CIEGNO6):
+			left = -1
+		elif loading and motion.action.w == Motion.EMPTY:
+			left = 0
+		elif not loading and _phase > DONE:
+			left = full(fit)
+		_phase = motion.phase if loading else -1.0
+		return left
+
 var player: CharacterBody2D
 var ctrl: Node
 
@@ -116,6 +140,7 @@ var _beam_wall := false
 var _beam_normal := Vector2.ZERO
 var _draw_anim := 0.0                  ## 1..0 dobycia sprite'a 2D (postać 3D ma dwufazowe `_draw`)
 var _draw := Draw.new()
+var _bolts := Bolts.new()
 var _tint := Color.WHITE
 var _facing := 1.0
 var _sq := 1.0
@@ -199,6 +224,8 @@ func _on_shot(w: int) -> void:
 	_shot_elapsed = 0.0
 	_shot_key = String(d.key)
 	_shot_strength = 0.65 if player.crouching else 1.0
+	if w == Weapons.CIEGNO6:
+		_bolts.shot(ctrl.fit_of(w))
 	if player.c3d != null:
 		player.c3d.shot_fired()                                    # zwrot modelu kończy się w klatce strzału (ANIM_QUALITY_PLAN.md A3a)
 	if d.flash_size > 0.0:
@@ -346,6 +373,8 @@ func _update_gun3d(d: WeaponDef) -> void:
 	var c3d: Node2D = player.c3d
 	var swinging := _swing_t >= 0.0
 	var wd := Weapons.def(_swing_w if swinging else _draw.held)
+	var bolts := _bolts.step(player, _motion, ctrl.fit_of(Weapons.CIEGNO6))
+	c3d.bow.rounds = ctrl.mag_of(Weapons.CIEGNO6) if ctrl.is_owner() else bolts
 	c3d.set_gun(String(wd.key), ctrl.fit_of(wd.id), _notches_of(wd.id))          # części gracza i nacięcia na kolbie widoczne na modelu (gun_model.gd)
 	if _local:
 		c3d.set_gun_wear(_wear_of(wd.id))          # stan broni, która jest teraz w dłoniach (w pierwszej fazie dobycia to jeszcze poprzednia)

@@ -1,8 +1,9 @@
 extends SceneTree
 ## Kadry PRAWDZIWEJ strzelnicy FPP (nie makiety): startuje grę (`scenes/main.tscn`), wchodzi na strzelnicę tak jak `--range3d`
-## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_fire2` — chwilę po nim: dym, łuska,
-## pełna struga ognia), przyrządy i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega
-## (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
+## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_kick` — zamek z tyłu, łuska właśnie
+## wyszła z okna; pusta kratka przy ciągłym promieniu i ogniu, `_fire2` — chwilę po strzale: dym, łuska, pełna struga ognia),
+## przyrządy i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega (range_others.gd):
+## spoczynek, strzał, przeładowanie, podparcie na ławie.
 ## Wyłącznie z tymczasowym `override.cfg` QA z osobnym katalogiem użytkownika (gameon-qa), usuwanym po pracy:
 ##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8,ciegno6+c6_tether] [--ally]
 ##   `broń+część+część` — z założonymi częściami z rusznikarni (jak próba z szafy strzelnicy)
@@ -12,6 +13,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Parts := preload("res://scripts/parts.gd")
 const CELL := Vector2i(640, 360)
+const KICK_S := 0.033            ## s od strzału — tuż po tylnym położeniu zamka (fp_rig.gd CYCLE_BACK), z którego wylatuje łuska
 
 var _out := ""
 var _keys: PackedStringArray = ["m83", "spread12", "srut8", "p64", "gniew4", "sokol6", "hkm9", "lr7", "widmo1", "ciegno6"]
@@ -111,7 +113,18 @@ func _run_weapon(p: Node, spec: String) -> void:
 	var burst: bool = Weapons.def(id).is_continuous()
 	wc.sim_fire = burst                                          # promień i ogień trzymają spust, reszta daje jeden strzał
 	row.append(await _grab(tag + "_fire"))
-	await _wait(0.45 if burst else 0.09)
+	if burst:
+		row.append(_blank())
+	else:                                                        # cały cykl zamka trwa cztery klatki gry: zwolniony, z gęstym krokiem lotu łuski
+		var tps := Engine.physics_ticks_per_second
+		Engine.time_scale = 0.1
+		Engine.physics_ticks_per_second = tps * 10
+		while float(fp.view._rig._cycle_t) < KICK_S:
+			await process_frame
+		row.append(await _grab(tag + "_kick"))
+		Engine.time_scale = 1.0
+		Engine.physics_ticks_per_second = tps
+	await _wait(0.45 if burst else 0.06)
 	row.append(await _grab(tag + "_fire2"))
 	wc.sim_fire = false
 	await _wait(0.24)
@@ -176,6 +189,8 @@ func _run_ally(p: Node) -> void:
 				await process_frame
 			row.append(await _grab("%s_rl%d" % [tag, int(u * 100.0)]))
 		b.w_action = Vector4i(int(b.w_action.x) + 1, Motion.NONE, id, 0)
+		await _wait(0.5)
+		row.append(await _grab(tag + "_ready"))                   # po przeładowaniu broń czeka na strzał
 		_rows.append(row)
 
 func _blank() -> Image:

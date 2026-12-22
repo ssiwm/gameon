@@ -283,7 +283,7 @@ func drop_mag(mag: Node3D, pos: Vector3, basis: Basis, vel: Vector3) -> void:
 	mag.basis = basis.orthonormalized()
 	var w := Vector3(randf_range(-5.0, 5.0), randf_range(-3.0, 3.0), randf_range(-6.0, 6.0))
 	var ext := (GunModel.bounds(mag).size * 0.5).max(Vector3.ONE * 0.012)
-	_casings.append({"node": mag, "v": vel, "w": w, "r": ext.z, "ext": ext, "bounces": 0, "rest": false, "big": true, "is_mag": true})
+	_casings.append({"node": mag, "v": vel, "w": w, "r": ext[ext.min_axis_index()], "ext": ext, "bounces": 0, "rest": false, "big": true, "is_mag": true})
 	var mags := _casings.filter(func(c: Dictionary) -> bool: return bool(c.get("is_mag", false)))
 	if mags.size() > MAGS_MAX:
 		(mags[0]["node"] as Node).queue_free()

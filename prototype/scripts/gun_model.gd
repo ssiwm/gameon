@@ -244,16 +244,16 @@ static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
 	for c in root.get_children():
 		(c as Node3D).position -= box.get_center()
 	root.set_meta("at", box.get_center())
-	root.set_meta("half", box.size.z * 0.5)
+	root.set_meta("thin", box.size.min_axis_index())
+	root.set_meta("half", box.size[box.size.min_axis_index()] * 0.5)
 	return root
 
-## Luźny magazynek po odbiciu kładzie się na boku (z modelu w pionie) zamiast zastygać na krawędzi.
+## Luźny magazynek po odbiciu kładzie się na płask zamiast zastygać na krawędzi: w pionie staje najcieńszy wymiar bryły (meta `thin`):
+## z w magazynkach pudełkowych, ogniwach i zbiornikach, x w bębnach, które mają oś wzdłuż lufy.
 static func settle(n: Node3D, delta: float) -> void:
 	var b := n.basis.orthonormalized()
-	var z := Vector3.UP if b.z.y >= 0.0 else Vector3.DOWN
-	var x := Vector3(b.x.x, 0.0, b.x.z)
-	x = x.normalized() if x.length() > 0.05 else Vector3.RIGHT
-	var flat := Basis(x, z.cross(x), z)
+	var thin: Vector3 = b[int(n.get_meta("thin", Vector3.AXIS_Z))]
+	var flat := Basis(Quaternion(thin, Vector3.UP if thin.y >= 0.0 else Vector3.DOWN)) * b
 	n.basis = Basis(Quaternion(b).slerp(Quaternion(flat), 1.0 - exp(-14.0 * delta)))
 
 const NOTCH_W := 0.0045              ## m — szerokość nacięcia (wzdłuż broni)
@@ -338,8 +338,9 @@ static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz na sesję)
 
 ## Rozdziela siatkę modelu broni na `count` siatek: `part_of` (środek trójkąta w układzie siatki) zwraca numer części, −1 odrzuca trójkąt.
-## Część 0 (reszta broni) zachowuje tablice wierzchołków modelu, więc duża siatka nie jest przepisywana.
-static func cut(src: Mesh, count: int, part_of: Callable) -> Array:
+## Część 0 (reszta broni) zachowuje tablice wierzchołków modelu, więc duża siatka nie jest przepisywana; z `tight` jest przepisana jak pozostałe,
+## gdy liczy się jej obrys (podzespół na stole czyszczenia, upuszczony magazynek): zachowane tablice obejmowałyby też odcięte kawałki.
+static func cut(src: Mesh, count: int, part_of: Callable, tight := false) -> Array:
 	if _cuts.has(src):
 		return _cuts[src]
 	var out: Array = []
@@ -362,13 +363,24 @@ static func cut(src: Mesh, count: int, part_of: Callable) -> Array:
 				from = t
 		if run >= 0:
 			lists[run].append_array(idx.slice(from))
-		for p in range(1, count):
+		for p in range(0 if tight else 1, count):
 			_add_part(out[p], arr, lists[p], src.surface_get_material(s))
-		if not lists[0].is_empty():
+		if not tight and not lists[0].is_empty():
 			arr[Mesh.ARRAY_INDEX] = lists[0]
 			(out[0] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 			(out[0] as ArrayMesh).surface_set_material((out[0] as ArrayMesh).get_surface_count() - 1, src.surface_get_material(s))
 	_cuts[src] = out
+	return out
+
+## Węzeł na część wyciętą z `mi`: to samo miejsce i ten sam materiał (razem ze zużyciem broni).
+static func piece(mi: MeshInstance3D, mesh: Mesh) -> MeshInstance3D:
+	var out := MeshInstance3D.new()
+	out.mesh = mesh
+	out.transform = mi.transform
+	out.layers = mi.layers
+	out.cast_shadow = mi.cast_shadow
+	for si in mesh.get_surface_count():
+		out.set_surface_override_material(si, mi.get_surface_override_material(si))
 	return out
 
 ## Dokłada do `to` powierzchnię z trójkątów `idx` tablic `arr`, tylko z używanymi wierzchołkami.

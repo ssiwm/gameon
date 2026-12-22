@@ -24,7 +24,7 @@ const FLASH_K := 0.3                  ## energia błysku kolegi względem własn
 var view: Node                        ## range_view.gd (dźwięk 3D)
 var fp: Node                          ## fp_mode.gd lokalnego gracza
 var _lamp: OmniLight3D                ## światło stanowisk, tylko dla postaci kolegów: lampy toru świecą na nich od tyłu i z góry
-var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, flash_e, shot_t, cycle_t, motion, draw, low (m, o ile zszedł do ławy), probe}
+var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, flash_e, shot_t, cycle_t, motion, draw, bolts, low (m, o ile zszedł do ławy), probe}
 
 func setup(v: Node, f: Node) -> void:
 	view = v
@@ -87,7 +87,7 @@ func _make(p: Node) -> Dictionary:
 	actor.name = "Other_" + String(p.name)
 	add_child(actor)
 	c3.set_back_tool(String(Weapons.def(Weapons.TOOL).key))
-	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "flash_e": 0.0, "low": 0.0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new()}
+	var o := {"c3": c3, "actor": actor, "shots": int(p.get("range_shots")), "flash_t": 0.0, "flash_e": 0.0, "low": 0.0, "shot_t": -1.0, "cycle_t": -1.0, "motion": Motion.new(), "draw": WeaponView.Draw.new(), "bolts": WeaponView.Bolts.new()}
 	o["probe"] = func(_x: float) -> float: return float(o["low"]) * Char3D.WP_PER_M     # podłoga dla opuszczonej postaci (`_drive`)
 	var fl := OmniLight3D.new()
 	fl.omni_range = 5.0
@@ -167,6 +167,9 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 		o["shot_t"] = 0.0
 		o["cycle_t"] = 0.0
 		c3.shot_fired()
+		if w_id == Weapons.CIEGNO6:
+			o["bolts"].shot(_fit(fits, w_id))
+	c3.bow.rounds = o["bolts"].step(p, mot, _fit(fits, Weapons.CIEGNO6))
 	var st := float(o["shot_t"])
 	if st >= 0.0:
 		st += delta

@@ -44,9 +44,10 @@ const SIGHTS := {
 	"srut8": {"rear": Vector3(0.095, 0.1772, 0.0), "front": Vector3(0.7, 0.176, 0.0), "dot": Vector4(0.697, 0.1745, 0.0, 0.0014)},
 	"ciegno6": {"rear": Vector3(0.13, 0.184, 0.0), "front": Vector3(0.775, 0.158, 0.0), "dot": Vector4(0.774, 0.1572, 0.0, 0.0014), "eye": -0.15},
 }
-## Przyrządy części z rusznikarni, które mają własną muszkę albo zasłaniają fabryczną linię: grot z zadziorem CIĘGNO-6, czok ROZTRZASK-12.
+## Przyrządy części z rusznikarni, które mają własną muszkę albo zasłaniają fabryczną linię: grot z linką CIĘGNO-6 (wyższa muszka na prowadnicy
+## bełtu, fp_rig.gd), czok ROZTRZASK-12.
 const PART_SIGHTS := {
-	"c6_tether": {"rear": Vector3(0.13, 0.184, 0.0), "front": Vector3(0.885, 0.1868, 0.0), "dot": Vector4(0.8825, 0.1857, 0.0008, 0.0013)},
+	"c6_tether": {"rear": Vector3(0.13, 0.186, 0.0), "front": Vector3(0.775, 0.1725, 0.0), "dot": Vector4(0.7735, 0.1714, 0.0, 0.0013)},
 	"sp12_choke": {"rear": Vector3(0.19, 0.2022, 0.0), "front": Vector3(0.715, 0.2045, 0.0), "dot": Vector4(0.7135, 0.2037, 0.0, 0.0012)},
 }
 const SWAY_LAG := 0.022                       ## s — broń zostaje za obrotem kamery (kąt = prędkość kątowa × opóźnienie)
@@ -64,6 +65,7 @@ const RL_FEED := {
 	"p64": [Vector3.INF, Vector3(0.05, -0.075, -0.40), Vector3(24.0, 24.0, 26.0)],
 	"srut8": [Vector3(0.15, 0.07, 0.0), Vector3(0.05, -0.05, -0.46), Vector3(14.0, 26.0, 98.0)],
 	"gniew4": [Vector3(0.27, 0.13, 0.0), Vector3(0.02, -0.05, -0.48), Vector3(-10.0, 130.0, -40.0)],
+	"lr7": [Vector3(0.278, 0.08, 0.0), Vector3(0.03, -0.075, -0.50), Vector3(16.0, 26.0, 30.0)],      # między ogniwem a przewodem
 	"ciegno6": [Vector3(0.42, 0.12, 0.0), Vector3(0.03, -0.10, -0.62), Vector3(14.0, 16.0, 0.0)],
 }
 const RL_BOLT := {
@@ -559,14 +561,10 @@ func _fit_sights(key: String, ids: Array) -> void:
 	if s.is_empty():
 		return
 	var stock_front := true
-	var holder: Node3D = null                                    # ruchoma część z muszką
 	for id in ids:
 		if PART_SIGHTS.has(String(id)):
 			s = PART_SIGHTS[String(id)]
 			stock_front = true
-			for n in _gun.get_children():
-				if String(n.get_meta("part", "")) == String(id):
-					holder = n                           # grot odlatuje z bełtem, więc punkt znika razem z nim
 			break
 		if (GunModel.part_info(String(id)).get("hides", []) as Array).has("front"):
 			stock_front = false
@@ -591,8 +589,7 @@ func _fit_sights(key: String, ids: Array) -> void:
 	mi.mesh = sm
 	mi.material_override = m
 	mi.position = Vector3(d.x, d.y, d.z)
-	if key == "p64":
-		holder = _gun.find_child("*__bolt", true, false) as Node3D      # muszka pistoletu jeździ z zamkiem
+	var holder := _gun.find_child("*__bolt", true, false) as Node3D if key == "p64" else null      # muszka pistoletu jeździ z zamkiem
 	if holder != null:
 		mi.position = GunModel._xf_in(holder, _gun).affine_inverse() * mi.position
 	(holder if holder != null else _gun).add_child(mi)

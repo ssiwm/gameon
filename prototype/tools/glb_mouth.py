@@ -4,6 +4,7 @@ Głowy z generatora mają usta tylko w teksturze: siatka jest zamknięta, a kluc
   body         — gęstsza siatka wokół ust, rozcięcie wzdłuż szwu warg, wargi zawinięte do środka i klucz `scream` od nowa: żuchwa z brodą
                  obraca się wokół stawu, górna warga unosi się znad zębów, policzki rozciąga między nimi gładkie pole (`_solve`);
                  twarz nad linią żuchwy idzie w całości za kością głowy (z wagą szyi broda zostawała w miejscu, gdy głowa się odchylała),
+                 policzki dostają gęstszą, wyrównaną siatkę (`_calm`) — próg wzdłuż szwu UV rysował na nich ostry kant,
   mouth        — nowa siatka: jama, dziąsła, zęby i język z tym samym kluczem. Węzeł jest ukryty (KHR_node_visibility); char3d.gd pokazuje go
                  na czas krzyku. Kolor siedzi w UV: U — tkanka, V — światło, jakie wpada przez usta (PALETTE_SHADER, `mat_role` 5),
   helmet_strap — klucz `scream`: pasek podbródkowy idzie za skórą, na której leży.
@@ -26,13 +27,14 @@ VERSION = 1
 
 ## Wymiary głów w spoczynku (m, układ modelu: +X przód, +Y góra, +Z prawa strona ciała), zmierzone na siatce i teksturze.
 ## seam — szew warg (z, y) w mm: z od lewej do prawej, y od `y0`; band — połowa wysokości ciemnej kreski szwu; jaw — staw żuchwy (x, y);
-## chin — spód brody (x, y); gonion — kąt żuchwy (x, y); arch — połowa szerokości łuku zębów; pull — cofnięcie dolnej wargi w krzyku.
+## chin — spód brody (x, y); gonion — kąt żuchwy (x, y); arch — połowa szerokości łuku zębów; pull — cofnięcie dolnej wargi w krzyku;
+## eye — brzeg dolnej powieki (|z|, y) i jego opad w krzyku tam, gdzie tekstura ma tęczówkę wysoko, a jasny brzeg powieki pod nią udaje białkówkę.
 FACES = {
     "male_scav": {"y0": 1.6195, "band": 0.0011, "jaw": (-0.075, 1.672), "chin": (0.029, 1.573), "gonion": (-0.055, 1.617), "arch": 0.0255,
                   "seam": [(-31, -.1), (-25, -.3), (-20, 0), (-12, .7), (-6, .3), (0, -.2), (7, .9), (13, 1.3), (20, .8), (25, 0), (32, -.6)]},
     "female_scav": {"y0": 1.5387, "band": 0.0009, "jaw": (-0.018, 1.594), "chin": (0.067, 1.4926), "gonion": (-0.014, 1.539), "arch": 0.0230, "pull": 0.0085,
                     "seam": [(-26.5, .4), (-22, 0), (-17, .4), (-10, 1.3), (-5, .8), (0, .3), (4, .7), (10, 1.0), (20, .4), (27.5, -.1)]},
-    "male_medic": {"y0": 1.6345, "band": 0.0013, "jaw": (-0.072, 1.690), "chin": (0.0267, 1.588), "gonion": (-0.052, 1.633), "arch": 0.0255,
+    "male_medic": {"y0": 1.6345, "band": 0.0013, "jaw": (-0.072, 1.690), "chin": (0.0267, 1.588), "gonion": (-0.052, 1.633), "arch": 0.0255, "eye": (0.0365, 1.7065, 0.0052),
                    "seam": [(-31, -1.4), (-25, -1.2), (-20, -.5), (-12, 0), (-5, -.6), (4, -1.0), (10, -.7), (20, -.7), (28, -1.5), (32, -1.8)]},
     "female_medic": {"y0": 1.5420, "band": 0.0018, "jaw": (-0.032, 1.598), "chin": (0.056, 1.4973), "gonion": (-0.024, 1.531), "arch": 0.0220,
                      "seam": [(-25, .2), (-20, 0), (-15, -.2), (-10, -.5), (-5, -.8), (0, -1.0), (5, -1.0), (10, -.7), (15, 0), (20, .6), (26, .5)]},
@@ -45,6 +47,8 @@ CORNER = 0.34                              # udział ruchu żuchwy w kącikach u
 NARROW = 0.14                              # o tyle szerokość ust maleje przy otwarciu
 OLD_GAIN = 1.95                            # z tą wagą gra klucz `scream` z generatora: brwi i czoło w pełnym krzyku
 SOFT = 0.013                               # m: na takiej długości skóra dopasowuje się do żuchwy (`_solve`)
+CALM = 0.0120                              # m: promień wygładzania policzka (`_calm`)
+CHEEK = 0.0042                             # m: krawędź trójkąta na policzku; większe ściany wpadałyby w cień lampy całe naraz, z ostrym brzegiem
 STRAP_GAP = 0.0012                         # m: prześwit między paskiem hełmu a skórą
 STRAP_NECK = 0.0045                        # m: dodatkowy prześwit tam, gdzie skóra idzie za szyją, a nie za głową
 TISSUE = {"cavity": 0.125, "gum": 0.375, "tongue": 0.625, "tooth": 0.875}        # U siatki `mouth`
@@ -72,6 +76,7 @@ class Face:
         self.z0, self.z1 = z[0], z[-1]
         self.zc, self.hw = 0.5 * (z[0] + z[-1]), 0.5 * (z[-1] - z[0])
         self.y0, self.band, self.arch, self.pull = d["y0"], d["band"], d["arch"], d.get("pull", 0.0052)
+        self.eye = d.get("eye", (0.0, 0.0, 0.0))
         self.jaw, self.chin, self.gonion = (np.array(d[k]) for k in ("jaw", "chin", "gonion"))
         line = self.chin - self.gonion
         self.jaw_n = np.array([-line[1], line[0]]) / np.linalg.norm(line)        # normalna linii żuchwy, w górę
@@ -108,6 +113,11 @@ class Face:
         along = np.hypot(z - a[0] - t * (b - a)[0], y - a[1] - t * (b - a)[1])
         return (-0.0024 * np.exp(-(d / 0.0040) ** 2) + 0.0030 * np.exp(-((d - 0.0095) / 0.0065) ** 2)) \
             * np.sin(np.pi * np.clip(0.12 + 0.80 * t, 0.0, 1.0)) * np.exp(-(np.maximum(along - np.abs(d), 0.0) / 0.006) ** 2) * (p[:, 0] > self.jaw[0] + 0.03)
+
+    def lid(self, p):
+        """Opad dolnej powieki razem z tęczówką w krzyku (m)."""
+        z, y, down = self.eye
+        return down * np.exp(-((np.abs(p[:, 2]) - z) / 0.013) ** 2 - ((p[:, 1] - y) / 0.0055) ** 2) * (p[:, 0] > self.jaw[0] + 0.05)
 
     def lip(self, p, low):
         """Ruch wargi (punkty przy szwie): otwarte usta mają kształt owalu, kąciki schodzą z żuchwą i zbliżają się do siebie."""
@@ -577,6 +587,27 @@ def _mouth(face, rim_rest, rim_open, x_front):
     return out.done()
 
 
+def _calm(m, pos, normal, share):
+    """Wygładzony policzek: model ma wzdłuż szwu UV wąski próg, na którym światło i cień łamią się w ostry kant. Położenia schodzą na
+    powierzchnię drugiego stopnia dopasowaną do sąsiedztwa `CALM`, normalne to średnia po nim. `share` — udział w wierzchołku."""
+    p = pos[m.tris]
+    area = np.zeros(len(pos))
+    for k in range(3):
+        np.add.at(area, m.tris[:, k], np.linalg.norm(np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0]), axis=1))
+    out, shade = pos.copy(), normal.copy()
+    for i in np.nonzero(share > 0.0)[0]:
+        d = pos - pos[i]
+        w = area * np.exp(-(d ** 2).sum(1) / CALM ** 2) * np.clip(normal @ normal[i], 0.0, 1.0)
+        n = _unit(w @ normal)
+        shade[i] = normal[i] * (1.0 - share[i]) + n * share[i]
+        near = w > w.max() * 1e-4
+        u = _unit(np.cross(n, [0.0, 1.0, 0.0]))
+        x, y, z = (d[near] @ np.stack([u, np.cross(n, u), n], 1) / CALM).T
+        base = np.stack([np.ones_like(x), x, y, x * x, x * y, y * y], 1) * np.sqrt(w[near])[:, None]
+        out[i] += n * np.linalg.lstsq(base, z * np.sqrt(w[near]), rcond=1e-6)[0][0] * CALM * share[i]
+    return out, _unit(shade)
+
+
 def _head(g, node, prim, face, names):
     """Nowa siatka głowy. Zwraca (Work, przesunięcie krzyku, normalne krzyku, brzeg zawiniętych warg w spoczynku i krzyku, x zębów)."""
     a = prim["attributes"]
@@ -602,9 +633,15 @@ def _head(g, node, prim, face, names):
         """Odległość od linii ust (m)."""
         return np.hypot(np.maximum(np.abs(p[:, 2] - face.zc) - face.hw, 0.0), p[:, 1] - face.seam(p[:, 2]))
 
+    def cheek(p):
+        """Udział policzka 0…1: skóra między ustami, kością policzkową, żuchwą i uchem."""
+        return _smooth(0.004, 0.012, reach(p)) * _smooth(0.012, 0.024, np.abs(p[:, 2] - face.zc)) * _smooth(0.034, 0.020, p[:, 1] - face.seam(p[:, 2])) \
+            * _smooth(-0.020, -0.008, face.above_jaw(p)) * _smooth(face.jaw[0] + 0.015, face.jaw[0] + 0.040, p[:, 0])
+
     def size(p):
         r = reach(p)
-        return np.where(front(p) & (p[:, 1] > face.chin[1] - 0.012), np.interp(r, [0.005, 0.010, 0.018, 0.034, 0.050, 0.060], [0.0026, 0.0036, 0.0056, 0.0085, 0.0125, 1.0]), 1.0)
+        fine = np.where(cheek(p) > 0.0, CHEEK, 1.0)
+        return np.minimum(fine, np.where(front(p) & (p[:, 1] > face.chin[1] - 0.012), np.interp(r, [0.005, 0.010, 0.018, 0.034, 0.050, 0.060], [0.0026, 0.0036, 0.0056, 0.0085, 0.0125, 1.0]), 1.0))
 
     zone = lambda: front(m.pos) & (reach(m.pos) < 0.060)
     m.clean(zone())
@@ -649,6 +686,8 @@ def _head(g, node, prim, face, names):
     s_all = np.clip(np.abs(face.s(m.pos)), 0.0, 1.0)
     round_in = np.sqrt(np.clip(1.0 - s_all ** 4, 0.0, 1.0))
     seam_ids = np.array(sorted(set(line) | set(low_line)))
+    soft = cheek(m.pos)
+    m.pos, base_n = _calm(m, m.pos, base_n, soft)
     flat = m.pos.copy()                                                        # położenie bez rowka: z niego liczy się ruch
     m.pos[seam_ids, 0] -= 0.0009 * round_in[seam_ids]
     # krzyk: wargi z przepisu, żuchwa sztywno, reszta skóry gładko pomiędzy
@@ -681,6 +720,7 @@ def _head(g, node, prim, face, names):
     move = _solve(m, free, lift, goal, beta)
     move[skull] = 0.0
     brow = m.at["t:scream"] * OLD_GAIN * _smooth(0.034, 0.050, y_off)[:, None]
+    brow[:, 1] -= face.lid(flat)
     move += brow + base_n * (face.fold(flat) * free)[:, None]
     # zawinięcie warg: trzy pierścienie za szwem
     rolls = []
@@ -743,6 +783,8 @@ def _head(g, node, prim, face, names):
     cos = (n0 * n1).sum(1, keepdims=True)
     ax = axis / np.maximum(sin, 1e-9)
     scream_n = _unit(base * cos + np.cross(ax, base) * sin + ax * (ax * base).sum(1, keepdims=True) * (1.0 - cos))
+    opened, scream_n = _calm(m, m.pos + move, scream_n, np.concatenate([soft, np.zeros(total - n)]))
+    move = opened - m.pos
     rim = lambda r: np.concatenate([r[0], r[1][::-1][1:-1]])
     return m, move, scream_n, rim(rim_r), rim(rim_o), lip_x - 0.0095
 

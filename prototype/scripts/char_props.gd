@@ -21,7 +21,9 @@ const CLEANKIT_W := 0.24                     ## m: szerokość skrzynki do czysz
 const CABLE_SEG := 14                        ## odcinki przewodu łyżki defibrylatora
 const CORD_SEG := 4                          ## odcinki linki rozrusznika
 const STRIP_SEG := 3                         ## odcinki rozwiniętego bandaża
-const DROP_SEG := 4                          ## odcinki paska od kabury do pasa
+const DROP_SEG := 6                          ## odcinki paska od pasa do kabury
+const LOOP_END := -0.028                     ## m: koniec szlufki pod środkiem pasa, gdzie zaczyna się pasek
+const STRAP_OUT := 0.006                     ## m: środek grubości paska nad materiałem
 const SPARKS := 9                            ## iskry palącej się flary
 const FLARE_LIGHT := 1.1                     ## energia jej światła w dłoni
 const LASH_W := 0.027                        ## m: szerokość taśmy
@@ -346,12 +348,29 @@ static func bounds(root: Node3D) -> AABB:
 		first = false
 	return bb
 
-## Magazynek P-64 (model broni ma tylko jego stopkę): układ broni, środek w zerze, naboje u góry.
-static func p64_mag() -> MeshInstance3D:
-	return _node("P64Mag", "p64_mag", func() -> Array: return [
-		[_box(Vector3(0.0275, 0.088, 0.0135)), _at(Vector3.ZERO), "blued"],
-		[_box(Vector3(0.0360, 0.007, 0.0175)), _at(Vector3(0.002, -0.0465, 0.0)), "blued"],
-		[_cap(0.0046, 0.0240), _at(Vector3(0.002, 0.0455, 0.0), Vector3(0.0, 0.0, 90.0)), "brass"]])
+## Magazynek P-64 (model broni ma tylko jego stopkę): układ broni, środek w zerze, naboje u góry; pusty (`empty`) pokazuje donośnik.
+static func p64_mag(empty := false) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.name = "P64Mag"
+	mi.mesh = p64_mag_mesh(empty)
+	return mi
+
+static func p64_mag_mesh(empty: bool) -> ArrayMesh:
+	var key := "p64_mag_empty" if empty else "p64_mag"
+	if not _meshes.has(key):
+		var out := [
+			[_box(Vector3(0.0275, 0.088, 0.0135)), _at(Vector3.ZERO), "blued"],
+			[_box(Vector3(0.0360, 0.007, 0.0175)), _at(Vector3(0.002, -0.0465, 0.0)), "blued"]]
+		if empty:                                                # szczęki nad czarną gardzielą, w niej uniesiony donośnik z progiem
+			out.append([_box(Vector3(0.0245, 0.0006, 0.0100)), _at(Vector3(0.0, 0.0441, 0.0)), "rubber"])
+			for side in [-1.0, 1.0]:
+				out.append([_box(Vector3(0.0200, 0.0044, 0.0016)), _at(Vector3(-0.00375, 0.0458, 0.0058 * side), Vector3(16.0 * side, 0.0, 0.0)), "blued"])
+			out.append([_box(Vector3(0.0220, 0.0030, 0.0062)), _at(Vector3(0.0, 0.0446, 0.0), Vector3(0.0, 0.0, -3.0)), "iron"])
+			out.append([_box(Vector3(0.0040, 0.0026, 0.0046)), _at(Vector3(-0.0085, 0.0466, 0.0)), "iron"])
+		else:
+			out.append([_cap(0.0046, 0.0240), _at(Vector3(0.002, 0.0455, 0.0), Vector3(0.0, 0.0, 90.0)), "brass"])
+		_meshes[key] = _merge(out)
+	return _meshes[key]
 
 ## Bandaż na przedramieniu: zachodzące na siebie zwoje i przesiąknięte miejsce na wierzchu.
 static func _wrap_pieces() -> Array:
@@ -469,9 +488,8 @@ static func _hammer_pieces() -> Array:
 
 # ---------------------------------------------------------------- kabura i taśmy
 
-## Ucho kabury, w które wchodzi pasek nośny, i drugi koniec tego paska w spoczynku, nad kaburą (układ kabury).
+## Ucho kabury, w które wchodzi pasek nośny (układ kabury).
 const HOLSTER_EYE := Vector3(-0.020, 0.148, 0.003)
-const HOLSTER_BELT := Vector3(-0.136, 0.148, -0.006)
 
 ## Kabura udowa z panelem, zapięciem i dwiema opaskami uda; `fit` = wymiary uda (`Char3D.PACK_FIT`). Układ: x w dół uda, środek pistoletu jak
 ## w `Char3D._holster_xform`. Odcinki `Drop*` paska nośnego i szlufkę `Loop` na pasie układa Char3D. Drobna i przy ciele, więc bez własnego cienia.
@@ -482,8 +500,8 @@ static func holster(fit: Dictionary) -> Node3D:
 	for i in DROP_SEG:
 		root.add_child(_node("Drop%d" % i, "holster_drop", func() -> Array: return [[_box(Vector3(0.024, 1.0, 0.0045)), Transform3D.IDENTITY, "holster_strap"]], false))
 	root.add_child(_node("Loop", "holster_loop", func() -> Array: return [
-		[_box(Vector3(0.034, 0.060, 0.007)), _at(Vector3(0.0, 0.004, 0.004)), "holster_strap"],
-		[_box(Vector3(0.036, 0.007, 0.010)), _at(Vector3(0.0, -0.016, 0.004)), "brass"]], false))
+		[_box(Vector3(0.034, 0.064, 0.007)), _at(Vector3(0.0, 0.0, 0.004)), "holster_strap"],
+		[_box(Vector3(0.036, 0.007, 0.010)), _at(Vector3(0.0, LOOP_END, 0.004)), "brass"]], false))
 	return root
 
 ## Wieszak latarni: szlufka na pasie biodrowym i odchodzące od niej ramię z kółkiem (y w górę, z na zewnątrz, zero na pasie).

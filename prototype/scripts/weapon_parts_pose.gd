@@ -13,7 +13,14 @@ const BAND_MOUNTS := {
 	"": [Vector3(0.775, 0.133, 0.027), Vector3(0.775, 0.108, 0.027)],
 	"c6_bands": [Vector3(0.785, 0.148, 0.027), Vector3(0.795, 0.130, 0.027), Vector3(0.795, 0.107, 0.027)],
 }
-const BAND_KNOT := Vector3(0.46, 0.131, 0.036)   ## węzeł linek za gumami w spoczynku; z — tuż za ścianką łoża (0,026) z zapasem na grubość gumy
+## … i miejsca, w których gumy wchodzą w stalowe zaczepy.
+const BAND_KNOTS := {
+	"": [Vector3(0.540, 0.139, 0.0325), Vector3(0.540, 0.1125, 0.0325)],
+	"c6_bands": [Vector3(0.542, 0.1545, 0.0335), Vector3(0.542, 0.138, 0.0335), Vector3(0.542, 0.1125, 0.0335)],
+}
+const BAND_BAR := Vector3(0.470, 0.1515, 0.0)    ## poprzeczka naciągu w spoczynku
+const BAND_DRAW := 0.255                         ## m — jej cofnięcie do zaczepu
+const BAND_REST := 0.80                          ## m — przedni koniec gum (oś ich kurczenia się po strzale)
 ## Środek lewej dłoni względem środka magazynka, który trzyma (m, układ broni): łukowy magazynek i długi magazynek LR-7 z lewego boku,
 ## bębny, zbiornik i ogniwa od spodu. Z tego samego punktu idzie poza dłoni (char3d.gd `_left_path`).
 const MAG_PALM := {
@@ -21,12 +28,15 @@ const MAG_PALM := {
 	"sokol6": Vector3(0.025, -0.101, 0.0), "spread12": Vector3(0.024, -0.082, 0.0),
 	"hkm9": Vector3(-0.020, -0.059, 0.0), "widmo1": Vector3(0.0, -0.054, 0.0),
 }
+const HKM_INLET := Vector3(0.2255, 0.1268, 0.0)  ## gniazdo węża HKM-9 w czole komory
+const HKM_NECK := Vector3(0.2450, 0.1165, 0.0)   ## … i na grzbiecie zbiornika
 const NEW_MAG := 0.37                            ## faza przeładowania z pustego, w której dłoń wyjmuje z ładownicy pełny magazynek
 const P64_SEAT := Vector3(-0.002, 0.050, 0.0)    ## stopka wsuniętego magazynka P-64
 const P64_RAKE := -16.0                          ## °: pochylenie magazynka w chwycie P-64
 const P64_MAG_UP := 0.0465                       ## m: od stopki (część modelu broni) do środka całego magazynka
 const P64_SLIP := 0.082                          ## m: tyle magazynek wysuwa się z chwytu, zanim wypadnie
-const BAND_TOP := 0.166                          ## m — wysokość poprzeczki naciągu (nad bełtem na łożu)
+const BOLT_HOLD := Vector3(0.34, 0.160, 0.014)   ## środek prawej dłoni na bełcie, gdy leży już na łożu (układ broni)
+const SPARE_HOLD := Vector3(0.34, 0.076, 0.032)  ## … i na zapasowym, wsuwanym pod łoże z prawego boku
 
 var _root: Node3D
 var _gun_key := ""
@@ -43,15 +53,18 @@ var _srut_port: Node3D
 var _srut_bolt: Node3D
 var _srut_lifter: Node3D
 var _hkm9_hose: Node3D
-var _tank_side := 0.0                ## m — bok zbiornika (króciec węża HKM-9), z obrysu założonego zbiornika
 var _widmo_arcs: Array[Node3D] = []
-var _ciegno_bolt: Node3D
+var bow := Bow.new()                 ## CIĘGNO-6: stan mechanizmu w tej klatce, wspólny dla obu kopii broni (char3d.gd)
+var _ciegno_bolt: Node3D             ## bełt z grotem na łożu
+var _ciegno_spare: Node3D            ## drugi bełt pod łożem (c6_twin)
+var _tip: Node3D                     ## grot, w modelu osobny węzeł
 var _bands_part := ""                ## część zamiast fabrycznych gum CIĘGNO-6 (klucz BAND_MOUNTS)
 var _band_links: Array[Node3D] = []  ## naciągnięte gumy, po dwie (prawa, lewa) na każdy zaczep z BAND_MOUNTS
-var _band_bar: Node3D
-var _band_reel: Node3D
+var _band_hook: Node3D               ## zaczepy gum z poprzeczką
+var _band_rubber: Node3D             ## gumy modelu (zwisające)
 var _p64_barrel: Node3D
 var _p64_chamber: Node3D
+var _p64_empty: MeshInstance3D       ## pusty magazynek P-64 wysuwający się z chwytu
 var _gniew_breech: Node3D
 var _gniew_tube_lug: Node3D
 var _mag_dropped := false
@@ -77,12 +90,15 @@ func bind(gun: Node3D, key := "") -> void:
 	_hkm9_hose = null
 	_widmo_arcs.clear()
 	_ciegno_bolt = null
+	_ciegno_spare = null
+	_tip = null
 	_bands_part = ""
 	_band_links.clear()
-	_band_bar = null
-	_band_reel = null
+	_band_hook = null
+	_band_rubber = null
 	_p64_barrel = null
 	_p64_chamber = null
+	_p64_empty = null
 	_gniew_breech = null
 	_gniew_tube_lug = null
 	_mag_dropped = false
@@ -101,6 +117,8 @@ func bind(gun: Node3D, key := "") -> void:
 	_build_mechanical_details()
 
 func _bind_part(node: Node3D, kind: String) -> void:
+	if kind == "tip":
+		_tip = node
 	if kind not in MOVING:
 		return
 	_parts.append(node)
@@ -110,15 +128,17 @@ func _bind_part(node: Node3D, kind: String) -> void:
 		var box := GunModel.bounds(node)
 		_mag.append(node)
 		_mag_center.append(box.get_center())
-		_tank_side = box.end.z
 	elif kind == "bands":
 		_bands_part = String(node.get_meta("part", ""))
 
 ## Broń, której nikt nie trzyma (na plecach, w kaburze): ten sam kształt co w dłoniach w spoczynku. Wołać zaraz po GunModel.build. Szczegóły
-## widoczne tylko w ruchu są od razu usuwane, bo nikt już nie wywoła dla tej broni `pose`.
-static func rest(gun: Node3D, key: String) -> void:
+## widoczne tylko w ruchu są od razu usuwane, bo nikt już nie wywoła dla tej broni `pose`. `rounds` — bełty w CIĘGNO-6 (−1: kształt z modelu,
+## bełty na miejscach i luźne gumy).
+static func rest(gun: Node3D, key: String, rounds := -1) -> void:
 	var p := new()
 	p.bind(gun, key)
+	p.bow.rounds = rounds
+	p.bow.rest(1.0 if rounds > 0 else 0.0)
 	p.pose(Transform3D.IDENTITY, Vector3.ZERO, "", -1.0, -1.0, -1.0, {}, 0)
 	for n in gun.get_children():
 		if n is Node3D and not (n as Node3D).visible:
@@ -288,172 +308,10 @@ func _build_mechanical_details() -> void:
 		lift.position = Vector3(0.166, 0.076, 0.0)
 		_root.add_child(lift)
 		_srut_lifter = lift
-	elif _gun_key == "hkm9":
-		# Rura gazowa z obejmami i mosiężny zawór, od którego wychodzi wąż do zbiornika.
-		var cr_m := StandardMaterial3D.new()
-		cr_m.albedo_color = Color(0.24, 0.26, 0.28)
-		cr_m.metallic = 0.88
-		cr_m.roughness = 0.34
-		var br_m := StandardMaterial3D.new()
-		br_m.albedo_color = Color(0.84, 0.68, 0.26)
-		br_m.metallic = 0.92
-		br_m.roughness = 0.26
-		var rail_pipe := MeshInstance3D.new()
-		var rpm := CylinderMesh.new()
-		rpm.top_radius = 0.014
-		rpm.bottom_radius = 0.014
-		rpm.height = 0.50
-		rpm.material = cr_m
-		rail_pipe.mesh = rpm
-		rail_pipe.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-		rail_pipe.position = Vector3(0.465, 0.094, 0.0)
-		_root.add_child(rail_pipe)
-		for cx in [0.24, 0.40, 0.56]:
-			var collar := MeshInstance3D.new()
-			var clm := CylinderMesh.new()
-			clm.top_radius = 0.024
-			clm.bottom_radius = 0.024
-			clm.height = 0.020
-			clm.material = cr_m
-			collar.mesh = clm
-			collar.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			collar.position = Vector3(cx, 0.088, 0.0)
-			_root.add_child(collar)
-		var valve := MeshInstance3D.new()
-		var vm := CylinderMesh.new()
-		vm.top_radius = 0.017
-		vm.bottom_radius = 0.014
-		vm.height = 0.052
-		vm.material = br_m
-		valve.mesh = vm
-		valve.position = Vector3(0.240, 0.072, 0.036)
-		valve.rotation_degrees = Vector3(72.0, 0.0, 0.0)
-		_root.add_child(valve)
-		# Wąż Ø29 mm w stalowym oplocie: 5 odcinków z pierścieniami, na końcach mosiężne nakrętki.
-		var hose_grp := Node3D.new()
-		var braid_m := StandardMaterial3D.new()
-		braid_m.albedo_color = Color(0.46, 0.49, 0.52)
-		braid_m.metallic = 0.88
-		braid_m.roughness = 0.30
-		var ring_m := StandardMaterial3D.new()
-		ring_m.albedo_color = Color(0.14, 0.15, 0.17)
-		ring_m.metallic = 0.72
-		ring_m.roughness = 0.44
-		for hi in 5:
-			var hseg := Node3D.new()
-			hseg.name = "H%d" % hi
-			var tube_m := MeshInstance3D.new()
-			var hsm := CylinderMesh.new()
-			hsm.top_radius = 0.0145
-			hsm.bottom_radius = 0.0145
-			hsm.height = 1.0
-			hsm.material = braid_m
-			tube_m.mesh = hsm
-			hseg.add_child(tube_m)
-			for ry in [-0.28, 0.0, 0.28]:
-				var rng := MeshInstance3D.new()
-				var rgm := CylinderMesh.new()
-				rgm.top_radius = 0.0165
-				rgm.bottom_radius = 0.0165
-				rgm.height = 0.14
-				rgm.material = br_m if (hi == 0 and ry < 0.0) or (hi == 4 and ry > 0.0) else ring_m
-				rng.mesh = rgm
-				rng.position = Vector3(0.0, ry, 0.0)
-				hseg.add_child(rng)
-			hose_grp.add_child(hseg)
-		hose_grp.visible = false
-		_root.add_child(hose_grp)
-		_hkm9_hose = hose_grp
+	elif _gun_key == "hkm9" and not _mag.is_empty():
+		_hkm9_hose = fit_hkm9(_root, _mag[0])
 	elif _gun_key == "ciegno6":
-		# Stalowy bełt CIĘGNO-6 z grotem i czerwonymi lotkami, wkładany przy naciąganiu.
-		var arrow := Node3D.new()
-		var shaft := MeshInstance3D.new()
-		var sm := CylinderMesh.new()
-		sm.top_radius = 0.0078
-		sm.bottom_radius = 0.0078
-		sm.height = 0.52
-		var smat := StandardMaterial3D.new()
-		smat.albedo_color = Color(0.84, 0.86, 0.88)
-		smat.metallic = 0.94
-		smat.roughness = 0.18
-		sm.material = smat
-		shaft.mesh = sm
-		shaft.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-		arrow.add_child(shaft)
-		var tip := MeshInstance3D.new()
-		var tm := CylinderMesh.new()
-		tm.top_radius = 0.001
-		tm.bottom_radius = 0.014
-		tm.height = 0.055
-		tm.material = smat
-		tip.mesh = tm
-		tip.rotation_degrees = Vector3(0.0, 0.0, -90.0)
-		tip.position = Vector3(0.285, 0.0, 0.0)
-		arrow.add_child(tip)
-		var flmat := StandardMaterial3D.new()
-		flmat.albedo_color = Color(0.88, 0.16, 0.08)
-		flmat.roughness = 0.48
-		for f_rot in [0.0, 90.0]:
-			var fletch := MeshInstance3D.new()
-			var flm := BoxMesh.new()
-			flm.size = Vector3(0.092, 0.036, 0.006)
-			flm.material = flmat
-			fletch.mesh = flm
-			fletch.rotation_degrees = Vector3(f_rot, 0.0, 0.0)
-			fletch.position = Vector3(-0.20, 0.0, 0.0)
-			arrow.add_child(fletch)
-		arrow.position = Vector3(0.58, 0.168, 0.0)
-		arrow.visible = false
-		_root.add_child(arrow)
-		_ciegno_bolt = arrow
-		# Naciągnięte gumy: od przednich zaczepów wzdłuż boków łoża do poprzeczki w prawej dłoni (układ broni); kolor z tekstury gum modelu.
-		var str_m := StandardMaterial3D.new()
-		str_m.albedo_color = Color(0.68, 0.45, 0.23)
-		str_m.roughness = 0.36
-		for si in 2 * (BAND_MOUNTS[_bands_part] as Array).size():
-			var lnk := MeshInstance3D.new()
-			lnk.name = "DrawStr_%d" % si
-			var lkm := CylinderMesh.new()
-			lkm.top_radius = 0.0068
-			lkm.bottom_radius = 0.0068
-			lkm.height = 1.0
-			lkm.material = str_m
-			lnk.mesh = lkm
-			lnk.visible = false
-			_root.add_child(lnk)
-			_band_links.append(lnk)
-		var serv := MeshInstance3D.new()
-		serv.name = "DrawServing"
-		var svm := CylinderMesh.new()
-		svm.top_radius = 0.0105
-		svm.bottom_radius = 0.0105
-		svm.height = 2.0 * BAND_KNOT.z + 0.008
-		var svmat := StandardMaterial3D.new()
-		svmat.albedo_color = Color(0.86, 0.22, 0.12)
-		svmat.roughness = 0.45
-		svm.material = svmat
-		serv.mesh = svm
-		serv.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		serv.visible = false
-		_root.add_child(serv)
-		_band_bar = serv
-		# Przedni odcinek linki kołowrotka należy do siatki gum, więc gdy gumy modelu są ukryte, zastępuje go ten walec.
-		var reel := MeshInstance3D.new()
-		var rlm := CylinderMesh.new()
-		rlm.top_radius = 0.0014
-		rlm.bottom_radius = 0.0014
-		rlm.height = 0.327
-		var rlmat := StandardMaterial3D.new()
-		rlmat.albedo_color = Color(0.47, 0.43, 0.39)
-		rlmat.metallic = 0.3
-		rlmat.roughness = 0.35
-		rlm.material = rlmat
-		reel.mesh = rlm
-		reel.position = Vector3(0.5925, 0.0794, 0.0005)
-		reel.rotation = Vector3(0.0, 0.0, atan2(0.0362, 0.325) - PI * 0.5)
-		reel.visible = false
-		_root.add_child(reel)
-		_band_reel = reel
+		_build_crossbow()
 	elif _gun_key == "widmo1":
 		var rail := MeshInstance3D.new()
 		var rm := CylinderMesh.new()
@@ -519,6 +377,9 @@ func _build_mechanical_details() -> void:
 		chm.visible = false
 		_root.add_child(chm)
 		_p64_chamber = chm
+		_p64_empty = Props.p64_mag(true)
+		_p64_empty.visible = false
+		_root.add_child(_p64_empty)
 	elif _is_gniew:
 		# Zawias łamanej lufy: ucho korpusu, sworzeń i ucho lufy, które obraca się razem z nią.
 		var hinge_m := StandardMaterial3D.new()
@@ -618,14 +479,183 @@ static func rack(u: float, variant: int) -> float:
 static func slide_travel(key: String, info: Dictionary) -> float:
 	return 0.088 if key == "m83" else (0.056 if key == "p64" else float(info.get("slide", 0.075)))
 
-## Naciąg gum CIĘGNO-6 (0..1) w przeładowaniu i w cyklu po strzale oraz położenie poprzeczki naciągu wzdłuż broni (m).
-static func bow_draw(reload_t: float, cycle_t: float) -> float:
-	if reload_t >= 0.0:
-		return smoothstep(0.16, 0.56, reload_t) * (1.0 - smoothstep(0.72, 0.92, reload_t))
-	return sin(PI * clampf(cycle_t / 0.85, 0.0, 1.0)) * 0.75 if cycle_t >= 0.0 else 0.0
+## Mechanizm CIĘGNO-6 w czasie. Kusza strzela jednym bełtem (z częścią c6_twin dwoma): póki jest naładowana, gumy stoją na zaczepie i bełt leży na
+## łożu; strzał je zwalnia i broń zostaje pusta do przeładowania. Drugi bełt prawa dłoń naciąga w cyklu po strzale. Te same fazy co w FPP
+## (fp_rig.gd `_pose_crossbow`), tylko bełt przychodzi w dłoni.
+class Bow:
+	const LET := 0.28                    ## s — po przerwanym ładowaniu gumy wracają do spoczynku, a broń z biodra do barku
+	const SNAP := 0.035                  ## s — zerwanie z zaczepu przy strzale
+	const TAKE := 0.67                   ## faza przeładowania, w której dłoń wyjmuje bełt z kołczana
+	const SEAT := 0.82                   ## … i w której bełt leży na łożu
+	var rounds := -1                     ## bełty w broni; −1 — nie wiadomo (podgląd): naładowana, a przeładowanie zaczyna od naciągu
+	var pull := -1.0                     ## 0..1 naciąg gum; −1 = broń dopiero wzięta, przyjmuje stan z `rounds`
+	var slack := 0.0                     ## skurcz gum po strzale
+	var bolt := 1.0                      ## bełt na łożu: 1 — na miejscu, ułamek — w drodze z kołczana, 0 — brak
+	var spare := 1.0                     ## zapasowy pod łożem, tak samo
+	var brace := 0.0                     ## 0..1 broń oparta stopką o biodro
+	var hand := Vector3.ZERO             ## środek prawej dłoni w układzie broni: w niej jedzie bełt
 
-static func bow_x(draw: float) -> float:
-	return lerpf(0.56, 0.22, maxf(draw, 0.0))
+	func rest(drawn: float) -> void:
+		pull = drawn
+		slack = 0.0
+		bolt = 0.0 if rounds == 0 else 1.0
+		spare = 1.0 if rounds < 0 or rounds >= 2 else 0.0
+		brace = 0.0
+
+	## Naciąganie w cyklu po strzale: jest co ładować, bo w broni został drugi bełt.
+	func recocks(cycle_t: float) -> bool:
+		return cycle_t >= 0.0 and rounds != 0
+
+	func step(delta: float, reload_t: float, cycle_t: float, fire_t: float) -> void:
+		var was := pull if pull >= 0.0 else (0.0 if rounds == 0 else 1.0)
+		var low := move_toward(brace, 0.0, delta / LET)
+		rest(was)
+		brace = low
+		if reload_t >= 0.0:
+			brace = smoothstep(0.0, 0.17, reload_t) * (1.0 - smoothstep(0.84, 1.0, reload_t))
+			var load := clampf((reload_t - TAKE) / (SEAT - TAKE), 0.0, 1.0)
+			if rounds <= 0:
+				pull = maxf(smoothstep(0.16, 0.56, reload_t), move_toward(was, 0.0, delta / LET))
+				bolt = load
+			if rounds < 2:
+				spare = load if rounds > 0 else minf(1.8 * load, 1.0)      # do pustej: dłoń po drodze zostawia go pod łożem i kładzie drugi na łoże
+		elif recocks(cycle_t):
+			brace = smoothstep(0.16, 0.36, cycle_t) * (1.0 - smoothstep(0.74, 0.95, cycle_t))
+			pull = maxf(smoothstep(0.38, 0.68, cycle_t), 1.0 - fire_t / SNAP if fire_t >= 0.0 else 0.0)
+			bolt = 1.0 if cycle_t > 0.38 else 0.0
+		elif fire_t >= 0.0 and fire_t < 0.30:
+			pull = clampf(1.0 - fire_t / SNAP, 0.0, 1.0)
+			slack = sin(TAU * fire_t / 0.11) * exp(-fire_t * 14.0) if pull <= 0.0 else 0.0
+			bolt = 0.0
+		else:
+			pull = move_toward(was, 0.0 if rounds == 0 else 1.0, delta / LET)
+
+	## Poprzeczka naciągu wzdłuż broni (m).
+	func bar_x() -> float:
+		return BAND_BAR.x - BAND_DRAW * maxf(pull, 0.0)
+
+## Które trójkąty korpusu CIĘGNO-6 są bełtem (1), które łożem (0); −1 — metaliczne resztki bełtu na drewnie. Jedna funkcja dla widoku z boku
+## i z oczu, bo `GunModel.cut` pamięta wynik dla siatki.
+static func bolt_cut(c: Vector3) -> int:
+	var az := absf(c.z)
+	if c.x > (0.812 if az < 0.0078 and c.y > 0.1445 else 0.823):      # przed czołem łoża jest już tylko bełt
+		return 1
+	if c.x > 0.200:
+		return 1 if c.y > 0.1468 and c.y < 0.1562 and az < 0.0078 else 0
+	if c.x > 0.108:
+		return 1 if c.y > 0.1467 and az < 0.0150 else -1 if c.y > 0.1458 and az < 0.0150 else 0
+	return 1 if c.x > 0.070 and c.y > 0.1467 and az < 0.0095 else 0
+
+## Tak samo c6_twin: uchwyt pod łożem (0) i zapasowy bełt (1).
+static func spare_cut(c: Vector3) -> int:
+	return 0 if c.x > 0.277 and c.x < 0.298 else 1
+
+## … i gum: spód łoża z linką kołowrotka (0), stalowe zaczepy (1) i zwisające gumy (2).
+static func band_cut(c: Vector3) -> int:
+	return 0 if absf(c.z) < 0.0205 else 1 if c.x < 0.545 else 2
+
+## Część siatki `mi` jako osobny węzeł w układzie broni, z jej materiałami i warstwą.
+func _cut_piece(mi: MeshInstance3D, mesh: Mesh) -> MeshInstance3D:
+	var out := MeshInstance3D.new()
+	out.mesh = mesh
+	out.transform = GunModel._xf_in(mi, _root)
+	out.layers = mi.layers
+	out.material_override = mi.material_override
+	for si in mesh.get_surface_count():
+		out.set_surface_override_material(si, mi.get_surface_override_material(si))
+	return out
+
+static func _rod(radius: float, length: float, col: Color, metallic: float, rough: float) -> MeshInstance3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metallic
+	m.roughness = rough
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = length
+	cyl.radial_segments = 16
+	cyl.rings = 1
+	cyl.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = cyl
+	return mi
+
+## CIĘGNO-6: bełt jest w modelu zrośnięty z łożem, a gumy zwisają. Bełt z grotem i zapasowy spod łoża przechodzą do osobnych węzłów, w drewnie
+## zostaje po nim stalowy rowek. Zaczepy gum jeżdżą razem z poprzeczką, a zwisające gumy modelu zastępują po naciągnięciu proste odcinki.
+func _build_crossbow() -> void:
+	for mi: MeshInstance3D in _root.find_children("gun_ciegno6", "MeshInstance3D", true, false):
+		var cut := GunModel.cut(mi.mesh, 2, bolt_cut)
+		_ciegno_bolt = Node3D.new()
+		_ciegno_bolt.add_child(_cut_piece(mi, cut[1]))
+		mi.mesh = cut[0]
+		var half := _rod(0.0056, 0.794, Color(0.60, 0.62, 0.64), 0.92, 0.30)       # dolna połowa pręta, w modelu wtopiona w łoże
+		half.transform = Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0.473, 0.1494, 0.0))
+		_ciegno_bolt.add_child(half)
+		if _tip != null:
+			var at := GunModel._xf_in(_tip, _root)
+			_tip.owner = null
+			_tip.get_parent().remove_child(_tip)
+			_ciegno_bolt.add_child(_tip)
+			_tip.transform = at
+		_root.add_child(_ciegno_bolt)
+		for bed: Array in [[Vector3(0.748, 0.0030, 0.0128), Vector3(0.4440, 0.1460, 0.0), Color(0.30, 0.30, 0.31), 0.45, 0.42],
+				[Vector3(0.106, 0.0040, 0.0305), Vector3(0.154, 0.1446, 0.0), Color(0.38, 0.262, 0.186), 0.0, 0.34]]:      # rowek i łata w kolorze łoża
+			var m := StandardMaterial3D.new()
+			m.albedo_color = bed[2]
+			m.metallic = bed[3]
+			m.roughness = bed[4]
+			var box := BoxMesh.new()
+			box.size = bed[0]
+			box.material = m
+			var slab := MeshInstance3D.new()
+			slab.mesh = box
+			slab.position = bed[1]
+			_root.add_child(slab)
+	for n in _root.get_children():
+		if String(n.get_meta("part", "")) == "c6_twin":
+			var twin := n.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+			var halves := GunModel.cut(twin.mesh, 2, spare_cut)
+			_ciegno_spare = Node3D.new()
+			_ciegno_spare.add_child(_cut_piece(twin, halves[1]))
+			twin.mesh = halves[0]
+			_root.add_child(_ciegno_spare)
+	_band_hook = Node3D.new()
+	for si in 2 * (BAND_MOUNTS[_bands_part] as Array).size():
+		var lnk := _rod(0.0060, 1.0, Color(0.68, 0.45, 0.23), 0.0, 0.36)           # kolor z tekstury gum modelu
+		lnk.name = "DrawStr_%d" % si
+		_root.add_child(lnk)
+		_band_links.append(lnk)
+		var tie := _rod(0.0084, 0.013, Color(0.16, 0.13, 0.10), 0.0, 0.85)         # oplot, którym guma jest związana z zaczepem
+		tie.rotation.z = PI * 0.5
+		tie.position = (BAND_KNOTS[_bands_part][si / 2] as Vector3) * Vector3(1.0, 1.0, 1.0 if si % 2 == 0 else -1.0) + Vector3(0.004, 0.0, 0.0)
+		_band_hook.add_child(tie)
+	_band_rubber = Node3D.new()
+	for i in _parts.size():
+		if _kind[i] != "bands":
+			continue
+		var bands := _parts[i].find_children("*", "MeshInstance3D", true, false)
+		if _parts[i] is MeshInstance3D:
+			bands.append(_parts[i])
+		var strips := GunModel.cut(bands[0].mesh, 3, band_cut)
+		_band_hook.add_child(_cut_piece(bands[0], strips[1]))
+		_band_rubber.add_child(_cut_piece(bands[0], strips[2]))
+		bands[0].mesh = strips[0]
+	for rod in [[BAND_BAR + Vector3(0.0, 0.0, -0.024), BAND_BAR + Vector3(0.0, 0.0, 0.024)],
+			[Vector3(0.470, 0.1520, 0.0235), Vector3(0.464, 0.1290, 0.0300)], [Vector3(0.470, 0.1520, -0.0235), Vector3(0.464, 0.1290, -0.0300)]]:
+		var bar := _rod(0.0024, 1.0, Color(0.60, 0.62, 0.64), 0.92, 0.30)
+		bar.transform = Props.span(rod[0], rod[1])
+		_band_hook.add_child(bar)
+	_root.add_child(_band_hook)
+	_root.add_child(_band_rubber)
+
+## Ustawia bełt `node` na drodze z kołczana na miejsce (`way` jak w `Bow.bolt`): jedzie w prawej dłoni, która trzyma go w `hold`, wysuwając się
+## z niej zaraz po wyjęciu.
+func _pose_bolt(node: Node3D, way: float, hold: Vector3) -> void:
+	node.visible = way > 0.0
+	var out := smoothstep(0.0, 0.35, way)
+	var off := (bow.hand - hold) * (1.0 - smoothstep(0.85, 1.0, way))
+	node.transform = Transform3D(Basis.from_scale(Vector3(maxf(out, 0.05), 1.0, 1.0)), off + Vector3(hold.x * (1.0 - out), 0.0, 0.0))
 
 ## Środek lewej dłoni na wsuniętym magazynku (układ broni).
 func mag_palm() -> Vector3:
@@ -638,11 +668,11 @@ func hide_mag() -> void:
 	for node in _mag:
 		node.visible = false
 
-## P-64: model ma tylko stopkę magazynka, więc wyjęty magazynek jest osobnym rekwizytem (char_props.gd `p64_mag`). Kiedy go widać: z pustego
-## wysuwa się i wypada, potem nowy jedzie w dłoni; w taktycznym dłoń wyjmuje stary i wsuwa nowy.
+## P-64: model ma tylko stopkę magazynka, więc wyjęty magazynek jest osobnym rekwizytem (char_props.gd `p64_mag`). Kiedy widać go w dłoni:
+## w taktycznym wyjmuje stary i wsuwa nowy, z pustego tylko nowy (pusty wysuwa się sam, `_p64_empty`).
 static func p64_mag_out(u: float, variant: int) -> bool:
 	if variant == 1:
-		return (u >= 0.10 and u < 0.24) or (u >= NEW_MAG and u < 0.78)
+		return u >= NEW_MAG and u < 0.78
 	return variant != 3 and u >= 0.14 and u < 0.78
 
 ## Cały magazynek P-64 wsunięty w chwyt broni stojącej w `gx`.
@@ -650,11 +680,11 @@ static func p64_seat(gx: Transform3D) -> Transform3D:
 	var tilt := Basis(Vector3.BACK, deg_to_rad(P64_RAKE))
 	return Transform3D(gx.basis * tilt, gx * (Vector3(0.0, 0.057, 0.0) + tilt.y * P64_MAG_UP))
 
-## Cały magazynek P-64 do upuszczenia, jak z GunModel.loose_mag: środek w zerze, meta `at` = miejsce w broni.
+## Cały pusty magazynek P-64 do upuszczenia, jak z GunModel.loose_mag: środek w zerze, meta `at` = miejsce w broni.
 static func p64_loose_mag() -> Node3D:
 	var seat := p64_seat(Transform3D.IDENTITY)
 	var root := Node3D.new()
-	var mag := Props.p64_mag()
+	var mag := Props.p64_mag(true)
 	mag.transform.basis = seat.basis
 	root.add_child(mag)
 	root.set_meta("at", seat.origin)
@@ -663,8 +693,6 @@ static func p64_loose_mag() -> Node3D:
 
 ## Położenie tego magazynka: `seat` — wsunięty, `in_palm` — w lewej dłoni.
 static func p64_mag_xf(u: float, variant: int, seat: Transform3D, in_palm: Transform3D) -> Transform3D:
-	if variant == 1 and u < 0.24:
-		return seat.translated(seat.basis.y * -P64_SLIP * smoothstep(0.10, 0.24, u))
 	var carry := (1.0 if variant == 1 else smoothstep(0.14, 0.24, u)) * (1.0 - smoothstep(0.62, 0.75, u))
 	return seat.interpolate_with(in_palm, carry)
 
@@ -698,14 +726,6 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 			slide = maxf(slide, maxf(jam_hold, rack(reload_t, variant)))
 			if kind == "shell":                                   # SRUT-8: zacięcie usuwa ruch pompki
 				pull = rack(reload_t, variant)
-	var pulled := 0.0
-	if kind == "bolt":
-		if reload_t >= 0.0 or cycle_t >= 0.0:
-			pulled = bow_draw(reload_t, cycle_t)
-		elif fire_t >= 0.0 and fire_t < 0.14:
-			pulled = -0.35 * sin(PI * clampf(fire_t / 0.14, 0.0, 1.0))
-	var pull_x := bow_x(pulled)
-	var bow_drawn := kind == "bolt" and pull_x < BAND_KNOT.x
 	var tube_open := 0.0
 	if _is_gniew and reload_t >= 0.0:
 		tube_open = smoothstep(0.10, 0.24, reload_t) * (1.0 - smoothstep(0.76, 0.92, reload_t))
@@ -736,28 +756,27 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 				var kick_w := sin(PI * clampf(fire_t / 0.22, 0.0, 1.0)) if fire_t >= 0.0 else 0.35 * sin(PI * clampf(reload_t, 0.0, 1.0))
 				wn.position.x = [0.34, 0.49, 0.64][wi] - 0.065 * kick_w
 	if _ciegno_bolt != null and is_instance_valid(_ciegno_bolt):
-		# Dłoń sięga od x = 0,56 i na 0,46 dochodzi do węzła linek: do tej chwili widać gumy modelu, potem naciągnięte, z poprzeczką w dłoni.
-		_ciegno_bolt.visible = bow_drawn
-		_band_bar.visible = bow_drawn
-		_band_reel.visible = bow_drawn
-		_ciegno_bolt.position.x = pull_x + 0.28
-		var bar := Vector3(pull_x, lerpf(BAND_KNOT.y, BAND_TOP, smoothstep(0.0, 0.10, BAND_KNOT.x - pull_x)), 0.0)
-		_band_bar.position = bar
-		var mounts: Array = BAND_MOUNTS[_bands_part]
+		var drawn := bow.pull > 0.0
+		_pose_bolt(_ciegno_bolt, bow.bolt, BOLT_HOLD)
+		if _ciegno_spare != null:
+			_pose_bolt(_ciegno_spare, bow.spare, SPARE_HOLD)
+		var sc := 1.0 - 0.16 * bow.slack
+		var back := bow.bar_x() - BAND_BAR.x if drawn else (BAND_REST - 0.54) * (1.0 - sc)
+		_band_hook.position.x = back
+		_band_rubber.visible = not drawn
+		_band_rubber.transform = Transform3D(Basis.from_scale(Vector3(sc, 1.0, 1.0)), Vector3(BAND_REST * (1.0 - sc), 0.0, 0.0))
 		for si in _band_links.size():
-			_band_links[si].visible = bow_drawn
-			if bow_drawn:
+			_band_links[si].visible = drawn
+			if drawn:
 				var side := Vector3(1.0, 1.0, 1.0 if si % 2 == 0 else -1.0)
-				var from: Vector3 = (mounts[si / 2] as Vector3) * side
-				var to := bar + Vector3(0.0, 0.0, BAND_KNOT.z * side.z)
-				var along := from - to
-				var up := along.normalized()
-				var right := up.cross(Vector3.UP).normalized()
-				_band_links[si].transform = Transform3D(Basis(right, along, right.cross(up)), (from + to) * 0.5)
+				_band_links[si].transform = Props.span((BAND_MOUNTS[_bands_part][si / 2] as Vector3) * side,
+						(BAND_KNOTS[_bands_part][si / 2] as Vector3) * side + Vector3(back, 0.0, 0.0))
 	if _p64_barrel != null and is_instance_valid(_p64_barrel):
 		_p64_barrel.visible = slide > 0.25
 	if _p64_chamber != null and is_instance_valid(_p64_chamber):
 		_p64_chamber.visible = slide > 0.25
+	if _p64_empty != null and is_instance_valid(_p64_empty):
+		_p64_empty.visible = false
 	if _gniew_breech != null and is_instance_valid(_gniew_breech):
 		_gniew_breech.visible = tube_open > 0.0
 		_gniew_breech.position.x = lerpf(0.245, 0.262, smoothstep(0.0, 0.3, tube_open))   # wysuwa się zza przedniej ściany bębna
@@ -772,13 +791,6 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 			node.position.x -= travel * slide
 		elif component == "pump" and pull > 0.0:
 			node.position.x -= 0.17 * pull
-		elif component == "bands":
-			# Naciągnięte gumy rysują `_band_links`; po strzale gumy modelu kurczą się na chwilę ku przednim zaczepom.
-			node.visible = not bow_drawn
-			if pulled < 0.0:
-				var sc_x := 1.0 + 0.14 * pulled
-				node.scale.x = sc_x
-				node.position.x = 0.808 * (1.0 - sc_x)
 		elif _is_gniew and (component == "tube" or component == "foregrip") and tube_open > 0.001:
 			# GNIEW-4: lufa i chwyt przedni obracają się razem o −42° wokół zawiasu.
 			var rot := Basis(Vector3.BACK, deg_to_rad(-42.0) * tube_open)
@@ -800,10 +812,14 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 				node.position.y += 0.014 * tap
 		return
 	if kind == "pistol":
-		var gone := variant == 1 and reload_t >= 0.24 and reload_t < 0.78
+		var gone := variant == 1 and reload_t >= 0.10 and reload_t < 0.78
 		for node in _mag:                                         # wyjęty magazynek pokazuje rekwizyt w dłoni (`p64_mag_out`)
 			node.visible = not gone and not p64_mag_out(reload_t, variant)
-		if gone and reload_t < NEW_MAG and not _mag_dropped:
+		if _p64_empty != null and gone and reload_t < 0.24:
+			var seat := p64_seat(Transform3D.IDENTITY)
+			_p64_empty.visible = true
+			_p64_empty.transform = seat.translated(seat.basis.y * -P64_SLIP * smoothstep(0.10, 0.24, reload_t))
+		if gone and reload_t >= 0.24 and reload_t < NEW_MAG and not _mag_dropped:
 			_mag_dropped = true
 			mag_dropped_seq += 1
 			mag_drop_xform = _root.transform.translated_local(p64_seat(Transform3D.IDENTITY).basis.y * -P64_SLIP)
@@ -846,24 +862,93 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 		var dest_xf := Transform3D(rest_xf.basis, palm_loc - rest_xf.basis * (_mag_center[i] + hold))
 		node.transform = rest_xf.interpolate_with(dest_xf, carry)
 	if _hkm9_hose != null and is_instance_valid(_hkm9_hose) and carry > 0.0 and not _mag.is_empty():
-		# Wąż biegnie łukiem po zewnętrznej (+z) od zaworu do tylnego króćca na boku zbiornika; łuk rośnie, gdy zbiornik odchodzi od gniazda.
-		var bow := smoothstep(0.0, 0.3, carry)
-		var p0 := Vector3(0.240, 0.074, 0.056)
-		var p3 := _mag[0].transform * Vector3(0.245, 0.095, _tank_side)
-		var c1 := p0.lerp(p3, 0.30) + Vector3(-0.070, -0.015, 0.076) * bow
-		var c2 := p0.lerp(p3, 0.70) + Vector3(-0.050, -0.045, 0.074) * bow
-		var prev := p0
-		for hi in 5:
-			var t := float(hi + 1) / 5.0
-			var mt := 1.0 - t
-			var pt := mt * mt * mt * p0 + 3.0 * mt * mt * t * c1 + 3.0 * mt * t * t * c2 + t * t * t * p3
-			var seg := _hkm9_hose.get_node_or_null("H%d" % hi) as Node3D
-			if seg != null:
-				var sp_h := pt - prev
-				var ln_h := maxf(sp_h.length(), 0.01)
-				var cy := sp_h / ln_h
-				var cx := cy.cross(Vector3.UP)
-				cx = cx.normalized() if cx.length() > 0.02 else Vector3.RIGHT
-				seg.transform = Transform3D(Basis(cx, cy * ln_h, cx.cross(cy).normalized()), (prev + pt) * 0.5)
-			prev = pt
-		_hkm9_hose.visible = true
+		pose_hose(_hkm9_hose, _mag[0].transform)
+
+## Osprzęt HKM-9 spoza siatek modelu; zwraca wąż (`pose_hose`). Zbiornik ma rurę syfonową z korkiem z tyłu, obejmę zaworu i boczny zawór
+## napełniania — schodzą razem z nim. Na broni zostaje rura palnika w jego uchwycie i gniazdo węża w czole komory. Siatka zbiornika ma wtopiony
+## narożnik komory i spód osłony lufy, a siatki przodów z rusznikarni — koniec zbiornika z zegarem: każdy z tych kawałków wraca na swoje miejsce.
+static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
+	var steel := _metal(Color(0.25, 0.27, 0.29), 0.88, 0.34)
+	var brass := _metal(Color(0.84, 0.68, 0.26), 0.92, 0.26)
+	var big := String(tank.get_meta("part", "")) == "hkm_tank"
+	var gauge := Vector2(0.576 if big else 0.5467, 0.1238)       # zegar zbiornika, zrośnięty w siatce ze spodem osłony
+	_move_part(tank, gun, func(c: Vector3) -> bool:
+		if c.x < 0.2235:
+			return c.y > 0.117 and not big
+		return c.x > 0.5 and Vector2(c.y - 0.1597, c.z).length() < 0.0245 and (absf(c.z) > 0.0171 or gauge.distance_to(Vector2(c.x, c.y)) > 0.0212))
+	var stub := 0.574                                            # m — tylny koniec rury palnika: fabryczna kończy się pokrętłem z siatki przodu
+	for n in gun.get_children():
+		match String(n.get_meta("part", "")):
+			"hkm_gel":
+				stub = 0.590
+				_move_part(n, tank, func(c: Vector3) -> bool:
+					return c.x > 0.5649 and Vector2(c.y - 0.1597, c.z).length() > 0.0245 and (Vector2(c.x - 0.568, c.y - 0.1235).length() < 0.0215 or c.x < 0.592 and c.y < 0.108))
+			"hkm_nozzle":
+				stub = 0.626
+				_move_part(n, tank, func(c: Vector3) -> bool: return c.x > 0.5649 and c.y < 0.1463 and (c.x < 0.6222 or c.x < 0.6245 and c.y < 0.108))
+	var along := Basis(Vector3.BACK, -PI * 0.5)
+	for spec in [
+			[tank, Props._cyl(0.014, 0.351, -1.0, 24), Transform3D(along, Vector3(0.3905, 0.094, 0.0)), steel],
+			[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.24, 0.088, 0.0)), steel],
+			[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.56, 0.088, 0.0)), steel],
+			[tank, Props._cyl(0.014, 0.052, 0.017, 24), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(72.0)), Vector3(0.240, 0.072, 0.036)), brass],
+			[gun, Props._cyl(0.014, 0.715 - stub, -1.0, 24), Transform3D(along, Vector3((0.715 + stub) * 0.5, 0.094, 0.0)), steel],
+			[gun, Props._box(Vector3(0.0100, 0.0168, 0.0346)), Transform3D(Basis.IDENTITY, Vector3(0.2174, 0.1268, 0.0)), steel],
+			[gun, Props._cyl(0.0125, 0.0040, -1.0, 24), Transform3D(along, HKM_INLET - Vector3(0.0020, 0.0, 0.0)), steel],
+			[gun, Props._cyl(0.0088, 0.0004, -1.0, 20), Transform3D(along, HKM_INLET), _metal(Color(0.02, 0.02, 0.025), 0.0, 0.95)]]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = spec[1]
+		mi.mesh.material = spec[3]
+		mi.transform = spec[2]
+		(spec[0] as Node3D).add_child(mi)
+	# Wąż Ø28 mm w stalowym oplocie: 5 odcinków z pierścieniami, na końcach mosiężne nakrętki.
+	var braid := _metal(Color(0.46, 0.49, 0.52), 0.88, 0.30)
+	var ring := _metal(Color(0.14, 0.15, 0.17), 0.72, 0.44)
+	var hose := Node3D.new()
+	for i in 5:
+		var seg := Node3D.new()
+		for y in [NAN, -0.28, 0.0, 0.28]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = Props._cyl(0.014, 1.0, -1.0, 20) if is_nan(y) else Props._cyl(0.016, 0.14, -1.0, 20)
+			mi.mesh.material = braid if is_nan(y) else brass if i == 0 and y < 0.0 or i == 4 and y > 0.0 else ring
+			mi.position.y = 0.0 if is_nan(y) else y
+			seg.add_child(mi)
+		hose.add_child(seg)
+	hose.visible = false
+	gun.add_child(hose)
+	return hose
+
+## Przenosi z siatek `from` do `to` trójkąty, dla których `takes` (środek trójkąta w układzie broni) daje prawdę.
+static func _move_part(from: Node3D, to: Node3D, takes: Callable) -> void:
+	var list := from.find_children("*", "MeshInstance3D", true, false)
+	if from is MeshInstance3D:
+		list.append(from)
+	for mi: MeshInstance3D in list:
+		var cut := GunModel.cut(mi.mesh, 2, func(c: Vector3) -> int: return 1 if takes.call(c) else 0, true)
+		mi.mesh = cut[0]
+		if (cut[1] as Mesh).get_surface_count() > 0:
+			to.add_child(GunModel.piece(mi, cut[1]))
+
+static func _metal(col: Color, metallic: float, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.metallic = metallic
+	m.roughness = rough
+	return m
+
+## Wąż HKM-9 z gniazda w czole komory do grzbietu zbiornika stojącego w `tank` (układ broni): wychodzi ze szczeliny między nimi, im dalej, tym
+## większym łukiem do przodu i na prawo.
+static func pose_hose(hose: Node3D, tank: Transform3D) -> void:
+	var a := HKM_INLET
+	var d := tank * HKM_NECK
+	var away := a.distance_to(d) - a.distance_to(HKM_NECK)
+	hose.visible = away > 0.001
+	var bow := smoothstep(0.0, 0.07, away)
+	var thick := smoothstep(0.0, 0.012, away)
+	var b := a + Vector3(0.050, -0.004, 0.012) * bow
+	var c := d + Vector3(0.026, 0.042, 0.036) * bow
+	var prev := a
+	for i in 5:
+		var at := a.bezier_interpolate(b, c, d, float(i + 1) / 5.0)
+		(hose.get_child(i) as Node3D).transform = Props.span(prev, at) * Transform3D(Basis.from_scale(Vector3(thick, 1.0, thick)), Vector3.ZERO)
+		prev = at
