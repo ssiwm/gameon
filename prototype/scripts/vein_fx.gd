@@ -418,6 +418,11 @@ func _show_mark(nm: String, on: bool, delta: float, prm := {}) -> void:
 static func _progress(info: Dictionary) -> float:
 	return 1.0 - clampf(float(info["windup_left"]) / maxf(float(info["windup_dur"]), 0.01), 0.0, 1.0)
 
+## Strona macki; cel pod osią: ta, w którą patrzy (tak samo bije `vein_motion.gd`).
+static func _lash_side(info: Dictionary, wind: bool) -> float:
+	var side := float(info["atk_side"] if wind else info["strike_side"])
+	return side if absf(side) >= 0.5 or absf(float(info["face"])) <= 0.1 else signf(float(info["face"]))
+
 func _tick_lash(delta: float, info: Dictionary) -> void:
 	var st := float(info["strike_t"])
 	var wind := int(info["atk"]) == int(boss.Atk.LASH)
@@ -425,9 +430,7 @@ func _tick_lash(delta: float, info: Dictionary) -> void:
 	if not wind and not hit:
 		_show_mark("lash", false, delta, {"flash": 0.0})
 		return
-	var side := float(info["atk_side"] if wind else info["strike_side"])
-	if absf(side) < 0.5 and absf(float(info["face"])) > 0.1:
-		side = signf(float(info["face"]))
+	var side := _lash_side(info, wind)
 	var far := float(boss.LASH_RANGE_X + boss.LASH_SLACK) * PX
 	var near := float(boss.LASH_BACK) * PX if absf(side) > 0.5 else far
 	_show_mark("lash", true, delta, {
@@ -440,7 +443,7 @@ func _tick_sweep(delta: float, info: Dictionary, clip: Vector2) -> void:
 	var g := _progress(info) if wind else 1.0
 	var far := float(boss.SWEEP_RANGE) * PX
 	var lim := Vector2(maxf(-far, (clip.x - boss.global_position.x) * PX), minf(far, (clip.y - boss.global_position.x) * PX))
-	_show_mark("sweep", wind, delta, {"span": lim, "grow": g})
+	_show_mark("sweep", wind, delta, {"span": lim, "grow": g} if wind else {})
 	_swell = move_toward(_swell, smoothstep(0.1, 1.0, g) if wind else 0.0, delta / (0.12 if wind else 0.2))
 	var wt := float(boss._wave_t)
 	var speed := float(boss.SWEEP_SPEED) * PX
@@ -498,9 +501,9 @@ func _tick_glow(info: Dictionary, pts: Dictionary, move: int) -> void:
 		_set_light(at + Vector3(0.0, 0.0, 0.35), c, 2.6 * k * up, 2.6)
 	elif move == int(boss.Move.TRAVEL) and bool(info["hump_lit"]):
 		_set_light(global_position + Vector3(0.0, 1.45, 1.0), FIRE, 1.3 + 0.7 * pulse, 2.2)      # „teraz go trafisz”
-	elif move == int(boss.Move.EMERGE):
+	elif move == int(boss.Move.EMERGE) and (boss.emerge_mark as Vector2).is_finite():
 		var g := 1.0 - clampf(float(info["move_left"]) / maxf(float(info["move_dur"]), 0.01), 0.0, 1.0)
-		_set_light(global_position + Vector3(0.0, 0.35, 0.6), FIRE, 0.4 + 2.6 * g * g, 3.4)
+		_set_light(Level3D.px_to_m(boss.emerge_mark) + Vector3(0.0, 0.35, 0.6), FIRE, 0.4 + 2.6 * g * g, 3.4)
 	else:
 		_light.visible = false
 
@@ -534,7 +537,7 @@ func _chips(at: Vector2, n: int) -> void:
 ## Smuga za szponem: krótka zamglona wstęga w zamachu i w chwili uderzenia.
 func _tick_claws(delta: float, info: Dictionary, pts: Dictionary) -> void:
 	var wind := int(info["atk"]) == int(boss.Atk.LASH)
-	var side := float(info["atk_side"] if wind else info["strike_side"])
+	var side := _lash_side(info, wind)
 	var swing := wind and float(info["windup_left"]) < 0.17 or not wind and float(info["strike_t"]) < 0.05 and String(info["attack_action"]) == "lash"
 	var im := _trail.mesh as ImmediateMesh
 	if im.get_surface_count() > 0:

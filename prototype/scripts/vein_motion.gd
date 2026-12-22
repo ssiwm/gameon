@@ -28,7 +28,10 @@ const HIT_T := 0.32              ## s: odruch po trafieniu
 const FOLD_T := 0.22             ## s: macki kurczą się pod podłogą i odrastają przy wynurzeniu
 const FOLDED := 0.12             ## skala zwiniętych macek i ogona: przed czołem gruntu (z = 1,1 m) nic nie wisi
 const HUMP_BACK := 0.225         ## garb cofnięty w głąb (układ modelu): dolne płyty nie wychodzą przed czoło gruntu
-const BACK_SINK := Vector2(0.64, 0.78)      ## cofa się dopiero na tej głębokości (`sink`): wyżej wyprostowane plecy weszłyby w ścianę
+const BACK_SINK := Vector2(0.64, 0.78)      ## cofa się na tej głębokości (`sink`)…
+const BACK_DIVE := Vector2(0.80, 0.94)      ## …a schodząca później, gdy łeb jest już pod podłogą: wyżej wszedłby w ścianę
+const BACK_T := 0.12             ## s: najszybsze cofnięcie i powrót; zabita pod podłogą wypływa w 0,25 s i bez tego skakała o metr
+const TURN_K_T := 0.15           ## s: tak samo powrót obrotu do celu, gdy ginie w zanurzaniu
 const SINK_FOLD := 0.06          ## postęp zanurzenia, od którego macki się kurczą
 const CLEAR_SINK := 0.04          ## płycej (`sink`) wypływające macki mogą się już rozkładać
 const TAIL_FOLD_T := 0.40        ## s: ogon jest dłuższy od macek, więc kurczy się i odrasta wolniej
@@ -117,6 +120,8 @@ var _carry := PackedVector3Array()   ## różnica pozy z chwili zmiany fazy
 var _fresh := true                   ## pierwsza klatka po wczytaniu albo restarcie: bez wygładzania
 var _fold := 0.0                     ## 0–1: macki skurczone, z podłogi wystaje sam grzbiet pancerza (garb)
 var _tail_fold := 0.0                ## 0–1: to samo dla ogona
+var _back := 0.0                     ## 0–1: cofnięcie garbu w głąb (`HUMP_BACK`)
+var _turn_k := 1.0                   ## 0–1: udział obrotu do celu; pod podłogą 0
 var _ph: int = Ph.DORMANT
 var _ph_t := 0.0                     ## s w tej fazie
 var _wake := INF                     ## s od przebudzenia
@@ -262,7 +267,10 @@ func points() -> Dictionary:
 ## drżenie w bok [m], obrót wokół pionu [rad] i skalę wysokości.
 func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float) -> Dictionary:
 	# schodzi i wychodzi przodem do kamery: obrócona wysuwałaby uniesioną rękę daleko przed czoło gruntu
-	face = clampf(face, -1.0, 1.0) * (1.0 - smoothstep(0.2, 0.6, float(info.get("sink", 0.0))))
+	var sink := float(info.get("sink", 0.0))
+	var turn := 1.0 - smoothstep(0.2, 0.6, sink)
+	_turn_k = turn if _fresh else move_toward(_turn_k, turn, delta / TURN_K_T)
+	face = clampf(face, -1.0, 1.0) * _turn_k
 	_deck = float(info.get("deck", 0.0))
 	var pu := phase_of(info, dead)
 	var ph: int = pu[0]
@@ -288,10 +296,13 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 	_ph_t += delta
 	_compose(ph, float(pu[1]), face, info, dead_t)
 	# macki i ogon odrastają dopiero nad podłogą: wypływająca (ryk, śmierć w przejściu) miałaby je przed czołem gruntu
-	var deep := ph != Ph.SINK and float(info.get("sink", 0.0)) > CLEAR_SINK
+	var deep := ph != Ph.SINK and sink > CLEAR_SINK
 	var fold := 1.0 if ph == Ph.UNDER or ph == Ph.EMERGE or deep or ph == Ph.SINK and float(pu[1]) > SINK_FOLD else 0.0
 	_fold = fold if _fresh else move_toward(_fold, fold, delta / FOLD_T)
 	_tail_fold = fold if _fresh else move_toward(_tail_fold, fold, delta / TAIL_FOLD_T)
+	var lane := BACK_DIVE if ph == Ph.SINK else BACK_SINK
+	var back := 0.0 if ph == Ph.DEAD else smoothstep(lane.x, lane.y, sink)
+	_back = back if _fresh else move_toward(_back, back, delta / BACK_T)
 	if _fresh:
 		_carry.fill(Vector3.ZERO)
 	elif changed:
@@ -306,9 +317,9 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 		for i in SLOTS:
 			_out[i] = _raw[i]
 	# wyskok przy wynurzaniu gaśnie razem z głębokością, bo wyżej głowa weszłaby w pomost nad gardzielą
-	_out[RISE].y = minf(_out[RISE].y, BURST_RISE * clampf(float(info.get("sink", 0.0)) / 0.4, 0.0, 1.0))
+	_out[RISE].y = minf(_out[RISE].y, BURST_RISE * clampf(sink / 0.4, 0.0, 1.0))
 	var hit := _hit_now() * (1.0 - smoothstep(0.0, 0.3, dead_t) if dead else 1.0)
-	_write(hit, float(info.get("flinch", 0.0)) if asleep else 0.0, HUMP_BACK * smoothstep(BACK_SINK.x, BACK_SINK.y, float(info.get("sink", 0.0))))
+	_write(hit, float(info.get("flinch", 0.0)) if asleep else 0.0, HUMP_BACK * _back)
 	return {
 		"shake": sin(_hit_t * 60.0) * 0.05 * hit,
 		"yaw": deg_to_rad(FACE_YAW) * face * (1.0 - 0.12 * _fall(dead_t) if dead else 1.0),      # padając, odwraca się o 4° od tylnej ściany: ugięte nogi potrzebują miejsca
@@ -368,7 +379,7 @@ func _compose(ph: int, u: float, face: float, info: Dictionary, dead_t: float) -
 			var left := float(info.get("move_left", 1.0)) if ph == Ph.EMERGE else 1.0
 			_raw[RISE] += Vector3(0.0, BURST_RISE * (1.0 - smoothstep(0.0, BURST_T, left)), 0.0)
 		Ph.DEAD:
-			_dying(dead_t, face)
+			_dying(dead_t, face, float(info.get("sink", 0.0)))
 	if _wake < WAKE_T and ph == Ph.IDLE:          # w `Ph.ROAR` byłby drugi ryk na pierwszym: tylna macka tonęła 10 cm w posadzce
 		_roar(smoothstep(0.1, 0.4, _wake) * (1.0 - smoothstep(0.65, WAKE_T, _wake)), 0.0)
 	if _deck > 0.0:                               # ogon (prawa strona) wisi tuż pod deskami: nie unosi się i nie idzie nad grzbiet
@@ -531,8 +542,8 @@ func _hump(heave: bool) -> void:
 		_raw[a + 1].x += 12.0
 
 ## Śmierć: 0,25 s wyprostu z rykiem, potem ciężar ciała siada na nogach (kolana rozchodzą się same, bo stopy stoją), głowa i ręce opadają.
-func _dying(t: float, face: float) -> void:
-	var rear := smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.26, 0.66, t))
+func _dying(t: float, face: float, sink := 0.0) -> void:
+	var rear := smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.26, 0.66, t)) * (1.0 - smoothstep(0.1, 0.5, sink))     # pod podłogą się nie pręży: wypływa bezwładna
 	var fall := _fall(t)
 	var limp := smoothstep(0.42, 1.25, t)
 	var spasm := sin(t * 27.0) * (1.0 - smoothstep(0.1, 0.7, t)) * 3.5 + sin(t * 41.0) * 2.2 * _pulse(t, 1.28, 0.16)
