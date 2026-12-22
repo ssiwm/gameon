@@ -64,6 +64,8 @@ const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const Tarp3D := preload("res://scripts/tarp3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
+const Crag3D := preload("res://scripts/crag3d.gd")
+const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
@@ -1631,7 +1633,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
 	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
-	Cave3D.start(caves)                                     # bryły jaskini (1.1: ok. 1 s) liczą się w tle; krok „caves” po pierwszym planie tylko je wstawia
+	Cave3D.start(caves, rows)                               # rzeźba wnętrza jaskini (1.1: ok. 0,3 s) liczy się w tle; krok „caves” po pierwszym planie tylko je wstawia
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
@@ -1650,7 +1652,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			if "--towerlit" in OS.get_cmdline_user_args() and not wt.is_empty():
 				Watchtower3D.preview_lights(root, wt)
 			Backdrop3D.build_frames(root, rows)],
-		["steps", func() -> void: Step3D.build(root, rows, nat_steps)],
+		["steps", func() -> void:
+			Crag3D.trim(nat_steps, caves)
+			Step3D.build(root, rows, nat_steps)],
 		["liquids", func() -> void:
 			Level3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
 			Level3D.set_bogs(rows)
@@ -1676,7 +1680,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
-		["caves", func() -> void: Cave3D.build(root, caves)],
+		["caves", func() -> void: Cave3D.build(root, caves, rows)],
 	]
 	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
@@ -1736,6 +1740,7 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
 	Level3D.rock_rects = Cave3D.rock_rects(caves)
+	Level3D.cave_cells = Caveskin3D.cells(rows, caves)     # wnęki w płycie: ściana z modeli zamiast płyt
 	Level3D.set_shells(front, rows)
 	Building3D.door_cols = _door_cols()                    # ościeżnice drzwi do wyważenia (DESTRUCTION_CONTENT_PLAN.md W1)
 	Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
