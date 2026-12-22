@@ -223,14 +223,19 @@ func _nests() -> void:
 	# pęknięcie (sam obraz i dźwięk, bez zniszczenia): napięcie od razu, wybuch po BURST_AT, dawne pożyczone dźwięki nie grają
 	for fam in ["nest_swell", "nest_burst", "flare_ignite"]:
 		_hush(fam)
-	var sight: Node = Vfx.view3d
-	if sight != null:
-		sight.set("_scan_t", 0.5)
+	var was_view: Node = Vfx.view3d
+	var spy := NestView.new()
+	main.add_child(spy)
+	Vfx.view3d = spy
 	nest._destroy_fx()
-	check("gniazdo: krótkie światło nie czeka na przegląd świateł co 0,5 s", sight != null and float(sight.get("_scan_t")) <= 0.0)
+	var asked := [spy.scans]
 	var got := [_voice("nest_swell") != null, _voice("nest_burst") != null]
 	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
 	got.append_array([_voice("nest_burst") != null, _voice("flare_ignite") != null, cap.call("nest_swell"), cap.call("nest_burst")])
+	asked.append(spy.scans)
+	Vfx.view3d = was_view
+	spy.queue_free()
+	check("gniazdo: światło nabrzmiewania i błysk kwasu nie czekają na przegląd świateł co 0,5 s %s" % str(asked), asked == [1, 2])
 	check("gniazdo: nabrzmiewanie ostrzega %.2f s przed pęknięciem, oba z napisem %s" % [nest.BURST_AT, str(got)], got == [true, false, true, false, 1, 1])
 	Audio.caption.disconnect(on_cap)
 	Audio._listener_pos = listener
@@ -996,6 +1001,15 @@ func _net_order() -> void:
 	boss.set_physics_process(true)
 	await _ticks(2)
 	_calm()
+
+## Widok 3D na czas pęknięcia gniazda: liczy prośby o przegląd świateł, reszta efektów tylko nie może się wywrócić.
+class NestView extends Node:
+	var scans := 0
+	func lights_changed() -> void: scans += 1
+	func spawn_burst(_at: Vector2, _cfg: Dictionary) -> void: pass
+	func mirror_gib(_b: Node, _kind: Variant, _sz: Variant) -> void: pass
+	func mirror_blood(_at: Vector2, _r: float, _acid := false) -> void: pass
+	func mirror_debris(_b: Node, _sz: Variant, _col: Variant) -> void: pass
 
 ## Zamiast widoku 3D: miejsca krwi z `boss.gd: _blood` (px świata).
 class BurstSpy extends Node:
