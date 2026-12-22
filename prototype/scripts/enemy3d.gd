@@ -8663,6 +8663,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_sk.reset_bone_poses()
 	if _skipped and not _dead:
 		_blade_was = Vector3.ZERO
+		_blade_side = Vector3.ZERO
 		_w.clear()                                    # wejście w kadr (sfera cięcia ma zapas ok. 40 px): od razu bieżąca poza, bez starych kotwic
 		_steps.clear()
 		_foot_ease.clear()
@@ -9625,7 +9626,7 @@ func _clamp_blade() -> void:
 	if best != 0.0:
 		_rot_world(hand, axis, best)
 
-## Ostrze (SPEC `squeeze_ease`) obraca się najwyżej BLADE_SPIN na sekundę: gdy w obrocie ciała tuż przy murze dłoń zatacza łuk przez ścianę
+## Ostrze (SPEC `squeeze_ease`) obraca się o BLADE_SPIN na sekundę, a szybciej tylko wtedy, gdy przeszkoda nie zostawia innej drogi: gdy w obrocie ciała tuż przy murze dłoń zatacza łuk przez ścianę
 ## albo stan zmienia kierunek tasaka na przeciwny, nadgarstek przeskakiwał o 50–120° w jednej klatce. Gdy krok do celu wchodzi w świat, ostrze
 ## obchodzi przeszkodę: z kilku kroków (najpierw w bok, na zewnątrz prawej ręki, bo pod kładką 29 px nie przejdzie ani dołem, ani górą) wygrywa
 ## najtańszy — stopnie, które zostają do celu, 25 za każdy px w świecie (najwyżej 2 px) i sześciokrotnie za obrót ponad BLADE_SPIN. Gdy brał

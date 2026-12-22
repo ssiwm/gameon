@@ -3799,6 +3799,7 @@ func rzeznik_etap3() -> void:
 	_state_blade()
 	_strike_turn()
 	_strike_spin()
+	_back_in_view()
 	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
 	root.add_child(em)
@@ -3924,10 +3925,10 @@ func _crouch_path(cases: Array = CROUCH_CASES) -> void:
 	for c in cases:
 		for run in [[60.0, false], [60.0, true], [30.0, true], [120.0, false]]:
 			_crouch_run(c, run[0], run[1])
-		if c[0] == "turns 14 px before a wall under a deck":      # fazy oddechu, w których ostrze nie miało wolnej drogi i przeskakiwało o 110–135°
-			for warm in [48, 96, 126]: _crouch_run(c, 60.0, true, warm)
+		if c[0] == "turns 14 px before a wall under a deck":      # osobniki, u których ostrze nie miało wolnej drogi i przeskakiwało o 110–136° (12 na 240 obrotów)
+			for life in [18, 54, 80]: _crouch_run(c, 60.0, true, life)
 
-func _crouch_run(c: Array, fps: float, flip: bool, warm := 40) -> void:
+func _crouch_run(c: Array, fps: float, flip: bool, life := 11) -> void:
 	var dt := 1.0 / fps
 	var sgn := -1.0 if flip else 1.0
 	var e := Enemy.new()
@@ -3935,6 +3936,7 @@ func _crouch_run(c: Array, fps: float, flip: bool, warm := 40) -> void:
 	e.setup("rzeznik")
 	var sk: Skeleton3D = e.get("_sk")
 	var b: Dictionary = e.get("_b")
+	e.life_seed = life                                             # bez ziarna oddech zależy od liczby wcześniejszych egzemplarzy
 	e.body_half = 13.0                                             # jak w grze (enemy_defs `size`)
 	var stop := float(c[2])
 	var x := float(c[1])                                           # px wzdłuż zwrotu od krawędzi
@@ -3953,7 +3955,7 @@ func _crouch_run(c: Array, fps: float, flip: bool, warm := 40) -> void:
 		if h0 + float(up[0]) < tall and d * sgn > 0.0: out = minf(out, -at)
 		if d * sgn * side > 0.0 and at * side < 0.0 and h1 >= CROUCH_UNDER and h0 <= float(c[6]): out = minf(out, absf(at))
 		return out
-	for f in warm: e.pose(dt, "idle", flip, Color.WHITE)
+	for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
 	var prev := {}
 	var worst := {"walk": [0.0, "", 0.0, 0.0], "strike": [0.0, "", 0.0, 0.0], "turn": [0.0, "", 0.0, 0.0]}      # faza → [px, kto i kiedy, °, s]
 	var ang := float(_blade_state(e, sgn)["ang"])
@@ -4016,10 +4018,10 @@ func _crouch_run(c: Array, fps: float, flip: bool, warm := 40) -> void:
 		if in_world > float(deep[0]): deep = [in_world, "%s %.2f s" % [phase, t]]
 		t += dt
 		if clock >= 0.0: clock += dt
-	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s%s" % [c[0], fps, flip, "" if warm == 40 else " after %d frames" % warm]
+	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s%s" % [c[0], fps, flip, "" if life == 11 else " seed %d" % life]
 	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=%.0f px, %.0f<=%.0f deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
 		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], 13.0 if tall > 0.0 else 11.0, worst["turn"][2], 55.0],
-		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= 55.0)      # 35° (BLADE_SPIN) i obrót samego ciała
+		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= 55.0)      # 35° (BLADE_SPIN; przy przeszkodzie do 52,5°) i obrót samego ciała
 	check("%s: blade stays out of the wall, deck and floor (%.1f<=2 px, %s)" % [tag, deep[0], deep[1]], float(deep[0]) <= 2.0)
 	if c[3] == "strike":
 		var near := minf(19.0, -stop - 4.0) if tall > 0.0 else 19.0      # gracz przyparty do muru: ostrze dochodzi do muru, a nie przez mur
@@ -4066,6 +4068,7 @@ func _state_blade() -> void:
 			if is_finite(gap): e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(gap if d * sgn > 0.0 else INF, lim)
 			if is_finite(deck): e.ceiling = func(dx: float, lim: float) -> float: return 0.0 if dx * sgn >= gap else minf(deck, lim)
 			var into := func(at: float, h: float) -> float: return maxf(-h, maxf(at - gap, h - deck))
+			e.life_seed = 11
 			for f in (83 if flip else 40): e.pose(dt, "idle", flip, Color.WHITE)
 			var sk: Skeleton3D = e.get("_sk")
 			var b: Dictionary = e.get("_b")
@@ -4129,7 +4132,7 @@ func _strike_turn() -> void:
 			e.free()
 		check("rzeznik E3 turning to a wall 15 px behind right after a strike, flip=%s: joints %.1f px per frame, without the wall %.1f (+2.5 at most)" % [flip, fast[1], fast[0]], fast[1] <= fast[0] + 2.5)
 
-## Cios tasakiem pod stropem każdej wysokości: ramię, przedramię i dłoń, liczone razem ze skrętem wokół osi, idą bez przeskoku. Strop 43–45 px
+## Cios tasakiem w otwartym polu i pod siedmioma stropami: ramię, przedramię i dłoń, liczone razem ze skrętem wokół osi, idą bez przeskoku. Strop 43–45 px
 ## dociska dłoń, więc oś ramienia mijała kierunek łokcia z klipu o 5°: przedramię skręcało o 137°, a łokieć skakał o 11 px tuż przed ciosem.
 func _strike_spin() -> void:
 	var dt := 1.0 / 60.0
@@ -4140,6 +4143,7 @@ func _strike_spin() -> void:
 			e.setup("rzeznik")
 			e.body_half = 13.0
 			if is_finite(deck): e.ceiling = func(_dx: float, lim: float) -> float: return minf(deck, lim)
+			e.life_seed = 11
 			for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
 			var sk: Skeleton3D = e.get("_sk")
 			var b: Dictionary = e.get("_b")
@@ -4166,6 +4170,35 @@ func _strike_spin() -> void:
 			check("rzeznik E3 strike, deck %.1f px, flip=%s: arm %.0f<=45 deg/frame (f%d), forearm %.0f<=56 (f%d), hand %.0f<=45 (f%d), elbow %.1f<=5.5 px (f%d), wrist %.2f>=-0.15 (f%d)" % [
 				deck, flip, spin["RightArm"][0], spin["RightArm"][1], spin["RightForeArm"][0], spin["RightForeArm"][1], spin["RightHand"][0], spin["RightHand"][1], elbow[0], elbow[1], fold[0], fold[1]],
 				float(spin["RightArm"][0]) <= 45.0 and float(spin["RightForeArm"][0]) <= 56.0 and float(spin["RightHand"][0]) <= 45.0 and float(elbow[0]) <= 5.5 and float(fold[0]) >= -0.15)
+			e.free()
+
+## Wychodzi z kadru w stanie z innym kierunkiem tasaka, poza kadrem wraca do postawy: pierwsza klatka po powrocie to od razu bieżąca poza.
+## Bez czyszczenia `_blade_side` dłoń dokręcała się ze starego płazu po 35° na klatkę.
+func _back_in_view() -> void:
+	var dt := 1.0 / 60.0
+	for c in [["sleep", 0], ["stun", 4], ["charge", 2], ["skid", 5]]:
+		for flip in [false, true]:
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup("rzeznik")
+			e.body_half = 13.0
+			e.life_seed = 11
+			var sk: Skeleton3D = e.get("_sk")
+			var hand := int((e.get("_b") as Dictionary)["RightHand"])
+			var sleep: bool = c[0] == "sleep"
+			for f in 60: e.pose(dt, "sleep" if sleep else "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, int(c[1]))
+			var before := sk.get_bone_global_pose(hand).basis.get_rotation_quaternion()
+			e.skip_skeleton = true
+			for f in 240: e.pose(dt, "idle", flip, Color.WHITE)
+			e.skip_skeleton = false
+			var worst := [0.0, 0]
+			var prev := Quaternion.IDENTITY
+			for f in 12:
+				e.pose(dt, "idle", flip, Color.WHITE)
+				var now := sk.get_bone_global_pose(hand).basis.get_rotation_quaternion()
+				if f > 0 and rad_to_deg(now.angle_to(prev)) > float(worst[0]): worst = [rad_to_deg(now.angle_to(prev)), f]
+				prev = now
+			check("rzeznik E3 back in view after %s, flip=%s: hand turns %.1f<=5 deg per frame (f%d), %.0f deg from the old pose" % [c[0], flip, worst[0], worst[1], rad_to_deg(prev.angle_to(before))], float(worst[0]) <= 5.0)
 			e.free()
 
 ## Otoczka ręki przed kładką (`_wall_into`): płyta zatrzymuje tylko to, co jest na jej wysokości, a mur — najdalszy punkt.
@@ -4239,8 +4272,9 @@ func _blade_clamp_rules() -> void:
 	e._sq_room = 29.2
 	e._sq_fb = 0.3
 	e._sq_v = 40.0
+	var held := e._blade_was != Vector3.ZERO and e._blade_side != Vector3.ZERO
 	e.revive()
-	check("rzeznik E3 revive: strike and crouch memory cleared", e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0
+	check("rzeznik E3 revive: strike and crouch memory cleared", held and e._blade_was == Vector3.ZERO and e._blade_side == Vector3.ZERO and e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0
 		and e._sq_room == INF and e._sq_fb == 0.0 and e._sq_v == 0.0)
 	e.free()
 
