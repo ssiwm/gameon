@@ -467,10 +467,7 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEAD:
 		_tick_death_fx(delta)
 	if not NoiseMgr.is_server():
-		_tick_view_clock(delta)
-		position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
-		_tick_sink_vis(delta)
-		_face_vis = move_toward(_face_vis, face, delta * 2.0 / (TURN_T * Difficulty.m("boss_cd")))
+		_tick_client(delta)
 		return
 	if state == State.AWAKE:
 		_tick_maw(delta)
@@ -485,7 +482,7 @@ func _physics_process(delta: float) -> void:
 			_tick_face(delta)
 	elif state == State.DORMANT and waiting:
 		_tick_wait(delta)
-	_tick_sink_vis(delta)
+	_tick_sink_vis(delta, sink)
 	_face_vis = face
 	_tick_spits(delta)
 	if spit_mark != Vector2.INF and atk != Atk.SPIT and _spits.is_empty():
@@ -496,8 +493,24 @@ func _physics_process(delta: float) -> void:
 	if _net_t <= 0.0:
 		_send_state(false)
 
-func _tick_sink_vis(delta: float) -> void:
-	_sink_vis = move_toward(_sink_vis, sink, delta * (CORPSE_VIS_RATE if state == State.DEAD else SINK_VIS_RATE))
+func _tick_client(delta: float) -> void:
+	_tick_view_clock(delta)
+	position = _snaps.pos(_remote_pos)                   # droga z bufora stanów (net_snaps.gd)
+	_tick_sink_vis(delta, _sink_now())
+	_face_vis = move_toward(_face_vis, face, delta * 2.0 / (TURN_T * Difficulty.m("boss_cd")))
+
+func _tick_sink_vis(delta: float, goal: float) -> void:
+	_sink_vis = move_toward(_sink_vis, goal, delta * (CORPSE_VIS_RATE if state == State.DEAD else SINK_VIS_RATE))
+
+## Klient: zanurzenie z własnego zegara etapu, wzorem serwera (`_tick_move`). `sink` z `_sync` przychodzi co 0,1 s, więc ciało schodziło
+## skokami po pół metra, choć poza szła płynnie.
+func _sink_now() -> float:
+	if state == State.AWAKE and _move_dur > 0.0:
+		if move == Move.SINK:
+			return clampf(1.0 - _move_t / _move_dur, 0.0, 1.0)
+		if move == Move.EMERGE:
+			return clampf(_move_t / _move_dur, 0.0, 1.0) * 0.35 + 0.65
+	return sink
 
 # ---------------------------------------------------------------- ruch w hali (VEIN_PLAN.md §7, E2)
 
@@ -1183,7 +1196,8 @@ func _die() -> void:
 	_set_atk(Atk.NONE)
 	hp = 0.0
 	maw_open = false
-	spit_mark = Vector2.INF
+	if _spits.is_empty():
+		spit_mark = Vector2.INF       # kula w locie dalej rani: boty omijają to miejsce do rozbryzgu
 	emerge_mark = Vector2.INF
 	_wave_r = -1.0
 	_hurt_on = false

@@ -28,7 +28,9 @@ const EMERGE_SLABS := 15
 const TRAIL_STEP := 0.62         ## m: co tyle garb wypycha następną płytę
 const TRAIL_T := 1.0             ## s: płyta za garbem unosi się i siada z powrotem
 const THROW_T := 1.7             ## s: płyty wyrzucone przy wynurzeniu lecą, leżą i zapadają się w wodę
-const CLAW_TRAIL := 9            ## punktów smugi za szponem
+const TRAIL_AGE := 0.13          ## s: tak długo widać smugę za szponem
+const TRAIL_DT := 0.013          ## s: najgęściej co tyle zapisany punkt smugi, więc jej długość nie zależy od liczby klatek
+const WAVE_X := 15.0             ## m: pół szerokości siatki fali (sięga dalej niż `_wave_reach`)
 const RED := Color(1.0, 0.085, 0.035)
 const FIRE := Color(1.0, 0.36, 0.07)
 const ACID := Color(0.42, 1.0, 0.12)
@@ -162,7 +164,7 @@ uniform float front = -1.0;
 uniform float tall = 0.9;
 uniform float power = 0.0;
 uniform float swell = 0.0;
-uniform vec2 clip = vec2(-14.0, 14.0);
+uniform vec2 clip = vec2(-15.0, 15.0);
 uniform float clock = 0.0;
 varying vec3 v_p;
 varying float v_h;
@@ -290,7 +292,7 @@ func setup(b: Node2D, layers: int) -> void:
 	_mark("emerge", 1, FIRE, _strip("disc"))
 	_wave_mat = _shader_mat(WAVE_SHADER, "wave")
 	_wave = _node("Wave", _wave_mesh(), _wave_mat)
-	_wave.custom_aabb = AABB(Vector3(-15.0, -0.2, -2.2), Vector3(30.0, 2.0, 3.6))
+	_wave.custom_aabb = AABB(Vector3(-WAVE_X - 1.0, -0.2, -2.2), Vector3(2.0 * WAVE_X + 2.0, 2.0, 3.6))
 	_wave_mat.set_shader_parameter("tall", WAVE_H)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -346,7 +348,20 @@ func _mark(nm: String, kind: int, col: Color, mesh: Mesh) -> void:
 
 # ---------------------------------------------------------------- klatka
 
-## Jedna klatka. `model` to `enemy3d.gd` bestii albo null, `clip` granice hali [px świata] w osi x. Śpiąca i martwa nie mają efektów.
+## Granice efektów na podłodze [px świata]: ściany hali, a przy otwartej bramie tylko wschodnia, bo fala trafia też w przedsionku.
+static func hall_clip(level: Node) -> Vector2:
+	var hall: Rect2 = level.arena_rect if level != null else Rect2()
+	if not hall.has_area():
+		return Vector2(-INF, INF)
+	return Vector2(hall.position.x if bool(level.vein_gate_closed) else -INF, hall.end.x)
+
+## Najdalej [px], gdzie fala jeszcze trafia (`boss.gd: _tick_wave`): ostatni krok serwera wypada tuż za `SWEEP_RANGE`, a trafienie liczy się
+## jeszcze pół grubości fali dalej.
+func _wave_reach() -> float:
+	var step := float(boss.SWEEP_SPEED) / float(Engine.physics_ticks_per_second)
+	return 24.0 + (floorf((float(boss.SWEEP_RANGE) - 24.0) / step) + 1.0) * step + float(boss.SWEEP_HALF)
+
+## Jedna klatka. `model` to `enemy3d.gd` bestii albo null, `clip` granice hali (`hall_clip`). Śpiąca i martwa nie mają efektów.
 func sync(delta: float, model: Node3D, clip: Vector2) -> void:
 	var info: Dictionary = boss.view_info()
 	var fights: bool = bool(info["alive"]) and int(info["state"]) != int(boss.State.DORMANT) and boss.is_visible_in_tree()
@@ -445,7 +460,8 @@ func _tick_sweep(delta: float, info: Dictionary, clip: Vector2) -> void:
 	var wind := int(info["atk"]) == int(boss.Atk.SWEEP)
 	var g := _progress(info) if wind else 1.0
 	var far := float(boss.SWEEP_RANGE) * PX
-	var lim := Vector2(maxf(-far, (clip.x - boss.global_position.x) * PX), minf(far, (clip.y - boss.global_position.x) * PX))
+	var edge := _wave_reach() * PX
+	var lim := Vector2(maxf(-edge, (clip.x - boss.global_position.x) * PX), minf(edge, (clip.y - boss.global_position.x) * PX))
 	_show_mark("sweep", wind, delta, {"span": lim, "grow": g} if wind else {})
 	_swell = move_toward(_swell, smoothstep(0.1, 1.0, g) if wind else 0.0, delta / (0.12 if wind else 0.2))
 	var wt := float(boss._wave_t)
@@ -558,15 +574,19 @@ func _tick_claws(delta: float, info: Dictionary, pts: Dictionary) -> void:
 		var pt: Array = _trail_pts[key]
 		for e: Array in pt:
 			e[2] += delta
-		while not pt.is_empty() and (float(pt[0][2]) > 0.13 or pt.size() > CLAW_TRAIL):
+		while not pt.is_empty() and (float(pt[0][2]) > TRAIL_AGE):
 			pt.pop_front()
 		if swing and side * (-1.0 if key == "l" else 1.0) > -0.5 and pts.has("claw_" + key):      # bez strony biją obie ręce
-			pt.append([pts["claw_" + key], pts["wrist_" + key], 0.0])
+			var now := [pts["claw_" + key], pts["wrist_" + key], 0.0]
+			if pt.size() >= 2 and float(pt[-2][2]) < TRAIL_DT:
+				pt[-1] = now                          # szybki ekran: koniec smugi idzie za szponem, a zapisane punkty zostają rzadkie
+			else:
+				pt.append(now)
 		if pt.size() < 2:
 			continue
 		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for e: Array in pt:
-			var a := 0.42 * pow(1.0 - float(e[2]) / 0.13, 1.5)      # ciemna: w mroku jaśniejsza wyglądała jak płaski kawałek papieru
+			var a := 0.42 * pow(1.0 - float(e[2]) / TRAIL_AGE, 1.5)      # ciemna: w mroku jaśniejsza wyglądała jak płaski kawałek papieru
 			im.surface_set_color(Color(0.13, 0.035, 0.025, a))
 			im.surface_add_vertex(e[0])
 			im.surface_set_color(Color(0.07, 0.01, 0.01, 0.0))
@@ -720,14 +740,14 @@ static func _wave_mesh() -> ArrayMesh:
 	if _meshes.has("wave"):
 		return _meshes["wave"]
 	var rows := [[Z_BACK, 1.0], [-1.3, 1.0], [-0.55, 1.0], [0.1, 1.0], [0.65, 1.0], [Z_FRONT - 0.04, 1.0], [Z_FRONT + 0.02, 0.0]]
-	var cols := 224
+	var cols := 240
 	var v := PackedVector3Array()
 	var uv := PackedVector2Array()
 	var nm := PackedVector3Array()
 	var idx := PackedInt32Array()
 	for r: Array in rows:
 		for c in cols + 1:
-			v.append(Vector3(lerpf(-14.0, 14.0, float(c) / float(cols)), 0.0, r[0]))
+			v.append(Vector3(lerpf(-WAVE_X, WAVE_X, float(c) / float(cols)), 0.0, r[0]))
 			uv.append(Vector2(float(c) / float(cols), r[1]))
 			nm.append(Vector3.UP)
 	for r in rows.size() - 1:
