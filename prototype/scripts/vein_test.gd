@@ -725,7 +725,7 @@ func _clocks() -> void:
 			while not queue.is_empty() and float(queue[0][0]) <= 0.0:
 				var c: Array = queue.pop_front()
 				boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, boss.Atk.SWEEP, false, false, 1, 0, Vector2.INF, boss.position, boss.Move.UP, 0.0,
-					Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([c[1], total, 0.0, 0.0, 0.0]))
+					Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([c[1], total, 0.0, 0.0, 0.0]), boss._step)
 			boss._tick_view_clock(dt)
 			if int(boss.atk) != 0:
 				var left := float(boss.view_info()["windup_left"])
@@ -737,7 +737,7 @@ func _clocks() -> void:
 	boss._reset_view_clock()
 	boss.atk = 0
 	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, boss.Atk.LASH, false, false, 1, 0, Vector2.INF, boss.position, boss.Move.UP, 0.0,
-		Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.31, 0.75, 0.0, 0.0, 0.0]))
+		Vector2.INF, 0.0, false, -1.0, false, 1.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.31, 0.75, 0.0, 0.0, 0.0]), boss._step)
 	var jv: Dictionary = boss.view_info()
 	check("dołączający w zapowiedzi od razu ma właściwą chwilę (zostało %.2f z %.2f s), bez wymyślonego ciosu" % [jv["windup_left"], jv["windup_dur"]],
 		is_equal_approx(float(jv["windup_left"]), 0.31) and is_equal_approx(float(jv["windup_dur"]), 0.75) and is_inf(float(jv["strike_t"])))
@@ -751,10 +751,10 @@ func _clocks() -> void:
 	player._invuln = 0.0
 	await _ticks(2)
 
-## Klient (`_sync` bez symulacji serwera) w zapowiedzi ataku `a`, na etapie ruchu `mv`.
-func _net_wind(a: int, mv: int, em := Vector2.INF) -> void:
+## Klient (`_sync` bez symulacji serwera) w zapowiedzi ataku `a`, na etapie ruchu `mv`; `step` = numer etapu, −1 = ten, który klient zna.
+func _net_wind(a: int, mv: int, em := Vector2.INF, step := -1) -> void:
 	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, a, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
-		em, 1.0, false, -1.0, false, 1.0 if a != 0 else 0.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.04, 0.75, 0.0, 0.02, 2.0]))
+		em, 1.0, false, -1.0, false, 1.0 if a != 0 else 0.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.04, 0.75, 0.0, 0.02, 2.0]), step if step >= 0 else int(boss._step))
 
 ## Klient: zdarzenia idą kanałem niezawodnym i bywają szybsze od `_sync`. Stan ma się zmienić ze zdarzeniem, a `_sync` sprzed niego nie może
 ## go cofnąć: przedtem cios nie miał rozbłysku, zamach wracał, a przy zapowiedzi wynurzenia ciało i światło skakały.
@@ -763,44 +763,75 @@ func _net_order() -> void:
 	boss.set_physics_process(false)
 	var bad: Array[String] = []
 	for c: Array in [["lash_go", boss.Atk.LASH, 1.0], ["sweep_go", boss.Atk.SWEEP, 0.0], ["blinded", boss.Atk.SPIT, 0.0], ["sink", boss.Atk.LASH, 0.0]]:
-		boss._sim_t += boss.LATE_SYNC_T + 0.1
-		_net_wind(c[1], boss.Move.UP)
+		var n: int = boss._step + 1
+		_net_wind(c[1], boss.Move.UP, Vector2.INF, n)
 		var wound: bool = int(boss.atk) == int(c[1]) and int(boss.move) == int(boss.Move.UP)
-		boss._event(c[0], c[2])
+		boss._event(c[0], c[2], n + 1)
 		var state := func() -> bool:
 			return int(boss.atk) == 0 and not boss.winding and not boss.spitting and (int(boss.move) == int(boss.Move.SINK)) == (c[0] == "sink") \
 				and boss.stunned == (c[0] == "blinded") and boss.maw_open == (c[0] == "blinded")
 		var now: bool = state.call()
-		_net_wind(c[1], boss.Move.UP)
+		_net_wind(c[1], boss.Move.UP, Vector2.INF, n)
+		_net_wind(0, boss.Move.UP, Vector2.INF, n - 1)                  # sprzed zapowiedzi: oślepienie zaraz po jej początku
 		var held: bool = state.call()
 		if c[0] == "sink":
 			held = held and is_equal_approx(float(boss.view_info()["move_left"]), boss.SINK_T)
-		boss._sim_t += boss.LATE_SYNC_T + 0.1
-		_net_wind(c[1], boss.Move.UP)
+		_net_wind(c[1], boss.Move.UP, Vector2.INF, n + 2)                # następna zapowiedź bez żadnego odstępu
 		if not (wound and now and held and int(boss.atk) == int(c[1])):
 			bad.append("%s: przedtem %s, od razu %s, po spóźnionym %s, następna zapowiedź %s" % [c[0], str(wound), str(now), str(held), str(int(boss.atk) == int(c[1]))])
 	check("klient: cios, oślepienie i zanurzenie kończą zapowiedź od razu, a spóźniony `_sync` jej nie przywraca %s" % str(bad), bad.is_empty())
+	# odwrotnie: zdarzenie powtórzone przez ENet, gdy `_sync` pokazał już dalszy etap
+	bad.clear()
+	for c: Array in [["lash_go", 1.0, boss.Atk.SPIT, boss.Move.UP], ["sweep_go", 0.0, boss.Atk.LASH, boss.Move.UP], ["blinded", 0.0, boss.Atk.LASH, boss.Move.UP],
+			["sink", 0.0, 0, boss.Move.TRAVEL], ["emerge_warn", 1.2, 0, boss.Move.ROAR], ["emerge", 0.0, boss.Atk.LASH, boss.Move.UP], ["death", 0.0, boss.Atk.LASH, boss.Move.UP]]:
+		for gap: int in ([0, 1] if c[0] == "sink" else [1]):            # przejście nie ma własnego numeru: ten sam etap co zanurzenie
+			var n: int = boss._step + 1
+			_net_wind(c[2], c[3], Vector2.INF, n + gap)
+			boss._strike_t = INF
+			var was: Dictionary = boss.view_info()
+			boss._event(c[0], c[1], n)
+			var after: Dictionary = boss.view_info()
+			for k: String in ["state", "move", "atk", "stunned", "maw_open", "sink", "move_left", "windup_left", "strike_t"]:
+				if was[k] != after[k]:
+					bad.append("%s: %s %s → %s" % [c[0], k, str(was[k]), str(after[k])])
+	check("klient: zdarzenie powtórzone po czasie nie cofa późniejszego etapu %s" % str(bad), bad.is_empty())
+	# numeracja od nowa (nowa Żyła na serwerze): klient nie może zostać z zamrożonym obrazem
+	var kept: int = boss._step
+	_net_wind(boss.Atk.LASH, boss.Move.UP, Vector2.INF, 0)
+	var waits: bool = int(boss._step) == kept
 	boss._sim_t += boss.LATE_SYNC_T + 0.1
+	_net_wind(boss.Atk.SPIT, boss.Move.UP, Vector2.INF, 1)
+	check("klient: niższe numery etapu pomija najwyżej %.0f s" % boss.LATE_SYNC_T, waits and int(boss._step) == 1 and int(boss.atk) == int(boss.Atk.SPIT))
+	# serwer: każda zmiana etapu dostaje wyższy numer niż wszystkie `_sync` sprzed niej
+	var steps: Array[int] = [boss._step]
+	for f: Callable in [func() -> void: boss._begin(boss.Atk.LASH, 0.5, boss.global_position + Vector2(40.0, 0.0)), func() -> void: boss._resolve_attack(),
+			func() -> void: boss._begin_sink("time")]:
+		f.call()
+		steps.append(int(boss._step))
+	check("serwer: zapowiedź, cios i zanurzenie podbijają numer etapu %s" % str(steps), steps == [1, 2, 3, 4])
 	_net_wind(0, boss.Move.TRAVEL)
-	boss._event("emerge_warn", 1.1)
+	boss._event("emerge_warn", 1.1, boss._step + 1)
 	var vi: Dictionary = boss.view_info()
 	check("klient: zapowiedź wynurzenia przed `_sync` ma od razu cały zegar (zostało %.2f z %.2f s)" % [vi["move_left"], vi["move_dur"]],
 		int(vi["move"]) == int(boss.Move.EMERGE) and is_equal_approx(float(vi["move_left"]), 1.1) and is_equal_approx(float(vi["move_dur"]), 1.1))
+	boss._event("emerge", 0.0, boss._step + 1)
+	vi = boss.view_info()
+	check("klient: wynurzenie przed `_sync` od razu przechodzi w ryk z otwartą paszczą", int(vi["move"]) == int(boss.Move.ROAR) and is_equal_approx(float(vi["move_left"]), boss.ROAR_T)
+		and boss.maw_open and is_zero_approx(boss.sink) and not (boss.emerge_mark as Vector2).is_finite())
 	# zabita pod podłogą: zwłoki wypływają u klienta, niezależnie od tego, co przyjdzie pierwsze
 	var deep: Array[float] = []
 	for first: String in ["death", "sync"]:
-		boss._sim_t += boss.LATE_SYNC_T + 0.1
 		_net_wind(0, boss.Move.TRAVEL)
 		boss._sink_vis = 1.0
 		if first == "death":
-			boss._event("death")
+			boss._event("death", 0.0, boss._step + 1)
 		else:
 			_net_move(boss.State.DEAD, boss.Move.UP, 0.0)
-		for i in 24:
-			boss._sink_vis = move_toward(boss._sink_vis, boss.sink, boss.SINK_VIS_RATE / 60.0)
+		for i in 32:
+			boss._tick_sink_vis(1.0 / 60.0)
 		deep.append(float(boss.view_info()["sink"]))
 	check("klient: zabita w przejściu wypływa (zanurzenie %s)" % str(deep), deep == [0.0, 0.0])
-	boss._event("death")
+	boss._event("death", 0.0, boss._step + 1)
 	var falling: bool = boss._fall_t > 0.0
 	boss._clear_brood()
 	check("restart tuż po śmierci: bez spóźnionego uderzenia zwłok", falling and boss._fall_t <= 0.0)
@@ -855,7 +886,7 @@ func _effects() -> void:
 	run.call(1)
 	check("efekty: „Reduce Effects” wyłącza pulsowanie znaczników", is_zero_approx(beat) and is_equal_approx(float(mat.get_shader_parameter("calm")), 1.0))
 	Settings.reduce_fx = false
-	boss._event("lash_go", 1.0)
+	boss._event("lash_go", 1.0, boss._step + 1)
 	run.call(1)
 	var flash: float = mat.get_shader_parameter("flash")
 	boss._strike_t = 1.0
@@ -863,7 +894,7 @@ func _effects() -> void:
 	check("efekty: cios rozbłyska od razu ze zdarzeniem (%.2f), potem strefa gaśnie %s" % [flash, str(lit.call())], flash > 0.9 and (lit.call() as Array).is_empty())
 
 	# fala: czoło tam, gdzie liczy je serwer
-	boss._event("sweep_go")
+	boss._event("sweep_go", 0.0, boss._step + 1)
 	boss._wave_t = 0.3
 	run.call(1)
 	var front: float = float((fx._wave_mat as ShaderMaterial).get_shader_parameter("front")) / VeinFx.PX
@@ -872,22 +903,22 @@ func _effects() -> void:
 	run.call(30)
 
 	# wynurzenie u klienta: zdarzenie przed `_sync`, który dopiero przynosi miejsce
-	boss._sim_t += 1.0
 	_net_wind(0, boss.Move.TRAVEL)
 	run.call(5)
-	boss._event("emerge_warn", 1.2)
+	boss._event("emerge_warn", 1.2, boss._step + 1)
 	run.call(2)
 	var early := _fx_slabs(fx, "emerge").size()
-	var glow: float = fx._light.light_energy
+	var glow: bool = fx._light.visible
 	var at: Vector2 = boss.global_position + Vector2(90.0, 0.0)
 	boss.emerge_mark = at
 	run.call(3)
+	var lamp: float = fx._light.global_position.x / VeinFx.PX - at.x
 	var slabs := _fx_slabs(fx, "emerge")
 	var off := 0.0
 	for s: Dictionary in slabs:
 		off = maxf(off, absf((s["at"] as Vector3).x / VeinFx.PX - at.x))
-	check("efekty: podłoga pęka dopiero w znanym miejscu (przed `_sync` %d płyt, światło %.2f; potem %d płyt do %.0f px od gardzieli)" % [early, glow, slabs.size(), off],
-		early == 0 and glow < 0.6 and slabs.size() == VeinFx.EMERGE_SLABS and off <= boss.EMERGE_R)
+	check("efekty: podłoga pęka dopiero w znanym miejscu (przed `_sync` %d płyt, światło %s; potem %d płyt do %.0f px i światło %.0f px od gardzieli)" % [early, str(glow), slabs.size(), off, lamp],
+		early == 0 and not glow and fx._light.visible and absf(lamp) < 1.0 and slabs.size() == VeinFx.EMERGE_SLABS and off <= boss.EMERGE_R)
 
 	# restart misji w tej chwili: uśpiona bez resztek, a następne wynurzenie pęka od nowa
 	boss.state = boss.State.DORMANT
@@ -925,9 +956,9 @@ func _loop_on() -> bool:
 	return Audio._pos_loops.has(boss._travel_loop_id())
 
 ## Klient: sam `_sync`, bez symulacji serwera.
-func _net_move(st: int, mv: int, hp := 500.0) -> void:
+func _net_move(st: int, mv: int, hp := 500.0, step := -1) -> void:
 	boss._sync(st, hp, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
-		Vector2.INF, 0.0, false)
+		Vector2.INF, 0.0, false, -1.0, false, 0.0, 0, Vector2.ZERO, PackedFloat32Array(), step if step >= 0 else int(boss._step))
 
 ## Grający głos rodziny `fam` (bez wyciszanych przez `fade_voices`) albo null.
 func _voice(fam: String) -> AudioStreamPlayer2D:
@@ -978,19 +1009,17 @@ func _sounds() -> void:
 		str(on_cli), str(off_cli), str(again and not _loop_on())], on_cli and off_cli and again and not _loop_on())
 	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
 	again = _loop_on()
-	boss._event("emerge_warn", 1.0)
+	boss._event("emerge_warn", 1.0, boss._step + 1)
 	check("dźwięk: zapowiedź wynurzenia szybsza od `_sync` też gasi pętlę u klienta", again and not _loop_on())
-	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL, 500.0, boss._step - 1)
 	var held: bool = not _loop_on() and int(boss.move) == int(boss.Move.EMERGE)
-	boss._sim_t += boss.LATE_SYNC_T + 0.1
-	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL, 500.0, boss._step + 1)
 	check("sieć: `_sync` spóźniony za zapowiedzią wynurzenia nie włącza pętli drążenia (%s), następne przejście tak (%s)" % [str(held), str(_loop_on())],
 		held and _loop_on())
-	boss._event("death")
-	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	boss._event("death", 0.0, boss._step + 1)
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL, 500.0, boss._step - 1)
 	check("sieć: `_sync` spóźniony za zdarzeniem śmierci nie budzi zwłok ani pętli drążenia (stan %d)" % int(boss.state),
 		int(boss.state) == int(boss.State.DEAD) and not boss.visible and not _loop_on())
-	boss._late_ev = ""
 	_net_move(boss.State.AWAKE, boss.Move.UP)
 	await _ticks(2)
 
@@ -1177,7 +1206,7 @@ func _death() -> void:
 	boss._set_hump(true)
 	boss.take_bullet(boss.global_position + Vector2(-20, 0), 1.0e9)
 	await _ticks(5)
-	await _wait(0.4)
+	await _wait(0.6)
 	check("zabita w przejściu wypływa spod podłogi (zanurzenie %.2f → %.2f)" % [deep, boss.view_info()["sink"]],
 		int(boss.state) == int(boss.State.DEAD) and deep > 0.99 and is_zero_approx(float(boss.view_info()["sink"])))
 	check("Żyła martwa → ekstrakcja, brama otwarta", mission.phase == Mission.Phase.EXTRACT and not bool(level.vein_gate_closed))
