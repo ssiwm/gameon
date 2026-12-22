@@ -399,6 +399,7 @@ func _start(j: Dictionary, slot: int) -> Dictionary:
 		wm.albedo_color = Color(0.05, 0.065, 0.05, 0.93)
 		wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wm.roughness = 0.35
+		wm.metallic_specular = 0.0                    # lampa studia odbija się w płaskiej tafli białym pasem
 		w.material_override = wm
 		w.position = at + Vector3(0.0, float(j["wade"]), 0.0)
 		_stage.add_child(w)
