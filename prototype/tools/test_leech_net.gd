@@ -220,24 +220,30 @@ func _wiped() -> void:
 	_check(float(_b.surge_level()) < 0.01 and _hud._tide_boss() == null, "porażka w czasie fali: woda i pasek znikają (%s)" % _b.surge_state)
 	_ack(5)
 
-## Największy krok obrazu (pozycja + dojazd ciała) w stosunku do kroku pozycji, w klatkach, w których pozycja skacze (cofnięcie o 60 px).
-## Stosunek, a nie px na klatkę: przy 10 FPS ciało dojeżdża dalej w jednej klatce, ale nadal dużo wolniej niż skacze pozycja. Tylko dopóki
-## ciało widać: na bardzo obciążonym komputerze stan z cofnięciem przychodzi już po zanurzeniu.
+## Skok obrazu przy cofnięciu: ile kroku pozycji (60 px) zobaczył gracz w jednej klatce ponad zwykły dojazd ciała (GLIDE px/s); 0 — ciało zostaje
+## i dojeżdża, 1 — skacze razem z pozycją. Tylko dopóki ciało widać albo trwa okno cofnięcia: na bardzo obciążonym komputerze stan przychodzi
+## i sekundę później, gdy Pijawki dawno nie widać, a w klatkach dłuższych niż ok. 0,2 s skoku nie da się odróżnić od dojazdu.
+const GLIDE := 160.0
 var _rx := NAN
 var _rv := 0.0
+var _rdt := 0.0       ## s poprzedniej klatki: w niej ciało dojeżdżało, a pozycję ruszyła fizyka bieżącej (`process_frame` pada między nimi)
 var _r_worst := 0.0
-var _r_way := 0.0      ## cała droga pozycji: dowód, że cofnięcie doszło (przy kilku FPS nie ma osobnych skoków do zmierzenia)
+var _r_way := 0.0     ## cała droga pozycji: dowód, że cofnięcie doszło
+var _r_log := PackedStringArray()
 
 func _track_retreat() -> void:
 	var x := float(_b.global_position.x)
 	var v := x + float(_b._shift)
+	var dt := _b.get_process_delta_time()
 	if not is_nan(_rx):
 		var step := absf(x - _rx)
 		_r_way += step
-		if step > _b.SHIFT_STEP and step > 200.0 * _b.get_process_delta_time() and _b.above_water():
-			_r_worst = maxf(_r_worst, absf(v - _rv) / step)
+		if step > _b.SHIFT_STEP and step > 2.0 * GLIDE * maxf(_rdt, dt) and (_b.above_water() or float(_b._retreat_t) > 0.0):
+			_r_worst = maxf(_r_worst, (absf(v - _rv) - GLIDE * _rdt) / step)
+			_r_log.append("krok %.0f px, obraz %.0f px, klatka %.0f ms" % [step, absf(v - _rv), _rdt * 1000.0])
 	_rx = x
 	_rv = v
+	_rdt = dt
 
 func _stay() -> void:
 	_me._invuln = 0.0
@@ -254,8 +260,10 @@ func _stay() -> void:
 	await _until(func() -> bool: return _step() >= 3, 30.0)
 	_me.global_position = Vector2(MID + 20.0, _b.surf_y - 1.0)
 	_me.velocity = Vector2.ZERO
-	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB) and _me.grabbed, 40.0), "schwytany u siebie")
-	_check(await _until(func() -> bool: return bool(_b._face_left) and _me.global_position.x < _b.global_position.x, 0.5), "boss zwrócony do ofiary (ofiara %.0f px po lewej)" % (_b.global_position.x - _me.global_position.x))
+	var seen := await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 40.0)
+	var faced := bool(_b._face_left)                # w pierwszej klatce chwytu: później zwrot i tak poprawia koniec ugryzienia
+	_check(seen and await _until(func() -> bool: return bool(_me.grabbed), 5.0), "schwytany u siebie")
+	_check(faced and await _until(func() -> bool: return _me.global_position.x < _b.global_position.x, 0.5), "boss od pierwszej klatki zwrócony do ofiary (ofiara %.0f px po lewej)" % (_b.global_position.x - _me.global_position.x))
 	var seq := int(_b.view_info()["hit_seq"])
 	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0), "trafienie w chwycie: reakcja u klienta")
 	_ack(3)
@@ -266,7 +274,7 @@ func _stay() -> void:
 	while Time.get_ticks_msec() - t0 < 900 or _r_way < 30.0 and Time.get_ticks_msec() - t0 < 5000:
 		await process_frame
 		_track_retreat()
-	_check(_r_worst <= 0.6 and _r_way > 30.0, "cofnięcie po uwolnieniu bez skoku obrazu (krok obrazu to najwyżej %.2f kroku pozycji, droga %.0f px)" % [_r_worst, _r_way])
+	_check(_r_worst <= 0.3 and _r_way > 30.0, "cofnięcie po uwolnieniu bez skoku obrazu (w jednej klatce najwyżej %.2f kroku pozycji, droga %.0f px; %s)" % [_r_worst, _r_way, "; ".join(_r_log)])
 	_check(not _me.grabbed, "wolny po uwolnieniu")
 	_me.global_position = Vector2(1000.0, DECK)
 	_me.velocity = Vector2.ZERO
