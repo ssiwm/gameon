@@ -1,15 +1,18 @@
-"""Bloki `M` (FOREGROUND_PLAN F3, 1.7.526): betonowe bloki prefabrykowane z czopami („lego”) i obudowa transformatora — modele z wypiekiem PBR.
+"""Bloki `M` (FOREGROUND_PLAN F3, 1.7.526, bloki bez czopów od 1.7.947): betonowe bloki fundamentowe i obudowa transformatora — modele
+z wypiekiem PBR.
 
 Uruchomienie: blender -b --factory-startup -P prototype/tools/mblock_bake.py -- [--only=mblock_a0,mblock_c] [--tex=1024] [--samples=N]
-Wynik: prototype/art/items3d/mblock_a0.glb, mblock_a1.glb (pełny blok, dwa warianty wyszczerbień i plam), mblock_ah.glb (pół bloku),
-mblock_c.glb (obudowa transformatora na blok 2×2 kafle w podziemnych halach). Jednostka = 1 piksel świata gry (kafel = 16), stopy w z = 0,
-środek szerokości w x = 0, czoło ku −Y (jak `prep_items3d.py`).
+Wynik: prototype/art/items3d/mblock_a0.glb, mblock_a1.glb (pełny blok), mblock_h0.glb, mblock_h1.glb (pół bloku) — po dwa warianty
+wyszczerbień i plam, mblock_c.glb (obudowa transformatora na blok 2×2 kafle w podziemnych halach). Jednostka = 1 piksel świata gry
+(kafel = 16), stopy w z = 0, środek szerokości w x = 0, czoło ku −Y (jak `prep_items3d.py`).
 
-Bloki betonowe: bryła wysokiej rozdzielczości (zaokrąglone krawędzie, czopy z siatki wokselowej, wyszczerbienia krawędzi i pory z szumu
-przesuwającego wierzchołki do środka) → uproszczona siatka gry; normalne, okluzja, kolor i chropowatość wypalane z bryły wysokiej na niską
-(selected to active). Obudowa: części z fazowaniem, wypiek na siebie. Materiały: tekstury CC0 z Poly Haven rzutowane pudełkowo
-(`art_src/world/polyhaven/tex/`: concrete_wall_006, green_metal_rust, rusty_metal_02 — kolor, chropowatość, wysokość jako bump) + maski:
-odpryski (świeży, jaśniejszy beton), zużycie krawędzi (węzeł Bevel), brud w zagłębieniach (AO), błoto przy ziemi, zacieki wody i rdzy.
+Bloki betonowe wzorowane na blokach ścian fundamentowych z lat 80. (120 × 60 × 60 cm): płaski wierzch z zatopionymi uchwytami z pręta,
+pionowy rowek na zaprawę w obu czołach. Bryła wysokiej rozdzielczości (siatka wokselowa: wyszczerbienia krawędzi z odsłoniętym kruszywem,
+raki przy spodzie, pęcherze po powietrzu z szalunku, wszystko przesuwa wierzchołki do środka) → uproszczona siatka gry; normalne, okluzja,
+kolor i chropowatość wypalane z bryły wysokiej na niską (selected to active). Obudowa: części z fazowaniem, wypiek na siebie.
+Materiały: tekstury CC0 z Poly Haven rzutowane pudełkowo (`art_src/world/polyhaven/tex/`: concrete_wall_006, green_metal_rust,
+rusty_metal_02 — kolor, chropowatość, wysokość jako bump) + maski: odpryski (świeży, jaśniejszy beton), zużycie krawędzi, brud
+w zagłębieniach (AO), wilgoć i błoto przy ziemi, mech na wierzchu, zacieki wody, wapna i rdzy.
 """
 import math
 import os
@@ -19,7 +22,7 @@ import sys
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector, noise
+from mathutils import Matrix, Vector, kdtree, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -31,11 +34,10 @@ ONLY = set(OPT["only"].split(",")) if "only" in OPT else set()
 TEX = int(OPT.get("tex", "1024"))
 SAMPLES = int(OPT.get("samples", "0"))
 
-# wymiary bloku (px): długość 2u, głębokość u, korpus HB + czopy STUD_H = u (u = pół kafla, 0,65 m — proporcje bloków 1,6 × 0,8 × 0,8 m)
+# wymiary bloku (px): długość 2u, głębokość i wysokość u (u = pół kafla, 0,65 m)
 U = 8.0
-HB = 7.3
-STUD_H = U - HB
-STUD_R = 1.55
+GROOVE = (1.7, 1.15, 0.8)                                    # rowek w czole: pół szerokości przy licu, pół szerokości dna, głębokość
+POCKET = ((1.95, 1.25), (1.45, 0.8), 0.62)                   # gniazdo uchwytu: półosie u góry, półosie dna, głębokość
 
 
 def srgb(r, g, b):
@@ -219,8 +221,8 @@ def tex(name, kind):
 
 # ------------------------------------------------------------------ materiały
 
-def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, wear_attr=True, tex_px=32.0):
-    """Beton prefabrykatów. `wear_attr`: maski z atrybutu `wear` siatki wysokiej (R odprysk, G krawędź, B plama rdzy); inaczej krawędź z węzła Bevel."""
+def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, tex_px=32.0):
+    """Beton cokołu obudowy: odpryski i przetarcia z węzła Bevel."""
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     m.node_tree.nodes.clear()
@@ -240,21 +242,14 @@ def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, wear_attr=True, tex_px=32
     # duże plamy odcienia (nierówne wiązanie betonu)
     blot = g.noise(obj, 0.09 + seed * 0.003, 4.0, 0.6)
     base = g.mix(g.mrange(blot, 0.38, 0.72, 0.0, 0.35), base, srgb(96, 92, 84), "MULTIPLY")
-    if wear_attr:
-        at = g.n("ShaderNodeAttribute", attribute_name="wear")
-        sep = g.n("ShaderNodeSeparateColor")
-        g.link(at.outputs["Color"], sep.inputs["Color"])
-        chip, edg, rst = sep.outputs["Red"], sep.outputs["Green"], sep.outputs["Blue"]
-    else:
-        chip = g.mrange(g.math("MULTIPLY", g.edge(0.35), g.noise(obj, 0.6, 5.0)), 0.05, 0.12)
-        edg = g.mrange(g.edge(0.25), 0.02, 0.15)
-        rst = None
+    chip = g.mrange(g.math("MULTIPLY", g.edge(0.35), g.noise(obj, 0.6, 5.0)), 0.05, 0.12)
+    edg = g.mrange(g.edge(0.25), 0.02, 0.15)
     # odpryski: świeży beton — jaśniejszy, z kruszywem
     fresh = g.mix(g.mrange(g.noise(obj, 3.2, 3.0), 0.45, 0.6), srgb(150, 144, 132), srgb(112, 106, 96))
     col = g.mix(g.mrange(chip, 0.05, 0.35), base, fresh)
     # przetarte krawędzie jaśniejsze
     col = g.mix(g.math("MULTIPLY", edg, 0.12), col, srgb(160, 154, 142))
-    # brud w zagłębieniach i pod czopami
+    # brud w zagłębieniach
     occ = g.ao(2.2)
     col = g.mix(g.mrange(occ, 0.95, 0.45, 0.0, 0.75), col, srgb(46, 42, 36), "MULTIPLY")
     # zacieki wody: szum rozciągnięty w pionie, tylko na ścianach bocznych, mocniej u góry
@@ -263,7 +258,7 @@ def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, wear_attr=True, tex_px=32
     st = g.noise(streak_v, 1.0, 5.0, 0.6)
     side = g.math("SUBTRACT", 1.0, g.math("ABSOLUTE", g.nz()))
     st_m = g.math("MULTIPLY", g.mrange(st, 0.52, 0.68), side)
-    st_m = g.math("MULTIPLY", st_m, g.mrange(sx.outputs["Z"], 0.0, HB, 0.35, 1.0))
+    st_m = g.math("MULTIPLY", st_m, g.mrange(sx.outputs["Z"], 0.0, 7.3, 0.35, 1.0))
     col = g.mix(g.math("MULTIPLY", st_m, 0.55), col, srgb(70, 66, 60), "MULTIPLY")
     # błoto przy ziemi (rozbryzgi do ~1/4 wysokości)
     mud_n = g.noise(obj, 0.8, 6.0, 0.65)
@@ -273,9 +268,6 @@ def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, wear_attr=True, tex_px=32
     top = g.mrange(g.nz(), 0.6, 0.95)
     lich = g.math("MULTIPLY", top, g.mrange(g.noise(obj, 0.55, 6.0, 0.7), 0.55, 0.7))
     col = g.mix(g.math("MULTIPLY", lich, 0.5), col, srgb(78, 82, 62))
-    if rst is not None:
-        rust_c = g.mix(g.noise(obj, 2.0, 4.0), srgb(120, 58, 26), srgb(78, 38, 18))
-        col = g.mix(g.math("MULTIPLY", g.mrange(rst, 0.0, 1.0), g.mrange(g.noise(obj, 1.3, 5.0), 0.3, 0.6, 0.5, 1.0)), col, rust_c)
     rough = g.math("ADD", g.math("MULTIPLY", rgh.outputs["Color"], 0.35), 0.62)
     rough = g.mixf(g.mrange(chip, 0.05, 0.3), rough, 0.97)
     rough = g.mixf(g.math("MULTIPLY", st_m, 0.6), rough, 0.68)
@@ -284,6 +276,71 @@ def mat_concrete(name, tint=(1.0, 1.0, 1.0), seed=0.0, wear_attr=True, tex_px=32
     h = g.math("ADD", hgt.outputs["Color"], g.math("MULTIPLY", fine, 0.25))
     nrm = g.bump(h, 0.4, 0.22)
     return finish_mat(m, g, col, rough, 0.0, nrm)
+
+
+def mat_cast(name, tint, seed, tex_px=32.0):
+    """Beton bloku z formy, po latach na dworze. Maski z atrybutu `wear` siatki wysokiej: R odprysk, G krawędź, B rdza z uchwytu."""
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    m.node_tree.nodes.clear()
+    g = G(m)
+    k = 1.0 / tex_px
+    vec = g.coord((k, k, k), (seed * 0.37, seed * 0.61, seed * 0.13))
+    diff = g.img(tex("concrete_wall_006", "diff"), vec)
+    rgh = g.img(tex("concrete_wall_006", "rough"), vec, color=False)
+    hgt = g.img(tex("concrete_wall_006", "disp"), vec, color=False)
+    obj = g.coord((1, 1, 1), (seed * 3.1, seed * 1.7, 0.0))
+    z = g.zpos().outputs["Z"]
+    nz = g.nz()
+    side = g.math("SUBTRACT", 1.0, g.math("ABSOLUTE", nz))
+    top = g.mrange(nz, 0.55, 0.9)
+    hsv = g.n("ShaderNodeHueSaturation")
+    hsv.inputs["Saturation"].default_value = 0.26
+    hsv.inputs["Value"].default_value = 1.55
+    g.link(diff.outputs["Color"], hsv.inputs["Color"])
+    col = g.mix(1.0, hsv.outputs["Color"], (tint[0], tint[1], tint[2], 1.0), "MULTIPLY")
+    # nierówne wiązanie: duże plamy i dwie warstwy zalewania z falistą granicą
+    col = g.mix(g.mrange(g.noise(obj, 0.13, 4.0, 0.6), 0.4, 0.68, 0.0, 0.45), col, srgb(112, 108, 100), "MULTIPLY")
+    lift = g.math("ADD", z, g.math("MULTIPLY", g.noise(obj, 0.22, 3.0), 3.0))
+    col = g.mix(g.mrange(lift, 5.6, 5.9, 0.28, 0.0), col, srgb(120, 114, 104), "MULTIPLY")
+    at = g.n("ShaderNodeAttribute", attribute_name="wear")
+    sep = g.n("ShaderNodeSeparateColor")
+    g.link(at.outputs["Color"], sep.inputs["Color"])
+    chip, edg, rst = sep.outputs["Red"], sep.outputs["Green"], sep.outputs["Blue"]
+    # odpryski: jaśniejszy beton z otoczakami kruszywa
+    vor = g.n("ShaderNodeTexVoronoi")
+    g.link(obj, vor.inputs["Vector"])
+    vor.inputs["Scale"].default_value = 2.6
+    stone = g.mix(g.mrange(vor.outputs["Distance"], 0.28, 0.42), srgb(158, 150, 136), srgb(104, 97, 86))
+    col = g.mix(g.math("MULTIPLY", g.mrange(chip, 0.08, 0.4), 0.8), col, stone)
+    col = g.mix(g.math("MULTIPLY", edg, 0.16), col, srgb(168, 162, 150))
+    # brud w zagłębieniach
+    col = g.mix(g.mrange(g.ao(1.6), 0.9, 0.4, 0.0, 0.6), col, srgb(56, 50, 42), "MULTIPLY")
+    # zacieki: ciemne z wody od góry i jasne z wapna, szum rozciągnięty w pionie
+    high = g.mrange(z, 0.5, U, 0.15, 1.0)
+    st = g.noise(g.coord((0.42, 0.42, 0.035), (seed * 1.7, seed * 0.9, 0.0)), 1.0, 5.0, 0.62)
+    wet = g.math("MULTIPLY", g.math("MULTIPLY", g.mrange(st, 0.53, 0.66), side), high)
+    col = g.mix(g.math("MULTIPLY", wet, 0.6), col, srgb(74, 72, 64), "MULTIPLY")
+    li = g.noise(g.coord((0.6, 0.6, 0.05), (seed * 0.7, seed * 2.3, 0.0)), 1.0, 4.0, 0.6)
+    lime = g.math("MULTIPLY", g.math("MULTIPLY", g.mrange(li, 0.64, 0.72), side), high)
+    col = g.mix(g.math("MULTIPLY", lime, 0.4), col, srgb(186, 182, 170))
+    # wilgoć i błoto przy ziemi
+    low = g.math("ADD", g.mrange(z, 3.0, 0.0), g.math("MULTIPLY", g.noise(obj, 0.7, 6.0, 0.65), 0.6))
+    col = g.mix(g.math("MULTIPLY", g.mrange(low, 0.62, 1.15), 0.8), col, srgb(82, 71, 54))
+    # mech i osad: płatami na wierzchu, w górnych partiach ścian schodzi zaciekami
+    mo = g.noise(obj, 0.42, 7.0, 0.68)
+    moss = g.math("MAXIMUM", g.math("MULTIPLY", top, g.mrange(mo, 0.46, 0.62)),
+                  g.math("MULTIPLY", g.math("MULTIPLY", side, g.mrange(z, U - 3.2, U - 0.2)), g.mrange(mo, 0.52, 0.66)))
+    green = g.mix(g.noise(obj, 3.0, 5.0), srgb(52, 58, 34), srgb(92, 96, 62))
+    col = g.mix(g.math("MULTIPLY", moss, 0.72), col, green)
+    rust_c = g.mix(g.noise(obj, 2.0, 4.0), srgb(124, 66, 34), srgb(80, 44, 26))
+    col = g.mix(g.math("MULTIPLY", rst, g.mrange(g.noise(obj, 1.1, 5.0), 0.3, 0.62, 0.35, 0.95)), col, rust_c)
+    rough = g.math("ADD", g.math("MULTIPLY", rgh.outputs["Color"], 0.3), 0.64)
+    rough = g.mixf(g.math("MAXIMUM", g.mrange(chip, 0.05, 0.3), moss), rough, 0.97)
+    rough = g.mixf(g.math("MULTIPLY", wet, 0.6), rough, 0.7)
+    # gładka powierzchnia z formy: słaby relief skanu, grubsza tylko pod mchem (drobny szum na całości wyglądał pod latarką jak gąbka)
+    h = g.math("ADD", g.math("MULTIPLY", hgt.outputs["Color"], 0.7), g.math("MULTIPLY", g.math("MULTIPLY", moss, g.noise(obj, 5.0, 4.0)), 0.8))
+    return finish_mat(m, g, col, rough, 0.0, g.bump(h, 0.3, 0.16))
 
 
 def mat_rebar(name):
@@ -451,7 +508,7 @@ def cyl(c, r, h, m, axis="Z", seg=24, bevel=0.06, r2=None):
     return apply_mods(ob)
 
 
-def tube(points, r, m, res=4, closed_caps=True):
+def tube(points, r, m, res=4, closed_caps=True, steps=10):
     cu = bpy.data.curves.new("tube", "CURVE")
     cu.dimensions = "3D"
     sp = cu.splines.new("NURBS" if len(points) > 2 else "POLY")
@@ -463,7 +520,7 @@ def tube(points, r, m, res=4, closed_caps=True):
         sp.use_endpoint_u = True
     cu.bevel_depth = r
     cu.bevel_resolution = res
-    cu.resolution_u = 10
+    cu.resolution_u = steps
     cu.use_fill_caps = closed_caps
     if m is not None:
         cu.materials.append(m)
@@ -575,63 +632,131 @@ def _remesh(objs, voxel):
     return ob
 
 
-def _chips(bm, L, seed, studs, loop):
-    """Przesunięcia wierzchołków do środka: (duże ubytki, wszystko) + atrybut zużycia (R odprysk, G krawędź, B plama rdzy).
-    Szum liczony z położenia, więc dwie różne siatki wokselowe tej samej bryły dostają te same ubytki."""
+def frustum(p0, z0, p1, z1):
+    """Bryła między wielokątem `p0` na wysokości z0 a `p1` na z1 (tyle samo punktów (x, y)) — nóż do wycinania rowków i gniazd."""
+    bm = bmesh.new()
+    a = [bm.verts.new((p[0], p[1], z0)) for p in p0]
+    b = [bm.verts.new((p[0], p[1], z1)) for p in p1]
+    n = len(a)
+    bm.faces.new(a)
+    bm.faces.new(b)
+    for i in range(n):
+        bm.faces.new((a[i], a[(i + 1) % n], b[(i + 1) % n], b[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+    return mk("frustum", bm)
+
+
+def _solid(L, loops):
+    """Bryła bloku: prostopadłościan z fazą, rowek w obu czołach i gniazdo na każdy uchwyt (`loops`: położenia x)."""
+    ob = box((0, 0, U / 2), (L, U, U), None, bevel=0.28, seg=2)
+    cuts = []
+    w, n, d = GROOVE
+    e = 0.4                                                  # nóż wystaje poza lico o tyle, z tym samym pochyleniem ścianek
+    for s in (-1, 1):
+        x0, x1, w1 = s * (L / 2 + e), s * (L / 2 - d), w + (w - n) / d * e
+        pts = [(x0, -w1), (x0, w1), (x1, n), (x1, -n)]
+        cuts.append(frustum(pts, -1.0, pts, U + 1.0))
+    (tx, ty), (bx, by), d = POCKET
+    for c in loops:
+        sq = [(-1, -1), (1, -1), (1, 1), (-1, 1)]
+        gx, gy = tx + (tx - bx) / d * e, ty + (ty - by) / d * e
+        cuts.append(frustum([(c + i * bx, j * by) for i, j in sq], U - d, [(c + i * gx, j * gy) for i, j in sq], U + e))
+    for c in cuts:
+        md = ob.modifiers.new("cut", "BOOLEAN")
+        md.operation = "DIFFERENCE"
+        md.solver = "EXACT"
+        md.object = c
+        apply_mods(ob)
+        bpy.data.objects.remove(c, do_unlink=True)
+    return ob
+
+
+def _bubbles(bm, L, seed):
+    """Pęcherze po powietrzu z szalunku: płytkie, rzadkie jamki na ścianach (nie na wierzchu, zatartym na gładko). Głębokość na wierzchołek."""
+    rnd = random.Random(seed * 13 + 1)
+    kd = kdtree.KDTree(len(bm.verts))
+    for v in bm.verts:
+        kd.insert(v.co, v.index)
+    kd.balance()
+    out = [0.0] * len(bm.verts)
+    hx, hy = L / 2, U / 2
+    for ax, half in (("y", hx), ("x", hy)):
+        for s in (-1, 1):
+            for _ in range(int(2 * half * U * 0.26)):
+                a, z = rnd.uniform(-half, half), U * rnd.random() ** 0.7     # bąble zbierają się ku górze formy
+                c = Vector((a, s * hy, z)) if ax == "y" else Vector((s * hx, a, z))
+                r = 0.09 + 0.12 * rnd.random() ** 3
+                for co, i, dist in kd.find_range(c, r):
+                    out[i] = max(out[i], 0.42 * r * math.sqrt(max(0.0, 1.0 - (dist / r) ** 2)))
+    return out
+
+
+def _wear(bm, L, seed, loops, fine):
+    """Przesunięcia wierzchołków do środka: (duże ubytki, wszystko) + atrybut zużycia (R odprysk, G krawędź, B rdza z uchwytu).
+    Szum liczony z położenia, więc dwie różne siatki wokselowe tej samej bryły dostają te same ubytki; `fine`: także drobne ślady."""
     bm.normal_update()
     bm.verts.ensure_lookup_table()
+    bm.verts.index_update()
     rnd = random.Random(seed)
     off = Vector((rnd.uniform(0, 500), rnd.uniform(0, 500), rnd.uniform(0, 500)))
     hx, hy = L / 2, U / 2
 
     def nz(v, k, o):                                         # Perlin ~ ±0,35 → ok. 0…1 (stały przelicznik: te same progi na obu siatkach)
         return 0.5 + 1.45 * noise.noise(v * k + o)
-    erng = random.Random(seed * 7 + 3)
     dens = {}
     for k in [(sx, sy, 0) for sx in (-1, 1) for sy in (-1, 1)] + [(sx, 0, sz) for sx in (-1, 1) for sz in (-1, 1)] + [(0, sy, sz) for sy in (-1, 1) for sz in (-1, 1)]:
-        dens[k] = erng.choice((0.1, 0.3, 0.5, 0.75, 1.0))
+        dens[k] = rnd.choice((0.0, 0.15, 0.4, 0.7, 1.0))
+    # raki (niedowibrowany beton): płaty przy spodzie ścian
+    combs = []
+    for _ in range(2 if L > U else 1):
+        sy = rnd.choice((-1, 1))
+        combs.append((Vector((rnd.uniform(-hx, hx), sy * hy, rnd.uniform(0.2, 1.6))), rnd.uniform(1.2, 2.4)))
+    air = _bubbles(bm, L, seed) if fine else None
     out = []
     for v in bm.verts:
         p = v.co
-        e_m = big = d = rust = 0.0
-        if p.z < HB + 0.02:
-            ex, ey = hx - abs(p.x), hy - abs(p.y)
-            ez = min(p.z, HB - p.z)
-            de = {"x": ex, "y": ey, "z": ez}
-            ax = sorted(de, key=de.get)
-            ed = de[ax[1]]
-            corner = 1.0 - smoothstep(0.5, 2.6, de[ax[2]])
-            sgn = {"x": 1 if p.x > 0 else -1, "y": 1 if p.y > 0 else -1, "z": 1 if p.z > HB / 2 else -1}
-            key = tuple(sgn[c] if c in (ax[0], ax[1]) else 0 for c in ("x", "y", "z"))
-            dn = dens.get(key, 0.5)
-            stud_zone = p.z > HB - 0.6 and any(math.hypot(p.x - s, p.y) < STUD_R + 0.45 for s in studs)
-            e_m = 1.0 - smoothstep(0.1, 0.9, ed)
-            reach = 1.2 + corner * 1.4
-            emask = 1.0 - smoothstep(0.25 * reach, reach, ed)
-            t = nz(p, 0.5, off) + emask * (0.55 * dn + 0.25 * corner) - 1.05 - (1.0 - emask) * 0.6
-            big = smoothstep(0.0, 0.06, t) * (0.4 + 0.35 * nz(p, 1.6, off * 1.3) + 0.3 * corner)
-            nick = smoothstep(0.0, 0.05, nz(p, 2.0, off * 0.7) + 0.15 - 1.08) * 0.16 * (1.0 - smoothstep(0.2, 0.6, ed))
-            pore = smoothstep(0.0, 0.04, nz(p, 5.5, off * 0.3) - 1.2) * 0.06 * (1.0 - e_m)
-            d = max(big, nick, pore)
-            if stud_zone:
-                big = 0.0
-                d = min(d, pore)
-            if loop:
-                rust = max(0.0, 1.0 - math.hypot(p.x, p.y) / 2.4) if p.z > HB - 0.25 else 0.0
-        out.append((big, d, (min(d / 0.3, 1.0), e_m, rust)))
+        ex, ey, ez = hx - abs(p.x), hy - abs(p.y), min(p.z, U - p.z)
+        de = {"x": ex, "y": ey, "z": ez}
+        ax = sorted(de, key=de.get)
+        ed = de[ax[1]]
+        corner = 1.0 - smoothstep(0.4, 2.8, de[ax[2]])
+        sgn = {"x": 1 if p.x > 0 else -1, "y": 1 if p.y > 0 else -1, "z": 1 if p.z > U / 2 else -1}
+        dn = dens.get(tuple(sgn[c] if c in (ax[0], ax[1]) else 0 for c in ("x", "y", "z")), 0.4)
+        e_m = 1.0 - smoothstep(0.15, 0.8, ed)
+        reach = 1.1 + corner * 1.6
+        emask = 1.0 - smoothstep(0.2 * reach, reach, ed)
+        t = nz(p, 0.42, off) + emask * (0.38 * dn + 0.42 * corner) - 1.08 - (1.0 - emask) * 0.6
+        # odprysk: płytka muszla — próg na brzegu, dalej łagodny spadek ku krawędzi (stroma ścianka dawała czarne dziury)
+        big = min(smoothstep(0.0, 0.04, t) * 0.07 + max(t, 0.0) * (1.5 + 0.8 * corner), 0.95)
+        d, chip, rust = big, min(big / 0.3, 1.0), 0.0
+        if fine:
+            if big > 0.02:                                   # kruszywo w odprysku
+                d += 0.12 * min(1.0, big / 0.2) * (min(noise.voronoi(p * 2.6 + off)[0][0], 0.6) / 0.6 - 0.5)
+            for c, r in combs:
+                m = 1.0 - smoothstep(0.55, 1.0, (p - c).length / r + 0.9 * (nz(p, 0.8, off * 0.4) - 0.5))
+                if m > 0.0:
+                    pit = smoothstep(0.25, 0.6, noise.voronoi(p * 3.1 + off)[0][0])
+                    d = max(d, m * (0.03 + 0.1 * pit))
+                    chip = max(chip, 0.45 * m)
+            nick = smoothstep(0.0, 0.05, nz(p, 1.7, off * 0.7) + 0.12 * corner - 1.02) * 0.14 * (1.0 - smoothstep(0.15, 0.5, ed))
+            d = max(d, nick, air[v.index])
+            for c in loops:                                  # rdza: gniazdo i zaciek na ścianie pod nim
+                q = math.hypot((p.x - c) / POCKET[0][0], p.y / POCKET[0][1])
+                if p.z > U - 1.0 and q < 1.9:
+                    rust = max(rust, 0.9 * (1.0 - smoothstep(0.7, 1.9, q)))
+                if ey < 0.4:
+                    wob = p.x - c - 0.5 * (nz(p, 0.3, off * 0.9) - 0.5)
+                    rust = max(rust, 0.55 * math.exp(-(wob / 0.42) ** 2) * smoothstep(1.0, U, p.z))
+        out.append((big, d, (min(chip, 1.0), e_m, rust)))
     return out
 
 
-def concrete_block(L, seed, studs, loop):
-    """Bryła wysoka (korpus + czopy z jednej siatki wokselowej, wszystkie ubytki, atrybut `wear`) i siatka gry (korpus z dużymi ubytkami,
-    uproszczony; czopy jako osobne niskie walce wpuszczone w korpus)."""
-    hi_parts = [box((0, 0, HB / 2), (L, U, HB), None, bevel=0.2, seg=2)]
-    for sx in studs:
-        hi_parts.append(cyl((sx, 0, HB + STUD_H / 2 - 0.05), STUD_R, STUD_H + 0.1, None, seg=48, bevel=0.14, r2=STUD_R - 0.1))
-    high = _remesh(hi_parts, 0.085)
+def concrete_block(L, seed, loops):
+    """Bryła wysoka (siatka wokselowa, wszystkie ubytki, atrybut `wear`) i siatka gry (same duże ubytki, uproszczona)."""
+    high = _remesh([_solid(L, loops)], 0.07)
     bm = bmesh.new()
     bm.from_mesh(high.data)
-    ch = _chips(bm, L, seed, studs, loop)
+    ch = _wear(bm, L, seed, loops, True)
     for v, c in zip(bm.verts, ch):
         v.co -= v.normal * c[1]
     lay = bm.loops.layers.color.new("wear")
@@ -641,19 +766,24 @@ def concrete_block(L, seed, studs, loop):
             lp[lay] = (w[0], w[1], w[2], 1.0)
     bm.to_mesh(high.data)
     bm.free()
-    print("chips: %.1f%% verts, max %.2f px" % (100.0 * sum(1 for c in ch if c[1] > 0.05) / max(1, len(ch)), max(c[1] for c in ch)))
-    low = _remesh([box((0, 0, HB / 2), (L, U, HB), None, bevel=0.2, seg=2)], 0.11)
+    print("wear: %.1f%% verts, max %.2f px" % (100.0 * sum(1 for c in ch if c[1] > 0.05) / max(1, len(ch)), max(c[1] for c in ch)))
+    low = _remesh([_solid(L, loops)], 0.11)
     bm = bmesh.new()
     bm.from_mesh(low.data)
-    ch = _chips(bm, L, seed, studs, False)
+    ch = _wear(bm, L, seed, loops, False)
     for v, c in zip(bm.verts, ch):
         v.co -= v.normal * c[0]
     bm.to_mesh(low.data)
     bm.free()
     dec = low.modifiers.new("dec", "DECIMATE")
     dec.decimate_type = "COLLAPSE"
-    dec.ratio = 1800.0 / max(1, len(low.data.polygons))
+    dec.ratio = 2200.0 / max(1, len(low.data.polygons))
     apply_mods(low)
+    for v in low.data.vertices:                              # uproszczenie odchyla długie trójkąty od lica o ułamek milimetra: pod latarką smugi
+        for i, half, mid in ((0, L / 2, 0.0), (1, U / 2, 0.0), (2, U / 2, U / 2)):
+            c = v.co[i] - mid
+            if abs(abs(c) - half) < 0.05:
+                v.co[i] = mid + math.copysign(half, c)
     for ob in (high, low):
         for p in ob.data.polygons:
             p.use_smooth = True
@@ -662,10 +792,10 @@ def concrete_block(L, seed, studs, loop):
 
 def box_uv(ob, L, H, D, extra):
     """Rozwinięcie siatki gry bloku: każda ściana rzutowana na najbliższy bok prostopadłościanu (L × D × H), boki w atlasie bez nakładania;
-    `extra` — obiekty (czopy, uchwyt) rozwijane osobno i wpasowane w wolne pole atlasu. Jednolita gęstość tekseli."""
+    `extra` — obiekty (uchwyty) rozwijane osobno i wpasowane w wolne pole atlasu. Jednolita gęstość tekseli."""
     hx, hy = L / 2, D / 2
     gap = 0.35
-    # kolumna A (szer. L): czoło, tył, góra, spód (spłaszczony); kolumna B (szer. D): lewy bok, prawy bok, pole na czopy i uchwyt
+    # kolumna A (szer. L): czoło, tył, góra, spód (spłaszczony); kolumna B (szer. D): lewy bok, prawy bok, pole na uchwyty
     colA = [("front", L, H), ("back", L, H), ("top", L, D), ("bottom", L, D * 0.25)]
     colB = [("left", D, H), ("right", D, H), ("extra", D, D)]
     rects = {}
@@ -696,7 +826,7 @@ def box_uv(ob, L, H, D, extra):
             u = min(max(u, 0.0), rw)
             w = min(max(w, 0.0), rh)
             uvl.data[li].uv = ((rx + u) / span, (ry + w) / span)
-    # czopy i uchwyt: Smart UV każdego osobno, potem skala do pola `extra`
+    # uchwyty: Smart UV każdego osobno, potem skala do pola `extra`
     rx, ry, rw, rh = rects["extra"]
     for e in extra:
         unwrap(e, 66.0, 0.02)
@@ -710,8 +840,10 @@ def box_uv(ob, L, H, D, extra):
                 d.uv = ((ox + d.uv[0] * (cw - gap)) / span, (oy + d.uv[1] * (cw - gap)) / span)
 
 
-def rebar_loop(m, R=1.05, r=0.2, seg=20, rseg=10):
-    return torus_arc((0, 0, HB - 0.3), R, r, m, 0.0, math.pi, "XZ", seg=seg, rseg=rseg)
+def rebar_loop(c, m, steps=10, res=4):
+    """Uchwyt z pręta w gnieździe: pętla zagięta na płasko, w całości poniżej wierzchu bloku (na bloku stoi się równo z górą kafla)."""
+    pts = [(-1.05, -0.35, -1.0), (-1.0, -0.45, -0.5), (-0.85, 0.0, -0.3), (-0.6, 0.5, -0.24), (0.6, 0.5, -0.21), (0.85, 0.0, -0.3), (1.0, -0.45, -0.5), (1.05, -0.35, -1.0)]
+    return tube([(c + x, y, U + z) for x, y, z in pts], 0.17, m, res=res, steps=steps)
 
 
 def bake_setup(samples):
@@ -853,29 +985,29 @@ def unwrap(ob, angle=60.0, margin=0.008):
     bpy.ops.object.mode_set(mode="OBJECT")
 
 
-def build_block(name, L, seed, tint, studs, loop):
+def build_block(name, L, seed, tint, loops):
     clear_scene()
     bake_setup(4)
-    cm = mat_concrete(name + "_conc", tint, seed)
-    high, low = concrete_block(L, seed, studs, loop)
+    cm = mat_cast(name + "_conc", tint, seed)
+    rb = mat_rebar(name + "_rebar")
+    high, low = concrete_block(L, seed, loops)
+    high.data.materials.clear()                              # wycinanie zostawia pusty slot na początku
     high.data.materials.append(cm)
-    srcmats = [cm]
-    parts_hi = [high]
-    extra = [cyl((sx, 0, HB + STUD_H / 2 - 0.12), STUD_R - 0.02, STUD_H + 0.22, None, seg=20, bevel=0.0, r2=STUD_R - 0.12) for sx in studs]
-    if loop:
-        rb = mat_rebar(name + "_rebar")
-        srcmats.append(rb)
-        parts_hi.append(rebar_loop(rb))
-        extra.append(rebar_loop(None, seg=12, rseg=6))
-    high = join(parts_hi, "high")
-    box_uv(low, L, HB, U, extra)
+    for p in high.data.polygons:
+        p.material_index = 0
+    high = join([high] + [rebar_loop(c, rb) for c in loops], "high")
+    extra = [rebar_loop(c, None, steps=2, res=1) for c in loops]
+    box_uv(low, L, U, U, extra)
     low = join([low] + extra, name)
-    low.data.set_sharp_from_angle(angle=math.radians(50))
+    low.data.set_sharp_from_angle(angle=math.radians(20))    # brzeg odprysku ostry, żeby nie przechylał normalnych lica
     for p in low.data.polygons:
         p.use_smooth = True
+    wn = low.modifiers.new("wn", "WEIGHTED_NORMAL")          # płaska ściana trzyma swoją normalną: bez smug na długich trójkątach przy odpryskach
+    wn.keep_sharp = True
+    apply_mods(low)
     for a in list(low.data.color_attributes):
         low.data.color_attributes.remove(a)
-    bake_all(name, low, high, srcmats, TEX)
+    bake_all(name, low, high, [cm, rb], TEX)
 
 
 # ------------------------------------------------------------------ obudowa transformatora
@@ -884,7 +1016,7 @@ def build_transformer(name):
     """Obudowa transformatora na blok 2×2 kafle (32 × 32 px, głębokość ~29 px), płaska góra do chodzenia, czoło ku −Y."""
     clear_scene()
     bake_setup(4)
-    conc = mat_concrete(name + "_conc", (0.95, 0.95, 0.93), 3.0, wear_attr=False)
+    conc = mat_concrete(name + "_conc", (0.95, 0.95, 0.93), 3.0)
     paint = mat_paint(name + "_paint", (74, 88, 58), rust=0.8, seed=1.0)
     paint_d = mat_paint(name + "_paint_d", (34, 40, 30), rust=0.3, seed=2.0)
     steel = mat_paint(name + "_steel", (120, 118, 112), rust=0.9, tex_px=20.0, seed=5.0)
@@ -1006,12 +1138,10 @@ def want(n):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    if want("mblock_a0"):
-        build_block("mblock_a0", 2 * U, 11, (1.0, 0.99, 0.96), (-U / 2, U / 2), True)
-    if want("mblock_a1"):
-        build_block("mblock_a1", 2 * U, 29, (0.93, 0.94, 0.94), (-U / 2, U / 2), True)
-    if want("mblock_ah"):
-        build_block("mblock_ah", U, 47, (0.97, 0.96, 0.93), (0.0,), False)
+    for name, L, seed, tint, loops in (("mblock_a0", 2 * U, 11, (1.0, 0.985, 0.95), (-U / 2, U / 2)), ("mblock_a1", 2 * U, 29, (0.9, 0.91, 0.9), (-U / 2, U / 2)),
+                                       ("mblock_h0", U, 47, (0.96, 0.95, 0.92), (0.0,)), ("mblock_h1", U, 63, (0.88, 0.87, 0.83), (0.0,))):
+        if want(name):
+            build_block(name, L, seed, tint, loops)
     if want("mblock_c"):
         build_transformer("mblock_c")
 
