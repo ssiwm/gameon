@@ -177,7 +177,7 @@ func _ready() -> void:
 	home_x = position.x
 	surf_y = position.y
 	_x_srv = position.x
-	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.4, 0.8, 0.85), 0.0, false)
+	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.66, 0.70, 0.60), 0.0, false)      # odblask mokrej skóry, nie turkusowy neon: tak samo jasne jak do 1.7.976
 	_light.position = Vector2(0, -10)
 	add_child(_light)
 	if Sprites.has(Sprites.enemy_sheet("leech")):
@@ -203,6 +203,10 @@ func above_water() -> bool:
 ## Dokąd zwrócony jest cień pod wodą (view3d.gd): w ruchu — tam, dokąd płynie, wynurzona — jak ciało.
 func heading() -> float:
 	return _swim_dir
+
+## Gdzie widać ciało (px): po uwolnieniu ofiary cofa się skokiem, a obraz dopływa (`_shift`); kręgi i sylwetka idą z obrazem.
+func fx_x() -> float:
+	return global_position.x + _shift
 
 func body_center() -> Vector2:
 	return global_position + Vector2(0, -8 if mode == Mode.SUB else -16)
@@ -880,7 +884,7 @@ func _event(kind: String) -> void:
 		"surface":
 			_dived = false
 			_set_anim("strike", 1)                                       # wyrzut od klatki 1: uderzenie (klatka 2) pada ~55 ms po zadaniu obrażeń
-			Vfx.splash(get_parent(), pos, 1.6)
+			Vfx.body_splash(get_parent(), pos, 1.6)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 3.0, 0.5)
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -2.0, 1.0)
 			_shake_near(3.0)
@@ -891,17 +895,18 @@ func _event(kind: String) -> void:
 			_shake_near(4.0)
 		"released":
 			_begin_dive()
+			Vfx.body_splash(get_parent(), pos + Vector2(_shift, 0.0), 0.9)
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -6.0, 1.15)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 0.0, 0.8)
 		"dragged":
 			_begin_dive()
-			Vfx.splash(get_parent(), pos, 2.0)
+			Vfx.body_splash(get_parent(), pos, 2.0)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 4.0, 0.4)
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, 0.0, 0.85)
 			_shake_near(5.0)
 		"dive":
 			_begin_dive()
-			Vfx.splash(get_parent(), pos, 0.9)
+			Vfx.body_splash(get_parent(), pos, 0.9)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, -2.0, 0.7)
 		"phase2":
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -3.0, 0.9)
@@ -913,7 +918,7 @@ func _event(kind: String) -> void:
 		"spit":
 			_dived = false
 			_set_anim("spit")
-			Vfx.splash(get_parent(), pos, 1.0)
+			Vfx.body_splash(get_parent(), pos, 1.0)
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -3.0, 1.2)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 1.0, 0.9)
 		"surge_warn":
@@ -929,7 +934,7 @@ func _event(kind: String) -> void:
 			Audio.play_variant_at("step_water", 3, mid, Audio.BUS_WORLD, 6.0, 0.4)
 			Audio.play_variant_at("explosion", 2, mid, Audio.BUS_WORLD, -8.0, 0.5)
 			for sx in 4:
-				Vfx.splash(get_parent(), Vector2(lerpf(pool_x0, pool_x1, (float(sx) + 0.5) / 4.0), surf_y), 1.4)
+				Vfx.body_splash(get_parent(), Vector2(lerpf(pool_x0, pool_x1, (float(sx) + 0.5) / 4.0), surf_y), 1.4)
 			_shake_near(4.0)
 		"surge_end":
 			surge_state = "idle"
@@ -945,7 +950,7 @@ func _event(kind: String) -> void:
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 1800
 			_shake_near(5.0)
 		"surface2":
-			Vfx.splash(get_parent(), Vector2(second_x if second_x >= 0.0 else pos.x, pos.y), 1.3)
+			Vfx.body_splash(get_parent(), Vector2(second_x if second_x >= 0.0 else pos.x, pos.y), 1.3)
 			Audio.play_variant_at("step_water", 3, Vector2(second_x if second_x >= 0.0 else pos.x, pos.y), Audio.BUS_WORLD, 2.0, 0.55)
 		"death":
 			Audio.play_variant_at("explosion", 2, pos, Audio.BUS_WORLD, -2.0, 0.6)

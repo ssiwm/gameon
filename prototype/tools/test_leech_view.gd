@@ -255,14 +255,14 @@ func _mod() -> Vector3:
 	var c: Variant = ((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("mod")
 	return Vector3(c.r, c.g, c.b) if c is Color else Vector3(c.x, c.y, c.z)
 
-func _fx_root() -> Node3D:
-	return ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[1]
-
-## Położenie x (px mapy) widocznych części głowy cienia.
-func _shadow_face() -> Array:
-	var root := _fx_root()
-	return ["Head", "Eye16", "Eye20"].filter(func(nm: String) -> bool: return (root.get_node(nm) as Node3D).visible).map(
-		func(nm: String) -> float: return float(_b.global_position.x) + (root.get_node(nm) as Node3D).position.x * 22.0 / 1.8)
+## Sylwetka pod taflą z parametrów wody areny (`leech_water.gd`): zwrot, widoczność ciała i oczu, zasięg ciała [px mapy].
+func _sil() -> Dictionary:
+	var w: Node = ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[2]
+	var m: ShaderMaterial = (w.get("_mats") as Array)[-1]
+	var a: Vector4 = m.get_shader_parameter("lx_a")
+	var c: Vector4 = m.get_shader_parameter("lx_c")
+	var px := 22.0 / 1.8
+	return {"turn": a.z, "body": (m.get_shader_parameter("lx_b") as Vector4).z, "eyes": (m.get_shader_parameter("lx_d") as Vector4).y, "lo": (a.x - c.z) * px, "hi": (a.x + c.w) * px}
 
 func _test_shadow(mode: Dictionary) -> void:
 	_b.set_physics_process(false)                                 # sama droga z testu, bez własnego płynięcia do gracza
@@ -271,9 +271,9 @@ func _test_shadow(mode: Dictionary) -> void:
 		for i in 40:
 			_b.global_position.x += float(c[1]) * dir
 			await process_frame
-		var head: float = (_fx_root().get_node("Head") as Node3D).position.x
-		_ok(signf(head) == dir, "cień płynący w %s po %.1f px na klatkę ma głowę z przodu (%.2f m)" % ["lewo" if dir < 0.0 else "prawo", c[1], head])
-	# głowa i oczy cienia: widać je pod wodą w całym basenie, nigdy na betonie przy krawędzi ani obok wystającego pyska
+		var head: float = _sil()["turn"]
+		_ok(signf(head) == dir, "cień płynący w %s po %.1f px na klatkę ma głowę z przodu (zwrot %.2f)" % ["lewo" if dir < 0.0 else "prawo", c[1], head])
+	# oczy cienia: widać je pod wodą w całym basenie, nigdy obok wystającego pyska; ciało nie wchodzi pod beton przy krawędzi
 	_b.set("revealed", true)
 	for c in [[float(_b.get("home_x")), "SUB", true, "pod wodą na środku basenu"], [float(_b.get("pool_x0")), "SUB", true, "przy zachodniej krawędzi"],
 			[float(_b.get("pool_x1")), "SUB", true, "przy wschodniej krawędzi"], [float(_b.get("home_x")), "WIND", false, "w zapowiedzi"]]:
@@ -283,10 +283,9 @@ func _test_shadow(mode: Dictionary) -> void:
 			_b.global_position.x = float(c[0]) - side * 2.0 * float(39 - i)
 			await process_frame
 		await _frames(2)
-		var shown := _shadow_face()
-		var dry := shown.filter(func(x: float) -> bool: return x < float(_b.get("pool_x0")) or x > float(_b.get("pool_x1")))
-		_ok((_fx_root().get_node("Shadow") as Node3D).visible and shown.size() == (3 if bool(c[2]) else 0) and dry.is_empty(),
-			"oczy cienia %s: %s" % [c[3], "widać, nad wodą" if bool(c[2]) else "nie widać"])
+		var sl := _sil()
+		_ok(float(sl["body"]) > 0.1 and is_equal_approx(float(sl["eyes"]), 1.0 if bool(c[2]) else 0.0) and float(sl["lo"]) >= float(_b.get("pool_x0")) - 1.0 and float(sl["hi"]) <= float(_b.get("pool_x1")) + 1.0
+			and float(sl["hi"]) - float(sl["lo"]) > 30.0, "sylwetka %s: oczy %s, całe ciało w basenie (%.0f–%.0f px)" % [c[3], "widać" if bool(c[2]) else "nie widać", sl["lo"], sl["hi"]])
 	_hold(int(mode["UP"]))
 	await _frames(10)
 	_b.set("mode", int(mode["SUB"]))
@@ -296,8 +295,8 @@ func _test_shadow(mode: Dictionary) -> void:
 	for i in 40:
 		await process_frame
 		dived += int(_shown())
-		both += int(_shown() and not _shadow_face().is_empty())
-	_ok(dived >= 18 and both == 0 and _shadow_face().size() == 3, "nurkowanie: oczy cienia dopiero, gdy ciało zniknie (razem z ciałem %d klatek z %d)" % [both, dived])
+		both += int(_shown() and float(_sil()["eyes"]) > 0.0)
+	_ok(dived >= 18 and both == 0 and float(_sil()["eyes"]) > 0.0, "nurkowanie: oczy cienia dopiero, gdy ciało zniknie (razem z ciałem %d klatek z %d)" % [both, dived])
 	_hold(int(mode["SUB"]))
 	_b.global_position.x = float(_b.get("home_x"))
 	_b.set_physics_process(true)
