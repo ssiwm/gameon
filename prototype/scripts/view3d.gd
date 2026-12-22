@@ -8455,9 +8455,8 @@ func _sync_boss_fx(delta: float) -> void:
 				(fx as Node).queue_free()
 			_bossfx.erase(id)
 			continue
-		var hall: Rect2 = _level.arena_rect if _level != null else Rect2()
 		var model: Variant = _enemies[id][1] if _enemies.has(id) and is_instance_valid(_enemies[id][1]) else null
-		(fx as VeinFx).sync(delta, model as Node3D, Vector2(hall.position.x, hall.end.x) if hall.has_area() else Vector2(-INF, INF))
+		(fx as VeinFx).sync(delta, model as Node3D, VeinFx.hall_clip(_level))
 
 # ---------------------------------------------------------------- Pijawka: kręgi, cień, woda przypływu; lampy
 

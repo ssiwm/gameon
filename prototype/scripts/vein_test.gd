@@ -733,6 +733,47 @@ func _clocks() -> void:
 				own = left
 				worst = maxf(worst, absf(left - maxf(srv, 0.0)))
 	check("klient: odliczanie do ciosu najwyżej %.3f s od serwera (opóźnienie do 0,12 s), nigdy wstecz (%.3f s)" % [worst, rewind], worst <= 0.15 and rewind <= 0.0001)
+	# klient: ciało schodzi i wypływa tak płynnie jak na serwerze, choć `sink` przychodzi co 0,1 s
+	var cd: float = Difficulty.m("boss_cd")
+	for stage: Array in [["zanurzanie", boss.Move.SINK, boss.SINK_T], ["zapowiedź wynurzenia", boss.Move.EMERGE, boss.EMERGE_T * cd]]:
+		var dives := int(stage[1]) == int(boss.Move.SINK)
+		var goal := func(left: float) -> float:
+			var u: float = clampf(left / float(stage[2]), 0.0, 1.0)
+			return 1.0 - u if dives else u * 0.35 + 0.65
+		for hz: float in [60.0, 144.0]:
+			boss._reset_view_clock()
+			boss.move = boss.Move.UP if dives else boss.Move.TRAVEL
+			boss.sink = 0.0 if dives else 1.0
+			boss._sink_vis = boss.sink
+			var srv: float = stage[2]
+			var next := 0.0
+			var queue: Array = []
+			var host: float = boss._sink_vis
+			var jerk := 0.0
+			var ideal := 0.0
+			while srv > -0.2:
+				if next <= 0.0:
+					queue.append([0.05 + rng.randf_range(0.0, 0.03), maxf(srv, 0.0)])
+					next += 0.1
+				next -= 1.0 / hz
+				srv -= 1.0 / hz
+				for q: Array in queue:
+					q[0] -= 1.0 / hz
+				while not queue.is_empty() and float(queue[0][0]) <= 0.0:
+					var c: Array = queue.pop_front()
+					boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.position, stage[1], goal.call(c[1]),
+						Vector2.INF, 0.0, false, -1.0, false, 0.0, int(boss._hit_seq), Vector2.ZERO, PackedFloat32Array([0.0, 0.0, 0.0, c[1], stage[2]]), boss._step)
+				var was: float = boss.view_depth(boss._sink_vis)
+				boss._tick_client(1.0 / hz)
+				jerk = maxf(jerk, absf(boss.view_depth(boss._sink_vis) - was))
+				var h: float = goal.call(srv)
+				ideal = maxf(ideal, absf(boss.view_depth(h) - boss.view_depth(host)))
+				host = h
+			check("klient: %s przy %.0f kl./s bez szarpania (najwięcej %.2f px na klatkę, serwer %.2f), na końcu %.2f" % [stage[0], hz, jerk, ideal, boss._sink_vis],
+				jerk <= ideal * 1.6 + 0.05 and absf(boss._sink_vis - float(goal.call(0.0))) < 0.02)
+	boss.sink = 0.0
+	boss._sink_vis = 0.0
+	boss.move = boss.Move.UP
 	# dołączający w środku zapowiedzi: pierwszy `_sync` ustawia zegar od razu
 	boss._reset_view_clock()
 	boss.atk = 0
@@ -856,7 +897,7 @@ func _net_order() -> void:
 		else:
 			_net_move(boss.State.DEAD, boss.Move.UP, 0.0)
 		for i in 32:
-			boss._tick_sink_vis(1.0 / 60.0)
+			boss._tick_sink_vis(1.0 / 60.0, boss._sink_now())
 		deep.append(float(boss.view_info()["sink"]))
 	check("klient: zabita w przejściu wypływa (zanurzenie %s)" % str(deep), deep == [0.0, 0.0])
 	boss._event("death", 0.0, boss._step + 1)
@@ -937,6 +978,50 @@ func _effects() -> void:
 	check("efekty: czoło fali w miejscu ciosu (%.1f px, serwer %.1f)" % [front, 24.0 + 0.3 * boss.SWEEP_SPEED], fx._wave.visible and absf(front - 24.0 - 0.3 * boss.SWEEP_SPEED) < 0.1)
 	boss._wave_t = -1.0
 	run.call(30)
+
+	# …i kończy się tam, gdzie serwer przestaje trafiać; przy otwartej bramie także w przedsionku
+	clip = Vector2(-INF, INF)
+	_net_wind(boss.Atk.SWEEP, boss.Move.UP)
+	run.call(20)
+	span = ((fx._marks["sweep"]["mat"] as ShaderMaterial).get_shader_parameter("span") as Vector2) / VeinFx.PX
+	wrong.clear()
+	var hp1: int = player.hp
+	for c: Array in [[span.x + 1.0, true], [span.x - 1.0, false], [span.y - 1.0, true], [span.y + 1.0, false]]:
+		player.global_position = boss.global_position + Vector2(float(c[0]), 0.0)
+		boss._wave_r = 24.0
+		boss._wave_hit.clear()
+		while boss._wave_r >= 0.0:
+			boss._tick_wave(1.0 / float(Engine.physics_ticks_per_second))
+		if boss._wave_hit.has(player.name) != bool(c[1]):
+			wrong.append("%.0f" % float(c[0]))
+	player.global_position = home
+	player.hp = hp1
+	player._invuln = 0.0
+	check("efekty: pas fali kończy się tam, gdzie serwer przestaje trafiać (%.1f…%.1f px; niezgodne %s)" % [span.x, span.y, str(wrong)], wrong.is_empty() and span.y > boss.SWEEP_RANGE)
+	var shut: bool = level.vein_gate_closed
+	level.vein_gate_closed = true
+	var closed: Vector2 = VeinFx.hall_clip(level)
+	level.vein_gate_closed = false
+	var open: Vector2 = VeinFx.hall_clip(level)
+	level.vein_gate_closed = shut
+	check("efekty: brama zamknięta tnie falę na ścianie hali, otwarta puszcza ją do przedsionka (%s, %s)" % [str(closed), str(open)],
+		closed == Vector2(level.arena_rect.position.x, level.arena_rect.end.x) and open.x == -INF and open.y == level.arena_rect.end.x)
+	clip = closed
+	_net_wind(0, boss.Move.UP)
+	run.call(30)
+
+	# smuga za szponem trwa tyle samo przy każdej liczbie klatek
+	var ages: Array[float] = []
+	for hz: float in [60.0, 144.0, 240.0]:
+		(fx._trail_pts["r"] as Array).clear()
+		var claw := {"atk": boss.Atk.LASH, "atk_side": 1.0, "strike_side": 1.0, "face": 1.0, "windup_left": 0.1, "strike_t": INF, "attack_action": ""}
+		for i in int(0.4 * hz):
+			var tip := Vector3(float(i) / hz * 20.0, 2.0, 0.5)
+			fx._tick_claws(1.0 / hz, claw, {"claw_r": tip, "wrist_r": tip + Vector3(0.0, -0.6, 0.0), "claw_l": tip, "wrist_l": tip})
+		ages.append(float(fx._trail_pts["r"][0][2]))
+	fx._trail_pts["r"].clear()
+	check("efekty: smuga za szponem tak samo długa przy 60, 144 i 240 kl./s (%s s)" % str(ages.map(func(a: float) -> String: return "%.3f" % a)),
+		ages.min() >= 0.10 and ages.max() <= VeinFx.TRAIL_AGE + 0.001)
 
 	# wynurzenie u klienta: zdarzenie przed `_sync`, który dopiero przynosi miejsce
 	_net_wind(0, boss.Move.TRAVEL)
@@ -1240,11 +1325,17 @@ func _death() -> void:
 	await _wait(0.4)
 	var deep: float = boss.view_info()["sink"]
 	boss._set_hump(true)
+	var aim: Vector2 = boss.global_position + Vector2(90.0, 0.0)
+	boss.spit_mark = boss._floor_below(aim)
+	boss._launch_spit(aim)                           # kula w locie w chwili śmierci
 	boss.take_bullet(boss.global_position + Vector2(-20, 0), 1.0e9)
+	var kept: bool = boss.spit_mark.is_finite() and not boss._spits.is_empty()
 	await _ticks(5)
 	await _wait(0.6)
 	check("zabita w przejściu wypływa spod podłogi (zanurzenie %.2f → %.2f)" % [deep, boss.view_info()["sink"]],
 		int(boss.state) == int(boss.State.DEAD) and deep > 0.99 and is_zero_approx(float(boss.view_info()["sink"])))
+	await _wait(1.0)
+	check("znacznik plucia zostaje dla botów, aż kula zabitej Żyły spadnie (%s), potem znika" % str(kept), kept and boss._spits.is_empty() and not boss.spit_mark.is_finite())
 	check("Żyła martwa → ekstrakcja, brama otwarta", mission.phase == Mission.Phase.EXTRACT and not bool(level.vein_gate_closed))
 	await get_tree().create_timer(player.ARENA_CAM_T + 0.2).timeout
 	check("po walce kamera wraca do gracza", not player.arena_cam_on())
