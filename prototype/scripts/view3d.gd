@@ -5776,23 +5776,23 @@ func _pile_mat(id: String, tint: int, wall: bool) -> Material:
 			return _rubble_earth_mat()
 	return _rubble_slab_mat(true) if wall else _tinted(_rubble_slab_mat(true), tint)
 
-## Skała zawału w kopalni: tekstura terenu (jak skalny strop nad nią), triplanarna w układzie siatki, bez warstwy brudu;
-## przełom (`rock_in`) szarszy.
+## Skała zawału w kopalni: ta sama tekstura co skała podziemi nad nią (`Level3D.rock_material`), triplanarna w układzie siatki, bez warstwy
+## brudu; przełom (`rock_in`) szarszy. Do 1.7.948 tekstura gruntu z powierzchni — żółta płyta w szarej sztolni.
 func _rubble_rock_mat(inner: bool) -> StandardMaterial3D:
 	var key := "rock_inner" if inner else "rock_outer"
 	if not _tint_cache.has(key):
-		var m := (Level3D.make_pbr("terrain", 0.6, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
+		var m := (Level3D.make_pbr("dig_rock", 0.6, Color(0.27, 0.27, 0.28), 0.95, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
 		m.uv1_world_triplanar = false
-		m.albedo_color = Color(0.9, 0.88, 0.85) if inner else Color(1.0, 0.97, 0.92)
+		m.albedo_color = Color(0.74, 0.70, 0.66) if inner else Color(0.94, 0.87, 0.80)      # ton skały z modeli (`Rockskin3D`) obok
 		_tint_cache[key] = m
 	return _tint_cache[key]
 
-## Ziemia pod zawałem w kopalni: ta sama tekstura terenu, ciemniejsza i drobniejsza.
+## Miał pod zawałem w kopalni: drobny żwir w tonie skały.
 func _rubble_earth_mat() -> StandardMaterial3D:
 	if not _tint_cache.has("earth"):
-		var m := (Level3D.make_pbr("terrain", 1.4, Color(0.16, 0.13, 0.1), 1.0, 0.6, 1.0, false, "")).duplicate() as StandardMaterial3D
+		var m := (Level3D.make_pbr("dig_gravel", 0.7, Color(0.2, 0.19, 0.18), 1.0, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
 		m.uv1_world_triplanar = false
-		m.albedo_color = Color(0.62, 0.55, 0.48)
+		m.albedo_color = Color(0.78, 0.71, 0.63)
 		_tint_cache["earth"] = m
 	return _tint_cache["earth"]
 
@@ -5917,10 +5917,25 @@ func _rubble_heap(mi: MeshInstance3D, h: float, front: float, seed: int, set_id:
 		mi.material_override = null
 	_pile_parts(mi, parts, ["A_Rebar", "A_Wood", "A_Earth", "A_Fall0", "A_Fall1", "A_Fall2", "A_Brick0", "A_Brick1"],
 		Vector3(0.0, -h * 0.5, wall_z), float(pick[1]))
+	light_stop(mi, h)
 	_cave_cracks(mi, mi.global_position - Vector3(0.0, h * 0.5, mi.global_position.z), h)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed + 3
 	_rubble_gravel(mi, rng, RUBBLE_GRAVEL, Level3D.T * 0.9, -h * 0.5, wall_z - 0.3, front + 0.05)
+
+## Zasypane przejście nie przepuszcza światła: niewidoczna przegroda w poprzek korytarza rzuca cień na całą głębokość przekroju. Sama płyta
+## opiera się ukosem o strop, więc latarka i lampy świeciły pod nią i przed nią na drugą stronę zawału. Cienka i na osi kafla: gruz po
+## stronie światła zostaje oświetlony.
+static func light_stop(mi: MeshInstance3D, h: float) -> void:
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.12, h, Level3D.DEPTH_BACK + Level3D.DEPTH_FRONT)
+	var b := MeshInstance3D.new()
+	b.name = "LightStop"
+	b.mesh = bm
+	b.layers = LAYER_WORLD
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	b.position.z = (Level3D.DEPTH_FRONT - Level3D.DEPTH_BACK) * 0.5 - mi.position.z
+	mi.add_child(b)
 
 ## Po odkopaniu zawału: płyty nie ma — jej płaty leżą płasko za płaszczyzną postaci razem z resztą gruzu (druga symulacja
 ## w `rubble_pile_*.glb`, części B_*), ze stropu zwisają kikuty prętów (budynek) albo deski okładziny (kopalnia), pęknięcia na tylnej

@@ -689,7 +689,8 @@ powstały pełne rusznikarstwo, Kryjówka-hub ze stanowiskami i strzelnica FPP �
 Zasady na czas do Gate 0 (§16.5):
 1. Systemy warsztatu weryfikuje playtest (§23.3): jeśli gracze z zewnątrz ich nie używają albo gubią się w Kryjówce, upraszczamy i chowamy,
    a nie rozbudowujemy.
-2. Bez nowych stanowisk, walut i warstw zużycia, dopóki §23.3 nie ma wpisów z co najmniej 3 sesji z osobami z zewnątrz.
+2. ~~Bez nowych stanowisk, walut i warstw zużycia, dopóki §23.3 nie ma wpisów z co najmniej 3 sesji z osobami z zewnątrz.~~ Zniesione 2026-12-22
+   razem z zamrożeniem R0 (§23.3); playtesty w styczniu 2027.
 3. Czas idzie najpierw w brakujące punkty §16.1: AI towarzysz pełnej drużyny, stabilność sesji 4-osobowej, demo.
 
 ### 16.1 MVP — co musi działać w premierze EA
@@ -920,7 +921,10 @@ Wypełniane po playteście „kiedy się nudziłeś, a kiedy się bałeś" (§16
 |---|---|---|---|---|
 | — | — | — | — | — |
 
-**Wyjątki od zamrożenia R0** (`GATE0_PLAN.md` E0, `CLAUDE.md`). Osobna tabela — nie są to sesje playtestu i nie liczą się do pięciu sesji z E6.
+**Zamrożenie R0 wyłączone całkowicie 2026-12-22** (decyzja autora: playtesty w styczniu 2027, do tego czasu pełny refaktoring do jakości AAA). Nowe
+zmiany nie potrzebują wpisu; tabela poniżej zostaje jako historia.
+
+**Wyjątki od zamrożenia R0** (do 2026-12-22; `GATE0_PLAN.md` E0). Osobna tabela — nie są to sesje playtestu i nie liczą się do pięciu sesji z E6.
 
 | Data | Zakres | Uzasadnienie | Granice i bezpiecznik |
 |---|---|---|---|

@@ -68,9 +68,9 @@ if "A" in parts:
     carve(67, 70, 36, 40); plat(67, 70, 39)                   # podest kablowy nad komorą
     plat(67, 70, 41); plat(69, 72, 43); plat(67, 70, 45); plat(68, 71, 49)   # w. 47 (kol. 62-71) już jest; stemple w kol. 64 i 72 zostają
     # v2: zawał przy nadawaniu — podest kablowy (kol. 67-70, w. 36-40) zasypuje się FINALE_DELAY s po ostatnim generatorze, żeby po nadawaniu
-    # do wyjścia E dało się dojść tylko torem (drezyną). Deski w kol. 66 zostają poza obszarem (collapse nie usuwa przegród) — za nimi skała.
-    meta["collapse"] = [[67, 36, 70, 40]]
-    head = head.replace('const UNDERGROUND_ROW := 30\n', 'const UNDERGROUND_ROW := 30\n## Zawał przy nadawaniu (MAPS_PLAN.md §4): podest między studnią stacji a tunelem drezyny — po nadawaniu do wyjścia tylko torem.\nconst COLLAPSE := [[67, 36, 70, 40]]\n', 1)
+    # do wyjścia E dało się dojść tylko torem (drezyną). Obszar obejmuje też deski w kol. 66 (`level.gd: _buried`): miażdży je skała, nie stoją przed ślepą ścianą.
+    meta["collapse"] = [[66, 36, 70, 40]]
+    head = head.replace('const UNDERGROUND_ROW := 30\n', 'const UNDERGROUND_ROW := 30\n## Zawał przy nadawaniu (MAPS_PLAN.md §4): podest między studnią stacji a tunelem drezyny — po nadawaniu do wyjścia tylko torem.\nconst COLLAPSE := [[66, 36, 70, 40]]\n', 1)
     # v2: rekwizyty Poly Haven z włazów (x=648 → kol. 40 na włazie przepustu, x=968 → kol. 60 na włazie studni)
     assert 'Vector2(648, 416)' in head and 'Vector2(968, 416)' in head
     head = head.replace('Vector2(648, 416)', 'Vector2(584, 416)', 1).replace('Vector2(968, 416)', 'Vector2(920, 416)', 1)

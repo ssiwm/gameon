@@ -13,6 +13,7 @@ extends Node
 ## 5. Pierwsze wczytanie na nowym komputerze (FIRST_LAUNCH_PLAN.md E2, karta udawana): świat pod planszą nie jest rysowany, po niej znów tak.
 ## 6. Ściany, które zamknął zawał (`Rockring3D.fall_segments`, 1.7.937): pasy skały pod jednym `RockFall` tylko w wersji „po zawale”,
 ##    widoczne po zawale, a po powrocie nie; stopnie z kłód (`logstep3d.gd`) osobno w obu wersjach — rampy 1.1 po zawale nie ma.
+## 7. Przegroda w zasypanym miejscu (deski w 1.2, kol. 66) znika pod skałą, a stan z punktu kontrolnego jej tam nie stawia.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
@@ -224,7 +225,13 @@ func _map_checks() -> void:
 		var rf := _world().find_child("RockFall", true, false) as Node3D
 		check("%s: ściana po zawale ze skały z modeli widoczna" % tag, rf != null and rf.is_visible_in_tree())
 		await _settings_checks(tag)
+		var buried := _buried_walls()
+		level.reset_breakables({"opened": PackedStringArray()})
+		check("%s: przegrody w zasypanym miejscu zniknęły i punkt kontrolny ich nie stawia (%s)" % [tag, ", ".join(buried) if not buried.is_empty() else "brak"],
+			Array(buried).all(func(n: String) -> bool: return level._opened_walls.has(n) and _buried_walls().has(n)) and (id != "z1_m2" or not buried.is_empty()))
 		level.reset_collapse()
+		level.reset_breakables()
+		check("%s: po powrocie do mapy przegrody znów stoją" % tag, Array(buried).all(func(n: String) -> bool: return not level._opened_walls.has(n)))
 		ms = await _swap_wait()
 		tag = "%s po powrocie %d" % [id, round + 1]
 		check("%s: bez budowy świata i planszy (%d → %d), najdłuższa klatka %.0f ms" % [tag, builds, _builds(), ms], _builds() == builds and _ready_now())
@@ -234,6 +241,14 @@ func _map_checks() -> void:
 		await _settings_checks(tag)
 
 ## Łatka zawału (E2): rozmiar wersji „po zawale” i nic we wspólnej części przed przekrojem w oknie zawału.
+## Przegrody, których kafle zasypał zawał z danych mapy.
+func _buried_walls() -> PackedStringArray:
+	var out := PackedStringArray()
+	for wd: Dictionary in level._wall_defs:
+		if level._buried(wd):
+			out.append(String(wd["name"]))
+	return out
+
 func _patch_checks(id: String) -> void:
 	var shared := _world()
 	var ra := shared.get_node_or_null("CollapseAfter")

@@ -12,6 +12,9 @@ Cel: dojść do pierwszych zewnętrznych playtestów (GDD §16.0 pkt 2) z rdzeni
 Zakres zgodny z §16.0a: plan stroi rdzeń, wydajność i krzywą, przygotowuje playtest i decyzje po nim. Nie dodaje stanowisk, broni, wrogów,
 map ani warstw warsztatu — część rzeczy chowa (profil demo), niczego nie kasuje.
 
+**Zmiana (2026-12-22):** reguła R0 z E0 (zamrożenie zawartości) jest wyłączona całkowicie decyzją autora. Playtesty (E6) odbędą się w styczniu
+2027, a do tego czasu trwa pełny refaktoring do jakości AAA. Pomiary z §2 i etapy E1–E7 zostają bez zmian.
+
 **Stan (2026-12-08):** E0 (1.7.812, zamrożenie i `fun_report.py --gate0`), E1 (1.7.813), E2 (1.7.814), E4 (1.7.815) i E5 P1 / P4 (1.7.816)
 wdrożone w stosie PR-ów; H1, H2, H4 w PR-ze higieny, H3 w PR-ze `ci/import-cache` na spodzie stosu. Czekają: E3 (pomiar
 wydajności na GPU, w oknie), E5 P2 / P3 / P5 (dogfooding, build, App ID), E6 (playtesty) i E7.
@@ -58,7 +61,7 @@ narastania Uwagi.
 
 ### E0 — zamrożenie i pomiar
 
-- **R0 reguła w CLAUDE.md** (sekcja „Zasady”): do zamknięcia E6 PR może naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie,
+- **R0 reguła w CLAUDE.md — wyłączona 2026-12-22, treść zostaje jako historia** (sekcja „Zasady”): do zamknięcia E6 PR może naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie,
   mapy kampanii), poprawiać wydajność, przygotowywać playtest i demo oraz porządkować repo. Nie dodaje stanowisk, broni, modeli, wrogów,
   map, trybów ani warstw warsztatu i nie przebudowuje kart stanowisk. Wyjątek tylko z wpisem w §23.3, który go uzasadnia.
 - **`fun_report.py --by-map`**: Q, przebudzenia, zamachy i trafienia Stalkera, upadki wg źródła — osobno dla każdej mapy (1.1 ma tryb
@@ -148,7 +151,7 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
   `PLAYTEST.md` §2: bez tłumaczenia gry, nagranie z dźwiękiem i mikrofonem, 5 pytań po sesji.
 - **T2:** `fun_report.py --gate0 --since …`, `session_progress.py --min-humans 2`, `session_perf.py` dla każdego uczestnika,
   `station_time` z `session_progress.py` (otwarcia stanowisk bez akcji).
-- **T3:** wpisy w §23.3 GDD i pytania o progresję z §23.3; dopiero z nimi wolno zamknąć R0.
+- **T3:** wpisy w §23.3 GDD i pytania o progresję z §23.3.
 
 ### E7 — decyzje po playteście (warunkowe)
 
@@ -200,7 +203,7 @@ README albo WEAPONS.md — aktualizacja w tym samym PR.
 - Nie dodaje narastania Uwagi z czasem (korekta w §1) ani nie zmienia Stalkera przechodzącego na 1.1.
 - Nie kasuje systemów warsztatu — chowa je w profilu demo dopiero po danych z playtestu (E7 D1).
 - Nie refaktoruje kodu dla samego porządku — `view3d.gd` dzielimy tylko tam, gdzie wymaga tego poprawka wydajności.
-- Nie zaczyna Strefy II ani nowych map przed Gate 0.
+- Nie zaczyna Strefy II ani nowych map (to zakres tego planu, nie zakaz — zamrożenie R0 wyłączone 2026-12-22).
 
 ## 6. Ryzyka planu
 
