@@ -23,6 +23,7 @@ const FLAT := 0.7                           ## najmniejsza składowa z normalnej
 const ENEMY_Z := 0.3                        ## m: modele wrogów przed płaszczyzną gry (view3d.gd ENEMY_Z)
 const WADE := 0.38                          ## m: brodzenie w oleju (Level3D WADE)
 const TURN_MAX := 14.5                      ## rad/s: najszybszy obrót dłoni z tasakiem na zwłokach (bez ograniczenia przy murze do 113)
+const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
 const BLEED := "pin_at"                     ## uniform shadera z ranami (body_wounds.gd `FN`)
 ## Błąd skryptu przerywa część testu bez FAIL — liczony osobno.
 class Errors extends Logger:
@@ -182,7 +183,7 @@ func _eyes() -> void:
 	var e := _make()
 	var light: OmniLight3D = e.get("_eye_light")
 	e.eye_light_layers(2, 4)
-	_ok(light.light_volumetric_fog_energy == 0.0 and light.omni_range <= 1.5, "światło oczu bez mgły, zasięg %.2f m" % light.omni_range)
+	_ok(light.light_volumetric_fog_energy == 0.0, "światło oczu bez mgły")
 	_ok(light.light_cull_mask & 2 == 0 and light.light_cull_mask & 4 == 4 and ((e.get("_mesh") as MeshInstance3D).layers & light.light_cull_mask) != 0,
 			"świeci na ciało i graczy, a nie na mapę")
 	var lit := []
@@ -197,12 +198,16 @@ func _eyes() -> void:
 	_go(e, "idle", 0.5)
 	var hot := 0.0
 	var flare := 0.0
+	var blade := 0.0
 	for f in 48:
 		_windup(e, 0.8 - f * DT)
+		for pt: Vector3 in (e.get("_blade") as Array)[3]:
+			blade = maxf(blade, (_hand(e) * pt).distance_to(light.global_position) if light.light_energy > 1.0 else 0.0)
 		hot = maxf(hot, light.light_energy if light.visible else 0.0)
 		flare = maxf(flare, float(_mat(e, 0).get_shader_parameter("flare")))
 	var head := _bone(e, "Head").origin
 	_ok(hot > 1.0 and light.global_position.x > head.x + 0.2 and light.global_position.z > head.z, "w zapowiedzi świeci (%.1f) sprzed twarzy, od strony kamery" % hot)
+	_ok(blade > 1.5 and light.omni_range > blade * 1.15, "światło oczu sięga tasaka nad głową: %.2f m, zasięg %.2f m" % [blade, light.omni_range])
 	_ok(flare >= 0.28 and flare <= 0.32, "obwódka ciosu %.2f (0,28–0,32)" % flare)
 	e.free()
 
@@ -409,6 +414,7 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 	var last := _hand(e).basis.orthonormalized()
 	var spin := 0.0
 	var reach := -INF
+	var dive := INF
 	var sk: Skeleton3D = e.get("_sk")
 	var from: float = Enemy3D.REST_BLADE.x * float(e.call("_death_dur"))
 	for f in int(secs * rate):
@@ -418,9 +424,11 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 			spin = maxf(spin, (last.inverse() * b).get_rotation_quaternion().get_angle() * rate)
 		last = b
 		for pt: Vector3 in bl[3]:
-			reach = maxf(reach, (_hand(e) * pt).x * (-1.0 if flip else 1.0))
+			var q := _hand(e) * pt
+			reach = maxf(reach, q.x * (-1.0 if flip else 1.0))
+			dive = minf(dive, q.y)
 	var hand := _hand(e)
-	var out := {"spin": spin, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "far": INF}
+	var out := {"spin": spin, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "far": INF}
 	var mains: PackedInt32Array = e.call("_hull_mains")
 	var bones: Dictionary = e.get("_b")
 	var hips := INF
@@ -457,7 +465,7 @@ func _lies(tag: String, m: Dictionary, flat := FLAT) -> void:
 			"%s: ciało leży, dłoń go nie podpiera (skóra %.3f m, klatka i barki do %.2f m, biodra %.2f m)" % [tag, m["skin"], m["trunk"], m["hips"]])
 	_ok(float(m["near"]) < Level3D.DEPTH_FRONT - ENEMY_Z and float(m["far"]) > -Level3D.DEPTH_BACK - ENEMY_Z,
 			"%s: w głąb sceny od %.2f do %.2f m (grunt %.1f…%.1f)" % [tag, m["far"], m["near"], -Level3D.DEPTH_BACK - ENEMY_Z, Level3D.DEPTH_FRONT - ENEMY_Z])
-	_ok(float(m["spin"]) < TURN_MAX, "%s: dłoń bez skoków od chwili układania tasaka (%.1f rad/s)" % [tag, m["spin"]])
+	_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > DIVE, "%s: w upadku dłoń bez skoków od chwili układania tasaka (%.1f rad/s), a tasak nad gruntem (%.3f m)" % [tag, m["spin"], m["dive"]])
 
 ## Zajmuje jedyny start ragdolla w klatce (Space.max_starts).
 class Body extends RefCounted:
@@ -494,13 +502,14 @@ func _corpse() -> void:
 			space.join(body)
 		e.die(c[1])
 		e.corpse_hold = 60.0
-		var spin := 0.0
+		var first := {"spin": 0.0, "dive": INF}
 		if c[3] == "tłum":
 			_ok(bool(e.get("_rag_wait")), "w tłumie ragdoll czeka na miejsce")
-			spin = float(_lay(e, flip, 0.8, c[2])["spin"])
+			first = _lay(e, flip, 0.8, c[2])
 			space.max_starts = 0
 		var m := _lay(e, flip, 3.0, c[2])
-		m["spin"] = maxf(float(m["spin"]), spin)
+		m["spin"] = maxf(float(m["spin"]), float(first["spin"]))
+		m["dive"] = minf(float(m["dive"]), float(first["dive"]))
 		_lies("zwłoki %s (%s), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m)
 		e.free()
 
@@ -527,8 +536,8 @@ func _corpse_wall() -> void:
 			before = maxf(before, (_hand(e) * pt).x * (-1.0 if flip else 1.0) - 32.0 * PX)
 		var m := _lay(e, flip, 3.0, 60.0)
 		var tag := "zwłoki %.0f px przed murem %s (%s)" % [c[1], "w lewo" if flip else "w prawo", c[3]]
-		_ok(float(m["reach"]) - 32.0 * PX < maxf(0.10, before + 0.02) and float(m["spin"]) < TURN_MAX,
-				"%s: ostrze %.2f m za licem, dłoń %.1f rad/s" % [tag, float(m["reach"]) - 32.0 * PX, m["spin"]])
+		_ok(float(m["reach"]) - 32.0 * PX < maxf(0.10, before + 0.02) and float(m["spin"]) < TURN_MAX and float(m["dive"]) > DIVE,
+				"%s: ostrze %.2f m za licem, w upadku %.3f m nad gruntem, dłoń %.1f rad/s" % [tag, float(m["reach"]) - 32.0 * PX, m["dive"], m["spin"]])
 		_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 75.0 and float(m["flat"]) > FLAT and float(m["skin"]) > -0.01,
 				"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
 		e.free()
