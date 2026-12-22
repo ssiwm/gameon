@@ -1973,7 +1973,7 @@ func _release_rig(p) -> void:
 		(rig["actor"] as Node).queue_free()
 
 ## Kosmetyczne puste magazynki / zbiorniki spadające na ziemię przy przeładowaniu z pustego (obrót, odbicie od podłogi, stuk, leżą na boku).
-var _dropped_mags: Array = []            ## [{node, v (m/s), w (rad/s), floor (m), half (m), t (s), bounces, p2 (px, dźwięk)}]
+var _dropped_mags: Array = []            ## [{node, v (m/s), w (rad/s), floor (m), t (s), bounces, p2 (px, dźwięk)}]
 const DROPPED_MAG_MAX := 12
 const DROPPED_MAG_SECS := 7.5
 
@@ -2006,7 +2006,7 @@ func _spawn_dropped_mag(mag: Node3D, xf: Transform3D, p: Node2D) -> void:
 	var at := p.global_position + Vector2((mag.global_position.x + vel.x * 0.45 - feet.x) / PX, -10.0)
 	var hit := p.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(0.0, 600.0), 1 | 16))
 	var fl := Level3D.px_to_m(hit["position"] as Vector2).y if not hit.is_empty() else feet.y
-	_dropped_mags.append({"node": mag, "v": vel, "w": ang, "floor": fl + maxf(float(mag.get_meta("half", 0.02)), 0.012), "t": 0.0, "bounces": 0, "p2": p.global_position})
+	_dropped_mags.append({"node": mag, "v": vel, "w": ang, "floor": fl, "t": 0.0, "bounces": 0, "p2": p.global_position})
 	while _dropped_mags.size() > DROPPED_MAG_MAX:
 		var old: Dictionary = _dropped_mags.pop_front()
 		if is_instance_valid(old["node"]):
@@ -2023,12 +2023,15 @@ func _tick_dropped_mags(delta: float) -> void:
 			continue
 		var n: Node3D = m["node"]
 		var v: Vector3 = m["v"]
+		var w: Vector3 = m["w"]
+		if w.length_squared() > 0.001:
+			n.basis = Basis(w.normalized(), w.length() * delta) * n.basis
 		if int(m["bounces"]) > 0:
 			GunModel.settle(n, delta)
-		if v == Vector3.ZERO:
+		var fl: float = float(m["floor"]) + GunModel.rest_height(n)
+		if v == Vector3.ZERO:                                    # opada, w miarę jak kładzie się na płask
+			n.position.y = fl
 			continue
-		var w: Vector3 = m["w"]
-		var fl: float = m["floor"]
 		v.y -= 9.81 * delta
 		var p := n.position + v * delta
 		if p.y <= fl and v.y < 0.0:
@@ -2042,9 +2045,8 @@ func _tick_dropped_mags(delta: float) -> void:
 			if v.y < 0.18:
 				v = Vector3.ZERO
 				w = Vector3.ZERO
+		p.y = maxf(p.y, fl)                                      # po odbiciu może się obracać szybciej, niż wznosić
 		n.position = p
-		if w.length_squared() > 0.001:
-			n.basis = Basis(w.normalized(), w.length() * delta) * n.basis
 		m["v"] = v
 		m["w"] = w
 

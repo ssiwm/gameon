@@ -304,7 +304,6 @@ static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
 	root.set_meta("at", box.get_center())
 	root.set_meta("ext", box.size * 0.5)
 	root.set_meta("thin", axis)
-	root.set_meta("half", box.size[axis] * 0.5)
 	if knob.has_volume():
 		var tip := knob.get_center() - box.get_center()
 		tip[axis] += signf(tip[axis]) * knob.size[axis] * 0.5

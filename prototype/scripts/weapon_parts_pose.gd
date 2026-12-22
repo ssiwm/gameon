@@ -29,6 +29,8 @@ const MAG_PALM := {
 	"hkm9": Vector3(-0.020, -0.059, 0.0), "widmo1": Vector3(0.0, -0.054, 0.0),
 }
 const HKM_PAINT := Vector2(0.7810, 0.3156)       ## punkt tekstury HKM-9 z czystym lakierem butli
+const HKM_GAUGE := Vector3(0.5461, 0.1240, 0.0)  ## środek zegara fabrycznego zbiornika HKM-9
+const HKM_TANK_AXIS := 0.0797                    ## wysokość osi butli hkm_tank
 const HKM_INLET := Vector3(0.2255, 0.1268, 0.0)  ## gniazdo węża HKM-9 w czole komory
 const HKM_NECK := Vector3(0.2450, 0.1165, 0.0)   ## … i na grzbiecie zbiornika
 const NEW_MAG := 0.37                            ## faza przeładowania z pustego, w której dłoń wyjmuje z ładownicy pełny magazynek
@@ -713,7 +715,7 @@ static func p64_loose_mag() -> Node3D:
 	mag.transform.basis = seat.basis
 	root.add_child(mag)
 	root.set_meta("at", seat.origin)
-	root.set_meta("half", 0.00875)                          # połowa grubości stopki
+	root.set_meta("ext", GunModel.bounds(root).size * 0.5)
 	return root
 
 ## Położenie tego magazynka: `seat` — wsunięty, `in_palm` — w lewej dłoni.
@@ -892,29 +894,43 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 	if _hkm9_hose != null and is_instance_valid(_hkm9_hose) and carry > 0.0 and not _mag.is_empty():
 		pose_hose(_hkm9_hose, _mag[0].transform)
 
-## Siatka zbiornika HKM-9 z kawałkami, które do niego nie należą: narożnik komory (1) i spód fabrycznej osłony lufy (2). Na butli po narożniku
-## zostaje ślad w teksturze, malowany lakierem (3). Zbiornik hkm_tank ma tylko pół zegara (−1), cały dostaje w `fit_hkm9`.
-static func tank_cut(c: Vector3, big: bool) -> int:
+## Siatka fabrycznego zbiornika HKM-9 z kawałkami, które do niego nie należą: narożnik komory (1) i spód osłony lufy (2). Na butli po narożniku
+## zostaje ślad w teksturze, malowany lakierem (3). Zegar jest zrośnięty ze spodem osłony: zostają jego tarcze z obręczami (4), a wyszczerbiony
+## walec między nimi i czerwony zaciek na dole obręczy (−1) uzupełnia `fit_hkm9`.
+static func tank_cut(c: Vector3) -> int:
 	if c.x > 0.5:
-		var gauge := Vector2(0.576 if big else 0.5467, 0.1238)       # zegar zrośnięty w siatce ze spodem osłony
-		if Vector2(c.y - 0.1597, c.z).length() < 0.0245 and (absf(c.z) > 0.0171 or gauge.distance_to(Vector2(c.x, c.y)) > 0.0212):
-			return 2
-		return -1 if big and c.x > 0.55 and c.y > 0.1005 else 0
-	if big or c.x > 0.2345:
+		var gauge := Vector2(c.x - HKM_GAUGE.x, c.y - HKM_GAUGE.y).length()
+		var sleeve := Vector2(c.y - 0.1597, c.z).length()
+		if gauge > 0.0212 or absf(c.z) > 0.0171:
+			return 2 if sleeve < 0.0245 else 0
+		if sleeve < 0.0245:
+			return 2 if sleeve < 0.0238 else -1
+		return 4 if absf(c.z) > 0.0145 and (c.y > 0.1075 or gauge < 0.0165) else -1
+	if c.x > 0.2345:
 		return 0
 	if c.x < 0.2235 and c.y > 0.117:
 		return 1
 	return 3 if c.y > 0.1105 and absf(c.z) < 0.022 else 0
 
+## Zbiornik hkm_tank bez spodu obcej osłony z połową zegara i bez resztek narożnika komory we wnęce butli.
+static func big_tank_cut(c: Vector3) -> int:
+	if c.x > 0.5:
+		return -1 if Vector2(c.y - 0.1597, c.z).length() < 0.0245 or c.x > 0.55 and c.y > 0.1005 else 0
+	return -1 if c.x < 0.2412 and c.y > 0.12 and absf(c.z) < 0.0160 else 0
+
 ## Przód HKM-9 z rusznikarni `part` ma w siatce koniec obcego zbiornika z drugim zegarem (−1).
 static func front_cut(c: Vector3, part: String) -> int:
-	if c.x < 0.5649:
-		return 0
+	if c.x < 0.5649:                                             # hkm_gel: strzępy obcej komory bez uszu celownika
+		return -1 if part == "hkm_gel" and c.x < 0.2400 and (c.y < 0.172 or Vector2(c.y - 0.1597, c.z).length() < 0.0243) else 0
 	if part == "hkm_nozzle":
 		return -1 if c.x < 0.628 and c.y < (0.1463 if c.x < 0.624 else 0.1335) else 0
 	if absf(c.x - 0.568) < 0.0003 and c.y < 0.147:               # czarna przegroda pod osłoną
 		return -1
 	return -1 if Vector2(c.y - 0.1597, c.z).length() > 0.0235 and (Vector2(c.x - 0.568, c.y - 0.1235).length() < 0.0215 or c.x < 0.592 and c.y < 0.108) else 0
+
+## Kawałki fabrycznego przodu HKM-9 dla przodów z rusznikarni: szyjka z celownikiem (0) i dno rury palnika (1).
+static func factory_front_cut(c: Vector3) -> int:
+	return 0 if c.x < 0.2342 else 1 if c.x < 0.585 and c.y < 0.108 else -1
 
 ## Osprzęt HKM-9 spoza siatek modelu; zwraca wąż (`pose_hose`). Zbiornik ma rurę syfonową z korkiem z tyłu, obejmę zaworu i boczny zawór
 ## napełniania — schodzą razem z nim. Rura palnika należy do przodu, który ma jej uchwyt, a gniazdo węża do czoła komory.
@@ -930,6 +946,7 @@ static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 		if String(n.name).ends_with("__front") or "front" in n.get_meta("replaces", []):
 			front = n
 	var part := String(front.get_meta("part", ""))
+	var body := gun.find_child("gun_hkm9", true, false) as MeshInstance3D
 	var specs := [
 		[tank, Props._cyl(0.014, 0.351, -1.0, 24), Transform3D(along, Vector3(0.3905, 0.094, 0.0)), base],
 		[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.24, 0.088, 0.0)), steel],
@@ -939,40 +956,60 @@ static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 		[gun, Props._cyl(0.0125, 0.0040, -1.0, 24), Transform3D(along, HKM_INLET - Vector3(0.0020, 0.0, 0.0)), steel],
 		[gun, Props._cyl(0.0088, 0.0016, -1.0, 20), Transform3D(along, HKM_INLET), dark]]
 	if part != "":
-		for mi: MeshInstance3D in front.find_children("*", "MeshInstance3D", true, false):
-			mi.mesh = GunModel.cut(mi.mesh, 1, front_cut.bind(part), true)[0]
-		specs.append_array([                                     # koniec rury palnika; fabryczna ma go w siatce przodu
-			[front, Props._cyl(0.0172, 0.0100, -1.0, 28), Transform3D(along, Vector3(0.5775, 0.094, 0.0)), brass],
-			[front, Props._cyl(0.0098, 0.0016, -1.0, 20), Transform3D(along, Vector3(0.5725, 0.094, 0.0)), dark]])
-	var shell := tank.find_children("*", "MeshInstance3D", true, false)
-	if tank is MeshInstance3D:
-		shell.append(tank)
-	for mi: MeshInstance3D in shell:
-		var cut := GunModel.cut(mi.mesh, 4, tank_cut.bind(big), true, {3: HKM_PAINT})
-		mi.mesh = cut[0]
-		for p in [1, 2, 3]:
-			if (cut[p] as Mesh).get_surface_count() > 0 and (p != 2 or part == ""):    # przody z rusznikarni mają całą osłonę
-				(tank if p == 3 else front if p == 2 else gun).add_child(GunModel.piece(mi, cut[p]))
+		var jacket := front.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
+		var factory := GunModel.cut(_factory_mesh(gun, "front"), 2, factory_front_cut, true)
+		var plug := GunModel.piece(body, factory[1])
+		plug.transform = Transform3D(Basis.from_scale(Vector3(1.0, 1.15, 1.15)), Vector3(0.0, 0.094 - 0.0875 * 1.15, 0.0))
+		front.add_child(plug)
+		if part == "hkm_gel":
+			# Siatka zaczyna się strzępami obcej komory: zamiast nich fabryczna szyjka z celownikiem i ścięty z tyłu kołnierz osłony.
+			front.add_child(GunModel.piece(body, factory[0]))
+			for flange in [[0.0225, 0.0249, 0.2341, 0.2366], [0.0249, 0.0249, 0.2366, 0.2428]]:
+				_add_skinned(front, Props._cyl(flange[0], flange[3] - flange[2], flange[1], 48), Transform3D(along, Vector3((flange[2] + flange[3]) * 0.5, 0.1597, 0.0)), jacket,
+					func(p: Vector3, uv: Vector2) -> Vector2: return Vector2(lerpf(0.370, 0.432, pingpong(uv.x * 6.0, 1.0)), 0.326 + (p.x - 0.2341) * 1.98))
+		jacket.mesh = GunModel.cut(jacket.mesh, 1, front_cut.bind(part), true)[0]
+	var shell := (tank if tank is MeshInstance3D else tank.find_children("*", "MeshInstance3D", true, false)[0]) as MeshInstance3D
+	var stock := shell.mesh
+	var gauge := HKM_GAUGE
 	if big:
-		# Butla hkm_tank kończy się z tyłu czarnym przekrojem, a u góry czarną wnęką po komorze: stalowe dno z obręczą i wkładka. Zegar jak
-		# fabryczny, tarczą w lewo.
+		# Butla hkm_tank kończy się z tyłu czarnym przekrojem, a u góry ma czarną wnękę po komorze. Dostaje wypukłe dno z obręczą taką jak
+		# obejmy, a we wnęce spłaszczony walec, który u góry ma krzywiznę butli, a z boków chowa się pod jej ścianką. Jego tekstura to odbicie
+		# tej przed wnęką, więc pas gołej stali biegnie dalej. Zegar, narożnik komory i spód osłony są z fabrycznego zbiornika.
 		var dome := SphereMesh.new()
 		dome.is_hemisphere = true
 		dome.radius = 0.0500
 		dome.height = 0.0150
 		dome.radial_segments = 40
 		dome.rings = 10
-		var side := Basis(Vector3.RIGHT, -PI * 0.5)
-		var body := _metal(Color(0.30, 0.27, 0.21), 0.75, 0.5)
-		specs.append_array([
-			[tank, Props._cyl(0.0525, 0.0080, -1.0, 40), Transform3D(along, Vector3(0.2115, 0.0797, 0.0)), base],
-			[tank, dome, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0.2076, 0.0797, 0.0)), base],
-			[tank, Props._box(Vector3(0.0320, 0.0110, 0.0344)), Transform3D(Basis.IDENTITY, Vector3(0.2255, 0.1310, 0.0)), base],
-			[tank, Props._cyl(0.0175, 0.0290, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, 0.0)), body],
-			[tank, Props._cyl(0.0184, 0.0040, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, -0.0140)), steel],
-			[tank, Props._cyl(0.0184, 0.0040, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, 0.0140)), body],
-			[tank, Props._cyl(0.0158, 0.0016, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, -0.0160)), _metal(Color(0.72, 0.66, 0.50), 0.0, 0.7)],
-			[tank, Props._box(Vector3(0.0130, 0.0014, 0.0012)), Transform3D(Basis(Vector3.BACK, 0.7), Vector3(0.5580, 0.1233, -0.0170)), dark]])
+		_add_skinned(tank, Props._cyl(0.0525, 0.0080, -1.0, 40), Transform3D(along, Vector3(0.2115, HKM_TANK_AXIS, 0.0)), shell,
+			func(p: Vector3, uv: Vector2) -> Vector2: return Vector2(lerpf(0.283, 0.462, pingpong(uv.x * 4.0, 1.0)), 0.4035 + (p.x - 0.2115) * 5.0))
+		_add_skinned(tank, dome, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0.2076, HKM_TANK_AXIS, 0.0)), shell,
+			func(p: Vector3, _uv: Vector2) -> Vector2: return Vector2(0.285 + p.z * 1.2, 0.121 + (p.y - HKM_TANK_AXIS) * 1.2))
+		_add_skinned(tank, Props._cyl(0.0322, 0.0320, -1.0, 48), Transform3D(Basis.from_scale(Vector3(1.0, 0.62, 1.0)) * along, Vector3(0.2275, 0.1115, 0.0)), shell,
+			func(p: Vector3, _uv: Vector2) -> Vector2:
+				return Vector2(0.0893 - rad_to_deg(atan2(p.z, p.y - HKM_TANK_AXIS)) * 0.00201, 0.2600 + (0.2435 - p.x) * 2.49))
+		shell.mesh = GunModel.cut(shell.mesh, 1, big_tank_cut, true)[0]
+		stock = _factory_mesh(gun, "tank")
+		gauge = Vector3(0.5615, 0.1262, 0.0)
+	var cut := GunModel.cut(stock, 5, tank_cut, true, {3: HKM_PAINT})
+	if not big:
+		shell.mesh = cut[0]
+		tank.add_child(GunModel.piece(shell, cut[3]))
+	gun.add_child(GunModel.piece(body, cut[1]))
+	if part == "":                                               # przody z rusznikarni mają całą osłonę
+		front.add_child(GunModel.piece(body, cut[2]))
+	# Zegar: tarcze, ich obrócona kopia, która uzupełnia braki w obręczach u góry i na dole, i cały walec obudowy.
+	var dials := GunModel.piece(body, cut[4])
+	dials.position = gauge - HKM_GAUGE
+	tank.add_child(dials)
+	var rims := GunModel.piece(body, cut[4])
+	rims.transform = Transform3D(Basis(Vector3.BACK, PI * 0.5).scaled(Vector3.ONE * 0.985), gauge) * Transform3D(Basis.IDENTITY, -HKM_GAUGE)
+	tank.add_child(rims)
+	var barrel := Props._cyl(0.0203, 0.0300, -1.0, 32)
+	barrel.cap_top = false
+	barrel.cap_bottom = false
+	_add_skinned(tank, barrel, Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), gauge), body,
+		func(p: Vector3, uv: Vector2) -> Vector2: return Vector2(0.9396 + p.z * 1.355, lerpf(0.3575, 0.3940, pingpong(uv.x * 4.0, 1.0))))
 	for spec in specs:
 		_add_mesh(spec[0], spec[1], spec[2], spec[3])
 	_add_mesh(tank, Props._cyl(0.014, 0.052, 0.017, 24), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(72.0)), Vector3(0.240, 0.072, 0.036)), brass).set_meta("knob", true)
@@ -992,6 +1029,34 @@ static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 	hose.visible = false
 	gun.add_child(hose)
 	return hose
+
+## Siatka fabrycznego podzespołu, także gdy część z rusznikarni go zastąpiła.
+static func _factory_mesh(gun: Node3D, component: String) -> Mesh:
+	var model := GunModel.scene(gun.scene_file_path).instantiate()
+	var mesh := (model.find_child("*__" + component, true, false) as MeshInstance3D).mesh
+	model.free()
+	return mesh
+
+static var _skinned := {}                        ## [materiał z modelu, położenie w układzie broni] → siatka z `_add_skinned` (liczona raz na sesję)
+
+## Dobudowany kawałek w teksturze modelu `like`: `uv_of` (punkt w układzie broni, UV kształtu) wskazuje miejsce w tej teksturze.
+static func _add_skinned(to: Node3D, shape: PrimitiveMesh, at: Transform3D, like: MeshInstance3D, uv_of: Callable) -> void:
+	var key := [like.mesh.surface_get_material(0), at]
+	if not _skinned.has(key):
+		var arr := shape.get_mesh_arrays()
+		var pos: PackedVector3Array = at * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		for i in uv.size():
+			uv[i] = uv_of.call(pos[i], uv[i])
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		var st := SurfaceTool.new()
+		st.create_from_arrays(arr)
+		st.generate_tangents()
+		st.set_material(key[0])
+		_skinned[key] = st.commit()
+	var mi := GunModel.piece(like, _skinned[key])
+	mi.transform = at
+	to.add_child(mi)
 
 static func _add_mesh(to: Node3D, mesh: PrimitiveMesh, at: Transform3D, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

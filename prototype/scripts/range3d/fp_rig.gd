@@ -256,13 +256,14 @@ func _bind(k: String, gun: Node3D) -> void:
 	elif k == "widmo1":
 		_build_coil_rings(gun)
 	if k == "m83" or k == "sokol6":
-		# Otwarte okno wyrzutowe (M-83, SOKÓŁ-6) z obramowaniem i jasne suwadło na prawej (+z) ścianie komory.
-		var port_at := Vector3(0.168, 0.149, 0.0254) if k == "m83" else Vector3(0.186, 0.1625, 0.0258)
-		var port_k := Vector3.ONE if k == "m83" else Vector3(0.86, 0.68, 1.0)
+		# Otwarte okno wyrzutowe (M-83, SOKÓŁ-6) z obramowaniem i jasne suwadło. Leżą w prawej (+z) ścianie komory (M-83: z = 0,017 i pochyła
+		# pokrywa nad nią, SOKÓŁ-6: 0,0262), najwyżej 3 mm ponad nią: celujący z przyrządów patrzy wzdłuż ściany i widziałby ich krawędź.
+		var port_at := Vector3(0.154, 0.1555, 0.0163) if k == "m83" else Vector3(0.186, 0.1625, 0.0258)
+		var port_k := Vector3(0.81, 0.60, 0.3) if k == "m83" else Vector3(0.86, 0.68, 0.3)
+		var port_b := Basis(Vector3.RIGHT, deg_to_rad(-15.0) if k == "m83" else 0.0) * Basis.from_scale(port_k)
 		_port_x = port_at.x + 0.026 * port_k.x
 		var port_grp := Node3D.new()
-		port_grp.position = port_at
-		port_grp.scale = port_k
+		port_grp.transform = Transform3D(port_b, port_at)
 		var pfr := MeshInstance3D.new()
 		var pfm := BoxMesh.new()
 		pfm.size = Vector3(0.122, 0.038, 0.004)
@@ -334,8 +335,7 @@ func _bind(k: String, gun: Node3D) -> void:
 		mb_ext.mesh = mem
 		mb_ext.position = Vector3(0.010, 0.003, 0.002)
 		mb.add_child(mb_ext)
-		mb.position = Vector3(_port_x, port_at.y, port_at.z + 0.0026)
-		mb.scale = port_k
+		mb.transform = Transform3D(port_b, Vector3(_port_x, port_at.y, port_at.z + 0.0026 * port_k.z))
 		mb.visible = false
 		gun.add_child(mb)
 		_m83_bolt_face = mb
@@ -611,7 +611,7 @@ func tick_parts(delta: float, held: bool, reload_u := -1.0, reload_empty := fals
 			_m83_port.visible = b_sl > 0.12
 		if _m83_bolt_face != null and is_instance_valid(_m83_bolt_face):
 			_m83_bolt_face.visible = b_sl > 0.12
-			_m83_bolt_face.position.x = _port_x - 0.056 * b_sl
+			_m83_bolt_face.position.x = _port_x - 0.056 * _m83_bolt_face.scale.x * b_sl
 	if _trig != null and is_instance_valid(_trig):               # język spustu obraca się wokół nasady (pod komorą) w tył
 		var piv := _trig_pivot
 		_trig.transform = _trig_rest * Transform3D(Basis(Vector3.BACK, deg_to_rad(-TRIGGER_PULL) * _trig_t), piv - Basis(Vector3.BACK, deg_to_rad(-TRIGGER_PULL) * _trig_t) * piv)

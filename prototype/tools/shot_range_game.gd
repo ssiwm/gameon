@@ -1,9 +1,9 @@
 extends SceneTree
 ## Kadry PRAWDZIWEJ strzelnicy FPP (nie makiety): startuje grę (`scenes/main.tscn`), wchodzi na strzelnicę tak jak `--range3d`
 ## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_fire2` — chwilę po strzale: dym, łuska,
-## pełna struga ognia, `_cycle`), przyrządy (`_ads`), strzał z przyrządów z zamkiem z tyłu i łuską tuż za oknem (`_kick`; pusta kratka przy
-## ciągłym promieniu i ogniu) i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega
-## (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
+## pełna struga ognia, `_cycle`), przyrządy (`_ads`), strzał z przyrządów z zamkiem z tyłu i łuską tuż za oknem (`_kick`; z optyką strzał
+## z biodra, bo celownik zasłania całą broń, a przy ciągłym promieniu i ogniu pusta kratka) i chwile przeładowania (z pustego). Z `--ally`
+## bot kryjówki staje na sąsiednim stanowisku jako kolega (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
 ## Wyłącznie z tymczasowym `override.cfg` QA z osobnym katalogiem użytkownika (gameon-qa), usuwanym po pracy:
 ##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8,ciegno6+c6_tether] [--ally]
 ##   `broń+część+część` — z założonymi częściami z rusznikarni (jak próba z szafy strzelnicy)
@@ -122,6 +122,9 @@ func _run_weapon(p: Node, spec: String) -> void:
 	if burst:
 		row.append(_blank())
 	else:
+		if String(fp.view._info.get("sight_optic", "")) != "":
+			fp.dev_ads = false
+			await _wait(0.8)
 		await _shoot(p, true)
 		await _till_kick(fp.view, Weapons.def(id).casing > 0)
 		row.append(await _grab(tag + "_kick"))
