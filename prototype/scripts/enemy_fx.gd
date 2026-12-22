@@ -24,8 +24,11 @@ const STONE_SHAKE := Vector2(1.5, 200.0)     ## Stalker przebija lico muru (ST2.
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
 const CLEAVE_REACH := 20.0                   ## px przed osią: linia cięcia tasaka Rzeźnika na brzegu sylwetki gracza (`stop_gap=16, reach=22`)
+const CHOP_STAND := 12.0                     ## px: połowa szerokości ciała Rzeźnika — tak daleko za krawędź może wyjść jego oś, gdy jeszcze stoi
 const CLEAVE_MARK := 1.6                     ## mnożnik rysy na podłożu po cięciu tasakiem
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
+
+static var stat_chop: Array = []             ## test: [miejsce, kierunek, powierzchnia] ostatniego uderzenia tasaka w grunt
 
 ## Powierzchnia pod `feet` dla dźwięku i pyłu: widok 3D zna brodzenie (`view3d.feet_surface`), bez niego — kafel mapy.
 static func surface(tree: SceneTree, feet: Vector2) -> String:
@@ -236,13 +239,20 @@ static func cleave(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 		Feel.kick(Vector2(dir * 0.8, 0.4) * a / CLEAVE_SHAKE.x)
 
 ## Czy pod punktem `at` (px, poziom stóp) jest podłoga, w którą może uderzyć ostrze: wróg na krawędzi pomostu tnie za nią powietrze, bez iskier
-## i huku. Gdy pod samym wrogiem (`feet`) nie ma kafla mapy (stoi na skrzyni, drezynie), mapa nic nie mówi — cios liczy się jak w grunt.
+## i huku. Gdy pod całym ciałem wroga (`feet` ± CHOP_STAND) nie ma kafla mapy (stoi na skrzyni, drezynie), mapa nic nie mówi — cios liczy się
+## jak w grunt.
 static func chop_lands(level: Node, feet: Vector2, at: Vector2) -> bool:
-	return level == null or not level.has_method("has_floor") or not bool(level.call("has_floor", feet)) or bool(level.call("has_floor", at))
+	if level == null or not level.has_method("has_floor"):
+		return true
+	for dx in [0.0, -CHOP_STAND, CHOP_STAND]:
+		if bool(level.call("has_floor", feet + Vector2(dx, 0.0))):
+			return bool(level.call("has_floor", at))
+	return true
 
 ## Ostrze tasaka wbija się w grunt (zdarzenie `chop` z zegara klipu, enemy3d.gd CHOP_T s po kontakcie; `at` — najniższy punkt ostrza): huk,
 ## na betonie i blasze brzęk i snop iskier w przód, rysa, pył, okruchy, zakołysane lampy i wstrząs. Dźwięk także zza kadru (`shown`).
 static func chop(parent: Node, at: Vector2, dir: float, surf: String, shown: bool) -> void:
+	stat_chop = [at, dir, surf]
 	var hard := surf in ["metal", "concrete"]
 	if surf == "water":
 		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, -3.0, 0.6)

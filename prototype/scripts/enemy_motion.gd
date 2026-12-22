@@ -37,7 +37,7 @@ const KEYS := {
 	# Rzeźnik (cleave, raport Rzeznik-AAA etap 3 A3): ciężki zamach z prawdziwym łukiem znad głowy (dodatnie `wristR`: ostrze idzie w górę
 	# i nad bark, potem tnie ostro w dół — nie kręci się spodem), wyraźnym zawieszeniem na szczycie (−0.36..−0.18, ok. 52–54 px bez stropu
 	# > 50 px z test_headroom), wykrokiem przedniej stopy (`fR`) i kontaktem ostrza na krawędzi gracza (~20–23 px, `reach=22`). Po kontakcie ostrze
-	# schodzi do gruntu (0,10: `enemy3d.gd CHOP_T`, iskry i rysa z `EnemyFx.chop`), tkwi w nim chwilę i dopiero wtedy tasak wraca.
+	# schodzi do gruntu (klucz 0,10 = 0,07 s; `enemy3d.gd CHOP_T` = 0,06 s: iskry i rysa z `EnemyFx.chop`), tkwi w nim chwilę i dopiero wtedy tasak wraca.
 	"cleave": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"sway": 0.0,"head": 0.70,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70),"fR": Vector3.ZERO,"fL": Vector3.ZERO}],
 		[-0.70,{"lean": -4.0,"drop": 0.04,"shift": -0.05,"sway": 0.015,"head": 0.45,"pelvis_yaw": -6.0,"chest_yaw": -14.0,"wristR": 78.0,"wristL": 8.0,"hR": Vector3(0.06,1.42,0.74),"hL": Vector3(0.32,1.16,-0.68),"fR": Vector3(0.04,0.04,0.0),"fL": Vector3(-0.08,0.0,0.0)}],
 		[-0.36,{"lean": -8.0,"drop": 0.01,"shift": -0.06,"sway": 0.015,"head": 0.35,"pelvis_yaw": -8.0,"chest_yaw": -20.0,"wristR": 168.0,"wristL": 14.0,"hR": Vector3(-0.04,1.82,0.62),"hL": Vector3(0.42,1.34,-0.64),"fR": Vector3(0.06,0.06,0.0),"fL": Vector3(-0.10,0.0,0.0)}],

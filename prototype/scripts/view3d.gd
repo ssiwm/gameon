@@ -2352,7 +2352,7 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"chop":                                                            # tasak Rzeźnika wbija się w grunt (raport Rzeznik-AAA L6)
 				var at := feet + Vector2(float(ev["dx"]), 0.0)
 				if EnemyFx.chop_lands(_level, feet, at):
-					EnemyFx.chop(parent, at, dir, feet_surface(at), on_screen)
+					EnemyFx.chop(parent, at, float(ev["dir"]), feet_surface(at), on_screen)
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))

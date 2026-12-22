@@ -2163,8 +2163,8 @@ func _test_butcher_etap2() -> void:
 	player.set_physics_process(true)
 	await get_tree().physics_frame
 
-## Etap 3 Rzeźnika (raport Rzeznik-AAA 2026-12-21): kontrakt ciosu `cleave` (`attack_seq` + `attack_action`), efekt `EnemyFx.cleave`
-## bez błędów skryptu na hoście i kliencie oraz strefy trafień `hit_zone`/`hit_at` (`HIT_HEAD`, `HIT_HEAVY`) przy zachowaniu `stun_resist`
+## Etap 3 Rzeźnika (raport Rzeznik-AAA 2026-12-21): kontrakt ciosu `cleave` (`attack_seq` + `attack_action`) u hosta i klienta,
+## efekty `EnemyFx.cleave` i `chop` wywołane wprost (bez widoku 3D) bez błędów skryptu, przekazanie zdarzenia `chop` z modelu przez widok oraz strefy trafień `hit_zone`/`hit_at` (`HIT_HEAD`, `HIT_HEAVY`) przy zachowaniu `stun_resist`
 ## i pełnej izolacji Wołka.
 func _test_butcher_etap3() -> void:
 	var EnemyFx := load("res://scripts/enemy_fx.gd")
@@ -2211,14 +2211,26 @@ func _test_butcher_etap3() -> void:
 	for row in range(2, 60):
 		for col in range(2, 200):
 			var mid := Vector2((col + 0.5) * 16.0, row * 16.0)
-			if edge == Vector2.INF and level.has_floor(mid) and level.has_floor(mid - Vector2(16.0, 0.0)) and not level.has_floor(mid + Vector2(16.0, 0.0)) \
+			if edge == Vector2.INF and level.has_floor(mid) and level.has_floor(mid - Vector2(16.0, 0.0)) and [16.0, 32.0, 48.0].all(func(dx: float) -> bool: return not level.has_floor(mid + Vector2(dx, 0.0))) \
 					and level.headroom(mid.x, mid.y, 48.0) >= 48.0:
 				edge = mid
-	var air := edge + Vector2(16.0, 0.0)              # wróg stoi tu na skrzyni: kafla pod nim nie ma
+	var air := edge + Vector2(32.0, 0.0)              # wróg stoi tu na skrzyni: kafla pod nim nie ma
+	var over := edge + Vector2(14.0, 0.0)             # oś 6 px za krawędzią, ciało jeszcze stoi na podłodze
 	check("Rzeźnik/E3 cios na krawędzi: za nią bez uderzenia w grunt, na podłodze i na rekwizycie z uderzeniem",
 		edge != Vector2.INF and not EnemyFx.chop_lands(level, edge, edge + Vector2(20.0, 0.0)) and EnemyFx.chop_lands(level, edge, edge - Vector2(14.0, 0.0))
-		and not level.has_floor(air) and EnemyFx.chop_lands(level, air, air + Vector2(4.0, 0.0)) and EnemyFx.chop_lands(null, edge, edge),
+		and not level.has_floor(air) and EnemyFx.chop_lands(level, air, air + Vector2(4.0, 0.0)) and EnemyFx.chop_lands(null, edge, edge)
+		and not EnemyFx.chop_lands(level, over, over + Vector2(20.0, 0.0)),
 		"krawędź=%s" % edge)
+	# 2c. Zdarzenie modelu `chop` przechodzi przez widok (`view3d._enemy_fx`): miejsce od stóp i kierunek ciosu, choć ciało już się odwróciło
+	var view: Node = (load("res://scripts/view3d.gd") as GDScript).new()
+	var fake := ChopModel.new()
+	EnemyFx.stat_chop = []
+	view._enemy_fx(fake, r, true, false)
+	var got: Array = EnemyFx.stat_chop
+	check("Rzeźnik/E3 widok: zdarzenie `chop` → EnemyFx.chop w miejscu ostrza, w stronę ciosu",
+		got.size() == 3 and (got[0] as Vector2).is_equal_approx(r.global_position + Vector2(20.0, 0.0)) and float(got[1]) == 1.0, str(got))
+	fake.free()
+	view.free()
 
 	# 3. Strefy trafień na serwerze i replikacja `_sync` klienta (przy zachowaniu `stun_resist` — brak `_stagger`)
 	r.hp = 400.0
@@ -6485,6 +6497,12 @@ func _test_trzosek_leader() -> void:
 	for n in pack + [strip]:
 		n.queue_free()
 	await get_tree().physics_frame
+
+## Model wroga z jednym zdarzeniem uderzenia tasaka (`_test_butcher_etap3`).
+class ChopModel extends Node3D:
+	var kind := "rzeznik"
+	func take_fx() -> Array:
+		return [{"ev": "chop", "dx": 20.0, "dir": 1.0}]
 
 class ScriptErrors extends Logger:
 	var n := 0

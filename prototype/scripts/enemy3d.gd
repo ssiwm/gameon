@@ -1200,7 +1200,7 @@ func _paw_cues(anim: String) -> void:
 func _chop_cue() -> void:
 	var t := _clip_t if _clip == "attack" and _motion_name == "cleave" and not _airborne else -1.0
 	if t >= CHOP_T and _chop_prev >= 0.0 and _chop_prev < CHOP_T:
-		_push_fx({"ev": "chop", "dx": _blade_low_dx()})
+		_push_fx({"ev": "chop", "dx": _blade_low_dx(), "dir": 1.0 if _face >= 0.0 else -1.0})     # zwrot ciosu: ciało mogło już się odwrócić
 	_chop_prev = t
 
 func _blade_low_dx() -> float:
@@ -1397,7 +1397,9 @@ func _cleave_low(delta: float) -> void:
 		var room := CLEAVE_ROOM.y
 		var dx := CLEAVE_SPAN.x
 		while dx <= CLEAVE_SPAN.y:
-			room = minf(room, _ceil_at(dx * fw, CLEAVE_ROOM.y))
+			var r := _ceil_at(dx * fw, CLEAVE_ROOM.y)
+			if r > CLEAVE_STEP:
+				room = minf(room, r)
 			dx += 7.5
 		want = Vector2(1.0 - smoothstep(CLEAVE_ROOM.x, CLEAVE_ROOM.y, room), 1.0 - smoothstep(CLEAVE_TIGHT.x, CLEAVE_TIGHT.y, room))
 	_low_w = want if _motion_drawn != "cleave" else _low_w.move_toward(want, delta * 6.0)
@@ -1432,7 +1434,9 @@ func _authored_biped(p: Dictionary) -> Dictionary:
 		var value = _motion_values[channel]
 		if key in ["hR", "hL"]: value = Vector3(_x0, 0, 0) + (value as Vector3) * height
 		elif key in ["drop", "fR", "fL", "shift", "sway"]: value *= height
-		out[key] = lerp(out[key], value, _motion_weight)
+		# Rzeźnik po ciosie od razu rusza za graczem: w marszu stopy oddają wykrok krokom chodu, inaczej sunąłby na nieruchomych nogach
+		var w := _motion_weight * (1.0 - _gait_w) if _motion_name == "cleave" and key in ["fR", "fL"] else _motion_weight
+		out[key] = lerp(out[key], value, w)
 	if kind == "stalker" and _motion_name == "grab":
 		var progress := _motion_time / maxf(Motion.contact("grab"), 0.001)
 		var reach := smoothstep(0.68, 0.99, progress)
@@ -2215,6 +2219,7 @@ const PAW_CUES := [[0.14, "snort"], [0.56, "paw"], [0.78, "paw"]]
 const CHOP_T := 0.06
 const CLEAVE_ROOM := Vector2(50.0, 58.0)
 const CLEAVE_TIGHT := Vector2(42.0, 44.0)
+const CLEAVE_STEP := 20.0                    ## px: niższy „prześwit” kolumny to ściana (0) albo stopień (ok. 13), nie strop — przy murze zamach dalej idzie znad głowy
 const CLEAVE_SPAN := Vector2(-20.0, 26.0)    ## px wzdłuż zwrotu: tam sięga tasak w zamachu (za plecami i przed nim)
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP

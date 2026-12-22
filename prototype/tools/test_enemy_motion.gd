@@ -3649,7 +3649,7 @@ func rzeznik_etap3() -> void:
 				if f > 48 and f <= 60: ground = minf(ground, float(m["low"]))
 				for ev in e.take_fx():
 					if String(ev["ev"]) == "chop":
-						chops.append([f - 48, float(ev["dx"]) * sgn, float(m["low"])])
+						chops.append([f - 48, float(ev["dx"]) * sgn, float(m["low"]), float(ev["dir"]) * sgn])
 			var slow := 0.0
 			var fast := 0.0
 			for i in range(2, ang.size()):
@@ -3664,7 +3664,7 @@ func rzeznik_etap3() -> void:
 				tag, tip, reach_max, step_x, lift, float(c[3]), ground, under],
 				tip >= 19.0 and tip <= reach_max and step_x >= 0.12 and lift >= float(c[3]) and ground <= 0.06 and under >= -0.005)
 			check("rzeznik E3 chop %s: one event with blade at floor %s" % [tag, chops], chops.size() == 1 and int(chops[0][0]) >= 3 and int(chops[0][0]) <= 6
-				and float(chops[0][1]) >= 14.0 and float(chops[0][1]) <= 24.0 and float(chops[0][2]) <= 0.10)
+				and float(chops[0][1]) >= 14.0 and float(chops[0][1]) <= 24.0 and float(chops[0][2]) <= 0.10 and float(chops[0][3]) == 1.0)
 			if not is_finite(room):
 				check("rzeznik E3 cleave %s: overhead hold=%.1f>50" % [tag, hold], hold > 50.0)
 			# przerwana zapowiedź i cios w powietrzu nie uderzają w grunt
@@ -3679,7 +3679,78 @@ func rzeznik_etap3() -> void:
 			var stray: int = e.take_fx().filter(func(ev: Dictionary) -> bool: return String(ev["ev"]) == "chop").size()
 			check("rzeznik E3 chop %s: none after cancelled windup or in the air (%d)" % [tag, stray], stray == 0)
 			e.free()
-	# wejście pod kładkę w trakcie zamachu: wariant zmienia się płynnie, bez przeskoku ostrza
+	# mur, stopień i kładka tylko po jednej stronie: ściana (prześwit 0) i stopień (12,8 px) to nie strop — zamach dalej idzie znad głowy i płynnie,
+	# a kładka z przodu zmienia wariant [nazwa, prześwit kolumny (px wzdłuż zwrotu), mur z przodu, mur za plecami, udział `cleave_low`, próg płynności:
+	# przy stopniu ostrze w 0,1 s zamachu wychodzi spod jego płyty nad nią]
+	for c in [["mur 21 px przed nim", func(x: float) -> float: return 0.0 if x > 21.0 else INF, 21.0, INF, 0.0, 8.0],
+			["mur 14 px za nim", func(x: float) -> float: return 0.0 if x < -14.0 else INF, INF, 14.0, 0.0, 8.0],
+			["stopień przed nim", func(x: float) -> float: return 12.8 if x > 12.0 and x < 28.0 else INF, INF, INF, 0.0, 20.0],
+			["kładka 48 px przed nim", func(x: float) -> float: return 48.0 if x > 12.0 else INF, INF, INF, 1.0, 8.0]]:
+		for flip in [false, true]:
+			var sgn := -1.0 if flip else 1.0
+			var room_at: Callable = c[1]
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup("rzeznik")
+			e.ceiling = func(dx: float, lim: float) -> float: return minf(float(room_at.call(dx * sgn)), lim)
+			e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(float(c[2]) if d * sgn > 0.0 else float(c[3]), lim)
+			for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
+			var hold := INF
+			var slow := 0.0
+			var ang: Array[float] = []
+			for f in 42:
+				e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - f * dt})
+				e.pose(dt, "windup", flip, Color.WHITE)
+				var m := _blade_state(e, sgn)
+				ang.append(float(m["ang"]))
+				if f >= 30 and f <= 40: hold = minf(hold, float(m["top"]))
+				if f >= 2 and f < 38: slow = maxf(slow, absf(wrapf(ang[f] - 2.0 * ang[f - 1] + ang[f - 2], -180.0, 180.0)))
+			var share: Vector2 = e.get("_low_w")
+			check("rzeznik E3 cleave, %s flip=%s: low variant %.2f=%.0f, tight %.2f=0, hold=%.1f, blade path smooth %.1f<=%.0f" % [c[0], flip, share.x, float(c[4]), share.y, hold, slow, float(c[5])],
+				is_equal_approx(share.x, float(c[4])) and share.y == 0.0 and (hold > 50.0) == (float(c[4]) == 0.0) and slow <= float(c[5]))
+			e.free()
+	# po ciosie od razu rusza za graczem: stopy przechodzą w krok (nie suną na nieruchomych nogach), a stojący wykrok zostaje (wyżej: step ≥ 0,12)
+	for flip in [false, true]:
+		var sgn := -1.0 if flip else 1.0
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		var sk: Skeleton3D = e.get("_sk")
+		for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
+		for f in 48:
+			e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - f * dt})
+			e.pose(dt, "windup", flip, Color.WHITE)
+		e.motion_context({"grounded": true, "winding": false})
+		e.trigger("attack", "cleave")
+		var slide := 0.0
+		var path := 0.0
+		var prev := {}
+		for f in 42:                                              # 0,7 s: cały powrót po ciosie
+			e.position.x += 60.0 * Enemy.PX * dt * sgn
+			e.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 60.0, 60.0 * dt)
+			var at := {}
+			for bone in ["RightFoot", "LeftFoot"]: at[bone] = sk.global_transform * sk.get_bone_global_pose(int((e.get("_b") as Dictionary)[bone])).origin
+			if f >= 15:                                            # pierwsze 0,25 s: przejście z wykroku w chód
+				var low: String = "RightFoot" if (at["RightFoot"] as Vector3).y < (at["LeftFoot"] as Vector3).y else "LeftFoot"
+				slide += absf((at[low] as Vector3).x - (prev[low] as Vector3).x)
+				path += 60.0 * Enemy.PX * dt
+			prev = at
+		check("rzeznik E3 cleave flip=%s: walking off after the strike steps instead of sliding (support slip %.2f<=0.35)" % [flip, slide / path], slide / path <= 0.35)
+		e.free()
+	# poza kadrem (bez szkieletu) uderzenie w grunt też jest słyszalne: jedno zdarzenie w zasięgu ciosu
+	for flip in [false, true]:
+		var sgn := -1.0 if flip else 1.0
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		for f in 10: e.pose(dt, "idle", flip, Color.WHITE)
+		e.skip_skeleton = true
+		e.trigger("attack", "cleave")
+		for f in 20: e.pose(dt, "idle", flip, Color.WHITE)
+		var evs: Array = e.take_fx().filter(func(ev: Dictionary) -> bool: return String(ev["ev"]) == "chop")
+		check("rzeznik E3 chop off-screen flip=%s: one event %s" % [flip, evs], evs.size() == 1 and float(evs[0]["dx"]) == 20.0 * sgn and float(evs[0]["dir"]) == sgn)
+		e.free()
+	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
 	root.add_child(em)
 	em.setup("rzeznik")
@@ -3695,7 +3766,7 @@ func rzeznik_etap3() -> void:
 	var worst_turn := 0.0
 	for i in range(1, 38):
 		worst_turn = maxf(worst_turn, absf(wrapf(angs[i] - angs[i - 1], -180.0, 180.0)))
-	check("rzeznik E3 cleave: walking under a 48 px deck mid-windup turns blade <=45 deg/frame (%.1f)" % worst_turn, worst_turn <= 45.0)
+	check("rzeznik E3 cleave: walking under a 48 px deck mid-windup turns blade <=10 deg/frame (%.1f)" % worst_turn, worst_turn <= 10.0)
 	em.free()
 
 	# 2. Strefy trafień `hit_zones` (A5) w obu zwrotach: głowa (szarpnięcie głowy > 10° przy słabszym tułowiu) i ciężkie (tułów ≥ 1,4× + krok ratunkowy)
