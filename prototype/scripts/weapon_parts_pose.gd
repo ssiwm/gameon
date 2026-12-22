@@ -95,6 +95,8 @@ func bind(gun: Node3D, key := "") -> void:
 		if node is Node3D:
 			for kind in node.get_meta("replaces", []):
 				_bind_part(node, String(kind))
+			if String(node.get_meta("part", "")) == "g4_loader":     # ładownik wisi pod rurą i łamie się razem z nią
+				_bind_part(node, "foregrip")
 	_is_gniew = _gun_key == "gniew4"
 	_build_mechanical_details()
 

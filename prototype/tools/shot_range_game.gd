@@ -4,11 +4,13 @@ extends SceneTree
 ## pełna struga ognia), przyrządy i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega
 ## (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
 ## Wyłącznie z tymczasowym `override.cfg` QA z osobnym katalogiem użytkownika (gameon-qa), usuwanym po pracy:
-##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8] [--ally]
+##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8,ciegno6+c6_tether] [--ally]
+##   `broń+część+część` — z założonymi częściami z rusznikarni (jak próba z szafy strzelnicy)
 ## Wynik: `KATALOG/<broń>_<chwila>.png` (1920×1080) i stykówka `KATALOG/range_sheet.png` (wiersz na broń).
 
 const Weapons := preload("res://scripts/weapons.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
+const Parts := preload("res://scripts/parts.gd")
 const CELL := Vector2i(640, 360)
 
 var _out := ""
@@ -75,7 +77,10 @@ func _run() -> void:
 	print("[RANGE] zapisane: ", _out)
 	_main.get_node("/root/Audio").quit_game()
 
-func _run_weapon(p: Node, key: String) -> void:
+func _run_weapon(p: Node, spec: String) -> void:
+	var ids := Array(spec.split("+"))
+	var key := String(ids.pop_front())
+	var tag := spec.replace("+", "-")
 	var wc = p.weapons
 	var fp = p.fp
 	var id := -1
@@ -86,13 +91,16 @@ func _run_weapon(p: Node, key: String) -> void:
 		push_error("nieznana broń " + key)
 		return
 	fp.dev_ads = false
+	wc.range_fit.clear()
+	if not ids.is_empty():
+		wc.range_fit[id] = Parts.encode_ids(key, ids)
 	wc.loadout[0] = id
 	wc.mags[id] = Weapons.def(id).mag
 	wc.select_slot(1)
 	wc.select_slot(0)
 	await _wait(1.3)
 	var row: Array = []
-	row.append(await _grab(key + "_idle"))
+	row.append(await _grab(tag + "_idle"))
 	wc.sim_fire = true
 	wc.sim_press = true
 	var n0 := int(p.range_shots)
@@ -102,14 +110,16 @@ func _run_weapon(p: Node, key: String) -> void:
 		await process_frame
 	var burst: bool = Weapons.def(id).is_continuous()
 	wc.sim_fire = burst                                          # promień i ogień trzymają spust, reszta daje jeden strzał
-	row.append(await _grab(key + "_fire"))
+	row.append(await _grab(tag + "_fire"))
 	await _wait(0.45 if burst else 0.09)
-	row.append(await _grab(key + "_fire2"))
+	row.append(await _grab(tag + "_fire2"))
 	wc.sim_fire = false
+	await _wait(0.24)
+	row.append(await _grab(tag + "_cycle"))                       # ruch czółenka SRUT-8, dalszy ciąg cyklu pozostałych
 	await _wait(0.6)
 	fp.dev_ads = true
 	await _wait(0.8)
-	row.append(await _grab(key + "_ads"))
+	row.append(await _grab(tag + "_ads"))
 	fp.dev_ads = false
 	await _wait(0.5)
 	wc.mags[id] = 0
@@ -120,7 +130,7 @@ func _run_weapon(p: Node, key: String) -> void:
 		while wc.is_reloading() and float(wc.reload_progress()) < u and t < 8.0:
 			await process_frame
 			t += 1.0 / 60.0
-		row.append(await _grab("%s_rl%d" % [key, int(u * 100.0)]) if wc.is_reloading() else _blank())
+		row.append(await _grab("%s_rl%d" % [tag, int(u * 100.0)]) if wc.is_reloading() else _blank())
 	for i in 400:
 		if not wc.is_reloading():
 			break

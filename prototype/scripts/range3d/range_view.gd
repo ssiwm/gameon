@@ -44,6 +44,11 @@ const SIGHTS := {
 	"srut8": {"rear": Vector3(0.095, 0.1772, 0.0), "front": Vector3(0.7, 0.176, 0.0), "dot": Vector4(0.697, 0.1745, 0.0, 0.0014)},
 	"ciegno6": {"rear": Vector3(0.13, 0.184, 0.0), "front": Vector3(0.775, 0.158, 0.0), "dot": Vector4(0.774, 0.1572, 0.0, 0.0014), "eye": -0.15},
 }
+## Przyrządy części z rusznikarni, które mają własną muszkę albo zasłaniają fabryczną linię: grot z zadziorem CIĘGNO-6, czok ROZTRZASK-12.
+const PART_SIGHTS := {
+	"c6_tether": {"rear": Vector3(0.13, 0.184, 0.0), "front": Vector3(0.885, 0.1868, 0.0), "dot": Vector4(0.8825, 0.1857, 0.0008, 0.0013)},
+	"sp12_choke": {"rear": Vector3(0.19, 0.2022, 0.0), "front": Vector3(0.715, 0.2045, 0.0), "dot": Vector4(0.7135, 0.2037, 0.0, 0.0012)},
+}
 const SWAY_LAG := 0.022                       ## s — broń zostaje za obrotem kamery (kąt = prędkość kątowa × opóźnienie)
 const SWAY_MAX := 0.07                        ## rad — najwięcej kołysania
 const SWAY_RATE := 11.0                       ## 1/s — powrót kołysania
@@ -547,20 +552,30 @@ func _sync_gun() -> void:
 		_feed_c = Vector3(mb.get_center().x, mb.end.y - 0.03, 0.0)
 	_mag_drop_seq = int(_rig.mag_dropped_seq) if _rig != null else 0
 
-## Przyrządy z SIGHTS: linia celowania w `_info` i jasny punkt na muszce (tryt), widoczny na ciemnym tle tunelu. Część, która wymienia lufę,
-## przenosi też muszkę — wtedy linia idzie poziomo nad szczerbinką, bez punktu.
+## Przyrządy z SIGHTS: linia celowania w `_info` i jasny punkt na muszce (tryt), widoczny na ciemnym tle tunelu. Część z PART_SIGHTS ma własne;
+## inna, która zastępuje przód z muszką, daje linię poziomą nad szczerbinką, bez punktu.
 func _fit_sights(key: String, ids: Array) -> void:
 	var s: Dictionary = SIGHTS.get(key, {})
 	if s.is_empty():
 		return
-	var base: Vector3 = Char3D.gun_info(key)["muzzle"]
-	var stock_barrel := GunModel.barrel_muzzle(base, ids).is_equal_approx(base)
+	var stock_front := true
+	var holder: Node3D = null                                    # ruchoma część z muszką
+	for id in ids:
+		if PART_SIGHTS.has(String(id)):
+			s = PART_SIGHTS[String(id)]
+			stock_front = true
+			for n in _gun.get_children():
+				if String(n.get_meta("part", "")) == String(id):
+					holder = n                           # grot odlatuje z bełtem, więc punkt znika razem z nim
+			break
+		if (GunModel.part_info(String(id)).get("hides", []) as Array).has("front"):
+			stock_front = false
 	if s.has("rear"):
 		_info = _info.duplicate()
 		var rear: Vector3 = s["rear"]
 		_info["sight_rear"] = rear
-		_info["sight_front"] = s["front"] if stock_barrel else Vector3((_info["sight_front"] as Vector3).x, rear.y, 0.0)
-	if not stock_barrel:
+		_info["sight_front"] = s["front"] if stock_front else Vector3((_info["sight_front"] as Vector3).x, rear.y, 0.0)
+	if not stock_front:
 		return
 	var d: Vector4 = s["dot"]
 	var sm := SphereMesh.new()
@@ -576,7 +591,11 @@ func _fit_sights(key: String, ids: Array) -> void:
 	mi.mesh = sm
 	mi.material_override = m
 	mi.position = Vector3(d.x, d.y, d.z)
-	_gun.add_child(mi)
+	if key == "p64":
+		holder = _gun.find_child("*__bolt", true, false) as Node3D      # muszka pistoletu jeździ z zamkiem
+	if holder != null:
+		mi.position = GunModel._xf_in(holder, _gun).affine_inverse() * mi.position
+	(holder if holder != null else _gun).add_child(mi)
 
 func _apply_gun_wear(wear: float) -> void:
 	var w := clampf(wear, 0.0, 1.0)
@@ -874,7 +893,7 @@ static func eject_s(d: WeaponDef) -> float:
 
 ## Łuska z okna wyrzutowego trzymanej broni, w chwili, gdy zamek jest z tyłu.
 func _eject(d: WeaponDef) -> void:
-	if _gun == null or not is_instance_valid(_gun):
+	if _gun == null or not is_instance_valid(_gun) or _gun_sig.get_slice(":", 0) != String(d.key):      # w tym czasie mógł zmienić broń
 		return
 	var cam := _cam.global_transform
 	_fx.eject_from(d, _info, cam * _vm_to_cam(_gun_xf * RangeFx.port(_info)), cam.basis * _gun_xf.basis)

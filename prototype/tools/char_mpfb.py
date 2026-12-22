@@ -6760,12 +6760,15 @@ def build(name, spec):
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="WEBP", export_image_quality=88,
                               export_animations=False, export_apply=False,
                               export_morph=True, export_morph_normal=False, export_morph_tangent=False)
-    # A5 (ANIM_QUALITY_PLAN.md): kości skrętu rąk i sprężyny ekwipunku tymi samymi łatkami co gotowe GLB — jedna implementacja
+    # A5 (ANIM_QUALITY_PLAN.md): kości skrętu rąk, sprężyny ekwipunku i usta tymi samymi łatkami co gotowe GLB — jedna implementacja.
+    # Kolejność: kości skrętu i sprężyny (dopisują kości do skóry), potem usta (nowa siatka głowy, wnętrze ust i klucz `scream` paska hełmu)
     sys.path.insert(0, HERE)
     import glb_gear_springs
+    import glb_mouth
     import glb_twist_bones
     glb_twist_bones.patch(dst, False)
     glb_gear_springs.patch(dst, False)
+    glb_mouth.patch(dst, False)
     print("OK", dst)
 
 

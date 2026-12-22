@@ -79,6 +79,8 @@ var _tube: Node3D                       ## łamana lufa granatnika („…__tube
 var _tube_rest := Transform3D.IDENTITY
 var _foregrip: Node3D                   ## chwyt przedni GNIEW-4 („…__foregrip”) — łamie się razem z lufą, na tym samym zawiasie
 var _foregrip_rest := Transform3D.IDENTITY
+var _loader: Node3D                     ## ładownik GNIEW-4 (g4_loader) pod rurą — łamie się razem z nią
+var _loader_rest := Transform3D.IDENTITY
 var _coils: Node3D                      ## cewki szyny („…__coils”, WIDMO-1)
 var _coils_rest := Transform3D.IDENTITY
 var _part_mags: Array[Node3D] = []      ## magazynki / zbiorniki w trybie bez rąk (wypadanie przy EMPTY, wyjmowanie przy TACTICAL)
@@ -92,12 +94,12 @@ var _c6_hook: Node3D                    ## zaczepy gum z poprzeczką
 var _c6_rubber: MeshInstance3D          ## gumy modelu (zwisające)
 var _c6_links: Array[Node3D] = []       ## gumy naciągnięte, po dwie (prawa, lewa) na zaczep
 var _c6_ends: Array = []                ## [przedni zaczep, węzeł] każdej z nich (układ broni)
-var _c6_pull := 0.0                     ## 0..1 naciąg
+var _c6_pull := -1.0                    ## 0..1 naciąg; −1 = broń dopiero wzięta, przyjmuje stan z `rounds`
+var _c6_spare: Node3D                   ## drugi bełt pod łożem (c6_twin)
 var _cable: Array[Node3D] = []          ## odcinki przewodu LR-7 od przodu broni; ostatni z wtykiem
 var _cable_joints: PackedVector3Array = []             ## początki odcinków i koniec ostatniego (układ broni)
 var _coil_rings: Array[MeshInstance3D] = []
 var _coil_glow: Array[float] = [0.0, 0.0, 0.0]
-var _cell_mats: Array = []              ## [materiał ze świecącym okienkiem, energia] założonego ogniwa
 var _rack_t := -1.0                     ## 0..1 ruchu czółenka SRUT-8 po pierwszym naboju
 var _racked := false
 var _port_x := 0.194                    ## m — przód suwadła widoczny w otwartym oknie
@@ -191,6 +193,8 @@ func _bind(k: String, gun: Node3D) -> void:
 	_mag_dropped = false
 	_lock = 0.0
 	_open = 0.0
+	_cycle_t = 1.0                                              # nowa broń nie dogrywa strzału poprzedniej
+	_trig_t = 0.0
 	rounds = -1
 	_bolt = _part(gun, "bolt")
 	_trig = _part(gun, "trigger")
@@ -198,6 +202,11 @@ func _bind(k: String, gun: Node3D) -> void:
 	_bands = _part(gun, "bands")
 	_tube = _part(gun, "tube") if k == "gniew4" else null
 	_foregrip = _part(gun, "foregrip") if k == "gniew4" else null
+	_loader = null
+	for n in gun.get_children():
+		if String(n.get_meta("part", "")) == "g4_loader":
+			_loader = n
+			_loader_rest = _loader.transform
 	_coils = _part(gun, "coils")
 	if k == "widmo1":
 		var rail := MeshInstance3D.new()
@@ -229,13 +238,13 @@ func _bind(k: String, gun: Node3D) -> void:
 	_c6_rubber = null
 	_c6_links.clear()
 	_c6_ends.clear()
-	_c6_pull = 0.0
+	_c6_pull = -1.0
+	_c6_spare = null
 	_cable.clear()
 	_cable_joints.clear()
 	_coil_rings.clear()
 	_coil_glow = [0.0, 0.0, 0.0]
 	charge = 0.0
-	_cell_mats.clear()
 	_rack_t = -1.0
 	_racked = false
 	_port_x = 0.194
@@ -243,7 +252,7 @@ func _bind(k: String, gun: Node3D) -> void:
 	if CHIPS.has(k):
 		for mi in _meshes(_tube) if k == "gniew4" and _tube != null else [_body(gun, k)]:
 			if mi != null:
-				mi.mesh = _cut(mi.mesh, 1, func(c: Vector3) -> int: return -1 if CHIPS[k].has_point(c) else 0)[0]
+				mi.mesh = GunModel.cut(mi.mesh, 1, func(c: Vector3) -> int: return -1 if CHIPS[k].has_point(c) else 0)[0]
 	if k == "srut8":
 		_round = _build_round()
 		gun.add_child(_round)
@@ -555,12 +564,6 @@ func _bind(k: String, gun: Node3D) -> void:
 		_cut_cable(gun)
 	elif k == "sokol6":
 		_cut_sokol(gun)
-	if (k == "lr7" or k == "widmo1") and not _part_mags.is_empty():
-		for mi in _meshes(_part_mags[0]):
-			for si in mi.mesh.get_surface_count():
-				var em := mi.get_active_material(si) as StandardMaterial3D
-				if em != null and em.emission_enabled:
-					_cell_mats.append([em, em.emission_energy_multiplier])
 	if _bolt != null:
 		_bolt_rest = _bolt.transform
 	if _trig != null:
@@ -729,6 +732,8 @@ func tick_parts(delta: float, held: bool, reload_u := -1.0, reload_empty := fals
 		_tube.transform = _tube_rest * hinge_xf
 		if _foregrip != null and is_instance_valid(_foregrip):
 			_foregrip.transform = _foregrip_rest * hinge_xf
+		if _loader != null and is_instance_valid(_loader):
+			_loader.transform = _loader_rest * hinge_xf
 		if _gniew_tube_lug != null and is_instance_valid(_gniew_tube_lug):
 			_gniew_tube_lug.transform = hinge_xf * Transform3D(Basis.IDENTITY, HINGE + Vector3(0.024, 0.008, 0.0))
 		if _gniew_breech != null and is_instance_valid(_gniew_breech):
@@ -750,13 +755,6 @@ func tick_parts(delta: float, held: bool, reload_u := -1.0, reload_empty := fals
 		_pose_coil_rings(delta, reload_u)
 	if not _cable.is_empty():
 		_pose_cable(reload_u if not clearing else -1.0)
-	if not _cell_mats.is_empty():
-		# Założone ogniwo: okienko gaśnie, gdy nie ma styku, i mruga przy załączeniu zasilania.
-		var lit := 1.0
-		if reload_u >= 0.0 and not clearing:
-			lit = 1.0 - smoothstep(0.08, 0.12, reload_u) + smoothstep(0.76, 0.79, reload_u) * (1.0 + 2.4 * absf(sin(PI * clampf((reload_u - 0.76) / 0.05, 0.0, 3.0))))
-		for e in _cell_mats:
-			(e[0] as StandardMaterial3D).emission_energy_multiplier = float(e[1]) * lit
 	if key == "" and not _part_mags.is_empty():
 		for i in _part_mags.size():
 			var m := _part_mags[i]
@@ -838,6 +836,8 @@ func _seat_in(from: float, to: float, u: float) -> float:
 ## naciąg (0,16–0,56), potem bełt wjeżdża po szynie od tyłu, pod prowadnicę, i kładzie się w rowku (0,56–0,80).
 func _pose_crossbow(delta: float, reload_u: float) -> void:
 	var loaded := rounds != 0
+	if _c6_pull < 0.0:
+		_c6_pull = 1.0 if loaded else 0.0
 	var slack := 0.0                                             # po strzale: 0..1 skurcz gum za położenie spoczynkowe
 	if reload_u >= 0.0:
 		_c6_pull = maxf(_c6_pull, smoothstep(0.16, 0.56, reload_u))
@@ -867,6 +867,10 @@ func _pose_crossbow(delta: float, reload_u: float) -> void:
 		_c6_bolt.visible = loaded and _cycle_t > 0.30
 	var tilt := Basis(Vector3.BACK, deg_to_rad(-2.4) * lift)
 	_c6_bolt.transform = Transform3D(tilt, C6_HOOP - tilt * C6_HOOP - tilt.x * 0.80 * far)
+	if _c6_spare != null:                                        # drugi bełt: pierwszy strzał przenosi go do łoża, ładowanie wsuwa nowy od tyłu
+		var held := rounds < 0 or rounds >= 2
+		_c6_spare.visible = held or reload_u >= 0.30
+		_c6_spare.position.x = 0.0 if held or reload_u < 0.30 else -0.60 * (1.0 - smoothstep(0.30, 0.54, reload_u))
 
 ## Przewód LR-7: przed wyjęciem ogniwa odłącza się od niego i zwisa z przedniego gniazda, po dopięciu nowego wraca i wchodzi w jego gniazdo.
 func _pose_cable(reload_u: float) -> void:
@@ -934,75 +938,6 @@ static func _metal(col: Color, metallic := 0.9, rough := 0.3) -> StandardMateria
 static func _along(at: Vector3) -> Transform3D:
 	return Transform3D(Basis(Vector3.BACK, -PI * 0.5), at)
 
-static var _cuts := {}                   ## siatka modelu → jej części z `_cut` (rozcięcie raz na sesję)
-
-## Rozdziela siatkę modelu broni na `count` siatek: `part_of` (środek trójkąta w układzie siatki) zwraca numer części, −1 odrzuca trójkąt.
-## Część 0 (reszta broni) zachowuje tablice wierzchołków modelu, więc duża siatka nie jest przepisywana.
-static func _cut(src: Mesh, count: int, part_of: Callable) -> Array:
-	if _cuts.has(src):
-		return _cuts[src]
-	var out: Array = []
-	for p in count:
-		out.append(ArrayMesh.new())
-	for s in src.get_surface_count():
-		var arr := src.surface_get_arrays(s)
-		var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-		var lists: Array[PackedInt32Array] = []
-		lists.resize(count)
-		var run := -1                                            # trójkąty tej samej części leżą zwykle obok siebie: kopiowane całymi odcinkami
-		var from := 0
-		for t in range(0, idx.size(), 3):
-			var p: int = part_of.call((pos[idx[t]] + pos[idx[t + 1]] + pos[idx[t + 2]]) / 3.0)
-			if p != run:
-				if run >= 0:
-					lists[run].append_array(idx.slice(from, t))
-				run = p
-				from = t
-		if run >= 0:
-			lists[run].append_array(idx.slice(from))
-		for p in range(1, count):
-			_add_part(out[p], arr, lists[p], src.surface_get_material(s))
-		if not lists[0].is_empty():
-			arr[Mesh.ARRAY_INDEX] = lists[0]
-			(out[0] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-			(out[0] as ArrayMesh).surface_set_material((out[0] as ArrayMesh).get_surface_count() - 1, src.surface_get_material(s))
-	_cuts[src] = out
-	return out
-
-## Dokłada do `to` powierzchnię z trójkątów `idx` tablic `arr`, tylko z używanymi wierzchołkami.
-static func _add_part(to: ArrayMesh, arr: Array, idx: PackedInt32Array, mat: Material) -> void:
-	if idx.is_empty():
-		return
-	var count: int = arr[Mesh.ARRAY_VERTEX].size()
-	var remap := PackedInt32Array()
-	remap.resize(count)
-	remap.fill(-1)
-	var used := PackedInt32Array()
-	for i in idx.size():
-		var v := idx[i]
-		if remap[v] < 0:
-			remap[v] = used.size()
-			used.append(v)
-		idx[i] = remap[v]
-	var part := []
-	part.resize(Mesh.ARRAY_MAX)
-	for a in Mesh.ARRAY_MAX:
-		if a != Mesh.ARRAY_INDEX and arr[a] != null and arr[a].size() > 0:
-			part[a] = _pick(arr[a], used, arr[a].size() / count)
-	part[Mesh.ARRAY_INDEX] = idx
-	to.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
-	to.surface_set_material(to.get_surface_count() - 1, mat)
-
-## Wiersze `used` tablicy wierzchołków `from` (`stride` wartości na wierzchołek).
-static func _pick(from: Variant, used: PackedInt32Array, stride: int) -> Variant:
-	var to = from.duplicate()
-	to.resize(used.size() * stride)
-	for i in used.size():
-		for c in stride:
-			to[i * stride + c] = from[used[i] * stride + c]
-	return to
-
 ## Węzeł na część wyciętą z `mi`: to samo miejsce i ten sam materiał (razem ze zużyciem broni z range_view.gd).
 static func _piece(mi: MeshInstance3D, mesh: Mesh) -> MeshInstance3D:
 	var out := MeshInstance3D.new()
@@ -1026,7 +961,7 @@ func _cut_sokol(gun: Node3D) -> void:
 	var body := _body(gun, "sokol6")
 	if body == null:
 		return
-	var cut := _cut(body.mesh, 3, func(c: Vector3) -> int:
+	var cut := GunModel.cut(body.mesh, 3, func(c: Vector3) -> int:
 		if c.x < 0.211 or c.x > 0.238:
 			return 0
 		return 2 if c.y < 0.0 else 1 if c.y > 0.1535 and c.y < 0.1785 and c.z > 0.0272 else 0)
@@ -1039,7 +974,7 @@ func _cut_sokol(gun: Node3D) -> void:
 		return
 	var drum := _part_mags[0]
 	for mi in _meshes(drum):
-		var parts := _cut(mi.mesh, 2, func(c: Vector3) -> int: return 1 if c.x < CATCH_X_DRUM else 0)
+		var parts := GunModel.cut(mi.mesh, 2, func(c: Vector3) -> int: return 1 if c.x < CATCH_X_DRUM else 0)
 		mi.mesh = parts[0]
 		gun.add_child(_piece(mi, parts[1]))
 	if String(drum.get_meta("part", "")) == "":
@@ -1083,11 +1018,13 @@ func _cut_cable(gun: Node3D) -> void:
 	var mid: Vector2 = spec[0]
 	var gaps: Array = spec[1]
 	var cell := _meshes(_part_mags[0])[0] as MeshInstance3D
-	var cut := _cut(cell.mesh, gaps.size() + 3, func(c: Vector3) -> int:
+	var cut := GunModel.cut(cell.mesh, gaps.size() + 3, func(c: Vector3) -> int:
 		if c.x < CATCH_X:
 			return gaps.size() + 2
 		if c.x > 0.2465 and c.y > 0.081:
 			return -1
+		if c.x > 0.24 and c.y > 0.098:                           # krawędź większego ogniwa (lr7_cell), nie przewód
+			return 0
 		if not (c.x > 0.262 and c.y > -0.03 or c.x > 0.236 and c.y > 0.012 or c.x > 0.2125 and c.y > 0.046):
 			return 0
 		var ang := rad_to_deg(atan2(c.y - mid.y, c.x - mid.x))
@@ -1119,17 +1056,17 @@ func _build_crossbow(gun: Node3D) -> void:
 	var body := _body(gun, "ciegno6")
 	if body == null or _bands == null or _meshes(_bands).is_empty():
 		return
-	var cut := _cut(body.mesh, 2, func(c: Vector3) -> int:
+	var cut := GunModel.cut(body.mesh, 2, func(c: Vector3) -> int:
 		var az := absf(c.z)
 		if c.x > 0.200 and c.x < 0.872:
 			return 1 if c.y > 0.1468 and c.y < 0.1562 and az < 0.0078 else 0
 		if c.x > 0.108:
-			return 1 if c.y > 0.1467 and az < 0.0150 else 0
+			return 1 if c.y > 0.1467 and az < 0.0150 else -1 if c.y > 0.1458 and az < 0.0150 else 0      # −1: metaliczne resztki bełtu na drewnie
 		return 1 if c.x > 0.070 and c.y > 0.1467 and az < 0.0095 else 0)
 	body.mesh = cut[0]
 	var steel := _metal(Color(0.60, 0.62, 0.64), 0.92, 0.30)
 	var rail := _metal(Color(0.30, 0.30, 0.31), 0.45, 0.42)
-	var wood := _metal(Color(0.27, 0.125, 0.055), 0.0, 0.5)
+	var wood := _metal(Color(0.38, 0.262, 0.186), 0.0, 0.34)       # średni kolor łoża wokół łaty
 	gun.add_child(_solid(Props._box(Vector3(0.795, 0.0030, 0.0128)), rail, Transform3D(Basis.IDENTITY, Vector3(0.4675, 0.1460, 0.0))))
 	gun.add_child(_solid(Props._box(Vector3(0.106, 0.0040, 0.0305)), wood, Transform3D(Basis.IDENTITY, Vector3(0.154, 0.1446, 0.0))))
 	_c6_bolt = Node3D.new()
@@ -1140,8 +1077,16 @@ func _build_crossbow(gun: Node3D) -> void:
 		tip.get_parent().remove_child(tip)
 		_c6_bolt.add_child(tip)
 	gun.add_child(_c6_bolt)
+	for n in gun.get_children():
+		if String(n.get_meta("part", "")) == "c6_twin":
+			var twin := _meshes(n)[0] as MeshInstance3D
+			var halves := GunModel.cut(twin.mesh, 2, func(c: Vector3) -> int: return 0 if c.x > 0.277 and c.x < 0.298 else 1)
+			twin.mesh = halves[0]                                # uchwyt zostaje pod łożem
+			_c6_spare = Node3D.new()
+			_c6_spare.add_child(_piece(twin, halves[1]))
+			n.add_child(_c6_spare)
 	var bands := _meshes(_bands)[0] as MeshInstance3D
-	var strips := _cut(bands.mesh, 3, func(c: Vector3) -> int:
+	var strips := GunModel.cut(bands.mesh, 3, func(c: Vector3) -> int:
 		if absf(c.z) < 0.0205:
 			return 0
 		return 1 if c.x < 0.545 else 2)
@@ -1167,8 +1112,10 @@ func _build_crossbow(gun: Node3D) -> void:
 			_c6_links.append(link)
 			_c6_ends.append([(PartsPose.BAND_MOUNTS[fit][i] as Vector3) * flip, (C6_KNOTS[fit][i] as Vector3) * flip])
 
-## Trzy świecące pierścienie na uzwojeniach WIDMO-1.
+## Trzy świecące pierścienie na uzwojeniach WIDMO-1; cofają się razem z cewkami.
 func _build_coil_rings(gun: Node3D) -> void:
+	var on := _coils if _coils != null else gun
+	var to := GunModel._xf_in(_coils, gun).affine_inverse() if _coils != null else Transform3D.IDENTITY
 	for x in COIL_X:
 		var m := _metal(Color(0.22, 0.88, 1.0), 0.0, 0.3)
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1177,9 +1124,9 @@ func _build_coil_rings(gun: Node3D) -> void:
 		var t := TorusMesh.new()
 		t.inner_radius = 0.0425
 		t.outer_radius = 0.0465
-		var ring := _solid(t, m, _along(Vector3(x, 0.152, 0.0)))
+		var ring := _solid(t, m, to * _along(Vector3(x, 0.152, 0.0)))
 		ring.visible = false
-		gun.add_child(ring)
+		on.add_child(ring)
 		_coil_rings.append(ring)
 
 ## Czoło bębna GNIEW-4 z sześcioma komorami w osi lufy, granaty w komorach i ten, który właśnie wchodzi; lufa dostaje tylny pierścień.

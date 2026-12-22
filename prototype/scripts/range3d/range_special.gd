@@ -312,10 +312,9 @@ func _fireball(pos: Vector3, n: Vector3, radius: float) -> void:
 	smoke.emitting = false                                  # CPUParticles3D emituje od razu po utworzeniu
 	add_child(smoke)
 	smoke.global_position = pos
-	get_tree().create_timer(0.25).timeout.connect(func() -> void: smoke.emitting = true)     # dym po błysku
-	get_tree().create_timer(3.4).timeout.connect(func() -> void:
-		fire.queue_free()
-		smoke.queue_free())
+	get_tree().create_timer(0.25).timeout.connect(smoke.set_emitting.bind(true))             # dym po błysku; połączenia znikają razem z widokiem
+	get_tree().create_timer(3.4).timeout.connect(fire.queue_free)
+	get_tree().create_timer(3.4).timeout.connect(smoke.queue_free)
 
 ## Bełt: pręt wzdłuż −z węzła (look_at), grot z przodu.
 func _bolt_mesh() -> MeshInstance3D:

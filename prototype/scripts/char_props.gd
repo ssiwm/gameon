@@ -1,5 +1,5 @@
 extends RefCounted
-## Rekwizyty i oporządzenie postaci (char3d.gd): przedmioty w dłoniach i na ziemi obok postaci, kabura udowa, taśmy troczące i pas nośny.
+## Rekwizyty i oporządzenie postaci (char3d.gd): przedmioty w dłoniach i na ziemi obok postaci, kabura udowa i taśmy troczące.
 ## Siatki i materiały są wspólne dla wszystkich graczy: każda część to jedna siatka z powierzchnią na materiał, więc drużyna w kadrze nie mnoży
 ## ani zasobów, ani wywołań rysowania. Modele przedmiotów (art/items3d) wczytują się w tle (`is_ready`), zanim pierwszy raz trafią do dłoni.
 
@@ -467,7 +467,7 @@ static func _hammer_pieces() -> Array:
 		[_cyl(0.0150, 0.026), _at(Vector3(0.048, 0.236, 0.0), Vector3(0.0, 0.0, 90.0)), "iron"],
 		[_box(Vector3(0.050, 0.010, 0.024)), _at(Vector3(-0.044, 0.230, 0.0), Vector3(0.0, 0.0, 18.0)), "iron"]]
 
-# ---------------------------------------------------------------- kabura, taśmy, pas nośny
+# ---------------------------------------------------------------- kabura i taśmy
 
 ## Ucho kabury, w które wchodzi pasek nośny, i drugi koniec tego paska w spoczynku, nad kaburą (układ kabury).
 const HOLSTER_EYE := Vector3(-0.020, 0.148, 0.003)
@@ -493,19 +493,9 @@ static func belt_loop() -> MeshInstance3D:
 		[_box(Vector3(0.020, 0.005, 0.046)), _at(Vector3(0.0, 0.000, 0.026)), "holster_strap"],
 		[_box(Vector3(0.024, 0.009, 0.007)), _at(Vector3(0.0, 0.000, 0.012)), "brass"]], false)
 
-## Punkty modelu najdalsze w 26 kierunkach (układ `root`): z nich liczy się najniższe miejsce w dowolnym ułożeniu.
-static func outline(root: Node3D) -> PackedVector3Array:
-	var dirs := PackedVector3Array()
-	for x in [-1, 0, 1]:
-		for y in [-1, 0, 1]:
-			for z in [-1, 0, 1]:
-				if x != 0 or y != 0 or z != 0:
-					dirs.append(Vector3(x, y, z))
+## Rogi prostopadłościanów wszystkich siatek pod `root` (jego układ) — obrys, który nie wchodzi w ziemię.
+static func corners(root: Node3D) -> PackedVector3Array:
 	var out := PackedVector3Array()
-	out.resize(dirs.size())
-	var best := PackedFloat32Array()
-	best.resize(dirs.size())
-	best.fill(-INF)
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var m := n as MeshInstance3D
 		if m.mesh == null or not m.visible:
@@ -516,13 +506,9 @@ static func outline(root: Node3D) -> PackedVector3Array:
 			if up is Node3D:
 				xf = (up as Node3D).transform * xf
 			up = up.get_parent()
-		for v in m.mesh.get_faces():
-			var p := xf * v
-			for i in dirs.size():
-				var d := p.dot(dirs[i])
-				if d > best[i]:
-					best[i] = d
-					out[i] = p
+		var box := m.mesh.get_aabb()
+		for i in 8:
+			out.append(xf * box.get_endpoint(i))
 	return out
 
 static func _holster_body(fit: Dictionary) -> MeshInstance3D:
@@ -544,9 +530,11 @@ static func _holster_body(fit: Dictionary) -> MeshInstance3D:
 		return out, false)
 
 ## Taśmy troczące do plecaka: opasują przekrój od zewnątrz (−z), a oba końce schodzą na plecak (+z) i leżą na nim naszytą zakładką. `at` =
-## lista [x, dół, góra, połowa grubości, z plecaka przy dolnym końcu, przy górnym]; jedna siatka na wszystkie taśmy.
-static func lash(at: Array) -> MeshInstance3D:
-	return _node("Lash", "lash_" + str(at), func() -> Array:
+## lista [x, dół, góra, połowa grubości, z plecaka przy dolnym końcu, czy ten koniec zawija się pod broń, to samo dla górnego]; jedna siatka
+## na wszystkie taśmy.
+static func lash_mesh(at: Array) -> ArrayMesh:
+	var key := "lash_" + str(at)
+	if not _meshes.has(key):
 		var out := []
 		for a in at:
 			var x: float = a[0]
@@ -554,7 +542,7 @@ static func lash(at: Array) -> MeshInstance3D:
 			var y1: float = float(a[2]) + 0.003
 			var side: float = -float(a[3]) - 0.003
 			out.append([_box(Vector3(LASH_W, y1 - y0 + 0.004, 0.004)), _at(Vector3(x, (y0 + y1) * 0.5, side)), "strap"])
-			for e in [[y0, float(a[4]), -1.0], [y1, float(a[5]), 1.0]]:
+			for e in [[y0, float(a[4]), 1.0 if a[5] else -1.0], [y1, float(a[6]), -1.0 if a[7] else 1.0]]:
 				var y: float = e[0]
 				var back: float = e[1]
 				out.append([_box(Vector3(LASH_W, 0.004, back - side + 0.004)), _at(Vector3(x, y, (back + side) * 0.5)), "strap"])
@@ -567,13 +555,5 @@ static func lash(at: Array) -> MeshInstance3D:
 			for dx in [-1.0, 1.0]:
 				out.append([_box(Vector3(0.004, 0.028, 0.005)), _at(Vector3(x + dx * (LASH_W * 0.5 + 0.003), by, side - 0.004)), "buckle"])
 			out.append([_box(Vector3(LASH_W - 0.004, 0.052, 0.003)), Transform3D(Basis(Vector3.BACK, 0.10) * Basis(Vector3.RIGHT, -0.12), Vector3(x + 0.003, by - 0.034, side - 0.008)), "strap"])
-		return out, false)
-
-## Pas nośny broni długiej: odcinki `S0`–`S2` (rozciąga je Char3D) i klamra `BK`.
-static func sling() -> Node3D:
-	var root := Node3D.new()
-	root.name = "DrawSling"
-	for nm in ["S0", "S1", "S2"]:
-		root.add_child(_node(nm, "sling", func() -> Array: return [[_box(Vector3(LASH_W, 1.0, 0.005)), Transform3D.IDENTITY, "strap"]], false))
-	root.add_child(_node("BK", "sling_buckle", func() -> Array: return [[_box(Vector3(0.034, 0.024, 0.009)), Transform3D.IDENTITY, "buckle"]], false))
-	return root
+		_meshes[key] = _merge(out)
+	return _meshes[key]

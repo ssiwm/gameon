@@ -143,6 +143,8 @@ static func build(key: String, ids: Array, base_muzzle: Vector3, notches := 0, d
 		pn.set_meta("part", String(id))
 		pn.set_meta("replaces", pi["hides"])
 		root.add_child(pn)
+		if String(id) == "s8_tube":
+			_strip_pump(pn)
 	if notches > 0:
 		add_notches(root, notches, deep)
 	return root
@@ -178,8 +180,19 @@ static var _tube_mesh: CylinderMesh
 
 static func _fill_tube(root: Node3D) -> void:
 	var tube := root.find_child("*__tube", true, false) as Node3D
-	if tube == null:
-		return
+	if tube != null:
+		tube.add_child(_tube_fill())
+
+## Siatka przedłużonego magazynka SRUT-8 ma wtopioną kopię czółenka: bez niej rusza się tylko czółenko broni, a rurę pod nim uzupełnia walec.
+static func _strip_pump(part: Node3D) -> void:
+	for n in part.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.mesh = cut(mi.mesh, 1, func(c: Vector3) -> int: return -1 if c.x > 0.3575 and c.x < 0.5895 else 0)[0]
+	var fill := _tube_fill()
+	fill.scale = Vector3(1.08, 1.12, 1.08)
+	part.add_child(fill)
+
+static func _tube_fill() -> MeshInstance3D:
 	if _tube_mesh == null:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = Color(0.13, 0.135, 0.145)
@@ -197,7 +210,7 @@ static func _fill_tube(root: Node3D) -> void:
 	mi.mesh = _tube_mesh
 	mi.basis = Basis(Vector3.BACK, PI * 0.5)
 	mi.position = Vector3((TUBE_GAP.x + TUBE_GAP.y) * 0.5, TUBE_Y, 0.0)
-	tube.add_child(mi)
+	return mi
 
 ## Luźny magazynek / zbiornik do upuszczenia przy przeładowaniu z pustego: kopia części `mags` modelu `gun` (te same siatki i materiały, bez
 ## wczytywania sceny — także magazynek z rusznikarni). Początek węzła jest w środku bryły (obrót w locie i odbicie od ziemi), a jego
@@ -321,3 +334,72 @@ static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 		xf = (up as Node3D).transform * xf
 		up = up.get_parent()
 	return xf
+
+static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz na sesję)
+
+## Rozdziela siatkę modelu broni na `count` siatek: `part_of` (środek trójkąta w układzie siatki) zwraca numer części, −1 odrzuca trójkąt.
+## Część 0 (reszta broni) zachowuje tablice wierzchołków modelu, więc duża siatka nie jest przepisywana.
+static func cut(src: Mesh, count: int, part_of: Callable) -> Array:
+	if _cuts.has(src):
+		return _cuts[src]
+	var out: Array = []
+	for p in count:
+		out.append(ArrayMesh.new())
+	for s in src.get_surface_count():
+		var arr := src.surface_get_arrays(s)
+		var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var lists: Array[PackedInt32Array] = []
+		lists.resize(count)
+		var run := -1                                            # trójkąty tej samej części leżą zwykle obok siebie: kopiowane całymi odcinkami
+		var from := 0
+		for t in range(0, idx.size(), 3):
+			var p: int = part_of.call((pos[idx[t]] + pos[idx[t + 1]] + pos[idx[t + 2]]) / 3.0)
+			if p != run:
+				if run >= 0:
+					lists[run].append_array(idx.slice(from, t))
+				run = p
+				from = t
+		if run >= 0:
+			lists[run].append_array(idx.slice(from))
+		for p in range(1, count):
+			_add_part(out[p], arr, lists[p], src.surface_get_material(s))
+		if not lists[0].is_empty():
+			arr[Mesh.ARRAY_INDEX] = lists[0]
+			(out[0] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+			(out[0] as ArrayMesh).surface_set_material((out[0] as ArrayMesh).get_surface_count() - 1, src.surface_get_material(s))
+	_cuts[src] = out
+	return out
+
+## Dokłada do `to` powierzchnię z trójkątów `idx` tablic `arr`, tylko z używanymi wierzchołkami.
+static func _add_part(to: ArrayMesh, arr: Array, idx: PackedInt32Array, mat: Material) -> void:
+	if idx.is_empty():
+		return
+	var count: int = arr[Mesh.ARRAY_VERTEX].size()
+	var remap := PackedInt32Array()
+	remap.resize(count)
+	remap.fill(-1)
+	var used := PackedInt32Array()
+	for i in idx.size():
+		var v := idx[i]
+		if remap[v] < 0:
+			remap[v] = used.size()
+			used.append(v)
+		idx[i] = remap[v]
+	var part := []
+	part.resize(Mesh.ARRAY_MAX)
+	for a in Mesh.ARRAY_MAX:
+		if a != Mesh.ARRAY_INDEX and arr[a] != null and arr[a].size() > 0:
+			part[a] = _pick(arr[a], used, arr[a].size() / count)
+	part[Mesh.ARRAY_INDEX] = idx
+	to.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
+	to.surface_set_material(to.get_surface_count() - 1, mat)
+
+## Wiersze `used` tablicy wierzchołków `from` (`stride` wartości na wierzchołek).
+static func _pick(from: Variant, used: PackedInt32Array, stride: int) -> Variant:
+	var to = from.duplicate()
+	to.resize(used.size() * stride)
+	for i in used.size():
+		for c in stride:
+			to[i * stride + c] = from[used[i] * stride + c]
+	return to

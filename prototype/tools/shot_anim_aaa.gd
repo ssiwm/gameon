@@ -3,10 +3,12 @@ extends SceneTree
 ## w swoim czasie, węzły modelu trafiają do wspólnego świata jak w `view3d.gd`, a zdjęcie powstaje w zadanej chwili. Scena to podłoga i trzy
 ## światła; `env` kadru dokłada to, przy czym postać pracuje w grze (generator, futryna, krawędź pomostu), w miejscu i skali z gry. Uruchamiać tylko z `override.cfg` QA z osobnym katalogiem użytkownika:
 ##   godot --path prototype -s tools/shot_anim_aaa.gd -- --out=KATALOG [--only=wyrażenie] [--cell=480]
-## `--only` filtruje kadry po nazwie „arkusz/kadr” (np. `--only=reload/m83|gaits`).
+## `--only` filtruje kadry po nazwie „arkusz/kadr” (np. `--only=reload/m83|gaits`). `--glb=KATALOG` bierze modele postaci wprost z plików GLB,
+## zanim trafią do importu.
 
 const Char3D := preload("res://scripts/char3d.gd")
 const Level3D := preload("res://scripts/level3d.gd")
+const Look := preload("res://scripts/look.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Hand := preload("res://scripts/hand_release.gd")
 
@@ -27,6 +29,7 @@ var _world: World3D
 var _stage: Node3D
 var _jobs: Array[Dictionary] = []
 var _live: Array[Dictionary] = []        ## [{job, vp, actor, chars: [{c3, actor, spec}]}]
+var _files: Array[PackedScene] = []
 var _next := 0
 var _k := 0
 var _wait := 0
@@ -39,12 +42,37 @@ func _initialize() -> void:
 			_only = RegEx.create_from_string(a.substr(7))
 		elif a.begins_with("--cell="):
 			_cell = Vector2i(int(a.substr(7)), int(a.substr(7)) * 7 / 6)
+		elif a.begins_with("--glb="):
+			_use_files(a.substr(6))
 	DirAccess.make_dir_recursive_absolute(_out)
 	_build_stage()
 	_list_jobs()
 	if _only != null:
 		_jobs = _jobs.filter(func(j: Dictionary) -> bool: return _only.search(String(j["sheet"]) + "/" + String(j["name"])) != null)
 	print("[KADRY] ", _jobs.size())
+
+## Sceny z plików w `dir` zajmują w pamięci miejsce zaimportowanych, więc `Char3D` wczytuje je jak zwykle.
+func _use_files(dir: String) -> void:
+	for lk in LOOKS:
+		var file := dir.path_join(lk + ".glb")
+		if not FileAccess.file_exists(file):
+			continue
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(file, state, 8) != OK:      # 8: styczne jak w imporcie, bez nich nie działa mapa normalnych
+			continue
+		var scene := doc.generate_scene(state)
+		_own(scene, scene)
+		var packed := PackedScene.new()
+		packed.pack(scene)
+		packed.take_over_path(Char3D.DIR + "mpfb/" + lk + ".glb")
+		_files.append(packed)
+		scene.free()
+
+func _own(n: Node, top: Node) -> void:
+	for c in n.get_children():
+		c.owner = top
+		_own(c, top)
 
 func _build_stage() -> void:
 	_world = World3D.new()
@@ -165,6 +193,18 @@ func _list_jobs() -> void:
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
 		_job("9_twarze", "krzyk_" + lk, {"look": lk, "gun": "p64", "scream": 1.0, "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
+	if _only != null:
+		_list_screams()
+
+## Usta z bliska: en face, 3/4 i z profilu, od spokoju do pełnego krzyku, oraz pozostałe karnacje. Tylko na życzenie: `--only=usta/male_scav`.
+func _list_screams() -> void:
+	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
+		for view in [-92, -52, -14]:
+			for v in [0.0, 0.3, 0.6, 1.0]:
+				_job("usta", "%s_%d_%02d" % [lk, view, roundi(v * 10.0)], {"look": lk, "gun": "p64", "scream": v, "cam": [float(view), 1.46, 0.62, 0.10, 0.0], "face": true})
+		for f in range(1, Look.FACES.size()):
+			_job("karnacja", "%s_%d" % [lk, f], {"look": lk, "gun": "p64", "scream": 1.0, "skin": f, "cam": [-66.0, 1.46, 0.62, 0.10, 0.0], "face": true})
+		_job("ogluszenie", lk, {"look": lk, "gun": "p64", "stun": 0.95, "cam": [-66.0, 1.46, 0.62, 0.10, 0.0], "face": true})
 
 ## Dobycie co 6% fazy, z obu stron postaci (−30° i 150°) i wprost z kamery gry (0°). Tylko na życzenie: `--only=dobycie_gesto/male_scav_m83_p64`.
 func _list_draw_steps() -> void:
@@ -174,6 +214,14 @@ func _list_draw_steps() -> void:
 				for i in 16:
 					var t := 0.04 + 0.06 * i
 					_job("dobycie_gesto", "%s_%s_%s_%d_%02d" % [lk, d[0], d[1], view, roundi(t * 100.0)], {"look": lk, "draw": d, "act": ["draw_t", t, DRAW_SECS], "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
+		for d in [["p64", "spread12", "m83"], ["maczeta", "m83", "spread12"], ["p64", "hkm9", "m83"]]:      # na plecach wisi inna broń niż dobywana
+			for view in [-30, 150]:
+				for i in 16:
+					var t := 0.04 + 0.06 * i
+					_job("dobycie_inna", "%s_%s_%s_%d_%02d" % [lk, d[0], d[1], view, roundi(t * 100.0)], {"look": lk, "draw": [d[0], d[1]], "behind": d[2], "act": ["draw_t", t, DRAW_SECS], "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
+		for g in ["m83", "spread12", "srut8", "sokol6", "hkm9", "lr7", "gniew4", "widmo1", "ciegno6"]:
+			_job("tasmy", "%s_%s" % [lk, g], {"look": lk, "gun": "p64", "stow": g, "cam": [158.0, 1.24, 1.9, 0.0, 0.06]})
+		_job("tasmy", lk + "_praca", {"look": lk, "gun": "m83", "stow": "spread12", "anim": "work", "work": "self_heal", "cam": [158.0, 1.20, 1.9, 0.0, 0.06]})
 
 ## Trzymanie broni przez każdą postać: zbliżenie chwytu, przeładowanie i rzut w biegu co 8% fazy. Tylko na życzenie: `--only=chwyt/male_scav_srut8`.
 func _list_holds() -> void:
@@ -294,6 +342,7 @@ func _step(live: Dictionary) -> void:
 			c3.set_gun(String(j["draw"][1 if second else 0]))
 			c3.draw_to = "" if second or t < 0.0 else String(j["draw"][1])
 			var long: String = j["draw"][0 if second else 1]      # na plecach wisi tylko broń długa; pistolet siedzi w kaburze
+			long = j.get("behind", long)
 			c3.set_stowed_gun(long if Char3D._long_gun(long) else "")
 	if bool(j.get("shift", false)) and k > 120 and c3._life != null:
 		c3._life.shift = 1.0
@@ -316,6 +365,8 @@ func _start(j: Dictionary, slot: int) -> Dictionary:
 		stow = ""
 	var chars: Array[Dictionary] = [_spawn(j["look"], gun, stow, j.get("acc_back", 0), at)]
 	var c3: Char3D = chars[0]["c3"]
+	if j.has("skin"):
+		c3.set_face(int(j["skin"]))
 	if j.has("damage"):
 		c3.set_damage(float(j["damage"]), 1.7)
 	if j.has("patient"):

@@ -228,13 +228,13 @@ func _shot(o: Dictionary, d: WeaponDef, code: int) -> void:
 		o["flash_e"] = 1.6
 		fl.light_color = Color(0.55, 0.9, 1.0) if d.kind == WeaponDef.Kind.BEAM else Color(1.0, 0.55, 0.18)
 		return
-	var b: WeaponDef = Weapons.def_build(d.id, Weapons.build_of(0, code))          # z tłumikiem płomień i błysk są mniejsze
+	var b: WeaponDef = Weapons.def_build(d.id, Weapons.build_of(0, code))          # z tłumikiem płomień, błysk i huk są mniejsze
 	if RangeFx.flashes(b):
 		o["flash_t"] = FLASH_S
 		o["flash_e"] = RangeFx.flash_energy(b) * FLASH_K
 		fl.light_color = RangeFx.flash_light_color(b)
 		view._fx.shot(b, at, gun.global_transform.basis.x)
-	view._play3d(String(d.sfx), int(d.sfx_count), at, float(d.sfx_vol) - 2.0, 0.04)
+	view._play3d(b.shot_sfx(), b.shot_sfx_count(), at, float(b.sfx_vol) - 2.0, 0.04)
 	if b.casing > 0:
 		get_tree().create_timer(view.eject_s(b)).timeout.connect(_eject.bind(b, info, gun.get_instance_id()))
 
