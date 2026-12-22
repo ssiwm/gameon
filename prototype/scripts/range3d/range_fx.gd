@@ -394,20 +394,37 @@ func _smoke_emitter(amount: int, life: float, alpha: float, size: float) -> CPUP
 	p.scale_amount_curve = sc
 	var ramp := Gradient.new()
 	ramp.offsets = PackedFloat32Array([0.0, 0.06, 1.0])
-	ramp.colors = PackedColorArray([Color(0.31, 0.285, 0.25, 0.0), Color(0.30, 0.275, 0.24, alpha), Color(0.25, 0.235, 0.215, 0.0)])
+	ramp.colors = PackedColorArray([Color(0.84, 0.82, 0.79, 0.0), Color(0.82, 0.80, 0.77, alpha), Color(0.7, 0.69, 0.67, 0.0)])
 	p.color_ramp = ramp
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
 	p.mesh = q
-	p.material_override = _smoke_material()
+	p.material_override = smoke_mat()
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return p
 
-## Kłąb dymu z CPUParticles3D zwrócony do kamery, nieoświetlony (w ciemnym tunelu cieniowany dawał czarne tarcze). Emiter rysuje cząstkę o klatkę
-## wcześniej, niż policzy jej kolor: przy pierwszym użyciu jest wtedy nieprzezroczyście czarna, więc czystą czerń shader pomija.
+## Pył z trafionego betonu, drewna albo piasku: miękki obłoczek w barwie `col`, oświetlony lampami tunelu.
+func dust(pos: Vector3, n: Vector3, col: Color) -> void:
+	var p := _smoke_emitter(7, 0.9, 0.42, 0.075)
+	p.one_shot = true
+	p.explosiveness = 0.95
+	p.direction = n
+	p.spread = 32.0
+	p.initial_velocity_min = 0.25
+	p.initial_velocity_max = 0.9
+	p.gravity = Vector3(0.0, -0.25, 0.0)
+	p.color = col
+	add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	get_tree().create_timer(1.3).timeout.connect(p.queue_free)
+
+## Wspólny materiał dymu i pyłu: kłąb zwrócony do kamery, cieniowany, więc w ciemnym końcu tunelu gaśnie, a przy lampie i błysku jaśnieje.
+## Obłok nie ma strony od światła: Lambert „wrap” i światło z tyłu — bez nich kwadraty dostawały światło tylko pod kątem i wychodziły czarne
+## tarcze. Emiter rysuje cząstkę o klatkę wcześniej, niż policzy jej kolor: jest wtedy nieprzezroczyście czarna, więc czystą czerń shader pomija.
 const SMOKE_SHADER := """
 shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
+render_mode cull_disabled, depth_draw_never, shadows_disabled, diffuse_lambert_wrap, specular_disabled;
 uniform sampler2D cloud : repeat_disable, filter_linear_mipmap;
 
 void vertex() {
@@ -416,17 +433,20 @@ void vertex() {
 	float size = length(MODEL_MATRIX[0].xyz);
 	VERTEX.xy = mat2(vec2(c, -s), vec2(s, c)) * VERTEX.xy * size;
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
 }
 
 void fragment() {
 	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 1.0;
+	BACKLIGHT = vec3(0.6);
 	ALPHA = COLOR.a * texture(cloud, UV).a * step(0.001, COLOR.r + COLOR.g + COLOR.b);
 }
 """
 
 static var _smoke_m: ShaderMaterial
 
-static func _smoke_material() -> ShaderMaterial:
+static func smoke_mat() -> ShaderMaterial:
 	if _smoke_m == null:
 		var sh := Shader.new()
 		sh.code = SMOKE_SHADER
@@ -437,7 +457,7 @@ static func _smoke_material() -> ShaderMaterial:
 
 static var _dot: GradientTexture2D
 
-static func _soft_dot() -> GradientTexture2D:
+static func soft_dot() -> GradientTexture2D:
 	if _dot == null:
 		var g := Gradient.new()
 		g.set_color(0, Color(1, 1, 1, 1))

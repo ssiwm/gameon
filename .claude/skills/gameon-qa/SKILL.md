@@ -16,7 +16,7 @@ Wszystkie komendy uruchamiaj z korzenia repo `gameon/` (każdy test kończy się
 | **Postacie 3D, ruch, IK, animacje** (`char3d.gd`, `char_clips.gd`, `art/char3d/`) | `test_proportions.gd`, `test_standing_legs.gd`, `test_combat_motion.gd`, `test_aim_points.gd`, `test_weapon_grips.gd`, `test_foot_terrain.gd`, `test_foot_slip.gd`, `test_hit_react.gd`, `test_pose_accent.gd`, `test_start_stop.gd`, `test_inertia.gd`, `test_run_jump.gd`, `test_twist_bones.gd`, `test_mantle.gd`, `test_draw.gd` |
 | **Wrogowie, AI, bossowie, zwłoki** (`enemy*.gd`, `stalker.gd`, `director.gd`, `corpse*.gd`, `art/enemy3d/`) | `--host --enemytest --autoquit=300`, `--host --stalkertest --autoquit=300`, `audit_enemy_assets.gd`, `test_enemy_motion.gd`, `test_enemy_springs.gd` (z `--fixed-fps 60`), `test_enemy_surface.gd`, `test_stalker_wet.gd`, `test_gait_speed.gd`, `test_quad_gait.gd`, `test_idle_life.gd`, `test_trzosek_rest.gd`, `test_trzosek_bite.gd`, `test_trzosek_pack.gd`, `test_trzosek_motion.gd`, `test_trzosek_skin.gd`, `test_headroom.gd`, `clip_audit.gd -- --check` (dla bossów: `--veintest`, `--leechtest`; dla zwłok/Mimika: `--corpsetest`, `--mimiccorpsetest`, `test_corpses.gd`, `test_mimic3d.gd`; dla porwania: `--dragtest`) |
 | **Destrukcja i strefy wydobycia** (`breakable.gd`, `dig_*.gd`, `impact_marks.gd`) | `--host --mission=z1_m2 --destructiontest --autoquit=240`, `--host --nobot --mission=t_dig --digtest --autoquit=400`, `test_dig_face.gd`, `test_impact_marks.gd`, `test_flare_dig.gd` (wybrany punkt kopania: `--digonly=slope|claw|submerge|resurface|tremor|grab|undermine|plug`) |
-| **Bronie, walka, sieć, gabloty, warsztat** (`weapon*.gd`, `combat.gd`, `lag_comp.gd`, `player.gd`, `steam_net.gd`, `workshop*.gd`, `cabinet.gd`) | `bash prototype/tools/test_weapons.sh`, `bash prototype/tools/test_cabinets.sh`, `bash prototype/tools/test_net_session.sh`, `--host --port=8952 --workshoptest --autoquit=60`, `--host --rangetest --autoquit=60` |
+| **Bronie, walka, sieć, gabloty, warsztat** (`weapon*.gd`, `combat.gd`, `lag_comp.gd`, `player.gd`, `steam_net.gd`, `workshop*.gd`, `cabinet.gd`) | `bash prototype/tools/test_weapons.sh`, `bash prototype/tools/test_cabinets.sh`, `bash prototype/tools/test_net_session.sh`, `--host --port=8952 --workshoptest --autoquit=60`, `--host --rangetest --autoquit=150` |
 | **Pętla gry, bot, drezyna, łup, baterie, taśmy, geody** | `--host --funtest --autoquit=100`, `--host --bottest --autoquit=90`, `--host --nobot --mission=z1_m2 --nobottest --autoquit=60`, `--host --mission=z1_m2 --ridetest --autoquit=100`, `test_pump_pose.gd`, `--host --mission=z1_m1 --batterytest --autoquit=40`, `--tapetest`, `--geodetest`, `test_loot_rarity.gd`, `--resulttest` |
 | **UI, tłumaczenia, sterowanie, komunikaty, okno** (`pause_menu.gd`, `hud.gd`, `ui_theme.gd`, `ui.csv`, `actions.gd`, `messages.gd`, `interact*.gd`) | `godot --headless --path prototype --import`, `--uifittest`, `--host --mission=z1_m2 --actionbartest --autoquit=90`, `test_input_bindings.gd`, `test_equipped_ui.gd`, `test_interact.gd`, `test_messages.gd`, `test_note_contrast.gd`, `test_brightness.gd`, `test_fps.gd`, `test_window_fit.gd`, `test_characters.gd` |
 | **Audio, muzyka, pogoda, głos, zamykanie** (`audio*.gd`, `music*.gd`, `weather*.gd`, `voice.gd`, `sound_grid.gd`) | `test_sound_grid.gd`, `test_audio_loops.gd`, `test_weather_clock.gd`, `test_weather_sound.gd`, `test_music.gd`, `test_voice.gd`, `test_shutdown.gd` (plus `python prototype/tools/test_audio_dsp.py` i `audio_audit.py` po zmianie generatorów) |
@@ -42,12 +42,10 @@ W logu nie może być `SCRIPT ERROR`, `Parse Error`, `ERROR:` ani `Leaked instan
 3. Jeśli testujesz pod xvfb / bez GPU, dodaj `--rendering-driver opengl3`.
 4. **Po zakończeniu usuń `prototype/override.cfg`** — nie jest w `.gitignore` i nie wolno go commitować!
 
-## 3. Raport FUN i reguła Gate 0
+## 3. Raport FUN i Gate 0
 
-Dopóki `GDD.md` §23.3 nie ma wpisów z min. 5 zewnętrznych playtestów (`GATE0_PLAN.md` R0):
-- **Wolno:** naprawiać błędy, stroić rdzeń (Uwaga, Stalker, broń, baterie, mapy kampanii), poprawiać wydajność, przygotowywać playtest/demo, porządkować repozytorium.
-- **Nie wolno** (bez jawnego zawieszenia reguły przez użytkownika lub wpisu w §23.3): dodawać nowych stanowisk, broni, modeli, wrogów, map, trybów ani warstw warsztatu i przebudowywać kart stanowisk.
-- Postęp mierz z `prototype/`:
+- Zamrożenie zawartości (`GATE0_PLAN.md` R0) jest **wyłączone od 2026-12-22**: do playtestów w styczniu 2027 trwa pełny refaktoring do jakości AAA. Nowe i przebudowane modele, wrogowie, mapy i stanowiska nie wymagają wyjątku ani wpisu w `GDD.md` §23.3.
+- Postęp do playtestu mierz z `prototype/`:
   ```bash
   python tools/fun_report.py --gate0 --by-map
   ```

@@ -1,17 +1,18 @@
 extends CanvasLayer
 ## Strzelnica FPP — obraz (RANGE_FPS_PLAN.md, etap 0). Własny świat 3D w SubViewport na cały ekran, pod HUD-em: betonowy tunel 30 m z ławą
 ## i przegrodami stanowisk, przesłony pod stropem, kulochwyt (skośna blacha nad wałem piasku), pięć stalowych blach na słupkach, lampy
-## i tablica z czasem przebiegu. Broń w rękach to model z gry (gun_model.gd — części i nacięcia gracza) z prostymi rękawicami i rękawami.
+## i tablica z czasem przebiegu — wszystko z modeli (range_dress.gd). Broń w rękach to model z gry (gun_model.gd — części i nacięcia gracza)
+## z prostymi rękawicami i rękawami.
 ## Na czas strzelnicy widok kryjówki (view3d.gd) jest schowany i nie renderuje się. Geometria zgadza się z range_sim.gd (te same stałe).
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
-const Level3D := preload("res://scripts/level3d.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Actions := preload("res://scripts/actions.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 const FpArms := preload("res://scripts/range3d/fp_arms.gd")
 const FpRig := preload("res://scripts/range3d/fp_rig.gd")
 const RangeFx := preload("res://scripts/range3d/range_fx.gd")
@@ -20,13 +21,14 @@ const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
 const RangeOthers := preload("res://scripts/range3d/range_others.gd")
 const RangeOptic := preload("res://scripts/range3d/range_optic.gd")
+const RangeDress := preload("res://scripts/range3d/range_dress.gd")
+const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const OPTIC_IN := Vector2(0.8, 0.97)          ## postęp przyrządów, w którym model broni z optyką gaśnie, a nakładka optyki wchodzi (range_optic.gd)
 const GUN_BASIS := Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0))   ## układ broni (x lufa, y góra, z prawo) → kamera (−z w przód)
 
 const RANGE_EXPOSURE := 1.3                   ## ekspozycja tunelu przy jasności 0 EV (AgX)
 const VM_FOV := 58.0                          ## ° — kąt kamery rąk i broni (węższy: bez rozciągania na brzegach, jak w grach FPP)
 const LAYER_VM := 2                           ## warstwa rąk i broni: rysuje je tylko kamera rąk, zawsze nad tunelem (bez wchodzenia w ławę)
-const TEX := "res://art/world3d/"
 const HIP := Vector3(0.15, -0.2, -0.3)        ## m — chwyt broni w układzie kamery (od biodra, broń poniżej i z prawej)
 const HIP_PISTOL := Vector3(0.12, -0.15, -0.42)  ## m — pistolet od biodra: niżej, bliżej środka i dalej niż karabin (ręce wyciągnięte przed siebie)
 const HIP_YAW := 1.5                         ## ° — broń przy biodrze lekko zwrócona do środka kadru
@@ -55,7 +57,6 @@ const SWAY_MAX := 0.07                        ## rad — najwięcej kołysania
 const SWAY_RATE := 11.0                       ## 1/s — powrót kołysania
 const REC_K := 320.0                          ## sprężyna odrzutu (sztywność, 1/s²)
 const REC_C := 30.0                           ## … tłumienie (1/s)
-const SPRING_DT := 1.0 / 60.0                 ## s — najdłuższy krok sprężyn odrzutu i kamery; przy długiej klatce liczone w kilku krokach (jednym wylatywały z kadru)
 ## Przeładowanie i zacięcie bez rąk (ARMS_RIG = false): broń podchodzi przed oczy i odwraca się pracującą częścią do gracza — „feed”:
 ## gniazdo magazynka, okno ładowania, łamana lufa; „bolt”: zamek na prawej ścianie komory (z pustego magazynka i przy zacięciu).
 ## [punkt broni w środku uwagi (m; Vector3.INF — ze środka magazynka / zamka modelu), jego miejsce przed kamerą (m), obrót (°): lufa w górę,
@@ -80,12 +81,26 @@ const FILL_E := [0.8, 0.75]                   ## broń podchodzi wtedy do kamery
 const FILL_SPEC := [0.5, 0.18]                ## … i odblask (jasna stal komory z bliska wypalała się do bieli)
 const FLASH_S := 0.05                         ## s — światło błysku po strzale
 const EJECT_PUMP := 0.38                      ## s — pompka: łuska wylatuje dopiero przy przeładowaniu czółenkiem
+const REC_DT := 1.0 / 120.0                   ## s — najdłuższy krok sprężyn odrzutu i kamery
 const REC_IMPULSE := Vector3(0.6, 1.0, 0.25)  ## prędkość po strzale: cofnięcie (m/s), uniesienie (rad/s), skręt (± rad/s); × WEAPON_POSE body / climb
 const ARMS_RIG := false                       ## ręce FPP z zasobu (fp_rig.gd, chwyty z fp_grip.py) — wyłączone: animacje dłoni za słabej jakości,
                                               ## wrócą z lepszymi narzędziami (RANGE_FPS_PLAN.md §8); broń jest w kadrze sama
 const ARMS_FALLBACK := false                 ## ręce dla broni bez ułożonego chwytu (fp_arms.gd, walce) — rozjeżdżały się (SPREAD-12: rękaw
                                               ## przez pół kadru, P-83: bez rąk); do czasu klipów z fp_grip.py taka broń jest sama w kadrze
 const HOLES_MAX := 90
+const PLATE_MARKS := 12                       ## śladów na blasze (z farbą sprzed lat); najstarszy ustępuje nowemu
+const PLATE_OLD := 5
+const BOARD_SIZE := Vector2(1.8, 1.15)        ## m: pole tekstu tablicy ćwiczeń (`range_kit.py: board_drill`)
+# Kulochwyt (z, y w m): skośna blacha górą do strzelca i wał piasku przed jej stopą. Do 1.7.948 blacha odchylała się od strzelca i zasłaniała wał.
+const TRAP_TOP := Vector2(-29.3, 3.2)
+const TRAP_FOOT := Vector2(-31.0, 0.5)
+const BERM_TOP := Vector2(-30.75, 1.05)
+const BERM_TOE := Vector2(-28.7, -0.05)
+const TRAP_DEPTH := 1.2                       ## m: o tyle tunel sięga za linię końca toru (RangeSim.LANE_L)
+const LAMP := 1.25                            ## energia reflektora pod oprawą (× moc lampy)
+const BOUNCE := 1.35                          ## energia światła rozproszonego pod lampą (× moc lampy): świetlówka świeci na boki, nie tylko w dół
+const BOUNCE_Y := 1.9                         ## m: wysokość światła rozproszonego — oświetla strop i górę ścian
+const LAMP_COL := Color(1.0, 0.965, 0.91)     ## ok. 4800 K: świetlówka, nie żarówka
 const SLEEVE := Color(0.1, 0.11, 0.08)
 const GLOVE := Color(0.05, 0.045, 0.04)
 
@@ -124,8 +139,8 @@ var _sway := Vector2.ZERO                     ## rad — kołysanie (odchylenie,
 var _last_look := Vector2.ZERO
 var _rec := Vector3.ZERO                      ## odrzut: cofnięcie (m), uniesienie (rad), skręt (rad)
 var _rec_v := Vector3.ZERO
-var _cam_kick := Vector2.ZERO                 ## czysto wizualny mikro-impuls kamery przy strzale (pitch, roll w rad — bez wpływu na celność `fp.shot_basis`)
-var _cam_kick_v := Vector2.ZERO
+var _cam_kick := Vector3.ZERO                 ## czysto wizualny mikro-impuls kamery przy strzale (pochylenie, —, przechył w rad — bez wpływu na celność `fp.shot_basis`)
+var _cam_kick_v := Vector3.ZERO
 var _pump_t := -1.0                           ## 0..1 cyklu czółenka pompki SRUT-8 po strzale
 var _twang_t := -1.0                          ## s od puszczenia gum CIĘGNO-6 (drżenie broni), < 0 — spokój
 var _mag_drop_seq := 0
@@ -149,7 +164,7 @@ var _voices: Array = []                       ## głosy 3D w tunelu (_play3d)
 var _voice_i := 0
 var _holes: Array = []
 var _hole_i := 0
-var _hole_mat: StandardMaterial3D
+var _plate_marks: Array = []                  ## ślady na każdej blasze (dekale pod zawiasem, padają razem z nią)
 var _dot: Control
 var _optic: RangeOptic                         ## obraz przez kolimator / noktowizor przy pełnym celowaniu
 var _hint: Label
@@ -197,6 +212,9 @@ func _ready() -> void:
 	vm_screen.stretch_mode = TextureRect.STRETCH_SCALE
 	vm_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vm_screen.texture = _vp_vm.get_texture()
+	var pm := CanvasItemMaterial.new()                          # barwa w przezroczystym widoku jest już pomnożona przez krycie; zwykłe mieszanie mnożyło
+	pm.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA  # ją drugi raz: ciemna obwódka wokół błysku wylotowego i krawędzi broni
+	vm_screen.material = pm
 	add_child(vm_screen)
 	_fit_viewport()
 	_world = Node3D.new()
@@ -305,10 +323,6 @@ func _ready() -> void:
 	_flash.light_energy = 0.0
 	_flash.layers = 1 | (1 << (LAYER_VM - 1))
 	_cam.add_child(_flash)
-	_hole_mat = StandardMaterial3D.new()
-	_hole_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_hole_mat.albedo_texture = _radial(Color(0.02, 0.02, 0.02, 0.95), Color(0.1, 0.09, 0.08, 0.0))
-	_hole_mat.roughness = 1.0
 	_optic = RangeOptic.new()
 	add_child(_optic)
 	_dot = Control.new()
@@ -430,18 +444,17 @@ func _process(delta: float) -> void:
 	_fit_viewport()
 	_cam.fov = Settings.fp_fov()                                  # kąt widzenia tunelu z ustawień (menu pauzy w trakcie strzelania); ręce mają stały VM_FOV
 	# wizualny impuls kamery po strzale (sprężyna tłumiona — nie zmienia `fp.shot_basis` ani celności)
-	var n := maxi(1, ceili(delta / SPRING_DT))
-	for i in n:
-		_cam_kick_v += (-260.0 * _cam_kick - 26.0 * _cam_kick_v) * delta / n
-		_cam_kick += _cam_kick_v * delta / n
-	var kick_b := Basis.from_euler(Vector3(_cam_kick.x, 0.0, _cam_kick.y), EULER_ORDER_YXZ)
+	var ks := recoil_step(_cam_kick, _cam_kick_v, delta, 260.0, 26.0)
+	_cam_kick = ks[0]
+	_cam_kick_v = ks[1]
+	var kick_b := Basis.from_euler(_cam_kick, EULER_ORDER_YXZ)
 	# otwarta szafa (ARMORY_CLARITY_PLAN.md D11): widok obraca się do szafy znad przegrody, szafa w wolnym pasie obok karty
 	_cam.transform = _locker.cam(Transform3D(fp.view_basis() * kick_b, fp.eye()), _cam.fov, float(_vp.size.x) / maxf(1.0, float(_vp.size.y)))
 	_cam_vm.global_transform = _cam.global_transform
 	var held := _sync_gun()
 	_pose_gun(delta)
 	var la: float = _locker.amount                               # przy otwartej karcie bez broni w rękach, celownika i paska strzelnicy
-	_vm_screen.modulate.a *= 1.0 - la if held else 0.0
+	_vm_fade(1.0 - la if held else 0.0)
 	_dot.modulate.a = 1.0 - la
 	_hint_t += delta
 	_hint.modulate.a = (1.0 - la) * hint_alpha(_hint_t)
@@ -465,6 +478,10 @@ func _process(delta: float) -> void:
 	_msg_t = maxf(0.0, _msg_t - delta)
 	_update_board()
 	_dot.queue_redraw()
+
+## Przygaszenie obrazu rąk i broni × `k`: barwa jest pomnożona przez krycie, więc gasną razem (sama alfa zostawiała świecącego ducha).
+func _vm_fade(k: float) -> void:
+	_vm_screen.modulate *= k
 
 ## Rozmiar renderu = piksele okna zajęte przez interfejs (640×360 × skala okna) × skala „Effects quality” jak w widoku misji
 ## (view3d._res_scale / _quality_3d_scale): LOW — viewport 50% rozciągany, MEDIUM — viewport okna i render 75% (tunel przez FSR 1,
@@ -629,13 +646,24 @@ func _apply_gun_wear(wear: float) -> void:
 		else:
 			sm.detail_enabled = false
 
+## Sprężyna odrzutu (albo kamery: `k`, `c`) po czasie `delta`: [wychylenie, prędkość]. Liczona krokami REC_DT — jeden krok na klatkę rozbiegał się do nieskończoności,
+## gdy klatka trwała dłużej niż ok. 60 ms (przycięcie w czasie serii), i broń znikała z kadru na stałe.
+static func recoil_step(rec: Vector3, vel: Vector3, delta: float, k := REC_K, c := REC_C) -> Array[Vector3]:
+	var left := minf(delta, 0.5)
+	while left > 0.0:
+		var dt := minf(left, REC_DT)
+		vel += (-k * rec - c * vel) * dt
+		rec += vel * dt
+		left -= dt
+	return [rec, vel]
+
 ## Położenie broni w kadrze: biodro albo przyrządy, odrzut, przeładowanie i usuwanie zacięcia (proste ruchy do szpica).
 func _pose_gun(delta: float) -> void:
 	if _gun == null:
 		for a in _arms:
 			(a as Node3D).visible = false
 		_optic.visible = false
-		_vm_screen.modulate.a = 1.0
+		_vm_screen.modulate = Color.WHITE
 		return
 	var wc = fp.player.weapons
 	_life += delta
@@ -647,10 +675,9 @@ func _pose_gun(delta: float) -> void:
 	var tgt := (-w * SWAY_LAG * k_ads).limit_length(SWAY_MAX)
 	_sway = _sway.lerp(tgt, 1.0 - exp(-SWAY_RATE * delta))
 	# odrzut: sprężyna z tłumieniem (cofnięcie, uniesienie, skręt)
-	var n := maxi(1, ceili(delta / SPRING_DT))
-	for i in n:
-		_rec_v += (-REC_K * _rec - REC_C * _rec_v) * delta / n
-		_rec += _rec_v * delta / n
+	var rs := recoil_step(_rec, _rec_v, delta)
+	_rec = rs[0]
+	_rec_v = rs[1]
 	var breath := sin(_life * 1.45) * (1.0 - 0.85 * float(fp.ads_t))
 	var grip: Vector3 = _info.get("grip", Vector3.ZERO)
 	var muzzle: Vector3 = _info.get("muzzle", Vector3(0.6, 0.1, 0.0))
@@ -669,7 +696,8 @@ func _pose_gun(delta: float) -> void:
 	var o := hip_o.lerp(ads_o, t)
 	var optic := String(_info.get("sight_optic", ""))
 	var ko := smoothstep(OPTIC_IN.x, OPTIC_IN.y, float(fp.ads_t)) if optic != "" else 0.0
-	_vm_screen.modulate.a = 1.0 - ko                              # zamknięta tuba z bliska zasłoniłaby cel: obraz przez optykę zamiast modelu
+	_vm_screen.modulate = Color.WHITE
+	_vm_fade(1.0 - ko)                              # zamknięta tuba z bliska zasłoniłaby cel: obraz przez optykę zamiast modelu
 	_optic.show_optic(optic, ko)
 	var rot := Basis(Vector3.UP, deg_to_rad(HIP_YAW) * (1.0 - t))
 	var dip := 0.0
@@ -858,7 +886,7 @@ func on_shot(d: WeaponDef, hits: Array) -> void:
 	_rec_v += Vector3(REC_IMPULSE.x * kb, REC_IMPULSE.y * float(wp.get("climb", 1.0)) * (0.5 if fp.braced() else 1.0), randf_range(-REC_IMPULSE.z, REC_IMPULSE.z))
 	# Wizualny impuls kamery (lekki w ADS, mocniejszy od biodra / ciężkiej broni — czysto kosmetyczny, bez zmiany `fp.shot_basis`)
 	var ck_s := lerpf(1.0, 0.65, float(fp.ads_t)) * (0.55 if fp.braced() else 1.0)
-	_cam_kick_v += Vector2(deg_to_rad(1.6) * float(wp.get("climb", 1.0)) * ck_s, deg_to_rad(randf_range(-0.9, 0.9)) * kb * ck_s)
+	_cam_kick_v += Vector3(deg_to_rad(1.6) * float(wp.get("climb", 1.0)) * ck_s, 0.0, deg_to_rad(randf_range(-0.9, 0.9)) * kb * ck_s)
 	if RangeFx.flashes(d):
 		_flash_t = FLASH_S
 		_flash_e = RangeFx.flash_energy(d)
@@ -888,9 +916,20 @@ func on_shot(d: WeaponDef, hits: Array) -> void:
 		if kind == "plate":
 			_burst(pos + n * 0.01, n, Color(1.0, 0.72, 0.3), 14, 3.5)
 			_play3d("plate_ring", 4, pos, 0.0, 0.05)
+			_plate_mark(int(h["index"]), pos)
 		else:
-			_hole(pos, n)
-			_burst(pos + n * 0.02, n, Color(0.5, 0.46, 0.4), 8, 1.4)
+			var on_sand := false
+			if kind == "backstop":
+				var tp := trap_point(_cam.global_position, pos)
+				pos = tp[0]
+				n = tp[1]
+				on_sand = tp[2]
+			if kind == "backstop" and not on_sand:              # stalowa blacha: iskry zamiast pyłu
+				_burst(pos + n * 0.01, n, Color(1.0, 0.72, 0.3), 8, 3.0)
+			else:
+				_fx.dust(pos + n * 0.02, n, Color(0.62, 0.52, 0.38) if on_sand else Color(0.56, 0.54, 0.5))
+			_hole(pos, n, ("dirt" if on_sand else "metal") if kind == "backstop" else ("wood" if kind == "bench" else "concrete"), pos - _cam.global_position,
+				ImpactMarks.caliber_scale(d.caliber, d.pellets))
 			_play3d("impact_hard", 3, pos, -12.0 if kind == "backstop" else -8.0, 0.08)
 
 ## Punkt z kamery rąk (VM_FOV) do kamery tunelu (FOV) tak, żeby na ekranie wypadł w tym samym miejscu: obie kamery stoją tak samo,
@@ -971,7 +1010,10 @@ func _update_board() -> void:
 	lines.append(tr("personal best %s") % ("%.2f s" % pb if pb >= 0.0 else "—"))
 	lines.append(tr("shots %d   hits %d") % [sim.shots, sim.hits])
 	lines.append_array(_targets.board_lines())                   # papier (grupa) i wózek (trafienia / próby)
-	_board.text = "\n".join(lines)
+	var s := "\n".join(lines)
+	if _board.text != s:
+		_board.text = s
+		RangeDress.fit(_board, BOARD_SIZE - Vector2(0.14, 0.12), 0.2)
 
 # ---------------------------------------------------------------- budowa sceny
 
@@ -981,7 +1023,7 @@ func _build_env() -> void:
 	env.background_color = Color(0.015, 0.015, 0.018)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.30, 0.29, 0.28)
-	env.ambient_light_energy = 0.3
+	env.ambient_light_energy = 0.75                             # jasne ściany oddają światło na każdy bok: bez tego tył przegród był czarny
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX                # AgX: jasne partie (podłoga pod lampą, rękawy) bez przepalenia do bieli
 	env.tonemap_exposure = RANGE_EXPOSURE * Settings.exposure_mult()    # jasność z ustawień (ekran kalibracji) także w tunelu
 	env.glow_enabled = true
@@ -1001,115 +1043,115 @@ func _build_env() -> void:
 	Settings.changed.connect(func() -> void: env.tonemap_exposure = RANGE_EXPOSURE * Settings.exposure_mult())
 
 func _build_tunnel() -> void:
-	var w := RangeSim.LANE_W
-	var h := RangeSim.LANE_H
-	var l := RangeSim.LANE_L
-	var back := 2.5                                              # m za linią ognia (ściana za plecami)
-	var concrete := _tex_mat("concrete", 0.5)
-	var wall := _tex_mat("wall", Level3D.BRICK_PER_M)
-	var metal := _tex_mat("metal", 0.7)
-	var plank := _tex_mat("plank", 0.9)
-	var mud := _tex_mat("mud", 0.45)
-	var run := l + back
-	_box(Vector3(w + 0.6, 0.3, run), Vector3(0, -0.15, -l + run * 0.5), concrete)                  # podłoga
-	_box(Vector3(w + 0.6, 0.3, run), Vector3(0, h + 0.15, -l + run * 0.5), concrete)               # strop
-	for s in [-1.0, 1.0]:
-		_box(Vector3(0.3, h, run), Vector3(s * (w * 0.5 + 0.15), h * 0.5, -l + run * 0.5), wall)      # ściany
-	_box(Vector3(w, h, 0.3), Vector3(0, h * 0.5, back + 0.15), wall)                               # za plecami
-	_box(Vector3(w, h, 0.3), Vector3(0, h * 0.5, -l - 0.9), concrete)                              # za kulochwytem
-	# kulochwyt: wał piasku i skośna blacha nad nim
-	var berm := _box(Vector3(w, 1.0, 1.6), Vector3(0, 0.25, -l - 0.1), mud)
-	berm.rotation.x = deg_to_rad(-28.0)
-	var plate := _box(Vector3(w, h * 1.25, 0.04), Vector3(0, h * 0.55, -l - 0.2), metal)
-	plate.rotation.x = deg_to_rad(-35.0)
-	# przesłony pod stropem (betonowe belki — nie widać z linii ognia stropu nad kulochwytem)
-	for z in [-5.0, -11.0, -17.0, -23.0]:
-		_box(Vector3(w, 0.55, 0.25), Vector3(0, h - 0.27, z), concrete)
-	# ława stanowiska i przegrody między stanowiskami
-	_box(Vector3(w, 0.06, -RangeSim.BENCH_Z), Vector3(0, RangeSim.BENCH_H - 0.03, RangeSim.BENCH_Z * 0.5), plank)
-	_box(Vector3(w, RangeSim.BENCH_H - 0.06, 0.04), Vector3(0, (RangeSim.BENCH_H - 0.06) * 0.5, RangeSim.BENCH_Z + 0.04), plank)
-	var dz := RangeSim.DIVIDER_Z
-	var dy := RangeSim.DIVIDER_Y
-	for x in RangeSim.DIVIDERS:
-		_box(Vector3(0.05, dy.y - dy.x, dz.y - dz.x), Vector3(x, (dy.x + dy.y) * 0.5, (dz.x + dz.y) * 0.5), plank)
-	# żółta linia ognia na podłodze
-	var line := _box(Vector3(w, 0.005, 0.08), Vector3(0, 0.003, RangeSim.BENCH_Z - 0.06), _flat(Color(0.75, 0.6, 0.1), 0.7))
-	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	RangeDress.shell(self, _world, RangeSim.LANE_L + TRAP_DEPTH)      # posadzka, strop i ściany sięgają za kulochwyt
+	RangeDress.fittings(_world)
+	RangeDress.backstop(_world, TRAP_TOP, TRAP_FOOT, BERM_TOE)
+	RangeDress.old_marks(_world, _on_slope.bind(TRAP_TOP, TRAP_FOOT))
+
+## Punkt lica skosu: `x` w poprzek toru, `u` od stopy (0) do góry (1). Zwraca [punkt, normalna].
+static func _on_slope(x: float, u: float, top: Vector2, foot: Vector2) -> Array:
+	var q := foot.lerp(top, u)
+	var n := slope_normal(top, foot)
+	return [Vector3(x, q.y, q.x), Vector3(0.0, n.y, n.x)]
+
+## Normalna lica skosu (z, y) — w stronę strzelca.
+static func slope_normal(top: Vector2, foot: Vector2) -> Vector2:
+	var d := (top - foot).normalized()
+	return Vector2(d.y, -d.x)
+
+## Punkt i normalna na widocznym kulochwycie dla trafienia `pos` w płaszczyznę końca toru (range_sim.gd, z = −LANE_L): dalej po torze kuli
+## z `eye` — na blachę albo piasek, co bliżej. Bez tego ślad wisiał w powietrzu przed skośną blachą. Zwraca [punkt, normalna, piasek?].
+static func trap_point(eye: Vector3, pos: Vector3) -> Array:
+	var dir := (pos - eye).normalized()
+	var best := INF
+	var out := [pos, Vector3(0.0, 0.0, 1.0), false]
+	for s: Array in [[TRAP_TOP, TRAP_FOOT, false], [BERM_TOP, BERM_TOE, true]]:
+		var n2 := slope_normal(s[0], s[1])
+		var n := Vector3(0.0, n2.y, n2.x)
+		var foot: Vector2 = s[1]
+		var denom := dir.dot(n)
+		if denom > -0.001:
+			continue
+		var t := (Vector3(0.0, foot.y, foot.x) - eye).dot(n) / denom
+		var hit := eye + dir * t
+		if t > 0.0 and t < best and hit.y >= minf(foot.y, (s[0] as Vector2).y) - 0.001 and hit.y <= maxf(foot.y, (s[0] as Vector2).y) + 0.001:
+			best = t
+			out = [hit, n, s[2]]
+	return out
 
 func _build_lights() -> void:
 	# lampy pod stropem nad torem i jedna nad stanowiskami; cienie tylko w trzech (koszt)
-	var spots := [[1.5, 0.3, false], [-3.0, 1.0, false], [-9.0, 1.0, true], [-14.0, 1.2, true], [-20.0, 1.1, true], [-26.0, 0.7, false]]
+	var spots := [[1.5, 0.6, false], [-3.0, 1.0, false], [-9.0, 1.0, true], [-14.0, 1.2, true], [-20.0, 1.1, true], [-26.0, 1.4, false]]
 	for s in spots:
 		var z := float(s[0])
 		var sl := SpotLight3D.new()
 		sl.position = Vector3(0.0, RangeSim.LANE_H - 0.12, z)
 		sl.rotation.x = deg_to_rad(-90.0 if z > 0.0 else -72.0)
-		sl.spot_angle = 62.0
+		sl.spot_angle = 70.0
 		sl.spot_range = 12.0
 		sl.spot_attenuation = 0.8
-		sl.light_energy = 2.6 * float(s[1])
-		sl.light_color = Color(1.0, 0.93, 0.82)                      # ok. 3800 K (świetlówka w osłonie), nie pomarańcz
+		sl.light_energy = LAMP * float(s[1])
+		sl.light_color = LAMP_COL
 		sl.shadow_enabled = bool(s[2])
 		sl.layers = 1 | (1 << (LAYER_VM - 1))                       # światło widzą obie kamery (tunel i ręce)
 		_world.add_child(sl)
-		var lamp := _box(Vector3(0.5, 0.06, 0.18), Vector3(0.0, RangeSim.LANE_H - 0.05, z), _glow(Color(1.0, 0.95, 0.86), 2.5))
-		lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		RangeDress.put(_world, "lamp", RangeDress.at(Vector3(0.0, RangeSim.LANE_H, z)), false)      # reflektor stoi w oprawie, więc bez cienia
+		# światło odbite od podłogi i ścian: stożek lampy sięga na ścianach tylko do 1,5 m, więc strop i górna połowa tunelu były czarne
+		var bounce := OmniLight3D.new()
+		bounce.position = Vector3(0.0, BOUNCE_Y, z)
+		bounce.omni_range = 7.0
+		bounce.omni_attenuation = 1.2
+		bounce.light_energy = BOUNCE * float(s[1])
+		bounce.light_color = LAMP_COL
+		bounce.light_specular = 0.0
+		bounce.layers = 1 | (1 << (LAYER_VM - 1))
+		_world.add_child(bounce)
 
 func _build_plates() -> void:
-	var steel := _flat(Color(0.82, 0.8, 0.74), 0.45, 0.6)
-	var post := _tex_mat("metal", 1.5)
+	var r := RandomNumberGenerator.new()
+	r.seed = 87
 	for i in fp.sim.plates.size():
 		var c: Vector3 = fp.sim.plates[i]["pos"]
-		_box(Vector3(0.42, 0.07, 0.32), Vector3(c.x, 0.035, c.z), post)
-		var hinge_y := c.y - RangeSim.PLATE_R - 0.03
-		var pole := MeshInstance3D.new()
-		var cy := CylinderMesh.new()
-		cy.top_radius = 0.022
-		cy.bottom_radius = 0.026
-		cy.height = hinge_y - 0.07
-		pole.mesh = cy
-		pole.material_override = post
-		pole.position = Vector3(c.x, 0.07 + cy.height * 0.5, c.z)
-		_world.add_child(pole)
+		RangeDress.put(_world, "stand", RangeDress.at(Vector3(c.x, 0.0, c.z)))
 		var pivot := Node3D.new()
-		pivot.position = Vector3(c.x, hinge_y, c.z)
+		pivot.position = Vector3(c.x, c.y - RangeSim.PLATE_R - 0.03, c.z)
 		_world.add_child(pivot)
-		var disc := MeshInstance3D.new()
-		var dm := CylinderMesh.new()
-		dm.top_radius = RangeSim.PLATE_R
-		dm.bottom_radius = RangeSim.PLATE_R
-		dm.height = 0.012
-		dm.radial_segments = 32
-		disc.mesh = dm
-		var face := steel.duplicate() as StandardMaterial3D        # własny materiał tarczy: żar od promienia i płomienia (range_special.gd)
-		_plate_mats.append(face)
-		disc.material_override = face
-		disc.rotation.x = PI * 0.5
-		disc.position = Vector3(0.0, RangeSim.PLATE_R + 0.03, 0.0)
-		pivot.add_child(disc)
-		var neck := _box(Vector3(0.05, 0.06, 0.012), Vector3(0.0, 0.03, 0.0), steel, pivot)
-		neck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var disc := RangeDress.put(pivot, "plate", Transform3D.IDENTITY)
+		_plate_mats.append(RangeDress.own(disc, "face"))            # własny materiał tarczy: żar od promienia i płomienia (range_special.gd)
 		_pivots.append(pivot)
 		_falls.append(0.0)
-		var lbl := Label3D.new()
-		lbl.text = "%d m" % int(round(-c.z))
-		lbl.font_size = 48
-		lbl.pixel_size = 0.004
-		lbl.modulate = Color(0.95, 0.85, 0.3)
-		lbl.outline_size = 8
-		lbl.position = Vector3(c.x, 0.2, c.z + 0.17)
-		_world.add_child(lbl)
+		_plate_marks.append([])
+		for k in PLATE_OLD:
+			var a := r.randf() * TAU
+			var q := RangeSim.PLATE_R * 0.82 * sqrt(r.randf())
+			_plate_mark(i, c + Vector3(cos(a) * q, sin(a) * q, 0.0))
+		var lbl := RangeDress.text(_world, "%d m" % int(round(-c.z)), Vector3(c.x, 0.156, c.z + 0.1695), 0.125, Color(0.05, 0.045, 0.035), UiTheme.heading_font())
+		lbl.rotation.x = deg_to_rad(-14.0)                           # tabliczka na podstawie jest pochylona (`range_kit.py: stand`)
 
-func _build_board() -> void:
-	var panel := _box(Vector3(1.8, 1.15, 0.05), Vector3(0.0, RangeSim.LANE_H - 0.62, -4.2), _flat(Color(0.05, 0.05, 0.045), 0.9))   # ćwiczenie, wynik, rekord osobisty, strzały, wózek (papier: range_targets — tablica porównania)
-	panel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+## Ślad na blasze `i` w punkcie `pos` (świat): dekal pod zawiasem, więc pada razem z nią.
+func _plate_mark(i: int, pos: Vector3) -> void:
+	var list: Array = _plate_marks[i]
+	var pivot := _pivots[i] as Node3D
+	var c: Vector3 = fp.sim.plates[i]["pos"]
+	var q := pos - c + Vector3(0.0, RangeSim.PLATE_R + 0.03, 0.006)        # punkt na stojącej blasze, nawet gdy właśnie pada
+	var size := ImpactMarks.hole_size("metal", randf_range(0.55, 0.75))
+	if list.size() < PLATE_MARKS:
+		list.append(RangeDress.mark(pivot, q, Vector3.BACK, "metal", size, randi() % 3, Vector3.ZERO, randf() * TAU, 0.02))
+	else:
+		var d: Decal = list.pop_front()
+		RangeDress.set_mark(d, q, Vector3.BACK, "metal", size, randi() % 3, Vector3.ZERO, randf() * TAU, 0.02)
+		list.append(d)
+
+func _build_board() -> void:                                      # ćwiczenie, wynik, rekord osobisty, strzały, wózek (papier: range_targets — tablica porównania)
+	var c := Vector3(0.0, RangeSim.LANE_H - 0.62, -4.2)
+	RangeDress.put(_world, "board_drill", RangeDress.at(c))
 	_board = Label3D.new()
-	_board.font_size = 58
-	_board.pixel_size = 0.0035
+	_board.font = load(UiTheme.FONT_BODY_BOLD)
+	_board.font_size = 72
 	_board.modulate = Color(0.95, 0.75, 0.3)
 	_board.outline_size = 0
 	_board.line_spacing = -6.0
-	_board.position = Vector3(0.0, RangeSim.LANE_H - 0.62, -4.17)
+	_board.position = c + Vector3(0.0, 0.0, 0.004)
 	_world.add_child(_board)
 
 # ---------------------------------------------------------------- pomocnicze
@@ -1123,20 +1165,6 @@ func _box(size: Vector3, pos: Vector3, mat: Material, parent: Node = null) -> Me
 	mi.position = pos
 	(parent if parent != null else _world).add_child(mi)
 	return mi
-
-func _tex_mat(name: String, scale: float) -> Material:
-	var m := ORMMaterial3D.new()
-	if ResourceLoader.exists(TEX + name + "_albedo.png"):
-		m.albedo_texture = load(TEX + name + "_albedo.png")
-	if ResourceLoader.exists(TEX + name + "_normal.png"):
-		m.normal_enabled = true
-		m.normal_texture = load(TEX + name + "_normal.png")
-	if ResourceLoader.exists(TEX + name + "_orm.png"):
-		m.orm_texture = load(TEX + name + "_orm.png")
-	m.uv1_triplanar = true
-	m.uv1_world_triplanar = true
-	m.uv1_scale = Vector3.ONE * scale
-	return m
 
 func _flat(c: Color, rough: float, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -1165,27 +1193,16 @@ func _radial(inner: Color, outer: Color) -> GradientTexture2D:
 	t.height = 64
 	return t
 
-## Przestrzelina w betonie, piasku albo drewnie: ciemna plamka na powierzchni (pierścień HOLES_MAX ostatnich).
-func _hole(pos: Vector3, n: Vector3) -> void:
-	var mi: MeshInstance3D
+## Ślad po kuli na betonie, piasku, stali albo drewnie: dekal z misji (`ImpactMarks`), HOLES_MAX ostatnich. `dir` — kierunek lotu.
+func _hole(pos: Vector3, n: Vector3, kind := "concrete", dir := Vector3.ZERO, scale := 1.0) -> void:
+	var size := ImpactMarks.hole_size(kind, scale) * randf_range(0.7, 0.9)      # z metra ślad w skali misji (1,5 × prawdziwego odprysku) jest za duży
 	if _holes.size() < HOLES_MAX:
-		mi = MeshInstance3D.new()
-		var q := QuadMesh.new()
-		q.size = Vector2(0.035, 0.035)
-		mi.mesh = q
-		mi.material_override = _hole_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_world.add_child(mi)
-		_holes.append(mi)
+		_holes.append(RangeDress.mark(_world, pos, n, kind, size, randi() % 3, dir, randf() * TAU))
 	else:
-		mi = _holes[_hole_i]
+		RangeDress.set_mark(_holes[_hole_i], pos, n, kind, size, randi() % 3, dir, randf() * TAU)
 		_hole_i = (_hole_i + 1) % HOLES_MAX
-	var z := n.normalized()
-	var up := Vector3.UP if absf(z.dot(Vector3.UP)) < 0.95 else Vector3.FORWARD
-	var xa := up.cross(z).normalized()
-	mi.transform = Transform3D(Basis(xa, z.cross(xa), z), pos + z * 0.004)
 
-## Iskry z blachy albo pył z betonu: jednorazowy wybuch cząstek 3D.
+## Iskry z blachy: jednorazowy wybuch świecących cząstek (pył: `range_fx.gd: dust`).
 func _burst(pos: Vector3, n: Vector3, col: Color, amount: int, speed: float) -> void:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
@@ -1206,12 +1223,10 @@ func _burst(pos: Vector3, n: Vector3, col: Color, amount: int, speed: float) -> 
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.vertex_color_use_as_albedo = true
-	m.albedo_color = col
-	if col.r > 0.8:
-		m.emission_enabled = true
-		m.emission = col
-		m.emission_energy_multiplier = 3.0
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.albedo_texture = RangeFx.soft_dot()                         # okrągłe, nie kwadraty
+	m.albedo_color = Color(col.r * 3.0, col.g * 3.0, col.b * 3.0, 1.0)
 	p.material_override = m
 	p.position = pos
 	_world.add_child(p)

@@ -1,10 +1,11 @@
 extends RefCounted
 ## Skała na powierzchni z modeli (wyjątek R0 w `GDD.md` §23.3): ostaniec i przyczółki zerwanego mostu w 1.1 (`step3d.gd`, rodzaj „tor”) oraz
-## zbocza wychodni z jaskinią (`cave3d.gd`). Bryły i tekstury generuje `tools/rockskin/` (`rock_gen.py --kind crag`), układ bloków, półek
-## i kotwic trzyma `crag_layout.py`; `tools/test_crag.gd` porównuje je z mapą i z `Step3D`.
+## zbocza wychodni z jaskinią (`cave3d.gd`), a od 1.7.961 także zawał w sztolni i luźne odłamki (`heap3d.gd`). Bryły i tekstury generuje
+## `tools/rockskin/` (`rock_gen.py --kind crag`), układ bloków, półek i kotwic trzyma `crag_layout.py`; `tools/test_crag.gd` porównuje je z mapą i z `Step3D`.
 ## Moduły jednego układu mają wspólny początek w jego kotwicy, więc stoją w jednym miejscu. Tylko widok: kolizja idzie z siatki mapy.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const T := Level3D.T
 
 const DIR := "res://art/world3d/crag/"
@@ -31,10 +32,12 @@ static func keys(set_name: String) -> Array:
 		_keys[set_name] = out
 	return _keys[set_name]
 
-## Zwalnia siatki i tekstury układów, których nie ma w danych mapy (`STEPS`: „model”, `CAVES`: „crag”): używa ich tylko 1.1, a bez tego
+## Zwalnia siatki i tekstury układów, których nie ma w danych mapy (`STEPS`: „model”, `CAVES`: „crag”) ani w `keep` (zawał): używa ich tylko 1.1, a bez tego
 ## ok. 60 MB tekstur zostawało w pamięci karty do końca gry. Węzły starego widoku trzymają swoje, aż znikną.
-static func trim(steps: Array, caves: Array) -> void:
+static func trim(steps: Array, caves: Array, keep: Array = []) -> void:
 	var used := {}
+	for s in keep:
+		used[String(s)] = true
 	for e: Dictionary in steps:
 		used[String(e.get("model", ""))] = true
 	for e: Dictionary in caves:
@@ -94,12 +97,14 @@ static func _material(key: String) -> ShaderMaterial:
 		if _shader == null:
 			_shader = Shader.new()
 			_shader.code = SHADER
+		var under := ["heap", "stones", "fall"].any(func(p: String) -> bool: return key.begins_with(p))      # spod ziemi (`Heap3D`, `Falls3D`)
 		var m := ShaderMaterial.new()
 		m.shader = _shader
 		m.set_shader_parameter("alb_tex", load(DIR + "cr_%s_albedo.jpg" % key))
 		m.set_shader_parameter("osn_tex", load(DIR + "cr_%s_osn.png" % key))
 		m.set_shader_parameter("orm_tex", load(DIR + "cr_%s_orm.jpg" % key))
-		m.set_shader_parameter("tone", TONE)
+		m.set_shader_parameter("tone", TONE if not under else Rockskin3D.TONE)
+		m.set_shader_parameter("wet_k", 0.0 if under else 1.0)
 		_mats[key] = m
 	return _mats[key]
 
@@ -113,12 +118,18 @@ uniform sampler2D osn_tex : filter_linear_mipmap_anisotropic, repeat_disable;   
 uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic, repeat_disable;   // R — AO, G — szorstkość, B — wilgoć (już w G i albedo)
 uniform vec3 tone = vec3(1.0);    // `Crag3D.TONE`
 uniform float ao_light = 0.25;    // jak `Rockskin3D.SHADER`
+uniform float wet_k = 1.0;        // 0 — pod ziemią (zawał, `Heap3D`): deszcz tu nie dochodzi
 global uniform float weather_wet; // mokry świat 0..1
+varying flat mat3 turn;           // obrót bryły razem z obrotem instancji: w `fragment` MODEL_MATRIX nie zna przekształceń `MultiMesh`
+
+void vertex() {
+	turn = mat3(MODEL_MATRIX);
+}
 
 void fragment() {
-	vec3 n = normalize(mat3(MODEL_MATRIX) * (texture(osn_tex, UV).rgb * 2.0 - 1.0));
+	vec3 n = normalize(turn * (texture(osn_tex, UV).rgb * 2.0 - 1.0));
 	vec3 o = texture(orm_tex, UV).rgb;
-	float wet = weather_wet * smoothstep(0.30, 0.65, o.r) * smoothstep(-0.55, 0.25, n.y);   // pod okapami i w szczelinach zostaje sucho
+	float wet = wet_k * weather_wet * smoothstep(0.30, 0.65, o.r) * smoothstep(-0.55, 0.25, n.y);   // pod okapami i w szczelinach zostaje sucho
 	ALBEDO = texture(alb_tex, UV).rgb * tone * (1.0 - 0.45 * wet);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 	ROUGHNESS = mix(o.g, 0.34, 0.75 * wet);

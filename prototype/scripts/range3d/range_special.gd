@@ -549,7 +549,7 @@ func _particle_quad(size: float, additive: bool) -> QuadMesh:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = view._fx._soft_dot()
+	m.albedo_texture = view._fx.soft_dot()
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	q.material = m
 	return q
