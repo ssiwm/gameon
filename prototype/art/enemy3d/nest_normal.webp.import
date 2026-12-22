@@ -3,28 +3,29 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://t5gt2dj35dhr"
-path="res://.godot/imported/nest_normal.webp-567edeeed034f9c238f296bc651e7128.ctex"
+path.s3tc="res://.godot/imported/nest_normal.webp-567edeeed034f9c238f296bc651e7128.s3tc.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc"],
+"vram_texture": true
 }
 generator_parameters={
-"md5": "66524611f1c9d71b2edb905174e10505"
+"md5": "36640013e8006daf23e8aaff5cab4be9"
 }
 
 [deps]
 
 source_file="res://art/enemy3d/nest_normal.webp"
-dest_files=["res://.godot/imported/nest_normal.webp-567edeeed034f9c238f296bc651e7128.ctex"]
+dest_files=["res://.godot/imported/nest_normal.webp-567edeeed034f9c238f296bc651e7128.s3tc.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
@@ -40,4 +41,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

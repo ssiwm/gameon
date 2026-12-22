@@ -231,6 +231,7 @@ zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagr
 | `zyla_sink` ×2, `zyla_travel_loop`, `zyla_emerge_warn` ×2, `zyla_emerge` ×2 | zanurzenie, pętla drążenia pod podłogą, pękanie podłogi, wynurzenie |
 | `zyla_hurt` ×3, `zyla_stun` ×2 | ból (najwyżej co 0,65 s, tylko trafienie w miękkie), oślepienie |
 | `zyla_phase2` ×2, `zyla_phase3` ×2, `zyla_death` ×2 | krzyki faz, śmierć |
+| `nest_pulse` ×3, `nest_hit` ×3, `nest_swell` ×2, `nest_burst` ×2 | gniazdo (od 1.7.971): serce w rytm poświaty (do 34 m), trafienie (bez płonięcia), napięcie 0,28 s przed pęknięciem, pęknięcie z sykiem kwasu |
 | `zyla_growl` ×2, `zyla_roar` ×2 | gniazdo, przebudzenie, ryk z dna; pomruk także na początku okna dłuższego niż dźwięk zapowiedzi |
 
 Zapowiedź kończy się z ciosem (`boss.gd: _warn_snd`, tempo 0,85–1,2): okno zależy od trudności i obrotu, a cisza przed ciosem albo dźwięk

@@ -43,6 +43,7 @@ jest stałe.
 | Kamera | `Camera2D` gracza, offset (0, −35), zoom 1,6 / 2,0 / 2,4 (baza 640×360), granice = mapa; pas `cam_lock` tylko w kryjówce | `player.gd`, `section_camera.gd` |
 | Punkt kontrolny | pozycje graczy w chwili zniszczenia ostatniego gniazda; restart: `reset_enemy()` u każdego wroga | `mission._save_checkpoint`, `main._restart_from_checkpoint` |
 | Model 3D | do 1.7.966 jeden statyczny GLB z deformacją w shaderze; od 1.7.967 własny szkielet: 51 kości, 11 macek, ręce, żuchwa i ogon (`tools/rig_vein.py`), ruch w `vein_motion.gd`, od 1.7.968 także choreografia ataków, a efekty walki w `vein_fx.gd`; od 1.7.969 mokre mięso i suchy pancerz (`tools/enemy_skin.py: paint_hide`), rany faz, puls i oczy w `vein_skin.gd` | `enemy3d.gd` SPEC „vein” (`rig`) |
+| Gniazda | od 1.7.971 materiał i barwy Żyły (`enemy_skin.py` `NEST`), puls modelu, poświaty i dźwięku na jednym zegarze (`NEST_RATE` = `nest.gd: PULSE_RATE`, uderzenie co 2,9 s); gniazdo w hali stoi 0,95 m przed śpiącą Żyłą, tylko w widoku (`view3d.gd: nest_z`); przed pęknięciem 0,28 s nabrzmiewa z własnym dźwiękiem i napisem, potem kwas |
 | Wzorce do użycia | Pijawka: ruch pod powierzchnią, zapowiedź, wynurzenie, chwyt z progiem obrażeń drużyny (`GRAB_FRAC`), kwas w grupie „acid” | `leech.gd`, `acid_spit.gd` |
 | Skok gracza | 42 px (v 275, g 900) — pomosty co 2 kafle; bieg 95 px/s; Stalker 88 px/s (wspina się 60) | `player.gd`, `stalker.gd` |
 

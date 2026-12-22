@@ -57,8 +57,8 @@ MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.
 ## …i z `enemy_skin.HIDE`: mediana chropowatości pod wodą (B > 0,3) i na sucho, udział obu w obrazie, nachylenie normalnych (°; źródło 1,0)
 HIDE_OK = {"vein": {"rough": (0.24, 0.34), "share": (0.65, 0.88), "chitin": (0.55, 0.72), "dry": (0.10, 0.30), "tilt": (5.0, 12.0)}}
 ## …i z `enemy_skin.NEST`: to samo dla gniazda (źródło 9,2°) oraz stosunek zieleni do czerwieni porów (liniowo; żółte lampki z Meshy: 0,40)
-NEST_OK = {"nest": {"rough": (0.24, 0.34), "share": (0.50, 0.75), "chitin": (0.55, 0.72), "dry": (0.22, 0.42), "tilt": (11.0, 20.0), "pore": (0.08, 0.25)}}
-GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła)
+NEST_OK = {"nest": {"rough": (0.24, 0.34), "share": (0.50, 0.75), "chitin": (0.55, 0.72), "dry": (0.22, 0.42), "tilt": (9.6, 16.0), "pore": (0.08, 0.25)}}
+GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła, gniazdo)
 
 
 # ---------------------------------------------------------------- GLB
@@ -357,7 +357,9 @@ def _nest(kind, doc, bin_data, orm):
     for name, m in masks.items():
         sel = covered & (m > 0.8)
         print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f, woda %.2f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel])), float(np.median(wet[sel]))))
-    return orm, *(np.stack([_fill(v[:, :, i].astype(np.float32), covered) for i in range(3)], 2) for v in (normal, alb))
+    normal, alb = (np.stack([_fill(v[:, :, i].astype(np.float32), covered) for i in range(3)], 2) for v in (normal, alb))
+    # Normalne w parzystych krokach 8 bitów (najwyżej 0,5° różnicy): bezstratny WebP mniejszy o 0,6 MB, model mieści się w GLB_MAX
+    return orm, np.round(np.clip(normal, 0.0, 1.0) * 127.5) * 2.0 / 255.0, alb
 
 
 def _tilt(px):
@@ -555,7 +557,7 @@ def check():
                 if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
-    for kind in ("wolek", "vein"):
+    for kind in ("wolek", "vein", "nest"):
         path = os.path.join(OUT, kind + ".glb")
         doc, bin_data = read_glb(path)
         size = os.path.getsize(path)

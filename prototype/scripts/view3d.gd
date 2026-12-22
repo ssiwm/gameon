@@ -1991,8 +1991,8 @@ const NEST_FRONT_Z := 1.25                 ## m: gniazdo w hali stoi 16 px od ś
 const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jeszcze jej ciało
 
 ## Głębokość gniazda, liczona raz: Żyła przenosi się dopiero po zniszczeniu wszystkich, a kikut nie może przeskoczyć. Tylko widok.
-func _nest_z(src: Node2D) -> float:
-	for b in get_tree().get_nodes_in_group("boss"):
+static func nest_z(src: Node2D, bosses: Array) -> float:
+	for b in bosses:
 		var d: Vector2 = (b as Node2D).global_position - src.global_position
 		if absf(d.x) < NEST_BOSS_PX and absf(d.y) < 24.0:
 			return NEST_FRONT_Z
@@ -2222,7 +2222,7 @@ func _sync_enemies(delta: float) -> void:
 				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
 		elif String(info["kind"]) == "nest":
 			if not st.has("cz"):
-				st["cz"] = _nest_z(src)
+				st["cz"] = nest_z(src, get_tree().get_nodes_in_group("boss"))
 			if float(st["cz"]) > ENEMY_Z:
 				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
 		else:

@@ -690,8 +690,13 @@ const DEFORM_FRAG := {
 	}
 	EMISSION += acid_col * acid * 1.4 * a_seam * (1.0 - pore);
 	if (!FRONT_FACING) {                                  // wnętrze rozerwanego gniazda: mokre, ciemne, kwas na ściankach
-		ALBEDO *= vec3(0.35, 0.17, 0.13);
-		EMISSION = acid_col * acid * (0.03 + 0.15 * a_seam);
+		ALBEDO *= vec3(0.60, 0.24, 0.17);
+		// kilka cienkich strużek kwasu różnej długości; w mroku ekspozycja gry podbija już emisję 0,03, a równa poświata robiła zielony papier
+		float way = (atan(vb.y, vb.x) * 23.0 + 1.6 * sin(vb.z * 24.0 + vb.x * 11.0) + 0.5 * sin(vb.z * 61.0)) / 6.2831853;
+		float len = fract(sin(floor(way) * 78.233) * 43758.5453);
+		float trick = smoothstep(0.17, 0.03, abs(fract(way) - 0.5)) * step(0.45, len) * (1.0 - smoothstep(0.0, 0.05, vb.z - stump - 0.34 * (len - 0.45)));
+		float low = 1.0 - smoothstep(stump - 0.12, stump + 0.10, vb.z);
+		EMISSION = acid_col * acid * (0.035 * trick + 0.010 * low * low + 0.004 * a_seam);
 	}
 """,
 }
@@ -705,6 +710,10 @@ const NEST_LIFE := """
 		ALBEDO *= mix(vec3(1.0), vec3(1.35, 0.80, 0.80), b);
 		ROUGHNESS = max(ROUGHNESS - 0.05 * b, 0.1);
 		v_coat *= 1.0 - char_amt;                          // zwęglone nie jest mokre
+		if (!FRONT_FACING) {                               // od środka to rozdarte mięso, nie gładka tafla
+			v_coat *= 0.12;
+			ROUGHNESS = 0.55;
+		}
 	}
 """
 

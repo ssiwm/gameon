@@ -45,6 +45,13 @@ var _spr: Array = []
 const CHAR_TIME := 3.0         ## s płonięcia do pełnego zwęglenia
 var _fire_left := 0.0
 var _charred := 0.0
+## Dźwięki gniazda (raport Zyla-AAA, Etap 7): puls gra w chwili, gdy fala tętna rusza od podstawy modelu (enemy3d.gd NEST_LIFE, ten sam zegar).
+## Tylko słuch i widok — hałas w świecie (NoiseMgr) robi dopiero zniszczenie.
+const PULSE_RATE := 2.2        ## rad/s = enemy3d.gd NEST_RATE
+const PULSE_R := 420.0         ## px (34 m): dalej puls milczy, a powrót w zasięg daje nowy napis
+const HIT_MIN := 4.5           ## HP: mniejszy ubytek to płonięcie (4 HP między stanami z sieci) albo strumień ognia (3 HP), nie trafienie
+var _pulse_ph := 0.0
+var _pulse_near := false
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -158,7 +165,22 @@ func take_bullet(_from_pos: Vector2, dmg: float = 8.0) -> void:
 	if hp <= 0.0:
 		_destroy()
 	else:
+		_hit_fx(dmg)
 		_send_state(999.0)
+
+## Trzask płyty i mokre plaśnięcie — każdy peer (serwer z `take_bullet`, klient z ubytku HP w `_sync`).
+func _hit_fx(lost: float) -> void:
+	if lost >= HIT_MIN:
+		Audio.play_variant_at("nest_hit", 3, global_position, Audio.BUS_WORLD, -3.0)
+
+## Jedno uderzenie pulsu. Napis tylko przy wejściu w zasięg: co 2,9 s zasypałby pozostałe.
+func _pulse_fx() -> void:
+	var near := _local_dist() <= PULSE_R
+	if near:
+		Audio.play_at(Audio.pick("nest_pulse", 3), global_position, Audio.BUS_WORLD, -3.0, 1.0, false)
+		if not _pulse_near:
+			Audio.caption_at("nest_pulse", global_position)
+	_pulse_near = near
 
 func _destroy() -> void:
 	_burn = 0.0
@@ -176,19 +198,17 @@ const BURST_AT := 0.28         ## s: = enemy3d.gd NEST_BURST_AT
 const ACID := Color(0.42, 1.0, 0.12)                                    # = vein_fx.gd ACID: ten sam kwas, którym pluje Żyła
 
 func _destroy_fx() -> void:
-	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -5.0, 0.5)        # mokre chrupnięcie: zaraz pęknie
+	Audio.play_variant_at("nest_swell", 2, global_position, Audio.BUS_WORLD, -1.0, 1.0, 0.03)     # napina się: jest chwila na odskok od kwasu
 	get_tree().create_timer(BURST_AT).timeout.connect(_burst_fx)
 
 func _burst_fx() -> void:
 	if not is_inside_tree():
 		return
 	var c := global_position + Vector2(0, -12)
-	Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 1.0, 0.5)          # chlust
-	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -1.0, 0.45)
-	Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -3.0, 0.55)                  # syk kwasu
+	Audio.play_variant_at("nest_burst", 2, global_position, Audio.BUS_WORLD, 1.0, 1.0, 0.04)      # trzask płyt, chlust i syk kwasu
 	if _local_dist() < 240.0:
 		Feel.shake(3.5)
-	Vfx.gibs(get_parent(), c, Color(0.42, 0.14, 0.18), 7)
+	Vfx.gibs(get_parent(), c, Color(0.17, 0.012, 0.008), 7)
 	# Kolor cząstek shader bierze za liniowy, a nakładające się jasne plamy dawały białą kulę zamiast kwasu: krople są drobne i nasycone,
 	# światło daje błysk, a bryłę wybuchu gęsty śluz i odłamki płyt (cieniowane, więc w ciemności nie świecą)
 	Vfx.burst_fx(c, {"color": Color(0.10, 0.46, 0.012), "amount": 64, "life": 1.0, "explosiveness": 0.95, "dir": Vector2(0, -1), "spread": 80.0,
@@ -237,6 +257,8 @@ func _send_state(delta: float) -> void:
 func _sync(new_hp: float, is_alive: bool) -> void:
 	if new_hp < hp - 0.01:
 		_flash = 0.08
+		if is_alive:
+			_hit_fx(hp - new_hp)
 	elif new_hp > hp + 0.5:                                        # reset misji: nowe gniazdo bez śladów ognia
 		_fire_left = 0.0
 		_charred = 0.0
@@ -253,7 +275,11 @@ func _process(delta: float) -> void:
 		_charred = minf(1.0, _charred + delta / CHAR_TIME)
 	if visible:
 		queue_redraw()
-		_glow.energy = 0.5 + 0.3 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 2.2 + position.x * 0.01))      # = enemy3d.gd NEST_RATE
+		var ph := fposmod((Time.get_ticks_msec() / 1000.0 * PULSE_RATE + global_position.x * 0.01) / TAU, 1.0)
+		_glow.energy = 0.5 + 0.3 * (0.5 + 0.5 * sin(ph * TAU))
+		if ph < _pulse_ph:
+			_pulse_fx()
+		_pulse_ph = ph
 
 func _draw() -> void:
 	if not _spr.is_empty():

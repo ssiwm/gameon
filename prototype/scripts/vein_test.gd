@@ -91,6 +91,7 @@ func run(m: Node2D) -> void:
 		return
 	Director.set_process(false)
 	await _hall_layout()
+	await _nests()
 	await _wait_and_start()
 	await _camera()
 	await _stalker_hold()
@@ -153,6 +154,86 @@ func _gate_blocks() -> bool:
 		if h.get("collider") == level._vein_gate:
 			return true
 	return false
+
+# ---------------------------------------------------------------- Etap 7 AAA: gniazda
+
+## Ucisza rodzinę i zdejmuje odstęp odtwarzacza (czas rzeczywisty), żeby następny głos świadczył o decyzji `nest.gd`.
+func _hush(fam: String) -> void:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.get_meta("fam", "") == fam:
+			p.stop()
+	Audio._last_ms.erase(fam)
+
+func _nests() -> void:
+	var view: GDScript = load("res://scripts/view3d.gd")
+	var model: GDScript = load("res://scripts/enemy3d.gd")
+	var bosses := get_tree().get_nodes_in_group("boss")
+	var nest: Node2D = null
+	var others := true
+	for n: Node2D in get_tree().get_nodes_in_group("nests"):
+		if level.in_vein_arena(n.global_position):
+			nest = n
+		else:
+			others = others and is_equal_approx(float(view.nest_z(n, bosses)), float(view.ENEMY_Z))
+	if nest == null:
+		check("gniazda: jedno w hali", false)
+		return
+	check("gniazdo w hali stoi przed Żyłą (z %.2f m), pozostałe na pasie wrogów" % float(view.nest_z(nest, bosses)),
+		float(view.nest_z(nest, bosses)) > float(view.ENEMY_Z) + 0.8 and others)
+	check("gniazdo: puls dźwięku i modelu na jednym zegarze", is_equal_approx(float(nest.PULSE_RATE), float(model.NEST_RATE)))
+
+	var was := player.global_position
+	var listener: Vector2 = Audio._listener_pos
+	var caps: Array[String] = []
+	var on_cap := func(text: String, _pos: Vector2, _prio: int) -> void: caps.append(text)
+	Audio.caption.connect(on_cap)
+	var cap := func(fam: String) -> int: return caps.count(String(Audio.Manifest.CAPTIONS[fam][0]))
+	nest.set_process(false)
+	# dwa uderzenia obok gracza, jedno poza zasięgiem i powrót: gra z bliska, a napis tylko przy wejściu w zasięg
+	var heard: Array[bool] = []
+	var shown: Array[int] = []
+	for away: float in [100.0, 100.0, nest.PULSE_R + 60.0, 100.0]:
+		player.global_position = nest.global_position + Vector2(-away, 0.0)
+		Audio._listener_pos = player.global_position
+		Audio._last_caption.clear()
+		_hush("nest_pulse")
+		nest._pulse_ph = 1.0                                    # faza zawsze poniżej 1: następna klatka to nowe uderzenie
+		nest._process(0.016)
+		heard.append(_voice("nest_pulse") != null)
+		shown.append(int(cap.call("nest_pulse")))
+	check("gniazdo: puls słychać z bliska %s, napis tylko przy wejściu w zasięg %s" % [str(heard), str(shown)],
+		heard == [true, true, false, true] and shown == [1, 1, 1, 2])
+	_hush("nest_pulse")
+	nest._pulse_ph = 0.0
+	nest._process(0.016)
+	check("gniazdo: jedno uderzenie na okres poświaty", _voice("nest_pulse") == null)
+
+	# trafienie: serwer z `take_bullet`, klient z ubytku HP; płonięcie i strumień ognia nie trzaskają skorupą
+	var hits: Array[bool] = []
+	for step: Array in [["srv", 8.0], ["srv", 3.0], ["cli", 6.0], ["cli", nest.BURN_DPS * 0.5]]:
+		_hush("nest_hit")
+		if step[0] == "srv":
+			nest.take_bullet(nest.global_position + Vector2(-10, 0), step[1])
+		else:
+			nest._sync(nest.hp - float(step[1]), true)
+		hits.append(_voice("nest_hit") != null)
+	check("gniazdo: trafienie słychać u serwera i klienta, płonięcia nie %s" % str(hits), hits == [true, false, true, false])
+	nest.reset_enemy()
+
+	# pęknięcie (sam obraz i dźwięk, bez zniszczenia): napięcie od razu, wybuch po BURST_AT, dawne pożyczone dźwięki nie grają
+	for fam in ["nest_swell", "nest_burst", "flare_ignite"]:
+		_hush(fam)
+	nest._destroy_fx()
+	var got := [_voice("nest_swell") != null, _voice("nest_burst") != null]
+	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
+	got.append_array([_voice("nest_burst") != null, _voice("flare_ignite") != null, cap.call("nest_swell"), cap.call("nest_burst")])
+	check("gniazdo: nabrzmiewanie ostrzega %.2f s przed pęknięciem, oba z napisem %s" % [nest.BURST_AT, str(got)], got == [true, false, true, false, 1, 1])
+	Audio.caption.disconnect(on_cap)
+	Audio._listener_pos = listener
+	nest.set_process(true)
+	_place(player, was)
+	await _ticks(2)
+	check("gniazdo po próbach całe", bool(nest.alive) and is_equal_approx(float(nest.hp), nest.MAX_HP))
 
 # ---------------------------------------------------------------- E1: CZEKA i start
 

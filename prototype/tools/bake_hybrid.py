@@ -1705,6 +1705,68 @@ def _zyla_death_bake() -> None:
         finalize("zyla_death_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=260)
 
 
+# --- Gniazdo Żyły (Etap 7, Zyla-AAA.md): serce ze stetoskopu, ściskane mięso, trzask płyt i kwas; gesty i czas jak w syntezie (`_build_nest`).
+NEST_PULSE_NEEDS = ["heartbeat_stetho", "mutation_flesh_03", "liquid_bubble_cavity"]
+NEST_HIT_NEEDS = ["impact_body_flesh_25", "gore_crunch_rip", "mud_splat_heavy_03"]
+NEST_SWELL_NEEDS = ["gore_squeeze_air", "gore_skin_peel", "liquid_bubble_cavity"]
+NEST_BURST_NEEDS = ["mud_splat_heavy_03", "creature_step_mud", "bone_breaks_celery_01", "gore_flesh_rip", "acid_sizzle_02", "acid_soak_hard_03"]
+
+
+def _nest_pulse_bake() -> None:
+    # pary uderzeń serca w heartbeat_stetho [s]: „łup” i „dup” osobno, żeby odstęp był taki sam jak w syntezie
+    for i, (a0, b0, f0) in enumerate(((3.54, 3.89, 22.85), (5.77, 6.12, 24.95), (7.83, 8.18, 25.90))):
+        n = ms(1240 + 40 * i)
+        T = n / d.SR
+        lub = d.lp(_clip("heartbeat_stetho", a0, .32, -5.0, .34, tail=.16, onset=False), 420.0)
+        dub = d.lp(_clip("heartbeat_stetho", b0, .32, -7.0, .34, tail=.16, onset=False), 380.0)
+        flesh = d.lp(_clip("mutation_flesh_03", f0, .55, -5.0, .62, tail=.3, onset=False), 1500.0)
+        bub = d.lp(_clip("liquid_bubble_cavity", 1.0 + 3.0 * i, .9, -4.0, .80, tail=.45, onset=False), 1200.0)
+        x = d.mix([(_unit(lub), 1.0, .0), (_unit(dub), .72, .32), (_unit(flesh), .30, .10), (_unit(bub), .20, .38),
+                   (thump(.30, 60, 34, .05, .085, attack=.012), .55, .02), (thump(.26, 53, 32, .05, .07, attack=.012), .38, .34)], n)
+        x = d.saturate(_unit(d.filt(x, "hp", 30.0, order=2)), 1.6) * d.env_pts(n, [(0, 1), (T - .25, 1), (T, 0)])
+        finalize("nest_pulse_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16, keep_len=True), lufs=-19.0, fade_out_ms=160)
+
+
+def _nest_hit_bake() -> None:
+    for i, (sem, c0, m0) in enumerate(((-3.0, .16, .07), (-5.0, 1.93, .08), (-1.5, .42, .06))):
+        n = ms(380 + 25 * i)
+        body = _clip("impact_body_flesh_25", .20, .45, sem, .32, tail=.12)
+        plate = d.filt(_clip("gore_crunch_rip", c0, .26, -2.0 + i, .22, tail=.10), "hp", 520.0, order=2)
+        mud = d.lp(_clip("mud_splat_heavy_03", m0, .40, -4.0 + i, .30, tail=.14), 1600.0)
+        x = d.mix([(body, 1.0), (_unit(plate), .62, .004), (_unit(mud), .50, .006), (thump(.16, 124, 48, .018, .045), .5)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 50.0, order=2)), 1.7), -6.0)
+        finalize("nest_hit_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12, keep_len=True), lufs=-16.0, fade_out_ms=70)
+
+
+def _nest_swell_bake() -> None:
+    for i, (s0, p0) in enumerate(((1.36, 2.45), (.28, 2.70))):
+        n = ms(330)
+        T = n / d.SR
+        squeeze = d.sweep(_clip("gore_squeeze_air", s0, .40, -2.0 + 2.0 * i, T, tail=.05, onset=False), "bp", d.env_pts(n, [(0, 520), (.28, 1900), (T, 1900)]), .9)
+        peel = d.filt(_clip("gore_skin_peel", p0, .40, -3.0, T, tail=.05, onset=False), "hp", 260.0, order=2)
+        bub = _clip("liquid_bubble_cavity", 8.4 + 2.0 * i, .45, 3.0, T, tail=.05, onset=False)
+        sub = d.osc("sine", d.env_pts(n, [(0, 44), (.28, 82), (T, 84)]), n)
+        x = d.mix([(_unit(squeeze), 1.0), (_unit(peel), .55), (_unit(bub), .50), (sub, .40)], n) * d.env_pts(n, [(0, 0), (.012, .45), (.25, 1.0), (.285, .9), (T, 0)])
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 40.0, order=2)), 1.7), -6.0)
+        finalize("nest_swell_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-14.0, fade_out_ms=40)
+
+
+def _nest_burst_bake() -> None:
+    for i, (b0, a0) in enumerate(((.25, .20), (4.95, 3.40))):
+        n = ms(1880 + 90 * i)
+        T = n / d.SR
+        splat = _clip("mud_splat_heavy_03", 0.0, .95, -4.0 - i, .95, tail=.4)
+        muck = _clip("creature_step_mud", 0.02, 1.4, -3.0 + 1.5 * i, 1.25, tail=.5)
+        plates = d.filt(_clip("bone_breaks_celery_01", b0, .70, -5.0, .60, tail=.25), "hp", 300.0, order=2)
+        rip = _clip("gore_flesh_rip", .05, .95, -4.0, .85, tail=.3)
+        sizz = d.filt(_clip("acid_sizzle_02", .08, 1.75, -2.0 + i, T - .05, tail=.8, onset=False), "hp", 1100.0, order=2)
+        soak = d.filt(_clip("acid_soak_hard_03", a0, 1.8, -1.0, T - .05, tail=.9, onset=False), "hp", 700.0, order=2)
+        x = d.mix([(splat, 1.05), (muck, .75, .03), (_unit(plates), .70, .004), (rip, .55, .02), (_unit(sizz), .42, .06), (_unit(soak), .30, .08),
+                   (thump(.45, 104 - 6 * i, 30, .035, .13), .85)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 32.0, order=2)), 1.8), -5.0)
+        finalize("nest_burst_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.17, keep_len=True), lufs=-13.0, fade_out_ms=200)
+
+
 # ============================================================ GRACZ I EMITERY AMBIENTU (bake_sfx.build_player / build_world)
 # Głos gracza: ból z dwóch okrzyków tego samego zestawu nagrań, upadek z jęku + to samo uderzenie ciała co w syntezie.
 
@@ -2059,6 +2121,10 @@ def enemies() -> None:
     bc.hybrid(_keys("zyla_phase2", 2), _zyla_phase2_bake, ZYLA_PHASE2_NEEDS)
     bc.hybrid(_keys("zyla_phase3", 2), _zyla_phase3_bake, ZYLA_PHASE3_NEEDS)
     bc.hybrid(_keys("zyla_death", 2), _zyla_death_bake, ZYLA_DEATH_NEEDS)
+    bc.hybrid(_keys("nest_pulse", 3), _nest_pulse_bake, NEST_PULSE_NEEDS)
+    bc.hybrid(_keys("nest_hit", 3), _nest_hit_bake, NEST_HIT_NEEDS)
+    bc.hybrid(_keys("nest_swell", 2), _nest_swell_bake, NEST_SWELL_NEEDS)
+    bc.hybrid(_keys("nest_burst", 2), _nest_burst_bake, NEST_BURST_NEEDS)
     bc.hybrid(_keys("rzeznik_roar", 2), _rzeznik_roar_bake, RZEZNIK_NEEDS)
     bc.hybrid(_keys("zerca_grab", 2), _zerca_grab_bake, ZERCA_GRAB_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)
