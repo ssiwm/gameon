@@ -597,7 +597,7 @@ func _etap1_fixes() -> void:
 	boss._flash = 0.0
 	await _ticks(1)
 	boss._sync(boss.State.AWAKE, 480.0, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.position,
-		boss.Move.TRAVEL, 1.0, Vector2.INF, 0.0, true, -1.0, false, 0.0, 7, Vector2(4, -4))
+		boss.Move.TRAVEL, 1.0, Vector2.INF, 0.0, true, -1.0, false, 0.0, 7, Vector2(4, -4), PackedFloat32Array(), boss._step)
 	var synced_hseq: int = int(boss.view_info()["hit_seq"])
 	await _ticks(2)
 	var hs: CollisionShape2D = boss.get_meta("hurt_shape")
@@ -605,14 +605,14 @@ func _etap1_fixes() -> void:
 	check("B4a/B8: _sync SINK→TRAVEL z hl=true zachowuje strefę garbu i _flash (hurt_dis=%s col_dis=%s flash=%.2f hseq=%d)" % [
 		str(hs.disabled), str(cs.disabled), boss._flash, synced_hseq],
 		bool(boss.hump_lit) and not hs.disabled and cs.disabled and boss._flash > 0.0 and synced_hseq == 7)
-	boss._sync(boss.State.DEAD, 0.0, boss.max_hp, 0, false, false, 3, 0)
+	_net_move(boss.State.DEAD, boss.Move.UP, 0.0)
 	await _ticks(1)
 	check("B4b: join-in-progress _sync(State.DEAD) ukrywa bossa i gasi _light (vis=%s light=%s hurt_dis=%s)" % [
 		str(boss.visible), str(boss._light.enabled), str(hs.disabled)],
 		not boss.visible and not boss._light.enabled and hs.disabled)
 	# Przywróć żywy stan po śmierci na garbie — rozmiar strefy trafień musi wrócić do HURT_SIZE (70×66, nie 36×14!)
-	boss._sync(boss.State.AWAKE, 500.0, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss._anchors[1],
-		boss.Move.UP, 0.0, Vector2.INF, 0.0, false)
+	boss.global_position = boss._anchors[1]
+	_net_move(boss.State.AWAKE, boss.Move.UP)
 	await _ticks(1)
 	var restored_sz: Vector2 = (hs.shape as RectangleShape2D).size
 	check("B4b: po śmierci na garbie i powrocie strefa trafień wraca do HURT_SIZE (jest %s)" % str(restored_sz),
@@ -783,15 +783,24 @@ func _net_order() -> void:
 	# odwrotnie: zdarzenie powtórzone przez ENet, gdy `_sync` pokazał już dalszy etap
 	bad.clear()
 	for c: Array in [["lash_go", 1.0, boss.Atk.SPIT, boss.Move.UP], ["sweep_go", 0.0, boss.Atk.LASH, boss.Move.UP], ["blinded", 0.0, boss.Atk.LASH, boss.Move.UP],
-			["sink", 0.0, 0, boss.Move.TRAVEL], ["emerge_warn", 1.2, 0, boss.Move.ROAR], ["emerge", 0.0, boss.Atk.LASH, boss.Move.UP], ["death", 0.0, boss.Atk.LASH, boss.Move.UP]]:
+			["sink", 0.0, 0, boss.Move.TRAVEL], ["emerge_warn", 1.2, 0, boss.Move.ROAR], ["emerge", 0.0, boss.Atk.LASH, boss.Move.UP],
+			["spit_fx", 0.0, boss.Atk.LASH, boss.Move.UP], ["lash_windup", 0.7, 0, boss.Move.SINK], ["death", 0.0, boss.Atk.LASH, boss.Move.UP]]:
 		for gap: int in ([0, 1] if c[0] == "sink" else [1]):            # przejście nie ma własnego numeru: ten sam etap co zanurzenie
 			var n: int = boss._step + 1
 			_net_wind(c[2], c[3], Vector2.INF, n + gap)
 			boss._strike_t = INF
-			var was: Dictionary = boss.view_info()
-			boss._event(c[0], c[1], n)
-			var after: Dictionary = boss.view_info()
-			for k: String in ["state", "move", "atk", "stunned", "maw_open", "sink", "move_left", "windup_left", "strike_t"]:
+			boss._wave_t = -1.0
+			boss._stop_warn()
+			var look := func() -> Dictionary:
+				return boss.view_info().merged({"wave": boss._wave_t, "warn": boss._warn_fam})
+			var was: Dictionary = look.call()
+			if c[0] == "spit_fx":
+				boss._spit_fx(9998, boss.global_position + Vector2(0.0, -30.0), Vector2(20.0, 0.0), INF, n)
+				boss._clear_spits()
+			else:
+				boss._event(c[0], c[1], n)
+			var after: Dictionary = look.call()
+			for k: String in ["state", "move", "atk", "stunned", "maw_open", "sink", "move_left", "windup_left", "strike_t", "attack_seq", "wave", "warn"]:
 				if was[k] != after[k]:
 					bad.append("%s: %s %s → %s" % [c[0], k, str(was[k]), str(after[k])])
 	check("klient: zdarzenie powtórzone po czasie nie cofa późniejszego etapu %s" % str(bad), bad.is_empty())
@@ -809,6 +818,25 @@ func _net_order() -> void:
 		f.call()
 		steps.append(int(boss._step))
 	check("serwer: zapowiedź, cios i zanurzenie podbijają numer etapu %s" % str(steps), steps == [1, 2, 3, 4])
+	var packets: Array[String] = []                       # pierwszy pakiet nowego etapu niesie już otwartą paszczę: z półgotowym klient by ją zamknął
+	for f: Callable in [func() -> void:
+				boss.emerge_mark = boss.position
+				boss.move = boss.Move.EMERGE
+				boss._move_t = 0.0
+				boss._tick_move(0.01),
+			func() -> void:
+				boss.state = boss.State.DORMANT
+				boss.awaken()]:
+		boss.maw_open = false
+		boss._maw_t = 0.0
+		var old: int = boss._step
+		var spy := RpcSpy.new()
+		get_tree().set_multiplayer(spy, boss.get_path())
+		f.call()
+		get_tree().set_multiplayer(null, boss.get_path())
+		var sent: Array = spy.calls.filter(func(c: Array) -> bool: return c[0] == &"_sync").map(func(c: Array) -> Array: return [c[1][-1], c[1][4]])
+		packets.append("%d %s %s" % [int(boss._step) - old, str(sent.size() > 0 and sent.all(func(s: Array) -> bool: return s[0] == boss._step and s[1])), str(boss.maw_open)])
+	check("serwer: wynurzenie i przebudzenie to jeden nowy etap, a każdy ich pakiet ma numer i otwartą paszczę %s" % str(packets), packets == ["1 true true", "1 true true"])
 	_net_wind(0, boss.Move.TRAVEL)
 	boss._event("emerge_warn", 1.1, boss._step + 1)
 	var vi: Dictionary = boss.view_info()
@@ -841,6 +869,14 @@ func _net_order() -> void:
 	boss.set_physics_process(true)
 	await _ticks(2)
 	_calm()
+
+## Zapisuje wywołania RPC bossa zamiast je wysyłać.
+class RpcSpy extends MultiplayerAPIExtension:
+	var calls: Array = []
+
+	func _rpc(_peer: int, _object: Object, method: StringName, args: Array) -> Error:
+		calls.append([method, args])
+		return OK
 
 func _fx_slabs(fx: Node3D, kind: String) -> Array:
 	return (fx._slab as Array).filter(func(s: Dictionary) -> bool: return s["on"] and s["kind"] == kind)
@@ -1064,7 +1100,7 @@ func _sounds() -> void:
 	check("dźwięk: zapowiedź macki na HARD gra szybciej, do krótszego okna (tempo %.2f)" % played, played > 1.1 and played <= boss.WARN_PITCH_MAX + 0.001)
 
 	# atak przerwany: zapowiedź milknie, a czekająca już nie rusza
-	boss._event("blinded")
+	boss._event("blinded", 0.0, boss._step)
 	var cut := _voice("zyla_lash_windup") == null
 	Difficulty.level = Difficulty.Level.EASY
 	boss.face = -1.0
@@ -1073,7 +1109,7 @@ func _sounds() -> void:
 	boss._begin(boss.Atk.SPIT, boss.SPIT_WINDUP, boss.global_position + Vector2(52.0, 0.0))
 	var waited: bool = boss._warn_key != "" and _voice("zyla_growl") != null
 	var shown: Array[String] = caps.duplicate()
-	boss._event("sink")
+	boss._event("sink", 0.0, boss._step)
 	cut = cut and boss._warn_key == "" and _voice("zyla_growl") == null
 	await _wait(0.8)
 	check("dźwięk: oślepienie i zanurzenie uciszają zapowiedź przerwanego ataku (grająca i czekająca)", cut and waited and _voice("zyla_spit_windup") == null)

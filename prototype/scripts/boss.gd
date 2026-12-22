@@ -367,6 +367,7 @@ func _set_hurt(on: bool) -> void:
 func awaken() -> void:
 	if not NoiseMgr.is_server() or state != State.DORMANT:
 		return
+	_step += 1
 	waiting = false
 	max_hp = scaled_hp(BASE_HP, HP_PER_EXTRA_HUMAN, _humans())
 	hp = max_hp
@@ -376,7 +377,7 @@ func awaken() -> void:
 	_camp.clear()
 	if not _anchors.is_empty():
 		_emerge_reason = "wake"
-		_set_move(Move.ROAR, ROAR_T)                # pierwszy ryk z gardzieli, nad którą spała — otwarta paszcza od razu
+		_set_move(Move.ROAR, ROAR_T, false)         # pierwszy ryk z gardzieli, nad którą spała — otwarta paszcza od razu
 		_open_maw(ROAR_T, false)
 		_log_emerge()
 	_set_hurt(_hittable())
@@ -393,7 +394,6 @@ func awaken() -> void:
 	NoiseMgr.add_noise(N_SCREAM, global_position, "boss")
 	print("[BOSS] Żyła budzi się, HP=%.0f" % max_hp)
 	_mute_hurt(ROAR_T)
-	_step += 1
 	_event.rpc("awaken")
 	_send_state(true)
 
@@ -499,13 +499,15 @@ func _tick_sink_vis(delta: float) -> void:
 
 # ---------------------------------------------------------------- ruch w hali (VEIN_PLAN.md §7, E2)
 
-func _set_move(m: int, t: float) -> void:
+## `send` = false: zaraz po tym otwiera się paszcza i to `_open_maw` wysyła gotowy stan. Półgotowy z tym samym numerem etapu zamykałby ją u klienta.
+func _set_move(m: int, t: float, send := true) -> void:
 	move = m
 	_move_t = t
 	_move_dur = t
 	_set_hurt(_hittable())
 	_sync_travel_loop()
-	_send_state(true)
+	if send:
+		_send_state(true)
 
 func _nearest_anchor(p: Vector2) -> int:
 	var best := -1
@@ -561,7 +563,7 @@ func _tick_move(delta: float) -> void:
 				_step += 1
 				emerge_mark = Vector2.INF
 				sink = 0.0
-				_set_move(Move.ROAR, ROAR_T)
+				_set_move(Move.ROAR, ROAR_T, false)
 				_open_maw(ROAR_T, false)
 				_mute_hurt(ROAR_T)
 				_event.rpc("emerge", 0.0, _step)
@@ -805,7 +807,7 @@ func _begin(a: int, windup: float, target: Vector2) -> void:
 	_spit_target = target
 	if a == Atk.SPIT:
 		spit_mark = _floor_below(target + Vector2(0, 8))
-	_event.rpc(["", "lash_windup", "spit_windup", "sweep_windup"][a], _atk_t)
+	_event.rpc(["", "lash_windup", "spit_windup", "sweep_windup"][a], _atk_t, _step)
 	_send_state(true)
 
 func _resolve_attack() -> void:
@@ -960,7 +962,9 @@ func _clear_spits() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _spit_fx(spit_id: int, start: Vector2, vel: Vector2, floor_y: float = INF, step := 0) -> void:
-	_strike("spit", signf(vel.x), step)
+	var now := _newer(step)
+	if step >= _step:
+		_strike("spit", signf(vel.x), now)
 	Audio.play_variant_at("zyla_spit_fire", 3, start, Audio.BUS_WORLD, -1.0, 1.0, 0.05)
 	var glob := SpitGlob.new()
 	glob.spit_id = spit_id
@@ -1274,7 +1278,8 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 	_sync_travel_loop()
 
 ## Klient: czy zdarzenie niesie etap nowszy od znanego. Zdarzenia i `_sync` idą osobnymi kanałami: szybsze zdarzenie zmienia stan od razu,
-## a powtórzone przez ENet, gdy `_sync` pokazał już ten albo dalszy etap, zostawia sam dźwięk. Na serwerze stan jest zmieniony wcześniej.
+## a powtórzone przez ENet, gdy `_sync` pokazał już dalszy etap (`step < _step`), zostawia sam dźwięk ciosu. Na serwerze stan jest zmieniony
+## wcześniej, więc nic tu nie jest nowsze ani spóźnione.
 func _newer(step: int) -> bool:
 	if step <= _step:
 		return false
@@ -1293,6 +1298,8 @@ func _enter_move(m: int, t: float) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _event(kind: String, window := 0.0, step := 0) -> void:
+	var now := _newer(step)                       # klient: zmienić stan od razu
+	var late := step < _step                      # klient zna już dalszy etap: bez pozy, fali i głosu zapowiedzi
 	match kind:
 		"awaken":
 			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, 0.0, 0.9)     # muzyka: scena bossa z uderzeniem (E4)
@@ -1303,19 +1310,24 @@ func _event(kind: String, window := 0.0, step := 0) -> void:
 		"dormant_ricochet":
 			Audio.play_variant_at("ricochet", 2, global_position, Audio.BUS_WORLD, -16.0)
 		"lash_windup":
-			_warn_snd("zyla_lash_windup", 2, -1.0, window)
+			if not late:
+				_warn_snd("zyla_lash_windup", 2, -1.0, window)
 		"lash_go":
-			_strike("lash", window, step)              # `window` niesie tu stronę ciosu
+			if not late:
+				_strike("lash", window, now)           # `window` niesie tu stronę ciosu
 			Audio.play_variant_at("zyla_lash_hit", 3, global_position, Audio.BUS_WORLD, 0.0, 1.0, 0.05)
 			_shake_near(2.5)
 		"spit_windup":
-			_warn_snd("zyla_spit_windup", 2, -1.0, window)
+			if not late:
+				_warn_snd("zyla_spit_windup", 2, -1.0, window)
 		"sweep_windup":
 			# wzburzenie wody i dudnienie pod posadzką — „zaraz pójdzie fala, skacz"
-			_warn_snd("zyla_sweep_windup", 2, 0.0, window)
+			if not late:
+				_warn_snd("zyla_sweep_windup", 2, 0.0, window)
 		"sweep_go":
-			_strike("sweep", 0.0, step)
-			_wave_t = 0.0
+			if not late:
+				_strike("sweep", 0.0, now)
+				_wave_t = 0.0
 			Audio.play_variant_at("zyla_sweep_go", 2, global_position, Audio.BUS_WORLD, 1.0, 1.0, 0.04)
 			_shake_near(2.0)
 		"wait_roar":
@@ -1324,23 +1336,25 @@ func _event(kind: String, window := 0.0, step := 0) -> void:
 			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 0.85)
 		"sink":
 			# zanurzanie: ciężkie wciągnięcie cielska pod zalaną posadzkę
-			if _newer(step):
+			if now:
 				_set_atk(Atk.NONE)                    # ból przerywa zapowiedź
 				maw_open = false
 				stunned = false
 				_enter_move(Move.SINK, SINK_T)
-			_stop_warn()
+			if not late:
+				_stop_warn()
 			Audio.play_variant_at("zyla_sink", 2, global_position, Audio.BUS_WORLD, 0.0, 1.0, 0.04)
 			Vfx.splash(get_parent(), global_position + Vector2(0, -2), 1.4)
 		"emerge_warn":
 			# „zaraz tu wyjdzie”: narastające pękanie podłogi i ryk spod wody; u klienta zdarzenie bywa szybsze od `_sync`, a pętla drążenia już milknie
-			if _newer(step):
+			if now:
 				_enter_move(Move.EMERGE, window)
 				_sync_travel_loop()
-			_warn_snd("zyla_emerge_warn", 2, 0.0, window)
-			_shake_near(1.5)
+			if not late:
+				_warn_snd("zyla_emerge_warn", 2, 0.0, window)
+				_shake_near(1.5)
 		"emerge":
-			if _newer(step):
+			if now:
 				emerge_mark = Vector2.INF
 				sink = 0.0
 				maw_open = true
@@ -1349,11 +1363,12 @@ func _event(kind: String, window := 0.0, step := 0) -> void:
 			_shake_near(3.0)                          # wodę i płyty podłogi wyrzuca vein_fx.gd
 		"blinded":
 			taught_stun = true
-			if _newer(step):
+			if now:
 				_set_atk(Atk.NONE)
 				stunned = true
 				maw_open = true
-			_stop_warn()
+			if not late:
+				_stop_warn()
 			Audio.play_variant_at("zyla_stun", 2, global_position, Audio.BUS_STALKER, 0.0, 1.0, 0.03)
 		"enrage":
 			Audio.play_variant_at("zyla_phase2", 2, global_position, Audio.BUS_STALKER, 0.0, 1.0, 0.03)
@@ -1363,7 +1378,7 @@ func _event(kind: String, window := 0.0, step := 0) -> void:
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 3500
 			_shake_near(6.0)
 		"death":
-			if not _newer(step) and step < _step:
+			if late:
 				return                                # klient zna już następną próbę
 			state = State.DEAD
 			sink = 0.0                                # każdy peer: zabita pod podłogą wypływa (`_sink_vis`), zamiast w niej zostać
@@ -1384,11 +1399,9 @@ func _event(kind: String, window := 0.0, step := 0) -> void:
 				_light.enabled = false
 
 ## Cios padł (zdarzenie niezawodne, każdy peer): widok 3D liczy od tej chwili uderzenie i powrót. Bez strony — w tę, w którą patrzy.
-func _strike(action: String, side: float, step := 0) -> void:
-	if _newer(step):
+func _strike(action: String, side: float, now: bool) -> void:
+	if now:
 		_set_atk(Atk.NONE)                           # klient: zapowiedź kończy się z ciosem, nie z następnym `_sync`
-	elif step < _step:
-		return                                       # trwa już następny etap: poza dawnego ciosu weszłaby w nową zapowiedź
 	_atk_seq += 1
 	_atk_action = action
 	_strike_t = 0.0
