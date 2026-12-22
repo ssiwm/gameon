@@ -729,8 +729,24 @@ func _acquire(pool: Array, key: String) -> Node:
 	chosen.set_meta("prio", prio)
 	chosen.set_meta("fam", fam)
 	chosen.set_meta("t0", now)
+	if chosen.has_meta("fade"):                   # głos wzięty w trakcie wyciszania (`fade_voices`): nowy dźwięk nie może zgasnąć razem ze starym
+		(chosen.get_meta("fade") as Tween).kill()
+		chosen.remove_meta("fade")
 	_last_ms[fam] = now
 	return chosen
+
+
+## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
+func fade_voices(fam: String, secs := 0.08) -> void:
+	for n: AudioStreamPlayer2D in _pos_pool:
+		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade"):
+			continue
+		var tw := create_tween()
+		n.set_meta("fade", tw)
+		tw.tween_property(n, "volume_db", n.volume_db - 40.0, secs)
+		tw.tween_callback(func() -> void:
+			n.stop()
+			n.remove_meta("fade"))
 
 
 # ---------------------------------------------------------------- one-shoty
@@ -762,9 +778,9 @@ func play_variant(base: String, count: int, bus: String = BUS_WEAPONS,
 		pitch + randf_range(-pitch_jitter, pitch_jitter))
 
 
-## Gra dźwięku w świecie: pozycyjny, z attenuation i z propagacją przez ściany.
+## Gra dźwięku w świecie: pozycyjny, z attenuation i z propagacją przez ściany. `captioned` false: podkład pod dźwiękiem, który ma własny napis.
 func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0) -> void:
+		vol_db := 0.0, pitch := 1.0, captioned := true) -> void:
 	if not _enabled:
 		return
 	# poza zasięgiem słyszalności nie zajmujemy głosu
@@ -777,11 +793,13 @@ func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
 		if t > 0.0:
 			_emit_at(pick(far[0], far[1]), place, bus, vol_db + linear_to_db(sin(t * PI * 0.5)), pitch)
 			if t > 0.98:
-				_caption(key, pos)
+				if captioned:
+					_caption(key, pos)
 				return
 			vol_db += linear_to_db(cos(t * PI * 0.5))
 	_emit_at(key, place, bus, vol_db, pitch)
-	_caption(key, pos)
+	if captioned:
+		_caption(key, pos)
 	if key.begins_with("explosion"):
 		_on_explosion(pos)
 

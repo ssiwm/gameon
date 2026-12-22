@@ -231,12 +231,14 @@ zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagr
 | `zyla_sink` ×2, `zyla_travel_loop`, `zyla_emerge_warn` ×2, `zyla_emerge` ×2 | zanurzenie, pętla drążenia pod podłogą, pękanie podłogi, wynurzenie |
 | `zyla_hurt` ×3, `zyla_stun` ×2 | ból (najwyżej co 0,65 s, tylko trafienie w miękkie), oślepienie |
 | `zyla_phase2` ×2, `zyla_phase3` ×2, `zyla_death` ×2 | krzyki faz, śmierć |
-| `zyla_growl` ×2, `zyla_roar` ×2 | gniazdo, przebudzenie, ryk z dna; pomruk także pod zapowiedzią dłuższą niż jej dźwięk |
+| `zyla_growl` ×2, `zyla_roar` ×2 | gniazdo, przebudzenie, ryk z dna; pomruk także na początku okna dłuższego niż dźwięk zapowiedzi |
 
-Zapowiedź gra tyle, ile trwa jej okno (`boss.gd: _warn_snd`, tempo 0,85–1,2): okno zależy od trudności i obrotu, a cisza przed ciosem albo
-dźwięk po ciosie uczyłyby złego rytmu. Ryk bólu milczy pod krzykiem fazy, oślepieniem i rykiem po wynurzeniu (`_mute_hurt`).
+Zapowiedź kończy się z ciosem (`boss.gd: _warn_snd`, tempo 0,85–1,2): okno zależy od trudności i obrotu, a cisza przed ciosem albo dźwięk
+po ciosie uczyłyby złego rytmu. Gdy okno jest dłuższe niż najwolniejsza wersja, zapowiedź rusza później, a do tej chwili gra cichy pomruk
+bez własnego napisu. Oślepienie, zanurzenie i śmierć uciszają zapowiedź przerwanego ataku (`Audio.fade_voices`). Ryk bólu milczy pod krzykiem
+fazy, oślepieniem i rykiem po wynurzeniu (`_mute_hurt`).
 
-Wzór z werdyktów (58 rodzin z nagrań, 8 odrzuconych): nagrania wygrywają tam, gdzie liczy się masa i faktura (strzelby, wybuchy,
+Wzór z werdyktów (stan po pierwszych odsłuchach: 58 rodzin z nagrań, 8 odrzuconych): nagrania wygrywają tam, gdzie liczy się masa i faktura (strzelby, wybuchy,
 trafienia, łuski, kroki, głos stwora, ogień), a przegrywały dla dźwięków krótkich, jasnych i „bliskich gracza” z samego nagrania (pistolet,
 przelot, szelest, kurek) — synteza jest tam pełniejsza w dole pasma. Po dołożeniu pod nagranie niskich stuków syntezy mechanika broni
 (przeładowania) wygrała. Szept Stalkera pokazuje granicę: rozpoznawalnie ludzkie nagranie przegrało z abstrakcyjną syntezą.
