@@ -55,6 +55,8 @@ const CLOSED_MULT := 0.05         ## zamknięta paszcza / pancerny grzbiet
 ## olbrzymi cel każdą śruciną (5 × 7 co 0,26 s ≈ 135 DPS w okno paszczy) — na Żyle śrucina waży PELLET_MULT.
 const BLAST_CLOSED_MULT := 0.35
 const PELLET_MULT := 0.6
+const PHASE_2 := 0.66              ## zdrowie (ułamek pełnego), od którego jest faza 2: wściekła
+const PHASE_3 := 0.33              ## …i faza 3: krzyk, brama i Stalker
 const ARMOR_DOWN := 0.45          ## pocisk „z góry": składowa pionowa kierunku > tego
 const MAW_WINDOW := 1.0           ## paszcza otwarta po ataku
 const STUN_TIME := 2.0            ## oślepienie latarką
@@ -1145,13 +1147,13 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 		_hit_at = from_pos - global_position
 	if not hump:
 		_pain.append([_sim_t, dmg])               # trafienia w garb nie skracają wynurzenia („ból”)
-	if phase == 1 and hp <= max_hp * 0.66:
+	if phase == 1 and hp <= max_hp * PHASE_2:
 		phase = 2
 		enraged = true
 		NoiseMgr.add_noise(N_SCREAM * 0.5, global_position, "boss")
 		_mute_hurt(1.9)
 		_event.rpc("enrage")
-	if phase == 2 and hp <= max_hp * 0.33:
+	if phase == 2 and hp <= max_hp * PHASE_3:
 		_phase3()
 	if hp <= 0.0:
 		_die()
