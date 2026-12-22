@@ -3800,6 +3800,8 @@ func rzeznik_etap3() -> void:
 	_strike_turn()
 	_strike_spin()
 	_back_in_view()
+	_blade_rest()
+	_blade_ease_rules()
 	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
 	root.add_child(em)
@@ -4172,6 +4174,29 @@ func _strike_spin() -> void:
 				float(spin["RightArm"][0]) <= 45.0 and float(spin["RightForeArm"][0]) <= 56.0 and float(spin["RightHand"][0]) <= 45.0 and float(elbow[0]) <= 5.5 and float(fold[0]) >= -0.15)
 			e.free()
 
+## Stoi pod kratą (28,2 px) przed murem: oddech unosi czubek tasaka o ułamek px ponad próg, a najbliższe wolne ułożenie jest 86° dalej.
+## Bez `BLADE_HOLD` tasak co kilka sekund przerzucał się tam i z powrotem.
+func _blade_rest() -> void:
+	for gap in [14.0, 18.0, 20.0, 22.0, 24.0]:
+		var e := Enemy.new()
+		root.add_child(e)
+		e.setup("rzeznik")
+		e.body_half = 13.0
+		e.life_seed = 11
+		e.wall = func(d: float, _h0: float, _h1: float, lim: float) -> float: return minf(gap if d > 0.0 else INF, lim)
+		e.ceiling = func(dx: float, lim: float) -> float: return 0.0 if dx >= gap else minf(28.2, lim)
+		var into := func(at: float, h: float) -> float: return maxf(-h, maxf(at - gap, h - 28.2))
+		var seen := Vector2(INF, -INF)
+		var deep := 0.0
+		for f in 780:
+			e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			if f < 60: continue
+			var ang := float(_blade_state(e, 1.0)["ang"])
+			seen = Vector2(minf(seen.x, ang), maxf(seen.y, ang))
+			deep = maxf(deep, _blade_into(e, 1.0, into))
+		check("rzeznik E3 stands under a grate, wall %.0f px: blade sways %.0f<=35 deg in 12 s, in the world %.1f<=2 px" % [gap, seen.y - seen.x, deep], seen.y - seen.x <= 35.0 and deep <= 2.0)
+		e.free()
+
 ## Wychodzi z kadru w stanie z innym kierunkiem tasaka, poza kadrem wraca do postawy: pierwsza klatka po powrocie to od razu bieżąca poza.
 ## Bez czyszczenia `_blade_side` dłoń dokręcała się ze starego płazu po 35° na klatkę.
 func _back_in_view() -> void:
@@ -4276,6 +4301,68 @@ func _blade_clamp_rules() -> void:
 	e.revive()
 	check("rzeznik E3 revive: strike and crouch memory cleared", held and e._blade_was == Vector3.ZERO and e._blade_side == Vector3.ZERO and e._chop_prev == -1.0 and e._low_w == Vector2.ZERO and e._blade_turn == 0.0
 		and e._sq_room == INF and e._sq_fb == 0.0 and e._sq_v == 0.0)
+	e.free()
+
+## Reguły `_ease_blade` na sztucznej przeszkodzie przy 30–240 kl./s: ostrze zawsze dochodzi do celu. Pas 1–1,8 px w poprzek drogi zostawiał je
+## przed sobą na zawsze (powyżej 100 kl./s krok w bok albo w tył był tańszy niż przejście), przewrót na drugi płaz zawracał co klatkę między
+## dwiema stronami, a przy klatce 50 ms cięcie w płaszczyźnie ekranu wyglądało jak przewrót o 180°.
+class EaseRig extends "res://scripts/enemy3d.gd":
+	var goal := Vector3.ZERO           ## oś docelowa (układ szkieletu)
+	var band := 0.0                    ## px w świecie w pasie 115–130° od celu
+	func _blade_over(_g: Transform3D, hb: Transform3D, _pts: Array, _stop_at := INF) -> float:
+		var off := rad_to_deg(goal.angle_to((hb.basis * (_blade[1] as Vector3)).normalized()))
+		return band if off > 115.0 and off < 130.0 else 0.0
+
+func _blade_ease_rules() -> void:
+	var e := EaseRig.new()
+	root.add_child(e)
+	e.setup("rzeznik")
+	for f in 20: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var sk: Skeleton3D = e.get("_sk")
+	var hand := int((e.get("_b") as Dictionary)["RightHand"])
+	var basis := sk.get_bone_global_pose(hand).basis.orthonormalized()
+	var to_enemy := e.global_transform.basis.orthonormalized().inverse() * sk.global_transform.basis.orthonormalized()
+	e.goal = (basis * (e._blade[1] as Vector3)).normalized()
+	var axis := (to_enemy * e.goal).normalized()
+	var width := (to_enemy * (basis * (e._blade[2] as Vector3))).normalized()
+	# klatki od startu do celu (oś i płaz w granicy 1°); 9999 — nigdy
+	var chase := func(fps: float, from: Vector3, side: Vector3, natural: Vector3) -> float:
+		e._blade_was = from
+		e._blade_side = side
+		e._blade_late = 0.0
+		e._blade_flip = 0.0
+		e._pose_dt = 1.0 / fps
+		for f in int(fps):
+			e.call("_set_global_basis", hand, basis)
+			e._blade_nat = natural
+			e.call("_ease_blade")
+			var now := sk.get_bone_global_pose(hand).basis.orthonormalized()
+			if (to_enemy * (now * (e._blade[1] as Vector3))).angle_to(axis) < 0.02 and (to_enemy * (now * (e._blade[2] as Vector3))).angle_to(width) < 0.02: return (f + 1) / fps
+		return 9999.0
+	var slow := [0.0, ""]
+	var shut := [0.0, ""]                                         # pas, którego nie wolno przejść: dopiero po BLADE_LATE
+	for fps in [30.0, 60.0, 120.0, 144.0, 240.0]:
+		for px in [0.0, 1.0, 1.4, 1.8, 2.5]:
+			for off in [132.0, 140.0, 150.0, 170.0]:
+				for about in [Vector3.BACK, Vector3.UP, Vector3.RIGHT]:
+					var turn: Vector3 = (about - axis * axis.dot(about)).normalized()
+					e.band = px
+					var took: float = chase.call(fps, axis.rotated(turn, deg_to_rad(off)), width.rotated(turn, deg_to_rad(off)), width)
+					var most_slow: Array = slow if px < 2.0 else shut
+					if took > float(most_slow[0]): most_slow.assign([took, "%d fps, %.1f px, %d deg" % [fps, px, off]])
+	check("rzeznik E3 blade ease: reaches the goal past an obstacle in %.2f<=0.2 s (%s), behind a closed one in %.2f<=0.45 s (%s)" % [slow[0], slow[1], shut[0], shut[1]],
+		float(slow[0]) <= 0.2 and float(shut[0]) <= 0.45)
+	e.band = 0.0
+	slow = [0.0, ""]
+	for fps in [30.0, 60.0, 144.0, 240.0]:
+		for roll in range(100, 261, 7):
+			for natural in range(-180, 180, 15):
+				var took: float = chase.call(fps, axis, width.rotated(axis, deg_to_rad(roll)), width.rotated(axis, deg_to_rad(roll + natural)))
+				if took > float(slow[0]): slow = [took, "%d fps, roll %d, natural %d" % [fps, roll, natural]]
+	check("rzeznik E3 blade ease: turns to the other flat without going back and forth, %.2f<=0.15 s (%s)" % [slow[0], slow[1]], float(slow[0]) <= 0.15)
+	var cut := axis.cross(width).normalized()                     # cięcie w płaszczyźnie płaza o 96° w klatce 50 ms
+	var took: float = chase.call(20.0, axis.rotated(cut, deg_to_rad(96.0)), width.rotated(cut, deg_to_rad(96.0)), width)
+	check("rzeznik E3 blade ease: a 96 deg cut in a 50 ms frame keeps the flat (%.2f<=0.05 s)" % took, took <= 0.051)
 	e.free()
 
 ## Najdalszy punkt otoczki skóry `part` (`head`, `Left` — lewa dłoń) w px przed osią wroga, wzdłuż zwrotu `sgn`.
