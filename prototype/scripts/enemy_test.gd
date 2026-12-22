@@ -87,6 +87,7 @@ func run(m: Node2D) -> void:
 	await _test_butcher()
 	await _test_butcher_etap1()
 	await _test_butcher_etap2()
+	await _test_butcher_etap3()
 	await _test_butcher_pit()
 	await _test_butcher_grates()
 	await _test_wolek_shaft()
@@ -2160,6 +2161,88 @@ func _test_butcher_etap2() -> void:
 	player.dead = keep_dead
 	player._invuln = 0.0
 	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Etap 3 Rzeźnika (raport Rzeznik-AAA 2026-12-21): kontrakt ciosu `cleave` (`attack_seq` + `attack_action`), efekt `EnemyFx.cleave`
+## bez błędów skryptu na hoście i kliencie oraz strefy trafień `hit_zone`/`hit_at` (`HIT_HEAD`, `HIT_HEAVY`) przy zachowaniu `stun_resist`
+## i pełnej izolacji Wołka.
+func _test_butcher_etap3() -> void:
+	var EnemyFx := load("res://scripts/enemy_fx.gd")
+	var Enemy3D := load("res://scripts/enemy3d.gd")
+	var hz: Dictionary = (Enemy3D.SPEC["rzeznik"] as Dictionary).get("hit_zones", {})
+	var whz: Dictionary = (Enemy3D.SPEC["wolek"] as Dictionary).get("hit_zones", {})
+	check("Rzeźnik/E3 dane i izolacja: SPEC hit_zones Rzeźnika aktywne, Wołek bez zmian, EnemyFx.CLEAVE_REACH/SHAKE gotowe",
+		hz.has("head") and hz.has("heavy") and whz.has("head") and is_equal_approx(float((whz["head"] as Array)[0]), 26.0)
+		and float(EnemyFx.CLEAVE_REACH) >= 20.0 and float(EnemyFx.CLEAVE_SHAKE.x) > 0.0)
+
+	var y := -16920.0
+	var strip := _floor(FAR_X + 30500.0, FAR_X + 31400.0, y)
+	var x0 := FAR_X + 30800.0
+	var r := _spawn("rzeznik", Vector2(x0, y))
+	r.set_physics_process(false)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r.active = true
+	r._facing = 1.0
+	r._view_facing = 1.0
+
+	# 1. `visual_attack("")` wysyła `"cleave"` z rosnącym `attack_seq` i replikuje się przez `_visual_attack` u klienta
+	var seq0: int = int(r.view_info().get("attack_seq", 0))
+	r.visual_attack("")
+	var vi_c: Dictionary = r.view_info()
+	var host_cleave_ok: bool = int(vi_c.get("attack_seq", 0)) == seq0 + 1 and String(vi_c.get("attack_action", "")) == "cleave"
+	r._visual_attack(seq0 + 2, "cleave")
+	var cli_cleave_ok: bool = r.visual_attack_seq == seq0 + 2 and r.visual_attack_action == "cleave"
+	# 2. `EnemyFx.cleave` i `chop` (w kadrze i poza nim, dla betonu/metalu/ziemi/wody) nie zgłaszają żadnego błędu skryptu
+	var log_err := ScriptErrors.new()
+	OS.add_logger(log_err)
+	for surf in ["concrete", "metal", "dirt", "water"]:
+		EnemyFx.cleave(level, r.global_position + Vector2(EnemyFx.CLEAVE_REACH, 0.0), 1.0, surf)
+		EnemyFx.chop(level, r.global_position + Vector2(EnemyFx.CLEAVE_REACH, 0.0), 1.0, surf, true)
+	EnemyFx.chop(level, r.global_position + Vector2(-EnemyFx.CLEAVE_REACH, 0.0), -1.0, "concrete", false)
+	await get_tree().process_frame
+	OS.remove_logger(log_err)
+	check("Rzeźnik/E3 cleave kontrakt i EnemyFx: attack_seq→cleave (host+klient) oraz EnemyFx.cleave i chop bez błędów skryptu",
+		host_cleave_ok and cli_cleave_ok and log_err.n == 0,
+		"host=%s cli=%s errs=%d" % [host_cleave_ok, cli_cleave_ok, log_err.n])
+
+	# 2b. Na krawędzi pomostu ostrze za nią tnie powietrze (`chop_lands`); w środku podłogi i na skrzyni (bez kafla pod wrogiem) uderza
+	var edge := Vector2.INF
+	for row in range(2, 60):
+		for col in range(2, 200):
+			var mid := Vector2((col + 0.5) * 16.0, row * 16.0)
+			if edge == Vector2.INF and level.has_floor(mid) and level.has_floor(mid - Vector2(16.0, 0.0)) and not level.has_floor(mid + Vector2(16.0, 0.0)) \
+					and level.headroom(mid.x, mid.y, 48.0) >= 48.0:
+				edge = mid
+	var air := edge + Vector2(16.0, 0.0)              # wróg stoi tu na skrzyni: kafla pod nim nie ma
+	check("Rzeźnik/E3 cios na krawędzi: za nią bez uderzenia w grunt, na podłodze i na rekwizycie z uderzeniem",
+		edge != Vector2.INF and not EnemyFx.chop_lands(level, edge, edge + Vector2(20.0, 0.0)) and EnemyFx.chop_lands(level, edge, edge - Vector2(14.0, 0.0))
+		and not level.has_floor(air) and EnemyFx.chop_lands(level, air, air + Vector2(4.0, 0.0)) and EnemyFx.chop_lands(null, edge, edge),
+		"krawędź=%s" % edge)
+
+	# 3. Strefy trafień na serwerze i replikacja `_sync` klienta (przy zachowaniu `stun_resist` — brak `_stagger`)
+	r.hp = 400.0
+	r._poise = 0.0
+	r._poise_lock = 99.0
+	r._stagger = 0.0
+	r.take_hit({"amount": 8.0, "dir": Vector2.RIGHT, "pos": Vector2(r.global_position.x - 10.0, r.head_y() - 2.0), "shooter": int(player.player_id), "type": "bullet"})
+	var vi_hd: Dictionary = r.view_info()
+	var head_ok: bool = (int(vi_hd.get("hit_zone", 0)) & Enemy.HIT_HEAD) != 0 and absf((vi_hd.get("hit_at", Vector2.ZERO) as Vector2).y - (r.head_y() - 2.0 - r.global_position.y)) < 6.0 and r._stagger == 0.0
+	await get_tree().physics_frame
+	r.take_hit({"amount": 8.0, "dir": Vector2.RIGHT, "pos": Vector2(r.global_position.x - 10.0, r.global_position.y - 16.0), "shooter": int(player.player_id), "type": "bullet"})
+	var body_ok: bool = int(r.view_info().get("hit_zone", -1)) == 0
+	await get_tree().physics_frame
+	r.take_bullet(r.global_position + Vector2(20.0, 0.0), 12.0)
+	var heavy_ok: bool = (int(r.view_info().get("hit_zone", 0)) & Enemy.HIT_HEAVY) != 0 and r._stagger == 0.0
+	# Replikacja 17-argumentowego `_sync` zapisuje strefę i punkt dla widoku klienta
+	r._sync(r.global_position, r.hp, true, true, false, 0, Enemy.Ai.CHASE, 1.0, 0.0, 0.0, true, 0, r.hit_seq + 1, -1, -1.0, Enemy.HIT_HEAD | Enemy.HIT_HEAVY, Vector2(-8.0, -34.0))
+	var sync_ok: bool = r._view_hit_zone == (Enemy.HIT_HEAD | Enemy.HIT_HEAVY) and r._view_hit_at.is_equal_approx(Vector2(-8.0, -34.0))
+	check("Rzeźnik/E3 strefy trafień + stun_resist + sieć: głowa (HIT_HEAD), tułów (0), wybuch (HIT_HEAVY), `_sync` klienta, stagger=0",
+		head_ok and body_ok and heavy_ok and sync_ok,
+		"head=%s body=%s heavy=%s sync=%s stag=%.2f" % [head_ok, body_ok, heavy_ok, sync_ok, r._stagger])
+
+	r.queue_free()
+	strip.queue_free()
 	await get_tree().physics_frame
 
 # ---------------------------------------------------------------- F4d: Żerca (zamaskowany porywacz leżących graczy)

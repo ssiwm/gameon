@@ -14,6 +14,7 @@ const DUST := {"dirt": Color(0.5, 0.42, 0.3, 0.7), "concrete": Color(0.6, 0.6, 0
 const STEP_SHAKE := Vector2(0.45, 70.0)      ## wstrząs kamery od zwykłego kroku: siła (px), zasięg (px świata) z liniowym spadkiem
 const CHARGE_SHAKE := Vector2(1.4, 170.0)    ## krok w szarży
 const SMASH_SHAKE := Vector2(3.0, 220.0)     ## pięści w grunt
+const CLEAVE_SHAKE := Vector2(2.0, 175.0)    ## tasak Rzeźnika wbija się w grunt (raport Rzeznik-AAA L6)
 const SKID_SHAKE := Vector2(1.6, 150.0)      ## początek poślizgu po szarży
 const TREAD_SHAKE := Vector2(0.4, 110.0)     ## krok Stalkera w polowaniu: ledwie drgnięcie, ale czuć go z ok. 9 m
 const LAND_SHAKE := Vector2(1.5, 170.0)      ## lądowanie Stalkera z pełnej wysokości (ok. 7 m); z niższej słabiej
@@ -22,6 +23,8 @@ const RAM_SHAKE := Vector2(1.4, 170.0)       ## …i barkiem w drzwi metalowe
 const STONE_SHAKE := Vector2(1.5, 200.0)     ## Stalker przebija lico muru (ST2.3), przy pękaniu słabiej
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
+const CLEAVE_REACH := 20.0                   ## px przed osią: linia cięcia tasaka Rzeźnika na brzegu sylwetki gracza (`stop_gap=16, reach=22`)
+const CLEAVE_MARK := 1.6                     ## mnożnik rysy na podłożu po cięciu tasakiem
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
 
 ## Powierzchnia pod `feet` dla dźwięku i pyłu: widok 3D zna brodzenie (`view3d.feet_surface`), bez niego — kafel mapy.
@@ -216,6 +219,50 @@ static func smash(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 	if a > 0.05:
 		Feel.shake(a)
 		Feel.kick(Vector2(0.0, 2.0 * a / SMASH_SHAKE.x))                 # ziemia podskakuje pod kamerą
+
+## Cięcie tasakiem Rzeźnika w klatce kontaktu (raport Rzeznik-AAA L6, `view3d.gd` z `attack_seq` dla `cleave` — identycznie u hosta
+## i klientów sieciowych): ciężki świst stali, smuga cieniowanego pyłu po skosie łuku i lekkie szarpnięcie kamery w stronę cięcia. Uderzenie
+## w grunt to osobne zdarzenie modelu (`chop`). Czysta kosmetyka.
+static func cleave(parent: Node, at: Vector2, dir: float, surf: String) -> void:
+	Audio.play_variant_at("kilof_swing", 2, at + Vector2(0.0, -16.0), Audio.BUS_WORLD, -2.0, 0.56, 0.06)
+	if parent == null:
+		return
+	# nocą smugę widać tylko w świetle sceny albo latarki
+	var slash_col := Color((DUST.get(surf, DUST["dirt"]) as Color).lightened(0.28), 0.55)
+	Vfx.burst(parent, at + Vector2(-dir * 3.0, -24.0), slash_col, 7, 18.0, 62.0, Vector2(dir * 0.72, 1.0).normalized(), 22.0, 20.0, 0.34,
+		Vector2(1.4, 2.6), false, true, {"fade": true, "explosiveness": 0.92, "box": Vector2(2.5, 7.0)})
+	var a := shake_at(local_dist(parent.get_tree(), at), CLEAVE_SHAKE)
+	if a > 0.05:
+		Feel.kick(Vector2(dir * 0.8, 0.4) * a / CLEAVE_SHAKE.x)
+
+## Czy pod punktem `at` (px, poziom stóp) jest podłoga, w którą może uderzyć ostrze: wróg na krawędzi pomostu tnie za nią powietrze, bez iskier
+## i huku. Gdy pod samym wrogiem (`feet`) nie ma kafla mapy (stoi na skrzyni, drezynie), mapa nic nie mówi — cios liczy się jak w grunt.
+static func chop_lands(level: Node, feet: Vector2, at: Vector2) -> bool:
+	return level == null or not level.has_method("has_floor") or not bool(level.call("has_floor", feet)) or bool(level.call("has_floor", at))
+
+## Ostrze tasaka wbija się w grunt (zdarzenie `chop` z zegara klipu, enemy3d.gd CHOP_T s po kontakcie; `at` — najniższy punkt ostrza): huk,
+## na betonie i blasze brzęk i snop iskier w przód, rysa, pył, okruchy, zakołysane lampy i wstrząs. Dźwięk także zza kadru (`shown`).
+static func chop(parent: Node, at: Vector2, dir: float, surf: String, shown: bool) -> void:
+	var hard := surf in ["metal", "concrete"]
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, -3.0, 0.6)
+	else:
+		Audio.play_variant_at("impact_hard", 3, at, Audio.BUS_WORLD, -5.0, 0.58, 0.05)
+		if hard:
+			Audio.play_variant_at("impact_metal", 3, at, Audio.BUS_WORLD, -8.0, 0.72, 0.06)
+	if shown and parent != null:
+		if surf == "water":
+			Vfx.splash(parent, at, 1.1)
+		else:
+			var dust_col: Color = DUST.get(surf, DUST["dirt"])
+			Vfx.impact(parent, at + Vector2(0.0, -1.0), Vector2.UP, surf, false, true, Vector2(dir, 0.0), CLEAVE_MARK)
+			Vfx.burst(parent, at + Vector2(0.0, -1.0), dust_col, 8, 16.0, 68.0, Vector2(dir * 0.65, -0.75).normalized(), 65.0, 60.0, 0.65,
+				Vector2(1.5, 2.8), false, true, {"fade": true, "explosiveness": 0.95, "box": Vector2(5.0, 1.0)})
+			Vfx.chips(parent, at, Vector2(dir * 0.75, -0.9).normalized(), dust_col.darkened(0.4), 4, "chip", 105.0, Vector2(0.45, 1.0))
+			if hard:
+				Vfx.sparks(parent, at + Vector2(0.0, -2.0), Vector2(-dir * 0.75, 0.66).normalized())  # `sparks` strzela w `-dir` (w przód i w górę)
+		Vfx.quake(at, 55.0, 0.30)
+	_shake(parent.get_tree() if parent != null else null, at, CLEAVE_SHAKE)
 
 ## Początek poślizgu po szarży (L3): zgrzyt pazurów i żwiru, fontanna pyłu i grudek przed stopami, wstrząs.
 static func skid(parent: Node, feet: Vector2, dir: float, surf: String) -> void:

@@ -2137,6 +2137,15 @@ func _sync_enemies(delta: float) -> void:
 					# pięści Wołka w grunt (raport Wolek-AAA L6): huk, pył, okruchy, ślad, pył ze stropu i wstrząs — u każdego peera z kontraktu widoku
 					var at := src.global_position + Vector2((-1.0 if body.flip_h else 1.0) * EnemyFx.SMASH_REACH, 0.0)
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
+				elif String(info.get("attack_action", "")) == "cleave" and int(st.get("attack_seq", -1)) >= 0:
+					# cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie
+					# w grunt przychodzi z klipu (`_enemy_fx`, zdarzenie `chop`)
+					var cdir := -1.0 if body.flip_h else 1.0
+					var creach := EnemyFx.CLEAVE_REACH
+					if _level != null and _level.has_method("wall_dist"):
+						creach = minf(creach, maxf(float(_level.call("wall_dist", src.global_position.x, src.global_position.y, 4.0, 32.0, cdir, creach + 2.0)) - 2.0, 6.0))
+					var cat := src.global_position + Vector2(cdir * creach, 0.0)
+					EnemyFx.cleave(src.get_parent(), cat, cdir, feet_surface(cat))
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -2340,6 +2349,10 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				EnemyFx.squeeze(parent, at, wall_surface(at - Vector2(0.0, 4.0), 0.0), on_screen and float(ev["seen"]) > 0.1)
 			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
 				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)
+			"chop":                                                            # tasak Rzeźnika wbija się w grunt (raport Rzeznik-AAA L6)
+				var at := feet + Vector2(float(ev["dx"]), 0.0)
+				if EnemyFx.chop_lands(_level, feet, at):
+					EnemyFx.chop(parent, at, dir, feet_surface(at), on_screen)
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))

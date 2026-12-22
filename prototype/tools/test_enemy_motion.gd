@@ -3596,6 +3596,208 @@ func rzeznik_etap2() -> void:
 			absi(step_n - want_steps) <= 1 and chg_steps >= 2 and quiet_steps == 0 and int(ef.get("plant_kicks")) >= step_n)
 		ef.free()
 
+## Etap 3 Rzeźnika (raport Rzeznik-AAA A3, A5, L6): czytelny cios tasakiem `cleave` w obu zwrotach i przy każdym prześwicie, w którym walczy —
+## bez stropu łuk znad głowy (zawieszenie > 50 px), 48 px (Pompownia 1.2) i 44,2 px (kładka) zza barku (`cleave_low`), 32 i 28,2 px przy żebrach
+## (`cleave_tight`). Ostrze idzie płynnie (druga różnica kąta; bez wariantów `_clamp_blade` rzucał nim skokami po 15–60°), nadgarstek się nie łamie,
+## kontakt na krawędzi sylwetki gracza, potem ostrze dochodzi do gruntu i wtedy — raz na cios — idzie zdarzenie `chop`. Strefy trafień `hit_zones`.
+func rzeznik_etap3() -> void:
+	var dt := 1.0 / 60.0
+	# 1. Cios: [prześwit, najwyższy dozwolony wierzch ostrza, najmniejszy iloczyn ostrze · przedramię, prześwit ostrza nad gruntem w zapowiedzi (m);
+	# od 0,1 s — schylony pod 32 px trzyma dłonie z natury niżej]
+	for c in [[INF, 57.0, 0.15, 0.30], [54.0, 54.5, 0.10, 0.30], [48.0, 48.5, 0.10, 0.30], [44.2, 44.7, -0.15, 0.30], [40.0, 40.5, 0.0, 0.30], [32.0, 32.5, -0.05, 0.25],
+			[28.2, 28.7, -0.10, 0.25]]:
+		var room := float(c[0])
+		for flip in [false, true]:
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup("rzeznik")
+			if is_finite(room):
+				e.ceiling = func(_dx: float, lim: float) -> float: return minf(room, lim)
+			for f in 40:
+				e.pose(dt, "idle", flip, Color.WHITE)            # schylenie pod stropem ustalone, jak w walce
+			e.take_fx()
+			var sgn := -1.0 if flip else 1.0
+			var ang: Array[float] = []
+			var top := -INF
+			var hold := INF
+			var fold := 1.0
+			var lift := INF
+			var ground := INF
+			var under := INF
+			var tip := 0.0
+			var step_x := 0.0
+			var chops: Array = []
+			for f in 48 + 42:
+				if f < 48:
+					e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": maxf(0.8 - f * dt, 0.0)})
+					e.pose(dt, "windup", flip, Color.WHITE)
+				else:
+					if f == 48:
+						e.motion_context({"grounded": true, "winding": false})
+						e.trigger("attack", "cleave")
+					e.pose(dt, "idle", flip, Color.WHITE)
+				var m := _blade_state(e, sgn)
+				ang.append(float(m["ang"]))
+				fold = minf(fold, float(m["fold"]))
+				top = maxf(top, float(m["top"]))
+				under = minf(under, float(m["low"]))
+				if f >= 6 and f < 48: lift = minf(lift, float(m["low"]))          # wcześniej ostrze wychodzi z losowej pozy spoczynku (schylony trzyma je nisko)
+				if f >= 30 and f <= 40: hold = minf(hold, float(m["top"]))
+				if f == 48:
+					tip = float(m["tip"])
+					step_x = ((e.get("_last_p") as Dictionary)["fR"] as Vector3).x
+				if f > 48 and f <= 60: ground = minf(ground, float(m["low"]))
+				for ev in e.take_fx():
+					if String(ev["ev"]) == "chop":
+						chops.append([f - 48, float(ev["dx"]) * sgn, float(m["low"])])
+			var slow := 0.0
+			var fast := 0.0
+			for i in range(2, ang.size()):
+				var jerk := absf(wrapf(ang[i] - 2.0 * ang[i - 1] + ang[i - 2], -180.0, 180.0))
+				if i < 38: slow = maxf(slow, jerk)
+				else: fast = maxf(fast, jerk)
+			var tag := "ceil=%s flip=%s" % [room, flip]
+			var reach_max := 24.5 if room >= 40.0 else 26.0          # schylony pod 2 kaflami pochyla się w przód
+			check("rzeznik E3 cleave %s: blade path smooth (slow=%.1f<=8, strike=%.1f<=18 deg), wrist %.2f>=%.2f, top=%.1f<=%.1f" % [tag, slow, fast, fold, float(c[2]), top, float(c[1])],
+				slow <= 8.0 and fast <= 18.0 and fold >= float(c[2]) and top <= float(c[1]))
+			check("rzeznik E3 cleave %s: contact tip=%.1f (19..%.1f), step=%.2f>=0.12, blade off floor in windup %.2f>=%.2f, bites ground %.3f<=0.06, never under %.3f>=-0.005" % [
+				tag, tip, reach_max, step_x, lift, float(c[3]), ground, under],
+				tip >= 19.0 and tip <= reach_max and step_x >= 0.12 and lift >= float(c[3]) and ground <= 0.06 and under >= -0.005)
+			check("rzeznik E3 chop %s: one event with blade at floor %s" % [tag, chops], chops.size() == 1 and int(chops[0][0]) >= 3 and int(chops[0][0]) <= 6
+				and float(chops[0][1]) >= 14.0 and float(chops[0][1]) <= 24.0 and float(chops[0][2]) <= 0.10)
+			if not is_finite(room):
+				check("rzeznik E3 cleave %s: overhead hold=%.1f>50" % [tag, hold], hold > 50.0)
+			# przerwana zapowiedź i cios w powietrzu nie uderzają w grunt
+			for f in 20:
+				e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - f * dt})
+				e.pose(dt, "windup", flip, Color.WHITE)
+			e.motion_context({"grounded": true, "winding": false})
+			for f in 30: e.pose(dt, "idle", flip, Color.WHITE)
+			e.motion_context({"grounded": false, "winding": false})
+			e.trigger("attack", "cleave")
+			for f in 30: e.pose(dt, "idle", flip, Color.WHITE)
+			var stray: int = e.take_fx().filter(func(ev: Dictionary) -> bool: return String(ev["ev"]) == "chop").size()
+			check("rzeznik E3 chop %s: none after cancelled windup or in the air (%d)" % [tag, stray], stray == 0)
+			e.free()
+	# wejście pod kładkę w trakcie zamachu: wariant zmienia się płynnie, bez przeskoku ostrza
+	var em := Enemy.new()
+	root.add_child(em)
+	em.setup("rzeznik")
+	var under_deck := [false]
+	em.ceiling = func(_dx: float, lim: float) -> float: return minf(48.0 if under_deck[0] else INF, lim)
+	var angs: Array[float] = []
+	for f in 40: em.pose(dt, "idle", false, Color.WHITE)
+	for f in 46:
+		under_deck[0] = f >= 22
+		em.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": 0.8 - f * dt})
+		em.pose(dt, "windup", false, Color.WHITE)
+		angs.append(float(_blade_state(em, 1.0)["ang"]))
+	var worst_turn := 0.0
+	for i in range(1, 38):
+		worst_turn = maxf(worst_turn, absf(wrapf(angs[i] - angs[i - 1], -180.0, 180.0)))
+	check("rzeznik E3 cleave: walking under a 48 px deck mid-windup turns blade <=45 deg/frame (%.1f)" % worst_turn, worst_turn <= 45.0)
+	em.free()
+
+	# 2. Strefy trafień `hit_zones` (A5) w obu zwrotach: głowa (szarpnięcie głowy > 10° przy słabszym tułowiu) i ciężkie (tułów ≥ 1,4× + krok ratunkowy)
+	var head_deg_min := INF
+	var head_torso_ok := true
+	var heavy_ratio_min := INF
+	var heavy_step_min := INF
+	var heavy_other_max := 0.0
+	var heavy_return_max := 0.0
+	var heavy_blade_min := INF
+	var no_step_in_charge := true
+	for flip in [false, true]:
+		var from_front := -1.0 if flip else 1.0
+		# Referencja zwykłego trafienia w tułów
+		var eb := Enemy.new()
+		root.add_child(eb)
+		eb.setup("rzeznik")
+		for f in 15: eb.pose(dt, "idle", flip, Color.WHITE)
+		var sk_b: Skeleton3D = eb.get("_sk"); var b_b: Dictionary = eb.get("_b")
+		var sp0_b := sk_b.get_bone_global_pose(b_b["Spine1"]).basis
+		eb.hit(from_front, 0)
+		var body_sp_deg := 0.0
+		for f in 24:
+			eb.pose(dt, "idle", flip, Color.WHITE)
+			body_sp_deg = maxf(body_sp_deg, rad_to_deg(sp0_b.get_rotation_quaternion().angle_to(sk_b.get_bone_global_pose(b_b["Spine1"]).basis.get_rotation_quaternion())))
+		eb.free()
+
+		# Trafienie w głowę (`HIT_HEAD`)
+		var eh := Enemy.new()
+		root.add_child(eh)
+		eh.setup("rzeznik")
+		for f in 15: eh.pose(dt, "idle", flip, Color.WHITE)
+		var sk_h: Skeleton3D = eh.get("_sk"); var b_h: Dictionary = eh.get("_b")
+		var hd0 := sk_h.get_bone_global_pose(b_h["Head"]).basis
+		var sp0_h := sk_h.get_bone_global_pose(b_h["Spine1"]).basis
+		eh.hit(from_front, Enemy.HIT_HEAD)
+		var hd_deg := 0.0
+		var hd_sp_deg := 0.0
+		for f in 24:
+			eh.pose(dt, "idle", flip, Color.WHITE)
+			hd_deg = maxf(hd_deg, rad_to_deg(hd0.get_rotation_quaternion().angle_to(sk_h.get_bone_global_pose(b_h["Head"]).basis.get_rotation_quaternion())))
+			hd_sp_deg = maxf(hd_sp_deg, rad_to_deg(sp0_h.get_rotation_quaternion().angle_to(sk_h.get_bone_global_pose(b_h["Spine1"]).basis.get_rotation_quaternion())))
+			heavy_blade_min = minf(heavy_blade_min, _blade_low(eh))
+		head_deg_min = minf(head_deg_min, hd_deg)
+		head_torso_ok = head_torso_ok and hd_sp_deg < body_sp_deg * 0.85
+		eh.free()
+
+		# Ciężkie trafienie (`HIT_HEAVY`) na postoju: mocniejszy przechył tułowia + krok ratunkowy jednej stopy + powrót
+		var ev := Enemy.new()
+		root.add_child(ev)
+		ev.setup("rzeznik")
+		for f in 20: ev.pose(dt, "idle", flip, Color.WHITE)
+		var sk_v: Skeleton3D = ev.get("_sk"); var b_v: Dictionary = ev.get("_b")
+		var sp0_v := sk_v.get_bone_global_pose(b_v["Spine1"]).basis
+		var rf0 := sk_v.get_bone_global_pose(b_v["RightFoot"]).origin
+		var lf0 := sk_v.get_bone_global_pose(b_v["LeftFoot"]).origin
+		ev.hit(from_front, Enemy.HIT_HEAVY)
+		var hv_sp_deg := 0.0
+		var r_move := 0.0
+		var l_move := 0.0
+		for f in 45:
+			ev.pose(dt, "idle", flip, Color.WHITE)
+			hv_sp_deg = maxf(hv_sp_deg, rad_to_deg(sp0_v.get_rotation_quaternion().angle_to(sk_v.get_bone_global_pose(b_v["Spine1"]).basis.get_rotation_quaternion())))
+			r_move = maxf(r_move, absf(sk_v.get_bone_global_pose(b_v["RightFoot"]).origin.x - rf0.x))
+			l_move = maxf(l_move, absf(sk_v.get_bone_global_pose(b_v["LeftFoot"]).origin.x - lf0.x))
+			heavy_blade_min = minf(heavy_blade_min, _blade_low(ev))
+		for f in 35:
+			ev.pose(dt, "idle", flip, Color.WHITE)
+		var ret_err := maxf(absf(sk_v.get_bone_global_pose(b_v["RightFoot"]).origin.x - rf0.x), absf(sk_v.get_bone_global_pose(b_v["LeftFoot"]).origin.x - lf0.x))
+		heavy_ratio_min = minf(heavy_ratio_min, hv_sp_deg / maxf(body_sp_deg, 0.01))
+		heavy_step_min = minf(heavy_step_min, maxf(r_move, l_move))
+		heavy_other_max = maxf(heavy_other_max, minf(r_move, l_move))
+		heavy_return_max = maxf(heavy_return_max, ret_err)
+		# W szarży `sp=2` ciężkie trafienie NIE wyzwala kroku ratunkowego
+		ev.motion_context({"grounded": true, "sp": 2})
+		ev.pose(dt, "walk", flip, Color.WHITE, 0.0, 1, true, 0.0, 2, false, 192.0, 192.0 * dt)
+		ev.hit(from_front, Enemy.HIT_HEAVY)
+		no_step_in_charge = no_step_in_charge and float(ev.get("_hr_step_t")) < 0.0
+		ev.free()
+	check("rzeznik E3 hit_zones: head>=10deg (%.1f, softer_torso=%s), heavy>=1.4x (%.2f), step>=0.10m (%.2f, other=%.3f<=0.03, ret=%.3f<=0.04), blade>=0 (%.3f), charge_no_step=%s" % [
+		head_deg_min, head_torso_ok, heavy_ratio_min, heavy_step_min, heavy_other_max, heavy_return_max, heavy_blade_min, no_step_in_charge],
+		head_deg_min >= 10.0 and head_torso_ok and heavy_ratio_min >= 1.4 and heavy_step_min >= 0.10 and heavy_other_max <= 0.03 and heavy_return_max <= 0.04 and heavy_blade_min >= -0.005 and no_step_in_charge)
+
+## Ostrze tasaka w bieżącej pozie: kąt w profilu (°, 0 — w przód, 90 — w górę), wierzch i czubek (px), najniższy punkt (m nad gruntem),
+## `fold` — iloczyn osi ostrza i przedramienia (ujemny: dłoń zgięta w tył ponad kąt prosty).
+func _blade_state(e: Node3D, sgn: float) -> Dictionary:
+	var sk: Skeleton3D = e.get("_sk")
+	var b: Dictionary = e.get("_b")
+	var bl: Array = e.get("_blade")
+	var g := sk.global_transform
+	var hand := sk.get_bone_global_pose(b["RightHand"])
+	var axis := (hand.basis.orthonormalized() * (bl[1] as Vector3)).normalized()
+	var seen := g.basis.orthonormalized() * axis
+	var out := {"ang": rad_to_deg(atan2(seen.y, seen.x * sgn)), "top": -INF, "tip": -INF, "low": INF,
+		"fold": (hand.origin - sk.get_bone_global_pose(b["RightForeArm"]).origin).normalized().dot(axis)}
+	for pt in bl[3]:
+		var q := g * (hand * (pt as Vector3)) - e.global_position
+		out["top"] = maxf(float(out["top"]), q.y / Enemy.PX)
+		out["tip"] = maxf(float(out["tip"]), q.x * sgn / Enemy.PX)
+		out["low"] = minf(float(out["low"]), q.y)
+	return out
+
 ## Podsumowanie audytów jeszcze bez asercji (klucze `POLISH_ENFORCE` = false) z liczbą otwartych pozycji.
 func polish_summary() -> void:
 	var todo: Array[String] = []
@@ -4039,6 +4241,7 @@ func _process(_dt: float) -> bool:
 	polish_audits()
 	rzeznik_etap1()
 	rzeznik_etap2()
+	rzeznik_etap3()
 	for kind in Enemy.SPEC:
 		var e: Node3D = Enemy.new()
 		root.add_child(e)
