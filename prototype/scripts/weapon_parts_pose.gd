@@ -920,8 +920,10 @@ static func big_tank_cut(c: Vector3) -> int:
 
 ## Przód HKM-9 z rusznikarni `part` ma w siatce koniec obcego zbiornika z drugim zegarem (−1).
 static func front_cut(c: Vector3, part: String) -> int:
-	if c.x < 0.5649:                                             # hkm_gel: strzępy obcej komory bez uszu celownika
-		return -1 if part == "hkm_gel" and c.x < 0.2400 and (c.y < 0.172 or Vector2(c.y - 0.1597, c.z).length() < 0.0243) else 0
+	if c.x < 0.5649:                                             # obca komora: w hkm_gel strzępy (uszy celownika zostają), w hkm_nozzle cały koniec z celownikiem
+		if part == "hkm_nozzle":
+			return -1 if c.x < 0.2960 else 0
+		return -1 if c.x < 0.2400 and (c.y < 0.172 or Vector2(c.y - 0.1597, c.z).length() < 0.0243) else 0
 	if part == "hkm_nozzle":
 		return -1 if c.x < 0.628 and c.y < (0.1463 if c.x < 0.624 else 0.1335) else 0
 	if absf(c.x - 0.568) < 0.0003 and c.y < 0.147:               # czarna przegroda pod osłoną
@@ -961,12 +963,18 @@ static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 		var plug := GunModel.piece(body, factory[1])
 		plug.transform = Transform3D(Basis.from_scale(Vector3(1.0, 1.15, 1.15)), Vector3(0.0, 0.094 - 0.0875 * 1.15, 0.0))
 		front.add_child(plug)
-		if part == "hkm_gel":
-			# Siatka zaczyna się strzępami obcej komory: zamiast nich fabryczna szyjka z celownikiem i ścięty z tyłu kołnierz osłony.
-			front.add_child(GunModel.piece(body, factory[0]))
-			for flange in [[0.0225, 0.0249, 0.2341, 0.2366], [0.0249, 0.0249, 0.2366, 0.2428]]:
-				_add_skinned(front, Props._cyl(flange[0], flange[3] - flange[2], flange[1], 48), Transform3D(along, Vector3((flange[2] + flange[3]) * 0.5, 0.1597, 0.0)), jacket,
-					func(p: Vector3, uv: Vector2) -> Vector2: return Vector2(lerpf(0.370, 0.432, pingpong(uv.x * 6.0, 1.0)), 0.326 + (p.x - 0.2341) * 1.98))
+		# Zamiast obcej komory fabryczna szyjka z celownikiem i ścięty z tyłu początek osłony: [promień z tyłu, z przodu, x od, do].
+		front.add_child(GunModel.piece(body, factory[0]))
+		var nozzle := part == "hkm_nozzle"
+		var sleeve := [[0.0225, 0.0238, 0.2341, 0.2366], [0.0238, 0.0238, 0.2366, 0.2553], [0.0238, 0.0238, 0.2553, 0.2765], [0.0238, 0.0238, 0.2765, 0.2977]] if nozzle \
+			else [[0.0225, 0.0249, 0.2341, 0.2366], [0.0249, 0.0249, 0.2366, 0.2428]]
+		for s in sleeve:
+			_add_skinned(front, Props._cyl(s[0], s[3] - s[2], s[1], 48), Transform3D(along, Vector3((s[2] + s[3]) * 0.5, 0.1597, 0.0)), jacket,
+				func(p: Vector3, uv: Vector2) -> Vector2:
+					var around := pingpong(uv.x * 6.0, 1.0)
+					if nozzle:
+						return Vector2(lerpf(0.364, 0.412, around), 0.985 - pingpong(p.x - 0.2341, 0.0212) * 1.894)
+					return Vector2(lerpf(0.370, 0.432, around), 0.326 + (p.x - 0.2341) * 1.98))
 		jacket.mesh = GunModel.cut(jacket.mesh, 1, front_cut.bind(part), true)[0]
 	var shell := (tank if tank is MeshInstance3D else tank.find_children("*", "MeshInstance3D", true, false)[0]) as MeshInstance3D
 	var stock := shell.mesh

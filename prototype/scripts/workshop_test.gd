@@ -3119,8 +3119,8 @@ func _clean_table() -> void:
 		and CleanJob.parse_act("clean").is_empty() and CleanJob.parse_act("clean|999|1|0|0|0").is_empty())
 
 ## Broń na stole i na ławie (po `PartsPose.rest`) rozkłada się na te same podzespoły co model z GunModel.build: fabryczna i z każdą częścią osobno.
-## Podzespół schodzi w całości (co najmniej 80% trójkątów; z siatek HKM-9 wtopione kawałki sąsiadów wracają na swoje miejsce), a po rozebraniu
-## nic nie wisi w powietrzu obok korpusu.
+## Podzespół schodzi w całości (co najmniej 80% trójkątów; z siatek HKM-9 wtopione kawałki sąsiadów wracają na swoje miejsce, a z przodów
+## z rusznikarni odpada obca komora — tej się nie liczy), a po rozebraniu nic nie wisi w powietrzu obok korpusu.
 func _whole_parts() -> void:
 	var fails: Array[String] = []
 	var runs := 0
@@ -3129,6 +3129,17 @@ func _whole_parts() -> void:
 	var tris := func(n: Node3D) -> int:
 		var list: Array = [n] + n.find_children("*", "MeshInstance3D", true, false)
 		return list.reduce(func(sum: int, m: Node) -> int: return sum + ((m as MeshInstance3D).mesh.get_faces().size() / 3 if m is MeshInstance3D else 0), 0)
+	var foreign := func(n: Node3D) -> int:                           # trójkąty obcej komory, które `front_cut` odrzuca
+		var part := String(n.get_meta("part", ""))
+		if part != "hkm_nozzle" and part != "hkm_gel":
+			return 0
+		var out := 0
+		for m in [n] + n.find_children("*", "MeshInstance3D", true, false):
+			if m is MeshInstance3D:
+				var f: PackedVector3Array = m.mesh.get_faces()
+				for i in range(0, f.size(), 3):
+					out += int(PartsPose.front_cut((f[i] + f[i + 1] + f[i + 2]) / 3.0, part) < 0)
+		return out
 	for w in Weapons.COUNT:
 		var key := String(Weapons.def(w).key)
 		if Weapons.def(w).is_melee() or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
@@ -3150,7 +3161,7 @@ func _whole_parts() -> void:
 				fails.append("%s: podzespoły %s zamiast %s" % [tag, got, names])
 			else:
 				for i in want.size():
-					var share := float(tris.call(table.comps[i]["node"])) / float(tris.call(want[i]))
+					var share := float(tris.call(table.comps[i]["node"])) / float(tris.call(want[i]) - foreign.call(want[i]))
 					if share < 0.8:
 						fails.append("%s: schodzi %.0f%% %s" % [tag, share * 100.0, names[i]])
 			var loose: Array = table.meshes().filter(func(mi: MeshInstance3D) -> bool: return table._meshes[mi] < 0).map(
