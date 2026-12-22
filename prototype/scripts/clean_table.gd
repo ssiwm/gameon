@@ -20,6 +20,10 @@ const LIFT := 0.09                            ## m — łuk podnoszonego podzesp
 const SPOUT := Vector3(-0.133, 0.233, 0.0)   ## czubek dzióbka oliwiarki w układzie węzła [m]
 const OIL_TILT := 1.2                         ## przechył oliwiarki [rad]: dzióbek niżej niż denko puszki
 const TOOLS := ["rod", "brush", "rag", "oiler"]
+## Krótki korpus (P-83, M-83, SPREAD-12 bez łoża i kolby) nie sięga obu klocków kołyski i stałby na samym chwycie — kładzie się na boku na
+## płótnie między klockami, za rzędami podzespołów. Dłuższe korpusy zostają w kołysce.
+const BED_X := Vector2(-0.505, -0.055)        ## wolne płótno między klockami (station_furniture.py: klocki w x −0,54 i −0,02)
+const BED_Z := -0.327                         ## tylny brzeg leżącego korpusu (góra broni ku ścianie, jak podzespoły)
 
 var job := CleanJob.new()
 var gun: Node3D
@@ -34,6 +38,9 @@ var _muzzle := Vector3.ZERO
 var _fwd := 1.0
 var _origin := Vector3.ZERO
 var _rest_y := 0.0                            ## wysokość broni w kołysce (układ holdera)
+var _body: Array = []                         ## węzły korpusu: [[węzeł, transform w broni], …]
+var _body_rest := Transform3D.IDENTITY        ## korpus leżący na boku (układ broni); IDENTITY — zostaje w kołysce
+var _body_xf := Transform3D.IDENTITY          ## korpus teraz
 var _drop: MeshInstance3D                     ## kropla oleju pod dzióbkiem
 var _tool_now := ""
 
@@ -57,6 +64,7 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 	gun.position = origin + Vector3(GUN_X, CANVAS_Y, GUN_Z) - Vector3(body.get_center().x, body.position.y, body.get_center().z)
 	_rest_y = gun.position.y
 	_lay_out()
+	_lay_body()
 	holder.add_child(gun)
 	var dirt := ShaderMaterial.new()
 	var ds := Shader.new()
@@ -123,6 +131,37 @@ func _collect() -> void:
 			_frame = c["box"] if first else _frame.merge(c["box"])
 			first = false
 	_fwd = 1.0 if _muzzle.x >= _frame.get_center().x else -1.0
+	for n in gun.get_children():
+		if n is Node3D and not comps.any(func(c: Dictionary) -> bool: return c["node"] == n):
+			_body.append([n, (n as Node3D).transform])
+
+## Miejsce korpusu na boku między klockami kołyski, gdy bez zdjętych podzespołów nie ma się na czym oprzeć.
+func _lay_body() -> void:
+	var loose := comps.any(func(c: Dictionary) -> bool: return not bool(c["feed"]))
+	if not loose or _frame.size.x > BED_X.y - BED_X.x or BED_Z + _frame.size.y > ROWS_Z - GAP * 0.5:
+		return
+	var half := _frame.size.x * 0.5
+	var x := clampf(gun.position.x + _frame.get_center().x, _origin.x + BED_X.x + half, _origin.x + BED_X.y - half)
+	var at := Vector3(x, _origin.y + CANVAS_Y + _frame.size.z * 0.5 + 0.001, _origin.z + BED_Z + _frame.size.y * 0.5) - gun.position
+	_body_rest = Transform3D(Basis(Vector3.RIGHT, -PI * 0.5), at) * Transform3D(Basis.IDENTITY, -_frame.get_center())
+
+## Korpus przy bieżących wagach podzespołów: kładzie się po zdjęciu ostatniego i wstaje, gdy wraca pierwszy.
+func _place_body() -> void:
+	if _body_rest == Transform3D.IDENTITY:
+		return
+	var off := 1.0
+	for i in comps.size():
+		if not bool(comps[i]["feed"]):
+			off = minf(off, float(job.w[i]))
+	var s := smoothstep(0.35, 1.0, off)
+	_body_xf = _between(Transform3D.IDENTITY, _body_rest, _frame, s)
+	for e in _body:
+		if is_instance_valid(e[0]):
+			(e[0] as Node3D).transform = _body_xf * (e[1] as Transform3D)
+
+## Korpus leży na boku (szmatka pracuje z góry, nie od strony kamery).
+func body_flat() -> bool:
+	return _body_xf.basis.y.y < 0.5
 
 func _box(n: Node3D) -> AABB:
 	var out := AABB()
@@ -226,13 +265,14 @@ func rest_box(i: int) -> AABB:
 ## Klatka: podzespoły, brud i olej, narzędzia.
 func tick(delta: float) -> void:
 	job.tick(delta)
+	_place_body()
 	for i in comps.size():
 		var c: Dictionary = comps[i]
 		var n: Node3D = c["node"]
 		if not is_instance_valid(n):
 			continue
 		var s := 1.0 if bool(c["feed"]) else float(job.w[i])      # broń na stole jest rozładowana — magazynek zawsze na płótnie
-		n.transform = _between(c["base"], c["rest"], c["box"], s)
+		n.transform = _between(c["base"], c["rest"], c["box"], s, _body_xf)
 	for mi in _meshes:
 		if not is_instance_valid(mi):
 			continue
@@ -245,21 +285,22 @@ func tick(delta: float) -> void:
 			_set[mi] = [d, o]
 	_tick_tools()
 
-## Położenie między miejscem w broni i na płótnie: obrót wokół środka podzespołu, środek po łuku.
-func _between(a: Transform3D, b: Transform3D, box: AABB, s: float) -> Transform3D:
+## Położenie między miejscem w broni i na płótnie: obrót wokół środka podzespołu, środek po łuku. `hold` — korpus teraz (miejsce
+## podzespołu w broni jedzie razem z nim, gdy korpus leży na boku).
+func _between(a: Transform3D, b: Transform3D, box: AABB, s: float, hold := Transform3D.IDENTITY) -> Transform3D:
 	if s <= 0.0:
-		return a
+		return hold * a
 	if s >= 1.0:
 		return b
-	var turn := Basis(Vector3.RIGHT, -PI * 0.5 * s)
+	var turn := Basis(hold.basis.get_rotation_quaternion().slerp(Quaternion(Vector3.RIGHT, -PI * 0.5), s))
 	var ca := box.get_center()
 	var cb := (b * a.affine_inverse()) * ca
-	var c := ca.lerp(cb, s) + Vector3(0.0, LIFT * sin(PI * s), 0.0)
+	var c := (hold * ca).lerp(cb, s) + Vector3(0.0, LIFT * sin(PI * s), 0.0)
 	return Transform3D(turn, c) * Transform3D(Basis.IDENTITY, -ca) * a
 
 ## Obrys celu czynności (podzespół na płótnie albo korpus w kołysce) w układzie korzenia.
 func _target_box(target: int) -> AABB:
-	var b := _frame
+	var b := _body_xf * _frame
 	if target >= 0 and target < comps.size():
 		var c: Dictionary = comps[target]
 		b = ((c["node"] as Node3D).transform * (c["base"] as Transform3D).affine_inverse()) * (c["box"] as AABB)
@@ -273,7 +314,7 @@ func _tool_pose(tool: String, target: int, q: float) -> Transform3D:
 	var s := box.size
 	match tool:
 		"rod":                                                   # wycior w przewodzie: tam i z powrotem, im brudniejsza broń, tym więcej razy
-			var m := _muzzle
+			var m := _body_xf * _muzzle
 			if target >= 0:
 				m = ((comps[target]["node"] as Node3D).transform * (comps[target]["base"] as Transform3D).affine_inverse()) * _muzzle
 			m += gun.position
@@ -286,6 +327,8 @@ func _tool_pose(tool: String, target: int, q: float) -> Transform3D:
 			return Transform3D(Basis(Vector3.UP, -0.7 + 0.2 * sin(k)) * Basis(Vector3.BACK, 0.22), at)
 		"rag":                                                   # szmatka po boku korpusu w kołysce (bok ku kamerze)
 			var k := TAU * q * 2.5
+			if body_flat():                                      # korpus leży na płótnie — szmatka po jego górnym boku
+				return Transform3D(Basis(Vector3.UP, 0.4 * sin(k)), Vector3(c.x + 0.3 * s.x * cos(k), box.end.y + 0.002, c.z + 0.22 * s.z * sin(k)))
 			var at := Vector3(c.x + 0.3 * s.x * cos(k), c.y + 0.22 * s.y * sin(k), box.end.z + 0.003)
 			return Transform3D(Basis(Vector3.BACK, 0.4 * sin(k)) * Basis(Vector3.RIGHT, PI * 0.5), at)
 		"oiler":                                                 # oliwiarka przechylona, czubek dzióbka 3 cm nad podzespołem

@@ -1475,15 +1475,12 @@ func _world_anchor(slot: String) -> Vector2:
 			n += 1
 	if n > 0:
 		p /= float(n)
-	else:                                                   # gniazdo bez podzespołu (mechanizm): punkt na długości broni (lufa w prawo)
-		var box := AABB()
-		var first := true
-		for mi in gun.find_children("*", "MeshInstance3D", true, false):
-			var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
-			box = b if first else box.merge(b)
-			first = false
-		var along := float(GunStage.SLOT_ALONG.get(slot, 0.5))
-		p = Vector3(box.position.x + box.size.x * along, box.get_center().y, box.get_center().z)
+	else:                                                   # gniazdo bez podzespołu: lufa i wylot na osi przewodu, mechanizm w przekroju bryły
+		var w := int(LIST[_sel])
+		var key := String(Weapons.def(w).key)
+		p = gun.global_transform * GunStage.slot_point(gun, key, Parts.decode(key, Profile.fit_code(w)), slot)
+		if not p.is_finite():
+			return Vector2(INF, INF)
 	var aspect := size.x / size.y
 	var fr: Dictionary = _station.focus_frame(aspect, focus_band(), 0.0)
 	var q := StationShot.project(p, fr, aspect)

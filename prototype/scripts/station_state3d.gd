@@ -21,6 +21,7 @@ extends RefCounted
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
+const NearGun := preload("res://scripts/near_gun.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -345,8 +346,23 @@ func sync(delta: float) -> void:
 		_tick_service(delta)
 	if mode == "bench" and mount != null:
 		_tick_mount(delta)
+	if (mode == "service" or mode == "bench") and _worker_ui() != null:
+		_near_textures()
 	if mode == "lab":
 		_tick_lab(delta)
+
+## Broń przed lokalnym graczem dostaje tekstury 4K, gdy wczytają się w tle (near_gun.gd).
+func _near_textures() -> void:
+	if mode == "service":
+		if table != null:
+			NearGun.sync(table.gun, table.key)
+		return
+	var gun := bench_gun_node()
+	if gun == null or gun.has_meta(NearGun.DONE):
+		return
+	var g := bench_gun(worker())
+	if not g.is_empty():
+		NearGun.sync(gun, String(g[0]))
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:

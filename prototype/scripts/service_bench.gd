@@ -75,8 +75,8 @@ func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, {"aim_h": CleanTable.CANVAS_Y + box.size.y * 0.5, "aim_x": CleanTable.GUN_X / StationShot.PX})
 
 ## Zbliżenie przygaszone jak ława ARMS, tokarka i pracownia: wisząca lampa stanowiska (spot 9) przepalała jasną stal broni na płótnie.
-const OVERHEAD := 0.35
-const LAMP := 0.70
+const OVERHEAD := 0.45
+const LAMP := 0.60
 const EXPOSURE := 0.82
 
 func overhead_light() -> float:

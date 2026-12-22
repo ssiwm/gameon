@@ -4323,7 +4323,9 @@ func _sync_dormant() -> void:
 			if wl != null and is_instance_valid(wl):
 				for ch in (wl as Node3D).get_children():
 					if ch is Light3D and ch.has_meta("e0"):
-						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0"))
+						# przygaszenie przy zbliżeniu (`_station_overhead`) dotyczy reflektora oglądanego stanowiska — nie wracać do pełnej mocy
+						var near := _sp_over if ch is SpotLight3D and n.get_instance_id() == _sp_over_id else 1.0
+						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0")) * near
 			var tp = _tarps.get(n.get_instance_id())
 			if d and (tp == null or not is_instance_valid(tp)) and _geo_key != "":
 				tp = _build_tarp(n as Node2D)
