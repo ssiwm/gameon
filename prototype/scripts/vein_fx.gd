@@ -96,21 +96,23 @@ void fragment() {
 	float beat = mix(0.72 + 0.28 * sin(clock * 11.0 - to_edge * 6.0), 0.86, calm);
 	if (kind == 0) {
 		vec2 q = vec2(x, along * 0.9);
+		float fray = 1.0;
 		float d = to_edge;
 		if (v_part > 1.5) {
 			float w = (x > 0.0) ? span.y : -span.x;
-			d = pow(pow(abs(x) / w, 10.0) + pow(max(v_p.y, 0.0) / high, 10.0), 0.1);      // prostokąt jak na serwerze, tylko z miękkimi rogami
+			d = pow(pow(abs(x) / w, 6.0) + pow(max(v_p.y, 0.0) / high, 6.0), 0.1667);      // prostokąt jak na serwerze, z miękkimi rogami
 			q = vec2(length(v_p.xy) * 1.1, atan(v_p.y, x) * 2.6 + 9.0);
+			fray = 1.0 - smoothstep(0.70, 0.95, d + 0.17 * (vn(v_p.xy * 2.1 + seed) - 0.3));      // żyły nikną ku granicy strzępami, nie równą krawędzią
 		}
 		float on = smoothstep(0.0, 0.24, grow * 1.28 - d - 0.16 * vn(q * 1.6 + seed));
-		float line = veins(q) * on;
-		float rim = smoothstep(0.034, 0.0, abs(d - 0.965 + 0.05 * (vn(q * 2.3 + seed) - 0.5))) * (0.35 + 0.65 * grow) * (0.35 + 0.65 * vn(q * 3.1 - seed));
-		float fill = on * (v_part > 1.5 ? 0.16 : 0.42) * (1.0 - 0.6 * d);
+		float line = veins(q) * on * fray;
+		float rim = smoothstep(0.034, 0.0, abs(d - 0.965 + 0.05 * (vn(q * 2.3 + seed) - 0.5))) * (0.35 + 0.65 * grow) * (0.35 + 0.65 * vn(q * 3.1 - seed)) * mix(0.35, 1.0, fray);
+		float fill = on * fray * (v_part > 1.5 ? 0.16 : 0.42) * (1.0 - 0.6 * d);
 		float in_zone = 1.0 - smoothstep(0.985, 1.0, d);
 		a = in_zone * max(max(line * (0.55 + 0.45 * grow), rim), fill);
 		c = col * (0.02 + (v_part > 1.5 ? 0.15 : 0.30) * max(line, rim) * beat * (0.6 + 0.4 * grow)) + vec3(0.10, 0.035, 0.02) * pow(line, 4.0) * grow;
 		c += vec3(0.42, 0.13, 0.06) * flash * max(line, 0.25 * (1.0 - d));       // cios: krew w żyłach rozbłyskuje, tło tylko się zapala
-		a = max(a, in_zone * flash * (v_part > 1.5 ? 0.22 : 0.5) * (1.0 - 0.5 * d));
+		a = max(a, in_zone * fray * flash * (v_part > 1.5 ? 0.22 : 0.5) * (1.0 - 0.5 * d));
 	} else if (kind == 1) {
 		float zc = (along + 0.45) / 1.55;
 		float d = length(vec2(to_edge, zc * 0.42));
@@ -549,10 +551,10 @@ func _tick_claws(delta: float, info: Dictionary, pts: Dictionary) -> void:
 			continue
 		im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 		for e: Array in pt:
-			var a := 0.30 * (1.0 - float(e[2]) / 0.13)
-			im.surface_set_color(Color(0.45, 0.20, 0.15, a))
+			var a := 0.42 * pow(1.0 - float(e[2]) / 0.13, 1.5)      # ciemna: w mroku jaśniejsza wyglądała jak płaski kawałek papieru
+			im.surface_set_color(Color(0.13, 0.035, 0.025, a))
 			im.surface_add_vertex(e[0])
-			im.surface_set_color(Color(0.25, 0.05, 0.04, a * 0.15))
+			im.surface_set_color(Color(0.07, 0.01, 0.01, 0.0))
 			im.surface_add_vertex((e[0] as Vector3).lerp(e[1], 1.35))
 		im.surface_end()
 	_trail.visible = im.get_surface_count() > 0
