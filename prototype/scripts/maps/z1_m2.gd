@@ -32,6 +32,8 @@ const HINT_ZONES := {"culvert": [28, 0, 43, 29]}
 ## Zawał przy nadawaniu (MAPS_PLAN.md §4): podest między studnią stacji a tunelem drezyny — po nadawaniu do wyjścia tylko torem.
 ## Razem z deskami w kol. 66: do 1.7.948 zostawały przed samą skałą i dało się je rozbić po nic.
 const COLLAPSE := [[66, 36, 70, 40]]
+## Co po nim zostaje (`falls3d.gd`, tylko widok): obryw na dnie studni, a w komorze pod zasypanym otworem osypisko za torem i odłamki na pomostach.
+const FALLS := {"walls": [["fall3", 66, 39]], "drops": [{"col": 69.2, "row": 51, "decks": [[69, 72, 43], [67, 70, 45], [65, 70, 47]]}]}
 ## Broń na ziemi („g") od lewej: strzelba na dziedzińcu, kusza (cicha — pasuje do celu pobocznego) na antresoli chaty. Kilof przy wieży zniknął w 1.7.495
 ## (B1: ma go każdy) — zamurowane przejście „q" w lewej ścianie podziemnej hali (skrytka ze złomem i amunicją; wejście 3 kafle, wiersze 37-39) bierze każdy.
 const WEAPONS := [Weapons.SRUT8, Weapons.CIEGNO6]

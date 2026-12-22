@@ -66,6 +66,7 @@ const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
+const Falls3D := preload("res://scripts/falls3d.gd")
 const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
@@ -1614,7 +1615,7 @@ func _front_defs() -> Array:
 	return _level.get("front")
 
 ## Kroki wersji „po zawale” (`_build_world` z `pair`): poza `_load_steps`, osobno jako `after_ms`.
-const AFTER_STEPS := ["level_after", "patch"]
+const AFTER_STEPS := ["level_after", "falls", "patch"]
 
 ## Kroki `_build_world` w kolejności (nazwa do pomiaru, wywołanie). Kolejność ma znaczenie: ciecze potrzebują strumieni, las — dna lasu itd.
 ## `pair` (mapa z zawałem, COLLAPSE_LOAD_PLAN.md E2): kafle sprzed zawału pod `pair.before`, wszystko inne raz pod `root` z wierszy sprzed
@@ -1637,6 +1638,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	if "--nosteps" in OS.get_cmdline_user_args():
 		nat_steps = []                                      # dev: pomosty na nogach jak dawniej (porównanie A/B, `STEPS_PLAN.md`)
 	var paired := not pair.is_empty()
+	var falls: Dictionary = _level.get("falls") if _level != null and _level.get("falls") != null else {}      # ślady zawału (`falls3d.gd`)
 	var rows_after: Array = pair.get("rows_after", rows)
 	# tło (D2): z wierszy po zawale; `--bgbefore` — z wierszy sprzed zawału (dev, porównanie A/B)
 	var rows_bg: Array = rows if "--bgbefore" in OS.get_cmdline_user_args() else rows_after
@@ -1651,7 +1653,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 				Watchtower3D.preview_lights(root, wt)
 			Backdrop3D.build_frames(root, rows)],
 		["steps", func() -> void:
-			Crag3D.trim(nat_steps, caves, Heap3D.SETS if _has_rubble_zone() else [])
+			Crag3D.trim(nat_steps, caves, (Heap3D.SETS if _has_rubble_zone() else []) + Falls3D.sets(falls))
 			Step3D.build(root, rows, nat_steps)],
 		["liquids", func() -> void:
 			Level3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
@@ -1722,11 +1724,15 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		var ra: Node3D = pair["after"]
 		steps.append_array([
 			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
+			["falls", func() -> void: Falls3D.build(ra, falls, _timber_mat(SUPPORT_TINT))],
 			["patch", func() -> void:
+				Falls3D.start(falls)                                # skopana ziemia: runo i rekwizyty łatki jej ustępują
 				_with_patch(pair, 2, func() -> void:
 					Level3D.build_undergrowth(ra, rows_after)
 					Level3D.build_front_edge(ra, rows_after)
 					Front3D.build(ra, front, front_skip, Settings.quality_idx == 0, rows_after))
+				Falls3D.build_scar(ra, falls, rows_after, _timber_mat(SUPPORT_TINT))
+				Falls3D.finish()
 				pair["front_after"] = Front3D.world_state()],
 		])
 	return steps

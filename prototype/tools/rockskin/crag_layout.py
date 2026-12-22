@@ -7,7 +7,7 @@ dokłada generator, ten sam co dla ścian tuneli.
 Układ współrzędnych: x od kotwicy (m), y nad gruntem, z świata gry (+z ku kamerze). Kotwice i wysokości z mapy 1.1 (T = 1,3091 m):
 `tor66` — lewy brzeg najniższej półki (kol. 57), `tor97` — bok przyczółka zerwanego mostu (kol. 97; drugi przyczółek, kol. 124, to ten sam
 model w odbiciu), `cavel` / `caver` — brzeg wylotu jaskini (kol. 148 i 192), `heap` / `heapdug` — środek kafla przegrody zawału (kol. 146,
-podłoga sztolni). Test `tools/test_crag.gd` porównuje je z mapą, więc po zmianie
+podłoga sztolni), `fall5` / `fall3` — lico ściany zamkniętej zawałem (`Falls3D`). Test `tools/test_crag.gd` porównuje je z mapą, więc po zmianie
 mapy trzeba tu poprawić liczby i wypiec skałę od nowa.
 """
 import math
@@ -519,6 +519,88 @@ class Heap:
         return s > 0.9
 
 
+class Fall(Heap):
+    """Obryw przy ścianie, którą zamknął zawał z danych mapy (`Falls3D`: galeria 1.1, dno szybu 1.2). Początek układu: lico tej ściany
+    na podłodze, wyrobisko po stronie −x. Odłamy stoją jeden na drugim od podłogi do stropu na całej głębokości, a za pasem gry schodzi
+    z nich osypisko. W pasie chodu bryły wystają z lica najwyżej o `OUT`, bo tam dochodzą postacie."""
+
+    OUT = 0.24                                      # m: tyle bryły wchodzą w pas gry (pół szerokości postaci zostaje wolne)
+
+    def __init__(self, rows, wl, tris):
+        self.H, self.UP = rows * T, rows * T + 0.30     # odłamy chowają się za wyłomem stropu
+        self.dug, self.wl, self.wr, self.TRIS = False, wl, 0.0, tris
+        self.ORG = (0.0, 0.0, 0.0)
+        self.box = ((-wl - 0.6, 1.05), (-0.50, self.UP + 0.15), (self.Z0 - 0.1, 1.12))
+        self.ledges = []
+
+    def top(self, g, x, z):
+        t = min(max((-x - 0.15) / (self.wl - 0.15), 0.0), 1.0)
+        n = g.noise(x, z * 2.0, 1.3, 61) * 0.5
+        hx = self.UP * (0.62 * (1.0 - t) ** 2.6 + 0.38 * (1.0 - t)) * (1.0 + 0.30 * n)      # stromo u góry, u dołu łagodny stożek
+        hz = 0.05 + max(-self.LANE - z, 0.0) * 2.0 * (1.0 + 0.3 * n)
+        return min(hx, hz)
+
+    def bulge(self, g, y, z):
+        """Lico zatoru: x (m) powierzchni odłamów. W pasie gry blisko ściany, przed nim i za nim wysunięte."""
+        out = self.OUT if abs(z) < self.LANE + 0.12 else 0.55 * (1.0 - 0.45 * min(y / self.H, 1.0))
+        return -out * (0.72 + 0.28 * g.noise(z * 1.7, y, 0.8, 63))
+
+    def build(self, g):
+        rng = g.rng
+        top = lambda x, z: self.top(g, x, z)
+        nx, nz = 18, 9
+        xs = np.linspace(-self.wl, 0.0, nx + 1)
+        zs = np.linspace(self.Z0 - 0.2, -self.LANE, nz + 1)
+        for i in range(nx):                         # rdzeń osypiska
+            for k in range(nz):
+                h = top(0.5 * (xs[i] + xs[i + 1]), 0.5 * (zs[k] + zs[k + 1])) - 0.36
+                if h > 0.0:
+                    g.solid(xs[i] - 0.02, xs[i + 1] + 0.02, -0.6, h, zs[k] - 0.02, zs[k + 1] + 0.02)
+        y = -0.4                                    # rdzeń zatoru: tuż za licem ściany, żeby między odłamami nie było prześwitów
+        while y < self.UP:
+            g.solid(0.10 + rng.uniform(-0.05, 0.05), 0.95, y, y + 0.52, self.Z0, 0.96)
+            y += 0.5
+        # wielkie płyty stropu zsunięte po osypisku za pasem gry
+        k = self.H / (5 * T)
+        for x0, y0, ln, th, dip, z0, z1 in ((-0.95, 2.35 * k, 3.0 * k, 0.44, 62.0, -2.2, -1.0), (-1.75, 0.95 * k, 2.2 * k, 0.36, 38.0, -1.75, -0.72),
+                                           (-0.42, 4.55 * k, 1.9 * k, 0.40, 74.0, -2.3, -0.9)):
+            g.block(x0 - 0.5 * ln, x0 + 0.5 * ln, y0 - 0.5 * th, y0 + 0.5 * th, z0, z1, jit=6.0, skew=9.0, bev=(0.03, 0.12), dip=dip)
+        # zator: od największych odłamów do klinów między nimi
+        area = self.UP * 3.4
+        for s0, s1, d in ((0.95, 1.45, 0.9), (0.55, 0.9, 2.6), (0.28, 0.5, 5.0)):
+            for _ in range(int(area * d)):
+                s = rng.uniform(s0, s1)
+                y, z = rng.uniform(0.05, self.UP - 0.15), rng.uniform(self.Z0 + 0.2, 0.92 - 0.62 * s)
+                self.tumble(g, (max(self.bulge(g, y, z), -0.7) + 0.5 * s + rng.uniform(0.0, 0.16), y, z), s, most=26.0)
+        # osypisko: jak przy zatorze w sztolni, tylko w jedną stronę
+        q = self.wl / 3.2
+        for s0, s1, n in ((0.75, 1.15, 20), (0.4, 0.68, 58), (0.2, 0.38, 110)):
+            for _ in range(int(n * q)):
+                s = rng.uniform(s0, s1)
+                x = -self.wl * rng.random() ** 0.8
+                z = rng.uniform(self.Z0 + 0.3, -self.LANE - 0.55 * s)
+                h = top(x, z)
+                if h >= 0.12 * s:
+                    self.tumble(g, (x, h - 0.30 * s, z), s, flat=0.85)
+        for _ in range(int(300 * q)):               # drobny rumosz na osypisku
+            s = 0.07 * (0.34 / 0.07) ** (rng.random() ** 1.6)
+            x = rng.uniform(-self.wl - 0.35, -0.1)
+            z = rng.uniform(self.Z0 + 0.2, -self.LANE - 0.5 * s)
+            g.stone(x, max(top(x, z) if top(x, z) > 0.12 else 0.0, 0.0) + s * rng.uniform(-0.25, 0.15), z, s)
+        for _ in range(70):                         # niski rumosz przed pasem gry, gęsty przy ścianie
+            s = 0.07 * (0.46 / 0.07) ** (rng.random() ** 1.4)
+            f = rng.random() ** 1.7
+            z = rng.uniform(self.LANE + 0.5 * s + 0.04, self.Z1 - 0.5 * s)
+            g.stone(-0.25 - f * 1.7, s * rng.uniform(-0.12, 0.10), z, s * (1.0 - 0.45 * f))
+        for _ in range(26):                         # klin u stóp ściany przed pasem gry
+            s = rng.uniform(0.25, 0.55)
+            x = -rng.uniform(0.05, 0.75)
+            self.tumble(g, (x, (1.0 + x / 0.8) * rng.uniform(0.1, 0.55), rng.uniform(self.LANE + 0.5 * s, 0.98 - 0.4 * s)), s)
+        for _ in range(34):                         # w pasie chodu tylko okruchy
+            s = rng.uniform(0.05, 0.12)
+            g.stone(-0.15 - 2.4 * rng.random() ** 1.5, 0.0, rng.uniform(-self.LANE, self.LANE), s)
+
+
 class Stones(Heap):
     """Luźne odłamki (`Heap3D.stones`): gruz sypiący się z zawału i urobek w strefach wydobycia. Osobne głazy zawieszone nad gruntem, każdy
     w swojej komórce; `rock_bake.py` tnie je na części i zmniejsza do `SIZE`, więc kamień ma tyle przełomów, co głaz."""
@@ -555,6 +637,8 @@ class Stones(Heap):
 LAYOUTS = {
     "heap": (Heap(False), 1501),                    # zawał w sztolni: zator (`View3D._rubble_heap`)
     "heapdug": (Heap(True), 1551), "stones": (Stones(), 1601),                  # … i to, co zostaje po odkopaniu (`View3D._spawn_cave_remains`)
+    "fall5": (Fall(5, 3.6, 26000), 1651),            # obryw przy ścianie po zawale z danych mapy: galeria 1.1 (5 kafli wysokości)
+    "fall3": (Fall(3, 2.9, 16000), 1701),            # … i dno szybu 1.2 (3 kafle)
     "tor66": (Tor([(0.0, 3 * T, 2 * T), (3 * T, 6 * T, 4 * T), (6 * T, 9 * T, 6 * T), (9 * T, 14 * T, 8 * T)]), 1201),
     "tor97": (Stack([(0.0, 2 * T, 2 * T), (0.0, 2 * T, 4 * T)]), 1251),
     "cavel": (Slope(-1, 8 * T, 13 * T, 14.0), 1301),

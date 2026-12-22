@@ -14,12 +14,15 @@ extends Node
 ## 6. Ściany, które zamknął zawał (`Rockring3D.fall_segments`, 1.7.937): pasy skały pod jednym `RockFall` tylko w wersji „po zawale”,
 ##    widoczne po zawale, a po powrocie nie; stopnie z kłód (`logstep3d.gd`) osobno w obu wersjach — rampy 1.1 po zawale nie ma.
 ## 7. Przegroda w zasypanym miejscu (deski w 1.2, kol. 66) znika pod skałą, a stan z punktu kontrolnego jej tam nie stawia.
+## 8. Ślady zawału (`falls3d.gd`, `FALLS` mapy): węzeł `Falls` tylko w wersji „po zawale”; na skopanej ziemi nie rośnie trawa, a jej części
+##    przed przekrojem gasną razem z podłożem, gdy kamera schodzi pod ziemię.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
+const Falls3D := preload("res://scripts/falls3d.gd")
 const Weather := preload("res://scripts/weather.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
@@ -272,10 +275,40 @@ func _patch_checks(id: String) -> void:
 	var want: Array = LOG_FLIGHTS.get(id, [0, 0, 0])
 	check("%s: stopnie z kłód przed zawałem %d (skarp %d), po nim %d (skarp %d), węzłów LogSteps %d" % [id, logs[0], logs[2], logs[1], logs[3], logs[4]],
 		logs == [want[0], want[1], want[2], 0, (1 if int(want[0]) > 0 else 0) + (1 if int(want[1]) > 0 else 0)])
+	_falls_checks(id, shared, ra)
 	var fc: Array = Front3D.patch_cols.keys()
 	fc.sort()
 	check("%s: wspólna część bez elementów przed przekrojem w oknie zawału (podłoże: kolumny %s; %s)" % [id, "%d–%d" % [fc[0], fc[-1]] if not fc.is_empty() else "brak",
 		", ".join(bad.slice(0, 6)) if not bad.is_empty() else "0"], bad.is_empty())
+
+## Ślady zawału (8).
+func _falls_checks(id: String, shared: Node3D, ra: Node) -> void:
+	var defs: Dictionary = level.falls
+	var all := shared.find_children("Falls", "", true, false)
+	var top := ra.get_node_or_null("Falls") if ra != null else null
+	check("%s: ślady zawału tylko w wersji „po zawale” (węzłów Falls %d, w nim %d)" % [id, all.size(), top.get_child_count() if top != null else -1],
+		not defs.is_empty() and all.size() == 1 and top != null and top.get_child_count() >= (defs["walls"] as Array).size() * 2)
+	if not defs.has("scar") or top == null:
+		return
+	Falls3D.start(defs)
+	var grass := PackedStringArray()
+	var kept := 0
+	for n in ra.get_children():
+		if not n is MultiMeshInstance3D or String(n.name).begins_with("FrontGround_scar"):
+			continue
+		for p in ["Undergrowth_", "FrontGround_"]:
+			if String(n.name).begins_with(p):
+				for x: Transform3D in Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
+					if Falls3D.is_bare(x.origin.x, x.origin.z):
+						grass.append("%s (%.1f, %.1f)" % [n.name, x.origin.x, x.origin.z])
+					else:
+						kept += 1
+	Falls3D.finish()
+	var front := ra.get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with("FrontGround_scar"))
+	check("%s: skopana ziemia bez runa (%d roślin obok niej%s), przed przekrojem %d części i wszystkie gasną z podłożem" % [id, kept,
+		"" if grass.is_empty() else ", na niej " + ", ".join(grass.slice(0, 4)), front.size()],
+		top.get_node_or_null("Scar") != null and grass.is_empty() and kept > 0 and front.size() >= 6
+		and front.all(func(n: Node) -> bool: return Front3D._ground_nodes.has(n) and n.has_meta("gc")))
 
 ## Liczba węzłów stopni z kłód `prefix` pod `LogSteps` wersji `v`.
 func _logs_of(v: Node, prefix: String) -> int:

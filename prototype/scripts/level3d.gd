@@ -1556,6 +1556,8 @@ static func set_skin(cells: Dictionary, boxes := {}, plates := {}) -> void:
 ## Grunt pod runem poza siatką kafli (`logstep3d.gd` `lift`): (x, wierzch kafla y, z[, margines]) → o ile podnieść kępę, −1 — pominąć (lico z kłód, kafel
 ## cofnięty). Pusty — bez zmian. Kępy pomija się albo podnosi dopiero po wszystkich losowaniach, więc reszta mapy zostaje na miejscu.
 static var ground_lift := Callable()
+## (x, z) → czy leży tam skopana ziemia po zawale (`Falls3D.is_bare`): bez trawy, paproci i rekwizytów. Tylko podczas budowy łatki zawału.
+static var bare := Callable()
 const GROUND_EDGE_SKIP := 0.3              ## m: trawa i kępy krawędzi przekroju tak daleko od lica z kłód w głąb stopnia znikają
 
 const FLOOR_CUT := 0.05                    ## m: o tyle niżej kończy się beton pod posadzką z modeli
@@ -6948,6 +6950,8 @@ static func build_undergrowth(parent: Node3D, rows: Array) -> void:
 					if dy < 0.0:
 						continue
 					at.y += dy
+				if bare.is_valid() and bool(bare.call(at.x, at.z)):
+					continue
 				if bogs.is_empty() or bog_k(at.x, at.z) < 0.3:              # bagno przy korycie bez runa
 					(xf[kind] as Array).append(Transform3D(b, at))
 					(win[kind] as Array).append(split and patch_hit(c, r))
@@ -7046,13 +7050,15 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 				var gk := "grass_a" if rng.randf() < 0.6 else "grass_b"
 				if ground_lift.is_valid() and float(ground_lift.call(at.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) < 0.0:
 					continue                                       # lico z kłód: wierzch stopnia cofnięty, trawa wisiałaby w powietrzu
+				if bare.is_valid() and bool(bare.call(at.x, at.z)):
+					continue
 				(xf[gk] as Array).append(Transform3D(b * Basis.from_scale(Vector3(w, h, w)), at))
 				(win[gk] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.35:                                 # niska kępa tuż przed bryłą
 				var h2 := rng.randf_range(0.12, 0.32)
 				var b2 := Basis(Vector3.UP, rng.randf_range(-0.6, 0.6)).scaled(Vector3(h2 * 1.3, h2, h2 * 1.3))
 				var at2 := Vector3(top.x + rng.randf_range(-0.5, 0.5) * T, top.y - 0.04, DEPTH_FRONT + rng.randf_range(0.05, 0.5))
-				if not ground_lift.is_valid() or float(ground_lift.call(at2.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) >= 0.0:
+				if (not ground_lift.is_valid() or float(ground_lift.call(at2.x, top.y, DEPTH_FRONT, GROUND_EDGE_SKIP)) >= 0.0) and not (bare.is_valid() and bool(bare.call(at2.x, at2.z))):
 					(xf["grass_a"] as Array).append(Transform3D(b2, at2))
 					(win["grass_a"] as Array).append(split and patch_hit(c, r))
 			if rng.randf() < 0.5 and is_solid_ch(_ch(rows, c, r + 1)):      # korzenie na przekroju

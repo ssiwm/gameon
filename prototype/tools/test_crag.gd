@@ -9,20 +9,27 @@ extends SceneTree
 ## (5) zbocza wychodni stoją w całości za tyłem bryły gry i sięgają od gruntu do wierzchu płyty nawisu;
 ## (6) zawał w sztolni (`heap3d.gd`): zator zamyka przejście od podłogi po strop, a pas, którym chodzą postacie, jest poza kaflem przegrody
 ##     (i wszędzie po odkopaniu) wolny od skał i drewna; ułamana belka mieści się w podanych wymiarach, a luźne odłamki to osobne,
-##     zamknięte bryły wokół swojego środka.
+##     zamknięte bryły wokół swojego środka;
+## (7) ślady zawału z danych mapy (`falls3d.gd`, `FALLS` w 1.1 i 1.2): obryw stoi przy ścianie, którą zawał zamyka, na podłodze i po strop, nie
+##     zasłania wnęki obok; w wyrobisku i nad zasypanym wylotem pas chodu jest wolny; skopana ziemia leży w nim najwyżej `LANE_H` nad gruntem,
+##     przed nim nisko, a na brzegach siatki chowa się pod grunt.
 ## godot --headless --path prototype -s tools/test_crag.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
+const Falls3D := preload("res://scripts/falls3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const T := Level3D.T
 const RockskinTest := preload("res://tools/test_rockskin.gd")
-const SETS := {"tor66": 6, "tor97": 1, "cavel": 4, "caver": 4, "heap": 1, "heapdug": 1}      ## układ → liczba modułów
-const TRIS := {"tor66": 70000, "tor97": 17000, "cavel": 70000, "caver": 70000, "heap": 25000, "heapdug": 9500}      ## układ → najwięcej trójkątów pełnej siatki
+const SETS := {"tor66": 6, "tor97": 1, "cavel": 4, "caver": 4, "heap": 1, "heapdug": 1, "fall5": 1, "fall3": 1}      ## układ → liczba modułów
+const TRIS := {"tor66": 70000, "tor97": 17000, "cavel": 70000, "caver": 70000, "heap": 25000, "heapdug": 9500, "fall5": 25000, "fall3": 16000}      ## układ → najwięcej trójkątów pełnej siatki
 const HEAP_LOW := 0.16                     ## m: najwyższy kamień albo deska w pasie chodu obok zawału (postać przechodzi po nich)
+const FALL_OUT := 0.36                     ## m: tyle odłamy obrywu mogą wejść w pas chodu od ściany (pół szerokości postaci zostaje)
+const NICHE_HIGH := 1.5                    ## m: najwyższy rumosz przy krawędzi wejścia do wnęki obok obrywu (wejście ma 3,9 m)
 const SEAM_LONE := 0.08                    ## część wierzchołków szwu bez pary (dziś do 5%: osobne okruchy przy szwie)
 const PX_PER_M := 315.0                    ## px/m: trzykrotność gęstości tekstur modułów, tyle samo przepuszcza `rock_bake.py`
+const PX_PER_M_NEAR := 450.0               ## px/m: to samo dla zawałów, które mają 150 px/m zamiast 105 (stoją tuż przy postaci)
 var _frames := 0
 var _fail := 0
 
@@ -62,12 +69,13 @@ func _smeared(mesh: Mesh, key: String) -> int:
 	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 	var size := (load(Crag3D.DIR + "cr_%s_albedo.jpg" % key) as Texture2D).get_size()
+	var lim := PX_PER_M_NEAR if key.begins_with("heap") or key.begins_with("fall") else PX_PER_M
 	var n := 0
 	for i in range(0, idx.size(), 3):
 		for k in 3:
 			var a := idx[i + k]
 			var b := idx[i + (k + 1) % 3]
-			if ((uv[a] - uv[b]) * size).length() > PX_PER_M * pos[a].distance_to(pos[b]) + 4.0:
+			if ((uv[a] - uv[b]) * size).length() > lim * pos[a].distance_to(pos[b]) + 4.0:
 				n += 1
 				break
 	return n
@@ -265,6 +273,98 @@ func _heap() -> void:
 		var bb := Level3D.timber_broken(size, 7, both).get_aabb()
 		_check(bb.size.y > size.y * 0.85 and bb.end.y < size.y * 0.5 + 0.01 and bb.position.y > -size.y * 0.5 - 0.01 and maxf(bb.size.x, bb.size.z) < 0.21, "ułamana belka %s: %s" % [size, bb])
 
+func _falls() -> void:
+	for id: String in ["z1_m1", "z1_m2"]:
+		var map: Dictionary = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()
+		var defs: Dictionary = map["FALLS"]
+		var before: Array = map["MAP"]
+		var after: Array = []
+		for r in before.size():
+			var line := String(before[r])
+			for rc: Array in map["COLLAPSE"]:
+				if r >= int(rc[1]) and r <= int(rc[3]):
+					line = line.substr(0, int(rc[0])) + "#".repeat(int(rc[2]) - int(rc[0]) + 1) + line.substr(int(rc[2]) + 1)
+			after.append(line)
+		var lit := func(rows: Array, c: int, r: int) -> bool: return Level3D.is_solid_ch(Level3D._ch(rows, c, r))
+		for w: Array in defs["walls"]:
+			var c := int(w[1])
+			var r := int(w[2])
+			var bb := Crag3D.bounds(String(w[0]), Vector3.ZERO)
+			var h := 0                                             # wysokość zamkniętego przejścia
+			while not lit.call(before, c, r - 1 - h) and lit.call(after, c, r - 1 - h):
+				h += 1
+			_check(h == int(String(w[0]).right(1)) and lit.call(after, c - 1, r) and not lit.call(after, c - 1, r - 1), "%s %s: ściana (%d, %d) zamyka po zawale przejście na %d kafli" % [id, w[0], c, r, h])
+			_check(bb.end.y > float(h) * T + 0.2 and bb.position.y < -0.1, "%s %s: bryła od %.2f do %.2f m przy przejściu %.2f m" % [id, w[0], bb.position.y, bb.end.y, float(h) * T])
+			_check(bb.position.z >= -Level3D.DEPTH_BACK - 0.3 and bb.end.z <= Level3D.DEPTH_FRONT, "%s %s: bryła w z od %.2f do %.2f wystaje z przekroju" % [id, w[0], bb.position.z, bb.end.z])
+			for n: Dictionary in map.get("NICHES", []):            # przed wejściem do wnęki najwyżej niski rumosz
+				if int(n["c1"]) >= c or int(n["r1"]) < r - h or int(n["r0"]) >= r:
+					continue
+				var top := 0.0
+				for v in _faces(String(w[0]), Vector3(Falls3D.SINK, 0.0, 0.0), false):
+					top = maxf(top, v.y if v.x < -float(c - int(n["c1"]) - 1) * T else 0.0)
+				_check(top < NICHE_HIGH, "%s %s: osypisko zasłania wnękę w kol. %d–%d do %.2f m" % [id, w[0], int(n["c0"]), int(n["c1"]), top])
+		var root3d := Node3D.new()
+		Falls3D.start(defs)
+		Falls3D.build(root3d, defs, StandardMaterial3D.new())
+		Falls3D.build_scar(root3d, defs, after, StandardMaterial3D.new())
+		_check(root3d.get_node_or_null("Falls") != null, "%s: brak węzła Falls" % id)
+		var high := 0.0
+		var where := ""
+		for n in root3d.find_children("*", "GeometryInstance3D", true, false):
+			var xfs: Array = [(n as Node3D).transform]
+			var mesh: Mesh = null
+			if n is MultiMeshInstance3D:
+				mesh = (n as MultiMeshInstance3D).multimesh.mesh
+				xfs = Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh)
+			else:
+				mesh = (n as MeshInstance3D).mesh
+			var pts := mesh.get_faces()
+			for xf: Transform3D in xfs:
+				if absf(xf.origin.z) > 8.0:
+					_check(false, "%s: %s poza sceną (%s)" % [id, n.name, xf.origin])
+				for p in pts:
+					var v := xf * p
+					if absf(v.z) > Heap3D.LANE - 0.04:
+						continue
+					var c := floori(v.x / T)
+					var r := floori(-v.y / T)
+					if lit.call(after, c, r) or defs["walls"].any(func(w: Array) -> bool: return v.x > float(int(w[1])) * T - (FALL_OUT if v.y + float(int(w[2])) * T < 2.1 else 2.0 * FALL_OUT) and v.x < float(int(w[1])) * T + 1.2 and r < int(w[2]) and r > int(w[2]) - 8):
+						continue
+					while r < after.size() and not lit.call(after, c, r) and not Level3D.is_platform_ch(Level3D._ch(after, c, r)):
+						r += 1
+					if v.y + float(r) * T > high:
+						high = v.y + float(r) * T
+						where = "%s (%.2f, %.2f, %.2f)" % [n.name, v.x, v.y, v.z]
+		_check(high < HEAP_LOW, "%s: w pasie chodu %.2f m nad podłogą: %s" % [id, high, where])
+		if defs.has("scar"):
+			var s: Array = defs["scar"]
+			_check(range(int(s[0]), int(s[1]) + 1).all(func(c: int) -> bool: return not lit.call(before, c, int(s[2])) and lit.call(after, c, int(s[2])) and not lit.call(after, c, int(s[2]) - 1)),
+				"%s: kolumny skopanej ziemi %s nie są zasypanym wylotem" % [id, s])
+			var x0 := float(int(s[0])) * T - Falls3D.SCAR_PAD
+			var x1 := float(int(s[1]) + 1) * T + Falls3D.SCAR_PAD
+			var worst := [0.0, -INF, -INF]                         # pas chodu, przód ponad dozwolone, brzegi siatki
+			var dug := 0
+			for i in 120:
+				var x := lerpf(x0, x1, float(i) / 119.0)
+				for j in 9:
+					worst[0] = maxf(worst[0], Falls3D.soil(x, lerpf(-Falls3D.LANE, Falls3D.LANE, float(j) / 8.0)))
+				for j in 40:
+					var z := lerpf(Level3D.DEPTH_FRONT, Falls3D.SCAR_Z.y, float(j) / 39.0)
+					worst[1] = maxf(worst[1], Falls3D.soil(x, z) - Falls3D.LANE_H - Falls3D.FRONT_RISE.x - Falls3D.FRONT_RISE.y * (z - Level3D.DEPTH_FRONT))
+				worst[2] = maxf(worst[2], maxf(Falls3D.soil(x, Falls3D.SCAR_Z.x), Falls3D.soil(x, Falls3D.SCAR_Z.y)))
+				dug += 1 if Falls3D.is_bare(x, 0.0) else 0
+			for j in 60:
+				var z := lerpf(Falls3D.SCAR_Z.x, Falls3D.SCAR_Z.y, float(j) / 59.0)
+				worst[2] = maxf(worst[2], maxf(Falls3D.soil(x0, z), Falls3D.soil(x1, z)))
+			_check(worst[0] <= Falls3D.LANE_H + 0.001, "%s: ziemia w pasie chodu %.3f m nad gruntem" % [id, worst[0]])
+			_check(worst[1] <= 0.001, "%s: ziemia przed pasem gry %.2f m za wysoko" % [id, worst[1]])
+			_check(worst[2] < Falls3D.HIDE, "%s: brzeg siatki ziemi %.2f m nad gruntem — widać prostą krawędź" % [id, worst[2]])
+			_check(dug > 80, "%s: skopana ziemia tylko na %d ze 120 miejsc pasa" % [id, dug])
+			_check(root3d.get_node_or_null("Falls/Scar") != null, "%s: brak siatki ziemi" % id)
+		Falls3D.finish()
+		_check(not Level3D.bare.is_valid(), "skopana ziemia zostaje włączona po budowie łatki")
+		root3d.free()
+
 func _process(_dt: float) -> bool:
 	_frames += 1
 	if _frames < 2:
@@ -273,6 +373,7 @@ func _process(_dt: float) -> bool:
 	_tors()
 	_cave()
 	_heap()
+	_falls()
 	_memory()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
