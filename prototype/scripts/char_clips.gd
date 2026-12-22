@@ -34,19 +34,25 @@ const CLIPS := {
 	# Postój wyprostowany z biblioteki UAL (`idle`: naturalna, atletyczna postawa zamiast zgarbionego `idle_swat` z pochyleniem +42° kręgosłupa i +28° szyi).
 	"idle": {"file": "idle", "upper": 0.35},
 	"run": {"file": "run", "step": true, "phase0": 0.0, "upper": 0.55, "bounce": 0.8},
-	# Podział stanu „run” (char3d.gd `_clip_ws`, CHARACTER_QUALITY_PLAN.md Q2): trucht przy niższej prędkości (krótszy krok, mniejsze
-	# pochylenie) i bieg tyłem — ten sam trucht wstecz fazą kroku, tułów prawie pionowo (sprint od tyłu wyglądał jak „moonwalk”).
+	# Podział stanu „run” (char3d.gd `_split_run`, CHARACTER_QUALITY_PLAN.md Q2): trucht przy niższej prędkości, prawdziwy mocap biegu
+	# tyłem (`run_back`, 100STYLE `Swat_BR` z `rev = true` — bez „moonwalka”) oraz kulejący bieg przy ciężkich ranach (`run_limp`, `LimpLeft_FR`).
 	"run_jog": {"file": "jog", "step": true, "phase0": 0.0, "upper": 0.45, "bounce": 0.8},
-	"run_back": {"file": "jog", "step": true, "phase0": 0.0, "upper": 0.25, "bounce": 0.7},
+	"run_back": {"file": "run_back", "step": true, "phase0": 0.0, "rev": true, "upper": 0.35, "bounce": 0.7},
+	"run_limp": {"file": "run_limp", "step": true, "phase0": 0.0, "upper": 0.48, "bounce": 0.85},
 	"crouch": {"file": "crouch", "upper": 0.35, "drop": 0.05},
 	"crouch_walk": {"file": "crouch_run_toes", "step": true, "phase0": 0.0, "upper": 0.5, "drop": 0.52},   # nagranie biegnie wyżej niż hitbox kucania
+	"crouch_back": {"file": "crouch_back", "step": true, "phase0": 0.0, "rev": true, "upper": 0.42, "drop": 0.46},
 	"revive": {"file": "kneel", "hold": [0.3, 1.0, 3.6, 0.4], "arms": true},
 	"push": {"file": "push", "step": true, "phase0": 0.0, "arms": true},          # Push_Loop (UAL1): pchanie skrzyni oburącz, broń schowana
 	# Interact (UAL1): praca rąk na stojąco przy obiekcie (barykada, generator, stempel, drezyna; player.gd `work_pose`) — wyciągnięcie rąk
 	# przez 0,35 s, potem drobny ruch dłoni na wysokości piersi; broń schowana
 	"work": {"file": "work", "hold": [0.0, 0.5, 1.5, 0.35], "arms": true},
+	# Podkładanie ładunku / miny: głęboki przyklęk na jedno kolano (`kneel`, postęp sin(PI*t)) + IK dłoni dociskających ładunek do podłogi
+	"place": {"file": "kneel", "scrub": [0.25, 1.32], "arms": true},
 	"down": {"file": "down", "scrub": [0.15, 1.65], "drop": -0.05, "calm_legs": [0.85, 1.6]},
 	"getup": {"file": "getup", "scrub": [0.1, 1.5]},
+	# Rzut nad głową (`throw_overhand`, UAL2 OverhandThrow): warstwa górnej części ciała — okno [0.02..0.72] obejmuje pełny zamach za głową i wyrzut
+	"throw": {"file": "throw_overhand", "scrub": [0.02, 0.72], "upper_only": true},
 	"combat_chop": {"file": "combat_chop", "scrub": [0.0, 1.0], "additive": true},
 	"combat_slash": {"file": "combat_slash", "scrub": [0.0, 1.0], "additive": true},
 	"combat_reload": {"file": "combat_reload", "scrub": [0.0, 1.0], "additive": true},
@@ -366,18 +372,26 @@ static func _blend_tree(set_name: String) -> AnimationNodeBlendTree:
 		_blend.connect_node(StringName("seek_" + st), 0, StringName("a_" + st))
 		var c: Dictionary = tab[st]
 		var additive := bool(c.get("additive", false))
+		var upper_only := bool(c.get("upper_only", false))
 		var mix: AnimationNode = AnimationNodeAdd2.new() if additive else AnimationNodeBlend2.new()
 		if additive:
 			mix.filter_enabled = true
 			# Nogi idą z lokomocji; IK utrzymuje stopy na ziemi po przeniesieniu ciężaru bioder.
 			for bone in [HIPS, "mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2", "mixamorig_Neck", "mixamorig_Head"]:
 				mix.set_filter_path(NodePath("Skeleton3D:" + bone), true)
+		elif upper_only:
+			mix.filter_enabled = true
+			# Warstwa górnej połowy ciała (np. rzut w biegu): kręgosłup, głowa i obie ręce z klipu, nogi i biodra zostają z lokomocji.
+			for bone in ["mixamorig_Spine", "mixamorig_Spine1", "mixamorig_Spine2", "mixamorig_Neck", "mixamorig_Head",
+					"mixamorig_LeftShoulder", "mixamorig_LeftArm", "mixamorig_LeftForeArm", "mixamorig_LeftHand",
+					"mixamorig_RightShoulder", "mixamorig_RightArm", "mixamorig_RightForeArm", "mixamorig_RightHand"]:
+				mix.set_filter_path(NodePath("Skeleton3D:" + bone), true)
 		_blend.add_node(StringName("mix_" + st), mix)
 		_blend.connect_node(StringName("mix_" + st), 0, prev)
 		_blend.connect_node(StringName("mix_" + st), 1, StringName("seek_" + st))
 		prev = StringName("mix_" + st)
 		_order.append([st, StringName("parameters/mix_%s/%s" % [st, "add_amount" if additive else "blend_amount"]), StringName("parameters/seek_%s/seek_request" % st),
-				(_source(st, set_name)["anim"] as Animation).length, bool(c.get("step", false)), float(c.get("phase0", 0.0)), c.get("scrub"), c.get("hold"), additive,
+				(_source(st, set_name)["anim"] as Animation).length, bool(c.get("step", false)), float(c.get("phase0", 0.0)), c.get("scrub"), c.get("hold"), additive or upper_only,
 				bool(c.get("rev", false)) or (not _override(st).is_empty() and bool(_override(st)[1]))])
 	_blend.connect_node(&"output", 0, prev)
 	return _blend
@@ -441,8 +455,10 @@ static func bounce_fix(tree: AnimationTree, weights: Dictionary, hips_up: float)
 ## time = zegar postaci (s) dla pętli bez kroku, progress = {stan → postęp 0..1} dla klipów jednorazowych.
 static func drive(tree: AnimationTree, weights: Dictionary, phase: float, time: float, progress: Dictionary) -> void:
 	var acc := 1.0
+	var tab: Dictionary = SETS[tree.get_meta("set", "player")]
 	for st in weights:
-		if not bool((SETS[tree.get_meta("set", "player")][st] as Dictionary).get("additive", false)):
+		var c: Dictionary = tab[st]
+		if not bool(c.get("additive", false)) and not bool(c.get("upper_only", false)):
 			acc -= float(weights[st])
 	acc = maxf(acc, 0.0)
 	for o in (_orders[tree.get_meta("set", "player")] as Array):
@@ -461,6 +477,6 @@ static func drive(tree: AnimationTree, weights: Dictionary, phase: float, time: 
 				tree.set(o[2], lerpf(float(h[0]), float(h[1]), smoothstep(0.0, 1.0, s / t_in)) if s < t_in
 						else float(h[1]) + pingpong(s - t_in, float(h[2]) - float(h[1])))
 			else:
-				var ph := (0.25 - phase) if bool(o[9]) else (phase - 0.25)
+				var ph := float(progress.get("_back_ph", 0.25 - phase)) if bool(o[9]) else (phase - 0.25)
 				tree.set(o[2], fposmod(ph + float(o[5]), 1.0) * dur if o[4] else fposmod(time, dur))
 	tree.advance(0.0)

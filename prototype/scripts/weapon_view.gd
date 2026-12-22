@@ -17,6 +17,9 @@ const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
+const StationState := preload("res://scripts/station_state3d.gd")
 
 const HAND := Vector2(13, 14)         ## dłoń w klatce broni 72×28 w pikselach arkusza (obrót wokół niej; y = środek klatki, więc flip_v nie przesuwa); zgodne z tools/gun_icons_hd.py
 const FLASH_TIME := 0.055
@@ -25,6 +28,64 @@ const CROSS_DIST := 72.0              ## px od wylotu, gdy celujesz klawiaturą
 ## Rozmiar celownika (promień, ramiona, łuki, hitmarker i grubość linii) względem wersji 1.6: −30%.
 ## Skaluje całość razem, więc proporcje między rozrzutem, ciepłem i przeładowaniem zostają.
 const CROSS_SCALE := 0.7
+
+## Zmiana broni na modelu postaci, liczona z replikowanego stanu gracza: co trzymają dłonie w dwóch fazach dobycia (do SWAP — chowanie
+## poprzedniej broni, potem wyciąganie nowej) i która broń długa wisi na plecach. Wspólne z sąsiednimi stanowiskami strzelnicy (range_others.gd).
+class Draw:
+	const SWAP := 0.44                   ## faza, w której nowa broń zastępuje w dłoniach poprzednią (char3d.gd `draw_t`)
+	var t := -1.0                        ## 0..1 dobycia, <0 = brak
+	var secs := 0.25                     ## s całego dobycia
+	var held := -1                       ## broń w dłoniach (w fazie chowania — poprzednia)
+	var to := -1                         ## broń, dla której zaczęło się trwające dobycie
+	var last_long := -1                  ## ostatnio trzymana broń długa z zestawu
+	var notches := {}                    ## broń → nacięcia widziane, gdy była trzymana (replikowane są tylko nacięcia broni w dłoniach)
+	var _rate := 0.0
+
+	## Klatka: `draw_secs` — czas dobycia, gdyby zaczynało się teraz. Zwraca true w klatce, w której dobycie rusza (także od nowa, gdy gracz
+	## zmienił broń jeszcze w trakcie dobycia).
+	func step(p: Node, draw_secs: float, delta: float) -> bool:
+		var w := int(p.get("weapon"))
+		var kit: Vector3i = p.get("kit")
+		var started := false
+		if int(p.get("w_state")) != Controller.State.DRAW:
+			t = -1.0
+			to = -1
+		elif to != w:
+			started = true
+			to = w
+			secs = maxf(draw_secs, 0.14)
+			t = 0.0 if held != w and owned(kit, held) else SWAP      # oddanej albo zużytej broni nie ma czego chować
+			_rate = (1.0 - t) / secs
+		elif t >= 0.0:
+			t += delta * _rate
+			if t >= 1.0:
+				t = -1.0
+		if t < 0.0 or t >= SWAP:
+			held = w
+		if held == kit.x or held == kit.y:
+			last_long = held
+		notches[w] = int(p.get("notches"))
+		return started
+
+	func stowing() -> bool:
+		return t >= 0.0 and t < SWAP
+
+	## Broń długa na plecach (−1 — żadna): ostatnio trzymana, a gdy to ona jest w dłoniach — druga z zestawu. `table` — broń leżąca na stole
+	## stanowiska: jej kopii nie ma wtedy na plecach, za to odłożona z dłoni wisi na plecach.
+	func stowed(kit: Vector3i, table := -1) -> int:
+		var skip := table if table >= 0 else held
+		for w: int in [last_long, kit.x, kit.y]:
+			if w != skip and (w == kit.x or w == kit.y) and Weapons.is_valid(w) and Weapons.is_primary(w):
+				return w
+		return -1
+
+	## Czy gracz ma broń `w` przy sobie: zestaw `kit` oraz pistolet, maczeta i kilof, które nosi każdy. Inna broń w ręku to broń mocy.
+	static func owned(kit: Vector3i, w: int) -> bool:
+		return Weapons.is_valid(w) and (w == kit.x or w == kit.y or w == kit.z or w in [Weapons.START_SIDEARM, Weapons.START_MELEE, Weapons.TOOL])
+
+	## Czas dobycia broni `d` u zdalnego gracza (jego `state_t` nie jest replikowane): jak w weapon_controller.gd `select_slot` i `_power_rpc`.
+	static func secs_of(kit: Vector3i, d: WeaponDef, mastery := 1.0) -> float:
+		return d.draw_time * mastery if owned(kit, d.id) else Controller.POWER_DRAW
 
 var player: CharacterBody2D
 var ctrl: Node
@@ -53,8 +114,8 @@ var _spark_t := 0.0
 var _beam_end := Vector2.ZERO
 var _beam_wall := false
 var _beam_normal := Vector2.ZERO
-var _draw_anim := 0.0
-var _prev_state := 0
+var _draw_anim := 0.0                  ## 1..0 dobycia sprite'a 2D (postać 3D ma dwufazowe `_draw`)
+var _draw := Draw.new()
 var _tint := Color.WHITE
 var _facing := 1.0
 var _sq := 1.0
@@ -179,10 +240,11 @@ func update(delta: float, tint: Color, facing: float, squash_y: float) -> void:
 	_flash_t = maxf(0.0, _flash_t - delta)
 	_hit_t = maxf(0.0, _hit_t - delta)
 	_spark_t = maxf(0.0, _spark_t - delta)
-	if player.w_state == Controller.State.DRAW and _prev_state != Controller.State.DRAW:
+	# właściciel zna prawdziwy czas dobycia (broń mocy dobywa się szybciej), u zdalnych wynika z broni i zestawu
+	if _draw.step(player, ctrl.state_t if ctrl.is_owner() else Draw.secs_of(player.kit, d, ctrl.mastery_mult(d.id)), delta):
 		_draw_anim = 1.0
-	_prev_state = player.w_state
-	_draw_anim = maxf(0.0, _draw_anim - delta / maxf(d.draw_time, 0.1))
+	else:
+		_draw_anim = maxf(0.0, _draw_anim - delta / _draw.secs)
 	_motion.sample(player.w_action, player.w_action_clock, 0.0 if ctrl.is_owner() else delta)
 	_swing_t = _motion.phase if _motion.action.y == Motion.MELEE and _motion.phase < 1.0 else -1.0
 	_reload_t = _motion.phase if _motion.action.y == Motion.RELOAD else -1.0
@@ -283,9 +345,21 @@ func _update_gun3d(d: WeaponDef) -> void:
 		_glow.visible = false
 	var c3d: Node2D = player.c3d
 	var swinging := _swing_t >= 0.0
-	var wd := Weapons.def(_swing_w) if swinging else d
-	c3d.set_gun(String(wd.key), ctrl.fit_of(wd.id), ctrl.notches_of(wd.id))      # części gracza i nacięcia na kolbie widoczne na modelu (gun_model.gd)
+	var wd := Weapons.def(_swing_w if swinging else _draw.held)
+	c3d.set_gun(String(wd.key), ctrl.fit_of(wd.id), _notches_of(wd.id))          # części gracza i nacięcia na kolbie widoczne na modelu (gun_model.gd)
+	if _local:
+		c3d.set_gun_wear(_wear_of(wd.id))          # stan broni, która jest teraz w dłoniach (w pierwszej fazie dobycia to jeszcze poprzednia)
+	c3d.draw_to = String(d.key) if _draw.stowing() and not swinging else ""
 	c3d.set_back_tool(String(Weapons.def(Weapons.TOOL).key))                     # kilof ma każdy (B1): na plecach, gdy nie jest w dłoniach
+	c3d.set_sidearm(ctrl.fit_of(Weapons.START_SIDEARM), _notches_of(Weapons.START_SIDEARM))      # pistolet też: w kaburze na udzie
+	var table := _table_gun()
+	c3d.sidearm_away = table == Weapons.START_SIDEARM                            # leży na stole przed postacią: kabura jest pusta
+	var stow_id := _draw.stowed(player.kit, table)                                # broń długa na plecach; cios bronią białą jej nie zmienia
+	if stow_id >= 0:
+		c3d.set_stowed_gun(String(Weapons.def(stow_id).key), ctrl.fit_of(stow_id), _notches_of(stow_id))
+	else:
+		c3d.set_stowed_gun("")
+	c3d.set_carried_wear(_wear_of(stow_id), _wear_of(Weapons.START_SIDEARM))
 	var v := 0.0                                  # rad, dodatnie = lufa w dół (względem kierunku patrzenia)
 	var kick := 0.0
 	var rl := -1.0
@@ -303,20 +377,46 @@ func _update_gun3d(d: WeaponDef) -> void:
 				rl = prog
 			Controller.State.CHARGE:
 				kick = -player.w_charge * 1.2
-		if _draw_anim > 0.0:
-			v = 1.1 * ease(_draw_anim, 2.2)
 	var recoil_pose := Motion.recoil_at(_shot_key, _shot_elapsed, _shot_strength)
 	c3d.gun_recoil_m = recoil_pose.x
 	c3d.gun_recoil_rad = recoil_pose.y
-	c3d.fire_t = _shot_elapsed
+	# ciągły ogień (LR-7, HKM-9) nie wysyła innym graczom sygnału strzału: broń na linii celowania trzyma u nich replikowane `w_firing`
+	c3d.fire_t = 0.0 if _shot_elapsed < 0.0 and player.w_firing and d.is_continuous() and not player.dead else _shot_elapsed
 	c3d.reload_variant = _reload_variant
 	c3d.gun_extra = v
+	c3d.draw_t = _draw.t if (not swinging and rl < 0.0) else -1.0
 	c3d.gun_kick_px = kick if player.w_state == Controller.State.CHARGE else 0.0
 	c3d.recoil_px = 0.0
 	c3d.charge_t = clampf(player.w_charge, 0.0, 1.0) if player.w_state == Controller.State.CHARGE else 0.0
-	c3d.cycle_t = _cyc_t if (not swinging and rl < 0.0) else -1.0
+	c3d.cycle_t = _cyc_t if (not swinging and rl < 0.0 and _shot_key == String(wd.key)) else -1.0     # cykl należy do broni, która strzeliła
 	c3d.reload_t = rl
 	c3d.swing_t = _swing_t
+
+## Nacięcia broni `w`: swojej — z profilu, cudzej — zapamiętane z chwili, gdy gracz ją trzymał (bez tego przy zmianie znikałyby z chowanej broni).
+func _notches_of(w: int) -> int:
+	return ctrl.notches_of(w) if ctrl.is_owner() else int(_draw.notches.get(w, 0))
+
+## Zużycie broni 0..1 na modelu (ostrość dla broni białej): stan broni zna tylko lokalny gracz (Profile), u innych model jest czysty.
+func _wear_of(w: int) -> float:
+	if not _local or w < 0:
+		return 0.0
+	var wd := Weapons.def(w)
+	return 1.0 - clampf((Profile.edge_of(String(wd.key)) if wd.is_melee() else Profile.condition(String(wd.key))) / 100.0, 0.0, 1.0)
+
+## Broń gracza leżąca na stole ławy albo konserwacji (−1 — żadna), z tych samych zapisów co station_state3d.gd `bench_gun` i `table_gun`.
+func _table_gun() -> int:
+	var act: String = player.station_act
+	var w := -1
+	match String(player.station):
+		"bench":
+			var m := MountJob.parse_act(act)
+			w = StationState.bench_weapon(act) if m.is_empty() else int(m["weapon"])
+		"service":
+			var c := CleanJob.parse_act(act)
+			w = CleanJob.parse_gun(act) if c.is_empty() else int(c["weapon"])
+		_:
+			return -1
+	return w if w >= 0 else int(player.weapon)
 
 ## Dev (--newgun): sprite HD z mapą normalnych zamiast wiersza z guns.png (oś obrotu: dłoń, 16 px na piksel świata).
 const HAND_HD := Vector2(104, 112)

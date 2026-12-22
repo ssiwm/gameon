@@ -6,6 +6,7 @@ extends RefCounted
 
 const CleanJob := preload("res://scripts/clean_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 
 ## Miejsca na modelu clean_bench w metrach od jego początku (generator: płótno 1,02 × 0,52 m, kołyska `GX`, wierzch `TOP` + płótno 4 mm).
@@ -44,6 +45,7 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 		return false
 	var bm: Vector3 = Char3D.gun_info(gun_key)["muzzle"]
 	gun = GunModel.build(gun_key, part_ids, bm)
+	PartsPose.rest(gun, gun_key)                                 # te same stałe elementy mechaniki co w dłoniach
 	gun.name = "WorkerGun"
 	key = gun_key
 	ids = part_ids

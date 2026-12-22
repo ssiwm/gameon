@@ -1,0 +1,407 @@
+extends SceneTree
+## Kadry QA animacji postaci i mechaniki broni (TPP). Postać prowadzona klatka po klatce jak w grze: akcje (przeładowanie, rzut, dobycie…) biegną
+## w swoim czasie, węzły modelu trafiają do wspólnego świata jak w `view3d.gd`, a zdjęcie powstaje w zadanej chwili. Scena to podłoga i trzy
+## światła; `env` kadru dokłada to, przy czym postać pracuje w grze (generator, futryna, krawędź pomostu), w miejscu i skali z gry. Uruchamiać tylko z `override.cfg` QA z osobnym katalogiem użytkownika:
+##   godot --path prototype -s tools/shot_anim_aaa.gd -- --out=KATALOG [--only=wyrażenie] [--cell=480]
+## `--only` filtruje kadry po nazwie „arkusz/kadr” (np. `--only=reload/m83|gaits`).
+
+const Char3D := preload("res://scripts/char3d.gd")
+const Level3D := preload("res://scripts/level3d.gd")
+const Motion := preload("res://scripts/weapon_motion.gd")
+const Hand := preload("res://scripts/hand_release.gd")
+
+const DT := 1.0 / 60.0
+const STEPS := 100                       ## klatek prowadzenia przed zdjęciem (mniej: `steps` kadru)
+const BATCH := 12                        ## kadrów naraz w świecie
+const COLS := 4
+const SS := 2                             ## nadpróbkowanie kadru
+const GEN_Z := -1.10                     ## m: środek generatora w głąb (przód modelu na −0,2 m, view3d.gd ITEM_Z)
+const FRAME_X := 0.56                    ## m: futryna przed postacią
+const DRAW_SECS := 0.45                  ## dobycie: typowy czas broni długiej
+const LOOKS := ["male_scav", "female_scav", "male_hazmat", "female_hazmat", "male_medic", "female_medic"]
+
+var _out := "user://kadry"
+var _only: RegEx
+var _cell := Vector2i(480, 560)
+var _world: World3D
+var _stage: Node3D
+var _jobs: Array[Dictionary] = []
+var _live: Array[Dictionary] = []        ## [{job, vp, actor, chars: [{c3, actor, spec}]}]
+var _next := 0
+var _k := 0
+var _wait := 0
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--out="):
+			_out = a.substr(6)
+		elif a.begins_with("--only="):
+			_only = RegEx.create_from_string(a.substr(7))
+		elif a.begins_with("--cell="):
+			_cell = Vector2i(int(a.substr(7)), int(a.substr(7)) * 7 / 6)
+	DirAccess.make_dir_recursive_absolute(_out)
+	_build_stage()
+	_list_jobs()
+	if _only != null:
+		_jobs = _jobs.filter(func(j: Dictionary) -> bool: return _only.search(String(j["sheet"]) + "/" + String(j["name"])) != null)
+	print("[KADRY] ", _jobs.size())
+
+func _build_stage() -> void:
+	_world = World3D.new()
+	var holder := SubViewport.new()
+	holder.world_3d = _world
+	holder.size = Vector2i(8, 8)
+	holder.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	root.add_child(holder)
+	_stage = Node3D.new()
+	holder.add_child(_stage)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.11, 0.13, 0.15)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.60, 0.63, 0.68)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.15
+	env.ssao_enabled = true
+	we.environment = env
+	_stage.add_child(we)
+	for l in [[Vector3(-42, 34, 0), 1.65, Color(1.0, 0.96, 0.90), true], [Vector3(-12, -58, 0), 0.65, Color(0.76, 0.84, 1.0), false], [Vector3(-18, 165, 0), 0.85, Color(0.92, 0.95, 1.0), false]]:
+		var d := DirectionalLight3D.new()
+		d.rotation_degrees = l[0]
+		d.light_energy = l[1]
+		d.light_color = l[2]
+		d.light_specular = 0.45 if l[3] else 0.08                   # wypełnienia zastępują światło otoczenia, więc nie kładą własnych odblasków
+		d.shadow_enabled = l[3]
+		d.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		d.directional_shadow_max_distance = 9.0
+		d.shadow_bias = 0.02
+		d.shadow_normal_bias = 0.8
+		_stage.add_child(d)
+	var fl := MeshInstance3D.new()
+	var pl := PlaneMesh.new()
+	pl.size = Vector2(400.0, 16.0)
+	fl.mesh = pl
+	var fm := StandardMaterial3D.new()
+	fm.albedo_color = Color(0.17, 0.19, 0.21)
+	fm.roughness = 0.9
+	fl.material_override = fm
+	_stage.add_child(fl)
+
+# ---------------------------------------------------------------- lista kadrów
+
+## Kadr: `cam` = [obrót postaci °, wysokość celu m, odległość m, przesunięcie w bok m, wysokość kamery ponad celem m].
+func _job(sheet: String, name: String, spec: Dictionary) -> void:
+	spec["sheet"] = sheet
+	spec["name"] = name
+	_jobs.append(spec)
+
+func _list_jobs() -> void:
+	var full := [24.0, 0.92, 3.7, 0.12, 0.10]
+	for i in 4:
+		_job("1_chody", "bieg_tylem_%d" % i, {"look": "male_scav", "anim": "run", "speed": 95.0, "back": true, "steps": 90 + i * 7, "cam": full})
+	for i in 4:
+		_job("1_chody", "kucanie_tylem_%d" % i, {"look": "female_medic", "anim": "crouch_walk", "speed": 45.0, "back": true, "steps": 90 + i * 14, "cam": [24.0, 0.78, 3.5, 0.12, 0.10]})
+	for i in 4:
+		_job("1_chody", "utykanie_1hp_%d" % i, {"look": "male_hazmat", "gun": "spread12", "anim": "run", "speed": 72.0, "damage": 0.72, "steps": 90 + i * 9, "cam": full})
+	var tt := [0.08, 0.24, 0.38, 0.52, 0.64, 0.76, 0.88, 0.98]
+	for i in 4:
+		var tb: float = [0.30, 0.42, 0.54, 0.72][i]
+		_job("2_dobycie", "p64_na_m83_%02d" % int(tb * 100.0), {"look": "male_scav", "draw": ["p64", "m83"], "act": ["draw_t", tb, DRAW_SECS], "cam": [-30.0, 0.98, 3.4, 0.06, 0.08]})
+	for i in 8:
+		_job("2_dobycie", "m83_na_p64_%02d" % int(float(tt[i]) * 100.0), {"look": "male_scav", "draw": ["m83", "p64"], "act": ["draw_t", tt[i], DRAW_SECS], "cam": [-30.0, 0.98, 3.4, 0.06, 0.08]})
+	var stow := ["m83", "srut8", "spread12", "ciegno6", "gniew4", "widmo1"]
+	for i in 6:
+		_job("3_plecy", "%s_%s" % [LOOKS[i], stow[i]], {"look": LOOKS[i], "gun": "p64", "stow": stow[i], "acc_back": 3, "cam": [148.0, 1.02, 3.1, 0.0, 0.12]})
+	_job("3_plecy", "bieg_male_scav_m83", {"look": "male_scav", "gun": "p64", "stow": "m83", "acc_back": 3, "anim": "run", "speed": 95.0, "cam": [148.0, 0.95, 3.5, 0.0, 0.10]})
+	_job("3_plecy", "bieg_female_hazmat_hkm9", {"look": "female_hazmat", "gun": "p64", "stow": "hkm9", "acc_back": 3, "anim": "run", "speed": 95.0, "cam": [148.0, 0.95, 3.5, 0.0, 0.10]})
+	for i in 4:
+		var t: float = [0.14, 0.36, 0.52, 0.80][i]
+		_job("4_rzut_polozenie", "granat_%02d" % int(t * 100.0), {"look": "male_scav", "act": ["throw_t", t], "prop": "frag", "cam": [20.0, 1.02, 3.5, 0.10, 0.08]})
+	for i in 4:
+		var t2: float = [0.14, 0.36, 0.52, 0.80][i]
+		_job("4_rzut_polozenie", "flara_bieg_%02d" % int(t2 * 100.0), {"look": "female_scav", "anim": "run", "speed": 75.0, "act": ["throw_t", t2], "prop": "flare", "steps": 90 + i * 7, "cam": [20.0, 1.02, 3.5, 0.10, 0.08]})
+	for i in 4:
+		var t3: float = [0.16, 0.40, 0.62, 0.86][i]
+		_job("4_rzut_polozenie", "ladunek_%02d" % int(t3 * 100.0), {"look": "female_scav", "act": ["place_t", t3, Hand.PLACE_S], "prop": "charge", "cam": [22.0, 0.72, 3.3, 0.14, 0.12]})
+	_job("5_czynnosci", "self_heal", {"look": "female_medic", "anim": "work", "work": "self_heal", "cam": [-24.0, 1.10, 2.4, 0.08, 0.10]})
+	_job("5_czynnosci", "heal_ally", {"look": "male_medic", "anim": "revive", "work": "heal_ally", "patient": "female_scav", "p_anim": "idle", "p_face": -1.0, "cam": [-30.0, 0.84, 3.6, 0.30, 0.16]})
+	_job("5_czynnosci", "revive", {"look": "male_scav", "anim": "revive", "work": "revive", "patient": "female_medic", "cam": [26.0, 0.52, 3.0, -0.10, 0.35]})
+	_job("5_czynnosci", "defib", {"look": "female_medic", "anim": "revive", "work": "defib", "patient": "male_scav", "cam": [26.0, 0.52, 3.0, -0.10, 0.35]})
+	_job("5_czynnosci", "cleankit", {"look": "male_scav", "anim": "revive", "work": "cleankit", "cam": [-28.0, 0.62, 2.7, 0.20, 0.14]})
+	_job("5_czynnosci", "barricade", {"look": "male_hazmat", "anim": "work", "work": "barricade", "steps": 113, "env": "frame", "cam": [14.0, 0.98, 3.4, 0.16, 0.10]})
+	_job("5_czynnosci", "generator", {"look": "male_scav", "anim": "work", "work": "generator", "dx": 0.55, "env": "generator", "cam": [10.0, 0.90, 3.6, 0.20, 0.12]})
+	_job("5_czynnosci", "sowa", {"look": "male_medic", "gun": "p64", "stow": "m83", "scan": true, "cam": [-30.0, 1.06, 2.9, 0.08, 0.08]})
+	var near := [-16.0, 1.24, 2.05, 0.26, 0.06]
+	for t4 in [0.18, 0.36, 0.56, 0.86]:
+		_job("6_m83", "pusty_%02d" % int(float(t4) * 100.0), {"look": "male_scav", "act": ["reload_t", t4, 1.8], "variant": Motion.EMPTY, "cam": near})
+	for t5 in [0.24, 0.62]:
+		_job("6_m83", "zaciecie_%02d" % int(float(t5) * 100.0), {"look": "male_scav", "act": ["reload_t", t5, 1.2], "variant": Motion.CLEAR, "cam": near})
+	for t6 in [0.34, 0.60]:
+		_job("6_m83", "p64_pusty_%02d" % int(float(t6) * 100.0), {"look": "female_medic", "gun": "p64", "stow": "m83", "act": ["reload_t", t6, 1.4], "variant": Motion.EMPTY, "cam": [-20.0, 1.22, 1.9, 0.20, 0.06]})
+	var g7 := [["male_scav", "srut8", "reload_t", 0.50, 0.45, Motion.ROUND], ["female_medic", "srut8", "cycle_t", 0.44, 0.5, 0],
+		["male_hazmat", "hkm9", "reload_t", 0.44, 2.6, Motion.TACTICAL], ["female_scav", "ciegno6", "reload_t", 0.52, 1.5, Motion.TACTICAL],
+		["male_scav", "gniew4", "reload_t", 0.48, 0.7, Motion.ROUND], ["male_medic", "spread12", "reload_t", 0.26, 2.0, Motion.TACTICAL],
+		["female_hazmat", "widmo1", "reload_t", 0.44, 2.6, Motion.TACTICAL], ["female_scav", "sokol6", "reload_t", 0.44, 2.2, Motion.EMPTY]]
+	for g in g7:
+		_job("7_bronie", "%s_%s" % [g[1], "czolenko" if g[2] == "cycle_t" else "przeladowanie"], {"look": g[0], "gun": g[1], "act": [g[2], g[3], g[4]], "variant": g[5], "cam": [-18.0, 1.18, 2.4, 0.26, 0.06]})
+	for g8 in [["female_scav", "m83"], ["male_scav", "srut8"], ["male_medic", "gniew4"], ["female_hazmat", "ciegno6"]]:
+		_job("7_bronie", "celowanie_%s_%s" % g8, {"look": g8[0], "gun": g8[1], "cam": [-34.0, 1.28, 2.1, 0.20, 0.04]})
+	_job("8_stany", "brodzenie", {"look": "male_scav", "anim": "run", "speed": 58.0, "wade": 0.40, "cam": [22.0, 0.90, 3.5, 0.10, 0.10]})
+	_job("8_stany", "ogluszenie", {"look": "male_scav", "stun": 0.95, "cam": [-26.0, 1.00, 3.0, 0.04, 0.06]})
+	_job("8_stany", "krzyk", {"look": "female_scav", "scream": 0.95, "cam": [-38.0, 1.44, 1.25, 0.06, 0.02]})
+	_job("8_stany", "podciaganie", {"look": "female_scav", "anim": "jump", "mantle": 1.35, "env": "ledge", "cam": [-28.0, 1.02, 4.0, -0.42, 0.10]})
+	_job("8_stany", "warkocz_scav", {"look": "female_scav", "anim": "run", "speed": 95.0, "cam": [152.0, 1.30, 2.3, 0.0, 0.08]})
+	_job("8_stany", "warkocz_medic", {"look": "female_medic", "anim": "run", "speed": 95.0, "cam": [152.0, 1.30, 2.3, 0.0, 0.08]})
+	_job("8_stany", "postoj", {"look": "male_medic", "steps": 240, "shift": true, "cam": [-24.0, 0.92, 3.5, 0.06, 0.08]})
+	_job("8_stany", "kleczenie", {"look": "female_hazmat", "anim": "crouch", "cam": [24.0, 0.70, 3.2, 0.12, 0.10]})
+
+	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
+		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
+		_job("9_twarze", "krzyk_" + lk, {"look": lk, "gun": "p64", "scream": 1.0, "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
+
+# ---------------------------------------------------------------- prowadzenie postaci
+
+func _spawn(look: String, gun: String, stow: String, acc_back: int, at: Vector3) -> Dictionary:
+	var c3: Char3D = Char3D.new()
+	c3.visible = false
+	c3.life_seed = 17
+	root.add_child(c3)
+	c3.setup(look, gun)
+	c3._vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	c3._vpn.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	c3._on_screen = true
+	c3.set_accessories(0, acc_back)
+	c3.set_back_tool("kilof")
+	c3.set_sidearm()
+	c3.set_stowed_gun(stow)
+	var actor := Node3D.new()
+	actor.position = at
+	_stage.add_child(actor)
+	return {"c3": c3, "actor": actor}
+
+## Jak `view3d._sync_rigs`: wszystko, co Char3D zbuduje w swoim świecie, trafia do aktora.
+func _attach(ch: Dictionary) -> void:
+	var c3: Char3D = ch["c3"]
+	var parts := [c3._char_node]
+	for slot: String in Char3D.RIG_SLOTS:
+		parts.append(c3.get("_" + slot))
+	for n in parts:
+		if n == null or not is_instance_valid(n) or (n as Node).get_parent() == ch["actor"]:
+			continue
+		(n as Node).reparent(ch["actor"], false)
+		for m: MeshInstance3D in (n as Node).find_children("*", "MeshInstance3D", true, false):
+			if m.layers == 2:
+				m.visible = false
+			else:
+				m.layers = 1
+	var a := ch["actor"] as Node3D
+	var side := Basis(Vector3.UP, float(ch["yaw"]))
+	a.position = (ch["at"] as Vector3) + Vector3(0.0, -c3.sink_m + c3.ground_m, 0.0) + side * Vector3(c3.work_x_m, 0.0, c3.mantle_z + c3.work_z_m)
+	a.basis = side * Basis(Vector3.UP, c3.model_yaw)
+
+## Jak `view3d._sync_rigs`: ratownik dostaje miejsce opatrywania na ciele rannego. Kadr obraca oboje, więc punkt wraca do osi świata gry.
+func _care(ch: Dictionary, patient: Dictionary) -> void:
+	var c3: Char3D = ch["c3"]
+	var turn := Basis(Vector3.UP, -float(ch["yaw"]))
+	var holder: Node3D = patient["actor"]
+	var kept := holder.transform
+	holder.transform = Transform3D(turn * kept.basis, turn * (kept.origin - (ch["at"] as Vector3)))
+	c3.care_for(patient["c3"], Vector3.ZERO)
+	holder.transform = kept
+
+## Kamera na wysokości ust, gdziekolwiek poza postawi głowę (zbliżenia twarzy).
+func _aim_face(live: Dictionary) -> void:
+	var c3: Char3D = live["chars"][0]["c3"]
+	var a: Node3D = live["chars"][0]["actor"]
+	var head := a.global_transform * (c3._gp(c3._b["Head"]) * Vector3(0.0, 0.055, 0.0))
+	var cam := (live["vp"] as Node).get_child(0) as Camera3D
+	cam.look_at_from_position(head + Vector3(0.0, 0.02, float(live["job"]["cam"][2])), head)
+
+## Rzut jak w grze (`HandRelease.throw_step`): krótki zamach do wypuszczenia, potem zwykłe tempo.
+static func _throw_time(phase: float) -> float:
+	return phase / Hand.THROW * Hand.WINDUP_S if phase < Hand.THROW else Hand.WINDUP_S + (phase - Hand.THROW) * Hand.THROW_S
+
+static func _throw_phase(sec: float) -> float:
+	return sec / Hand.WINDUP_S * Hand.THROW if sec < Hand.WINDUP_S else Hand.THROW + (sec - Hand.WINDUP_S) / Hand.THROW_S
+
+func _step(live: Dictionary) -> void:
+	var j: Dictionary = live["job"]
+	var steps: int = j.get("steps", STEPS)
+	var k: int = live["k"]
+	if k >= steps:
+		return
+	live["k"] = k + 1
+	var c3: Char3D = live["chars"][0]["c3"]
+	var anim: String = j.get("anim", "idle")
+	c3.back_run = bool(j.get("back", false))
+	c3.breath_w = 0.65 if anim == "run" else 0.0
+	c3.stun_w = float(j.get("stun", 0.0))
+	c3.scream_t = float(j.get("scream", 0.0))
+	c3.scan_on = bool(j.get("scan", false))
+	c3.work_kind = String(j.get("work", ""))
+	c3.work_dx = float(j.get("dx", NAN))
+	c3.mantle_h = float(j.get("mantle", NAN))
+	c3.wade_depth = float(j.get("wade", 0.0))
+	c3.set_wade_wet(clampf(c3.wade_depth / 0.16, 0.0, 1.0))
+	if j.has("act"):
+		var a: Array = j["act"]
+		var back := float(steps - 1 - k) * DT
+		var t := _throw_phase(_throw_time(float(a[1])) - back) if String(a[0]) == "throw_t" else float(a[1]) - back / float(a[2])
+		if t < 0.0:
+			t = -1.0
+		c3.throw_prop = String(j.get("prop", ""))
+		c3.reload_variant = int(j.get("variant", 0))
+		c3.set(String(a[0]), t)
+		if j.has("draw"):
+			var second := t >= 0.44
+			c3.set_gun(String(j["draw"][1 if second else 0]))
+			c3.draw_to = "" if second or t < 0.0 else String(j["draw"][1])
+			var long: String = j["draw"][0 if second else 1]      # na plecach wisi tylko broń długa; pistolet siedzi w kaburze
+			c3.set_stowed_gun("" if long == "p64" else long)
+	if bool(j.get("shift", false)) and k > 120 and c3._life != null:
+		c3._life.shift = 1.0
+	if live["chars"].size() > 1 and k > 0:
+		_care(live["chars"][0], live["chars"][1])
+	c3.update(DT, anim, 1.0, Vector2.RIGHT, float(j.get("speed", 0.0)), true)
+	_attach(live["chars"][0])
+	if j.has("face"):
+		_aim_face(live)
+	if live["chars"].size() > 1:
+		var p3: Char3D = live["chars"][1]["c3"]
+		p3.update(DT, j.get("p_anim", "down"), float(j.get("p_face", 1.0)), Vector2.RIGHT, 0.0, j.has("p_anim"))
+		_attach(live["chars"][1])
+
+func _start(j: Dictionary, slot: int) -> Dictionary:
+	var at := Vector3(slot * 9.0, 0.0, 0.0)
+	var gun: String = j["draw"][0] if j.has("draw") else j.get("gun", "m83")
+	var stow: String = j["draw"][1] if j.has("draw") else j.get("stow", "")
+	if stow == "p64":
+		stow = ""
+	var chars: Array[Dictionary] = [_spawn(j["look"], gun, stow, j.get("acc_back", 0), at)]
+	var c3: Char3D = chars[0]["c3"]
+	if j.has("damage"):
+		c3.set_damage(float(j["damage"]), 1.7)
+	if j.has("patient"):
+		chars.append(_spawn(j["patient"], "p64", "", 0, at + Vector3(0.75, 0.0, 0.0)))
+	var cam_a: Array = j["cam"]
+	var vp := SubViewport.new()
+	vp.world_3d = _world
+	vp.size = _cell * SS
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	root.add_child(vp)
+	var cam := Camera3D.new()
+	cam.fov = 34.0
+	cam.near = 0.05
+	cam.far = 14.0
+	vp.add_child(cam)
+	# postać patrzy w +X; obrót kadru realizuje kamera, żeby światło padało na każdy kadr tak samo względem widza
+	var yaw := deg_to_rad(float(cam_a[0]))
+	for ch in chars:
+		ch["yaw"] = yaw
+		ch["at"] = at + ((ch["actor"] as Node3D).position - at).rotated(Vector3.UP, yaw)
+	var tgt := at + Vector3(float(cam_a[3]), float(cam_a[1]), 0.0)
+	cam.look_at_from_position(tgt + Vector3(0.0, float(cam_a[4]), float(cam_a[2])), tgt)
+	if j.has("wade"):
+		var w := MeshInstance3D.new()
+		var wp := PlaneMesh.new()
+		wp.size = Vector2(8.0, 8.0)
+		w.mesh = wp
+		var wm := StandardMaterial3D.new()
+		wm.albedo_color = Color(0.05, 0.065, 0.05, 0.93)
+		wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		wm.roughness = 0.35
+		w.material_override = wm
+		w.position = at + Vector3(0.0, float(j["wade"]), 0.0)
+		_stage.add_child(w)
+		chars[0]["water"] = w
+	if j.has("env"):
+		var holder := Node3D.new()
+		holder.position = at
+		holder.basis = Basis(Vector3.UP, yaw)
+		_stage.add_child(holder)
+		_add_env(holder, String(j["env"]), j)
+		chars[0]["env"] = holder
+	return {"job": j, "vp": vp, "chars": chars, "k": 0}
+
+## Otoczenie pracy w układzie postaci (x w przód, z ku kamerze), wymiary i głębia jak w `view3d.gd`.
+func _add_env(root_n: Node3D, kind: String, j: Dictionary) -> void:
+	match kind:
+		"generator":                                                # generator.gd HD_SCALE; przedmioty stoją przodem na głębi −0,2 m
+			var g := (load("res://art/items3d/generator.glb") as PackedScene).instantiate() as Node3D
+			g.scale = Vector3.ONE * Level3D.PX * 0.85
+			g.position = Vector3(float(j["dx"]), 0.0, GEN_Z)
+			root_n.add_child(g)
+		"frame":
+			for z: float in [-0.62, 0.62]:
+				_box(root_n, Vector3(0.16, 2.2, 0.14), Vector3(FRAME_X, 1.1, z), Color(0.20, 0.14, 0.09))
+			_box(root_n, Vector3(0.16, 0.16, 1.38), Vector3(FRAME_X, 2.28, 0.0), Color(0.20, 0.14, 0.09))
+		"ledge":
+			_box(root_n, Vector3(1.6, 0.16, 1.4), Vector3(0.3, float(j["mantle"]) - 0.08, Char3D.MANTLE_EDGE_Z - 0.7), Color(0.24, 0.24, 0.23))
+
+func _box(root_n: Node3D, size: Vector3, at: Vector3, col: Color) -> void:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = 0.85
+	mi.material_override = m
+	mi.position = at
+	root_n.add_child(mi)
+
+func _process(_d: float) -> bool:
+	if _live.is_empty():
+		if _next >= _jobs.size():
+			_sheets()
+			return true
+		while _next < _jobs.size() and _live.size() < BATCH:
+			_live.append(_start(_jobs[_next], _live.size()))
+			_next += 1
+		_k = 0
+		for l in _live:
+			_k = maxi(_k, int((l["job"] as Dictionary).get("steps", STEPS)))
+		_wait = 0
+		return false
+	if _k > 0:
+		for l in _live:
+			if int((l["job"] as Dictionary).get("steps", STEPS)) >= _k:      # wszystkie kadry wsadu kończą w tej samej klatce, więc sprężyny nie „odpoczywają”
+				_step(l)
+		_k -= 1
+		if _k <= 2:                                                         # trzy ostatnie klatki rysowane: pierwsza rozgrzewa materiały
+			for l in _live:
+				(l["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+		return false
+	_wait += 1
+	if _wait < 2:
+		return false
+	for l in _live:
+		var im := (l["vp"] as SubViewport).get_texture().get_image()
+		im.resize(_cell.x, _cell.y, Image.INTERPOLATE_LANCZOS)
+		(l["job"] as Dictionary)["img"] = im
+		im.save_png(_out.path_join("%s__%s.png" % [l["job"]["sheet"], l["job"]["name"]]))
+		(l["vp"] as Node).queue_free()
+		for ch in l["chars"]:
+			for extra in ["water", "env"]:
+				if ch.has(extra):
+					(ch[extra] as Node).queue_free()
+			(ch["c3"] as Char3D)._clear_surface_overrides(ch["actor"])
+			(ch["actor"] as Node).queue_free()
+			(ch["c3"] as Node).queue_free()
+	_live.clear()
+	return false
+
+func _sheets() -> void:
+	var by := {}
+	for j in _jobs:
+		by.get_or_add(j["sheet"], []).append(j["img"])
+	for s in by:
+		var a: Array = by[s]
+		var im := Image.create(COLS * _cell.x, ceili(a.size() / float(COLS)) * _cell.y, false, (a[0] as Image).get_format())
+		for i in a.size():
+			im.blit_rect(a[i], Rect2i(Vector2i.ZERO, _cell), Vector2i((i % COLS) * _cell.x, i / COLS * _cell.y))
+		im.save_png(_out.path_join(String(s) + ".png"))
+		print("[KADRY] ", s)

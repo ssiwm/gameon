@@ -78,3 +78,9 @@ Całość wypieczona w Cycles do jednego atlasu (kolor z okluzją, normalne, ORM
 | specimen_case | gablota ze słojami w formalinie (płyn i szyby półprzezroczyste, bez wypieku: węzły `glass*`), skrzydła otwarte na boki | pracownia (kryjówka) |
 | gunsmith_bench | ława z blatem obitym blachą: Śrut-8 na filcu, imadło, narzędzia; na półce skrzynka narzędziowa i pojemnik z częściami | ława (kryjówka) |
 | scrap_bin | wózek z wanną z blachy na kółkach, klapa odchylona, górka złomu (rury, blachy, pierścienie, klucze) | ława (kryjówka) |
+
+## Modele pochodne
+
+| Model w grze | Źródło | Gdzie |
+|---|---|---|
+| medkit_open | `medkit.glb` otwarty przez `tools/medkit_open.py`: skorupa przecięta pod wiekiem, wykładzina i wyposażenie z brył, bez własnych tekstur | apteczka na ziemi przy opatrywaniu kolegi |

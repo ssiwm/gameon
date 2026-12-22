@@ -5,8 +5,10 @@ extends Node3D
 ## Dym: obłoczek z wylotu po każdym strzale i smużki z gorącej lufy (WeaponController.barrel_of). Geometria kolizji jak w range_sim.gd.
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
 
 const CASINGS_MAX := 60
+const MAGS_MAX := 10
 const G := Vector3(0.0, -9.81, 0.0)
 const BOUNCE := 0.32                  ## odbicie w pionie (stal o beton / drewno)
 const SLIDE := 0.55                   ## tłumienie w poziomie przy odbiciu
@@ -63,6 +65,20 @@ func eject(pos: Vector3, vel: Vector3, big := false) -> void:
 	while _casings.size() > CASINGS_MAX:
 		var old: Dictionary = _casings.pop_front()
 		(old["node"] as Node).queue_free()
+
+## Pusty magazynek / zbiornik (`mag` z GunModel.loose_mag) wypadający z gniazda przy przeładowaniu z pustego: spada na ławę lub podłogę
+## z obrotem i stukiem, odbija się i kładzie na boku.
+func drop_mag(mag: Node3D, pos: Vector3, basis: Basis, vel: Vector3) -> void:
+	mag.name = "RangeDroppedMag"
+	add_child(mag)
+	mag.global_position = pos
+	mag.basis = basis.orthonormalized()
+	var w := Vector3(randf_range(-5.0, 5.0), randf_range(-3.0, 3.0), randf_range(-6.0, 6.0))
+	_casings.append({"node": mag, "v": vel, "w": w, "r": maxf(float(mag.get_meta("half", 0.02)), 0.012), "bounces": 0, "rest": false, "big": true, "is_mag": true})
+	var mags := _casings.filter(func(c: Dictionary) -> bool: return bool(c.get("is_mag", false)))
+	if mags.size() > MAGS_MAX:
+		(mags[0]["node"] as Node).queue_free()
+		_casings.erase(mags[0])
 
 ## Obłoczek dymu z wylotu: `dir` — kierunek lufy w świecie.
 func puff(pos: Vector3, dir: Vector3, strength := 1.0) -> void:
@@ -169,16 +185,22 @@ func _physics_process(delta: float) -> void:
 			c["w"] = (c["w"] as Vector3) * 0.5 + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0))
 			var spd := v.length()
 			if int(c["bounces"]) < 3 and spd > 0.4:
-				Audio.play_variant("shell", 3, Audio.BUS_WEAPONS, lerpf(-30.0, -16.0, clampf(spd / 3.0, 0.0, 1.0)) - (4.0 if c["big"] else 0.0),
-					randf_range(0.9, 1.15) * (0.75 if c["big"] else 1.0))
+				var is_mag := bool(c.get("is_mag", false))
+				Audio.play_variant("shell", 3, Audio.BUS_WEAPONS, lerpf(-26.0, -12.0, clampf(spd / 3.0, 0.0, 1.0)) - (2.0 if c["big"] and not is_mag else 0.0),
+					randf_range(0.52, 0.64) if is_mag else (randf_range(0.9, 1.15) * (0.75 if c["big"] else 1.0)))
 			c["bounces"] = int(c["bounces"]) + 1
 			if spd < REST_SPEED and absf(p.y - floor_y) < 0.002:
-				c["rest"] = true                                 # leży: oś pozioma, losowy kierunek
-				n.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
+				c["rest"] = true                                 # leży: oś pozioma, losowy kierunek (magazynek — na boku, tak jak się położył)
+				if bool(c.get("is_mag", false)):
+					GunModel.settle(n, 1.0)
+				else:
+					n.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
 				n.global_position = Vector3(p.x, floor_y, p.z)
 				continue
 		var w: Vector3 = c["w"]
 		if w.length() > 0.001:
 			n.basis = Basis(w.normalized(), w.length() * delta) * n.basis
+		if int(c["bounces"]) > 0 and bool(c.get("is_mag", false)):
+			GunModel.settle(n, delta)
 		n.global_position = p
 		c["v"] = v

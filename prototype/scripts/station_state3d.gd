@@ -21,6 +21,7 @@ extends RefCounted
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -909,6 +910,7 @@ func _build_bench() -> void:
 	var gun := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
 	if gun == null:
 		return
+	PartsPose.rest(gun, key)
 	var box := _bounds(gun)
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)     # najniższy punkt (magazynek, kolba) na blacie
@@ -931,6 +933,7 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
 	if gun == null:
 		return false
+	PartsPose.rest(gun, String(g[0]))
 	gun.basis = Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(String(g[0])) else Basis.IDENTITY
 	var box := Transform3D(gun.basis, Vector3.ZERO) * _bounds(gun)
 	var top := _at(0, BENCH_TOP)

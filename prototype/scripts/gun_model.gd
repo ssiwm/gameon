@@ -127,6 +127,10 @@ static func build(key: String, ids: Array, base_muzzle: Vector3, notches := 0, d
 			n.free()
 		elif compn == "muzzle":
 			(n as Node3D).position += bm - base_muzzle          # fabryczne urządzenie wylotowe na końcu dłuższej / krótszej lufy
+		elif compn == "saddle":
+			_turn_left(n)
+	if key == "srut8":
+		_fill_tube(root)
 	for id in ids:
 		var pi := part_info(String(id))
 		if pi.is_empty():
@@ -134,11 +138,110 @@ static func build(key: String, ids: Array, base_muzzle: Vector3, notches := 0, d
 		var pn := scene(DIR + "gunpart_%s.glb" % id).instantiate() as Node3D
 		if String(pi["mount"]) == "muzzle":
 			pn.position = bm
-		pn.set_meta("replaces", pi.get("hides", []))
+		if (pi["hides"] as Array).has("saddle"):
+			_turn_left(pn)
+		pn.set_meta("part", String(id))
+		pn.set_meta("replaces", pi["hides"])
 		root.add_child(pn)
 	if notches > 0:
 		add_notches(root, notches, deep)
 	return root
+
+## Ładownica boczna SRUT-8 (`saddle`, także część, która ją zastępuje) na lewą stronę komory: generator stawia ją po prawej, gdzie broń ma okno
+## wyrzutowe. Obrót o 180° wokół pionu przez środek bryły zamiast odbicia (ujemna skala odwróciłaby ścianki), więc zajmuje ten sam odcinek x.
+static func _turn_left(n: Node3D) -> void:
+	n.transform *= Transform3D(Basis(Vector3.UP, PI), Vector3(2.0 * bounds(n).get_center().x, 0.0, 0.0))
+
+## Obrys siatek węzła w jego własnym układzie.
+static func bounds(n: Node3D) -> AABB:
+	var list: Array = n.find_children("*", "MeshInstance3D", true, false)
+	if n is MeshInstance3D:
+		list.append(n)
+	var box := AABB()
+	var first := true
+	for m in list:
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var bb: AABB = mi.mesh.get_aabb() if mi == n else _xf_in(mi, n) * mi.mesh.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	return box
+
+## Rura magazynka SRUT-8 pod czółenkiem: siatka z generatora nie ma tam ścianek (x 0,35–0,56 m — w spoczynku zasłania je pompka), więc przy
+## cofniętym czółenku przód lufy wisiał w powietrzu. Walec w tym samym promieniu, dziecko `__tube` — znika razem z rurą, gdy część ją zastępuje.
+const TUBE_GAP := Vector2(0.34, 0.575)
+const TUBE_Y := 0.0995
+const TUBE_R := 0.0155
+
+static var _tube_mesh: CylinderMesh
+
+static func _fill_tube(root: Node3D) -> void:
+	var tube := root.find_child("*__tube", true, false) as Node3D
+	if tube == null:
+		return
+	if _tube_mesh == null:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.13, 0.135, 0.145)
+		m.metallic = 0.85
+		m.roughness = 0.42
+		_tube_mesh = CylinderMesh.new()
+		_tube_mesh.top_radius = TUBE_R
+		_tube_mesh.bottom_radius = TUBE_R
+		_tube_mesh.height = TUBE_GAP.y - TUBE_GAP.x
+		_tube_mesh.radial_segments = 20
+		_tube_mesh.rings = 0
+		_tube_mesh.material = m
+	var mi := MeshInstance3D.new()
+	mi.name = "tube_fill"
+	mi.mesh = _tube_mesh
+	mi.basis = Basis(Vector3.BACK, PI * 0.5)
+	mi.position = Vector3((TUBE_GAP.x + TUBE_GAP.y) * 0.5, TUBE_Y, 0.0)
+	tube.add_child(mi)
+
+## Luźny magazynek / zbiornik do upuszczenia przy przeładowaniu z pustego: kopia części `mags` modelu `gun` (te same siatki i materiały, bez
+## wczytywania sceny — także magazynek z rusznikarni). Początek węzła jest w środku bryły (obrót w locie i odbicie od ziemi), a jego
+## położenie w układzie broni zwraca meta `at`. Brak siatek → null.
+static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
+	var root := Node3D.new()
+	var box := AABB()
+	for m in mags:
+		if not is_instance_valid(m):
+			continue
+		var list: Array = (m as Node).find_children("*", "MeshInstance3D", true, false)
+		if m is MeshInstance3D:
+			list.append(m)
+		for n in list:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			var c := MeshInstance3D.new()
+			c.mesh = mi.mesh
+			c.material_override = mi.material_override
+			for si in mi.mesh.get_surface_count():
+				c.set_surface_override_material(si, mi.get_surface_override_material(si))
+			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			c.transform = _xf_in(mi, gun)
+			var bb: AABB = c.transform * mi.mesh.get_aabb()
+			box = bb if root.get_child_count() == 0 else box.merge(bb)
+			root.add_child(c)
+	if root.get_child_count() == 0:
+		root.free()
+		return null
+	for c in root.get_children():
+		(c as Node3D).position -= box.get_center()
+	root.set_meta("at", box.get_center())
+	root.set_meta("half", box.size.z * 0.5)
+	return root
+
+## Luźny magazynek po odbiciu kładzie się na boku (z modelu w pionie) zamiast zastygać na krawędzi.
+static func settle(n: Node3D, delta: float) -> void:
+	var b := n.basis.orthonormalized()
+	var z := Vector3.UP if b.z.y >= 0.0 else Vector3.DOWN
+	var x := Vector3(b.x.x, 0.0, b.x.z)
+	x = x.normalized() if x.length() > 0.05 else Vector3.RIGHT
+	var flat := Basis(x, z.cross(x), z)
+	n.basis = Basis(Quaternion(b).slerp(Quaternion(flat), 1.0 - exp(-14.0 * delta)))
 
 const NOTCH_W := 0.0045              ## m — szerokość nacięcia (wzdłuż broni)
 const NOTCH_GAP := 0.011             ## m — odstęp między nacięciami

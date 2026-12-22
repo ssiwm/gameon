@@ -16,6 +16,8 @@ const ELBOW_STEEP_DEG := 60.0               ## od tego kąta głowa leży na dro
 const ELBOW_BACK_M := 0.12                   ## łokieć najwyżej tyle za środkiem głowy (potylica), mierzone wzdłuż przodu postaci
 const TWIST_SEG_DEG := 60.0                ## A5: skręt na odcinek ręki (łokieć, przedramię, nadgarstek) — więcej zwija siatkę jak cukierek
 const ELBOW_STEP_M := 0.05                   ## przeciąganie celownika ~3°/kl.: łokieć bez przeskoku (od 1.7.711 do ~0,03 m; przed 1.7.710 skok o ~0,43 m przy 50–70°, potem 0,12 m od skokowego cofania broni i kierunku łokcia)
+const GAIT_ELBOW_STEP_M := 0.10              ## bieg, cofanie i marsz w kucaniu: ruch łokcia względem barku w jednej klatce (do 1.7.943 bieg z M-83 dawał 0,45 m)
+const GAIT_ELBOW_UP_M := 0.08                ## łokieć najwyżej tyle nad barkiem przy poziomym celowaniu („skrzydło” nad ramieniem)
 var c: GripChar
 var life_seed := 7                ## ziarno oddechu postaci; `-- --life-seed=N` sprawdza inne fazy
 var failures := 0
@@ -153,6 +155,36 @@ func run_cycle() -> void:
 				c.update(1.0 / 60.0, "run", face, aim, 95.0)
 				sample("male_scav %s run cycle -50° %+.0f frame=%d" % [gun, face, i])
 
+## Łokieć przez pełny cykl chodu: dłoń na chwycie bywa dokładnie w poprzek ciała i tam dobór kierunku łokcia potrafił przeskoczyć na drugą
+## stronę ręki. Skok jest widoczny dopiero między kolejnymi klatkami, więc próbki pojedynczych póz go nie łapią.
+func gait() -> void:
+	for look in ["male_scav", "female_medic"]:
+		if not look in looks:
+			continue
+		c.set_look(look)
+		for gun in ["p64", "m83", "spread12", "srut8", "gniew4", "ciegno6"]:
+			c.set_gun(gun)
+			for mode in ["run", "back", "crouch_walk", "crouch_back"]:
+				for face in [1.0, -1.0]:
+					reset_actions()
+					c.back_run = mode.ends_with("back")
+					var anim := "crouch_walk" if mode.begins_with("crouch") else "run"
+					var previous := {}
+					for i in 130:
+						c.update(1.0 / 60.0, anim, face, Vector2(face, 0.0), 45.0 if anim == "crouch_walk" else 95.0)
+						if i < 70:
+							continue
+						var at := "%s %s %s %+.0f frame=%d" % [look, gun, mode, face, i]
+						for side in ["Right", "Left"]:
+							var el := c._gp(c._b[side + "ForeArm"]).origin - c._gp(c._b[side + "Arm"]).origin
+							if previous.has(side):
+								check(el.distance_to(previous[side]), GAIT_ELBOW_STEP_M, "gait_elbow_step_m", at + " " + side)
+							previous[side] = el
+							if side == "Right":
+								check(el.y, GAIT_ELBOW_UP_M, "gait_elbow_above_shoulder_m", at)
+							samples += 1
+	c.back_run = false
+
 func _process(_dt: float) -> bool:
 	if ran:
 		return true
@@ -198,6 +230,7 @@ func _process(_dt: float) -> bool:
 		print("GRIPS ", look, " samples=", samples)
 	run_cycle()
 	continuity()
+	gait()
 	for kind in worst:
 		print("GRIPS max %s %.5f: %s" % [kind, worst[kind][0], worst[kind][1]])
 	print("PASS weapon grips (%d hand samples)" % samples if failures == 0 else "FAIL weapon grips (%d failures)" % failures)
