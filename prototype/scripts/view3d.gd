@@ -367,7 +367,7 @@ var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
 var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
-var _bossfx := {}                        ## id Żyły → [węzeł 2D, korzeń 3D efektów]
+var _bossfx := {}                        ## id Żyły → [węzeł 2D, korzeń 3D efektów, słownik fx]
 var _vein_gate3d: Node3D                  ## brama z korzeni hali Żyły (level.gd `vein_gate_closed`)
 var _vein_gate_k := 0.0                   ## 0 = korzenie w ziemi, 1 = brama zamknięta (wzrost w VEIN_GATE_GROW s)
 const VEIN_GATE_GROW := 0.4
@@ -8491,10 +8491,12 @@ func _sync_boss_fx() -> void:
 		ml.light_volumetric_fog_energy = 0.8
 		ml.layers = LAYER_WORLD | LAYER_ACTORS
 		root.add_child(ml)
-		_imm(root, _add_mat()).name = "Arc"
+		var arc_mi := _imm(root, _add_mat())
+		arc_mi.name = "Arc"
 		var bm := _add_mat()
 		bm.no_depth_test = true                                 # zapowiedź ma być czytelna na każdym podłożu (śnieg, lód, woda mają różną wysokość)
-		_imm(root, bm).name = "Band"
+		var band_mi := _imm(root, bm)
+		band_mi.name = "Band"
 		var wm := StandardMaterial3D.new()                     # woda fali: półprzezroczysta, gładka, z lekką własną jasnością (czytelna w mroku)
 		wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -8505,74 +8507,112 @@ func _sync_boss_fx() -> void:
 		# jak pasmo zapowiedzi: bez testu głębi — śnieg, lód i woda na dnie tartaku zakrywały dolną część grzbietu, a w mroku resztę
 		# (opinia testera 2026-10-29: „fale, jak stoi się na dole w wodzie, są bardzo ciężkie do zobaczenia”)
 		wm.no_depth_test = true
-		_imm(root, wm).name = "Wave"
+		var wave_mi := _imm(root, wm)
+		wave_mi.name = "Wave"
 		var km := _add_mat()
 		km.no_depth_test = true
-		_imm(root, km).name = "SpitMark"
+		var spit_mi := _imm(root, km)
+		spit_mi.name = "SpitMark"
 		var em := _add_mat()
 		em.no_depth_test = true
-		_imm(root, em).name = "EmergeMark"                # hala Żyły (E2): gdzie się wynurzy — pęknięcia i żar spod podłogi
+		var emerge_mi := _imm(root, em)
+		emerge_mi.name = "EmergeMark"                # hala Żyły (E2): gdzie się wynurzy — pęknięcia i żar spod podłogi
 		_build_vein_hump(root)
 		var trm := _add_mat()
 		trm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-		_imm(root, trm).name = "HumpTrail"
-		_bossfx[n.get_instance_id()] = [n, root]
-	var t := Time.get_ticks_msec() / 1000.0
+		var trail_mi := _imm(root, trm)
+		trail_mi.name = "HumpTrail"
+		var hump_n := root.get_node("Hump") as Node3D
+		var fx := {
+			"maw": glow, "maw_mat": glow.material_override as StandardMaterial3D, "ml": ml,
+			"arc": arc_mi.mesh as ImmediateMesh, "band": band_mi.mesh as ImmediateMesh, "wave": wave_mi.mesh as ImmediateMesh,
+			"spit": spit_mi.mesh as ImmediateMesh, "emerge": emerge_mi.mesh as ImmediateMesh,
+			"hump": hump_n, "trail": trail_mi.mesh as ImmediateMesh,
+			"arc_on": false, "band_on": false, "wave_on": false, "spit_on": false, "emerge_on": false, "trail_on": false,
+		}
+		_bossfx[n.get_instance_id()] = [n, root, fx]
 	for id in _bossfx.keys():
-		var b = _bossfx[id][0]
-		var root: Node3D = _bossfx[id][1]
+		var pair: Array = _bossfx[id]
+		var b = pair[0]
+		var root: Node3D = pair[1]
+		var fx: Dictionary = pair[2]
 		if not is_instance_valid(b) or (b as Node).is_queued_for_deletion():
 			if is_instance_valid(root):
 				root.queue_free()
 			_bossfx.erase(id)
 			continue
-		var alive: bool = b.call("is_alive") and (b as Node2D).is_visible_in_tree()
+		var alive: bool = b.is_alive() and (b as Node2D).is_visible_in_tree()
 		root.visible = alive
 		if not alive:
+			(fx["ml"] as OmniLight3D).visible = false
+			var hn := fx["hump"] as Node3D
+			hn.visible = false
+			hn.set_meta("k", 0.0)
+			(hn.get_meta("trail") as Array).clear()
+			if bool(fx["trail_on"]):
+				(fx["trail"] as ImmediateMesh).clear_surfaces()
+				fx["trail_on"] = false
 			continue
 		var base := Level3D.px_to_m((b as Node2D).global_position)
 		root.position = base
-		var awake: bool = b.call("is_threat")
+		var t: float = float(b._sim_t)
+		var awake: bool = b.is_threat()
 		var pulse := 0.5 + 0.5 * sin(t * (6.0 if b.enraged else (3.0 if awake else 1.5)))
-		# żar paszczy
-		var maw := Color(1.0, 0.35, 0.2, 0.18)
-		var r := 3.0
-		if b.spitting:
-			maw = Color(0.55, 1.0, 0.3, 0.6 + 0.4 * pulse)
-			r = 6.5
-		elif b.stunned:
-			maw = Color(1.0, 1.0, 0.9, 0.5 + 0.5 * absf(sin(t * 18.0)))
-			r = 9.0
-		elif b.maw_open:
-			maw = Color(1.0, 0.6, 0.25, 0.75 + 0.25 * pulse)
-			r = 8.5
-		var under: float = clampf(float(b.get("_sink_vis")) if b.get("_sink_vis") != null else 0.0, 0.0, 1.0)
-		maw.a *= 1.0 - under                                   # pod podłogą żar paszczy gaśnie razem z nią
-		var mp: Vector2 = b.call("_maw_point")
-		var mpos := Vector3(mp.x * PX, -mp.y * PX, MAW_Z)
-		var glow := root.get_node("Maw") as MeshInstance3D
-		glow.position = mpos
-		glow.scale = Vector3.ONE * (r * 3.6 * PX)
-		(glow.material_override as StandardMaterial3D).albedo_color = maw
-		var ml := root.get_node("MawLight") as OmniLight3D
-		ml.position = mpos + Vector3(0.0, 0.0, 0.35)
-		ml.light_color = Color(maw.r, maw.g, maw.b)
-		ml.light_energy = 4.0 * maw.a * r / 9.0
-		# znacznik lądowania plwociny
-		_draw_spit_mark((root.get_node("SpitMark") as MeshInstance3D).mesh as ImmediateMesh, b.spit_mark, base, float(b.SPIT_HIT_R) * PX, not b.spitting, t)
-		var emk: Variant = b.get("emerge_mark")
-		_draw_spit_mark((root.get_node("EmergeMark") as MeshInstance3D).mesh as ImmediateMesh, emk if emk is Vector2 else Vector2.INF, base,
-			float(b.get("EMERGE_R")) * PX if b.get("EMERGE_R") != null else 1.0, true, t, 1.0, Color(1.0, 0.42, 0.18))
-		if b.get("hump_lit") != null:
-			_sync_vein_hump(b, root, base, t)
-		# łuk zasięgu macki
-		var arc := (root.get_node("Arc") as MeshInstance3D).mesh as ImmediateMesh
-		arc.clear_surfaces()
+		# żar paszczy (B6: wygaszony, gdy paszcza zamknięta i Żyła nie pluje ani nie jest oślepiona)
+		var maw_active: bool = b.spitting or b.stunned or b.maw_open
+		var glow := fx["maw"] as MeshInstance3D
+		var ml := fx["ml"] as OmniLight3D
+		var under: float = clampf(float(b._sink_vis), 0.0, 1.0)
+		if maw_active and under < 0.99:
+			var maw := Color(1.0, 0.6, 0.25, 0.75 + 0.25 * pulse)
+			var r := 8.5
+			if b.spitting:
+				maw = Color(0.55, 1.0, 0.3, 0.6 + 0.4 * pulse)
+				r = 6.5
+			elif b.stunned:
+				maw = Color(1.0, 1.0, 0.9, 0.5 + 0.5 * absf(sin(t * 18.0)))
+				r = 9.0
+			maw.a *= 1.0 - under                               # pod podłogą żar paszczy gaśnie razem z nią
+			var mp: Vector2 = b._maw_point()
+			var mpos := Vector3(mp.x * PX, -mp.y * PX, MAW_Z)
+			glow.visible = true
+			glow.position = mpos
+			glow.scale = Vector3.ONE * (r * 3.6 * PX)
+			(fx["maw_mat"] as StandardMaterial3D).albedo_color = maw
+			ml.visible = true
+			ml.position = mpos + Vector3(0.0, 0.0, 0.35)
+			ml.light_color = Color(maw.r, maw.g, maw.b)
+			ml.light_energy = 4.0 * maw.a * r / 9.0
+		else:
+			glow.visible = false
+			ml.visible = false
+			ml.light_energy = 0.0
+		# znacznik lądowania plwociny (B10: przebudowa tylko gdy aktywny lub właśnie zgasł)
+		var sm: Vector2 = b.spit_mark
+		if sm.is_finite():
+			_draw_spit_mark(fx["spit"] as ImmediateMesh, sm, base, float(b.SPIT_HIT_R) * PX, not b.spitting, t)
+			fx["spit_on"] = true
+		elif bool(fx["spit_on"]):
+			(fx["spit"] as ImmediateMesh).clear_surfaces()
+			fx["spit_on"] = false
+		var emk: Vector2 = b.emerge_mark
+		if emk.is_finite():
+			_draw_spit_mark(fx["emerge"] as ImmediateMesh, emk, base, float(b.EMERGE_R) * PX, true, t, 1.0, Color(1.0, 0.42, 0.18))
+			fx["emerge_on"] = true
+		elif bool(fx["emerge_on"]):
+			(fx["emerge"] as ImmediateMesh).clear_surfaces()
+			fx["emerge_on"] = false
+		_sync_vein_hump(b, fx, base, t)
+		# łuk zasięgu macki (B5: zawsze po docelowej stronie ataku `atk_side`, nie po bieżącym `face` w trakcie obrotu)
+		var arc := fx["arc"] as ImmediateMesh
 		if b.winding:
+			arc.clear_surfaces()
 			var rad: float = float(b.LASH_RANGE_X) * PX
 			var ac := Color(1.0, 0.15, 0.1, 0.4 + 0.5 * pulse)
-			var fc: float = float(b.get("face")) if b.get("face") != null and not (b.get("_anchors") as Array).is_empty() else 0.0
-			var a0 := 0.05 if fc >= 0.0 else 0.45                 # hala, D6: macka bije tylko przed siebie — łuk po stronie obrotu
+			var fc := 0.0
+			if not (b._anchors as Array).is_empty():
+				fc = float(b.atk_side) if absf(float(b.atk_side)) >= 0.5 else float(b.face)
+			var a0 := 0.05 if fc >= 0.0 else 0.45                 # hala, D6: macka bije tylko przed siebie — łuk po stronie celu
 			var a1 := 0.95 if fc <= 0.0 else 0.55
 			if absf(fc) < 0.5:
 				a0 = 0.05
@@ -8586,11 +8626,15 @@ func _sync_boss_fx() -> void:
 				arc.surface_set_color(ac)
 				arc.surface_add_vertex(Vector3(0.0, 10.0 * PX, 0.3) + d * (rad + 0.05))
 			arc.surface_end()
+			fx["arc_on"] = true
+		elif bool(fx["arc_on"]):
+			arc.clear_surfaces()
+			fx["arc_on"] = false
 		# zapowiedź zamachu: drżące pasmo na wodzie
-		var band := (root.get_node("Band") as MeshInstance3D).mesh as ImmediateMesh
-		band.clear_surfaces()
+		var band := fx["band"] as ImmediateMesh
 		var range_m: float = float(b.SWEEP_RANGE) * PX
 		if int(b.atk) == 3:                                    # Atk.SWEEP
+			band.clear_surfaces()
 			for row in 2:
 				var z0 := -WAVE_Z + WAVE_Z * float(row)
 				band.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
@@ -8605,42 +8649,49 @@ func _sync_boss_fx() -> void:
 						band.surface_set_color(Color(0.60, 0.90, 1.0, (0.35 + 0.55 * pulse) * (0.25 + 0.75 * near) * edge * (0.12 + 0.88 * rip * rip * rip)))
 						band.surface_add_vertex(Vector3(x, y, z))
 				band.surface_end()
-		# fala: dwa grzbiety
-		var wave := (root.get_node("Wave") as MeshInstance3D).mesh as ImmediateMesh
-		wave.clear_surfaces()
-		var ws: int = int(b._wave_start_ms)
-		if ws >= 0:
-			var wr := 24.0 + float(Time.get_ticks_msec() - ws) / 1000.0 * float(b.SWEEP_SPEED)
-			if wr <= float(b.SWEEP_RANGE):
-				var body_c := Color(0.42, 0.72, 0.88, 0.72)
-				var foam_c := Color(0.95, 1.0, 1.0, 0.95)
-				for sd in [-1.0, 1.0]:
-					var prof: Array = []                          # [x, wysokość] w metrach; u < 0 przed czołem, u > 0 za nim
-					for i in 27:
-						var u := -9.0 + 51.0 * float(i) / 26.0
-						var hgt := 11.0 * exp(-pow(u / (4.5 if u < 0.0 else 15.0), 2.0))
-						prof.append(Vector2(sd * (wr - u) * PX, hgt * PX))
-					for pass_i in 3:                              # 0: grzbiet (góra), 1: ściana od kamery, 2: ściana od tyłu
-						wave.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-						for i in prof.size():
-							var pt: Vector2 = prof[i]
-							var col := body_c.lerp(foam_c, clampf(pt.y / (11.0 * PX), 0.0, 1.0) * (1.0 if i < 13 else 0.35))
-							if pass_i == 0:
-								wave.surface_set_normal(Vector3(0, 1, 0))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, -WAVE_Z))
-								wave.surface_set_normal(Vector3(0, 1, 0))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, WAVE_Z))
-							else:
-								var zz := WAVE_Z if pass_i == 1 else -WAVE_Z
-								wave.surface_set_normal(Vector3(0, 0, signf(zz)))
-								wave.surface_set_color(body_c)
-								wave.surface_add_vertex(Vector3(pt.x, 0.0, zz))
-								wave.surface_set_normal(Vector3(0, 0, signf(zz)))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, zz))
-						wave.surface_end()
+			fx["band_on"] = true
+		elif bool(fx["band_on"]):
+			band.clear_surfaces()
+			fx["band_on"] = false
+		# fala: dwa grzbiety (B7: czas z zegara fizyki `_wave_t`, bez rozjazdu w pauzie/hitstopie)
+		var wave := fx["wave"] as ImmediateMesh
+		var wt: float = float(b._wave_t)
+		var wr := 24.0 + wt * float(b.SWEEP_SPEED) if wt >= 0.0 else -1.0
+		if wr >= 0.0 and wr <= float(b.SWEEP_RANGE):
+			wave.clear_surfaces()
+			var body_c := Color(0.42, 0.72, 0.88, 0.72)
+			var foam_c := Color(0.95, 1.0, 1.0, 0.95)
+			for sd in [-1.0, 1.0]:
+				var prof: Array = []                          # [x, wysokość] w metrach; u < 0 przed czołem, u > 0 za nim
+				for i in 27:
+					var u := -9.0 + 51.0 * float(i) / 26.0
+					var hgt := 11.0 * exp(-pow(u / (4.5 if u < 0.0 else 15.0), 2.0))
+					prof.append(Vector2(sd * (wr - u) * PX, hgt * PX))
+				for pass_i in 3:                              # 0: grzbiet (góra), 1: ściana od kamery, 2: ściana od tyłu
+					wave.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+					for i in prof.size():
+						var pt: Vector2 = prof[i]
+						var col := body_c.lerp(foam_c, clampf(pt.y / (11.0 * PX), 0.0, 1.0) * (1.0 if i < 13 else 0.35))
+						if pass_i == 0:
+							wave.surface_set_normal(Vector3(0, 1, 0))
+							wave.surface_set_color(col)
+							wave.surface_add_vertex(Vector3(pt.x, pt.y, -WAVE_Z))
+							wave.surface_set_normal(Vector3(0, 1, 0))
+							wave.surface_set_color(col)
+							wave.surface_add_vertex(Vector3(pt.x, pt.y, WAVE_Z))
+						else:
+							var zz := WAVE_Z if pass_i == 1 else -WAVE_Z
+							wave.surface_set_normal(Vector3(0, 0, signf(zz)))
+							wave.surface_set_color(body_c)
+							wave.surface_add_vertex(Vector3(pt.x, 0.0, zz))
+							wave.surface_set_normal(Vector3(0, 0, signf(zz)))
+							wave.surface_set_color(col)
+							wave.surface_add_vertex(Vector3(pt.x, pt.y, zz))
+					wave.surface_end()
+			fx["wave_on"] = true
+		elif bool(fx["wave_on"]):
+			wave.clear_surfaces()
+			fx["wave_on"] = false
 
 # ---------------------------------------------------------------- Pijawka: kręgi, cień, woda przypływu; lampy
 
@@ -8690,12 +8741,20 @@ func _build_vein_hump(root: Node3D) -> void:
 
 ## Garb: wysuwa się w przejściu i w zapowiedzi wynurzenia, chowa po wynurzeniu; przechył w stronę ruchu, falowanie guzów; oświetlony —
 ## żar i obwódka („teraz go trafisz”). Za nim ciemny, gasnący ślad na podłodze.
-func _sync_vein_hump(b: Node, root: Node3D, base: Vector3, t: float) -> void:
-	var hump := root.get_node("Hump") as Node3D
-	var mv := int(b.get("move"))
+func _sync_vein_hump(b: Node, fx: Dictionary, base: Vector3, t: float) -> void:
+	var hump := fx["hump"] as Node3D
+	var mv := int(b.move)
 	var up := mv == int(b.Move.TRAVEL) or mv == int(b.Move.EMERGE)
+	var k := float(hump.get_meta("k"))
+	var trail: Array = hump.get_meta("trail")
+	if not up and k <= 0.001 and trail.is_empty():
+		hump.visible = false
+		if bool(fx["trail_on"]):
+			(fx["trail"] as ImmediateMesh).clear_surfaces()
+			fx["trail_on"] = false
+		return
 	var dt := get_physics_process_delta_time()
-	var k := move_toward(float(hump.get_meta("k")), 1.0 if up else 0.0, dt * HUMP_RISE)
+	k = move_toward(k, 1.0 if up else 0.0, dt * HUMP_RISE)
 	hump.set_meta("k", k)
 	hump.visible = k > 0.01
 	var lx := float(hump.get_meta("lx", base.x))
@@ -8709,23 +8768,25 @@ func _sync_vein_hump(b: Node, root: Node3D, base: Vector3, t: float) -> void:
 			var mi := c as MeshInstance3D
 			mi.scale.y = float(mi.get_meta("sy")) * (1.0 + 0.12 * sin(t * 7.0 + float(i) * 1.7))
 			i += 1
-		var lit := bool(b.get("hump_lit"))
+		var lit := bool(b.hump_lit)
 		var m := hump.get_meta("mat") as StandardMaterial3D
 		var pulse := 0.5 + 0.5 * sin(t * 10.0)
 		m.emission = Color(1.0, 0.45, 0.15) if lit else Color(0.55, 0.10, 0.05)
 		m.emission_energy_multiplier = (0.9 + 0.6 * pulse) if lit else 0.15
 		m.rim_tint = 0.9 if lit else 0.2
 	# ślad: punkt co 0,1 s w przejściu, gasnący po HUMP_TRAIL_S
-	var trail: Array = hump.get_meta("trail")
 	var now := t
 	if mv == int(b.Move.TRAVEL) and (trail.is_empty() or now - float(trail[-1][1]) > 0.1):
 		trail.append([base, now])
-	while not trail.is_empty() and now - float(trail[0][1]) > HUMP_TRAIL_S:
+	while not trail.is_empty() and (now - float(trail[0][1]) > HUMP_TRAIL_S or now < float(trail[0][1])):
 		trail.pop_front()
-	var im := (root.get_node("HumpTrail") as MeshInstance3D).mesh as ImmediateMesh
-	im.clear_surfaces()
+	var im := fx["trail"] as ImmediateMesh
 	if trail.size() < 2:
+		if bool(fx["trail_on"]):
+			im.clear_surfaces()
+			fx["trail_on"] = false
 		return
+	im.clear_surfaces()
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for e in trail:
 		var p: Vector3 = (e[0] as Vector3) - base
@@ -8736,6 +8797,7 @@ func _sync_vein_hump(b: Node, root: Node3D, base: Vector3, t: float) -> void:
 		im.surface_set_color(col)
 		im.surface_add_vertex(p + Vector3(0.0, 0.02, 0.3 + 0.22))
 	im.surface_end()
+	fx["trail_on"] = true
 
 ## Znaczniki Żyły na podłodze: plwocina (zielony kwas) albo miejsce wynurzenia (pomarańczowy żar spod pęknięć).
 func _draw_spit_mark(mark: ImmediateMesh, sm: Vector2, base: Vector3, hit_r: float, flying: bool, t: float, glow := 1.0, col := Color(0.55, 1.0, 0.25)) -> void:
