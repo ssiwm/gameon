@@ -6,16 +6,21 @@ extends SceneTree
 ##     wysokości, a krawędź półki nie jest dalej od kamery niż punkt chwytu dłoni;
 ## (3) styki modułów: wierzchołek brzegu jednego modułu ma odpowiednik w drugim, więc między nimi nie ma szpar;
 ## (4) sosna i pręt z liną patrolu na szczycie mają pod sobą skałę;
-## (5) zbocza wychodni stoją w całości za tyłem bryły gry i sięgają od gruntu do wierzchu płyty nawisu.
+## (5) zbocza wychodni stoją w całości za tyłem bryły gry i sięgają od gruntu do wierzchu płyty nawisu;
+## (6) zawał w sztolni (`heap3d.gd`): zator zamyka przejście od podłogi po strop, a pas, którym chodzą postacie, jest poza kaflem przegrody
+##     (i wszędzie po odkopaniu) wolny od skał i drewna; ułamana belka mieści się w podanych wymiarach, a luźne odłamki to osobne,
+##     zamknięte bryły wokół swojego środka.
 ## godot --headless --path prototype -s tools/test_crag.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
+const Heap3D := preload("res://scripts/heap3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const T := Level3D.T
 const RockskinTest := preload("res://tools/test_rockskin.gd")
-const SETS := {"tor66": 6, "tor97": 1, "cavel": 4, "caver": 4}      ## układ → liczba modułów
-const TRIS := {"tor66": 70000, "tor97": 17000, "cavel": 70000, "caver": 70000}      ## układ → najwięcej trójkątów pełnej siatki
+const SETS := {"tor66": 6, "tor97": 1, "cavel": 4, "caver": 4, "heap": 1, "heapdug": 1}      ## układ → liczba modułów
+const TRIS := {"tor66": 70000, "tor97": 17000, "cavel": 70000, "caver": 70000, "heap": 25000, "heapdug": 9500}      ## układ → najwięcej trójkątów pełnej siatki
+const HEAP_LOW := 0.16                     ## m: najwyższy kamień albo deska w pasie chodu obok zawału (postać przechodzi po nich)
 const SEAM_LONE := 0.08                    ## część wierzchołków szwu bez pary (dziś do 5%: osobne okruchy przy szwie)
 const PX_PER_M := 315.0                    ## px/m: trzykrotność gęstości tekstur modułów, tyle samo przepuszcza `rock_bake.py`
 var _frames := 0
@@ -117,6 +122,11 @@ func _memory() -> void:
 	var root3d := Node3D.new()
 	for s: String in SETS:
 		Crag3D.build(root3d, s, Vector3.ZERO)
+	Heap3D.warm()
+	Crag3D.trim([{"model": "tor66"}], [], Heap3D.SETS)
+	for cache: Dictionary in [Crag3D._meshes, Crag3D._mats]:
+		_check(cache.size() == int(SETS["tor66"]) + 2 and cache.has("heap_a0") and cache.has("heapdug_a0"), "pamięć modułów na mapie z zawałem: %s" % [cache.keys()])
+	Crag3D.build(root3d, "cavel", Vector3.ZERO)
 	root3d.free()
 	Crag3D.trim([{"model": "tor66"}, {"kind": "bank"}], [{"crag": ["cavel"]}])
 	for cache: Dictionary in [Crag3D._meshes, Crag3D._mats]:
@@ -210,6 +220,51 @@ func _cave() -> void:
 		var out := bb.end.x if name == "caver" else -bb.position.x
 		_check(out > 12.0, "%s: zbocze schodzi do gruntu już %.1f m od wylotu" % [name, out])
 
+func _heap() -> void:
+	var h := Heap3D.ROWS * T
+	_check(Heap3D.on("mine", h) and not Heap3D.on("conc", h) and not Heap3D.on("mine", 2.0 * T), "model zawału ma stać tylko w sztolni w przejściu na %d kafle" % Heap3D.ROWS)
+	for s: String in Heap3D.SETS:
+		var dug := s == "heapdug"
+		var at := Vector3.ZERO if dug else Heap3D.ORG            # do układu podłogi na osi przegrody
+		var bb := Crag3D.bounds(s, at)
+		_check(bb.position.z >= -Level3D.DEPTH_BACK - 0.3 and bb.end.z <= Level3D.DEPTH_FRONT + 0.05, "%s: bryła w z od %.2f do %.2f wystaje z przekroju" % [s, bb.position.z, bb.end.z])
+		_check(bb.end.y < 1.9 if dug else bb.end.y > h + 0.3, "%s: wierzch na %.2f m przy przejściu %.2f m" % [s, bb.end.y, h])
+		var rock := _faces(s, at, false)
+		var wood := Heap3D.wood(s).get_faces()
+		for part: Array in [["skała", rock], ["drewno", wood]]:
+			var high := 0.0
+			var where := Vector3.ZERO
+			for v: Vector3 in part[1]:
+				if absf(v.z) < Heap3D.LANE - 0.04 and (dug or absf(v.x) > 0.5 * T + (0.12 if v.y < 2.1 else 0.25)) and v.y > high:      # nad głową bok zatoru może wystawać dalej
+					high = v.y
+					where = v
+			_check(high < HEAP_LOW, "%s: %s %.2f m nad podłogą w pasie chodu (x %.2f, z %.2f)" % [s, part[0], high, where.x, where.z])
+		if not dug:                                              # zator bez dziur: od przekroju do tylnej ściany w każdym punkcie kafla coś stoi
+			var gaps := 0
+			for yi in 12:
+				for xi in 5:
+					var x := (float(xi) - 2.0) * 0.12
+					var y := 0.12 + (h - 0.2) * float(yi) / 11.0
+					var hit := false
+					for i in range(0, rock.size(), 3):
+						if Geometry3D.segment_intersects_triangle(Vector3(x, y, 1.2), Vector3(x, y, -1.2), rock[i], rock[i + 1], rock[i + 2]) != null:
+							hit = true
+							break
+					gaps += 0 if hit else 1
+			_check(gaps == 0, "%s: %d prześwitów na wylot w kaflu przegrody" % [s, gaps])
+	var stones := Heap3D.stones()                            # luźne odłamki
+	_check(stones.size() == 10, "odłamków %d zamiast 10" % stones.size())
+	for i in stones.size():
+		var m: Mesh = stones[i]
+		var l := m.get_aabb().get_longest_axis_size()
+		_check(absf(l - 0.55) < 0.02 and m.get_aabb().get_center().length() < 0.02, "odłamek %d: %.2f m, środek %s" % [i, l, m.get_aabb().get_center()])
+		_check(m.surface_get_material(0) is ShaderMaterial and m.get_faces().size() / 3 in range(120, 700), "odłamek %d: materiał albo %d trójkątów" % [i, m.get_faces().size() / 3])
+		_check(_rim(m).size() < 24, "odłamek %d: bryła otwarta (%d krawędzi), widać ją od środka" % [i, _rim(m).size() / 2])
+	for both: bool in [false, true]:
+		var size := Vector3(0.19, 2.25, 0.19)
+		var bb := Level3D.timber_broken(size, 7, both).get_aabb()
+		_check(bb.size.y > size.y * 0.85 and bb.end.y < size.y * 0.5 + 0.01 and bb.position.y > -size.y * 0.5 - 0.01 and maxf(bb.size.x, bb.size.z) < 0.21, "ułamana belka %s: %s" % [size, bb])
+
 func _process(_dt: float) -> bool:
 	_frames += 1
 	if _frames < 2:
@@ -217,6 +272,7 @@ func _process(_dt: float) -> bool:
 	_files()
 	_tors()
 	_cave()
+	_heap()
 	_memory()
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)

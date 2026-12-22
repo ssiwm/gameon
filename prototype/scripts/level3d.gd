@@ -1104,6 +1104,63 @@ static func timber_piece(size: Vector3, seed: int, along := 0.0) -> ArrayMesh:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	return st.commit() if _timber_beam(st, 0, Transform3D(Basis.from_scale(size), Vector3.ZERO), TIMBER_EDGE, [seed, along]) > 0 else null
 
+const SPLINTER := 1.5                      ## długość drzazg ułamanego końca względem grubości belki
+const SPLINTER_CELL := 0.045               ## m: szerokość drzazgi u nasady
+
+## Belka ułamana na końcu + osi najdłuższej (`both`: na obu), o wymiarach `size` razem z drzazgami, wokół środka. Złamane drewno nie ma równego
+## czoła: włókna pękają w różnych miejscach, więc koniec to klin z długich drzazg, dłuższych po jednej stronie belki.
+static func timber_broken(size: Vector3, seed: int, both := false) -> ArrayMesh:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var l := size.max_axis_index()
+	var a := (l + 1) % 3
+	var b := (l + 2) % 3
+	var jag := minf(SPLINTER * maxf(minf(size[a], size[b]), 0.06), size[l] * 0.3)
+	var body := size
+	body[l] = size[l] - jag * (2.0 if both else 1.0)
+	var mid := Vector3.ZERO
+	mid[l] = 0.0 if both else -jag * 0.5
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := _timber_beam(st, 0, Transform3D(Basis.from_scale(body), mid), TIMBER_EDGE, [seed, 0.0])
+	var na := clampi(roundi(size[a] / SPLINTER_CELL), 1, 6)
+	var nb := clampi(roundi(size[b] / SPLINTER_CELL), 1, 6)
+	var ua := Vector3.ZERO
+	var ub := Vector3.ZERO
+	ua[a] = 1.0
+	ub[b] = 1.0
+	for s: float in ([1.0, -1.0] if both else [1.0]):
+		var ul := Vector3.ZERO
+		ul[l] = s
+		var foot := mid + ul * (body[l] * 0.5 - 0.004)
+		var lean := Vector2.from_angle(rng.randf() * TAU)              # od tej strony włókna trzymały najdłużej
+		for i in na:
+			for j in nb:
+				var c := Vector2((float(i) + 0.5) / na - 0.5, (float(j) + 0.5) / nb - 0.5)
+				var w := Vector2(size[a] / na, size[b] / nb) * 0.5
+				var d := jag * clampf(0.35 + 0.75 * c.dot(lean) + rng.randf_range(-0.28, 0.38), 0.06, 1.0)
+				var at := foot + ua * (c.x * size[a] * 0.97) + ub * (c.y * size[b] * 0.97)
+				var tip := at + ul * d + ua * rng.randf_range(-0.35, 0.35) * w.x + ub * rng.randf_range(-0.35, 0.35) * w.y
+				var k := rng.randf_range(0.12, 0.45)
+				var lo: Array = []
+				var hi: Array = []
+				for q: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+					lo.append(at + ua * w.x * q.x * 0.97 + ub * w.y * q.y * 0.97)
+					hi.append(tip + ua * w.x * q.x * k + ub * w.y * q.y * k)
+				var tone := rng.randf_range(1.0, 1.25)                       # świeże drewno jaśniejsze od lica belki
+				var col := Color(tone, tone * 0.95, tone * 0.86)
+				var off := Vector2(rng.randf(), rng.randf())
+				for e in 4:
+					var p0: Vector3 = lo[e]
+					var p1: Vector3 = lo[(e + 1) % 4]
+					var n := (p1 - p0).cross((hi[e] as Vector3) - p0).normalized()
+					if n.dot((p0 + p1) * 0.5 - at) < 0.0:
+						n = -n
+					base = _timber_quad(st, base, [p0, p1, hi[(e + 1) % 4], hi[e]], [n, n, n, n],
+						[off, off + Vector2(p0.distance_to(p1), 0.0), off + Vector2(p0.distance_to(p1), d), off + Vector2(0.0, d)], (p1 - p0).normalized(), ul, col)
+				base = _timber_quad(st, base, hi, [ul, ul, ul, ul], [off, off, off, off], ua, ub, col)
+	return st.commit()
+
 ## Materiał belek z `timber_mesh`: drewno `post` na UV siatki, w odcieniu `tint`. Brud `grime` (jak w `make_pbr`) zostaje w rzucie świata.
 static func timber_material(tint := TIMBER_DECK, grime := "organic") -> StandardMaterial3D:
 	var m := make_pbr("post", TIMBER_PER_M, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, grime).duplicate() as StandardMaterial3D

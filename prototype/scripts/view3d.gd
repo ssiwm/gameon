@@ -65,6 +65,7 @@ const Tarp3D := preload("res://scripts/tarp3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
+const Heap3D := preload("res://scripts/heap3d.gd")
 const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
@@ -1650,7 +1651,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 				Watchtower3D.preview_lights(root, wt)
 			Backdrop3D.build_frames(root, rows)],
 		["steps", func() -> void:
-			Crag3D.trim(nat_steps, caves)
+			Crag3D.trim(nat_steps, caves, Heap3D.SETS if _has_rubble_zone() else [])
 			Step3D.build(root, rows, nat_steps)],
 		["liquids", func() -> void:
 			Level3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
@@ -4455,6 +4456,8 @@ func _sync_drawn() -> void:
 				_cave_variant(n as Node2D))
 		var dmg := _damage_overlay(n, mi, Level3D.T, h)
 		_overlay_parts(mi, not thin)
+		if mi.scale.x < 0.0:
+			(mi.material_overlay as ShaderMaterial).set_shader_parameter("flip", -1.0)      # zawał w odbiciu: maska uszkodzeń dalej w układzie przegrody
 		(n as CanvasItem).modulate = Color(1, 1, 1, 0)
 		_warm_destruction(String(n.get("mat_id")))                # bryły, gruz i ich potoki GPU razem z mapą (pod planszą), nie przy pierwszym rozbiciu
 		_clear_rubble_near(mi.position.x, Level3D.T)
@@ -5896,11 +5899,19 @@ func _cave_cracks(parent: Node3D, floor_w: Vector3, h: float) -> void:
 ## siatka `mi` (maska uszkodzeń na niej), reszta to dzieci `mi` — odkopanie zabiera je razem, resztki — `_spawn_cave_remains`.
 ## Bez pliku zawału zostaje bryła.
 func _rubble_heap(mi: MeshInstance3D, h: float, front: float, seed: int, set_id: String, variant: int) -> void:
+	mi.set_meta("cave_set", set_id)
+	mi.set_meta("cave_variant", variant)
+	if Heap3D.on(set_id, h):                                    # sztolnia: zator z modelu skały (`heap3d.gd`)
+		mi.mesh = Heap3D.mesh("heap")
+		mi.material_override = Heap3D.material("heap")
+		mi.scale.x = -1.0 if variant == 1 else 1.0
+		_heap_wood(mi, "heap", -Heap3D.ORG)
+		light_stop(mi, h)
+		_cave_cracks(mi, mi.global_position - Vector3(0.0, h * 0.5, mi.global_position.z), h)
+		return
 	var pick := _pile_pick(h, variant)
 	var parts := _rubble_pile(set_id, int(pick[0]), int(pick[2]))
 	var wall_z := front - RUBBLE_CORE_BACK                      # początek układu zawału w układzie przegrody
-	mi.set_meta("cave_set", set_id)
-	mi.set_meta("cave_variant", variant)
 	if parts.has("A_Wall"):
 		var key := "%s_%d_%d:%.3f:%.3f" % [set_id, pick[0], pick[2], h, wall_z]
 		if not _pile_wall_cache.has(key):
@@ -5922,6 +5933,15 @@ func _rubble_heap(mi: MeshInstance3D, h: float, front: float, seed: int, set_id:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed + 3
 	_rubble_gravel(mi, rng, RUBBLE_GRAVEL, Level3D.T * 0.9, -h * 0.5, wall_z - 0.3, front + 0.05)
+
+## Połamane drewno obudowy w zawale z modelu (`Heap3D.WOOD`); `at` — podłoga na osi przegrody w układzie `parent`.
+func _heap_wood(parent: Node3D, set_name: String, at: Vector3) -> void:
+	_prop_part(parent, Heap3D.wood(set_name), at, _timber_mat(SUPPORT_TINT)).name = "HeapWood"
+
+## Czy mapa ma strefę zawału „^” (`level.gd`): jej modele zostają wtedy w pamięci od wczytania mapy.
+func _has_rubble_zone() -> bool:
+	var defs: Variant = _level.get("_wall_defs") if _level != null else null
+	return defs is Array and (defs as Array).any(func(wd: Dictionary) -> bool: return String(wd["material"]) == "rubble")
 
 ## Zasypane przejście nie przepuszcza światła: niewidoczna przegroda w poprzek korytarza rzuca cień na całą głębokość przekroju. Sama płyta
 ## opiera się ukosem o strop, więc latarka i lampy świeciły pod nią i przed nią na drugą stronę zawału. Cienka i na osi kafla: gruz po
@@ -5945,6 +5965,12 @@ func _spawn_cave_remains(at: Vector3, h: float, seed: int, set_id: String, varia
 	root.name = "RubbleRemains"
 	root.position = at
 	_geo.add_child(root)
+	if Heap3D.on(set_id, h):
+		root.scale.x = -1.0 if variant == 1 else 1.0
+		_prop_part(root, Heap3D.mesh("heapdug"), Vector3.ZERO, Heap3D.material("heapdug"))
+		_heap_wood(root, "heapdug", Vector3.ZERO)
+		_cave_cracks(root, root.global_position, h)
+		return
 	var pick := _pile_pick(h, variant)
 	var front := 0.5                                            # płaszczyzna przegrody w świecie
 	_pile_parts(root, _rubble_pile(set_id, int(pick[0]), int(pick[2])),
@@ -5956,6 +5982,7 @@ func _spawn_cave_remains(at: Vector3, h: float, seed: int, set_id: String, varia
 	_rubble_gravel(root, rng, RUBBLE_GRAVEL, Level3D.T * 1.2, 0.0, front - RUBBLE_CORE_BACK - 0.6, 0.2)
 
 const SUPPORT_Z := -0.55                   ## m: oś stempla — za postaciami, przed tylną ścianą tunelu
+const SUPPORT_TINT := Color(0.40, 0.355, 0.31)       ## stare drewno kopalniane: szare i zakurzone
 const SUPPORT_W := 0.2                     ## m: przekrój belki
 
 ## Stempel (D3): pionowa belka do stropu z podciągiem na górze — podciąg sięga nad strefę zawału (`reach` m w stronę przeciwną do `away`),
@@ -5965,7 +5992,7 @@ const SUPPORT_W := 0.2                     ## m: przekrój belki
 func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Support3D"
-	var wood := _timber_mat(Color(0.62, 0.5, 0.36))
+	var wood := _timber_mat(SUPPORT_TINT)
 	var beam := Node3D.new()
 	beam.name = "Beam"
 	root.add_child(beam)
@@ -5995,7 +6022,7 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	root.add_child(capf)
 	var stub := MeshInstance3D.new()
 	var sh := minf(h * 0.3, 0.6)                                   # kikut do kolan, nie do pasa — inaczej wygląda jak cały stempel
-	stub.mesh = Level3D.timber_box(Vector3(SUPPORT_W, sh, SUPPORT_W))
+	stub.mesh = Level3D.timber_broken(Vector3(SUPPORT_W, sh, SUPPORT_W), 5)
 	stub.material_override = wood
 	stub.name = "Stub"
 	stub.position = Vector3(0.0, sh * 0.5, 0.0)
@@ -6004,7 +6031,7 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	stub.visible = false
 	root.add_child(stub)
 	var fallen := MeshInstance3D.new()
-	fallen.mesh = Level3D.timber_box(Vector3(SUPPORT_W, h - sh, SUPPORT_W))
+	fallen.mesh = Level3D.timber_broken(Vector3(SUPPORT_W, h - sh, SUPPORT_W), 6)
 	fallen.material_override = wood
 	fallen.name = "Fallen"
 	fallen.position = Vector3(away * (h - sh) * 0.45, SUPPORT_W * 0.5 + 0.02, 0.2)    # leży po stronie przejścia (`away`), nie w gruzie
@@ -6431,7 +6458,10 @@ func _fracture_meshes(mat_id: String) -> Array:
 		mat_id = "planks"                                     # drzwi drewniane (DESTRUCTION_CONTENT_PLAN.md W1): drzazgi jak z barykady
 	if _frac_cache.has(mat_id):
 		return _frac_cache[mat_id]
-	var out: Array = []
+	var out: Array = Heap3D.stones() if mat_id == "rubble" else []      # gruz zawału: odłamki skały z modeli
+	if not out.is_empty():
+		_frac_cache[mat_id] = out
+		return out
 	var path := Level3D.MODEL_DIR + "fracture_%s.glb" % ("rock" if mat_id == "rubble" else mat_id)      # gruz zawału: głaz pocięty na kamienie (B0)
 	if ResourceLoader.exists(path) and not "--nomodels3d" in OS.get_cmdline_user_args():
 		var outer: StandardMaterial3D
@@ -6577,6 +6607,9 @@ func _warm_destruction(mat_id: String) -> void:
 		wet.layers = LAYER_WORLD
 		_destr_warm.add_child(wet)
 		return
+	if mat_id == "rubble" and Heap3D.on("mine", Heap3D.ROWS * Level3D.T):      # zawał z modelu: siatki i tekstury w pamięci karty przed pierwszym zawałem
+		for hm: Array in Heap3D.warm():
+			_prop_part(_destr_warm, hm[0], Vector3(0.0, 0.01, 0.0), hm[1]).transform.basis = tiny
 	var meshes := _fracture_meshes(mat_id)
 	if not meshes.is_empty():
 		var mi := MeshInstance3D.new()
