@@ -598,7 +598,9 @@ func _restart(e: Enemy) -> void:
 
 func _death(e: Enemy) -> void:
 	for start: Array in [["fala", _attack_info(3, 1.0, 1.0, 1.0, 0.85)], ["macka w zamachu", _attack_info(1, -1.0, -1.0, 1.0, 0.7)], ["spokój", _info({"face": -1.0})],
-			["oślepiona", _info({"stunned": true, "maw_open": true})], ["zanurzenie", _dive_info(0.45, 0.0)]]:
+			["oślepiona", _info({"stunned": true, "maw_open": true})], ["zanurzenie", _dive_info(0.45, 0.0)],
+			["zwrot w prawo", _info({"atk": 1, "atk_side": 1.0, "winding": true, "windup_left": 0.7, "windup_dur": 0.9, "windup_turn": 0.3, "face": -1.0})],
+			["zwrot w lewo", _info({"atk": 1, "atk_side": -1.0, "winding": true, "windup_left": 0.7, "windup_dur": 0.9, "windup_turn": 0.3, "face": 1.0})]]:
 		for f in 40:
 			_step(e, start[1])
 		var info: Dictionary = (start[1] as Dictionary).duplicate()

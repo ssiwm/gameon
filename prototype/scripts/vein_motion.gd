@@ -363,7 +363,7 @@ func _compose(ph: int, u: float, face: float, info: Dictionary, dead_t: float) -
 			var left := float(info.get("move_left", 1.0)) if ph == Ph.EMERGE else 1.0
 			_raw[RISE] += Vector3(0.0, BURST_RISE * (1.0 - smoothstep(0.0, BURST_T, left)), 0.0)
 		Ph.DEAD:
-			_dying(dead_t)
+			_dying(dead_t, face)
 	if _wake < WAKE_T and ph != Ph.DEAD and ph != Ph.STUN:
 		_roar(smoothstep(0.1, 0.4, _wake) * (1.0 - smoothstep(0.65, WAKE_T, _wake)), 0.0)
 	if _deck > 0.0:                               # ogon (prawa strona) wisi tuż pod deskami: nie unosi się i nie idzie nad grzbiet
@@ -525,12 +525,12 @@ func _hump(heave: bool) -> void:
 		_raw[a + 1].x += 12.0
 
 ## Śmierć: 0,25 s wyprostu z rykiem, potem ciężar ciała siada na nogach (kolana rozchodzą się same, bo stopy stoją), głowa i ręce opadają.
-func _dying(t: float) -> void:
+func _dying(t: float, face: float) -> void:
 	var rear := smoothstep(0.0, 0.24, t) * (1.0 - smoothstep(0.26, 0.66, t))
 	var fall := _fall(t)
 	var limp := smoothstep(0.42, 1.25, t)
 	var spasm := sin(t * 27.0) * (1.0 - smoothstep(0.1, 0.7, t)) * 3.5 + sin(t * 41.0) * 2.2 * _pulse(t, 1.28, 0.16)
-	var lean := _side * 9.0                      # kładzie się ku kamerze: za plecami ma ścianę
+	var lean := _lean_side(face, _side) * 9.0                      # kładzie się ku kamerze: za plecami ma ścianę
 	_raw[SHIFT] += Vector3(0.0, 0.03 * rear - 0.105 * fall, 0.05 * rear + 0.125 * fall)
 	_raw[TORSO] += Vector3(-5.0 * rear + 5.0 * fall, 0.0, lean * 0.3 * fall)
 	_raw[SPINE] += Vector3(-9.0 * rear + 17.0 * fall + spasm * 0.5, 0.0, lean * 0.8 * fall)
@@ -547,6 +547,11 @@ func _dying(t: float) -> void:
 
 static func _pulse(t: float, at: float, width: float) -> float:
 	return maxf(0.0, 1.0 - absf(t - at) / width)
+
+## Strona, na którą pada zwłoka: tam, gdzie patrzyła. Zabita w trakcie zwrotu patrzy jeszcze w starą stronę, a przechył w nową wypychał tylną
+## mackę 4 cm w ścianę.
+func _lean_side(face: float, side: float) -> float:
+	return lerpf(side, signf(face), smoothstep(0.1, 0.4, absf(face)))
 
 ## Opadanie zwłok 0–1: przyspiesza jak ciało, nie jak winda.
 func _fall(t: float) -> float:
