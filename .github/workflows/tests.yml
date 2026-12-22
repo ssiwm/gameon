@@ -291,6 +291,10 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_rockskin.gd 2>&1 | tee rockskin.log
           grep -a "^PASS" rockskin.log
+      - name: Skała na powierzchni z modeli — ostaniec i wychodnia 1.1 (test_crag.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_crag.gd 2>&1 | tee crag.log
+          grep -a "^PASS" crag.log
       - name: Strop, podłoga i przekrój z modeli (test_rockring.gd)
         run: |
           godot --headless --path prototype -s tools/test_rockring.gd 2>&1 | tee rockring.log
