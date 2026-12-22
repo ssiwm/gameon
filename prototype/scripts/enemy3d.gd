@@ -43,6 +43,8 @@ const SQUEEZE_LEAN_MAX := 72.0             ## °: najgłębszy skłon
 const SQUEEZE_DROP := 0.4                  ## część obniżenia brana z kolan (reszta ze skłonu)
 const SQUEEZE_DROP_MAX := 0.42             ## część wysokości bioder: najgłębszy przysiad
 const SQUEEZE_DROP_WALL := 0.6             ## …a ze ścianą tuż przed nim: skłon wkładałby głowę w ścianę, więc najpierw kolana i przysiad głębszy
+const SQUEEZE_LET := 10.0                  ## 1/s (SPEC `squeeze_ease`): tak puszczają cofnięcie dłoni i odchylenie głowy przed ścianą
+const SQUEEZE_STRIKE := 0.1                ## s po kontakcie: tak długo ręka w ciosie nie pamięta cofnięcia przed ścianą (SPEC `squeeze_ease`)
 ## Stalker pod litą skałą (SPEC `duck` = najwięcej px, STALKER_PLAN.md ST4.1, decyzja D3 a): opuszcza głowę i barki, gdy ich wierzch nie mieści
 ## się pod stropem. `ceiling` daje mu tylko bryły (stalker.gd `headroom_at`) — kładki, kraty i resztę ponad `duck` dalej przenika, a dłonie
 ## nad głową też.
@@ -122,7 +124,7 @@ const SPEC := {
 	# `death_blade.rest_dir` — kierunek ostrza w spoczynku sprzed tej zmiany, pod który ułożono klipy i zamach (`_aim_blade`).
 	"rzeznik": {"ao_strength": 0.5, "heft": 1.0, "skirt": {"name": "apron", "count": 5, "spring": [3.5, 0.2, 0.5, 0.2], "legs": [0.11, 0.08], "fold": "out"}, "grip": "Right",
 		"eyes": true, "eye_off": [0.320, 0.132, 0.06], "eye_r": 0.016, "eye_lamp": true, "lamp_glow": 1.4, "flare": 0.6,
-		"squeeze_arms": true,
+		"squeeze_arms": true, "squeeze_ease": 40.0,
 		# Etap 2 (raport Rzeznik-AAA A2/L3): proceduralny ciężki chód (`gait: heavy`, cykl 0,40 s pod krótkie nogi 0,39×H przy 60 px/s —
 		# poślizg stopy 0,023 < 0,03 w 30/60/120 kl./s i brak wejścia butem w ścianę 14 px; dłonie wyżej i na zewnątrz przez `gait_hand`,
 		# żeby tasak nie wchodził w fartuch ani podłogę), osiadanie klatki `plant` i kroki `steps` (EnemyFx.step).
@@ -882,6 +884,10 @@ var wall := Callable()
 var cells := Callable()
 var body_half := 8.0                         ## px: pół szerokości ciała ruchu (view3d z enemy_defs `size`) — prześwit nad całym ciałem
 var _sq_room := INF                          ## px: wygładzony prześwit nad drogą ciała (`_squeeze_room`); INF — bez stropu
+var _head_back := 0.0                        ## rad wzdłuż zwrotu: odchylenie tułowia przed ścianą z poprzedniej klatki (`_clamp_head`, SPEC `squeeze_ease`)
+var _arm_back := {}                          ## „Right” / „Left” → px wzdłuż zwrotu: cofnięcie celu dłoni przed ścianą z poprzedniej klatki (SPEC `squeeze_ease`)
+var _sq_goal := INF                          ## px: prześwit nad drogą ciała bez wygładzenia (`_squeeze_room`)
+var _sq_v := 0.0                             ## px/s: prędkość schodzenia `_sq_room` (SPEC `squeeze_ease`)
 var _sq_fb := 0.0                            ## m modelu: poprawka obniżenia ze sprzężenia zwrotnego (wierzch otoczki skóry kontra prześwit)
 var squeeze_low := 0.0                       ## m modelu: bieżące obniżenie wierzchu (skłon + przysiad; testy)
 var squeeze_top := NAN                       ## px: wierzch otoczki skóry w ostatniej klatce schylania (NAN — nie schyla się)
@@ -1402,6 +1408,10 @@ func _cleave_low(delta: float) -> void:
 			if r > (CLEAVE_STEP if absf(dx) < body_half else CLEAVE_TIGHT.x):
 				room = minf(room, r)
 			dx += CLEAVE_PROBE
+		for edge in [body_half - 0.5, 0.5 - body_half]:                 # brzeg ciała, który już go schyla (`_path_room`), a wypada między próbkami
+			var r := _ceil_at(edge, CLEAVE_ROOM.y)
+			if r > CLEAVE_STEP:
+				room = minf(room, r)
 		want = Vector2(1.0 - smoothstep(CLEAVE_ROOM.x, CLEAVE_ROOM.y, room), 1.0 - smoothstep(CLEAVE_TIGHT.x, CLEAVE_TIGHT.y, room))
 	_low_w = want if _motion_drawn != "cleave" else _low_w.move_toward(want, delta * 6.0)
 	for v in [["cleave_low", _low_w.x], ["cleave_tight", _low_w.y]]:
@@ -2224,7 +2234,7 @@ const CLEAVE_ROOM := Vector2(50.0, 58.0)
 const CLEAVE_TIGHT := Vector2(42.0, 44.0)
 const CLEAVE_STEP := 20.0                    ## px: niższy „prześwit” kolumny to ściana (0) albo stopień (ok. 13), nie strop — przy murze zamach dalej idzie znad głowy
 const CLEAVE_SPAN := Vector2(-20.0, 26.0)    ## px wzdłuż zwrotu: tam sięga tasak w zamachu (za plecami i przed nim)
-const CLEAVE_PROBE := 7.5                    ## px: co ile próbka prześwitu w CLEAVE_SPAN (węziej niż kafel, skrajna 12,5 px — brzeg ciała)
+const CLEAVE_PROBE := 7.5                    ## px: co ile próbka prześwitu w CLEAVE_SPAN (węziej niż kafel; brzegi ciała osobno)
 const FX_MAX := 8                            ## najwięcej zdarzeń efektów (`take_fx`) czekających na widok — dalej najstarsze przepadają
 const PANT_T := 3.0                          ## s zadyszki po szarży: para z nozdrzy co drugi krok, a w miejscu co PANT_GAP
 const RUN_PANT := Vector2(0.9, 2.2)          ## s galopu, po których wilk się zadyszał, i jak długo dyszy po zatrzymaniu
@@ -5018,6 +5028,9 @@ func revive() -> void:
 	_pl_v = 0.0
 	_chop_prev = -1.0
 	_low_w = Vector2.ZERO
+	_sq_v = 0.0
+	_head_back = 0.0
+	_arm_back.clear()
 	_blade_turn = 0.0
 	_react_reset()
 	_climb_reset()
@@ -9358,11 +9371,20 @@ func _solve_arm(side: String, target: Vector3, pole: Vector3, p: Dictionary, bod
 
 ## Głowa przed ścianą (CLEARANCE_PLAN.md E2): pochylony w ciosie (Rzeźnik, Kapłan do 26°) albo w klipie wróg przy ścianie wkładał w nią głowę
 ## i bark. Po ustawieniu tułowia (przed nogami i rękami) całość obraca się w tył wokół bioder, aż zestaw „head” otoczki (głowa, szyja, barki)
-## wyjdzie przed ścianę; najwyżej 45°, dwa przebiegi.
+## wyjdzie przed ścianę; najwyżej 45°, dwa przebiegi. SPEC `squeeze_ease` (Rzeźnik): odchylenie puszcza płynnie — gdy schodził pod kładkę,
+## głowa odpychana przez jej krawędź raz była nad, raz pod nią i co klatkę skakała o 4 px.
 func _clamp_head() -> void:
 	if not wall.is_valid() or _dead or _spec.get("phase", false):
+		_head_back = 0.0
 		return
 	var axis := Vector3.ZERO
+	var fw := 1.0 if _face >= 0.0 else -1.0
+	var keep := _head_back * exp(-SQUEEZE_LET * _pose_dt) if _spec.has("squeeze_ease") else 0.0
+	_head_back = 0.0
+	if absf(keep) > 0.003:
+		axis = (_sk.global_transform.basis.inverse() * Vector3.BACK).normalized()
+		_rot_world(_b["Hips"], axis, keep * fw)
+		_head_back = keep
 	for it in 2:
 		var shift := _wall_shift("head", _b["Head"])
 		if absf(shift) < 0.05:
@@ -9381,6 +9403,7 @@ func _clamp_head() -> void:
 		if absf(ang) < 0.001:
 			return
 		_rot_world(_b["Hips"], axis, ang)
+		_head_back += ang * fw
 
 ## Tułów przed ścianą: zestaw „body” otoczki dwunożnego (biodra, brzuch, fartuch, szata — bez rąk, głowy i nóg) w wypadzie ciosu wchodził
 ## w ścianę przy ziemi (clip_audit: fartuch Rzeźnika 2,0 px w 1.3). Biodra cofają się o tyle, ile wchodzi (najwyżej dwa przebiegi, jak
@@ -9496,12 +9519,24 @@ func _fit_px() -> float:
 
 ## Prześwit (px) nad drogą ciała: najmniejszy `ceiling` od tyłu ciała do przodu (`body_half`), u wroga „squeeze” także na drodze SQUEEZE_LEAD s
 ## w stronę ruchu — schyla się, zanim wejdzie. Omijający (Kapłan) liczy tylko nad sobą: staje na skraju kładki wyprostowany, a schyla się,
-## gdy trafił pod nią (spadł, pchnięty). W dół od razu, w górę z wygładzeniem SQUEEZE_RISE (krawędź kraty bez drgań).
+## gdy trafił pod nią (spadł, pchnięty). W dół od razu, w górę z wygładzeniem SQUEEZE_RISE (krawędź kraty bez drgań). SPEC `squeeze_ease`
+## (Rzeźnik; 1/s, sprężyna krytyczna z rozwiązaniem dokładnym): w dół płynnie przez wyprzedzenie SQUEEZE_LEAD — 44 px w jednej klatce
+## przerzucało mu łokieć przez dłoń i obracało tasak za plecy.
 func _squeeze_room(need: float) -> float:
 	var room := _path_room(need + 2.0, EnemyDefs.tall_mode(kind) == "squeeze")
+	_sq_goal = room
 	if room <= _sq_room:
-		_sq_room = room
+		var w := float(_spec.get("squeeze_ease", 0.0))
+		if w > 0.0 and is_finite(_sq_room):
+			var x := _sq_room - room
+			var j := _sq_v + w * x
+			var ex := exp(-w * _pose_dt)
+			_sq_room = room + (x + j * _pose_dt) * ex
+			_sq_v = (_sq_v - w * j * _pose_dt) * ex
+		else:
+			_sq_room = room
 	else:
+		_sq_v = 0.0
 		_sq_room = lerpf(_sq_room, room, 1.0 - exp(-_pose_dt / SQUEEZE_RISE))
 		if room - _sq_room < 0.05:
 			_sq_room = room
@@ -9585,6 +9620,7 @@ func _squeeze_amount() -> float:
 	if not ceiling.is_valid() or _dead or _spec.get("phase", false) or need <= 0.0 or EnemyDefs.tall_mode(kind) == "":
 		_sq_fb = 0.0
 		_sq_room = INF
+		_sq_goal = INF
 		squeeze_low = 0.0
 		squeeze_top = NAN
 		return 0.0
@@ -9612,7 +9648,9 @@ func _squeeze_pose(p: Dictionary) -> void:
 	var drop_max := hips_h * SQUEEZE_DROP_MAX
 	if wall.is_valid():
 		var reach := body_half + arm * px_m * 0.75                     # tyle przed osią sięgnęłaby głowa w głębokim skłonie
-		if float(wall.call(1.0 if _face >= 0.0 else -1.0, hips_h * (1.0 - SQUEEZE_DROP_WALL) * px_m, _fit_px(), reach + 1.0)) < reach:
+		# SPEC `squeeze_ease`: koniec płyty, pod którą schodzi, to nie mur — skłon idzie pod nią, liczy się tylko ściana poniżej prześwitu
+		var roof := minf(_fit_px(), _sq_goal - 0.1) if _spec.has("squeeze_ease") else _fit_px()
+		if float(wall.call(1.0 if _face >= 0.0 else -1.0, hips_h * (1.0 - SQUEEZE_DROP_WALL) * px_m, roof, reach + 1.0)) < reach:
 			share = 1.0
 			drop_max = hips_h * SQUEEZE_DROP_WALL
 	var drop := minf(low * share, drop_max)
@@ -10021,6 +10059,10 @@ func _apply_biped(p: Dictionary) -> void:
 		var elbow: Vector3 = p.get("elbowR" if side == "Right" else "elbowL", Vector3.ZERO)
 		if elbow != Vector3.ZERO:
 			pole = pole.lerp(elbow, minf(elbow.length(), 1.0))          # kierunek łokcia z klipu (`cower`), długość = waga
+		var free := target
+		# SPEC `squeeze_ease`: cofnięcie przed ścianą puszcza płynnie, ale sam cios (0,1 s od kontaktu) sięga tam, gdzie w klipie
+		if float(_arm_back.get(side, 0.0)) < -0.05 and not _dead and not (_clip == "attack" and _clip_t < SQUEEZE_STRIKE):
+			target += _sk.global_transform.basis.inverse() * Vector3(float(_arm_back[side]) * exp(-SQUEEZE_LET * _pose_dt) * signf(_face) * PX, 0.0, 0.0)
 		_solve_arm(side, target, pole, p, body_motion)
 		for it in 3:                                              # dłoń, pazury i przedramię przed ścianą (D5), pod stropem i nad podłożem (W2)
 			var moved := _arm_above_floor(side, _arm_under_ceiling(side, _arm_off_wall(side, target)))
@@ -10028,3 +10070,5 @@ func _apply_biped(p: Dictionary) -> void:
 				break
 			target = moved
 			_solve_arm(side, target, pole, p, body_motion)
+		if _spec.has("squeeze_ease"):
+			_arm_back[side] = (_sk.global_transform.basis * (target - free)).x * signf(_face) / PX
