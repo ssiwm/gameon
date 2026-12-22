@@ -33,7 +33,7 @@ Większość modeli w tym katalogu powstaje z Tripo albo z brył proceduralnych 
 
 ## Bloki `M` (`tools/mblock_bake.py`)
 
-Modele `mblock_a0`, `mblock_a1`, `mblock_ah` (betonowe bloki z czopami) i `mblock_c` (obudowa transformatora) są budowane
+Modele `mblock_a0`, `mblock_a1`, `mblock_h0`, `mblock_h1` (betonowe bloki fundamentowe) i `mblock_c` (obudowa transformatora) są budowane
 proceduralnie; ich tekstury wypalane są z tekstur Poly Haven (CC0) zapisanych w `art_src/world/polyhaven/tex/`:
 `concrete_wall_006` (beton), `green_metal_rust` (farba obudowy), `rusty_metal_02` (rdza, pręt uchwytu) — kolor, chropowatość, wysokość.
 

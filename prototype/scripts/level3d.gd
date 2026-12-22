@@ -1251,7 +1251,7 @@ static func _build_wall_feet(parent: Node3D, rows: Array, mat: Material) -> void
 ## Skrzynie `M` poza konstrukcjami (na gruncie, na dachu Składu, w podziemnych halach 1.3): prostokątne bloki sąsiednich kafli `M`, które nie leżą
 ## w ciągu nad nogami wieży (`tower_slabs`) — [{"c0", "c1", "r0", "r1"} (włącznie)]. W 3D były pudłami głębokimi na całą bryłę (3,5 m), potem
 ## powiększoną skrzynią i stosem skrzyń (obce w scenie, uwagi z gry 2026-11-08); od 1.7.525 to mur z betonowych bloków prefabrykowanych
-## z czopami (`mblock_a0`/`a1`/`ah`), a w podziemnej hali blok 2 × 2 kafle to obudowa transformatora (`mblock_c`) — modele z
+## (`mblock_a0`/`a1`/`h0`/`h1`; do 1.7.946 z okrągłymi czopami, które wyglądały jak klocki), a w podziemnej hali blok 2 × 2 kafle to obudowa transformatora (`mblock_c`) — modele z
 ## `tools/mblock_bake.py`. Głębokość jak szerokość, najwyżej CRATE_DEPTH (w modułach bloku, pół kafla).
 const CRATE_DEPTH := 2.4
 static func crate_blocks(rows: Array) -> Array:
@@ -1285,20 +1285,23 @@ static func crate_blocks(rows: Array) -> Array:
 			out.append({"c0": c, "c1": c1, "r0": r, "r1": r1})
 	return out
 
-## Modele bloków (`tools/mblock_bake.py`, jednostka = piksel świata): pełny blok MB_U × 2 długości, MB_U głębokości, korpus MB_BODY + czopy
-## do MB_U. W stosie rzędy stoją co wysokość korpusu (czopy wchodzą w gniazda bloku wyżej), czopy najwyższego rzędu kończą się na górze kafla.
+## Modele bloków (`tools/mblock_bake.py`, jednostka = piksel świata): pełny blok 2 × MB_U długości, MB_U głębokości i wysokości. Wierzch
+## najwyższego rzędu leży na górze kafla.
 const MB_U := 8.0
-const MB_BODY := 7.3
-const MB_GAP := 0.012                       ## m: szczelina między sąsiednimi blokami (bez migotania stykających się ścian)
+const MB_GAP := 0.02                        ## m: szczelina między sąsiednimi blokami (mieści ich skręcenie, bez przenikania ścian)
+const MB_TURN := 0.3                        ## °: skok skręcenia bloku (do ±3 skoków) — ułożone dźwigiem, nie pod linijkę
+const MB_SHIFT := 0.01                      ## m: skok wysunięcia skrajnych warstw stosu na zewnątrz (do 4 skoków)
 
-static func _build_crates(parent: Node3D, rows: Array) -> bool:
+## Rozstawienie skrzyń: {"stone": [[siatka, [Transform3D…]]…] (betonowe bloki), "trafo": [[siatka, […]]], "walls": [Transform3D…] (ściana tła
+## w hali)}; {} — brak modeli.
+static func crate_layout(rows: Array) -> Dictionary:
 	var full := [model_mesh("mblock_a0"), model_mesh("mblock_a1")]
-	var half := model_mesh("mblock_ah")
+	var half := [model_mesh("mblock_h0"), model_mesh("mblock_h1")]
 	var trafo := model_mesh("mblock_c")
-	if (full[0] as Array).is_empty() or (full[1] as Array).is_empty() or half.is_empty():
-		return false
+	if (full + half).any(func(m: Array) -> bool: return m.is_empty()):
+		return {}
 	var xf_full: Array = [[], []]
-	var xf_half: Array = []
+	var xf_half: Array = [[], []]
 	var xf_trafo: Array = []
 	var walls: Array = []
 	var u := T * 0.5                                        # moduł bloku: pół kafla (0,65 m; bloki 1,31 × 0,65 × 0,65 m)
@@ -1323,16 +1326,16 @@ static func _build_crates(parent: Node3D, rows: Array) -> bool:
 			var bt: AABB = (trafo[1] as Transform3D) * (trafo[0] as Mesh).get_aabb()
 			var st := Vector3(w / bt.size.x, h / bt.size.y, depth / bt.size.z)
 			var bot := Vector3((bt.position.x + bt.size.x * 0.5) * st.x, bt.position.y * st.y, (bt.position.z + bt.size.z * 0.5) * st.z)
-			xf_trafo.append(Transform3D(Basis().scaled(st), Vector3(x0 + w * 0.5, y0, -0.15) - bot))
+			xf_trafo.append(Transform3D(Basis().scaled(st), Vector3(x0 + w * 0.5, y0, -0.15) - bot) * (trafo[1] as Transform3D))
 			continue
-		# betonowe bloki z czopami, wiązanie mijankowe: rząd co pół kafla, w rzędzie bloki długości kafla, co drugi rząd (i co druga warstwa
+		# betonowe bloki, wiązanie mijankowe: rząd co pół kafla, w rzędzie bloki długości kafla, co drugi rząd (i co druga warstwa
 		# w głąb) zaczyna się i kończy połówką. Bloki całkiem schowane w środku stosu pomijamy.
 		var nd := maxi(1, floori(depth / u + 0.01))
 		var dz := float(nd) * u
 		var nr := nh * 2
 		var units := nw * 2
-		var sy := h / (float(nr) * MB_BODY + (MB_U - MB_BODY))
-		var pitch := MB_BODY * sy
+		var pitch := h / float(nr)
+		var sy := pitch / MB_U
 		for row in nr:
 			for layer in nd:
 				var pos_u := 0
@@ -1353,24 +1356,26 @@ static func _build_crates(parent: Node3D, rows: Array) -> bool:
 						continue
 					var hsh := absi(hash(Vector3i(c0 * 4 + a, int(g["r0"]) * 4 + row, layer)))
 					var s := Vector3((float(n) * u - MB_GAP) / (float(n) * MB_U), sy, (u - MB_GAP) / MB_U)
-					var rot := Basis(Vector3.UP, (PI if hsh % 2 == 1 else 0.0) + deg_to_rad(float((hsh / 2) % 7 - 3) * 0.25))
+					var rot := Basis(Vector3.UP, (PI if hsh % 2 == 1 else 0.0) + deg_to_rad(float((hsh / 2) % 7 - 3) * MB_TURN))
+					var out_z := MB_SHIFT * float(1 + (hsh / 140) % 4) * (1.0 if layer == 0 else (-1.0 if layer == nd - 1 else 0.0))
 					var pos := Vector3(x0 + (float(a) + float(n) * 0.5) * u + float((hsh / 14) % 5 - 2) * 0.004, y0 + float(row) * pitch,
-							-0.15 + dz * 0.5 - (float(layer) + 0.5) * u)
-					var mm: Array = half if n == 1 else full[(hsh / 70) % 2]
-					var t := Transform3D(rot * Basis().scaled(s), pos) * (mm[1] as Transform3D)
-					if n == 1:
-						xf_half.append(t)
-					else:
-						(xf_full[(hsh / 70) % 2] as Array).append(t)
-	_multimesh(parent, BoxMesh.new(), walls, make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
+							-0.15 + dz * 0.5 - (float(layer) + 0.5) * u + out_z)
+					var v := (hsh / 70) % 2
+					var mm: Array = (half if n == 1 else full)[v]
+					((xf_half if n == 1 else xf_full)[v] as Array).append(Transform3D(rot * Basis().scaled(s), pos) * (mm[1] as Transform3D))
+	var stone: Array = []
 	for i in 2:
-		_multimesh(parent, (full[i] as Array)[0], xf_full[i], null)
-	_multimesh(parent, half[0], xf_half, null)
-	if not xf_trafo.is_empty():
-		var out: Array = []
-		for x in xf_trafo:
-			out.append((x as Transform3D) * (trafo[1] as Transform3D))
-		_multimesh(parent, trafo[0], out, null)
+		stone.append([(full[i] as Array)[0], xf_full[i]])
+		stone.append([(half[i] as Array)[0], xf_half[i]])
+	return {"stone": stone, "trafo": [] if trafo.is_empty() else [[trafo[0], xf_trafo]], "walls": walls}
+
+static func _build_crates(parent: Node3D, rows: Array) -> bool:
+	var lay := crate_layout(rows)
+	if lay.is_empty():
+		return false
+	_multimesh(parent, BoxMesh.new(), lay["walls"], make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
+	for e: Array in (lay["stone"] as Array) + (lay["trafo"] as Array):
+		_multimesh(parent, e[0], e[1], null)
 	return true
 
 ## Żebra długich hal (kryjówka): pilaster przy ścianie tła i belka pod stropem w poprzek, co RIB_EVERY kafli — strop z betonu na 50–70 m
