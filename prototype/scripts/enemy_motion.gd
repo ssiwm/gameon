@@ -50,7 +50,9 @@ const KEYS := {
 		[0.58,{"lean": 11.0,"drop": 0.05,"shift": 0.03,"head": 0.65,"pelvis_yaw": 4.0,"chest_yaw": 6.0,"wristR": 0.0,"wristL": -2.0,"hR": Vector3(0.18,0.90,0.68),"hL": Vector3(0.14,0.90,-0.72),"fR": Vector3(0.06,0.0,0.0),"fL": Vector3(-0.06,0.0,0.0)}],
 		[0.86,{"lean": 3.0,"drop": 0.015,"shift": 0.004,"sway": 0.0,"head": 0.70,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.11,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70),"fR": Vector3.ZERO,"fL": Vector3.ZERO}]],
 	# Ten sam cios pod niskim stropem (`enemy3d.gd _cleave_low`): `cleave_low` — prześwit 44–50 px (3 kafle: Pompownia 1.2, pod kładkami): ostrze nie
-	# mieści się nad głową, więc dłoń idzie na wysokość barku, a tasak pionowo i za bark (wierzch ≤ 44 px), od kontaktu te same klucze co `cleave`;
+	# mieści się nad głową, więc dłoń idzie na wysokość barku, a tasak pionowo i za bark (wierzch ≤ 44 px), od kontaktu te same klucze co `cleave`; łokieć (`elbowR`) wychodzi
+	# na bok jeszcze w zamachu, dołem i tyłem: prowadzony przodem do samego ciosu mijał o 5° oś ramienia, bo strop 43–45 px dociska dłoń,
+	# i przedramię przeskakiwało o 137° w jednej klatce;
 	# `cleave_tight` — poniżej 44 px, schylony: dłoń z tasakiem cofa się za biodro, ostrze leży płasko i tnie w przód, bez przechodzenia przez pion.
 	# Skłon przesuwa mu barki, głowę i obie dłonie ok. 11 px w przód (`_squeeze_pose`), dlatego klucze cofają biodra i dłonie: w zapowiedzi ostrze
 	# i lewa dłoń nie wchodzą w gracza przed nim (≤ 19 px), a w kontakcie głowa zostaje przed jego hełmem.
@@ -58,10 +60,10 @@ const KEYS := {
 	"cleave_low": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"sway": 0.0,"head": 0.70,"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70),"fR": Vector3.ZERO,"fL": Vector3.ZERO,"elbowR": Vector3.ZERO}],
 		[-0.72,{"lean": 0.0,"drop": 0.07,"shift": -0.04,"sway": 0.015,"head": 0.50,"pelvis_yaw": -6.0,"chest_yaw": -12.0,"wristR": 78.0,"wristL": 8.0,"elbowR": Vector3(0.27,-0.45,0.29),"hR": Vector3(0.06,1.12,0.74),"hL": Vector3(0.32,1.10,-0.68),"fR": Vector3(0.04,0.04,0.0),"fL": Vector3(-0.08,0.0,0.0)}],
 		[-0.52,{"lean": -3.0,"drop": 0.08,"shift": -0.06,"sway": 0.015,"head": 0.45,"pelvis_yaw": -9.0,"chest_yaw": -18.0,"wristR": 128.0,"wristL": 12.0,"elbowR": Vector3(0.45,-0.75,0.49),"hR": Vector3(-0.06,1.20,0.71),"hL": Vector3(0.42,1.22,-0.64),"fR": Vector3(0.06,0.05,0.0),"fL": Vector3(-0.10,0.0,0.0)}],
-		[-0.34,{"lean": -6.0,"drop": 0.08,"shift": -0.07,"sway": 0.015,"head": 0.40,"pelvis_yaw": -11.0,"chest_yaw": -24.0,"wristR": 168.0,"wristL": 14.0,"elbowR": Vector3(0.45,-0.75,0.49),"hR": Vector3(-0.19,1.34,0.68),"hL": Vector3(0.48,1.28,-0.62),"fR": Vector3(0.06,0.06,0.0),"fL": Vector3(-0.10,0.0,0.0)}],
-		[-0.18,{"lean": -7.0,"drop": 0.08,"shift": -0.07,"sway": 0.015,"head": 0.38,"pelvis_yaw": -12.0,"chest_yaw": -26.0,"wristR": 176.0,"wristL": 16.0,"elbowR": Vector3(0.45,-0.75,0.49),"hR": Vector3(-0.22,1.37,0.68),"hL": Vector3(0.50,1.30,-0.62),"fR": Vector3(0.08,0.05,0.0),"fL": Vector3(-0.10,0.0,0.0)}],
-		[-0.12,{"lean": 0.0,"drop": 0.08,"shift": -0.02,"head": 0.46,"pelvis_yaw": -4.0,"chest_yaw": -12.0,"wristR": 140.0,"wristL": 6.0,"elbowR": Vector3(0.24,-0.80,0.50),"hR": Vector3(-0.04,1.27,0.65),"hL": Vector3(0.40,1.22,-0.66),"fR": Vector3(0.11,0.03,0.0),"fL": Vector3(-0.11,0.0,0.0)}],
-		[-0.06,{"lean": 8.0,"drop": 0.07,"shift": 0.03,"head": 0.53,"pelvis_yaw": 4.0,"chest_yaw": 4.0,"wristR": 88.0,"wristL": 0.0,"elbowR": Vector3(-0.16,-0.75,0.55),"hR": Vector3(0.28,1.33,0.58),"hL": Vector3(0.26,1.14,-0.71),"fR": Vector3(0.15,0.01,0.0),"fL": Vector3(-0.12,0.0,0.0)}],
+		[-0.34,{"lean": -6.0,"drop": 0.08,"shift": -0.07,"sway": 0.015,"head": 0.40,"pelvis_yaw": -11.0,"chest_yaw": -24.0,"wristR": 168.0,"wristL": 14.0,"elbowR": Vector3(0.10,-0.80,0.30),"hR": Vector3(-0.19,1.34,0.68),"hL": Vector3(0.48,1.28,-0.62),"fR": Vector3(0.06,0.06,0.0),"fL": Vector3(-0.10,0.0,0.0)}],
+		[-0.18,{"lean": -7.0,"drop": 0.08,"shift": -0.07,"sway": 0.015,"head": 0.38,"pelvis_yaw": -12.0,"chest_yaw": -26.0,"wristR": 176.0,"wristL": 16.0,"elbowR": Vector3(-0.20,-0.10,0.80),"hR": Vector3(-0.22,1.37,0.68),"hL": Vector3(0.50,1.30,-0.62),"fR": Vector3(0.08,0.05,0.0),"fL": Vector3(-0.10,0.0,0.0)}],
+		[-0.12,{"lean": 0.0,"drop": 0.08,"shift": -0.02,"head": 0.46,"pelvis_yaw": -4.0,"chest_yaw": -12.0,"wristR": 140.0,"wristL": 6.0,"elbowR": Vector3(-0.20,-0.10,0.80),"hR": Vector3(-0.04,1.27,0.65),"hL": Vector3(0.40,1.22,-0.66),"fR": Vector3(0.11,0.03,0.0),"fL": Vector3(-0.11,0.0,0.0)}],
+		[-0.06,{"lean": 8.0,"drop": 0.07,"shift": 0.03,"head": 0.53,"pelvis_yaw": 4.0,"chest_yaw": 4.0,"wristR": 88.0,"wristL": 0.0,"elbowR": Vector3(-0.20,-0.10,0.80),"hR": Vector3(0.28,1.33,0.58),"hL": Vector3(0.26,1.14,-0.71),"fR": Vector3(0.15,0.01,0.0),"fL": Vector3(-0.12,0.0,0.0)}],
 		[0.0,{"lean": 18.0,"drop": 0.09,"shift": 0.06,"sway": -0.015,"head": 0.60,"pelvis_yaw": 8.0,"chest_yaw": 15.0,"wristR": 12.0,"wristL": -10.0,"elbowR": Vector3.ZERO,"hR": Vector3(0.26,1.12,0.56),"hL": Vector3(0.10,1.04,-0.76),"fR": Vector3(0.16,0.0,0.0),"fL": Vector3(-0.14,0.0,0.0)}],
 		[0.10,{"lean": 29.0,"drop": 0.16,"shift": 0.08,"head": 0.45,"pelvis_yaw": 9.0,"chest_yaw": 17.0,"wristR": -6.0,"wristL": -12.0,"elbowR": Vector3.ZERO,"hR": Vector3(0.26,0.66,0.57),"hL": Vector3(0.06,0.92,-0.76),"fR": Vector3(0.16,0.0,0.0),"fL": Vector3(-0.14,0.0,0.0)}],
 		[0.28,{"lean": 28.0,"drop": 0.15,"shift": 0.08,"head": 0.48,"pelvis_yaw": 9.0,"chest_yaw": 16.0,"wristR": -6.0,"wristL": -12.0,"hR": Vector3(0.26,0.67,0.57),"hL": Vector3(0.07,0.93,-0.76),"fR": Vector3(0.16,0.0,0.0),"fL": Vector3(-0.14,0.0,0.0)}],
@@ -196,16 +198,19 @@ const KEYS := {
 		[0.84,{"lean": -2.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.5,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.30,1.08,1.08),"hL": Vector3(0.28,1.06,-1.06)}]],
 	# Ryk Rzeźnika przy „zauważył cię” (raport Rzeznik-AAA L5, GESTURES): otwarta, szeroka sylwetka — głowa odchylona w górę (oczy w oczodołach),
 	# lewa ręka z rozczapierzonymi pazurami wyrzucona w przód-górę, prawa cofnięta szeroko w tył z tasakiem uniesionym za barkiem (poniżej 48 px
-	# stropu Pompowni, bez zasłaniania lewej ręki i bez ściskania bicepsa), na końcu powrót do postawy marszu. `elbowR` prowadzi łokieć bokiem w drodze
-	# za bark i z powrotem: ramię mijało tam domyślny kierunek łokcia, łokieć przeskakiwał o 12 px, a tasak o 168° w jednej klatce.
+	# stropu Pompowni, bez zasłaniania lewej ręki i bez ściskania bicepsa), na końcu powrót do postawy marszu. `elbowR` i pośrednie klucze `hR`
+	# prowadzą rękę w drodze za bark i z powrotem: ramię mijało tam domyślny kierunek łokcia, więc łokieć przeskakiwał o 12 px, przedramię skręcało
+	# się o 91°, a tasak obracał o 168° w jednej klatce.
 	"butcher_roar": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3.ZERO,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
-		[0.0,{"lean": 6.0,"drop": 0.06,"shift": 0.02,"head": 0.4,"chest_yaw": 0.0,"claw": 0.1,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(0.35,0.31,0.30),"hR": Vector3(0.08,0.92,0.74),"hL": Vector3(0.24,0.94,-0.70)}],
-		[0.08,{"elbowR": Vector3(0.27,0.40,0.75)}], [0.16,{"elbowR": Vector3(0.80,0.59,0.13)}],
-		[0.24,{"lean": -13.0,"drop": 0.0,"shift": -0.05,"head": -0.35,"chest_yaw": -16.0,"claw": -0.35,"wristR": -10.0,"wristL": -14.0,"elbowR": Vector3(0.58,0.28,0.21),"hR": Vector3(-0.56,1.52,0.74),"hL": Vector3(0.50,1.74,-0.58)}],
-		[0.34,{"elbowR": Vector3.ZERO}], [0.40,{"elbowR": Vector3.ZERO}], [0.50,{"elbowR": Vector3(0.52,-0.47,-0.24)}],
-		[0.58,{"lean": -10.0,"drop": 0.01,"shift": -0.04,"head": -0.30,"chest_yaw": -12.0,"claw": -0.30,"wristR": -8.0,"wristL": -10.0,"elbowR": Vector3(0.26,-0.23,0.90),"hR": Vector3(-0.50,1.46,0.74),"hL": Vector3(0.46,1.66,-0.60)}],
-		[0.67,{"elbowR": Vector3(0.86,0.43,0.28)}], [0.76,{"elbowR": Vector3(-0.37,0.22,0.65)}],
-		[0.86,{"lean": 2.0,"drop": 0.02,"shift": 0.0,"head": 0.75,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(-0.35,-0.42,0.49),"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
+		[0.0,{"lean": 6.0,"drop": 0.06,"shift": 0.02,"head": 0.4,"chest_yaw": 0.0,"claw": 0.1,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(0.40,0.19,0.06),"hR": Vector3(0.08,0.92,0.74),"hL": Vector3(0.24,0.94,-0.70)}],
+		[0.06,{"elbowR": Vector3(0.24,-0.67,0.48)}], [0.08,{"hR": Vector3(-0.13,1.28,0.83)}], [0.12,{"elbowR": Vector3(-0.77,-0.57,0.27)}],
+		[0.16,{"hR": Vector3(-0.16,1.65,0.86)}], [0.18,{"elbowR": Vector3(-0.16,-0.04,-0.09)}],
+		[0.24,{"lean": -13.0,"drop": 0.0,"shift": -0.05,"head": -0.35,"chest_yaw": -16.0,"claw": -0.35,"wristR": -10.0,"wristL": -14.0,"elbowR": Vector3(-0.47,-0.88,0.09),"hR": Vector3(-0.54,1.49,0.73),"hL": Vector3(0.50,1.74,-0.58)}],
+		[0.34,{"elbowR": Vector3.ZERO}], [0.40,{"elbowR": Vector3.ZERO}], [0.50,{"elbowR": Vector3(0.65,-0.57,0.50)}],
+		[0.58,{"lean": -10.0,"drop": 0.01,"shift": -0.04,"head": -0.30,"chest_yaw": -12.0,"claw": -0.30,"wristR": -8.0,"wristL": -10.0,"elbowR": Vector3(-0.17,-0.64,0.32),"hR": Vector3(-0.50,1.46,0.74),"hL": Vector3(0.46,1.66,-0.60)}],
+		[0.64,{"elbowR": Vector3(0.13,-0.46,-0.25)}], [0.67,{"hR": Vector3(-0.24,1.38,0.77)}], [0.70,{"elbowR": Vector3(0.20,-0.85,0.39)}],
+		[0.76,{"elbowR": Vector3(0.51,-0.42,-0.47),"hR": Vector3(0.16,1.30,0.97)}],
+		[0.86,{"lean": 2.0,"drop": 0.02,"shift": 0.0,"head": 0.75,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(0.11,-0.30,-0.49),"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
 		[0.97,{"elbowR": Vector3.ZERO}]],
 	# Otrząśnięcie na końcu ogłuszenia (A5): z pozy `stun` (nisko, łeb zwisa) kilka coraz słabszych przechyłów łba, prostowanie i krótkie parsknięcie
 	# z głową w górze. Bez kanałów dłoni — ręce zostają z pozy pod spodem (ogłuszenie → spoczynek).

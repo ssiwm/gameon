@@ -3795,6 +3795,7 @@ func rzeznik_etap3() -> void:
 	_crouch_path()
 	_state_blade()
 	_strike_turn()
+	_strike_spin()
 	# wejście pod kładkę w trakcie zamachu: wariant zmienia się stopniowo, bez przeskoku ostrza
 	var em := Enemy.new()
 	root.add_child(em)
@@ -3920,8 +3921,10 @@ func _crouch_path(cases: Array = CROUCH_CASES) -> void:
 	for c in cases:
 		for run in [[60.0, false], [60.0, true], [30.0, true], [120.0, false]]:
 			_crouch_run(c, run[0], run[1])
+		if c[0] == "turns 14 px before a wall under a deck":      # fazy oddechu, w których ostrze nie miało wolnej drogi i przeskakiwało o 110–135°
+			for warm in [48, 96, 126]: _crouch_run(c, 60.0, true, warm)
 
-func _crouch_run(c: Array, fps: float, flip: bool) -> void:
+func _crouch_run(c: Array, fps: float, flip: bool, warm := 40) -> void:
 	var dt := 1.0 / fps
 	var sgn := -1.0 if flip else 1.0
 	var e := Enemy.new()
@@ -3947,7 +3950,7 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 		if h0 + float(up[0]) < tall and d * sgn > 0.0: out = minf(out, -at)
 		if d * sgn * side > 0.0 and at * side < 0.0 and h1 >= CROUCH_UNDER and h0 <= float(c[6]): out = minf(out, absf(at))
 		return out
-	for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
+	for f in warm: e.pose(dt, "idle", flip, Color.WHITE)
 	var prev := {}
 	var worst := {"walk": [0.0, "", 0.0, 0.0], "strike": [0.0, "", 0.0, 0.0], "turn": [0.0, "", 0.0, 0.0]}      # faza → [px, kto i kiedy, °, s]
 	var ang := float(_blade_state(e, sgn)["ang"])
@@ -4010,7 +4013,7 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 		if in_world > float(deep[0]): deep = [in_world, "%s %.2f s" % [phase, t]]
 		t += dt
 		if clock >= 0.0: clock += dt
-	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s" % [c[0], fps, flip]
+	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s%s" % [c[0], fps, flip, "" if warm == 40 else " after %d frames" % warm]
 	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=%.0f px, %.0f<=%.0f deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
 		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], 13.0 if tall > 0.0 else 11.0, worst["turn"][2], 55.0],
 		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= 55.0)      # 35° (BLADE_SPIN) i obrót samego ciała
@@ -4040,10 +4043,11 @@ func _blade_into(e: Node3D, sgn: float, into: Callable) -> float:
 
 ## Stany z własnym kierunkiem ostrza (ogłuszenie, poślizg, szarża) i gesty (ryk, parsknięcie) pod kładką przed murem oraz ryk w otwartym polu:
 ## w każdej klatce, także na wejściu i wyjściu ze stanu, ostrze obraca się najwyżej o BLADE_SPIN i nie wchodzi w świat, a stawy nie przeskakują.
-## Bez poprawek: 48–168°, łokieć 12–15 px, głowa 13 px (przysiad liczony dwa razy). [stan, `sp`, mur (px), spód kładki (px)]
+## Dłoń i przedramię liczą się całe, razem ze skrętem wokół osi: samo ostrze szło gładko, a dłoń przewracała się na drugi płaz o 178° naraz.
+## Bez poprawek: ostrze 48–168°, dłoń 180°, przedramię 91°, łokieć 12–15 px, głowa 13 px (przysiad liczony dwa razy). [stan, `sp`, mur (px), spód kładki (px)]
 const BLADE_STATES := [["stun", 4, 15.0, 29.2], ["skid", 5, 15.0, 29.2], ["skid", 5, 60.0, 29.2], ["charge", 2, 22.0, 29.2], ["charge", 2, 40.0, 29.2], ["charge", 2, 60.0, 34.0],
 	["butcher_roar", 0, 14.0, 29.2], ["butcher_roar", 0, 44.0, 29.2], ["butcher_roar", 0, 26.0, 40.0], ["butcher_roar", 0, INF, 44.0], ["butcher_roar", 0, INF, INF],
-	["shake", 0, 18.0, 40.0], ["shake", 0, 22.0, 29.2]]
+	["shake", 0, 18.0, 40.0], ["shake", 0, 22.0, 29.2], ["stun", 4, 22.0, 29.2], ["skid", 5, 14.0, 29.2], ["butcher_roar", 0, INF, 48.0]]
 
 func _state_blade() -> void:
 	for c in BLADE_STATES:
@@ -4067,6 +4071,7 @@ func _state_blade() -> void:
 			var turn := [0.0, 0]
 			var jump := [0.0, ""]
 			var deep := [0.0, 0]
+			var spin := {"RightHand": [0.0, 0], "RightForeArm": [0.0, 0]}
 			for f in range(-1, 90):
 				if f == 0 and int(c[1]) == 0: e.trigger("attack", c[0])
 				if f >= 0: e.pose(dt, "idle", flip, Color.WHITE, 0.0, 1, true, 0.0, int(c[1]) if f < 45 else 0)
@@ -4076,12 +4081,18 @@ func _state_blade() -> void:
 				if deg > float(turn[0]): turn = [deg, f]
 				var in_world := _blade_into(e, sgn, into)
 				if in_world > float(deep[0]): deep = [in_world, f]
+				for bone in spin:
+					var r := (sk.global_transform.basis.orthonormalized() * sk.get_bone_global_pose(int(b[bone])).basis.orthonormalized()).get_rotation_quaternion()
+					var key: String = bone + " spin"
+					if prev.has(key) and rad_to_deg(r.angle_to(prev[key])) > float(spin[bone][0]): spin[bone] = [rad_to_deg(r.angle_to(prev[key])), f]
+					prev[key] = r
 				for bone in ["Head", "RightHand", "RightForeArm", "LeftHand", "Hips"]:
 					var q := (sk.global_transform * sk.get_bone_global_pose(int(b[bone])).origin - e.global_position) / Enemy.PX
 					if prev.has(bone) and q.distance_to(prev[bone]) > float(jump[0]): jump = [q.distance_to(prev[bone]), "%s f%d" % [bone, f]]
 					prev[bone] = q
-			check("rzeznik E3 blade in %s, wall %.0f px, deck %.0f px, flip=%s: %.0f<=36 deg/frame (f%d), joints %.1f<=6 px (%s), in the world %.1f<=2 px (f%d)" % [c[0], gap, deck, flip, turn[0], turn[1], jump[0], jump[1], deep[0], deep[1]],
-				float(turn[0]) <= 36.0 and float(jump[0]) <= 6.0 and float(deep[0]) <= 2.0)
+			check("rzeznik E3 blade in %s, wall %.0f px, deck %.0f px, flip=%s: %.0f<=36 deg/frame (f%d), hand %.0f<=56 (f%d), forearm %.0f<=45 (f%d), joints %.1f<=6 px (%s), in the world %.1f<=2 px (f%d)" % [
+				c[0], gap, deck, flip, turn[0], turn[1], spin["RightHand"][0], spin["RightHand"][1], spin["RightForeArm"][0], spin["RightForeArm"][1], jump[0], jump[1], deep[0], deep[1]],
+				float(turn[0]) <= 36.0 and float(spin["RightHand"][0]) <= 56.0 and float(spin["RightForeArm"][0]) <= 45.0 and float(jump[0]) <= 6.0 and float(deep[0]) <= 2.0)
 			e.free()
 
 ## Tuż po ciosie odwraca się do muru za plecami (15 px): cofnięcie zamachu przed ścianą (`_cleave_wall`) narasta z obrotem, a nie w jednej klatce
@@ -4114,6 +4125,42 @@ func _strike_turn() -> void:
 					prev[bone] = q
 			e.free()
 		check("rzeznik E3 turning to a wall 15 px behind right after a strike, flip=%s: joints %.1f px per frame, without the wall %.1f (+2.5 at most)" % [flip, fast[1], fast[0]], fast[1] <= fast[0] + 2.5)
+
+## Cios tasakiem pod stropem każdej wysokości: ramię, przedramię i dłoń, liczone razem ze skrętem wokół osi, idą bez przeskoku. Strop 43–45 px
+## dociska dłoń, więc oś ramienia mijała kierunek łokcia z klipu o 5°: przedramię skręcało o 137°, a łokieć skakał o 11 px tuż przed ciosem.
+func _strike_spin() -> void:
+	var dt := 1.0 / 60.0
+	for deck in [INF, 29.2, 43.4, 43.6, 44.2, 46.0, 50.0, 54.0]:
+		for flip in [false, true]:
+			var e := Enemy.new()
+			root.add_child(e)
+			e.setup("rzeznik")
+			e.body_half = 13.0
+			if is_finite(deck): e.ceiling = func(_dx: float, lim: float) -> float: return minf(deck, lim)
+			for f in 40: e.pose(dt, "idle", flip, Color.WHITE)
+			var sk: Skeleton3D = e.get("_sk")
+			var b: Dictionary = e.get("_b")
+			var spin := {"RightArm": [0.0, 0], "RightForeArm": [0.0, 0], "RightHand": [0.0, 0]}
+			var elbow := [0.0, 0]
+			var prev := {}
+			for f in range(-48, 45):
+				if f < 0:
+					e.motion_context({"grounded": true, "winding": true, "windup_duration": 0.8, "windup_remaining": -f * dt})
+				elif f == 0:
+					e.motion_context({"grounded": true, "winding": false})
+					e.trigger("attack", "cleave")
+				e.pose(dt, "windup" if f < 0 else "idle", flip, Color.WHITE)
+				for bone in spin:
+					var r := (sk.global_transform.basis.orthonormalized() * sk.get_bone_global_pose(int(b[bone])).basis.orthonormalized()).get_rotation_quaternion()
+					if prev.has(bone) and rad_to_deg(r.angle_to(prev[bone])) > float(spin[bone][0]): spin[bone] = [rad_to_deg(r.angle_to(prev[bone])), f]
+					prev[bone] = r
+				var q := (sk.global_transform * sk.get_bone_global_pose(int(b["RightForeArm"])).origin) / Enemy.PX
+				if prev.has("elbow") and q.distance_to(prev["elbow"]) > float(elbow[0]): elbow = [q.distance_to(prev["elbow"]), f]
+				prev["elbow"] = q
+			check("rzeznik E3 strike, deck %.1f px, flip=%s: arm %.0f<=45 deg/frame (f%d), forearm %.0f<=56 (f%d), hand %.0f<=45 (f%d), elbow %.1f<=5.5 px (f%d)" % [
+				deck, flip, spin["RightArm"][0], spin["RightArm"][1], spin["RightForeArm"][0], spin["RightForeArm"][1], spin["RightHand"][0], spin["RightHand"][1], elbow[0], elbow[1]],
+				float(spin["RightArm"][0]) <= 45.0 and float(spin["RightForeArm"][0]) <= 56.0 and float(spin["RightHand"][0]) <= 45.0 and float(elbow[0]) <= 5.5)
+			e.free()
 
 ## Otoczka ręki przed kładką (`_wall_into`): płyta zatrzymuje tylko to, co jest na jej wysokości, a mur — najdalszy punkt.
 func _wall_slices() -> void:
