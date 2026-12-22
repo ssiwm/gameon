@@ -115,6 +115,14 @@ func _hall_layout() -> void:
 	for n in nests:
 		if level.in_vein_arena((n as Node2D).global_position):
 			hall_nest = n
+	# pomosty r24 obok gardzieli: z nich poza Żyły wie, po której stronie nie rozkładać ogona i rąk (`vein_motion.gd`)
+	var home: Vector2 = boss.global_position
+	var decks: Array[float] = []
+	for at: Vector2 in boss._anchors:
+		boss.global_position = at
+		decks.append(float(boss.view_info()["deck"]))
+	boss.global_position = home
+	check("pomost obok gardzieli: zachodnia %.0f, środkowa %.0f, wschodnia %.0f" % decks, decks == [-1.0, 0.0, 1.0])
 	check("ostatnie gniazdo stoi w hali obok Żyły", hall_nest != null and absf(hall_nest.global_position.x - boss.global_position.x) < 32.0)
 	var foes := []
 	for e in get_tree().get_nodes_in_group("enemies"):

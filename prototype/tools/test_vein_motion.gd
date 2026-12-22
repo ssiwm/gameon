@@ -340,7 +340,8 @@ func _restart(e: Enemy) -> void:
 	fresh.free()
 
 func _death(e: Enemy) -> void:
-	for start: Array in [["windup", {"atk": 3, "hit_seq": 5, "face": 1.0}], ["idle", {"hit_seq": 5, "face": -1.0}], ["open", {"hit_seq": 5, "stunned": true, "maw_open": true}]]:
+	for start: Array in [["windup", {"atk": 3, "hit_seq": 5, "face": 1.0}], ["idle", {"hit_seq": 5, "face": -1.0}], ["open", {"hit_seq": 5, "stunned": true, "maw_open": true}],
+			["windup", {"atk": 1, "atk_side": 1.0, "hit_seq": 5, "face": -1.0}], ["windup", {"atk": 1, "atk_side": -1.0, "hit_seq": 5, "face": 1.0}], ["windup", {"atk": 3, "hit_seq": 5, "face": -0.5}]]:
 		for f in 40:
 			_step(e, start[0], _info(start[1]))
 		var info := _info(start[1])
@@ -372,7 +373,7 @@ func _death(e: Enemy) -> void:
 		var last := -INF
 		for v in _skin(e):
 			last = maxf(last, v.y)
-		var nm := "śmierć (%s, zwrot %.0f)" % [start[0], float((start[1] as Dictionary).get("face", 0.0))]
+		var nm := "śmierć (%s, strona %.0f, zwrot %.1f)" % [start[0], float((start[1] as Dictionary).get("atk_side", 0.0)), float((start[1] as Dictionary).get("face", 0.0))]
 		if verbose:
 			print("     %s: dół %.3f, tył %.3f, wierzch zwłok %.2f, rozciągnięcie %.3f, skok %.3f, koniec po %d klatkach na %.2f m" % [nm, low, back, top, grow, jump, frames, last])
 		check("%s: zwłoki leżą na posadzce (dół %.3f m)" % [nm, low], low >= -HEAVY_TOL)

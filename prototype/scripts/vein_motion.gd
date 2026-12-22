@@ -163,7 +163,7 @@ func step(delta: float, anim: String, face: float, info: Dictionary, dead: bool,
 		return {}
 	_live_pose(live)
 	if dead:
-		_death_pose(dead_t)
+		_death_pose(dead_t, face)
 	_write(live, dead_t if dead else 0.0)
 	var hit := _hit_now() * live
 	return {
@@ -240,12 +240,12 @@ func _live_pose(k: float) -> void:
 		_add("Claw_" + suffix, k * (-12.0 * wind - 6.0 * spread + 14.0 * _dormant_k), 0.0, k * s * 5.0 * wind)
 
 ## Śmierć: 0,25 s wyprostu z rykiem, potem ciężar ciała siada na nogach (kolana rozchodzą się same, bo stopy stoją), głowa i ręce opadają.
-func _death_pose(t: float) -> void:
+func _death_pose(t: float, face: float) -> void:
 	var rear := smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.22, 0.62, t))
 	var fall := _fall(t)
 	var limp := smoothstep(0.42, 1.25, t)
 	var spasm := sin(t * 27.0) * (1.0 - smoothstep(0.1, 0.7, t)) * 3.0
-	var lean := _side_s * 7.0
+	var lean := _lean_side(face, _side_s) * 7.0
 	_off[_b["Torso"]] = (_off[_b["Torso"]] as Vector3) + Vector3(0.0, 0.03 * rear - 0.105 * fall, 0.05 * rear + 0.125 * fall)
 	_add("Torso", -5.0 * rear + 5.0 * fall, 0.0, lean * 0.3 * fall)
 	_add("Spine", -9.0 * rear + 17.0 * fall + spasm * 0.5, 0.0, lean * 0.8 * fall)
@@ -256,6 +256,11 @@ func _death_pose(t: float) -> void:
 		_add("Arm_" + suffix, -18.0 * rear + 12.0 * limp, 0.0, s * (20.0 * rear - 8.0 * limp))
 		_add("ForeArm_" + suffix, -14.0 * rear + 10.0 * limp, 0.0, s * 6.0 * rear)
 		_add("Claw_" + suffix, 14.0 * limp, 0.0, 0.0)
+
+## Strona, na którą pada zwłoka: tam, gdzie patrzyła. Zabita w trakcie zwrotu patrzy jeszcze w starą stronę, a przechył w nową wypychał tylną
+## mackę 4 cm w ścianę.
+func _lean_side(face: float, side: float) -> float:
+	return lerpf(side, signf(face), smoothstep(0.1, 0.4, absf(face)))
 
 ## Opadanie zwłok 0–1: przyspiesza jak ciało, nie jak winda.
 func _fall(t: float) -> float:
