@@ -104,7 +104,6 @@ TRIPO_MODELS = {
     "step_rock_a": ("../polyhaven/namaqualand_boulder_03.glb", "-Y", 100.0, 3500, 1000.0),
     "step_rock_b": ("../polyhaven/namaqualand_boulder_05.glb", "-Y", 100.0, 3000, 1000.0),
     "step_rock_c": ("../polyhaven/boulder_01.glb", "-Y", 100.0, 3500, 1000.0),
-    "step_scree": ("../polyhaven/namaqualand_boulder_02.glb", "-Y", 100.0, 4000, 1000.0),
     "rock_c": ("../polyhaven/rock_moss_set_01__rock05.glb", "-Y", 14.0, 3000, 9.0),
     "fire_pit": ("../polyhaven/stone_fire_pit.glb", "-Y", 17.7, 3900),
     "stump": ("../polyhaven/tree_stump_01.glb", "-Y", 17.4, 5000),
