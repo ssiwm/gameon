@@ -201,7 +201,7 @@ python3 tools/stalker_quiz.py KATALOG --out test.html       # ślepy test „co 
 ```
 
 Katalog nagrań: `DA87_AUDIO_LIB`, `art_src/audio_lib/` albo `audio_lib/` obok repo (wspólny dla kilku kopii roboczych). Bez nagrań
-bake piecze samą syntezę. Z nagrań są 184 rodziny, 391 plików (stan 1.7.949), w tym 10 dalekich wersji wyprowadzonych z bliskich w 3.5 (każda po
+bake piecze samą syntezę. Z nagrań są 184 rodziny, 391 plików (stan 1.7.951), w tym 10 dalekich wersji wyprowadzonych z bliskich w 3.5 (każda po
 odsłuchu A/B; lista, werdykty i odrzucone — `AUDIO_PLAN.md` §7): większość broni (strzały M-83 i strzelb, granatnik, kusza, wybuchy,
 trafienia, łuski, przeładowania, maczeta, pętla miotacza), cały Stalker poza „pojawieniem się”, głosy wrogów poza zapowiedzią ciosu Ślepca,
 kroki, lądowanie, ból i upadek gracza, drzwi, szkło, grzmoty, emitery ambientu (skrzypienia, podmuchy, odległe
