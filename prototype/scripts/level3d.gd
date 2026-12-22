@@ -1625,7 +1625,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 						groups[gk].append(gx)
 				else:
 					groups[gk].append(gx)
-			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)):
+			if back_wall_at(rows, c, r) and not bld_back.has(Vector2i(c, r)) and not bld_walls.has(Vector2i(c, r)) and not skin_cells.has(Vector2i(c, r)) and not cave_cells.has(Vector2i(c, r)):
 				var ext: Vector2 = skin_plates.get(Vector2i(c, r), Vector2.ZERO)   # pod przycięty kafel boku szybu (cegła w rzucie świata: bez rozciągania)
 				var wx := Transform3D(Basis.from_scale(Vector3(1.0 + (ext.x + ext.y) / T, 1.0, 1.0)),
 						cell_pos(c, r) + Vector3((ext.y - ext.x) * 0.5, 0.0, -DEPTH_BACK + 0.15 - (plaster_cut if plaster_back.has(Vector2i(c, r)) else 0.0)))
@@ -3116,6 +3116,7 @@ static var decal_skip := {}                ## kafle ściany tła bez dekali (vie
 static var niche_holes: Array = []
 ## Płyty skały nawisów (`cave3d.gd`, CAVES z danych mapy): [c0, r0, c1, r1] — kafle `#` w tych prostokątach w materiale skały wychodni.
 static var rock_rects: Array = []
+static var cave_cells := {}                ## wnęki `b` w tych płytach, które mają ścianę ze skały z modeli (`Caveskin3D.cells`): bez płyt ściany tła
 
 ## Materiał skały nawisów: kafle płyty (`rock_rects`) i wychodnia za nią (`cave3d.gd`) — ten sam, przekrój i bryła stykają się bez szwu.
 ## Skała jak strefy wydobycia, bez warstwy brudu (plamy jak kamuflaż na wielkich ścianach).
@@ -7128,7 +7129,7 @@ static func build_ground_fog(parent: Node3D, rows: Array) -> void:
 			if c1 - c >= 2:
 				var base := verts.size()
 				for k in range(c, c1 + 1):
-					var edge := 0.0 if (k == c or k == c1) else 1.0
+					var edge := 0.0 if (k == c or k == c1 or (li > 0 and _in_cave_x(k))) else 1.0     # w jaskini tylko pierwsza warstwa: dalsze cięły jej filary i leżały za ścianą
 					var x := float(k) * T
 					var g := forest_ground_y(ft, x, -float(spec[0]))
 					verts.append(Vector3(x, g - 0.4, 0.0))
@@ -7158,6 +7159,10 @@ static func build_ground_fog(parent: Node3D, rows: Array) -> void:
 		mi.position = Vector3(0.0, 0.0, float(spec[0]))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
+
+## Słupek kolumny `k` leży nad wnętrzem jaskini (`rock_rects`), nie przy jej bokach.
+static func _in_cave_x(k: int) -> bool:
+	return rock_rects.any(func(q: Array) -> bool: return k > int(q[0]) and k <= int(q[2]))
 
 ## Błysk burzy a tło za płaszczyzną gry (WEATHER_PLAN.md D1 a): zasłona tuż za tyłem bryły poziomu mnoży obraz za sobą — od gruntu lasu do ok. 2 m
 ## w górę w pełni, wyżej zanika do zera przy ok. 4,6 m (UV.y = wysokość nad gruntem lasu [m]). W błysku korony i niebo rozbłyskują, a pas, na którego

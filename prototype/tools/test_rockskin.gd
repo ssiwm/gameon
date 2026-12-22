@@ -20,6 +20,8 @@ extends SceneTree
 ## (7) łaty gruntu przy skale też są skałą, a większe połacie gruntu zostają; dno lasu za szybami nie prześwituje przez szczeliny skały.
 ## godot --headless --path prototype -s tools/test_rockskin.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Cave3D := preload("res://scripts/cave3d.gd")
+const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const T := Level3D.T
@@ -280,6 +282,8 @@ static func setup(m: Dictionary) -> void:
 	Level3D.set_niches(Niches3D.cells(m.get("NICHES", [])), Niches3D.forest_holes(m.get("NICHES", [])))
 	Level3D.set_strata(m["MAP"])
 	Level3D.set_shells(m["FRONT"], m["MAP"])
+	Level3D.rock_rects = Cave3D.rock_rects(m.get("CAVES", []))
+	Level3D.cave_cells = Caveskin3D.cells(m["MAP"], m.get("CAVES", []))
 	Rockskin3D.prepare(m["MAP"], m["FRONT"], m.get("DIG_ZONES", []), m.get("COLLAPSE", []))
 
 ## Pole modułu w świecie (m): kolumna i rząd (`Rockskin3D.tier`) z nazwy węzła.
