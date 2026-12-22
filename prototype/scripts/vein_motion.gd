@@ -30,8 +30,7 @@ const FOLDED := 0.12             ## skala zwiniętych macek i ogona: przed czoł
 const HUMP_BACK := 0.225         ## garb cofnięty w głąb (układ modelu): dolne płyty nie wychodzą przed czoło gruntu
 const BACK_SINK := Vector2(0.64, 0.78)      ## cofa się na tej głębokości (`sink`)…
 const BACK_DIVE := Vector2(0.80, 0.94)      ## …a schodząca później, gdy łeb jest już pod podłogą: wyżej wszedłby w ścianę
-const BACK_T := 0.12             ## s: najszybsze cofnięcie i powrót; zabita pod podłogą wypływa w 0,25 s i bez tego skakała o metr
-const TURN_K_T := 0.15           ## s: tak samo powrót obrotu do celu, gdy ginie w zanurzaniu
+const BACK_T := 0.12             ## s: najszybsze cofnięcie i powrót; bez tego zabita pod podłogą skakała o metr
 const SINK_FOLD := 0.06          ## postęp zanurzenia, od którego macki się kurczą
 const CLEAR_SINK := 0.04          ## płycej (`sink`) wypływające macki mogą się już rozkładać
 const TAIL_FOLD_T := 0.40        ## s: ogon jest dłuższy od macek, więc kurczy się i odrasta wolniej
@@ -121,7 +120,6 @@ var _fresh := true                   ## pierwsza klatka po wczytaniu albo restar
 var _fold := 0.0                     ## 0–1: macki skurczone, z podłogi wystaje sam grzbiet pancerza (garb)
 var _tail_fold := 0.0                ## 0–1: to samo dla ogona
 var _back := 0.0                     ## 0–1: cofnięcie garbu w głąb (`HUMP_BACK`)
-var _turn_k := 1.0                   ## 0–1: udział obrotu do celu; pod podłogą 0
 var _ph: int = Ph.DORMANT
 var _ph_t := 0.0                     ## s w tej fazie
 var _wake := INF                     ## s od przebudzenia
@@ -268,9 +266,7 @@ func points() -> Dictionary:
 func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float) -> Dictionary:
 	# schodzi i wychodzi przodem do kamery: obrócona wysuwałaby uniesioną rękę daleko przed czoło gruntu
 	var sink := float(info.get("sink", 0.0))
-	var turn := 1.0 - smoothstep(0.2, 0.6, sink)
-	_turn_k = turn if _fresh else move_toward(_turn_k, turn, delta / TURN_K_T)
-	face = clampf(face, -1.0, 1.0) * _turn_k
+	face = clampf(face, -1.0, 1.0) * (1.0 - smoothstep(0.2, 0.6, sink))
 	_deck = float(info.get("deck", 0.0))
 	var pu := phase_of(info, dead)
 	var ph: int = pu[0]
