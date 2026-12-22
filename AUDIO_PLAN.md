@@ -196,7 +196,7 @@ pieką się deterministycznie (dwa przebiegi = te same sumy).
 | `podsluchacz_scream` ×2 | z nagrań | wrzask banshee + przestrojony jęk, drżenie alarmu jak w syntezie |
 | `leech_growl` ×2, `leech_shriek` ×2 | z nagrań | bulgot wodnego stwora + niska faktura; skrzek morskiej bestii |
 | `zyla_roar` ×2 | z nagrań | kilka ryków naraz (smok, wielka bestia, behemot) + sub-uderzenie |
-| `zyla_growl` ×2 | **synteza** | odrzucone: niski pomruk obcej bestii z nałożonym tętnem |
+| `zyla_growl` ×2 | **synteza** (od 1.7.947 z nagrań) | odrzucone: niski pomruk obcej bestii z nałożonym tętnem. Druga wersja z odsłuchu 2026-12-22 przyjęta razem z resztą głosów Żyły (niżej) |
 
 Głośność każdej rodziny zrównana ze ZMIERZONĄ głośnością syntezy (nominalne cele z `bake_weapons.py` synteza osiąga tylko częściowo, bo
 ogranicza ją szczyt). Zostają syntetyczne także: `widmo1` (działo szynowe), `lr7` (promień), znaczniki trafień — to dźwięki bez odpowiednika w
@@ -219,6 +219,22 @@ lokalnie na każdym peerze z replikowanego stanu, bez nowych RPC. Ćma jest niem
 ma już `impact_flesh`, a wataha pod ostrzałem robiłaby ścianę dźwięku. U bossów wysokości odtwarzania zbliżone do 1,0 (wcześniej 0,42–1,35,
 bo jeden krzyk Stalkera udawał wszystko). Limity jednoczesnych głosów: `audio_director.gd: VOICE`. Napisy: `bake_audio.py: CAPTIONS`
 + `translations/ui.csv`. Werdykt odsłuchu: 9 z 11 rodzin z nagrań, zapowiedź ciosu Ślepca i pomruk Żyły syntetyczne (tabela wyżej).
+
+**Pełny głos Żyły (1.7.947, 2026-12-22; raport `Zyla-AAA.md`, Etap 5).** Żyła miała dwie rodziny (`zyla_growl`, `zyla_roar`) na wszystkie
+zdarzenia; ma 18 rodzin, 39 plików, każda z wersją syntetyczną w repo i nagraniem w `audio_licensed/`. Autor przyjął wszystkie po odsłuchu.
+
+| Rodzina | Kiedy |
+|---|---|
+| `zyla_lash_windup` ×2, `zyla_lash_hit` ×3 | macka: napinane ścięgna i warkot, uderzenie |
+| `zyla_sweep_windup` ×2, `zyla_sweep_go` ×2 | fala: wzbierająca woda pod posadzką, przelew |
+| `zyla_spit_windup` ×2, `zyla_spit_fire` ×3, `zyla_spit_splash` ×3 | plucie: mokry syk, wyrzut, rozbryzg |
+| `zyla_sink` ×2, `zyla_travel_loop`, `zyla_emerge_warn` ×2, `zyla_emerge` ×2 | zanurzenie, pętla drążenia pod podłogą, pękanie podłogi, wynurzenie |
+| `zyla_hurt` ×3, `zyla_stun` ×2 | ból (najwyżej co 0,65 s, tylko trafienie w miękkie), oślepienie |
+| `zyla_phase2` ×2, `zyla_phase3` ×2, `zyla_death` ×2 | krzyki faz, śmierć |
+| `zyla_growl` ×2, `zyla_roar` ×2 | gniazdo, przebudzenie, ryk z dna; pomruk także pod zapowiedzią dłuższą niż jej dźwięk |
+
+Zapowiedź gra tyle, ile trwa jej okno (`boss.gd: _warn_snd`, tempo 0,85–1,2): okno zależy od trudności i obrotu, a cisza przed ciosem albo
+dźwięk po ciosie uczyłyby złego rytmu. Ryk bólu milczy pod krzykiem fazy, oślepieniem i rykiem po wynurzeniu (`_mute_hurt`).
 
 Wzór z werdyktów (58 rodzin z nagrań, 8 odrzuconych): nagrania wygrywają tam, gdzie liczy się masa i faktura (strzelby, wybuchy,
 trafienia, łuski, kroki, głos stwora, ogień), a przegrywały dla dźwięków krótkich, jasnych i „bliskich gracza” z samego nagrania (pistolet,

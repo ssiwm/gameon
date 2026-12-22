@@ -1992,6 +1992,12 @@ func _caption(key: String, pos: Vector2) -> void:
 	caption.emit(text, pos, int(c[1]))
 
 
+## Napis dla dźwięku, którego nie gra `play_at` (np. pętla `start_loop_at`): ten sam zasięg i odstęp co przy zwykłych dźwiękach.
+func caption_at(key: String, pos: Vector2) -> void:
+	if _enabled and pos.distance_to(_listener_pos) <= MAX_DISTANCE * 0.98:
+		_caption(key, pos)
+
+
 # ---------------------------------------------------------------- emitery ambientu
 
 func _update_emitters(delta: float) -> void:

@@ -78,7 +78,8 @@ bez crossfade'u i bez dziury w energii.
   i szybki, suchy stukot w biegu (`skoczek_step`, pięć wariantów: para pazurów na kontakt, na blasze wyżej i głośniej, w ziemi ciszej, w wodzie plusk; bez wstrząsu i hałasu),
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz —
   dwugłosowy, drżący wrzask alarmu (`podsluchacz_scream`), Pijawka — bulgot i syk (`leech_growl`, `leech_shriek`), Żyła — tętniący
-  pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`
+  pomruk i wielogłosowy ryk (`zyla_growl`, `zyla_roar`), osobna zapowiedź i skutek macki, fali i plucia (`zyla_lash_*`, `zyla_sweep_*`, `zyla_spit_*`; zapowiedź trwa tyle co okno ataku),
+  zanurzenie, pętla drążenia pod podłogą i wynurzenie (`zyla_sink`, `zyla_travel_loop`, `zyla_emerge*`), ból, oślepienie, krzyki faz i śmierć (`zyla_hurt`, `zyla_stun`, `zyla_phase2`, `zyla_phase3`, `zyla_death`); elity: zawodzący krzyk Kapłana (`kaplan_scream`, zdarzenie `scream`), ryk szarży Rzeźnika (`rzeznik_roar`), chwyt Żercy (`zerca_grab`, `scream`) i jego cichy oddech przy tropieniu (`zerca_warn`, zdarzenie `warn` przez `_cue_fx`). `attack` gra przy zapowiedzi ciosu (zbocze `winding` w `enemy.gd`), `death`
   przy śmierci; tabela gatunek → rodzina: `enemy_defs.gd` (pole `voice`) (zdemaskowany Mimik mówi głosem Ślepca, Ćma milczy).
 * **Kroki** — pięta + palce, 5 wariantów × 4 powierzchnie (beton/metal modalny/ziemia z chrzęstem/woda z bąblami).
 * **Ambient** — stereo z niezależnych realizacji, okresowe; nowe emitery jednorazowe (podmuch, skrzyp, huk, zew).
@@ -200,10 +201,10 @@ python3 tools/stalker_quiz.py KATALOG --out test.html       # ślepy test „co 
 ```
 
 Katalog nagrań: `DA87_AUDIO_LIB`, `art_src/audio_lib/` albo `audio_lib/` obok repo (wspólny dla kilku kopii roboczych). Bez nagrań
-bake piecze samą syntezę. Z nagrań jest 58 rodzin, 125 plików — plus 10 dalekich wersji wyprowadzonych z nich w 3.5 (każda po
+bake piecze samą syntezę. Z nagrań są 184 rodziny, 391 plików (stan 1.7.947), w tym 10 dalekich wersji wyprowadzonych z bliskich w 3.5 (każda po
 odsłuchu A/B; lista, werdykty i odrzucone — `AUDIO_PLAN.md` §7): większość broni (strzały M-83 i strzelb, granatnik, kusza, wybuchy,
-trafienia, łuski, przeładowania, maczeta, pętla miotacza), cały Stalker poza „pojawieniem się”, głosy wrogów poza zapowiedzią ciosu Ślepca
-i pomrukiem Żyły, kroki, lądowanie, ból i upadek gracza, drzwi, szkło, grzmoty, emitery ambientu (skrzypienia, podmuchy, odległe
+trafienia, łuski, przeładowania, maczeta, pętla miotacza), cały Stalker poza „pojawieniem się”, głosy wrogów poza zapowiedzią ciosu Ślepca,
+kroki, lądowanie, ból i upadek gracza, drzwi, szkło, grzmoty, emitery ambientu (skrzypienia, podmuchy, odległe
 uderzenia) oraz cztery pętle ambientu (las, deszcz, deszcz o dach, wiatr).
 Przepisy: `tools/bake_hybrid.py` (`weapons()`, `stalker()`, `enemies()`, `world()`, `player()`, `ambience()`).
 Wybieranie wycinków z nagrań: `python3 tools/audio_probe.py "fragment nazwy" [--hits]`; wpis do rejestru: `audio_lib_fetch.py add <id> <regex>`.

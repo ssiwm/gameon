@@ -96,6 +96,7 @@ func run(m: Node2D) -> void:
 	await _anchor_choice()
 	await _pain()
 	await _etap1_fixes()
+	await _sounds()
 	await _checkpoint_restart()
 	await _phase3_release()
 	await _death()
@@ -611,6 +612,97 @@ func _etap1_fixes() -> void:
 	player._invuln = 0.0
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
 	await _ticks(2)
+
+# ---------------------------------------------------------------- Etap 5 AAA: dźwięki
+
+func _loop_on() -> bool:
+	return Audio._pos_loops.has(boss._travel_loop_id())
+
+## Klient: sam `_sync`, bez symulacji serwera.
+func _net_move(st: int, mv: int, hp := 500.0) -> void:
+	boss._sync(st, hp, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
+		Vector2.INF, 0.0, false)
+
+func _sounds() -> void:
+	_calm()
+	boss.set_physics_process(false)
+	await get_tree().create_timer(1.3, true, true).timeout      # ten sam napis najwyżej co 1,2 s
+	var caps: Array[String] = []
+	var on_cap := func(text: String, _pos: Vector2, _prio: int) -> void: caps.append(text)
+	Audio.caption.connect(on_cap)
+	var listener: Vector2 = Audio._listener_pos
+	Audio._listener_pos = boss.global_position
+	var burrow: String = Audio.Manifest.CAPTIONS["zyla_travel_loop"][0]
+
+	# pętla drążenia: serwer (`_set_move`), klient (`_sync`), śmierć i restart
+	boss._set_move(boss.Move.TRAVEL, 1.0)
+	var on_srv := _loop_on()
+	Audio._listener_pos = boss.global_position
+	await _ticks(3)
+	check("dźwięk: jeden napis drążenia na przejście (%d)" % caps.count(burrow), caps.count(burrow) == 1)
+	boss._set_move(boss.Move.EMERGE, 1.0)
+	check("dźwięk: pętla drążenia gra w przejściu i milknie przy zapowiedzi wynurzenia (serwer)", on_srv and not _loop_on())
+	boss._set_move(boss.Move.UP, 0.0)
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	var on_cli := _loop_on()
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	var off_cli := not _loop_on()
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	var again := _loop_on()
+	_net_move(boss.State.DEAD, boss.Move.TRAVEL, 0.0)
+	check("dźwięk: pętla drążenia u klienta idzie za `_sync` (przejście %s, góra %s, śmierć pod podłogą gasi od razu %s)" % [
+		str(on_cli), str(off_cli), str(again and not _loop_on())], on_cli and off_cli and again and not _loop_on())
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	Audio.caption.disconnect(on_cap)
+
+	# zapowiedź dźwiękowa trwa tyle co jej okno na każdej trudności
+	var level0: int = Difficulty.level
+	var late := 0.0
+	var gap := 0.0
+	for d in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.level = d
+		for w in [["zyla_lash_windup", boss.LASH_WINDUP], ["zyla_spit_windup", boss.SPIT_WINDUP], ["zyla_sweep_windup", boss.SWEEP_WINDUP],
+				["zyla_emerge_warn", boss.EMERGE_T]]:
+			var win: float = float(w[1]) * Difficulty.m("boss_cd")
+			for v in 2:
+				var len0: float = Audio.stream("%s_%d" % [w[0], v + 1]).get_length()
+				var end: float = len0 / boss.warn_pitch(len0, win)
+				late = maxf(late, end - win)
+				gap = maxf(gap, win - end)
+	Difficulty.level = Difficulty.Level.HARD
+	Audio._listener_pos = boss.global_position
+	boss.face = -1.0
+	boss._face_goal = -1.0
+	boss._begin(boss.Atk.LASH, boss.LASH_WINDUP, boss.global_position + Vector2(-52.0, 0.0))
+	var played := 0.0
+	for p in Audio._pos_pool:
+		for v in 2:
+			if p.playing and p.stream == Audio.stream("zyla_lash_windup_%d" % (v + 1)):
+				played = maxf(played, p.pitch_scale)
+	Difficulty.level = level0
+	check("dźwięk: zapowiedź kończy się z ciosem na każdej trudności (najwyżej %.0f ms po, %.0f ms przed)" % [late * 1000.0, gap * 1000.0],
+		late <= 0.06 and gap <= boss.WARN_GAP)
+	check("dźwięk: zapowiedź macki na HARD gra szybciej, do krótszego okna (tempo %.2f)" % played, played > 1.1 and played <= boss.WARN_PITCH_MAX + 0.001)
+	_calm()
+
+	# ryk bólu nie wchodzi na krzyk fazy
+	var now: float = boss._sim_t + 10.0
+	boss._sim_t = now
+	boss._hurt_snd_t = -1.0
+	boss._mute_hurt(1.9)
+	_dealt(true)
+	var muted: bool = boss._hurt_snd_t > now
+	boss._sim_t = now + 1.95
+	_dealt(true)
+	check("dźwięk: ryk bólu milczy pod krzykiem fazy (%s) i wraca po nim (%.2f s)" % [str(muted), boss._hurt_snd_t - now],
+		muted and is_equal_approx(boss._hurt_snd_t, now + 1.95))
+	boss.maw_open = false
+	Audio._listener_pos = listener
+	boss.set_physics_process(true)
+	await _ticks(2)
+	_calm()
+	boss._up_t = 0.0
+	boss._burst_n = 0
 
 # ---------------------------------------------------------------- E1: punkt kontrolny
 
