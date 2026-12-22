@@ -98,6 +98,9 @@ class Bolts:
 		return Weapons.def_build(Weapons.CIEGNO6, Weapons.build_of(0, fit)).mag
 
 	func shot(fit: int) -> void:
+		if _phase > DONE:                                         # strzał w klatce, w której ładowanie się skończyło: `step` jeszcze go nie rozliczył
+			left = full(fit)
+			_phase = -1.0
 		left = maxi(full(fit) if left < 0 else left, 1) - 1
 
 	func step(p: Node, motion: Motion, fit: int) -> int:

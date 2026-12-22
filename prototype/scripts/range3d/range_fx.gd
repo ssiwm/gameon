@@ -29,7 +29,7 @@ const PUFF_S := 1.2                   ## s — czas obłoku
 const FIRE_COL := Color(1.0, 0.42, 0.08)
 const ARC_COL := Color(0.25, 0.6, 1.0)   ## wyładowanie szyny SPECTER-1
 
-var _casings: Array = []              ## [{node, v, w (Vector3 rad/s), r, bounces, rest}]
+var _casings: Array = []              ## [{node, v, w (Vector3 rad/s), r, ext (połowy wymiarów), bounces, rest}]
 var _case_mesh := {}                  ## Case → siatka
 var _wisp: CPUParticles3D
 var _flames: Array = []               ## [{node, t (s od strzału, < 0 — wolny)}]
@@ -269,7 +269,9 @@ func eject(pos: Vector3, vel: Vector3, kind := Case.RIFLE) -> void:
 	mi.global_position = pos
 	mi.basis = Basis(Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5).normalized(), randf() * TAU)
 	var w := Vector3(randf_range(-25.0, 25.0), randf_range(-8.0, 8.0), randf_range(-25.0, 25.0))
-	_casings.append({"node": mi, "v": vel, "w": w, "r": (R_SHELL if big else (R_PISTOL if kind == Case.PISTOL else R_RIFLE)), "bounces": 0, "rest": false, "big": big})
+	var r := R_SHELL if big else (R_PISTOL if kind == Case.PISTOL else R_RIFLE)
+	var half := (L_SHELL if big else (L_PISTOL if kind == Case.PISTOL else L_RIFLE)) * 0.5
+	_casings.append({"node": mi, "v": vel, "w": w, "r": r, "ext": Vector3(r, half, r), "bounces": 0, "rest": false, "big": big})
 	while _casings.size() > CASINGS_MAX:
 		var old: Dictionary = _casings.pop_front()
 		(old["node"] as Node).queue_free()
@@ -282,8 +284,9 @@ func drop_mag(mag: Node3D, pos: Vector3, basis: Basis, vel: Vector3) -> void:
 	mag.global_position = pos
 	mag.basis = basis.orthonormalized()
 	var w := Vector3(randf_range(-5.0, 5.0), randf_range(-3.0, 3.0), randf_range(-6.0, 6.0))
-	var ext := (GunModel.bounds(mag).size * 0.5).max(Vector3.ONE * 0.012)
-	_casings.append({"node": mag, "v": vel, "w": w, "r": ext[ext.min_axis_index()], "ext": ext, "bounces": 0, "rest": false, "big": true, "is_mag": true})
+	var ext := (mag.get_meta("ext", GunModel.bounds(mag).size * 0.5) as Vector3).max(Vector3.ONE * 0.012)
+	mag.set_meta("ext", ext)
+	_casings.append({"node": mag, "v": vel, "w": w, "ext": ext, "bounces": 0, "rest": false, "big": true, "is_mag": true})
 	var mags := _casings.filter(func(c: Dictionary) -> bool: return bool(c.get("is_mag", false)))
 	if mags.size() > MAGS_MAX:
 		(mags[0]["node"] as Node).queue_free()
@@ -467,18 +470,28 @@ static func _cloud() -> ImageTexture:
 		_cloud_tex = ImageTexture.create_from_image(im)
 	return _cloud_tex
 
-## Odległość środka luźnego magazynka od podłoża w jego obecnym obrocie (połowy wymiarów `e`; z — grubość, x i y — obrys, też okrągły bęben).
-static func _rest_h(b: Basis, e: Vector3) -> float:
-	return absf(b.z.y) * e.z + Vector2(b.x.y * e.x, b.y.y * e.y).length()
+## Miejsce obok `p`, w którym przedmiot o połowach wymiarów `ext` w obrocie `b` nie wystaje poza krawędź ławy ani nie wchodzi w przegrodę:
+## zostaje w całości po tej stronie, po której ma środek ciężkości.
+static func _clear(p: Vector3, b: Basis, ext: Vector3) -> Vector3:
+	var reach := (b.x * ext.x).abs() + (b.y * ext.y).abs() + (b.z * ext.z).abs()
+	p.z = _beside(_beside(p.z, 0.0, reach.z), RangeSim.BENCH_Z, reach.z)
+	for dx in RangeSim.DIVIDERS:
+		if p.y > RangeSim.DIVIDER_Y.x and p.y < RangeSim.DIVIDER_Y.y and p.z > RangeSim.DIVIDER_Z.x - reach.z and p.z < RangeSim.DIVIDER_Z.y + reach.z:
+			p.x = _beside(p.x, dx, reach.x + 0.026)
+	return p
+
+static func _beside(at: float, edge: float, reach: float) -> float:
+	return at if absf(at - edge) >= reach else edge + (reach if at > edge else -reach)
 
 func _physics_process(delta: float) -> void:
 	for c in _casings:
 		if c["rest"]:
 			continue
 		var n := c["node"] as Node3D
+		var is_mag := bool(c.get("is_mag", false))
 		var v: Vector3 = c["v"] + G * delta
 		var p := n.global_position + v * delta
-		var r: float = _rest_h(n.basis, c["ext"]) if c.has("ext") else c["r"]
+		var r: float = GunModel.rest_height(n) if is_mag else c["r"]
 		var floor_y := r
 		if p.z <= 0.0 and p.z >= RangeSim.BENCH_Z and absf(p.x) < RangeSim.LANE_W * 0.5 and n.global_position.y >= RangeSim.BENCH_H:
 			floor_y = RangeSim.BENCH_H + r                       # blat ławy
@@ -501,26 +514,28 @@ func _physics_process(delta: float) -> void:
 				v.x = -v.x * 0.4
 				hit = true
 		if hit:
-			c["w"] = (c["w"] as Vector3) * 0.5 + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0))
 			var spd := v.length()
+			c["w"] = (c["w"] as Vector3) * 0.5 + Vector3(randf_range(-6.0, 6.0), 0.0, randf_range(-6.0, 6.0)) if spd >= REST_SPEED else Vector3.ZERO
 			if int(c["bounces"]) < 3 and spd > 0.4:
-				var is_mag := bool(c.get("is_mag", false))
 				Audio.play_variant("shell", 3, Audio.BUS_WEAPONS, lerpf(-26.0, -12.0, clampf(spd / 3.0, 0.0, 1.0)) - (2.0 if c["big"] and not is_mag else 0.0),
 					randf_range(0.52, 0.64) if is_mag else (randf_range(0.9, 1.15) * (0.75 if c["big"] else 1.0)))
 			c["bounces"] = int(c["bounces"]) + 1
-			if spd < REST_SPEED and absf(p.y - floor_y) < 0.002:
+			var flat: float = c["ext"][int(n.get_meta("thin", Vector3.AXIS_Z))] if is_mag else r
+			if spd < REST_SPEED and absf(p.y - floor_y) < 0.002 and r < flat + 0.002:
 				c["rest"] = true                                 # leży: oś pozioma, losowy kierunek (magazynek — na boku, tak jak się położył)
-				if bool(c.get("is_mag", false)):
+				if is_mag:
 					GunModel.settle(n, 1.0)
-					floor_y += float(c["r"]) - r
+					floor_y += GunModel.rest_height(n) - r
 				else:
 					n.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
-				n.global_position = Vector3(p.x, floor_y, p.z)
+				n.global_position = _clear(Vector3(p.x, floor_y, p.z), n.basis, c["ext"])
 				continue
 		var w: Vector3 = c["w"]
 		if w.length() > 0.001:
 			n.basis = Basis(w.normalized(), w.length() * delta) * n.basis
-		if int(c["bounces"]) > 0 and bool(c.get("is_mag", false)):
+		if int(c["bounces"]) > 0 and is_mag:
 			GunModel.settle(n, delta)
+		if int(c["bounces"]) > 0 or p.y < RangeSim.BENCH_H + r:
+			p = p.lerp(_clear(p, n.basis, c["ext"]), 1.0 - exp(-20.0 * delta))   # przy krawędzi zsuwa się na jedną stronę
 		n.global_position = p
 		c["v"] = v

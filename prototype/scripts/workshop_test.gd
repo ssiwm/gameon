@@ -13,6 +13,7 @@ const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
@@ -97,6 +98,7 @@ func run(m: Node) -> void:
 	await _immersive()
 	await _progression()
 	_clean_table()
+	_whole_parts()
 	await _work_mode()
 	await _mount_styles()
 	await _hub_log()
@@ -3116,6 +3118,58 @@ func _clean_table() -> void:
 		and is_equal_approx(a["elapsed"], 3.5) and is_equal_approx(a["d0"], 0.6) and is_equal_approx(a["d1"], 0.35) and CleanJob.parse_act("").is_empty()
 		and CleanJob.parse_act("clean").is_empty() and CleanJob.parse_act("clean|999|1|0|0|0").is_empty())
 
+## Broń na stole i na ławie (po `PartsPose.rest`) rozkłada się na te same podzespoły co model z GunModel.build: fabryczna i z każdą częścią osobno.
+## Podzespół schodzi w całości (co najmniej 80% trójkątów; z siatek HKM-9 wtopione kawałki sąsiadów wracają na swoje miejsce), a po rozebraniu
+## nic nie wisi w powietrzu obok korpusu.
+func _whole_parts() -> void:
+	var fails: Array[String] = []
+	var runs := 0
+	var holder := Node3D.new()
+	main.add_child(holder)
+	var tris := func(n: Node3D) -> int:
+		var list: Array = [n] + n.find_children("*", "MeshInstance3D", true, false)
+		return list.reduce(func(sum: int, m: Node) -> int: return sum + ((m as MeshInstance3D).mesh.get_faces().size() / 3 if m is MeshInstance3D else 0), 0)
+	for w in Weapons.COUNT:
+		var key := String(Weapons.def(w).key)
+		if Weapons.def(w).is_melee() or not ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % key):
+			continue
+		var sets: Array = [[]]
+		for part in Parts.of(key):
+			if GunModel.has_model(String(part["id"])):
+				sets.append([String(part["id"])])
+		for ids in sets:
+			runs += 1
+			var tag := "%s [%s]" % [key, ",".join(ids)]
+			var raw := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
+			var table := CleanTable.new()
+			table.build(holder, Vector3.ZERO, key, ids)
+			var want := CleanJob.strip_order(raw, ids).map(func(e: Array) -> Node: return e[0])
+			var names := want.map(func(n: Node) -> String: return String(n.name))
+			var got := table.comps.map(func(c: Dictionary) -> String: return String((c["node"] as Node).name))
+			if got != names:
+				fails.append("%s: podzespoły %s zamiast %s" % [tag, got, names])
+			else:
+				for i in want.size():
+					var share := float(tris.call(table.comps[i]["node"])) / float(tris.call(want[i]))
+					if share < 0.8:
+						fails.append("%s: schodzi %.0f%% %s" % [tag, share * 100.0, names[i]])
+			var loose: Array = table.meshes().filter(func(mi: MeshInstance3D) -> bool: return table._meshes[mi] < 0).map(
+				func(mi: MeshInstance3D) -> AABB: return (GunModel._xf_in(mi, table.gun) * mi.get_aabb()).grow(0.004))
+			loose.sort_custom(func(a: AABB, b: AABB) -> bool: return a.get_volume() < b.get_volume())
+			var body: Array = [loose.pop_back()]
+			for b in body:                                               # `body` rośnie w pętli o kawałki stykające się z już znalezionymi
+				for o in loose.filter(func(o: AABB) -> bool: return o.intersects(b)):
+					body.append(o)
+					loose.erase(o)
+			for o in loose:
+				fails.append("%s: luźny kawałek korpusu w x %.2f–%.2f m" % [tag, o.position.x, o.end.x])
+			raw.free()
+			holder.remove_child(table.gun)
+			table.gun.free()
+	holder.queue_free()
+	check("podzespoły broni na stole i ławie w całości: %d broni i części%s" % [runs, "" if fails.is_empty() else " — %d: " % fails.size() + "; ".join(fails.slice(0, 12))],
+		runs >= 40 and fails.is_empty())
+
 ## Broń złożona: wszystko poza magazynkiem w broni (magazynek leży na płótnie — broń na stole jest rozładowana).
 func _assembled(table: CleanTable) -> bool:
 	return table.comps.all(func(c: Dictionary) -> bool:
@@ -3310,6 +3364,7 @@ func _mount_styles() -> void:
 			var style := MountJob.style_of(key, slot)
 			var tag := "%s %s (%s)" % [key, id, style]
 			var gun := GunModel.build(key, [id], Char3D.gun_info(key)["muzzle"])
+			PartsPose.rest(gun, key)
 			r.add_child(gun)
 			gun.position = Vector3(0.0, top_y + 0.15, 0.0)
 			var mt := MountTable.new()
@@ -4133,6 +4188,7 @@ func _lab_lathe() -> void:
 		and SS3.grind_weapon("gun|3") == -1)
 	ui._start_clean(gw)
 	await frames(3)
+	await get_tree().process_frame                              # pasek pracy ustawia klatka obrazu, nie krok fizyki
 	lst3.sync(0.1)
 	var fa: Dictionary = lathe_st.focus_frame(16.0 / 9.0, ui.focus_band(), 0.0)
 	var fw: Dictionary = lathe_st.focus_frame(16.0 / 9.0, ui.focus_band(), 1.0)

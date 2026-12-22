@@ -192,6 +192,7 @@ func _list_jobs() -> void:
 		_list_bow()
 		_list_braids()
 		_list_braid_poses()
+		_list_care()
 
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
@@ -199,10 +200,10 @@ func _list_jobs() -> void:
 	if _only != null:
 		_list_screams()
 
-## Usta z bliska: en face, 3/4 i z profilu, od spokoju do pełnego krzyku, oraz pozostałe karnacje. Tylko na życzenie: `--only=usta/male_scav`.
+## Usta z bliska: en face, 3/4 i z profilu z obu stron, od spokoju do pełnego krzyku, oraz pozostałe karnacje. Tylko na życzenie: `--only=usta/male_scav`.
 func _list_screams() -> void:
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
-		for view in [-92, -52, -14]:
+		for view in [-166, -128, -92, -52, -14]:
 			for v in [0.0, 0.3, 0.6, 1.0]:
 				_job("usta", "%s_%d_%02d" % [lk, view, roundi(v * 10.0)], {"look": lk, "gun": "p64", "scream": v, "cam": [float(view), 1.46, 0.62, 0.10, 0.0], "face": true})
 		for f in range(1, Look.FACES.size()):
@@ -261,6 +262,10 @@ func _list_bow() -> void:
 				for left in (2 if id == "c6_twin" else 1):                # z jednym bełtem w broni dokłada się tylko zapasowy
 					_job("kusza_czesci", "%s_%s_ladowanie%d_%02d" % [lk, id, left, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "parts": [id], "bolts": left, "act": ["reload_t", t, 1.8],
 							"variant": Motion.TACTICAL if left > 0 else Motion.EMPTY, "cam": [-18.0, 1.16, 2.6, 0.20, 0.06]})
+		for i in 24:                                                  # ponowny naciąg: zapasowy bełt przechodzi spod łoża na łoże
+			var t := 0.04 + 0.04 * i
+			_job("kusza_czesci", "%s_c6_twin_strzal_%02d" % [lk, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "parts": ["c6_twin"], "bolts": 1, "act": ["cycle_t", t, 0.8],
+					"cam": [-18.0, 1.16, 2.6, 0.20, 0.06]})
 
 ## Warkocz w postoju, marszu i biegu z czterech stron pleców. Tylko na życzenie: `--only=warkocz_gesto/female_scav`.
 func _list_braids() -> void:
@@ -285,6 +290,22 @@ func _list_braid_poses() -> void:
 					var spec: Dictionary = (poses[p] as Dictionary).duplicate()
 					spec.merge({"look": lk, "facing": facing, "cam": [float(view), 1.4, 1.5, 0.0, 0.0], "face": true})
 					_job("warkocz_poza", "%s_%s_%s_%s" % [lk, p, "prawo" if facing > 0 else "lewo", "gra" if view == 0 else "tyl"], spec)
+
+## Rzeczy odłożone na ziemię przy opatrywaniu i czyszczeniu broni: zwykła podłoga i peron nad korytem torów, obie strony patrzenia, ranny głową
+## w obie strony, w zasięgu rąk i poza nim. Tylko na życzenie: `--only=opatrywanie/defib`.
+func _list_care() -> void:
+	for kind in ["defib", "revive", "heal_ally", "cleankit"]:
+		for trench in [false, true]:
+			for facing in [1, -1]:
+				for p in ([[1, 0.75], [-1, 0.75], [1, 1.3]] if kind != "cleankit" else [[0, 0.0]]):
+					var spec := {"look": "female_medic", "anim": "revive", "work": kind, "facing": facing, "cam": [14.0 * facing, 0.52, 3.2, 0.36 * facing, 0.55]}
+					if trench:
+						spec["env"] = "trench"
+					if p[0] != 0:
+						spec.merge({"patient": "male_scav", "p_face": p[0], "p_x": float(p[1]) * facing})
+					if kind == "heal_ally":
+						spec["p_anim"] = "idle"
+					_job("opatrywanie", "%s_%s_%s_%d_%d" % [kind, "koryto" if trench else "podloga", "prawo" if facing > 0 else "lewo", p[0], roundi(float(p[1]) * 100.0)], spec)
 
 # ---------------------------------------------------------------- prowadzenie postaci
 
@@ -369,6 +390,7 @@ func _step(live: Dictionary) -> void:
 	c3.work_dx = float(j.get("dx", NAN))
 	c3.mantle_h = float(j.get("mantle", NAN))
 	c3.wade_depth = float(j.get("wade", 0.0))
+	c3.ground_front = j.get("env", "") != "trench"
 	c3.set_wade_wet(clampf(c3.wade_depth / 0.16, 0.0, 1.0))
 	if j.has("act"):
 		var a: Array = j["act"]
@@ -394,7 +416,12 @@ func _step(live: Dictionary) -> void:
 			c3.set_stowed_gun(long if Char3D._long_gun(long) else "")
 	if bool(j.get("shift", false)) and k > 120 and c3._life != null:
 		c3._life.shift = 1.0
-	if live["chars"].size() > 1 and k > 0:
+	if live["chars"].size() > 1:                                             # ranny leży albo stoi, zanim ratownik zacznie
+		var p3: Char3D = live["chars"][1]["c3"]
+		for i in (STEPS if k == 0 else 1):
+			p3.update(DT, j.get("p_anim", "down"), float(j.get("p_face", 1.0)), Vector2.RIGHT, 0.0, j.has("p_anim"))
+		_attach(live["chars"][1])
+		c3.px_flip = float(j.get("facing", 1.0))
 		_care(live["chars"][0], live["chars"][1])
 	for q: Array in j.get("seq", []):
 		if k >= int(q[0]):
@@ -405,10 +432,6 @@ func _step(live: Dictionary) -> void:
 	_attach(live["chars"][0])
 	if j.has("face"):
 		_aim_face(live)
-	if live["chars"].size() > 1:
-		var p3: Char3D = live["chars"][1]["c3"]
-		p3.update(DT, j.get("p_anim", "down"), float(j.get("p_face", 1.0)), Vector2.RIGHT, 0.0, j.has("p_anim"))
-		_attach(live["chars"][1])
 
 func _start(j: Dictionary, slot: int) -> Dictionary:
 	var at := Vector3(slot * 9.0, 0.0, 0.0)
@@ -427,7 +450,7 @@ func _start(j: Dictionary, slot: int) -> Dictionary:
 	if j.has("damage"):
 		c3.set_damage(float(j["damage"]), 1.7)
 	if j.has("patient"):
-		chars.append(_spawn(j["patient"], "p64", "", 0, at + Vector3(0.75, 0.0, 0.0)))
+		chars.append(_spawn(j["patient"], "p64", "", 0, at + Vector3(float(j.get("p_x", 0.75)), 0.0, 0.0)))
 	var cam_a: Array = j["cam"]
 	var vp := SubViewport.new()
 	vp.world_3d = _world
@@ -482,6 +505,8 @@ func _add_env(root_n: Node3D, kind: String, j: Dictionary) -> void:
 			for z: float in [-0.62, 0.62]:
 				_box(root_n, Vector3(0.16, 2.2, 0.14), Vector3(FRAME_X, 1.1, z), Color(0.20, 0.14, 0.09))
 			_box(root_n, Vector3(0.16, 0.16, 1.38), Vector3(FRAME_X, 2.28, 0.0), Color(0.20, 0.14, 0.09))
+		"trench":                                                   # brzeg peronu i ciemny pas koryta przed nim
+			_box(root_n, Vector3(3.4, 0.004, 1.2), Vector3(0.4, 0.002, Level3D.TRENCH_Z0 + 0.6), Color(0.03, 0.03, 0.035))
 		"ledge":
 			_box(root_n, Vector3(1.6, 0.16, 1.4), Vector3(0.3, float(j["mantle"]) - 0.08, Char3D.MANTLE_EDGE_Z - 0.7), Color(0.24, 0.24, 0.23))
 

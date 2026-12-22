@@ -7,7 +7,10 @@ Głowy z generatora mają usta tylko w teksturze: siatka jest zamknięta, a kluc
                  policzki dostają gęstszą, wyrównaną siatkę (`_calm`) — próg wzdłuż szwu UV rysował na nich ostry kant,
   mouth        — nowa siatka: jama, dziąsła, zęby i język z tym samym kluczem. Węzeł jest ukryty (KHR_node_visibility); char3d.gd pokazuje go
                  na czas krzyku. Kolor siedzi w UV: U — tkanka, V — światło, jakie wpada przez usta (PALETTE_SHADER, `mat_role` 5),
-  helmet_strap — klucz `scream`: pasek podbródkowy idzie za skórą, na której leży.
+  eyebrow*, eyelashes* — klucz `scream` w tej samej skali co skóra pod nimi: brwi ściągnięte ku nasadzie nosa (`frown`),
+  helmet_strap — klucze min i wagi kości: pasek podbródkowy idzie za skórą, na której leży.
+Brzeg szyi siatki body (dalej skórę prowadzi strój) zostaje co do punktu na miejscu, bez nowych wierzchołków: inaczej między siatkami robi się
+szpara. Pozostałe dziury w skórze i trójkąty z teksturą rozciągniętą między wyspami UV łatka zaszywa i maluje z sąsiedztwa (`mend`).
 Pozostałe klucze zostają jak były: oba brzegi szwu ruszają się w nich razem, więc usta są wtedy zamknięte. Pełny krzyk to waga 1.
 Obrazy, szkielet i pozostałe siatki bez zmian. Generator (`char_mpfb.py`) wywołuje tę łatkę na świeżo wyeksportowanym GLB (jedna implementacja).
 
@@ -28,15 +31,17 @@ VERSION = 1
 ## Wymiary głów w spoczynku (m, układ modelu: +X przód, +Y góra, +Z prawa strona ciała), zmierzone na siatce i teksturze.
 ## seam — szew warg (z, y) w mm: z od lewej do prawej, y od `y0`; band — połowa wysokości ciemnej kreski szwu; jaw — staw żuchwy (x, y);
 ## chin — spód brody (x, y); gonion — kąt żuchwy (x, y); arch — połowa szerokości łuku zębów; pull — cofnięcie dolnej wargi w krzyku;
+## brow — środek namalowanej brwi (|z|, y) w mm: początek przy nosie, szczyt, koniec; frown — siła ściągnięcia (mniej, gdy brew
+## leży tuż nad powieką);
 ## eye — brzeg dolnej powieki (|z|, y) i jego opad w krzyku tam, gdzie tekstura ma tęczówkę wysoko, a jasny brzeg powieki pod nią udaje białkówkę.
 FACES = {
-    "male_scav": {"y0": 1.6195, "band": 0.0011, "jaw": (-0.075, 1.672), "chin": (0.029, 1.573), "gonion": (-0.055, 1.617), "arch": 0.0255,
+    "male_scav": {"y0": 1.6195, "band": 0.0011, "jaw": (-0.075, 1.672), "chin": (0.029, 1.573), "gonion": (-0.055, 1.617), "arch": 0.0255, "brow": [(15, 1709), (38, 1713), (56, 1714)], "frown": 0.8,
                   "seam": [(-31, -.1), (-25, -.3), (-20, 0), (-12, .7), (-6, .3), (0, -.2), (7, .9), (13, 1.3), (20, .8), (25, 0), (32, -.6)]},
-    "female_scav": {"y0": 1.5387, "band": 0.0009, "jaw": (-0.018, 1.594), "chin": (0.067, 1.4926), "gonion": (-0.014, 1.539), "arch": 0.0230, "pull": 0.0085,
+    "female_scav": {"y0": 1.5387, "band": 0.0009, "jaw": (-0.018, 1.594), "chin": (0.067, 1.4926), "gonion": (-0.014, 1.539), "arch": 0.0230, "pull": 0.0085, "brow": [(17, 1625.5), (46, 1631), (60, 1626)],
                     "seam": [(-26.5, .4), (-22, 0), (-17, .4), (-10, 1.3), (-5, .8), (0, .3), (4, .7), (10, 1.0), (20, .4), (27.5, -.1)]},
-    "male_medic": {"y0": 1.6345, "band": 0.0013, "jaw": (-0.072, 1.690), "chin": (0.0267, 1.588), "gonion": (-0.052, 1.633), "arch": 0.0255, "eye": (0.0365, 1.7065, 0.0052),
+    "male_medic": {"y0": 1.6345, "band": 0.0013, "jaw": (-0.072, 1.690), "chin": (0.0267, 1.588), "gonion": (-0.052, 1.633), "arch": 0.0255, "eye": (0.0365, 1.7065, 0.0052), "brow": [(15, 1727), (46, 1732), (59, 1725)], "frown": 1.1,
                    "seam": [(-31, -1.4), (-25, -1.2), (-20, -.5), (-12, 0), (-5, -.6), (4, -1.0), (10, -.7), (20, -.7), (28, -1.5), (32, -1.8)]},
-    "female_medic": {"y0": 1.5420, "band": 0.0018, "jaw": (-0.032, 1.598), "chin": (0.056, 1.4973), "gonion": (-0.024, 1.531), "arch": 0.0220,
+    "female_medic": {"y0": 1.5420, "band": 0.0018, "jaw": (-0.032, 1.598), "chin": (0.056, 1.4973), "gonion": (-0.024, 1.531), "arch": 0.0220, "brow": [(16, 1629.5), (38, 1633.5), (57, 1628)],
                      "seam": [(-25, .2), (-20, 0), (-15, -.2), (-10, -.5), (-5, -.8), (0, -1.0), (5, -1.0), (10, -.7), (15, 0), (20, .6), (26, .5)]},
 }
 TURN = 16.5                                # °: obrót żuchwy w krzyku
@@ -45,12 +50,15 @@ LIFT = 0.0055                              # m: uniesienie górnej wargi
 EVERT = 0.0030                             # m: dolna warga opada poniżej brzegu dolnych zębów
 CORNER = 0.34                              # udział ruchu żuchwy w kącikach ust
 NARROW = 0.14                              # o tyle szerokość ust maleje przy otwarciu
-OLD_GAIN = 1.95                            # z tą wagą gra klucz `scream` z generatora: brwi i czoło w pełnym krzyku
+OLD_GAIN = 1.95                            # z tą wagą klucz `scream` z generatora daje pełny krzyk: powieki i rzęsy
+FROWN = (0.0105, 0.0075, 0.0010, 0.0030)   # m: brwi w krzyku — początek w dół, ku nosowi, koniec w górę, wał nad nasadą nosa w przód
 SOFT = 0.013                               # m: na takiej długości skóra dopasowuje się do żuchwy (`_solve`)
 CALM = 0.0120                              # m: promień wygładzania policzka (`_calm`)
-CHEEK = 0.0042                             # m: krawędź trójkąta na policzku; większe ściany wpadałyby w cień lampy całe naraz, z ostrym brzegiem
-STRAP_GAP = 0.0012                         # m: prześwit między paskiem hełmu a skórą
-STRAP_NECK = 0.0045                        # m: dodatkowy prześwit tam, gdzie skóra idzie za szyją, a nie za głową
+TORN = 15.0                                # 1/m: gęstsze UV ma tylko trójkąt rozciągnięty między wyspami tekstury (skóra: ok. 0.6)
+CHEEK = (0.0060, 0.0110)                   # m: krawędź trójkąta na policzku od kącika ust ku uchu; większe ściany wpadałyby w cień lampy całe naraz
+BROW = (0.0040, 0.0070)                    # m: to samo między brwiami i wzdłuż nich
+STRAP_GAP = 0.0020                         # m: prześwit między paskiem hełmu a skórą
+STRAP_NECK = 0.0080                        # m: dodatkowy prześwit tam, gdzie skóra idzie za szyją, a nie za głową: przy obrocie marszczy się pod paskiem
 TISSUE = {"cavity": 0.125, "gum": 0.375, "tongue": 0.625, "tooth": 0.875}        # U siatki `mouth`
 
 
@@ -77,6 +85,7 @@ class Face:
         self.zc, self.hw = 0.5 * (z[0] + z[-1]), 0.5 * (z[-1] - z[0])
         self.y0, self.band, self.arch, self.pull = d["y0"], d["band"], d["arch"], d.get("pull", 0.0052)
         self.eye = d.get("eye", (0.0, 0.0, 0.0))
+        self.brow, self.frowning = np.array(d["brow"], float).T * 0.001, d.get("frown", 1.0)
         self.jaw, self.chin, self.gonion = (np.array(d[k]) for k in ("jaw", "chin", "gonion"))
         line = self.chin - self.gonion
         self.jaw_n = np.array([-line[1], line[0]]) / np.linalg.norm(line)        # normalna linii żuchwy, w górę
@@ -118,6 +127,28 @@ class Face:
         """Opad dolnej powieki razem z tęczówką w krzyku (m)."""
         z, y, down = self.eye
         return down * np.exp(-((np.abs(p[:, 2]) - z) / 0.013) ** 2 - ((p[:, 1] - y) / 0.0055) ** 2) * (p[:, 0] > self.jaw[0] + 0.05)
+
+    def along_brow(self, p):
+        """Miejsce względem brwi: ułamek jej długości od nosa (przed początkiem ujemny) i wysokość nad jej środkiem (m)."""
+        z = np.abs(p[:, 2])
+        return (z - self.brow[0, 0]) / (self.brow[0, -1] - self.brow[0, 0]), p[:, 1] - np.interp(z, *self.brow)
+
+    def frown(self, p):
+        """Brwi w krzyku: początki schodzą w dół i ku sobie, końce lekko idą w górę, między nimi wał z dwiema pionowymi bruzdami."""
+        down, pull, up, ridge = np.array(FROWN) * self.frowning
+        t, d = self.along_brow(p)
+        g = np.exp(-(d / np.where(d > 0.0, 0.0130, 0.0110)) ** 2) * (p[:, 0] > self.jaw[0] + 0.05)
+        inner = 1.0 - _smooth(0.1, 1.05, t)
+        nose = np.clip(1.0 + t * (self.brow[0, -1] / self.brow[0, 0] - 1.0), 0.0, 1.0)      # 0 na osi twarzy … 1 na początku brwi
+        out = np.zeros_like(p)
+        out[:, 0] = g * ridge * inner * (1.0 - 1.5 * np.exp(-((nose - 0.45) / 0.20) ** 2) * (t < 0.0))
+        out[:, 1] = g * (up * _smooth(0.55, 1.0, t) - down * inner * (0.30 + 0.70 * nose))
+        out[:, 2] = -np.sign(p[:, 2]) * g * pull * inner * nose
+        return out
+
+    def brows(self, p, old):
+        """Górna część twarzy w krzyku: powieki z klucza generatora (`old`), a brwi, które on unosił, ściągnięte."""
+        return old * OLD_GAIN * _smooth(-0.004, -0.010, self.along_brow(p)[1])[:, None] + self.frown(p)
 
     def lip(self, p, low):
         """Ruch wargi (punkty przy szwie): otwarte usta mają kształt owalu, kąciki schodzą z żuchwą i zbliżają się do siebie."""
@@ -218,10 +249,17 @@ class Work:
         out.append(tuple(ids))
         return out
 
+    def border(self):
+        """Krawędzie otwartych brzegów siatki."""
+        e = np.sort(np.concatenate([self.tris[:, [0, 1]], self.tris[:, [1, 2]], self.tris[:, [2, 0]]]), axis=1)
+        e, n = np.unique(e, axis=0, return_counts=True)
+        return e[n == 1]
+
     def refine(self, size, passes=6):
-        """Dzieli krawędzie dłuższe niż `size(środek)`."""
+        """Dzieli krawędzie dłuższe niż `size(środek)`; brzegów siatki nie rusza."""
+        rim = {(int(a), int(b)) for a, b in self.border()}
         for _ in range(passes):
-            e = self.edges()
+            e = np.array([(a, b) for a, b in self.edges() if (int(a), int(b)) not in rim])
             mid = 0.5 * (self.pos[e[:, 0]] + self.pos[e[:, 1]])
             long = np.linalg.norm(self.pos[e[:, 0]] - self.pos[e[:, 1]], axis=1) > size(mid)
             if not long.any():
@@ -388,23 +426,55 @@ class Work:
         assert self.pos[out[0], 2] < z0 + 0.004 and self.pos[out[-1], 2] > z1 - 0.004, "szew warg przerwany"
         return out
 
-    def rim(self):
-        """Wierzchołki najdłuższego otwartego brzegu siatki (szyja: dalej skórę prowadzi siatka stroju)."""
-        e = np.sort(np.concatenate([self.tris[:, [0, 1]], self.tris[:, [1, 2]], self.tris[:, [2, 0]]]), axis=1)
-        e, n = np.unique(e, axis=0, return_counts=True)
-        best, left = [], {}
-        for a, b in e[n == 1]:
-            left.setdefault(int(a), []).append(int(b))
-            left.setdefault(int(b), []).append(int(a))
-        while left:
-            todo, part = [next(iter(left))], []
+    def loops(self):
+        """Otwarte brzegi siatki, od najdłuższego (szyja: dalej skórę prowadzi siatka stroju); wierzchołki w kolejności krawędzi trójkątów."""
+        rim = {(int(a), int(b)) for a, b in self.border()}
+        after = {int(a): int(b) for k in range(3) for a, b in zip(self.tris[:, k], self.tris[:, (k + 1) % 3]) if (min(a, b), max(a, b)) in rim}
+        out = []
+        while after:
+            part = [next(iter(after))]
+            while part[-1] in after:
+                part.append(after.pop(part[-1]))
+            out.append(part[:-1])
+        return sorted(out, key=len, reverse=True)
+
+    def mend(self, size, zc):
+        """Zaszywa dziury w skórze (wszystkie brzegi poza szyją): triangulacja o najmniejszym polu, potem podział jak w `refine`.
+        Teksturę łata bierze z najbliższej skóry w lustrzanym miejscu po drugiej stronie twarzy. Tak samo dostają ją trójkąty z UV
+        rozciągniętym między wyspami tekstury, a pojedyncze trójkąty bez sąsiadów znikają."""
+        rim = {(int(a), int(b)) for a, b in self.border()}
+        alone = np.array([all((min(t[k], t[k - 1]), max(t[k], t[k - 1])) in rim for k in range(3)) for t in self.tris.tolist()])
+        self.tris, self.uv = self.tris[~alone], self.uv[~alone]
+        p = self.pos[self.tris]
+        torn = (np.linalg.norm(self.uv - self.uv[:, [1, 2, 0]], axis=2) > TORN * np.linalg.norm(p - p[:, [1, 2, 0]], axis=2) + 1e-3).any(1)
+        there = np.concatenate([p[~torn], p[~torn] * [1.0, 1.0, -1.0] + [0.0, 0.0, 2.0 * zc]])
+        there_uv = np.tile(self.uv[~torn], (2, 1, 1))
+        self.uv[torn] = np.nan
+        for loop in self.loops()[1:]:
+            ring = loop[::-1]
+            p, n = self.pos[ring], len(ring)
+            cost, best = np.zeros((n, n)), np.zeros((n, n), int)
+            for gap in range(2, n):
+                for i in range(n - gap):
+                    k = i + gap
+                    c = [cost[i, m] + cost[m, k] + np.linalg.norm(np.cross(p[m] - p[i], p[k] - p[i])) for m in range(i + 1, k)]
+                    cost[i, k], best[i, k] = min(c), i + 1 + int(np.argmin(c))
+            todo, new = [(0, n - 1)], []
             while todo:
-                i = todo.pop()
-                if i in left:
-                    part.append(i)
-                    todo += left.pop(i)
-            best = max(best, part, key=len)
-        return np.array(best)
+                i, k = todo.pop()
+                if k - i > 1:
+                    m = best[i, k]
+                    new.append([ring[i], ring[m], ring[k]])
+                    todo += [(i, m), (m, k)]
+            self.tris = np.concatenate([self.tris, new])
+            self.uv = np.concatenate([self.uv, np.full((len(new), 3, 2), np.nan)])
+        if not np.isnan(self.uv).any():
+            return
+        self.refine(size)
+        for t in np.nonzero(np.isnan(self.uv).any((1, 2)))[0]:
+            p = self.pos[self.tris[t]]
+            i = ((_closest(p.mean(0), *there.transpose(1, 0, 2))[0] - p.mean(0)) ** 2).sum(1).argmin()
+            self.uv[t] = _closest(p, *there[i])[1] @ there_uv[i]
 
     def normals(self, pos):
         """Gładkie normalne wierzchołków siatki w położeniu `pos` (waga: kąt przy wierzchołku; igły prawie się nie liczą)."""
@@ -640,10 +710,13 @@ def _head(g, node, prim, face, names):
 
     def size(p):
         r = reach(p)
-        fine = np.where(cheek(p) > 0.0, CHEEK, 1.0)
+        t, d = face.along_brow(p)
+        fine = np.where(cheek(p) > 0.0, CHEEK[0] + (CHEEK[1] - CHEEK[0]) * _smooth(0.022, 0.060, r), 1.0)
+        fine = np.where((np.abs(d - 0.002) < 0.014) & (t < 1.05) & front(p), np.minimum(fine, BROW[0] + (BROW[1] - BROW[0]) * _smooth(-0.1, 0.5, t)), fine)
         return np.minimum(fine, np.where(front(p) & (p[:, 1] > face.chin[1] - 0.012), np.interp(r, [0.005, 0.010, 0.018, 0.034, 0.050, 0.060], [0.0026, 0.0036, 0.0056, 0.0085, 0.0125, 1.0]), 1.0))
 
     zone = lambda: front(m.pos) & (reach(m.pos) < 0.060)
+    m.mend(size, face.zc)
     m.clean(zone())
     m.refine(size)
     m.clean(zone())
@@ -662,7 +735,7 @@ def _head(g, node, prim, face, names):
     m.clean(near, locked)
     m.flip(near, kept)
     line = m.chain(on["seam"], face.z0, face.z1)
-    collar = m.rim()
+    collar = np.array(m.loops()[0])
     # rozcięcie: dolna warga dostaje własne kopie wierzchołków szwu, kąciki zostają wspólne
     under = m.add(m.pos[line[1:-1]].copy(), {k: v[line[1:-1]].copy() for k, v in m.at.items()})
     swap = dict(zip(line[1:-1], (int(i) for i in under)))
@@ -673,7 +746,8 @@ def _head(g, node, prim, face, names):
     low_line = [line[0]] + [int(i) for i in under] + [line[-1]]
     # twarz nad linią żuchwy na kości głowy; pod brodą i przy brzegu szyi waga przechodzi w dotychczasową
     head = [g.names[j] for j in skin].index(PRE + "Head")
-    hold = _smooth(-0.028, -0.009, face.above_jaw(m.pos)) * _smooth(face.gonion[0] + 0.005, face.gonion[0] + 0.045, m.pos[:, 0])
+    ahead = m.pos[:, 0] - face.gonion[0] + 1.2 * np.maximum(m.pos[:, 1] - face.gonion[1], 0.0)          # skroń i skóra pod paskiem przed uchem też
+    hold = _smooth(-0.028, -0.009, face.above_jaw(m.pos)) * _smooth(0.0, 0.034, ahead)
     hold *= _smooth(0.002, 0.024, np.sqrt(((m.pos[:, None] - m.pos[collar][None]) ** 2).sum(2).min(1)))
     w = m.at["w"]
     rest_w = 1.0 - w[:, head]
@@ -686,7 +760,8 @@ def _head(g, node, prim, face, names):
     s_all = np.clip(np.abs(face.s(m.pos)), 0.0, 1.0)
     round_in = np.sqrt(np.clip(1.0 - s_all ** 4, 0.0, 1.0))
     seam_ids = np.array(sorted(set(line) | set(low_line)))
-    soft = cheek(m.pos)
+    edge = m.pos[np.unique(m.border())]
+    soft = cheek(m.pos) * _smooth(0.0, 0.012, np.sqrt(((m.pos[:, None] - edge[None]) ** 2).sum(2).min(1)))
     m.pos, base_n = _calm(m, m.pos, base_n, soft)
     flat = m.pos.copy()                                                        # położenie bez rowka: z niego liczy się ruch
     m.pos[seam_ids, 0] -= 0.0009 * round_in[seam_ids]
@@ -719,7 +794,7 @@ def _head(g, node, prim, face, names):
     goal = face.drop(flat)
     move = _solve(m, free, lift, goal, beta)
     move[skull] = 0.0
-    brow = m.at["t:scream"] * OLD_GAIN * _smooth(0.034, 0.050, y_off)[:, None]
+    brow = face.brows(flat, m.at["t:scream"]) * _smooth(0.034, 0.050, y_off)[:, None]
     brow[:, 1] -= face.lid(flat)
     move += brow + base_n * (face.fold(flat) * free)[:, None]
     # zawinięcie warg: trzy pierścienie za szwem
@@ -874,7 +949,8 @@ def _clear(q, band, skin, normal, tris, gap, share):
 
 
 def _strap(g, prim, m, move, face, held):
-    """Pasek podbródkowy: przesunięcie skóry pod nim. W spoczynku i w krzyku leży na skórze, a przy hełmie zostaje na miejscu."""
+    """Pasek podbródkowy: położenie w spoczynku, przesunięcie w krzyku i udział wierzchołków skóry pod nim (stąd wagi kości i pozostałe klucze).
+    Leży na skórze w spoczynku, w każdej minie i przy obróconej głowie, a przy hełmie zostaje na miejscu."""
     q = g.read(prim["attributes"]["POSITION"]).astype(float)
     _, first, weld = np.unique(q.round(6), axis=0, return_index=True, return_inverse=True)
     q = q[first]
@@ -882,8 +958,8 @@ def _strap(g, prim, m, move, face, held):
     band = weld[g.read(prim["indices"]).reshape(-1, 3).astype(int)]
     outer = m.pos[:, 0] > q[:, 0].min() - 0.04
     tris = m.tris[outer[m.tris].all(1)]
-    gap = STRAP_GAP + STRAP_NECK * (1.0 - held)                                # skóra przy szyi rusza się pod paskiem
-    share = 1.0 - _smooth(0.015, 0.045, q[:, 1] - face.gonion[1])
+    gap = STRAP_GAP + STRAP_NECK * (1.0 - held)
+    share = 1.0 - _smooth(0.035, 0.060, q[:, 1] - face.gonion[1])
     rest = _clear(q, band, m.pos, m.at["n"], tris, gap, share)
     d = np.linalg.norm(q[:, None] - m.pos[None], axis=2)
     d[:, ~np.isin(np.arange(len(m.pos)), tris)] = 1.0
@@ -896,7 +972,12 @@ def _strap(g, prim, m, move, face, held):
     u = calm @ (move[near] * w[..., None]).sum(1)
     opened = _clear(rest + u, band, skin, m.normals(skin), tris, gap, share)
     opened = _clear(rest + calm @ (opened - rest), band, skin, m.normals(skin), tris, gap, share)
-    return rest[weld], (opened - rest)[weld]
+    on = np.zeros((len(q), len(m.pos)))
+    for i, p in enumerate(rest):
+        hit, bary = _closest(p, *m.pos[tris].transpose(1, 0, 2))
+        t = ((hit - p) ** 2).sum(1).argmin()
+        on[i, tris[t]] = bary[t]
+    return rest[weld], (opened - rest)[weld], on[weld]
 
 
 def _put(g, data, kind, target=None, bounds=False):
@@ -1054,16 +1135,27 @@ def patch(path, check):
     used = g.gl.setdefault("extensionsUsed", [])
     if "KHR_node_visibility" not in used:
         used.append("KHR_node_visibility")
+    # brwi i rzęsy: siatki leżące na skórze, w krzyku idą za nią
+    for hair in (x for x in g.gl["nodes"] if x.get("name", "").startswith("eye") and "mesh" in x):
+        hmesh = g.gl["meshes"][hair["mesh"]]
+        hp = hmesh["primitives"][0]
+        k = hmesh["extras"]["targetNames"].index("scream")
+        q = g.read(hp["attributes"]["POSITION"]).astype(float)
+        u = face.brows(q, g.read_sparse(hp["targets"][k]["POSITION"]))
+        u[:, 1] -= face.lid(q)
+        hp["targets"][k]["POSITION"] = _put(g, u, "f", 34962, True)
     # pasek
     snode = next((x for x in g.gl["nodes"] if x.get("name") == "helmet_strap" and "mesh" in x), None)
     if snode is not None:
         smesh = g.gl["meshes"][snode["mesh"]]
         sp = smesh["primitives"][0]
-        q, u = _strap(g, sp, m, move, face, m.at["w"][:, head])
-        sp["attributes"]["POSITION"] = _put(g, q, "f", 34962, True)
-        sp["targets"] = [{"POSITION": _put(g, u, "f", 34962, True)}]
-        smesh["weights"] = [0]
-        smesh.setdefault("extras", {})["targetNames"] = ["scream"]
+        q, u, on = _strap(g, sp, m, move, face, m.at["w"][:, head])
+        joints, weights = _top4(on @ m.at["w"])
+        sp["attributes"].update({"POSITION": _put(g, q, "f", 34962, True), "JOINTS_0": _put(g, joints, "B", 34962), "WEIGHTS_0": _put(g, weights, "f", 34962)})
+        keys = {"scream": u, **{n: on @ m.at["t:" + n] for n in ("pain", "breath")}}
+        sp["targets"] = [{"POSITION": _put(g, d, "f", 34962, True)} for d in keys.values()]
+        smesh["weights"] = [0] * len(keys)
+        smesh.setdefault("extras", {})["targetNames"] = list(keys)
     _compact(g)
     g.save(path)
     print("%s: głowa %d → %d wierzchołków, %d → %d trójkątów; wnętrze ust %d wierzchołków, %d trójkątów"

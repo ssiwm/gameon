@@ -43,10 +43,8 @@ const CHIPS := {
 }
 const CATCH_X := 0.1125                 ## m — za tą płaszczyzną leży zatrzask magazynka, zrośnięty w modelu z ogniwem LR-7,
 const CATCH_X_DRUM := 0.1255            ## … z bębnem SOKÓŁ-6
-const C6_DRAW := 0.255                  ## m — cofnięcie zaczepów naciągniętych gum CIĘGNO-6
 const C6_HOOP := Vector3(0.775, 0.149, 0.0)            ## prowadnica bełtu na przodzie łoża
 const C6_AXIS := Vector3(0.0, 0.1494, 0.0)              ## oś bełtu
-const C6_REST := 0.80                   ## m — przedni koniec gum (oś ich kurczenia się po strzale)
 const COIL_X := [0.375, 0.495, 0.615]   ## m — świecące pierścienie na szynie WIDMO-1
 const RACK := 0.30                      ## s — ruch czółenka SRUT-8 po pierwszym naboju włożonym do pustej broni
 
@@ -737,7 +735,8 @@ func _seat_in(from: float, to: float, u: float) -> float:
 	return lerpf(1.0, 0.10, smoothstep(from, to - 0.05, u)) * (1.0 - pow(clampf((u - 0.715) / 0.045, 0.0, 1.0), 2.0))
 
 ## Naciąg CIĘGNO-6: gumy stoją na zaczepie, dopóki broń jest naładowana, po strzale szarpią do przodu i drgają. Przy ładowaniu najpierw
-## naciąg (0,16–0,56), potem bełt wjeżdża po szynie od tyłu, pod prowadnicę, i kładzie się w rowku (0,56–0,80).
+## naciąg (0,16–0,56), potem bełt wjeżdża po szynie od tyłu, pod prowadnicę, i kładzie się w rowku (0,56–0,80). Po strzale z c6_twin zapasowy
+## bełt po naciągu wychodzi bokiem spod łoża na łoże, jak w widoku z boku.
 func _pose_crossbow(delta: float, reload_u: float) -> void:
 	var loaded := rounds != 0
 	if _c6_pull < 0.0:
@@ -753,28 +752,25 @@ func _pose_crossbow(delta: float, reload_u: float) -> void:
 	var drawn := _c6_pull > 0.0
 	var sc := 1.0 - 0.16 * slack
 	_c6_rubber.visible = not drawn
-	_c6_rubber.transform = Transform3D(Basis.from_scale(Vector3(sc, 1.0, 1.0)), Vector3(C6_REST * (1.0 - sc), 0.0, 0.0))
-	var back := -C6_DRAW * _c6_pull if drawn else (C6_REST - 0.54) * (1.0 - sc)
+	_c6_rubber.transform = Transform3D(Basis.from_scale(Vector3(sc, 1.0, 1.0)), Vector3(PartsPose.BAND_REST * (1.0 - sc), 0.0, 0.0))
+	var back := -PartsPose.BAND_DRAW * _c6_pull if drawn else (PartsPose.BAND_REST - 0.54) * (1.0 - sc)
 	_c6_hook.position.x = back
 	for i in _c6_links.size():
 		_c6_links[i].visible = drawn
 		if drawn:
 			_c6_links[i].transform = Props.span(_c6_ends[i][0], (_c6_ends[i][1] as Vector3) + Vector3(back, 0.0, 0.0))
-	var far := 0.0
-	var lift := 0.0
-	if reload_u >= 0.0:
-		_c6_bolt.visible = loaded or reload_u >= 0.56
-		if not loaded:
-			far = 1.0 - smoothstep(0.54, 0.76, reload_u)
-			lift = 1.0 - smoothstep(0.70, 0.80, reload_u)
-	else:
-		_c6_bolt.visible = loaded and _cycle_t > 0.30
+	_c6_bolt.visible = _cycle_t > 0.30 if loaded else reload_u >= 0.56
+	var far := 0.0 if loaded else 1.0 - smoothstep(0.54, 0.76, reload_u)
+	var lift := 0.0 if loaded else 1.0 - smoothstep(0.70, 0.80, reload_u)
 	var tilt := Basis(Vector3.BACK, deg_to_rad(-2.4) * lift)
 	_c6_bolt.transform = Transform3D(tilt, C6_HOOP - tilt * C6_HOOP - tilt.x * 0.80 * far)
 	if _c6_spare != null:                                        # drugi bełt: pierwszy strzał przenosi go do łoża, ładowanie wsuwa nowy od tyłu
 		var held := rounds < 0 or rounds >= 2
 		_c6_spare.visible = held or reload_u >= 0.30
-		_c6_spare.position.x = 0.0 if held or reload_u < 0.30 else -0.60 * (1.0 - smoothstep(0.30, 0.54, reload_u))
+		_c6_spare.position = Vector3(0.0 if held else -0.60 * (1.0 - smoothstep(0.30, 0.54, reload_u)), 0.0, 0.0)
+		var way := smoothstep(0.50, 0.70, _cycle_t)
+		if rounds == 1 and way < 1.0:
+			PartsPose.swap_bolt(_c6_bolt, _c6_spare, way, Vector3(0.0, 0.0, 0.06) * sin(PI * way))
 
 ## Przewód LR-7: przed wyjęciem ogniwa odłącza się od niego i zwisa z przedniego gniazda; wraca dopiero, gdy nowe
 ## stoi już na miejscu (`_seat_in`: 0,76). Odpięta spirala ściąga się, więc wtyk wychodzi z gniazda w przód, łukiem omija ogniwo i opada przed nim, a wraca
@@ -970,12 +966,11 @@ func _build_crossbow(gun: Node3D) -> void:
 		tip.get_parent().remove_child(tip)
 		_c6_bolt.add_child(tip)
 		if String(tip.get_meta("part", "")) == "c6_tether":
-			# Grot z linką leży zadziorami na boki, a nie w linii celowania i w drewnie łoża; ucho linki zostaje pod nim. Na prowadnicy bełtu stoi
-			# stała, wyższa muszka (range_view.PART_SIGHTS).
+			# Grot z linką leży zadziorami na boki, a nie w linii celowania i w drewnie łoża. Ucho linki jest w siatce osobnym skrawkiem, który po
+			# obrocie wisiałby obok broni, więc odpada. Na prowadnicy bełtu stoi stała, wyższa muszka (range_view.PART_SIGHTS).
 			var head := _meshes(tip)[0] as MeshInstance3D
-			var bail := GunModel.cut(head.mesh, 2, func(c: Vector3) -> int: return 1 if c.x < 0.885 and c.y < 0.1368 else 0)
-			head.mesh = bail[0]
-			_c6_bolt.add_child(GunModel.piece(head, bail[1]))
+			head.mesh = GunModel.cut(head.mesh, 1, func(c: Vector3) -> int:
+				return -1 if c.x < 0.8725 and c.y < 0.1475 and Vector2(c.y - 0.1475, c.z).length() > 0.015 else 0)[0]
 			tip.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5), C6_AXIS - Basis(Vector3.RIGHT, PI * 0.5) * C6_AXIS) * tip.transform
 			var blued := _metal(Color(0.16, 0.165, 0.175), 0.85, 0.42)
 			gun.add_child(_solid(Props._box(Vector3(0.0090, 0.0040, 0.0100)), blued, Transform3D(Basis.IDENTITY, Vector3(0.775, 0.1585, 0.0))))

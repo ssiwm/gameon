@@ -1,9 +1,9 @@
 extends SceneTree
 ## Kadry PRAWDZIWEJ strzelnicy FPP (nie makiety): startuje grę (`scenes/main.tscn`), wchodzi na strzelnicę tak jak `--range3d`
-## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_kick` — zamek z tyłu, łuska właśnie
-## wyszła z okna; pusta kratka przy ciągłym promieniu i ogniu, `_fire2` — chwilę po strzale: dym, łuska, pełna struga ognia),
-## przyrządy i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega (range_others.gd):
-## spoczynek, strzał, przeładowanie, podparcie na ławie.
+## i w jednym uruchomieniu zapisuje dla kolejnych broni: spoczynek, strzał (`_fire` — klatka strzału, `_fire2` — chwilę po strzale: dym, łuska,
+## pełna struga ognia, `_cycle`), przyrządy (`_ads`), strzał z przyrządów z zamkiem z tyłu i łuską tuż za oknem (`_kick`; pusta kratka przy
+## ciągłym promieniu i ogniu) i chwile przeładowania (z pustego). Z `--ally` bot kryjówki staje na sąsiednim stanowisku jako kolega
+## (range_others.gd): spoczynek, strzał, przeładowanie, podparcie na ławie.
 ## Wyłącznie z tymczasowym `override.cfg` QA z osobnym katalogiem użytkownika (gameon-qa), usuwanym po pracy:
 ##   godot_console --path . --resolution 1920x1080 -s tools/shot_range_game.gd -- --host --port=0 --range3d --nohud --out=KATALOG [--weapons=m83,srut8,ciegno6+c6_tether] [--ally]
 ##   `broń+część+część` — z założonymi częściami z rusznikarni (jak próba z szafy strzelnicy)
@@ -13,7 +13,8 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Parts := preload("res://scripts/parts.gd")
 const CELL := Vector2i(640, 360)
-const KICK_S := 0.033            ## s od strzału — tuż po tylnym położeniu zamka (fp_rig.gd CYCLE_BACK), z którego wylatuje łuska
+const KICK_S := 0.033            ## s od strzału — tuż po tylnym położeniu zamka (fp_rig.gd CYCLE_BACK), broń bez łuski
+const CASE_S := 0.013            ## s lotu łuski do kadru `_kick`: już obok okna, a zamek jeszcze z tyłu
 
 var _out := ""
 var _keys: PackedStringArray = ["m83", "spread12", "srut8", "p64", "gniew4", "sokol6", "hkm9", "lr7", "widmo1", "ciegno6"]
@@ -21,6 +22,7 @@ var _ally := false
 var _main: Node
 var _rows: Array = []
 var _full := {}
+var _tps := Engine.physics_ticks_per_second
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -103,36 +105,27 @@ func _run_weapon(p: Node, spec: String) -> void:
 	await _wait(1.3)
 	var row: Array = []
 	row.append(await _grab(tag + "_idle"))
-	wc.sim_fire = true
-	wc.sim_press = true
-	var n0 := int(p.range_shots)
-	var t0 := Time.get_ticks_msec()
-	while int(p.range_shots) == n0 and Time.get_ticks_msec() - t0 < 4000:     # prawdziwy strzał: SPECTER-1 ładuje się 1,2 s i strzela po puszczeniu spustu
-		wc.sim_fire = float(wc.charge) < 1.0
-		await process_frame
+	await _shoot(p)
 	var burst: bool = Weapons.def(id).is_continuous()
 	wc.sim_fire = burst                                          # promień i ogień trzymają spust, reszta daje jeden strzał
 	row.append(await _grab(tag + "_fire"))
-	if burst:
-		row.append(_blank())
-	else:                                                        # cały cykl zamka trwa cztery klatki gry: zwolniony, z gęstym krokiem lotu łuski
-		var tps := Engine.physics_ticks_per_second
-		Engine.time_scale = 0.1
-		Engine.physics_ticks_per_second = tps * 10
-		while float(fp.view._rig._cycle_t) < KICK_S:
-			await process_frame
-		row.append(await _grab(tag + "_kick"))
-		Engine.time_scale = 1.0
-		Engine.physics_ticks_per_second = tps
 	await _wait(0.45 if burst else 0.06)
 	row.append(await _grab(tag + "_fire2"))
 	wc.sim_fire = false
 	await _wait(0.24)
 	row.append(await _grab(tag + "_cycle"))                       # ruch czółenka SRUT-8, dalszy ciąg cyklu pozostałych
 	await _wait(0.6)
+	wc.mags[id] = Weapons.def(id).mag
 	fp.dev_ads = true
 	await _wait(0.8)
 	row.append(await _grab(tag + "_ads"))
+	if burst:
+		row.append(_blank())
+	else:
+		await _shoot(p, true)
+		await _till_kick(fp.view, Weapons.def(id).casing > 0)
+		row.append(await _grab(tag + "_kick"))
+		_slow(false)
 	fp.dev_ads = false
 	await _wait(0.5)
 	wc.mags[id] = 0
@@ -149,6 +142,32 @@ func _run_weapon(p: Node, spec: String) -> void:
 			break
 		await process_frame
 	_rows.append(row)
+
+## Prawdziwy strzał: SPECTER-1 ładuje się 1,2 s i strzela po puszczeniu spustu. `slow` — sam strzał w zwolnieniu, bez czekania na ładowanie.
+func _shoot(p: Node, slow := false) -> void:
+	var wc = p.weapons
+	var n0 := int(p.range_shots)
+	var t0 := Time.get_ticks_msec()
+	wc.sim_press = true
+	while int(p.range_shots) == n0 and Time.get_ticks_msec() - t0 < 4000:
+		wc.sim_fire = float(wc.charge) < 1.0
+		_slow(slow and (float(wc.charge) <= 0.0 or not wc.sim_fire))
+		await process_frame
+	wc.sim_fire = false
+
+## Chwila kadru `_kick`: `CASE_S` po wylocie łuski albo, w broni bez niej, `KICK_S` po strzale. Stałe ziarno: łuska leci za każdym razem tak samo.
+func _till_kick(view: Node, cased: bool) -> void:
+	var old: int = view._fx._casings.size()
+	while view._fx._casings.size() == old and float(view._rig._cycle_t) < (1.0 if cased else KICK_S):
+		seed(11)
+		await process_frame
+	if cased:
+		await _wait(CASE_S)
+
+## Zwolnienie dziesięciokrotne z tym samym krokiem fizyki na klatkę obrazu: cały cykl zamka trwa cztery klatki gry.
+func _slow(on: bool) -> void:
+	Engine.time_scale = 0.1 if on else 1.0
+	Engine.physics_ticks_per_second = _tps * (10 if on else 1)
 
 func _run_ally(p: Node) -> void:
 	var b: Node = null

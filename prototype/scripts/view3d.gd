@@ -42,6 +42,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CharProps := preload("res://scripts/char_props.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -313,6 +314,7 @@ var _crate_holds := {}                   ## id skrzyni 2D → obraz skrzyni w d�
 var _cabinets := {}                      ## id gabloty (cabinet.gd) → {node, root, door, ghosts: [Node3D], open}
 var _guns := {}                          ## id pickupu z bronią → [pickup, Node3D przegub modelu, sprite 2D, z]
 var _gun_warm_t := 0.0                   ## s do następnego przeglądu ekwipunku graczy (_warm_loadouts)
+var _guns_ready := false                 ## broń graczy wczytana i pocięta (plansza wczytywania na to czeka)
 var _casings := {}                       ## id ciała łuski 2D → [RigidBody2D, MeshInstance3D, losowe odchylenie]
 var _rain: Array = []                   ## deszcz 3D: plany bliski, środkowy i daleki (GPUParticles3D, `RAIN_PLANES`)
 var _ws_lamps := {}                      ## id warsztatu → lampa nad nim (Node3D w geometrii mapy)
@@ -709,8 +711,8 @@ func _tick(delta: float) -> void:
 	SessionLog.frame(delta, String(_level.get("map_id")) if NoiseMgr.has_network() else "menu", curtain_up())
 	_gun_warm_t -= delta
 	if _gun_warm_t <= 0.0:
-		_gun_warm_t = 1.0
-		_warm_loadouts()
+		_guns_ready = _warm_loadouts()
+		_gun_warm_t = 1.0 if _guns_ready else 0.0
 	if GunModel.pending():
 		GunModel.poll()
 	_life += delta
@@ -1256,7 +1258,7 @@ func _tick_curtain(delta: float) -> void:
 	if not curtain_up():
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
 		return
-	if _geo_key != _curtain_key or _building or _warm_stage >= 0:
+	if _geo_key != _curtain_key or _building or _warm_stage >= 0 or not _guns_ready:
 		return
 	if _blind:
 		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
@@ -5113,24 +5115,32 @@ func _cab_box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshI
 	parent.add_child(mi)
 	return mi
 
-## Broń z ekwipunku każdego gracza (główne, boczna, biała), jej zamontowane części i rekwizyty czynności (granat, apteczka, skaner…)
-## wczytywane w tle, zanim trafią do ręki (GunModel.warm) — pierwsze użycie wczytywane na miejscu kosztowało 8–26 ms.
-func _warm_loadouts() -> void:
+## Broń z ekwipunku każdego gracza (główne, boczna, biała) i ta do wzięcia (na ziemi, na stojaku), z zamontowanymi częściami, oraz rekwizyty
+## czynności (granat, apteczka, skaner…) wczytywane w tle, zanim trafią do ręki. Siatki broni, które rozdziela mechanizm, są też od razu
+## pocięte (GunModel.prepare): zrobione dopiero przy zmianie broni zatrzymywały obraz na 25–100 ms. Zwraca true, gdy wszystko jest gotowe.
+func _warm_loadouts() -> bool:
 	CharProps.warm()
+	var done := true
+	var lying: Array = []
+	for n in get_tree().get_nodes_in_group("pickups"):
+		if String(n.get("kind")) == "weapon":
+			lying.append(int(n.get("arg")))
 	for p in get_tree().get_nodes_in_group("players"):
 		var wc = p.get("weapons")
 		if wc == null:
 			continue
 		var ids: Array = (wc.get("loadout") as Array).duplicate() if wc.get("loadout") != null else []
 		ids.append(int(wc.get("melee_id")) if wc.get("melee_id") != null else -1)
+		if p.get("kit") != null:                                                  # `loadout` zdalnego gracza nie przychodzi z sieci, `kit` tak
+			ids.append_array([p.kit.x, p.kit.y, p.kit.z, int(p.weapon)])
 		ids.append(Weapons.TOOL)                                                  # kilof nosi każdy (B1)
+		ids.append_array(lying)
 		for id in ids:
 			if int(id) >= 0 and int(id) < Weapons.defs().size():
 				var key := String(Weapons.def(int(id)).key)
-				GunModel.warm(GUN_DIR + "gun_%s.glb" % key)
-				if wc.has_method("fit_of"):
-					for part in Parts.decode(key, int(wc.fit_of(int(id)))):      # zamontowane części (lufa RPK, bęben…): na starcie misji 143 ms
-						GunModel.warm(GUN_DIR + "gunpart_%s.glb" % String(part))
+				var parts: Array = Parts.decode(key, int(wc.fit_of(int(id)))) if wc.has_method("fit_of") else []
+				done = GunModel.prepare(key, parts, func(g: Node3D) -> void: PartsPose.new().bind(g, key)) and done
+	return done
 
 ## Skala renderu świata z ustawień (Settings.RENDER_SCALE_LIST): poniżej 100% viewport świata skaluje FSR 1. Warstwa graczy zostaje
 ## w pełnej rozdzielczości — postacie są małe na ekranie i rozmyłyby się pierwsze, a kosztują ok. 0,7 ms GPU w 4K.

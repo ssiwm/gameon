@@ -87,8 +87,24 @@ static func is_ready(path: String) -> bool:
 		_scenes[path] = ResourceLoader.load_threaded_get(path) as PackedScene
 	return true
 
-## Odbiera gotowe modele z wczytywania w tle; nieudane zlecenie znika (scene() wczyta model zwykłym load()).
+static var _poll_frame := -1
+
+## Odbiera gotowe modele z wczytywania w tle; nieudane zlecenie znika (scene() wczyta model zwykłym load()). Posuwa też cięcie siatek
+## zlecone przez `prepare`, o jeden krok na klatkę, ile by razy w niej wołać: najpierw odczyt wszystkich, bo każda klatka z odczytem czeka
+## na kartę graficzną, potem po jednej gotowej części.
 static func poll() -> void:
+	if _poll_frame == Engine.get_process_frames():
+		return
+	_poll_frame = Engine.get_process_frames()
+	if not _jobs.is_empty():
+		if _jobs[0].task < 0:
+			for job in _jobs:
+				job.task = WorkerThreadPool.add_task(job.split.bind(job.read()))
+		elif WorkerThreadPool.is_task_completed(_jobs[0].task) and _jobs[0].write():
+			var job: Cut = _jobs.pop_front()
+			WorkerThreadPool.wait_for_task_completion(job.task)
+			if not _cuts.has(job.src):                           # broń mogła trafić do ręki wcześniej
+				_cuts[job.src] = job.out
 	for path in _pending.keys():
 		var st := ResourceLoader.load_threaded_get_status(String(path))
 		if st == ResourceLoader.THREAD_LOAD_LOADED:
@@ -98,11 +114,47 @@ static func poll() -> void:
 			_pending.erase(path)
 
 static func pending() -> bool:
-	return not _pending.is_empty()
+	return not _pending.is_empty() or not _jobs.is_empty()
+
+static var _prepared := {}               ## broń z częściami → [ostatnie z jej cięć albo null, materiały dobudowanych części]
+
+## Przygotowuje broń, zanim trafi do ręki: model i części wczytuje w tle, a potem składa próbny egzemplarz, żeby zlecić cięcie siatek, które
+## robi `build` i `bind` (mechanizm danego widoku). Wołać, aż zwróci true — wtedy zmiana na tę broń niczego już nie wczytuje ani nie tnie.
+static func prepare(key: String, ids: Array, bind: Callable, src_dir := DIR) -> bool:
+	if pending():
+		poll()
+	var sig := "%s%s%s" % [src_dir, key, ids]
+	if not _prepared.has(sig):
+		var path := src_dir + "gun_%s.glb" % key
+		if not ResourceLoader.exists(path):
+			path = DIR + "gun_%s.glb" % key
+			if not ResourceLoader.exists(path):
+				return true
+		var ready := is_ready(path)
+		for id in ids:
+			ready = is_ready(DIR + "gunpart_%s.glb" % id) and ready
+		if not ready or not _jobs.is_empty():                    # próbne egzemplarze po jednym, żeby nie stanęły w jednej klatce
+			return false
+		_ahead = true
+		var gun := build(key, ids, Vector3.ZERO, 0, 0, src_dir)
+		bind.call(gun)
+		var mats: Array = []                                     # bez żadnego użytkownika silnik wyrzuca skompilowany shader, ok. 15 ms każdy
+		for mi: MeshInstance3D in gun.find_children("*", "MeshInstance3D", true, false):
+			for s in mi.get_surface_override_material_count():
+				mats.append(mi.get_active_material(s))
+		gun.free()
+		_ahead = false
+		_prepared[sig] = [null if _jobs.is_empty() else _jobs.back(), mats]
+	return not _jobs.has(_prepared[sig][0])
 
 ## Odbiera wszystkie zlecenia wczytywania w tle (czeka na wątki). Przy zamykaniu gry: zlecenie nieodebrane przed wyjściem zostaje
 ## w ResourceLoaderze („ObjectDB instances leaked at exit”), a `poll` woła widok 3D, który po `Audio.quit_game` (pauza) już nie biegnie.
 static func drain() -> void:
+	for job in _jobs:
+		if job.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(job.task)
+	_jobs.clear()
+	_prepared.clear()
 	for path in _pending.keys():
 		_pending.erase(path)
 		var ps := ResourceLoader.load_threaded_get(String(path)) as PackedScene
@@ -214,10 +266,12 @@ static func _tube_fill() -> MeshInstance3D:
 
 ## Luźny magazynek / zbiornik do upuszczenia przy przeładowaniu z pustego: kopia części `mags` modelu `gun` (te same siatki i materiały, bez
 ## wczytywania sceny — także magazynek z rusznikarni). Początek węzła jest w środku bryły (obrót w locie i odbicie od ziemi), a jego
-## położenie w układzie broni zwraca meta `at`. Brak siatek → null.
+## położenie w układzie broni zwraca meta `at`. Siatka z metą `knob` (boczny zawór zbiornika) nie liczy się do bryły: bryła na niej nie leży,
+## tylko kładzie się nią do góry. Brak siatek → null.
 static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
 	var root := Node3D.new()
 	var box := AABB()
+	var knob := AABB()
 	for m in mags:
 		if not is_instance_valid(m):
 			continue
@@ -236,25 +290,44 @@ static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
 			c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			c.transform = _xf_in(mi, gun)
 			var bb: AABB = c.transform * mi.mesh.get_aabb()
-			box = bb if root.get_child_count() == 0 else box.merge(bb)
+			if mi.has_meta("knob"):
+				knob = bb
+			else:
+				box = box.merge(bb) if box.has_volume() else bb
 			root.add_child(c)
 	if root.get_child_count() == 0:
 		root.free()
 		return null
 	for c in root.get_children():
 		(c as Node3D).position -= box.get_center()
+	var axis := box.size.min_axis_index()
 	root.set_meta("at", box.get_center())
-	root.set_meta("thin", box.size.min_axis_index())
-	root.set_meta("half", box.size[box.size.min_axis_index()] * 0.5)
+	root.set_meta("ext", box.size * 0.5)
+	root.set_meta("thin", axis)
+	root.set_meta("half", box.size[axis] * 0.5)
+	if knob.has_volume():
+		var tip := knob.get_center() - box.get_center()
+		tip[axis] += signf(tip[axis]) * knob.size[axis] * 0.5
+		root.set_meta("knob", tip)
 	return root
 
 ## Luźny magazynek po odbiciu kładzie się na płask zamiast zastygać na krawędzi: w pionie staje najcieńszy wymiar bryły (meta `thin`):
-## z w magazynkach pudełkowych, ogniwach i zbiornikach, x w bębnach, które mają oś wzdłuż lufy.
+## z w magazynkach pudełkowych, ogniwach i zbiornikach, x w bębnach, które mają oś wzdłuż lufy. Zbiornik leżący na zaworze przetacza się
+## wokół swojej długiej osi (x).
 static func settle(n: Node3D, delta: float) -> void:
 	var b := n.basis.orthonormalized()
-	var thin: Vector3 = b[int(n.get_meta("thin", Vector3.AXIS_Z))]
-	var flat := Basis(Quaternion(thin, Vector3.UP if thin.y >= 0.0 else Vector3.DOWN)) * b
+	var axis := int(n.get_meta("thin", Vector3.AXIS_Z))
+	var flat := b * Basis(Vector3.RIGHT, PI) if b[axis].y * (n.get_meta("knob", Vector3.ZERO) as Vector3)[axis] < 0.0 else b
+	flat = Basis(Quaternion(flat[axis], Vector3.UP if flat[axis].y >= 0.0 else Vector3.DOWN)) * flat
 	n.basis = Basis(Quaternion(b).slerp(Quaternion(flat), 1.0 - exp(-14.0 * delta)))
+
+## Odległość środka luźnego magazynka od podłoża w jego obecnym obrocie: grubość i obrys w poprzek niej (też okrągły bęben) oraz zawór.
+static func rest_height(n: Node3D) -> float:
+	var axis := int(n.get_meta("thin", Vector3.AXIS_Z))
+	var ext: Vector3 = n.get_meta("ext")
+	var up := Vector3(n.basis.x.y, n.basis.y.y, n.basis.z.y)
+	var h := up * ext
+	return maxf(absf(h[axis]) + Vector2(h[(axis + 1) % 3], h[(axis + 2) % 3]).length(), -up.dot(n.get_meta("knob", Vector3.ZERO)))
 
 const NOTCH_W := 0.0045              ## m — szerokość nacięcia (wzdłuż broni)
 const NOTCH_GAP := 0.011             ## m — odstęp między nacięciami
@@ -336,26 +409,74 @@ static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 	return xf
 
 static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz na sesję)
+static var _jobs: Array[Cut] = []        ## cięcia zlecone przez `prepare`, po jednym naraz (`poll`)
+static var _ahead := false               ## `prepare` składa próbny egzemplarz: `cut` tylko zleca pracę i oddaje puste siatki
 
 ## Rozdziela siatkę modelu broni na `count` siatek: `part_of` (środek trójkąta w układzie siatki) zwraca numer części, −1 odrzuca trójkąt.
 ## Część 0 (reszta broni) zachowuje tablice wierzchołków modelu, więc duża siatka nie jest przepisywana; z `tight` jest przepisana jak pozostałe,
 ## gdy liczy się jej obrys (podzespół na stole czyszczenia, upuszczony magazynek): zachowane tablice obejmowałyby też odcięte kawałki.
-static func cut(src: Mesh, count: int, part_of: Callable, tight := false) -> Array:
+## `paint` (numer części → punkt tekstury) maluje całą część jednym kolorem modelu.
+static func cut(src: Mesh, count: int, part_of: Callable, tight := false, paint := {}) -> Array:
 	if _cuts.has(src):
 		return _cuts[src]
-	var out: Array = []
-	for p in count:
-		out.append(ArrayMesh.new())
-	for s in src.get_surface_count():
-		var arr := src.surface_get_arrays(s)
+	if _ahead:
+		for queued in _jobs:
+			if queued.src == src:
+				return queued.out
+	var job := Cut.new(src, count, part_of, tight, paint)
+	if _ahead:
+		_jobs.append(job)
+		return job.out
+	job.split(job.read())
+	while not job.write():
+		pass
+	_cuts[src] = job.out
+	return job.out
+
+## Jedno cięcie: `read`, `split`, a potem `write`, aż zwróci true. Odczyt siatki z karty i zapis części muszą iść w głównym wątku (serwer
+## renderowania obsługuje inne wątki dopiero między klatkami, a przy wyjściu z gry wcale), za to przegląd trójkątów, najdłuższy, może w tle.
+class Cut:
+	var src: Mesh
+	var out: Array = []                  ## gotowe części
+	var task := -1                       ## zadanie `split` w tle
+	var _part_of: Callable
+	var _tight := false
+	var _paint := {}
+	var _parts: Array = []               ## [część, powierzchnia modelu, tablice] czekające na zapis
+
+	func _init(mesh: Mesh, count: int, part_of: Callable, tight: bool, paint: Dictionary) -> void:
+		src = mesh
+		_part_of = part_of
+		_tight = tight
+		_paint = paint
+		for p in count:
+			out.append(ArrayMesh.new())
+
+	func read() -> Array:
+		return range(src.get_surface_count()).map(src.surface_get_arrays)
+
+	func split(surfaces: Array) -> void:
+		for s in surfaces.size():
+			_split_surface(s, surfaces[s])
+
+	## Zapisuje jedną część; true po ostatniej.
+	func write() -> bool:
+		if not _parts.is_empty():
+			var part: Array = _parts.pop_front()
+			var m := out[int(part[0])] as ArrayMesh
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part[2])
+			m.surface_set_material(m.get_surface_count() - 1, src.surface_get_material(part[1]))
+		return _parts.is_empty()
+
+	func _split_surface(s: int, arr: Array) -> void:
 		var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		var lists: Array[PackedInt32Array] = []
-		lists.resize(count)
+		lists.resize(out.size())
 		var run := -1                                            # trójkąty tej samej części leżą zwykle obok siebie: kopiowane całymi odcinkami
 		var from := 0
 		for t in range(0, idx.size(), 3):
-			var p: int = part_of.call((pos[idx[t]] + pos[idx[t + 1]] + pos[idx[t + 2]]) / 3.0)
+			var p: int = _part_of.call((pos[idx[t]] + pos[idx[t + 1]] + pos[idx[t + 2]]) / 3.0)
 			if p != run:
 				if run >= 0:
 					lists[run].append_array(idx.slice(from, t))
@@ -363,14 +484,48 @@ static func cut(src: Mesh, count: int, part_of: Callable, tight := false) -> Arr
 				from = t
 		if run >= 0:
 			lists[run].append_array(idx.slice(from))
-		for p in range(0 if tight else 1, count):
-			_add_part(out[p], arr, lists[p], src.surface_get_material(s))
-		if not tight and not lists[0].is_empty():
-			arr[Mesh.ARRAY_INDEX] = lists[0]
-			(out[0] as ArrayMesh).add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-			(out[0] as ArrayMesh).surface_set_material((out[0] as ArrayMesh).get_surface_count() - 1, src.surface_get_material(s))
-	_cuts[src] = out
-	return out
+		for p in lists.size():
+			if lists[p].is_empty():
+				continue
+			var part := arr.duplicate()
+			part[Mesh.ARRAY_INDEX] = lists[p]
+			if _tight or p > 0:
+				part = _pack(arr, lists[p])
+			if _paint.has(p):
+				var uv: PackedVector2Array = part[Mesh.ARRAY_TEX_UV]
+				uv.fill(_paint[p])
+				part[Mesh.ARRAY_TEX_UV] = uv
+			_parts.append([p, s, part])
+
+	## Tablice powierzchni z trójkątów `idx` tablic `arr`, tylko z używanymi wierzchołkami.
+	static func _pack(arr: Array, idx: PackedInt32Array) -> Array:
+		var count: int = arr[Mesh.ARRAY_VERTEX].size()
+		var remap := PackedInt32Array()
+		remap.resize(count)
+		remap.fill(-1)
+		var used := PackedInt32Array()
+		for i in idx.size():
+			var v := idx[i]
+			if remap[v] < 0:
+				remap[v] = used.size()
+				used.append(v)
+			idx[i] = remap[v]
+		var part := []
+		part.resize(Mesh.ARRAY_MAX)
+		for a in Mesh.ARRAY_MAX:
+			if a != Mesh.ARRAY_INDEX and arr[a] != null and arr[a].size() > 0:
+				part[a] = _pick(arr[a], used, arr[a].size() / count)
+		part[Mesh.ARRAY_INDEX] = idx
+		return part
+
+	## Wiersze `used` tablicy wierzchołków `from` (`stride` wartości na wierzchołek).
+	static func _pick(from: Variant, used: PackedInt32Array, stride: int) -> Variant:
+		var to = from.duplicate()
+		to.resize(used.size() * stride)
+		for i in used.size():
+			for c in stride:
+				to[i * stride + c] = from[used[i] * stride + c]
+		return to
 
 ## Węzeł na część wyciętą z `mi`: to samo miejsce i ten sam materiał (razem ze zużyciem broni).
 static func piece(mi: MeshInstance3D, mesh: Mesh) -> MeshInstance3D:
@@ -379,39 +534,7 @@ static func piece(mi: MeshInstance3D, mesh: Mesh) -> MeshInstance3D:
 	out.transform = mi.transform
 	out.layers = mi.layers
 	out.cast_shadow = mi.cast_shadow
+	out.material_override = mi.material_override
 	for si in mesh.get_surface_count():
 		out.set_surface_override_material(si, mi.get_surface_override_material(si))
 	return out
-
-## Dokłada do `to` powierzchnię z trójkątów `idx` tablic `arr`, tylko z używanymi wierzchołkami.
-static func _add_part(to: ArrayMesh, arr: Array, idx: PackedInt32Array, mat: Material) -> void:
-	if idx.is_empty():
-		return
-	var count: int = arr[Mesh.ARRAY_VERTEX].size()
-	var remap := PackedInt32Array()
-	remap.resize(count)
-	remap.fill(-1)
-	var used := PackedInt32Array()
-	for i in idx.size():
-		var v := idx[i]
-		if remap[v] < 0:
-			remap[v] = used.size()
-			used.append(v)
-		idx[i] = remap[v]
-	var part := []
-	part.resize(Mesh.ARRAY_MAX)
-	for a in Mesh.ARRAY_MAX:
-		if a != Mesh.ARRAY_INDEX and arr[a] != null and arr[a].size() > 0:
-			part[a] = _pick(arr[a], used, arr[a].size() / count)
-	part[Mesh.ARRAY_INDEX] = idx
-	to.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part)
-	to.surface_set_material(to.get_surface_count() - 1, mat)
-
-## Wiersze `used` tablicy wierzchołków `from` (`stride` wartości na wierzchołek).
-static func _pick(from: Variant, used: PackedInt32Array, stride: int) -> Variant:
-	var to = from.duplicate()
-	to.resize(used.size() * stride)
-	for i in used.size():
-		for c in stride:
-			to[i * stride + c] = from[used[i] * stride + c]
-	return to

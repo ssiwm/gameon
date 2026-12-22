@@ -5,7 +5,9 @@ extends SceneTree
 ##  2. każda broń długa i kilof na plecach mają co najmniej jedną taśmę, a broń odłożona na czas pracy rąk — także na wierzchu drugiej;
 ##  3. kilof przy upadku i wstawaniu: koniec trzonka bez przeskoku (TOOL_STEP) i nie pod ziemią;
 ##  4. strzał w trakcie podciągania na pomost: lufa na linii celowania;
-##  5. zamiany broni nie zostawiają osieroconych węzłów.
+##  5. zamiany broni nie zostawiają osieroconych węzłów;
+##  6. każda broń długa na plecy i z powrotem, na stojąco: łokieć lewej ręki najwyżej ELBOW_UP nad barkiem, a pustej ręki (po odłożeniu i przed
+##     chwyceniem) co najmniej ELBOW_LOW pod nim; dłoń najdalej HAND_OFF od policzonego chwytu broni, którą niesie.
 ## godot --headless --path prototype -s tools/test_draw.gd      → ma wypisać [DRAW] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -15,6 +17,9 @@ const LONG := ["m83", "spread12", "srut8", "sokol6", "hkm9", "lr7", "gniew4", "w
 const HAND_STEP := 0.32                      ## m na klatkę: najszybszy ruch dłoni przy zwykłym dobyciu z pleców to ok. 0,28
 const TOOL_STEP := 0.35                      ## m na klatkę: koniec trzonka kilofa względem klatki piersiowej (najwięcej 0,31, gdy przy upadku ślizga się po ziemi)
 const DRAW_SECS := 0.45
+const ELBOW_UP := 0.02                       ## m: przy broni przed sobą łokieć dochodzi prawie do wysokości barku
+const ELBOW_LOW := 0.10                      ## m
+const HAND_OFF := 0.04                       ## m
 ## [broń w dłoniach, dobywana, broń trzymana jeszcze wcześniej (wisi na plecach)]
 const SWAPS := [["m83", "p64", ""], ["p64", "m83", "m83"], ["p64", "spread12", "m83"], ["m83", "spread12", ""], ["maczeta", "spread12", "m83"],
 	["hkm9", "m83", "m83"], ["p64", "hkm9", "m83"], ["spread12", "maczeta", ""]]
@@ -103,6 +108,16 @@ func _look(look: String) -> void:
 		check("%s: %s → %s, dłoń bez przeskoku (%.2f m na klatkę, %s)" % [look, s[0], s[1], w[0], w[1]], float(w[0]) <= HAND_STEP)
 	_c.draw_t = -1.0
 	_c.draw_to = ""
+	# 6. broń długa w drodze na plecy i z powrotem
+	var worst := [-INF, -INF, 0.0]
+	var bad := []
+	for key in LONG:
+		var w := _carry(key)
+		if w[0] > ELBOW_UP or w[1] > -ELBOW_LOW or w[2] > HAND_OFF:
+			bad.append(key)
+		for i in 3:
+			worst[i] = maxf(worst[i], w[i])
+	check("%s: broń długa w drodze — łokieć %+.2f m od barku (pusta ręka %+.2f m), dłoń %.3f m od chwytu (źle: %s)" % [look, worst[0], worst[1], worst[2], bad], bad.is_empty())
 	# 2. taśmy
 	var bare := []
 	_c.set_gun("p64")
@@ -141,6 +156,35 @@ func _look(look: String) -> void:
 			step = maxf(step, rel.distance_to(last))
 		last = rel
 	check("%s: kilof przy upadku i wstawaniu bez przeskoku (%.2f m na klatkę), nad ziemią (%.3f m)" % [look, step, low], step <= TOOL_STEP and low >= 0.0)
+
+## Najgorsze wartości z odłożenia broni `key` i dobycia jej z powrotem: [łokieć nad barkiem, łokieć pustej ręki, dłoń od chwytu]. 30 kl./s.
+func _carry(key: String) -> Array:
+	var out := [-INF, -INF, 0.0]
+	var pose: Dictionary = Char3D.WEAPON_POSE.get(key, {})
+	for stow in [true, false]:
+		var t := -0.4
+		while t < 1.0:
+			var held: bool = stow == (t < 0.44)
+			_c.set_gun(key if held else "p64")
+			_c.set_stowed_gun("" if held else key)
+			_c.draw_to = ("p64" if stow else key) if t >= 0.0 and t < 0.44 else ""
+			_c.draw_t = t if t >= 0.0 else -1.0
+			_c.update(2.0 * DT, "idle", 1.0, Vector2.RIGHT, 0.0)
+			if t >= 0.0:
+				var up: float = _c._gp(_c._b["LeftForeArm"]).origin.y - _c._gp(_c._b["LeftArm"]).origin.y
+				out[0] = maxf(out[0], up)
+				if t > 0.68 if stow else t < 0.24:
+					out[1] = maxf(out[1], up)
+				elif t < 0.65 if stow else t > 0.27:
+					var gun: Node3D = _c._gun if held else _c._stowed
+					var info: Dictionary = _c._gun_info if held else _c._stowed_info
+					var ph: Dictionary = _c._draw_phase()
+					var grip: Transform3D = _c._long_hand(gun.transform, info, ph["out" if stow else "into"], pose)
+					out[2] = maxf(out[2], _hand("Left").distance_to(grip.origin))
+			t += 2.0 * DT / DRAW_SECS
+	_c.draw_t = -1.0
+	_c.draw_to = ""
+	return out
 
 func _mantle_fire() -> void:
 	_c.set_look("male_scav")

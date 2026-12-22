@@ -438,10 +438,10 @@ func _process(delta: float) -> void:
 	# otwarta szafa (ARMORY_CLARITY_PLAN.md D11): widok obraca się do szafy znad przegrody, szafa w wolnym pasie obok karty
 	_cam.transform = _locker.cam(Transform3D(fp.view_basis() * kick_b, fp.eye()), _cam.fov, float(_vp.size.x) / maxf(1.0, float(_vp.size.y)))
 	_cam_vm.global_transform = _cam.global_transform
-	_sync_gun()
+	var held := _sync_gun()
 	_pose_gun(delta)
 	var la: float = _locker.amount                               # przy otwartej karcie bez broni w rękach, celownika i paska strzelnicy
-	_vm_screen.modulate.a *= 1.0 - la
+	_vm_screen.modulate.a *= 1.0 - la if held else 0.0
 	_dot.modulate.a = 1.0 - la
 	_hint_t += delta
 	_hint.modulate.a = (1.0 - la) * hint_alpha(_hint_t)
@@ -484,8 +484,17 @@ func _fit_viewport() -> void:
 		_vp_vm.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 		_vp_vm.scaling_3d_scale = q
 
-## Model broni zgodny z trzymaną bronią (części i nacięcia gracza); przebudowa przy zmianie.
-func _sync_gun() -> void:
+## Model FPP broni `id` z częściami `fit` wczytany i pocięty w tle (GunModel.prepare)?
+func _gun_ready(id: int, fit: int) -> bool:
+	var key := String(Weapons.def(id).key)
+	return GunModel.prepare(key, Parts.decode(key, fit), func(g: Node3D) -> void:
+		var rig := FpRig.new()
+		rig.bind_parts(key, g)
+		rig.free(), Char3D.DIR + "fp/")
+
+## Model broni zgodny z trzymaną bronią (części i nacięcia gracza); przebudowa przy zmianie. Reszta wyposażenia czeka już gotowa, a broń
+## z szafy wchodzi do rąk, gdy się przygotuje. Zwraca, czy w rękach jest właściwa.
+func _sync_gun() -> bool:
 	var wc = fp.player.weapons
 	var d: WeaponDef = wc.cur()
 	var key := String(d.key)
@@ -493,7 +502,12 @@ func _sync_gun() -> void:
 	var notch: int = wc.notches_of(d.id)
 	var sig := "%s:%d:%d" % [key, fit, notch]
 	if sig == _gun_sig:
-		return
+		for id in wc.loadout:
+			if int(id) >= 0 and not _gun_ready(int(id), wc.fit_of(int(id))):
+				break
+		return true
+	if (_gun != null or _phase == Phase.IN) and not _gun_ready(d.id, fit):
+		return false
 	if _gun_sig.get_slice(":", 0) != key:                         # poza przeładowania poprzedniej broni nie przechodzi na nową
 		_rl_w = 0.0
 		_rl_b = 0.0
@@ -511,7 +525,7 @@ func _sync_gun() -> void:
 		_gun = null
 	_gun_wear_mats.clear()
 	if not ResourceLoader.exists(Char3D.DIR + "gun_%s.glb" % key):
-		return
+		return true
 	var ids := Parts.decode(key, fit)
 	_info = Char3D.info_with(key, ids)
 	_gun = GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"], notch % 16, notch / 16, Char3D.DIR + "fp/")   # tekstury 4K, jeśli są
@@ -553,6 +567,7 @@ func _sync_gun() -> void:
 		var mb: AABB = mg.transform * GunModel.bounds(mg)
 		_feed_c = Vector3(mb.get_center().x, mb.end.y - 0.03, 0.0)
 	_mag_drop_seq = int(_rig.mag_dropped_seq) if _rig != null else 0
+	return true
 
 ## Przyrządy z SIGHTS: linia celowania w `_info` i jasny punkt na muszce (tryt), widoczny na ciemnym tle tunelu. Część z PART_SIGHTS ma własne;
 ## inna, która zastępuje przód z muszką, daje linię poziomą nad szczerbinką, bez punktu.

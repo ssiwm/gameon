@@ -28,6 +28,7 @@ const MAG_PALM := {
 	"sokol6": Vector3(0.025, -0.101, 0.0), "spread12": Vector3(0.024, -0.082, 0.0),
 	"hkm9": Vector3(-0.020, -0.059, 0.0), "widmo1": Vector3(0.0, -0.054, 0.0),
 }
+const HKM_PAINT := Vector2(0.7810, 0.3156)       ## punkt tekstury HKM-9 z czystym lakierem butli
 const HKM_INLET := Vector3(0.2255, 0.1268, 0.0)  ## gniazdo węża HKM-9 w czole komory
 const HKM_NECK := Vector3(0.2450, 0.1165, 0.0)   ## … i na grzbiecie zbiornika
 const NEW_MAG := 0.37                            ## faza przeładowania z pustego, w której dłoń wyjmuje z ładownicy pełny magazynek
@@ -37,6 +38,7 @@ const P64_MAG_UP := 0.0465                       ## m: od stopki (część model
 const P64_SLIP := 0.082                          ## m: tyle magazynek wysuwa się z chwytu, zanim wypadnie
 const BOLT_HOLD := Vector3(0.34, 0.160, 0.014)   ## środek prawej dłoni na bełcie, gdy leży już na łożu (układ broni)
 const SPARE_HOLD := Vector3(0.34, 0.076, 0.032)  ## … i na zapasowym, wsuwanym pod łoże z prawego boku
+const SPARE_RISE := Vector3(0.0, 0.0615, 0.0)    ## od osi zapasowego do osi bełtu na łożu
 
 var _root: Node3D
 var _gun_key := ""
@@ -132,9 +134,11 @@ func _bind_part(node: Node3D, kind: String) -> void:
 		_bands_part = String(node.get_meta("part", ""))
 
 ## Broń, której nikt nie trzyma (na plecach, w kaburze): ten sam kształt co w dłoniach w spoczynku. Wołać zaraz po GunModel.build. Szczegóły
-## widoczne tylko w ruchu są od razu usuwane, bo nikt już nie wywoła dla tej broni `pose`. `rounds` — bełty w CIĘGNO-6 (−1: kształt z modelu,
-## bełty na miejscach i luźne gumy).
+## widoczne tylko w ruchu są od razu usuwane, bo nikt już nie wywoła dla tej broni `pose`. `rounds` — bełty w CIĘGNO-6; −1: broń na ławie i na
+## stole konserwacji. Model kuszy ma już bełt na łożu i luźne gumy, a jego podzespoły zostają całe: grot, gumy i części schodzą osobno.
 static func rest(gun: Node3D, key: String, rounds := -1) -> void:
+	if key == "ciegno6" and rounds < 0:
+		return
 	var p := new()
 	p.bind(gun, key)
 	p.bow.rounds = rounds
@@ -487,19 +491,24 @@ class Bow:
 	const SNAP := 0.035                  ## s — zerwanie z zaczepu przy strzale
 	const TAKE := 0.67                   ## faza przeładowania, w której dłoń wyjmuje bełt z kołczana
 	const SEAT := 0.82                   ## … i w której bełt leży na łożu
+	const SWAP := Vector2(0.67, 0.80)    ## fazy cyklu po strzale: dłoń bierze zapasowy bełt spod łoża i kładzie go na łoże
 	var rounds := -1                     ## bełty w broni; −1 — nie wiadomo (podgląd): naładowana, a przeładowanie zaczyna od naciągu
 	var pull := -1.0                     ## 0..1 naciąg gum; −1 = broń dopiero wzięta, przyjmuje stan z `rounds`
 	var slack := 0.0                     ## skurcz gum po strzale
 	var bolt := 1.0                      ## bełt na łożu: 1 — na miejscu, ułamek — w drodze z kołczana, 0 — brak
 	var spare := 1.0                     ## zapasowy pod łożem, tak samo
+	var swap := 0.0                      ## 0..1 droga zapasowego spod łoża na łoże
+	var empty := false                   ## przeładowanie zaczyna od naciągu: kusza pusta albo przeładowywana, zanim po strzale drugi bełt legł na łożu
 	var brace := 0.0                     ## 0..1 broń oparta stopką o biodro
 	var hand := Vector3.ZERO             ## środek prawej dłoni w układzie broni: w niej jedzie bełt
+	var _loading := false
 
 	func rest(drawn: float) -> void:
 		pull = drawn
 		slack = 0.0
 		bolt = 0.0 if rounds == 0 else 1.0
 		spare = 1.0 if rounds < 0 or rounds >= 2 else 0.0
+		swap = 0.0
 		brace = 0.0
 
 	## Naciąganie w cyklu po strzale: jest co ładować, bo w broni został drugi bełt.
@@ -509,20 +518,27 @@ class Bow:
 	func step(delta: float, reload_t: float, cycle_t: float, fire_t: float) -> void:
 		var was := pull if pull >= 0.0 else (0.0 if rounds == 0 else 1.0)
 		var low := move_toward(brace, 0.0, delta / LET)
+		if not _loading:
+			empty = rounds <= 0 or bolt < 1.0
+		_loading = reload_t >= 0.0
 		rest(was)
 		brace = low
-		if reload_t >= 0.0:
+		if _loading:
 			brace = smoothstep(0.0, 0.17, reload_t) * (1.0 - smoothstep(0.84, 1.0, reload_t))
 			var load := clampf((reload_t - TAKE) / (SEAT - TAKE), 0.0, 1.0)
-			if rounds <= 0:
+			if empty:
 				pull = maxf(smoothstep(0.16, 0.56, reload_t), move_toward(was, 0.0, delta / LET))
 				bolt = load
-			if rounds < 2:
+			if empty and rounds > 0:
+				spare = 1.0
+			elif rounds < 2:
 				spare = load if rounds > 0 else minf(1.8 * load, 1.0)      # do pustej: dłoń po drodze zostawia go pod łożem i kładzie drugi na łoże
 		elif recocks(cycle_t):
-			brace = smoothstep(0.16, 0.36, cycle_t) * (1.0 - smoothstep(0.74, 0.95, cycle_t))
-			pull = maxf(smoothstep(0.38, 0.68, cycle_t), 1.0 - fire_t / SNAP if fire_t >= 0.0 else 0.0)
-			bolt = 1.0 if cycle_t > 0.38 else 0.0
+			brace = smoothstep(0.14, 0.34, cycle_t) * (1.0 - smoothstep(0.79, 0.99, cycle_t))
+			pull = maxf(smoothstep(0.34, 0.55, cycle_t), 1.0 - fire_t / SNAP if fire_t >= 0.0 else 0.0)
+			swap = smoothstep(SWAP.x, SWAP.y, cycle_t)
+			bolt = swap
+			spare = 1.0
 		elif fire_t >= 0.0 and fire_t < 0.30:
 			pull = clampf(1.0 - fire_t / SNAP, 0.0, 1.0)
 			slack = sin(TAU * fire_t / 0.11) * exp(-fire_t * 14.0) if pull <= 0.0 else 0.0
@@ -657,6 +673,15 @@ func _pose_bolt(node: Node3D, way: float, hold: Vector3) -> void:
 	var off := (bow.hand - hold) * (1.0 - smoothstep(0.85, 1.0, way))
 	node.transform = Transform3D(Basis.from_scale(Vector3(maxf(out, 0.05), 1.0, 1.0)), off + Vector3(hold.x * (1.0 - out), 0.0, 0.0))
 
+## Zapasowy bełt `spare` na drodze `way` spod łoża na łoże, odsunięty o `off`. W połowie drogi przechodzi w bełt z łoża `bolt`, dłuższy
+## o lotki: ten zaczyna ściągnięty do długości zapasowego.
+static func swap_bolt(bolt: Node3D, spare: Node3D, way: float, off: Vector3) -> void:
+	var grow := smoothstep(0.5, 1.0, way)
+	spare.visible = way < 0.5
+	spare.position = off + SPARE_RISE * way
+	bolt.visible = way >= 0.5
+	bolt.transform = Transform3D(Basis.from_scale(Vector3(lerpf(0.813, 1.0, grow), 1.0, 1.0)), off - SPARE_RISE * (1.0 - way) + Vector3(0.151 * (1.0 - grow), 0.0, 0.0))
+
 ## Środek lewej dłoni na wsuniętym magazynku (układ broni).
 func mag_palm() -> Vector3:
 	if _gun_key == "p64":
@@ -760,6 +785,9 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 		_pose_bolt(_ciegno_bolt, bow.bolt, BOLT_HOLD)
 		if _ciegno_spare != null:
 			_pose_bolt(_ciegno_spare, bow.spare, SPARE_HOLD)
+			if bow.swap > 0.0:                                    # jedzie w prawej dłoni
+				var off := (bow.hand - SPARE_HOLD.lerp(BOLT_HOLD, bow.swap)) * smoothstep(0.0, 0.15, bow.swap) * (1.0 - smoothstep(0.85, 1.0, bow.swap))
+				swap_bolt(_ciegno_bolt, _ciegno_spare, bow.swap, off)
 		var sc := 1.0 - 0.16 * bow.slack
 		var back := bow.bar_x() - BAND_BAR.x if drawn else (BAND_REST - 0.54) * (1.0 - sc)
 		_band_hook.position.x = back
@@ -864,43 +892,90 @@ func pose(hand: Transform3D, palm: Vector3, kind: String, reload_t: float, cycle
 	if _hkm9_hose != null and is_instance_valid(_hkm9_hose) and carry > 0.0 and not _mag.is_empty():
 		pose_hose(_hkm9_hose, _mag[0].transform)
 
+## Siatka zbiornika HKM-9 z kawałkami, które do niego nie należą: narożnik komory (1) i spód fabrycznej osłony lufy (2). Na butli po narożniku
+## zostaje ślad w teksturze, malowany lakierem (3). Zbiornik hkm_tank ma tylko pół zegara (−1), cały dostaje w `fit_hkm9`.
+static func tank_cut(c: Vector3, big: bool) -> int:
+	if c.x > 0.5:
+		var gauge := Vector2(0.576 if big else 0.5467, 0.1238)       # zegar zrośnięty w siatce ze spodem osłony
+		if Vector2(c.y - 0.1597, c.z).length() < 0.0245 and (absf(c.z) > 0.0171 or gauge.distance_to(Vector2(c.x, c.y)) > 0.0212):
+			return 2
+		return -1 if big and c.x > 0.55 and c.y > 0.1005 else 0
+	if big or c.x > 0.2345:
+		return 0
+	if c.x < 0.2235 and c.y > 0.117:
+		return 1
+	return 3 if c.y > 0.1105 and absf(c.z) < 0.022 else 0
+
+## Przód HKM-9 z rusznikarni `part` ma w siatce koniec obcego zbiornika z drugim zegarem (−1).
+static func front_cut(c: Vector3, part: String) -> int:
+	if c.x < 0.5649:
+		return 0
+	if part == "hkm_nozzle":
+		return -1 if c.x < 0.628 and c.y < (0.1463 if c.x < 0.624 else 0.1335) else 0
+	if absf(c.x - 0.568) < 0.0003 and c.y < 0.147:               # czarna przegroda pod osłoną
+		return -1
+	return -1 if Vector2(c.y - 0.1597, c.z).length() > 0.0235 and (Vector2(c.x - 0.568, c.y - 0.1235).length() < 0.0215 or c.x < 0.592 and c.y < 0.108) else 0
+
 ## Osprzęt HKM-9 spoza siatek modelu; zwraca wąż (`pose_hose`). Zbiornik ma rurę syfonową z korkiem z tyłu, obejmę zaworu i boczny zawór
-## napełniania — schodzą razem z nim. Na broni zostaje rura palnika w jego uchwycie i gniazdo węża w czole komory. Siatka zbiornika ma wtopiony
-## narożnik komory i spód osłony lufy, a siatki przodów z rusznikarni — koniec zbiornika z zegarem: każdy z tych kawałków wraca na swoje miejsce.
+## napełniania — schodzą razem z nim. Rura palnika należy do przodu, który ma jej uchwyt, a gniazdo węża do czoła komory.
 static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 	var steel := _metal(Color(0.25, 0.27, 0.29), 0.88, 0.34)
 	var brass := _metal(Color(0.84, 0.68, 0.26), 0.92, 0.26)
+	var dark := _metal(Color(0.02, 0.02, 0.025), 0.0, 0.95)
+	var base := _metal(Color(0.21, 0.215, 0.22), 0.25, 0.55)         # tyły zbiorników i czoło komory: goły metal zwrócony do gracza byłby czarny
 	var big := String(tank.get_meta("part", "")) == "hkm_tank"
-	var gauge := Vector2(0.576 if big else 0.5467, 0.1238)       # zegar zbiornika, zrośnięty w siatce ze spodem osłony
-	_move_part(tank, gun, func(c: Vector3) -> bool:
-		if c.x < 0.2235:
-			return c.y > 0.117 and not big
-		return c.x > 0.5 and Vector2(c.y - 0.1597, c.z).length() < 0.0245 and (absf(c.z) > 0.0171 or gauge.distance_to(Vector2(c.x, c.y)) > 0.0212))
-	var stub := 0.574                                            # m — tylny koniec rury palnika: fabryczna kończy się pokrętłem z siatki przodu
-	for n in gun.get_children():
-		match String(n.get_meta("part", "")):
-			"hkm_gel":
-				stub = 0.590
-				_move_part(n, tank, func(c: Vector3) -> bool:
-					return c.x > 0.5649 and Vector2(c.y - 0.1597, c.z).length() > 0.0245 and (Vector2(c.x - 0.568, c.y - 0.1235).length() < 0.0215 or c.x < 0.592 and c.y < 0.108))
-			"hkm_nozzle":
-				stub = 0.626
-				_move_part(n, tank, func(c: Vector3) -> bool: return c.x > 0.5649 and c.y < 0.1463 and (c.x < 0.6222 or c.x < 0.6245 and c.y < 0.108))
 	var along := Basis(Vector3.BACK, -PI * 0.5)
-	for spec in [
-			[tank, Props._cyl(0.014, 0.351, -1.0, 24), Transform3D(along, Vector3(0.3905, 0.094, 0.0)), steel],
-			[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.24, 0.088, 0.0)), steel],
-			[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.56, 0.088, 0.0)), steel],
-			[tank, Props._cyl(0.014, 0.052, 0.017, 24), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(72.0)), Vector3(0.240, 0.072, 0.036)), brass],
-			[gun, Props._cyl(0.014, 0.715 - stub, -1.0, 24), Transform3D(along, Vector3((0.715 + stub) * 0.5, 0.094, 0.0)), steel],
-			[gun, Props._box(Vector3(0.0100, 0.0168, 0.0346)), Transform3D(Basis.IDENTITY, Vector3(0.2174, 0.1268, 0.0)), steel],
-			[gun, Props._cyl(0.0125, 0.0040, -1.0, 24), Transform3D(along, HKM_INLET - Vector3(0.0020, 0.0, 0.0)), steel],
-			[gun, Props._cyl(0.0088, 0.0004, -1.0, 20), Transform3D(along, HKM_INLET), _metal(Color(0.02, 0.02, 0.025), 0.0, 0.95)]]:
-		var mi := MeshInstance3D.new()
-		mi.mesh = spec[1]
-		mi.mesh.material = spec[3]
-		mi.transform = spec[2]
-		(spec[0] as Node3D).add_child(mi)
+	var front: Node3D
+	for n in gun.get_children():
+		if String(n.name).ends_with("__front") or "front" in n.get_meta("replaces", []):
+			front = n
+	var part := String(front.get_meta("part", ""))
+	var specs := [
+		[tank, Props._cyl(0.014, 0.351, -1.0, 24), Transform3D(along, Vector3(0.3905, 0.094, 0.0)), base],
+		[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.24, 0.088, 0.0)), steel],
+		[tank, Props._cyl(0.024, 0.020, -1.0, 28), Transform3D(along, Vector3(0.56, 0.088, 0.0)), steel],
+		[front, Props._cyl(0.014, 0.141, -1.0, 24), Transform3D(along, Vector3(0.6445, 0.094, 0.0)), steel],
+		[gun, Props._box(Vector3(0.0100, 0.0168, 0.0346)), Transform3D(Basis.IDENTITY, Vector3(0.2174, 0.1268, 0.0)), base],
+		[gun, Props._cyl(0.0125, 0.0040, -1.0, 24), Transform3D(along, HKM_INLET - Vector3(0.0020, 0.0, 0.0)), steel],
+		[gun, Props._cyl(0.0088, 0.0016, -1.0, 20), Transform3D(along, HKM_INLET), dark]]
+	if part != "":
+		for mi: MeshInstance3D in front.find_children("*", "MeshInstance3D", true, false):
+			mi.mesh = GunModel.cut(mi.mesh, 1, front_cut.bind(part), true)[0]
+		specs.append_array([                                     # koniec rury palnika; fabryczna ma go w siatce przodu
+			[front, Props._cyl(0.0172, 0.0100, -1.0, 28), Transform3D(along, Vector3(0.5775, 0.094, 0.0)), brass],
+			[front, Props._cyl(0.0098, 0.0016, -1.0, 20), Transform3D(along, Vector3(0.5725, 0.094, 0.0)), dark]])
+	var shell := tank.find_children("*", "MeshInstance3D", true, false)
+	if tank is MeshInstance3D:
+		shell.append(tank)
+	for mi: MeshInstance3D in shell:
+		var cut := GunModel.cut(mi.mesh, 4, tank_cut.bind(big), true, {3: HKM_PAINT})
+		mi.mesh = cut[0]
+		for p in [1, 2, 3]:
+			if (cut[p] as Mesh).get_surface_count() > 0 and (p != 2 or part == ""):    # przody z rusznikarni mają całą osłonę
+				(tank if p == 3 else front if p == 2 else gun).add_child(GunModel.piece(mi, cut[p]))
+	if big:
+		# Butla hkm_tank kończy się z tyłu czarnym przekrojem, a u góry czarną wnęką po komorze: stalowe dno z obręczą i wkładka. Zegar jak
+		# fabryczny, tarczą w lewo.
+		var dome := SphereMesh.new()
+		dome.is_hemisphere = true
+		dome.radius = 0.0500
+		dome.height = 0.0150
+		dome.radial_segments = 40
+		dome.rings = 10
+		var side := Basis(Vector3.RIGHT, -PI * 0.5)
+		var body := _metal(Color(0.30, 0.27, 0.21), 0.75, 0.5)
+		specs.append_array([
+			[tank, Props._cyl(0.0525, 0.0080, -1.0, 40), Transform3D(along, Vector3(0.2115, 0.0797, 0.0)), base],
+			[tank, dome, Transform3D(Basis(Vector3.BACK, PI * 0.5), Vector3(0.2076, 0.0797, 0.0)), base],
+			[tank, Props._box(Vector3(0.0320, 0.0110, 0.0344)), Transform3D(Basis.IDENTITY, Vector3(0.2255, 0.1310, 0.0)), base],
+			[tank, Props._cyl(0.0175, 0.0290, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, 0.0)), body],
+			[tank, Props._cyl(0.0184, 0.0040, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, -0.0140)), steel],
+			[tank, Props._cyl(0.0184, 0.0040, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, 0.0140)), body],
+			[tank, Props._cyl(0.0158, 0.0016, -1.0, 32), Transform3D(side, Vector3(0.5615, 0.1262, -0.0160)), _metal(Color(0.72, 0.66, 0.50), 0.0, 0.7)],
+			[tank, Props._box(Vector3(0.0130, 0.0014, 0.0012)), Transform3D(Basis(Vector3.BACK, 0.7), Vector3(0.5580, 0.1233, -0.0170)), dark]])
+	for spec in specs:
+		_add_mesh(spec[0], spec[1], spec[2], spec[3])
+	_add_mesh(tank, Props._cyl(0.014, 0.052, 0.017, 24), Transform3D(Basis(Vector3.RIGHT, deg_to_rad(72.0)), Vector3(0.240, 0.072, 0.036)), brass).set_meta("knob", true)
 	# Wąż Ø28 mm w stalowym oplocie: 5 odcinków z pierścieniami, na końcach mosiężne nakrętki.
 	var braid := _metal(Color(0.46, 0.49, 0.52), 0.88, 0.30)
 	var ring := _metal(Color(0.14, 0.15, 0.17), 0.72, 0.44)
@@ -918,16 +993,13 @@ static func fit_hkm9(gun: Node3D, tank: Node3D) -> Node3D:
 	gun.add_child(hose)
 	return hose
 
-## Przenosi z siatek `from` do `to` trójkąty, dla których `takes` (środek trójkąta w układzie broni) daje prawdę.
-static func _move_part(from: Node3D, to: Node3D, takes: Callable) -> void:
-	var list := from.find_children("*", "MeshInstance3D", true, false)
-	if from is MeshInstance3D:
-		list.append(from)
-	for mi: MeshInstance3D in list:
-		var cut := GunModel.cut(mi.mesh, 2, func(c: Vector3) -> int: return 1 if takes.call(c) else 0, true)
-		mi.mesh = cut[0]
-		if (cut[1] as Mesh).get_surface_count() > 0:
-			to.add_child(GunModel.piece(mi, cut[1]))
+static func _add_mesh(to: Node3D, mesh: PrimitiveMesh, at: Transform3D, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mesh.material = mat
+	mi.transform = at
+	to.add_child(mi)
+	return mi
 
 static func _metal(col: Color, metallic: float, rough: float) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
