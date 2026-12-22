@@ -1933,10 +1933,11 @@ func _rest_blade() -> void:
 		_rest_fist = _fist_points(hand)
 	var best := Basis.IDENTITY
 	var rise := 0.0
-	var high := REST_BLADE_PITCH.x
-	var step := (REST_BLADE_PITCH.y - REST_BLADE_PITCH.x) / float(REST_BLADE_STEPS)
-	for i in REST_BLADE_STEPS + 6:                # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
-		var pitch := high + (step if i > 0 else 0.0)
+	var high := minf(_rest_pitch + REST_BLADE_STEP, REST_BLADE_PITCH.x)      # w ruchu tuż nad ułożeniem z poprzedniej klatki
+	var step := -REST_BLADE_STEP
+	var placed := false
+	while step < -0.003:                          # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
+		var pitch := high + (step if placed else 0.0)
 		var dir := Vector3(cos(pitch), sin(pitch), REST_BLADE_OUT * out).normalized()
 		var normal := (front - dir * dir.dot(front)).normalized()
 		var target := Basis(dir, normal.cross(dir), normal) * local
@@ -1950,12 +1951,18 @@ func _rest_blade() -> void:
 				continue
 			var q := at + target * pt * size
 			low = minf(low, q.y - (over.ground_y(q) if over != null else 0.0))
-		if i > 0 and (low + up < 0.01 or pitch < REST_BLADE_PITCH.y):
-			step *= 0.5
-			continue
+		if low + up < 0.01 or pitch < REST_BLADE_PITCH.y:
+			if placed:
+				step *= 0.5
+				continue
+			if high < REST_BLADE_PITCH.x:
+				high = REST_BLADE_PITCH.x             # dłoń opadła o więcej niż krok: od góry
+				continue
+		placed = true
 		high = pitch
 		best = target
 		rise = up
+	_rest_pitch = high
 	var side := String(_spec["grip"])
 	if rise * weight > 0.001:
 		var arm: int = _b[side + "Arm"]
@@ -2427,11 +2434,11 @@ const ROAR_PUFF_K := 1.4
 ## z zegara klipu, w klatce, w której widać uderzenie. Prześwit (px), poniżej którego zamach zmienia wariant (x — w całości, y — jeszcze wcale):
 ## CLEAVE_ROOM — zza barku (`cleave_low`) zamiast znad głowy, CLEAVE_TIGHT — przy żebrach (`cleave_tight`, pod kładką 2 kafle nad podłogą).
 const CHOP_T := 0.06
-## Broń zwłok (`_rest_blade`): część czasu upadku, w której kładzie się na gruncie, wychylenie osi od ciała i liczba prób pochylenia.
+## Broń zwłok (`_rest_blade`): część czasu upadku, w której kładzie się na gruncie, i wychylenie osi od ciała.
 const REST_BLADE := Vector2(0.45, 0.95)
 const REST_BLADE_OUT := 0.22
 const REST_BLADE_PITCH := Vector2(0.9, -1.3)      ## rad: od najwyższego do najniższego pochylenia osi
-const REST_BLADE_STEPS := 12
+const REST_BLADE_STEP := 0.18                     ## rad: krok szukania pochylenia
 const BLADE_FROM := 0.22                    ## m modelu od kości dłoni wzdłuż broni: dalej jest już samo ostrze (skóra dłoni sięga 0,216)
 const CLEAVE_ROOM := Vector2(50.0, 58.0)
 const CLEAVE_TIGHT := Vector2(42.0, 44.0)
@@ -2641,6 +2648,7 @@ var _blade_flip := 0.0                       ## strona (znak) trwającego przewr
 var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`]
+var _rest_pitch := INF                       ## rad: pochylenie broni zwłok w poprzedniej klatce; INF — szukanie od góry
 var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (`_fist_points`)
 var _rest_side := Vector2.ZERO               ## broń zwłok (`_rest_blade`): po której stronie ciała leży i którym płazem do kamery; zero — jeszcze nie
 var _blade_nat := Vector3.ZERO               ## ta sama szerokość, zanim `_face_blade` obróci płaz ku kamerze: dłoń na przedłużeniu przedramienia
@@ -4924,6 +4932,7 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		return
 	_capture_death_pose()
 	_rest_side = Vector2.ZERO
+	_rest_pitch = INF
 	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
 	_death_charge = kind == "wolek" and _sp == 2
