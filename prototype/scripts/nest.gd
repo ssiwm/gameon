@@ -173,7 +173,7 @@ func _destroy() -> void:
 ## BURST_AT nabrzmiewa i drży (enemy3d.gd, śmierć „nest”), potem pęka — dopiero wtedy bryzg, opary, kałuże kwasu i zielony błysk.
 ## Rozgrywka bez zwłoki: hałas, sygnał `destroyed` i strefa trafień idą od razu (_destroy).
 const BURST_AT := 0.28         ## s: = enemy3d.gd NEST_BURST_AT
-const ACID := Color(0.55, 1.0, 0.25)                                    # kolor kwasu w grze (Żyła, Pijawka — view3d.gd)
+const ACID := Color(0.42, 1.0, 0.12)                                    # = vein_fx.gd ACID: ten sam kwas, którym pluje Żyła
 
 func _destroy_fx() -> void:
 	Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -5.0, 0.5)        # mokre chrupnięcie: zaraz pęknie
@@ -189,17 +189,21 @@ func _burst_fx() -> void:
 	if _local_dist() < 240.0:
 		Feel.shake(3.5)
 	Vfx.gibs(get_parent(), c, Color(0.42, 0.14, 0.18), 7)
-	Vfx.burst_fx(c, {"color": ACID, "amount": 56, "life": 1.0, "explosiveness": 0.95, "dir": Vector2(0, -1), "spread": 80.0,
-		"vmin": 70.0, "vmax": 210.0, "gravity": Vector2(0, 480), "smin": 0.8, "smax": 1.8})       # krople po łuku na boki i w górę, opadają
-	Vfx.burst_fx(c, {"color": Color(0.85, 1.0, 0.6), "amount": 18, "life": 0.35, "explosiveness": 1.0, "spread": 180.0,
-		"vmin": 30.0, "vmax": 90.0, "gravity": Vector2.ZERO, "smin": 2.0, "smax": 3.5})          # rozbłysk w środku
+	# Kolor cząstek shader bierze za liniowy, a nakładające się jasne plamy dawały białą kulę zamiast kwasu: krople są drobne i nasycone,
+	# światło daje błysk, a bryłę wybuchu gęsty śluz i odłamki płyt (cieniowane, więc w ciemności nie świecą)
+	Vfx.burst_fx(c, {"color": Color(0.10, 0.46, 0.012), "amount": 64, "life": 1.0, "explosiveness": 0.95, "dir": Vector2(0, -1), "spread": 80.0,
+		"vmin": 70.0, "vmax": 230.0, "gravity": Vector2(0, 480), "smin": 0.25, "smax": 0.85, "box": Vector2(5, 6)})       # krople po łuku, opadają
+	Vfx.burst_fx(c, {"color": Color(0.030, 0.060, 0.008, 0.95), "amount": 22, "life": 0.8, "explosiveness": 0.95, "dir": Vector2(0, -1), "spread": 95.0,
+		"vmin": 40.0, "vmax": 150.0, "gravity": Vector2(0, 420), "smin": 1.0, "smax": 2.4, "shaded": true, "box": Vector2(6, 8)})     # śluz
+	Vfx.burst_fx(c, {"mesh": "chip", "shaded": true, "color": Color(0.12, 0.085, 0.06), "amount": 18, "life": 1.1, "explosiveness": 1.0,
+		"dir": Vector2(0, -1), "spread": 75.0, "vmin": 60.0, "vmax": 190.0, "gravity": Vector2(0, 460), "smin": 1.4, "smax": 3.4, "box": Vector2(6, 8)})     # płyty
 	Vfx.burst_fx(global_position + Vector2(0, -6), {"color": Color(0.5, 0.75, 0.35, 0.35), "amount": 16, "life": 1.6, "explosiveness": 0.1,
 		"dir": Vector2(0, -1), "spread": 25.0, "vmin": 8.0, "vmax": 22.0, "gravity": Vector2(0, -20), "smin": 2.5, "smax": 4.5,
 		"fade": true, "shaded": true, "box": Vector2(8, 2)})                                    # opary z kikuta
 	Vfx.acid_pool(get_parent(), global_position, 16.0)
 	for i in 3:
 		Vfx.acid_pool(get_parent(), global_position + Vector2(randf_range(-34.0, 34.0), 0.0), randf_range(4.0, 7.0))     # rozbryźnięte krople
-	var flash := Lights.make_light(Lights.radial(), 5.0, ACID, 1.8, false)
+	var flash := Lights.make_light(Lights.radial(), 5.0, ACID, 0.7, false)
 	get_parent().add_child(flash)
 	flash.global_position = c
 	var tw := flash.create_tween()
@@ -249,7 +253,7 @@ func _process(delta: float) -> void:
 		_charred = minf(1.0, _charred + delta / CHAR_TIME)
 	if visible:
 		queue_redraw()
-		_glow.energy = 0.5 + 0.3 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 2.2 + position.x * 0.01))
+		_glow.energy = 0.5 + 0.3 * (0.5 + 0.5 * sin(Time.get_ticks_msec() / 1000.0 * 2.2 + position.x * 0.01))      # = enemy3d.gd NEST_RATE
 
 func _draw() -> void:
 	if not _spr.is_empty():

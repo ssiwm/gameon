@@ -1986,7 +1986,17 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 			break
 	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
 
-var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z i gniazdo przed Żyłą: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+const NEST_FRONT_Z := 1.25                 ## m: gniazdo w hali stoi 16 px od śpiącej Żyły, więc przy ENEMY_Z całe siedziało w jej ciele i nie było widać celu misji
+const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jeszcze jej ciało
+
+## Głębokość gniazda, liczona raz: Żyła przenosi się dopiero po zniszczeniu wszystkich, a kikut nie może przeskoczyć. Tylko widok.
+func _nest_z(src: Node2D) -> float:
+	for b in get_tree().get_nodes_in_group("boss"):
+		var d: Vector2 = (b as Node2D).global_position - src.global_position
+		if absf(d.x) < NEST_BOSS_PX and absf(d.y) < 24.0:
+			return NEST_FRONT_Z
+	return ENEMY_Z
 
 ## Grunt pod wilkiem biegnącym w stronę `run` (enemy3d.gd `Ground`): lita bryła na całą głębokość, wąsko (pomost, skrzynia, krawędź) albo peron
 ## przy torowisku, którego przednia część jest obniżona.
@@ -2209,6 +2219,11 @@ func _sync_enemies(delta: float) -> void:
 			var run := signf(pos.x - e.position.x)
 			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
 			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
+				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+		elif String(info["kind"]) == "nest":
+			if not st.has("cz"):
+				st["cz"] = _nest_z(src)
+			if float(st["cz"]) > ENEMY_Z:
 				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
@@ -7991,7 +8006,7 @@ func _sync_burning() -> void:
 			var fade := clampf(float(src.get("life")) / 0.8, 0.0, 1.0)
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
-			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35)
+			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + _lane_lift(src.global_position))
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -9064,11 +9079,11 @@ func _sync_nests() -> void:
 			continue
 		var p := CPUParticles3D.new()
 		p.name = "NestEmbers"
-		p.amount = 20
+		p.amount = 24
 		p.lifetime = 1.8
 		p.local_coords = false
 		var q := QuadMesh.new()
-		q.size = Vector2(0.11, 0.11)
+		q.size = Vector2(0.09, 0.09)
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -9086,12 +9101,12 @@ func _sync_nests() -> void:
 		p.initial_velocity_min = 6.0 * PX
 		p.initial_velocity_max = 16.0 * PX
 		p.gravity = Vector3(0.0, 4.0 * PX, 0.0)
-		p.scale_amount_min = 0.6
+		p.scale_amount_min = 0.4
 		p.scale_amount_max = 1.5
-		var gr := Gradient.new()
-		gr.set_color(0, Color(1.0, 0.6, 0.22, 0.0))
-		gr.add_point(0.15, Color(1.0, 0.55, 0.2, 0.9))
-		gr.set_color(gr.get_point_count() - 1, Color(0.9, 0.25, 0.08, 0.0))
+		var gr := Gradient.new()                              # kolor porów i oczu Żyły (enemy3d.gd `nest`)
+		gr.set_color(0, Color(1.0, 0.36, 0.06, 0.0))
+		gr.add_point(0.15, Color(1.0, 0.34, 0.06, 0.9))
+		gr.set_color(gr.get_point_count() - 1, Color(0.9, 0.12, 0.02, 0.0))
 		p.color_ramp = gr
 		p.layers = LAYER_WORLD
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -9106,7 +9121,7 @@ func _sync_nests() -> void:
 			_nestfx.erase(id)
 			continue
 		p.emitting = (src as Node2D).is_visible_in_tree() and (src.get("alive") == null or src.get("alive") == true)
-		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3)
+		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3 + _lane_lift((src as Node2D).global_position))
 
 ## Krzyki wrogów w 3D (do 1.7.566 płaskie tarcze i pierścienie w płaszczyźnie gry — wyglądały jak 2D):
 ## • fala alarmu (`enemy.gd: _ring`, gdy stwór krzyczy: Podsłuchacz, wybuch fali Kapłana) — kula jak krzyk gracza, w czerwieni;
@@ -12491,6 +12506,8 @@ func _sync_lights() -> void:
 		var lz := PICKUP_GLOW_Z if pick else 1.0
 		if li.get_parent() != null and (li.get_parent() as Node).is_in_group("handcar"):
 			gp.y += Level3D.TRENCH_D / PX                      # latarnia drezyny zjeżdża z nią do koryta toru (jak model)
+		elif li.get_parent() != null and (li.get_parent() as Node).is_in_group("nests"):
+			lz += _lane_lift(gp)                               # poświata gniazda w hali: przed Żyłą, jak jego model
 		var lrange := clampf(rng_px * PX, PICKUP_GLOW_RANGE.x, PICKUP_GLOW_RANGE.y) if pick else clampf(rng_px * PX, 3.0, 24.0)
 		l3.light_color = li.color
 		if l3a != null and is_instance_valid(l3a) and not (l3 is SpotLight3D):
