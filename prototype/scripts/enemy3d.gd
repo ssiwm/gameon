@@ -727,7 +727,9 @@ void vertex() {
 ## Model odbity w lewo (`scale.x = -1`, tylko `deform`): jego widoczne ściany mają FRONT_FACING = false, więc zwykły warunek odwracał normalne
 ## i Pijawka zwrócona w lewo odbijała ok. 5 razy mniej światła (raport Pijawka-AAA L2).
 const MIRROR_FACING := "if (FRONT_FACING == (determinant(mat3(MODEL_MATRIX)) < 0.0)) {"
-const LEECH_FURY_RIM := 0.45               ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
+const LEECH_FURY_RIM := 0.7                ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
+const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## wykładnik obwódki `flare`; Pijawka ma węższą, bo jej fałdy zapalały cały grzbiet
+const LEECH_FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 6.0)"
 const DEFORM := {
 	"cma": """
 uniform float wing = 0.0;               // kąt machnięcia (°): skrzydła po obu stronach wychylają się w przeciwne strony wokół pionu
@@ -3007,7 +3009,7 @@ func _prepare_materials(veiled: bool) -> void:
 	var deform_code := String(DEFORM.get(String(_spec.get("deform", "")), ""))
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "leech":
-		code = code.replace("if (!FRONT_FACING) {", MIRROR_FACING)
+		code = code.replace("if (!FRONT_FACING) {", MIRROR_FACING).replace(FLARE_EDGE, LEECH_FLARE_EDGE)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))

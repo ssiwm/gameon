@@ -71,17 +71,19 @@ const GRAB_FRAC := 0.06                   ## ułamek maks. HP, który drużyna m
 const GRAB_MELEE_MULT := 2.0              ## cios chwyconego (maczeta) liczy się do uwolnienia podwójnie
 const SPRITE_DROP := 6.0                  ## o tyle w dół przesuwamy klatkę — linia wody arkusza leży 6 px nad dołem klatki
 const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.945 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
-const REACT_EVERY := 0.18                 ## s: najkrótszy odstęp reakcji 3D na trafienia (seria z karabinu nie zeruje szarpnięcia co kulę)
-const SHIFT_STEP := 5.0                   ## klient: przeskok x większy niż tyle px w kroku fizyki to cofnięcie po uwolnieniu, nie płynięcie (furia: 4,1 px)
+const REACT_EVERY := 0.34                 ## s: najkrótszy odstęp reakcji 3D na trafienia — dłuższy niż klip „hit” (0,32 s): seria z karabinu nie zaczyna go od nowa w połowie wychylenia
+const RETREAT_T := 1.0                    ## klient, s od początku nurkowania: skok pozycji to cofnięcie po uwolnieniu, a ciało dojeżdża płynnie (`_shift`); na złym łączu stan przychodzi długo po zdarzeniu
+const SHIFT_STEP := 5.0                   ## … o ile w kroku fizyki jest większy niż tyle px (samo płynięcie w furii: 4,1 px)
+const SWIM_TURN := 3.0                    ## px drogi pod wodą, po których cień obraca się w jej stronę (droga, nie krok klatki: działa tak samo przy 30 i 144 FPS)
 const SURGE_STATES := ["idle", "warn", "on", "fall"]      ## kolejność w `_sync` (dołączający w trakcie fali)
 const PHASE_TINT := [Color(1.0, 1.0, 1.0), Color(1.0, 0.72, 0.66), Color(1.0, 0.48, 0.42)]      ## skóra coraz bardziej zakrwawiona (do czasu ran, raport Pijawka-AAA etap 4)
 const LIGHT_UP := 0.55                    ## energia światła przy wynurzonej Pijawce; po śmierci gaśnie razem z ciałem
 const DEATH_HIDE := 1.4                   ## HD: tyle s po śmierci sprite jeszcze gra animację „death" (opada i tonie), potem znika
 const SPIT_RELEASE := 0.25                ## klatka 3 animacji „spit" (12 fps) — wtedy kwas wylatuje z paszczy, także bez okna (testy liczą tę samą walkę co gra)
 const SPIT_FROM := Vector2(24.0, -40.0)   ## skąd leci kwas względem Pijawki zwróconej w prawo
-const ONESHOT := ["strike", "spit", "hurt", "dive"]      ## animacje jednorazowe (po nich wraca stan ciągły: idle / grab / peek)
+const ONESHOT := ["strike", "spit", "dive"]              ## animacje jednorazowe (po nich wraca stan ciągły: idle / grab / peek)
 ## Klasyczny arkusz ma tylko rise / idle / grab / dead — brakujące animacje HD zastępują: "" = nie pokazuj sprite'a
-const FALLBACK := {"strike": "rise", "spit": "idle", "hurt": "idle", "death": "dead", "peek": "", "dive": ""}
+const FALLBACK := {"strike": "rise", "spit": "idle", "death": "dead", "peek": "", "dive": ""}
 const GRAB_CD := [3.0, 2.2, 1.2]          ## przerwa po chwycie (puszczonym albo dokończonym)
 
 ## Pola, których oczekują wspólne systemy wrogów (boty, haki, testy) — Pijawka udaje „wroga": zapowiedź, żywy, aktywny.
@@ -136,7 +138,10 @@ var _react_cd := 0.0
 var _gone := false                         ## klient dołączył, gdy Pijawka już nie żyła: bez ciała i bez animacji śmierci
 var _wind_t := 0.0                         ## czas trwającej zapowiedzi (rysowanie cienia)
 var _swim_dir := 1.0                       ## kierunek płynięcia dla cienia pod wodą: −1 w lewo, 1 w prawo
-var _swim_x := 0.0
+var _swim_x := 0.0                          ## x, od którego liczy się droga do obrotu cienia (`SWIM_TURN`)
+var _retreat_t := 0.0                      ## klient: s do końca okna cofnięcia (`RETREAT_T`)
+var _dived := false                        ## nurkowanie po tym wynurzeniu już się zaczęło (`_begin_dive`)
+var _sg_off := 0.0                         ## klient: s, od których stan fali z `_sync` różni się od lokalnego (`_sync_tide`)
 var _fall_from := 1.0                      ## poziom wody, od którego opada fala (przerwana śmiercią nie podskakuje najpierw do pełnej)
 var _x_srv := 0.0
 var _have_srv := false
@@ -148,12 +153,11 @@ var _rect := RectangleShape2D.new()
 var _ripple_t := 0.0
 var _spr: Array = []                       ## [ciało, glow] z arkusza leech; puste = rysunek zastępczy (_draw_body)
 var _face_left := false
-var _anim := ""                            ## ostatnio zażądana animacja jednorazowa (zdarzenia: strike / spit / hurt / dive / death) i jej czas
+var _anim := ""                            ## ostatnio zażądana animacja jednorazowa (zdarzenia: strike / spit / dive / death) i jej czas
 var _anim_t := 0.0
 var _anim_start := 0                       ## od której klatki ją zacząć (skracanie rozbiegu, żeby trafienie wypadło na klatce uderzenia)
 var _anim_dirty := false
 var _applied := ""                         ## co faktycznie gra sprite
-var _hurt_cd := 0.0
 var _hide_t := -1.0                        ## > 0: po śmierci sprite jeszcze chwilę gra „death"
 var _shift := 0.0                          ## px: kompensacja skoku pozycji po puszczeniu ofiary — sprite dopływa zamiast się teleportować
 
@@ -184,10 +188,11 @@ func _ready() -> void:
 				l.visible = false
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `hidden`: całe ciało pod wodą, model 3D się nie rysuje (widok nie patrzy na
-## `Body.visible`, więc do 1.7.945 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: czerwona obwódka.
+## `Body.visible`, więc do 1.7.945 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
+## `skin`: kolor skóry fazy — osobno od `Body.modulate`, bo tamten widok zastępuje bielą przy błysku trafienia, w zapowiedzi i po śmierci.
 func view_info() -> Dictionary:
 	return {"kind": "leech", "alive": state != State.DEAD, "winding": mode == Mode.WIND, "sp": 0, "flash": _flash > 0.0,
-		"hit_seq": _hit_seq, "hidden": not above_water(), "fury": state == State.AWAKE and _fury()}
+		"hit_seq": _hit_seq, "hidden": not above_water(), "fury": state == State.AWAKE and _fury(), "skin": PHASE_TINT[clampi(phase - 1, 0, 2)]}
 
 ## Czy widać jakąkolwiek część ciała nad taflą: zapowiedź (czubek pyska), wynurzenie, chwyt, nurkowanie i śmierć.
 func above_water() -> bool:
@@ -293,6 +298,7 @@ func reset_enemy() -> void:
 	_hide_t = -1.0
 	_anim = ""
 	_applied = ""
+	_dived = false
 	_shift = 0.0
 	_shape.set_deferred("disabled", false)
 	if NoiseMgr.is_server():
@@ -653,6 +659,7 @@ func _spit() -> void:
 	_spat = true
 	mode = Mode.UP
 	_t_mode = SPIT_UP
+	_face_left = _spit_aim.x < global_position.x               # pluje w stronę znacznika; zwrot nie może zależeć od rysowania (bez okna kwas startował z karku)
 	_set_hitbox(true)
 	NoiseMgr.add_noise(N_AMBUSH * 0.6, global_position, "boss")
 	_event.rpc("spit")
@@ -789,7 +796,11 @@ func _send_state(now: bool) -> void:
 		return
 	_net_t = 0.066
 	_sync.rpc(state, hp, max_hp, mode, revealed, phase, global_position.x, grab_victim_id, grab_progress, grab_time_left, second_x, spit_mark, LagComp.snap_t(),
-		SURGE_STATES.find(surge_state), _surge_t, -1 if _face_left else 1)
+		SURGE_STATES.find(surge_state), _surge_sync_t(), -1 if _face_left else 1)
+
+## Zegar fali dla dołączającego: w opadaniu liczony z poziomu wody, bo przerwana zapowiedź opada z niska, a nie z pełnej fali.
+func _surge_sync_t() -> float:
+	return SURGE_FALL * (1.0 - surge_level()) if surge_state == "fall" else _surge_t
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv: int, gp: float, gt: float, sx: float, sm: Vector2, t := -1.0,
@@ -801,9 +812,7 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 			_gone = true
 			visible = false
 			_shape.set_deferred("disabled", true)
-		if sg > 0:
-			surge_state = String(SURGE_STATES[clampi(sg, 0, 3)])
-			_surge_t = sgt
+	_sync_tide(sg, sgt)
 	second_x = sx
 	spit_mark = sm
 	grab_victim_id = gv
@@ -811,6 +820,10 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 	grab_time_left = gt
 	if h < hp - 0.01 and (m == Mode.UP or m == Mode.GRAB):
 		_on_hit_flash()
+	if m != Mode.SUB:
+		_dived = _dived and m == mode                  # nowe wynurzenie: następne nurkowanie znów wolno pokazać
+	elif s == State.AWAKE and (mode == Mode.UP or mode == Mode.GRAB):
+		_begin_dive()                                  # stan wyprzedził zdarzenie „dive”: model nurkuje już teraz, zamiast zniknąć i wrócić
 	state = s
 	hp = h
 	max_hp = mh
@@ -827,12 +840,31 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 		_gone = false
 		_shape.set_deferred("disabled", false)
 
+## Fala u klienta idzie za zdarzeniami `surge_*`. Stan z `_sync` bierze dołączający (zdarzeń sprzed wejścia nie będzie), a później tylko wtedy,
+## gdy różni się od lokalnego dłużej niż 1 s: pierwszy stan mógł być starszy niż zdarzenie, które przyszło tuż przed nim.
+func _sync_tide(sg: int, sgt: float) -> void:
+	var srv := String(SURGE_STATES[clampi(sg, 0, 3)])
+	if srv == surge_state:
+		_sg_off = 0.0
+		return
+	if _have_srv:
+		var now := Time.get_ticks_msec() / 1000.0
+		if _sg_off <= 0.0:
+			_sg_off = now
+		if now - _sg_off < 1.0:
+			return
+	_sg_off = 0.0
+	surge_state = srv
+	_surge_t = sgt
+	_fall_from = 1.0
+
 func _client_tick(delta: float) -> void:
 	_surge_t += delta
+	_retreat_t = maxf(0.0, _retreat_t - delta)
 	if _have_srv:
 		var x0 := global_position.x
 		global_position.x = _snaps.pos(Vector2(_x_srv, 0.0)).x      # droga z bufora stanów (net_snaps.gd); przyciąganie 14/s szło zrywami
-		if _anim == "dive" and absf(global_position.x - x0) > SHIFT_STEP:
+		if _retreat_t > 0.0 and absf(global_position.x - x0) > SHIFT_STEP:
 			_shift += x0 - global_position.x                         # cofnięcie po uwolnieniu: ciało dojeżdża płynnie, jak u serwera
 
 @rpc("authority", "call_local", "reliable")
@@ -842,9 +874,11 @@ func _event(kind: String) -> void:
 		"awaken":
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -4.0, 0.8)     # muzyka: scena bossa z uderzeniem (E4)
 		"windup":
+			_dived = false
 			_set_anim("peek")
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 0.0, 0.55)
 		"surface":
+			_dived = false
 			_set_anim("strike", 1)                                       # wyrzut od klatki 1: uderzenie (klatka 2) pada ~55 ms po zadaniu obrażeń
 			Vfx.splash(get_parent(), pos, 1.6)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 3.0, 0.5)
@@ -856,17 +890,17 @@ func _event(kind: String) -> void:
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 2.0, 0.45)
 			_shake_near(4.0)
 		"released":
-			_set_anim("dive")
+			_begin_dive()
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -6.0, 1.15)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 0.0, 0.8)
 		"dragged":
-			_set_anim("dive")
+			_begin_dive()
 			Vfx.splash(get_parent(), pos, 2.0)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 4.0, 0.4)
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, 0.0, 0.85)
 			_shake_near(5.0)
 		"dive":
-			_set_anim("dive")
+			_begin_dive()
 			Vfx.splash(get_parent(), pos, 0.9)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, -2.0, 0.7)
 		"phase2":
@@ -877,6 +911,7 @@ func _event(kind: String) -> void:
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 3000
 			_shake_near(6.0)
 		"spit":
+			_dived = false
 			_set_anim("spit")
 			Vfx.splash(get_parent(), pos, 1.0)
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -3.0, 1.2)
@@ -921,6 +956,7 @@ func _event(kind: String) -> void:
 			_set_anim("death")
 			if _spr.is_empty():
 				visible = false
+				_light.energy = 0.0
 			else:
 				_hide_t = DEATH_HIDE                                         # sprite jeszcze gra animację śmierci (drgawki, upadek, zanurzenie)
 			_shape.set_deferred("disabled", true)
@@ -942,11 +978,12 @@ func _process(delta: float) -> void:
 	_wind_t = _wind_t + delta if mode == Mode.WIND else 0.0
 	_animate_sprite(delta)
 	var swum := global_position.x - _swim_x
-	_swim_x = global_position.x
 	if mode != Mode.SUB:
 		_swim_dir = -1.0 if _face_left else 1.0
-	elif absf(swum) > 0.2 and absf(swum) < SHIFT_STEP:
+		_swim_x = global_position.x
+	elif absf(swum) >= SWIM_TURN:
 		_swim_dir = signf(swum)
+		_swim_x = global_position.x
 	queue_redraw()
 
 ## Stan efektów na wodzie dla widoku 3D (view3d.gd: _sync_leech_fx): [siła kręgów, tempo kręgów, widoczność cienia 0..1, zapowiedź wynurzenia].
@@ -962,8 +999,8 @@ func fx_state() -> Array:
 			return [1.0, 1.7, maxf(_show, 0.5 * smoothstep(0.0, WIND_SHADE_IN, _wind_t)), true]
 	return [0.45, 1.0, 0.0, false]
 
-## Animacje z arkusza (HD: peek / strike / idle / grab / spit / hurt / dive / death; klasyczny: rise / idle / grab / dead) — patrz FALLBACK.
-## Stan ciągły wynika z trybu (WIND → peek, UP → idle, GRAB → grab), jednorazowe (strike, spit, hurt, dive, death) wyzwalają zdarzenia _event.
+## Animacje z arkusza (HD: peek / strike / idle / grab / spit / dive / death; klasyczny: rise / idle / grab / dead) — patrz FALLBACK.
+## Stan ciągły wynika z trybu (WIND → peek, UP → idle, GRAB → grab), jednorazowe (strike, spit, dive, death) wyzwalają zdarzenia _event.
 func _has_anim(a: String) -> bool:
 	if _spr.is_empty():
 		return false
@@ -988,27 +1025,32 @@ func _set_anim(a: String, start := 0) -> void:
 	_anim_start = start
 	_anim_dirty = true
 
+## Nurkowanie zaczyna się raz na wynurzenie: u klienta od zdarzenia albo od `_sync`, co dojdzie pierwsze.
+func _begin_dive() -> void:
+	if _dived:
+		return
+	_dived = true
+	_retreat_t = RETREAT_T
+	_set_anim("dive")
+
 ## Czy gra jednorazowa animacja (jeszcze się nie skończyła).
 func _oneshot_on() -> bool:
 	if not ONESHOT.has(_anim) or _res(_anim) == "":
 		return false
 	return _anim_t < _anim_len(_res(_anim)) - float(_anim_start) / maxf(0.1, (_spr[0] as AnimatedSprite2D).sprite_frames.get_animation_speed(_res(_anim)))
 
-## Trafienie wynurzonej Pijawki: biały błysk, a gdy stoi spokojnie — krótka reakcja „hurt" (ściśnięcie), nie częściej niż co 0,7 s.
+## Trafienie wynurzonej Pijawki: błysk i szarpnięcie w widoku 3D (`hit_seq` → klip „hit”), jednakowe stojąc, w ugryzieniu i w chwycie.
+## Animacji arkusza „hurt” już nie używa: działała tylko stojąc, a jej początek był skokiem pozy modelu w jednej klatce.
 func _on_hit_flash() -> void:
 	_flash = 0.08
 	if _react_cd <= 0.0:
 		_react_cd = REACT_EVERY
 		_hit_seq += 1
-	if _hurt_cd <= 0.0 and mode == Mode.UP and state == State.AWAKE and _has_anim("hurt") and not _oneshot_on():
-		_hurt_cd = 0.7
-		_set_anim("hurt")
 
 func _animate_sprite(delta: float) -> void:
 	if _spr.is_empty():
 		return
 	_anim_t += delta
-	_hurt_cd = maxf(0.0, _hurt_cd - delta)
 	_shift = move_toward(_shift, 0.0, 160.0 * delta)
 	var body: AnimatedSprite2D = _spr[0]
 	var glow: AnimatedSprite2D = _spr[1]
@@ -1031,7 +1073,7 @@ func _animate_sprite(delta: float) -> void:
 	if want == "":
 		_applied = ""
 		return
-	var locked := state == State.DEAD or (one and _anim != "hurt")           # w skoku / pluciu / nurkowaniu nie obracamy się za graczem
+	var locked := state == State.DEAD or one                                 # w skoku / pluciu / nurkowaniu nie obracamy się za graczem
 	if not locked and NoiseMgr.is_server():
 		var face := _face_target()
 		if absf(face - global_position.x) > 6.0:
@@ -1047,8 +1089,8 @@ func _animate_sprite(delta: float) -> void:
 	for l in _spr:
 		if l != null:
 			l.position = Vector2(_shift, SPRITE_DROP)
-	# PHASE_TINT bez składowych ponad 1: widok 3D zamienia nadwyżkę na świecenie (w fazie 3 całe ciało świeciło na czerwono); furię pokazuje `view_info`
-	body.modulate = Color(2.4, 2.2, 2.2) if _flash > 0.0 else (PHASE_TINT[clampi(phase - 1, 0, 2)] as Color)
+	# kolor fazy i furię podaje widokowi `view_info`; tu bez składowych ponad 1, bo widok 3D zamienia nadwyżkę na świecenie (w fazie 3 całe ciało świeciło na czerwono)
+	body.modulate = Color(2.4, 2.2, 2.2) if _flash > 0.0 else Color.WHITE
 	if glow != null:
 		glow.modulate = Color(1.0, 0.85, 0.7).lerp(Color(1.4, 0.7, 0.6), 0.5 * float(phase - 1))
 

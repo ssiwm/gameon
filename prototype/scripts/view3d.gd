@@ -2228,6 +2228,8 @@ func _sync_enemies(delta: float) -> void:
 		# klip trafienia i krew, poza zapowiedzi / wstanie z siadu i rozżarzone oczy — model nie zmienia koloru
 		if flash or winding:
 			md = Color(1.0, 1.0, 1.0, md.a)
+		if info.has("skin"):                                              # Pijawka: zakrwawienie skóry od fazy zostaje przy trafieniu, w zapowiedzi i po śmierci
+			md = Color(info["skin"] as Color, md.a)
 		# prędkość pionowa z przesunięcia (u klientów węzeł wroga ma tylko pozycję): skok / spadanie → poza lotu w modelu 3D
 		var ypx := body.global_position.y if body != null else src.global_position.y
 		var vy_now := 0.0

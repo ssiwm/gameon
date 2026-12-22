@@ -2,7 +2,7 @@
 # Testy sesji sieciowej (headless, ~1 min). Kod wyjścia ≠ 0 przy błędzie.
 #   tools/test_net_session.sh        # z katalogu prototype/
 # 16. Pijawka (tools/test_leech_net.gd, raport Pijawka-AAA etap 1): zwrot z serwera, chwyt klienta z reakcją na trafienie, cofnięcie bez skoku,
-#     fala u dołączającego i jej koniec po porażce i śmierci, dołączający po śmierci bez ciała, kręgów i strefy trafień.
+#     fala u dołączającego i jej koniec po porażce i śmierci (także w ostrzeżeniu), dołączający po śmierci bez ciała, kręgów i strefy trafień.
 # 1. Inna wersja: klient z --fakebuild nie wchodzi do gry (host nie tworzy mu postaci), lobby klienta podaje powód.
 # 2. Utrata hosta: klient przeładowuje scenę (jak leave_session), wraca do lobby z komunikatem i nie dołącza ponownie z --join.
 # 4. Bez AI towarzysza (NOBOT_PLAN.md): host z --nobot, klient dostaje ustawienie hosta, przy dwóch ludziach nie ma bota.
@@ -149,17 +149,20 @@ grep -a -q "\[VEIN-NET\] client moves=.*2,3,4.* shift=\([1-9][0-9][0-9]\) sinkvi
 grep -a -q "\[VEIN-NET\] client gate=true blocks=true boss=1 in=true" "$LOG/vnet_b.log" && ok "dołączający przy zamkniętej bramie: brama, kolizja, stan Żyły, wciągnięty do hali" || fail "klient B: $(grep -a "\[VEIN-NET\]" "$LOG/vnet_b.log")"
 
 echo "== Pijawka =="
-# Kroki prowadzi host (numer w `max_hp`): klient A obecny od początku, B wchodzi w czasie fali („host tide”), C po śmierci bossa („host dead”).
-godot --headless --path . -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --port=8994 --autoquit=260 >"$LOG/leech_host.log" 2>&1 &
+# Kroki prowadzi host (numer w `max_hp`): klient A obecny od początku, B wchodzi w czasie fali, C po śmierci bossa. Host woła B i C plikiem
+# (`--leechsig`), bo jego log jest buforowany i grep widziałby wołanie dopiero po fakcie.
+rm -f "$LOG/leech_sig_tide" "$LOG/leech_sig_dead"
+leech_called() { for _ in $(seq 800); do [ -e "$LOG/leech_sig_$1" ] && return; kill -0 "$HOST" 2>/dev/null || return; sleep 0.25; done; }
+godot --headless --path . -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --port=8994 --leechsig="$LOG/leech_sig" --autoquit=420 >"$LOG/leech_host.log" 2>&1 &
 HOST=$!
 sleep 3
-godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=stay --autoquit=250 >"$LOG/leech_a.log" 2>&1 &
+godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=stay --autoquit=400 >"$LOG/leech_a.log" 2>&1 &
 CA=$!
-for _ in $(seq 280); do grep -a -q "\[LEECH-NET\] host tide" "$LOG/leech_host.log" && break; sleep 0.25; done
-godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=tide --autoquit=140 >"$LOG/leech_b.log" 2>&1 &
+leech_called tide
+godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=tide --autoquit=300 >"$LOG/leech_b.log" 2>&1 &
 CB=$!
-for _ in $(seq 280); do grep -a -q "\[LEECH-NET\] host dead" "$LOG/leech_host.log" && break; sleep 0.25; done
-godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=dead --autoquit=60 >"$LOG/leech_c.log" 2>&1
+leech_called dead
+godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=dead --autoquit=120 >"$LOG/leech_c.log" 2>&1
 wait $CA; wait $CB; wait $HOST
 for r in host:leech_host:"serwer: kroki walki, chwyt, fala i śmierć" stay:leech_a:"klient: zwrot, chwyt, cofnięcie, koniec fali po porażce i śmierci" \
 	tide:leech_b:"dołączający w czasie fali widzi wysoką wodę, a po porażce jej nie ma" dead:leech_c:"dołączający po śmierci: bez ciała, kręgów i strefy trafień"; do

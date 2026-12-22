@@ -1,18 +1,22 @@
 extends SceneTree
 ## Pijawka w sieci (raport Pijawka-AAA etap 1, część „Pijawka” w test_net_session.sh). Host, klient obecny od początku i dwóch dołączających:
 ##  - zwrot bossa u klienta jest taki jak na serwerze, także gdy najbliższy gracz stoi po drugiej stronie;
-##  - chwyt klienta: przypięty, boss zwrócony do niego, trafienie w chwycie daje reakcję (`hit_seq`), cofnięcie po uwolnieniu bez skoku obrazu;
-##  - fala: dołączający widzi wysoką wodę, porażka i śmierć w czasie fali kończą ją u klientów razem z paskiem HUD;
+##  - chwyt klienta stojącego po prawej: przypięty po lewej, boss od razu zwrócony do niego, trafienie w chwycie daje reakcję (`hit_seq`),
+##    cofnięcie po uwolnieniu bez skoku obrazu;
+##  - fala: dołączający widzi wysoką wodę; porażka, śmierć w ostrzeżeniu i śmierć w czasie fali kończą ją u klientów razem z paskiem HUD;
 ##  - dołączający po śmierci nie widzi ciała ani kręgów i nie ma strefy trafień.
-## Numer kroku idzie w `max_hp` (STEP0 + krok), bo `_sync` i tak go rozsyła.
-##   godot --headless --path prototype -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --port=N --autoquit=120
-##   godot --headless --path prototype -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=N --leechrole=stay|tide|dead --autoquit=100
+## Numer kroku idzie w `max_hp` (STEP0 + krok), bo `_sync` i tak go rozsyła. Klient potwierdza sprawdzony krok kryptonimem „ackN” (`callsign`,
+## replikowany), a host czeka na potwierdzenie zamiast na zegar: wolny komputer wydłuża próbę, a nie zmienia wyniku. Kiedy uruchomić kolejnego
+## klienta, host mówi skryptowi pustym plikiem PREFIKS_tide i PREFIKS_dead (`--leechsig=PREFIKS`): log procesu jest buforowany.
+##   godot --headless --path prototype -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --port=N --leechsig=PREFIKS --autoquit=420
+##   godot --headless --path prototype -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=N --leechrole=stay|tide|dead --autoquit=400
 const STEP0 := 2000
 const MID := 1112.0
 const DECK := 27.0 * 16.0 - 1.0          ## wysoka kładka: poza zasięgiem zasadzki i fali
 
 var _failed := false
 var _role := "host"
+var _sig := ""
 var _b: Node2D
 var _me: Node2D
 var _hud: Node
@@ -22,6 +26,8 @@ func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--leechrole="):
 			_role = a.substr("--leechrole=".length())
+		elif a.begins_with("--leechsig="):
+			_sig = a.substr("--leechsig=".length())
 	_run.call_deferred()
 
 func _check(ok: bool, label: String) -> void:
@@ -36,11 +42,24 @@ func _until(condition: Callable, sec := 40.0) -> bool:
 		await process_frame
 	return true
 
+## Znak dla skryptu: uruchom następnego klienta.
+func _call_next(who: String) -> void:
+	print("[LEECH-NET] host %s" % who)
+	if _sig != "":
+		FileAccess.open(_sig + "_" + who, FileAccess.WRITE).close()
+
 func _wait(sec: float) -> void:
 	await create_timer(sec).timeout
 
 func _step() -> int:
 	return roundi(float(_b.max_hp)) - STEP0
+
+## Host: czy gracz `who` potwierdził krok `n` (albo dalszy).
+func _acked(who: Node, n: int) -> bool:
+	return is_instance_valid(who) and String(who.callsign).begins_with("ack") and int(String(who.callsign).substr(3)) >= n
+
+func _ack(n: int) -> void:
+	_me.callsign = "ack%d" % n
 
 func _run() -> void:
 	change_scene_to_file("res://scenes/main.tscn")
@@ -93,6 +112,10 @@ func _host() -> void:
 	_b._cd = 999.0
 	_b._minion_t = 9999.0
 	_b._surge_cd = 9999.0
+	var other: Node2D = null
+	for p in _players.get_children():
+		if p != _me:
+			other = p
 	# zwrot: gracze po prawej, a serwer mówi „w lewo”, potem odwrotnie
 	for k in 2:
 		_b.mode = _b.Mode.UP
@@ -102,62 +125,76 @@ func _host() -> void:
 		_me.global_position = Vector2(MID + (60.0 if k == 0 else -60.0), DECK)
 		_b._face_left = k == 0
 		_mark(1 + k)
-		await _wait(1.2)
+		_check(await _until(_acked.bind(other, 1 + k), 30.0), "klient sprawdził zwrot %d" % (1 + k))
 	_b.set_process(true)
-	# chwyt klienta
-	var other: Node2D = null
-	for p in _players.get_children():
-		if p != _me:
-			other = p
+	# chwyt klienta stojącego po prawej
 	_b.mode = _b.Mode.SUB
 	_me.global_position = Vector2(MID + 200.0, DECK)
 	_mark(3)
-	var there := func() -> bool: return absf(other.global_position.x - (MID - 20.0)) < 6.0 and other.global_position.y > _b.surf_y - 8.0
-	_check(await _until(there, 15.0), "klient stoi w wodzie obok Pijawki")
+	var there := func() -> bool: return absf(other.global_position.x - (MID + 20.0)) < 6.0 and other.global_position.y > _b.surf_y - 8.0
+	_check(await _until(there, 30.0), "klient stoi w wodzie obok Pijawki")
 	_b.position.x = MID
 	_b._cd = 999.0
 	_b.mode = _b.Mode.WIND
 	_b._t_mode = 0.4
 	_b._event.rpc("windup")
 	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 5.0), "klient schwytany")
-	await _wait(0.8)
-	_b.take_hit({"amount": 1.0, "pos": _b.global_position, "dir": Vector2.RIGHT, "w": 0})
-	await _wait(0.6)
+	_b._t_mode = 999.0
+	var shot := [0]
+	_check(await _until(func() -> bool:                # strzał co 0,4 s, aż klient zobaczy reakcję
+		if Time.get_ticks_msec() - int(shot[0]) > 400:
+			shot[0] = Time.get_ticks_msec()
+			_b.take_hit({"amount": 1.0, "pos": _b.global_position, "dir": Vector2.RIGHT, "w": 0})
+			_b._grab_dmg = 0.0
+		return _acked(other, 3), 30.0), "klient zobaczył reakcję na trafienie w chwycie")
 	_b._release(true)
 	_b._cd = 999.0
-	await _wait(1.6)
+	_check(await _until(_acked.bind(other, 4), 30.0), "klient sprawdził cofnięcie")
 	# fala: dołączający w trakcie, potem porażka
 	_mark(4, 0.6)
-	var asked := [false, 0]
+	var asked := [false]
+	var tide_ok := func(n: int) -> bool:
+		return _players.get_children().any(func(p: Node) -> bool: return p != _me and p != other and _acked(p, n))
 	var joined := func() -> bool:
 		if not asked[0]:
 			asked[0] = true
-			print("[LEECH-NET] host tide")
-		if _players.get_child_count() >= 3 and asked[1] == 0:
-			asked[1] = Time.get_ticks_msec()
-		return asked[1] > 0 and Time.get_ticks_msec() - int(asked[1]) > 4000
-	_check(await _hold_tide(joined, 90.0), "drugi klient dołączył w czasie fali")
+			_call_next("tide")
+		return tide_ok.call(4)
+	_check(await _hold_tide(joined, 150.0), "drugi klient dołączył i sprawdził falę")
 	_b.reset_enemy()
-	await _wait(2.0)
+	_check(await _until(func() -> bool: return _acked(other, 5) and tide_ok.call(5), 30.0), "obaj klienci sprawdzili porażkę")
+	# śmierć w ostrzeżeniu przed falą
+	_wake()
+	_mark(6, 0.6)
+	_b.phase = 2
+	_b._surge_cd = 0.01
+	_check(await _until(func() -> bool:
+		if String(_b.surge_state) == "warn":
+			_b._surge_t = 0.5
+		return _acked(other, 6), 30.0), "klient widzi ostrzeżenie")
+	_b.mode = _b.Mode.UP
+	_b._hit(99999.0, true)
+	_check(await _until(_acked.bind(other, 7), 30.0), "klient sprawdził śmierć w ostrzeżeniu")
+	_b.reset_enemy()
 	# śmierć w czasie fali
 	_wake()
-	_mark(5, 0.6)
-	var t0 := Time.get_ticks_msec()
-	await _hold_tide(func() -> bool: return Time.get_ticks_msec() - t0 > 4500, 12.0)
+	_mark(8, 0.6)
+	_check(await _hold_tide(_acked.bind(other, 8), 30.0), "klient widzi falę")
 	_b.mode = _b.Mode.UP
 	_b._hit(99999.0, true)
 	_check(String(_b.surge_state) == "fall", "śmierć w czasie fali: woda opada")
 	await _wait(2.5)
 	_check(String(_b.surge_state) == "idle" and _hud._tide_boss() == null, "po śmierci: brak fali i paska HUD")
+	_check(await _until(_acked.bind(other, 9), 30.0), "klient sprawdził śmierć w czasie fali")
 	var before: int = came[0]
-	print("[LEECH-NET] host dead")
-	_check(await _until(func() -> bool: return came[0] > before, 70.0), "trzeci klient dołączył po śmierci")
+	_call_next("dead")
+	_check(await _until(func() -> bool: return came[0] > before, 150.0), "trzeci klient dołączył po śmierci")
 	await _wait(4.0)
 
 func _client() -> void:
 	_check(await _until(func() -> bool:
 		_b = get_first_node_in_group("boss")
-		return _b != null and _b._have_srv and _players.has_node(str(root.multiplayer.get_unique_id())), 30.0), "w grze, stan bossa odebrany")
+		return _b != null and _b._have_srv and _players.has_node(str(root.multiplayer.get_unique_id())), 60.0), "w grze, stan bossa odebrany")
 	if _b == null:
 		return
 	_me = _players.get_node(str(root.multiplayer.get_unique_id()))
@@ -168,7 +205,9 @@ func _client() -> void:
 		"tide":
 			await _wait(1.0)
 			_check(String(_b.surge_state) == "on" and float(_b.surge_level()) > 0.95 and _hud._tide_boss() != null, "dołączenie w czasie fali: woda wysoko (%s %.2f)" % [_b.surge_state, _b.surge_level()])
+			_ack(4)
 			await _wiped()
+			await _wait(1.0)                       # potwierdzenie zdąży dojść przed wyjściem
 		"dead":
 			await _wait(1.0)
 			_check(int(_b.state) == int(_b.State.DEAD) and not _b.visible and bool(_b.view_info()["hidden"]) and _b._shape.disabled and is_zero_approx(float(_b.fx_state()[0])),
@@ -176,45 +215,75 @@ func _client() -> void:
 			_check(_hud._tide_boss() == null, "dołączenie po śmierci: bez paska fali")
 
 func _wiped() -> void:
-	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DORMANT), 110.0), "porażka doszła")
+	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DORMANT), 170.0), "porażka doszła")
 	await _wait(0.4)
 	_check(float(_b.surge_level()) < 0.01 and _hud._tide_boss() == null, "porażka w czasie fali: woda i pasek znikają (%s)" % _b.surge_state)
+	_ack(5)
+
+## Największy krok obrazu (pozycja + dojazd ciała) w stosunku do kroku pozycji, w klatkach, w których pozycja skacze (cofnięcie o 60 px).
+## Stosunek, a nie px na klatkę: przy 10 FPS ciało dojeżdża dalej w jednej klatce, ale nadal dużo wolniej niż skacze pozycja. Tylko dopóki
+## ciało widać: na bardzo obciążonym komputerze stan z cofnięciem przychodzi już po zanurzeniu.
+var _rx := NAN
+var _rv := 0.0
+var _r_worst := 0.0
+var _r_way := 0.0      ## cała droga pozycji: dowód, że cofnięcie doszło (przy kilku FPS nie ma osobnych skoków do zmierzenia)
+
+func _track_retreat() -> void:
+	var x := float(_b.global_position.x)
+	var v := x + float(_b._shift)
+	if not is_nan(_rx):
+		var step := absf(x - _rx)
+		_r_way += step
+		if step > _b.SHIFT_STEP and step > 200.0 * _b.get_process_delta_time() and _b.above_water():
+			_r_worst = maxf(_r_worst, absf(v - _rv) / step)
+	_rx = x
+	_rv = v
 
 func _stay() -> void:
 	_me._invuln = 0.0
 	for k in 2:
-		_check(await _until(func() -> bool: return _step() == 1 + k, 40.0), "krok %d" % (1 + k))
-		await _wait(0.6)
-		_check(bool(_b._face_left) == (k == 0), "zwrot jak na serwerze: %s" % ("w lewo" if k == 0 else "w prawo"))
-	await _until(func() -> bool: return _step() == 3, 10.0)
-	_me.global_position = Vector2(MID - 20.0, _b.surf_y - 1.0)
+		_check(await _until(func() -> bool: return _step() >= 1 + k, 40.0), "krok %d" % (1 + k))
+		var left := k == 0
+		var turned := await _until(func() -> bool: return bool(_b._face_left) == left, 3.0)
+		var kept := true
+		for i in 30:                               # i tak zostaje, choć gracze stoją po drugiej stronie
+			await process_frame
+			kept = kept and bool(_b._face_left) == left
+		_check(turned and kept, "zwrot jak na serwerze: %s" % ("w lewo" if left else "w prawo"))
+		_ack(1 + k)
+	await _until(func() -> bool: return _step() >= 3, 30.0)
+	_me.global_position = Vector2(MID + 20.0, _b.surf_y - 1.0)
 	_me.velocity = Vector2.ZERO
-	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB) and _me.grabbed, 25.0), "schwytany u siebie")
-	await _wait(0.4)
-	_check(bool(_b._face_left) and _me.global_position.x < _b.global_position.x, "boss zwrócony do ofiary (ofiara %.0f px po lewej)" % (_b.global_position.x - _me.global_position.x))
+	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB) and _me.grabbed, 40.0), "schwytany u siebie")
+	_check(await _until(func() -> bool: return bool(_b._face_left) and _me.global_position.x < _b.global_position.x, 0.5), "boss zwrócony do ofiary (ofiara %.0f px po lewej)" % (_b.global_position.x - _me.global_position.x))
 	var seq := int(_b.view_info()["hit_seq"])
-	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 3.0), "trafienie w chwycie: reakcja u klienta")
-	await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.SUB), 5.0)
-	var last := float(_b.global_position.x) + float(_b._shift)
-	var raw_last := float(_b.global_position.x)
-	var raw := 0.0
-	var worst := 0.0
+	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0), "trafienie w chwycie: reakcja u klienta")
+	_ack(3)
+	_check(await _until(func() -> bool:
+		_track_retreat()
+		return int(_b.mode) == int(_b.Mode.SUB), 20.0), "uwolniony")
 	var t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - t0 < 900:
+	while Time.get_ticks_msec() - t0 < 900 or _r_way < 30.0 and Time.get_ticks_msec() - t0 < 5000:
 		await process_frame
-		var now := float(_b.global_position.x) + float(_b._shift)
-		worst = maxf(worst, absf(now - last))
-		last = now
-		raw = maxf(raw, absf(_b.global_position.x - raw_last))
-		raw_last = _b.global_position.x
-	_check(worst <= 6.0 and raw > _b.SHIFT_STEP, "cofnięcie po uwolnieniu bez skoku obrazu (obraz najwyżej %.1f px na klatkę, pozycja %.1f)" % [worst, raw])
+		_track_retreat()
+	_check(_r_worst <= 0.6 and _r_way > 30.0, "cofnięcie po uwolnieniu bez skoku obrazu (krok obrazu to najwyżej %.2f kroku pozycji, droga %.0f px)" % [_r_worst, _r_way])
 	_check(not _me.grabbed, "wolny po uwolnieniu")
 	_me.global_position = Vector2(1000.0, DECK)
 	_me.velocity = Vector2.ZERO
+	_ack(4)
 	await _wiped()
-	_check(await _until(func() -> bool: return String(_b.surge_state) == "on", 20.0), "druga fala u klienta")
-	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DEAD), 20.0), "śmierć doszła")
+	_check(await _until(func() -> bool: return _step() >= 6 and String(_b.surge_state) == "warn" and _hud._tide_boss() != null, 30.0), "ostrzeżenie przed falą u klienta")
+	_ack(6)
+	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DEAD), 30.0), "śmierć w ostrzeżeniu doszła")
+	await _wait(float(_b.SURGE_FALL) + 0.4)
+	_check(float(_b.surge_level()) < 0.01 and _hud._tide_boss() == null, "śmierć w ostrzeżeniu: woda i pasek znikają u klienta (%s)" % _b.surge_state)
+	_ack(7)
+	_check(await _until(func() -> bool: return _step() >= 8 and String(_b.surge_state) == "on", 30.0), "druga fala u klienta")
+	_ack(8)
+	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DEAD), 30.0), "śmierć doszła")
 	await _wait(float(_b.SURGE_FALL) + 0.8)
 	_check(float(_b.surge_level()) < 0.01 and _hud._tide_boss() == null, "śmierć w czasie fali: woda i pasek znikają u klienta")
 	await _wait(0.6)
 	_check(not _b.visible, "po animacji śmierci ciała nie widać")
+	_ack(9)
+	await _wait(1.0)

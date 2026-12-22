@@ -1,14 +1,18 @@
 extends SceneTree
 ## Pijawka w widoku 3D (raport Pijawka-AAA etap 1). Prawdziwa scena B1 z widokiem 3D bez okna:
-##  - model niewidoczny, gdy cała jest pod wodą (uśpiona, obudzona, po nurkowaniu, po powrocie do punktu kontrolnego), widoczny w zapowiedzi,
-##    wynurzeniu, nurkowaniu i przy śmierci;
-##  - szarpnięcie na trafienie w wynurzeniu i w chwycie (QTE), seria nie zeruje go co kulę;
-##  - zwrócona w lewo nie ma odwróconych normalnych (warunek odbicia w shaderze); kolor fazy i furii nie świeci na ciele, furia ma obwódkę;
-##  - cień pod wodą zwrócony tam, dokąd płynie; w ciemności cień zapowiedzi narasta płynnie;
+##  - model niewidoczny, gdy cała jest pod wodą (uśpiona, obudzona, 0,5 s po nurkowaniu, po powrocie do punktu kontrolnego), widoczny w zapowiedzi,
+##    wynurzeniu, przez całą animację nurkowania i przy śmierci; nurkuje raz, także gdy stan z serwera wyprzedzi zdarzenie;
+##  - szarpnięcie na trafienie w wynurzeniu i w chwycie (QTE); seria nie zaczyna go od nowa co kulę i nie daje skoku pozy;
+##  - zwrócona w lewo nie ma odwróconych normalnych (warunek odbicia w shaderze); kolor fazy i furii nie świeci na ciele, furia ma wąską obwódkę,
+##    a zakrwawienie fazy nie znika przy błysku trafienia, w zapowiedzi ani po śmierci;
+##  - w chwycie od pierwszej klatki zwrócona do ofiary, także gdy ta stała po drugiej stronie; pluje w stronę znacznika;
+##  - cień pod wodą zwrócony tam, dokąd płynie, także przy 30 i 144 FPS; w ciemności cień zapowiedzi narasta płynnie;
 ##  - kula w ciemną wodę to plusk (`Arsenal.Mat.WATER`), nie drewno; kwas wylatuje z paszczy po SPIT_RELEASE także bez okna;
-##  - dołączający: martwej Pijawki nie widać i nie da się trafić, trwającą falę widać od razu; zwrot podaje serwer;
+##  - dołączający: martwej Pijawki nie widać i nie da się trafić, trwającą falę widać od razu; zwrot podaje serwer; cofnięcie po uwolnieniu
+##    płynne u klienta także, gdy stan przychodzi późno albo przed zdarzeniem;
 ##  - śmierć i porażka kończą falę (woda opada, pasek HUD znika), przerwana fala nie podskakuje; światło bossa gaśnie razem z ciałem.
-##   godot --headless --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913
+## Arkusz HD jak w grze (bez okna gra wczytuje klasyczny, bez animacji nurkowania i plucia). Stały krok klatki, czasy liczone z klatek.
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913
 ##   → ostatni wiersz: [LEECH-VIEW] PASS / FAIL (n)
 const DARK_FLOOR := 0.02
 var _fails := 0
@@ -31,6 +35,7 @@ func _ok(cond: bool, msg: String) -> void:
 
 func _initialize() -> void:
 	OS.add_logger(_errors)
+	(load("res://scripts/sprites.gd") as Script).set("newmon", true)
 	_m = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_m)
 	current_scene = _m
@@ -85,7 +90,9 @@ func _run() -> void:
 	_ok(int(_b.get("mode")) == int(mode["SUB"]) and not _shown(), "obudzona pod wodą: modelu nie widać")
 	_test_shader()
 	await _test_modes(mode)
+	await _test_dive(mode)
 	await _test_hits(mode)
+	await _test_grab_side(mode)
 	await _test_colour(mode)
 	await _test_shadow(mode)
 	await _test_water(mode)
@@ -117,6 +124,44 @@ func _test_modes(mode: Dictionary) -> void:
 	await _frames(3)
 	_ok(not _shown(), "pod wodą po wynurzeniu: modelu nie widać")
 
+## Prawdziwe zejście pod wodę (`_tick_mode`), a potem zdarzenie spóźnione względem stanu z serwera.
+func _test_dive(mode: Dictionary) -> void:
+	_hold(int(mode["UP"]))
+	await _frames(40)
+	_b.set("_t_mode", 0.0)
+	await _frames(2)
+	var seen := 0
+	var last := 0
+	for i in 40:
+		if _shown():
+			seen += 1
+			last = i
+		await process_frame
+	_ok(int(_b.get("mode")) == int(mode["SUB"]) and seen >= 18 and seen == last + 1 and last < 30, "nurkowanie: model widoczny %.2f s bez przerw, najpóźniej po 0,5 s znika" % (float(seen) / 60.0))
+	_b.call("_event", "dive")
+	await _frames(3)
+	_ok(not _shown(), "spóźnione zdarzenie „dive” nie wyciąga modelu z powrotem")
+	_hold(int(mode["SUB"]))
+
+## Ofiara po prawej: chwyt przypina ją po lewej, więc boss odwraca się od razu, choć ugryzienie jeszcze trwa (blokuje zwykły zwrot).
+func _test_grab_side(mode: Dictionary) -> void:
+	_hold(int(mode["WIND"]))
+	var home: Vector2 = _p.global_position
+	_p.global_position = Vector2(_b.global_position.x + 14.0, float(_b.get("surf_y")) - 1.0)
+	_p.set("_invuln", 0.0)
+	_p.set("hp", 3)
+	await _frames(12)
+	var right := not bool(_b.get("_face_left"))
+	_b.call("_surface")
+	_b.set("_t_mode", 99.0)
+	await _frames(2)
+	_ok(right and int(_b.get("mode")) == int(mode["GRAB"]) and bool(_b.get("_face_left")) and _model().scale.x < 0.0, "chwyt ofiary z prawej: boss od razu zwrócony w lewo, do niej (przed: w prawo %s, tryb %s)" % [right, _b.get("mode")])
+	_b.call("_release", true)
+	_p.set("_invuln", 999.0)
+	_p.global_position = home
+	_hold(int(mode["SUB"]))
+	await _frames(40)
+
 func _bend() -> float:
 	return (((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("p0") as Vector4).y
 
@@ -131,13 +176,21 @@ func _test_hits(mode: Dictionary) -> void:
 			rest_min = minf(rest_min, _bend())
 		var seq := int(_b.view_info()["hit_seq"])
 		var low := INF
+		var jump := 0.0
+		var prev := _bend()
 		_b.set("hp", float(_b.get("max_hp")))
-		for i in 30:
-			if i % 5 == 0:                                        # seria: kula co ok. 0,08 s
+		_b.set("_react_cd", 0.0)
+		for i in 60:
+			if i % 5 == 0:                                        # sekunda ognia: kula co 0,08 s
 				_b.call("take_hit", {"amount": 1.0, "pos": _b.global_position, "dir": Vector2.RIGHT, "w": 0})
 				_b.set("_grab_dmg", 0.0)
 			await process_frame
-			low = minf(low, _bend())
+			var now := _bend()
+			low = minf(low, now)
+			jump = maxf(jump, absf(now - prev))
+			prev = now
+		var reacts := int(_b.view_info()["hit_seq"]) - seq
+		_ok(reacts >= 2 and reacts <= 3 and jump <= 0.09, "sekunda ognia w %s: %d reakcje, bez skoku pozy (zgięcie zmienia się najwyżej o %.3f na klatkę)" % [nm, reacts, jump])
 		_ok(int(_b.get("mode")) == int(mode[nm]), "tryb %s trzymany do końca próby" % nm)
 		_ok(int(_b.view_info()["hit_seq"]) > seq and low < rest_min - 0.10, "trafienie w %s: szarpnięcie w tył (zgięcie %.2f, bez trafień najmniej %.2f)" % [nm, low, rest_min])
 	# tuż po wynurzeniu: nakładka ataku nie może zablokować reakcji
@@ -165,30 +218,56 @@ func _test_colour(mode: Dictionary) -> void:
 			await process_frame
 			_b.set("_flash", 0.0)
 			var mat := (_model().get("_mats") as Array)[0] as ShaderMaterial
-			var c: Variant = mat.get_shader_parameter("mod")
-			var v := Vector3(c.r, c.g, c.b) if c is Color else Vector3(c.x, c.y, c.z)
+			var v := _mod()
 			top = maxf(top, maxf(v.x, maxf(v.y, v.z)))
 			rim = maxf(rim, float(mat.get_shader_parameter("flare")))
 			low = minf(low, minf(v.x, minf(v.y, v.z)))
 		_ok(top <= 1.001, "faza 3, %d%% HP: ciało nie świeci kolorem (najwyższa składowa %.2f)" % [int(frac * 100.0), top])
 		_ok(low < 0.8, "faza 3, %d%% HP: skóra zakrwawiona, do odróżnienia od fazy 1 (najniższa składowa %.2f)" % [int(frac * 100.0), low])
 		_ok((rim > 0.2) == (frac < 0.15), "faza 3, %d%% HP: obwódka furii %.2f" % [int(frac * 100.0), rim])
+	# ta sama skóra przy trafieniu, w zapowiedzi i po śmierci (widok zastępuje wtedy `Body.modulate` bielą)
+	var skin: Color = (_b.get("PHASE_TINT") as Array)[2]
+	_b.set("_flash", 0.08)
+	await _frames(1)
+	var got := {"błysk trafienia": _mod()}
+	_hold(int(mode["WIND"]))
+	await _frames(3)
+	got["zapowiedź"] = _mod()
+	_hold(int(mode["UP"]))
+	await _frames(3)
+	_b.call("_hit", 99999.0, true)
+	await _frames(18)
+	got["0,3 s po śmierci"] = _mod()
+	for nm: String in got:
+		_ok((got[nm] as Vector3).is_equal_approx(Vector3(skin.r, skin.g, skin.b)), "faza 3, %s: skóra nadal zakrwawiona %s" % [nm, str(got[nm])])
+	_b.call("reset_enemy")
+	_b.call("awaken")
+	_b.set("_minion_t", 9999.0)
+	_b.set("_surge_cd", 9999.0)
 	_b.set("phase", 1)
 	_b.set("hp", float(_b.get("max_hp")))
 	_hold(int(mode["SUB"]))
 	_b.set("_anim", "")
 	await _frames(3)
 
+func _mod() -> Vector3:
+	var c: Variant = ((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("mod")
+	return Vector3(c.r, c.g, c.b) if c is Color else Vector3(c.x, c.y, c.z)
+
 func _fx_root() -> Node3D:
 	return ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[1]
 
 func _test_shadow(mode: Dictionary) -> void:
-	for dir in [-1.0, 1.0]:
+	_b.set_physics_process(false)                                 # sama droga z testu, bez własnego płynięcia do gracza
+	for c in [[-1.0, 2.0], [1.0, 2.0], [-1.0, 8.2], [1.0, 8.2], [-1.0, 0.8], [1.0, 0.8]]:      # px na klatkę: zwykłe płynięcie, furia przy 30 FPS, faza 1 przy 144 FPS
+		var dir: float = c[0]
 		for i in 40:
-			_b.global_position.x += 2.0 * dir
+			_b.global_position.x += float(c[1]) * dir
 			await process_frame
 		var head: float = (_fx_root().get_node("Head") as Node3D).position.x
-		_ok(signf(head) == dir, "cień płynący w %s ma głowę z przodu (%.2f m)" % ["lewo" if dir < 0.0 else "prawo", head])
+		_ok(signf(head) == dir, "cień płynący w %s po %.1f px na klatkę ma głowę z przodu (%.2f m)" % ["lewo" if dir < 0.0 else "prawo", c[1], head])
+	_b.global_position.x = float(_b.get("home_x"))
+	_b.set_physics_process(true)
 	_b.set("revealed", false)
 	_b.set("_show", 0.0)
 	_b.set("_wind_t", 0.0)
@@ -214,19 +293,21 @@ func _test_spit(mode: Dictionary) -> void:
 	for a in get_nodes_in_group("acid"):
 		a.queue_free()
 	await _frames(2)
-	_b.set("_spit_aim", _p.global_position)
-	var t0 := Time.get_ticks_msec()
+	_b.set("_spit_aim", _b.global_position + Vector2(90.0, -60.0))      # znacznik po prawej, a boss patrzy w lewo (tam stoi gracz)
+	_b.set("_face_left", true)
+	var t := 0.0
 	_b.call("_spit")
 	var early := false
 	var from := Vector2.INF
 	for i in 120:
 		await process_frame
+		t += _b.get_process_delta_time()
 		var globs := get_nodes_in_group("acid").filter(func(a: Node) -> bool: return not a.is_queued_for_deletion())
 		if not globs.is_empty():
-			early = float(Time.get_ticks_msec() - t0) / 1000.0 < float(_b.get("SPIT_RELEASE")) * 0.8
+			early = t < float(_b.get("SPIT_RELEASE")) * 0.8
 			from = (globs[0] as Node2D).global_position - _b.global_position
 			break
-	_ok(from.is_finite() and not early and from.y < -30.0 and absf(from.x) > 12.0, "kwas z paszczy po %.2f s, nie od razu (z %s)" % [float(_b.get("SPIT_RELEASE")), str(from.round())])
+	_ok(from.is_finite() and not early and from.y < -30.0 and from.x > 12.0, "kwas z paszczy zwróconej do znacznika po %.2f s, nie od razu (z %s)" % [float(_b.get("SPIT_RELEASE")), str(from.round())])
 	for a in get_nodes_in_group("acid"):
 		a.queue_free()
 	_hold(int(mode["SUB"]))
@@ -247,6 +328,31 @@ func _test_join() -> void:
 			_ok(String(j.get("surge_state")) == "on" and float(j.call("surge_level")) > 0.95, "dołączenie w trakcie fali: woda stoi wysoko (%.2f)" % float(j.call("surge_level")))
 			j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, 0, false, 2, 0.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 1, 0.1)
 			_ok(String(j.get("surge_state")) == "on", "potem rządzą zdarzenia: spóźniony stan nie cofa fali")
+			j.set("_sg_off", Time.get_ticks_msec() / 1000.0 - 1.2)
+			j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, 0, false, 2, 0.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 3, 0.3)
+			_ok(String(j.get("surge_state")) == "fall" and absf(float(j.call("surge_level")) - (1.0 - 0.3 / float(j.get("SURGE_FALL")))) < 0.02, "rozjazd dłuższy niż 1 s: stan fali bierze z serwera (%s %.2f)" % [j.get("surge_state"), float(j.call("surge_level"))])
+			# stan z serwera wyprzedza zdarzenie „dive”: jedno nurkowanie, bez zniknięcia i powrotu
+			j.call("_event", "surface")
+			for md in [2, 0]:
+				j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, md, false, 2, 0.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 0, 0.0)
+			var under := bool(j.call("above_water"))
+			j.set("_anim_t", 0.2)
+			j.call("_event", "dive")
+			_ok(under and float(j.get("_anim_t")) > 0.1, "stan przed zdarzeniem: nurkuje od razu, a zdarzenie nie zaczyna go od nowa")
+			# cofnięcie po uwolnieniu na złym łączu: stan z nową pozycją 0,6 s po zdarzeniu albo przed nim
+			for late in [true, false]:
+				j.call("_event", "surface")
+				j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, 3, false, 2, 100.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 0, 0.0)
+				j.set("_retreat_t", 0.0)
+				j.call("_client_tick", 1.0 / 60.0)
+				j.set("_shift", 0.0)
+				if late:
+					j.call("_event", "released")
+					for i in 36:
+						j.call("_client_tick", 1.0 / 60.0)
+				j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, 0, false, 2, 160.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 0, 0.0)
+				j.call("_client_tick", 1.0 / 60.0)
+				_ok(is_equal_approx(j.global_position.x, 160.0) and is_equal_approx(float(j.get("_shift")), -60.0), "cofnięcie, stan %s: ciało zostaje i dojeżdża płynnie (przesunięcie %.0f px)" % ["0,6 s po zdarzeniu" if late else "przed zdarzeniem", float(j.get("_shift"))])
 			var sides: Array = []
 			for fl in [-1, 1]:
 				j.call("_sync", int(state["AWAKE"]), 900.0, 1300.0, 0, false, 2, 0.0, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 0, 0.0, fl)
@@ -256,6 +362,11 @@ func _test_join() -> void:
 
 ## Fala przerwana śmiercią albo porażką: opada w SURGE_FALL od poziomu, na którym stała, i znika pasek ostrzeżenia.
 func _test_tide(mode: Dictionary) -> void:
+	_b.set("surge_state", "fall")
+	_b.set("_fall_from", 0.1)
+	_b.set("_surge_t", 0.0)
+	_ok(absf(float(_b.call("_surge_sync_t")) - float(_b.get("SURGE_FALL")) * 0.9) < 0.01, "dołączający w opadaniu przerwanej zapowiedzi dostaje niski poziom wody, nie pełną falę")
+	_b.set("surge_state", "idle")
 	var hud := _m.get_node("UI/HUD")
 	for c in [["warn", 0.5], ["on", 0.3], ["on", 2.0]]:
 		_b.call("reset_enemy")

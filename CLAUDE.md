@@ -51,7 +51,7 @@ godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)
 godot --headless --path prototype -- --host --bottest --autoquit=90  # bot za plecami dowódcy (marsz w obie strony…
 godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1, plusk zamiast drewna w ciemnej wodzie, fala opada po śmierci (1.7.945)
-godot --headless --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.945): schowana pod wodą, reakcja na trafienie także w chwycie, zwrot w lewo bez czarnego ciała, fazy bez świecenia, fala i światło gasną po śmierci, dołączający
+godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.945): schowana pod wodą, jedno nurkowanie, reakcja na trafienie także w chwycie i bez skoku pozy pod ciągłym ogniem, zwrot w lewo bez czarnego ciała i od razu do ofiary, kolor fazy przy trafieniu i po śmierci, fala i światło gasną po śmierci, dołączający
 godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie, nazwy klawiszy
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce

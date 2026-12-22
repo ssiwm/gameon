@@ -100,7 +100,7 @@ jobs:
           grep -a -q "\[LEECH-TEST\] PASS (0 błędów)" leechtest.log
       - name: Pijawka w widoku 3D — schowana pod wodą, reakcja na trafienie, zwrot, fazy, fala i światło po śmierci (test_leech_view.gd)
         run: |
-          godot --headless --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913 2>&1 | tee leech_view.log
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913 2>&1 | tee leech_view.log
           grep -a "\[LEECH-VIEW\] PASS$" leech_view.log
           ! grep -a "SCRIPT ERROR" leech_view.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
