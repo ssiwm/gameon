@@ -4002,8 +4002,8 @@ func _crouch_run(c: Array, fps: float, flip: bool) -> void:
 		if clock >= 0.0: clock += dt
 	var tag := "rzeznik E3 crouch, %s, %d fps flip=%s" % [c[0], fps, flip]
 	check("%s: joints %.1f<=6.5 px (%s), blade %.0f<=%.0f deg (%.2f s); strike %.1f<=6.5 px (%s), %.0f<=32 deg; turn %.1f<=%.0f px, %.0f<=%.0f deg" % [tag, worst["walk"][0], worst["walk"][1], worst["walk"][2], 24.0 if tall > 0.0 else 20.0, worst["walk"][3],
-		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], 13.0 if tall > 0.0 else 11.0, worst["turn"][2], 55.0 if tall > 0.0 else 35.0],
-		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= (55.0 if tall > 0.0 else 35.0))
+		worst["strike"][0], worst["strike"][1], worst["strike"][2], worst["turn"][0], 13.0 if tall > 0.0 else 11.0, worst["turn"][2], 55.0],
+		worst["walk"][0] <= 6.5 and worst["walk"][2] <= (24.0 if tall > 0.0 else 20.0) and worst["strike"][0] <= 6.5 and worst["strike"][2] <= 32.0 and worst["turn"][0] <= (13.0 if tall > 0.0 else 11.0) and worst["turn"][2] <= 55.0)      # 35° (BLADE_SPIN) i obrót samego ciała
 	if c[3] == "strike":
 		var near := minf(19.0, -stop - 4.0) if tall > 0.0 else 19.0      # gracz przyparty do muru: ostrze dochodzi do muru, a nie przez mur
 		var far := minf(24.5, -stop + 0.5) if tall > 0.0 else 24.5

@@ -2473,6 +2473,7 @@ var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone
 var _chop_prev := -1.0                       ## s klipu ciosu `cleave` z poprzedniej klatki (`_chop_cue`); −1 poza nim
 var _low_w := Vector2.ZERO                   ## udział zamachu zza barku (x, `cleave_low`) i przy żebrach (y, `cleave_tight`) według prześwitu nad nim
 var _blade_was := Vector3.ZERO               ## oś ostrza w poprzedniej klatce (układ wroga, `_ease_blade`); zero — jeszcze nie rysowane
+var _blade_late := false                     ## ostrze zostało w obrocie za ręką (`_ease_blade`)
 var _cleave_need := 0.0                      ## px: o tyle cofnięty jest zamach przed ścianą (`_cleave_wall`)
 var _blade_turn := 0.0                       ## ostatni obrót dłoni z `_clamp_blade` (rad): w następnej klatce ta sama strona ma pierwszeństwo
 var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` z poprzedniej klatki (`_paw_cues`); −1 poza nią
@@ -5078,6 +5079,7 @@ func revive() -> void:
 	_low_w = Vector2.ZERO
 	_cleave_need = 0.0
 	_blade_was = Vector3.ZERO
+	_blade_late = false
 	_sq_room = INF
 	_sq_fb = 0.0
 	_sq_wall = 0.0
@@ -9600,7 +9602,7 @@ func _clamp_blade() -> void:
 	if best != 0.0:
 		_rot_world(hand, axis, best)
 
-## Ostrze żywego (SPEC `squeeze_ease`) obraca się najwyżej BLADE_SPIN na sekundę: przy obrocie tuż przy murze dłoń zatacza łuk przez ścianę,
+## W obrocie ciała (SPEC `squeeze_ease`) ostrze obraca się najwyżej BLADE_SPIN na sekundę: tuż przy murze dłoń zatacza łuk przez ścianę,
 ## ochrona wypycha rękę i nadgarstek przeskakiwał o 50–100° w jednej klatce. Sama oś ostrza — płaz zostaje ku kamerze.
 func _ease_blade() -> void:
 	var hand: int = _blade[0]
@@ -9608,7 +9610,8 @@ func _ease_blade() -> void:
 	var now := (to_enemy * (_gp(hand).basis.orthonormalized() * (_blade[1] as Vector3))).normalized()
 	var turn := _blade_was.angle_to(now) if _blade_was != Vector3.ZERO else 0.0
 	var most := deg_to_rad(BLADE_SPIN) * _pose_dt
-	if turn > most and most > 0.0:
+	_blade_late = turn > most and most > 0.0 and (_blade_late or absf(_face) < 1.0)      # po obrocie dogania rękę
+	if _blade_late:
 		var axis := _blade_was.cross(now)
 		axis = axis.normalized() if axis.length() > 0.001 else Vector3.BACK
 		now = _blade_was.rotated(axis, most)
