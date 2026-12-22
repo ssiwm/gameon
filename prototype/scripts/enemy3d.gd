@@ -18,6 +18,7 @@ const IdleLife := preload("res://scripts/idle_life.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
 const VeinMotion := preload("res://scripts/vein_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
+const VeinSkin := preload("res://scripts/vein_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -282,7 +283,9 @@ const SPEC := {
 	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
 	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2, asercja false_glow); własny szkielet 51 kości (`rig`, tools/rig_vein.py, ruch w vein_motion.gd);
 	# wysokość 58 px mieści się pod pomostem r22 (61,18 px) przy gardzielach G_W/G_E. Zwłoki są wysokie, więc zapadają się głębiej i wolniej
-	"vein": {"ao_strength": 0.7, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0},
+	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
+	"vein": {"ao_strength": 0.75, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0,
+		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028, "wounds": {"pinned": true, "r": 0.05, "grow": 0.3, "drip": [1.2, 2.2, 1.2]}},
 	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
 }
 
@@ -1223,6 +1226,7 @@ func motion_context(info: Dictionary) -> void:
 	if _vein_rig != null:
 		if int(info.get("state", 0)) == 0 and int(_vein_info.get("state", 0)) == 1:
 			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
+			_pins.clear(_mats)
 		_vein_info = info
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
@@ -2776,7 +2780,9 @@ func setup(k: String, veiled := false) -> bool:
 		return false
 	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false)) or bool(_spec.get("ceiling_grip", false))      # Skoczek: pył i krople spod stropu
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
-	_pins = BodyWounds.new() if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)) else null
+	_pins = null
+	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
+		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else BodyWounds.new()
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -2979,7 +2985,10 @@ func setup(k: String, veiled := false) -> bool:
 	_build_carry()
 	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
 		_wound_data()
-		_muzzle_rest()
+		if _pins is VeinSkin:
+			(_pins as VeinSkin).fit(_sk, _mesh, _scale)
+		else:
+			_muzzle_rest()
 	return true
 
 func _rest_dist(a: String, b: String) -> float:
@@ -2991,6 +3000,9 @@ func _prepare_materials(veiled: bool) -> void:
 		return
 	var code := SHADER
 	var deform_code := String(DEFORM.get(String(_spec.get("deform", "")), ""))
+	if String(_spec.get("rig", "")) == "vein":           # przed pustymi podmianami niżej: puls i oczy zajmują wolne miejsca kodu
+		code = code.replace("//WOUNDFN", VeinSkin.fn()).replace("//WOUNDFRAG", VeinSkin.WOUND_FRAG)
+		code = code.replace("//VERTEX", VeinSkin.LIFE_FN).replace("//VARYROUGH", VeinSkin.LIFE_FRAG)
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
@@ -3416,6 +3428,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _vein_rig == null:                                # Żyła nie ma gestów z `enemy_motion.gd`
 		_advance_motion(delta, anim)
 	if skip_skeleton:
+		if _vein_rig != null:
+			(_pins as VeinSkin).away(_mats, _vein_info, _dead)
 		_skipped = true
 		_prev_anim = anim
 		return
@@ -3425,6 +3439,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_pose_deform(delta, anim, fr, nfr, loop)
 	elif _vein_rig != null:
 		_pose_vein_rig(delta)
+		(_pins as VeinSkin).live(delta, _sk, _mats, _vein_info, _dead)
+		_pins_update(delta)
 	elif _spec.get("quad", false):
 		_pose_quad(anim, delta)
 		_blend_death_entry()
@@ -4152,6 +4168,8 @@ func add_wound(at: Vector2) -> bool:
 	var cfg: Dictionary = _spec.get("wounds", {})
 	if cfg.is_empty() or _mesh == null or _sk == null:
 		return false
+	if _vein_rig != null and float(_vein_info.get("sink", 0.0)) > 0.05:
+		return false                                 # Żyła w ziemi: punkt trafienia liczy się od stóp, a model jest niżej
 	var data := _wound_data()
 	if data.is_empty():
 		return false
@@ -5117,6 +5135,10 @@ func vein_points() -> Dictionary:
 	for k in out:
 		out[k] = _sk.global_transform * (out[k] as Vector3)
 	return out
+
+## Rany właśnie otwarte zmianą fazy, każda raz (`vein_skin.gd`): z nich `vein_fx.gd` puszcza krew.
+func take_vein_opened() -> Array:
+	return (_pins as VeinSkin).take_opened(_sk) if _vein_rig != null else []
 
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])

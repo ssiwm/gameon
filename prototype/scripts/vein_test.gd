@@ -18,6 +18,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Lights := preload("res://scripts/lights.gd")
+const Vfx := preload("res://scripts/vfx.gd")
 const VeinFx := preload("res://scripts/vein_fx.gd")
 
 class _ErrLog extends Logger:
@@ -911,6 +912,23 @@ func _net_order() -> void:
 	await _ticks(2)
 	_calm()
 
+## Zamiast widoku 3D: miejsca krwi z `boss.gd: _blood` (px świata).
+class BurstSpy extends Node:
+	var at: Array[Vector2] = []
+	func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
+		if (cfg["color"] as Color).r > (cfg["color"] as Color).g * 4.0:
+			at.append(pos)
+
+## Zamiast `enemy3d.gd`: model, któremu zmiana fazy właśnie otworzyła rany.
+class WoundedModel extends Node3D:
+	var opened: Array = []
+	func vein_points() -> Dictionary:
+		return {"maw": global_position}
+	func take_vein_opened() -> Array:
+		var out := opened
+		opened = []
+		return out
+
 ## Zapisuje wywołania RPC bossa zamiast je wysyłać.
 class RpcSpy extends MultiplayerAPIExtension:
 	var calls: Array = []
@@ -1040,6 +1058,24 @@ func _effects() -> void:
 		off = maxf(off, absf((s["at"] as Vector3).x / VeinFx.PX - at.x))
 	check("efekty: podłoga pęka dopiero w znanym miejscu (przed `_sync` %d płyt, światło %s; potem %d płyt do %.0f px i światło %.0f px od gardzieli)" % [early, str(glow), slabs.size(), off, lamp],
 		early == 0 and not glow and fx._light.visible and absf(lamp) < 1.0 and slabs.size() == VeinFx.EMERGE_SLABS and off <= boss.EMERGE_R)
+
+	# krew z ran zmiany fazy: jedna struga z każdej rany nad podłogą, a z ran pod nią (faza zmieniona strzałem w garb) żadna
+	var was: Node = Vfx.view3d
+	var burst := BurstSpy.new()
+	var body := WoundedModel.new()
+	main.add_child(burst)
+	main.add_child(body)
+	var feet: Vector3 = fx.position
+	body.opened = [[feet + Vector3(0.0, 2.4, 0.4), Vector3.BACK], [feet + Vector3(0.6, 1.2, 0.4), Vector3.RIGHT], [feet + Vector3(0.0, -0.7, 0.4), Vector3.UP]]
+	Vfx.view3d = burst
+	fx.sync(1.0 / 60.0, body, clip)
+	var spilled := burst.at.duplicate()
+	fx.sync(1.0 / 60.0, body, clip)
+	Vfx.view3d = was
+	check("efekty: nowe rany krwawią raz i tylko nad podłogą (%d strugi z 3 ran, potem %d)" % [spilled.size(), burst.at.size() - spilled.size()],
+		spilled.size() == 2 and burst.at.size() == 2 and spilled.all(func(p: Vector2) -> bool: return p.y < boss.global_position.y and p.distance_to(boss.global_position) < 40.0))
+	burst.queue_free()
+	body.queue_free()
 
 	# restart misji w tej chwili: uśpiona bez resztek, a następne wynurzenie pęka od nowa
 	boss.state = boss.State.DORMANT

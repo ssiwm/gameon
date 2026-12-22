@@ -313,7 +313,7 @@ func view_info() -> Dictionary:
 		"hit_seq": _hit_seq, "hit_at": _hit_at,
 		"windup_left": maxf(_atk_t, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
 		"strike_t": _strike_t, "strike_side": _strike_side, "move_left": maxf(_move_t, 0.0), "move_dur": _move_dur,
-		"flinch": _flinch, "waiting": waiting, "deck": _deck_side(),
+		"flinch": _flinch, "waiting": waiting, "deck": _deck_side(), "calm": Settings.reduce_fx,
 	}
 
 ## Strona, po której przy tej gardzieli wisi dolny pomost hali (r24, dwa kafle nad podłogą): −1, +1 albo 0. Tylko dla pozy modelu:

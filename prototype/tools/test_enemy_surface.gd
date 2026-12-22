@@ -1,6 +1,6 @@
 extends SceneTree
 ## Regresja prawdziwej geometrii: szczeliny UV, skinning szwów i dolne nogi; wagi podbrzusza i dłoni Łupacza (`_lupacz_skin`).
-## AO (ENEMY_POLISH_PLAN.md E6, `_ao_maps`): wypieczone AO w kanale R map ORM (`tools/bake_enemy_ao.py`), chropowatość Żyły bez lustra,
+## AO (ENEMY_POLISH_PLAN.md E6, `_ao_maps`): wypieczone AO w kanale R map ORM (`tools/bake_enemy_ao.py`), skóra Żyły (`_vein_skin`: mokre mięso, suchy pancerz, oczy),
 ## Wołek w JPEG z mapą normalnych w bezstratnym WebP (≤ 6,5 MB) i materiały z `ao_strength` / `AO_LIGHT_AFFECT`.
 ## Stare siatki Tripo (E8, `_tripo_seams`): Skoczek, Żyła i Pijawka scalone (`prep_enemy3d.py --clean`) — otwarte krawędzie ≤ 10% stanu
 ## z E0, bez oderwanych fragmentów, bliźniaki szwów UV z tą samą normalną.
@@ -10,6 +10,7 @@ extends SceneTree
 ## i ciemne, woda w materiale gry, a kanał B ORM nie jest metalem.
 ## Godot --headless --path prototype -s tools/test_enemy_surface.gd [-- --report=PLIK]
 const Enemy := preload("res://scripts/enemy3d.gd")
+const VeinSkin := preload("res://scripts/vein_skin.gd")
 ## Otwarte krawędzie: Wołek ma odtworzoną zamkniętą bryłę (`enemy_hero_mesh.py`). Rzeźnik v2 (Meshy, ANIM_QUALITY_PLAN.md A6c) to siatka
 ## z otwartymi brzegami ubrań (fartuch, nogawki, opaski) i osobnym tasakiem — budżetu i zamkniętej bryły nie ma; szwy przy skinningu
 ## (`_skin_gap`), wagi i dolne nogi sprawdzane jak u Wołka.
@@ -22,7 +23,10 @@ const LUPACZ_SEAMS_ENFORCE := true
 const AO_KINDS := ["wolek", "rzeznik", "kaplan", "slepiec", "podsluchacz", "stalker", "zerca", "skoczek", "trzosek", "cma", "nest", "vein", "leech", "lupacz"]
 const AO_FLAT := 0.97          ## średnie R mapy ORM powyżej — płaskie AO (przed E6: 0,997–1,0)
 const AO_DEEP := 0.85          ## 5. percentyl R poniżej — są wnęki
-const VEIN_ROUGH := [0.24, 0.45]
+## Skóra Żyły (raport Zyla-AAA, Etap 4, `_vein_skin`): mokre mięso (B > 0,3) i suchy pancerz (B < 0,15) — mediana chropowatości i udział w obrazie.
+## Do 1.7.968 cały model miał jedną chropowatość 0,24–0,45, a średnia nowej skóry też mieści się w tym zakresie, więc średnia niczego by nie pilnowała.
+const VEIN_FLESH := [0.24, 0.34, 0.65, 0.88]
+const VEIN_CHITIN := [0.55, 0.72, 0.10, 0.30]
 const STALKER_ROUGH := [0.25, 0.40]        ## mediana chropowatości tekseli pod wodą (B > 0,3); do 1.7.904 cała skóra miała 0,49–0,66
 const STALKER_WET := [0.35, 0.70]          ## ich udział w obrazie
 const STALKER_DAMP := 0.10                 ## udział wierzchołków pasm i przepaski z maską wody: brzegi wysp, linia rozcięcia i wyspy, które Meshy nałożył na siebie (5,8%)
@@ -511,10 +515,6 @@ func _ao_maps() -> void:
 			check(label + " AO not flat (R mean %.3f <= %.2f)" % [r[0], AO_FLAT], r[0] <= AO_FLAT)
 			check(label + " AO has cavities (R p5 %.3f <= %.2f)" % [r[1], AO_DEEP], r[1] <= AO_DEEP)
 			check(label + " occlusionTexture = ORM", int((m as Dictionary).get("occlusionTexture", {}).get("index", -1)) == tex)
-			if kind == "vein":
-				var g := _channel(img, 1, maxi(1, img.get_width() / 128))
-				out[label]["g_mean"] = snappedf(g[0], 0.001)
-				check(label + " roughness %.3f in 0.24-0.45" % g[0], g[0] >= VEIN_ROUGH[0] - 0.02 and g[0] <= VEIN_ROUGH[1] + 0.02 and g[1] >= VEIN_ROUGH[0] - 0.03)
 		check(kind + " has ORM map", maps > 0)
 		if kind == "wolek":
 			check("wolek.glb %d B <= 6.5 MB" % int(glb[2]), int(glb[2]) <= WOLEK_MAX_BYTES)
@@ -548,6 +548,54 @@ static func _pct(values: PackedFloat32Array, q: float) -> float:
 	var v := values.duplicate()
 	v.sort()
 	return v[clampi(int(v.size() * q), 0, v.size() - 1)] if not v.is_empty() else NAN
+
+func _vein_skin() -> void:
+	var glb := _glb("res://art/enemy3d/vein.glb")
+	check("vein GLB readable (skin)", not glb.is_empty())
+	if glb.is_empty(): return
+	var doc: Dictionary = glb[0]
+	var mat: Dictionary = doc["materials"][0]
+	var orm: Image = _glb_image(glb, _tex_image(doc, int(mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"])))[0]
+	check("vein ORM decodes (skin)", orm != null)
+	if orm == null: return
+	var flesh := PackedFloat32Array()
+	var chitin := PackedFloat32Array()
+	var n := 0
+	for y in range(0, orm.get_height(), 8):
+		for x in range(0, orm.get_width(), 8):
+			var c := orm.get_pixel(x, y)
+			n += 1
+			if c.b > 0.3: flesh.append(c.g)
+			elif c.b < 0.15: chitin.append(c.g)
+	for part: Array in [["wet flesh", flesh, VEIN_FLESH], ["dry chitin", chitin, VEIN_CHITIN]]:
+		var mid := _pct(part[1], 0.5)
+		var share := float((part[1] as PackedFloat32Array).size()) / n
+		var ok: Array = part[2]
+		check("vein %s roughness median %.3f in %.2f-%.2f" % [part[0], mid, ok[0], ok[1]], mid >= ok[0] and mid <= ok[1])
+		check("vein %s share %.2f in %.2f-%.2f" % [part[0], share, ok[2], ok[3]], share >= ok[2] and share <= ok[3])
+	# gałki i zęby poznane po miejscu na modelu: ich barwa jest barwą pancerza, więc bez wyjątku wyszłyby suche
+	var e := Enemy.new()
+	root.add_child(e)
+	check("vein setup (skin)", e.setup("vein"))
+	var arr := (e.get("_mesh") as MeshInstance3D).mesh.surface_get_arrays(0)
+	var pos: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	var eyes := PackedFloat32Array()
+	for v in pos.size():
+		for at: Vector3 in VeinSkin.EYES:
+			if pos[v].z > 0.12 and Vector2(pos[v].x - at.x, pos[v].y - at.y).length() < 0.018:
+				eyes.append(orm.get_pixelv(Vector2i((uv[v] * Vector2(orm.get_size())).floor()).clamp(Vector2i.ZERO, orm.get_size() - Vector2i.ONE)).b)
+	check("vein eyes wet (%d vertices, water p10 %.2f)" % [eyes.size(), _pct(eyes, 0.1)], eyes.size() > 6 and _pct(eyes, 0.1) > 0.6)
+	# zęby: jasne wierzchołki w pudełku pyska (`enemy_skin.py: HIDE`); bez maski byłyby mokre jak mięso (woda ok. 0,65) albo suche jak pancerz (0,08)
+	var alb: Image = _glb_image(glb, _tex_image(doc, int(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])))[0]
+	var teeth := PackedFloat32Array()
+	for v in pos.size():
+		if absf(pos[v].x) < 0.13 and pos[v].y > 0.54 and pos[v].y < 0.75 and pos[v].z > 0.0:
+			var c := alb.get_pixelv(Vector2i((uv[v] * Vector2(alb.get_size())).floor()).clamp(Vector2i.ZERO, alb.get_size() - Vector2i.ONE)).srgb_to_linear()
+			if c.g / maxf(c.r, 0.001) > 0.6 and c.get_luminance() > 0.26:
+				teeth.append(orm.get_pixelv(Vector2i((uv[v] * Vector2(orm.get_size())).floor()).clamp(Vector2i.ZERO, orm.get_size() - Vector2i.ONE)).b)
+	check("vein teeth between flesh and shell (%d vertices, water median %.2f)" % [teeth.size(), _pct(teeth, 0.5)], teeth.size() > 20 and absf(_pct(teeth, 0.5) - 0.25) < 0.08)
+	e.queue_free()
 
 func _stalker_skin() -> void:
 	var glb := _glb("res://art/enemy3d/stalker.glb")
@@ -619,6 +667,7 @@ func _stalker_skin() -> void:
 func _run() -> void:
 	_ao_maps()
 	_stalker_skin()
+	_vein_skin()
 	_tripo_seams()
 	_limb_bridges()
 	for kind in BUDGET:
