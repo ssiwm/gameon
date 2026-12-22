@@ -8,7 +8,7 @@ extends SceneTree
 ## obrażeń po właściwej stronie przy 30 / 60 / 144 kl./s, trzy zapowiedzi różnią się od siebie, poza nie skacze (także przy zmianie fazy
 ## i dołączeniu w trakcie), nic się nie kumuluje. Skóra liczona na procesorze: nic nie wchodzi w tylną ścianę hali ani w pomost nad
 ## gardzielą, ogon i ręce omijają deski pomostu obok gardzieli, macki nie toną w posadzce, siatka się nie rozrywa, przy zanurzaniu macki zwijają się do ciała, a zwłoki leżą na podłodze
-## i znikają w całości. Wynik: PASS albo FAIL i kod wyjścia.
+## i znikają w całości. Zanurzając się i wypływając (także martwa) nie ma macek przed czołem gruntu. Wynik: PASS albo FAIL i kod wyjścia.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const VM := preload("res://scripts/vein_motion.gd")
 const DT := 1.0 / 60.0
@@ -22,7 +22,8 @@ const PLANK_Z := 0.648          ## m: pół głębokości pokładu (level3d.gd P
 const DECK_HELD := 2.5          ## px: tyle najwyżej w deskach, gdy poza stoi
 const DECK_FAST := 8.0          ## px: tyle w zamachu, uderzeniu i pierwszych klatkach nowej fazy
 const FLOOR_TOL := 0.05         ## m: głębiej macka znika w betonie
-const HEAVY_TOL := 0.10         ## m: to samo, gdy uśpiona siedzi na nogach, gdy w ciosie przysiada na 0,1 s i gdy zwłoki wgniatają się pod ciężarem
+const HEAVY_TOL := 0.10         ## m: to samo, gdy uśpiona siedzi na nogach i wstaje, gdy w ciosie przysiada na 0,1 s i gdy zwłoki wgniatają się pod ciężarem
+const PASS_FRONT := 1.75        ## m: łeb i szpony przechodzą przez podłogę tak daleko od ściany, jak stoją nad nią; macki i ogon (do 3,3 m) mają być zwinięte
 const JUMP := 0.36              ## m na klatkę 60 kl./s: szybciej poza zamachem = skok pozy
 const JUMP_SWING := 1.15        ## m na klatkę w zamachu i uderzeniu: koniec bicza macki rusza się najszybciej (ok. 60 m/s)
 const CALM := 0.05              ## m na klatkę w spokojnej fazie (falowanie, oddech); więcej = szarpanie
@@ -98,6 +99,12 @@ func _attack_info(atk: int, side: float, from: float, cd: float, t: float) -> Di
 
 func _attack_len(atk: int, side: float, from: float, cd: float) -> float:
 	return WINDUP[atk] * cd + _turn_t(from, side, cd)
+
+## Przebudzenie w hali: od razu ryk z otwartą paszczą (`boss.gd: awaken`), potem walka.
+func _wake_info(t: float) -> Dictionary:
+	if t < Boss.ROAR_T:
+		return _info({"move": 1, "move_left": Boss.ROAR_T - t, "move_dur": Boss.ROAR_T, "maw_open": true})
+	return _info()
 
 ## Stan w `t` s od końca serii: zanurzenie, przejście, zapowiedź wynurzenia, ryk, walka. `sink` wygładzone jak `_sink_vis`.
 func _dive_info(t: float, face: float, cd := 1.0) -> Dictionary:
@@ -216,6 +223,7 @@ func _run() -> void:
 	_under(e)
 	_restart(e)
 	_death(e)
+	_through_floor(e)
 	e.free()
 	print("%s vein motion (%d sprawdzeń, %d błędów)" % ["PASS" if failures == 0 else "FAIL", checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -334,12 +342,15 @@ func _poses(e: Enemy) -> void:
 		for atk: int in WINDUP:
 			for side: float in ([f] if f != 0.0 else [0.0]):
 				runs.append(["atak %s" % NAMES[atk], f, WINDUP[atk] + 1.0, 26, func(t: float, face: float) -> Dictionary: return _attack_info(atk, side, face, 1.0, t)])
+	runs.append(["przebudzenie w hali", 0.0, 1.6, 48, func(t: float, _f: float) -> Dictionary: return _wake_info(t)])
 	runs.append(["wynurzenie i ryk", 0.0, 1.4, 20, func(t: float, _f: float) -> Dictionary: return _dive_info(2.1 + t, 0.0)])
 	for r: Array in runs:
 		var face: float = r[1]
 		var make: Callable = r[4]
 		var name := "%s zwrot %.0f" % [r[0], face]
-		var warm: Dictionary = _info({"state": 0}) if r[0] == "sen" else _info({"face": face})
+		var warm: Dictionary = _info({"face": face})
+		if r[0] == "sen" or r[0] == "przebudzenie w hali":
+			warm = _info({"state": 0, "waiting": r[0] != "sen"})
 		for i in 60:
 			_step(e, warm)
 		var frames := int(float(r[2]) / DT)
@@ -369,7 +380,7 @@ func _poses(e: Enemy) -> void:
 					top_at = "%s %.2f s" % [_bone_name(e, k), float(i) * DT]
 				if drop == 0.0 and v.y < low:
 					low = v.y
-					low_at = "%s %s" % [_bone_name(e, k), str(v.snappedf(0.01))]
+					low_at = "%s %s po %.2f s" % [_bone_name(e, k), str(v.snappedf(0.01)), float(i) * DT]
 			for k in range(0, _edges.size(), 2):
 				var d := q[_edges[k]].distance_to(q[_edges[k + 1]]) - _rest_len[k / 2]
 				if d > grow:
@@ -379,7 +390,7 @@ func _poses(e: Enemy) -> void:
 			print("     %s: tył %.3f m (%s), dół %.3f (%s), góra %.3f (%s), rozciągnięcie %.3f (%s)" % [name, back, back_at, low, low_at, top, top_at, grow, grow_at])
 		check("%s: przed ścianą hali (tył %.3f m, ściana %.2f)" % [name, back, WALL_Z], back >= WALL_Z)
 		if low < INF:
-			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-HEAVY_TOL if r[0] == "sen" or String(r[0]).begins_with("atak") else -FLOOR_TOL))
+			check("%s: macki nie toną w posadzce (%.3f m)" % [name, low], low >= (-HEAVY_TOL if r[0] == "sen" or r[0] == "przebudzenie w hali" or String(r[0]).begins_with("atak") else -FLOOR_TOL))
 		check("%s: pod pomostem (%.2f z %.2f m)" % [name, top, DECK_Y], top <= DECK_Y)
 		check("%s: siatka cała (najdłuższe rozciągnięcie %.2f m, %s)" % [name, grow, grow_at], grow <= STRETCH)
 	# zanurzenie: po 0,35 s macki są zwinięte przy ciele, bo przed krawędzią gruntu (z = 1,1 m) wisiałyby w powietrzu
@@ -492,7 +503,7 @@ func _deck_death(e: Enemy, deck: float) -> void:
 func _fight() -> Array:
 	return [
 		[func(_t: float) -> Dictionary: return _info({"state": 0, "waiting": true}), 0.6],
-		[func(_t: float) -> Dictionary: return _info(), 1.5],
+		[func(t: float) -> Dictionary: return _wake_info(t), 2.1],
 		[func(t: float) -> Dictionary: return _attack_info(1, 1.0, 0.0, 1.0, t), _attack_len(1, 1.0, 0.0, 1.0) + 1.2],
 		[func(_t: float) -> Dictionary: return _info({"face": 1.0}), 0.4],
 		[func(t: float) -> Dictionary: return _attack_info(2, -1.0, 1.0, 1.0, t), _attack_len(2, -1.0, 1.0, 1.0) + 1.2],
@@ -645,6 +656,62 @@ func _restart(e: Enemy) -> void:
 	check("po 6 rundach walki, restarcie i dołączeniu w dowolnej fazie poza jest właściwa od pierwszej klatki (różnica %.4f m %s)" % [worst, where], worst < 0.001)
 
 # ---------------------------------------------------------------- śmierć
+
+## Droga przez podłogę: schodząca zwija macki od razu, wypływająca (ryk, śmierć w przejściu) rozkłada je dopiero na górze. Inaczej wisiałyby
+## w powietrzu przed czołem gruntu. Nad podłogą nic nie wchodzi w ścianę.
+func _through_floor(e: Enemy) -> void:
+	for face: float in [-1.0, 0.0, 1.0]:                # zanurzenie: macki mają się zwinąć, zanim zejdą przed czoło gruntu
+		for f in 40:
+			_step(e, _info({"face": face}))
+		var deep := -INF
+		var deep_at := ""
+		for f in int(Boss.SINK_T / DT):
+			var info := _dive_info(float(f) * DT, face)
+			_step(e, info)
+			var drop: float = boss_gd.view_depth(float(info["sink"])) * PX
+			var q := _skin(e)
+			for k in q.size():
+				if q[k].y - drop < -HEAVY_TOL and q[k].z > deep:
+					deep = q[k].z
+					deep_at = "%s po %.2f s" % [_bone_name(e, k), float(f) * DT]
+		if verbose:
+			print("     zanurza się zwrot %.0f: przód pod podłogą %.3f m (%s)" % [face, deep, deep_at])
+		check("zanurzenie zwrot %.0f: macki zwinięte, zanim zejdą przed czoło gruntu (przód %.2f m, %s)" % [face, deep, deep_at], deep <= PASS_FRONT)
+	for case: Array in [["przejście", _info({"move": 3, "sink": 1.0, "move_left": 0.8, "move_dur": 2.0})], ["zapowiedź wynurzenia", _info({"move": 4, "sink": 0.8, "move_left": 0.5, "move_dur": 1.2})],
+			["ryk po wynurzeniu", _info({"move": 4, "sink": 0.65, "move_left": 0.0, "move_dur": 1.2})]]:
+		var info: Dictionary = (case[1] as Dictionary).duplicate()
+		for f in 50:
+			_step(e, info)
+		var dies: bool = case[0] != "ryk po wynurzeniu"
+		if dies:
+			info["alive"] = false
+			e.corpse_hold = Enemy.CORPSE_HOLD
+			e.die(1.0)
+		else:
+			info = _info({"move": 1, "move_left": Boss.ROAR_T, "move_dur": Boss.ROAR_T, "maw_open": true, "sink": info["sink"]})
+		var front := -INF
+		var front_at := ""
+		var back := INF
+		for f in 30:
+			info["sink"] = maxf(0.0, float(info["sink"]) - DT * Boss.SINK_VIS_RATE)
+			info["move_left"] = maxf(0.0, float(info["move_left"]) - DT)
+			_step(e, info)
+			var drop: float = boss_gd.view_depth(float(info["sink"])) * PX
+			var q := _skin(e)
+			for k in q.size():
+				var v := q[k] - Vector3(0.0, drop, 0.0)
+				if v.y > 0.0:
+					back = minf(back, v.z)
+				elif v.y < -HEAVY_TOL and v.z > front:
+					front = v.z
+					front_at = "%s po %.2f s" % [_bone_name(e, k), float(f + 1) * DT]
+		if verbose:
+			print("     wypływa (%s): przód pod podłogą %.3f m (%s), tył %.3f m" % [case[0], front, front_at, back])
+		check("wypływa spod podłogi (%s): macki odrastają dopiero nad podłogą (przód %.2f m, %s)" % [case[0], front, front_at], front <= PASS_FRONT)
+		check("wypływa spod podłogi (%s): nie wchodzi w ścianę (tył %.2f m)" % [case[0], back], back >= WALL_Z)
+		if dies:
+			e.revive()
+		_step(e, _info())
 
 func _death(e: Enemy) -> void:
 	for start: Array in [["fala", _attack_info(3, 1.0, 1.0, 1.0, 0.85)], ["macka w zamachu", _attack_info(1, -1.0, -1.0, 1.0, 0.7)], ["spokój", _info({"face": -1.0})],

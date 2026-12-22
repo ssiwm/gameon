@@ -23,12 +23,14 @@ const HOLD_T := 0.06             ## s po ciosie: poza uderzenia trzyma
 const RECOVER_T := 0.42          ## s po ciosie: koniec powrotu do otwartej paszczy
 const BURST_T := 0.12            ## s przed końcem zapowiedzi wynurzenia: kolce i szpony przebijają podłogę
 const BURST_RISE := 0.17         ## o tyle wtedy podskakuje (układ modelu)
-const WAKE_T := 1.1              ## s: przebudzenie — wstaje i pręży się (paszcza zamknięta, bo strzał w nią jeszcze się nie liczy)
+const WAKE_T := 1.1              ## s: przebudzenie — wstaje i pręży się. W hali budzi się rykiem (`Ph.ROAR`, paszcza otwarta), a tu zostaje jego wygaszenie
 const HIT_T := 0.32              ## s: odruch po trafieniu
 const FOLD_T := 0.22             ## s: macki kurczą się pod podłogą i odrastają przy wynurzeniu
 const FOLDED := 0.12             ## skala zwiniętych macek i ogona: przed czołem gruntu (z = 1,1 m) nic nie wisi
 const HUMP_BACK := 0.225         ## garb cofnięty w głąb (układ modelu): dolne płyty nie wychodzą przed czoło gruntu
 const BACK_SINK := Vector2(0.64, 0.78)      ## cofa się dopiero na tej głębokości (`sink`): wyżej wyprostowane plecy weszłyby w ścianę
+const SINK_FOLD := 0.06          ## postęp zanurzenia, od którego macki się kurczą
+const CLEAR_SINK := 0.04          ## płycej (`sink`) wypływające macki mogą się już rozkładać
 const TAIL_FOLD_T := 0.40        ## s: ogon jest dłuższy od macek, więc kurczy się i odrasta wolniej
 const JAW_SHUT := -14.0          ## °: szczęka uśpionej
 ## s: wygaszanie różnicy pozy po wejściu w fazę (`IMPACT` krótko: poza uderzenia jest ciągiem dalszym zamachu)
@@ -259,7 +261,8 @@ func points() -> Dictionary:
 ## Jedna klatka. `info` z boss.gd (`view_info`), `face` −1…1 już wygładzone przez bossa. Zwraca ruch całej bryły dla `enemy3d.gd`:
 ## drżenie w bok [m], obrót wokół pionu [rad] i skalę wysokości.
 func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float) -> Dictionary:
-	face = clampf(face, -1.0, 1.0)
+	# schodzi i wychodzi przodem do kamery: obrócona wysuwałaby uniesioną rękę daleko przed czoło gruntu
+	face = clampf(face, -1.0, 1.0) * (1.0 - smoothstep(0.2, 0.6, float(info.get("sink", 0.0))))
 	_deck = float(info.get("deck", 0.0))
 	var pu := phase_of(info, dead)
 	var ph: int = pu[0]
@@ -284,7 +287,9 @@ func step(delta: float, face: float, info: Dictionary, dead: bool, dead_t: float
 	_ph = ph
 	_ph_t += delta
 	_compose(ph, float(pu[1]), face, info, dead_t)
-	var fold := 1.0 if ph == Ph.UNDER or ph == Ph.EMERGE or ph == Ph.SINK and float(pu[1]) > 0.35 else 0.0
+	# macki i ogon odrastają dopiero nad podłogą: wypływająca (ryk, śmierć w przejściu) miałaby je przed czołem gruntu
+	var deep := ph != Ph.SINK and float(info.get("sink", 0.0)) > CLEAR_SINK
+	var fold := 1.0 if ph == Ph.UNDER or ph == Ph.EMERGE or deep or ph == Ph.SINK and float(pu[1]) > SINK_FOLD else 0.0
 	_fold = fold if _fresh else move_toward(_fold, fold, delta / FOLD_T)
 	_tail_fold = fold if _fresh else move_toward(_tail_fold, fold, delta / TAIL_FOLD_T)
 	if _fresh:
@@ -354,7 +359,7 @@ func _compose(ph: int, u: float, face: float, info: Dictionary, dead_t: float) -
 		Ph.ROAR:
 			_idle(0.4, 1.0)
 			_open(1.0)
-			_roar(smoothstep(0.0, 0.3, u), 1.0)
+			_roar(smoothstep(0.0, 0.3, u), 1.0, smoothstep(0.0, 0.55, _wake))      # po wynurzeniu ogon jest już w górze
 		Ph.SINK:
 			_idle(1.0 - 0.8 * u, 0.6)
 			_dive(smoothstep(0.0, 0.6, u))
@@ -364,7 +369,7 @@ func _compose(ph: int, u: float, face: float, info: Dictionary, dead_t: float) -
 			_raw[RISE] += Vector3(0.0, BURST_RISE * (1.0 - smoothstep(0.0, BURST_T, left)), 0.0)
 		Ph.DEAD:
 			_dying(dead_t, face)
-	if _wake < WAKE_T and ph != Ph.DEAD and ph != Ph.STUN:
+	if _wake < WAKE_T and ph == Ph.IDLE:          # w `Ph.ROAR` byłby drugi ryk na pierwszym: tylna macka tonęła 10 cm w posadzce
 		_roar(smoothstep(0.1, 0.4, _wake) * (1.0 - smoothstep(0.65, WAKE_T, _wake)), 0.0)
 	if _deck > 0.0:                               # ogon (prawa strona) wisi tuż pod deskami: nie unosi się i nie idzie nad grzbiet
 		_raw[TAILP] = Vector3(minf(_raw[TAILP].x, 0.0), _raw[TAILP].y, 0.0)
@@ -411,7 +416,7 @@ func _attack(atk: int, c: float, v: float, side: float, yaw: float, keep := -1.0
 			_raw[TAILP].x += 6.0 * hold
 			for s: float in [-1.0, 1.0]:
 				var a := ARM_L if s < 0.0 else ARM_R
-				_raw[a] += Vector3(-8.0 * hold + 10.0 * blow, s * 8.0 * hold, s * (10.0 * hold * _room(s) - 6.0 * blow))
+				_raw[a] += Vector3(-8.0 * hold + 10.0 * blow, s * 8.0 * hold * _room(s), s * (10.0 * hold * _room(s) - 6.0 * blow))
 				_raw[a + 1].x += -8.0 * hold + 12.0 * blow
 		SWEEP:
 			# oba szpony i ogon nad głową, potem wszystko naraz w posadzkę: fala idzie w obie strony
@@ -481,14 +486,15 @@ func _stunned() -> void:
 		_raw[a + 1] += Vector3(12.0, 0.0, s * -6.0)
 		_raw[a + 2].x += 16.0 + 4.0 * sin(t * 5.2 + s)
 
-## Ryk: wyprężona, ręce na boki, ogon w górze. `jaw` 0 = z zamkniętą paszczą (przebudzenie).
-func _roar(w: float, jaw: float) -> void:
+## Ryk: wyprężona, ręce na boki, ogon w górze. `jaw` 0 = z zamkniętą paszczą (gasnące przebudzenie); `rise` 0–1: ile ogona i wychylenia
+## już jest (śpiąca wstaje z ziemi wolniej, niż ryczy).
+func _roar(w: float, jaw: float, rise := 1.0) -> void:
 	var tr := sin(_look * 34.0) * w
 	_raw[SPINE] += Vector3(-8.0 * w, 0.0, 0.8 * tr)
 	_raw[HEAD] += Vector3(-9.0 * w, 0.0, 1.8 * tr)
 	_raw[JAW].x += (9.0 * w + 2.0 * tr) * jaw
-	_raw[SHIFT] += Vector3(0.0, 0.015, 0.06) * w
-	_raw[TAILP] += Vector3(12.0 * w, 0.0, 0.25 * w)
+	_raw[SHIFT] += Vector3(0.0, 0.015, 0.06 * rise) * w
+	_raw[TAILP] += Vector3(12.0, 0.0, 0.25) * w * rise
 	_raw[TENTP].y += 0.9 * w
 	for s: float in [-1.0, 1.0]:
 		var a := ARM_L if s < 0.0 else ARM_R
