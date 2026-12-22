@@ -2143,6 +2143,7 @@ func _sync_enemies(delta: float) -> void:
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
+		st["near"] = near
 		_estate[id] = st
 		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
 		if dying and not near:
@@ -2300,10 +2301,10 @@ func _wood_at(feet: Vector2) -> bool:
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
 ## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
-## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie.
+## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
 static func attack_began(info: Dictionary, st: Dictionary, winding: bool, near := true) -> bool:
 	if info.has("attack_seq"):
-		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
 	return bool(st["wind"]) and not winding
 
 ## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi

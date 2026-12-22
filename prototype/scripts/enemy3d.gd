@@ -35,6 +35,7 @@ const CEIL_PLATE := 4.0                    ## px: najgrubsza płyta pomostu (Lev
 ## (`_squeeze_pose`). Stalker (SPEC `phase`) jako jedyny przenika przeszkody — bez tych ograniczeń, z krawędzią przenikania w shaderze;
 ## wyjątek to lita skała nad głową (SPEC `duck`).
 const BLADE_SPIN := 2100.0                 ## °/s (`_ease_blade`): 35° na 1/60 s, najszybsze cięcie tasakiem ma 32°
+const WALL_RATE := 6.0                     ## 1/s (`_wall_step`)
 const BLADE_SLACK := 0.3                   ## px: tyle ostrza tasaka może wejść w świat, zanim obrócimy je w dłoni (cel planu: ≤ 4 px)
 const SQUEEZE_LEAD := 0.25                 ## s: prześwit sprawdzamy na drodze, jaką ciało przejdzie w tym czasie — schyla się, zanim wejdzie
 const SQUEEZE_RISE := 0.15                 ## s: wygładzenie powrotu prześwitu w górę (krawędź kraty bez drgań); w dół od razu (jest wyprzedzenie)
@@ -1082,7 +1083,7 @@ var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
 var _ceil_cache: Dictionary = {}        ## kesz sond `ceiling` na klatkę `pose()` (półkolumny 8 px, zawsze z limitem ≥ CEIL_PROBE)
-var _wall_cache: Dictionary = {}        ## kesz sond `wall` na klatkę `pose()` (pasy 2 px, zawsze z limitem ≥ 64 px)
+var _wall_cache: Dictionary = {}        ## kesz sond `wall` na klatkę `pose()` (dokładne pasy, zawsze z limitem ≥ 64 px)
 static var _sole_cache: Dictionary = {}
 ## `_sole_samples` spłaszczone na rodzaj i łapę („rodzaj/klucz”): [kości bez powtórzeń, numer kości wpływu, punkt w przestrzeni kości, waga,
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
@@ -1432,8 +1433,9 @@ func _cleave_wall(delta: float) -> void:
 	var need := maxf(reach - _wall_at(fw, CLEAVE_STEP, SQUEEZE_WALL, CLEAVE_REACH.x), 0.0) * smoothstep(hit - 0.16, hit - 0.03, _motion_time)
 	# stopień niższy niż dłoń: ostrze mija go w zamachu górą, dopiero na dole trafia w jego bok
 	need = maxf(need, maxf(CLEAVE_REACH.y + rise - _wall_at(fw, 2.0, CLEAVE_STEP, CLEAVE_REACH.x), 0.0) * smoothstep(hit - 0.12, hit - 0.01, _motion_time))
-	# ściana znika z drogi (wskakuje na stopień, odwraca się): wraca najwyżej CLEAVE_LET px/s
-	need = maxf(need, _cleave_need - CLEAVE_LET * delta) if _motion_drawn == "cleave" else need
+	# ściana pojawia się albo znika (wskakuje na stopień, odwraca się): najwyżej CLEAVE_LET px/s; w obrocie sonda zmienia stronę, więc waży |_face|
+	need *= absf(_face)
+	need = move_toward(_cleave_need, need, CLEAVE_LET * delta) if _motion_drawn == "cleave" else need
 	_cleave_need = need
 	if need <= 0.0:
 		return
@@ -1447,6 +1449,8 @@ func _start_blend(dur := XF_T) -> void:
 	if _last_p.is_empty() or _skipped or _dead or not _is_biped():
 		return
 	_xf_from = _last_p.duplicate()
+	for key in _sq_add:                                       # przysiad pod kładką dolicza `_squeeze_pose` także do mieszanej pozy: dwa razy to skok głowy o 13 px
+		_xf_from[key] = float(_xf_from[key]) - float(_sq_add[key])
 	_xf_t = 0.0
 	_xf_len = dur
 
@@ -1805,7 +1809,19 @@ func _blade_toward(basis: Basis, weight: float, d: Array) -> Basis:
 ## Waga `wall_dir` (ostrze pionowo przed murem na końcu niskiego korytarza): klip ją wyłącza, a powrót po ciosie tasakiem unosi ostrze przez
 ## całe 0,4 s — samo wygaszenie klipu obracało je o 90° w 5 klatek.
 func _wall_aim() -> float:
-	return _sq_wall * maxf(1.0 - _motion_weight, _cleave_rise() if _motion_name == "cleave" else 0.0)
+	return _sq_wall * _wall_w
+
+## Raz na klatkę: klip i stany z własnym kierunkiem ostrza (`stun_dir`, `charge_dir`, `skid_dir`) przejmują je od `wall_dir` i oddają płynnie
+## (WALL_RATE). Bez tego tasak przeskakiwał o 48–117° w klatce, a w ogłuszeniu i poślizgu dwa kierunki ciągnęły go w przeciwne strony.
+func _wall_step() -> void:
+	if not (_spec.get("death_blade", {}) as Dictionary).has("wall_dir"):
+		return
+	var sum := 0.0
+	for n in _w:
+		sum += float(_w[n])
+	var own := (float(_w.get("stun", 0.0)) + float(_w.get("charge", 0.0)) + float(_w.get("skid", 0.0))) / maxf(sum, 0.0001)
+	var want := (1.0 - own) * maxf(1.0 - _motion_weight, _cleave_rise() if _motion_name == "cleave" else 0.0)
+	_wall_w = move_toward(_wall_w, want, WALL_RATE * _pose_dt) if _blade_was != Vector3.ZERO else want
 
 ## 0..1: ostrze po ciosie wraca w górę (`_wall_aim`).
 func _cleave_rise() -> float:
@@ -2473,7 +2489,8 @@ var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone
 var _chop_prev := -1.0                       ## s klipu ciosu `cleave` z poprzedniej klatki (`_chop_cue`); −1 poza nim
 var _low_w := Vector2.ZERO                   ## udział zamachu zza barku (x, `cleave_low`) i przy żebrach (y, `cleave_tight`) według prześwitu nad nim
 var _blade_was := Vector3.ZERO               ## oś ostrza w poprzedniej klatce (układ wroga, `_ease_blade`); zero — jeszcze nie rysowane
-var _blade_late := false                     ## ostrze zostało w obrocie za ręką (`_ease_blade`)
+var _wall_w := 1.0                          ## waga `wall_dir` poza samą ścianą: 0 w klipie i w stanach z własnym kierunkiem ostrza (`_wall_step`)
+var _sq_add := {}                            ## o tyle `_squeeze_pose` obniżył `_last_p` (`_start_blend`)
 var _cleave_need := 0.0                      ## px: o tyle cofnięty jest zamach przed ścianą (`_cleave_wall`)
 var _blade_turn := 0.0                       ## ostatni obrót dłoni z `_clamp_blade` (rad): w następnej klatce ta sama strona ma pierwszeństwo
 var _paw_prev := -1.0                        ## postęp zapowiedzi `charge_paw` z poprzedniej klatki (`_paw_cues`); −1 poza nią
@@ -5079,7 +5096,7 @@ func revive() -> void:
 	_low_w = Vector2.ZERO
 	_cleave_need = 0.0
 	_blade_was = Vector3.ZERO
-	_blade_late = false
+	_wall_w = 1.0
 	_sq_room = INF
 	_sq_fb = 0.0
 	_sq_wall = 0.0
@@ -9117,12 +9134,12 @@ func _ceil_at(dx: float, lim: float) -> float:
 	_ceil_cache[k] = r
 	return minf(r, lim)
 
-## Keszowana sonda `wall` na jedną klatkę `pose()` (pasy 2 px w pionie, zawsze z limitem ≥ 64 px): usuwa setki powtórzonych wywołań
-## `wall.call()` w `_blade_over` przy obrocie dłoni w `_clamp_blade`.
+## Keszowana sonda `wall` na jedną klatkę `pose()` (klucz: dokładny pas, zawsze z limitem ≥ 64 px): usuwa setki powtórzonych wywołań
+## `wall.call()` w `_blade_over` przy obrocie dłoni w `_clamp_blade` (tam wysokość punktu jest zaokrąglona do 1 px).
 func _wall_at(dir: float, h0: float, h1: float, lim: float) -> float:
 	if not wall.is_valid():
 		return lim
-	var k := Vector3i(1 if dir >= 0.0 else -1, int(floor(h0 * 0.5)), int(floor(h1 * 0.5)))
+	var k := Vector3i(1 if dir >= 0.0 else -1, roundi(h0 * 100.0), roundi(h1 * 100.0))
 	if _wall_cache.has(k):
 		return minf(float(_wall_cache[k]), lim)
 	var ask := maxf(lim, 64.0)
@@ -9267,6 +9284,7 @@ func _wall_shift(key: String, base: int) -> float:
 	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
 	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
+	var sliced := _spec.has("squeeze_ease")
 	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
@@ -9280,7 +9298,8 @@ func _wall_shift(key: String, base: int) -> float:
 		var q := g * point
 		var dx := (q.x - global_position.x) / PX
 		var h := (q.y - global_position.y) / PX
-		pts.append(Vector2(dx, h))
+		if sliced:
+			pts.append(Vector2(dx, h))
 		if dx > 0.0:
 			hi = Vector3(maxf(hi.x, dx), minf(hi.y, h), maxf(hi.z, h))
 		elif dx < 0.0:
@@ -9288,11 +9307,11 @@ func _wall_shift(key: String, base: int) -> float:
 	if hi.x > 0.0:
 		var face := float(wall.call(1.0, hi.y, hi.z, hi.x + 1.0))
 		if face < hi.x:
-			return -_wall_into(pts, 1.0) if _spec.has("squeeze_ease") else face - hi.x
+			return -_wall_into(pts, 1.0) if sliced else face - hi.x
 	if lo.x < 0.0:
 		var face := float(wall.call(-1.0, lo.y, lo.z, -lo.x + 1.0))
 		if face < -lo.x:
-			return _wall_into(pts, -1.0) if _spec.has("squeeze_ease") else -lo.x - face
+			return _wall_into(pts, -1.0) if sliced else -lo.x - face
 	return 0.0
 
 const WALL_GRAZE := 1.5                      ## px (`_wall_into`)
@@ -9314,11 +9333,11 @@ func _wall_into(pts: PackedVector2Array, dir: float) -> float:
 		var h1 := minf(h + 1.99, top - WALL_GRAZE)
 		var out := _outline_x(hull, h, h1, dir)
 		if out > over:
-			over = maxf(over, out - (_wall_at(dir, h, h1, out + 1.0) if h1 == h + 1.99 else float(wall.call(dir, h, h1, out + 1.0))))
+			over = maxf(over, out - _wall_at(dir, h, h1, out + 1.0))
 		h += 2.0
 	var tip := _outline_x(hull, top - WALL_GRAZE, top, dir)
 	if tip > over:                                            # mur sięga też niżej: liczy się i sam wierzch
-		over = maxf(over, tip - float(wall.call(dir, top - WALL_GRAZE - 0.5, top - WALL_GRAZE, tip + 1.0)))
+		over = maxf(over, tip - _wall_at(dir, top - WALL_GRAZE - 0.5, top - WALL_GRAZE, tip + 1.0))
 	return over
 
 ## Najdalszy punkt wypukłego obrysu `hull` w stronę `dir` w pasie wysokości h0…h1 (px od osi ciała, najmniej 0).
@@ -9526,7 +9545,7 @@ func _blade_over(g: Transform3D, hb: Transform3D, pts: Array, stop_at := INF) ->
 		if not _airborne and h < 0.5:
 			over = maxf(over, 0.5 - h)                # raport Rzeznik-AAA A1: na ziemi ostrze nigdy nie schodzi pod podłogę (np. zapowiedź szarży)
 		if wall.is_valid() and absf(dx) > 0.5:
-			over = maxf(over, absf(dx) - _wall_at(signf(dx), h - 0.5, h + 0.5, absf(dx) + 1.0))
+			over = maxf(over, absf(dx) - _wall_at(signf(dx), roundf(h) - 0.5, roundf(h) + 0.5, absf(dx) + 1.0))
 		if ceiling.is_valid():
 			var room := _ceil_at(dx, CEIL_PROBE)
 			var col := floorf((x0 + dx) / 16.0)
@@ -9602,20 +9621,34 @@ func _clamp_blade() -> void:
 	if best != 0.0:
 		_rot_world(hand, axis, best)
 
-## W obrocie ciała (SPEC `squeeze_ease`) ostrze obraca się najwyżej BLADE_SPIN na sekundę: tuż przy murze dłoń zatacza łuk przez ścianę,
-## ochrona wypycha rękę i nadgarstek przeskakiwał o 50–100° w jednej klatce. Sama oś ostrza — płaz zostaje ku kamerze.
+## Ostrze (SPEC `squeeze_ease`) obraca się najwyżej BLADE_SPIN na sekundę: gdy w obrocie ciała tuż przy murze dłoń zatacza łuk przez ścianę
+## albo stan zmienia kierunek tasaka na przeciwny, nadgarstek przeskakiwał o 50–120° w jednej klatce. Gdy krok do celu wchodzi w świat, ostrze
+## idzie w bok, na zewnątrz prawej ręki: tam zajmuje najmniej miejsca (pod kładką 29 px nie przejdzie ani dołem, ani górą). Zahaczenie do 1,5 px (12 cm) przez
+## chwilę widać mniej niż przeskok o 90°; głębiej — zostaje poza z `_clamp_blade`. Sama oś ostrza, płaz zostaje ku kamerze.
 func _ease_blade() -> void:
 	var hand: int = _blade[0]
 	var to_enemy := _transform_under(_sk, self).basis.orthonormalized()
-	var now := (to_enemy * (_gp(hand).basis.orthonormalized() * (_blade[1] as Vector3))).normalized()
-	var turn := _blade_was.angle_to(now) if _blade_was != Vector3.ZERO else 0.0
+	var hp := _gp(hand)
+	var now := (to_enemy * (hp.basis.orthonormalized() * (_blade[1] as Vector3))).normalized()
 	var most := deg_to_rad(BLADE_SPIN) * _pose_dt
-	_blade_late = turn > most and most > 0.0 and (_blade_late or absf(_face) < 1.0)      # po obrocie dogania rękę
-	if _blade_late:
-		var axis := _blade_was.cross(now)
-		axis = axis.normalized() if axis.length() > 0.001 else Vector3.BACK
-		now = _blade_was.rotated(axis, most)
-		_rot_world(hand, (to_enemy.inverse() * axis).normalized(), most - turn)
+	if _blade_was != Vector3.ZERO and most > 0.0 and _blade_was.angle_to(now) > most:
+		var best := 1.5
+		var basis := hp.basis
+		for to: Vector3 in [now, Vector3.BACK]:
+			var axis := _blade_was.cross(to)
+			axis = axis.normalized() if axis.length() > 0.001 else Vector3.UP
+			var at := _blade_was.rotated(axis, minf(most, _blade_was.angle_to(to)))
+			var back := now.cross(at)
+			back = back.normalized() if back.length() > 0.001 else Vector3.BACK
+			var cb := Basis((to_enemy.inverse() * back).normalized(), now.angle_to(at)) * hp.basis
+			var over := _blade_over(_sk.global_transform, Transform3D(cb, hp.origin), _blade[3], best)
+			if over < best - 0.01:
+				best = over
+				basis = cb
+			if best <= BLADE_SLACK:
+				break
+		_set_global_basis(hand, basis)
+		now = (to_enemy * (basis.orthonormalized() * (_blade[1] as Vector3))).normalized()
 	_blade_was = now
 
 ## Wysokość modelu nad stopami (px, SPEC `fit` „height”); 0 — model dopasowany inną miarą.
@@ -9744,7 +9777,11 @@ func _squeeze_amount() -> float:
 ## pod kratą zaczyna się od schylonej pozy.
 func _squeeze_pose(p: Dictionary) -> void:
 	_sq_wall = 0.0
+	_sq_add = {}
+	_wall_step()
 	var low := _squeeze_amount()
+	if _motion_name == "butcher_roar" and is_finite(_sq_room):        # pod niską kładką strop spycha rękę w dół: łokieć z klipu przerzucał się o 14 px
+		_elbow_back(p, _motion_weight * clampf(_fit_px() + 2.0 - _sq_room, 0.0, 1.0))      # otwarte niebo: `_fit_px` + 2
 	if low <= 0.0:
 		return
 	var hips_h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
@@ -9766,9 +9803,9 @@ func _squeeze_pose(p: Dictionary) -> void:
 				k *= absf(_face)                                     # w obrocie sonda zmienia stronę w jednej klatce: wtedy ściana nic nie waży
 			share = lerpf(share, 1.0, k)
 			_sq_wall = k * clampf(low * px_m / 8.0, 0.0, 1.0)
-			if _spec.has("squeeze_ease"):                             # w głębokim przysiadzie dłoń mija bark o włos: łokieć zostaje z tyłu
-				p["elbowR"] = (p.get("elbowR", Vector3.ZERO) as Vector3).lerp(Vector3(-0.98, 0.0, 0.2), _sq_wall)
 			drop_max = hips_h * lerpf(SQUEEZE_DROP_MAX, SQUEEZE_DROP_WALL, k)
+	if _spec.has("squeeze_ease"):                                     # w głębokim przysiadzie dłoń mija bark o włos: łokieć zostaje z tyłu
+		_elbow_back(p, _sq_wall)
 	var drop := minf(low * share, drop_max)
 	# wysocy schylają się od pozy wyprostowanej (brak do `_fit_px`), Stalker od bieżącej, już zgarbionej
 	var top0 := cos(deg_to_rad(clampf(float(p["lean"]), 0.0, SQUEEZE_LEAN_MAX))) if _spec.has("duck") else 1.0
@@ -9801,6 +9838,11 @@ func _squeeze_pose(p: Dictionary) -> void:
 			_last_p["shift"] = float(_last_p.get("shift", 0.0)) - back
 		_last_p["drop"] = float(_last_p.get("drop", 0.0)) + drop
 		_last_p["lean"] = float(_last_p.get("lean", 0.0)) + d_lean
+		if _spec.has("squeeze_ease"):
+			_sq_add = {"shift": -back, "drop": drop, "lean": d_lean}
+
+func _elbow_back(p: Dictionary, weight: float) -> void:
+	p["elbowR"] = (p.get("elbowR", Vector3.ZERO) as Vector3).lerp(Vector3(-0.98, 0.0, 0.2), weight)
 
 ## Sprzężenie zwrotne schylania: wierzch otoczki skóry po pełnej pozie (klip, dłonie pod stropem, tasak) kontra prześwit — nadmiar albo
 ## zapas poprawia obniżenie w następnej klatce (SQUEEZE_GAIN). Liczone tylko pod stropem niższym niż model, otoczka to kilkaset punktów.

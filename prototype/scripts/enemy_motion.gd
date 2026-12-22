@@ -196,12 +196,17 @@ const KEYS := {
 		[0.84,{"lean": -2.0,"drop": 0.02,"shift": 0.0,"head": 0.8,"claw": 0.5,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.30,1.08,1.08),"hL": Vector3(0.28,1.06,-1.06)}]],
 	# Ryk Rzeźnika przy „zauważył cię” (raport Rzeznik-AAA L5, GESTURES): otwarta, szeroka sylwetka — głowa odchylona w górę (oczy w oczodołach),
 	# lewa ręka z rozczapierzonymi pazurami wyrzucona w przód-górę, prawa cofnięta szeroko w tył z tasakiem uniesionym za barkiem (poniżej 48 px
-	# stropu Pompowni, bez zasłaniania lewej ręki i bez ściskania bicepsa), na końcu powrót do postawy marszu.
-	"butcher_roar": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
-		[0.0,{"lean": 6.0,"drop": 0.06,"shift": 0.02,"head": 0.4,"chest_yaw": 0.0,"claw": 0.1,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.08,0.92,0.74),"hL": Vector3(0.24,0.94,-0.70)}],
-		[0.24,{"lean": -13.0,"drop": 0.0,"shift": -0.05,"head": -0.35,"chest_yaw": -16.0,"claw": -0.35,"wristR": -10.0,"wristL": -14.0,"hR": Vector3(-0.56,1.52,0.74),"hL": Vector3(0.50,1.74,-0.58)}],
-		[0.58,{"lean": -10.0,"drop": 0.01,"shift": -0.04,"head": -0.30,"chest_yaw": -12.0,"claw": -0.30,"wristR": -8.0,"wristL": -10.0,"hR": Vector3(-0.50,1.46,0.74),"hL": Vector3(0.46,1.66,-0.60)}],
-		[0.86,{"lean": 2.0,"drop": 0.02,"shift": 0.0,"head": 0.75,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}]],
+	# stropu Pompowni, bez zasłaniania lewej ręki i bez ściskania bicepsa), na końcu powrót do postawy marszu. `elbowR` prowadzi łokieć bokiem w drodze
+	# za bark i z powrotem: ramię mijało tam domyślny kierunek łokcia, łokieć przeskakiwał o 12 px, a tasak o 168° w jednej klatce.
+	"butcher_roar": [[-1.0,{"lean": 2.0,"drop": 0.01,"shift": 0.0,"head": 0.7,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3.ZERO,"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
+		[0.0,{"lean": 6.0,"drop": 0.06,"shift": 0.02,"head": 0.4,"chest_yaw": 0.0,"claw": 0.1,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(0.35,0.31,0.30),"hR": Vector3(0.08,0.92,0.74),"hL": Vector3(0.24,0.94,-0.70)}],
+		[0.08,{"elbowR": Vector3(0.27,0.40,0.75)}], [0.16,{"elbowR": Vector3(0.80,0.59,0.13)}],
+		[0.24,{"lean": -13.0,"drop": 0.0,"shift": -0.05,"head": -0.35,"chest_yaw": -16.0,"claw": -0.35,"wristR": -10.0,"wristL": -14.0,"elbowR": Vector3(0.58,0.28,0.21),"hR": Vector3(-0.56,1.52,0.74),"hL": Vector3(0.50,1.74,-0.58)}],
+		[0.34,{"elbowR": Vector3.ZERO}], [0.40,{"elbowR": Vector3.ZERO}], [0.50,{"elbowR": Vector3(0.52,-0.47,-0.24)}],
+		[0.58,{"lean": -10.0,"drop": 0.01,"shift": -0.04,"head": -0.30,"chest_yaw": -12.0,"claw": -0.30,"wristR": -8.0,"wristL": -10.0,"elbowR": Vector3(0.26,-0.23,0.90),"hR": Vector3(-0.50,1.46,0.74),"hL": Vector3(0.46,1.66,-0.60)}],
+		[0.67,{"elbowR": Vector3(0.86,0.43,0.28)}], [0.76,{"elbowR": Vector3(-0.37,0.22,0.65)}],
+		[0.86,{"lean": 2.0,"drop": 0.02,"shift": 0.0,"head": 0.75,"chest_yaw": 0.0,"claw": 0.2,"wristR": 0.0,"wristL": 0.0,"elbowR": Vector3(-0.35,-0.42,0.49),"hR": Vector3(0.09,0.92,0.72),"hL": Vector3(0.16,0.90,-0.70)}],
+		[0.97,{"elbowR": Vector3.ZERO}]],
 	# Otrząśnięcie na końcu ogłuszenia (A5): z pozy `stun` (nisko, łeb zwisa) kilka coraz słabszych przechyłów łba, prostowanie i krótkie parsknięcie
 	# z głową w górze. Bez kanałów dłoni — ręce zostają z pozy pod spodem (ogłuszenie → spoczynek).
 	"shake": [[-1.0,{"lean": 1.0,"drop": 0.01,"shift": 0.0,"head": 0.6,"head_roll": 0.0}],

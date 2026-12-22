@@ -2249,7 +2249,8 @@ func _test_butcher_etap3() -> void:
 	var was := {"wind": false, "attack_seq": 2}
 	check("Rzeźnik/E3 widok: cios `cleave` spoza zasięgu pozy (90 m) nie gra, inne wrogi bez zmian",
 		not view.attack_began(hit_now, was, false, false) and view.attack_began(hit_now, was, false, true)
-		and view.attack_began({"attack_seq": 3, "attack_action": "smash"}, was, false, false))
+		and not view.attack_began(hit_now, {"wind": false, "attack_seq": 2, "near": false}, false, true)          # kamera weszła w zasięg w klatce trafienia
+		and view.attack_began({"attack_seq": 3, "attack_action": "smash"}, {"wind": false, "attack_seq": 2, "near": false}, false, false))
 	fake.free()
 	view.free()
 
