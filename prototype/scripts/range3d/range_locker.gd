@@ -19,6 +19,7 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const InteractMark := preload("res://scripts/interact_mark.gd")
+const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 
 const POS := Vector3(-2.78, 0.0, -1.55)       ## środek podstawy szafy (przy lewej ścianie, przed ławą — widać ją po obrocie w lewo)
 const SIZE := Vector3(0.42, 2.0, 1.5)         ## głębokość (x), wysokość, szerokość (wzdłuż tunelu)
@@ -65,22 +66,15 @@ func _ready() -> void:
 
 ## Szafa: tył, boki, strop, dno, półka na kolby, listwa z wycięciami na lufy, tabliczka z klawiszem i lampka; bronie w rzędzie.
 func _build_cabinet() -> void:
-	var steel: StandardMaterial3D = view._flat(Color(0.2, 0.22, 0.2), 0.55, 0.6)
-	var dark: StandardMaterial3D = view._flat(Color(0.32, 0.3, 0.26), 0.9, 0.0)        # jasna płyta tylna: ciemne bronie odcinają się od tła
-	var felt: StandardMaterial3D = view._flat(Color(0.12, 0.05, 0.04), 0.95)
 	var b := POS
-	view._box(Vector3(0.03, SIZE.y, SIZE.z), b + Vector3(-SIZE.x * 0.5, SIZE.y * 0.5, 0.0), dark)                     # tył
-	for sz in [-1.0, 1.0]:
-		view._box(Vector3(SIZE.x, SIZE.y, 0.03), b + Vector3(0.0, SIZE.y * 0.5, sz * SIZE.z * 0.5), steel)          # boki
-		view._box(Vector3(0.025, SIZE.y, 0.6), b + Vector3(SIZE.x * 0.5 + 0.2, SIZE.y * 0.5, sz * (SIZE.z * 0.5 + 0.02)), steel)   # otwarte drzwi
-	view._box(Vector3(SIZE.x, 0.04, SIZE.z), b + Vector3(0.0, SIZE.y - 0.02, 0.0), steel)                         # strop
-	view._box(Vector3(SIZE.x, SHELF_Y, SIZE.z), b + Vector3(0.0, SHELF_Y * 0.5, 0.0), steel)                       # dół z szufladami
-	for k in 3:
-		var dy := SHELF_Y * (float(k) + 0.5) / 3.0
-		view._box(Vector3(0.012, SHELF_Y / 3.0 - 0.03, SIZE.z - 0.1), b + Vector3(SIZE.x * 0.5 + 0.006, dy, 0.0), dark)   # front szuflady
-		view._box(Vector3(0.03, 0.02, 0.25), b + Vector3(SIZE.x * 0.5 + 0.02, dy + 0.06, 0.0), steel)                     # uchwyt
-	view._box(Vector3(SIZE.x - 0.04, 0.03, SIZE.z - 0.06), b + Vector3(0.0, SHELF_Y + 0.015, 0.0), felt)          # filc pod kolbami
-	view._box(Vector3(0.05, 0.04, SIZE.z - 0.06), b + Vector3(-0.06, SHELF_Y + 0.75, 0.0), felt)                # listwa pod lufy
+	RangeDress.put(self, "locker", RangeDress.at(b))              # korpus z szufladami, filc pod kolbami, listwa pod lufy (jasny tył: ciemne bronie odcinają się)
+	var front := b + Vector3(SIZE.x * 0.5, 0.05, SIZE.z * 0.5 - 0.01)
+	# skrzydło od strony stanowisk składa się na pół: pełne zasłaniałoby bronie w widoku karty (CAM_EYE)
+	RangeDress.put(self, "locker_leaf", RangeDress.at(front, deg_to_rad(-6.0)))
+	var fold := RangeDress.at(front, deg_to_rad(-6.0)) * RangeDress.at(Vector3(SIZE.z * 0.25 - 0.005, 0.0, 0.028), deg_to_rad(176.0))
+	RangeDress.put(self, "locker_leaf", fold)
+	var far := RangeDress.at(b + Vector3(SIZE.x * 0.5, 0.05, -SIZE.z * 0.5 + 0.01), deg_to_rad(12.0))
+	RangeDress.put(self, "locker_door", far * Transform3D(Basis.from_scale(Vector3(1.0, 1.0, -1.0)), Vector3.ZERO))
 	var ids: Array = fp.locker_weapons()
 	var step := (SIZE.z - 0.16) / float(maxi(1, ids.size() - 1))
 	for i in ids.size():
@@ -98,19 +92,20 @@ func _build_cabinet() -> void:
 		_home[int(ids[i])] = g.position
 	var inner := OmniLight3D.new()                                # świetlówka pod stropem szafy
 	inner.light_color = Color(1.0, 0.92, 0.78)
-	inner.light_energy = 1.6
-	inner.omni_range = 2.2
-	inner.position = b + Vector3(0.12, SIZE.y - 0.12, 0.0)
+	inner.light_energy = 0.55
+	inner.omni_range = 2.4
+	inner.omni_attenuation = 0.7
+	inner.position = b + Vector3(0.12, SIZE.y - 0.14, 0.0)            # rura świetlówki jest w modelu szafy
 	add_child(inner)
-	view._box(Vector3(0.04, 0.03, SIZE.z - 0.2), inner.position + Vector3(0.0, 0.03, 0.0), view._glow(Color(1.0, 0.92, 0.8), 2.5))
 	var lamp := SpotLight3D.new()
 	lamp.light_color = Color(1.0, 0.88, 0.7)
-	lamp.light_energy = 2.2
+	lamp.light_energy = 1.4
 	lamp.spot_range = 3.0
 	lamp.spot_angle = 55.0
-	lamp.position = b + Vector3(0.7, SIZE.y + 0.5, 0.0)
+	lamp.position = b + Vector3(0.7, SIZE.y + 0.5, 0.0)                         # klosz na wysięgniku nad szafą (model `gooseneck`)
 	lamp.rotation = Vector3(deg_to_rad(-70.0), deg_to_rad(90.0), 0.0)            # z tunelu w szafę (−x), w dół
 	add_child(lamp)
+	RangeDress.put(self, "gooseneck", RangeDress.at(b), false)
 	_build_sign(b)
 
 ## Szyld (D11): mosiężna tabliczka nad szafą jak tabliczki stanowisk kryjówki (bez świecenia i obrysu — dawny Label3D „SZAFA Z BRONIĄ · [F]”
@@ -194,12 +189,7 @@ func _build_tray() -> void:
 	_tray.name = "PartsTray"
 	_tray.visible = false
 	add_child(_tray)
-	var wood: StandardMaterial3D = view._flat(Color(0.2, 0.2, 0.19), 0.5, 0.6)
-	view._box(Vector3(TRAY_OUT + 0.06, 0.025, TRAY_LEN), Vector3(0.0, -0.0125, 0.0), wood, _tray)                  # blacha półki
-	view._box(Vector3(TRAY_OUT, 0.01, TRAY_LEN - 0.06), Vector3(0.0, 0.005, 0.0), view._flat(Color(0.16, 0.06, 0.05), 0.95), _tray)   # filc
-	view._box(Vector3(0.02, 0.04, TRAY_LEN), Vector3((TRAY_OUT + 0.06) * 0.5, 0.01, 0.0), wood, _tray)            # krawędź
-	for sz in [-1.0, 1.0]:
-		view._box(Vector3(TRAY_OUT + 0.3, 0.02, 0.02), Vector3(-0.15, -0.035, sz * (TRAY_LEN * 0.5 - 0.04)), wood, _tray)   # prowadnice
+	RangeDress.put(_tray, "tray", Transform3D.IDENTITY)
 
 func _no_shadow(n: Node) -> void:
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
