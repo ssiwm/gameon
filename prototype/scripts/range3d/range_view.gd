@@ -68,8 +68,9 @@ const RL_BOLT := {
 const RL_IN := 0.22                           ## s — podniesienie broni do przeładowania
 const RL_OUT := 0.2                           ## s — powrót do biodra
 const RL_RELEASE := 0.86                      ## postęp przeładowania, od którego broń wraca (naboje po jednym: dopiero po ostatnim)
-const FILL_E := 0.8                           ## energia wypełnienia rąk i broni,
-const FILL_RL := 0.22                         ## … przy przeładowaniu: broń podchodzi wtedy bokiem pod samo światło
+const FILL_AT := [Vector3(-0.45, 0.25, -0.35), Vector3(-0.12, 0.34, 0.05)]    ## wypełnienie rąk i broni: przy biodrze z lewej, w przeładowaniu znad oka —
+const FILL_E := [0.8, 0.75]                   ## broń podchodzi wtedy do kamery i świeci tym bokiem, na który patrzy gracz; energia
+const FILL_SPEC := [0.5, 0.18]                ## … i odblask (jasna stal komory z bliska wypalała się do bieli)
 const FLASH_S := 0.05                         ## s — światło błysku po strzale
 const EJECT_PUMP := 0.38                      ## s — pompka: łuska wylatuje dopiero przy przeładowaniu czółenkiem
 const REC_IMPULSE := Vector3(0.6, 1.0, 0.25)  ## prędkość po strzale: cofnięcie (m/s), uniesienie (rad/s), skręt (± rad/s); × WEAPON_POSE body / climb
@@ -284,9 +285,10 @@ func _ready() -> void:
 		(a as Node3D).visible = ARMS_FALLBACK and _fp_arms == null
 	# słabe wypełnienie tylko dla rąk i broni (z przodu z lewej, chłodne): skóra rękawic i tkanina mają rysunek, a nie płaską plamę w cieniu
 	_fill = OmniLight3D.new()
-	_fill.position = Vector3(-0.45, 0.25, -0.35)
+	_fill.position = FILL_AT[0]
 	_fill.omni_range = 1.8
-	_fill.light_energy = FILL_E
+	_fill.light_energy = FILL_E[0]
+	_fill.light_specular = FILL_SPEC[0]
 	_fill.light_color = Color(0.9, 0.93, 1.0)
 	_fill.light_cull_mask = 1 << (LAYER_VM - 1)
 	_fill.layers = 1 << (LAYER_VM - 1)
@@ -733,7 +735,9 @@ func _pose_reload(delta: float, on: bool) -> void:
 			bolt = smoothstep(0.70, 0.80, u)
 		_rl_b = bolt
 	var w := smoothstep(0.0, 1.0, _rl_w)
-	_fill.light_energy = lerpf(FILL_E, FILL_RL, w)
+	_fill.position = (FILL_AT[0] as Vector3).lerp(FILL_AT[1], w)
+	_fill.light_energy = lerpf(FILL_E[0], FILL_E[1], w)
+	_fill.light_specular = lerpf(FILL_SPEC[0], FILL_SPEC[1], w)
 	if _rl_w <= 0.0:
 		return
 	var key := String(d.key)
