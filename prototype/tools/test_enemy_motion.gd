@@ -1878,7 +1878,7 @@ func _st_step(e: Node3D, info: Dictionary, n: int, anim := "idle", flip := false
 		e.pose(1.0 / 60.0, anim, flip, Color.WHITE)
 
 func landing(e: Node3D, kind: String) -> void:
-	if Enemy.SPEC[kind].has("deform"): return
+	if Enemy.is_non_mixamo(kind): return
 	for vy in [-250.0, 0.0, 250.0]:
 		e.motion_context({"grounded": false})
 		e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, vy)
@@ -2058,6 +2058,11 @@ func hit_react() -> void:
 			for f in 6:
 				e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 				check(kind + " hit: series within limits", absf(float((e.get("_hr_x") as Vector4).x)) <= Enemy.HIT_MAX.x + 0.001)
+		elif kind == "vein":                         # własny szkielet: odruch to osobna warstwa, więc nie przerywa ciosu klipem
+			var rig: RefCounted = e.get("_vein_rig")
+			check("vein hit: reflex layer runs, no clip", String(e.get("_clip")) == "" and float(rig.get("_hit_t")) < 0.1)
+			for f in 40: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			check("vein hit: reflex settles", is_zero_approx(float(rig.call("_hit_now"))))
 		elif kind != "stalker" and Enemy.SPEC[kind].get("clips", false):
 			check(kind + " hit: clip unchanged", String(e.get("_clip")) == "hit")
 		if kind == "stalker":
@@ -2220,7 +2225,7 @@ func bone_step(a: PackedVector3Array, b: PackedVector3Array) -> float:
 ## Teraz pierwsza klatka upadku przesuwa kości najwyżej o kilka cm, a całe przejście nie szybciej niż marsz.
 func death_entry() -> void:
 	for kind in Enemy.SPEC:
-		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform"): continue
+		if kind in ["corpse", "stalker"] or Enemy.is_non_mixamo(kind): continue
 		for anim in ["walk", "idle"]:
 			var e: Node3D = Enemy.new()
 			root.add_child(e)
@@ -2414,7 +2419,7 @@ func corpse_fall() -> void:
 		var drop: float = c[2]
 		e.die(1.0, drop, float(c[3]))
 		var label := "%s corpse fall %.0f m" % [kind, drop]
-		var expected := 0.0 if Enemy.SPEC[kind].has("deform") else drop
+		var expected := 0.0 if Enemy.is_non_mixamo(kind) else drop
 		var last := 0.0
 		var monotonic := true
 		var early_sink := false
@@ -2432,7 +2437,7 @@ func corpse_fall() -> void:
 			if landed < 0.0 and d >= expected - 0.0001: landed = t
 			var settle := float(e.call("_settle_t"))
 			if t < settle + Enemy.CORPSE_HOLD and float(e.get("_sink_y")) < -0.0001: early_sink = true
-			if not Enemy.SPEC[kind].has("deform") and t >= settle and t < settle + Enemy.CORPSE_HOLD and frames % 6 == 0:
+			if not Enemy.is_non_mixamo(kind) and t >= settle and t < settle + Enemy.CORPSE_HOLD and frames % 6 == 0:
 				lying = minf(lying, lowest_skin(e))
 		check("%s: drops %.2f m (expected %.2f)" % [label, last, expected], absf(last - expected) < 0.001 and monotonic)
 		if expected > 0.0:
@@ -3743,7 +3748,7 @@ func _process(_dt: float) -> bool:
 					check("%s crawl cycle from limb reach (%.1f px)" % [kind, crawl_px], absf(float(e.call("gait_cycle_px")) - crawl_px) < 0.001)
 		var sk: Skeleton3D = e.get("_sk")
 		var bones: Dictionary = e.get("_b")
-		if not Enemy.SPEC[kind].has("deform"):
+		if not Enemy.is_non_mixamo(kind):
 			e.pose(0.04 * float(Enemy.SPEC[kind].get("turn_time", Enemy.TURN_TIME)) / Enemy.TURN_TIME, "idle", true, Color.WHITE)      # ¼ obrotu (Kapłan wolniej, E4)
 			check(kind + " continuous turn", e.rotation.y < -0.1 and e.rotation.y > -PI + 0.1)
 			for f in 30: e.pose(1.0 / 60.0, "idle", true, Color.WHITE)
@@ -3791,7 +3796,8 @@ func _process(_dt: float) -> bool:
 		check(kind + " death not cut short", not bool(e.get("finished")))
 		var floor_check: bool = Enemy.SPEC[kind].get("death_floor", false)
 		var deepest := INF
-		for f in 180:
+		var rest_of := float(e.call("_death_dur")) + Enemy.CORPSE_HOLD + float(Enemy.SPEC[kind].get("sink_dur", Enemy.CORPSE_SINK)) - float(e.get("_dead_t"))
+		for f in maxi(180, int(rest_of * 60.0) + 10):      # duży model (Żyła) zapada się dłużej
 			e.pose(1.0 / 60.0, "death", false, Color.WHITE)
 			# upadek i leżenie (przed zapadaniem się zwłok): skóra nie wchodzi w podłogę — Wołek wbijał w nią głowę i rogi
 			if floor_check and f % 12 == 0 and float(e.get("_dead_t")) < float(e.call("_death_dur")) + Enemy.CORPSE_HOLD:

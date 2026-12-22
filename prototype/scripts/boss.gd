@@ -63,6 +63,7 @@ const ATK_GAP := 2.0              ## przerwa między atakami (faza 1)
 const ATK_GAP_ENRAGED := 1.5
 
 const LASH_RANGE_X := 64.0
+const DECK_NEAR := 32.0           ## px od osi: tu szuka pomostu obok gardzieli (deski zaczynają się 24 px od niej)
 const LASH_RANGE_Y := 70.0
 const LASH_WINDUP := 0.75
 const LASH_CD := 2.6
@@ -106,7 +107,7 @@ const PAIN_WINDOW := 5.0
 const CAMP_R := 48.0              ## gracz, który stoi w tym promieniu ≥ CAMP_T s, „kampi” — gardziel najbliżej niego +2
 const CAMP_T := 6.0
 const DMG_WINDOW := 10.0          ## +1 gardzieli najbliżej tego, kto zadał najwięcej obrażeń w tylu ostatnich s
-const HURT_SIZE := Vector2(70.0, 66.0)   ## strefa trafień wynurzonej (wysokość modelu, enemy3d.gd SPEC „fit")
+const HURT_SIZE := Vector2(70.0, 66.0)   ## strefa trafień wynurzonej: celowo 8 px wyższa od modelu (enemy3d.gd SPEC „fit” 58 px), bo jej rozmiar to trudność walki
 const HUMP_SIZE := Vector2(36.0, 14.0)   ## strefa trafień garbu w przejściu (VEIN_PLAN.md §18a)
 const HUMP_MULT := 0.2            ## oświetlony garb: 20% obrażeń z każdej broni, bez reguł paszczy
 const HUMP_FLARE_R := 64.0        ## px: flara tak blisko garbu (z linią wzroku) go oświetla
@@ -120,18 +121,8 @@ const WARN_GAP := 0.2             ## s: gdy dźwięk zapowiedzi skończyłby si�
 const LATE_SYNC_T := 0.5          ## s: tyle po zdarzeniu śmierci spóźniony `_sync` żywej Żyły jest pomijany (osobne kanały ENet)
 const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniazda padły, a nikt nie wszedł (`VEIN_PLAN.md` §6.3)
 
-## Sprite vein (tools/char_boss.py, klatka 128x80): wiersz 74 arkusza = y 0 w swiecie, paszcza w (64, 60).
-const SPRITE_DROP := 6.0              ## o tyle w dol przesuwamy klatke (korzenie leza tuz pod y 0)
-const MAW_POS := Vector2(0, -14)      ## historyczna pozycja paszczy w klasycznym arkuszu 2D
-## Pozycja paszczy spójna z modelem 3D (przy SPRITE_DROP = 6 px) i arkuszem HD — niezależna od trybu headless/okno (B1).
-const MAW_POS_HD := Vector2(0, -30)
-const MAW_POS_3D := MAW_POS_HD
-## Zyly na korpusie (jak VEINS w char_boss.py, po odjeciu (64, 74)): nakladka rysuje w nich zar.
-const VEINS := [
-	[Vector2(-6, -18), Vector2(-11, -24), Vector2(-17, -26), Vector2(-22, -31)],
-	[Vector2(0, -20), Vector2(2, -27), Vector2(-1, -33), Vector2(2, -39)],
-	[Vector2(6, -18), Vector2(12, -22), Vector2(18, -24), Vector2(23, -30)],
-]
+## Pozycja paszczy zgodna z modelem 3D (środek paszczy na 52% z 58 px wysokości), taka sama z oknem i bez (B1).
+const MAW_POS_3D := Vector2(0, -30)
 
 ## state, hp, max_hp, phase (1 / 2 furia <66% / 3 krzyk <33%) — w boss_base.gd
 var atk: int = Atk.NONE           ## trwająca zapowiedź ataku (synchronizowane)
@@ -151,6 +142,8 @@ var _sink_vis := 0.0                  ## każdy peer: wygładzone `sink` do ryso
 ## rysuje pęknięcia, bot schodzi z tego miejsca (`player.gd` `_spit_danger_x`).
 var emerge_mark := Vector2.INF
 var anchor := -1                      ## indeks bieżącej gardzieli (−1 = mapa bez hali)
+var _deck := 0.0                      ## `_deck_side` policzone dla `_deck_at`
+var _deck_at := INF
 var _anchors: Array[Vector2] = []     ## gardziele F1 z danych hali (stopy na podłodze)
 var _home := Vector2.ZERO
 var _move_t := 0.0
@@ -229,7 +222,7 @@ func _init() -> void:
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("boss")
-	Hurtbox.add(self, HURT_SIZE.x, HURT_SIZE.y)               # strefa trafień na wysokość modelu (enemy3d.gd SPEC „fit")
+	Hurtbox.add(self, HURT_SIZE.x, HURT_SIZE.y)               # strefa trafień: patrz HURT_SIZE
 	nests_left = _nest_count()
 	_light = Lights.make_light(Lights.radial(), 3.5, Color(1.0, 0.35, 0.25), 0.5, false)
 	_light.position = Vector2(0, -20)
@@ -245,9 +238,6 @@ func _ready() -> void:
 		anchor = _nearest_anchor(position)
 	if Sprites.has(Sprites.enemy_sheet("vein")):
 		_spr = Sprites.attach(self, Sprites.enemy_sheet("vein"))
-		for l in _spr:
-			if l != null:
-				l.position = Vector2(0, SPRITE_DROP)
 
 ## Punkt, w który celuje latarka / który podświetla nakładka: stała paszczy 3D (B1 — bez rozjazdu headless vs okno).
 func _maw_point() -> Vector2:
@@ -301,8 +291,21 @@ func view_info() -> Dictionary:
 		"hp_frac": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
 		"sp": 0, "flash": _flash > 0.0, "face": _face_vis,
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
-		"hit_seq": _hit_seq, "hit_at": _hit_at,
+		"hit_seq": _hit_seq, "hit_at": _hit_at, "deck": _deck_side(),
 	}
+
+## Strona, po której przy tej gardzieli wisi dolny pomost hali (r24, dwa kafle nad podłogą): −1, +1 albo 0. Tylko dla pozy modelu:
+## ogon i ręce nie przechodzą przez deski.
+func _deck_side() -> float:
+	if _deck_at != position.x:
+		_deck_at = position.x
+		_deck = 0.0
+		var lvl := get_parent()
+		if lvl != null and lvl.has_method("is_platform_at"):
+			for s: float in [-1.0, 1.0]:
+				if lvl.is_platform_at(global_position + Vector2(s * DECK_NEAR, -32.0)):
+					_deck = s
+	return _deck
 
 # ---------------------------------------------------------------- misja (serwer)
 
@@ -1464,7 +1467,7 @@ func _animate_sprite(t: float, awake: bool) -> void:
 	var flash := Color(2.4, 2.2, 2.2) if _flash > 0.0 else Color.WHITE
 	for l in _spr:
 		if l != null:
-			l.position = Vector2(shake, SPRITE_DROP + _sink_vis * SINK_DEPTH)   # zanurzona: obraz (i model 3D za nim) schodzi pod podłogę
+			l.position = Vector2(shake, _sink_vis * SINK_DEPTH)   # zanurzona: obraz (i model 3D za nim) schodzi pod podłogę
 	body.modulate = flash
 	# furia / krzyk: oczy i zar mocniej swieca
 	var glow: AnimatedSprite2D = _spr[1]

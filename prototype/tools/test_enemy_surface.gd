@@ -33,6 +33,8 @@ const WOLEK_MAX_BYTES := 6815744   ## 6,5 MB
 const TRIPO_OPEN_E0 := {"skoczek": 5368, "vein": 10815, "leech": 5806}
 const TRIPO_OPEN_CUT := 0.10
 const FRAGMENT_VOLUME := 0.001
+const TAIL_PLATES := 12         ## Żyła: tyle osobnych części ma pancerz ogona (płyty nachodzą na siebie, `rig_vein.py: _build_tail`)
+const TAIL_PLATE_GAP := 0.10    ## najdalej tyle (układ modelu) od środka płyty do mięsa ogona: płyta siedzi na ogonie, nie wisi obok
 const TWIN_NORMAL_DEG := 10.0   ## bliźniaki szwu UV (te same pozycje) — większy rozjazd normalnych to widoczna krawędź cieniowania
 ## V1 raportu Skoczek-AAA: do 1.7.917 Skoczek miał 38 mostków (przednie golenie z wagami dłoni poniżej kolana, `prep_enemy3d.py --cut-limbs`).
 const LIMB_CLEAN := ["skoczek", "trzosek"]
@@ -262,6 +264,8 @@ func _tripo_seams() -> void:
 				if not boxes.has(r): boxes[r] = [vertices[i], vertices[i]]
 				boxes[r][0] = (boxes[r][0] as Vector3).min(vertices[i])
 				boxes[r][1] = (boxes[r][1] as Vector3).max(vertices[i])
+			if kind == "vein":
+				_tail_plates(mi, arrays, weld, parent, boxes, whole_of(vertices))
 			parts.append_array(boxes.values())
 		var whole := (hi - lo).max(Vector3.ONE * 1e-9)
 		var fragments := 0
@@ -276,6 +280,48 @@ func _tripo_seams() -> void:
 			"twin_normal_max_deg": snappedf(twin_max, 0.1)}
 		e.free()
 	report["tripo"] = out
+
+static func whole_of(vertices: PackedVector3Array) -> float:
+	var box := AABB(vertices[0], Vector3.ZERO)
+	for v in vertices: box = box.expand(v)
+	return box.size.x * box.size.y * box.size.z
+
+## Małe części Żyły, które w całości trzyma ogon, to płyty jego pancerza, a nie odłamki: usuwa je z `boxes` i sprawdza, że leżą na ogonie.
+func _tail_plates(mi: MeshInstance3D, arrays: Array, weld: PackedInt32Array, parent: PackedInt32Array, boxes: Dictionary, whole: float) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / vertices.size()
+	var foreign := {}                            # części, których choć jeden punkt trzyma coś innego niż ogon
+	var tail := PackedVector3Array()
+	var roots := PackedInt32Array()
+	for i in vertices.size():
+		var best := i * per
+		for j in range(i * per, i * per + per):
+			if weights[j] > weights[best]: best = j
+		var r := _find(parent, weld[i])
+		if mi.skin.get_bind_name(bones[best]).begins_with("Tail_"):
+			tail.append(vertices[i])
+			roots.append(r)
+		else:
+			foreign[r] = true
+	var trunk := PackedVector3Array()           # sam pień ogona: płyta oddalona razem z sąsiednią płytą nie może uchodzić za przylegającą
+	for k in tail.size():
+		var r: int = roots[k]
+		if foreign.has(r) or (boxes[r][1] - boxes[r][0]).length() > 0.45: trunk.append(tail[k])
+	var plates := 0
+	var gap := 0.0
+	for r in boxes.keys():
+		var size: Vector3 = boxes[r][1] - boxes[r][0]
+		if foreign.has(r) or size.length() > 0.45: continue
+		plates += 1
+		var mid: Vector3 = (boxes[r][0] + boxes[r][1]) * 0.5
+		var near := INF
+		for v in trunk: near = minf(near, mid.distance_to(v))
+		gap = maxf(gap, near)
+		if size.x * size.y * size.z < whole * FRAGMENT_VOLUME: boxes.erase(r)
+	check("vein tail armour: %d separate plates <= %d, farthest %.3f from the tail trunk (%d points)" % [plates, TAIL_PLATES, gap, trunk.size()],
+		not trunk.is_empty() and plates <= TAIL_PLATES and gap <= TAIL_PLATE_GAP)
 
 ## Kończyna kości szkieletu Mixamo (także pazury `LeftClaw…` przy dłoni): "Left arm", "Right leg" albo "" (tułów, głowa, bark).
 static func _limb_of(bone: String) -> String:

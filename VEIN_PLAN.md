@@ -42,7 +42,7 @@ jest stałe.
 | Q | 5 s plucia w miejsce Przesterowania (do 520 px) | `_diverted` |
 | Kamera | `Camera2D` gracza, offset (0, −35), zoom 1,6 / 2,0 / 2,4 (baza 640×360), granice = mapa; pas `cam_lock` tylko w kryjówce | `player.gd`, `section_camera.gd` |
 | Punkt kontrolny | pozycje graczy w chwili zniszczenia ostatniego gniazda; restart: `reset_enemy()` u każdego wroga | `mission._save_checkpoint`, `main._restart_from_checkpoint` |
-| Model 3D | jeden statyczny GLB (`art/enemy3d/vein.glb`) z deformacją w shaderze (szczęka, skala); bez szkieletu i macek | `enemy3d.gd` SPEC „vein” |
+| Model 3D | do 1.7.966 jeden statyczny GLB z deformacją w shaderze; od 1.7.967 własny szkielet: 51 kości, 11 macek, ręce, żuchwa i ogon (`tools/rig_vein.py`), ruch w `vein_motion.gd` | `enemy3d.gd` SPEC „vein” (`rig`) |
 | Wzorce do użycia | Pijawka: ruch pod powierzchnią, zapowiedź, wynurzenie, chwyt z progiem obrażeń drużyny (`GRAB_FRAC`), kwas w grupie „acid” | `leech.gd`, `acid_spit.gd` |
 | Skok gracza | 42 px (v 275, g 900) — pomosty co 2 kafle; bieg 95 px/s; Stalker 88 px/s (wspina się 60) | `player.gd`, `stalker.gd` |
 
@@ -325,6 +325,8 @@ MVP do pierwszej oceny na żywo to **E1 + E2** (hala, kamera, ruch). E3–E4 dop
 ## 18a. E2b — obrót, garb, trafienie w garb (plan 2026-11-12)
 
 Domknięcie E2 (1.7.553, PR #661): trzy rzeczy z §7, §9 i §15, które nie weszły. Jeden PR na gałęzi z E2, wersja **1.7.554**.
+
+**Od 1.7.967** obrót o ±35° robi `vein_motion.gd` (`FACE_YAW`) na własnym szkielecie, a `deform` i `MAW_POS_HD` już nie istnieją; niżej plan z chwili powstania.
 
 **Stan wyjściowy (kod 1.7.553):** model Żyły (`enemy3d.gd`, `deform: "vein"`) stoi przodem do kamery i nigdy się nie obraca — modele
 z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_h` nie ustawia. Paszcza i jej punkt trafień leżą na środku
