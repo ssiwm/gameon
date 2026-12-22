@@ -145,9 +145,9 @@ func _build_paper() -> void:
 	q.size = sz
 	_sheet.mesh = q
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(RangeDress.DIR + "rk_target_albedo.jpg")
+	m.albedo_texture = RangeDress.res(RangeDress.DIR + "rk_target_albedo.jpg")
 	m.normal_enabled = true
-	m.normal_texture = load(RangeDress.DIR + "rk_target_normal.jpg")
+	m.normal_texture = RangeDress.res(RangeDress.DIR + "rk_target_normal.jpg")
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.roughness = 0.95
 	_sheet.material_override = m

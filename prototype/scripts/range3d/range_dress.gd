@@ -55,12 +55,38 @@ const MARKS_OLD := 60                      ## stare ślady po kulach (na przesł
 
 static var _parts := {}                    ## nazwa części → Mesh
 static var _mats := {}
+static var _warmed := false
+static var _pending := {}                  ## ścieżka → true: wczytywanie w tle czeka na odbiór
 
 # ---------------------------------------------------------------- części i materiały
 
+## Wczytanie modeli i tekstur w tle, gdy gracz podchodzi do drzwi (range_door.gd): bez tego pierwsze wejście zatrzymywało obraz o 0,2 s dłużej.
+static func warm() -> void:
+	if _warmed:
+		return
+	_warmed = true
+	var list := [KIT, DIR + "rk_detail.png", DIR + "rk_target_albedo.jpg", DIR + "rk_target_normal.jpg"]
+	for k: String in ["concrete"] + MATS.keys():
+		var t := "concrete" if k == "concrete" else String(MATS[k][0])
+		if t != "":
+			for s: String in ["albedo", "normal", "orm"]:
+				list.append(DIR + "rk_%s_%s.jpg" % [t, s])
+	for m: String in ["plaster_low_a", "plaster_low_b", "plaster_low_c", "plaster_low_d", "slabfloor_a", "slabfloor_b", "slabfloor_c", "slabfloor_d"]:
+		for s: String in ["albedo.jpg", "osn.png", "orm.jpg"]:
+			list.append(Rockskin3D.DIR + "rs_%s_%s" % [m, s])
+	for p: String in list:
+		if not _pending.has(p) and ResourceLoader.load_threaded_request(p) == OK:
+			_pending[p] = true
+
+## Zasób z dysku albo z wczytywania w tle (`warm`).
+static func res(path: String) -> Resource:
+	if _pending.erase(path):
+		return ResourceLoader.load_threaded_get(path)
+	return load(path)
+
 static func mesh(name: String) -> Mesh:
 	if _parts.is_empty():
-		var inst := (load(KIT) as PackedScene).instantiate()
+		var inst := (res(KIT) as PackedScene).instantiate()
 		for n in inst.find_children("*", "MeshInstance3D", true, false):
 			var m := (n as MeshInstance3D).mesh
 			for i in m.get_surface_count():                      # materiał z pliku niesie tylko nazwę
@@ -85,10 +111,10 @@ static func _make(key: String) -> StandardMaterial3D:
 	m.albedo_color = Color(c.r / BASE, c.g / BASE, c.b / BASE)
 	if String(d[0]) != "":
 		var base := DIR + "rk_%s_" % d[0]
-		m.albedo_texture = load(base + "albedo.jpg")
+		m.albedo_texture = res(base + "albedo.jpg")
 		m.normal_enabled = true
-		m.normal_texture = load(base + "normal.jpg")
-		var orm: Texture2D = load(base + "orm.jpg")
+		m.normal_texture = res(base + "normal.jpg")
+		var orm: Texture2D = res(base + "orm.jpg")
 		m.ao_enabled = true
 		m.ao_texture = orm
 		m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
@@ -136,10 +162,10 @@ static func own(mi: MeshInstance3D, slot: String, tint := Color.WHITE) -> Standa
 static func concrete() -> StandardMaterial3D:
 	if not _mats.has("concrete"):
 		var m := StandardMaterial3D.new()
-		m.albedo_texture = load(DIR + "rk_concrete_albedo.jpg")
+		m.albedo_texture = res(DIR + "rk_concrete_albedo.jpg")
 		m.normal_enabled = true
-		m.normal_texture = load(DIR + "rk_concrete_normal.jpg")
-		var orm: Texture2D = load(DIR + "rk_concrete_orm.jpg")
+		m.normal_texture = res(DIR + "rk_concrete_normal.jpg")
+		var orm: Texture2D = res(DIR + "rk_concrete_orm.jpg")
 		m.ao_enabled = true
 		m.ao_texture = orm
 		m.roughness_texture = orm
@@ -194,10 +220,10 @@ static func shell_material(key: String, ground: bool) -> ShaderMaterial:
 			_shell.code = SHELL
 		var m := ShaderMaterial.new()
 		m.shader = _shell
-		m.set_shader_parameter("alb_tex", load(Rockskin3D.DIR + "rs_%s_albedo.jpg" % key))
-		m.set_shader_parameter("osn_tex", load(Rockskin3D.DIR + "rs_%s_osn.png" % key))
-		m.set_shader_parameter("orm_tex", load(Rockskin3D.DIR + "rs_%s_orm.jpg" % key))
-		m.set_shader_parameter("det_tex", load(DIR + "rk_detail.png"))
+		m.set_shader_parameter("alb_tex", res(Rockskin3D.DIR + "rs_%s_albedo.jpg" % key))
+		m.set_shader_parameter("osn_tex", res(Rockskin3D.DIR + "rs_%s_osn.png" % key))
+		m.set_shader_parameter("orm_tex", res(Rockskin3D.DIR + "rs_%s_orm.jpg" % key))
+		m.set_shader_parameter("det_tex", res(DIR + "rk_detail.png"))
 		m.set_shader_parameter("det_k", 1.0 / DETAIL_M)
 		m.set_shader_parameter("ground", 1.0 if ground else 0.0)
 		_mats[id] = m
@@ -335,8 +361,8 @@ static func strip(root: Node3D, pos: Vector3, size: Vector2) -> void:
 		sh.code = STRIP_SHADER
 		var m := ShaderMaterial.new()
 		m.shader = sh
-		m.set_shader_parameter("det_tex", load(DIR + "rk_detail.png"))
-		m.set_shader_parameter("wear_tex", load(DIR + "rk_concrete_albedo.jpg"))
+		m.set_shader_parameter("det_tex", res(DIR + "rk_detail.png"))
+		m.set_shader_parameter("wear_tex", res(DIR + "rk_concrete_albedo.jpg"))
 		_mats["strip"] = m
 	var mi := MeshInstance3D.new()
 	mi.name = "Strip"

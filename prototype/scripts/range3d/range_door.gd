@@ -9,6 +9,7 @@ extends Node2D
 ## Tablicę trzyma host (Settings.range_board) i rozsyła ją wszystkim; dołączający prosi o nią sam.
 
 const FpRange := preload("res://scripts/range3d/fp_mode.gd")
+const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -59,6 +60,8 @@ func _physics_process(_delta: float) -> void:
 	if me == null or me.get("fp") != null:
 		return
 	local_in_range = absf(me.global_position.x - global_position.x) <= REACH_X and absf(me.global_position.y - global_position.y) <= REACH_Y
+	if local_in_range and DisplayServer.get_name() != "headless":
+		RangeDress.warm()                                         # zanim gracz naciśnie [E], modele tunelu są już w pamięci
 	if local_in_range and Interact.pressed(self):
 		enter(me)
 
