@@ -24,7 +24,7 @@ from numba import njit, prange
 PERIOD = 32.04                                     # m: okres ściany; wielokrotność woksela (0,03 m) i czterech modułów
 M32 = np.int64(0xFFFFFFFF)
 SUB, ADD, FISS, CORE, FILL = 0, 1, 2, 3, 4
-MAXP = 16
+MAXP = 18
 L_BASE, L_JOINT, L_FRESH, L_STEP, L_FISS, L_KNOB, L_RUB, L_MUCK = 1, 2, 3, 4, 5, 6, 7, 8
 LAB_NAMES = {1: "baza", 2: "spękanie", 3: "świeży przełom", 4: "ścianka odprysku", 5: "szczelina", 6: "blok", 7: "urobek", 8: "miał"}
 KIND = {"wall": 0, "roof": 1, "floor": 2, "croof": 3, "cfloor": 4, "crag": 5}   # crag: skała na powierzchni z bloków (`crag_layout.py`), bez koperty

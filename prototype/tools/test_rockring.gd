@@ -18,7 +18,7 @@ extends SceneTree
 ## (8) peron przy torze drezyny (1.2): pas podłogi także na kaflach koryta, skruszona krawędź na jego brzegu, a tam, gdzie stają postacie,
 ##     stopa nie wisi wyżej niż 4 cm nad betonem.
 ## (9) ściany po zawale (`Rockring3D.fall_segments`, od 1.7.937): dokładnie te krawędzie, które zawał zamyka bryłą (1.1: bok (231, 29–33),
-##     1.2: bok (66, 36–38) i strop (66–71, 41)) i krawędzie przy zawale, które przed nim nie miały pasa (strop (66, 41) i (71, 41)), z końcami
+##     1.2: bok (65, 35–38) i strop (66–71, 41)) i krawędzie przy zawale, które przed nim nie miały pasa (strop (66, 41) i (71, 41)), z końcami
 ##     jak przy reszcie pasów; przy zawale żadna krawędź z materiałem nie zostaje bez pasa poza `WANT_BARE`; przycięte są tylko kafle, które
 ##     nie były już pod pasem; przekrój bez dziur i nic w otworze w wierszach po zawale, wszystko pod jednym węzłem `RockFall`; przy tych
 ##     samych wierszach nic.
@@ -51,10 +51,10 @@ var _frames := 0
 var _fail := 0
 ## (9) [strona, pierwsza krawędź, ostatnia, koniec 0, koniec 1] ścian po zawale
 const WANT_FALL := {"z1_m1": [[2, Vector2i(231, 29), Vector2i(231, 33), 4, 4]],
-	"z1_m2": [[0, Vector2i(66, 41), Vector2i(71, 41), 0, 0], [2, Vector2i(66, 36), Vector2i(66, 38), 4, 4]], "z1_m3": []}
-## Krawędzie przy zawale bez pasa w żadnej wersji, choć mają materiał: 1.2 — podłoga (66, 38) jest jednym kaflem między pasem sprzed zawału
-## a nową ścianą (pas na jednym kaflu miałby same dociągnięte końce).
-const WANT_BARE := {"z1_m2": [Vector3i(66, 38, 3)]}
+	"z1_m2": [[0, Vector2i(66, 41), Vector2i(71, 41), 0, 0], [2, Vector2i(65, 35), Vector2i(65, 38), 0, 4]], "z1_m3": []}
+## Krawędzie przy zawale bez pasa w żadnej wersji, choć mają materiał (do 1.7.948 podłoga (66, 38) w 1.2: jeden kafel między pasem sprzed zawału
+## a nową ścianą; od kiedy zawał zasypuje też kol. 66, takich nie ma).
+const WANT_BARE := {}
 ## (10) krawędzie szybów i włazów: [krawędź na końcu odcinka, koniec (0 — początek, 1 — koniec)] podłogi i boków
 const WANT_LIP := {"z1_m1": [[Vector3i(217, 33, 3), 1], [Vector3i(222, 33, 3), 0]],
 	"z1_m2": [[Vector3i(158, 29, 3), 0], [Vector3i(214, 39, 3), 1], [Vector3i(217, 39, 3), 0]], "z1_m3": []}
