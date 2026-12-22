@@ -18,6 +18,10 @@ bez tekstur: gra daje jej materiał sąsiednich kafli, więc na złączu nie ma 
 Beton: skan rough_concrete, ziarna kruszywa liczone w bryle (przełom odsłania przekrój tych samych ziaren), a w odłupanych miejscach pręty
 zbrojenia (`rebars`): osobne rurki w tej samej siatce, z jednolitymi polami tekstury dla każdego kierunku ścianki, więc bez dodatkowego materiału.
 
+Skała na powierzchni (`--kind crag`): moduły cr_<układ>_<kolumna><rząd>.* po ok. 8 × 4,3 m z początkiem w kotwicy układu; tekstura każdego ma
+rozmiar według jego pola (`--density` px/m). Trójkąty, których kamera gry nie zobaczy z żadnego miejsca, odpadają (`seen`). Zamiast pyłu i rdzy
+wyrobiska: mech i ziemia na półkach, porosty na starych licach, ciemne zacieki, ziemia przy gruncie.
+
 Użycie: python rock_bake.py <katalog z strip.npz> <katalog wyjściowy> --scans <katalog ze skanami> [--only a0,b0] [--detail 0.8]
 """
 import argparse
@@ -32,10 +36,12 @@ import numpy as np
 from numba import njit, prange
 from PIL import Image
 from scipy import ndimage
+from scipy.spatial import cKDTree
 import trimesh
 import xatlas
 
 import rock_lib as R
+from crag_layout import LAYOUTS
 
 COLS = 4
 MOD = R.PERIOD / COLS                              # szerokość modułu (m) = `Rockskin3D.MOD`
@@ -55,6 +61,7 @@ ap.add_argument("out")
 ap.add_argument("--scans", required=True)
 ap.add_argument("--only", default="")
 ap.add_argument("--detail", type=float, default=0.8)
+ap.add_argument("--density", type=float, default=0.0)   # `crag`: teksele na metr strony frontowej, bez tego `DENSITY` układu (kadr gry w 1440p: 88 px/m)
 A = ap.parse_args()
 t0 = time.time()
 
@@ -180,6 +187,56 @@ def _covered(tri, z, W, H, eps):
     return bad / np.maximum(num, 1.0)
 
 
+@njit(cache=True)
+def _seen(tri, z, W, H, eps, out):
+    """Trójkąty z choćby jednym odsłoniętym pikselem w rzucie `tri` (piksele) z głębokością `z` dostają out = 1."""
+    buf = np.full((H, W), -1e9, np.float32)
+    for pas in range(2):
+        for t in range(tri.shape[0]):
+            if pas == 1 and out[t]:
+                continue
+            ax, ay, bx, by, cx, cy = tri[t, 0, 0], tri[t, 0, 1], tri[t, 1, 0], tri[t, 1, 1], tri[t, 2, 0], tri[t, 2, 1]
+            den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(den) < 1e-9:
+                continue
+            x0, x1 = max(int(min(ax, bx, cx)), 0), min(int(max(ax, bx, cx)) + 1, W - 1)
+            y0, y1 = max(int(min(ay, by, cy)), 0), min(int(max(ay, by, cy)) + 1, H - 1)
+            for yy in range(y0, y1 + 1):
+                for xx in range(x0, x1 + 1):
+                    px, py = xx + 0.5, yy + 0.5
+                    l1 = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den
+                    l2 = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den
+                    if l1 < -0.02 or l2 < -0.02 or l1 + l2 > 1.02:
+                        continue
+                    zz = z[t, 0] * l1 + z[t, 1] * l2 + z[t, 2] * (1 - l1 - l2)
+                    if pas == 0:
+                        if zz > buf[yy, xx]:
+                            buf[yy, xx] = zz
+                    elif den > 0.0 and buf[yy, xx] - zz < eps:
+                        out[t] = 1
+
+
+def seen(v, f):
+    """Z ilu kierunków (z 35) widać każdy trójkąt skały na powierzchni z kamery gry: 22,5 m przed pasem gry, kadr 29 × 16,4 m, oko 2,2 m nad środkiem kadru, a kadr
+    chodzi za graczem. Rzuty równoległe z kierunków zakresu kamery. −1: nie widać go wcale, ani nie sąsiaduje z widocznym (na krawędziach siatki
+    nie ma więc dziur)."""
+    num = np.zeros(len(f), np.int64)
+    s = 45.0                                       # px/m
+    for ax in np.linspace(-0.70, 0.70, 7):
+        for ay in np.linspace(-0.40, 0.50, 5):
+            w = np.array([ax, ay, 1.0]) / math.sqrt(ax * ax + ay * ay + 1.0)
+            u = np.cross([0.0, 1.0, 0.0], w)
+            u /= np.linalg.norm(u)
+            q = v @ np.stack([u, np.cross(w, u), w]).T
+            out = np.zeros(len(f), np.uint8)
+            lo, hi = q.min(0), q.max(0)
+            _seen(((q[:, :2] - lo[:2]) * s)[f], q[:, 2][f], int((hi[0] - lo[0]) * s) + 2, int((hi[1] - lo[1]) * s) + 2, 0.03, out)
+            num += out
+    near = np.zeros(len(v), bool)
+    near[f[num > 0]] = True
+    return np.where(near[f].any(1), num, -1)
+
+
 def srgb2lin(c):
     return np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
 
@@ -203,7 +260,8 @@ ops = {k[3:]: Z[k] for k in Z.files if k.startswith("op_")}
 CRC, CRN, CRR, CRW = Z["CRC"], Z["CRN"], Z["CRR"], Z["CRW"]
 MIC0, MIC1 = [int(v) for v in Z["mic"]]
 KIND = str(Z["kind"]) if "kind" in Z.files else "wall"
-RING = KIND != "wall"
+CRAG = KIND == "crag"
+RING = KIND not in ("wall", "crag")
 ROOF = KIND in ("roof", "croof")
 CONC = KIND in ("croof", "cfloor")
 ROT = None                                         # obrót do układu strony frontowej: wiersze = oś u, oś v, kierunek do kamery
@@ -214,6 +272,10 @@ if RING:
     ROWS = ((-9.0, 9.0),)
     Z_CUT = -2.5 if ROOF else -2.9                 # m: dalej pas chowa się za ścianą tła
     Z_WALL = -2.35 if ROOF else -2.5               # m: ściana tła jako przesłona dla AO
+AX = float(Z["anchor"]) if CRAG else 0.0            # x kotwicy układu w siatce: początek modeli
+NAME = f"cr_{Z['layout']}_" if CRAG else "rs_"
+if CRAG:
+    A.density = A.density or LAYOUTS[str(Z["layout"])][0].DENSITY
 JF = R.nrm(Z["J0"].astype(np.float32))             # osie rzutu skanu = systemy spękań
 verts, faces, normals = Z["verts"], Z["faces"], Z["normals"]
 nx, ny, nz = d.shape
@@ -228,6 +290,10 @@ def samp(grid, p):
 
 def clear(q):
     """Odległość do najbliższej przesłony (AO): pole skały i podłoga gry, a przy pasie obrzeża ściana tła."""
+    if CRAG:                                       # wokół skały na powierzchni jest otwarte powietrze: poza siatką dolicza odległość od niej
+        lo, hi = np.array([X0, Y0, Z0]), np.array([X0 + (nx - 1) * V, Y0 + (ny - 1) * V, Z0 + (nz - 1) * V])
+        away = np.linalg.norm(np.maximum(np.maximum(lo - q, q - hi), 0.0), axis=1).astype(np.float32)
+        return np.minimum(samp(d, q) + away, np.maximum(q[:, 1], 0.0))
     if not RING:
         return np.minimum(samp(d, q), np.maximum(q[:, 1], 0.0))
     out = -q[:, 1] + Y0 if ROOF else q[:, 1] - (Y0 + (ny - 1) * V)          # siatka pola ma tylko 9–10 cm powietrza: dalej dolicza odległość
@@ -311,6 +377,8 @@ def scan_one(p, n, src, key):
 
 def scan_sample(p, n, src, key):
     """Skan nie ma okresu ściany, więc ostatni metr okresu przechodzi w obraz z początku: brzegi okresu pasują do siebie."""
+    if CRAG:                                       # bez okresu
+        return scan_one(p, n, src, key)
     q = p.copy()
     q[:, 0] = np.mod(q[:, 0], R.PERIOD)
     out, nd = scan_one(q, n, src, key)
@@ -330,7 +398,7 @@ def crack_field(p, pidx):
     for i in range(len(CRC)):
         J, Rd = CRN[i], float(CRR[i])
         ext = Rd * np.sqrt(np.clip(1 - J ** 2, 0, 1)) + 0.12
-        for sh in (0.0, R.PERIOD, -R.PERIOD):
+        for sh in (0.0, R.PERIOD, -R.PERIOD) if not CRAG else (0.0,):
             c = CRC[i] + np.array([sh, 0, 0], np.float32)
             ii = pidx.query(c - ext, c + ext)
             if len(ii) == 0:
@@ -469,9 +537,69 @@ def concrete(p, na, salb, srou, shgt, aos, wet):
     return alb, rough, n
 
 
-def layout(sv, sf, sn):
-    """UV modułu w pikselach tekstury (TW × TH). Zwraca wierzchołki, normalne, trójkąty, UV, gęstość, udział strony bocznej, gęstość boku."""
-    fw = TW - SIDE - 2 * PAD                       # strona frontowa razem z marginesem
+def painted(p, alb, rough, line, aos):
+    """Farba na skale według układu (`Tor.paint`): starta na krawędziach i w nierównościach. Zwraca (albedo, szorstkość)."""
+    lay = LAYOUTS[str(Z["layout"])][0]
+    if getattr(lay, "ARROW", None) is None:
+        return alb, rough
+    q = p - np.array([AX, 0.0, 0.0], np.float32)
+    dist = lay.paint(q) + 0.010 * R.fbm(p, 0.05, S + 871, 2)
+    m = smooth(0.050, 0.038, dist) * smooth(-0.55, -0.15, R.fbm(p, 0.10, S + 872, 3) + 0.8 * (aos - 0.75)) * (1.0 - line)
+    return alb + (np.array([0.34, 0.040, 0.026], np.float32) - alb) * (0.88 * m)[:, None], rough + (0.72 - rough) * m
+
+
+def outdoor(p, na, ng, alb, lum, shgt, joint, aos, ao, conv, rough):
+    """Naloty skały na powierzchni: mech i ziemia na półkach, porosty na starych licach, ciemne zacieki, ziemia przy gruncie. Zwraca (albedo, szorstkość,
+    ile mchu i ziemi przykrywa rysunek skały)."""
+    lm = (lum[:, 0] / 0.095).clip(0.5, 1.6)
+    # zacieki: pionowe, tylko na stromych licach, mocniejsze pod okapami
+    steep = smooth(0.55, 0.15, np.abs(ng[:, 1]))
+    st = smooth(0.02, 0.30, R.vnoise(p, (0.22, 3.4, 0.22), S + 811) + 0.6 * R.fbm(p, 2.3, S + 812, 2)) * steep
+    alb = alb * (1.0 - 0.34 * st)[:, None]
+    # porosty: przekroje kul rozsianych w bryle, więc na każdej ścianie są okrągłe plamy; dwie wielkości i trzy barwy
+    old = np.clip(0.25 + joint, 0, 1) * smooth(-0.05, 0.25, R.fbm(p, 1.9, S + 821, 3)) * smooth(0.35, 0.75, ao)
+    pal = np.array([[0.235, 0.245, 0.205], [0.180, 0.200, 0.150], [0.255, 0.215, 0.105]], np.float32)
+    for cell, sd, part in ((0.19, 831, 0.34), (0.085, 841, 0.40)):
+        s = _stones(p.astype(np.float32), cell, R._sd(S + sd))
+        r = s[:, 0] + 0.35 * R.vnoise(p, 0.022, S + sd + 5) + 0.25 * R.vnoise(p, 0.06, S + sd + 6)
+        m = smooth(1.0, 0.86, r) * (s[:, 1] < part) * old * (0.55 + 0.45 * smooth(0.35, 0.9, r)) * smooth(-1.6, 0.6, shgt)
+        kind = np.minimum((np.mod(s[:, 1] * 53.0, 1.0) * 2.25).astype(np.int64), 2)
+        alb = alb + (pal[kind] * (0.8 + 0.35 * lm)[:, None] - alb) * (0.62 * m)[:, None]
+    # mech i ziemia: tam, gdzie woda stoi, a słońce nie sięga
+    lay = smooth(0.30, 0.80, 0.65 * na[:, 1] + 0.35 * ng[:, 1])
+    big = R.fbm(p, 1.7, S + 851, 3)
+    fine = R.fbm(p, 0.11, S + 852, 3)
+    low = smooth(2.6, 0.2, p[:, 1])
+    moss = smooth(0.34, 0.62, 0.62 * lay + 0.22 * big + 0.20 * fine + 0.30 * (1.0 - aos) + 0.14 * low - 0.18 * conv) * smooth(-0.35, 0.05, ng[:, 1])
+    earth = smooth(0.52, 0.80, 0.80 * lay - 0.25 * big + 0.12 * fine + 0.12 * (1.0 - aos)) * smooth(0.45, 0.8, ng[:, 1])
+    earth = np.maximum(earth, 0.75 * smooth(0.42, 0.04, p[:, 1] + 0.22 * R.fbm(p, 0.6, S + 853, 3)))
+    tint = 1.0 + 0.55 * R.fbm(p, 0.35, S + 854, 2) + 0.5 * R.fbm(p, 0.03, S + 855, 2)
+    alb = alb + (np.array([0.070, 0.054, 0.036], np.float32) * tint.clip(0.4, 1.8)[:, None] * (0.5 + 0.5 * aos)[:, None] - alb) * (0.80 * earth)[:, None]
+    green = np.where((big > 0.12)[:, None], np.array([0.060, 0.068, 0.026], np.float32), np.array([0.042, 0.053, 0.022], np.float32))
+    alb = alb + (green * tint.clip(0.4, 1.9)[:, None] * (0.45 + 0.55 * aos)[:, None] - alb) * (0.90 * moss)[:, None]
+    soft = np.maximum(moss, 0.8 * earth)
+    return alb, rough + (0.96 - rough) * soft, soft, moss
+
+
+SIDE_K, RARE = (0.55, 0.28, 0.08), 6               # `crag`: gęstość strony bocznej względem frontowej: ściany widoczne z wielu kierunków, z najwyżej RARE i z żadnego
+
+
+def layout(sv, sf, sn, cnt=None):
+    """UV modułu w pikselach tekstury (TW × TH). Zwraca wierzchołki, normalne, trójkąty, UV, gęstość, udział strony bocznej, gęstość boku.
+    cnt — wynik `seen` dla trójkątów (`crag`)."""
+    global TW, TH, SIDE
+    if CRAG:                                       # tekstura według pola modułu
+        n = np.cross(sv[sf[:, 1]] - sv[sf[:, 0]], sv[sf[:, 2]] - sv[sf[:, 0]])
+        ar = np.linalg.norm(n, axis=1) + 1e-12
+        TH = int(math.ceil((np.ptp(sv[:, 1]) * A.density + 2 * PAD) / 4)) * 4
+        fr = int(math.ceil((np.ptp(sv[:, 0]) * A.density + 4 * PAD) / 4)) * 4
+        plan = [(1, s) for s in range(TH // 2, TH, 48)] + [(q, s) for q in (1, 2, 3) for s in range(TH if q == 1 else int(0.65 * TH), TH + 1, 64)]   # (stron, bok)
+        plan = [(q, s // 4 * 4) for q, s in plan if s >= 64]
+        pages, SIDE = plan.pop(0)
+        TW = fr + pages * SIDE
+    else:
+        plan, pages = [], 1
+    fw = TW - pages * SIDE - 2 * PAD               # strona frontowa razem z marginesem
     pv = sv if ROT is None else (sv @ ROT.T).astype(np.float32)
     lo, hi = pv.min(0), pv.max(0)
     res = BAR_PX + 2 if CONC and ROOF else 0       # dolny pasek tekstury: pola prętów zbrojenia
@@ -483,6 +611,17 @@ def layout(sv, sf, sn):
     fi = np.flatnonzero(front)
     bad = _covered((fuv[sf[fi]] * SS).astype(np.float64), pv[sf[fi]][:, :, 2].astype(np.float64), fw * SS, TH * SS, 0.012)
     front[fi[bad > COVER]] = False
+    if CRAG:                                       # drobne wyspy ścian stojących prawie bokiem wracają na stronę frontową
+        adj = trimesh.graph.face_adjacency(sf)
+        adj = adj[~front[adj].any(1)]
+        lab = np.full(len(sf), -1)
+        lab[~front] = trimesh.graph.connected_component_labels(adj, node_count=len(sf))[~front]
+        small = np.bincount(lab[~front], ar[~front] * 0.5, minlength=lab.max() + 1) < 0.012
+        lean = (~front) & small[lab] & (n[:, 2] / ar > 0.07)
+        li = np.flatnonzero(lean)
+        if len(li):
+            hid = _covered((fuv[sf[li]] * SS).astype(np.float64), pv[sf[li]][:, :, 2].astype(np.float64), fw * SS, TH * SS, 0.012)
+            front[li[hid <= COVER]] = True
     ff, fs = sf[front], sf[~front]
     u1 = np.unique(ff)
     m1 = np.full(len(sv), -1, np.int64)
@@ -491,36 +630,71 @@ def layout(sv, sf, sn):
     m2 = np.full(len(sv), -1, np.int64)
     m2[u2] = np.arange(len(u2))
     sp, st = sv[u2], m2[fs].astype(np.uint32)
+    parts = [(st, 1.0)]                            # (trójkąty, gęstość względem strony frontowej)
+    if CRAG:
+        n = np.maximum(cnt, 0).astype(np.float64)   # wygładzone po sąsiadach: pojedyncze trójkąty innej klasy rwały stronę boczną na strzępy
+        for _ in range(4):
+            vs, vc = np.zeros(len(sv)), np.zeros(len(sv))
+            for c in range(3):
+                np.add.at(vs, sf[:, c], n)
+                np.add.at(vc, sf[:, c], 1.0)
+            n = (vs / np.maximum(vc, 1.0))[sf].mean(1)
+        n = n[~front]
+        parts = [(st[g], q) for g, q in ((n > RARE, SIDE_K[0]), ((n > 1) & (n <= RARE), SIDE_K[1]), (n <= 1, SIDE_K[2])) if g.any()]
     k = 1.0
     while True:                                    # strona boczna: ta sama gęstość, a gdy się nie mieści – o kilka procent mniejsza
         atlas = xatlas.Atlas()
-        atlas.add_mesh(sp, st, sn[u2])
+        for t, q in parts:
+            atlas.add_mesh(sp * q, t, sn[u2])
         co = xatlas.ChartOptions()
         co.max_cost = 6.0
         po = xatlas.PackOptions()
         po.resolution = SIDE
         po.texels_per_unit = D * k
-        po.padding = PAD_SIDE
-        po.bilinear = True
+        po.padding = PAD_SIDE if not CRAG else 2
+        po.bilinear = not CRAG                    # `crag`: dużo małych wysp, a tło i tak wypełnia najbliższy teksel wyspy
         atlas.generate(co, po)
-        if atlas.atlas_count <= 1 and atlas.width <= SIDE and atlas.height <= TH:
+        if atlas.atlas_count <= pages and atlas.width <= SIDE and atlas.height <= TH:
             break
+        if plan:                                   # najpierw większa strona boczna, potem druga, dopiero na końcu rzadsza
+            pages, SIDE = plan.pop(0)
+            TW = fr + pages * SIDE
+            continue
         k *= 0.96
         if k < 0.3:
             sys.exit("strona boczna nie mieści się w teksturze")
-    vmap, ind, uv = atlas[0]
-    suv = uv * np.array([atlas.width, atlas.height], np.float32) + np.array([TW - SIDE, 0], np.float32)
-    v3 = np.concatenate([sv[u1], sp[vmap]])
-    n3 = np.concatenate([sn[u1], sn[u2][vmap]])
-    uvp = np.concatenate([fuv[u1], suv]).astype(np.float64)
-    tri = np.concatenate([m1[ff], ind.astype(np.int64) + len(u1)])
+    v3, n3, uvp, tri, base = [sv[u1]], [sn[u1]], [fuv[u1]], [m1[ff]], len(u1)
+    for i in range(len(parts)):
+        vmap, ind, uv = atlas[i]
+        v3.append(sp[vmap])
+        n3.append(sn[u2][vmap])
+        pg = np.asarray(atlas.get_mesh_vertex_assignment(i)[0], np.float32) if pages > 1 else 0.0
+        ofs = np.zeros((len(vmap), 2), np.float32)
+        ofs[:, 0] = TW - pages * SIDE + pg * SIDE
+        uvp.append(uv * np.array([atlas.width, atlas.height], np.float32) + ofs)
+        tri.append(ind.astype(np.int64) + base)
+        base += len(vmap)
+    v3, n3, uvp, tri = np.concatenate(v3), np.concatenate(n3), np.concatenate(uvp).astype(np.float64), np.concatenate(tri)
+    if CRAG:                                       # xatlas pomija trójkąty poniżej ok. 1 mm (strona −1, UV rzędu 1e9)
+        lost = (uvp[:, 0] > TW) | (uvp[:, 1] > TH)
+        if lost.any():                             # cała drobina dostaje jeden punkt: rogi z różnych wysp zamalowałyby pół tekstury
+            uvp[lost] = uvp[~lost][cKDTree(v3[~lost]).query(v3[lost])[1]]
+            t = tri[lost[tri].any(1)]
+            lab = trimesh.graph.connected_component_labels(np.concatenate([t[:, :2], t[:, 1:]]), node_count=len(v3))
+            for q in np.unique(lab[lost]):
+                m = np.flatnonzero(lab == q)
+                uvp[m[lost[m]]] = uvp[m[np.argmin(lost[m])]]
+        el = np.linalg.norm(uvp[tri] - uvp[tri[:, [1, 2, 0]]], axis=2).max(1)
+        big = el > 3.0 * D * np.linalg.norm(v3[tri] - v3[tri[:, [1, 2, 0]]], axis=2).max(1) + 3.0
+        if big.any():
+            sys.exit(f"{big.sum()} trójkątów rozciągniętych na teksturze, najdłuższy {el[big].max():.0f} px")
     return v3, n3, tri, uvp, D, float(ar[~front].sum() / ar.sum()), D * k, atlas.chart_count, len(ff)
 
 
-def bake(tag, sv, sf, sn, xofs, cap=None):
+def bake(tag, sv, sf, sn, xofs, cap=None, cnt=None):
     """Wypiek modułu w układzie pasa; model zapisuje od lewego brzegu modułu (xofs). Zwraca liczbę trójkątów: wszystkich i na stronie frontowej.
     cap = (wierzchołki, normalne, trójkąty) nietkniętych płaszczyzn pasa obrzeża."""
-    v3, n3, tri, uvp, D, side, D2, charts, nfront = layout(sv, sf, sn)
+    v3, n3, tri, uvp, D, side, D2, charts, nfront = layout(sv, sf, sn, cnt)
     Ht, Wt = TH * SS, TW * SS
     fid = np.full((Ht, Wt), -1, np.int32)
     bary = np.zeros((Ht, Wt, 2), np.float32)
@@ -532,7 +706,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
     p = (tv[:, 0] * l1 + tv[:, 1] * l2 + tv[:, 2] * (1 - l1 - l2)).astype(np.float32)
     nl = nrm(tn[:, 0] * l1 + tn[:, 1] * l2 + tn[:, 2] * (1 - l1 - l2)).astype(np.float32)
     del tv, tn, bary, l1, l2
-    log(f"[{tag}] {len(tri)} trójkątów, {len(v3)} wierzchołków, front {D:.0f} px/m, bok {side * 100:.0f}% pola w {charts} wyspach po {D2:.0f} px/m, "
+    log(f"[{tag}] {TW}×{TH}, {len(tri)} trójkątów, {len(v3)} wierzchołków, front {D:.0f} px/m, bok {side * 100:.0f}% pola w {charts} wyspach po {D2:.0f} px/m, "
         f"próbek {len(p) / 1e6:.1f} M ({ok.mean() * 100:.0f}% tekstury)")
     # ---------- rzut na siatkę ----------
     for _ in range(3):
@@ -618,6 +792,9 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
     rust = joint * smooth(0.02, 0.22, stain_n) * (h2 > 0.3)
     rust_col = np.array([0.175, 0.078, 0.031], np.float32) * (lum / 0.095).clip(0.5, 1.6)
     alb = alb + (rust_col - alb) * (0.27 * rust)[:, None]
+    if CRAG:                                       # na deszczu nalot żelazisty jest rzadszy
+        alb = salb * (1.0 + (0.16 * amp * (h1 - 0.5))[:, None]) * 0.5 + alb * 0.5
+        alb = alb + (alb.mean(1, keepdims=True) - alb) * 0.38
     mang = joint * smooth(0.12, 0.3, R.fbm(p, 0.45, S + 531, 3)) * (h3 > 0.6)
     alb *= (1.0 - 0.55 * mang)[:, None]
     fr = fresh.astype(np.float32)[:, None]
@@ -633,6 +810,8 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
     dust_n = smooth(-0.2, 0.25, R.fbm(p, 0.8, S + 541, 3) - 0.35 * shgt / 3.0)
     foot = smooth(0.9, 0.1, p[:, 1]) if not RING else np.zeros(len(p), np.float32)   # pył i wilgoć przy podstawie ściany
     dust = np.clip(up * (0.35 + 0.65 * dust_n) + 0.10 + 0.35 * foot, 0, 1) * (1.0 - smooth(0.2, 0.6, wet))
+    if CRAG:                                       # deszcz spłukuje pył: zostaje trochę w szczelinach
+        dust *= 0.25
     dust_col = np.array([0.205, 0.172, 0.132], np.float32) * (0.85 + 0.3 * lum / 0.095).clip(0.8, 1.2)
     if KIND == "floor":                            # wilgotna podłoga: pył ciemniejszy niż na ścianach, ton jak płaska skała przekroju
         dust_col = dust_col * np.array([0.66, 0.68, 0.72], np.float32)
@@ -646,15 +825,23 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
         alb, srou, na = concrete(p, na, salb, srou, shgt, aos, wet)
         fresh, dust = np.zeros(len(p), bool), 0.15 * dust
     streak = smooth(-0.1, 0.25, R.vnoise(p, (0.13, 1.3, 0.13), S + 551))
-    base_wet = 0.75 * smooth(0.35, 0.0, p[:, 1]) if not RING else 0.0
+    base_wet = 0.75 * smooth(0.35, 0.0, p[:, 1]) if not RING and not CRAG else 0.0
     if KIND == "floor":                            # wilgotne plamy w zagłębieniach podłogi
         base_wet = 0.85 * smooth(0.10, 0.24, R.fbm(p, 2.7, S + 581, 3)) * smooth(0.010, 0.035, -p[:, 1])
     W = np.clip(wet * (0.35 + 0.65 * streak) + base_wet, 0, 1)
     sat = alb.mean(1, keepdims=True)
     alb = (sat + (alb - sat) * (1.0 + 0.35 * W)[:, None]) * (1.0 - 0.5 * W[:, None])
     alb = np.clip(alb, 0.01, 0.85)
-    nfin = nrm(na + (A.detail * (1.0 - 0.6 * W))[:, None] * ndet)
     rough = np.clip(srou * 0.9 + 0.08, 0.35, 1.0)
+    keep = 1.0
+    if CRAG:
+        alb, rough, soft, moss = outdoor(p, na, ng, alb, lum, shgt, joint, aos, ao, conv, rough)
+        alb, rough = painted(p, alb, rough, line, aos)
+        alb = np.clip(alb, 0.01, 0.85)
+        keep = 1.0 - 0.8 * soft                     # pod mchem i ziemią nie widać rysunku skały, za to są kępki
+        g = np.stack([R.fbm(p + np.eye(3, dtype=np.float32)[i] * 0.006, 0.045, S + 861, 2) - R.fbm(p, 0.045, S + 861, 2) for i in range(3)], 1) / 0.006
+        na = nrm(na + (0.35 * soft)[:, None] * (ng - na) - (0.030 * moss + 0.012 * soft)[:, None] * g)
+    nfin = nrm(na + (A.detail * keep * (1.0 - 0.6 * W))[:, None] * ndet)
     rough = np.where(fresh, rough * 0.92, rough)
     rough = rough + (0.95 - rough) * dust * 0.8
     rough = rough + (0.26 - rough) * W
@@ -679,7 +866,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
         if bars is not None:
             im8[TH - BAR_PX:, :13 * BAR_PX] = bar_patches(k)
         kw = dict(quality=95, subsampling=0) if k.endswith("jpg") else dict(optimize=True)
-        Image.fromarray(im8).save(os.path.join(A.out, f"rs_{tag}_{k}"), **kw)
+        Image.fromarray(im8).save(os.path.join(A.out, f"{NAME}{tag}_{k}"), **kw)
     if bars is not None:
         bv, bn, bf, bk = bars
         jit = np.random.default_rng(S + int(round(xofs * 100))).uniform(-0.25, 0.25, (len(bv), 2)) * BAR_PX   # nierówna rdza wzdłuż pręta
@@ -688,6 +875,8 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
         uvp = np.concatenate([uvp, np.stack([(bk + 0.5) * BAR_PX, np.full(len(bk), TH - 0.5 * BAR_PX)], 1) + jit])
         log(f"[{tag}] pręty zbrojenia: {len(bf)} trójkątów")
     uvt = np.stack([uvp[:, 0] / TW, 1.0 - uvp[:, 1] / TH], 1)      # trimesh odwraca V przy zapisie glTF
+    if uvt.min() < 0.0 or uvt.max() > 1.0:         # import Godota kompresuje UV zakresem siatki: jeden zły wierzchołek psuje wszystkie
+        sys.exit(f"[{tag}] UV poza teksturą: {uvt.min(0)}…{uvt.max(0)}")
     mesh = trimesh.Trimesh(vertices=v3 - np.array([xofs, 0, 0], np.float32), faces=tri, vertex_normals=n3, process=False,
                            visual=trimesh.visual.TextureVisuals(uv=uvt, material=trimesh.visual.material.PBRMaterial(name="rock")))   # bez obrazka zastępczego w GLB
     if cap is not None:
@@ -698,7 +887,7 @@ def bake(tag, sv, sf, sn, xofs, cap=None):
         both.add_geometry(mesh, geom_name="skin", node_name="skin")
         both.add_geometry(flat, geom_name="cap", node_name="cap")
         mesh = both
-    mesh.export(os.path.join(A.out, f"rs_{tag}.glb"))
+    mesh.export(os.path.join(A.out, f"{NAME}{tag}.glb"))
     return len(tri), int(nfront)
 
 
@@ -729,6 +918,22 @@ os.makedirs(A.out, exist_ok=True)
 cen = verts[faces].mean(1)
 ext = np.stack([verts[faces][:, :, 0].min(1), verts[faces][:, :, 0].max(1)], 1)
 only = set(A.only.split(",")) if A.only else None
+if CRAG:
+    num = seen(verts, faces)
+    keep = num >= 0
+    log(f"z kamery gry widać {np.mean(num > 0) * 100:.0f}% z {len(faces)} trójkątów, zostaje {keep.mean() * 100:.0f}%, rzadko widocznych {np.mean(num[keep] <= RARE) * 100:.0f}%")
+    lab = trimesh.graph.connected_component_labels(trimesh.graph.face_adjacency(faces), node_count=len(faces))
+    hi = np.full(lab.max() + 1, -9.0)
+    np.maximum.at(hi, lab, verts[faces][:, :, 1].max(1))
+    keep &= (hi[lab] > 0.13) & (np.bincount(lab)[lab] > 8)   # bez garbów płyty gruntu ledwo nad ziemią i okruchów w środku bryły
+    faces, cen, ext, num = faces[keep], cen[keep], ext[keep], num[keep]
+    x0, x1, y0, y1 = cen[:, 0].min(), cen[:, 0].max(), cen[:, 1].min(), cen[:, 1].max()
+    COLS, n = max(round((x1 - x0) / 8.0), 1), max(round((y1 - y0) / 5.7), 1)
+    MOD, LAP = (x1 - x0) / COLS, 0.0               # moduły dzielą wierzchołki na styku, więc nie zachodzą na siebie
+    ROWS = [(y0 + (y1 - y0) * k / n, y0 + (y1 - y0) * (k + 1) / n) for k in range(n)]
+    ROWS[-1] = (ROWS[-1][0], 1e9)
+    cen = cen - np.array([x0, 0.0, 0.0], np.float32)
+    cen[:, 0] = np.clip(cen[:, 0], 0.0, x1 - x0 - 1e-3)
 total = 0
 for r, (ya, yb) in enumerate(ROWS):
     for c in range(COLS):
@@ -738,6 +943,8 @@ for r, (ya, yb) in enumerate(ROWS):
         sel = (cen[:, 0] >= c * MOD - LAP) & (cen[:, 0] < (c + 1) * MOD + LAP) & (cen[:, 1] >= ya - (LAP if r else 0.0)) & (cen[:, 1] < yb + LAP)
         if RING:                                       # każdy trójkąt, który sięga modułu: na szwie okresu siatka z obu stron jest inna i duże trójkąty
             sel |= (ext[:, 1] > c * MOD - 0.02) & (ext[:, 0] < (c + 1) * MOD + 0.02)   # płaszczyzny przekroju, brane po środku, zostawiały dziurę
+        if not sel.any():
+            continue
         used = np.unique(faces[sel])
         remap = np.full(len(verts), -1, np.int64)
         remap[used] = np.arange(len(used))
@@ -751,7 +958,7 @@ for r, (ya, yb) in enumerate(ROWS):
             remap[keep] = np.arange(len(keep))
             sv, sn, sf = sv[keep], sn[keep], remap[sf]
             log(f"[{tag}] nietknięte płaszczyzny: {len(cap[2])} trójkątów")
-        n, nf = bake(tag, sv, sf, sn, c * MOD, cap)
+        n, nf = bake(tag, sv, sf, sn, c * MOD if not CRAG else AX, cap, num[sel] if CRAG else None)
         total += n
         log(f"[{tag}] zapisano: {n} trójkątów ({nf} na stronie frontowej), x {sv[:, 0].min():.2f}…{sv[:, 0].max():.2f}, "
             f"y {sv[:, 1].min():.2f}…{sv[:, 1].max():.2f}, z {sv[:, 2].min():.2f}…{sv[:, 2].max():.2f}")

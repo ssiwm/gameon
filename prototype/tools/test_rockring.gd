@@ -9,7 +9,7 @@ extends SceneTree
 ##     a ścięcie (`bend`) przenosi ich końce w to samo miejsce świata — pas jest szczelny; wolny koniec schodzi do linii kafla, a klin pod nim
 ##     nie wychodzi za przekątną narożnika na sąsiedni pas,
 ## (4) przekrój bez dziur: każdy punkt wycięty z kafla (`boxes`) zasłania `cap` albo odłupana powierzchnia za nim, a tuż przy linii kafla,
-##     gdzie pas cofa się na całej głębokości, skała ściany tła (`Rockskin3D`),
+##     gdzie pas cofa się na całej głębokości, skała ściany tła (`Rockskin3D`), a za płytą nawisu 1.1 skała jaskini (`Caveskin3D`),
 ## (5) budowa: w żadną otwartą komórkę nic nie wchodzi, cienie włączone, odcinek ma moduły na całej długości, a przekrój jest w kawałkach —
 ##     jedna siatka na całą mapę rysowałaby się cała w każdym kadrze i w każdym cieniu,
 ## (6) ślady na przekroju (pęknięcia, zacieki) nie wiszą na odłupanej krawędzi,
@@ -39,7 +39,9 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
+const Cave3D := preload("res://scripts/cave3d.gd")
 const RockskinTest := preload("res://tools/test_rockskin.gd")
+const NichesTest := preload("res://tools/test_niches.gd")
 const T := Level3D.T
 const ZF := Level3D.DEPTH_FRONT
 const MAX_TRIS := 12500                    ## trójkątów na moduł (skin + cap); w kadrze gry ok. 3 moduły stropu i 3 podłogi
@@ -56,7 +58,7 @@ const WANT_BARE := {"z1_m2": [Vector3i(66, 38, 3)]}
 ## (10) krawędzie szybów i włazów: [krawędź na końcu odcinka, koniec (0 — początek, 1 — koniec)] podłogi i boków
 const WANT_LIP := {"z1_m1": [[Vector3i(217, 33, 3), 1], [Vector3i(222, 33, 3), 0]],
 	"z1_m2": [[Vector3i(158, 29, 3), 0], [Vector3i(214, 39, 3), 1], [Vector3i(217, 39, 3), 0]], "z1_m3": []}
-const WANT_WALL_LIP := {"z1_m1": [[Vector3i(218, 34, 1), 1], [Vector3i(221, 34, 2), 0]], "z1_m2": [], "z1_m3": []}
+const WANT_WALL_LIP := {"z1_m1": [[Vector3i(147, 10, 2), 0], [Vector3i(192, 10, 1), 1], [Vector3i(218, 34, 1), 1], [Vector3i(221, 34, 2), 0]], "z1_m2": [], "z1_m3": []}
 ## (11) boki betonowych szybów: [strona, pierwsza krawędź, ostatnia, koniec 0, koniec 1]
 const WANT_SHAFT := {"z1_m1": [], "z1_m2": [], "z1_m3": [[1, Vector2i(95, 35), Vector2i(95, 27), 2, 0], [1, Vector2i(152, 35), Vector2i(152, 27), 2, 0],
 	[2, Vector2i(43, 27), Vector2i(43, 29), 0, 0], [2, Vector2i(100, 27), Vector2i(100, 35), 0, 2], [2, Vector2i(157, 27), Vector2i(157, 35), 0, 2]]}
@@ -97,6 +99,8 @@ func _process(_dt: float) -> bool:
 	Level3D.set_skin({})
 	Level3D.set_niches({}, [])
 	Level3D.set_shells([], [])
+	Level3D.rock_rects = []
+	Level3D.cave_cells = {}
 	Rockskin3D.set_zones([], [])
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
@@ -452,15 +456,35 @@ func _check_section(id: String, consts: Dictionary, root: Node3D, segs: Array[Di
 					worst = "%s %s w komórce (%d, %d)" % [mi.name, v[i], c, r]
 	_check(inside == 0, "%s: %d wierzchołków skały w otworze albo przed przekrojem, np. %s" % [id, inside, worst])
 	var wall := _wall_fields(consts["MAP"], consts)
+	var behind := {}                                               # za płytą nawisu: skała wnętrza jaskini (`Caveskin3D`, `Cave3D._fill`)
+	if not consts.get("CAVES", []).is_empty():
+		_cave_cover(consts, grid, behind)
 	var holes := 0
 	for q: Vector2i in need:
-		if not cover.has(q) and not (_to_open(rows, q) < BACK_DEPTH and wall.any(func(f: Rect2) -> bool: return f.has_point(Vector2(q) * 0.01))):
+		if not cover.has(q) and not (_to_open(rows, q) < BACK_DEPTH and behind.has(q)) and not (_to_open(rows, q) < BACK_DEPTH and wall.any(func(f: Rect2) -> bool: return f.has_point(Vector2(q) * 0.01))):
 			holes += 1
 			worst = "(%.2f, %.2f) w kaflu %s" % [float(q.x) * 0.01, float(q.y) * 0.01, need[q]]
 	_check(holes == 0, "%s: dziury w przekroju: %d z %d punktów, np. %s" % [id, holes, need.size(), worst])
 	for g: Dictionary in segs:
 		length[g["strip"]] = float(length.get(g["strip"], 0.0)) + float(g["len"])
 	print("%s: modułów %d, trójkątów %d tys., punktów przekroju %d, pasy %s m" % [id, mods, tris / 1000, need.size(), length])
+
+## Punkty przekroju, za którymi leży skała jaskini w wychodni.
+func _cave_cover(consts: Dictionary, grid: Dictionary, behind: Dictionary) -> void:
+	var root := Node3D.new()
+	Cave3D.build(root, consts["CAVES"], consts["MAP"])
+	var tris := PackedVector3Array()
+	var lods := {}
+	for sfs: Array in Cave3D._cache_skin:
+		for sf: Dictionary in sfs:
+			for m: Dictionary in sf["mods"]:
+				tris.append_array(NichesTest.skin_tris(sf, m, lods))
+	for i in consts["CAVES"].size():
+		tris.append_array((root.get_node("Cave%d" % i) as MeshInstance3D).mesh.get_faces())
+	root.free()
+	for t in range(0, tris.size(), 3):
+		if (tris[t + 1] - tris[t]).cross(tris[t + 2] - tris[t]).z < 0.0:      # przodem do kamery
+			_cover(tris[t], tris[t + 1], tris[t + 2], grid, behind)
 
 ## Pola modułów ściany tła (jak w `test_rockskin.gd`).
 func _wall_fields(rows: Array, consts: Dictionary) -> Array[Rect2]:
