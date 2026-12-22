@@ -407,6 +407,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mantle.gd 2>&1 | tee mantle.log
           grep -a "^\[MANTLE\] PASS$" mantle.log
+      - name: Zmiana broni, taśmy i kilof na plecach (test_draw.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_draw.gd 2>&1 | tee draw.log
+          grep -a "^\[DRAW\] PASS" draw.log
+          ! grep -a "SCRIPT ERROR" draw.log
       - name: Pompowanie drezyny — dłonie na drążku rączki przez cały suw (test_pump_pose.gd)
         run: |
           godot --headless --path prototype -s tools/test_pump_pose.gd 2>&1 | tee pump_pose.log

@@ -10,6 +10,7 @@ Referencja dla skilla `blender`. Zamiast pisać nowy skrypt `bpy` od zera, spraw
 | `cloth_garments.py`, `hang_garments.py` | Dopasowanie i symulacja tkanin/ubrań MPFB | `blender -b -P prototype/tools/cloth_garments.py -- ...` | Wymaga MPFB (bez `--factory-startup`) |
 | `prep_char3d.py`, `prep_char3d_all.py` | Czyści postać Tripo (Mixamo), normalizuje do 1,8 m, decymuje przed `Armature`, skaluje PBR i eksportuje GLB | `blender -b --factory-startup -P prototype/tools/prep_char3d.py -- SRC.glb DST.glb [--faces=12000] [--tex=2048]` | `export_apply=False`, JPEG 90 |
 | `glb_glove_weights.py` | Naprawia / sprawdza błędne wagi rękawic MPFB bezpośrednio w buforze GLB | `python prototype/tools/glb_glove_weights.py prototype/art/char3d/mpfb/*.glb [--check]` | Sprawdzane w CI |
+| `glb_mouth.py` | Usta postaci MPFB z odsłoniętą twarzą: szczelina warg, zęby, język i wnętrze w buforze GLB (`char_mpfb.py` woła je samo) | `python prototype/tools/glb_mouth.py prototype/art/char3d/mpfb/*.glb [--check]` | Wymaga numpy; w CI usta sprawdza `test_player_faces.gd` |
 | `glb_twist_bones.py`, `glb_gear_springs.py` | Dodaje kości skrętu przedramion i łańcuchy sprężyn ekwipunku w GLB | `python prototype/tools/glb_twist_bones.py ...` | Testy: `test_twist_bones.gd`, `test_proportions.gd` |
 | `fp_arms.py`, `fp_grip.py` | Ręce FPP i chwyt broni do strzelnicy (`art/char3d/fp/`) | `blender -b --factory-startup -P prototype/tools/fp_arms.py -- ...` | Tekstury w `fp/` dostają kompresję BC7 HQ w `tex_vram.py` |
 
