@@ -372,7 +372,8 @@ func sync(delta: float, model: Node3D, clip: Vector2) -> void:
 	_tick_slabs(delta, info, move)
 	_tick_glow(info, pts, move)
 	_tick_claws(delta, info, pts)
-	_bleed(pts.get("opened", []))
+	if not pts.is_empty():
+		_bleed(model.call("take_vein_opened"))
 	_was_move = move
 
 ## Śmierć i restart: bez resztek z poprzedniej walki.
@@ -531,10 +532,12 @@ func _on_strike(action: String, side: float) -> void:
 				Vfx.splash(p, at + Vector2(s * 24.0, -1.0), 2.2)
 				_chips(at + Vector2(s * 26.0, -2.0), 4)
 
-## Krew z ran, które właśnie otworzyła zmiana fazy (`vein_skin.gd`).
+## Krew z ran, które właśnie otworzyła zmiana fazy (`vein_skin.gd`). Faza zmieniona strzałem w garb: rany pod podłogą nie tryskają przez beton.
 func _bleed(opened: Array) -> void:
 	for w: Array in opened:
 		var at: Vector3 = w[0]
+		if at.y < global_position.y + 0.05:
+			continue
 		var out: Vector3 = w[1]
 		boss.call("_blood", Vector2(at.x, -at.y) / PX, Vector2(out.x, -0.35 - out.y).normalized(), 14, 95.0)
 

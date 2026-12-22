@@ -586,6 +586,15 @@ func _vein_skin() -> void:
 			if pos[v].z > 0.12 and Vector2(pos[v].x - at.x, pos[v].y - at.y).length() < 0.018:
 				eyes.append(orm.get_pixelv(Vector2i((uv[v] * Vector2(orm.get_size())).floor()).clamp(Vector2i.ZERO, orm.get_size() - Vector2i.ONE)).b)
 	check("vein eyes wet (%d vertices, water p10 %.2f)" % [eyes.size(), _pct(eyes, 0.1)], eyes.size() > 6 and _pct(eyes, 0.1) > 0.6)
+	# zęby: jasne wierzchołki w pudełku pyska (`enemy_skin.py: HIDE`); bez maski byłyby mokre jak mięso (woda ok. 0,65) albo suche jak pancerz (0,08)
+	var alb: Image = _glb_image(glb, _tex_image(doc, int(mat["pbrMetallicRoughness"]["baseColorTexture"]["index"])))[0]
+	var teeth := PackedFloat32Array()
+	for v in pos.size():
+		if absf(pos[v].x) < 0.13 and pos[v].y > 0.54 and pos[v].y < 0.75 and pos[v].z > 0.0:
+			var c := alb.get_pixelv(Vector2i((uv[v] * Vector2(alb.get_size())).floor()).clamp(Vector2i.ZERO, alb.get_size() - Vector2i.ONE)).srgb_to_linear()
+			if c.g / maxf(c.r, 0.001) > 0.6 and c.get_luminance() > 0.26:
+				teeth.append(orm.get_pixelv(Vector2i((uv[v] * Vector2(orm.get_size())).floor()).clamp(Vector2i.ZERO, orm.get_size() - Vector2i.ONE)).b)
+	check("vein teeth between flesh and shell (%d vertices, water median %.2f)" % [teeth.size(), _pct(teeth, 0.5)], teeth.size() > 20 and absf(_pct(teeth, 0.5) - 0.25) < 0.08)
 	e.queue_free()
 
 func _stalker_skin() -> void:
