@@ -21,6 +21,7 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Trzosek (raport Trzosek-AAA V4): mokre mięśnie, suche kolce i ścięgna w G, B puste, a w mapie normalnych dodane włókna. Z tekstur 4096 px modelu
   z Tripo (`enemy_skin.py` `MUSCLE`), więc drugi przebieg daje to samo; kolor bez zmian. Mapa normalnych bezstratnie w WebP (`EXT_texture_webp`,
   jak Wołek, od przebudowy modelu 20 tys. trójkątów): JPEG 95 dawał w zbliżeniu bloki 8 × 8 na włóknach 2–3 px.
+- Żyła (raport Zyla-AAA, Etap 2): `rig_vein.py` oddaje obrazy bez strat (PNG); mapa normalnych idzie bezstratnie do WebP jak u Trzoska, kolor do JPEG 95.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -410,6 +411,14 @@ def bake_kind(kind, samples, force):
                 nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
                 # bezstratnie (WebP, jak Wołek): włókna mają 2–3 px, a JPEG nawet w jakości 95 dawał w normalnych bloki 8 × 8 widoczne w zbliżeniu
                 replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, Image.fromarray(np.round(np.clip(normal, 0.0, 1.0) * 255.0).astype(np.uint8)))
+            nrm = doc["materials"][mi].get("normalTexture")
+            if nrm is not None and kind not in MUSCLE_OK:
+                nrm_i = texture_image(doc, nrm["index"])
+                if doc["images"][nrm_i].get("mimeType") == "image/png":      # normalne bez strat ze źródła (Żyła): do WebP, nie do JPEG
+                    replace[doc["images"][nrm_i]["bufferView"]] = _webp_lossless(doc, nrm_i, _decode(image_bytes(doc, bin_data, nrm_i)))
+            if alb_i is not None and doc["images"][alb_i].get("mimeType") == "image/png":
+                replace[doc["images"][alb_i]["bufferView"]] = _jpeg(_decode(image_bytes(doc, bin_data, alb_i)).convert("RGB"), 95)
+                doc["images"][alb_i]["mimeType"] = "image/jpeg"
             raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
