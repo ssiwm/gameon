@@ -9,7 +9,10 @@ const OUT := "res://art/portraits/"
 const SIZE := 1024
 const MAX_SIDE := 480
 const SETTLE := 24                       ## klatek pozy przed zrzutem (klipy i sprężyny układają się do spoczynku)
-## [rodzaj, kierunek kamery (od modelu), animacja]
+## Wróg z własnym szkieletem (Żyła) bierze pozę z kontraktu widoku bossa (`boss.gd: view_info`), nie z nazwy animacji: obudzona, z otwartą paszczą,
+## zwrócona trochę ku kamerze.
+const VEIN_AWAKE := {"state": 1, "phase": 1, "move": 0, "maw_open": true, "face": 0.35, "alive": true, "strike_t": INF}
+## [rodzaj, kierunek kamery (od modelu), animacja, dłuższy bok (domyślnie MAX_SIDE), stan dla `motion_context`]
 const JOBS := [
 	["trzosek", Vector3(0.75, 0.22, 1.0), "idle"],
 	["lupacz", Vector3(0.68, 0.16, 1.0), "idle"],
@@ -24,7 +27,7 @@ const JOBS := [
 	["zerca", Vector3(0.55, 0.2, 1.0), "idle"],
 	["stalker", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["nest", Vector3(0.45, 0.25, 1.0), "idle"],
-	["vein", Vector3(0.45, 0.18, 1.0), "idle"],
+	["vein", Vector3(0.7, 0.2, 1.0), "idle", 640, VEIN_AWAKE],
 	["leech", Vector3(0.45, 0.3, 1.0), "idle"],
 ]
 var _vp: SubViewport
@@ -123,6 +126,8 @@ func _process(delta: float) -> bool:
 		return false
 	var j: Array = _jobs[_i]
 	_f += 1
+	if j.size() > 4:
+		_cur.motion_context(j[4])
 	_cur.pose(1.0 / 30.0, String(j[2]), false, Color.WHITE)
 	if _f == SETTLE:
 		_frame_camera(j)
@@ -131,7 +136,7 @@ func _process(delta: float) -> bool:
 		var rect := img.get_used_rect()
 		if rect.size.x > 0:
 			img = img.get_region(rect)
-			var k := float(MAX_SIDE) / float(maxi(img.get_width(), img.get_height()))
+			var k := float(j[3] if j.size() > 3 else MAX_SIDE) / float(maxi(img.get_width(), img.get_height()))
 			if k < 1.0:
 				img.resize(maxi(1, roundi(img.get_width() * k)), maxi(1, roundi(img.get_height() * k)), Image.INTERPOLATE_LANCZOS)
 		img.save_png(ProjectSettings.globalize_path(OUT) + "%s.png" % j[0])

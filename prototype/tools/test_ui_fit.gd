@@ -10,6 +10,7 @@ const SaveFile := preload("res://scripts/save_file.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
+const Boss := preload("res://scripts/boss.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const MicScreen := preload("res://scripts/mic_screen.gd")
@@ -106,6 +107,8 @@ func run(host: Node) -> int:
 						var tip: String = page._tip.text
 						if not tip.contains("%d s" % ceili(NoiseMgr.LURE_LOCK)) or not tip.contains(Actions.key("overcharge")) or tip.contains("{"):
 							_fail("%s: wskazówka Stalkera nie pokazuje czasu wabika lub przypisanego przycisku: %s" % [loc, tip])
+					if page._entries[i].get("beast", "") == "vein":
+						_vein_entry(loc, page)
 		if loc == "en":
 			# zmiana języka przy otwartym menu (ustawienia → Język): karta przebudowuje się w nowym języku
 			TranslationServer.set_locale("pl")
@@ -1086,6 +1089,28 @@ func _new_marks_checks() -> void:
 		print("[UI-FIT] PASS  znaczniki „nowe”: nowy perk i wróg z kropką do obejrzenia, stary profil bez kropek")
 	else:
 		_fail("znaczniki „nowe”: nowy / obejrzany / migracja")
+
+## Wpis Żyły liczy z tych samych stałych co walka, jest przetłumaczony, a portret ma dość pikseli i mipmapy na karcie w 4K i na małym ekranie.
+func _vein_entry(loc: String, page: Node) -> void:
+	var tip: String = page._tip.text
+	var stats := ""
+	for c in page._stats.get_children():
+		stats += page.tr((c as Label).text) + " | "                 # etykiety tłumaczy sama kontrolka
+	var pc := func(k: float) -> String: return "%d%%" % roundi(k * 100.0)
+	for part: Array in [[stats, "%d" % int(Boss.BASE_HP)], [stats, "%d" % int(Boss.HP_PER_EXTRA_HUMAN)], [stats, pc.call(Boss.PELLET_MULT)],
+			[stats, pc.call(Boss.CLOSED_MULT)], [stats, pc.call(Boss.BLAST_CLOSED_MULT)], [tip, pc.call(Boss.HUMP_MULT)], [tip, pc.call(Boss.CLOSED_MULT)],
+			[tip, "%d s" % roundi(Boss.STUN_TIME)], [tip, "%d s" % roundi(Boss.DIVERT_TIME)], [tip, Actions.key("overcharge")]]:
+		if not String(part[0]).contains(part[1]):
+			_fail("%s: wpis Żyły bez „%s”: %s" % [loc, part[1], part[0]])
+	if (tip + stats + page._text.text).contains("{") or stats.contains("%%"):
+		_fail("%s: wpis Żyły ma niepodstawione miejsca: %s %s" % [loc, tip, stats])
+	if loc == "pl" and (page._text.text.contains("Wakes") or tip.contains("Jump") or stats.contains("Maw") or stats.contains("pellets")):
+		_fail("pl: wpis Żyły bez tłumaczenia: %s %s %s" % [page._text.text, tip, stats])
+	var tex := load("res://art/portraits/vein.png") as Texture2D
+	if tex == null or maxi(tex.get_width(), tex.get_height()) < 600 or not tex.get_image().has_mipmaps():
+		_fail("portret Żyły: %s, mipmapy %s" % [tex.get_size() if tex != null else "brak", tex != null and tex.get_image().has_mipmaps()])
+	else:
+		print("[UI-FIT] PASS  %s: wpis Żyły (liczby z walki, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _check_tab(pm: Control, loc: String, t: int, what := "") -> void:
 	var card: Control = pm._card
