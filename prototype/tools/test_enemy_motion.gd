@@ -2058,6 +2058,11 @@ func hit_react() -> void:
 			for f in 6:
 				e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 				check(kind + " hit: series within limits", absf(float((e.get("_hr_x") as Vector4).x)) <= Enemy.HIT_MAX.x + 0.001)
+		elif kind == "vein":                         # własny szkielet: odruch to osobna warstwa, więc nie przerywa ciosu klipem
+			var rig: RefCounted = e.get("_vein_rig")
+			check("vein hit: reflex layer runs, no clip", String(e.get("_clip")) == "" and float(rig.get("_hit_t")) < 0.1)
+			for f in 40: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			check("vein hit: reflex settles", is_zero_approx(float(rig.call("_hit_now"))))
 		elif kind != "stalker" and Enemy.SPEC[kind].get("clips", false):
 			check(kind + " hit: clip unchanged", String(e.get("_clip")) == "hit")
 		if kind == "stalker":
@@ -3791,7 +3796,8 @@ func _process(_dt: float) -> bool:
 		check(kind + " death not cut short", not bool(e.get("finished")))
 		var floor_check: bool = Enemy.SPEC[kind].get("death_floor", false)
 		var deepest := INF
-		for f in 180:
+		var rest_of := float(e.call("_death_dur")) + Enemy.CORPSE_HOLD + float(Enemy.SPEC[kind].get("sink_dur", Enemy.CORPSE_SINK)) - float(e.get("_dead_t"))
+		for f in maxi(180, int(rest_of * 60.0) + 10):      # duży model (Żyła) zapada się dłużej
 			e.pose(1.0 / 60.0, "death", false, Color.WHITE)
 			# upadek i leżenie (przed zapadaniem się zwłok): skóra nie wchodzi w podłogę — Wołek wbijał w nią głowę i rogi
 			if floor_check and f % 12 == 0 and float(e.get("_dead_t")) < float(e.call("_death_dur")) + Enemy.CORPSE_HOLD:
