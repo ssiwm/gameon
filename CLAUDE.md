@@ -50,8 +50,8 @@ godot --headless --path prototype -- --host --nobot --mission=z1_m1 --dragtest -
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --geodetest --autoquit=40  # geody z żyły (DIG_LOOT_PLAN.md K4, `Scrap.geodes`)
 godot --headless --path prototype -- --host --mission=z1_m1 --resulttest --autoquit=60  # raport po akcji (RESULTS_PLAN.md)
 godot --headless --path prototype -- --host --bottest --autoquit=90  # bot za plecami dowódcy (marsz w obie strony…
-godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1, plusk zamiast drewna w ciemnej wodzie, fala opada po śmierci (1.7.947)
-godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.947): schowana pod wodą, jedno nurkowanie, reakcja na trafienie także w chwycie i bez skoku pozy pod ciągłym ogniem, zwrot w lewo bez czarnego ciała i od razu do ofiary, kolor fazy przy trafieniu i po śmierci, fala i światło gasną po śmierci, dołączający
+godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120  # boss B1, plusk zamiast drewna w ciemnej wodzie, fala opada po śmierci (1.7.957)
+godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913  # Pijawka w widoku 3D (raport Pijawka-AAA etap 1, 1.7.957): schowana pod wodą, jedno nurkowanie, reakcja na trafienie także w chwycie i bez skoku pozy pod ciągłym ogniem, zwrot w lewo bez czarnego ciała i od razu do ofiary, kolor fazy przy trafieniu i po śmierci, fala i światło gasną po śmierci, dołączający
 godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90  # pasek akcji: cel przed opisem narzędzia, bez duchów, kto pracuje (ja / kolega / cofanie), ratowanie, nazwy klawiszy
 godot --headless --path prototype -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60  # bez AI towarzysza
 godot --headless --path prototype -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # bez AI towarzysza w kryjówce
@@ -152,7 +152,7 @@ python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik 
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.947)
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.957)
 ```
 
 CI (`.github/workflows/tests.yml`) odpala te testy na każdym PR.
