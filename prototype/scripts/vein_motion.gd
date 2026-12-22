@@ -27,7 +27,7 @@ const WAKE_T := 1.1              ## s: przebudzenie — wstaje i pręży się (p
 const HIT_T := 0.32              ## s: odruch po trafieniu
 const FOLD_T := 0.22             ## s: macki kurczą się pod podłogą i odrastają przy wynurzeniu
 const FOLDED := 0.12             ## skala zwiniętych macek i ogona: przed czołem gruntu (z = 1,1 m) nic nie wisi
-const HUMP_BACK := 0.21          ## garb cofnięty w głąb (układ modelu): dolne płyty nie wychodzą przed czoło gruntu
+const HUMP_BACK := 0.225         ## garb cofnięty w głąb (układ modelu): dolne płyty nie wychodzą przed czoło gruntu
 const BACK_SINK := Vector2(0.64, 0.78)      ## cofa się dopiero na tej głębokości (`sink`): wyżej wyprostowane plecy weszłyby w ścianę
 const TAIL_FOLD_T := 0.40        ## s: ogon jest dłuższy od macek, więc kurczy się i odrasta wolniej
 const JAW_SHUT := -14.0          ## °: szczęka uśpionej
@@ -511,7 +511,7 @@ func _dive(w: float) -> void:
 ## przy drążeniu, a przed wynurzeniem dygocze.
 func _hump(heave: bool) -> void:
 	_raw[TORSO].z += 2.5 * sin(_look * 6.3)
-	_raw[SPINE] += Vector3(9.0 + 2.0 * sin(_look * 8.1), 0.0, 3.0 * sin(_look * 6.3 - 0.6))
+	_raw[SPINE] += Vector3(8.0 + 0.8 * sin(_look * 8.1), 0.0, 3.0 * sin(_look * 6.3 - 0.6))
 	_raw[HEAD].x += 10.0
 	_raw[JAW].x += JAW_SHUT + 8.0
 	_raw[TAILP] += Vector3(12.0, 0.0, 0.25)      # tak jak w ryku: po wynurzeniu ogon tylko odrasta
@@ -531,7 +531,7 @@ func _dying(t: float, face: float) -> void:
 	var limp := smoothstep(0.42, 1.25, t)
 	var spasm := sin(t * 27.0) * (1.0 - smoothstep(0.1, 0.7, t)) * 3.5 + sin(t * 41.0) * 2.2 * _pulse(t, 1.28, 0.16)
 	var lean := _lean_side(face, _side) * 9.0                      # kładzie się ku kamerze: za plecami ma ścianę
-	_raw[SHIFT] += Vector3(0.0, 0.03 * rear - 0.105 * fall, 0.05 * rear + 0.125 * fall)
+	_raw[SHIFT] += Vector3(-0.04 * _deck * rear, 0.03 * rear - 0.105 * fall, 0.05 * rear + 0.125 * fall)
 	_raw[TORSO] += Vector3(-5.0 * rear + 5.0 * fall, 0.0, lean * 0.3 * fall)
 	_raw[SPINE] += Vector3(-9.0 * rear + 17.0 * fall + spasm * 0.5, 0.0, lean * 0.8 * fall)
 	_raw[HEAD] += Vector3(-12.0 * rear + 18.0 * limp + spasm, -lean * 0.6 * limp, lean * limp)
@@ -540,7 +540,10 @@ func _dying(t: float, face: float) -> void:
 	_raw[TENTP] += Vector3(0.0, rear, limp)
 	for s: float in [-1.0, 1.0]:
 		var a := ARM_L if s < 0.0 else ARM_R
-		_aim_arm(s, RAISED, 0.45 * rear, 0.0)
+		if _deck * s > 0.0:                          # po stronie pomostu ręka zrywa się przed deskami, a tułów odsuwa się od nich (`SHIFT`)
+			_aim_arm(s, PAST, 0.3 * rear, 0.0)
+		else:
+			_aim_arm(s, RAISED, 0.45 * rear, 0.0)
 		_raw[a] += Vector3(12.0 * limp + spasm * 0.6, 0.0, s * -8.0 * limp)
 		_raw[a + 1].x += 14.0 * limp                  # szpony podwinięte: leżą na betonie, nie wbijają się w niego
 		_raw[a + 2].x += 24.0 * limp
