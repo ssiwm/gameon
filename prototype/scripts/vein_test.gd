@@ -56,6 +56,11 @@ func _ticks(n: int) -> void:
 	for _i in n:
 		await get_tree().physics_frame
 
+## Czeka `s` sekund zegara fizyki — tego, którym żyje boss. Zwykły zegar liczy klatki obrazu: pod obciążeniem (CI) fizyka robi najwyżej
+## 8 kroków na klatkę i zostaje w tyle, więc test czytał stan sprzed końca ruchu (losowe FAIL).
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s, true, true).timeout
+
 func _place(p: Node2D, pos: Vector2) -> void:
 	p.global_position = pos
 	p.velocity = Vector2.ZERO
@@ -71,7 +76,7 @@ func run(m: Node2D) -> void:
 	level = m.level
 	_err_log = _ErrLog.new()
 	OS.add_logger(_err_log)
-	await get_tree().create_timer(1.0).timeout
+	await _wait(1.0)
 	player = m.get_node("Players").get_node_or_null("1")
 	boss = get_tree().get_first_node_in_group("boss")
 	stalker = level.get_node_or_null("Stalker")
@@ -91,6 +96,7 @@ func run(m: Node2D) -> void:
 	await _anchor_choice()
 	await _pain()
 	await _etap1_fixes()
+	await _sounds()
 	await _checkpoint_restart()
 	await _phase3_release()
 	await _death()
@@ -159,7 +165,7 @@ func _wait_and_start() -> void:
 		and int(boss.state) == 0 and bool(boss.waiting) and int(boss.nests_left) == 0)
 	check("brama otwarta, Stalker nie trzymany, kamera zwykła", not bool(level.vein_gate_closed) and not NoiseMgr.stalker_hold
 		and not player.arena_cam_on())
-	await get_tree().create_timer(2.0).timeout
+	await _wait(2.0)
 	check("bez wejścia Żyła dalej czeka", int(boss.state) == 0)
 	var bot := _bot()
 	if bot != null:
@@ -177,7 +183,7 @@ func _wait_and_start() -> void:
 	check("wykrwawiony wstanie za bramą (%.0f px od wejścia)" % player._spawn_point.distance_to(level.vein_entry(0)),
 		player._spawn_point.distance_to(level.vein_entry(0)) < 2.0)
 	_place(player, level.vein_checkpoint(0))      # maruder / dołączający za zamkniętą bramą
-	await get_tree().create_timer(main.mission.ARENA_PULL_EVERY + 0.3).timeout
+	await _wait(main.mission.ARENA_PULL_EVERY + 0.3)
 	check("żywy za zamkniętą bramą wciągnięty do hali w %.1f s" % main.mission.ARENA_PULL_EVERY, level.in_vein_arena(player.global_position))
 	_place(player, level.vein_entry(0) + Vector2(48, 0))
 
@@ -199,6 +205,8 @@ func _camera() -> void:
 		Rect2(ctr - half, half * 2.0).grow(1.0).encloses(play))
 	_place(player, level.vein_entry(0) + Vector2(140, -96))     # gracz w innym miejscu hali — kadr stoi
 	await _ticks(3)
+	for _i in 2:                                  # kamera liczy się w `_process`; sama fizyka pod obciążeniem go wyprzedza
+		await get_tree().process_frame
 	check("kadr stały, gdy gracz chodzi po hali", cam.get_screen_center_position().distance_to(view.get_center()) < 4.0)
 	_place(player, level.vein_entry(0) + Vector2(48, 0))
 
@@ -207,7 +215,7 @@ func _camera() -> void:
 func _stalker_hold() -> void:
 	var lvl0 := NoiseMgr.level
 	NoiseMgr.level = 95.0
-	await get_tree().create_timer(0.4).timeout
+	await _wait(0.4)
 	check("hałas 95 w walce przed fazą 3 nie budzi Stalkera ani alarmu", not bool(stalker.awake) and not NoiseMgr.hunting() and not Msg.has("hud.noise.awake"))
 	stalker.awake = true                          # obudzony wcześniej (np. przed wejściem do hali)
 	stalker.global_position = level.vein_entry(0) + Vector2(-200, 0)
@@ -259,7 +267,7 @@ func _movement() -> void:
 	boss._maw_t = 0.0
 	await _ticks(2)
 	check("po serii %d ataków zanurza się, paszcza zamknięta" % boss.BURST, int(boss.move) == int(boss.Move.SINK) and not bool(boss.maw_open))
-	await get_tree().create_timer(boss.SINK_T + 0.1).timeout
+	await _wait(boss.SINK_T + 0.1)
 	check("pod podłogą: przejście, poza celami botów, bez strefy trafień", int(boss.move) == int(boss.Move.TRAVEL) and not boss.is_threat()
 		and not bool(boss._hurt_on))
 	check("pod podłogą kula nic nie robi (%.1f)" % _dealt(true), is_zero_approx(_dealt(true)))
@@ -271,20 +279,20 @@ func _movement() -> void:
 	player.hp = player.max_hp()
 	player._invuln = 0.0
 	var hp0: int = player.hp
-	await get_tree().create_timer(boss._travel_dur * 0.5).timeout
+	await _wait(boss._travel_dur * 0.5)
 	var mid: float = boss.global_position.x
 	check("garb sunie pod podłogą (x %.0f między %.0f a %.0f)" % [mid, from.x, to.x], mid > minf(from.x, to.x) + 8.0 and mid < maxf(from.x, to.x) - 8.0)
-	await get_tree().create_timer(boss._travel_dur * 0.5 + 0.1).timeout
+	await _wait(boss._travel_dur * 0.5 + 0.1)
 	check("zapowiedź wynurzenia: znacznik na gardzieli docelowej, dalej nietrafialna", int(boss.move) == int(boss.Move.EMERGE)
 		and boss.emerge_mark == to and not boss.is_threat())
 	player._invuln = 0.0
-	await get_tree().create_timer(boss.EMERGE_T * Difficulty.m("boss_cd") + 0.1).timeout
+	await _wait(boss.EMERGE_T * Difficulty.m("boss_cd") + 0.1)
 	check("wynurzenie rani stojącego na gardzieli (HP %d → %d)" % [hp0, player.hp], player.hp == hp0 - 1)
 	check("po wynurzeniu ryk z otwartą paszczą: pełne obrażenia (%.1f)" % _dealt(true),
 		int(boss.move) == int(boss.Move.ROAR) and bool(boss.maw_open) and is_equal_approx(_dealt(true), 10.0))
 	player.hp = player.max_hp()
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
-	await get_tree().create_timer(boss.ROAR_T + 0.1).timeout
+	await _wait(boss.ROAR_T + 0.1)
 	check("po ryku znów walczy (seria od zera)", int(boss.move) == int(boss.Move.UP) and int(boss._burst_n) == 0)
 
 # ---------------------------------------------------------------- E2b: obrót, garb
@@ -295,9 +303,10 @@ func _turn() -> void:
 	var bot := _bot()
 	if bot != null:
 		_place(bot, Vector2(-4000, -4000))
+		bot.process_mode = Node.PROCESS_MODE_DISABLED    # strzela też z daleka i zostaje „najgroźniejszym” — boss skręcałby ku niemu
 	# kule bota jeszcze w locie trafiają Żyłę i robią z bota „najgroźniejszego” — obrażenia czyścimy dopiero po nich (W2:
 	# z drzwiami hali bot stoi inaczej i strzelał tuż przed tym punktem)
-	await get_tree().create_timer(0.5).timeout
+	await _wait(0.5)
 	boss._up_t = 0.0
 	boss._burst_n = 0
 	boss._pain.clear()
@@ -305,14 +314,14 @@ func _turn() -> void:
 	boss.face = 0.0
 	boss._face_goal = 0.0
 	_place(player, boss.global_position + Vector2(-40, 0))
-	await get_tree().create_timer(boss.TURN_T * cd * 0.5 + 0.15).timeout
+	await _wait(boss.TURN_T * cd * 0.5 + 0.15)
 	check("między atakami obraca się do najbliższego człowieka (lewo, face %.2f)" % boss.face, is_equal_approx(float(boss.face), -1.0))
 	check("paszcza przesunięta w stronę obrotu (x %.1f)" % boss._maw_point().x, boss._maw_point().x < -boss.MAW_SIDE_PX + 0.5)
 	boss._begin(boss.Atk.LASH, boss.LASH_WINDUP, boss.global_position + Vector2(40, 0))
 	var extra: float = float(boss._atk_t) - boss.LASH_WINDUP * cd
 	check("atak na drugą stronę: zapowiedź dłuższa o pełny obrót (+%.2f s, obrót %.2f s)" % [extra, boss.TURN_T * cd],
 		absf(extra - boss.TURN_T * cd) < 0.02)
-	await get_tree().create_timer(boss.TURN_T * cd + 0.1).timeout
+	await _wait(boss.TURN_T * cd + 0.1)
 	check("obrót w prawo w %.2f s (face %.2f)" % [boss.TURN_T * cd, boss.face], is_equal_approx(float(boss.face), 1.0))
 	player.hp = player.max_hp()
 	player._invuln = 0.0
@@ -335,6 +344,8 @@ func _turn() -> void:
 	player.hp = player.max_hp()
 	player._invuln = 0.0
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
+	if bot != null:
+		bot.process_mode = Node.PROCESS_MODE_INHERIT
 	await _ticks(2)
 
 ## Trzyma gracza `dx` px od garbu na podłodze, z latarką na garb (gracz idzie za garbem, który sunie 160 px/s).
@@ -350,10 +361,11 @@ func _hump() -> void:
 	var bot := _bot()
 	if bot != null:
 		_place(bot, Vector2(-4000, -4000))
+		bot.process_mode = Node.PROCESS_MODE_DISABLED    # strzela też z daleka i zostaje „najgroźniejszym” — boss skręcałby ku niemu
 	boss._burst_n = 0
 	boss._up_t = 0.0
 	boss._begin_sink("test")
-	await get_tree().create_timer(boss.SINK_T + 0.1).timeout
+	await _wait(boss.SINK_T + 0.1)
 	boss._travel_dur = 6.0                        # wolne przejście — kilka prób światła w jednym
 	boss._move_t = 6.0
 	await _ticks(3)
@@ -403,8 +415,10 @@ func _hump() -> void:
 	check("po przejściu: garb zgaszony, strefa wraca do %.0f×%.0f" % [sz.x, sz.y], not bool(boss.hump_lit) and sz == boss.HURT_SIZE)
 	player.flashlight = false
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
-	await get_tree().create_timer(boss.EMERGE_T * Difficulty.m("boss_cd") + boss.ROAR_T + 0.3).timeout
+	await _wait(boss.EMERGE_T * Difficulty.m("boss_cd") + boss.ROAR_T + 0.3)
 	check("po wynurzeniu strefa trafień pełna i włączona", not hs.disabled and int(boss.move) == int(boss.Move.UP))
+	if bot != null:
+		bot.process_mode = Node.PROCESS_MODE_INHERIT
 
 func _anchor_choice() -> void:
 	var now: float = float(boss._sim_t)
@@ -495,25 +509,26 @@ func _etap1_fixes() -> void:
 	check("B3/B8: cios LASH podbija attack_seq (%d→%d) z akcją 'lash'" % [seq0, int(vi["attack_seq"])],
 		int(vi["attack_seq"]) > seq0 and String(vi["attack_action"]) == "lash")
 
-	# B6: _light wyłączone w TRAVEL/EMERGE, przygaszone przy zamkniętej paszczy, jasne przy otwartej
+	# B6: _light wyłączone w TRAVEL/EMERGE, przygaszone przy zamkniętej paszczy, jasne przy otwartej. Światło liczy `_process` — wołany wprost,
+	# bo pod obciążeniem między klatkami obrazu mija kilka klatek fizyki i test czytał wartość sprzed zmiany (losowe FAIL)
 	boss._maw_t = 0.0
 	boss.maw_open = false
 	boss.stunned = false
 	boss._set_atk(boss.Atk.NONE)
 	boss.move = boss.Move.UP
 	boss._sink_vis = 0.0
-	await _ticks(2)
+	boss._process(0.0)
 	var e_closed: float = boss._light.energy
 	boss.maw_open = true
-	await _ticks(2)
+	boss._process(0.0)
 	var e_open: float = boss._light.energy
 	boss.move = boss.Move.TRAVEL
 	boss._sink_vis = 1.0
-	await _ticks(2)
+	boss._process(0.0)
 	var l_travel: bool = boss._light.enabled
 	boss.move = boss.Move.EMERGE
 	boss._sink_vis = 0.75
-	await _ticks(2)
+	boss._process(0.0)
 	var l_emerge: bool = boss._light.enabled
 	check("B6: _light zgaszone w TRAVEL/EMERGE (en=%s/%s), zamknięta=%.2f < otwarta=%.2f" % [str(l_travel), str(l_emerge), e_closed, e_open],
 		not l_travel and not l_emerge and e_closed <= 0.20 and e_open >= 0.45)
@@ -598,6 +613,97 @@ func _etap1_fixes() -> void:
 	_place(player, level.vein_entry(0) + Vector2(4, 0))
 	await _ticks(2)
 
+# ---------------------------------------------------------------- Etap 5 AAA: dźwięki
+
+func _loop_on() -> bool:
+	return Audio._pos_loops.has(boss._travel_loop_id())
+
+## Klient: sam `_sync`, bez symulacji serwera.
+func _net_move(st: int, mv: int, hp := 500.0) -> void:
+	boss._sync(st, hp, boss.max_hp, 0, false, false, 1, 0, Vector2.INF, boss.global_position, mv, 1.0 if mv == int(boss.Move.TRAVEL) else 0.0,
+		Vector2.INF, 0.0, false)
+
+func _sounds() -> void:
+	_calm()
+	boss.set_physics_process(false)
+	await get_tree().create_timer(1.3, true, true).timeout      # ten sam napis najwyżej co 1,2 s
+	var caps: Array[String] = []
+	var on_cap := func(text: String, _pos: Vector2, _prio: int) -> void: caps.append(text)
+	Audio.caption.connect(on_cap)
+	var listener: Vector2 = Audio._listener_pos
+	Audio._listener_pos = boss.global_position
+	var burrow: String = Audio.Manifest.CAPTIONS["zyla_travel_loop"][0]
+
+	# pętla drążenia: serwer (`_set_move`), klient (`_sync`), śmierć i restart
+	boss._set_move(boss.Move.TRAVEL, 1.0)
+	var on_srv := _loop_on()
+	Audio._listener_pos = boss.global_position
+	await _ticks(3)
+	check("dźwięk: jeden napis drążenia na przejście (%d)" % caps.count(burrow), caps.count(burrow) == 1)
+	boss._set_move(boss.Move.EMERGE, 1.0)
+	check("dźwięk: pętla drążenia gra w przejściu i milknie przy zapowiedzi wynurzenia (serwer)", on_srv and not _loop_on())
+	boss._set_move(boss.Move.UP, 0.0)
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	var on_cli := _loop_on()
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	var off_cli := not _loop_on()
+	_net_move(boss.State.AWAKE, boss.Move.TRAVEL)
+	var again := _loop_on()
+	_net_move(boss.State.DEAD, boss.Move.TRAVEL, 0.0)
+	check("dźwięk: pętla drążenia u klienta idzie za `_sync` (przejście %s, góra %s, śmierć pod podłogą gasi od razu %s)" % [
+		str(on_cli), str(off_cli), str(again and not _loop_on())], on_cli and off_cli and again and not _loop_on())
+	_net_move(boss.State.AWAKE, boss.Move.UP)
+	Audio.caption.disconnect(on_cap)
+
+	# zapowiedź dźwiękowa trwa tyle co jej okno na każdej trudności
+	var level0: int = Difficulty.level
+	var late := 0.0
+	var gap := 0.0
+	for d in [Difficulty.Level.EASY, Difficulty.Level.NORMAL, Difficulty.Level.HARD]:
+		Difficulty.level = d
+		for w in [["zyla_lash_windup", boss.LASH_WINDUP], ["zyla_spit_windup", boss.SPIT_WINDUP], ["zyla_sweep_windup", boss.SWEEP_WINDUP],
+				["zyla_emerge_warn", boss.EMERGE_T]]:
+			var win: float = float(w[1]) * Difficulty.m("boss_cd")
+			for v in 2:
+				var len0: float = Audio.stream("%s_%d" % [w[0], v + 1]).get_length()
+				var end: float = len0 / boss.warn_pitch(len0, win)
+				late = maxf(late, end - win)
+				gap = maxf(gap, win - end)
+	Difficulty.level = Difficulty.Level.HARD
+	Audio._listener_pos = boss.global_position
+	boss.face = -1.0
+	boss._face_goal = -1.0
+	boss._begin(boss.Atk.LASH, boss.LASH_WINDUP, boss.global_position + Vector2(-52.0, 0.0))
+	var played := 0.0
+	for p in Audio._pos_pool:
+		for v in 2:
+			if p.playing and p.stream == Audio.stream("zyla_lash_windup_%d" % (v + 1)):
+				played = maxf(played, p.pitch_scale)
+	Difficulty.level = level0
+	check("dźwięk: zapowiedź kończy się z ciosem na każdej trudności (najwyżej %.0f ms po, %.0f ms przed)" % [late * 1000.0, gap * 1000.0],
+		late <= 0.06 and gap <= boss.WARN_GAP)
+	check("dźwięk: zapowiedź macki na HARD gra szybciej, do krótszego okna (tempo %.2f)" % played, played > 1.1 and played <= boss.WARN_PITCH_MAX + 0.001)
+	_calm()
+
+	# ryk bólu nie wchodzi na krzyk fazy
+	var now: float = boss._sim_t + 10.0
+	boss._sim_t = now
+	boss._hurt_snd_t = -1.0
+	boss._mute_hurt(1.9)
+	_dealt(true)
+	var muted: bool = boss._hurt_snd_t > now
+	boss._sim_t = now + 1.95
+	_dealt(true)
+	check("dźwięk: ryk bólu milczy pod krzykiem fazy (%s) i wraca po nim (%.2f s)" % [str(muted), boss._hurt_snd_t - now],
+		muted and is_equal_approx(boss._hurt_snd_t, now + 1.95))
+	boss.maw_open = false
+	Audio._listener_pos = listener
+	boss.set_physics_process(true)
+	await _ticks(2)
+	_calm()
+	boss._up_t = 0.0
+	boss._burst_n = 0
+
 # ---------------------------------------------------------------- E1: punkt kontrolny
 
 func _checkpoint_restart() -> void:
@@ -610,7 +716,7 @@ func _checkpoint_restart() -> void:
 	main._solo_falls = 1                          # sam bez bota: pierwszy upadek byłby wykrwawieniem, a test chce wipe'u
 	for c in main.get_node("Players").get_children():
 		c.deliver_hit(99, c.global_position, "test")
-	await get_tree().create_timer(main.WIPE_DELAY + 0.6).timeout
+	await _wait(main.WIPE_DELAY + 0.6)
 	check("wipe w hali: restart od punktu kontrolnego (próba %d → %d)" % [att, mission.attempts], mission.attempts == att + 1
 		and mission.phase == Mission.Phase.BOSS)
 	check("gracz w przedsionku (%.0f px od punktu), brama otwarta" % player.global_position.distance_to(level.vein_checkpoint(0)),

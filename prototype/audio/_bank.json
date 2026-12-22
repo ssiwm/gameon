@@ -1939,12 +1939,84 @@
   "sfx/enemies/zerca_warn_1",
   0
  ],
+ "zyla_death_1": [
+  "sfx/enemies/zyla_death_1",
+  0
+ ],
+ "zyla_death_2": [
+  "sfx/enemies/zyla_death_2",
+  0
+ ],
+ "zyla_emerge_1": [
+  "sfx/enemies/zyla_emerge_1",
+  0
+ ],
+ "zyla_emerge_2": [
+  "sfx/enemies/zyla_emerge_2",
+  0
+ ],
+ "zyla_emerge_warn_1": [
+  "sfx/enemies/zyla_emerge_warn_1",
+  0
+ ],
+ "zyla_emerge_warn_2": [
+  "sfx/enemies/zyla_emerge_warn_2",
+  0
+ ],
  "zyla_growl_1": [
   "sfx/enemies/zyla_growl_1",
   0
  ],
  "zyla_growl_2": [
   "sfx/enemies/zyla_growl_2",
+  0
+ ],
+ "zyla_hurt_1": [
+  "sfx/enemies/zyla_hurt_1",
+  0
+ ],
+ "zyla_hurt_2": [
+  "sfx/enemies/zyla_hurt_2",
+  0
+ ],
+ "zyla_hurt_3": [
+  "sfx/enemies/zyla_hurt_3",
+  0
+ ],
+ "zyla_lash_hit_1": [
+  "sfx/enemies/zyla_lash_hit_1",
+  0
+ ],
+ "zyla_lash_hit_2": [
+  "sfx/enemies/zyla_lash_hit_2",
+  0
+ ],
+ "zyla_lash_hit_3": [
+  "sfx/enemies/zyla_lash_hit_3",
+  0
+ ],
+ "zyla_lash_windup_1": [
+  "sfx/enemies/zyla_lash_windup_1",
+  0
+ ],
+ "zyla_lash_windup_2": [
+  "sfx/enemies/zyla_lash_windup_2",
+  0
+ ],
+ "zyla_phase2_1": [
+  "sfx/enemies/zyla_phase2_1",
+  0
+ ],
+ "zyla_phase2_2": [
+  "sfx/enemies/zyla_phase2_2",
+  0
+ ],
+ "zyla_phase3_1": [
+  "sfx/enemies/zyla_phase3_1",
+  0
+ ],
+ "zyla_phase3_2": [
+  "sfx/enemies/zyla_phase3_2",
   0
  ],
  "zyla_roar_1": [
@@ -1954,5 +2026,73 @@
  "zyla_roar_2": [
   "sfx/enemies/zyla_roar_2",
   0
+ ],
+ "zyla_sink_1": [
+  "sfx/enemies/zyla_sink_1",
+  0
+ ],
+ "zyla_sink_2": [
+  "sfx/enemies/zyla_sink_2",
+  0
+ ],
+ "zyla_spit_fire_1": [
+  "sfx/enemies/zyla_spit_fire_1",
+  0
+ ],
+ "zyla_spit_fire_2": [
+  "sfx/enemies/zyla_spit_fire_2",
+  0
+ ],
+ "zyla_spit_fire_3": [
+  "sfx/enemies/zyla_spit_fire_3",
+  0
+ ],
+ "zyla_spit_splash_1": [
+  "sfx/enemies/zyla_spit_splash_1",
+  0
+ ],
+ "zyla_spit_splash_2": [
+  "sfx/enemies/zyla_spit_splash_2",
+  0
+ ],
+ "zyla_spit_splash_3": [
+  "sfx/enemies/zyla_spit_splash_3",
+  0
+ ],
+ "zyla_spit_windup_1": [
+  "sfx/enemies/zyla_spit_windup_1",
+  0
+ ],
+ "zyla_spit_windup_2": [
+  "sfx/enemies/zyla_spit_windup_2",
+  0
+ ],
+ "zyla_stun_1": [
+  "sfx/enemies/zyla_stun_1",
+  0
+ ],
+ "zyla_stun_2": [
+  "sfx/enemies/zyla_stun_2",
+  0
+ ],
+ "zyla_sweep_go_1": [
+  "sfx/enemies/zyla_sweep_go_1",
+  0
+ ],
+ "zyla_sweep_go_2": [
+  "sfx/enemies/zyla_sweep_go_2",
+  0
+ ],
+ "zyla_sweep_windup_1": [
+  "sfx/enemies/zyla_sweep_windup_1",
+  0
+ ],
+ "zyla_sweep_windup_2": [
+  "sfx/enemies/zyla_sweep_windup_2",
+  0
+ ],
+ "zyla_travel_loop": [
+  "sfx/enemies/zyla_travel_loop",
+  1
  ]
 }

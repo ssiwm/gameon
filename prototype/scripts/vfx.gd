@@ -77,15 +77,15 @@ static func burst_fx(pos: Vector2, cfg: Dictionary) -> void:
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("spawn_burst", pos, cfg)
 
-## Kurz przy lądowaniu / zeskoku. `lit` — kurz z przegrody (breakable.gd, bark Stalkera w drzwi): cieniowany obłok jak `puff`, w ciemności
-## nie świeci białymi kulkami, widać go w snopie latarki.
-static func dust(parent: Node, pos: Vector2, strength := 1.0, lit := false) -> void:
-	if lit:
+## Kurz przy lądowaniu, zeskoku, kopaniu i zawale. Cieniowany: w ciemności nie świeci białymi kulkami, widać go w snopie latarki i przy lampach.
+## `cloud` — kurz z przegrody (breakable.gd, bark Stalkera w drzwi): większy, wolniejszy obłok jak `puff`.
+static func dust(parent: Node, pos: Vector2, strength := 1.0, cloud := false) -> void:
+	if cloud:
 		burst(parent, pos + Vector2(0, -1), Color(0.55, 0.5, 0.42, 0.75), int(5 + 5 * strength), 10.0, 40.0 * strength, Vector2.UP, 80.0, 40.0, 0.7,
 			Vector2(1.6, 3.2), false, true, {"fade": true, "explosiveness": 0.9})
 		return
 	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.5, 0.42, 0.75), int(6 + 6 * strength), 15.0, 45.0 * strength,
-		Vector2.UP, 80.0, 60.0, 0.45, Vector2(1.0, 2.2))
+		Vector2.UP, 80.0, 60.0, 0.45, Vector2(1.0, 2.2), false, true)
 
 ## Iskry przy trafieniu w bryłę — świecą (unshaded).
 static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
@@ -93,9 +93,15 @@ static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
 
 ## Rozbryzg wody: mętne krople, cieniowane (w ciemności nie świecą). `water = false`: inna ciecz (kwas) — jasne krople widoczne zawsze.
 ## Krople wody nikną na tafli w `pos` (`floor_px`); kwas trafia też w ściany, więc spada swobodnie.
+## Do 1.7.943 krople wody miały do 15 cm średnicy, jasny kolor (kolor cząstek shader bierze za liniowy, więc 0,3 to jasna szarość) i wspólny
+## punkt startu: przy nogach brodzącego co krok mrugała biała kulka. Teraz drobne, mętne jak tafla i rozrzucone od pierwszej klatki (`box`).
 static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true) -> void:
-	burst(parent, pos + Vector2(0, -1), Color(0.42, 0.40, 0.32, 0.85) if water else Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
-		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8), false, water, {"floor_px": pos.y} if water else {})
+	if water:
+		burst(parent, pos + Vector2(0, -1), Color(0.045, 0.038, 0.022, 0.8), int(14 + 14 * strength), 25.0, 70.0 * strength,
+			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4)})
+		return
+	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
+		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8))
 
 ## Para z wody gaszącej płomień: blady, cieniowany kłąb unoszący się powoli (w ciemności widać go tylko w świetle sceny).
 static func steam(parent: Node, pos: Vector2) -> void:

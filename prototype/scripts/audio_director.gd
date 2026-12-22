@@ -130,6 +130,11 @@ const VOICE := {
 	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
 	"stalker_emerge": [94, 1, 0], "stalker_sink": [72, 1, 0], "stalker_leave": [70, 1, 0],
 	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
+	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
+	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
+	"zyla_lash_hit": [88, 2, 0], "zyla_sweep_go": [88, 1, 0], "zyla_sink": [84, 1, 0],
+	"zyla_spit_fire": [78, 2, 0], "zyla_spit_splash": [72, 3, 60], "zyla_hurt": [76, 1, 550],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
@@ -1985,6 +1990,12 @@ func _caption(key: String, pos: Vector2) -> void:
 		return
 	_last_caption[text] = now
 	caption.emit(text, pos, int(c[1]))
+
+
+## Napis dla dźwięku, którego nie gra `play_at` (np. pętla `start_loop_at`): ten sam zasięg i odstęp co przy zwykłych dźwiękach.
+func caption_at(key: String, pos: Vector2) -> void:
+	if _enabled and pos.distance_to(_listener_pos) <= MAX_DISTANCE * 0.98:
+		_caption(key, pos)
 
 
 # ---------------------------------------------------------------- emitery ambientu

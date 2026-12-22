@@ -113,6 +113,10 @@ const HUMP_FLARE_R := 64.0        ## px: flara tak blisko garbu (z linią wzroku
 const TURN_T := 0.3               ## s: obrót z jednej strony na drugą (× tempo trudności) — zapowiedź „bierze na cel ciebie” (E2b)
 const MAW_SIDE_PX := 10.0         ## px: o tyle paszcza (strefa strzału i oślepienia) przesuwa się w stronę obrotu
 const LASH_BACK := 16.0           ## px: macka po obrocie bije tylko przed siebie (D6), z takim luzem za plecami na szerokość postaci
+const HURT_SND_GAP := 0.65        ## s: najkrótszy odstęp między rykami bólu
+const WARN_PITCH_MIN := 0.85      ## dźwięk zapowiedzi: najwolniejsze i najszybsze odtwarzanie przy dopasowaniu do okna ataku
+const WARN_PITCH_MAX := 1.2
+const WARN_GAP := 0.2             ## s: dłuższa cisza przed ciosem dostaje podkład z pomruku
 const WAIT_ROAR := 12.0           ## hala Żyły: co tyle s ryk z dna, gdy gniazda padły, a nikt nie wszedł (`VEIN_PLAN.md` §6.3)
 
 ## Sprite vein (tools/char_boss.py, klatka 128x80): wiersz 74 arkusza = y 0 w swiecie, paszcza w (64, 60).
@@ -201,6 +205,8 @@ var _flinch := 0.0
 var _net_t := 0.0
 var _armor_snd_t := -1.0
 var _dormant_snd_t := -1.0
+var _hurt_snd_t := -1.0
+var _travel_loop_on := false
 var _atk_seq := 0                     ## licznik wykonanych ciosów dla widoku 3D (B3/B8)
 var _atk_action := ""                 ## „lash” / „spit” / „sweep”
 var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8)
@@ -354,6 +360,7 @@ func awaken() -> void:
 	_light_check = 0.0
 	NoiseMgr.add_noise(N_SCREAM, global_position, "boss")
 	print("[BOSS] Żyła budzi się, HP=%.0f" % max_hp)
+	_mute_hurt(ROAR_T)
 	_event.rpc("awaken")
 	_send_state(true)
 
@@ -396,6 +403,8 @@ func reset_enemy() -> void:
 	_hit_at = Vector2.ZERO
 	_armor_snd_t = -1.0
 	_dormant_snd_t = -1.0
+	_hurt_snd_t = -1.0
+	_sync_travel_loop()
 	_hump_by = ""
 	_set_hump(false)
 	_pain.clear()
@@ -452,6 +461,7 @@ func _set_move(m: int, t: float) -> void:
 	move = m
 	_move_t = t
 	_set_hurt(_hittable())
+	_sync_travel_loop()
 	_send_state(true)
 
 func _nearest_anchor(p: Vector2) -> int:
@@ -499,7 +509,7 @@ func _tick_move(delta: float) -> void:
 				position = _travel_to
 				emerge_mark = _travel_to
 				_set_move(Move.EMERGE, EMERGE_T * Difficulty.m("boss_cd"))
-				_event.rpc("emerge_warn")
+				_event.rpc("emerge_warn", _move_t)
 		Move.EMERGE:
 			sink = clampf(_move_t / (EMERGE_T * Difficulty.m("boss_cd")), 0.0, 1.0) * 0.35 + 0.65   # tuż pod podłogą, wypycha ją
 			if _move_t <= 0.0:
@@ -508,6 +518,7 @@ func _tick_move(delta: float) -> void:
 				sink = 0.0
 				_set_move(Move.ROAR, ROAR_T)
 				_open_maw(ROAR_T, false)
+				_mute_hurt(ROAR_T)
 				_event.rpc("emerge")
 				_log_emerge()
 
@@ -695,6 +706,7 @@ func _tick_flashlight(delta: float) -> void:
 	NoiseMgr.add_noise(N_STUN, global_position, "boss")
 	print("[BOSS] oślepiona latarką (P%d)" % lighter.display_id)
 	SessionLog.event("light_stun", {"by": int(lighter.display_id), "bot": bool(lighter.is_bot), "first": not taught_stun})
+	_mute_hurt(0.7)                                  # krótko: oślepiona to główne okno na obrażenia, ryk bólu potwierdza trafienia
 	_event.rpc("blinded")
 
 ## Q w pobliżu: przez DIVERT_TIME atakuje miejsce Przesterowania, nie graczy.
@@ -744,7 +756,7 @@ func _begin(a: int, windup: float, target: Vector2) -> void:
 	_spit_target = target
 	if a == Atk.SPIT:
 		spit_mark = _floor_below(target + Vector2(0, 8))
-	_event.rpc(["", "lash_windup", "spit_windup", "sweep_windup"][a])
+	_event.rpc(["", "lash_windup", "spit_windup", "sweep_windup"][a], _atk_t)
 	_send_state(true)
 
 func _resolve_attack() -> void:
@@ -899,7 +911,7 @@ func _clear_spits() -> void:
 func _spit_fx(spit_id: int, start: Vector2, vel: Vector2, floor_y: float = INF) -> void:
 	_atk_seq += 1
 	_atk_action = "spit"
-	Audio.play_variant_at("impact_flesh", 3, start, Audio.BUS_WORLD, -4.0, 1.4)
+	Audio.play_variant_at("zyla_spit_fire", 3, start, Audio.BUS_WORLD, -1.0, randf_range(0.95, 1.06))
 	var glob := SpitGlob.new()
 	glob.spit_id = spit_id
 	glob.vel = vel
@@ -917,7 +929,7 @@ func _splash_fx(pos: Vector2, spit_id: int = -1) -> void:
 		for g in get_tree().get_nodes_in_group("spit_globs"):
 			if is_instance_valid(g) and int(g.get("spit_id")) == spit_id:
 				g.queue_free()
-	Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -8.0, 1.2)
+	Audio.play_variant_at("zyla_spit_splash", 3, pos, Audio.BUS_WORLD, -2.0, randf_range(0.95, 1.06))
 	_burst(pos, Color(0.6, 0.95, 0.3), 14)
 
 class SpitGlob extends Node2D:
@@ -1044,9 +1056,11 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 	var hump := move == Move.TRAVEL and hump_lit
 	if not _hittable() and not hump:
 		return                                    # pod podłogą (przejście bez światła, zapowiedź wynurzenia) — nic jej nie sięga
+	var soft_hit := false
 	if hump:
 		dmg *= HUMP_MULT                          # oświetlony garb: 20%, bez reguł paszczy i „z góry” (§18a)
 		_flash = 0.08
+		soft_hit = true
 		SessionLog.event("vein", {"what": "hump_hit", "dmg": snappedf(dmg, 0.1), "lit": _hump_by})
 	elif from_above or not maw_open:
 		dmg *= closed_mult
@@ -1054,6 +1068,8 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 			_armor_fx.rpc(from_pos)
 	else:
 		_flash = 0.08
+		soft_hit = true
+	var prev_phase := phase
 	hp -= dmg
 	if dmg > 0.0:
 		_hit_seq += 1
@@ -1064,12 +1080,16 @@ func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mu
 		phase = 2
 		enraged = true
 		NoiseMgr.add_noise(N_SCREAM * 0.5, global_position, "boss")
+		_mute_hurt(1.9)
 		_event.rpc("enrage")
 	if phase == 2 and hp <= max_hp * 0.33:
 		_phase3()
 	if hp <= 0.0:
 		_die()
 	else:
+		if soft_hit and dmg > 0.0 and phase == prev_phase and (_hurt_snd_t < 0.0 or _sim_t - _hurt_snd_t >= HURT_SND_GAP):
+			_hurt_snd_t = _sim_t
+			_hurt_fx.rpc()
 		_send_state(false)
 
 ## Faza 3: krzyk przyzywa Stalkera — Uwaga 100%, światła graczy migoczą.
@@ -1078,6 +1098,7 @@ func _phase3() -> void:
 	NoiseMgr.add_noise(NoiseMgr.MAX_LEVEL, global_position, "boss")
 	_spawn_one()
 	print("[BOSS] faza 3 — krzyk, Uwaga %.0f" % NoiseMgr.level)
+	_mute_hurt(2.6)
 	_event.rpc("phase3")
 	var mis := get_tree().get_first_node_in_group("mission")
 	if mis != null and mis.has_method("on_vein_release"):
@@ -1089,6 +1110,10 @@ func _armor_fx(pos: Vector2) -> void:
 		_armor_snd_t = _sim_t
 		Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -12.0, 1.2)
 	_burst(pos, Color(1.0, 0.85, 0.4), 6)
+
+@rpc("authority", "call_local", "unreliable")
+func _hurt_fx() -> void:
+	Audio.play_variant_at("zyla_hurt", 3, global_position, Audio.BUS_STALKER, -2.0, randf_range(0.95, 1.06))
 
 func _burst(pos: Vector2, col: Color, n: int) -> void:
 	Vfx.burst_fx(pos, {"color": col, "amount": n, "life": 0.35, "explosiveness": 1.0, "dir": Vector2.RIGHT, "spread": 180.0,
@@ -1103,6 +1128,7 @@ func _die() -> void:
 	emerge_mark = Vector2.INF
 	_wave_r = -1.0
 	_hurt_on = false
+	_sync_travel_loop()
 	if hump_lit:
 		_set_hump(false)
 	else:
@@ -1169,6 +1195,7 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 		if _light != null:
 			_light.energy = 0.0
 			_light.enabled = false
+		_sync_travel_loop()
 		return
 	if not visible:
 		visible = true
@@ -1177,9 +1204,10 @@ func _sync(s: int, h: float, mh: float, a: int, mo: bool, st: bool, ph: int, nl:
 	_set_hurt(_hittable())
 	if hl and not hump_lit:
 		_set_hump(true)
+	_sync_travel_loop()
 
 @rpc("authority", "call_local", "reliable")
-func _event(kind: String) -> void:
+func _event(kind: String, window := 0.0) -> void:
 	match kind:
 		"awaken":
 			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, 0.0, 0.9)     # muzyka: scena bossa z uderzeniem (E4)
@@ -1190,59 +1218,53 @@ func _event(kind: String) -> void:
 		"dormant_ricochet":
 			Audio.play_variant_at("ricochet", 2, global_position, Audio.BUS_WORLD, -16.0)
 		"lash_windup":
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
+			_warn_snd("zyla_lash_windup", 2, -1.0, window)
 		"lash_go":
 			_atk_seq += 1
 			_atk_action = "lash"
-			Audio.play_variant_at("impact_flesh", 3, global_position, Audio.BUS_WORLD, -4.0, 0.5)
+			Audio.play_variant_at("zyla_lash_hit", 3, global_position, Audio.BUS_WORLD, 0.0, randf_range(0.95, 1.05))
 			_shake_near(2.5)
 		"spit_windup":
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -4.0, 1.25)
+			_warn_snd("zyla_spit_windup", 2, -1.0, window)
 		"sweep_windup":
-			# dudnienie pod wodą — „zaraz pójdzie fala, skacz"
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 5.0, 0.6)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.8)
+			# wzburzenie wody i dudnienie pod posadzką — „zaraz pójdzie fala, skacz"
+			_warn_snd("zyla_sweep_windup", 2, 0.0, window)
 		"sweep_go":
 			_atk_seq += 1
 			_atk_action = "sweep"
 			_wave_t = 0.0
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 2.0, 0.6)
+			Audio.play_variant_at("zyla_sweep_go", 2, global_position, Audio.BUS_WORLD, 1.0, randf_range(0.96, 1.04))
 			_shake_near(2.0)
 		"wait_roar":
-			# czeka w hali: ryk z dna, korzenie drgają — „wejdź”
+			# czeka w hali: tętniący pomruk z dna, korzenie drgają — „wejdź”
 			_flinch = 0.8
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -3.0, 0.8)
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 0.0, 0.5)
+			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -2.0, 0.85)
 		"sink":
-			# zanurzanie: mlaśnięcie i rozbryzg
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -8.0, 0.7)
+			# zanurzanie: ciężkie wciągnięcie cielska pod zalaną posadzkę
+			Audio.play_variant_at("zyla_sink", 2, global_position, Audio.BUS_WORLD, 0.0, randf_range(0.96, 1.04))
 			Vfx.splash(get_parent(), global_position + Vector2(0, -2), 1.4)
 		"travel":
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, -4.0, 0.7)
+			_sync_travel_loop()
 		"emerge_warn":
-			# „zaraz tu wyjdzie”: dudnienie narastające do wynurzenia
-			Audio.play_variant_at("amb_thud", 2, global_position, Audio.BUS_STALKER, 4.0, 0.55)
-			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, -6.0, 0.75)
+			# „zaraz tu wyjdzie”: narastające pękanie podłogi i ryk spod wody
+			_warn_snd("zyla_emerge_warn", 2, 0.0, window)
 			_shake_near(1.5)
 		"emerge":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
-			Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, 4.0, 0.6)
+			Audio.play_variant_at("zyla_emerge", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.96, 1.04))
 			_burst(global_position + Vector2(0, -4), Color(0.7, 0.85, 0.95), 28)
 			_shake_near(3.0)
 		"blinded":
 			taught_stun = true
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -6.0, 1.2)
+			Audio.play_variant_at("zyla_stun", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.97, 1.03))
 		"enrage":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 1.0)
+			Audio.play_variant_at("zyla_phase2", 2, global_position, Audio.BUS_STALKER, 0.0, randf_range(0.97, 1.03))
 			_shake_near(3.0)
 		"phase3":
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, 2.0, 0.8)     # muzyka: faza 3 (E4)
+			Audio.play_variant_at("zyla_phase3", 2, global_position, Audio.BUS_STALKER, 1.5, 1.0)     # muzyka: faza 3 (E4)
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 3500
 			_shake_near(6.0)
 		"death":
-			Audio.play_variant_at("explosion", 2, global_position, Audio.BUS_WORLD, 0.0, 0.6)
-			Audio.play_variant_at("zyla_roar", 2, global_position, Audio.BUS_STALKER, -2.0, 0.7)
+			Audio.play_variant_at("zyla_death", 2, global_position, Audio.BUS_STALKER, 1.0, 1.0)
 			_shake_near(7.0)
 			Feel.hitstop(0.12)
 			_death_fx()
@@ -1250,10 +1272,50 @@ func _event(kind: String) -> void:
 			visible = false
 			_wave_t = -1.0
 			_hurt_on = false
+			_sync_travel_loop()
 			Hurtbox.set_enabled(self, false)
 			if _light != null:
 				_light.energy = 0.0
 				_light.enabled = false
+
+## Dźwięk zapowiedzi trwa tyle co jej okno `window` [s] (trudność i obrót je zmieniają), żeby nie milkł przed ciosem i nie grał po nim.
+## Tempo zmienia się najwyżej o 15–20%; gdy i tak brakuje ponad 0,2 s (długi obrót), pod spodem gra cichy pomruk.
+func _warn_snd(base: String, count: int, vol: float, window: float) -> void:
+	var key := Audio.pick(base, count)
+	var s := Audio.stream(key)
+	var pitch := 1.0
+	if s != null and window > 0.0:
+		pitch = warn_pitch(s.get_length(), window)
+		if window - s.get_length() / pitch > WARN_GAP:
+			Audio.play_variant_at("zyla_growl", 2, global_position, Audio.BUS_STALKER, vol - 8.0, 1.0)   # przed zapowiedzią: jej napis zostaje ostatni
+	Audio.play_at(key, global_position, Audio.BUS_STALKER, vol, pitch)
+
+static func warn_pitch(length: float, window: float) -> float:
+	return clampf(length / window, WARN_PITCH_MIN, WARN_PITCH_MAX)
+
+## Serwer: ryk bólu milczy przez `t` s, dopóki trwa ważniejszy głos (krzyk fazy, wrzask oślepionej, ryk po wynurzeniu).
+func _mute_hurt(t: float) -> void:
+	_hurt_snd_t = maxf(_hurt_snd_t, _sim_t + t - HURT_SND_GAP)
+
+func _travel_loop_id() -> String:
+	return "zyla_travel_%d" % get_instance_id()
+
+## Każdy peer: pętla podziemnego drążenia garbu (`zyla_travel_loop`) gra tylko w `Move.TRAVEL` żywej Żyły.
+func _sync_travel_loop() -> void:
+	var on := state == State.AWAKE and move == Move.TRAVEL and visible
+	if on == _travel_loop_on:
+		return
+	_travel_loop_on = on
+	if on:
+		Audio.start_loop_at("zyla_travel_loop", self, Audio.BUS_WORLD, -5.0, true, _travel_loop_id())
+		Audio.caption_at("zyla_travel_loop", global_position)      # pętla sama nie wysyła napisu
+	else:
+		Audio.stop_loop(_travel_loop_id())
+
+func _exit_tree() -> void:
+	if _travel_loop_on:
+		_travel_loop_on = false
+		Audio.stop_loop(_travel_loop_id())
 
 func _death_fx() -> void:
 	Vfx.burst_fx(global_position + Vector2(0, -20), {"color": Color(0.55, 0.12, 0.16), "amount": 90, "life": 1.4, "dir": Vector2(0, -1), "spread": 80.0,
@@ -1262,6 +1324,7 @@ func _death_fx() -> void:
 # ---------------------------------------------------------------- rysowanie
 
 func _process(delta: float) -> void:
+	_sync_travel_loop()
 	if state == State.DEAD or not visible:
 		if _light != null:
 			_light.energy = 0.0

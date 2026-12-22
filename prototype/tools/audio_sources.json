@@ -17,6 +17,14 @@
    "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
+  "acid_soak_hard_03": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 6of8/Spectravelers - Submersion/Underwater_Designed_Acid_Soak_Hard_03.wav",
+   "sha256": "1a679c198ed98732fbf8120bfa1d6d54c22e337e1d35c56dc78dddbfaf8c6f03",
+   "pack": "Sonniss GDC 2019 — Submersion",
+   "supplier": "Spectravelers",
+   "license": "sonniss-gdc-2.0"
+  },
   "ak47_open_2m": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Pole Position - The Outdoor Gun Acoustics Library/AK47_big_open_area_2m_above_behind_gun_RSM191_M.wav",
@@ -31,6 +39,14 @@
    "sha256": "bd536671307629ac18b6f219d85b1365af4b8275d020cf0639ab23cac81c81d5",
    "pack": "Sonniss GDC 2016 — AKM 7.62x39mm",
    "supplier": "Pole Position Production",
+   "license": "sonniss-gdc-2.0"
+  },
+  "alien_beast_deep_5": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Gage Freeman - Alien Voices/Alien Beast Deep - Medium 5.wav",
+   "sha256": "4f2ea080c3f01803d15e7424adecb4d59c4ea83b7830fb561c9f317d52b43eac",
+   "pack": "Sonniss GDC 2019 — Alien Voices",
+   "supplier": "Gage Freeman",
    "license": "sonniss-gdc-2.0"
   },
   "alien_death_01": {
@@ -89,6 +105,14 @@
    "supplier": "Sonic Bat",
    "license": "sonniss-gdc-2.0"
   },
+  "bearer_damage_03": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/SoundMorph - Monster Within/Monster Within - Bearer - Vocal_TakeDamage03.wav",
+   "sha256": "e713540b4da70fa5f8dd5a6ae72d360f42a6b036162ecb36354ddda5b7aac0e8",
+   "pack": "Sonniss GDC 2018 — Monster Within",
+   "supplier": "SoundMorph",
+   "license": "sonniss-gdc-2.0"
+  },
   "beast01_attack_08": {
    "kind": "lib",
    "file": "sonniss/2020/SmartSoundFX - Monsters/BEAST 01 Attack 08.wav",
@@ -137,6 +161,14 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
+  "bone_breaks_celery_01": {
+   "kind": "lib",
+   "file": "sonniss/2024/Justsoundeffects - Gore Mini Pack/GOREBone_Bone Breaks Celery 01_JSE_GMP.wav",
+   "sha256": "32efe66639d88b70fe7a7d5f2bc9462d69d8ad7a94c9a679212a992caec012aa",
+   "pack": "Sonniss GDC 2024 — Gore Mini Pack",
+   "supplier": "Justsoundeffects",
+   "license": "sonniss-gdc-2.0"
+  },
   "boot_concrete_walk": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 4of8/Joshua Reinhardt - Ultimate Bare Feet Expansion/BOOT_CONC CLEAN_WALK.R.wav",
@@ -183,6 +215,14 @@
    "sha256": "35f0a1453db780c390652ea8b1340da04def8a796b863c36888ef6e60264b380",
    "pack": "Sonniss GDC 2018 — The Cabin Audio Playset",
    "supplier": "UberDuo",
+   "license": "sonniss-gdc-2.0"
+  },
+  "broom_swings_long": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 6of8/Soundholder - Swipes And Whooshes/swipes and whooshes broom long stick slow and long swings stereo ORTF 8040.wav",
+   "sha256": "c6385f99792aade45c2ba78d5a80c0b6cfc7552e4a0e5f94ad8bf32ce3436ee1",
+   "pack": "Sonniss GDC 2019 — Swipes And Whooshes",
+   "supplier": "Soundholder",
    "license": "sonniss-gdc-2.0"
   },
   "building_collapse": {
@@ -343,6 +383,14 @@
    "sha256": "803bbf9f7a14f965db94edc423308849c7ddb62b7caa8166af33b8cc5ffe69f2",
    "pack": "Sonniss GDC 2023 — Digging",
    "supplier": "TheWorkRoom Audio Post",
+   "license": "sonniss-gdc-2.0"
+  },
+  "dirt_collapse_05": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Soundrangers - Foley Elements Rocks, Dirt And Stone/dirt_collapse_05.wav",
+   "sha256": "f6dfa52e71067a03136695d16ad8bdfa5acf3d7b4d15f511a76ec7f269fd95c9",
+   "pack": "Sonniss GDC 2018 — Foley Elements Rocks, Dirt And Stone",
+   "supplier": "Soundrangers",
    "license": "sonniss-gdc-2.0"
   },
   "dirt_walk_loop": {
@@ -625,12 +673,28 @@
    "supplier": "ShapingWaves",
    "license": "sonniss-gdc-2.0"
   },
+  "heavy_body_crunch_02": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Flesh, Bones & Gore/Heavy Body Crunch 02.wav",
+   "sha256": "efed421a5d68eb9229827f37a2607f81279ffc196e94e668387faeb5bca8b282",
+   "pack": "Sonniss GDC 2023 — Flesh, Bones & Gore",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
   "hellhound_idle": {
    "kind": "lib",
    "file": "sonniss/2020/SmartSoundFX - Monsters/HELLHOUND Idle Weak 03.wav",
    "sha256": "6abc65be634f49b3283b1a746b5f5a8dfa6fb2ea0d31ac28e26f64011e19a909",
    "pack": "Sonniss GDC 2020 — Monsters",
    "supplier": "SmartSoundFX",
+   "license": "sonniss-gdc-2.0"
+  },
+  "horror_scream_16": {
+   "kind": "lib",
+   "file": "sonniss/2020/Federico Soler Fernandez - Complex Cinematic Horror Sounds/CCHS - Scene 016 - STEM B - Scream.wav",
+   "sha256": "8f4ca30d2561c66487b3733dbf549210b8992efcaa8e92f142e2a70dba2a8526",
+   "pack": "Sonniss GDC 2020 — Complex Cinematic Horror Sounds",
+   "supplier": "Federico Soler Fernandez",
    "license": "sonniss-gdc-2.0"
   },
   "horse_snort_03": {
@@ -721,6 +785,14 @@
    "supplier": "Gamemaster Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "lake_rock_splashes_06": {
+   "kind": "lib",
+   "file": "sonniss/2016/Mattia Cellotto - Rocks Momentum/Glacial Lake - Large Size Rock Splashes - 5 Meters. Water,Splash,Large,Rock,Impact,Various_06.wav",
+   "sha256": "253271d621e2477e2ee1cfc1ee41c0f3b0836bfe5f47c88b3ce17bc9e5289b24",
+   "pack": "Sonniss GDC 2016 — Rocks Momentum",
+   "supplier": "Mattia Cellotto",
+   "license": "sonniss-gdc-2.0"
+  },
   "large_beast_taunt_03": {
    "kind": "lib",
    "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/SoundMorph - Monster Within/Monster Within - Large Beast - Taunt2Stun03.wav",
@@ -735,6 +807,14 @@
    "sha256": "4bfe1aba3f0332a2fe8c02792d4f0d44d4df7fb10f109dbecd561ba39422def8",
    "pack": "Sonniss GDC 2023 — Monster Sound FX Pack 2",
    "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "liquid_bubble_cavity": {
+   "kind": "lib",
+   "file": "sonniss/2020/Articulated Sounds - Bubbles Water & Aquariums/LIQUID BUBBLE Continuous, with Low Resonance Cavity, LOOP.wav",
+   "sha256": "591e57e9472cbeb5254487decac55fa0d40e6e847e29aab80073843061119e9d",
+   "pack": "Sonniss GDC 2020 — Bubbles Water & Aquariums",
+   "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
   "m1911_handling": {
@@ -809,6 +889,38 @@
    "supplier": "Sound Spark LLC",
    "license": "sonniss-gdc-2.0"
   },
+  "monster06_attack_13": {
+   "kind": "lib",
+   "file": "sonniss/2023/David Dumais Audio - Monster Sound FX Pack 2/MonsterPack2_Monster06_Attack13.wav",
+   "sha256": "cca9a928204611ea6a86a8a1c33012d52054a667410e9d81457a2b94333875ae",
+   "pack": "Sonniss GDC 2023 — Monster Sound FX Pack 2",
+   "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "monster09_death_02": {
+   "kind": "lib",
+   "file": "sonniss/2023/David Dumais Audio - Monster Sound FX Pack 2/MonsterPack2_Monster09_Death02.wav",
+   "sha256": "ee58372904f2e17f2b335951592e699157982aba37479263be35fdd2ff1a07e2",
+   "pack": "Sonniss GDC 2023 — Monster Sound FX Pack 2",
+   "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "monster10_call_09": {
+   "kind": "lib",
+   "file": "sonniss/2023/David Dumais Audio - Monster Sound FX Pack 2/MonsterPack2_Monster10_Call09.wav",
+   "sha256": "495a49c4a0581b4ac646b7f4a4312938a551ab663005a57efde85128a28130f4",
+   "pack": "Sonniss GDC 2023 — Monster Sound FX Pack 2",
+   "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "monster11_mouth_2": {
+   "kind": "lib",
+   "file": "sonniss/2020/David Dumais Audio - Monster Sound FX Pack 1/Monster11_Mouth2.wav",
+   "sha256": "7265ca9afe267c21358c9471b1a00c3c0b5a9147ecf3cad0fa494b13087edccf",
+   "pack": "Sonniss GDC 2020 — Monster Sound FX Pack 1",
+   "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
   "monster1_breathing3": {
    "kind": "lib",
    "file": "sonniss/2020/David Dumais Audio - Monster Sound FX Pack 1/Monster1_Breathing3.wav",
@@ -825,6 +937,14 @@
    "supplier": "Olivier Girardot",
    "license": "sonniss-gdc-2.0"
   },
+  "monster_pain_01": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 5of9/MatiasMacSD - CREATURES ZONE/Creature_Monster_Pain_01.wav",
+   "sha256": "9cbcc67e943b55c9a388911594880dc5bb173257350f04e816117cad19ac982f",
+   "pack": "Sonniss GDC 2017 — CREATURES ZONE",
+   "supplier": "MatiasMacSD",
+   "license": "sonniss-gdc-2.0"
+  },
   "monster_roar_growl_009": {
    "kind": "lib",
    "file": "sonniss/2016/SoundBits -  Screams & Shouts 2 - Monsters/Monster_Roar_Growl_009.wav",
@@ -833,12 +953,36 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
+  "mouthy_growl_low": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Eiravaein Sound - Mouthy/Mouthy,growl,sustained,low,steady.wav",
+   "sha256": "27efa2683cd421d34966b05b522d9f44ccfa4c1ed93b39b202072147950a0b9b",
+   "pack": "Sonniss GDC 2017 — Mouthy",
+   "supplier": "Eiravaein Sound",
+   "license": "sonniss-gdc-2.0"
+  },
   "mower_motor": {
    "kind": "lib",
    "file": "sonniss/2020/Matt Script - Electric Lawn Mower/Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav",
    "sha256": "cd36795639abbd58d9e496d97147f2e2c5f6213f0b5277a5d8c9da9998947a6a",
    "pack": "Sonniss GDC 2020 — Electric Lawn Mower",
    "supplier": "Matt Script",
+   "license": "sonniss-gdc-2.0"
+  },
+  "mud_splat_heavy_03": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Soundrangers - Hydrology Bubbles and Splashes/mud_splat_heavy_03.wav",
+   "sha256": "79ada9772c260ec9bcb27334e953d0d4d99470e2e5484da9428d9aec3f676053",
+   "pack": "Sonniss GDC 2018 — Hydrology Bubbles and Splashes",
+   "supplier": "Soundrangers",
+   "license": "sonniss-gdc-2.0"
+  },
+  "mutation_flesh_03": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/MatiasMacSD - Mutation/Fx_Mutation_Small Creature_Blood_Flesh-03.wav",
+   "sha256": "95b20bf22c1f559ba020ada12570214e9cc87f281906cd892e1d7fd0be7c733c",
+   "pack": "Sonniss GDC 2019 — Mutation",
+   "supplier": "MatiasMacSD",
    "license": "sonniss-gdc-2.0"
   },
   "nail_hammering_03": {
@@ -1425,12 +1569,36 @@
    "supplier": "Gamemaster Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "twinhead_death_03": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 4of8/Lukas Tvrdon - 6Monsters/6Monsters_TwinHead_Death_03.wav",
+   "sha256": "a08434bf53093e329b2e2d390391f031d12eaa1a08c1db29f135fc49191a2c41",
+   "pack": "Sonniss GDC 2018 — 6Monsters",
+   "supplier": "Lukas Tvrdon",
+   "license": "sonniss-gdc-2.0"
+  },
   "usas12_close_1m": {
    "kind": "lib",
    "file": "sonniss/2016/Pole Position Production - USAS-12 12g solid slug/USAS-12_12g_solid_slug_1m_right_CS3_clean_Double_shots_x_1.wav",
    "sha256": "60ca84cbc00b987af35cd49b24bfe2af8dfda59fdee98fb9fa20f68ef514206b",
    "pack": "Sonniss GDC 2016 — USAS-12 12g solid slug",
    "supplier": "Pole Position Production",
+   "license": "sonniss-gdc-2.0"
+  },
+  "uw_move_deep_15": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Soundrangers - Hydrology Underwater/underwater_object_movement_quick_deep_15.wav",
+   "sha256": "f7ef3859783d33975d41efa5557fd73c2a22f097722e852350024e4773367435",
+   "pack": "Sonniss GDC 2018 — Hydrology Underwater",
+   "supplier": "Soundrangers",
+   "license": "sonniss-gdc-2.0"
+  },
+  "uw_splash_large_06": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Soundrangers - Hydrology Underwater/underwater_splash_large_06.wav",
+   "sha256": "3d9ddbdf18a9a20071d749ab8c3dbf4edf87208737f8f97cc3c818898f79896d",
+   "pack": "Sonniss GDC 2018 — Hydrology Underwater",
+   "supplier": "Soundrangers",
    "license": "sonniss-gdc-2.0"
   },
   "walkie_kenwood": {
@@ -1441,12 +1609,36 @@
    "supplier": "Sergey Eybog",
    "license": "sonniss-gdc-2.0"
   },
+  "water_bubbles_big_4": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/SoundMorph - ELEMENTAL/Elemental - Water Bubbles Big_4.wav",
+   "sha256": "370e9dcdd175b53d3706065dea49904b1a6ca00ef1682302432c25e499eb697d",
+   "pack": "Sonniss GDC 2018 — ELEMENTAL",
+   "supplier": "SoundMorph",
+   "license": "sonniss-gdc-2.0"
+  },
   "water_movement_large_009": {
    "kind": "lib",
    "file": "sonniss/2020/Bluezone - Cave Creature Sound Effects/Bluezone_BC0272_creature_texture_water_movement_large_animal_009.wav",
    "sha256": "7e9fdc002cb69c76aef2cfc7e4eccd07d24770b8231b922b5d0e328de24f81a8",
    "pack": "Sonniss GDC 2020 — Cave Creature Sound Effects",
    "supplier": "Bluezone",
+   "license": "sonniss-gdc-2.0"
+  },
+  "wave_splash_large_21": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 2of9/Chris Skyes - The Black Sea/SFX Large Wave Splash on Rocks 21.wav",
+   "sha256": "71c0753694145494b4d127925a2bdee23a08e24c16f9a2d6978696e8b5e24231",
+   "pack": "Sonniss GDC 2017 — The Black Sea",
+   "supplier": "Chris Skyes",
+   "license": "sonniss-gdc-2.0"
+  },
+  "wave_splash_med_12": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 2of9/Chris Skyes - The Black Sea/SFX Medium Wave Splash on Rocks 12.wav",
+   "sha256": "32ffa0d28da82788dfb543706ea15b3fe282eadc7feec689d4fac2590e891b56",
+   "pack": "Sonniss GDC 2017 — The Black Sea",
+   "supplier": "Chris Skyes",
    "license": "sonniss-gdc-2.0"
   },
   "werewolf_growl_06": {

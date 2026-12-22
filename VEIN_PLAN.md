@@ -270,11 +270,11 @@ Wszystko w 3D (zasada projektu); jeden język zapowiedzi:
 
 | Znaczenie | Obraz | Dźwięk |
 |---|---|---|
-| „Zaraz tu wyjdzie” | pęknięcia w podłodze/ścianie + światło od spodu, pył | dudnienie narastające 1,2 s |
-| „Atakuje cię” | żar paszczy zielony (plucie), czerwony łuk (macka), pas na podłodze (fala), żar w deskach (korzenie) | osobny warkot na atak (jest dla 3 ataków) |
-| „Strzelaj teraz” | paszcza otwarta, pomarańczowy żar, światło na otoczenie | krótki syk/oddech |
-| „Ból” / przejście | drżenie, garb pod podłogą z falą wody | mlaśnięcie, szum w żyłach |
-| „Oślepiona / strącona” | biały błysk, upadek z sufitu | ryk wysoki |
+| „Zaraz tu wyjdzie” | pęknięcia w podłodze/ścianie + światło od spodu, pył | `zyla_emerge_warn`: pękanie narastające do wyjścia |
+| „Atakuje cię” | żar paszczy zielony (plucie), czerwony łuk (macka), pas na podłodze (fala), żar w deskach (korzenie) | osobna zapowiedź na atak, tak długa jak okno: `zyla_lash_windup`, `zyla_sweep_windup`, `zyla_spit_windup` |
+| „Strzelaj teraz” | paszcza otwarta, pomarańczowy żar, światło na otoczenie | sam cios (`zyla_lash_hit`, `zyla_sweep_go`, `zyla_spit_fire`): po nim paszcza zostaje otwarta |
+| „Ból” / przejście | drżenie, garb pod podłogą z falą wody | `zyla_hurt`; w przejściu pętla `zyla_travel_loop` z garbu |
+| „Oślepiona / strącona” | biały błysk, upadek z sufitu | `zyla_stun`: wysoki wrzask |
 
 - Ruch modelu: pozycja z symulacji 2D; zanurzanie i wynurzanie przesunięciem w dół i skalą `sxz` (jak `_sink` przy śmierci).
   Gardziel ścienna i sufitowa — obrót całego modelu o 90° i 180° (bryła organiczna, bez szkieletu).
@@ -359,7 +359,7 @@ z `deform` tylko odbijają się lustrem po `flip_h` (`scale.x`), a Żyła `flip_
   co ~0,3 s (`Vfx.burst`, deski) i krótkie pęknięcia za garbem (ten sam `ImmediateMesh` co `EmergeMark`, wygaszany po 0,8 s).
 - **Oświetlony:** gdy serwer mówi „oświetlony” (pkt 3), garb dostaje obwódkę/żar (jak `FLARE_LEAD` w `enemy3d.gd`) — sygnał
   „teraz go trafisz”. Bez światła garb jest ciemny i czyta się tylko w mroku hali po wodzie i drzazgach (to zamierzone).
-- **Dźwięk:** szum w żyłach w pętli w czasie przejścia (jest `amb_thud`; do sprawdzenia, czy wystarcza) — bez nowych nagrań.
+- **Dźwięk:** pętla drążenia `zyla_travel_loop` idzie za garbem (od 1.7.947; `boss.gd: _sync_travel_loop`), z napisem dla niesłyszących.
 - **Koszt:** jedna bryła w kadrze, bez cienia (`cast_shadow = OFF`), ok. 0 ms GPU; sprawdzić `--perf` w hali.
 
 ### 3. Trafienie w oświetlony garb (×0,2)
