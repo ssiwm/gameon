@@ -124,6 +124,13 @@ static func floor_y(rows: Array, c: int, r: int, decks := true) -> float:
 		g += 1
 	return -float(g) * T
 
+## Grunt za płaszczyzną gry (słup i podpora rury na z < −0,9 m): stos bloków `M` jest płytszy i kończy się przed nimi, więc nic na nim nie stoi.
+static func back_floor_y(rows: Array, c: int, r: int) -> float:
+	var g := r + 1
+	while g < rows.size() and (Level3D._ch(rows, c, g) == "M" or not Level3D.is_solid_ch(Level3D._ch(rows, c, g))):
+		g += 1
+	return -float(g) * T
+
 ## Kafle pomostów z wpisów: Vector2i(c, r) → true (`Level3D.set_steps` — bez desek i nóg).
 static func cells(rows: Array, steps: Array) -> Dictionary:
 	var out := {}
@@ -1202,14 +1209,14 @@ static func _heat(sts: Dictionary, rows: Array, ds: Array) -> void:
 			var brace_a := Vector3(xp, arm_bot - 0.75, -1.16)
 			_cone(steel, brace_a, Vector3(xp, arm_bot - 0.02, -0.58), 0.035, 0.035, "heat brace", 6, 0.0)
 			if not shared:
-				var ygp := floor_y(rows, int(xp / T), r, false)
+				var ygp := back_floor_y(rows, int(xp / T), r)
 				_box(steel, Vector3(xp - 0.07, ygp, -1.23), Vector3(xp + 0.07, arm_top, -1.09), "heat post")
 				_box(_st(sts, "concrete"), Vector3(xp - 0.22, ygp - 0.05, -1.4), Vector3(xp + 0.22, ygp + 0.18, -0.92), "heat footing")
 				posts.append([xp, arm_top])
 	var ym := main_y + HEAT_MAIN_Y                           # magistrala za placem na betonowych podporach
 	_pipe_run(sts, Vector3(main_x.x - 1.5, ym, -2.4), Vector3(main_x.y + 1.5, ym, -2.4), [])
 	var xs := main_x.x - 1.0
-	var ground := func(x: float) -> float: return floor_y(rows, int(x / T), int(ds[0]["r"]), false)
+	var ground := func(x: float) -> float: return back_floor_y(rows, int(x / T), int(ds[0]["r"]))
 	while xs < main_x.y + 1.0:
 		while minf(ground.call(xs - 0.2), ground.call(xs + 0.2)) < main_y - T and xs < main_x.y + 1.0:   # nad szybem: podpora na jego brzegu, nie słup do dna tunelu
 			xs += 0.1

@@ -401,6 +401,7 @@ func _poses(e: Enemy) -> void:
 ## Boczne gardziele: obok, dwa kafle nad podłogą, wisi pomost, na którym stoją gracze (G_W z lewej, G_E z prawej).
 func _decks(e: Enemy) -> void:
 	for deck: float in [-1.0, 1.0]:
+		_deck_death(e, deck)
 		var worst := {false: 0.0, true: 0.0}
 		var where := {false: "", true: ""}
 		var runs: Array = [["wynurzenie, ryk i spokój", 0.0, 2.6, func(t: float, _f: float) -> Dictionary: return _dive_info(1.9 + t, 0.0)]]
@@ -430,11 +431,9 @@ func _decks(e: Enemy) -> void:
 				var drop: float = boss_gd.view_depth(float(info["sink"])) * PX
 				var q := _skin(e)
 				for k in q.size():
-					var v := q[k]
-					var y := (v.y - drop) / PX
-					if y <= SIDE_DECK.x or y >= SIDE_DECK.y or absf(v.z) >= PLANK_Z or v.x * deck / PX <= SIDE_X:
+					var d := _in_deck(q[k], drop, deck)
+					if d <= 0.0:
 						continue
-					var d := v.x * deck / PX - SIDE_X
 					var at := "%s zwrot %.0f, faza %d, %s" % [r[0], r[1], ph, _bone_name(e, k)]
 					if d > float(seen.get(at, [0.0])[0]):
 						seen[at] = [d, float(i) * DT]
@@ -447,6 +446,45 @@ func _decks(e: Enemy) -> void:
 		var nm := "pomost %s" % ("z lewej (G_W)" if deck < 0.0 else "z prawej (G_E)")
 		check("%s: gdy poza stoi, nic nie tkwi w deskach (%.1f px: %s)" % [nm, worst[false], where[false]], float(worst[false]) <= DECK_HELD)
 		check("%s: w ruchu najwyżej muska deski (%.1f px: %s)" % [nm, worst[true], where[true]], float(worst[true]) <= DECK_FAST)
+
+## O ile px punkt skóry `v` tkwi w deskach obok gardzieli; `drop` [m]: zanurzenie aktora.
+func _in_deck(v: Vector3, drop: float, deck: float) -> float:
+	var y := (v.y - drop) / PX
+	if y <= SIDE_DECK.x or y >= SIDE_DECK.y or absf(v.z) >= PLANK_Z:
+		return 0.0
+	return maxf(0.0, v.x * deck / PX - SIDE_X)
+
+## Konająca zrywa się i rozrzuca ręce: przy pomoście też mają zostać przed deskami.
+func _deck_death(e: Enemy, deck: float) -> void:
+	var worst := 0.0
+	var where := ""
+	for start: Array in [["spokój w lewo", _info({"face": -1.0})], ["spokój", _info()], ["spokój w prawo", _info({"face": 1.0})],
+			["zapowiedź macki ku pomostowi", _attack_info(1, deck, deck, 1.0, 0.5)], ["macka w zamachu", _attack_info(1, deck, deck, 1.0, 0.7)],
+			["fala", _attack_info(3, deck, deck, 1.0, 0.85)], ["oślepiona", _info({"stunned": true, "maw_open": true})]]:
+		var info: Dictionary = (start[1] as Dictionary).duplicate()
+		info["deck"] = deck
+		for i in 40:
+			_step(e, info)
+		info["alive"] = false
+		var here := 0.0
+		e.corpse_hold = Enemy.CORPSE_HOLD
+		e.die(1.0)
+		for i in int(1.3 / DT):
+			_step(e, info)
+			if i % 3 != 0:
+				continue
+			var q := _skin(e)
+			for k in q.size():
+				var d := _in_deck(q[k], 0.0, deck)
+				here = maxf(here, d)
+				if d > worst:
+					worst = d
+					where = "%s, %s po %.2f s" % [start[0], _bone_name(e, k), float(i + 1) * DT]
+		if verbose:
+			print("     konając przy pomoście %+.0f (%s): %.1f px" % [deck, start[0], here])
+		e.revive()
+		_step(e, _info())
+	check("pomost %s: konając nie wbija rąk w deski (%.1f px: %s)" % ["z lewej (G_W)" if deck < 0.0 else "z prawej (G_E)", worst, where], worst <= DECK_FAST)
 
 # ---------------------------------------------------------------- ciągłość
 
@@ -534,29 +572,41 @@ func _under(e: Enemy) -> void:
 		for f in 50:
 			_step(e, _info({"move": case[1], "sink": case[2], "move_left": case[3], "move_dur": 1.2}))
 		var drop: float = boss_gd.view_depth(case[2]) * PX
-		var q := _skin(e)
-		var top := -INF
+		var top := INF
+		var high := -INF
 		var wide := 0.0
+		var slim := INF
 		var front := -INF
 		var front_at := ""
 		var face := -INF
 		var back := INF
-		for k in q.size():
-			var v := q[k] - Vector3(0.0, drop, 0.0)
-			top = maxf(top, v.y)
-			if v.y > 0.0:
-				wide = maxf(wide, absf(v.x))
-				back = minf(back, v.z)
-				if _bone_name(e, k) == "Jaw":
-					face = maxf(face, v.y)
-			elif v.z > front:
-				front = v.z
-				front_at = _bone_name(e, k)
+		for f in 72:                                  # cały cykl kołysania: najgorsza chwila, nie przypadkowa
+			_step(e, _info({"move": case[1], "sink": case[2], "move_left": case[3], "move_dur": 1.2}))
+			if f % 4 != 0:
+				continue
+			var q := _skin(e)
+			var peak := -INF
+			var span := 0.0
+			for k in q.size():
+				var v := q[k] - Vector3(0.0, drop, 0.0)
+				peak = maxf(peak, v.y)
+				if v.y > 0.0:
+					span = maxf(span, absf(v.x))
+					back = minf(back, v.z)
+					if _bone_name(e, k) == "Jaw":
+						face = maxf(face, v.y)
+				elif v.z > front:
+					front = v.z
+					front_at = _bone_name(e, k)
+			top = minf(top, peak)
+			high = maxf(high, peak)
+			slim = minf(slim, span)
+			wide = maxf(wide, span)
 		var nm: String = "garb (%s)" % case[0]
 		if verbose:
-			print("     %s: wystaje %.1f px, szeroki %.1f px, przód pod podłogą %.2f m (%s)" % [nm, top / PX, wide * 2.0 / PX, front, front_at])
-		check("%s: grzbiet wystaje tyle, ile ma strefa trafień (%.1f px, strefa %.0f)" % [nm, top / PX, size.y], top / PX >= size.y - 3.0 and top / PX <= size.y + 12.0)
-		check("%s: szerokość jak strefa trafień (%.1f px, strefa %.0f)" % [nm, wide * 2.0 / PX, size.x], wide * 2.0 / PX >= size.x - 6.0 and wide * 2.0 / PX <= size.x + 14.0)
+			print("     %s: wystaje %.1f–%.1f px, szeroki %.1f–%.1f px, przód pod podłogą %.3f m (%s)" % [nm, top / PX, high / PX, slim * 2.0 / PX, wide * 2.0 / PX, front, front_at])
+		check("%s: grzbiet wystaje tyle, ile ma strefa trafień (%.1f–%.1f px, strefa %.0f)" % [nm, top / PX, high / PX, size.y], top / PX >= size.y - 3.0 and high / PX <= size.y + 12.0)
+		check("%s: szerokość jak strefa trafień (%.1f–%.1f px, strefa %.0f)" % [nm, slim * 2.0 / PX, wide * 2.0 / PX, size.x], slim * 2.0 / PX >= size.x - 6.0 and wide * 2.0 / PX <= size.x + 14.0)
 		check("%s: paszcza jest pod podłogą" % nm, face == -INF)
 		check("%s: grzbiet nie wchodzi w ścianę (tył %.2f m)" % [nm, back], back >= WALL_Z)
 		check("%s: przed czołem gruntu nic nie wisi (przód %.2f m, %s)" % [nm, front, front_at], front <= 1.1)
@@ -598,7 +648,9 @@ func _restart(e: Enemy) -> void:
 
 func _death(e: Enemy) -> void:
 	for start: Array in [["fala", _attack_info(3, 1.0, 1.0, 1.0, 0.85)], ["macka w zamachu", _attack_info(1, -1.0, -1.0, 1.0, 0.7)], ["spokój", _info({"face": -1.0})],
-			["oślepiona", _info({"stunned": true, "maw_open": true})], ["zanurzenie", _dive_info(0.45, 0.0)]]:
+			["oślepiona", _info({"stunned": true, "maw_open": true})], ["zanurzenie", _dive_info(0.45, 0.0)],
+			["zwrot w prawo", _info({"atk": 1, "atk_side": 1.0, "winding": true, "windup_left": 0.7, "windup_dur": 0.9, "windup_turn": 0.3, "face": -1.0})],
+			["zwrot w lewo", _info({"atk": 1, "atk_side": -1.0, "winding": true, "windup_left": 0.7, "windup_dur": 0.9, "windup_turn": 0.3, "face": 1.0})]]:
 		for f in 40:
 			_step(e, start[1])
 		var info: Dictionary = (start[1] as Dictionary).duplicate()
