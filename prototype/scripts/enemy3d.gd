@@ -2804,7 +2804,7 @@ const RAG_KICK_LATE := 0.1                 ## s: start ragdolla do tylu po śmie
                                            ## później ruch niesie już sama poza upadku
 const RAG_SLIDE := 0.3                     ## s od startu spóźnionej fizyki Rzeźnika (`own_px`): przejście z pozy klipu w pozę fizyki
 const RAG_GONE := 0.5                      ## s poza kadrem: po dłuższej przerwie zwłoki Rzeźnika, które nie zdążyły zastygnąć, liczą fizykę od nowa
-const RAG_WARM := 10                       ## kroków fizyki przed pierwszą klatką w kadrze (`Ragdoll.warm`)
+const RAG_WARM := 5                        ## kroków fizyki przed pierwszą klatką w kadrze (`Ragdoll.warm`)
 var _left_t := 0.0                         ## `_dead_t` z chwili wyjścia z kadru
 var _death_rest := false
 var _lie_from := 0.0                       ## s od śmierci: Rzeźnik najwcześniej od tej chwili układa się i leży (`_calm_t`)
