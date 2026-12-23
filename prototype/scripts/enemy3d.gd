@@ -7526,9 +7526,9 @@ func _biped_params(anim: String) -> Dictionary:
 			var sway := (0.02 * sin(ph)) if moving else 0.0
 			p["hR"] = Vector3(_x0 + float(cl[0]) + sway, float(cl[1]) + bob, float(cl[2]))
 			p["hL"] = Vector3(_x0 + float(cl[0]) - 0.02 + sway, float(cl[1]) - 0.02 + bob, -float(cl[2]))
+			p["chest_yaw"] = float(p["chest_yaw"]) * 0.4                 # barki nie kontrują kroku, jak przy opuszczonych rękach
 		if _spec.has("watch_roll") and not moving:
 			_watch_pose(p, ph)
-			p["chest_yaw"] = float(p["chest_yaw"]) * 0.4                 # barki nie kontrują kroku, jak przy opuszczonych rękach
 	if (anim == "idle" or anim == "sleep") and _life != null:
 		_idle_shift(p)
 	if _morph_w > 0.001 and anim in ["idle", "walk", "run"]:

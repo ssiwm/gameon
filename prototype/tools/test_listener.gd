@@ -42,6 +42,8 @@ func _run() -> void:
 	_watch()
 	_lamp()
 	_low()
+	if failed == 0:
+		print("[LISTENER] PASS")
 	quit(1 if failed else 0)
 
 ## Poza czuwania: świeży model na każdą próbę, żeby 30, 60 i 120 Hz mierzyły ten sam odcinek czasu.
