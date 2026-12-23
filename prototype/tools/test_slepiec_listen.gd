@@ -1,5 +1,5 @@
 extends SceneTree
-## Ślepiec: mowa ciała w widoku 3D (raport Slepiec-AAA etap 2, 1.7.991; blind_motion.gd, SPEC `hears`). Gracz bez napisów ma odróżnić stany po samej
+## Ślepiec: mowa ciała w widoku 3D (raport Slepiec-AAA etap 2, 1.7.1005; blind_motion.gd, SPEC `hears`). Gracz bez napisów ma odróżnić stany po samej
 ## czaszce, bo poza latarką widać prawie tylko ją: cichy dźwięk podrywa ją w górę (także gdy źródło jest z przodu), zapowiedź szarży zbija w dół, w nasłuchu
 ## stoi i skacze na boki, po zgubieniu śladu powoli opada. Ruch w pikselach ekranu 1080p (6 na px symulacji). Do tego: zapowiedź zaczęta w marszu,
 ## głowa przed barkami w zwrocie, pobudka z kucek bez skoku, pazury we śnie nad podłogą, żadna kość tułowia i rąk nie skacze.

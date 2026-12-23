@@ -1,5 +1,5 @@
 extends RefCounted
-## Mowa ciała Ślepca w obrazie (raport Slepiec-AAA etap 2, od 1.7.991). Poza snopem latarki widać prawie tylko jasną czaszkę, więc każdy stan ma
+## Mowa ciała Ślepca w obrazie (raport Slepiec-AAA etap 2, od 1.7.1005). Poza snopem latarki widać prawie tylko jasną czaszkę, więc każdy stan ma
 ## przede wszystkim jej ruch: w górę — usłyszał cichy dźwięk, w dół — zaraz zaszarżuje, bezruch i skok w bok — nasłuchuje, powolny opad — zgubił ślad.
 ## Sylwetka mówi to samo w świetle. Obu rąk nad głowę nie podnosi nigdy: to zamach.
 ##

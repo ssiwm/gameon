@@ -1,7 +1,7 @@
 extends SceneTree
 ## Ślepiec w sieci (raport Slepiec-AAA L1, 1.7.990): dwa procesy ENet na z1_m2 bez bota. Host zwabia go hałasem pod ścianę, a klient patrzy na model:
 ## poza szarży zaczyna się razem z ruchem, a uderzenie i ogłuszenie przychodzą, gdy obraz jest przy ścianie. Obraz klienta jest ok. 0,1 s za serwerem,
-## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Od 1.7.991 klient widzi też zapowiedź (`mind`) i stronę
+## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Od 1.7.1005 klient widzi też zapowiedź (`mind`) i stronę
 ## dźwięku (`way`), a przed szarżą cichy dźwięk: licznik, stronę i piętro, nasłuch w miejscu i zwrot zgodny z ruchem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca
 ## w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu.
 ## Uruchamia `test_net_session.sh`.

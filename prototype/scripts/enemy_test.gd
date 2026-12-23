@@ -6868,7 +6868,7 @@ func _test_slepiec_hurt() -> void:
 		n.queue_free()
 	await get_tree().physics_frame
 
-## Nasłuch Ślepca (raport Slepiec-AAA etap 2, 1.7.991): `mind` w widoku mówi, co ma w głowie. Po cichym dźwięku staje na chwilę i dopiero rusza, w przeszukiwaniu idzie
+## Nasłuch Ślepca (raport Slepiec-AAA etap 2, 1.7.1005): `mind` w widoku mówi, co ma w głowie. Po cichym dźwięku staje na chwilę i dopiero rusza, w przeszukiwaniu idzie
 ## i staje na przemian, ale obchodzi tyle samo co przy ciągłym chodzeniu (60% prędkości), więc trudność się nie zmienia. U klienta to samo z `net_bits`.
 func _test_slepiec_mind() -> void:
 	const Mind := preload("res://scripts/blind_motion.gd").Mind
