@@ -1,0 +1,893 @@
+extends Node3D
+## Broń rozłożona na części w kadrze pracy (STRIP_VIEW_PLAN.md E1): u gracza, który sam pracuje przy stanowisku, broń ze stołu (albo z imadła
+## ławy) wyjeżdża przed kamerę, rozchodzi się na wszystkie części w rzędach wzdłuż osi lufy i wraca złożona. Trzy tryby:
+## - „clean” — czyszczenie: narzędzia pracują po kolei nad częściami, nagar schodzi (strip_job.gd; czas i wynik bez zmian);
+## - „look” — oględziny: gracz wybiera część, obraca ją i przybliża;
+## - „swap” — wymiana lufy na ławie: rozchodzą się tylko części na drodze do gniazda, stara i nowa lufa leżą obok siebie.
+## Dane: `art/char3d/strip/gunstrip_<klucz>.glb` (bryły, tools/gun_strip.py) i `.json` (układ w mm: x wzdłuż lufy, y w górę, z ku kamerze).
+## Broń bez tych plików pokazuje stół jak dotąd (clean_table.gd). Koledzy widzą zwykłe czyszczenie na płótnie — ten widok jest tylko lokalny.
+## Układ węzła: metry `holder` stanowiska (bez obrotu i skali).
+
+const GunModel := preload("res://scripts/gun_model.gd")
+const Parts := preload("res://scripts/parts.gd")
+const StripJob := preload("res://scripts/strip_job.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
+const DIR := "res://art/char3d/strip/gunstrip_%s"
+const MM := 0.001
+const FOV := 14.0                             ## wąski kąt: części leżą w jednej płaszczyźnie i prawie nie mają skrótu (jak zdjęcie z instrukcji)
+const EYE := Vector2(0.078, 0.10)             ## oko w prawo i w górę od środka kadru × odległość — widać wierzchy i grubość części
+const CENTER := Vector3(0.0, 0.17, 0.325)     ## środek kadru względem środka broni na stole albo w imadle [m]
+## Warstwa wizualna części: świecą na nią tylko lampy widoku. Własny bit — 1 … 1024 zajmują świat, gracze, las, wnęki i pierwszy plan
+const LAYER_LIT := 1 << 12
+const LEAD := 26.0                            ## mm — część w robocie wysuwa się ku kamerze
+const PICK_LEAD := 34.0                       ## mm — część wybrana w oględzinach
+const OPEN_TIME := 1.1                        ## s — rozłożenie i złożenie w oględzinach
+const ZOOM_TIME := 0.35
+const HOLD := 0.15                            ## s — kadr zostaje przy częściach, aż kamera na pewno wróci do karty
+const TOOL_OFF := Vector3(150.0, -150.0, 70.0)  ## mm — skąd wchodzi narzędzie (prawy dół kadru)
+
+## Materiały brył z kodu: [kolor, kolor startej krawędzi, metaliczność, chropowatość, ziarno wzdłuż części]
+const MATS := {
+	"blued": [Color(0.115, 0.12, 0.135), Color(0.42, 0.42, 0.43), 1.0, 0.46, 1.0], "park": [Color(0.17, 0.175, 0.175), Color(0.45, 0.45, 0.45), 1.0, 0.56, 0.4],
+	"steel": [Color(0.47, 0.47, 0.48), Color(0.68, 0.68, 0.69), 1.0, 0.40, 1.0], "bright": [Color(0.52, 0.52, 0.54), Color(0.7, 0.7, 0.7), 1.0, 0.36, 1.0],
+	"spring": [Color(0.44, 0.45, 0.48), Color(0.7, 0.7, 0.7), 1.0, 0.34, 0.2], "bore": [Color(0.012, 0.012, 0.013), Color(0.05, 0.05, 0.05), 0.6, 0.6, 0.0],
+	"brass": [Color(0.74, 0.53, 0.22), Color(0.9, 0.72, 0.4), 1.0, 0.32, 0.4], "copper": [Color(0.68, 0.36, 0.21), Color(0.86, 0.56, 0.38), 1.0, 0.34, 0.4],
+	"follower": [Color(0.42, 0.42, 0.42), Color(0.7, 0.7, 0.7), 1.0, 0.48, 0.4], "wood": [Color(0.30, 0.17, 0.085), Color(0.45, 0.30, 0.17), 0.0, 0.55, 1.0],
+	"handle": [Color(0.17, 0.105, 0.06), Color(0.34, 0.23, 0.14), 0.0, 0.6, 1.0], "bristle": [Color(0.42, 0.33, 0.2), Color(0.5, 0.4, 0.25), 0.0, 0.85, 0.0],
+	"cloth": [Color(0.40, 0.39, 0.36), Color(0.46, 0.45, 0.42), 0.0, 0.95, 0.0], "can": [Color(0.19, 0.24, 0.17), Color(0.5, 0.5, 0.48), 0.55, 0.42, 0.0],
+}
+## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
+const STEEL_SHADER := """
+shader_type spatial;
+uniform vec3 base : source_color;
+uniform vec3 edge : source_color;
+uniform float metal;
+uniform float rough;
+uniform float grain;
+uniform float weave = 0.0;                    // flanela: splot nitek i plamy smaru
+varying vec3 p;
+void vertex() { p = VERTEX * 1000.0; }
+float h(vec3 q) { q = fract(q * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n3(vec3 q) { vec3 i = floor(q); vec3 f = fract(q); f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y);
+	float b = mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y);
+	return mix(a, b, f.z); }
+void fragment() {
+	float blot = n3(p * 0.22 + 7.0) * 0.6 + n3(p * 0.9) * 0.4;
+	float line = n3(p * vec3(mix(3.0, 0.12, grain), 4.5, 4.5));
+	float w = smoothstep(0.30, 0.80, COLOR.r * (0.55 + 0.75 * n3(p * 0.7 + 3.0)));
+	ALBEDO = mix(base * (0.80 + 0.32 * blot), edge, w);
+	METALLIC = metal;
+	ROUGHNESS = clamp(mix(rough, rough * 0.72, w) * (0.80 + 0.20 * line + 0.28 * blot), 0.12, 1.0);
+	SPECULAR = 0.5;
+	if (weave > 0.0) {
+		float smear = n3(p * 0.13 + 11.0) * 0.5 + n3(p * 0.41 + 5.0) * 0.3 + n3(p * 1.1) * 0.2;
+		ALBEDO *= (1.0 - weave * (0.5 - 0.25 * sin(p.x * 7.0) - 0.25 * sin(p.z * 7.0))) * mix(0.55, 1.0, smoothstep(0.32, 0.55, smear));
+		SPECULAR = 0.1;
+	}
+}
+"""
+## Nagar, olej i podświetlenie części — jedna nakładka, wartości per część. Nagar gęstnieje przy komorze, wylocie i wargach magazynka.
+const SOOT_SHADER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, shadows_disabled;
+instance uniform float amount : instance_index(0) = 0.0;
+instance uniform float glow : instance_index(1) = 0.0;
+instance uniform float oil : instance_index(2) = 0.0;
+instance uniform vec3 org : instance_index(3) = vec3(0.0);
+uniform vec3 bore = vec3(90.0, 191.0, 208.6);
+varying vec3 p;
+void vertex() { p = VERTEX * 1000.0 + org; }
+float h(vec3 q) { q = fract(q * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float n3(vec3 q) { vec3 i = floor(q); vec3 f = fract(q); f = f * f * (3.0 - 2.0 * f);
+	float a = mix(mix(h(i), h(i + vec3(1,0,0)), f.x), mix(h(i + vec3(0,1,0)), h(i + vec3(1,1,0)), f.x), f.y);
+	float b = mix(mix(h(i + vec3(0,0,1)), h(i + vec3(1,0,1)), f.x), mix(h(i + vec3(0,1,1)), h(i + vec3(1,1,1)), f.x), f.y);
+	return mix(a, b, f.z); }
+float near(vec3 c, vec3 k) { vec3 d = (p - c) * k; return exp(-dot(d, d)); }
+void fragment() {
+	float hot = 0.9 * near(vec3(bore.x, 0.0, 0.0), vec3(0.030, 0.045, 0.045)) + 0.7 * near(vec3(bore.y, 0.0, 0.0), vec3(0.055, 0.06, 0.06))
+		+ 0.35 * near(vec3(64.0, -24.0, 0.0), vec3(0.04, 0.07, 0.05));
+	float a = clamp(amount * (0.62 + hot), 0.0, 1.0);
+	float g = n3(p * 0.09) * 0.45 + n3(p * 0.31) * 0.33 + n3(p * 0.95) * 0.22;
+	float d = smoothstep(0.70 - 0.52 * a, 0.88 - 0.32 * a, g) * clamp(a * 1.5, 0.0, 0.94);
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
+	ALBEDO = mix(vec3(0.034, 0.029, 0.024), vec3(0.008, 0.0075, 0.007), n3(p * 0.2));
+	ROUGHNESS = mix(0.95, 0.12, oil * (1.0 - d));
+	METALLIC = 0.0;
+	SPECULAR = mix(0.15, 0.6, oil * (1.0 - d));
+	EMISSION = vec3(1.0, 0.55, 0.18) * glow * (0.04 + 0.85 * rim) + vec3(0.55, 0.42, 0.15) * oil * (0.01 + 0.22 * rim);
+	ALPHA = clamp(max(max(d, glow * (0.08 + 0.7 * rim)), oil * (0.10 + 0.30 * rim)), 0.0, 1.0);
+}
+"""
+## Arkusz za częściami: przyciemnia warsztat, środek jaśniejszy (jak tło zdjęcia w instrukcji); `k` — pokazanie widoku
+const SHEET_SHADER := """
+shader_type spatial;
+render_mode unshaded, depth_draw_never, blend_mix, shadows_disabled, fog_disabled;
+uniform float k = 0.0;
+void fragment() {
+	float r = length((UV - vec2(0.5, 0.47)) * vec2(2.4, 2.0));
+	ALBEDO = mix(vec3(0.030, 0.036, 0.034), vec3(0.004), smoothstep(0.1, 0.75, r));
+	ALPHA = mix(0.90, 0.97, smoothstep(0.05, 0.6, r)) * k;
+}
+"""
+## Lampy części (tylko LAYER_LIT): kluczowa z lewej z cieniem, chłodna kontra zza prawej, ciepła krawędź z lewej [miejsce, kolor, moc, kąt, cień].
+## Barwy prawie białe: kolor części ma pochodzić z materiału (oksyda, stal, mosiądz), nie z lampy.
+const LAMPS := [[Vector3(-0.55, 0.75, 1.0), Color(1.0, 0.96, 0.90), 1.3, 30.0, true], [Vector3(0.75, 0.5, -0.25), Color(0.74, 0.86, 1.0), 2.2, 50.0, false],
+	[Vector3(-0.8, 0.1, -0.2), Color(1.0, 0.8, 0.6), 0.9, 50.0, false]]
+## Świecące ekrany (AreaLight3D), których odbicia rysują kształt stali: [miejsce, rozmiar, jasność, kolor]; ostatni, słaby, przy kamerze — płaskie
+## blaszki nie giną w tle. Bez sondy odbić: jej pierwszy przebieg kompilował dodatkowy wariant każdego materiału gry (92 potoki przy otwarciu
+## widoku i o 1/3 więcej przy następnym wczytaniu 1.1; test_pipeline_features.gd)
+const CARDS := [[Vector3(-0.5, 0.75, 0.9), Vector2(0.9, 0.5), 0.5, Color(1.0, 0.98, 0.95)], [Vector3(0.7, 0.35, 0.9), Vector2(0.25, 0.9), 0.42, Color(0.8, 0.9, 1.0)],
+	[Vector3(0.0, 0.9, -0.1), Vector2(1.2, 0.18), 1.1, Color(0.95, 0.98, 1.0)], [Vector3(-0.95, 0.0, 0.3), Vector2(0.12, 0.9), 0.36, Color(1.0, 0.86, 0.7)],
+	[Vector3(-0.2, -0.12, 1.15), Vector2(0.9, 0.5), 0.1, Color(0.95, 0.98, 1.0)]]
+## Wymiana lufy: dźwięki przy fazie montażu 0..1 (te same klucze co montaż, mount_job.gd)
+const SWAP_SOUNDS := [[0.03, "mech_bolt_back", 2, -9.0], [0.21, "pin_punch", 3, -5.0], [0.27, "pin_punch", 3, -4.0], [0.40, "strip_click", 8, -8.0],
+	[0.74, "pin_punch", 3, -5.0], [0.79, "pin_punch", 3, -4.0], [0.95, "mech_bolt_fwd", 3, -8.0]]
+
+static var _data := {}                        ## klucz → układ z JSON ({} — broń bez widoku)
+static var _mats := {}
+static var names_on := true                   ## podpisy części ([V]); zostaje do końca sesji gry
+
+signal foley(key: String, variants: int, vol_db: float, pitch: float)
+
+var key := ""
+var ids: Array = []
+var data := {}
+var job := StripJob.new()
+var mode := ""                                ## tryb teraz; "" — zamknięty (k schodzi do 0)
+var k := 0.0                                  ## pokazanie widoku 0..1 (jak najazd kamery, StationShot.TIME)
+var sel := ""                                 ## oględziny: wybrana część
+var turn := Vector2.ZERO                      ## oględziny: obrót wybranej części [rad]
+var zoomed := false
+var parts := {}                               ## nazwa → {node, d (wpis układu), mm (środek w broni), size, meshes}
+var tools := {}                               ## „rod” / „brush” / „rag” / „oil” → węzeł
+var swap_t := 0.0                             ## faza wymiany 0..1
+var swap_old := ""
+var swap_new := ""
+var _was := ""                                ## ostatni tryb — układ, w którym widok się zamyka
+var _open := 0.0                              ## oględziny: rozłożenie 0..1
+var _zoom := 0.0
+var _hold := 0.0
+var _swap_last := -1.0
+var _asm: Node3D                              ## wszystkie części, układ broni gry [m]
+var _from := Transform3D.IDENTITY             ## broń na stole / w imadle
+var _to := Transform3D.IDENTITY               ## broń przed kamerą
+var _feed := Transform3D.IDENTITY             ## magazynek na płótnie względem miejsca w broni
+var _ext: Array = []                          ## [siatka, powierzchnia] z teksturami broni
+var _near := false                            ## tekstury 4K już podstawione
+var _origin := Vector3.ZERO                   ## początek układu broni gry w milimetrach układu części
+var _center := Vector3.ZERO
+var _dist := 1.28                             ## odległość oka w ostatnim kadrze [m]
+var _rect: Array = []
+var _sheet: ShaderMaterial
+var _lamps: Array = []
+var _drop: MeshInstance3D
+var _pose_mm := {}                            ## nazwa → [środek teraz (mm), miejsce bez wysunięcia (mm), waga]
+var _set := {}
+var _pick_w := {}                             ## oględziny: nazwa → wysunięcie 0..1
+var _turns := {}                              ## oględziny: nazwa → obrót teraz
+var _wk := {}                                 ## czynność narzędzia w tej klatce (`job.work()`)
+var _names := {}                              ## podpisy w języku `_names_in`
+var _names_in := ""
+
+static func layout(gun_key: String) -> Dictionary:
+	if not _data.has(gun_key):
+		var path := DIR % gun_key + ".json"
+		var j := load(path) as JSON if ResourceLoader.exists(path) else null
+		_data[gun_key] = j.data if j != null and j.data is Dictionary else {}
+	return _data[gun_key]
+
+static func has(gun_key: String) -> bool:
+	return not layout(gun_key).is_empty()
+
+## Bryły widoku w pamięci (zlecane w tle, 3 MB bez tekstur). Materiał `ext` jest od razu z broni gry (2K — leży na stole), a z `fp/` (4K),
+## gdy się wczyta: gracz, który zaraz po otwarciu karty zaczyna czyścić, dostaje ten widok, a nie zapasowy.
+static func is_ready(gun_key: String) -> bool:
+	var ok := GunModel.is_ready(DIR % gun_key + ".glb")
+	GunModel.warm(near_path(gun_key))
+	return ok
+
+static func near_path(gun_key: String) -> String:
+	return GunModel.DIR + "fp/gun_%s.glb" % gun_key
+
+static func _mat(name: String) -> ShaderMaterial:
+	if not _mats.has(name):
+		if not _mats.has("_steel"):
+			var sh := Shader.new()
+			sh.code = STEEL_SHADER
+			_mats["_steel"] = sh
+		var m := ShaderMaterial.new()
+		m.shader = _mats["_steel"]
+		var d: Array = MATS.get(name, MATS["steel"])
+		m.set_shader_parameter("base", d[0])
+		m.set_shader_parameter("edge", d[1])
+		m.set_shader_parameter("metal", d[2])
+		m.set_shader_parameter("rough", d[3])
+		m.set_shader_parameter("grain", d[4])
+		m.set_shader_parameter("weave", 0.45 if name == "cloth" else 0.0)
+		_mats[name] = m
+	return _mats[name]
+
+## Bryła części z montażu `id`, która nie ma modelu gunpart (lufa wyborowa) — podgląd na filcu ławy; null — brak albo jeszcze się wczytuje.
+static func part_node(gun_key: String, id: String) -> Node3D:
+	if not has(gun_key) or not is_ready(gun_key):
+		return null
+	for n in layout(gun_key)["parts"]:
+		if String(layout(gun_key)["parts"][n].get("opt", "")) != id:
+			continue
+		var src := GunModel.scene(DIR % gun_key + ".glb").instantiate() as Node3D
+		var mi := src.find_child(n, true, false) as MeshInstance3D
+		mi.get_parent().remove_child(mi)
+		mi.owner = null
+		mi.position = Vector3.ZERO
+		for i in mi.mesh.get_surface_count():
+			mi.set_surface_override_material(i, _mat(String(mi.mesh.surface_get_material(i).resource_name)))
+		src.free()
+		var out := Node3D.new()
+		out.add_child(mi)
+		return out
+	return null
+
+## Buduje widok broni `gun_key` z częściami `part_ids`; `aim` — środek broni na stanowisku w układzie rodzica. Schowany do pierwszego użycia.
+func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
+	key = gun_key
+	ids = part_ids
+	data = layout(gun_key)
+	_origin = Vector3(data["origin"][0], -float(data["origin"][1]), 0.0)
+	_center = aim + CENTER
+	name = "StripView"
+	visible = false
+	job.foley.connect(func(a: String, b: int, c: float, d: float) -> void: foley.emit(a, b, c, d))
+	_asm = Node3D.new()
+	add_child(_asm)
+	var ext := _skin(GunModel.DIR + "gun_%s.glb" % gun_key)
+	var soot := ShaderMaterial.new()
+	if not _mats.has("_soot"):
+		var sh := Shader.new()
+		sh.code = SOOT_SHADER
+		_mats["_soot"] = sh
+	soot.shader = _mats["_soot"]
+	var bore: Array = data["bore"]
+	soot.set_shader_parameter("bore", Vector3(bore[0], bore[2] if _long() else bore[1], bore[2]))
+	var src := GunModel.scene(DIR % gun_key + ".glb").instantiate() as Node3D
+	for mi: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name)
+		mi.get_parent().remove_child(mi)
+		mi.owner = null
+		for i in mi.mesh.get_surface_count():
+			var mn := String(mi.mesh.surface_get_material(i).resource_name)
+			mi.set_surface_override_material(i, ext if mn == "ext" and ext != null else _mat(mn))
+			if mn == "ext":
+				_ext.append([mi, i])
+		if n.begins_with("tool_"):
+			_dress(mi)
+			mi.visible = false
+			add_child(mi)
+			tools[n.trim_prefix("tool_")] = mi
+			continue
+		_asm.add_child(mi)
+		mi.material_overlay = soot
+		_dress(mi)
+		var d: Dictionary = data["parts"][n]
+		var mm := _to_mm(mi.position)
+		mi.set_instance_shader_parameter("org", mm)
+		parts[n] = {"node": mi, "d": d, "mm": mm, "size": _vec(d["size"]), "meshes": [mi], "basis": mi.basis}
+	src.free()
+	for id in ids:                                               # części z montażu z własnym modelem (tłumik, przedłużka, kolba)
+		var e: Dictionary = (data.get("extra", {}) as Dictionary).get(id, {})
+		if not e.is_empty() and GunModel.has_model(id):
+			_add_extra(id, e, soot)
+	_stage_set()
+	_drop = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.0014
+	sm.height = 0.0034
+	sm.radial_segments = 10
+	sm.rings = 5
+	_drop.mesh = sm
+	var dm := StandardMaterial3D.new()
+	dm.albedo_color = Color(0.55, 0.38, 0.08)
+	dm.roughness = 0.08
+	_drop.material_override = dm
+	_drop.visible = false
+	_dress(_drop)
+	add_child(_drop)
+	_show_variant([])
+	job.setup(data, _have([]))
+	_near_skin()
+
+## Broń ma długą lufę — wylot (nagar, wycior, tłumik) leży dalej.
+func _long() -> bool:
+	return ids.any(func(i: String) -> bool: return i.ends_with("_long"))
+
+## Materiał zewnętrznych brył z broni w pliku `path`.
+static func _skin(path: String) -> Material:
+	var src := GunModel.scene(path).instantiate() as Node3D
+	var out: Material = null
+	for mi: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
+		if mi.mesh != null and out == null:
+			out = mi.get_active_material(0)
+	src.free()
+	return out
+
+## Tekstury 4K zewnętrznych brył, gdy wczytały się w tle.
+func _near_skin() -> void:
+	if _near or not GunModel.is_ready(near_path(key)):
+		return
+	_near = true
+	if not ResourceLoader.exists(near_path(key)):
+		return
+	var m := _skin(near_path(key))
+	for e in _ext:
+		(e[0] as MeshInstance3D).set_surface_override_material(int(e[1]), m)
+
+func _dress(mi: MeshInstance3D) -> void:
+	mi.layers = LAYER_LIT                                        # bez warstwy świata: ciepłe lampy pokoju nie żółcą stali
+	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+func _add_extra(id: String, e: Dictionary, soot: Material) -> void:
+	var pn := GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % id).instantiate() as Node3D
+	if String(GunModel.part_info(id).get("mount", "")) == "muzzle":
+		var mz := float(data["bore"][2] if _long() else data["bore"][1])
+		pn.position = Vector3((mz - float(data["origin"][0])) * MM, float(data["origin"][1]) * MM, 0.0)
+	var box := AABB()
+	var list: Array = []
+	for mi: MeshInstance3D in ([pn] if pn is MeshInstance3D else []) + pn.find_children("*", "MeshInstance3D", true, false):
+		var xf := GunModel._xf_in(mi, pn)
+		var b: AABB = pn.transform * xf * mi.get_aabb() if mi != pn else pn.transform * mi.get_aabb()
+		box = b if list.is_empty() else box.merge(b)
+		list.append(mi)
+	# środek części w początku węzła, jak u brył generatora
+	var c := box.get_center()
+	var holder := Node3D.new()
+	holder.name = id
+	holder.position = c
+	pn.position -= c
+	holder.add_child(pn)
+	_asm.add_child(holder)
+	for mi: MeshInstance3D in list:
+		mi.material_overlay = soot
+		_dress(mi)
+		mi.set_instance_shader_parameter("org", _to_mm(c + (pn.transform * (GunModel._xf_in(mi, pn) if mi != pn else Transform3D.IDENTITY)).origin))
+	parts[id] = {"node": holder, "d": e, "mm": _to_mm(c), "size": box.size / MM, "meshes": list, "basis": Basis.IDENTITY, "extra": true}
+
+## Arkusz tła, lampy i świecące ekrany (świecą tylko na części).
+func _stage_set() -> void:
+	var dark := MeshInstance3D.new()
+	var dq := QuadMesh.new()
+	dq.size = Vector2(3.2, 1.9)
+	dark.mesh = dq
+	var ds := Shader.new()
+	ds.code = SHEET_SHADER
+	_sheet = ShaderMaterial.new()
+	_sheet.shader = ds
+	_sheet.render_priority = -10
+	dark.material_override = _sheet
+	dark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(dark)
+	dark.position = _center + Vector3(0.0, 0.0, -0.10)
+	for l in LAMPS:
+		var s := SpotLight3D.new()
+		s.light_color = l[1]
+		s.light_energy = 0.0
+		s.set_meta("e", float(l[2]))
+		s.spot_angle = l[3]
+		s.spot_range = 3.0
+		s.spot_attenuation = 0.5
+		s.shadow_enabled = l[4]
+		s.shadow_blur = 1.5
+		s.light_cull_mask = LAYER_LIT
+		s.shadow_caster_mask = LAYER_LIT
+		s.light_volumetric_fog_energy = 0.0
+		add_child(s)
+		s.transform = _look(_center + (l[0] as Vector3), _center)
+		_lamps.append(s)
+	for c in CARDS:
+		var q := AreaLight3D.new()
+		q.area_size = c[1]
+		q.area_normalize_energy = false
+		q.area_range = 3.0
+		q.area_attenuation = 0.0
+		q.light_color = c[3]
+		q.light_energy = 0.0
+		q.set_meta("e", float(c[2]))
+		q.light_specular = 1.0
+		q.light_cull_mask = LAYER_LIT
+		q.light_volumetric_fog_energy = 0.0
+		add_child(q)
+		q.transform = _look(_center + (c[0] as Vector3), _center)
+		_lamps.append(q)
+
+static func _look(at: Vector3, to: Vector3) -> Transform3D:
+	var up := Vector3.UP if absf((to - at).normalized().y) < 0.95 else Vector3.RIGHT
+	return Transform3D(Basis.looking_at(to - at, up), at)
+
+static func _vec(a: Array) -> Vector3:
+	return Vector3(a[0], a[1], a[2])
+
+## Punkt w układzie broni gry [m] → milimetry układu części i z powrotem.
+func _to_mm(p: Vector3) -> Vector3:
+	return p / MM + _origin
+
+func _to_m(mm: Vector3) -> Vector3:
+	return (mm - _origin) * MM
+
+## Części obecne w broni z montażem `ids` + `more` (wariant lufy, przedłużka zamiast stopki).
+func _have(more: Array) -> Array:
+	var out: Array = []
+	var all: Array = ids + more
+	var gone := {}
+	for n in parts:
+		var o := String(parts[n]["d"].get("opt", ""))
+		if o != "" and all.has(o):
+			gone[n.get_slice("_", 0)] = true                     # wariant z montażu zastępuje fabryczną
+		if parts[n].has("extra"):
+			gone[String(parts[n]["d"].get("replaces", ""))] = true
+	for n in parts:
+		var o := String(parts[n]["d"].get("opt", ""))
+		if not gone.has(n) and (o == "" or all.has(o)):
+			out.append(n)
+	return out
+
+func _show_variant(more: Array) -> void:
+	var have := _have(more)
+	for n in parts:
+		(parts[n]["node"] as Node3D).visible = (have.has(n) or n == swap_old or n == swap_new) and not (_was == "swap" and n == "cartridge")      # w imadle broń jest rozładowana
+
+# ---------------------------------------------------------------- tryby
+
+## Skąd broń wyjeżdża: transform broni na stole (układ rodzica) i magazynek leżący obok niej (układ broni).
+func bind(gun_xf: Transform3D, feed := Transform3D.IDENTITY) -> void:
+	_from = gun_xf
+	_feed = feed
+
+func _begin(m: String, view: Array) -> void:
+	mode = m
+	_was = m
+	_rect = view
+	sel = ""
+	turn = Vector2.ZERO
+	zoomed = false
+	var c := _to_m(Vector3((float(view[0]) + float(view[2])) * 0.5, (float(view[1]) + float(view[3])) * 0.5, 0.0))
+	_to = Transform3D(Basis.IDENTITY, _center - c)
+	swap_old = ""
+	swap_new = ""
+
+## Czyszczenie od brudu `d0` do `d1`, `total` s (wybiera pełną albo krótką rozbiórkę), od postępu `at`.
+func begin_clean(d0: float, d1: float, total: float, at := 0.0) -> void:
+	job.setup(data, _have([]), total)
+	_begin("clean", data["view"] if job.full else data["field_view"])
+	_show_variant([])
+	job.start(d0, d1, at)
+
+func begin_look() -> void:
+	job.setup(data, _have([]))
+	_begin("look", data["view"])
+	_open = 0.0
+	_show_variant([])
+
+## Wymiana części `before` → `after` w gnieździe lufy; `at` — faza montażu 0..1.
+func begin_swap(before: String, after: String, at := 0.0) -> void:
+	_begin("swap", data["swap_view"])
+	swap_old = _barrel(before)
+	swap_new = _barrel(after)
+	swap_t = at
+	_swap_last = at if at > 0.0 else -1.0
+	_show_variant([])
+
+## Bryła lufy z montażu `id` ("" — fabryczna).
+func _barrel(id: String) -> String:
+	for n in parts:
+		if String(parts[n]["d"].get("opt", "")) == id and String(n).begins_with("barrel"):
+			return n
+	return "barrel"
+
+## Czy ten widok pokaże zmianę części `changed` ([[gniazdo, stara, nowa], …]): sama lufa, której bryły są w pliku.
+static func can_swap(gun_key: String, changed: Array) -> bool:
+	return has(gun_key) and changed.size() == 1 and String(changed[0][0]) == "barrel"
+
+## Koniec trybu: czyszczenie składa broń (przerwane — szybko), potem widok wraca na stół.
+func end() -> void:
+	if mode == "clean":
+		job.stop()
+	mode = ""
+
+func active() -> bool:
+	return mode != ""
+
+## Broń jest (choć częściowo) w tym widoku — stół chowa swoją.
+func shown() -> bool:
+	return k > 0.0
+
+## Kadr pracy prowadzi ten widok (także przez chwilę po zamknięciu, aż kamera wróci do karty).
+func framing() -> bool:
+	return mode != "" or k > 0.0 or _hold > 0.0
+
+# ---------------------------------------------------------------- klatka
+
+func tick(delta: float, cut := false) -> void:
+	_near_skin()
+	job.reduced = cut
+	k = StationShot.step(k, 1.0 if mode != "" else 0.0, minf(delta, 1.0 / 30.0), cut)
+	_hold = HOLD if k > 0.0 else maxf(0.0, _hold - delta)
+	job.tick(delta)
+	if _was == "look":
+		_open = StationShot.step(_open, 1.0 if mode == "look" else 0.0, minf(delta, 1.0 / 30.0) * StationShot.TIME / (OPEN_TIME if mode == "look" else StationShot.TIME), cut)
+	_zoom = StationShot.step(_zoom, 1.0 if zoomed and mode == "look" else 0.0, delta * StationShot.TIME / ZOOM_TIME, cut)
+	visible = k > 0.0
+	if not visible:
+		return
+	var e := smoothstep(0.0, 1.0, k)
+	_sheet.set_shader_parameter("k", e)
+	for l in _lamps:
+		(l as Light3D).light_energy = float(l.get_meta("e")) * e
+	_asm.transform = _from.interpolate_with(_to, e)
+	_wk = job.work() if _was == "clean" else {}
+	if _was == "swap":
+		_pose_swap()
+	else:
+		_pose_strip(delta, cut)
+	_place(e)
+	_tick_tools()
+
+## Wymiana: faza montażu od stanowiska; dźwięki przy progach.
+func swap_progress(f: float) -> void:
+	swap_t = f
+	for s in SWAP_SOUNDS:
+		if _swap_last < float(s[0]) and f >= float(s[0]):
+			foley.emit(String(s[1]), int(s[2]), float(s[3]), 1.0)
+	_swap_last = f
+
+## Część, z którą jedzie `n` (krótka rozbiórka); sama siebie — gdy rozchodzi się osobno.
+func _root(n: String) -> String:
+	if _was != "clean" or job.full:
+		return n
+	var w := String((parts[n]["d"] as Dictionary).get("with", ""))
+	return w if w != "" else n
+
+func _spot(n: String) -> Vector3:
+	var d: Dictionary = parts[n]["d"]
+	var at: Array = d["field"] if _was == "clean" and not job.full and d.has("field") else d["at"]
+	return Vector3(at[0], at[1], 0.0)
+
+## Rozłożenie części teraz: nazwa → 0..1; szkielet przesuwa się o parę milimetrów razem z resztą.
+func _weights() -> Dictionary:
+	var out := {}
+	var s := 0.0
+	for r in job.names.size():
+		var n := String(job.names[r])
+		var w := job.weight_at(_open * float(job.ends[0]), r) if _was == "look" else job.weight(n)
+		out[n] = w
+		s += w
+	out["frame"] = s / float(maxi(1, job.names.size()))
+	return out
+
+func _pose_strip(delta: float, cut: bool) -> void:
+	var ws := _weights()
+	var lead := _root(String(_wk.get("part", ""))) if not _wk.is_empty() and parts.has(String(_wk.get("part", ""))) else ""
+	var fwd := 0.0
+	if lead != "":
+		var q := float(_wk["q"])
+		fwd = LEAD * smoothstep(0.0, 0.16, q) * (1.0 - smoothstep(0.86, 1.0, q))
+	var back := job.slide() if _was == "clean" else 0.0
+	for n in parts:
+		var p: Dictionary = parts[n]
+		var root := _root(n)
+		var a: Vector3 = parts[root]["mm"]
+		var w: float = ws.get(root, 0.0)
+		var spot := _spot(root)
+		var off := (spot - a) * w                                # przesunięcie całego zespołu
+		var yaw := deg_to_rad(float(p["d"].get("yaw", 0.0))) * w if root == n else 0.0
+		var place: Vector3 = (p["mm"] as Vector3) + off
+		var now := place
+		if root == lead:
+			now.z += fwd
+		if back > 0.0 and (n == "slide" or String(p["d"].get("with", "")) == "slide"):
+			now.x -= back
+		var b := Basis(Vector3.UP, yaw)
+		if back > 0.0 and n == "recoil_spring":                  # ściśnięta w zamku: tylny koniec stoi na szkielecie
+			now.x -= back * 0.5
+			b = Basis.from_scale(Vector3(1.0 - back / (p["size"] as Vector3).x, 1.0, 1.0))
+		if _was == "look":
+			var want := 1.0 if n == sel and mode == "look" else 0.0
+			var pw := want if cut else move_toward(float(_pick_w.get(n, 0.0)), want, delta / 0.18)
+			_pick_w[n] = pw
+			var t: Vector2 = _turns.get(n, Vector2.ZERO)
+			t = turn if n == sel else t.lerp(Vector2.ZERO, 1.0 if cut else 1.0 - exp(-10.0 * delta))
+			_turns[n] = t
+			now.z += PICK_LEAD * smoothstep(0.0, 1.0, pw)
+			b = Basis(Vector3.RIGHT, t.y) * Basis(Vector3.UP, t.x) * b
+		_pose_mm[n] = [now, place, w, b]
+
+func _pose_swap() -> void:
+	var f := swap_t if mode == "swap" else 1.0
+	var sw: Dictionary = data["swap"]
+	var ss := func(a: float, b: float) -> float: return smoothstep(a, b, f)
+	if job.reduced:
+		ss = func(a: float, b: float) -> float: return 1.0 if f >= (a + b) * 0.5 else 0.0
+	var apart: float = ss.call(0.0, 0.14) * (1.0 - ss.call(0.86, 0.99))
+	var up: float = ss.call(0.03, 0.17) * (1.0 - ss.call(0.83, 0.96))
+	var fr := Vector3(sw["frame"][0], sw["frame"][1], 0.0) * apart
+	var sl := Vector3(sw["slide"][0], sw["slide"][1], 0.0)
+	for n in parts:
+		var p: Dictionary = parts[n]
+		var a: Vector3 = p["mm"]
+		var pos := a + fr
+		var w := 0.0
+		if n == "slide" or String(p["d"].get("with", "")) == "slide":
+			pos = a + fr.lerp(sl, up)
+		elif n == "recoil_spring":
+			w = ss.call(0.10, 0.24) * (1.0 - ss.call(0.75, 0.88))
+			pos = pos.lerp(Vector3(sw["recoil_spring"][0], sw["recoil_spring"][1], 0.0), w)
+		elif p["d"].has("swap"):                                 # nakręcone na lufę (tłumik) schodzi przed zamkiem i wraca ostatnie
+			w = ss.call(0.0, 0.10) * (1.0 - ss.call(0.90, 0.99))
+			pos = a.lerp(Vector3(p["d"]["swap"][0], p["d"]["swap"][1], 0.0), w)
+		elif n == swap_old:
+			w = ss.call(0.22, 0.38)
+			pos = pos.lerp(Vector3(sw["old"][0], sw["old"][1], 0.0), w) + Vector3(60.0, -170.0, 0.0) * float(ss.call(0.64, 0.82))
+			(p["node"] as Node3D).visible = f < 0.82
+		elif n == swap_new:
+			var rest := Vector3(sw["new"][0], sw["new"][1], 14.0)
+			w = 1.0 - float(ss.call(0.66, 0.80))
+			pos = Vector3(lerpf(pos.x, rest.x, w), lerpf(pos.y, rest.y, 1.0 - float(ss.call(0.62, 0.70))), 14.0 * w)
+			pos += Vector3(40.0, 190.0, 60.0) * (1.0 - float(ss.call(0.26, 0.44)))      # z góry, nad sprężyną
+			(p["node"] as Node3D).visible = f > 0.26
+		_pose_mm[n] = [pos, pos, w, Basis.IDENTITY]
+
+## Ustawia węzły z `_pose_mm`; magazynek jedzie z płótna razem z pokazaniem widoku (`e`).
+func _place(e: float) -> void:
+	var feed := _feed != Transform3D.IDENTITY and e < 1.0
+	for n in parts:
+		var p: Dictionary = parts[n]
+		var ps: Array = _pose_mm[n]
+		var xf := Transform3D((ps[3] as Basis) * (p["basis"] as Basis), _to_m(ps[0]))
+		if feed and (n == "mag_tube" or String(p["d"].get("with", "")) == "mag_tube"):
+			xf = (_feed * xf).interpolate_with(xf, e)
+		if bool(p["d"].get("away", false)):                      # kolba odjeżdża poza kadr przed rozbiórką i wraca na końcu
+			xf.origin += Vector3(-0.45, -0.12, 0.0) * smoothstep(0.0, 1.0, minf(1.0, 3.0 * _opened()))
+		(p["node"] as Node3D).transform = xf
+		_tint(n, p)
+
+## Jak bardzo cokolwiek jest rozłożone (kolba schodzi z drogi pierwsza).
+func _opened() -> float:
+	var m := 0.0
+	for n in parts:
+		m = maxf(m, float((_pose_mm[n] as Array)[2])) if not bool(parts[n]["d"].get("away", false)) else m
+	return m
+
+## Nagar, olej i podświetlenie części `n`.
+func _tint(n: String, p: Dictionary) -> void:
+	var dirt := job.dirt(n)
+	var oil := job.oil(n) if _was == "clean" else 0.0
+	var glow := 0.0
+	if not _wk.is_empty() and String(_wk["part"]) == n:
+		glow = 0.30
+	elif _was == "look":
+		glow = 0.22 * float(_pick_w.get(n, 0.0))
+	elif n == swap_new and _was == "swap":
+		glow = 0.06 * float((_pose_mm[n] as Array)[2])
+		dirt = 0.0
+	var last: Array = _set.get(n, [-1.0, -1.0, -1.0])
+	if absf(float(last[0]) - dirt) + absf(float(last[1]) - glow) + absf(float(last[2]) - oil) < 0.004:
+		return
+	_set[n] = [dirt, glow, oil]
+	for mi: MeshInstance3D in p["meshes"]:
+		mi.set_instance_shader_parameter("amount", dirt)
+		mi.set_instance_shader_parameter("glow", glow)
+		mi.set_instance_shader_parameter("oil", oil)
+
+# ---------------------------------------------------------------- narzędzia
+
+func _tick_tools() -> void:
+	var wk := _wk
+	var now := String(wk.get("tool", ""))
+	_drop.visible = false
+	for t in tools:
+		var node: Node3D = tools[t]
+		node.visible = t == now
+		if t != now:
+			continue
+		var q := float(wk["q"])
+		var j := int(wk["j"])
+		var pose := _tool_pose(t, String(wk["part"]), q)
+		var away := Transform3D(pose.basis, pose.origin + (TOOL_OFF if t != "rod" else Vector3(330.0, 0.0, 0.0)))
+		var prev := _prev_same(t, j)
+		var from := _tool_pose(t, prev, 1.0) if prev != "" else away
+		var xf := from.interpolate_with(pose, smoothstep(0.0, 0.16, q))
+		if not _next_same(t, j):
+			xf = xf.interpolate_with(away, smoothstep(0.86, 1.0, q))
+		node.transform = _asm.transform * Transform3D(xf.basis, _to_m(xf.origin))
+		if t == "oil" and q > 0.42 and q < 0.62:
+			var fall := (q - 0.42) / 0.2
+			_drop.visible = true
+			_drop.position = _asm.transform * _to_m(xf.origin - Vector3(0.0, 9.0 * fall * fall, 0.0))
+
+func _prev_same(t: String, j: int) -> String:
+	if t == "oil":
+		return String(job.oils[j - 1]) if j > 0 else ""
+	return String(job.works[j - 1][1]) if j > 0 and String(job.works[j - 1][0]) == t else ""
+
+func _next_same(t: String, j: int) -> bool:
+	if t == "oil":
+		return j + 1 < job.oils.size()
+	return j + 1 < job.works.size() and String(job.works[j + 1][0]) == t
+
+## Poza narzędzia nad częścią `part` przy postępie czynności `q` (położenie w mm układu części). Początek narzędzia = miejsce styku.
+func _tool_pose(t: String, part: String, q: float) -> Transform3D:
+	var c: Vector3 = (_pose_mm[part] as Array)[0]
+	var s: Vector3 = parts[part]["size"]
+	var front := c.z + s.z * 0.5
+	var u := clampf((q - 0.12) / 0.76, 0.0, 1.0)
+	match t:
+		"rod":                                                   # szczotka wyciora w przewodzie: od wylotu do komory i z powrotem, z obrotem
+			var off := c - (parts[part]["mm"] as Vector3)
+			var bore: Array = data["bore"]
+			var mz := (float(bore[2]) if part.ends_with("_long") else float(bore[1])) + off.x
+			var n := 2.0 if job.dirt0 < 0.35 else 3.0
+			var x := lerpf(mz + 24.0, float(bore[0]) + off.x + 4.0, 0.5 - 0.5 * cos(TAU * n * u))
+			return Transform3D(Basis(Vector3.RIGHT, TAU * 2.0 * n * u), Vector3(x, off.y, c.z))
+		"brush":                                                 # włosie w górę i w głąb (widać je z boku), trzonek ku kamerze i w prawy dół
+			var a := TAU * u * (3.0 + roundf(3.0 * job.dirt0))
+			var at := Vector3(c.x + 0.36 * s.x * sin(a), c.y + 0.16 * s.y * sin(a * 0.5 + 1.0) - 0.1 * s.y, front - 1.0)
+			return Transform3D(Basis(Vector3.BACK, -0.42 + 0.08 * sin(a)) * Basis(Vector3.UP, -0.35) * Basis(Vector3.RIGHT, PI * 0.5 + 0.85), at)
+		"rag":                                                   # szmatka krąży po boku części (`rub` — środek i zasięg, gdy część ma puste miejsca)
+			var a := TAU * u * 2.5
+			var rub: Array = parts[part]["d"].get("rub", [0.0, 0.0, 0.26 * s.x, 0.24 * s.y])
+			var at := Vector3(c.x + float(rub[0]) + float(rub[2]) * cos(a), c.y + float(rub[1]) + float(rub[3]) * sin(a), front + 0.5)
+			return Transform3D(Basis(Vector3.BACK, 0.35 * sin(a)) * Basis(Vector3.RIGHT, PI * 0.5), at)
+		"oil":                                                   # igła oliwiarki tuż nad częścią
+			var up := 7.0 + 5.0 * (1.0 - sin(PI * clampf(q, 0.0, 1.0)))
+			return Transform3D(Basis.IDENTITY, Vector3(c.x + (q - 0.5) * 0.2 * s.x, c.y + s.y * 0.5 + up, c.z))
+	return Transform3D(Basis.IDENTITY, c)
+
+# ---------------------------------------------------------------- kadr i podpisy
+
+## Kadr na cały układ dla proporcji ekranu `aspect` (StationShot.frame); w oględzinach przybliżenie na wybraną część.
+func frame(aspect: float) -> Dictionary:
+	var w := (float(_rect[2]) - float(_rect[0])) * MM
+	var h := (float(_rect[3]) - float(_rect[1])) * MM
+	var th := tan(deg_to_rad(FOV * 0.5))
+	var d := maxf(h, w / aspect) * 0.5 / th
+	var c := _center
+	if _zoom > 0.0 and sel != "" and _pose_mm.has(sel):
+		var z := smoothstep(0.0, 1.0, _zoom)
+		var s: Vector3 = parts[sel]["size"]
+		c = c.lerp(_to * _to_m((_pose_mm[sel] as Array)[1]), z)
+		d = lerpf(d, clampf(maxf(maxf(s.y, s.x / aspect) * 1.9 * MM, 0.07) * 0.5 / th, 0.40, d), z)
+	_dist = d
+	var eye := c + Vector3(EYE.x * d, EYE.y * d, d)
+	return {"eye": _world(eye), "basis": Basis.looking_at(c - eye, Vector3.UP), "fov": FOV}
+
+func _world(p: Vector3) -> Vector3:
+	return global_transform * p if is_inside_tree() else p
+
+## Odległość ostrości tła (view3d.gd): części ostre, warsztat za nimi rozmyty.
+func focus_far() -> float:
+	return _dist + 0.14
+
+## Podpisy części: [{id, text, at (świat: środek części), tag (świat: miejsce napisu), state: "" / "now" / "done" / "sel", a, wear}].
+func labels() -> Array:
+	var out: Array = []
+	if not visible or _was == "":
+		return out
+	var wk := _wk
+	var show_k := smoothstep(0.6, 1.0, k)
+	for n in parts:
+		var p: Dictionary = parts[n]
+		var d: Dictionary = p["d"]
+		if not (p["node"] as Node3D).visible or String(d.get("label", "")) == "" or bool(d.get("away", false)):
+			continue
+		var ps: Array = _pose_mm[n]
+		var a := smoothstep(0.86, 1.0, float(ps[2]))
+		if _was == "swap":
+			if n == "slide" or n == "frame":
+				a = 0.0
+		elif _root(n) != n:
+			continue
+		a *= show_k
+		if a <= 0.01:
+			continue
+		var field := _was == "clean" and not job.full
+		var tag: Array = d["ftag"] if field and d.has("ftag") else d["tag"]
+		var at: Vector3 = ps[0]
+		var st := ""
+		if not wk.is_empty() and String(wk["part"]) == n:
+			st = "now"
+		elif _was == "clean" and job.done(n):
+			st = "done"
+		elif _was == "look" and n == sel:
+			st = "sel"
+		out.append({"id": n, "text": _label(n, field), "at": _world(_asm.transform * _to_m(at)),
+			"tag": _world(_asm.transform * _to_m((ps[0 if _was == "look" else 1] as Vector3) + Vector3(tag[0], tag[1], 0.0))), "state": st, "a": a, "wear": String(d.get("wear", ""))})
+	return out
+
+## Nazwa części: z montażu — jak na ławie (parts.gd), reszta z układu (klucz EN w ui.csv).
+func _label(n: String, field := false) -> String:
+	if _names_in != TranslationServer.get_locale():
+		_names_in = TranslationServer.get_locale()
+		_names.clear()
+	var id := n + "/" if field else n
+	if not _names.has(id):
+		_names[id] = _name_of(n, field)
+	return _names[id]
+
+func _name_of(n: String, field: bool) -> String:
+	var d: Dictionary = parts[n]["d"]
+	var id := String(d.get("opt", n if parts[n].has("extra") else ""))
+	if id != "":
+		var pt := Parts.get_part(id)
+		return tr(String(pt.get("short", pt.get("name", id)))).to_upper()
+	return tr(String(d["flabel"] if field and d.has("flabel") else d["label"]))
+
+## Nazwa rozłożonej części do tytułu oględzin.
+func label_of(n: String) -> String:
+	return _label(n) if parts.has(n) else ""
+
+func count() -> int:
+	return _have([]).size()
+
+## Obrys części `n` na ekranie [px panelu `size`] w kadrze `fr`.
+func screen_rect(n: String, fr: Dictionary, size: Vector2) -> Rect2:
+	var ps: Array = _pose_mm.get(n, [])
+	if ps.is_empty():
+		return Rect2()
+	var h: Vector3 = parts[n]["size"] * 0.5
+	var out := Rect2()
+	for i in 8:
+		var o := (ps[3] as Basis) * Vector3(h.x if i & 1 else -h.x, h.y if i & 2 else -h.y, h.z if i & 4 else -h.z)
+		var q := StationShot.project(_world(_asm.transform * _to_m((ps[0] as Vector3) + o)), fr, size.x / maxf(size.y, 1.0))
+		var s := Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
+		out = Rect2(s, Vector2.ZERO) if i == 0 else out.expand(s)
+	return out
+
+# ---------------------------------------------------------------- oględziny
+
+## Część pod kursorem `at` (px panelu): najmniejszy obrys, który go zawiera; "" — nic.
+func pick(at: Vector2, fr: Dictionary, size: Vector2) -> String:
+	var best := ""
+	var area := INF
+	for n in _have([]):
+		if bool(parts[n]["d"].get("away", false)):
+			continue
+		var r := screen_rect(n, fr, size).grow(size.y * 0.012)
+		if r.has_point(at) and r.get_area() < area:
+			area = r.get_area()
+			best = n
+	return best
+
+func select(n: String) -> void:
+	if n == sel or (n != "" and not parts.has(n)):
+		return
+	if sel != "":
+		_turns[sel] = turn
+	sel = n
+	turn = Vector2.ZERO
+	if n == "":
+		zoomed = false
+
+## Następna część w kierunku `dir` (−1 / 0 / 1; y w górę) od wybranej wg położenia w układzie.
+func step(dir: Vector2) -> void:
+	var from := Vector2(80.0, 40.0)
+	if sel != "":
+		var a: Vector3 = _spot(sel)
+		from = Vector2(a.x, a.y)
+	var best := ""
+	var score := INF
+	for n in _have([]):
+		if n == sel or bool(parts[n]["d"].get("away", false)):
+			continue
+		var s := _spot(n)
+		var d := Vector2(s.x, s.y) - from
+		var along := d.dot(dir)
+		if along <= 4.0 and sel != "":
+			continue
+		var cost := d.length() if sel == "" else along + 2.2 * absf(d.dot(Vector2(dir.y, dir.x)))
+		if cost < score:
+			score = cost
+			best = n
+	if best != "":
+		select(best)
+
+func rotate_sel(d: Vector2) -> void:
+	if sel != "":
+		turn = Vector2(wrapf(turn.x + d.x, -PI, PI), clampf(turn.y + d.y, -1.35, 1.35))

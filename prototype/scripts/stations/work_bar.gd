@@ -4,6 +4,7 @@ extends PanelContainer
 ## [ENTER] (kto zaczął myszą, nie musi sięgać do klawiatury), a montaż pomija.
 
 const CleanJob := preload("res://scripts/clean_job.gd")
+const StripJob := preload("res://scripts/strip_job.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
@@ -15,6 +16,8 @@ const MOUNT_PHASES := ["Removal", "Swap", "Fitting"]
 const MOUNT_ENDS := [0.38, 0.62, 1.0]          ## granice faz montażu (mount_job.gd OFF_END, LAND)
 const SHARPEN_PHASES := ["Grind", "Hone"]      ## LATHE_CLARITY_PLAN.md L4: ostrzenie przy tarczy — zgrubnie, potem wygładzanie
 const SHARPEN_ENDS := [0.7, 1.0]
+## Broń rozłożona na części (STRIP_VIEW_PLAN.md): te same cztery fazy z granicami pełnej albo krótkiej rozbiórki; „look” — oględziny, sam wiersz klawiszy
+const STRIP_ENDS := {"strip": StripJob.ENDS_FULL, "strip_field": StripJob.ENDS_FIELD}
 const SEG := Vector2(98.0, 4.0)         ## segment paska
 const BOTTOM := 16.0                    ## odstęp od dołu ekranu
 
@@ -24,6 +27,7 @@ var _hint: RichTextLabel
 var _last := -1.0
 var _last_hold := false
 var _kind := ""                         ## „clean” / „mount” — zestaw faz pokazany teraz
+var _extra := ""
 var _cols: Array = []                   ## kolumny faz (montaż chowa czwartą)
 
 func _init() -> void:
@@ -72,17 +76,18 @@ func _gui_input(event: InputEvent) -> void:
 		stop_pressed.emit()
 		accept_event()
 
-## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”), `kind` — „clean” albo „mount”.
-func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> void:
+## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”), `kind` — „clean”, „mount”, „sharpen”,
+## „strip”, „strip_field” albo „look” (bez faz); `extra` — dalsze wpisy taśmy klawiszy.
+func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean", extra := "") -> void:
 	visible = f >= 0.0
 	if not visible:
 		_last = -1.0
 		return
 	var mount := kind == "mount"
-	var ends: Array = MOUNT_ENDS if mount else (SHARPEN_ENDS if kind == "sharpen" else [])
-	var names: Array = MOUNT_PHASES if mount else (SHARPEN_PHASES if kind == "sharpen" else PHASES)
+	var ends: Array = MOUNT_ENDS if mount else (SHARPEN_ENDS if kind == "sharpen" else STRIP_ENDS.get(kind, []))
+	var names: Array = MOUNT_PHASES if mount else (SHARPEN_PHASES if kind == "sharpen" else ([] if kind == "look" else PHASES))
 	var ph := _phase_of(f, ends)
-	if _last < 0.0 or _phase_of(_last, ends) != ph or hold != _last_hold or kind != _kind:
+	if _last < 0.0 or _phase_of(_last, ends) != ph or hold != _last_hold or kind != _kind or extra != _extra:
 		for i in PHASES.size():
 			(_cols[i] as Control).visible = i < names.size()
 			if i >= names.size():
@@ -92,9 +97,11 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> vo
 			l.add_theme_color_override("font_color", UiTheme.ACCENT if i == ph else (UiTheme.TEXT if i < ph else UiTheme.MUTED))
 		if mount:
 			_hint.text = StationKit.tape_text(tr("any key: skip"))
+		elif kind == "look":
+			_hint.text = StationKit.tape_text(extra)
 		else:
 			var k := StationKit.KEY_OPEN + Actions.text("menu_accept", true, Actions.DEV_PAD if Actions.pad_mode else Actions.DEV_KEY).to_upper() + StationKit.KEY_CLOSE
-			_hint.text = StationKit.tape_text((tr("release %s to stop") if hold else tr("%s stop")) % k)
+			_hint.text = StationKit.tape_text((tr("release %s to stop") if hold else tr("%s stop")) % k + (" · " + extra if extra != "" else ""))
 	for i in names.size():
 		var a := 0.0 if i == 0 or ends.is_empty() else float(ends[i - 1])
 		var p := clampf((f - a) / (float(ends[i]) - a), 0.0, 1.0) if not ends.is_empty() else CleanJob.phase_progress(i, f)
@@ -102,6 +109,7 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean") -> vo
 	_last = f
 	_last_hold = hold
 	_kind = kind
+	_extra = extra
 	reset_size()
 	position = Vector2(roundf((screen.x - size.x) * 0.5), screen.y - size.y - BOTTOM)
 

@@ -39,6 +39,11 @@ const WORK_HANDS := 3.5                 ## px od stóp do środka dłoni na blac
 var station_props: Array = []           ## modele 3D, gdy są (view3d.gd, grupa „station_props”)
 var local_in_range := false             ## lokalny człowiek stoi w zasięgu (HUD, main.gd)
 
+## Lampy i ekspozycja stanowiska przy broni rozłożonej na części (`strip_k` = 1): zostaje tylko światło widoku (strip_view.gd LAMPS)
+const STRIP_OVERHEAD := 0.0
+const STRIP_LAMP := 0.0
+const STRIP_EXPOSURE := 1.0
+
 func _ready() -> void:
 	add_to_group(group)
 	add_to_group(Interact.GROUP)
@@ -78,6 +83,17 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 ## Punkt celowania ujęcia (blat stołu) w świecie 3D [m] — tu stoi lampa robocza.
 func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, shot)
+
+## Broń rozłożona w kadrze pracy (strip_view.gd, STRIP_VIEW_PLAN.md), gdy to ona prowadzi ujęcie; null — zwykłe ujęcie pracy stanowiska.
+func strip_view() -> Node3D:
+	var st = get_meta("state3d") if has_meta("state3d") else null
+	var v = st.get("strip") if st != null else null
+	return v if v != null and is_instance_valid(v) and v.framing() else null
+
+## Pokazanie rozłożonej broni 0..1: tyle gasną lampy stanowiska (części mają własne) i postacie przed kamerą.
+func strip_k() -> float:
+	var v := strip_view()
+	return smoothstep(0.0, 1.0, float(v.k)) if v != null else 0.0
 
 ## Mnożnik jasności wiszącej lampy nad stanowiskiem przy pełnym najeździe kamery (view3d.gd `_station_overhead`); 1 — bez zmian.
 func overhead_light() -> float:

@@ -1,5 +1,7 @@
 # Konserwacja na stole — praca w świecie, karta jako druk (stanowiska Kryjówki, etap 3)
 
+> Od 1.7.980 decyzje D1 (ujęcie całego stołu) i D3 (bez napisów w kadrze) nie dotyczą P-83 — `STRIP_VIEW_PLAN.md`.
+
 **Stan (2026-12-02):** plan przyjęty (PR #892); E1 wdrożone w 1.7.747 (podgląd karty nie liczy faz — w trybie pracy karty nie widać, więc choreografia została
 wyjęta z `gun_stage.gd` w całości, a podgląd pokazuje tylko brud). E2 wdrożone w 1.7.748 (stan na zakładce tylko przy niewyczyszczonych — wszystkie mieszczą się w jednym rzędzie; mieszczenie karty
 sprawdza `--workshoptest`, nie `--uifittest`). E3 wdrożone w 1.7.749 (dołączający: właściciel
