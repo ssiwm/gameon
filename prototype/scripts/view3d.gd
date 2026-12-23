@@ -6767,6 +6767,23 @@ static func _soft() -> Texture2D:
 		_soft_tex.height = 64
 	return _soft_tex
 
+static var _tongue_tex: ImageTexture
+
+## Język ognia: szeroki u dołu, wygięty i ostry u góry. Rozciągnięta plamka `_soft` dawała w pierścieniu ognia gniazda świecące elipsy.
+static func _tongue() -> Texture2D:
+	if _tongue_tex == null:
+		var img := Image.create_empty(32, 80, true, Image.FORMAT_RGBA8)
+		for y in 80:
+			var v := 1.0 - (y + 0.5) / 80.0                       # 0 u dołu
+			var half := 0.40 * sqrt(minf(v / 0.22, 1.0)) * pow(1.0 - v, 0.75) + 0.001
+			var mid := 0.5 + 0.16 * sin(v * 6.5) * v
+			for x in 32:
+				var a := clampf(1.0 - absf((x + 0.5) / 32.0 - mid) / half, 0.0, 1.0)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * (2.0 - a) * smoothstep(0.0, 0.55, v) * (1.0 - 0.35 * v)))
+		img.generate_mipmaps()
+		_tongue_tex = ImageTexture.create_from_image(img)
+	return _tongue_tex
+
 static var _halo_tex: GradientTexture2D
 
 ## Poświata żarówki lampy: gaśnie z trzecią potęgą odległości. Plamka `_soft` ma przy brzegu jeszcze ponad połowę jasności i wyraźny kant,
@@ -8071,10 +8088,13 @@ func _ring_fire(root: Node3D) -> void:
 		p.emission_ring_height = 1.2                            # ogień wspina się po skorupie, nie leży u podstawy
 		p.position.y = 0.4
 		if p.name == "Flame":
-			(p.mesh as QuadMesh).size = Vector2(0.24, 0.66)     # języki: z bliska okrągłe plamy zwykłego ognia wyglądały jak bańki
+			var q := p.mesh as QuadMesh
+			q.size = Vector2(0.42, 1.0)
+			(q.material as StandardMaterial3D).albedo_texture = _tongue()
+			p.scale_amount_min = 0.45
+			p.scale_amount_max = 1.05
 			p.amount = maxi(20, roundi(NEST_FLAMES * Settings.vfx_mult()))
-			for i in [1, 2]:                                      # addytywne języki nakładają się w pierścieniu: pełna moc dawała białą plamę
-				p.color_ramp.set_color(i, Color(p.color_ramp.get_color(i), 0.27))
+			p.color_ramp.set_color(1, Color(1.0, 0.62, 0.26, 0.36))      # addytywne języki nakładają się w pierścieniu: kremowe dawały białą plamę
 		else:
 			p.amount = maxi(4, roundi(p.amount * Settings.vfx_mult()))
 
