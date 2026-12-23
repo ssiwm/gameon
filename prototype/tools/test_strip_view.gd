@@ -223,12 +223,16 @@ func _frame(v: StripView, labels: Control, what: String) -> void:
 			labels.size = size
 			var list: Array = labels.layout()
 			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum")) else 0) if v.job.full else 4))
+			var bare := list.filter(func(l: Dictionary) -> bool: return l["from"] == l["to"]).map(func(l: Dictionary) -> String: return l["text"])
+			check("%s %dx%d %s: nazwy bez kreski %s" % [what, size.x, size.y, lang, str(bare)], bare.size() <= 3)
 			for i in list.size():
 				var a: Rect2 = list[i]["rect"]
 				check("%s %dx%d %s: podpis „%s” na ekranie" % [what, size.x, size.y, lang, list[i]["text"]], screen.encloses(a))
 				check("%s %dx%d %s: podpis „%s” nad paskiem faz" % [what, size.x, size.y, lang, list[i]["text"]], not Rect2(BAR.position * size, BAR.size * size).intersects(a))
 				for j in i:
 					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
+				for l in list:
+					check("%s %dx%d %s: kreska „%s” nie przecina „%s”" % [what, size.x, size.y, lang, list[i]["text"], l["text"]], not StripLabels.crosses(list[i], l["rect"]))
 
 func _look(v: StripView, labels: Control, what: String) -> void:
 	v.begin_look()
@@ -305,6 +309,7 @@ func _swap_tags(v: StripView, labels: Control, what: String) -> void:
 				var a: Rect2 = list[i]["rect"]
 				check("%s %dx%d %s: podpis „%s” na ekranie" % [what, size.x, size.y, lang, list[i]["text"]], Rect2(Vector2.ZERO, size).encloses(a))
 				check("%s %dx%d %s: podpis „%s” nad paskiem faz" % [what, size.x, size.y, lang, list[i]["text"]], not Rect2(BAR.position * size, BAR.size * size).intersects(a))
+				check("%s %dx%d %s: kreska „%s” obok napisów" % [what, size.x, size.y, lang, list[i]["text"]], not list.any(func(l: Dictionary) -> bool: return StripLabels.crosses(list[i], l["rect"])))
 				for j in range(i + 1, list.size()):
 					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
 

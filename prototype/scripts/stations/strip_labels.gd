@@ -57,7 +57,7 @@ func screen(p: Vector3) -> Vector2:
 	var q := StationShot.project(p, fr, size.x / maxf(size.y, 1.0))
 	return Vector2((q.x + 1.0) * 0.5 * size.x, (1.0 - q.y) * 0.5 * size.y)
 
-## Napisy do narysowania: [{id, text, rect (px, z dopiskami), at, tag, state, a, lines}] — rysuje je `_draw`, a test sprawdza, że żadne dwa
+## Napisy do narysowania: [{id, text, rect (px, z dopiskami), at, tag, state, a, lines, from, to — kreska do części}] — rysuje je `_draw`, a test sprawdza, że żadne dwa
 ## się nie nakładają i żaden nie wychodzi poza ekran.
 func layout() -> Array:
 	var out: Array = []
@@ -81,9 +81,26 @@ func layout() -> Array:
 		if tag.x < -w * 0.4 or tag.x > size.x + w * 0.4 or tag.y < 0.0 or tag.y > size.y + h:
 			continue                                              # przybliżenie w oględzinach: część poza kadrem
 		tag.x = clampf(tag.x, w * 0.5 + MARGIN * u, size.x - w * 0.5 - MARGIN * u)
-		out.append({"id": l["id"], "text": l["text"], "rect": Rect2(tag.x - w * 0.5, tag.y - px * 0.78, w, h), "at": screen(l["at"]), "tag": tag,
+		var at := screen(l["at"])
+		var rect := Rect2(tag.x - w * 0.5, tag.y - px * 0.78, w, h)
+		var to := Vector2(tag.x, tag.y + 2.0 * u + h - px if tag.y < at.y else tag.y - px * 0.86)     # od dopisków, nie przez nie
+		var from := at.lerp(to, 0.55)
+		if (to.y - from.y) * (at.y - tag.y) > 0.0:
+			from = to                                             # część na wysokości dopisków — bez kreski
+		out.append({"id": l["id"], "text": l["text"], "rect": rect, "at": at, "tag": tag, "from": from, "to": to,
 			"state": l["state"], "a": float(l["a"]), "lines": lines, "px": px, "font": f})
+	for l in out:
+		for o in out:
+			if crosses(l, o["rect"]):
+				l["from"] = l["to"]                               # wąski ekran, długie nazwy: bez kreski przez cudzy napis
 	return out
+
+## Kreska od nazwy do części przechodzi przez napis.
+static func crosses(l: Dictionary, r: Rect2) -> bool:
+	for i in 21:
+		if r.grow(-1.0).has_point((l["from"] as Vector2).lerp(l["to"], i / 20.0)):
+			return true
+	return false
 
 func _draw() -> void:
 	if view == null or not view.shown():
@@ -92,10 +109,8 @@ func _draw() -> void:
 	for l in layout():
 		var c: Color = {"now": UiTheme.ACCENT, "sel": UiTheme.ACCENT, "done": UiTheme.OK}.get(l["state"], UiTheme.TEXT)
 		c.a = float(l["a"])
-		var at: Vector2 = l["at"]
 		var tag: Vector2 = l["tag"]
-		var above := tag.y < at.y
-		draw_line(at.lerp(tag, 0.55), tag + Vector2(0.0, 2.0 * u if above else -float(l["px"]) * 0.86), Color(c, 0.42 * c.a), maxf(1.0, 0.4 * u), true)
+		draw_line(l["from"], l["to"], Color(c, 0.42 * c.a), maxf(1.0, 0.4 * u), true)
 		_text(l["font"], tag, String(l["text"]), int(l["px"]), c)
 		var y := tag.y
 		for n in l["lines"]:
