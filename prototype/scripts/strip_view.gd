@@ -3,7 +3,7 @@ extends Node3D
 ## ławy) wyjeżdża przed kamerę, rozchodzi się na wszystkie części w rzędach wzdłuż osi lufy i wraca złożona. Trzy tryby:
 ## - „clean” — czyszczenie: narzędzia pracują po kolei nad częściami, nagar schodzi (strip_job.gd; czas i wynik bez zmian);
 ## - „look” — oględziny: gracz wybiera część, obraca ją i przybliża;
-## - „swap” — wymiana lufy na ławie: rozchodzą się tylko części na drodze do gniazda, stara i nowa lufa leżą obok siebie. Pistolet zdejmuje
+## - „swap” — wymiana lufy na ławie (w laserze: stożka z soczewkami): rozchodzą się tylko części na drodze do gniazda, stara i nowa leżą obok siebie. Pistolet zdejmuje
 ##   zamek (`swap.kind` „slide”), karabin wymienia cały przód — lufę z łożem, nakładką i rurą gazową („front”), a pompka odkręca nakrętkę
 ##   magazynka i zsuwa lufę z rury („tube”), a granatnik zdejmuje chwyt przedni i wykręca lufę z pierścienia („screw”).
 ## Dane: `art/char3d/strip/gunstrip_<klucz>.glb` (bryły, tools/gun_strip.py) i `.json` (układ w mm: x wzdłuż lufy, y w górę, z ku kamerze).
@@ -47,6 +47,8 @@ const MATS := {
 	"blue": [Color(0.035, 0.085, 0.215), Color(0.16, 0.24, 0.40), 0.15, 0.34, 0.0], "textolite": [Color(0.30, 0.155, 0.06), Color(0.44, 0.28, 0.14), 0.0, 0.50, 1.0],      # puszki kondensatorów, tekstolit
 	"busbar": [Color(0.36, 0.175, 0.105), Color(0.62, 0.36, 0.24), 1.0, 0.58, 1.0],          # miedź szyn i zacisków: ściemniała, bez połysku drutu nawojowego
 	"ceramic": [Color(0.56, 0.53, 0.46), Color(0.68, 0.65, 0.58), 0.0, 0.38, 0.0],
+	"ruby": [Color(0.40, 0.012, 0.045), Color(0.62, 0.10, 0.14), 0.35, 0.10, 0.0], "quartz": [Color(0.36, 0.43, 0.46), Color(0.62, 0.68, 0.70), 0.55, 0.10, 0.0],      # pręt lasera, szkło lampy i pryzmatów
+	"gold": [Color(0.56, 0.35, 0.09), Color(0.86, 0.66, 0.34), 1.0, 0.27, 0.2],                # złocony odbłyśnik i zwierciadło
 }
 ## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
 const STEEL_SHADER := """
@@ -557,7 +559,7 @@ func begin_look() -> void:
 	_open = 0.0
 	_show_variant([])
 
-## Wymiana części `before` → `after` w gnieździe lufy; `at` — faza montażu 0..1.
+## Wymiana części `before` → `after` w gnieździe lufy (albo innym z SWAP_SLOT); `at` — faza montażu 0..1.
 func begin_swap(before: String, after: String, at := 0.0) -> void:
 	_begin("swap", data["swap_view"])
 	swap_old = _barrel(before)
@@ -568,12 +570,13 @@ func begin_swap(before: String, after: String, at := 0.0) -> void:
 	_swap_last = at if at > 0.0 else -1.0
 	_show_variant([])
 
-## Bryła lufy z montażu `id` ("" — fabryczna).
+## Bryła lufy (albo innej części z `swap.part` układu) z montażu `id` ("" — fabryczna).
 func _barrel(id: String) -> String:
+	var main := String((data["swap"] as Dictionary).get("part", "barrel"))
 	for n in parts:
-		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == "barrel":
+		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == main:
 			return n
-	return "barrel"
+	return main
 
 ## Bryły zestawu lufy `id`; fabryczny ("") to te, które zastąpił i zdjął `other`.
 func _kit_of(id: String, other: String) -> Array:
@@ -586,9 +589,9 @@ func _kit_of(id: String, other: String) -> Array:
 			out += ([d["base"]] + d.get("drops", [])).filter(func(b: String) -> bool: return parts.has(b))
 	return out
 
-## Czy ten widok pokaże zmianę części `changed` ([[gniazdo, stara, nowa], …]): sama lufa, której bryły są w pliku.
+## Czy ten widok pokaże zmianę części `changed` ([[gniazdo, stara, nowa], …]): sama lufa (gniazdo z SWAP_SLOT), której bryły są w pliku.
 static func can_swap(gun_key: String, changed: Array) -> bool:
-	return has(gun_key) and changed.size() == 1 and String(changed[0][0]) == "barrel"
+	return has(gun_key) and changed.size() == 1 and String(changed[0][0]) == String(SWAP_SLOT.get(gun_key, "barrel"))
 
 ## Koniec trybu: czyszczenie składa broń (przerwane — szybko), potem widok wraca na stół.
 func end() -> void:
@@ -773,6 +776,7 @@ func _at_muzzle(p: Dictionary, old: bool) -> Vector3:
 ## Kiedy co się rusza przy wymianie rury: [początek, koniec] fazy. `coil` — z rury najpierw zjeżdżają uzwojenia, więc na samą rurę zostaje mniej czasu.
 const SWAP_TIMES := {"": {"off": [0.0, 0.12], "on": [0.86, 0.98], "old_x": [0.18, 0.32], "old_y": [0.24, 0.36], "gone": [0.62, 0.80], "come": [0.26, 0.48], "new_y": [0.60, 0.70], "new_x": [0.66, 0.78]},
 	"coil": {"off": [0.0, 0.07], "on": [0.93, 0.995], "old_x": [0.34, 0.44], "old_y": [0.38, 0.47], "gone": [0.54, 0.63], "come": [0.36, 0.48], "new_y": [0.57, 0.64], "new_x": [0.61, 0.69]}}
+const SWAP_SLOT := {"lr7": "muzzle"}         ## broń, w której ten widok pokazuje wymianę innego gniazda niż lufa: laser ma stożek z soczewkami
 const SLIP := [0.06, 0.68, 0.028, 0.10]       ## uzwojenia: początek zdejmowania i zakładania, odstęp między kolejnymi, czas jednego
 
 ## Uzwojenie `k`-te od wylotu: 0 — na rurze, 1 — odłożone. Schodzą od wylotu, wracają od zamka.

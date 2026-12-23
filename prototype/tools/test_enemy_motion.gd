@@ -953,6 +953,13 @@ func priest_wake() -> void:
 		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 42.0, 42.0 * dt)
 		if float(e.get("_wake_t")) >= 1.0 and rush == 0.0: rush = (f + 11) * dt
 	check("kaplan wake: walking speeds up the rest of the rise (done at %.2f s)" % rush, rush > 0.0 and rush < 0.6)
+	# dłonie złożone (`clasp`): barki nie kontrują kroku jak przy opuszczonych rękach (0,4 z 5°)
+	var twist := 0.0
+	for f in 90:
+		e.position.x += 42.0 * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 42.0, 42.0 * dt)
+		twist = maxf(twist, absf(float((e.get("_last_p") as Dictionary)["chest_yaw"])))
+	check("kaplan walk: shoulders stay calm over clasped hands (%.1f°)" % twist, twist > 0.5 and twist < 2.5)
 	e.free()
 
 ## E5: Kapłan w walce śledzi cel głową (z opóźnieniem), a tiki spoczynku w walce to przechył głowy i drgnięcie dłoni, nie drzemka.

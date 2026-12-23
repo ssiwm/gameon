@@ -189,6 +189,7 @@ var _poise := 0.0             ## równowaga (`poise` w enemy_defs, Wołek): kule
 var _poise_lock := 0.0        ## s spokoju po zachwianiu — seria nie trzyma ciężkiego wroga w ciągłym zachwianiu (serwer)
 var _ai: int = Ai.SLEEP       ## bieżący stan AI (patrz `Ai`)
 var _ai_t := 0.0              ## s w bieżącym stanie AI (serwer)
+var sent_ai := -1             ## stan z chwili ostatniej wysyłki `_send_state` (testy kolejności: paczka po zmianie stanu)
 var _alert := 0.0             ## s reakcji „zauważył cię" (stan Ai.ALERT): wróg stoi i patrzy na źródło, zanim ruszy (serwer)
 var _sweep_dir := 1.0         ## kierunek przeszukiwania okolicy śladu (Ślepiec)
 var _alert_cd := 0.0          ## s do następnej reakcji — ten sam wróg nie staje za każdym razem, gdy cel mignie na granicy wzroku
@@ -1934,6 +1935,7 @@ func _local_player_pos() -> Vector2:
 	return Vector2(INF, INF)
 
 func _send_state(delta: float) -> void:
+	sent_ai = _ai
 	# Najpierw zegar: sieć sprawdzamy 20 razy na sekundę, nie co tik. Gra solo też hostuje ENet, a bez klientów
 	# `view_info` i RPC to czysty koszt (GAMEPLAY_IMPROVEMENTS_PLAN.md U2). Po dołączeniu klienta paczki ruszają w ciągu 50 ms.
 	_net_timer -= delta
