@@ -78,6 +78,7 @@ func _run() -> void:
 	if _part("windup"):
 		_to_windup()
 		_melee()
+		_start()
 	if _part("step"):
 		_charge()
 		_lane()
@@ -330,6 +331,20 @@ func _melee() -> void:
 		e.free()
 	_ok(slip <= 0.5 and aloft == 0, "walka w miejscu: stojąca stopa się nie rusza (%.2f px w klatce, ≤ 0,5) i któraś zawsze stoi (%d klatek w powietrzu)" % [slip, aloft])
 	_ok(head <= -5.8, "walka w miejscu: czaszka %.1f px przed osią gracza, także w ciosie (≥ 5,8)" % -head)
+
+## Ruszanie z postoju z dziesięciu faz kroku: stopa, która została z tyłu, nie ściąga za sobą bioder. Trzymana bez limitu, póki druga robi krok,
+## sadzała go na chwilę o 17–25 cm.
+func _start() -> void:
+	var sink := 0.0
+	for k in 10:
+		var e := _make(31)
+		_go(e, 0.3, "idle")
+		e.set("_phase", TAU * k / 10.0)
+		for i in 45:
+			_step(e, "walk", minf(60.0, 60.0 * (i + 1) / 7.0))
+			sink = maxf(sink, float(e.get("_hip_lower")))
+		e.free()
+	_ok(sink <= 0.12, "ruszanie z postoju: biodra siadają najwyżej o %.2f m (≤ 0,12)" % sink)
 
 ## Uderzenie w ścianę w trakcie zmiany pasa głębi (`lanes`): skręt pasa to nie zwrot ciała, więc stopy trzymają się ziemi i w szarży, i w odskoku.
 ## Do rundy 3 krytyka każdy skręt ponad 3° zrywał kotwice: w odbiciu obie stopy jechały z ciałem o 5 px.
