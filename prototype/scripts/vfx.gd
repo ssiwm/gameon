@@ -194,11 +194,12 @@ static func _track(b: Node) -> void:
 	tw.tween_property(b, "modulate:a", 0.0, 1.0)
 	tw.tween_callback(b.queue_free)
 
-## Szczątki wroga: kilka kawałków rozrzuconych od trafienia + krew na podłożu.
-static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := Vector2.ZERO) -> void:
+## Szczątki wroga: kilka kawałków rozrzuconych od trafienia + krew na podłożu. `body = false`: samo mięso, bez kości i bez bryzgu krwi
+## (gniazdo Żyły nie ma szkieletu, a bryzg daje sobie samo, nest.gd).
+static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := Vector2.ZERO, body := true) -> void:
 	count = gib_budget(maxi(1, int(round(float(count) * Settings.vfx_mult()))))
 	if Sprites.newitem:
-		_gibs_hd(parent, pos, color, count, push)
+		_gibs_hd(parent, pos, color, count, push, body)
 		return
 	for i in count:
 		var v := Vector2(randf_range(-90.0, 90.0), randf_range(-220.0, -80.0)) + push * 0.6
@@ -206,7 +207,8 @@ static func gibs(parent: Node, pos: Vector2, color: Color, count: int, push := V
 		var c := color.darkened(randf_range(0.0, 0.35))
 		debris(parent, pos + Vector2(randf_range(-4, 4), randf_range(-8, 0)), v, s, c, 0.15, 10.0,
 			func(b: RigidBody2D) -> void: splat(b.get_parent(), b.global_position, 2.5))
-	blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
+	if body:
+		blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
 	splat(parent, pos, 6.0)
 
 ## Ile z `want` kawałków ciała zmieści się w budżecie tej klatki (GIBS_FRAME); po jego wyczerpaniu GIBS_CROWD (nie więcej niż `want`).
@@ -221,11 +223,11 @@ static func gib_budget(want: int) -> int:
 
 ## Grafika HD szczątków: kawałki mięsa (nieregularne, z połyskiem), kości (z zgrubieniami na końcach) i wnętrzności (falujące, wilgotne).
 ## Kolor mięsa wynika z koloru stwora; kości są zawsze kościane, flaki różowo-czerwone (zmieszane z kolorem stwora).
-static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push: Vector2) -> void:
+static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push: Vector2, body := true) -> void:
 	for i in count:
 		var v := Vector2(randf_range(-90.0, 90.0), randf_range(-220.0, -80.0)) + push * 0.6
 		var roll := randf()
-		var kind := 0 if roll < 0.5 else (1 if roll < 0.78 else 2)
+		var kind := 0 if roll < 0.5 else (1 if roll < 0.78 and body else 2)
 		var sz := randf_range(3.0, 5.5)
 		var vis := _gib_visual(kind, sz, color)
 		var cs := Vector2(sz, sz * 0.8) if kind == 0 else (Vector2(sz * 1.5, 1.6) if kind == 1 else Vector2(sz * 1.2, 1.8))
@@ -233,7 +235,8 @@ static func _gibs_hd(parent: Node, pos: Vector2, color: Color, count: int, push:
 			func(b: RigidBody2D) -> void: splat(b.get_parent(), b.global_position, 2.5), vis)
 		if gb != null and view3d != null and is_instance_valid(view3d):
 			view3d.call("mirror_gib", gb, kind, sz)           # model szczątka (mięso / kość / wnętrzności) zamiast ogólnej bryłki
-	blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
+	if body:
+		blood(parent, pos + Vector2(0, -6), Vector2.UP, 14)
 	splat(parent, pos, 6.0)
 
 static func _gib_visual(kind: int, sz: float, color: Color) -> Node2D:
@@ -517,16 +520,17 @@ static func quake(pos: Vector2, radius: float, strength := 1.0) -> void:
 		view3d.call("kick_lamps", pos, radius, strength)
 
 ## Płomienie na ciele (wróg, beczka) przez `seconds`: cząstki + migoczące światło (bez dublowania przy ponownym podpaleniu).
-static func burning(host: Node2D, seconds: float) -> void:
+## Zwraca to światło (gniazdo stawia je przed swoją skorupą).
+static func burning(host: Node2D, seconds: float) -> Lights.GameLight:
 	if host == null or not host.is_inside_tree():
-		return
+		return null
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_burning", host, seconds)      # płomienie na ciele to cząsteczki 3D
 	var existing_tm := host.get_node_or_null("_BurnTimer") as Timer
 	var existing_lt := host.get_node_or_null("_BurnLight")
 	if existing_tm != null and is_instance_valid(existing_tm) and not existing_tm.is_queued_for_deletion() and existing_lt != null and is_instance_valid(existing_lt) and not existing_lt.is_queued_for_deletion():
 		existing_tm.start(maxf(existing_tm.time_left, seconds))
-		return
+		return existing_lt as Lights.GameLight
 	var lt := Lights.make_light(Lights.radial(), 2.4, Color(1.0, 0.55, 0.22), 0.45, false)
 	lt.name = "_BurnLight"
 	lt.position = Vector2(0, -8)
@@ -538,12 +542,22 @@ static func burning(host: Node2D, seconds: float) -> void:
 	tm.wait_time = seconds
 	host.add_child(tm)
 	var flick := Timer.new()
+	flick.name = "_BurnFlick"
 	flick.wait_time = 0.08
 	host.add_child(flick)
 	flick.timeout.connect(_flicker.bind(lt))
 	flick.start()
 	tm.timeout.connect(_end_burning.bind(lt, flick, tm))
 	tm.start()
+	return lt
+
+## Gasi od razu ogień z `burning` (gniazdo po pęknięciu i po resecie misji): inaczej światło i płomienie dopalały się na nowym celu.
+static func extinguish(host: Node2D) -> void:
+	if host == null:
+		return
+	_end_burning(host.get_node_or_null("_BurnLight"), host.get_node_or_null("_BurnFlick"), host.get_node_or_null("_BurnTimer"))
+	if view3d != null and is_instance_valid(view3d):
+		view3d.call("mirror_extinguish", host)
 
 ## `lt` bez typu: po zwolnieniu światła (koniec płomienia / śmierć wroga) typowany argument zwolnionego obiektu daje błąd
 ## „Cannot convert argument 1 from Object to Object" przy każdym tiku timera.
@@ -551,13 +565,15 @@ static func _flicker(lt) -> void:
 	if is_instance_valid(lt):
 		lt.energy = randf_range(0.32, 0.54)
 
+## Węzły odpinamy od razu: ponowne podpalenie w tej samej klatce dostawało przez kolizję inne nazwy i dublowało światło.
 static func _end_burning(lt, flick, tm = null) -> void:
-	if is_instance_valid(flick):
-		flick.queue_free()
-	if is_instance_valid(tm):
-		tm.queue_free()
 	if is_instance_valid(lt):
-		lt.queue_free()
+		lt.enabled = false                                    # widok liczy pozycję światła jeszcze w tej klatce, już bez rodzica
+	for c in [flick, tm, lt]:
+		if is_instance_valid(c):
+			if c.get_parent() != null:
+				c.get_parent().remove_child(c)
+			c.queue_free()
 
 class Streak extends Node2D:
 	var a := Vector2.ZERO

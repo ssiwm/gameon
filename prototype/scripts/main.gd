@@ -1503,6 +1503,7 @@ func _vein_net_strikes(boss: Node, out: Dictionary) -> void:
 			if ahead > 0.0:
 				out["pred"].append(ahead)
 			ahead = -1.0
+			left = INF                                # po ciosie rusza nowe odliczanie, także gdy ten sam atak zaczął się w tej samej klatce
 		if int(vi["atk"]) != a or float(vi["windup_dur"]) != dur:
 			a = int(vi["atk"])
 			dur = float(vi["windup_dur"])

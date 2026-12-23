@@ -763,6 +763,46 @@
   "music/mus_wipe",
   0
  ],
+ "nest_burst_1": [
+  "sfx/enemies/nest_burst_1",
+  0
+ ],
+ "nest_burst_2": [
+  "sfx/enemies/nest_burst_2",
+  0
+ ],
+ "nest_hit_1": [
+  "sfx/enemies/nest_hit_1",
+  0
+ ],
+ "nest_hit_2": [
+  "sfx/enemies/nest_hit_2",
+  0
+ ],
+ "nest_hit_3": [
+  "sfx/enemies/nest_hit_3",
+  0
+ ],
+ "nest_pulse_1": [
+  "sfx/enemies/nest_pulse_1",
+  0
+ ],
+ "nest_pulse_2": [
+  "sfx/enemies/nest_pulse_2",
+  0
+ ],
+ "nest_pulse_3": [
+  "sfx/enemies/nest_pulse_3",
+  0
+ ],
+ "nest_swell_1": [
+  "sfx/enemies/nest_swell_1",
+  0
+ ],
+ "nest_swell_2": [
+  "sfx/enemies/nest_swell_2",
+  0
+ ],
  "oc_load": [
   "sfx/ui/oc_load",
   0
