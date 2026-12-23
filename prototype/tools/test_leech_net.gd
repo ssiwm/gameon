@@ -232,7 +232,14 @@ func _host() -> void:
 	await _wait(4.0)
 
 func _client() -> void:
+	var tries := [0, Time.get_ticks_msec()]
 	_check(await _until(func() -> bool:
+		var link := root.multiplayer.multiplayer_peer
+		if (link == null or link is OfflineMultiplayerPeer) and Time.get_ticks_msec() - int(tries[1]) > 1000:      # host długo się wczytywał i próba wygasła
+			tries[0] += 1
+			tries[1] = Time.get_ticks_msec()
+			print("[LEECH-NET] %s ponawia połączenie (%d)" % [_role, tries[0]])
+			current_scene.join_game("127.0.0.1")
 		_b = get_first_node_in_group("boss")
 		return _b != null and _b._have_srv and _players.has_node(str(root.multiplayer.get_unique_id())), 120.0), "w grze, stan bossa odebrany")
 	if _b == null:
