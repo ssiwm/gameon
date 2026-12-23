@@ -4,7 +4,8 @@ extends Node3D
 ## - „clean” — czyszczenie: narzędzia pracują po kolei nad częściami, nagar schodzi (strip_job.gd; czas i wynik bez zmian);
 ## - „look” — oględziny: gracz wybiera część, obraca ją i przybliża;
 ## - „swap” — wymiana lufy na ławie: rozchodzą się tylko części na drodze do gniazda, stara i nowa lufa leżą obok siebie. Pistolet zdejmuje
-##   zamek (`swap.kind` „slide”), karabin wymienia cały przód — lufę z łożem, nakładką i rurą gazową („front”).
+##   zamek (`swap.kind` „slide”), karabin wymienia cały przód — lufę z łożem, nakładką i rurą gazową („front”), a pompka odkręca nakrętkę
+##   magazynka i zsuwa lufę z rury („tube”).
 ## Dane: `art/char3d/strip/gunstrip_<klucz>.glb` (bryły, tools/gun_strip.py) i `.json` (układ w mm: x wzdłuż lufy, y w górę, z ku kamerze).
 ## Długa broń stoi w kadrze pomniejszona (`_sc`), więc oko, lampy i ostrość są te same co przy pistolecie.
 ## Broń bez tych plików pokazuje stół jak dotąd (clean_table.gd). Koledzy widzą zwykłe czyszczenie na płótnie — ten widok jest tylko lokalny.
@@ -130,7 +131,9 @@ const CARDS := [[Vector3(-0.5, 0.75, 0.9), Vector2(0.9, 0.5), 0.5, Color(1.0, 0.
 const SWAP_SOUNDS := {"slide": [[0.03, "mech_bolt_back", 2, -9.0], [0.21, "pin_punch", 3, -5.0], [0.27, "pin_punch", 3, -4.0], [0.40, "strip_click", 8, -8.0],
 	[0.74, "pin_punch", 3, -5.0], [0.79, "pin_punch", 3, -4.0], [0.95, "mech_bolt_fwd", 3, -8.0]],
 	"front": [[0.01, "thread_turn", 2, -5.0], [0.10, "lever_clamp", 2, -7.0], [0.16, "pin_punch", 3, -5.0], [0.22, "pin_punch", 3, -4.0], [0.42, "strip_click", 8, -8.0],
-	[0.75, "pin_punch", 3, -5.0], [0.80, "pin_punch", 3, -4.0], [0.86, "lever_clamp", 2, -6.0], [0.90, "thread_turn", 2, -5.0]]}
+	[0.75, "pin_punch", 3, -5.0], [0.80, "pin_punch", 3, -4.0], [0.86, "lever_clamp", 2, -6.0], [0.90, "thread_turn", 2, -5.0]],
+	"tube": [[0.01, "thread_turn", 2, -5.0], [0.06, "thread_turn", 2, -6.0], [0.20, "strip_click", 8, -5.0], [0.44, "strip_click", 8, -9.0],
+	[0.77, "strip_click", 8, -4.0], [0.88, "thread_turn", 2, -5.0], [0.94, "thread_turn", 2, -5.0]]}
 
 static var _data := {}                        ## klucz → układ z JSON ({} — broń bez widoku)
 static var _mats := {}
@@ -696,7 +699,7 @@ func _pose_swap() -> void:
 	var ss := func(a: float, b: float) -> float: return smoothstep(a, b, f)
 	if job.reduced:
 		ss = func(a: float, b: float) -> float: return 1.0 if f >= (a + b) * 0.5 else 0.0
-	if String(sw.get("kind", "slide")) == "front":
+	if String(sw.get("kind", "slide")) != "slide":
 		_pose_front(f, sw, ss)
 		return
 	var apart: float = ss.call(0.0, 0.14) * (1.0 - ss.call(0.86, 0.99))
@@ -739,12 +742,14 @@ func _at_muzzle(p: Dictionary, old: bool) -> Vector3:
 
 ## Wymiana całego przodu karabinu: urządzenie wylotowe schodzi na bok, stary zestaw rozluźnia się (rura gazowa z nakładką w górę, łoże w dół),
 ## lufa wychodzi z komory do przodu i zestaw kładzie się pod osią; nowy wjeżdża z prawej, siada w komorze i składa się w odwrotnej kolejności.
+## W pompce pod lufą stoi rura magazynka: najpierw schodzi nakrętka (`swap` części), a stara lufa odjeżdża nad nową, w górę (`gone`).
 func _pose_front(f: float, sw: Dictionary, ss: Callable) -> void:
 	var fr := Vector3(sw["frame"][0], sw["frame"][1], 0.0) * float(ss.call(0.0, 0.12)) * (1.0 - float(ss.call(0.88, 0.99)))
 	var out: Dictionary = sw["out"]
 	var side: float = ss.call(0.0, 0.12) * (1.0 - ss.call(0.86, 0.98))
 	var o_loose: float = ss.call(0.06, 0.20)
 	var n_loose: float = 1.0 - ss.call(0.72, 0.86)
+	var gone := float(sw.get("gone", -300.0))                    # którędy stary zestaw schodzi z kadru
 	for n in parts:
 		var p: Dictionary = parts[n]
 		var pos: Vector3 = (p["mm"] as Vector3) + fr
@@ -754,10 +759,13 @@ func _pose_front(f: float, sw: Dictionary, ss: Callable) -> void:
 		if p["muzzle"]:
 			w = side
 			pos = (_at_muzzle(p, f < 0.5) + fr).lerp(Vector3(sw["brake"][0], sw["brake"][1], 0.0), w)
+		elif p["d"].has("swap"):
+			w = side
+			pos = pos.lerp(Vector3(p["d"]["swap"][0], p["d"]["swap"][1], 0.0), w)
 		elif _olds.has(n):
 			w = ss.call(0.24, 0.36)
 			pos += Vector3(loose[0], loose[1], 0.0) * o_loose
-			pos += Vector3(float(sw["old"][0]) * float(ss.call(0.18, 0.32)), float(sw["old"][1]) * w - 300.0 * float(ss.call(0.62, 0.80)), 0.0)
+			pos += Vector3(float(sw["old"][0]) * float(ss.call(0.18, 0.32)), float(sw["old"][1]) * w + gone * float(ss.call(0.62, 0.80)), 0.0)
 			node.visible = f < 0.80
 		elif _news.has(n):
 			var y: float = 1.0 - ss.call(0.60, 0.70)

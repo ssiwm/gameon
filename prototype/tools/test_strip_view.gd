@@ -5,14 +5,14 @@ extends SceneTree
 ## - złożona broń na początku i na końcu (każda część na swoim miejscu), pełne rozłożenie w fazie czyszczenia;
 ## - kadr: części i podpisy na ekranie, podpisy bez nakładania się na siebie i na pasek faz — EN / PL, 16:10 … 21:9, obie rozbiórki, oględziny;
 ## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
-## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12]   (jedna broń — do puszczania równolegle)
+## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8]   (jedna broń — do puszczania równolegle)
 const StripView := preload("res://scripts/strip_view.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
-const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
-const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000} ## trójkątów na ekranie w jednym zestawie części
+const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
+const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000} ## trójkątów na ekranie w jednym zestawie części
 ## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
 const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
 const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
@@ -20,12 +20,17 @@ const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki
 const KITS := {"p64": [[], ["p64_match"], ["p64_long"], ["p64_ext", "p64_supp", "p64_match"], ["p64_ext", "p64_supp", "p64_long", "p64_stock"]],
 	"m83": [[], ["m83_short"], ["m83_rpkbar"], ["m83_rpk40", "m83_pbs1", "m83_akms"], ["m83_drum75", "m83_hider", "m83_rpkbar"], ["m83_short", "m83_pbs1", "m83_drum75", "m83_akms"],
 		["m83_rpkbar", "m83_pbs1"]],
-	"spread12": [[], ["sp12_sawn"], ["sp12_choke"], ["sp12_drum30", "sp12_ported"], ["sp12_box8", "sp12_sawn", "sp12_ported"], ["sp12_choke", "sp12_drum30", "sp12_ported"]]}
+	"spread12": [[], ["sp12_sawn"], ["sp12_choke"], ["sp12_drum30", "sp12_ported"], ["sp12_box8", "sp12_sawn", "sp12_ported"], ["sp12_choke", "sp12_drum30", "sp12_ported"]],
+	"srut8": [[], ["s8_long"], ["s8_tube", "s8_carrier"], ["s8_pump", "s8_tube"], ["s8_slam", "s8_carrier", "s8_long"], ["s8_long", "s8_pump", "s8_tube", "s8_carrier"]]}
 const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]],
-	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]]}
+	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]], "srut8": [["", "s8_long"], ["s8_long", ""]]}
 ## Wymiana lufy z innymi częściami w broni: urządzenie wylotowe musi stanąć na nowym wylocie
-const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]]}
-const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42}      ## podpisów w pełnej rozbiórce
+const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]], "srut8": [[], ["s8_tube", "s8_carrier", "s8_slam"]]}
+const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43}      ## podpisów w pełnej rozbiórce
+## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
+const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
+const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"]}
+const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"]}
 
 var StripLabels: GDScript                     ## wczytany po starcie — używa autoloadu Audio
 var total := 0
@@ -46,7 +51,7 @@ func run() -> void:
 	for f in DirAccess.get_files_at("res://art/char3d/strip"):
 		if f.ends_with(".json"):
 			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
-	check("jest układ P-83, M-83 i SPREAD-12", keys.has("p64") and keys.has("m83") and keys.has("spread12"))
+	check("jest układ P-83, M-83, SPREAD-12 i PELLET-8", ["p64", "m83", "spread12", "srut8"].all(func(k: String) -> bool: return keys.has(k)))
 	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
 	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
 	for a in OS.get_cmdline_user_args():
@@ -175,7 +180,7 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 	check(what + ": czynności %d + %d" % [v.job.works.size(), v.job.oils.size()], worked.size() == v.job.works.size() + v.job.oils.size())
 	check(what + ": zamek czystszy (%.2f → %.2f)" % [dirty, v.job.dirt(main)], v.job.dirt(main) < dirty * 0.2)
 	check(what + ": sprawdzenie zamka — skok %.0f mm" % pulled, absf(pulled - float(v.data["action"]["travel"])) < 1.0)
-	for k in ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]:
+	for k in SOUNDS_OWN.get(v.key, SOUNDS):
 		check(what + ": dźwięk " + k, heard.has(k))
 	v.end()
 	check(what + ": po końcu czysta", absf(v.job.dirt0 - 0.05) < 0.001)
@@ -355,7 +360,7 @@ func _swap(key: String, before: String, after: String) -> void:
 				var b: Dictionary = v.parts[v.swap_new]
 				var gap := float(v.parts[n]["mm"].x) - float(v.parts[n]["size"].x) * 0.5 - (float(b["mm"].x) + float(b["size"].x) * 0.5)
 				check("%s: %s na nowym wylocie (%.1f mm)" % [what, n, gap], gap < 1.0 and gap > -30.0)
-		check(what + ": dźwięki wymiany", heard.has("pin_punch") and heard.has("mech_bolt_fwd" if key == "p64" else "thread_turn"))
+		check(what + ": dźwięki wymiany", SWAP_SOUNDS.get(key, ["pin_punch", "thread_turn"]).all(func(k: String) -> bool: return heard.has(k)))
 		v.end()
 		_open(v)
 		check(what + ": widok zamknięty", not v.shown())
