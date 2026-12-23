@@ -7,6 +7,7 @@ extends SceneTree
 ##    a zakrwawienie fazy nie znika przy błysku trafienia, w zapowiedzi ani po śmierci;
 ##  - w chwycie od pierwszej klatki zwrócona do ofiary, także gdy ta stała po drugiej stronie; pluje w stronę znacznika;
 ##  - cień pod wodą zwrócony tam, dokąd płynie, także przy 30 i 144 FPS; w ciemności cień zapowiedzi narasta płynnie;
+##  - rana w miejscu trafienia, trzy rozdarcia w fazie 2; krew nad basenem nie świeci (etap 4);
 ##  - kula w ciemną wodę to plusk (`Arsenal.Mat.WATER`), nie drewno; kwas wylatuje z paszczy po SPIT_RELEASE także bez okna;
 ##  - dołączający: martwej Pijawki nie widać i nie da się trafić, trwającą falę widać od razu; zwrot podaje serwer; cofnięcie po uwolnieniu
 ##    płynne u klienta także, gdy stan przychodzi późno albo przed zdarzeniem;
@@ -91,11 +92,14 @@ func _run() -> void:
 	_test_shader()
 	await _test_modes(mode)
 	await _test_dive(mode)
+	await _test_runoff(mode)
+	await _test_first_packet(mode)
 	await _test_hits(mode)
 	await _test_grab_side(mode)
 	await _test_colour(mode)
 	await _test_shadow(mode)
 	await _test_water(mode)
+	await _test_wounds(mode)
 	await _test_spit(mode)
 	_test_join()
 	await _test_reset(mode)
@@ -110,7 +114,7 @@ func _end() -> void:
 func _test_shader() -> void:
 	var code: String = ((_model().get("_mats") as Array)[0] as ShaderMaterial).shader.code
 	_ok(is_zero_approx(float(((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("eye_glow"))), "żółta skóra nie świeci (eye_glow 0)")
-	_ok(code.contains(String(_model().get("LEECH_FLARE_EDGE"))), "obwódka furii wąska: węższy wykładnik naprawdę trafił do shadera")
+	_ok(code.contains(String(_model().get("LEECH_FLARE_EDGE"))), "obwódka furii liczona od osi ciała naprawdę trafiła do shadera")
 
 func _test_modes(mode: Dictionary) -> void:
 	for nm in ["WIND", "UP", "GRAB"]:
@@ -144,6 +148,96 @@ func _test_dive(mode: Dictionary) -> void:
 	await _frames(3)
 	_ok(not _shown(), "spóźnione zdarzenie „dive” nie wyciąga modelu z powrotem")
 	_hold(int(mode["SUB"]))
+
+## Woda i rany po prawdziwym zanurzeniu: pod taflą widok nie pozuje modelu, więc skóra dowiaduje się o nim tylko z kontraktu.
+func _test_runoff(mode: Dictionary) -> void:
+	var skin: Object = _model().get("_pins")
+	_hold(int(mode["UP"]))
+	await _frames(340)
+	var mat := (_model().get("_mats") as Array)[0] as ShaderMaterial
+	var dry := float(mat.get_shader_parameter("runoff"))
+	_hold(int(mode["SUB"]))
+	_b.set("_anim", "")
+	await _frames(5)
+	_b.set("phase", 2)
+	await _frames(5)
+	_hold(int(mode["UP"]))
+	await _frames(4)
+	var wet := float(mat.get_shader_parameter("runoff"))
+	var bled := (skin.get("_opened") as Array).size()
+	var open := (skin.get("_fixed") as Array).all(func(w: Dictionary) -> bool: return float(w["open"]) >= 1.0)
+	var torn := (skin.get("_fixed") as Array).size()
+	await _frames(60)
+	var later := float(mat.get_shader_parameter("runoff"))
+	var drip := ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[1].get_node("Drip") as CPUParticles3D
+	var drops := drip.emitting
+	var off := _drip_off(drip)
+	await _frames(280)
+	_ok(drops and not drip.emitting, "z wynurzonej kapie woda, aż przeschnie")
+	_hold(int(mode["SUB"]))
+	_b.set("_anim", "")
+	await _frames(5)
+	_b.set("mode", int(mode["UP"]))
+	_b.call("_begin_grab", _p)
+	for i in 40:
+		_b.set("_t_mode", 3.0)
+		await _frames(1)
+		off = maxf(off, _drip_off(drip) if drip.emitting else INF)
+	_ok(off < 1.0, "krople biorą się ze skóry, także w chwycie, a nie z powietrza nad karkiem (najdalej %.2f promienia od osi ciała)" % off)
+	_b.call("_release", true)
+	await _frames(3)
+	_ok(dry == 0.0 and wet > 0.9 and later < wet - 0.1 and later > 0.5, "po wynurzeniu ocieka wodą (sucha %.2f, świeża %.2f, po sekundzie %.2f)" % [dry, wet, later])
+	_ok(torn > 0 and open and bled == 0, "faza zmieniona pod wodą: po wynurzeniu rany są gotowe, bez wytrysku (%d ran, %d świeżych)" % [torn, bled])
+	_b.set("phase", 1)
+	await _frames(3)
+	_hold(int(mode["SUB"]))
+
+## Jak daleko od osi ciała rodzą się krople: 0 — na osi, 1 — na samym obrysie (w płaszczyźnie gry).
+func _drip_off(drip: CPUParticles3D) -> float:
+	var line: PackedVector3Array = _model().call("body_axis")
+	var radii: PackedFloat32Array = (load("res://scripts/leech_motion.gd") as Script).get("BODY_R")
+	var worst := 0.0
+	for p: Vector3 in drip.emission_points:
+		var at := drip.global_position + p
+		var best := INF
+		for i in line.size():
+			best = minf(best, Vector2(at.x - line[i].x, at.y - line[i].y).length() / radii[i])
+		worst = maxf(worst, best)
+	return worst if not drip.emission_points.is_empty() else INF
+
+## Dołączający przy wynurzonej w fazie 3, a potem trafienia u klienta: rana i reakcja tylko od licznika trafień z serwera, bo spadek HP
+## znaczy też kulę w cień pod wodą.
+func _test_first_packet(mode: Dictionary) -> void:
+	var skin: Object = _model().get("_pins")
+	var awake := int((_b.get("State") as Dictionary)["AWAKE"])
+	var send := func(m: int, hp: float, hits: int, at := Vector2(4.0, -24.0)) -> void:
+		_b.call("_sync", awake, hp, 1300.0, m, false, 3, _b.global_position.x, 0, 0.0, 0.0, -1.0, Vector2.INF, -1.0, 0, 0.0, -1, 0, at, hits)
+	_b.call("reset_enemy")
+	_b.set("_have_srv", false)
+	_b.set("_hits", 0)
+	await _frames(5)
+	_hold(int(mode["UP"]))
+	var seq := int(_b.view_info()["hit_seq"])
+	send.call(int(mode["UP"]), 300.0, 7)
+	await _frames(4)
+	var fixed: Array = skin.get("_fixed")
+	var ready := fixed.all(func(w: Dictionary) -> bool: return float(w["open"]) >= 1.0)
+	_ok(fixed.size() == 14 and ready and (skin.get("_opened") as Array).is_empty() and (skin.get("_list") as Array).is_empty() and int(_b.view_info()["hit_seq"]) == seq,
+		"dołączenie przy wynurzonej w fazie 3: gotowe rany bez wytrysku i bez trafienia (%d rozdarć, od pocisków %d)" % [fixed.size(), (skin.get("_list") as Array).size()])
+	send.call(int(mode["SUB"]), 290.0, 7)
+	_b.set("_anim", "")
+	await _frames(4)
+	send.call(int(mode["UP"]), 280.0, 7, Vector2(0.0, 70.0))
+	await _frames(4)
+	var shy := int(_b.view_info()["hit_seq"]) == seq and (skin.get("_list") as Array).is_empty()
+	send.call(int(mode["UP"]), 270.0, 8)
+	await _frames(4)
+	_ok(shy and int(_b.view_info()["hit_seq"]) == seq + 1 and (_b.view_info()["hit_at"] as Vector2) == Vector2(4.0, -24.0),
+		"klient: kula w cień pod wodą nie rani wynurzonej, trafienie w ciało daje jedną reakcję (%s, %d)" % [shy, int(_b.view_info()["hit_seq"]) - seq])
+	_b.call("reset_enemy")
+	_b.call("awaken")
+	_hold(int(mode["SUB"]))
+	await _frames(3)
 
 ## Chwyt przypina ofiarę po tej stronie, po której stała (raport Pijawka-AAA, decyzja 3a). Gracz, który w chwili ugryzienia przeskoczył na drugą
 ## stronę, odwraca bossa od razu, choć ugryzienie jeszcze trwa (blokuje zwykły zwrot).
@@ -326,6 +420,69 @@ func _test_water(mode: Dictionary) -> void:
 	var lit := int((_b.call("take_hit", info) as Dictionary)["mat"])
 	_ok(dark == int(mats["WATER"]) and lit == int(mats["FLESH"]), "kula w ciemną wodę: plusk (materiał %d), w oświetlony cień: ciało (%d)" % [dark, lit])
 	await _frames(1)
+
+## Etap 4: rana w miejscu trafienia, rozdarcia od fazy z walki, krew w świetle sceny zamiast świecących kulek (tylko przy basenie Pijawki).
+func _test_wounds(mode: Dictionary) -> void:
+	const PX := 1.8 / 22.0
+	_hold(int(mode["UP"]))
+	await _frames(40)
+	var pins: Object = _model().get("_pins")
+	(pins.get("_list") as Array).clear()
+	_b.set("_hit_at", Vector2(0.0, 70.0))          # punkt z poprzedniego testu leżał tuż obok i ukrywał błąd
+	var at := _b.global_position + Vector2(0.0, -26.0)
+	_b.call("take_hit", {"amount": 1.0, "pos": at, "dir": Vector2.RIGHT, "w": 0})
+	await _frames(2)
+	var list: Array = pins.get("_list")
+	var off := INF
+	if list.size() == 1:
+		var p: Vector3 = pins.call("_where", _model().get("_sk"), list[0])
+		off = Vector2(p.x, p.y).distance_to(Vector2(at.x, -at.y) * PX)
+	_ok(off < 0.35, "rana w miejscu trafienia (%.2f m od kuli, ran %d)" % [off, list.size()])
+	var hp := float(_b.get("hp"))
+	var water: Object = ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[2]
+	var gore := water.get("_gore") as PackedVector4Array
+	gore.fill(Vector4.ZERO)
+	water.set("_gore", gore)
+	var before := int(_v.get("stat_burst_seq"))
+	_b.set("phase", 2)
+	await _frames(2)
+	var torn := (pins.get("_fixed") as Array).size()
+	var buried := -INF                             # m: najdalej tyle za swoją raną zaczyna się krew
+	for w: Dictionary in (pins.get("_fixed") as Array).filter(func(w: Dictionary) -> bool: return float(pins.call("_out_z", _model().get("_sk"), w)) > 0.0):
+		var hole: Vector3 = pins.call("_where", _model().get("_sk"), w)
+		var near := INF
+		var deep := INF
+		for busy: Array in _v.get("_burst_busy"):
+			var n: CPUParticles3D = busy[0]
+			var gap := Vector2(n.position.x - hole.x, n.position.y - hole.y).length()
+			if int(n.get_meta("seq")) > before and gap < near:
+				near = gap
+				deep = hole.z - n.position.z if gap < 0.25 else INF
+		buried = maxf(buried, deep)
+	_ok(buried < 0.1, "krew tryska z rany, a nie zza niej, ze środka ciała (najgłębiej %.2f m)" % buried)
+	var want := ((load("res://scripts/leech_skin.gd") as Script).get("STAGES")[2] as Array).size()
+	var stains := Array(water.get("_gore") as PackedVector4Array).filter(func(g: Vector4) -> bool: return g.w > 0.0 and absf(g.x - _b.global_position.x * PX) < 1.5).size()
+	_ok(torn == want and stains == 3, "faza 2 w walce: %d rozdarć, po trzy na bok, a krew z trzech od kamery jest w wodzie pod nimi (%d plam)" % [torn, stains])
+	_b.set("phase", 1)
+	_b.set("hp", hp)
+	await _frames(2)
+	_ok((pins.get("_fixed") as Array).is_empty(), "powrót do fazy 1: rozdarcia znikają")
+	var vfx := load("res://scripts/vfx.gd") as Script
+	var long: Array[bool] = []
+	var glows := false
+	var sinks := false
+	for x: float in [_b.global_position.x, float(_b.get("pool_x0")) - 300.0]:
+		vfx.call("blood", _m, Vector2(x, _b.global_position.y - 20.0), Vector2.UP, 8)
+		var node: CPUParticles3D = (_v.get("_burst_busy") as Array)[-1][0]
+		var quad := node.mesh as QuadMesh
+		long.append(node.particle_flag_align_y and quad.size.y >= 2.5 * quad.size.x and node.emission_shape == CPUParticles3D.EMISSION_SHAPE_BOX
+			and node.anim_offset_max > 0.0)
+		var mat := quad.material as ShaderMaterial
+		if mat != null:
+			glows = glows or mat.shader.code.contains("unshaded") or node.color.r > 0.2
+			sinks = float(mat.get_shader_parameter("kinds")) == 4.0 and absf(float(mat.get_shader_parameter("floor_y")) + _b.global_position.y * PX) < 0.6
+	_ok(long == [true, false], "krew Pijawki to bryzgi wydłużone w locie, a nie kulki z jednego punktu; daleko od basenu zwykłe krople (%s)" % [long])
+	_ok(not glows and sinks, "bryzgi nie świecą, mają różne kształty i nikną na tafli")
 
 func _test_spit(mode: Dictionary) -> void:
 	_hold(int(mode["SUB"]))

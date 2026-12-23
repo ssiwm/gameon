@@ -35,6 +35,8 @@ FLANK_A = (142.0, 160.0)                     ## …i ° od grzbietu: pełna, brz
 FLANK_LINE = ((0.31, 70.0), (0.36, 91.0))    ## (ułamek osi, °): od niej skóra płyt idzie w bok odbita — środkiem płyt, z dala od ich krawędzi
 FLANK_SKEW = (1.25, 0.0008)                  ## odbicie ściśnięte i opadające jak fałdy brzucha: bez tego oko widzi symetryczną twarz
 NAVEL = {1.0: (0.52, 151.0, 15.0), -1.0: (0.515, 161.0, 17.0)}      ## zielona „źrenica” na brzuchu każdego boku: (ułamek osi, °, skąd skóra — tyle ° dalej)
+FLANK_SOFT = 0.05                            ## m: rozmycie kształtu, który niosą normalne wierzchołków łaty; drobniejsze fałdy idą do mapy normalnych
+CHEEK = ((-0.25, 0.15), (3.85, 4.15), (0.05, 0.14))     ## płyta na policzku po stronie −Y: x i z (m: brzeg, pełna) oraz promienie, z których bierze się kolor: tu i wzorca
 FLANK_PX = (1300, 0.2)                       ## próbek na długość łaty i ° na próbkę w poprzek
 
 
@@ -200,6 +202,9 @@ def clean_flank(body):
     me.uv_layers.active.data.foreach_get("uv", uv)
     uv = uv.reshape(-1, 2).astype(float)
     imgs = [image_of(me.materials[0], k) for k in ("Base Color", "Roughness", "Normal")]
+    corner = np.empty(len(me.loops) * 3, np.float32)
+    me.corner_normals.foreach_get("vector", corner)
+    corner = corner.reshape(-1, 3).astype(float)
     px = []
     for im in imgs:
         a = np.empty(im.size[0] * im.size[1] * 4, np.float32)
@@ -293,22 +298,24 @@ def clean_flank(body):
             for val in (qv, av):
                 m = (np.bincount(E[:, 0], val[E[:, 1]], minlength=nw) + np.bincount(E[:, 1], val[E[:, 0]], minlength=nw)) / deg
                 val[inside] += 0.5 * (m - val)[inside]
-        w = at(mask, qv[inside], av[inside])
-        r = rad[one][inside] * (1 - w) + at(R1, qv[inside], av[inside]) * w
+        r = at(R1, qv[inside], av[inside])                                     # punkt się przesunął, więc promień bierze z nowego miejsca (poza łatą R1 = źródło)
         n = ax.frame(qv[inside] * ax.len)[1]
         f = np.radians(av[inside]) * side
         pos = np.zeros((nw, 3))
         pos[inside] = ax.at(qv[inside] * ax.len) + r[:, None] * (np.cos(f)[:, None] * n + np.sin(f)[:, None] * np.array([0.0, 1.0, 0.0]))
         k = inside[weld]
         newP[k] = pos[weld[k]]
-        # normalne z gładkiej powierzchni siatki (q, kąt), a nie z trójkątów: pod ręką była dziura na wylot i jej ścianki leżą teraz jedna na drugiej
+        # normalne z powierzchni siatki (q, kąt), a nie z trójkątów: pod ręką była dziura na wylot i jej ścianki leżą teraz jedna na drugiej. Wierzchołki dostają
+        # tylko łagodny kształt, a fałdy niesie mapa normalnych: po decymacji trójkąty były od nich większe i połysk łamał się na krawędziach w białe zygzaki
         f = np.radians(A) * side
         X = O[:, None] + R1[..., None] * (np.cos(f)[..., None] * Nn[:, None] + np.sin(f)[..., None] * np.array([0.0, 1.0, 0.0]))
         G = np.cross(np.gradient(X, axis=1), np.gradient(X, axis=0)) * side
         G = np.stack([blur(G[..., j], 2.0, 2.0) for j in range(3)], -1)
         if np.median(((X - O[:, None]) * G).sum(-1)) < 0.0:
             G = -G
-        N[inside] = at(G / np.maximum(np.linalg.norm(G, axis=-1, keepdims=True), 1e-12), qv[inside], av[inside])
+        G = unit(G)
+        soft = unit(np.stack([blur(G[..., j], FLANK_SOFT / ((qs[1] - qs[0]) * ax.len), FLANK_SOFT / (0.8 * np.radians(step))) for j in range(3)], -1))
+        N[inside] = unit(at(soft, qv[inside], av[inside]))
         touched |= inside
         near = np.nonzero(inside[weld[T]].all(1))[0]
         t = weld[T[near]]
@@ -316,7 +323,8 @@ def clean_flank(body):
         bad = area * np.sign(np.median(area)) < 0.0
         folded |= {me.loop_triangles[i].polygon_index for i in near[bad]}
         print("ŁATA boku %+d: %d wierzchołków, usunięte %d z %d trójkątów (odwrócone)" % (side, int(inside.sum()), int(bad.sum()), len(t)))
-        # atlas: każdy teksel łaty bierze skórę z siatki powyżej; mapa normalnych jest tam gładka, fałdy niesie siatka
+        # atlas: każdy teksel przesuniętych trójkątów bierze skórę z siatki powyżej (dawna, rozciągnięta z nimi, dawała smugi jak futro),
+        # a mapa normalnych różnicę między fałdami `G` i łagodnymi normalnymi wierzchołków
         for t in np.nonzero(inside[weld[T]].any(1))[0]:
             v = weld[T[t]]
             if np.ptp(av[v]) > 60.0:
@@ -328,14 +336,22 @@ def clean_flank(body):
             ta = av[v[0]] * (1 - x - y) + av[v[1]] * x + av[v[2]] * y
             tw = (at(mask, tq, ta) * np.clip(inside[v[0]] * (1 - x - y) + inside[v[1]] * x + inside[v[2]] * y, 0, 1))[:, None]
             for i in range(2):
-                px[i][gy, gx, :3] = px[i][gy, gx, :3] * (1 - tw) + at(maps[i], tq, ta) * tw
-            px[2][gy, gx, :3] = px[2][gy, gx, :3] * (1 - tw) + np.array([0.5, 0.5, 1.0]) * tw
-            done[gy, gx] |= tw[:, 0] > 0.0
-    old = np.empty(len(me.loops) * 3, np.float32)
-    me.corner_normals.foreach_get("vector", old)
+                px[i][gy, gx, :3] = at(maps[i], tq, ta)
+            c = corner[TL[t]]
+            src = tangent(P[T[t]], uv[TL[t]], c, x, y)                    # źródło: mapa normalnych w dawnej pozycji trójkąta → kierunek
+            new = tangent(newP[T[t]], uv[TL[t]], np.where(inside[v][:, None], N[v], c), x, y)
+            if src is None or new is None:
+                continue
+            m = px[2][gy, gx, :3] * 2.0 - 1.0
+            want = unit((src * m[:, None, :]).sum(-1) * (1 - tw) + unit(at(G, tq, ta)) * tw)
+            m = np.einsum("ijk,ij->ik", new, want)
+            m[:, 2] = np.maximum(m[:, 2], 0.15)
+            px[2][gy, gx, :3] = unit(m) * 0.5 + 0.5
+            done[gy, gx] = True
+    old = corner
     me.vertices.foreach_set("co", newP.astype(np.float32).ravel())
     # po dziurze zostaje fałda: trzy warstwy w jednym miejscu, środkowa tyłem na wierzch. Bez niej dwie zewnętrzne są tą samą skórą, a zgięcie jej nie rozciąga
-    old = old.reshape(-1, 3)[[i for f in me.polygons if f.index not in folded for i in f.loop_indices]]
+    old = old[[i for f in me.polygons if f.index not in folded for i in f.loop_indices]]
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.faces.ensure_lookup_table()
@@ -354,6 +370,7 @@ def clean_flank(body):
     bm.to_mesh(me)
     bm.free()
     me.update()
+    match_cheek(P, T, TL, uv, px[0])
     # tło atlasu bierze kolor najbliższej skóry: po decymacji trójkąty wychodzą poza wyspy (ciemne kliny na boku), a mipmapy zaciągają tło
     used = done.copy()
     skip = 0
@@ -367,6 +384,60 @@ def clean_flank(body):
         m[..., :3] = m[near[0], near[1], :3]
         im.pixels.foreach_set(m.ravel())
         im.update()
+
+
+def match_cheek(P, T, TL, uv, col):
+    """Na jednym policzku źródło ma żółtą płytę z dwiema ciemnymi brodawkami i zieloną łatą: z daleka to pysk z oczami i nosem. Płyta dostaje kolor
+    tej samej płyty z drugiego policzka (stosunek median, więc żyłki i faktura zostają, a brodawki i łata zlewają się z płytą); rzeźba się nie zmienia."""
+    H, L = col.shape[:2]
+    vc = np.zeros((len(P), 3))
+    w = uv[TL.ravel()] % 1.0
+    vc[T.ravel()] = col[np.minimum((w[:, 1] * H).astype(int), H - 1), np.minimum((w[:, 0] * L).astype(int), L - 1), :3]
+    n = np.zeros_like(P)
+    f = np.cross(P[T[:, 1]] - P[T[:, 0]], P[T[:, 2]] - P[T[:, 0]])
+    for k in range(3):
+        np.add.at(n, T[:, k], f)
+    n = unit(n)
+    (x0, x1), (z0, z1), (own, ref) = CHEEK
+    side = smooth01(0.1, 0.4, np.abs(n[:, 1])) * smooth01(x0, x1, P[:, 0]) * smooth01(z0, z1, P[:, 2]) * (P[:, 1] * n[:, 1] > 0.0)
+    c, _m, r = mouth(P, vc)
+    wet = np.nonzero((np.linalg.norm(P - c, axis=1) < 1.3 * r) & ((vc[:, 0] > 1.6 * vc[:, 1]) | (vc.mean(1) > 0.5)))[0]      # dziąsła i zęby zostają
+    for i in np.nonzero(side > 0.0)[0]:
+        side[i] *= smooth01(0.03, 0.09, np.linalg.norm(P[wet] - P[i], axis=1).min())
+    skin = side > 0.0
+    here, there = np.nonzero(skin & (P[:, 1] < 0.0))[0], np.nonzero(skin & (P[:, 1] > 0.0))[0]
+    gain = np.ones((len(P), 3))
+    for i in here:
+        a = vc[here[np.linalg.norm(P[here] - P[i], axis=1) < own]]
+        d = np.linalg.norm(P[there] - P[i] * [1.0, -1.0, 1.0], axis=1)
+        b = vc[there[d < max(ref, d.min() * 1.2)]]
+        gain[i] = 1.0 + (np.clip(np.median(b, axis=0) / np.maximum(np.median(a, axis=0), 0.02), 0.2, 3.0) - 1.0) * side[i]
+    done = np.zeros((H, L), bool)
+    for t in np.nonzero((np.abs(gain[T] - 1.0) > 0.004).any((1, 2)))[0]:
+        x, y, gx, gy = texels(uv[TL[t]], (H, L), 0.02)
+        new = ~done[gy, gx]                                                   # wspólny brzeg trójkątów: raz
+        x, y, gx, gy = x[new], y[new], gx[new], gy[new]
+        g = gain[T[t]]
+        col[gy, gx, :3] = np.clip(col[gy, gx, :3] * (g[0] * (1 - x - y)[:, None] + g[1] * x[:, None] + g[2] * y[:, None]), 0.0, 1.0)
+        done[gy, gx] = True
+    print("POLICZEK: %d wierzchołków, kolor × %s" % (len(here), np.median(gain[here], axis=0).round(2)))
+
+
+def unit(v):
+    return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def tangent(p, c, n, x, y):
+    """Układ mapy normalnych (kolumny: +U, +V, normalna z wierzchołków) w tekselach trójkąta; None, gdy UV jest zapadnięte."""
+    e, g, a, b = p[1] - p[0], p[2] - p[0], c[1] - c[0], c[2] - c[0]
+    det = a[0] * b[1] - a[1] * b[0]
+    if abs(det) < 1e-12:
+        return None
+    u, v = (e * b[1] - g * a[1]) / det, (g * a[0] - e * b[0]) / det
+    nn = unit(n[0] * (1 - x - y)[:, None] + n[1] * x[:, None] + n[2] * y[:, None])
+    t = unit(u - nn * (nn @ u)[:, None])
+    s = np.cross(nn, t)
+    return np.stack([t, s * np.sign(s @ v)[:, None], nn], -1)
 
 
 def nearest(used):
@@ -646,14 +717,14 @@ def main():
 
     mat = body.data.materials[0]
     next(x for x in mat.node_tree.nodes if x.type == "BSDF_PRINCIPLED").inputs["Metallic"].default_value = 0.0
-    for i in list(bpy.data.images):
-        if i.size[0] > tex:
-            i.scale(tex, tex)
+    orm = image_of(mat, "Roughness")                                         # kolor i normalne zostają w pełnej rozdzielczości: zmniejsza je skóra z `enemy_skin.py`
+    if orm.size[0] > tex:
+        orm.scale(tex, tex)
     for o in (body, tail):
         if o is not None:
             o.data.calc_loop_triangles()
             print("FACES", o.name, len(o.data.loop_triangles), "wierzchołki", len(o.data.vertices), "maks. wag", max(len(v.groups) for v in o.data.vertices))
-    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=88, export_animations=False, export_apply=False)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=97, export_animations=False, export_apply=False)
     print("OK", dst, "%.2f MB" % (os.path.getsize(dst) / 1e6))
     if preview:
         bpy.ops.wm.save_as_mainfile(filepath=preview + ".blend")

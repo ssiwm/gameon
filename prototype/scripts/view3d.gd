@@ -2844,7 +2844,9 @@ uniform sampler2D tex : source_color, filter_linear, repeat_disable, hint_defaul
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform float roughness = 0.15;
 uniform float floor_y = -1000.0;
+uniform float kinds = 1.0;               // tyle kształtów obok siebie w `tex`; który, losuje `anim_offset` cząstki
 void vertex() {
+	UV.x = (UV.x + floor(clamp(INSTANCE_CUSTOM.z, 0.0, 0.999) * kinds)) / kinds;
 	//BILLBOARD
 }
 void fragment() {
@@ -3167,6 +3169,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	var grav: Vector2 = cfg.get("gravity", Vector2(0.0, 500.0))
 	var kind := String(cfg.get("mesh", ""))
 	var solid := kind == "chip" or kind == "splinter"
+	var gore := kind == "gore"               # bryzg krwi: w płaszczyźnie gry, wydłużony wzdłuż lotu
 	var p := _burst_node()
 	p.explosiveness = float(cfg.get("explosiveness", 0.95))
 	p.amount = maxi(1, int(cfg.get("amount", 8)))
@@ -3176,11 +3179,13 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	p.initial_velocity_min = float(cfg.get("vmin", 20.0)) * PX
 	p.initial_velocity_max = float(cfg.get("vmax", 60.0)) * PX
 	p.gravity = Vector3(grav.x * PX, -grav.y * PX, 0.0)
-	var sk := 1.0 if solid else Vfx.BLOB_SCALE
+	var sk := 1.0 if solid or gore else Vfx.BLOB_SCALE
 	p.scale_amount_min = float(cfg.get("smin", 1.0)) * sk
 	p.scale_amount_max = float(cfg.get("smax", 1.0)) * sk
 	p.color = cfg.get("color", Color.WHITE)
-	p.particle_flag_disable_z = solid
+	p.particle_flag_disable_z = solid or gore
+	p.particle_flag_align_y = gore
+	p.anim_offset_max = 1.0 if gore else 0.0
 	p.angle_min = 0.0
 	p.angle_max = 360.0 if solid else 0.0
 	p.angular_velocity_min = -900.0 if solid else 0.0
@@ -3190,7 +3195,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	if cfg.has("box"):
 		var bx: Vector2 = cfg["box"]
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		p.emission_box_extents = Vector3(bx.x * PX, bx.y * PX, 0.25)
+		p.emission_box_extents = Vector3(bx.x * PX, bx.y * PX, 0.0 if gore else 0.25)
 	else:
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINT
 	if cfg.has("floor_px"):                  # krople cieczy (`Vfx.splash`): nikną na tafli w `floor_px` zamiast spadać metrami pod grunt
@@ -3201,9 +3206,11 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		q.size = Vector2(8.0, 8.0) * PX
 		q.material = fm
 		p.mesh = q
+	elif gore:
+		p.mesh = _gore_mesh(_leech_floor(pos.x), Vector2(0.10, 0.30))
 	else:
 		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, 0.2 + _lane_lift(pos))
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(0.2 + _lane_lift(pos), _leech_front(pos) if gore else -INF))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
@@ -3253,6 +3260,8 @@ func _burst_mesh(kind: String, cfg: Dictionary) -> Mesh:
 			bm.size = Vector3(0.16, 0.025, 0.03)
 			bm.material = mat
 			m = bm
+	elif kind == "gore":
+		m = _gore_mesh(-1000.0, Vector2(0.10, 0.30))
 	else:
 		var q := QuadMesh.new()
 		q.size = Vector2(8.0, 8.0) * PX
@@ -6674,7 +6683,7 @@ func _warm_destruction(mat_id: String) -> void:
 	if mat_id == "hitfx":
 		# D4: bryłki i drzazgi trafień (cieniowany materiał z kolorem wierzchołków), cieniowany obłoczek pyłu i tekstury śladów po kulach
 		# (liczone w GDScript, ok. 2–4 ms każda; w atlasie dekali) — inaczej pierwszy strzał w daną powierzchnię przycina
-		for kind in ["chip", "splinter", "shaded"]:               # ten sam rodzaj węzła co obłoczek (instancje z kolorem), nie zwykła siatka
+		for kind in ["chip", "splinter", "shaded", "gore"]:               # ten sam rodzaj węzła co obłoczek (instancje z kolorem), nie zwykła siatka
 			var wp := CPUParticles3D.new()
 			wp.mesh = _burst_mesh(kind, {"shaded": true})
 			wp.amount = 1
@@ -6685,6 +6694,7 @@ func _warm_destruction(mat_id: String) -> void:
 			wp.scale_amount_min = 0.05
 			wp.scale_amount_max = 0.05
 			wp.particle_flag_disable_z = kind != "shaded"
+			wp.particle_flag_align_y = kind == "gore"
 			wp.color_ramp = _fade_gradient() if kind == "shaded" else null
 			wp.scale_amount_curve = _chip_scale_curve() if kind != "shaded" else null
 			wp.layers = LAYER_ACTORS
@@ -8765,6 +8775,9 @@ func _sync_leech_fx(delta: float) -> void:
 		var up: bool = is_instance_valid(actor) and bool(b.call("above_water"))
 		(water as LeechWater).foot = float(actor.call("water_foot")) if up else 0.0
 		(water as LeechWater).sync(b as Node2D, delta, _life)
+		if up:
+			_leech_bleed(water as LeechWater, actor.call("take_leech_opened"))
+		_leech_drip(root, actor if up and (actor as Node3D).visible else null)
 		for p in get_tree().get_nodes_in_group(LeechPlanks.GROUP):
 			if not p.cracked.is_connected(_on_planks_cracked):
 				p.cracked.connect(_on_planks_cracked)
@@ -8780,6 +8793,113 @@ func _on_planks_cracked(at: Vector3, width: float) -> void:
 
 func _on_planks_landed(at: Vector3) -> void:
 	Audio.play_variant_at("wood_hit", 3, Vector2(at.x, -at.y) / PX, Audio.BUS_WORLD, -10.0, 0.8)
+
+const DRIP_FROM := 0.3                    ## poniżej tylu wody na skórze (`LeechSkin.soak`) nic już nie kapie
+const DRIPS := 80                         ## kropel naraz przy pełnej jakości efektów
+
+## Po wynurzeniu z karku i łba leci woda: krople wydłużone w spadku, cieniowane, giną na tafli. Jeden emiter na bossa, stoi w świecie.
+func _leech_drip(root: Node3D, actor: Node3D) -> void:
+	var p := root.get_node_or_null("Drip") as CPUParticles3D
+	if p == null:
+		p = CPUParticles3D.new()
+		p.name = "Drip"
+		p.top_level = true
+		p.layers = LAYER_ACTORS
+		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		p.emitting = false
+		p.lifetime = 0.85
+		p.randomness = 0.6
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINTS
+		p.direction = Vector3.DOWN
+		p.spread = 12.0
+		p.initial_velocity_min = 0.1
+		p.initial_velocity_max = 0.7
+		p.gravity = Vector3(0.0, -9.0, 0.0)
+		p.particle_flag_align_y = true
+		p.particle_flag_disable_z = true
+		p.anim_offset_max = 1.0
+		p.color = Color(0.30, 0.30, 0.28, 0.42)
+		p.mesh = _gore_mesh(-1000.0, Vector2(0.06, 0.34))
+		(p.mesh as QuadMesh).material.set_shader_parameter("roughness", 0.15)
+		root.add_child(p)
+	var wet := float(actor.call("leech_soak")) if actor != null else 0.0
+	p.emitting = wet > DRIP_FROM
+	if not p.emitting:
+		return
+	var count := maxi(1, int(round(float(DRIPS) * Settings.vfx_mult())))
+	if p.amount != count:
+		p.amount = count
+	# górna połowa ciała, od strony kamery: punkty na skórze w bieżącej pozie, więc nic nie kapie z powietrza nad zgiętym karkiem
+	var line: PackedVector3Array = actor.call("body_axis")
+	var from := PackedVector3Array()
+	p.global_position = line[line.size() - 1]
+	for k in 24:
+		var t := lerpf(0.45, 1.0, fposmod(float(k) * 0.618, 1.0)) * float(line.size() - 1)
+		var i := mini(int(t), line.size() - 2)
+		var along := (line[i + 1] - line[i]).normalized()
+		var side := lerpf(-0.8, 0.8, fposmod(float(k) * 0.382, 1.0))
+		var out := Vector3(-along.y, along.x, 0.0) * side
+		if out.y > 0.25:                             # z leżącego ciała kapie od spodu, nie z grzbietu
+			out = -out
+		from.append(line[i].lerp(line[i + 1], t - float(i)) - p.global_position + (out + Vector3(0.0, 0.0, sqrt(1.0 - side * side))) * LeechMotion.BODY_R[i])
+	p.emission_points = from
+	p.scale_amount_min = 0.35 * wet
+	p.scale_amount_max = 1.1 * wet
+	(p.mesh as QuadMesh).material.set_shader_parameter("floor_y", _leech_floor(root.position.x / PX))
+
+## Rozdarcie otwarte zmianą fazy (leech_skin.gd): krew tryska z rany i rozchodzi się w wodzie pod nią.
+func _leech_bleed(water: LeechWater, opened: Array) -> void:
+	for w: Array in opened:
+		var at: Vector3 = w[0]
+		var out: Vector3 = w[1]
+		Vfx.blood(_level, Vector2(at.x, -at.y) / PX, Vector2(out.x, -0.35 - out.y).normalized(), 12)
+		water.blood(at.x / PX, clampf(at.z + out.z * 0.6, -0.8, 0.6), 0.8)
+
+const BLOOD_PAD := 60.0                   ## px: tyle za końcem basenu Pijawki krew to jeszcze bryzgi (ugryzienie na brzegu)
+
+## Krew nad basenem Pijawki i przy jego końcach to wydłużone bryzgi zamiast kropel (`Vfx.blood`). Na innych mapach zawsze false.
+func pool_blood(pos: Vector2) -> bool:
+	for id in _leechfx:
+		var b = _leechfx[id][0]
+		if is_instance_valid(b) and pos.x > float(b.pool_x0) - BLOOD_PAD and pos.x < float(b.pool_x1) + BLOOD_PAD:
+			return true
+	return false
+
+## Wydłużone krople cieczy (`Vfx.gore_texture`), cieniowane; nikną na wysokości `floor_y` (m).
+func _gore_mesh(floor_y: float, size: Vector2) -> QuadMesh:
+	var q := QuadMesh.new()
+	q.size = size
+	var m := _drop_material(false, true, floor_y)
+	m.set_shader_parameter("tex", Vfx.gore_texture())
+	m.set_shader_parameter("kinds", float(Vfx.GORE_KINDS))
+	m.set_shader_parameter("roughness", 0.35)
+	q.material = m
+	return q
+
+## Wysokość tafli basenu Pijawki (m) w kolumnie `x` (px), razem z falą; −1000 poza basenem, gdzie krople spadają swobodnie.
+func _leech_floor(x: float) -> float:
+	for id in _leechfx:
+		var b = _leechfx[id][0]
+		if is_instance_valid(b) and is_instance_valid(_leechfx[id][2]) and x > float(b.pool_x0) and x < float(b.pool_x1):
+			return (_leechfx[id][1] as Node3D).position.y - Level3D.LIQUID_SINK + (_leechfx[id][2] as LeechWater).top_at(x)
+	return -1000.0
+
+## Skóra Pijawki od strony kamery w punkcie `pos` (px): Z w metrach, −INF, gdy nic tam nie ma. Ciało ma ponad metr promienia, więc krew
+## z rany puszczona w płaszczyźnie gry zostawała w środku i wychodziła dopiero za obrysem.
+func _leech_front(pos: Vector2) -> float:
+	var at := Level3D.px_to_m(pos)
+	var z := -INF
+	for id in _leechfx:
+		var actor = (_enemies.get(id, [null, null]) as Array)[1]
+		if not is_instance_valid(actor) or not (actor as Node3D).visible:
+			continue
+		var line: PackedVector3Array = actor.call("body_axis")
+		for i in line.size():
+			var r := LeechMotion.BODY_R[mini(i, LeechMotion.BODY_R.size() - 1)]
+			var d := Vector2(line[i].x - at.x, line[i].y - at.y).length()
+			if d < r:
+				z = maxf(z, line[i].z + sqrt(r * r - d * d))
+	return z
 
 const WADE_MAX := 0.9                    ## m: gdy fala Pijawki sięga wyżej, kroki po dnie basenu nie pluskają na jej tafli
 

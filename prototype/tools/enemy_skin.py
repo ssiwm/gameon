@@ -490,3 +490,161 @@ def paint_nest(kind, doc, bin_data, ao, normal_src, albedo_src):
     web[covered] = 1.0 - r["vein"][1] * step(0.72, 0.96, 1.0 - np.abs(2.0 * noise3(p[covered], r["vein"][0], 15) - 1.0))
     out += (rim + (core - rim) * step(0.45, 0.85, c[:, :, 0])[:, :, None]) * (pore * web)[:, :, None]
     return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(out), {"flesh": flesh, "chitin": chitin, "pore": pore}, covered
+
+
+# ---------------------------------------------------------------- śluz, płyty, dziąsła i zęby (Pijawka)
+
+## Pijawka (raport Pijawka-AAA, Etap 4). Model z Tripo miał jedną chropowatość (0,22–0,27) na wszystkim, więc wyglądał jak z lanego plastiku.
+## Materiał poznaje się po barwie: stosunek zieleni do czerwieni ma dwa szczyty (żółte płyty 0,8, zielony śluz 1,55), czerwień to dziąsła, a jasne
+## i blade w paszczy to zęby. Kolor: mniej jaskrawa zieleń, ciemny grzbiet i jaśniejszy brzuch, plamy; rysunek źródła zostaje.
+LEECH = {
+    "leech": {
+        "red_gr": (0.30, 0.50),              # poniżej dziąsła i gardziel
+        "slime_gr": (1.08, 1.36),            # poniżej płyta, powyżej śluz
+        "teeth_y": (0.17, 0.26),             # jasne…
+        "teeth_br": (0.32, 0.42),            # …i blade (błękit do czerwieni); płyty są żółte (0,3)
+        "wart_sat": (0.30, 0.46),            # brodawki: szare i ciemne
+        "wart_y": (0.012, 0.030),
+        "slime": (0.20, 0.16, 0.10),         # chropowatość: podstawa, przyrost we wnękach, rozrzut szumu
+        "plate": (0.44, 0.12, 0.16),
+        "gum": (0.27, 0.10, 0.06),
+        "tooth": (0.50, 0.12, 0.08),
+        "wart": 0.62,
+        "wet": (0.55, 0.45, 0.30),           # warstwa wody na śluzie: we wnęce, przyrost na odsłoniętym, o tyle słabsza między strużkami
+        "wet_plate": (0.10, 0.42),           # na płycie: sucho, a w strużkach mokro
+        "wet_gum": 0.95,
+        "wet_tooth": 0.30,
+        "fibre": (1.5, 7.0),
+        "even": (0.06, 0.14),
+        "relief": 1.2,
+        "relief_plate": 0.75,
+        "grain": (0.012, 0.007),             # m: zmarszczki i pory z położenia (wysokość na śluzie i na płycie)
+        "calm": 0.78,                        # nasycenie zieleni wobec źródła
+        "calm_plate": 0.80,
+        "back": 0.62,                        # grzbiet ciemniejszy…
+        "belly": 1.12,                       # …brzuch jaśniejszy
+        "blotch": 0.42,                      # głębokość ciemnych plam na grzbiecie
+        "tint_slime": (0.98, 0.92, 0.70),
+        "tint_plate": (0.98, 0.94, 0.90),
+        "tint_gum": (0.92, 1.0, 1.05),
+        "tint_tooth": (0.86, 0.80, 0.66),
+    },
+}
+
+
+def flow_uv(doc, bin_data, mesh_i):
+    """Drugie UV siatki (N × 2) dla ściekającej wody (`leech_skin.gd` WATER_FRAG): kierunek wektora = kąt wokół kręgosłupa (0 z przodu, ±π na
+    grzbiecie), długość = 2 + metry wzdłuż niego od podstawy. Zapis biegunowy nie ma szwu, którego interpolacja robiłaby pasek śmieci na grzbiecie."""
+    prim = doc["meshes"][mesh_i]["primitives"][0]
+    pos = accessor(doc, bin_data, prim["attributes"]["POSITION"])
+    skin = doc["skins"][0]
+    rest = np.linalg.inv(accessor(doc, bin_data, skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1))[:, :3, 3]
+    prefix = "tail_" if doc["meshes"][mesh_i]["name"].startswith("tail") else "spine_"
+    c = np.array([p for j, p in sorted(zip((doc["nodes"][j].get("name", "") for j in skin["joints"]), rest.tolist())) if j.startswith(prefix)])
+    c = np.vstack([c, 2.0 * c[-1] - c[-2]])                                                # czubek: przedłużenie ostatniej kości
+    k = np.arange(len(c))
+    fine = np.linspace(0, len(c) - 1, 40 * len(c))
+    c = np.stack([gaussian_filter(np.interp(fine, k, c[:, a]), 12.0, mode="nearest") for a in range(3)], 1)
+    along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+    t = np.gradient(c, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    front = np.stack([t[:, 1], -t[:, 0], np.zeros(len(t))], 1)                             # oś leży w płaszczyźnie XY, przód ciała to +X
+    near = np.concatenate([((part[:, None, :] - c[None]) ** 2).sum(2).argmin(1) for part in np.array_split(pos, 40)])
+    d = pos - c[near]
+    a = np.arctan2(d[:, 2], (d * front[near]).sum(1))
+    r = 2.0 + along[near] + (d * t[near]).sum(1)
+    return np.stack([np.cos(a) * r, np.sin(a) * r], 1).astype("<f4")
+
+
+def leech_masks(kind, covered, albedo_lin):
+    """Maski w UV (0..1): {"gum", "tooth", "wart", "plate", "slime"}; sumują się do jedności."""
+    r = LEECH[kind]
+    soft = 1.2 * covered.shape[0] / 1024.0
+    c = np.stack([gaussian_filter(albedo_lin[:, :, i], soft) for i in range(3)], 2)
+    lum = c @ LUM
+    gr = c[:, :, 1] / np.maximum(c[:, :, 0], 1e-3)
+    br = c[:, :, 2] / np.maximum(c[:, :, 0], 1e-3)
+    sat = 1.0 - c.min(2) / np.maximum(c.max(2), 1e-4)
+    tooth = step(*r["teeth_y"], lum) * step(*r["teeth_br"], br) * (1.0 - step(1.0, 1.15, gr))
+    gum = (1.0 - step(*r["red_gr"], gr)) * (1.0 - tooth)
+    wart = (1.0 - step(*r["wart_sat"], sat)) * (1.0 - step(0.10, 0.16, lum)) * step(*r["wart_y"], lum) * (1.0 - tooth) * (1.0 - gum)
+    slime = step(*r["slime_gr"], gr) * (1.0 - tooth) * (1.0 - gum) * (1.0 - wart)
+    return {"gum": gum, "tooth": tooth, "wart": wart, "plate": np.clip(1.0 - gum - tooth - wart - slime, 0.0, 1.0), "slime": slime}
+
+
+def _grain_slope(p, covered, height):
+    """Nachylenie wysokości `height` (m) po UV: różnica w pikselu podzielona przez jego szerokość w metrach; na szwach wysp zero."""
+    inner = covered & np.roll(covered, 1, 0) & np.roll(covered, -1, 0) & np.roll(covered, 1, 1) & np.roll(covered, -1, 1)
+    out = []
+    for axis in (1, 0):
+        dp = (np.roll(p, -1, axis) - np.roll(p, 1, axis))
+        width = np.linalg.norm(dp, axis=2)
+        ok = inner & (width > 1e-5) & (width < 0.05)
+        out.append(np.where(ok, (np.roll(height, -1, axis) - np.roll(height, 1, axis)) / np.maximum(width, 1e-5), 0.0))
+    return out
+
+
+def paint_leech(kind, doc, bin_data, ao, normal_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, mapa normalnych 0..1, albedo sRGB, maski, pokrycie) w rozmiarze `ao`. Szum, plamy i strużki z położenia
+    w pozie spoczynkowej, więc bez uskoków na szwach; ogon ma te same UV co korpus, więc bierze skórę z niego."""
+    r = LEECH[kind]
+    size = ao.shape[0]
+    pos, uv, tris, _names, _weights = mesh(doc, bin_data)
+    prim = doc["meshes"][0]["primitives"][0]
+    nrm = accessor(doc, bin_data, prim["attributes"]["NORMAL"])
+    img, covered = raster(uv, tris, np.concatenate([pos, nrm], 1).astype(np.float32), size)
+    p, n = img[:, :, :3], img[:, :, 3:]
+    lin4 = to_linear(albedo_src)
+    lin = shrink(lin4, size)
+    m = leech_masks(kind, covered, lin)
+    gum, tooth, wart, plate, slime = m["gum"], m["tooth"], m["wart"], m["plate"], m["slime"]
+    band, gx, gy = fibres(lin4, r)
+    fine = np.clip(shrink(band, size), -1.0, 1.0)
+
+    pts = p[covered]
+
+    def field(*rows):
+        out = np.zeros_like(ao)
+        out[covered] = sum(w * noise3(pts, f, s) for w, f, s in rows)
+        return out
+    grain = field((0.6, 16.0, 1), (0.4, 42.0, 2)) - 0.5
+    run = field((0.65, (13.0, 1.8, 13.0), 3), (0.35, (28.0, 3.6, 28.0), 4))              # strużki: wąskie, wyciągnięte w dół ciała
+    big = field((0.6, 1.7, 5), (0.4, 4.3, 6))
+    ridge = 1.0 - np.abs(2.0 * field((1.0, (9.0, 26.0, 9.0), 7)) - 1.0)                 # poprzeczne zmarszczki
+    pores = field((0.55, 34.0, 8), (0.45, 60.0, 9))
+    height = r["grain"][0] * slime * (0.55 * ridge ** 2 + 0.45 * pores) + r["grain"][1] * (plate + wart) * (0.35 * ridge ** 2 + 0.65 * pores)
+    hx, hy = _grain_slope(p, covered, height)
+
+    keep = r["relief"] * (slime + r["relief_plate"] * (plate + wart) + 0.6 * gum + 0.2 * tooth)
+    base = normal_src * 2.0 - 1.0
+    z = np.maximum(base[:, :, 2], 0.2)
+    normal = np.stack([shrink(base[:, :, 0] / z, size) - shrink(gx, size) * keep - hx, shrink(base[:, :, 1] / z, size) + shrink(gy, size) * keep + hy,
+                       np.ones((size, size), np.float32)], 2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+
+    def rough(key, mask):
+        b, rise, spread = r[key]
+        return (b + rise * (1.0 - ao) + spread * grain - 0.04 * fine) * mask
+    g = rough("slime", slime) + rough("plate", plate) + rough("gum", gum) + rough("tooth", tooth) + r["wart"] * wart
+    lo, rise, streak = r["wet"]
+    trickle = step(0.42, 0.66, run)
+    wet = (lo + rise * step(0.15, 0.6, ao)) * (1.0 - streak * (1.0 - trickle)) * slime
+    wet += (r["wet_plate"][0] + r["wet_plate"][1] * trickle) * (plate + 0.5 * wart) + r["wet_gum"] * gum + r["wet_tooth"] * tooth
+
+    # kolor: spokojniejsza zieleń, ciemny grzbiet, jasny brzuch, plamy; drobny rysunek źródła zostaje
+    c = lin.copy()
+
+    def tone(c, mask, calm, tint):
+        lum = (c @ LUM)[:, :, None]
+        return c * (1.0 - mask[:, :, None]) + (lum + (c - lum) * calm) * np.asarray(tint, np.float32) * mask[:, :, None]
+    c = tone(c, slime, r["calm"], r["tint_slime"])
+    c = tone(c, plate, r["calm_plate"], r["tint_plate"])
+    c = tone(c, gum, 0.92, r["tint_gum"])
+    c = tone(c, tooth, 1.0, r["tint_tooth"])
+    skin = np.clip(slime + plate + wart, 0.0, 1.0)
+    back = step(-0.35, 0.75, -n[:, :, 0])                                               # przód ciała to +X, więc grzbiet patrzy w −X
+    shade = r["belly"] + (r["back"] - r["belly"]) * back
+    shade = shade * (1.0 - r["blotch"] * step(0.52, 0.70, big) * (0.35 + 0.65 * back)) * (0.90 + 0.20 * (grain + 0.5))
+    c = c * (1.0 + (shade - 1.0) * skin)[:, :, None]
+    c = c * (1.0 - 0.30 * gum * (1.0 - ao))[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(c), m, covered
