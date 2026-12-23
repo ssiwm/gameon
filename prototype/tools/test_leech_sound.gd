@@ -160,10 +160,11 @@ func _test_warning() -> void:
 	_p.global_position = Vector2(_b.global_position.x, float(_b.get("surf_y")) - 1.0)
 	_b.set("_cd", 0.0)
 	_mute()
+	var since := Time.get_ticks_msec()
 	_b.call("_tick_mode", 1.0 / 60.0)
 	var voices := 0
 	for q: AudioStreamPlayer2D in _audio.get("_pos_pool"):
-		voices += int(q.playing and q.get_meta("fam", "") == "leech_windup" and int(q.get_meta("t0", 0)) >= int((_audio.get("_last_ms") as Dictionary).get("leech_windup", 0)) - 50)
+		voices += int(q.playing and q.get_meta("fam", "") == "leech_windup" and int(q.get_meta("t0", 0)) >= since)
 	var want := 2 if bool(_b.call("second_geyser", _b.get("second_x"))) else 1
 	_ok(int(_b.get("mode")) == int(_mode["WIND"]) and _heard() == ["leech_windup"] and is_equal_approx(_pitch("leech_windup"), 1.2) and voices == want,
 		"zasadzka w fazie 3: bąble w tempie okna (%.2f), głosów %d z %d (drugi punkt)" % [_pitch("leech_windup"), voices, want])
