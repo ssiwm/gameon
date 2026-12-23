@@ -537,8 +537,12 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		if depth.y < INF and world_ok and space != null and space.cells.is_valid():      # szeroki Rzeźnik pod kładką: przelatuje przez całą deskę, a nie zawisa barkiem na jej sąsiednim kaflu
 			for cell: Vector2i in _ignore.keys():
 				if cell.y < _floor_row() and _cell(cell.x, cell.y) > 0.0 and _cell(cell.x, cell.y) < 1.0:
-					for c in range(cell.x - DECK_SPAN, cell.x + DECK_SPAN + 1):
-						_ignore[Vector2i(c, cell.y)] = _ignore.get(Vector2i(c, cell.y), false)
+					for side in [-1, 1]:
+						for i in range(1, DECK_SPAN + 1):
+							var next := Vector2i(cell.x + side * i, cell.y)
+							if _cell(next.x, next.y) <= 0.0 or _cell(next.x, next.y) >= 1.0:
+								break                # koniec deski albo mur, do którego dochodzi: mur dalej zatrzymuje ciało
+							_ignore[next] = _ignore.get(next, false)
 		if _tip_goal.size() != tip_bone.size():
 			_tip_goal.resize(tip_bone.size())
 		_tip_prev = _tip_goal.duplicate()

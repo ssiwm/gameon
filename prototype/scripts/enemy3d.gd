@@ -5334,9 +5334,13 @@ func _apply_ragdoll() -> void:
 	if float((_spec.get("death", {}) as Dictionary).get("back", 0.0)) > 0.0:
 		# szeroki Rzeźnik: kamera po stronie +z, gdy patrzy w prawo. Co klatkę: zabity w odwrocie dostaje nowy zwrot dopiero w pierwszej pozie zwłok
 		_ragdoll.depth = REST_BLADE_DEPTH if _face_goal > 0.0 else Vector2(-REST_BLADE_DEPTH.y, -REST_BLADE_DEPTH.x)
-		if _ragdoll.pos.is_empty() and _dead_t > RAG_KICK_LATE:      # pierwszy krok fizyki w trakcie upadku albo po nim (tłum, poza kadrem): sam klip
-			_ragdoll.own_px = RAG_OWN_PX                 # wpadł w mur całym ciałem, a teraz mur je wypycha
+		if _ragdoll.pos.is_empty() and _dead_t - _pose_dt > RAG_KICK_LATE:      # pierwszy krok fizyki w trakcie upadku albo po nim (tłum, poza
+			_ragdoll.own_px = RAG_OWN_PX                 # kadrem): sam klip wpadł w mur całym ciałem, a teraz mur je wypycha
+			_ragdoll.impulse = Vector3.ZERO              # bez pchnięcia sprzed kilku sekund
 			_rag_t0 = _dead_t
+			if not finished:
+				for mi in _death_meshes:                 # zanikanie zaczęte poza kadrem: zwłoki leżą od nowa (`_calm_t`)
+					mi.transparency = 0.0
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
 	var rag_t := _dead_t - _rag_t0               # udział fizyki rośnie od startu ragdolla — spóźniony nie przeskakuje z pozy klipu
 	var weight := smoothstep(0.0, 0.12, rag_t)
@@ -5400,10 +5404,14 @@ func _blend_death_entry() -> void:
 func _settle_t() -> float:
 	return maxf(_death_dur(), _land_t)
 
+## …a gdy fizyka Rzeźnika dołączyła później (`own_px`): ta chwila. Od niej ciało ma czas na ułożenie i dopiero potem leży.
+func _calm_t() -> float:
+	return maxf(_settle_t(), _rag_t0) if _ragdoll != null and _ragdoll.own_px < INF else _settle_t()
+
 ## s od śmierci, od których liczą się `corpse_hold` i CORPSE_SINK: koniec upadku, a z ragdollem — zastygnięcie zwłok, najpóźniej RAG_FALL_MAX
 ## po upadku. Ciało spadające z kładki leci dłużej niż animacja i nie może zacząć znikać w powietrzu.
 func _lie_t() -> float:
-	var settle := _settle_t()
+	var settle := _calm_t()
 	if _ragdoll == null or _spec.has("deform"):
 		return settle
 	return minf(maxf(settle, _rest_at), settle + RAG_FALL_MAX)
@@ -7489,9 +7497,7 @@ func _finish_death_pose() -> void:
 	if back > 0.0:                               # szeroki Rzeźnik pada w głąb: bark i ręka od strony kamery nie wychodzą przed krawędź gruntu
 		_tilt.position.z -= back * _face_goal * smoothstep(0.0, _contact_at() * _death_dur(), _dead_t)
 	_apply_ragdoll()
-	var settle := _settle_t()
-	if _ragdoll != null and _ragdoll.own_px < INF:
-		settle = maxf(settle, _rag_t0)                # spóźniona fizyka ma tyle samo czasu na ułożenie ciała
+	var settle := _calm_t()
 	var calm := _ragdoll == null or not _ragdoll.valid() or _ragdoll.asleep \
 			or (_dead_t >= settle + RAG_REST_MAX and _ragdoll.touched.has(1) and _ragdoll.torso_speed < RAG_REST_SPEED)
 	_death_rest = _dead_t >= settle + 0.10 and calm and not (_rest_moves and _dead_t < settle + REST_BLADE_WAIT)
