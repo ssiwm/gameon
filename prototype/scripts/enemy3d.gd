@@ -924,6 +924,8 @@ const TURN_LIFT := 0.05
 var _turn_on := false
 var _turn_tail := 0.0                        ## s od końca obrotu (dostawianie stóp)
 var _turn_w := 0.0                           ## udział stóp zwrotu w celu stopy (wygasa, gdy wróg ruszy)
+var _turn_air := {}                          ## strona → m nad ziemią w chwili zwrotu (Ślepiec zatrzymany w pół kroku)
+var _turn_age := 0.0                         ## s od zwrotu
 var _turn_feet := {}                         ## strona → stopa w świecie z chwili zwrotu (kotwica podpory)
 var _turn_gap := {}                          ## strona → odległość przytrzymanej stopy od celu pod koniec obrotu
 var _turn_first := "Right"                   ## stopa dostawiana jako pierwsza
@@ -968,6 +970,7 @@ var _foot_ease := {}                         ## strona → [odsunięcie od celu 
 var _gait_w := 0.0                           ## udział póz chodu (walk + charge) w bieżącej klatce (`_pose_biped`)
 var _foot_world := {}                        ## strona → stopa w świecie po IK z ostatniej klatki (stopa w kroku jako podpora zwrotu)
 var _still_view := 0.0                       ## s bez drogi w klatkach (`step_px`): sprite trzyma jeszcze „walk” (MOVE_HOLD), a ciało stoi
+const TURN_LAND_T := 0.08                    ## s: w tyle stopa zatrzymana w powietrzu staje na ziemi w zwrocie
 const STILL_IDLE := 0.05                     ## s: po tylu bez ruchu poza przechodzi w spoczynek (noga nie wisi w powietrzu do końca MOVE_HOLD)
 var _last_position := Vector3.ZERO
 var _last_flip := false
@@ -3229,6 +3232,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_lj_t += delta
 	if is_finite(step_px):
 		_still_view = 0.0 if step_px > 0.0005 else _still_view + delta
+	if _blind != null and anim == "walk" and flip != _last_flip and is_finite(step_px) and step_px < 0.3:
+		_still_view = maxf(_still_view, STILL_IDLE)      # odwraca się, gdy tylko stanie: zwrot w miejscu, nie obrót marszu, w którym obie stopy jechały po ziemi
 	if (anim == "walk" or anim == "run") and _is_biped() and is_finite(step_px) and _still_view >= STILL_IDLE and not _dead:
 		anim = "idle"                          # ciało stoi, a sprite czeka jeszcze MOVE_HOLD: faza kroku stała, noga wisiała w powietrzu (E1)
 	if _spec.has("wake"):
@@ -8288,8 +8293,18 @@ func _mix_p(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 ## Zwrot w miejscu (E7): start przy zmianie strony na postoju z obiema stopami w podporze (`feet` — kotwice sprzed zwrotu), potem
 ## dostawianie stóp po końcu obrotu. Ruszenie, cios, lot albo sen w trakcie: stopy płynnie wracają do celu stanu.
 func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, speed: float, flip: bool) -> void:
-	var standing := (anim == "idle" or anim == "windup" and bool(_spec.get("turn_windup", false))) and (not is_finite(speed) or absf(speed) < 10.0) \
+	# `speed` jest z okna 0,1 s (gait_speed.gd): Ślepiec, który odwraca się zaraz po zatrzymaniu, ma w nim jeszcze 24 px/s, więc pytamy o drogę z klatek
+	var still := not is_finite(speed) or absf(speed) < 10.0 or _blind != null and _still_view >= STILL_IDLE
+	var standing := (anim == "idle" or anim == "windup" and bool(_spec.get("turn_windup", false))) and still \
 			and not _dead and not _airborne and _clip == "" and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
+	if turned and standing and _blind != null:
+		_turn_air.clear()
+		for side: String in ["Right", "Left"]:
+			if _foot_world.has(side) and not feet.has(side):      # zatrzymany w pół kroku: stopa z powietrza też jest podporą, opada na miejscu
+				feet[side] = _foot_world[side]
+				_turn_air[side] = maxf((_sk.global_transform.affine_inverse() * (_foot_world[side] as Vector3)).y - _ground_y(side), 0.0)
+		_turn_age = 0.0
+	_turn_age += delta
 	if turned and standing and feet.has("Right") and feet.has("Left"):
 		_turn_on = true
 		_turn_tail = 0.0
@@ -8319,7 +8334,7 @@ func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, sp
 ## Cel stopy w trakcie zwrotu (przestrzeń szkieletu): przytrzymana w świecie, potem krok z uniesieniem do celu stanu `target`.
 func _turn_foot(side: String, target: Vector3) -> Vector3:
 	var held: Vector3 = _sk.global_transform.affine_inverse() * (_turn_feet[side] as Vector3)
-	held.y = target.y
+	held.y = target.y + float(_turn_air.get(side, 0.0)) * (1.0 - smoothstep(0.0, TURN_LAND_T, _turn_age))
 	var dest := target
 	if float(_spec.get("turn_lead", 1.0)) < 1.0 and absf(_face - _face_goal) > 0.001:
 		# krok w trakcie obrotu (E4) celuje tam, gdzie stopa stanie po obrocie: postawiona nie jedzie już z obracającym się ciałem

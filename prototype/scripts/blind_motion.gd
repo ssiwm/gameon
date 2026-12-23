@@ -37,6 +37,7 @@ const GROPE_HZ := 0.8
 const LOST_T := 1.6
 const LOST_YAW := 30.0
 const LOST_NOD := 24.0
+const LOST_OUT := 0.10
 ## Pobudka: czaszka od razu w górę, a ciało wstaje z kucek przez tyle s. W zapowiedzi szarży nie wstaje wcale: z kucek prosto w przysiad.
 const RISE_T := 0.75
 const RISE := Vector2(0.30, 16.0)
@@ -57,6 +58,7 @@ var _hark_t := 0.0
 var _grope := 0.0
 var _grope_t := 0.0
 var _lost_t := 99.0
+var _lost := 0.0                  ## 0–1: gest zgubionego śladu; nowy dźwięk albo cel gasi go w 0,1 s, żeby nie znosił uniesienia i przysiadu
 var _low := 0.0
 var _slept := false
 var _hear := -1
@@ -86,6 +88,7 @@ func step(delta: float, anim: String, dead: bool) -> void:
 	_arms = move_toward(_arms, on if mind == Mind.COIL else 0.0, delta / (COIL_ARM_T if mind == Mind.COIL else COIL_T.y))
 	_perk_t += delta
 	_lost_t += delta
+	_lost = move_toward(_lost, on if mind == Mind.REST else 0.0, delta / LOST_OUT)
 	var heeds: bool = anim == "sleep" and m.heed.z > 0.5 and not dead
 	if heeds:
 		_perk_t = minf(_perk_t, PERK_T.x + PERK_T.y) if _heeds else _perk_in()
@@ -112,7 +115,7 @@ func step(delta: float, anim: String, dead: bool) -> void:
 		side = lerpf(from, to, smoothstep(0.0, HARK_SNAP, fposmod(k, 1.0) * HARK_HOLD)) * _hark
 	elif _lost_t < LOST_T:
 		var u := _lost_t / LOST_T
-		side = LOST_YAW * sin(TAU * u) * sin(PI * u)
+		side = LOST_YAW * sin(TAU * u) * sin(PI * u) * _lost
 	_yaw = side
 
 ## 0–1: poderwana głowa.
@@ -128,7 +131,7 @@ func _perk_in() -> float:
 ## 0–1: opuszczona głowa po zgubieniu śladu.
 func _droop() -> float:
 	var u := _lost_t / LOST_T
-	return smoothstep(0.2, 0.7, u) * (1.0 - smoothstep(0.85, 1.6, u))
+	return smoothstep(0.2, 0.7, u) * (1.0 - smoothstep(0.85, 1.6, u)) * _lost
 
 ## Tułów i dłonie w parametrach pozy, przed IK. `calm` — waga postoju i marszu (0 w ciosie, locie i ogłuszeniu), `asleep` — waga snu.
 func body(p: Dictionary, calm: float, asleep := 0.0) -> void:

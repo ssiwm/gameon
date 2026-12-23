@@ -22,11 +22,12 @@ const PAIR_ROOM := 3.8        ## px: drugi Ślepiec przy tym samym graczu staje 
 const PAIR_LOOK := 0.2       ## s między sprawdzeniami, czy ktoś już tam stoi
 const HARK := 0.25           ## s: po cichym dźwięku staje i podnosi głowę, zanim ruszy
 const HARK_GAP := 1.5        ## s: następny taki przystanek najwcześniej po tylu
-const LISTEN := 0.6          ## s nasłuchu w miejscu przed każdym zawróceniem w przeszukiwaniu, a na prostej co SEEK_LEG s marszu…
+const LISTEN := 0.75         ## s nasłuchu w miejscu przed każdym zawróceniem w przeszukiwaniu, a na prostej co SEEK_LEG s marszu…
 const SEEK_LEG := 2.8
-const SEEK_V := 1.25         ## …marsz jest o tyle szybszy, że w całym przeszukiwaniu obejdzie tyle samo co bez postojów
+const SEEK_V := 1.6          ## …marsz jest o tyle szybszy, że w całym przeszukiwaniu obejdzie tyle samo co bez postojów
 const TURN_T := 0.30         ## s zwrotu w miejscu (enemy3d.gd SPEC `turn_time`); w marszu nigdy nie idzie tyłem ani bokiem
 const PACE_T := 0.10         ## s rozpędu i hamowania w marszu
+const PACE_BRAKE := 800.0    ## px/s²: staje po zgubieniu śladu (dalej tak samo hamuje go rdzeń, `holds_still`)
 const SLOW := 8.0            ## px/s: odwraca się, dopiero gdy prawie stoi
 const COIL_BRAKE := 1000.0   ## px/s²: zapowiedź szarży zaczęta w marszu hamuje o tyle mocniej, żeby zdążył się odwrócić do źródła
 const LOST := 1.3            ## s: skończył szukać na niczym — stoi z opadającą głową, zanim wróci do domu
@@ -51,8 +52,10 @@ var _sought := false         ## w poprzednim tiku przeszukiwał
 var _stop_t := 0.0           ## s postoju w marszu: nasłuch i zwrot
 var _walk_t := 0.0           ## s marszu bez przystanku
 var _go := 0.0               ## 0–1: rozpęd marszu
+var _pace_v := 0.0           ## px/s z ostatniego tiku marszu
 var _paced := false          ## zwrotem rządzi `_pace`, nie przesunięcie ciała (odrzut od kuli nie obraca go tyłem)
 var _pausing := false        ## stoi i nasłuchuje w przeszukiwaniu
+var _listens := false        ## ten postój to nasłuch (przed zwrotem), nie sam zwrot
 var crash_t := 0.0           ## s ogłuszenia po uderzeniu w ścianę (`_sp` 4)
 var lunge_from := 0.0        ## x początku szarży
 var _room := 0.0             ## px ustąpione drugiemu Ślepcowi (0 albo PAIR_ROOM)
@@ -85,8 +88,10 @@ func reset() -> void:
 	_stop_t = 0.0
 	_walk_t = 0.0
 	_go = 0.0
+	_pace_v = 0.0
 	_paced = false
 	_pausing = false
+	_listens = false
 	_first = -1
 
 func tick_prelude(delta: float) -> void:
@@ -101,7 +106,7 @@ func tick_prelude(delta: float) -> void:
 
 ## Walczy, szarżuje albo leży ogłuszony: cichy dźwięk ani go nie zatrzyma, ani nie odwróci mu głowy.
 func _busy() -> bool:
-	return e._target != null or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0
+	return e._target != null or e._claw_wall != null or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0
 
 func on_wake() -> void:
 	if e._has_lead:
@@ -126,6 +131,7 @@ func _pace(delta: float) -> void:
 	var seeks: bool = e._has_lead and e._search_t > 0.0 and e._target == null
 	if _sought and not e._has_lead and not _busy():
 		lost_t = LOST
+		e.velocity.x = move_toward(_pace_v, 0.0, PACE_BRAKE * delta)      # rdzeń dał jeszcze krok szukania: kto już stał, dostawał szarpnięcie w środku zwrotu
 	_sought = seeks
 	_pausing = false
 	_paced = false
@@ -133,6 +139,7 @@ func _pace(delta: float) -> void:
 		_stop_t = 0.0
 		_walk_t = 0.0
 		_go = 1.0
+		_pace_v = e.velocity.x
 		return
 	_paced = true
 	if hark_t > 0.0 or lost_t > 0.0:
@@ -147,25 +154,31 @@ func _pace(delta: float) -> void:
 	if way == 0.0:
 		_walk_t = 0.0
 		_go = 0.0
+		_pace_v = 0.0
 		return
 	if _stop_t <= 0.0:
+		_listens = seeks and (_walk_t > 1.0 if way != e._facing else _walk_t >= SEEK_LEG)
 		if way != e._facing:
-			_stop_t = maxf(TURN_T + _go * PACE_T, LISTEN if seeks and _walk_t > 1.0 else 0.0)
+			_stop_t = TURN_T + (LISTEN if _listens else _go * PACE_T)
 			if e.is_on_wall():
 				_go = 0.0                              # już stoi; rozpęd w mur obracałby kierunek szukania co tik (`_sweep`)
-		elif seeks and _walk_t >= SEEK_LEG:
+		elif _listens:
 			_stop_t = LISTEN
 	if _stop_t > 0.0:
 		_stop_t -= delta
 		_walk_t = 0.0
-		_pausing = seeks
+		_pausing = seeks and _listens
 		_go = move_toward(_go, 0.0, delta / PACE_T)
-		if _stop_t <= TURN_T and _go <= 0.0:
+		if _stop_t <= TURN_T and _go <= 0.0 and way != e._facing:
 			e._facing = way
+			_stop_t = TURN_T                           # cały zwrot, także gdy kierunek zmienił się dopiero pod koniec postoju
+			_listens = false
+			_pausing = false
 	else:
 		_walk_t += delta
 		_go = move_toward(_go, 1.0, delta / PACE_T)
 	e.velocity.x = e._facing * absf(e.velocity.x) * _go * (SEEK_V if seeks else 1.0)
+	_pace_v = e.velocity.x
 
 ## Zwrot z marszu daje `_pace`; w pogoni i szarży, jak u innych, przesunięcie ciała.
 func heading(dx: float) -> float:
@@ -290,9 +303,10 @@ func _view_bits() -> int:
 
 ## U klienta obraz jest ok. 0,1 s za serwerem, czyli przy szarży 17 px przed ścianą. Uderzenie, pył i pozy czekają więc na obraz pozycji.
 func apply_pose_bits(bits: int) -> void:
-	if bits & 1 != 0 and _seen >= 0 and _seen & 1 == 0:
-		_slam_fx()
+	var hit := bits & 1 != 0 and _seen >= 0 and _seen & 1 == 0
 	_seen = bits
+	if hit:
+		_slam_fx()
 
 ## Serwer liczy z zegara szarży, nie z `_ai`: paczka wychodzi przed przeliczeniem stanu i niosła szarżę razem z ogłuszeniem.
 func _charging() -> bool:
@@ -303,9 +317,9 @@ func _slam_fx() -> void:
 	slams += 1
 	EnemyFx.body_slam(e.get_parent(), e.global_position, lunge_side())
 
-## Strona ściany: serwer zna kierunek szarży, klient zwrot z `_sync`.
+## Strona ściany: serwer zna kierunek szarży, klient zwrot z chwili, którą pokazuje obraz (ogłuszony stoi przodem do muru).
 func lunge_side() -> float:
-	return lunge_dir if NoiseMgr.is_server() else (e._net_face if e._net_face != 0.0 else e._view_facing)
+	return lunge_dir if NoiseMgr.is_server() else view_facing()
 
 ## Ogłuszony nie odwraca się, choć odbicie niesie go w tył; w ostatniej chwili zamachu (AIM_LOCK) też już nie: cios idzie tylko przed siebie (`front_only`).
 ## W zapowiedzi szarży zwrot daje `before_slide`: hamowanie z marszu obracało go z powrotem tyłem do źródła na całe 0,3 s.

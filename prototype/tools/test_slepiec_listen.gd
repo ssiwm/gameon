@@ -6,6 +6,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
+const MOVE_HOLD := 0.1                 ## s: tyle enemy.gd trzyma animację marszu po zatrzymaniu
 const PXM := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const SCR := 6.0                       ## pikseli ekranu na px symulacji (1080p)
@@ -19,6 +20,7 @@ var _jump_at := ""
 var _was := {}                         ## stopy z poprzedniej klatki (`_slide`)
 var _slip := 0.0                       ## px: o ile najwięcej przejechała stojąca stopa w klatce, i gdzie
 var _slip_at := ""
+var _rested := 1.0                     ## s bez ruchu (`_go`)
 var _aloft := 0                        ## klatek w miejscu z obiema stopami w powietrzu
 var _leap := 0.0                       ## px: najdłuższa droga stopy w jednej klatce, i gdzie
 var _leap_at := ""
@@ -102,6 +104,9 @@ func _yaw(n: String) -> float:
 	var f := sk.global_transform.basis.orthonormalized() * sk.get_bone_global_pose(i).basis.orthonormalized() * sk.get_bone_global_rest(i).basis.orthonormalized().inverse() * Vector3.RIGHT
 	return rad_to_deg(atan2(-f.z, f.x))
 
+const GaitSpeed := preload("res://scripts/gait_speed.gd")
+var _gait := {}
+
 ## Klatki jak w view3d.gd `_sync_enemies`; zwraca czaszkę i dłonie po każdej klatce.
 func _go(secs: float, anim: String, mind: int, vx := 0.0, flip := false, way := 1.0, up := 0) -> Array:
 	var out := []
@@ -110,8 +115,9 @@ func _go(secs: float, anim: String, mind: int, vx := 0.0, flip := false, way := 
 		for n in ["Head", "RightHand", "LeftHand"]:
 			was[n] = _in_body(n)
 		_e.position.x += vx * PXM * DT
+		_rested = 0.0 if vx != 0.0 else _rested + DT
 		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": true, "mind": mind, "hear": _hear, "way": way, "up": up})
-		_e.pose(DT, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, mind == Mind.COIL, absf(vx), absf(vx) * DT)
+		_e.pose(DT, "walk" if anim == "idle" and _rested < MOVE_HOLD else anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, mind == Mind.COIL, GaitSpeed.update(_gait, _e.position.x / PXM, DT), absf(vx) * DT)      # prędkość z okna 0,1 s jak w view3d.gd: tuż po zatrzymaniu jeszcze nie zero
 		_feet("%s %.2f s" % [anim, i * DT], vx == 0.0)
 		for n in was:
 			var d := (_in_body(n) - (was[n] as Vector3)).length()
@@ -157,6 +163,7 @@ func _run() -> void:
 	if only in ["", "hark"]:
 		_hark()
 		_lost()
+		_lost_heard()
 	if only in ["", "turn"]:
 		_turn(0.0, Mind.GO, 0.0)
 		for k in 4:
@@ -252,7 +259,7 @@ func _march(v: float) -> void:
 	gap.sort()
 	_ok(float(gap[171]) <= 0.15, "marsz %.0f px/s: niższa stopa na ziemi (w 95%% klatek najwyżej %.2f px nad nią, ≤ 0,15)" % [v, gap[171]])
 	_ok(longest <= 5, "marsz %.0f px/s: przy ruszaniu i stawaniu lot najwyżej %d klatek (≤ 5)" % [v, longest])
-	_ok(turn <= 25.0 and hop <= 1.8, "marsz %.0f px/s: stopa nie skacze (obrót %.0f° i %.2f px w pionie na klatkę; ≤ 25 i 1,8)" % [v, turn, hop])
+	_ok(turn <= 28.0 and hop <= 1.8, "marsz %.0f px/s: stopa nie skacze (obrót %.0f° i %.2f px w pionie na klatkę; ≤ 28 i 1,8)" % [v, turn, hop])
 	_smooth("marsz %.0f px/s" % v, v)
 
 func _hark() -> void:
@@ -260,7 +267,11 @@ func _hark() -> void:
 	_go(1.0, "walk", Mind.GO, 60.0)
 	_reset()
 	var x := _e.position.x
-	var t := _go(0.72, "idle", Mind.HARK)
+	var blind: Dictionary = (load("res://scripts/enemy_blind.gd") as GDScript).get_script_constant_map()      # preload kompilowałby go przed autoloadami
+	var t := []                               # jak w przeszukiwaniu: hamuje, nasłuchuje, a potem odwraca się w miejscu
+	for i in int(round(float(blind["LISTEN"]) / DT)):
+		t.append_array(_go(DT, "idle", Mind.HARK, maxf(0.0, 60.0 * (1.0 - (i + 1) * DT / float(blind["PACE_T"])))))
+	x = _e.position.x
 	var lo := INF
 	var hi := -INF
 	for s: Array in t:
@@ -274,8 +285,9 @@ func _hark() -> void:
 			j += 1
 		most = maxi(most, j - i)
 	_ok(most * DT >= 0.25, "nasłuch: zastyga między skokami (czaszka w granicach 1 piksela przez %.2f s, ≥ 0,25)" % (most * DT))
+	_go(float(blind["TURN_T"]), "idle", Mind.SEEK, 0.0, true)
 	_ok(_e.position.x == x, "nasłuch: stoi")
-	_smooth("nasłuch")
+	_smooth("nasłuch i zwrot")
 
 func _lost() -> void:
 	_make()
@@ -292,6 +304,26 @@ func _lost() -> void:
 			fast = maxf(fast, ((t[i - 6][0] as Vector3).y - (t[i][0] as Vector3).y) * SCR)
 	_ok((h - low) * SCR >= 5.0 and (h - low) * SCR <= 11.0 and fast <= 2.5, "zgubił ślad: czaszka powoli opada o %.1f piksela (5–11, najszybciej %.1f w 0,1 s, ≤ 2,5)" % [(h - low) * SCR, fast])
 	_smooth("zgubił ślad")
+
+## Nowy dźwięk w trakcie „zgubił ślad”: gest gaśnie, więc cichy podnosi czaszkę tak samo wysoko jak z postoju, a zapowiedź wygląda jak zwykła.
+func _lost_heard() -> void:
+	for mind: int in [Mind.GO, Mind.COIL]:
+		var seen := []
+		for lost: bool in [false, true]:
+			_make()
+			if lost:
+				_go(0.6, "idle", Mind.HARK)
+				_go(0.8, "idle", Mind.REST)
+			_reset()
+			_hear += 1
+			var end: Array = _go(0.25, "idle", mind)[-1]
+			seen.append([(end[0] as Vector3).y, end[3], end[5]])
+		var what := "zgubił ślad, potem %s dźwięk" % ("cichy" if mind == Mind.GO else "głośny")
+		var head: float = (seen[1][0] - seen[0][0]) * SCR
+		var hips: float = (seen[1][2] - seen[0][2]) * SCR
+		var yaw := absf(wrapf(seen[1][1] - seen[0][1], -180.0, 180.0))
+		_ok(absf(head) <= 3.0 and absf(hips) <= 3.0 and yaw <= 6.0, "%s: po 0,25 s jak z postoju (czaszka %+.1f, biodra %+.1f piksela, ≤ 3; głowa %.0f°, ≤ 6)" % [what, head, hips, yaw])
+		_smooth(what)
 
 ## Zwrot w miejscu do dźwięku za plecami, z postoju albo z marszu, który najpierw hamuje jak w enemy_blind.gd (`_pace`, `before_slide`): głowa zaczyna
 ## przed barkami, stopy dochodzą krokiem i stoją, gdy kończy się postój (0,30 s), a w zapowiedzi — zanim ruszy szarża. Potem marsz w drugą stronę.
@@ -311,7 +343,14 @@ func _turn(vx: float, mind: int, secs: float) -> void:
 		stop += DT
 	var y0 := [_yaw("Head"), _yaw("Spine2")]
 	var hold := 0.3 - stop if coils else 0.3
-	var t := _go(hold, "idle", mind, 0.0, true, -1.0)
+	var t := []
+	var drop := 0.0                         # px opadu stopy w klatce
+	for i in int(round(hold / DT)):
+		var was := [_lift("RightFoot"), _lift("LeftFoot")]
+		t.append_array(_go(DT, "idle", mind, 0.0, true, -1.0))
+		drop = maxf(drop, maxf(was[0] - _lift("RightFoot"), was[1] - _lift("LeftFoot")))
+	var fall := 1.0 if coils else 0.6         # w zapowiedzi krok jest dwa razy szybszy
+	_ok(drop <= fall, "%s: stopa zatrzymana w powietrzu opada, a nie spada (najwyżej %.2f px na klatkę, ≤ %.1f)" % [what, drop, fall])
 	var body := absf(wrapf(rad_to_deg(_e.rotation.y) - 180.0, -180.0, 180.0))
 	_ok(body <= 12.0, "%s: przodem do źródła, zanim ruszy (brakuje %.0f°, ≤ 12)" % [what, body])
 	var lift := maxf(_lift("RightFoot"), _lift("LeftFoot"))

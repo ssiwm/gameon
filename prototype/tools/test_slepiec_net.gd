@@ -2,7 +2,7 @@ extends SceneTree
 ## Ślepiec w sieci (raport Slepiec-AAA L1, 1.7.990): dwa procesy ENet na z1_m2 bez bota. Host zwabia go hałasem pod ścianę, a klient patrzy na model:
 ## poza szarży zaczyna się razem z ruchem, a uderzenie i ogłuszenie przychodzą, gdy obraz jest przy ścianie. Obraz klienta jest ok. 0,1 s za serwerem,
 ## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Od 1.7.991 klient widzi też zapowiedź (`mind`) i stronę
-## dźwięku (`way`), a przed szarżą cichy dźwięk: licznik, stronę, nasłuch w miejscu i zwrot zgodny z ruchem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca
+## dźwięku (`way`), a przed szarżą cichy dźwięk: licznik, stronę i piętro, nasłuch w miejscu i zwrot zgodny z ruchem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca
 ## w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu.
 ## Uruchamia `test_net_session.sh`.
 
@@ -79,6 +79,7 @@ func _host(e: Node2D) -> void:
 	e._has_lead = false
 	e.velocity = Vector2.ZERO
 	e.global_position = home
+	e._beh._note(home + Vector2(60.0, -60.0))            # dźwięk piętro wyżej
 	await create_timer(0.8).timeout
 	for i in TRIES:
 		e.global_position = home
@@ -142,6 +143,7 @@ func _quiet(e: Node2D) -> void:
 		last = x
 	_check(seen.has(Mind.GO) and seen.has(Mind.SEEK) and harks > 5 and crept <= 1.0, "klient: idzie, szuka i nasłuchuje w miejscu (stany %s, nasłuch %d klatek, ruch w nim %.1f px)" % [seen.keys(), harks, crept])
 	_check(went > 40.0 and astray <= 1, "klient: patrzy tam, dokąd idzie (%.0f px, tyłem %d klatek, ≤ 1)" % [went, astray])
+	_check(int(info["up"]) == 0 and await _until(func(): return int(e.view_info()["up"]) == 1, 6.0), "klient: dźwięk piętro wyżej podnosi mu twarz (piętro %d → %d)" % [int(info["up"]), int(e.view_info()["up"])])
 
 func _client(e: Node2D) -> void:
 	var wall := _wall(e.global_position, -1.0)

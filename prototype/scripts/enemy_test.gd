@@ -6978,8 +6978,9 @@ func _test_slepiec_mind() -> void:
 		was = mind.call()
 	var want: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * 0.6
 	check("Ślepiec/szukanie: przez całe %.0f s przechodzi tyle co bez postojów (±5%%)" % float(e._def["search"]), t > 5.8 and absf(went / t / want - 1.0) <= 0.05, "%.1f px/s, przedtem %.1f (%.2f s)" % [went / t, want, t])
-	check("Ślepiec/szukanie: przed zawróceniem staje i nasłuchuje, widok o tym wie", stops >= 2 and harks >= 1.0 and harks <= 2.0, "%d postoje, razem %.2f s" % [stops, harks])
+	check("Ślepiec/szukanie: przed zawróceniem staje i nasłuchuje, widok o tym wie", stops >= 2 and harks >= 1.2 and harks <= 2.6, "%d postoje, razem %.2f s" % [stops, harks])
 	# zgubił ślad: stoi, zanim wróci do domu za plecami
+	e._home = e.global_position - Vector2(e._facing * 90.0, 0.0)      # nie obok: zasnąłby na miejscu
 	t = 0.0
 	last = e.global_position.x
 	var stand := 0.0
@@ -6994,6 +6995,50 @@ func _test_slepiec_mind() -> void:
 			stand = t
 	check("Ślepiec/zgubił ślad: stoi ok. 1,3 s, dopiero potem rusza do domu", stand >= 1.2 and stand <= 1.9 and mind.call() == Mind.REST, "%.2f s" % stand)
 	check("Ślepiec/marsz: ani razu nie idzie tyłem (zawraca w miejscu)", astray == 0, "%d tików" % astray)
+	# szukanie kończy się w trakcie nasłuchu: stoi dalej, bez szarpnięcia i bez kroku tyłem
+	e._home = Vector2(x - 200.0, y)
+	e.active = true
+	e._beh.reset()
+	e.velocity = Vector2.ZERO
+	e.global_position = Vector2(x, y)
+	e._phys_x = x                              # przeniesienie to nie krok: nie obraca go
+	e._facing = 1.0
+	e._sweep_dir = 1.0
+	e._lead_at(Vector2(x + 4.0, y))
+	t = 0.0
+	while t < 6.0 and not (e._beh._pausing and absf(e.velocity.x) < 0.5):
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	last = e.global_position.x
+	e._search_t = 99.0
+	var jerk := 0.0
+	for i in 40:
+		await get_tree().physics_frame
+		jerk = maxf(jerk, absf(e.velocity.x))
+	check("Ślepiec/zgubił ślad w trakcie nasłuchu: stoi, bez szarpnięcia", t < 6.0 and not e._has_lead and jerk < 1.0 and absf(e.global_position.x - last) < 0.1, "%.0f px/s, %.1f px" % [jerk, e.global_position.x - last])
+	# kierunek zmienia się pod koniec zwrotu: czeka cały drugi zwrot
+	e._beh.reset()
+	e.velocity = Vector2.ZERO
+	e.global_position = Vector2(x, y)
+	e._phys_x = x
+	e._facing = 1.0
+	e._lead_at(Vector2(x - 200.0, y))
+	t = 0.0
+	while t < 1.0 and not (e._facing < 0.0 and e._beh._stop_t < 0.06):
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	e._lead_at(Vector2(x + 200.0, y))
+	last = e.global_position.x
+	stand = 0.0
+	while stand < 1.0 and absf(e.global_position.x - last) < 0.1:
+		await get_tree().physics_frame
+		stand += get_physics_process_delta_time()
+	check("Ślepiec/zwrot: nowy kierunek pod koniec zwrotu — odwraca się do końca, zanim ruszy", t < 1.0 and stand >= 0.29 and stand <= 0.4 and e._facing > 0.0, "%.2f s" % stand)
+	e._beh.reset()
+	e._claw_wall = strip                        # drapie barykadę
+	e._beh.on_heard_noise(Vector2(x - 100.0, y), 100.0, 0.6)
+	check("Ślepiec/barykada: cichy dźwięk nie przerywa drapania", e._beh.hark_t == 0.0)
+	e._claw_wall = null
 	e._lead_at(Vector2(x, y))
 	e._beh.lost_t = 1.0
 	await get_tree().physics_frame
