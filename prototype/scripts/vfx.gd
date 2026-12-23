@@ -117,12 +117,17 @@ static func steam(parent: Node, pos: Vector2) -> void:
 	burst(parent, pos + Vector2(0, -2), Color(0.62, 0.62, 0.60, 0.35), 10, 6.0, 26.0, Vector2.UP, 35.0, -30.0, 1.4, Vector2(2.0, 4.0), false, true)
 	splash(parent, pos, 0.3)
 
-## Krew przy trafieniu.
+## Krew przy trafieniu: ciemne krople w świetle sceny, jak krew Żyły (`boss.gd _blood`) i kałuże na ziemi.
+## Do 1.7.972 miały kolor (0,45, 0,04, 0,06) bez cieniowania. Shader bierze kolor cząstek za liniowy, więc wychodził z tego jasny róż, który
+## świecił w ciemności, a krople po 13–26 cm wyglądały jak kulki. Teraz są drobniejsze, więc leci ich dwa razy więcej.
 static func blood(parent: Node, pos: Vector2, dir: Vector2, amount := 8) -> void:
-	burst(parent, pos, Color(0.45, 0.04, 0.06), amount, 30.0, 110.0, dir, 45.0, 520.0, 0.5, Vector2(1.0, 2.0))
+	burst(parent, pos, BLOOD_COLOR, amount * 2, 30.0, 110.0, dir, 45.0, 520.0, 0.5, Vector2(0.4, 1.2), false, true)
+
+## Krew w cząstkach (kolor liniowy) — zawsze z `shaded`.
+const BLOOD_COLOR := Color(0.10, 0.006, 0.008, 0.95)
 
 ## Czarna maź Stalkera przy trafieniu (STALKER_PLAN.md ST1.1, `Arsenal.Mat.GOO`): mniej kropel niż krwi, wolniej, ciężej i dłużej (gęsta ciecz).
-## Cieniowane — w ciemności nie świecą jak krew; widać je w snopie latarki i w błysku strzału („słyszysz, nigdy nie widzisz”, GDD §13).
+## Cieniowane jak krew — w ciemności nie świecą; widać je w snopie latarki i w błysku strzału („słyszysz, nigdy nie widzisz”, GDD §13).
 static func goo(parent: Node, pos: Vector2, dir: Vector2, amount := 4) -> void:
 	burst(parent, pos, GOO_COLOR, amount, 16.0, 62.0, dir, 32.0, 640.0, 0.7, Vector2(1.2, 2.4), false, true)
 

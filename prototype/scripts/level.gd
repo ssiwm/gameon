@@ -604,8 +604,8 @@ func _vein_gate_rpc(id: String, closed: bool, pull: bool) -> void:
 	(_vein_gate.get_child(0) as CollisionShape2D).set_deferred("disabled", not closed)
 	var r := vein_gate_rect()
 	Audio.play_variant_at("impact_flesh", 3, r.get_center(), Audio.BUS_WORLD, 0.0, 0.55)
-	Vfx.burst_fx(Vector2(r.get_center().x, r.end.y - 2.0), {"color": Color(0.3, 0.1, 0.08), "amount": 18, "life": 0.6, "dir": Vector2.UP,
-		"spread": 60.0, "vmin": 30.0, "vmax": 90.0, "gravity": Vector2(0, 260)})
+	Vfx.burst_fx(Vector2(r.get_center().x, r.end.y - 2.0), {"color": Vfx.BLOOD_COLOR, "shaded": true, "amount": 36, "life": 0.6, "dir": Vector2.UP,
+		"spread": 60.0, "vmin": 30.0, "vmax": 90.0, "gravity": Vector2(0, 260), "smin": 0.4, "smax": 1.2})
 	if not closed or not pull:
 		return
 	var i := 0
