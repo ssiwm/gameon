@@ -95,6 +95,8 @@ func layout() -> Array:
 		out.append({"id": l["id"], "text": l["text"], "rect": rect, "at": at, "tag": tag, "from": from, "to": to,
 			"state": l["state"], "a": float(l["a"]), "lines": lines, "px": px, "font": f})
 	for l in out:
+		if l["from"] == l["to"]:
+			continue
 		for o in out:
 			if crosses(l, o["rect"]):
 				l["from"] = l["to"]                               # wąski ekran, długie nazwy: bez kreski przez cudzy napis
@@ -102,8 +104,13 @@ func layout() -> Array:
 
 ## Kreska od nazwy do części przechodzi przez napis.
 static func crosses(l: Dictionary, r: Rect2) -> bool:
+	var from: Vector2 = l["from"]
+	var to: Vector2 = l["to"]
+	var g := r.grow(-1.0)
+	if maxf(from.x, to.x) < g.position.x or minf(from.x, to.x) > g.end.x or maxf(from.y, to.y) < g.position.y or minf(from.y, to.y) > g.end.y:
+		return false                                             # prawie każda para: bez tego 57 podpisów to 68 tys. prób na klatkę
 	for i in 21:
-		if r.grow(-1.0).has_point((l["from"] as Vector2).lerp(l["to"], i / 20.0)):
+		if g.has_point(from.lerp(to, i / 20.0)):
 			return true
 	return false
 
