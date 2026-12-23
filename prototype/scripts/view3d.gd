@@ -1991,7 +1991,7 @@ var _front_nest := Vector3.ZERO            ## tak samo gniazdo przed Żyłą, al
 const NEST_FRONT_Z := 1.25                 ## m: gniazdo w hali stoi 16 px od śpiącej Żyły, więc przy ENEMY_Z całe siedziało w jej ciele i nie było widać celu misji
 const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jeszcze jej ciało
 const NEST_LIGHT_Z := 0.8                  ## m bliżej kamery niż zwykłe światło: przy 1 m stało w samej skórze i dół gniazda świecił jak lawa
-const NEST_FLAMES := 96
+const NEST_FLAMES := 64                    ## języki ognia w pierścieniu przy pełnej jakości efektów
 const NEST_FIRE_R := 0.92                  ## m: pierścień płomieni tuż za skorupą
 const NEST_FRONT_S := 0.6                  ## s po zniszczeniu: bryzg pęknięcia też przed Żyłą, a potem jej krew zostaje przy niej
 
@@ -2037,7 +2037,11 @@ func _lane_lift(pos: Vector2) -> float:
 ## m, o które to gniazdo stoi przed ENEMY_Z (światła, płomienie, iskry). Po węźle, nie po pozycji: wilk na przednim pasie biegnący obok
 ## przesuwałby je na chwilę ku kamerze.
 func _nest_lift(id: int) -> float:
-	return float((_estate.get(id, {}) as Dictionary).get("cz", ENEMY_Z)) - ENEMY_Z
+	var st: Dictionary = _estate.get(id, {})
+	if st.has("cz"):
+		return float(st["cz"]) - ENEMY_Z
+	var n := instance_from_id(id) as Node2D                      # daleko od kamery widok jeszcze go nie postawił
+	return nest_z(n, get_tree().get_nodes_in_group("boss")) - ENEMY_Z if n != null and n.is_inside_tree() else 0.0
 
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
@@ -8049,6 +8053,11 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 	_world.add_child(f)
 	_burn[id] = [host, f, "host", _life + seconds]
 
+## Wołane z `Vfx.extinguish`: płomienie na ciele gasną w następnej klatce.
+func mirror_extinguish(host: Node2D) -> void:
+	if _burn.has(host.get_instance_id()):
+		_burn[host.get_instance_id()][3] = -1.0
+
 ## Gniazdo jest grube na 2 m: płomienie z linii w jego osi paliły się w środku i nie było ich widać. Pierścień wychodzi przed skorupę i na boki.
 func _ring_fire(root: Node3D) -> void:
 	for ch in root.get_children():
@@ -8062,8 +8071,12 @@ func _ring_fire(root: Node3D) -> void:
 		p.emission_ring_height = 1.2                            # ogień wspina się po skorupie, nie leży u podstawy
 		p.position.y = 0.4
 		if p.name == "Flame":
-			(p.mesh as QuadMesh).size = Vector2(0.22, 0.72)     # języki: z bliska okrągłe plamy zwykłego ognia wyglądały jak bańki
-			p.amount = NEST_FLAMES
+			(p.mesh as QuadMesh).size = Vector2(0.24, 0.66)     # języki: z bliska okrągłe plamy zwykłego ognia wyglądały jak bańki
+			p.amount = maxi(20, roundi(NEST_FLAMES * Settings.vfx_mult()))
+			for i in [1, 2]:                                      # addytywne języki nakładają się w pierścieniu: pełna moc dawała białą plamę
+				p.color_ramp.set_color(i, Color(p.color_ramp.get_color(i), 0.27))
+		else:
+			p.amount = maxi(4, roundi(p.amount * Settings.vfx_mult()))
 
 ## Wołane z `Vfx.shock`: fala uderzeniowa jako rozszerzający się pierścień zwrócony do kamery.
 func mirror_shock(pos: Vector2, radius: float) -> void:

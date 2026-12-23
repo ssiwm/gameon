@@ -190,6 +190,41 @@ func _nests() -> void:
 		lit.all(func(l) -> bool: return l != null and bool(l.no_shadow) and int(l.get_meta("nest", 0)) == nest.get_instance_id()))
 	nest._fire_left = 0.0
 
+	# ogień: samo płonięcie u klienta nie szarpie modelem, reset (u serwera i u klienta, także bez różnicy HP) gasi go od razu, a dołączający go widzi
+	nest._synced = true
+	nest._ignite_fx(3.0)
+	nest._charred = 0.4
+	nest._flash = 0.0
+	nest._sync(nest.hp - 4.0, true, nest._hits, nest._pulse_t, 2.5, 0.4)
+	var fire := [is_zero_approx(nest._flash), nest._fire_left > 0.0, is_equal_approx(nest._charred, 0.4)]
+	nest._sync(nest.hp, true, nest._hits, nest._pulse_t, 0.0, 0.0)
+	fire.append_array([nest._fire_left == 0.0 and nest._charred == 0.0, nest.get_node_or_null("_BurnLight") == null and nest.get_node_or_null("_BurnFlick") == null])
+	nest._ignite_fx(3.0)
+	nest.reset_enemy()
+	fire.append_array([nest._fire_left == 0.0, nest.get_node_or_null("_BurnLight") == null and nest.get_node_or_null("_BurnTimer") == null])
+	nest._synced = false
+	nest._sync(30.0, true, 0, nest._pulse_t, 2.0, 0.7)
+	fire.append_array([nest._fire_left == 2.0 and nest.get_node_or_null("_BurnLight") != null, is_equal_approx(nest._charred, 0.7)])
+	nest._ignite_fx(3.0)
+	nest._set_alive(false)
+	fire.append_array([nest.get_node_or_null("_BurnLight") == null, not bool(nest._glow.enabled)])
+	nest.reset_enemy()
+	fire.append(bool(nest._glow.enabled))
+	check("gniazdo: ogień bez szarpania, gaśnie z resetem i pęknięciem, dołączający go widzi %s" % str(fire), not fire.has(false))
+
+	# klient odstaje od zegara serwera o sekundę: dogania płynnie, fala ani na moment się nie cofa
+	nest.set_process(false)
+	var ahead: float = nest._pulse_t + 1.0
+	nest._sync(nest.hp, true, nest._hits, ahead, 0.0, 0.0)
+	var steps: Array[float] = []
+	for k in 300:
+		var before: float = nest._pulse_t
+		nest._process(1.0 / 60.0)
+		steps.append(float(nest._pulse_t) - before)
+	nest.set_process(true)
+	check("gniazdo: klient dogania zegar serwera bez skoku (brak %.3f s, krok %.4f–%.4f s)" % [ahead + 5.0 - float(nest._pulse_t), steps.min(), steps.max()],
+		absf(ahead + 5.0 - float(nest._pulse_t)) < 0.01 and steps.min() > 0.0 and steps.max() < 0.03)
+
 	var was := player.global_position
 	var listener: Vector2 = Audio._listener_pos
 	var caps: Array[String] = []
@@ -222,7 +257,7 @@ func _nests() -> void:
 	for step: Array in [["bullet", 2.5], ["fire", 6.0], ["cli", 2.5, 1], ["cli", 6.0, 0]]:
 		_hush("nest_hit")
 		if step[0] == "cli":
-			nest._sync(nest.hp - float(step[1]), true, nest._hits + int(step[2]), 0.0)
+			nest._sync(nest.hp - float(step[1]), true, nest._hits + int(step[2]), nest._pulse_t, 0.0, 0.0)
 		else:
 			nest.take_hit({"amount": step[1], "pos": nest.global_position, "type": step[0]})
 		hits.append(_voice("nest_hit") != null)
@@ -235,7 +270,7 @@ func _nests() -> void:
 		for fam in ["nest_hit", "nest_swell"]:
 			_hush(fam)
 		nest._synced = false
-		nest._sync(state[0], state[1], 7, 1.0)
+		nest._sync(state[0], state[1], 7, 1.0, 0.0, 0.0)
 		late.append_array([_voice("nest_hit") == null and _voice("nest_swell") == null, bool(nest.view_info()["gone"]), is_equal_approx(float(nest._pulse_t), 1.0)])
 	check("gniazdo: dołączający widzi stan bez spóźnionych efektów %s" % str(late), late == [true, false, true, true, true, true])
 	nest.reset_enemy()
@@ -1037,6 +1072,8 @@ func _net_order() -> void:
 class NestView extends Node:
 	var scans := 0
 	func lights_changed() -> void: scans += 1
+	func mirror_burning(_host: Node2D, _seconds: float) -> void: pass
+	func mirror_extinguish(_host: Node2D) -> void: pass
 	func spawn_burst(_at: Vector2, _cfg: Dictionary) -> void: pass
 	func mirror_gib(_b: Node, _kind: Variant, _sz: Variant) -> void: pass
 	func mirror_blood(_at: Vector2, _r: float, _acid := false) -> void: pass

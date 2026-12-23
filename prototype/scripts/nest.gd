@@ -52,6 +52,7 @@ const PULSE_R := 420.0         ## px (34 m): dalej puls milczy, a powrót w zasi
 var _pulse_t := 0.0            ## s: zegar pulsu; staje w pauzie i przy zatrzymaniu klatki, a dołączający dostaje go od serwera
 var _pulse_ph := 0.0           ## faza 0..1
 var _pulse_near := false
+var _pulse_fix := 0.0          ## s: o tyle klient odstaje od zegara serwera (np. po `Feel.hitstop`); nadrabia płynnie, bez skoku fali
 ## Trafienia bronią (serwer): płonięcie i strumień ognia zabierają HP, ale nie trzaskają skorupą — z samego ubytku HP klient by tego nie wiedział.
 var _hits := 0
 ## Klient: czy był już pierwszy stan z serwera. Dołączający w trakcie misji widzi gniazda takie, jakie są, bez spóźnionych trafień i wybuchów.
@@ -88,8 +89,8 @@ func reset_enemy() -> void:
 	hp = MAX_HP
 	_burn = 0.0
 	_fx_left = 0.0
-	_fire_left = 0.0
 	_charred = 0.0
+	_put_out()
 	_set_alive(true)
 	_send_state(999.0)
 
@@ -103,6 +104,9 @@ func _set_alive(a: bool) -> void:
 			_fx_light.queue_free()
 	alive = a
 	visible = a
+	_glow.enabled = a                                              # od razu: przegląd świateł w widoku jest co 0,5 s
+	if not a:
+		Vfx.extinguish(self)
 	Hurtbox.set_enabled(self, a)
 
 ## Obrażenia z broni (combat.gd).
@@ -170,11 +174,15 @@ func _acid_splash(id: int) -> void:
 ## Płomienie na gnieździe — każdy peer (3D: view3d.gd `mirror_burning`, gasną same, gdy gniazdo pęknie).
 @rpc("authority", "call_local", "reliable")
 func _ignite_fx(seconds: float) -> void:
-	Vfx.burning(self, seconds)
-	var l := get_node_or_null("_BurnLight") as Lights.GameLight
+	var l := Vfx.burning(self, seconds)
 	if l != null:
 		_own_light(l)                                              # blask ognia też przed skorupą, a nie w środku bryły
 	_fire_left = maxf(_fire_left, seconds)
+
+## Ogień gaśnie od razu: reset misji stawia całe, niepłonące gniazdo.
+func _put_out() -> void:
+	_fire_left = 0.0
+	Vfx.extinguish(self)
 
 func take_bullet(_from_pos: Vector2, dmg: float = 8.0) -> void:
 	_damage(dmg, true)
@@ -183,12 +191,12 @@ func _damage(dmg: float, shell: bool) -> void:
 	if not NoiseMgr.is_server() or not alive:
 		return
 	hp -= dmg
-	_flash = 0.08
 	_hits += int(shell)
 	if hp <= 0.0:
 		_destroy()
 		return
 	if shell:
+		_flash = 0.08
 		_hit_fx()
 	_send_state(999.0)
 
@@ -291,24 +299,28 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.5
-	_sync.rpc(hp, alive, _hits, _pulse_t)
+	_sync.rpc(hp, alive, _hits, _pulse_t, _fire_left, _charred)
 
 @rpc("authority", "call_remote", "reliable")
-func _sync(new_hp: float, is_alive: bool, hits: int, beat_t: float) -> void:
+func _sync(new_hp: float, is_alive: bool, hits: int, beat_t: float, fire: float, charred: float) -> void:
 	var fresh := not _synced
 	_synced = true
 	if fresh:
 		_pulse_t = beat_t
 		_pulse_ph = _beat_phase()
-	elif new_hp < hp - 0.01:
+	elif is_alive and hits != _hits and new_hp < hp - 0.01:        # samo płonięcie nie szarpie modelem, jak u serwera
 		_flash = 0.08
-		if is_alive and hits != _hits:
-			_hit_fx()
+		_hit_fx()
+	_pulse_fix = beat_t - _pulse_t
 	_hits = hits
-	if new_hp > hp + 0.5:                                          # reset misji: nowe gniazdo bez śladów ognia
-		_fire_left = 0.0
-		_charred = 0.0
 	hp = new_hp
+	# ogień i zwęglenie narastają u każdego same; serwer rozstrzyga, gdy zgasły (reset misji), a dołączającemu podaje je od razu
+	if fire <= 0.0 and _fire_left > 0.0:
+		_put_out()
+	elif fresh and fire > 0.0 and is_alive:
+		_ignite_fx(fire)
+	if fresh or charred <= 0.0:
+		_charred = charred
 	if alive and not is_alive:
 		_gone = fresh
 		_set_alive(false)
@@ -321,14 +333,16 @@ func _process(delta: float) -> void:
 	if _fire_left > 0.0:
 		_fire_left = maxf(0.0, _fire_left - delta)
 		_charred = minf(1.0, _charred + delta / CHAR_TIME)
-	_pulse_t += delta
+	var fix := clampf(_pulse_fix, -0.25 * delta, 0.25 * delta)
+	_pulse_fix -= fix
+	_pulse_t += delta + fix
 	if visible:
 		queue_redraw()
 		var ph := _beat_phase()
 		# poświata: ogień ją wzmacnia, a zwęglone gniazdo prawie gaśnie — inaczej płonące i wypalone wyglądały tak samo
 		var heat := 1.25 if _fire_left > 0.0 else 1.0 - 0.65 * _charred
 		_glow.energy = (0.35 + 0.10 * (1.0 + sin(ph * TAU) * Settings.fx_mult())) * heat
-		if ph < _pulse_ph:
+		if ph < _pulse_ph and (_synced or NoiseMgr.is_server()):       # klient przed pierwszym stanem nie wie, czy gniazdo jeszcze żyje
 			_pulse_fx()
 		_pulse_ph = ph
 

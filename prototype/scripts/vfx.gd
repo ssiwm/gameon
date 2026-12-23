@@ -520,16 +520,17 @@ static func quake(pos: Vector2, radius: float, strength := 1.0) -> void:
 		view3d.call("kick_lamps", pos, radius, strength)
 
 ## Płomienie na ciele (wróg, beczka) przez `seconds`: cząstki + migoczące światło (bez dublowania przy ponownym podpaleniu).
-static func burning(host: Node2D, seconds: float) -> void:
+## Zwraca to światło (gniazdo stawia je przed swoją skorupą).
+static func burning(host: Node2D, seconds: float) -> Lights.GameLight:
 	if host == null or not host.is_inside_tree():
-		return
+		return null
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_burning", host, seconds)      # płomienie na ciele to cząsteczki 3D
 	var existing_tm := host.get_node_or_null("_BurnTimer") as Timer
 	var existing_lt := host.get_node_or_null("_BurnLight")
 	if existing_tm != null and is_instance_valid(existing_tm) and not existing_tm.is_queued_for_deletion() and existing_lt != null and is_instance_valid(existing_lt) and not existing_lt.is_queued_for_deletion():
 		existing_tm.start(maxf(existing_tm.time_left, seconds))
-		return
+		return existing_lt as Lights.GameLight
 	var lt := Lights.make_light(Lights.radial(), 2.4, Color(1.0, 0.55, 0.22), 0.45, false)
 	lt.name = "_BurnLight"
 	lt.position = Vector2(0, -8)
@@ -541,12 +542,24 @@ static func burning(host: Node2D, seconds: float) -> void:
 	tm.wait_time = seconds
 	host.add_child(tm)
 	var flick := Timer.new()
+	flick.name = "_BurnFlick"
 	flick.wait_time = 0.08
 	host.add_child(flick)
 	flick.timeout.connect(_flicker.bind(lt))
 	flick.start()
 	tm.timeout.connect(_end_burning.bind(lt, flick, tm))
 	tm.start()
+	return lt
+
+## Gasi od razu ogień z `burning` (gniazdo po pęknięciu i po resecie misji): inaczej światło i płomienie dopalały się na nowym celu.
+static func extinguish(host: Node2D) -> void:
+	for part: String in ["_BurnTimer", "_BurnFlick", "_BurnLight"]:
+		var c := host.get_node_or_null(part)
+		if c != null:
+			host.remove_child(c)
+			c.queue_free()
+	if view3d != null and is_instance_valid(view3d):
+		view3d.call("mirror_extinguish", host)
 
 ## `lt` bez typu: po zwolnieniu światła (koniec płomienia / śmierć wroga) typowany argument zwolnionego obiektu daje błąd
 ## „Cannot convert argument 1 from Object to Object" przy każdym tiku timera.
