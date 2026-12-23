@@ -631,6 +631,10 @@ func _test_listener() -> void:
 	var info := {"amount": 10.0, "dir": Vector2.RIGHT, "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet"}
 	var res: Dictionary = l.take_hit(info.duplicate())
 	check("Podsłuchacz/pole: trafienie 10 → 1 HP (−90%) i szary hitmarker (mat 1)", absf((hp0 - l.hp) - 1.0) < 0.01 and int(res["mat"]) == 1, "%.2f mat=%s" % [hp0 - l.hp, res.get("mat")])
+	check("Podsłuchacz/pole: widok wie, że kulę stłumiło pole", l.hit_zone & l.HIT_FIELD != 0)
+	var copy = load("res://scripts/enemy_listener.gd").new(l)
+	copy.apply_net_bits(l._beh.net_bits())
+	check("Podsłuchacz/pole: dołączający dostaje resztę czasu pola", l._beh.shield_t > 0.5 and absf(copy.shield_t - l._beh.shield_t) <= 0.011, "%.2f / %.2f" % [copy.shield_t, l._beh.shield_t])
 	hp0 = l.hp
 	l.take_bullet(l.global_position, 10.0)
 	check("Podsłuchacz/pole: pocisk bota (take_bullet) też −90%", absf((hp0 - l.hp) - 1.0) < 0.01, "%.2f" % (hp0 - l.hp))
@@ -638,7 +642,9 @@ func _test_listener() -> void:
 	var melee := info.duplicate()
 	melee["type"] = "melee"
 	melee["amount"] = 4.0
+	await get_tree().physics_frame                       # trafienia z jednej klatki fizyki sumują strefy
 	l.take_hit(melee)
+	check("Podsłuchacz/pole: cios w zwarciu nie jest dla widoku trafieniem w pole", l.hit_zone & l.HIT_FIELD == 0)
 	check("Podsłuchacz/pole: cios w zwarciu przechodzi przez pole w całości (FUN_PLAN.md P1.4)", absf((hp0 - l.hp) - 4.0) < 0.01, "%.2f" % (hp0 - l.hp))
 	await get_tree().create_timer(0.35).timeout
 	check("Podsłuchacz/fala: bliższy wrogi budzi się pierwszy (po ≈ 0,2–0,4 s), dalszy jeszcze nie musiał", near.active and near._has_lead, "near=%s far=%s" % [near.active, far.active])

@@ -1414,6 +1414,7 @@ func _calm_ears() -> void:
 	_hark_perk = 0.0
 	_hark_fold = 0.0
 	_hark_flash = 0.0
+	_ear_at.fill(Vector2.ZERO)
 	_lamp_w = 0.0
 	_heed_w = 0.0
 	heed = Vector3.ZERO
@@ -2712,8 +2713,9 @@ const HIP_RISE := 1.0                            ## m modelu/s: biodra wracają 
 var _hip_lower := 0.0
 var _pose_dt := 1.0 / 60.0
 const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
-const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY)
+const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY / HIT_FIELD)
 const HIT_HEAVY := 2
+const HIT_FIELD := 4
 const HEAD_OMEGA := 19.0                   ## 1/s: sprężyna głowy szybsza od tułowia (to samo tłumienie Char3D.HIT_ZETA) — szarpnięcie, nie skłon
 const HEAD_MAX := Vector2(0.75, 0.4)       ## rad: limity serii trafień w głowę (odchylenie, skręt)
 const HIT_STEP_PHASE := Vector2(0.27, 0.6) ## ułamki czasu kroku ratunkowego (`heavy[2]`): stopa doszła, zaczyna wracać
@@ -4298,6 +4300,8 @@ func hit(from_side: float, zone := 0) -> void:
 	var dir := rel if rel != 0.0 else -0.3                              # z przodu w tył, z tyłu do przodu; z miejsca lekko do przodu
 	var k := _hit_amp()
 	var busy := is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack"
+	if _spec.has("shout") and _prev_anim != "windup" and _clip != "attack":
+		busy = false                                  # to trafienie dopiero zaczyna zapowiedź Podsłuchacza: spokojny przyjmuje je w pełni, z cofnięciem stopy
 	if busy:
 		k *= HIT_WINDUP_K
 	if _spec.has("limb_jerk"):
@@ -8760,6 +8764,7 @@ const HARK_LIMP := Vector2(25.0, 45.0)       ## ° uszu zwłok: w dół, do tył
 const HARK_SCAN := Vector2(-9.0, 27.0)       ## ° głowy w czuwaniu: od kamery, ku kamerze
 const HARK_SCAN_T := 6.4                     ## s: przejście głowy tam i z powrotem
 var _ears: Array = []                        ## [[kość, strona ±1], …]
+var _ear_at: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]   ## ° uszu z ostatniej klatki (w górę, do przodu): stąd opadają u zwłok
 var _hark_perk := 0.0
 var _hark_fold := 0.0
 var _hark_flash := 0.0                       ## 1 w chwili usłyszenia, gaśnie w ok. 0,3 s
@@ -8783,24 +8788,32 @@ func _hark_step(delta: float, anim: String) -> void:
 
 ## Zwłoki: mięśnie uszu puszczają, uszy opadają na boki i do tyłu zamiast sterczeć.
 func _ears_limp(k: float) -> void:
-	if _ears.is_empty() or k <= 0.0:
-		return
+	_find_ears()
 	var head: int = _b["Head"]
 	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
-	for ear in _ears:
-		var side: float = ear[1]
-		_rot_world(ear[0], turn * Vector3.RIGHT, side * deg_to_rad(HARK_LIMP.x) * k)
-		_rot_world(ear[0], turn * Vector3.UP, -side * deg_to_rad(HARK_LIMP.y) * k)
+	for i in _ears.size():
+		_turn_ear(i, turn, _ear_at[i].lerp(-HARK_LIMP, k))        # z ułożenia w chwili śmierci (w krzyku położone, w zapowiedzi stojące), bez skoku
+
+## Kości uszu znajdowane raz. Także z `_ears_limp`: zabity poza kadrem albo przed dołączeniem gracza nigdy nie był w `_hark_pose`.
+func _find_ears() -> void:
+	if not _ears.is_empty():
+		return
+	for n: String in _spec["ears"]:
+		var bone := _sk.find_bone(n)
+		var tip := _sk.find_bone(n.left(-1) + "2")
+		if bone >= 0 and tip >= 0:
+			_ears.append([bone, signf(_sk.get_bone_global_rest(tip).origin.z - _sk.get_bone_global_rest(_b["Head"]).origin.z)])
+
+## Ucho `i` obrócone o `at` ° (w górę, do przodu) w osiach głowy `turn`.
+func _turn_ear(i: int, turn: Basis, at: Vector2) -> void:
+	var side: float = _ears[i][1]
+	_rot_world(_ears[i][0], turn * Vector3.RIGHT, -side * deg_to_rad(at.x))
+	_rot_world(_ears[i][0], turn * Vector3.UP, side * deg_to_rad(at.y))
 
 ## `w` — udział spokojnej postawy (0 w zapowiedzi, krzyku i po trafieniu). Osie obrotu idą za głową, więc uszy nie odklejają się przy przechyle.
 func _hark_pose(w: float) -> void:
 	var head: int = _b["Head"]
-	if _ears.is_empty():
-		for n: String in _spec["ears"]:
-			var bone := _sk.find_bone(n)
-			var tip := _sk.find_bone(n.left(-1) + "2")
-			if bone >= 0 and tip >= 0:
-				_ears.append([bone, signf(_sk.get_bone_global_rest(tip).origin.z - _sk.get_bone_global_rest(head).origin.z)])
+	_find_ears()
 	var clock := _lt()
 	var quiet := w * (1.0 - _heed_w)
 	if quiet > 0.001:
@@ -8812,8 +8825,8 @@ func _hark_pose(w: float) -> void:
 		_rot_world(head, Vector3.UP, deg_to_rad(yaw * 0.6) * toward)
 	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
 	var heed_side := signf(_heed_rel.x) * _face
-	for ear in _ears:
-		var side: float = ear[1]
+	for i in _ears.size():
+		var side: float = _ears[i][1]
 		var up := HARK_PERK.x * _hark_perk + HARK_FOLD.x * _hark_fold
 		var ahead := HARK_PERK.y * _hark_perk + HARK_FOLD.y * _hark_fold
 		if w > 0.001:
@@ -8826,8 +8839,8 @@ func _hark_pose(w: float) -> void:
 			ahead += 20.0 * heed_side * _heed_w * w
 		if _clip == "attack":
 			up += 3.0 * smoothstep(0.5, 1.0, _hark_fold) * sin(_t * 47.0 + side)                      # drżenie w krzyku
-		_rot_world(ear[0], turn * Vector3.RIGHT, -side * deg_to_rad(up))
-		_rot_world(ear[0], turn * Vector3.UP, side * deg_to_rad(ahead))
+		_ear_at[i] = Vector2(up, ahead)
+		_turn_ear(i, turn, _ear_at[i])
 
 ## Obrót szyi i głowy ku hałasowi (po pozie, z wagą `w`). Kierunek liczony w świecie: przodem do źródła, jeśli jest przed wrogiem;
 ## zza pleców do HEED_YAW przez stronę kamery (twarz widać, ciało stoi); w pionie do HEED_PITCH. Obrót w przestrzeni szkieletu,

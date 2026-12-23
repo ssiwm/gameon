@@ -76,6 +76,7 @@ func view_extra(d: Dictionary) -> void:
 	d["alert"] = bool(d["alert"]) or e._ai == e.Ai.WINDUP or e._ai == e.Ai.SCREAM        # zapowiedź i krzyk: oczy żarzą się jak przy „zauważył"
 	d["shield"] = e._ai == e.Ai.SCREAM
 	d["resets"] = resets
+	d["shield_left"] = shield_t
 
 func anim(a: String, _moving: bool) -> String:
 	# Klient startuje z active=false do pierwszego pakietu. Podsłuchacz zawsze czuwa.
@@ -100,6 +101,13 @@ func on_heard_noise(_pos: Vector2, _dist: float, _amount: float) -> void:
 
 func shield_up() -> bool:
 	return e._ai == e.Ai.SCREAM
+
+## Reszta pola ochronnego w setnych sekundy: dołączający w środku krzyku też widzi, kiedy pole zaraz puści.
+func net_bits() -> int:
+	return ceili(shield_t * 100.0)
+
+func apply_net_bits(bits: int) -> void:
+	shield_t = bits / 100.0
 
 func asleep_lod() -> bool:
 	return false

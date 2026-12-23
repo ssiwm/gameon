@@ -252,16 +252,70 @@ func _struck() -> void:
 		m.free()
 	check(head[Model.HIT_HEAD] > head[0] + 3.0, "trafienie w głowę szarpie głową (%.1f° wobec %.1f°)" % [head[Model.HIT_HEAD], head[0]])
 	check(chest[Model.HIT_HEAVY] > chest[0] * 1.2, "ciężkie trafienie mocniej odrzuca tułów (%.1f° wobec %.1f°)" % [chest[Model.HIT_HEAVY], chest[0]])
-	var model := _make()
-	_calm(model, 2.0)
-	var ear: int = model._sk.find_bone("ear_1_2")
-	var before := _ear_dir(model, ear)
-	model.die()
-	for i in 90:
-		model.pose(1.0 / 60.0, "death", false, Color.WHITE)
-	var after := _ear_dir(model, ear)
-	check(after.y < before.y - 0.3, "zwłoki: ucho opada (%.2f → %.2f)" % [before.y, after.y])
-	model.free()
+	_step_back()
+	_dead_ears()
+
+## Pierwsze ciężkie trafienie spokojnego: serwer w tej samej klatce zaczyna zapowiedź, a mimo to stopa po stronie pchnięcia cofa się i wraca.
+## W trwającej już zapowiedzi nie cofa się, żeby nie zepsuć znaku przed krzykiem.
+func _step_back() -> void:
+	for flip in [false, true]:
+		for late in [false, true]:
+			var m := _make()
+			var twin := _make()                        # ta sama zapowiedź bez trafienia: różnica to sam krok
+			for x: Node3D in [m, twin]:
+				_calm(x, 2.0, 60, flip)
+				if late:
+					_windup(x, 0.0, 0.2, 60, 0.9, flip)
+			var from: float = 0.2 if late else 0.0
+			var side: float = -1.0 if flip else 1.0           # strzał z przodu
+			var moved := 0.0
+			for i in 36:
+				var t: float = from + i / 60.0
+				for x: Node3D in [m, twin]:
+					x.motion_context({"grounded": true, "winding": true, "windup_duration": 0.9, "windup_remaining": 0.9 - t})
+					if i == 0 and x == m:
+						x.hit(side, Model.HIT_HEAVY)
+					x.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+				for foot in ["LeftFoot", "RightFoot"]:
+					moved = maxf(moved, (_at(twin, foot).x - _at(m, foot).x) * side / Model.PX)
+			var name := "%s%s" % ["w lewo" if flip else "w prawo", ", w trakcie zapowiedzi" if late else ""]
+			if late:
+				check(moved < 1.0, "ciężkie trafienie %s: stopa stoi (%.1f px)" % [name, moved])
+			else:
+				check(moved > 2.0, "pierwsze ciężkie trafienie %s: stopa cofa się (%.1f px)" % [name, moved])
+			m.free()
+			twin.free()
+
+## Uszy zwłok opadają oba, w obu zwrotach i bez skoku: ze spokoju, z zapowiedzi, z krzyku i od razu po wczytaniu (zabity poza kadrem).
+func _dead_ears() -> void:
+	for flip in [false, true]:
+		for how in ["spokój", "zapowiedź", "krzyk", "bez pozy"]:
+			var m := _make()
+			if how != "bez pozy":
+				_calm(m, 2.0, 60, flip)
+			if how in ["zapowiedź", "krzyk"]:
+				_windup(m, 0.0, 0.35 if how == "zapowiedź" else 0.9, 60, 0.9, flip)
+			if how == "krzyk":
+				m.trigger("attack")
+				for i in 30:
+					m.motion_context({"grounded": true})
+					m.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+			var last := {}
+			if how != "bez pozy":
+				for tip in ["ear_1_2", "ear_2_2"]:
+					last[tip] = _ear_dir(m, m._sk.find_bone(tip))         # skok liczony już od ostatniej żywej klatki
+			var jump := 0.0
+			m.die()
+			for i in 90:
+				m.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+				for tip in ["ear_1_2", "ear_2_2"]:
+					var at := _ear_dir(m, m._sk.find_bone(tip))
+					if last.has(tip):
+						jump = maxf(jump, rad_to_deg(at.angle_to(last[tip])))
+					last[tip] = at
+			check(last["ear_1_2"].y < 0.35 and last["ear_2_2"].y < 0.35 and jump < 9.0,
+				"zwłoki (%s%s): oba uszy opadają bez skoku (%.2f, %.2f; %.1f° na klatkę)" % [how, ", w lewo" if flip else "", last["ear_1_2"].y, last["ear_2_2"].y, jump])
+			m.free()
 
 ## Zastępczy wróg dla widoku: tylko to, co czyta `view3d.gd _sync_enemy_rings`.
 class Shouter extends Node2D:
@@ -270,8 +324,12 @@ class Shouter extends Node2D:
 	var alive := true
 	var up := true
 	var seq := 0
+	var left := 1.4
+	var from := 1
+	var at := Vector2(8, -20)
+	var zone := Model.HIT_FIELD
 	func view_info() -> Dictionary:
-		return {"shield": up, "hit_seq": seq, "hit_at": Vector2(8, -20), "hit_from": 1}
+		return {"shield": up, "shield_left": left, "hit_seq": seq, "hit_at": at, "hit_from": from, "hit_zone": zone}
 
 ## Pole i fala alarmu w widoku 3D (etap 3): fala rusza poza bańką, trafienie zapala i gasi krąg, pod koniec pole rzednie, na końcu pęka i znika.
 func _field() -> void:
@@ -287,32 +345,76 @@ func _field() -> void:
 	var id := foe.get_instance_id()
 	var whole := float(foe._def["shield"]["time"])
 	foe._ring = view.ALARM_T
+	var settings := root.get_node("Settings")
+	var fx: bool = settings.reduce_fx
+	var body := _make()                                  # wysokość pola liczy się z modelu, jak w grze
+	view._enemies[id] = [null, body]
 	await process_frame
 	view._sync_enemy_rings()
+	var tall: float = view._shield_height(foe, foe._def["size"])
+	check(tall > float(foe._def["size"].y) * Model.PX * 1.2 + 0.1, "pole liczy wysokość z modelu z uszami (%.2f m)" % tall)
 	var bubble: float = view._shield_height(foe, foe._def["size"]) * view.SHIELD_R
 	var wave := (view._alarmfx[id] as MeshInstance3D).material_override as ShaderMaterial
 	check(float(wave.get_shader_parameter("radius")) > bubble, "fala alarmu rusza poza polem (%.2f m wobec %.2f m)" % [wave.get_shader_parameter("radius"), bubble])
 	var mat := (view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial
 	var fade := {}
 	var ring := []
+	var dirs := []
 	for i in roundi(whole * 60.0) - 2:
 		foe._ring = maxf(0.0, foe._ring - 1.0 / 60.0)
+		foe.left = snappedf(whole - i / 60.0, 0.05)              # jak u dołączającego: reszta pola co 50 ms
 		if i == 30:
+			foe.seq += 1
+		if i == 56:                                              # druga strona, nisko, z „Ogranicz efekty”
+			settings.reduce_fx = true
+			foe.from = -1
+			foe.at = Vector2(-8, -4)
 			foe.seq += 1
 		await process_frame
 		view._sync_enemy_rings()
+		if i in [30, 56]:
+			dirs.append(mat.get_shader_parameter("hit_dir"))
 		ring.append(float(mat.get_shader_parameter("hit")))
 		fade[i] = float(mat.get_shader_parameter("fade"))
+	settings.reduce_fx = fx
+	check(dirs[0].x > 0.5 and dirs[1].x < -0.5 and dirs[0].y > dirs[1].y + 0.3, "krąg od strony i na wysokości kuli")
+	check(ring[56] > 0.9 and float(mat.get_shader_parameter("hit_amp")) == 0.5, "„Ogranicz efekty”: krąg słabszy, ale z miejsca kuli (%.2f)" % ring[56])
 	check(ring[29] == 0.0 and ring[30] > 0.9 and ring[40] > 0.1 and ring[40] < ring[30] and ring[55] == 0.0, "krąg po trafieniu w pole zapala się i gaśnie")
 	check(fade[40] > 0.95 and fade[fade.size() - 1] < 0.65, "pole rzednie przed końcem ochrony (%.2f → %.2f)" % [fade[40], fade[fade.size() - 1]])
-	foe.up = false
+	foe.zone = Model.HIT_HEAVY
+	foe.seq += 1
 	await process_frame
 	view._sync_enemy_rings()
-	check(float(mat.get_shader_parameter("burst")) > 0.0, "koniec pola: odłamki od pierwszej klatki")
+	check(float(mat.get_shader_parameter("hit")) < 0.5, "cios wręcz przez pole nie zapala kręgu")
+	var end := float(mat.get_shader_parameter("fade"))
+	foe.up = false
+	foe.left = 0.0
+	await process_frame
+	view._sync_enemy_rings()
+	check(float(mat.get_shader_parameter("burst")) > 0.0 and float(mat.get_shader_parameter("fade")) <= end,
+		"koniec pola: odłamki od pierwszej klatki, bez błysku (%.2f → %.2f)" % [end, mat.get_shader_parameter("fade")])
 	for i in 16:
 		await process_frame
 		view._sync_enemy_rings()
 	check(not view._shieldfx.has(id), "po 0,28 s pola nie ma")
+	# dołączający na 0,3 s przed końcem: pole stoi od razu i już rzednie
+	foe.up = true
+	foe.left = 0.1
+	await process_frame
+	view._sync_enemy_rings()
+	var late := (view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial
+	check(float(late.get_shader_parameter("fade")) > 0.45 and float(late.get_shader_parameter("fade")) < 0.75, "dołączający pod koniec krzyku: pole od razu rzednie (%.2f)" % late.get_shader_parameter("fade"))
+	# restart misji w środku krzyku: pole znika bez pękania
+	foe.left = 1.0
+	await process_frame
+	view._sync_enemy_rings()
+	foe.up = false
+	foe.left = 0.0
+	await process_frame
+	view._sync_enemy_rings()
+	check(not view._shieldfx.has(id), "restart w krzyku: pole znika bez pękania")
+	view._enemies.clear()
+	body.free()
 	foe.free()
 	view.free()
 

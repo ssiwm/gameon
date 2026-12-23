@@ -141,20 +141,22 @@ uniform float pulse = 0.0;             // 0..1 — oddech pola w rytmie krzyku
 uniform float burst = 0.0;             // 0 — całe pole; 0..1 — pękło: powłoka rozpada się na odłamki, pełnego obrysu nie ma od pierwszej klatki
 uniform vec3 hit_dir = vec3(1.0, 0.0, 0.0);   // miejsce trafienia na powłoce (kierunek od środka)
 uniform float hit = 0.0;               // 1 → 0 po trafieniu: rozchodzący się krąg i rozbłysk w tym miejscu
-// Odłamki: komórki Woronoja na powłoce (x — los komórki, y — odległość od jej brzegu).
+uniform float hit_amp = 1.0;           // jasność kręgu („Ogranicz efekty” ją zmniejsza, droga kręgu zostaje)
+// Odłamki: komórki Woronoja na powłoce (x — los komórki, y — odległość od jej brzegu). Punkty blisko środków kratek, więc wystarcza 8 sąsiadów
+// zamiast 27 — pęknięcie zajmuje duży kawałek ekranu.
 vec3 cell_rnd(vec3 c) {
 	c = vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)));
 	return fract(sin(c) * 43758.5453);
 }
 vec2 shard(vec3 p) {
-	vec3 base = floor(p);
+	vec3 base = floor(p - 0.5);
 	float d1 = 9.0;
 	float d2 = 9.0;
 	float id = 0.0;
-	for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) for (int z = -1; z <= 1; z++) {
+	for (int x = 0; x <= 1; x++) for (int y = 0; y <= 1; y++) for (int z = 0; z <= 1; z++) {
 		vec3 c = base + vec3(float(x), float(y), float(z));
 		vec3 r = cell_rnd(c);
-		float d = distance(p, c + r);
+		float d = distance(p, c + 0.2 + 0.6 * r);
 		if (d < d1) { d2 = d1; d1 = d; id = fract(r.x * 7.31 + r.y); } else if (d < d2) { d2 = d; }
 	}
 	return vec2(id, d2 - d1);
@@ -178,12 +180,12 @@ void fragment() {
 	if (hit > 0.0) {
 		float away = acos(clamp(dot(normalize(lpos), hit_dir), -1.0, 1.0));
 		float q = (away - (1.0 - hit) * 1.5) / 0.16;
-		a += (0.38 * exp(-q * q) + 0.22 * exp(-away * away * 14.0)) * hit;
+		a += (0.38 * exp(-q * q) + 0.22 * exp(-away * away * 14.0)) * hit * hit_amp;
 	}
 	if (burst > 0.0) {
 		vec2 s = shard(lpos * 4.5);
-		float keep = step(0.45 + 0.55 * burst, s.x) * smoothstep(0.02 + 0.3 * burst, 0.08 + 0.3 * burst, s.y);
-		a = keep * (0.10 + 0.5 * fres) * back;
+		float keep = step(0.55 + 0.45 * burst, s.x) * smoothstep(0.06 + 0.3 * burst, 0.12 + 0.3 * burst, s.y);
+		a = keep * (0.025 + 0.55 * fres) * back;      // nie jaśniej niż całe pole: koniec ochrony nie zasłania stwora
 	}
 	ALBEDO = tint.rgb;
 	ALPHA = clamp(a * tint.a * fade, 0.0, 1.0);
