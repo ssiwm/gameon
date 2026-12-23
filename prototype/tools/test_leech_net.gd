@@ -67,10 +67,11 @@ func _acked(who: Node, n: int) -> bool:
 static func _ramp() -> float:
 	return 0.9 * fposmod(Time.get_unix_time_from_system(), RAMP) / RAMP
 
-## Najdalej tyle metrów od ofiary `who` był przez `sec` s środek zwojów na obrazie tego komputera (INF — zwojów nie widać).
-func _coil_gap(who: Node2D, sec: float) -> float:
+## Najdalej tyle metrów od ofiary `who` był przez `sec` s środek zwojów na obrazie tego komputera: x — zaciśniętych (INF — nie widać), y — puszczających.
+## Od połowy postępu uwalniania zwoje celowo schodzą z ofiary (`leech_motion.gd` UNWIND), więc środek ucieka z nimi: tych klatek nie oceniamy.
+func _coil_gap(who: Node2D, sec: float) -> Vector2:
 	var view := current_scene.find_child("View3D", true, false)
-	var worst := 0.0
+	var worst := Vector2.ZERO
 	var seen := 0
 	var t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
@@ -85,9 +86,13 @@ func _coil_gap(who: Node2D, sec: float) -> float:
 			var at := (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("tail_%02d" % i))).origin
 			if at.y + float(_b.surf_y) * 1.8 / 22.0 > 0.30:
 				span = Vector2(minf(span.x, at.x), maxf(span.y, at.x))
-		worst = maxf(worst, absf(0.5 * (span.x + span.y) - float(who.view_pos().x) * 1.8 / 22.0))
-		seen += 1
-	return worst if seen > 5 else INF
+		var gap := absf(0.5 * (span.x + span.y) - float(who.view_pos().x) * 1.8 / 22.0)
+		if float(e.get("_leech").get("_loose")) > 0.5:
+			worst.y = maxf(worst.y, gap)
+		else:
+			worst.x = maxf(worst.x, gap)
+			seen += 1
+	return worst if seen > 5 else Vector2(INF, worst.y)
 
 func _ack(n: int) -> void:
 	_me.callsign = "ack%d" % n
@@ -178,7 +183,7 @@ func _host() -> void:
 	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 5.0), "klient schwytany")
 	_b._t_mode = 999.0
 	var gap := await _coil_gap(other, 2.0)
-	_check(gap <= COIL, "zwoje przy schwytanym kliencie na obrazie hosta (najdalej %.2f m)" % gap)
+	_check(gap.x <= COIL, "zwoje przy schwytanym kliencie na obrazie hosta (najdalej %.2f m)" % gap.x)
 	var shot := [0]
 	_check(await _until(func() -> bool:                # strzał co 0,4 s, aż klient zobaczy reakcję
 		if Time.get_ticks_msec() - int(shot[0]) > 400:
@@ -309,8 +314,8 @@ func _stay() -> void:
 	_check(faced and await _until(pinned, 0.5), "przypięty po swojej stronie (%.0f px na prawo), boss od pierwszej klatki zwrócony do niego" % (_me.global_position.x - _b.global_position.x))
 	var seq := int(_b.view_info()["hit_seq"])
 	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0) and int(_b.view_info()["hit_push"]) == -1, "trafienie w chwycie: reakcja u klienta, w stronę lotu kuli (%d)" % int(_b.view_info()["hit_push"]))
-	var gap := await _coil_gap(_me, 1.0)
-	_check(gap <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m)" % gap)
+	var gap := await _coil_gap(_me, RAMP + 0.5)      # cały cykl postępu: zawsze trafi na zaciśnięte zwoje
+	_check(gap.x <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m; puszczające %.2f m)" % [gap.x, gap.y])
 	var late := PackedFloat32Array()
 	var t1 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - t1 < 6000:

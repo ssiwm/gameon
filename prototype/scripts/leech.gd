@@ -72,7 +72,7 @@ const SECOND_STRIKE_MIN_DX := 40.0        ## drugi punkt zasadzki (faza 3) co na
 const GRAB_TIME := 3.5                    ## tyle trwa wciąganie; potem ofiara trafia pod wodę (down)
 const GRAB_FRAC := 0.06                   ## ułamek maks. HP, który drużyna musi zadać w tym oknie, żeby Pijawka puściła
 const GRAB_MELEE_MULT := 2.0              ## cios chwyconego (maczeta) liczy się do uwolnienia podwójnie
-const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.986 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
+const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.1013 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
 const REACT_EVERY := 0.34                 ## s: najkrótszy odstęp reakcji 3D na trafienia — dłuższy niż klip „hit” (0,32 s): seria z karabinu nie zaczyna go od nowa w połowie wychylenia
 const RETREAT_T := 1.0                    ## klient, s od początku nurkowania: skok pozycji to cofnięcie po uwolnieniu, a ciało dojeżdża płynnie (`_shift`); na złym łączu stan przychodzi długo po zdarzeniu
 const SHIFT_STEP := 5.0                   ## … o ile w kroku fizyki jest większy niż tyle px (samo płynięcie w furii: 4,1 px)
@@ -86,7 +86,7 @@ const SPIT_FROM := Vector2(18.0, -47.0)   ## skąd leci kwas względem Pijawki z
 const ONESHOT := ["strike", "spit", "dive"]              ## animacje jednorazowe (po nich wraca stan ciągły: idle / grab / peek)
 ## Klasyczny arkusz ma tylko rise / idle / grab / dead — brakujące animacje HD zastępują: "" = nie pokazuj sprite'a
 const FALLBACK := {"strike": "rise", "spit": "idle", "death": "dead", "peek": "", "dive": ""}
-## Strefy trafień zwróconej w prawo (px od stóp), z obrysu modelu w pozach leech_motion.gd: razem z paszczą, która do 1.7.987 wystawała ponad
+## Strefy trafień zwróconej w prawo (px od stóp), z obrysu modelu w pozach leech_motion.gd: razem z paszczą, która do 1.7.1014 wystawała ponad
 ## strefę 40×48 px, więc kule w górną połowę głowy przelatywały (raport Pijawka-AAA L20, decyzja autora 5a). W lewo — odbicie.
 const HURT_UP := Rect2(-22.0, -57.0, 40.0, 57.0)
 const HURT_GRAB := Rect2(-28.0, -50.0, 50.0, 50.0)
@@ -202,7 +202,7 @@ func _ready() -> void:
 	home_x = position.x
 	surf_y = position.y
 	_x_srv = position.x
-	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.66, 0.70, 0.60), 0.0, false)      # odblask mokrej skóry, nie turkusowy neon: tak samo jasne jak do 1.7.986
+	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.66, 0.70, 0.60), 0.0, false)      # odblask mokrej skóry, nie turkusowy neon: tak samo jasne jak do 1.7.1013
 	_light.position = Vector2(0, -10)
 	add_child(_light)
 	if Sprites.has(Sprites.enemy_sheet("leech")):
@@ -213,7 +213,7 @@ func _ready() -> void:
 				l.visible = false
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `hidden`: całe ciało pod wodą, model 3D się nie rysuje (widok nie patrzy na
-## `Body.visible`, więc do 1.7.986 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
+## `Body.visible`, więc do 1.7.1013 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
 ## `skin`: kolor skóry fazy — osobno od `Body.modulate`, bo tamten widok zastępuje bielą przy błysku trafienia, w zapowiedzi i po śmierci.
 ## `spit`: zapowiedź plucia (inna sylwetka niż przed ugryzieniem), `tide`: poziom fali, `hold`: trzyma ofiarę, `hit_push`: kierunek trafienia.
 func view_info() -> Dictionary:
@@ -492,7 +492,7 @@ func _tick_surge(delta: float) -> void:
 		"fall":
 			_tick_surge_fall(delta)
 
-## Opadanie wody — także po śmierci Pijawki (do 1.7.986 fala zabitej stała do końca misji razem z paskiem „FLOODED”).
+## Opadanie wody — także po śmierci Pijawki (do 1.7.1013 fala zabitej stała do końca misji razem z paskiem „FLOODED”).
 func _tick_surge_fall(delta: float) -> void:
 	_surge_t += delta
 	if _surge_t >= SURGE_FALL:
@@ -812,7 +812,7 @@ func _begin_grab(victim: Node2D) -> void:
 	_t_mode = GRAB_TIME
 	grab_victim_id = int(victim.player_id)
 	var dx := victim.global_position.x - global_position.x
-	_face_left = dx < 0.0 if absf(dx) > GRAB_SIDE else _face_left          # po stronie, po której stał: do 1.7.988 zawsze z lewej, więc gracza z prawej przerzucało przez ciało
+	_face_left = dx < 0.0 if absf(dx) > GRAB_SIDE else _face_left          # po stronie, po której stał: do 1.7.1015 zawsze z lewej, więc gracza z prawej przerzucało przez ciało
 	victim.deliver_grab(true, Vector2(global_position.x + (-_grab_dx() if _face_left else _grab_dx()), surf_y))
 	_event.rpc("grab", 0, _face_left)
 
@@ -1108,7 +1108,7 @@ func _process(delta: float) -> void:
 		_hide_t -= delta
 		if _hide_t < 0.0:
 			visible = false
-			_light.energy = 0.0                      # ukryty węzeł nie liczy już światła: do 1.7.986 turkusowa plama po zabitej zostawała na arenie
+			_light.energy = 0.0                      # ukryty węzeł nie liczy już światła: do 1.7.1013 turkusowa plama po zabitej zostawała na arenie
 			return
 	_show = move_toward(_show, 1.0 if (revealed or mode != Mode.SUB or state == State.DEAD) else 0.0, delta * 3.0)
 	_light.energy = 0.0 if mode == Mode.SUB or mode == Mode.WIND else LIGHT_UP * (1.0 if state != State.DEAD or _hide_t < 0.0 else clampf(_hide_t / DEATH_HIDE, 0.0, 1.0))
