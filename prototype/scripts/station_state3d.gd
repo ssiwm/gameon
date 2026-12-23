@@ -1181,7 +1181,7 @@ func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
 	var elapsed := (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
 	var before := Parts.decode(key, int(m["before"]))
 	var changed := MountJob.changed_slots(key, before, Parts.decode(key, int(m["after"])))
-	if _worker_ui() != null and StripView.can_swap(key, changed) and StripView.is_ready(key):
+	if _worker_ui() != null and StripView.can_swap(key, changed) and StripView.is_ready(key, before + Parts.decode(key, int(m["after"]))):
 		_make_strip(gun, key, Parts.decode(key, int(m["after"])))    # wymiana lufy z rozłożoną bronią — u kolegów zwykły montaż w imadle
 		strip.bind(gun.transform)
 		strip.begin_swap(String(changed[0][1]), String(changed[0][2]), MountJob.world_phase(elapsed))
@@ -1225,7 +1225,7 @@ func _tick_swap(delta: float) -> void:
 		if ui != null:
 			var g := bench_gun(worker())
 			if not g.is_empty() and StripView.has(String(g[0])):
-				StripView.is_ready(String(g[0]))
+				StripView.is_ready(String(g[0]), g[1])
 		return
 	var f: float = ui.mount_frac() if ui != null else -1.0
 	if strip.active():
@@ -1285,7 +1285,7 @@ func _tick_service(delta: float) -> void:
 	var ui := _worker_ui()
 	var act := String(p.get("station_act"))
 	# gotowy zaraz po otwarciu karty; gdy gracz zdążył zacząć czyścić, czekamy na resztę pliku (3 MB) — jeden widok zamiast dwóch na zmianę
-	if strip == null and ui != null and job.settled() and StripView.has(table.key) and (StripView.is_ready(table.key) or act != _act and _act != ""):
+	if strip == null and ui != null and job.settled() and StripView.has(table.key) and (StripView.is_ready(table.key, table.ids) or act != _act and _act != ""):
 		_make_strip(table.gun, table.key, table.ids)
 	if act != _act:
 		_act = act
