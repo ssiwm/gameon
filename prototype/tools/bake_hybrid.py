@@ -47,6 +47,7 @@ Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzo
 Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad;
 pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
+Odsłuch 2026-12-23, z nagrań: gniazda Żyły (raport Zyla-AAA, Etap 7) — nest_pulse, nest_hit, nest_swell, nest_burst.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
