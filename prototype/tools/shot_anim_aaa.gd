@@ -181,8 +181,8 @@ func _list_jobs() -> void:
 	_job("8_stany", "ogluszenie", {"look": "male_scav", "stun": 0.95, "cam": [-26.0, 1.00, 3.0, 0.04, 0.06]})
 	_job("8_stany", "krzyk", {"look": "female_scav", "scream": 0.95, "cam": [-38.0, 1.44, 1.25, 0.06, 0.02]})
 	_job("8_stany", "podciaganie", {"look": "female_scav", "anim": "jump", "mantle": 1.35, "env": "ledge", "cam": [-28.0, 1.02, 4.0, -0.42, 0.10]})
-	_job("8_stany", "warkocz_scav", {"look": "female_scav", "anim": "run", "speed": 95.0, "cam": [152.0, 1.30, 2.3, 0.0, 0.08]})
-	_job("8_stany", "warkocz_medic", {"look": "female_medic", "anim": "run", "speed": 95.0, "cam": [152.0, 1.30, 2.3, 0.0, 0.08]})
+	_job("8_stany", "warkocz_scav", {"look": "female_scav", "anim": "run", "speed": 95.0, "cam": [16.0, 1.30, 2.3, 0.10, 0.08]})
+	_job("8_stany", "warkocz_medic", {"look": "female_medic", "anim": "run", "speed": 95.0, "cam": [16.0, 1.30, 2.3, 0.10, 0.08]})
 	_job("8_stany", "postoj", {"look": "male_medic", "steps": 240, "shift": true, "cam": [-24.0, 0.92, 3.5, 0.06, 0.08]})
 	_job("8_stany", "kleczenie", {"look": "female_hazmat", "anim": "crouch", "cam": [24.0, 0.70, 3.2, 0.12, 0.10]})
 
@@ -200,7 +200,8 @@ func _list_jobs() -> void:
 	if _only != null:
 		_list_screams()
 
-## Usta z bliska: en face, 3/4 i z profilu z obu stron, od spokoju do pełnego krzyku, oraz pozostałe karnacje. Tylko na życzenie: `--only=usta/male_scav`.
+## Usta z bliska: en face, 3/4 i z profilu z obu stron, od spokoju do pełnego krzyku, oraz pozostałe karnacje. Pasek hełmu: głowa odchylona
+## względem szyi jak w ruchu, celowaniu i ogłuszeniu, w obie strony, z kamery gry i od przodu. Tylko na życzenie: `--only=usta/male_scav`.
 func _list_screams() -> void:
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		for view in [-166, -128, -92, -52, -14]:
@@ -209,6 +210,13 @@ func _list_screams() -> void:
 		for f in range(1, Look.FACES.size()):
 			_job("karnacja", "%s_%d" % [lk, f], {"look": lk, "gun": "p64", "scream": 1.0, "skin": f, "cam": [-66.0, 1.46, 0.62, 0.10, 0.0], "face": true})
 		_job("ogluszenie", lk, {"look": lk, "gun": "p64", "stun": 0.95, "cam": [-66.0, 1.46, 0.62, 0.10, 0.0], "face": true})
+		var poses := {"postoj": {}, "bieg": {"anim": "run", "speed": 95.0}, "kucanie": {"anim": "crouch"}, "cel_gora": {"aim": 55.0}, "cel_dol": {"aim": -50.0}, "ogluszenie": {"stun": 0.95}}
+		for p: String in poses:
+			for facing in [1, -1]:
+				for view in [0, -66 * facing]:
+					var spec: Dictionary = (poses[p] as Dictionary).duplicate()
+					spec.merge({"look": lk, "gun": "p64", "facing": facing, "cam": [float(view), 1.46, 0.62, 0.0, 0.0], "face": true})
+					_job("pasek", "%s_%s_%s_%s" % [lk, p, "prawo" if facing > 0 else "lewo", "gra" if view == 0 else "przod"], spec)
 
 ## Dobycie co 6% fazy, z obu stron postaci (−30° i 150°) i wprost z kamery gry (0°). Tylko na życzenie: `--only=dobycie_gesto/male_scav_m83_p64`.
 func _list_draw_steps() -> void:
@@ -242,7 +250,7 @@ func _list_holds() -> void:
 					_job("rzut_w_biegu", "%s_%s_%d_%02d" % at, {"look": lk, "gun": g, "anim": "run", "speed": 75.0, "act": ["throw_t", t], "prop": "flare", "steps": 90 + i * 5, "cam": [float(view), 1.02, 3.3, 0.06, 0.08]})
 
 ## Kusza: ładowanie z pustej co 5% fazy, strzał ostatniego bełtu i strzał z drugim bełtem w broni (`c6_twin`: naciąg w cyklu). Tylko na
-## życzenie: `--only=kusza/female_scav_-18`.
+## życzenie: `--only=kusza/female_scav_-18`; `cut` — faza, w której ładowanie zostaje przerwane.
 func _list_bow() -> void:
 	for lk in LOOKS:
 		for view in [-34, -18, 20, 150]:
@@ -252,10 +260,20 @@ func _list_bow() -> void:
 				_job("kusza", "%s_%d_ladowanie_%02d" % [lk, view, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "bolts": 0, "act": ["reload_t", t, 1.5], "variant": Motion.EMPTY, "cam": cam})
 				for left in 2:
 					_job("kusza", "%s_%d_strzal%d_%02d" % [lk, view, left, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "bolts": left, "act": ["cycle_t", t, 0.8], "cam": cam})
-		for a in [["crouch", 0.0], ["crouch_walk", 50.0], ["walk", 50.0], ["run", 95.0]]:
-			for t in [0.10, 0.30, 0.55, 0.70, 0.90]:
-				_job("kusza_pozy", "%s_%s_%02d" % [lk, a[0], roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "anim": a[0], "speed": a[1], "bolts": 0, "act": ["reload_t", t, 1.5],
-						"variant": Motion.EMPTY, "cam": [-18.0, 0.95, 2.9, 0.20, 0.06]})
+		for a in [["postoj", "idle", 0.0], ["crouch", "crouch", 0.0], ["crouch_walk", "crouch_walk", 45.0], ["crouch_tyl", "crouch_walk", 45.0], ["walk", "walk", 50.0], ["run", "run", 95.0], ["run_tyl", "run", 75.0]]:
+			for facing in [1, -1]:
+				for t in [0.10, 0.18, 0.30, 0.45, 0.55, 0.62, 0.70, 0.80, 0.90]:
+					_job("kusza_pozy", "%s_%s_%s_%02d" % [lk, a[0], "prawo" if facing > 0 else "lewo", roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "anim": a[1], "speed": a[2],
+							"back": String(a[0]).ends_with("tyl"), "facing": facing, "bolts": 0, "act": ["reload_t", t, 1.5], "variant": Motion.EMPTY, "cam": [-18.0 * facing, 0.95, 2.9, 0.20 * facing, 0.06]})
+		for i in 12:                                                  # ładowanie przerwane z dłonią przy kołczanie: droga z powrotem na chwyt
+			var t := 0.62 + 0.02 * i
+			for a in [["crouch", 0.0], ["crouch_walk", 45.0]]:
+				_job("kusza_przerwa", "%s_%s_%02d" % [lk, a[0], roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "anim": a[0], "speed": a[1], "facing": -1, "bolts": 0,
+						"act": ["reload_t", t, 1.5], "cut": 0.66, "variant": Motion.EMPTY, "cam": [18.0, 0.95, 2.9, -0.20, 0.06]})
+		for a in [["self_heal", "work", {"cam": [-24.0, 1.10, 2.4, 0.08, 0.10]}], ["barricade", "work", {"steps": 113, "env": "frame", "cam": [14.0, 0.98, 3.4, 0.16, 0.10]}],
+				["generator", "work", {"dx": 0.55, "env": "generator", "cam": [10.0, 0.90, 3.6, 0.20, 0.12]}], ["revive", "revive", {"patient": "male_medic", "cam": [26.0, 0.52, 3.0, -0.10, 0.35]}],
+				["", "jump", {"mantle": 1.35, "env": "ledge", "cam": [-28.0, 1.02, 4.0, -0.42, 0.10]}]]:
+			_job("kusza_praca", "%s_%s" % [lk, a[0] if a[0] != "" else "podciaganie"], (a[2] as Dictionary).merged({"look": lk, "gun": "ciegno6", "anim": a[1], "work": a[0]}))
 		for id in ["c6_twin", "c6_bands", "c6_tether"]:
 			for i in 10:
 				var t := 0.10 + 0.10 * i
@@ -267,22 +285,27 @@ func _list_bow() -> void:
 			_job("kusza_czesci", "%s_c6_twin_strzal_%02d" % [lk, roundi(t * 100.0)], {"look": lk, "gun": "ciegno6", "parts": ["c6_twin"], "bolts": 1, "act": ["cycle_t", t, 0.8],
 					"cam": [-18.0, 1.16, 2.6, 0.20, 0.06]})
 
-## Warkocz w postoju, marszu i biegu z czterech stron pleców. Tylko na życzenie: `--only=warkocz_gesto/female_scav`.
+## Warkocz w postoju, marszu i biegu z pięciu stron pleców. Tylko na życzenie: `--only=warkocz_gesto/female_scav`.
 func _list_braids() -> void:
 	for lk in ["female_scav", "female_medic"]:
 		for a in [["idle", 0.0], ["walk", 45.0], ["run", 95.0]]:
-			for view in [115, 152, 180, 215]:
+			for view in [60, 115, 152, 180, 215]:
 				_job("warkocz_gesto", "%s_%s_%d" % [lk, a[0], view], {"look": lk, "anim": a[0], "speed": a[1], "cam": [float(view), 1.36, 1.5, -0.05, 0.05]})
 
 ## Warkocz w każdej pozie, w obie strony patrzenia: z kamery gry i zza pleców. Tylko na życzenie: `--only=warkocz_poza/female_scav_bieg`.
 func _list_braid_poses() -> void:
 	var poses := {
-		"postoj": {}, "bieg": {"anim": "run", "speed": 95.0}, "bieg_tylem": {"anim": "run", "speed": 95.0, "back": true},
+		"postoj": {}, "chod": {"anim": "walk", "speed": 45.0}, "bieg": {"anim": "run", "speed": 95.0}, "bieg_tylem": {"anim": "run", "speed": 95.0, "back": true},
 		"kucanie": {"anim": "crouch"}, "kucanie_marsz": {"anim": "crouch_walk", "speed": 45.0}, "ladunek_40": {"act": ["place_t", 0.40, Hand.PLACE_S], "prop": "charge"},
 		"ladunek_62": {"act": ["place_t", 0.62, Hand.PLACE_S], "prop": "charge"}, "kleczenie": {"anim": "revive", "work": "cleankit"},
 		"podciaganie": {"anim": "jump", "mantle": 1.35}, "skok": {"seq": [[0, "idle"], [84, "jump"]]}, "krzyk": {"scream": 1.0}, "cel_gora": {"aim": 55.0},
 		"cel_dol": {"aim": -50.0}, "zwrot": {"turn_at": 94}, "upadek": {"seq": [[0, "idle"], [76, "down"]]}, "lezenie": {"seq": [[0, "idle"], [20, "down"]]},
 		"wstawanie": {"seq": [[0, "idle"], [10, "down"], [80, "idle"]]}, "bron_na_plecach": {"gun": "p64", "stow": "m83", "anim": "run", "speed": 95.0}}
+	for aim in [20, 35, -50]:
+		poses["bieg_cel%d" % aim] = {"anim": "run", "speed": 95.0, "aim": float(aim)}
+		poses["kucanie_marsz_cel%d" % aim] = {"anim": "crouch_walk", "speed": 45.0, "aim": float(aim)}
+	for ph in [6, 22, 40, 60, 86]:
+		poses["rzut_bieg_%02d" % ph] = {"anim": "run", "speed": 75.0, "act": ["throw_t", ph / 100.0], "prop": "flare", "steps": 90 + ph}
 	for lk in ["female_scav", "female_medic"]:
 		for p: String in poses:
 			for facing in [1, -1]:
@@ -396,7 +419,7 @@ func _step(live: Dictionary) -> void:
 		var a: Array = j["act"]
 		var back := float(steps - 1 - k) * DT
 		var t := _throw_phase(_throw_time(float(a[1])) - back) if String(a[0]) == "throw_t" else float(a[1]) - back / float(a[2])
-		if t < 0.0:
+		if t < 0.0 or t >= float(j.get("cut", INF)):
 			t = -1.0
 		c3.throw_prop = String(j.get("prop", ""))
 		c3.reload_variant = int(j.get("variant", 0))

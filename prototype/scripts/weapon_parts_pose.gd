@@ -486,10 +486,12 @@ static func slide_travel(key: String, info: Dictionary) -> float:
 	return 0.088 if key == "m83" else (0.056 if key == "p64" else float(info.get("slide", 0.075)))
 
 ## Mechanizm CIĘGNO-6 w czasie. Kusza strzela jednym bełtem (z częścią c6_twin dwoma): póki jest naładowana, gumy stoją na zaczepie i bełt leży na
-## łożu; strzał je zwalnia i broń zostaje pusta do przeładowania. Drugi bełt prawa dłoń naciąga w cyklu po strzale. Te same fazy co w FPP
-## (fp_rig.gd `_pose_crossbow`), tylko bełt przychodzi w dłoni.
+## łożu; strzał je zwalnia i broń zostaje pusta do przeładowania. Drugi bełt prawa dłoń naciąga w cyklu po strzale. Naciąg w przeładowaniu
+## kończy się w tej samej fazie co w FPP (0,56, fp_rig.gd `_pose_crossbow`), ale zaczyna się później: 0,23 zamiast 0,16, bo broń najpierw
+## schodzi na biodro. Bełt przychodzi w dłoni.
 class Bow:
-	const LET := 0.28                    ## s — po przerwanym ładowaniu gumy wracają do spoczynku, a broń z biodra do barku
+	const LET := 0.28                    ## s — po przerwanym ładowaniu gumy wracają do spoczynku
+	const BACK := 0.36                   ## s — … a broń z biodra do barku: tak samo jak na końcu pełnego ładowania
 	const SNAP := 0.035                  ## s — zerwanie z zaczepu przy strzale
 	const TAKE := 0.67                   ## faza przeładowania, w której dłoń wyjmuje bełt z kołczana
 	const SEAT := 0.82                   ## … i w której bełt leży na łożu
@@ -519,24 +521,24 @@ class Bow:
 
 	func step(delta: float, reload_t: float, cycle_t: float, fire_t: float) -> void:
 		var was := pull if pull >= 0.0 else (0.0 if rounds == 0 else 1.0)
-		var low := move_toward(brace, 0.0, delta / LET)
+		var low := smoothstep(0.0, 1.0, 0.5 - sin(asin(1.0 - 2.0 * brace) / 3.0) - delta / BACK)      # ta sama krzywa smoothstep, od bieżącego miejsca
 		if not _loading:
 			empty = rounds <= 0 or bolt < 1.0
 		_loading = reload_t >= 0.0
 		rest(was)
 		brace = low
 		if _loading:
-			brace = smoothstep(0.0, 0.17, reload_t) * (1.0 - smoothstep(0.84, 1.0, reload_t))
+			brace = smoothstep(0.0, 0.24, reload_t) * (1.0 - smoothstep(0.76, 1.0, reload_t))
 			var load := clampf((reload_t - TAKE) / (SEAT - TAKE), 0.0, 1.0)
 			if empty:
-				pull = maxf(smoothstep(0.16, 0.56, reload_t), move_toward(was, 0.0, delta / LET))
+				pull = maxf(smoothstep(0.23, 0.56, reload_t), move_toward(was, 0.0, delta / LET))
 				bolt = load
 			if empty and rounds > 0:
 				spare = 1.0
 			elif rounds < 2:
 				spare = load if rounds > 0 else minf(1.8 * load, 1.0)      # do pustej: dłoń po drodze zostawia go pod łożem i kładzie drugi na łoże
 		elif recocks(cycle_t):
-			brace = smoothstep(0.14, 0.34, cycle_t) * (1.0 - smoothstep(0.79, 0.99, cycle_t))
+			brace = smoothstep(0.07, 0.34, cycle_t) * (1.0 - smoothstep(0.75, 1.0, cycle_t))
 			pull = maxf(smoothstep(0.34, 0.55, cycle_t), 1.0 - fire_t / SNAP if fire_t >= 0.0 else 0.0)
 			swap = smoothstep(SWAP.x, SWAP.y, cycle_t)
 			bolt = swap

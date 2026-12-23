@@ -93,18 +93,22 @@ class Bolts:
 	const DONE := 0.9                    ## od tej fazy zakończone przeładowanie nie jest przerwanym (ostatnia klatka u zdalnego gracza)
 	var left := -1                       ## −1 — nie wiadomo (gracz dopiero dołączył albo wziął kuszę): wygląda na naładowaną
 	var _phase := -1.0
+	var _action := -1                    ## numer akcji z ostatniej migawki
+	var _settled := -1                   ## numer ładowania rozliczonego przez strzał, który dotarł przed migawką jego końca
 
 	static func full(fit: int) -> int:
 		return Weapons.def_build(Weapons.CIEGNO6, Weapons.build_of(0, fit)).mag
 
 	func shot(fit: int) -> void:
-		if _phase > DONE:                                         # strzał w klatce, w której ładowanie się skończyło: `step` jeszcze go nie rozliczył
+		if _phase > DONE:                                         # strzał świadczy, że ładowanie się skończyło: `step` już go nie rozlicza
 			left = full(fit)
 			_phase = -1.0
+			_settled = _action
 		left = maxi(full(fit) if left < 0 else left, 1) - 1
 
 	func step(p: Node, motion: Motion, fit: int) -> int:
-		var loading := motion.action.y == Motion.RELOAD and motion.action.z == Weapons.CIEGNO6
+		_action = motion.action.x
+		var loading := motion.action.y == Motion.RELOAD and motion.action.z == Weapons.CIEGNO6 and _action != _settled
 		if int(p.get("weapon")) != Weapons.CIEGNO6 and not Draw.owned(p.get("kit"), Weapons.CIEGNO6):
 			left = -1
 		elif loading and motion.action.w == Motion.EMPTY:
@@ -376,7 +380,7 @@ func _update_gun3d(d: WeaponDef) -> void:
 	var c3d: Node2D = player.c3d
 	var swinging := _swing_t >= 0.0
 	var wd := Weapons.def(_swing_w if swinging else _draw.held)
-	var bolts := _bolts.step(player, _motion, ctrl.fit_of(Weapons.CIEGNO6))
+	var bolts := -1 if player.in_range else _bolts.step(player, _motion, ctrl.fit_of(Weapons.CIEGNO6))      # wyjście ze strzelnicy oddaje magazynek sprzed wejścia
 	c3d.bow.rounds = ctrl.mag_of(Weapons.CIEGNO6) if ctrl.is_owner() else bolts
 	c3d.set_gun(String(wd.key), ctrl.fit_of(wd.id), _notches_of(wd.id))          # części gracza i nacięcia na kolbie widoczne na modelu (gun_model.gd)
 	if _local:
