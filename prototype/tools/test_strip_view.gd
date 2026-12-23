@@ -190,12 +190,16 @@ func _frame(v: StripView, labels: Control, what: String) -> void:
 			labels.size = size
 			var list: Array = labels.layout()
 			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (28 if v.job.full else 4))
+			var bare := list.filter(func(l: Dictionary) -> bool: return l["from"] == l["to"]).map(func(l: Dictionary) -> String: return l["text"])
+			check("%s %dx%d %s: nazwy bez kreski %s" % [what, size.x, size.y, lang, str(bare)], bare.size() <= 3)
 			for i in list.size():
 				var a: Rect2 = list[i]["rect"]
 				check("%s %dx%d %s: podpis „%s” na ekranie" % [what, size.x, size.y, lang, list[i]["text"]], screen.encloses(a))
 				check("%s %dx%d %s: podpis „%s” nad paskiem faz" % [what, size.x, size.y, lang, list[i]["text"]], not Rect2(BAR.position * size, BAR.size * size).intersects(a))
 				for j in i:
 					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
+				for l in list:
+					check("%s %dx%d %s: kreska „%s” nie przecina „%s”" % [what, size.x, size.y, lang, list[i]["text"], l["text"]], not StripLabels.crosses(list[i], l["rect"]))
 
 func _look(v: StripView, labels: Control, what: String) -> void:
 	v.begin_look()
