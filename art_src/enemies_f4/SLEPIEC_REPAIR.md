@@ -30,3 +30,12 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
   w Godocie import, `tools/tex_vram.py` i znów import.
 
 Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `hunch` / `crouch` w `enemy3d.gd` SPEC.
+
+## Wagi nóg i skóra (od 1.7.1021, raport Slepiec-AAA etap 4)
+
+- **Wagi** (`rig_secondary.py`, `RELAX["slepiec"]`): przepaska i skóra między udami miały wagi z auto-rigu, które zmieniały się skokiem z jednej nogi
+  na drugą, więc w wykroku ciągnęły się między nogami pasma siatki. Wagi miednicy, ud i przepaski liczy teraz rozkład harmoniczny (gładkie przejście
+  między miejscami, które na pewno należą do jednej kości). Kości łachmana (`rag_*`), rąk i stóp zostają nietknięte. Siatka i liczba trójkątów bez zmian.
+- **Skóra** (`enemy_skin.py`, `GHOUL`), nakłada ją `bake_enemy_ao.py --only=slepiec` po wypieku AO: mokre mięso z włóknami, sucha i ciemniejsza kość czaszki,
+  brudna tkanina, ciemne palce i pazury. Mapa normalnych bezstratnie w WebP (`slepiec_normal.webp`).
+- Kolejność po każdej zmianie: `rig_secondary.py` → `bake_enemy_ao.py --only=slepiec` → import → `tex_vram.py` → import.

@@ -148,7 +148,7 @@ const SPEC := {
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.85, 0.26, 0.8, 1.2], "sheen": 0.026, "sil": 0.11,
-		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.075, 0.105, 0.125], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "skull": 0.28, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.075, 0.105, 0.125], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -3724,7 +3724,7 @@ func track_hits(info: Dictionary) -> int:
 	if _spec.has("wounds"):
 		_set_hp_frac(float(info.get("hp_frac", 1.0)))
 		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at"):
-			add_wound(info["hit_at"])                   # także zabójcze trafienie: rana zostaje na zwłokach
+			add_wound(info["hit_at"], float(info.get("hit_from", 0)), int(info.get("hit_zone", 0)))                   # także zabójcze trafienie: rana zostaje na zwłokach
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
@@ -4334,7 +4334,8 @@ func _set_hp_frac(f: float) -> void:
 		(m as ShaderMaterial).set_shader_parameter("wound_grow", 1.0 + float(cfg.get("grow", 0.0)) * (1.0 - f))
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
-func add_wound(at: Vector2) -> bool:
+## `from_side` i `zone` jak w `hit`; liczą się tylko z SPEC `wounds.skull`.
+func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 	var cfg: Dictionary = _spec.get("wounds", {})
 	if cfg.is_empty() or _mesh == null or _sk == null:
 		return false
@@ -4345,6 +4346,10 @@ func add_wound(at: Vector2) -> bool:
 		return false
 	var me := global_transform if is_inside_tree() else transform      # poza drzewem (narzędzia) — układ rodzica
 	var hit_w := me.origin + Vector3(at.x * WOUND_IN * PX, -at.y * PX, 0.0)
+	var only := -1                                 # sama kość głowy: obok czaszki bliżej kamery bywa kark i ręka
+	if zone & HIT_HEAD and cfg.has("skull"):
+		only = _b["Head"]
+		hit_w = _skull_spot(data, hit_w, from_side, float(cfg["skull"]))
 	var toward := Vector3.BACK                     # kamera patrzy wzdłuż −z świata
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null and cam.global_position.distance_to(hit_w) > 0.5:
@@ -4358,6 +4363,8 @@ func add_wound(at: Vector2) -> bool:
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	for bind in data["binds"]:
 		var bi := int(bind[0])
+		if only >= 0 and bi != only:
+			continue
 		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
 		var c := xf * (bind[4] as Vector3)
 		var dc := c - hit_w
@@ -4607,6 +4614,16 @@ func _push_wound_dirs() -> void:
 		arr.append(Vector4.ZERO)
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("wound_dir", arr)
+
+## Trafienie w głowę (SPEC `wounds.skull`: część promienia czaszki): strefa z serwera stoi nad stopami, a pochylona czaszka wychodzi w marszu przed nią,
+## więc kula z przodu zostawiała ranę na potylicy. Rana siada na czaszce od strony strzału, najwyżej o tę część promienia od jej środka.
+func _skull_spot(data: Dictionary, hit_w: Vector3, from_side: float, part: float) -> Vector3:
+	for bind in data["binds"]:
+		if int(bind[0]) == _b["Head"]:
+			var c := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self) * _gp(int(bind[0])) * (bind[4] as Vector3)
+			var far := float(bind[5]) * _scale * part
+			return Vector3(c.x + signf(from_side) * far, clampf(hit_w.y, c.y - far, c.y + far), hit_w.z)
+	return hit_w
 
 ## Kości, które niosą wierzchołek skóry o tym UV: [[kość, waga, punkt w układzie kości], …] (SPEC `wounds.skinned`).
 func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
