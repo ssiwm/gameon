@@ -349,11 +349,18 @@ func _test_things() -> void:
 			n += int(r[1])
 		return n
 	var laid: Array = [rubble.call()]
+	var gone: Array = []
 	for at in [wet, dry]:
-		vfx.call("chip", lvl, (at as Vector2) + Vector2(0.0, -14.0), Vector2(0.0, 20.0), 6.0, Color(0.5, 0.5, 0.5), "planks")
+		var b: Object = vfx.call("chip", lvl, (at as Vector2) + Vector2(0.0, -14.0), Vector2(0.0, 20.0), 6.0, Color(0.5, 0.5, 0.5), "planks")
+		var id := b.get_instance_id()
+		b = null
 		await _frames(300)
+		if is_instance_id_valid(id):                              # jeszcze się kołysze: view3d.gd `CHUNK_SETTLE_S` liczy zegar komputera, a 300 klatek bez okna trwa krócej
+			OS.delay_msec(4200)
+			await _frames(4)
 		laid.append(rubble.call())
-	_ok(laid[1] == laid[0] and laid[2] == laid[0] + 1, "bryła z deski w basenie tonie, na brzegu leży w gruzie (%s)" % str(laid))
+		gone.append(not is_instance_id_valid(id))
+	_ok(gone == [true, true] and laid[1] == laid[0] and laid[2] == laid[0] + 1, "bryła z deski w basenie tonie, na brzegu leży w gruzie (%s, zniknęły z sypkich %s)" % [str(laid), str(gone)])
 
 ## Flara leżąca na wodzie rozjaśnia muł, na tle którego widać sylwetkę; ta na brzegu i na wysokiej kładce świeci zwykłym światłem sceny.
 func _test_flare() -> void:
