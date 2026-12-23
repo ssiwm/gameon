@@ -22,6 +22,7 @@ const Blind := preload("res://scripts/enemy_blind.gd")
 const Pack := preload("res://scripts/enemy_pack.gd")
 const Nav := preload("res://scripts/nav.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const Vfx := preload("res://scripts/vfx.gd")
 const FAR_X := 30000.0                ## px: obszar testów fizycznych poza mapą
 
 var main: Node2D
@@ -51,6 +52,7 @@ func run(m: Node2D) -> void:
 	_test_sound_budget()
 	_test_scaled_damage()
 	await _test_forced_hit()
+	_test_blood_look()
 	await _test_run_clear()
 	await _test_wall_between()
 	await _test_summoned()
@@ -1964,6 +1966,51 @@ func _test_forced_hit() -> void:
 	player._invuln = 0.0
 	player.hp = 5
 	await get_tree().physics_frame
+
+## Zamiast widoku 3D: opisy wybuchów cząsteczek (`Vfx.burst_fx`).
+class BurstSpy extends Node:
+	var cfgs: Array[Dictionary] = []
+	func spawn_burst(_pos: Vector2, cfg: Dictionary) -> void: cfgs.append(cfg)
+	func mirror_debris(_b: Node, _size: Vector2, _color: Color) -> void: pass
+	func mirror_gib(_b: Node, _kind: int, _size: float) -> void: pass
+	func mirror_blood(_pos: Vector2, _radius: float, _acid := false) -> void: pass
+
+## Krople krwi oświetla scena, a ich kolor (liniowy) jest ciemną czerwienią. Do 1.7.972 krew z trafień i kapanie rannego były jasnoróżowe
+## i świeciły w ciemności.
+func _test_blood_look() -> void:
+	var was_view: Node = Vfx.view3d
+	var was_quality: int = Settings.quality_idx
+	var was_reduce: bool = Settings.reduce_fx
+	var was_hp: int = player.hp
+	var spy := BurstSpy.new()
+	main.add_child(spy)
+	Vfx.view3d = spy
+	Settings.quality_idx = 1                          # kapanie rannego jest od MEDIUM; plamy na podłodze (HIGH) tu niepotrzebne
+	Settings.reduce_fx = false
+	var at: Vector2 = player.global_position + Vector2(40.0, -10.0)
+	var sources := {
+		"trafiony wróg": func() -> void: Vfx.hit(level, at, Vector2.RIGHT, Arsenal.Mat.FLESH, false, true),
+		"szczątki": func() -> void: Vfx.gibs(level, at, Color(0.5, 0.1, 0.1), 2),
+		"trafiony gracz": func() -> void: player.deliver_hit(1, player.global_position + Vector2(10, 0), "test", true),
+		"kapanie rannego": func() -> void:
+			player.hp = 1
+			player._drip_t = 0.0
+			player._update_damage(0.01),
+	}
+	for source: String in sources:
+		spy.cfgs.clear()
+		(sources[source] as Callable).call()
+		var bad := spy.cfgs.filter(func(cfg: Dictionary) -> bool:
+			var c: Color = cfg["color"]
+			return not bool(cfg["shaded"]) or c.r > 0.2 or c.r < maxf(c.g, c.b) * 8.0)
+		check("krew (%s): ciemnoczerwone krople w świetle sceny, nie różowe i nie świecące" % source, spy.cfgs.size() >= 1 and bad.is_empty(),
+			"wybuchów %d, złe %s" % [spy.cfgs.size(), str(bad.map(func(cfg: Dictionary) -> String: return "%s shaded=%s" % [cfg["color"], cfg["shaded"]]))])
+	Vfx.view3d = was_view
+	Settings.quality_idx = was_quality
+	Settings.reduce_fx = was_reduce
+	player.hp = was_hp
+	player._invuln = 0.0
+	spy.queue_free()
 
 # ---------------------------------------------------------------- fizyka (własna geometria)
 
