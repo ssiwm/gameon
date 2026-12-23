@@ -6,8 +6,8 @@ extends RefCounted
 ## Stan przychodzi z enemy_blind.gd (`view_extra`: `mind`, `hear`, `way`, `up`), u klienta razem z pozycją. Nakłada się na pozę dwunożną z enemy3d.gd
 ## (`_pose_biped`): `body` przed IK, `head` po nim. Symulacji nie dotyka.
 
-## Co ma w głowie: nic, zaraz zaszarżuje, idzie do dźwięku, przeszukuje, nasłuchuje w miejscu, walczy (enemy_blind.gd `mind`).
-enum Mind { REST, COIL, GO, SEEK, HARK, FIGHT }
+## Co ma w głowie: nic, zaraz zaszarżuje, idzie do dźwięku, przeszukuje, nasłuchuje w miejscu, walczy, wyhamowuje szarżę (enemy_blind.gd `mind`).
+enum Mind { REST, COIL, GO, SEEK, HARK, FIGHT, SKID }
 
 ## Zapowiedź szarży: przysiad jak napięta sprężyna. s wejścia i wyjścia; w pozie m w dół, ° pochylenia, m bioder w tył.
 const COIL_T := Vector2(0.09, 0.12)
@@ -33,6 +33,11 @@ const GROPE_T := Vector2(0.28, 0.20)
 const GROPE := Vector3(0.50, 1.02, 0.26)
 const GROPE_SWAY := Vector3(0.05, 0.07, 0.17)
 const GROPE_HZ := 0.8
+## Między ciosami i w pogoni: pazury gotowe przed piersią (m od osi, wysokość, rozstaw), na przemian w górę i w dół; m przysiadu, ° pochylenia i kołysania,
+## Hz. Bez tego po ciosie stał ok. 1 s jak manekin (A4).
+const READY_T := Vector2(0.20, 0.12)
+const READY := Vector3(0.44, 0.96, 0.40)
+const READY_BODY := Vector4(0.06, 6.0, 4.0, 1.3)
 ## Zgubił ślad (enemy_blind.gd `LOST`: stoi wtedy 1,3 s): s całego gestu, ° rozglądania, ° opadu głowy.
 const LOST_T := 1.6
 const LOST_YAW := 30.0
@@ -42,6 +47,16 @@ const LOST_OUT := 0.10
 const RISE_T := 0.75
 const RISE := Vector2(0.30, 16.0)
 const BURST := Vector2(0.26, 7.0)              ## zapowiedź prosto ze snu: czaszka jest już nisko, więc zamiast opaść wyrywa w przód (m bioder, ° pochylenia)
+## Bieg w szarży (etap 3): prawdziwy bieg z fazą lotu, nie szybki marsz w przysiadzie. Ułamek cyklu, przez który stopa stoi; m modelu: uniesienie
+## stopy w przenoszeniu, obniżenie bioder, ich ruch w górę w locie; ułamek prędkości podpory, z którą stopa odrywa się i ląduje.
+const RUN_DUTY := 0.36
+const RUN := Vector4(0.36, 0.05, 0.035, 0.5)
+const RUN_TOES := 0.45
+## Wymach w biegu, przeciwnie do nóg: dłoń w przód i w tył ponad pozę szarży (m modelu), ° barków i miednicy. Bez niego ręce sterczały jak u lunatyka.
+const RUN_SWING := Vector3(0.13, 8.0, 5.0)
+## Hamowanie: noga przednia zaparta tak daleko przed biodrami, tylna za nimi, biodra w dół i w tył (ułamki wysokości bioder), ° odchylenia.
+const SKID := Vector4(0.62, -0.24, 0.13, -0.08)
+const SKID_LEAN := -16.0
 const HEAR_YAW := 72.0
 const HEAR_PITCH := 34.0
 
@@ -57,12 +72,16 @@ var _hark := 0.0
 var _hark_t := 0.0
 var _grope := 0.0
 var _grope_t := 0.0
+var _ready := 0.0
+var _ready_t := 0.0
 var _lost_t := 99.0
 var _lost := 0.0                  ## 0–1: gest zgubionego śladu; nowy dźwięk albo cel gasi go w 0,1 s, żeby nie znosił uniesienia i przysiadu
 var _low := 0.0
 var _slept := false
 var _hear := -1
 var _yaw := 0.0                   ## ° bieżący obrót głowy w nasłuchu
+var _lead := "Right"              ## noga, na której hamuje
+var _run_u := 0.0                 ## ułamek cyklu biegu w ostatniej klatce
 
 func _init(model) -> void:
 	m = model
@@ -79,6 +98,8 @@ func info(d: Dictionary) -> void:
 	if was != mind:
 		if mind == Mind.HARK:
 			_hark_t = 0.0
+		if mind == Mind.SKID:
+			_lead = landing()
 		if mind == Mind.REST and was in [Mind.GO, Mind.SEEK, Mind.HARK]:
 			_lost_t = 0.0
 
@@ -99,6 +120,9 @@ func step(delta: float, anim: String, dead: bool) -> void:
 	var gropes := (mind == Mind.GO or mind == Mind.SEEK) and anim == "walk"
 	_grope = move_toward(_grope, on if gropes else 0.0, delta / (GROPE_T.x if gropes else GROPE_T.y))
 	_grope_t += delta
+	var fights := mind == Mind.FIGHT and (anim == "idle" or anim == "walk")
+	_ready = move_toward(_ready, on if fights else 0.0, delta / (READY_T.x if fights else READY_T.y))
+	_ready_t += delta
 	if anim == "sleep":
 		_slept = true
 		_low = 0.0
@@ -117,6 +141,69 @@ func step(delta: float, anim: String, dead: bool) -> void:
 		var u := _lost_t / LOST_T
 		side = LOST_YAW * sin(TAU * u) * sin(PI * u) * _lost
 	_yaw = side
+
+## Droga ciała na cykl biegu (px); `step` — pół drogi stopy w podporze (m modelu).
+func run_cycle(step: float) -> float:
+	return 2.0 * step / RUN_DUTY * m._scale / m.PX
+
+## Faza, od której zaczyna bieg: stopa bardziej z tyłu stoi dokładnie tam, gdzie stała, i odpycha się; druga od razu idzie w przód.
+func run_start(step: float, push := "") -> float:
+	var x := {}
+	for side: String in ["Right", "Left"]:
+		x[side] = m._gp(m._b[side + "Foot"]).origin.x - m._gp(m._b[side + "UpLeg"]).origin.x
+	if push == "":
+		push = "Right" if float(x["Right"]) < float(x["Left"]) else "Left"
+	var k := 1.0 - RUN_DUTY + RUN_DUTY * (1.0 - clampf(float(x[push]) / step, -0.6, 0.6)) * 0.5
+	return TAU * fposmod(k + (0.0 if push == "Right" else 0.5), 1.0)
+
+## Stopy i biodra w biegu: podpora liniowa (stopa stoi), przenoszenie z piętą w górę zaraz po wybiciu, biodra wyżej w locie.
+func run(p: Dictionary, ph: float, step: float) -> void:
+	var u := fposmod(ph / TAU, 1.0)
+	_run_u = u
+	p["drop"] = RUN.y
+	p["bob"] = RUN.z * cos(2.0 * TAU * (u - (0.5 - RUN_DUTY) * 0.5))
+	var swing := cos(ph)
+	p["chest_yaw"] = float(p.get("chest_yaw", 0.0)) + RUN_SWING.y * swing
+	p["pelvis_yaw"] = float(p.get("pelvis_yaw", 0.0)) - RUN_SWING.z * swing
+	p["hR"] = (p["hR"] as Vector3) + Vector3(RUN_SWING.x * swing, 0.0, 0.0)
+	p["hL"] = (p["hL"] as Vector3) - Vector3(RUN_SWING.x * swing, 0.0, 0.0)
+	for side: String in ["Right", "Left"]:
+		var k := fposmod(u + (0.0 if side == "Right" else 0.5), 1.0)
+		var at := Vector3.ZERO
+		if k < 1.0 - RUN_DUTY:
+			var s := k / (1.0 - RUN_DUTY)
+			var slope := -2.0 * step * (1.0 - RUN_DUTY) / RUN_DUTY * RUN.w
+			at.x = step * (6.0 * s * s - 4.0 * s * s * s - 1.0) + slope * (s - 3.0 * s * s + 2.0 * s * s * s)
+			at.y = RUN.x * sin(PI * pow(s, 0.65))
+			p["toe" + side.left(1)] = -RUN_TOES * smoothstep(0.45, 0.85, s)      # palce w górę przed lądowaniem
+		else:
+			at.x = step * (1.0 - 2.0 * (k - 1.0 + RUN_DUTY) / RUN_DUTY)
+		at.x += m._sk.get_bone_global_rest(m._b[side + "UpLeg"]).origin.x - m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin.x
+		p["f" + side.left(1)] = at
+
+## Noga, która wyląduje pierwsza: na niej hamuje. Ta, która właśnie stoi, zostaje w tyle i nie zdążyłaby przejść w przód.
+func landing() -> String:
+	var r := _run_u / (1.0 - RUN_DUTY)
+	var l := fposmod(_run_u + 0.5, 1.0) / (1.0 - RUN_DUTY)
+	return "Right" if l >= 1.0 or r < 1.0 and r > l else "Left"
+
+## Wyhamowanie szarży: zapiera się jedną nogą, tułów zostaje z tyłu, dłonie szukają przed sobą oparcia.
+func skid(p: Dictionary) -> void:
+	var h: float = m._sk.get_bone_global_rest(m._b["Hips"]).origin.y
+	p["lean"] = SKID_LEAN
+	p["drop"] = SKID.z * h
+	p["shift"] = SKID.w * h
+	p["hk"] = 0.4
+	for side: String in ["Right", "Left"]:
+		var sg := 1.0 if side == "Right" else -1.0
+		var lead := side == _lead
+		var off: float = m._sk.get_bone_global_rest(m._b[side + "UpLeg"]).origin.x - m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin.x
+		p["f" + side.left(1)] = Vector3(off + (SKID.x if lead else SKID.y) * h, 0.0, 0.04 * sg)
+		p["h" + side.left(1)] = Vector3(m._x0 + (0.44 if lead else 0.62) * h, (0.92 if lead else 1.12) * h, 0.52 * h * sg)
+
+## Ile razy szybciej niż zwykle poza przechodzi w bieżącą: w napięcie zapowiedzi i w hamowanie, które trwa ledwie 0,12 s.
+func haste() -> float:
+	return 3.0 if mind == Mind.SKID else 1.0 + 1.5 * coil
 
 ## 0–1: poderwana głowa.
 func perk() -> float:
@@ -142,6 +229,15 @@ func body(p: Dictionary, calm: float, asleep := 0.0) -> void:
 		var c := cos(TAU * GROPE_HZ * 2.0 * _grope_t)
 		var to := Vector3(x0 + GROPE.x + GROPE_SWAY.x * c, GROPE.y + GROPE_SWAY.y * c, GROPE.z + GROPE_SWAY.z * s)
 		p["hR"] = (p["hR"] as Vector3).lerp(to, g)
+	var r := smoothstep(0.0, 1.0, _ready) * calm
+	if r > 0.0:
+		var w1 := sin(TAU * READY_BODY.w * _ready_t)
+		p["drop"] = float(p["drop"]) + READY_BODY.x * r
+		p["lean"] = float(p["lean"]) + (READY_BODY.y + 2.0 * w1) * r
+		p["head_roll"] = float(p["head_roll"]) + READY_BODY.z * 2.0 * sin(TAU * READY_BODY.w * 0.5 * _ready_t) * r
+		p["chest_yaw"] = float(p["chest_yaw"]) + READY_BODY.z * w1 * r
+		p["hR"] = (p["hR"] as Vector3).lerp(Vector3(x0 + READY.x + 0.05 * w1, READY.y + 0.10 * w1, READY.z), r)
+		p["hL"] = (p["hL"] as Vector3).lerp(Vector3(x0 + READY.x - 0.05 * w1, READY.y - 0.10 * w1, -READY.z), r)
 	var h := _hark * calm
 	if h > 0.0:
 		p["drop"] = float(p["drop"]) + 0.05 * h

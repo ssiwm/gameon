@@ -10,7 +10,7 @@ const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.64], "claw": [0.35, 0
 	"roar": [0.05, 0.80], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
 ## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
-const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower"}
+const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower", "claw_l": "claw"}
 ## Poprawki kanałów w odbiciu (mnożnik), gdy model nie jest symetryczny: lewa goleń Stalkera jest o 3% dłuższa od prawej i przy nodze złożonej
 ## w klęku kolano zostawało 0,17 H nad ziemią zamiast 0,07 H — stopa sięga dalej w tył.
 const MIRROR_FIT := {"cower_l": {"fL": Vector3(1.25, 1.0, 1.0)}}
