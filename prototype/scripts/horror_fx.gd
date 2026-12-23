@@ -52,9 +52,14 @@ const GRADES := {
 	"z1_m3": [Vector3(1.0, 0.92, 1.05), Vector3(1.10, 0.98, 0.88), 1.12, 1.04],     # gniazda: organiczne, cieplej i bardziej nasycone
 	"z1_b1": [Vector3(0.82, 1.0, 1.12), Vector3(0.98, 1.02, 1.0), 0.88, 1.0],        # Pijawka: zimniej, mniej nasycone
 }
+## Broń rozłożona na części (strip_view.gd): prawie bez barwy, żeby stal była szara, a nie mosiężna
+const GRADE_WORK := [Vector3(0.96, 1.0, 1.05), Vector3(1.03, 1.0, 0.95), 1.0, 1.05]
+const WORK_BLOOM := 0.2              ## ile poświaty ekranu zostaje przy rozłożonej broni (jasne krawędzie drobnych części bez aureoli)
 const BASE_VIGNETTE := 0.42
 const BLOOM := 0.9                   ## siła poświaty jasnych źródeł (× mnożnik jakości z Settings.post_mult)
 const BASE_ABERRATION := 0.0007
+
+static var work := 0.0               ## 0..1: kadr rozłożonej broni (ustawia view3d.gd co klatkę)
 
 var _mat: ShaderMaterial
 var _rect: ColorRect
@@ -114,9 +119,9 @@ func _process(delta: float) -> void:
 	# ucieczka o włos przed Stalkerem (Feel.close_call, FUN_PLAN.md P0.1): kadr zwęża się i traci kolor na ułamek sekundy
 	var cc: float = pow(Feel.close_call, 1.6) * calm
 	_mat.set_shader_parameter("vignette", BASE_VIGNETTE + _attn * 0.28 + _hurt * 0.2 + cc * 0.45)
-	_mat.set_shader_parameter("aberration", (BASE_ABERRATION + _attn * 0.0025 + _hurt * 0.0022 + cc * 0.004) * post)
+	_mat.set_shader_parameter("aberration", (BASE_ABERRATION + _attn * 0.0025 + _hurt * 0.0022 + cc * 0.004) * post * (1.0 - work))
 	_mat.set_shader_parameter("desat", maxf(_hurt * 0.55, cc * 0.5))
-	_mat.set_shader_parameter("bloom", BLOOM * post)
+	_mat.set_shader_parameter("bloom", BLOOM * post * lerpf(1.0, WORK_BLOOM, work))
 	_update_grade(delta)
 	_mat.set_shader_parameter("hurt_pulse", _hurt * (0.18 + 0.38 * beat * calm))
 	_mat.set_shader_parameter("aspect", size.x / maxf(size.y, 1.0))
@@ -134,7 +139,7 @@ func _update_grade(delta: float) -> void:
 	_grade[1] = (_grade[1] as Vector3).lerp(tgt[1], k)
 	_grade[2] = lerpf(float(_grade[2]), float(tgt[2]), k)
 	_grade[3] = lerpf(float(_grade[3]), float(tgt[3]), k)
-	_mat.set_shader_parameter("shadow_tint", _grade[0])
-	_mat.set_shader_parameter("light_tint", _grade[1])
-	_mat.set_shader_parameter("sat", _grade[2])
-	_mat.set_shader_parameter("contrast", _grade[3])
+	_mat.set_shader_parameter("shadow_tint", (_grade[0] as Vector3).lerp(GRADE_WORK[0], work))
+	_mat.set_shader_parameter("light_tint", (_grade[1] as Vector3).lerp(GRADE_WORK[1], work))
+	_mat.set_shader_parameter("sat", lerpf(float(_grade[2]), float(GRADE_WORK[2]), work))
+	_mat.set_shader_parameter("contrast", lerpf(float(_grade[3]), float(GRADE_WORK[3]), work))

@@ -82,6 +82,8 @@ const PX := Level3D.PX
 const FOV := 40.0
 const StationShot := preload("res://scripts/station_shot.gd")
 const StationState3D := preload("res://scripts/station_state3d.gd")
+const StripView := preload("res://scripts/strip_view.gd")
+const HorrorFx := preload("res://scripts/horror_fx.gd")
 const ENEMY_MODELS_PER_FRAME := 1        ## nowe modele wrogów na klatkę poza budową mapy (`_sync_enemies`)
 const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrogów (`_sync_enemies`), poza tym tylko po dodaniu węzła z `view_info`
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
@@ -345,6 +347,7 @@ var _sp_expo := 1.0                      ## bieżący mnożnik ekspozycji zbliż
 var _sp_over := 1.0                      ## bieżący mnożnik wiszącej lampy nad stanowiskiem podczas zbliżenia (`_station_overhead`)
 var _sp_over_id := 0                     ## id stanowiska, którego lampa wisząca jest przygaszona zbliżeniem
 var _sp_work := 0.0                      ## 0..1: ujęcie trybu pracy (czyszczenie na stole konserwacji, SERVICE_WORK_PLAN.md E1)
+var _strip_dof: CameraAttributesPractical ## głębia ostrości przy broni rozłożonej na części (`_strip_shot`)
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
 const SP_LIGHT := 0.8                    ## jasność lampy roboczej przy pełnym najeździe
@@ -1016,6 +1019,7 @@ func _sync_camera() -> void:
 	_station_exposure(float(_sp_station.call("shot_exposure")) if sp_ok and _sp_station.has_method("shot_exposure") else 1.0, se)
 	_station_overhead(_sp_station if sp_ok else null, float(_sp_station.call("overhead_light")) if sp_ok and _sp_station.has_method("overhead_light") else 1.0, se)
 	_place_work_light(_sp_station.call("focus_target") if sp_ok else Vector3.ZERO, se * (float(_sp_station.call("work_light")) if sp_ok and _sp_station.has_method("work_light") else 1.0))
+	_strip_shot(_sp_station.call("strip_view") as Node3D if sp_ok and _sp_station.has_method("strip_view") else null)
 	var hide_2d := maxf(maxf(fe, re), se)
 	label_fade = 1.0 - hide_2d
 	for ci in [_level, _players]:                              # etykiety i paski 2D nad postaciami nie pasują do widoku z oczu — gasną
@@ -1139,6 +1143,27 @@ func _station_exposure(want: float, k: float) -> void:
 		return
 	_sp_expo = e
 	_apply_brightness()
+
+## Broń rozłożona na części w kadrze pracy (strip_view.gd): głębia ostrości rozmywa warsztat za częściami, bursztynowa gradacja kryjówki
+## przechodzi w neutralną (horror_fx.gd `work`), a warstwa graczy gaśnie — kolega przechodzący przed stołem nie zasłania części. `v` = null — bez zmian obrazu.
+func _strip_shot(v: Node3D) -> void:
+	var k := smoothstep(0.0, 1.0, float(v.get("k"))) if v != null else 0.0
+	HorrorFx.work = k
+	if k <= 0.0:
+		if _strip_dof != null and _cam_a.attributes == _strip_dof:
+			_cam_a.attributes = null
+			_cam_a.cull_mask &= ~StripView.LAYER_LIT
+			_spr_fg.modulate.a = 1.0
+		return
+	if _strip_dof == null:
+		_strip_dof = CameraAttributesPractical.new()
+		_strip_dof.dof_blur_far_enabled = true
+		_strip_dof.dof_blur_far_transition = 0.25
+	_strip_dof.dof_blur_far_distance = float(v.call("focus_far"))
+	_strip_dof.dof_blur_amount = 0.12 * k
+	_cam_a.attributes = _strip_dof
+	_cam_a.cull_mask |= StripView.LAYER_LIT
+	_spr_fg.modulate.a = 1.0 - k
 
 ## Przygaszenie wiszącej lampy nad stanowiskiem podczas zbliżenia kamery (`station.overhead_light()`): z daleka stanowisko świeci pełnym
 ## stożkiem, z bliska reflektor 9,0 nie przepala już jasnej stali broni (Meshy) — światło przejmuje łagodniejsza lampa robocza `_sp_light`.
@@ -4395,7 +4420,9 @@ func _sync_dormant() -> void:
 			if wl != null and is_instance_valid(wl):
 				for ch in (wl as Node3D).get_children():
 					if ch is Light3D and ch.has_meta("e0"):
-						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0"))
+						# przygaszenie przy zbliżeniu (`_station_overhead`) dotyczy reflektora oglądanego stanowiska — nie wracać do pełnej mocy
+						var near := _sp_over if ch is SpotLight3D and n.get_instance_id() == _sp_over_id else 1.0
+						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0")) * near
 			var tp = _tarps.get(n.get_instance_id())
 			if d and (tp == null or not is_instance_valid(tp)) and _geo_key != "":
 				tp = _build_tarp(n as Node2D)
