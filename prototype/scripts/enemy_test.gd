@@ -7135,11 +7135,137 @@ func _test_slepiec_brake() -> void:
 		var wind: String = String(e.view_info()["motion_action"])
 		e.visual_attack(e._beh.attack_action())
 		e.winding = false
+		e.view_info()                                                        # klatka przerwy między ciosami, jak w grze
 		check("Ślepiec/cios %d: zamach i cios tą samą ręką" % (i + 1), wind == e.visual_attack_action, "%s, %s" % [wind, e.visual_attack_action])
 		hands.append(wind)
 	check("Ślepiec/cios: na zmianę prawą i lewą", hands[0] != hands[1] and hands[0] == hands[2], str(hands))
+	await _slepiec_hand_net(e, Vector2(x - 300.0, y))
+	await _slepiec_far_wall(e, Vector2(x - 100.0, y), full)
+	await _slepiec_regain(e, Vector2(x, y), full)
 	for k in [e, strip]:
 		k.queue_free()
+	await get_tree().physics_frame
+
+## Ręka zamachu u klienta: dołączający nie zna licznika ciosów, więc do pierwszego bierze parzystość z migawki (bit 11), a w trakcie zamachu ręka
+## się nie zmienia, choć cios (licznik) dochodzi przed końcem zapowiedzi na obrazie.
+func _slepiec_hand_net(e: CharacterBody2D, at: Vector2) -> void:
+	var c := _spawn("slepiec", at)
+	c.set_physics_process(false)
+	var same := true
+	var got: Array[String] = []
+	for i in 4:
+		e._beh.reset()
+		c._beh.reset()
+		c.visual_attack_seq = 0
+		c._beh.apply_net_bits(e._beh.net_bits())
+		e.winding = true
+		c.winding = true
+		got.append(String(c.view_info()["motion_action"]))
+		same = same and got[-1] == String(e.view_info()["motion_action"])
+		e.winding = false
+		c.winding = false
+		e.view_info()
+		c.view_info()
+		e.visual_attack(e._beh.attack_action())
+	check("Ślepiec/klient: dołączający widzi zamach tą samą ręką co serwer", same and got[0] != got[1], str(got))
+	c.view_info()
+	c.winding = true
+	var before := String(c.view_info()["motion_action"])
+	c.visual_attack_seq = 1 if before == "claw" else 2
+	var during := String(c.view_info()["motion_action"])
+	c.winding = false
+	c.view_info()
+	c.winding = true
+	check("Ślepiec/klient: ręka nie zmienia się w trakcie zamachu, dopiero w następnym", during == before and String(c.view_info()["motion_action"]) != before, "%s, %s" % [before, during])
+	c.queue_free()
+	await get_tree().physics_frame
+
+## Mur tuż za końcem szarży: nie dobiegnie do niego, więc hamuje jak na pustym, zamiast biec całym pędem i stanąć w jednej klatce.
+func _slepiec_far_wall(e: CharacterBody2D, at: Vector2, full: float) -> void:
+	const Mind := preload("res://scripts/blind_motion.gd").Mind
+	var reach := full * float((e._def["lunge"] as Dictionary)["time"])
+	var wall := _block(at + Vector2(reach + 6.0 + 12.0 + 10.0, -32.0), Vector2(20.0, 64.0))      # styk ciała 12 px za najdalszym miejscem szarży
+	e._beh.reset()
+	e._has_lead = false
+	e.velocity = Vector2.ZERO
+	e.global_position = at
+	await get_tree().physics_frame
+	e.active = true
+	e._target = null
+	var src := at + Vector2(reach + 12.0, 0.0)
+	e._lead_at(src)
+	e._beh.maybe_lunge(src, reach + 12.0, 3.0)
+	var skid := 0.0
+	var drop := 0.0
+	var v := 0.0
+	var ran := false
+	var hit := false
+	var t := 0.0
+	while t < 2.5 and not (ran and e._beh.lunge_t <= 0.0):
+		var was: float = e.global_position.x
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		var now: float = (e.global_position.x - was) / dt
+		drop = maxf(drop, v - now)
+		v = now
+		ran = ran or e._beh.lunge_t > 0.0
+		hit = hit or e._sp == 4
+		skid += dt if int(e.view_info()["mind"]) == Mind.SKID else 0.0
+	check("Ślepiec/hamowanie: mur 12 px za końcem szarży — hamuje, zamiast stanąć w jednej klatce", ran and not hit and skid >= 0.06 and drop <= full * 0.45,
+		"hamuje %.2f s, największy spadek %.0f px/s, uderzył %s" % [skid, drop, hit])
+	wall.queue_free()
+	await get_tree().physics_frame
+
+## Wyczuł kogoś, gdy już hamował: pęd wraca przez kilka klatek. Skok z 30 na 168 px/s w jednej wyglądał jak szarpnięcie.
+func _slepiec_regain(e: CharacterBody2D, at: Vector2, full: float) -> void:
+	const Mind := preload("res://scripts/blind_motion.gd").Mind
+	var hp0: int = player.hp
+	var orig := player.global_position
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	e._beh.reset()
+	e._has_lead = false
+	e.velocity = Vector2.ZERO
+	e.global_position = at
+	e.active = true
+	e._target = null
+	e._lead_at(at + Vector2(100.0, 0.0))
+	e._beh.maybe_lunge(at + Vector2(100.0, 0.0), 100.0, 3.0)
+	var jump := 0.0
+	var top := 0.0
+	var low := INF
+	var v := 0.0
+	var met := false
+	var t := 0.0
+	while t < 2.0 and not e.winding:
+		player.hp = 5
+		player._invuln = 0.0
+		if not met and int(e.view_info()["mind"]) == Mind.SKID and absf(e.velocity.x) < full * 0.5:
+			met = true
+			player.global_position = e.global_position + Vector2(90.0, 0.0)
+			e._target = player
+			e._perceive_t = 10.0                                             # trzyma cel, nie sprawdza zasięgu wzroku
+			e._beh.lunge_t = 0.4
+			e._beh.lunge_pos.x += 120.0                                       # miejsce na cały rozpęd: normalnie kończy na źródle, po 1–3 klatkach
+			low = absf(e.velocity.x)
+			v = low
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if met:
+			jump = maxf(jump, absf(e.velocity.x) - v)
+			v = absf(e.velocity.x)
+			top = maxf(top, v)
+	check("Ślepiec/hamowanie: wyczuł gracza w trakcie — wraca do pełnego pędu przez kilka klatek", met and top > full * 0.95 and jump <= full * 0.45,
+		"z %.0f do %.0f px/s, największy skok %.0f" % [low, top, jump])
+	e._target = player
+	e._beh.skids = true
+	e._beh._pace(1.0 / 60.0)
+	check("Ślepiec/hamowanie: z celem nie zostaje mu nasłuch po hamowaniu", not e._beh.skids)
+	e._target = null
+	player.hp = hp0
+	player.global_position = orig
+	player.set_physics_process(true)
 	await get_tree().physics_frame
 
 ## Dom, do którego nie da się dojść (wysoki mur), nie trzyma wroga obudzonego w nieskończoność: po RETURN_STUCK_TIME s bez ruchu dom przenosi się na miejsce postoju i wróg zasypia.

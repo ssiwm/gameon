@@ -8578,6 +8578,7 @@ var _rush_still := 0.0
 var _rush_feet := false                      ## stanął: stopy bez resztki pozy biegu
 const RUSH_RISE := 28.0                      ## °: o tyle prostuje się w ostatnich 14 px przed graczem
 const RUSH_SINK := 5.0                       ## m/s: najszybsze opadanie bioder do wykroku w zamachu z biegu
+const RUSH_LIFT_W := 0.35                    ## waga pozy biegu, od której stopa w przenoszeniu jest już na pełnej wysokości
 const RUSH_IN := 0.10                        ## s: tułów i ręce z pozy szarży do zamachu
 var _rush_on := false                        ## ten zamach zaczął się z biegu
 var _rushing := false                        ## zamach z biegu, zanim stanie: nogi z szarży, tułów i ręce z zamachu
@@ -8721,6 +8722,24 @@ func _feet_off_wall(p: Dictionary) -> void:
 		f.x = lerpf(f.x, minf(f.x, face - TOE_LEN - _sk.get_bone_global_rest(_b[side + "Foot"]).origin.x), w)
 		p[key] = f
 
+## x szkieletu, za którym palce stopy byłyby w nogach ofiary (SPEC `claw_stop`), albo INF: krok szarży sięga dalej niż odstęp, w którym staje, więc
+## przednia stopa wychodziła za graczem (raport Slepiec-AAA etap 3, runda 1 krytyka).
+func _prey_foot_max() -> float:
+	if not _spec.has("claw_stop") or not is_finite(_prey) or _dead or signf(_prey) != (1.0 if _face >= 0.0 else -1.0):
+		return INF
+	var front := global_position + Vector3(signf(_prey) * maxf(absf(_prey) - PREY_HALF, 0.0) * PX, 0.0, 0.0)
+	return (_sk.global_transform.affine_inverse() * front).x - TOE_LEN
+
+func _feet_off_prey(p: Dictionary) -> void:
+	var most := _prey_foot_max()
+	if most == INF:
+		return
+	for side in ["Right", "Left"]:
+		var key := "fR" if side == "Right" else "fL"
+		var f: Vector3 = p[key]
+		f.x = minf(f.x, most - _sk.get_bone_global_rest(_b[side + "Foot"]).origin.x)
+		p[key] = f
+
 ## Fazy: 0–0,1 s rozpłaszczony na murze (dłonie na ścianie, czaszka odrzucona), do 0,35 s zatacza się w tył, potem trzyma się za czaszkę
 ## na ugiętych nogach i kiwa, w ostatnich 0,2 s opuszcza dłonie i otrząsa głowę. Dłonie idą do lica muru także, gdy ciało już się odbija
 ## (`_arm_off_wall` zatrzymuje pazury na nim).
@@ -8777,11 +8796,25 @@ func _land_foot(side: String) -> void:
 	var at: Vector3 = g.affine_inverse() * (_foot_world[side] as Vector3)
 	var hip := _gp(_b[side + "UpLeg"]).origin.x
 	var reach := LAND_REACH * (float(_leg_len[side][0]) + float(_leg_len[side][1]))
-	var down := g * Vector3(clampf(at.x, hip - reach, hip + reach), _ground_y(side), at.z)
+	var down := g * Vector3(minf(clampf(at.x, hip - reach, hip + reach), _prey_foot_max()), _ground_y(side), at.z)
 	_land[side] = [(_foot_world[side] as Vector3) - down, 0.0]
 	_foot_locks[side] = down
 	_steps.erase(side)
 	_foot_ease.erase(side)
+
+## Wyhamował szarżę: zaparta noga stoi, a tylna, niesiona w hamowaniu, dostawia się krokiem; zaparta wraca do postawy dopiero po niej (`one_step`).
+var _skidded := false
+func _skid_stop(on: bool) -> void:
+	if _skidded and not on and not _dead and not _airborne and _sp == 0 and _foot_world.has("Right") and _foot_world.has("Left"):
+		var lead: String = _blind.lead
+		var back := "Left" if lead == "Right" else "Right"
+		if not _foot_locks.has(lead):
+			_land_foot(lead)
+		_rush_feet = true
+		_steps[back] = [_foot_world[back], 0.0, 0.4 * (float(_leg_len[back][0]) + float(_leg_len[back][1])), 1.0]
+		_foot_locks.erase(back)
+		_foot_ease.erase(back)
+	_skidded = on
 
 ## Znów rusza w tym samym zamachu, bo gracz właśnie odszedł: bieg zaczyna się od fazy, w której stopa bardziej z tyłu stoi tam, gdzie stoi, więc
 ## odpycha się nią, a druga od razu idzie w przód. Bez tego sunął za graczem w postawie, a stopy przeskakiwały po ziemi o 5 px.
@@ -8852,6 +8885,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		if key == "walk" and _gait_w < 0.06:              # po samym zwrocie (0,3 s) marsz jeszcze nie zgasł do zera
 			_phase = _start_phase(_phase)
 		_halt_step(key)
+	if _blind != null and (key == "skid" or _skidded):
+		_skid_stop(key == "skid")
 	if _w.is_empty():
 		_w[key] = 1.0
 	# wagi póz bazowych dążą do 1 dla bieżącej animacji (płynne przejścia idle ↔ chód ↔ zapowiedź ↔ sen)
@@ -8903,11 +8938,14 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_crise = CharClips.param("walk", "rise", 0.0, _cset) * _sk.get_bone_global_rest(_b["Hips"]).origin.y * w_walk
 	var p := {}
 	var acc := 0.0
+	var run_y := Vector2.ZERO                         # uniesienie stóp w biegu Ślepca, zanim jego poza przeważy (pierwszy krok szorował po ziemi)
 	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"]:
 		var w := float(_w[n]) / maxf(sum, 0.0001)
 		if w < 0.004:
 			continue
 		var bp := _biped_params(n)
+		if n == "charge" and key == n and _blind != null:
+			run_y = Vector2((bp["fR"] as Vector3).y, (bp["fL"] as Vector3).y) * smoothstep(0.0, RUSH_LIFT_W, w)
 		if n == "windup" and _catt and _ck > 0.0:
 			bp = _mix_p(bp, _biped_params("idle"), _ck)       # zapowiedź z klipu: z profilu zostaje zwykła postawa, ruch niesie klip
 		if p.is_empty():
@@ -8918,12 +8956,15 @@ func _pose_biped(anim: String, delta: float) -> void:
 			p = _mix_p(p, bp, w / acc)
 	if p.is_empty():
 		p = _biped_params("idle")
+	if run_y != Vector2.ZERO:
+		p["fR"].y = maxf(p["fR"].y, run_y.x)
+		p["fL"].y = maxf(p["fL"].y, run_y.y)
 	if _rush_feet:
 		# stanął w zamachu: stopy dochodzą krokiem do postawy (`_rush_stop`); mieszanka z wygasającą pozą biegu sunęła je po ziemi
 		var stand := _biped_params("idle")
 		p["fR"] = stand["fR"]
 		p["fL"] = stand["fL"]
-		_rush_feet = float(_w["charge"]) > 0.004 * sum and anim != "run"
+		_rush_feet = float(_w["charge"]) + float(_w["skid"]) > 0.004 * sum and anim != "run"
 	if not _dead and not _motion_values.is_empty():
 		p = _authored_biped(p)
 		# gest bez kanałów stóp (Kapłan: ritual, summon, bless) w marszu nie zatrzymuje kroku: stopy dalej z klipu chodu, a gest niesie
@@ -8984,6 +9025,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 	_foot_max = INF
 	if not _dead and _spec.get("crash", false) and (_sp == 4 or float(_w.get("charge", 0.0)) > 0.01):
 		_feet_off_wall(p)
+	if _rushing or key == "charge":
+		_feet_off_prey(p)
 	_last_p = p.duplicate()
 	var tilt := 0.0
 	var lift := 0.0
@@ -10211,7 +10254,7 @@ func _apply_biped(p: Dictionary) -> void:
 					_foot_locks[side] = world_target
 				var gap := Vector2(locked.x - target.x, locked.z - target.z).length()
 				var other := "Left" if side == "Right" else "Right"
-				if own and (gap >= STEP_AT * leg or locked.x > _foot_max + 0.01) and _gait_w < STEP_GAIT and (not _steps.has(other) and not _farther(other, far) or gap >= STEP_FORCE * leg and not one):
+				if own and not (_skidded and side == _blind.lead) and (gap >= STEP_AT * leg or locked.x > _foot_max + 0.01) and _gait_w < STEP_GAIT and (not _steps.has(other) and not _farther(other, far) or gap >= STEP_FORCE * leg and not one):
 					_begin_step(side, gap if _foot_max == INF else maxf(gap, 0.2 * leg))      # od ściany ciało zaraz odskoczy: krok pełny, nie szurnięcie
 					target = locked
 					stepping = true
