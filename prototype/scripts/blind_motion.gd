@@ -52,10 +52,13 @@ const BURST := Vector2(0.26, 7.0)              ## zapowiedź prosto ze snu: czas
 const RUN_DUTY := 0.36
 const RUN := Vector4(0.36, 0.05, 0.035, 0.5)
 const RUN_TOES := 0.45
+const RUN_FIRST := 0.30                         ## m modelu: uniesienie stopy w pierwszym, krótszym kroku
 ## Wymach w biegu, przeciwnie do nóg: dłoń w przód i w tył ponad pozę szarży (m modelu), ° barków i miednicy. Bez niego ręce sterczały jak u lunatyka.
 const RUN_SWING := Vector3(0.11, 8.0, 5.0)
-## Hamowanie: noga przednia zaparta tak daleko przed biodrami, tylna za nimi, biodra w dół i w tył (ułamki wysokości bioder), ° odchylenia.
-const SKID := Vector4(0.62, -0.24, 0.13, -0.08)
+## Hamowanie: noga przednia zaparta tak daleko przed biodrami, tylna za nimi, biodra w dół i w tył (ułamki wysokości bioder), ° odchylenia. Tylna jest
+## w powietrzu (m modelu): z ziemi ściągała biodra w dół, więc klękał, a potem jechała po betonie (runda 1 krytyka etapu 3).
+const SKID := Vector4(0.46, -0.05, 0.06, -0.08)
+const SKID_LIFT := 0.18
 const SKID_LEAN := -16.0
 const HEAR_YAW := 72.0
 const HEAR_PITCH := 34.0
@@ -80,7 +83,9 @@ var _low := 0.0
 var _slept := false
 var _hear := -1
 var _yaw := 0.0                   ## ° bieżący obrót głowy w nasłuchu
-var _lead := "Right"              ## noga, na której hamuje
+var lead := "Right"               ## noga, na której hamuje
+var _first := ""                  ## noga w pierwszym kroku biegu i ułamek przenoszenia, od którego ruszyła
+var _first_s := 0.0
 var _run_u := 0.0                 ## ułamek cyklu biegu w ostatniej klatce
 
 func _init(model) -> void:
@@ -99,7 +104,7 @@ func info(d: Dictionary) -> void:
 		if mind == Mind.HARK:
 			_hark_t = 0.0
 		if mind == Mind.SKID:
-			_lead = landing()
+			lead = landing()
 		if mind == Mind.REST and was in [Mind.GO, Mind.SEEK, Mind.HARK]:
 			_lost_t = 0.0
 
@@ -154,6 +159,8 @@ func run_start(step: float, push := "") -> float:
 	if push == "":
 		push = "Right" if float(x["Right"]) < float(x["Left"]) else "Left"
 	var k := 1.0 - RUN_DUTY + RUN_DUTY * (1.0 - clampf(float(x[push]) / step, -0.6, 0.6)) * 0.5
+	_first = "Left" if push == "Right" else "Right"
+	_first_s = clampf(fposmod(k + 0.5, 1.0) / (1.0 - RUN_DUTY), 0.0, 0.9)
 	return TAU * fposmod(k + (0.0 if push == "Right" else 0.5), 1.0)
 
 ## Stopy i biodra w biegu: podpora liniowa (stopa stoi), przenoszenie z piętą w górę zaraz po wybiciu, biodra wyżej w locie.
@@ -175,9 +182,13 @@ func run(p: Dictionary, ph: float, step: float) -> void:
 			var slope := -2.0 * step * (1.0 - RUN_DUTY) / RUN_DUTY * RUN.w
 			at.x = step * (6.0 * s * s - 4.0 * s * s * s - 1.0) + slope * (s - 3.0 * s * s + 2.0 * s * s * s)
 			at.y = RUN.x * sin(PI * pow(s, 0.65))
+			if side == _first:                                              # pierwszy krok zaczyna z ziemi w połowie łuku: ma własny, inaczej szorował po niej
+				at.y = RUN_FIRST * sin(PI * clampf((s - _first_s) / (1.0 - _first_s), 0.0, 1.0))
 			p["toe" + side.left(1)] = -RUN_TOES * smoothstep(0.45, 0.85, s)      # palce w górę przed lądowaniem
 		else:
 			at.x = step * (1.0 - 2.0 * (k - 1.0 + RUN_DUTY) / RUN_DUTY)
+			if side == _first:
+				_first = ""
 		at.x += m._sk.get_bone_global_rest(m._b[side + "UpLeg"]).origin.x - m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin.x
 		p["f" + side.left(1)] = at
 
@@ -196,10 +207,10 @@ func skid(p: Dictionary) -> void:
 	p["hk"] = 0.4
 	for side: String in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0
-		var lead := side == _lead
+		var braced := side == lead
 		var off: float = m._sk.get_bone_global_rest(m._b[side + "UpLeg"]).origin.x - m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin.x
-		p["f" + side.left(1)] = Vector3(off + (SKID.x if lead else SKID.y) * h, 0.0, 0.04 * sg)
-		p["h" + side.left(1)] = Vector3(m._x0 + (0.44 if lead else 0.62) * h, (0.92 if lead else 1.12) * h, 0.52 * h * sg)
+		p["f" + side.left(1)] = Vector3(off + (SKID.x if braced else SKID.y) * h, 0.0 if braced else SKID_LIFT, 0.04 * sg)
+		p["h" + side.left(1)] = Vector3(m._x0 + (0.44 if braced else 0.62) * h, (0.92 if braced else 1.12) * h, 0.52 * h * sg)
 
 ## Ile razy szybciej niż zwykle poza przechodzi w bieżącą: w napięcie zapowiedzi i w hamowanie, które trwa ledwie 0,12 s.
 func haste() -> float:
