@@ -49,6 +49,8 @@ func _run() -> void:
 	_late_packets()
 	_soft_noise()
 	_restart()
+	_exhale()
+	_late_windup()
 	if failed == 0:
 		print("[LISTENER] PASS")
 	quit(1 if failed else 0)
@@ -382,4 +384,77 @@ func _restart() -> void:
 	_calm(model, 1.0 / 60.0)
 	var off := rad_to_deg(calm.angle_to(_ear_dir(model, model._sk.find_bone("ear_1_2"))))
 	check(off < 12.0 and not model._eye_light.visible, "restart: uszy w spoczynku i bez błysku oczu (%.0f°)" % off)
+	model.free()
+	# żywy w środku krzyku (i w środku zapowiedzi): licznik `resets` od razu wraca go do czuwania, nie dogrywa klipu
+	for shout in [true, false]:
+		model = _make()
+		model.motion_context({"grounded": true, "resets": 3})
+		_calm(model, 1.0)
+		calm = _ear_dir(model, model._sk.find_bone("ear_1_2"))
+		var hand := _at(model, "LeftHand")
+		_windup(model, 0.0, 0.9 if shout else 0.6, 60, 0.9)
+		if shout:
+			model.trigger("attack")
+			for i in 30:
+				model.motion_context({"grounded": true, "shield": true, "resets": 3})
+				model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		var before := _at(model, "LeftHand").distance_to(hand) / Model.PX
+		model.motion_context({"grounded": true, "resets": 4})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		off = rad_to_deg(calm.angle_to(_ear_dir(model, model._sk.find_bone("ear_1_2"))))
+		var dropped: bool = model._clip == "" and model._motion_weight == 0.0
+		for i in 12:                                       # dłoń dochodzi do pozy czuwania w 0,2 s
+			model.motion_context({"grounded": true, "resets": 4})
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var left := _at(model, "LeftHand").distance_to(hand) / Model.PX
+		check(before > 4.0 and left < 2.0 and off < 12.0 and dropped and not model._eye_light.visible,
+			"restart żywego w %s: od razu czuwa (dłoń %.1f → %.1f px, ucho %.0f°)" % ["krzyku" if shout else "zapowiedzi", before, left, off])
+		model.free()
+	# dołączający po kilku restartach widzi trwający krzyk — pierwsza wartość licznika niczego nie gasi
+	model = _make()
+	model.motion_context({"grounded": true, "shield": true, "resets": 2})
+	model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	model.motion_context({"grounded": true, "shield": true, "resets": 2})
+	model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	check(model._clip == "attack" and model._shouting, "restart: dołączający w krzyku widzi krzyk")
+	model.free()
+
+## Wydech po polu (0,42 s): uszy od razu wstają i nie drżą. Dawniej leżały płasko i drżały do końca klipu.
+func _exhale() -> void:
+	var model := _make()
+	_calm(model, 1.0)
+	_windup(model, 0.0, 0.9, 60, 0.9)
+	model.trigger("attack")
+	var bone: int = model._sk.find_bone("ear_1_2")
+	for i in 84:
+		model.motion_context({"grounded": true, "shield": true})
+		model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	var folded: float = model._hark_fold
+	var shake := 0.0
+	var last := Vector3.ZERO
+	for i in 24:
+		model.motion_context({"grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var head: Basis = model._gp(model._b["Head"]).basis.orthonormalized()
+		var dir: Vector3 = head.inverse() * _ear_dir(model, bone)
+		if i > 10:
+			shake = maxf(shake, rad_to_deg(dir.angle_to(last)))
+		last = dir
+	check(folded > 0.99 and model._hark_fold < 0.01 and shake < 2.0, "wydech: uszy wstają zaraz po polu i nie drżą (%.2f → %.2f, %.1f°/klatkę)" % [folded, model._hark_fold, shake])
+	model.free()
+
+## Zapowiedź spóźniona o jedną paczkę (zostało jeszcze 0,02 s) po zdarzeniu krzyku nie cofa go do zapowiedzi.
+func _late_windup() -> void:
+	var model := _make()
+	_calm(model, 1.0)
+	_windup(model, 0.0, 0.9, 60, 0.9)
+	model.trigger("attack")
+	var back := 0.0
+	var last: float = model._motion_time
+	for i in 30:
+		model.motion_context({"grounded": true, "winding": true, "windup_duration": 0.9, "windup_remaining": 0.02})
+		model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		back = maxf(back, last - model._motion_time)
+		last = model._motion_time
+	check(back < 0.001, "sieć: spóźniona paczka zapowiedzi nie cofa krzyku (%.2f s)" % back)
 	model.free()

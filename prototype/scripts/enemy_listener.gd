@@ -11,6 +11,7 @@ var alerted := false             ## już krzyknął (od tej pory boty widzą go 
 var shield_t := 0.0              ## s pola ochronnego, które chroni go w trakcie krzyku (obrażenia × (1 − `shield.reduce`))
 var screams := 0                 ## krzyki od ostatniego spokoju — kolejne mają mniejszy zasięg, a po `scream.max` milknie
 var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
+var resets := 0                  ## który restart misji (`fx("reset")`): model żywego Podsłuchacza porzuca wtedy krzyk razem z symulacją
 var calm_t := 0.0                ## s od ostatniego krzyku (po `scream.calm` bez celu licznik krzyków się zeruje)
 
 func reset() -> void:
@@ -19,8 +20,21 @@ func reset() -> void:
 	shield_t = 0.0
 	screams = 0
 	calm_t = 0.0
-	e._heed_t = 0.0
 	on_ready()
+	e.behavior_fx("reset")
+
+## Restart misji u każdego gracza. `reset` działa tylko na serwerze, a żywy model bez tego znaku dogrywał u wszystkich przerwany krzyk,
+## u klienta zostawał też zwrot głowy ku hałasowi sprzed restartu. Stan od razu, bo następna paczka przychodzi do 50 ms później.
+func fx(event: String) -> void:
+	if event != "reset":
+		return
+	resets += 1
+	shield_t = 0.0
+	e._heed_t = 0.0
+	e.winding = false
+	e._view_windup_remaining = 0.0
+	if e.alive:
+		e._set_ai_state(e.Ai.LISTEN)
 
 ## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
 func on_ready() -> void:
@@ -61,6 +75,7 @@ func on_hit(silent: bool) -> void:
 func view_extra(d: Dictionary) -> void:
 	d["alert"] = bool(d["alert"]) or e._ai == e.Ai.WINDUP or e._ai == e.Ai.SCREAM        # zapowiedź i krzyk: oczy żarzą się jak przy „zauważył"
 	d["shield"] = e._ai == e.Ai.SCREAM
+	d["resets"] = resets
 
 func anim(a: String, _moving: bool) -> String:
 	# Klient startuje z active=false do pierwszego pakietu. Podsłuchacz zawsze czuwa.

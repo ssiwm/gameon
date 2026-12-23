@@ -1331,6 +1331,10 @@ func motion_context(info: Dictionary) -> void:
 	if _spec.get("climbs", false):
 		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
+	if info.has("resets") and int(info["resets"]) != _resets:
+		if _resets >= 0 and not _dead:                     # pierwsza wartość to tylko stan zastany (dołączający), martwego podnosi `revive`
+			_drop_shout()
+		_resets = int(info["resets"])
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	_shouting = bool(info.get("shield", false))
@@ -1338,6 +1342,28 @@ func motion_context(info: Dictionary) -> void:
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
 	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
+
+## Restart misji w środku zapowiedzi albo krzyku: żywy model nie dogrywa ich, tylko od razu czuwa.
+func _drop_shout() -> void:
+	_clip = ""
+	_motion_name = ""
+	_motion_pending = ""
+	_motion_wind_clock = 0.0
+	_motion_weight = 0.0
+	_motion_values.clear()
+	_motion_drawn = ""
+	_xf_from.clear()
+	_calm_ears()
+
+## Uszy, oczy i nasłuch od spokoju.
+func _calm_ears() -> void:
+	_shouting = false
+	_hark_perk = 0.0
+	_hark_fold = 0.0
+	_hark_flash = 0.0
+	_lamp_w = 0.0
+	_heed_w = 0.0
+	heed = Vector3.ZERO
 
 func clip_duration(clip: String) -> float:
 	if clip == "attack" and _spec.get("burrow_clips", false):
@@ -1358,8 +1384,8 @@ func motion_phase() -> String:
 func _advance_motion(delta: float, anim: String) -> void:
 	var active := false
 	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
-			and not _spec.get("burrow_clips", false) and not (_spec.has("shout") and _motion_remaining <= 0.001):
-		# (`shout`: zapowiedź, która już wygasła, to spóźniona paczka stanu, a nie nowa — krzyk trwa)
+			and not _spec.get("burrow_clips", false) and not _spec.has("shout"):
+		# (`shout`: przerwa między krzykami jest dłuższa niż klip, więc zapowiedź w jego trakcie to zawsze spóźniona paczka stanu — krzyk trwa)
 		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
 		# chowała się w powrocie klipu krzyku i cios przychodził bez widocznego zamachu
 		_clip = ""
@@ -2268,6 +2294,7 @@ var _w := {}                               ## wagi póz bazowych (idle / walk / 
 var _clip := ""
 var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
+var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
 var _hr_v := Vector4.ZERO
@@ -5016,13 +5043,7 @@ func revive() -> void:
 	_react_reset()
 	_climb_reset()
 	if _spec.has("ears"):                 # zabity w zapowiedzi albo krzyku: po restarcie uszy i oczy od spokoju
-		_shouting = false
-		_hark_perk = 0.0
-		_hark_fold = 0.0
-		_hark_flash = 0.0
-		_lamp_w = 0.0
-		_heed_w = 0.0
-		heed = Vector3.ZERO
+		_calm_ears()
 	if not _wounds.is_empty() or _hp_frac < 1.0:
 		_wounds.clear()
 		_wound_dirs.clear()
@@ -8120,7 +8141,7 @@ func _hark_step(delta: float, anim: String) -> void:
 		fold = smoothstep(HARK_HOLD.x, HARK_HOLD.y, prog)
 		perk = 1.0 - fold
 		flash = 1.0 - smoothstep(0.08, 0.34, since)
-	elif anim == "windup" or _clip == "attack":
+	elif anim == "windup" or (_clip == "attack" and _shouting):      # w wydechu, po polu, uszy już wstają
 		fold = 0.0 if _dead else 1.0
 	_hark_perk = move_toward(_hark_perk, perk, delta / HARK_IN)
 	_hark_fold = move_toward(_hark_fold, fold, delta / 0.14)
@@ -8158,8 +8179,8 @@ func _hark_pose(w: float) -> void:
 			# hałas niedosłyszany: oba uszy w górę, ku źródłu z przodu do przodu, zza pleców do tyłu
 			up += 18.0 * _heed_w * w
 			ahead += 20.0 * heed_side * _heed_w * w
-		if _hark_fold > 0.5 and _clip == "attack":
-			up += 3.0 * sin(_t * 47.0 + side)                      # drżenie w krzyku
+		if _clip == "attack":
+			up += 3.0 * smoothstep(0.5, 1.0, _hark_fold) * sin(_t * 47.0 + side)                      # drżenie w krzyku
 		_rot_world(ear[0], turn * Vector3.RIGHT, -side * deg_to_rad(up))
 		_rot_world(ear[0], turn * Vector3.UP, side * deg_to_rad(ahead))
 
