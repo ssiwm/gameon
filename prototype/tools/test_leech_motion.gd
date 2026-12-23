@@ -80,6 +80,7 @@ func _frames(n: int) -> void:
 
 func _run() -> void:
 	await _frames(90)
+	root.get_node("Feel").set("_hitstop_ready_at_ms", 1 << 60)      # bez hitstopu: trwa w czasie zegara, więc na szybkiej maszynie zjadał klatki, które liczy test
 	_b = get_first_node_in_group("boss")
 	for q in get_nodes_in_group("players"):
 		if not bool(q.get("is_bot")):
