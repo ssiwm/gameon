@@ -386,16 +386,16 @@ func _breaks() -> void:
 			_client(false)
 			e.free()
 		# ryk zauważenia nie zagłusza zapowiedzi ani szarży, a ogłuszony nie ryczy
-		for c in [[true, 0, "rzeznik_heave", "zamach"], [true, 1, "rzeznik_charge", "zapowiedź szarży"], [false, 2, "rzeznik_charge", "bieg szarży"], [false, 4, "rzeznik_hurt", "ogłuszony"]]:
+		for c in [[true, 0, "rzeznik_heave", "zamach"], [true, 1, "rzeznik_charge", "zapowiedź szarży"], [false, 2, "rzeznik_charge", "bieg szarży"], [false, 2, "", "bieg szarży zastany przy dołączeniu", true], [false, 5, "", "poślizg zastany przy dołączeniu", true], [false, 4, "rzeznik_hurt", "ogłuszony"]]:
 			var e := _spawn()
 			_client(net)
-			if int(c[1]) == 2:
+			if int(c[1]) == 2 and c.size() == 4:
 				_net(e, true, 1, 1.0)
 			_net(e, bool(c[0]), int(c[1]), 1.0 if bool(c[0]) else 0.0)
 			if int(c[1]) == 4:
 				e._beh.fx("daze")
 			e._voice("alert")
-			_ok(_heard() == [c[2]] and _heard(true).is_empty(), "%s, %s: ryk zauważenia czeka, gra %s" % [who, c[3], _heard()])
+			_ok(_heard() == ([c[2]] if c[2] != "" else []) and _heard(true).is_empty(), "%s, %s: ryk zauważenia czeka, gra %s" % [who, c[3], _heard()])
 			_client(false)
 			e.free()
 		# sen: chrapanie milknie u obudzonego (także bez ryku), zabitego i po usunięciu; drugi śpiący chrapie dalej
@@ -461,6 +461,42 @@ func _breaks() -> void:
 	z._present_tick(DT)
 	_ok(_heard(true).has("rzeznik_death"), "restart misji ucisza ryk śmierci: %s" % [_heard(true)])
 	z.free()
+	# restart, zanim `present` zobaczył stan: chrapanie i ryk śmierci cichną, a następna pobudka i zapowiedź mają swój głos
+	for c in ["chrapanie", "śmierć we śnie", "zamach"]:
+		var q := _spawn()
+		q.active = c == "zamach"
+		q.winding = c == "zamach"
+		q._windup = 0.8 if c == "zamach" else 0.0
+		q._present_tick(DT)
+		if c == "chrapanie":
+			q._sleep_sound(30.0)
+		elif c == "śmierć we śnie":
+			q._die()
+		var fam: String = {"chrapanie": "rzeznik_sleep", "śmierć we śnie": "rzeznik_death", "zamach": "rzeznik_heave"}[c]
+		var on := _heard().has(fam)
+		q.reset_enemy()
+		_ok(on and _heard(true) == [fam] and not _heard().has(fam), "restart, %s: cichnie %s" % [c, _heard(true)])
+		_quiet()
+		q._voice("alert")
+		var roar := _heard()
+		q.active = true
+		q.winding = true
+		q._windup = 0.8
+		q._present_tick(DT)
+		_ok(roar == ["rzeznik_alert"] and _heard() == ["rzeznik_heave"], "restart, %s: potem ryk pobudki %s i zapowiedź %s" % [c, roar, _heard()])
+		q.free()
+	# restart u klienta: tylko migawka „śpi, żyje”
+	for dead in [true, false]:
+		var k := _spawn()
+		_client(true)
+		_net(k, not dead, 0, 0.0 if dead else 1.0, not dead)
+		var fam: String = "rzeznik_death" if dead else "rzeznik_heave"
+		var on := _heard().has(fam)
+		k._sync(k.global_position, k.hp, false, true, false, 0, -1, 1.0, 0.0, 0.0)
+		k._present_tick(DT)
+		_ok(on and _heard(true) == [fam] and not _heard().has(fam), "klient, restart misji: cichnie %s, gra %s" % [_heard(true), _heard()])
+		_client(false)
+		k.free()
 	var x := _spawn()
 	_net(x, true, 0, 1.0)
 	x.free()

@@ -225,7 +225,7 @@ func _ready() -> void:
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
 	for w: Array in _def.get("warm", []):
-		Audio.warm_family(String(w[0]), int(w[1]))                     # kroki i tasak Rzeźnika (enemy_fx.gd)
+		Audio.warm_family(String(w[0]), int(w[1]))                     # tasak i upadek Rzeźnika (enemy_fx.gd, view3d.gd)
 	var dsnd = (_def.get("death_fx", {}) as Dictionary).get("sound")
 	if dsnd is Array:
 		Audio.warm_family(String(dsnd[0]), int(dsnd[1]))                # własny dźwięk śmierci (Ćma: trzask skrzydełek)

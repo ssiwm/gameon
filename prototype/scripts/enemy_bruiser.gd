@@ -167,7 +167,7 @@ func present(_delta: float) -> void:
 func speak(event: String) -> bool:
 	if not bool(e._def.get("voice_breath", false)) or not THROAT.has(event):
 		return true
-	if event == "alert" and (_breath != "" or e.winding or e._sp == 4):
+	if event == "alert" and (_breath != "" or e.winding or e._sp != 0):
 		return false
 	_hush(THROAT)
 	return true
@@ -232,6 +232,11 @@ func on_death() -> void:
 
 func reset() -> void:
 	e._sp = 0
+	if bool(e._def.get("voice_breath", false)):                   # restart misji ucisza też chrapanie i ryk, którego `present` nie zdążył zobaczyć
+		_hush(THROAT)
+		_breath = ""
+		_throat = "off"
+		e._voiced_winding = false
 	sp_crate = null
 	sp_boulder = false
 	_shove_prop = null
