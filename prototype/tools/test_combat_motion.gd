@@ -215,6 +215,52 @@ func head_back() -> void:
 			was = now
 		check("%s: głowa po przerwanym przeładowaniu bez przeskoku (%.0f° na klatkę)" % [gun, worst], worst < 12.0)
 
+## Celowanie w biegu i w kucki: prawa dłoń, chwyt i komora mijają głowę co najmniej 15 cm od środka twarzy, a stopka kolby zostaje przy barku.
+## W brodzeniu (WADE m wody) broń unosi się, ale stopka nie wychodzi nad bark.
+const WADE := 0.34
+func face_clear() -> void:
+	for look in ["female_scav", "female_medic", "male_scav", "male_medic"]:
+		var p := Char3D.new()
+		p.life_seed = 77
+		root.add_child(p)
+		p.setup(look, "m83")
+		p._set_on_screen(true)
+		var knuckle := p._sk.find_bone("mixamorig_RightHandMiddle1")
+		for gun in ["m83", "srut8", "sokol6"]:
+			p.set_gun(gun)
+			for gait in [["run", 95.0, false, 0.0], ["run", 75.0, true, 0.0], ["crouch_walk", 45.0, false, 0.0], ["crouch", 0.0, false, 0.0], ["run", 58.0, false, WADE], ["run", 50.0, true, WADE]]:
+				p.back_run = gait[2]
+				p.wade_depth = gait[3]
+				for face in [1.0, -1.0]:
+					var near := INF
+					var at := 0
+					var gap := 0.0
+					var gap_at := 0
+					var over := -INF
+					var over_at := 0
+					for degrees in [-20, 0, 20, 35, 50]:
+						for i in 40:
+							p.update(1.0 / 30.0, gait[0], face, Vector2.from_angle(-deg_to_rad(degrees)) * Vector2(face, 1.0), gait[1])
+							if i < 16:
+								continue
+							var head: Vector3 = p._gp(p._b["Head"]) * Vector3(0.0, 0.11, 0.02)
+							for v: Vector3 in [p._gp(p._b["RightHand"]).origin, p._gp(knuckle).origin, p._gun.transform.origin, p._gun.transform * Vector3(0.16, 0.0, 0.0)]:
+								if v.distance_to(head) < near:
+									near = v.distance_to(head)
+									at = degrees
+							var butt: Vector3 = p._gun.transform * Vector3(float(p._gun_info["butt"]), 0.0, 0.0) - p._gp(p._b["RightArm"]).origin
+							if butt.dot(p._gun.transform.basis.x) > gap:
+								gap = butt.dot(p._gun.transform.basis.x)
+								gap_at = degrees
+							if butt.dot(p._gun.transform.basis.y) > over:
+								over = butt.dot(p._gun.transform.basis.y)
+								over_at = degrees
+					var name := "%s %s %s%s %+d" % [look, gun, gait[0], " tyłem" if gait[2] else (" w wodzie" if gait[3] > 0.0 else ""), int(face)]
+					check("%s: dłoń i komora obok głowy (%.1f cm przy %d°)" % [name, near * 100.0, at], near > 0.15)
+					check("%s: stopka przy barku (%.1f cm przy %d°)" % [name, gap * 100.0, gap_at], gap < 0.05)
+					check("%s: stopka nad barkiem (%.1f cm przy %d°)" % [name, over * 100.0, over_at], over < 0.06)
+		p.free()
+
 ## Warkocz stojącej w miejscu postaci nie drży: koniec nie zawraca co klatkę o więcej niż 2 mm.
 func braid_still() -> void:
 	for look in ["female_medic", "female_scav"]:
@@ -256,6 +302,7 @@ func _process(_delta: float) -> bool:
 	parts()
 	stored_parts()
 	head_back()
+	face_clear()
 	braid_still()
 	print("FOOT ", foot_at)
 	print("COMBAT max aim %.3f deg, floor penetration %.5f m, foot drift %.5f m" % [worst_aim, worst_floor, worst_foot])

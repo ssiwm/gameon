@@ -313,8 +313,9 @@ func _t_scene(fp: Node) -> void:
 	var lk: RangeLocker = view._locker
 	fp.locker_w = Weapons.HKM9
 	fp.locker_choice = {"muzzle": "hkm_nozzle"}
-	lk._tray_t = 1.0
-	for i in 600:
+	var until := Time.get_ticks_msec() + 20000                    # model tnie się w tle, więc czekamy na czas, a nie na klatki
+	while Time.get_ticks_msec() < until:
+		lk._tray_t = 1.0                                          # przy zamkniętej karcie półka sama się chowa
 		lk._tick_tray()
 		if lk._tray_gun != null:
 			break

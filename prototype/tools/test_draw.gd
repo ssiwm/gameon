@@ -4,14 +4,23 @@ extends SceneTree
 ##     broni nie widać na plecach, bo wisi tam inna, i gdy poprzedniej broni już nie ma (koniec broni mocy: dobycie od razu w drugiej fazie);
 ##     lewe przedramię też obraca się płynnie (FORE_TURN), ramię nie skręca się wokół własnej osi (ARM_TWIST: dalej rękaw zwęża się jak papierek
 ##     od cukierka), oś lufy mija kości lewej ręki (BARREL_GAP), a prawy łokieć nie wchodzi w klatkę piersiową (CHEST); broń biała także przy
-##     celu w dół (DOWN_AIM): prawe ramię nie skręca się o więcej niż RIGHT_TWIST;
+##     celu w dół (DOWN_AIM): prawe ramię nie skręca się o więcej niż RIGHT_TWIST, a przy sięganiu po nią z pistoletem w dłoni, w czasie
+##     dobycia z gry, prawe przedramię obraca się płynnie (RIGHT_FORE);
 ##  2. każda broń długa i kilof na plecach mają co najmniej jedną taśmę, a broń odłożona na czas pracy rąk — także na wierzchu drugiej;
 ##  3. kilof przy upadku i wstawaniu: koniec trzonka bez przeskoku (TOOL_STEP) i nie pod ziemią;
 ##  4. strzał w trakcie podciągania na pomost: lufa na linii celowania;
 ##  5. zamiany broni nie zostawiają osieroconych węzłów;
 ##  6. każda broń długa na plecy i z powrotem, na stojąco: łokieć lewej ręki najwyżej ELBOW_UP nad barkiem, a pustej ręki (po odłożeniu i przed
 ##     chwyceniem) co najmniej ELBOW_LOW pod nim; dłoń trzyma broń aż do puszczenia (LONG_LET), a nie powietrze: wnętrze dłoni leży na siatce
-##     broni (PALM_OFF), z bronią po wewnętrznej stronie. Pionowy chwyt GNIEW-4 (oś z gun_gniew4.json) siedzi w pięści: GRIP_AXIS od wnętrza dłoni, w poprzek palców.
+##     broni (PALM_OFF), z bronią po wewnętrznej stronie. Pionowy chwyt GNIEW-4 (oś z gun_gniew4.json) siedzi w pięści: GRIP_AXIS od wnętrza dłoni, w poprzek palców;
+##  7. broń biała w spokojnym trzymaniu, w obu zwrotach i przy celu HOLD_AIMS: prawej dłoni z rękojeścią nie zasłania z kamery gry tułów
+##     z kamizelką i ładownicami (HAND_SEEN; liczone z siatek postaci), prawe ramię skręca się najwyżej o HOLD_TWIST, a łokieć wisi pod
+##     barkiem (ELBOW_LOW) i nie wychodzi przed niego (ELBOW_FWD). W ciosie kilofem, w obu zwrotach i przy celu CHOP_AIMS, obie dłonie
+##     zostają na trzonku (HAFT_OFF), a przedramiona obracają się płynnie (CHOP_FORE);
+##  8. szybki cios bronią białą, gdy w dłoniach jest inna broń (model zmienia się bez dobycia, QUICK): na początku i na końcu dłonie dochodzą do nowej
+##     broni w kilku klatkach (QUICK_STEP), broń nie wychodzi z prawej dłoni (QUICK_OFF), a strzał zaraz po ciosie idzie z lufy na linii celowania;
+##  9. kilof na plecach w biegu w przód i tyłem, przy celu w górę (HAFT_AIM): trzonek nie wchodzi w mundur na pośladkach głębiej niż HAFT_IN
+##     (liczone z siatki postaci).
 ## godot --headless --path prototype -s tools/test_draw.gd      → ma wypisać [DRAW] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -28,6 +37,21 @@ const FORE_TURN := 60.0                      ## ° na klatkę: lewe przedramię,
 const ARM_TWIST := 90.0                      ## ° od spoczynku: lewe ramię wokół własnej osi, najwięcej ok. 75
 const DOWN_AIM := -50.0                      ## °
 const RIGHT_TWIST := 120.0                   ## ° od spoczynku: prawe ramię, najwięcej ok. 100
+const RIGHT_FORE := 90.0                     ## ° na klatkę przy dobyciu w 0,2–0,3 s: najwięcej ok. 75
+const HOLD_AIMS := [-60.0, 0.0, 60.0]        ## °
+const HAND_SEEN := 0.9                       ## część punktów dłoni i rękojeści widocznych z kamery
+const HOLD_TWIST := 105.0                    ## ° od spoczynku: najwięcej ok. 60
+const ELBOW_FWD := 0.12                      ## m: przy celu w górę bark cofa się z tułowiem, na kilofie najwięcej ok. 0,10
+const CHOP_AIMS := [-20.0, 0.0, 20.0]        ## °
+const HAFT_OFF := 0.06                       ## m: nasada palców w poprzek trzonka od miejsca, które ma w gardzie (wzdłuż dłoń się przesuwa), najwięcej ok. 0,045
+const CHOP_FORE := 75.0                      ## ° na klatkę: najszybciej ok. 60
+const QUICK := [["m83", "maczeta"], ["p64", "maczeta"], ["spread12", "kilof"]]
+const QUICK_STEP := 0.25                     ## m na klatkę
+const QUICK_OFF := 0.02                      ## m: rękojeść względem prawej dłoni w porównaniu ze spokojnym trzymaniem
+const HAFT_AIM := 35.0                       ## °
+const HAFT_IN := 0.02                        ## m: najwięcej ok. 0,016; bez odsuwania trzonka do 0,05
+const HAFT_R := 0.018                        ## m: promień trzonka
+const TORSO := ["Hips", "Spine", "Spine1", "Spine2", "Neck"]      ## kości, na których leżą kamizelka i ładownice
 const BARREL_GAP := 0.07                     ## m: oś lufy od kości lewego ramienia i przedramienia, najbliżej ok. 9 cm
 const PALM_OFF := 0.018                      ## m: środek wnętrza dłoni od najbliższego punktu siatki broni (najwięcej ok. 1,6 cm w zwężeniu łoża WIDMO-1)
 const GRIP_AXIS := [0.015, 0.035]            ## m: oś chwytu (Ø 4,2–4,8 cm) od wnętrza dłoni
@@ -53,6 +77,7 @@ var _view: GDScript
 var _draw_state := 0
 var _cells := {}                             ## klucz broni → {komórka: punkty siatki} w układzie broni
 var _hold := Vector3.ZERO                    ## punkt na osi pionowego chwytu GNIEW-4 (układ broni)
+var _body := []                              ## siatki tułowia bieżącej postaci: {bones, binds, at, of, w, faces}
 
 func check(label: String, ok: bool) -> void:
 	if not ok:
@@ -69,8 +94,8 @@ func _hand(side: String) -> Transform3D:
 	return _c._gp(_c._b[side + "Hand"]).orthonormalized()
 
 ## Jedna klatka postaci sterowana tak jak w weapon_view.gd `_update_gun3d`.
-func _frame(d: RefCounted, p: Hero, aim := Vector2.RIGHT) -> void:
-	d.step(p, DRAW_SECS, DT)
+func _frame(d: RefCounted, p: Hero, aim := Vector2.RIGHT, secs := DRAW_SECS) -> void:
+	d.step(p, secs, DT)
 	_c.set_gun(String(Weapons.def(d.held).key))
 	_c.draw_to = String(Weapons.def(p.weapon).key) if d.stowing() else ""
 	var stow: int = d.stowed(p.kit)
@@ -97,8 +122,8 @@ func _barrel_gap() -> float:
 	return out
 
 ## Zamiana broni po `wait` klatkach postoju: {najdłuższy krok dłoni i jego miejsce, największy obrót dłoni i lewego przedramienia na klatkę,
-## skręt lewego ramienia, a w drugiej fazie prawego, odstęp lufy, klatki z prawym łokciem w klatce piersiowej}.
-func _swap(s: Array, wait := 50, aim := Vector2.RIGHT) -> Dictionary:
+## w pierwszej fazie prawego przedramienia, skręt lewego ramienia, a w drugiej fazie prawego, odstęp lufy, klatki z prawym łokciem w klatce piersiowej}.
+func _swap(s: Array, wait := 50, aim := Vector2.RIGHT, secs := DRAW_SECS) -> Dictionary:
 	var d: RefCounted = _view.Draw.new()
 	var p := Hero.new()
 	p.kit = Vector3i(_id("m83"), _id("spread12"), _id("p64"))
@@ -113,9 +138,10 @@ func _swap(s: Array, wait := 50, aim := Vector2.RIGHT) -> Dictionary:
 	p.w_state = _draw_state
 	var last := {"Left": _hand("Left"), "Right": _hand("Right")}
 	var fore: Basis = _c._gp(_c._b["LeftForeArm"]).basis
-	var worst := {"step": 0.0, "at": "", "turn": 0.0, "fore": 0.0, "twist": 0.0, "right": 0.0, "gap": INF, "chest": 0}
+	var reach: Basis = _c._gp(_c._b["RightForeArm"]).basis
+	var worst := {"step": 0.0, "at": "", "turn": 0.0, "fore": 0.0, "reach": 0.0, "twist": 0.0, "right": 0.0, "gap": INF, "chest": 0}
 	for i in 45:
-		_frame(d, p, aim)
+		_frame(d, p, aim, secs)
 		if d.t < 0.0:
 			p.w_state = 0
 		for side in last:
@@ -129,6 +155,10 @@ func _swap(s: Array, wait := 50, aim := Vector2.RIGHT) -> Dictionary:
 		var was := fore
 		fore = _c._gp(_c._b["LeftForeArm"]).basis
 		worst.fore = maxf(worst.fore, _turn(fore, was))
+		was = reach
+		reach = _c._gp(_c._b["RightForeArm"]).basis
+		if d.stowing():
+			worst.reach = maxf(worst.reach, _turn(reach, was))
 		worst.twist = maxf(worst.twist, rad_to_deg(absf(_c._bone_twist(_c._b["LeftArm"], false))))
 		if d.t > 0.46 or d.t < 0.0:
 			worst.right = maxf(worst.right, rad_to_deg(absf(_c._bone_twist(_c._b["RightArm"], false))))
@@ -150,7 +180,15 @@ func _rest(anim := "idle", frames := 30) -> void:
 		_c.update(DT, anim, 1.0, Vector2.RIGHT, 0.0)
 
 func _look(look: String) -> void:
+	var other: bool = look != _c._char_name
+	_c.draw_t = -1.0
+	_c.set_gun("p64")
+	_rest("idle", 3)
 	_c.set_look(look)
+	if other:
+		_c.set_gun("m83")
+		_rest("idle", 1)
+		check("%s: nowy model postaci razem z nową bronią nie zaczyna przejścia rąk ze starego szkieletu" % look, _c._arm_snap_t < 0.0)
 	_c.set_back_tool("kilof")
 	_c.set_sidearm()
 	_c.draw_t = -1.0
@@ -168,8 +206,38 @@ func _look(look: String) -> void:
 	for to in ["maczeta", "kilof"]:
 		var w := _swap(["p64", to, ""], 50, Vector2.from_angle(-deg_to_rad(DOWN_AIM)))
 		check("%s: p64 → %s przy celu %.0f°, prawe ramię skręcone o %.0f°" % [look, to, DOWN_AIM, w.right], w.right <= RIGHT_TWIST)
+		var secs: float = Weapons.def(_id(to)).draw_time
+		w = _swap(["p64", to, ""], 50, Vector2.RIGHT, secs)
+		check("%s: p64 → %s w %.1f s, prawe przedramię przy sięganiu %.0f° na klatkę" % [look, to, secs, w.reach], w.reach <= RIGHT_FORE)
 	_c.draw_t = -1.0
 	_c.draw_to = ""
+	# 7. broń biała w spokojnym trzymaniu
+	_load_body()
+	for key in ["maczeta", "kilof"]:
+		_c.set_gun(key)
+		var seen := 1.0
+		var twist := 0.0
+		var out := Vector2(-INF, -INF)                             # łokieć względem barku: najbardziej w przód i najwyżej
+		for face in [1.0, -1.0]:
+			for aim: float in HOLD_AIMS:
+				for i in 40:
+					_c.update(DT, "idle", face, Vector2(face, 0.0).rotated(-face * deg_to_rad(aim)), 0.0)
+				seen = minf(seen, _hand_seen())
+				twist = maxf(twist, rad_to_deg(absf(_c._bone_twist(_c._b["RightArm"], false))))
+				var elbow: Vector3 = _c._gp(_c._b["RightForeArm"]).origin - _c._gp(_c._b["RightArm"]).origin
+				out = out.max(Vector2(elbow.x, elbow.y))
+		check("%s: %s w spokojnym trzymaniu — dłoń z rękojeścią widoczna w %.0f%%, prawe ramię skręcone o %.0f°, łokieć %+.2f m przed barkiem i %+.2f m nad nim"
+				% [look, key, seen * 100.0, twist, out.x, out.y], seen >= HAND_SEEN and twist <= HOLD_TWIST and out.x <= ELBOW_FWD and out.y <= -ELBOW_LOW)
+	for side in ["Left", "Right"]:
+		var w := _chop(side)
+		check("%s: cios kilofem — %s dłoń schodzi z trzonka o %.1f cm (%s), przedramię obraca się o %.0f° na klatkę"
+				% [look, "lewa" if side == "Left" else "prawa", w.off * 100.0, w.at, w.fore], w.off <= HAFT_OFF and w.fore <= CHOP_FORE)
+	# 8. szybki cios
+	for pair in QUICK:
+		var w := _quick(pair[0], pair[1])
+		check("%s: szybki cios %s z %s w dłoniach — dłoń %.2f m na klatkę (%s), rękojeść %.1f cm od dłoni, strzał po ciosie %.1f px od linii"
+				% [look, pair[1], pair[0], w.step, w.at, w.off * 100.0, w.shot], w.step <= QUICK_STEP and w.off <= QUICK_OFF and w.shot <= 2.0)
+	_rest()
 	# 6. broń długa w drodze na plecy i z powrotem
 	var worst := [-INF, -INF]
 	var bad := []
@@ -202,6 +270,9 @@ func _look(look: String) -> void:
 		_c.work_kind = ""
 		_rest("idle", 40)
 	check("%s: broń odłożona na czas pracy ma taśmy (bez: %s)" % [look, bare], bare.is_empty())
+	# 9. trzonek przy pośladkach
+	var deep := _haft_in()
+	check("%s: trzonek kilofa na plecach w biegu przy celu %.0f° wchodzi w mundur na %.1f cm (%s)" % [look, HAFT_AIM, deep.off * 100.0, deep.at], deep.off <= HAFT_IN)
 	# 3. kilof przy upadku i wstawaniu
 	_c.set_gun("m83")
 	_c.set_stowed_gun("spread12")
@@ -218,6 +289,210 @@ func _look(look: String) -> void:
 			step = maxf(step, rel.distance_to(last))
 		last = rel
 	check("%s: kilof przy upadku i wstawaniu bez przeskoku (%.2f m na klatkę), nad ziemią (%.3f m)" % [look, step, low], step <= TOOL_STEP and low >= 0.0)
+
+## Cios kilofem: {największe odejście nasady palców `side` w poprzek trzonka i jego miejsce, największy obrót przedramienia na klatkę}.
+func _chop(side: String) -> Dictionary:
+	var knuckle := _bone(side + "HandMiddle1")
+	var worst := {"off": 0.0, "at": "", "fore": 0.0}
+	for face in [1.0, -1.0]:
+		for aim: float in CHOP_AIMS:
+			var dir := Vector2(face, 0.0).rotated(-face * deg_to_rad(aim))
+			for i in 40:
+				_c.update(DT, "idle", face, dir, 0.0)
+			var held: Vector3 = _c._gun.transform.affine_inverse() * _c._gp(knuckle).origin
+			var fore: Basis = _c._gp(_c._b[side + "ForeArm"]).basis
+			_c.swing_t = 0.0
+			while _c.swing_t < 1.0:
+				_c.update(DT, "idle", face, dir, 0.0)
+				var off: float = (_c._gun.transform.affine_inverse() * _c._gp(knuckle).origin - held).slide(Vector3.RIGHT).length()
+				if off > worst.off:
+					worst.off = off
+					worst.at = "zwrot %+.0f, cel %.0f°, faza %.2f" % [face, aim, _c.swing_t]
+				var was := fore
+				fore = _c._gp(_c._b[side + "ForeArm"]).basis
+				worst.fore = maxf(worst.fore, _turn(fore, was))
+				_c.swing_t += DT / float(Weapons.def(_id("kilof")).cooldown)
+			_c.swing_t = -1.0
+	return worst
+
+## Szybki cios `melee` z bronią `gun` w dłoniach: {najdłuższy krok dłoni przy zmianie modelu i jego miejsce, odejście broni od prawej dłoni,
+## wylot od linii celowania przy strzale zaraz po ciosie (px)}.
+func _quick(gun: String, melee: String) -> Dictionary:
+	var worst := {"step": 0.0, "at": "", "off": 0.0, "shot": 0.0}
+	for face in [1.0, -1.0]:
+		var dir := Vector2(face, 0.0)
+		var held := {}
+		for key: String in [melee, gun]:
+			_c.set_gun(key)
+			for i in 40:
+				_c.update(DT, "idle", face, dir, 0.0)
+			held[key] = _in_hand()
+		var last := {"Left": _hand("Left").origin, "Right": _hand("Right").origin}
+		var step_t := DT / float(Weapons.def(_id(melee)).cooldown)
+		var n := ceili(1.0 / step_t)
+		for i in n + 12:
+			var now := melee if i < n else gun
+			_c.set_gun(now)
+			_c.swing_t = i * step_t if i < n else -1.0
+			_c.update(DT, "idle", face, dir, 0.0)
+			for side in last:
+				var at := _hand(side).origin
+				var step: float = at.distance_to(last[side])
+				if (i < 5 or i >= n) and step > worst.step:
+					worst.step = step
+					worst.at = "%s, zwrot %+.0f, klatka %d z %d" % [side, face, i, n]
+				last[side] = at
+			if i < 3 or i >= n:                                   # dalej w zamachu dłoń obraca się na rękojeści
+				worst.off = maxf(worst.off, _in_hand().distance_to(held[now]))
+		_c.set_gun(melee)
+		_c.swing_t = 0.95
+		_c.update(DT, "idle", face, dir, 0.0)
+		_c.set_gun(gun)
+		_c.swing_t = -1.0
+		_c.shot_fired()
+		_c.fire_t = 0.0
+		_c.update(DT, "idle", face, dir, 0.0)
+		var line: Array = _c.aim_points(dir, face, false, gun)
+		worst.shot = maxf(worst.shot, absf(_c.muzzle_px.y - (line[1] as Vector2).y))
+		_c.fire_t = -1.0
+	return worst
+
+## Rękojeść w układzie prawej dłoni.
+func _in_hand() -> Vector3:
+	return _hand("Right").affine_inverse() * (_c._gun.transform * (_c._gun_info["grip"] as Vector3))
+
+## Najgłębsze wejście trzonka kilofa z pleców w mundur w biegu: {off (m, ujemne = prześwit), at}.
+func _haft_in() -> Dictionary:
+	var sk: Skeleton3D = _c._sk
+	var suit := sk.find_child("outfit", true, false) as MeshInstance3D
+	var skin := {}                                               # kość → [punkty w jej układzie, numery punktów, wagi]
+	for s in suit.mesh.get_surface_count():
+		var arr: Array = suit.mesh.surface_get_arrays(s)
+		var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var of: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+		var n := of.size() / at.size()
+		for i in at.size():
+			if at[i].x > 0.0 or at[i].y < 0.6 or at[i].y > 1.1 or absf(at[i].z) > 0.25:
+				continue
+			for k in n:
+				var w := weights[i * n + k]
+				if w < 0.01:
+					continue
+				var bind := of[i * n + k]
+				var b := suit.skin.get_bind_bone(bind)
+				if b < 0:
+					b = sk.find_bone(suit.skin.get_bind_name(bind))
+				var part: Array = skin.get_or_add(b, [PackedVector3Array(), PackedInt32Array(), PackedFloat32Array()])
+				part[0].append(suit.skin.get_bind_pose(bind) * at[i])
+				part[1].append(s * 100000 + i)
+				part[2].append(w)
+	_c.set_gun("m83")
+	_c.set_stowed_gun("")
+	var worst := {"off": -INF, "at": ""}
+	for back in [false, true]:
+		_c.back_run = back
+		for face in [1.0, -1.0]:
+			for i in 70:
+				_c.update(DT, "run", face, Vector2(face, 0.0).rotated(-face * deg_to_rad(HAFT_AIM)), 75.0 if back else 95.0)
+				if i < 28 or i % 6 != 0:
+					continue
+				var haft: Transform3D = _c._tool.transform
+				var pts := {}
+				for b: int in skin:
+					var part: Array = skin[b]
+					var moved: PackedVector3Array = (haft.affine_inverse() * _c._gp(b)) * (part[0] as PackedVector3Array)
+					for k in moved.size():
+						pts[part[1][k]] = pts.get(part[1][k], Vector3.ZERO) + moved[k] * part[2][k]
+				var out: Vector3 = haft.basis.inverse() * -(_c._gp(_c._b["Spine2"]).basis.orthonormalized() * _c._sk.get_bone_global_rest(_c._b["Spine2"]).basis.orthonormalized().inverse()).x
+				for p: Vector3 in pts.values():
+					if p.x < -0.15 or p.x > 0.2:
+						continue
+					var from := p - Vector3(p.x, 0.085, 0.0)
+					var up := from.dot(out)
+					var aside := (from - out * up).length()
+					if aside < HAFT_R and up + sqrt(HAFT_R * HAFT_R - aside * aside) > worst.off:
+						worst.off = up + sqrt(HAFT_R * HAFT_R - aside * aside)
+						worst.at = "%s, zwrot %+.0f" % ["tyłem" if back else "w przód", face]
+	_c.back_run = false
+	_rest()
+	return worst
+
+func _bone(part: String) -> int:
+	for b in _c._sk.get_bone_count():
+		if String(_c._sk.get_bone_name(b)).ends_with(part):
+			return b
+	return -1
+
+## Siatki postaci leżące na kościach TORSO (trójkąt liczy się po najcięższej kości pierwszego wierzchołka).
+func _load_body() -> void:
+	_body.clear()
+	var sk: Skeleton3D = _c._sk
+	var torso := TORSO.map(func(n: String) -> int: return _c._b[n])
+	for m in sk.get_children():
+		if not m is MeshInstance3D or not m.visible or m.skin == null or m.layers == 2:
+			continue
+		var part := {"bones": [], "binds": [], "at": PackedVector3Array(), "of": PackedInt32Array(), "w": PackedFloat32Array(), "faces": PackedInt32Array()}
+		for i in m.skin.get_bind_count():
+			var b: int = m.skin.get_bind_bone(i)
+			part.bones.append(b if b >= 0 else sk.find_bone(m.skin.get_bind_name(i)))
+			part.binds.append(m.skin.get_bind_pose(i))
+		for s in m.mesh.get_surface_count():
+			var arr: Array = m.mesh.surface_get_arrays(s)
+			var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var of: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+			var w: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			var n := of.size() / at.size()
+			var kept := {}                                        # wierzchołek siatki → numer w `part`
+			for f in range(0, idx.size(), 3):
+				var top := 0
+				for k in n:
+					if w[idx[f] * n + k] > w[idx[f] * n + top]:
+						top = k
+				if not part.bones[of[idx[f] * n + top]] in torso:
+					continue
+				for c in 3:
+					var v := idx[f + c]
+					if not kept.has(v):
+						kept[v] = part.at.size()
+						part.at.append(at[v])
+						for k in 4:
+							part.of.append(of[v * n + k])
+							part.w.append(w[v * n + k])
+					part.faces.append(kept[v])
+		_body.append(part)
+
+## Część punktów prawej dłoni (stawy palców) i rękojeści, których z kamery gry nie zasłania tułów z wyposażeniem.
+func _hand_seen() -> float:
+	var tri := PackedVector3Array()
+	for part: Dictionary in _body:
+		var bones := []
+		for i in part.bones.size():
+			bones.append(_c._gp(part.bones[i]) * (part.binds[i] as Transform3D))
+		var at := PackedVector3Array()
+		for v in part.at.size():
+			var p := Vector3.ZERO
+			for k in range(v * 4, v * 4 + 4):
+				if part.w[k] > 0.0:
+					p += (bones[part.of[k]] as Transform3D) * part.at[v] * part.w[k]
+			at.append(p)
+		for f in part.faces:
+			tri.append(at[f])
+	var body := TriangleMesh.new()
+	body.create_from_faces(tri)
+	var points := PackedVector3Array()
+	for b in _c._sk.get_bone_count():
+		if String(_c._sk.get_bone_name(b)).contains("RightHand"):
+			points.append(_c._gp(b).origin)
+	var grip: Vector3 = _c._gun_info["grip"]
+	for x in [-0.05, -0.025, 0.0, 0.025, 0.05]:
+		points.append(_c._gun.transform * (grip + Vector3(x, 0.0, 0.0)))
+	var camera: Vector3 = Vector3.BACK.rotated(Vector3.UP, -_c.model_yaw)
+	var seen := 0
+	for p in points:
+		seen += int(body.intersect_ray(p, camera).is_empty())
+	return float(seen) / points.size()
 
 ## Punkty siatki broni `node` (bez taśm i magazynka) najwyżej co ok. 4 mm, w komórkach CELL.
 func _sample(node: Node, xf: Transform3D, out: Dictionary) -> void:

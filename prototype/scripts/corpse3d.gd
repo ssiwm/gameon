@@ -38,10 +38,10 @@ const MOD := Color(0.78, 0.76, 0.72)             ## wyblakły, przybrudzony str�
 ## Warkocz powalonego gracza na końcu klipu upadku (char3d.gd `_step_braid`): model → [głową w lewo, głową w prawo], a w nich położenie
 ## nasady i obroty kości `braid_1` → `braid_3`. Wypisuje je `test_corpses.gd -- --braids`; ten sam test porównuje je z żywą postacią.
 const DOWNED_BRAID := {
-	"female_scav": [[Vector3(-0.0440, 0.0969, -0.1852), Quaternion(-0.4140, 0.7057, -0.3957, -0.4171), Quaternion(0.1242, -0.0000, -0.2018, 0.9715), Quaternion(-0.0022, -0.0000, 0.0036, 1.0000)],
-		[Vector3(0.0360, 0.0969, -0.1852), Quaternion(-0.3059, -0.0643, -0.3220, 0.8936), Quaternion(0.0305, -0.0000, -0.3468, 0.9374), Quaternion(-0.0005, 0.0000, 0.0061, 1.0000)]],
-	"female_medic": [[Vector3(-0.0648, 0.0610, -0.1407), Quaternion(-0.3067, 0.6096, -0.2079, 0.7007), Quaternion(-0.5444, -0.0814, 0.3291, 0.7673), Quaternion(-0.0074, -0.1324, 0.1312, 0.9824)],
-		[Vector3(0.0248, 0.0591, -0.1805), Quaternion(-0.2758, 0.1803, -0.2366, 0.9140), Quaternion(0.3326, -0.0052, -0.4024, 0.8529), Quaternion(0.0367, -0.1374, 0.0890, 0.9858)]],
+	"female_scav": [[Vector3(-0.0440, 0.0969, -0.1852), Quaternion(-0.4146, 0.7040, -0.3964, -0.4188), Quaternion(0.1244, -0.0000, -0.2004, 0.9718), Quaternion(-0.0025, 0.0000, 0.0041, 1.0000)],
+		[Vector3(0.0360, 0.0969, -0.1852), Quaternion(-0.2968, -0.0920, -0.3134, 0.8973), Quaternion(0.0261, -0.0000, -0.3462, 0.9378), Quaternion(-0.0006, -0.0000, 0.0076, 1.0000)]],
+	"female_medic": [[Vector3(-0.0649, 0.0619, -0.1253), Quaternion(-0.3055, 0.6094, -0.2068, 0.7019), Quaternion(-0.5003, -0.0795, 0.2934, 0.8107), Quaternion(-0.0593, -0.1260, 0.1787, 0.9740)],
+		[Vector3(0.0248, 0.0591, -0.1804), Quaternion(-0.2700, 0.1745, -0.2322, 0.9180), Quaternion(0.3408, -0.0054, -0.3920, 0.8545), Quaternion(0.0384, -0.1378, 0.0861, 0.9860)]],
 }
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
 const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku (jak SPEC `mimik` „eye_off”)
