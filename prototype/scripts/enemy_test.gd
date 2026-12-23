@@ -6633,7 +6633,7 @@ func _slepiec_blunder(e: CharacterBody2D, at: Vector2) -> void:
 			"przebiegł przez niego %d razy na 6, trafił %d" % [through, hits])
 	player.crouching = false
 
-## Dobiegł do gracza i stoi w zamachu, a ten odchodzi, zanim minie PRESS: do rundy 2 krytyka pęd szarży wracał i zrywał go z miejsca do 168 px/s.
+## Dobiegł do gracza i stoi w zamachu PRESS_STILL s, a ten odchodzi, zanim minie PRESS: pęd szarży już przepadł i nie zrywa go z miejsca.
 func _slepiec_settled(e: CharacterBody2D, at: Vector2) -> void:
 	e.global_position = at
 	e.velocity = Vector2.ZERO
@@ -6647,7 +6647,8 @@ func _slepiec_settled(e: CharacterBody2D, at: Vector2) -> void:
 	e._beh.maybe_lunge(player.global_position, 80.0, 3.0)
 	var t := 0.0
 	var stood := NAN                # x, w którym stanął
-	var early := false              # stanął, zanim minął PRESS
+	var still := 0.0
+	var early := false              # gracz odszedł, zanim minął PRESS
 	var moved := 0.0
 	while t < 1.8 and (is_nan(stood) or e.winding):
 		player.hp = 5
@@ -6659,11 +6660,13 @@ func _slepiec_settled(e: CharacterBody2D, at: Vector2) -> void:
 			continue
 		if not is_nan(stood):
 			moved = maxf(moved, absf(e.global_position.x - stood))
-		elif absf(e.global_position.x - was) < 0.05 and absf(player.global_position.x - e.global_position.x) < e._beh.NEAREST + 1.0:
+			continue
+		still = still + 1.0 / Engine.physics_ticks_per_second if absf(e.global_position.x - was) < 0.05 else 0.0
+		if still > e._beh.PRESS_STILL + 0.01:
 			stood = e.global_position.x
-			early = e._windup_duration - e._windup < e._beh.PRESS - 0.03
+			early = e._windup_duration - e._windup < e._beh.PRESS - 0.02
 			player.global_position.x += 30.0
-	check("Ślepiec/zamach z szarży: gdy już stanął przed graczem, nie zrywa się drugi raz za odchodzącym", early and moved < 1.0, "stanął w oknie dobiegu %s, ruszył się o %.1f px" % [early, moved])
+	check("Ślepiec/zamach z szarży: gdy już stanął przed graczem, nie zrywa się drugi raz za odchodzącym", early and moved < 1.0, "gracz odszedł w oknie dobiegu %s, ruszył się o %.1f px" % [early, moved])
 
 ## Ma już na celu dalszego gracza, a bliżej, na drodze szarży, kuca drugi (wyczuwalny z 12–20 px): sześć odległości, jak w `_slepiec_blunder`.
 func _slepiec_nearer(e: CharacterBody2D, at: Vector2) -> void:

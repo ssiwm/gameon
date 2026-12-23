@@ -23,6 +23,7 @@ const PAIR_LOOK := 0.2       ## s między sprawdzeniami, czy ktoś już tam stoi
 const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
 const BRAKE := 0.12          ## …ale hamuje najpóźniej tyle s przed kontaktem (krótki zamach na HARD)
+const PRESS_STILL := 0.10    ## s w miejscu przed graczem, po których pęd szarży przepada (kto odejdzie wcześniej, tego dalej dogania jego prędkością)
 const LEVEL_DY := 20.0       ## px różnicy wysokości, do których pilnuje odstępu
 const PREY_NEAR := 24.0      ## px: dalej pazury i tak nikogo nie dosięgną
 const HURT_LEAD := 90.0      ## px w stronę strzału, gdzie szuka trafiony bez śladu (L4)
@@ -34,6 +35,7 @@ var lunge_from := 0.0        ## x początku szarży
 var _room := 0.0             ## px ustąpione drugiemu Ślepcowi (0 albo PAIR_ROOM)
 var _room_t := 0.0
 var _press_v := 0.0          ## px/s szarży, którą zamach jeszcze niesie (0 = zwykły zamach w miejscu)
+var _press_still := 0.0
 var slams := 0               ## ile razy na tym komputerze zagrało uderzenie (test sieci: raz u patrzącego, wcale u dołączającego w trakcie ogłuszenia)
 var _seen := -1              ## klient: `net_bits` w chwili, którą pokazuje obraz (−1 = jeszcze nic)
 var _first := -1             ## klient: `net_bits` z pierwszej paczki, na czas, gdy `_seen` jeszcze nie ma
@@ -228,8 +230,9 @@ func before_slide(delta: float) -> void:
 	var nearest := NEAREST + _room
 	# Zamach z szarży: do 1.7.970 przebiegał przez gracza i bił go z drugiej strony. Teraz zostaje za nim, więc uciekającego dogania przez PRESS s
 	# (dobrane tak, żeby liczba trafień i chwila pierwszego u odchodzącego gracza zostały jak dawniej na każdym poziomie trudności)
-	if not e.winding or e._windup <= BRAKE or e._windup_duration - e._windup >= PRESS or gap <= nearest + 0.05:
-		_press_v = 0.0                             # dobiegł: stoi do końca zamachu, nie zrywa się drugi raz, gdy gracz odejdzie
+	_press_still = _press_still + delta if gap <= nearest + 0.05 else 0.0
+	if not e.winding or e._windup <= BRAKE or e._windup_duration - e._windup >= PRESS or _press_still > PRESS_STILL:
+		_press_v = 0.0                             # stanął przed graczem: nie zrywa się drugi raz, gdy ten odejdzie; za odchodzącym idzie bez przerwy
 	if _press_v * side > 0.0:
 		e.velocity.x = _press_v
 	if gap < nearest - 0.05 and lunge_t <= 0.0:

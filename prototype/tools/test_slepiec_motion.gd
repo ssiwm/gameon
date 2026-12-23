@@ -205,11 +205,12 @@ func _charge() -> void:
 	b.free()
 
 ## Zamach z biegu jak w grze: ciało dobiega jeszcze za graczem (enemy_blind.gd `before_slide`: PRESS, BRAKE, NEAREST), a prędkość kroku liczy
-## `gait_speed.gd`. 12 faz kroku, gracz stoi albo ucieka. Stopa na ziemi nie jedzie, nic nie skacze, a do ciosu czaszka i pazury nie wchodzą w gracza
+## `gait_speed.gd`. 12 faz kroku, gracz stoi, ucieka albo odchodzi chwilę po dobiegnięciu. Stopa na ziemi nie jedzie, nic nie skacze, a do ciosu czaszka i pazury nie wchodzą w gracza
 ## za głęboko. Próba, w której zamach zaczynał się w bezruchu, przepuszczała poślizg 10 px i czaszkę w plecaku (krytyk, runda 2).
 const WINDUP := 0.35
+const LATE := -1.0                  ## gracz stoi jeszcze 0,05 s po dobiegnięciu Ślepca i dopiero wtedy odchodzi: bieg musi ruszyć drugi raz
 func _to_windup() -> void:
-	for flee: float in [0.0, 60.0, 100.0]:
+	for flee: float in [0.0, 60.0, 100.0, LATE]:
 		var slip := 0.0
 		var jump := {"Foot": 0.0, "Hand": 0.0, "Head": 0.0}
 		var head := -INF              # px za oś gracza (ujemne: przed nią)
@@ -223,7 +224,7 @@ func _to_windup() -> void:
 				var t := (i - 34 - k) * DT
 				var v := 168.0
 				if t > 0.0:
-					prey += flee * DT
+					prey += (flee if flee != LATE else clampf((t - 0.083) * 1100.0, 0.0, 95.0)) * DT
 					v = minf(168.0, maxf(prey - e.position.x / PX - NEAREST, 0.0) / DT) if t < PRESS and WINDUP - t > BRAKE else 0.0
 				e.position.x += v * PX * DT
 				var hs: float = Gait.update(st, e.position.x / PX, DT)
@@ -255,10 +256,9 @@ func _to_windup() -> void:
 					head = maxf(head, _bone(e, "Head").x / PX - gap)
 					claw = maxf(claw, maxf(_claw_reach(e, "Left"), _claw_reach(e, "Right")) - gap)
 			e.free()
-		var who := "stoi" if flee == 0.0 else "ucieka %.0f px/s" % flee
+		var who := "stoi" if flee == 0.0 else "odchodzi, gdy Ślepiec już stanął" if flee == LATE else "ucieka %.0f px/s" % flee
 		_ok(slip <= 2.0 and float(jump["Foot"]) <= 2.0, "szarża → zamach, gracz %s: stopa na ziemi stoi (%.2f px w klatce, ≤ 2), druga dochodzi krokiem (%.2f, ≤ 2)" % [who, slip, jump["Foot"]])
-		# głowa: za uciekającym nogi biegną do końca dobiegu, a w samej szarży opada przy lądowaniu o 2,1 px
-		_ok(float(jump["Head"]) <= 2.4 and float(jump["Hand"]) <= 4.5, "szarża → zamach, gracz %s: głowa i dłonie bez skoku (%.2f i %.2f px w klatce, ≤ 2,4 i 4,5)" % [who, jump["Head"], jump["Hand"]])
+		_ok(float(jump["Head"]) <= 1.5 and float(jump["Hand"]) <= 4.5, "szarża → zamach, gracz %s: głowa i dłonie bez skoku (%.2f i %.2f px w klatce, ≤ 1,5 i 4,5)" % [who, jump["Head"], jump["Hand"]])
 		_ok(head <= -4.3 and claw <= 0.0, "szarża → zamach, gracz %s: czaszka %.1f px przed jego osią (≥ 4,3), pazury nie przechodzą na wylot (%.1f px przed nią)" % [who, -head, -claw])
 
 func _back() -> void:

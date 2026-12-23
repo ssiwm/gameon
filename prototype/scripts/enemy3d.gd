@@ -3426,11 +3426,14 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
 			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
-	var ran := _spec.has("lunge_pose") and (_rushing or _prev_anim == "run") and anim == "windup" and not _dead
-	_rush_still = _rush_still + delta if ran and is_finite(step_px) and step_px < 0.05 else 0.0
-	_rushing = ran and is_finite(horizontal_speed) and horizontal_speed > RUSH_V and _rush_still < RUSH_STILL
-	if ran and not _rushing:
+	var ran := _rushing or _prev_anim == "run"
+	_rush_on = _spec.has("lunge_pose") and anim == "windup" and not _dead and (_rush_on or _prev_anim == "run")
+	_rush_still = _rush_still + delta if _rush_on and is_finite(step_px) and step_px < 0.05 else 0.0
+	_rushing = _rush_on and is_finite(horizontal_speed) and maxf(horizontal_speed, step_px / delta if is_finite(step_px) else 0.0) > RUSH_V and _rush_still < RUSH_STILL
+	if _rush_on and ran and not _rushing:
 		_rush_stop()
+	elif _rushing and not ran:
+		_rush_go()
 	var moving := anim == "walk" or anim == "run" or _rushing
 	if moving:
 		var reference: float = float((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
@@ -8447,7 +8450,9 @@ const RUSH_STAND := 0.3                      ## ułamek długości nogi od biodr
 var _rush_still := 0.0
 var _rush_feet := false                      ## stanął: stopy bez resztki pozy biegu
 const RUSH_RISE := 18.0                      ## °: o tyle prostuje się w ostatnich 8 px przed graczem
+const RUSH_SINK := 5.0                       ## m/s: najszybsze opadanie bioder do wykroku w zamachu z biegu
 const RUSH_IN := 0.10                        ## s: tułów i ręce z pozy szarży do zamachu
+var _rush_on := false                        ## ten zamach zaczął się z biegu
 var _rushing := false                        ## zamach z biegu, zanim stanie: nogi z szarży, tułów i ręce z zamachu
 var _charge_m := 0.0                         ## pół wykroku szarży w m szkieletu (ostatnia szarża; `_charge_step`)
 func _clip_cycle_px(speed_px: float, delta: float) -> float:
@@ -8629,6 +8634,23 @@ func _rush_stop() -> void:
 		_steps[side] = [_foot_world[side], 0.0, 0.4 * leg, 2.0]
 		_foot_locks.erase(side)
 		_foot_ease.erase(side)
+
+## Znów rusza w tym samym zamachu, bo gracz właśnie odszedł: bieg zaczyna się od fazy, w której stopa bardziej z tyłu stoi tam, gdzie stoi, więc
+## odpycha się nią, a druga od razu idzie w przód. Bez tego sunął za graczem w postawie, a stopy przeskakiwały po ziemi o 5 px.
+func _rush_go() -> void:
+	_rush_feet = false
+	var step := _charge_step("run")
+	var push := ""
+	var at := INF
+	for side: String in ["Right", "Left"]:
+		var x := _gp(_b[side + "Foot"]).origin.x - _sk.get_bone_global_rest(_b[side + "UpLeg"]).origin.x
+		if _foot_locks.has(side) and x < at:
+			push = side
+			at = x
+	if push == "" or step <= 0.0:
+		return
+	var k := 0.5 + (1.0 - clampf(at / step, -0.8, 0.8)) * 0.25
+	_phase = TAU * fposmod(k + (0.0 if push == "Right" else 0.5), 1.0)
 
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
@@ -9898,7 +9920,7 @@ func _apply_biped(p: Dictionary) -> void:
 						target = locked
 						free = held
 			lower = maxf(lower, free)
-		lower = minf(lower, 0.25)
+		lower = minf(lower, minf(0.25, _hip_lower + RUSH_SINK * _pose_dt) if _rush_on else 0.25)      # w zamachu z biegu tylna stopa raczej się odrywa, niż ściąga biodra w jednej klatce
 		_hip_lower = lower if lower >= _hip_lower else move_toward(_hip_lower, lower, HIP_RISE * _pose_dt)
 		_shift_global(hips, Vector3(0.0, -_hip_lower, 0.0))
 	else:
