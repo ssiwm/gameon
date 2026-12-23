@@ -5,14 +5,14 @@ extends SceneTree
 ## - złożona broń na początku i na końcu (każda część na swoim miejscu), pełne rozłożenie w fazie czyszczenia;
 ## - kadr: części i podpisy na ekranie, podpisy bez nakładania się na siebie i na pasek faz — EN / PL, 16:10 … 21:9, obie rozbiórki, oględziny;
 ## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
-## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9]   (jedna broń — do puszczania równolegle)
+## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6]   (jedna broń — do puszczania równolegle)
 const StripView := preload("res://scripts/strip_view.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
-const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000, "gniew4": 255000, "sokol6": 265000, "widmo1": 230000, "lr7": 245000, "hkm9": 215000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
-const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000, "gniew4": 195000, "sokol6": 215000, "widmo1": 200000, "lr7": 200000, "hkm9": 180000} ## trójkątów na ekranie w jednym zestawie części
+const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000, "gniew4": 255000, "sokol6": 265000, "widmo1": 230000, "lr7": 245000, "hkm9": 215000, "ciegno6": 190000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
+const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000, "gniew4": 195000, "sokol6": 215000, "widmo1": 200000, "lr7": 200000, "hkm9": 180000, "ciegno6": 165000} ## trójkątów na ekranie w jednym zestawie części
 ## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
 const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
 const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
@@ -26,18 +26,19 @@ const KITS := {"p64": [[], ["p64_match"], ["p64_long"], ["p64_ext", "p64_supp", 
 	"sokol6": [[], ["f6_belt"], ["f6_salvo", "f6_belt"], ["f6_seeker"], ["f6_seeker", "f6_belt", "f6_salvo"]],
 	"widmo1": [[], ["w1_cap"], ["w1_fast"], ["w1_rails"], ["w1_cap", "w1_over"], ["w1_cap", "w1_fast", "w1_rails"]],
 	"lr7": [[], ["lr7_cell"], ["lr7_lens"], ["lr7_diffuser", "lr7_coil"], ["lr7_cell", "lr7_coil", "lr7_lens"]],
-	"hkm9": [[], ["hkm_tank"], ["hkm_nozzle"], ["hkm_gel", "hkm_mix"], ["hkm_tank", "hkm_mix", "hkm_nozzle"]]}
+	"hkm9": [[], ["hkm_tank"], ["hkm_nozzle"], ["hkm_gel", "hkm_mix"], ["hkm_tank", "hkm_mix", "hkm_nozzle"]],
+	"ciegno6": [[], ["c6_twin"], ["c6_bands"], ["c6_tether"], ["c6_twin", "c6_bands", "c6_tether"]]}
 const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]],
 	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]], "srut8": [["", "s8_long"], ["s8_long", ""]], "gniew4": [["", "g4_short"], ["g4_short", ""]],
-	"widmo1": [["", "w1_rails"], ["w1_rails", ""]], "lr7": [["", "lr7_lens"], ["lr7_lens", "lr7_diffuser"], ["lr7_diffuser", ""]], "hkm9": [["", "hkm_nozzle"], ["hkm_nozzle", "hkm_gel"], ["hkm_gel", ""]], "sokol6": []}                                  ## bez gniazda lufy — wymianę innych części pokazuje zwykły montaż
+	"widmo1": [["", "w1_rails"], ["w1_rails", ""]], "lr7": [["", "lr7_lens"], ["lr7_lens", "lr7_diffuser"], ["lr7_diffuser", ""]], "hkm9": [["", "hkm_nozzle"], ["hkm_nozzle", "hkm_gel"], ["hkm_gel", ""]], "ciegno6": [["", "c6_tether"], ["c6_tether", ""]], "sokol6": []}                                  ## bez gniazda lufy — wymianę innych części pokazuje zwykły montaż
 ## Wymiana lufy z innymi częściami w broni: urządzenie wylotowe musi stanąć na nowym wylocie
 const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]], "srut8": [[], ["s8_tube", "s8_carrier", "s8_slam"]],
-	"gniew4": [[], ["g4_loader", "g4_heavy"]], "widmo1": [[], ["w1_fast", "w1_cap"]], "lr7": [[], ["lr7_cell", "lr7_coil"]], "hkm9": [[], ["hkm_tank", "hkm_mix"]]}
-const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50}      ## podpisów w pełnej rozbiórce
+	"gniew4": [[], ["g4_loader", "g4_heavy"]], "widmo1": [[], ["w1_fast", "w1_cap"]], "lr7": [[], ["lr7_cell", "lr7_coil"]], "hkm9": [[], ["hkm_tank", "hkm_mix"]], "ciegno6": [[], ["c6_twin", "c6_bands"]]}
+const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50, "ciegno6": 46}      ## podpisów w pełnej rozbiórce
 ## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
 const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
-const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"], "gniew4": ["oil_drip", "dry_fire", "strip_click", "thread_turn", "lever_clamp"], "hkm9": ["oil_drip", "dry_fire", "mech_bolt_fwd", "thread_turn", "lever_clamp"]}
-const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"], "gniew4": ["thread_turn", "lever_clamp"], "widmo1": ["thread_turn", "strip_click", "pin_punch"], "lr7": ["thread_turn"], "hkm9": ["thread_turn"]}
+const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"], "gniew4": ["oil_drip", "dry_fire", "strip_click", "thread_turn", "lever_clamp"], "hkm9": ["oil_drip", "dry_fire", "mech_bolt_fwd", "thread_turn", "lever_clamp"], "ciegno6": ["oil_drip", "dry_fire", "mech_bolt_fwd", "strip_click", "thread_turn", "lever_clamp"]}
+const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"], "gniew4": ["thread_turn", "lever_clamp"], "widmo1": ["thread_turn", "strip_click", "pin_punch"], "lr7": ["thread_turn"], "hkm9": ["thread_turn"], "ciegno6": ["thread_turn"]}
 
 var StripLabels: GDScript                     ## wczytany po starcie — używa autoloadu Audio
 var total := 0
@@ -58,7 +59,7 @@ func run() -> void:
 	for f in DirAccess.get_files_at("res://art/char3d/strip"):
 		if f.ends_with(".json"):
 			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
-	check("jest układ P-83, M-83, SPREAD-12, PELLET-8, WRATH-4, FALCON-6, SPECTER-1, LR-7 i HKM-9", ["p64", "m83", "spread12", "srut8", "gniew4", "sokol6", "widmo1", "lr7", "hkm9"].all(func(k: String) -> bool: return keys.has(k)))
+	check("jest układ P-83, M-83, SPREAD-12, PELLET-8, WRATH-4, FALCON-6, SPECTER-1, LR-7, HKM-9 i SINEW-6", ["p64", "m83", "spread12", "srut8", "gniew4", "sokol6", "widmo1", "lr7", "hkm9", "ciegno6"].all(func(k: String) -> bool: return keys.has(k)))
 	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
 	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
 	for a in OS.get_cmdline_user_args():
@@ -352,7 +353,7 @@ func _swap_tags(v: StripView, labels: Control, what: String) -> void:
 					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
 
 func _swap(key: String, before: String, after: String) -> void:
-	var slot := String(StripView.SWAP_SLOT.get(key, "barrel"))   # laser wymienia stożek z soczewkami, a miotacz dyszę w gnieździe wylotu
+	var slot := String(StripView.SWAP_SLOT.get(key, "barrel"))   # laser wymienia stożek z soczewkami, miotacz dyszę w gnieździe wylotu, a kusza grot
 	for more in SWAP_MORE[key]:
 		var ids: Array = more + ([after] if after != "" else [])
 		var what := "%s lufa „%s” → „%s” %s" % [key, before, after, str(more)]
@@ -377,7 +378,7 @@ func _swap(key: String, before: String, after: String) -> void:
 			_swap_tags(v, labels, what)
 			for size: Vector2 in SCREENS:
 				var fr := v.frame(size.x / size.y)
-				var watch: Array = ["slide", "frame", "recoil_spring"] if key == "p64" else ["frame"] + v._olds + v._news
+				var watch: Array = ["slide", "frame", "recoil_spring"] if key == "p64" else (["frame"] if key != "ciegno6" else ["head"]) + v._olds + v._news      # belka kuszy celowo wychodzi z kadru w lewo
 				for n in [v.swap_old, v.swap_new] + watch + v._have([]).filter(func(m: String) -> bool: return bool(v.parts[m]["muzzle"])):
 					var r := v.screen_rect(n, fr, size)
 					check("%s %dx%d: %s w kadrze" % [what, size.x, size.y, n], Rect2(Vector2.ZERO, size).encloses(r))
