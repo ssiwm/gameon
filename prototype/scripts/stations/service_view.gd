@@ -8,6 +8,8 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const StripView := preload("res://scripts/strip_view.gd")
+const StripLabels := preload("res://scripts/stations/strip_labels.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const GunStage := preload("res://scripts/gun_stage.gd")
@@ -538,7 +540,8 @@ func sync_labels() -> void:
 	if labels == null:
 		return
 	var w := int(ui.LIST[ui._sel])
-	labels.visible = ui._open and ui._mode == "service" and ui._page == 0 and not ui.work_mode() and ui._slide <= 0.0 \
+	var apart = ui._strip()                                   # broń wraca z rozłożenia na płótno — etykiety dopiero przy niej
+	labels.visible = not (apart != null and apart.shown()) and ui._open and ui._mode == "service" and ui._page == 0 and not ui.work_mode() and ui._slide <= 0.0 \
 		and not ui._jobs.is_empty() and Scrap.is_unlocked(w)
 	if not labels.visible:
 		return
@@ -602,6 +605,18 @@ func sync_labels() -> void:
 		_label_lines.append([it["a"], b.position + Vector2(b.size.x * 0.5, b.size.y)])
 	labels.queue_redraw()
 
+## Zużycie pod podpisami lufy i sprężyny powrotnej broni rozłożonej na części (`wear` w układzie widoku) — te same liczby co wiersze karty.
+func wear_notes(v: StripView, key: String) -> Dictionary:
+	var out := {}
+	for n in v.parts:
+		var part := String((v.parts[n]["d"] as Dictionary).get("wear", ""))
+		if part == "":
+			continue
+		var wear := int(round(Profile.part_wear(key, part)))
+		var due := Profile.service_due(key, part)
+		out[n] = [[tr("wear %d%% — replace") % wear if due else tr("wear %d%%") % wear, StripLabels.DUE if due else UiTheme.MUTED]]
+	return out
+
 ## Taśma sterowania stołu konserwacji (workshop_ui.gd `_controls_hint` wybiera widok stanowiska). K4 (SERVICE_CLARITY_PLAN.md): tylko
 ## klawisze, które teraz coś robią — broń zawsze; czynność, gdy jest więcej niż jedna do wyboru; [ENTER] z nazwą czynności tylko, gdy
 ## wybraną da się wykonać (przycisk widoczny, złomu dość); wyjście.
@@ -614,6 +629,8 @@ func hint(pad: bool) -> String:
 	var verb := _accept_verb(ops)
 	if verb != "":
 		parts.append(StationKit.tape_entry("act", verb % ui._cap("menu_accept", pad)))
+	if StripView.has(String(Weapons.def(w).key)):            # STRIP_VIEW_PLAN.md E1: oględziny broni rozłożonej na części
+		parts.append(StationKit.tape_entry("extra", tr("%s parts") % ui._cap("menu_inspect", pad)))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
 	return StationKit.tape_order(parts)
 

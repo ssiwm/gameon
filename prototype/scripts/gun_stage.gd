@@ -60,7 +60,6 @@ var _sig := ""                                ## co pokazujemy (broń, części,
 var _fit_key := ""                            ## broń i proporcje, dla których liczono kadr (kadr stały dla broni — nie skacze przy zmianie części)
 var _fit_k := 1.0
 var _fit_c := Vector3.ZERO
-var _anchors := {}                            ## gniazdo bez podzespołu → punkt w układzie modelu (dla bieżącego modelu)
 var _hl: Array = []                           ## węzły podświetlone (część albo fabryczne podzespoły gniazda)
 var _hl_dir := Vector3.ZERO
 var _pull := 0.0
@@ -161,7 +160,6 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 			return
 		var bm: Vector3 = Char3D.gun_info(key)["muzzle"]
 		_model = GunModel.build(key, ids, bm, nt, deep, Char3D.DIR + "fp/")   # ława z bliska: tekstury 4K, jeśli są (WEAPON_ASSETS_PLAN.md D3)
-		_anchors.clear()
 		_pivot.add_child(_model)
 		_muzzle = GunModel.barrel_muzzle(bm, ids)
 		_fwd = 1.0 if _muzzle.x >= model_bounds(_model).get_center().x else -1.0
@@ -195,24 +193,33 @@ func _slot_targets(root: Node3D, key: String, id: String, slot: String) -> Array
 
 ## Punkt gniazda bez podzespołu w układzie modelu: przekrój bryły w miejscu z SLOT_ALONG (lufa i wylot na osi przewodu).
 func _slot_anchor(slot: String) -> Vector3:
-	if _anchors.has(slot):
-		return _anchors[slot]
+	var p := slot_point(_model, String(Weapons.def(_weapon).key), _ids, slot)
+	return p if p.is_finite() else _fit_c
+
+static var _points := {}                      ## „broń|części|gniazdo” → punkt (siatkę przegląda się raz)
+
+## To samo dla dowolnego modelu broni `model` (`GunModel.build`) z częściami `ids` — także broni w imadle ławy (workshop_ui.gd
+## `_world_anchor`); INF — model bez siatek.
+static func slot_point(model: Node3D, key: String, ids: Array, slot: String) -> Vector3:
+	var sig := "%s|%s|%s" % [key, ",".join(ids), slot]
+	if _points.has(sig):
+		return _points[sig]
 	var points := PackedVector3Array()
-	for mesh in _model.find_children("*", "MeshInstance3D", true, false):
+	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mesh as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		var xf := GunModel._xf_in(mi, _model)
+		var xf := GunModel._xf_in(mi, model)
 		for v in mi.mesh.get_faces():
 			points.append(xf * v)
 	if points.is_empty():
-		return _fit_c
+		return Vector3.INF
 	var lo := points[0]
 	var hi := points[0]
 	for v in points:
 		lo = lo.min(v)
 		hi = hi.max(v)
-	var muzzle := GunModel.barrel_muzzle(Char3D.gun_info(String(Weapons.def(_weapon).key))["muzzle"], _ids)
+	var muzzle := GunModel.barrel_muzzle(Char3D.gun_info(key)["muzzle"], ids)
 	var fwd := 1.0 if muzzle.x >= (lo.x + hi.x) * 0.5 else -1.0
 	var rear := lo.x if fwd > 0.0 else hi.x
 	var length := maxf(absf(muzzle.x - rear), 0.001)
@@ -235,7 +242,7 @@ func _slot_anchor(slot: String) -> Vector3:
 				if slot == "optic":
 					anchor.y = top
 				break
-	_anchors[slot] = anchor
+	_points[sig] = anchor
 	return anchor
 
 func _slot_id(ids: Array, slot: String) -> String:
