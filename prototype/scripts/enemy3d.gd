@@ -144,10 +144,11 @@ const SPEC := {
 	# przy graczu w tym samym x, więc każdy ma swój pas w głębi z numeru węzła, zamiast stać jeden w drugim (A6). Tylko obraz.
 	# `one_step`: na postoju i w zamachu w powietrzu jest najwyżej jedna stopa, a poprawka podeszwy i uskok gruntu zmieniają tylko wysokość
 	# kotwicy. Bez tego po szarży odrywał obie naraz, a stojąca stopa przeskakiwała po ziemi do 2,5 px w klatce.
-	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami, w zamachu i szarży dalej 0,16 s.
+	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami (`turn_ahead`: części czasu obrotu,
+	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65, "crash": true, "gait_vary": true, "backs": true, "one_step": true,
-		"hears": true, "turn_time": 0.30, "turn_lead": 0.5, "turn_step": 0.1, "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
+		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
 			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
@@ -3312,12 +3313,15 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				tt = clampf(_motion_remaining, 0.04, TURN_TIME) if is_finite(_motion_remaining) else TURN_TIME     # pysk musi zdążyć za ofiarą, zanim zamkną się zęby
 			elif _blind != null and anim in ["windup", "run"]:
 				tt = TURN_TIME                         # w walce nie szuka już uchem: cios ma iść tam, gdzie patrzy (enemy_blind.gd AIM_LOCK)
+			elif _blind != null and _blind.mind == BlindMotion.Mind.COIL:
+				tt = BlindMotion.COIL_TURN             # zdąży stanąć przodem, zanim ruszy
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
 			if (tt > TURN_TIME or _blind != null) and _t > delta:
-				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * TURN_HEAD))
-				_face_chest = move_toward(_face_chest, goal, delta * 2.0 / (tt * TURN_CHEST))
+				var ahead: Array = _spec.get("turn_ahead", [TURN_HEAD, TURN_CHEST])
+				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * float(ahead[0])))
+				_face_chest = move_toward(_face_chest, goal, delta * 2.0 / (tt * float(ahead[1])))
 			else:
 				_face_head = _face
 				_face_chest = _face
@@ -8338,7 +8342,7 @@ func _turn_foot(side: String, target: Vector3) -> Vector3:
 	return target.lerp(p, _turn_w)
 
 func _turn_step_t() -> float:
-	return float(_spec.get("turn_step", TURN_STEP_T))
+	return float(_spec.get("turn_step", TURN_STEP_T)) * (BlindMotion.COIL_TURN / float(_spec["turn_time"]) if _blind != null and _blind.mind == BlindMotion.Mind.COIL else 1.0)
 
 ## Głowa i barki wyprzedzają biodra w zwrocie (E4): odchylenie (rad wokół pionu szkieletu) ich zwrotu od zwrotu ciała.
 func _turn_lead_yaw(face: float) -> float:
@@ -8806,7 +8810,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 	elif _blind != null and not _dead and key == "walk" and _blind.coil > 0.0 and _blind.mind == BlindMotion.Mind.COIL:
 		key = "idle"                                  # zapowiedź szarży zaczęta w marszu: krok gaśnie od razu, nie po wyhamowaniu
 	if _spec.has("stand"):
-		if key == "walk" and _gait_w < 0.02:
+		if key == "walk" and _gait_w < 0.06:              # po samym zwrocie (0,3 s) marsz jeszcze nie zgasł do zera
 			_phase = _start_phase(_phase)
 		_halt_step(key)
 	if _w.is_empty():
@@ -10093,6 +10097,7 @@ func _apply_biped(p: Dictionary) -> void:
 			var ck: Vector3 = _cknee[side]
 			if ck.length() > 0.02:
 				pole = pole.lerp(ck.normalized(), _cwalk)
+		var goal_free := target                            # cel bez kotwicy
 		var grounded := not _dead and not _airborne and _inv_w < 0.01
 		var planted := grounded and (target.y <= _ground_y(side) + stance_tol or one and _foot_locks.has(side) and _steps.has("Left" if side == "Right" else "Right"))
 		# E1: krok i wygaszanie stopy tylko na stojąco w osi (obrót ciała i zwrot w miejscu prowadzą stopy po swojemu)
@@ -10177,6 +10182,8 @@ func _apply_biped(p: Dictionary) -> void:
 		if _foot_locks.has(side) and _gp(foot).origin.distance_to(target) > 0.015:
 			# IK nie może utrzymać podpory poza zasięgiem: zwolnij kotwicę, nie deklaruj nieruchomej stopy.
 			_foot_locks.erase(side)
+			if one and own:
+				_ease_from(side, _gp(foot).origin - goal_free)      # dalej idzie z miejsca, w którym jest: w następnej klatce przeskakiwała do kroku klipu o 8–14 px
 		_set_global_basis(foot, fb)
 		if one and grounded and (_foot_locks.has(side) or turn_down):
 			stood[side] = [target, pole, fb]                    # podeszwę wyrównuje przebieg niżej, raz, gdy stoją już obie nogi

@@ -3,13 +3,14 @@ extends SceneTree
 ## czaszce, bo poza latarką widać prawie tylko ją: cichy dźwięk podrywa ją w górę (także gdy źródło jest z przodu), zapowiedź szarży zbija w dół, w nasłuchu
 ## stoi i skacze na boki, po zgubieniu śladu powoli opada. Ruch w pikselach ekranu 1080p (6 na px symulacji). Do tego: zapowiedź zaczęta w marszu,
 ## głowa przed barkami w zwrocie, pobudka z kucek bez skoku, pazury we śnie nad podłogą, żadna kość tułowia i rąk nie skacze.
-##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
 const PXM := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const SCR := 6.0                       ## pikseli ekranu na px symulacji (1080p)
 const JUMP := 2.7                      ## px na klatkę: tyle może się ruszyć czaszka albo dłoń, licząc od ciała
+const LEAP := 5.0                      ## px na klatkę: tyle najwyżej przelatuje w świecie stopa w marszu do 60 px/s i w zwrocie, szybciej — proporcjonalnie
 var _fails := 0
 var _hear := 0
 var _e: Node3D
@@ -19,6 +20,8 @@ var _was := {}                         ## stopy z poprzedniej klatki (`_slide`)
 var _slip := 0.0                       ## px: o ile najwięcej przejechała stojąca stopa w klatce, i gdzie
 var _slip_at := ""
 var _aloft := 0                        ## klatek w miejscu z obiema stopami w powietrzu
+var _leap := 0.0                       ## px: najdłuższa droga stopy w jednej klatce, i gdzie
+var _leap_at := ""
 
 func _initialize() -> void:
 	Engine.max_fps = 60
@@ -74,6 +77,11 @@ func _feet(what: String, still: bool) -> void:
 	for foot: String in ["RightFoot", "LeftFoot"]:
 		var p := _bone(foot) * PXM + _e.global_position
 		var at := Vector2(p.x, p.z)
+		var fly: float = p.distance_to(_was.get(foot + "p", p)) / PXM
+		if fly > _leap:
+			_leap = fly
+			_leap_at = "%s, %s, x %.0f" % [foot, what, _e.position.x / PXM]
+		_was[foot + "p"] = p
 		var stands: bool = _lift(foot) < 0.15 and (still or (_e.get("_foot_locks") as Dictionary).has(foot.trim_suffix("Foot")))
 		var n := int(_was.get(foot + "down", 0)) + 1 if stands else 0
 		if n > 2:
@@ -116,30 +124,47 @@ func _go(secs: float, anim: String, mind: int, vx := 0.0, flip := false, way := 
 func _at(track: Array, secs: float) -> Array:
 	return track[clampi(int(round(secs / DT)) - 1, 0, track.size() - 1)]
 
-func _smooth(what: String) -> void:
+func _smooth(what: String, v := 60.0) -> void:
+	var most := LEAP * maxf(v / 60.0, 1.0)
 	_ok(_slip <= 0.35 and _aloft == 0, "%s: stojąca stopa się nie rusza (%.2f px w klatce, %s; ≤ 0,35) i na postoju któraś zawsze stoi (%d klatek w powietrzu)" % [what, _slip, _slip_at, _aloft])
 	_ok(_jump <= JUMP, "%s: bez skoku (najwyżej %.2f px na klatkę, %s; ≤ %.1f)" % [what, _jump, _jump_at, JUMP])
+	_ok(_leap <= most, "%s: stopa nie przeskakuje (najwyżej %.2f px na klatkę, %s; ≤ %.1f)" % [what, _leap, _leap_at, most])
 	_reset()
 
 func _reset() -> void:
 	_jump = 0.0
 	_slip = 0.0
 	_aloft = 0
+	_leap = 0.0
 
 func _run() -> void:
-	_coil("z postoju", "idle", 0.0)
-	for k in 8:                            # kulejąc, sam opuszcza czaszkę o 14 pikseli: zapowiedź ma być widać z każdej fazy kroku
-		_coil("z marszu", "walk", 60.0, 1.0 + 0.05 * k)
-	_perk("z przodu", 1.0)
-	_perk("z tyłu", -1.0)
-	_heed(1.0)
-	_heed(-1.0)
-	for v: float in [36.0, 60.0, 70.0]:
-		_march(v)
-	_hark()
-	_lost()
-	_turn()
-	_wake()
+	var only := ""
+	for arg in OS.get_cmdline_user_args():
+		only = arg.trim_prefix("--only=") if arg.begins_with("--only=") else only
+	if only in ["", "coil"]:
+		_coil("z postoju", "idle", 0.0)
+		for k in 8:                            # kulejąc, sam opuszcza czaszkę o 14 pikseli: zapowiedź ma być widać z każdej fazy kroku
+			_coil("z marszu", "walk", 60.0, 1.0 + 0.05 * k)
+	if only in ["", "perk"]:
+		_perk("z przodu", 1.0)
+		_perk("z tyłu", -1.0)
+		_again()
+		_heed(1.0)
+		_heed(-1.0)
+	if only in ["", "march"]:
+		for v: float in [36.0, 60.0, 70.0]:
+			_march(v)
+	if only in ["", "hark"]:
+		_hark()
+		_lost()
+	if only in ["", "turn"]:
+		_turn(0.0, Mind.GO, 0.0)
+		for k in 4:
+			_turn(60.0, Mind.SEEK, 1.0 + 0.1 * k)
+			_turn(60.0, Mind.COIL, 1.0 + 0.1 * k)
+		_turn(0.0, Mind.COIL, 0.0)
+	if only in ["", "wake"]:
+		_wake()
 	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
@@ -228,7 +253,7 @@ func _march(v: float) -> void:
 	_ok(float(gap[171]) <= 0.15, "marsz %.0f px/s: niższa stopa na ziemi (w 95%% klatek najwyżej %.2f px nad nią, ≤ 0,15)" % [v, gap[171]])
 	_ok(longest <= 5, "marsz %.0f px/s: przy ruszaniu i stawaniu lot najwyżej %d klatek (≤ 5)" % [v, longest])
 	_ok(turn <= 25.0 and hop <= 1.8, "marsz %.0f px/s: stopa nie skacze (obrót %.0f° i %.2f px w pionie na klatkę; ≤ 25 i 1,8)" % [v, turn, hop])
-	_smooth("marsz %.0f px/s" % v)
+	_smooth("marsz %.0f px/s" % v, v)
 
 func _hark() -> void:
 	_make()
@@ -255,25 +280,50 @@ func _hark() -> void:
 func _lost() -> void:
 	_make()
 	_go(1.5, "walk", Mind.SEEK, 60.0)
+	_go(0.6, "idle", Mind.HARK)
 	_reset()
-	_go(0.5, "idle", Mind.REST)
 	var h := _bone("Head").y
-	var t := _go(1.1, "idle", Mind.REST)
+	var t := _go(1.3, "idle", Mind.REST)       # tyle stoi, zanim wróci do domu (enemy_blind.gd LOST)
 	var low := INF
 	var fast := 0.0                       # największy opad w 0,1 s: nie może wyglądać jak zapowiedź szarży
 	for i in t.size():
 		low = minf(low, (t[i][0] as Vector3).y)
 		if i >= 6:
 			fast = maxf(fast, ((t[i - 6][0] as Vector3).y - (t[i][0] as Vector3).y) * SCR)
-	_ok((h - low) * SCR >= 2.0 and (h - low) * SCR <= 6.0 and fast <= 2.0, "zgubił ślad: czaszka powoli opada o %.1f piksela (2–6, najszybciej %.1f w 0,1 s, ≤ 2)" % [(h - low) * SCR, fast])
+	_ok((h - low) * SCR >= 5.0 and (h - low) * SCR <= 11.0 and fast <= 2.5, "zgubił ślad: czaszka powoli opada o %.1f piksela (5–11, najszybciej %.1f w 0,1 s, ≤ 2,5)" % [(h - low) * SCR, fast])
 	_smooth("zgubił ślad")
 
-## Zwrot w miejscu do dźwięku za plecami: głowa zaczyna przed barkami.
-func _turn() -> void:
+## Zwrot w miejscu do dźwięku za plecami, z postoju albo z marszu, który najpierw hamuje jak w enemy_blind.gd (`_pace`, `before_slide`): głowa zaczyna
+## przed barkami, stopy dochodzą krokiem i stoją, gdy kończy się postój (0,30 s), a w zapowiedzi — zanim ruszy szarża. Potem marsz w drugą stronę.
+func _turn(vx: float, mind: int, secs: float) -> void:
 	_make()
+	var coils := mind == Mind.COIL
+	var what := "zwrot %s%s" % ["z postoju" if vx == 0.0 else "z marszu", " w zapowiedzi szarży" if coils else ""]
+	var stop := 0.0
+	if vx != 0.0:
+		_go(secs, "walk", Mind.GO if coils else mind, vx)
+		what += " (faza %.2f)" % fposmod(float(_e.get("_phase")) / TAU, 1.0)
 	_reset()
+	var v := vx
+	while v > 8.0:
+		v = maxf(0.0, v - (1800.0 * DT if coils else vx * DT / 0.10))
+		_go(DT, "walk", mind if coils else Mind.HARK, v, false, -1.0)
+		stop += DT
 	var y0 := [_yaw("Head"), _yaw("Spine2")]
-	var t := _go(0.5, "idle", Mind.COIL, 0.0, true, -1.0)
+	var hold := 0.3 - stop if coils else 0.3
+	var t := _go(hold, "idle", mind, 0.0, true, -1.0)
+	var body := absf(wrapf(rad_to_deg(_e.rotation.y) - 180.0, -180.0, 180.0))
+	_ok(body <= 12.0, "%s: przodem do źródła, zanim ruszy (brakuje %.0f°, ≤ 12)" % [what, body])
+	var lift := maxf(_lift("RightFoot"), _lift("LeftFoot"))
+	_ok(lift <= 0.6, "%s: obie stopy na ziemi, zanim ruszy (%.2f px, ≤ 0,6)" % [what, lift])
+	_smooth(what)
+	if not coils:
+		var astride := 0
+		for i in 60:
+			_go(DT, "walk", mind, -minf(60.0, 60.0 * (i + 1) * DT / 0.10), true, -1.0)
+			astride = astride + 1 if minf(_lift("RightFoot"), _lift("LeftFoot")) >= 0.15 else astride
+		_ok(astride <= 5, "%s: po zwrocie rusza bez lotu (%d klatek bez stopy na ziemi, ≤ 5)" % [what, astride])
+		_smooth("%s, potem marsz" % what)
 	var when := [INF, INF]
 	if "--verbose" in OS.get_cmdline_user_args():
 		for i in t.size():
@@ -282,8 +332,25 @@ func _turn() -> void:
 		for k in 2:
 			if not is_finite(when[k]) and absf(wrapf(float(t[i][3 + k]) - float(y0[k]), -180.0, 180.0)) >= 60.0:
 				when[k] = i * DT
-	_ok(when[1] - when[0] >= 0.045, "zwrot: głowa wyprzedza barki o %.2f s (≥ 0,05)" % (when[1] - when[0]))
-	_smooth("zwrot")
+	_ok(when[1] - when[0] >= (0.03 if coils else 0.049), "%s: głowa wyprzedza barki o %.2f s (≥ %s)" % [what, when[1] - when[0], "0,03" if coils else "0,05"])
+
+## Drugi cichy dźwięk, gdy głowa po pierwszym właśnie opada: podnosi się stamtąd, bez szarpnięcia w dół.
+func _again() -> void:
+	for wait: float in [0.46, 0.55, 0.65, 0.75]:
+		_make()
+		_go(2.0, "sleep", Mind.REST)
+		_e.set("heed", Vector3(90.0, 0.0, 1.0))
+		_go(0.1, "sleep", Mind.REST)
+		_e.set("heed", Vector3.ZERO)
+		_go(wait - 0.1, "sleep", Mind.REST)
+		_reset()
+		var was := _bone("Head").y
+		_e.set("heed", Vector3(90.0, 0.0, 1.0))
+		var low := INF
+		for s: Array in _go(0.2, "sleep", Mind.REST):
+			low = minf(low, (s[0] as Vector3).y)
+		_ok((was - low) * SCR <= 1.5, "drugi dźwięk po %.2f s: czaszka nie szarpie w dół (%.1f piksela, ≤ 1,5)" % [wait, (was - low) * SCR])
+		_smooth("drugi dźwięk po %.2f s" % wait)
 
 func _wake() -> void:
 	_make()
@@ -310,13 +377,17 @@ func _wake() -> void:
 	_ok(up >= 0.4 and up <= 0.8, "pobudka: biodra w górze po %.2f s (0,4–0,8)" % up)
 	_smooth("pobudka")
 	_go(2.0, "sleep", Mind.REST)
+	var lay := _bone("Hips").y
 	_reset()
 	_go(0.1, "idle", Mind.GO)
 	var before := _bone("Head")
 	var c := _go(0.3, "idle", Mind.COIL)
 	var top2 := -INF
+	var hip := INF
 	for s: Array in c:
 		top2 = maxf(top2, (s[0] as Vector3).y)
+		hip = minf(hip, float(s[5]))
+	_ok(hip >= lay - 0.4, "pobudka serią: biodra nie schodzą niżej niż we śnie (%.1f px, we śnie %.1f)" % [hip, lay])
 	var ahead := ((_at(c, 0.15)[0] as Vector3).x - before.x) * SCR
 	_ok(ahead >= 8.0 and top2 <= before.y + 2.0 / SCR, "pobudka serią: czaszka wyrywa w przód o %.0f pikseli w 0,15 s (≥ 8), bez wstawania (w górę najwyżej %.0f)" % [ahead, (top2 - before.y) * SCR])
 	_smooth("pobudka serią")

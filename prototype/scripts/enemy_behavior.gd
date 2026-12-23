@@ -115,6 +115,10 @@ func attack_action() -> String:
 func server_facing() -> bool:
 	return false
 
+## Zwrot modelu na każdym peerze (−1 / 1) zamiast liczonego z ruchu i `_sync`; 0 = zwykłe reguły. Ślepiec: bit zwrotu z bufora pozycji.
+func view_facing() -> float:
+	return 0.0
+
 ## Faza specjalna rodzaju w tiku aktywnego wroga (po percepcji, przed zwykłym łańcuchem decyzji — szarża i rzuty Wołka); true = przejęła ruch w tej klatce.
 func tick_phase(_delta: float, _target: Node2D) -> bool:
 	return false

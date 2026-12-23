@@ -47,10 +47,11 @@ func run(m: Node2D) -> void:
 		_finish()
 		return
 	Director.set_process(false)
-	if "--enemyonly=slepiec" in OS.get_cmdline_user_args():      # szybki przebieg (ok. 40 s): same testy Ślepca
-		await _slepiec_all()
-		_finish()
-		return
+	for arg in OS.get_cmdline_user_args():      # szybki przebieg: same testy Ślepca (ok. 40 s) albo jedna ich grupa, np. `--enemyonly=slepiec:mind`
+		if arg.begins_with("--enemyonly=slepiec"):
+			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
+			_finish()
+			return
 	_test_noise_validation()
 	_test_noise_same_frame()
 	_test_sound_budget()
@@ -6355,15 +6356,10 @@ func _test_slepiec_shaft() -> void:
 	e.velocity = Vector2.ZERO
 	await get_tree().physics_frame
 
-func _slepiec_all() -> void:
-	await _test_slepiec_mechanics()
-	await _test_slepiec_listen()
-	await _test_slepiec_step()
-	await _test_slepiec_shaft()
-	await _test_slepiec_crash()
-	await _test_slepiec_gap()
-	await _test_slepiec_hurt()
-	await _test_slepiec_mind()
+func _slepiec_all(only := "") -> void:
+	for part in ["mechanics", "listen", "step", "shaft", "crash", "gap", "hurt", "mind"]:
+		if only == "" or part in only.split("+"):
+			await call("_test_slepiec_" + part)
 
 ## Jedna szarża Ślepca z miejsca na dźwięk `src`: co się wydarzyło do jej końca i końca ogłuszenia (czas z sumy `delta`).
 func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
@@ -6462,14 +6458,18 @@ func _slepiec_bits(e: CharacterBody2D, at: Vector2) -> void:
 	c._beh.apply_pose_bits(2)
 	c._sp = 4                                                                 # paczka z uderzeniem już jest, obraz jeszcze biegnie
 	c._ai = c.Ai.WINDUP
-	check("Ślepiec/klient: obraz biegnie — „run”, bez ogłuszenia i bez zwrotu z serwera, choć paczka jest dalej",
-		String(c.view_info().get("anim", "")) == "run" and int(c.view_info()["sp"]) == 0 and not c._beh.server_facing() and c._beh.slams == 0)
-	c._beh.apply_pose_bits(1)
-	c._beh.apply_pose_bits(1)
-	check("Ślepiec/klient: obraz przy ścianie — ogłuszenie, zwrot z serwera i jedno uderzenie",
-		int(c.view_info()["sp"]) == 4 and not c.view_info().has("anim") and c._beh.server_facing() and c._beh.slams == 1, "uderzeń %d" % c._beh.slams)
+	c._net_face = 1.0                                                         # zwrot też z chwili obrazu: w bitach dalej patrzy w lewo
+	check("Ślepiec/klient: obraz biegnie — „run”, bez ogłuszenia i ze zwrotem z tej chwili, choć paczka jest dalej",
+		String(c.view_info().get("anim", "")) == "run" and int(c.view_info()["sp"]) == 0 and c._beh.view_facing() < 0.0 and c._beh.slams == 0)
+	c._beh.apply_pose_bits(1 | 1024)
+	c._beh.apply_pose_bits(1 | 1024)
+	c._net_face = -1.0
+	c._ai = c.Ai.ALERT
+	await get_tree().process_frame
+	check("Ślepiec/klient: obraz przy ścianie — ogłuszenie, zwrot z bitów (nie z nowszej paczki) i jedno uderzenie",
+		int(c.view_info()["sp"]) == 4 and not c.view_info().has("anim") and c._beh.view_facing() > 0.0 and c._view_facing > 0.0 and c._beh.slams == 1, "uderzeń %d, zwrot %+.0f" % [c._beh.slams, c._view_facing])
 	c._sp = 0                                                                 # w paczce już wstał
-	check("Ślepiec/klient: ogłuszenie trwa na obrazie do końca", int(c.view_info()["sp"]) == 4 and c._beh.server_facing())
+	check("Ślepiec/klient: ogłuszenie trwa na obrazie do końca", int(c.view_info()["sp"]) == 4)
 	c._beh.reset()
 	c._beh.slams = 0
 	c._beh.apply_pose_bits(1)
@@ -6903,42 +6903,114 @@ func _test_slepiec_mind() -> void:
 			await get_tree().physics_frame
 	check("Ślepiec/nasłuch: seria cichych dźwięków go nie zatrzymuje", x1 - e.global_position.x > 15.0, "%.0f px w 0,5 s" % (x1 - e.global_position.x))
 
-	# przeszukiwanie: dwa pełne okresy marszu i nasłuchu
+	# głośny dźwięk zza pleców w marszu: hamuje, od razu odwraca się do źródła i przez resztę zapowiedzi stoi przodem do niego
+	for side: float in [1.0, -1.0]:
+		e._beh.reset()
+		e._target = null
+		e.velocity = Vector2.ZERO
+		e.global_position = Vector2(x, y)
+		e._facing = side
+		e._lead_at(Vector2(x + side * 300.0, y))
+		for i in 40:
+			await get_tree().physics_frame
+		var moving: float = absf(e.velocity.x)
+		var loud: Vector2 = e.global_position - Vector2(side * 200.0, 0.0)
+		e._lead_at(loud)
+		e._beh.on_heard_noise(loud, 200.0, 3.0)
+		var late := 0                             # tików zapowiedzi tyłem do źródła
+		var all := 0
+		while e._beh.lunge_wind > 0.0 and all < 60:
+			await get_tree().physics_frame
+			all += 1
+			late += 1 if e._facing == side else 0
+		check("Ślepiec/zapowiedź z marszu, dźwięk zza pleców (%+.0f): odwraca się w ≤ 0,08 s i tak zostaje" % side, moving > 40.0 and all >= 10 and late <= 5 and e._facing == -side,
+			"%.0f px/s, tyłem %d z %d tików" % [moving, late, all])
+
+	# w szarży i w zapowiedzi cichy dźwięk niczego nie zmienia
+	for i in 6:
+		await get_tree().physics_frame
+	n = e._beh.hear_n
+	var way: float = e._beh.hear_way
+	var speed0: float = absf(e.velocity.x)
+	e._beh._hark_cd = 0.0
+	e._beh.on_heard_noise(e.global_position - Vector2(way * 100.0, 0.0), 100.0, 0.6)
+	await get_tree().physics_frame
+	check("Ślepiec/szarża: cichy dźwięk za plecami jej nie hamuje ani nie obraca mu głowy", e._beh.lunge_t > 0.0 and absf(e.velocity.x) >= speed0 - 0.5 and speed0 > 100.0
+		and e._beh.hear_n == n and e._beh.hear_way == way and e._beh.hark_t == 0.0, "%.0f → %.0f px/s" % [speed0, absf(e.velocity.x)])
+	e._beh.reset()
+	e.velocity = Vector2.ZERO
+	e._beh.maybe_lunge(e.global_position + Vector2(150.0, 0.0), 150.0, 3.0)
+	way = 1.0
+	e._beh.hear_way = way
+	e._beh.on_heard_noise(e.global_position - Vector2(100.0, 0.0), 100.0, 0.6)
+	check("Ślepiec/zapowiedź: cichy dźwięk z drugiej strony nie odwraca mu głowy od celu szarży", e._beh.lunge_wind > 0.0 and e._beh.hear_way == way)
+	e._beh.reset()
+
+	# przeszukiwanie: całe `search` s, w lewo i w prawo od śladu
 	e.global_position = Vector2(x, y)
+	e.velocity = Vector2.ZERO
+	e._facing = 1.0
+	e._sweep_dir = 1.0
+	e._home = Vector2(x - 60.0, y)
+	e._patrolled = true
 	e._lead_at(Vector2(x + 4.0, y))
 	t = 0.0
 	while t < 1.0 and e.ai_name() != "search":
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
-	var period: float = e._beh.SEEK.x + e._beh.SEEK.y
 	var went := 0.0
-	var still := 0.0
 	var harks := 0.0
+	var stops := 0
+	var astray := 0                            # tików ruchu tyłem do kierunku marszu
+	var was := -1
 	var last: float = e.global_position.x
 	t = 0.0
-	while t < period * 2.0 - 0.001:
+	while e._has_lead and t < 8.0:
 		await get_tree().physics_frame
 		var dt := get_physics_process_delta_time()
 		t += dt
-		var step: float = absf(e.global_position.x - last)
+		var step: float = e.global_position.x - last
 		last = e.global_position.x
-		went += step
-		still += dt if step < 0.02 else 0.0
+		went += absf(step)
+		astray += 1 if absf(step) > 0.05 and signf(step) != e._facing else 0
 		harks += dt if mind.call() == Mind.HARK else 0.0
+		stops += 1 if mind.call() == Mind.HARK and was != Mind.HARK else 0
+		was = mind.call()
 	var want: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * 0.6
-	check("Ślepiec/szukanie: idzie i staje na przemian, a średnio przechodzi tyle co przedtem (±5%)", absf(went / t / want - 1.0) <= 0.05, "%.1f px/s, przedtem %.1f" % [went / t, want])
-	check("Ślepiec/szukanie: w nasłuchu stoi ok. 0,7 s na okres i widok o tym wie", still >= 1.0 and harks >= 1.3 and harks <= 1.5, "stoi %.2f s, nasłuch %.2f s" % [still, harks])
+	check("Ślepiec/szukanie: przez całe %.0f s przechodzi tyle co bez postojów (±5%%)" % float(e._def["search"]), t > 5.8 and absf(went / t / want - 1.0) <= 0.05, "%.1f px/s, przedtem %.1f (%.2f s)" % [went / t, want, t])
+	check("Ślepiec/szukanie: przed zawróceniem staje i nasłuchuje, widok o tym wie", stops >= 2 and harks >= 1.0 and harks <= 2.0, "%d postoje, razem %.2f s" % [stops, harks])
+	# zgubił ślad: stoi, zanim wróci do domu za plecami
+	t = 0.0
+	last = e.global_position.x
+	var stand := 0.0
+	while t < 3.0:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		var step: float = e.global_position.x - last
+		last = e.global_position.x
+		astray += 1 if absf(step) > 0.05 and signf(step) != e._facing else 0
+		if stand == 0.0 and t > 0.3 and absf(step) > 0.2:
+			stand = t
+	check("Ślepiec/zgubił ślad: stoi ok. 1,3 s, dopiero potem rusza do domu", stand >= 1.2 and stand <= 1.9 and mind.call() == Mind.REST, "%.2f s" % stand)
+	check("Ślepiec/marsz: ani razu nie idzie tyłem (zawraca w miejscu)", astray == 0, "%d tików" % astray)
+	e._lead_at(Vector2(x, y))
+	e._beh.lost_t = 1.0
+	await get_tree().physics_frame
+	check("Ślepiec/zgubił ślad: nowy dźwięk przerywa postój", e._beh.lost_t == 0.0)
+	e._beh.reset()
 
 	# klient: te same bity
 	var c := _spawn("slepiec", Vector2(x - 300.0, y))
 	c.set_physics_process(false)
-	c._beh.apply_pose_bits((Mind.COIL << 2) | (3 << 5) | (0 << 7) | (2 << 8))
+	c._beh.apply_pose_bits((Mind.COIL << 2) | (3 << 5) | (0 << 7) | (2 << 8) | 1024)
 	info = c.view_info()
 	check("Ślepiec/klient: zapowiedź, licznik, strona i piętro dźwięku z bitów pozy", int(info["mind"]) == Mind.COIL and bool(info["alert"]) and int(info["hear"]) == 3 and float(info["way"]) < 0.0 and int(info["up"]) == 1, str(info))
+	e.active = true                            # wrócił do domu i zasnął
 	e._beh.lunge_cd = 0.0
 	e._lead_at(Vector2(x + 160.0, y))
 	e._beh.maybe_lunge(Vector2(x + 160.0, y), 160.0, 3.0)
-	check("Ślepiec/nasłuch: głośny dźwięk → zapowiedź w widoku", mind.call() == Mind.COIL and bool(e.view_info()["alert"]))
+	check("Ślepiec/nasłuch: głośny dźwięk → zapowiedź w widoku", mind.call() == Mind.COIL and bool(e.view_info()["alert"]), "stan %d, żywy %s, obudzony %s, cel %s, wind %.2f, cd %.2f" % [mind.call(), e.alive, e.active, e._target, e._beh.lunge_wind, e._beh.lunge_cd])
 	for k in [e, c, strip]:
 		k.queue_free()
 	await get_tree().physics_frame

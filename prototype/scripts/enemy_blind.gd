@@ -22,7 +22,14 @@ const PAIR_ROOM := 3.8        ## px: drugi Ślepiec przy tym samym graczu staje 
 const PAIR_LOOK := 0.2       ## s między sprawdzeniami, czy ktoś już tam stoi
 const HARK := 0.25           ## s: po cichym dźwięku staje i podnosi głowę, zanim ruszy
 const HARK_GAP := 1.5        ## s: następny taki przystanek najwcześniej po tylu
-const SEEK := Vector2(1.6, 0.7)  ## s marszu i nasłuchu w miejscu na przemian, gdy przeszukuje; marsz jest o tyle szybszy, że obejdzie tyle samo
+const LISTEN := 0.6          ## s nasłuchu w miejscu przed każdym zawróceniem w przeszukiwaniu, a na prostej co SEEK_LEG s marszu…
+const SEEK_LEG := 2.8
+const SEEK_V := 1.25         ## …marsz jest o tyle szybszy, że w całym przeszukiwaniu obejdzie tyle samo co bez postojów
+const TURN_T := 0.30         ## s zwrotu w miejscu (enemy3d.gd SPEC `turn_time`); w marszu nigdy nie idzie tyłem ani bokiem
+const PACE_T := 0.10         ## s rozpędu i hamowania w marszu
+const SLOW := 8.0            ## px/s: odwraca się, dopiero gdy prawie stoi
+const COIL_BRAKE := 1000.0   ## px/s²: zapowiedź szarży zaczęta w marszu hamuje o tyle mocniej, żeby zdążył się odwrócić do źródła
+const LOST := 1.3            ## s: skończył szukać na niczym — stoi z opadającą głową, zanim wróci do domu
 const Mind := preload("res://scripts/blind_motion.gd").Mind
 const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
@@ -39,9 +46,13 @@ var hear_n := 0              ## licznik usłyszanych dźwięków (0–3, dla obr
 var hear_way := 1.0
 var hear_up := 0
 var _hark_cd := 0.0
-var _seek_t := 0.0
-var _seek_k := 0.0           ## 0–1: rozpęd marszu w przeszukiwaniu
-var _pausing := false
+var lost_t := 0.0            ## s postoju po zgubieniu śladu
+var _sought := false         ## w poprzednim tiku przeszukiwał
+var _stop_t := 0.0           ## s postoju w marszu: nasłuch i zwrot
+var _walk_t := 0.0           ## s marszu bez przystanku
+var _go := 0.0               ## 0–1: rozpęd marszu
+var _paced := false          ## zwrotem rządzi `_pace`, nie przesunięcie ciała (odrzut od kuli nie obraca go tyłem)
+var _pausing := false        ## stoi i nasłuchuje w przeszukiwaniu
 var crash_t := 0.0           ## s ogłuszenia po uderzeniu w ścianę (`_sp` 4)
 var lunge_from := 0.0        ## x początku szarży
 var _room := 0.0             ## px ustąpione drugiemu Ślepcowi (0 albo PAIR_ROOM)
@@ -69,7 +80,12 @@ func reset() -> void:
 	_seen = -1
 	hark_t = 0.0
 	_hark_cd = 0.0
-	_seek_t = 0.0
+	lost_t = 0.0
+	_sought = false
+	_stop_t = 0.0
+	_walk_t = 0.0
+	_go = 0.0
+	_paced = false
 	_pausing = false
 	_first = -1
 
@@ -77,8 +93,15 @@ func tick_prelude(delta: float) -> void:
 	tick_lunge(delta)
 	_hark_cd = maxf(0.0, _hark_cd - delta)
 	hark_t = maxf(0.0, hark_t - delta)
-	if e._target != null or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0:
+	lost_t = maxf(0.0, lost_t - delta)
+	if _busy():
 		hark_t = 0.0
+	if e._has_lead or _busy():
+		lost_t = 0.0
+
+## Walczy, szarżuje albo leży ogłuszony: cichy dźwięk ani go nie zatrzyma, ani nie odwróci mu głowy.
+func _busy() -> bool:
+	return e._target != null or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0
 
 func on_wake() -> void:
 	if e._has_lead:
@@ -86,6 +109,8 @@ func on_wake() -> void:
 
 ## Usłyszał: obraz podnosi głowę w stronę dźwięku, a on na chwilę staje.
 func _note(lead: Vector2) -> void:
+	if _busy():
+		return
 	hear_n = (hear_n + 1) % 4
 	var d: Vector2 = lead - e.global_position
 	if absf(d.x) > 1.0:
@@ -95,21 +120,60 @@ func _note(lead: Vector2) -> void:
 		_hark_cd = HARK_GAP
 		hark_t = HARK
 
-## Przeszukuje kawałek po kawałku: idzie, staje i słucha. Średnia prędkość ta sama co przy ciągłym chodzeniu.
-func _seek(delta: float) -> void:
+## Marsz bez celu (do dźwięku, w przeszukiwaniu, do domu): idzie tylko tam, gdzie patrzy. By zawrócić, hamuje, odwraca się w miejscu i dopiero rusza;
+## w przeszukiwaniu najpierw jeszcze nasłuchuje. Do rundy 1 krytyka zawracał w jednej klatce i przez 0,3 s szedł tyłem, a stopy jechały po ziemi.
+func _pace(delta: float) -> void:
+	var seeks: bool = e._has_lead and e._search_t > 0.0 and e._target == null
+	if _sought and not e._has_lead and not _busy():
+		lost_t = LOST
+	_sought = seeks
 	_pausing = false
-	if not (e._has_lead and e._target == null and e._search_t > 0.0 and not e._blocked) or hark_t > 0.0 or lunge_wind > 0.0 or lunge_t > 0.0:
-		_seek_t = 0.0
-		_seek_k = 0.0
+	_paced = false
+	if _busy() or e._panic > 0.0 or e._alert > 0.0 or e._claw_wall != null or not e.is_on_floor() or e.velocity.y < 0.0:
+		_stop_t = 0.0
+		_walk_t = 0.0
+		_go = 1.0
 		return
-	_seek_t += delta
-	_pausing = fmod(_seek_t, SEEK.x + SEEK.y) < SEEK.y              # zaczyna od nasłuchu: doszedł i staje
-	_seek_k = move_toward(_seek_k, 0.0 if _pausing else 1.0, delta / 0.12)
-	e.velocity.x *= _seek_k * (SEEK.x + SEEK.y) / SEEK.x
+	_paced = true
+	if hark_t > 0.0 or lost_t > 0.0:
+		_stop_t = 0.0
+		_walk_t = 0.0
+		_go = 0.0
+		if hark_t > 0.0 and absf(e.velocity.x) < SLOW and hear_way != e._facing:
+			e._facing = hear_way
+			hark_t = maxf(hark_t, TURN_T)
+		return
+	var way := signf(e.velocity.x)
+	if way == 0.0:
+		_walk_t = 0.0
+		_go = 0.0
+		return
+	if _stop_t <= 0.0:
+		if way != e._facing:
+			_stop_t = maxf(TURN_T + _go * PACE_T, LISTEN if seeks and _walk_t > 1.0 else 0.0)
+			if e.is_on_wall():
+				_go = 0.0                              # już stoi; rozpęd w mur obracałby kierunek szukania co tik (`_sweep`)
+		elif seeks and _walk_t >= SEEK_LEG:
+			_stop_t = LISTEN
+	if _stop_t > 0.0:
+		_stop_t -= delta
+		_walk_t = 0.0
+		_pausing = seeks
+		_go = move_toward(_go, 0.0, delta / PACE_T)
+		if _stop_t <= TURN_T and _go <= 0.0:
+			e._facing = way
+	else:
+		_walk_t += delta
+		_go = move_toward(_go, 1.0, delta / PACE_T)
+	e.velocity.x = e._facing * absf(e.velocity.x) * _go * (SEEK_V if seeks else 1.0)
 
-## W zapowiedzi szarży stoi i patrzy na źródło; po cichym dźwięku staje na HARK s.
+## Zwrot z marszu daje `_pace`; w pogoni i szarży, jak u innych, przesunięcie ciała.
+func heading(dx: float) -> float:
+	return 0.0 if _paced else super.heading(dx)
+
+## W zapowiedzi szarży stoi i patrzy na źródło; po cichym dźwięku staje na HARK s, po zgubieniu śladu na LOST s.
 func holds_still() -> bool:
-	return lunge_wind > 0.0 or hark_t > 0.0
+	return lunge_wind > 0.0 or e._target == null and (hark_t > 0.0 or lost_t > 0.0)
 
 func derive_mid() -> int:
 	if lunge_wind > 0.0:
@@ -195,9 +259,10 @@ func _crash_dur() -> float:
 	return float((e._def.get("lunge", {}) as Dictionary).get("crash", 0.0))
 
 ## Stan dla klientów: bit 0 — ogłuszony po uderzeniu, bit 1 — pędzi (poza szarży), bity 2–4 — `Mind`, 5–6 — licznik usłyszanych dźwięków, 7 — źródło
-## po prawej, 8–9 — piętro źródła + 1.
+## po prawej, 8–9 — piętro źródła + 1, 10 — patrzy w prawo.
 func net_bits() -> int:
-	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0) | (mind() << 2) | (hear_n << 5) | ((1 if hear_way > 0.0 else 0) << 7) | ((hear_up + 1) << 8)
+	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0) | (mind() << 2) | (hear_n << 5) | ((1 if hear_way > 0.0 else 0) << 7) | ((hear_up + 1) << 8) \
+			| ((1 if e._facing > 0.0 else 0) << 10)
 
 func mind() -> int:
 	if not e.alive or not e.active or e._sp != 0:
@@ -243,18 +308,14 @@ func lunge_side() -> float:
 	return lunge_dir if NoiseMgr.is_server() else (e._net_face if e._net_face != 0.0 else e._view_facing)
 
 ## Ogłuszony nie odwraca się, choć odbicie niesie go w tył; w ostatniej chwili zamachu (AIM_LOCK) też już nie: cios idzie tylko przed siebie (`front_only`).
+## W zapowiedzi szarży zwrot daje `before_slide`: hamowanie z marszu obracało go z powrotem tyłem do źródła na całe 0,3 s.
 func holds_facing() -> bool:
-	return e._sp == 4 or e.winding and e._windup <= AIM_LOCK
+	return e._sp == 4 or lunge_wind > 0.0 or e.winding and e._windup <= AIM_LOCK
 
-## W walce i po uderzeniu zwrot modelu daje serwer: odstęp (STOP) i krok w tył nie mogą go obracać plecami do gracza. Klient pyta o chwilę, którą
-## pokazuje obraz (`_view_bits`): stan z paczki jest ok. 0,1 s wcześniej i obracał go, gdy na obrazie jeszcze biegł.
-func server_facing() -> bool:
-	var bits := _view_bits()
-	if bits & 1 != 0:
-		return true
-	if bits & 2 != 0:
-		return false
-	return e._ai == e.Ai.CHASE or e._ai == e.Ai.WINDUP
+## Zwrot modelu daje zawsze serwer: odstęp (STOP), krok w tył i odbicie od ściany nie mogą go obracać. Klient bierze go z chwili, którą pokazuje obraz
+## (`_view_bits`): zwrot z paczki jest ok. 0,1 s wcześniej i obracał go, gdy na obrazie jeszcze szedł albo biegł w drugą stronę.
+func view_facing() -> float:
+	return 1.0 if _view_bits() & 1024 != 0 else -1.0
 
 ## Patrzy na tego, kogo bije: drugi gracz, bliższy w trakcie zamachu, odwracał go od celu i cios (`front_only`) nie trafiał żadnego.
 func look_at_point() -> Vector2:
@@ -278,7 +339,11 @@ func _mate_ahead(t: Node2D, side: float, gap: float) -> bool:
 
 ## Odstęp od gracza na tym samym poziomie: nie wchodzi w niego z rozpędu, a gdy już jest za blisko, robi krok w tył (o ile ma gdzie stanąć).
 func before_slide(delta: float) -> void:
-	_seek(delta)
+	_pace(delta)
+	if lunge_wind > 0.0:
+		e.velocity.x = move_toward(e.velocity.x, 0.0, COIL_BRAKE * delta)
+		if absf(e.velocity.x) < SLOW:
+			_aim()
 	var t: Variant = e._windup_target if e.winding else e._target      # Variant: gracz mógł właśnie wyjść z sesji
 	if not is_instance_valid(t) or not e.is_on_floor():
 		return
@@ -352,9 +417,14 @@ func maybe_lunge(lead: Vector2, dist: float, amount: float) -> void:
 	lunge_wind = float(cfg.get("wind", 0.3)) * Difficulty.m("enemy_windup")
 	lunge_cd = float(cfg.get("cd", 6.0)) * Difficulty.m("enemy_cd")
 	lunge_pos = lead
-	if absf(lead.x - e.global_position.x) > 4.0:
-		e._facing = signf(lead.x - e.global_position.x)
+	if absf(e.velocity.x) < SLOW:
+		_aim()
 	e._set_ai_state(e.Ai.ALERT)                       # od razu, żeby `_sync` i głos zapowiedzi poszły w tym tiku
+
+## Przodem do miejsca, w które zaraz zaszarżuje.
+func _aim() -> void:
+	if absf(lunge_pos.x - e.global_position.x) > 4.0:
+		e._facing = signf(lunge_pos.x - e.global_position.x)
 
 func tick_lunge(delta: float) -> void:
 	lunge_cd = maxf(0.0, lunge_cd - delta)
@@ -365,6 +435,7 @@ func tick_lunge(delta: float) -> void:
 			lunge_t = float((e._def.get("lunge", {}) as Dictionary).get("time", 0.7))
 			lunge_dir = signf(lunge_pos.x - e.global_position.x) if absf(lunge_pos.x - e.global_position.x) > 1.0 else e._facing
 			lunge_from = e.global_position.x
+			e._facing = lunge_dir
 	elif lunge_t > 0.0:
 		lunge_t -= delta
 		if _someone_near():

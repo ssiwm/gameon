@@ -15,6 +15,7 @@ const COIL := Vector3(0.36, 24.0, -0.12)
 const COIL_ARM_T := 0.15                        ## s: ręce idą w tył wolniej niż głowa w dół
 const COIL_HAND := Vector3(-0.42, 0.78, 0.50)   ## m od osi: dłonie z tyłu, przy biodrach
 const COIL_CHIN := 26.0                         ## °: twarz dalej w stronę dźwięku
+const COIL_TURN := 0.20                         ## s zwrotu do źródła (zwykły trwa 0,30, SPEC `turn_time`)
 ## Usłyszał cicho: czaszka w górę i przechył do źródła. s wejścia, trzymania i powrotu; m w górę, ° wyprostu.
 const PERK_T := Vector3(0.10, 0.32, 0.40)
 const PERK := Vector2(0.09, 17.0)
@@ -32,14 +33,13 @@ const GROPE_T := Vector2(0.28, 0.20)
 const GROPE := Vector3(0.50, 1.02, 0.26)
 const GROPE_SWAY := Vector3(0.05, 0.07, 0.17)
 const GROPE_HZ := 0.8
-## Zgubił ślad: s całego gestu, ° rozglądania, ° opadu głowy, m opuszczonych barków i dłoni.
+## Zgubił ślad (enemy_blind.gd `LOST`: stoi wtedy 1,3 s): s całego gestu, ° rozglądania, ° opadu głowy.
 const LOST_T := 1.6
 const LOST_YAW := 30.0
 const LOST_NOD := 24.0
-## Pobudka: czaszka od razu w górę, a ciało wstaje z kucek dopiero w ruchu, s. W zapowiedzi szarży nie wstaje wcale: z kucek prosto w przysiad.
+## Pobudka: czaszka od razu w górę, a ciało wstaje z kucek przez tyle s. W zapowiedzi szarży nie wstaje wcale: z kucek prosto w przysiad.
 const RISE_T := 0.75
 const RISE := Vector2(0.30, 16.0)
-const RISE_COIL := 0.12
 const BURST := Vector2(0.26, 7.0)              ## zapowiedź prosto ze snu: czaszka jest już nisko, więc zamiast opaść wyrywa w przód (m bioder, ° pochylenia)
 const HEAR_YAW := 72.0
 const HEAR_PITCH := 34.0
@@ -61,7 +61,6 @@ var _low := 0.0
 var _slept := false
 var _hear := -1
 var _yaw := 0.0                   ## ° bieżący obrót głowy w nasłuchu
-var _ear := 0.0                   ## 0–1: jak mocno twarz idzie do źródła
 
 func _init(model) -> void:
 	m = model
@@ -73,7 +72,7 @@ func info(d: Dictionary) -> void:
 	up = int(d.get("up", 0))
 	var n := int(d.get("hear", 0))
 	if _hear >= 0 and n != _hear and _perk_t > PERK_GAP and mind != Mind.COIL and mind != Mind.FIGHT:
-		_perk_t = 0.0
+		_perk_t = _perk_in()
 	_hear = n
 	if was != mind:
 		if mind == Mind.HARK:
@@ -89,7 +88,7 @@ func step(delta: float, anim: String, dead: bool) -> void:
 	_lost_t += delta
 	var heeds: bool = anim == "sleep" and m.heed.z > 0.5 and not dead
 	if heeds:
-		_perk_t = minf(_perk_t, PERK_T.x + PERK_T.y) if _heeds else 0.0
+		_perk_t = minf(_perk_t, PERK_T.x + PERK_T.y) if _heeds else _perk_in()
 	_heeds = heeds
 	var harks := mind == Mind.HARK
 	_hark = move_toward(_hark, on if harks else 0.0, delta / (HARK_T.x if harks else HARK_T.y))
@@ -121,10 +120,15 @@ func perk() -> float:
 	var t := _perk_t
 	return smoothstep(0.0, PERK_T.x, t) * (1.0 - smoothstep(PERK_T.x + PERK_T.y, PERK_T.x + PERK_T.y + PERK_T.z, t)) * (1.0 - coil)
 
+## Chwila wejścia, w której głowa jest już tak wysoko jak teraz: następny dźwięk w trakcie powrotu podnosi ją stamtąd, a nie od zera.
+func _perk_in() -> float:
+	var k := smoothstep(0.0, PERK_T.x, _perk_t) * (1.0 - smoothstep(PERK_T.x + PERK_T.y, PERK_T.x + PERK_T.y + PERK_T.z, _perk_t))
+	return PERK_T.x * (0.5 - sin(asin(1.0 - 2.0 * k) / 3.0))
+
 ## 0–1: opuszczona głowa po zgubieniu śladu.
 func _droop() -> float:
 	var u := _lost_t / LOST_T
-	return smoothstep(0.35, 0.75, u) * (1.0 - smoothstep(0.85, 1.6, u))
+	return smoothstep(0.2, 0.7, u) * (1.0 - smoothstep(0.85, 1.6, u))
 
 ## Tułów i dłonie w parametrach pozy, przed IK. `calm` — waga postoju i marszu (0 w ciosie, locie i ogłuszeniu), `asleep` — waga snu.
 func body(p: Dictionary, calm: float, asleep := 0.0) -> void:
@@ -148,20 +152,21 @@ func body(p: Dictionary, calm: float, asleep := 0.0) -> void:
 	var d := _droop() * calm
 	if d > 0.0:
 		p["nod"] = float(p["nod"]) + LOST_NOD * d
-		p["lean"] = float(p["lean"]) + 5.0 * d
-		p["drop"] = float(p["drop"]) + 0.03 * d
+		p["lean"] = float(p["lean"]) + 11.0 * d
+		p["drop"] = float(p["drop"]) + 0.10 * d
 	var w := smoothstep(0.0, 1.0, _low) * calm * (1.0 - coil)
 	if w > 0.0:
 		p["drop"] = float(p["drop"]) + RISE.x * w
 		p["lean"] = float(p["lean"]) + RISE.y * w
-	var c2 := smoothstep(0.0, 1.0, coil)
+	var still := clampf(calm + asleep, 0.0, 1.0)         # przerwana zapowiedź (cios, ogłuszenie, upadek) i start szarży gaszą ją razem ze swoją pozą
+	var c2 := smoothstep(0.0, 1.0, coil) * still
 	if c2 > 0.0:
 		var l := smoothstep(0.0, 1.0, _low)
-		p["drop"] = float(p["drop"]) + (COIL.x + RISE_COIL * l) * c2
+		p["drop"] = float(p["drop"]) + COIL.x * (1.0 - asleep) * c2      # śpiący już siedzi: z przysiadem ponad to biodra sunęły po podłodze
 		p["lean"] = float(p["lean"]) + (COIL.y + BURST.y * l) * c2
 		p["shift"] = float(p["shift"]) + (COIL.z + BURST.x * l) * c2
 		p["nod"] = float(p["nod"]) - COIL_CHIN * c2
-	var a := smoothstep(0.0, 1.0, _arms)
+	var a := smoothstep(0.0, 1.0, _arms) * still
 	if a > 0.0:
 		for side: String in ["R", "L"]:
 			var sg := 1.0 if side == "R" else -1.0
