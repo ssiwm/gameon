@@ -18,6 +18,12 @@ func reset() -> void:
 	shield_t = 0.0
 	screams = 0
 	calm_t = 0.0
+	on_ready()
+
+## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
+func on_ready() -> void:
+	e.active = true
+	e._set_ai_state(e.Ai.LISTEN)
 
 ## W polu ochronnym boty nie marnują amunicji; przed pierwszym krzykiem nie ma go na liście zagrożeń.
 func threat_ok() -> bool:
@@ -55,6 +61,9 @@ func view_extra(d: Dictionary) -> void:
 	d["shield"] = e._ai == e.Ai.SCREAM
 
 func anim(a: String, _moving: bool) -> String:
+	# Klient startuje z active=false do pierwszego pakietu. Podsłuchacz zawsze czuwa.
+	if a == "sleep":
+		return "idle"
 	return "windup" if e._ai == e.Ai.SCREAM else a        # krzyk w polu ochronnym trzyma pozę zapowiedzi (otwarte usta)
 
 func server_facing() -> bool:
@@ -85,7 +94,9 @@ func tick_special(delta: float) -> bool:
 		if e._target != null or (e._has_lead and e._lose_t < 0.3):
 			begin_scream()
 	e._apply_gravity(delta)
-	e.move_and_slide()
+	e._slide()
+	# Paczka idzie stąd, przed `_set_ai_state` z `_phys_tick`: bez tej linii klient przez 50 ms dostawał `winding` ze stanem „nasłuchuje”.
+	e._set_ai_state(e._derive_ai_state())
 	e._send_state(delta)
 	return true
 
