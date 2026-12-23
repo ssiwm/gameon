@@ -364,7 +364,7 @@ func _field() -> void:
 	for i in roundi(whole * 60.0) - 2:
 		foe._ring = maxf(0.0, foe._ring - 1.0 / 60.0)
 		foe.left = whole - i / 60.0
-		if i == 30:
+		if i == 30 or i in [70, 76, 82]:                         # pojedyncza kula; potem ogień ciągły co 0,1 s
 			foe.seq += 1
 		if i == 56:                                              # druga strona, nisko, z „Ogranicz efekty”
 			settings.reduce_fx = true
@@ -381,6 +381,7 @@ func _field() -> void:
 	check(dirs[0].x > 0.5 and dirs[1].x < -0.5 and dirs[0].y > dirs[1].y + 0.3, "krąg od strony i na wysokości kuli")
 	check(ring[56] > 0.9 and float(mat.get_shader_parameter("hit_amp")) == 0.5, "„Ogranicz efekty”: krąg słabszy, ale z miejsca kuli (%.2f)" % ring[56])
 	check(ring[29] == 0.0 and ring[30] > 0.9 and ring[40] > 0.1 and ring[40] < ring[30] and ring[55] == 0.0, "krąg po trafieniu w pole zapala się i gaśnie")
+	check(ring[75] < ring[70] and ring[76] < ring[75] and ring.slice(70, 82).min() < 0.45, "ogień ciągły: krąg się rozchodzi, zamiast stać w miejscu (%.2f)" % ring.slice(70, 82).min())
 	check(fade[40] > 0.95 and fade[fade.size() - 1] < 0.65, "pole rzednie przed końcem ochrony (%.2f → %.2f)" % [fade[40], fade[fade.size() - 1]])
 	foe.zone = Model.HIT_HEAVY
 	foe.seq += 1
@@ -398,7 +399,7 @@ func _field() -> void:
 		await process_frame
 		view._sync_enemy_rings()
 	check(not view._shieldfx.has(id), "po 0,22 s pola nie ma")
-	# dołączający na 0,3 s przed końcem: pole stoi od razu i już rzednie
+	# dołączający na 0,1 s przed końcem: pole stoi od razu i już rzednie
 	foe.up = true
 	foe.left = 0.1
 	await process_frame

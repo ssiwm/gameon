@@ -9496,8 +9496,9 @@ func _shield_hit(sh: Array, info: Dictionary, dt: float, h: float) -> void:
 		var at: Vector2 = info.get("hit_at", Vector2.ZERO)
 		var up := clampf((-at.y * PX - h * 0.5) / (h * SHIELD_R), -0.8, 0.8)
 		var side := float(info.get("hit_from", 0))
-		m.set_shader_parameter("hit_dir", Vector3(side * sqrt(1.0 - up * up), up, 0.45).normalized())
-		sh[4] = SHIELD_HIT
+		if float(sh[4]) < SHIELD_HIT * 0.5:                    # ogień ciągły (co 0,1 s): krąg najpierw się rozchodzi, zamiast stać jako plama
+			m.set_shader_parameter("hit_dir", Vector3(side * sqrt(1.0 - up * up), up, 0.45).normalized())
+			sh[4] = SHIELD_HIT
 	sh[3] = seq
 	m.set_shader_parameter("hit", float(sh[4]) / SHIELD_HIT)
 	m.set_shader_parameter("hit_amp", 0.5 if Settings.reduce_fx else 1.0)

@@ -4,6 +4,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## Dane w `enemy_defs.gd`: `scream`, `shield`.
 
 const SCREAM_NOISE := 14.0       ## krzyk to hałas (podnosi Uwagę, budzi okolicę)
+const FIELD_NEW := 0.5           ## s: o tyle dłuższa reszta pola z paczki to już nowy krzyk (klient)
 const ALARM_R := 420.0           ## wrogowie w tym promieniu dostają ślad do krzyku
 
 var scream_cd := 0.0             ## przerwa między krzykami
@@ -30,6 +31,7 @@ func fx(event: String) -> void:
 		return
 	resets += 1
 	shield_t = 0.0
+	e._ring = 0.0                                  # fala alarmu gaśnie razem z polem
 	e._heed_t = 0.0
 	e.winding = false
 	e._view_windup_remaining = 0.0
@@ -108,7 +110,8 @@ func net_bits() -> int:
 
 func apply_net_bits(bits: int) -> void:
 	var left := bits / 100.0
-	if left <= 0.0 or shield_t <= 0.0 or absf(left - shield_t) > 0.08:      # drobne różnice to opóźnienie paczki: rzednące pole by migało
+	# w górę tylko nowy krzyk (pole trwa 1,4 s): spóźniona paczka rozjaśniałaby rzednące pole; w dół od 0,08 s, mniej to zwykłe drganie łącza
+	if left <= 0.0 or shield_t <= 0.0 or left - shield_t > FIELD_NEW or shield_t - left > 0.08:
 		shield_t = left
 
 ## Klient odlicza resztę pola sam: paczka przychodzi co 50 ms, a zgubiona nie zatrzymuje ani nie cofa rzednięcia.
