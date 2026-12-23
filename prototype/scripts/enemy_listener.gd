@@ -10,6 +10,7 @@ var scream_cd := 0.0             ## przerwa między krzykami
 var alerted := false             ## już krzyknął (od tej pory boty widzą go jako zagrożenie)
 var shield_t := 0.0              ## s pola ochronnego, które chroni go w trakcie krzyku (obrażenia × (1 − `shield.reduce`))
 var screams := 0                 ## krzyki od ostatniego spokoju — kolejne mają mniejszy zasięg, a po `scream.max` milknie
+var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
 var calm_t := 0.0                ## s od ostatniego krzyku (po `scream.calm` bez celu licznik krzyków się zeruje)
 
 func reset() -> void:
@@ -66,8 +67,16 @@ func anim(a: String, _moving: bool) -> String:
 		return "idle"
 	return "windup" if e._ai == e.Ai.SCREAM else a        # krzyk w polu ochronnym trzyma pozę zapowiedzi (otwarte usta)
 
+## W krzyku obraz trzyma kierunek, w którym zaczął: ślad gaśnie razem z krzykiem i serwer od razu zwraca się do najbliższego gracza, a obrót
+## o 180° w połowie krzyku wyglądał jak pomyłka. Sam widok — zwrot na serwerze i ciosy w plecy bez zmian.
 func server_facing() -> bool:
+	return e._ai != e.Ai.SCREAM
+
+func heeds_awake() -> bool:
 	return true
+
+func on_heard_noise(_pos: Vector2, _dist: float, _amount: float) -> void:
+	_caught = true
 
 func shield_up() -> bool:
 	return e._ai == e.Ai.SCREAM
@@ -89,7 +98,12 @@ func tick_special(delta: float) -> bool:
 			e.winding = false
 			scream()
 	else:
+		_caught = false
+		var before: int = e._seen_serial
 		e._listen()
+		# hałas za cichy albo za daleki na alarm: głowa i bliższe ucho zwracają się ku niemu. Sam widok, bez śladu i bez zapowiedzi
+		if not _caught and e._seen_serial != before and shield_t <= 0.0:
+			e._maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, -1.0)
 		e._perceive(delta)
 		if e._target != null or (e._has_lead and e._lose_t < 0.3):
 			begin_scream()

@@ -562,12 +562,32 @@ func _test_listener() -> void:
 	l.winding = false
 	l._target = null
 
+	# hałas niedosłyszany: sam zwrot głowy i uszu, bez śladu, celu i zapowiedzi; głośny — ślad, a nie „prawie usłyszał”
+	l._target = null
+	l._has_lead = false
+	l._heed_t = 0.0
+	l._lose_t = 99.0
+	l._beh.scream_cd = 5.0
+	l._seen_serial = NoiseMgr.noise_serial
+	NoiseMgr.add_noise(0.3, l.global_position + Vector2(60.0, -4.0), "step")
+	l._beh.tick_special(1.0 / 60.0)
+	l._present_tick(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: cichy hałas zwraca głowę, ale nie daje śladu ani zapowiedzi", l._heed_t > 1.0 and not l._has_lead and not l.winding, "heed=%.2f lead=%s" % [l._heed_t, l._has_lead])
+	l._heed_t = 0.0
+	NoiseMgr.add_noise(2.0, l.global_position + Vector2(60.0, -4.0), "shot")
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: głośny hałas daje ślad, a nie „prawie usłyszał”", l._heed_t == 0.0 and l._has_lead, "heed=%.2f lead=%s" % [l._heed_t, l._has_lead])
+	l._windup = 0.0
+	l.winding = false
+	l._has_lead = false
+
 	# krzyk: pole, fala, zasięg
 	l._beh.scream_cd = 0.0
 	l._beh.scream()
 	check("Podsłuchacz/krzyk: uruchamia pole ochronne i liczy krzyk", l._beh.shield_t > 1.0 and l._beh.screams == 1 and l._beh.alerted, "%.2f / %d" % [l._beh.shield_t, l._beh.screams])
 	l._set_ai_state(l._derive_ai_state())
 	check("Podsłuchacz/widok: w polu stan scream, `shield` i `alert` w view_info, boty nie strzelają", l.ai_name() == "scream" and bool(l.view_info()["shield"]) and bool(l.view_info()["alert"]) and not l.is_threat())
+	check("Podsłuchacz/krzyk: w trakcie krzyku obraz nie obraca się za graczem", not l._beh.server_facing())
 	check("Podsłuchacz/fala: tuż po krzyku nikt jeszcze nie reaguje (głos ma czas dojść)", not near.active and not far.active)
 	hp0 = l.hp
 	var info := {"amount": 10.0, "dir": Vector2.RIGHT, "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet"}

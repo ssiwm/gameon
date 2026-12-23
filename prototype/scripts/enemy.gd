@@ -2107,7 +2107,7 @@ func _process(delta: float) -> void:
 func _present_tick(delta: float) -> void:
 	_beh.present(delta)
 	_sleep_sound(delta)
-	_heed_t = 0.0 if active or not alive else maxf(0.0, _heed_t - delta)
+	_heed_t = 0.0 if (active and not _beh.heeds_awake()) or not alive else maxf(0.0, _heed_t - delta)
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
