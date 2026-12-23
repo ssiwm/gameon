@@ -90,6 +90,20 @@ def close(o):
     return o
 
 
+def flaps(o):
+    """Zdejmuje luźne trójkąty wiszące na jednej krawędzi (trzecia ściana przy niej): po nich `close` nie daje zamkniętej bryły."""
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    while True:
+        bad = [f for f in bm.faces if any(len(e.link_faces) > 2 for e in f.edges) and sum(e.is_boundary for e in f.edges) >= len(f.edges) - 1]
+        if not bad:
+            break
+        bmesh.ops.delete(bm, geom=bad, context='FACES')
+    bm.to_mesh(o.data)
+    bm.free()
+    return o
+
+
 def unwall(o, small=4000.0):
     """Usuwa ścianki działowe w środku powłoki: podzespoły z gun_meshy.py mają postrzępione zatyczki, które po sklejeniu zostają wewnątrz.
     Płat ścian między krawędziami trzech i więcej ścian jest działowy, gdy z żadnej jego strony nie widać świata."""

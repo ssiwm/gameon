@@ -241,7 +241,7 @@ func _others() -> void:
 	var e := _make()
 	_ok(float(_par(e, "sheen")) > 0.02 and float(_par(e, "sil")) > 0.05 and float((Enemy3D.SPEC["slepiec"] as Dictionary)["flare"]) < 0.4, "mokre mięso, sylwetka w ciemności i słabsza obwódka ciosu")
 	e.free()
-	for kind in ["podsluchacz", "wolek"]:
+	for kind in ["kaplan", "wolek"]:
 		var w := _make(kind)
 		var code: String = (((w.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
 		_ok(not code.contains("claw_gore") and _par(w, "sil") == null, "%s: shader bez krwi na pazurach, sylwetka domyślna" % kind)
