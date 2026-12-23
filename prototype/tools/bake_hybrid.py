@@ -46,10 +46,11 @@ Odsłuch 2026-11-30, z nagrań: jedzący Trzosek (TRZOSEK_REST_PLAN.md T3) — t
 Od 2026-12-19, z nagrań: Trzosek z bliska (raport Trzosek-AAA S2–S3) — trzosek_growl, trzosek_bite, trzosek_snap.
 Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap, trzosek_yelp; łapy w biegu (S1) — trzosek_step, trzosek_pad;
 pazury w deskach (L10) — trzosek_rake.
+Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
-dry_fire, hkm9_ignite, kilof_swing, slepiec_attack, zyla_growl. Po odsłuchu w grze
+dry_fire, hkm9_ignite, kilof_swing, slepiec_attack. Po odsłuchu w grze
 wymienione: Trzosek (owadzi terkot był za wysoki → pies z warkotem ogara), lądowanie (upadek ciała → buty na obie stopy).
 """
 
@@ -1419,6 +1420,291 @@ def _zyla_roar_bake() -> None:
         finalize("zyla_roar_%d" % (i + 1), x, lufs=-11.25, fade_out_ms=150)
 
 
+# --- Żyła: pełna biblioteka z nagrań Sonniss (Etap 5, Zyla-AAA.md). Ta sama barwa głosowa co zyla_roar (dragon/behemoth/
+# large_beast/MonsterPack2 + Mouthy/AlienBeast), bez zapożyczeń ze Stalkera, Pijawki, Trzoska, Wołka ani Rzeźnika.
+ZYLA_GROWL_NEEDS = ["mouthy_growl_low", "alien_beast_deep_5", "behemoth_talk_04", "mutation_flesh_03"]
+ZYLA_LASH_WINDUP_NEEDS = ["mutation_flesh_03", "bone_breaks_celery_01", "monster06_attack_13", "large_monster11_roar03"]
+ZYLA_LASH_HIT_NEEDS = ["broom_swings_long", "whip_21", "heavy_body_crunch_02", "impact_body_flesh_25", "mud_splat_heavy_03"]
+ZYLA_SWEEP_WINDUP_NEEDS = ["uw_move_deep_15", "water_bubbles_big_4", "quake_rumble", "mouthy_growl_low"]
+ZYLA_SWEEP_GO_NEEDS = ["broom_swings_long", "wave_splash_large_21", "wave_splash_med_12", "lake_rock_splashes_06", "boulder_stones_14"]
+ZYLA_SPIT_WINDUP_NEEDS = ["monster11_mouth_2", "liquid_bubble_cavity", "gore_squeeze_air", "acid_soak_hard_03"]
+ZYLA_SPIT_FIRE_NEEDS = ["monster11_mouth_2", "mud_splat_heavy_03", "acid_sizzle_02", "gore_bite_juicy"]
+ZYLA_SPIT_SPLASH_NEEDS = ["mud_splat_heavy_03", "gore_flesh_rip", "acid_sizzle_02", "acid_soak_hard_03"]
+ZYLA_SINK_NEEDS = ["uw_splash_large_06", "lake_rock_splashes_06", "water_bubbles_big_4", "alien_beast_deep_5"]
+ZYLA_TRAVEL_NEEDS = ["quake_rumble", "rock_roll_movement", "liquid_bubble_cavity"]
+ZYLA_EMERGE_WARN_NEEDS = ["quake_rumble", "dirt_collapse_05", "rockslide_02", "water_bubbles_big_4", "mouthy_growl_low", "behemoth_talk_04"]
+ZYLA_EMERGE_NEEDS = ["lake_rock_splashes_06", "wave_splash_large_21", "dirt_collapse_05", "uw_splash_large_06", "large_beast_taunt_03", "dragon_roar_01"]
+ZYLA_HURT_NEEDS = ["monster_pain_01", "bearer_damage_03", "monster06_attack_13", "impact_body_flesh_25", "mutation_flesh_03"]
+ZYLA_STUN_NEEDS = ["bearer_damage_03", "monster10_call_09", "twinhead_death_03"]
+ZYLA_PHASE2_NEEDS = ["monster06_attack_13", "bone_breaks_celery_01", "dragon_roar_01", "alien_beast_deep_5", "behemoth_talk_04", "deep_thud_10"]
+ZYLA_PHASE3_NEEDS = ["dragon_roar_01", "behemoth_talk_04", "quake_rumble", "horror_scream_16", "monster10_call_09"]
+ZYLA_DEATH_NEEDS = ["monster09_death_02", "twinhead_death_03", "dragon_roar_01", "heavy_body_crunch_02", "bone_breaks_celery_01", "mutation_flesh_03", "deep_thud_10", "uw_splash_large_06", "lake_rock_splashes_06", "water_bubbles_big_4"]
+
+
+def _zyla_growl_bake() -> None:
+    for i in range(2):
+        n = d.sec(2.8)
+        T = n / d.SR
+        low = _clip("mouthy_growl_low", 0.25 + 1.5 * i, 2.9, -4.0 - 2.0 * i, 2.8, tail=.5, onset=False)
+        deep = _clip("alien_beast_deep_5", 0.35 + 0.5 * i, 2.9, -2.0 - 1.5 * i, 2.8, tail=.5, onset=False)
+        beh = d.lp(_clip("behemoth_talk_04", 0.05, 2.3, -5.0 - i, 2.8, tail=.6, onset=False), 700.0)
+        flesh = d.filt(_clip("mutation_flesh_03", 4.0 + 7.4 * i, 2.8, -4.0, 2.8, tail=.5, onset=False), "bp", 620.0, .9)
+        env = np.zeros(n)
+        beat = 0.78 - 0.08 * i
+        for j in range(int(T / beat) + 1):                               # tętno „łup-łup” jak w syntezie
+            for off, g in ((0.0, 1.0), (0.22, 0.65)):
+                st = d.sec(j * beat + off)
+                if st < n:
+                    ln = n - st
+                    env[st:] += np.minimum(1.0, np.arange(ln) / ms(40)) * d.env_exp(ln, 0.22) * g
+        env = (0.30 + 0.70 * env / max(env.max(), 1e-9)) * d.env_pts(n, [(0, 0), (.015, .35), (.18, 1.0), (T - .55, 1.0), (T, 0)])
+        x = d.mix([(low, 1.0), (deep, .8), (_unit(beh), .45), (_unit(flesh), .22)], n) * env
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 36.0, order=2)), 1.9), -5.0)
+        finalize("zyla_growl_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.22, keep_len=True), lufs=-14.0, fade_out_ms=240)
+
+
+def _zyla_lash_windup_bake() -> None:
+    rows = ((3.45, 0.39, 5.26, "monster06_attack_13", 0.06, -4.0),
+            (11.40, 0.80, 8.60, "large_monster11_roar03", 0.02, -5.5))
+    for i, (m0, b1, b2, vsid, vt0, vsem) in enumerate(rows):
+        n = ms(720 + 40 * i)
+        T = n / d.SR
+        flesh = d.sweep(_clip("mutation_flesh_03", m0, 0.85, -3.0 - i, T, tail=.12, onset=False), "lp", d.env_pts(n, [(0, 900), (T, 3400)]), .7)
+        c1 = d.filt(_clip("bone_breaks_celery_01", b1 - .02, 0.22, -4.0, 0.14, tail=.05), "hp", 450.0, order=2)
+        c2 = d.filt(_clip("bone_breaks_celery_01", b2 - .02, 0.22, -2.5, 0.14, tail=.05), "hp", 450.0, order=2)
+        snarl = _clip(vsid, vt0, 0.9, vsem, T, tail=.08, onset=False)
+        snarl = snarl * d.env_pts(len(snarl), [(0, .25), (T * .7, .85), (T, 1.0)])
+        x = d.mix([(_unit(flesh), .75), (_unit(c1), .65, .14 + .03 * i), (_unit(c2), .8, .40 + .03 * i), (_unit(snarl), 1.0)], n)
+        x = x * d.env_pts(n, [(0, 0), (.01, .28), (T * .85, 1.0), (T, 0)])
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 35.0, order=2)), 1.9), -5.0)
+        finalize("zyla_lash_windup_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-14.0, fade_out_ms=35)
+
+
+def _zyla_lash_hit_bake() -> None:
+    rows = ((5.20, 0.46, 0.0, -5.0), (6.14, 2.82, -2.0, -6.5), (7.11, 0.46, 1.5, -7.5))
+    for i, (sw0, cr0, ms_sem, sw_sem) in enumerate(rows):
+        n = ms(600 + 35 * i)
+        wh = _clip("broom_swings_long", sw0, 0.55, sw_sem, 0.34, tail=.12, onset=False)
+        whip = d.filt(_clip("whip_21", 0.02, 0.35, -6.0 - i, 0.24, tail=.10), "hp", 280.0, order=2)
+        crunch = _clip("heavy_body_crunch_02", cr0, 0.45, -3.0 - i, 0.34, tail=.14)
+        body = _clip("impact_body_flesh_25", 0.08, 0.45, -5.0 - i, 0.30, tail=.14)
+        splat = _clip("mud_splat_heavy_03", 0.0, 0.55, ms_sem - 2.0, 0.40, tail=.18)
+        x = d.mix([(wh, .85), (_unit(whip), .8, .025), (crunch, 1.0, .035), (body, .85, .038), (splat, .75, .042),
+                   (thump(.28, 92 - 4 * i, 32, .03, .085), .85, .035)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 34.0, order=2)), 1.8), -7.5)
+        finalize("zyla_lash_hit_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14, keep_len=True), lufs=-13.0, fade_out_ms=80)
+
+
+def _zyla_sweep_windup_bake() -> None:
+    for i in range(2):
+        n = ms(860 + 40 * i)
+        T = n / d.SR
+        uw = _clip("uw_move_deep_15", 0.06 + .35 * i, 1.1, -2.0 - 2.0 * i, T, tail=.14, onset=False)
+        bub = _clip("water_bubbles_big_4", 0.10 + 1.1 * i, 1.1, -3.0 - i, T, tail=.18, onset=False)
+        rum = d.sweep(_clip("quake_rumble", 0.5 + .8 * i, 1.2, -1.0, T, tail=.15, onset=False), "lp", d.env_pts(n, [(0, 220), (T, 1100)]), .7)
+        gr = _clip("mouthy_growl_low", 0.4 + 1.4 * i, 1.1, -5.0 - i, T, tail=.16, onset=False)
+        x = d.mix([(uw, .9), (bub, .65), (_unit(rum), .9), (gr, .55)], n)
+        x = x * d.env_pts(n, [(0, 0), (.012, .25), (T * .88, 1.0), (T, 0)])
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 30.0, order=2)), 1.8), -5.0)
+        finalize("zyla_sweep_windup_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.16, keep_len=True), lufs=-14.0, fade_out_ms=60)
+
+
+def _zyla_sweep_go_bake() -> None:
+    rows = (("wave_splash_large_21", 0.18, 5.20, -2.0, 0.24), ("wave_splash_med_12", 0.12, 8.12, -3.5, 8.30))
+    for i, (wsid, wt0, sw0, sem, lk0) in enumerate(rows):
+        n = ms(1220 + 60 * i)
+        T = n / d.SR
+        tail_wh = _clip("broom_swings_long", sw0, 0.55, -8.0, 0.38, tail=.14, onset=False)
+        wave = _clip(wsid, wt0, 1.45, sem, T, tail=.45, onset=False)
+        spray = d.filt(_clip("lake_rock_splashes_06", lk0, 1.35, -1.0, T - .05, tail=.4), "hp", 650.0, order=2)
+        stone = _clip("boulder_stones_14", 0.0, 0.85, -4.0 - i, 0.65, tail=.28)
+        x = d.mix([(tail_wh, .75), (wave, 1.0, .04), (_unit(spray), .75, .05), (stone, .75, .035), (thump(.45, 84 - 4 * i, 28, .04, .15), .85, .035)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 1.8), -7.5)
+        finalize("zyla_sweep_go_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.18, keep_len=True), lufs=-12.5, fade_out_ms=140)
+
+
+def _zyla_spit_windup_bake() -> None:
+    for i in range(2):
+        n = ms(740 + 40 * i)
+        T = n / d.SR
+        mouth = d.repitch(bc.src("monster11_mouth_2", 0.0, 0.78)[::-1].copy(), -2.0 - 2.0 * i)
+        mouth = _unit(d.pad_to(mouth, n)[:n]) * d.env_pts(n, [(0, 0), (.012, .25), (T * .8, 1.0), (T, 0)])
+        bub = _clip("liquid_bubble_cavity", 1.2 + 9.0 * i, 0.9, 1.0 - i, T, tail=.14, onset=False)
+        sq = d.lp(_clip("gore_squeeze_air", 0.35 + 1.1 * i, 0.85, -4.0 - i, T, tail=.14, onset=False), 2800.0)
+        acid = d.filt(_clip("acid_soak_hard_03", 0.3 + 2.5 * i, 0.9, 0.0, T, tail=.14, onset=False), "hp", 1000.0, order=2)
+        x = d.mix([(mouth, .95), (bub, .75), (_unit(sq), .55), (_unit(acid), .45)], n)
+        x = x * d.env_pts(n, [(0, 0), (.01, .26), (T * .85, 1.0), (T, 0)])
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 55.0, order=2)), 1.6), -5.0)
+        finalize("zyla_spit_windup_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-14.0, fade_out_ms=40)
+
+
+def _zyla_spit_fire_bake() -> None:
+    rows = ((-1.0, 0.0, 1.55), (-3.0, -2.0, 2.84), (1.0, 1.5, 4.01))
+    for i, (m_sem, s_sem, b0) in enumerate(rows):
+        n = ms(440 + 30 * i)
+        mouth = _clip("monster11_mouth_2", 0.0, 0.55, m_sem, 0.38, tail=.14)
+        splat = _clip("mud_splat_heavy_03", 0.0, 0.45, s_sem, 0.34, tail=.14)
+        sizz = d.filt(_clip("acid_sizzle_02", 0.05 + .25 * i, 0.45, 1.0 - i, 0.36, tail=.16, onset=False), "hp", 1400.0, order=2)
+        juicy = _clip("gore_bite_juicy", b0, 0.32, -2.0, 0.24, tail=.10)
+        x = d.mix([(mouth, 1.0), (splat, .8, .01), (_unit(sizz), .5, .015), (juicy, .45, .005), (thump(.12, 125, 52, .015, .035), .45)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 55.0, order=2)), 1.6), -5.0)
+        finalize("zyla_spit_fire_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-14.5, fade_out_ms=60)
+
+
+def _zyla_spit_splash_bake() -> None:
+    rows = ((0.0, 0.05, 0.30), (-2.5, 0.30, 3.10), (2.0, 0.15, 6.20))
+    for i, (m_sem, s0, a0) in enumerate(rows):
+        n = ms(700 + 45 * i)
+        T = n / d.SR
+        splat = _clip("mud_splat_heavy_03", 0.0, 0.72, m_sem, 0.56, tail=.22)
+        rip = _clip("gore_flesh_rip", 0.02 + .18 * i, 0.35, -3.0 + i, 0.28, tail=.12)
+        sizz = d.filt(_clip("acid_sizzle_02", s0, 0.75, -1.0 + i, T, tail=.28, onset=False), "hp", 1300.0, order=2)
+        soak = d.filt(_clip("acid_soak_hard_03", a0, 0.75, 0.0, T, tail=.28, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(splat, 1.0), (rip, .45, .01), (_unit(sizz), .65, .02), (_unit(soak), .45, .03), (thump(.14, 110, 46, .015, .04), .45)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 45.0, order=2)), 1.5), -5.0)
+        finalize("zyla_spit_splash_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14, keep_len=True), lufs=-14.0, fade_out_ms=100)
+
+
+def _zyla_sink_bake() -> None:
+    rows = ((0.24, 0.15, -3.0), (8.31, 1.60, -4.5))
+    for i, (lk0, b0, sem) in enumerate(rows):
+        n = ms(940 + 50 * i)
+        T = n / d.SR
+        uw = _clip("uw_splash_large_06", 0.0, 1.2, -1.0 - i, T, tail=.35)
+        lk = _clip("lake_rock_splashes_06", lk0, 1.15, sem, T, tail=.35)
+        bub = _clip("water_bubbles_big_4", b0, 1.1, -2.0 - i, T, tail=.35, onset=False)
+        moan = d.sweep(_clip("alien_beast_deep_5", 0.35 + .4 * i, 1.1, -3.0 - i, T, tail=.35, onset=False), "lp", d.env_pts(n, [(0, 1300), (T, 220)]), .7)
+        x = d.mix([(uw, 1.0), (lk, .85, .01), (bub, .6, .08), (_unit(moan), .55, .04)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 1.6), -5.0)
+        finalize("zyla_sink_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.18, keep_len=True), lufs=-14.0, fade_out_ms=120)
+
+
+def _zyla_travel_loop_bake() -> None:
+    n = d.sec(2.8)
+    xf = d.sec(0.45)
+    rum = d.seam_xfade(d.filt(bc.src("quake_rumble", 0.75, 2.8 + 0.45), "hp", 30.0, order=2), xf)[:n]
+    rock = d.seam_xfade(d.lp(d.filt(bc.src("rock_roll_movement", 5.20, 2.8 + 0.45), "hp", 120.0, order=2), 950.0), xf)[:n]
+    bub = d.seam_xfade(d.lp(d.filt(bc.src("liquid_bubble_cavity", 10.0, 2.8 + 0.45), "hp", 90.0, order=2), 1100.0), xf)[:n]
+    sub = _sub_drone(n, 42.0, wobble=2)
+    x = rum / (np.std(rum) + 1e-9) + 0.45 * rock / (np.std(rock) + 1e-9) + 0.38 * bub / (np.std(bub) + 1e-9) + 0.30 * sub
+    x = d.circ_filter(x, lambda z: d.limiter(d.saturate(_unit(z), 1.4), -6.0))
+    finalize("zyla_travel_loop", x, loop=True, lufs=-17.0)
+
+
+def _zyla_emerge_warn_bake() -> None:
+    rows = (("mouthy_growl_low", 0.40, -4.0, 0.50), ("behemoth_talk_04", 0.05, -4.5, 1.30))
+    for i, (vsid, vt0, vsem, q0) in enumerate(rows):
+        n = ms(1160 + 50 * i)
+        T = n / d.SR
+        rum = _clip("quake_rumble", q0, 1.4, -1.0, T, tail=.12, onset=False)
+        dirt = d.sweep(_clip("dirt_collapse_05", 0.15 + .35 * i, 1.35, -2.0 - i, T, tail=.14, onset=False), "lp", d.env_pts(n, [(0, 420), (T, 3400)]), .7)
+        rslide = d.filt(_clip("rockslide_02", 0.4 + .6 * i, 1.3, -2.0, T, tail=.14, onset=False), "hp", 180.0, order=2)
+        bub = _clip("water_bubbles_big_4", 0.2 + .9 * i, 1.3, -2.5, T, tail=.16, onset=False)
+        bel = d.sweep(_clip(vsid, vt0, 1.35, vsem, T, tail=.12, onset=False), "lp", d.env_pts(n, [(0, 360), (T, 1850)]), .7)
+        x = d.mix([(rum, 1.0), (_unit(dirt), .75), (_unit(rslide), .45), (bub, .45), (_unit(bel), .8)], n)
+        x = x * d.env_pts(n, [(0, 0), (.012, .22), (.65, .68), (T - .03, 1.0), (T, 0)])
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 1.8), -5.0)
+        finalize("zyla_emerge_warn_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.18, keep_len=True), lufs=-13.5, fade_out_ms=60)
+
+
+def _zyla_emerge_bake() -> None:
+    rows = ((8.30, "large_beast_taunt_03", -2.5), (19.04, "dragon_roar_01", -3.5))
+    for i, (lk0, vsid, vsem) in enumerate(rows):
+        n = ms(1380 + 60 * i)
+        T = n / d.SR
+        lk = _clip("lake_rock_splashes_06", lk0, 1.5, -2.0, T, tail=.45)
+        wave = _clip("wave_splash_large_21", 0.18 + .15 * i, 1.5, -2.0 - i, T, tail=.45, onset=False)
+        dirt = _clip("dirt_collapse_05", 0.12 + .2 * i, 1.2, -3.0, 1.05, tail=.35)
+        uw = _clip("uw_splash_large_06", 0.0, 1.1, -1.0, 0.95, tail=.35)
+        roar = _clip(vsid, 0.0, 1.5, vsem, T, tail=.4)
+        x = d.mix([(lk, .95), (wave, .85, .02), (dirt, .65), (uw, .85), (roar, 1.05, .04), (thump(.5, 90 - 4 * i, 28, .05, .18), .9)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 2.0), -5.0)
+        finalize("zyla_emerge_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=140)
+
+
+def _zyla_hurt_bake() -> None:
+    rows = (("monster_pain_01", 0.02, -4.5, 3.45), ("bearer_damage_03", 0.08, -3.5, 11.45), ("monster06_attack_13", 0.06, -3.0, 18.18))
+    for i, (vsid, vt0, vsem, m0) in enumerate(rows):
+        n = ms(540 + 40 * i)
+        T = n / d.SR
+        v = _clip(vsid, vt0, 0.85, vsem, T, tail=.16)
+        hit = _clip("impact_body_flesh_25", 0.08, 0.35, -4.0 - i, 0.26, tail=.12)
+        fl = _clip("mutation_flesh_03", m0, 0.45, -3.0, 0.34, tail=.14)
+        x = d.mix([(v, 1.05), (hit, .6), (fl, .45, .015), (thump(.18, 94, 40, .02, .06), .45)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 38.0, order=2)), 1.8), -5.0)
+        finalize("zyla_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16, keep_len=True), lufs=-13.5, fade_out_ms=60)
+
+
+def _zyla_stun_bake() -> None:
+    for i in range(2):
+        n = ms(1180 + 60 * i)
+        T = n / d.SR
+        t = np.arange(n) / d.SR
+        dmg = _clip("bearer_damage_03", 0.08, 1.35, 1.0 - 2.0 * i, T, tail=.35)
+        call = _clip("monster10_call_09", 0.02, 1.05, -1.0 - 2.0 * i, 0.95, tail=.3)
+        groan = _clip("twinhead_death_03", 0.0, 1.3, -2.5 - i, T, tail=.4)
+        x = d.mix([(dmg, 1.0), (call, .8, .02), (groan, .6, .16)], n)
+        x = x * (.80 + .20 * np.sin(d.TAU * (12.0 + 2 * i) * t))
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 38.0, order=2)), 2.2), -5.0)
+        finalize("zyla_stun_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=130)
+
+
+def _zyla_phase2_bake() -> None:
+    for i in range(2):
+        n = ms(1920 + 80 * i)
+        T = n / d.SR
+        prep = _clip("monster06_attack_13", 0.06, 0.45, -2.0 - i, 0.34, tail=.10)
+        snap = d.filt(_clip("bone_breaks_celery_01", 1.15 + 4.1 * i, 0.25, -4.0, 0.18, tail=.06), "hp", 400.0, order=2)
+        drag = _clip("dragon_roar_01", 0.0, 1.9, -3.5 - 1.5 * i, T - .20, tail=.45)
+        deep = _clip("alien_beast_deep_5", 0.30 + .4 * i, 1.9, -1.5 - i, T - .18, tail=.45, onset=False)
+        beh = _clip("behemoth_talk_04", 0.02, 1.8, -2.5 - i, T - .22, tail=.45)
+        boom = _clip("deep_thud_10", 0.0, 1.8, -2.0, 1.4, tail=.5)
+        x = d.mix([(prep, .65), (_unit(snap), .55, .04), (drag, 1.0, .20), (deep, .85, .18), (beh, .75, .24), (boom, .7, .22),
+                   (thump(.65, 76, 26, .12, .22), .7, .22)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 28.0, order=2)), 2.4), -5.0)
+        finalize("zyla_phase2_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=160)
+
+
+def _zyla_phase3_bake() -> None:
+    for i in range(2):
+        n = ms(2620 + 100 * i)
+        T = n / d.SR
+        t = np.arange(n) / d.SR
+        drag = _clip("dragon_roar_01", 0.0, 2.7, -4.0 - i, T, tail=.6)
+        beh = _clip("behemoth_talk_04", 0.02, 2.3, -3.0 - i, 2.3, tail=.55)
+        rum = _clip("quake_rumble", 0.3 + .6 * i, 2.7, -1.0, T, tail=.6, onset=False)
+        scr = d.filt(_clip("horror_scream_16", 0.01, 2.6, 0.0 - 1.5 * i, T - .1, tail=.55), "hp", 360.0, order=2)
+        call = d.filt(_clip("monster10_call_09", 0.02, 1.04, 2.0 - 2.0 * i, 1.0, tail=.3), "hp", 420.0, order=2)
+        hi = d.mix([(_unit(scr), 1.15), (_unit(call), .85, .10)], n) * (.85 + .15 * np.sin(d.TAU * (10.0 + 2 * i) * t))
+        hi = d.filt(hi, "peak", 1450.0, 0.9, gain_db=4.5)
+        x = d.mix([(drag, .85), (beh, .60, .06), (rum, .45), (_unit(hi), 1.45, .12), (thump(.7, 72, 24, .12, .24), .65)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 32.0, order=2)), 2.5), -6.5)
+        x = d.limiter(_unit(_fade(d.reverb(x, ir("hall"), wet=.26), T, T + 0.45)), SCREAM_CEIL)
+        finalize("zyla_phase3_%d" % (i + 1), x, lufs=-10.0, fade_out_ms=220)
+
+
+def _zyla_death_bake() -> None:
+    rows = (("monster09_death_02", -2.0, 0.24, 0.46), ("twinhead_death_03", -3.0, 8.30, 2.82))
+    for i, (dsid, dsem, lk0, cr0) in enumerate(rows):
+        n = ms(2820 + 100 * i)
+        T = n / d.SR
+        wail = _clip(dsid, 0.0, 2.7, dsem, 2.45, tail=.65)
+        drag = _clip("dragon_roar_01", 0.0, 1.9, -5.0 - i, 1.75, tail=.55)
+        cr = _clip("heavy_body_crunch_02", cr0, 0.65, -3.0, 0.52, tail=.18)
+        bone = d.filt(_clip("bone_breaks_celery_01", 5.25 + 3.3 * i, 0.55, -4.0, 0.44, tail=.14), "hp", 380.0, order=2)
+        flesh = _clip("mutation_flesh_03", 15.4 + 2.8 * i, 0.9, -3.5, 0.78, tail=.25)
+        boom = _clip("deep_thud_10", 0.0, 1.8, -2.5, 1.5, tail=.55)
+        uw = _clip("uw_splash_large_06", 0.0, 1.5, -1.5, 1.35, tail=.45)
+        lk = _clip("lake_rock_splashes_06", lk0, 1.5, -3.0, 1.35, tail=.45)
+        bub = _clip("water_bubbles_big_4", 0.3 + 1.0 * i, 1.5, -2.5, 1.35, tail=.45, onset=False)
+        fall_at = 1.20 + .06 * i
+        x = d.mix([(wail, 1.05), (drag, .65, .04), (cr, .75, .42), (_unit(bone), .6, .74), (flesh, .55, .92),
+                   (boom, .95, fall_at), (uw, .85, fall_at + .02), (lk, .8, fall_at + .04), (bub, .5, fall_at + .28),
+                   (thump(.65, 84, 24, .06, .22), .8, fall_at)], n)
+        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 26.0, order=2)), 2.2), -5.0)
+        finalize("zyla_death_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=260)
+
+
 # ============================================================ GRACZ I EMITERY AMBIENTU (bake_sfx.build_player / build_world)
 # Głos gracza: ból z dwóch okrzyków tego samego zestawu nagrań, upadek z jęku + to samo uderzenie ciała co w syntezie.
 
@@ -1755,7 +2041,24 @@ def enemies() -> None:
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)
+    bc.hybrid(_keys("zyla_growl", 2), _zyla_growl_bake, ZYLA_GROWL_NEEDS)
     bc.hybrid(_keys("zyla_roar", 2), _zyla_roar_bake, ZYLA_ROAR_NEEDS)
+    bc.hybrid(_keys("zyla_lash_windup", 2), _zyla_lash_windup_bake, ZYLA_LASH_WINDUP_NEEDS)
+    bc.hybrid(_keys("zyla_lash_hit", 3), _zyla_lash_hit_bake, ZYLA_LASH_HIT_NEEDS)
+    bc.hybrid(_keys("zyla_sweep_windup", 2), _zyla_sweep_windup_bake, ZYLA_SWEEP_WINDUP_NEEDS)
+    bc.hybrid(_keys("zyla_sweep_go", 2), _zyla_sweep_go_bake, ZYLA_SWEEP_GO_NEEDS)
+    bc.hybrid(_keys("zyla_spit_windup", 2), _zyla_spit_windup_bake, ZYLA_SPIT_WINDUP_NEEDS)
+    bc.hybrid(_keys("zyla_spit_fire", 3), _zyla_spit_fire_bake, ZYLA_SPIT_FIRE_NEEDS)
+    bc.hybrid(_keys("zyla_spit_splash", 3), _zyla_spit_splash_bake, ZYLA_SPIT_SPLASH_NEEDS)
+    bc.hybrid(_keys("zyla_sink", 2), _zyla_sink_bake, ZYLA_SINK_NEEDS)
+    bc.hybrid(["zyla_travel_loop"], _zyla_travel_loop_bake, ZYLA_TRAVEL_NEEDS)
+    bc.hybrid(_keys("zyla_emerge_warn", 2), _zyla_emerge_warn_bake, ZYLA_EMERGE_WARN_NEEDS)
+    bc.hybrid(_keys("zyla_emerge", 2), _zyla_emerge_bake, ZYLA_EMERGE_NEEDS)
+    bc.hybrid(_keys("zyla_hurt", 3), _zyla_hurt_bake, ZYLA_HURT_NEEDS)
+    bc.hybrid(_keys("zyla_stun", 2), _zyla_stun_bake, ZYLA_STUN_NEEDS)
+    bc.hybrid(_keys("zyla_phase2", 2), _zyla_phase2_bake, ZYLA_PHASE2_NEEDS)
+    bc.hybrid(_keys("zyla_phase3", 2), _zyla_phase3_bake, ZYLA_PHASE3_NEEDS)
+    bc.hybrid(_keys("zyla_death", 2), _zyla_death_bake, ZYLA_DEATH_NEEDS)
     bc.hybrid(_keys("rzeznik_roar", 2), _rzeznik_roar_bake, RZEZNIK_NEEDS)
     bc.hybrid(_keys("zerca_grab", 2), _zerca_grab_bake, ZERCA_GRAB_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)

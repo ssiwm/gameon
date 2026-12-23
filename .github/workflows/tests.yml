@@ -403,6 +403,17 @@ jobs:
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
           grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
           ! grep -a "SCRIPT ERROR" skoczek_hang.log
+      - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log
+          grep -a "\[VEIN-SKIN\] PASS$" vein_skin.log
+          ! grep -a "SCRIPT ERROR" vein_skin.log
+      - name: Ruch Żyły na własnym szkielecie — ściana, posadzka, siatka, skoki pozy, śmierć (test_vein_motion.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_vein_motion.gd 2>&1 | tee vein-motion.log  # lokalnie ok. 35 s
+          grep -a "^PASS vein motion" vein-motion.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|^FAIL" vein-motion.log
       - name: Spoczynek Trzoska i postawa bojowa (test_trzosek_rest.gd)
         run: |
           godot --headless --path prototype -s tools/test_trzosek_rest.gd 2>&1 | tee trzosek_rest.log

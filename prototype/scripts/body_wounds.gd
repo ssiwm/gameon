@@ -51,7 +51,20 @@ var _next := 0                                ## którą z ran pogłębi kolejne
 
 
 func count() -> int:
-	return _list.size()
+	return _all().size()
+
+
+## Ran w shaderze i najwięcej ran od trafień. Żyła (`vein_skin.gd`) ma ich więcej, bo dokłada rany faz.
+func slots() -> int:
+	return MAX
+
+
+func shots() -> int:
+	return MAX
+
+
+func _all() -> Array:
+	return _list
 
 
 ## Nowa rana w punkcie skóry `at` (świat) na kości `bone`; `out` — ku kamerze, `r` — promień (m), `run` — docelowa długość strużki (promienie).
@@ -59,11 +72,11 @@ func count() -> int:
 func hit(sk: Skeleton3D, bone: int, at: Vector3, out: Vector3, r: float, k: float, run: float) -> void:
 	added += 1
 	for w in _list:
-		if at.distance_to(_bone(sk, w) * (w["at"] as Vector3)) < float(w["r"]):
+		if at.distance_to(_where(sk, w)) < float(w["r"]):
 			_deepen(w)
 			return
-	if _list.size() >= MAX:
-		_deepen(_list[_next % MAX])
+	if _list.size() >= shots():
+		_deepen(_list[_next % shots()])
 		_next += 1
 		return
 	var inv := (sk.global_transform * sk.get_bone_global_pose(bone)).affine_inverse()
@@ -80,10 +93,19 @@ func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
 	return sk.global_transform * sk.get_bone_global_pose(int(w["bone"]))
 
 
+## Punkt rany w świecie.
+func _where(sk: Skeleton3D, w: Dictionary) -> Vector3:
+	return _bone(sk, w) * (w["at"] as Vector3)
+
+
 ## Strużki rosną o `rate` promieni na sekundę.
 func step(delta: float, rate: float) -> void:
-	for w in _list:
+	for w in _all():
 		w["run"] = minf(float(w["to"]), float(w["run"]) + rate * delta)
+
+
+func _size(w: Dictionary) -> float:
+	return float(w["r"])
 
 
 ## Miejsca ran z bieżącej pozy do materiałów; `grow` — mnożnik promieni (spadające zdrowie).
@@ -91,22 +113,23 @@ func push(sk: Skeleton3D, mats: Array, grow: float) -> void:
 	var at := PackedVector4Array()
 	var down := PackedVector4Array()
 	var out := PackedVector4Array()
-	for w in _list:
+	for w in _all():
 		var xf := _bone(sk, w)
-		var p := xf * (w["at"] as Vector3)
+		var p := _where(sk, w)
 		var d := (xf.basis * (w["down"] as Vector3)).normalized()
 		var o := (xf.basis * (w["out"] as Vector3)).normalized()
-		at.append(Vector4(p.x, p.y, p.z, float(w["r"]) * grow))
+		at.append(Vector4(p.x, p.y, p.z, _size(w) * grow))
 		down.append(Vector4(d.x, d.y, d.z, float(w["run"])))
 		out.append(Vector4(o.x, o.y, o.z, float(w["k"])))
+	var n := at.size()
 	for a: PackedVector4Array in [at, down, out]:
-		a.resize(MAX)
+		a.resize(slots())
 	for m in mats:
 		var sm := m as ShaderMaterial
 		sm.set_shader_parameter("pin_at", at)
 		sm.set_shader_parameter("pin_down", down)
 		sm.set_shader_parameter("pin_out", out)
-		sm.set_shader_parameter("pin_n", _list.size())
+		sm.set_shader_parameter("pin_n", n)
 
 
 ## Wróg ożył: bez ran.

@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b86eo7kv8gent"
-path.s3tc="res://.godot/imported/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.jpg-4c12870be89c55cd8c1a4ea7d35eebcb.s3tc.ctex"
+uid="uid://b5n7t83cr1j76"
+path.s3tc="res://.godot/imported/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.webp-77cb45781a1756b090a6fb27d319a1ba.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "d0dabf8b36f29bb0f2ec823d511fadb2"
+"md5": "6e4a6a600432ecc3c75401a6f972a8a1"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.jpg"
-dest_files=["res://.godot/imported/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.jpg-4c12870be89c55cd8c1a4ea7d35eebcb.s3tc.ctex"]
+source_file="res://art/enemy3d/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.webp"
+dest_files=["res://.godot/imported/vein_NormalGL_d894d805-8ec1-40c1-80d4-46d2fa8260ed.webp-77cb45781a1756b090a6fb27d319a1ba.s3tc.ctex"]
 
 [params]
 
