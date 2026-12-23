@@ -5,25 +5,27 @@ extends SceneTree
 ## - złożona broń na początku i na końcu (każda część na swoim miejscu), pełne rozłożenie w fazie czyszczenia;
 ## - kadr: części i podpisy na ekranie, podpisy bez nakładania się na siebie i na pasek faz — EN / PL, 16:10 … 21:9, obie rozbiórki, oględziny;
 ## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
-## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83]   (jedna broń — do puszczania równolegle)
+## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12]   (jedna broń — do puszczania równolegle)
 const StripView := preload("res://scripts/strip_view.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
-const TRIS := {"p64": 120000, "m83": 230000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
-const SHOWN := {"p64": 100000, "m83": 180000} ## trójkątów na ekranie w jednym zestawie części
+const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
+const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000} ## trójkątów na ekranie w jednym zestawie części
 ## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
 const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
 const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
 ## Zestawy części: fabryczna, każda lufa, wszystko naraz
 const KITS := {"p64": [[], ["p64_match"], ["p64_long"], ["p64_ext", "p64_supp", "p64_match"], ["p64_ext", "p64_supp", "p64_long", "p64_stock"]],
 	"m83": [[], ["m83_short"], ["m83_rpkbar"], ["m83_rpk40", "m83_pbs1", "m83_akms"], ["m83_drum75", "m83_hider", "m83_rpkbar"], ["m83_short", "m83_pbs1", "m83_drum75", "m83_akms"],
-		["m83_rpkbar", "m83_pbs1"]]}
-const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]]}
+		["m83_rpkbar", "m83_pbs1"]],
+	"spread12": [[], ["sp12_sawn"], ["sp12_choke"], ["sp12_drum30", "sp12_ported"], ["sp12_box8", "sp12_sawn", "sp12_ported"], ["sp12_choke", "sp12_drum30", "sp12_ported"]]}
+const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]],
+	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]]}
 ## Wymiana lufy z innymi częściami w broni: urządzenie wylotowe musi stanąć na nowym wylocie
-const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]]}
-const MIN_TAGS := {"p64": 28, "m83": 38}      ## podpisów w pełnej rozbiórce
+const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]]}
+const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42}      ## podpisów w pełnej rozbiórce
 
 var StripLabels: GDScript                     ## wczytany po starcie — używa autoloadu Audio
 var total := 0
@@ -44,7 +46,7 @@ func run() -> void:
 	for f in DirAccess.get_files_at("res://art/char3d/strip"):
 		if f.ends_with(".json"):
 			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
-	check("jest układ P-83 i M-83", keys.has("p64") and keys.has("m83"))
+	check("jest układ P-83, M-83 i SPREAD-12", keys.has("p64") and keys.has("m83") and keys.has("spread12"))
 	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
 	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
 	for a in OS.get_cmdline_user_args():
@@ -222,7 +224,7 @@ func _frame(v: StripView, labels: Control, what: String) -> void:
 			labels.present(v, fr, "P-83", {"barrel": [["zużycie 62% — do wymiany", Color.WHITE]], "recoil_spring": [["zużycie 18%", Color.WHITE]]})
 			labels.size = size
 			var list: Array = labels.layout()
-			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum")) else 0) if v.job.full else 4))
+			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum75")) else 7 if v.ids.any(func(i: String) -> bool: return i.contains("drum30") or i.contains("box8")) else 0) if v.job.full else 4))
 			var bare := list.filter(func(l: Dictionary) -> bool: return l["from"] == l["to"]).map(func(l: Dictionary) -> String: return l["text"])
 			check("%s %dx%d %s: nazwy bez kreski %s" % [what, size.x, size.y, lang, str(bare)], bare.size() <= 3)
 			for i in list.size():
