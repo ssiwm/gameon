@@ -152,7 +152,7 @@ const SPEC := {
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
 			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
-		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.62, "claw_stop": 2.0, "hit_amp": 1.15, "hit_zones": {"head": [38.0, 16.0, 0.6], "heavy": [1.5, 0.16, 0.6]}, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.62, "claw_stop": 2.0, "hit_amp": 1.15, "hit_zones": {"head": [48.0, 16.0, 0.6], "heavy": [1.5, 0.16, 0.6]}, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},

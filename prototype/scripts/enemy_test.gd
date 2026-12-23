@@ -6368,13 +6368,17 @@ func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
 	e._beh.lunge_cd = 0.0
 	e._lead_at(src)
 	e._beh.maybe_lunge(src, absf(src.x - e.global_position.x), 3.0)
-	var r := {"ran": false, "anim": true, "crash": false, "stun": 0.0, "far": 0.0, "at": 0.0, "face": 0.0, "noise": false, "end": "", "top": e.global_position.x}
+	var r := {"ran": false, "anim": true, "crash": false, "stun": 0.0, "far": 0.0, "at": 0.0, "face": 0.0, "noise": false, "end": "", "top": e.global_position.x, "slow": INF}
 	var serial: int = NoiseMgr.noise_serial
 	var t := 0.0
 	while t < 4.0:
+		var was: float = e.global_position.x
+		var runs: bool = e._ai == e.Ai.LUNGE
 		await get_tree().physics_frame
 		var dt := get_physics_process_delta_time()
 		t += dt
+		if runs and e._sp != 4 and e._beh.lunge_t > 0.0:
+			r.slow = minf(float(r.slow), absf(e.global_position.x - was) / dt)      # najwolniejszy krok szarży przed uderzeniem
 		r.top = maxf(float(r.top), e.global_position.x)
 		if e._ai == e.Ai.LUNGE:
 			r.ran = true
@@ -6409,6 +6413,8 @@ func _test_slepiec_crash() -> void:
 	var r := await _blind_charge(e, Vector2(x + 105.0, y))
 	check("Ślepiec/ściana: szarża na hałas 9 px przed murem kończy się uderzeniem i ogłuszeniem %.1f s" % stun,
 		r.crash and absf(float(r.stun) - stun) < 0.05 and absf(float(r.at) - (x + 114.0)) < 2.0, str(r))
+	var full: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * float((e._def["lunge"] as Dictionary)["mult"])
+	check("Ślepiec/ściana: przed murem nie hamuje, uderza w pełnym biegu", float(r.slow) > full * 0.95, "najwolniej %.0f px/s z %.0f" % [r.slow, full])
 	check("Ślepiec/ściana: odbija się o 3–10 px, zostaje przodem do muru i potem szuka", float(r.far) >= 3.0 and float(r.far) <= 10.0 and float(r.face) > 0.0 and e._sp == 0 and String(r.end) in ["search", "investigate"], str(r))
 	check("Ślepiec/ściana: uderzenie nie robi hałasu dla hordy", not r.noise)
 	check("Ślepiec/szarża: widok dostaje animację „run” przez całą szarżę", r.ran and r.anim)

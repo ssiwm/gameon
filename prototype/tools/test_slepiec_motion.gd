@@ -239,6 +239,7 @@ func _run_gait() -> void:
 	var knee := INF
 	var slip: Array[float] = []
 	var bob := Vector2(INF, -INF)
+	var leap := 0.0                # największy ruch stopy względem ciała w klatce: zła droga na cykl rozciąga kotwicę, a potem ją zrywa
 	for k in 6:
 		var e := _make(11 + k)
 		for i in 30:
@@ -255,6 +256,10 @@ func _run_gait() -> void:
 				var p := _bone(e, side + "ToeBase")
 				var w := e.global_position.x + p.x
 				ahead = maxf(ahead, (_bone(e, side + "Foot").x - _bone(e, "Hips").x) / PX)
+				var f := _bone(e, side + "Foot")
+				if i > 24:
+					leap = maxf(leap, f.distance_to(was[side + "f"]) / PX)
+				was[side + "f"] = f
 				var down := p.y / PX < 1.25
 				up += 0 if down else 1
 				if down and was.has(side):
@@ -278,6 +283,7 @@ func _run_gait() -> void:
 	var p90 := slip[int(slip.size() * 0.9)]
 	_ok(behind >= -6.0, "start szarży: nigdy obie stopy dalej niż 6 px za biodrami (bliższa %.1f px)" % behind)
 	_ok(mid <= 25.0 and p90 <= 120.0, "szarża: stopa na ziemi stoi, poślizg mediana %.0f px/s (≤ 25, 15%% z 168), p90 %.0f (≤ 120)" % [mid, p90])
+	_ok(leap <= 3.8, "szarża: noga idzie płynnie (stopa względem ciała %.1f px w klatce, ≤ 3,8)" % leap)
 	_ok(air >= 0.08 and air <= 0.45, "szarża: bieg z fazą lotu (%.0f%% klatek bez stopy na ziemi)" % (air * 100.0))
 	_ok(knee >= 4.5, "szarża: kolana nad ziemią (%.1f px, ≥ 4,5)" % knee)
 	_ok(bob.y - bob.x <= 3.0, "szarża: głowa bez podskoków (%.1f px, ≤ 3)" % (bob.y - bob.x))
@@ -414,6 +420,7 @@ func _to_windup() -> void:
 	for flee: float in [0.0, 60.0, 100.0, LATE]:
 		var slip := 0.0
 		var jump := {"Foot": 0.0, "Hand": 0.0, "Head": 0.0}
+		var land := 0.0               # ruch stopy w klatce, w której bieg staje (px w świecie): bez zejścia (`_land_foot`) przeskakiwała na ziemię
 		var aloft := 0                # najdłuższy lot po zatrzymaniu (klatki): bieg ma fazę lotu, więc staje dopiero po wylądowaniu
 		var head := -INF              # px za oś gracza (ujemne: przed nią)
 		var claw := -INF
@@ -437,7 +444,7 @@ func _to_windup() -> void:
 				var ctx := {"grounded": true, "alive": true, "prey": gap if gap < 24.0 else INF}
 				var wind := t > DT * 1.5
 				if wind:
-					ctx.merge({"winding": true, "windup_remaining": WINDUP - t, "windup_duration": WINDUP, "motion_action": "claw"})
+					ctx.merge({"winding": true, "windup_remaining": WINDUP - t, "windup_duration": WINDUP, "motion_action": "claw_l" if k % 2 == 1 else "claw"})
 				e.motion_context(ctx)
 				e.pose(DT, "windup" if wind else "run", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, hs, st["gd"])
 				if t < 0.0:
@@ -449,6 +456,8 @@ func _to_windup() -> void:
 					var p := _bone(e, n) + (Vector3(x, 0.0, 0.0) if part == "Foot" else Vector3.ZERO)      # stopy w świecie, reszta przy ciele
 					if was.has(n) and not (part == "Foot" and (legs or bool(was["legs"]))):
 						jump[part] = maxf(float(jump[part]), Vector2(p.x - was[n].x, p.y - was[n].y).length() / PX)
+					elif was.has(n) and not legs:
+						land = maxf(land, Vector2(p.x - was[n].x, p.y - was[n].y).length() / PX)
 					was[n] = p
 					if part == "Foot":
 						slip = maxf(slip, _slide(e, n, was))
@@ -461,6 +470,7 @@ func _to_windup() -> void:
 			e.free()
 		var who := "stoi" if flee == 0.0 else "odchodzi, gdy Ślepiec już stanął" if flee == LATE else "ucieka %.0f px/s" % flee
 		_ok(slip <= 1.0 and float(jump["Foot"]) <= 2.0, "szarża → zamach, gracz %s: stopa na ziemi stoi (%.2f px w klatce, ≤ 1), druga dochodzi krokiem (%.2f, ≤ 2)" % [who, slip, jump["Foot"]])
+		_ok(land <= 2.0, "szarża → zamach, gracz %s: stopa w chwili zatrzymania schodzi na ziemię, nie przeskakuje (%.1f px w klatce, ≤ 2)" % [who, land])
 		_ok(aloft <= 3, "szarża → zamach, gracz %s: po zatrzymaniu ląduje w 0,05 s i dalej zawsze stoi na którejś nodze (najdłuższy lot %d klatek, ≤ 3)" % [who, aloft])
 		_ok(float(jump["Head"]) <= 1.5 and float(jump["Hand"]) <= 5.0, "szarża → zamach, gracz %s: głowa i dłonie bez skoku (%.2f i %.2f px w klatce, ≤ 1,5 i 5)" % [who, jump["Head"], jump["Hand"]])
 		_ok(head <= -5.8 and claw <= 0.0, "szarża → zamach, gracz %s: czaszka %.1f px przed jego osią (≥ 5,8), pazury nie przechodzą na wylot (%.1f px przed nią)" % [who, -head, -claw])
