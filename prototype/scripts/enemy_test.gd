@@ -641,12 +641,16 @@ func _test_listener() -> void:
 	l._target = player
 	l._perceive_t = 1.0
 	l._beh.tick_special(1.0 / 60.0)
-	var sent_wind: int = l._ai
+	var sent_wind: int = l.sent_ai
 	l._windup = 0.001
 	l._beh.tick_special(1.0 / 60.0)
-	check("Podsłuchacz/sieć: zapowiedź i krzyk wysłane razem ze swoim stanem", sent_wind == Enemy.Ai.WINDUP and l._ai == Enemy.Ai.SCREAM, "%d / %d" % [sent_wind, l._ai])
+	check("Podsłuchacz/sieć: zapowiedź i krzyk wysłane razem ze swoim stanem", sent_wind == Enemy.Ai.WINDUP and l.sent_ai == Enemy.Ai.SCREAM, "%d / %d" % [sent_wind, l.sent_ai])
 	var client := _spawn("podsluchacz", Vector2(x0 + 300.0, y))
 	client.set_physics_process(false)
+	client._update_sprite(0.0)
+	var fresh: bool = client.active and client._ai == Enemy.Ai.LISTEN and (client._spr.is_empty() or (client._spr[0] as AnimatedSprite2D).modulate == Color.WHITE)
+	client.reset_enemy()
+	check("Podsłuchacz/klient: przed pierwszą paczką i po restarcie czuwa, nie śpi", fresh and client.active and client._ai == Enemy.Ai.LISTEN, "%s %d" % [client.active, client._ai])
 	client._sync(client.global_position, client.hp, true, true, false, 0, Enemy.Ai.SCREAM, -1.0)
 	check("Podsłuchacz/klient: stan scream z `_sync` → `shield` w widoku, kierunek z serwera", bool(client.view_info()["shield"]) and client._net_face < 0.0)
 

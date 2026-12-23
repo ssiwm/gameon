@@ -18,6 +18,12 @@ func reset() -> void:
 	shield_t = 0.0
 	screams = 0
 	calm_t = 0.0
+	on_ready()
+
+## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
+func on_ready() -> void:
+	e.active = true
+	e._set_ai_state(e.Ai.LISTEN)
 
 ## W polu ochronnym boty nie marnują amunicji; przed pierwszym krzykiem nie ma go na liście zagrożeń.
 func threat_ok() -> bool:
