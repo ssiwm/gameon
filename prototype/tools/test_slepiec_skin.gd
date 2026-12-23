@@ -2,7 +2,7 @@ extends SceneTree
 ## Ślepiec: skóra, rany i wagi w widoku 3D (raport Slepiec-AAA etap 4; body_wounds.gd, enemy3d.gd `claw_gore`, rig_secondary.py `RELAX`, enemy_skin.py
 ## `GHOUL`). Rany leżą na skórze najwyżej 1 px od punktu trafienia i trzymają się ciała w marszu, szarży, przysiadzie, zamachu, śnie i po śmierci. Krew na
 ## pazurach dopiero po celnym ciosie, na tej dłoni, która trafiła, i idzie z nią; po ożywieniu ciało jest czyste. Siatka nie ciągnie się między nogami:
-## krawędzi dłuższych o > 3 cm niż w spoczynku jest w marszu i szarży najwyżej STRETCH.x, a najdłuższa rośnie o STRETCH.y (przed etapem 4: 339 i 16,6 cm).
+## krawędzi dłuższych o > 3 cm niż w spoczynku jest w marszu i szarży najwyżej STRETCH.x, a najdłuższa rośnie o STRETCH.y (przed etapem 4: 364 i 16,9 cm).
 ##   godot --headless --path prototype -s tools/test_slepiec_skin.gd     → ostatni wiersz: [SLEPIEC-SKIN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
