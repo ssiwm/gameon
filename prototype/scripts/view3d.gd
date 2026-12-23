@@ -1898,9 +1898,9 @@ func _sync_rigs() -> void:
 			c3.set_wade_wet(w_next)
 		c3.wade_depth = float(rig["wade"])
 		c3.ground_front = Level3D.rail_trench.is_empty()
-		var stand := Level3D.px_to_m(vis) + Vector3(0.0, float(c3.ground_m) - float(rig["wade"]), float(rig["lift"]))
+		var stand := Level3D.px_to_m(vis) + Vector3(float(c3.ground_x_m), float(c3.ground_m) - float(rig["wade"]), float(rig["lift"]))
 		c3.care_for(_care_patient(p, c3), stand)
-		actor.position = stand + Vector3(float(c3.work_x_m), -float(c3.sink_m), float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
+		actor.position = stand + Vector3(float(c3.work_x_m), -float(c3.sink_m), float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza); ground_x_m: cofnięty znad krawędzi progu
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)

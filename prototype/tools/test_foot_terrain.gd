@@ -12,7 +12,13 @@ extends SceneTree
 ##     zeskok z każdej krawędzi, grawitacja 900 px/s²): niższa stopa średnio blisko gruntu (dawniej 0,7–0,84 m nad nim — bieg w powietrzu),
 ##     stopa nie w gruncie, biodra najwyżej REACH_MAX od modelu (model z bronią schodzi na linię terenu, ręce nie sięgają nad głowę).
 ##  7. bieg i marsz tyłem w kucaniu po zwrocie w różnych chwilach kroku: stopa, którą sonda uznaje za stojącą, naprawdę jest nisko, na schodach
-##     nie siedzi w stopniu (najwyżej pojedyncze klatki przy samej krawędzi), a na płaskim nie obraca się skokiem.
+##     nie siedzi w stopniu (najwyżej pojedyncze klatki przy samej krawędzi), a na płaskim nie obraca się skokiem;
+##  8. zejście biegiem i w kucaniu, przodem i tyłem, po stromych schodach i schodkach terenu 16 px (`_descent`): kostka nie sięga ponad staw
+##     biodrowy, stopa nie przeskakuje w jednej klatce;
+##  9. postój i kucanie, gdy środek ciała wisi za krawędzią progu (`_ledge`): model cofa się na próg, stopy na nim stoją, biodra i broń na zwykłej
+##     wysokości;
+## 10. skos 40° w kucaniu i pod górę: kolano nad ziemią, but przylega piętą i czubkiem; przeniesienie postaci (odrodzenie, drzwi) nie zostawia
+##     stóp na dawnej wysokości.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -121,6 +127,98 @@ func _backward() -> void:
 		for way: String in deep:
 			var part: float = 100.0 * deep[way] / (8.0 * 60.0 * 2.0)
 			check("%s tyłem po schodach %s: stopa głębiej niż 5 cm w stopniu przez %.1f%% klatek (≤ 1,5%%)" % [anim, way, part], part <= 1.5)
+
+## Ciało 2D jak w grze (prostokąt 10 px, grawitacja 900 px/s²) schodzi w prawo po stopniach `h` co `w` px: najwyższe położenie kostki względem
+## stawu biodrowego i największy przeskok stopy względem bioder w jednej klatce (m) — najwyżej `top` i `jump`.
+func _descent(anim: String, back: bool, w: float, h: float, top: float, jump: float) -> void:
+	var v := 95.0 if anim == "run" else 45.0
+	var face := -1.0 if back else 1.0
+	var above := -INF
+	var leap := 0.0
+	_ground = func(dx: float) -> float: return -h * ceilf(maxf(dx + _x, 0.0) / w)
+	_c.back_run = back
+	for k in 3:
+		_x = -40.0 - 4.0 * k
+		_body_y = 0.0
+		var vy := 0.0
+		var was := {}
+		for i in 170:
+			_x += v * DT if i > 10 else 0.0
+			var sup := maxf(maxf(float(_ground.call(-5.0)), float(_ground.call(5.0))), float(_ground.call(0.0)))
+			if _body_y > sup + 0.01:
+				vy -= 900.0 * DT
+				_body_y = maxf(_body_y + vy * DT, sup)
+			else:
+				_body_y = sup
+			if _body_y <= sup:
+				vy = 0.0
+			_frame(anim, face, v if i > 10 else 0.0)
+			if i < 40:
+				continue
+			for s in ["Left", "Right"]:
+				var ankle: float = (_c._gp(_c._b[s + "Foot"]).origin as Vector3).y
+				above = maxf(above, ankle - (_c._gp(_c._b[s + "UpLeg"]).origin as Vector3).y)
+				var rel: float = ankle - (_c._gp(_c._b["Hips"]).origin as Vector3).y
+				leap = maxf(leap, absf(rel - float(was.get(s, rel))))
+				was[s] = rel
+	_c.back_run = false
+	var label := "%s %s po stopniach %.0f px co %.0f" % [anim, "tyłem" if back else "przodem", h, w]
+	check("%s: kostka najwyżej %+.2f m od stawu biodrowego (≤ %+.2f)" % [label, above, top], above <= top)
+	check("%s: stopa przesuwa się najwyżej o %.2f m na klatkę (≤ %.2f)" % [label, leap, jump], leap <= jump)
+
+## Postój, gdy ciało 2D stoi rogiem na progu 16 px, a jego środek jest 3 px za krawędzią.
+func _ledge() -> void:
+	for anim: String in ["idle", "crouch"]:
+		for side: float in [1.0, -1.0]:
+			_body_y = 0.0
+			_ground = func(_dx: float) -> float: return 0.0
+			_settle(anim, side)
+			var hips := _hips_y()
+			var gun: float = _c.muzzle_px.y
+			for drop: float in [16.0, 40.0]:
+				_ground = func(dx: float) -> float: return 0.0 if dx * side < -3.0 else -drop
+				_settle(anim, side)
+				var off := 0.0
+				for s in ["Left", "Right"]:
+					off = maxf(off, absf((_c._gp(_c._b[s + "Foot"]).origin as Vector3).y + float(_c.ground_m) - float(_c._ankle_y)))
+				var label := "%s, środek ciała za progiem %.0f px (%s)" % [anim, drop, "w prawo" if side > 0.0 else "w lewo"]
+				check("%s: stopy na progu (%.3f m), model cofnięty o %.2f m" % [label, off, -float(_c.ground_x_m) * side],
+					off < TOL and float(_c.ground_x_m) * side < -0.2)
+				check("%s: biodra %+.3f m, wylot broni %+.1f px względem płaskiego" % [label, _hips_y() - hips, _c.muzzle_px.y - gun],
+					absf(_hips_y() - hips) < 0.03 and absf(_c.muzzle_px.y - gun) < 1.0)
+
+## Skos 40°: kolano w kucaniu, but od pięty po czubek, stopy po przeniesieniu.
+func _slope_pose() -> void:
+	for side: float in [1.0, -1.0]:
+		for up: bool in [false, true]:
+			for anim: String in ["idle", "crouch"]:
+				var k := 0.84 if up else -0.84
+				_ground = func(dx: float) -> float: return k * dx * side
+				_body_y = 5.0 * 0.84
+				_settle(anim, side)
+				var knee := INF
+				var gap := 0.0
+				for s in ["Left", "Right"]:
+					var kp: Vector3 = _c._gp(_c._b[s + "Leg"]).origin
+					knee = minf(knee, kp.y + float(_c.ground_m) + (_body_y - float(_ground.call(_c._to_px(kp).x))) / Char3D.WP_PER_M)
+					var fb: int = _c._b[s + "Foot"]
+					var rest: Transform3D = _c._sk.get_bone_global_rest(fb)
+					var rel: Transform3D = _c._gp(fb) * rest.affine_inverse()
+					if anim == "crouch" and s == "Right":
+						continue                                             # tylna noga w kucaniu stoi na palcach
+					for d: float in [Char3D.FOOT_HEEL, Char3D.FOOT_TOE]:
+						var p: Vector3 = rel * Vector3(rest.origin.x + d, rest.origin.y - float(_c._ankle_y), rest.origin.z)
+						gap = maxf(gap, absf(p.y + float(_c.ground_m) + (_body_y - float(_ground.call(_c._to_px(p).x))) / Char3D.WP_PER_M))
+				var label := "skos 40° %s, %s (%s)" % ["w górę" if up else "w dół", anim, "w prawo" if side > 0.0 else "w lewo"]
+				check("%s: kolano %.2f m od ziemi (≥ −0,05)" % [label, knee], knee >= -0.05)
+				check("%s: podeszwa najdalej %.3f m od skosu (≤ 0,03)" % [label, gap], gap <= 0.03)
+	_ground = func(_dx: float) -> float: return _body_y
+	_body_y = 0.0
+	_settle("idle", 1.0)
+	_body_y = 400.0
+	_settle("idle", 1.0, 0.0, true, 2)
+	var far := maxf(absf(float(_foot("Left")[0])), absf(float(_foot("Right")[0])))
+	check("przeniesienie o 400 px: stopy od razu na nowym gruncie (%.3f m)" % far, far < TOL)
 
 func _hips_y() -> float:
 	return (_c._gp(_c._b["Hips"]).origin as Vector3).y + float(_c.ground_m)
@@ -289,6 +387,16 @@ func _process(_d: float) -> bool:
 		check("sprint w dół (%s): biodra najwyżej %.2f m od modelu (model na linii terenu, ręce przy broni)" % [st[2], hips_off], hips_off <= Char3D.REACH_MAX + 0.05)
 		check("sprint w dół (%s): krok krótszy i szybszy na stromiźnie (stromizna %.2f)" % [st[2], _c.terrain_steep], float(_c.terrain_steep) > 0.5)
 	_backward()
+	# 8.–10. zejścia, próg, skos
+	_descent("run", false, 8.0, 8.0, 0.0, 0.40)
+	_descent("run", true, 12.0, 8.0, 0.0, 0.42)
+	_descent("run", false, 32.0, 16.0, 0.0, 0.42)
+	_descent("run", true, 32.0, 16.0, 0.0, 0.42)
+	_descent("crouch_walk", true, 12.0, 8.0, 0.2, 0.32)
+	_descent("crouch_walk", false, 12.0, 8.0, 0.1, 0.32)
+	_descent("crouch_walk", false, 32.0, 16.0, 0.0, 0.45)
+	_ledge()
+	_slope_pose()
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)
