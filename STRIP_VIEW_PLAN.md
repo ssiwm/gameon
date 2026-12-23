@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowa M-83 (1.7.983). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983) i SPREAD-12 (1.7.985). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -66,9 +66,19 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   nie schodzi oka poniżej 0,40 m od części, dalej zwęża kąt.
 - **Wymiana lufy:** schodzi cały przód broni, stary i nowy zestaw jeden nad drugim, urządzenie wylotowe czeka z boku i wchodzi na nowy wylot.
 
+### E2 — SPREAD-12 (1.7.985)
+
+- **Części:** 46 w broni fabrycznej, do tego lufa obcięta i z dławikiem (każda z łożem, nakładką, rurą gazową i nasadą), większy bęben i magazynek na 8.
+  Bęben rozkłada się na korpus, pokrywę, koło, sprężynę, oś, kluczyk i donośnik; zamek 12 ga, zaczep zamka i nabój 12/70 z kodu.
+  `gunstrip_spread12.glb`: 260 tys. trójkątów, 8,9 MB, w jednym zestawie części na ekranie poniżej 190 tys.
+- **Rodzina AK:** suwadło, sprężyna, zespół spustowy, okucia drewna i zatrzask magazynka wspólne z M-83 — `gun_strip_ak.py`.
+- **Krótka rozbiórka:** bęben schodzi w całości, obrócony tarczą do gracza; zespół części obraca się razem ze swoją częścią główną.
+- **Drewno:** `tone` w układzie przygasza skórę części, bo jasna okładzina w lampach widoku była prześwietlona.
+- **Koszt:** jak M-83 (pomiar na przemian w jednym oknie, 1080p: 21–22 ms na klatkę i ok. 6 ms GPU obu broni przy procesorze zajętym innymi zadaniami).
+
 ### E3 — dalej
 
-1. SPREAD-12 i reszta broni palnej. LR-7, HYM-9 i broń biała wymagają innego podziału
+1. Reszta broni palnej. LR-7, HKM-9 i broń biała wymagają innego podziału
    (ogniwo i soczewki, zbiornik i dysza, ostrze) albo zostają przy dzisiejszym stole — do decyzji przy planie broni.
 2. Wymiana pozostałych gniazd w tym samym widoku.
 3. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
@@ -76,9 +86,10 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 ## 4. Dodanie broni
 
 1. Skrypt części `tools/gun_strip_<klucz>.py`: cięcia modelu gry, bryły wnętrza i `LAYOUT`; wspólne narzędzia (`split`, `shed`, `solidify`, `prism`,
-   `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
+   `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`,
+   a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
    `lips`, `action` (co cofa się przy próbie zamka i o ile), `work` / `oil` (czynności), `swap` (`kind` „slide” albo „front”), `extra` (części
-   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`.
-2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83`, import headless, `python tools/tex_vram.py --check`.
+   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno).
+2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
 4. Zestawy części w `KITS` / `SWAPS` testu; test znajduje układy sam i zgłasza brak zestawu.

@@ -25,7 +25,8 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"cover": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "carrier": [["mech_bolt_back", 2, -10.0], ["mech_bolt_fwd", 3, -10.0]],
 	"bolt": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]], "gas_tube": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]],
 	"brake": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]], "stock": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
-	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]]}
+	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "drum_cover": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]],
+	"drum_rotor": [["strip_click", 8, -9.0], ["strip_click", 8, -9.0]]}
 
 var data: Dictionary
 var info := {}                                ## nazwa → wpis układu: bryły generatora i części z montażu (`extra`)

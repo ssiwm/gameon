@@ -39,6 +39,7 @@ const MATS := {
 	"follower": [Color(0.42, 0.42, 0.42), Color(0.7, 0.7, 0.7), 1.0, 0.48, 0.4], "wood": [Color(0.17, 0.085, 0.045), Color(0.30, 0.18, 0.10), 0.0, 0.55, 1.0],
 	"handle": [Color(0.17, 0.105, 0.06), Color(0.34, 0.23, 0.14), 0.0, 0.6, 1.0], "bristle": [Color(0.42, 0.33, 0.2), Color(0.5, 0.4, 0.25), 0.0, 0.85, 0.0],
 	"cloth": [Color(0.40, 0.39, 0.36), Color(0.46, 0.45, 0.42), 0.0, 0.95, 0.0], "can": [Color(0.19, 0.24, 0.17), Color(0.5, 0.5, 0.48), 0.55, 0.42, 0.0],
+	"hull": [Color(0.40, 0.035, 0.025), Color(0.55, 0.12, 0.09), 0.0, 0.40, 0.0], "paint": [Color(0.05, 0.052, 0.055), Color(0.30, 0.30, 0.30), 0.2, 0.62, 0.3],
 }
 ## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
 const STEEL_SHADER := """
@@ -162,6 +163,7 @@ var _olds: Array = []                         ## wymiana: bryły starego i noweg
 var _news: Array = []
 var _moves := {}                              ## miejsca części przesunięte przez wariant (dłuższa lufa spycha kompensator)
 var _skins := {}                              ## id montażu → materiał z jego modelu (`ext_<id>`)
+var _tones := {}                              ## przygaszone kopie skór (`tone` części)
 var _from := Transform3D.IDENTITY             ## broń na stole / w imadle
 var _to := Transform3D.IDENTITY               ## broń przed kamerą
 var _feed := Transform3D.IDENTITY             ## magazynek na płótnie względem miejsca w broni
@@ -272,7 +274,7 @@ func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
 		mi.owner = null
 		for i in mi.mesh.get_surface_count():
 			var mn := String(mi.mesh.surface_get_material(i).resource_name)
-			mi.set_surface_override_material(i, ext if mn == "ext" and ext != null else _mat(mn))
+			mi.set_surface_override_material(i, _toned(ext, n) if mn == "ext" and ext != null else _mat(mn))
 			if mn == "ext":
 				_ext.append([mi, i])
 		if n.begins_with("tool_"):
@@ -343,6 +345,18 @@ static func _skin(path: String) -> Material:
 	src.free()
 	return out
 
+## Skóra broni `m` przygaszona o `tone` części `n`: jasne drewno w świetle lamp widoku byłoby prześwietlone.
+func _toned(m: Material, n: String) -> Material:
+	var tone := float((data["parts"].get(n, {}) as Dictionary).get("tone", 1.0))
+	if tone >= 1.0 or not m is BaseMaterial3D:
+		return m
+	var at := "%d %s" % [m.get_instance_id(), tone]
+	if not _tones.has(at):
+		var out := m.duplicate() as BaseMaterial3D
+		out.albedo_color = Color(out.albedo_color.r * tone, out.albedo_color.g * tone, out.albedo_color.b * tone, out.albedo_color.a)
+		_tones[at] = out
+	return _tones[at]
+
 ## Tekstury 4K zewnętrznych brył, gdy wczytały się w tle.
 func _near_skin() -> void:
 	if _near or not GunModel.is_ready(near_path(key)):
@@ -352,7 +366,7 @@ func _near_skin() -> void:
 		return
 	var m := _skin(near_path(key))
 	for e in _ext:
-		(e[0] as MeshInstance3D).set_surface_override_material(int(e[1]), m)
+		(e[0] as MeshInstance3D).set_surface_override_material(int(e[1]), _toned(m, String((e[0] as Node).name)))
 
 func _dress(mi: MeshInstance3D) -> void:
 	mi.layers = LAYER_LIT                                        # bez warstwy świata: ciepłe lampy pokoju nie żółcą stali
@@ -483,7 +497,7 @@ func _show_variant(more: Array) -> void:
 				var mn := String(mi.mesh.surface_get_material(i).resource_name)
 				var m := _part_skin(mn.trim_prefix("ext_")) if mn.begins_with("ext_") else null
 				if m != null:
-					mi.set_surface_override_material(i, m)
+					mi.set_surface_override_material(i, _toned(m, n))
 
 # ---------------------------------------------------------------- tryby
 
@@ -654,14 +668,14 @@ func _pose_strip(delta: float, cut: bool) -> void:
 		var w: float = ws.get(root, 0.0)
 		var spot := _spot(root)
 		var off := (spot - a) * w                                # przesunięcie całego zespołu
-		var yaw := deg_to_rad(float(p["d"].get("yaw", 0.0))) * w if root == n else 0.0
-		var place: Vector3 = (p["mm"] as Vector3) + off
+		var turned := Basis(Vector3.UP, deg_to_rad(float((parts[root]["d"] as Dictionary).get("yaw", 0.0))) * w)     # zespół obraca się w całości
+		var place: Vector3 = a + off + turned * ((p["mm"] as Vector3) - a)
 		var now := place
 		if root == lead:
 			now.z += fwd
 		if back > 0.0 and (action["parts"] as Array).has(n):
 			now.x -= back
-		var b := Basis(Vector3.UP, yaw)
+		var b := turned
 		if back > 0.0 and n == String(action["spring"]):         # ściśnięta w zamku: tylny koniec stoi na szkielecie
 			now.x -= back * 0.5
 			b = Basis.from_scale(Vector3(1.0 - back / (p["size"] as Vector3).x, 1.0, 1.0))
@@ -760,7 +774,7 @@ func _place(e: float) -> void:
 		var p: Dictionary = parts[n]
 		var ps: Array = _pose_mm[n]
 		var xf := Transform3D((ps[3] as Basis) * (p["basis"] as Basis), _to_m(ps[0]))
-		if feed and (n == "mag_tube" or String(p["d"].get("with", "")) == "mag_tube" or (p["d"].get("replaces", []) as Array).has("mag_tube")):
+		if feed and (_base(n) == "mag_tube" or String(p["d"].get("with", "")) == "mag_tube" or (p["d"].get("replaces", []) as Array).has("mag_tube")):
 			xf = (_feed * xf).interpolate_with(xf, e)
 		if bool(p["d"].get("away", false)):                      # kolba odjeżdża poza kadr przed rozbiórką i wraca na końcu
 			xf.origin += Vector3(-0.45, -0.12, 0.0) * smoothstep(0.0, 1.0, minf(1.0, 3.0 * _opened()))
