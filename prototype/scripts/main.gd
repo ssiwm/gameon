@@ -4981,7 +4981,7 @@ func _leech_test() -> void:
 		await get_tree().create_timer(0.8).timeout
 		box_ok = NoiseMgr.flares == 3
 	check.call("skrzynki z flarami: %d na mapie, podniesienie dodaje 2 (flary %d)" % [boxes.size(), NoiseMgr.flares], boxes.size() >= 3 and box_ok)
-	# śmierć → ekstrakcja → sukces; fala, w której zginęła, opada (L18: do 1.7.976 stała do końca misji)
+	# śmierć → ekstrakcja → sukces; fala, w której zginęła, opada (L18: do 1.7.984 stała do końca misji)
 	lc.surge_state = "on"
 	lc._surge_t = 2.0
 	lc._hit(lc.max_hp, true)
