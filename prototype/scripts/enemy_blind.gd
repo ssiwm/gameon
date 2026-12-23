@@ -27,6 +27,8 @@ const Mind := preload("res://scripts/blind_motion.gd").Mind
 const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
 const BRAKE := 0.12          ## …ale hamuje najpóźniej tyle s przed kontaktem (krótki zamach na HARD)
+const STOP_A := 1100.0       ## px/s²: szarża hamuje przed źródłem dźwięku (ok. 13 px, 0,15 s) zamiast stanąć w jednej klatce; nigdy nie sięga dalej niż dawniej
+const STOP_V := 30.0         ## px/s: tak dochodzi ostatni piksel
 const PRESS_STILL := 0.10    ## s w miejscu przed graczem, po których pęd szarży przepada (kto odejdzie wcześniej, tego dalej dogania jego prędkością)
 const LEVEL_DY := 20.0       ## px różnicy wysokości, do których pilnuje odstępu
 const PREY_NEAR := 24.0      ## px: dalej pazury i tak nikogo nie dosięgną
@@ -54,6 +56,7 @@ var _first := -1             ## klient: `net_bits` z pierwszej paczki, na czas, 
 var lunge_wind := 0.0        ## s zapowiedzi szarży (stan Ai.ALERT: staje i odwraca się ku źródłu)
 var lunge_t := 0.0           ## s trwania szarży (stan Ai.LUNGE: pędzi w stronę źródła dźwięku)
 var lunge_dir := 1.0
+var skids := false           ## szarża właśnie hamuje (poza, `Mind.SKID`)
 var lunge_pos := Vector2.ZERO ## dokąd (z błędem lokalizacji) leci szarża
 var lunge_cd := 0.0
 
@@ -71,6 +74,7 @@ func reset() -> void:
 	_hark_cd = 0.0
 	_seek_t = 0.0
 	_pausing = false
+	skids = false
 	_first = -1
 
 func tick_prelude(delta: float) -> void:
@@ -121,7 +125,10 @@ func derive_mid() -> int:
 ## Szarża: pędzi w stronę źródła (z błędem lokalizacji), nie sprawdzając drogi; kończy po czasie albo za źródłem; na styku z graczem bije.
 func drive(_delta: float, target: Node2D, speed: float) -> bool:
 	if lunge_t > 0.0:
-		e.velocity.x = lunge_dir * speed * float((e._def.get("lunge", {}) as Dictionary).get("mult", 2.0))
+		var full := speed * float((e._def.get("lunge", {}) as Dictionary).get("mult", 2.0))
+		var v := full if target != null else _brake(speed, full)
+		skids = v < full * 0.95
+		e.velocity.x = lunge_dir * v
 		if target != null:
 			e._try_begin_attack(target)
 			if e._windup > 0.0:
@@ -130,6 +137,19 @@ func drive(_delta: float, target: Node2D, speed: float) -> bool:
 				_press_still = 0.0
 		return true
 	return false
+
+## Prędkość szarży, która nikogo jeszcze nie wyczuła: hamuje tak, żeby stanąć na źródle dźwięku, a pod koniec czasu schodzi do marszu. Mur tuż
+## przed nim (także za źródłem, do `overrun`) — nie wyhamuje.
+func _brake(speed: float, full: float) -> float:
+	var left := maxf((lunge_pos.x - e.global_position.x) * lunge_dir, 0.0)
+	var v := minf(sqrt(2.0 * STOP_A * left), speed * 0.85 + STOP_A * lunge_t)
+	if v >= full or _wall_within(maxf(minf(left, 16.0) + float((e._def.get("lunge", {}) as Dictionary).get("overrun", 0.0)), 16.0)):
+		return full
+	return maxf(v, STOP_V)
+
+## Bije na zmianę prawą i lewą. Licznik ciosów zna też klient, a rośnie dopiero w chwili ciosu, więc zamach i cios to zawsze ta sama ręka.
+func attack_action() -> String:
+	return "claw_l" if e.visual_attack_seq % 2 == 1 else "claw"
 
 ## Trafiony w zapowiedzi szarży nie stoi (zapowiedź przerwana).
 func on_damaged() -> void:
@@ -204,6 +224,8 @@ func mind() -> int:
 		return Mind.REST
 	if lunge_wind > 0.0:
 		return Mind.COIL
+	if lunge_t > 0.0 and skids and e._target == null and not e.winding:
+		return Mind.SKID
 	if e._target != null or e.winding or lunge_t > 0.0:
 		return Mind.FIGHT
 	if not e._has_lead:
@@ -319,6 +341,8 @@ func view_extra(d: Dictionary) -> void:
 	d["way"] = 1.0 if bits & 128 != 0 else -1.0
 	d["up"] = ((bits >> 8) & 3) - 1
 	d["alert"] = int(d["mind"]) == Mind.COIL
+	if e.winding:
+		d["motion_action"] = attack_action()
 	d["prey"] = _prey_px()
 
 ## Odległość (px, ze znakiem) do najbliższego gracza przed nim, na tym samym poziomie, albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd

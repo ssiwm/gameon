@@ -151,7 +151,7 @@ const SPEC := {
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
 			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
-		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "claw_stop": 2.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.62, "claw_stop": 2.0, "hit_amp": 1.15, "hit_zones": {"head": [38.0, 16.0, 0.6], "heavy": [1.5, 0.16, 0.6]}, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
@@ -3471,6 +3471,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		elif charge > 0.0:
 			_charge_m = charge
 			cycle_px = 4.0 * charge * _scale / PX                       # szarża: liniowa podpora przesuwa stopę o 4 × pół wykroku na cykl
+			if _blind != null:
+				cycle_px = _blind.run_cycle(charge)                      # bieg z fazą lotu: podpora trwa krócej niż pół cyklu
+				if anim == "run" and _prev_anim != "run":
+					_phase = _blind.run_start(charge)
 		elif _spec.get("crawler", false) and _leg_len.has("Right"):
 			cycle_px = 4.0 * _crawl_step() * _scale / PX                 # pełzacz: liniowa podpora kończyn (`_crawler_support`)
 		elif not _spec.get("quad", false):
@@ -7515,9 +7519,14 @@ func _biped_params(anim: String) -> Dictionary:
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
 					else:
 						p["hR" if side == "Right" else "hL"] = hand + Vector3(0.16 + 0.12 * cos(ph) * sg, 0.20, 0.0)
+			if _blind != null:
+				_blind.run(p, ph, _charge_m if _charge_m > 0.0 else _charge_step("run"))
 			if _spec.has("gallop") and _sp == 2:
 				_gallop_params(p, ph)
 		"skid":
+			if _blind != null:
+				_blind.skid(p)
+				return p
 			# hamowanie po szarży (Wołek, stan 5; raport Wolek-AAA L3): ciężar odrzucony w tył nad tylną, ugiętą nogą, przednia zaparta daleko
 			# przed biodrami, ramiona rozrzucone nisko na boki dla równowagi. Stopy jadą z ciałem (poślizg) — bez fazy kroku; drżenie z wysiłku.
 			var h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
@@ -8732,14 +8741,28 @@ func _rush_stop() -> void:
 	if _foot_locks.has("Right") != _foot_locks.has("Left"):
 		swing = "Left" if _foot_locks.has("Right") else "Right"
 	elif not _foot_locks.has("Right"):
-		swing = "Right" if (_foot_world["Right"] as Vector3).y > (_foot_world["Left"] as Vector3).y else "Left"
-		var stand := "Left" if swing == "Right" else "Right"
-		_foot_locks[stand] = _foot_world[stand]
-		_steps.erase(stand)
-		_foot_ease.erase(stand)
+		var stand: String = _blind.landing() if _blind != null else "Left" if (_foot_world["Right"] as Vector3).y > (_foot_world["Left"] as Vector3).y else "Right"
+		swing = "Left" if stand == "Right" else "Right"
+		_land_foot(stand)
 	if swing != "":
 		_steps[swing] = [_foot_world[swing], 0.0, 0.4 * (float(_leg_len[swing][0]) + float(_leg_len[swing][1])), 2.0]
 		_foot_ease.erase(swing)
+
+## Stanął w locie między krokami: noga, która miała wylądować, ląduje pod sobą, najdalej LAND_REACH przed biodrami albo za nimi. Kotwica w powietrzu
+## przeskakiwała na ziemię w postawie o 6–9 px w jednej klatce.
+const LAND_T := 0.05                         ## s
+const LAND_REACH := 0.45                     ## ułamek długości nogi
+var _land := {}                              ## strona → [m od kotwicy w świecie, s]
+func _land_foot(side: String) -> void:
+	var g := _sk.global_transform
+	var at: Vector3 = g.affine_inverse() * (_foot_world[side] as Vector3)
+	var hip := _gp(_b[side + "UpLeg"]).origin.x
+	var reach := LAND_REACH * (float(_leg_len[side][0]) + float(_leg_len[side][1]))
+	var down := g * Vector3(clampf(at.x, hip - reach, hip + reach), _ground_y(side), at.z)
+	_land[side] = [(_foot_world[side] as Vector3) - down, 0.0]
+	_foot_locks[side] = down
+	_steps.erase(side)
+	_foot_ease.erase(side)
 
 ## Znów rusza w tym samym zamachu, bo gracz właśnie odszedł: bieg zaczyna się od fazy, w której stopa bardziej z tyłu stoi tam, gdzie stoi, więc
 ## odpycha się nią, a druga od razu idzie w przód. Bez tego sunął za graczem w postawie, a stopy przeskakiwały po ziemi o 5 px.
@@ -8755,8 +8778,7 @@ func _rush_go() -> void:
 			at = x
 	if push == "" or step <= 0.0:
 		return
-	var k := 0.5 + (1.0 - clampf(at / step, -1.0, 1.0)) * 0.25
-	_phase = TAU * fposmod(k + (0.0 if push == "Right" else 0.5), 1.0)
+	_phase = _blind.run_start(step, push)
 
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
@@ -8801,6 +8823,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "charge"                                # szarża: tułów nisko, ręce odrzucone, długie kroki
 	elif _sp == 5 and not _dead and _spec.get("stun", false):
 		key = "skid"                                  # hamowanie po szarży: odchylony, zaparty, pięści orzą grunt (stan 5, Wołek)
+	elif _blind != null and not _dead and anim == "run" and _blind.mind == BlindMotion.Mind.SKID:
+		key = "skid"                                  # koniec szarży: zapiera się i hamuje (raport Slepiec-AAA A3)
 	elif anim == "run" and not _dead and _spec.has("lunge_pose"):
 		key = "charge"                                # Ślepiec w szarży `Ai.LUNGE`: pochylony, pazury przed sobą, długi krok (E4)
 	elif _blind != null and not _dead and key == "walk" and _blind.coil > 0.0 and _blind.mind == BlindMotion.Mind.COIL:
@@ -8812,7 +8836,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 	if _w.is_empty():
 		_w[key] = 1.0
 	# wagi póz bazowych dążą do 1 dla bieżącej animacji (płynne przejścia idle ↔ chód ↔ zapowiedź ↔ sen)
-	var kk := 1.0 - exp(-BLEND_RATE * (1.0 + 1.5 * _blind.coil if _blind != null else 1.0) * delta)
+	var kk := 1.0 - exp(-BLEND_RATE * (_blind.haste() if _blind != null else 1.0) * delta)
 	var sum := 0.0
 	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"]:
 		var cur := float(_w.get(n, 0.0))
@@ -10029,6 +10053,10 @@ func _apply_biped(p: Dictionary) -> void:
 	var far := {}                                      # `one_step`: m od stojącej stopy do jej celu
 	for side in _steps:
 		(_steps[side] as Array)[1] = float((_steps[side] as Array)[1]) + _pose_dt
+	for side in _land.keys():
+		(_land[side] as Array)[1] = float((_land[side] as Array)[1]) + _pose_dt
+		if float((_land[side] as Array)[1]) >= LAND_T or not _foot_locks.has(side):
+			_land.erase(side)
 	for side in _foot_ease.keys():
 		var ease: Array = _foot_ease[side]
 		ease[1] = float(ease[1]) + _pose_dt
@@ -10138,6 +10166,9 @@ func _apply_biped(p: Dictionary) -> void:
 				# Skok pozycji, obrót albo przekroczenie zasięgu kończy podporę zamiast rozciągać kończynę.
 				elif locked.distance_to(target) < hold and level:
 					target = locked
+					if _land.has(side):
+						var fall: Array = _land[side]
+						target += _sk.global_transform.basis.inverse() * (fall[0] as Vector3) * (1.0 - float(fall[1]) / LAND_T)
 				else:
 					if own:
 						_ease_from(side, locked - target)
@@ -10178,7 +10209,7 @@ func _apply_biped(p: Dictionary) -> void:
 			# IK nie może utrzymać podpory poza zasięgiem: zwolnij kotwicę, nie deklaruj nieruchomej stopy.
 			_foot_locks.erase(side)
 		_set_global_basis(foot, fb)
-		if one and grounded and (_foot_locks.has(side) or turn_down):
+		if one and grounded and not _land.has(side) and (_foot_locks.has(side) or turn_down):
 			stood[side] = [target, pole, fb]                    # podeszwę wyrównuje przebieg niżej, raz, gdy stoją już obie nogi
 		elif grounded:
 			for correction in 2:

@@ -6364,6 +6364,7 @@ func _slepiec_all() -> void:
 	await _test_slepiec_gap()
 	await _test_slepiec_hurt()
 	await _test_slepiec_mind()
+	await _test_slepiec_brake()
 
 ## Jedna szarża Ślepca z miejsca na dźwięk `src`: co się wydarzyło do jej końca i końca ogłuszenia (czas z sumy `delta`).
 func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
@@ -6940,6 +6941,66 @@ func _test_slepiec_mind() -> void:
 	e._beh.maybe_lunge(Vector2(x + 160.0, y), 160.0, 3.0)
 	check("Ślepiec/nasłuch: głośny dźwięk → zapowiedź w widoku", mind.call() == Mind.COIL and bool(e.view_info()["alert"]))
 	for k in [e, c, strip]:
+		k.queue_free()
+	await get_tree().physics_frame
+
+## Szarża hamuje przed źródłem dźwięku zamiast stanąć w jednej klatce (raport Slepiec-AAA A3), nigdy nie sięga dalej niż bez hamowania, a przy murze
+## nie hamuje. Bije na zmianę obiema rękami i zna odległość do gracza, na którym pazury mają stanąć (A4).
+func _test_slepiec_brake() -> void:
+	const Mind := preload("res://scripts/blind_motion.gd").Mind
+	var y := -10500.0
+	var x := FAR_X + 42500.0
+	var strip := _floor(x - 400.0, x + 400.0, y)
+	var e := _spawn("slepiec", Vector2(x, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var full: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * float((e._def["lunge"] as Dictionary)["mult"])
+	for c: Array in [["do źródła", 80.0], ["do końca czasu", 290.0]]:
+		e.active = true
+		e.global_position = Vector2(x, y)
+		e._target = null
+		e._beh.lunge_cd = 0.0
+		var src := Vector2(x + float(c[1]), y)
+		e._lead_at(src)
+		e._beh.maybe_lunge(src, float(c[1]), 3.0)
+		var t := 0.0
+		while t < 1.5 and e._beh.lunge_t <= 0.0:
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+		t = 0.0
+		var v := full
+		var top := 0.0
+		var drop := 0.0
+		var skid := 0.0
+		var early := false
+		while t < 1.5 and e._beh.lunge_t > 0.0:
+			var at: float = e.global_position.x
+			await get_tree().physics_frame
+			var dt := get_physics_process_delta_time()
+			t += dt
+			var now: float = (e.global_position.x - at) / dt
+			top = maxf(top, now)
+			if t > 0.1:
+				drop = maxf(drop, v - now)
+			v = now
+			if int(e.view_info()["mind"]) == Mind.SKID:
+				skid += dt
+				early = early or src.x - e.global_position.x > 20.0 and e._beh.lunge_t > 0.2
+		check("Ślepiec/hamowanie, %s: pełna prędkość jak dotąd, potem hamuje 0,06–0,25 s" % c[0], absf(top - full) < 3.0 and skid >= 0.06 and skid <= 0.25 and not early, "%.0f px/s (dawniej %.0f), hamuje %.2f s" % [top, full, skid])
+		check("Ślepiec/hamowanie, %s: bez zatrzymania w jednej klatce" % c[0], drop <= full * 0.45, "największy spadek %.0f px/s w kroku" % drop)
+		check("Ślepiec/hamowanie, %s: nie sięga dalej niż dawniej" % c[0], e.global_position.x <= minf(src.x + 4.0, x + full * float((e._def["lunge"] as Dictionary)["time"]) + 2.0), "x +%.0f px" % (e.global_position.x - x))
+
+	# cios na zmianę: zamach i cios tą samą ręką, następny drugą
+	var hands: Array[String] = []
+	for i in 3:
+		e.winding = true
+		var wind: String = String(e.view_info()["motion_action"])
+		e.visual_attack(e._beh.attack_action())
+		e.winding = false
+		check("Ślepiec/cios %d: zamach i cios tą samą ręką" % (i + 1), wind == e.visual_attack_action, "%s, %s" % [wind, e.visual_attack_action])
+		hands.append(wind)
+	check("Ślepiec/cios: na zmianę prawą i lewą", hands[0] != hands[1] and hands[0] == hands[2], str(hands))
+	for k in [e, strip]:
 		k.queue_free()
 	await get_tree().physics_frame
 
