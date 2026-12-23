@@ -3,10 +3,11 @@ extends SceneTree
 ## grawitacja 900 px/s² przy zejściu z krawędzi), sonda gruntu jak player.gd `_foot_probe`, kamera jedzie za postacią. Linia gruntu
 ## rysowana tylko w tym podglądzie (narzędzie, nie gra). Zapisuje klatki PNG (30 kl./s); film składa ffmpeg:
 ##   godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st [--terrain=dig|dig12|gravel|slope|terrace|flat] [--speed=95] [--anim=run]
-##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--noterrain]
+##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--back] [--at=PX] [--noterrain]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/st/f_%03d.png -pix_fmt yuv420p st.mp4
 ## Teren: terrace — schodki terenu (16 px w dół co 32 px, pagórek 1.1 / 1.2), dig — schody wykopu po skosie (stopień 8 px co 8 px), dig12 — stopień 8 px co 12 px, gravel — zsyp żwiru (4 px co 4 px),
-## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę gładkiego skosu).
+## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę).
+## `--back` — idzie tyłem (patrzy przeciwnie do ruchu); `--at` — początek w tym punkcie x, dla postoju przy krawędzi (krawędź pierwszego stopnia ma x = 0).
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 const W := 960
@@ -26,6 +27,8 @@ var _speed := 95.0
 var _zoom := 8.0
 var _terrain := "dig"
 var _up := false
+var _back := false
+var _at := NAN
 var _debug := "--debug" in OS.get_cmdline_user_args()
 var _dbgft := ""                            ## --dbgft=OD-DO: stan stóp (char3d `_ft`) w tych klatkach
 var _metrics := "--metrics" in OS.get_cmdline_user_args()
@@ -67,6 +70,10 @@ func _initialize() -> void:
 			label = a.substr(8)
 		elif a == "--up":
 			_up = true
+		elif a == "--back":
+			_back = true
+		elif a.begins_with("--at="):
+			_at = float(a.substr(5))
 		elif a.begins_with("--dbgft="):
 			_dbgft = a.substr(8)
 		elif a == "--noterrain":
@@ -101,8 +108,11 @@ func _initialize() -> void:
 	_x = (FLAT + 140.0) if _up else -FLAT * 0.8
 	if _up:
 		_x = 160.0
-	_y = _ground(_x)
+	if not is_nan(_at):
+		_x = _at
+	_y = _support()
 	_cam = Vector2(_x, _y)
+	_c.back_run = _back and _speed > 0.0
 
 ## Grunt (px w górę) w punkcie x świata: płasko do 0, dalej schody w dół w stronę +x.
 func _ground(x: float) -> float:
@@ -187,7 +197,8 @@ func _process(_d: float) -> bool:
 	_line.points = pts
 	_c._set_on_screen(true)
 	_c.terrain(-_y, Callable(self, "_probe") if _probe_on and grounded else Callable())
-	_c.update(DT, anim, dir, Vector2(dir, 0.0), _speed if moving and _tick > 20 else 0.0, true)
+	var face := -dir if _back else dir
+	_c.update(DT, anim, face, Vector2(face, 0.0), _speed if moving and _tick > 20 else 0.0, true)
 	if _metrics and _tick > 40:
 		var row := [_tick, _x, _y]
 		for side in ["Left", "Right"]:
