@@ -391,6 +391,22 @@ def coil(p0, p1, r, turns, dead=1.0, n=22):
     return out
 
 
+def ribbon(name, path, w, th, m):
+    """Taśma sprężyny spiralnej: `path` — [(y, z), …] wokół osi X, szerokość `w` wzdłuż osi, grubość `th`."""
+    bm = bmesh.new()
+    rings = []
+    for i, (y, z) in enumerate(path):
+        r = math.hypot(y, z)
+        ny, nz = y / r * th / 2, z / r * th / 2
+        rings.append([bm.verts.new(p) for p in ((-w / 2, y - ny, z - nz), (w / 2, y - ny, z - nz), (w / 2, y + ny, z + nz), (-w / 2, y + ny, z + nz))])
+    for a, b_ in zip(rings, rings[1:]):
+        for k in range(4):
+            bm.faces.new((a[k], a[(k + 1) % 4], b_[(k + 1) % 4], b_[k]))
+    bm.faces.new(rings[0])
+    bm.faces.new(rings[-1])
+    return obj(name, bm, m, smooth=60)
+
+
 def join(name, *obs):
     for x in bpy.data.objects:
         x.select_set(x in obs)
@@ -428,8 +444,8 @@ def tool(name, o, at):
     TOOLS['tool_' + name] = Vector(at)
 
 
-def make_tools(rod_len=170):
-    """Narzędzia pracy: wycior (`rod_len` — długość pręta za szczotką, mm), szczotka, flanela, oliwiarka."""
+def make_tools(rod_len=170, bore=1.0):
+    """Narzędzia pracy: wycior (`rod_len` — długość pręta za szczotką, mm; `bore` — ile razy grubsza jest sama szczotka), szczotka, flanela, oliwiarka."""
     random.seed(83)
     rod = revolve('t', [(-14, 0.8), (-13, 1.6), (-11, 2.4), (-9, 2.4), (rod_len, 2.4), (rod_len + 1, 3.6), (rod_len + 6, 3.6), (rod_len + 7, 2.6)], (0, 0, 0), 'bright', seg=20, bev=0.0, close=False)
     grip = revolve('t', [(rod_len + a, r_) for a, r_ in ((7, 4.0), (10, 7.0), (26, 7.6), (52, 6.4), (74, 7.4), (80, 6.0), (81, 2.0))], (0, 0, 0), 'wood', seg=28, bev=0.0, close=False)
@@ -456,6 +472,8 @@ def make_tools(rod_len=170):
     COL.objects.link(wire)
     me.materials.append(mat('brass'))
     paint(wire)
+    if bore != 1.0:
+        wire.data.transform(Matrix.Diagonal((1.5, bore, bore, 1)))
     tool('rod', join('t', rod, grip, wire), (0, 0, 0))
     # szczotka: trzonek i kępki włosia, punkt pracy na końcach włosia
     h = prism('t', [(-16, 13), (-17, 16), (-14, 18), (22, 18.4), (40, 17.2), (70, 17.6), (112, 19), (118, 16.5), (112, 13.8), (70, 13.4), (40, 13.2), (22, 12.6)], -4.6, 4.6, 'handle', bev=1.1)
@@ -514,12 +532,30 @@ def P(at, label, tag, order, yaw=0, **kw):
     return dict(at=list(at), yaw=yaw, label=label, tag=list(tag), order=order, **kw)
 
 
+def no_uv(o):
+    """Pole [mm²] ścian, które mają teksturę modelu gry, ale zerowe UV — nowa ściana po cięciu dostała zły materiał."""
+    me = o.data
+    ext = {i for i, m in enumerate(me.materials) if m and (m.name == 'ext' or m.name.startswith('ext_'))}
+    if not ext:
+        return 0.0
+    uv = me.uv_layers[0].data if len(me.uv_layers) else None
+    out = 0.0
+    for p in me.polygons:
+        if p.material_index in ext and p.area > 1.0:
+            q = [uv[i].uv for i in p.loop_indices] if uv else []
+            if not q or max((a - q[0]).length for a in q) < 1e-6:
+                out += p.area
+    return out
+
+
 def export(key, layout, off):
     """UV tylko dla brył zewnętrznych, środek węzła w środku części, układ gry; GLB bez tekstur i JSON z układem."""
     game = Matrix.Scale(0.001, 4) @ Matrix.Translation(-off)
     parts = {}
     tot = 0
     for o in [o for o in bpy.data.objects if o.type == 'MESH']:
+        lost = no_uv(o)
+        assert lost < 25, ('ściany z teksturą modelu bez UV (czarne plamy w grze)', o.name, round(lost))
         if 'wear' not in o.data.color_attributes:
             paint(o)
         o.data.color_attributes.active_color = o.data.color_attributes['wear']          # po złączeniu brył aktywny atrybut się gubi
