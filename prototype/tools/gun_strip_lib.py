@@ -221,6 +221,37 @@ def solidify(o, t, m):
     return o
 
 
+def copy(o):
+    c = o.copy()
+    c.data = o.data.copy()
+    COL.objects.link(c)
+    return c
+
+
+def drop(o):
+    bpy.data.objects.remove(o)
+
+
+def move(d, *obs):
+    """Przesuwa siatki o wektor `d` (mm)."""
+    for o in obs:
+        o.data.transform(Matrix.Translation(d))
+    return obs[0]
+
+
+def poly(pts, axes=(0, 2)):
+    """Test punktu w wieloboku [(x, z), …] — do `split`."""
+    def hit(c):
+        x, z = c[axes[0]], c[axes[1]]
+        ins = False
+        for i in range(len(pts)):
+            (x0, z0), (x1, z1) = pts[i - 1], pts[i]
+            if (z0 > z) != (z1 > z) and x < (x1 - x0) * (z - z0) / (z1 - z0) + x0:
+                ins = not ins
+        return ins
+    return hit
+
+
 # --------------------------------------------------------------- bryły z kodu
 def obj(name, bm, m, smooth=30.0, bev=0.0, seg=2):
     me = bpy.data.meshes.new(name)
@@ -288,6 +319,10 @@ def prism(name, pts, y0, y1, m, bev=0.4, holes=()):
         for md in list(o.modifiers):
             bpy.ops.object.modifier_apply(modifier=md.name)
     return o
+
+
+def pins(name, x, z, r, half, m='bright'):
+    return revolve(name, [(-half, r * 0.7), (-half, r), (half, r), (half, r * 0.7)], (x, 0, z), m, seg=22, bev=0.2, axis='Y', close=False)
 
 
 def boolean(o, c, op='DIFFERENCE'):

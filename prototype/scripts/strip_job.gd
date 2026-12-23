@@ -14,7 +14,7 @@ const QUICK := 3.0                            ## s — poniżej tylko dwie czynn
 const ENDS_FULL := [0.24, 0.72, 0.80, 1.0]   ## końce faz: rozbiórka, czyszczenie, oliwienie, składanie
 const ENDS_FIELD := [0.28, 0.66, 0.74, 1.0]
 const BUILT := 0.93                           ## broń złożona; dalej sprawdzenie zamka
-const CHECK := [[0.1, "mech_bolt_back", 2, -9.0], [0.45, "mech_bolt_fwd", 3, -8.0], [0.78, "dry_fire", 0, -10.0]]     ## ułamek czasu od BUILT do końca
+const CHECK := [[0.1, "mech_bolt_back", 2, -9.0], [0.45, "mech_bolt_fwd", 3, -8.0], [0.78, "dry_fire", 0, -10.0]]     ## ułamek czasu od BUILT do końca; pompka ma własne w układzie (`action.check`)
 const CANCEL := 0.4                           ## s — szybkie złożenie po przerwaniu
 const SPREAD := 0.62                          ## część fazy, w której ruszają kolejne części (reszta — droga ostatniej)
 const PART_GAP := 0.11                        ## s między dźwiękami części
@@ -25,7 +25,10 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"cover": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "carrier": [["mech_bolt_back", 2, -10.0], ["mech_bolt_fwd", 3, -10.0]],
 	"bolt": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]], "gas_tube": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]],
 	"brake": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]], "stock": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
-	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]]}
+	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "drum_cover": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]],
+	"drum_rotor": [["strip_click", 8, -9.0], ["strip_click", 8, -9.0]], "mag_cap": [["thread_turn", 2, -7.0], ["thread_turn", 2, -7.0]],
+	"mag_spring": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "trigger_plate": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
+	"pump": [["mech_bolt_back", 2, -9.0], ["mech_bolt_fwd", 3, -9.0]], "magazine": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]]}
 
 var data: Dictionary
 var info := {}                                ## nazwa → wpis układu: bryły generatora i części z montażu (`extra`)
@@ -134,7 +137,7 @@ func progress(x: float) -> void:
 			_play("part", PART_GAP, String(out[0]), int(out[1]), float(out[2]), 0.95)
 		elif _passed(float(ends[2]) + (BUILT - float(ends[2])) * (_start_of(names.size() - 1 - r) + 1.0 - SPREAD)):
 			_play("part", PART_GAP, String(back[0]), int(back[1]), float(back[2]), 1.05)
-	for c in CHECK:
+	for c in data["action"].get("check", CHECK):
 		if _passed(BUILT + (1.0 - BUILT) * float(c[0])):
 			foley.emit(String(c[1]), int(c[2]), float(c[3]), 1.0)
 	_last = t
