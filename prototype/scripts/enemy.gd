@@ -1700,8 +1700,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_beh.on_damaged()
 	_last_attacker = int(info.get("shooter", _last_attacker))          # kto dobił (też od podpalenia) dostaje XP w _die
 	if info.get("backstab", false):
-		if not active:
-			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie
+		if not active or (bool(_def.get("backstab_kill", false)) and _is_behind(info["dir"])):
+			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie; Podsłuchacz od tyłu zawsze (`backstab_kill`)
 			silent = true
 			info["crit"] = true
 		elif _is_behind(info["dir"]):

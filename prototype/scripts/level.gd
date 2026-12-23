@@ -1133,6 +1133,8 @@ func _spawn_entities() -> void:
 		_add_enemy("Slepiec%d" % (i + 1), "slepiec", found["L"][i])
 	for i in found["P"].size():
 		_add_enemy("Podsluchacz%d" % (i + 1), "podsluchacz", found["P"][i])
+	for i: int in EnemyDefs.nappers("podsluchacz", found["P"].size(), mimic_seed):
+		get_node("Podsluchacz%d" % (i + 1))._beh.nap()
 	for i in found["Y"].size():
 		_add_enemy("Mimik%d" % (i + 1), "mimik", found["Y"][i])
 	for i in found["J"].size():

@@ -123,6 +123,7 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_feed()
 	await _test_listener()
 	await _test_listener_voice()
+	await _test_listener_stealth()
 	await _test_wolek_boulder()
 	await _test_wolek_rhythm()
 	await _test_ledge_fall()
@@ -541,6 +542,94 @@ class ClientPeer extends MultiplayerPeerExtension:
 		pass
 
 # ---------------------------------------------------------------- Podsłuchacz: pole ochronne, fala alarmu, limit krzyków (ENEMY_PLAN.md F3.8)
+
+## Cicha droga (raport Podsluchacz-AAA, decyzje autora 2026-12-23): maczeta w plecy zabija czuwającego bez krzyku, a część Podsłuchaczy z mapy śpi.
+func _test_listener_stealth() -> void:
+	var Defs := load("res://scripts/enemy_defs.gd")
+	var y := -14500.0
+	var strip := _floor(FAR_X + 26000.0, FAR_X + 26900.0, y)
+	var at := Vector2(FAR_X + 26400.0, y)
+	var orig: Vector2 = player.global_position
+	var cut := func(e: Node2D, dir: Vector2) -> Dictionary:
+		return e.take_hit({"amount": 1.0, "dir": dir, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
+	var l := _spawn("podsluchacz", at)
+	await get_tree().physics_frame
+	# nie wie o graczu: nie obraca się za nim (do 1.7.1016 patrzył zawsze na najbliższego, więc w grze solo nie dało się zajść go od tyłu)
+	l._facing = 1.0
+	l._target = null
+	l._has_lead = false
+	player.global_position = at + Vector2(-600.0, 0.0)
+	for i in 4:
+		await get_tree().physics_frame
+	check("Podsłuchacz/plecy: nieświadomy gracza nie obraca się za nim", l._facing > 0.0 and l._target == null, "zwrot=%.0f cel=%s" % [l._facing, l._target])
+	l.set_physics_process(false)
+	var front: Dictionary = cut.call(l, Vector2.LEFT)
+	check("Podsłuchacz/plecy: maczeta z przodu rani zwyczajnie i budzi zapowiedź krzyku", l.alive and not bool(front["killed"]) and l.winding, str(front))
+	var back: Dictionary = cut.call(l, Vector2.RIGHT)
+	check("Podsłuchacz/plecy: maczeta w plecy zabija po cichu, także w zapowiedzi", not l.alive and bool(back["killed"]) and bool(back["silent"]) and l._beh.screams == 0, str(back))
+	l.queue_free()
+	check("Podsłuchacz/plecy: tylko on ma tę słabość", Defs.DEFS.keys().filter(func(k): return Defs.DEFS[k].has("backstab_kill") or Defs.DEFS[k].has("nap")) == ["podsluchacz"])
+
+	# sen
+	var s := _spawn("podsluchacz", at)
+	var pal := _spawn("trzosek", at + Vector2(60.0, 0.0))
+	s._beh.nap()
+	for i in 3:
+		await get_tree().physics_frame
+	check("Podsłuchacz/sen: śpi — stan, widok i boty go nie ruszają", s.ai_name() == "sleep" and not s.active and s._beh.anim("sleep", false) == "sleep" and not s.is_threat(), s.ai_name())
+	NoiseMgr.add_noise(0.3, at + Vector2(60.0, -4.0), "step")
+	for i in 3:
+		await get_tree().physics_frame
+	check("Podsłuchacz/sen: cichy krok go nie budzi", not s.active)
+	pal.wake("hit")
+	check("Podsłuchacz/sen: pobudka wilka obok go nie budzi", not s.active)
+	pal.reset_enemy()
+	pal.set_physics_process(false)
+	s.set_physics_process(false)
+	NoiseMgr.add_noise(2.0, at + Vector2(-30.0, -4.0), "shot")          # bez ścieżki w teście słyszana odległość ×3 = 90 px
+	s._phys_tick(1.0 / 60.0)
+	check("Podsłuchacz/sen: hałas go budzi, ale nie budzi watahy — od tego jest krzyk", s.active and s.wake_cause == "noise" and not pal.active, "%s wilk=%s" % [s.wake_cause, pal.active])
+	var idle_t := 0.0
+	while idle_t < 3.0 and not s.winding:
+		s._phys_tick(1.0 / 60.0)
+		idle_t += 1.0 / 60.0
+	check("Podsłuchacz/sen: po pobudce ok. %.1f s otrząsania, potem zapowiedź krzyku" % s._beh.GROGGY, s.winding and absf(idle_t - s._beh.GROGGY) < 0.1, "%.2f s" % idle_t)
+	s.reset_enemy()
+	check("Podsłuchacz/sen: restart kładzie go z powrotem", not s.active and s.ai_name() == "sleep" and not s.winding)
+	# snop latarki budzi, ale tylko w zasięgu (8 m); zza niego gracz może świecić po pokoju
+	var lamp_was: bool = player.flashlight
+	var aim_was: Vector2 = player.aim_dir
+	player.set_physics_process(false)
+	player.flashlight = true
+	player.aim_dir = Vector2.RIGHT
+	var by_light := []
+	for gap: float in [150.0, 95.0]:
+		s.reset_enemy()
+		player.global_position = s.global_position - Vector2(gap, 0.0)
+		s._flash_check_ms = 0
+		s._phys_tick(1.0 / 60.0)
+		by_light.append([s.active, s.wake_cause if s.active else ""])
+	check("Podsłuchacz/sen: snop latarki z 95 px budzi, ze 150 px jeszcze nie", by_light == [[false, ""], [true, "light"]], str(by_light))
+	player.flashlight = lamp_was
+	player.aim_dir = aim_was
+	player.set_physics_process(true)
+	s.reset_enemy()
+	var asleep: Dictionary = cut.call(s, Vector2.LEFT)
+	check("Podsłuchacz/sen: śpiącego maczeta zabija po cichu z każdej strony", not s.alive and bool(asleep["silent"]))
+	s.queue_free()
+	pal.queue_free()
+	strip.queue_free()
+
+	# kto śpi: stała liczba, miejsca z ziarna mapy, host i klient tak samo
+	var seen := {}
+	for sd in 60:
+		for i in Defs.nappers("podsluchacz", 8, sd):
+			seen[i] = true
+	check("Podsłuchacz/sen: 3 z 8, 1 z 3, jedyny na mapie czuwa; to samo ziarno — ci sami, różne trafiają we wszystkich",
+		Defs.nappers("podsluchacz", 8, 5).size() == 3 and Defs.nappers("podsluchacz", 3, 5).size() == 1 and Defs.nappers("podsluchacz", 1, 5).is_empty()
+		and Defs.nappers("podsluchacz", 8, 5) == Defs.nappers("podsluchacz", 8, 5) and seen.size() == 8, str(seen.size()))
+	player.global_position = orig
+	await get_tree().physics_frame
 
 ## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
 ## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.

@@ -37,7 +37,10 @@ func _run() -> void:
 	# Skrypty zachowania korzystają z autoloadów, dostępnych dopiero po starcie drzewa.
 	var enemy = load("res://scripts/enemy.gd").new()
 	var behavior = load("res://scripts/enemy_listener.gd").new(enemy)
-	check(behavior.anim("sleep", false) == "idle", "czuwanie przed pierwszą migawką")
+	behavior.on_ready()
+	check(enemy.active and enemy.ai_name() == "listen", "czuwanie przed pierwszą migawką")
+	behavior.nap()
+	check(not enemy.active and enemy.ai_name() == "sleep" and behavior.anim("sleep", false) == "sleep", "drzemiący śpi już przed pierwszą migawką")
 	enemy.free()
 	_watch()
 	_lamp()
