@@ -15,14 +15,17 @@ const ENDS_FULL := [0.24, 0.72, 0.80, 1.0]   ## końce faz: rozbiórka, czyszcze
 const ENDS_FIELD := [0.28, 0.66, 0.74, 1.0]
 const BUILT := 0.93                           ## broń złożona; dalej sprawdzenie zamka
 const CHECK := [[0.1, "mech_bolt_back", 2, -9.0], [0.45, "mech_bolt_fwd", 3, -8.0], [0.78, "dry_fire", 0, -10.0]]     ## ułamek czasu od BUILT do końca
-const SLIDE_BACK := 34.0                      ## mm — skok zamka przy sprawdzeniu
 const CANCEL := 0.4                           ## s — szybkie złożenie po przerwaniu
 const SPREAD := 0.62                          ## część fazy, w której ruszają kolejne części (reszta — droga ostatniej)
 const PART_GAP := 0.11                        ## s między dźwiękami części
 ## Dźwięki zdejmowania i zakładania; części bez wpisu są za drobne — milczą
 const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3, -10.0]], "slide": [["mech_bolt_back", 2, -10.0], ["mech_bolt_fwd", 3, -10.0]],
 	"barrel": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]], "hammer": [["strip_click", 8, -9.0], ["strip_click", 8, -9.0]],
-	"trigger": [["strip_click", 8, -10.0], ["strip_click", 8, -10.0]], "recoil_spring": [["strip_click", 8, -12.0], ["strip_click", 8, -12.0]]}
+	"trigger": [["strip_click", 8, -10.0], ["strip_click", 8, -10.0]], "recoil_spring": [["strip_click", 8, -12.0], ["strip_click", 8, -12.0]],
+	"cover": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "carrier": [["mech_bolt_back", 2, -10.0], ["mech_bolt_fwd", 3, -10.0]],
+	"bolt": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]], "gas_tube": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]],
+	"brake": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]], "stock": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
+	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]]}
 
 var data: Dictionary
 var info := {}                                ## nazwa → wpis układu: bryły generatora i części z montażu (`extra`)
@@ -61,10 +64,10 @@ func setup(layout: Dictionary, have: Array, total := 99.0) -> void:
 		_rank[names[r]] = r
 	works = []
 	for e in (data["work"] if full else data["field_work"]):
-		works.append([String(e[0]), _have(String(e[1]), have)])
+		works.append([String(e[0]), _in(String(e[1]), have)])
 	if not full and total < QUICK:
 		works = works.slice(0, 2)
-	oils = (data["oil"] if full else data["field_oil"]).map(func(n: String) -> String: return _have(n, have))
+	oils = (data["oil"] if full else data["field_oil"]).map(func(n: String) -> String: return _in(n, have))
 	_turn.clear()
 	for n in info:                                               # własna czynność, a przy krótkiej rozbiórce czynność jej zespołu
 		for who in ([n] if full else [n, String((info[n] as Dictionary).get("with", ""))]):
@@ -72,13 +75,12 @@ func setup(layout: Dictionary, have: Array, total := 99.0) -> void:
 				if String(works[j][1]) == who and not _turn.has(n):
 					_turn[n] = j
 
-## Część `n` albo jej wariant z montażu (lufa wyborowa, długa).
-static func _have(n: String, have: Array) -> String:
-	if have.has(n):
-		return n
-	for h in have:
-		if String(h).begins_with(n + "_"):
-			return String(h)
+## Część `n` albo to, co stoi na jej miejscu w tej broni: wariant z montażu (`base`) albo część z własnym modelem (`replaces`).
+func _in(n: String, have: Array) -> String:
+	if not have.has(n):
+		for h in have:
+			if String((info[h] as Dictionary).get("base", "")) == n or (info[h].get("replaces", []) as Array).has(n):
+				return h
 	return n
 
 func start(d0: float, d1: float, at := 0.0) -> void:
@@ -121,7 +123,9 @@ func progress(x: float) -> void:
 		if _passed(float(ends[1]) + (float(j) + 0.45) * (float(ends[2]) - float(ends[1])) / float(oils.size())):
 			foley.emit("oil_drip", 2, -4.0, 1.0)
 	for r in names.size():
-		var n := String(names[r]).get_slice("_", 0) if String(names[r]).begins_with("barrel") else String(names[r])
+		var n := String((info[names[r]] as Dictionary).get("base", names[r]))
+		if (info[names[r]].get("replaces", []) as Array).has("mag_tube"):
+			n = "mag_tube"
 		if not SOUNDS.has(n):
 			continue
 		var out: Array = SOUNDS[n][0]
@@ -226,4 +230,4 @@ func slide() -> float:
 	if t < BUILT or reduced:
 		return 0.0
 	var f := (t - BUILT) / (1.0 - BUILT)
-	return SLIDE_BACK * smoothstep(0.1, 0.28, f) * (1.0 - smoothstep(0.43, 0.5, f))
+	return float(data["action"]["travel"]) * smoothstep(0.1, 0.28, f) * (1.0 - smoothstep(0.43, 0.5, f))

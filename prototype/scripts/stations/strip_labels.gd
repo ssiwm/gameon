@@ -64,11 +64,12 @@ func layout() -> Array:
 	if view == null:
 		return out
 	var u := unit()
+	var k := float(view.data.get("tag_scale", 1.0))               # gęsty układ karabinu — mniejsze nazwy
 	for l in view.labels():
 		var hot: bool = String(l["state"]) in ["now", "sel"]
 		if not hot and not StripView.names_on:
 			continue
-		var px := int((SIZE_NOW if hot else SIZE) * u)
+		var px := int((SIZE_NOW if hot else SIZE) * u * k)
 		var f := _bold if hot else _font
 		var tag := screen(l["tag"])
 		var w := f.get_string_size(String(l["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
