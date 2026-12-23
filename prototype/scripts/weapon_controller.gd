@@ -753,6 +753,11 @@ func eject_pos(dir: Vector2, d: WeaponDef) -> Vector2:
 	var ht := _hand_tip(dir, d)
 	return (ht[0] as Vector2).lerp(ht[1], d.eject_frac)
 
+## Przesunięcie widocznego modelu względem ciała 2D (px): na stopniu i przy krawędzi stoi na gruncie obok jego stóp. Tylko dla efektów.
+func _model_shift() -> Vector2:
+	var c3d = player.get("c3d")
+	return Vector2(float(c3d.ground_x_m), -float(c3d.ground_m)) * c3d.WP_PER_M if c3d != null and c3d.ready_ok else Vector2.ZERO
+
 # ---------------------------------------------------------------- reset / zestaw
 
 ## Pełny reset (spawn, restart misji): zestaw startowy, pełne magazynki, zimne lufy.
@@ -1181,7 +1186,7 @@ func _remote_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 func _cosmetic_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2, eject_now: bool) -> void:
 	var parent: Node = player._fx_root()
 	if eject_now and d.casing > 0:
-		Vfx.casing(parent, eject_pos(dir, d), dir, d.casing >= 2)
+		Vfx.casing(parent, eject_pos(dir, d) + _model_shift(), dir, d.casing >= 2)
 	Vfx.smoke(parent, muzzle, dir)
 
 func _schedule_cycle(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
@@ -1199,7 +1204,7 @@ func _cycle_fx() -> void:
 		else:
 			Audio.play_variant_at(d.sfx_cycle, d.sfx_cycle_count, _cycle_muzzle, Audio.BUS_WEAPONS, d.sfx_vol - 8.0, 1.0)
 	if d.casing > 0:
-		Vfx.casing(player._fx_root(), eject_pos(_cycle_dir, d), _cycle_dir, d.casing >= 2)          # pompka: okno wyrzutowe w chwili przeładowania
+		Vfx.casing(player._fx_root(), eject_pos(_cycle_dir, d) + _model_shift(), _cycle_dir, d.casing >= 2)          # pompka: okno wyrzutowe w chwili przeładowania
 
 # ---------------------------------------------------------------- strzał: serwer i sieć
 

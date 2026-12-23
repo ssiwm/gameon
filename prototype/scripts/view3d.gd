@@ -3092,10 +3092,11 @@ func _make_proj(n: Node2D) -> void:
 		_box(root, Vector3(0.2, 0.06, 0.06), Vector3(0.04, 0.0, 0.0), Color(1.0, 0.97, 0.85))
 	_world.add_child(root)
 	n.self_modulate = Color(1, 1, 1, 0)
-	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; model zdalnego gracza stoi tam, gdzie go widać
-	# (`_vis_pos`, kilka px za pozycją z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy
-	# tor (trafienia liczy serwer z toru symulacji)
+	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; na stopniu i przy krawędzi model stoi na gruncie obok
+	# stóp ciała 2D (char3d.gd `ground_m`, `ground_x_m`); model zdalnego gracza stoi tam, gdzie go widać (`_vis_pos`, kilka px za pozycją
+	# z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy tor (trafienia liczy serwer z toru symulacji)
 	var drop := 0.0
+	var stand := Vector3.ZERO
 	var vis_off := Vector2.ZERO
 	var near := 40.0
 	for p in _rigs.keys():
@@ -3107,7 +3108,9 @@ func _make_proj(n: Node2D) -> void:
 			if dist < near:
 				near = dist
 				vis_off = _vis_pos(p) - (p as Node2D).global_position
-	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + Vector3(0.0, -drop, 0.0), n.global_position]
+				var c3 = p.get("c3d")
+				stand = Vector3(float(c3.ground_x_m), float(c3.ground_m), 0.0) if c3 != null else Vector3.ZERO
+	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + stand + Vector3(0.0, -drop, 0.0), n.global_position]
 
 ## Kadłub mikrorakiety: cieniowany stalowy walec ze stożkiem, oś wzdłuż +X.
 func _rocket_body() -> Node3D:
@@ -12705,7 +12708,9 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	var cur := float(bm.get_shader_parameter("strength")) if bm.get_shader_parameter("strength") != null else 0.0
 	bm.set_shader_parameter("strength", move_toward(cur, ACTOR_CONTACT * k, 0.12))
 	(blob as MeshInstance3D).visible = cur > 0.01 or k > 0.0
-	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
+	var c3 = p.get("c3d")
+	var at := Vector2(float(c3.ground_x_m), float(c3.ground_m) * (1.0 - float(c3.terrain_step_w))) if c3 != null else Vector2.ZERO      # pod modelem na stopniu i przy krawędzi; w ruchu przy stopach ciała
+	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(at.x, at.y + 0.012, actor.position.z)
 
 ## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
 static func omni_fog_energy(aura: bool, pickup: bool) -> float:

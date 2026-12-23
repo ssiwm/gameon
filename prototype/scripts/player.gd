@@ -618,6 +618,20 @@ func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> flo
 		return global_position.y - (deck["position"] as Vector2).y
 	return NAN if solid.is_empty() else global_position.y - (solid["position"] as Vector2).y
 
+## Jaka część prędkości poziomej `vx` zostaje przy ruchu pod górę skosu o normalnej `n` (`move_and_slide` rzutuje ruch na skos,
+## a `velocity.x` zostaje pełne): na 40° ok. 0,59. W dół i na płaskim 1.
+static func uphill_factor(vx: float, n: Vector2) -> float:
+	return n.y * n.y if n.y < -0.5 and vx * n.x < 0.0 else 1.0
+
+## Normalna gruntu pod stopami: u gracza lokalnego i bota z ostatniego ruchu, u zdalnego (bez `move_and_slide`) z promienia.
+func _ground_normal() -> Vector2:
+	if not _is_remote:
+		return get_floor_normal() if is_on_floor() else Vector2.UP
+	var o := global_position + view_offset
+	var q := PhysicsRayQueryParameters2D.create(o + Vector2(0.0, -8.0), o + Vector2(0.0, 12.0), collision_mask & ~2, [get_rid()])
+	var h := get_world_2d().direct_space_state.intersect_ray(q)
+	return Vector2.UP if h.is_empty() else h["normal"] as Vector2
+
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
 ## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
@@ -691,6 +705,7 @@ func _update_char3d() -> void:
 	if grounded:
 		_c3_climbed = false
 	c3d.back_run = absf(vx) > 10.0 and signf(vx) != _facing and grounded
+	c3d.uphill_k = uphill_factor(vx, _ground_normal()) if grounded and push_state == 0 and absf(vx) > 8.0 else 1.0
 	c3d.push_strain = absi(push_state) == 2
 	c3d.grabbed = grabbed
 	c3d.grab_ground = grab_ground
