@@ -3221,17 +3221,20 @@ func _part_copies() -> void:
 		gun.free()
 	check("luźny magazynek bez kopii cieni%s" % ("" if twice.is_empty() else ": " + ", ".join(twice)), twice.is_empty())
 	var src := (GunModel.build("ciegno6", [], Vector3.ZERO).find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.duplicate() as Mesh
+	var halves := func(c: Vector3) -> int: return int(c.x > 0.0)
+	GunModel.cut(src, 2, halves)                                 # broń w ręku, zanim skończyło się przygotowanie
 	GunModel._ahead = true
-	var out := GunModel.cut(src, 2, func(c: Vector3) -> int: return int(c.x > 0.0))
+	GunModel.cut(src, 2, halves)
 	GunModel._ahead = false
 	for i in 900:
 		if not GunModel.pending():
 			break
 		GunModel.poll()
 		await get_tree().process_frame
+	var out := GunModel.cut(src, 2, halves)
 	var levels: Array = out.map(func(m: Mesh) -> int: return RenderingServer.mesh_get_surface(m.get_rid(), 0).get("lods", []).size() if m.get_surface_count() > 0 else 0)
 	var tris: Array = out.map(func(m: Mesh) -> int: return m.get_faces().size() / 3)
-	check("siatki pocięte w tle mają poziomy LOD (%s dla %s trójkątów)" % [levels, tris], levels.max() > 0 and tris[0] + tris[1] == src.get_faces().size() / 3)
+	check("siatki pocięte w tle mają poziomy LOD, także po cięciu od razu (%s dla %s trójkątów)" % [levels, tris], levels.max() > 0 and tris[0] + tris[1] == src.get_faces().size() / 3)
 
 ## Broń złożona: wszystko poza magazynkiem w broni (magazynek leży na płótnie — broń na stole jest rozładowana).
 func _assembled(table: CleanTable) -> bool:

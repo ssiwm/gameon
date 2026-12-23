@@ -103,7 +103,7 @@ static func poll() -> void:
 		elif WorkerThreadPool.is_task_completed(_jobs[0].task) and _jobs[0].write():
 			var job: Cut = _jobs.pop_front()
 			WorkerThreadPool.wait_for_task_completion(job.task)
-			if not _cuts.has(job.src):                           # broń mogła trafić do ręki wcześniej
+			if not _cuts.has(job.src) or _plain.erase(job.src):   # broń mogła trafić do ręki wcześniej
 				_cuts[job.src] = job.out
 	for path in _pending.keys():
 		var st := ResourceLoader.load_threaded_get_status(String(path))
@@ -154,6 +154,7 @@ static func drain() -> void:
 		if job.task >= 0:
 			WorkerThreadPool.wait_for_task_completion(job.task)
 	_jobs.clear()
+	_plain.clear()
 	_prepared.clear()
 	for path in _pending.keys():
 		_pending.erase(path)
@@ -408,6 +409,7 @@ static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 	return xf
 
 static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz na sesję)
+static var _plain := {}                  ## siatki pocięte od razu, bez poziomów LOD: `prepare` tnie je jeszcze raz w tle, dla następnych egzemplarzy
 static var _jobs: Array[Cut] = []        ## cięcia zlecone przez `prepare`, po jednym naraz (`poll`)
 static var _ahead := false               ## `prepare` składa próbny egzemplarz: `cut` tylko zleca pracę i oddaje puste siatki
 
@@ -416,21 +418,24 @@ static var _ahead := false               ## `prepare` składa próbny egzemplarz
 ## gdy liczy się jej obrys (podzespół na stole czyszczenia, upuszczony magazynek): zachowane tablice obejmowałyby też odcięte kawałki.
 ## `paint` (numer części → punkt tekstury) maluje całą część jednym kolorem modelu.
 static func cut(src: Mesh, count: int, part_of: Callable, tight := false, paint := {}) -> Array:
-	if _cuts.has(src):
+	if _cuts.has(src) and not (_ahead and _plain.has(src)):
 		return _cuts[src]
 	if _ahead:
 		for queued in _jobs:
 			if queued.src == src:
 				return queued.out
 	var job := Cut.new(src, count, part_of, tight, paint)
+	var far := not src.resource_path.contains("/fp/")            # modele z bliska (FPP) rysują się zawsze w pełnej gęstości
 	if _ahead:
-		job.lods = not src.resource_path.contains("/fp/")        # modele z bliska (FPP) rysują się zawsze w pełnej gęstości
+		job.lods = far
 		_jobs.append(job)
 		return job.out
 	job.split(job.read())
 	while not job.write():
 		pass
 	_cuts[src] = job.out
+	if far:
+		_plain[src] = true
 	return job.out
 
 ## Jedno cięcie: `read`, `split`, a potem `write`, aż zwróci true. Odczyt siatki z karty i zapis części muszą iść w głównym wątku (serwer

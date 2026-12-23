@@ -146,7 +146,26 @@ func _t_drops() -> void:
 		cases += fx._casings.size() - lying.size()
 		fx.free()
 	gun.free()
+	var tank := GunModel.build("hkm9", ["hkm_tank"], Vector3.ZERO)
+	parts.bind(tank, "hkm9")
+	var tight := 0
+	for s in 8:                                                  # strzelec obrócony o 40° w lewo: między stosem a przegrodą nie ma miejsca na następny długi zbiornik
+		seed(200 + s)
+		var fx := RangeFx.new()
+		main.add_child(fx)
+		fx.set_physics_process(false)
+		for i in 8:
+			fx.drop_mag(parts.loose_mag(), Vector3(-0.26, 1.15, -0.2), Basis.from_euler(Vector3(0.7, 2.6, -0.2)), Vector3(randf_range(-0.3, 0.3), randf_range(-0.9, -0.4), randf_range(-0.3, 0.3)))
+			for k in 150:
+				fx._physics_process(1.0 / 60.0)
+		for k in 360:
+			fx._physics_process(1.0 / 60.0)
+		tight += fx._casings.filter(func(c: Dictionary) -> bool: return not c["rest"]).size()
+		hang += _hanging(fx)
+		fx.free()
+	tank.free()
 	randomize()
+	check("zbiorniki HKM-9 upuszczone w ciasnym miejscu wszystkie się kładą (ruchomych %d z 64)" % tight, tight == 0)
 	check("upuszczone magazynki: żaden nie wisi (%d), wszystkie leżą (ruchomych %d), limity osobno: %d magazynków, %d łusek na 12 prób" % [hang, awake, mags, cases],
 		hang == 0 and awake == 0 and mags == 12 * RangeFx.MAGS_MAX and cases == 12 * RangeFx.CASINGS_MAX)
 

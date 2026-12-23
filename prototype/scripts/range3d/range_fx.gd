@@ -15,6 +15,7 @@ const G := Vector3(0.0, -9.81, 0.0)
 const BOUNCE := 0.32                  ## odbicie w pionie (stal o beton / drewno)
 const SLIDE := 0.55                   ## tłumienie w poziomie przy odbiciu
 const REST_SPEED := 0.22              ## m/s — wolniej leży
+const RESTLESS := 20                  ## odbić magazynka (zwykle do 18): dalej kładzie się na tym, co ma pod sobą, bo obok nie ma miejsca
 const R_RIFLE := 0.0056               ## m — promień łuski 7,62×39 przy denku
 const L_RIFLE := 0.039
 const R_SHELL := 0.0105               ## m — łuska 12/70
@@ -497,11 +498,12 @@ static func _reach(b: Basis, ext: Vector3) -> Vector3:
 	return (b.x * ext.x).abs() + (b.y * ext.y).abs() + (b.z * ext.z).abs()
 
 ## Magazynek `n` w punkcie `p` a te, które już leżą: x, z — miejsce odsunięte od leżących obok (krótszą stroną), y — wierzch leżących pod nim.
-func _pile(n: Node3D, p: Vector3, ext: Vector3) -> Vector3:
+## `stay` — zostaje w miejscu: sama wysokość, bez odsuwania.
+func _pile(n: Node3D, p: Vector3, ext: Vector3, stay: bool) -> Vector3:
 	var out := Vector3(p.x, 0.0, p.z)
 	var mine := _reach(n.basis, ext)
 	var lying := _casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false) and int(c["bounces"]) > 0 and c["node"] != n)
-	for i in 6:                                                  # odsunięty od jednego może wejść w drugi; ostatni przebieg już tylko mierzy wysokość
+	for i in range(5 if stay else 0, 6):                         # odsunięty od jednego może wejść w drugi; ostatni przebieg już tylko mierzy wysokość
 		var moved := false
 		out.y = 0.0
 		for c in lying:
@@ -585,7 +587,8 @@ func _physics_process(delta: float) -> void:
 		var floor_y := r
 		if p.z <= 0.0 and p.z >= RangeSim.BENCH_Z and absf(p.x) < RangeSim.LANE_W * 0.5 and n.global_position.y >= RangeSim.BENCH_H:
 			floor_y = RangeSim.BENCH_H + r                       # blat ławy
-		var pile := _pile(n, Vector3(p.x, n.global_position.y, p.z), c["ext"]) if is_mag else p
+		var stay := int(c["bounces"]) > RESTLESS
+		var pile := _pile(n, Vector3(p.x, n.global_position.y, p.z), c["ext"], stay) if is_mag else p
 		if is_mag:
 			floor_y = maxf(floor_y, pile.y + r)                  # kładzie się na leżącym
 		var hit := false
@@ -622,7 +625,7 @@ func _physics_process(delta: float) -> void:
 				else:
 					n.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.FORWARD, PI * 0.5)
 				if is_mag:
-					pile = _pile(n, Vector3(p.x, n.global_position.y, p.z), c["ext"])
+					pile = _pile(n, Vector3(p.x, n.global_position.y, p.z), c["ext"], stay)
 					p = Vector3(pile.x, p.y, pile.z)
 				n.global_position = _clear(Vector3(p.x, floor_y, p.z), n.basis, c["ext"])
 				if is_mag:
