@@ -7111,6 +7111,22 @@ func _test_slepiec_brake() -> void:
 		check("Ślepiec/hamowanie, %s: pełna prędkość jak dotąd, potem hamuje 0,06–0,25 s" % c[0], absf(top - full) < 3.0 and skid >= 0.06 and skid <= 0.25 and not early, "%.0f px/s (dawniej %.0f), hamuje %.2f s" % [top, full, skid])
 		check("Ślepiec/hamowanie, %s: bez zatrzymania w jednej klatce" % c[0], drop <= full * 0.45, "największy spadek %.0f px/s w kroku" % drop)
 		check("Ślepiec/hamowanie, %s: nie sięga dalej niż dawniej" % c[0], e.global_position.x <= minf(src.x + 4.0, x + full * float((e._def["lunge"] as Dictionary)["time"]) + 2.0), "x +%.0f px" % (e.global_position.x - x))
+		# nikogo nie wyczuł: przy źródle staje i nasłuchuje, zamiast od razu iść dalej; gdy nie dobiegł, idzie do niego bez zrywu
+		var harks := 0.0
+		var spurt := 0.0
+		var end: float = e.global_position.x
+		t = 0.0
+		while t < 0.8:
+			var at: float = e.global_position.x
+			await get_tree().physics_frame
+			var dt := get_physics_process_delta_time()
+			t += dt
+			var now: float = absf(e.global_position.x - at) / dt
+			spurt = maxf(spurt, now - absf(v))
+			v = now
+			harks += dt if int(e.view_info()["mind"]) == Mind.HARK and now < 1.0 else 0.0
+		var there := float(c[1]) < 200.0
+		check("Ślepiec/hamowanie, %s: potem %s, bez zrywu" % [c[0], "staje i nasłuchuje ≥ 0,55 s" if there else "idzie dalej do źródła"], spurt < 12.0 and (harks >= 0.55 and absf(e.global_position.x - end) < 8.0 if there else e.global_position.x - end > 30.0), "stoi %.2f s, zryw %.0f px/s, dalej o %.1f px" % [harks, spurt, absf(e.global_position.x - end)])
 
 	# cios na zmianę: zamach i cios tą samą ręką, następny drugą
 	var hands: Array[String] = []

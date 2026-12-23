@@ -155,6 +155,10 @@ func _pace(delta: float) -> void:
 			hark_t = maxf(hark_t, TURN_T)
 		return
 	var way := signf(e.velocity.x)
+	if skids:                                          # wyhamował szarżę i nikogo nie wyczuł: staje tam i nasłuchuje, dopiero potem szuka dalej
+		skids = false
+		_walk_t = SEEK_LEG if seeks else 0.0
+		_go = clampf(absf(_pace_v) / maxf(absf(e.velocity.x) * SEEK_V, 1.0), 0.0, 1.0)
 	if way == 0.0:
 		_walk_t = 0.0
 		_go = 0.0
