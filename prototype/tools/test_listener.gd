@@ -410,6 +410,18 @@ func _restart() -> void:
 		check(before > 4.0 and left < 2.0 and off < 12.0 and dropped and not model._eye_light.visible,
 			"restart żywego w %s: od razu czuwa (dłoń %.1f → %.1f px, ucho %.0f°)" % ["krzyku" if shout else "zapowiedzi", before, left, off])
 		model.free()
+	# krzyk i restart w jednej klatce widoku (rzadsze odświeżanie poza kadrem, dwa zdarzenia naraz z sieci): krzyk jest sprzed restartu
+	model = _make()
+	model.motion_context({"grounded": true, "resets": 3})
+	_calm(model, 0.5)
+	model.motion_context({"grounded": true, "resets": 4})
+	model.trigger("attack")
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var quiet: bool = model._clip == ""
+	model.motion_context({"grounded": true, "resets": 4})
+	model.trigger("attack")
+	check(quiet and model._clip == "attack", "restart w jednej klatce z krzykiem: nie odgrywa starego krzyku, następny już tak")
+	model.free()
 	# dołączający po kilku restartach widzi trwający krzyk — pierwsza wartość licznika niczego nie gasi
 	model = _make()
 	model.motion_context({"grounded": true, "shield": true, "resets": 2})
@@ -435,8 +447,7 @@ func _exhale() -> void:
 	for i in 24:
 		model.motion_context({"grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-		var head: Basis = model._gp(model._b["Head"]).basis.orthonormalized()
-		var dir: Vector3 = head.inverse() * _ear_dir(model, bone)
+		var dir := _ear_dir(model, bone)
 		if i > 10:
 			shake = maxf(shake, rad_to_deg(dir.angle_to(last)))
 		last = dir

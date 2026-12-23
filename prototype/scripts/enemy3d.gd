@@ -1331,9 +1331,11 @@ func motion_context(info: Dictionary) -> void:
 	if _spec.get("climbs", false):
 		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
+	_just_reset = false
 	if info.has("resets") and int(info["resets"]) != _resets:
 		if _resets >= 0 and not _dead:                     # pierwsza wartość to tylko stan zastany (dołączający), martwego podnosi `revive`
 			_drop_shout()
+			_just_reset = true
 		_resets = int(info["resets"])
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
@@ -2294,6 +2296,7 @@ var _w := {}                               ## wagi póz bazowych (idle / walk / 
 var _clip := ""
 var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
+var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
@@ -3600,6 +3603,8 @@ func trigger(clip: String, action := "") -> void:
 		return
 	if clip == "hit" and _clip == "attack" and _clip_t < 0.8 * clip_duration("attack"):
 		return                                    # trafienie nie przerywa trwającego ciosu
+	if clip == "attack" and _just_reset:
+		return
 	if clip == "attack" and _clip == "attack" and _shouting and _spec.has("shout"):
 		return                                    # zdarzenie krzyku po paczce stanu (sieć): poza krzyku już trwa, nie cofa się do początku
 	_clip = clip
