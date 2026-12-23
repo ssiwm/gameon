@@ -28,13 +28,24 @@ const WADE := 0.38                          ## m: brodzenie w oleju (Level3D WAD
 const TURN_MAX := 14.5                      ## rad/s: najszybszy obrót dłoni z tasakiem na zwłokach (bez ograniczenia przy murze do 113)
 const BENT := 0.1                           ## …a zabity we śnie i pod niskim stropem pada na podkulone nogi: klatka i barki tyle wyżej…
 const HIPS_BENT := 0.85                     ## …i biodra (0,80; w etapie 3 tak samo)
+const HIPS_DECK := 0.95                    ## …a pod kładką 2 kafle nad gruntem jeszcze niżej schylony (0,91; w etapie 3 0,92)
+const DECK_LEAP := 18.0                    ## m/s: …i dłoń do 17,5 (w etapie 3 do 35)
+const CLAWS := 0.15                        ## m: tyle ręka oparta wyżej niż LOW (pazury na wierzchu stopnia) może wejść w tylną ścianę (0,10)
+const BODY_IN := 0.2                       ## m: najwyżej tyle skóra ciała leżącego pod murem w nim
+const CLAWS_WALL := 0.05                   ## …a przy wysokim murze ramię z tasakiem (0,03)
+const PAST := 0.02                         ## m: …i tyle skóra leżącego przy murze przed krawędź gruntu (0,01)
+const BENT_LIM := {"trunk": TRUNK_UP + BENT, "hips": HIPS_BENT, "jerk": WALL_LEAP, "thigh": false}      ## granice `_lies`: sen i niski strop…
+const DECK_LIM := {"trunk": TRUNK_UP + BENT, "hips": HIPS_DECK, "jerk": WALL_LEAP, "thigh": false, "leap": DECK_LEAP, "claws": 0.1}      ## …kładka (pazury w ścianie do 0,08)…
+const BARE_LIM := {"stał": {"trunk": 0.3}, "szarża": {"trunk": 0.3, "hips": 0.6, "pitch": 40.0}, "sen": {"trunk": 0.35, "hips": HIPS_BENT, "pitch": 50.0, "top": 0.8, "jerk": WALL_LEAP, "thigh": false}}      ## …i sam klip, bez fizyki
 const TOP_MAX := 0.6                        ## m: najwyżej tyle rękojeść z łańcuszkiem na zwłokach (tasak do góry nogami: 0,99)
+const HOVER := 0.15                         ## m: najwyżej tyle najniższa skóra zwłok nad gruntem, gdy padają samym klipem (uniesione tasakiem: 0,69)
 const THIGH := 0.30                         ## m: najmniej tyle od kości dłoni do osi uda (przez udo: 0,12)
 const LATE_TIP := 15.0                      ## m/s: najszybszy ruch czubka względem barku od tej chwili (przeskok ze stopnia na grunt: 21–35)
 const LATE := 1.2                          ## s od śmierci: ciało prawie leży
 const LEAP_MAX := 15.0                      ## m/s: najszybszy ruch dłoni z tasakiem i łokcia względem barku od pierwszej klatki upadku (w etapie 3 do 42)…
 const WALL_LEAP := 25.0                     ## …a łokcia przy murze, stopniu i pod niskim stropem (prawie prosta ręka zgina się tam w jednej klatce; w etapie 3 dłoń do 62)
 const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
+const DIVE_FAST := -0.025                   ## …a w 120 i 144 kl./s w pierwszych 0,05 s po ciosie (0,02), zanim ręka przejmie ostrze (REST_BLADE_LIFT)
 const BLEED := "pin_at"                     ## uniform shadera z ranami (body_wounds.gd `FN`)
 ## Błąd skryptu przerywa część testu bez FAIL — liczony osobno.
 class Errors extends Logger:
@@ -514,6 +525,7 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 	for pt: Vector3 in bl[3]:
 		tip = pt if pt.dot(bl[1]) > tip.dot(bl[1]) else tip
 	var peak := 0.0
+	var hover := 0.0
 	var tip_was := _hand(e) * tip - _bone(e, "RightArm").origin
 	for f in int(secs * rate):
 		_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0}, 1.0 / rate)
@@ -536,6 +548,7 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 			late = maxf(late, tip_was.distance_to(tip_now) * rate)
 			road += tip_was.distance_to(tip_now)
 		tip_was = tip_now
+		hover = maxf(hover, e.call("_hull_lowest_in", Transform3D.IDENTITY))
 		if map != null:
 			var deep := _in_solid(e, map)
 			solid = maxf(solid, deep)
@@ -546,7 +559,7 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 			peak = maxf(peak, q.y)
 			dive = minf(dive, q.y)
 	var hand := _hand(e)
-	var out := {"peak": peak, "solid": solid, "through": through / rate, "late": late, "road": road, "spin": spin, "leap": leap, "jerk": jerk, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "near_low": -INF, "far": INF, "last": -INF, "top": -INF, "thigh": thigh, "body": -INF}
+	var out := {"peak": peak, "hover": hover, "solid": solid, "through": through / rate, "late": late, "road": road, "spin": spin, "leap": leap, "jerk": jerk, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "near_low": -INF, "far": INF, "far_high": INF, "last": -INF, "top": -INF, "thigh": thigh, "body": -INF}
 	var mains: PackedInt32Array = e.call("_hull_mains")
 	var bones: Dictionary = e.get("_b")
 	var hips := INF
@@ -568,9 +581,10 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 			out["skin"] = minf(float(out["skin"]), q.y)
 			out["near"] = maxf(float(out["near"]), q.z)
 			out["body"] = maxf(float(out["body"]), q.x * (-1.0 if flip else 1.0))
-			if q.y < LOW:
+			if q.y - (_step_under(map, q) if map is Wall else 0.0) < LOW:
 				out["near_low"] = maxf(float(out["near_low"]), q.z)
-			out["far"] = minf(float(out["far"]), q.z)
+				out["far"] = minf(float(out["far"]), q.z)
+			out["far_high"] = minf(float(out["far_high"]), q.z)
 			if mains[i] == int(bones["Hips"]):
 				hips = minf(hips, q.y)
 			if trunk.has(mains[i]):
@@ -582,47 +596,54 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 	out["flat"] = absf((turn * (bl[1] as Vector3).cross(bl[2])).z)
 	return out
 
+## m: wierzch stopnia albo płyty pod punktem świata `q`; 0 — grunt.
+func _step_under(map: Wall, q: Vector3) -> float:
+	return float(map.rows) * 16.0 * PX if map.shape(floori(q.x / PX / 16.0), -map.rows) > 0.0 and q.y > float(map.rows) * 16.0 * PX - 0.05 else 0.0
+
 ## Największe wychylenia z dwóch kolejnych pomiarów tych samych zwłok: ułożenie z drugiego, ruch z obu.
 func _both(a: Dictionary, b: Dictionary) -> Dictionary:
 	var out := b.duplicate()
-	for k in ["peak", "through", "solid", "late", "spin", "leap", "jerk", "reach"]:
+	for k in ["peak", "hover", "through", "solid", "late", "spin", "leap", "jerk", "reach"]:
 		out[k] = maxf(float(a[k]), float(b[k]))
 	for k in ["dive", "thigh"]:
 		out[k] = minf(float(a[k]), float(b[k]))
 	return out
 
 ## Ciało i tasak między licem tylnej ściany a krawędzią przekroju gruntu. `near`: na równym gruncie liczy się cała skóra, przy murze (`near_low`)
-## tylko to, co leży niżej niż LOW — bark ciała siedzącego pod murem wystaje przed krawędź na wysokości 1–2 m, jak u żywego.
-func _deep(tag: String, m: Dictionary, near := "near") -> void:
-	_ok(float(m[near]) < Level3D.DEPTH_FRONT - ENEMY_Z and float(m["far"]) > -BACK,
-			"%s: w głąb sceny od %.2f do %.2f m (ściana i krawędź %.1f…%.1f)" % [tag, m["far"], m[near], -BACK, Level3D.DEPTH_FRONT - ENEMY_Z])
+## tylko to, co leży niżej niż LOW nad gruntem albo stopniem — bark ciała siedzącego pod murem wystaje przed krawędź na wysokości 1–2 m, jak u żywego.
+## `claws`: tyle wyżej niż LOW skóra może wejść w tylną ścianę.
+func _deep(tag: String, m: Dictionary, near := "near", claws := 0.0) -> void:
+	_ok(float(m[near]) < Level3D.DEPTH_FRONT - ENEMY_Z + (PAST if near == "near_low" else 0.0) and float(m["far"]) > -BACK - (claws if near == "near" else 0.0) and float(m["far_high"]) > -BACK - claws,
+			"%s: w głąb sceny od %.2f (nad stopniem %.2f) do %.2f m (ściana i krawędź %.1f…%.1f)" % [tag, m["far"], m["far_high"], m[near], -BACK, Level3D.DEPTH_FRONT - ENEMY_Z])
 
 ## Zwłoki na równym gruncie: tasak płasko na ziemi, ciało na ziemi, całość przed licem tylnej ściany i za krawędzią przekroju (Level3D).
-## `bent`: padł na podkulone nogi (sen, niski strop) — biodra leżą wyżej, a dłoń zaczyna przy udzie.
-func _lies(tag: String, m: Dictionary, bent := false) -> void:
-	_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 35.0 and float(m["flat"]) > FLAT,
+## `lim`: szersze granice (trunk, hips, pitch, top, leap, jerk, claws) i `thigh`: false, gdy dłoń zaczyna przy udzie (BENT_LIM: padł na podkulone nogi).
+func _lies(tag: String, m: Dictionary, lim := {}) -> void:
+	_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < float(lim.get("pitch", 35.0)) and float(m["flat"]) > FLAT,
 			"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
-	_ok(float(m["skin"]) > -0.01 and float(m["trunk"]) < TRUNK_UP + (BENT if bent else 0.0) and float(m["hips"]) < (HIPS_BENT if bent else HIPS_UP),
+	_ok(float(m["skin"]) > -0.01 and float(m["trunk"]) < float(lim.get("trunk", TRUNK_UP)) and float(m["hips"]) < float(lim.get("hips", HIPS_UP)),
 			"%s: ciało leży, dłoń go nie podpiera (skóra %.3f m, klatka i barki do %.2f m, biodra %.2f m)" % [tag, m["skin"], m["trunk"], m["hips"]])
-	_deep(tag, m)
+	_deep(tag, m, "near", float(lim.get("claws", 0.0)))
 	_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > DIVE, "%s: w upadku dłoń bez skoków (%.1f rad/s), a tasak nad gruntem (%.3f m)" % [tag, m["spin"], m["dive"]])
-	_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < (WALL_LEAP if bent else LEAP_MAX), "%s: ręka bez skoków względem barku (dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
-	_ok(float(m["top"]) < TOP_MAX and (bent or float(m["thigh"]) > THIGH), "%s: rękojeść leży (najwyżej %.2f m), dłoń w upadku %.2f m od osi uda" % [tag, m["top"], m["thigh"]])
+	_ok(float(m["leap"]) < float(lim.get("leap", LEAP_MAX)) and float(m["jerk"]) < float(lim.get("jerk", LEAP_MAX)), "%s: ręka bez skoków względem barku (dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
+	_ok(float(m["top"]) < float(lim.get("top", TOP_MAX)) and (not lim.get("thigh", true) or float(m["thigh"]) > THIGH), "%s: rękojeść leży (najwyżej %.2f m), dłoń w upadku %.2f m od osi uda" % [tag, m["top"], m["thigh"]])
 
 ## Zajmuje jedyny start ragdolla w klatce (Space.max_starts).
 class Body extends RefCounted:
 	var solid := false
 
 ## Co robił tuż przed śmiercią: „stał”, „zamach”, „cios”, „szarża”, „poślizg”, „ogłuszony”, „sen”, „strop” (schylony w korytarzu 2 kafli), „zwrot”
-## (patrzył w drugą stronę: view3d.gd woła `die` przed pozą z nowym zwrotem).
+## (patrzył w drugą stronę: view3d.gd woła `die` przed pozą z nowym zwrotem); „kładka …” — to samo pod niską kładką.
 func _busy(e: Node3D, what: String, flip: bool) -> void:
-	if what == "strop":
+	if what == "strop" or what.begins_with("kładka"):
 		var tunnel := Tunnel.new()
+		tunnel.deck = what != "strop"
+		what = what.trim_prefix("kładka ")
 		var space := Ragdoll.Space.new()
 		space.cells = Callable(tunnel, "shape")
 		e.set("rag_space", space)
 		e.set_meta("map", tunnel)
-		e.ceiling = func(_dx: float, limit: float) -> float: return minf(32.0, limit)
+		e.ceiling = func(_dx: float, limit: float) -> float: return minf(tunnel.roof(), limit)
 	_go(e, "sleep" if what == "sen" else "idle", 0.5, flip != (what == "zwrot"))
 	match what:
 		"zamach":
@@ -653,14 +674,21 @@ func _corpse() -> void:
 			[false, 1.0, 60.0, "stał", 12], [true, -1.0, 60.0, "stał", 12], [false, -1.0, 60.0, "stał", 13], [true, 1.0, 60.0, "zamach", 13],
 			[false, 1.0, 60.0, "zwrot", 11], [true, 1.0, 60.0, "zwrot", 11], [false, 1.0, 60.0, "sen", 11], [true, 1.0, 60.0, "sen", 11], [true, 1.0, 144.0, "sen", 12],
 			[false, 1.0, 60.0, "cios", 11], [true, 1.0, 60.0, "cios", 12], [false, 1.0, 60.0, "poślizg", 11], [true, -1.0, 60.0, "poślizg", 11],
-			[false, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 13]]:
+			[false, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 13],
+			[false, 1.0, 60.0, "kładka stał", 11], [true, 1.0, 60.0, "kładka stał", 11], [true, 1.0, 60.0, "kładka zamach", 11], [true, 1.0, 60.0, "kładka szarża", 11],
+			[false, 1.0, 60.0, "kładka szarża", 11], [true, -1.0, 60.0, "kładka szarża", 11], [false, 1.0, 144.0, "kładka szarża", 12], [false, -1.0, 60.0, "kładka stał", 11],
+			[false, 1.0, 240.0, "kładka stał", 11], [true, 1.0, 30.0, "kładka stał", 11], [false, 1.0, 60.0, "kładka poślizg", 11], [false, 1.0, 60.0, "kładka stał", 12],
+			[false, 1.0, 60.0, "bez fizyki stał", 11], [true, 1.0, 60.0, "bez fizyki stał", 11], [true, -1.0, 60.0, "bez fizyki stał", 12],
+			[false, 1.0, 60.0, "bez fizyki sen", 11], [true, 1.0, 60.0, "bez fizyki sen", 11], [false, 1.0, 60.0, "bez fizyki szarża", 11], [true, 1.0, 60.0, "bez fizyki szarża", 11]]:
 		var flip: bool = c[0]
 		var e := _make("rzeznik", c[4])
-		_busy(e, c[3], flip)
+		_busy(e, String(c[3]).trim_prefix("bez fizyki "), flip)
 		var space := Ragdoll.Space.new()
 		var body := Body.new()
-		var roof := 32.0 * PX if c[3] == "strop" else INF
-		if c[3] == "tłum":                       # brak miejsca na fizykę: najpierw sam klip, ragdoll dołącza po 0,8 s upadku
+		var low_roof: bool = e.has_meta("map")
+		var roof: float = (e.get_meta("map") as Tunnel).roof() * PX if low_roof else INF
+		var bare: bool = c[3].begins_with("bez fizyki")      # w tłumie bez miejsca na fizykę przez cały upadek: sam klip
+		if c[3] == "tłum" or bare:               # brak miejsca na fizykę: najpierw sam klip, ragdoll dołącza po 0,8 s upadku
 			e.set("rag_space", space)
 			space.max_starts = 1
 			space.join(body)
@@ -675,14 +703,22 @@ func _corpse() -> void:
 		var m := _lay(e, flip, 3.0, c[2])
 		if not first.is_empty():
 			m = _both(first, m)
+		if c[3] == "tłum" or bare:
+			_ok(float(m["hover"]) < HOVER, "zwłoki %s (%s, osobnik %d): ciało bez fizyki nie wisi na tasaku (najwyżej %.2f m nad gruntem)" % ["w lewo" if flip else "w prawo", c[3], c[4], m["hover"]])
+		if bare:
+			_ok(e.get("_ragdoll") == null, "bez fizyki do końca")
+			_lies("zwłoki %s (%s, osobnik %d)" % ["w lewo" if flip else "w prawo", c[3], c[4]], m, BARE_LIM.get(String(c[3]).trim_prefix("bez fizyki "), {}))
+			e.free()
+			continue
 		var bounds: Vector2 = (e.get("_ragdoll") as RefCounted).get("depth")
 		_ok(bounds.is_equal_approx(Vector2(-(Level3D.DEPTH_FRONT - ENEMY_Z), BACK) if flip else Vector2(-BACK, Level3D.DEPTH_FRONT - ENEMY_Z)),
 				"zwłoki %s (%s): granice głębi po stronie kamery (%.1f…%.1f)" % ["w lewo" if flip else "w prawo", c[3], bounds.x, bounds.y])
-		_lies("zwłoki %s (%s, osobnik %d), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], c[4], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m, c[3] in ["sen", "strop"])
-		if is_finite(roof):
-			_ok(float(m["peak"]) < roof + 0.15, "zwłoki %s (strop, osobnik %d): ostrze w upadku najwyżej %.2f m za licem stropu" % ["w lewo" if flip else "w prawo", c[4], float(m["peak"]) - roof])
+		_lies("zwłoki %s (%s, osobnik %d), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], c[4], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m, DECK_LIM if low_roof and (e.get_meta("map") as Tunnel).deck else BENT_LIM if low_roof or c[3] == "sen" else {})
+		if low_roof:
+			_ok(float(m["peak"]) < roof + (0.24 * 16.0 * PX if (e.get_meta("map") as Tunnel).deck else 0.15), "zwłoki %s (%s, osobnik %d): ostrze w upadku najwyżej %.2f m za licem stropu" % ["w lewo" if flip else "w prawo", c[3], c[4], float(m["peak"]) - roof])
 		e.free()
 	_ok(sides.size() == 2, "zwłoki przechylone na obie strony %s" % [sides.keys()])
+	_corpse_hidden()
 	# ciało wypchnięte 0,5 m przed krawędź gruntu wraca bez rozpędu, a nie przeskakuje w głąb
 	for flip in [false, true]:
 		var e := _make()
@@ -709,30 +745,100 @@ func _corpse() -> void:
 		_ok(fast < 1.5 and past < 0.05, "%s: ciało wypchnięte przed krawędź wraca (zostaje %.2f m) bez rozpędu (%.2f m/s)" % ["w lewo" if flip else "w prawo", past, fast])
 		e.free()
 
-## Korytarz 2 kafli.
+## Zabity poza kadrem (view3d.gd nie liczy wtedy pozy, `skip_skeleton`) albo taki, który wyszedł z kadru w upadku: w pierwszej narysowanej klatce
+## tasak już leży, a nie dochodzi z pozy sprzed przerwy, i leży dalej.
+func _corpse_hidden() -> void:
+	for flip in [false, true]:
+		# [s upadku w kadrze, co robił, px do muru (0: bez kafli), wysokość muru w kaflach, w kadrze znów od (s)]
+		for c in [[0.0, "stał", 0.0, 0, 3.2], [0.35, "stał", 0.0, 0, 3.2], [0.9, "stał", 0.0, 0, 3.2], [0.0, "sen", 0.0, 0, 3.2], [0.0, "szarża", 0.0, 0, 3.2],
+				[0.0, "stał", 8.0, 12, 1.0], [0.0, "stał", 8.0, 12, 2.0], [0.0, "stał", 4.0, 12, 3.2], [0.0, "szarża", 8.0, 12, 3.2],
+				[0.0, "stał", 8.0, 1, 1.0], [0.0, "stał", 8.0, 1, 3.2], [0.0, "szarża", 4.0, 1, 3.2]]:
+			var seen: float = c[0]
+			var e := _make()
+			_busy(e, c[1], flip)
+			var wall := Wall.new()
+			wall.rows = c[3]
+			if c[3] > 0:
+				var space := Ragdoll.Space.new()
+				space.cells = Callable(wall, "shape")
+				e.set("rag_space", space)
+				e.position.x = (32.0 - float(c[2]) - EDGE) * PX * (-1.0 if flip else 1.0)
+			e.set("skip_skeleton", seen == 0.0)
+			e.die(-1.0 if flip else 1.0)
+			e.corpse_hold = 60.0
+			var tag := "zwłoki %s (%s%s), w kadrze %.2f s upadku i od %.1f s" % ["w lewo" if flip else "w prawo", c[1], ", %.0f px przed %s" % [c[2], "murem" if c[3] > 1 else "stopniem"] if c[3] > 0 else "", seen, c[4]]
+			for f in roundi(float(c[4]) / DT):
+				e.set("skip_skeleton", f * DT >= seen)
+				_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
+			e.set("skip_skeleton", false)
+			if c[3] > 0:                         # fizyka dopiero teraz poznaje mur, w który ciało padło samym klipem: wypycha je razem z tasakiem
+				_lay(e, flip, DT * 1.5, 60.0)      # pierwsza klatka w kadrze: poza sprzed przerwy nie liczy się jako skok
+				var out := _lay(e, flip, 3.0, 60.0, Callable(), wall)
+				var body_in := float(out["body"]) - 32.0 * PX
+				var deep := _in_solid(e, wall)
+				_ok(deep < 0.08 and _in_solid(e, wall, 0.06) > 0.0 and (c[3] == 1 or body_in < BODY_IN), "%s: tasak %.2f m w kaflu, ciało %.2f m za licem" % [tag, deep, body_in])
+				_ok(float(out["trunk"]) < (1.8 if c[3] == 1 else 1.0) and bool(e.get("_death_rest")), "%s: zastygły, klatka i barki do %.2f m" % [tag, out["trunk"]])
+				_ok(float(out["leap"]) < LEAP_MAX and float(out["jerk"]) < WALL_LEAP and float(out["spin"]) < TURN_MAX, "%s: ręka bez skoków (dłoń do %.1f m/s i %.1f rad/s, łokieć do %.1f m/s)" % [tag, out["leap"], out["spin"], out["jerk"]])
+				e.free()
+				continue
+			var at_once := _lay(e, flip, DT * 1.5, 60.0)
+			var over: float = float(e.get("_rest_over")) - _hand(e).origin.y       # podpory szuka tuż nad dłonią, nie metr wyżej (kładka nad zwłokami)…
+			var m := _lay(e, flip, 1.5, 60.0)
+			e.set("_rest_past", true)               # …także gdy dopiero teraz kładzie broń za kaflem
+			e.set("_rest_over", _hand(e).origin.y + 0.9)
+			e.set("_death_rest", false)
+			_lay(e, flip, DT * 1.5, 60.0)
+			over = maxf(over, float(e.get("_rest_over")) - _hand(e).origin.y)
+			_ok(over < Enemy3D.REST_BLADE_KEEP.x + 0.01, "%s: podpora od %.2f m nad dłonią" % [tag, over])
+			_ok(float(at_once["low"]) > -0.01 and float(at_once["low"]) < BLADE_UP and float(at_once["flat"]) > FLAT, "%s: w pierwszej klatce ostrze %.3f m nad gruntem, płazem do kamery (%.2f)" % [tag, at_once["low"], at_once["flat"]])
+			if seen == 0.35:                     # tu fizyka każdego wroga wznawia upadek z pozy sprzed przerwy i ciało zostaje wyżej: liczy się sam tasak
+				_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and float(m["flat"]) > FLAT, "%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["flat"]])
+			else:
+				_lies(tag, m, BARE_LIM[c[1]])
+			_ok(float(m["leap"]) < 5.0 and bool(e.get("_death_rest")), "%s: zastygły, a dłoń już nie dochodzi (do %.1f m/s)" % [tag, m["leap"]])
+			e.free()
+
+## Korytarz 2 kafli: pod skałą albo (`deck`) pod kładką 0,24 kafla w drugim wierszu, jak pomosty Pompowni.
 class Tunnel:
+	var deck := false
 	func shape(_c: int, r: int) -> float:
-		return 1.0 if r >= 0 or r <= -3 else 0.0
+		return 1.0 if r >= 0 or (r <= -3 and not deck) else 0.24 if r == -2 and deck else 0.0
+	func roof() -> float:                      ## px nad gruntem: spód stropu
+		return (2.0 - 0.24) * 16.0 if deck else 32.0
 
 class Wall:
 	var rows := 12
 	var thick := 1.0                           ## grubość stopnia (rows = 1) od góry, w kaflach: 0,24 to płyta kładki
+	var single := false                        ## tylko jeden kafel z każdej strony, dalej pusto…
+	var beyond := false                        ## …przez jedną kolumnę, a za nią mur 12 kafli
 	func shape(c: int, r: int) -> float:
-		return 1.0 if r >= 0 else thick if r >= -rows and absi(2 * c + 1) >= 5 else 0.0      # szyb: lico w x = ±32 px
+		if beyond and absi(2 * c + 1) >= 9 and r >= -12:
+			return 1.0
+		return 1.0 if r >= 0 else thick if r >= -rows and (absi(2 * c + 1) == 5 or absi(2 * c + 1) > 5 and not single) else 0.0      # szyb: lico w x = ±32 px
 
 func _corpse_wall() -> void:
 	var wall := Wall.new()
-	# [w lewo, px do muru, strona strzału w świecie, co robił, ragdoll (a z nim mur) dołącza po (s) — tłum, wysokość muru w kaflach, grubość stopnia]
+	# [w lewo, px do muru, strona strzału w świecie, co robił, ragdoll (a z nim mur) dołącza po (s) — tłum, wysokość muru w kaflach, grubość stopnia
+	# (−1: pojedynczy kafel, −2: a kolumnę za nim mur), kl./s]
 	for c in [[false, 4.0, -1.0, "stał", 0.0, 12], [false, 8.0, 1.0, "stał", 0.0, 12], [true, 7.0, -1.0, "stał", 0.0, 12], [true, 8.0, -1.0, "stał", 0.0, 12],
 			[true, 20.0, -1.0, "stał", 0.0, 12], [false, 4.0, 1.0, "szarża", 0.0, 12], [true, 10.0, -1.0, "szarża", 0.0, 12], [true, 4.0, 1.0, "zamach", 0.0, 12],
 			[false, 1.0, 1.0, "szarża", 0.0, 12], [false, 1.0, 1.0, "zamach", 0.0, 12], [true, 4.0, 1.0, "zwrot", 0.0, 12], [false, 6.0, 1.0, "sen", 0.0, 12],
 			[true, 8.0, -1.0, "stał", 0.3, 12], [false, 8.0, 1.0, "stał", 0.5, 12], [true, 8.0, -1.0, "stał", 0.8, 12], [false, 8.0, 1.0, "stał", 0.8, 12],
+			[false, 1.0, 1.0, "szarża", 0.0, 12, -1.0], [true, 2.0, 1.0, "cios", 0.0, 12, -1.0], [true, 1.0, 1.0, "poślizg", 0.0, 12, -1.0],
 			[false, 8.0, 1.0, "stał", 0.0, 1], [true, 4.0, -1.0, "stał", 0.0, 1], [false, 4.0, 1.0, "szarża", 0.0, 1], [true, 16.0, 1.0, "zamach", 0.0, 1],
 			[false, 12.0, 1.0, "stał", 0.0, 1], [false, 4.0, 1.0, "zamach", 0.0, 1], [false, 7.0, 1.0, "zamach", 0.0, 1], [true, 1.0, -1.0, "szarża", 0.0, 1], [true, 1.0, 1.0, "stał", 0.0, 1],
-			[false, 7.0, -1.0, "stał", 0.0, 1, 0.24], [false, 14.0, 1.0, "stał", 0.0, 1, 0.24], [true, 1.0, 1.0, "stał", 0.0, 1, 0.24], [true, 4.0, -1.0, "szarża", 0.0, 1, 0.24]]:
+			[false, 7.0, -1.0, "stał", 0.0, 1, 0.24], [false, 14.0, 1.0, "stał", 0.0, 1, 0.24], [true, 1.0, 1.0, "stał", 0.0, 1, 0.24], [true, 4.0, -1.0, "szarża", 0.0, 1, 0.24],
+			[true, 1.0, 1.0, "cios", 0.0, 1, -1.0, 144.0], [true, 1.0, 1.0, "cios", 0.0, 1, -1.0, 120.0], [false, 8.0, 1.0, "stał", 0.0, 12, 1.0, 144.0],
+			[false, 1.0, 1.0, "szarża", 0.0, 1, -2.0], [true, 1.0, -1.0, "szarża", 0.0, 1, -2.0],
+			[false, 1.0, 1.0, "szarża", 0.0, 1, -1.0], [true, 2.0, 1.0, "szarża", 0.0, 1, -1.0], [false, 2.0, -1.0, "stał", 0.0, 1, -1.0],
+			[false, 4.0, 1.0, "cios", 0.0, 1], [false, 6.0, 1.0, "cios", 0.0, 1], [true, 4.0, 1.0, "cios", 0.0, 1],
+			[false, 1.0, 1.0, "szarża", 0.0, 1], [false, 1.0, 1.0, "sen", 0.0, 1], [true, 6.0, 1.0, "sen", 0.0, 1], [true, 1.0, 1.0, "cios", 0.0, 1, -1.0], [true, 9.0, 1.0, "ogłuszony", 0.0, 1, -1.0]]:
 		var flip: bool = c[0]
 		wall.rows = c[5]
-		wall.thick = c[6] if c.size() > 6 else 1.0
+		wall.thick = minf(absf(c[6]), 1.0) if c.size() > 6 else 1.0
+		wall.single = c.size() > 6 and float(c[6]) < 0.0
+		wall.beyond = c.size() > 6 and float(c[6]) < -1.0
+		var rate: float = c[7] if c.size() > 7 else 60.0
 		var e := _make()
 		_busy(e, c[3], flip)
 		var space := Ragdoll.Space.new()
@@ -747,30 +853,52 @@ func _corpse_wall() -> void:
 		e.corpse_hold = 60.0
 		var first := {}
 		if c[4] > 0.0:                           # bez fizyki nie zna muru: ostrze cofa się dopiero od tej chwili
-			first = _lay(e, flip, c[4], 60.0)
+			first = _lay(e, flip, c[4], rate)
 			space.max_starts = 0
 		var before := 0.0
 		for pt: Vector3 in (e.get("_blade") as Array)[3]:
 			before = maxf(before, (_hand(e) * pt).x * (-1.0 if flip else 1.0) - 32.0 * PX)
-		var m := _lay(e, flip, 3.0, 60.0, Callable(), wall if c[5] == 1 else null)
-		var tag := "zwłoki %.0f px przed %s %s (%s%s)" % [c[1], "murem" if c[5] > 1 else "stopniem" if wall.thick == 1.0 else "kładką", "w lewo" if flip else "w prawo", c[3], ", ragdoll po %.1f s" % c[4] if c[4] > 0.0 else ""]
+		var m := _lay(e, flip, 3.0, rate, Callable(), wall if c[5] == 1 else null)
+		var tag := "zwłoki %.0f px przed %s %s (%s%s)" % [c[1], "przepierzeniem" if c[5] > 1 and wall.single else "murem" if c[5] > 1 else "kaflem i murem" if wall.beyond else "jednym kaflem" if wall.single else "stopniem" if wall.thick == 1.0 else "kładką", "w lewo" if flip else "w prawo", c[3], ", ragdoll po %.1f s" % c[4] if c[4] > 0.0 else ", %.0f kl./s" % rate if rate != 60.0 else ""]
 		var step: bool = c[5] == 1
+		if wall.beyond:                          # w szczelinie węższej niż broń rękojeść zostaje w kaflu, ale ostrze nie wchodzi w mur za nią
+			_ok(float(m["last"]) - 64.0 * PX < 0.05, "%s: ostrze %.2f m od muru za kaflem (ma być ≥ −0.05)" % [tag, 64.0 * PX - float(m["last"])])
+			_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP and float(m["spin"]) < TURN_MAX, "%s: ręka bez skoków (dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
+			e.free()
+			continue
 		if step:                                 # ostrze przed stopniem albo na nim
 			var deep := _in_solid(e, wall)
 			_ok(deep < 0.08 and _in_solid(e, wall, 0.06) > 0.0, "%s: tasak leży (ostrze %.2f m nad gruntem, pochylenie %.0f°), najwyżej %.3f m w kaflu" % [tag, m["low"], m["pitch"], deep])
 			_ok(float(m["late"]) < LATE_TIP and float(m["through"]) < 0.3, "%s: gdy ciało już leży, ostrze nie przeskakuje (czubek %.1f m/s), w upadku przecina kafel %.2f s" % [tag, m["late"], m["through"]])
-		else:                                    # ciało, które bez fizyki padło już w mur, zostaje w nim razem z tasakiem
+		else:                                    # ciało, które bez fizyki padło już w mur, wychodzi z niego razem z tasakiem
 			var body_in := float(m["body"]) - 32.0 * PX
-			_ok(float(m["last"]) - 32.0 * PX < (maxf(0.05, body_in) if c[4] >= 0.8 else 0.05) and float(m["reach"]) - 32.0 * PX < maxf(0.15, before + 0.05),
+			_ok(float(m["last"]) - 32.0 * PX < 0.05 and body_in < BODY_IN and float(m["reach"]) - 32.0 * PX < maxf(0.15, before + 0.05),
 					"%s: ostrze w upadku %.2f m za licem (na początku %.2f m), na końcu %.2f m (ciało %.2f m)" % [tag, float(m["reach"]) - 32.0 * PX, before, float(m["last"]) - 32.0 * PX, body_in])
 		if not first.is_empty():
 			m = _both(first, m)
-		_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > DIVE, "%s: w upadku ostrze %.3f m nad gruntem, dłoń %.1f rad/s" % [tag, m["dive"], m["spin"]])
+		_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > (DIVE if rate == 60.0 else DIVE_FAST), "%s: w upadku ostrze %.3f m nad gruntem, dłoń %.1f rad/s" % [tag, m["dive"], m["spin"]])
 		_ok(float(m["low"]) > -0.01 and (step or float(m["low"]) < BLADE_UP) and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 70.0 and float(m["flat"]) > FLAT and float(m["skin"]) > -0.01,
 				"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
 		_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP, "%s: ręka odsuwa się płynnie (względem barku dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
-		_deep(tag, m, "near_low")
+		_deep(tag, m, "near_low", CLAWS if step else CLAWS_WALL)
 		e.free()
+	_corpse_slides()
+
+## Ciało zsuwa się ze stopnia dopiero po 2 s: zwłoki czekają na tasak, a nie zastygają z nim w powietrzu (0,62 m nad gruntem).
+func _corpse_slides() -> void:
+	var wall := Wall.new()
+	wall.rows = 1
+	var e := _make()
+	_busy(e, "cios", true)
+	var space := Ragdoll.Space.new()
+	space.cells = Callable(wall, "shape")
+	e.position.x = -(32.0 - 4.0 - EDGE) * PX
+	e.set("rag_space", space)
+	e.die(1.0)
+	e.corpse_hold = 60.0
+	var m := _lay(e, true, 4.0, 240.0, Callable(), wall)
+	_ok(bool(e.get("_death_rest")) and _in_solid(e, wall, 0.25) > 0.0, "zwłoki zsuwają się ze stopnia: tasak na końcu %.2f m nad gruntem" % m["low"])
+	e.free()
 
 ## Koniec gruntu 4 kafle nad następnym (jak `Ledge` w test_enemy_ragdoll.gd): skała albo cienki pomost, w prawo albo w lewo.
 class Ledge:
@@ -811,31 +939,43 @@ func _in_solid(e: Node3D, map: Object, lower := 0.0) -> float:
 func _corpse_edge() -> void:
 	var top := 0
 	var fell := 0
+	# [grubość, strona końca, w lewo, m od krawędzi, co robił, strona strzału (1: z przodu)]
+	var list := []
 	for thick in [1.0, 0.24]:
 		for dir in [1, -1]:
 			for flip in [false, true]:
 				for off in [0.25, 1.2, 2.0, 2.4, 2.8, 3.2] if (dir > 0) != flip else [0.25, 1.2]:
-					var ledge := Ledge.new()
-					ledge.dir = dir
-					ledge.thick = thick
-					var space := Ragdoll.Space.new()
-					space.cells = Callable(ledge, "shape")
-					var e := _make()
-					e.position.x = (16.0 * PX - off) * dir
-					e.set("rag_space", space)
-					_go(e, "idle", 0.5, flip)
-					e.die(-1.0 if flip else 1.0)
-					e.corpse_hold = 60.0
-					var m := _lay(e, flip, 4.0, 60.0, Callable(), ledge)
-					var deep := _in_solid(e, ledge)
-					var hips := _bone(e, "Hips").origin
-					fell += int(hips.y < -2.0)
-					top += int(hips.y > -0.5)
-					var tag := "%s, koniec z %s, %s, %.2f m od krawędzi" % ["skała" if thick >= 1.0 else "pomost", "prawej" if dir > 0 else "lewej", "w lewo" if flip else "w prawo", off]
-					_ok(deep < 0.05 and float(m["through"]) < 0.4, "%s: tasak %.3f m w skale albo desce, w upadku przecina ją %.2f s (biodra na %.2f m, ostrze na %.2f m)" % [tag, deep, m["through"], hips.y, m["low"]])
-					_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP and float(m["spin"]) < TURN_MAX,
-							"%s: ręka bez skoków (dłoń do %.1f m/s i %.1f rad/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["spin"], m["jerk"]])
-					e.free()
+					list.append([thick, dir, flip, off, "stał", 1.0])
+	# ciało zsuwa się za krawędź już po upadku: dłoń skakała tu z gruntu pod krawędzią na jej wierzch (do 82 m/s)
+	for thick in [1.0, 0.24]:
+		list.append_array([[thick, -1, true, 19.0 * PX, "cios", -1.0], [thick, -1, true, 19.0 * PX, "cios", 1.0], [thick, -1, true, 19.0 * PX, "ogłuszony", -1.0],
+				[thick, 1, false, 29.0 * PX, "szarża", -1.0], [thick, 1, false, 24.0 * PX, "sen", 1.0], [thick, 1, false, 14.0 * PX, "ogłuszony", 1.0]])
+	for c in list:
+		var thick: float = c[0]
+		var dir: int = c[1]
+		var flip: bool = c[2]
+		var off: float = c[3]
+		var ledge := Ledge.new()
+		ledge.dir = dir
+		ledge.thick = thick
+		var space := Ragdoll.Space.new()
+		space.cells = Callable(ledge, "shape")
+		var e := _make()
+		e.position.x = (16.0 * PX - off) * dir
+		e.set("rag_space", space)
+		_busy(e, c[4], flip)
+		e.die(float(c[5]) * (-1.0 if flip else 1.0))
+		e.corpse_hold = 60.0
+		var m := _lay(e, flip, 4.0, 60.0, Callable(), ledge)
+		var deep := _in_solid(e, ledge)
+		var hips := _bone(e, "Hips").origin
+		fell += int(hips.y < -2.0)
+		top += int(hips.y > -0.5)
+		var tag := "%s, koniec z %s, %s, %.2f m od krawędzi (%s, strzał z %s)" % ["skała" if thick >= 1.0 else "pomost", "prawej" if dir > 0 else "lewej", "w lewo" if flip else "w prawo", off, c[4], "przodu" if float(c[5]) > 0.0 else "tyłu"]
+		_ok(deep < 0.05 and float(m["through"]) < 0.5, "%s: tasak %.3f m w skale albo desce, w upadku przecina ją %.2f s (biodra na %.2f m, ostrze na %.2f m)" % [tag, deep, m["through"], hips.y, m["low"]])
+		_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP and float(m["spin"]) < TURN_MAX,
+				"%s: ręka bez skoków (dłoń do %.1f m/s i %.1f rad/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["spin"], m["jerk"]])
+		e.free()
 	_ok(top >= 4 and fell >= 2, "krawędź: %d ciał zostało na górze, %d spadło" % [top, fell])
 
 class Flat:
@@ -908,6 +1048,7 @@ func _corpse_prop() -> void:
 	_ok(on[false] >= 2 and on[true] >= 1, "tasak oparty na zwłokach pod spodem: %d ustawienia w prawo, %d w lewo" % [on[false], on[true]])
 	_corpse_over()
 	_support()
+	_tiles_near()
 	_corpse_waits()
 
 ## Podpora broni pod punktem (`support_y`) liczy się od dłoni w dół: dłoń nad cienką płytą i w jej grubości — wierzch płyty, pod płytą — grunt pod
@@ -937,14 +1078,81 @@ func _support() -> void:
 			_ok(absf(y - float(c[5])) < 0.01, "podpora %s, %s: punkt na %.1f m, dłoń na %.2f m — %.2f m (ma być %.2f)" % ["płyty" if c[0] == wall else "deski", "w lewo" if flip else "w prawo", c[3], c[4], y, c[5]])
 			e.free()
 
+## Miary kafli przy dłoni zwłok, wprost: droga do muru, wyjście z pojedynczego kafla, stopień pod barkiem i strop nad punktem. Lico kafla 32 px.
+func _tiles_near() -> void:
+	var tile := 16.0 * PX
+	for flip in [false, true]:
+		var sgn := -1.0 if flip else 1.0
+		var wall := Wall.new()
+		wall.rows = 1
+		var e := _make()
+		var space := Ragdoll.Space.new()
+		space.cells = Callable(wall, "shape")
+		e.position.x = 15.0 * PX * sgn
+		_go(e, "idle", 0.2, flip)
+		e.set("rag_space", space)
+		e.die(sgn)
+		_lay(e, flip, 0.1, 60.0)
+		var rag: RefCounted = e.get("_ragdoll")
+		var own := Vector2i(-3 if flip else 2, -1)
+		var at := func(px: float, y: float) -> Vector3: return Vector3((px - 15.0) * PX, y, 0.0)
+		var before: Vector3 = at.call(25.0, 0.5)
+		var inside: Vector3 = at.call(40.0, 0.5)
+		var got := []
+		rag.set("_ignore", {})
+		got.append(rag.call("room_ahead", before, 1.6))
+		rag.set("_ignore", {own: false})          # w chwili śmierci była w nim sama ręka: dla broni dalej mur
+		got.append(rag.call("room_ahead", before, 1.6))
+		rag.set("_ignore", {own: true})           # był w nim tułów
+		got.append(rag.call("room_ahead", before, 1.6))
+		got.append(rag.call("room_above", inside, 1.6))
+		got.append(rag.call("hung_top", before, at.call(40.0, 1.8)))
+		got.append(rag.call("hung_top", before, at.call(40.0, 1.0)))
+		got.append(rag.call("hung_top", before, at.call(20.0, 1.8)))
+		got.append(rag.call("way_out", inside))
+		wall.single = true
+		(rag.get("_cells") as Dictionary).clear()
+		got.append(rag.call("way_out", inside))
+		got.append(rag.call("way_out", at.call(52.0, 0.5)))
+		got.append(rag.call("way_out", before))
+		# przepierzenie grube na jeden kafel, a wysokie na dwa: mur, choć tkwi w nim tułów
+		wall.rows = 2
+		(rag.get("_cells") as Dictionary).clear()
+		got.append(rag.call("room_ahead", before, 1.6))
+		got.append(rag.call("room_above", inside, 1.6))
+		got.append(rag.call("way_out", inside))
+		got.append(rag.call("way_out", at.call(52.0, 0.5)))
+		# płyta 0,24 kafla: stopień tylko dla punktu w niej i nad nią
+		wall.rows = 1
+		wall.thick = 0.24
+		(rag.get("_cells") as Dictionary).clear()
+		got.append(rag.call("step_top", inside))
+		got.append(rag.call("step_top", at.call(40.0, tile - 0.1)))
+		got.append(rag.call("step_top", at.call(40.0, tile + 0.5)))
+		var want := [7.0 * PX, 7.0 * PX, 1.6, 1.6, tile, -INF, -INF, -INF, 8.0 * PX, -4.0 * PX, -INF, 7.0 * PX, 1.6, -INF, -INF, 0.0, tile, tile]
+		var same := true
+		for i in want.size():
+			same = same and (got[i] == want[i] or absf(float(got[i]) - float(want[i])) < 0.01)
+		_ok(same, "miary kafli przy dłoni %s: %s (ma być %s)" % ["w lewo" if flip else "w prawo", got, want])
+		e.free()
+
 ## Zwłoki zastygają dopiero z bronią na miejscu: dłoń z tasakiem odrzucona tuż przed zastygnięciem dochodzi na grunt, a nie zostaje w powietrzu.
 func _corpse_waits() -> void:
 	for flip in [false, true]:
-		var e := _make()
-		_go(e, "idle", 0.5, flip)
-		e.die(-1.0 if flip else 1.0)
-		e.corpse_hold = 60.0
-		_lay(e, flip, 1.95, 60.0)
+		var fall := func() -> Node3D:
+			var body := _make()
+			_go(body, "idle", 0.5, flip)
+			body.die(-1.0 if flip else 1.0)
+			body.corpse_hold = 60.0
+			return body
+		var twin: Node3D = fall.call()          # bliźniak pokazuje, w której klatce zwłoki same zastygają: tasak odrzucamy dwie klatki wcześniej
+		var frames := 0
+		while not bool(twin.get("_death_rest")) and frames < 300:
+			_step(twin, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
+			frames += 1
+		twin.free()
+		var e: Node3D = fall.call()
+		_lay(e, flip, (frames - 2 + 0.5) * DT, 60.0)
 		var early: bool = e.get("_death_rest")
 		e.set("_rest_hand", (e.get("_rest_hand") as Vector3) + Vector3(0.0, 0.9, 0.0))
 		var up: float = _lay(e, flip, DT, 60.0)["low"]

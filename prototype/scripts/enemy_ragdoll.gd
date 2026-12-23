@@ -63,6 +63,7 @@ const AIR_DRAG := 0.15                 ## nad uskokiem cząstka bez styku ma tyl
 const DEPTH_LOW := 1.0                 ## m nad gruntem: niżej ciało trzyma się granic głębi (`depth`); wyżej, oparte o mur, może wystawać jak żywy
 const DEPTH_FADE := 0.3                ## m: na tylu ostatnich poniżej DEPTH_LOW cofanie narasta — ciało, które osuwa się pod murem, nie dostaje szarpnięcia
 const DEPTH_PUSH := 0.01               ## m: najdłuższe cofnięcie w granice głębi w jednej iteracji (ok. 1,8 m/s, bez rozpędu: `_slid`)
+const DECK_SPAN := 2                   ## kafle: tyle deski kładki z każdej strony stawu, który w niej był w chwili śmierci (`_ignore`)
 const WALL_PUSH := 0.015               ## m: ciało z granicami głębi — najdłuższe wypchnięcie kończyny z muru w jednej iteracji
 const BODY_PUSH := 0.05                ## m: najdłuższe wypchnięcie z innych zwłok w jednej iteracji (ciało, które zginęło w trupie, wychodzi
                                        ## z niego w kilku klatkach; nakładanie z początku podkroku nie daje prędkości — bez kopnięcia)
@@ -278,6 +279,7 @@ var _span := 1.0                         ## m: zasięg ciała od środka tułowi
 var _cells := {}                         ## Vector2i → kształt kafla
 var _cells_age := INF
 var _ignore := {}                        ## kafle zajęte przez ciało w chwili śmierci (wykop, kratka pod stopami) — bez kolizji; wartość: czy był tam tułów
+var own_px := INF                        ## px w poziomie od środka ciała 2D: dalsze kafle nie trafiają do `_ignore` (fizyka, która dołącza po upadku w mur)
 var _floor_px := INF                     ## px: wierzch gruntu układu w płaszczyźnie gry (kafle na nim i niżej pomija)
 var _to_plane := Transform3D.IDENTITY    ## układ gruntu → płaszczyzna gry (m)
 var _from_plane := Transform3D.IDENTITY
@@ -310,6 +312,7 @@ var tether_drop := INF                   ## m: środek tułowia najniżej tyle p
                                          ## przez krawędź, ale nie spada na dolny grunt — ciało 2D zostaje na górze)
 var over_drop := false                   ## środek tułowia nad uskokiem o co najmniej DROP_EDGE (enemy3d.gd kończy wtedy choreografię upadku)
 var _ground := {}                        ## Vector2i(kolumna, wiersz) → px wierzchu pierwszego kafla od tego wiersza w dół (`_top_from`)
+var _steps_near := false                 ## …albo lity kafel, w którym ciało było w chwili śmierci (`_ignore`): dla broni zwłok to dalej stopień
 var _walls_near := false                 ## lity kafel w zasięgu skóry (inaczej kule i punkty skóry sprawdzają tylko grunt)
 
 func _init(kind_name: String, sk: Skeleton3D, kick: Vector3, height: float, world: Space = null) -> void:
@@ -529,7 +532,13 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		for i in n:
 			var w := _to_plane * goal[i]
 			var cell := Vector2i(floori(w.x / PX / TILE), floori(-w.y / PX / TILE))
-			_ignore[cell] = parent[i] < 0 or bool(_ignore.get(cell, false))
+			if own_px == INF or absf((float(cell.x) + 0.5) * TILE - (_to_plane * Vector3.ZERO).x / PX) < own_px + 0.5 * TILE:
+				_ignore[cell] = parent[i] < 0 or bool(_ignore.get(cell, false))
+		if depth.y < INF and world_ok and space != null and space.cells.is_valid():      # szeroki Rzeźnik pod kładką: przelatuje przez całą deskę, a nie zawisa barkiem na jej sąsiednim kaflu
+			for cell: Vector2i in _ignore.keys():
+				if cell.y < _floor_row() and _cell(cell.x, cell.y) > 0.0 and _cell(cell.x, cell.y) < 1.0:
+					for c in range(cell.x - DECK_SPAN, cell.x + DECK_SPAN + 1):
+						_ignore[Vector2i(c, cell.y)] = _ignore.get(Vector2i(c, cell.y), false)
 		if _tip_goal.size() != tip_bone.size():
 			_tip_goal.resize(tip_bone.size())
 		_tip_prev = _tip_goal.duplicate()
@@ -549,6 +558,7 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 	var tiles := world_ok and space != null and space.cells.is_valid()
 	edge = tiles and _drop_near(world_box.grow(TIP_SPAN))
 	_walls_near = tiles and (edge or _solid_near(world_box.grow(TIP_SPAN)))
+	_steps_near = depth.y < INF and (_walls_near or tiles and _ignore.keys().any(func(c: Vector2i) -> bool: return c.y < _floor_row() and _cell(c.x, c.y) > 0.0))
 	if dt <= 0.0:
 		return
 	var steps := clampi(ceili(dt / SUBSTEP - 0.001), 1, MAX_SUBSTEPS)
@@ -934,10 +944,32 @@ func _contact(i: int, p: Vector3, before: Vector3, reference: Vector3, count: bo
 ## m w osi z: powrót kuli o promieniu `size` w granice głębi (`depth`) — ciało, które przy murze osuwa się bokiem do kamery, nie kładzie
 ## nogi ani dłoni przed krawędzią gruntu.
 func _depth_push(p: Vector3, size: float) -> float:
-	if depth.y == INF or p.y >= DEPTH_LOW:
+	if depth.y == INF:
 		return 0.0
-	var most := DEPTH_PUSH * minf((DEPTH_LOW - p.y) / DEPTH_FADE, 1.0)
-	return clampf(clampf(p.z, depth.x + size, depth.y - size) - p.z, -most, most)
+	var past := clampf(p.z, depth.x + size, depth.y - size) - p.z
+	if past == 0.0:
+		return 0.0
+	var low := p.y
+	if _walls_near and low >= DEPTH_LOW:       # ręka oparta o wierzch stopnia: wysokość liczy się od niego
+		low -= step_top(p)
+	if low >= DEPTH_LOW:
+		return 0.0
+	var most := DEPTH_PUSH * minf((DEPTH_LOW - low) / DEPTH_FADE, 1.0)
+	return clampf(past, -most, most)
+
+## m, układ gruntu: wierzch pierwszego kafla pod `p` ponad gruntem układu; 0 — sam grunt.
+func step_top(p: Vector3) -> float:
+	var w := _to_plane * p
+	var col := floori(w.x / PX / TILE)
+	var y := -w.y / PX
+	var row := floori(y / TILE)
+	var full := _cell(col, row)
+	if full > 0.0 and full < 1.0 and y > (float(row) + full) * TILE:      # pod cienką płytą: jej wierzch jest nad punktem
+		row += 1
+	for r in range(row, _floor_row()):
+		if _cell(col, r) > 0.0:
+			return (_floor_px - float(r) * TILE) * PX
+	return 0.0
 
 ## Nakładanie kul na inne zwłoki przed podkrokiem (ciało zginęło w trupie): jego usuwanie przesuwa bez prędkości, więc ciało wychodzi
 ## z trupa w kilku klatkach (BODY_PUSH) bez kopnięcia. Tułów to bryła — wszystkie jego cząstki dostają największe nakładanie stawu tułowia.
@@ -1113,7 +1145,7 @@ func support_y(p: Vector3, over := -INF) -> float:
 		var col := floori((_to_plane * p).x / PX / TILE)
 		if _cell(col, row) > 0.0 and not _ignore.has(Vector2i(col, row)):
 			y = maxf(y, (_floor_px - top) * PX)
-	if _walls_near and is_finite(over):
+	if _steps_near and is_finite(over):
 		var high := _to_plane * Vector3(p.x, over, p.z)
 		var col := floori(high.x / PX / TILE)
 		var r := floori(-high.y / PX / TILE)
@@ -1141,18 +1173,41 @@ func room_ahead(p: Vector3, span: float) -> float:
 	var row := floori(-w.y / PX / TILE)
 	var col := floori(x / TILE)
 	for i in ceili(span / PX / TILE) + 1:
-		# kafel, w którym w chwili śmierci była sama ręka albo stopa, dla broni dalej jest murem; pomijamy go, gdy tkwi w nim dłoń albo tułów
+		# kafel, w którym w chwili śmierci była sama ręka albo stopa, dla broni dalej jest murem; pomijamy go, gdy tkwi w nim dłoń albo tułów,
+		# a nad nim jest pusto (stopień: broń kładzie się na nim)
 		var cell := Vector2i(col, row)
-		if _cell(col, row) >= 1.0 and not (_ignore.has(cell) and (i == 0 or bool(_ignore[cell]))):
-			return clampf((float(col if dir > 0 else col + 1) * TILE - x) * dir * PX, 0.0, span)
+		if _cell(col, row) >= 1.0 and (_cell(col, row - 1) > 0.0 or not (_ignore.has(cell) and (i == 0 or bool(_ignore[cell])))):
+			return clampf((float(col if dir > 0 else col + 1) * TILE - x) * dir * PX, -span if i == 0 else 0.0, span)      # dłoń w murze: lico za nią
 		col += dir
 	return span
+
+## m, układ gruntu: wierzch stopnia, na którym leży bark `from`, gdy dłoń `p` zwisa przed nim; −INF — nie ma takiego.
+func hung_top(p: Vector3, from: Vector3) -> float:
+	if not _walls_near or floori((_to_plane * p).x / PX / TILE) == floori((_to_plane * from).x / PX / TILE):
+		return -INF
+	var top := step_top(from)
+	return top if top > 0.0 and from.y > top else -INF
+
+## m w przód od dłoni `p` do końca kafla, w którym tkwi ona albo rękojeść za nią (ujemne: lico za dłonią); −INF — nie ma takiego albo dalej
+## w przód też jest mur, albo sam jest murem (nad nim też kafel). Tak broń wychodzi z pojedynczego kafla, przez który ciało przeleciało (`_ignore`).
+func way_out(p: Vector3) -> float:
+	if _steps_near:
+		var w := _to_plane * p
+		var dir := 1 if _to_plane.basis.x.x >= 0.0 else -1
+		var x := w.x / PX
+		var row := floori(-w.y / PX / TILE)
+		var col := floori(x / TILE)
+		if row < _floor_row() and _cell(col, row) >= 1.0 and _cell(col, row - 1) <= 0.0:
+			return -INF if _cell(col + dir, row) >= 1.0 else (float(col + maxi(dir, 0)) * TILE - x) * dir * PX
+		if row < _floor_row() and _cell(col, row) < 1.0 and _cell(col - dir, row) >= 1.0 and _cell(col - dir, row - 1) <= 0.0:
+			return (float(col - dir + maxi(dir, 0)) * TILE - x) * dir * PX
+	return -INF
 
 ## m, układ gruntu: wierzch stopnia (nad nim pusty kafel), przez który ciało opada, bo było w nim w chwili śmierci (`_ignore`): tkwi w nim dłoń `p`
 ## albo tkwił tułów, najwyżej `span` w poziomie od dłoni; −INF — nie ma takiego. Broń leży wtedy na stopniu, a nie w środku kafla.
 func sunk_top(p: Vector3, span: float) -> float:
 	var top := -INF
-	if _walls_near:
+	if _steps_near:
 		var w := _to_plane * p
 		var x := w.x / PX
 		var own := Vector2i(floori(x / TILE), floori(-w.y / PX / TILE))
@@ -1170,9 +1225,11 @@ func room_above(p: Vector3, span: float) -> float:
 	var y := -w.y / PX
 	var col := floori(w.x / PX / TILE)
 	var row := floori(y / TILE)
-	for i in range(1, ceili(span / PX / TILE) + 1):
+	for i in ceili(span / PX / TILE) + 1:
 		var full := _cell(col, row - i)
-		if full > 0.0:
+		if i == 0 and full >= 1.0:              # punkt w bryle (ciało wpadło w mur): nie ma nad czym mierzyć
+			break
+		if full > 0.0 and y >= (float(row - i) + full) * TILE:      # w wierszu dłoni: cienka kładka tuż nad nią
 			return clampf((y - (float(row - i) + full) * TILE) * PX, 0.0, span)
 	return span
 

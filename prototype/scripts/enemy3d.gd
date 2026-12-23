@@ -1961,16 +1961,28 @@ func _rest_blade() -> void:
 	var out := _rest_side
 	var lean := deg_to_rad(float(_spec["death_blade"]["rest_lean"]))
 	var over: RefCounted = _ragdoll if _ragdoll != null and _ragdoll.valid() else null     # podpora: uskok, brzeg kałuży, inne zwłoki
+	var side := String(_spec["grip"])
+	var from := xf * _gp(_b[side + "Arm"]).origin
+	var reach := (float(_arm_len[side][0]) + float(_arm_len[side][1])) * size
 	if _rest_fist.is_empty():
 		_rest_fist = _fist_points(hand)
 	var yaw := REST_BLADE_YAW                     # przed murem ostrze skręca wzdłuż niego: tyle, żeby czubek się zmieścił
 	var room := INF
 	# dłoń bywa na wysokości wierzchu stopnia i drga: raz wybrane „na stopniu” albo „przed nim” zmienia się dopiero po wyraźnym ruchu
-	var keep := REST_BLADE_KEEP.x if weight < 1.0 else REST_BLADE_KEEP.y
-	_rest_over = clampf(_rest_over, at.y - keep, at.y + keep)
+	# (u ciała ze spóźnioną fizyką upadek zaczyna się od niej)
+	var keep := REST_BLADE_KEEP.x if _dead_t - (_rag_t0 if over != null else 0.0) < REST_BLADE.y * _death_dur() else REST_BLADE_KEEP.y
+	_rest_over = clampf(_rest_over, at.y - keep, at.y + keep) if is_finite(_rest_over) else at.y + REST_BLADE_KEEP.x
 	if over != null:
 		var span := size * _blade_len
-		_rest_over = maxf(_rest_over, over.sunk_top(at, span) + 0.01)
+		# na stopień, w którym tkwi, tylko gdy ręka tam sięga; inaczej w przód, za jego koniec (`fore`)
+		var top: float = over.sunk_top(at, span)
+		if weight > 0.0 and is_finite(top) and Vector3(at.x, top + REST_BLADE_OVER, at.z).distance_to(from) > reach and is_finite(over.way_out(at)):
+			_rest_past = true
+		# bark leży już na stopniu, a dłoń zwisa przed jego licem: ręka nie cofnie broni od lica, więc kładzie ją na wierzchu
+		var hung_on: float = over.hung_top(at, from) if weight > 0.0 else -INF
+		if is_finite(hung_on) and Vector3(at.x, hung_on + REST_BLADE_OVER, at.z).distance_to(from) < reach:
+			top = maxf(top, hung_on)
+		_rest_over = minf(_rest_over, at.y + REST_BLADE_KEEP.x) if _rest_past else maxf(_rest_over, top + 0.01)
 		over.prop(at, span + 0.1, _rest_over)
 		room = over.room_ahead(Vector3(at.x, _rest_over, at.z), span + 0.1)
 		yaw = maxf(yaw, acos(clampf((room - 0.05) / span, 0.0, 1.0)))
@@ -1981,6 +1993,7 @@ func _rest_blade() -> void:
 	# płazu stały: rękojeść z łańcuszkiem w dół (z chwilowego obrotu dłoni po szarży i we śnie sterczała metr nad ziemią)
 	var front := -Vector3(-sin(yaw) * cos(lean) * out, sin(lean) * out, cos(yaw) * cos(lean))
 	var best := Basis.IDENTITY
+	var air := 0.0                                # m: tyle ostrze w najlepszym ułożeniu wisi nad podporą
 	var high := minf(_rest_pitch + REST_BLADE_STEP, REST_BLADE_PITCH.x)      # w ruchu tuż nad ułożeniem z poprzedniej klatki
 	var step := -REST_BLADE_STEP
 	var placed := false
@@ -1988,10 +2001,8 @@ func _rest_blade() -> void:
 	# podpora pod bronią liczy się tam, dokąd ręka ją odsunęła w poprzedniej klatce. Odsunięta dłoń bywa poza zasięgiem ręki, a wtedy IK trzyma
 	# ją wyżej: ostrze pochyla się z tej wysokości
 	var shift := _rest_shift
-	var side := String(_spec["grip"])
-	var from := xf * _gp(_b[side + "Arm"]).origin
 	var held := at + shift - from
-	var hung := at + shift + Vector3(0.0, maxf((from + held.limit_length((float(_arm_len[side][0]) + float(_arm_len[side][1])) * size)).y - at.y, 0.0), 0.0)
+	var hung := at + shift + Vector3(0.0, maxf((from + held.limit_length(reach)).y - at.y, 0.0), 0.0)
 	while weight > 0.0 and step < -0.003:         # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
 		var pitch := _rest_pitch if keeps else high + (step if placed else 0.0)
 		var dir := Vector3(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw) * out)
@@ -2016,6 +2027,7 @@ func _rest_blade() -> void:
 			if low + up > -0.005 and low + up < 0.02:
 				high = pitch
 				best = target
+				air = low + up
 				break
 			continue
 		if low + up < 0.01 or pitch < REST_BLADE_PITCH.y:
@@ -2028,6 +2040,7 @@ func _rest_blade() -> void:
 		placed = true
 		high = pitch
 		best = target
+		air = low + up
 	var lay := turn * basis
 	if weight > 0.0:
 		_rest_pitch = high
@@ -2042,11 +2055,15 @@ func _rest_blade() -> void:
 		_rest_moves = angle > REST_BLADE_TURN * maxf(_pose_dt, 0.0) + REST_BLADE_DONE.y
 		lay = _rest_lay.slerp(lay, minf(1.0, REST_BLADE_TURN * maxf(_pose_dt, 0.0) / maxf(angle, 0.0001)))
 	_rest_lay = lay
+	_rest_moves = _rest_moves or (weight >= 1.0 and air > REST_BLADE_AIR)
 	# w pół obrotu i na szerokość ostrze z pięścią też mieszczą się nad gruntem i przed murem: resztę robi ręka. Nad gruntem od początku upadku
 	# (stal nie podpiera ciała, więc w locie schodziła pod niego, w ogłuszeniu o 24 cm), z murem i zwłokami pod spodem dopiero, gdy się kładzie
 	var rise := 0.0
 	var floor_y := -INF                           # m: najniżej tyle dłoń, żeby broń nie weszła w grunt
 	var back := 0.0                               # m: od muru…
+	var fore := 0.0                               # …w przód od kafla za dłonią…
+	var tip := 0.0                                # m: tyle broń z pięścią sięga przed dłoń
+	var past: float = over.way_out(Vector3(at.x, _rest_over, at.z)) if over != null else -INF
 	var slip := 0.0                               # …od krawędzi gruntu w głąb…
 	var rear := 0.0                               # …albo od tylnej ściany ku kamerze
 	var toward := signf(_face_goal)               # znak osi z wroga w stronę kamery
@@ -2058,24 +2075,37 @@ func _rest_blade() -> void:
 			var under := Vector3(q.x, maxf(q.y, _rest_over), q.z) + shift
 			var up: float = (over.ground_y(under) if over != null else 0.0) + 0.003 - q.y
 			rise = maxf(rise, up * early)
+			tip = maxf(tip, q.x - at.x)
 			floor_y = maxf(floor_y, at.y + up * early)
 			back = maxf(back, q.x - at.x - room)      # od początku upadku
 			if fit > 0.0:
 				rise = maxf(rise, ((over.support_y(under, _rest_over) if over != null else 0.0) + 0.003 - q.y) * fit)
+				fore = maxf(fore, (past + 0.02 - q.x + at.x) * fit)
 				slip = maxf(slip, (q.z * toward + 0.02 - REST_BLADE_DEPTH.y) * fit)
 				rear = maxf(rear, (REST_BLADE_DEPTH.x + 0.02 - q.z * toward) * fit)
-	_rest_shift = Vector3(-back, 0.0, (rear if slip <= 0.0 else -slip) * toward)
+	if fore > 0.0:                                # za kaflem broń ma tylko tyle miejsca, ile jest do następnego muru
+		fore = maxf(fore - maxf(tip - over.room_ahead(Vector3(at.x + fore, _rest_over, at.z), tip), 0.0), 0.0)
+	_rest_shift = Vector3(fore if back <= 0.0 else -back, 0.0, (rear if slip <= 0.0 else -slip) * toward)
 	var step_max := maxf(_pose_dt, 0.0)
 	# mur, stopień i podpora pojawiają się i znikają całym kaflem albo kulą, a prawie prosta ręka w fizyce zgina się raz w jedną, raz w drugą
 	# stronę: dłoń i łokieć dochodzą względem barku z ograniczoną prędkością
 	var goal := at + _rest_shift + Vector3(0.0, rise, 0.0) - from
-	_rest_moves = _rest_moves or (_rest_hand != Vector3.INF and goal.distance_to(_rest_hand) > REST_BLADE_HAND * step_max + REST_BLADE_DONE.x)
-	if _rest_hand != Vector3.INF:
-		goal = _rest_hand + (goal - _rest_hand).limit_length(REST_BLADE_HAND * step_max)
-		var swing := _rest_hand.angle_to(goal)      # tuż przy barku ten sam ruch dłoni przerzucałby łokieć na drugą stronę
-		if swing > REST_BLADE_SWING * step_max:
-			goal = _rest_hand.normalized().slerp(goal.normalized(), REST_BLADE_SWING * step_max / swing) * goal.length()
-		goal.y = maxf(goal.y, floor_y - from.y)
+	if _rest_hand == Vector3.INF:                 # pierwsza klatka: od pozy żywego, który trzymał broń w stopniu albo w murze; po upadku od razu na miejscu
+		_rest_hand = at - from if weight < 1.0 else goal
+	_rest_moves = _rest_moves or goal.distance_to(_rest_hand) > REST_BLADE_HAND * step_max + REST_BLADE_DONE.x
+	goal = _rest_hand + (goal - _rest_hand).limit_length(REST_BLADE_HAND * step_max)
+	var swing := _rest_hand.angle_to(goal)      # tuż przy barku ten sam ruch dłoni przerzucałby łokieć na drugą stronę
+	if swing > REST_BLADE_SWING * step_max:
+		goal = _rest_hand.normalized().slerp(goal.normalized(), REST_BLADE_SWING * step_max / swing) * goal.length()
+	if goal.length() < REST_BLADE_NEAR:           # dłoń w samym barku: łokieć nie miałby kierunku i przeskakiwał
+		goal = goal.normalized() * REST_BLADE_NEAR
+	if over != null and over.edge:                # u ciała na krawędzi grunt pod ostrzem przeskakuje o całą ścianę: tu dłoń tylko dochodzi (`rise`)
+		floor_y = -INF
+	goal.y = maxf(goal.y, floor_y - from.y)
+	# prosta ręka nie sięga, a broń weszłaby w grunt: ważniejsza wysokość niż miejsce w poziomie (przed murem i stopniem odwrotnie)
+	if goal.length() > reach and back <= 0.0 and goal.y < floor_y - from.y + 0.001 and absf(goal.y) < reach:
+		var flat := Vector2(goal.x, goal.z).limit_length(sqrt(reach * reach - goal.y * goal.y))
+		goal = Vector3(flat.x, goal.y, flat.y)
 	_rest_hand = goal
 	var along := goal.normalized()
 	var elbow := xf * _gp(_b[side + "ForeArm"]).origin - from
@@ -2090,6 +2120,15 @@ func _rest_blade() -> void:
 		_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], hand, _arm_len[side][0], _arm_len[side][1],
 				xf.affine_inverse() * (from + goal), turn.inverse() * _rest_elbow * _arm_len[side][0])
 	_set_global_basis(hand, turn.inverse() * lay)
+
+## Broń zwłok bez pamięci poprzedniej klatki: śmierć i powrót w kadr.
+func _rest_anew() -> void:
+	_rest_pitch = INF
+	_rest_over = INF
+	_rest_shift = Vector3.ZERO
+	_rest_elbow = Vector3.ZERO
+	_rest_hand = Vector3.INF
+	_rest_lay = REST_NONE
 
 ## Pięść na rękojeści: skrajne punkty skóry dłoni i palców (bez broni) w przestrzeni kości dłoni — chwyt nie zmienia się po śmierci.
 func _fist_points(hand: int) -> PackedVector3Array:
@@ -2153,6 +2192,10 @@ func _pivot_on_foot() -> void:
 			pivot = Vector3(ankle.x, 0.0, 0.0)
 	_tilt.position = Vector3(0.0, _tilt.position.y, 0.0) + pivot - _tilt.basis * pivot
 
+## Broń zwłok leży sama (`_rest_blade`) i nie podpiera ciała: bez fizyki (tłum) unosiła je o 0,7 m, a z fizyką podnosiła cel jego pozy.
+func _loose_weapon() -> bool:
+	return _dead and not _weapon_skin.is_empty()
+
 ## O ile (m) najniższy punkt otoczki skóry jest pod gruntem pod stopami; 0, gdy nic nie wchodzi w podłogę.
 func _hull_penetration() -> float:
 	var lowest := _hull_lowest()
@@ -2178,7 +2221,11 @@ func _floor_penetration(tick: bool, full := false) -> float:
 		_floor_t = FLOOR_FULL_EVERY
 		var ys := PackedFloat32Array()
 		ys.resize(_hull.size())
+		var steel := _loose_weapon()
 		for i in _hull.size():
+			if steel and _weapon_skin[i] == 1:
+				ys[i] = INF
+				continue
 			ys[i] = (transform * _hull_point(_hull[i], poses)).y
 			lowest = minf(lowest, ys[i])
 		_floor_cand.clear()
@@ -2206,8 +2253,10 @@ func _hull_lowest() -> float:
 	var lowest := INF
 	var poses := {}
 	var transform := _sk.global_transform
-	for sample in _hull:
-		lowest = minf(lowest, (transform * _hull_point(sample, poses)).y)
+	var steel := _loose_weapon()
+	for i in _hull.size():
+		if not steel or _weapon_skin[i] == 0:
+			lowest = minf(lowest, (transform * _hull_point(_hull[i], poses)).y)
 	return lowest
 
 ## Działa również podczas setup() przed wejściem modelu do drzewa.
@@ -2559,13 +2608,16 @@ const REST_BLADE := Vector2(0.45, 0.95)
 const REST_BLADE_HAND := 14.0                     ## m/s: najszybszy ruch dłoni z bronią zwłok względem barku
 const REST_BLADE_SWING := 16.0                    ## rad/s: najszybszy obrót ręki (osi bark–dłoń) z bronią zwłok
 const REST_BLADE_ELBOW := 10.0                    ## rad/s: najszybszy obrót łokcia wokół osi bark–dłoń
+const REST_BLADE_OVER := 0.45                     ## m: tyle dłoń nad stopniem, gdy broń na nim leży
+const REST_BLADE_NEAR := 0.2                      ## m: najbliżej barku dłoń z bronią zwłok (w fizyce złożona ręka: 0,22)
 const REST_BLADE_YAW := 0.22                      ## rad: wychylenie osi od ciała
 const REST_BLADE_PITCH := Vector2(0.9, -1.3)      ## rad: od najwyższego do najniższego pochylenia osi
 const REST_BLADE_TURN := 14.0                     ## rad/s: najszybszy obrót dłoni z bronią zwłok
 const REST_BLADE_STEP := 0.18                     ## rad: krok szukania pochylenia
 const REST_BLADE_DEPTH := Vector2(-2.4, 0.8)      ## m od wroga w głąb sceny (tasak i ciało szerokiego Rzeźnika): lico tylnej ściany (płyta 0,3 m) i krawędź gruntu (Level3D DEPTH_BACK, DEPTH_FRONT, view3d ENEMY_Z)
 const REST_BLADE_LIFT := 0.05                     ## s od śmierci, po których ręka w pełni trzyma tasak nad gruntem
-const REST_BLADE_KEEP := Vector2(0.05, 0.5)      ## m: o tyle dłoń musi minąć wierzch stopnia, żeby broń przeszła z niego na grunt albo z powrotem (w upadku, w leżeniu)
+const REST_BLADE_KEEP := Vector2(0.05, 0.95)      ## m: o tyle dłoń musi minąć wierzch stopnia, żeby broń przeszła z niego na grunt albo z powrotem (w upadku, w leżeniu)
+const REST_BLADE_AIR := 0.1                       ## m: wyżej nad podporą broń jeszcze nie leży (`_death_rest`)
 const REST_BLADE_DONE := Vector2(0.02, 0.04)     ## m, rad: bliżej celu dłoń z bronią już leży (`_death_rest`)
 const REST_BLADE_WAIT := 2.0                     ## s po upadku: najdłużej tyle zwłoki czekają na broń
 const BLADE_EDGE := 0.06                    ## m modelu: odstęp punktów brzegu ostrza (`_mark_blade_edge`)
@@ -2746,6 +2798,7 @@ var _rag_wait := false                     ## w chwili śmierci w przestrzeni zw
                                            ## a ragdoll dołącza w locie, gdy któreś ciało zastygnie albo w następnej klatce (limit startów)
 var _rag_t0 := 0.0                         ## s od śmierci: start ragdolla (później, jeśli czekał na miejsce) — od niego rośnie udział fizyki
 var _rag_kick := Vector3.ZERO              ## pchnięcie trafienia z chwili śmierci — dostaje je też ragdoll spóźniony o RAG_KICK_LATE s
+const RAG_OWN_PX := 13.0                   ## px: połowa szerokości ciała 2D (`_start_ragdoll`)
 const RAG_KICK_LATE := 0.1                 ## s: start ragdolla do tylu po śmierci (limit startów na klatkę) zachowuje pchnięcie trafienia;
                                            ## później ruch niesie już sama poza upadku
 var _death_rest := false
@@ -2789,6 +2842,7 @@ var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (
 var _rest_shift := Vector3.ZERO              ## m: odsunięcie dłoni z bronią zwłok w poziomie w poprzedniej klatce: od muru i od granic głębi (układ wroga)
 var _rest_hand := Vector3.INF                ## m: dłoń z bronią zwłok względem barku w poprzedniej klatce (układ wroga); INF — jeszcze nie
 var _rest_elbow := Vector3.ZERO              ## kierunek, w którym zgina się łokieć tej ręki (prostopadły do osi bark–dłoń, układ wroga); zero — jeszcze nie
+var _rest_past := false                      ## ręka nie sięga na wierzch kafla, w którym tkwi: broń kładzie się za nim (do końca śmierci)
 var _rest_over := INF                        ## m: wysokość dłoni, od której liczy się podpora broni zwłok (z zapasem REST_BLADE_KEEP), układ wroga
 var _rest_moves := false                     ## broń zwłok jeszcze nie doszła na miejsce
 var _rest_side := 0.0                        ## broń zwłok (`_rest_blade`): po której stronie ciała leży (±1 w osi z wroga); zero — jeszcze nie
@@ -3918,6 +3972,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_advance_motion(delta, anim)
 	if skip_skeleton:
 		_skipped = true
+		if _dead:                                     # zwłoki wracają w kadr: broń od razu leży, nie dochodzi z pozy sprzed przerwy
+			_rest_anew()
 		_prev_anim = anim
 		return
 	if _spec.has("flare"):
@@ -5147,13 +5203,9 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		return
 	_capture_death_pose()
 	_rest_side = 0.0
-	_rest_pitch = INF
-	_rest_over = INF
+	_rest_past = false
 	_rest_moves = false
-	_rest_shift = Vector3.ZERO
-	_rest_elbow = Vector3.ZERO
-	_rest_hand = Vector3.INF
-	_rest_lay = REST_NONE
+	_rest_anew()
 	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
 	_death_charge = kind == "wolek" and _sp == 2
@@ -5282,6 +5334,9 @@ func _apply_ragdoll() -> void:
 	if float((_spec.get("death", {}) as Dictionary).get("back", 0.0)) > 0.0:
 		# szeroki Rzeźnik: kamera po stronie +z, gdy patrzy w prawo. Co klatkę: zabity w odwrocie dostaje nowy zwrot dopiero w pierwszej pozie zwłok
 		_ragdoll.depth = REST_BLADE_DEPTH if _face_goal > 0.0 else Vector2(-REST_BLADE_DEPTH.y, -REST_BLADE_DEPTH.x)
+		if _ragdoll.pos.is_empty() and _dead_t > RAG_KICK_LATE:      # pierwszy krok fizyki w trakcie upadku albo po nim (tłum, poza kadrem): sam klip
+			_ragdoll.own_px = RAG_OWN_PX                 # wpadł w mur całym ciałem, a teraz mur je wypycha
+			_rag_t0 = _dead_t
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
 	var rag_t := _dead_t - _rag_t0               # udział fizyki rośnie od startu ragdolla — spóźniony nie przeskakuje z pozy klipu
 	var weight := smoothstep(0.0, 0.12, rag_t)
@@ -7435,6 +7490,8 @@ func _finish_death_pose() -> void:
 		_tilt.position.z -= back * _face_goal * smoothstep(0.0, _contact_at() * _death_dur(), _dead_t)
 	_apply_ragdoll()
 	var settle := _settle_t()
+	if _ragdoll != null and _ragdoll.own_px < INF:
+		settle = maxf(settle, _rag_t0)                # spóźniona fizyka ma tyle samo czasu na ułożenie ciała
 	var calm := _ragdoll == null or not _ragdoll.valid() or _ragdoll.asleep \
 			or (_dead_t >= settle + RAG_REST_MAX and _ragdoll.touched.has(1) and _ragdoll.torso_speed < RAG_REST_SPEED)
 	_death_rest = _dead_t >= settle + 0.10 and calm and not (_rest_moves and _dead_t < settle + REST_BLADE_WAIT)
