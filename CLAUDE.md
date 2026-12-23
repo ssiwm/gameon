@@ -141,7 +141,7 @@ godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikat
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)
 godot --headless --path prototype -s tools/test_note_contrast.gd  # kontrast i jasność papieru notatek (ciemna…
-godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8]  # broń rozłożona na części przy czyszczeniu, oględzinach i wymianie lufy (STRIP_VIEW_PLAN.md): złożenie, kadr i podpisy EN/PL w 4 proporcjach, fazy, przerwanie, zestawy części
+godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4]  # broń rozłożona na części przy czyszczeniu, oględzinach i wymianie lufy (STRIP_VIEW_PLAN.md): złożenie, kadr i podpisy EN/PL w 4 proporcjach, fazy, przerwanie, zestawy części
 godot --headless --path prototype -s tools/test_fps.gd  # licznik FPS (tekst, kolory, kiedy go nie ma) i…
 godot --headless --path prototype -s tools/test_cpu_awake.gd  # wątek pełnego taktowania procesora („Full CPU speed”): kiedy pracuje, start i stop, `spin` w dzienniku
 godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranach 1366×768 … 4K i drugim monitorze
