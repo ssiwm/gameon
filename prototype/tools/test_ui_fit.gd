@@ -1142,7 +1142,7 @@ func _vein_entry(loc: String, page: Node, what := "") -> void:
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Żyły%s (liczby z walki, portret %d×%d)" % [loc, what, tex.get_width(), tex.get_height()])
 
-## Wpis gniazda (1.7.971): HP, hałas i zasięg kwasu ze stałych `nest.gd`, portret z mipmapami.
+## Wpis gniazda (1.7.972): HP, hałas i zasięg kwasu ze stałych `nest.gd`, portret z mipmapami.
 func _nest_entry(loc: String, page: Node) -> void:
 	_nest_seen += 1
 	var before := _fails
