@@ -103,6 +103,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
+func speak(_event: String) -> bool:
+	return true
+
 ## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
 func windup_rate() -> float:
 	return 1.0

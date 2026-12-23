@@ -2069,7 +2069,7 @@ func feeding() -> bool:
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
 func _voice(event: String, rate := 1.0, jitter := 0.06) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
-	if not v.is_empty():
+	if not v.is_empty() and _beh.speak(event):
 		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter, get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
@@ -2101,7 +2101,7 @@ func _sleep_sound(delta: float) -> void:
 		stat_eat_sounds += 1
 	else:
 		stat_sleep_sounds += 1
-	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]))
+	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]), 0.06, get_instance_id())
 
 ## Dodatkowe ściszenie odgłosu snu z odległości [dB]: 0 tuż przy wrogu, opada do zera na SLEEP_SOUND_R, dalej -INF (nie grać).
 static func sleep_fade_db(dist: float) -> float:

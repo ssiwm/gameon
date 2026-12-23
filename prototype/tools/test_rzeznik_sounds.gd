@@ -366,10 +366,65 @@ func _breaks() -> void:
 			e._sync(e.global_position, e.hp, true, true, false, 0, e.Ai.ALERT, 1.0)
 			e._present_tick(DT)
 			var on := _heard() == ["rzeznik_alert"]
+			if int(c[1]) == 4:
+				e._beh.fx("daze")
 			_net(e, bool(c[0]), int(c[1]), 1.0 if bool(c[0]) else 0.0, bool(c[2]))
 			_ok(on and _heard(true).has("rzeznik_alert") == bool(c[3]), "%s, ryk zauważenia i %s: gra %s, cichnie %s" % [who, c[4], _heard(), _heard(true)])
 			_client(false)
 			e.free()
+		# jedno gardło: nowy głos urywa poprzedni w tej samej klatce, a zdarzenie, które wyprzedziło migawkę (`_sp` 4 dopiero po nim), nie milknie
+		for c in [["daze", "recover"], ["alert", "climb"], ["climb", "alert"], ["recover", "daze"], ["crash", "recover"], ["alert", "crash"], ["daze", "death"]]:
+			var e := _spawn()
+			_client(net)
+			e._voice(c[0])
+			e._voice(c[1])
+			var fam := func(ev: String) -> String: return String(Defs.DEFS["rzeznik"]["voice"][ev][0])
+			var was: String = fam.call(c[0])
+			var now: String = fam.call(c[1])
+			if c[1] == "death":
+				e.alive = false
+				e._present_tick(DT)
+			else:
+				_net(e, false, 4)
+			_ok(_heard(true) == [was] and _heard().has(now) and not _heard().has(was), "%s, %s → %s: gra %s, cichnie %s" % [who, c[0], c[1], _heard(), _heard(true)])
+			_client(false)
+			e.free()
+		# ryk zauważenia nie zagłusza zapowiedzi ani szarży, a ogłuszony nie ryczy
+		for c in [[true, 0, "rzeznik_heave", "zamach"], [true, 1, "rzeznik_charge", "zapowiedź szarży"], [false, 2, "rzeznik_charge", "bieg szarży"], [false, 4, "rzeznik_hurt", "ogłuszony"]]:
+			var e := _spawn()
+			_client(net)
+			if int(c[1]) == 2:
+				_net(e, true, 1, 1.0)
+			_net(e, bool(c[0]), int(c[1]), 1.0 if bool(c[0]) else 0.0)
+			if int(c[1]) == 4:
+				e._beh.fx("daze")
+			e._voice("alert")
+			_ok(_heard() == [c[2]] and _heard(true).is_empty(), "%s, %s: ryk zauważenia czeka, gra %s" % [who, c[3], _heard()])
+			_client(false)
+			e.free()
+		# sen: chrapanie milknie u obudzonego (także bez ryku), zabitego i po usunięciu; drugi śpiący chrapie dalej
+		for c in ["pobudka z rykiem", "pobudka bez ryku", "śmierć we śnie", "usunięty"]:
+			var a := _spawn()
+			var b := _spawn()
+			for e in [a, b]:
+				e.active = false
+				e._present_tick(DT)
+				A._last_ms.clear()                                  # dwa chrapnięcia w jednej chwili: bez odstępu 700 ms
+				e._sleep_sound(30.0)
+			var on := _owner_plays(a, "rzeznik_sleep") and _owner_plays(b, "rzeznik_sleep")
+			_client(net)
+			match c:
+				"pobudka z rykiem":
+					a._voice("alert")
+					on = on and _heard(true) == ["rzeznik_sleep"] and _heard().has("rzeznik_alert")
+					_net(a, false)
+				"pobudka bez ryku": _net(a, false)
+				"śmierć we śnie": _net(a, false, 0, 0.0, false)
+				"usunięty": a._beh.on_exit()
+			_ok(on and not _owner_plays(a, "rzeznik_sleep") and _owner_plays(b, "rzeznik_sleep"), "%s, sen, %s: chrapie tylko drugi (gra %s, cichnie %s)" % [who, c, _heard(), _heard(true)])
+			_client(false)
+			a.free()
+			b.free()
 		# dwóch naraz: cichnie głos przerwanego, drugi gra dalej — w zamachu i w biegu szarży
 		for st in [0, 1]:
 			var fam: String = "rzeznik_charge" if st == 1 else "rzeznik_heave"
@@ -463,6 +518,11 @@ func _others() -> void:
 	var at := _heard()
 	_net(w, false, 4)
 	_ok(at == ["wolek_attack"] and _heard() == ["wolek_attack"] and _heard(true).is_empty(), "Wołek: zapowiedź bez zmian %s" % [at])
+	_quiet()
+	w._voice("attack")
+	A._last_ms.clear()
+	w._voice("charge")
+	_ok(_heard().size() == 2 and _heard(true).is_empty(), "Wołek: dwa głosy naraz jak dotąd %s, cichnie %s" % [_heard(), _heard(true)])
 	_quiet()
 	w.behavior_fx("skid")
 	_ok(_heard() == ["claw_scrape", "dig_gravel"], "Wołek: poślizg bez zmian %s" % [_heard()])

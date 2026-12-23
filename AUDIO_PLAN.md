@@ -344,7 +344,7 @@ gest i długość syntezy, głośność = zmierzona głośność syntezy); 23 wy
 | `mech_*` ×14 (strzelnica FPP) | z nagrań | magazynek G36C i zamek Saigi (te same nagrania co `reload`), rozcięte na zdarzenia; zatrzask — klik z obsługi M1911; chwyt łoża — chwyt wiatrówki |
 | `plate_ring` ×4, `plate_fall` ×2 | z nagrań | uderzenie kuli w ciężki metal + dzwonienie kowadła; stuk o ogranicznik — to samo uderzenie obniżone, z niskim stukiem syntezy |
 | `stalker_appear` | z nagrań, **braam** | ciemny „braam” wygrał ze stingerem horroru i z syntezą |
-| `rzeznik_roar` ×2 (do 1.7.1005) | z nagrań | ryk trolla / potwora o 3 półtony niżej, warkot wilkołaka pod spodem, oktawa w dół, dudnienie; od 1.7.1006 zastąpiony 13 rodzinami `rzeznik_*` (raport Rzeznik-AAA etap 5) |
+| `rzeznik_roar` ×2 (do 1.7.1005) | z nagrań | ryk trolla / potwora o 3 półtony niżej, warkot wilkołaka pod spodem, oktawa w dół, dudnienie; od 1.7.1006 zastąpiony 14 rodzinami `rzeznik_*` (raport Rzeznik-AAA etap 5) |
 | `zerca_grab` ×2, `zerca_warn_1` | z nagrań | chrapliwy skrzek z syczeniem i mokrym chwytem; ukryty Żerca — dwa niskie, mokre oddechy i szelest papieru |
 | `moth_dust` ×2 | z nagrań | wydmuch pyłu z syntezy + gnieciony papier + nagrany, stłumiony kaszel |
 | `kaplan_scream` ×2 | **synteza** | odrzucone: zawodzenie upiora w dwóch głosach w kwincie |

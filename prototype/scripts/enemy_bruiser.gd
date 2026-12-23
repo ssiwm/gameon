@@ -117,7 +117,7 @@ func charge_clip() -> String:
 	return String((e._def.get("charge", {}) as Dictionary).get("clip", "charge"))
 
 ## Głos zapowiedzi wg ataku (raport Wolek-AAA A3/S2): szarża — prychnięcie (`charge`), rzut — stęk wysiłku (`throw`), cios — ryk (`attack`).
-## Rodzaj bez osobnego głosu (Rzeźnik) gra `attack`. `_sp` zna każdy peer, więc wybór jest lokalny.
+## Rodzaj bez osobnego głosu gra `attack`. `_sp` zna każdy peer, więc wybór jest lokalny.
 func windup_voice() -> String:
 	var ev := "charge" if e._sp == 1 else ("throw" if e._sp == 3 else "attack")
 	return ev if not EnemyDefs.voice(String(e.kind), ev).is_empty() else "attack"
@@ -138,12 +138,13 @@ func windup_rate() -> float:
 	var real := float(e.view_info().get("windup_duration", 0.0))
 	return clampf(base / real, RATE_MIN, RATE_MAX) if real > 0.0 else 1.0
 
-## Jedno gardło (`voice_breath`): nowy głos urywa poprzedni. Zapowiedź milknie, gdy Rzeźnik zostanie zachwiany, ogłuszony albo zabity — bez tego ryk
-## zapowiadał cios, którego już nie będzie; ryk zauważenia ustępuje zapowiedzi, oszołomieniu i śmierci, a restart misji ucisza wszystko. Krzyk
-## szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym peerze, ze stanu, który klient i tak dostaje; drugi Rzeźnik ma własny głos.
-const THROAT := ["attack", "charge", "alert", "daze", "recover", "climb", "death"]
+## Jedno gardło (`voice_breath`): nowy głos urywa poprzedni (`speak`): ból ryk zauważenia i zapowiedź, parsknięcie ból, zapowiedź ryk, pobudka chrapanie.
+## Wyjątek: ryk zauważenia nie zagłusza trwającej zapowiedzi ani szarży, bo to one mówią graczowi, kiedy uciekać, a ogłuszony nie ryczy. Tu, w `present`, głos milknie,
+## gdy nic go nie zastępuje: zapowiedź przerwana, pobudka bez ryku, sen i restart misji. Krzyk szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym
+## peerze, ze stanu i zdarzeń, które klient i tak dostaje; drugi Rzeźnik ma własny głos.
+const THROAT := ["attack", "charge", "alert", "daze", "crash", "recover", "climb", "death", "sleep"]
 var _breath := ""                     ## trwająca zapowiedź: „attack”, „charge” albo pusto
-var _throat := "off"                  ## stan gardła w ostatniej klatce: „off” (śpi), „dead”, „stun”, „attack”, „charge” albo „” (idzie)
+var _throat := "off"                  ## stan w ostatniej klatce: „off” (śpi), „dead” albo „on”
 func present(_delta: float) -> void:
 	if not bool(e._def.get("voice_breath", false)):
 		return
@@ -155,14 +156,21 @@ func present(_delta: float) -> void:
 		if now != "" and e.winding:
 			e._voiced_winding = false                              # cios przeszedł w szarżę między dwiema paczkami: zbocze `winding` zginęło, głos szarży nie może
 	_breath = now
-	var st: String = "dead" if not e.alive else ("off" if not e.active else ("stun" if e._sp == 4 else now))
+	var st := "dead" if not e.alive else ("on" if e.active else "off")
 	if st != _throat:
-		match st:
-			"dead": _hush(THROAT.filter(func(ev: String) -> bool: return ev != "death"))
-			"off": _hush(THROAT)
-			"stun": _hush(["alert", "recover", "climb"])
-			"attack", "charge": _hush(["alert", "recover", "climb"])
+		if st == "off":
+			_hush(THROAT)
+		elif _throat == "off":
+			_hush(["sleep"])
 		_throat = st
+
+func speak(event: String) -> bool:
+	if not bool(e._def.get("voice_breath", false)) or not THROAT.has(event):
+		return true
+	if event == "alert" and (_breath != "" or e.winding or e._sp == 4):
+		return false
+	_hush(THROAT)
+	return true
 
 func _hush(events: Array) -> void:
 	for ev: String in events:
