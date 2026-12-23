@@ -1093,18 +1093,18 @@ func ground_y(p: Vector3) -> float:
 	return (_from_plane * Vector3(w.x, -top * PX, w.z)).y
 
 ## Inne zwłoki przy broni tego ciała (kula o promieniu `span` wokół dłoni `at`, układ gruntu) — podpora `support_y` w tej klatce. Kule ze
-## środkiem nie wyżej niż dłoń: ciało, które spadło na wierzch, i zwłoki na półce nad dłonią broni nie podnoszą.
-func prop(at: Vector3, span: float) -> void:
+## środkiem nie wyżej niż `over` (dłoń): ciało, które spadło na wierzch, i zwłoki na półce nad dłonią broni nie podnoszą.
+func prop(at: Vector3, span: float, over: float) -> void:
 	_props.clear()
 	for j in _other_pos.size():
 		var c := _other_pos[j]
-		if c.y <= at.y and c.distance_to(at) < span + _other_r[j]:
+		if c.y <= over and c.distance_to(at) < span + _other_r[j]:
 			_props.append(Vector4(c.x, c.y, c.z, _other_r[j]))
 
 ## Wysokość podpory broni zwłok pod `p` (układ gruntu, m): `ground_y`, a wyżej — brzeg kałuży (wróg brodzący stoi niżej niż wierzch kafli
 ## tego samego wiersza; bez kafli z chwili śmierci, `_ignore`; dalsze kafle tej samej kałuży też podpierają, jak ciało) i zwłoki z `prop`.
 ## `over`: wysokość dłoni — podpora liczy się od niej w dół, więc ostrze nie schodzi przez deski pomostu na grunt pod nim, a na stopniu
-## niższym niż dłoń się kładzie (wyższy jest dla niego murem, `room_ahead`).
+## niższym niż dłoń się kładzie (wyższy jest dla niego murem, `room_ahead`), także na kaflu, w którym tkwi tułów (`_ignore`).
 func support_y(p: Vector3, over := -INF) -> float:
 	var y := ground_y(Vector3(p.x, maxf(p.y, over), p.z))
 	var row := _floor_row()
@@ -1117,10 +1117,13 @@ func support_y(p: Vector3, over := -INF) -> float:
 		var high := _to_plane * Vector3(p.x, over, p.z)
 		var col := floori(high.x / PX / TILE)
 		var r := floori(-high.y / PX / TILE)
-		if _cell(col, r) <= 0.0:                 # pełny na wysokości dłoni to mur, nie stopień: tu odsuwa `room_ahead`
+		var full := _cell(col, r)
+		if full < 1.0:                           # pełny na wysokości dłoni to mur, nie stopień: tu odsuwa `room_ahead`
+			if -high.y / PX > (float(r) + full) * TILE:      # dłoń pod płytą pomostu; na jej wysokości i wyżej podpiera wierzch płyty
+				r += 1
 			while r < row and _cell(col, r) <= 0.0:
 				r += 1
-			if r < row and not _ignore.has(Vector2i(col, r)):
+			if r < row:
 				y = maxf(y, (_floor_px - float(r) * TILE) * PX)
 	for s in _props:
 		var d2 := (p.x - s.x) * (p.x - s.x) + (p.z - s.z) * (p.z - s.z)
@@ -1143,6 +1146,34 @@ func room_ahead(p: Vector3, span: float) -> float:
 		if _cell(col, row) >= 1.0 and not (_ignore.has(cell) and (i == 0 or bool(_ignore[cell]))):
 			return clampf((float(col if dir > 0 else col + 1) * TILE - x) * dir * PX, 0.0, span)
 		col += dir
+	return span
+
+## m, układ gruntu: wierzch stopnia (nad nim pusty kafel), przez który ciało opada, bo było w nim w chwili śmierci (`_ignore`): tkwi w nim dłoń `p`
+## albo tkwił tułów, najwyżej `span` w poziomie od dłoni; −INF — nie ma takiego. Broń leży wtedy na stopniu, a nie w środku kafla.
+func sunk_top(p: Vector3, span: float) -> float:
+	var top := -INF
+	if _walls_near:
+		var w := _to_plane * p
+		var x := w.x / PX
+		var own := Vector2i(floori(x / TILE), floori(-w.y / PX / TILE))
+		for cell: Vector2i in _ignore:
+			if (cell == own or bool(_ignore[cell])) and cell.y < _floor_row() and absf((cell.x + 0.5) * TILE - x) * PX < span + 0.5 * TILE * PX \
+					and _cell(cell.x, cell.y) >= 1.0 and _cell(cell.x, cell.y - 1) <= 0.0:
+				top = maxf(top, (_floor_px - cell.y * TILE) * PX)
+	return top
+
+## m w pionie od `p` (układ gruntu) do spodu najbliższego kafla nad nim, najwyżej `span` (broń zwłok pod niskim stropem).
+func room_above(p: Vector3, span: float) -> float:
+	if not world_ok or space == null or not space.cells.is_valid():
+		return span
+	var w := _to_plane * p
+	var y := -w.y / PX
+	var col := floori(w.x / PX / TILE)
+	var row := floori(y / TILE)
+	for i in range(1, ceili(span / PX / TILE) + 1):
+		var full := _cell(col, row - i)
+		if full > 0.0:
+			return clampf((y - (float(row - i) + full) * TILE) * PX, 0.0, span)
 	return span
 
 func _cell(c: int, row: int) -> float:

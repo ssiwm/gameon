@@ -30,8 +30,10 @@ const BENT := 0.1                           ## …a zabity we śnie i pod niskim
 const HIPS_BENT := 0.85                     ## …i biodra (0,80; w etapie 3 tak samo)
 const TOP_MAX := 0.6                        ## m: najwyżej tyle rękojeść z łańcuszkiem na zwłokach (tasak do góry nogami: 0,99)
 const THIGH := 0.30                         ## m: najmniej tyle od kości dłoni do osi uda (przez udo: 0,12)
+const LATE_TIP := 15.0                      ## m/s: najszybszy ruch czubka względem barku od tej chwili (przeskok ze stopnia na grunt: 21–35)
+const LATE := 1.2                          ## s od śmierci: ciało prawie leży
 const LEAP_MAX := 15.0                      ## m/s: najszybszy ruch dłoni z tasakiem i łokcia względem barku od pierwszej klatki upadku (w etapie 3 do 42)…
-const WALL_LEAP := 21.0                     ## …a łokcia przy murze i pod niskim stropem (dłoń przechodzi tam tuż przy barku)
+const WALL_LEAP := 25.0                     ## …a łokcia przy murze, stopniu i pod niskim stropem (prawie prosta ręka zgina się tam w jednej klatce; w etapie 3 dłoń do 62)
 const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
 const BLEED := "pin_at"                     ## uniform shadera z ranami (body_wounds.gd `FN`)
 ## Błąd skryptu przerywa część testu bez FAIL — liczony osobno.
@@ -462,10 +464,34 @@ func _breath() -> void:
 	_ok(_puffs(_go(e, "walk", 2.0, true, -60.0)).size() >= 1, "w chodzie paruje")
 	e.free()
 
+## Cała powierzchnia broni w przestrzeni kości dłoni, punkty co ok. 8 cm: skrajne punkty z gry nie widzą środka ostrza.
+var _steel_points := PackedVector3Array()
+func _steel(e: Node3D) -> PackedVector3Array:
+	if _steel_points.is_empty():
+		var mesh: MeshInstance3D = e.get("_mesh")
+		var arrays := mesh.mesh.surface_get_arrays(int(Enemy3D.SPEC["rzeznik"]["death_blade"]["surface"]))
+		var at: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var to_bone := mesh.skin.get_bind_pose((arrays[Mesh.ARRAY_BONES] as PackedInt32Array)[0]) \
+				* Enemy3D._transform_under(e.get("_sk"), e.get("_model")).affine_inverse() * Enemy3D._transform_under(mesh, e.get("_model"))
+		var seen := {}
+		for i in range(0, index.size(), 3):
+			var a := to_bone * at[index[i]]
+			var b := to_bone * at[index[i + 1]]
+			var c := to_bone * at[index[i + 2]]
+			var n := ceili(maxf(a.distance_to(b), maxf(b.distance_to(c), c.distance_to(a))) / 0.04)
+			for u in n + 1:
+				for v in n + 1 - u:
+					var q := a + (b - a) * (float(u) / n) + (c - a) * (float(v) / n)
+					seen[q.snapped(Vector3.ONE * 0.04)] = q
+		_steel_points = PackedVector3Array(seen.values())
+	return _steel_points
+
 ## Pomiar zwłok po `secs` s: ostrze i rękojeść z łańcuszkiem (`grip`) nad podporą (`ground`: wysokość w punkcie świata), pochylenie osi (°), płaz do kamery (0..1), najniższa skóra,
 ## tułów (najwyższy z najniższych punktów klatki i barków) i biodra, skóra i broń w głąb sceny, największy obrót dłoni (rad/s) od chwili
 ## układania, najdalszy punkt broni w x.
-func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable()) -> Dictionary:
+## `map`: kafle — najgłębiej w nich (`solid`) w każdej klatce i najszybszy ruch czubka, gdy ciało już prawie leży (`late`, m/s, od LATE s).
+func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(), map: Object = null) -> Dictionary:
 	var bl: Array = e.get("_blade")
 	var hull: Array = e.get("_hull")
 	var steel: PackedByteArray = e.get("_weapon_skin")
@@ -480,6 +506,15 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 	var reach := -INF
 	var dive := INF
 	var sk: Skeleton3D = e.get("_sk")
+	var solid := 0.0
+	var late := 0.0
+	var road := 0.0
+	var through := 0
+	var tip := Vector3.ZERO
+	for pt: Vector3 in bl[3]:
+		tip = pt if pt.dot(bl[1]) > tip.dot(bl[1]) else tip
+	var peak := 0.0
+	var tip_was := _hand(e) * tip - _bone(e, "RightArm").origin
 	for f in int(secs * rate):
 		_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0}, 1.0 / rate)
 		body = e.global_basis.inverse()
@@ -496,17 +531,27 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 			var hip := _bone(e, side + "UpLeg").origin
 			var knee := _bone(e, side + "Leg").origin
 			thigh = minf(thigh, _hand(e).origin.distance_to(Geometry3D.get_closest_point_to_segment(_hand(e).origin, hip, knee)))
+		var tip_now := _hand(e) * tip - _bone(e, "RightArm").origin
+		if float(e.get("_dead_t")) > LATE:
+			late = maxf(late, tip_was.distance_to(tip_now) * rate)
+			road += tip_was.distance_to(tip_now)
+		tip_was = tip_now
+		if map != null:
+			var deep := _in_solid(e, map)
+			solid = maxf(solid, deep)
+			through += int(deep > 0.05)
 		for pt: Vector3 in bl[3]:
 			var q := _hand(e) * pt
 			reach = maxf(reach, q.x * (-1.0 if flip else 1.0))
+			peak = maxf(peak, q.y)
 			dive = minf(dive, q.y)
 	var hand := _hand(e)
-	var out := {"spin": spin, "leap": leap, "jerk": jerk, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "near_low": -INF, "far": INF, "last": -INF, "top": -INF, "thigh": thigh, "body": -INF}
+	var out := {"peak": peak, "solid": solid, "through": through / rate, "late": late, "road": road, "spin": spin, "leap": leap, "jerk": jerk, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "near_low": -INF, "far": INF, "last": -INF, "top": -INF, "thigh": thigh, "body": -INF}
 	var mains: PackedInt32Array = e.call("_hull_mains")
 	var bones: Dictionary = e.get("_b")
 	var hips := INF
 	var trunk := {bones["Spine2"]: INF, bones["RightShoulder"]: INF, bones["LeftShoulder"]: INF}
-	for pt: Vector3 in bl[3]:
+	for pt in _steel(e):
 		var q := hand * pt
 		var part := "low" if pt.dot(bl[1]) > Enemy3D.BLADE_FROM else "grip"
 		out[part] = minf(float(out[part]), q.y - (float(ground.call(q)) if ground.is_valid() else 0.0))
@@ -540,7 +585,7 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 ## Największe wychylenia z dwóch kolejnych pomiarów tych samych zwłok: ułożenie z drugiego, ruch z obu.
 func _both(a: Dictionary, b: Dictionary) -> Dictionary:
 	var out := b.duplicate()
-	for k in ["spin", "leap", "jerk", "reach"]:
+	for k in ["peak", "through", "solid", "late", "spin", "leap", "jerk", "reach"]:
 		out[k] = maxf(float(a[k]), float(b[k]))
 	for k in ["dive", "thigh"]:
 		out[k] = minf(float(a[k]), float(b[k]))
@@ -572,6 +617,11 @@ class Body extends RefCounted:
 ## (patrzył w drugą stronę: view3d.gd woła `die` przed pozą z nowym zwrotem).
 func _busy(e: Node3D, what: String, flip: bool) -> void:
 	if what == "strop":
+		var tunnel := Tunnel.new()
+		var space := Ragdoll.Space.new()
+		space.cells = Callable(tunnel, "shape")
+		e.set("rag_space", space)
+		e.set_meta("map", tunnel)
 		e.ceiling = func(_dx: float, limit: float) -> float: return minf(32.0, limit)
 	_go(e, "sleep" if what == "sen" else "idle", 0.5, flip != (what == "zwrot"))
 	match what:
@@ -603,12 +653,13 @@ func _corpse() -> void:
 			[false, 1.0, 60.0, "stał", 12], [true, -1.0, 60.0, "stał", 12], [false, -1.0, 60.0, "stał", 13], [true, 1.0, 60.0, "zamach", 13],
 			[false, 1.0, 60.0, "zwrot", 11], [true, 1.0, 60.0, "zwrot", 11], [false, 1.0, 60.0, "sen", 11], [true, 1.0, 60.0, "sen", 11], [true, 1.0, 144.0, "sen", 12],
 			[false, 1.0, 60.0, "cios", 11], [true, 1.0, 60.0, "cios", 12], [false, 1.0, 60.0, "poślizg", 11], [true, -1.0, 60.0, "poślizg", 11],
-			[false, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 11]]:
+			[false, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 11], [true, 1.0, 60.0, "strop", 13]]:
 		var flip: bool = c[0]
 		var e := _make("rzeznik", c[4])
 		_busy(e, c[3], flip)
 		var space := Ragdoll.Space.new()
 		var body := Body.new()
+		var roof := 32.0 * PX if c[3] == "strop" else INF
 		if c[3] == "tłum":                       # brak miejsca na fizykę: najpierw sam klip, ragdoll dołącza po 0,8 s upadku
 			e.set("rag_space", space)
 			space.max_starts = 1
@@ -628,6 +679,8 @@ func _corpse() -> void:
 		_ok(bounds.is_equal_approx(Vector2(-(Level3D.DEPTH_FRONT - ENEMY_Z), BACK) if flip else Vector2(-BACK, Level3D.DEPTH_FRONT - ENEMY_Z)),
 				"zwłoki %s (%s): granice głębi po stronie kamery (%.1f…%.1f)" % ["w lewo" if flip else "w prawo", c[3], bounds.x, bounds.y])
 		_lies("zwłoki %s (%s, osobnik %d), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], c[4], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m, c[3] in ["sen", "strop"])
+		if is_finite(roof):
+			_ok(float(m["peak"]) < roof + 0.15, "zwłoki %s (strop, osobnik %d): ostrze w upadku najwyżej %.2f m za licem stropu" % ["w lewo" if flip else "w prawo", c[4], float(m["peak"]) - roof])
 		e.free()
 	_ok(sides.size() == 2, "zwłoki przechylone na obie strony %s" % [sides.keys()])
 	# ciało wypchnięte 0,5 m przed krawędź gruntu wraca bez rozpędu, a nie przeskakuje w głąb
@@ -656,21 +709,30 @@ func _corpse() -> void:
 		_ok(fast < 1.5 and past < 0.05, "%s: ciało wypchnięte przed krawędź wraca (zostaje %.2f m) bez rozpędu (%.2f m/s)" % ["w lewo" if flip else "w prawo", past, fast])
 		e.free()
 
+## Korytarz 2 kafli.
+class Tunnel:
+	func shape(_c: int, r: int) -> float:
+		return 1.0 if r >= 0 or r <= -3 else 0.0
+
 class Wall:
 	var rows := 12
+	var thick := 1.0                           ## grubość stopnia (rows = 1) od góry, w kaflach: 0,24 to płyta kładki
 	func shape(c: int, r: int) -> float:
-		return 1.0 if r >= 0 or (r >= -rows and absi(2 * c + 1) >= 5) else 0.0      # szyb: lico w x = ±32 px
+		return 1.0 if r >= 0 else thick if r >= -rows and absi(2 * c + 1) >= 5 else 0.0      # szyb: lico w x = ±32 px
 
 func _corpse_wall() -> void:
 	var wall := Wall.new()
-	# [w lewo, px do muru, strona strzału w świecie, co robił, ragdoll (a z nim mur) dołącza po (s) — tłum, wysokość muru w kaflach]
+	# [w lewo, px do muru, strona strzału w świecie, co robił, ragdoll (a z nim mur) dołącza po (s) — tłum, wysokość muru w kaflach, grubość stopnia]
 	for c in [[false, 4.0, -1.0, "stał", 0.0, 12], [false, 8.0, 1.0, "stał", 0.0, 12], [true, 7.0, -1.0, "stał", 0.0, 12], [true, 8.0, -1.0, "stał", 0.0, 12],
 			[true, 20.0, -1.0, "stał", 0.0, 12], [false, 4.0, 1.0, "szarża", 0.0, 12], [true, 10.0, -1.0, "szarża", 0.0, 12], [true, 4.0, 1.0, "zamach", 0.0, 12],
 			[false, 1.0, 1.0, "szarża", 0.0, 12], [false, 1.0, 1.0, "zamach", 0.0, 12], [true, 4.0, 1.0, "zwrot", 0.0, 12], [false, 6.0, 1.0, "sen", 0.0, 12],
 			[true, 8.0, -1.0, "stał", 0.3, 12], [false, 8.0, 1.0, "stał", 0.5, 12], [true, 8.0, -1.0, "stał", 0.8, 12], [false, 8.0, 1.0, "stał", 0.8, 12],
-			[false, 8.0, 1.0, "stał", 0.0, 1], [true, 4.0, -1.0, "stał", 0.0, 1], [false, 4.0, 1.0, "szarża", 0.0, 1], [true, 16.0, 1.0, "zamach", 0.0, 1]]:
+			[false, 8.0, 1.0, "stał", 0.0, 1], [true, 4.0, -1.0, "stał", 0.0, 1], [false, 4.0, 1.0, "szarża", 0.0, 1], [true, 16.0, 1.0, "zamach", 0.0, 1],
+			[false, 12.0, 1.0, "stał", 0.0, 1], [false, 4.0, 1.0, "zamach", 0.0, 1], [false, 7.0, 1.0, "zamach", 0.0, 1], [true, 1.0, -1.0, "szarża", 0.0, 1], [true, 1.0, 1.0, "stał", 0.0, 1],
+			[false, 7.0, -1.0, "stał", 0.0, 1, 0.24], [false, 14.0, 1.0, "stał", 0.0, 1, 0.24], [true, 1.0, 1.0, "stał", 0.0, 1, 0.24], [true, 4.0, -1.0, "szarża", 0.0, 1, 0.24]]:
 		var flip: bool = c[0]
 		wall.rows = c[5]
+		wall.thick = c[6] if c.size() > 6 else 1.0
 		var e := _make()
 		_busy(e, c[3], flip)
 		var space := Ragdoll.Space.new()
@@ -690,12 +752,13 @@ func _corpse_wall() -> void:
 		var before := 0.0
 		for pt: Vector3 in (e.get("_blade") as Array)[3]:
 			before = maxf(before, (_hand(e) * pt).x * (-1.0 if flip else 1.0) - 32.0 * PX)
-		var m := _lay(e, flip, 3.0, 60.0)
-		var tag := "zwłoki %.0f px przed %s %s (%s%s)" % [c[1], "murem" if c[5] > 1 else "stopniem", "w lewo" if flip else "w prawo", c[3], ", ragdoll po %.1f s" % c[4] if c[4] > 0.0 else ""]
+		var m := _lay(e, flip, 3.0, 60.0, Callable(), wall if c[5] == 1 else null)
+		var tag := "zwłoki %.0f px przed %s %s (%s%s)" % [c[1], "murem" if c[5] > 1 else "stopniem" if wall.thick == 1.0 else "kładką", "w lewo" if flip else "w prawo", c[3], ", ragdoll po %.1f s" % c[4] if c[4] > 0.0 else ""]
 		var step: bool = c[5] == 1
 		if step:                                 # ostrze przed stopniem albo na nim
 			var deep := _in_solid(e, wall)
-			_ok(deep < 0.05 and _in_solid(e, wall, 0.06) > 0.0, "%s: tasak leży (ostrze %.2f m nad gruntem, pochylenie %.0f°), najwyżej %.3f m w kaflu" % [tag, m["low"], m["pitch"], deep])
+			_ok(deep < 0.08 and _in_solid(e, wall, 0.06) > 0.0, "%s: tasak leży (ostrze %.2f m nad gruntem, pochylenie %.0f°), najwyżej %.3f m w kaflu" % [tag, m["low"], m["pitch"], deep])
+			_ok(float(m["late"]) < LATE_TIP and float(m["through"]) < 0.3, "%s: gdy ciało już leży, ostrze nie przeskakuje (czubek %.1f m/s), w upadku przecina kafel %.2f s" % [tag, m["late"], m["through"]])
 		else:                                    # ciało, które bez fizyki padło już w mur, zostaje w nim razem z tasakiem
 			var body_in := float(m["body"]) - 32.0 * PX
 			_ok(float(m["last"]) - 32.0 * PX < (maxf(0.05, body_in) if c[4] >= 0.8 else 0.05) and float(m["reach"]) - 32.0 * PX < maxf(0.15, before + 0.05),
@@ -718,32 +781,30 @@ class Ledge:
 			return 1.0
 		return (thick if r == 0 or thick >= 1.0 else 0.0) if r >= 0 and (c < 1 if dir > 0 else c >= -1) else 0.0
 
-## Najgłębiej w litym kaflu albo desce, m: punkty broni i odcinki od dłoni do nich (ostrze nie może przejść przez pomost na wylot). `lower`: broń
-## opuszczona o tyle (m) — zero znaczy, że na niczym nie leży.
+## Najgłębiej w litym kaflu albo desce, m: cała powierzchnia broni (`_steel`). `lower`: broń opuszczona o tyle (m) — zero znaczy, że na niczym
+## nie leży.
 func _in_solid(e: Node3D, map: Object, lower := 0.0) -> float:
-	var from := _hand(e).origin
+	var hand := _hand(e)
 	var worst := 0.0
-	for pt: Vector3 in (e.get("_blade") as Array)[3]:
-		var to := _hand(e) * pt
-		for i in range(1, 9):
-			var q := from.lerp(to, i / 8.0) - Vector3(0.0, lower, 0.0)
-			var x := q.x / PX / 16.0
-			var y := -q.y / PX / 16.0
-			var c := floori(x)
-			var r := floori(y)
-			var full: float = map.shape(c, r)
-			if full <= 0.0 or y - r > full:
-				continue
-			var out := y - r                       # kafle do wierzchu, a z boku do pustej kolumny
-			var up := r - 1
-			while map.shape(c, up) >= 1.0 and up > r - 14:
-				out += 1.0
-				up -= 1
-			if map.shape(c - 1, r) < full:
-				out = minf(out, x - c)
-			if map.shape(c + 1, r) < full:
-				out = minf(out, c + 1.0 - x)
-			worst = maxf(worst, out * 16.0 * PX)
+	for pt in _steel(e):
+		var q := hand * pt - Vector3(0.0, lower, 0.0)
+		var x := q.x / PX / 16.0
+		var y := -q.y / PX / 16.0
+		var c := floori(x)
+		var r := floori(y)
+		var full: float = map.shape(c, r)
+		if full <= 0.0 or y - r > full:
+			continue
+		var out := y - r                       # kafle do wierzchu, a z boku do pustej kolumny
+		var up := r - 1
+		while map.shape(c, up) >= 1.0 and up > r - 14:
+			out += 1.0
+			up -= 1
+		if map.shape(c - 1, r) < full:
+			out = minf(out, x - c)
+		if map.shape(c + 1, r) < full:
+			out = minf(out, c + 1.0 - x)
+		worst = maxf(worst, out * 16.0 * PX)
 	return worst
 
 ## Zwłoki na krawędzi skały i pomostu: tasak leży na desce albo zwisa za jej końcem, nie przechodzi przez nią na wylot, a ręka się nie szarpie.
@@ -753,7 +814,7 @@ func _corpse_edge() -> void:
 	for thick in [1.0, 0.24]:
 		for dir in [1, -1]:
 			for flip in [false, true]:
-				for off in [0.25, 1.2]:
+				for off in [0.25, 1.2, 2.0, 2.4, 2.8, 3.2] if (dir > 0) != flip else [0.25, 1.2]:
 					var ledge := Ledge.new()
 					ledge.dir = dir
 					ledge.thick = thick
@@ -765,17 +826,13 @@ func _corpse_edge() -> void:
 					_go(e, "idle", 0.5, flip)
 					e.die(-1.0 if flip else 1.0)
 					e.corpse_hold = 60.0
-					var deep := 0.0
-					var m := {}
-					for f in 40:                 # po 0,1 s: w trakcie układania też nie przebija deski
-						var part := _lay(e, flip, 0.1, 60.0)
-						m = part if m.is_empty() else _both(m, part)
-						deep = maxf(deep, _in_solid(e, ledge))
+					var m := _lay(e, flip, 4.0, 60.0, Callable(), ledge)
+					var deep := _in_solid(e, ledge)
 					var hips := _bone(e, "Hips").origin
 					fell += int(hips.y < -2.0)
 					top += int(hips.y > -0.5)
 					var tag := "%s, koniec z %s, %s, %.2f m od krawędzi" % ["skała" if thick >= 1.0 else "pomost", "prawej" if dir > 0 else "lewej", "w lewo" if flip else "w prawo", off]
-					_ok(deep < 0.05, "%s: tasak najwyżej %.3f m w skale albo desce (biodra na %.2f m, ostrze na %.2f m)" % [tag, deep, hips.y, m["low"]])
+					_ok(deep < 0.05 and float(m["through"]) < 0.4, "%s: tasak %.3f m w skale albo desce, w upadku przecina ją %.2f s (biodra na %.2f m, ostrze na %.2f m)" % [tag, deep, m["through"], hips.y, m["low"]])
 					_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP and float(m["spin"]) < TURN_MAX,
 							"%s: ręka bez skoków (dłoń do %.1f m/s i %.1f rad/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["spin"], m["jerk"]])
 					e.free()
@@ -808,7 +865,7 @@ func _corpse_prop() -> void:
 		e.free()
 	# na wcześniejszych, zastygłych zwłokach Wołka i obok nich: [w lewo, przesunięcie Wołka w przód (m), ragdoll dołącza po (s) — tłum]
 	var on := {false: 0, true: 0}
-	for c in [[false, 0.0, 0.0], [false, 1.0, 0.0], [false, 2.0, 0.0], [true, 0.0, 0.0], [true, 1.0, 0.0], [true, 1.3, 0.0], [true, 1.5, 0.0], [true, 1.7, 0.0],
+	for c in [[false, 0.0, 0.0], [false, 1.0, 0.0], [false, 2.0, 0.0], [false, 2.2, 0.0], [true, 0.0, 0.0], [true, 1.0, 0.0], [true, 1.3, 0.0], [true, 1.5, 0.0], [true, 1.7, 0.0],
 			[false, 0.0, 0.9], [false, 2.0, 0.9], [true, 0.0, 0.9], [true, 1.5, 0.9]]:
 		var flip: bool = c[0]
 		var sgn := -1.0 if flip else 1.0
@@ -839,17 +896,61 @@ func _corpse_prop() -> void:
 		leap = maxf(leap, m["leap"])
 		var deep := -INF
 		var other: RefCounted = w.get("_ragdoll")
-		for pt: Vector3 in (r.get("_blade") as Array)[3]:
+		for pt in _steel(r):
 			var q := _hand(r) * pt
 			for j in other.world_pos.size():
 				deep = maxf(deep, other.world_r[j] - q.distance_to(other.world_pos[j]))
 		on[flip] += int(deep > -0.02 and float(m["low"]) > 0.05)
-		_ok(deep < 0.06 and (deep > -0.05 or float(m["low"]) < BLADE_UP) and minf(m["low"], m["grip"]) > -0.01 and leap < LEAP_MAX,
-				"zwłoki na zwłokach %s: tasak %.2f m w ciele pod spodem (nad gruntem %.2f m), dłoń względem barku do %.1f m/s" % [tag, deep, m["low"], leap])
+		_ok(deep < 0.06 and (deep > -0.05 or float(m["low"]) < BLADE_UP) and minf(m["low"], m["grip"]) > -0.01 and leap < LEAP_MAX and float(m["road"]) < 2.0,
+				"zwłoki na zwłokach %s: tasak %.2f m w ciele pod spodem (nad gruntem %.2f m), dłoń względem barku do %.1f m/s, droga czubka po upadku %.2f m" % [tag, deep, m["low"], leap, m["road"]])
 		r.free()
 		w.free()
 	_ok(on[false] >= 2 and on[true] >= 1, "tasak oparty na zwłokach pod spodem: %d ustawienia w prawo, %d w lewo" % [on[false], on[true]])
 	_corpse_over()
+	_support()
+	_corpse_waits()
+
+## Podpora broni pod punktem (`support_y`) liczy się od dłoni w dół: dłoń nad cienką płytą i w jej grubości — wierzch płyty, pod płytą — grunt pod
+## nią; punkt, który zszedł pod deskę pomostu, dalej podpiera deska, a nie grunt 4 kafle niżej.
+func _support() -> void:
+	var tile := 16.0 * PX
+	for flip in [false, true]:
+		var sgn := -1.0 if flip else 1.0
+		var wall := Wall.new()
+		wall.rows = 1
+		wall.thick = 0.24
+		var ledge := Ledge.new()
+		ledge.dir = int(sgn)
+		ledge.thick = 0.24
+		# [kafle, wróg od środka (px), punkt w przód (m), jego wysokość, wysokość dłoni, podpora (m)]
+		for c in [[wall, 28.0 - EDGE, (40.0 - 28.0 + EDGE) * PX, 0.5, 1.5, tile], [wall, 28.0 - EDGE, (40.0 - 28.0 + EDGE) * PX, 0.5, tile - 0.15, tile],
+				[wall, 28.0 - EDGE, (40.0 - 28.0 + EDGE) * PX, 0.5, 0.8, 0.0], [ledge, 8.0, 0.2, -1.0, 0.3, 0.0], [ledge, 8.0, 0.2, -1.0, -0.8, -4.0 * tile]]:
+			var e := _make()
+			var space := Ragdoll.Space.new()
+			space.cells = Callable(c[0], "shape")
+			e.position.x = float(c[1]) * PX * sgn
+			_go(e, "idle", 0.2, flip)
+			e.set("rag_space", space)
+			e.die(sgn)
+			_lay(e, flip, 0.1, 60.0)
+			var y: float = (e.get("_ragdoll") as RefCounted).call("support_y", Vector3(c[2], c[3], 0.0), c[4])
+			_ok(absf(y - float(c[5])) < 0.01, "podpora %s, %s: punkt na %.1f m, dłoń na %.2f m — %.2f m (ma być %.2f)" % ["płyty" if c[0] == wall else "deski", "w lewo" if flip else "w prawo", c[3], c[4], y, c[5]])
+			e.free()
+
+## Zwłoki zastygają dopiero z bronią na miejscu: dłoń z tasakiem odrzucona tuż przed zastygnięciem dochodzi na grunt, a nie zostaje w powietrzu.
+func _corpse_waits() -> void:
+	for flip in [false, true]:
+		var e := _make()
+		_go(e, "idle", 0.5, flip)
+		e.die(-1.0 if flip else 1.0)
+		e.corpse_hold = 60.0
+		_lay(e, flip, 1.95, 60.0)
+		var early: bool = e.get("_death_rest")
+		e.set("_rest_hand", (e.get("_rest_hand") as Vector3) + Vector3(0.0, 0.9, 0.0))
+		var up: float = _lay(e, flip, DT, 60.0)["low"]
+		var m := _lay(e, flip, 1.0, 60.0)
+		_ok(not early and up > 0.3 and float(m["low"]) < BLADE_UP and bool(e.get("_death_rest")), "zwłoki %s czekają na tasak: odrzucony na %.2f m leży na %.3f m" % ["w lewo" if flip else "w prawo", up, m["low"]])
+		e.free()
 
 ## Ciało, które nie leżało pod spodem, tasaka nie podnosi: Wołek pada na broń leżącego Rzeźnika, a drugi leży już na półce kafel wyżej.
 func _corpse_over() -> void:
@@ -886,11 +987,12 @@ func _corpse_over() -> void:
 	var w := _make("wolek")
 	w.set("rag_space", space)
 	w.position = Vector3(56.0 * PX, 16.0 * PX, 0.0)
-	_go(w, "idle", 0.2, true)
-	w.die(1.0)
+	_go(w, "idle", 0.2)
+	w.die(-1.0)
 	w.corpse_hold = 60.0
 	for f in 300:
-		_step(w, "death", true, 0.0, {"alive": false})
+		_step(w, "death", false, 0.0, {"alive": false})
+	_ok(_bone(w, "Hips").origin.y > 16.0 * PX, "Wołek leży na półce (biodra na %.2f m)" % _bone(w, "Hips").origin.y)
 	var r := _make()
 	r.set("rag_space", space)
 	r.position.x = 14.0 * PX
