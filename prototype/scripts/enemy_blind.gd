@@ -12,7 +12,7 @@ extends "res://scripts/enemy_behavior.gd"
 
 const CRASH_RUN := 12.0      ## px rozbiegu, od których dotknięcie ściany jest uderzeniem (przy krótszym tylko staje)
 const CRASH_H := 20.0        ## px nad stopami: przeszkoda musi sięgać piersi; na stopniu o kafel (16 px) tylko staje i przeskakuje go jak dotąd
-const CRASH_HOLD := 0.08     ## s przyciśnięty do ściany, zanim się od niej odbije: dłonie zdążą się na niej rozpłaszczyć (enemy3d.gd `_crash_pose`)
+const CRASH_HOLD := 0.12     ## s przyciśnięty do ściany, zanim się od niej odbije: dłonie muszą na niej leżeć wcześniej (enemy3d.gd `CRASH_IN` 0,10)
 const CRASH_BOUNCE := 70.0   ## px/s odbicia od ściany (przy CRASH_BRAKE ok. 6 px)
 const CRASH_BRAKE := 420.0
 const STOP := 10.0           ## px od środka gracza, w których staje w walce (zasięg pazurów 14)
@@ -24,6 +24,7 @@ const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obr
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
 const BRAKE := 0.12          ## …ale hamuje najpóźniej tyle s przed kontaktem (krótki zamach na HARD)
 const LEVEL_DY := 20.0       ## px różnicy wysokości, do których pilnuje odstępu
+const PREY_NEAR := 24.0      ## px: dalej pazury i tak nikogo nie dosięgną
 const HURT_LEAD := 90.0      ## px w stronę strzału, gdzie szuka trafiony bez śladu (L4)
 
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
@@ -35,6 +36,7 @@ var _room_t := 0.0
 var _press_v := 0.0          ## px/s szarży, którą zamach jeszcze niesie (0 = zwykły zamach w miejscu)
 var slams := 0               ## ile razy na tym komputerze zagrało uderzenie (test sieci: raz u patrzącego, wcale u dołączającego w trakcie ogłuszenia)
 var _seen := -1              ## klient: `net_bits` w chwili, którą pokazuje obraz (−1 = jeszcze nic)
+var _first := -1             ## klient: `net_bits` z pierwszej paczki, na czas, gdy `_seen` jeszcze nie ma
 var lunge_wind := 0.0        ## s zapowiedzi szarży (stan Ai.ALERT: staje i odwraca się ku źródłu)
 var lunge_t := 0.0           ## s trwania szarży (stan Ai.LUNGE: pędzi w stronę źródła dźwięku)
 var lunge_dir := 1.0
@@ -50,6 +52,7 @@ func reset() -> void:
 	_room = 0.0
 	_room_t = 0.0
 	_seen = -1
+	_first = -1
 
 func tick_prelude(delta: float) -> void:
 	tick_lunge(delta)
@@ -144,6 +147,17 @@ func _crash_dur() -> float:
 func net_bits() -> int:
 	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0)
 
+func apply_net_bits(bits: int) -> void:
+	if _first < 0:
+		_first = bits
+
+## Stan, który pokazuje obraz. Dołączający ma przez pierwsze ok. 0,1 s tylko stan z pierwszej paczki i trzyma go: branie świeżych paczek pokazywało
+## ogłuszenie, potem cofnięcie do szarży z bufora i drugie ogłuszenie.
+func _view_bits() -> int:
+	if _seen >= 0:
+		return _seen
+	return _first if _first >= 0 else net_bits()      # serwer nie ma ani `_seen`, ani `_first`
+
 ## U klienta obraz jest ok. 0,1 s za serwerem, czyli przy szarży 17 px przed ścianą. Uderzenie, pył i pozy czekają więc na obraz pozycji.
 func apply_pose_bits(bits: int) -> void:
 	if bits & 1 != 0 and _seen >= 0 and _seen & 1 == 0:
@@ -168,11 +182,12 @@ func holds_facing() -> bool:
 	return e._sp == 4 or e.winding and e._windup <= AIM_LOCK
 
 ## W walce i po uderzeniu zwrot modelu daje serwer: odstęp (STOP) i krok w tył nie mogą go obracać plecami do gracza. Klient pyta o chwilę, którą
-## pokazuje obraz (`_seen`): stan z paczki jest ok. 0,1 s wcześniej i obracał go, gdy na obrazie jeszcze biegł.
+## pokazuje obraz (`_view_bits`): stan z paczki jest ok. 0,1 s wcześniej i obracał go, gdy na obrazie jeszcze biegł.
 func server_facing() -> bool:
-	if (_seen & 1 != 0) if _seen >= 0 else e._sp == 4:
+	var bits := _view_bits()
+	if bits & 1 != 0:
 		return true
-	if _seen >= 0 and _seen & 2 != 0:
+	if bits & 2 != 0:
 		return false
 	return e._ai == e.Ai.CHASE or e._ai == e.Ai.WINDUP
 
@@ -213,8 +228,8 @@ func before_slide(delta: float) -> void:
 	var nearest := NEAREST + _room
 	# Zamach z szarży: do 1.7.970 przebiegał przez gracza i bił go z drugiej strony. Teraz zostaje za nim, więc uciekającego dogania przez PRESS s
 	# (dobrane tak, żeby liczba trafień i chwila pierwszego u odchodzącego gracza zostały jak dawniej na każdym poziomie trudności)
-	if not e.winding or e._windup <= BRAKE or e._windup_duration - e._windup >= PRESS:
-		_press_v = 0.0
+	if not e.winding or e._windup <= BRAKE or e._windup_duration - e._windup >= PRESS or gap <= nearest + 0.05:
+		_press_v = 0.0                             # dobiegł: stoi do końca zamachu, nie zrywa się drugi raz, gdy gracz odejdzie
 	if _press_v * side > 0.0:
 		e.velocity.x = _press_v
 	if gap < nearest - 0.05 and lunge_t <= 0.0:
@@ -228,10 +243,23 @@ func _floor_behind(way: float) -> bool:
 
 ## Szarża ma własną pozę w modelu 3D (enemy3d.gd `lunge_pose`), a arkusz 2D, z którego widok bierze animację, nie ma klatek `run`.
 func view_extra(d: Dictionary) -> void:
-	var bits := _seen if _seen >= 0 else net_bits()      # serwer nie ma `_seen`; klient przez pierwsze 0,1 s bierze stan z paczki
+	var bits := _view_bits()
 	d["sp"] = 4 if bits & 1 != 0 else 0
 	if bits & 2 != 0:
 		d["anim"] = "run"
+	d["prey"] = _prey_px()
+
+## Odległość (px, ze znakiem) do najbliższego gracza na tym samym poziomie albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd `claw_stop`).
+## Każdy liczy ją z pozycji, które sam widzi.
+func _prey_px() -> float:
+	var best := INF
+	for p: Node in e.get_tree().get_nodes_in_group("players"):
+		if not p is Node2D or p.dead:
+			continue
+		var to: Vector2 = p.global_position - e.global_position
+		if absf(to.y) < LEVEL_DY and absf(to.x) < minf(absf(best), PREY_NEAR):
+			best = to.x
+	return best
 
 func on_heard_noise(lead: Vector2, dist: float, amount: float) -> void:
 	maybe_lunge(lead, dist, amount)
@@ -266,8 +294,8 @@ func tick_lunge(delta: float) -> void:
 			lunge_from = e.global_position.x
 	elif lunge_t > 0.0:
 		lunge_t -= delta
-		if e._target == null and _someone_near():
-			e._perceive_t = 0.0                    # sprawdza od razu (`_perceive` jest zaraz po tym haku)
+		if _someone_near():
+			e._perceive_t = 0.0                    # sprawdza od razu (`_perceive` jest zaraz po tym haku); także gdy ma już cel, bo drugi gracz może kucać bliżej
 		if e.is_on_wall():
 			lunge_t = 0.0                          # stopień o kafel albo za krótki rozbieg: tylko staje (uderzenie rozstrzyga `after_slide`)
 		elif (lunge_pos.x - e.global_position.x) * lunge_dir <= 0.0:

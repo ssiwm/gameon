@@ -145,7 +145,7 @@ const SPEC := {
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
 			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
-		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "claw_stop": 2.0, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
@@ -956,7 +956,7 @@ const STEP_FORCE := 0.35
 const STEP_LIFT := 0.08                      ## ułamek długości nogi: uniesienie w połowie kroku (pełne od kroku 0,2 nogi, krótszy — niżej)
 const STEP_GAIT := 0.5
 const FOOT_EASE_T := 0.12
-var _steps := {}                             ## strona → [start w świecie (Vector3), s od początku kroku, długość kroku (m szkieletu)]
+var _steps := {}                             ## strona → [start w świecie (Vector3), s od początku kroku, długość kroku (m szkieletu), najwyższy mnożnik uniesienia (domyślnie 1)]
 var _foot_ease := {}                         ## strona → [odsunięcie od celu (Vector3, m szkieletu), s od zwolnienia]
 var _gait_w := 0.0                           ## udział póz chodu (walk + charge) w bieżącej klatce (`_pose_biped`)
 var _foot_world := {}                        ## strona → stopa w świecie po IK z ostatniej klatki (stopa w kroku jako podpora zwrotu)
@@ -1076,6 +1076,7 @@ var _throw_rock_scale := 1.0
 var _contact_frame := false
 var _grounded_hint := -1
 var _target_world_y := NAN
+var _prey := INF                             ## px (ze znakiem) do gracza przed nim (SPEC `claw_stop`)
 var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
@@ -1327,6 +1328,7 @@ func motion_context(info: Dictionary) -> void:
 	if _spec.get("climbs", false):
 		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
+	_prey = float(info.get("prey", INF))
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	if bool(info.get("winding", false)):
@@ -3311,7 +3313,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _spec.get("crash", false):
 		_crash_step(delta)
 	if _spec.has("lunge_pose") and anim == "windup" and _prev_anim == "run":
-		_start_blend()                         # zamach z biegu: stopy z wykroku szarży wracają pod biodra przez XF_T, nie w dwóch klatkach
+		# zamach z biegu: tułów i ręce cofają się od razu (w pochyleniu szarży czaszka i pazury wchodziły w gracza), stopy idą swoją drogą (`_rushing`)
+		_start_blend(RUSH_IN)
+		_xf_from.erase("fR")
+		_xf_from.erase("fL")
 	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
@@ -3421,7 +3426,12 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
 			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
-	var moving := anim == "walk" or anim == "run"
+	var ran := _spec.has("lunge_pose") and (_rushing or _prev_anim == "run") and anim == "windup" and not _dead
+	_rush_still = _rush_still + delta if ran and is_finite(step_px) and step_px < 0.05 else 0.0
+	_rushing = ran and is_finite(horizontal_speed) and horizontal_speed > RUSH_V and _rush_still < RUSH_STILL
+	if ran and not _rushing:
+		_rush_stop()
+	var moving := anim == "walk" or anim == "run" or _rushing
 	if moving:
 		var reference: float = float((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("speed", 95.0))
 		var rate := absf(horizontal_speed) / maxf(reference, 1.0) if is_finite(horizontal_speed) else (2.4 if _sp == 2 else 1.0)
@@ -3431,7 +3441,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		# prędkość z okna (`horizontal_speed`) wybiera tylko stęp / galop i postój
 		var speed_px := rate * maxf(reference, 1.0)
 		var cycle_px := maxf(reference, 1.0) * cycle
-		var charge := _charge_step(anim)
+		var charge := _charge_step("run" if _rushing else anim)
 		if charge > 0.0 and _spec.has("gallop"):
 			_charge_m = charge
 			cycle_px = float((_spec["gallop"] as Dictionary)["cycle"])   # galop na kostkach (A1): stała droga na cykl, kadencja rośnie z rozpędem
@@ -7469,6 +7479,8 @@ func _biped_params(anim: String) -> Dictionary:
 						# Wołek: niskie, zaciśnięte pięści odrzucone w tył — płynna kontynuacja klipu `charge` bez skręcania łokcia (WOLEK_PLAN.md W3).
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (-0.18 + 0.12 * sin(ph) * sg) * h, (0.74 + 0.05 * cos(ph) * sg) * h, 0.68 * h * sg)
 					elif _spec.has("lunge_pose"):
+						if is_finite(_prey) and signf(_prey) == signf(_face):
+							p["lean"] = 28.0 - RUSH_RISE * smoothstep(18.0, 10.0, absf(_prey))      # tuż przed graczem prostuje się: czaszka nie wchodzi w niego
 						# Ślepiec: pazury wysunięte przed siebie nisko, na zmianę z krokiem — rzuca się na dźwięk jak zwierzę (E4)
 						p["hR" if side == "Right" else "hL"] = Vector3(_x0 + (0.62 + 0.10 * cos(ph) * sg) * h, (0.78 + 0.06 * sin(ph) * sg) * h, hy * 0.8 * sg)
 					else:
@@ -8333,7 +8345,7 @@ func _foot_step(side: String, target: Vector3, leg: float) -> Vector3:
 	var from: Vector3 = _sk.global_transform.affine_inverse() * (s[0] as Vector3)
 	var k := u * u * (3.0 - 2.0 * u)
 	var p := from.lerp(target, k)
-	p.y += STEP_LIFT * leg * sin(PI * u) * minf(float(s[2]) / (0.2 * leg), 1.0)
+	p.y += STEP_LIFT * leg * sin(PI * u) * minf(float(s[2]) / (0.2 * leg), float(s[3]) if s.size() > 3 else 1.0)
 	return p
 
 ## Stopa zwolniona z podpory albo z kroku (`ofs`: miejsce, w którym była, minus nowy cel; m szkieletu) dochodzi do celu w FOOT_EASE_T s.
@@ -8429,6 +8441,14 @@ func clip_stride(state := "walk") -> Array:
 const STRIDE_RATE := 6.0                     ## 1/s: jak szybko długość kroku goni docelową (jak char3d.gd)
 var _stride_k := 1.0                         ## bieżący mnożnik długości kroku klipu (1 = jak w nagraniu)
 var _cycle_px := 0.0                         ## droga ciała na cykl kroku w ostatniej klatce (px; testy: `gait_cycle_px`)
+const RUSH_V := 30.0                         ## px/s: szybciej — zamach z szarży jeszcze niesie za graczem (enemy_blind.gd PRESS), nogi dalej biegną
+const RUSH_STILL := 0.025                    ## s bez drogi: stanął (`horizontal_speed` to średnia z 0,1 s, a przy 144 kl./s droga ma zera co drugą klatkę)
+const RUSH_STAND := 0.3                      ## ułamek długości nogi od biodra: bliżej stopa stoi, dalej robi krok
+var _rush_still := 0.0
+var _rush_feet := false                      ## stanął: stopy bez resztki pozy biegu
+const RUSH_RISE := 18.0                      ## °: o tyle prostuje się w ostatnich 8 px przed graczem
+const RUSH_IN := 0.10                        ## s: tułów i ręce z pozy szarży do zamachu
+var _rushing := false                        ## zamach z biegu, zanim stanie: nogi z szarży, tułów i ręce z zamachu
 var _charge_m := 0.0                         ## pół wykroku szarży w m szkieletu (ostatnia szarża; `_charge_step`)
 func _clip_cycle_px(speed_px: float, delta: float) -> float:
 	var g: Array = _spec.get("tempo", [])
@@ -8517,8 +8537,9 @@ func _gallop_params(p: Dictionary, ph: float) -> void:
 
 ## Ślepiec po uderzeniu w ścianę (raport Slepiec-AAA L1; `_sp` 4, SPEC `crash`): zegar pozy i wejście w nią w CRASH_IN s — mur zatrzymuje
 ## ciało od razu, zwykłe przejście wag (BLEND_RATE) rozmywało uderzenie na ćwierć sekundy. Symulacja trzyma go przy murze przez `CRASH_HOLD` s
-## (enemy_blind.gd), więc dłonie dochodzą do ściany, zanim ciało się od niej odbije. Stopy z biegu puszczają kotwice: przednia zostawała w murze.
-const CRASH_IN := 0.12
+## (enemy_blind.gd, 0,12), dłużej niż trwa to wejście, więc dłonie leżą na niej na wysokości głowy i barków, zanim ciało się odbije. Stopy z biegu
+## puszczają kotwice: przednia zostawała w murze.
+const CRASH_IN := 0.10
 var _crash_t := 0.0                        ## s od uderzenia; po ogłuszeniu stoi, żeby poza gasła z tego, w czym się skończyła, nie od muru
 var _crashed := false
 func _crash_step(delta: float) -> void:
@@ -8594,6 +8615,20 @@ func _crash_pose(p: Dictionary) -> void:
 		var h := wall_h.lerp(low, off).lerp(skull, held)
 		p["hR" if side == "Right" else "hL"] = h
 		p["elbowR" if side == "Right" else "elbowL"] = Vector3(0.15, -0.6, 0.75 * sg) * held
+
+## Staje w zamachu: stopa na ziemi pod ciałem zostaje, gdzie stała, a ta w powietrzu (albo daleko z tyłu) dochodzi do postawy krokiem z miejsca,
+## w którym była.
+func _rush_stop() -> void:
+	_rush_feet = true
+	for side: String in ["Right", "Left"]:
+		if not _foot_world.has(side):
+			continue
+		var leg := float(_leg_len[side][0]) + float(_leg_len[side][1])
+		if _foot_locks.has(side) and absf(_gp(_b[side + "Foot"]).origin.x - _gp(_b[side + "UpLeg"]).origin.x) < RUSH_STAND * leg:
+			continue
+		_steps[side] = [_foot_world[side], 0.0, 0.4 * leg, 2.0]
+		_foot_locks.erase(side)
+		_foot_ease.erase(side)
 
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
@@ -8706,6 +8741,12 @@ func _pose_biped(anim: String, delta: float) -> void:
 			p = _mix_p(p, bp, w / acc)
 	if p.is_empty():
 		p = _biped_params("idle")
+	if _rush_feet:
+		# stanął w zamachu: stopy dochodzą krokiem do postawy (`_rush_stop`); mieszanka z wygasającą pozą biegu sunęła je po ziemi
+		var stand := _biped_params("idle")
+		p["fR"] = stand["fR"]
+		p["fL"] = stand["fL"]
+		_rush_feet = float(_w["charge"]) > 0.004 * sum and anim != "run"
 	if not _dead and not _motion_values.is_empty():
 		p = _authored_biped(p)
 		# gest bez kanałów stóp (Kapłan: ritual, summon, bless) w marszu nie zatrzymuje kroku: stopy dalej z klipu chodu, a gest niesie
@@ -8754,6 +8795,11 @@ func _pose_biped(anim: String, delta: float) -> void:
 			p["drop"] = at[1]
 			p["bob"] = at[2]
 	_xf_t += delta
+	if _rushing:
+		var legs := _biped_params("charge")                   # zamach z szarży, zanim stanie: nogi dalej biegną
+		p["fR"] = legs["fR"]
+		p["fL"] = legs["fL"]
+		_cfoot_k = 0.0
 	if not _dead and _spec.get("crash", false) and (_sp == 4 or float(_w.get("charge", 0.0)) > 0.01):
 		_feet_off_wall(p)
 	_last_p = p.duplicate()
@@ -9178,8 +9224,10 @@ func _prepare_clip_sets() -> void:
 
 ## O ile (px, ze znakiem: przesunięcie w x świata) zestaw `key` wchodzi w ścianę (`wall`): punkty otoczki po bieżącej pozie, ściana w pasie
 ## ich wysokości w stronę, w którą wystają od osi ciała; 0 — przed ścianą. Najpierw tanie sprawdzenie kością bazową `base` i promieniem zestawu.
-func _wall_shift(key: String, base: int) -> float:
-	if not wall.is_valid() or _dead or _spec.get("phase", false) or not is_inside_tree() or not _clip_sets.has(key):
+## `face_at` — inna sonda niż ściana świata (ciało gracza, `_arm_off_prey`).
+func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
+	var probe := face_at if face_at.is_valid() else wall
+	if not probe.is_valid() or _dead or _spec.get("phase", false) or not is_inside_tree() or not _clip_sets.has(key):
 		return 0.0
 	var g := _sk.global_transform
 	var bw := g * _gp(base).origin
@@ -9189,7 +9237,7 @@ func _wall_shift(key: String, base: int) -> float:
 	var near := false
 	for dir in [1.0, -1.0]:
 		var lim: float = dir * bx + r
-		if lim > 0.0 and float(wall.call(dir, bh - r, bh + r, lim + 1.0)) < lim:
+		if lim > 0.0 and float(probe.call(dir, bh - r, bh + r, lim + 1.0)) < lim:
 			near = true
 	if not near:
 		return 0.0
@@ -9211,11 +9259,11 @@ func _wall_shift(key: String, base: int) -> float:
 		elif dx < 0.0:
 			lo = Vector3(minf(lo.x, dx), minf(lo.y, h), maxf(lo.z, h))
 	if hi.x > 0.0:
-		var face := float(wall.call(1.0, hi.y, hi.z, hi.x + 1.0))
+		var face := float(probe.call(1.0, hi.y, hi.z, hi.x + 1.0))
 		if face < hi.x:
 			return face - hi.x
 	if lo.x < 0.0:
-		var face := float(wall.call(-1.0, lo.y, lo.z, -lo.x + 1.0))
+		var face := float(probe.call(-1.0, lo.y, lo.z, -lo.x + 1.0))
 		if face < -lo.x:
 			return -lo.x - face
 	return 0.0
@@ -9225,7 +9273,23 @@ func _wall_shift(key: String, base: int) -> float:
 ## niej — dłoń najdalej do osi ciała (pięść Wołka sięga ~9 px przed kość dłoni, więc „do barku” zostawiało ją w ścianie). Symulacja ciosu (zasięg,
 ## linia wzroku) bez zmian — to tylko obraz. Bez wejścia — ten sam cel.
 func _arm_off_wall(side: String, target: Vector3) -> Vector3:
-	var shift := _wall_shift(side, _b[side + "Hand"])
+	return _arm_back(target, _wall_shift(side, _b[side + "Hand"]))
+
+## Pazury na ciele ofiary (SPEC `claw_stop`, px w głąb od jej przodu; raport Slepiec-AAA A4): Ślepiec stoi 8,5–10 px od osi gracza, a w szarży i w ciosie
+## sięga 12–14 px, więc ręka przechodziła przez tors na drugą stronę. Ofiara za plecami rąk nie zatrzymuje.
+const PREY_HALF := 2.5                       ## px od osi gracza do przodu jego tułowia w widoku 3D
+func _arm_off_prey(side: String, target: Vector3) -> Vector3:
+	if not is_finite(_prey) or _dead or not _spec.has("claw_stop"):
+		return target
+	var ahead := signf(_prey)
+	if ahead != (1.0 if _face >= 0.0 else -1.0):
+		return target
+	var face := maxf(absf(_prey) - PREY_HALF + float(_spec["claw_stop"]), 1.0)
+	return _arm_back(target, _wall_shift(side, _b[side + "Hand"], func(dir: float, _lo: float, _hi: float, limit: float) -> float:
+		return minf(face, limit) if dir == ahead else limit))
+
+## Cel dłoni cofnięty w poziomie o `shift` px ze znakiem, nie za oś ciała; wysokość gestu zostaje.
+func _arm_back(target: Vector3, shift: float) -> Vector3:
 	if absf(shift) < 0.05:
 		return target
 	var g := _sk.global_transform
@@ -9964,7 +10028,7 @@ func _apply_biped(p: Dictionary) -> void:
 			pole = pole.lerp(elbow, minf(elbow.length(), 1.0))          # kierunek łokcia z klipu (`cower`), długość = waga
 		_solve_arm(side, target, pole, p, body_motion)
 		for it in 3:                                              # dłoń, pazury i przedramię przed ścianą (D5), pod stropem i nad podłożem (W2)
-			var moved := _arm_above_floor(side, _arm_under_ceiling(side, _arm_off_wall(side, target)))
+			var moved := _arm_above_floor(side, _arm_under_ceiling(side, _arm_off_prey(side, _arm_off_wall(side, target))))
 			if moved == target:
 				break
 			target = moved

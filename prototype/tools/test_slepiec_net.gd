@@ -2,7 +2,8 @@ extends SceneTree
 ## Ślepiec w sieci (raport Slepiec-AAA L1, 1.7.990): dwa procesy ENet na z1_m2 bez bota. Host zwabia go hałasem pod ścianę, a klient patrzy na model:
 ## poza szarży zaczyna się razem z ruchem, a uderzenie i ogłuszenie przychodzą, gdy obraz jest przy ścianie. Obraz klienta jest ok. 0,1 s za serwerem,
 ## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym
-## komputerze obraz idzie wolniej niż klatki. Uruchamia `test_net_session.sh`.
+## komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od
+## pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu. Uruchamia `test_net_session.sh`.
 
 const WHO := "Slepiec1"
 const TRIES := 3
@@ -40,6 +41,11 @@ func _wall(at: Vector2, dir: float) -> float:
 func _run() -> void:
 	change_scene_to_file("res://scenes/main.tscn")
 	await scene_changed
+	if "--late" in OS.get_cmdline_user_args():
+		await _late()
+		print("[SLEPIEC-NET] %s" % ("FAIL" if _failed else "PASS"))
+		quit(1 if _failed else 0)
+		return
 	var players := current_scene.get_node("Players")
 	var joined := await _until(func(): return is_instance_valid(players) and players.get_child_count() == 2 and _find() != null)
 	_check(joined, "dwóch graczy i Ślepiec na mapie")
@@ -68,7 +74,28 @@ func _host(e: Node2D) -> void:
 			break
 		await create_timer(1.0).timeout
 	_check(crashed, "host: szarża kończy się uderzeniem w ścianę")
-	await create_timer(3.0).timeout
+	await _until(func(): return e._sp == 0, 3.0)
+	await create_timer(1.0).timeout                      # klient mierzy koniec ogłuszenia
+	var came := [false]
+	root.multiplayer.peer_connected.connect(func(_id: int) -> void: came[0] = true)
+	e._sp = 4
+	e._beh.crash_t = 60.0
+	_check(await _until(func(): return came[0], 50.0), "host: trzeci gracz dołącza w trakcie ogłuszenia")
+	await create_timer(12.0).timeout
+
+func _late() -> void:
+	_check(await _until(func(): return _find() != null, 30.0), "dołączający: Ślepiec na mapie")
+	var e := _find()
+	if e == null:
+		return
+	var seen := await _until(func(): return int(e.view_info()["sp"]) == 4, 15.0)
+	var odd := 0
+	for i in 90:
+		await physics_frame
+		var info: Dictionary = e.view_info()
+		odd += 1 if int(info["sp"]) != 4 or String(info.get("anim", "")) == "run" else 0
+	_check(seen and odd == 0, "dołączający: ogłuszony od pierwszego stanu, bez cofnięcia do szarży (innych klatek %d)" % odd)
+	_check(int(e._beh.slams) == 0, "dołączający: bez łomotu i pyłu uderzenia sprzed wejścia (%d)" % int(e._beh.slams))
 
 func _client(e: Node2D) -> void:
 	var wall := _wall(e.global_position, -1.0)

@@ -6425,6 +6425,16 @@ func _slepiec_bits(e: CharacterBody2D, at: Vector2) -> void:
 	c._beh.slams = 0
 	c._beh.apply_pose_bits(1)
 	check("Ślepiec/klient: dołączający w trakcie ogłuszenia widzi je bez uderzenia", int(c.view_info()["sp"]) == 4 and c._beh.slams == 0)
+	c._beh.reset()
+	var shown: Array = []                                                     # pierwsze 0,1 s po dołączeniu: paczki biegu i uderzenia już są, obraz dopiero do nich dochodzi
+	for step: Array in [["paczka", 2, 0], ["paczka", 1, 4], ["obraz", 2, 4], ["obraz", 1, 4]]:
+		c._sp = int(step[2])
+		if step[0] == "paczka":
+			c._beh.apply_net_bits(int(step[1]))
+		else:
+			c._beh.apply_pose_bits(int(step[1]))
+		shown.append(int(c.view_info()["sp"]))
+	check("Ślepiec/klient: wróg pojawia się w biegu tuż przed ścianą — bieg, potem jedno ogłuszenie, nie dwa", shown == [0, 0, 0, 4] and c._beh.slams == 1, "%s, uderzeń %d" % [shown, c._beh.slams])
 	c.queue_free()
 	await get_tree().physics_frame
 
@@ -6472,6 +6482,8 @@ func _test_slepiec_gap() -> void:
 		"%.1f px, zwrot %+.0f" % [player.global_position.x - e.global_position.x, e._view_facing])
 	await _slepiec_runner(e, Vector2(x, y))
 	await _slepiec_blunder(e, Vector2(x, y))
+	await _slepiec_settled(e, Vector2(x, y))
+	await _slepiec_nearer(e, Vector2(x, y))
 	await _slepiec_cross(e, Vector2(x, y))
 	await _slepiec_two(e, Vector2(x, y))
 	await _slepiec_pair(e, Vector2(x, y))
@@ -6573,9 +6585,87 @@ func _slepiec_blunder(e: CharacterBody2D, at: Vector2) -> void:
 			"przebiegł przez niego %d razy na 6, trafił %d" % [through, hits])
 	player.crouching = false
 
-## Drugi gracz w próbie zwrotu: wystarczy miejsce i to, że żyje.
+## Dobiegł do gracza i stoi w zamachu, a ten odchodzi, zanim minie PRESS: do rundy 2 krytyka pęd szarży wracał i zrywał go z miejsca do 168 px/s.
+func _slepiec_settled(e: CharacterBody2D, at: Vector2) -> void:
+	e.global_position = at
+	e.velocity = Vector2.ZERO
+	e._windup = 0.0
+	e.winding = false
+	e._cd = 0.0
+	e._target = null
+	e._perceive_t = 0.0
+	e._beh.reset()
+	player.global_position = at + Vector2(80.0, 0.0)
+	e._beh.maybe_lunge(player.global_position, 80.0, 3.0)
+	var t := 0.0
+	var stood := NAN                # x, w którym stanął
+	var early := false              # stanął, zanim minął PRESS
+	var moved := 0.0
+	while t < 1.8 and (is_nan(stood) or e.winding):
+		player.hp = 5
+		player._invuln = 0.0
+		var was: float = e.global_position.x
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		if not e.winding:
+			continue
+		if not is_nan(stood):
+			moved = maxf(moved, absf(e.global_position.x - stood))
+		elif absf(e.global_position.x - was) < 0.05 and absf(player.global_position.x - e.global_position.x) < e._beh.NEAREST + 1.0:
+			stood = e.global_position.x
+			early = e._windup_duration - e._windup < e._beh.PRESS - 0.03
+			player.global_position.x += 30.0
+	check("Ślepiec/zamach z szarży: gdy już stanął przed graczem, nie zrywa się drugi raz za odchodzącym", early and moved < 1.0, "stanął w oknie dobiegu %s, ruszył się o %.1f px" % [early, moved])
+
+## Ma już na celu dalszego gracza, a bliżej, na drodze szarży, kuca drugi (wyczuwalny z 12–20 px): sześć odległości, jak w `_slepiec_blunder`.
+func _slepiec_nearer(e: CharacterBody2D, at: Vector2) -> void:
+	var through := 0
+	for k in 6:
+		e.global_position = at
+		e.velocity = Vector2.ZERO
+		e._windup = 0.0
+		e.winding = false
+		e._cd = 0.0
+		e._target = null
+		e._perceive_t = 0.0
+		e._beh.reset()
+		var other := SecondPlayer.new()                                          # stoi dalej, od początku szarży na celu
+		main.add_child(other)
+		other.global_position = at + Vector2(130.0 + 5.0 * k, 0.0)
+		player.global_position = at + Vector2(70.0 + 5.0 * k, 0.0)
+		player.crouching = true
+		e._beh.maybe_lunge(at + Vector2(170.0, 0.0), 120.0, 3.0)
+		var t := 0.0
+		var ahead := false
+		var locked := false
+		while t < 1.6 and not e.winding:
+			player.hp = 5
+			player._invuln = 0.0
+			if e._beh.lunge_t > 0.0 and e._target == null:
+				e._target = other
+				if not locked:
+					locked = true
+					e._perceive_t = 0.12 - 0.02 * k                              # chwila następnego sprawdzenia wzroku: w każdej próbie inna
+			await get_tree().physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+			ahead = ahead or e.global_position.x > player.global_position.x
+		through += int(ahead)
+		e._target = null
+		e._windup_target = null
+		other.free()
+	player.crouching = false
+	e._target = null
+	e._perceive_t = 0.0
+	check("Ślepiec/odstęp: ma na celu dalszego gracza, a bliżej na drodze szarży kuca drugi — staje przed nim", through == 0, "przebiegł przez niego %d razy na 6" % through)
+
+## Drugi gracz w próbach celu i zwrotu. Poza grupą `players`: reszta gry oczekuje w niej pełnego gracza.
 class SecondPlayer extends Node2D:
 	var dead := false
+	var crouching := false
+	var is_bot := false
+	var flashlight := false
+	var w_firing := false
+	var hp := 5
 
 ## Dwóch graczy po obu stronach: w zamachu patrzy na tego, kogo bije, choć celem został już drugi.
 func _slepiec_two(e: CharacterBody2D, at: Vector2) -> void:

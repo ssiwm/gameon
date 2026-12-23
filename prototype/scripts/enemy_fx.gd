@@ -413,5 +413,5 @@ static func body_slam(parent: Node, feet: Vector2, side: float) -> void:
 	Vfx.burst(parent, face, col, 12, 6.0, 34.0, Vector2(-side, -0.25).normalized(), 55.0, 46.0, 1.0, Vector2(1.4, 3.0), false, true,
 		{"fade": true, "explosiveness": 0.9, "box": Vector2(0.8, 10.0)})
 	Vfx.burst(parent, face + Vector2(0.0, -4.0), col.darkened(0.4), 6, 30.0, 70.0, Vector2(-side, -0.6).normalized(), 60.0, 520.0, 0.55, Vector2(0.5, 1.1),
-		false, true, {"mesh": "chip"})      # cieniowane (`Vfx.chips` świeci): w ciemnym korytarzu okruchy były jaśniejsze od ściany
+		false, true, {"mesh": "chip"})      # bryłki cieniowane i ciemniejsze od pyłu: `Vfx.chips` świeci i w ciemnym korytarzu okruchy były jaśniejsze od ściany
 	_shake(tree, feet, SLAM_SHAKE)
