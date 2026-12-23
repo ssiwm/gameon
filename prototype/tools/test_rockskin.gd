@@ -20,6 +20,8 @@ extends SceneTree
 ## (7) łaty gruntu przy skale też są skałą, a większe połacie gruntu zostają; dno lasu za szybami nie prześwituje przez szczeliny skały.
 ## godot --headless --path prototype -s tools/test_rockskin.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Cave3D := preload("res://scripts/cave3d.gd")
+const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const T := Level3D.T
@@ -252,6 +254,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	for d: Array in gr:
 		_check(String(d[0]).begins_with("g_"), "%s: dekal %s na skale (zostają tylko napisy)" % [id, d[0]])
 		_check(d.size() > 2 and d[2] is Decal and (d[2] as Decal).texture_albedo != null and (d[2] as Decal).size.x > 0.5, "%s: napis %s bez rzutu" % [id, d[0]])
+		_check(d.size() > 2 and (d[2] as Decal).upper_fade > 0.0 and (d[2] as Decal).lower_fade > 0.0, "%s: napis %s z zanikaniem 0 (biała kula na brzegu rzutu, `Level3D.DECAL_FADE`)" % [id, d[0]])
 		var paint: Transform3D = d[1]
 		_check(signf((d[2] as Decal).basis.x.x) == signf(paint.basis.x.x), "%s: napis %s (%.1f, %.1f) na skale odbity inaczej niż na płaskiej ścianie" % [id, d[0], paint.origin.x, paint.origin.y])
 		_turned += 1 if paint.basis.x.x < 0.0 else 0
@@ -280,6 +283,8 @@ static func setup(m: Dictionary) -> void:
 	Level3D.set_niches(Niches3D.cells(m.get("NICHES", [])), Niches3D.forest_holes(m.get("NICHES", [])))
 	Level3D.set_strata(m["MAP"])
 	Level3D.set_shells(m["FRONT"], m["MAP"])
+	Level3D.rock_rects = Cave3D.rock_rects(m.get("CAVES", []))
+	Level3D.cave_cells = Caveskin3D.cells(m["MAP"], m.get("CAVES", []))
 	Rockskin3D.prepare(m["MAP"], m["FRONT"], m.get("DIG_ZONES", []), m.get("COLLAPSE", []))
 
 ## Pole modułu w świecie (m): kolumna i rząd (`Rockskin3D.tier`) z nazwy węzła.

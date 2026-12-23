@@ -32,6 +32,7 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
 const StalkerWet := preload("res://scripts/stalker_wet.gd")
+const VeinFx := preload("res://scripts/vein_fx.gd")                  ## Żyła: zapowiedzi, fala, wynurzenie i żar paszczy
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
@@ -64,6 +65,10 @@ const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const Tarp3D := preload("res://scripts/tarp3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
+const Crag3D := preload("res://scripts/crag3d.gd")
+const Heap3D := preload("res://scripts/heap3d.gd")
+const Falls3D := preload("res://scripts/falls3d.gd")
+const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
@@ -74,6 +79,8 @@ const PX := Level3D.PX
 const FOV := 40.0
 const StationShot := preload("res://scripts/station_shot.gd")
 const StationState3D := preload("res://scripts/station_state3d.gd")
+const StripView := preload("res://scripts/strip_view.gd")
+const HorrorFx := preload("res://scripts/horror_fx.gd")
 const ENEMY_MODELS_PER_FRAME := 1        ## nowe modele wrogów na klatkę poza budową mapy (`_sync_enemies`)
 const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrogów (`_sync_enemies`), poza tym tylko po dodaniu węzła z `view_info`
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
@@ -84,7 +91,7 @@ const SHADOW_KEEP := 1                     ## histereza cieni: światło z cieni
 const BEAM_FOG_ENERGY := 6.0              ## snop latarki we mgle wolumetrycznej przy gęstości bazowej (bez pogody) — dawny, `--oldtorch`
 ## Latarka jak żarówka w odbłyśniku (1.7.549): jasny środek łagodnie przechodzący w słaby, szeroki rozlew do brzegu stożka
 ## (`spot_angle_attenuation` 3 zamiast dawnej równej plamy z ostrym brzegiem), światło słabnące z odległością jak prawdziwe (dawniej
-## 0,55: plama na 15 m prawie tak jasna jak na 3 m), w powietrzu słaby snop — objętość niosą drobinki pyłu w smudze. Maska odbłyśnika
+## 0,55: plama na 15 m prawie tak jasna jak na 3 m), w powietrzu słaby snop z mgły wolumetrycznej (bez drobinek pyłu — świeciły jak świetliki). Maska odbłyśnika
 ## (`light_projector`) sprawdzona i odrzucona: na zrzucie z tarczą testową środek maski nie trafiał w oś światła (skała na osi zostawała ciemna).
 const TORCH_ANGLE := 28.0                 ## stopnie od osi: brzeg rozlewu (rozgrywka liczy stożek 2D Lights.CONE_HALF_DEG = 24°)
 const TORCH_CONE_EXP := 2.1               ## `spot_angle_attenuation`: środek wyraźnie jaśniejszy i miękki brzeg, bez oślepiania celów na osi z 3–5 m (dawniej 3,0)
@@ -120,6 +127,10 @@ const FLASH_UP_PX := 15.5                   ## wysokość źródła latarki nad 
 ## (przedmiot oświetlony od dołu-przodu, cień w górę ściany). Zasięg bez minimum 3 m świateł omni — poświata ma otulać przedmiot, nie teren.
 const PICKUP_GLOW_Z := 0.05
 const PICKUP_GLOW_RANGE := Vector2(1.2, 4.0)
+const OMNI_FOG_ENERGY := 0.7                ## światła omni we mgle wolumetrycznej (lampy, ogień, flary)…
+const AURA_FOG_ENERGY := 0.12               ## …aura gracza…
+const PICKUP_FOG_ENERGY := 0.2              ## …i poświata znajdźki: delikatna mgiełka, nie obłok jak wokół lampy
+const GUIDE_FOG_ENERGY := 0.02              ## chłodne plamy przy brodzie 1.1 (`PatrolClearing`, `FordBank`): mają oświetlać grunt; z domyślną 1,0 w pogodzie MGŁA stały tam niebieskie kule 5 m
 const AURA_WORLD := 1.0                    ## mnożnik energii aury gracza dla terenu (zwykłe światło omni: 4)
 const AURA_ACTOR := 0.55                    ## mnożnik energii aury gracza dla modeli graczy
 ## Aura na modelu gracza świeci jak światło odbite od plamy na ziemi (uwaga z gry 2026-11-11: postać „naklejona”, równo i płasko jasna
@@ -245,6 +256,12 @@ var _mud_mats: Array = []                ## materiały tafli błota (`LiquidTop_
 var _prints := PackedVector4Array()      ## pierścień MUD_PRINTS odcisków: x, z (m), czas `_life` powstania, kierunek ±1
 var _print_i := 0
 var _print_last := {}                    ## id → [x ostatniego odcisku (m), strona stopy ±1]
+var _water_mats: Array = []              ## materiały tafli wody (`LiquidTop_~_*`): kręgi od brodzących w uniformie `wakes`
+var _wakes := PackedVector4Array()       ## pierścień Level3D.WAKES kręgów: x, z (m), czas `_life` powstania, siła
+var _wake_i := 0
+var _wake_last := {}                     ## id brodzącego → [x ostatniego kręgu (m), czas]
+var _wake_air := {}                      ## id poza wodą → [y stóp (px), czas ostatniej zmiany y, szybkość opadania (px/s)]
+var _waders := 0                         ## brodzący w poprzedniej klatce: tłum robi kręgi rzadziej, żeby każdy zdążył zgasnąć
 var _wade := {}                          ## mapa brodzenia (`Level3D.wade_map`): o ile opuścić model stojący w cieczy
 var _geo_t := 0.0
 var _cam_a: Camera3D
@@ -327,6 +344,7 @@ var _sp_expo := 1.0                      ## bieżący mnożnik ekspozycji zbliż
 var _sp_over := 1.0                      ## bieżący mnożnik wiszącej lampy nad stanowiskiem podczas zbliżenia (`_station_overhead`)
 var _sp_over_id := 0                     ## id stanowiska, którego lampa wisząca jest przygaszona zbliżeniem
 var _sp_work := 0.0                      ## 0..1: ujęcie trybu pracy (czyszczenie na stole konserwacji, SERVICE_WORK_PLAN.md E1)
+var _strip_dof: CameraAttributesPractical ## głębia ostrości przy broni rozłożonej na części (`_strip_shot`)
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
 const SP_LIGHT := 0.8                    ## jasność lampy roboczej przy pełnym najeździe
@@ -350,11 +368,10 @@ var _scan_mk := Pulse3D.Marks.new()
 var _scan_labels: Array = []             ## napisy głębokości cennych znajdziek na skanerze (K2), pula Label3D
 var _xray := {}                          ## id wroga 2D → [model 3D, siatki z nakładką prześwietlenia, materiał] (skaner)
 var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
-var _motes: CPUParticles3D               ## pył w powietrzu wokół kamery
 var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
-var _bossfx := {}                        ## id Żyły → [węzeł 2D, korzeń 3D efektów]
+var _bossfx := {}                        ## id Żyły → [węzeł 2D, `VeinFx`]
 var _vein_gate3d: Node3D                  ## brama z korzeni hali Żyły (level.gd `vein_gate_closed`)
 var _vein_gate_k := 0.0                   ## 0 = korzenie w ziemi, 1 = brama zamknięta (wzrost w VEIN_GATE_GROW s)
 const VEIN_GATE_GROW := 0.4
@@ -755,6 +772,7 @@ func _tick(delta: float) -> void:
 	_sync_reeds(delta)
 	tp = _tp("reeds", tp)
 	_sync_mud_prints()
+	_sync_wakes()
 	tp = _tp("mud_prints", tp)
 	_sync_projectiles()
 	tp = _tp("projectiles", tp)
@@ -810,11 +828,11 @@ func _tick(delta: float) -> void:
 	tp = _tp("weather", tp)
 	_sync_mine_dust()
 	tp = _tp("mine_dust", tp)
-	_sync_globs()
+	_sync_globs(delta)
 	tp = _tp("globs", tp)
 	_sync_boulders(delta)
 	tp = _tp("boulders", tp)
-	_sync_boss_fx()
+	_sync_boss_fx(delta)
 	_sync_vein_gate(delta)
 	tp = _tp("boss_fx", tp)
 	_sync_leech_fx(delta)
@@ -829,8 +847,6 @@ func _tick(delta: float) -> void:
 	_sync_screams()
 	_sync_scanner()
 	tp = _tp("pulses", tp)
-	_sync_ambient()
-	tp = _tp("ambient", tp)
 	_sync_world_fx(delta)
 	tp = _tp("world_fx", tp)
 	# widok z oczu gracza: jego własny model znika z kadru (stałby tuż przed kamerą) i wraca, gdy kamera odjeżdża
@@ -1000,6 +1016,7 @@ func _sync_camera() -> void:
 	_station_exposure(float(_sp_station.call("shot_exposure")) if sp_ok and _sp_station.has_method("shot_exposure") else 1.0, se)
 	_station_overhead(_sp_station if sp_ok else null, float(_sp_station.call("overhead_light")) if sp_ok and _sp_station.has_method("overhead_light") else 1.0, se)
 	_place_work_light(_sp_station.call("focus_target") if sp_ok else Vector3.ZERO, se * (float(_sp_station.call("work_light")) if sp_ok and _sp_station.has_method("work_light") else 1.0))
+	_strip_shot(_sp_station.call("strip_view") as Node3D if sp_ok and _sp_station.has_method("strip_view") else null)
 	var hide_2d := maxf(maxf(fe, re), se)
 	label_fade = 1.0 - hide_2d
 	for ci in [_level, _players]:                              # etykiety i paski 2D nad postaciami nie pasują do widoku z oczu — gasną
@@ -1123,6 +1140,27 @@ func _station_exposure(want: float, k: float) -> void:
 		return
 	_sp_expo = e
 	_apply_brightness()
+
+## Broń rozłożona na części w kadrze pracy (strip_view.gd): głębia ostrości rozmywa warsztat za częściami, bursztynowa gradacja kryjówki
+## przechodzi w neutralną (horror_fx.gd `work`), a warstwa graczy gaśnie — kolega przechodzący przed stołem nie zasłania części. `v` = null — bez zmian obrazu.
+func _strip_shot(v: Node3D) -> void:
+	var k := smoothstep(0.0, 1.0, float(v.get("k"))) if v != null else 0.0
+	HorrorFx.work = k
+	if k <= 0.0:
+		if _strip_dof != null and _cam_a.attributes == _strip_dof:
+			_cam_a.attributes = null
+			_cam_a.cull_mask &= ~StripView.LAYER_LIT
+			_spr_fg.modulate.a = 1.0
+		return
+	if _strip_dof == null:
+		_strip_dof = CameraAttributesPractical.new()
+		_strip_dof.dof_blur_far_enabled = true
+		_strip_dof.dof_blur_far_transition = 0.25
+	_strip_dof.dof_blur_far_distance = float(v.call("focus_far"))
+	_strip_dof.dof_blur_amount = 0.12 * k
+	_cam_a.attributes = _strip_dof
+	_cam_a.cull_mask |= StripView.LAYER_LIT
+	_spr_fg.modulate.a = 1.0 - k
 
 ## Przygaszenie wiszącej lampy nad stanowiskiem podczas zbliżenia kamery (`station.overhead_light()`): z daleka stanowisko świeci pełnym
 ## stożkiem, z bliska reflektor 9,0 nie przepala już jasnej stali broni (Meshy) — światło przejmuje łagodniejsza lampa robocza `_sp_light`.
@@ -1527,11 +1565,14 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 		if spread:
 			await _build_frame                             # klatka obrazu między krokami: plansza stoi, system widzi żywe okno
 	var mud: Array = []
+	var water: Array = []
 	for mi in root.get_children():
 		if mi is MeshInstance3D and String(mi.name).begins_with("LiquidTop_m_"):
 			mud.append((mi as MeshInstance3D).material_override)
+		elif mi is MeshInstance3D and String(mi.name).begins_with("LiquidTop_~_"):
+			water.append((mi as MeshInstance3D).material_override)
 	var reeds := root.get_node_or_null("ShoreReeds") as MeshInstance3D
-	return {"rows": rows, "reeds": reeds.material_override as ShaderMaterial if reeds != null else null, "mud": mud, "after_ms": after_ms}
+	return {"rows": rows, "reeds": reeds.material_override as ShaderMaterial if reeds != null else null, "mud": mud, "water": water, "after_ms": after_ms}
 
 ## Pierwszy plan (front3d.gd): sylwetki do wygaszenia co klatkę — wszyscy gracze (także w co-op), potem wrogowie w kadrze od najbliższego
 ## środka kadru (prostokąt trafień z zapasem); waga każdej sylwetki narasta i gaśnie przez `Front3D.FADE_T`, więc rura nie mruga, kiedy
@@ -1600,7 +1641,7 @@ func _front_defs() -> Array:
 	return _level.get("front")
 
 ## Kroki wersji „po zawale” (`_build_world` z `pair`): poza `_load_steps`, osobno jako `after_ms`.
-const AFTER_STEPS := ["level_after", "patch"]
+const AFTER_STEPS := ["level_after", "falls", "patch"]
 
 ## Kroki `_build_world` w kolejności (nazwa do pomiaru, wywołanie). Kolejność ma znaczenie: ciecze potrzebują strumieni, las — dna lasu itd.
 ## `pair` (mapa z zawałem, COLLAPSE_LOAD_PLAN.md E2): kafle sprzed zawału pod `pair.before`, wszystko inne raz pod `root` z wierszy sprzed
@@ -1617,12 +1658,13 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		niches = []                                         # dev: mapa bez wnęk (porównanie A/B, `DEPTH_PLAN.md`)
 	var front := _front_defs()
 	var caves: Array = _level.get("caves") if _level != null and _level.get("caves") != null else []
-	Cave3D.start(caves)                                     # bryły jaskini (1.1: ok. 1 s) liczą się w tle; krok „caves” po pierwszym planie tylko je wstawia
+	Cave3D.start(caves, rows)                               # rzeźba wnętrza jaskini (1.1: ok. 0,3 s) liczy się w tle; krok „caves” po pierwszym planie tylko je wstawia
 	var front_skip: Array = _level.get("front_skip") if _level != null and _level.get("front_skip") != null else []
 	var nat_steps: Array = _level.get("steps") if _level != null and _level.get("steps") != null else []
 	if "--nosteps" in OS.get_cmdline_user_args():
 		nat_steps = []                                      # dev: pomosty na nogach jak dawniej (porównanie A/B, `STEPS_PLAN.md`)
 	var paired := not pair.is_empty()
+	var falls: Dictionary = _level.get("falls") if _level != null and _level.get("falls") != null else {}      # ślady zawału (`falls3d.gd`)
 	var rows_after: Array = pair.get("rows_after", rows)
 	# tło (D2): z wierszy po zawale; `--bgbefore` — z wierszy sprzed zawału (dev, porównanie A/B)
 	var rows_bg: Array = rows if "--bgbefore" in OS.get_cmdline_user_args() else rows_after
@@ -1636,7 +1678,9 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			if "--towerlit" in OS.get_cmdline_user_args() and not wt.is_empty():
 				Watchtower3D.preview_lights(root, wt)
 			Backdrop3D.build_frames(root, rows)],
-		["steps", func() -> void: Step3D.build(root, rows, nat_steps)],
+		["steps", func() -> void:
+			Crag3D.trim(nat_steps, caves, (Heap3D.SETS if _has_rubble_zone() else []) + Falls3D.sets(falls))
+			Step3D.build(root, rows, nat_steps)],
 		["liquids", func() -> void:
 			Level3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
 			Level3D.set_bogs(rows)
@@ -1662,7 +1706,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
 			if paired:
 				pair["front_before"] = Front3D.world_state()],
-		["caves", func() -> void: Cave3D.build(root, caves)],
+		["caves", func() -> void: Cave3D.build(root, caves, rows)],
 	]
 	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
@@ -1680,6 +1724,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					rim.light_color = Color(0.48, 0.65, 1.0)
 					rim.light_energy = 1.25
 					rim.omni_range = 5.5
+					rim.light_volumetric_fog_energy = GUIDE_FOG_ENERGY
 					rim.light_cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST
 					rim.position = Level3D.px_to_m(_level.spawn_for(1) + Vector2(100, -26)) + Vector3(0, 0, -0.5)
 					root.add_child(rim)
@@ -1690,6 +1735,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					bank.light_color = rim.light_color
 					bank.light_energy = 1.6
 					bank.omni_range = 5.0
+					bank.light_volumetric_fog_energy = GUIDE_FOG_ENERGY
 					bank.light_cull_mask = rim.light_cull_mask
 					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
 					root.add_child(bank)],
@@ -1704,11 +1750,15 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		var ra: Node3D = pair["after"]
 		steps.append_array([
 			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
+			["falls", func() -> void: Falls3D.build(ra, falls, _timber_mat(SUPPORT_TINT))],
 			["patch", func() -> void:
+				Falls3D.start(falls)                                # skopana ziemia: runo i rekwizyty łatki jej ustępują
 				_with_patch(pair, 2, func() -> void:
 					Level3D.build_undergrowth(ra, rows_after)
 					Level3D.build_front_edge(ra, rows_after)
 					Front3D.build(ra, front, front_skip, Settings.quality_idx == 0, rows_after))
+				Falls3D.build_scar(ra, falls, rows_after, _timber_mat(SUPPORT_TINT))
+				Falls3D.finish()
 				pair["front_after"] = Front3D.world_state()],
 		])
 	return steps
@@ -1720,6 +1770,7 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Level3D.set_grime_offset(String(_level.get("map_id")) if _level != null and _level.get("map_id") != null else "")
 	Level3D.set_niches(Niches3D.cells(niches), Niches3D.forest_holes(niches) + Cave3D.forest_holes(caves))
 	Level3D.rock_rects = Cave3D.rock_rects(caves)
+	Level3D.cave_cells = Caveskin3D.cells(rows, caves)     # wnęki w płycie: ściana z modeli zamiast płyt
 	Level3D.set_shells(front, rows)
 	Building3D.door_cols = _door_cols()                    # ościeżnice drzwi do wyważenia (DESTRUCTION_CONTENT_PLAN.md W1)
 	Level3D.set_steps(Step3D.cells(rows, nat_steps), Step3D.hidden_posts(rows, nat_steps), Step3D.trunk_cells(rows, nat_steps))
@@ -1773,6 +1824,13 @@ func _apply_geo_state(st: Dictionary) -> void:
 	_prints.resize(MUD_PRINTS)
 	_print_i = 0
 	_print_last.clear()
+	_water_mats.clear()
+	_water_mats.append_array(st.get("water", []))
+	_wakes = PackedVector4Array()
+	_wakes.resize(Level3D.WAKES)
+	_wake_i = 0
+	_wake_last.clear()
+	_wake_air.clear()
 	_rows = st.get("rows", [])
 	_wade = Level3D.wade_map(_rows)
 
@@ -1954,6 +2012,21 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 	return px * Level3D.PX if px > CORPSE_DROP_MIN_PX else 0.0
 
 var _front_lane: Array[Vector3] = []       ## wilki na pasie bliżej kamery niż ENEMY_Z: [px x, px y stóp, m przed ENEMY_Z] (krew z trafień, `_lane_lift`)
+var _front_nest := Vector3.ZERO            ## tak samo gniazdo przed Żyłą, ale na całą jego wysokość (strefa trafień 30 px)
+const NEST_FRONT_Z := 1.25                 ## m: gniazdo w hali stoi 16 px od śpiącej Żyły, więc przy ENEMY_Z całe siedziało w jej ciele i nie było widać celu misji
+const NEST_BOSS_PX := 48.0                 ## …tyle od niej w poziomie to jeszcze jej ciało
+const NEST_LIGHT_Z := 0.8                  ## m bliżej kamery niż zwykłe światło: przy 1 m stało w samej skórze i dół gniazda świecił jak lawa
+const NEST_FLAMES := 64                    ## języki ognia w pierścieniu przy pełnej jakości efektów
+const NEST_FIRE_R := 0.92                  ## m: pierścień płomieni tuż za skorupą
+const NEST_FRONT_S := 0.6                  ## s po zniszczeniu: bryzg pęknięcia też przed Żyłą, a potem jej krew zostaje przy niej
+
+## Głębokość gniazda, liczona raz: Żyła przenosi się dopiero po zniszczeniu wszystkich, a kikut nie może przeskoczyć. Tylko widok.
+static func nest_z(src: Node2D, bosses: Array) -> float:
+	for b in bosses:
+		var d: Vector2 = (b as Node2D).global_position - src.global_position
+		if absf(d.x) < NEST_BOSS_PX and absf(d.y) < 24.0:
+			return NEST_FRONT_Z
+	return ENEMY_Z
 
 ## Grunt pod wilkiem biegnącym w stronę `run` (enemy3d.gd `Ground`): lita bryła na całą głębokość, wąsko (pomost, skrzynia, krawędź) albo peron
 ## przy torowisku, którego przednia część jest obniżona.
@@ -1982,7 +2055,18 @@ func _lane_lift(pos: Vector2) -> float:
 	for w in _front_lane:
 		if absf(w.x - pos.x) < 14.0 and pos.y < w.y + 4.0 and pos.y > w.y - 18.0:
 			return w.z
+	if absf(_front_nest.x - pos.x) < 14.0 and pos.y < _front_nest.y + 4.0 and pos.y > _front_nest.y - 34.0:
+		return _front_nest.z
 	return 0.0
+
+## m, o które to gniazdo stoi przed ENEMY_Z (światła, płomienie, iskry). Po węźle, nie po pozycji: wilk na przednim pasie biegnący obok
+## przesuwałby je na chwilę ku kamerze.
+func _nest_lift(id: int) -> float:
+	var st: Dictionary = _estate.get(id, {})
+	if st.has("cz"):
+		return float(st["cz"]) - ENEMY_Z
+	var n := instance_from_id(id) as Node2D                      # daleko od kamery widok jeszcze go nie postawił
+	return nest_z(n, get_tree().get_nodes_in_group("boss")) - ENEMY_Z if n != null and n.is_inside_tree() else 0.0
 
 static func clash_z(gap: float) -> float:
 	if gap >= CLASH_NEAR_PX:
@@ -2053,6 +2137,7 @@ func _sync_enemies(delta: float) -> void:
 	var frame_no := Engine.get_process_frames()
 	var enemy_i := 0
 	_front_lane.clear()
+	_front_nest = Vector3.ZERO
 	for id in _enemies.keys():
 		enemy_i += 1
 		var pair: Array = _enemies[id]
@@ -2100,6 +2185,8 @@ func _sync_enemies(delta: float) -> void:
 		if bool(st["alive"]) and not alive:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
+			if bool(info.get("gone", false)):
+				e.set("finished", true)                                    # zniszczone, zanim ten gracz dołączył (nest.gd): bez spóźnionej śmierci
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
@@ -2180,6 +2267,11 @@ func _sync_enemies(delta: float) -> void:
 			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
 			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
 				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+		elif String(info["kind"]) == "nest":
+			if not st.has("cz"):
+				st["cz"] = nest_z(src, get_tree().get_nodes_in_group("boss"))
+			if float(st["cz"]) > ENEMY_Z and (alive or float(e.get("_dead_t")) < NEST_FRONT_S):
+				_front_nest = Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z)
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
@@ -2621,7 +2713,7 @@ func _sync_mud_prints() -> void:
 			var b := n as Node2D
 			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree() or b.get("dead") == true:
 				continue
-			if str(b.get("kind")) in ["cma", "nest", "vein", "leech"]:
+			if not _leaves_tracks(b) or b.is_in_group("props"):
 				continue
 			var id := b.get_instance_id()
 			if _liquid_kind(b.global_position) != 0:
@@ -2647,6 +2739,79 @@ func _sync_mud_prints() -> void:
 		if added:
 			sm.set_shader_parameter("prints", _prints)
 		sm.set_shader_parameter("print_now", _life)
+
+const WAKE_STEP := 0.32                  ## m drogi między kręgami brodzącego
+const WAKE_GAP := 0.14                   ## s: częściej jedna postać kręgów nie robi (sprint)
+const WAKE_IDLE := 1.5                   ## s między słabymi kręgami wokół stojącego
+const WAKE_FULL := 90.0                  ## px/s: od tej prędkości krąg ma pełną siłę
+const WAKE_DROP := 160.0                 ## px/s: szybsze opadanie tuż przed wejściem do wody — mocny krąg
+const WAKE_NEAR := 20.0                  ## m od kamery: dalej kręgów nie widać
+
+## Czy postać zostawia odciski w błocie i kręgi na wodzie: Ćma lata, gniazdo stoi, Pijawka płynie pod taflą (kręgi zdradzałyby gdzie), a Żyła
+## ma własne rozbryzgi (VEIN_PLAN.md).
+## Rodzaj z kontraktu widoku jak w `_enemy_kind`: `nest.gd` i `boss.gd` nie mają pola `kind`.
+static func _leaves_tracks(b: Node) -> bool:
+	var k = b.call("view_info").get("kind") if b.has_method("view_info") else b.get("kind")
+	return not str(k) in ["cma", "nest", "vein", "leech"]
+
+## Kręgi na wodzie od nóg graczy i wrogów (kosmetyka lokalna jak `_sync_mud_prints`; wzór w `Level3D.WATER_LOOK`). Szybkość liczy się z obrazu,
+## nie z `velocity`: wrogowie u klienta i Stalker mają ją zawsze zerową, a skaczący gracz traci ją przed wejściem w kafel wody.
+func _sync_wakes() -> void:
+	if _water_mats.is_empty():
+		return
+	var added := false
+	var cam_x := _cam_a.global_position.x
+	var gap := maxf(WAKE_GAP, float(_waders) * Level3D.WAKE_LIFE / float(Level3D.WAKES))
+	_waders = 0
+	for grp in ["players", "enemies"]:
+		for n in get_tree().get_nodes_in_group(grp):
+			var b := n as Node2D
+			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree():
+				continue
+			var feet := _vis_pos(b)
+			var x := Level3D.px_to_m(feet).x
+			if absf(x - cam_x) > WAKE_NEAR or not _leaves_tracks(b):
+				continue
+			var id := b.get_instance_id()
+			if _liquid_kind(feet) != 2:
+				_wake_last.erase(id)
+				_wake_air[id] = air_step(_wake_air.get(id, []), feet.y, _life)
+				continue
+			_waders += 1
+			var air: Array = _wake_air.get(id, [])
+			var k := wake_strength(_wake_last.get(id, []), x, float(air[2]) if not air.is_empty() else 0.0, _life, b.get("dead") == true or b.is_in_group("props"), gap)
+			if k <= 0.0:
+				continue
+			_wakes[_wake_i] = Vector4(x, 0.0 if grp == "players" else 0.3, maxf(_life, 0.01), k)
+			_wake_i = (_wake_i + 1) % Level3D.WAKES
+			_wake_last[id] = [x, _life]
+			added = true
+	for m in _water_mats:
+		var sm := m as ShaderMaterial
+		if added:
+			sm.set_shader_parameter("wakes", _wakes)
+		sm.set_shader_parameter("wake_now", _life)
+
+## Szybkość opadania nad wodą z położenia stóp `y` (px): [y, czas zmiany, px/s]. Fizyka rusza postać rzadziej niż obraz, więc klatki bez ruchu
+## nie zerują jej od razu.
+static func air_step(air: Array, y: float, now: float) -> Array:
+	if air.is_empty():
+		return [y, now, 0.0]
+	var dt := now - float(air[1])
+	if y != float(air[0]) and dt > 0.0:
+		return [y, now, (y - float(air[0])) / dt]
+	return [y, now, 0.0] if dt > 0.1 else air
+
+## Siła nowego kręgu brodzącego w x (m) albo 0; `last` — [x, czas] jego ostatniego kręgu, puste przy wejściu do wody; `fall` — szybkość opadania
+## tuż przed wejściem (px/s); `limp` — zwłoki i rekwizyty: bez kręgów w bezruchu; `gap` — najkrótszy odstęp (s).
+static func wake_strength(last: Array, x: float, fall: float, now: float, limp: bool, gap := WAKE_GAP) -> float:
+	if last.is_empty():
+		return 1.0 if fall > WAKE_DROP else 0.6                # skok do wody albo wejście z brzegu
+	var since := now - float(last[1])
+	var way := absf(x - float(last[0]))
+	if way >= WAKE_STEP:
+		return clampf(way / since / PX / WAKE_FULL, 0.35, 1.0) if since >= gap else 0.0
+	return 0.22 if since >= WAKE_IDLE and not limp else 0.0
 
 ## Strona porwanego, którego ciągnie ten Żerca (−1/1), albo 0. Obraz ofiary leży za Żercą stopami do niego (player.gd `drag_face`),
 ## więc Żerca patrzy w przeciwną stronę niż ona. Każdy peer liczy to sam z `taken` — `prey` zna tylko serwer.
@@ -3128,6 +3293,7 @@ const DECO_MODELS := {3: [["rock", "rock_b", "rock_c", "rock", "stump"], 1.0], 4
 	8: ["fire_pit", 1.0], 9: ["stump", 1.0], 10: ["trunk_big", 1.0], 11: ["barrel_stove", 1.0], 12: ["mil_crate", 1.0], 13: ["tyre", 1.0],
 	14: ["barrier", 1.0], 15: ["shelf_n", 1.0], 16: ["shelf_b", 1.0], 18: ["compressor", 1.0], 19: ["cart", 1.0], 20: ["barrel_n", 1.0], 21: ["jerrycan", 1.0], 22: ["gas_mask", 1.0]}
 ## Głębokość (z, m) dekoracji stojących w stałym miejscu za płaszczyzną gry; pozostałe leżą losowo w głębi bryły gruntu.
+const DECO_FLAT := [13]                    ## opona leży na boku w trawie, nie stoi na sztorc (`Level3D.lay_flat`)
 const DECO_Z := {6: -0.9, 7: -0.9, 8: -0.8, 9: -1.3, 10: -1.9, 11: -0.95, 12: -1.0, 13: -0.85, 14: -0.9,
 	15: -1.4, 16: -1.4, 18: -1.3, 19: -1.2, 20: -1.2, 21: -1.1, 22: -1.95}   ## 15–20: wnętrza Składu i Pompowni
 
@@ -3156,7 +3322,12 @@ func _build_deco(root: Node3D = null) -> void:
 		var b := Basis(Vector3.UP, yaw).scaled(Vector3(k, k, k))
 		if not groups.has(mname):
 			groups[mname] = []
-		(groups[mname] as Array).append(Transform3D(b, Level3D.px_to_m(feet) + Vector3(0.0, 0.0, z)))
+		var at := Level3D.px_to_m(feet) + Vector3(0.0, 0.0, z)
+		var mm0 := Level3D.model_mesh(mname) if id in DECO_FLAT else []
+		if not mm0.is_empty():
+			(groups[mname] as Array).append(Level3D.lay_flat((mm0[1] as Transform3D) * (mm0[0] as Mesh).get_aabb(), at, k, r1 * TAU, lerpf(-0.1, 0.1, r2), 0.03))
+			continue
+		(groups[mname] as Array).append(Transform3D(b, at))
 	for mname in groups:
 		var ps := _item_scene(String(mname))
 		if ps == null:
@@ -3179,6 +3350,7 @@ func _build_deco(root: Node3D = null) -> void:
 		mmi.name = "Deco_" + String(mname)
 		mmi.multimesh = mm
 		mmi.layers = LAYER_WORLD
+		Level3D.wet_prop(mmi, smi.mesh)
 		root.add_child(mmi)
 		inst.free()
 
@@ -4235,7 +4407,9 @@ func _sync_dormant() -> void:
 			if wl != null and is_instance_valid(wl):
 				for ch in (wl as Node3D).get_children():
 					if ch is Light3D and ch.has_meta("e0"):
-						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0"))
+						# przygaszenie przy zbliżeniu (`_station_overhead`) dotyczy reflektora oglądanego stanowiska — nie wracać do pełnej mocy
+						var near := _sp_over if ch is SpotLight3D and n.get_instance_id() == _sp_over_id else 1.0
+						(ch as Light3D).light_energy = 0.0 if d else float(ch.get_meta("e0")) * near
 			var tp = _tarps.get(n.get_instance_id())
 			if d and (tp == null or not is_instance_valid(tp)) and _geo_key != "":
 				tp = _build_tarp(n as Node2D)
@@ -4375,6 +4549,8 @@ func _sync_drawn() -> void:
 				_cave_variant(n as Node2D))
 		var dmg := _damage_overlay(n, mi, Level3D.T, h)
 		_overlay_parts(mi, not thin)
+		if mi.scale.x < 0.0:
+			(mi.material_overlay as ShaderMaterial).set_shader_parameter("flip", -1.0)      # zawał w odbiciu: maska uszkodzeń dalej w układzie przegrody
 		(n as CanvasItem).modulate = Color(1, 1, 1, 0)
 		_warm_destruction(String(n.get("mat_id")))                # bryły, gruz i ich potoki GPU razem z mapą (pod planszą), nie przy pierwszym rozbiciu
 		_clear_rubble_near(mi.position.x, Level3D.T)
@@ -5696,23 +5872,23 @@ func _pile_mat(id: String, tint: int, wall: bool) -> Material:
 			return _rubble_earth_mat()
 	return _rubble_slab_mat(true) if wall else _tinted(_rubble_slab_mat(true), tint)
 
-## Skała zawału w kopalni: tekstura terenu (jak skalny strop nad nią), triplanarna w układzie siatki, bez warstwy brudu;
-## przełom (`rock_in`) szarszy.
+## Skała zawału w kopalni: ta sama tekstura co skała podziemi nad nią (`Level3D.rock_material`), triplanarna w układzie siatki, bez warstwy
+## brudu; przełom (`rock_in`) szarszy. Do 1.7.948 tekstura gruntu z powierzchni — żółta płyta w szarej sztolni.
 func _rubble_rock_mat(inner: bool) -> StandardMaterial3D:
 	var key := "rock_inner" if inner else "rock_outer"
 	if not _tint_cache.has(key):
-		var m := (Level3D.make_pbr("terrain", 0.6, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
+		var m := (Level3D.make_pbr("dig_rock", 0.6, Color(0.27, 0.27, 0.28), 0.95, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
 		m.uv1_world_triplanar = false
-		m.albedo_color = Color(0.9, 0.88, 0.85) if inner else Color(1.0, 0.97, 0.92)
+		m.albedo_color = Color(0.74, 0.70, 0.66) if inner else Color(0.94, 0.87, 0.80)      # ton skały z modeli (`Rockskin3D`) obok
 		_tint_cache[key] = m
 	return _tint_cache[key]
 
-## Ziemia pod zawałem w kopalni: ta sama tekstura terenu, ciemniejsza i drobniejsza.
+## Miał pod zawałem w kopalni: drobny żwir w tonie skały.
 func _rubble_earth_mat() -> StandardMaterial3D:
 	if not _tint_cache.has("earth"):
-		var m := (Level3D.make_pbr("terrain", 1.4, Color(0.16, 0.13, 0.1), 1.0, 0.6, 1.0, false, "")).duplicate() as StandardMaterial3D
+		var m := (Level3D.make_pbr("dig_gravel", 0.7, Color(0.2, 0.19, 0.18), 1.0, 1.0, 1.0, false, "")).duplicate() as StandardMaterial3D
 		m.uv1_world_triplanar = false
-		m.albedo_color = Color(0.62, 0.55, 0.48)
+		m.albedo_color = Color(0.78, 0.71, 0.63)
 		_tint_cache["earth"] = m
 	return _tint_cache["earth"]
 
@@ -5803,8 +5979,8 @@ func _cave_cracks(parent: Node3D, floor_w: Vector3, h: float) -> void:
 	dcl.texture_albedo = _cave_crack_tex
 	dcl.size = Vector3(CAVE_CRACKS_M, 0.8, maxf(CAVE_CRACKS_M, h * 1.05))     # x szerokość, y głębokość rzutu, z wysokość (po obrocie)
 	dcl.cull_mask = LAYER_WORLD
-	dcl.upper_fade = 0.0
-	dcl.lower_fade = 0.0
+	dcl.upper_fade = Level3D.DECAL_FADE
+	dcl.lower_fade = Level3D.DECAL_FADE
 	dcl.rotation.x = PI * 0.5                                  # rzut wzdłuż −Y dekala → w −Z świata (na ścianę tła)
 	parent.add_child(dcl)
 	dcl.global_position = floor_w + Vector3(0.0, h * 0.55, -Level3D.DEPTH_BACK + 0.3)
@@ -5816,11 +5992,19 @@ func _cave_cracks(parent: Node3D, floor_w: Vector3, h: float) -> void:
 ## siatka `mi` (maska uszkodzeń na niej), reszta to dzieci `mi` — odkopanie zabiera je razem, resztki — `_spawn_cave_remains`.
 ## Bez pliku zawału zostaje bryła.
 func _rubble_heap(mi: MeshInstance3D, h: float, front: float, seed: int, set_id: String, variant: int) -> void:
+	mi.set_meta("cave_set", set_id)
+	mi.set_meta("cave_variant", variant)
+	if Heap3D.on(set_id, h):                                    # sztolnia: zator z modelu skały (`heap3d.gd`)
+		mi.mesh = Heap3D.mesh("heap")
+		mi.material_override = Heap3D.material("heap")
+		mi.scale.x = -1.0 if variant == 1 else 1.0
+		_heap_wood(mi, "heap", -Heap3D.ORG)
+		light_stop(mi, h)
+		_cave_cracks(mi, mi.global_position - Vector3(0.0, h * 0.5, mi.global_position.z), h)
+		return
 	var pick := _pile_pick(h, variant)
 	var parts := _rubble_pile(set_id, int(pick[0]), int(pick[2]))
 	var wall_z := front - RUBBLE_CORE_BACK                      # początek układu zawału w układzie przegrody
-	mi.set_meta("cave_set", set_id)
-	mi.set_meta("cave_variant", variant)
 	if parts.has("A_Wall"):
 		var key := "%s_%d_%d:%.3f:%.3f" % [set_id, pick[0], pick[2], h, wall_z]
 		if not _pile_wall_cache.has(key):
@@ -5837,10 +6021,34 @@ func _rubble_heap(mi: MeshInstance3D, h: float, front: float, seed: int, set_id:
 		mi.material_override = null
 	_pile_parts(mi, parts, ["A_Rebar", "A_Wood", "A_Earth", "A_Fall0", "A_Fall1", "A_Fall2", "A_Brick0", "A_Brick1"],
 		Vector3(0.0, -h * 0.5, wall_z), float(pick[1]))
+	light_stop(mi, h)
 	_cave_cracks(mi, mi.global_position - Vector3(0.0, h * 0.5, mi.global_position.z), h)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed + 3
 	_rubble_gravel(mi, rng, RUBBLE_GRAVEL, Level3D.T * 0.9, -h * 0.5, wall_z - 0.3, front + 0.05)
+
+## Połamane drewno obudowy w zawale z modelu (`Heap3D.WOOD`); `at` — podłoga na osi przegrody w układzie `parent`.
+func _heap_wood(parent: Node3D, set_name: String, at: Vector3) -> void:
+	_prop_part(parent, Heap3D.wood(set_name), at, _timber_mat(SUPPORT_TINT)).name = "HeapWood"
+
+## Czy mapa ma strefę zawału „^” (`level.gd`): jej modele zostają wtedy w pamięci od wczytania mapy.
+func _has_rubble_zone() -> bool:
+	var defs: Variant = _level.get("_wall_defs") if _level != null else null
+	return defs is Array and (defs as Array).any(func(wd: Dictionary) -> bool: return String(wd["material"]) == "rubble")
+
+## Zasypane przejście nie przepuszcza światła: niewidoczna przegroda w poprzek korytarza rzuca cień na całą głębokość przekroju. Sama płyta
+## opiera się ukosem o strop, więc latarka i lampy świeciły pod nią i przed nią na drugą stronę zawału. Cienka i na osi kafla: gruz po
+## stronie światła zostaje oświetlony.
+static func light_stop(mi: MeshInstance3D, h: float) -> void:
+	var bm := BoxMesh.new()
+	bm.size = Vector3(0.12, h, Level3D.DEPTH_BACK + Level3D.DEPTH_FRONT)
+	var b := MeshInstance3D.new()
+	b.name = "LightStop"
+	b.mesh = bm
+	b.layers = LAYER_WORLD
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	b.position.z = (Level3D.DEPTH_FRONT - Level3D.DEPTH_BACK) * 0.5 - mi.position.z
+	mi.add_child(b)
 
 ## Po odkopaniu zawału: płyty nie ma — jej płaty leżą płasko za płaszczyzną postaci razem z resztą gruzu (druga symulacja
 ## w `rubble_pile_*.glb`, części B_*), ze stropu zwisają kikuty prętów (budynek) albo deski okładziny (kopalnia), pęknięcia na tylnej
@@ -5850,6 +6058,12 @@ func _spawn_cave_remains(at: Vector3, h: float, seed: int, set_id: String, varia
 	root.name = "RubbleRemains"
 	root.position = at
 	_geo.add_child(root)
+	if Heap3D.on(set_id, h):
+		root.scale.x = -1.0 if variant == 1 else 1.0
+		_prop_part(root, Heap3D.mesh("heapdug"), Vector3.ZERO, Heap3D.material("heapdug"))
+		_heap_wood(root, "heapdug", Vector3.ZERO)
+		_cave_cracks(root, root.global_position, h)
+		return
 	var pick := _pile_pick(h, variant)
 	var front := 0.5                                            # płaszczyzna przegrody w świecie
 	_pile_parts(root, _rubble_pile(set_id, int(pick[0]), int(pick[2])),
@@ -5861,6 +6075,7 @@ func _spawn_cave_remains(at: Vector3, h: float, seed: int, set_id: String, varia
 	_rubble_gravel(root, rng, RUBBLE_GRAVEL, Level3D.T * 1.2, 0.0, front - RUBBLE_CORE_BACK - 0.6, 0.2)
 
 const SUPPORT_Z := -0.55                   ## m: oś stempla — za postaciami, przed tylną ścianą tunelu
+const SUPPORT_TINT := Color(0.40, 0.355, 0.31)       ## stare drewno kopalniane: szare i zakurzone
 const SUPPORT_W := 0.2                     ## m: przekrój belki
 
 ## Stempel (D3): pionowa belka do stropu z podciągiem na górze — podciąg sięga nad strefę zawału (`reach` m w stronę przeciwną do `away`),
@@ -5870,7 +6085,7 @@ const SUPPORT_W := 0.2                     ## m: przekrój belki
 func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Support3D"
-	var wood := _timber_mat(Color(0.62, 0.5, 0.36))
+	var wood := _timber_mat(SUPPORT_TINT)
 	var beam := Node3D.new()
 	beam.name = "Beam"
 	root.add_child(beam)
@@ -5900,7 +6115,7 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	root.add_child(capf)
 	var stub := MeshInstance3D.new()
 	var sh := minf(h * 0.3, 0.6)                                   # kikut do kolan, nie do pasa — inaczej wygląda jak cały stempel
-	stub.mesh = Level3D.timber_box(Vector3(SUPPORT_W, sh, SUPPORT_W))
+	stub.mesh = Level3D.timber_broken(Vector3(SUPPORT_W, sh, SUPPORT_W), 5)
 	stub.material_override = wood
 	stub.name = "Stub"
 	stub.position = Vector3(0.0, sh * 0.5, 0.0)
@@ -5909,7 +6124,7 @@ func _support_model(h: float, away: float, reach := 0.0) -> Node3D:
 	stub.visible = false
 	root.add_child(stub)
 	var fallen := MeshInstance3D.new()
-	fallen.mesh = Level3D.timber_box(Vector3(SUPPORT_W, h - sh, SUPPORT_W))
+	fallen.mesh = Level3D.timber_broken(Vector3(SUPPORT_W, h - sh, SUPPORT_W), 6)
 	fallen.material_override = wood
 	fallen.name = "Fallen"
 	fallen.position = Vector3(away * (h - sh) * 0.45, SUPPORT_W * 0.5 + 0.02, 0.2)    # leży po stronie przejścia (`away`), nie w gruzie
@@ -6336,7 +6551,10 @@ func _fracture_meshes(mat_id: String) -> Array:
 		mat_id = "planks"                                     # drzwi drewniane (DESTRUCTION_CONTENT_PLAN.md W1): drzazgi jak z barykady
 	if _frac_cache.has(mat_id):
 		return _frac_cache[mat_id]
-	var out: Array = []
+	var out: Array = Heap3D.stones() if mat_id == "rubble" else []      # gruz zawału: odłamki skały z modeli
+	if not out.is_empty():
+		_frac_cache[mat_id] = out
+		return out
 	var path := Level3D.MODEL_DIR + "fracture_%s.glb" % ("rock" if mat_id == "rubble" else mat_id)      # gruz zawału: głaz pocięty na kamienie (B0)
 	if ResourceLoader.exists(path) and not "--nomodels3d" in OS.get_cmdline_user_args():
 		var outer: StandardMaterial3D
@@ -6482,6 +6700,9 @@ func _warm_destruction(mat_id: String) -> void:
 		wet.layers = LAYER_WORLD
 		_destr_warm.add_child(wet)
 		return
+	if mat_id == "rubble" and Heap3D.on("mine", Heap3D.ROWS * Level3D.T):      # zawał z modelu: siatki i tekstury w pamięci karty przed pierwszym zawałem
+		for hm: Array in Heap3D.warm():
+			_prop_part(_destr_warm, hm[0], Vector3(0.0, 0.01, 0.0), hm[1]).transform.basis = tiny
 	var meshes := _fracture_meshes(mat_id)
 	if not meshes.is_empty():
 		var mi := MeshInstance3D.new()
@@ -6507,6 +6728,11 @@ func _warm_destruction(mat_id: String) -> void:
 		bx.transform = Transform3D(tiny, Vector3(0.0, 0.01, 0.0))
 		bx.layers = LAYER_WORLD
 		_destr_warm.add_child(bx)
+		return
+	if mat_id == "vein_fx":
+		for n in VeinFx.warm_nodes(LAYER_WORLD):               # fala, znaczniki, plwocina i płyty podłogi Żyły
+			n.transform = Transform3D(tiny, Vector3.ZERO)
+			_destr_warm.add_child(n)
 		return
 	if mat_id == "hint":
 		# duch kilofa przy wejściu strefy wydobycia (1.7.666): sam shader ducha, bez modeli gruzu
@@ -6592,6 +6818,23 @@ static func _soft() -> Texture2D:
 		_soft_tex.width = 64
 		_soft_tex.height = 64
 	return _soft_tex
+
+static var _tongue_tex: ImageTexture
+
+## Język ognia: szeroki u dołu, wygięty i ostry u góry. Rozciągnięta plamka `_soft` dawała w pierścieniu ognia gniazda świecące elipsy.
+static func _tongue() -> Texture2D:
+	if _tongue_tex == null:
+		var img := Image.create_empty(32, 80, true, Image.FORMAT_RGBA8)
+		for y in 80:
+			var v := 1.0 - (y + 0.5) / 80.0                       # 0 u dołu
+			var half := 0.40 * sqrt(minf(v / 0.22, 1.0)) * pow(1.0 - v, 0.75) + 0.001
+			var mid := 0.5 + 0.16 * sin(v * 6.5) * v
+			for x in 32:
+				var a := clampf(1.0 - absf((x + 0.5) / 32.0 - mid) / half, 0.0, 1.0)
+				img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a * (2.0 - a) * smoothstep(0.0, 0.55, v) * (1.0 - 0.35 * v)))
+		img.generate_mipmaps()
+		_tongue_tex = ImageTexture.create_from_image(img)
+	return _tongue_tex
 
 static var _halo_tex: GradientTexture2D
 
@@ -7291,8 +7534,8 @@ func _mark(pos: Vector2, normal: Vector2, size_m: float, tex: Texture2D, depth: 
 		dcl.texture_orm = texs["orm"]
 	dcl.size = Vector3(size_m * stretch, depth, size_m)
 	dcl.cull_mask = LAYER_WORLD
-	dcl.upper_fade = 0.0
-	dcl.lower_fade = 0.0
+	dcl.upper_fade = Level3D.DECAL_FADE
+	dcl.lower_fade = Level3D.DECAL_FADE
 	dcl.normal_fade = 0.35 if not texs.is_empty() else 0.0     # nie zawija się na sąsiednią ścianę w narożniku
 	var up := Vector3(normal.x, -normal.y, 0.0).normalized()
 	var side := up.cross(Vector3(0, 0, 1)).normalized()
@@ -7331,8 +7574,8 @@ func _front_mark(parent: Decal, pos: Vector2, normal: Vector2, size_m: float, te
 	f.texture_orm = texs.get("orm")
 	f.size = Vector3(size_m, 0.3, size_m)
 	f.cull_mask = LAYER_WORLD | (Front3D.LAYER_WALL if zf > Level3D.DEPTH_FRONT + 0.01 else 0)
-	f.upper_fade = 0.0
-	f.lower_fade = 0.0
+	f.upper_fade = Level3D.DECAL_FADE
+	f.lower_fade = Level3D.DECAL_FADE
 	f.normal_fade = 0.35
 	var side := Vector3(1, 0, 0)
 	var up := Vector3(0, 0, 1)
@@ -7851,7 +8094,7 @@ func _sync_burning() -> void:
 			var fade := clampf(float(src.get("life")) / 0.8, 0.0, 1.0)
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
-			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35)
+			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -7872,9 +8115,40 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 	if _burn.has(id):
 		_burn[id][3] = _life + seconds
 		return
-	var f := _make_fire_line(0.6, 0.75)
+	var nest := host.is_in_group("nests")
+	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(0.6, 0.75)
+	if nest:
+		_ring_fire(f)
 	_world.add_child(f)
 	_burn[id] = [host, f, "host", _life + seconds]
+
+## Wołane z `Vfx.extinguish`: płomienie na ciele gasną w następnej klatce.
+func mirror_extinguish(host: Node2D) -> void:
+	if _burn.has(host.get_instance_id()):
+		_burn[host.get_instance_id()][3] = -1.0
+
+## Gniazdo jest grube na 2 m: płomienie z linii w jego osi paliły się w środku i nie było ich widać. Pierścień wychodzi przed skorupę i na boki.
+func _ring_fire(root: Node3D) -> void:
+	for ch in root.get_children():
+		var p := ch as CPUParticles3D
+		if p == null:
+			continue
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_RING
+		p.emission_ring_axis = Vector3.UP
+		p.emission_ring_radius = NEST_FIRE_R
+		p.emission_ring_inner_radius = NEST_FIRE_R * 0.85
+		p.emission_ring_height = 1.2                            # ogień wspina się po skorupie, nie leży u podstawy
+		p.position.y = 0.4
+		if p.name == "Flame":
+			var q := p.mesh as QuadMesh
+			q.size = Vector2(0.42, 1.0)
+			(q.material as StandardMaterial3D).albedo_texture = _tongue()
+			p.scale_amount_min = 0.45
+			p.scale_amount_max = 1.05
+			p.amount = maxi(20, roundi(NEST_FLAMES * Settings.vfx_mult()))
+			p.color_ramp.set_color(1, Color(1.0, 0.62, 0.26, 0.36))      # addytywne języki nakładają się w pierścieniu: kremowe dawały białą plamę
+		else:
+			p.amount = maxi(4, roundi(p.amount * Settings.vfx_mult()))
 
 ## Wołane z `Vfx.shock`: fala uderzeniowa jako rozszerzający się pierścień zwrócony do kamery.
 func mirror_shock(pos: Vector2, radius: float) -> void:
@@ -8148,9 +8422,6 @@ func mirror_gib(body: RigidBody2D, kind: int, sz: float) -> void:
 
 # ---------------------------------------------------------------- plwocina, kwas i efekty Żyły
 
-const MAW_Z := 1.25                      ## głębia żaru paszczy Żyły: tuż przed pyskiem modelu
-const WAVE_Z := 0.9                      ## pół szerokości fali i pasma zapowiedzi w głąb sceny [m]
-
 ## Materiał addytywny dla siatek rysowanych co klatkę (łuki, pasma): kolor i przezroczystość z wierzchołków.
 func _add_mat() -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -8172,15 +8443,21 @@ func _imm(parent: Node3D, mat: Material) -> MeshInstance3D:
 
 ## Plwocina Żyły (`boss.gd: SpitGlob`, grupa „spit_globs") i kwas Pijawki (`acid_spit.gd`, grupa „acid"): świecąca kula 3D ze smugą kropel
 ## i własnym zielonym światłem; rysunek 2D jest chowany. Lot liczy nadal węzeł 2D.
-func _sync_globs() -> void:
+func _sync_globs(delta: float) -> void:
 	for g in ["spit_globs", "acid"]:
 		for n in get_tree().get_nodes_in_group(g):
 			if not (n is Node2D) or n.is_queued_for_deletion() or _globs.has(n.get_instance_id()):
 				continue
 			var root := Node3D.new()
 			root.name = "Glob"
-			_sphere(root, 3.4 * PX, Vector3.ZERO, Color(0.45, 0.95, 0.25))
-			_sphere(root, 1.5 * PX, Vector3(-1.0 * PX, 1.0 * PX, 2.6 * PX), Color(0.85, 1.0, 0.6))
+			if g == "spit_globs":
+				var gob := VeinFx.glob(3.4 * PX)
+				gob.layers = LAYER_WORLD
+				root.add_child(gob)
+				root.set_meta("off", _vein_maw_offset(Level3D.px_to_m((n as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)))
+			else:
+				_sphere(root, 3.4 * PX, Vector3.ZERO, Color(0.45, 0.95, 0.25))
+				_sphere(root, 1.5 * PX, Vector3(-1.0 * PX, 1.0 * PX, 2.6 * PX), Color(0.85, 1.0, 0.6))
 			var drips := CPUParticles3D.new()
 			drips.name = "Drips"
 			drips.local_coords = false
@@ -8231,6 +8508,21 @@ func _sync_globs() -> void:
 			_globs.erase(id)
 			continue
 		g3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)
+		if g3.has_meta("off"):                       # plwocina Żyły wylatuje z gardła modelu i w 0,15 s schodzi na tor liczony przez serwer
+			var life := float(g3.get_meta("life", 0.0)) + delta
+			g3.set_meta("life", life)
+			g3.position += (g3.get_meta("off") as Vector3) * (1.0 - smoothstep(0.0, 0.15, life))
+
+## Różnica między gardłem modelu Żyły a miejscem `at`, w którym rodzi się plwocina.
+func _vein_maw_offset(at: Vector3) -> Vector3:
+	for eid in _enemies:
+		var e3: Variant = _enemies[eid][1]
+		if e3 == null or not is_instance_valid(e3) or String((e3 as Node).get("kind")) != "vein":
+			continue
+		var pts: Dictionary = (e3 as Node).call("vein_points")
+		if pts.has("maw") and (pts["maw"] as Vector3).distance_to(at) < 1.6:
+			return (pts["maw"] as Vector3) - at
+	return Vector3.ZERO
 
 ## Głaz Wołka (`boulder.gd`, grupa „boulders"): kamień z modelu `rock_b` (skan Poly Haven) o średnicy ok. 16 px, obracający się w locie. Lot liczy węzeł 2D.
 ## Głaz rodzi się w punkcie wyrzutu z serwera (`grab.rock` — tam, gdzie obraz trzymał kamień w prawej dłoni), ale prawa dłoń jest bliżej
@@ -8285,13 +8577,6 @@ func _boulder_hand_offset(at: Vector3) -> Vector3:
 			return (rk as Node3D).global_position - at
 	return Vector3.ZERO
 
-## Efekty Żyły w scenie 3D (stan z `boss.gd`):
-##  - żar paszczy (słaby punkt): poświata i światło przed pyskiem — tli się, gdy zamknięta; płonie, gdy otwarta; zielona przy pluciu; biała, gdy oślepiona;
-##  - zapowiedź ciosu macką: czerwony łuk zasięgu;
-##  - zapowiedź zamachu: drżące pasmo na wodzie na całym zasięgu fali, najsilniejsze przy Żyle;
-##  - fala: dwa grzbiety wody biegnące od Żyły — bryły o stromym czole i łagodnym ogonie, z pianą na grzbiecie;
-##  - plucie: kwasowo-zielony krąg na podłodze tam, gdzie spadnie plwocina (`spit_mark`) — od zapowiedzi do rozbryzgu, zaciska się
-##    i pulsuje szybciej w locie.
 ## Brama z korzeni hali Żyły (`VEIN_PLAN.md` §6.3): pęk stożkowych korzeni w otworze zachodniej ściany przez całą głębię bryły,
 ## wyrasta z podłogi przy zamknięciu i chowa się przy otwarciu. Mapa bez hali — nic.
 func _sync_vein_gate(delta: float) -> void:
@@ -8340,301 +8625,32 @@ func _build_vein_gate(r: Rect2) -> Node3D:
 		root.add_child(mi)
 	return root
 
-func _sync_boss_fx() -> void:
+## Efekty walki Żyły: stan z `boss.gd`, rysuje `vein_fx.gd`.
+func _sync_boss_fx(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("boss"):
 		if not (n is Node2D) or n.is_queued_for_deletion() or _bossfx.has(n.get_instance_id()) or not n.has_method("_tick_wave_spray"):
 			continue
-		var root := Node3D.new()
-		root.name = "BossFx"
-		_world.add_child(root)
-		var glow := _glow_quad(Color(1, 1, 1, 0))
-		glow.name = "Maw"
-		glow.layers = LAYER_WORLD
-		root.add_child(glow)
-		var ml := OmniLight3D.new()
-		ml.name = "MawLight"
-		ml.omni_range = 5.0
-		ml.light_volumetric_fog_energy = 0.8
-		ml.layers = LAYER_WORLD | LAYER_ACTORS
-		root.add_child(ml)
-		_imm(root, _add_mat()).name = "Arc"
-		var bm := _add_mat()
-		bm.no_depth_test = true                                 # zapowiedź ma być czytelna na każdym podłożu (śnieg, lód, woda mają różną wysokość)
-		_imm(root, bm).name = "Band"
-		var wm := StandardMaterial3D.new()                     # woda fali: półprzezroczysta, gładka, z lekką własną jasnością (czytelna w mroku)
-		wm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		wm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		wm.vertex_color_use_as_albedo = true
-		wm.roughness = 0.12
-		wm.emission_enabled = true
-		wm.emission = Color(0.30, 0.55, 0.70)
-		# jak pasmo zapowiedzi: bez testu głębi — śnieg, lód i woda na dnie tartaku zakrywały dolną część grzbietu, a w mroku resztę
-		# (opinia testera 2026-10-29: „fale, jak stoi się na dole w wodzie, są bardzo ciężkie do zobaczenia”)
-		wm.no_depth_test = true
-		_imm(root, wm).name = "Wave"
-		var km := _add_mat()
-		km.no_depth_test = true
-		_imm(root, km).name = "SpitMark"
-		var em := _add_mat()
-		em.no_depth_test = true
-		_imm(root, em).name = "EmergeMark"                # hala Żyły (E2): gdzie się wynurzy — pęknięcia i żar spod podłogi
-		_build_vein_hump(root)
-		var trm := _add_mat()
-		trm.blend_mode = BaseMaterial3D.BLEND_MODE_MIX
-		_imm(root, trm).name = "HumpTrail"
-		_bossfx[n.get_instance_id()] = [n, root]
-	var t := Time.get_ticks_msec() / 1000.0
+		var fx := VeinFx.new()
+		_world.add_child(fx)
+		fx.setup(n as Node2D, LAYER_WORLD)
+		_bossfx[n.get_instance_id()] = [n, fx]
+		_warm_destruction("vein_fx")
 	for id in _bossfx.keys():
 		var b = _bossfx[id][0]
-		var root: Node3D = _bossfx[id][1]
-		if not is_instance_valid(b) or (b as Node).is_queued_for_deletion():
-			if is_instance_valid(root):
-				root.queue_free()
+		var fx = _bossfx[id][1]
+		if not is_instance_valid(b) or (b as Node).is_queued_for_deletion() or not is_instance_valid(fx):
+			if is_instance_valid(fx):
+				(fx as Node).queue_free()
 			_bossfx.erase(id)
 			continue
-		var alive: bool = b.call("is_alive") and (b as Node2D).is_visible_in_tree()
-		root.visible = alive
-		if not alive:
-			continue
-		var base := Level3D.px_to_m((b as Node2D).global_position)
-		root.position = base
-		var awake: bool = b.call("is_threat")
-		var pulse := 0.5 + 0.5 * sin(t * (6.0 if b.enraged else (3.0 if awake else 1.5)))
-		# żar paszczy
-		var maw := Color(1.0, 0.35, 0.2, 0.18)
-		var r := 3.0
-		if b.spitting:
-			maw = Color(0.55, 1.0, 0.3, 0.6 + 0.4 * pulse)
-			r = 6.5
-		elif b.stunned:
-			maw = Color(1.0, 1.0, 0.9, 0.5 + 0.5 * absf(sin(t * 18.0)))
-			r = 9.0
-		elif b.maw_open:
-			maw = Color(1.0, 0.6, 0.25, 0.75 + 0.25 * pulse)
-			r = 8.5
-		var under: float = clampf(float(b.get("_sink_vis")) if b.get("_sink_vis") != null else 0.0, 0.0, 1.0)
-		maw.a *= 1.0 - under                                   # pod podłogą żar paszczy gaśnie razem z nią
-		var mp: Vector2 = b.call("_maw_point")
-		var mpos := Vector3(mp.x * PX, -mp.y * PX, MAW_Z)
-		var glow := root.get_node("Maw") as MeshInstance3D
-		glow.position = mpos
-		glow.scale = Vector3.ONE * (r * 3.6 * PX)
-		(glow.material_override as StandardMaterial3D).albedo_color = maw
-		var ml := root.get_node("MawLight") as OmniLight3D
-		ml.position = mpos + Vector3(0.0, 0.0, 0.35)
-		ml.light_color = Color(maw.r, maw.g, maw.b)
-		ml.light_energy = 4.0 * maw.a * r / 9.0
-		# znacznik lądowania plwociny
-		_draw_spit_mark((root.get_node("SpitMark") as MeshInstance3D).mesh as ImmediateMesh, b.spit_mark, base, float(b.SPIT_HIT_R) * PX, not b.spitting, t)
-		var emk: Variant = b.get("emerge_mark")
-		_draw_spit_mark((root.get_node("EmergeMark") as MeshInstance3D).mesh as ImmediateMesh, emk if emk is Vector2 else Vector2.INF, base,
-			float(b.get("EMERGE_R")) * PX if b.get("EMERGE_R") != null else 1.0, true, t, 1.0, Color(1.0, 0.42, 0.18))
-		if b.get("hump_lit") != null:
-			_sync_vein_hump(b, root, base, t)
-		# łuk zasięgu macki
-		var arc := (root.get_node("Arc") as MeshInstance3D).mesh as ImmediateMesh
-		arc.clear_surfaces()
-		if b.winding:
-			var rad: float = float(b.LASH_RANGE_X) * PX
-			var ac := Color(1.0, 0.15, 0.1, 0.4 + 0.5 * pulse)
-			var fc: float = float(b.get("face")) if b.get("face") != null and not (b.get("_anchors") as Array).is_empty() else 0.0
-			var a0 := 0.05 if fc >= 0.0 else 0.45                 # hala, D6: macka bije tylko przed siebie — łuk po stronie obrotu
-			var a1 := 0.95 if fc <= 0.0 else 0.55
-			if absf(fc) < 0.5:
-				a0 = 0.05
-				a1 = 0.95
-			arc.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-			for i in 33:
-				var a := PI * (a0 + (a1 - a0) * float(i) / 32.0)
-				var d := Vector3(cos(a), sin(a), 0.0)
-				arc.surface_set_color(ac)
-				arc.surface_add_vertex(Vector3(0.0, 10.0 * PX, 0.3) + d * (rad - 0.05))
-				arc.surface_set_color(ac)
-				arc.surface_add_vertex(Vector3(0.0, 10.0 * PX, 0.3) + d * (rad + 0.05))
-			arc.surface_end()
-		# zapowiedź zamachu: drżące pasmo na wodzie
-		var band := (root.get_node("Band") as MeshInstance3D).mesh as ImmediateMesh
-		band.clear_surfaces()
-		var range_m: float = float(b.SWEEP_RANGE) * PX
-		if int(b.atk) == 3:                                    # Atk.SWEEP
-			for row in 2:
-				var z0 := -WAVE_Z + WAVE_Z * float(row)
-				band.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-				for i in 65:
-					var x := -range_m + 2.0 * range_m * float(i) / 64.0
-					var near := 1.0 - absf(x) / range_m
-					for k in 2:
-						var z := z0 + WAVE_Z * float(k)
-						var edge := 1.0 - absf(z) / WAVE_Z         # jaśniej pośrodku pasma, gaśnie ku brzegom
-						var rip := 0.5 + 0.5 * sin(t * 14.0 + x * 1.35 + z * 3.0)      # biegnące zmarszczki: jasne grzbiety, ciemne doliny
-						var y := 0.30 + (0.7 + 1.9 * near) * rip * PX            # nad pokrywą śniegu i lodu (do ok. 0,25 m nad kaflem)
-						band.surface_set_color(Color(0.60, 0.90, 1.0, (0.35 + 0.55 * pulse) * (0.25 + 0.75 * near) * edge * (0.12 + 0.88 * rip * rip * rip)))
-						band.surface_add_vertex(Vector3(x, y, z))
-				band.surface_end()
-		# fala: dwa grzbiety
-		var wave := (root.get_node("Wave") as MeshInstance3D).mesh as ImmediateMesh
-		wave.clear_surfaces()
-		var ws: int = int(b._wave_start_ms)
-		if ws >= 0:
-			var wr := 24.0 + float(Time.get_ticks_msec() - ws) / 1000.0 * float(b.SWEEP_SPEED)
-			if wr <= float(b.SWEEP_RANGE):
-				var body_c := Color(0.42, 0.72, 0.88, 0.72)
-				var foam_c := Color(0.95, 1.0, 1.0, 0.95)
-				for sd in [-1.0, 1.0]:
-					var prof: Array = []                          # [x, wysokość] w metrach; u < 0 przed czołem, u > 0 za nim
-					for i in 27:
-						var u := -9.0 + 51.0 * float(i) / 26.0
-						var hgt := 11.0 * exp(-pow(u / (4.5 if u < 0.0 else 15.0), 2.0))
-						prof.append(Vector2(sd * (wr - u) * PX, hgt * PX))
-					for pass_i in 3:                              # 0: grzbiet (góra), 1: ściana od kamery, 2: ściana od tyłu
-						wave.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-						for i in prof.size():
-							var pt: Vector2 = prof[i]
-							var col := body_c.lerp(foam_c, clampf(pt.y / (11.0 * PX), 0.0, 1.0) * (1.0 if i < 13 else 0.35))
-							if pass_i == 0:
-								wave.surface_set_normal(Vector3(0, 1, 0))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, -WAVE_Z))
-								wave.surface_set_normal(Vector3(0, 1, 0))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, WAVE_Z))
-							else:
-								var zz := WAVE_Z if pass_i == 1 else -WAVE_Z
-								wave.surface_set_normal(Vector3(0, 0, signf(zz)))
-								wave.surface_set_color(body_c)
-								wave.surface_add_vertex(Vector3(pt.x, 0.0, zz))
-								wave.surface_set_normal(Vector3(0, 0, signf(zz)))
-								wave.surface_set_color(col)
-								wave.surface_add_vertex(Vector3(pt.x, pt.y, zz))
-						wave.surface_end()
+		var model: Variant = _enemies[id][1] if _enemies.has(id) and is_instance_valid(_enemies[id][1]) else null
+		(fx as VeinFx).sync(delta, model as Node3D, VeinFx.hall_clip(_level))
 
 # ---------------------------------------------------------------- Pijawka: kręgi, cień, woda przypływu; lampy
 
 const POOL_Y := 0.12                     ## wysokość kręgów i cienia nad dnem basenu: tuż nad taflą [m]
 const TIDE_Z0 := -1.6                    ## woda przypływu: od ściany w głębi…
 const TIDE_Z1 := 0.95                    ## …do krawędzi przed graczami [m]
-
-const HUMP_RISE := 5.0                   ## /s: garb wysuwa się spod podłogi i chowa (ok. 0,2 s)
-const HUMP_TRAIL_S := 0.8                ## s: tyle zostaje ciemny ślad za garbem
-const HUMP_SINK_M := 0.42                ## m: schowany garb jest tyle pod podłogą
-
-## Garb Żyły w przejściu pod podłogą (VEIN_PLAN.md §18a): kilka spłaszczonych guzów w materiale ciała, bez cienia — wystaje ok. 40%.
-func _build_vein_hump(root: Node3D) -> void:
-	var hump := Node3D.new()
-	hump.name = "Hump"
-	hump.visible = false
-	root.add_child(hump)
-	var m := StandardMaterial3D.new()
-	m.albedo_color = Color(0.20, 0.045, 0.06)
-	m.roughness = 0.3
-	m.metallic_specular = 0.7
-	m.emission_enabled = true
-	m.emission = Color(0.55, 0.10, 0.05)
-	m.emission_energy_multiplier = 0.15
-	m.rim_enabled = true
-	m.rim = 0.4
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1987
-	for i in 4:
-		var mi := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 1.0
-		sm.height = 2.0
-		sm.radial_segments = 16
-		sm.rings = 8
-		mi.mesh = sm
-		mi.material_override = m
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.layers = LAYER_WORLD
-		mi.position = Vector3(-0.42 + 0.28 * float(i) + rng.randf_range(-0.04, 0.04), -0.05, rng.randf_range(-0.06, 0.06))
-		mi.scale = Vector3(rng.randf_range(0.26, 0.34), rng.randf_range(0.22, 0.32), rng.randf_range(0.26, 0.34))
-		mi.set_meta("sy", mi.scale.y)
-		hump.add_child(mi)
-	hump.set_meta("mat", m)
-	hump.set_meta("k", 0.0)
-	hump.set_meta("trail", [])
-
-## Garb: wysuwa się w przejściu i w zapowiedzi wynurzenia, chowa po wynurzeniu; przechył w stronę ruchu, falowanie guzów; oświetlony —
-## żar i obwódka („teraz go trafisz”). Za nim ciemny, gasnący ślad na podłodze.
-func _sync_vein_hump(b: Node, root: Node3D, base: Vector3, t: float) -> void:
-	var hump := root.get_node("Hump") as Node3D
-	var mv := int(b.get("move"))
-	var up := mv == int(b.Move.TRAVEL) or mv == int(b.Move.EMERGE)
-	var dt := get_physics_process_delta_time()
-	var k := move_toward(float(hump.get_meta("k")), 1.0 if up else 0.0, dt * HUMP_RISE)
-	hump.set_meta("k", k)
-	hump.visible = k > 0.01
-	var lx := float(hump.get_meta("lx", base.x))
-	var vx := (base.x - lx) / maxf(dt, 0.001)
-	hump.set_meta("lx", base.x)
-	if hump.visible:
-		hump.position = Vector3(0.0, -HUMP_SINK_M * (1.0 - smoothstep(0.0, 1.0, k)), 0.3)
-		hump.rotation.z = clampf(-vx * 0.035, -0.22, 0.22)
-		var i := 0
-		for c in hump.get_children():
-			var mi := c as MeshInstance3D
-			mi.scale.y = float(mi.get_meta("sy")) * (1.0 + 0.12 * sin(t * 7.0 + float(i) * 1.7))
-			i += 1
-		var lit := bool(b.get("hump_lit"))
-		var m := hump.get_meta("mat") as StandardMaterial3D
-		var pulse := 0.5 + 0.5 * sin(t * 10.0)
-		m.emission = Color(1.0, 0.45, 0.15) if lit else Color(0.55, 0.10, 0.05)
-		m.emission_energy_multiplier = (0.9 + 0.6 * pulse) if lit else 0.15
-		m.rim_tint = 0.9 if lit else 0.2
-	# ślad: punkt co 0,1 s w przejściu, gasnący po HUMP_TRAIL_S
-	var trail: Array = hump.get_meta("trail")
-	var now := t
-	if mv == int(b.Move.TRAVEL) and (trail.is_empty() or now - float(trail[-1][1]) > 0.1):
-		trail.append([base, now])
-	while not trail.is_empty() and now - float(trail[0][1]) > HUMP_TRAIL_S:
-		trail.pop_front()
-	var im := (root.get_node("HumpTrail") as MeshInstance3D).mesh as ImmediateMesh
-	im.clear_surfaces()
-	if trail.size() < 2:
-		return
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for e in trail:
-		var p: Vector3 = (e[0] as Vector3) - base
-		var a := 0.55 * (1.0 - (now - float(e[1])) / HUMP_TRAIL_S)
-		var col := Color(0.06, 0.02, 0.02, a)
-		im.surface_set_color(col)
-		im.surface_add_vertex(p + Vector3(0.0, 0.02, 0.3 - 0.22))
-		im.surface_set_color(col)
-		im.surface_add_vertex(p + Vector3(0.0, 0.02, 0.3 + 0.22))
-	im.surface_end()
-
-## Znaczniki Żyły na podłodze: plwocina (zielony kwas) albo miejsce wynurzenia (pomarańczowy żar spod pęknięć).
-func _draw_spit_mark(mark: ImmediateMesh, sm: Vector2, base: Vector3, hit_r: float, flying: bool, t: float, glow := 1.0, col := Color(0.55, 1.0, 0.25)) -> void:
-	mark.clear_surfaces()
-	if not sm.is_finite():
-		return
-	var c := Level3D.px_to_m(sm) - base + Vector3(0.0, 0.06, 0.0)
-	var mp2 := 0.5 + 0.5 * sin(t * (16.0 if flying else 8.0))
-	var acid := col
-	var rr := hit_r * 1.6
-	mark.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 24:
-		var a0 := TAU * float(i) / 24.0
-		var a1 := TAU * float(i + 1) / 24.0
-		mark.surface_set_color(Color(acid, 0.30 + 0.30 * mp2))
-		mark.surface_add_vertex(c)
-		mark.surface_set_color(Color(acid, 0.0))
-		mark.surface_add_vertex(c + Vector3(cos(a0) * rr, 0.0, sin(a0) * rr * 0.55))
-		mark.surface_set_color(Color(acid, 0.0))
-		mark.surface_add_vertex(c + Vector3(cos(a1) * rr, 0.0, sin(a1) * rr * 0.55))
-	mark.surface_end()
-	var hh := 1.4 + 0.3 * mp2
-	mark.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in 9:
-		var u := float(i) / 8.0
-		var x := (u * 2.0 - 1.0) * rr
-		var edge := 1.0 - absf(u * 2.0 - 1.0)
-		mark.surface_set_color(Color(acid, (0.25 + 0.35 * mp2) * edge * glow))
-		mark.surface_add_vertex(c + Vector3(x, 0.0, 0.45))
-		mark.surface_set_color(Color(acid, 0.0))
-		mark.surface_add_vertex(c + Vector3(x, hh, 0.45))
-	mark.surface_end()
-	_water_ring(mark, c, hit_r, 0.05, Color(acid, 0.6 + 0.4 * mp2))
 
 ## Kwas Pijawki: zewnętrzne zęby sięgają promienia trafienia. Wewnątrz krople zbiegają do celu, szybciej podczas lotu.
 func _draw_leech_spit_mark(mark: ImmediateMesh, sm: Vector2, base: Vector3, hit_r: float, drop_phase: float) -> void:
@@ -9182,11 +9198,11 @@ func _sync_nests() -> void:
 			continue
 		var p := CPUParticles3D.new()
 		p.name = "NestEmbers"
-		p.amount = 20
+		p.amount = 24
 		p.lifetime = 1.8
 		p.local_coords = false
 		var q := QuadMesh.new()
-		q.size = Vector2(0.11, 0.11)
+		q.size = Vector2(0.09, 0.09)
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -9204,12 +9220,12 @@ func _sync_nests() -> void:
 		p.initial_velocity_min = 6.0 * PX
 		p.initial_velocity_max = 16.0 * PX
 		p.gravity = Vector3(0.0, 4.0 * PX, 0.0)
-		p.scale_amount_min = 0.6
+		p.scale_amount_min = 0.4
 		p.scale_amount_max = 1.5
-		var gr := Gradient.new()
-		gr.set_color(0, Color(1.0, 0.6, 0.22, 0.0))
-		gr.add_point(0.15, Color(1.0, 0.55, 0.2, 0.9))
-		gr.set_color(gr.get_point_count() - 1, Color(0.9, 0.25, 0.08, 0.0))
+		var gr := Gradient.new()                              # kolor porów i oczu Żyły (enemy3d.gd `nest`)
+		gr.set_color(0, Color(1.0, 0.36, 0.06, 0.0))
+		gr.add_point(0.15, Color(1.0, 0.34, 0.06, 0.9))
+		gr.set_color(gr.get_point_count() - 1, Color(0.9, 0.12, 0.02, 0.0))
 		p.color_ramp = gr
 		p.layers = LAYER_WORLD
 		p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -9224,7 +9240,7 @@ func _sync_nests() -> void:
 			_nestfx.erase(id)
 			continue
 		p.emitting = (src as Node2D).is_visible_in_tree() and (src.get("alive") == null or src.get("alive") == true)
-		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3)
+		p.position = Level3D.px_to_m((src as Node2D).global_position + Vector2(0.0, -16.0)) + Vector3(0.0, 0.0, 0.3 + _nest_lift(id))
 
 ## Krzyki wrogów w 3D (do 1.7.566 płaskie tarcze i pierścienie w płaszczyźnie gry — wyglądały jak 2D):
 ## • fala alarmu (`enemy.gd: _ring`, gdy stwór krzyczy: Podsłuchacz, wybuch fali Kapłana) — kula jak krzyk gracza, w czerwieni;
@@ -9551,73 +9567,10 @@ func _xray_apply(want: Dictionary) -> void:
 				used.append(mi)
 		_xray[id] = [model, used, mat]
 
-## Pył w powietrzu wokół kadru: drobiny 3D w całej głębi sceny, widoczne tylko w świetle — snop latarki „ma objętość".
-## Mgłę przy ziemi daje mgła wolumetryczna.
-func _sync_ambient() -> void:
-	if _motes == null:
-		_motes = CPUParticles3D.new()
-		_motes.name = "DustMotes"
-		_motes.amount = 160
-		_motes.lifetime = 9.0
-		_motes.preprocess = 9.0
-		_motes.local_coords = false
-		var q := QuadMesh.new()
-		q.size = Vector2(0.04, 0.04)
-		var sh := Shader.new()
-		sh.code = DUST_SHADER
-		var mat := ShaderMaterial.new()
-		mat.shader = sh
-		mat.set_shader_parameter("tex", _soft())
-		mat.set_shader_parameter("glow", 0.0)
-		q.material = mat
-		_motes.mesh = q
-		_motes.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-		_motes.emission_box_extents = Vector3(230.0 * PX, 140.0 * PX, 1.5)
-		_motes.direction = Vector3(1.0, 0.2, 0.0)
-		_motes.spread = 180.0
-		_motes.initial_velocity_min = 2.0 * PX
-		_motes.initial_velocity_max = 7.0 * PX
-		_motes.gravity = Vector3(0.6 * PX, -1.2 * PX, 0.0)
-		_motes.scale_amount_min = 0.6
-		_motes.scale_amount_max = 1.3
-		var gr := Gradient.new()
-		gr.set_color(0, Color(0.8, 0.78, 0.7, 0.0))
-		gr.add_point(0.15, Color(0.8, 0.78, 0.7, 0.7))
-		gr.add_point(0.85, Color(0.8, 0.78, 0.7, 0.7))
-		gr.set_color(gr.get_point_count() - 1, Color(0.8, 0.78, 0.7, 0.0))
-		_motes.color_ramp = gr
-		_motes.layers = LAYER_WORLD
-		_motes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_world.add_child(_motes)
-	var cam := _cam_a.global_position
-	_motes.visible = _sp < 0.15 and _fp < 0.15                 # w zbliżeniu na stół/gablotę kamera wjeżdża w chmurę pyłu i drobiny tuż przed obiektywem tworzą białe kule
-	_motes.emitting = Settings.quality_idx >= 1 and Settings.fx_mult() > 0.0
-	_motes.position = Vector3(cam.x, cam.y - _eye_up + 1.0, -0.3)
-
 # ---------------------------------------------------------------- pył finału kopalni
 
 const WS_LAMP_PX := 56.0                 ## wysokość lampy warsztatu nad podłogą [px świata]
 const WS_LAMP_Z := -0.85                 ## głębia lampy warsztatu: nad ławą pod ścianą z narzędziami
-## Pył jako drobiny w powietrzu: zawsze przodem do kamery, a światło bierze niezależnie od kierunku (jak zawiesina) — rozbłyska w snopie latarki
-## i przy flarach, a poza światłem zostaje ledwie widoczny (`glow`).
-const DUST_SHADER := "shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled, shadows_disabled;
-uniform sampler2D tex : source_color;
-uniform float glow = 0.012;
-void vertex() {
-	mat4 w = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = VIEW_MATRIX * w * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-}
-void fragment() {
-	ALBEDO = COLOR.rgb;
-	ALPHA = COLOR.a * texture(tex, UV).a;
-	EMISSION = COLOR.rgb * glow;
-}
-void light() {
-	DIFFUSE_LIGHT += ATTENUATION * LIGHT_COLOR * 0.9;
-}
-"
 ## Pył kopalni w finale (`_sync_mine_dust`): widać go tylko w świetle. Bez własnej poświaty (ciemny chodnik zostaje czarny), albedo przygaszone,
 ## a światło każdej lampy przechodzi przez miękkie kolano (`knee`): przy lampie pył jaśnieje do barwy światła, ale nie przepala się do bieli,
 ## nawet gdy kilkanaście warstw nakłada się w jednym miejscu. Rozpraszanie w przód (`fwd`): pod światło (lampa za pyłem) drobiny świecą mocniej
@@ -9757,7 +9710,7 @@ func _sync_mine_dust() -> void:
 ## do smugi w `blend_add` rozjaśniłaby czerń) — daleki plan gaśnie sam z głębią (`far_fade`). Przycinanie do dachów: każda kolumna mapy ma wysokość
 ## pierwszej litej bryły od góry (`roof`, tekstura 1×kolumny, metry); kropla poniżej jest odrzucana — pod stropem, w budynku i w jaskini nie pada,
 ## na otwartym terenie krople kończą się na gruncie. Za bryłą poziomu (las w głębi, `z_back`) dachów nie ma: tam krople lecą do `floor_y`.
-## //BILLBOARD → wariant dla plusku (środek cząsteczki).
+## //BILLBOARD → wariant dla plusku (środek cząsteczki, wzdłuż lotu).
 const RAIN_SHADER := "shader_type spatial;
 render_mode blend_add, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled, specular_disabled;
 uniform sampler2D roof : filter_nearest, repeat_disable;
@@ -9787,7 +9740,7 @@ void fragment() {
 	if (wp.y < lim) {
 		discard;
 	}
-	float across = 1.0 - abs(UV.x * 2.0 - 1.0);
+	float across = max(1.0 - abs(UV.x * 2.0 - 1.0), 0.0);      // przy MSAA UV brzegu wychodzi poza 0–1: ujemna jasność rysowała czarne piksele
 	float along = smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.55, UV.y);
 	float k = gain * COLOR.a * mix(1.0, across, soft) * along * exp(-far_fade * max(-wp.z, 0.0));
 	ALBEDO = vec3(0.62, 0.68, 0.78) * k;
@@ -9798,12 +9751,16 @@ void light() {
 }
 "
 const RAIN_BILLBOARD := "wp = MODEL_MATRIX[3].xyz;
-	mat4 bw = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]), normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = VIEW_MATRIX * bw * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));"
+	vec3 fly = normalize(vec3(INSTANCE_CUSTOM.x, INSTANCE_CUSTOM.y + 0.0001, 0.0));      // smużka leży wzdłuż lotu odprysku (`SPLASH_PROCESS`)
+	vec3 side = normalize(cross(fly, normalize(INV_VIEW_MATRIX[2].xyz)));
+	float s = length(MODEL_MATRIX[0].xyz);
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(side * s, 0.0), vec4(fly * s, 0.0), vec4(cross(side, fly) * s, 0.0), MODEL_MATRIX[3]);"
 
 ## Plusk kropel (W5) na każdej poziomej powierzchni pod niebem w kadrze: cząsteczka rodzi się w losowej kolumnie pasa kamery na wierzchu pierwszej
 ## litej bryły od góry (ta sama tekstura `roof` co przycinanie deszczu) — pluska na gruncie, deskach, dachach i parapetach, a pod stropem nie.
 ## Kolumny poza kadrem w pionie (`extent.y`) i bez bryły nie dostają plusku (cząsteczka nieaktywna).
+## Jedno uderzenie kropli to trzy odpryski z tego samego miejsca, rozchodzące się w koronę: cienkie smużki wzdłuż lotu, które gasną w locie.
+## Do 1.7.940 każdy odprysk był osobnym kwadratem 4 cm bez gaśnięcia i w świetle czytał się jak konfetti.
 const SPLASH_PROCESS := "shader_type particles;
 uniform sampler2D roof : filter_nearest, repeat_disable;
 uniform float cols = 1.0;
@@ -9819,7 +9776,8 @@ float rnd(uint n) {
 }
 void start() {
 	if (RESTART_POSITION) {
-		uint s = NUMBER * 747796405u + RANDOM_SEED;
+		uint s = (NUMBER / 3u) * 747796405u + RANDOM_SEED;
+		uint q = NUMBER * 277803737u + RANDOM_SEED;
 		float x = center.x + (rnd(s) * 2.0 - 1.0) * extent.x;
 		float z = center.z + (rnd(s + 17u) * 2.0 - 1.0) * extent.z;
 		float c = x / tile;
@@ -9829,15 +9787,20 @@ void start() {
 		}
 		ACTIVE = abs(y - center.y) < extent.y;
 		TRANSFORM = mat4(1.0);
+		TRANSFORM[0].x = 0.6 + 0.6 * rnd(q + 11u);
 		TRANSFORM[3].xyz = vec3(x, y + 0.02, z);
-		float a = (rnd(s + 31u) * 2.0 - 1.0);
-		float v = up_v * (0.5 + rnd(s + 53u));
-		VELOCITY = vec3(sin(a) * v * 0.6 + side_v, cos(a) * v, 0.0);
-		COLOR = vec4(1.0, 1.0, 1.0, 0.6 + 0.4 * rnd(s + 71u));
+		float a = (float(NUMBER % 3u) - 1.0) * 0.8 + (rnd(q + 31u) - 0.5) * 0.6;
+		float v = up_v * (0.5 + rnd(q + 53u));
+		VELOCITY = vec3(sin(a) * v * 0.7 + side_v, cos(a) * v, 0.0);
+		CUSTOM = vec4(VELOCITY.xy, 0.0, 0.6 + 0.4 * rnd(q + 71u));
+		COLOR = vec4(1.0, 1.0, 1.0, CUSTOM.w);
 	}
 }
 void process() {
 	VELOCITY.y -= 9.0 * DELTA;
+	CUSTOM.xy = VELOCITY.xy;
+	CUSTOM.z += DELTA / LIFETIME;
+	COLOR.a = CUSTOM.w * (1.0 - smoothstep(0.35, 1.0, CUSTOM.z));
 }
 "
 
@@ -9907,6 +9870,8 @@ const RAIN_PLANES := [
 ]
 const RAIN_3D := {"rain": [12.0, 0.5, 10.5], "storm": [26.0, 1.0, 13.0]}      # kąt od pionu [°], udział kropel planów, prędkość [m/s]
 const SPLASH_MAX := 900                     ## plusk: cząsteczek przy pełnej burzy (na każdej poziomej powierzchni pod niebem w kadrze)
+const SPLASH_SIZE := Vector2(0.018, 0.06)   ## m: smużka odprysku (szerokość, długość wzdłuż lotu)
+const SPLASH_GAIN := 1.4                    ## jasność odprysku względem kropel środkowego planu
 const LEAF_MAX := 160                       ## liście w powietrzu przy silnym wietrze (W3)
 const WET_RISE_S := 90.0                    ## mokry świat (W6): narastanie od początku deszczu [s]
 const CHAR_WET_RISE_S := 25.0               ## strój pod niebem moknie w tyle [s] …
@@ -10193,7 +10158,7 @@ func _make_rain() -> void:
 	ppm.shader = psh
 	_rain_splash.process_material = ppm
 	var sq := QuadMesh.new()
-	sq.size = Vector2(0.04, 0.04)
+	sq.size = SPLASH_SIZE
 	var ssh := Shader.new()
 	ssh.code = RAIN_SHADER.replace("//BILLBOARD", RAIN_BILLBOARD)
 	var smt := ShaderMaterial.new()
@@ -10314,7 +10279,7 @@ func _sync_rain(wx: Node, id: String, k: float, wi: float, gust: float, wdir: fl
 		spm.set_shader_parameter("extent", ext)
 		spm.set_shader_parameter("side_v", -sin(a) * wdir * 0.6)
 		var sm := (_rain_splash.draw_pass_1 as QuadMesh).material as ShaderMaterial
-		sm.set_shader_parameter("gain", gain * 1.4)
+		sm.set_shader_parameter("gain", gain * SPLASH_GAIN)
 		sm.set_shader_parameter("flash", flash)
 
 ## Liście i igliwie w powietrzu (W3): ilość z siły wiatru ponad bryzę i podmuchu, lot z wiatrem (kierunek misji), pas za płaszczyzną gry i tuż przed nią.
@@ -10355,6 +10320,8 @@ func _sync_wet(id: String, k: float, clock: float, delta: float) -> void:
 		w = clampf(0.3 + clock / WET_RISE_S, 0.0, 1.0) * lerpf(0.55, 1.0, WeatherClock.intensity(id, Weather.seed, maxf(clock - 20.0, 0.0))) * k
 	if absf(w - _wet) > 0.005 or (w == 0.0 and _wet != 0.0):
 		_wet = w
+		if (w > 0.0) != Level3D.wet_on:
+			Level3D.set_wet_props(get_tree(), w > 0.0)
 		RenderingServer.global_shader_parameter_set("weather_wet", w)
 	var raining := RAIN_3D.has(id) and k > 0.3
 	for p in get_tree().get_nodes_in_group("players"):
@@ -10400,7 +10367,7 @@ void fragment() {
 		ALBEDO = mix(vec3(0.16, 0.30, 0.04), vec3(0.08, 0.16, 0.02), thick);
 		ROUGHNESS = 0.12;
 		SPECULAR = 0.6;
-		EMISSION = vec3(0.45, 1.0, 0.18) * acid * (0.35 + 0.5 * thick + 1.6 * bub);
+		EMISSION = vec3(0.30, 1.0, 0.07) * acid * (0.11 + 0.21 * thick + 1.1 * bub);     // ekspozycja mroku mocno to podbija: jaśniejsza kałuża była białą plamą
 		ALPHA = a * mix(0.75, 0.92, thick) * fade;
 	}
 }
@@ -12177,6 +12144,9 @@ func _sync_props(delta: float) -> void:
 				px.scale = Vector3(PX, PX, PX)
 			else:
 				px = _make_barrel() if kind == "barrel" else _make_crate()
+			for part in [px] + px.find_children("*", "MeshInstance3D", true, false):      # luźna skrzynia i beczka mokną pod niebem jak reszta rekwizytów
+				if part is MeshInstance3D:
+					Level3D.wet_prop(part as MeshInstance3D, (part as MeshInstance3D).mesh)
 			_world.add_child(px)
 			(n as CanvasItem).modulate = Color(1, 1, 1, 0)
 			_props[n.get_instance_id()] = [n, px, true, Vector3.ZERO, [], px.scale]
@@ -12318,7 +12288,7 @@ func _set_wreck(pr: Array, on: bool) -> void:
 	if px is MeshInstance3D:
 		meshes.append(px)
 	for mi in meshes:
-		(mi as GeometryInstance3D).material_overlay = _wreck_mat() if on else null
+		(mi as GeometryInstance3D).material_overlay = _wreck_mat() if on else (Level3D.wet_prop_pass() if Level3D.wet_on and (mi as Node).is_in_group("wet_prop") else null)
 	var h := hash(String((pr[0] as Node).name))
 	px.scale = (pr[5] as Vector3) * (Vector3(1.12, 0.68, 1.12) if on else Vector3.ONE)        # rozerwana i przysiadła
 	px.set_meta("tilt", (float(h % 21) - 10.0) * 0.012 if on else 0.0)
@@ -12451,6 +12421,10 @@ func _make_barrel() -> Node3D:
 	return root
 
 # ---------------------------------------------------------------- światła
+
+## Krótki błysk nie doczeka przeglądu co 0,5 s: kto go zapala, prosi o przegląd w następnej klatce (nest.gd; bez tego błysk kwasu spóźniał się do 0,5 s).
+func lights_changed() -> void:
+	_scan_t = 0.0
 
 func _scan_lights() -> void:
 	var found: Array = []
@@ -12626,6 +12600,10 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	(blob as MeshInstance3D).visible = cur > 0.01 or k > 0.0
 	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
 
+## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
+static func omni_fog_energy(aura: bool, pickup: bool) -> float:
+	return AURA_FOG_ENERGY if aura else (PICKUP_FOG_ENERGY if pickup else OMNI_FOG_ENERGY)
+
 func _sync_lights() -> void:
 	var hub := _level != null and String(_level.get("objective")) == "hub"
 	for id in _lights.keys():
@@ -12644,13 +12622,15 @@ func _sync_lights() -> void:
 		# w gęstszej mgle (pogoda MGŁA) to samo światło rozświetlało jej bryłę kilka razy mocniej: snop latarki zalewał pół kadru bielą
 		var fog_k := pow(maxf(_fog_dens, 1.0), -FOG_LIGHT_EXP)
 		var beam_fog := BEAM_FOG_ENERGY if _old_torch else lerpf(TORCH_FOG_ENERGY, TORCH_FOG_DENSE, 1.0 if hub else _fog_wx)
-		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else (0.12 if pair[3] else 0.7)) * fog_k
+		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else omni_fog_energy(bool(pair[3]), pair.size() > 4 and bool(pair[4]))) * fog_k
 		var rng_px := li.range_px
 		var gp := li.global_position
 		var pick := pair.size() > 4 and bool(pair[4])
 		var lz := PICKUP_GLOW_Z if pick else 1.0
 		if li.get_parent() != null and (li.get_parent() as Node).is_in_group("handcar"):
 			gp.y += Level3D.TRENCH_D / PX                      # latarnia drezyny zjeżdża z nią do koryta toru (jak model)
+		elif li.has_meta("nest"):
+			lz += NEST_LIGHT_Z + _nest_lift(int(li.get_meta("nest")))      # światło gniazda przed skorupą, a w hali razem z modelem przed Żyłą
 		var lrange := clampf(rng_px * PX, PICKUP_GLOW_RANGE.x, PICKUP_GLOW_RANGE.y) if pick else clampf(rng_px * PX, 3.0, 24.0)
 		l3.light_color = li.color
 		if l3a != null and is_instance_valid(l3a) and not (l3 is SpotLight3D):

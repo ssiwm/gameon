@@ -76,10 +76,10 @@ static func solid_of(e: Vector3i) -> Vector2i:
 		Side.RIGHT: return Vector2i(e.x + 1, e.y)
 	return Vector2i(e.x, e.y + 1)
 
-## Materiał kafla, który może dostać pas: "R" skała przekroju, "C" beton, "T" beton peronu nad torem, "" — zostaje płaski (grunt, ciecz,
-## budynek 3D, nawis).
+## Materiał kafla, który może dostać pas: "R" skała przekroju i płyty nawisu, "C" beton, "T" beton peronu nad torem, "" — zostaje płaski
+## (grunt, ciecz, budynek 3D).
 static func _mat(rows: Array, k: Vector2i) -> String:
-	if Level3D.bld_cells.has(k) or Level3D.in_rock_rect(k.x, k.y):
+	if Level3D.bld_cells.has(k):
 		return ""
 	var ch := Level3D._ch(rows, k.x, k.y)
 	var m := ""
@@ -147,6 +147,19 @@ static func segments(rows: Array, front: Array) -> Array[Dictionary]:
 						lead[e] = true
 		for floor_only: bool in [false, true]:
 			_chains(rows, crates, mats, floor_only, float(int(a["ph"])) * MOD, out, all, lead)
+	for q: Array in Level3D.rock_rects:                          # płyta nawisu (`cave3d.gd`): spód, wnęka i oba końce; po wierzchu się chodzi — zostaje płaski
+		var mats := {}
+		var above := {}                                            # końce płyty kończą się RIM pod jej wierzchem, jak bok szybu przy podłodze (`_lip`)
+		for c in range(int(q[0]), int(q[2]) + 1):
+			above[Vector2i(c, int(q[1]) - 1)] = true
+			for r in range(int(q[1]), int(q[3]) + 1):
+				var k := Vector2i(c, r)
+				if _open(rows, crates, c, r) or _mat(rows, k) != "R":
+					continue
+				for e: Vector3i in [Vector3i(c, r + 1, Side.ROOF), Vector3i(c + 1, r, Side.LEFT), Vector3i(c - 1, r, Side.RIGHT)]:
+					if _open(rows, crates, e.x, e.y):
+						mats[e] = "R"
+		_chains(rows, crates, mats, false, 1.5 * MOD, out, above)
 	for g: Dictionary in out:
 		g["decks"] = _decks(rows, g)
 	plan["segments"] = out
@@ -195,15 +208,15 @@ static func plates(rows: Array, front: Array) -> Dictionary:
 	for g: Dictionary in segments(rows, front):
 		for e: Vector3i in g["edges"]:
 			var k := Vector2i(e.x, e.y)
-			if (e.z != Side.LEFT and e.z != Side.RIGHT) or skin.has(k) or not Level3D.back_wall_at(rows, k.x, k.y):
+			if (e.z != Side.LEFT and e.z != Side.RIGHT) or skin.has(k) or Level3D.cave_cells.has(k) or not Level3D.back_wall_at(rows, k.x, k.y):
 				continue
 			out[k] = (out.get(k, Vector2.ZERO) as Vector2) + (Vector2(PLATE_IN, 0.0) if e.z == Side.LEFT else Vector2(0.0, PLATE_IN))
 	return out
 
-## Ściany po zawale: krawędzie obszarów skóry otwarte w `before`, a zamknięte bryłą w `after` (1.1: bok (231, 29–33); 1.2: bok (66, 36–38)
+## Ściany po zawale: krawędzie obszarów skóry otwarte w `before`, a zamknięte bryłą w `after` (1.1: bok (231, 29–33); 1.2: bok (65, 35–38)
 ## i strop (67–70, 41)). Pasy całej mapy powstają raz z wierszy sprzed zawału (krok `rock`), więc taka ściana była płaskim bokiem kafla,
 ## jaśniejszym od skały wokół. Do tego krawędzie tuż przy zawale, które były bryłą, ale pasa przed zawałem nie dostały: ich narożnik
-## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41), podłoga (66, 38)); po zawale leżą w linii albo w narożniku
+## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41)); po zawale leżą w linii albo w narożniku
 ## wewnętrznym między pasem sprzed zawału a nową ścianą. Puste bez skóry albo przy tych samych wierszach. Ustawia warstwy skały
 ## (`Level3D.set_strata`) dla `after`.
 static func fall_segments(before: Array, after: Array, front: Array) -> Array[Dictionary]:
@@ -248,7 +261,7 @@ static func fall_segments(before: Array, after: Array, front: Array) -> Array[Di
 		for g: Dictionary in out.slice(n0):
 			for e: Vector3i in g["edges"]:
 				built[e] = true
-		for g: Dictionary in out.slice(n0):                          # wpuszczony w pas, którego nie ma (1.2: podłoga (66, 38) na jednym kaflu): dosunięty
+		for g: Dictionary in out.slice(n0):                          # wpuszczony w pas, którego nie ma (do 1.7.948 w 1.2: podłoga (66, 38) na jednym kaflu): dosunięty
 			var es: Array = g["edges"]
 			for end: Array in [["e0", es[0], -1], ["e1", es[-1], 1]]:
 				if int(g[end[0]]) == End.THROUGH and not built.has(_link(after, crates, end[1], end[2])[0]):

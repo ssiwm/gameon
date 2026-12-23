@@ -29,12 +29,11 @@ Większość modeli w tym katalogu powstaje z Tripo albo z brył proceduralnych 
 | drill_chest | metal_tool_chest + old_drill_press | skrzynia narzędziowa z wiertarką stołową przy tokarce (kryjówka) |
 | stool_metal | metal_stool_02 | taboret przy prasie elaboracyjnej, stole pirotechnicznym, w pracowni i przy stole konserwacji (kryjówka) |
 | pyro_ext | korean_fire_extinguisher_01 | gaśnica przy stole pirotechnicznym (kryjówka) |
-| step_rock_a, step_rock_b, step_rock_c | namaqualand_boulder_03, namaqualand_boulder_05, boulder_01 | głazy ostańców i pomostów z natury (`step3d.gd`, 1.1–1.3) |
-| step_scree | namaqualand_boulder_02 | osypisko u stóp ostańca (`step3d.gd`) |
+| step_rock_a, step_rock_b, step_rock_c | namaqualand_boulder_03, namaqualand_boulder_05, boulder_01 | głazy przy pomostach z natury (`step3d.gd`, 1.1–1.3) i na dnie jaskini 1.1 |
 
 ## Bloki `M` (`tools/mblock_bake.py`)
 
-Modele `mblock_a0`, `mblock_a1`, `mblock_ah` (betonowe bloki z czopami) i `mblock_c` (obudowa transformatora) są budowane
+Modele `mblock_a0`, `mblock_a1`, `mblock_h0`, `mblock_h1` (betonowe bloki fundamentowe) i `mblock_c` (obudowa transformatora) są budowane
 proceduralnie; ich tekstury wypalane są z tekstur Poly Haven (CC0) zapisanych w `art_src/world/polyhaven/tex/`:
 `concrete_wall_006` (beton), `green_metal_rust` (farba obudowy), `rusty_metal_02` (rdza, pręt uchwytu) — kolor, chropowatość, wysokość.
 

@@ -179,6 +179,7 @@ var sound_grid: SoundGrid
 ## Zawał (misja 1.1, finał): obszary [c0, r0, c1, r1] (kafle, włącznie), które po zdarzeniu zamieniają się w skałę.
 ## Dane z mapy (const COLLAPSE); drugie wyjście po zawale to znacznik „e" (exits_alt).
 var collapse_rects: Array = []
+var falls := {}                              ## ślady zawału w widoku 3D (`FALLS` mapy, `falls3d.gd`)
 ## FINALE_SPAWNS z danych mapy: [rodzaj, kolumna, wiersz podłogi] — śpiący wrogowie, których finał 1.1 wypuszcza na drogę powrotną („obudzony las”).
 var finale_spawns: Array = []
 ## Pościg przez stempel po finale (DIG_FUN_PLAN.md G4, mapa: CHASE): {col — kolumna stempla, dir — strona, w którą idzie drużyna (−1 zachód),
@@ -328,6 +329,7 @@ func _load(id: String) -> void:
 	_map = (m.MAP as Array).duplicate()          # kopia: zawał (collapse) zmienia wiersze w trakcie misji
 	_carve_dig_zones(m)
 	collapse_rects = ((m as GDScript).get_script_constant_map().get("COLLAPSE", []) as Array).duplicate()
+	falls = ((m as GDScript).get_script_constant_map().get("FALLS", {}) as Dictionary).duplicate(true)
 	finale_spawns = ((m as GDScript).get_script_constant_map().get("FINALE_SPAWNS", []) as Array).duplicate()
 	chase = ((m as GDScript).get_script_constant_map().get("CHASE", {}) as Dictionary).duplicate(true)
 	chase_spawned = []
@@ -535,7 +537,9 @@ func _collapse_rpc(id: String, rects: Array) -> void:
 			_blocks.append(r)
 	_apply_blocks(rects)
 	for wd in _wall_defs:                                    # wstrząs zawału z danych mapy (finał 1.1) rozsypuje gruz wszystkich stref „^” (D3):
-		if String(wd["material"]) == "rubble" and not _opened_walls.has(String(wd["name"])):   # droga powrotna po finale nigdy nie jest zasypana
+		if _opened_walls.has(String(wd["name"])):
+			continue
+		if String(wd["material"]) == "rubble" or _buried(wd):   # droga powrotna po finale nigdy nie jest zasypana; deski w zawale (1.2) miażdży skała
 			_open_wall(String(wd["name"]), true)
 
 # ---------------------------------------------------------------- hala Żyły (VEIN_PLAN.md §6)
@@ -600,8 +604,8 @@ func _vein_gate_rpc(id: String, closed: bool, pull: bool) -> void:
 	(_vein_gate.get_child(0) as CollisionShape2D).set_deferred("disabled", not closed)
 	var r := vein_gate_rect()
 	Audio.play_variant_at("impact_flesh", 3, r.get_center(), Audio.BUS_WORLD, 0.0, 0.55)
-	Vfx.burst_fx(Vector2(r.get_center().x, r.end.y - 2.0), {"color": Color(0.3, 0.1, 0.08), "amount": 18, "life": 0.6, "dir": Vector2.UP,
-		"spread": 60.0, "vmin": 30.0, "vmax": 90.0, "gravity": Vector2(0, 260)})
+	Vfx.burst_fx(Vector2(r.get_center().x, r.end.y - 2.0), {"color": Vfx.BLOOD_COLOR, "shaded": true, "amount": 36, "life": 0.6, "dir": Vector2.UP,
+		"spread": 60.0, "vmin": 30.0, "vmax": 90.0, "gravity": Vector2(0, 260), "smin": 0.4, "smax": 1.2})
 	if not closed or not pull:
 		return
 	var i := 0
@@ -2110,7 +2114,7 @@ func _reset_breakables_rpc(id: String, opened: PackedStringArray, dmg: Dictionar
 		door_planks[String(dn)] = true
 	for wd in _wall_defs:
 		var n := String(wd["name"])
-		var want_open := opened.has(n)
+		var want_open := opened.has(n) or _buried(wd)            # zasypane zawałem z danych mapy nie wraca, dopóki stoi skała
 		if _opened_walls.has(n) and not want_open:
 			_close_wall(wd)
 		elif not _opened_walls.has(n) and want_open:
@@ -2210,10 +2214,20 @@ func board_total(wall_name: String) -> int:
 
 ## Przegroda, którą zabija się deskami: deski `%`, pusty otwór `:` i drzwi budynku — wyważone albo już zabite (W4).
 func _nailable(wd: Dictionary) -> bool:
+	if _buried(wd):
+		return false
 	if String(wd["material"]) == "planks":
 		return true
 	var n := String(wd["name"])
 	return bool(wd.get("door", false)) and (_opened_walls.has(n) or door_planks.has(n))
+
+## Czy przegrodę `wd` zasypał zawał z danych mapy (jej kafle leżą w obszarze, który stał się skałą).
+func _buried(wd: Dictionary) -> bool:
+	for rc: Array in _blocks:
+		for cell: Vector2i in wd["cells"]:
+			if cell.x >= int(rc[0]) and cell.x <= int(rc[2]) and cell.y >= int(rc[1]) and cell.y <= int(rc[3]):
+				return true
+	return false
 
 ## Materiał przegrody, która stoi (albo stanie) w miejscu `wd`: drzwi zabite deskami — deski (W4), reszta — z danych mapy.
 func wall_mat(wd: Dictionary) -> String:

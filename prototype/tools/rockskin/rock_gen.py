@@ -1,6 +1,7 @@
 """Skała podziemi, krok 1: geometria pasa powtarzalnego w poziomie (PERIOD = 32,04 m). Krok 2: `rock_bake.py`.
 Rodzaje (`--kind`): ściana tła (12,2 m wysokości) oraz pasy obrzeża wnętrza: strop i boki (`roof`), podłoga (`floor`) i to samo z betonu
-(`croof`, `cfloor`).
+(`croof`, `cfloor`). `crag` to skała na powierzchni (ostaniec, zbocza wychodni 1.1): bez okresu, z bloków z `crag_layout.py`, na których
+staje ten sam rysunek przełomów, tylko płytszy i rzadszy.
 
 Powierzchnia powstaje jak przy strzelaniu i obrywce: koperta wyrobiska + kolejne skale odprysków (1,9 m → 19 cm). Każdy odprysk to wycięty
 wypukły wielościan: płaszczyzna przełomu (część wzdłuż jednego z trzech systemów spękań, reszta świeży przełom pod losowym kątem), 4–6 ścianek
@@ -42,17 +43,27 @@ ap.add_argument("--tris", type=int, default=0)
 ap.add_argument("--relief", type=float, default=0.0)
 ap.add_argument("--fiss", type=float, default=5.0)     # szczelin na 180 m² ściany
 ap.add_argument("--cracks", type=float, default=90.0)  # rys (tylko tekstura) na 180 m²
+ap.add_argument("--voxel", type=float, default=0.0)    # `crag`: szkic z większym wokselem (0.05), bez mikroodprysków
+ap.add_argument("--layout", default="")                # `crag`: nazwa układu z `crag_layout.LAYOUTS`
 A = ap.parse_args()
-RING = A.kind != "wall"                            # pas obrzeża
+CRAG = A.kind == "crag"
+RING = A.kind not in ("wall", "crag")              # pas obrzeża
 ROOF = A.kind in ("roof", "croof")
 CONC = A.kind in ("croof", "cfloor")
 SG = -1.0 if ROOF else 1.0                         # zwrot osi y na zewnątrz skały (strop: w dół)
-V = 0.03 if not RING else (0.02 if ROOF else 0.015)   # woksel (m); podłoga jest płytka, więc gęściej
+V = (A.voxel or 0.03) if not RING else (0.02 if ROOF else 0.015)   # woksel (m); podłoga jest płytka, więc gęściej
 NPER = int(round(R.PERIOD / V))                    # wokseli na okres
 MG = int(round(2.22 / V))                          # margines po obu stronach okresu (wokseli)
 XM = MG * V
 Y0, Y1 = (-0.36, 12.24) if not RING else ((-0.10, 0.94) if ROOF else (-0.345, 0.09))
 Z0, Z1 = (-1.20, 1.71) if not RING else (-2.90, 1.26)
+AX = 0.0                                           # `crag`: x kotwicy układu w siatce (m)
+if CRAG:
+    import crag_layout
+    LAY, CRAG_SEED = crag_layout.LAYOUTS[A.layout]
+    (bx0, bx1), (Y0, Y1), (Z0, Z1) = LAY.box
+    AX = math.ceil(-bx0 / V) * V
+    NPER, MG = int(math.ceil((bx1 - bx0) / V)), 1  # bez okresu i bez marginesów
 ZFRONT = 0.92                                      # urobek nie dalej ku kamerze (m, układ modelu): na podłodze gry to z = −1,8
 OCT = (1.9, 1.05, 0.6, 0.34, 0.19)                 # skale odprysków (m)
 DENS = (1.0, 1.15, 1.05, 0.75, 0.5)                # odprysków na s² powierzchni
@@ -62,10 +73,19 @@ TILT = (18, 26, 36, 45, 50)                        # największe odchylenie świ
 DEP = ((0.04, 0.17), (0.04, 0.15), (0.035, 0.13), (0.03, 0.11), (0.03, 0.10))
 DMAX = (0.42, 0.60, 0.72, 0.80, 0.85)              # limit głębokości pod kopertą po każdej skali (m, × relief)
 MICRO = (0.09, 0.05)                               # mikroodpryski: tylko tekstura
-OPEN = 0.04                                        # promień otwarcia morfologicznego: usuwa płatki cieńsze niż 8 cm (m)
+OPEN = 0.04 if not CRAG else max(0.055, 1.5 * V)   # promień otwarcia morfologicznego: usuwa płatki cieńsze niż 8 cm (m)
 FABRIC = 0.75                                      # jaka część odprysków ciągnie się wzdłuż łupliwości
 FLAT = 0.8                                         # gęstość dodatkowych odprysków na zbyt płaskich miejscach
 
+if CRAG:                                           # zwietrzała skała: rzadsze i płytsze odpryski, więcej wzdłuż ciosu
+    OCT = (1.5, 0.85, 0.48, 0.27, 0.16)
+    DENS = (0.40, 0.55, 0.42, 0.28, 0.20)
+    PJ = (0.8, 0.72, 0.62, 0.5, 0.4)
+    PADD = (0.0, 0.0, 0.0, 0.0, 0.0)
+    DMAX = (0.22, 0.32, 0.40, 0.45, 0.48)
+    FLAT = 0.05
+    EDGY = (0.5, 0.14, 0.06, 0.04, 0.03)           # waga płaskiego lica przy losowaniu miejsc: lica bloków zostają duże, kruszą się krawędzie
+    INSET = (0.10, 0.24)                           # m: tyle bloku mogą zabrać dwie największe skale (`Crag.cores`)
 # pasy obrzeża: mniejsze skale i płaskie łuszczyny (głębokość od 4% szerokości), na największych prawie bez przechyłu — strop pęka warstwami
 AMIN = 0.12                                        # najmniejszy zapas głębokości, przy którym odprysk ma sens (część s)
 if RING:
@@ -82,11 +102,11 @@ DK = (0.5, 0.72, 0.86, 0.95, 1.0)                  # część największej głę
 DEEPEST = 0.80 if ROOF else 0.26                   # najgłębszy wyłom w przekroju (m): gra wycina z kafli `Rockring3D.CUT` = 0,82 i 0,27 m
 
 t0 = time.time()
-S = A.seed or {"wall": 101, "roof": 211, "floor": 307, "croof": 401, "cfloor": 503}[A.kind]
-RELIEF = A.relief or (1.0 if RING else 0.65)
-TRIS = A.tris or {"wall": 190000, "roof": 40000, "floor": 36000, "croof": 24000, "cfloor": 20000}[A.kind]
+S = A.seed or (CRAG_SEED if CRAG else {"wall": 101, "roof": 211, "floor": 307, "croof": 401, "cfloor": 503}[A.kind])
+RELIEF = A.relief or (1.0 if RING or CRAG else 0.65)
+TRIS = A.tris or (LAY.TRIS if CRAG else {"wall": 190000, "roof": 40000, "floor": 36000, "croof": 24000, "cfloor": 20000}[A.kind])
 DMAX = tuple(v * RELIEF for v in DMAX)
-AREA = R.PERIOD * (Y1 if not RING else 4.6)        # pole w rzucie (m²)
+AREA = (NPER * V if CRAG else R.PERIOD) * (Y1 if not RING else 4.6)   # pole w rzucie (m²)
 rng = np.random.default_rng(S)
 CFG = {"seed": S, "relief": RELIEF, "kind": A.kind}
 xs = ((np.arange(NPER + 2 * MG + 1) - MG) * V).astype(np.float32)
@@ -100,7 +120,7 @@ def log(msg):
     print(f"[{time.time() - t0:6.1f} s] {msg}", flush=True)
 
 
-assert abs(NPER * V - R.PERIOD) < 1e-9
+assert CRAG or abs(NPER * V - R.PERIOD) < 1e-9
 log(f"siatka {nx}x{ny}x{nz} = {nx * ny * nz / 1e6:.1f} M wokseli, woksel {V * 100:.1f} cm, okres {R.PERIOD} m")
 
 # ---------- koperta (w przestrzeni pofalowanej) ----------
@@ -158,6 +178,8 @@ def surface_points(n, h, w=None, fi=None):
 
 # ---------- spękania ----------
 J0 = R.nrm(np.array([[0.10, -0.22, 0.97], [0.93, 0.12, 0.35], [-0.22, 0.93, 0.29]], np.float32))
+if CRAG:                                           # cios prawie prostopadły: ławice poziome, spękania pionowe
+    J0 = R.nrm(np.array([[0.08, -0.10, 0.99], [0.98, 0.07, 0.18], [-0.10, 0.99, 0.09]], np.float32))
 
 
 def joints_at(q):
@@ -188,13 +210,15 @@ def push(typ, c, planes, lo, hi, grid=True, prm=(0.0, 0.0, 0.0, 0.0)):
     k = ops.add(typ, c, planes, lo, hi, grid, prm)
     ids = [k]
     m = R.WMAX + V
+    if CRAG:
+        return ids
     for sh in ((R.PERIOD,) if lo[0] - m < XM else ()) + ((-R.PERIOD,) if hi[0] + m > R.PERIOD - XM else ()):
         dx = np.array([sh, 0.0, 0.0], np.float64)
         ids.append(ops.add(typ, c + dx, planes, lo + dx, hi + dx, grid, prm, pid=k))
     return ids
 
 
-def bbox(c, planes, margin, inner):
+def bbox(c, planes, margin, inner, most=12.0):
     """Prostopadłościan otaczający wielościan {n·(p−c) <= o}; inner = punkt wewnętrzny względem c."""
     hs = np.array([[n[0], n[1], n[2], -o] for (n, o, _) in planes], np.float64)
     try:
@@ -202,7 +226,7 @@ def bbox(c, planes, margin, inner):
         if not np.all(np.isfinite(v)) or len(v) < 4:
             raise ValueError
         lo, hi = v.min(0), v.max(0)
-        if np.any(hi - lo > 12.0):
+        if np.any(hi - lo > most):
             raise ValueError
     except Exception:                                  # qhull zgłasza własny typ błędu; taka operacja po prostu odpada
         STAT["bbox_fail"] += 1
@@ -372,6 +396,8 @@ def make_fissure(q, N):
 
 
 def skip(q):
+    if CRAG:
+        return q[1] < -0.2 or q[2] < Z0 + 0.4
     if RING:
         return q[2] < Z0 + 0.15 or abs(q[1]) > REACH + 0.05
     return q[1] < -0.2 or q[1] > Y1 - 0.12
@@ -384,6 +410,8 @@ def ss(a, b, x):
 
 def allowed(k, q, gb, bv, extra):
     """Ile jeszcze można odłupać w punkcie q (m): ściana liczy od koperty, pas obrzeża od linii kafla albo od płaszczyzny przekroju."""
+    if CRAG:
+        return LAY.depth(q - (AX, 0.0, 0.0), DMAX[k] + extra) + float(bv)
     if not RING:
         return DMAX[k] + extra + float(bv)
     if gb[2] > 0.9:
@@ -408,11 +436,15 @@ def mark_wet(q, r, val, inside):
 def place(P, Nn, k, s, padd=None, extra=0.0):
     """Stawia odpryski (i bloki) skali k w punktach P; extra = dodatkowy zapas głębokości. Zwraca (odpryski, bloki)."""
     Pw = R.warp(P, CFG)
-    bv, gb = R.base_eval(Pw, CFG, grad=True)
+    if CRAG:                                       # kopertą jest bryła z bloków sprzed odprysków
+        bv = samp(D0, P)
+        gb = R.nrm(np.stack([samp(D0, P + e * 0.12) - samp(D0, P - e * 0.12) for e in np.eye(3, dtype=np.float32)], 1)).astype(np.float32)
+    else:
+        bv, gb = R.base_eval(Pw, CFG, grad=True)
     nch = nkn = 0
     for i in rng.permutation(len(P)):
         q, N = P[i], Nn[i]
-        if skip(q):
+        if skip(q) or (CRAG and LAY.keep(q - (AX, 0.0, 0.0), N, s)):
             continue
         if samp(d, q[None])[0] > 0.25 * s:             # powierzchnia już wycięta przez wcześniejszy odprysk tej skali
             continue
@@ -507,13 +539,108 @@ def break_straight():
     return len(ok) / NPER, made
 
 
+class Crag:
+    """Bloki układu (`crag_layout.py`) jako operacje ADD na siatce; współrzędne układu mają x od kotwicy."""
+    rng = rng
+    made = []
+
+    @staticmethod
+    def noise(x, y, cell, seed):
+        return float(R.vnoise(np.array([[x + AX, y, 0.0]], np.float32), cell, S + seed)[0]) * 2.0
+
+    @staticmethod
+    def solid(x0, x1, y0, y1, z0, z1):
+        """Prostopadłościan bez odchyłek: część półki, której odpryski nie mogą zabrać."""
+        c, h = np.array([(x0 + x1) / 2 + AX, (y0 + y1) / 2, (z0 + z1) / 2]), np.array([x1 - x0, y1 - y0, z1 - z0]) / 2
+        planes = [(sg * e, float(h[a]), R.L_JOINT) for a, e in enumerate(np.eye(3, dtype=np.float32)) for sg in (1.0, -1.0)]
+        return apply_grid(push(R.ADD, c, planes, c - h - 0.2, c + h + 0.2, prm=(1.0, 0.0, 0.0, 0.0)))
+
+    @staticmethod
+    def block(x0, x1, y0, y1, z0, z1, jit=4.0, skew=0.0, bev=(0.05, 0.2), flat=False, dip=0.0, must=True, clip=None):
+        """Blok ciosu: ściany odchylone o kilka stopni, pionowe spękania skręcone, krawędzie i narożniki od frontu ścięte. `flat`: wierzch
+        dokładnie poziomy na y1. `dip`: upad ławicy (st.) — blok obrócony w płaszczyźnie kadru wokół swojego środka. `must`=False: blok, z którego
+        ścięcia nic nie zostawiły, po prostu odpada (odłamy zawału). `clip`: (lewa, prawa) granica, za którą blok jest odłupany."""
+        c, h = np.array([(x0 + x1) / 2 + AX, (y0 + y1) / 2, (z0 + z1) / 2]), np.array([x1 - x0, y1 - y0, z1 - z0]) / 2
+        E = np.eye(3, dtype=np.float32)
+        th = math.radians(rng.normal(0.0, skew) if skew else 0.0)
+        side = np.array([math.cos(th), 0.0, math.sin(th)], np.float32)     # spękania boczne: razem skręcone wokół pionu
+        n = {"r": jitter(side, jit * 0.6), "l": jitter(-side, jit * 0.6), "f": jitter(E[2], jit),
+             "t": E[1] if flat else jitter(E[1], jit * 0.6), "b": jitter(-E[1], jit * 0.8), "k": -E[2]}
+        at = {"r": h[0] * E[0], "l": -h[0] * E[0], "f": h[2] * E[2], "t": h[1] * E[1], "b": -h[1] * E[1], "k": -h[2] * E[2]}
+        if dip:
+            cd, sd = math.cos(math.radians(dip)), math.sin(math.radians(dip))
+            M = np.array([[cd, -sd, 0.0], [sd, cd, 0.0], [0.0, 0.0, 1.0]], np.float32)
+            n = {q: M @ v for q, v in n.items()}
+            at = {q: M @ v for q, v in at.items()}
+        lab = {"t": R.L_BASE, "b": R.L_FRESH}
+        planes = [(v, float(v @ at[q]), lab.get(q, R.L_JOINT)) for q, v in n.items()]
+        for e in ("ft", "fb", "fr", "fl", "rt", "lt", "ftr", "ftl", "fbr", "fbl"):
+            w = rng.uniform(0.6, 1.5, len(e))
+            nb = R.nrm(sum(wi * n[q] for wi, q in zip(w, e))).astype(np.float32)
+            b = rng.uniform(*bev) * (1.0 if rng.random() > 0.16 else rng.uniform(1.6, 2.8)) * (1.5 if len(e) == 3 else 1.0)
+            if flat and "t" in e:
+                b = min(b, 0.05)                      # krawędź, za którą chwyta dłoń
+            planes.append((nb, float(nb @ sum(at[q] for q in e)) - min(b, 0.55 * float(h.min())), R.L_STEP))
+        for lim, sg in zip(clip or (), (-1.0, 1.0)):      # ściana lekko odchylona od pionu, inna w każdym bloku
+            v = R.nrm(np.array([sg, 0.10 * math.sin(7.0 * c[1]), 0.16 * math.sin(5.0 * c[2] + c[1])])).astype(np.float32)
+            planes.append((v, float(v[0]) * (lim + AX - c[0]), R.L_JOINT))
+        bb = bbox(c, planes, 0.25, np.zeros(3), 60.0)
+        if bb is None and not must:
+            return 0
+        if bb is None:
+            sys.exit(f"blok bez obwiedni: x {x0:.2f}…{x1:.2f}, y {y0:.2f}…{y1:.2f}, z {z0:.2f}…{z1:.2f}")
+        prm = (2.0 * float(h[:2].min()), 0.0, 0.0, 0.0)
+        Crag.made.append((c, planes, bb, prm, 0.4 * float(h.min())))
+        return apply_grid(push(R.ADD, c, planes, bb[0], bb[1], prm=prm))
+
+    @staticmethod
+    def cores():
+        """Rdzenie bloków: te same ściany cofnięte o INSET wracają po największych odpryskach, więc masyw nie ma dziur, a ławice zostają czytelne."""
+        for c, planes, bb, prm, most in Crag.made:
+            apply_grid(push(R.ADD, c, [(n, o - min(rng.uniform(*INSET), most), lab) for n, o, lab in planes], bb[0], bb[1], prm=prm))
+        Crag.made = []
+
+    @staticmethod
+    def stone(x, y, z, s):
+        return apply_grid(make_stone(np.array([x + AX, y, z], np.float32), s))
+
+
+def redist():
+    """Pole po dołożeniu bloków z powrotem jako odległość. W powietrzu daleko od bloków miało wartość koperty, a w skale na styku dwóch bloków
+    prawie zero: odpryski brały taki styk za powierzchnię i wycinały bryłę od środka."""
+    np.minimum(d, ndimage.distance_transform_edt(d > 0).astype(np.float32) * V + 0.5 * V, out=d)
+    np.minimum(d, 0.5 * V - ndimage.distance_transform_edt(d <= 0).astype(np.float32) * V, out=d, where=d <= 0)
+
+
+if CRAG:
+    Crag.solid(-50.0, 50.0, -1.0, getattr(LAY, "GROUND", -0.12), -50.0, 50.0)   # grunt: kamienie u stóp mają na czym leżeć
+    LAY.build(Crag)
+    redist()
+    D0 = d.copy()
+    log(f"bloki: {len(ops)} operacji, skała {np.mean(d < 0) * 100:.0f}% siatki")
+
 # ---------- odpryski i bloki: skale od największej ----------
 for k, s in enumerate(OCT):
+    if CRAG and k == 2:                                # półki po dużych odpryskach masywu: tamte wycinałyby je od spodu
+        Crag.cores()
+        LAY.ledge_blocks(Crag)
+        redist()
+        for c, planes, bb, _, _ in Crag.made:         # koperta z półkami, ale bez wcześniejszych odprysków
+            i0, i1 = np.searchsorted(xs, (bb[0][0], bb[1][0]))
+            j0, j1 = np.searchsorted(ys, (bb[0][1], bb[1][1]))
+            k0, k1 = np.searchsorted(zs, (bb[0][2], bb[1][2]))
+            np.minimum(D0[i0:i1, j0:j1, k0:k1], d[i0:i1, j0:j1, k0:k1], out=D0[i0:i1, j0:j1, k0:k1])
+    if CRAG and k == 4:
+        LAY.ledge_solid(Crag)
     ne = edge_pass(k, s) if RING else 0                # pas obrzeża: najpierw warga, potem reszta
     fi = band()
     area = len(fi) * V * V
     wgt = None
-    if k >= 3:
+    if CRAG:
+        lap = (ndimage.laplace(ndimage.gaussian_filter(d, 1.2 * 0.03 / V)) / (V * V)).astype(np.float32)
+        wgt = (np.clip(lap.ravel()[fi] * s * 0.5, 0, 2.0) + EDGY[k]).astype(np.float64)
+        del lap
+    elif k >= 3:
         lap = (ndimage.laplace(ndimage.gaussian_filter(d, 1.2)) / (V * V)).astype(np.float32)
         wgt = (np.clip(lap.ravel()[fi] * s * 0.5, 0, 2.0) + (0.25 if not CONC else 0.004)).astype(np.float64)   # beton: drobne tylko przy wyłomach
         del lap
@@ -531,8 +658,9 @@ for k, s in enumerate(OCT):
         nch, nkn = place(P, Nn, k, s, padd=0.12 if k == 2 and not RING else 0.0, extra=0.06 * s if RING else 0.15 * RELIEF)
         log(f"   płaskie miejsca (~{fa:.0f} m²): odprysków {nch}, bloków {nkn}")
     if k == 2:                                         # rdzeń: potem jeszcze dwie skale drobnych odprysków łamią jego gładkość
-        log(f"rdzeń: {core(0.0 if RING else 0.75 * RELIEF)} wokseli")
-        nf = int(round(A.fiss * AREA / 180.0))
+        if not CRAG:
+            log(f"rdzeń: {core(0.0 if RING else 0.75 * RELIEF)} wokseli")
+        nf = int(round(A.fiss * AREA / 180.0)) if not (CRAG and getattr(LAY, "UNDER", False)) else 0      # luźny gruz nie ma szczelin przez wszystkie odłamy
         P, Nn = surface_points(nf * 3, 0.1)
         made = 0
         for q, N in zip(P, Nn):
@@ -579,11 +707,12 @@ if nl > 1:
     cntl = np.bincount(lab.ravel())
     cntl[0] = 0
     big = int(cntl.argmax())
-    main = lab == big
+    stay = {big} if not (CRAG and hasattr(LAY, "part")) else {big} | set(np.flatnonzero(cntl * V ** 3 > 0.1).tolist())      # osobne kamienie (`Stones`) mają wisieć
+    main = np.isin(lab, list(stay))
     boxes = ndimage.find_objects(lab)
     mg = int(round(0.25 / V))
     for li in np.flatnonzero(cntl):
-        if li == big:
+        if li in stay:
             continue
         sl = tuple(slice(max(b.start - mg, 0), min(b.stop + mg, n)) for b, n in zip(boxes[li - 1], d.shape))
         mb = main[sl]
@@ -592,7 +721,7 @@ if nl > 1:
             d[sl] = np.where(mb, d[sl], np.maximum(d[sl], far))
         else:
             d[sl] = np.maximum(d[sl], mg * V)
-    log(f"wiszące kawałki: usunięto {nl - 1} ({int(cntl.sum() - cntl[big])} wokseli)")
+    log(f"wiszące kawałki: usunięto {nl - len(stay)} ({int(cntl.sum() - cntl[list(stay)].sum())} wokseli)")
     del main
 del lab
 
@@ -621,7 +750,7 @@ nr = 0
 jy = int(round((0.06 - Y0) / V)) if not RING else 0
 rows = d[:, jy, :] < 0
 zf = zs[np.where(rows.any(1), nz - 1 - np.argmax(rows[:, ::-1], 1), 0)]
-for _ in range(0 if RING else int(round(420 * R.PERIOD / 30.0))):
+for _ in range(0 if RING or CRAG else int(round(420 * R.PERIOD / 30.0))):
     s = 0.035 * (0.5 / 0.035) ** (rng.random() ** 1.8)
     x = rng.uniform(0.0, R.PERIOD)
     zw = float(zf[int(round((x - X0) / V))])
@@ -642,12 +771,12 @@ if MUCK >= 0:                                          # na miale zamiast odprys
     fmuck, fi, cv = fi[on], fi[~on], cv[~on]
 nmic = 0
 MIC0 = len(ops)
-for k, s in enumerate(MICRO):
+for k, s in enumerate(MICRO if not A.voxel else ()):
     w = (np.clip(cv * s / 2.0, 0, 3.0) ** 2 + (0.01 if k == 0 else 0.0)).astype(np.float64) + 1e-9
     P, Nn = surface_points(0.30 * len(fi) * V * V / (s * s) * (1.0 if k == 0 else 0.4), max(V, s / 2), w=w, fi=fi)
     Pw = R.warp(P, CFG)
     for i in range(len(P)):
-        if not skip(P[i]):
+        if not skip(P[i]) and not (CRAG and LAY.keep(P[i] - (AX, 0.0, 0.0), Nn[i], 0.1)):
             nmic += len(make_chip(Pw[i], Nn[i], s, 35.0, 0.3, grid=False, depth=(0.03, 0.11), lat=(0.35, 0.65), floor=(0.01, 0.05))) > 0
 log(f"mikroodpryski: {nmic}")
 if MUCK >= 0:
@@ -678,8 +807,9 @@ P, Nn = surface_points(0 if RING and not ROOF else int(round(14 * AREA / 180.0))
 for q in P:
     r = rng.uniform(0.05, 0.16)
     mark_wet(q, r, 0.8, lambda X, Y, Z: X * X + Y * Y + Z * Z < r * r)
-sync(d)
-sync(WET)
+if not CRAG:
+    sync(d)
+    sync(WET)
 if RING:                                               # równe cięcia: płaszczyzna przekroju, a w betonie także lico płyty
     eps = 0.02 * V                                     # zero dokładnie w węźle siatki dawało zdegenerowane trójkąty
     np.maximum(d, (zs - R.ZF - eps)[None, None, :], out=d)
@@ -696,7 +826,8 @@ verts, faces, _, _ = measure.marching_cubes(dp, 0.0, spacing=(V, V, V))
 del dp
 verts = (verts + np.array([X0 - V, Y0 - V, Z0 - V])).astype(np.float32)
 faces = faces.astype(np.int64)
-keep = (verts[:, 0] > -0.5) & (verts[:, 0] < R.PERIOD + 0.5) & (verts[:, 1] > Y0 + 1e-4) & (verts[:, 1] < Y1 - 1e-4) & (verts[:, 2] > Z0 + 1e-4)
+YG = Y0 if not CRAG else getattr(LAY, "GROUND", -0.12) + 0.02                      # `crag`: bez płyty gruntu pod kamieniami
+keep = (verts[:, 0] > (-0.5 if not CRAG else X0 + 1e-4)) & (verts[:, 0] < (R.PERIOD + 0.5 if not CRAG else float(xs[-1]) - 1e-4)) & (verts[:, 1] > YG + 1e-4) & (verts[:, 1] < Y1 - 1e-4) & (verts[:, 2] > Z0 + 1e-4)
 
 
 def compact(v, f):
@@ -743,13 +874,13 @@ for c in range(3):
 vn = R.nrm(vn).astype(np.float32)
 os.makedirs(A.work, exist_ok=True)
 out = os.path.join(A.work, "strip.npz")
-np.savez(out, kind=np.array(A.kind), d=d, wet=WET, org=np.array([X0, Y0, Z0, V], np.float64), seed=np.int64(S), relief=np.float64(RELIEF), J0=J0,
+np.savez(out, kind=np.array(A.kind), anchor=np.float64(AX), layout=np.array(A.layout), d=d, wet=WET, org=np.array([X0, Y0, Z0, V], np.float64), seed=np.int64(S), relief=np.float64(RELIEF), J0=J0,
          mic=np.array([MIC0, len(ops)]), verts=pv, faces=pf, normals=vn, CRC=np.array(CRC, np.float32), CRN=np.array(CRN, np.float32),
          CRR=np.array(CRR, np.float32), CRW=np.array(CRW, np.float32), **{"op_" + k: v for k, v in PK.items()})
 i0, i1 = MG, MG + NPER
 solid = d[i0:i1] < 0
 front = zs[np.where(solid.any(2), nz - 1 - np.argmax(solid[:, :, ::-1], 2), 0)]
-for a, b in () if RING else ((-0.1, 0.1), (0.1, 0.8), (0.8, 4.0), (4.0, 8.0), (8.0, 12.0)):
+for a, b in () if RING or CRAG else ((-0.1, 0.1), (0.1, 0.8), (0.8, 4.0), (4.0, 8.0), (8.0, 12.0)):
     f = front[:, (ys >= a) & (ys < b)]
     log(f"   przód skały na wysokości {a:.1f}–{b:.1f} m: z od {f.min():.2f} do {f.max():.2f}, średnio {f.mean():.2f}")
 if RING:                                               # głębokość powierzchni pod linią kafla, patrząc od strony otworu

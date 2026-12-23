@@ -1,0 +1,396 @@
+extends SceneTree
+## Broń rozłożona na części w kadrze pracy (STRIP_VIEW_PLAN.md E1): strip_job.gd, strip_view.gd, stations/strip_labels.gd i pliki
+## `art/char3d/strip/` (tools/gun_strip.py). Dla każdej broni z układem i każdego zestawu części:
+## - pliki: bryła na każdy wpis, budżet trójkątów, nazwy przetłumaczone;
+## - złożona broń na początku i na końcu (każda część na swoim miejscu), pełne rozłożenie w fazie czyszczenia;
+## - kadr: części i podpisy na ekranie, podpisy bez nakładania się na siebie i na pasek faz — EN / PL, 16:10 … 21:9, obie rozbiórki, oględziny;
+## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
+## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6]   (jedna broń — do puszczania równolegle)
+const StripView := preload("res://scripts/strip_view.gd")
+const StripJob := preload("res://scripts/strip_job.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
+const Front3D := preload("res://scripts/front3d.gd")
+const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
+const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000, "gniew4": 255000, "sokol6": 265000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
+const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000, "gniew4": 195000, "sokol6": 215000} ## trójkątów na ekranie w jednym zestawie części
+## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
+const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
+const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
+## Zestawy części: fabryczna, każda lufa, wszystko naraz
+const KITS := {"p64": [[], ["p64_match"], ["p64_long"], ["p64_ext", "p64_supp", "p64_match"], ["p64_ext", "p64_supp", "p64_long", "p64_stock"]],
+	"m83": [[], ["m83_short"], ["m83_rpkbar"], ["m83_rpk40", "m83_pbs1", "m83_akms"], ["m83_drum75", "m83_hider", "m83_rpkbar"], ["m83_short", "m83_pbs1", "m83_drum75", "m83_akms"],
+		["m83_rpkbar", "m83_pbs1"]],
+	"spread12": [[], ["sp12_sawn"], ["sp12_choke"], ["sp12_drum30", "sp12_ported"], ["sp12_box8", "sp12_sawn", "sp12_ported"], ["sp12_choke", "sp12_drum30", "sp12_ported"]],
+	"srut8": [[], ["s8_long"], ["s8_tube", "s8_carrier"], ["s8_pump", "s8_tube"], ["s8_slam", "s8_carrier", "s8_long"], ["s8_long", "s8_pump", "s8_tube", "s8_carrier"]],
+	"gniew4": [[], ["g4_short"], ["g4_loader", "g4_heavy"], ["g4_cluster"], ["g4_loader", "g4_cluster", "g4_short"]],
+	"sokol6": [[], ["f6_belt"], ["f6_salvo", "f6_belt"], ["f6_seeker"], ["f6_seeker", "f6_belt", "f6_salvo"]]}
+const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]],
+	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]], "srut8": [["", "s8_long"], ["s8_long", ""]], "gniew4": [["", "g4_short"], ["g4_short", ""]],
+	"sokol6": []}                                  ## bez gniazda lufy — wymianę innych części pokazuje zwykły montaż
+## Wymiana lufy z innymi częściami w broni: urządzenie wylotowe musi stanąć na nowym wylocie
+const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]], "srut8": [[], ["s8_tube", "s8_carrier", "s8_slam"]],
+	"gniew4": [[], ["g4_loader", "g4_heavy"]]}
+const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53}      ## podpisów w pełnej rozbiórce
+## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
+const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
+const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"], "gniew4": ["oil_drip", "dry_fire", "strip_click", "thread_turn", "lever_clamp"]}
+const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"], "gniew4": ["thread_turn", "lever_clamp"]}
+
+var StripLabels: GDScript                     ## wczytany po starcie — używa autoloadu Audio
+var total := 0
+var failed := 0
+
+func check(label: String, ok: bool) -> void:
+	total += 1
+	if not ok:
+		failed += 1
+		print("FAIL rozłożona broń: ", label)
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	StripLabels = load("res://scripts/stations/strip_labels.gd")
+	var keys: Array = []
+	for f in DirAccess.get_files_at("res://art/char3d/strip"):
+		if f.ends_with(".json"):
+			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
+	check("jest układ P-83, M-83, SPREAD-12, PELLET-8, WRATH-4 i FALCON-6", ["p64", "m83", "spread12", "srut8", "gniew4", "sokol6"].all(func(k: String) -> bool: return keys.has(k)))
+	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
+	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--gun="):
+			keys = [a.trim_prefix("--gun=")]
+	for k in keys:
+		_files(k)
+		for ids in KITS.get(k, [[]]):
+			await _kit(k, ids)
+		for s in SWAPS.get(k, []):
+			await _swap(k, String(s[0]), String(s[1]))
+	print("[STRIP] %d sprawdzeń, błędów %d" % [total, failed])
+	print("PASS rozłożona broń" if failed == 0 else "FAIL rozłożona broń")
+	quit(0 if failed == 0 else 1)
+
+func _files(key: String) -> void:
+	var data := StripView.layout(key)
+	var src := GunModel.scene(StripView.DIR % key + ".glb").instantiate() as Node3D
+	var meshes := {}
+	var tris := 0
+	for mi: MeshInstance3D in src.find_children("*", "MeshInstance3D", true, false):
+		meshes[String(mi.name)] = mi
+		for i in mi.mesh.get_surface_count():
+			tris += mi.mesh.surface_get_array_index_len(i) / 3
+	check("%s: trójkąty %d ≤ %d" % [key, tris, TRIS[key]], tris > 0 and tris <= int(TRIS[key]))
+	var pl := TranslationServer.get_translation_object("pl")
+	for n in data["parts"]:
+		check("%s: bryła %s" % [key, n], meshes.has(n))
+	for t in ["rod", "brush", "rag", "oil"]:
+		check("%s: narzędzie %s" % [key, t], meshes.has("tool_" + t))
+	for n in data["parts"]:                                       # części z montażu biorą nazwę z parts.gd
+		var d: Dictionary = data["parts"][n]
+		for f in ["label", "flabel"]:
+			var s := String(d.get(f, ""))
+			if s != "" and (not d.has("opt") or d.has("piece")) and not s[0].is_valid_int():
+				check("%s: „%s” po polsku" % [key, s], pl != null and String(pl.get_message(s)) != "")
+	src.free()
+
+## Widok gotowy do sprawdzeń: broń stoi w początku układu.
+func _make(key: String, ids: Array) -> StripView:
+	var v := StripView.new()
+	root.add_child(v)
+	v.setup(key, ids, Vector3.ZERO)
+	v.bind(Transform3D.IDENTITY)
+	return v
+
+func _open(v: StripView) -> void:
+	for i in 60:
+		v.tick(1.0 / 30.0)
+
+## Odchylenie części `n` od miejsca w złożonej broni [mm].
+func _off(v: StripView, n: String) -> float:
+	return ((v.parts[n]["node"] as Node3D).position - v._to_m(v.parts[n]["mm"])).length() * 1000.0
+
+## Największe odchylenie części od miejsca w złożonej broni [mm].
+func _apart(v: StripView) -> float:
+	var m := 0.0
+	for n in v._have([]):
+		m = maxf(m, _off(v, n))
+	return m
+
+## Złożona po sprawdzeniu mechanizmu: jak `_apart`, ale bęben rewolweru stoi o komorę dalej — jego części zajmują miejsca sąsiadów.
+func _apart_spun(v: StripView) -> float:
+	var spun: Array = (v.data["action"].get("spin", {}) as Dictionary).get("parts", [])
+	var m := 0.0
+	for n in v._have([]):
+		var off := _off(v, n)
+		if spun.has(n) and v.job.spin() >= 1.0:
+			for o in v._have([]):
+				if spun.has(o) and v.parts[o]["mm"].x == v.parts[n]["mm"].x:
+					off = minf(off, ((v.parts[n]["node"] as Node3D).position - v._to_m(v.parts[o]["mm"])).length() * 1000.0 - 1.5)      # środek siatki nie leży dokładnie na osi obrotu
+		m = maxf(m, off)
+	return m
+
+func _kit(key: String, ids: Array) -> void:
+	var what := "%s %s" % [key, str(ids)]
+	var v := _make(key, ids)
+	await process_frame
+	var have := v._have([])
+	check(what + ": jedna lufa", have.filter(func(n: String) -> bool: return v._base(n) == "barrel").size() == 1)
+	var tris := 0
+	for n in have:
+		for mi: MeshInstance3D in v.parts[n]["meshes"]:
+			for i in mi.mesh.get_surface_count():
+				tris += mi.mesh.surface_get_array_index_len(i) / 3
+	check("%s: na ekranie %d trójkątów" % [what, tris], tris <= int(SHOWN[key]))
+	for id in ids:
+		check(what + ": część z montażu " + id, have.any(func(n: String) -> bool: return n == id or String(v.parts[n]["d"].get("opt", "")) == id))
+	for n in have:
+		var d: Dictionary = v.parts[n]["d"]
+		check(what + ": jedna z dwóch — " + n, not (d.get("replaces", []) + d.get("drops", []) + [d.get("base", "")]).any(func(x: String) -> bool: return have.has(x)))
+		if d.has("opt"):                                         # wariant ma skórę ze swojego modelu, nie domyślną z pliku
+			var mi := v.parts[n]["node"] as MeshInstance3D
+			for i in mi.mesh.get_surface_count():
+				if String(mi.mesh.surface_get_material(i).resource_name).begins_with("ext_"):
+					check(what + ": skóra " + n, mi.get_surface_override_material(i) is BaseMaterial3D and (mi.get_surface_override_material(i) as BaseMaterial3D).albedo_texture != null)
+	var labels: Control = StripLabels.new()
+	root.add_child(labels)
+	for time: float in [9.0, 4.5, 1.5]:
+		await _clean(v, labels, what + (" pełna" if time > StripJob.FULL_FROM else " krótka %.1f s" % time), time)
+	await _look(v, labels, what)
+	labels.queue_free()
+	v.queue_free()
+	await process_frame
+
+func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
+	var heard := {}
+	var listen := func(k: String, _a: int, _b: float, _c: float) -> void: heard[k] = int(heard.get(k, 0)) + 1
+	v.foley.connect(listen)
+	v.job.tool_gap = 0.0
+	v.job.part_gap = 0.0
+	v.job._sound_ms.clear()                                  # odstępy dźwięków są w czasie zegara, a próby lecą jedna za drugą
+	v.begin_clean(0.7, 0.05, time)
+	check(what + ": wybór rozbiórki", v.job.full == (time >= StripJob.FULL_FROM))
+	v.job.progress(0.0)
+	_open(v)
+	check(what + ": na początku złożona", _apart(v) < 0.01)
+	var worked := {}
+	var dirty := 0.0
+	var main := String(v.data["action"]["parts"][0])         # zamek pistoletu albo suwadło karabinu
+	var pulled := 0.0
+	var turned := 0.0                                        # próba rewolweru: obrót bębna [rad] i ruch kurka [mm]
+	var swung := 0.0
+	var rest := (v.parts[main]["node"] as Node3D).basis.get_rotation_quaternion()
+	var steps := 400
+	for i in steps + 1:
+		var f := float(i) / float(steps)
+		v.job.progress(f)
+		v.tick(1.0 / 120.0)
+		var w := v.job.work()
+		if not w.is_empty():
+			worked["%s>%s" % [w["tool"], w["part"]]] = true
+			check(what + ": narzędzie nad obecną częścią " + String(w["part"]), v._have([]).has(String(w["part"])))
+			check(what + ": narzędzie widać", (v.tools[w["tool"]] as Node3D).visible)
+		if absf(f - float(v.job.ends[0])) < 0.5 / steps:
+			dirty = v.job.dirt(main)
+			check(what + ": wszystko rozłożone", v.job.open() > 0.999)
+			_frame(v, labels, what)
+		if f >= StripJob.BUILT:
+			pulled = maxf(pulled, _off(v, main))
+			turned = maxf(turned, (v.parts[main]["node"] as Node3D).basis.get_rotation_quaternion().angle_to(rest))
+			swung = maxf(swung, _off(v, "hammer")) if v.parts.has("hammer") else 0.0
+		if f >= StripJob.BUILT and v.job.slide() <= 0.0 and (v.job.spin() in [0.0, 1.0]) and v.job.cock() <= 0.0:
+			check(what + ": złożona po %d%% (%.2f mm)" % [int(f * 100.0), _apart_spun(v)], _apart_spun(v) < 0.01)
+	check(what + ": czynności %d + %d" % [v.job.works.size(), v.job.oils.size()], worked.size() == v.job.works.size() + v.job.oils.size())
+	check(what + ": zamek czystszy (%.2f → %.2f)" % [dirty, v.job.dirt(main)], v.job.dirt(main) < dirty * 0.2)
+	if not v.data["action"].has("spin"):
+		check(what + ": sprawdzenie zamka — skok %.0f mm" % pulled, absf(pulled - float(v.data["action"]["travel"])) < 1.0)
+	else:
+		check(what + ": bęben o jedną komorę (%.0f°)" % rad_to_deg(turned), absf(rad_to_deg(turned) - float(v.data["action"]["spin"]["deg"])) < 1.0)
+		check(what + ": kurek odchodzi (%.1f mm)" % swung, swung > 5.0)
+	for k in SOUNDS_OWN.get(v.key, SOUNDS):
+		check(what + ": dźwięk " + k, heard.has(k))
+	v.end()
+	check(what + ": po końcu czysta", absf(v.job.dirt0 - 0.05) < 0.001)
+	_open(v)
+	check(what + ": widok zamknięty", not v.shown() and not v.framing() and not v.visible)
+	# przerwanie w połowie: szybkie złożenie, brud zostaje
+	v.begin_clean(0.7, 0.05, time, 0.5)
+	v.job.progress(0.5)
+	_open(v)
+	check(what + ": dołączenie w połowie — rozłożona", v.job.open() > 0.999)
+	v.end()
+	v.tick(StripJob.CANCEL * 0.5)
+	_open(v)
+	check(what + ": przerwana — złożona, brud został", _apart(v) < 0.01 and v.job.settled() and v.job.dirt0 > 0.69 and not v.shown())
+	# „Ogranicz efekty”: bez ruchu części i narzędzi
+	v.begin_clean(0.7, 0.05, time)
+	for f: float in [0.01, 0.3, float(v.job.ends[2]) - 0.01]:
+		v.job.progress(f)
+		v.tick(1.0 / 30.0, true)
+		check(what + ": ograniczone efekty — od razu rozłożona, bez narzędzi", v.job.open() == 1.0 and v.k == 1.0
+			and not v.tools.values().any(func(t: Node3D) -> bool: return t.visible))
+	v.job.progress(0.95)
+	v.tick(1.0 / 30.0, true)
+	check(what + ": ograniczone efekty — złożona", _apart(v) < 0.01)
+	v.end()
+	v.tick(1.0 / 30.0, true)
+	check(what + ": ograniczone efekty — zamknięta od razu", not v.shown())
+	v.job.reduced = false
+	v.foley.disconnect(listen)
+	_open(v)
+
+## Części i podpisy w kadrze dla każdej proporcji i języka; podpisy bez nakładania.
+func _frame(v: StripView, labels: Control, what: String) -> void:
+	for size: Vector2 in SCREENS:
+		var fr := v.frame(size.x / size.y)
+		var screen := Rect2(Vector2.ZERO, size)
+		for n in v._have([]):
+			if bool(v.parts[n]["d"].get("away", false)):
+				continue
+			var r := v.screen_rect(n, fr, size)
+			check("%s %dx%d: %s w kadrze %s" % [what, size.x, size.y, n, str(r)], screen.encloses(r))
+			check("%s %dx%d: %s nad paskiem faz" % [what, size.x, size.y, n], not Rect2(BAR.position * size, BAR.size * size).intersects(r))
+		labels.size = size
+		for lang in ["en", "pl"]:
+			TranslationServer.set_locale(lang)
+			labels.present(v, fr, "P-83", {"barrel": [["zużycie 62% — do wymiany", Color.WHITE]], "recoil_spring": [["zużycie 18%", Color.WHITE]]})
+			labels.size = size
+			var list: Array = labels.layout()
+			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum75")) else 7 if v.ids.any(func(i: String) -> bool: return i.contains("drum30") or i.contains("box8") or i == "f6_belt") else 0) if v.job.full else 4))
+			var bare := list.filter(func(l: Dictionary) -> bool: return l["from"] == l["to"]).map(func(l: Dictionary) -> String: return l["text"])
+			check("%s %dx%d %s: nazwy bez kreski %s" % [what, size.x, size.y, lang, str(bare)], bare.size() <= 3)
+			for i in list.size():
+				var a: Rect2 = list[i]["rect"]
+				check("%s %dx%d %s: podpis „%s” na ekranie" % [what, size.x, size.y, lang, list[i]["text"]], screen.encloses(a))
+				check("%s %dx%d %s: podpis „%s” nad paskiem faz" % [what, size.x, size.y, lang, list[i]["text"]], not Rect2(BAR.position * size, BAR.size * size).intersects(a))
+				for j in i:
+					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
+				for l in list:
+					check("%s %dx%d %s: kreska „%s” nie przecina „%s”" % [what, size.x, size.y, lang, list[i]["text"], l["text"]], not StripLabels.crosses(list[i], l["rect"]))
+
+func _look(v: StripView, labels: Control, what: String) -> void:
+	v.begin_look()
+	_open(v)
+	_frame(v, labels, what + " oględziny")
+	var size: Vector2 = SCREENS[0]
+	var fr := v.frame(size.x / size.y)
+	for n in v._have([]):
+		if bool(v.parts[n]["d"].get("away", false)):
+			continue
+		v.select("")
+		_open(v)
+		check(what + ": kursor trafia w " + n, v.pick(v.screen_rect(n, fr, size).get_center(), fr, size) != "")
+		v.select(n)
+		v.rotate_sel(Vector2(9.0, 9.0))
+		_open(v)
+		check(what + ": obrót ograniczony " + n, absf(v.turn.x) <= PI and absf(v.turn.y) <= 1.36)
+		v.turn = Vector2.ZERO
+		v.zoomed = true
+		_open(v)
+		var z := v.frame(size.x / size.y)
+		var c := v.screen_rect(n, z, size)
+		check("%s: przybliżona %s w kadrze" % [what, n], Rect2(Vector2.ZERO, size).encloses(c))
+		check("%s: przybliżona %s jest większa" % [what, n], c.size.length() >= v.screen_rect(n, fr, size).size.length())
+		labels.size = size
+		labels.present(v, z, "P-83", {})
+		labels.size = size
+		var mine: Array = labels.layout().filter(func(l: Dictionary) -> bool: return l["id"] == v.main_of(n))
+		check("%s: podpis przybliżonej %s" % [what, n], mine.size() == 1 and Rect2(Vector2.ZERO, size).encloses(mine[0]["rect"]))
+		check("%s: podpis przybliżonej %s nad paskiem klawiszy" % [what, n], mine.size() == 1 and not Rect2(BAR.position * size, BAR.size * size).intersects(mine[0]["rect"]))
+		v.zoomed = false
+	# strzałkami da się dojść do każdej części
+	var seen := {}
+	v.select("")
+	v.step(Vector2.RIGHT)
+	var queue: Array = [v.sel]
+	while not queue.is_empty():
+		var at: String = queue.pop_back()
+		if seen.has(at):
+			continue
+		seen[at] = true
+		for d in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+			v.select(at)
+			v.step(d)
+			queue.append(v.sel)
+	for n in v._have([]):
+		check(what + ": strzałki dochodzą do " + n, seen.has(n) or bool(v.parts[n]["d"].get("away", false)))
+	v.select("")
+	StripView.names_on = false
+	labels.present(v, fr, "P-83", {})
+	check(what + ": [V] chowa nazwy", labels.layout().is_empty())
+	StripView.names_on = true
+	v.end()
+	var last := INF
+	for i in 60:
+		v.tick(1.0 / 60.0)
+		if v.shown():
+			last = _apart(v)
+	check(what + ": po oględzinach złożona (%.2f mm)" % last, last < 2.0 and not v.shown())
+	await process_frame
+
+## Podpisy przy wymianie (nazwa lufy i do dwóch zmian pod nią): obie lufy podpisane, na ekranie, bez nakładania się na siebie i na lufy.
+func _swap_tags(v: StripView, labels: Control, what: String) -> void:
+	for lang: String in ["en", "pl"]:
+		TranslationServer.set_locale(lang)
+		for size: Vector2 in SCREENS:
+			labels.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			labels.size = size
+			var fr := v.frame(size.x / size.y)
+			labels.present(v, fr, "X", {v.swap_old: [["schodzi", Color.WHITE]], v.swap_new: [["Dobycie −0,08 s", Color.WHITE], ["Promień rozbłysku +40%", Color.WHITE]]})
+			var list: Array = labels.layout()
+			for n in [v.swap_old, v.swap_new]:
+				check("%s %dx%d %s: podpis „%s”" % [what, size.x, size.y, lang, n], list.any(func(l: Dictionary) -> bool: return l["id"] == n))
+			for i in list.size():
+				var a: Rect2 = list[i]["rect"]
+				check("%s %dx%d %s: podpis „%s” na ekranie" % [what, size.x, size.y, lang, list[i]["text"]], Rect2(Vector2.ZERO, size).encloses(a))
+				check("%s %dx%d %s: podpis „%s” nad paskiem faz" % [what, size.x, size.y, lang, list[i]["text"]], not Rect2(BAR.position * size, BAR.size * size).intersects(a))
+				check("%s %dx%d %s: kreska „%s” obok napisów" % [what, size.x, size.y, lang, list[i]["text"]], not list.any(func(l: Dictionary) -> bool: return StripLabels.crosses(list[i], l["rect"])))
+				for j in range(i + 1, list.size()):
+					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
+
+func _swap(key: String, before: String, after: String) -> void:
+	for more in SWAP_MORE[key]:
+		var ids: Array = more + ([after] if after != "" else [])
+		var what := "%s lufa „%s” → „%s” %s" % [key, before, after, str(more)]
+		check(what + ": pokazuje ją ten widok", StripView.can_swap(key, [["barrel", before, after]]))
+		var v := _make(key, ids)
+		await process_frame
+		var heard := {}
+		v.foley.connect(func(k: String, _a: int, _b: float, _c: float) -> void: heard[k] = true)
+		v.begin_swap(before, after)
+		check(what + ": dwie różne lufy", v.swap_old != v.swap_new and v.parts.has(v.swap_old) and v.parts.has(v.swap_new))
+		_open(v)
+		var labels: Control = StripLabels.new()
+		root.add_child(labels)
+		check(what + ": nabój wyjęty", not (v.parts["cartridge"]["node"] as Node3D).visible)
+		var both := false
+		for i in 101:
+			v.swap_progress(float(i) / 100.0)
+			v.tick(1.0 / 60.0)
+			if i != 50:
+				continue
+			both = (v.parts[v.swap_old]["node"] as Node3D).visible and (v.parts[v.swap_new]["node"] as Node3D).visible
+			_swap_tags(v, labels, what)
+			for size: Vector2 in SCREENS:
+				var fr := v.frame(size.x / size.y)
+				var watch: Array = ["slide", "frame", "recoil_spring"] if key == "p64" else ["frame"] + v._olds + v._news
+				for n in [v.swap_old, v.swap_new] + watch + v._have([]).filter(func(m: String) -> bool: return bool(v.parts[m]["muzzle"])):
+					var r := v.screen_rect(n, fr, size)
+					check("%s %dx%d: %s w kadrze" % [what, size.x, size.y, n], Rect2(Vector2.ZERO, size).encloses(r))
+					check("%s %dx%d: %s nad paskiem faz" % [what, size.x, size.y, n], n == "frame" or not Rect2(BAR.position * size, BAR.size * size).intersects(r))
+		labels.queue_free()
+		check(what + ": obie lufy obok siebie", both)
+		check(what + ": stara zniknęła", not (v.parts[v.swap_old]["node"] as Node3D).visible)
+		check(what + ": na końcu złożona (%.2f mm)" % _apart(v), _apart(v) < 0.5)
+		for n in v._have([]):                                    # wylot starej i nowej lufy: kompensator / tłumik styka się z końcem lufy
+			if bool(v.parts[n]["muzzle"]):
+				var b: Dictionary = v.parts[v.swap_new]
+				var gap := float(v.parts[n]["mm"].x) - float(v.parts[n]["size"].x) * 0.5 - (float(b["mm"].x) + float(b["size"].x) * 0.5)
+				check("%s: %s na nowym wylocie (%.1f mm)" % [what, n, gap], gap < 1.0 and gap > -30.0)
+		check(what + ": dźwięki wymiany", SWAP_SOUNDS.get(key, ["pin_punch", "thread_turn"]).all(func(k: String) -> bool: return heard.has(k)))
+		v.end()
+		_open(v)
+		check(what + ": widok zamknięty", not v.shown())
+		v.queue_free()
+		await process_frame
+	check("dwie zmiany naraz pokazuje zwykły montaż", not StripView.can_swap(key, [["barrel", "", after], ["muzzle", "", "x"]]))

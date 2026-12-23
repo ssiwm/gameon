@@ -8,6 +8,8 @@ extends RefCounted
 
 const Enemy := preload("res://scripts/enemy.gd")
 const Leech := preload("res://scripts/leech.gd")
+const Boss := preload("res://scripts/boss.gd")
+const Nest := preload("res://scripts/nest.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -93,14 +95,18 @@ static func bestiary() -> Array:
 		"tip_values": {"seconds": ceili(NoiseMgr.LURE_LOCK)}})
 	out.append({"title": "NEST", "tag": "Mission objective", "accent": Color(1.0, 0.5, 0.2), "beast": "nest", "group": "SPECIAL",
 		"portrait": _portrait_of("nest", {"type": "sprite", "sheet": "nest", "anim": "pulse"}),
-		"stats": [["HP", "60"], ["Noise when destroyed", "+8"]],
-		"text": "The Vein's limbs. As long as one lives, the mother sleeps and cannot be hurt. A nest is not a threat — bots will not shoot it; destroying one is the squad's decision. It is loud.",
-		"tip": "Clear the area first, destroy nests one at a time and let the noise settle between them."})
+		"stats": [["HP", str(int(Nest.MAX_HP))], ["Noise when destroyed", "+%d" % int(Nest.N_DESTROY)]],
+		"text": "The Vein's limbs. As long as one lives, the mother sleeps and cannot be hurt. A nest does not attack and bots will not shoot it; destroying one is the squad's decision. It is loud, and it bursts with acid.",
+		"tip": "Clear the area first, destroy nests one at a time and let the noise settle between them. When a nest swells, jump back: the acid burns within {acid} m. Fire eats a nest fast, but scorches everyone next to it.",
+		"tip_values": {"acid": roundi(Nest.SCORCH_R / PX_PER_M)}})
 	out.append({"title": "THE VEIN", "tag": "Boss — Mother of Nests", "accent": Color(0.85, 0.28, 0.22), "beast": "vein", "group": "BOSSES",
 		"portrait": _portrait_of("vein", {"type": "sprite", "sheet": "vein", "anim": "idle"} if Sprites.has("vein") else {"type": "vein"}),
-		"stats": [["HP", "750 (+250 per extra player)"], ["Maw closed", "5% damage, blasts 35%"], ["Phase 2", "below 66% — enraged"], ["Phase 3", "below 33% — scream"]],
-		"text": "Wakes when the last nest dies. Her maw is shut and armoured — it opens only briefly after each attack. Lash up close, tail sweep along the floor, spore spit at range. She spawns young. At 33% she screams: noise goes to 100% and the Stalker wakes.",
-		"tip": "Dodge, then shoot while the maw is open. Light her maw during a wind-up to blind her. {overcharge} pulls her fire to the lure. Shots from above at a steep angle always do 5%; blasts have no direction."})
+		"stats": [["HP", _t("%d (+%d per extra player)") % [int(Boss.BASE_HP), int(Boss.HP_PER_EXTRA_HUMAN)]],
+			["Maw closed", _t("%d%%, blasts %d%%") % [_pc(Boss.CLOSED_MULT), _pc(Boss.BLAST_CLOSED_MULT)]], ["Phase 2", _t("below %d%% — enraged") % _pc(Boss.PHASE_2)],
+			["Maw open", _t("100%%, pellets %d%%") % _pc(Boss.PELLET_MULT)], ["Phase 3", _t("below %d%% — scream") % _pc(Boss.PHASE_3)]],      # długie wartości w jednej kolumnie: siatka mieści się w karcie
+		"text": "Wakes once the last nest is gone and someone is in her hall; then roots seal the gate. Her armored maw opens after every attack and when she surfaces. Lash up close, a slam that sends a wave along the floor, acid spit at range. After a few attacks she sinks and surfaces elsewhere. She spawns young. In phase 3 she screams: noise goes to 100%, the gate opens and the Stalker wakes.",
+		"tip": "Jump the wave, then shoot the open maw. A flashlight to her maw during a wind-up blinds her for {stun} s. Under the floor, a lit hump takes {hump}% damage. Step off cracking floor. The lure ({overcharge}) diverts her for {lure} s: she only spits at it. Steep shots from above always do {above}%; blasts have no direction.",
+		"tip_values": {"stun": roundi(Boss.STUN_TIME), "hump": _pc(Boss.HUMP_MULT), "lure": roundi(Boss.DIVERT_TIME), "above": _pc(Boss.CLOSED_MULT)}})
 	out.append({"title": "THE LEECH", "tag": "Boss — hides under water", "accent": Color(0.35, 0.68, 0.62), "beast": "leech", "group": "BOSSES",
 		"portrait": _portrait_of("leech", {"type": "leech"}),
 		"stats": [["HP", _t("%d (+%d per extra player)") % [int(Leech.BASE_HP), int(Leech.HP_PER_EXTRA_HUMAN)]],
@@ -422,6 +428,10 @@ static func weapon_entry(id: int) -> Dictionary:
 ## Szablon tłumaczony PRZED podstawieniem liczb — gotowy napis („120 blast”) nie trafiłby w klucz ui.csv.
 static func _t(s: String) -> String:
 	return TranslationServer.translate(s)
+
+## Mnożnik obrażeń w procentach.
+static func _pc(k: float) -> int:
+	return roundi(k * 100.0)
 
 static func _slot_name(d: WeaponDef) -> String:
 	match d.slot:

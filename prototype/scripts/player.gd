@@ -3571,7 +3571,7 @@ func _update_damage(delta: float) -> void:
 		floor_y = (hit["position"] as Vector2).y if not hit.is_empty() else from.y + 400.0
 	var fall := maxf(floor_y - from.y, 1.0)
 	var life := (-DRIP_V + sqrt(DRIP_V * DRIP_V + 2.0 * DRIP_G * fall)) / DRIP_G      # czas spadku najszybszej kropli: żadna nie wpada pod grunt
-	Vfx.burst(fx, from, Color(0.32, 0.02, 0.035), 1, 0.0, DRIP_V, Vector2.DOWN, 12.0, DRIP_G, life, Vector2(1.0, 1.7))
+	Vfx.burst(fx, from, Vfx.BLOOD_COLOR, 1, 0.0, DRIP_V, Vector2.DOWN, 12.0, DRIP_G, life, Vector2(0.5, 0.9), false, true)
 	if Settings.quality_idx >= 2 and is_on_floor():
 		BloodDecals.add(fx, Vector2(from.x, global_position.y - 0.5), randf_range(1.2, 2.4) * (0.7 + _dmg))
 

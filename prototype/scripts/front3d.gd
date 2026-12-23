@@ -244,6 +244,7 @@ const PROP_SIZE := {"tree_log": Vector2(2.6, 3.8), "stump": Vector2(0.7, 0.95), 
 		"ph_branches_a": Vector2(1.5, 2.1), "ph_branches_b": Vector2(1.5, 2.1), "ph_fern_a": Vector2(0.9, 1.2), "ph_fern_c": Vector2(0.9, 1.2)}
 const PROP_ALONG := ["tree_log", "fence", "logs", "trunk_big", "ph_branches_a", "ph_branches_b"]
 const PROP_ACROSS := ["logs", "ph_branches_a", "ph_branches_b"]   ## modele z długą osią wzdłuż z — obrót o 90°, żeby leżały wzdłuż mapy
+const PROP_FLAT := ["tyre"]                ## modele stojące na sztorc, które w trawie leżą na boku (`Level3D.lay_flat`)
 const PROP_Z := Vector2(5.6, 9.0)          ## m: przed pniami (rzut niżej niż ich nasada — pień ich nie przykrywa)
 const STREAM_LIFT := 0.02                  ## m: wstęga koryta przed bryłą nad płytą podłoża
 const STREAM_FLAT := Vector2(1.5, 2.7)     ## m od linii wody: do pierwszej płyta pod korytem płaska, za drugą pełna nierówność (`_bump`)
@@ -340,6 +341,11 @@ uniform float graze = 0.0;                 // karty igliwia sosny ze skanu: > 0 
                                            // przy |N·V| < graze), zamiast smugi rozciągniętej tekstury
 uniform float sway = 0.0;                  // karty: kołysanie [m] — wierzch kępy paproci, koniec gałęzi (`sway_uv`)
 uniform vec2 sway_uv = vec2(0.0, 1.0);     // waga kołysania z UV: (u, 1 − v)
+uniform float amp = 0.5;                   // `Level3D.set_wind`: 0 cisza, 0,5 lekki wiatr, 2 burza — wychylenie kart rośnie z wiatrem
+uniform float lean = 0.0;                  // stały przechył w stronę wiatru (burza)
+uniform float wind_k = 1.0;                // jak mocno karta słucha pogody (korona sosny słabiej: igliwie nie odrywa się od nieruchomych gałęzi)
+uniform float wet_k = 0.0;                 // las pod gołym niebem: na deszczu ciemniejszy i gładszy (`weather_wet`)
+global uniform float weather_wet;
 uniform float sway_h = 0.0;                // > 0: waga kołysania z wysokości nad podłożem (`ywin.x`) zamiast z UV [m do pełnego wychylenia] — modele roślin
 uniform float rim_k = 0.0;                 // kontra księżyca (las): obrys krawędzi zwróconej ku księżycowi; 0 = brak
 uniform bool rim_ridge = false;            // kontra tylko na wypukłościach kory także bez `bark_bump` (pień ze skanu z mapą normalnych)
@@ -391,7 +397,9 @@ void vertex() {
 		vec3 w0 = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float k = dot(vec2(UV.x, 1.0 - UV.y), sway_uv);
 		if (sway_h > 0.0) { k = clamp((w0.y - ywin.x) / sway_h, 0.0, 1.0); k *= k; }
-		VERTEX.x += sway * k * (sin(TIME * 0.9 + w0.x * 0.37) + 0.4 * sin(TIME * 2.3 + w0.x * 1.1));
+		// siła wiatru zmienia tylko wychylenie, nie tempo: zmiana tempa przy TIME przeskakiwałaby fazę
+		float wk = max(1.0 + (amp - 0.5) * wind_k, 0.3);
+		VERTEX.x += sway * k * (wk * (sin(TIME * 0.9 + w0.x * 0.37) + 0.4 * sin(TIME * 2.3 + w0.x * 1.1)) - 3.0 * lean * wind_k);
 	}
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
@@ -466,6 +474,11 @@ void fragment() {
 		AO = ambient_k;
 		ROUGHNESS = base_rough;
 		METALLIC = base_metal;
+	}
+	if (wet_k > 0.0) {
+		float wt = wet_k * weather_wet;
+		ALBEDO *= 1.0 - 0.35 * wt;
+		ROUGHNESS *= cutout ? 1.0 : 1.0 - 0.4 * wt;                 // karty igliwia bez połysku: płaska karta błyskała cała naraz
 	}
 	AO_LIGHT_AFFECT = 0.0;
 	EMISSION = texture(emit_tex, UV).rgb * emit_energy;
@@ -549,12 +562,21 @@ static func _forest_mat(tex: String, card: bool, rim := true) -> String:
 		m.set_shader_parameter("trans_k", FOREST_TRANS * float(FOREST_TRANS_K.get(tex, 1.0)))
 		m.set_shader_parameter("sway", 0.05)
 		m.set_shader_parameter("sway_uv", Vector2(1.0, 0.0) if tex.begins_with("bough") else Vector2(0.0, 1.0))
+		_join_wind(m)
 	elif rim:
 		m.set_shader_parameter("rim_k", FOREST_RIM)
 		m.set_shader_parameter("bark_bump", 0.0 if pbr else FOREST_BARK_BUMP)
+	m.set_shader_parameter("wet_k", 1.0)
 	_mats[key] = m
 	_moon_mats.append(m)
 	return key
+
+
+## Kołysany materiał pierwszego planu słucha wiatru z pogody jak korony lasu i runo (`Level3D.set_wind`).
+static func _join_wind(m: ShaderMaterial) -> void:
+	m.set_shader_parameter("amp", Level3D._wind.x)
+	m.set_shader_parameter("lean", Level3D._wind.y)
+	Level3D._wind_models.append(m)
 
 
 ## Pogoda i błysk burzy na kontrze lasu: `k` = energia `MoonRim` / `Level3D.MOON_RIM` (`view3d._sync_weather`).
@@ -1236,7 +1258,9 @@ static func _model_mat(name: String, si: int, src: Material, leaf: bool) -> Stri
 		m.set_shader_parameter("trans_k", FOREST_TRANS)
 		m.set_shader_parameter("sway", 0.07)
 		m.set_shader_parameter("sway_h", 1.2)
+		_join_wind(m)
 		if name.begins_with("ph_pine"):
+			m.set_shader_parameter("wind_k", 0.5)
 			# korona nad kadrem to w nocy ciemna sylwetka: pełna jasność atlasu i prześwit dawały jasną, płaską chmurę nad lasem
 			m.set_shader_parameter("graze", PINE_GRAZE)
 			m.set_shader_parameter("alb_k", PINE_ALB)
@@ -1245,6 +1269,7 @@ static func _model_mat(name: String, si: int, src: Material, leaf: bool) -> Stri
 		# pień ze skanu: kontra tylko na łuskach kory i słabsza — 0,7 FOREST_RIM dawało ciągły jasny pas przez cały kadr (uwaga z gry 2026-11-11)
 		m.set_shader_parameter("rim_k", FOREST_RIM * PINE_RIM)
 		m.set_shader_parameter("rim_ridge", true)
+	m.set_shader_parameter("wet_k", 1.0)
 	_mats[key] = m
 	_moon_mats.append(m)
 	return key
@@ -1885,6 +1910,17 @@ static func _wet_nobog_k(x: float, z: float) -> float:
 	return maxf(_mud_k(x, z), _stream_k(x, z))
 
 
+## Skopana ziemia po zawale (`Level3D.bare`): bez runa i rekwizytów.
+static func _bare(x: float, z: float) -> bool:
+	return Level3D.bare.is_valid() and bool(Level3D.bare.call(x, z))
+
+
+## Dokłada węzeł z kolumn `gc` do podłoża wersji, która właśnie powstaje: gaśnie razem z płytą, gdy kamera schodzi pod ziemię.
+static func add_ground(n: Node3D, gc: Vector2i) -> void:
+	n.set_meta("gc", gc)
+	_ground_nodes.append(n)
+
+
 static func _in_foot(x: float, z: float, k := 1.0) -> bool:
 	_feet_index()
 	var rx := FOOT.x * k + 0.01
@@ -2303,7 +2339,7 @@ static func _ground_cover(parent: Node3D) -> void:
 		for _n in int((x1 - x0) * (GROUND_GRASS_M if models else GROUND_GRASS)):
 			var x := rng.randf_range(x0, x1)
 			var z := z0 + (z1 - z0) * pow(rng.randf(), 1.3)
-			if _in_foot(x, z) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.55:
+			if _in_foot(x, z) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.55 or _bare(x, z):
 				continue                                     # bez runa na dnie dołka przed szybem i na bagnie
 			var bog := _bog_k(x, z) > 0.55                   # bagno przy korycie: po losowaniach (`_wet_nobog_k`)
 			var hmax := 0.3 + 0.12 * (z - zf)
@@ -2349,7 +2385,7 @@ static func _ground_cover(parent: Node3D) -> void:
 			var pname: String = GROUND_PROPS[k % GROUND_PROPS.size()]
 			k += 1
 			var mm := Level3D.model_mesh(pname)
-			if not mm.is_empty() and not _in_foot(x, z, 1.25) and level_at(x) and _wet_k(x, z) < 0.05:
+			if not mm.is_empty() and not _in_foot(x, z, 1.25) and level_at(x) and _wet_k(x, z) < 0.05 and not _bare(x, z):
 				var local: Transform3D = mm[1]
 				var ab := local * (mm[0] as Mesh).get_aabb()
 				var big := maxf(maxf(ab.size.x, ab.size.z), 0.001)
@@ -2373,7 +2409,10 @@ static func _ground_cover(parent: Node3D) -> void:
 					prop.name = "FrontGround_%s_%d" % [pname, roundi(x)]
 					prop.mesh = mm[0]
 					prop.transform = Transform3D(b, Vector3(x, y, z)) * local
+					if pname in PROP_FLAT:
+						prop.transform = Level3D.lay_flat(ab, Vector3(x, ground_y(x, z), z), s, ry, 0.12 * sin(x * 3.7), 0.05) * local
 					prop.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					Level3D.wet_prop(prop, prop.mesh)
 					(patch_parent if split and inwin else parent).add_child(prop)
 			x += rng.randf_range(PROP_STEP.x, PROP_STEP.y)
 	# brzeg bagna: pokrzywy i trawa przy bokach i z przodu plamy (`_mud`) — brzeg kałuży zarasta jak w niecce w płaszczyźnie gry;
@@ -2465,7 +2504,7 @@ static func _clump_cover(mxf: Dictionary, mxf_win: Dictionary, rng: RandomNumber
 					x += rng.randf_range(-0.9, 0.9)
 					z += rng.randf_range(-0.45, 0.45)
 				var yg := ground_y(x, z)
-				if yg == -INF or _wet_nobog_k(x, z) > 0.3:
+				if yg == -INF or _wet_nobog_k(x, z) > 0.3 or _bare(x, z):
 					continue
 				var h := minf(rng.randf_range(hr.x, hr.y), 0.3 + 0.2 * (z - _front_z(x)))
 				var nm := String(names[rng.randi() % names.size()])
@@ -2507,7 +2546,7 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 			var n := noise.get_noise_2d(x, z) * 0.5 + 0.5
 			if rng.randf() > smoothstep(0.05, 0.45, n) * lerpf(0.75, 1.0, clampf((z - zf) / TUFT_NEAR, 0.0, 1.0)):
 				continue
-			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3:
+			if _in_foot(x, z, 0.6) or _span_y(g, x) < float(g["base"]) - 0.3 or _bare(x, z):
 				continue
 			# `_wet_nobog_k`, `_bog_k` i nierówność w `ground_y` z tych samych składników, liczonych raz (E3: ok. 0,3 s na 1.1)
 			var mk := _mud_k(x, z)

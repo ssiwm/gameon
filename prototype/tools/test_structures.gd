@@ -11,7 +11,9 @@ extends SceneTree
 ## (7) wieże (`frame_role`): maszt to zawsze para sąsiednich kolumn od góry mapy, noga strażnicy nie jest jednocześnie pniem drzewa, a dach i podłoga wieży (`tower_slabs`) to same skrzynie `M` (dach z niebem nad sobą),
 ## (8) pomosty bez słupa, ściany i bryły obok (`deck_supports`): każda noga ma oparcie — grunt lub pomost niżej, albo strop nad pomostem,
 ## (9) żebra długich hal (`interior_ribs`): stoją w kolumnach samego tła `b` (z sąsiadami) między stropem a podłogą `C`,
-## (10) skrzynie `M` poza wieżą (`crate_blocks`) to pełne prostokąty `M` i żadna nie leży w dachu ani podłodze wieży,
+## (10) skrzynie `M` poza wieżą (`crate_blocks`) to pełne prostokąty `M` i żadna nie leży w dachu ani podłodze wieży; stos betonowych bloków
+##      (`_build_crates`) ma płaski wierzch równo z górą kafla (nic nad nią nie wystaje — czopy bloków wyglądały jak klocki), wypełnia
+##      obrys kafli w poziomie i kończy się przed słupami rur (z = −0,92 m),
 ## (11) ściana tła za kładką i znacznikiem (`_wall_behind`) pod gołym niebem tylko nad szybem (tło `b` tuż pod kaflem albo właz z desek
 ##      równo z gruntem — `is_ground_hatch`, w 1.1 trzy) — nie przez okno `|`
 ##      budynku (mur wisiał w powietrzu pod rusztowaniem przy oknie, przegląd budynków 2026-11-17).
@@ -158,6 +160,52 @@ func _check_crates(id: String, rows: Array) -> void:
 				_check(Level3D._ch(rows, k, q) == "M", "%s kol. %d rząd %d: skrzynia poza kaflem M" % [id, k, q])
 				_check(not tower.has(Vector2i(k, q)), "%s kol. %d rząd %d: skrzynia w dachu / podłodze wieży" % [id, k, q])
 	print("ok    %s: %d bloków skrzyń" % [id, blocks.size()])
+	var lay: Dictionary = Level3D.crate_layout(rows)
+	_check(not lay.is_empty(), "%s: brak modeli bloków (mblock_*)" % id)
+	var stacks := {}                                         # numer skrzyni → obwiednia jej bloków w świecie
+	var flat := {}                                           # numer skrzyni → najmniejsza część wierzchu bloku na wysokości kafla
+	var T: float = Level3D.T
+	for part: String in ["stone", "trafo"]:
+		for e: Array in lay.get(part, []):
+			var box: AABB = (e[0] as Mesh).get_aabb()
+			for xf: Transform3D in e[1]:
+				var bb := xf * box
+				var cell := Vector2i(int(floor(bb.get_center().x / T)), int(floor(-bb.get_center().y / T)))
+				for k in blocks.size():
+					var g: Dictionary = blocks[k]
+					if cell.x < int(g["c0"]) or cell.x > int(g["c1"]) or cell.y < int(g["r0"]) or cell.y > int(g["r1"]):
+						continue
+					stacks[k] = (stacks[k] as AABB).merge(bb) if stacks.has(k) else bb
+					if part == "stone" and bb.end.y > -float(g["r0"]) * T - 0.1:
+						flat[k] = minf(float(flat.get(k, 1.0)), _flat_top(e[0], xf, -float(g["r0"]) * T))
+	_check(stacks.size() == blocks.size(), "%s: bloki stoją w %d skrzyniach z %d" % [id, stacks.size(), blocks.size()])
+	for k: int in stacks:
+		var g: Dictionary = blocks[k]
+		var bb: AABB = stacks[k]
+		var where := "%s skrzynia kol. %d rząd %d" % [id, int(g["c0"]), int(g["r0"])]
+		_check(absf(bb.end.y + float(g["r0"]) * T) < 0.02, "%s: wierzch %.3f m od góry kafla" % [where, bb.end.y + float(g["r0"]) * T])
+		_check(absf(bb.position.y + float(int(g["r1"]) + 1) * T) < 0.02, "%s: spód %.3f m od dołu kafla" % [where, bb.position.y + float(int(g["r1"]) + 1) * T])
+		_check(absf(bb.position.x - float(g["c0"]) * T) < 0.05 and absf(bb.end.x - float(int(g["c1"]) + 1) * T) < 0.05, "%s: bloki poza obrysem kafli (%.3f…%.3f m)" % [where, bb.position.x, bb.end.x])
+		if int(g["c0"]) == int(g["c1"]):
+			_check(bb.position.z > -0.92, "%s: tył stosu na z = %.2f m, wchodzi w słupy rur" % [where, bb.position.z])
+		if flat.has(k):
+			_check(float(flat[k]) > 0.6, "%s: tylko %.0f%% wierzchu bloku na wysokości kafla (reszta niżej, jak przy czopach)" % [where, 100.0 * float(flat[k])])
+
+## Część powierzchni zwróconej w górę, która leży na wysokości `y` (reszta to gniazda uchwytów i odpryski).
+func _flat_top(mesh: Mesh, xf: Transform3D, y: float) -> float:
+	var level := 0.0
+	var all := 0.0
+	var f := mesh.get_faces()
+	for i in range(0, f.size(), 3):
+		var a := xf * f[i]
+		var b := xf * f[i + 1]
+		var c := xf * f[i + 2]
+		var n := (c - a).cross(b - a)
+		if n.y > 0.8 * n.length() and maxf(a.y, maxf(b.y, c.y)) > y - 0.5:
+			all += n.length()
+			if minf(a.y, minf(b.y, c.y)) > y - 0.01:
+				level += n.length()
+	return level / all if all > 0.0 else 0.0
 
 func _check_ribs(id: String, rows: Array) -> void:
 	var ribs: Array = Level3D.interior_ribs(rows)

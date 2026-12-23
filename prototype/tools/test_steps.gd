@@ -107,6 +107,9 @@ func _process(_dt: float) -> bool:
 				ground = minf(ground, Step3D.floor_y(rows, (int(d["c0"]) + int(d["c1"])) / 2, int(d["r"]), false))
 		for p in Step3D.parts:
 			var bb: AABB = p[0]
+			if String(p[1]) in ["heat post", "heat footing", "heat sleeper"]:      # stos bloków `M` kończy się przed słupem: stopa na nim wisiała w powietrzu
+				var fc := int(bb.get_center().x / T)
+				_check(Level3D._ch(rows, fc, int(round(-(bb.position.y + 0.05) / T))) != "M", "%s: %s w kolumnie %d stoi na stosie bloków zamiast na gruncie" % [map, String(p[1]), fc])
 			_check(bb.position.y > ground - 2.0, "%s: %s w kolumnie %.1f schodzi %.1f m pod plac (do szybu)" % [map, String(p[1]), bb.get_center().x / T, ground - bb.position.y])
 		var check_edge := map == "z1_m2"
 		for e in steps:
@@ -146,18 +149,16 @@ func _process(_dt: float) -> bool:
 		var lv := Node3D.new()
 		get_root().add_child(lv)
 		Level3D.build_level(lv, rows)
-		var deck_x: Array = []
-		for mmi in lv.find_children("*", "MultiMeshInstance3D", true, false):
-			var mm := (mmi as MultiMeshInstance3D).multimesh
-			if mm == null or mm.mesh == null:
-				continue
-			var wp := Level3D.model_mesh("walkway_plank")
-			if not wp.is_empty() and mm.mesh == wp[0]:
-				for i in mm.instance_count:
-					deck_x.append(mm.get_instance_transform(i).origin)
-		for v in deck_x:
-			var cell := Vector2i(int(floor((v as Vector3).x / T)), int(round(-((v as Vector3).y - 0.01) / T)))
-			_check(not cells.has(cell), "%s: model desek na pomoście wpisu %s" % [map, str(cell)])
+		var pd := lv.get_node_or_null("PlankDecks")               # pokłady z desek (`Level3D.build_level`): meta „runs” to Vector3i(c0, c1, wiersz)
+		var want := 0                                             # ciągi `-` na mapie poza stopniami z natury
+		for r in rows.size():
+			for c in (rows[r] as String).length():
+				if Level3D._ch(rows, c, r) == "-" and Level3D._ch(rows, c - 1, r) != "-" and not cells.has(Vector2i(c, r)):
+					want += 1
+		var runs: Array = pd.get_meta("runs") if pd != null else []
+		_check(runs.size() == want, "%s: ciągów desek %d zamiast %d" % [map, runs.size(), want])
+		for q: Vector3i in runs:
+			_check(not cells.has(Vector2i(q.x, q.z)), "%s: deski na pomoście wpisu %s" % [map, str(q)])
 		lv.queue_free()
 		Level3D.set_steps({}, {}, {})
 	_check(total > 0, "żadna mapa nie ma STEPS")

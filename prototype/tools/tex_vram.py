@@ -11,7 +11,7 @@ Mipmapy: tekstury ładowane z kodu przez `load()` (PBR świata i karty lasu w `l
 bez mipmap. Filtr `..._MIPMAPS_ANISOTROPIC` w materiałach nie miał wtedy czego próbkować: moiré na blasze pomostów, iskrzenie gruntu, postrzępione
 karty lasu (analiza 2026-11-02, 78 tekstur w art/world3d). Skrypt włącza `mipmaps/generate` wszystkim teksturom z DIRS. Mapy ORM świata
 (`<nazwa>_orm` obok `<nazwa>_normal`) dostają też `roughness/mode` = kanał G i `roughness/src_normal`: import podnosi chropowatość w mipach tam,
-gdzie normalne są gęste — mniej iskrzących odblasków w świetle latarki, bez kosztu w grze. To samo dostają mokre modele z MIP_ROUGH (Trzosek, raport
+gdzie normalne są gęste — mniej iskrzących odblasków w świetle latarki, bez kosztu w grze. To samo dostają mokre modele z MIP_ROUGH (Trzosek, Żyła, gniazdo; raport
 Trzosek-AAA V4), gdzie parę ORM i normalnej wyznacza materiał GLB.
 
 Użycie (z prototype/): python tools/tex_vram.py [--check]  → potem godot --headless --path . --import
@@ -39,7 +39,7 @@ ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał
 ORM_DIR = "art/world3d"
 # modele o gładkiej, gęsto rzeźbionej skórze: bez tego włókna iskrzą, gdy wilk biegnie daleko od kamery
-MIP_ROUGH = {"trzosek"}
+MIP_ROUGH = {"trzosek", "vein", "nest"}
 
 
 def image_source(texture):

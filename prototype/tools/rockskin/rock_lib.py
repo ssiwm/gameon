@@ -24,17 +24,17 @@ from numba import njit, prange
 PERIOD = 32.04                                     # m: okres ściany; wielokrotność woksela (0,03 m) i czterech modułów
 M32 = np.int64(0xFFFFFFFF)
 SUB, ADD, FISS, CORE, FILL = 0, 1, 2, 3, 4
-MAXP = 16
+MAXP = 18
 L_BASE, L_JOINT, L_FRESH, L_STEP, L_FISS, L_KNOB, L_RUB, L_MUCK = 1, 2, 3, 4, 5, 6, 7, 8
 LAB_NAMES = {1: "baza", 2: "spękanie", 3: "świeży przełom", 4: "ścianka odprysku", 5: "szczelina", 6: "blok", 7: "urobek", 8: "miał"}
-KIND = {"wall": 0, "roof": 1, "floor": 2, "croof": 3, "cfloor": 4}
+KIND = {"wall": 0, "roof": 1, "floor": 2, "croof": 3, "cfloor": 4, "crag": 5}   # crag: skała na powierzchni z bloków (`crag_layout.py`), bez koperty
 ZF = 1.1                                           # m: płaszczyzna przekroju = `Level3D.DEPTH_FRONT`
 ZF_LOOSE = 0.04                                    # m: koperta wystaje tyle przed przekrój; równo docina ją generator (pofalowanie ma ±3,3 cm)
 BLOCKS = 27                                        # bloków stropu na okres (średnio co 1,19 m): `_step`
 WARP_A = np.array([0.050, 0.016], np.float64)      # amplituda pofalowania (m, ±połowa)
 WARP_C = np.array([0.36, 0.105], np.float64)       # długość fali (m)
 WMAX = float(0.5 * WARP_A.sum())                   # największe przesunięcie na oś
-WARP_K = {"wall": 1.0, "roof": 0.5, "floor": 0.4, "croof": 0.35, "cfloor": 0.3}   # pas jest prawie płaski: pełne falowanie wyglądało jak plastelina
+WARP_K = {"wall": 1.0, "roof": 0.5, "floor": 0.4, "croof": 0.35, "cfloor": 0.3, "crag": 0.55}   # pas jest prawie płaski: pełne falowanie wyglądało jak plastelina
 
 
 def hash3(ix, iy, iz, seed):
@@ -290,6 +290,8 @@ def _fill_y(x, z, S):
 
 @njit(cache=True)
 def _base1(x, y, z, S, rel, kind):
+    if kind == 5:                                  # skała na powierzchni: samo powietrze, bryłę składają bloki (ADD)
+        return 50.0, 0.0, 0.0, 1.0
     h = 0.006
     if kind > 0:                                   # pas obrzeża: strop (skała nad y) albo podłoga (skała pod y), przycięte płaszczyzną przekroju
         sg = -1.0 if kind == 1 or kind == 3 else 1.0

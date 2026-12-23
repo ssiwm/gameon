@@ -1,10 +1,10 @@
 extends SceneTree
 ## godot --headless --path prototype -s tools/test_enemy_ragdoll.gd [-- --verbose] [--kinds=rzeznik,wolek]
 ## --kinds: tylko budowa ciała, ściana i krawędź tych gatunków (przy pracy nad jednym wrogiem); bez niego cały zestaw.
-## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 14 gatunków bez Stalkera, fizyka tułowia i kończyn,
+## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 13 gatunków bez Stalkera i Żyły, fizyka tułowia i kończyn,
 ## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), stos
 ## dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
-## organizmów i koszt klatki. Tłum: limit ciał w ruchu (`Space.max_active`) i spóźniony ragdoll dołączający w locie bez skoku kości.
+## organizmów, animowana śmierć Żyły (własny szkielet) i koszt klatki. Tłum: limit ciał w ruchu (`Space.max_active`) i spóźniony ragdoll dołączający w locie bez skoku kości.
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const PX := 1.8 / 22.0
@@ -121,6 +121,9 @@ func _run() -> void:
 		if kind == "stalker":
 			check(e._ragdoll == null and not e._dead, "Stalker")
 			e.free()
+			continue
+		if Enemy.SPEC[kind].has("rig"):
+			_own_rig(e, kind)
 			continue
 		var soft: bool = Enemy.SPEC[kind].has("deform")
 		var rag: Ragdoll = e._ragdoll
@@ -323,10 +326,29 @@ func _gib_budget() -> void:
 	check(got.back() == crowd and total <= budget + 12 * crowd, "gibs: crowd deaths past the frame budget get %d pieces" % crowd)
 	check(int(vfx.call("gib_budget", 1)) == 1, "gibs: never more than asked")
 
+## Własny szkielet (Żyła, vein_motion.gd): śmierć jest animowana, bez ragdolla i bez miejsca w limicie ciał; zwłoki osiadają, znikają
+## w całości pod podłogą, a wskrzeszona wstaje w zwykłej pozie. Kształt zwłok, ścianę i posadzkę sprawdza test_vein_motion.gd.
+func _own_rig(e: Enemy, kind: String) -> void:
+	check(e._ragdoll == null and not e._rag_wait, kind + " animated death, no ragdoll")
+	e.corpse_hold = Enemy.CORPSE_HOLD
+	var stand: float = (e._sk.global_transform * e._sk.get_bone_global_pose(e._sk.find_bone("Head"))).origin.y
+	var lying := INF
+	var n := 0
+	while not e.finished and n < 600:
+		e.pose(DT, "death", false, Color.WHITE)
+		n += 1
+		if e._sink_y == 0.0:
+			lying = (e._sk.global_transform * e._sk.get_bone_global_pose(e._sk.find_bone("Head"))).origin.y
+	check(e.finished and lying < stand - 0.4 and e._sink_y < -3.0, "%s collapses and sinks (head %.2f -> %.2f m, sink %.2f m, %d frames)" % [kind, stand, lying, e._sink_y, n])
+	e.revive()
+	e.pose(DT, "idle", false, Color.WHITE)
+	check(not e._dead and not e.finished and e._sink_y == 0.0 and e._ragdoll == null, kind + " revive")
+	e.free()
+
 ## Ściana tuż za plecami i tuż przed twarzą: z przestrzenią zwłok skóra zostaje przed licem, bez niej ten sam upadek wchodzi w mur.
 func _walls() -> void:
 	for kind in Enemy.SPEC:
-		if kind in ["corpse", "stalker"] or Enemy.SPEC[kind].has("deform") or not _picked(kind):
+		if kind in ["corpse", "stalker"] or Enemy.is_non_mixamo(kind) or not _picked(kind):
 			continue
 		var worst := 0.0
 		var free_worst := 0.0

@@ -1,5 +1,6 @@
 """Materiał skóry wroga policzony z siatki, wag i tekstur źródłowych: mokra skóra, włosy i łachmany Stalkera (STALKER_PLAN.md ST5.1–ST5.2)
-oraz mokre mięśnie Trzoska (raport Trzosek-AAA V4, `paint_muscle` na końcu pliku; reszta opisu dotyczy Stalkera).
+oraz mokre mięśnie Trzoska (raport Trzosek-AAA V4, `paint_muscle`), mięso z pancerzem Żyły (raport Zyla-AAA, Etap 4, `paint_hide`) i jej gniazda
+(Etap 7, `paint_nest`) na końcu pliku; reszta opisu dotyczy Stalkera.
 
 Nie uruchamia się sam: woła go `bake_enemy_ao.py` zaraz po wypieku AO, dla rodzajów z `RECIPES`. Wynik trafia do tych samych obrazów GLB:
 - ORM.G — chropowatość: skóra 0,24 + 0,3 × (1 − AO) z drobnym szumem (gładko na wypukłościach, szorstko we wnękach), włosy, tkanina;
@@ -16,6 +17,7 @@ Szum liczony z położenia w pozie spoczynkowej, nie z UV, więc na szwach wysp 
 """
 import numpy as np
 from scipy.ndimage import gaussian_filter
+from scipy.spatial import cKDTree
 
 LUM = np.array([0.2126, 0.7152, 0.0722], np.float32)
 
@@ -66,6 +68,67 @@ MUSCLE = {
     },
 }
 
+## Żyła (raport Zyla-AAA, Etap 4): mokre mięso i sucha chityna. Model z Tripo miał jedną chropowatość lustra (mediana 0,016) i prawie płaskie normalne,
+## więc materiał poznaje się po barwie: stosunek zieleni do czerwieni ma dwa wyraźne szczyty. Oczy i wyściółka pyska mają barwę chityny, stąd ich miejsca
+## podane w metrach modelu. `source` — tekstury 4096 px tego samego układu UV; kolor zostaje bez zmian.
+HIDE = {
+    "vein": {
+        "source": "enemies/tripo/vein_01.glb",
+        "under": ("Tail_",),                 # ogon ma te same wyspy UV co korpus: gdzie się nakładają, liczy się korpus
+        "chitin_gr": (0.30, 0.45),           # poniżej mięso, powyżej pancerz
+        "flesh": (0.24, 0.18),               # chropowatość mięsa: 0,24 + 0,18 × (1 − AO)
+        "chitin": (0.62, 0.10),
+        "noise": (0.08, 0.12),               # rozrzut szumu na mięsie i na pancerzu (±połowa)
+        "wet": (0.55, 0.45, 0.35),           # warstwa wody: we wnęce, przyrost na odsłoniętym, o tyle słabsza między strużkami
+        "wet_chitin": 0.08,
+        "maw": ((-0.13, 0.13), (0.54, 0.75), 0.0),      # pudełko pyska: x, y i najmniejsze z
+        "teeth_y": (0.10, 0.22),
+        "teeth_gr": (0.40, 0.55),
+        "teeth": (0.32, 0.25),               # chropowatość i woda na zębach
+        "eyes": ((-0.083, 0.812), (0.082, 0.806)),      # środki gałek (x, y)
+        "eye_r": (0.024, 0.032),
+        "eye_z": 0.12,
+        "eye": 0.10,
+        "fibre": (1.5, 7.0),
+        "relief": 1.4,
+        "relief_chitin": 0.35,               # ułamek reliefu na płytach: z pełnym wyglądały jak kute młotkiem
+        "even": (0.06, 0.14),
+    },
+}
+
+## Gniazdo Żyły (raport Zyla-AAA, Etap 7): ten sam materiał co boss, żeby było widać, czyje to gniazdo. Model z Meshy miał jedną chropowatość (0,45–0,49),
+## gładkie mięso bez włókien, oliwkowe płaty i pory żółte jak lampki. Tu zmienia się też kolor: mięso i płyty dostają barwę mięsa i chityny Żyły,
+## a pory kolor jej oczu. Włókna mięsa liczone z położenia (źródło ich nie ma): biegną w górę jaja, korzeniami w dół.
+NEST = {
+    "nest": {
+        "source": "enemies/meshy/nest_v2.glb",
+        "chitin_gr": (0.42, 0.60),           # poniżej mięso, powyżej płyty (i oliwkowe płaty)
+        "flesh": (0.24, 0.18),
+        "chitin": (0.62, 0.10),
+        "noise": (0.08, 0.12),
+        "wet": (0.55, 0.45, 0.35),
+        "wet_chitin": 0.08,
+        "pore_r": (0.16, 0.34),              # pory: jasna czerwień (liniowo)…
+        "pore_br": (0.16, 0.30),             # …prawie bez niebieskiego
+        "pore": (0.14, 1.0),                 # chropowatość i woda na porach
+        "tint_flesh": (0.081, 0.0150, 0.0120),       # średni kolor mięsa i chityny Żyły (liniowo)
+        "tint_chitin": (0.051, 0.0350, 0.0250),
+        "keep": (0.20, 0.25),                # tyle własnego odcienia zostaje na mięsie i na płytach
+        "gain": (0.95, 0.62),                # jasność względem źródła
+        "pore_col": ((0.42, 0.030, 0.006), (0.92, 0.155, 0.028)),    # brzeg i środek pora; świeci je `DEFORM_FRAG["nest"]`
+        "vein": (34.0, 0.45),                # żyłki na porach: oczek na jednostkę modelu i o ile ciemniejsze
+        "spike": (0.012, 0.030, 0.55),       # kolce: o tyle wystają z okolicy (od, do) i od jakiej wysokości (niżej są korzenie)
+        "horn": (1.35, 0.50),                # …jasność względem płyt i chropowatość
+        "strand": (46.0, 6.0, 46.0),         # oczek na jednostkę modelu: włókna wąskie i wysokie
+        "strand_h": 0.0075,                  # wysokość włókien w jednostkach modelu
+        "strand_dark": 0.42,                 # o tyle ciemniej między włóknami
+        "fibre": (3.0, 10.0),                # szersze pasmo niż u Żyły: kolor z Meshy ma drobną siatkę, a jej relief wyglądał jak płótno
+        "relief": 0.8,
+        "relief_chitin": 0.5,
+        "even": (0.06, 0.14),
+    },
+}
+
 
 # ---------------------------------------------------------------- siatka z GLB
 
@@ -91,6 +154,8 @@ def mesh(doc, bin_data):
     prim = doc["meshes"][0]["primitives"][0]
     at = {k: accessor(doc, bin_data, i) for k, i in prim["attributes"].items()}
     tris = accessor(doc, bin_data, prim["indices"]).reshape(-1, 3).astype(np.int64)
+    if "skins" not in doc:                                                   # gniazdo: model bez szkieletu
+        return at["POSITION"], at["TEXCOORD_0"], tris, [], np.zeros((len(at["POSITION"]), 0), np.float32)
     names = [doc["nodes"][j].get("name", "") for j in doc["skins"][0]["joints"]]
     weights = np.zeros((len(at["POSITION"]), len(names)), np.float32)
     for k in range(4):
@@ -243,6 +308,27 @@ def shrink(v, size):
     return v.reshape(size, k, size, k, *v.shape[2:]).mean((1, 3))
 
 
+def fibres(lin4, r):
+    """Pasmo włókien z jasności koloru źródła o wyrównanym kontraście i jego nachylenie w poziomie i w pionie."""
+    h = np.log(lin4 @ LUM + 0.01)
+    band = gaussian_filter(h, r["fibre"][0]) - gaussian_filter(h, r["fibre"][1])
+    amp = np.sqrt(gaussian_filter(band * band, 24.0))
+    lo, hi = r["even"]
+    band = band / np.maximum(amp, lo) * np.minimum(amp, hi) / hi
+    gy, gx = np.gradient(band)
+    return band, gx, gy
+
+
+def engrave(normal_src, gx, gy, keep, size):
+    """Normalne źródła z dodanym nachyleniem włókien razy `keep`, w rozmiarze `size`."""
+    n = normal_src * 2.0 - 1.0
+    z = np.maximum(n[:, :, 2], 0.2)
+    out = np.stack([shrink(n[:, :, 0] / z, size) - shrink(gx, size) * keep, shrink(n[:, :, 1] / z, size) + shrink(gy, size) * keep,
+                    np.ones((size, size), np.float32)], 2)
+    out /= np.linalg.norm(out, axis=2, keepdims=True)
+    return out
+
+
 def paint_muscle(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
     """(chropowatość, mapa normalnych 0..1, maski, pokrycie) w rozmiarze `ao`. Włókna to pasmo jasności koloru źródła zamienione na nachylenie
     i dodane do normalnych z modelu; na kościach i w pysku słabsze. OpenGL: zieleń w górę obrazu."""
@@ -258,18 +344,8 @@ def paint_muscle(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
     dry = step(*r["dry_gr"], gr) * step(*r["dry_y"], lum) * (1.0 - 0.2 * slick)                    # zęby w pysku też
     eye = (lin[:, :, 1] > 0.5 * lin[:, :, 0]) & (lin[:, :, 2] < 0.15 * lin[:, :, 0]) & (lin[:, :, 0] > 0.4)
 
-    h = np.log(lin4 @ LUM + 0.01)
-    band = gaussian_filter(h, r["fibre"][0]) - gaussian_filter(h, r["fibre"][1])
-    amp = np.sqrt(gaussian_filter(band * band, 24.0))
-    lo, hi = r["even"]
-    band = band / np.maximum(amp, lo) * np.minimum(amp, hi) / hi
-    gy, gx = np.gradient(band)
-    n = normal_src * 2.0 - 1.0
-    z = np.maximum(n[:, :, 2], 0.2)
-    keep = r["relief"] * (1.0 - 0.75 * dry) * (1.0 - 0.5 * slick)
-    out = np.stack([shrink(n[:, :, 0] / z, size) - shrink(gx, size) * keep, shrink(n[:, :, 1] / z, size) + shrink(gy, size) * keep,
-                    np.ones((size, size), np.float32)], 2)
-    out /= np.linalg.norm(out, axis=2, keepdims=True)
+    band, gx, gy = fibres(lin4, r)
+    out = engrave(normal_src, gx, gy, r["relief"] * (1.0 - 0.75 * dry) * (1.0 - 0.5 * slick), size)
 
     grain = np.zeros_like(ao)
     grain[covered] = 0.6 * noise3(p[covered], 60.0, 1) + 0.4 * noise3(p[covered], 190.0, 2) - 0.5
@@ -278,3 +354,139 @@ def paint_muscle(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
     g = g * (1.0 - dry) + (r["dry"] + r["noise"] * grain) * dry
     g = np.where(eye, r["eye"], g)
     return np.clip(g, 0.1, 1.0), out * 0.5 + 0.5, {"muscle": (1.0 - dry) * (1.0 - slick), "dry": dry, "slick": slick * (1.0 - dry)}, covered
+
+
+# ---------------------------------------------------------------- mięso i pancerz (Żyła)
+
+def hide_masks(kind, p, covered, albedo_lin):
+    """Maski w UV (0..1): {"flesh", "chitin", "teeth", "eye"}; sumują się do jedności."""
+    r = HIDE[kind]
+    soft = 1.5 * covered.shape[0] / 1024.0
+    lum = gaussian_filter(albedo_lin @ LUM, soft)
+    gr = gaussian_filter(albedo_lin[:, :, 1], soft) / np.maximum(gaussian_filter(albedo_lin[:, :, 0], soft), 1e-3)
+    (x0, x1), (y0, y1), z0 = r["maw"]
+    x, y, z = p[:, :, 0], p[:, :, 1], p[:, :, 2]
+    maw = covered & (x > x0) & (x < x1) & (y > y0) & (y < y1) & (z > z0)
+    teeth = maw * step(*r["teeth_y"], lum) * step(*r["teeth_gr"], gr)
+    eye = np.zeros_like(lum)
+    for ex, ey in r["eyes"]:
+        eye = np.maximum(eye, 1.0 - step(*r["eye_r"], np.hypot(x - ex, y - ey)))
+    eye = eye * (covered & (z > r["eye_z"]))
+    chitin = step(*r["chitin_gr"], gr) * (1.0 - maw) * (1.0 - eye)
+    teeth = teeth * (1.0 - eye)
+    return {"flesh": np.clip(1.0 - chitin - teeth - eye, 0.0, 1.0), "chitin": chitin, "teeth": teeth, "eye": eye}
+
+
+def paint_hide(kind, doc, bin_data, ao, normal_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, mapa normalnych 0..1, maski, pokrycie) w rozmiarze `ao`. Szum i strużki z położenia, więc bez uskoków na szwach."""
+    r = HIDE[kind]
+    size = ao.shape[0]
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+    under = weights[:, [i for i, n in enumerate(names) if n.startswith(r["under"])]].sum(1)
+    tris = tris[np.argsort(-under[tris].mean(1), kind="stable")]              # najpierw ogon, potem korpus: wygrywa to, co rysowane później
+    p, covered = raster(uv, tris, pos.astype(np.float32), size)
+    lin4 = to_linear(albedo_src)
+    m = hide_masks(kind, p, covered, shrink(lin4, size))
+    flesh, chitin, teeth, eye = m["flesh"], m["chitin"], m["teeth"], m["eye"]
+    band, gx, gy = fibres(lin4, r)
+    normal = engrave(normal_src, gx, gy, r["relief"] * (1.0 - (1.0 - r["relief_chitin"]) * chitin) * (1.0 - 0.75 * teeth) * (1.0 - eye), size)
+
+    g, wet = meat_and_shell(r, p, covered, ao, np.clip(shrink(band, size), -1.0, 1.0), flesh, chitin)
+    g += r["teeth"][0] * teeth + r["eye"] * eye
+    wet += r["teeth"][1] * teeth + eye
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, m, covered
+
+
+def meat_and_shell(r, p, covered, ao, fine, flesh, chitin):
+    """Chropowatość i warstwa wody mięsa i pancerza (Żyła i jej gniazda) razy ich maski."""
+    pts = p[covered]
+    grain = np.zeros_like(ao)
+    grain[covered] = 0.6 * noise3(pts, 70.0, 1) + 0.4 * noise3(pts, 170.0, 2) - 0.5
+    run = np.zeros_like(ao)
+    run[covered] = 0.65 * noise3(pts, (60.0, 8.0, 60.0), 3) + 0.35 * noise3(pts, (120.0, 16.0, 120.0), 4)      # strużki: wąskie, wyciągnięte w dół ciała
+    g = (r["flesh"][0] + r["flesh"][1] * (1.0 - ao) + r["noise"][0] * grain - 0.03 * fine) * flesh
+    g += (r["chitin"][0] + r["chitin"][1] * (1.0 - ao) + r["noise"][1] * grain - 0.05 * fine) * chitin
+    lo, rise, streak = r["wet"]
+    wet = (lo + rise * step(0.15, 0.6, ao)) * (1.0 - streak * step(0.35, 0.62, run)) * flesh
+    wet += r["wet_chitin"] * chitin
+    return g, wet
+
+
+# ---------------------------------------------------------------- gniazdo Żyły
+
+def strands(p, covered, r):
+    """Włókna mięsa z położenia: wysokość 0..1 (1 = grzbiet włókna) i jej nachylenie na teksel; na brzegach wysp nachylenie zerowe."""
+    pts = p[covered]
+    bend = np.stack([noise3(pts, 5.0, 11), np.zeros(len(pts), np.float32), noise3(pts, 5.0, 12)], 1) - 0.5      # włókna falują, nie stoją w szeregu
+    q = pts + 0.10 * bend
+    thick = 1.0 - np.abs(2.0 * noise3(q, r["strand"], 13) - 1.0)              # grzbiety, nie plamy
+    thin = 1.0 - np.abs(2.0 * noise3(q, np.asarray(r["strand"]) * 2.3, 14) - 1.0)
+    h = np.zeros(covered.shape, np.float32)
+    h[covered] = 0.68 * thick + 0.32 * thin
+    h = np.where(covered, blur(h, covered, 0.8), 0.0)
+    gy, gx = np.gradient(h)
+    inside = covered.copy()
+    for axis in (0, 1):
+        inside &= np.roll(covered, 1, axis) & np.roll(covered, -1, axis)
+    return h, gx * inside, gy * inside
+
+
+def spikes(pos, tris, r):
+    """Maska kolców na wierzchołkach (0..1): o ile punkt wystaje na zewnątrz jaja ponad średnią okolicy."""
+    points, back = np.unique(np.round(pos * 2000.0).astype(np.int64), axis=0, return_inverse=True)      # szwy UV mają po kilka wierzchołków
+    points = points / 2000.0
+    out = points - np.column_stack([np.zeros(len(points)), np.minimum(points[:, 1], 1.25), np.zeros(len(points))])
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-6)
+    near = cKDTree(points).query_ball_point(points, 0.12)
+    rise = np.array([(points[i] - points[k].mean(0)) @ out[i] for i, k in enumerate(near)])
+    lo, hi, floor = r["spike"]
+    return (step(lo, hi, rise) * (points[:, 1] > floor))[back.ravel()].astype(np.float32)
+
+
+def texel_size(p, covered):
+    """Mediana wielkości teksela w jednostkach modelu."""
+    both = covered[:, 1:] & covered[:, :-1]
+    return float(np.median(np.linalg.norm(p[:, 1:] - p[:, :-1], axis=2)[both]))
+
+
+def paint_nest(kind, doc, bin_data, ao, normal_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, mapa normalnych 0..1, albedo sRGB, maski, pokrycie) w rozmiarze `ao`."""
+    r = NEST[kind]
+    size = ao.shape[0]
+    pos, uv, tris, _names, _weights = mesh(doc, bin_data)
+    img, covered = raster(uv, tris, np.column_stack([pos, spikes(pos, tris, r)]).astype(np.float32), size)
+    p = img[:, :, :3]
+    lin4 = to_linear(albedo_src)
+    c = shrink(lin4, size)
+    soft = 1.5 * size / 1024.0
+    red = np.maximum(gaussian_filter(c[:, :, 0], soft), 1e-3)
+    pore = step(*r["pore_r"], c[:, :, 0]) * (1.0 - step(*r["pore_br"], c[:, :, 2] / np.maximum(c[:, :, 0], 1e-3)))
+    horn = np.clip(img[:, :, 3], 0.0, 1.0) * (1.0 - pore)
+    chitin = np.maximum(step(*r["chitin_gr"], gaussian_filter(c[:, :, 1], soft) / red) * (1.0 - pore), horn)
+    flesh = np.clip(1.0 - chitin - pore, 0.0, 1.0)
+
+    band, gx, gy = fibres(lin4, r)
+    normal = engrave(normal_src, gx, gy, r["relief"] * (1.0 - (1.0 - r["relief_chitin"]) * chitin) * (1.0 - pore), size)
+    h, hx, hy = strands(p, covered, r)
+    n = normal / np.maximum(normal[:, :, 2:3], 0.2)
+    k = r["strand_h"] / texel_size(p, covered) * flesh
+    n[:, :, 0] -= hx * k
+    n[:, :, 1] += hy * k
+    normal = n / np.linalg.norm(n, axis=2, keepdims=True)
+
+    g, wet = meat_and_shell(r, p, covered, ao, np.clip(shrink(band, size), -1.0, 1.0), flesh, chitin)
+    g = g * (1.0 - horn) + r["horn"][1] * horn + r["pore"][0] * pore
+    wet += r["pore"][1] * pore
+
+    lum = (c @ LUM)[:, :, None]
+    out = np.zeros_like(c)
+    for mask, tint, keep, gain in ((flesh, r["tint_flesh"], r["keep"][0], r["gain"][0]), (chitin, r["tint_chitin"], r["keep"][1], r["gain"][1])):
+        t = np.asarray(tint, np.float32)
+        out += (c * keep + lum * t / (t @ LUM) * (1.0 - keep)) * gain * mask[:, :, None]
+    out *= (1.0 + (r["horn"][0] - 1.0) * horn)[:, :, None]
+    out *= (1.0 - r["strand_dark"] * flesh * (1.0 - step(0.25, 0.75, h)))[:, :, None]
+    rim, core = (np.asarray(v, np.float32) for v in r["pore_col"])
+    web = np.ones_like(ao)                                                   # błona pora z ciemniejszymi żyłkami zamiast gładkiej żarówki
+    web[covered] = 1.0 - r["vein"][1] * step(0.72, 0.96, 1.0 - np.abs(2.0 * noise3(p[covered], r["vein"][0], 15) - 1.0))
+    out += (rim + (core - rim) * step(0.45, 0.85, c[:, :, 0])[:, :, None]) * (pore * web)[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(out), {"flesh": flesh, "chitin": chitin, "pore": pore}, covered
