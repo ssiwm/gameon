@@ -1975,8 +1975,8 @@ class BurstSpy extends Node:
 	func mirror_gib(_b: Node, _kind: int, _size: float) -> void: pass
 	func mirror_blood(_pos: Vector2, _radius: float, _acid := false) -> void: pass
 
-## Krople krwi oświetla scena, a ich kolor (liniowy) jest ciemną czerwienią. Do 1.7.972 krew z trafień i kapanie rannego były jasnoróżowe
-## i świeciły w ciemności.
+## Krople krwi oświetla scena, a ich kolor (liniowy) jest ciemną czerwienią. Do 1.7.972 krew z trafień, kapanie rannego i brama hali Żyły
+## były jasnoróżowe i świeciły w ciemności.
 func _test_blood_look() -> void:
 	var was_view: Node = Vfx.view3d
 	var was_quality: int = Settings.quality_idx
@@ -1996,15 +1996,16 @@ func _test_blood_look() -> void:
 			player.hp = 1
 			player._drip_t = 0.0
 			player._update_damage(0.01),
+		"brama hali Żyły": func() -> void: level._vein_gate_rpc(level.map_id, level.vein_gate_closed, false),       # stan bramy bez zmian
 	}
 	for source: String in sources:
 		spy.cfgs.clear()
 		(sources[source] as Callable).call()
 		var bad := spy.cfgs.filter(func(cfg: Dictionary) -> bool:
 			var c: Color = cfg["color"]
-			return not bool(cfg["shaded"]) or c.r > 0.2 or c.r < maxf(c.g, c.b) * 8.0)
+			return not bool(cfg.get("shaded", false)) or c.r > 0.2 or c.r < maxf(c.g, c.b) * 8.0)
 		check("krew (%s): ciemnoczerwone krople w świetle sceny, nie różowe i nie świecące" % source, spy.cfgs.size() >= 1 and bad.is_empty(),
-			"wybuchów %d, złe %s" % [spy.cfgs.size(), str(bad.map(func(cfg: Dictionary) -> String: return "%s shaded=%s" % [cfg["color"], cfg["shaded"]]))])
+			"wybuchów %d, złe %s" % [spy.cfgs.size(), str(bad.map(func(cfg: Dictionary) -> String: return "%s shaded=%s" % [cfg["color"], cfg.get("shaded", false)]))])
 	Vfx.view3d = was_view
 	Settings.quality_idx = was_quality
 	Settings.reduce_fx = was_reduce
