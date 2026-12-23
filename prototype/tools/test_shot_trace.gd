@@ -53,6 +53,7 @@ func _physics() -> void:
 	_fire = null
 
 func _run() -> void:
+	Engine.max_physics_steps_per_frame = 1                         # przy obciążonym procesorze klatka nie przeskakuje kilku kroków lotu pocisku
 	await process_frame
 	var sc := Node2D.new()
 	root.add_child(sc)

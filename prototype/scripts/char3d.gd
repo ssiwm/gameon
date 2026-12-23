@@ -1208,8 +1208,17 @@ const DIP_MAX := 0.30                        ## m: najgłębsze ugięcie bioder
 const SMOOTH_PX := 0.6                       ## px: grunt pod środkiem buta najdalej tyle od linii pięta–czubek = gładkie zbocze (stopnie mają co najmniej 4 px)
 const SLOPE_TILT := 0.1                      ## rad: od takiego nachylenia grunt pod stopą w podporze to zbocze, a nie krawędź stopnia
 const SLOPE_FOLLOW := 3.5                    ## px na klatkę: o tyle stopa w podporze idzie za gruntem zbocza; większa różnica to stopień albo zsunięcie z krawędzi
-const KNEE_CLEAR := 0.05                     ## m: środek kolana najniżej tyle nad gruntem w marszu w kucki po stromym
-const KNEE_UP_MAX := 0.20                    ## m: najwięcej podniesienia bioder dla kolan
+const KNEE_CLEAR := 0.12                     ## m: środek kolana najniżej tyle nad gruntem w marszu w kucki po stromym
+const KNEE_R := 0.09                         ## m: promień bryły kolana przy narożniku stopnia
+const KNEE_EDGE := 2.0                       ## px: różnica gruntu na promieniu kolana większa niż na zboczu 40° = narożnik stopnia
+const KNEE_LIFT := Vector2(0.10, 1.5)        ## m, m/s: najwyżej tyle stopa w locie czeka nad niższym stopniem, aż kolano minie narożnik; tempo opadania
+const KNEE_STEP_UP := 0.12                   ## m: na stopniach w kucki biodra idą co najmniej o tyle wyżej
+const KNEE_LIFT_V := 4.0                     ## m/s: tempo unoszenia
+const KNEE_LIFT_T := 0.06                    ## s: tyle po lądowaniu stopa może jeszcze czekać na kolano
+const KNEE_HIT := 0.03                       ## m: goleń wchodzi w krawędź głębiej: tylna stopa odrywa się od wyższego stopnia
+const KNEE_SWAY := 0.08                      ## m: schodząc w kucki po stopniach, biodra wychodzą tyle w stronę ruchu, dalej od wyższego stopnia
+const KNEE_SWAY_RATE := 8.0                  ## 1/s: tempo tego przesunięcia
+const KNEE_UP_MAX := 0.34                    ## m: najwięcej podniesienia bioder dla kolan
 const KNEE_UP_RATE := Vector2(30.0, 1.2)     ## 1/s: podnoszenie i opadanie — wolne, żeby biodra nie falowały z każdym krokiem
 const DIP_CROUCH := 0.25                     ## część ugięcia w kucaniu: biodra są już nisko, kolano nie wchodzi w ziemię
 const BIG_FALL_VY := 30.0                    ## px/s: ciało 2D spada szybciej — zeskok z dużego stopnia (stopy w locie, nie w podporze)
@@ -1230,6 +1239,10 @@ var _terrain_w := 0.0                        ## 0..1 udział dopasowania do tere
 var _foot_abs := {}                          ## strona → px: wygładzony y gruntu pod stopą na postoju (świat)
 var _hip_abs := NAN                          ## px: wygładzony y, na który schodzą biodra na postoju (świat)
 var _line_abs := NAN                         ## px: wygładzony y linii terenu pod biodrami (świat)
+var _knee_lift := {"Left": 0.0, "Right": 0.0}   ## strona → m: uniesienie stopy w locie, żeby kolano minęło narożnik stopnia
+var _knee_hit := {"Left": 0.0, "Right": 0.0}    ## strona → m: ile kolano albo goleń wchodzi w stopień
+var _knee_sway := 0.0                        ## m: przesunięcie bioder w stronę ruchu (`KNEE_SWAY`)
+var _knee_land_t := {"Left": 0.0, "Right": 0.0}   ## strona → s od lądowania stopy
 var _knee_up := 0.0                          ## m: podniesienie bioder w marszu w kucki po stromym, żeby kolano nie wchodziło w zbocze (`_knee_clear`)
 var _reach_drop := 0.0                       ## m: dodatkowe zejście bioder, żeby stopa w podporze sięgnęła gruntu
 var _line_slope := 0.0                       ## nachylenie linii terenu w tej klatce (px w górę na px w prawo świata)
@@ -6666,7 +6679,7 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if not early and _big_w < 0.5 and since < span and bool(st.get("c", false)) and not is_nan(_line_abs) and not is_nan(float(st.get("lock", NAN))):
 		# zbieganie: stopa za biodrami wysoko nad linią terenu odrywa się, zanim klip skończy podporę (dalej leci jak w locie)
 		var behind := (_foot_x(side) - _gp(_b["Hips"]).origin.x) * signf(_v_skel) < 0.0
-		early = behind and ((_line_abs - float(st["lock"])) / WP_PER_M > LIFT_ABOVE or _body_y - float(st["lock"]) > _leg_lim)
+		early = behind and ((_line_abs - float(st["lock"])) / WP_PER_M > LIFT_ABOVE or _body_y - float(st["lock"]) > _leg_lim or float(_knee_hit[side]) > KNEE_HIT)
 	if not early and since < span and not bool(st.get("c", false)) and not bool(st.get("up", false)) and st.has("h"):
 		# pod stopą wysoki próg, z którego ciało już zeszło: ta podpora mija w locie, stopa nie wraca na górę
 		var edge := float(_ground_at(x, z, LAND_MARGIN)[0])
@@ -6824,7 +6837,7 @@ func _terrain_pose(delta: float) -> void:
 			_ft[side] = {}
 		ground_m = move_toward(ground_m, 0.0, GROUND_FADE * delta) if delta < 0.1 else 0.0
 		hip_terrain = _hip_keep * _terrain_w
-		_move_global(_b["Hips"], Vector3.UP * hip_terrain)
+		_move_global(_b["Hips"], Vector3(_knee_sway, hip_terrain, 0.0))
 		_big_w = move_toward(_big_w, 0.0, delta / 0.6)
 		terrain_steep = move_toward(terrain_steep, 0.0, delta * STEEP_RATE)
 		return
@@ -6947,7 +6960,7 @@ func _terrain_pose(delta: float) -> void:
 		_foot_g[side] = float(_foot_g[side]) - ground_m
 	hip_terrain = (shift + _dip) * _terrain_w
 	_hip_keep = hip_terrain - ground_m
-	_move_global(_b["Hips"], Vector3.UP * _hip_keep)
+	_move_global(_b["Hips"], Vector3(_knee_sway, _hip_keep, 0.0))
 
 ## Ciało stoi na gruncie pod środkiem albo rogiem (prostokąt 10 px), a nie tylko mija krawędź w locie.
 func _touching() -> bool:
@@ -6989,21 +7002,80 @@ func _on_slope() -> bool:
 	var r := float(_probe.call(3.0))
 	return not is_nan(l) and not is_nan(r) and absf(r - l) > 0.6 and absf(float(_probe.call(0.0)) - 0.5 * (l + r)) < SMOOTH_PX
 
-## Marsz w kucki po stromym i zatrzymanie na zboczu: kolano nogi wykrocznej wchodziło w zbocze. Po ułożeniu nóg mierzymy, ile brakuje mu do gruntu, a biodra podnoszą
-## się o tyle od następnej klatki.
+## Marsz w kucki i zatrzymanie na zboczu: kolano nie wchodzi w ziemię ani w narożnik stopnia. Po ułożeniu nóg mierzymy, ile mu brakuje,
+## a biodra podnoszą się o tyle od następnej klatki; na stopniach idą z góry trochę wyżej i bardziej w stronę ruchu.
 func _knee_clear(delta: float) -> void:
 	var low := _run_shares().z
 	var miss := 0.0
-	if low > 0.3 and _probe.is_valid() and _terrain_w > 0.5 and ((terrain_step_w > 0.0 and absf(_line_slope) > 0.1) or _on_slope()):
-		miss = -_knee_up
+	_knee_hit = {"Left": 0.0, "Right": 0.0}
+	if low > 0.3 and _probe.is_valid() and _terrain_w > 0.5 and (terrain_step_w > 0.0 or _on_slope()):
+		var steps := terrain_step_w > 0.0 and absf(_line_slope) > 0.1 and not _on_slope()
+		miss = (KNEE_STEP_UP if steps else 0.0) - _knee_up
 		for side in ["Left", "Right"]:
 			var kn := _gp(_b[side + "Leg"]).origin
 			var g := float(_probe.call(_to_px(kn).x))
 			if not is_nan(g):
 				miss = maxf(miss, g / WP_PER_M + KNEE_CLEAR - kn.y - ground_m)
+				if steps:
+					_knee_hit[side] = maxf(_knee_corner(kn), _knee_corner(kn.lerp(_gp(_b[side + "Foot"]).origin, 0.3)))
+					miss = maxf(miss, _knee_hit[side])
 	else:
 		miss = -_knee_up
+	var sway := 0.0
+	if low > 0.3 and _went_down and terrain_step_w > 0.5 and _terrain_w > 0.5 and absf(_line_slope) > 0.1 and not _on_slope():
+		sway = KNEE_SWAY * signf(_v_skel) * low
+	_knee_sway = lerpf(_knee_sway, sway, 1.0 - exp(-KNEE_SWAY_RATE * delta))
 	_knee_up = clampf(_knee_up + miss * (1.0 - exp(-(KNEE_UP_RATE.x if miss > 0.0 else KNEE_UP_RATE.y) * delta)), 0.0, KNEE_UP_MAX)
+
+## O ile (m) kolano w punkcie `kn` musi się podnieść, żeby jego bryła nie wchodziła w stopień pod sobą ani w narożnik obok.
+func _knee_corner(kn: Vector3, r := KNEE_R) -> float:
+	var x := _to_px(kn).x
+	var y := kn.y + ground_m
+	var g := float(_probe.call(x))
+	if is_nan(g):
+		return 0.0
+	var need := maxf(g / WP_PER_M + r - y, 0.0)
+	for dir: float in [1.0, -1.0]:
+		var top := float(_probe.call(x + dir * r * WP_PER_M))
+		if is_nan(top):
+			continue
+		if top - g > KNEE_EDGE:                                     # stopień obok kolana
+			var free := 0.0
+			var wall := r
+			for i in 4:
+				var mid := 0.5 * (free + wall)
+				if float(_probe.call(x + dir * mid * WP_PER_M)) - g > KNEE_EDGE:
+					wall = mid
+				else:
+					free = mid
+			var deep := top / WP_PER_M - y
+			var w := clampf(1.0 - 1.5 * wall * maxf(deep, 0.0) / (r * r), 0.0, 1.0)      # głęboko obok ściany nie ma czego podnosić
+			need = maxf(need, (deep + sqrt(r * r - wall * wall)) * w)
+	return need
+
+## Schodzenie w kucki po stopniach: stopa w locie opada na niższy stopień dopiero, gdy kolano minie narożnik wyższego. Zwraca uniesienie stopy (m).
+func _knee_lift_step(side: String, target: Vector3, pole: Vector3, delta: float) -> float:
+	var was := float(_knee_lift[side])
+	var low := clampf((_run_shares().z - 0.3) / 0.4, 0.0, 1.0) * terrain_step_w
+	var lift := maxf(was - KNEE_LIFT.y * delta, 0.0)               # od obecnego uniesienia: kolano nad krawędzią nie opada w narożnik
+	_knee_land_t[side] = float(_knee_land_t[side]) + delta if bool((_ft[side] as Dictionary).get("c", false)) else 0.0
+	if low > 0.0 and _probe.is_valid() and absf(_line_slope) > 0.1 and not _on_slope() and float(_knee_land_t[side]) < KNEE_LIFT_T:
+		var la: float = _leg_len[side][0]
+		var lb: float = _leg_len[side][1]
+		var hip := _gp(_b[side + "UpLeg"]).origin
+		for i in 5:
+			var d := target + Vector3.UP * lift - hip
+			var dist := clampf(d.length(), absf(la - lb) + 0.001, (la + lb) * 0.999)
+			var dn := d.normalized()
+			var x := (la * la - lb * lb + dist * dist) / (2.0 * dist)
+			var pv := (pole - dn * pole.dot(dn)).normalized()
+			var need := _knee_corner(hip + dn * x + pv * sqrt(maxf(la * la - x * x, 0.0)), KNEE_R + 0.015)
+			if need < 0.003:
+				break
+			lift = minf(lift + 1.3 * need, KNEE_LIFT.x)
+	lift = minf(lift, was + KNEE_LIFT_V * delta)
+	_knee_lift[side] = lift
+	return lift * low
 
 ## Prędkość ciała 2D w pionie i sprężyste ugięcie bioder po lądowaniu z zeskoku z dużego stopnia (bieg dalej, bez pozy lotu i przysiadu):
 ## lądowanie z prędkością v daje ugięcie z prędkością DIP_K·v, sprężyna DIP_W / DIP_Z wraca w ok. 0,2 s. Teleport (skok y) się nie liczy.
@@ -7256,6 +7328,7 @@ func _pose_legs(e: float) -> void:
 				target += (_reach_off[side] as Vector3) * _terrain_w
 			else:
 				_reach_off[side] = Vector3.ZERO
+			target.y += _knee_lift_step(side, target, pole, _pose_dt) * _terrain_w
 		if e > 0.001:
 			# upadek: stopy zostają na ziemi, dopóki biodra opadają (kolana się uginają), potem nogi podążają sztywno za ciałem
 			var rigid := _gp(foot).origin
@@ -7309,7 +7382,7 @@ func _pose_legs(e: float) -> void:
 				var on_grade := smoothstep(0.05, 0.2, absf(grade_ft)) * (1.0 - kneel_k)
 				if on_grade > 0.0:
 					var g_ft := float(_foot_g[side]) * _terrain_w           # but obraca się wokół kostki, więc linia zbocza pod nią leży niżej
-					var low_at := grade_ft + asin(clampf((toe_h - (foot_p.y - g_ft) * cos(grade_ft) - _ankle_y * (1.0 - cos(grade_ft))) / span_ft, -1.0, 1.0))
+					var low_at := grade_ft + asin(clampf((maxf(toe_h, _sk.get_bone_global_rest(toe).origin.y) - (foot_p.y - g_ft) * cos(grade_ft) - _ankle_y * (1.0 - cos(grade_ft))) / span_ft, -1.0, 1.0))
 					turn = lerpf(turn, maxf(wrapf(low_at - atan2(toe_p.y - foot_p.y, toe_p.x - foot_p.x), -PI, PI), 0.0), on_grade)
 					# but leży na zboczu: palce prosto, a nie zadarte jak w klipie, w którym noga stoi na czubku
 					var lying := on_grade * (1.0 - smoothstep(0.02, 0.10, foot_p.y - g_ft - _ankle_y))

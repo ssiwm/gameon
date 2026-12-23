@@ -479,7 +479,7 @@ func _uphill() -> void:
 			var kn: Vector3 = _c._gp(_c._b[s + "Leg"]).origin
 			if i >= 90:
 				knee = minf(knee, kn.y + float(_c.ground_m) - (float(_ground.call(_c._to_px(kn).x)) - _body_y) / Char3D.WP_PER_M)
-	check("marsz w kucki pod górę 40°: kolano najniżej %.2f m nad zboczem (≥ −0,02)" % knee, knee >= -0.02)
+	check("marsz w kucki pod górę 40°: środek kolana najniżej %.2f m nad zboczem (≥ 0,05)" % knee, knee >= 0.05)
 	_c.uphill_k = 1.0
 	_x = 0.0
 	_body_y = 0.0
@@ -684,6 +684,64 @@ func _stop_stairs() -> void:
 		check("stop na schodach %s: model nie wchodzi z powrotem na wyższy stopień (podnosi się o %.2f m, ≤ %.2f)" % [q[0], climb, q[7]], climb <= float(q[7]))
 		check("stop na schodach %s: but nie zachodzi w ścianę stopnia (grunt pod nim najwyżej %+.2f m nad podeszwą, ≤ 0,10)" % [q[0], into], into <= 0.10)
 	_c.back_run = false
+	_c.clips_on = clips
+	_x = 0.0
+	_body_y = 0.0
+
+## Marsz w kucki po stopniach 8 px przodem i tyłem: kolano mija narożnik, a nie przez niego przechodzi. Marsz tyłem pod górę 40°: but
+## z uniesioną piętą stoi palcami na zboczu, a nie w nim.
+func _knees_and_toes() -> void:
+	var clips: bool = _c.clips_on
+	_c.clips_on = true
+	_ground = func(dx: float) -> float: return -8.0 * ceilf(maxf(dx + _x, 0.0) / 12.0)
+	for back: bool in [true, false]:
+		var near := INF
+		for k in 8:
+			_x = -12.0 - k * 1.5
+			_body_y = 0.0
+			_c.back_run = false
+			var face := -1.0 if back else 1.0
+			_settle("crouch", face)
+			_c.back_run = back
+			var vy := 0.0
+			for i in 120:
+				_x += 45.0 * DT
+				var sup := maxf(float(_ground.call(-5.0)), float(_ground.call(5.0)))
+				if _body_y > sup + 0.01:
+					vy -= 900.0 * DT
+					_body_y = maxf(_body_y + vy * DT, sup)
+				if _body_y <= sup + 0.01:
+					_body_y = sup
+					vy = 0.0
+				_frame("crouch_walk", face, 45.0)
+				for s in ["Left", "Right"]:
+					var kn: Vector3 = _c._gp(_c._b[s + "Leg"]).origin
+					var at := Vector2(_x + _c._to_px(kn).x, (kn.y + float(_c.ground_m)) * Char3D.WP_PER_M + _body_y)
+					var step := ceilf(maxf(at.x, 0.0) / 12.0)
+					for n in [step - 1.0, step]:                        # narożnik stopnia n: x = 12 n, wysokość −8 n
+						if at.x < -1.0 or n < 0.0 or at.y > -8.0 * n + 2.0:
+							continue
+						var corner := Vector2(12.0 * n, -8.0 * n)           # nad stopniem liczy się wysokość, obok ściany odległość od narożnika
+						near = minf(near, (at.distance_to(corner) if at.x > corner.x else at.y - corner.y) / Char3D.WP_PER_M)
+		check("w kucki %s po stopniach 8 px: środek kolana najbliżej %.2f m od stopnia (≥ 0,01)" % ["tyłem" if back else "przodem", near], near >= 0.01)
+	_ground = func(dx: float) -> float: return 0.84 * (dx + _x)
+	var player: GDScript = load("res://scripts/player.gd")
+	var up: float = player.uphill_factor(45.0, Vector2(-0.84, -1.0).normalized())
+	_x = 0.0
+	_c.back_run = true
+	_c.uphill_k = up
+	var deep := INF
+	for i in 200:
+		_x += 45.0 * up * DT
+		_body_y = 0.84 * (_x + 5.0)
+		_frame("crouch_walk", -1.0, 45.0)
+		if i >= 60:
+			for s in ["Left", "Right"]:
+				var toe: Vector3 = _c._gp(_c._leg_toe[s]).origin
+				deep = minf(deep, (toe.y + float(_c.ground_m) - (float(_ground.call(_c._to_px(toe).x)) - _body_y) / Char3D.WP_PER_M) * cos(atan(0.84)))
+	check("w kucki tyłem pod górę 40°: staw palców najniżej %.3f m nad zboczem (≥ 0,025)" % deep, deep >= 0.025)
+	_c.back_run = false
+	_c.uphill_k = 1.0
 	_c.clips_on = clips
 	_x = 0.0
 	_body_y = 0.0
@@ -993,6 +1051,7 @@ func _process(_d: float) -> bool:
 	_transitions()
 	_stop_stairs()
 	_stop_up()
+	_knees_and_toes()
 	_quick()
 	_fast_screen()
 	# 5. lot: bez sondy dopasowanie wygasa
