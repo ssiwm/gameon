@@ -9959,7 +9959,8 @@ func _apply_biped(p: Dictionary) -> void:
 			var reach: float = (_leg_len[side][0] + _leg_len[side][1]) * 0.97
 			var free := hip.y - target.y - sqrt(maxf(reach * reach - Vector2(hip.x - target.x, hip.z - target.z).length_squared(), 0.0))
 			# druga w powietrzu albo dalej od celu, więc pierwsza zrobi krok: ta niesie ciężar
-			var last: bool = one and _foot_locks.has(side) and (_steps.has("Left" if side == "Right" else "Right") or _farther("Left" if side == "Right" else "Right", far))
+			var last: bool = one and _foot_locks.has(side) and (_steps.has("Left" if side == "Right" else "Right") and float(_cw.get("walk", 0.0)) < STEP_GAIT \
+				or _farther("Left" if side == "Right" else "Right", far))
 			if _foot_locks.has(side) and (last or target.y <= _ground_y(side) + stance_tol):
 				var locked: Vector3 = _sk.global_transform.affine_inverse() * (_foot_locks[side] as Vector3)
 				if locked.distance_to(target) < hold:
@@ -10078,7 +10079,9 @@ func _apply_biped(p: Dictionary) -> void:
 			# IK nie może utrzymać podpory poza zasięgiem: zwolnij kotwicę, nie deklaruj nieruchomej stopy.
 			_foot_locks.erase(side)
 		_set_global_basis(foot, fb)
-		if grounded:
+		if one and grounded and _foot_locks.has(side):
+			stood[side] = [target, pole, fb]                    # podeszwę wyrównuje przebieg niżej, raz, gdy stoją już obie nogi
+		elif grounded:
 			for correction in 2:
 				var penetration := _sole_penetration(side)
 				if penetration < 0.001: break
@@ -10088,8 +10091,6 @@ func _apply_biped(p: Dictionary) -> void:
 				_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, pole)
 				_set_global_basis(foot, fb)
 				if _foot_locks.has(side): _foot_locks[side] = world
-			if one and _foot_locks.has(side):
-				stood[side] = [target, pole, fb]
 		_foot_world[side] = _sk.global_transform * _gp(foot).origin
 	# Stojąca stopa Ślepca równo z ziemią, gdy obie nogi mają już swoją pozę: skóra palców jednej stopy idzie w kilku procentach za drugą, więc
 	# poprawka wyżej, liczona przed ruchem drugiej, zostawiała ją do 6 cm nad ziemią albo pod nią.
