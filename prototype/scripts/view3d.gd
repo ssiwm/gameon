@@ -2340,10 +2340,10 @@ func _sync_enemies(delta: float) -> void:
 		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
 			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
-			if e.call("take_death_contact") and on_screen:
+			if e.call("take_death_contact") and (on_screen or String(info["kind"]) == "leech"):
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
 				if String(info["kind"]) == "leech":
-					_leech_fall(e, src)
+					_leech_fall(e, src, on_screen)
 				else:
 					_corpse_sound(String(info["kind"]), feet)
 			if not on_screen or bool(e.get("finished")):
@@ -2383,7 +2383,12 @@ func _corpse_sound(k: String, feet: Vector2) -> void:
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)
 
 ## Zabita Pijawka wali się na taflę: woda bryzga na całej długości ciała, najmocniej tam, gdzie leci łeb. Zabita pod wodą tylko tonie.
-func _leech_fall(e: Node3D, src: Node2D) -> void:
+## Poza kadrem model nie ma pozy, więc o upadku mówi stan bossa (`died_up`), a zostaje sam odgłos.
+func _leech_fall(e: Node3D, src: Node2D, on_screen: bool) -> void:
+	if not on_screen:
+		if bool(src.get("died_up")):
+			Audio.play_variant_at("leech_fall", 2, Vector2(src.global_position.x, float(src.surf_y)), Audio.BUS_STALKER, 1.0, 1.0)
+		return
 	if not bool(e.call("leech_falls")):
 		return
 	var axis: PackedVector3Array = e.call("body_axis")
@@ -2392,8 +2397,7 @@ func _leech_fall(e: Node3D, src: Node2D) -> void:
 	for k: Vector2 in [Vector2(0.3, 1.0), Vector2(0.65, 1.7), Vector2(1.0, 2.2)]:
 		Vfx.body_splash(src.get_parent(), Vector2(lerpf(from, to, k.x) / PX, float(src.surf_y)), k.y)
 	var at := Vector2(lerpf(from, to, 0.6) / PX, float(src.surf_y))
-	Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, 5.0, 0.38)
-	Audio.play_at("land_hard", at, Audio.BUS_WORLD, -4.0, 0.6)
+	Audio.play_variant_at("leech_fall", 2, at, Audio.BUS_STALKER, 1.0, 1.0)
 	src.call("_shake_near", 4.0)
 
 ## Powierzchnia pod stopami (px) dla dźwięku kroku, upadku i pyłu (`enemy_fx.gd`): woda tam, gdzie postać brodzi (`Level3D.wade_at`),

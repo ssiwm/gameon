@@ -36,6 +36,7 @@ const SHORE_REACH := 44.0                 ## gracz na brzegu tak blisko basenu t
 const SHORE_LUNGE := 22.0                 ## …a Pijawka wyskakuje z wody dalej (zasięg ugryzienia +22 px), żeby go dosięgnąć
 ## …po czym na SHORE_REST s (od wynurzenia) odpuszcza brzeg i odpływa na środek basenu. Opinia testera 2026-10-29: kto nie wbiegł
 ## na arenę od razu, ten miał Pijawkę zaparkowaną przy brzegu — co 1,8 s zasadzka w tym samym miejscu, wejście na kładki odcięte.
+## Odpoczynek dotyczy wyboru celu: drugi punkt zasadzki (faza 3), jeśli wypadnie przy krawędzi, gryzie wtedy także na brzegu (decyzja autora 2026-12-23).
 const SHORE_REST := 5.0
 const SPIT_RANGE := 340.0                 ## faza 2+: gracz poza zasięgiem zasadzki w tej odległości dostaje kwasem
 const SPIT_WINDUP := [0.0, 0.9, 0.7]      ## zapowiedź plucia (s) w fazach 1–3
@@ -374,6 +375,8 @@ func reset_enemy() -> void:
 	_set_hitbox(false)
 	visible = true
 	_gone = false
+	_stop_warn()
+	_hurt_snd = 0.0
 	_hide_t = -1.0
 	_anim = ""
 	_applied = ""
@@ -389,8 +392,10 @@ func reset_enemy() -> void:
 func _physics_process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	_react_cd = maxf(0.0, _react_cd - delta)
+	_tick_warn(delta)
 	if not NoiseMgr.is_server():
 		_client_tick(delta)
+		_track_swim(delta)
 		return
 	if state == State.AWAKE:
 		_tick_reveal(delta)
@@ -400,6 +405,7 @@ func _physics_process(delta: float) -> void:
 		_tick_surge(delta)
 	elif surge_state == "fall":
 		_tick_surge_fall(delta)
+	_track_swim(delta)
 	_net_t -= delta
 	if _net_t <= 0.0:
 		_send_state(false)
@@ -481,7 +487,7 @@ func _tick_surge(delta: float) -> void:
 			if _surge_cd <= 0.0:
 				surge_state = "warn"
 				_surge_t = 0.0
-				_event.rpc("surge_warn")
+				_event.rpc("surge_warn", 0, false, -1.0, SURGE_WARN * tide)
 		"warn":
 			_surge_t += delta
 			if _surge_t >= SURGE_WARN * tide:
@@ -582,7 +588,7 @@ func _tick_mode(delta: float) -> void:
 				_t_mode = float(WINDUP[ph]) * timing * _dmul()
 				second_x = _pick_second_x(tgt) if phase >= 3 else -1.0
 				_shore_ambush = tgt.global_position.x < pool_x0 or tgt.global_position.x > pool_x1
-				_event.rpc("windup")
+				_event.rpc("windup", 0, false, second_x, _t_mode)
 			elif tgt == null and spitter != null and _cd <= 0.0 and absf(spitter.global_position.x - global_position.x) <= SPIT_RANGE * 0.9:
 				_begin_spit(spitter, float(SPIT_WINDUP[ph]) * timing * _dmul())
 		Mode.WIND:
@@ -757,7 +763,7 @@ func _begin_spit(st: Node2D, windup: float) -> void:
 	mode = Mode.WIND
 	_t_mode = windup
 	second_x = -1.0
-	_event.rpc("windup")
+	_event.rpc("windup_spit", 0, false, -1.0, windup)
 	_send_state(true)
 
 func _clear_spit_mark() -> void:
@@ -901,6 +907,8 @@ func _hit(dmg: float, surfaced: bool) -> void:
 	if hp <= 0.0:
 		_die()
 	else:
+		if surfaced:
+			_hurt_voice()                                  # po zmianie fazy: jej ryk jest ważniejszy niż skowyt
 		_send_state(false)
 
 func _die() -> void:
@@ -910,6 +918,7 @@ func _die() -> void:
 		grab_victim_id = 0
 		if is_instance_valid(v):
 			v.deliver_grab(false, Vector2.ZERO)
+	var up := mode == Mode.UP or mode == Mode.GRAB
 	state = State.DEAD
 	mode = Mode.UP
 	second_x = -1.0
@@ -922,7 +931,7 @@ func _die() -> void:
 	NoiseMgr.add_noise(N_DEATH, global_position, "boss")
 	print("[BOSS] Pijawka nie żyje")
 	_drop_boss_loot()
-	_event.rpc("death")
+	_event.rpc("death", int(up))
 	_send_state(true)
 	died.emit()
 
@@ -960,19 +969,24 @@ func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv
 	grab_victim_id = gv
 	grab_progress = gp
 	grab_time_left = gt
-	if hits != _hits and _have_srv and (m == Mode.UP or m == Mode.GRAB):
+	var hurt := hits != _hits and _have_srv and (m == Mode.UP or m == Mode.GRAB)
+	if hurt:
 		_on_hit_flash()
 	_hits = hits
 	if m != Mode.SUB:
 		_dived = _dived and m == mode                  # nowe wynurzenie: następne nurkowanie znów wolno pokazać
 	elif s == State.AWAKE and (mode == Mode.UP or mode == Mode.GRAB):
 		_begin_dive()                                  # stan wyprzedził zdarzenie „dive”: model nurkuje już teraz, zamiast zniknąć i wrócić
+	if s != State.AWAKE and state == State.AWAKE:
+		_stop_warn()                                   # porażka w zapowiedzi: `reset_enemy` działa tylko na serwerze
 	state = s
 	hp = h
 	max_hp = mh
 	if m != mode:
 		_set_hitbox(m == Mode.UP or m == Mode.GRAB)
 	mode = m
+	if hurt:
+		_hurt_voice()                                  # dopiero z nowym stanem: pierwsze trafienie po wynurzeniu przychodzi z nim w jednej paczce
 	revealed = rev
 	phase = ph
 	_x_srv = x
@@ -1011,17 +1025,27 @@ func _client_tick(delta: float) -> void:
 			_shift += x0 - global_position.x                         # cofnięcie po uwolnieniu: ciało dojeżdża płynnie, jak u serwera
 
 ## `at`: miejsce drugiego punktu zasadzki (px) — stan z `second_x` potrafi przyjść po zdarzeniu albo je wyprzedzić.
-## `who`: przy wynurzeniu `player_id` ugryzionego, po którego sięga paszcza (0 — nikt).
+## `who`: przy wynurzeniu `player_id` ugryzionego, po którego sięga paszcza (0 — nikt), przy śmierci 1, gdy ginie nad wodą. `secs`: ile s zapowiedzi zostało do ciosu.
 @rpc("authority", "call_local", "reliable")
-func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
+func _event(kind: String, who := 0, left := false, at := -1.0, secs := 0.0) -> void:
 	var pos := global_position
 	match kind:
 		"awaken":
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -4.0, 0.8)     # muzyka: scena bossa z uderzeniem (E4)
-		"windup":
+		"windup":                                                       # bąble gęstniejące ku górze: idzie zasadzka
 			_dived = false
 			_set_anim("peek")
-			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 0.0, 0.55)
+			if at >= 0.0 and second_geyser(at):                           # dwa punkty zasadzki: głośniej i z napisem ten, który jest bliżej gracza
+				var spot := Vector2(second_spot(at), pos.y)
+				var under := Audio.listener().distance_to(spot) < Audio.listener().distance_to(pos)
+				_warn_snd("leech_windup", 3, pos, Audio.BUS_STALKER, -4.0 if under else 0.0, secs, not under)
+				_warn_snd("leech_windup", 3, spot, Audio.BUS_STALKER, 0.0 if under else -4.0, secs, under)
+			else:
+				_warn_snd("leech_windup", 3, pos, Audio.BUS_STALKER, 0.0, secs)
+		"windup_spit":                                                  # długi, dławiący haust: idzie kwas (`_begin_spit`)
+			_dived = false
+			_set_anim("peek")
+			_warn_snd("leech_spit_charge", 2, pos, Audio.BUS_STALKER, 0.0, secs)
 		"surface":
 			_bite_id = who
 			_bite_at = Vector2.INF
@@ -1045,17 +1069,18 @@ func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 		"dragged":
 			_begin_dive()
 			Vfx.body_splash(get_parent(), pos, 2.0)
-			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 4.0, 0.4)
-			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, 0.0, 0.85)
+			Audio.play_variant_at("leech_drag", 2, pos, Audio.BUS_WORLD, 0.0, 1.0)
 			_shake_near(5.0)
 		"dive":
 			_begin_dive()
 			Vfx.body_splash(get_parent(), pos, 0.9)
-			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, -2.0, 0.7)
+			Audio.play_variant_at("leech_dive", 2, pos, Audio.BUS_WORLD, 0.0, 1.0)
 		"phase2":
-			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -3.0, 0.9)
+			_mute_hurt(BIG_VOICE)
+			Audio.play_variant_at("leech_roar", 2, pos, Audio.BUS_STALKER, -3.0, 1.0)
 			_shake_near(3.0)
 		"phase3":
+			_mute_hurt(BIG_VOICE)
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, 0.0, 0.8)     # muzyka: faza 3 (E4)
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 3000
 			_shake_near(6.0)
@@ -1068,15 +1093,14 @@ func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 		"surge_warn":
 			surge_state = "warn"
 			_surge_t = 0.0
-			Audio.play_variant_at("amb_thud", 2, Vector2(pool_x0 + (pool_x1 - pool_x0) * 0.5, surf_y), Audio.BUS_AMB, 2.0, 0.5)
+			_warn_snd("leech_surge_warn", 1, Vector2(pool_x0 + (pool_x1 - pool_x0) * 0.5, surf_y), Audio.BUS_WORLD, 2.0, secs)
 			Audio.sting(1)
 			_shake_near(1.5)
 		"surge_on":
 			surge_state = "on"
 			_surge_t = 0.0
 			var mid := Vector2(pool_x0 + (pool_x1 - pool_x0) * 0.5, surf_y)
-			Audio.play_variant_at("step_water", 3, mid, Audio.BUS_WORLD, 6.0, 0.4)
-			Audio.play_variant_at("explosion", 2, mid, Audio.BUS_WORLD, -8.0, 0.5)
+			Audio.play_variant_at("leech_surge_hit", 2, mid, Audio.BUS_WORLD, 1.0, 1.0)
 			for sx in 4:
 				Vfx.body_splash(get_parent(), Vector2(lerpf(pool_x0, pool_x1, (float(sx) + 0.5) / 4.0), surf_y), 1.4)
 			_shake_near(4.0)
@@ -1084,12 +1108,15 @@ func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 			surge_state = "idle"
 			_surge_t = 0.0
 		"surge_off":
+			var came := surge_state != "warn"                            # zabita w ostrzeżeniu: fala nie przyszła, więc nic nie odpływa
 			if surge_state != "fall":
 				_fall_from = surge_level()
 			surge_state = "fall"
 			_surge_t = 0.0
-			Audio.play_variant_at("step_water", 3, Vector2(pool_x0 + (pool_x1 - pool_x0) * 0.5, surf_y), Audio.BUS_WORLD, 0.0, 0.7)
+			if came:
+				Audio.play_variant_at("leech_surge_fall", 1, Vector2(pool_x0 + (pool_x1 - pool_x0) * 0.5, surf_y), Audio.BUS_WORLD, 0.0, 1.0)
 		"fury":
+			_mute_hurt(BIG_VOICE)
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, 1.0, 0.75)
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 1800
 			_shake_near(5.0)
@@ -1098,8 +1125,10 @@ func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 			Vfx.body_splash(get_parent(), spot, 1.3, second_geyser(at), clampf((at - spot.x) / SHORE_REACH, -1.0, 1.0) if at >= 0.0 else 0.0)
 			Audio.play_variant_at("step_water", 3, spot, Audio.BUS_WORLD, 2.0, 0.55)
 		"death":
-			Audio.play_variant_at("explosion", 2, pos, Audio.BUS_WORLD, -2.0, 0.6)
-			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -2.0, 0.7)
+			died_up = who != 0
+			_stop_warn()
+			_mute_hurt(BIG_VOICE)
+			Audio.play_variant_at("leech_death", 2, pos, Audio.BUS_STALKER, 1.0, 1.0)      # sam głos; zwalenie do wody (`leech_fall`) gra view3d.gd `_leech_fall`, gdy ciało naprawdę upadnie
 			_shake_near(6.0)
 			Feel.hitstop(0.1)
 			Vfx.blood(get_parent(), pos + Vector2(0, -26), Vector2.UP, 14)              # bez kawałków mięsa: ciało zostaje w całości
@@ -1111,9 +1140,101 @@ func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 				_hide_t = DEATH_HIDE                                         # sprite jeszcze gra animację śmierci (drgawki, upadek, zanurzenie)
 			_shape.set_deferred("disabled", true)
 
+# ---------------------------------------------------------------- dźwięki ciągłe i odzew (kosmetyka, u każdego lokalnie)
+
+const HURT_SND := 0.8                     ## s: głos bólu nie częściej niż tyle (seria z karabinu to jeden skowyt)
+const BIG_VOICE := 1.9                    ## s: przez tyle ryk fazy, krzyk furii i śmierć zagłuszałyby skowyt, więc milczy
+const SWIM_DB := Vector2(-12.0, -3.0)     ## dB pętli płynięcia: stoi pod wodą, płynie (szybkość fazy 1 i każda większa)
+const SWIM_JUMP := 600.0                  ## px/s: szybciej się nie płynie (furia 245), więc to skok pozycji — cofnięcie albo powrót na start
+const SWIM_SAY := 15000                   ## ms: napis pętli płynięcia nie częściej, bo wraca po każdym nurkowaniu
+var died_up := false                      ## zabita nad wodą: ciało pada na taflę (view3d.gd `_leech_fall`)
+var _swim_said := -SWIM_SAY
+var _hurt_snd := 0.0
+var _loop_x := 0.0
+var _swim_v := 0.0                        ## 0…1 wygładzona szybkość płynięcia dla głośności pętli
+
+## Zapowiedź kończy się z ciosem, choć okno ataku zależy od trudności, fazy i furii. WARN_HIT: sekunda w pliku, w której ma paść cios
+## (tuż za kulminacją). Tempo zmienia się najwyżej o WARN_PITCH; dłuższe okno: dźwięk rusza później, krótsze: od środka pliku.
+const WARN_HIT := {"leech_windup": 0.88, "leech_spit_charge": 0.88, "leech_surge_warn": 2.2}
+const WARN_PITCH := Vector2(0.85, 1.2)
+var _warn_wait: Array[Array] = []         ## odłożone zapowiedzi: [s do startu, klucz, miejsce, szyna, dB, tempo]
+
+## Tempo, opóźnienie startu (s) i początek w pliku (s) dla zapowiedzi z ciosem w sekundzie `hit` pliku i okna `window` s (0: bez dopasowania).
+static func warn_plan(hit: float, window: float) -> Vector3:
+	if window <= 0.0:
+		return Vector3(1.0, 0.0, 0.0)
+	var pitch := clampf(hit / window, WARN_PITCH.x, WARN_PITCH.y)
+	return Vector3(pitch, maxf(window - hit / pitch, 0.0), maxf(hit - window * pitch, 0.0))
+
+func _warn_snd(fam: String, count: int, pos: Vector2, bus: String, vol: float, window: float, captioned := true) -> void:
+	var key: String = Audio.pick(fam, count)
+	var plan := warn_plan(float(WARN_HIT[fam]), window)
+	if captioned:
+		Audio.caption_at(key, pos)                # napis od razu, także gdy dźwięk rusza później
+	if plan.y > 0.0:
+		_warn_wait.append([plan.y, key, pos, bus, vol, plan.x])
+	else:
+		Audio.play_at(key, pos, bus, vol, plan.x, false, plan.z)
+
+func _tick_warn(delta: float) -> void:
+	for i in range(_warn_wait.size() - 1, -1, -1):
+		var w := _warn_wait[i]
+		w[0] = float(w[0]) - delta
+		if float(w[0]) <= 0.0:
+			_warn_wait.remove_at(i)
+			Audio.play_at(w[1], w[2], w[3], w[4], w[5], false)
+
+## Śmierć, porażka albo koniec mapy w zapowiedzi: ciosu nie będzie, więc milknie.
+func _stop_warn() -> void:
+	_warn_wait.clear()
+	for fam: String in WARN_HIT:
+		Audio.fade_voices(fam)
+
+func _mute_hurt(secs: float) -> void:
+	_hurt_snd = maxf(_hurt_snd, secs)
+	Audio.fade_voices("leech_hurt", 0.03)
+
+## Szybkość z kroku fizyki, bo tylko w nim zmienia się położenie: liczona w klatkach obrazu ściszała pętlę o 5 dB przy 144 FPS.
+func _track_swim(delta: float) -> void:
+	var v := absf(global_position.x - _loop_x) / maxf(delta, 0.001)
+	_loop_x = global_position.x
+	if v > SWIM_JUMP:
+		v = 0.0
+	_swim_v = lerpf(_swim_v, clampf(v / float(SPEED[0]), 0.0, 1.0), 1.0 - exp(-delta * 4.0))
+
+func _loop_id(key: String) -> String:
+	return "%s_%d" % [key, get_instance_id()]
+
+## Pętle trwają dokładnie tyle co stan: ssanie w chwycie, płynięcie pod wodą (stojąc ciszej).
+func _sync_loops(delta: float) -> void:
+	_hurt_snd = maxf(_hurt_snd - delta, 0.0)
+	var awake := state == State.AWAKE and visible
+	_loop("leech_suck_loop", awake and mode == Mode.GRAB, 0.0)
+	_loop("leech_swim_loop", awake and mode == Mode.SUB, lerpf(SWIM_DB.x, SWIM_DB.y, _swim_v))
+
+func _loop(key: String, on: bool, db: float) -> void:
+	var id := _loop_id(key)
+	if on:
+		if not Audio.loop_playing(id):                  # pętla sama nie wysyła napisu
+			var now := Time.get_ticks_msec()
+			if key != "leech_swim_loop" or now - _swim_said >= SWIM_SAY:
+				Audio.caption_at(key, global_position)
+				_swim_said = now if key == "leech_swim_loop" else _swim_said
+		Audio.start_loop_at(key, self, Audio.BUS_WORLD if key == "leech_swim_loop" else Audio.BUS_STALKER, db, true, id)      # powtórzone wywołanie ustawia samą głośność
+	elif Audio.loop_playing(id):
+		Audio.stop_loop(id)
+
+## Bez pytania o `loop_playing`: dzieci wychodzą z drzewa pierwsze, więc odtwarzacz już nie gra, a wpis w rejestrze pętli by został.
+func _exit_tree() -> void:
+	if Audio.is_inside_tree():                    # przy zamykaniu gry drzewa już nie ma, a wyciszanie potrzebuje tweena
+		_stop_warn()
+	for key in ["leech_suck_loop", "leech_swim_loop"]:
+		Audio.stop_loop(_loop_id(key))
+
 # ---------------------------------------------------------------- rysowanie
 
 func _process(delta: float) -> void:
+	_sync_loops(delta)
 	if not visible:
 		return
 	if _hide_t >= 0.0:
@@ -1197,6 +1318,12 @@ func _on_hit_flash() -> void:
 		_react_cd = REACT_EVERY
 		_hit_seq += 1
 		_hit_push = _push
+
+## Skowyt trafionej nad wodą: u serwera z `_hit`, u klienta z `_sync`.
+func _hurt_voice() -> void:
+	if _hurt_snd <= 0.0 and state == State.AWAKE and (mode == Mode.UP or mode == Mode.GRAB):
+		_hurt_snd = HURT_SND
+		Audio.play_variant_at("leech_hurt", 3, global_position, Audio.BUS_STALKER, -3.0, 1.0)
 
 func _animate_sprite(delta: float) -> void:
 	if _spr.is_empty():

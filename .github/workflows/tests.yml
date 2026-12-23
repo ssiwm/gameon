@@ -162,6 +162,11 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --mission=z1_m1 --passtest --autoquit=20 2>&1 | tee passtest.log
           grep -a "\[PASS-TEST\] PASS (0" passtest.log
+      - name: Dźwięki Pijawki — własny dźwięk każdego zdarzenia, zapowiedzi do odróżnienia, pętle gasną (test_leech_sound.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_sound.gd -- --host --nobot --mission=z1_b1 --port=24917 2>&1 | tee leech_sound.log
+          grep -a "\[LEECH-SOUND\] PASS$" leech_sound.log
+          ! grep -a "SCRIPT ERROR" leech_sound.log
       - name: Droga dźwięku po mapie (test_sound_grid.gd)
         run: |
           godot --headless --path prototype -s tools/test_sound_grid.gd 2>&1 | tee soundgrid.log

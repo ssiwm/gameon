@@ -135,7 +135,7 @@ func _host() -> void:
 	root.get_node("Director").set_process(false)
 	var came := [0]                                    # ilu klientów weszło od początku (kto wyszedł, też się liczy)
 	root.multiplayer.peer_connected.connect(func(_id: int) -> void: came[0] += 1)
-	_check(await _until(func() -> bool: return _players.get_child_count() == 2), "klient dołączył")
+	_check(await _until(func() -> bool: return _players.get_child_count() == 2, 110.0), "klient dołączył")
 	_me._invuln = 9999.0
 	_me.global_position = Vector2(MID, DECK)
 	await _wait(1.0)
@@ -175,7 +175,7 @@ func _host() -> void:
 	_b._cd = 999.0
 	_b.mode = _b.Mode.WIND
 	_b._t_mode = 0.4
-	_b._event.rpc("windup")
+	_b._event.rpc("windup", 0, false, -1.0, 0.4)
 	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 5.0), "klient schwytany")
 	_b._t_mode = 999.0
 	var gap := await _coil_gap(other, 2.0)
@@ -234,7 +234,7 @@ func _host() -> void:
 func _client() -> void:
 	_check(await _until(func() -> bool:
 		_b = get_first_node_in_group("boss")
-		return _b != null and _b._have_srv and _players.has_node(str(root.multiplayer.get_unique_id())), 60.0), "w grze, stan bossa odebrany")
+		return _b != null and _b._have_srv and _players.has_node(str(root.multiplayer.get_unique_id())), 120.0), "w grze, stan bossa odebrany")
 	if _b == null:
 		return
 	_me = _players.get_node(str(root.multiplayer.get_unique_id()))
@@ -311,6 +311,13 @@ func _stay() -> void:
 	var seq := int(_b.view_info()["hit_seq"])
 	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0) and int(_b.view_info()["hit_push"]) == -1, "trafienie w chwycie: reakcja u klienta, w stronę lotu kuli (%d)" % int(_b.view_info()["hit_push"]))
 	_check((_b.view_info()["hit_at"] as Vector2).distance_to(HIT_AT) < 2.0, "rana u klienta w tym samym miejscu co na serwerze (%s)" % _b.view_info()["hit_at"])
+	var audio := root.get_node("Audio")
+	_check(audio.loop_playing(_b._loop_id("leech_suck_loop")) and not audio.loop_playing(_b._loop_id("leech_swim_loop")) and (audio._last_ms as Dictionary).has("leech_hurt"), "dźwięk chwytu u klienta: pętla ssania i skowyt po trafieniu, bez pętli płynięcia")
+	var pitch := 0.0
+	for q in audio._pos_pool:
+		if q.get_meta("fam", "") == "leech_windup":
+			pitch = maxf(pitch, q.pitch_scale)
+	_check(is_equal_approx(pitch, 1.2), "zapowiedź u klienta w tempie okna z serwera (%.2f)" % pitch)
 	var gap := await _coil_gap(_me, 1.0)
 	_check(gap <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m)" % gap)
 	var late := PackedFloat32Array()

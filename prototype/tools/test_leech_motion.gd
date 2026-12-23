@@ -176,6 +176,8 @@ func _run() -> void:
 		await _death("śmierć w obrocie", mid, -40.0, false, 5)
 		await _death("śmierć w obrocie przy zachodnim końcu", w, 40.0, false, 8)
 		await _death_low(mid)
+		await _death_far(mid, true)
+		await _death_far(mid, false)
 	_ok(_errors.list.is_empty(), "bez błędów skryptu (%d) %s" % [_errors.list.size(), str(_errors.list.slice(0, 2))])
 	_end()
 
@@ -720,6 +722,9 @@ func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 		_p.global_position.x = at - dx
 		await _frames(turn)
 	var st := _stats()
+	var heard: Dictionary = root.get_node("Audio").get("_last_ms")
+	heard.erase("leech_fall")
+	var early := false                                             # zwalenie do wody słychać z upadkiem ciała, nie wcześniej
 	_b.call("_hit", 99999.0, true)
 	var far := 0.0                                                 # najdalej od podstawy był pysk…
 	var back := 0.0                                                # …i o tyle potem do niej wrócił
@@ -737,6 +742,7 @@ func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 	for i in 260:
 		await _watch(st, 1)
 		t = float(_e.get("_dead_t"))
+		early = early or hit_t < 0.0 and not bool(_e.get("_death_hit")) and heard.has("leech_fall")
 		if hit_t < 0.0 and bool(_e.get("_death_hit")):
 			hit_t = t
 			waves = posmod(int(water.get("_ev_body")) - ev, int(water.get("BODY_EV")))
@@ -768,6 +774,7 @@ func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 	_ok(_e.get("_ragdoll") == null and far > 2.5 and back <= 0.5, "%s: bez ragdolla, pada %s i tonie, nie cofając się (pysk %.1f m od podstawy, wraca o %.2f m)" % [nm, "na wznak" if String(_e.get("_leech").get("_anim")) == "death_back" else "w przód", far, back])
 	_ok(hit_t > 0.9 and hit_t < 1.4 and waves >= 3 and lies >= 0.35 and fast < 2.0,
 		"%s: uderza o taflę po %.2f s z pluskiem (%d), leży %.2f s i tonie najwyżej %.1f m/s" % [nm, hit_t, waves, lies, fast])
+	_ok(not early and heard.has("leech_fall"), "%s: zwalenie do wody słychać dopiero z upadkiem ciała" % nm)
 	_ok(high > 0.0 and high <= FLAT and alive < 0.005, "%s: leży płasko (najwyżej %.2f m nad taflą) i bezwładnie (skurcze %.3f)" % [nm, high, alive])
 	if grab and minf(at - float(_b.get("pool_x0")), float(_b.get("pool_x1")) - at) > 70.0:      # przy końcu basenu za nią jest beton
 		_ok(signf((_e.get("_leech").get("mouth") as Vector3).x) == (1.0 if dx < 0.0 else -1.0), "%s: wali się w drugą stronę niż ofiara" % nm)
@@ -788,6 +795,8 @@ func _death_low(at: float) -> void:
 	await _frames(20)
 	_b.set("mode", int(_mode["SUB"]))
 	var st := _stats()
+	var heard: Dictionary = root.get_node("Audio").get("_last_ms")
+	heard.erase("leech_fall")
 	_b.call("_hit", 99999.0, false)
 	var peak := -INF
 	var seen := 0
@@ -795,8 +804,29 @@ func _death_low(at: float) -> void:
 		await _watch(st, 1)
 		seen += int(_e.visible)
 		peak = maxf(peak, (_e.get("_leech").get("mouth") as Vector3).y)
+	_ok(not heard.has("leech_fall"), "zabita pod wodą: tonie bez odgłosu padającego ciała")
 	_ok(int(_b.get("state")) == 2 and seen > 30 and peak > 0.6 and peak <= LOW_TOP and float(st["jump"]) <= JUMP,
 		"zabita pod wodą: łeb wynurza się najwyżej %.2f m i tonie, bez skoku (%.2f m na klatkę, widoczna %d klatek)" % [peak, st["jump"], seen])
+
+## Zabita poza kadrem: nad wodą jej upadek i tak słychać, pod wodą nie.
+func _death_far(at: float, up: bool) -> void:
+	_b.call("reset_enemy")
+	await _frames(10)
+	get_first_node_in_group("mission").call("_start_boss")
+	_b.visible = true
+	await _surf(at, -20.0, 0.0)
+	_b.global_position.x = float(_b.get("pool_x1")) - 10.0
+	_b.set("mode", int(_mode["UP" if up else "SUB"]))
+	_calm()
+	await _frames(5)
+	var hidden := not _e.visible
+	var heard: Dictionary = root.get_node("Audio").get("_last_ms")
+	heard.erase("leech_fall")
+	_b.call("_hit", 99999.0, up)
+	await _frames(40)
+	var early := heard.has("leech_fall")
+	await _frames(60)
+	_ok(hidden and not early and heard.has("leech_fall") == up, "zabita poza kadrem %s: %s" % ["nad wodą" if up else "pod wodą", "upadek słychać we właściwej chwili" if up else "tonie bez plusku"])
 
 ## Najmniejszy wymiar przekroju kawałka ciała w poprzek osi (średnie odchylenie w najcieńszym z 8 kierunków).
 func _thick(p: PackedVector3Array, axis: Vector3) -> float:

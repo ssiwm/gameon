@@ -4754,6 +4754,18 @@ func _leech_test() -> void:
 	var mid: float = 0.5 * (lc.pool_x0 + lc.pool_x1)
 	check.call("po zasadzce z brzegu odpoczynek: gracz na brzegu nietknięty (HP %d), Pijawka odpływa ku środkowi (%.0f px od brzegu, środek %.0f px)" % [p.hp, lc.global_position.x - lc.pool_x0, mid - lc.pool_x0],
 		first_bite and p.hp == 3 and not p.dead and lc.global_position.x - lc.pool_x0 > 40.0)
+	# …ale drugi punkt zasadzki (faza 3) przy krawędzi gryzie na brzegu także w czasie odpoczynku (decyzja autora 2026-12-23)
+	p.hp = 3
+	p._invuln = 0.0
+	p.global_position = Vector2(lc.pool_x0 - 30.0, surf)
+	lc._shore_rest = lc.SHORE_REST
+	lc.global_position.x = mid
+	lc.mode = lc.Mode.WIND
+	lc.second_x = lc.pool_x0
+	lc._surface()
+	check.call("odpoczynek od brzegu: drugi punkt zasadzki przy krawędzi gryzie gracza na brzegu, bez chwytu (HP %d, tryb %d)" % [p.hp, lc.mode], p.hp == 2 and lc.mode == lc.Mode.UP)
+	lc._set_hitbox(false)
+	lc.mode = lc.Mode.SUB
 	lc._shore_rest = 0.0
 	p.hp = 3
 	p.dead = false

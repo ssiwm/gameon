@@ -1405,6 +1405,180 @@ def _leech_shriek_bake() -> None:
         finalize("leech_shriek_%d" % (i + 1), x, lufs=-10.55, fade_out_ms=120)
 
 
+# Pijawka z nagrań (raport Pijawka-AAA, etap 5): woda z prawdziwych plusków i bąbli, gardło z bulgoczących i mlaszczących stworów. Układ warstw i chwile
+# uderzeń te same co w syntezie (bake_sfx.py `_leech_set`), więc obraz i dźwięk zgadzają się w obu wersjach.
+_ROCKS = (0.10, 8.16, 19.0)                                          # głazy wpadające do jeziora w lake_rock_splashes_06 [s]
+
+
+def _bed(sid: str, t0: float, dur: float, semis: float, n: int) -> np.ndarray:
+    """Fragment nagrania bez szukania ataku, przestrojony i dopełniony do `n` próbek; szczyt = 1."""
+    return _unit(d.pad_to(d.repitch(bc.src(sid, t0, dur), semis), n)[:n])
+
+
+def _wet(x: np.ndarray, lo: float = 40.0) -> np.ndarray:
+    return _unit(d.filt(x, "hp", lo, order=4))
+
+
+LEECH_WINDUP_NEEDS = ["water_bubbles_big_4", "bubble_sequence"]
+
+
+def _leech_windup_bake() -> None:
+    for i in range(3):
+        n = d.sec(.95)
+        a = _bed("water_bubbles_big_4", .52 + 1.15 * i, 1.2, 1.0 + i, n) * d.env_pts(n, [(0, .6), (.2, .65), (.8, 1), (.95, 0)])
+        b = _bed("bubble_sequence", .2 + 1.7 * i, 1.5, 6.0, n) * d.env_pts(n, [(0, .4), (.8, 1), (.95, 0)])
+        x = d.sweep(d.mix([(a, 1.0), (_wet(b, 200.0), .7)], n), "lp", d.env_pts(n, [(0, 900), (.8, 5200), (.95, 3000)]), .7)
+        finalize("leech_windup_%d" % (i + 1), d.saturate(_wet(x, 60.0), 1.4), lufs=-19.0, fade_out_ms=60)
+
+
+LEECH_SUCK_NEEDS = ["drain_suction", "aquatic_gurgling_2", "bubble_sequence"]
+
+
+def _leech_suck_bake() -> None:
+    n = d.sec(2.7)
+    x = np.zeros(d.sec(3.4))
+    for k in range(3):                                           # trzy łyki: zassanie z gulgoczącego odpływu, przełknięcie i cichy bulgot gardła
+        m = d.sec(.8)
+        a = _bed("drain_suction", .55 + .62 * k, .55, -5.0, m) * d.env_pts(m, [(0, 0), (.1, .6), (.38, 1), (.5, .25), (.8, 0)])
+        g = _bed("aquatic_gurgling_2", (1.1, 1.9, 2.9)[k], .5, -9.0, m) * d.env_pts(m, [(0, 0), (.35, .3), (.5, 1), (.8, 0)])
+        part = d.mix([(d.lp(a, 1500.0), 1.0), (d.lp(g, 1800.0), .55), (thump(.18, 120, 55, .03, .05), .8, .47)], m)
+        st = d.sec(.9 * k)
+        x[st:st + m] += part[:m]
+    bed = d.seam_xfade(d.lp(d.repitch(bc.src("aquatic_gurgling_2", 1.0, 2.2), -10.0), 700.0), d.sec(.3))       # cichy bulgot gardła między łykami: bez niego pętla urywała się do ciszy
+    x = _unit(d.fold_loop(x, n)) + .22 * _unit(d.fold_loop(bed, n))
+    finalize("leech_suck_loop", d.circ_filter(x, lambda z: d.filt(z, "hp", 50.0, order=2)), loop=True, lufs=-20.0)
+
+
+LEECH_DRAG_NEEDS = ["bath_dunk", "uw_splash_large_06", "water_bubbles_big_4", "uw_move_deep_15"]
+
+
+def _leech_drag_bake() -> None:
+    for i in range(2):
+        n = d.sec(2.3)
+        dunk = _clip("bath_dunk", (.12, 8.55)[i], 1.4, -4.0, 1.2, tail=.6)
+        under = _bed("uw_splash_large_06", .25, 2.4, 0.0, n) * d.env_pts(n, [(0, .4), (.2, 1), (2.3, 0)])
+        bub = d.lp(_bed("water_bubbles_big_4", .4 + 1.6 * i, 2.0, -3.0, n), 1100.0) * d.env_pts(n, [(0, 0), (.35, 1), (1.3, .7), (2.3, 0)])
+        move = _bed("uw_move_deep_15", .5, 1.6, -3.0, n) * d.env_pts(n, [(0, .3), (.4, 1), (2.3, 0)])
+        x = d.mix([(_wet(dunk), 1.0), (_wet(under), .7), (_unit(bub), .55), (move, .4)], n)
+        x = d.sweep(x, "lp", d.env_pts(n, [(0, 9000), (.25, 7000), (.6, 1100), (2.3, 600)]), .7)
+        finalize("leech_drag_%d" % (i + 1), d.reverb(d.saturate(_wet(x), 1.4), ir("hall"), wet=.14, keep_len=True), lufs=-14.0, fade_out_ms=350)
+
+
+LEECH_DIVE_NEEDS = ["bath_dunk", "water_movement_large_009"]
+
+
+def _leech_dive_bake() -> None:
+    for i in range(2):
+        x = d.mix([(_wet(_clip("bath_dunk", (4.76, 3.45)[i], 1.3, -3.0, 1.2, tail=.6)), 1.0), (_wet(_clip("water_movement_large_009", .05, 1.4, -1.0, 1.3, tail=.6)), .6)], d.sec(1.3))
+        finalize("leech_dive_%d" % (i + 1), d.reverb(_wet(x), ir("close"), wet=.12), lufs=-18.0, fade_out_ms=200)
+
+
+LEECH_SPIT_CHARGE_NEEDS = ["puke_burst", "aquatic_gurgling_2", "drain_suction"]
+
+
+def _leech_spit_charge_bake() -> None:
+    for i in range(2):
+        n = d.sec(.95)
+        inh = _bed("puke_burst", .40, .5, -7.0, n)                                             # wyrzut puszczony od tyłu: dławiący wdech
+        m = min(n, d.sec(.75))
+        inh = _unit(d.pad_to(inh[:m][::-1], n)) * d.env_pts(n, [(0, .3), (.6, 1), (.8, .3), (.95, 0)])
+        gurg = _bed("aquatic_gurgling_2", (1.05, 1.75)[i], .8, -8.0, n) * d.env_pts(n, [(0, .8), (.25, .7), (.7, 1), (.95, 0)])
+        drain = d.lp(_bed("drain_suction", .1, .8, -7.0, n), 1200.0) * d.env_pts(n, [(0, .5), (.75, 1), (.95, 0)])
+        finalize("leech_spit_charge_%d" % (i + 1), d.reverb(d.saturate(_wet(d.mix([(inh, 1.0), (gurg, .7), (_unit(drain), .4)], n), 60.0), 1.7), ir("close"), wet=.12), lufs=-17.0, fade_out_ms=40)
+
+
+LEECH_ACID_NEEDS = ["mud_splat_heavy_03", "acid_soak_hard_03"]
+
+
+def _leech_acid_bake() -> None:
+    for i in range(3):
+        n = d.sec(.95)
+        soak = d.filt(_bed("acid_soak_hard_03", .15 + .5 * i, 1.0, 3.0, n), "hp", 900.0, order=2) * d.env_pts(n, [(0, .3), (.05, 1), (.35, .5), (.95, 0)])
+        x = d.mix([(_wet(_clip("mud_splat_heavy_03", .05, .5, 4.0 + i, .35, tail=.2), 90.0), 1.0), (_unit(soak), .5)], n)
+        finalize("leech_acid_%d" % (i + 1), _wet(x, 80.0), lufs=-18.0, fade_out_ms=150)
+
+
+LEECH_SWIM_NEEDS = ["uw_move_deep_15", "water_movement_large_009", "liquid_bubble_cavity"]
+
+
+def _leech_swim_bake() -> None:
+    n = d.sec(4.0)
+    x = np.zeros(d.sec(5.2))
+    for k in range(2):                                           # dwa ruchy ciała na obieg, pod nimi rzadkie bąble
+        m = d.sec(2.6)
+        a = _bed("uw_move_deep_15", (.3, .55)[k], 2.0, (-4.0, -6.0)[k], m) * d.env_pts(m, [(0, 0), (.8, 1), (1.4, .7), (2.6, 0)])
+        b = d.lp(_bed("water_movement_large_009", .1 + .4 * k, 2.2, -4.0, m), 700.0) * d.env_pts(m, [(0, 0), (.7, 1), (2.6, 0)])
+        st = d.sec(2.0 * k)
+        x[st:st + m] += (a * .8 + _unit(b) * .7)[:m]
+    bub = d.seam_xfade(d.lp(bc.src("liquid_bubble_cavity", 2.0, 4.4), 800.0), d.sec(.4))[:n]
+    x = _unit(d.fold_loop(x, n)) + .25 * _unit(d.pad_to(bub, n))
+    finalize("leech_swim_loop", d.circ_filter(x, lambda z: d.filt(z, "hp", 50.0, order=2)), loop=True, lufs=-26.0)
+
+
+LEECH_SURGE_NEEDS = ["wave_splash_large_21", "lake_rock_splashes_06", "uw_splash_large_06", "drain_suction", "bath_dunk"]
+
+
+def _leech_surge_bake() -> None:
+    n = d.sec(2.3)
+    pull = _wet(_bed("wave_splash_large_21", 3.6, 2.6, -5.0, n), 45.0)
+    deep = _wet(_bed("uw_splash_large_06", .3, 2.4, -3.0, n), 35.0)
+    swell = d.env_pts(n, [(0, .06), (1.2, .4), (2.1, 1), (2.3, 0)])
+    x = d.sweep(d.mix([(pull, 1.0), (deep, .6), (d.osc("sine", d.glide(41.0, 70.0, n), n), .16)], n) * swell, "lp", d.env_pts(n, [(0, 400), (2.1, 3600), (2.3, 1500)]), .7)
+    finalize("leech_surge_warn_1", d.saturate(_wet(x, 32.0), 1.5), lufs=-16.0, fade_out_ms=120)
+    for i in range(2):
+        n = d.sec(3.2)
+        wave = _bed("wave_splash_large_21", .5, 3.4, -4.0 - i, n) * d.env_pts(n, [(0, 0), (.02, 1), (1.4, .6), (3.2, 0)])
+        rock = _clip("lake_rock_splashes_06", _ROCKS[i], 3.0, -7.0 + i, 3.0, tail=1.4)
+        x = d.mix([(_wet(wave, 45.0), 1.0), (_wet(rock), .9), (thump(1.0, 70, 28, .2, .4), .9)], n)
+        finalize("leech_surge_hit_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 30.0), 1.7), ir("hall"), wet=.16, keep_len=True), lufs=-12.0, fade_out_ms=600)
+    n = d.sec(2.2)
+    run = _wet(_bed("wave_splash_large_21", 5.2, 2.4, -1.0, n), 70.0) * d.env_pts(n, [(0, 0), (.12, 1), (1.2, .5), (2.2, 0)])
+    drain = _bed("drain_suction", .1, 2.2, -4.0, n) * d.env_pts(n, [(0, 0), (.6, .6), (1.4, 1), (2.2, 0)])
+    finalize("leech_surge_fall_1", _wet(d.mix([(run, 1.0), (d.lp(drain, 1400.0), .5)], n), 50.0), lufs=-18.0, fade_out_ms=300)
+
+
+LEECH_HURT_NEEDS = ["swamp_fish_damage_08", "seabeast_pain_04", "aquatic_gurgling_2"]
+
+
+def _leech_hurt_bake() -> None:
+    for i in range(3):
+        fish = _clip("swamp_fish_damage_08", .20 + .05 * i, .6, (-3.0, -5.0, -6.5)[i], .5, tail=.28, onset=False)
+        fish = fish * d.env_pts(len(fish), [(0, 1), (.15, .8), (.5, .3)])
+        beast = _clip("seabeast_pain_04", (.3, 1.3, 2.3)[i], .6, -5.0, .45, tail=.25, onset=False)
+        gurg = _clip("aquatic_gurgling_2", (1.3, 2.3, .1)[i], .5, -4.0, .5, tail=.2, onset=False)
+        x = d.mix([(fish, 1.0), (beast, .45), (gurg, .45, .06)], ms(600))
+        finalize("leech_hurt_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 80.0), 1.8), ir("close"), wet=.14), lufs=-15.0, fade_out_ms=80)
+
+
+LEECH_ROAR_NEEDS = ["seabeast_pain_04", "aquatic_gurgling_2", "large_beast_taunt_03"]
+
+
+def _leech_roar_bake() -> None:
+    for i in range(2):
+        n = d.sec(1.9)
+        beast = _bed("seabeast_pain_04", (.2, 2.0)[i], 2.2, (-6.0, -8.0)[i], n) * d.env_pts(n, [(0, 0), (.15, .6), (.7, 1), (1.3, .7), (1.9, 0)])
+        low = _bed("large_beast_taunt_03", 0.0, 1.6, -5.0, n) * d.env_pts(n, [(0, 0), (.05, 1), (1.0, .7), (1.9, 0)])
+        gurg = _bed("aquatic_gurgling_2", (1.0, 2.3)[i], 1.5, -7.0, n) * d.env_pts(n, [(0, .5), (.5, 1), (1.9, 0)])
+        x = d.saturate(_wet(d.mix([(beast, 1.0), (low, .7), (gurg, .7)], n), 35.0), 2.4)
+        finalize("leech_roar_%d" % (i + 1), d.limiter(_unit(d.reverb(x, ir("hall"), wet=.25, keep_len=True)), SCREAM_CEIL), lufs=-11.0, fade_out_ms=250)
+
+
+LEECH_DEATH_NEEDS = ["sea_beast_yell_04", "seabeast_pain_04", "aquatic_gurgling_2", "lake_rock_splashes_06", "water_bubbles_big_4"]
+
+
+def _leech_death_bake() -> None:
+    for i in range(2):
+        n = d.sec(3.3)
+        yell = _bed(("sea_beast_yell_04", "seabeast_pain_04")[i], (.2, .4)[i], 1.4, -4.0, n) * d.env_pts(n, [(0, 0), (.02, 1), (.7, .8), (1.2, .2), (1.5, 0), (3.3, 0)])
+        gurg = _bed("aquatic_gurgling_2", (.0, 1.0)[i], 2.6, -9.0, n) * d.env_pts(n, [(0, .3), (.8, 1), (1.8, .5), (2.6, 0), (3.3, 0)])
+        fall = _clip("lake_rock_splashes_06", _ROCKS[2 - i], 2.2, -4.0, 2.0, tail=1.0)
+        bub = d.lp(_bed("water_bubbles_big_4", .5, 3.0, -4.0, n), 1000.0) * d.env_pts(n, [(0, 0), (1.3, 0), (1.7, 1), (2.6, .4), (3.3, 0)])
+        x = d.mix([(yell, 1.0), (gurg, .8), (_unit(bub), .4)], n)
+        finalize("leech_death_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 32.0), 1.8), ir("hall"), wet=.2, keep_len=True), lufs=-12.9, fade_out_ms=500)
+        x = d.mix([(_wet(fall), .9), (thump(.6, 90, 32, .1, .24), .6)], d.sec(2.18))                 # zwalenie ciała do wody: gra je widok w chwili upadku (view3d.gd `_leech_fall`)
+        finalize("leech_fall_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 32.0), 1.8), ir("hall"), wet=.2, keep_len=True), lufs=-15.0, fade_out_ms=500)
+
+
 ZYLA_ROAR_NEEDS = ["dragon_roar_01", "large_beast_taunt_03", "behemoth_talk_04", "large_monster11_roar03"]
 
 
@@ -2105,6 +2279,17 @@ def enemies() -> None:
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)
     bc.hybrid(_keys("zyla_growl", 2), _zyla_growl_bake, ZYLA_GROWL_NEEDS)
+    bc.hybrid(_keys("leech_windup", 3), _leech_windup_bake, LEECH_WINDUP_NEEDS)
+    bc.hybrid(_keys("leech_drag", 2), _leech_drag_bake, LEECH_DRAG_NEEDS)
+    bc.hybrid(_keys("leech_dive", 2), _leech_dive_bake, LEECH_DIVE_NEEDS)
+    bc.hybrid(_keys("leech_spit_charge", 2), _leech_spit_charge_bake, LEECH_SPIT_CHARGE_NEEDS)
+    bc.hybrid(_keys("leech_acid", 3), _leech_acid_bake, LEECH_ACID_NEEDS)
+    bc.hybrid(_keys("leech_hurt", 3), _leech_hurt_bake, LEECH_HURT_NEEDS)
+    bc.hybrid(_keys("leech_roar", 2), _leech_roar_bake, LEECH_ROAR_NEEDS)
+    bc.hybrid(_keys("leech_death", 2) + _keys("leech_fall", 2), _leech_death_bake, LEECH_DEATH_NEEDS)
+    bc.hybrid(["leech_suck_loop"], _leech_suck_bake, LEECH_SUCK_NEEDS)
+    bc.hybrid(["leech_swim_loop"], _leech_swim_bake, LEECH_SWIM_NEEDS)
+    bc.hybrid(["leech_surge_warn_1", "leech_surge_hit_1", "leech_surge_hit_2", "leech_surge_fall_1"], _leech_surge_bake, LEECH_SURGE_NEEDS)
     bc.hybrid(_keys("zyla_roar", 2), _zyla_roar_bake, ZYLA_ROAR_NEEDS)
     bc.hybrid(_keys("zyla_lash_windup", 2), _zyla_lash_windup_bake, ZYLA_LASH_WINDUP_NEEDS)
     bc.hybrid(_keys("zyla_lash_hit", 3), _zyla_lash_hit_bake, ZYLA_LASH_HIT_NEEDS)
