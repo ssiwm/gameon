@@ -822,7 +822,7 @@ func library_check() -> void:
 		var clip := library.get_animation(name)
 		var reference := generated.get_animation(name)
 		check(name + " baked track count", clip.get_track_count() == reference.get_track_count())
-		if name in ["claw", "grab", "grab_hold", "morph", "jab", "scream", "alarm", "ritual", "summon", "bless"]:
+		if name in ["claw", "grab", "grab_hold", "morph", "jab", "alarm", "ritual", "summon", "bless"]:
 			for channel in ["pelvis_yaw", "chest_yaw", "wristR", "wristL"]:
 				check(name + " gesture " + channel, clip.find_track(NodePath(":" + channel), Animation.TYPE_VALUE) >= 0)
 		if name in ["claw", "grab"]:

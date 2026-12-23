@@ -19,6 +19,7 @@ func reset() -> void:
 	shield_t = 0.0
 	screams = 0
 	calm_t = 0.0
+	e._heed_t = 0.0
 	on_ready()
 
 ## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
@@ -67,10 +68,14 @@ func anim(a: String, _moving: bool) -> String:
 		return "idle"
 	return "windup" if e._ai == e.Ai.SCREAM else a        # krzyk w polu ochronnym trzyma pozę zapowiedzi (otwarte usta)
 
-## W krzyku obraz trzyma kierunek, w którym zaczął: ślad gaśnie razem z krzykiem i serwer od razu zwraca się do najbliższego gracza, a obrót
-## o 180° w połowie krzyku wyglądał jak pomyłka. Sam widok — zwrot na serwerze i ciosy w plecy bez zmian.
+## Stoi w miejscu, więc kierunek obrazu daje serwer.
 func server_facing() -> bool:
-	return e._ai != e.Ai.SCREAM
+	return true
+
+## W krzyku trzyma kierunek, w którym zaczął: ślad gaśnie razem z krzykiem i obrót o 180° do najbliższego gracza w połowie krzyku wyglądał
+## jak pomyłka. Trzyma go serwer, więc dołączający widzi ten sam, a plecy na obrazie to te same plecy co przy ciosie (×1,5 maczety).
+func holds_facing() -> bool:
+	return shield_t > 0.0
 
 func heeds_awake() -> bool:
 	return true
@@ -103,7 +108,7 @@ func tick_special(delta: float) -> bool:
 		e._listen()
 		# hałas za cichy albo za daleki na alarm: głowa i bliższe ucho zwracają się ku niemu. Sam widok, bez śladu i bez zapowiedzi
 		if not _caught and e._seen_serial != before and shield_t <= 0.0:
-			e._maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, -1.0)
+			e._maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, e._listen_d)
 		e._perceive(delta)
 		if e._target != null or (e._has_lead and e._lose_t < 0.3):
 			begin_scream()

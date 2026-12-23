@@ -481,6 +481,7 @@ const HEED_RPC_GAP_MS := 350             ## serwer: najczęstsze powiadomienie k
 var _heed_pos := Vector2.ZERO            ## ostatni „prawie usłyszany" hałas (świat, px)
 var _heed_t := 0.0                       ## s do końca patrzenia w jego stronę (widok: `view_info["heed"]`)
 var _heed_sent_ms := -100000
+var _listen_d := -1.0                    ## droga dźwięku ostatniego hałasu z `_listen` (−1: cichszy niż próg, niepoliczona)
 static var stat_poise_breaks := 0        ## licznik zachwiań z pełnego kubełka równowagi (enemy_test)
 static var stat_heeds := 0               ## licznik nasłuchów (enemy_test)
 
@@ -960,12 +961,14 @@ func _lead_at(pos: Vector2) -> void:
 func _listen() -> void:
 	if NoiseMgr.noise_serial == _seen_serial:
 		return
+	_listen_d = -1.0
 	var reach := _noise_reach(NoiseMgr.last_noise_amount, 1.4)
 	if reach > 0.0 and _sound_needs_path(NoiseMgr.last_noise_pos, reach) and not _sound_slot():
 		return                                # budżet A* tej klatki wyczerpany — hałas zostaje nieprzeczytany, wróg usłyszy go w następnej
 	_seen_serial = NoiseMgr.noise_serial
 	if reach > 0.0:
 		var heard := _sound_distance(NoiseMgr.last_noise_pos, reach)
+		_listen_d = heard
 		if heard < reach:
 			var lead := _heard_pos(NoiseMgr.last_noise_pos, heard, reach, NoiseMgr.last_noise_amount)
 			_lead_at(lead)

@@ -580,6 +580,13 @@ func _test_listener() -> void:
 	l._windup = 0.0
 	l.winding = false
 	l._has_lead = false
+	l._heed_t = 0.0
+	NoiseMgr.add_noise(2.0, l.global_position + Vector2(100.0, -4.0), "shot")      # w linii 100 px, ale drogą dźwięku 300 (bez przejścia ×3)
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: strzał za ścianą liczy się drogą dźwięku — ani śladu, ani zwrotu głowy", l._heed_t == 0.0 and not l._has_lead, "heed=%.2f lead=%s d=%.0f" % [l._heed_t, l._has_lead, l._listen_d])
+	l._heed_t = 1.5
+	l.reset_enemy()
+	check("Podsłuchacz/nasłuch: restart gasi nasłuch", l._heed_t == 0.0)
 
 	# krzyk: pole, fala, zasięg
 	l._beh.scream_cd = 0.0
@@ -587,7 +594,12 @@ func _test_listener() -> void:
 	check("Podsłuchacz/krzyk: uruchamia pole ochronne i liczy krzyk", l._beh.shield_t > 1.0 and l._beh.screams == 1 and l._beh.alerted, "%.2f / %d" % [l._beh.shield_t, l._beh.screams])
 	l._set_ai_state(l._derive_ai_state())
 	check("Podsłuchacz/widok: w polu stan scream, `shield` i `alert` w view_info, boty nie strzelają", l.ai_name() == "scream" and bool(l.view_info()["shield"]) and bool(l.view_info()["alert"]) and not l.is_threat())
-	check("Podsłuchacz/krzyk: w trakcie krzyku obraz nie obraca się za graczem", not l._beh.server_facing())
+	l._facing = -signf(player.global_position.x - l.global_position.x)
+	var held: float = l._facing
+	l._target = player
+	l._update_facing()
+	check("Podsłuchacz/krzyk: w trakcie krzyku nie obraca się za graczem (serwer, więc i dołączający)", l._facing == held and l._beh.server_facing())
+	l._target = null
 	check("Podsłuchacz/fala: tuż po krzyku nikt jeszcze nie reaguje (głos ma czas dojść)", not near.active and not far.active)
 	hp0 = l.hp
 	var info := {"amount": 10.0, "dir": Vector2.RIGHT, "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet"}
@@ -672,7 +684,7 @@ func _test_listener() -> void:
 	client.reset_enemy()
 	check("Podsłuchacz/klient: przed pierwszą paczką i po restarcie czuwa, nie śpi", fresh and client.active and client._ai == Enemy.Ai.LISTEN, "%s %d" % [client.active, client._ai])
 	client._sync(client.global_position, client.hp, true, true, false, 0, Enemy.Ai.SCREAM, -1.0)
-	check("Podsłuchacz/klient: stan scream z `_sync` → `shield` w widoku, kierunek z serwera", bool(client.view_info()["shield"]) and client._net_face < 0.0)
+	check("Podsłuchacz/klient: stan scream z `_sync` → `shield` w widoku, kierunek z serwera", bool(client.view_info()["shield"]) and client._net_face < 0.0 and client._beh.server_facing())
 
 	# zabity w zapowiedzi nie krzyczy (kontra: zdążyć przed krzykiem)
 	var dl := _spawn("podsluchacz", Vector2(x0 + 500.0, y))

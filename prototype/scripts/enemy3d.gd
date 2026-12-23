@@ -1358,7 +1358,8 @@ func motion_phase() -> String:
 func _advance_motion(delta: float, anim: String) -> void:
 	var active := false
 	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
-			and not _spec.get("burrow_clips", false):
+			and not _spec.get("burrow_clips", false) and not (_spec.has("shout") and _motion_remaining <= 0.001):
+		# (`shout`: zapowiedź, która już wygasła, to spóźniona paczka stanu, a nie nowa — krzyk trwa)
 		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
 		# chowała się w powrocie klipu krzyku i cios przychodził bez widocznego zamachu
 		_clip = ""
@@ -3572,6 +3573,8 @@ func trigger(clip: String, action := "") -> void:
 		return
 	if clip == "hit" and _clip == "attack" and _clip_t < 0.8 * clip_duration("attack"):
 		return                                    # trafienie nie przerywa trwającego ciosu
+	if clip == "attack" and _clip == "attack" and _shouting and _spec.has("shout"):
+		return                                    # zdarzenie krzyku po paczce stanu (sieć): poza krzyku już trwa, nie cofa się do początku
 	_clip = clip
 	_clip_t = 0.0
 	if clip == "hit":
@@ -5012,6 +5015,14 @@ func revive() -> void:
 	_pl_v = 0.0
 	_react_reset()
 	_climb_reset()
+	if _spec.has("ears"):                 # zabity w zapowiedzi albo krzyku: po restarcie uszy i oczy od spokoju
+		_shouting = false
+		_hark_perk = 0.0
+		_hark_fold = 0.0
+		_hark_flash = 0.0
+		_lamp_w = 0.0
+		_heed_w = 0.0
+		heed = Vector3.ZERO
 	if not _wounds.is_empty() or _hp_frac < 1.0:
 		_wounds.clear()
 		_wound_dirs.clear()
@@ -8130,11 +8141,11 @@ func _hark_pose(w: float) -> void:
 		# postoje na końcach drogi: słucha, dopiero potem przesuwa głowę dalej
 		var sweep := tanh(2.4 * sin(TAU * clock / HARK_SCAN_T)) / tanh(2.4)
 		var yaw := lerpf(HARK_SCAN.x, HARK_SCAN.y, 0.5 + 0.5 * sweep) * quiet
-		var toward := -1.0 if _face >= 0.0 else 1.0           # ku kamerze: w lewo i w prawo odwrotny znak obrotu szkieletu
+		var toward := -_face           # ku kamerze: w lewo i w prawo odwrotny znak obrotu szkieletu; w zwrocie płynnie przez zero, bez skoku głowy
 		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(yaw * 0.4) * toward)
 		_rot_world(head, Vector3.UP, deg_to_rad(yaw * 0.6) * toward)
 	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
-	var heed_side := signf(_heed_rel.x) * (1.0 if _face >= 0.0 else -1.0)
+	var heed_side := signf(_heed_rel.x) * _face
 	for ear in _ears:
 		var side: float = ear[1]
 		var up := HARK_PERK.x * _hark_perk + HARK_FOLD.x * _hark_fold
@@ -8333,7 +8344,7 @@ func _mix_p(a: Dictionary, b: Dictionary, k: float) -> Dictionary:
 ## dostawianie stóp po końcu obrotu. Ruszenie, cios, lot albo sen w trakcie: stopy płynnie wracają do celu stanu.
 func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, speed: float, flip: bool) -> void:
 	var standing := (anim == "idle" or anim == "windup" and bool(_spec.get("turn_windup", false))) and (not is_finite(speed) or absf(speed) < 10.0) \
-			and not _dead and not _airborne and _clip == "" and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
+			and not _dead and not _airborne and (_clip == "" or _clip == "attack" and not _shouting and _spec.has("shout")) and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
 	if turned and standing and feet.has("Right") and feet.has("Left"):
 		_turn_on = true
 		_turn_tail = 0.0
