@@ -147,7 +147,7 @@ const SPEC := {
 	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami (`turn_ahead`: części czasu obrotu,
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
-	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.85, 0.26, 0.8, 1.2], "sheen": 0.026, "sil": 0.11,
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.85, 0.26, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
 		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "skull": 0.28, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
