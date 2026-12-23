@@ -1162,6 +1162,8 @@ const TELEPORT_PX := 48.0                    ## px: większy skok wysokości cia
 const BODY_TICK := 0.0165                    ## s: tuż poniżej kroku fizyki (60 Hz)
 const PUSH_UP := Vector2(2.5, 60.0)          ## px + px/s: ciało stojące na ziemi podniesione w jednej klatce o więcej (osypisko, krok 4 px) — model staje od razu na nowym gruncie
 const PUSH_UP_RUN := 10.0                    ## px: to samo w ruchu (mniejsze podniesienie to stopień schodów)
+const LAND_EASE := 0.6                       ## wykładnik czasu ugięcia po lądowaniu (`_land_bend`): 1 = symetrycznie, mniej = szybsze ugięcie
+const LAND_FAST := 60.0                      ## px/s: szybszy upadek dosuwa model do gruntu w tej samej klatce, w której zaczyna się ugięcie po lądowaniu
 const LAND_FIT_T := 0.05                     ## s: po dotknięciu ziemi model schodzi z wysokości ciała 2D na grunt pod stopami (na skosie 40° o 0,34 m)
 const ROOT_LAG := 0.20                       ## m: model na postoju najwyżej tyle pod gruntem, na którym ma stanąć
 const GROUND_FADE := 4.0                     ## m/s: powrót modelu do wysokości ciała po oderwaniu od gruntu (skok, chwyt, śmierć na stopniu)
@@ -1179,6 +1181,8 @@ const STEP_RATE := 3.5                       ## m/s: przestawienie stopy na post
 const EDGE_DROP := 6.5                       ## px: na postoju grunt pod stopą niżej o więcej to krawędź (stopień 8 px, próg), nie zbocze
 const SLOPE_TOP := 0.10                      ## m: tyle pod stawem biodrowym kończy się najwyższy krok pod górę gładkiego zbocza (`_reach_slope`)
 const FOOT_FOLLOW := 2.0                     ## px na klatkę: najwięcej o tyle stopa sunąca do pozy idzie za gruntem zbocza, reszta wygładzona
+const LOWER_KEEP := 0.3                      ## model niżej o tę część stopnia zostaje po zatrzymaniu na dolnym, zamiast wchodzić na górny
+const LOWER_REACH := 5.0                     ## px: na dolnym stopniu model odsuwa się od podstopnia najwyżej o tyle
 const LEDGE_KEEP := 2.0                      ## px: tyle od krawędzi w dół model trzyma się na postoju, gdy środek ciała stoi jeszcze na stopniu
 const LEDGE_IN := 1.0                        ## px: za krawędzią wysokiego progu model staje tyle w głąb półki
 const FOOT_GROUND_RATE := 24.0               ## 1/s: wygładzenie gruntu pod stopą na postoju (krawędź stopnia pod stopą)
@@ -1235,6 +1239,9 @@ var _foot_to := {"Left": 0.0, "Right": 0.0}     ## strona → m: wybrane miejsce
 var _foot_spot := {"Left": [], "Right": []}     ## strona → miejsce, w którym but stoi (`_stand_ground`)
 var _foot_turn := ""                         ## strona, która właśnie się przestawia na postoju („” — żadna)
 var _foot_even := {"Left": 0.0, "Right": 0.0}   ## strona → 0..1: pod stopą w kroku jest gładkie zbocze (`_reach_slope`)
+var _reach_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → przesunięcie stopy z `_reach_slope`; w locie wygasa z `_terrain_w`
+var _fit_on := false                         ## w tej klatce ciało stoi na gruncie z sondą (nie lot, upadek ani chwyt)
+var _fall_vy := 0.0                          ## px/s: prędkość spadania z ostatniej klatki lotu
 var _foot_grd := {}                          ## strona → px: grunt pod stopą (świat) w poprzedniej klatce
 var _foot_hop := {"Left": 0.0, "Right": 0.0}    ## strona → m: uniesienie stopy dostawianej na postoju
 var _root_abs := NAN                         ## px: wygładzony y gruntu, na którym model stoi na postoju (świat)
@@ -5461,7 +5468,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	drop += _hr_x.z
 	lunge += _hr_x.w
 	if land_t >= 0.0:                                             # lądowanie: amortyzacja kolanami ze sprężynowym odbiciem
-		var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+		var kl := _land_bend()
 		drop += 0.24 * kl
 		lean += 10.0 * kl
 	# przesadzenie póz (A4): osobno, bo ruch barków z niego wybierają w strzale ręce (`_acc_dsr`)
@@ -5476,7 +5483,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			acc_lean += ACC_LAUNCH_LEAN * k0
 			acc_drop += -ACC_LAUNCH_RISE * k0 + 0.03 * float(ap["tuck"]) * w_air
 		if land_t >= 0.0:
-			var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+			var kl := _land_bend()
 			var follow := sin(PI * clampf((land_t - 0.12) / 0.55, 0.0, 1.0)) - 0.35 * sin(PI * clampf((land_t - 0.67) / 0.33, 0.0, 1.0))
 			acc_drop += 0.24 * kl * ACC_LAND_DROP
 			acc_lean += 10.0 * kl * ACC_LAND_LEAN + ACC_LAND_FOLLOW * follow * land_str
@@ -6346,11 +6353,11 @@ func _stretch_x(side: String, x: float) -> float:
 	var sm := _stride_mid(side)
 	var out := x
 	if absf(_stride_k - 1.0) > 0.001:
-		out += (out - float(sm[0])) * (_stride_k - 1.0) * float(sm[1])
+		out += (out - float(sm[0])) * (_stride_k - 1.0) * float(sm[1]) * lerpf(1.0, _clip_w, _back_w)      # tyłem razem z klipem: po lądowaniu bez rozkroku w jednej klatce
 	# Bieg tyłem (100STYLE Swat_BR): środek toru stóp leży ~20 cm przed biodrami; wyrównanie do środka `run` eliminuje uskok przy zwrocie.
 	var wb_run := float(_clip_ws.get("run_back", 0.0)) / maxf(_clip_w, 0.0001) if _clip_w > 0.0 else 0.0
 	if wb_run > 0.001:
-		out -= (float(sm[0]) - _origin_x) * wb_run
+		out -= (float(sm[0]) - _origin_x) * wb_run * _clip_w
 	return out
 
 ## Grunt pod stopą o kostce w `x` (oś szkieletu) z sondy: [px w górę względem stóp ciała albo NAN, nachylenie (rad, + czubek w górę)].
@@ -6547,6 +6554,8 @@ func _stand_base() -> Vector2:
 			for dir: float in [1.0, -1.0]:
 				var up := float(_probe.call(dir * near))
 				if not is_nan(up) and up - c > EDGE_DROP:
+					if not is_nan(_root_abs) and c < 0.0 and _root_abs - _body_y > -c * LOWER_KEEP:      # zbiegał i już jest niżej: zostaje na dolnym stopniu, odsunięty od ściany
+						return Vector2(c, -dir * (_feet_reach(dir) - near) / WP_PER_M)
 					return Vector2(minf(up, 0.0), dir * (near + LEDGE_IN) / WP_PER_M)
 		if lip != Vector2.ZERO:
 			return lip
@@ -6559,6 +6568,16 @@ func _stand_base() -> Vector2:
 			if not is_nan(g) and g >= -BIG_STEP:
 				return Vector2(minf(g, 0.0), dir * (k + LEDGE_IN) / WP_PER_M)
 	return Vector2.ZERO
+
+## O ile px w stronę `dir` (świat) sięga na postoju dalszy but, z zapasem od podstopnia — tyle miejsca potrzebują obie stopy na dolnym stopniu.
+func _feet_reach(dir: float) -> float:
+	var reach := FOOT_HALF
+	for side: String in ["Left", "Right"]:
+		var x := _foot_x(side) - float(_foot_pull[side])
+		var z := _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z
+		for d: float in [FOOT_HEEL - STAND_EDGE, FOOT_TOE + STAND_EDGE]:
+			reach = maxf(reach, dir * _to_px(Vector3(x + d, 0.0, z)).x)
+	return minf(reach, LOWER_REACH)
 
 ## Linia terenu pod biodrami (px świata, y w dół): średni grunt w oknie ±LINE_HALF wokół ciała. Na schodach wypada przez środki stopni,
 ## na skosie leży na nim; nie zależy od wysokości ciała 2D (podskoki przy zejściu z krawędzi), bo sonda mierzy grunt świata.
@@ -6742,16 +6761,19 @@ func _terrain_pose(delta: float) -> void:
 		_root_abs -= up
 		for side: String in _foot_abs:
 			_foot_abs[side] = float(_foot_abs[side]) - up
+			_foot_grd[side] = float(_foot_grd.get(side, _foot_abs[side])) - up      # to samo podniesienie nie liczy się drugi raz na zboczu
 	_dip_step(delta)
 	var sum := 0.0
 	for v in _aw.values():
 		sum += float(v)
 	var on := _probe.is_valid() and not is_nan(_body_y) and _down < 0.01 and _grab_w < 0.01 and not _climbing()
-	_terrain_w = move_toward(_terrain_w, 1.0 if on else 0.0, delta / (LAND_FIT_T if on else 0.12))
+	_terrain_w = move_toward(_terrain_w, 1.0 if on else 0.0, delta / (LAND_FIT_T if on else 0.12)) if not on or _fall_vy < LAND_FAST else 1.0
+	_fall_vy = 0.0 if on else maxf(air_vy, 0.0)
+	_fit_on = on
 	if not on or _terrain_w <= 0.001:
 		_foot_abs.clear()
 		_foot_even = {"Left": 0.0, "Right": 0.0}
-		_hip_abs = _body_y
+		_hip_abs = _body_y + maxf(air_vy, 0.0) * delta                # w klatce lądowania biodra opadają dalej z prędkością lotu, zamiast w niej stanąć
 		_root_abs = NAN
 		ground_x_m = move_toward(ground_x_m, 0.0, STAND_RATE * delta)
 		_line_abs = NAN
@@ -6780,15 +6802,17 @@ func _terrain_pose(delta: float) -> void:
 	var ev := _events_now() if _clip_w > 0.0 else {}
 	var stepping := absf(_cyc_rate) > 0.05 and not ev.is_empty()
 	var w_target := (float(_aw.get("run", 0.0)) + float(_aw.get("crouch_walk", 0.0))) / maxf(sum, 0.0001) if stepping else 0.0
-	terrain_step_w = move_toward(terrain_step_w, w_target, delta / 0.15)
+	# koniec ruchu: postój przejmuje stopy, biodra i model tam, gdzie są, i razem prowadzi je na stopień
+	terrain_step_w = move_toward(terrain_step_w, w_target, delta / 0.15) if stepping else 0.0
 	var kf := 1.0 - exp(-FOOT_GROUND_RATE * delta)
 	var low := (float(_aw.get("crouch", 0.0)) + float(_aw.get("crouch_walk", 0.0)) + float(_aw.get("revive", 0.0))) / maxf(sum, 0.0001)
 	var base := _stand_base() if terrain_step_w < 0.999 else Vector2.ZERO
 	var x_was := ground_x_m
-	var x_to := 0.0 if stepping else base.y * (1.0 - terrain_step_w)      # rusza: od razu wraca nad ciało
+	var x_to := 0.0 if stepping else base.y      # rusza: od razu wraca nad ciało
 	ground_x_m = move_toward(ground_x_m, x_to, STAND_RATE * delta) if delta < 0.1 else x_to
 	var slid := (ground_x_m - x_was) * _to_px(Vector3.RIGHT).x / WP_PER_M
 	var base_abs := _body_y - base.x
+	var touched := is_nan(_root_abs)                              # pierwsza klatka na ziemi
 	_root_abs = base_abs if is_nan(_root_abs) else lerpf(_root_abs, base_abs, 1.0 - exp(-(STAND_UP_RATE.x if base_abs < _root_abs else HIP_TERRAIN_RATE) * delta))
 	_root_abs = clampf(_root_abs, _body_y, base_abs + ROOT_LAG * WP_PER_M)       # nie nad stopami ciała (zejście ze stopnia) ani głęboko pod gruntem
 	var root_stand := (_body_y - _root_abs) / WP_PER_M
@@ -6833,6 +6857,8 @@ func _terrain_pose(delta: float) -> void:
 		lowest = minf(lowest, (_body_y - float(_foot_abs[side])) / WP_PER_M)
 	# postój: biodra schodzą tyle, żeby niższa stopa sięgnęła
 	var want_abs := _body_y - maxf(lowest, root_stand - HIP_TERRAIN_MAX) * WP_PER_M
+	if touched and _hip_abs > want_abs:                           # opadanie z lotu kończy się tam, gdzie sięgają stopy
+		_hip_abs = want_abs
 	_hip_abs = want_abs if is_nan(_hip_abs) else lerpf(_hip_abs, want_abs, 1.0 - exp(-(STAND_UP_RATE.y if want_abs < _hip_abs else HIP_TERRAIN_RATE) * delta))
 	var shift := clampf((_body_y - _hip_abs) / WP_PER_M, root_stand - HIP_TERRAIN_MAX, TERRAIN_UP)
 	var root := root_stand * (1.0 - terrain_step_w)
@@ -6888,6 +6914,10 @@ func _terrain_pose(delta: float) -> void:
 	hip_terrain = (shift + _dip) * _terrain_w
 	_hip_keep = hip_terrain - ground_m
 	_move_global(_b["Hips"], Vector3.UP * _hip_keep)
+
+## Ugięcie po lądowaniu (0..`land_str`): kolana uginają się od pierwszej klatki, bez chwili stania na prostych nogach, i wolniej wracają.
+func _land_bend() -> float:
+	return (sin(PI * pow(land_t, LAND_EASE)) - 0.22 * sin(TAU * land_t) * land_t) * land_str
 
 ## Gładkie zbocze: stopa, do której noga nie sięga (długi krok w dół), staje bliżej bioder na tym samym zboczu — bez tego noga kończyła się
 ## wyprostowana nad ziemią. Tak samo długi krok pod górę: kostka zostaje pod stawem biodrowym. Zwraca cel stopy przesunięty wzdłuż zbocza
@@ -7174,7 +7204,11 @@ func _pose_legs(e: float) -> void:
 			if terrain_step_w > 0.001:                                # stroma droga: uniesienie z klipu nie wynosi stopy ponad biodro
 				var top := maxf(_gp(_b[side + "UpLeg"]).origin.y - lerpf(FOOT_UNDER_HIP.y, FOOT_UNDER_HIP.x, _run_shares().x), _ankle_y + float(_foot_g[side]))
 				target.y = lerpf(target.y, minf(target.y, top), terrain_step_w * _terrain_w)
-				target = target.lerp(_reach_slope(side, target), float(_foot_even[side]) * _terrain_w)
+				if _fit_on:
+					_reach_off[side] = (_reach_slope(side, target) - target) * float(_foot_even[side])
+				target += (_reach_off[side] as Vector3) * _terrain_w
+			else:
+				_reach_off[side] = Vector3.ZERO
 		if e > 0.001:
 			# upadek: stopy zostają na ziemi, dopóki biodra opadają (kolana się uginają), potem nogi podążają sztywno za ciałem
 			var rigid := _gp(foot).origin

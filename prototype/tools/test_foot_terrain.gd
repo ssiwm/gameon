@@ -26,7 +26,8 @@ extends SceneTree
 ##     przebierać nad nim, w biegu przodem stopa w podporze go dotyka, a w marszu w kucki kolano nie
 ##     wchodzi w ziemię;
 ## 13. przejścia na skosie 40° (`_transitions`): po lądowaniu, zwrocie i zatrzymaniu w kucki nogi od razu niosą ciało (obie stopy nad ziemią
-##     nie dłużej niż w zwykłym biegu), stopa nie przeskakuje; przy krawędzi stopnia przód buta nie stoi w powietrzu.
+##     nie dłużej niż w zwykłym biegu), stopa nie przeskakuje, także po lądowaniu na płaskim; przy krawędzi stopnia przód buta nie stoi
+##     w powietrzu; zatrzymanie na schodach (`_stop_stairs`) bez podskoku stóp i głębokiego przysiadu.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -290,6 +291,7 @@ func _edge_moves() -> void:
 			sunk = minf(sunk, minf(_sole("Left"), _sole("Right")))
 		check("wypchnięcie o %.0f px: głowa najniżej %.2f m nad gruntem (stojąc %.2f), podeszwa %+.2f m" % [push, low, stand, sunk], low > stand - 0.05 and sunk > -TOL)
 	# osypisko podnosi ciało po trochu: tyle, ile prawdziwy żwir w strefie wydobycia (do 3,5 px na klatkę, seriami)
+	var held := _ground
 	for pose: String in ["idle", "crouch"]:
 		_body_y = 0.0
 		_settle(pose, 1.0)
@@ -303,6 +305,17 @@ func _edge_moves() -> void:
 			least = minf(least, _head_y())
 			deep = minf(deep, minf(_sole("Left"), _sole("Right")))
 		check("%s, osypisko 12 × 3,3 px: głowa najniżej %.2f m nad gruntem (przedtem %.2f), podeszwa %+.2f m" % [pose, least, tall, deep], least > tall - 0.05 and deep > -TOL)
+		# to samo na zboczu: podniesienie nie liczy się stopom drugi raz
+		_ground = func(dx: float) -> float: return _body_y + 0.84 * dx
+		_settle(pose, 1.0)
+		var over := 0.0
+		for i in 40:
+			if i < 30 and i % 5 < 2:
+				_body_y += 3.3
+			_frame(pose, 1.0)
+			over = maxf(over, maxf(_sole_gap("Left"), _sole_gap("Right")))
+		_ground = held
+		check("%s, osypisko na skosie 40°: podeszwa najwyżej %.2f m nad zboczem (≤ 0,05)" % [pose, over], over <= 0.05)
 	# ciało odrywa się od stopnia: model wraca do jego wysokości płynnie
 	for what: String in ["skok", "śmierć", "chwyt"]:
 		var leap := 0.0
@@ -473,13 +486,15 @@ func _uphill() -> void:
 
 ## Jazda ciała 2D po skosie 40° (rosnącym w prawo) z rozbiegiem i hamowaniem jak w player.gd. `ev`: [chwila (s), ruch −1/0/1, skok]; `meas`: okno
 ## pomiaru (s) od ostatniego zdarzenia, a po skoku od lądowania. Zwraca [najdłuższy ciąg klatek z obiema stopami ponad 5 cm nad zboczem,
-## największy przeskok stopy względem bioder w klatce (m), najgłębsze wejście podeszwy w zbocze (m)].
-func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Array:
+## największy przeskok stopy względem bioder w klatce (m), najgłębsze wejście podeszwy w zbocze (m), wysokość niższej stopy nad zboczem w pierwszej
+## klatce po skoku (m), największe przesunięcie stopy względem bioder w klatce na ziemi razem z pierwszą po skoku (m, w obu osiach)].
+## `grade`: nachylenie (0 = płasko).
+func _ride(phase: float, face: float, low: bool, ev: Array, meas: float, grade := 0.84) -> Array:
 	var player: GDScript = load("res://scripts/player.gd")
-	var n := Vector2(-0.84, -1.0).normalized()
-	_ground = func(dx: float) -> float: return 0.84 * (dx + _x)
+	var n := Vector2(-grade, -1.0).normalized()
+	_ground = func(dx: float) -> float: return grade * (dx + _x)
 	_x = 0.0
-	_body_y = 0.84 * 5.0
+	_body_y = grade * 5.0
 	_c.back_run = false
 	_c.uphill_k = 1.0
 	_settle("crouch" if low else "idle", face)
@@ -490,9 +505,10 @@ func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Arra
 	var jumps := false
 	var t := 0.0
 	var from: float = ev[-1][0]
-	var out := [0, 0.0, INF]
+	var out := [0, 0.0, INF, 0.0, 0.0]
 	var hang := 0
 	var was := {}
+	var at_hip := {}
 	while air or t < from + meas:
 		var move := 0.0
 		for e: Array in ev:
@@ -502,12 +518,13 @@ func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Arra
 					jumps = true
 					air = true
 					vy = 275.0
+		var touch := false
 		var want := move * (45.0 if low else 95.0)
 		var rate := 650.0 if air else (1500.0 if want == 0.0 else (2400.0 if want * vx < 0.0 else 1100.0))
 		vx = move_toward(vx, want, rate * DT)
 		var k: float = 1.0 if air else player.uphill_factor(vx, n)
 		_x += vx * k * DT
-		var sup := 0.84 * (_x + 5.0)
+		var sup := grade * (_x + 5.0)
 		if air:
 			vy -= 900.0 * (1.35 if vy < 0.0 else 1.0) * DT
 			_body_y += vy * DT
@@ -516,6 +533,7 @@ func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Arra
 				_c.land_t = 0.0
 				_c.land_str = clampf(-vy / 420.0, 0.35, 1.0)
 				from = t
+				touch = true
 		if not air:
 			_body_y = sup
 		var anim := ("jump" if vy > 0.0 else "fall") if air else (("crouch_walk" if low else "run") if absf(vx) > 10.0 else ("crouch" if low else "idle"))
@@ -525,11 +543,17 @@ func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Arra
 		_frame(anim, face, absf(vx), not air)
 		var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
 		for s in ["Left", "Right"]:
-			var rel: float = (_c._gp(_c._b[s + "Foot"]).origin as Vector3).y - hip.y
+			var foot: Vector3 = _c._gp(_c._b[s + "Foot"]).origin - hip
+			var rel := foot.y
+			if t >= from and not air:
+				out[4] = maxf(out[4], foot.distance_to(at_hip.get(s, foot)))
+			at_hip[s] = foot
 			if t > from + 0.001 and not air:
 				out[1] = maxf(out[1], absf(rel - float(was.get(s, rel))))
 				out[2] = minf(out[2], _sole_gap(s))
 			was[s] = rel
+		if touch:
+			out[3] = minf(_sole_gap("Left"), _sole_gap("Right"))
 		hang = hang + 1 if t >= from and not air and minf(_sole_gap("Left"), _sole_gap("Right")) > 0.05 else 0
 		out[0] = maxi(out[0], hang)
 		t += DT
@@ -546,9 +570,9 @@ func _transitions() -> void:
 		for back: bool in [false, true]:
 			var face := -dir if back else dir
 			var how := "tyłem" if back else "przodem"
-			var land := [0, 0.0, INF]
-			var turn := [0, 0.0, INF]
-			var stop := [0, 0.0, INF]
+			var land := [0, 0.0, INF, 0.0]
+			var turn := [0, 0.0, INF, 0.0]
+			var stop := [0, 0.0, INF, 0.0]
 			for k in 8:
 				var ph := k / 8.0
 				var at := 0.6 + 0.02 * k
@@ -559,11 +583,20 @@ func _transitions() -> void:
 					q[0][0] = maxi(q[0][0], q[1][0])
 					q[0][1] = maxf(q[0][1], q[1][1])
 					q[0][2] = minf(q[0][2], q[1][2])
+					q[0][3] = maxf(q[0][3], q[1][3])
+			check("skos 40° %s %s, lądowanie: w pierwszej klatce niższa stopa %.2f m nad zboczem (≤ 0,15)" % [way, how, land[3]], float(land[3]) <= 0.15)
 			# [co, wynik, najdłuższy ciąg klatek nad ziemią, przeskok stopy (m), głębokość (m)]; w dół ciało 2D samo podskakuje, stąd dłuższy lot
 			for q: Array in [["lądowanie", land, 7 if dir > 0.0 else 13, 0.35, -0.15], ["zwrot", turn, 11, 0.5, -0.13], ["zatrzymanie w kucki", stop, 4, 0.25, -0.08]]:
 				var r: Array = q[1]
 				check("skos 40° %s %s, %s: obie stopy nad ziemią najwyżej %d klatek z rzędu (≤ %d), stopa przeskakuje o %.2f m (≤ %.2f), podeszwa najgłębiej %.2f m (≥ %.2f)" %
 					[way, how, q[0], r[0], q[2], r[1], q[3], r[2], q[4]], int(r[0]) <= int(q[2]) and float(r[1]) <= float(q[3]) and float(r[2]) >= float(q[4]))
+	# płasko: bieg i marsz w kucki tyłem i przodem — po lądowaniu noga nie przeskakuje do pełnego wykroku, zanim krok wróci
+	for low: bool in [false, true]:
+		for back: bool in [false, true]:
+			var far := 0.0
+			for k in 8:
+				far = maxf(far, float(_ride(k / 8.0, -1.0 if back else 1.0, low, [[0.0, 1.0, false], [0.6 + 0.02 * k, 1.0, true]], 0.35, 0.0)[4]))
+			check("płasko %s %s, lądowanie: stopa przesuwa się względem bioder najwyżej o %.2f m na klatkę (≤ 0,40)" % ["w kucki" if low else "biegiem", "tyłem" if back else "przodem", far], far <= 0.40)
 	_c.clips_on = clips
 	_x = 0.0
 	for anim: String in ["idle", "crouch"]:
@@ -574,6 +607,57 @@ func _transitions() -> void:
 			var off := maxf(absf(_sole("Left")), absf(_sole("Right")))
 			check("%s 0,5 px przed krawędzią stopnia 16 px (%s): model cofnięty o %.2f m (≥ 0,08), stopy na stopniu (%.3f m)" %
 				[anim, "w prawo" if side > 0.0 else "w lewo", -float(_c.ground_x_m) * side, off], float(_c.ground_x_m) * side <= -0.08 and off < TOL)
+	_body_y = 0.0
+
+## Krótkie zbiegnięcie po stopniach 8 px co 12 px i zatrzymanie w różnych chwilach: stopy nie podskakują, a postać nie przysiada na nich.
+func _stop_stairs() -> void:
+	var clips: bool = _c.clips_on
+	_c.clips_on = true
+	_ground = func(dx: float) -> float: return -8.0 * ceilf(maxf(dx + _x, 0.0) / 12.0)
+	for back: bool in [false, true]:
+		var face := -1.0 if back else 1.0
+		var hop := 0.0
+		var squat := 0.0
+		var tall := INF
+		for k in 12:
+			_x = -6.0 + k
+			_body_y = maxf(float(_ground.call(-5.0)), float(_ground.call(5.0)))
+			_c.back_run = false
+			_settle("idle", face)
+			var vx := 0.0
+			var vy := 0.0
+			var tap := 0.12 + 0.02 * (k % 6)
+			var was := {}
+			var hips: Array[float] = []
+			for i in 75:
+				var t := i * DT
+				vx = move_toward(vx, 95.0 if t < tap else 0.0, (1100.0 if t < tap else 650.0) * DT)
+				_x += vx * DT
+				var sup := maxf(float(_ground.call(-5.0)), float(_ground.call(5.0)))
+				if _body_y > sup + 0.01:
+					vy -= 900.0 * DT
+					_body_y = maxf(_body_y + vy * DT, sup)
+				if _body_y <= sup + 0.01:
+					_body_y = sup
+					vy = 0.0
+				_c.back_run = back and absf(vx) > 10.0
+				_frame("run" if absf(vx) > 10.0 else "idle", face, absf(vx))
+				var low := INF
+				for s in ["Left", "Right"]:
+					var y: float = (_c._gp(_c._b[s + "Foot"]).origin as Vector3).y + float(_c.ground_m) + _body_y / Char3D.WP_PER_M
+					if absf(vx) <= 10.0 and t > tap:
+						hop = maxf(hop, y - float(was.get(s, y)))
+					was[s] = y
+					low = minf(low, y)
+				if absf(vx) <= 10.0 and t > tap and vy == 0.0:
+					hips.append(_hips_y() + _body_y / Char3D.WP_PER_M - low)
+			squat = maxf(squat, hips[-1] - float(hips.min()))
+			tall = minf(tall, hips[-1])
+		check("stop na schodach %s: stopa podskakuje najwyżej o %.2f m na klatkę (≤ 0,09), biodra przysiadają o %.2f m (≤ 0,45) i wracają na %.2f m nad stopą (≥ 0,85)" %
+			["tyłem" if back else "przodem", hop, squat, tall], hop <= 0.09 and squat <= 0.45 and tall >= 0.85)
+	_c.back_run = false
+	_c.clips_on = clips
+	_x = 0.0
 	_body_y = 0.0
 
 ## Zbieganie po schodkach terenu 16 px przy obrazie szybszym niż fizyka: ciało 2D rusza się co krok 60 Hz, a klatka obrazu pomiędzy krokami to nie
@@ -795,6 +879,7 @@ func _process(_d: float) -> bool:
 	_crouch_edge()
 	_uphill()
 	_transitions()
+	_stop_stairs()
 	_quick()
 	_fast_screen()
 	# 5. lot: bez sondy dopasowanie wygasa
