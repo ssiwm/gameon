@@ -3839,8 +3839,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_dead_t += delta
 		if _skipped and not skip_skeleton and not _death_rest and not finished and float((_spec.get("death", {}) as Dictionary).get("back", 0.0)) > 0.0:
 			_lie_from = _dead_t                  # Rzeźnik wraca w kadr, zanim zastygł: układa się i leży od nowa, bez zanikania zaczętego poza kadrem
-			if _ragdoll != null and _dead_t - _left_t > RAG_GONE and _dead_t > _settle_t() and not _ragdoll.edge and rag_space != null and rag_space.has_room():
-				_ragdoll = null                  # fizyka stanęła w połowie upadku, a klip już leży: zaczyna z jego pozy, jak u zabitego poza kadrem (przy krawędzi nie: spadłby z niej drugi raz)
+			var fell := _left_t >= _settle_t() or _ragdoll != null and _ragdoll.edge and _left_t >= _land_t      # już leżał tam, gdzie zostawiła go fizyka, albo spadał z krawędzi (w locie z kładki `edge` jest zawsze)
+			if not fell and _ragdoll != null and _dead_t - _left_t > RAG_GONE and _dead_t > _settle_t() and rag_space != null and rag_space.has_room():
+				_ragdoll = null                  # fizyka stanęła w połowie upadku, a klip już leży: zaczyna z jego pozy, jak u zabitego poza kadrem
 				_rag_wait = true
 			for mi in _death_meshes:
 				mi.transparency = 0.0

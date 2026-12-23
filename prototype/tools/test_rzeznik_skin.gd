@@ -889,22 +889,32 @@ func _corpse_back_whole() -> void:
 	_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
 	_ok(not bool(e.get("_rest_moves")), "poza kadrem zwłoki nie czekają na tasak")
 	e.free()
-	for gone in [0.2, 0.8]:                      # krótka przerwa po upadku nie zaczyna fizyki od nowa: ciało nie przeskakuje w pozę klipu
+	# [s poza kadrem, od której chwili względem końca upadku, spadek z kładki (m), fizyka od nowa]: krótka przerwa ani przerwa po upadku nie
+	# zaczyna fizyki od nowa — ciało nie przeskakuje w pozę klipu
+	for c in [[0.2, -0.1, 0.0, false], [0.8, -0.1, 0.0, true], [0.8, 0.02, 0.0, false], [2.0, -9.0, 3.0, true]]:
+		var gone: float = c[0]
 		e = _make()
 		_go(e, "idle", 0.3)
-		e.set("rag_space", Ragdoll.Space.new())
-		e.die(1.0)
+		var space := Ragdoll.Space.new()
+		var ground := Ledge.new()                # spadek: grunt 3 m niżej, równy
+		ground.high = roundi(float(c[2]) / PX / 16.0)
+		if c[2] > 0.0:
+			space.cells = Callable(ground, "flat")
+		e.set("rag_space", space)
+		e.die(1.0, float(ground.high) * 16.0 * PX if c[2] > 0.0 else 0.0)
 		e.corpse_hold = 60.0
 		var rag: RefCounted = e.get("_ragdoll")
-		while float(e.get("_dead_t")) < float(e.call("_settle_t")) + DT:
+		while float(e.get("_dead_t")) < maxf(float(e.call("_settle_t")) + float(c[1]), 0.15):
 			_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
+			e.position.y = -float(e.call("death_drop"))
 		var rested: bool = e.get("_death_rest")
 		e.set("skip_skeleton", true)
 		for f in roundi(gone / DT):
 			_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
+			e.position.y = -float(e.call("death_drop"))
 		e.set("skip_skeleton", false)
 		_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
-		_ok(not rested and e.get("_ragdoll") != null and (e.get("_ragdoll") == rag) == (gone < 0.5), "%.1f s poza kadrem: fizyka zwłok %s" % [gone, "trwa dalej" if gone < 0.5 else "zaczyna od pozy klipu"])
+		_ok(not rested and e.get("_ragdoll") != null and (e.get("_ragdoll") == rag) != bool(c[3]), "%.1f s poza kadrem od %.2f s względem końca upadku%s: fizyka zwłok %s" % [gone, c[1], " w locie z kładki" if c[2] > 0.0 else "", "zaczyna od pozy klipu" if c[3] else "trwa dalej"])
 		e.free()
 
 ## Ciało, które bez fizyki padło w cienką ścianę, w mur 2 kafli albo w mur przy kładce, wraca na swoją stronę: nie wychodzi z drugiej, nie siada na
@@ -978,7 +988,7 @@ func _corpse_own_side() -> void:
 ## Ciało, które zsunęło się już za krawędź, po przerwie poza kadrem leży dalej na dole, a nie wraca na górę i nie spada drugi raz. Zabity w locie
 ## obok kładki (view3d.gd obniża model o `death_drop`) nie wlecze za sobą jej spodu jako niewidzialnego stropu.
 func _corpse_gone_edge() -> void:
-	for c in [[1, 4.0, 1.5], [-1, 4.0, 1.5], [1, 8.0, 1.8], [-1, 8.0, 2.0]]:
+	for c in [[1, 4.0, 1.0], [-1, 4.0, 1.0], [1, -8.0, 0.9], [-1, -8.0, 0.9], [1, 4.0, 1.5], [-1, 4.0, 1.5], [1, 8.0, 1.8], [-1, 8.0, 2.0]]:
 		var map := Ledge.new()
 		map.dir = c[0]
 		var flip: bool = c[0] < 0
@@ -1004,6 +1014,31 @@ func _corpse_gone_edge() -> void:
 			up = maxf(up, _bone(e, "Hips").origin.y)
 		_ok(up < before + 0.6, "zwłoki za krawędzią (%s, %.0f px, przerwa od %.1f s%s): biodra na %.2f m, po powrocie najwyżej %.2f m" % ["w lewo" if flip else "w prawo", c[1], c[2], ", już leżały" if rested else "", before, up])
 		e.free()
+	# ciało, które fizyka ułożyła przed stopniem, też zostaje na miejscu
+	for flip in [false, true]:
+		for px in [1.0, 4.0]:
+			var sgn := -1.0 if flip else 1.0
+			var wall := Wall.new()
+			wall.rows = 1
+			var body := _make()
+			_busy(body, "szarża", flip)
+			var space := Ragdoll.Space.new()
+			space.cells = Callable(wall, "shape")
+			body.set("rag_space", space)
+			body.position.x = (32.0 - px - EDGE) * PX * sgn
+			body.die(sgn)
+			body.corpse_hold = 60.0
+			while float(body.get("_dead_t")) < float(body.call("_settle_t")) + 0.05:
+				_step(body, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
+			var was := _bone(body, "Hips").origin
+			body.set("skip_skeleton", true)
+			for f in 48:
+				_step(body, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
+			body.set("skip_skeleton", false)
+			_step(body, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
+			var moved := was.distance_to(_bone(body, "Hips").origin)
+			_ok(moved < 0.25, "zwłoki przy stopniu (%s, %.0f px): po powrocie w kadr biodra %.2f m od miejsca, w którym leżały" % ["w lewo" if flip else "w prawo", px, moved])
+			body.free()
 	var e := _make()
 	_busy(e, "kładka stał", false)
 	e.die(1.0)
@@ -1184,6 +1219,9 @@ func _corpse_slides() -> void:
 
 ## Koniec gruntu 4 kafle nad następnym (jak `Ledge` w test_enemy_ragdoll.gd): skała albo cienki pomost, w prawo albo w lewo.
 class Ledge:
+	var high := 0                              ## równy grunt tyle kafli niżej (`flat`)
+	func flat(_c: int, r: int) -> float:
+		return 1.0 if r >= high else 0.0
 	var dir := 1
 	var thick := 1.0
 	func shape(c: int, r: int) -> float:
