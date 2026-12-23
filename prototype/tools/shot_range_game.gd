@@ -95,6 +95,9 @@ func _run_weapon(p: Node, spec: String) -> void:
 		push_error("nieznana broń " + key)
 		return
 	fp.dev_ads = false
+	fp.set_process_input(false)                                   # ruch myszy na pulpicie obracał kamerę
+	fp.yaw = 0.0
+	fp.pitch = 0.0
 	wc.range_fit.clear()
 	if not ids.is_empty():
 		wc.range_fit[id] = Parts.encode_ids(key, ids)

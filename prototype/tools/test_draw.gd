@@ -48,6 +48,11 @@ const CHOP_FORE := 75.0                      ## ° na klatkę: najszybciej ok. 6
 const QUICK := [["m83", "maczeta"], ["p64", "maczeta"], ["spread12", "kilof"]]
 const QUICK_STEP := 0.25                     ## m na klatkę
 const QUICK_OFF := 0.02                      ## m: rękojeść względem prawej dłoni w porównaniu ze spokojnym trzymaniem
+const SWING_AIMS := [-35.0, 0.0, 35.0]       ## °
+const SWING_HEAD := 0.175                    ## m: dłonie, przedramiona i broń od środka głowy w całym ciosie (hełm ma ok. 0,15), najbliżej ok. 0,19
+const SWING_WRIST := {"maczeta": 65.0, "kilof": 75.0}      ## °: prawy nadgarstek w ciosie, najwięcej ok. 58 i 70; granica `_set_hand` to 85
+const SWING_PACK := 0.0                      ## m: wolna lewa dłoń przed płaszczyzną pleców klatki, najbliżej ok. 0,02
+const MAG_GAP := 0.007                       ## m: kości lewej dłoni od pudełka magazynka w powrocie na łoże, najbliżej ok. 0,01 (bęben SOKÓŁ-6); na wprost 0
 const HAFT_AIM := 35.0                       ## °
 const HAFT_IN := 0.02                        ## m: najwięcej ok. 0,016; bez odsuwania trzonka do 0,05
 const HAFT_R := 0.018                        ## m: promień trzonka
@@ -232,11 +237,19 @@ func _look(look: String) -> void:
 		var w := _chop(side)
 		check("%s: cios kilofem — %s dłoń schodzi z trzonka o %.1f cm (%s), przedramię obraca się o %.0f° na klatkę"
 				% [look, "lewa" if side == "Left" else "prawa", w.off * 100.0, w.at, w.fore], w.off <= HAFT_OFF and w.fore <= CHOP_FORE)
+	for key in ["maczeta", "kilof"]:
+		var w := _swing(key)
+		check("%s: cios %s mija głowę o %.0f cm (%s), nadgarstek %.0f° (%s), lewa dłoń %+.0f cm przed plecami"
+				% [look, key, w.head * 100.0, w.head_at, w.wrist, w.wrist_at, w.pack * 100.0],
+				w.head >= SWING_HEAD and w.wrist <= SWING_WRIST[key] and (key == "kilof" or w.pack >= SWING_PACK))
 	# 8. szybki cios
 	for pair in QUICK:
 		var w := _quick(pair[0], pair[1])
 		check("%s: szybki cios %s z %s w dłoniach — dłoń %.2f m na klatkę (%s), rękojeść %.1f cm od dłoni, strzał po ciosie %.1f px od linii"
 				% [look, pair[1], pair[0], w.step, w.at, w.off * 100.0, w.shot], w.step <= QUICK_STEP and w.off <= QUICK_OFF and w.shot <= 2.0)
+	for key in ["m83", "sokol6"]:
+		var gap := _back_to(key)
+		check("%s: po szybkim ciosie lewa dłoń mija magazynek %s o %.0f mm" % [look, key, gap * 1000.0], gap >= MAG_GAP)
 	_rest()
 	# 6. broń długa w drodze na plecy i z powrotem
 	var worst := [-INF, -INF]
@@ -314,6 +327,71 @@ func _chop(side: String) -> Dictionary:
 				_c.swing_t += DT / float(Weapons.def(_id("kilof")).cooldown)
 			_c.swing_t = -1.0
 	return worst
+
+## Cały cios w obie strony i pod trzema kątami: {najbliższe zbliżenie rąk i broni do środka głowy, największe zgięcie prawego nadgarstka,
+## najdalej cofnięta lewa dłoń względem klatki piersiowej, miejsca}.
+func _swing(key: String) -> Dictionary:
+	var worst := {"head": INF, "head_at": "", "wrist": 0.0, "wrist_at": "", "pack": INF}
+	_c.set_gun(key)
+	for face in [1.0, -1.0]:
+		for aim: float in SWING_AIMS:
+			var dir := Vector2(face, 0.0).rotated(-face * deg_to_rad(aim))
+			for i in 40:
+				_c.update(DT, "idle", face, dir, 0.0)
+			_c.swing_t = 0.0
+			while _c.swing_t < 1.0:
+				_c.update(DT, "idle", face, dir, 0.0)
+				var at := "zwrot %+.0f, cel %.0f°, faza %.2f" % [face, aim, _c.swing_t]
+				var head: Vector3 = _c._gp(_c._b["Head"]) * Vector3(0.0, 0.11, 0.02)
+				var gun: Transform3D = _c._gun.transform
+				var lines := [[gun * (_c._gun_info["grip"] as Vector3), gun * (_c._gun_info["muzzle"] as Vector3)]]
+				for side in ["Left", "Right"]:
+					var hand := _hand(side)
+					var elbow: Vector3 = _c._gp(_c._b[side + "ForeArm"]).origin
+					var fingers: Vector3 = (hand.basis * (_c._hand[side]["fix"] as Basis).inverse()).x
+					lines.append([elbow, hand.origin + fingers * 0.08])
+					if side == "Right":
+						var bend := rad_to_deg((hand.origin - elbow).angle_to(fingers))
+						if bend > worst.wrist:
+							worst.wrist = bend
+							worst.wrist_at = at
+				for l: Array in lines:
+					var d := head.distance_to(Geometry3D.get_closest_point_to_segment(head, l[0], l[1]))
+					if d < worst.head:
+						worst.head = d
+						worst.head_at = at
+				if _c.swing_t > 0.15 and _c.swing_t < 0.8:
+					var back: Array = _c._pack_frame()
+					worst.pack = minf(worst.pack, ((back[1] as Basis).inverse() * (_hand("Left").origin - (back[0] as Vector3))).x)
+				_c.swing_t += DT / float(Weapons.def(_id(key)).cooldown)
+			_c.swing_t = -1.0
+	return worst
+
+## Najmniejszy odstęp lewej dłoni od magazynka broni `gun` w powrocie z szybkiego ciosu maczetą (m).
+func _back_to(gun: String) -> float:
+	var gap := INF
+	for face in [1.0, -1.0]:
+		for aim: float in SWING_AIMS:
+			var dir := Vector2(face, 0.0).rotated(-face * deg_to_rad(aim))
+			_c.set_gun("maczeta")
+			for i in 27:
+				_c.swing_t = i / 26.0
+				_c.update(DT, "idle", face, dir, 0.0)
+			_c.swing_t = -1.0
+			_c.set_gun(gun)
+			var mags: Array = _c._gun.find_children("*__mag", "MeshInstance3D", true, false)
+			for i in 8:
+				_c.update(DT, "idle", face, dir, 0.0)
+				var points := [_hand("Left").origin]
+				for finger in ["LeftHandIndex2", "LeftHandMiddle1", "LeftHandMiddle2", "LeftHandPinky2"]:
+					points.append(_c._gp(_bone(finger)).origin)
+				for mag: MeshInstance3D in mags:
+					var box := mag.mesh.get_aabb()
+					var to_mag: Transform3D = mag.transform.affine_inverse() * _c._gun.transform.affine_inverse()
+					for p: Vector3 in points:
+						var q: Vector3 = to_mag * p
+						gap = minf(gap, q.distance_to(q.clamp(box.position, box.end)))
+	return gap
 
 ## Szybki cios `melee` z bronią `gun` w dłoniach: {najdłuższy krok dłoni przy zmianie modelu i jego miejsce, odejście broni od prawej dłoni,
 ## wylot od linii celowania przy strzale zaraz po ciosie (px)}.

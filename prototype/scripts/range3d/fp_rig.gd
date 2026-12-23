@@ -964,6 +964,7 @@ func _build_crossbow(gun: Node3D) -> void:
 	var tip := _part(gun, "tip")
 	if tip != null:
 		tip.get_parent().remove_child(tip)
+		tip.owner = null
 		_c6_bolt.add_child(tip)
 		if String(tip.get_meta("part", "")) == "c6_tether":
 			# Grot z linką leży zadziorami na boki, a nie w linii celowania i w drewnie łoża. Ucho linki jest w siatce osobnym skrawkiem, który po

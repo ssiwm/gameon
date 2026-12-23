@@ -1009,6 +1009,8 @@ const SHOT_STEADY := Vector2(0.25, 0.45)     ## s od strzału: do x broń nie bi
 const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy nominalnej przechodzi na broń (1 = broń sztywno przy barku, 0 = nieruchoma w pozie nominalnej)
 const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, którą broń MODELU goni kierunek celowania (rozgrywka celuje od razu)
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
+const MELEE_AIM := Vector2(0.8, 0.4)          ## część kąta celu, o którą obraca się tor prawej i lewej dłoni w ciosie (resztę bierze tułów)
+const SLASH_POLE := Vector3(-0.3, 0.4, 1.0)  ## łokieć w cięciu: wysoko i na zewnątrz, więc przedramię schodzi razem z ostrzem, a nadgarstek nie opada
 const MELEE_GUARD := 0.95                    ## rad: uniesienie ostrza w gardzie (broń biała w spoczynku)
 const MELEE_HOLD := Vector3(0.30, -0.23, 0.06)      ## m: rękojeść w gardzie względem prawego barku — przed ładownicami kamizelki, a nie w nich
 const MELEE_TWIST := Vector2(-240.0, 240.0)          ## °: zakres skrętu dłoni na broni białej (`_set_hand`): w zamachu skręt mija ±180, a przedramię ma iść dalej w tę samą stronę
@@ -1024,6 +1026,7 @@ const CROUCH_DROP := 0.48                    ## m: o tyle niżej są biodra w pr
 const SPINE_AIM := 0.13                      ## ułamek kąta celowania, o który pochyla się każda z trzech kości kręgosłupa
 const SPINE_AIM_UP := 0.060                    ## … i dodatkowo przy celowaniu w górę (rośnie z sinusem kąta): tułów odchyla się do tyłu, a głowa
                                              ## odsuwa się od rąk — bez tego przy celowaniu stromo w górę ręce zasłaniały twarz
+const SPINE_AIM_FREE := 0.35                 ## bez broni palnej tułów bierze w górę tylko tę część obu ułamków: resztę robią uniesiona garda i głowa
 const BODY_YAW := -22.0                      ## °: tułów zwrócony ku kamerze — w obie strony (znak z `_cam_c`, w lewo z bronią palną `_yaw_c`), więc po obrocie w lewo widać pierś,
                                              ## dłonie i broń, a nie plecak. Poza nominalna (rozgrywka) liczy go zawsze jak dla zwrotu w prawo, żeby wylot
                                              ## był lustrzany; różnicę (bark ok. 0,18 m dalej w przód przy zwrocie w lewo) wybierają ręce (GUN_FOLLOW).
@@ -1098,6 +1101,8 @@ var _arm_snap := {}                          ## … zapamiętany w chwili zmiany
 var _arm_snap_t := -1.0                      ## s od zmiany, <0 = brak przejścia
 var _arm_snap_len := ARM_SWAP_T              ## s przejścia: krócej, gdy postać stoi (broń schowana albo wyjęta)
 const GUN_SNAP_T := 0.10                     ## s: szybki cios bronią białą zmienia model bez dobycia — ręce z nową bronią dochodzą z poprzedniego chwytu
+const GUN_BACK_T := 0.12                     ## s: … powrót na łoże broni długiej ma dłuższą drogę
+const SNAP_ARC := 0.17                       ## m: o tyle lewa dłoń wracająca na łoże mija broń po zewnętrznej
 var _gun_snap := false                       ## przejście po takiej zmianie: broń idzie za prawą dłonią
 var _arm_gun := ""                           ## broń w dłoniach w poprzedniej klatce
 var _hit_side := 0.0                         ## ostatnie trafienie: strona świata (`hit`)
@@ -5545,9 +5550,10 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(1.8) * idle_k)
 		else:
 			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(0.8) * idle_k)
+	var spine_k := lerpf(SPINE_AIM_FREE, 1.0, _brace_w) if theta > 0.0 else 1.0
 	for n in ["Spine", "Spine1", "Spine2"]:
 		# przesadzenie (A4) pochyla tylko biodra: z kręgosłupem rósłby ruch barków, który w strzale wybierają ręce
-		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
+		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) * spine_k + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
 	if _brace_w > 0.001:
 		_brace_back(theta, _brace_w * aim_k * (1.0 - _limp_a), delta)
 	# trafienie (A1): tułów ze sprężyny na Spine1 / Spine2 i barkach; przesunięcie barków od reakcji (z ugięciem i biodrami) zapisane dla `_pose_arms`
@@ -5694,7 +5700,7 @@ func _arm_swap(holding: bool, anim: String, delta: float) -> void:
 	if (holding != _hold_was or drawn_late or swapped) and _posed and delta < 0.1 and not _arm_last.is_empty():
 		_arm_snap = _arm_last.duplicate()
 		_arm_snap_t = 0.0
-		_arm_snap_len = ARM_SWAP_T if near_down else GUN_SNAP_T if swapped else 0.14
+		_arm_snap_len = ARM_SWAP_T if near_down else (GUN_BACK_T if _hands == 2 else GUN_SNAP_T) if swapped else 0.14
 		_gun_snap = swapped
 	_hold_was = holding
 	if _arm_snap_t >= 0.0:
@@ -5718,6 +5724,11 @@ func _arm_swap(holding: bool, anim: String, delta: float) -> void:
 				_sk.set_bone_pose_rotation(f, (fa[0] as Quaternion).slerp(fb[0], k) * (fa[1] as Quaternion).slerp(fb[1], k))
 				var up := _arm_hand(side, false)
 				_sk.set_bone_pose_rotation(hnd, (up.inverse() * (_arm_snap[hnd] as Quaternion).slerp(hand_to, k)).normalized())
+				if _gun_snap and side == "Left" and _hands == 2:          # powrót na łoże łukiem na zewnątrz: na wprost dłoń szła przez magazynek
+					var h := _gp(hnd)
+					var sl := _gp(_b["LeftArm"]).origin
+					_arm_ik(side, h.origin + Vector3(0.0, 0.0, -SNAP_ARC * sqrt(sin(PI * k))), _gp(f).origin - sl)
+					_sk.set_bone_pose_rotation(hnd, (_gp(f).basis.orthonormalized().inverse() * h.basis.orthonormalized()).get_rotation_quaternion())
 			if _gun_snap:
 				_gun_hold_xf = _gp(_b["RightHand"]).orthonormalized() * held
 	for side in ["Left", "Right"]:
@@ -6819,18 +6830,19 @@ func _pose_arms(theta: float) -> void:
 	# broń biała w spoczynku: garda — ostrze uniesione, dłoń przed piersią; cios wychodzi z gardy i do niej wraca (bez gardy ostrze sterczało poziomo spod brody)
 	var guard := 0.0
 	if _hands == 1 and not pistol:
-		guard = 1.0 - smoothstep(0.0, 0.18, swing_t) + smoothstep(0.8, 1.0, swing_t) if swinging else 1.0
-	var aim_t := theta - (float(_mc["ang"]) if swinging else gun_extra) + (MELEE_GUARD - 0.5 * theta) * guard
+		guard = 1.0 - smoothstep(0.0, 0.12, swing_t) + smoothstep(0.8, 1.0, swing_t) if swinging else 1.0
+	var aim_t := theta * float(_mc["aim"]) + deg_to_rad(float(_mc["blade"])) if swinging else theta
+	aim_t = lerpf(aim_t, theta * 0.5 + MELEE_GUARD, guard) - (0.0 if swinging else gun_extra)
 	if not swinging:
 		if reload_t >= 0.0 and wp.has("reload"):
 			aim_t = theta - _reload_tilt("clear" if reload_variant == Motion.CLEAR else String(wp["reload"]), u)
 		aim_t += _recoil_offset().y       # wznos lufy po strzale
 	var wpa: Dictionary = {} if swinging else wp
-	var radial := float(_mc["rad"]) if swinging else float(wpa.get("radial", 0.30))
-	var perp := 0.11 if swinging else float(wpa.get("perp", 0.11))
+	var radial := float(wpa.get("radial", 0.30))
+	var perp := float(wpa.get("perp", 0.11))
 	var wade := 0.0 if swinging else clampf(wade_depth / 0.25, 0.0, 1.0)      # brodzenie: broń wyżej nad lustrem wody
 	perp -= 0.070 * wade
-	var hd := aim_t if swinging else theta                         # przy ciosie dłoń wędruje po łuku wokół barku (razem z ostrzem)
+	var hd := theta
 	if reload_t >= 0.0:
 		hd = aim_t
 		radial = lerpf(radial, float(RELOAD_RADIAL.get(_gun_key, 0.32)), sin(PI * u))
@@ -6865,6 +6877,8 @@ func _pose_arms(theta: float) -> void:
 	if reload_t >= 0.0:
 		# w przeładowaniu lewa dłoń opuszcza łoże: nominalny test tego chwytu cofał pistolet w tułów
 		rear = rear.lerp(_gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, false, _cam_c), sin(PI * u))
+	if swinging:                                                  # tor dłoni wokół barku z danych ciosu
+		rear = sr - gun_b * (_gun_info["grip"] as Vector3) + Basis(Vector3.BACK, theta * MELEE_AIM.x * float(_mc["aim"])) * (_mc["hand"] as Vector3)
 	if guard > 0.0:
 		var up_g := sin(theta)                                    # celując w górę tułów odchyla się do tyłu, więc ręka sięga dalej
 		var held := sr - gun_b * (_gun_info["grip"] as Vector3)
@@ -6962,6 +6976,8 @@ func _pose_arms(theta: float) -> void:
 	elif pistol or draw_t >= STOW_AT:
 		pole_r = pole_r.lerp(DRAW_POLE_HIP, smoothstep(0.08, 0.27, draw_t) if draw_t < STOW_AT else 1.0 - smoothstep(STOW_AT, DRAW_UP, draw_t))
 	_pole_free = maxf(stun, draw_env * (1.0 - smoothstep(0.50, 0.70, draw_t)) if melee else draw_env)      # dłoń z bronią białą schodzi do ciała: nadgarstek znów prowadzi łokieć, bo sam biegun leży tam prawie w osi ręki
+	if swinging and _gun_key == "maczeta":
+		pole_r = pole_r.lerp(SLASH_POLE, smoothstep(0.16, 0.34, swing_t) * (1.0 - smoothstep(0.66, 0.90, swing_t)))
 	var clav := (1.0 - rl_env) * (1.0 - draw_env) * (1.0 - scan) if pistol else 0.0      # oburącz z przodu barki idą za dłońmi
 	var rh := _right_weapon_hand(gx, wp)
 	_grip_arm("Right", rh, Basis(Vector3.BACK, up_r) * pole_r + Vector3(ELBOW_AIM_FWD * sin(up_r), 0.0, 0.0), clav)
@@ -6969,7 +6985,7 @@ func _pose_arms(theta: float) -> void:
 	_set_hand("Right", rh.basis, 1.0, 0.55, BOW_TWIST["Right"] if bow_held else MELEE_TWIST if melee else Vector2.ZERO)
 	_curl["Right"] = 1.0
 	if swinging or _gun_key == "kilof":
-		_pose_left_melee(gx, "chop" if _gun_key == "kilof" else "slash")
+		_pose_left_melee(gx, "chop" if _gun_key == "kilof" else "slash", theta)
 	elif two:
 		var left_pose := _left_weapon_pose(gx, wp, pistol)
 		var lh: Transform3D = left_pose[0]
@@ -7838,23 +7854,19 @@ func _path_eval(P: Array, u: float) -> Vector3:
 			return (a[1] as Vector3).lerp(b[1], t * t * (3.0 - 2.0 * t))
 	return P[P.size() - 1][1]
 
-## Cios bronią białą: krzywe ruchu (kąt zamachu względem celowania w rad, + = ostrze w dół; promień ręki od barku w m; pochylenie tułowia w °,
-## zapadnięcie bioder w m; krok w m). Trafienie liczy gra w 45% czasu ciosu (`MELEE_HIT_AT`), więc uderzenie jest w u = 0,45.
-## slash (maczeta): zamach do tyłu i w górę, cięcie przez łuk z wyprostem ręki, wybieg; chop (kilof): wzniesienie nad głowę, rąbnięcie, przytrzymanie, powrót.
+## Cios bronią białą: krzywe ruchu. Pochylenie tułowia (°), zapadnięcie bioder i krok (m) działają bez klipów; tor broni i dłoni jest w `CombatMotion`.
+## Trafienie liczy gra w 45% czasu ciosu (`MELEE_HIT_AT`), więc uderzenie jest w u = 0,45.
+## slash (maczeta): zamach obok hełmu, cięcie z wyprostem ręki, wybieg; chop (kilof): wzniesienie przed hełmem, rąbnięcie, przytrzymanie, powrót.
 func _melee_curve(u: float, style: String) -> Dictionary:
 	var K: Dictionary
 	if style == "chop":
 		K = {
-			"ang": [[0.0, 0.0], [0.28, -2.05], [0.45, 1.05], [0.62, 1.25], [1.0, 0.0]],
-			"rad": [[0.0, 0.30], [0.28, 0.15], [0.45, 0.40], [1.0, 0.30]],
 			"lean": [[0.0, 0.0], [0.28, -12.0], [0.45, 12.0], [0.65, 8.0], [1.0, 0.0]],
 			"drop": [[0.0, 0.0], [0.28, -0.04], [0.45, 0.045], [0.7, 0.025], [1.0, 0.0]],
 			"step": [[0.0, 0.0], [0.28, 0.04], [0.45, 0.07], [0.75, 0.04], [1.0, 0.0]],
 		}
 	else:
 		K = {
-			"ang": [[0.0, 0.0], [0.18, -1.15], [0.45, 0.50], [0.62, 0.95], [1.0, 0.0]],
-			"rad": [[0.0, 0.30], [0.18, 0.18], [0.45, 0.42], [0.7, 0.34], [1.0, 0.30]],
 			"lean": [[0.0, 0.0], [0.18, -6.0], [0.45, 20.0], [0.65, 13.0], [1.0, 0.0]],
 			"drop": [[0.0, 0.0], [0.18, -0.01], [0.45, 0.07], [0.7, 0.04], [1.0, 0.0]],
 			"step": [[0.0, 0.0], [0.18, 0.0], [0.45, 0.22], [0.75, 0.14], [1.0, 0.0]],
@@ -7863,7 +7875,7 @@ func _melee_curve(u: float, style: String) -> Dictionary:
 	if _combat_motion.has(style):
 		K.merge(_combat_motion[style], true)
 	for k in K:
-		o[k] = _keyframes(K[k], u)
+		o[k] = _keyed(K[k], 1, u) if K[k][0][1] is Vector3 else _keyframes(K[k], u)
 	return o
 
 ## Interpolacja Hermite’a między kluczami [[u, v], …]: ciągła prędkość, bez przeskoku na klatce trafienia (u = 0,45).
@@ -7892,17 +7904,19 @@ func _motion_tangent(keys: Array, i: int) -> float:
 	return 2.0 * left * right / (left + right) if left * right > 0.0 else 0.0
 
 ## Druga ręka przy ciosie: kilof — na trzonku (chwyt oburącz), maczeta — przeciwwaga: zamach w przeciwną stronę.
-func _pose_left_melee(gx: Transform3D, style: String) -> void:
+func _pose_left_melee(gx: Transform3D, style: String, theta: float) -> void:
 	if style == "chop":
 		var lh := _pickaxe_hand(gx)
 		_grip_arm("Left", lh, Vector3(0.40, -1.0, -1.0))
 		_set_hand("Left", lh.basis, 1.0, 0.55, MELEE_TWIST)
 		_curl["Left"] = 1.0                                       # kilof oburącz: druga dłoń też obejmuje trzonek
 		return
+	# przeciwwaga: z ręki luźnej przed pierś w zamachu, w cięciu przy boku z dala od plecaka i z powrotem
+	_pose_left_relaxed()
 	var sl := _gp(_b["LeftArm"]).origin
-	var reach: float = float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
-	var counter := float(_mc["ang"])                           # ostrze w dół → lewa ręka odchodzi w tył i w górę
-	_arm_ik("Left", sl + Vector3(-0.10 - 0.16 * clampf(counter, 0.0, 1.0), -reach * 0.78 + 0.20 * clampf(counter, 0.0, 1.0), 0.05), Vector3(-0.25, -1.0, -0.4))
+	var w := smoothstep(0.0, 0.16, swing_t) * (1.0 - smoothstep(0.78, 1.0, swing_t))
+	var to := (_gp(_b["LeftHand"]).origin - sl).lerp(Basis(Vector3.BACK, theta * MELEE_AIM.y) * (_mc["left"] as Vector3), w)
+	_arm_ik("Left", sl + to, (_gp(_b["LeftForeArm"]).origin - sl).normalized().lerp(Vector3(-0.55, -0.75, -0.55), w))
 
 func _pose_relaxed_arm(side: String) -> void:
 	var sgn := 1.0 if side == "Right" else -1.0

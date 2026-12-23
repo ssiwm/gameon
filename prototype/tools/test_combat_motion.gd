@@ -138,8 +138,8 @@ func pickaxe() -> void:
 	check("kilof mieści się w stożku trafienia", worst_aim <= 50.0)
 	check("głowica nie przechodzi pod podłoże", worst_floor < 0.005)
 	check("nogi amortyzują z zachowaniem wysokości stóp", worst_foot < 0.01)
-	var keys: Array = Char3D._combat_motion.chop.slide
-	check("prowadząca dłoń przesuwa się po trzonku", float(keys[1][1]) - float(keys[2][1]) > 0.1)
+	var slide: Array = Char3D._combat_motion.chop.slide.map(func(k: Array) -> float: return k[1])
+	check("prowadząca dłoń przesuwa się po trzonku", slide.max() - slide.min() > 0.1)
 
 func parts() -> void:
 	c.set_look("male_scav")

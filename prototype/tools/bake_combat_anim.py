@@ -6,7 +6,6 @@ Klipy są nakładkami na lokomocję; nogi zachowują kontakt przez końcowe IK g
 Pozy kluczowe: przygotowanie → rozpęd → kontakt (45%) → wybieg → powrót.
 Zapis .blend zachowuje akcje do dalszego dostrajania przez animatora.
 """
-import json
 import math
 from pathlib import Path
 
@@ -39,17 +38,41 @@ POSES = {
     "combat_fire_pistol": [(0, 0, 0, 0, 0, 0, 0), (.08, -1.2, -1, -1.5, 1.2, -.003, -.002), (.3, -.6, -.4, -.8, .5, -.001, -.001), (1, 0, 0, 0, 0, 0, 0)],
     "combat_fire_heavy": [(0, 0, 0, 0, 0, 0, 0), (.08, -3, -1.8, -1.4, 2, -.009, -.005), (.35, -1.2, -.8, -.7, .8, -.003, -.002), (1, 0, 0, 0, 0, 0, 0)],
 }
+# Tor broni w ciosie: [faza, wartość]. blade — kąt broni nad linią celu (°), aim — jaka część kąta celu obraca tor, hand — rękojeść od prawego barku (m),
+# left — wolna lewa dłoń od lewego barku (m), slide — lewa dłoń na trzonku od rękojeści (m). Trafienie w fazie .45; początek i koniec to garda.
+# Broń zostaje za przedramieniem, więc nadgarstek zgina się najwyżej o ok. 60°, a dłonie i trzonek mijają hełm.
 MOTION = {
     "chop": {
-        "ang": [[0, 0], [.28, -1.65], [.45, .12], [.58, .40], [.78, .24], [1, 0]],
-        "rad": [[0, .30], [.28, .18], [.45, .38], [.58, .36], [1, .30]],
-        "slide": [[0, .20], [.28, .28], [.45, .13], [.65, .13], [1, .20]],
+        "blade": [[0, 54], [.12, 56], [.24, 100], [.30, 108], [.36, 64], [.45, -36], [.58, -38], [.74, -20], [1, 54]],
+        "aim": [[0, .5], [.24, .15], [.30, .2], [.45, 1], [.62, .9], [1, .5]],
+        "hand": [[0, (.30, -.23, .06)], [.12, (.36, .02, -.02)], [.24, (.38, .32, -.05)], [.30, (.38, .34, -.06)], [.36, (.44, .18, -.08)],
+                 [.45, (.36, -.24, -.07)], [.58, (.30, -.27, -.05)], [.74, (.31, -.25, -.02)], [1, (.30, -.23, .06)]],
+        "slide": [[0, .20], [.12, .24], [.28, .24], [.45, .13], [.65, .13], [1, .20]],
     },
     "slash": {
-        "ang": [[0, 0], [.22, -1.10], [.45, .18], [.60, .60], [1, 0]],
-        "rad": [[0, .30], [.22, .20], [.45, .40], [.60, .36], [1, .30]],
+        "blade": [[0, 52], [.22, 128], [.34, 80], [.45, 14], [.60, -18], [.78, 14], [1, 52]],
+        "aim": [[0, 1], [1, 1]],
+        "hand": [[0, (.30, -.23, .06)], [.11, (.14, .01, .15)], [.23, (-.07, .24, .20)], [.34, (.26, .20, .11)], [.45, (.48, -.15, .01)], [.60, (.38, -.42, -.02)],
+                 [.78, (.30, -.36, .03)], [1, (.30, -.23, .06)]],
+        "left": [[0, (.10, -.42, -.08)], [.22, (.27, -.24, -.08)], [.34, (.20, -.32, -.10)], [.45, (.10, -.40, -.13)], [.60, (.08, -.41, -.14)],
+                 [.78, (.09, -.42, -.11)], [1, (.10, -.42, -.08)]],
     },
 }
+
+
+def gd(value):
+    """Wartość krzywej jako literał GDScript; krotka to Vector3."""
+    return f"Vector3({', '.join(f'{v:g}' for v in value)})" if isinstance(value, tuple) else f"{value:g}"
+
+
+def motion_source():
+    out = "extends RefCounted\n## Dane toru broni z tools/bake_combat_anim.py; edytuj generator.\nconst CURVES := {\n"
+    for style, curves in MOTION.items():
+        out += f'\t"{style}": {{\n'
+        for key, keys in curves.items():
+            out += f'\t\t"{key}": [' + ", ".join(f"[{t:g}, {gd(v)}]" for t, v in keys) + "],\n"
+        out += "\t},\n"
+    return out + "}\n"
 
 
 def bone(arm, short):
@@ -129,7 +152,7 @@ for name, poses in POSES.items():
     action.use_fake_user = True
     print(f"COMBAT OK {name}")
 
-(OUT / "combat_motion.gd").write_text("extends RefCounted\n## Dane toru broni z tools/bake_combat_anim.py; edytuj generator.\nconst CURVES := " + json.dumps(MOTION, indent=2) + "\n", encoding="utf-8")
+(OUT / "combat_motion.gd").write_text(motion_source(), encoding="utf-8")
 source = ROOT / "art_src/animations/combat.blend"
 source.parent.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.save_as_mainfile(filepath=str(source))
