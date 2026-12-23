@@ -1,6 +1,6 @@
 extends Node3D
 ## Niskie kładki nad basenem Pijawki (B1): ciało przechodzi przez deski, więc deski pękają, rozchylają się wokół niego i opierają o nie, a gdy się
-## schowa, opadają na miejsce z odbiciem (raport Pijawka-AAA L19, decyzja autora 2a). Do 1.7.978 deski przechodziły przez ciało. Tylko obraz:
+## schowa, opadają na miejsce z odbiciem (raport Pijawka-AAA L19, decyzja autora 2a). Do 1.7.986 deski przechodziły przez ciało. Tylko obraz:
 ## kolizja i chodzenie po kładce bez zmian.
 ## Deska, legar i konsola to belki z `Level3D` na szkielecie: kość na każdą połówkę deski, odcinek legara i konsolę. W spoczynku pęknięcia nie
 ## widać (słoje biegną przez cięcie, a drzazgi siedzą w sąsiedniej połówce). Kładka bez ruchu nic nie kosztuje: kości stoją.
