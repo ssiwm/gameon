@@ -100,15 +100,15 @@ func supply_shot(aspect: float, band: Vector2) -> Dictionary:
 
 ## Wisząca lampa stanowiska: na ARMS przygaszona podczas zbliżenia — reflektor 9,0 nad imadłem przepalał komory i lunety jasnych broni Meshy.
 func overhead_light() -> float:
-	return 1.0 if _supply_open() else ARMS_OVERHEAD
+	return 1.0 if _supply_open() else lerpf(ARMS_OVERHEAD, STRIP_OVERHEAD, strip_k())
 
 ## Lampa robocza: na stronie ZAOPATRZENIE mocniej przygaszona (jasne przedmioty stoją bliżej lampy), na ARMS łagodniejsza pod broń w imadle.
 func work_light() -> float:
-	return SUP_LAMP if _supply_open() else ARMS_LAMP
+	return SUP_LAMP if _supply_open() else lerpf(ARMS_LAMP, STRIP_LAMP, strip_k())
 
 ## Ekspozycja zbliżenia (view3d.gd `_station_exposure`): przygaszona na obu zakładkach (mocniej na ZAOPATRZENIE pod białą apteczkę).
 func shot_exposure() -> float:
-	return SUP_EXPOSURE if _supply_open() else ARMS_EXPOSURE
+	return SUP_EXPOSURE if _supply_open() else lerpf(ARMS_EXPOSURE, STRIP_EXPOSURE, strip_k())
 
 ## Strona ZAOPATRZENIE ławy otwarta.
 func _supply_open() -> bool:
@@ -127,6 +127,9 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 	var fr := StationShot.frame(global_position, models, arms_shot(key, aspect, band), aspect, band)
 	if work_w <= 0.0:
 		return fr
+	var sv := strip_view()                                   # wymiana lufy z rozłożoną bronią (STRIP_VIEW_PLAN.md E1)
+	if sv != null:
+		return StationShot.blend(fr, sv.frame(aspect), work_w)
 	return StationShot.blend(fr, StationShot.frame(global_position, models, arms_shot(key, aspect, Vector2(0.0, 1.0)), aspect, Vector2(0.0, 1.0)), work_w)
 
 ## Punkt celowania (lampa robocza): na stronie ARMS — broń w imadle.
