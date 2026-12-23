@@ -31,7 +31,8 @@ extends RefCounted
 ##   nest_scrap  złom za rozbite gniazdo (Ćma: ostatnia ćma gniazda zabita ciosem zostawia go na pewno — enemy_moth.gd: on_death)
 ##   melee_only  true = rani go tylko cios wręcz (maczeta, kilof): ciało poza warstwą celów (pociski, promienie i wybuchy przelatują),
 ##               `take_hit` odrzuca inne typy (ogień, flara, granat), `take_bullet` nic nie robi — Ćma od 1.7.444
-##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży
+##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd, crash, overrun} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży;
+##           crash = s ogłuszenia po uderzeniu w ścianę (0 = tylko staje), overrun = px za źródłem, w których ściana jeszcze go łapie
 ##   hear_error  błąd lokalizacji hałasu [px] na granicy zasięgu słyszenia (F3.2; domyślnie enemy.gd HEAR_ERROR = 64): ślepiec słyszy dokładniej, wołek gorzej
 ##   alert   s reakcji „zauważył cię" (F3.1b): wróg staje, odwraca się i rozżarza oczy, zanim ruszy do ataku; 0 / brak = bez reakcji
 ##   voice   zdarzenie → [rodzina, liczba wariantów, głośność dB, wysokość]; „attack" gra przy zapowiedzi ciosu, „alert" przy reakcji „zauważył", „death" przy śmierci;

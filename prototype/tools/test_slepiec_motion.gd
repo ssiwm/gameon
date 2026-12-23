@@ -9,7 +9,11 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
-const WALL := 0.52                  ## m od osi ciała do lica ściany (połowa ciała 6 px)
+const BODY := 6.0                   ## px od osi ciała do lica ściany (połowa szerokości ciała)
+const TOE := 0.167                  ## m świata od kości palców do czubków pazurów stopy
+const HOLD := 0.08                  ## s przy murze przed odbiciem (enemy_blind.gd CRASH_HOLD)
+const CRASHES := 6
+const DOOR_T := 0.10
 const RAGS := 5
 const SPINE := ["Hips", "Spine", "Spine1", "Spine2", "Neck"]
 var _fails := 0
@@ -40,7 +44,7 @@ func _go(e: Node3D, secs: float, anim: String, vx := 0.0, sp := 0, flip := false
 func _bone(e: Node3D, name: String) -> Vector3:
 	var sk: Skeleton3D = e.get("_sk")
 	var b: Dictionary = e.get("_b")
-	var i: int = b[name] if b.has(name) else sk.find_bone(name)
+	var i: int = b[name] if b.has(name) else maxi(sk.find_bone(name), sk.find_bone("mixamorig_" + name))
 	return sk.global_transform * sk.get_bone_global_pose(i).origin - e.global_position
 
 func _lowest(e: Node3D) -> float:
@@ -58,7 +62,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_crash()
+	_crash(true)
+	if "--only=crash" in OS.get_cmdline_user_args():
+		quit()
+		return
 	_charge()
+	_to_windup()
 	_back()
 	_pair()
 	_rag_skin()
@@ -66,52 +75,99 @@ func _run() -> void:
 	print("[SLEPIEC-MOTION] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
-func _crash() -> void:
+## Jak daleko (px) przed oś ciała sięgają pazury i przedramię (otoczka skóry po IK).
+func _claw_reach(e: Node3D, side: String) -> float:
+	var real: Callable = e.wall
+	e.wall = func(dir: float, _h0: float, _h1: float, limit: float) -> float: return 0.0 if dir > 0.0 else limit
+	var shift := float(e.call("_wall_shift", side, (e.get("_b") as Dictionary)[side + "Hand"]))
+	e.wall = real
+	return maxf(-shift, 0.0)
+
+## Szarża w mur w `CRASHES` fazach kroku, z sondą ściany jak w grze (`wall`). Ruch ciała jak w enemy_blind.gd: `CRASH_HOLD` s przy murze, potem odbicie.
+## Mierzone od pierwszej klatki uderzenia, w układzie ciała (skok pozy) i świata (mur). `door` — drzwi i kraty: sonda `wall` zna tylko kafle, więc
+## model wie o nich dopiero z uderzenia i stopa z wykroku ma `DOOR_T` s na cofnięcie się za ich lico.
+func _crash(door := false) -> void:
+	var what := "drzwi" if door else "mur"
 	var dur := float((EnemyDefs.DEFS["slepiec"]["lunge"] as Dictionary)["crash"])
-	var e := _make()
-	_go(e, 1.0, "idle")
-	var head0 := _bone(e, "Head").y
-	_go(e, 0.5, "run", 168.0)
-	var reach := -INF              # dłonie na murze w pierwszych 0,12 s
-	var wall := -INF               # najdalszy punkt ciała w stronę muru (m od osi; odbicie odsuwa ciało)
-	var hold := INF                # dłonie przy czaszce
+	var full := 0.0                # s, po których poza ogłuszenia ma pełną wagę
+	var touch := 0.0               # odstęp pazurów dalszej dłoni od lica muru (px) w chwili, w której są na nim obie
+	var toes := -INF               # najgłębiej w murze (px): palce stóp z pazurami, głowa
+	var claws := 0.0               # najgłębiej w murze (px): dłonie i przedramiona (otoczka skóry)
+	var near := INF                # nadgarstek od kości głowy, gdy trzyma się za czaszkę (m)
+	var far := 0.0
 	var low := INF
 	var dip := INF
-	var jump := 0.0                # największy ruch głowy i dłoni w klatce po pierwszych 0,07 s
-	var full := INF                # s, po których poza ogłuszenia ma pełną wagę
-	var back := 0.0
-	var v := -70.0
-	var was := {}
-	for i in int(round((dur + 0.4) / DT)):
-		var t := (i + 1) * DT
-		var stunned := t <= dur
-		_step(e, "idle", v if stunned else 0.0, 4 if stunned else 0)
-		back += absf(v) * PX * DT if stunned else 0.0
-		v = move_toward(v, 0.0, 420.0 * DT)
-		if float((e.get("_w") as Dictionary).get("stun", 0.0)) > 0.99:
-			full = minf(full, t)
-		if t < 0.12:
-			reach = maxf(reach, _hands_x(e))
-		for n in ["RightHand", "LeftHand", "Head"]:
-			var p := _bone(e, n)
-			if stunned and t > 0.07:                    # wcześniej pazury z szarży dopiero się na nim rozpłaszczają
-				wall = maxf(wall, p.x - back)
-			if was.has(n) and t > 0.07:
-				jump = maxf(jump, p.distance_to(was[n]))
-			was[n] = p
-		if t > 0.45 and t < dur - 0.25:
-			hold = minf(hold, maxf(_bone(e, "RightHand").distance_to(_bone(e, "Head")), _bone(e, "LeftHand").distance_to(_bone(e, "Head"))))
-			dip = minf(dip, _bone(e, "Head").y)
-		low = minf(low, _lowest(e))
-	_ok(full <= 0.07, "uderzenie: poza pełna po %.3f s (≤ 0,07)" % full)
-	_ok(reach > 0.30, "uderzenie: dłonie na murze, %.2f m przed osią ciała" % reach)
-	_ok(wall < WALL, "uderzenie: po 0,07 s dłonie i głowa nie wchodzą w mur (najdalej %.2f m, lico %.2f)" % [wall, WALL])
-	_ok(hold < 0.42, "ogłuszenie: obie dłonie przy czaszce (%.2f m)" % hold)
-	_ok(dip < head0 - 0.12, "ogłuszenie: stoi na ugiętych nogach (głowa %.2f m, w postoju %.2f)" % [dip, head0])
-	_ok(low > -0.02, "ogłuszenie: nic nie wchodzi w podłogę (%.3f m)" % low)
-	_ok(jump < 0.13, "ogłuszenie i wyjście z niego bez skoku pozy (najwyżej %.3f m w klatce)" % jump)
-	_ok(float((e.get("_w") as Dictionary).get("stun", 0.0)) < 0.1, "po ogłuszeniu poza wygasa")
-	e.free()
+	var jump := {}                 # kość → największy ruch w klatce (m)
+	var slip := 0.0
+	for k in CRASHES:
+		var e := _make(11 + k)
+		var face := 40.0 * PX          # lico muru w świecie
+		e.wall = func(dir: float, _h0: float, _h1: float, limit: float) -> float:
+			var d := (face - e.global_position.x) / PX
+			return minf(d, limit) if dir > 0.0 and d > 0.0 and not door else limit
+		_go(e, 0.5, "idle")
+		var head0 := _bone(e, "Head").y
+		e.position.x = face - (BODY + 2.8 * 24.0 + 2.8 * k / CRASHES) * PX
+		var was := {}
+		var hit := INF
+		var v := 0.0
+		var best := INF
+		for i in 200:
+			var t := i * DT - hit
+			if hit == INF and e.position.x + 168.0 * PX * DT >= face - BODY * PX:
+				e.position.x = face - BODY * PX
+				hit = i * DT
+				t = 0.0
+			if t < 0.0:
+				_step(e, "run", 168.0)
+			elif t < dur:
+				if t >= HOLD:
+					v = -70.0 if v == 0.0 and t < HOLD + 0.03 else move_toward(v, 0.0, 420.0 * DT)
+				_step(e, "idle", v, 4)
+			else:
+				_step(e, "idle")
+			if t >= dur + 0.4:
+				break
+			for n: String in ["RightHand", "LeftHand", "Head", "RightFoot", "LeftFoot"]:
+				var p := _bone(e, n)
+				if was.has(n) and t >= 0.0:
+					jump[n] = maxf(float(jump.get(n, 0.0)), p.distance_to(was[n]))
+				was[n] = p
+			if t < 0.0:
+				continue
+			if float((e.get("_w") as Dictionary).get("stun", 0.0)) <= 0.99 and t < 0.3:
+				full = maxf(full, t + DT)
+			for n: String in ["RightToeBase", "LeftToeBase", "Head"]:
+				if door and t < DOOR_T:
+					break
+				toes = maxf(toes, (e.global_position.x + _bone(e, n).x + (TOE if n != "Head" else 0.0) - face) / PX)
+			var gap := 0.0
+			for side: String in ["Right", "Left"]:
+				var ahead := (face - e.global_position.x) / PX - _claw_reach(e, side)
+				claws = maxf(claws, -ahead) if not door or t >= DOOR_T else claws
+				gap = maxf(gap, ahead)
+			if t < 0.15:
+				best = minf(best, gap)
+			if t > 0.45 and t < dur - 0.25:
+				for side: String in ["Right", "Left"]:
+					var d := _bone(e, side + "Hand").distance_to(_bone(e, "Head"))
+					near = minf(near, d)
+					far = maxf(far, d)
+				dip = minf(dip, _bone(e, "Head").y - head0)
+			low = minf(low, _lowest(e))
+		touch = maxf(touch, best)
+		if hit == INF or float((e.get("_w") as Dictionary).get("stun", 0.0)) > 0.1:
+			_ok(false, "%s, faza %d: doszło do uderzenia, a po ogłuszeniu poza wygasa" % [what, k])
+		e.free()
+	_ok(full <= 0.02, what + ": poza ogłuszenia od pierwszej klatki (%.3f s)" % full)
+	_ok(touch <= 0.8, what + ": obie dłonie na licu, pazury najwyżej %.2f px od niego (≤ 0,8)" % touch)
+	_ok(claws <= 0.6, what + ": pazury i przedramiona nie wchodzą w lico (%.2f px, ≤ 0,6)" % claws)
+	_ok(toes <= 0.3, what + ": palce stóp i głowa przed licem %s (%.2f px, ≤ 0,3)" % ["od %.2f s" % DOOR_T if door else "od pierwszej klatki", toes])
+	_ok(near >= 0.20 and far < 0.45, what + ", ogłuszenie: dłonie obejmują czaszkę z boków, nie w niej (nadgarstek %.2f–%.2f m od jej kości)" % [near, far])
+	_ok(dip < -0.12, what + ", ogłuszenie: stoi na ugiętych nogach (głowa niżej o %.2f m)" % -dip)
+	_ok(low > -0.02, what + ", ogłuszenie: nic nie wchodzi w podłogę (%.3f m)" % low)
+	for n: String in jump:
+		_ok(float(jump[n]) <= 0.225, "%s, ogłuszenie i wyjście: %s bez skoku (%.2f px w klatce, ≤ 2,75)" % [what, n, float(jump[n]) / PX])
 
 func _charge() -> void:
 	var a := _make()
@@ -128,6 +184,27 @@ func _charge() -> void:
 	_ok(String(a.get("_clip")) != "walk" and absf(run - walk) > 0.08, "szarża ma własną pozę: dłonie średnio %.2f m przed osią (w marszu %.2f)" % [run, walk])
 	a.free()
 	b.free()
+
+## Zamach z biegu: Ślepiec staje przed graczem w jednej klatce (`stop_gap`), a stopy wracają z wykroku szarży pod biodra przez kilka klatek
+## (`_start_blend`), nie w dwóch. Sześć faz kroku. W samej szarży stopa w przenoszeniu robi do 4,7 px na klatkę.
+func _to_windup() -> void:
+	var jump := 0.0
+	for k in 6:
+		var e := _make()
+		for i in 34 + k:
+			_step(e, "run", 168.0)
+		var was := {}
+		for i in 12:
+			if i > 0:
+				e.motion_context({"grounded": true, "rest": false, "alive": true, "winding": true, "windup_remaining": 0.35 - i * DT, "windup_duration": 0.35, "motion_action": "claw"})
+				e.pose(DT, "windup", false, Color.WHITE, 0.0, 1, true, 0.35 - i * DT, 0, false, 0.0, 0.0)
+			for n: String in ["RightFoot", "LeftFoot", "Head"]:      # dłoń unosi się do ciosu własnym łukiem
+				var p := _bone(e, n)
+				if was.has(n):
+					jump = maxf(jump, p.distance_to(was[n]) / PX)
+				was[n] = p
+		e.free()
+	_ok(jump <= 2.2, "szarża → zamach: stopy i głowa bez skoku (%.2f px w klatce, ≤ 2,2)" % jump)
 
 func _back() -> void:
 	var e := _make()
@@ -190,34 +267,47 @@ func _rag_skin() -> void:
 	_ok(n >= 100 and bad == 0, "łachman: końce strzępów w całości na jego kościach (%d wierzchołków, %d przy innych kościach)" % [n, bad])
 
 ## Łachman po gwałtownym ruchu: szarża, uderzenie w ścianę i dwa zwroty. Bez płaszczyzny pleców (`spring_back`) płaty przelatywały przez tułów,
-## zaczepiały się z przodu o biodra i sterczały poziomo jeszcze po 2 s postoju.
+## zaczepiały się z przodu o biodra i sterczały poziomo jeszcze po 2 s postoju. Strona pleców mierzona w każdej klatce, nie dopiero po uspokojeniu.
 func _rag_after(e: Node3D, now: Dictionary) -> void:
 	var v := 0.0
-	for f in 260:
+	var axis := {"szarża": INF, "zderzenie i ogłuszenie": INF, "zwroty": INF, "postój po nich": INF}
+	var worst := 0.0
+	for f in 290:
 		var t := f * DT
+		var part := "postój po nich"
 		if t < 0.5:
+			part = "szarża"
 			_step(e, "run", -168.0, 0, true)
 		elif t < 1.4:
-			v = 70.0 if v == 0.0 else move_toward(v, 0.0, 420.0 * DT)
+			part = "zderzenie i ogłuszenie"
+			if t >= 0.5 + HOLD:
+				v = 70.0 if v == 0.0 and t < 0.53 + HOLD else move_toward(v, 0.0, 420.0 * DT)
 			_step(e, "idle", v, 4, true)
 		else:
+			part = "zwroty" if t < 2.3 else part
 			_step(e, "idle", 0.0, 0, t < 1.6 or t > 1.9)      # zwrot tam i z powrotem
 		await process_frame
-	var worst := 0.0
-	var side := INF
-	for f in 30:
-		_step(e, "idle", 0.0, 0, true)
-		await process_frame
-		var back := e.global_transform.basis * Vector3.LEFT
-		var mid := _spine(now, "Spine")
+		if t < 0.1:
+			continue                                       # poza i zwrot z poprzedniej próby
 		for r in RAGS:
-			var a: Transform3D = now["rag_%d_1" % (r + 1)]
-			var b: Transform3D = now["rag_%d_2" % (r + 1)]
-			var tip := b.origin + b.basis.orthonormalized() * Vector3.UP * 0.14 * b.basis.get_scale().y
-			worst = maxf(worst, _off_back(now, a.origin, tip))
-			side = minf(side, (tip - mid).dot(back))
+			axis[part] = minf(float(axis[part]), _behind(e, now, r))
+			if t > 4.3:
+				var b: Transform3D = now["rag_%d_2" % (r + 1)]
+				var tip := b.origin + b.basis.orthonormalized() * Vector3.UP * 0.14 * b.basis.get_scale().y
+				worst = maxf(worst, _off_back(now, (now["rag_%d_1" % (r + 1)] as Transform3D).origin, tip))
 	_ok(worst <= 30.0, "łachman po zderzeniu i zwrotach: płaty na plecach, odstają najwyżej %.0f° (≤ 30)" % worst)
-	_ok(side > 0.0, "łachman po zderzeniu i zwrotach: wszystkie płaty za plecami (najbliżej %.2f m od osi)" % side)
+	for part: String in axis:
+		_ok(float(axis[part]) > 0.05, "łachman, %s: środek płata za plecami w każdej klatce, %.3f m modelu od ich osi (> 0,05)" % [part, axis[part]])
+
+## m modelu od osi pleców do środka płata `r`, ze znakiem: dodatnie za plecami.
+func _behind(e: Node3D, now: Dictionary, r: int) -> float:
+	var b: Transform3D = now["rag_%d_2" % (r + 1)]
+	var spine := _spine(now, "Spine2") - _spine(now, "Hips")
+	var fwd := e.global_transform.basis.x.normalized()
+	var back := spine.cross(fwd.cross(Vector3.UP)).normalized() * -1.0      # prostopadle do pleców, w tył
+	if back.dot(fwd) > 0.0:
+		back = -back
+	return signf((b.origin - _spine(now, "Hips")).dot(back)) * _axis(now, b.origin) / b.basis.get_scale().y
 
 ## ° między płatem (od nasady do końca) a linią pleców (kark → biodra).
 func _off_back(now: Dictionary, from: Vector3, tip: Vector3) -> float:
@@ -239,7 +329,7 @@ func _rag() -> void:
 			var n := sk.get_bone_name(i)
 			if n.begins_with("rag_") or n.get_slice("_", 1) in SPINE or n.get_slice(":", 1) in SPINE:
 				now[n] = g * sk.get_bone_global_pose(i))
-	for c: Array in [["postój", "idle", 0.0, 10.0, 20.0], ["marsz", "walk", 48.0, 20.0, 32.0], ["szarża", "run", 168.0, 20.0, 60.0], ["zamach", "windup", 0.0, 12.0, 22.0], ["cios", "strike", 0.0, 10.0, 24.0],
+	for c: Array in [["postój", "idle", 0.0, 10.0, 20.0], ["marsz", "walk", 65.0, 20.0, 32.0], ["szarża", "run", 168.0, 20.0, 60.0], ["zamach", "windup", 0.0, 12.0, 22.0], ["cios", "strike", 0.0, 10.0, 24.0],
 			["sen", "sleep", 0.0, 19.0, 28.0]]:
 		var tilt: Array[float] = []
 		var axis := INF
@@ -255,9 +345,7 @@ func _rag() -> void:
 				var b: Transform3D = now["rag_%d_2" % (r + 1)]
 				var tip := b.origin + b.basis.orthonormalized() * Vector3.UP * 0.14 * b.basis.get_scale().y
 				tilt.append(_off_back(now, a.origin, tip))
-				var spine := _spine(now, "Spine2") - _spine(now, "Hips")
-				var behind := signf((b.origin - _spine(now, "Hips")).dot(e.global_transform.basis * Vector3(-spine.y, spine.x, 0.0)))      # prostopadle do pleców, w tył
-				axis = minf(axis, behind * _axis(now, b.origin) / b.basis.get_scale().y)
+				axis = minf(axis, _behind(e, now, r))
 		tilt.sort()
 		var mid := tilt[tilt.size() / 2]
 		_ok(mid <= float(c[3]) and tilt[-1] <= float(c[4]), "łachman, %s: odstaje od pleców o %.0f° (mediana ≤ %.0f), najwyżej %.0f° (≤ %.0f)" % [c[0], mid, c[3], tilt[-1], c[4]])

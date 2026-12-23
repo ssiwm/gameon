@@ -6385,27 +6385,47 @@ func _test_slepiec_crash() -> void:
 	e._beh.lunge_cd = 0.0
 	e._beh.maybe_lunge(Vector2(x - 60.0, y), 170.0, 3.0)
 	check("Ślepiec/ściana: ogłuszony nie zaczyna kolejnej szarży", e._sp == 4 and e._beh.lunge_wind == 0.0)
-	e._panic = 0.5
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	check("Ślepiec/ściana: ogień budzi go z ogłuszenia", e._sp == 0 and e._beh.crash_t == 0.0)
-	e._panic = 0.0
-	# klient: stan z `_sync`, zwrot z serwera
-	var c := _spawn("slepiec", Vector2(x - 200.0, y))
-	c.set_physics_process(false)
-	c._sync(c.global_position, c.hp, true, true, false, 0, c.Ai.LUNGE, 1.0)
-	check("Ślepiec/klient: szarża z `_sync` → „run” w widoku", String(c.view_info().get("anim", "")) == "run")
-	c._sync(c.global_position, c.hp, true, true, false, 4, c.Ai.SEARCH, 1.0)
-	check("Ślepiec/klient: ogłuszenie z `_sync` → `sp` 4, bez „run”", int(c.view_info()["sp"]) == 4 and not c.view_info().has("anim"))
-	c.queue_free()
+	await _slepiec_bits(e, Vector2(x - 200.0, y))
 	wall.queue_free()
 	await get_tree().physics_frame
 	var step := _block(Vector2(x + 130.0, y - 8.0), Vector2(20.0, 16.0))        # próg o kafel
+	e._sp = 0
+	e._beh.reset()
 	e.global_position = Vector2(x, y)
 	r = await _blind_charge(e, Vector2(x + 160.0, y))
 	check("Ślepiec/ściana: próg o kafel to nie ściana — bez uderzenia", r.ran and not r.crash, str(r))
 	for n in [e, strip, step]:
 		n.queue_free()
+	await get_tree().physics_frame
+
+## Bity stanu Ślepca dla klientów (raport Slepiec-AAA L1). `e` — ogłuszony na serwerze. Druga sztuka gra klienta: dostaje paczki tak, jak podaje je
+## `_sync`, a pozę dopiero z `apply_pose_bits`, gdy obraz dojdzie do chwili paczki. Stan z paczki jest wtedy ok. 0,1 s dalej i nie może wyprzedzać obrazu.
+func _slepiec_bits(e: CharacterBody2D, at: Vector2) -> void:
+	check("Ślepiec/bity: ogłuszony wysyła samo ogłuszenie, bez szarży", e._sp == 4 and e._beh.net_bits() == 1, "bity %d" % e._beh.net_bits())
+	e._ai = e.Ai.LUNGE                                                        # paczka w tiku uderzenia wychodzi przed przeliczeniem `_ai`
+	check("Ślepiec/bity: w tiku uderzenia też nie niosą szarży", e._beh.net_bits() == 1, "bity %d" % e._beh.net_bits())
+	var c := _spawn("slepiec", at)
+	c.set_physics_process(false)
+	c._beh.lunge_t = 0.5
+	c._ai = c.Ai.ALERT
+	check("Ślepiec/bity: szarża od pierwszego tiku, zanim `_ai` się przeliczy", c._beh.net_bits() == 2, "bity %d" % c._beh.net_bits())
+	c._beh.lunge_t = 0.0
+	c._beh.apply_pose_bits(2)
+	c._sp = 4                                                                 # paczka z uderzeniem już jest, obraz jeszcze biegnie
+	c._ai = c.Ai.WINDUP
+	check("Ślepiec/klient: obraz biegnie — „run”, bez ogłuszenia i bez zwrotu z serwera, choć paczka jest dalej",
+		String(c.view_info().get("anim", "")) == "run" and int(c.view_info()["sp"]) == 0 and not c._beh.server_facing() and c._beh.slams == 0)
+	c._beh.apply_pose_bits(1)
+	c._beh.apply_pose_bits(1)
+	check("Ślepiec/klient: obraz przy ścianie — ogłuszenie, zwrot z serwera i jedno uderzenie",
+		int(c.view_info()["sp"]) == 4 and not c.view_info().has("anim") and c._beh.server_facing() and c._beh.slams == 1, "uderzeń %d" % c._beh.slams)
+	c._sp = 0                                                                 # w paczce już wstał
+	check("Ślepiec/klient: ogłuszenie trwa na obrazie do końca", int(c.view_info()["sp"]) == 4 and c._beh.server_facing())
+	c._beh.reset()
+	c._beh.slams = 0
+	c._beh.apply_pose_bits(1)
+	check("Ślepiec/klient: dołączający w trakcie ogłuszenia widzi je bez uderzenia", int(c.view_info()["sp"]) == 4 and c._beh.slams == 0)
+	c.queue_free()
 	await get_tree().physics_frame
 
 ## Odstęp Ślepca (raport Slepiec-AAA L2, 1.7.990): szarża kończy się przed graczem, nie za nim (hamując w zamachu przenikał go); po szarży i ciosach stoi ≥ 8 px od środka gracza (pazury sięgają 14 px), przodem do niego, i dalej trafia;
@@ -6451,7 +6471,9 @@ func _test_slepiec_gap() -> void:
 	check("Ślepiec/odstęp: gracz wchodzi w niego — ustępuje krok w tył, przodem do gracza", absf(player.global_position.x - e.global_position.x) >= 8.0 and e._view_facing > 0.0,
 		"%.1f px, zwrot %+.0f" % [player.global_position.x - e.global_position.x, e._view_facing])
 	await _slepiec_runner(e, Vector2(x, y))
+	await _slepiec_blunder(e, Vector2(x, y))
 	await _slepiec_cross(e, Vector2(x, y))
+	await _slepiec_two(e, Vector2(x, y))
 	await _slepiec_pair(e, Vector2(x, y))
 	e.global_position = Vector2(x - 196.0, y)                                # za plecami krawędź podłogi
 	player.global_position.x = e.global_position.x + 3.0
@@ -6486,7 +6508,7 @@ func _test_slepiec_gap() -> void:
 	player.set_physics_process(true)
 	await get_tree().physics_frame
 
-## Gracz ucieka przed szarżą. Do 1.7.970 Ślepiec przebiegał przez niego i bił go od przodu. Teraz cały czas jest za nim, a cios z biegu (`PRESS`) dalej sięga.
+## Gracz ucieka przed szarżą. Do 1.7.970 Ślepiec przebiegał przez niego i bił go od przodu. Teraz cały czas jest za nim, a cios z biegu (`_press_v`) dalej sięga.
 func _slepiec_runner(e: CharacterBody2D, at: Vector2) -> void:
 	e.global_position = at
 	e.velocity = Vector2.ZERO
@@ -6513,6 +6535,78 @@ func _slepiec_runner(e: CharacterBody2D, at: Vector2) -> void:
 		ahead = ahead or e.global_position.x > player.global_position.x
 	check("Ślepiec/odstęp: uciekającego gracza szarża dogania od tyłu, nie przez niego, a cios z biegu sięga", hit and not ahead,
 		"trafiony %s po %.2f s, przebiegł przez niego %s" % [hit, t, ahead])
+
+## Szarża wpada na gracza, którego jeszcze nie wyczuła: stoi, kuca albo biegnie naprzeciw; sześć odległości, bo wzrok sprawdzany co 0,12 s
+## (17–23 px szarży) raz trafiał przed graczem, a raz już za nim. Kucającego wyczuwa z 12–20 px, więc bez `_someone_near` przebiegał przez niego.
+func _slepiec_blunder(e: CharacterBody2D, at: Vector2) -> void:
+	for how: String in ["stoi", "kuca", "biegnie naprzeciw"]:
+		var through := 0
+		var hits := 0
+		for k in 6:
+			e.global_position = at
+			e.velocity = Vector2.ZERO
+			e._windup = 0.0
+			e.winding = false
+			e._cd = 0.0
+			e._target = null
+			e._perceive_t = 0.0
+			e._beh.reset()
+			var far := (70.0 if how != "biegnie naprzeciw" else 120.0) + 5.0 * k
+			player.global_position = at + Vector2(far, 0.0)
+			player.crouching = how == "kuca"
+			e._beh.maybe_lunge(at + Vector2(far + 40.0, 0.0), 80.0, 3.0)
+			var t := 0.0
+			var ahead := false
+			var hit := false
+			while t < 1.8 and not hit:
+				player.hp = 5
+				player._invuln = 0.0
+				if how == "biegnie naprzeciw" and e._beh.lunge_t > 0.0 and not e.winding:
+					player.global_position.x -= 95.0 / Engine.physics_ticks_per_second
+				await get_tree().physics_frame
+				t += 1.0 / Engine.physics_ticks_per_second
+				hit = player.hp < 5
+				ahead = ahead or e.global_position.x > player.global_position.x
+			through += int(ahead)
+			hits += int(hit)
+		check("Ślepiec/odstęp: gracz %s na drodze szarży — staje przed nim i bije od przodu, z każdej odległości" % how, through == 0 and hits == 6,
+			"przebiegł przez niego %d razy na 6, trafił %d" % [through, hits])
+	player.crouching = false
+
+## Drugi gracz w próbie zwrotu: wystarczy miejsce i to, że żyje.
+class SecondPlayer extends Node2D:
+	var dead := false
+
+## Dwóch graczy po obu stronach: w zamachu patrzy na tego, kogo bije, choć celem został już drugi.
+func _slepiec_two(e: CharacterBody2D, at: Vector2) -> void:
+	e.global_position = at
+	e.velocity = Vector2.ZERO
+	e._windup = 0.0
+	e.winding = false
+	e._cd = 0.0
+	e._beh.reset()
+	e._target = player
+	player.global_position = at + Vector2(10.0, 0.0)
+	var other := SecondPlayer.new()
+	main.add_child(other)
+	other.global_position = at + Vector2(-9.0, 0.0)
+	var t := 0.0
+	var hit := false
+	var swapped := false
+	while t < 1.0 and not hit:
+		player.hp = 5
+		player._invuln = 0.0
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		if e.winding and not swapped:
+			swapped = true
+			e._perceive_t = 9.0                                                  # sprawdzanie wzroku nie przywróci pierwszego
+			e._target = other
+		hit = player.hp < 5
+	e._target = null
+	e._perceive_t = 0.0
+	other.queue_free()
+	check("Ślepiec/zamach: drugi gracz za plecami staje się celem w trakcie zamachu — cios dalej trafia pierwszego", swapped and hit)
 
 ## Gracz przebiega przez Ślepca w zamachu. Na początku zamachu Ślepiec zdąży się obrócić i trafia przodem; w ostatniej chwili (`AIM_LOCK`) zwrot już stoi
 ## i cios za plecy nie trafia. Bez `front_only` serwer zadawał obrażenia, gdy model stał jeszcze tyłem.

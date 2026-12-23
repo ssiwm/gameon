@@ -103,3 +103,4 @@ func _client(e: Node2D) -> void:
 	await _until(func(): return int(e.view_info()["sp"]) != 4, 6.0)
 	var t: float = clock.view_t() - from
 	_check(t >= 0.75 and t <= 1.1, "klient: ogłuszony %.2f s (0,75–1,1)" % t)
+	_check(int(e._beh.slams) == 1, "klient: łomot i pył uderzenia dokładnie raz (%d)" % int(e._beh.slams))

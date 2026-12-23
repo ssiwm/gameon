@@ -510,10 +510,10 @@ else
 fi
 
 echo "== Ślepiec u klienta =="
-godot --headless --path . -s tools/test_slepiec_net.gd -- --host --nobot --mission=z1_m2 --port=8974 --autoquit=120 >"$LOG/blind_host.log" 2>&1 &
+godot --headless --path . -s tools/test_slepiec_net.gd -- --host --nobot --mission=z1_m2 --port=8977 --autoquit=120 >"$LOG/blind_host.log" 2>&1 &
 HOST=$!
 sleep 4
-godot --headless --path . -s tools/test_slepiec_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m2 --port=8974 --autoquit=120 >"$LOG/blind_client.log" 2>&1
+godot --headless --path . -s tools/test_slepiec_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m2 --port=8977 --autoquit=120 >"$LOG/blind_client.log" 2>&1
 wait $HOST
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_host.log" && ok "host: szarża Ślepca kończy się uderzeniem w ścianę" || fail "host: szarża Ślepca ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_host.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_client.log" && ok "klient: poza szarży z ruchem, uderzenie i ogłuszenie przy ścianie" || fail "klient: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_client.log" | tr '\n' ';'))"

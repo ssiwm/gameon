@@ -3310,6 +3310,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_sp = sp
 	if _spec.get("crash", false):
 		_crash_step(delta)
+	if _spec.has("lunge_pose") and anim == "windup" and _prev_anim == "run":
+		_start_blend()                         # zamach z biegu: stopy z wykroku szarży wracają pod biodra przez XF_T, nie w dwóch klatkach
 	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
@@ -8514,27 +8516,64 @@ func _gallop_params(p: Dictionary, ph: float) -> void:
 			p["wrist" + ("R" if side == "Right" else "L")] = 10.0 if t.y <= 0.0 else -20.0 * t.y / (0.26 * h)
 
 ## Ślepiec po uderzeniu w ścianę (raport Slepiec-AAA L1; `_sp` 4, SPEC `crash`): zegar pozy i wejście w nią w CRASH_IN s — mur zatrzymuje
-## ciało od razu, zwykłe przejście wag (BLEND_RATE) rozmywało uderzenie na ćwierć sekundy.
-const CRASH_IN := 0.05
+## ciało od razu, zwykłe przejście wag (BLEND_RATE) rozmywało uderzenie na ćwierć sekundy. Symulacja trzyma go przy murze przez `CRASH_HOLD` s
+## (enemy_blind.gd), więc dłonie dochodzą do ściany, zanim ciało się od niej odbije. Stopy z biegu puszczają kotwice: przednia zostawała w murze.
+const CRASH_IN := 0.12
 var _crash_t := 0.0                        ## s od uderzenia; po ogłuszeniu stoi, żeby poza gasła z tego, w czym się skończyła, nie od muru
 var _crashed := false
 func _crash_step(delta: float) -> void:
 	var on := _sp == 4 and not _dead
 	if on and not _crashed:
 		_crash_t = 0.0
+		_crash_x = global_position.x
 		_start_blend(CRASH_IN)
+		_foot_locks.clear()                    # stopa w drodze (`_foot_ease`) idzie dalej: bez tego przeskakiwała o 3,5 px
+		_steps.clear()
 		_w.clear()
 		_w["stun"] = 1.0
 	elif on:
 		_crash_t += delta
 	_crashed = on
 
+## Lico ściany przed nim (x szkieletu) albo INF: sonda `wall` widoku, do WALL_NEAR px. Sonda zna tylko kafle, więc po uderzeniu w drzwi albo kratę
+## lico jest tam, gdzie ciało stanęło (`_crash_x`); dłoń staje wtedy CLAW_LEN przed nim, bo `_arm_off_wall` też widzi tylko kafle.
+const WALL_NEAR := 13.0
+const CLAW_LEN := 0.26                     ## m modelu od nadgarstka do czubków pazurów
+var _crash_x := 0.0
+var _wall_tiles := false                   ## lico z sondy (znane przed uderzeniem), nie z miejsca uderzenia
+func _wall_face(reach := 0.0) -> float:
+	if not is_inside_tree():
+		return INF
+	var dir := 1.0 if _face >= 0.0 else -1.0
+	var px := float(wall.call(dir, 2.0, 20.0, WALL_NEAR)) if wall.is_valid() else WALL_NEAR
+	_wall_tiles = px < WALL_NEAR
+	if not _wall_tiles:
+		if _sp != 4:
+			return INF
+		px = (EnemyDefs.DEFS[kind]["size"] as Vector2).x * 0.5 + (_crash_x - global_position.x) * dir / PX
+	return (_sk.global_transform.affine_inverse() * (global_position + Vector3(dir * px * PX, 0.0, 0.0))).x - (0.0 if _wall_tiles else reach)
+
+## Stopy przed ścianą (SPEC `crash`, tylko szarża i ogłuszenie): wykrok szarży sięga ok. 10 px przed oś ciała, a mur zatrzymuje je po 6 px.
+const TOE_LEN := 0.25                      ## m modelu od kostki do czubka pazurów stopy
+func _feet_off_wall(p: Dictionary) -> void:
+	var face := _wall_face()
+	if face == INF:
+		return
+	var w := 1.0 if _wall_tiles else smoothstep(0.0, CRASH_IN, _crash_t)      # za licem drzwi stopa była już przed uderzeniem: wraca, nie przeskakuje
+	for side in ["Right", "Left"]:
+		var key := "fR" if side == "Right" else "fL"
+		var f: Vector3 = p[key]
+		f.x = lerpf(f.x, minf(f.x, face - TOE_LEN - _sk.get_bone_global_rest(_b[side + "Foot"]).origin.x), w)
+		p[key] = f
+
 ## Fazy: 0–0,1 s rozpłaszczony na murze (dłonie na ścianie, czaszka odrzucona), do 0,35 s zatacza się w tył, potem trzyma się za czaszkę
-## na ugiętych nogach i kiwa, w ostatnich 0,2 s opuszcza dłonie i otrząsa głowę.
+## na ugiętych nogach i kiwa, w ostatnich 0,2 s opuszcza dłonie i otrząsa głowę. Dłonie idą do lica muru także, gdy ciało już się odbija
+## (`_arm_off_wall` zatrzymuje pazury na nim).
 func _crash_pose(p: Dictionary) -> void:
 	var t := _crash_t
 	var dur := float((EnemyDefs.DEFS[kind].get("lunge", {}) as Dictionary).get("crash", 0.9))
-	var off := smoothstep(0.06, 0.26, t)                       # odkleja się od muru
+	var off := smoothstep(0.12, 0.30, t)                       # odkleja się od muru
+	var face := _wall_face(CLAW_LEN)
 	var held := smoothstep(0.16, 0.40, t) * (1.0 - smoothstep(dur - 0.22, dur - 0.04, t))
 	var dz := sin(t * 7.5)
 	p["lean"] = lerpf(lerpf(-10.0, -20.0, smoothstep(0.0, 0.18, t)), 16.0 + 5.0 * dz, smoothstep(0.18, 0.46, t))
@@ -8549,12 +8588,12 @@ func _crash_pose(p: Dictionary) -> void:
 	var head := _sk.get_bone_global_rest(_b["Head"]).origin
 	for side in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0
-		var wall_h := Vector3(_x0 + 0.30, head.y * (0.92 if side == "Right" else 0.76), 0.30 * sg)
+		var wall_h := Vector3(face if face < INF else _x0 + 0.30, head.y * (0.92 if side == "Right" else 0.76), 0.30 * sg)
 		var low := Vector3(_x0 + 0.14 + 0.05 * dz * sg, head.y * 0.52, 0.34 * sg)
-		var skull := Vector3(_x0 + 0.24, head.y * 0.92 - float(p["drop"]), 0.13 * sg)
+		var skull := Vector3(_x0 + 0.28, head.y * 0.95 - float(p["drop"]), 0.24 * sg)
 		var h := wall_h.lerp(low, off).lerp(skull, held)
 		p["hR" if side == "Right" else "hL"] = h
-		p["elbowR" if side == "Right" else "elbowL"] = Vector3(0.35, -0.5, 0.8 * sg) * held
+		p["elbowR" if side == "Right" else "elbowL"] = Vector3(0.15, -0.6, 0.75 * sg) * held
 
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
@@ -8715,6 +8754,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			p["drop"] = at[1]
 			p["bob"] = at[2]
 	_xf_t += delta
+	if not _dead and _spec.get("crash", false) and (_sp == 4 or float(_w.get("charge", 0.0)) > 0.01):
+		_feet_off_wall(p)
 	_last_p = p.duplicate()
 	var tilt := 0.0
 	var lift := 0.0
