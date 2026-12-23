@@ -1996,8 +1996,15 @@ func _spawn_dropped_mag(mag: Node3D, xf: Transform3D, p: Node2D) -> void:
 	if mag == null:
 		return
 	mag.name = "DroppedMag"
-	for mi in mag.get_children():
-		(mi as MeshInstance3D).layers = LAYER_ACTORS
+	for mi: MeshInstance3D in mag.get_children():
+		mi.layers = LAYER_ACTORS
+		for s in mi.mesh.get_surface_count():                    # matowy: kontra postaci dawała na leżącym magazynku biały pasek
+			var mat := mi.get_active_material(s)
+			if mat is BaseMaterial3D:
+				mat = mat.duplicate()
+				mat.metallic = 0.0
+				mat.metallic_specular = 0.1
+				mi.set_surface_override_material(s, mat)
 	_world.add_child(mag)
 	mag.global_transform = Transform3D(xf.basis.orthonormalized(), xf * (mag.get_meta("at") as Vector3))
 	var vel := Vector3(randf_range(-0.5, 0.5), randf_range(-0.6, -0.15), randf_range(0.15, 0.45))
