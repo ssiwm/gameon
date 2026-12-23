@@ -1,5 +1,5 @@
 extends SceneTree
-## Ślepiec: ruch modelu w widoku 3D (raport Slepiec-AAA etap 1, 1.7.971; enemy3d.gd SPEC `crash`, `gait_vary`, `backs`, `spring_caps`).
+## Ślepiec: ruch modelu w widoku 3D (raport Slepiec-AAA etap 1, 1.7.990; enemy3d.gd SPEC `crash`, `gait_vary`, `backs`, `spring_caps`).
 ## Uderzenie w ścianę: ciało staje w kilku klatkach z dłońmi na murze, potem trzyma się za czaszkę na ugiętych nogach, nic nie wchodzi w podłogę ani
 ## w ścianę, a wyjście z ogłuszenia nie skacze. Szarża gra własną pozę (dłonie przed ciałem), nie szybszy marsz. Krok w tył od gracza cofa fazę kroku.
 ## Dwa Ślepce nie idą krok w krok. Łachman leży na plecach: odstaje od ich linii (mierzone skórą i kośćmi), nie sterczy i nie przechodzi na przód ciała,

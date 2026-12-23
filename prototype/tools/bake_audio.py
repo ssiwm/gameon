@@ -97,6 +97,8 @@ CAPTIONS = {
     "zyla_emerge_warn": ["[Floor cracks and rumbles]", 3], "zyla_emerge": ["[Water erupts, roar]", 3],
     "zyla_hurt": ["[Pained roar]", 2], "zyla_stun": ["[Blinded shriek]", 3],
     "zyla_phase2": ["[Furious roar]", 3], "zyla_phase3": ["[Colossal piercing scream]", 3], "zyla_death": ["[Dying roar, massive collapse]", 3],
+    "nest_pulse": ["[Wet, slow heartbeat]", 1], "nest_hit": ["[Shell cracks, wet thud]", 1],
+    "nest_swell": ["[Nest swells, about to burst]", 3], "nest_burst": ["[Nest bursts, acid hisses]", 3],
     "kaplan_scream": ["[Wailing scream]", 3], "rzeznik_roar": ["[Heavy roar]", 3], "zerca_grab": ["[Rasping screech]", 3], "zerca_warn": ["[Something breathes nearby]", 1], "moth_flutter": ["[Fluttering wings]", 1], "moth_dust": ["[Coughing]", 2], "moth_crack": ["[Wings crackle]", 0],
     "shell_ricochet": ["[Stone ricochet]", 1], "shell_crack": ["[Stone plate cracks]", 2], "lupacz_squeal": ["[Squeal]", 2],
     "claw_scrape": ["[Claws scraping rock]", 3], "mole_grab": ["[Ground bursts, something grabs]", 3],

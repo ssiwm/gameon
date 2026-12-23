@@ -6349,7 +6349,7 @@ func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
 	r.end = e.ai_name()
 	return r
 
-## Szarża w ścianę (raport Slepiec-AAA L1, 1.7.971, enemy_blind.gd `_crash`): rozpędzony wpada na mur, odbija się i stoi ogłuszony `lunge.crash` s, przodem do
+## Szarża w ścianę (raport Slepiec-AAA L1, 1.7.990, enemy_blind.gd `_crash`): rozpędzony wpada na mur, odbija się i stoi ogłuszony `lunge.crash` s, przodem do
 ## muru i bez hałasu dla reszty hordy. Hałas tuż przed murem też kończy się uderzeniem (`overrun`); mur dalej za źródłem, próg o kafel i start tuż przy
 ## murze — nie. Widok dostaje w szarży „run” (A3): arkusz 2D nie ma takiej animacji i do 1.7.970 model grał marsz.
 func _test_slepiec_crash() -> void:
@@ -6408,7 +6408,7 @@ func _test_slepiec_crash() -> void:
 		n.queue_free()
 	await get_tree().physics_frame
 
-## Odstęp Ślepca (raport Slepiec-AAA L2, 1.7.971): szarża kończy się przed graczem, nie za nim (hamując w zamachu przenikał go); po szarży i ciosach stoi ≥ 8 px od środka gracza (pazury sięgają 14 px), przodem do niego, i dalej trafia;
+## Odstęp Ślepca (raport Slepiec-AAA L2, 1.7.990): szarża kończy się przed graczem, nie za nim (hamując w zamachu przenikał go); po szarży i ciosach stoi ≥ 8 px od środka gracza (pazury sięgają 14 px), przodem do niego, i dalej trafia;
 ## gracz wchodzący w niego dostaje krok w tył, ale nie z krawędzi podłogi.
 func _test_slepiec_gap() -> void:
 	var y := -10500.0
@@ -6578,7 +6578,7 @@ func _slepiec_pair(e: CharacterBody2D, at: Vector2) -> void:
 	check("Ślepiec/para: przy graczu stoją ≥ 2,5 px od siebie i obaj trafiają", apart >= 2.5 and int(hits[e]) >= 2 and int(hits[o]) >= 2, "odstęp %.1f px, trafienia %d i %d" % [apart, hits[e], hits[o]])
 	o.queue_free()
 
-## Trafiony bez hałasu (raport Slepiec-AAA L4, 1.7.971, enemy_blind.gd `took_hit`): czuwający bez śladu rusza w stronę strzału; ze śladem idzie dalej swoją drogą;
+## Trafiony bez hałasu (raport Slepiec-AAA L4, 1.7.990, enemy_blind.gd `took_hit`): czuwający bez śladu rusza w stronę strzału; ze śladem idzie dalej swoją drogą;
 ## `silent` (obrażenia bez kierunku ataku) nic nie zmienia.
 func _test_slepiec_hurt() -> void:
 	var y := -10500.0
