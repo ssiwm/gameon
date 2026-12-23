@@ -273,10 +273,11 @@ func _test_follow() -> void:
 			break
 		var body: Array = _events().filter(func(e: Vector4) -> bool: return not still.has(e.x))
 		var near := INF
+		var at := _b.global_position.x * PX + float(_w.get("foot"))              # ciało przecina taflę tam, gdzie stoi podstawa modelu
 		for k: Array in _w.get("_crowns"):
 			if (k[0] as Node3D).visible:
-				near = minf(near, absf((k[0] as Node3D).position.x - _b.global_position.x * PX))
-		off = maxf(off, maxf(absf((body[0] as Vector4).x - _b.global_position.x * PX) if body.size() == 1 else INF, near))
+				near = minf(near, absf((k[0] as Node3D).position.x - at))
+		off = maxf(off, maxf(absf((body[0] as Vector4).x - at) if body.size() == 1 else INF, near))
 		n += 1
 	_ok(n >= 10 and off < 0.2, "nurkująca odpływa, plusk i korona za nią: najwyżej %.2f m od ciała (%d klatek)" % [off, n])
 	_ok(still.size() == 4 and still.all(func(x: float) -> bool: return _events().any(func(e: Vector4) -> bool: return e.x == x)), "… a pluski początku fali stoją w miejscu (%d)" % still.size())

@@ -69,7 +69,6 @@ const SECOND_STRIKE_MIN_DX := 40.0        ## drugi punkt zasadzki (faza 3) co na
 const GRAB_TIME := 3.5                    ## tyle trwa wciąganie; potem ofiara trafia pod wodę (down)
 const GRAB_FRAC := 0.06                   ## ułamek maks. HP, który drużyna musi zadać w tym oknie, żeby Pijawka puściła
 const GRAB_MELEE_MULT := 2.0              ## cios chwyconego (maczeta) liczy się do uwolnienia podwójnie
-const SPRITE_DROP := 6.0                  ## o tyle w dół przesuwamy klatkę — linia wody arkusza leży 6 px nad dołem klatki
 const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.976 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
 const REACT_EVERY := 0.34                 ## s: najkrótszy odstęp reakcji 3D na trafienia — dłuższy niż klip „hit” (0,32 s): seria z karabinu nie zaczyna go od nowa w połowie wychylenia
 const RETREAT_T := 1.0                    ## klient, s od początku nurkowania: skok pozycji to cofnięcie po uwolnieniu, a ciało dojeżdża płynnie (`_shift`); na złym łączu stan przychodzi długo po zdarzeniu
@@ -80,10 +79,27 @@ const PHASE_TINT := [Color(1.0, 1.0, 1.0), Color(1.0, 0.72, 0.66), Color(1.0, 0.
 const LIGHT_UP := 0.55                    ## energia światła przy wynurzonej Pijawce; po śmierci gaśnie razem z ciałem
 const DEATH_HIDE := 1.4                   ## HD: tyle s po śmierci sprite jeszcze gra animację „death" (opada i tonie), potem znika
 const SPIT_RELEASE := 0.25                ## klatka 3 animacji „spit" (12 fps) — wtedy kwas wylatuje z paszczy, także bez okna (testy liczą tę samą walkę co gra)
-const SPIT_FROM := Vector2(24.0, -40.0)   ## skąd leci kwas względem Pijawki zwróconej w prawo
+const SPIT_FROM := Vector2(18.0, -47.0)   ## skąd leci kwas względem Pijawki zwróconej w prawo: środek paszczy w klatce wyrzutu (leech_motion.gd)
 const ONESHOT := ["strike", "spit", "dive"]              ## animacje jednorazowe (po nich wraca stan ciągły: idle / grab / peek)
 ## Klasyczny arkusz ma tylko rise / idle / grab / dead — brakujące animacje HD zastępują: "" = nie pokazuj sprite'a
 const FALLBACK := {"strike": "rise", "spit": "idle", "death": "dead", "peek": "", "dive": ""}
+## Strefy trafień zwróconej w prawo (px od stóp), z obrysu modelu w pozach leech_motion.gd: razem z paszczą, która do 1.7.977 wystawała ponad
+## strefę 40×48 px, więc kule w górną połowę głowy przelatywały (raport Pijawka-AAA L20, decyzja autora 5a). W lewo — odbicie.
+const HURT_UP := Rect2(-22.0, -57.0, 40.0, 57.0)
+const HURT_GRAB := Rect2(-28.0, -50.0, 50.0, 50.0)
+const HURT_SUB := Rect2(-22.0, -10.0, 44.0, 14.0)
+const BASE_X := -4.0                       ## px: podstawa ciała względem Pijawki zwróconej w prawo (leech_motion.gd `bx`)…
+const BASE_GRAB := -14.0                   ## …w chwycie dalej za nią…
+const BASE_ROOM := 20.0                    ## …i najbliżej tyle od końca basenu (leech_motion.gd `BASE_IN`)
+const GRAB_DX := 16.0                     ## px: chwycony stoi tyle przed Pijawką…
+const GRAB_REACH := 30.0                  ## …a przy końcu basenu tyle przed podstawą odsuniętą od brzegu, żeby nie tkwił w jej tułowiu
+const MOUTH_PAD := 7.0                    ## px: strefa trafień sięga tyle za środek paszczy wyciągniętej do ofiary…
+const LUNGE_X := 16.0                     ## …a gdy nikogo nie ugryzła — za miejsce, w którym kłapie…
+const LUNGE_HOLD := 0.2                   ## …przez tyle s od wynurzenia (tyle paszcza idzie też za ugryzionym), a potem wraca z karkiem…
+const LUNGE_BACK := 70.0                  ## …o tyle px/s
+const AIM_BEHIND := 10.0                  ## px: pysk sięga ofiary najdalej tyle za osią ciała…
+const AIM_AHEAD := 60.0                   ## …tyle przed nią…
+const AIM_UP := 60.0                      ## …i tyle nad taflą (niska kładka 32 px: tak, wysoka 64 px: nie)
 const GRAB_CD := [3.0, 2.2, 1.2]          ## przerwa po chwycie (puszczonym albo dokończonym)
 
 ## Pola, których oczekują wspólne systemy wrogów (boty, haki, testy) — Pijawka udaje „wroga": zapowiedź, żywy, aktywny.
@@ -111,6 +127,8 @@ var grab_victim_id := 0                    ## player_id chwyconego (synchronizow
 var grab_progress := 0.0                   ## 0..1: ile z wymaganych obrażeń drużyna już zadała
 var grab_time_left := 0.0
 var _grab_victim: Node2D = null            ## serwer
+var _bite_id := 0                          ## player_id ugryzionego w tym wynurzeniu, po którego sięga paszcza (0 — nikt)
+var _bite_at := Vector2.INF                ## …i jego ostatnie miejsce na nogach, px
 var _grab_dmg := 0.0
 var second_x := -1.0                       ## faza 3: drugi punkt zasadzki (px; < 0 = brak) — zapowiedź na wodzie, ugryzienie bez chwytu
 var _minions: Array[Node] = []             ## serwer: Trzoski z brzegów (żywe)
@@ -184,7 +202,7 @@ func _ready() -> void:
 		_spr = Sprites.attach(self, Sprites.enemy_sheet("leech"))
 		for l in _spr:
 			if l != null:
-				l.position = Vector2(0, SPRITE_DROP)
+				l.position = Vector2.ZERO
 				l.visible = false
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `hidden`: całe ciało pod wodą, model 3D się nie rysuje (widok nie patrzy na
@@ -192,7 +210,37 @@ func _ready() -> void:
 ## `skin`: kolor skóry fazy — osobno od `Body.modulate`, bo tamten widok zastępuje bielą przy błysku trafienia, w zapowiedzi i po śmierci.
 func view_info() -> Dictionary:
 	return {"kind": "leech", "alive": state != State.DEAD, "winding": mode == Mode.WIND, "sp": 0, "flash": _flash > 0.0,
-		"hit_seq": _hit_seq, "hidden": not above_water(), "fury": state == State.AWAKE and _fury(), "skin": PHASE_TINT[clampi(phase - 1, 0, 2)]}
+		"hit_seq": _hit_seq, "hidden": not above_water(), "fury": state == State.AWAKE and _fury(), "skin": PHASE_TINT[clampi(phase - 1, 0, 2)],
+		"aim": _view_aim(), "room": Vector2(pool_x0 - fx_x(), pool_x1 - fx_x())}
+
+## Ofiara, po którą sięga wynurzona Pijawka: jej stopy, px w przód i w górę od tafli. Sięga tylko po gracza, którego serwer naprawdę ugryzł
+## (`_bite_id` ze zdarzenia), i idzie za nim przez LUNGE_HOLD s, póki jest w zasięgu szyi; kto uskoczył, przed tym paszcza kłapie w miejscu zasadzki.
+## W chwycie zawsze `_grab_dx` przed nią (`_begin_grab`). Vector2.INF — nie ma po kogo sięgać.
+func _view_aim() -> Vector2:
+	if mode == Mode.GRAB:
+		return Vector2(_grab_dx(), 0.0)
+	if mode != Mode.UP or _anim != "strike" or _bite_id == 0:
+		return Vector2.INF
+	for p in get_tree().get_nodes_in_group("players"):
+		if int(p.player_id) == _bite_id and not p.dead and (_anim_t < LUNGE_HOLD or not _bite_at.is_finite()):
+			_bite_at = p.view_pos()                                      # powalony ugryzieniem albo zbiegły: paszcza kończy tam, gdzie był
+	if not _bite_at.is_finite():
+		return Vector2.INF
+	var d := Vector2((_bite_at.x - global_position.x) * (-1.0 if _face_left else 1.0), surf_y - _bite_at.y)
+	return d if d.x > -AIM_BEHIND and d.x < AIM_AHEAD and d.y > -20.0 and d.y < AIM_UP else Vector2.INF
+
+## Ile basenu jest za Pijawką stojącą w `x` i przed nią (px, w jej zwrocie; do tyłu ujemne).
+func _room(x: float) -> Vector2:
+	return Vector2(x - pool_x1, x - pool_x0) if _face_left else Vector2(pool_x0 - x, pool_x1 - x)
+
+## O ile px (w przód) podstawa ciała odsuwa się od końca basenu, gdy Pijawka stoi tuż przy nim: razem z nią idą strefa trafień i paszcza.
+func _base_push(base: float) -> float:
+	var ends := _room(global_position.x)
+	return clampf(base, ends.x + BASE_ROOM, ends.y - BASE_ROOM) - base if ends.y - ends.x > 2.0 * BASE_ROOM else 0.0
+
+## Gdzie stoi chwycony, px przed Pijawką (z miejsca i zwrotu, więc u każdego tyle samo).
+func _grab_dx() -> float:
+	return maxf(GRAB_DX, BASE_GRAB + _base_push(BASE_GRAB) + GRAB_REACH)
 
 ## Czy widać jakąkolwiek część ciała nad taflą: zapowiedź (czubek pyska), wynurzenie, chwyt, nurkowanie i śmierć.
 func above_water() -> bool:
@@ -211,10 +259,24 @@ func fx_x() -> float:
 func body_center() -> Vector2:
 	return global_position + Vector2(0, -8 if mode == Mode.SUB else -16)
 
+## Strefa idzie za trybem, zwrotem i miejscem: wynurzoną `_animate` sprawdza co klatkę. Przy końcu basenu ciało stoi głębiej w wodzie
+## (`BASE_ROOM`) i tylko sięga do ofiary, więc strefa cofa się razem z nim, a na czas ugryzienia, chwytu i plucia wydłuża się do paszczy.
 func _set_hitbox(up: bool) -> void:
-	var h := 48.0 if not _spr.is_empty() else 34.0                  # sprite jest wyższy od rysunku zastępczego
-	_rect.size = Vector2(40, h) if up else Vector2(44, 14)
-	_shape.position = Vector2(0, -h * 0.5) if up else Vector2(0, -3)
+	var r := HURT_SUB if not up else (HURT_GRAB if mode == Mode.GRAB else HURT_UP)
+	if up:
+		r.position.x += _base_push(BASE_GRAB if mode == Mode.GRAB else BASE_X)
+		if mode == Mode.GRAB or _anim == "strike":
+			var aim := _view_aim()
+			var mouth := (aim.x if aim.is_finite() else LUNGE_X + _base_push(BASE_X)) - (maxf(0.0, _anim_t - LUNGE_HOLD) * LUNGE_BACK if mode != Mode.GRAB else 0.0)
+			r.size.x = maxf(r.size.x, mouth + MOUTH_PAD - r.position.x)
+		elif _anim == "spit" and absf(_anim_t - SPIT_RELEASE - 0.1) < 0.2:       # wyrzut kwasu wysuwa paszczę tam, skąd kwas leci
+			r.size.x = maxf(r.size.x, SPIT_FROM.x + _base_push(BASE_X) + MOUTH_PAD - r.position.x)
+		if _face_left:
+			r.position.x = -r.end.x
+	if _rect.size != r.size:
+		_rect.size = r.size
+	if _shape.position != r.get_center():
+		_shape.position = r.get_center()
 
 # ---------------------------------------------------------------- misja (serwer)
 
@@ -601,6 +663,9 @@ func _surface() -> void:
 		_shore_ambush = false
 	var victim: Node2D = null
 	var best_d := INF
+	var bitten := 0                                  # po kogo sięga paszcza: najbliższy ugryziony, także ten, którego ugryzienie powaliło
+	var bitten_d := INF
+	var bitten_x := global_position.x
 	for p in get_tree().get_nodes_in_group("players"):
 		if p.dead or p.is_queued_for_deletion():
 			continue
@@ -608,10 +673,16 @@ func _surface() -> void:
 			var survives: bool = p.hp > 1                 # HP sprzed ugryzienia: u zdalnego gracza trafienie dochodzi z opóźnieniem, więc po nim `hp` jeszcze się nie zmieni
 			p.deliver_hit(1, global_position, "leech")
 			var d := absf(p.global_position.x - global_position.x) + (0.0 if not p.is_bot else 6.0)     # człowiek ma pierwszeństwo przy remisie
+			if d < bitten_d:
+				bitten_d = d
+				bitten = int(p.player_id)
+				bitten_x = p.global_position.x
 			if survives and d < best_d:
 				best_d = d
 				victim = p
-	_event.rpc("surface")
+	if absf(bitten_x - global_position.x) > 6.0:
+		_face_left = bitten_x < global_position.x             # w zapowiedzi patrzy na najbliższego, a ten mógł uskoczyć (wysoka kładka): paszcza idzie do ugryzionego
+	_event.rpc("surface", bitten, _face_left)
 	if second_x >= 0.0:                         # drugi punkt: samo ugryzienie, bez chwytu
 		for p in get_tree().get_nodes_in_group("players"):
 			if p.dead or p.is_queued_for_deletion() or p == victim:
@@ -675,7 +746,8 @@ func _spit() -> void:
 	if lvl == null:
 		_clear_spit_mark()
 		return
-	var from := global_position + Vector2(-SPIT_FROM.x if _face_left else SPIT_FROM.x, SPIT_FROM.y)
+	var ahead := SPIT_FROM.x + _base_push(BASE_X)                       # przy końcu basenu ciało stoi dalej od brzegu, a z nim paszcza
+	var from := global_position + Vector2(-ahead if _face_left else ahead, SPIT_FROM.y)
 	var aim := _spit_aim
 	var dist := from.distance_to(aim)
 	var flight := clampf(dist / SPIT_SPEED, 0.35, 1.2)
@@ -690,7 +762,8 @@ func _begin_grab(victim: Node2D) -> void:
 	mode = Mode.GRAB
 	_t_mode = GRAB_TIME
 	grab_victim_id = int(victim.player_id)
-	victim.deliver_grab(true, Vector2(global_position.x - 16.0, surf_y))
+	_face_left = true
+	victim.deliver_grab(true, Vector2(global_position.x - _grab_dx(), surf_y))
 	_event.rpc("grab")
 
 func _release(success: bool) -> void:
@@ -871,8 +944,9 @@ func _client_tick(delta: float) -> void:
 		if _retreat_t > 0.0 and absf(global_position.x - x0) > SHIFT_STEP:
 			_shift += x0 - global_position.x                         # cofnięcie po uwolnieniu: ciało dojeżdża płynnie, jak u serwera
 
+## `who`: przy wynurzeniu `player_id` ugryzionego, po którego sięga paszcza (0 — nikt).
 @rpc("authority", "call_local", "reliable")
-func _event(kind: String) -> void:
+func _event(kind: String, who := 0, left := false) -> void:
 	var pos := global_position
 	match kind:
 		"awaken":
@@ -882,6 +956,9 @@ func _event(kind: String) -> void:
 			_set_anim("peek")
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 0.0, 0.55)
 		"surface":
+			_bite_id = who
+			_bite_at = Vector2.INF
+			_face_left = left
 			_dived = false
 			_set_anim("strike", 1)                                       # wyrzut od klatki 1: uderzenie (klatka 2) pada ~55 ms po zadaniu obrażeń
 			Vfx.body_splash(get_parent(), pos, 1.6)
@@ -1090,10 +1167,12 @@ func _animate_sprite(delta: float) -> void:
 		body.set_frame_and_progress(start, 0.0)
 		_applied = want
 		_anim_dirty = false
+	if up and state == State.AWAKE:
+		_set_hitbox(true)
 	Sprites.play(_spr, want, _face_left)
 	for l in _spr:
 		if l != null:
-			l.position = Vector2(_shift, SPRITE_DROP)
+			l.position = Vector2(_shift, 0.0)
 	# kolor fazy i furię podaje widokowi `view_info`; tu bez składowych ponad 1, bo widok 3D zamienia nadwyżkę na świecenie (w fazie 3 całe ciało świeciło na czerwono)
 	body.modulate = Color(2.4, 2.2, 2.2) if _flash > 0.0 else Color.WHITE
 	if glow != null:

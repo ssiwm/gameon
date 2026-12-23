@@ -109,8 +109,6 @@ func _end() -> void:
 
 func _test_shader() -> void:
 	var code: String = ((_model().get("_mats") as Array)[0] as ShaderMaterial).shader.code
-	_ok(code.contains("FRONT_FACING == (determinant(mat3(MODEL_MATRIX)) < 0.0)") and not code.contains("if (!FRONT_FACING)"),
-		"odbita w lewo nie odwraca normalnych (warunek z wyznacznika macierzy)")
 	_ok(is_zero_approx(float(((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("eye_glow"))), "żółta skóra nie świeci (eye_glow 0)")
 	_ok(code.contains(String(_model().get("LEECH_FLARE_EDGE"))), "obwódka furii wąska: węższy wykładnik naprawdę trafił do shadera")
 
@@ -120,6 +118,9 @@ func _test_modes(mode: Dictionary) -> void:
 		await _frames(3)
 		_ok(_shown(), "tryb %s: model widoczny" % nm)
 		await _frames(2)
+	_b.set("_face_left", true)
+	await _frames(2)
+	_ok(_model().scale.x > 0.0 and float(_model().get("_leech").call("value", "side")) > 0.0, "zwrócona w lewo obraca się, a nie odbija lustrem (odbita miała odwrócone normalne i ciemną skórę, L2)")
 	_hold(int(mode["SUB"]))
 	_b.set("_anim", "")
 	await _frames(3)
@@ -156,29 +157,29 @@ func _test_grab_side(mode: Dictionary) -> void:
 	_b.call("_surface")
 	_b.set("_t_mode", 99.0)
 	await _frames(2)
-	_ok(right and int(_b.get("mode")) == int(mode["GRAB"]) and bool(_b.get("_face_left")) and _model().scale.x < 0.0, "chwyt ofiary z prawej: boss od razu zwrócony w lewo, do niej (przed: w prawo %s, tryb %s)" % [right, _b.get("mode")])
+	_ok(right and int(_b.get("mode")) == int(mode["GRAB"]) and bool(_b.get("_face_left")) and bool(_model().get("_leech").get("_left")), "chwyt ofiary z prawej: boss od razu zwrócony w lewo, do niej (przed: w prawo %s, tryb %s)" % [right, _b.get("mode")])
 	_b.call("_release", true)
 	_p.set("_invuln", 999.0)
 	_p.global_position = home
 	_hold(int(mode["SUB"]))
 	await _frames(40)
 
-func _bend() -> float:
-	return (((_model().get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("p0") as Vector4).y
+func _mouth() -> Vector3:
+	return _model().get("_leech").mouth
 
 func _test_hits(mode: Dictionary) -> void:
 	for nm in ["UP", "GRAB"]:
 		_hold(int(mode[nm]))
 		await _frames(30)
-		var rest := _bend()
-		var rest_min := rest
+		var rest := _mouth()
+		var rest_far := 0.0
 		for i in 40:                                              # własne kołysanie trybu bez trafień
 			await process_frame
-			rest_min = minf(rest_min, _bend())
+			rest_far = maxf(rest_far, _mouth().distance_to(rest))
 		var seq := int(_b.view_info()["hit_seq"])
-		var low := INF
+		var far := 0.0
 		var jump := 0.0
-		var prev := _bend()
+		var prev := _mouth()
 		_b.set("hp", float(_b.get("max_hp")))
 		_b.set("_react_cd", 0.0)
 		for i in 60:
@@ -186,14 +187,14 @@ func _test_hits(mode: Dictionary) -> void:
 				_b.call("take_hit", {"amount": 1.0, "pos": _b.global_position, "dir": Vector2.RIGHT, "w": 0})
 				_b.set("_grab_dmg", 0.0)
 			await process_frame
-			var now := _bend()
-			low = minf(low, now)
-			jump = maxf(jump, absf(now - prev))
+			var now := _mouth()
+			far = maxf(far, now.distance_to(rest))
+			jump = maxf(jump, now.distance_to(prev))
 			prev = now
 		var reacts := int(_b.view_info()["hit_seq"]) - seq
-		_ok(reacts >= 2 and reacts <= 3 and jump <= 0.09, "sekunda ognia w %s: %d reakcje, bez skoku pozy (zgięcie zmienia się najwyżej o %.3f na klatkę)" % [nm, reacts, jump])
+		_ok(reacts >= 2 and reacts <= 3 and jump <= 0.20, "sekunda ognia w %s: %d reakcje, bez skoku pozy (paszcza rusza się najwyżej o %.3f m na klatkę)" % [nm, reacts, jump])
 		_ok(int(_b.get("mode")) == int(mode[nm]), "tryb %s trzymany do końca próby" % nm)
-		_ok(int(_b.view_info()["hit_seq"]) > seq and low < rest_min - 0.10, "trafienie w %s: szarpnięcie w tył (zgięcie %.2f, bez trafień najmniej %.2f)" % [nm, low, rest_min])
+		_ok(int(_b.view_info()["hit_seq"]) > seq and far > rest_far + 0.20, "trafienie w %s: szarpnięcie (paszcza odrzucona o %.2f m, bez trafień najwyżej %.2f)" % [nm, far, rest_far])
 	# tuż po wynurzeniu: nakładka ataku nie może zablokować reakcji
 	_hold(int(mode["WIND"]))
 	await _frames(6)
