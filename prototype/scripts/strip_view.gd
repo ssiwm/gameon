@@ -3,7 +3,7 @@ extends Node3D
 ## ławy) wyjeżdża przed kamerę, rozchodzi się na wszystkie części w rzędach wzdłuż osi lufy i wraca złożona. Trzy tryby:
 ## - „clean” — czyszczenie: narzędzia pracują po kolei nad częściami, nagar schodzi (strip_job.gd; czas i wynik bez zmian);
 ## - „look” — oględziny: gracz wybiera część, obraca ją i przybliża;
-## - „swap” — wymiana lufy na ławie: rozchodzą się tylko części na drodze do gniazda, stara i nowa lufa leżą obok siebie. Pistolet zdejmuje
+## - „swap” — wymiana lufy na ławie (w laserze: stożka z soczewkami): rozchodzą się tylko części na drodze do gniazda, stara i nowa leżą obok siebie. Pistolet zdejmuje
 ##   zamek (`swap.kind` „slide”), karabin wymienia cały przód — lufę z łożem, nakładką i rurą gazową („front”), a pompka odkręca nakrętkę
 ##   magazynka i zsuwa lufę z rury („tube”), a granatnik zdejmuje chwyt przedni i wykręca lufę z pierścienia („screw”).
 ## Dane: `art/char3d/strip/gunstrip_<klucz>.glb` (bryły, tools/gun_strip.py) i `.json` (układ w mm: x wzdłuż lufy, y w górę, z ku kamerze).
@@ -42,6 +42,13 @@ const MATS := {
 	"cloth": [Color(0.40, 0.39, 0.36), Color(0.46, 0.45, 0.42), 0.0, 0.95, 0.0], "can": [Color(0.19, 0.24, 0.17), Color(0.5, 0.5, 0.48), 0.55, 0.42, 0.0],
 	"hull": [Color(0.40, 0.035, 0.025), Color(0.55, 0.12, 0.09), 0.0, 0.40, 0.0], "paint": [Color(0.05, 0.052, 0.055), Color(0.30, 0.30, 0.30), 0.2, 0.62, 0.3],
 	"yellow": [Color(0.60, 0.40, 0.045), Color(0.72, 0.60, 0.35), 0.0, 0.45, 0.0], "lens": [Color(0.035, 0.075, 0.11), Color(0.10, 0.16, 0.22), 1.0, 0.10, 0.0],
+	"coat": [Color(0.030, 0.034, 0.105), Color(0.12, 0.15, 0.30), 0.7, 0.17, 0.0],          # soczewka z powłoką: fioletowoniebieski odblask
+	"slate": [Color(0.145, 0.185, 0.215), Color(0.36, 0.38, 0.40), 0.25, 0.58, 0.2],
+	"blue": [Color(0.035, 0.085, 0.215), Color(0.16, 0.24, 0.40), 0.15, 0.34, 0.0], "textolite": [Color(0.30, 0.155, 0.06), Color(0.44, 0.28, 0.14), 0.0, 0.50, 1.0],      # puszki kondensatorów, tekstolit
+	"busbar": [Color(0.36, 0.175, 0.105), Color(0.62, 0.36, 0.24), 1.0, 0.58, 1.0],          # miedź szyn i zacisków: ściemniała, bez połysku drutu nawojowego
+	"ceramic": [Color(0.56, 0.53, 0.46), Color(0.68, 0.65, 0.58), 0.0, 0.38, 0.0],
+	"ruby": [Color(0.40, 0.012, 0.045), Color(0.62, 0.10, 0.14), 0.35, 0.10, 0.0], "quartz": [Color(0.36, 0.43, 0.46), Color(0.62, 0.68, 0.70), 0.55, 0.10, 0.0],      # pręt lasera, szkło lampy i pryzmatów
+	"gold": [Color(0.56, 0.35, 0.09), Color(0.86, 0.66, 0.34), 1.0, 0.27, 0.2],                # złocony odbłyśnik i zwierciadło
 }
 ## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
 const STEEL_SHADER := """
@@ -136,7 +143,10 @@ const SWAP_SOUNDS := {"slide": [[0.03, "mech_bolt_back", 2, -9.0], [0.21, "pin_p
 	"tube": [[0.01, "thread_turn", 2, -5.0], [0.06, "thread_turn", 2, -6.0], [0.20, "strip_click", 8, -5.0], [0.44, "strip_click", 8, -9.0],
 	[0.77, "strip_click", 8, -4.0], [0.88, "thread_turn", 2, -5.0], [0.94, "thread_turn", 2, -5.0]],
 	"screw": [[0.01, "thread_turn", 2, -7.0], [0.08, "lever_clamp", 2, -6.0], [0.14, "thread_turn", 2, -4.0], [0.21, "thread_turn", 2, -5.0], [0.44, "strip_click", 8, -8.0],
-	[0.70, "thread_turn", 2, -5.0], [0.77, "thread_turn", 2, -4.0], [0.86, "lever_clamp", 2, -6.0], [0.93, "thread_turn", 2, -7.0]]}
+	[0.70, "thread_turn", 2, -5.0], [0.77, "thread_turn", 2, -4.0], [0.86, "lever_clamp", 2, -6.0], [0.93, "thread_turn", 2, -7.0]],
+	"coil": [[0.01, "thread_turn", 2, -6.0], [0.08, "strip_click", 8, -8.0], [0.14, "strip_click", 8, -8.0], [0.20, "strip_click", 8, -8.0], [0.26, "strip_click", 8, -8.0],
+	[0.34, "pin_punch", 3, -5.0], [0.48, "strip_click", 8, -8.0], [0.68, "pin_punch", 3, -4.0], [0.76, "strip_click", 8, -8.0], [0.82, "strip_click", 8, -8.0], [0.88, "strip_click", 8, -8.0],
+	[0.94, "thread_turn", 2, -5.0]]}
 
 static var _data := {}                        ## klucz → układ z JSON ({} — broń bez widoku)
 static var _mats := {}
@@ -549,7 +559,7 @@ func begin_look() -> void:
 	_open = 0.0
 	_show_variant([])
 
-## Wymiana części `before` → `after` w gnieździe lufy; `at` — faza montażu 0..1.
+## Wymiana części `before` → `after` w gnieździe lufy (albo innym z SWAP_SLOT); `at` — faza montażu 0..1.
 func begin_swap(before: String, after: String, at := 0.0) -> void:
 	_begin("swap", data["swap_view"])
 	swap_old = _barrel(before)
@@ -560,12 +570,13 @@ func begin_swap(before: String, after: String, at := 0.0) -> void:
 	_swap_last = at if at > 0.0 else -1.0
 	_show_variant([])
 
-## Bryła lufy z montażu `id` ("" — fabryczna).
+## Bryła lufy (albo innej części z `swap.part` układu) z montażu `id` ("" — fabryczna).
 func _barrel(id: String) -> String:
+	var main := String((data["swap"] as Dictionary).get("part", "barrel"))
 	for n in parts:
-		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == "barrel":
+		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == main:
 			return n
-	return "barrel"
+	return main
 
 ## Bryły zestawu lufy `id`; fabryczny ("") to te, które zastąpił i zdjął `other`.
 func _kit_of(id: String, other: String) -> Array:
@@ -578,9 +589,9 @@ func _kit_of(id: String, other: String) -> Array:
 			out += ([d["base"]] + d.get("drops", [])).filter(func(b: String) -> bool: return parts.has(b))
 	return out
 
-## Czy ten widok pokaże zmianę części `changed` ([[gniazdo, stara, nowa], …]): sama lufa, której bryły są w pliku.
+## Czy ten widok pokaże zmianę części `changed` ([[gniazdo, stara, nowa], …]): sama lufa (gniazdo z SWAP_SLOT), której bryły są w pliku.
 static func can_swap(gun_key: String, changed: Array) -> bool:
-	return has(gun_key) and changed.size() == 1 and String(changed[0][0]) == "barrel"
+	return has(gun_key) and changed.size() == 1 and String(changed[0][0]) == String(SWAP_SLOT.get(gun_key, "barrel"))
 
 ## Koniec trybu: czyszczenie składa broń (przerwane — szybko), potem widok wraca na stół.
 func end() -> void:
@@ -762,10 +773,24 @@ func _at_muzzle(p: Dictionary, old: bool) -> Vector3:
 ## lufa wychodzi z komory do przodu i zestaw kładzie się pod osią; nowy wjeżdża z prawej, siada w komorze i składa się w odwrotnej kolejności.
 ## W pompce pod lufą stoi rura magazynka: najpierw schodzi nakrętka (`swap` części), a stara lufa odjeżdża nad nową, w górę (`gone`).
 ## W granatniku tak samo schodzi chwyt przedni, a lufa z pierścieniem wylotu wykręca się obrotem wokół swojej osi („screw”).
+## Kiedy co się rusza przy wymianie rury: [początek, koniec] fazy. `coil` — z rury najpierw zjeżdżają uzwojenia, więc na samą rurę zostaje mniej czasu.
+const SWAP_TIMES := {"": {"off": [0.0, 0.12], "on": [0.86, 0.98], "old_x": [0.18, 0.32], "old_y": [0.24, 0.36], "gone": [0.62, 0.80], "come": [0.26, 0.48], "new_y": [0.60, 0.70], "new_x": [0.66, 0.78]},
+	"coil": {"off": [0.0, 0.07], "on": [0.93, 0.995], "old_x": [0.34, 0.44], "old_y": [0.38, 0.47], "gone": [0.54, 0.63], "come": [0.36, 0.48], "new_y": [0.57, 0.64], "new_x": [0.61, 0.69]}}
+const SWAP_SLOT := {"lr7": "muzzle"}         ## broń, w której ten widok pokazuje wymianę innego gniazda niż lufa: laser ma stożek z soczewkami
+const SLIP := [0.06, 0.68, 0.028, 0.10]       ## uzwojenia: początek zdejmowania i zakładania, odstęp między kolejnymi, czas jednego
+
+## Uzwojenie `k`-te od wylotu: 0 — na rurze, 1 — odłożone. Schodzą od wylotu, wracają od zamka.
+static func slip_at(f: float, k: int, many: int) -> float:
+	var off := float(SLIP[0]) + float(SLIP[2]) * k
+	var on := float(SLIP[1]) + float(SLIP[2]) * (many - 1 - k)
+	return clampf((f - off) / float(SLIP[3]), 0.0, 1.0) - clampf((f - on) / float(SLIP[3]), 0.0, 1.0)
+
 func _pose_front(f: float, sw: Dictionary, ss: Callable) -> void:
 	var fr := Vector3(sw["frame"][0], sw["frame"][1], 0.0) * float(ss.call(0.0, 0.12)) * (1.0 - float(ss.call(0.88, 0.99)))
 	var out: Dictionary = sw["out"]
-	var side: float = ss.call(0.0, 0.12) * (1.0 - ss.call(0.86, 0.98))
+	var tm: Dictionary = SWAP_TIMES.get(String(sw["kind"]), SWAP_TIMES[""])
+	var at := func(k: String) -> float: return ss.call(float(tm[k][0]), float(tm[k][1]))
+	var side: float = at.call("off") * (1.0 - at.call("on"))
 	var o_loose: float = ss.call(0.06, 0.20)
 	var n_loose: float = 1.0 - ss.call(0.72, 0.86)
 	var gone := float(sw.get("gone", -300.0))                    # którędy stary zestaw schodzi z kadru
@@ -780,22 +805,26 @@ func _pose_front(f: float, sw: Dictionary, ss: Callable) -> void:
 		if p["muzzle"]:
 			w = side
 			pos = (_at_muzzle(p, f < 0.5) + fr).lerp(Vector3(sw["brake"][0], sw["brake"][1], 0.0), w)
+		elif p["d"].has("slip"):                                 # nawleczone na rurę: najpierw wzdłuż osi za wylot, dopiero potem na swoje miejsce
+			w = slip_at(f, int(p["d"]["slip"]), int(sw["slips"]))
+			pos.x = lerpf(pos.x, float(sw["clear"]), smoothstep(0.0, 0.6, w))
+			pos = pos.lerp(Vector3(p["d"]["swap"][0], p["d"]["swap"][1], 0.0), smoothstep(0.5, 1.0, w))
 		elif p["d"].has("swap"):
 			w = side
 			pos = pos.lerp(Vector3(p["d"]["swap"][0], p["d"]["swap"][1], 0.0), w)
 		elif _olds.has(n):
-			w = ss.call(0.24, 0.36)
+			w = at.call("old_y")
 			turned = -TAU * float(ss.call(0.12, 0.28)) if screw else 0.0
 			pos += Vector3(loose[0], loose[1], 0.0) * o_loose
-			pos += Vector3(float(sw["old"][0]) * float(ss.call(0.18, 0.32)), float(sw["old"][1]) * w + gone * float(ss.call(0.62, 0.80)), 0.0)
-			node.visible = f < 0.80
+			pos += Vector3(float(sw["old"][0]) * float(at.call("old_x")), float(sw["old"][1]) * w + gone * float(at.call("gone")), 0.0)
+			node.visible = f < float(tm["gone"][1])
 		elif _news.has(n):
-			var y: float = 1.0 - ss.call(0.60, 0.70)
+			var y: float = 1.0 - at.call("new_y")
 			w = y
 			turned = -TAU * (1.0 - float(ss.call(0.68, 0.84))) if screw else 0.0
 			pos += Vector3(loose[0], loose[1], 0.0) * n_loose
-			pos += Vector3(float(sw["new"][0]) * (1.0 - float(ss.call(0.66, 0.78))) + 720.0 * (1.0 - float(ss.call(0.26, 0.48))), float(sw["new"][1]) * y, 0.0)
-			node.visible = f > 0.26
+			pos += Vector3(float(sw["new"][0]) * (1.0 - float(at.call("new_x"))) + 720.0 * (1.0 - float(at.call("come"))), float(sw["new"][1]) * y, 0.0)
+			node.visible = f > float(tm["come"][0])
 		var q := Basis(Vector3.RIGHT, turned)
 		var arm := Vector3(0.0, (p["mm"] as Vector3).y, 0.0)
 		pos += q * arm - arm
