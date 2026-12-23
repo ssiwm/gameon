@@ -11,6 +11,7 @@ const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
+const StripView := preload("res://scripts/strip_view.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
@@ -3392,7 +3393,8 @@ func _mount_styles() -> void:
 		runs >= 20 and styles.size() >= 4 and fails.is_empty())
 
 ## Jedna broń na stole (WORKSHOP_HANDS_PLAN.md I1, station_state3d.gd): pracujący przy stole konserwacji ma swoją broń w kołysce, rozładowaną
-## (magazynek na płótnie przed nią), przy czyszczeniu (`station_act`, clean_job.gd) także zamek odłożony; po zamknięciu
+## (magazynek na płótnie przed nią), przy czyszczeniu (`station_act`, clean_job.gd) także zamek odłożony, a u samego czyszczącego
+## broń z układem części rozłożona przed kamerą (strip_view.gd); po zamknięciu
 ## karty stół pusty; przy ławie broń w imadle z montażem gracza; bez pracującego ława wraca do stanu R4.
 func _worker_gun() -> void:
 	var SS := preload("res://scripts/station_state3d.gd")
@@ -3402,6 +3404,9 @@ func _worker_gun() -> void:
 	var bench := get_tree().get_first_node_in_group("workshop") as Node2D
 	var saved_rel: int = Settings.reliability_idx
 	Settings.reliability_idx = 2                                   # zużycie ON — stół konserwacji czynny
+	# najpierw płótno (tak widzą to koledzy i tak wygląda broń bez układu części), na końcu widok rozłożony u czyszczącego (strip_view.gd)
+	var strip_data: Dictionary = StripView.layout("m83")
+	StripView._data["m83"] = {}
 	var roots: Array = []
 	var st := {}
 	for pair in [["service", svc], ["bench", bench]]:
@@ -3447,6 +3452,26 @@ func _worker_gun() -> void:
 		ui._stop_clean()
 		if String(player.station_act) != "":
 			fails.append("przerwanie nie czyści station_act")
+		StripView._data["m83"] = strip_data
+		var wait := Time.get_ticks_msec()
+		while st["service"].strip == null and Time.get_ticks_msec() - wait < 15000:      # bryły części wczytują się w tle
+			await get_tree().process_frame
+			st["service"].sync(0.1)
+		var sv: StripView = st["service"].strip
+		if sv == null:
+			fails.append("M-83 bez widoku rozłożonej broni")
+		else:
+			ui._start_clean(Weapons.M83)
+			st["service"].sync(0.1)
+			ui.tick_clean(ui._clean_total * 0.4)
+			for i in 20:
+				st["service"].sync(0.1)
+			var g3: Node3D = gun_of.call(st["service"])
+			var bolt3: Node3D = g3.find_child("*__bolt", false, false) as Node3D if g3 != null else null
+			if sv.mode != "clean" or not sv.shown() or sv.job.open() < 0.99 or g3 == null or g3.visible or bolt3 == null or bolt3.position.distance_to(bolt0) > 0.001:
+				fails.append("czyszczenie nie rozkłada M-83 przed kamerą (tryb „%s”, rozłożenie %.2f)" % [sv.mode, sv.job.open()])
+			ui._stop_clean()
+	StripView._data["m83"] = strip_data
 	ui.close()
 	await frames(2)
 	st["service"].sync(0.1)
@@ -3467,7 +3492,7 @@ func _worker_gun() -> void:
 	for r in roots:
 		(r as Node).queue_free()
 	Settings.reliability_idx = saved_rel
-	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie), imadło ławy, po zamknięciu pusto%s"
+	check("jedna broń na stole (I1): kołyska stołu konserwacji (rozładowana, przy czyszczeniu zamek na płótnie, u czyszczącego rozłożona przed kamerą), imadło ławy, po zamknięciu pusto%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 ## Montaż w świecie (SERVICE_WORK_PLAN.md E5, mount_table.gd): po zatwierdzeniu części na karcie ARMS karta zjeżdża (tryb pracy), `station_act`
