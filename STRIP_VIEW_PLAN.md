@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowa M-83 (1.7.982). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowa M-83 (1.7.983). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -56,7 +56,7 @@ więcej (kompilacja materiałów) i jedna ok. 70 ms przy pierwszym starcie czysz
 Odbicia dają ekrany `AreaLight3D`, nie sonda odbić: jej pierwszy przebieg kompilował dodatkowy wariant każdego materiału (potoki powierzchni przy otwarciu
 widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190 → 190 i +220, czyli tyle co bez widoku.
 
-### E2 — M-83 (1.7.982)
+### E2 — M-83 (1.7.983)
 
 - **Części:** 46 w broni fabrycznej, do tego lufa krótka i RPK z dwójnogiem (każda z łożem, nakładką i rurą gazową) oraz kolba AKMS. Z modeli gry są
   bryły zewnętrzne; suwadło, zamek, sprężyny, zespół spustowy, wnętrze komory, koryto łoża i wargi magazynka — z kodu.
