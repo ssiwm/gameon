@@ -15,7 +15,7 @@ const BODY := 6.0                   ## px od osi ciała do lica ściany (połowa
 const TOE := 0.167                  ## m świata od kości palców do czubków pazurów stopy
 const CRASHES := 6
 const SHOULDER := 0.68               ## część wysokości głowy z postoju, od której dłoń na ścianie jest „przy barkach”, nie przy brzuchu
-const DOOR_T := 0.10
+const DOOR_T := 0.12                 ## s: tyle ciało jest dociśnięte do drzwi (enemy_blind.gd CRASH_HOLD); stopa z wykroku ma do odbicia wrócić przed ich lico
 const RAGS := 5
 const SPINE := ["Hips", "Spine", "Spine1", "Spine2", "Neck"]
 var HOLD := 0.0                     ## s przy murze przed odbiciem (enemy_blind.gd CRASH_HOLD)
@@ -132,13 +132,14 @@ func _crash(door := false, left := false) -> void:
 	var jump := {}                 # kość → największy ruch w klatce (m)
 	for k in CRASHES:
 		var e := _make(11 + k)
+		var cycle: float = e.get("_blind").run_cycle(float(e.call("_charge_step", "run")))      # bieg rusza zawsze od tej samej fazy, więc fazę uderzenia zmienia droga
 		var face := 40.0 * PX * way    # lico muru w świecie
 		e.wall = func(dir: float, _h0: float, _h1: float, limit: float) -> float:
 			var d := (face - e.global_position.x) * way / PX
 			return minf(d, limit) if dir * way > 0.0 and d > 0.0 and not door else limit
 		_go(e, 0.5, "idle", 0.0, 0, left)
 		var head0 := _bone(e, "Head").y
-		e.position.x = face - (BODY + 2.8 * 24.0 + 2.8 * k / CRASHES) * PX * way
+		e.position.x = face - (BODY + 2.8 * 24.0 + cycle * k / CRASHES) * PX * way
 		var held := 0
 		var was := {}
 		var hit := INF

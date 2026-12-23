@@ -8708,7 +8708,7 @@ func _wall_face(reach := 0.0) -> float:
 	return (_sk.global_transform.affine_inverse() * (global_position + Vector3(dir * px * PX, 0.0, 0.0))).x - (0.0 if _wall_tiles else reach)
 
 ## Stopy przed ścianą (SPEC `crash`, tylko szarża i ogłuszenie): wykrok szarży sięga ok. 10 px przed oś ciała, a mur zatrzymuje je po 6 px.
-const TOE_LEN := 0.25                      ## m modelu od kostki do czubka pazurów stopy
+const TOE_LEN := 0.27                      ## m modelu od kostki do czubka pazurów stopy
 func _feet_off_wall(p: Dictionary) -> void:
 	var face := _wall_face()
 	if face == INF:
@@ -8743,7 +8743,7 @@ func _crash_pose(p: Dictionary) -> void:
 	var head := _sk.get_bone_global_rest(_b["Head"]).origin
 	for side in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0
-		var wall_h := Vector3(face if face < INF else _x0 + 0.30, head.y * (0.92 if side == "Right" else 0.76), 0.30 * sg)
+		var wall_h := Vector3(face if face < INF else _x0 + 0.30, head.y * (0.85 if side == "Right" else 0.76), 0.30 * sg)
 		var low := Vector3(_x0 + 0.14 + 0.05 * dz * sg, head.y * 0.52, 0.34 * sg)
 		var skull := Vector3(_x0 + 0.28, head.y * 0.95 - float(p["drop"]), 0.24 * sg)
 		var h := wall_h.lerp(low, off).lerp(skull, held)

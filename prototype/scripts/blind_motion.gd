@@ -53,7 +53,7 @@ const RUN_DUTY := 0.36
 const RUN := Vector4(0.36, 0.05, 0.035, 0.5)
 const RUN_TOES := 0.45
 ## Wymach w biegu, przeciwnie do nóg: dłoń w przód i w tył ponad pozę szarży (m modelu), ° barków i miednicy. Bez niego ręce sterczały jak u lunatyka.
-const RUN_SWING := Vector3(0.13, 8.0, 5.0)
+const RUN_SWING := Vector3(0.11, 8.0, 5.0)
 ## Hamowanie: noga przednia zaparta tak daleko przed biodrami, tylna za nimi, biodra w dół i w tył (ułamki wysokości bioder), ° odchylenia.
 const SKID := Vector4(0.62, -0.24, 0.13, -0.08)
 const SKID_LEAN := -16.0
