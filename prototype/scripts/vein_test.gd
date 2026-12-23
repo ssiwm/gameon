@@ -91,6 +91,7 @@ func run(m: Node2D) -> void:
 		return
 	Director.set_process(false)
 	await _hall_layout()
+	await _nests()
 	await _wait_and_start()
 	await _camera()
 	await _stalker_hold()
@@ -153,6 +154,161 @@ func _gate_blocks() -> bool:
 		if h.get("collider") == level._vein_gate:
 			return true
 	return false
+
+# ---------------------------------------------------------------- Etap 7 AAA: gniazda
+
+## Ucisza rodzinę i zdejmuje odstęp odtwarzacza (czas rzeczywisty), żeby następny głos świadczył o decyzji `nest.gd`.
+func _hush(fam: String) -> void:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.get_meta("fam", "") == fam:
+			p.stop()
+	Audio._last_ms.erase(fam)
+
+func _nests() -> void:
+	var view: GDScript = load("res://scripts/view3d.gd")
+	var model: GDScript = load("res://scripts/enemy3d.gd")
+	var bosses := get_tree().get_nodes_in_group("boss")
+	var nest: Node2D = null
+	var others := true
+	for n: Node2D in get_tree().get_nodes_in_group("nests"):
+		if level.in_vein_arena(n.global_position):
+			nest = n
+		else:
+			others = others and is_equal_approx(float(view.nest_z(n, bosses)), float(view.ENEMY_Z))
+	if nest == null:
+		check("gniazda: jedno w hali", false)
+		return
+	check("gniazdo w hali stoi przed Żyłą (z %.2f m), pozostałe na pasie wrogów" % float(view.nest_z(nest, bosses)),
+		float(view.nest_z(nest, bosses)) > float(view.ENEMY_Z) + 0.8 and others)
+	var clock := float(nest._pulse_t)
+	nest._process(0.5)
+	check("gniazdo: puls z zegara gry (%.2f s) i ta sama faza w widoku, bez symulacji to samo tempo" % (float(nest._pulse_t) - clock), is_equal_approx(float(nest._pulse_t) - clock, 0.5)
+		and is_equal_approx(float(nest.view_info()["beat"]), float(nest._beat_phase())) and is_equal_approx(float(nest.PULSE_RATE), float(model.NEST_RATE)))
+	nest._ignite_fx(0.3)
+	var lit: Array = [nest._glow, nest.get_node_or_null("_BurnLight")]
+	check("gniazdo: poświata i blask ognia bez cienia własnej bryły i w pasie gniazda",
+		lit.all(func(l) -> bool: return l != null and bool(l.no_shadow) and int(l.get_meta("nest", 0)) == nest.get_instance_id()))
+	nest._fire_left = 0.0
+
+	# ogień: samo płonięcie u klienta nie szarpie modelem, reset (u serwera i u klienta, także bez różnicy HP) gasi go od razu, a dołączający go widzi
+	nest._synced = true
+	nest._ignite_fx(3.0)
+	nest._charred = 0.4
+	nest._flash = 0.0
+	nest._sync(nest.hp - 4.0, true, nest._hits, nest._pulse_t, 2.5, 0.4)
+	var fire := [is_zero_approx(nest._flash), nest._fire_left > 0.0, is_equal_approx(nest._charred, 0.4)]
+	nest._sync(nest.hp, true, nest._hits, nest._pulse_t, 0.0, 0.0)
+	fire.append_array([nest._fire_left == 0.0 and nest._charred == 0.0, nest.get_node_or_null("_BurnLight") == null and nest.get_node_or_null("_BurnFlick") == null])
+	nest._ignite_fx(3.0)
+	nest.reset_enemy()
+	fire.append_array([nest._fire_left == 0.0, nest.get_node_or_null("_BurnLight") == null and nest.get_node_or_null("_BurnTimer") == null])
+	nest._synced = false
+	nest._sync(30.0, true, 0, nest._pulse_t, 2.0, 0.7)
+	fire.append_array([nest._fire_left == 2.0 and nest.get_node_or_null("_BurnLight") != null, is_equal_approx(nest._charred, 0.7)])
+	nest._ignite_fx(3.0)
+	nest._set_alive(false)
+	fire.append_array([nest.get_node_or_null("_BurnLight") == null and nest._fire_left == 0.0, not bool(nest._glow.enabled)])
+	nest.reset_enemy()
+	fire.append(bool(nest._glow.enabled))
+	check("gniazdo: ogień bez szarpania, gaśnie z resetem i pęknięciem, dołączający go widzi %s" % str(fire), not fire.has(false))
+
+	# klient odstaje od zegara serwera o sekundę: dogania płynnie, fala ani na moment się nie cofa
+	nest.set_process(false)
+	var ahead: float = nest._pulse_t + 1.0
+	nest._sync(nest.hp, true, nest._hits, ahead, 0.0, 0.0)
+	var steps: Array[float] = []
+	for k in 300:
+		var before: float = nest._pulse_t
+		nest._process(1.0 / 60.0)
+		steps.append(float(nest._pulse_t) - before)
+	nest.set_process(true)
+	check("gniazdo: klient dogania zegar serwera bez skoku (brak %.3f s, krok %.4f–%.4f s)" % [ahead + 5.0 - float(nest._pulse_t), steps.min(), steps.max()],
+		absf(ahead + 5.0 - float(nest._pulse_t)) < 0.01 and steps.min() > 0.0 and steps.max() < 0.03)
+
+	var was := player.global_position
+	var listener: Vector2 = Audio._listener_pos
+	var caps: Array[String] = []
+	var on_cap := func(text: String, _pos: Vector2, _prio: int) -> void: caps.append(text)
+	Audio.caption.connect(on_cap)
+	var cap := func(fam: String) -> int: return caps.count(String(Audio.Manifest.CAPTIONS[fam][0]))
+	nest.set_process(false)
+	# dwa uderzenia obok gracza, jedno poza zasięgiem i powrót: gra z bliska, a napis tylko przy wejściu w zasięg
+	var heard: Array[bool] = []
+	var shown: Array[int] = []
+	for away: float in [100.0, 100.0, nest.PULSE_R + 60.0, 100.0]:
+		player.global_position = nest.global_position + Vector2(-away, 0.0)
+		Audio._listener_pos = player.global_position
+		Audio._last_caption.clear()
+		_hush("nest_pulse")
+		nest._pulse_ph = 1.0                                    # faza zawsze poniżej 1: następna klatka to nowe uderzenie
+		nest._process(0.016)
+		heard.append(_voice("nest_pulse") != null)
+		shown.append(int(cap.call("nest_pulse")))
+	check("gniazdo: puls słychać z bliska %s, napis tylko przy wejściu w zasięg %s" % [str(heard), str(shown)],
+		heard == [true, true, false, true] and shown == [1, 1, 1, 2])
+	_hush("nest_pulse")
+	nest._pulse_ph = 0.0
+	nest._process(0.016)
+	check("gniazdo: jedno uderzenie na okres poświaty", _voice("nest_pulse") == null)
+
+	# trafienie: słaba śrucina trzaska skorupą, strumień ognia nie; klient wie to z licznika trafień, bo duży ubytek HP bywa z samego płonięcia
+	var hits: Array[bool] = []
+	nest._synced = true
+	for step: Array in [["bullet", 2.5], ["fire", 6.0], ["cli", 2.5, 1], ["cli", 6.0, 0]]:
+		_hush("nest_hit")
+		if step[0] == "cli":
+			nest._sync(nest.hp - float(step[1]), true, nest._hits + int(step[2]), nest._pulse_t, 0.0, 0.0)
+		else:
+			nest.take_hit({"amount": step[1], "pos": nest.global_position, "type": step[0]})
+		hits.append(_voice("nest_hit") != null)
+	check("gniazdo: trafienie słychać u serwera i klienta, ognia nie %s" % str(hits), hits == [true, false, true, false])
+	nest.reset_enemy()
+
+	# dołączenie w trakcie misji: pierwszy stan (ranne, zniszczone) bez spóźnionego trafienia i pęknięcia, a widok nie odgrywa śmierci
+	var late := []
+	for state: Array in [[30.0, true], [0.0, false]]:
+		for fam in ["nest_hit", "nest_swell"]:
+			_hush(fam)
+		nest._synced = false
+		nest._sync(state[0], state[1], 7, 1.0, 0.0, 0.0)
+		late.append_array([_voice("nest_hit") == null and _voice("nest_swell") == null, bool(nest.view_info()["gone"]), is_equal_approx(float(nest._pulse_t), 1.0)])
+	check("gniazdo: dołączający widzi stan bez spóźnionych efektów %s" % str(late), late == [true, false, true, true, true, true])
+	nest.reset_enemy()
+
+	# pęknięcie (sam obraz i dźwięk, bez zniszczenia): napięcie od razu, wybuch po BURST_AT, dawne pożyczone dźwięki nie grają
+	for fam in ["nest_swell", "nest_burst", "flare_ignite"]:
+		_hush(fam)
+	var was_view: Node = Vfx.view3d
+	var spy := NestView.new()
+	main.add_child(spy)
+	Vfx.view3d = spy
+	nest._set_alive(false)
+	nest._destroy_fx()
+	var asked := [spy.scans]
+	var got := [_voice("nest_swell") != null, _voice("nest_burst") != null]
+	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
+	got.append_array([_voice("nest_burst") != null, _voice("flare_ignite") != null, cap.call("nest_swell"), cap.call("nest_burst")])
+	asked.append(spy.scans)
+	# reset misji w czasie nabrzmiewania: całe gniazdo nie może wybuchnąć
+	nest._set_alive(true)
+	nest._set_alive(false)
+	_hush("nest_burst")
+	nest._destroy_fx()
+	var swell_light: Node = nest._fx_light
+	nest._set_alive(true)
+	var light_off := not is_instance_valid(swell_light) or swell_light.is_queued_for_deletion()      # od razu: po BURST_AT gaśnie samo
+	await get_tree().create_timer(nest.BURST_AT + 0.08).timeout
+	check("gniazdo: reset w czasie nabrzmiewania odwołuje pęknięcie i światło", _voice("nest_burst") == null and light_off)
+	Vfx.view3d = was_view
+	spy.queue_free()
+	check("gniazdo: światło nabrzmiewania i błysk kwasu nie czekają na przegląd świateł co 0,5 s %s" % str(asked), asked == [1, 2])
+	check("gniazdo: nabrzmiewanie ostrzega %.2f s przed pęknięciem, oba z napisem %s" % [nest.BURST_AT, str(got)], got == [true, false, true, false, 1, 1])
+	Audio.caption.disconnect(on_cap)
+	Audio._listener_pos = listener
+	nest.set_process(true)
+	_place(player, was)
+	await _ticks(2)
+	check("gniazdo po próbach całe", bool(nest.alive) and is_equal_approx(float(nest.hp), nest.MAX_HP))
 
 # ---------------------------------------------------------------- E1: CZEKA i start
 
@@ -911,6 +1067,17 @@ func _net_order() -> void:
 	boss.set_physics_process(true)
 	await _ticks(2)
 	_calm()
+
+## Widok 3D na czas pęknięcia gniazda: liczy prośby o przegląd świateł, reszta efektów tylko nie może się wywrócić.
+class NestView extends Node:
+	var scans := 0
+	func lights_changed() -> void: scans += 1
+	func mirror_burning(_host: Node2D, _seconds: float) -> void: pass
+	func mirror_extinguish(_host: Node2D) -> void: pass
+	func spawn_burst(_at: Vector2, _cfg: Dictionary) -> void: pass
+	func mirror_gib(_b: Node, _kind: Variant, _sz: Variant) -> void: pass
+	func mirror_blood(_at: Vector2, _r: float, _acid := false) -> void: pass
+	func mirror_debris(_b: Node, _sz: Variant, _col: Variant) -> void: pass
 
 ## Zamiast widoku 3D: miejsca krwi z `boss.gd: _blood` (px świata).
 class BurstSpy extends Node:
