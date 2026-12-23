@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_m = (load("res://scenes/main.tscn") as PackedScene).instantiate()
 	root.add_child(_m)
 	current_scene = _m
+	root.get_node("Feel").set("_hitstop_ready_at_ms", 1 << 60)      # bez hitstopu: trwa w czasie zegara, więc na szybkiej maszynie zjadał klatki, które liczy test
 	_run()
 
 func _frames(n: int) -> void:
