@@ -28,6 +28,9 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"cleaning_rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "drum_cover": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]],
 	"drum_rotor": [["strip_click", 8, -9.0], ["strip_click", 8, -9.0]], "mag_cap": [["thread_turn", 2, -7.0], ["thread_turn", 2, -7.0]],
 	"mag_spring": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "trigger_plate": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
+	"drum": [["strip_click", 8, -4.0], ["strip_click", 8, -4.0]], "foregrip": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]],
+	"muzzle_ring": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]], "scope": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]],
+	"front_frame": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
 	"pump": [["mech_bolt_back", 2, -9.0], ["mech_bolt_fwd", 3, -9.0]], "magazine": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]]}
 
 var data: Dictionary
@@ -43,8 +46,10 @@ var dirt1 := 0.0
 var reduced := false
 var oil_fade := 0.0                           ## połysk oleju po czyszczeniu: 1 → 0
 var tool_gap := CleanJob.TOOL_GAP             ## s między dźwiękami narzędzi (testy ustawiają 0)
+var part_gap := PART_GAP                      ## s między dźwiękami części (testy ustawiają 0)
 var _rank := {}                               ## nazwa → numer w `names`
 var _turn := {}                               ## nazwa → numer czynności w `works`, która ją czyści (brak — czyści się z całą fazą)
+var _spun := false                            ## bęben po próbie stoi o komorę dalej — zostaje tak, aż widok zniknie
 var _cancel_t := 0.0
 var _cancel := 0.0
 var _last := -1.0
@@ -92,6 +97,7 @@ func start(d0: float, d1: float, at := 0.0) -> void:
 	t = clampf(at, 0.0, 1.0)
 	_last = t if t > 0.0 else -1.0                           # od początku: pierwsza część (magazynek) też brzmi
 	_cancel = 0.0
+	_spun = false
 	oil_fade = 0.0
 
 func stop() -> void:
@@ -103,6 +109,7 @@ func stop() -> void:
 		foley.emit("mech_regrip", 2, -14.0, 1.0)
 	else:
 		dirt0 = dirt1
+	_spun = t >= BUILT and not reduced
 	oil_fade = 1.0 if t >= float(ends[2]) else 0.0
 	t = -1.0
 
@@ -129,14 +136,15 @@ func progress(x: float) -> void:
 		var n := String((info[names[r]] as Dictionary).get("base", names[r]))
 		if (info[names[r]].get("replaces", []) as Array).has("mag_tube"):
 			n = "mag_tube"
-		if not SOUNDS.has(n):
+		var pair: Array = (data.get("sounds", {}) as Dictionary).get(n, SOUNDS.get(n, []))
+		if pair.is_empty():
 			continue
-		var out: Array = SOUNDS[n][0]
-		var back: Array = SOUNDS[n][1]
+		var out: Array = pair[0]
+		var back: Array = pair[1]
 		if _passed(float(ends[0]) * _start_of(r)):
-			_play("part", PART_GAP, String(out[0]), int(out[1]), float(out[2]), 0.95)
+			_play("part", part_gap, String(out[0]), int(out[1]), float(out[2]), 0.95)
 		elif _passed(float(ends[2]) + (BUILT - float(ends[2])) * (_start_of(names.size() - 1 - r) + 1.0 - SPREAD)):
-			_play("part", PART_GAP, String(back[0]), int(back[1]), float(back[2]), 1.05)
+			_play("part", part_gap, String(back[0]), int(back[1]), float(back[2]), 1.05)
 	for c in data["action"].get("check", CHECK):
 		if _passed(BUILT + (1.0 - BUILT) * float(c[0])):
 			foley.emit(String(c[1]), int(c[2]), float(c[3]), 1.0)
@@ -234,3 +242,16 @@ func slide() -> float:
 		return 0.0
 	var f := (t - BUILT) / (1.0 - BUILT)
 	return float(data["action"]["travel"]) * smoothstep(0.1, 0.28, f) * (1.0 - smoothstep(0.43, 0.5, f))
+
+## Obrót bębna rewolweru przy sprawdzeniu: 0 → 1 (o jedną komorę, `action.spin.deg`).
+func spin() -> float:
+	if t < 0.0:
+		return 1.0 if _spun else 0.0
+	return smoothstep(0.08, 0.40, (t - BUILT) / (1.0 - BUILT)) if t >= BUILT and not reduced else 0.0
+
+## Kurek odwiedziony przy sprawdzeniu: razem z bębnem w tył, przed końcem spada.
+func cock() -> float:
+	if t < BUILT or reduced:
+		return 0.0
+	var f := (t - BUILT) / (1.0 - BUILT)
+	return smoothstep(0.08, 0.40, f) * (1.0 - smoothstep(0.75, 0.80, f))

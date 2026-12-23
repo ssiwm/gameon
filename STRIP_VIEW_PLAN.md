@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985) i PELLET-8 (1.7.992). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992) i WRATH-4 (1.7.996). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -87,6 +87,18 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Wymiana lufy** (`kind` „tube”): nakrętka magazynka schodzi na bok, lufa wychodzi z obejmą do przodu, stara odjeżdża w górę (pod nią jest rura).
 - **Próba zamka:** cały ruch czółenka w tył i w przód z nagraniem pompki (`check` w `action`).
 
+### E2 — WRATH-4 (1.7.996)
+
+- **Części:** 53 w broni fabrycznej (43 podpisy: granaty i kołki mają wspólne), do tego skrócona rura, szybkoładowacz i dwa rodzaje głowic.
+  Z modelu gry są kolba, komora, bęben, rama, lufa, chwyty, kolimator i kabłąk; oś, sprężyna i koło zapadkowe bębna, szyna, bateria, zespół
+  spustowy, iglica, rygiel i granaty — z kodu. `gunstrip_gniew4.glb`: 241 tys. trójkątów, 8,0 MB, w jednym zestawie na ekranie poniżej 195 tys.
+- **Cięcie:** model jest jedną zamkniętą powłoką, więc części powstają działaniami na bryłach (`take`, `carve` w `gun_strip_gniew4.py`), a nie
+  podziałem płaszczyznami. Bęben ma w modelu siedem nierównych żłobków; poszycie z dwóch najlepszych powtarza się co 60 stopni nad sześcioma komorami.
+- **Pułapka:** `materials.clear()` w Blenderze zeruje numery materiałów ścian. Wycięte wnętrza dostawały teksturę modelu z zerowym UV (czarne albo
+  brązowe plamy); `export` przerywa teraz, gdy takich ścian jest więcej niż 25 mm².
+- **Próba mechanizmu:** `action.spin` obraca bęben z granatami o komorę, `action.cock` odwodzi i spuszcza kurek.
+- **Wymiana lufy** (`kind` „screw”): chwyt przedni i jego śruba na bok, lufa wykręca się z ramy, stara odjeżdża w górę.
+
 ### E3 — dalej
 
 1. Reszta broni palnej. LR-7, HKM-9 i broń biała wymagają innego podziału
@@ -99,8 +111,8 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 1. Skrypt części `tools/gun_strip_<klucz>.py`: cięcia modelu gry, bryły wnętrza i `LAYOUT`; wspólne narzędzia (`split`, `shed`, `solidify`, `prism`,
    `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`,
    a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
-   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front” albo „tube”; `gone` — dokąd odjeżdża stara lufa), `extra` (części
-   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno).
-2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8`, import headless, `python tools/tex_vram.py --check`.
+   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube” albo „screw”; `gone` — dokąd odjeżdża stara lufa), `extra` (części
+   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno), `twin` — jednakowe części pod jednym podpisem, `tilt` — pochylenie wokół osi lufy.
+2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
 4. Zestawy części w `KITS` / `SWAPS` testu; test znajduje układy sam i zgłasza brak zestawu.
