@@ -813,6 +813,7 @@ func _corpse_hidden() -> void:
 
 ## Zabity poza kadrem wchodzi w kadr, gdy już zaczął znikać: kładzie się bez pchnięcia sprzed kilku sekund, cały widoczny, i dopiero potem leży.
 func _corpse_late_view() -> void:
+	var crowd := Body.new()
 	for c in [[false, 4.9, "szarża"], [true, 5.3, "stał"], [false, 5.7, "szarża"], [true, 5.7, "sen"]]:
 		var flip: bool = c[0]
 		var e := _make()
@@ -827,6 +828,10 @@ func _corpse_late_view() -> void:
 		var kick: float = ((e.get("_ragdoll") as RefCounted).get("impulse") as Vector3).length()
 		_ok(kick > 0.5, "zwłoki czekają z pchnięciem strzału (%.2f m/s)" % kick)
 		kick = -1.0
+		if flip:                                 # w tej klatce nie ma miejsca na nowy start: rusza ragdoll z chwili śmierci
+			var space: RefCounted = e.get("rag_space")
+			space.max_starts = 1
+			space.join(crowd)
 		var rest := INF
 		for f in 240:
 			_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
@@ -923,7 +928,7 @@ func _corpse_own_side() -> void:
 	# [mapa, w lewo, px do muru, co robił, s bez fizyki, tłum, s upadku w kadrze]
 	for c in [["przepierzenie", false, 4.0, "stał", 2.0, false, 0.0], ["przepierzenie", true, 0.0, "szarża", 2.0, false, 0.0], ["przepierzenie", true, 4.0, "stał", 0.8, true, 0.0], ["przepierzenie", false, 12.0, "sen", 3.2, false, 0.0],
 			["mur 2 kafli", false, 4.0, "stał", 2.0, false, 0.0], ["mur 2 kafli", true, 0.0, "szarża", 2.0, false, 0.0], ["mur 2 kafli", false, 0.0, "szarża", 3.9, false, 0.9], ["mur 2 kafli", true, 2.0, "szarża", 3.9, false, 0.9],
-			["kładka", false, 4.0, "stał", 2.0, false, 0.0], ["kładka", false, 0.0, "cios", 2.0, false, 0.0], ["kładka", true, 4.0, "stał", 0.8, true, 0.0], ["mur", false, 0.0, "szarża", 2.0, false, 0.0], ["stopień", false, 2.0, "sen", 2.0, false, 0.0], ["stopień", true, 0.0, "sen", 2.0, false, 0.0]]:
+			["kładka", false, 4.0, "stał", 2.0, false, 0.0], ["kładka", false, 0.0, "cios", 2.0, false, 0.0], ["kładka", true, 4.0, "stał", 0.8, true, 0.0], ["mur", false, 0.0, "szarża", 2.0, false, 0.0], ["stopień", false, 2.0, "sen", 2.0, false, 0.0], ["stopień", true, 0.0, "sen", 2.0, false, 0.0], ["stopień", true, 8.0, "sen", 0.8, true, 0.0]]:
 		var flip: bool = c[1]
 		var sgn := -1.0 if flip else 1.0
 		var e := _make()
@@ -972,6 +977,7 @@ func _corpse_own_side() -> void:
 		var tag := "zwłoki %s (%s, %.0f px przed: %s), fizyka od %.1f s%s" % ["w lewo" if flip else "w prawo", c[3], c[2], c[0], c[4], " w tłumie" if c[5] else ""]
 		if c[0] == "stopień":                    # na stopniu leży wolno: byle nie wyskoczył z niego jak z katapulty
 			_ok(up < 2.7 and body_in < BODY_IN and bool(e.get("_death_rest")), "%s: nie wylatuje (biodra do %.2f m), ciało %.2f m w kaflu" % [tag, up, body_in])
+			_ok(_in_solid(e, map, 0.06, true) > 0.0 and (float(m["low"]) < 0.1 or float(m["low"]) > 16.0 * PX - 0.05), "%s: tasak leży na ziemi albo na stopniu (ostrze %.2f m nad gruntem)" % [tag, m["low"]])
 			e.free()
 			continue
 		_ok(hips < 0.0 and head < 0.0 and body_in < 0.1 and _in_solid(e, map) < 0.08, "%s: na swojej stronie (biodra %.2f m, głowa %.2f m od lica), ciało %.2f m w murze" % [tag, -hips, -head, body_in])
@@ -980,7 +986,7 @@ func _corpse_own_side() -> void:
 		_ok(float(m["low"]) > -0.01 and float(m["grip"]) > -0.01 and _in_solid(e, map, 0.15) + maxf(0.15 - float(m["low"]), 0.0) > 0.0, "%s: tasak leży (ostrze %.2f m, rękojeść %.2f m nad gruntem)" % [tag, m["low"], m["grip"]])
 		_deep(tag, m, "near_low", CLAWS, CLAW_LATE)
 		if c[5]:                                 # tłum: mur wypycha ciało na oczach gracza
-			_ok(float(m["leap"]) < DECK_LEAP and float(m["jerk"]) < WALL_LEAP, "%s: ręka bez skoków (dłoń do %.1f m/s, łokieć do %.1f m/s), ciało do %.1f m/s" % [tag, m["leap"], m["jerk"], fast])
+			_ok(float(m["leap"]) < DECK_LEAP and float(m["jerk"]) < WALL_LEAP and fast < 20.0, "%s: wysuwa się z muru bez skoków (dłoń do %.1f m/s, łokieć do %.1f m/s), ciało do %.1f m/s" % [tag, m["leap"], m["jerk"], fast])
 		else:
 			_ok(float(m["leap"]) < LEAP_MAX and float(m["dive"]) > DIVE and fast < SETTLED and first_in < 0.1, "%s: wchodzi w kadr już ułożony (biodra, głowa i stopy do %.1f m/s, dłoń do %.1f m/s, %.2f m w murze, tasak od %.2f m nad gruntem)" % [tag, fast, m["leap"], first_in, m["dive"]])
 		e.free()
