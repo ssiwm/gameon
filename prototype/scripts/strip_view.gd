@@ -42,6 +42,8 @@ const MATS := {
 	"cloth": [Color(0.40, 0.39, 0.36), Color(0.46, 0.45, 0.42), 0.0, 0.95, 0.0], "can": [Color(0.19, 0.24, 0.17), Color(0.5, 0.5, 0.48), 0.55, 0.42, 0.0],
 	"hull": [Color(0.40, 0.035, 0.025), Color(0.55, 0.12, 0.09), 0.0, 0.40, 0.0], "paint": [Color(0.05, 0.052, 0.055), Color(0.30, 0.30, 0.30), 0.2, 0.62, 0.3],
 	"yellow": [Color(0.60, 0.40, 0.045), Color(0.72, 0.60, 0.35), 0.0, 0.45, 0.0], "lens": [Color(0.035, 0.075, 0.11), Color(0.10, 0.16, 0.22), 1.0, 0.10, 0.0],
+	"coat": [Color(0.030, 0.034, 0.105), Color(0.12, 0.15, 0.30), 0.7, 0.17, 0.0],          # soczewka z powłoką: fioletowoniebieski odblask
+	"slate": [Color(0.145, 0.185, 0.215), Color(0.36, 0.38, 0.40), 0.25, 0.58, 0.2],
 }
 ## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
 const STEEL_SHADER := """
