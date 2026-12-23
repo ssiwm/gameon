@@ -3098,19 +3098,14 @@ func _make_proj(n: Node2D) -> void:
 	var drop := 0.0
 	var stand := Vector3.ZERO
 	var vis_off := Vector2.ZERO
-	var near := 40.0
 	for p in _rigs.keys():
-		if not is_instance_valid(p):
+		if not is_instance_valid(p) or int(p.get("player_id")) != int(n.get("shooter_id")) or (p as Node2D).global_position.distance_to(n.get("origin")) >= 40.0:
 			continue
-		var dist := (p as Node2D).global_position.distance_to(n.global_position)
-		if dist < 40.0:
-			drop = maxf(drop, float(_rigs[p].get("wade", 0.0)))
-			if dist < near:
-				near = dist
-				vis_off = _vis_pos(p) - (p as Node2D).global_position
-				var c3 = p.get("c3d")
-				stand = Vector3(float(c3.ground_x_m), float(c3.ground_m), 0.0) if c3 != null else Vector3.ZERO
-	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + stand + Vector3(0.0, -drop, 0.0), n.global_position]
+		drop = float(_rigs[p].get("wade", 0.0))
+		vis_off = _vis_pos(p) - (p as Node2D).global_position
+		var c3 = p.get("c3d")
+		stand = Vector3(float(c3.ground_x_m), float(c3.ground_m), 0.0) if c3 != null else Vector3.ZERO
+	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + stand + Vector3(0.0, -drop, 0.0)]
 
 ## Kadłub mikrorakiety: cieniowany stalowy walec ze stożkiem, oś wzdłuż +X.
 func _rocket_body() -> Node3D:
@@ -3136,6 +3131,10 @@ func _rocket_body() -> Node3D:
 		body.add_child(mi)
 	return body
 
+## Część przesunięcia widocznej lufy `off`, która została w punkcie `at` (px) toru: pełne przy wylocie, zero po WADE_SHOT_BLEND_M lotu.
+func _shot_off(n: Node2D, off: Vector3, at: Vector2) -> Vector3:
+	return off * clampf(1.0 - (at.distance_to(n.get("origin")) + float(n.get("flown"))) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+
 func _sync_projectiles() -> void:
 	for n in get_tree().get_nodes_in_group("projectiles"):
 		if n is Node2D and not n.is_queued_for_deletion() and not _proj.has(n.get_instance_id()):
@@ -3152,13 +3151,13 @@ func _sync_projectiles() -> void:
 		var s2 := src as Node2D
 		# pozycja między krokami fizyki (projectile.gd `vis_pos`): przy obrazie szybszym niż 60 Hz pocisk nie skacze co krok
 		var at2: Vector2 = s2.call("vis_pos") if s2.has_method("vis_pos") else s2.global_position
-		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - at2.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+		var off := _shot_off(s2, pr[2], at2)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
 			var head: Vector2 = at2
 			var tail_at: Vector2 = head - (s2.get("direction") as Vector2) * float(s2.call("tracer_len_at", head))
 			var w: Vector2 = tr[2]
-			var a3 := Level3D.px_to_m(tail_at) + off + _shot_z(s2, tail_at)
+			var a3 := Level3D.px_to_m(tail_at) + _shot_off(s2, pr[2], tail_at) + _shot_z(s2, tail_at)
 			var b3 := Level3D.px_to_m(head) + off + _shot_z(s2, head)
 			_span_quad(tr[0], a3, b3, w.x)
 			_span_quad(tr[1], a3, b3, w.y)
@@ -12702,7 +12701,7 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 		_world.add_child(mi)
 		rig["contact"] = mi
 		blob = mi
-	var on_floor := p.has_method("is_on_floor") and bool(p.call("is_on_floor"))
+	var on_floor := p.has_method("_anim_grounded") and bool(p.call("_anim_grounded"))              # także u zdalnego gracza, którego ciało nie liczy `is_on_floor`
 	var k := 0.0 if _flat_aura or not on_floor or float(rig.get("wade", 0.0)) > 0.05 else 1.0
 	var bm := (blob as MeshInstance3D).material_override as ShaderMaterial
 	var cur := float(bm.get_shader_parameter("strength")) if bm.get_shader_parameter("strength") != null else 0.0

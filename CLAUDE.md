@@ -88,7 +88,8 @@ godot --headless --path prototype -s tools/test_mantle.gd  # podciąganie na pom
 godot --headless --path prototype -s tools/test_draw.gd  # zmiana broni, taśmy i kilof na plecach: dłonie i kilof bez przeskoku, strzał w podciąganiu (char3d.gd)
 godot --headless --path prototype -s tools/test_combat_motion.gd  # ruch walki: zegar akcji, bełty, kilof, stopy, dłoń i kolba przy głowie, brodzenie, części broni po odłożeniu, powrót głowy, warkocz bez drżenia (char3d.gd)
 godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezyny: dłonie na drążku rączki, pochylenie i szarpnięcie pasażera (HANDCAR_RIDE_PLAN.md E2, E4)
-godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`): schody, próg za środkiem ciała, przejścia na progu, skos 40° i tempo kroku pod górę, przeniesienie; pod kładkami (player.gd `_foot_probe`)
+godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`): schody, próg za środkiem ciała, przejścia na progu, skos 40° i tempo kroku pod górę, krótki ruch, zwrot i skok na skosie bez skoku stopy, przeniesienie; pod kładkami (player.gd `_foot_probe`)
+godot --headless --path prototype -s tools/test_shot_trace.gd  # smuga pocisku z widocznej lufy modelu na stopniu, kolega obok nic w niej nie zmienia, cień pod zdalnym graczem (view3d.gd)
 godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st […]  # film postaci 3D na schodach i zboczu (char3d.gd… — okno
 godot --headless --path prototype -s tools/test_foot_slip.gd  # poślizg stóp w pętlach kroku…
 godot --headless --path prototype -s tools/test_hit_react.gd  # reakcja postaci 3D na trafienie…

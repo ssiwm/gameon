@@ -23,7 +23,8 @@ extends SceneTree
 ##     postać stoi na prostych nogach, wypchnięcie w górę (osypisko) nie zostawia modelu w ziemi, a skok, śmierć i chwyt na stopniu nie
 ##     przestawiają całego modelu w jednej klatce; kucanie przy krawędzi (`_crouch_edge`) nie przestawia stóp w kółko;
 ## 12. pod górę skosu 40° (`_uphill`): krok w tempie faktycznego przesuwania ciała (player.gd `uphill_factor`), stopy stają na zboczu zamiast
-##     przebierać nad nim, a w marszu w kucki kolano nie wchodzi w ziemię.
+##     przebierać nad nim, w biegu przodem stopa w podporze go dotyka, a w marszu w kucki kolano nie
+##     wchodzi w ziemię.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -209,8 +210,6 @@ func _slope_pose() -> void:
 					var fb: int = _c._b[s + "Foot"]
 					var rest: Transform3D = _c._sk.get_bone_global_rest(fb)
 					var rel: Transform3D = _c._gp(fb) * rest.affine_inverse()
-					if anim == "crouch" and s == "Right":
-						continue                                             # tylna noga w kucaniu stoi na palcach
 					for d: float in [Char3D.FOOT_HEEL, Char3D.FOOT_TOE]:
 						var p: Vector3 = rel * Vector3(rest.origin.x + d, rest.origin.y - float(_c._ankle_y), rest.origin.z)
 						gap = maxf(gap, absf(p.y + float(_c.ground_m) + (_body_y - float(_ground.call(_c._to_px(p).x))) / Char3D.WP_PER_M))
@@ -328,6 +327,17 @@ func _crouch_edge() -> void:
 	check("kucanie przy krawędzi: stopa przesuwa się przez 3 s najwyżej o %.2f m (≤ 0,15; %s)" % [most, where], most <= 0.15)
 	_body_y = 0.0
 
+## Najniższy punkt obróconej podeszwy (pięta, czubek) nad gruntem pod nim (m).
+func _sole_gap(side: String) -> float:
+	var fb: int = _c._b[side + "Foot"]
+	var rest: Transform3D = _c._sk.get_bone_global_rest(fb)
+	var rel: Transform3D = _c._gp(fb) * rest.affine_inverse()
+	var low := INF
+	for d: float in [Char3D.FOOT_HEEL, Char3D.FOOT_TOE]:
+		var p: Vector3 = rel * Vector3(rest.origin.x + d, rest.origin.y - float(_c._ankle_y), rest.origin.z)
+		low = minf(low, p.y + float(_c.ground_m) + (_body_y - float(_ground.call(_c._to_px(p).x))) / Char3D.WP_PER_M)
+	return low
+
 ## Podeszwa nad gruntem, który naprawdę jest pod butem (m) — z uwzględnieniem cofnięcia modelu na półkę (`ground_x_m`).
 func _sole(side: String) -> float:
 	var p: Vector3 = _c._gp(_c._b[side + "Foot"]).origin
@@ -408,6 +418,21 @@ func _uphill() -> void:
 			if minf(_sole("Left"), _sole("Right")) > 0.05:
 				hang += 1
 		check("%s tyłem pod górę 40°: obie stopy nad ziemią przez %d%% czasu (≤ %d%%)" % [st[0], roundi(hang / 1.2), roundi(float(st[2]) * 100.0)], hang <= float(st[2]) * 120.0)
+	# przodem biegiem: stopa w podporze dotyka zbocza
+	_x = 0.0
+	_c.back_run = false
+	var high := 0.0
+	var steps := 0
+	for i in 240:
+		_x += 95.0 * k * DT
+		_body_y = 0.84 * (_x + 5.0)
+		_frame("run", 1.0, 95.0)
+		for s in ["Left", "Right"]:
+			if i >= 60 and bool((_c._ft[s] as Dictionary).get("c", false)):
+				high += _sole_gap(s)
+				steps += 1
+	high /= maxi(steps, 1)
+	check("bieg przodem pod górę 40°: stopa w podporze średnio %.3f m nad zboczem (≤ 0,02; %d klatek)" % [high, steps], steps > 20 and absf(high) <= 0.02)
 	# przodem w kucki: kolano nogi wykrocznej przechodzi nad zboczem
 	_x = 0.0
 	_c.back_run = false
@@ -424,6 +449,57 @@ func _uphill() -> void:
 	_c.uphill_k = 1.0
 	_x = 0.0
 	_body_y = 0.0
+
+## Krótki ruch, zwrot i skok na zboczu 40°: stopa względem bioder nie przeskakuje w jednej klatce ani nie wylatuje ponad biodro.
+func _quick() -> void:
+	var player: GDScript = load("res://scripts/player.gd")
+	var up: float = player.uphill_factor(95.0, Vector2(-0.84, -1.0).normalized())
+	_ground = func(dx: float) -> float: return 0.84 * (dx + _x)
+	# [opis, zwrot modelu, ruch na początku (−1 w dół, 1 w górę), klatki ruchu, co potem, dopuszczalny skok stopy (m)]
+	for q in [["puszczenie klawisza po krótkim biegu tyłem pod górę", -1.0, 1.0, [6, 12, 18, 24], "idle", 0.2],
+			["puszczenie klawisza po krótkim biegu tyłem w dół", 1.0, -1.0, [6, 12, 18, 24], "idle", 0.25],
+			["zwrot z biegu przodem w dół", -1.0, -1.0, [30], "turn", 0.45], ["zwrot z biegu tyłem w dół", 1.0, -1.0, [30], "turn", 0.45],
+			["skok z biegu pod górę", 1.0, 1.0, [30], "jump", 0.2]]:
+		var leap := 0.0
+		var above := -INF
+		for frames: int in q[3]:
+			for phase in 8:
+				_x = 0.0
+				_body_y = 0.84 * 5.0
+				_c.back_run = false
+				_c.uphill_k = 1.0
+				_c.air_vy = 0.0
+				_settle("idle", q[1])
+				_c._phase = TAU * phase / 8.0
+				var was := {}
+				for i in frames + 20:
+					var dir := float(q[2])
+					var anim := "run"
+					if i >= frames:
+						anim = String(q[4])
+						dir = -dir if anim == "turn" else (0.0 if anim == "idle" else dir)
+						anim = "run" if anim == "turn" else anim
+					var k := up if dir > 0.0 and anim == "run" else 1.0
+					_x += 95.0 * dir * k * DT
+					_body_y = 0.84 * (_x + 5.0) if anim != "jump" else _body_y + 275.0 * DT
+					_c.uphill_k = k
+					_c.air_vy = -275.0 if anim == "jump" else 0.0
+					_c.back_run = dir * float(q[1]) < 0.0 and anim == "run"
+					_frame(anim, q[1], 95.0 * absf(dir), anim != "jump")
+					for s in ["Left", "Right"]:
+						var y: float = _c._gp(_c._b[s + "Foot"]).origin.y - _c._gp(_c._b["Hips"]).origin.y
+						if was.has(s) and i >= frames:
+							leap = maxf(leap, absf(y - float(was[s])))
+							above = maxf(above, y)
+						was[s] = y
+		check("%s na skosie 40°: stopa przesuwa się względem bioder najwyżej o %.2f m na klatkę (≤ %.2f), kostka %+.2f m od bioder (≤ −0,05)" % [q[0], leap, q[5], above],
+			leap <= float(q[5]) and above <= -0.05)
+	_c.back_run = false
+	_c.uphill_k = 1.0
+	_c.air_vy = 0.0
+	_x = 0.0
+	_body_y = 0.0
+	_settle("idle", 1.0)
 
 func _process(_d: float) -> bool:
 	_c._set_on_screen(true)
@@ -558,6 +634,7 @@ func _process(_d: float) -> bool:
 	_edge_moves()
 	_crouch_edge()
 	_uphill()
+	_quick()
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)

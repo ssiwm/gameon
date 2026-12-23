@@ -442,6 +442,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_foot_terrain.gd 2>&1 | tee foot_terrain.log
           grep -a "^\[FOOT-TERRAIN\] PASS$" foot_terrain.log
+      - name: Smuga pocisku z widocznej lufy na stopniu, cień zdalnego gracza (test_shot_trace.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_shot_trace.gd 2>&1 | tee shot_trace.log
+          grep -a "^\[SHOT-TRACE\] PASS$" shot_trace.log
+          ! grep -a "SCRIPT ERROR" shot_trace.log
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log
