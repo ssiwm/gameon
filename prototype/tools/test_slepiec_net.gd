@@ -6,6 +6,7 @@ extends SceneTree
 
 const WHO := "Slepiec1"
 const TRIES := 3
+const HEAD_START := 4.0       ## s: host czeka, aż klient wczyta mapę i zobaczy Ślepca w spoczynku; inaczej test zaczynał się w środku szarży
 
 var _failed := false
 
@@ -56,6 +57,7 @@ func _host(e: Node2D) -> void:
 	var home: Vector2 = e.global_position
 	var wall := _wall(home, -1.0)
 	var crashed := false
+	await create_timer(HEAD_START).timeout
 	for i in TRIES:
 		e.global_position = home
 		e.active = true
@@ -75,12 +77,15 @@ func _client(e: Node2D) -> void:
 	var stood := 0.0          # s pozy szarży, zanim ruszył z miejsca
 	var from := NAN
 	var ran := 0
+	var rest := 0             # klatek w miejscu, zanim ruszył
 	var gap := INF
 	var end := Time.get_ticks_msec() + 25000
 	while Time.get_ticks_msec() < end:
 		await physics_frame
 		var info: Dictionary = e.view_info()
 		var x := e.global_position.x
+		if ran == 0 and absf(x - home) < 1.0:
+			rest += 1
 		if int(info["sp"]) == 4:
 			gap = x - wall - (e._def["size"] as Vector2).x * 0.5
 			break
@@ -90,6 +95,7 @@ func _client(e: Node2D) -> void:
 				from = clock.view_t()
 			if absf(x - home) < 1.0:
 				stood = clock.view_t() - from
+	_check(rest >= 10, "klient: patrzył już przed szarżą (%d klatek w miejscu)" % rest)
 	_check(ran >= 10, "klient: widzi pozę szarży (%d klatek)" % ran)
 	_check(stood <= 0.04, "klient: poza szarży razem z ruchem (w miejscu %.3f s, ≤ 0,04)" % stood)
 	_check(gap <= 5.0, "klient: ogłuszenie i pył przy ścianie (przód ciała %.1f px od niej, ≤ 5)" % gap)
