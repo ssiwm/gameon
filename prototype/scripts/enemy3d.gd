@@ -1932,17 +1932,21 @@ func _rest_blade() -> void:
 		_rest_fist = _fist_points(hand)
 	var yaw := REST_BLADE_YAW                     # przed murem ostrze skręca wzdłuż niego: tyle, żeby czubek się zmieścił
 	var room := INF
-	if over != null and weight > 0.0:
+	if over != null:
 		var span := size * _blade_len
 		over.prop(at, span + 0.1)
 		room = over.room_ahead(at, span + 0.1)
 		yaw = maxf(yaw, acos(clampf((room - 0.05) / span, 0.0, 1.0)))
+		# …ale nie dalej niż do krawędzi gruntu od strony kamery i do tylnej ściany: resztę odsuwa od muru ręka (`back`)
+		var deep := (REST_BLADE_DEPTH.y if out == signf(_face_goal) else -REST_BLADE_DEPTH.x) - 0.05 - at.z * out
+		yaw = minf(yaw, asin(clampf(deep / span, 0.0, 1.0)))
 	# płaz skręca razem z osią: bez tego przy murze (oś w głąb) normalna i oś się zrównywały i ostrze przerzucało się na drugą stronę
 	var front := Vector3(-sin(yaw) * cos(lean) * out, sin(lean) * out, cos(yaw) * cos(lean)) * facing
 	var best := Basis.IDENTITY
 	var high := minf(_rest_pitch + REST_BLADE_STEP, REST_BLADE_PITCH.x)      # w ruchu tuż nad ułożeniem z poprzedniej klatki
 	var step := -REST_BLADE_STEP
 	var placed := false
+	var lift := _rest_rise + REST_BLADE_RISE * maxf(_pose_dt, 0.0)      # nad gruntem układu dłoń unosi się stopniowo: ostrze nie opada na zapas
 	while weight > 0.0 and step < -0.003:         # w dół krokami do pierwszego pod gruntem, potem połowienie ostatniego kroku
 		var pitch := high + (step if placed else 0.0)
 		var dir := Vector3(cos(pitch) * cos(yaw), sin(pitch), cos(pitch) * sin(yaw) * out)
@@ -1951,13 +1955,15 @@ func _rest_blade() -> void:
 		var up := 0.0
 		for pt in _rest_fist:
 			var q := at + target * pt * size
-			up = maxf(up, (over.support_y(q) if over != null else 0.0) + 0.003 - q.y)
+			var prop: float = over.support_y(q) if over != null else 0.0
+			up = maxf(up, prop + 0.003 - q.y if prop <= 0.0 else maxf(0.003 - q.y, minf(prop + 0.003 - q.y, lift)))
 		var low := INF
 		for pt: Vector3 in _blade[3]:
 			var q := at + target * pt * size
-			var gap: float = q.y - (over.support_y(q) if over != null else 0.0)
+			var prop: float = over.support_y(q) if over != null else 0.0
+			var gap := q.y - prop
 			if pt.dot(axis) < BLADE_FROM:          # rękojeść z łańcuszkiem wisi pod dłonią: unosi ją jak pięść, a nie zatrzymuje ostrza w pionie
-				up = maxf(up, 0.003 - gap)
+				up = maxf(up, 0.003 - gap if prop <= 0.0 else maxf(0.003 - q.y, minf(0.003 - gap, lift)))
 			else:
 				low = minf(low, gap)
 		if low + up < 0.01 or pitch < REST_BLADE_PITCH.y:
@@ -1983,23 +1989,35 @@ func _rest_blade() -> void:
 	# (stal nie podpiera ciała, więc w locie schodziła pod niego, w ogłuszeniu o 24 cm), z murem i zwłokami pod spodem dopiero, gdy się kładzie
 	var rise := 0.0
 	var back := 0.0
+	var slip := 0.0
+	var toward := signf(_face_goal)               # znak osi z wroga w stronę kamery
 	var fit := minf(weight * 6.0, 1.0)
+	var clear := smoothstep(REST_BLADE_CLEAR.x, REST_BLADE_CLEAR.y, _dead_t / _death_dur())      # od muru ręka odsuwa się od początku upadku, płynnie
+	var held := 0.0
 	var early := minf(_dead_t / REST_BLADE_LIFT, 1.0)
 	for points in [_rest_fist, _blade[3]]:
 		for pt: Vector3 in points:
 			var q := at + lay * pt * size
 			rise = maxf(rise, ((over.ground_y(q) if over != null else 0.0) + 0.003 - q.y) * early)
 			if fit > 0.0:
-				rise = maxf(rise, ((over.support_y(q) if over != null else 0.0) + 0.003 - q.y) * fit)
-				back = maxf(back, (q.x - at.x - room) * fit)
+				held = maxf(held, ((over.support_y(q) if over != null else 0.0) + 0.003 - q.y) * fit)
+				slip = maxf(slip, (q.z * toward + 0.02 - REST_BLADE_DEPTH.y) * fit)      # pięść i ostrze nie przed krawędzią gruntu
+			if clear > 0.0:
+				back = maxf(back, (q.x - at.x - room) * clear)
+	_rest_rise = move_toward(_rest_rise, held, REST_BLADE_RISE * maxf(_pose_dt, 0.0))      # podpora pojawia się i znika całą kulą albo kaflem
+	rise = maxf(rise, _rest_rise)
 	var side := String(_spec["grip"])
-	if maxf(rise, back) > 0.001:
+	var elbow := (turn * (_gp(_b[side + "ForeArm"]).origin - _gp(_b[side + "Arm"]).origin)).normalized()
+	var pulled := maxf(rise, maxf(back, slip)) > 0.001
+	# łokieć nie przeskakuje na drugą stronę ręki, gdy dłoń przechodzi blisko barku
+	_rest_elbow = _rest_elbow.lerp(elbow, minf(1.0, REST_BLADE_ELBOW * maxf(_pose_dt, 0.0))).normalized() if pulled and _rest_elbow != Vector3.ZERO else elbow
+	if pulled:
 		var arm: int = _b[side + "Arm"]
 		var fore: int = _b[side + "ForeArm"]
 		var shoulder := _gp(arm).origin
 		_two_bone(arm, fore, hand, _arm_len[side][0], _arm_len[side][1],
-				xf.affine_inverse() * (at + Vector3(-back, rise, 0.0)), _gp(fore).origin - shoulder)
-	if weight > 0.0 or rise > 0.001:
+				xf.affine_inverse() * (at + Vector3(-back, rise, -slip * toward)), turn.inverse() * _rest_elbow * _arm_len[side][0])
+	if weight > 0.0 or pulled:
 		_set_global_basis(hand, turn.inverse() * lay)
 
 ## Pięść na rękojeści: skrajne punkty skóry dłoni i palców (bez broni) w przestrzeni kości dłoni — chwyt nie zmienia się po śmierci.
@@ -2467,10 +2485,14 @@ const DRIP_MAX := 1.3                      ## SPEC `wounds.skinned`: najdłuższ
 const CHOP_T := 0.06
 ## Broń zwłok (`_rest_blade`): część czasu upadku, w której kładzie się na gruncie, i granice pochylenia.
 const REST_BLADE := Vector2(0.45, 0.95)
+const REST_BLADE_CLEAR := Vector2(0.0, 0.25)      ## część czasu upadku, w której ręka odsuwa broń od muru
+const REST_BLADE_ELBOW := 12.0                    ## 1/s: jak szybko łokieć zwłok dochodzi do strony, w którą zgina go fizyka
 const REST_BLADE_YAW := 0.22                      ## rad: wychylenie osi od ciała
 const REST_BLADE_PITCH := Vector2(0.9, -1.3)      ## rad: od najwyższego do najniższego pochylenia osi
 const REST_BLADE_TURN := 14.0                     ## rad/s: najszybszy obrót dłoni z bronią zwłok
 const REST_BLADE_STEP := 0.18                     ## rad: krok szukania pochylenia
+const REST_BLADE_RISE := 4.0                      ## m/s: najszybsze unoszenie dłoni nad brzeg kałuży i inne zwłoki
+const REST_BLADE_DEPTH := Vector2(-2.7, 0.8)      ## m od wroga w głąb sceny (tasak i ciało szerokiego Rzeźnika): tylna ściana i krawędź gruntu (Level3D DEPTH_BACK, DEPTH_FRONT, view3d ENEMY_Z)
 const REST_BLADE_LIFT := 0.05                     ## s od śmierci, po których ręka w pełni trzyma tasak nad gruntem
 const BLADE_FROM := 0.22                    ## m modelu od kości dłoni wzdłuż broni: dalej jest już samo ostrze (skóra dłoni sięga 0,216)
 const CLEAVE_ROOM := Vector2(50.0, 58.0)
@@ -2687,6 +2709,8 @@ const REST_NONE := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
 var _rest_lay := REST_NONE                   ## ułożenie dłoni z bronią zwłok w poprzedniej klatce (układ wroga); REST_NONE — jeszcze nie
 var _rest_pitch := INF                       ## rad: pochylenie broni zwłok w poprzedniej klatce; INF — szukanie od góry
 var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (`_fist_points`)
+var _rest_rise := 0.0                        ## m: uniesienie dłoni z bronią zwłok nad podporę w poprzedniej klatce
+var _rest_elbow := Vector3.ZERO              ## kierunek bark–łokieć ręki z bronią zwłok (układ wroga), wygładzony
 var _rest_side := Vector2.ZERO               ## broń zwłok (`_rest_blade`): po której stronie ciała leży i którym płazem do kamery; zero — jeszcze nie
 var _blade_nat := Vector3.ZERO               ## ta sama szerokość, zanim `_face_blade` obróci płaz ku kamerze: dłoń na przedłużeniu przedramienia
 var _wall_w := 1.0                          ## waga `wall_dir` poza samą ścianą: 0 w klipie i w stanach z własnym kierunkiem ostrza (`_wall_step`)
@@ -4591,8 +4615,11 @@ func add_wound(at: Vector2) -> bool:
 	var best := -INF
 	var uv := Vector2(-1.0, -1.0)
 	var best_bone := -1
+	var best_v := -1                               # numer wierzchołka: UV się powtarza (rzeznik.glb: 10 próbek ma bliźniaka do 2,3 m dalej)
 	var best_at := Vector3.ZERO
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
+	var skinned: bool = cfg.get("skinned", false)
+	var picks := []                                # `skinned`: najlepsza próbka każdej kości [kość, wierzchołek]
 	for bind in data["binds"]:
 		var bi := int(bind[0])
 		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
@@ -4602,6 +4629,9 @@ func add_wound(at: Vector2) -> bool:
 			continue                                 # cała grupa próbek tej kości daleko od promienia
 		var pts: PackedVector3Array = xf * (bind[2] as PackedVector3Array)
 		var uvs: PackedVector2Array = bind[3]
+		if skinned:
+			best = -INF
+			best_v = -1
 		for j in pts.size():
 			var d := pts[j] - hit_w
 			var along := d.dot(toward)
@@ -4614,16 +4644,33 @@ func add_wound(at: Vector2) -> bool:
 				uv = uvs[j]
 				best_rest = xf * (bind[6] as Transform3D)
 				best_bone = bi
+				best_v = bind[7][j]
 				best_at = pts[j]
+		if best_v >= 0 and skinned:
+			picks.append([bi, best_v])
 	if uv.x < 0.0:
 		return false
+	if skinned:                                    # jedna kość to przybliżenie: przy barku i łokciu skóra leży do 0,5 m dalej, więc wybiera miejsce z pełnych wag
+		best = -INF
+		var poses := {}
+		for pick: Array in picks:
+			var p := to_w * _hull_point(_skin_sample(pick[1], data), poses)
+			var d := p - hit_w
+			var along := d.dot(toward)
+			var score := along - 4.0 * (d - toward * along).length()
+			if score > best:
+				best = score
+				best_bone = pick[0]
+				best_v = pick[1]
+				best_at = p
+		uv = (data["uv"] as PackedVector2Array)[best_v]
 	if _pins != null:
 		var spill: Array = cfg["drip"]
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
-		if cfg.get("skinned", false) and _pins.count() > _pin_skin.size():
-			_pin_skin.append(_skin_sample((data["uv"] as PackedVector2Array).find(uv), data))
-		if cfg.get("skinned", false):
+		if skinned and _pins.count() > _pin_skin.size():
+			_pin_skin.append(_skin_sample(best_v, data))
+		if skinned:
 			for w: Dictionary in _pins._list:      # setka kul w te same trzy rany: strużka nie dłuższa niż DRIP_MAX najdłuższej świeżej
 				w["to"] = minf(float(w["to"]), float(spill[1]) * DRIP_MAX * float(w["r0"]) / float(w["r"]))
 		wounds_added += 1
@@ -4898,7 +4945,7 @@ func _wound_data() -> Dictionary:
 		var rad := 0.0
 		for p in local:
 			rad = maxf(rad, p.distance_to(c))
-		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp])
+		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp, PackedInt32Array(groups[b])])
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 	var a3 := 0.0
 	var a2 := 0.0
@@ -4914,13 +4961,14 @@ func _wound_data() -> Dictionary:
 	var uv_m := sqrt(a2 / a3) if a3 > 0.0 else 1.0
 	var cell := 0.02 * uv_m                            # komórka siatki UV ≈ 2 cm skóry (zasięg strużki w `_drip_room`)
 	var grid := {}
-	for i in uvs.size():
+	var skinned: bool = (_spec["wounds"] as Dictionary).get("skinned", false)
+	for i in 0 if skinned else uvs.size():             # rany przypięte do skóry siatki UV nie czytają (pierwszy Rzeźnik zjawia się też w trakcie misji)
 		var key := floori(uvs[i].x / cell) * 100003 + floori(uvs[i].y / cell)
 		if not grid.has(key):
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
-	if (_spec["wounds"] as Dictionary).get("skinned", false):
+	if skinned:
 		out["bones"] = bones
 		out["weights"] = weights
 	_wound_cache[kind] = out
@@ -5015,6 +5063,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_capture_death_pose()
 	_rest_side = Vector2.ZERO
 	_rest_pitch = INF
+	_rest_rise = 0.0
+	_rest_elbow = Vector3.ZERO
 	_rest_lay = REST_NONE
 	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
@@ -5128,6 +5178,8 @@ func _start_ragdoll(kick: Vector3) -> void:
 		_ragdoll = null
 	elif not soft and is_inside_tree():
 		_fit_ragdoll()
+		if float((_spec.get("death", {}) as Dictionary).get("back", 0.0)) > 0.0:      # szeroki Rzeźnik: kamera po stronie +z, gdy patrzy w prawo
+			_ragdoll.depth = REST_BLADE_DEPTH if _face_goal > 0.0 else Vector2(-REST_BLADE_DEPTH.y, -REST_BLADE_DEPTH.x)
 
 ## Pełny ragdoll na pozie upadku (enemy_ragdoll.gd): korekta tułowia na `_tilt`, kości łańcuchów, na końcu otoczka skóry na gruncie
 ## układu — na innych zwłokach albo pomoście tylko w górę. Napęd tułowia słabnie po kontakcie z gruntem (RAG_TORSO_K); Łupacz

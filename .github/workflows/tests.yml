@@ -389,6 +389,11 @@ jobs:
           godot --headless --path prototype -s tools/test_trzosek_skin.gd 2>&1 | tee trzosek_skin.log
           grep -a "\[TRZOSEK-SKIN\] PASS$" trzosek_skin.log
           ! grep -a "SCRIPT ERROR" trzosek_skin.log
+      - name: Skóra Rzeźnika — oczy bez mgły, rany na ciele i zwłokach, para, tasak przy zwłokach (test_rzeznik_skin.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_rzeznik_skin.gd 2>&1 | tee rzeznik_skin.log
+          grep -a "\[RZEZNIK-SKIN\] PASS$" rzeznik_skin.log
+          ! grep -a "SCRIPT ERROR" rzeznik_skin.log
       - name: Skoczek pod stropem — łapy, krople, poruszenie, puszczenie, połysk oczu (test_skoczek_hang.gd)
         run: |
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log

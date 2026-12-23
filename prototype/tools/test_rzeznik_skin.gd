@@ -18,11 +18,14 @@ const DT := 1.0 / 60.0
 const EDGE := 13.0                          ## px: brzeg hitboxa — tam widok podaje punkt trafienia
 const BLADE_UP := 0.04                      ## m: najwyżej tyle tasak zwłok nad gruntem
 const TRUNK_UP := 0.25                      ## m: najwyżej tyle nad gruntem najniższy punkt klatki i każdego barku (ręka pod ciałem unosiła je wyżej)…
+const LOW := 0.6                            ## m nad gruntem: niżej ciało leży, nie stoi oparte (`_deep`)
 const HIPS_UP := 0.45                       ## …i bioder: po śmierci w szarży nogi zostają podkurczone i biodra leżą wyżej (0,39; w etapie 3 0,41)
 const FLAT := 0.7                           ## najmniejsza składowa z normalnej płazu tasaka
 const ENEMY_Z := 0.3                        ## m: modele wrogów przed płaszczyzną gry (view3d.gd ENEMY_Z)
 const WADE := 0.38                          ## m: brodzenie w oleju (Level3D WADE)
 const TURN_MAX := 14.5                      ## rad/s: najszybszy obrót dłoni z tasakiem na zwłokach (bez ograniczenia przy murze do 113)
+const LEAP_MAX := 14.0                      ## m/s: najszybszy ruch dłoni z tasakiem względem barku na innych zwłokach (bez granicy unoszenia do 17,6)…
+const WALL_LEAP := 21.0                     ## …a przy murze dłoni i łokcia (bez granicy wypchnięcia z muru do 31)
 const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
 const BLEED := "pin_at"                     ## uniform shadera z ranami (body_wounds.gd `FN`)
 ## Błąd skryptu przerywa część testu bez FAIL — liczony osobno.
@@ -43,10 +46,10 @@ func _ok(cond: bool, msg: String) -> void:
 	if not cond:
 		_fails += 1
 
-func _make(kind := "rzeznik") -> Node3D:
+func _make(kind := "rzeznik", life := 11) -> Node3D:
 	var e: Node3D = Enemy3D.new()
 	root.add_child(e)
-	e.set("life_seed", 11)
+	e.set("life_seed", life)
 	if not e.setup(kind):
 		_ok(false, "setup " + kind)
 	_seq = 0
@@ -241,8 +244,9 @@ func _wounds() -> void:
 			_windup(e, 0.8 - f * DT, flip)
 			worst = maxf(worst, _off_skin(e, own))
 		e.trigger("attack", "cleave")
-		_go(e, "idle", 0.1, flip, 0.0, {"hp_frac": 0.1})
-		worst = maxf(worst, _off_skin(e, own))
+		for f in 60:
+			_step(e, "idle", flip, 0.0, {"hp_frac": 0.1})
+			worst = maxf(worst, _off_skin(e, own))
 		var r1 := (_mat(e, 0).get_shader_parameter(BLEED) as PackedVector4Array)[0].w
 		var run := (_mat(e, 0).get_shader_parameter("pin_down") as PackedVector4Array)[0].w
 		_ok(worst < 0.01, "%s: w chodzie, zapowiedzi i ciosie rany na skórze (najwyżej %.3f m)" % [tag, worst])
@@ -268,16 +272,57 @@ func _wounds() -> void:
 	var c := _make()
 	_ok((c.call("_wound_data") as Dictionary).has("weights"), "wagi skóry zapamiętane przy budowie modelu (bez odczytu siatki z karty graficznej przy trafieniu)")
 	_go(c, "idle", 0.5)
-	_seq += 1
-	var t := Time.get_ticks_usec()
-	c.add_wound(Vector2(EDGE, -24.0))
-	var hit := (Time.get_ticks_usec() - t) / 1000.0
+	var hit := INF
+	var t := 0
+	for h in [36.0, 24.0, 12.0]:                 # najszybsze z trzech: zajęty komputer nie wywraca testu, a odczyt siatki spowolniłby każde
+		t = Time.get_ticks_usec()
+		c.add_wound(Vector2(EDGE, -h))
+		hit = minf(hit, (Time.get_ticks_usec() - t) / 1000.0)
 	t = Time.get_ticks_usec()
 	for i in 200:
 		c.call("_pins_update", 0.0)
 	var each := (Time.get_ticks_usec() - t) / 200000.0
-	_ok(hit < 8.0 and each < 0.2, "koszt: trafienie %.2f ms, rany w klatce %.3f ms" % [hit, each])
+	_ok(_pin_n(c) == BodyWounds.MAX and hit < 8.0 and each < 0.4, "koszt: trafienie %.2f ms, trzy rany w klatce %.3f ms" % [hit, each])
 	c.free()
+	_twins()
+
+## Wierzchołki o wspólnym UV (szew, lustrzane wyspy) leżą nieraz na innych częściach ciała: rana idzie za trafionym, nie za pierwszym z tym UV.
+func _twins() -> void:
+	var e := _make()
+	_go(e, "idle", 0.2)
+	var data: Dictionary = e.call("_wound_data")
+	var rest: PackedVector3Array = data["rest"]
+	var uvs: PackedVector2Array = data["uv"]
+	var first := {}
+	for i in uvs.size():
+		if not first.has(uvs[i]):
+			first[uvs[i]] = i
+	var bad := []
+	var far := 0
+	for b: Array in data["binds"]:
+		var numbers: PackedInt32Array = b[7]
+		for j in numbers.size():
+			if ((b[6] as Transform3D) * rest[numbers[j]]).distance_to((b[2] as PackedVector3Array)[j]) > 0.0001:
+				bad.append(numbers[j])
+			far += int(rest[numbers[j]].distance_to(rest[first[(b[3] as PackedVector2Array)[j]]]) > 0.05)
+	_ok(bad.is_empty() and far > 0, "próbki ran znają numer swojego wierzchołka (%d ma bliźniaka UV ponad 5 cm dalej)" % far)
+	# każda kula z gęstej siatki: rana po klatce tam, gdzie trafiła (bliźniak przenosił ją o 0,1–2,3 m)
+	var worst := 0.0
+	var aside := 0.0
+	for x in range(-10, 11, 2):
+		for y in range(2, 44, 1):
+			e.call("_clear_pins")
+			if e.add_wound(Vector2(x, -y)):
+				var at: Vector3 = ((e.get("_pins") as BodyWounds)._list[0] as Dictionary)["at"]
+				var bone := int(((e.get("_pins") as BodyWounds)._list[0] as Dictionary)["bone"])
+				var sk: Skeleton3D = e.get("_sk")
+				var p0 := sk.global_transform * sk.get_bone_global_pose(bone) * at
+				e.call("_pins_place")
+				worst = maxf(worst, p0.distance_to(_pin(e, 0)))
+				var off := _pin(e, 0) - e.global_position - Vector3(x * Enemy3D.WOUND_IN, y, 0.0) * PX
+				aside = maxf(aside, Vector2(off.x, off.y).length())
+	_ok(worst < 0.01 and aside < 0.42, "462 trafienia: rana na wybranej skórze (%.3f m), najdalej %.2f m od toru kuli" % [worst, aside])      # z samej głównej kości 0,47 i 0,54
+	e.free()
 
 ## Setka kul: strużki nie rosną bez końca. Restart misji (żywy, znów pełne zdrowie) czyści rany, a następna kula robi nową. Kule w plecy.
 func _barrage(flip: bool) -> void:
@@ -413,6 +458,10 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 	var steel: PackedByteArray = e.get("_weapon_skin")
 	var last := _hand(e).basis.orthonormalized()
 	var spin := 0.0
+	var leap := 0.0
+	var jerk := 0.0
+	var palm := _hand(e).origin - _bone(e, "RightArm").origin
+	var elbow := _bone(e, "RightForeArm").origin - _bone(e, "RightArm").origin
 	var reach := -INF
 	var dive := INF
 	var sk: Skeleton3D = e.get("_sk")
@@ -422,13 +471,17 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 		var b := _hand(e).basis.orthonormalized()
 		if float(e.get("_dead_t")) > from + 0.05:
 			spin = maxf(spin, (last.inverse() * b).get_rotation_quaternion().get_angle() * rate)
+			leap = maxf(leap, palm.distance_to(_hand(e).origin - _bone(e, "RightArm").origin) * rate)
+			jerk = maxf(jerk, elbow.distance_to(_bone(e, "RightForeArm").origin - _bone(e, "RightArm").origin) * rate)
 		last = b
+		palm = _hand(e).origin - _bone(e, "RightArm").origin
+		elbow = _bone(e, "RightForeArm").origin - _bone(e, "RightArm").origin
 		for pt: Vector3 in bl[3]:
 			var q := _hand(e) * pt
 			reach = maxf(reach, q.x * (-1.0 if flip else 1.0))
 			dive = minf(dive, q.y)
 	var hand := _hand(e)
-	var out := {"spin": spin, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "far": INF}
+	var out := {"spin": spin, "leap": leap, "jerk": jerk, "dive": dive, "low": INF, "grip": INF, "skin": INF, "reach": reach, "near": -INF, "far": INF}
 	var mains: PackedInt32Array = e.call("_hull_mains")
 	var bones: Dictionary = e.get("_b")
 	var hips := INF
@@ -444,7 +497,8 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 		if steel[i] == 0:
 			var q := sk.global_transform * (e.call("_hull_point", hull[i], poses) as Vector3)
 			out["skin"] = minf(float(out["skin"]), q.y)
-			out["near"] = maxf(float(out["near"]), q.z)
+			if q.y < LOW:
+				out["near"] = maxf(float(out["near"]), q.z)
 			out["far"] = minf(float(out["far"]), q.z)
 			if mains[i] == int(bones["Hips"]):
 				hips = minf(hips, q.y)
@@ -457,14 +511,19 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable())
 	out["flat"] = absf((turn * (bl[1] as Vector3).cross(bl[2])).z)
 	return out
 
+## Ciało i tasak między tylną ścianą a krawędzią przekroju gruntu. Przed krawędzią liczy się to, co leży (niżej niż LOW): bark ciała siedzącego
+## pod murem wystaje tam na wysokości 1–2 m, jak u żywego.
+func _deep(tag: String, m: Dictionary) -> void:
+	_ok(float(m["near"]) < Level3D.DEPTH_FRONT - ENEMY_Z and float(m["far"]) > -Level3D.DEPTH_BACK - ENEMY_Z,
+			"%s: w głąb sceny od %.2f do %.2f m (grunt %.1f…%.1f)" % [tag, m["far"], m["near"], -Level3D.DEPTH_BACK - ENEMY_Z, Level3D.DEPTH_FRONT - ENEMY_Z])
+
 ## Zwłoki na równym gruncie: tasak płasko na ziemi, ciało na ziemi, całość przed tylną ścianą i za krawędzią przekroju (Level3D).
 func _lies(tag: String, m: Dictionary, flat := FLAT) -> void:
 	_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 35.0 and float(m["flat"]) > flat,
 			"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
 	_ok(float(m["skin"]) > -0.01 and float(m["trunk"]) < TRUNK_UP and float(m["hips"]) < HIPS_UP,
 			"%s: ciało leży, dłoń go nie podpiera (skóra %.3f m, klatka i barki do %.2f m, biodra %.2f m)" % [tag, m["skin"], m["trunk"], m["hips"]])
-	_ok(float(m["near"]) < Level3D.DEPTH_FRONT - ENEMY_Z and float(m["far"]) > -Level3D.DEPTH_BACK - ENEMY_Z,
-			"%s: w głąb sceny od %.2f do %.2f m (grunt %.1f…%.1f)" % [tag, m["far"], m["near"], -Level3D.DEPTH_BACK - ENEMY_Z, Level3D.DEPTH_FRONT - ENEMY_Z])
+	_deep(tag, m)
 	_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > DIVE, "%s: w upadku dłoń bez skoków od chwili układania tasaka (%.1f rad/s), a tasak nad gruntem (%.3f m)" % [tag, m["spin"], m["dive"]])
 
 ## Zajmuje jedyny start ragdolla w klatce (Space.max_starts).
@@ -488,11 +547,14 @@ func _corpse() -> void:
 	var marks: PackedByteArray = e0.get("_weapon_skin")
 	_ok(marks.size() == (e0.get("_hull") as Array).size() and marks.count(1) > 10 and marks.count(1) < 80, "broń odróżniona od skóry dłoni (%d z %d próbek)" % [marks.count(1), marks.size()])
 	e0.free()
-	# [w lewo, strona strzału w świecie, kl./s, co robił]
-	for c in [[false, 1.0, 60.0, "stał"], [true, 1.0, 60.0, "stał"], [false, -1.0, 30.0, "stał"], [true, -1.0, 144.0, "stał"], [false, 1.0, 240.0, "stał"],
-			[false, 1.0, 60.0, "zamach"], [true, -1.0, 60.0, "szarża"], [false, 1.0, 60.0, "ogłuszony"], [true, -1.0, 60.0, "tłum"]]:
+	_ok(Enemy3D.REST_BLADE_DEPTH.is_equal_approx(Vector2(-Level3D.DEPTH_BACK - ENEMY_Z, Level3D.DEPTH_FRONT - ENEMY_Z)), "granice głębokości tasaka jak w Level3D")
+	var sides := {}
+	# [w lewo, strona strzału w świecie, kl./s, co robił, ziarno osobnika (12 i 13 przechylają się na drugą stronę niż 11)]
+	for c in [[false, 1.0, 60.0, "stał", 11], [true, 1.0, 60.0, "stał", 11], [false, -1.0, 30.0, "stał", 11], [true, -1.0, 144.0, "stał", 11], [false, 1.0, 240.0, "stał", 11],
+			[false, 1.0, 60.0, "zamach", 11], [true, -1.0, 60.0, "szarża", 11], [false, 1.0, 60.0, "ogłuszony", 11], [true, -1.0, 60.0, "tłum", 11],
+			[false, 1.0, 60.0, "stał", 12], [true, -1.0, 60.0, "stał", 12], [false, -1.0, 60.0, "stał", 13], [true, 1.0, 60.0, "zamach", 13]]:
 		var flip: bool = c[0]
-		var e := _make()
+		var e := _make("rzeznik", c[4])
 		_busy(e, c[3], flip)
 		var space := Ragdoll.Space.new()
 		var body := Body.new()
@@ -501,6 +563,7 @@ func _corpse() -> void:
 			space.max_starts = 1
 			space.join(body)
 		e.die(c[1])
+		sides[float(e.get("_death_side"))] = true
 		e.corpse_hold = 60.0
 		var first := {"spin": 0.0, "dive": INF}
 		if c[3] == "tłum":
@@ -510,8 +573,9 @@ func _corpse() -> void:
 		var m := _lay(e, flip, 3.0, c[2])
 		m["spin"] = maxf(float(m["spin"]), float(first["spin"]))
 		m["dive"] = minf(float(m["dive"]), float(first["dive"]))
-		_lies("zwłoki %s (%s), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m)
+		_lies("zwłoki %s (%s, osobnik %d), strzał z %s, %.0f kl./s" % ["w lewo" if flip else "w prawo", c[3], c[4], "przodu" if float(c[1]) * (-1.0 if flip else 1.0) > 0.0 else "tyłu", c[2]], m)
 		e.free()
+	_ok(sides.size() == 2, "zwłoki przechylone na obie strony %s" % [sides.keys()])
 
 class Wall:
 	func shape(c: int, r: int) -> float:
@@ -521,7 +585,8 @@ func _corpse_wall() -> void:
 	var wall := Wall.new()
 	# [w lewo, px do muru, strona strzału w świecie, co robił]
 	for c in [[false, 4.0, -1.0, "stał"], [false, 8.0, 1.0, "stał"], [true, 7.0, -1.0, "stał"], [true, 8.0, -1.0, "stał"], [true, 20.0, -1.0, "stał"],
-			[false, 4.0, 1.0, "szarża"], [true, 10.0, -1.0, "szarża"], [true, 4.0, 1.0, "zamach"]]:
+			[false, 4.0, 1.0, "szarża"], [true, 10.0, -1.0, "szarża"], [true, 4.0, 1.0, "zamach"], [true, 8.0, -1.0, "tłum"], [false, 8.0, 1.0, "tłum"],
+			[false, 1.0, 1.0, "szarża"], [false, 1.0, 1.0, "zamach"]]:
 		var flip: bool = c[0]
 		var e := _make()
 		_busy(e, c[3], flip)
@@ -529,8 +594,15 @@ func _corpse_wall() -> void:
 		space.cells = Callable(wall, "shape")
 		e.position.x = (32.0 - float(c[1]) - EDGE) * PX * (-1.0 if flip else 1.0)
 		e.set("rag_space", space)
+		var body := Body.new()
+		if c[3] == "tłum":                       # fizyka, a z nią mur, dołącza po 0,8 s upadku
+			space.max_starts = 1
+			space.join(body)
 		e.die(c[2])
 		e.corpse_hold = 60.0
+		if c[3] == "tłum":
+			_lay(e, flip, 0.8, 60.0)
+			space.max_starts = 0
 		var before := 0.0
 		for pt: Vector3 in (e.get("_blade") as Array)[3]:
 			before = maxf(before, (_hand(e) * pt).x * (-1.0 if flip else 1.0) - 32.0 * PX)
@@ -540,6 +612,8 @@ func _corpse_wall() -> void:
 				"%s: ostrze %.2f m za licem, w upadku %.3f m nad gruntem, dłoń %.1f rad/s" % [tag, float(m["reach"]) - 32.0 * PX, m["dive"], m["spin"]])
 		_ok(float(m["low"]) > -0.01 and float(m["low"]) < BLADE_UP and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 75.0 and float(m["flat"]) > FLAT and float(m["skin"]) > -0.01,
 				"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
+		_ok(float(m["leap"]) < WALL_LEAP and float(m["jerk"]) < WALL_LEAP, "%s: ręka odsuwa się płynnie (względem barku dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
+		_deep(tag, m)
 		e.free()
 
 class Flat:
@@ -564,32 +638,50 @@ func _corpse_prop() -> void:
 		var bank := func(q: Vector3) -> float:
 			return -WADE if (rag.get("_ignore") as Dictionary).has(Vector2i(floori(q.x / PX / Ragdoll.TILE), 0)) else 0.0
 		var m := _lay(e, flip, 3.0, 60.0, bank)
-		_ok(minf(m["low"], m["grip"]) > -0.02 and float(m["low"]) < 0.25, "zwłoki na brzegu kałuży %s: tasak nad posadzką (ostrze %.3f m, rękojeść %.3f m)" % [tag, m["low"], m["grip"]])
+		_ok(minf(m["low"], m["grip"]) > -0.02 and float(m["low"]) < BLADE_UP, "zwłoki na brzegu kałuży %s: tasak nad posadzką (ostrze %.3f m, rękojeść %.3f m)" % [tag, m["low"], m["grip"]])
 		e.free()
-		# na wcześniejszych zwłokach Wołka
+	# na wcześniejszych, zastygłych zwłokach Wołka i obok nich: [w lewo, przesunięcie Wołka w przód (m), ragdoll dołącza po (s) — tłum]
+	var on := 0
+	for c in [[false, 0.0, 0.0], [false, 1.0, 0.0], [false, 2.0, 0.0], [true, 0.0, 0.0], [true, 1.0, 0.0], [false, 0.0, 0.9], [false, 2.0, 0.9], [true, 0.0, 0.9]]:
+		var flip: bool = c[0]
+		var sgn := -1.0 if flip else 1.0
+		var tag := "%s (Wołek %.0f m w przód%s)" % ["w lewo" if flip else "w prawo", c[1], ", ragdoll po %.1f s" % c[2] if c[2] > 0.0 else ""]
 		var heap := Ragdoll.Space.new()
 		var w := _make("wolek")
 		w.set("rag_space", heap)
+		w.position.x = float(c[1]) * sgn
 		_go(w, "idle", 0.2, flip)
 		w.die(sgn)
 		w.corpse_hold = 60.0
-		for f in 200:
+		for f in 300:
 			_step(w, "death", flip, 0.0, {"alive": false})
 		var r := _make()
 		r.set("rag_space", heap)
 		_go(r, "idle", 0.2, flip)
+		var body := Body.new()
+		if c[2] > 0.0:
+			heap.max_starts = 1
+			heap.join(body)
 		r.die(sgn)
 		r.corpse_hold = 60.0
-		m = _lay(r, flip, 4.0, 60.0)
+		var leap := 0.0
+		if c[2] > 0.0:
+			leap = float(_lay(r, flip, c[2], 60.0)["leap"])
+			heap.max_starts = 0
+		var m := _lay(r, flip, 4.0, 60.0)
+		leap = maxf(leap, m["leap"])
 		var deep := -INF
 		var other: RefCounted = w.get("_ragdoll")
 		for pt: Vector3 in (r.get("_blade") as Array)[3]:
 			var q := _hand(r) * pt
 			for j in other.world_pos.size():
 				deep = maxf(deep, other.world_r[j] - q.distance_to(other.world_pos[j]))
-		_ok(deep < 0.06 and minf(m["low"], m["grip"]) > -0.01, "zwłoki na zwłokach %s: tasak %.2f m w ciele pod spodem (nad gruntem %.2f m)" % [tag, deep, m["low"]])
+		on += int(deep > -0.05 and float(m["low"]) > 0.1)
+		_ok(deep < 0.06 and (deep > -0.05 or float(m["low"]) < BLADE_UP) and minf(m["low"], m["grip"]) > -0.01 and leap < LEAP_MAX,
+				"zwłoki na zwłokach %s: tasak %.2f m w ciele pod spodem (nad gruntem %.2f m), dłoń względem barku do %.1f m/s" % [tag, deep, m["low"], leap])
 		r.free()
 		w.free()
+	_ok(on >= 2, "tasak oparty na zwłokach pod spodem w %d ustawieniach" % on)
 
 ## Ranny oddycha głębiej (`wounds.breath`): tasak w zwisie dalej nie szoruje po gruncie.
 func _tired() -> void:
