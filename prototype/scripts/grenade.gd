@@ -66,7 +66,7 @@ func _ready() -> void:
 	_apply_pivot()
 
 func _process(_delta: float) -> void:
-	if _who != null and _pivot != null:
+	if _pivot != null and (_who != null or not _pivot.visible):       # `_who` jest puste także po wyjściu rzucającego z gry
 		_pivot.visible = not HandRelease.held(_who)
 		if _pivot.visible:
 			_who = null

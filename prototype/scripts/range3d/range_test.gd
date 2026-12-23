@@ -29,6 +29,9 @@ const Char3D := preload("res://scripts/char3d.gd")
 const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
+const RangeFx := preload("res://scripts/range3d/range_fx.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -62,6 +65,7 @@ func run(m: Node2D) -> void:
 	door.board = []                                              # tablica z ustawień gracza (Settings.range_board) nie miesza się do testu
 	await _t_static()
 	_t_view_static()
+	_t_drops()
 	_t_kit()
 	_t_sights()
 	_t_records()
@@ -112,6 +116,55 @@ func _t_static() -> void:
 	for v in dirs:
 		wide = maxf(wide, rad_to_deg((v as Vector3).angle_to(Vector3.FORWARD)))
 	check("SPREAD-12: %d śrucin, najdalsza %.1f° ≤ %.1f°" % [dirs.size(), wide, sg.cone_half_deg(0.0)], dirs.size() == sg.pellets and wide <= sg.cone_half_deg(0.0) + 0.01)
+
+## Magazynki upuszczane w jedno miejsce kładą się na ławie, na podłodze albo na sobie, także gdy najstarszy zniknie spod innych. Łuski mają
+## osobny limit i ich nie zabierają.
+func _t_drops() -> void:
+	var gun := GunModel.build("m83", [], Vector3.ZERO)
+	var parts := PartsPose.new()
+	parts.bind(gun, "m83")
+	var hang := 0
+	var awake := 0
+	var mags := 0
+	var cases := 0
+	for s in 12:
+		seed(100 + s)
+		var fx := RangeFx.new()
+		main.add_child(fx)
+		fx.set_physics_process(false)
+		for i in 14:
+			fx.drop_mag(parts.loose_mag(), Vector3(randf_range(-0.03, 0.03), 1.1, randf_range(-0.24, -0.06)), Basis(Vector3.UP, PI * 0.5), Vector3(0.0, -0.6, 0.0))
+			for k in 6:
+				fx.eject(Vector3(1.0, 1.3, -0.3), Vector3(1.0, 1.0, 0.0), RangeFx.Case.RIFLE)
+			for k in 150:
+				fx._physics_process(1.0 / 60.0)
+			hang += _hanging(fx)
+		var lying: Array = fx._casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false))
+		awake += lying.filter(func(c: Dictionary) -> bool: return not c["rest"]).size()
+		mags += lying.size()
+		cases += fx._casings.size() - lying.size()
+		fx.free()
+	gun.free()
+	randomize()
+	check("upuszczone magazynki: żaden nie wisi (%d), wszystkie leżą (ruchomych %d), limity osobno: %d magazynków, %d łusek na 12 prób" % [hang, awake, mags, cases],
+		hang == 0 and awake == 0 and mags == 12 * RangeFx.MAGS_MAX and cases == 12 * RangeFx.CASINGS_MAX)
+
+## Ile leżących magazynków nie ma pod sobą ławy, podłogi ani innego magazynka.
+func _hanging(fx: RangeFx) -> int:
+	var lying: Array = fx._casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false) and c["rest"])
+	var out := 0
+	for c in lying:
+		var n := c["node"] as Node3D
+		var p := n.position
+		var r := RangeFx._reach(n.basis, c["ext"])
+		var under := RangeSim.BENCH_H if p.y >= RangeSim.BENCH_H and p.z - r.z <= 0.0 and p.z + r.z >= RangeSim.BENCH_Z else 0.0
+		for o in lying:
+			var q := (o["node"] as Node3D).position
+			var sum := r + RangeFx._reach((o["node"] as Node3D).basis, o["ext"])
+			if o != c and q.y < p.y and absf(p.x - q.x) < sum.x and absf(p.z - q.z) < sum.z:
+				under = maxf(under, q.y + GunModel.rest_height(o["node"]))
+		out += int(p.y - GunModel.rest_height(n) - under > 0.01)
+	return out
 
 ## Obraz bez okna: kulochwyt, sprężyna odrzutu i mieszanie obrazu rąk (audyt 2026-12-22).
 func _t_view_static() -> void:
@@ -219,6 +272,27 @@ func _t_scene(fp: Node) -> void:
 			wrong += 1
 	var most := RangeDress.MARKS_OLD + RangeView.HOLES_MAX + RangeView.PLATE_MARKS + RangeView.PLATE_OLD * 4
 	check("ślady trafień: %d dekali z teksturami, poza warstwą broni (złych %d, najwyżej %d)" % [marks.size(), wrong, most], marks.size() >= RangeDress.MARKS_OLD and marks.size() <= most and wrong == 0)
+	var was: Array = [fp.locker_w, fp.locker_choice]
+	var lk: RangeLocker = view._locker
+	fp.locker_w = Weapons.HKM9
+	fp.locker_choice = {"muzzle": "hkm_nozzle"}
+	lk._tray_t = 1.0
+	for i in 600:
+		lk._tick_tray()
+		if lk._tray_gun != null:
+			break
+		await get_tree().process_frame
+	var rack := (lk._guns[Weapons.HKM9] as Node3D).find_children("*", "MeshInstance3D", true, false).size()
+	var bad := -1
+	for n in lk._tray_gun.get_children() if lk._tray_gun != null else []:
+		if String(n.get_meta("part", "")) == "hkm_nozzle":
+			bad = 0
+			var f: PackedVector3Array = (n.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_faces()     # pierwsza: siatka części, dalej dobudowana szyjka
+			for i in range(0, f.size(), 3):
+				bad += int(PartsPose.front_cut((f[i] + f[i + 1] + f[i + 2]) / 3.0, "hkm_nozzle") < 0)
+	check("szafa: HKM-9 na stojaku i na półce taki jak w dłoniach (%d siatek, obcej komory na długiej dyszy %d trójkątów)" % [rack, bad], rack > 10 and bad == 0)
+	fp.locker_w = was[0]
+	fp.locker_choice = was[1]
 	view.fp = null
 	view.queue_free()
 	await get_tree().process_frame

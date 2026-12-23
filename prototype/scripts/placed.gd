@@ -45,7 +45,7 @@ func _ready() -> void:
 		_sync_held()
 
 func _process(_delta: float) -> void:
-	if _who != null:
+	if held:                                                   # także gdy stawiający wyszedł z gry: `_who` jest wtedy puste
 		_sync_held()
 
 func _sync_held() -> void:

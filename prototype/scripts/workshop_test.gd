@@ -14,6 +14,7 @@ const CleanTable := preload("res://scripts/clean_table.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
+const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
@@ -99,6 +100,7 @@ func run(m: Node) -> void:
 	await _progression()
 	_clean_table()
 	_whole_parts()
+	await _part_copies()
 	await _work_mode()
 	await _mount_styles()
 	await _hub_log()
@@ -3180,6 +3182,56 @@ func _whole_parts() -> void:
 	holder.queue_free()
 	check("podzespoły broni na stole i ławie w całości: %d broni i części%s" % [runs, "" if fails.is_empty() else " — %d: " % fails.size() + "; ".join(fails.slice(0, 12))],
 		runs >= 40 and fails.is_empty())
+
+## Kopie części poza bronią: na filcu ławy bez obcej komory, luźny magazynek bez kopii cieni, a części pocięte w tle mają poziomy LOD.
+func _part_copies() -> void:
+	var SS := preload("res://scripts/station_state3d.gd")
+	var foreign: Array[String] = []
+	for id in ["hkm_nozzle", "hkm_gel"]:
+		var n := SS.part_model(id)
+		var f: PackedVector3Array = (n.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_faces()         # pierwsza: siatka części, dalej dobudowana szyjka
+		var left := 0
+		for i in range(0, f.size(), 3):
+			left += int(PartsPose.front_cut((f[i] + f[i + 1] + f[i + 2]) / 3.0, id) < 0)
+		if left > 20:                                              # kilka trójkątów leży na samej granicy cięcia
+			foreign.append("%s %d" % [id, left])
+		n.free()
+	var empty: Array[String] = []
+	for key in Parts.PARTS:
+		for p in Parts.of(key):
+			if GunModel.has_model(String(p["id"])):
+				var n := SS.part_model(String(p["id"]))
+				if n.transform != Transform3D.IDENTITY or not GunModel.bounds(n).has_volume():
+					empty.append(String(p["id"]))
+				n.free()
+	check("część na filcu taka jak w broni (z obcą komorą: %s, bez bryły: %s)" % [foreign, empty], foreign.is_empty() and empty.is_empty())
+	var twice: Array[String] = []
+	for spec in [["hkm9", []], ["hkm9", ["hkm_tank"]], ["m83", ["m83_drum75"]]]:
+		var gun := GunModel.build(spec[0], spec[1], Vector3.ZERO)
+		main.add_child(gun)
+		var pp := PartsPose.new()
+		pp.bind(gun, spec[0])
+		var before: Node3D = pp.loose_mag()
+		ShadowCasts.add(gun, 1, 2)
+		var after: Node3D = pp.loose_mag()
+		if before.get_child_count() != after.get_child_count():
+			twice.append("%s %d → %d" % [spec[0], before.get_child_count(), after.get_child_count()])
+		before.free()
+		after.free()
+		gun.free()
+	check("luźny magazynek bez kopii cieni%s" % ("" if twice.is_empty() else ": " + ", ".join(twice)), twice.is_empty())
+	var src := (GunModel.build("ciegno6", [], Vector3.ZERO).find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.duplicate() as Mesh
+	GunModel._ahead = true
+	var out := GunModel.cut(src, 2, func(c: Vector3) -> int: return int(c.x > 0.0))
+	GunModel._ahead = false
+	for i in 900:
+		if not GunModel.pending():
+			break
+		GunModel.poll()
+		await get_tree().process_frame
+	var levels: Array = out.map(func(m: Mesh) -> int: return RenderingServer.mesh_get_surface(m.get_rid(), 0).get("lods", []).size() if m.get_surface_count() > 0 else 0)
+	var tris: Array = out.map(func(m: Mesh) -> int: return m.get_faces().size() / 3)
+	check("siatki pocięte w tle mają poziomy LOD (%s dla %s trójkątów)" % [levels, tris], levels.max() > 0 and tris[0] + tris[1] == src.get_faces().size() / 3)
 
 ## Broń złożona: wszystko poza magazynkiem w broni (magazynek leży na płótnie — broń na stole jest rozładowana).
 func _assembled(table: CleanTable) -> bool:

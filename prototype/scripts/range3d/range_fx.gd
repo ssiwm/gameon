@@ -272,9 +272,10 @@ func eject(pos: Vector3, vel: Vector3, kind := Case.RIFLE) -> void:
 	var r := R_SHELL if big else (R_PISTOL if kind == Case.PISTOL else R_RIFLE)
 	var half := (L_SHELL if big else (L_PISTOL if kind == Case.PISTOL else L_RIFLE)) * 0.5
 	_casings.append({"node": mi, "v": vel, "w": w, "r": r, "ext": Vector3(r, half, r), "bounces": 0, "rest": false, "big": big})
-	while _casings.size() > CASINGS_MAX:
-		var old: Dictionary = _casings.pop_front()
-		(old["node"] as Node).queue_free()
+	var cases := _casings.filter(func(c: Dictionary) -> bool: return not c.get("is_mag", false))    # magazynki mają własny limit (`drop_mag`)
+	if cases.size() > CASINGS_MAX:
+		(cases[0]["node"] as Node).queue_free()
+		_casings.erase(cases[0])
 
 ## Pusty magazynek / zbiornik (`mag` z GunModel.loose_mag) wypadający z gniazda przy przeładowaniu z pustego: spada na ławę lub podłogę
 ## z obrotem i stukiem, odbija się i kładzie na boku.
@@ -291,11 +292,7 @@ func drop_mag(mag: Node3D, pos: Vector3, basis: Basis, vel: Vector3, keep := MAG
 	if mags.size() > keep:
 		(mags[0]["node"] as Node).queue_free()
 		_casings.erase(mags[0])
-		for c in _casings:                                       # leżące na zabranym opadają
-			if c["rest"] and c.get("is_mag", false):
-				c["rest"] = false
-				c["v"] = Vector3.ZERO
-				c["w"] = Vector3.ZERO
+		_drop_unheld()
 
 ## Obłok dymu z wylotu: `dir` — kierunek lufy w świecie, `strength` — ile dymu (0..1,5). Wylatuje do przodu, hamuje, rośnie i rozwiewa się.
 func puff(pos: Vector3, dir: Vector3, strength := 1.0) -> void:
@@ -504,19 +501,21 @@ func _pile(n: Node3D, p: Vector3, ext: Vector3) -> Vector3:
 	var out := Vector3(p.x, 0.0, p.z)
 	var mine := _reach(n.basis, ext)
 	var lying := _casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false) and int(c["bounces"]) > 0 and c["node"] != n)
-	for i in 5:                                                  # odsunięty od jednego może wejść w drugi
+	for i in 6:                                                  # odsunięty od jednego może wejść w drugi; ostatni przebieg już tylko mierzy wysokość
 		var moved := false
+		out.y = 0.0
 		for c in lying:
 			var o := c["node"] as Node3D
 			var q := o.global_position
 			var sum := mine + _reach(o.basis, c["ext"])
 			var gap := Vector2(sum.x - absf(out.x - q.x), sum.z - absf(out.z - q.z))
-			if gap.x <= 0.001 or gap.y <= 0.001 or p.y < q.y - sum.y:
+			var high := GunModel.rest_height(o)
+			if gap.x <= 0.001 or gap.y <= 0.001 or q.y - high > p.y:    # ten drugi leży na nim
 				continue
-			var top := q.y + GunModel.rest_height(o)
-			if p.y > top or i == 4:                              # leży pod nim albo obok nie ma już miejsca
+			var top := q.y + high
+			if p.y > top or i == 5 and c["rest"]:                # leży pod nim albo obok nie ma już miejsca
 				out.y = maxf(out.y, top)
-			if not c["rest"] or p.y > top and not c.get("piled", false):
+			if i == 5 or not c["rest"] or p.y > top and not c.get("piled", false):
 				continue
 			moved = true                                         # ze stosu dwóch się zsuwa
 			if gap.x < gap.y or i > 1:
@@ -529,10 +528,41 @@ func _pile(n: Node3D, p: Vector3, ext: Vector3) -> Vector3:
 		out = Vector3(at.x, out.y, at.z)
 	return out
 
+## Wierzch najwyższego leżącego magazynka pod magazynkiem `n` (0 — nie ma żadnego).
+func _under(n: Node3D, ext: Vector3) -> float:
+	var top := 0.0
+	var p := n.global_position
+	for c in _casings:
+		var o := c["node"] as Node3D
+		if not c.get("is_mag", false) or o == n or not c["rest"]:
+			continue
+		var gap := _reach(n.basis, ext) + _reach(o.basis, c["ext"]) - (p - o.global_position).abs()
+		if o.global_position.y < p.y and gap.x > 0.001 and gap.z > 0.001:
+			top = maxf(top, o.global_position.y + GunModel.rest_height(o))
+	return top
+
+## Leżące magazynki, spod których inny zniknął albo się zsunął, spadają dalej, a po nich te, które leżały na nich.
+func _drop_unheld() -> void:
+	var again := false
+	for c in _casings:
+		if not c["rest"] or not c.get("is_mag", false):
+			continue
+		var n := c["node"] as Node3D
+		var p := n.global_position
+		var ground := RangeSim.BENCH_H if p.z <= 0.0 and p.z >= RangeSim.BENCH_Z and p.y >= RangeSim.BENCH_H else 0.0
+		if maxf(_under(n, c["ext"]), ground) + GunModel.rest_height(n) < p.y - 0.002:
+			c["rest"] = false
+			c["v"] = Vector3.ZERO
+			c["w"] = Vector3.ZERO
+			again = true
+	if again:
+		_drop_unheld()
+
 ## Miejsce obok `p`, w którym przedmiot o połowach wymiarów `ext` w obrocie `b` nie wystaje poza krawędź ławy ani nie wchodzi w przegrodę:
 ## zostaje w całości po tej stronie, po której ma środek ciężkości.
 static func _clear(p: Vector3, b: Basis, ext: Vector3) -> Vector3:
 	var reach := _reach(b, ext)
+	p.x = clampf(p.x, reach.x - RangeSim.LANE_W * 0.5, RangeSim.LANE_W * 0.5 - reach.x)
 	p.z = _beside(_beside(p.z, 0.0, reach.z), RangeSim.BENCH_Z, reach.z)
 	for dx in RangeSim.DIVIDERS:
 		if p.y > RangeSim.DIVIDER_Y.x and p.y < RangeSim.DIVIDER_Y.y and p.z > RangeSim.DIVIDER_Z.x - reach.z and p.z < RangeSim.DIVIDER_Z.y + reach.z:
@@ -543,6 +573,7 @@ static func _beside(at: float, edge: float, reach: float) -> float:
 	return at if absf(at - edge) >= reach else edge + (reach if at > edge else -reach)
 
 func _physics_process(delta: float) -> void:
+	var settled := false
 	for c in _casings:
 		if c["rest"]:
 			continue
@@ -593,8 +624,10 @@ func _physics_process(delta: float) -> void:
 				if is_mag:
 					pile = _pile(n, Vector3(p.x, n.global_position.y, p.z), c["ext"])
 					p = Vector3(pile.x, p.y, pile.z)
-					c["piled"] = pile.y > 0.0
 				n.global_position = _clear(Vector3(p.x, floor_y, p.z), n.basis, c["ext"])
+				if is_mag:
+					c["piled"] = _under(n, c["ext"]) > 0.0
+					settled = true
 				continue
 		var w: Vector3 = c["w"]
 		if w.length() > 0.001:
@@ -605,3 +638,5 @@ func _physics_process(delta: float) -> void:
 			p = p.lerp(_clear(Vector3(pile.x, p.y, pile.z) if is_mag else p, n.basis, c["ext"]), 1.0 - exp(-20.0 * delta))   # przy krawędzi zsuwa się na jedną stronę
 		n.global_position = p
 		c["v"] = v
+	if settled:
+		_drop_unheld()

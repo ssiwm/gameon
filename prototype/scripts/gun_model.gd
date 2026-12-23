@@ -280,7 +280,7 @@ static func loose_mag(gun: Node3D, mags: Array) -> Node3D:
 			list.append(m)
 		for n in list:
 			var mi := n as MeshInstance3D
-			if mi.mesh == null:
+			if mi.mesh == null or mi.has_meta("shadow_cast"):       # kopia samego cienia: ten sam magazynek drugi raz
 				continue
 			var c := MeshInstance3D.new()
 			c.mesh = mi.mesh
@@ -424,6 +424,7 @@ static func cut(src: Mesh, count: int, part_of: Callable, tight := false, paint 
 				return queued.out
 	var job := Cut.new(src, count, part_of, tight, paint)
 	if _ahead:
+		job.lods = not src.resource_path.contains("/fp/")        # modele z bliska (FPP) rysują się zawsze w pełnej gęstości
 		_jobs.append(job)
 		return job.out
 	job.split(job.read())
@@ -435,13 +436,15 @@ static func cut(src: Mesh, count: int, part_of: Callable, tight := false, paint 
 ## Jedno cięcie: `read`, `split`, a potem `write`, aż zwróci true. Odczyt siatki z karty i zapis części muszą iść w głównym wątku (serwer
 ## renderowania obsługuje inne wątki dopiero między klatkami, a przy wyjściu z gry wcale), za to przegląd trójkątów, najdłuższy, może w tle.
 class Cut:
+	const LOD_TRIS := 1000               ## trójkątów: mniejsza część zostaje bez LOD
 	var src: Mesh
 	var out: Array = []                  ## gotowe części
 	var task := -1                       ## zadanie `split` w tle
+	var lods := false                    ## duże części dostają poziomy LOD jak siatki z importu (kilkadziesiąt ms, więc tylko w tle)
 	var _part_of: Callable
 	var _tight := false
 	var _paint := {}
-	var _parts: Array = []               ## [część, powierzchnia modelu, tablice] czekające na zapis
+	var _parts: Array = []               ## [część, powierzchnia modelu, tablice albo ImporterMesh z LOD] czekające na zapis
 
 	func _init(mesh: Mesh, count: int, part_of: Callable, tight: bool, paint: Dictionary) -> void:
 		src = mesh
@@ -457,13 +460,23 @@ class Cut:
 	func split(surfaces: Array) -> void:
 		for s in surfaces.size():
 			_split_surface(s, surfaces[s])
+		if lods:
+			for part in _parts:
+				if part[2][Mesh.ARRAY_INDEX].size() > LOD_TRIS * 3:
+					var im := ImporterMesh.new()
+					im.add_surface(Mesh.PRIMITIVE_TRIANGLES, part[2])
+					im.generate_lods(25.0, 60.0, [])
+					part[2] = im
 
 	## Zapisuje jedną część; true po ostatniej.
 	func write() -> bool:
 		if not _parts.is_empty():
 			var part: Array = _parts.pop_front()
 			var m := out[int(part[0])] as ArrayMesh
-			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part[2])
+			if part[2] is ImporterMesh:
+				(part[2] as ImporterMesh).get_mesh(m)
+			else:
+				m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, part[2])
 			m.surface_set_material(m.get_surface_count() - 1, src.surface_get_material(part[1]))
 		return _parts.is_empty()
 

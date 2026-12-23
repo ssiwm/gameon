@@ -8,6 +8,7 @@ extends Control
 
 const Weapons := preload("res://scripts/weapons.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Ammo := preload("res://scripts/ammo.gd")
@@ -207,6 +208,7 @@ func _fill_model(wid: int, gun_key: String) -> void:
 	if not _cabinet and gun_key != "" and ResourceLoader.exists(path):
 		_model = GunModel.build(gun_key, Parts.decode(gun_key, fit if String(d.key) == gun_key else 0), Char3D.gun_info(gun_key)["muzzle"],
 			Profile.notches(gun_key), Profile.boss_notches(gun_key))
+		PartsPose.rest(_model, gun_key)
 	if _model != null:
 		_pivot.add_child(_model)
 		var box := AABB()
