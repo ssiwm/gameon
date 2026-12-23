@@ -633,6 +633,18 @@ func _test_listener() -> void:
 	l._target = player
 	l._update_facing()
 	check("Podsłuchacz/patrzenie: ślad po prawej → +1, po lewej → −1, cel (gracz daleko po lewej) ma pierwszeństwo przed śladem", f_lead > 0.0 and f_lead2 < 0.0 and l._facing < 0.0, "%.0f / %.0f / %.0f" % [f_lead, f_lead2, l._facing])
+	# paczka z pierwszej klatki zapowiedzi i krzyku niesie już właściwy stan (wysyła ją `tick_special`)
+	l._beh.reset()
+	l._windup = 0.0
+	l.winding = false
+	l._set_ai_state(Enemy.Ai.LISTEN)
+	l._target = player
+	l._perceive_t = 1.0
+	l._beh.tick_special(1.0 / 60.0)
+	var sent_wind: int = l._ai
+	l._windup = 0.001
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/sieć: zapowiedź i krzyk wysłane razem ze swoim stanem", sent_wind == Enemy.Ai.WINDUP and l._ai == Enemy.Ai.SCREAM, "%d / %d" % [sent_wind, l._ai])
 	var client := _spawn("podsluchacz", Vector2(x0 + 300.0, y))
 	client.set_physics_process(false)
 	client._sync(client.global_position, client.hp, true, true, false, 0, Enemy.Ai.SCREAM, -1.0)

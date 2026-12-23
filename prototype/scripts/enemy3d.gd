@@ -153,6 +153,8 @@ const SPEC := {
 	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
+		"eye_light": {"range": 0.95, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.20, -0.05, 0.24]},
+		"watch_roll": 13.0, "sil": 0.18, "squeeze_hands": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"sleep_pose": "listen",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -3076,6 +3078,8 @@ func _prepare_materials(veiled: bool) -> void:
 		# Maska HSV jest bezpieczna tylko dla palet z odrębnym kolorem oczu;
 		# pomarańczowa skóra Rzeźnika nie może świecić jak jego oczy.
 		sm.set_shader_parameter("eye_glow", float(_spec.get("eye_glow", 1.4)))
+		if _spec.has("sil"):
+			sm.set_shader_parameter("sil", float(_spec["sil"]))
 		if veiled:
 			sm.set_shader_parameter("veil_rim", float(_spec.get("rim", 0.0)))
 		if _spec.has("wet"):
@@ -7346,6 +7350,12 @@ func _biped_params(anim: String) -> Dictionary:
 			var sw := 0.025 * sin(ph)
 			p["hR"] = Vector3(_x0 + 0.05 + sw, hz, hy)
 			p["hL"] = Vector3(_x0 + 0.05 - sw, hz, -hy)
+			# Podsłuchacz czuwa na stojąco: głowa przechylona, ucho unosi się z oddechem, bliższa dłoń zawisa. Zapowiedź przejmuje klip.
+			if _spec.has("watch_roll"):
+				var watch := 1.0 - _motion_weight
+				p["head_roll"] = (float(_spec["watch_roll"]) + 3.0 * sin(ph - 0.55)) * watch
+				p["lean"] = float(p["lean"]) + (2.5 + 1.2 * sin(ph)) * watch
+				p["hR"] = (p["hR"] as Vector3) + Vector3(0.055, 0.055, 0.02) * watch
 		"walk", "run":
 			var own := 1.0 - _ck                       # z klipem chodu kołysanie i tor stóp niesie klip (_apply_biped)
 			p["lean"] = lw
@@ -9456,8 +9466,8 @@ func _squeeze_pose(p: Dictionary) -> void:
 		drop = clampf(low - arm * (top0 - cmin), drop, drop_max)
 		c = maxf(top0 - (low - drop) / arm, cmin)
 	var d_lean := maxf(rad_to_deg(acos(clampf(c, -1.0, 1.0))) - float(p["lean"]), 0.0)
-	if _spec.has("duck"):
-		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy
+	if _spec.has("duck") or _spec.get("squeeze_hands", false):
+		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy, a uniesione (Podsłuchacz) łamały je ponad głowę
 		var l0 := deg_to_rad(float(p["lean"]))
 		var l1 := l0 + deg_to_rad(d_lean)
 		var sh := _sk.get_bone_global_rest(_b["RightArm"]).origin.y - hips_h
