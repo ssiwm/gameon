@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany) i SPECTER-1 (1.7.1003). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany) i SPECTER-1 (1.7.1004). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -112,7 +112,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   potrzebuje wyraźnej wypukłości i strony zwróconej do kamery — płaska jest czarna albo cała biała.
 - **Wymiana lufy:** nie ma. Gniazda tej broni to zasilanie, celownik i mechanizm.
 
-### E2 — SPECTER-1 (1.7.1003)
+### E2 — SPECTER-1 (1.7.1004)
 
 - **Części:** 67 w broni fabrycznej, do tego duża bateria, siedem szybkich uzwojeń, rura z hartowanymi szynami i kondensator przeładowania. Z modelu gry
   są kolba, komora, pokrywa, tarcza, nakrętka wylotu, łoże, wiązka przewodów, uzwojenia i koryto baterii; rura z tekstolitu, szyny, blok zamkowy,
