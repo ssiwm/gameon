@@ -3,6 +3,7 @@ extends SceneTree
 ## stać stopami na prawdziwym podłożu — zbocza i schody wykopane w strefach wydobycia (stopień 8 px), krawędź stopnia. Sprawdza:
 ##  1. płaski grunt: poza nóg i bioder taka sama jak bez sondy (nic się nie zmienia na zwykłej podłodze);
 ##  2. krawędź stopnia (środek ciała 3 px za krawędzią, w obie strony patrzenia): stopy na niższym stopniu, nie w powietrzu, biodra niżej;
+##     krawędź tuż przed stopą: but płasko na stopniu, palce nie wchodzą w narożnik;
 ##  3. skos ok. 40°: każda stopa na gruncie pod sobą, stopa nachylona do skosu;
 ##     palce buta przy gruncie w obie strony skosu (stopa nie zostaje pozioma);
 ##  4. bieg po schodach: stopa nigdy w gruncie, zejście ciała 2D o stopień (8 px w jednej klatce) nie przestawia bioder skokiem;
@@ -202,6 +203,14 @@ func _process(_d: float) -> bool:
 		check("krawędź stopnia (%s): obie stopy na gruncie (±%.2f m)" % ["w prawo" if side > 0.0 else "w lewo", TOL],
 			absf(float(l[0])) < TOL and absf(float(r[0])) < TOL)
 		check("krawędź stopnia: biodra niżej (%.2f m)" % (_hips_y() - hips0), _hips_y() - hips0 < -0.25)
+		# krawędź 3 px przed środkiem ciała: pięta na stopniu, czubek za nim — but zostaje płasko, a nie wchodzi w narożnik
+		_ground = func(dx: float) -> float: return 0.0 if dx * side < 3.0 else -8.0
+		_settle("idle", side)
+		var sunk := 0.0
+		for s in ["Left", "Right"]:
+			var toe: int = _c._leg_toe[s]
+			sunk = minf(sunk, (_c._gp(toe).origin as Vector3).y + float(_c.ground_m) - _c._sk.get_bone_global_rest(toe).origin.y)
+		check("krawędź stopnia pod czubkiem buta (%s): palce %.3f m poniżej stopnia (≤ 0,02)" % ["w prawo" if side > 0.0 else "w lewo", -sunk], sunk > -0.02)
 	# 3. skos ok. 40° w dół w stronę patrzenia
 	for side in [1.0, -1.0]:
 		_ground = func(dx: float) -> float: return -0.84 * dx * side

@@ -86,6 +86,7 @@ godot --headless --path prototype -s tools/test_gait_speed.gd  # prędkość do 
 godot --headless --path prototype -s tools/test_quad_gait.gd  # chód Trzoska (enemy3d.gd QUAD_GAIT_PX), pętle i skręt łap klipów, kotwice bez skoków (ENEMY_POLISH_PLAN.md E4)
 godot --headless --path prototype -s tools/test_mantle.gd  # podciąganie na pomost (STEPS_PLAN.md S3…
 godot --headless --path prototype -s tools/test_draw.gd  # zmiana broni, taśmy i kilof na plecach: dłonie i kilof bez przeskoku, strzał w podciąganiu (char3d.gd)
+godot --headless --path prototype -s tools/test_combat_motion.gd  # ruch walki: zegar akcji, bełty, kilof, stopy, dłoń i kolba przy głowie, brodzenie, części broni po odłożeniu, powrót głowy, warkocz bez drżenia (char3d.gd)
 godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezyny: dłonie na drążku rączki, pochylenie i szarpnięcie pasażera (HANDCAR_RIDE_PLAN.md E2, E4)
 godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`) i pod kładkami (player.gd `_foot_probe`)
 godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st […]  # film postaci 3D na schodach i zboczu (char3d.gd… — okno

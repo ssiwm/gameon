@@ -6263,6 +6263,11 @@ func _ground_at(x: float, z: float, margin := 0.0) -> Array:
 		var run := absf(_to_px(Vector3(FOOT_TOE - FOOT_HEEL, 0.0, 0.0)).x) / WP_PER_M
 		if run > 0.05:
 			tilt = clampf(atan2((toe - heel) / WP_PER_M, run), -deg_to_rad(FOOT_TILT_MAX), deg_to_rad(FOOT_TILT_MAX))
+			if absf(toe - heel) > 0.5:
+				# zbocze opada dalej za niższym końcem stopy; na pojedynczej krawędzi stopnia but zostaje płasko i nie wchodzi w jej narożnik
+				var past := x + (FOOT_TOE + margin + run if toe < heel else FOOT_HEEL - margin - run)
+				var next := float(_probe.call(_to_px(Vector3(past, 0.0, z)).x))
+				tilt *= clampf((minf(heel, toe) - next) / absf(toe - heel), 0.0, 1.0) if not is_nan(next) else 0.0
 	return [g, tilt]
 
 ## Linia terenu pod biodrami (px świata, y w dół): średni grunt w oknie ±LINE_HALF wokół ciała. Na schodach wypada przez środki stopni,

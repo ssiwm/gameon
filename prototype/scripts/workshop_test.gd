@@ -14,6 +14,7 @@ const CleanTable := preload("res://scripts/clean_table.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
+const NearGun := preload("res://scripts/near_gun.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const SupplyArtRef := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
@@ -100,6 +101,7 @@ func run(m: Node) -> void:
 	await _progression()
 	_clean_table()
 	_whole_parts()
+	_near_textures()
 	await _part_copies()
 	await _work_mode()
 	await _mount_styles()
@@ -3182,6 +3184,33 @@ func _whole_parts() -> void:
 	holder.queue_free()
 	check("podzespoły broni na stole i ławie w całości: %d broni i części%s" % [runs, "" if fails.is_empty() else " — %d: " % fails.size() + "; ".join(fails.slice(0, 12))],
 		runs >= 40 and fails.is_empty())
+
+## Tekstury 4K broni na stole i w imadle (near_gun.gd): wchodzą na każdą powierzchnię z teksturą broni, także na kawałki wycięte przez
+## `PartsPose.rest` (HKM-9), a kształt broni zostaje ten sam — bez drugiej kopii wyciętych kawałków.
+func _near_textures() -> void:
+	var fails: Array[String] = []
+	for e in [["hkm9", []], ["hkm9", ["hkm_nozzle"]], ["hkm9", ["hkm_gel"]], ["m83", []]]:
+		var key: String = e[0]
+		var gun := GunModel.build(key, e[1], Vector3.ZERO)
+		PartsPose.rest(gun, key)
+		var meshes: Array = ([gun] if gun is MeshInstance3D else []) + gun.find_children("*", "MeshInstance3D", true, false)
+		var was := meshes.map(func(m: MeshInstance3D) -> Mesh: return m.mesh)
+		var small: Texture2D = null
+		for m: MeshInstance3D in meshes:
+			if small == null and String(m.name).begins_with("gun_%s" % key) and m.get_active_material(0) is BaseMaterial3D:
+				small = (m.get_active_material(0) as BaseMaterial3D).albedo_texture
+		GunModel.scene(NearGun.path_of(key))                         # od razu, bez czekania na wątek
+		if not NearGun.sync(gun, key) or small == null:
+			fails.append("%s: brak tekstur z bliska" % key)
+		var left := 0
+		for m: MeshInstance3D in meshes:
+			for s in m.mesh.get_surface_count():
+				var mat := m.get_active_material(s) as BaseMaterial3D
+				left += int(mat != null and mat.albedo_texture == small)
+		if left > 0 or meshes.map(func(m: MeshInstance3D) -> Mesh: return m.mesh) != was:
+			fails.append("%s %s: %d powierzchni bez 4K, siatki %s" % [key, e[1], left, "te same" if meshes.map(func(m: MeshInstance3D) -> Mesh: return m.mesh) == was else "podmienione"])
+		gun.free()
+	check("tekstury 4K na stole: każda część broni, siatki bez zmian%s" % ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 ## Kopie części poza bronią: na filcu ławy bez obcej komory, luźny magazynek bez kopii cieni, a części pocięte w tle mają poziomy LOD.
 func _part_copies() -> void:
