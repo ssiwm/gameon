@@ -63,6 +63,8 @@ func _host(e: Node2D) -> void:
 	var home: Vector2 = e.global_position
 	var wall := _wall(home, -1.0)
 	var crashed := false
+	var came := [false]                    # trzeci proces rusza zaraz po wyjściu drugiego: na zajętym komputerze łączył się, zanim host zaczął słuchać
+	root.multiplayer.peer_connected.connect(func(_id: int) -> void: came[0] = true)
 	await create_timer(HEAD_START).timeout
 	for i in TRIES:
 		e.global_position = home
@@ -75,9 +77,7 @@ func _host(e: Node2D) -> void:
 		await create_timer(1.0).timeout
 	_check(crashed, "host: szarża kończy się uderzeniem w ścianę")
 	await _until(func(): return e._sp == 0, 3.0)
-	await create_timer(1.0).timeout                      # klient mierzy koniec ogłuszenia
-	var came := [false]
-	root.multiplayer.peer_connected.connect(func(_id: int) -> void: came[0] = true)
+	await create_timer(0.4).timeout                      # klient mierzy koniec ogłuszenia (obraz jest 0,1 s później)
 	e._sp = 4
 	e._beh.crash_t = 60.0
 	_check(await _until(func(): return came[0], 50.0), "host: trzeci gracz dołącza w trakcie ogłuszenia")
@@ -88,13 +88,14 @@ func _late() -> void:
 	var e := _find()
 	if e == null:
 		return
-	var seen := await _until(func(): return int(e.view_info()["sp"]) == 4, 15.0)
+	# od pierwszej paczki ze stanem, bez pomijania klatek: czekanie na pierwsze ogłuszenie przepuszczało to, co było przed nim
+	var seen := await _until(func(): return e._beh._first >= 0 or e._beh._seen >= 0, 15.0)
 	var odd := 0
 	for i in 90:
-		await physics_frame
 		var info: Dictionary = e.view_info()
 		odd += 1 if int(info["sp"]) != 4 or String(info.get("anim", "")) == "run" else 0
-	_check(seen and odd == 0, "dołączający: ogłuszony od pierwszego stanu, bez cofnięcia do szarży (innych klatek %d)" % odd)
+		await physics_frame
+	_check(seen and odd == 0, "dołączający: ogłuszony od pierwszej paczki, bez cofnięcia do szarży (innych klatek %d)" % odd)
 	_check(int(e._beh.slams) == 0, "dołączający: bez łomotu i pyłu uderzenia sprzed wejścia (%d)" % int(e._beh.slams))
 
 func _client(e: Node2D) -> void:

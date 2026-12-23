@@ -51,6 +51,7 @@ func reset() -> void:
 	lunge_cd = 0.0
 	crash_t = 0.0
 	_press_v = 0.0
+	_press_still = 0.0
 	_room = 0.0
 	_room_t = 0.0
 	_seen = -1
@@ -79,6 +80,7 @@ func drive(_delta: float, target: Node2D, speed: float) -> bool:
 			if e._windup > 0.0:
 				lunge_t = 0.0                      # dopadł gracza: szarża przechodzi w zamach z biegu, przed nim, nie przez niego (`before_slide`)
 				_press_v = e.velocity.x
+				_press_still = 0.0
 		return true
 	return false
 
@@ -252,15 +254,15 @@ func view_extra(d: Dictionary) -> void:
 		d["anim"] = "run"
 	d["prey"] = _prey_px()
 
-## Odległość (px, ze znakiem) do najbliższego gracza na tym samym poziomie albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd `claw_stop`).
-## Każdy liczy ją z pozycji, które sam widzi.
+## Odległość (px, ze znakiem) do najbliższego gracza przed nim, na tym samym poziomie, albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd
+## `claw_stop`). Drugi gracz, bliżej za plecami, nie może go zasłaniać. Każdy liczy ją z pozycji, które sam widzi.
 func _prey_px() -> float:
 	var best := INF
 	for p: Node in e.get_tree().get_nodes_in_group("players"):
 		if not p is Node2D or p.dead:
 			continue
 		var to: Vector2 = p.global_position - e.global_position
-		if absf(to.y) < LEVEL_DY and absf(to.x) < minf(absf(best), PREY_NEAR):
+		if absf(to.y) < LEVEL_DY and to.x * e._view_facing >= 0.0 and absf(to.x) < minf(absf(best), PREY_NEAR):
 			best = to.x
 	return best
 

@@ -6532,6 +6532,7 @@ func _test_slepiec_gap() -> void:
 	await _slepiec_blunder(e, Vector2(x, y))
 	await _slepiec_settled(e, Vector2(x, y))
 	await _slepiec_nearer(e, Vector2(x, y))
+	_slepiec_front(e, Vector2(x, y))
 	await _slepiec_cross(e, Vector2(x, y))
 	await _slepiec_two(e, Vector2(x, y))
 	await _slepiec_pair(e, Vector2(x, y))
@@ -6708,6 +6709,34 @@ func _slepiec_nearer(e: CharacterBody2D, at: Vector2) -> void:
 	e._target = null
 	e._perceive_t = 0.0
 	check("Ślepiec/odstęp: ma na celu dalszego gracza, a bliżej na drodze szarży kuca drugi — staje przed nim", through == 0, "przebiegł przez niego %d razy na 6" % through)
+
+## Odległość do ofiary dla modelu (`prey`, enemy3d.gd `claw_stop`): liczy się gracz przed nim. Drugi, bliżej za plecami, wyłączał ją i pazury
+## przechodziły przez tego z przodu. Zegar postoju z poprzedniej walki (`_press_still`) też nie przechodzi do następnej.
+func _slepiec_front(e: CharacterBody2D, at: Vector2) -> void:
+	var facing: float = e._view_facing
+	var home: Vector2 = player.global_position
+	e.global_position = at
+	var other := SecondPlayer.new()
+	main.add_child(other)
+	other.add_to_group("players")                                                # tylko na czas tych trzech odczytów, bez klatki po drodze
+	var got: Array[float] = []
+	for way: float in [1.0, -1.0]:
+		e._view_facing = way
+		player.global_position = at + Vector2(9.0 * way, 0.0)
+		other.global_position = at + Vector2(-6.0 * way, 0.0)
+		got.append(float(e._beh._prey_px()) * way)
+	player.global_position = at + Vector2(6.0, 0.0)
+	other.global_position = at + Vector2(6.0, 60.0)
+	got.append(float(e._beh._prey_px()))
+	other.remove_from_group("players")
+	other.free()
+	e._view_facing = facing
+	player.global_position = home
+	check("Ślepiec/pazury: mierzy do gracza przed sobą, choć drugi stoi bliżej za plecami", absf(got[0] - 9.0) < 0.1 and absf(got[1] - 9.0) < 0.1 and got[2] == INF,
+		"przed nim %.1f i %.1f px (oba 9), sam za plecami: %s" % got)
+	e._beh._press_still = 1.0
+	e._beh.reset()
+	check("Ślepiec/zamach z szarży: zegar postoju nie zostaje po poprzedniej walce", e._beh._press_still == 0.0, "%.2f s" % e._beh._press_still)
 
 ## Drugi gracz w próbach celu i zwrotu. Poza grupą `players`: reszta gry oczekuje w niej pełnego gracza.
 class SecondPlayer extends Node2D:
