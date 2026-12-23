@@ -16,7 +16,7 @@ const ELBOW_STEEP_DEG := 60.0               ## od tego kąta głowa leży na dro
 const ELBOW_BACK_M := 0.12                   ## łokieć najwyżej tyle za środkiem głowy (potylica), mierzone wzdłuż przodu postaci
 const TWIST_SEG_DEG := 60.0                ## A5: skręt na odcinek ręki (łokieć, przedramię, nadgarstek) — więcej zwija siatkę jak cukierek
 const ELBOW_STEP_M := 0.05                   ## przeciąganie celownika ~3°/kl.: łokieć bez przeskoku (od 1.7.711 do ~0,03 m; przed 1.7.710 skok o ~0,43 m przy 50–70°, potem 0,12 m od skokowego cofania broni i kierunku łokcia)
-const GAIT_ELBOW_STEP_M := 0.10              ## bieg, cofanie i marsz w kucaniu: ruch łokcia względem barku w jednej klatce (do 1.7.943 bieg z M-83 dawał 0,45 m)
+const GAIT_ELBOW_STEP_M := 0.10              ## bieg, cofanie i marsz w kucaniu: ruch łokcia względem barku w jednej klatce
 const GAIT_ELBOW_UP_M := 0.08                ## łokieć najwyżej tyle nad barkiem przy poziomym celowaniu („skrzydło” nad ramieniem)
 var c: GripChar
 var life_seed := 7                ## ziarno oddechu postaci; `-- --life-seed=N` sprawdza inne fazy

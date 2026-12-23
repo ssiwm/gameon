@@ -4,11 +4,14 @@ extends SceneTree
 ##  1. płaski grunt: poza nóg i bioder taka sama jak bez sondy (nic się nie zmienia na zwykłej podłodze);
 ##  2. krawędź stopnia (środek ciała 3 px za krawędzią, w obie strony patrzenia): stopy na niższym stopniu, nie w powietrzu, biodra niżej;
 ##  3. skos ok. 40°: każda stopa na gruncie pod sobą, stopa nachylona do skosu;
+##     palce buta przy gruncie w obie strony skosu (stopa nie zostaje pozioma);
 ##  4. bieg po schodach: stopa nigdy w gruncie, zejście ciała 2D o stopień (8 px w jednej klatce) nie przestawia bioder skokiem;
 ##  5. bez sondy (lot): dopasowanie wygasa, stopy jak dawniej;
 ##  6. sprint w dół schodów wykopu (8 px co 8 px) i zsypu żwiru (4 px co 4 px) z fizyką ciała 2D jak w grze (bez przyciągania do podłoża:
 ##     zeskok z każdej krawędzi, grawitacja 900 px/s²): niższa stopa średnio blisko gruntu (dawniej 0,7–0,84 m nad nim — bieg w powietrzu),
 ##     stopa nie w gruncie, biodra najwyżej REACH_MAX od modelu (model z bronią schodzi na linię terenu, ręce nie sięgają nad głowę).
+##  7. bieg i marsz tyłem w kucaniu po zwrocie w różnych chwilach kroku: stopa, którą sonda uznaje za stojącą, naprawdę jest nisko, na schodach
+##     nie siedzi w stopniu (najwyżej pojedyncze klatki przy samej krawędzi), a na płaskim nie obraca się skokiem.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -59,6 +62,64 @@ func _foot(side: String) -> Array:
 	if not is_nan(heel) or not is_nan(toe):
 		g = maxf(heel if not is_nan(heel) else -INF, toe if not is_nan(toe) else -INF) / Char3D.WP_PER_M
 	return [p.y - _c._ankle_y - g, g]
+
+## Wysokość palców nad skosem względem ich wysokości na płaskim (m): 0 = podeszwa leży na zboczu.
+func _toes_on_slope(label: String) -> void:
+	var worst := 0.0
+	for side in ["Left", "Right"]:
+		var toe: int = _c._leg_toe[side]
+		var foot: Vector3 = _c._gp(_c._b[side + "Foot"]).origin + Vector3.UP * float(_c.ground_m)
+		var p: Vector3 = _c._gp(toe).origin + Vector3.UP * float(_c.ground_m)
+		var rise: float = (float(_ground.call(_c._to_px(p).x)) - float(_ground.call(_c._to_px(foot).x))) / Char3D.WP_PER_M
+		rise = clampf(rise, -(absf(p.x - foot.x)) * tan(deg_to_rad(Char3D.FOOT_TILT_MAX)), absf(p.x - foot.x) * tan(deg_to_rad(Char3D.FOOT_TILT_MAX)))
+		var flat: float = _c._sk.get_bone_global_rest(toe).origin.y - _c._sk.get_bone_global_rest(_c._b[side + "Foot"]).origin.y
+		var off := (p.y - foot.y) - flat - rise
+		if absf(off) > absf(worst):
+			worst = off
+	check("skos 40°, %s: palce %+.3f m od linii podeszwy na zboczu" % [label, worst], absf(worst) < 0.02)
+
+## Zwrot w miejscu biegu i dalej tyłem, w ośmiu chwilach kroku: na płaskim i po schodach w górę i w dół.
+func _backward() -> void:
+	for anim: String in ["run", "crouch_walk"]:
+		var v := 95.0 if anim == "run" else 45.0
+		var wrong := 0
+		var stands := 0
+		var turn := 0.0
+		var deep := {"w dół": 0, "w górę": 0}
+		for k in 8:
+			for way: String in ["płasko", "w dół", "w górę"]:
+				var step := 0.0 if way == "płasko" else (-8.0 if way == "w dół" else 8.0)
+				_ground = func(dx: float) -> float: return step * floorf(maxf(dx + _x, 0.0) / 24.0)
+				_x = -400.0
+				_body_y = 0.0
+				_c.back_run = false
+				_settle(anim, 1.0, v, true, 40 + 3 * k)
+				_c.back_run = true
+				_settle(anim, -1.0, v, true, 30)
+				_x = -20.0
+				var was := {}
+				for i in 60:
+					_x += v * DT
+					_body_y = maxf(_ground.call(-5.0), _ground.call(5.0))
+					_frame(anim, -1.0, v)
+					for s in ["Left", "Right"]:
+						var f := _foot(s)
+						if way != "płasko":
+							deep[way] += int(float(f[0]) < -0.05)
+							continue
+						if bool((_c._ft[s] as Dictionary).get("c", false)):
+							stands += 1
+							wrong += int(float(f[0]) > 0.05)
+						var q: Quaternion = _c._gp(_c._b[s + "Foot"]).basis.get_rotation_quaternion()
+						if was.has(s):
+							turn = maxf(turn, rad_to_deg(q.angle_to(was[s])))
+						was[s] = q
+		_c.back_run = false
+		check("%s tyłem: stopa uznana za stojącą wisi w %.0f%% klatek" % [anim, 100.0 * wrong / maxi(stands, 1)], stands > 200 and wrong < 0.2 * stands)
+		check("%s tyłem: stopa obraca się najwyżej o %.0f° na klatkę" % [anim, turn], turn < 15.0)
+		for way: String in deep:
+			var part: float = 100.0 * deep[way] / (8.0 * 60.0 * 2.0)
+			check("%s tyłem po schodach %s: stopa głębiej niż 5 cm w stopniu przez %.1f%% klatek (≤ 1,5%%)" % [anim, way, part], part <= 1.5)
 
 func _hips_y() -> float:
 	return (_c._gp(_c._b["Hips"]).origin as Vector3).y + float(_c.ground_m)
@@ -151,6 +212,10 @@ func _process(_d: float) -> bool:
 		check("skos 40° (%s): stopy na gruncie (L %+.3f, P %+.3f m), czubki w dół (%.0f°, %.0f°)" %
 			["w prawo" if side > 0.0 else "w lewo", l[0], r[0], rad_to_deg(_c._foot_tilt["Left"]), rad_to_deg(_c._foot_tilt["Right"])],
 			absf(float(l[0])) < TOL and absf(float(r[0])) < TOL and tilt_ok)
+		_toes_on_slope("twarzą w dół zbocza (%s)" % ("w prawo" if side > 0.0 else "w lewo"))
+		_ground = func(dx: float) -> float: return 0.84 * dx * side
+		_settle("idle", side)
+		_toes_on_slope("twarzą w górę zbocza (%s)" % ("w prawo" if side > 0.0 else "w lewo"))
 	# 4. bieg w dół po schodach: stopień 8 px co 12 px; ciało 2D jedzie po krawędziach i spada o stopień w jednej klatce
 	_x = -6.0
 	_body_y = 0.0
@@ -214,6 +279,7 @@ func _process(_d: float) -> bool:
 		check("sprint w dół (%s): stopa nie w gruncie (najgłębiej %.3f m)" % [st[2], worst], worst > -0.1)
 		check("sprint w dół (%s): biodra najwyżej %.2f m od modelu (model na linii terenu, ręce przy broni)" % [st[2], hips_off], hips_off <= Char3D.REACH_MAX + 0.05)
 		check("sprint w dół (%s): krok krótszy i szybszy na stromiźnie (stromizna %.2f)" % [st[2], _c.terrain_steep], float(_c.terrain_steep) > 0.5)
+	_backward()
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)

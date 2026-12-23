@@ -809,6 +809,7 @@ const GAIT := {
 	"run": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 	"crouch_walk": [1.0, 0.18, 0.8, 1.9, 0.6, 1.7],
 }
+const BACK_LOW_STRIDE := 2.1                 ## marsz tyłem w kucaniu: najdłuższe rozsunięcie kroku nagrania (idzie drobnym krokiem)
 const GAIT_BACK := 1.1                       ## bieg tyłem: krótszy krok w szybszym tempie niż przodem
 const STRIDE_RATE := 6.0                     ## 1/s: jak szybko długość kroku goni docelową (bez skoku przy zmianie prędkości)
 const STRIDE_SAMPLES := 32                   ## chwil klipu przy pomiarze długości kroku
@@ -818,6 +819,7 @@ var _stride_k := 1.0                         ## bieżący mnożnik długości kr
 var _stride_c := {}                          ## stan kroku → [m na cykl, środek x lewej, prawej] dla tego modelu (z `_strides`)
 static var _gait_ev := {}                    ## ten sam klucz co `_strides` → strona → [faza początku podpory, faza końca, x stopy na początku, na końcu] albo {}
 var _gait_ev_c := {}                         ## stan kroku (nazwa jak w `_stride_c`) → zdarzenia z `_gait_ev`
+var _ev_back := false                        ## `_events_now` podało zdarzenia klipu tyłem: gra na własnej fazie `_back_ph`, a nie na `_phase`
 ## Stopa w podporze przy ruszaniu i zatrzymaniu (`_plant_foot`)
 const PLANT_UP := 0.04                       ## m: stopa najwyżej tyle nad kostką postoju liczy się jako stojąca
 const PLANT_BRAKE_V := 80.0                  ## px/s: poniżej tej prędkości zwalniający krok liczy się jako hamowanie (`_braking`)
@@ -4798,9 +4800,9 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			_parts_pose_n.pose(_gp(_b["LeftHand"]), palm, kind, rl, cy, ft, _gun_info, reload_variant)
 	_sync_skin_space()
 	_place_wounds()
-	_place_back_tool(delta)
 	_place_stowed_gun()
 	_place_idle_gun(holding)
+	_place_back_tool(delta)                                       # po broni w dłoniach: kilof znika z pleców w tej samej klatce, w której pojawia się w rękach
 	_step_braid(delta)
 	_place_sidearm()
 	_place_hand_prop()
@@ -4946,9 +4948,10 @@ func _events_now() -> Dictionary:
 	for st in ["run", "run_jog", "run_back", "run_limp"]:
 		wr += float(_clip_ws.get(st, 0.0))
 	var wc := float(_clip_ws.get("crouch_walk", 0.0)) + float(_clip_ws.get("crouch_back", 0.0))
-	var name := "crouch_back" if (_back_w > 0.5 and CharClips.has("crouch_back")) else "crouch_walk"
+	_ev_back = _back_w > 0.5 and CharClips.has("run_back" if wr >= wc else "crouch_back")
+	var name := "crouch_back" if _ev_back else "crouch_walk"
 	if wr >= wc:
-		if _back_w > 0.5 and CharClips.has("run_back"):
+		if _ev_back:
 			name = "run_back"
 		elif _limp_w() > 0.5 and CharClips.has("run_limp"):
 			name = "run_limp"
@@ -4985,13 +4988,14 @@ func _step_rate(delta: float, anim: String, speed: float, eff_back := false) -> 
 	var stride := float(sd[0])
 	var v := speed / WP_PER_M
 	var back_mocap := 1.0 if (anim == "run" and eff_back) else 0.0
+	var back_low := 1.0 if (anim == "crouch_walk" and eff_back) else 0.0
 	var limp_mocap := _limp_w() if (anim == "run" and not eff_back) else 0.0
 	var back := GAIT_BACK if eff_back else 1.0
 	var steep := 1.0 + STEEP_CADENCE * terrain_steep            # stromy teren (char3d `_terrain_pose`): krótszy krok w szybszym tempie
 	var c_hi := float(g[3]) * lerpf(1.0, 1.42, maxf(back_mocap, limp_mocap))
 	var c := clampf(float(g[0]) + float(g[1]) * v, float(g[2]), c_hi) * back * steep
 	var k_min := float(g[4]) * (1.0 - STEEP_STRIDE * terrain_steep)
-	var k_max := lerpf(lerpf(float(g[5]), 1.72, limp_mocap), 2.65, back_mocap) # utykanie ma krótszy krok niż pełny sprint; bieg tyłem trzyma 100STYLE bez poślizgu
+	var k_max := lerpf(lerpf(lerpf(float(g[5]), 1.72, limp_mocap), 2.65, back_mocap), BACK_LOW_STRIDE, back_low) # utykanie ma krótszy krok niż pełny sprint; bieg tyłem trzyma 100STYLE bez poślizgu
 	var k := clampf(v / maxf(c * stride, 0.001), k_min, k_max)
 	c = clampf(v / (stride * k), float(g[2]), c_hi * back * steep)
 	var rate := STRIDE_RATE * (16.0 if eff_back != (_back_w > 0.5) or (_back_w > 0.01 and _back_w < 0.99) else 1.0)
@@ -6311,8 +6315,8 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if e.is_empty():
 		_ft[side] = {}
 		return [float(under[0]) if not is_nan(float(under[0])) else 0.0, float(under[1])]
-	var dir := signf(_cyc_rate)
-	var u := fposmod(_phase / TAU, 1.0)
+	var dir := -1.0 if _ev_back else signf(_cyc_rate)
+	var u := fposmod(0.25 - _back_ph if _ev_back else _phase / TAU, 1.0)      # zdarzenia są zmierzone w chwili klipu 0,25 − faza
 	var td := float(e[0]) if dir > 0.0 else float(e[1])           # początek podpory w kierunku biegu fazy
 	var lo := float(e[1]) if dir > 0.0 else float(e[0])
 	var x_td := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3]))
@@ -6604,6 +6608,8 @@ func _pose_legs(e: float) -> void:
 	var place_kn := smoothstep(0.10, 0.34, _place_u) * (1.0 - smoothstep(0.72, 0.94, _place_u)) * _place_w * (1.0 - moving)
 	var act_leg := _act_w * (1.0 - _clip_down)
 	var kneel_k := maxf(place_kn, act_leg if _act_kind in KNEEL_KINDS else 0.0)
+	var back_low := smoothstep(0.1, 0.6, _back_w) * smoothstep(0.1, 0.6, float(_aw.get("crouch_walk", 0.0)) / maxf(sum, 0.0001))
+	var back_run_w := smoothstep(0.1, 0.6, _back_w) * smoothstep(0.1, 0.6, float(_aw.get("run", 0.0)) / maxf(sum, 0.0001))
 	for side in ["Left", "Right"]:
 		var mix := _leg_mix(side)
 		var off: Vector3 = mix[0]
@@ -6649,14 +6655,9 @@ func _pose_legs(e: float) -> void:
 			target.y = _ankle_y # statyczna postawa: podparcie na ziemi, bez pionowego pływania klipu
 		elif _down < 0.01 and _grab_w < 0.01 and not _climbing() and (float(_aw.get("run", 0.0)) + float(_aw.get("crouch_walk", 0.0))) / maxf(sum, 0.0001) > 0.5:
 			target.y = maxf(target.y - cb_ground_drop, _ankle_y) # stopa w biegu nie zapada się pod podłoże, a w marszu tyłem w kucaniu jedna stoi
-			if float(_aw.get("crouch_walk", 0.0)) > 0.35 and _back_w > 0.35:
-				target.x = _origin_x + (target.x - _origin_x) * 1.45
-				target.y = _ankle_y + clampf(target.y - _ankle_y, 0.0, 0.045)
-			if _back_w > 0.35 and float(_aw.get("run", 0.0)) > 0.35:
-				# bieg tyłem: stopa z klipu szła zbyt wysoko przed ciałem
-				target.y = _ankle_y + clampf(target.y - _ankle_y, 0.0, 0.095)
-				if target.x > _origin_x + 0.06 and target.y > _ankle_y + 0.015:
-					tilt += deg_to_rad(-8.0)
+			# tyłem stopa idzie nisko: w nagraniu unosi się zbyt wysoko przed ciałem
+			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.045), back_low)
+			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.095), back_run_w)
 			if wade_depth > 0.02:
 				# brodzenie: opór wody, więc stopa unosi się niżej
 				var raw_lift := maxf(target.y - _ankle_y, 0.0)
@@ -6726,14 +6727,14 @@ func _pose_legs(e: float) -> void:
 		# stopa płasko (z lekkim obrotem czubka); przy upadku obraca się razem z ciałem
 		var flat := (Basis(Vector3.BACK, tilt) * rest_gb).orthonormalized()
 		var stand_b: Basis = (_stand_foot[side] as Transform3D).basis.orthonormalized()
-		var crouch_back := float(_aw.get("crouch_walk", 0.0)) > 0.35 and _back_w > 0.35
 		if _down < 0.01:
-			if crouch_back:
-				# marsz tyłem w kucaniu: odepchnięcie ze śródstopia, bez zadartych palców
-				flat = (Basis(Vector3.BACK, deg_to_rad(-8.0 if target.x > _origin_x + 0.08 else -4.0)) * stand_b).orthonormalized()
-			elif _back_w > 0.35 and float(_aw.get("run", 0.0)) > 0.35:
-				# bieg tyłem: tylna stopa ląduje na śródstopiu
-				flat = (Basis(Vector3.BACK, deg_to_rad(-22.0 if target.x < _origin_x - 0.06 else -6.0)) * stand_b).orthonormalized()
+			var grade := float(_foot_tilt[side]) * _terrain_w
+			if back_low > 0.001:                                  # marsz tyłem w kucaniu: odepchnięcie ze śródstopia, bez zadartych palców
+				var push := lerpf(-4.0, -8.0, smoothstep(-0.05, 0.25, target.x - _origin_x))
+				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(push) + grade) * stand_b).orthonormalized(), back_low)
+			if back_run_w > 0.001:                                # bieg tyłem: tylna stopa ląduje na śródstopiu
+				var land := lerpf(-6.0, -22.0, smoothstep(-0.15, 0.30, _origin_x - target.x))
+				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(land) + grade) * stand_b).orthonormalized(), back_run_w)
 			flat = flat.slerp(stand_b, maxf(0.62 * _limp_run(), 0.80 * smoothstep(0.40, 0.54, _throw_u) * (1.0 - smoothstep(0.62, 0.90, _throw_u)) * _throw_w))
 			if _act_kind == "generator":
 				flat = flat.slerp(stand_b, act_leg)
@@ -6744,7 +6745,7 @@ func _pose_legs(e: float) -> void:
 		_set_global_basis(foot, flat)
 		var toe: int = _leg_toe[side]
 		if toe >= 0:
-			var toe_w := maxf(maxf(_stand_w, 0.85 * kneel_k), 0.85 if crouch_back else 0.0)
+			var toe_w := maxf(maxf(_stand_w, 0.85 * kneel_k), 0.85 * back_low)
 			if toe_w > 0.001:
 				_sk.set_bone_pose_rotation(toe, _sk.get_bone_pose_rotation(toe).slerp(_sk.get_bone_rest(toe).basis.get_rotation_quaternion(), toe_w))
 			# czubek buta nie wchodzi w ziemię: stopa obraca się wokół kostki w tę stronę, w którą wskazuje but (u klęczącej nogi do tyłu)
@@ -6753,8 +6754,10 @@ func _pose_legs(e: float) -> void:
 				var toe_p := _gp(toe).origin
 				# najwyżej wysokość palców w pozie spoczynkowej: na płasko stojąca stopa zostaje płaska
 				var min_toe_y := minf(lerpf(0.042, 0.020, maxf(kneel_k, _back_w)), _sk.get_bone_global_rest(toe).origin.y) + float(_foot_g[side]) * _terrain_w
+				var span_ft := maxf(foot_p.distance_to(toe_p), 0.08)
+				if toe_p.x >= foot_p.x:                               # przodem w dół zbocza grunt pod palcami jest niżej niż pod piętą
+					min_toe_y -= span_ft * sin(maxf(-float(_foot_tilt[side]) * _terrain_w, 0.0))
 				if toe_p.y < min_toe_y:
-					var span_ft := maxf(foot_p.distance_to(toe_p), 0.08)
 					_rot_world(foot, Vector3.BACK, asin(clampf((min_toe_y - toe_p.y) / span_ft, 0.0, 0.72)) * (1.0 if toe_p.x >= foot_p.x else -1.0))
 
 const KNEEL_KNEE_Y := 0.075                  ## m: środek kolana nad ziemią w przyklęku
@@ -7672,12 +7675,15 @@ func _throw_arm(theta: float) -> void:
 	var hand := _palm_at("Right", Vector3.ZERO, _keyed(THROW_KEYS, 3, _throw_u).normalized(), _keyed(THROW_KEYS, 4, _throw_u))
 	_reach("Right", Transform3D(hand.basis, at), _keyed(THROW_KEYS, 2, _throw_u), _throw_w, THROW_CURL.get(throw_prop, 0.62) if _throw_u < HandRelease.THROW else 0.30, 0.90)
 
+var _place_size := Vector3(0.18, 0.10, 0.14)         ## m: wymiary podkładanego przedmiotu
 ## Podkładanie: obie dłonie trzymają ładunek z boków przed piersią, kładą go na ziemi, prawa uzbraja go z góry i ręce wracają.
 func _place_arms() -> void:
 	var u := _place_u
 	var hips := _gp(_b["Hips"]).origin
 	var chest := _gp(_b["Spine2"]).origin
-	var size := Props.bounds(_hand_prop).size if _hand_prop != null else Vector3(0.18, 0.10, 0.14)
+	if _hand_prop != null and place_t >= 0.0:
+		_place_size = Props.bounds(_hand_prop).size
+	var size := _place_size                                       # po odłożeniu dłonie wracają z tego samego rozstawu
 	var half := clampf(size.z * 0.5, 0.03, 0.14)
 	var down := smoothstep(0.14, 0.42, u)
 	var rise := smoothstep(HandRelease.PLACE, 0.86, u)

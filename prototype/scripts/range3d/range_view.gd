@@ -121,6 +121,7 @@ var _arms: Array = []                         ## zapas bez modelu postaci: [ręk
 var _fp_arms: Node3D                          ## ręce z modelu postaci gracza (fp_arms.gd) — broń bez ułożonego chwytu
 var _rig: Node3D                              ## ręce FPP z zasobu z ułożonym chwytem (fp_rig.gd); broń jest wtedy jego dzieckiem
 var _gun_xf := Transform3D.IDENTITY           ## broń w układzie kamery (bieżąca klatka)
+var _clear_was := false                       ## … i było usuwaniem zacięcia
 var _rl_was := false                          ## przeładowanie w poprzedniej klatce (początek: czy z pustego)
 var _rl_empty := false
 var _rl_u := 0.0                              ## postęp przeładowania w poprzedniej klatce (dźwięki klipu w swoich chwilach)
@@ -529,6 +530,7 @@ func _sync_gun() -> bool:
 		_rl_w = 0.0
 		_rl_b = 0.0
 		_rl_was = false
+		_clear_was = false
 		_pump_t = -1.0
 		_twang_t = -1.0
 	_gun_sig = sig
@@ -703,10 +705,11 @@ func _pose_gun(delta: float) -> void:
 	var dip := 0.0
 	var roll := 0.0
 	var rl: bool = wc.is_reloading()
-	if rl and not _rl_was:
+	if rl and (not _rl_was or (_clear_was and not wc.clearing)):      # także przeładowanie w tej samej klatce, w której skończyło się usuwanie zacięcia
 		_rl_empty = wc.mag_of(wc.cur().id) <= 0
 		_rl_u = 0.0
 	_rl_was = rl
+	_clear_was = rl and wc.clearing
 	var clip_rl: bool = rl and not wc.clearing and _rig != null and String(_rig.key) != ""
 	if rl and not clip_rl and (_rig == null or ARMS_FALLBACK):       # ręce zapasowe: broń schodzi w dół kadru (klip przeładowania sam porusza bronią, fp_grip.py)
 		dip = sin(clampf(wc.reload_progress(), 0.0, 1.0) * PI)

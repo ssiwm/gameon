@@ -79,10 +79,51 @@ func _run() -> void:
 		_check("%s %s %d px/s%s: stopa w podporze %.2f × prędkości postaci (L %.2f, P %.2f; %.2f–%.2f)" % [cs[3], anim, int(speed), " tyłem" if back else "",
 				r, ratios[0], ratios[1], cs[4], cs[5]], r >= float(cs[4]) and r <= float(cs[5]))
 		c.free()
+	_low_back()
 	_stop_start()
 	_turns()
 	print("[FOOT-SLIP] PASS (0)" if _fails == 0 else "[FOOT-SLIP] FAIL (%d)" % _fails)
 	quit(0 if _fails == 0 else 1)
+
+
+## Marsz tyłem w kucaniu: stopa w locie idzie najwyżej 4,5 cm nad ziemią, więc podpora wynika ze zdarzeń klipu (lądowanie, oderwanie), a nie
+## z wysokości. Mierzy, jak daleko stopa zjeżdża w świecie od lądowania do oderwania (netto) i jaką drogę przy tym przebywa, na jeden krok.
+const LOW_NET_PX := 3.0
+const LOW_PATH_PX := 4.8
+
+
+func _low_back() -> void:
+	for look in ["male_scav", "female_scav"]:
+		for v in [45.0, 35.0, 26.0]:
+			var c: Node2D = Char3D.new()
+			root.add_child(c)
+			c.setup(look, "m83")
+			c.back_run = true
+			var way := {"Left": 0.0, "Right": 0.0}
+			var net := {"Left": 0.0, "Right": 0.0}
+			var was := {}
+			for i in 330:
+				c.update(DT, "crouch_walk", 1.0, Vector2(1.0, 0.0), v, true)
+				if i < 90:
+					continue
+				var ev: Dictionary = c._events_now()
+				var u := fposmod(0.25 - float(c._back_ph), 1.0)
+				for side in way:
+					var x: float = c._gp(c._b[side + "Foot"]).origin.x
+					var since := fposmod(float(ev[side][1]) - u, 1.0)
+					if since >= fposmod(float(ev[side][1]) - float(ev[side][0]), 1.0):
+						was.erase(side)
+						continue
+					if was.has(side):
+						var d: float = (x - float(was[side])) * c.WP_PER_M - v * DT
+						way[side] += absf(d)
+						net[side] += d
+					was[side] = x
+			var steps := 4.0 * absf(float(c._cyc_rate))
+			c.free()
+			for side in way:
+				_check("%s marsz tyłem w kucaniu %d px/s, %s stopa: na krok zjazd %+.1f px (≤ %.1f), droga %.1f px (≤ %.1f)" % [look, int(v), "lewa" if side == "Left" else "prawa",
+						net[side] / steps, LOW_NET_PX, way[side] / steps, LOW_PATH_PX], absf(net[side]) / steps <= LOW_NET_PX and way[side] / steps <= LOW_PATH_PX)
 
 
 ## Ruszanie i zatrzymanie (char3d.gd `_plant_foot`): prędkość zmienia się jak w player.gd (ACCEL 1100, DECEL 1500 px/s²), stan wg progu

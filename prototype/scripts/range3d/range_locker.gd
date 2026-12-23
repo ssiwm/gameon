@@ -30,7 +30,7 @@ const SLIDE := 0.13                           ## m — wybrana broń wysuwa się
 const TRAY_Y := 1.02                          ## m — wysuwana półka z filcem (zakładka CZĘŚCI) przed kolbami
 const TRAY_OUT := 0.34                        ## m — półka wysunięta przed szafę
 const TRAY_LEN := 1.2                         ## m — długość półki wzdłuż tunelu
-## Kamera przy otwartej karcie: znad przegrody stanowiska 0 (DIVIDER_Y do barków — oko wyżej), z ukosa na szafę.
+## Kamera przy otwartej karcie: znad przegrody stanowiska 0 (DIVIDER_Y — oko wyżej), z ukosa na szafę.
 const CAM_EYE := Vector3(-1.05, 1.9, 0.35)
 const CAM_LOOK := Vector3(-2.62, 1.3, -1.55)  ## środek stojaka
 const CAM_LOOK_TRAY := Vector3(-2.4, 1.08, -1.55)

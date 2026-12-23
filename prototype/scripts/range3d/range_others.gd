@@ -227,6 +227,8 @@ func _room(o: Dictionary) -> float:
 	var pp = o["c3"]._parts_pose
 	for node: Node3D in pp._mag if pp != null else []:
 		for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false) + ([node] if node is MeshInstance3D else []):
+			if mi.mesh is PrimitiveMesh:                              # osprzęt zbiornika HKM-9 z kodu: nowy przy każdej zmianie broni i nigdy nie najniższy
+				continue
 			if not _hulls.has(mi.mesh):
 				var mid := mi.mesh.get_aabb().get_center().y
 				_hulls[mi.mesh] = Array(mi.mesh.create_convex_shape().points).filter(func(v: Vector3) -> bool: return v.y < mid)

@@ -380,6 +380,8 @@ func _back_to(gun: String) -> float:
 			_c.swing_t = -1.0
 			_c.set_gun(gun)
 			var mags: Array = _c._gun.find_children("*__mag", "MeshInstance3D", true, false)
+			if mags.is_empty():
+				return -INF
 			for i in 8:
 				_c.update(DT, "idle", face, dir, 0.0)
 				var points := [_hand("Left").origin]
