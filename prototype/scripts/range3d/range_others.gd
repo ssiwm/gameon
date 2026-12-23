@@ -25,6 +25,7 @@ const FLASH_K := 0.3                  ## energia błysku kolegi względem własn
 var view: Node                        ## range_view.gd (dźwięk 3D)
 var fp: Node                          ## fp_mode.gd lokalnego gracza
 var _lamp: OmniLight3D                ## światło stanowisk, tylko dla postaci kolegów: lampy toru świecą na nich od tyłu i z góry
+static var _hulls := {}               ## siatka magazynka → punkty dolnej połowy jej otoczki (`_room`)
 var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, flash_e, shot_t, cycle_t, motion, draw, bolts, low (m, o ile zszedł do ławy), probe}
 
 func setup(v: Node, f: Node) -> void:
@@ -190,9 +191,10 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 	c3.gun_recoil_m = rp.x
 	c3.gun_recoil_rad = rp.y
 	c3._on_screen = true
-	# Oparcie o ławę: postawa stojąca opuszczona o `low` na ugiętych nogach (stopy zostają na podłodze); do przeładowania wstaje, bo magazynek
-	# i dłonie schodzą wtedy poniżej blatu
-	var low := float(LOW.get(held_key, LOW_ANY)) * pose.w if c3.reload_t < 0.0 else 0.0
+	# Oparcie o ławę: postawa stojąca opuszczona o `low` na ugiętych nogach (stopy zostają na podłodze), aż na blacie oprze się ręka albo
+	# magazynek; do przeładowania wstaje, bo magazynek i dłonie schodzą wtedy poniżej blatu
+	var low := clampf(_room(o), 0.0, float(LOW.get(held_key, LOW_ANY))) if pose.w > 0.0 and c3.reload_t < 0.0 else 0.0
+	low *= pose.w
 	o["low"] = move_toward(float(o["low"]), low, LOW_SPEED * delta)
 	low = float(o["low"])
 	if low > 0.0:
@@ -218,6 +220,21 @@ func _drive(p: Node, o: Dictionary, delta: float) -> void:
 		_shot(o, d, _fit(fits, w_id))
 	fl.light_energy = float(o["flash_e"]) * float(o["flash_t"]) / FLASH_S
 	o["flash_t"] = maxf(0.0, float(o["flash_t"]) - delta)             # po ustawieniu światła: pierwsza klatka strzału ma pełny błysk
+
+## Ile postać może się opuścić, zanim magazynek trzymanej broni oprze się o blat (m). Z poprzedniej klatki, więc niżej od `o["low"]`.
+func _room(o: Dictionary) -> float:
+	var lowest := INF
+	var pp = o["c3"]._parts_pose
+	for node: Node3D in pp._mag if pp != null else []:
+		for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false) + ([node] if node is MeshInstance3D else []):
+			if not _hulls.has(mi.mesh):
+				var mid := mi.mesh.get_aabb().get_center().y
+				_hulls[mi.mesh] = Array(mi.mesh.create_convex_shape().points).filter(func(v: Vector3) -> bool: return v.y < mid)
+			for v: Vector3 in _hulls[mi.mesh]:
+				var at := mi.global_transform * v
+				if at.z < 0.0 and at.z > RangeSim.BENCH_Z:
+					lowest = minf(lowest, at.y)
+	return lowest - RangeSim.BENCH_H + float(o["low"])
 
 ## Strzał kolegi z wylotu jego broni: światło, płomień i dym, dźwięk, a po odejściu zamka łuska. Promień i ogień ciągły dają samo światło.
 func _shot(o: Dictionary, d: WeaponDef, code: int) -> void:

@@ -77,6 +77,7 @@ func run(m: Node2D) -> void:
 	_t_extras_sim()
 	await _t_special_hook()
 	await _t_coop_pose()
+	await _t_ally_brace()
 	await _t_server()
 	await _t_drill()
 	await _t_compare()
@@ -504,6 +505,54 @@ func _t_extras_sim() -> void:
 		fast_hit and up_again and sm.mover_hits == 1 and sm.mover_tries == 2)
 	var lead := RangeSim.MOVER_SPEED * bd / v
 	info("wyprzedzenie bełtu na wózek %.0f m: %.2f m (lot %.2f s)" % [-RangeSim.MOVER_Z, lead, bd / v])
+
+## Pola gracza z replikacji, które czyta range_others.gd.
+class Ally extends Node:
+	var range_pose := Vector4(0.0, 0.0, 0.0, 1.0)
+	var range_shots := 0
+	var weapon := 0
+	var w_state := 0
+	var notches := 0
+	var kit := Vector3i(-1, -1, -1)
+	var fits := PackedInt32Array()
+
+## Kolega oparty o ławę: magazynek jego broni, także z części, leży najwyżej na blacie, a postać dalej wyraźnie się opiera.
+func _t_ally_brace() -> void:
+	var others: Node3D = preload("res://scripts/range3d/range_others.gd").new()
+	main.add_child(others)
+	others.view = others
+	var ally := Ally.new()
+	ally.fits.resize(Weapons.COUNT)
+	var o: Dictionary = others._make(ally)
+	var runs := 0
+	var deepest := INF
+	var stands: Array[String] = []
+	for key in ["m83", "spread12", "sokol6", "hkm9", "lr7", "widmo1"]:
+		var w := range(Weapons.COUNT).filter(func(i: int) -> bool: return Weapons.def(i).key == key)[0] as int
+		var sets: Array = [[]] + Parts.of(key).map(func(p: Dictionary) -> String: return String(p["id"])).filter(
+			func(id: String) -> bool: return GunModel.part_info(id).get("hides", []).any(func(h: String) -> bool: return h in ["mag", "tank"])).map(func(id: String) -> Array: return [id])
+		for ids in sets:
+			ally.weapon = w
+			ally.fits[w] = Parts.encode_ids(key, ids)
+			for pitch: float in [-0.15, 0.0, 0.15]:
+				ally.range_pose = Vector4(0.0, 0.0, pitch, 1.0)
+				for i in 40:
+					others._drive(ally, o, 1.0 / 60.0)
+				runs += 1
+				var low := INF
+				for mi: MeshInstance3D in o["c3"]._gun.find_children("*", "MeshInstance3D", true, false):
+					for v in mi.mesh.get_faces() if mi.is_visible_in_tree() and mi.layers != 2 else PackedVector3Array():
+						var at := mi.global_transform * v
+						if at.z < 0.0 and at.z > RangeSim.BENCH_Z:
+							low = minf(low, at.y)
+				deepest = minf(deepest, low - RangeSim.BENCH_H)
+				if float(o["low"]) < 0.1:
+					stands.append("%s %s %.2f: %.2f m" % [key, ids, pitch, o["low"]])
+	others._release(o)
+	others.queue_free()
+	ally.free()
+	check("kolega oparty o ławę: magazynek najniżej %.1f mm od blatu w %d układach, na stojąco zostaje %s" % [deepest * 1000.0, runs, stands], deepest > -0.004 and stands.is_empty() and runs >= 24)
+	await _frames(2)
 
 ## Strzelnica w co-op: lokalny gracz publikuje stanowisko, kierunek patrzenia, przyklęk i licznik strzałów (replikowane) — z tego inni
 ## gracze rysują jego postać na sąsiednim stanowisku (range_others.gd).
