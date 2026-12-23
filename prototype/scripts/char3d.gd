@@ -7914,9 +7914,14 @@ func _pose_left_melee(gx: Transform3D, style: String, theta: float) -> void:
 	# przeciwwaga: z ręki luźnej przed pierś w zamachu, w cięciu przy boku z dala od plecaka i z powrotem
 	_pose_left_relaxed()
 	var sl := _gp(_b["LeftArm"]).origin
+	var el := _gp(_b["LeftForeArm"]).origin
+	var hand := _gp(_b["LeftHand"])
 	var w := smoothstep(0.0, 0.16, swing_t) * (1.0 - smoothstep(0.78, 1.0, swing_t))
-	var to := (_gp(_b["LeftHand"]).origin - sl).lerp(Basis(Vector3.BACK, theta * MELEE_AIM.y) * (_mc["left"] as Vector3), w)
-	_arm_ik("Left", sl + to, (_gp(_b["LeftForeArm"]).origin - sl).normalized().lerp(Vector3(-0.55, -0.75, -0.55), w))
+	var to := (hand.origin - sl).lerp(Basis(Vector3.BACK, theta * MELEE_AIM.y) * (_mc["left"] as Vector3), w)
+	_arm_ik("Left", sl + to, (el - sl).normalized().lerp(Vector3(-0.55, -0.75, -0.55), w))
+	if _hand.has("Left"):                                         # dłoń idzie za kierunkiem przedramienia, nie za jego skrętem (podział skrętu zależy od `twist`)
+		var fore := (_gp(_b["LeftHand"]).origin - _gp(_b["LeftForeArm"]).origin).normalized()
+		_set_hand("Left", Basis(Quaternion((hand.origin - el).normalized(), fore)) * hand.basis)
 
 func _pose_relaxed_arm(side: String) -> void:
 	var sgn := 1.0 if side == "Right" else -1.0
