@@ -142,7 +142,7 @@ const SPEC := {
 		# poślizg stopy 0,023 < 0,03 w 30/60/120 kl./s i brak wejścia butem w ścianę 14 px; dłonie wyżej i na zewnątrz przez `gait_hand`,
 		# żeby tasak nie wchodził w fartuch ani podłogę), osiadanie klatki `plant` i kroki `steps` (EnemyFx.step).
 		"fit": ["height", 44.0], "frame_h": 58.0, "cycle": 0.40, "gait": "heavy", "gait_hand": Vector3(0.06, -0.02, 0.04), "gait_hand_amp": 0.28,
-		"steps": {"own": ["rzeznik_step", 5], "db": -6.5, "pitch": 0.62, "ground": -7.0}, "fall_snd": ["rzeznik_fall", 2, -5.0, 1.0], "plant": [2.2, 15.0, 0.3, 0.0],
+		"steps": {"own": ["rzeznik_step", 5], "db": -4.5, "pitch": 0.62, "ground": -7.0, "light": 5.0}, "fall_snd": ["rzeznik_fall", 2, -5.0, 1.0], "plant": [2.2, 15.0, 0.3, 0.0],
 		# Etap 3 (raport Rzeznik-AAA A5): strefy trafień — kula w głowę odrzuca czaszkę przy sztywnym tułowiu, śrut/wybuch robi ciężki krok w tył
 		"hit_zones": {"head": [22.0, 10.0, 0.50], "heavy": [1.65, 0.22, 0.70]},
 		"prof": {"windup": "cleave", "lean": 2.0, "lean_walk": 5.0}, "body_motion": true, "eye_glow": 0.0, "attack_kind": "cleave", "clips": true, "clip_amp": 0.6, "stun": true,

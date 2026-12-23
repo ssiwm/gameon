@@ -673,7 +673,7 @@ def _rzeznik() -> None:
     cięcia, zapowiedź szarży (`rzeznik_charge`) wybucha krzykiem w 1,0 s, gdy rusza; ryk po wykryciu (`rzeznik_alert`) ma szczyt w 0,2–0,55 s
     razem z obłokami pary. Tasak: świst (`rzeznik_swing`), w grunt (`rzeznik_chop`), w beton i blachę (`rzeznik_clang`), w ciało (`rzeznik_cut`).
     Ciało: krok (`rzeznik_step`), poślizg (`rzeznik_skid`), ból (`rzeznik_hurt`), otrząśnięcie (`rzeznik_recover`), śmierć (`rzeznik_death`)
-    i upadek z brzękiem tasaka (`rzeznik_fall`)."""
+    wyskok z dołu (`rzeznik_leap`) i upadek z brzękiem tasaka (`rzeznik_fall`)."""
     def chain(r: Rng, n: int, t0: float, t1: float, count: int, g: float = 1.0) -> np.ndarray:
         """Brzęk łańcucha: krótkie ogniwa o losowych wysokościach, coraz rzadsze i cichsze."""
         out = np.zeros(n)
@@ -694,12 +694,12 @@ def _rzeznik() -> None:
 
     for i in range(5):                                        # krok: bosa, ciężka pięta w bucie — tąpnięcie, mlaśnięcie skóry, ogniwo łańcucha
         r = Rng(0xED40 + i * 2131)
-        n = ms(330)
+        n = ms(250)                                           # krok co 0,2 s: dłuższy zlewałby się w szum
         x = np.zeros(n)
-        _put(x, thump(.24, vary(r, 92.0, .08), 36.0, .03, .06), 0.0, 1.0)
+        _put(x, thump(.2, vary(r, 92.0, .08), 36.0, .03, .055), 0.0, 1.0)
         _put(x, burst(ms(130), r, 1500, 260, .03, color=.6), .001, .55)
         _put(x, burst(ms(90), r, 900, 300, .022, color=.7), .055 + .008 * i, .3)
-        x = d.mix([(x, 1.0), (chain(r, n, .05, .20, 2 + i % 2, .05), 1.0)], n)
+        x = d.mix([(x, 1.0), (chain(r, n, .04, .14, 2 + i % 2, .05), 1.0)], n)
         finalize("rzeznik_step_%d" % (i + 1), d.filt(x, "hp", 34.0, order=2), lufs=-19.0, fade_out_ms=40)
 
     for i in range(2):                                        # zamach: wdech, zaciśnięty stęk rosnący z tasakiem, ucięty w chwili ciosu
@@ -815,6 +815,14 @@ def _rzeznik() -> None:
             _put(x, steel(r, vary(r, 540.0, .04), .3, .4), t0, g)
         x = d.mix([(x, 1.0), (chain(r, n, .06, .5, 8), .10)], n)
         finalize("rzeznik_fall_%d" % (i + 1), d.saturate(d.filt(x, "hp", 30.0, order=2), 1.7), lufs=-14.0, fade_out_ms=200)
+
+    for i in range(2):                                        # wyskok z dołu: jeden stęk wysiłku z wybicia, bez narastania (nie zapowiedź ciosu)
+        r = Rng(0xEE60 + i * 2297)
+        n = ms(520)
+        v = throat(ms(430), r, [(0, 98 + 6 * i), (.06, 126), (.2, 104), (.43, 62)], (("gutt", 1.0), ("o", .8), ("a", .4)), [(0, 0), (.015, 1), (.14, .7), (.43, 0)], 23.0, .6)
+        push = d.mix([(thump(.24, 92, 36, .03, .07), 1.0), (burst(ms(90), r, 1500, 300, .02, color=.5), .4)])
+        x = d.saturate(d.mix([(v, 1.0, .02), (push, .45), (chain(r, n, .06, .3, 4), .10)], n) * 1.4, 2.2)
+        finalize("rzeznik_leap_%d" % (i + 1), d.reverb(x, ir("close"), wet=.1, keep_len=True), lufs=-15.0, fade_out_ms=80)
 
     for i in range(2):                                        # hamowanie podeszwami po szarży: 0,55 s orania gruntu, łańcuch leci w przód
         r = Rng(0xEE40 + i * 2861)

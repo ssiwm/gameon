@@ -2440,7 +2440,7 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				if cfg.has("claws"):                                           # Skoczek (S3): suchy stukot pazurów
 					EnemyFx.claws(parent, at, feet_surface(at), cfg, bool(ev["light"]), bool(ev.get("charge", false)), dir, on_screen)
 					continue
-				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
+				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)), bool(ev.get("light", false)))
 			"claws_land":                                                     # Skoczek (S1): chrzęst pazurów przy lądowaniu
 				EnemyFx.claws_land(parent, feet, feet_surface(feet), cfg, float(ev["k"]), on_screen)
 			"drag":

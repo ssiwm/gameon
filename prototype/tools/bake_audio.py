@@ -101,7 +101,7 @@ CAPTIONS = {
     "nest_swell": ["[Nest swells, about to burst]", 3], "nest_burst": ["[Nest bursts, acid hisses]", 3],
     "kaplan_scream": ["[Wailing scream]", 3], "rzeznik_roar": ["[Heavy roar]", 3], "rzeznik_alert": ["[Heavy, hoarse roar]", 3], "rzeznik_heave": ["[Strained grunt, chain rattles]", 3], "rzeznik_charge": ["[Low growl swells into a yell]", 3],
     "rzeznik_chop": ["[Cleaver bites into the ground]", 2], "rzeznik_clang": ["[Cleaver clangs]", 2], "rzeznik_cut": ["[Cleaver cuts flesh]", 2], "rzeznik_hurt": ["[Winded groan]", 2],
-    "rzeznik_recover": ["[Snorts, shakes it off]", 1], "rzeznik_death": ["[Long dying roar]", 3], "rzeznik_fall": ["[Massive body drops, steel clatters]", 2], "rzeznik_skid": ["[Boots plough the ground]", 1], "rzeznik_step": ["[Heavy steps, chain]", 0],
+    "rzeznik_recover": ["[Snorts, shakes it off]", 1], "rzeznik_death": ["[Long dying roar]", 3], "rzeznik_fall": ["[Massive body drops, steel clatters]", 2], "rzeznik_skid": ["[Boots plough the ground]", 1], "rzeznik_step": ["[Heavy steps, chain]", 0], "rzeznik_leap": ["[Grunt, heavy leap]", 2],
     "zerca_grab": ["[Rasping screech]", 3], "zerca_warn": ["[Something breathes nearby]", 1], "moth_flutter": ["[Fluttering wings]", 1], "moth_dust": ["[Coughing]", 2], "moth_crack": ["[Wings crackle]", 0],
     "shell_ricochet": ["[Stone ricochet]", 1], "shell_crack": ["[Stone plate cracks]", 2], "lupacz_squeal": ["[Squeal]", 2],
     "claw_scrape": ["[Claws scraping rock]", 3], "mole_grab": ["[Ground bursts, something grabs]", 3],

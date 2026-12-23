@@ -1123,6 +1123,14 @@
   "sfx/enemies/rzeznik_hurt_3",
   0
  ],
+ "rzeznik_leap_1": [
+  "sfx/enemies/rzeznik_leap_1",
+  0
+ ],
+ "rzeznik_leap_2": [
+  "sfx/enemies/rzeznik_leap_2",
+  0
+ ],
  "rzeznik_recover_1": [
   "sfx/enemies/rzeznik_recover_1",
   0

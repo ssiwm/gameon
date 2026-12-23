@@ -122,10 +122,15 @@ func windup_voice() -> String:
 	var ev := "charge" if e._sp == 1 else ("throw" if e._sp == 3 else "attack")
 	return ev if not EnemyDefs.voice(String(e.kind), ev).is_empty() else "attack"
 
+## Głos wyskoku z dołu: stęk wysiłku Rzeźnika (`climb`), żeby nie zapowiadał cięcia, którego nie ma; Wołek ryczy jak przy ciosie.
+func climb_voice() -> String:
+	return "climb" if not EnemyDefs.voice(String(e.kind), "climb").is_empty() else "attack"
+
 ## Dopasowanie głosu do zamachu (`voice_breath`, raport Rzeznik-AAA S2): zapowiedź trwa 1,3× dłużej na łatwym i 0,8× na trudnym, a stęk ma się
-## skończyć razem z nią. Czas zna też klient (`windup_duration` z `_sync`); granice jak u Żyły (boss.gd `warn_pitch`), żeby głos nie zmieniał postaci.
-const RATE_MIN := 0.85
-const RATE_MAX := 1.2
+## skończyć razem z nią, a krzyk szarży paść, gdy rusza. Czas zna też klient (`windup_duration` z `_sync`). Granice obejmują wszystkie poziomy trudności:
+## przy 0,85 (jak u Żyły) stęk na łatwym kończył się 0,12 s przed ciosem.
+const RATE_MIN := 0.76
+const RATE_MAX := 1.25
 func windup_rate() -> float:
 	if not bool(e._def.get("voice_breath", false)):
 		return 1.0
@@ -133,37 +138,41 @@ func windup_rate() -> float:
 	var real := float(e.view_info().get("windup_duration", 0.0))
 	return clampf(base / real, RATE_MIN, RATE_MAX) if real > 0.0 else 1.0
 
-## Głos, który właśnie trwa (`voice_breath`): zamach albo szarża. Zachwiany, ogłuszony albo zabity urywa go w pół — bez tego ryk zapowiadał cios,
-## którego już nie będzie. Krzyk szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym peerze, ze stanu, który klient i tak dostaje.
-var _breath := ""
+## Jedno gardło (`voice_breath`): nowy głos urywa poprzedni. Zapowiedź milknie, gdy Rzeźnik zostanie zachwiany, ogłuszony albo zabity — bez tego ryk
+## zapowiadał cios, którego już nie będzie; ryk zauważenia ustępuje zapowiedzi, oszołomieniu i śmierci, a restart misji ucisza wszystko. Krzyk
+## szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym peerze, ze stanu, który klient i tak dostaje; drugi Rzeźnik ma własny głos.
+const THROAT := ["attack", "charge", "alert", "daze", "recover", "climb", "death"]
+var _breath := ""                     ## trwająca zapowiedź: „attack”, „charge” albo pusto
+var _throat := "off"                  ## stan gardła w ostatniej klatce: „off” (śpi), „dead”, „stun”, „attack”, „charge” albo „” (idzie)
 func present(_delta: float) -> void:
 	if not bool(e._def.get("voice_breath", false)):
 		return
 	var now := ""
-	if e.alive:
+	if e.alive and e.active:
 		now = "attack" if e.winding and e._sp == 0 else ("charge" if e._sp == 1 or (_breath == "charge" and e._sp in [2, 5]) else "")
 	if _breath != "" and now != _breath:
-		_hush()
+		_hush([_breath])
 		if now != "" and e.winding:
 			e._voiced_winding = false                              # cios przeszedł w szarżę między dwiema paczkami: zbocze `winding` zginęło, głos szarży nie może
 	_breath = now
+	var st: String = "dead" if not e.alive else ("off" if not e.active else ("stun" if e._sp == 4 else now))
+	if st != _throat:
+		match st:
+			"dead": _hush(THROAT.filter(func(ev: String) -> bool: return ev != "death"))
+			"off": _hush(THROAT)
+			"stun": _hush(["alert", "recover", "climb"])
+			"attack", "charge": _hush(["alert", "recover", "climb"])
+		_throat = st
 
-func _hush() -> void:
-	var v: Array = EnemyDefs.voice(String(e.kind), _breath)
-	if v.is_empty():
-		return
-	if e.is_inside_tree():
-		for o in e.get_tree().get_nodes_in_group("enemies"):
-			if o == e or o.get("_beh") == null or o.kind != e.kind:      # Stalker, gniazdo i Żyła w tej grupie nie mają `_beh` ani `kind`
-				continue
-			if o._beh._breath == _breath:
-				return                                             # drugi Rzeźnik zamachuje się w tej chwili: jego ostrzeżenie zostaje
-	Audio.fade_voices(String(v[0]))
+func _hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = EnemyDefs.voice(String(e.kind), ev)
+		if not v.is_empty():
+			Audio.fade_voices(String(v[0]), 0.08, e.get_instance_id())
 
 func on_exit() -> void:
-	if _breath != "":
-		_hush()
-		_breath = ""
+	if bool(e._def.get("voice_breath", false)):
+		_hush(THROAT)
 
 func view_extra(d: Dictionary) -> void:
 	if e._sp in [1, 3]:
@@ -432,9 +441,9 @@ func _tick_climb(delta: float, target: Node2D) -> bool:
 	e.velocity.y = e.JUMP_V
 	e.velocity.x = climb_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed")
 	if NoiseMgr.has_network():
-		e._cue_fx.rpc("attack")
+		e._cue_fx.rpc(climb_voice())
 	else:
-		e._cue_fx("attack")
+		e._cue_fx(climb_voice())
 	return true
 
 ## Plan wyskoku: uwięziony (pieszo nie dojdzie do domu) i na trasie do celu, śladu albo domu najbliższa krawędź JUMP zaczyna się na jego poziomie, w zasięgu `CLIMB_REACH` px.

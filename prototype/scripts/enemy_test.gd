@@ -825,7 +825,7 @@ func _test_wolek_rhythm() -> void:
 	r._sp = 1
 	r._beh.sp_t = 0.5
 	r._beh.sp_duration = 1.0
-	check("Rzeźnik: własna zapowiedź szarży `charge_butcher`, głos `attack` (nie miesza się z `charge_paw` Wołka)", r.view_info().get("motion_action") == "charge_butcher" and r._beh.windup_voice() == "attack" and r._beh.charge_clip() == "charge_butcher")
+	check("Rzeźnik: własna zapowiedź szarży `charge_butcher`, głos `charge` (nie miesza się z `charge_paw` Wołka)", r.view_info().get("motion_action") == "charge_butcher" and r._beh.windup_voice() == "charge" and r._beh.charge_clip() == "charge_butcher")
 	r._sp = 0
 	r._beh.charge_t = 0.0
 	check("Rzeźnik: własne pola rozpędu, poślizgu, odrzutu, otrząśnięcia i równowagi (bez rzutów Wołka)",
@@ -4204,7 +4204,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue

@@ -5,7 +5,7 @@ extends SceneTree
 ## migawek i zdarzeń sieciowych, a host je wysyła. Zapowiedź skrojona do trudności i urywana, gdy Rzeźnik ją przerwie. Wołek i pozostali: rodziny dźwięków bez zmian.
 ##   godot --headless --path prototype -s tools/test_rzeznik_sounds.gd     → ostatni wiersz: [RZEZNIK-SOUNDS] PASS / FAIL
 const DT := 1.0 / 60.0
-const FAMS := {"step": 5, "heave": 2, "swing": 3, "chop": 3, "clang": 3, "cut": 2, "alert": 2, "charge": 2, "hurt": 3, "recover": 2, "death": 2, "fall": 2, "skid": 2}
+const FAMS := {"step": 5, "heave": 2, "swing": 3, "chop": 3, "clang": 3, "cut": 2, "alert": 2, "charge": 2, "hurt": 3, "recover": 2, "death": 2, "fall": 2, "skid": 2, "leap": 2}
 class Errors extends Logger:
 	var seen: Array[String] = []
 	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _traces: Array[ScriptBacktrace]) -> void:
@@ -66,6 +66,13 @@ class HostPeer extends ClientPeer:
 		sent += 1
 		return OK
 
+class Boards extends Node2D:
+	var hits := 0
+	func hit_rect() -> Rect2:
+		return Rect2(10.0, -32.0, 6.0, 32.0)
+	func take_hit(_h: Dictionary) -> void:
+		hits += 1
+
 var _errors := Errors.new()
 var _fails := 0
 var _started := false
@@ -95,6 +102,12 @@ func _heard(fading := false) -> Array:
 			out.append(String(p.get_meta("fam", "")))
 	out.sort()
 	return out
+
+func _volume(fam: String) -> float:
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam:
+			return p.volume_db
+	return -INF
 
 func _pitch(fam: String) -> float:
 	for p: AudioStreamPlayer2D in A._pos_pool:
@@ -158,14 +171,14 @@ func _data() -> void:
 	for ev in voice:
 		if not String(voice[ev][0]).begins_with("rzeznik_"):
 			bad.append("%s: pożyczony %s" % [ev, voice[ev][0]])
-	for ev in ["attack", "charge", "alert", "daze", "crash", "recover", "cut", "skid", "death", "sleep"]:
+	for ev in ["attack", "charge", "alert", "daze", "crash", "recover", "cut", "skid", "climb", "death", "sleep"]:
 		if not voice.has(ev):
 			bad.append("brak głosu " + ev)
 	var fams: Array = []
-	for ev in ["attack", "charge", "alert", "daze", "recover", "cut", "skid", "death"]:
+	for ev in ["attack", "charge", "alert", "daze", "recover", "cut", "skid", "climb", "death"]:
 		if voice.has(ev) and not fams.has(voice[ev][0]):
 			fams.append(voice[ev][0])
-	_ok(bad.is_empty() and fams.size() == 8, "dane: same własne głosy, każda akcja inna rodzina %s %s" % [fams, bad])
+	_ok(bad.is_empty() and fams.size() == 9, "dane: same własne głosy, każda akcja inna rodzina %s %s" % [fams, bad])
 	bad.clear()
 	var pl := FileAccess.get_file_as_string("res://translations/ui.csv")
 	for f in FAMS:
@@ -189,7 +202,7 @@ func _windups() -> void:
 	for lv in [0, 1, 2]:
 		Diff.level = lv
 		var m: float = Diff.m("enemy_windup")
-		var want := clampf(1.0 / m, 0.85, 1.2)
+		var want := 1.0 / m
 		for charge in [false, true]:
 			var fam: String = "rzeznik_charge" if charge else "rzeznik_heave"
 			var base := 1.0 if charge else 0.8
@@ -208,12 +221,11 @@ func _windups() -> void:
 			_client(true)
 			_net(cli, true, 1 if charge else 0, base * m)
 			var c := _heard()
-			var rate: float = cli._beh.windup_rate()
+			var cp := _pitch(fam)
 			_client(false)
 			cli.free()
-			_ok(h == [fam] and c == [fam] and absf(hp - want) <= 0.0601 and (lv == 1 or absf(hp - want) < absf(hp - 1.0) + 0.0601),
-				"zapowiedź %s, trudność %d: host %s, klient %s, tempo %.2f (cel %.2f)" % [fam, lv, h, c, hp, want])
-			_ok(is_equal_approx(rate, want), "zapowiedź %s, trudność %d: tempo z migawki %.2f" % [fam, lv, rate])
+			_ok(h == [fam] and c == [fam] and absf(hp - want) <= 0.0151 and absf(cp - want) <= 0.0151,
+				"zapowiedź %s, trudność %d: host %s, klient %s, tempo %.2f i %.2f (okno wymaga %.2f)" % [fam, lv, h, c, hp, cp, want])
 	Diff.level = keep
 
 func _strike() -> void:
@@ -232,6 +244,14 @@ func _strike() -> void:
 	r._windup_target = v
 	r._resolve_attack()
 	_ok(v.hits == 1 and not _heard().has("rzeznik_cut"), "chybienie: bez dźwięku cięcia %s" % [_heard()])
+	_quiet()
+	var wall := Boards.new()                                      # cios w barykadę, choć gracz stoi w zasięgu: deski to nie ciało
+	v.global_position = Vector2(18.0, 0.0)
+	r._windup_target = v
+	r._windup_wall = wall
+	r._resolve_attack()
+	_ok(wall.hits == 1 and v.hits == 1 and not _heard().has("rzeznik_cut"), "cios w deski: bez dźwięku cięcia %s" % [_heard()])
+	wall.free()
 	_quiet()
 	Fx.cleave(world, Vector2.ZERO, 1.0, "dirt")
 	_ok(_heard() == ["rzeznik_swing"], "zamach: świst tasaka %s" % [_heard()])
@@ -265,6 +285,11 @@ func _moves() -> void:
 	fake.ev = {"ev": "step", "charge": false, "hand": false, "light": false, "tread": 1.0}
 	view._enemy_fx(fake, r, false, false)
 	_ok(_heard() == ["rzeznik_step", "step_dirt"], "krok: własny i pod nim powierzchnia %s" % [_heard()])
+	var loud := _volume("rzeznik_step")
+	_quiet()
+	fake.ev["light"] = true
+	view._enemy_fx(fake, r, false, false)
+	_ok(loud - _volume("rzeznik_step") > 2.9, "krok: co drugi lżejszy (%.1f i %.1f dB)" % [loud, _volume("rzeznik_step")])
 	var cfg: Dictionary = (load("res://scripts/enemy3d.gd") as GDScript).SPEC["rzeznik"]["steps"]
 	_quiet()
 	Fx.step(world, Vector2.ZERO, "water", cfg, true, 1.0, false)
@@ -288,7 +313,14 @@ func _moves() -> void:
 	_quiet()
 	r._ai = r.Ai.CHASE
 	r._sync(r.global_position, r.hp, true, true, false, 0, r.Ai.ALERT, 1.0)
-	_ok(_heard() == ["rzeznik_alert"], "klient, zauważył gracza: %s" % [_heard()])
+	var seen := _heard()
+	_quiet()
+	r._crash_fx()
+	_ok(_heard() == ["impact_hard", "rzeznik_hurt"], "klient, ściana: %s" % [_heard()])
+	_quiet()
+	r._cue_fx(r._beh.climb_voice())
+	_ok(_heard() == ["rzeznik_leap"], "wyskok z dołu: stęk, nie zapowiedź ciosu %s" % [_heard()])
+	_ok(seen == ["rzeznik_alert"], "klient, zauważył gracza: %s" % [seen])
 	_client(false)
 	_ok(view.corpse_heard("rzeznik", false) and view.corpse_heard("wolek", true) and not view.corpse_heard("wolek", false), "upadek zza kadru: słychać tylko Rzeźnika")
 	_quiet()
@@ -298,41 +330,90 @@ func _moves() -> void:
 	view.free()
 	r.free()
 
-## Przerwana zapowiedź milknie: [stan `_sp`, zapowiedź] kolejnych migawek → rodzina ma ucichnąć.
+## Przerwana zapowiedź milknie: [głos, `_sp` zapowiedzi, stany `_sp` w kolejnych migawkach, czy ma ucichnąć] — na ścieżce serwera i klienta.
 func _breaks() -> void:
 	var other := Node2D.new()                                     # jak Stalker, gniazdo i Żyła: w grupie wrogów, ale bez `kind` i `_beh`
 	world.add_child(other)
 	other.add_to_group("enemies")
-	for c in [["heave", 0, [[4, false]], true, "zachwiany w zamachu"], ["charge", 1, [[4, false]], true, "zachwiany w zapowiedzi szarży"],
-			["charge", 1, [[2, false], [4, false]], true, "ściana w szarży"], ["charge", 1, [[2, false]], false, "bieg: krzyk gra dalej"],
-			["charge", 1, [[2, false], [5, false]], false, "poślizg: krzyk gra dalej"]]:
-		var fam := "rzeznik_" + String(c[0])
-		var e := _spawn()
-		_net(e, true, int(c[1]), 1.0)
-		var on := _heard().has(fam)
-		for s in c[2]:
-			_net(e, bool(s[1]), int(s[0]))
-		_ok(on and _heard(true).has(fam) == bool(c[3]) and _heard().has(fam) != bool(c[3]), "%s: gra %s, cichnie %s" % [c[4], _heard(), _heard(true)])
-		e.free()
-	var d := _spawn()
-	_net(d, true, 0, 1.0)
-	_net(d, false, 0, 0.0, false)
-	_ok(_heard(true) == ["rzeznik_heave"] and _heard().has("rzeznik_death"), "śmierć w zamachu: stęk cichnie %s, głos śmierci %s" % [_heard(true), _heard()])
-	d.free()
+	for net in [false, true]:
+		var who := "klient" if net else "host"
+		for c in [["heave", 0, [4], true, "zachwiany w zamachu"], ["charge", 1, [4], true, "zachwiany w zapowiedzi szarży"],
+				["charge", 1, [2, 4], true, "ściana w szarży"], ["charge", 1, [2], false, "bieg: krzyk gra dalej"], ["charge", 1, [2, 5], false, "poślizg: krzyk gra dalej"]]:
+			var fam := "rzeznik_" + String(c[0])
+			var e := _spawn()
+			_client(net)
+			_net(e, true, int(c[1]), 1.0)
+			var on := _heard().has(fam)
+			for s in c[2]:
+				_net(e, false, int(s))
+			_ok(on and _heard(true).has(fam) == bool(c[3]) and _heard().has(fam) != bool(c[3]), "%s, %s: gra %s, cichnie %s" % [who, c[4], _heard(), _heard(true)])
+			_client(false)
+			e.free()
+		var d := _spawn()
+		_client(net)
+		_net(d, true, 0, 1.0)
+		_net(d, false, 0, 0.0, false)
+		_ok(_heard(true) == ["rzeznik_heave"] and _heard().has("rzeznik_death"), "%s, śmierć w zamachu: stęk cichnie %s, głos śmierci %s" % [who, _heard(true), _heard()])
+		_net(d, false, 0, 0.0, false)
+		_ok(_heard().has("rzeznik_death"), "%s: ryk śmierci gra dalej" % who)
+		_client(false)
+		d.free()
+		# ryk zauważenia: ustępuje zapowiedzi, oszołomieniu i śmierci, ale dogrywa, gdy Rzeźnik tylko rusza
+		for c in [[true, 0, true, true, "zamach"], [true, 1, true, true, "zapowiedź szarży"], [false, 4, true, true, "zachwianie"], [false, 0, false, true, "śmierć"], [false, 0, true, false, "sam pościg"]]:
+			var e := _spawn()
+			_client(net)
+			e._ai = e.Ai.CHASE
+			e._sync(e.global_position, e.hp, true, true, false, 0, e.Ai.ALERT, 1.0)
+			e._present_tick(DT)
+			var on := _heard() == ["rzeznik_alert"]
+			_net(e, bool(c[0]), int(c[1]), 1.0 if bool(c[0]) else 0.0, bool(c[2]))
+			_ok(on and _heard(true).has("rzeznik_alert") == bool(c[3]), "%s, ryk zauważenia i %s: gra %s, cichnie %s" % [who, c[4], _heard(), _heard(true)])
+			_client(false)
+			e.free()
+		# dwóch naraz: cichnie głos przerwanego, drugi gra dalej — w zamachu i w biegu szarży
+		for st in [0, 1]:
+			var fam: String = "rzeznik_charge" if st == 1 else "rzeznik_heave"
+			var a := _spawn()
+			var b := _spawn()
+			_client(net)
+			_net(b, true, st, 1.0)
+			if st == 1:
+				_net(b, false, 2)
+			_net(a, true, st, 1.0)
+			_net(a, false, 4)
+			var one := _heard(true) == [fam] and _heard().has(fam) and _owner_plays(b, fam) and not _owner_plays(a, fam)
+			_net(b, false, 4)
+			_ok(one and not _heard().has(fam), "%s, dwóch Rzeźników, %s: milknie tylko przerwany" % [who, fam])
+			_client(false)
+			a.free()
+			b.free()
+	# prawdziwe zdarzenia serwera: utrata równowagi, ściana, śmierć i restart misji w środku zapowiedzi
+	for c in [["utrata równowagi", func(e: CharacterBody2D) -> void: e._beh.poise_break(0.9)], ["ściana", func(e: CharacterBody2D) -> void: e._beh._crash()],
+			["śmierć", func(e: CharacterBody2D) -> void: e._die()], ["restart misji", func(e: CharacterBody2D) -> void: e.reset_enemy()]]:
+		for sp in [0, 1]:
+			var fam: String = "rzeznik_charge" if sp == 1 else "rzeznik_heave"
+			var e := _spawn()
+			e.winding = true
+			e._sp = sp
+			e._windup = 0.8 if sp == 0 else 0.0
+			e._beh.sp_t = float(sp)
+			e._present_tick(DT)
+			var on := _heard() == [fam]
+			(c[1] as Callable).call(e)
+			e._present_tick(DT)
+			_ok(on and _heard(true) == [fam] and not _heard().has(fam), "host, %s, %s: cichnie %s, gra %s" % [c[0], fam, _heard(true), _heard()])
+			e.free()
+	var z := _spawn()
+	z._die()
+	z._present_tick(DT)
+	z.reset_enemy()
+	z._present_tick(DT)
+	_ok(_heard(true).has("rzeznik_death"), "restart misji ucisza ryk śmierci: %s" % [_heard(true)])
+	z.free()
 	var x := _spawn()
 	_net(x, true, 0, 1.0)
 	x.free()
 	_ok(_heard(true) == ["rzeznik_heave"], "usunięty w zamachu: stęk cichnie %s" % [_heard(true)])
-	var a := _spawn()
-	var b := _spawn()
-	_net(a, true, 0, 1.0)
-	_net(b, true, 0, 1.0)
-	_net(a, false, 4)
-	_ok(_heard().has("rzeznik_heave") and _heard(true).is_empty(), "dwóch Rzeźników: przerwany nie ucisza zamachu drugiego")
-	_net(b, false, 4)
-	_ok(not _heard().has("rzeznik_heave"), "dwóch Rzeźników: po drugim przerwaniu cisza")
-	a.free()
-	b.free()
 	_client(true)
 	var s := _spawn()
 	_net(s, true, 0, 1.0)
@@ -344,6 +425,12 @@ func _breaks() -> void:
 	for i in 20:
 		await process_frame
 	_quiet()
+
+func _owner_plays(e: Node, fam: String) -> bool:
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam and not p.has_meta("fade") and int(p.get_meta("owner", 0)) == e.get_instance_id():
+			return true
+	return false
 
 func _death() -> void:
 	var h := _spawn()
@@ -379,6 +466,7 @@ func _others() -> void:
 	_quiet()
 	w.behavior_fx("skid")
 	_ok(_heard() == ["claw_scrape", "dig_gravel"], "Wołek: poślizg bez zmian %s" % [_heard()])
+	_ok(w._beh.climb_voice() == "attack", "Wołek: wyskok z dołu bez zmian")
 	_quiet()
 	w._crash_fx()
 	_ok(_heard() == ["impact_hard"], "Wołek: ściana bez zmian %s" % [_heard()])
@@ -386,6 +474,15 @@ func _others() -> void:
 	w._die()
 	_ok(_heard() == ["impact_flesh"], "Wołek: śmierć bez zmian %s" % [_heard()])
 	w.free()
+	for k in ["skoczek", "lupacz", "trzosek"]:
+		var o := _spawn(k)
+		_quiet()
+		o._crash_fx()
+		_ok(_heard() == ["impact_hard"], "%s: łoskot lądowania i ściany bez zmian %s" % [k, _heard()])
+		_quiet()
+		o._die()
+		_ok(_heard() == ["impact_flesh"], "%s: śmierć bez zmian %s" % [k, _heard()])
+		o.free()
 	_quiet()
 	Fx.step(world, Vector2.ZERO, "dirt", (load("res://scripts/enemy3d.gd") as GDScript).SPEC["wolek"]["steps"], false, 1.0, false)
 	_ok(_heard() == ["land_hard", "step_dirt"], "Wołek: krok bez zmian %s" % [_heard()])

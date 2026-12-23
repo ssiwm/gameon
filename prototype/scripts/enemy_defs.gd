@@ -195,7 +195,7 @@ const DEFS := {
 		# `warm` — rodziny kroków i tasaka (enemy_fx.gd), wczytane przed walką
 		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_step", 5], ["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
 		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
-			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0],
+			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0], "climb": ["rzeznik_leap", 2, -3.0, 1.0],
 			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
 	},
 	# Żerca (GDD §7.2, F4d): elita-porywacz, ZAMASKOWANY do porwania (niewidoczny i nietrafialny). Wyczuwa krew — leżących graczy (nie ludzi na nogach) w `devour.sense` px po trasie; skrada się, **porywa** (ujawnia się) i ciąga ze spowolnieniem

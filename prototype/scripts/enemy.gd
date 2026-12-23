@@ -220,7 +220,7 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss", "crash", "recover", "cut", "skid"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss", "crash", "recover", "cut", "skid", "climb"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
@@ -2067,10 +2067,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String, rate := 1.0) -> void:
+func _voice(event: String, rate := 1.0, jitter := 0.06) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty():
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate)
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter, get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2124,7 +2124,7 @@ func _present_tick(delta: float) -> void:
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice(_beh.windup_voice(), _beh.windup_rate())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06)                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
 		if alive:

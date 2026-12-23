@@ -68,13 +68,16 @@ static func _shake(tree: SceneTree, pos: Vector2, cfg: Vector2) -> void:
 ## z grudkami spod stopy i mocniejszym wstrząsem. `cfg` — SPEC `steps` modelu (`db`, `pitch`, `thud` dB tąpnięcia względem kroku).
 ## `hand`: para kostek dłoni w galopie (A1) — ciszej, mniej pyłu, bez grudek.
 ## `own` w `cfg` (Rzeźnik, raport Rzeznik-AAA S1): własny krok [rodzina, wariantów] — but, fartuch i łańcuch — a krok po powierzchni zostaje pod nim
-## (`ground` dB względem niego), żeby dalej było słychać, po czym idzie; w wodzie na odwrót: plusk na wierzchu.
-static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, charging: bool, dir: float, on_screen: bool, hand := false) -> void:
+## (`ground` dB względem niego), żeby dalej było słychać, po czym idzie; w wodzie na odwrót: plusk na wierzchu. Stawia 5 kroków na sekundę, więc
+## co drugi (`light`) jest o `cfg.light` dB cichszy: słychać ciężki, kulawy chód, a nie terkot.
+static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, charging: bool, dir: float, on_screen: bool, hand := false, light := false) -> void:
 	var db := float(cfg.get("db", -9.0)) + (4.0 if charging else 0.0) - (KNUCKLE_DB if hand else 0.0)
 	var pitch := float(cfg.get("pitch", 0.62)) * (1.12 if hand else 1.0)
 	if cfg.has("own"):
 		var own: Array = cfg["own"]
 		var wet := surf == "water"
+		if light:
+			db -= float(cfg.get("light", 0.0))
 		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, db - (5.0 if wet else 0.0), 1.0, 0.05)
 		Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_WORLD, db + (0.0 if wet else float(cfg.get("ground", -7.0))), pitch, 0.07)
 	else:

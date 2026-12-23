@@ -139,9 +139,9 @@ const VOICE := {
 	"nest_swell": [88, 2, 0], "nest_burst": [84, 2, 0], "nest_hit": [48, 2, 80], "nest_pulse": [24, 2, 250],
 	# Rzeźnik (raport Rzeznik-AAA, etap 5): zapowiedź ciosu, szarży i ryk zauważenia to sygnał do uniku — nie giną w strzelaninie; tasak i trafienie
 	# pod nimi, krok ciężkiej elity nad krokami graczy, ale pierwszy do kradzieży z całej rodziny
-	"rzeznik_roar": [70, 2, 0], "rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 1, 0], "rzeznik_death": [84, 1, 0],
+	"rzeznik_roar": [70, 2, 0], "rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 2, 0], "rzeznik_death": [84, 2, 0],
 	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
-	"rzeznik_fall": [62, 1, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_recover": [52, 1, 0], "rzeznik_step": [38, 4, 60],
+	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0], "rzeznik_step": [38, 4, 60],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
@@ -743,9 +743,10 @@ func _acquire(pool: Array, key: String) -> Node:
 
 
 ## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
-func fade_voices(fam: String, secs := 0.08) -> void:
+## `owner_id` (id wroga z `play_variant_at`): tylko jego głosy, drugi osobnik tego rodzaju gra dalej; 0 — cała rodzina.
+func fade_voices(fam: String, secs := 0.08, owner_id := 0) -> void:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade"):
+		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade") or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
 			continue
 		var tw := create_tween()
 		n.set_meta("fade", tw)
@@ -792,7 +793,7 @@ func play_variant(base: String, count: int, bus: String = BUS_WEAPONS,
 
 ## Gra dźwięku w świecie: pozycyjny, z attenuation i z propagacją przez ściany. `captioned` false: podkład pod dźwiękiem, który ma własny napis.
 func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, captioned := true) -> void:
+		vol_db := 0.0, pitch := 1.0, captioned := true, owner_id := 0) -> void:
 	if not _enabled:
 		return
 	# poza zasięgiem słyszalności nie zajmujemy głosu
@@ -809,7 +810,7 @@ func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
 					_caption(key, pos)
 				return
 			vol_db += linear_to_db(cos(t * PI * 0.5))
-	_emit_at(key, place, bus, vol_db, pitch)
+	_emit_at(key, place, bus, vol_db, pitch, owner_id)
 	if captioned:
 		_caption(key, pos)
 	if key.begins_with("explosion"):
@@ -837,7 +838,7 @@ func _far(key: String) -> Array:
 
 
 ## Jeden głos pozycyjny w miejscu wyznaczonym przez _placement(): [pozycja, stopień zasłonięcia].
-func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float) -> void:
+func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float, owner_id := 0) -> void:
 	var s := stream(key)
 	if s == null:
 		return
@@ -852,16 +853,17 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 	p.bus = _tier_bus(bus, int(place[1]))
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
+	p.set_meta("owner", owner_id)
 	p.play()
 	_weather_signal(key)
 
 
 func play_variant_at(base: String, count: int, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06) -> void:
+		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0) -> void:
 	if variant(base, count) < 0:
 		return
 	play_at(pick(base, count), pos, bus, vol_db + randf_range(-1.0, 1.0),
-		pitch + randf_range(-pitch_jitter, pitch_jitter))
+		pitch + randf_range(-pitch_jitter, pitch_jitter), true, owner_id)
 
 
 ## --- powierzchnie pod stopami -------------------------------------------

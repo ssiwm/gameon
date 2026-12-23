@@ -49,7 +49,7 @@ pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
 Odsłuch 2026-12-23, z nagrań: gniazda Żyły (raport Zyla-AAA, Etap 7) — nest_pulse, nest_hit, nest_swell, nest_burst.
 Od 1.7.1006, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzeznik_alert, _heave, _charge, _hurt, _recover, _death (ork, yeti, potwór), _swing, _chop,
-_clang, _cut, _fall (topór, stal, upadki ciała), _step, _skid (buty, łańcuch, żwir).
+_clang, _cut, _fall (topór, stal, upadki ciała), _step, _skid, _leap (buty, łańcuch, żwir).
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1893,7 +1893,7 @@ def _rzeznik_roar_bake() -> None:
 RZEZNIK_STEP_NEEDS = ["creature_step_damp", "creature_step_mud", "boot_concrete_walk", "chain_move_vshort"]
 RZEZNIK_HEAVE_NEEDS = ["yeti_breathe_05", "orc_attack_charged_03", "troll_taunt_03", "sword_slow_scrapes", "chain_clinking_04"]
 RZEZNIK_SWING_NEEDS = ["swing_large_03", "blade_swing_scrape_14", "orc_attack_vo_04", "orc_attack_7", "orc_injured_5"]
-RZEZNIK_CHOP_NEEDS = ["axe_whoosh_impact_003", "rock_into_gravel_06", "axe_drops", "metal_plate_hit_02"]
+RZEZNIK_CHOP_NEEDS = ["axe_whoosh_impact_003", "rock_into_gravel_06", "axe_drops"]
 RZEZNIK_CLANG_NEEDS = ["metal_plate_hit_02", "axe_drops", "stone_steel_bar_010", "sawblade_drop"]
 RZEZNIK_CUT_NEEDS = ["axe_flesh_hit", "gore_flesh_rip"]
 RZEZNIK_ALERT_NEEDS = ["orc_attack_charged_03", "troll_growl_long_05", "monster_roar_growl_009", "yeti_breathe_05"]
@@ -1902,6 +1902,7 @@ RZEZNIK_HURT_NEEDS = ["orc_injured_5", "orc_pain_scream_5", "orc_surprise_2"]
 RZEZNIK_RECOVER_NEEDS = ["yeti_breathe_05", "orc_surprise_2", "chain_move_vshort"]
 RZEZNIK_DEATH_NEEDS = ["orc_pain_scream_5", "monster_pain_death_121", "yeti_groan_21", "gore_squeeze_air"]
 RZEZNIK_FALL_NEEDS = ["bodyfall_dirt_10", "bodyfall_concrete_02", "axe_drops", "chain_drop_close", "armor_body_drop"]
+RZEZNIK_LEAP_NEEDS = ["orc_attack_vo_04", "orc_attack_7", "creature_step_damp", "chain_move_vshort"]
 RZEZNIK_SKID_NEEDS = ["rock_drag_029", "rock_drag_003", "rock_into_gravel_06", "chain_clinking_04"]
 
 
@@ -1916,11 +1917,11 @@ def _rz_voice(x: np.ndarray, under: np.ndarray | None, n: int, g_under: float = 
 
 def _rzeznik_step_bake() -> None:
     for i, (semis, t0) in enumerate(((-5.0, .10), (-6.2, .60), (-4.3, 1.10), (-5.6, 1.60), (-6.8, 2.60))):
-        n = ms(360)
-        body = _clip("creature_step_mud", .06, .8, semis - 1.0, .34, tail=.22) if i % 2 else _clip("creature_step_damp", 0.05, .6, semis, .34, tail=.2)
+        n = ms(250)                                                   # krok co 0,2 s w marszu, co 0,16 s w szarży: dłuższy zlewałby się w szum
+        body = _clip("creature_step_mud", .06, .8, semis - 1.0, .22, tail=.14) if i % 2 else _clip("creature_step_damp", 0.05, .6, semis, .22, tail=.13)
         heel = _clip("boot_concrete_walk", t0 - .03, .3, -5.0, .22, tail=.12)
         ch = d.filt(_clip("chain_move_vshort", .30 + .10 * i, .2, -3.0, .2, tail=.12, onset=False), "hp", 900.0, order=2)
-        x = d.mix([(body, 1.0), (heel, .45), (thump(.24, 86.0 - 2 * i, 34.0, .035, .07), .85), (ch, .05, .05)], n)
+        x = d.mix([(body, 1.0), (heel, .45), (thump(.2, 86.0 - 2 * i, 36.0, .03, .055), .85), (ch, .05, .03)], n)
         x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 34.0, order=2)), 1.6), -4.0)
         finalize("rzeznik_step_%d" % (i + 1), x, lufs=-19.0, fade_out_ms=60)
 
@@ -1929,9 +1930,9 @@ def _rzeznik_heave_bake() -> None:
     n = ms(780)
     for i in range(2):
         inh = _clip("yeti_breathe_05", (.15, 1.25)[i], .5, 2.0, .30, tail=.12, onset=False)
-        v = _clip("orc_attack_charged_03", (.12, .95)[i], .75, -6.0 - i, .72, tail=.02, onset=False)
-        g = _clip("troll_taunt_03", (1.2, 2.4)[i], .8, -5.0, .76, tail=.02, onset=False)
-        rise = d.env_pts(n, [(0, 0), (.12, .10), (.35, .45), (.74, 1.0), (.768, .85), (.78, 0)])
+        v = _clip("orc_attack_charged_03", (.12, .95)[i], .75, -6.0 - i, .785, tail=.012, onset=False)
+        g = _clip("troll_taunt_03", (1.2, 2.4)[i], .8, -5.0, .785, tail=.012, onset=False)
+        rise = d.env_pts(n, [(0, 0), (.12, .10), (.35, .45), (.75, 1.0), (.77, .95), (.78, 0)])
         voice = _rz_voice(d.pad_to(v, n), d.pad_to(g, n), n, .5, .3, 1.7) * rise
         blade = d.filt(_clip("sword_slow_scrapes", (.2, 2.5)[i], .5, -9.0, .42, tail=.25, onset=False), "hp", 350.0, order=2)
         ch = _clip("chain_clinking_04", .68, .3, -4.0, .3, tail=.15, onset=False)
@@ -2059,6 +2060,17 @@ def _rzeznik_fall_bake() -> None:
         leather = _clip("armor_body_drop", .55, .6, -4.0, .5, tail=.3)
         x = d.mix([(a, 1.0), (b, .45, .02), (thump(.45, 80.0, 28.0, .05, .13), .95), (leather, .35, .01), (blade, .24, .10 + .07 * i), (ch, .06, .08)], n)
         finalize("rzeznik_fall_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 30.0, order=2)), 2.6), -5.0), lufs=-14.0, fade_out_ms=250)
+
+
+def _rzeznik_leap_bake() -> None:
+    """Wyskok z dołu: jeden stęk wysiłku z wybicia, bez narastania — nie może brzmieć jak zapowiedź ciosu."""
+    for i, (sid, semis) in enumerate((("orc_attack_7", -8.0), ("orc_attack_vo_04", -8.5))):
+        n = ms(520)
+        v = _clip(sid, 0.0, .5, semis, .42, tail=.22)
+        push = _clip("creature_step_damp", .05, .6, -5.0, .26, tail=.16)
+        ch = d.filt(_clip("chain_move_vshort", .28, .5, -3.0, .4, tail=.2, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(_rz_voice(v, None, len(v), sub=.4, drive=1.7), 1.0, .02), (push, .5), (thump(.24, 92.0, 36.0, .03, .07), .6), (ch, .10, .06)], n)
+        finalize("rzeznik_leap_%d" % (i + 1), d.reverb(d.limiter(_unit(d.filt(x, "hp", 38.0, order=2)), -3.0), ir("close"), wet=.1, keep_len=True), lufs=-15.0, fade_out_ms=90)
 
 
 def _rzeznik_skid_bake() -> None:
@@ -2331,6 +2343,7 @@ def enemies() -> None:
     bc.hybrid(_keys("rzeznik_death", 2), _rzeznik_death_bake, RZEZNIK_DEATH_NEEDS)
     bc.hybrid(_keys("rzeznik_fall", 2), _rzeznik_fall_bake, RZEZNIK_FALL_NEEDS)
     bc.hybrid(_keys("rzeznik_skid", 2), _rzeznik_skid_bake, RZEZNIK_SKID_NEEDS)
+    bc.hybrid(_keys("rzeznik_leap", 2), _rzeznik_leap_bake, RZEZNIK_LEAP_NEEDS)
     bc.hybrid(_keys("zerca_grab", 2), _zerca_grab_bake, ZERCA_GRAB_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)
     bc.hybrid(_keys("moth_dust", 2), _moth_dust_bake, MOTH_DUST_NEEDS)
