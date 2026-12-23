@@ -70,7 +70,7 @@ const GRAB_TIME := 3.5                    ## tyle trwa wciąganie; potem ofiara 
 const GRAB_FRAC := 0.06                   ## ułamek maks. HP, który drużyna musi zadać w tym oknie, żeby Pijawka puściła
 const GRAB_MELEE_MULT := 2.0              ## cios chwyconego (maczeta) liczy się do uwolnienia podwójnie
 const SPRITE_DROP := 6.0                  ## o tyle w dół przesuwamy klatkę — linia wody arkusza leży 6 px nad dołem klatki
-const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.984 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
+const WIND_SHADE_IN := 0.06               ## s: w ciemności cień zapowiedzi narasta do połowy siły (do 1.7.990 skakał w jednej klatce); ≤ 20% najkrótszej zapowiedzi (furia na HARD: 0,31 s)
 const REACT_EVERY := 0.34                 ## s: najkrótszy odstęp reakcji 3D na trafienia — dłuższy niż klip „hit” (0,32 s): seria z karabinu nie zaczyna go od nowa w połowie wychylenia
 const RETREAT_T := 1.0                    ## klient, s od początku nurkowania: skok pozycji to cofnięcie po uwolnieniu, a ciało dojeżdża płynnie (`_shift`); na złym łączu stan przychodzi długo po zdarzeniu
 const SHIFT_STEP := 5.0                   ## … o ile w kroku fizyki jest większy niż tyle px (samo płynięcie w furii: 4,1 px)
@@ -177,7 +177,7 @@ func _ready() -> void:
 	home_x = position.x
 	surf_y = position.y
 	_x_srv = position.x
-	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.66, 0.70, 0.60), 0.0, false)      # odblask mokrej skóry, nie turkusowy neon: tak samo jasne jak do 1.7.984
+	_light = Lights.make_light(Lights.radial(), 2.2, Color(0.66, 0.70, 0.60), 0.0, false)      # odblask mokrej skóry, nie turkusowy neon: tak samo jasne jak do 1.7.990
 	_light.position = Vector2(0, -10)
 	add_child(_light)
 	if Sprites.has(Sprites.enemy_sheet("leech")):
@@ -188,7 +188,7 @@ func _ready() -> void:
 				l.visible = false
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `hidden`: całe ciało pod wodą, model 3D się nie rysuje (widok nie patrzy na
-## `Body.visible`, więc do 1.7.984 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
+## `Body.visible`, więc do 1.7.990 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
 ## `skin`: kolor skóry fazy — osobno od `Body.modulate`, bo tamten widok zastępuje bielą przy błysku trafienia, w zapowiedzi i po śmierci.
 func view_info() -> Dictionary:
 	return {"kind": "leech", "alive": state != State.DEAD, "winding": mode == Mode.WIND, "sp": 0, "flash": _flash > 0.0,
@@ -421,7 +421,7 @@ func _tick_surge(delta: float) -> void:
 		"fall":
 			_tick_surge_fall(delta)
 
-## Opadanie wody — także po śmierci Pijawki (do 1.7.984 fala zabitej stała do końca misji razem z paskiem „FLOODED”).
+## Opadanie wody — także po śmierci Pijawki (do 1.7.990 fala zabitej stała do końca misji razem z paskiem „FLOODED”).
 func _tick_surge_fall(delta: float) -> void:
 	_surge_t += delta
 	if _surge_t >= SURGE_FALL:
@@ -975,7 +975,7 @@ func _process(delta: float) -> void:
 		_hide_t -= delta
 		if _hide_t < 0.0:
 			visible = false
-			_light.energy = 0.0                      # ukryty węzeł nie liczy już światła: do 1.7.984 turkusowa plama po zabitej zostawała na arenie
+			_light.energy = 0.0                      # ukryty węzeł nie liczy już światła: do 1.7.990 turkusowa plama po zabitej zostawała na arenie
 			return
 	_show = move_toward(_show, 1.0 if (revealed or mode != Mode.SUB or state == State.DEAD) else 0.0, delta * 3.0)
 	_light.energy = 0.0 if mode == Mode.SUB or mode == Mode.WIND else LIGHT_UP * (1.0 if state != State.DEAD or _hide_t < 0.0 else clampf(_hide_t / DEATH_HIDE, 0.0, 1.0))
