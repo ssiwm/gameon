@@ -280,7 +280,8 @@ const SPEC := {
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
 	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
-	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true},
+	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true,
+		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028},      # materiał Żyły (raport Zyla-AAA, Etap 7; `enemy_skin.py: paint_nest`)
 	# Żyła: `eye_glow` 0 (ENEMY_POLISH_PLAN.md E2, asercja false_glow); własny szkielet 51 kości (`rig`, tools/rig_vein.py, ruch w vein_motion.gd);
 	# wysokość 58 px mieści się pod pomostem r22 (61,18 px) przy gardzielach G_W/G_E. Zwłoki są wysokie, więc zapadają się głębiej i wolniej
 	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
@@ -362,7 +363,7 @@ void fragment() {
 	if (ember > 0.0) {
 		// szczeliny = ciemniejsze od otoczenia (różnica z mipem ~32× mniejszym), nie cała ciemna tekstura; żar wędruje plamami
 		float lum = dot(c, vec3(0.333));
-		float crev = smoothstep(0.015, 0.06, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - lum) * (1.0 - smoothstep(0.10, 0.16, lum));
+		float crev = smoothstep(0.008, 0.032, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - lum) * (1.0 - smoothstep(0.06, 0.10, lum));
 		float wander = 0.55 + 0.45 * sin(UV.x * 53.0 + TIME * 3.1) * sin(UV.y * 47.0 - TIME * 2.3);
 		EMISSION += vec3(1.0, 0.34, 0.07) * ember * crev * wander;
 	}
@@ -670,9 +671,12 @@ const WET_LIGHT := """
 ## Dopiski do `fragment()` modeli deformowanych (po kolorze i emisji, przed przezroczystością).
 const DEFORM_FRAG := {
 	"nest": """
-	vec3 acid_col = vec3(0.45, 1.0, 0.18);
+	// pory: żar w kolorze oczu Żyły (vein_skin.gd). Wspólna maska oczu (`eye`) łapie dopiero żółć, więc pory mają własną: jasna czerwień bez niebieskiego
+	float pore = smoothstep(0.16, 0.40, c.r) * (1.0 - smoothstep(0.06, 0.12, c.b / max(c.r, 1.0e-3)));
+	EMISSION += mix(vec3(1.0, 0.13, 0.02), vec3(1.0, 0.33, 0.05), smoothstep(0.45, 0.9, c.r)) * (pore * c.r * eye_glow);
+	vec3 acid_col = vec3(0.42, 1.0, 0.12);                // = vein_fx.gd ACID
 	float a_lum = dot(c, vec3(0.333));
-	float a_seam = smoothstep(0.015, 0.06, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - a_lum);
+	float a_seam = smoothstep(0.008, 0.032, dot(textureLod(albedo_tex, UV, 5.0).rgb, vec3(0.333)) - a_lum);
 	if (burst > 0.0) {
 		// strzępy: drobne komórki (ok. 4% wysokości, w skośnej siatce — bez kratki) znikają losowo, wyżej wcześniej;
 		// brzeg kikuta poszarpany zębami wokół osi
@@ -684,13 +688,34 @@ const DEFORM_FRAG := {
 		float rim = 1.0 - smoothstep(0.0, 0.025, abs(cut - vb.z));
 		EMISSION += acid_col * acid * rim * 1.2;
 	}
-	EMISSION += acid_col * acid * 1.4 * a_seam;
+	EMISSION += acid_col * acid * 1.4 * a_seam * (1.0 - pore);
 	if (!FRONT_FACING) {                                  // wnętrze rozerwanego gniazda: mokre, ciemne, kwas na ściankach
-		ALBEDO *= vec3(0.35, 0.17, 0.13);
-		EMISSION = acid_col * acid * (0.03 + 0.15 * a_seam);
+		ALBEDO *= vec3(0.60, 0.24, 0.17);
+		// kilka cienkich strużek kwasu różnej długości; w mroku ekspozycja gry podbija już emisję 0,03, a równa poświata robiła zielony papier
+		float way = (atan(vb.y, vb.x) * 23.0 + 1.6 * sin(vb.z * 24.0 + vb.x * 11.0) + 0.5 * sin(vb.z * 61.0)) / 6.2831853;
+		float len = fract(sin(floor(way) * 78.233) * 43758.5453);
+		float trick = smoothstep(0.17, 0.03, abs(fract(way) - 0.5)) * step(0.45, len) * smoothstep(0.0, 0.05, vb.z - stump + 0.55 * (len - 0.45));     // od brzegu w dół
+		float low = 1.0 - smoothstep(stump - 0.12, stump + 0.10, vb.z);
+		EMISSION = acid_col * acid * (0.035 * trick + 0.010 * low * low + 0.004 * a_seam);
 	}
 """,
 }
+
+## Tętno gniazda na mokrym mięsie (w miejscu //VARYROUGH, bo potrzebuje maski wody `v_coat`): ta sama zmiana koloru i połysku co u Żyły
+## (vein_skin.gd LIFE_FRAG), bez świecenia. Fala idzie od korzeni w górę: gniazdo pompuje w siebie to, co ciągnie z ziemi.
+const NEST_LIFE := """
+	{
+		float run = fract(beat.x - vb.z * 0.55);
+		float b = smoothstep(0.0, 0.12, run) * (1.0 - smoothstep(0.12, 0.55, run)) * beat.y * clamp(v_coat / max(wet, 0.001), 0.0, 1.0);
+		ALBEDO *= mix(vec3(1.0), vec3(1.35, 0.80, 0.80), b);
+		ROUGHNESS = max(ROUGHNESS - 0.05 * b, 0.1);
+		v_coat *= 1.0 - char_amt;                          // zwęglone nie jest mokre
+		if (!FRONT_FACING) {                               // od środka to rozdarte mięso, nie gładka tafla
+			v_coat *= 0.12;
+			ROUGHNESS = 0.55;
+		}
+	}
+"""
 
 ## Deformacje wierzchołków (modele statyczne). Współrzędne liczone jak w wypieku Blendera: b = (x przód, y bok, z góra) = (VERTEX.x, −VERTEX.z, VERTEX.y);
 ## model jest ustawiony przez `prep_enemy3d.py` jak w wypieku (obrót, stopy na z = 0, środek w x, y).
@@ -759,6 +784,7 @@ uniform float burst = 0.0;              // 0..1: rozerwanie (śmierć, A6i): gó
 uniform float stump = 0.34;             // wysokość kikuta (część wysokości modelu)
 uniform float H = 1.0;                  // wysokość modelu w jednostkach siatki
 uniform float acid = 0.0;               // 0..1: kwas przebija spod skóry (napięcie przed wybuchem), potem dymi na brzegu rozdarcia i we wnętrzu
+uniform vec2 beat = vec2(0.0);          // tętno mięsa: faza (cykle), siła 0..1
 varying vec3 vb;                        // pozycja w spoczynku / H (stałe komórki strzępów niezależnie od rozchylenia)
 vec3 deform(vec3 pos) {
 	vec3 b = vec3(pos.x, -pos.z, pos.y);
@@ -1071,9 +1097,15 @@ var _vein_rig: VeinMotion = null             ## Żyła: sterownik własnego szki
 var _vein_info: Dictionary = {}              ## Żyła: ostatni kontrakt `view_info()` przekazany do `_vein_rig`
 var _burn_on := false                        ## gniazdo płonie (nest.gd `view_info` „burn”, każdy peer)
 var _char_amt := 0.0                         ## 0..1: zwęglenie gniazda (nest.gd „char”)
+var _nest_beat := -1.0                       ## faza pulsu gniazda 0..1 (nest.gd „beat”); −1: model bez symulacji (portret, test) bije własnym zegarem
+var _nest_calm := 1.0                        ## 0 przy „Reduce Effects”: gniazdo nie pulsuje
 ## Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): pory świecą maską żaru (`eye_glow`) i oddychają z pulsem, w trafieniu rozbłyskują; płonące — szczeliny
 ## żarzą się i migoczą, a zwęglone po zgaśnięciu tli się słabo
 const NEST_GLOW_PULSE := 0.45                ## ± jasności porów z pulsem
+## Obrót gniazda [°] według miejsca na mapie: wszystkie pokazują kamerze stronę z porami, każde trochę inaczej (z tyłu porów prawie nie ma)
+const NEST_YAW := [0.0, -14.0, -30.0, -50.0]
+const NEST_RATE := 2.2                       ## rad/s pulsu modelu bez symulacji (= nest.gd PULSE_RATE)
+const NEST_BEAT := 0.6                       ## siła tętna mięsa (Żyła w drugiej fazie: 0,6)
 const NEST_HIT_GLOW := 3.5                   ## dodatkowa jasność porów w szczycie trafienia
 const NEST_EMBER := Vector2(1.4, 0.22)       ## żar szczelin: płonące, zwęglone po zgaśnięciu
 const NEST_BURST_AT := 0.28                  ## s od śmierci do pęknięcia (= nest.gd BURST_AT: wtedy bryzg kwasu, błysk i kałuża)
@@ -1277,6 +1309,8 @@ func motion_context(info: Dictionary) -> void:
 	_fed = bool(info.get("fed", false))
 	_burn_on = bool(info.get("burn", false))
 	_char_amt = float(info.get("char", 0.0))
+	_nest_beat = float(info.get("beat", -1.0))
+	_nest_calm = 0.0 if bool(info.get("calm", false)) else 1.0
 	_disguised = bool(info.get("disguised", false))
 	if _disguised and not _disguise_seen:
 		_disguise_w = 1.0
@@ -3006,6 +3040,7 @@ func _prepare_materials(veiled: bool) -> void:
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
+		code = code.replace("//VARYROUGH", NEST_LIFE)
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
 		code = code.replace("//WOUNDFN", BodyWounds.FN).replace("//WOUNDFRAG", BodyWounds.FRAG)
@@ -3249,7 +3284,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
-		scale.x = 1.0 if _spec.has("rig") else (-1.0 if flip else 1.0)
+		# gniazdo nie ma przodu i ma materiał dwustronny: w odbiciu lustrzanym silnik brał przód za tył, więc trzy z czterech gniazd na 1.3 były
+		# oświetlone od środka, a ich pory nie świeciły
+		scale.x = 1.0 if _spec.has("rig") or kind == "nest" else (-1.0 if flip else 1.0)
 	_sp = sp
 	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
@@ -5161,13 +5198,18 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			_pivot.rotation = Vector3(PI * iw, 0.0, 0.0)
 			_pivot.position.y = lerpf(fh * 0.5 - _model_h * _scale * 0.5, fh, iw)
 		"nest":
-			var pulse := sin(ph * TAU)
+			_pivot.rotation.y = deg_to_rad(float(NEST_YAW[posmod(int(global_position.x / PX / 16.0), NEST_YAW.size())])) - rotation.y
+			# faza poświaty z nest.gd, nie klatki arkusza: `pulse` to jedyna animacja gniazda, więc jest ustawiona od razu, a `Sprites.play`
+			# uruchamia tylko zmianę animacji — gniazdo stało bez ruchu
+			ph = _nest_beat if _nest_beat >= 0.0 else fposmod(_t * NEST_RATE / TAU, 1.0)
+			var pulse := sin(ph * TAU) * _nest_calm
 			prm["pulse"] = pulse
 			prm["char_amt"] = _char_amt
 			prm["burst"] = 0.0                                        # (śmierć ustawia w `_deform_overlay`; po wskrzeszeniu całe)
 			prm["acid"] = 0.0
 			prm["H"] = _model_h
 			var fade := 1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0
+			prm["beat"] = Vector2(ph, NEST_BEAT * (1.0 - _char_amt) * _nest_calm * fade)
 			if not _dead:                                             # (martwe: oczy gasną w `pose`)
 				# pory oddychają z pulsem; zwęglone tracą żar porów (świeci już tylko tlący się węgiel)
 				prm["eye_glow"] = float(_spec.get("eye_glow", 1.4)) * (1.0 + NEST_GLOW_PULSE * pulse) * (1.0 - 0.6 * _char_amt)
@@ -5247,11 +5289,11 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				var collapse := smoothstep(0.25, 0.57, u)
 				sc.y *= 1.0 - 0.31 * collapse + 0.055 * sin(PI * smoothstep(0.54, 0.85, u))
 				sc.x *= 1.0 + 0.09 * collapse
-				prm["pulse"] = tense
+				prm["pulse"] = float(prm["pulse"]) * (1.0 - swell) + tense        # od bieżącego pulsu, bez skoku wielkości
 				prm["burst"] = burst
 				prm["H"] = _model_h
 				prm["acid"] = swell * (1.0 - 0.75 * smoothstep(NEST_BURST_AT + 0.2, dd, _dead_t))
-				prm["eye_glow"] = (float(_spec.get("eye_glow", 1.4)) + 6.0 * tense) * (1.0 - burst)
+				prm["eye_glow"] = (float(_spec.get("eye_glow", 1.4)) + 3.5 * tense) * (1.0 - burst)
 		_sink(_dead_t - _settle_t())
 	elif _clip == "hit":
 		var u := _clip_t / clip_duration("hit")
@@ -5263,7 +5305,7 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				roll = deg_to_rad(18.0) * k
 			"nest":
 				# wstrząs: spłaszcza się i rozlewa, pory rozbłyskują, a całość drży
-				prm["pulse"] = 0.9 * k
+				prm["pulse"] = lerpf(float(prm["pulse"]), 0.9, k)            # od bieżącego pulsu i z powrotem, bez skoku wielkości
 				prm["eye_glow"] = float(prm.get("eye_glow", _spec.get("eye_glow", 1.4))) + NEST_HIT_GLOW * k
 				sc = Vector3(1.0 + 0.10 * k, 1.0 - 0.14 * k, 1.0 + 0.10 * k)
 				off.x = sin(_clip_t * 64.0) * 0.025 * k

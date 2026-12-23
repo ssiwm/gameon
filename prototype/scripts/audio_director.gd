@@ -135,6 +135,8 @@ const VOICE := {
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
 	"zyla_lash_hit": [88, 2, 0], "zyla_sweep_go": [88, 1, 0], "zyla_sink": [84, 1, 0],
 	"zyla_spit_fire": [78, 2, 0], "zyla_spit_splash": [72, 3, 60], "zyla_hurt": [76, 1, 550],
+	# gniazdo (Etap 7): nabrzmiewanie ostrzega przed kwasem, więc nie ginie; puls to tło, pierwszy do kradzieży
+	"nest_swell": [88, 2, 0], "nest_burst": [84, 2, 0], "nest_hit": [48, 2, 80], "nest_pulse": [24, 2, 250],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
