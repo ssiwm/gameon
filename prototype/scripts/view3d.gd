@@ -8778,7 +8778,7 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
-		# cień zwrócony tam, dokąd płynie (do 1.7.986 głowa i oczy były zawsze po prawej)
+		# cień zwrócony tam, dokąd płynie (do 1.7.1013 głowa i oczy były zawsze po prawej)
 		var turn := move_toward(float(_leechfx[id][5]), float(b.call("heading")), delta * 8.0)
 		_leechfx[id][5] = turn
 		for part in [["Shadow", -6.0], ["Head", 15.0], ["Eye16", 16.0], ["Eye20", 20.0]]:
