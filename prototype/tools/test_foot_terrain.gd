@@ -618,11 +618,18 @@ func _transitions() -> void:
 
 ## Krótkie zbiegnięcie po stopniach 8 px co 12 px i zatrzymanie w różnych chwilach: stopy nie podskakują, a postać nie przysiada na nich.
 func _stop_stairs() -> void:
+	var player: GDScript = load("res://scripts/player.gd")
 	var clips: bool = _c.clips_on
 	_c.clips_on = true
 	_ground = func(dx: float) -> float: return -8.0 * ceilf(maxf(dx + _x, 0.0) / 12.0)
-	for back: bool in [false, true]:
-		var face := -1.0 if back else 1.0
+	# [opis, zwrot w biegu, zwrot od puszczenia klawisza, kucanie, hamowanie px/s² (na lodzie prędkość przechodzi przez 8–10 px/s),
+	#  dopuszczalny podskok stopy na klatkę, przysiad i wejście w górę (m)] — obrót i kucanie przestawiają stopy z natury mocniej
+	for q in [["przodem", 1.0, 1.0, false, 1500.0, 0.11, 0.55, 0.25], ["tyłem", -1.0, -1.0, false, 1500.0, 0.11, 0.55, 0.25],
+			["z obrotem za siebie", 1.0, -1.0, false, 1500.0, 0.20, 0.65, 0.25],
+			["w kucki tyłem", -1.0, -1.0, true, 1500.0, 0.14, 0.55, 0.30], ["w kucki tyłem na lodzie", -1.0, -1.0, true, 90.0, 0.14, 0.55, 0.30]]:
+		var duck: bool = q[3]
+		var top := 45.0 if duck else 95.0
+		var walk := 8.0 if duck else 10.0
 		var hop := 0.0
 		var squat := 0.0
 		var tall := INF
@@ -632,16 +639,18 @@ func _stop_stairs() -> void:
 			_x = -6.0 + 0.25 * k
 			_body_y = maxf(float(_ground.call(-5.0)), float(_ground.call(5.0)))
 			_c.back_run = false
-			_settle("idle", face)
+			var face: float = q[1]
+			_settle("crouch" if duck else "idle", face)
 			var vx := 0.0
 			var vy := 0.0
 			var tap := 0.12 + 0.02 * (k % 6)
 			var was := {}
 			var hips: Array[float] = []
 			var level := INF                                          # najniższy grunt modelu od zatrzymania (m, świat)
-			for i in 75:
+			for i in (100 if float(q[4]) < 100.0 else 75):
 				var t := i * DT
-				vx = move_toward(vx, 95.0 if t < tap else 0.0, (650.0 if vy < 0.0 else (1100.0 if t < tap else 1500.0)) * DT)      # jak w player.gd: lot, bieg, hamowanie
+				face = q[1] if t < tap else q[2]
+				vx = move_toward(vx, top if t < tap else 0.0, (650.0 if vy < 0.0 and float(q[4]) > 100.0 else (1100.0 if t < tap else float(q[4]))) * DT)      # jak w player.gd: lot, bieg, hamowanie
 				_x += vx * DT
 				var sup := maxf(float(_ground.call(-5.0)), float(_ground.call(5.0)))
 				if _body_y > sup + 0.01:
@@ -650,16 +659,16 @@ func _stop_stairs() -> void:
 				if _body_y <= sup + 0.01:
 					_body_y = sup
 					vy = 0.0
-				_c.back_run = back and absf(vx) > 10.0
-				_frame("run" if absf(vx) > 10.0 else "idle", face, absf(vx))
+				_c.back_run = player.steps_back(vx, face, duck)
+				_frame(("crouch_walk" if duck else "run") if absf(vx) > walk else ("crouch" if duck else "idle"), face, absf(vx))
 				var low := INF
 				for s in ["Left", "Right"]:
 					var y: float = (_c._gp(_c._b[s + "Foot"]).origin as Vector3).y + float(_c.ground_m) + _body_y / Char3D.WP_PER_M
-					if absf(vx) <= 10.0 and t > tap:
+					if absf(vx) <= walk and t > tap:
 						hop = maxf(hop, y - float(was.get(s, y)))
 					was[s] = y
 					low = minf(low, y)
-				if absf(vx) <= 10.0 and t > tap and vy == 0.0:
+				if absf(vx) <= walk and t > tap and vy == 0.0:
 					level = minf(level, float(_c.ground_m) + _body_y / Char3D.WP_PER_M)
 					climb = maxf(climb, float(_c.ground_m) + _body_y / Char3D.WP_PER_M - level)
 					hips.append(_hips_y() + _body_y / Char3D.WP_PER_M - low)
@@ -670,10 +679,10 @@ func _stop_stairs() -> void:
 				for d: float in [Char3D.FOOT_HEEL - 0.07, Char3D.FOOT_TOE]:
 					var x: float = _c._to_px(p + Vector3(d, 0.0, 0.0)).x + float(_c.ground_x_m) * Char3D.WP_PER_M
 					into = maxf(into, float(_ground.call(x)) / Char3D.WP_PER_M - (p.y - float(_c._ankle_y) + float(_c.ground_m) + _body_y / Char3D.WP_PER_M))
-		check("stop na schodach %s: stopa podskakuje najwyżej o %.2f m na klatkę (≤ 0,11), biodra przysiadają o %.2f m (≤ 0,55) i wracają na %.2f m nad stopą (≥ 0,85)" %
-			["tyłem" if back else "przodem", hop, squat, tall], hop <= 0.11 and squat <= 0.55 and tall >= 0.85)
-		check("stop na schodach %s: model nie wchodzi z powrotem na wyższy stopień (podnosi się o %.2f m, ≤ 0,25)" % ["tyłem" if back else "przodem", climb], climb <= 0.25)
-		check("stop na schodach %s: but nie zachodzi w ścianę stopnia (grunt pod nim najwyżej %+.2f m nad podeszwą, ≤ 0,10)" % ["tyłem" if back else "przodem", into], into <= 0.10)
+		check("stop na schodach %s: stopa podskakuje najwyżej o %.2f m na klatkę (≤ %.2f), biodra przysiadają o %.2f m (≤ %.2f) i wracają na %.2f m nad stopą (≥ %.2f)" %
+			[q[0], hop, q[5], squat, q[6], tall, 0.30 if duck else 0.85], hop <= float(q[5]) and squat <= float(q[6]) and tall >= (0.30 if duck else 0.85))
+		check("stop na schodach %s: model nie wchodzi z powrotem na wyższy stopień (podnosi się o %.2f m, ≤ %.2f)" % [q[0], climb, q[7]], climb <= float(q[7]))
+		check("stop na schodach %s: but nie zachodzi w ścianę stopnia (grunt pod nim najwyżej %+.2f m nad podeszwą, ≤ 0,10)" % [q[0], into], into <= 0.10)
 	_c.back_run = false
 	_c.clips_on = clips
 	_x = 0.0
@@ -689,8 +698,9 @@ func _stop_up() -> void:
 	for low: bool in [false, true]:
 		var depth := 0.0
 		var hop := 0.0
-		for turn: bool in [false, true]:
+		for turn in 3:                                              # 1: krótka przerwa w kroku, 2: obrót za siebie w ostatnich klatkach
 			for k in 12:
+				_c.back_run = false
 				_x = -60.0
 				_body_y = float(_ground.call(5.0))
 				_settle("crouch" if low else "idle", 1.0)
@@ -704,8 +714,10 @@ func _stop_up() -> void:
 					var go := i < steps
 					_x += v * DT if go else 0.0
 					_body_y = float(_ground.call(5.0))
-					var idle := not go or (turn and i == steps - 6)
-					_frame(("crouch" if low else "idle") if idle else ("crouch_walk" if low else "run"), 1.0, 0.0 if idle else v)
+					var idle := not go or (turn == 1 and i == steps - 6)
+					var face := -1.0 if turn == 2 and i >= steps - 3 else 1.0
+					_c.back_run = face < 0.0 and not idle
+					_frame(("crouch" if low else "idle") if idle else ("crouch_walk" if low else "run"), face, 0.0 if idle else v)
 					var y := float(_c.ground_m) + _body_y / Char3D.WP_PER_M
 					if i > steps - 8 and not is_nan(was) and _body_y == body:
 						hop = maxf(hop, absf(y - was))
@@ -727,22 +739,35 @@ func _stop_up() -> void:
 	check("otarcie o krawędź w locie: model schodzi o %.2f m w klatce (≤ 0,30)" % -float(_c.ground_m), float(_c.ground_m) >= -0.30)
 	# lądowanie przy 144 kl./s: ciało 2D spada co krok fizyki, klatek obrazu jest więcej
 	_ground = func(dx: float) -> float: return 0.84 * dx
-	for hz: float in [60.0, 144.0, 240.0]:
+	for hz: float in [60.0, 144.0, 240.0, -60.0]:                   # ujemne: krok fizyki kończy się tuż nad zboczem, a gracz jest już „na ziemi”
+		var early := hz < 0.0
+		hz = absf(hz)
 		var gap := 0.0
 		for dir: float in [1.0, -1.0]:
 			var sup := 0.84 * 5.0
 			_settle("fall", dir, 0.0, false, 30)
 			for i in 12:
-				_body_y = sup + ceilf((11 - i) / hz * 60.0) * 6.0
-				_c.air_vy = 360.0 if i < 11 else 0.0
-				_c.terrain(-_body_y, Callable(self, "_probe") if i == 11 else Callable())
-				if i == 11:
+				var on := i == 11 or (early and i == 10)
+				_body_y = sup + (0.55 if early and i == 10 else ceilf((11 - i) / hz * 60.0) * 6.0)
+				_c.air_vy = 0.0 if on else 360.0
+				_c.terrain(-_body_y, Callable(self, "_probe") if on else Callable())
+				if on and _c.land_t < 0.0:
 					_c.land_t = 0.0
 					_c.land_str = 0.85
-				_c.update(1.0 / hz, "fall" if i < 11 else "idle", dir, Vector2(dir, 0.0), 0.0)
+				_c.update(1.0 / hz, "idle" if on else "fall", dir, Vector2(dir, 0.0), 0.0)
 			gap = maxf(gap, minf(_sole_gap("Left"), _sole_gap("Right")))
 			_c.land_t = -1.0
-		check("lądowanie na skosie przy %.0f kl./s: w pierwszej klatce niższa stopa %.2f m nad zboczem (≤ 0,20)" % [hz, gap], gap <= 0.20)
+		check("lądowanie na skosie przy %.0f kl./s%s: w pierwszej klatce niższa stopa %.2f m nad zboczem (≤ 0,20)" % [hz, ", krok fizyki tuż nad nim" if early else "", gap], gap <= 0.20)
+	# lądowanie rogiem na stopniu, krok fizyki kończy się 1 px nad nim: w klatce dotknięcia model stoi już na niższym stopniu pod środkiem ciała
+	_ground = func(dx: float) -> float: return 0.0 if dx < -3.0 else -8.0
+	_c.land_t = -1.0
+	_settle("fall", 1.0, 0.0, false, 30)
+	for h: float in [13.0, 7.0, 1.0, 0.0]:
+		_body_y = h
+		_c.air_vy = 360.0 if h > 1.5 else 0.0
+		_frame("fall" if h > 1.5 else "idle", 1.0, 0.0, h <= 1.5)
+	var at := float(_c.ground_m)
+	check("lądowanie rogiem na stopniu, krok fizyki 1 px nad nim: grunt modelu %.2f m (≤ −0,60: niższy stopień)" % at, at <= -0.60)
 	_c.air_vy = 0.0
 	_c.clips_on = clips
 	_body_y = 0.0

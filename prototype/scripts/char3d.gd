@@ -6795,7 +6795,10 @@ func _terrain_pose(delta: float) -> void:
 		_terrain_w = 1.0
 	else:
 		_terrain_w = move_toward(_terrain_w, 1.0 if on else 0.0, delta / (LAND_FIT_T if on else 0.12))
-	_fall_vy = 0.0 if on else maxf(air_vy, 0.0)
+	if not on:
+		_fall_vy = maxf(air_vy, 0.0)
+	elif _terrain_w >= 1.0:                                      # „na ziemi” zaczyna się do 1,5 px nad nią — prędkość czeka na prawdziwe dotknięcie
+		_fall_vy = 0.0
 	_fit_on = on
 	if not on or _terrain_w <= 0.001:
 		_foot_abs.clear()
@@ -6898,7 +6901,7 @@ func _terrain_pose(delta: float) -> void:
 		# zamiast kucać przy niej; na drobnych schodach (±0,33 m od linii) ograniczenie prawie nie działa
 		var line := _terrain_line()
 		if stepping:                                                # w klatce zatrzymania prędkość jest zerowa albo (bieg tyłem) ma już odwrotny znak — kierunek zostaje
-			_went_down = _line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x < 0.0
+			_went_down = _line_slope * _v_skel * px_flip < 0.0          # bez kąta modelu: w połowie obrotu wskazywałby przeciwną stronę niż ruch
 		# duży stopień w oknie (schodki terenu 16 px): linia terenu zjeżdżałaby po skosie przez krawędź, zanim ciało ją minie —
 		# model jedzie wtedy z ciałem 2D (zeskok w biegu), a lądowanie amortyzują biodra (`_dip_step`); szybko wchodzi, wolno gaśnie
 		# (między krawędziami stopni okno ich nie widzi)

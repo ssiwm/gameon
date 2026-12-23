@@ -624,6 +624,10 @@ func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> flo
 static func uphill_factor(vx: float, n: Vector2) -> float:
 	return n.y * n.y if n.y < -0.5 and vx * n.x < 0.0 else 1.0
 
+## Krok tyłem do kierunku celowania; progi te same co dla animacji `crouch_walk` i `run`.
+static func steps_back(vx: float, facing: float, crouched: bool) -> bool:
+	return absf(vx) > (8.0 if crouched else 10.0) and signf(vx) != facing
+
 ## Normalna gruntu pod stopami: u gracza lokalnego i bota z ostatniego ruchu, u zdalnego (bez `move_and_slide`) z promienia.
 func _ground_normal() -> Vector2:
 	if not _is_remote:
@@ -707,7 +711,7 @@ func _update_char3d() -> void:
 				_c3_climbed = true
 	if grounded:
 		_c3_climbed = false
-	c3d.back_run = absf(vx) > 10.0 and signf(vx) != _facing and grounded
+	c3d.back_run = steps_back(vx, _facing, crouching) and grounded
 	c3d.uphill_k = uphill_factor(vx, _ground_normal()) if grounded and push_state == 0 and absf(vx) > 8.0 else 1.0
 	c3d.push_strain = absi(push_state) == 2
 	c3d.grabbed = grabbed
