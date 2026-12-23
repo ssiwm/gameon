@@ -2123,6 +2123,7 @@ func _rest_blade() -> void:
 
 ## Broń zwłok bez pamięci poprzedniej klatki: śmierć i powrót w kadr.
 func _rest_anew() -> void:
+	_rest_moves = false
 	_rest_pitch = INF
 	_rest_over = INF
 	_rest_shift = Vector3.ZERO
@@ -2801,7 +2802,12 @@ var _rag_kick := Vector3.ZERO              ## pchnięcie trafienia z chwili śmi
 const RAG_OWN_PX := 13.0                   ## px: połowa szerokości ciała 2D (`_start_ragdoll`)
 const RAG_KICK_LATE := 0.1                 ## s: start ragdolla do tylu po śmierci (limit startów na klatkę) zachowuje pchnięcie trafienia;
                                            ## później ruch niesie już sama poza upadku
+const RAG_SLIDE := 0.3                     ## s od startu spóźnionej fizyki Rzeźnika (`own_px`): przejście z pozy klipu w pozę fizyki
+const RAG_GONE := 0.5                      ## s poza kadrem: po dłuższej przerwie zwłoki Rzeźnika, które nie zdążyły zastygnąć, liczą fizykę od nowa
+const RAG_WARM := 10                       ## kroków fizyki przed pierwszą klatką w kadrze (`Ragdoll.warm`)
+var _left_t := 0.0                         ## `_dead_t` z chwili wyjścia z kadru
 var _death_rest := false
+var _lie_from := 0.0                       ## s od śmierci: Rzeźnik najwcześniej od tej chwili układa się i leży (`_calm_t`)
 var _rest_at := INF                        ## s od śmierci: zwłoki zastygły (`_death_rest`) — od tej chwili liczy się leżenie (`_lie_t`)
 var corpse_hold := CORPSE_HOLD  ## Widok przedłuża leżenie tylko dla widocznych zwłok.
 
@@ -3831,6 +3837,13 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_wolf.step(delta, anim == "walk" or anim == "run", _airborne, previous_vy)
 	if _dead:
 		_dead_t += delta
+		if _skipped and not skip_skeleton and not _death_rest and not finished and float((_spec.get("death", {}) as Dictionary).get("back", 0.0)) > 0.0:
+			_lie_from = _dead_t                  # Rzeźnik wraca w kadr, zanim zastygł: układa się i leży od nowa, bez zanikania zaczętego poza kadrem
+			if _ragdoll != null and _dead_t - _left_t > RAG_GONE and _dead_t > _settle_t() and not _ragdoll.edge and rag_space != null and rag_space.has_room():
+				_ragdoll = null                  # fizyka stanęła w połowie upadku, a klip już leży: zaczyna z jego pozy, jak u zabitego poza kadrem (przy krawędzi nie: spadłby z niej drugi raz)
+				_rag_wait = true
+			for mi in _death_meshes:
+				mi.transparency = 0.0
 		var total: float = _lie_t() + corpse_hold + CORPSE_SINK
 		if not _spec.has("deform") and _dead_t > total - CORPSE_SINK:
 			var fade := smoothstep(total - CORPSE_SINK, total, _dead_t)
@@ -3971,6 +3984,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		return
 	_advance_motion(delta, anim)
 	if skip_skeleton:
+		if not _skipped:
+			_left_t = _dead_t
 		_skipped = true
 		if _dead:                                     # zwłoki wracają w kadr: broń od razu leży, nie dochodzi z pozy sprzed przerwy
 			_rest_anew()
@@ -5204,7 +5219,6 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_capture_death_pose()
 	_rest_side = 0.0
 	_rest_past = false
-	_rest_moves = false
 	_rest_anew()
 	_rest_fist.clear()
 	_death_hanging = kind == "skoczek" and _inv_w > 0.5
@@ -5217,6 +5231,7 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_death_hit = false
 	_death_rest = false
 	_rest_at = INF
+	_lie_from = 0.0
 	var in_tunnel: bool = _spec.get("burrow_clips", false) and (_dig_dir != Vector2.ZERO or _cling)
 	var falls: bool = drop > 0.01 and not _spec.has("deform") and not in_tunnel
 	_drop_total = drop if falls else 0.0
@@ -5338,12 +5353,14 @@ func _apply_ragdoll() -> void:
 			_ragdoll.own_px = RAG_OWN_PX                 # kadrem): sam klip wpadł w mur całym ciałem, a teraz mur je wypycha
 			_ragdoll.impulse = Vector3.ZERO              # bez pchnięcia sprzed kilku sekund
 			_rag_t0 = _dead_t
-			if not finished:
-				for mi in _death_meshes:                 # zanikanie zaczęte poza kadrem: zwłoki leżą od nowa (`_calm_t`)
-					mi.transparency = 0.0
+			if _lie_from == _dead_t:                     # dopiero wchodzi w kadr: od pierwszej klatki poza z fizyki, bez wychodzenia z muru na oczach gracza
+				_rag_t0 -= RAG_SLIDE
+				_ragdoll.warm = RAG_WARM
+			_lie_from = _dead_t
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
 	var rag_t := _dead_t - _rag_t0               # udział fizyki rośnie od startu ragdolla — spóźniony nie przeskakuje z pozy klipu
-	var weight := smoothstep(0.0, 0.12, rag_t)
+	var late: bool = _ragdoll.own_px < INF       # w tłumie, na oczach gracza: wysuwa się z muru, a nie przeskakuje
+	var weight := smoothstep(0.0, RAG_SLIDE if late else 0.12, rag_t)
 	var torso_k := RAG_TORSO_K.x
 	var free := 0.0
 	var limb := 1.0
@@ -5359,7 +5376,7 @@ func _apply_ragdoll() -> void:
 		free = smoothstep(contact, contact + RAG_RELAX, _dead_t)
 		limb = 1.0 - smoothstep(contact + RAG_RELAX, contact + RAG_RELAX + RAG_FADE, _dead_t)
 		torso_k = lerpf(RAG_TORSO_K.x, RAG_TORSO_K.y, free) * limb
-	_ragdoll.apply(self, _sk, _tilt, frame, _pose_dt, weight, smoothstep(0.0, 0.08, rag_t), _dead_t < _land_t, torso_k, free, limb, hold)
+	_ragdoll.apply(self, _sk, _tilt, frame, _pose_dt, weight, weight if late else smoothstep(0.0, 0.08, rag_t), _dead_t < _land_t, torso_k, free, limb, hold)
 	if _ragdoll.supported:
 		_rag_land = minf(_rag_land, _dead_t)
 	if _ragdoll.over_drop:
@@ -5404,9 +5421,9 @@ func _blend_death_entry() -> void:
 func _settle_t() -> float:
 	return maxf(_death_dur(), _land_t)
 
-## …a gdy fizyka Rzeźnika dołączyła później (`own_px`): ta chwila. Od niej ciało ma czas na ułożenie i dopiero potem leży.
+## …a gdy fizyka Rzeźnika dołączyła później albo wrócił w kadr, zanim zastygł (`_lie_from`): ta chwila. Od niej ciało ma czas na ułożenie i dopiero potem leży.
 func _calm_t() -> float:
-	return maxf(_settle_t(), _rag_t0) if _ragdoll != null and _ragdoll.own_px < INF else _settle_t()
+	return maxf(_settle_t(), _lie_from)
 
 ## s od śmierci, od których liczą się `corpse_hold` i CORPSE_SINK: koniec upadku, a z ragdollem — zastygnięcie zwłok, najpóźniej RAG_FALL_MAX
 ## po upadku. Ciało spadające z kładki leci dłużej niż animacja i nie może zacząć znikać w powietrzu.
@@ -5595,6 +5612,7 @@ func revive() -> void:
 	_death_hit = false
 	_death_rest = false
 	_rest_at = INF
+	_lie_from = 0.0
 	_death_slide = 0.0
 	for mi in _death_meshes:
 		mi.transparency = 0.0

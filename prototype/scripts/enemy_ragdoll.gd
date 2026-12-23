@@ -64,6 +64,9 @@ const DEPTH_LOW := 1.0                 ## m nad gruntem: niżej ciało trzyma si
 const DEPTH_FADE := 0.3                ## m: na tylu ostatnich poniżej DEPTH_LOW cofanie narasta — ciało, które osuwa się pod murem, nie dostaje szarpnięcia
 const DEPTH_PUSH := 0.01               ## m: najdłuższe cofnięcie w granice głębi w jednej iteracji (ok. 1,8 m/s, bez rozpędu: `_slid`)
 const DECK_SPAN := 2                   ## kafle: tyle deski kładki z każdej strony stawu, który w niej był w chwili śmierci (`_ignore`)
+const NO_SIDE := Vector2i(-1000000, 1000000)      ## `_side` bez murów
+const PLANK_PUSH := 0.015              ## m: najdłuższe wypchnięcie spod kładki nad głową w dół w jednej iteracji (`_plank_push`)
+const WALL_SPAN := 6                   ## kafle: tak daleko w każdą stronę ciało ze spóźnioną fizyką szuka swojego muru (`_find_walls`; klip kładzie je do 4,6 m)
 const WALL_PUSH := 0.015               ## m: ciało z granicami głębi — najdłuższe wypchnięcie kończyny z muru w jednej iteracji
 const BODY_PUSH := 0.05                ## m: najdłuższe wypchnięcie z innych zwłok w jednej iteracji (ciało, które zginęło w trupie, wychodzi
                                        ## z niego w kilku klatkach; nakładanie z początku podkroku nie daje prędkości — bez kopnięcia)
@@ -279,6 +282,8 @@ var _span := 1.0                         ## m: zasięg ciała od środka tułowi
 var _cells := {}                         ## Vector2i → kształt kafla
 var _cells_age := INF
 var _ignore := {}                        ## kafle zajęte przez ciało w chwili śmierci (wykop, kratka pod stopami) — bez kolizji; wartość: czy był tam tułów
+var _side := NO_SIDE      ## kolumny muru z lewej i z prawej, za które ciało nie wychodzi (`_find_walls`)
+var warm := 0                            ## tyle dodatkowych kroków bez rozpędu liczy najbliższe `apply`: ciało, które padło w mur samym klipem, wychodzi z niego od razu i nie wylatuje
 var own_px := INF                        ## px w poziomie od środka ciała 2D: dalsze kafle nie trafiają do `_ignore` (fizyka, która dołącza po upadku w mur)
 var _floor_px := INF                     ## px: wierzch gruntu układu w płaszczyźnie gry (kafle na nim i niżej pomija)
 var _to_plane := Transform3D.IDENTITY    ## układ gruntu → płaszczyzna gry (m)
@@ -312,6 +317,7 @@ var tether_drop := INF                   ## m: środek tułowia najniżej tyle p
                                          ## przez krawędź, ale nie spada na dolny grunt — ciało 2D zostaje na górze)
 var over_drop := false                   ## środek tułowia nad uskokiem o co najmniej DROP_EDGE (enemy3d.gd kończy wtedy choreografię upadku)
 var _ground := {}                        ## Vector2i(kolumna, wiersz) → px wierzchu pierwszego kafla od tego wiersza w dół (`_top_from`)
+var _planks := {}                        ## kolumna → px w pionie (płaszczyzna gry, w dół): spód kładki nad głową ciała z granicami głębi (przepuszcza je w dół, `_plank_push`)
 var _steps_near := false                 ## …albo lity kafel, w którym ciało było w chwili śmierci (`_ignore`): dla broni zwłok to dalej stopień
 var _walls_near := false                 ## lity kafel w zasięgu skóry (inaczej kule i punkty skóry sprawdzają tylko grunt)
 
@@ -409,6 +415,10 @@ func apply(actor: Node3D, sk: Skeleton3D, tilt: Node3D, frame: Transform3D, dt: 
 	place((space.plane if space != null else Transform3D.IDENTITY) * actor.global_transform * frame)
 	var gravity := frame.basis.inverse() * (actor.global_transform.basis.inverse() * Vector3.DOWN).normalized() * (0.0 if airborne else 9.81)
 	step(goal, dt, gravity, torso_k, free, limb)
+	while warm > 0:
+		warm -= 1
+		vel.fill(Vector3.ZERO)
+		step(goal, minf(dt, SUBSTEP), gravity, torso_k, free, limb)
 	var correction := Transform3D.IDENTITY.interpolate_with(torso * live, torso_weight)
 	if tilt != null:
 		tilt.transform = (frame * correction * frame.affine_inverse()) * tilt.transform
@@ -529,20 +539,25 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		for i in n:
 			vel[i] = impulse * (TORSO_KICK if parent[i] < 0 else clampf(goal[i].distance_to(_center) / _span, 0.2, 1.0))
 		_floor_px = -(_to_plane * Vector3.ZERO).y / PX
+		_find_walls()
 		for i in n:
 			var w := _to_plane * goal[i]
 			var cell := Vector2i(floori(w.x / PX / TILE), floori(-w.y / PX / TILE))
 			if own_px == INF or absf((float(cell.x) + 0.5) * TILE - (_to_plane * Vector3.ZERO).x / PX) < own_px + 0.5 * TILE:
+				if depth.y < INF and parent[i] >= 0 and cell.y == _floor_row() - 1 and world_ok and space != null and space.cells.is_valid() and _cell(cell.x, cell.y) > 0.0 and _cell(cell.x, cell.y) < 1.0:
+					continue
 				_ignore[cell] = parent[i] < 0 or bool(_ignore.get(cell, false))
 		if depth.y < INF and world_ok and space != null and space.cells.is_valid():      # szeroki Rzeźnik pod kładką: przelatuje przez całą deskę, a nie zawisa barkiem na jej sąsiednim kaflu
 			for cell: Vector2i in _ignore.keys():
-				if cell.y < _floor_row() and _cell(cell.x, cell.y) > 0.0 and _cell(cell.x, cell.y) < 1.0:
+				if cell.y < _floor_row() - 1 and _cell(cell.x, cell.y) > 0.0 and _cell(cell.x, cell.y) < 1.0:
+					_planks[cell.x] = (float(cell.y) + _cell(cell.x, cell.y)) * TILE
 					for side in [-1, 1]:
 						for i in range(1, DECK_SPAN + 1):
 							var next := Vector2i(cell.x + side * i, cell.y)
 							if _cell(next.x, next.y) <= 0.0 or _cell(next.x, next.y) >= 1.0:
 								break                # koniec deski albo mur, do którego dochodzi: mur dalej zatrzymuje ciało
 							_ignore[next] = _ignore.get(next, false)
+							_planks[next.x] = (float(next.y) + _cell(next.x, next.y)) * TILE
 		if _tip_goal.size() != tip_bone.size():
 			_tip_goal.resize(tip_bone.size())
 		_tip_prev = _tip_goal.duplicate()
@@ -558,6 +573,7 @@ func step(goal: PackedVector3Array, dt: float, gravity: Vector3, torso_k: float,
 		_cells.clear()
 		_ground.clear()
 		_cells_age = 0.0
+		_find_walls()
 	_gather_bodies()
 	var tiles := world_ok and space != null and space.cells.is_valid()
 	edge = tiles and _drop_near(world_box.grow(TIP_SPAN))
@@ -920,6 +936,8 @@ func _contact(i: int, p: Vector3, before: Vector3, reference: Vector3, count: bo
 	var slide := _depth_push(centre, radius[i])
 	push.z += slide
 	_slid[i] += slide
+	if not _planks.is_empty():
+		push.y -= _plank_push(centre + push, radius[i])
 	if _walls_near:
 		var wall := _world_push(radius[i], centre + push, _sphere(i, before), parent[i] < 0)
 		if parent[i] >= 0 and depth.y < INF:
@@ -944,6 +962,11 @@ func _contact(i: int, p: Vector3, before: Vector3, reference: Vector3, count: bo
 			supported = true
 		if count: contacts["body"] += 1
 	return push + _friction(push, p + push - before)
+
+## m w dół: kula o promieniu `size`, która w chwili śmierci była w kładce nad głową albo nad nią, schodzi pod jej spód, a nie zawisa na desce.
+func _plank_push(p: Vector3, size: float) -> float:
+	var w := _to_plane * p
+	return clampf(w.y + size + float(_planks.get(floori(w.x / PX / TILE), -INF)) * PX, 0.0, PLANK_PUSH)
 
 ## m w osi z: powrót kuli o promieniu `size` w granice głębi (`depth`) — ciało, które przy murze osuwa się bokiem do kamery, nie kładzie
 ## nogi ani dłoni przed krawędzią gruntu.
@@ -1053,6 +1076,10 @@ func _world_push(size: float, p: Vector3, before: Vector3, torso: bool) -> Vecto
 
 ## Środek cząstki w litym kaflu: wyjście najbliższą odsłoniętą ścianą (bez sąsiada litego), a bez takiej — w górę.
 func _exit(c: int, row: int, x: float, y: float, r: float) -> Vector2:
+	if c >= _side.y and row < _floor_row():     # w swoim murze (`_find_walls`): na stronę ciała, choćby z drugiego końca
+		return Vector2(float(_side.y) * TILE - r - x, 0.0)
+	if c <= _side.x and row < _floor_row():
+		return Vector2(float(_side.x + 1) * TILE + r - x, 0.0)
 	var best := Vector2(0.0, float(row) * TILE - r - y)
 	var best_d := INF
 	var faces := [[Vector2i(-1, 0), Vector2(float(c) * TILE - r - x, 0.0)], [Vector2i(1, 0), Vector2(float(c + 1) * TILE + r - x, 0.0)],
@@ -1240,8 +1267,26 @@ func room_above(p: Vector3, span: float) -> float:
 func _cell(c: int, row: int) -> float:
 	var key := Vector2i(c, row)
 	if not _cells.has(key):
-		_cells[key] = float(space.cells.call(c, row))
+		_cells[key] = 1.0 if (c <= _side.x or c >= _side.y) and row < _floor_row() else float(space.cells.call(c, row))
 	return float(_cells[key])
+
+## Mur co najmniej 2 kafli po obu stronach ciała 2D liczy się jak gruby i wysoki bez końca: ciało, które przed startem fizyki padło w cienką
+## ścianę samym klipem (`own_px`, tylko Rzeźnik), wraca na swoją stronę, a nie na drugą ani na jej wierzch.
+func _find_walls() -> void:
+	_side = NO_SIDE
+	if own_px == INF or not world_ok or space == null or not space.cells.is_valid():
+		return
+	var own := floori((_to_plane * Vector3.ZERO).x / PX / TILE)
+	var low := _floor_row() - 1
+	for dir in [-1, 1]:
+		for i in range(1, WALL_SPAN + 1):
+			var c: int = own + dir * i
+			if float(space.cells.call(c, low)) >= 1.0 and float(space.cells.call(c, low - 1)) >= 1.0:
+				if dir > 0:
+					_side.y = c
+				else:
+					_side.x = c
+				break
 
 ## Resztę nakładania tułowia po dopasowaniu usuwa przesunięcie całej bryły (najgłębszy styk, dwa przebiegi).
 func _settle_torso(start: PackedVector3Array, ref: PackedVector3Array) -> void:
