@@ -300,22 +300,6 @@ def on_axis(o):
     return o
 
 
-def ribbon(name, path, w, th, m):
-    """Taśma sprężyny spiralnej: `path` — [(y, z), …] wokół osi X, szerokość `w` wzdłuż osi, grubość `th`."""
-    bm = bmesh.new()
-    rings = []
-    for i, (y, z) in enumerate(path):
-        r = math.hypot(y, z)
-        ny, nz = y / r * th / 2, z / r * th / 2
-        rings.append([bm.verts.new(p) for p in ((-w / 2, y - ny, z - nz), (w / 2, y - ny, z - nz), (w / 2, y + ny, z + nz), (-w / 2, y + ny, z + nz))])
-    for a, b_ in zip(rings, rings[1:]):
-        for k in range(4):
-            bm.faces.new((a[k], a[(k + 1) % 4], b_[(k + 1) % 4], b_[k]))
-    bm.faces.new(rings[0])
-    bm.faces.new(rings[-1])
-    return obj(name, bm, m, smooth=60)
-
-
 def sprocket(name, x0, x1, m, n=12, rc=54.5, rp=11.0, rout=62.5):
     """Tarcza koła bębna z wycięciami na naboje."""
     al = math.acos((rc * rc + rout * rout - rp * rp) / (2 * rc * rout))
