@@ -8,6 +8,7 @@ extends SceneTree
 ## Teren: terrace — schodki terenu (16 px w dół co 32 px, pagórek 1.1 / 1.2), dig — schody wykopu po skosie (stopień 8 px co 8 px), dig12 — stopień 8 px co 12 px, gravel — zsyp żwiru (4 px co 4 px),
 ## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę).
 ## `--hz` — wysokość stóp w kadrze (0 góra, 1 dół). Pod górę gładkiego skosu ciało jedzie wolniej, jak w `move_and_slide` (player.gd `uphill_factor`).
+## `--moves=KLATKA:RUCH,…` — zmiana ruchu w klatce fizyki: 1 idzie, 0 stoi, -1 zawraca (patrzy dalej w tę samą stronę), j skacze, np. `--moves=20:1,38:0`.
 ## `--back` — idzie tyłem (patrzy przeciwnie do ruchu); `--at` — początek w tym punkcie x, dla postoju przy krawędzi (krawędź pierwszego stopnia ma x = 0).
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -30,6 +31,10 @@ var _terrain := "dig"
 var _up := false
 var _back := false
 var _at := NAN
+var _moves := {20: "1"}                      ## klatka → ruch (1, 0, -1, j)
+var _go := 0.0
+var _vx := 0.0                               ## px/s wzdłuż kierunku ruchu: rozpędza się, staje i zawraca jak w player.gd
+var _jump := false
 var _debug := "--debug" in OS.get_cmdline_user_args()
 var _dbgft := ""                            ## --dbgft=OD-DO: stan stóp (char3d `_ft`) w tych klatkach
 var _metrics := "--metrics" in OS.get_cmdline_user_args()
@@ -76,6 +81,10 @@ func _initialize() -> void:
 			_up = true
 		elif a == "--back":
 			_back = true
+		elif a.begins_with("--moves="):
+			_moves.clear()
+			for m in a.substr(8).split(","):
+				_moves[int(m.get_slice(":", 0))] = m.get_slice(":", 1)
 		elif a.begins_with("--at="):
 			_at = float(a.substr(5))
 		elif a.begins_with("--dbgft="):
@@ -146,12 +155,25 @@ func _process(_d: float) -> bool:
 	_tick += 1
 	var dir := -1.0 if _up else 1.0
 	var moving := _anim == "run" or _anim == "crouch_walk"
-	if moving and _tick > 20:
-		var k := cos(atan(0.84)) ** 2 if _up and _terrain == "slope" and _x > 0.0 else 1.0
+	if _moves.has(_tick):
+		_jump = _moves[_tick] == "j"
+		if _jump:
+			_vy = 275.0
+		else:
+			_go = float(_moves[_tick])
+	if moving:
+		var want := _speed * _go
+		_vx = move_toward(_vx, want, (1500.0 if want == 0.0 else (2400.0 if want * _vx < 0.0 else 1100.0)) * DT)
+	if moving and absf(_vx) > 10.0:
+		var k := cos(atan(0.84)) ** 2 if dir * _vx < 0.0 and _terrain == "slope" and _x > 0.0 and not _jump else 1.0
 		_c.uphill_k = k
-		_x += dir * _speed * k * DT
+		_c.back_run = _back != (_vx < 0.0)
+		_x += dir * _vx * k * DT
+	else:
+		_c.uphill_k = 1.0
+		_c.back_run = false
 	var sup := _support()
-	if _y > sup + 0.01:                                       # zejście z krawędzi: ciało spada (jak CharacterBody2D z grawitacją)
+	if _y > sup + 0.01 or (_jump and _vy > 0.0):              # zejście z krawędzi: ciało spada (jak CharacterBody2D z grawitacją)
 		_vy -= GRAVITY * DT
 		_y += _vy * DT
 		if _y <= sup:
@@ -169,10 +191,12 @@ func _process(_d: float) -> bool:
 		if g >= -STEP_DOWN_PX and g <= 1.0:
 			gap = minf(gap, -g)
 	var stepping := gap <= 1.5 or (gap <= STEP_DOWN_PX and _air_t <= STEP_AIR_MAX)
-	var grounded := on_floor or stepping
+	if on_floor and _vy <= 0.0:
+		_jump = false
+	var grounded := on_floor or (stepping and not _jump)
 	var anim := _anim
 	if not grounded:
-		anim = "fall"
+		anim = "jump" if _vy > 0.0 else "fall"
 		_air_vy = maxf(_air_vy, -_vy)
 	elif _was_air:
 		if _air_vy > 140.0:
@@ -204,7 +228,9 @@ func _process(_d: float) -> bool:
 	_c._set_on_screen(true)
 	_c.terrain(-_y, Callable(self, "_probe") if _probe_on and grounded else Callable())
 	var face := -dir if _back else dir
-	_c.update(DT, anim, face, Vector2(face, 0.0), _speed if moving and _tick > 20 else 0.0, true)
+	if grounded and moving and absf(_vx) <= 10.0:
+		anim = "idle" if _anim == "run" else "crouch"
+	_c.update(DT, anim, face, Vector2(face, 0.0), absf(_vx), true)
 	if _metrics and _tick > 40:
 		var row := [_tick, _x, _y]
 		for side in ["Left", "Right"]:
