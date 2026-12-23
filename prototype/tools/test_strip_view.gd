@@ -13,7 +13,7 @@ const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
 const TRIS := {"p64": 120000, "m83": 230000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
 const SHOWN := {"p64": 100000, "m83": 180000} ## trójkątów na ekranie w jednym zestawie części
-## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (ekrany sondy na warstwie pierwszego planu rysowała kamera graczy)
+## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
 const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
 const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
 ## Zestawy części: fabryczna, każda lufa, wszystko naraz
@@ -45,8 +45,7 @@ func run() -> void:
 		if f.ends_with(".json"):
 			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
 	check("jest układ P-83 i M-83", keys.has("p64") and keys.has("m83"))
-	var mine: int = StripView.LAYER_LIT | StripView.LAYER_REFL | StripView.LAYER_CARD
-	check("widok ma własne warstwy wizualne", (mine & TAKEN) == 0 and mine == StripView.LAYER_LIT + StripView.LAYER_REFL + StripView.LAYER_CARD)
+	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
 	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--gun="):

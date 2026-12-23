@@ -39,8 +39,8 @@ stanowiska wczytywane w tle (`near_gun.gd`).
   bez tekstur — drobne części mają materiały z kodu) i `gunstrip_p64.json` (układ w milimetrach, kolejność, podpisy, kadry, czynności).
 - **Logika** `strip_job.gd` — funkcja postępu 0..1 jak `clean_job.gd`: rozbiórka, wycior → lufa, szczotka → zamek, szmatka → szkielet i magazynek,
   szczotka → sprężyna, olej, składanie, próba zamka. Od 5,9 s pełna rozbiórka, krócej cztery zespoły, poniżej 3 s dwie czynności.
-- **Obraz** `strip_view.gd` — węzeł nad stanowiskiem: broń wyjeżdża ze stołu przed kamerę (kąt 14°, prawie bez skrótu), własne lampy i sonda odbić
-  tylko dla części, za nimi przyciemniony i rozmyty warsztat. Nagar schodzi z części nad którą pracuje narzędzie.
+- **Obraz** `strip_view.gd` — węzeł nad stanowiskiem: broń wyjeżdża ze stołu przed kamerę (kąt 14°, prawie bez skrótu), własne lampy
+  i świecące ekrany (`AreaLight3D`) tylko dla części, za nimi przyciemniony i rozmyty warsztat. Nagar schodzi z części nad którą pracuje narzędzie.
   Na czas widoku gradacja kryjówki przechodzi w neutralną, a poświata ekranu spada do 1/5 (`HorrorFx.work`).
 - **Podpisy** `stations/strip_labels.gd` — nazwy, zużycie lufy i sprężyn, przy wymianie skutek nowej lufy.
 - **Oględziny** — [C] na karcie konserwacji: wybór części myszą albo strzałkami, przeciąganie obraca, [ENTER] / kółko przybliża.
@@ -53,6 +53,8 @@ Test: `tools/test_strip_view.gd` (kadr i podpisy w 16:9, 16:10, 21:9 i 4:3, EN /
 
 **Koszt** (RTX 3080, 1080p, komputer obciążony innymi zadaniami): +1,4 ms GPU przy rozłożonej broni; pierwsze otwarcie karty z P-83 — jedna klatka ok. 0,1 s
 więcej (kompilacja materiałów) i jedna ok. 70 ms przy pierwszym starcie czyszczenia. Samo otwarcie karty przycina na ok. 0,5 s także bez tego widoku.
+Odbicia dają ekrany `AreaLight3D`, nie sonda odbić: jej pierwszy przebieg kompilował dodatkowy wariant każdego materiału (potoki powierzchni przy otwarciu
+widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190 → 190 i +220, czyli tyle co bez widoku.
 
 ### E2 — M-83 (1.7.982)
 
@@ -63,7 +65,6 @@ więcej (kompilacja materiałów) i jedna ok. 70 ms przy pierwszym starcie czysz
 - **Kadr:** układ ma ok. 1,1 m szerokości, więc broń stoi pomniejszona (`strip_view.gd` `_sc`) — oko, lampy i ostrość te same co przy P-83. Przybliżenie
   nie schodzi oka poniżej 0,40 m od części, dalej zwęża kąt.
 - **Wymiana lufy:** schodzi cały przód broni, stary i nowy zestaw jeden nad drugim, urządzenie wylotowe czeka z boku i wchodzi na nowy wylot.
-- **Warstwy wizualne** widoku mają własne bity (12–14); wcześniejsze pokrywały się z pierwszym planem, lasem i wnękami mapy.
 
 ### E3 — dalej
 

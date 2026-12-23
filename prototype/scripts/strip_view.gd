@@ -19,11 +19,8 @@ const MM := 0.001
 const FOV := 14.0                             ## wąski kąt: części leżą w jednej płaszczyźnie i prawie nie mają skrótu (jak zdjęcie z instrukcji)
 const EYE := Vector2(0.078, 0.10)             ## oko w prawo i w górę od środka kadru × odległość — widać wierzchy i grubość części
 const CENTER := Vector3(0.0, 0.17, 0.325)     ## środek kadru względem środka broni na stole albo w imadle [m]
-## Warstwy wizualne widoku: lampy tylko dla części, odbicia i ekrany sondy. Własne bity — 1 … 1024 zajmują świat, gracze, las, wnęki
-## i pierwszy plan (front3d.gd: warstwę 256 rysuje kamera graczy, więc ekrany sondy na niej wchodziły w kadr ławy)
+## Warstwa wizualna części: świecą na nią tylko lampy widoku. Własny bit — 1 … 1024 zajmują świat, gracze, las, wnęki i pierwszy plan
 const LAYER_LIT := 1 << 12
-const LAYER_REFL := 1 << 13
-const LAYER_CARD := 1 << 14
 const NEAR := 0.40                            ## m — najmniejsza odległość oka przy przybliżeniu
 const WIDTH := 554.0                          ## mm — szerokość kadru w naturalnej wielkości; szerszy układ jest pomniejszony
 const LEAD := 26.0                            ## mm — część w robocie wysuwa się ku kamerze
@@ -122,10 +119,12 @@ void fragment() {
 ## Barwy prawie białe: kolor części ma pochodzić z materiału (oksyda, stal, mosiądz), nie z lampy.
 const LAMPS := [[Vector3(-0.55, 0.75, 1.0), Color(1.0, 0.96, 0.90), 1.3, 30.0, true], [Vector3(0.75, 0.5, -0.25), Color(0.74, 0.86, 1.0), 2.2, 50.0, false],
 	[Vector3(-0.8, 0.1, -0.2), Color(1.0, 0.8, 0.6), 0.9, 50.0, false]]
-## Ekrany odbić widziane tylko przez sondę: [miejsce, rozmiar, jasność, kolor]; ostatni, słaby, przy kamerze — płaskie blaszki nie giną w tle
-const CARDS := [[Vector3(-0.5, 0.75, 0.9), Vector2(0.9, 0.5), 2.8, Color(1.0, 0.98, 0.95)], [Vector3(0.7, 0.35, 0.9), Vector2(0.25, 0.9), 1.4, Color(0.8, 0.9, 1.0)],
-	[Vector3(0.0, 0.9, -0.1), Vector2(1.2, 0.18), 3.6, Color(0.95, 0.98, 1.0)], [Vector3(-0.95, 0.0, 0.3), Vector2(0.12, 0.9), 1.2, Color(1.0, 0.86, 0.7)],
-	[Vector3(-0.2, -0.12, 1.15), Vector2(0.9, 0.5), 0.55, Color(0.95, 0.98, 1.0)]]
+## Świecące ekrany (AreaLight3D), których odbicia rysują kształt stali: [miejsce, rozmiar, jasność, kolor]; ostatni, słaby, przy kamerze — płaskie
+## blaszki nie giną w tle. Bez sondy odbić: jej pierwszy przebieg kompilował dodatkowy wariant każdego materiału gry (92 potoki przy otwarciu
+## widoku i o 1/3 więcej przy następnym wczytaniu 1.1; test_pipeline_features.gd)
+const CARDS := [[Vector3(-0.5, 0.75, 0.9), Vector2(0.9, 0.5), 0.5, Color(1.0, 0.98, 0.95)], [Vector3(0.7, 0.35, 0.9), Vector2(0.25, 0.9), 0.42, Color(0.8, 0.9, 1.0)],
+	[Vector3(0.0, 0.9, -0.1), Vector2(1.2, 0.18), 1.1, Color(0.95, 0.98, 1.0)], [Vector3(-0.95, 0.0, 0.3), Vector2(0.12, 0.9), 0.36, Color(1.0, 0.86, 0.7)],
+	[Vector3(-0.2, -0.12, 1.15), Vector2(0.9, 0.5), 0.1, Color(0.95, 0.98, 1.0)]]
 ## Wymiana lufy: dźwięki przy fazie montażu 0..1 (te same klucze co montaż, mount_job.gd), osobno dla każdego rodzaju wymiany
 const SWAP_SOUNDS := {"slide": [[0.03, "mech_bolt_back", 2, -9.0], [0.21, "pin_punch", 3, -5.0], [0.27, "pin_punch", 3, -4.0], [0.40, "strip_click", 8, -8.0],
 	[0.74, "pin_punch", 3, -5.0], [0.79, "pin_punch", 3, -4.0], [0.95, "mech_bolt_fwd", 3, -8.0]],
@@ -356,7 +355,7 @@ func _near_skin() -> void:
 		(e[0] as MeshInstance3D).set_surface_override_material(int(e[1]), m)
 
 func _dress(mi: MeshInstance3D) -> void:
-	mi.layers = LAYER_LIT | LAYER_REFL                            # bez warstwy świata: ciepłe lampy pokoju nie żółcą stali
+	mi.layers = LAYER_LIT                                        # bez warstwy świata: ciepłe lampy pokoju nie żółcą stali
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 
 func _add_extra(id: String, e: Dictionary, soot: Material) -> void:
@@ -386,7 +385,7 @@ func _add_extra(id: String, e: Dictionary, soot: Material) -> void:
 		mi.set_instance_shader_parameter("org", _to_mm(c + (pn.transform * (GunModel._xf_in(mi, pn) if mi != pn else Transform3D.IDENTITY)).origin))
 	parts[id] = {"node": holder, "d": e, "mm": _to_mm(c), "size": box.size / MM, "meshes": list, "basis": Basis.IDENTITY, "extra": true, "muzzle": muz}
 
-## Arkusz tła, lampy i sonda odbić (świecą tylko na części).
+## Arkusz tła, lampy i świecące ekrany (świecą tylko na części).
 func _stage_set() -> void:
 	var dark := MeshInstance3D.new()
 	var dq := QuadMesh.new()
@@ -418,30 +417,20 @@ func _stage_set() -> void:
 		s.transform = _look(_center + (l[0] as Vector3), _center)
 		_lamps.append(s)
 	for c in CARDS:
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = c[1]
-		q.mesh = qm
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = Color((c[3] as Color).r * float(c[2]), (c[3] as Color).g * float(c[2]), (c[3] as Color).b * float(c[2]))
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		q.material_override = m
-		q.layers = LAYER_CARD
-		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var q := AreaLight3D.new()
+		q.area_size = c[1]
+		q.area_normalize_energy = false
+		q.area_range = 3.0
+		q.area_attenuation = 0.0
+		q.light_color = c[3]
+		q.light_energy = 0.0
+		q.set_meta("e", float(c[2]))
+		q.light_specular = 1.0
+		q.light_cull_mask = LAYER_LIT
+		q.light_volumetric_fog_energy = 0.0
 		add_child(q)
 		q.transform = _look(_center + (c[0] as Vector3), _center)
-	var pr := ReflectionProbe.new()
-	pr.size = Vector3(2.4, 2.4, 2.4)
-	pr.interior = true
-	pr.ambient_mode = ReflectionProbe.AMBIENT_COLOR
-	pr.ambient_color = Color(0.5, 0.52, 0.6)
-	pr.ambient_color_energy = 0.12
-	pr.cull_mask = LAYER_CARD
-	pr.reflection_mask = LAYER_REFL
-	pr.max_distance = 3.0
-	add_child(pr)
-	pr.position = _center + Vector3(0.0, 0.0, 0.1)
+		_lamps.append(q)
 
 static func _look(at: Vector3, to: Vector3) -> Transform3D:
 	var up := Vector3.UP if absf((to - at).normalized().y) < 0.95 else Vector3.RIGHT
