@@ -123,6 +123,7 @@ const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed s
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
 const StationShot := preload("res://scripts/station_shot.gd")
 const WorkBar := preload("res://scripts/stations/work_bar.gd")
+const StripLabels := preload("res://scripts/stations/strip_labels.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
@@ -265,6 +266,9 @@ var _fades := {}                       ## węzeł → Tween przejścia (nowe prz
 var _slide := 0.0                     ## 0 — karta na miejscu, 1 — za krawędzią
 var _card_rest := Vector2.ZERO        ## miejsce karty bez wysunięcia (pas kamery `focus_band` nie jedzie za kartą)
 var _work_bar: WorkBar
+var _strip_labels: StripLabels                ## podpisy części broni rozłożonej w świecie (STRIP_VIEW_PLAN.md)
+var _strip_on := false                        ## oględziny części ([C] na karcie konserwacji)
+var _strip_notes := {}                        ## wymiana lufy: „old” / „new” → dopiski pod podpisem
 var _bench_slot := ""
 var _session := 0
 var _selection_revision := 0
@@ -382,6 +386,8 @@ func _ready() -> void:
 	_hint.add_theme_color_override("default_color", UiTheme.TEXT.darkened(0.08))
 	_hint.text = StationKit.tape_text(_controls_hint())
 	tape.add_child(_hint)
+	_strip_labels = StripLabels.new()
+	add_child(_strip_labels)
 	_work_bar = WorkBar.new()
 	_work_bar.stop_pressed.connect(_interrupt_clean)
 	add_child(_work_bar)
@@ -814,7 +820,7 @@ func focus_band() -> Vector2:
 ## Trwa praca w świecie — czyszczenie na stole konserwacji albo montaż na ławie (E5): kamera w ujęciu pracy, karta zjechała, widać tylko
 ## pasek faz (D3).
 func work_mode() -> bool:
-	return _open and ((_mode in ["service", "lathe"] and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0))   # L4: ostrzenie przy tarczy
+	return _open and ((_mode in ["service", "lathe"] and _clean_w >= 0) or (_mode == "bench" and _mount_w >= 0) or _strip_on)   # L4: ostrzenie przy tarczy
 
 ## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
 ## „Animacje” karty ARMS); inaczej cięcie (B4): broń w imadle od razu z nową częścią.
@@ -828,6 +834,7 @@ func _start_mount(w: int, before: int, after: int) -> void:
 	_mount_t = 0.0
 	_mount_msg = [_msg.text, _msg.get_theme_color("font_color")]
 	_msg.text = ""
+	_strip_notes = _v_bench.swap_notes(w, before, after)
 	_set_act(MountJob.act_string(w, before, after))
 
 ## Postęp montażu w świecie 0..1 (−1 — nie montujemy) — pasek faz.
@@ -855,6 +862,49 @@ func _end_mount(quiet := false) -> void:
 	if not _mount_msg.is_empty() and String(_mount_msg[0]) != "":
 		_say(String(_mount_msg[0]), _mount_msg[1])
 	_refresh()
+
+## Broń rozłożona na części u tego gracza (strip_view.gd) albo null — broń bez takiego widoku, inne stanowisko, jeszcze się wczytuje.
+func _strip() -> Variant:
+	var st = _bench_state()
+	var v = st.get("strip") if st != null else null
+	return v if v != null and is_instance_valid(v) else null
+
+## Oględziny części ([C]): karta zjeżdża, broń ze stołu rozchodzi się przed kamerą.
+func _strip_look(on: bool) -> void:
+	var st = _bench_state()
+	if on == _strip_on or (on and (st == null or _clean_w >= 0)):
+		return
+	var ok: bool = st != null and st.strip_look(on)
+	_strip_on = on and ok
+	if on and ok:
+		_station_sound("mech_bolt_back", 2, -12.0)
+	elif not on:
+		_station_sound("mech_bolt_fwd", 3, -12.0)
+
+## Taśma klawiszy oględzin.
+func _strip_hint() -> String:
+	var pad := Actions.pad_mode
+	return StationKit.tape_order([StationKit.tape_entry("rows", tr("%s part") % _nav_cap(pad)),
+		StationKit.tape_entry("act", tr("%s closer") % _cap("menu_accept", pad)), StationKit.tape_entry("extra", tr("%s names") % _cap("menu_details", pad)),
+		StationKit.tape_entry("extra", tr("right stick: turn") if pad else tr("drag: turn")), StationKit.tape_entry("close", tr("%s back") % _cap("menu_back", pad))])
+
+## Podpisy części w kadrze pracy: rzut tego samego kadru, w którym stoi kamera (view3d.gd prowadzi ją tą samą wagą, StationShot.TIME).
+func _sync_strip(delta: float) -> void:
+	var v = _strip()
+	if v == null or not v.shown():
+		_strip_labels.present(null, {}, "", {})
+		_strip_on = _strip_on and v != null
+		return
+	if _strip_on:
+		_strip_labels.pad_turn(delta)
+	var w := int(LIST[_sel])
+	var key := String(Weapons.def(w).key)
+	var notes := {}
+	if v.swap_new != "":
+		notes = {v.swap_old: _strip_notes.get("old", []), v.swap_new: _strip_notes.get("new", [])}
+	elif Settings.reliability_mult() > 0.0:
+		notes = _v_service.wear_notes(v, key)
+	_strip_labels.present(v, _station.focus_frame(size.x / maxf(size.y, 1.0), focus_band(), smoothstep(0.0, 1.0, v.k)), tr(String(Weapons.def(w).name)), notes)
 
 ## Postęp czyszczenia 0..1 (−1 — nie czyścimy): stół w świecie u czyszczącego idzie z panelem klatka w klatkę (station_state3d.gd).
 func clean_frac() -> float:
@@ -895,6 +945,8 @@ func close() -> void:
 	_svc_old.clear()
 	_session += 1
 	_end_mount(true)
+	_strip_look(false)
+	_strip_labels.present(null, {}, "", {})
 	_insp_on = false
 	_insp_k = 0.0
 	if _insp_gun != null and is_instance_valid(_insp_gun):
@@ -993,8 +1045,14 @@ func _process(delta: float) -> void:
 	_card.position = centered + Vector2(roundf(out * ease(_slide, 2.2)), 0.0)
 	if _mount_w >= 0 and work_mode():
 		_work_bar.show_progress(mount_frac(), size, false, "mount")
+	elif _strip_on:
+		_work_bar.show_progress(0.0, size, false, "look", _strip_hint())
 	else:
-		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, "sharpen" if _mode == "lathe" else "clean")
+		var sv = _strip()
+		var apart: bool = sv != null and sv.mode == "clean"
+		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, "sharpen" if _mode == "lathe" else ("clean" if not apart
+			else ("strip" if sv.job.full else "strip_field")), tr("%s names") % _cap("menu_details", Actions.pad_mode) if apart else "")
+	_sync_strip(delta)
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
 	_shade.card = Rect2(_card.position, _card.size * card_scale)
 	_shade.queue_redraw()
@@ -1005,7 +1063,8 @@ func _process(delta: float) -> void:
 	_shade.modulate.a = reveal * (1.0 - _slide)
 	_world_slots.visible = immersive and _workbench.world and not work_mode() and reveal > 0.98
 	_world_inspect(delta, immersive and not work_mode())
-	_world_slots.visible = _world_slots.visible and _insp_k <= 0.0
+	var apart = _strip()                                       # broń wraca z rozłożenia do imadła — etykiety dopiero przy niej
+	_world_slots.visible = _world_slots.visible and _insp_k <= 0.0 and not (apart != null and apart.shown())
 	_world_glow(immersive and not work_mode() and _insp_k <= 0.0)
 	_world_preview(immersive and not work_mode() and _insp_k <= 0.0)
 	_v_service.sync_labels()
@@ -1105,6 +1164,10 @@ func _input(event: InputEvent) -> void:
 		_insp_pitch = clampf(_insp_pitch + rel.y * 0.008, -1.0, 1.0)
 		get_viewport().set_input_as_handled()
 		return
+	if _open and _strip_on and event is InputEventMouse and not _work_bar.get_global_rect().has_point((event as InputEventMouse).position):
+		_strip_labels.mouse(event)                         # oględziny części: najazd, obrót, przybliżenie
+		get_viewport().set_input_as_handled()
+		return
 	if _open and _hold_clean and (event is InputEventKey or event is InputEventJoypadButton) and event.is_action_released("menu_accept"):
 		_hold_clean = false
 		if _clean_w >= 0:                                  # czynność w czasie trzymana klawiszem: puszczenie przerywa (ST-02)
@@ -1114,6 +1177,15 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if not _open or not (event is InputEventKey or event is InputEventJoypadButton or trig != "") or not event.is_pressed() or event.is_echo():
+		return
+	if (_strip_on or (work_mode() and _strip() != null)) and event.is_action_pressed("menu_details"):
+		StripLabels.StripView.names_on = not StripLabels.StripView.names_on      # [V] — nazwy części
+		get_viewport().set_input_as_handled()
+		return
+	if _strip_on:
+		if not _strip_labels.key(event):
+			_strip_look(false)
+		get_viewport().set_input_as_handled()
 		return
 	if event.is_action_pressed("menu_tab") or event.is_action_pressed("menu_tab_prev"):
 		var pages: Array = MODE_PAGES[_mode]
@@ -1209,6 +1281,8 @@ func _input(event: InputEvent) -> void:
 		_v_lab.crack_geode()                                      # geoda z żyły (DIG_LOOT_PLAN.md K4)
 	elif event.is_action_pressed("menu_alt"):
 		_save_preset()
+	elif _mode == "service" and event.is_action_pressed("menu_inspect"):
+		_strip_look(true)                                         # STRIP_VIEW_PLAN.md E1: broń rozłożona na części
 	elif accept:
 		var ops2 := _options(int(LIST[_sel]))
 		var timed := _opt >= 0 and _opt < ops2.size() and String(ops2[_opt]["slot"]) == "service" and String(ops2[_opt]["id"]) in ["clean", "sharpen"]
@@ -1475,15 +1549,12 @@ func _world_anchor(slot: String) -> Vector2:
 			n += 1
 	if n > 0:
 		p /= float(n)
-	else:                                                   # gniazdo bez podzespołu (mechanizm): punkt na długości broni (lufa w prawo)
-		var box := AABB()
-		var first := true
-		for mi in gun.find_children("*", "MeshInstance3D", true, false):
-			var b: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
-			box = b if first else box.merge(b)
-			first = false
-		var along := float(GunStage.SLOT_ALONG.get(slot, 0.5))
-		p = Vector3(box.position.x + box.size.x * along, box.get_center().y, box.get_center().z)
+	else:                                                   # gniazdo bez podzespołu: lufa i wylot na osi przewodu, mechanizm w przekroju bryły
+		var w := int(LIST[_sel])
+		var key := String(Weapons.def(w).key)
+		p = gun.global_transform * GunStage.slot_point(gun, key, Parts.decode(key, Profile.fit_code(w)), slot)
+		if not p.is_finite():
+			return Vector2(INF, INF)
 	var aspect := size.x / size.y
 	var fr: Dictionary = _station.focus_frame(aspect, focus_band(), 0.0)
 	var q := StationShot.project(p, fr, aspect)

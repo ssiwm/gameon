@@ -351,6 +351,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log
           grep -a "^PASS" messages.log
+      - name: Broń rozłożona na części (test_strip_view.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_strip_view.gd 2>&1 | tee strip_view.log
+          grep -a "^PASS" strip_view.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" strip_view.log
       - name: Licznik FPS i próbki płynności w dzienniku (test_fps.gd)
         run: |
           godot --headless --path prototype -s tools/test_fps.gd 2>&1 | tee fps.log

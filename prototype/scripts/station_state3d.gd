@@ -28,6 +28,8 @@ const Perks := preload("res://scripts/perks.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
+const StripView := preload("res://scripts/strip_view.gd")
+const NearGun := preload("res://scripts/near_gun.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const MountTable := preload("res://scripts/mount_table.gd")
 const Ammo := preload("res://scripts/ammo.gd")
@@ -167,6 +169,7 @@ var _patch_tex := {}                         ## perk → [SubViewport, tekstura]
 var _locker_glow: ShaderMaterial             ## K3: poświata wybranej naszywki — słabsza niż na blacie
 const LOCKER_GLOW := 0.07
 var table: CleanTable                        ## stół konserwacji: broń pracującego na blacie (przebudowywana z `holder`)
+var strip: StripView                         ## broń rozłożona na części w kadrze pracy (STRIP_VIEW_PLAN.md E1) — tylko u gracza, który tu pracuje
 var mount: MountTable                        ## ława: montaż części w broni w imadle (SERVICE_WORK_PLAN.md E5), póki stara część leży na filcu
 var bench_items: Array = []                  ## SUPPLY_CLARITY_PLAN.md Z5: przedmioty zaopatrzenia na blacie (zakładka ZAOPATRZENIE u pracującego lokalnie)
 var bench_item_sel := ""                     ## Z5: wybrany przedmiot (poświata, jak gniazdo w ARMS)
@@ -254,7 +257,7 @@ func table_gun(p: Node2D) -> Array:
 	var a := CleanJob.parse_act(String(p.get("station_act")))
 	if not a.is_empty():
 		_act_weapon = int(a["weapon"])
-	elif table == null or table.job.settled():
+	elif table == null or (table.job.settled() and (strip == null or not strip.shown())):
 		_act_weapon = CleanJob.parse_gun(String(p.get("station_act")))      # broń wybrana na karcie (E2); −1 — ta w rękach
 	return gun_of(p, _act_weapon if _act_weapon >= 0 else int(p.get("weapon")))
 
@@ -345,8 +348,25 @@ func sync(delta: float) -> void:
 		_tick_service(delta)
 	if mode == "bench" and mount != null:
 		_tick_mount(delta)
+	if mode == "bench":
+		_tick_swap(delta)
+	if (mode == "service" or mode == "bench") and _worker_ui() != null:
+		_near_textures()
 	if mode == "lab":
 		_tick_lab(delta)
+
+## Broń przed lokalnym graczem dostaje tekstury 4K, gdy wczytają się w tle (near_gun.gd).
+func _near_textures() -> void:
+	if mode == "service":
+		if table != null:
+			NearGun.sync(table.gun, table.key)
+		return
+	var gun := bench_gun_node()
+	if gun == null or gun.has_meta(NearGun.DONE):
+		return
+	var g := bench_gun(worker())
+	if not g.is_empty():
+		NearGun.sync(gun, String(g[0]))
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:
@@ -370,6 +390,7 @@ func _rebuild() -> void:
 	if table != null:
 		table.dispose()                                          # narzędzia z powrotem na blat
 		table = null
+	strip = null                                                 # węzeł znika razem z `holder`
 	if holder != null and is_instance_valid(holder):
 		holder.queue_free()
 		root.remove_child(holder)
@@ -962,11 +983,14 @@ func _place_preview() -> void:
 	if GunModel.has_model(bench_preview):
 		n = GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % bench_preview).instantiate() as Node3D
 	else:
+		n = StripView.part_node(String(Parts.get_part(bench_preview).get("weapon", "")), bench_preview)      # lufa z modelu części (P-83)
+	var bundle := n == null
+	if bundle:
 		n = Node3D.new()
 		_mesh(_cbox(Vector3(0.12, 0.04, 0.08)), _mat(Color(0.5, 0.44, 0.34), 0.95), Vector3(0.0, 0.02, 0.0), n)
 	n.name = "PreviewPart"
 	holder.add_child(n)
-	if GunModel.has_model(bench_preview):
+	if not bundle:
 		n.basis = MountJob.flat_basis(_bounds(n).size)
 	var b := _bounds_in(n, holder)
 	var spot := _at(0, MOUNT_NEW)
@@ -1135,8 +1159,15 @@ func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
 	_mount_act = act
 	if m.is_empty() or Settings.fx_mult() <= 0.0:
 		return
-	var mt := MountTable.new()
 	var elapsed := (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
+	var before := Parts.decode(key, int(m["before"]))
+	var changed := MountJob.changed_slots(key, before, Parts.decode(key, int(m["after"])))
+	if _worker_ui() != null and StripView.can_swap(key, changed) and StripView.is_ready(key):
+		_make_strip(gun, key, Parts.decode(key, int(m["after"])))    # wymiana lufy z rozłożoną bronią — u kolegów zwykły montaż w imadle
+		strip.bind(gun.transform)
+		strip.begin_swap(String(changed[0][1]), String(changed[0][2]), MountJob.world_phase(elapsed))
+		return
+	var mt := MountTable.new()
 	# krótka broń ma bliższy kadr: stara część ląduje najdalej przy lewym końcu broni (rękojeść maczety wychodziła poza ekran)
 	var old_at := _at(0, MOUNT_OLD)
 	old_at.x = maxf(old_at.x, _bounds_in(gun, holder).position.x)
@@ -1157,6 +1188,47 @@ func _tick_mount(delta: float) -> void:
 	if String(p.get("station_act")) != _mount_act and not mount.done():
 		mount.finish()
 	mount.tick(delta)
+
+## Widok rozłożonej broni nad stanowiskiem: środek kadru przed bronią `gun` (układ `holder`).
+func _make_strip(gun: Node3D, key: String, part_ids: Array) -> void:
+	strip = StripView.new()
+	holder.add_child(strip)
+	strip.setup(key, part_ids, _bounds_in(gun, holder).get_center())
+	strip.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
+		var ui := _worker_ui()
+		if ui != null:                                           # dźwięki tylko u pracującego — `_station_sound` niesie je drużynie
+			ui._station_sound(k, v, d, pitch))
+
+## Ława: faza wymiany lufy z karty (`mount_frac`); koniec albo pominięcie — broń wraca do imadła. Bez wymiany: wczytanie widoku w tle.
+func _tick_swap(delta: float) -> void:
+	var ui := _worker_ui()
+	if strip == null:
+		if ui != null:
+			var g := bench_gun(worker())
+			if not g.is_empty() and StripView.has(String(g[0])):
+				StripView.is_ready(String(g[0]))
+		return
+	var f: float = ui.mount_frac() if ui != null else -1.0
+	if strip.active():
+		if f < 0.0:
+			strip.end()
+		else:
+			strip.swap_progress(f)
+	strip.tick(delta, Settings.fx_mult() <= 0.0)
+	var gun := bench_gun_node()
+	if gun != null:
+		gun.visible = not strip.shown() and bench_items.is_empty()
+
+## Oględziny rozłożonej broni ze stołu konserwacji (karta: [C]); false — ta broń nie ma widoku części albo jeszcze się wczytuje.
+func strip_look(on: bool) -> bool:
+	if strip == null or table == null or strip.mode == "clean":
+		return false
+	if on and not strip.active():
+		strip.bind(table.gun.transform, table.feed_rest())
+		strip.begin_look()
+	elif not on and strip.mode == "look":
+		strip.end()
+	return true
 
 ## I1 / SERVICE_WORK_PLAN.md E1: broń pracującego na stole konserwacji (clean_table.gd) — w kołysce na płótnie, rozładowana; czyszczona
 ## w fazach, gdy `station_act` niesie czyszczenie (także dla dołączającego w trakcie — start od `elapsed`).
@@ -1193,27 +1265,41 @@ func _tick_service(delta: float) -> void:
 	job.reduced = Settings.fx_mult() <= 0.0
 	var ui := _worker_ui()
 	var act := String(p.get("station_act"))
+	# gotowy zaraz po otwarciu karty; gdy gracz zdążył zacząć czyścić, czekamy na resztę pliku (3 MB) — jeden widok zamiast dwóch na zmianę
+	if strip == null and ui != null and job.settled() and StripView.has(table.key) and (StripView.is_ready(table.key) or act != _act and _act != ""):
+		_make_strip(table.gun, table.key, table.ids)
 	if act != _act:
 		_act = act
 		var a := CleanJob.parse_act(act)
 		if a.is_empty():
 			job.stop()
+			if strip != null and strip.mode == "clean":
+				strip.end()
 		else:
 			# od chwili odbioru (E3): stół zbudowany albo przebudowany później nie zaczyna od początku
 			_act_t = float(a["elapsed"]) + (Time.get_ticks_msec() - int(p.get("station_act_ms"))) / 1000.0
 			_act_total = float(a["total"])
-			if not job.active():
+			if strip != null and ui != null:                       # rozłożona na części — na płótnie nic się wtedy nie dzieje
+				strip.bind(table.gun.transform, table.feed_rest())
+				strip.begin_clean(float(a["d0"]), float(a["d1"]), _act_total, _act_t / _act_total)
+			elif not job.active():
 				job.start(float(a["d0"]), float(a["d1"]), _act_t / _act_total)
-	if job.active():
+	var apart := strip != null and strip.mode == "clean"
+	if job.active() or apart:
 		_act_t += delta
 		var f: float = ui.clean_frac() if ui != null else -1.0
-		job.progress(f if f >= 0.0 else _act_t / _act_total)
+		(strip.job if apart else job).progress(f if f >= 0.0 else _act_t / _act_total)
 	elif ui != null and job.settled():
 		job.dirt0 = clampf(1.0 - Profile.condition(table.key) / 100.0, 0.0, 1.0)      # stan broni zna tylko jej właściciel
+		if strip != null and strip.job.settled():
+			strip.job.dirt0 = job.dirt0
 	if _swap <= 0.0:
 		_drop = maxf(0.0, _drop - delta)
 		table.set_lift(SWAP_LIFT * smoothstep(0.0, SWAP_TIME * 0.5, _drop))
 	table.tick(delta)
+	if strip != null:
+		strip.tick(delta, Settings.fx_mult() <= 0.0)
+		table.gun.visible = not strip.shown()
 
 ## Obrys siatek węzła `n` w układzie przodka `root` (w tym transformacja samego `n`).
 static func _bounds_in(n: Node3D, root: Node3D) -> AABB:
