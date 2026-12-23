@@ -66,6 +66,7 @@ func run(m: Node2D) -> void:
 	await _t_static()
 	_t_view_static()
 	_t_drops()
+	_t_flame()
 	_t_kit()
 	_t_sights()
 	_t_records()
@@ -148,6 +149,22 @@ func _t_drops() -> void:
 	randomize()
 	check("upuszczone magazynki: żaden nie wisi (%d), wszystkie leżą (ruchomych %d), limity osobno: %d magazynków, %d łusek na 12 prób" % [hang, awake, mags, cases],
 		hang == 0 and awake == 0 and mags == 12 * RangeFx.MAGS_MAX and cases == 12 * RangeFx.CASINGS_MAX)
+
+## Płomień i dym strzału gasną także wtedy, gdy pierwsza klatka po strzale ma ujemny czas.
+func _t_flame() -> void:
+	var fx := RangeFx.new()
+	main.add_child(fx)
+	fx.set_physics_process(false)
+	fx.shot(Weapons.def(0), Vector3.ZERO, Vector3.FORWARD)
+	var lit := func() -> int: return (fx._flames + fx._puffs).filter(func(f: Dictionary) -> bool: return (f["node"] as Node3D).visible).size()
+	var fresh: int = lit.call()
+	for dt: float in [-0.0002, RangeFx.FLAME_S, 0.01]:
+		fx._process(dt)
+	var smoke: int = lit.call()
+	for dt: float in [RangeFx.PUFF_S, 0.01]:
+		fx._process(dt)
+	check("płomień i dym strzału: po strzale %d, potem sam dym %d, na końcu %d" % [fresh, smoke, lit.call()], fresh == 2 and smoke == 1 and lit.call() == 0)
+	fx.free()
 
 ## Ile leżących magazynków nie ma pod sobą ławy, podłogi ani innego magazynka.
 func _hanging(fx: RangeFx) -> int:

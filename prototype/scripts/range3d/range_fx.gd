@@ -159,7 +159,7 @@ func _age(f: Dictionary, delta: float, life: float) -> void:
 		(f["node"] as MeshInstance3D).visible = false
 		f["t"] = -1.0
 	else:
-		f["t"] = float(f["t"]) + delta
+		f["t"] = float(f["t"]) + maxf(delta, 0.0)                # przy zmianie tempa gry silnik potrafi oddać klatkę z ujemnym czasem
 
 const FLAME_SHADER := """
 shader_type spatial;
