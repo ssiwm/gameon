@@ -9425,6 +9425,7 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 			near = true
 	if not near:
 		return 0.0
+	_shift_far = Vector2.ZERO
 	var poses := {}
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
@@ -9442,6 +9443,7 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 			hi = Vector3(maxf(hi.x, dx), minf(hi.y, h), maxf(hi.z, h))
 		elif dx < 0.0:
 			lo = Vector3(minf(lo.x, dx), minf(lo.y, h), maxf(lo.z, h))
+	_shift_far = Vector2(maxf(hi.x, 0.0), maxf(-lo.x, 0.0))
 	if hi.x > 0.0:
 		var face := float(probe.call(1.0, hi.y, hi.z, hi.x + 1.0))
 		if face < hi.x:
@@ -9462,15 +9464,45 @@ func _arm_off_wall(side: String, target: Vector3) -> Vector3:
 ## Pazury na ciele ofiary (SPEC `claw_stop`, px w głąb od jej przodu; raport Slepiec-AAA A4): Ślepiec stoi 8,5–10 px od osi gracza, a w szarży i w ciosie
 ## sięga 12–14 px, więc ręka przechodziła przez tors na drugą stronę. Ofiara za plecami rąk nie zatrzymuje.
 const PREY_HALF := 2.5                       ## px od osi gracza do przodu jego tułowia w widoku 3D
+var _shift_far := Vector2.ZERO               ## px od osi ciała do skrajnego punktu z ostatniego `_wall_shift`: w prawo, w lewo
+var _claw_ext := {}                          ## strona → px, o ile pazury wystawały przed kość dłoni w poprzedniej klatce (tylko przy ofierze)
 func _arm_off_prey(side: String, target: Vector3) -> Vector3:
 	if not is_finite(_prey) or _dead or not _spec.has("claw_stop"):
 		return target
 	var ahead := signf(_prey)
 	if ahead != (1.0 if _face >= 0.0 else -1.0):
 		return target
-	var face := maxf(absf(_prey) - PREY_HALF + float(_spec["claw_stop"]), 1.0)
-	return _arm_back(target, _wall_shift(side, _b[side + "Hand"], func(dir: float, _lo: float, _hi: float, limit: float) -> float:
-		return minf(face, limit) if dir == ahead else limit))
+	var face := _prey_face()
+	_shift_far = Vector2.ZERO
+	var shift := _wall_shift(side, _b[side + "Hand"], func(dir: float, _lo: float, _hi: float, limit: float) -> float:
+		return minf(face, limit) if dir == ahead else limit)
+	var far := _shift_far.x if ahead > 0.0 else _shift_far.y
+	if far > 0.0:
+		_claw_ext[side] = far - ((_sk.global_transform * _gp(_b[side + "Hand"]).origin).x - global_position.x) / PX * ahead
+	else:
+		_claw_ext.erase(side)
+	return _arm_back(target, shift)
+
+func _prey_face() -> float:
+	return maxf(absf(_prey) - PREY_HALF + float(_spec["claw_stop"]), 1.0)
+
+## Cel dłoni przed ofiarą, zanim ręka się policzy: pazury wystają przed dłoń prawie tyle co w poprzedniej klatce. Sam `_arm_off_prey` cofał ją
+## dopiero po IK, więc przy graczu całe ramię liczyło się dwa razy; zostaje jako kontrola dokładna.
+func _arm_near_prey(side: String, target: Vector3) -> Vector3:
+	if not _claw_ext.has(side):
+		return target
+	if not is_finite(_prey) or _dead or signf(_prey) != (1.0 if _face >= 0.0 else -1.0):
+		_claw_ext.erase(side)
+		return target
+	var g := _sk.global_transform
+	var w := g * target
+	var ahead := signf(_prey)
+	var x := (w.x - global_position.x) / PX * ahead
+	var most := maxf(_prey_face() - float(_claw_ext[side]) - 0.1, 0.0)
+	if x <= most:
+		return target
+	w.x = global_position.x + most * ahead * PX
+	return g.affine_inverse() * w
 
 ## Czaszka przed ofiarą (jak `claw_stop`): w szarży i w ciosie pochylony wsuwał ją w plecak i bark gracza. Tułów prostuje się w biodrach, najdalej do
 ## 1 px przed osią ciała, więc gracz, który sam w niego wejdzie, nie wygina go w tył.
@@ -10264,7 +10296,7 @@ func _apply_biped(p: Dictionary) -> void:
 			target += _chips * _chand_k                           # ręce idą za biodrami z klipu (kołysanie kroku)
 			if _carm > 0.0:
 				target = target.lerp(_chand[side], _carm * _chand_k)      # zapowiedź i cios: dłoń tam, gdzie w klipie
-		target = _cap_hand(_hand_blend(side, target, true), side)                  # po ruchu po krawędzi ręka wraca do marszu z barkiem (ST2.5)
+		target = _arm_near_prey(side, _cap_hand(_hand_blend(side, target, true), side))                  # po ruchu po krawędzi ręka wraca do marszu z barkiem (ST2.5)
 		var elevation := smoothstep(_gp(_b[side + "Arm"]).origin.y - 0.12, _gp(_b[side + "Arm"]).origin.y + 0.45, target.y)
 		var pole := Vector3(-0.4, -0.5, sg * 0.8)
 		if body_motion:
