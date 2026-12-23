@@ -997,6 +997,18 @@ func _part_delta(w: int, cur: RefCounted, slot: String, id: String) -> Array:
 	choice[slot] = id
 	return _top_changes(Upgrades.without_trivial(_field_changes(key, cur, _built_with(w, key, choice))))      # D11: drobne minusy zwinięte
 
+## Wymiana lufy z rozłożoną bronią (STRIP_VIEW_PLAN.md E1): pod nową lufą dwie najważniejsze zmiany względem starej, pod starą — że schodzi.
+func swap_notes(w: int, before: int, after: int) -> Dictionary:
+	var wc = ui._local_wc()
+	var ammo_type: int = wc.ammo_of(w) if wc != null else 0
+	var key := String(Weapons.def(w).key)
+	var a := Weapons.def_build(w, Weapons.build_of(ammo_type, before))
+	var b := Weapons.def_build(w, Weapons.build_of(ammo_type, after))
+	var rows: Array = []
+	for c in _top_changes(Upgrades.without_trivial(_field_changes(key, a, b))):
+		rows.append(["%s %s" % [c[0], c[1]], UiTheme.OK if int(c[2]) > 0 else (UiTheme.DANGER if int(c[2]) < 0 else UiTheme.MUTED)])
+	return {"new": rows, "old": [[tr("coming off"), UiTheme.MUTED]]}
+
 ## Największy zysk i największy koszt z listy `_field_changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.
 func _top_changes(changes: Array) -> Array:
 	var out: Array = []

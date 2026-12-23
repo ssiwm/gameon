@@ -64,7 +64,8 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 	var fr := StationShot.frame(global_position, models, card_shot(key, aspect, band), aspect, band)
 	if work_w <= 0.0:
 		return fr
-	return StationShot.blend(fr, StationShot.frame(global_position, models, shot["work"], aspect, Vector2(0.0, 1.0)), work_w)
+	var sv := strip_view()                                   # broń rozłożona na części prowadzi kadr pracy (STRIP_VIEW_PLAN.md D1)
+	return StationShot.blend(fr, sv.frame(aspect) if sv != null else StationShot.frame(global_position, models, shot["work"], aspect, Vector2(0.0, 1.0)), work_w)
 
 ## Punkt celowania (lampa robocza): przy otwartej karcie — broń na płótnie.
 func focus_target() -> Vector3:
@@ -80,13 +81,13 @@ const LAMP := 0.60
 const EXPOSURE := 0.82
 
 func overhead_light() -> float:
-	return OVERHEAD
+	return lerpf(OVERHEAD, STRIP_OVERHEAD, strip_k())
 
 func work_light() -> float:
-	return LAMP
+	return lerpf(LAMP, STRIP_LAMP, strip_k())
 
 func shot_exposure() -> float:
-	return EXPOSURE
+	return lerpf(EXPOSURE, STRIP_EXPOSURE, strip_k())
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): zużycie broni wyłączone — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
 ## i przygasza tabliczkę (view3d.gd `_sync_dormant`).

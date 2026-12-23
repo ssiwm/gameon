@@ -1,0 +1,71 @@
+# Rozłożona broń — detale przy czyszczeniu i ulepszeniach
+
+**Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980. Dalsze bronie (E2) dopiero po ocenie
+pilota w grze przez autora. Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
+
+Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
+widzą na stole to samo co dotąd (`clean_table.gd`, `mount_table.gd`); rozłożoną broń widzi gracz, który przy niej pracuje.
+
+## 1. Diagnoza (1.7.970)
+
+| # | Fakt | Skutek |
+|---|---|---|
+| R1 | W ujęciu pracy broń rozpadała się na cztery bryły modelu (korpus, zamek, lufa, magazynek) na płótnie, widziane z 3/4 | Nie widać mechanizmu; P-83 zajmowała ok. 1/5 szerokości ekranu |
+| R2 | Korpus po rozbiórce stał na samym chwycie | Wyglądał, jakby wisiał nad stołem |
+| R3 | Lampa stanowiska po zbliżeniu miała zawsze pełną moc: `_sync_dormant` (`view3d.gd`) co klatkę przywracał jasność, którą gasił najazd | Przepalona stal i drewno |
+| R4 | Bursztynowa gradacja kryjówki (`horror_fx.gd`, jasne tony ×1,18 / 1 / 0,78) i poświata ekranu | Stal z bliska wygląda jak mosiądz, drobne części mają aureolę |
+| R5 | Modele broni to zewnętrzne bryły z jednej siatki — nie ma w nich iglicy, sprężyn ani zaczepu | Prawdziwą rozbiórkę trzeba wymodelować dla każdej broni |
+
+## 2. Decyzje (2026-12-22)
+
+| # | Decyzja |
+|---|---|
+| D1 | Widok z boku na broń rozłożoną w rzędach wzdłuż osi lufy zastępuje ujęcie 3/4 całego stołu |
+| D2 | Nazwy części domyślnie włączone, [V] je chowa (część w robocie zostaje podpisana) |
+| D3 | Najpierw usterki (E0) i pilot na P-83 (E1), potem ocena w grze |
+
+## 3. Etapy
+
+### E0 — usterki (1.7.980)
+
+Korpus leży na boku na płótnie, `_sync_dormant` nie nadpisuje przygaszenia lampy, jasność stołu i ławy dobrana na nowo, tekstury 4K broni ze
+stanowiska wczytywane w tle (`near_gun.gd`).
+
+### E1 — pilot P-83 (1.7.980)
+
+- **Części:** `tools/gun_strip.py` tnie model gry na zewnętrzne bryły (z jego teksturami) i dorabia wnętrze z brył z kodu: 31 części
+  (z nabojem i szkieletem), do tego lufa wyborowa i długa oraz cztery narzędzia. Wynik: `art/char3d/strip/gunstrip_p64.glb` (97 tys. trójkątów, 3,3 MB,
+  bez tekstur — drobne części mają materiały z kodu) i `gunstrip_p64.json` (układ w milimetrach, kolejność, podpisy, kadry, czynności).
+- **Logika** `strip_job.gd` — funkcja postępu 0..1 jak `clean_job.gd`: rozbiórka, wycior → lufa, szczotka → zamek, szmatka → szkielet i magazynek,
+  szczotka → sprężyna, olej, składanie, próba zamka. Od 5,9 s pełna rozbiórka, krócej cztery zespoły, poniżej 3 s dwie czynności.
+- **Obraz** `strip_view.gd` — węzeł nad stanowiskiem: broń wyjeżdża ze stołu przed kamerę (kąt 14°, prawie bez skrótu), własne lampy i sonda odbić
+  tylko dla części, za nimi przyciemniony i rozmyty warsztat. Nagar schodzi z części nad którą pracuje narzędzie.
+  Na czas widoku gradacja kryjówki przechodzi w neutralną, a poświata ekranu spada do 1/5 (`HorrorFx.work`).
+- **Podpisy** `stations/strip_labels.gd` — nazwy, zużycie lufy i sprężyn, przy wymianie skutek nowej lufy.
+- **Oględziny** — [C] na karcie konserwacji: wybór części myszą albo strzałkami, przeciąganie obraca, [ENTER] / kółko przybliża.
+- **Wymiana lufy** na ławie: zamek w górę, sprężyna w bok, stara i nowa lufa obok siebie. Inne części P-83 montuje dotychczasowa animacja.
+- **Części z montażu:** przedłużka, tłumik i kolba grają swoimi modelami; lufa wyborowa ma teraz bryłę także w podglądzie na filcu.
+- **„Ogranicz efekty”:** cięcie do rozłożonej i złożonej broni, bez narzędzi i ruchu części.
+- Broń bez pliku `gunstrip_*` zachowuje się jak dotąd.
+
+Test: `tools/test_strip_view.gd` (kadr i podpisy w 16:9, 16:10, 21:9 i 4:3, EN / PL, wszystkie zestawy części, przerwanie, wymiana, oględziny).
+
+**Koszt** (RTX 3080, 1080p, komputer obciążony innymi zadaniami): +1,4 ms GPU przy rozłożonej broni; pierwsze otwarcie karty z P-83 — jedna klatka ok. 0,1 s
+więcej (kompilacja materiałów) i jedna ok. 70 ms przy pierwszym starcie czyszczenia. Samo otwarcie karty przycina na ok. 0,5 s także bez tego widoku.
+
+### E2 — kolejne bronie (czeka na ocenę pilota)
+
+1. Poprawki z oceny pilota.
+2. M-83 (najczęstsza broń) — ok. 45 części; potem SPREAD-12 i reszta broni palnej. LR-7, HYM-9 i broń biała wymagają innego podziału
+   (ogniwo i soczewki, zbiornik i dysza, ostrze) albo zostają przy dzisiejszym stole — do decyzji przy planie broni.
+3. Wymiana pozostałych gniazd w tym samym widoku.
+4. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
+
+## 4. Dodanie broni
+
+1. Skrypt części: dziś generator zna tylko P-83 (cięcie, bryły i `LAYOUT` w `tools/gun_strip.py`) — druga broń powinna wydzielić wspólne
+   funkcje do modułu i mieć własny plik z bryłami.
+2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64`, import headless, `python tools/tex_vram.py --check`.
+3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
+4. Zestawy części w `KITS` / `SWAPS` testu; test znajduje układy sam i zgłasza brak zestawu.

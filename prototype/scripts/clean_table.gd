@@ -104,6 +104,13 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 func set_lift(h: float) -> void:
 	gun.position.y = _rest_y + (h if job.settled() else 0.0)
 
+## Magazynek na płótnie względem swojego miejsca w broni (układ broni; strip_view.gd) — IDENTITY, gdy broń go nie ma.
+func feed_rest() -> Transform3D:
+	for c in comps:
+		if bool(c["feed"]):
+			return (c["rest"] as Transform3D) * (c["base"] as Transform3D).affine_inverse()
+	return Transform3D.IDENTITY
+
 ## Odkłada narzędzia na miejsca (przed usunięciem broni ze stołu).
 func dispose() -> void:
 	for n in tools:
