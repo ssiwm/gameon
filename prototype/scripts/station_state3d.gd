@@ -21,7 +21,6 @@ extends RefCounted
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
-const NearGun := preload("res://scripts/near_gun.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -30,6 +29,7 @@ const Level3D := preload("res://scripts/level3d.gd")
 const CleanTable := preload("res://scripts/clean_table.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const StripView := preload("res://scripts/strip_view.gd")
+const NearGun := preload("res://scripts/near_gun.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const MountTable := preload("res://scripts/mount_table.gd")
 const Ammo := preload("res://scripts/ammo.gd")
