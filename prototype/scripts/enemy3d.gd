@@ -153,6 +153,9 @@ const SPEC := {
 	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
+		"eye_light": {"range": 0.95, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.20, -0.05, 0.24], "floor": 0.35},
+		# `watch_roll` — ° przechyłu głowy w czuwaniu (bliższe kamerze ucho wyżej), `sil` — sylwetka w mroku, gaśnie po śmierci
+		"watch_roll": 18.0, "sil": 0.09, "squeeze_hands": true,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"sleep_pose": "listen",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -1323,6 +1326,7 @@ func motion_context(info: Dictionary) -> void:
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
+	_shouting = bool(info.get("shield", false))
 	if bool(info.get("winding", false)):
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
@@ -2247,6 +2251,8 @@ var _tilt: Node3D                          ## przechył całego ciała (upadek) 
 var _w := {}                               ## wagi póz bazowych (idle / walk / windup / sleep)
 var _clip := ""
 var _clip_t := 0.0
+var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
+var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
 var _hr_v := Vector4.ZERO
 var _pl_x := 0.0                           ## rad: opad klatki po postawieniu stopy (SPEC `plant`, A4)
@@ -3076,6 +3082,8 @@ func _prepare_materials(veiled: bool) -> void:
 		# Maska HSV jest bezpieczna tylko dla palet z odrębnym kolorem oczu;
 		# pomarańczowa skóra Rzeźnika nie może świecić jak jego oczy.
 		sm.set_shader_parameter("eye_glow", float(_spec.get("eye_glow", 1.4)))
+		if _spec.has("sil"):
+			sm.set_shader_parameter("sil", float(_spec["sil"]))
 		if veiled:
 			sm.set_shader_parameter("veil_rim", float(_spec.get("rim", 0.0)))
 		if _spec.has("wet"):
@@ -3355,6 +3363,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_veil_step(delta, mod.a)
 	if not skip_skeleton:
 		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
+		if _spec.has("sil"):
+			sil = float(_spec["sil"]) * (1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0)
 		for m in _mats:
 			var sm := m as ShaderMaterial
 			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a))
@@ -3392,7 +3402,12 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			# spadający Skoczek ma w symulacji zapowiedź bez czasu (lądowanie) — w locie bez lampy, w chwili puszczenia stropu błysk
 			var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining) and not (hangs and _airborne)
 			var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0) if winding_now else 0.0
-			_lamp_w = move_toward(_lamp_w, smoothstep(0.0, 0.85, prog) if winding_now else 0.0, delta * (12.0 if winding_now else EYE_LIGHT_OFF))
+			var goal := smoothstep(0.0, 0.85, prog) if winding_now else 0.0
+			if winding_now:
+				goal = maxf(goal, float((_spec["eye_light"] as Dictionary).get("floor", 0.0)))      # Podsłuchacz: widać od pierwszej chwili zapowiedzi
+			elif _shouting and not _dead:
+				goal = 1.0                                             # krzyk w polu nie ma zegara zapowiedzi, a oczy żarzą się dalej
+			_lamp_w = move_toward(_lamp_w, goal, delta * (12.0 if goal > 0.0 else EYE_LIGHT_OFF))
 			if released:
 				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
@@ -4658,6 +4673,9 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	if _spec.get("burrow_clips", false):
 		_burrow_death_start(in_tunnel)
 	_dead_from = _last_p.duplicate()
+	for key in ["hR", "hL"]:
+		if _squeeze_by != Vector3.ZERO and _dead_from.has(key):
+			_dead_from[key] = (_dead_from[key] as Vector3) + _squeeze_by      # śmierć pod niskim stropem zaczyna się od obniżonych dłoni
 	_dead_spring = _hr_x
 	_hr_x = Vector4.ZERO
 	_hr_v = Vector4.ZERO
@@ -7509,6 +7527,8 @@ func _biped_params(anim: String) -> Dictionary:
 			p["hR"] = Vector3(_x0 + float(cl[0]) + sway, float(cl[1]) + bob, float(cl[2]))
 			p["hL"] = Vector3(_x0 + float(cl[0]) - 0.02 + sway, float(cl[1]) - 0.02 + bob, -float(cl[2]))
 			p["chest_yaw"] = float(p["chest_yaw"]) * 0.4                 # barki nie kontrują kroku, jak przy opuszczonych rękach
+		if _spec.has("watch_roll") and not moving:
+			_watch_pose(p, ph)
 	if (anim == "idle" or anim == "sleep") and _life != null:
 		_idle_shift(p)
 	if _morph_w > 0.001 and anim in ["idle", "walk", "run"]:
@@ -8487,6 +8507,19 @@ func _gallop_params(p: Dictionary, ph: float) -> void:
 			p[key] = Vector3(_x0 + 0.66 * h + t.x, GALLOP_WRIST * h + t.y, 0.62 * h * sg)
 			p["wrist" + ("R" if side == "Right" else "L")] = 10.0 if t.y <= 0.0 else -20.0 * t.y / (0.26 * h)
 
+## Podsłuchacz czuwa na stojąco (SPEC `watch_roll`): głowa przechylona, bliższe kamerze ucho wyżej i unosi się z oddechem, bliższa dłoń zawisa
+## przed piersią. `_face` przechodzi płynnie przez zwrot, więc strony zamieniają się w obrocie, a obraz jest ten sam w lewo i w prawo.
+## Zapowiedź przejmuje klip (`_authored_biped`).
+const WATCH_HAND := Vector3(0.17, 0.27, -0.06)      ## m modelu: przesunięcie zawieszonej dłoni (przód, góra, do osi ciała)
+func _watch_pose(p: Dictionary, ph: float) -> void:
+	p["head_roll"] = -(float(_spec["watch_roll"]) + 3.0 * sin(ph - 0.55)) * _face
+	p["lean"] = float(p["lean"]) + 3.5 + 1.2 * sin(ph)
+	for side: String in ["hR", "hL"]:
+		var sg := 1.0 if side == "hR" else -1.0
+		var near := clampf(0.5 + 0.5 * sg * _face, 0.0, 1.0)
+		var up := WATCH_HAND + Vector3(0.0, 0.015 * sin(ph - 0.9), 0.0)
+		p[side] = (p[side] as Vector3) + Vector3(up.x, up.y, up.z * sg) * near
+
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
 ## (`Ai.LUNGE` wysyła „run”; SPEC `lunge_pose` = ułamek długości nogi): krok z budowy ciała, nie z prędkości — przy 168 px/s klip chodu
@@ -9435,6 +9468,8 @@ func _squeeze_amount() -> float:
 ## pod kratą zaczyna się od schylonej pozy.
 func _squeeze_pose(p: Dictionary) -> void:
 	var low := _squeeze_amount()
+	if not _dead:
+		_squeeze_by = Vector3.ZERO
 	if low <= 0.0:
 		return
 	var hips_h := _sk.get_bone_global_rest(_b["Hips"]).origin.y
@@ -9456,14 +9491,16 @@ func _squeeze_pose(p: Dictionary) -> void:
 		drop = clampf(low - arm * (top0 - cmin), drop, drop_max)
 		c = maxf(top0 - (low - drop) / arm, cmin)
 	var d_lean := maxf(rad_to_deg(acos(clampf(c, -1.0, 1.0))) - float(p["lean"]), 0.0)
-	if _spec.has("duck"):
-		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy
+	if _spec.has("duck") or _spec.get("squeeze_hands", false):
+		# dłonie idą za barkami: zostawione na wysokości pasa zginały łokcie za plecy, a uniesione (Podsłuchacz) łamały je ponad głowę
 		var l0 := deg_to_rad(float(p["lean"]))
 		var l1 := l0 + deg_to_rad(d_lean)
 		var sh := _sk.get_bone_global_rest(_b["RightArm"]).origin.y - hips_h
 		var by := Vector3(sh * (sin(l1) - sin(l0)), -sh * (cos(l0) - cos(l1)) - drop, 0.0)
 		p["hR"] = (p["hR"] as Vector3) + by
 		p["hL"] = (p["hL"] as Vector3) + by
+		if not _spec.has("duck"):
+			_squeeze_by = by
 	p["drop"] = float(p["drop"]) + drop
 	p["lean"] = float(p["lean"]) + d_lean
 	if not _last_p.is_empty():
