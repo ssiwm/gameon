@@ -863,6 +863,7 @@ def build_enemies() -> None:
         x = d.saturate(x * 1.5, 3.4)
         finalize("zyla_roar_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.3, keep_len=True), lufs=-9.5, fade_out_ms=150)
     _build_zyla()
+    _build_nest()
     # --- Elity (ENEMY_PLAN.md F4). Wersje publiczne, syntezowane; nagrania z bibliotek nie są potrzebne.
     # Kapłan: zawodzący krzyk rytuału — dwa głosy w kwincie, wolne vibrato, bez ostrości alarmu Podsłuchacza
     for i in range(2):
@@ -1189,6 +1190,67 @@ def _build_zyla() -> None:
         bub = _bubbles(n, r, 16, 1.35, T - .15)
         x = d.limiter(d.saturate(d.mix([(wail, 1.0), (rupt, .65), (fall, 1.15, 1.22 + .06 * i), (splash, .85, 1.24 + .06 * i), (bub, .5)], n) * 1.4, 2.8), -5.0)
         finalize("zyla_death_%d" % (i + 1), d.reverb(d.filt(x, "hp", 26.0, order=2), ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=260)
+
+
+def _build_nest() -> None:
+    """Gniazdo Żyły (Etap 7, Zyla-AAA.md): puls w rytm poświaty, trafienie w płyty i mięso, nabrzmiewanie przed pęknięciem i samo pęknięcie.
+    Do 1.7.970 gniazdo pulsowało bez dźwięku, a pękało krokiem w wodzie, trafieniem w ciało i zapłonem flary."""
+    # Puls: dwa stłumione uderzenia serca („łup-łup”), mlaśnięcie ściśniętego mięsa i bańki śluzu. Gra raz na okres poświaty (2,9 s).
+    for i in range(3):
+        r = Rng(0xEC10 + i * 1789)
+        n = ms(1240 + 40 * i)
+        T = n / SR
+        beat = np.zeros(n)
+        _put(beat, thump(.30, vary(r, 62, .05), 34, .05, .085, attack=.012), .02, 1.0)
+        _put(beat, thump(.26, vary(r, 54, .05), 32, .05, .070, attack=.012), .34, .68)
+        flow = d.filt(d.colored(n, r, 1.1), "bp", 210.0 + 25 * i, .9) * d.env_pts(n, [(0, 0), (.06, 1.0), (.26, .25), (.38, .7), (.75, .12), (T, 0)])
+        squelch = d.sweep(d.colored(ms(300), r, .8), "bp", d.glide_exp(420 + 60 * i, 980, ms(300), .12), 3.2) * d.env_pts(ms(300), [(0, 0), (.05, 1.0), (.16, .5), (.30, 0)])
+        x = d.saturate(d.mix([(beat, 1.0), (flow, .32), (squelch, .24, .10 + .02 * i), (_bubbles(n, r, 6 + i, .42, T - .2), .22)], n) * 1.3, 1.8)
+        finalize("nest_pulse_%d" % (i + 1), d.reverb(d.filt(x, "hp", 30.0, order=2), ir("room"), wet=.16, keep_len=True), lufs=-19.0, fade_out_ms=160)
+
+    # Trafienie: tępe plaśnięcie w mokre mięso i suchy trzask płyty
+    for i in range(3):
+        r = Rng(0xEC20 + i * 2087)
+        n = ms(380 + 25 * i)
+        slap = d.sweep(d.colored(ms(180), r, .8), "bp", d.glide_exp(980 + 90 * i, 240, ms(180), .045), 1.8) * d.env_perc(ms(180), .002, .045)
+        crack = np.zeros(n)
+        for k, at in enumerate((.006, .042 + .012 * i, .095 + .014 * i)):
+            _put(crack, burst(ms(40), r, vary(r, 3600 - 700 * k, .15), 900.0, .007, color=.2), at, 1.0 - .28 * k)
+        x = d.mix([(slap, 1.0), (crack, .62), (thump(.16, vary(r, 128, .08), 48, .018, .045), .75), (_bubbles(n, r, 3, .03, .14), .12)], n)
+        x = d.limiter(d.saturate(d.filt(x, "hp", 50.0, order=2) * 1.5, 2.2), -8.0)
+        finalize("nest_hit_%d" % (i + 1), d.reverb(x, ir("room"), wet=.12, keep_len=True), lufs=-16.0, fade_out_ms=70)
+
+    # Nabrzmiewanie: ściska się i napina przez 0,28 s (nest.gd BURST_AT) — wznoszący skrzyp błony z bulgotem, urwany w chwili pęknięcia
+    for i in range(2):
+        r = Rng(0xEC30 + i * 2539)
+        n = ms(330)
+        T = n / SR
+        env = d.env_pts(n, [(0, 0), (.012, .45), (.25, 1.0), (.285, .9), (T, 0)])
+        skin = d.sweep(d.colored(n, r, .5), "bp", d.env_pts(n, [(0, 380 + 40 * i), (.28, 1750 + 200 * i), (T, 1900)]), 4.5)
+        creak = d.osc("saw", d.env_pts(n, [(0, 58 + 6 * i), (.28, 150 + 14 * i), (T, 160)]), n)
+        creak = d.sweep(creak, "bp", d.env_pts(n, [(0, 420), (.28, 1300), (T, 1300)]), 2.0)
+        sub = d.osc("sine", d.env_pts(n, [(0, 44), (.28, 82), (T, 84)]), n)
+        x = d.mix([(_norm_std(skin), .55), (_norm_std(creak), .40), (sub, .55), (_bubbles(n, r, 9, .01, .26), .7)], n) * env
+        x = d.limiter(d.saturate(d.filt(x, "hp", 40.0, order=2) * .5, 2.0), -6.0)
+        finalize("nest_swell_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12, keep_len=True), lufs=-14.0, fade_out_ms=40)
+
+    # Pęknięcie: trzask płyt i chlust śluzu z ciężkim korpusem, potem kwas syczy i gaśnie na posadzce
+    for i in range(2):
+        r = Rng(0xEC40 + i * 3041)
+        n = ms(1880 + 90 * i)
+        T = n / SR
+        shell = np.zeros(n)
+        for k in range(5):
+            _put(shell, burst(ms(70), r, vary(r, 3000 - 330 * k, .15), 620.0, .013, color=.35), .004 + .030 * k + r.uniform(0.0, .012), 1.0 - .13 * k)
+        slosh = d.sweep(d.colored(ms(620), r, .75), "bp", d.glide_exp(1700 + 150 * i, 300, ms(620), .16), 1.0) * d.env_pts(ms(620), [(0, 0), (.006, 1.0), (.14, .7), (.62, 0)])
+        drops = np.zeros(n)
+        for k in range(9):
+            _put(drops, d.sweep(d.colored(ms(70), r, .7), "bp", d.glide_exp(vary(r, 1500, .3), 420, ms(70), .02), 2.4) * d.env_perc(ms(70), .002, .016), r.uniform(.22, .95), r.uniform(.25, .7))
+        hiss = d.sweep(d.white(n, r), "bp", d.env_pts(n, [(0, 5200), (.5, 4100), (T, 2500)]), .7) * d.env_pts(n, [(0, 0), (.05, .55), (.22, 1.0), (.85, .5), (T, 0)])
+        hiss *= .75 + .25 * _norm_std(d.lp(d.white(n, r), 18.0)).clip(-2, 2)
+        x = d.mix([(thump(.45, 104 - 6 * i, 30, .035, .13), 1.15), (shell, .85), (slosh, 1.05, .012), (drops, .55), (hiss, .34), (_bubbles(n, r, 14, .30, T - .3), .26)], n)
+        x = d.limiter(d.saturate(d.filt(x, "hp", 32.0, order=2) * 1.4, 2.2), -5.0)
+        finalize("nest_burst_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.17, keep_len=True), lufs=-13.0, fade_out_ms=200)
 
 
 def _build_shell() -> None:
