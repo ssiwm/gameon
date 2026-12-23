@@ -11,7 +11,7 @@ enum Mind { REST, COIL, GO, SEEK, HARK, FIGHT }
 
 ## Zapowiedź szarży: przysiad jak napięta sprężyna. s wejścia i wyjścia; w pozie m w dół, ° pochylenia, m bioder w tył.
 const COIL_T := Vector2(0.09, 0.12)
-const COIL := Vector3(0.27, 20.0, -0.10)
+const COIL := Vector3(0.36, 24.0, -0.12)
 const COIL_ARM_T := 0.15                        ## s: ręce idą w tył wolniej niż głowa w dół
 const COIL_HAND := Vector3(-0.42, 0.78, 0.50)   ## m od osi: dłonie z tyłu, przy biodrach
 const COIL_CHIN := 26.0                         ## °: twarz dalej w stronę dźwięku

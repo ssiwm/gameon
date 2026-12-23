@@ -15,6 +15,10 @@ var _hear := 0
 var _e: Node3D
 var _jump := 0.0
 var _jump_at := ""
+var _was := {}                         ## stopy z poprzedniej klatki (`_slide`)
+var _slip := 0.0                       ## px: o ile najwięcej przejechała stojąca stopa w klatce, i gdzie
+var _slip_at := ""
+var _aloft := 0                        ## klatek w miejscu z obiema stopami w powietrzu
 
 func _initialize() -> void:
 	Engine.max_fps = 60
@@ -54,6 +58,35 @@ func _claw_low(side: String) -> float:
 		low = minf(low, (sk.global_transform * at).y - _e.global_position.y)
 	return low / PXM
 
+## Prześwit najniższego punktu podeszwy nad ziemią (px); `_sole_penetration` nie mierzy głębiej niż 0,12 m, stąd grunt o 0,1 m wyżej.
+func _lift(foot: String) -> float:
+	var side := foot.trim_suffix("Foot")
+	var real: Dictionary = _e.get("ground_profile")
+	_e.set("ground_profile", {side: {"height": 0.1}})
+	var low := 0.103 - float(_e.call("_sole_penetration", side))
+	_e.set("ground_profile", real)
+	return low / PXM
+
+## Stopy w tej klatce: przejazd stopy, która stoi już trzecią klatkę, i klatki bez żadnej na ziemi (`still`: ciało stoi). W marszu klip niesie stopę tuż nad
+## ziemią, więc o tym, czy stoi, mówi wtedy kotwica, nie prześwit.
+func _feet(what: String, still: bool) -> void:
+	var down := 0
+	for foot: String in ["RightFoot", "LeftFoot"]:
+		var p := _bone(foot) * PXM + _e.global_position
+		var at := Vector2(p.x, p.z)
+		var stands: bool = _lift(foot) < 0.15 and (still or (_e.get("_foot_locks") as Dictionary).has(foot.trim_suffix("Foot")))
+		var n := int(_was.get(foot + "down", 0)) + 1 if stands else 0
+		if n > 2:
+			var d: float = at.distance_to(_was[foot + "at"]) / PXM
+			if d > _slip:
+				_slip = d
+				_slip_at = "%s, %s" % [foot, what]
+		_was[foot + "down"] = n
+		_was[foot + "at"] = at
+		down += 1 if n > 0 else 0
+	if still and down == 0:
+		_aloft += 1
+
 ## Obrót kości wokół pionu względem spoczynku (° w świecie).
 func _yaw(n: String) -> float:
 	var sk: Skeleton3D = _e.get("_sk")
@@ -71,6 +104,7 @@ func _go(secs: float, anim: String, mind: int, vx := 0.0, flip := false, way := 
 		_e.position.x += vx * PXM * DT
 		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": true, "mind": mind, "hear": _hear, "way": way, "up": up})
 		_e.pose(DT, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, mind == Mind.COIL, absf(vx), absf(vx) * DT)
+		_feet("%s %.2f s" % [anim, i * DT], vx == 0.0)
 		for n in was:
 			var d := (_in_body(n) - (was[n] as Vector3)).length()
 			if d > _jump:
@@ -83,16 +117,25 @@ func _at(track: Array, secs: float) -> Array:
 	return track[clampi(int(round(secs / DT)) - 1, 0, track.size() - 1)]
 
 func _smooth(what: String) -> void:
+	_ok(_slip <= 0.35 and _aloft == 0, "%s: stojąca stopa się nie rusza (%.2f px w klatce, %s; ≤ 0,35) i na postoju któraś zawsze stoi (%d klatek w powietrzu)" % [what, _slip, _slip_at, _aloft])
 	_ok(_jump <= JUMP, "%s: bez skoku (najwyżej %.2f px na klatkę, %s; ≤ %.1f)" % [what, _jump, _jump_at, JUMP])
+	_reset()
+
+func _reset() -> void:
 	_jump = 0.0
+	_slip = 0.0
+	_aloft = 0
 
 func _run() -> void:
 	_coil("z postoju", "idle", 0.0)
-	_coil("z marszu", "walk", 60.0)
+	for k in 8:                            # kulejąc, sam opuszcza czaszkę o 14 pikseli: zapowiedź ma być widać z każdej fazy kroku
+		_coil("z marszu", "walk", 60.0, 1.0 + 0.05 * k)
 	_perk("z przodu", 1.0)
 	_perk("z tyłu", -1.0)
 	_heed(1.0)
 	_heed(-1.0)
+	for v: float in [36.0, 60.0, 70.0]:
+		_march(v)
 	_hark()
 	_lost()
 	_turn()
@@ -100,11 +143,12 @@ func _run() -> void:
 	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
-func _coil(what: String, anim: String, vx: float) -> void:
+func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
 	_make()
 	if vx != 0.0:
-		_go(1.5, anim, Mind.GO, vx)
-	_jump = 0.0
+		_go(secs, anim, Mind.GO, vx)
+		what += " (faza %.2f)" % fposmod(float(_e.get("_phase")) / TAU, 1.0)
+	_reset()
 	var h := _bone("Head")
 	var r := _bone("RightHand")
 	var l := _bone("LeftHand")
@@ -121,7 +165,7 @@ func _coil(what: String, anim: String, vx: float) -> void:
 
 func _perk(what: String, way: float) -> void:
 	_make()
-	_jump = 0.0
+	_reset()
 	var h := _bone("Head")
 	var yaw := _yaw("Head")
 	_hear = 1
@@ -137,7 +181,7 @@ func _perk(what: String, way: float) -> void:
 func _heed(way: float) -> void:
 	_make()
 	_go(2.0, "sleep", Mind.REST)
-	_jump = 0.0
+	_reset()
 	var h := _bone("Head").y
 	_e.set("heed", Vector3(way * 90.0, 0.0, 1.0))
 	var t := _go(1.2, "sleep", Mind.REST)
@@ -149,10 +193,47 @@ func _heed(way: float) -> void:
 	_ok(absf(_bone("Head").y - h) * SCR <= 3.0, "cichy dźwięk przy śpiącym: potem wraca do snu")
 	_smooth("nasłuch przez sen")
 
+## Marsz (A2, SPEC `stand`): stopa podporowa stoi na ziemi przez całą podporę. Do 1.7.990 klip trzymał ją w powietrzu — niższa ze stóp średnio 2 cm,
+## a co dziesiątą klatkę 5 cm nad ziemią — i kotwica łapała ją dopiero pod koniec. Potem szukanie: marsz i nasłuch na przemian, z rozpędem jak w grze.
+func _march(v: float) -> void:
+	_make()
+	_go(1.0, "walk", Mind.GO, v)
+	_reset()
+	var gap := []
+	var turn := 0.0
+	var hop := 0.0
+	var was := {}
+	var flight := 0
+	var longest := 0
+	var vel := v
+	for i in 540:
+		var seek := i >= 180
+		var stop := seek and fmod((i - 180) * DT, 2.3) < 0.7
+		vel = move_toward(vel, 0.0 if stop else v, v * DT / 0.12)
+		_go(DT, "idle" if vel < 1.0 else "walk", Mind.HARK if stop else Mind.SEEK if seek else Mind.GO, vel)
+		var low := minf(_lift("RightFoot"), _lift("LeftFoot"))
+		if not seek:
+			gap.append(low)
+		flight = flight + 1 if low >= 0.15 else 0
+		longest = maxi(longest, flight)
+		for foot: String in ["RightFoot", "LeftFoot"]:
+			var sk: Skeleton3D = _e.get("_sk")
+			var now := (sk.global_transform.basis * sk.get_bone_global_pose((_e.get("_b") as Dictionary)[foot]).basis).get_rotation_quaternion()
+			var y := _bone(foot).y
+			if was.has(foot):
+				turn = maxf(turn, rad_to_deg(now.angle_to(was[foot][0])))
+				hop = maxf(hop, absf(y - float(was[foot][1])))
+			was[foot] = [now, y]
+	gap.sort()
+	_ok(float(gap[171]) <= 0.15, "marsz %.0f px/s: niższa stopa na ziemi (w 95%% klatek najwyżej %.2f px nad nią, ≤ 0,15)" % [v, gap[171]])
+	_ok(longest <= 5, "marsz %.0f px/s: przy ruszaniu i stawaniu lot najwyżej %d klatek (≤ 5)" % [v, longest])
+	_ok(turn <= 25.0 and hop <= 1.8, "marsz %.0f px/s: stopa nie skacze (obrót %.0f° i %.2f px w pionie na klatkę; ≤ 25 i 1,8)" % [v, turn, hop])
+	_smooth("marsz %.0f px/s" % v)
+
 func _hark() -> void:
 	_make()
 	_go(1.0, "walk", Mind.GO, 60.0)
-	_jump = 0.0
+	_reset()
 	var x := _e.position.x
 	var t := _go(0.72, "idle", Mind.HARK)
 	var lo := INF
@@ -174,7 +255,7 @@ func _hark() -> void:
 func _lost() -> void:
 	_make()
 	_go(1.5, "walk", Mind.SEEK, 60.0)
-	_jump = 0.0
+	_reset()
 	_go(0.5, "idle", Mind.REST)
 	var h := _bone("Head").y
 	var t := _go(1.1, "idle", Mind.REST)
@@ -190,7 +271,7 @@ func _lost() -> void:
 ## Zwrot w miejscu do dźwięku za plecami: głowa zaczyna przed barkami.
 func _turn() -> void:
 	_make()
-	_jump = 0.0
+	_reset()
 	var y0 := [_yaw("Head"), _yaw("Spine2")]
 	var t := _go(0.5, "idle", Mind.COIL, 0.0, true, -1.0)
 	var when := [INF, INF]
@@ -213,7 +294,7 @@ func _wake() -> void:
 		for side in ["Right", "Left"]:
 			low = minf(low, _claw_low(side))
 	_ok(low >= -0.5, "sen: pazury nad podłogą (najniżej %.2f px)" % low)
-	_jump = 0.0
+	_reset()
 	var h := _bone("Hips").y
 	_hear = 2
 	var t := _go(0.25, "idle", Mind.GO)
@@ -229,7 +310,7 @@ func _wake() -> void:
 	_ok(up >= 0.4 and up <= 0.8, "pobudka: biodra w górze po %.2f s (0,4–0,8)" % up)
 	_smooth("pobudka")
 	_go(2.0, "sleep", Mind.REST)
-	_jump = 0.0
+	_reset()
 	_go(0.1, "idle", Mind.GO)
 	var before := _bone("Head")
 	var c := _go(0.3, "idle", Mind.COIL)
