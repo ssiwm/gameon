@@ -1,0 +1,241 @@
+extends SceneTree
+## Ślepiec: mowa ciała w widoku 3D (raport Slepiec-AAA etap 2, 1.7.991; blind_motion.gd, SPEC `hears`). Gracz bez napisów ma odróżnić stany po samej
+## czaszce, bo poza latarką widać prawie tylko ją: cichy dźwięk podrywa ją w górę (także gdy źródło jest z przodu), zapowiedź szarży zbija w dół, w nasłuchu
+## stoi i skacze na boki, po zgubieniu śladu powoli opada. Ruch w pikselach ekranu 1080p (6 na px symulacji). Do tego: zapowiedź zaczęta w marszu,
+## głowa przed barkami w zwrocie, pobudka z kucek bez skoku, pazury we śnie nad podłogą, żadna kość tułowia i rąk nie skacze.
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
+const Enemy3D := preload("res://scripts/enemy3d.gd")
+const Mind := preload("res://scripts/blind_motion.gd").Mind
+const PXM := 1.8 / 22.0
+const DT := 1.0 / 60.0
+const SCR := 6.0                       ## pikseli ekranu na px symulacji (1080p)
+const JUMP := 2.7                      ## px na klatkę: tyle może się ruszyć czaszka albo dłoń, licząc od ciała
+var _fails := 0
+var _hear := 0
+var _e: Node3D
+var _jump := 0.0
+var _jump_at := ""
+
+func _initialize() -> void:
+	Engine.max_fps = 60
+	_run.call_deferred()
+
+func _ok(cond: bool, msg: String) -> void:
+	print("[SLEPIEC-LISTEN] %s  %s" % ["PASS" if cond else "FAIL", msg])
+	if not cond:
+		_fails += 1
+
+func _make() -> void:
+	if _e != null:
+		_e.queue_free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_ok(_e.setup("slepiec"), "model")
+	_hear = 0
+	_go(1.5, "idle", Mind.REST)
+
+func _bone(n: String) -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	return (sk.global_transform * sk.get_bone_global_pose((_e.get("_b") as Dictionary)[n]).origin - _e.global_position) / PXM
+
+## Miejsce kości w układzie ciała: sam obrót w zwrocie nie jest skokiem pozy.
+func _in_body(n: String) -> Vector3:
+	return Basis(Vector3.UP, -_e.rotation.y) * _bone(n)
+
+## Najniższy punkt skóry dłoni i pazurów (px nad podłogą).
+func _claw_low(side: String) -> float:
+	var sk: Skeleton3D = _e.get("_sk")
+	var low := INF
+	for sample: Array in (_e.get("_hand_hull") as Dictionary).get(side, []):
+		var at := Vector3.ZERO
+		for inf: Array in sample:
+			at += sk.get_bone_global_pose(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+		low = minf(low, (sk.global_transform * at).y - _e.global_position.y)
+	return low / PXM
+
+## Obrót kości wokół pionu względem spoczynku (° w świecie).
+func _yaw(n: String) -> float:
+	var sk: Skeleton3D = _e.get("_sk")
+	var i: int = (_e.get("_b") as Dictionary)[n]
+	var f := sk.global_transform.basis.orthonormalized() * sk.get_bone_global_pose(i).basis.orthonormalized() * sk.get_bone_global_rest(i).basis.orthonormalized().inverse() * Vector3.RIGHT
+	return rad_to_deg(atan2(-f.z, f.x))
+
+## Klatki jak w view3d.gd `_sync_enemies`; zwraca czaszkę i dłonie po każdej klatce.
+func _go(secs: float, anim: String, mind: int, vx := 0.0, flip := false, way := 1.0, up := 0) -> Array:
+	var out := []
+	for i in int(round(secs / DT)):
+		var was := {}
+		for n in ["Head", "RightHand", "LeftHand"]:
+			was[n] = _in_body(n)
+		_e.position.x += vx * PXM * DT
+		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": true, "mind": mind, "hear": _hear, "way": way, "up": up})
+		_e.pose(DT, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, mind == Mind.COIL, absf(vx), absf(vx) * DT)
+		for n in was:
+			var d := (_in_body(n) - (was[n] as Vector3)).length()
+			if d > _jump:
+				_jump = d
+				_jump_at = "%s, %s %.2f s" % [n, anim, i * DT]
+		out.append([_bone("Head"), _bone("RightHand"), _bone("LeftHand"), _yaw("Head"), _yaw("Spine2"), _bone("Hips").y])
+	return out
+
+func _at(track: Array, secs: float) -> Array:
+	return track[clampi(int(round(secs / DT)) - 1, 0, track.size() - 1)]
+
+func _smooth(what: String) -> void:
+	_ok(_jump <= JUMP, "%s: bez skoku (najwyżej %.2f px na klatkę, %s; ≤ %.1f)" % [what, _jump, _jump_at, JUMP])
+	_jump = 0.0
+
+func _run() -> void:
+	_coil("z postoju", "idle", 0.0)
+	_coil("z marszu", "walk", 60.0)
+	_perk("z przodu", 1.0)
+	_perk("z tyłu", -1.0)
+	_heed(1.0)
+	_heed(-1.0)
+	_hark()
+	_lost()
+	_turn()
+	_wake()
+	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	quit(0 if _fails == 0 else 1)
+
+func _coil(what: String, anim: String, vx: float) -> void:
+	_make()
+	if vx != 0.0:
+		_go(1.5, anim, Mind.GO, vx)
+	_jump = 0.0
+	var h := _bone("Head")
+	var r := _bone("RightHand")
+	var l := _bone("LeftHand")
+	var t := _go(0.3, anim, Mind.COIL)
+	var a := _at(t, 0.15)
+	_ok((h.y - (a[0] as Vector3).y) * SCR >= 15.0, "zapowiedź %s: czaszka w dół o %.0f pikseli w 0,15 s (≥ 15)" % [what, (h.y - (a[0] as Vector3).y) * SCR])
+	var hands := minf(((a[1] as Vector3) - r).length(), ((a[2] as Vector3) - l).length()) * SCR
+	_ok(hands >= 25.0, "zapowiedź %s: obie dłonie ruszyły o %.0f pikseli w 0,15 s (≥ 25)" % [what, hands])
+	var high := maxf((a[1] as Vector3).y, (a[2] as Vector3).y)
+	_ok(high < (a[0] as Vector3).y, "zapowiedź %s: dłonie niżej niż czaszka (nie zamach)" % what)
+	var end := _at(t, 0.3)
+	_ok((h.y - (end[0] as Vector3).y) * SCR >= 12.0, "zapowiedź %s: czaszka nisko do końca (%.0f pikseli)" % [what, (h.y - (end[0] as Vector3).y) * SCR])
+	_smooth("zapowiedź %s" % what)
+
+func _perk(what: String, way: float) -> void:
+	_make()
+	_jump = 0.0
+	var h := _bone("Head")
+	var yaw := _yaw("Head")
+	_hear = 1
+	var t := _go(0.25, "idle", Mind.GO, 0.0, false, way)
+	var a := _at(t, 0.2)
+	_ok(((a[0] as Vector3).y - h.y) * SCR >= 8.0, "cichy dźwięk %s: czaszka w górę o %.0f pikseli w 0,2 s (≥ 8)" % [what, ((a[0] as Vector3).y - h.y) * SCR])
+	var turned := absf(wrapf(float(a[3]) - yaw, -180.0, 180.0))
+	if way < 0.0:
+		_ok(turned >= 45.0, "cichy dźwięk %s: twarz do źródła, zanim ruszy ciało (%.0f°, ≥ 45)" % [what, turned])
+	_smooth("cichy dźwięk %s" % what)
+
+## Śpiący, cichy dźwięk poza zasięgiem pobudki (`heed` z enemy.gd): śpi dalej, ale czaszka idzie w górę i czeka tam, póki nasłuchuje.
+func _heed(way: float) -> void:
+	_make()
+	_go(2.0, "sleep", Mind.REST)
+	_jump = 0.0
+	var h := _bone("Head").y
+	_e.set("heed", Vector3(way * 90.0, 0.0, 1.0))
+	var t := _go(1.2, "sleep", Mind.REST)
+	var up := ((_at(t, 0.2)[0] as Vector3).y - h) * SCR
+	var kept := ((_at(t, 1.2)[0] as Vector3).y - h) * SCR
+	_ok(up >= 8.0 and kept >= 6.0, "cichy dźwięk przy śpiącym %s: czaszka w górę o %.0f pikseli w 0,2 s (≥ 8) i czeka tam (%.0f)" % ["z przodu" if way > 0.0 else "z tyłu", up, kept])
+	_e.set("heed", Vector3.ZERO)
+	_go(1.0, "sleep", Mind.REST)
+	_ok(absf(_bone("Head").y - h) * SCR <= 3.0, "cichy dźwięk przy śpiącym: potem wraca do snu")
+	_smooth("nasłuch przez sen")
+
+func _hark() -> void:
+	_make()
+	_go(1.0, "walk", Mind.GO, 60.0)
+	_jump = 0.0
+	var x := _e.position.x
+	var t := _go(0.72, "idle", Mind.HARK)
+	var lo := INF
+	var hi := -INF
+	for s: Array in t:
+		lo = minf(lo, float(s[3]))
+		hi = maxf(hi, float(s[3]))
+	_ok(hi - lo >= 40.0, "nasłuch: głowa zagląda na boki (%.0f°, ≥ 40)" % (hi - lo))
+	var most := 0
+	for i in t.size():
+		var j := i
+		while j + 1 < t.size() and ((t[j + 1][0] as Vector3) - (t[i][0] as Vector3)).length() * SCR <= 1.0:
+			j += 1
+		most = maxi(most, j - i)
+	_ok(most * DT >= 0.25, "nasłuch: zastyga między skokami (czaszka w granicach 1 piksela przez %.2f s, ≥ 0,25)" % (most * DT))
+	_ok(_e.position.x == x, "nasłuch: stoi")
+	_smooth("nasłuch")
+
+func _lost() -> void:
+	_make()
+	_go(1.5, "walk", Mind.SEEK, 60.0)
+	_jump = 0.0
+	_go(0.5, "idle", Mind.REST)
+	var h := _bone("Head").y
+	var t := _go(1.1, "idle", Mind.REST)
+	var low := INF
+	var fast := 0.0                       # największy opad w 0,1 s: nie może wyglądać jak zapowiedź szarży
+	for i in t.size():
+		low = minf(low, (t[i][0] as Vector3).y)
+		if i >= 6:
+			fast = maxf(fast, ((t[i - 6][0] as Vector3).y - (t[i][0] as Vector3).y) * SCR)
+	_ok((h - low) * SCR >= 2.0 and (h - low) * SCR <= 6.0 and fast <= 2.0, "zgubił ślad: czaszka powoli opada o %.1f piksela (2–6, najszybciej %.1f w 0,1 s, ≤ 2)" % [(h - low) * SCR, fast])
+	_smooth("zgubił ślad")
+
+## Zwrot w miejscu do dźwięku za plecami: głowa zaczyna przed barkami.
+func _turn() -> void:
+	_make()
+	_jump = 0.0
+	var y0 := [_yaw("Head"), _yaw("Spine2")]
+	var t := _go(0.5, "idle", Mind.COIL, 0.0, true, -1.0)
+	var when := [INF, INF]
+	if "--verbose" in OS.get_cmdline_user_args():
+		for i in t.size():
+			print("%.2f głowa %.0f barki %.0f" % [i * DT, t[i][3], t[i][4]])
+	for i in t.size():
+		for k in 2:
+			if not is_finite(when[k]) and absf(wrapf(float(t[i][3 + k]) - float(y0[k]), -180.0, 180.0)) >= 60.0:
+				when[k] = i * DT
+	_ok(when[1] - when[0] >= 0.045, "zwrot: głowa wyprzedza barki o %.2f s (≥ 0,05)" % (when[1] - when[0]))
+	_smooth("zwrot")
+
+func _wake() -> void:
+	_make()
+	_go(2.0, "sleep", Mind.REST)
+	var low := INF
+	for i in 120:
+		_go(DT, "sleep", Mind.REST)
+		for side in ["Right", "Left"]:
+			low = minf(low, _claw_low(side))
+	_ok(low >= -0.5, "sen: pazury nad podłogą (najniżej %.2f px)" % low)
+	_jump = 0.0
+	var h := _bone("Hips").y
+	_hear = 2
+	var t := _go(0.25, "idle", Mind.GO)
+	t.append_array(_go(1.2, "walk", Mind.GO, 60.0))
+	var top := 0.0
+	for i in 30:
+		top += float(t[t.size() - 1 - i][5]) / 30.0
+	var up := INF
+	for i in t.size():
+		if float(t[i][5]) >= h + (top - h) * 0.9:
+			up = (i + 1) * DT
+			break
+	_ok(up >= 0.4 and up <= 0.8, "pobudka: biodra w górze po %.2f s (0,4–0,8)" % up)
+	_smooth("pobudka")
+	_go(2.0, "sleep", Mind.REST)
+	_jump = 0.0
+	_go(0.1, "idle", Mind.GO)
+	var before := _bone("Head")
+	var c := _go(0.3, "idle", Mind.COIL)
+	var top2 := -INF
+	for s: Array in c:
+		top2 = maxf(top2, (s[0] as Vector3).y)
+	var ahead := ((_at(c, 0.15)[0] as Vector3).x - before.x) * SCR
+	_ok(ahead >= 8.0 and top2 <= before.y + 2.0 / SCR, "pobudka serią: czaszka wyrywa w przód o %.0f pikseli w 0,15 s (≥ 8), bez wstawania (w górę najwyżej %.0f)" % [ahead, (top2 - before.y) * SCR])
+	_smooth("pobudka serią")

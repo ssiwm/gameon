@@ -6363,6 +6363,7 @@ func _slepiec_all() -> void:
 	await _test_slepiec_crash()
 	await _test_slepiec_gap()
 	await _test_slepiec_hurt()
+	await _test_slepiec_mind()
 
 ## Jedna szarża Ślepca z miejsca na dźwięk `src`: co się wydarzyło do jej końca i końca ogłuszenia (czas z sumy `delta`).
 func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
@@ -6449,14 +6450,14 @@ func _test_slepiec_crash() -> void:
 ## Bity stanu Ślepca dla klientów (raport Slepiec-AAA L1). `e` — ogłuszony na serwerze. Druga sztuka gra klienta: dostaje paczki tak, jak podaje je
 ## `_sync`, a pozę dopiero z `apply_pose_bits`, gdy obraz dojdzie do chwili paczki. Stan z paczki jest wtedy ok. 0,1 s dalej i nie może wyprzedzać obrazu.
 func _slepiec_bits(e: CharacterBody2D, at: Vector2) -> void:
-	check("Ślepiec/bity: ogłuszony wysyła samo ogłuszenie, bez szarży", e._sp == 4 and e._beh.net_bits() == 1, "bity %d" % e._beh.net_bits())
+	check("Ślepiec/bity: ogłuszony wysyła samo ogłuszenie, bez szarży", e._sp == 4 and e._beh.net_bits() & 3 == 1, "bity %d" % e._beh.net_bits())
 	e._ai = e.Ai.LUNGE                                                        # paczka w tiku uderzenia wychodzi przed przeliczeniem `_ai`
-	check("Ślepiec/bity: w tiku uderzenia też nie niosą szarży", e._beh.net_bits() == 1, "bity %d" % e._beh.net_bits())
+	check("Ślepiec/bity: w tiku uderzenia też nie niosą szarży", e._beh.net_bits() & 3 == 1, "bity %d" % e._beh.net_bits())
 	var c := _spawn("slepiec", at)
 	c.set_physics_process(false)
 	c._beh.lunge_t = 0.5
 	c._ai = c.Ai.ALERT
-	check("Ślepiec/bity: szarża od pierwszego tiku, zanim `_ai` się przeliczy", c._beh.net_bits() == 2, "bity %d" % c._beh.net_bits())
+	check("Ślepiec/bity: szarża od pierwszego tiku, zanim `_ai` się przeliczy", c._beh.net_bits() & 3 == 2, "bity %d" % c._beh.net_bits())
 	c._beh.lunge_t = 0.0
 	c._beh.apply_pose_bits(2)
 	c._sp = 4                                                                 # paczka z uderzeniem już jest, obraz jeszcze biegnie
@@ -6865,6 +6866,81 @@ func _test_slepiec_hurt() -> void:
 	check("Ślepiec/trafiony: ze śladem trzyma się swojego", e._last_known.x == x + 120.0)
 	for n in [e, strip]:
 		n.queue_free()
+	await get_tree().physics_frame
+
+## Nasłuch Ślepca (raport Slepiec-AAA etap 2, 1.7.991): `mind` w widoku mówi, co ma w głowie. Po cichym dźwięku staje na chwilę i dopiero rusza, w przeszukiwaniu idzie
+## i staje na przemian, ale obchodzi tyle samo co przy ciągłym chodzeniu (60% prędkości), więc trudność się nie zmienia. U klienta to samo z `net_bits`.
+func _test_slepiec_mind() -> void:
+	const Mind := preload("res://scripts/blind_motion.gd").Mind
+	var y := -10500.0
+	var x := FAR_X + 41000.0
+	var strip := _floor(x - 400.0, x + 400.0, y)
+	var e := _spawn("slepiec", Vector2(x, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var mind := func() -> int: return int(e.view_info().get("mind", -1))
+	e.active = true
+	e._has_lead = false
+	check("Ślepiec/nasłuch: bez śladu nic nie ma w głowie", mind.call() == Mind.REST)
+	var n: int = int(e.view_info()["hear"])
+	var src := Vector2(x - 150.0, y)
+	e._lead_at(src)
+	e._beh.on_heard_noise(src, 150.0, 0.6)
+	var info: Dictionary = e.view_info()
+	check("Ślepiec/nasłuch: cichy dźwięk z lewej → licznik +1, strona, bez zapowiedzi szarży", int(info["hear"]) == (n + 1) % 4 and float(info["way"]) < 0.0 and int(info["up"]) == 0 and int(info["mind"]) == Mind.GO and not bool(info["alert"]), str(info))
+	var t := 0.0
+	var stood := 0.0
+	while t < 1.0:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+		if stood == 0.0 and absf(e.global_position.x - x) > 1.5:
+			stood = t
+	check("Ślepiec/nasłuch: najpierw staje, potem rusza (0,2–0,45 s)", stood >= 0.2 and stood <= 0.45, "%.2f s" % stood)
+	var x1: float = e.global_position.x
+	for i in 6:                                # seria cichych dźwięków nie zatrzymuje go co klatkę
+		e._beh.on_heard_noise(src, 100.0, 0.6)
+		for k in 5:
+			await get_tree().physics_frame
+	check("Ślepiec/nasłuch: seria cichych dźwięków go nie zatrzymuje", x1 - e.global_position.x > 15.0, "%.0f px w 0,5 s" % (x1 - e.global_position.x))
+
+	# przeszukiwanie: dwa pełne okresy marszu i nasłuchu
+	e.global_position = Vector2(x, y)
+	e._lead_at(Vector2(x + 4.0, y))
+	t = 0.0
+	while t < 1.0 and e.ai_name() != "search":
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	var period: float = e._beh.SEEK.x + e._beh.SEEK.y
+	var went := 0.0
+	var still := 0.0
+	var harks := 0.0
+	var last: float = e.global_position.x
+	t = 0.0
+	while t < period * 2.0 - 0.001:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		var step: float = absf(e.global_position.x - last)
+		last = e.global_position.x
+		went += step
+		still += dt if step < 0.02 else 0.0
+		harks += dt if mind.call() == Mind.HARK else 0.0
+	var want: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * 0.6
+	check("Ślepiec/szukanie: idzie i staje na przemian, a średnio przechodzi tyle co przedtem (±5%)", absf(went / t / want - 1.0) <= 0.05, "%.1f px/s, przedtem %.1f" % [went / t, want])
+	check("Ślepiec/szukanie: w nasłuchu stoi ok. 0,7 s na okres i widok o tym wie", still >= 1.0 and harks >= 1.3 and harks <= 1.5, "stoi %.2f s, nasłuch %.2f s" % [still, harks])
+
+	# klient: te same bity
+	var c := _spawn("slepiec", Vector2(x - 300.0, y))
+	c.set_physics_process(false)
+	c._beh.apply_pose_bits((Mind.COIL << 2) | (3 << 5) | (0 << 7) | (2 << 8))
+	info = c.view_info()
+	check("Ślepiec/klient: zapowiedź, licznik, strona i piętro dźwięku z bitów pozy", int(info["mind"]) == Mind.COIL and bool(info["alert"]) and int(info["hear"]) == 3 and float(info["way"]) < 0.0 and int(info["up"]) == 1, str(info))
+	e._beh.lunge_cd = 0.0
+	e._lead_at(Vector2(x + 160.0, y))
+	e._beh.maybe_lunge(Vector2(x + 160.0, y), 160.0, 3.0)
+	check("Ślepiec/nasłuch: głośny dźwięk → zapowiedź w widoku", mind.call() == Mind.COIL and bool(e.view_info()["alert"]))
+	for k in [e, c, strip]:
+		k.queue_free()
 	await get_tree().physics_frame
 
 ## Dom, do którego nie da się dojść (wysoki mur), nie trzyma wroga obudzonego w nieskończoność: po RETURN_STUCK_TIME s bez ruchu dom przenosi się na miejsce postoju i wróg zasypia.

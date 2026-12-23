@@ -459,7 +459,8 @@ func _rag_after(e: Node3D, now: Dictionary) -> void:
 	for part: String in axis:
 		_ok(float(axis[part]) > 0.05, "łachman, %s: środek płata za plecami w każdej klatce, %.3f m modelu od ich osi (> 0,05)" % [part, axis[part]])
 
-## m modelu od osi pleców do środka płata `r`, ze znakiem: dodatnie za plecami.
+## m modelu od osi pleców do środka płata `r`, ze znakiem: dodatnie za plecami. Skrajne płaty wiszą po bokach bioder (ok. 0,2 m od środka) i w zwrocie
+## je opływają: przed ciałem są dopiero, gdy miną linię boku o 5 cm.
 func _behind(e: Node3D, now: Dictionary, r: int) -> float:
 	var b: Transform3D = now["rag_%d_2" % (r + 1)]
 	var spine := _spine(now, "Spine2") - _spine(now, "Hips")
@@ -467,7 +468,10 @@ func _behind(e: Node3D, now: Dictionary, r: int) -> float:
 	var back := spine.cross(fwd.cross(Vector3.UP)).normalized() * -1.0      # prostopadle do pleców, w tył
 	if back.dot(fwd) > 0.0:
 		back = -back
-	return signf((b.origin - _spine(now, "Hips")).dot(back)) * _axis(now, b.origin) / b.basis.get_scale().y
+	var k := b.basis.get_scale().y
+	var d := (b.origin - _spine(now, "Hips")) / k
+	var beside := absf(d.dot(fwd.cross(Vector3.UP).normalized())) > 0.15
+	return signf(d.dot(back) + (0.05 if beside else 0.0)) * _axis(now, b.origin) / k
 
 ## ° między płatem (od nasady do końca) a linią pleców (kark → biodra).
 func _off_back(now: Dictionary, from: Vector3, tip: Vector3) -> float:

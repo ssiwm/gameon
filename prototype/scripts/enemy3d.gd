@@ -16,6 +16,7 @@ const Motion := preload("res://scripts/enemy_motion.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
+const BlindMotion := preload("res://scripts/blind_motion.gd")
 const VeinMotion := preload("res://scripts/vein_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
@@ -143,7 +144,9 @@ const SPEC := {
 	# przy graczu w tym samym x, więc każdy ma swój pas w głębi z numeru węzła, zamiast stać jeden w drugim (A6). Tylko obraz.
 	# `one_step`: na postoju i w zamachu w powietrzu jest najwyżej jedna stopa, a poprawka podeszwy i uskok gruntu zmieniają tylko wysokość
 	# kotwicy. Bez tego po szarży odrywał obie naraz, a stojąca stopa przeskakiwała po ziemi do 2,5 px w klatce.
+	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami, w zamachu i szarży dalej 0,16 s.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65, "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+		"hears": true, "turn_time": 0.30, "turn_lead": 0.5, "turn_step": 0.1,
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
 			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
@@ -1082,6 +1085,7 @@ var _prey := INF                             ## px (ze znakiem) do gracza przed 
 var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
+var _blind: BlindMotion = null                ## Ślepiec: nasłuch, zapowiedź szarży i pobudka (SPEC `hears`, blind_motion.gd)
 var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
@@ -1264,6 +1268,8 @@ func shown() -> float:
 func motion_context(info: Dictionary) -> void:
 	if _wolf != null:
 		_wolf.info(info)
+	if _blind != null:
+		_blind.info(info)
 	if _vein_rig != null:
 		if int(info.get("state", 0)) == 0 and int(_vein_info.get("state", 0)) == 1:
 			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
@@ -2946,6 +2952,8 @@ func setup(k: String, veiled := false) -> bool:
 			if bi >= 0:
 				_spine.append(bi)
 	_prepare_materials(veiled)
+	if _spec.get("hears", false):
+		_blind = BlindMotion.new(self)
 	if _spec.get("quad", false):
 		for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
 			var chain := []
@@ -3244,7 +3252,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_life.step(delta, anim == "sleep", not _dead and not alert and anim != "windup" and _clip == "" and _hr_x == Vector4.ZERO and _sp == 0 and not _airborne and _sniff_w == 0.0,
 			_look_w > 0.5)
 	if kind == "slepiec":
-		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == ""
+		var listening := alert and not _dead and anim in ["idle", "walk"] and _clip == "" and _blind == null
 		_alert_w = move_toward(_alert_w, 1.0 if listening else 0.0, delta * (14.0 if listening else 7.0))
 	elif kind == "stalker":
 		# na kolanach (COWER, ST3.5) Stalker nie nasłuchuje, tylko się zasłania: poza nasłuchu gaśnie w 0,1 s; węsząc ma własny ruch głowy
@@ -3256,6 +3264,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_scent_w = move_toward(_scent_w, 1.0 if still and _st_now == STALKER_LISTEN else 0.0, delta / SNIFF_IN)
 		_sniff_t = _sniff_t + delta if _sniff_w > 0.0 else 0.0
 		_sniff_w = move_toward(_sniff_w, sniff if idle_on else 0.0, delta / SNIFF_IN)
+	if _blind != null:
+		_blind.step(delta, anim, _dead)
 	_heed_step(delta, anim == "sleep" or anim == "idle")
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
@@ -3298,10 +3308,12 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			var tt := float(_spec.get("turn_time", TURN_TIME))
 			if anim == "windup" and _spec.get("quad", false):
 				tt = clampf(_motion_remaining, 0.04, TURN_TIME) if is_finite(_motion_remaining) else TURN_TIME     # pysk musi zdążyć za ofiarą, zanim zamkną się zęby
+			elif _blind != null and anim in ["windup", "run"]:
+				tt = TURN_TIME                         # w walce nie szuka już uchem: cios ma iść tam, gdzie patrzy (enemy_blind.gd AIM_LOCK)
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
-			if tt > TURN_TIME and _t > delta:
+			if (tt > TURN_TIME or _blind != null) and _t > delta:
 				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * TURN_HEAD))
 				_face_chest = move_toward(_face_chest, goal, delta * 2.0 / (tt * TURN_CHEST))
 			else:
@@ -4999,6 +5011,8 @@ func _fit_ragdoll() -> void:
 func revive() -> void:
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
+	if _blind != null:
+		_blind = BlindMotion.new(self)
 	if _vein_rig != null:
 		_vein_rig.reset()
 	_run_t = 0.0
@@ -8728,10 +8742,12 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "skid"                                  # hamowanie po szarży: odchylony, zaparty, pięści orzą grunt (stan 5, Wołek)
 	elif anim == "run" and not _dead and _spec.has("lunge_pose"):
 		key = "charge"                                # Ślepiec w szarży `Ai.LUNGE`: pochylony, pazury przed sobą, długi krok (E4)
+	elif _blind != null and not _dead and key == "walk" and _blind.coil > 0.0 and _blind.mind == BlindMotion.Mind.COIL:
+		key = "idle"                                  # zapowiedź szarży zaczęta w marszu: krok gaśnie od razu, nie po wyhamowaniu
 	if _w.is_empty():
 		_w[key] = 1.0
 	# wagi póz bazowych dążą do 1 dla bieżącej animacji (płynne przejścia idle ↔ chód ↔ zapowiedź ↔ sen)
-	var kk := 1.0 - exp(-BLEND_RATE * delta)
+	var kk := 1.0 - exp(-BLEND_RATE * (1.0 + 1.5 * _blind.coil if _blind != null else 1.0) * delta)
 	var sum := 0.0
 	for n in ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"]:
 		var cur := float(_w.get(n, 0.0))
@@ -8838,6 +8854,10 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_lurk_pose(p)
 	if not _dead and _wake_t < float((_spec.get("wake", {}) as Dictionary).get("dur", 0.0)):
 		p = _wake_pose(p)
+	var hears := 0.0
+	if _blind != null and not _dead:
+		hears = clampf((float(_w["idle"]) + float(_w["walk"])) / maxf(sum, 0.0001), 0.0, 1.0) * (1.0 - w_att)
+		_blind.body(p, hears, float(_w["sleep"]) / maxf(sum, 0.0001) * (1.0 - w_att))
 	if not _dead and _face_chest != _face:
 		p["chest_yaw"] = float(p["chest_yaw"]) + rad_to_deg(_turn_lead_yaw(_face_chest))      # barki przed biodrami w zwrocie (E4)
 	if not _dead and not _xf_from.is_empty() and _xf_t < _xf_len:
@@ -9019,6 +9039,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_gaze_head((1.0 - 0.5 * _hit_busy()) * (1.0 - _gesture_w()) * (1.0 - _lit_jerk()) * (1.0 - 0.6 * _press_w))
 		_idle_post(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		_apply_heed(_heed_w * rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
+		if _blind != null:
+			_blind.head(hears * calm)
 		if _look_w > 0.001:
 			# w geście głowa dalej patrzy na cel, ale słabiej (gest niesie własny ruch głowy)
 			var tr: Array = _spec["track"]

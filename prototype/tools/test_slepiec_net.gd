@@ -1,13 +1,15 @@
 extends SceneTree
 ## Ślepiec w sieci (raport Slepiec-AAA L1, 1.7.990): dwa procesy ENet na z1_m2 bez bota. Host zwabia go hałasem pod ścianę, a klient patrzy na model:
 ## poza szarży zaczyna się razem z ruchem, a uderzenie i ogłuszenie przychodzą, gdy obraz jest przy ścianie. Obraz klienta jest ok. 0,1 s za serwerem,
-## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym
-## komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od
-## pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu. Uruchamia `test_net_session.sh`.
+## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Od 1.7.991 klient widzi też zapowiedź (`mind`) i stronę
+## dźwięku (`way`). Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca
+## w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu.
+## Uruchamia `test_net_session.sh`.
 
 const WHO := "Slepiec1"
 const TRIES := 3
 const HEAD_START := 4.0       ## s: host czeka, aż klient wczyta mapę i zobaczy Ślepca w spoczynku; inaczej test zaczynał się w środku szarży
+const Mind := preload("res://scripts/blind_motion.gd").Mind
 
 var _failed := false
 
@@ -107,6 +109,9 @@ func _client(e: Node2D) -> void:
 	var ran := 0
 	var rest := 0             # klatek w miejscu, zanim ruszył
 	var gap := INF
+	var coil := 0.0           # s zapowiedzi, zanim ruszył
+	var coil_from := NAN
+	var way := 0.0
 	var end := Time.get_ticks_msec() + 25000
 	while Time.get_ticks_msec() < end:
 		await physics_frame
@@ -117,12 +122,20 @@ func _client(e: Node2D) -> void:
 		if int(info["sp"]) == 4:
 			gap = x - wall - (e._def["size"] as Vector2).x * 0.5
 			break
+		if int(info["mind"]) == Mind.COIL:
+			if is_nan(coil_from):
+				coil_from = clock.view_t()
+			coil = clock.view_t() - coil_from
+			way = float(info["way"])
+		else:
+			coil_from = NAN
 		if String(info.get("anim", "")) == "run":
 			ran += 1
 			if is_nan(from):
 				from = clock.view_t()
 			if absf(x - home) < 1.0:
 				stood = clock.view_t() - from
+	_check(coil >= 0.18 and way < 0.0, "klient: zapowiedź szarży przed ruchem (%.2f s, ≥ 0,18) i strona dźwięku (%+.0f)" % [coil, way])
 	_check(rest >= 10, "klient: patrzył już przed szarżą (%d klatek w miejscu)" % rest)
 	_check(ran >= 10, "klient: widzi pozę szarży (%d klatek)" % ran)
 	_check(stood <= 0.04, "klient: poza szarży razem z ruchem (w miejscu %.3f s, ≤ 0,04)" % stood)

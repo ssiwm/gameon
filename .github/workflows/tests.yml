@@ -413,6 +413,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_motion.gd 2>&1 | tee slepiec_motion.log
           grep -a "\[SLEPIEC-MOTION\] PASS$" slepiec_motion.log
           ! grep -a "SCRIPT ERROR" slepiec_motion.log
+      - name: Ślepiec — mowa ciała, nasłuch, zapowiedź szarży, pobudka (test_slepiec_listen.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd 2>&1 | tee slepiec_listen.log
+          grep -a "\[SLEPIEC-LISTEN\] PASS$" slepiec_listen.log
+          ! grep -a "SCRIPT ERROR" slepiec_listen.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log

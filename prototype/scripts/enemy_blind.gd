@@ -20,6 +20,10 @@ const NEAREST := 8.5         ## px: bliżej ustępuje krok w tył, przodem do gr
 const BACK_V := 45.0
 const PAIR_ROOM := 3.8        ## px: drugi Ślepiec przy tym samym graczu staje o tyle dalej (wciąż w zasięgu pazurów), żeby dwa ciała nie zlały się w jedno (A6)
 const PAIR_LOOK := 0.2       ## s między sprawdzeniami, czy ktoś już tam stoi
+const HARK := 0.25           ## s: po cichym dźwięku staje i podnosi głowę, zanim ruszy
+const HARK_GAP := 1.5        ## s: następny taki przystanek najwcześniej po tylu
+const SEEK := Vector2(1.6, 0.7)  ## s marszu i nasłuchu w miejscu na przemian, gdy przeszukuje; marsz jest o tyle szybszy, że obejdzie tyle samo
+const Mind := preload("res://scripts/blind_motion.gd").Mind
 const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
 const BRAKE := 0.12          ## …ale hamuje najpóźniej tyle s przed kontaktem (krótki zamach na HARD)
@@ -30,6 +34,14 @@ const HURT_LEAD := 90.0      ## px w stronę strzału, gdzie szuka trafiony bez 
 
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
 
+var hark_t := 0.0            ## s przystanku po usłyszeniu
+var hear_n := 0              ## licznik usłyszanych dźwięków (0–3, dla obrazu), strona i piętro ostatniego
+var hear_way := 1.0
+var hear_up := 0
+var _hark_cd := 0.0
+var _seek_t := 0.0
+var _seek_k := 0.0           ## 0–1: rozpęd marszu w przeszukiwaniu
+var _pausing := false
 var crash_t := 0.0           ## s ogłuszenia po uderzeniu w ścianę (`_sp` 4)
 var lunge_from := 0.0        ## x początku szarży
 var _room := 0.0             ## px ustąpione drugiemu Ślepcowi (0 albo PAIR_ROOM)
@@ -55,14 +67,49 @@ func reset() -> void:
 	_room = 0.0
 	_room_t = 0.0
 	_seen = -1
+	hark_t = 0.0
+	_hark_cd = 0.0
+	_seek_t = 0.0
+	_pausing = false
 	_first = -1
 
 func tick_prelude(delta: float) -> void:
 	tick_lunge(delta)
+	_hark_cd = maxf(0.0, _hark_cd - delta)
+	hark_t = maxf(0.0, hark_t - delta)
+	if e._target != null or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0:
+		hark_t = 0.0
 
-## W zapowiedzi szarży stoi i patrzy na źródło.
+func on_wake() -> void:
+	if e._has_lead:
+		_note(e._last_known)
+
+## Usłyszał: obraz podnosi głowę w stronę dźwięku, a on na chwilę staje.
+func _note(lead: Vector2) -> void:
+	hear_n = (hear_n + 1) % 4
+	var d: Vector2 = lead - e.global_position
+	if absf(d.x) > 1.0:
+		hear_way = signf(d.x)
+	hear_up = 0 if absf(d.y) < LEVEL_DY else (1 if d.y < 0.0 else -1)
+	if _hark_cd <= 0.0:
+		_hark_cd = HARK_GAP
+		hark_t = HARK
+
+## Przeszukuje kawałek po kawałku: idzie, staje i słucha. Średnia prędkość ta sama co przy ciągłym chodzeniu.
+func _seek(delta: float) -> void:
+	_pausing = false
+	if not (e._has_lead and e._target == null and e._search_t > 0.0 and not e._blocked) or hark_t > 0.0 or lunge_wind > 0.0 or lunge_t > 0.0:
+		_seek_t = 0.0
+		_seek_k = 0.0
+		return
+	_seek_t += delta
+	_pausing = fmod(_seek_t, SEEK.x + SEEK.y) < SEEK.y              # zaczyna od nasłuchu: doszedł i staje
+	_seek_k = move_toward(_seek_k, 0.0 if _pausing else 1.0, delta / 0.12)
+	e.velocity.x *= _seek_k * (SEEK.x + SEEK.y) / SEEK.x
+
+## W zapowiedzi szarży stoi i patrzy na źródło; po cichym dźwięku staje na HARK s.
 func holds_still() -> bool:
-	return lunge_wind > 0.0
+	return lunge_wind > 0.0 or hark_t > 0.0
 
 func derive_mid() -> int:
 	if lunge_wind > 0.0:
@@ -147,9 +194,23 @@ func _crash() -> void:
 func _crash_dur() -> float:
 	return float((e._def.get("lunge", {}) as Dictionary).get("crash", 0.0))
 
-## Stan dla klientów: bit 0 — ogłuszony po uderzeniu, bit 1 — pędzi (poza szarży).
+## Stan dla klientów: bit 0 — ogłuszony po uderzeniu, bit 1 — pędzi (poza szarży), bity 2–4 — `Mind`, 5–6 — licznik usłyszanych dźwięków, 7 — źródło
+## po prawej, 8–9 — piętro źródła + 1.
 func net_bits() -> int:
-	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0)
+	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0) | (mind() << 2) | (hear_n << 5) | ((1 if hear_way > 0.0 else 0) << 7) | ((hear_up + 1) << 8)
+
+func mind() -> int:
+	if not e.alive or not e.active or e._sp != 0:
+		return Mind.REST
+	if lunge_wind > 0.0:
+		return Mind.COIL
+	if e._target != null or e.winding or lunge_t > 0.0:
+		return Mind.FIGHT
+	if not e._has_lead:
+		return Mind.REST
+	if _pausing:
+		return Mind.HARK
+	return Mind.SEEK if e._search_t > 0.0 else Mind.GO
 
 func apply_net_bits(bits: int) -> void:
 	if _first < 0:
@@ -217,6 +278,7 @@ func _mate_ahead(t: Node2D, side: float, gap: float) -> bool:
 
 ## Odstęp od gracza na tym samym poziomie: nie wchodzi w niego z rozpędu, a gdy już jest za blisko, robi krok w tył (o ile ma gdzie stanąć).
 func before_slide(delta: float) -> void:
+	_seek(delta)
 	var t: Variant = e._windup_target if e.winding else e._target      # Variant: gracz mógł właśnie wyjść z sesji
 	if not is_instance_valid(t) or not e.is_on_floor():
 		return
@@ -252,6 +314,11 @@ func view_extra(d: Dictionary) -> void:
 	d["sp"] = 4 if bits & 1 != 0 else 0
 	if bits & 2 != 0:
 		d["anim"] = "run"
+	d["mind"] = (bits >> 2) & 7
+	d["hear"] = (bits >> 5) & 3
+	d["way"] = 1.0 if bits & 128 != 0 else -1.0
+	d["up"] = ((bits >> 8) & 3) - 1
+	d["alert"] = int(d["mind"]) == Mind.COIL
 	d["prey"] = _prey_px()
 
 ## Odległość (px, ze znakiem) do najbliższego gracza przed nim, na tym samym poziomie, albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd
@@ -267,6 +334,7 @@ func _prey_px() -> float:
 	return best
 
 func on_heard_noise(lead: Vector2, dist: float, amount: float) -> void:
+	_note(lead)
 	maybe_lunge(lead, dist, amount)
 
 func anim(a: String, _moving: bool) -> String:
