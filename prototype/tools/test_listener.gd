@@ -685,8 +685,8 @@ func _wounds() -> void:
 		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0, "po ożywieniu bez ran")
 		m.free()
 
-## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie za głową tylko w części (reszta wag: szyja, barki), więc kulki oczu idą
-## za skórą (SPEC `eye_skin`). Bez tego w krzyku świeciło czoło, 14 cm od oczodołu.
+## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie w całości za głową (`rig_secondary.py`, `SKULL`), więc kulki oczu
+## na kości głowy trafiają w oczodoły. Na starych wagach (45% głowy) w krzyku świeciło czoło, 14 cm od oczodołu.
 func _eyes_in_sockets() -> void:
 	var m := _make()
 	var sk: Skeleton3D = m._sk
@@ -699,6 +699,22 @@ func _eyes_in_sockets() -> void:
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
 	var per := bones.size() / pts.size()
+	var loose := 0                                # wierzchołki czaszki, które ciągnie coś poza głową i uszami (unosząca się ręka, szyja)
+	var skull := 0
+	for i in pts.size():
+		if pts[i].y + 0.35 * pts[i].dot(m._eye_fwd) < 1.55:
+			continue
+		skull += 1
+		var own := 0.0
+		for j in range(i * per, i * per + per):
+			var name := String(skin_mesh.skin.get_bind_name(bones[j]))
+			if name == "":
+				name = sk.get_bone_name(skin_mesh.skin.get_bind_bone(bones[j]))
+			if name.ends_with("Head") or name.begins_with("ear_"):
+				own += weights[j]
+		if own < 0.98:
+			loose += 1
+	check(skull > 1000 and loose == 0, "czaszka i uszy idą tylko za głową (%d z %d luźnych)" % [loose, skull])
 	var off: Array = m._spec["eye_off"]
 	var head := sk.get_bone_global_rest(m._eye_bone).origin
 	var picks := []                               # wierzchołek przy każdym oku i jego odległość od kulki w spoczynku

@@ -27,3 +27,10 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
   (ENEMY_POLISH_PLAN.md E7) prep zapisuje model bez łańcuchów do `podsluchacz_base.glb` i sam uruchamia `rig_secondary.py podsluchacz`:
   płaty uszu na łańcuchach `ear_1` / `ear_2` od głowy (miały 15–20% wag barków i unosiły się z rękami — `strip_arms`). Potem
   `python prototype/tools/bake_enemy_ao.py --only=podsluchacz` (AO w ORM, E6), w Godocie import, `tools/tex_vram.py` i znów import.
+
+## Czaszka na kości głowy (od 1.7.1026, raport Podsluchacz-AAA, `rig_secondary.py` `SKULL`)
+
+Auto-wagi Meshy dały twarzy ok. 45% kości głowy, a resztę szyi, barkom i tułowiowi. W krzyku, gdy głowa idzie w tył, a ręce w bok, oczy
+wysuwały się z oczodołów o 14 cm, a policzek ciągnął się za ręką. Teraz `rig_secondary.py podsluchacz` przenosi całą czaszkę i otwartą
+żuchwę na `mixamorig:Head` (3207 wierzchołków), z pasem przejścia w szyję (568 wierzchołków), i zdejmuje wagi rąk z szyi. Pliki w tym
+katalogu, kształt, UV i tekstury koloru zostają bez zmian: różni się tylko skinning `podsluchacz.glb` i AO policzone na nowo.
