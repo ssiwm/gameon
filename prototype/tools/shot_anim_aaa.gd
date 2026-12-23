@@ -193,6 +193,7 @@ func _list_jobs() -> void:
 		_list_braids()
 		_list_braid_poses()
 		_list_care()
+		_list_melee()
 
 	for lk in ["male_scav", "female_scav", "male_medic", "female_medic"]:
 		_job("9_twarze", "spokoj_" + lk, {"look": lk, "gun": "p64", "cam": [-62.0, 1.46, 0.95, 0.10, 0.0], "face": true})
@@ -314,6 +315,24 @@ func _list_braid_poses() -> void:
 					spec.merge({"look": lk, "facing": facing, "cam": [float(view), 1.4, 1.5, 0.0, 0.0], "face": true})
 					_job("warkocz_poza", "%s_%s_%s_%s" % [lk, p, "prawo" if facing > 0 else "lewo", "gra" if view == 0 else "tyl"], spec)
 
+## Broń biała: trzymanie w każdym chodzie i pełny cios co 7% fazy, w obie strony, z kamery gry i od przodu. Tylko na życzenie:
+## `--only=biala/male_scav_kilof`.
+func _list_melee() -> void:
+	for lk in LOOKS:
+		for g in ["maczeta", "kilof"]:
+			for facing in [1, -1]:
+				var side := "prawo" if facing > 0 else "lewo"
+				for view in [0, -50]:
+					var cam := [float(view * facing), 1.10, 3.0, 0.12 * facing, 0.04]
+					var seen := "gra" if view == 0 else "przod"
+					for a in [["postoj", "idle", 0.0], ["chod", "walk", 45.0], ["bieg", "run", 95.0], ["kucanie", "crouch", 0.0], ["marsz", "crouch_walk", 45.0]]:
+						for deg in [-50, 0, 50]:
+							_job("biala", "%s_%s_%s_%s_%s_%d" % [lk, g, a[0], side, seen, deg], {"look": lk, "gun": g, "anim": a[1], "speed": a[2], "facing": facing, "aim": float(deg), "cam": cam})
+					for i in 12:
+						var t := 0.07 + 0.07 * i
+						for deg in [-30, 0, 35]:
+							_job("biala", "%s_%s_cios%d_%s_%s_%02d" % [lk, g, deg, side, seen, roundi(t * 100.0)], {"look": lk, "gun": g, "act": ["swing_t", t, 0.55], "facing": facing, "aim": float(deg), "cam": cam})
+
 ## Rzeczy odłożone na ziemię przy opatrywaniu i czyszczeniu broni: zwykła podłoga i peron nad korytem torów, obie strony patrzenia, ranny głową
 ## w obie strony, w zasięgu rąk i poza nim. Tylko na życzenie: `--only=opatrywanie/defib`.
 func _list_care() -> void:
@@ -424,6 +443,8 @@ func _step(live: Dictionary) -> void:
 		c3.throw_prop = String(j.get("prop", ""))
 		c3.reload_variant = int(j.get("variant", 0))
 		c3.set(String(a[0]), t)
+		if String(a[0]) == "swing_t":
+			c3.gun_extra = Motion.swing_tilt(t) if t >= 0.0 else 0.0
 		if String(a[0]) == "cycle_t" and t >= 0.0 and c3._gun_key == "ciegno6":
 			c3.fire_t = t * float(a[2]) if t * float(a[2]) < 0.6 else -1.0
 			c3.bow.rounds = int(j["bolts"])

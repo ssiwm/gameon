@@ -336,8 +336,7 @@ func _update_gun(d: WeaponDef) -> void:
 	if swinging:
 		# cios: zamach do tyłu, cięcie przez łuk, powrót; pchnięcie do przodu w momencie trafienia
 		var t := _swing_t
-		var arc := 1.9
-		extra = sgn * lerpf(-arc * 0.55, arc * 0.45, ease(clampf(t * 1.6, 0.0, 1.0), 0.45)) * (1.0 - clampf((t - 0.7) / 0.3, 0.0, 1.0))
+		extra = sgn * Motion.swing_tilt(t)
 		kick = sin(clampf(t * 2.0, 0.0, 1.0) * PI) * 3.0
 	else:
 		kick = ctrl.recoil * d.recoil
@@ -401,8 +400,7 @@ func _update_gun3d(d: WeaponDef) -> void:
 	var rl := -1.0
 	if swinging:
 		var t := _swing_t
-		var arc := 1.9
-		v = lerpf(-arc * 0.55, arc * 0.45, ease(clampf(t * 1.6, 0.0, 1.0), 0.45)) * (1.0 - clampf((t - 0.7) / 0.3, 0.0, 1.0))
+		v = Motion.swing_tilt(t)
 		kick = sin(clampf(t * 2.0, 0.0, 1.0) * PI) * 3.0
 	else:
 		kick = ctrl.recoil * d.recoil
