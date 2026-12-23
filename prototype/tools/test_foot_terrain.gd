@@ -24,7 +24,9 @@ extends SceneTree
 ##     przestawiają całego modelu w jednej klatce; kucanie przy krawędzi (`_crouch_edge`) nie przestawia stóp w kółko;
 ## 12. pod górę skosu 40° (`_uphill`): krok w tempie faktycznego przesuwania ciała (player.gd `uphill_factor`), stopy stają na zboczu zamiast
 ##     przebierać nad nim, w biegu przodem stopa w podporze go dotyka, a w marszu w kucki kolano nie
-##     wchodzi w ziemię.
+##     wchodzi w ziemię;
+## 13. przejścia na skosie 40° (`_transitions`): po lądowaniu, zwrocie i zatrzymaniu w kucki nogi od razu niosą ciało (obie stopy nad ziemią
+##     nie dłużej niż w zwykłym biegu), stopa nie przeskakuje; przy krawędzi stopnia przód buta nie stoi w powietrzu.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -287,6 +289,20 @@ func _edge_moves() -> void:
 			low = minf(low, _head_y())
 			sunk = minf(sunk, minf(_sole("Left"), _sole("Right")))
 		check("wypchnięcie o %.0f px: głowa najniżej %.2f m nad gruntem (stojąc %.2f), podeszwa %+.2f m" % [push, low, stand, sunk], low > stand - 0.05 and sunk > -TOL)
+	# osypisko podnosi ciało po trochu: tyle, ile prawdziwy żwir w strefie wydobycia (do 3,5 px na klatkę, seriami)
+	for pose: String in ["idle", "crouch"]:
+		_body_y = 0.0
+		_settle(pose, 1.0)
+		var tall := _head_y()
+		var least := INF
+		var deep := INF
+		for i in 40:
+			if i < 30 and i % 5 < 2:
+				_body_y += 3.3
+			_frame(pose, 1.0)
+			least = minf(least, _head_y())
+			deep = minf(deep, minf(_sole("Left"), _sole("Right")))
+		check("%s, osypisko 12 × 3,3 px: głowa najniżej %.2f m nad gruntem (przedtem %.2f), podeszwa %+.2f m" % [pose, least, tall, deep], least > tall - 0.05 and deep > -TOL)
 	# ciało odrywa się od stopnia: model wraca do jego wysokości płynnie
 	for what: String in ["skok", "śmierć", "chwyt"]:
 		var leap := 0.0
@@ -455,6 +471,111 @@ func _uphill() -> void:
 	_x = 0.0
 	_body_y = 0.0
 
+## Jazda ciała 2D po skosie 40° (rosnącym w prawo) z rozbiegiem i hamowaniem jak w player.gd. `ev`: [chwila (s), ruch −1/0/1, skok]; `meas`: okno
+## pomiaru (s) od ostatniego zdarzenia, a po skoku od lądowania. Zwraca [najdłuższy ciąg klatek z obiema stopami ponad 5 cm nad zboczem,
+## największy przeskok stopy względem bioder w klatce (m), najgłębsze wejście podeszwy w zbocze (m)].
+func _ride(phase: float, face: float, low: bool, ev: Array, meas: float) -> Array:
+	var player: GDScript = load("res://scripts/player.gd")
+	var n := Vector2(-0.84, -1.0).normalized()
+	_ground = func(dx: float) -> float: return 0.84 * (dx + _x)
+	_x = 0.0
+	_body_y = 0.84 * 5.0
+	_c.back_run = false
+	_c.uphill_k = 1.0
+	_settle("crouch" if low else "idle", face)
+	_c._phase = phase * TAU
+	var vx := 0.0
+	var vy := 0.0
+	var air := false
+	var jumps := false
+	var t := 0.0
+	var from: float = ev[-1][0]
+	var out := [0, 0.0, INF]
+	var hang := 0
+	var was := {}
+	while air or t < from + meas:
+		var move := 0.0
+		for e: Array in ev:
+			if t >= float(e[0]) - 0.001:
+				move = e[1]
+				if bool(e[2]) and not jumps:
+					jumps = true
+					air = true
+					vy = 275.0
+		var want := move * (45.0 if low else 95.0)
+		var rate := 650.0 if air else (1500.0 if want == 0.0 else (2400.0 if want * vx < 0.0 else 1100.0))
+		vx = move_toward(vx, want, rate * DT)
+		var k: float = 1.0 if air else player.uphill_factor(vx, n)
+		_x += vx * k * DT
+		var sup := 0.84 * (_x + 5.0)
+		if air:
+			vy -= 900.0 * (1.35 if vy < 0.0 else 1.0) * DT
+			_body_y += vy * DT
+			if _body_y <= sup:
+				air = false
+				_c.land_t = 0.0
+				_c.land_str = clampf(-vy / 420.0, 0.35, 1.0)
+				from = t
+		if not air:
+			_body_y = sup
+		var anim := ("jump" if vy > 0.0 else "fall") if air else (("crouch_walk" if low else "run") if absf(vx) > 10.0 else ("crouch" if low else "idle"))
+		_c.air_vy = -vy if air else 0.0
+		_c.back_run = not air and absf(vx) > 10.0 and vx * face < 0.0
+		_c.uphill_k = k
+		_frame(anim, face, absf(vx), not air)
+		var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
+		for s in ["Left", "Right"]:
+			var rel: float = (_c._gp(_c._b[s + "Foot"]).origin as Vector3).y - hip.y
+			if t > from + 0.001 and not air:
+				out[1] = maxf(out[1], absf(rel - float(was.get(s, rel))))
+				out[2] = minf(out[2], _sole_gap(s))
+			was[s] = rel
+		hang = hang + 1 if t >= from and not air and minf(_sole_gap("Left"), _sole_gap("Right")) > 0.05 else 0
+		out[0] = maxi(out[0], hang)
+		t += DT
+	_c.back_run = false
+	_c.uphill_k = 1.0
+	return out
+
+## Lądowanie, zwrot i zatrzymanie w kucki na skosie 40° w ośmiu chwilach kroku; postój tuż przed krawędzią stopnia.
+func _transitions() -> void:
+	var clips: bool = _c.clips_on
+	_c.clips_on = true
+	for dir: float in [1.0, -1.0]:
+		var way := "pod górę" if dir > 0.0 else "w dół"
+		for back: bool in [false, true]:
+			var face := -dir if back else dir
+			var how := "tyłem" if back else "przodem"
+			var land := [0, 0.0, INF]
+			var turn := [0, 0.0, INF]
+			var stop := [0, 0.0, INF]
+			for k in 8:
+				var ph := k / 8.0
+				var at := 0.6 + 0.02 * k
+				var tap := 0.12 + 0.04 * k
+				for q: Array in [[land, _ride(ph, face, false, [[0.0, dir, false], [at, dir, true]], 0.35)],
+						[turn, _ride(ph, face, false, [[0.0, dir, false], [at, -dir, false]], 0.4)],
+						[stop, _ride(ph, face, true, [[0.0, dir, false], [tap, 0.0, false]], 0.5)]]:
+					q[0][0] = maxi(q[0][0], q[1][0])
+					q[0][1] = maxf(q[0][1], q[1][1])
+					q[0][2] = minf(q[0][2], q[1][2])
+			# [co, wynik, najdłuższy ciąg klatek nad ziemią, przeskok stopy (m), głębokość (m)]; w dół ciało 2D samo podskakuje, stąd dłuższy lot
+			for q: Array in [["lądowanie", land, 7 if dir > 0.0 else 13, 0.35, -0.15], ["zwrot", turn, 11, 0.5, -0.13], ["zatrzymanie w kucki", stop, 4, 0.25, -0.08]]:
+				var r: Array = q[1]
+				check("skos 40° %s %s, %s: obie stopy nad ziemią najwyżej %d klatek z rzędu (≤ %d), stopa przeskakuje o %.2f m (≤ %.2f), podeszwa najgłębiej %.2f m (≥ %.2f)" %
+					[way, how, q[0], r[0], q[2], r[1], q[3], r[2], q[4]], int(r[0]) <= int(q[2]) and float(r[1]) <= float(q[3]) and float(r[2]) >= float(q[4]))
+	_c.clips_on = clips
+	_x = 0.0
+	for anim: String in ["idle", "crouch"]:
+		for side: float in [1.0, -1.0]:
+			_ground = func(dx: float) -> float: return 0.0 if (dx - 0.5 * side) * side <= 0.0 else -16.0     # środek ciała 0,5 px przed krawędzią
+			_body_y = 0.0
+			_settle(anim, side, 0.0, true, 2 * SETTLE)
+			var off := maxf(absf(_sole("Left")), absf(_sole("Right")))
+			check("%s 0,5 px przed krawędzią stopnia 16 px (%s): model cofnięty o %.2f m (≥ 0,08), stopy na stopniu (%.3f m)" %
+				[anim, "w prawo" if side > 0.0 else "w lewo", -float(_c.ground_x_m) * side, off], float(_c.ground_x_m) * side <= -0.08 and off < TOL)
+	_body_y = 0.0
+
 ## Zbieganie po schodkach terenu 16 px przy obrazie szybszym niż fizyka: ciało 2D rusza się co krok 60 Hz, a klatka obrazu pomiędzy krokami to nie
 ## lądowanie — biodra uginają się tak samo jak przy 60 kl./s.
 func _fast_screen() -> void:
@@ -507,6 +628,7 @@ func _quick() -> void:
 				_settle("idle", q[1])
 				_c._phase = TAU * phase / 8.0
 				var was := {}
+				var vx := 95.0 * float(q[2])
 				for i in frames + 20:
 					var dir := float(q[2])
 					var anim := "run"
@@ -514,13 +636,16 @@ func _quick() -> void:
 						anim = String(q[4])
 						dir = -dir if anim == "turn" else (0.0 if anim == "idle" else dir)
 						anim = "run" if anim == "turn" else anim
-					var k := up if dir > 0.0 and anim == "run" else 1.0
-					_x += 95.0 * dir * k * DT
+					vx = move_toward(vx, 95.0 * dir, (1500.0 if dir == 0.0 else 2400.0) * DT)      # hamowanie i zwrot jak w player.gd
+					if anim == "idle" and absf(vx) > 10.0:
+						anim = "run"
+					var k := up if vx > 0.0 and anim == "run" else 1.0
+					_x += vx * k * DT
 					_body_y = 0.84 * (_x + 5.0) if anim != "jump" else _body_y + 275.0 * DT
 					_c.uphill_k = k
 					_c.air_vy = -275.0 if anim == "jump" else 0.0
-					_c.back_run = dir * float(q[1]) < 0.0 and anim == "run"
-					_frame(anim, q[1], 95.0 * absf(dir), anim != "jump")
+					_c.back_run = vx * float(q[1]) < 0.0 and absf(vx) > 10.0 and anim == "run"
+					_frame(anim if absf(vx) > 10.0 or anim == "jump" else "idle", q[1], absf(vx), anim != "jump")
 					for s in ["Left", "Right"]:
 						var y: float = _c._gp(_c._b[s + "Foot"]).origin.y - _c._gp(_c._b["Hips"]).origin.y
 						if was.has(s) and i >= frames:
@@ -669,6 +794,7 @@ func _process(_d: float) -> bool:
 	_edge_moves()
 	_crouch_edge()
 	_uphill()
+	_transitions()
 	_quick()
 	_fast_screen()
 	# 5. lot: bez sondy dopasowanie wygasa

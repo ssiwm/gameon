@@ -49,6 +49,7 @@ var _vy := 0.0                               ## px/s w górę
 var _air_t := 0.0                            ## s w powietrzu (jak player.gd `_c3_air_t`)
 var _air_vy := 0.0                           ## px/s: najszybsze spadanie w tym locie (siła lądowania)
 var _was_air := false
+var _leapt := false
 var _hz := 0.45
 var _cam := Vector2.ZERO                     ## px świata w środku kadru (wygładzony)
 
@@ -198,11 +199,13 @@ func _process(_d: float) -> bool:
 	if not grounded:
 		anim = "jump" if _vy > 0.0 else "fall"
 		_air_vy = maxf(_air_vy, -_vy)
+		_leapt = _leapt or _vy > 0.0
 	elif _was_air:
-		if _air_vy > 140.0:
+		if _air_vy > (60.0 if _leapt else 140.0):
 			_c.land_t = 0.0
 			_c.land_str = clampf(_air_vy / 420.0, 0.35, 1.0)
 		_air_vy = 0.0
+		_leapt = false
 	_was_air = not grounded
 	_c.air_vy = -_vy if not grounded else 0.0
 	_cam.x = _x                                               # kamera w poziomie dokładnie za postacią, w pionie wygładzona

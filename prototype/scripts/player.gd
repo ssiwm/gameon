@@ -526,6 +526,7 @@ var _hit_down := false                 ## … trafienie, które powaliło (albo 
 var hit_reacts := 0                    ## ile reakcji na trafienie pokazał ten peer dla tej postaci (testy sieci, także bez modelu 3D)
 var _c3_was_air := false
 var _c3_air_vy := 0.0                  ## największa prędkość spadania w ostatnim locie (siła lądowania)
+var _c3_leapt := false                 ## ten lot zaczął się skokiem (`_c3_jumped` gaśnie już przy dotknięciu ziemi)
 var _c3_climbed := false               ## podciągnięcie już odegrane w tym locie
 var _mantle_top := NAN                 ## px: wierzch pomostu (`Level.mantle_deck`), na który gracz się wspina (tylko obraz 3D, `_mantle_h`); NAN = brak
 ## Zejście ze stopnia (zbocze wykopane w strefie wydobycia, schody po skosie co 8 px): ciało 2D spada z krawędzi ok. 0,1 s, ale animacja
@@ -684,11 +685,13 @@ func _update_char3d() -> void:
 		c3d.down_hit(float(hit_from), String(Char3D.HIT_KINDS[clampi(hit_kind, 0, Char3D.HIT_KINDS.size() - 1)]))
 	if not grounded:
 		_c3_air_vy = maxf(_c3_air_vy, velocity.y)
+		_c3_leapt = _c3_leapt or _c3_jumped
 	elif _c3_was_air:
-		if _c3_air_vy > 140.0 and not dead:
+		if _c3_air_vy > (60.0 if _c3_leapt else 140.0) and not dead:      # skok pod górę ląduje wolno, ale też na ugiętych kolanach
 			c3d.land_t = 0.0
 			c3d.land_str = clampf(_c3_air_vy / 420.0, 0.35, 1.0)
 		_c3_air_vy = 0.0
+		_c3_leapt = false
 	_c3_was_air = not grounded
 	c3d.air_vy = velocity.y if not grounded else 0.0
 	# podciągnięcie na pomost (STEPS_PLAN.md S3): model wychodzi przed przednią krawędź, dłoń na krawędzi, wypchnięcie nad pokład
