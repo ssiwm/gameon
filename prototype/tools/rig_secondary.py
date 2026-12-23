@@ -121,7 +121,9 @@ CHAINS = {
          "mask": {"z": (1.5, 2.0), "abs_y": (0.125, 1.0), "arm_r": 0.04}},
     ],
     # Ślepiec v2 (Meshy, 1,8 m): łachman na barkach — płachta na plecach od z ≈ 1,45 do poszarpanego brzegu przy 1,12 i płaty po bokach
-    # (|y| ≈ 0,2). Tkanina ma nasycenie < 0,3, skóra ok. 0,5; przepaska (ta sama tkanina) leży niżej (z < 1,05).
+    # (|y| ≈ 0,2). Tkanina ma nasycenie < 0,3, skóra ok. 0,5; przepaska (ta sama tkanina) leży niżej (z < 1,05), więc pas `z` kończy się na 1,07.
+    # `tips`: dwa strzępy z tyłu sięgają niżej, do 0,98, z dala od przepaski. Do 1.7.970 maska je ucinała, końce zostawały z wagami rąk i przy każdym
+    # ruchu ręki odrywały się od łachmana i sterczały w powietrzu (raport Slepiec-AAA W1).
     "slepiec": [
         {"kind": "strands", "name": "rag", "parent": "mixamorig:Spine2", "ramp": (0.06, 0.20), "share": 1.0, "smooth": 3, "strip_arms": True,
          "strands": [[(-0.05, 0.20, 1.44), (-0.06, 0.21, 1.28), (-0.06, 0.21, 1.12)],
@@ -129,7 +131,7 @@ CHAINS = {
                      [(-0.10, 0.0, 1.44), (-0.125, 0.0, 1.28), (-0.13, 0.0, 1.12)],
                      [(-0.10, -0.10, 1.44), (-0.12, -0.10, 1.28), (-0.125, -0.10, 1.12)],
                      [(-0.05, -0.20, 1.44), (-0.06, -0.21, 1.28), (-0.06, -0.21, 1.12)]],
-         "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05}},
+         "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05, "tips": {"x": (-0.17, -0.12), "abs_y": (0.10, 0.20), "z": (0.96, 1.08)}}},
     ],
     # Wołek (Tripo → `prep_enemy3d.py --hero`, 1,8 m, pochylony; raport Wolek-AAA A4): przepaska — pierścień poszarpanej tkaniny spod pasa
     # (z ≈ 0,86; pas zostaje na biodrach) do połowy ud (z ≈ 0,58), płaty z przodu i z tyłu do z ≈ 0,37. Uda są grube i w chodzie idą
@@ -255,7 +257,7 @@ def vertex_rgb(body):
 
 def strand_mask(spec, pts, body, arm):
     """Maska wierzchołków pasma (0/1): obrys `back` (x poniżej granicy pleców w rzucie z boku), pasy `x`, `z`, `abs_y`, kolor `v_max`
-    (jasność), `s_max` (nasycenie), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni). `chin` (z od, do): niżej nie ma już twarzy,
+    (jasność), `s_max` (nasycenie), `tips` (skrzynka z końcami strzępów, które wychodzą poza pasy: dokładana w całości), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni). `chin` (z od, do): niżej nie ma już twarzy,
     więc dolna granica |y| schodzi do zera."""
     m = np.ones(len(pts), dtype=bool)
     if "back" in spec:
@@ -273,6 +275,10 @@ def strand_mask(spec, pts, body, arm):
             m &= v <= spec["v_max"]
         if "s_max" in spec:
             m &= (v - rgb.min(axis=1)) / np.maximum(v, 1e-4) <= spec["s_max"]
+    if "tips" in spec:
+        t = spec["tips"]
+        ay = np.abs(pts[:, 1])
+        m |= (pts[:, 0] >= t["x"][0]) & (pts[:, 0] <= t["x"][1]) & (ay >= t["abs_y"][0]) & (ay <= t["abs_y"][1]) & (pts[:, 2] >= t["z"][0]) & (pts[:, 2] <= t["z"][1])
     if "arm_r" in spec:
         m &= arm_distance(pts, arm) > spec["arm_r"]
     return m.astype(float)

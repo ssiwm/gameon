@@ -16,7 +16,7 @@ extends RefCounted
 ##   stun_resist / throws / breaks_barricades  Rzeźnik (F4c): brak chwiania od trafień i ogłuszeń / (false) bez rzutów skrzynią i głazem / szarża rozbija każdą przegrodę,
 ##             która przyjmuje szarżę (zamurowanie, deski — nie kratkę)
 ##   charge_breaks  materiały przegród (`breakable.gd`), które łamie szarża rodzaju bez `breaks_barricades` (Wołek: deski i drzwi drewniane)
-##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek) śledzi cel
+##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek, Ślepiec) śledzi cel
 ##             do ostatniej chwili (enemy_pack.gd AIM_LOCK)
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
 ##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
@@ -100,10 +100,10 @@ const DEFS := {
 	"slepiec": {
 		"hp": 100.0, "speed": 70.0, "damage": 2, "windup": 0.35, "reach": 14.0,
 		"cooldown": 1.1, "leap": true, "hear": 300.0, "wake_near": 36.0, "sight": 26.0,
-		"behavior": "blind", "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
+		"behavior": "blind", "front_only": true, "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
 		"color": Color(0.8, 0.78, 0.76), "size": Vector2(12, 17), "hurt_h": 27.0, "knock": 40.0, "knock_mult": 0.6, "head": 0.28,
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
-		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0},
+		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
 		"voice": {"attack": ["slepiec_attack", 2, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25], "death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.

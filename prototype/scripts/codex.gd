@@ -41,7 +41,7 @@ const ENEMIES := [
 		"Look up before you cross a gap, and keep moving."],
 	["slepiec", "slepiec", "idle", "BLIND ONE", "Blind hunter",
 		"Cannot see — only hears. Walks to the source of the last noise and searches around it.",
-		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running."],
+		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
 		"Stands motionless and listens. If it sees or hears you it screams, and every enemy nearby gets a trail to your position.",
 		"Kill it quietly — the machete is almost silent — or avoid its line of sight altogether."],

@@ -135,11 +135,17 @@ const SPEC := {
 	# kazał stopie podporowej sunąć z 74% prędkości ciała. `lunge_pose`: szarża `Ai.LUNGE` (168 px/s) to osobna poza z liniową podporą
 	# (`_charge_step`, pół wykroku = 0,85 długości nogi) zamiast przyspieszonego marszu.
 	# Łachman na barkach (E7): dół płachty na plecach i płaty po bokach na pięciu łańcuchach `rag_<i>` od Spine2 (`rig_secondary.py`
-	# kind `strands`), kapsuła tułowia (`spring_caps`) trzyma je na plecach przy wyprostowaniu; 5 / 0,25 — ok. 15° w marszu.
-	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65,
-		"springs": [["rag_1_1", "rag_1_2", 5.0, 0.25, 0.5, 0.05], ["rag_2_1", "rag_2_2", 5.0, 0.25, 0.5, 0.05], ["rag_3_1", "rag_3_2", 5.0, 0.25, 0.5, 0.05],
-			["rag_4_1", "rag_4_2", 5.0, 0.25, 0.5, 0.05], ["rag_5_1", "rag_5_2", 5.0, 0.25, 0.5, 0.05]],
-		"spring_caps": [["Spine", "Spine2", 0.085]], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
+	# kind `strands`), kapsuły od bioder po kark (`spring_caps`) trzymają je na plecach, a płaszczyzna `spring_back` nie wpuszcza ich na przód ciała.
+	# Sprężyna słaba (0,6), ciężar duży (4): łachman kładzie się na plecach. Do 1.7.970 (5 / 0,5) wracał do pozy z modelu, wyprostowanej, więc
+	# u zgarbionego sterczał w tył, w szarży do 77° od pleców (raport Slepiec-AAA W1).
+	# `crash`: poza po uderzeniu w ścianę (`_sp` 4, `_crash_pose`); `gait_vary`: faza kroku z ziarna wroga (para nie idzie krok w krok);
+	# `backs`: krok w tył, gdy odsuwa się od gracza przodem do niego (enemy_blind.gd `before_slide`). `lanes`: dwóch wędrowców Dyrektora staje
+	# przy graczu w tym samym x, więc każdy ma swój pas w głębi z numeru węzła, zamiast stać jeden w drugim (A6). Tylko obraz.
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65, "crash": true, "gait_vary": true, "backs": true,
+		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
+		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
+			["rag_4_1", "rag_4_2", 0.6, 0.4, 4.0, 0.14], ["rag_5_1", "rag_5_2", 0.6, 0.4, 4.0, 0.14]],
+		"spring_caps": [["Hips", "Spine", 0.10], ["Spine", "Spine2", 0.085], ["Spine2", "Neck", 0.09]], "spring_back": ["Spine1", -0.06], "fit": ["height", 27.0], "frame_h": 32.0, "cycle": 1.0, "tempo": [0.9, 0.15, 0.7, 3.2, 0.7, 1.4], "lunge_pose": 0.85, "prof": {"hy": 0.50, "hz": 0.35, "windup": "claw", "hunch": 18.0, "crouch": 0.10}, "clips": true, "attack_kind": "claw", "walk_clip": "zombie", "eye_glow": 0.0,
 		"sleep_pose": "crouch",
 		"idle": {"breath": 2.2, "tics": ["jerk", "shudder", "twitch", "look"], "rate": [2.5, 7.0]},
 		"death": {"dir": 1.0, "lean": -8.0, "dur": 0.95, "tilt": 86.0}, "death_floor": true},
@@ -2479,6 +2485,18 @@ func _add_springs() -> void:
 		body.set_position_offset(local * 0.5)
 		body.set_rotation_offset(Quaternion(Vector3.UP, local.normalized()))
 		springs.add_child(body)
+	# SPEC `spring_back`: [kość, x w m modelu] — płaszczyzna pleców na kości, normalna w tył. Kapsuły odpychają od osi, więc płat rzucony
+	# gwałtownym ruchem na przód ciała (Ślepiec: ściana, zwrot) już tam zostawał; za płaszczyznę nie przejdzie
+	var sb: Array = _spec.get("spring_back", [])
+	var on := _sk.find_bone(PRE + String(sb[0])) if not sb.is_empty() else -1
+	if on >= 0:
+		var ga := _sk.get_bone_global_rest(on)
+		var inv := ga.basis.orthonormalized().inverse()
+		var wall := SpringBoneCollisionPlane3D.new()
+		wall.set_bone_name(_sk.get_bone_name(on))
+		wall.set_position_offset(ga.basis.inverse() * (Vector3(float(sb[1]), ga.origin.y, 0.0) - ga.origin))
+		wall.set_rotation_offset((inv * Basis(Quaternion(Vector3.UP, Vector3.LEFT))).get_rotation_quaternion())
+		springs.add_child(wall)
 	_sk.add_child(springs)
 
 func _find_claws() -> void:
@@ -2845,6 +2863,8 @@ func setup(k: String, veiled := false) -> bool:
 	if _spec.has("variants") and pack_no >= 0:
 		_vary = LEAD_SCALE if leader else lerpf(VARY_SCALE.x, VARY_SCALE.y, _vary_pick(1))
 		_scale *= _vary
+		_phase = TAU * _vary_pick(2)
+	elif _spec.get("gait_vary", false):
 		_phase = TAU * _vary_pick(2)
 	_pivot.scale = Vector3.ONE * _scale
 	var yaw := deg_to_rad(float(_spec.get("yaw", 0.0)))
@@ -3251,6 +3271,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	else:
 		scale.x = 1.0 if _spec.has("rig") else (-1.0 if flip else 1.0)
 	_sp = sp
+	if _spec.get("crash", false):
+		_crash_step(delta)
 	_heft_step(delta, horizontal_speed)
 	# do góry nogami śpią tylko wiszący pod stropem (`EnemyDefs` `hang`: Skoczek) i Ćma; Żerca (`wake_near`) śpi przy ziemi na
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
@@ -6437,6 +6459,8 @@ func _turn_raise(key: String) -> float:
 
 ## Czy czworonóg idzie tyłem: cofa się przodem do ofiary (enemy_pack.gd). W trakcie obrotu też — ruch jest już w nową stronę, a ciało jeszcze nie.
 func _backing() -> bool:
+	if _spec.get("backs", false):
+		return not _dead and _move_sign < 0.0 and absf(_face - _face_goal) < 0.01 and _sp == 0      # Ślepiec: krok w tył od gracza
 	return not _dead and _move_sign < 0.0 and bool(_spec.get("quad", false)) and _spec.has("turn_time") and absf(_face - _face_goal) < 0.01
 
 ## Cztery łapy: cele w świecie i IK bez rozciągania kości, także podczas kłapnięcia pyskiem.
@@ -7289,7 +7313,7 @@ func _biped_params(anim: String) -> Dictionary:
 	var hz: float = prof.get("hz", 0.42)
 	var sl: float = prof.get("sleep_lean", 27.0)
 	var stride: float = prof.get("stride", 0.22)
-	var p := {"lean": l0, "bob": 0.0, "drop": 0.0, "hk": 0.8, "head_roll": 0.0,
+	var p := {"lean": l0, "bob": 0.0, "drop": 0.0, "hk": 0.8, "head_roll": 0.0, "nod": 0.0,
 		"pelvis_yaw": 0.0, "chest_yaw": 0.0, "shift": 0.0, "sway": 0.0, "roll": 0.0, "wristR": 0.0, "wristL": 0.0, "kpole": Vector3(1.0, 0.1, 0.0), "toe": 0.0,
 		"toeR": 0.0, "toeL": 0.0, "elbowR": Vector3.ZERO, "elbowL": Vector3.ZERO,
 		"fR": Vector3.ZERO, "fL": Vector3.ZERO,
@@ -7362,6 +7386,8 @@ func _biped_params(anim: String) -> Dictionary:
 			var reach := 0.20 if kind == "wolek" else 0.02
 			p["hR"] = Vector3(_x0 + reach + 0.02 + 0.09 * dz, maxf(r_hand.y - 0.14, 0.56), hy * 1.15)
 			p["hL"] = Vector3(_x0 + reach - 0.02 - 0.09 * dz, maxf(l_hand.y - 0.14, 0.56), -hy * 1.15)
+			if _spec.get("crash", false):
+				_crash_pose(p)
 		"charge":
 			# szarża: tułów mocno do przodu, ręce odrzucone do tyłu, głowa nisko, krok wydłużony
 			p["lean"] = 28.0
@@ -8445,6 +8471,49 @@ func _gallop_params(p: Dictionary, ph: float) -> void:
 			p[key] = Vector3(_x0 + 0.66 * h + t.x, GALLOP_WRIST * h + t.y, 0.62 * h * sg)
 			p["wrist" + ("R" if side == "Right" else "L")] = 10.0 if t.y <= 0.0 else -20.0 * t.y / (0.26 * h)
 
+## Ślepiec po uderzeniu w ścianę (raport Slepiec-AAA L1; `_sp` 4, SPEC `crash`): zegar pozy i wejście w nią w CRASH_IN s — mur zatrzymuje
+## ciało od razu, zwykłe przejście wag (BLEND_RATE) rozmywało uderzenie na ćwierć sekundy.
+const CRASH_IN := 0.05
+var _crash_t := 0.0                        ## s od uderzenia; po ogłuszeniu stoi, żeby poza gasła z tego, w czym się skończyła, nie od muru
+var _crashed := false
+func _crash_step(delta: float) -> void:
+	var on := _sp == 4 and not _dead
+	if on and not _crashed:
+		_crash_t = 0.0
+		_start_blend(CRASH_IN)
+		_w.clear()
+		_w["stun"] = 1.0
+	elif on:
+		_crash_t += delta
+	_crashed = on
+
+## Fazy: 0–0,1 s rozpłaszczony na murze (dłonie na ścianie, czaszka odrzucona), do 0,35 s zatacza się w tył, potem trzyma się za czaszkę
+## na ugiętych nogach i kiwa, w ostatnich 0,2 s opuszcza dłonie i otrząsa głowę.
+func _crash_pose(p: Dictionary) -> void:
+	var t := _crash_t
+	var dur := float((EnemyDefs.DEFS[kind].get("lunge", {}) as Dictionary).get("crash", 0.9))
+	var off := smoothstep(0.06, 0.26, t)                       # odkleja się od muru
+	var held := smoothstep(0.16, 0.40, t) * (1.0 - smoothstep(dur - 0.22, dur - 0.04, t))
+	var dz := sin(t * 7.5)
+	p["lean"] = lerpf(lerpf(-10.0, -20.0, smoothstep(0.0, 0.18, t)), 16.0 + 5.0 * dz, smoothstep(0.18, 0.46, t))
+	p["drop"] = lerpf(0.02, 0.20, smoothstep(0.05, 0.42, t))
+	p["bob"] = 0.012 * sin(t * 15.0)
+	p["hk"] = 0.0
+	p["nod"] = lerpf(-30.0, 26.0, smoothstep(0.08, 0.42, t))
+	p["head_roll"] = 14.0 * dz * smoothstep(0.3, 0.5, t) + 16.0 * sin((t - dur + 0.24) * 46.0) * smoothstep(dur - 0.26, dur - 0.18, t)
+	p["roll"] = 5.0 * dz * off
+	p["fR"] = Vector3(lerpf(0.10, 0.24, off), 0.0, 0.02)
+	p["fL"] = Vector3(lerpf(-0.16, -0.26, off), 0.0, -0.02)
+	var head := _sk.get_bone_global_rest(_b["Head"]).origin
+	for side in ["Right", "Left"]:
+		var sg := 1.0 if side == "Right" else -1.0
+		var wall_h := Vector3(_x0 + 0.30, head.y * (0.92 if side == "Right" else 0.76), 0.30 * sg)
+		var low := Vector3(_x0 + 0.14 + 0.05 * dz * sg, head.y * 0.52, 0.34 * sg)
+		var skull := Vector3(_x0 + 0.24, head.y * 0.92 - float(p["drop"]), 0.13 * sg)
+		var h := wall_h.lerp(low, off).lerp(skull, held)
+		p["hR" if side == "Right" else "hL"] = h
+		p["elbowR" if side == "Right" else "elbowL"] = Vector3(0.35, -0.5, 0.8 * sg) * held
+
 ## Szarża z liniową podporą (`charge` w `_biped_params`): pół wykroku stopy w m szkieletu albo 0 (nie szarżuje). Wołek i Rzeźnik (`body_motion`
 ## + `stun`, `_sp` 2): droga ciała na cykl = prędkość rodzaju z DEFS (jak dawny cykl 1,0), najwyżej 0,9 długości nogi. Ślepiec w szarży
 ## (`Ai.LUNGE` wysyła „run”; SPEC `lunge_pose` = ułamek długości nogi): krok z budowy ciała, nie z prędkości — przy 168 px/s klip chodu
@@ -8482,7 +8551,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "idle"                                  # krawędź (ST2.5): klip chodu gaśnie, pozę niesie `_climb_pose`
 	elif _airborne and not _dead:
 		key = "air"                                   # skok / spadanie: poza lotu
-	elif _sp == 4 and not _dead and _spec.get("stun", false):
+	elif _sp == 4 and not _dead and (_spec.get("stun", false) or _spec.get("crash", false)):
 		key = "stun"                                  # oszołomiony po uderzeniu szarżą
 	elif _sp == 2 and not _dead and _spec.get("stun", false):
 		key = "charge"                                # szarża: tułów nisko, ręce odrzucone, długie kroki
@@ -9627,6 +9696,9 @@ func _apply_biped(p: Dictionary) -> void:
 	if head_roll != 0.0:
 		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(head_roll))
 	_rot_world(_b["Head"], Vector3.BACK, lean * float(p["hk"]))
+	var nod := float(p.get("nod", 0.0))
+	if nod != 0.0:
+		_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(nod))              # skłon głowy w ° (dodatni — broda w dół), niezależny od pochylenia tułowia
 	if not _dead and _spec.has("react"):
 		_react_bones()
 	if not _dead and _hd_x != Vector2.ZERO:

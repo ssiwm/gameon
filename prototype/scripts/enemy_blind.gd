@@ -3,11 +3,38 @@ extends "res://scripts/enemy_behavior.gd"
 ## a na głośny dźwięk szarżuje (mechanika „ślepiec słyszy", niżej). Dane w `enemy_defs.gd`: `lunge`.
 ##
 ## Szarża na dźwięk: głośne zdarzenie (≥ `lunge.noise`, np. rozgrzana M-83, strzelba, granat, krzyk) w `lunge.range` px po trasie sprawia, że obudzony Ślepiec staje
-## na `lunge.wind` s (stan alert: odwraca się, oczy żarzą się, cichy warkot), a potem na `lunge.time` s pędzi `lunge.mult`× szybciej w stronę źródła — z błędem
+## na `lunge.wind` s (stan alert: odwraca się ku źródłu), a potem na `lunge.time` s pędzi `lunge.mult`× szybciej w stronę źródła — z błędem
 ## lokalizacji (`hear_error`) i bez sprawdzania drogi. Kontra: po głośnym strzale zejść z miejsca (szarża leci tam, gdzie był dźwięk), kucnąć albo strzelać cicho.
 ## Cooldown `lunge.cd` s; brak pola `lunge` = rodzaj bez szarży.
+##
+## Ściana (raport Slepiec-AAA L1): rozpędzony nie widzi muru, więc wpada na niego i stoi ogłuszony `lunge.crash` s (`_sp` 4, jak Wołek). Hałas tuż przy
+## ścianie (do `lunge.overrun` px za źródłem) też kończy się uderzeniem: nie wyhamuje. Wabik rzucony pod mur to nagroda dla gracza.
 
-var lunge_wind := 0.0        ## s zapowiedzi szarży (stan Ai.ALERT: staje, odwraca się, oczy żarzą się)
+const CRASH_RUN := 12.0      ## px rozbiegu, od których dotknięcie ściany jest uderzeniem (przy krótszym tylko staje)
+const CRASH_H := 20.0        ## px nad stopami: przeszkoda musi sięgać piersi; na stopniu o kafel (16 px) tylko staje i przeskakuje go jak dotąd
+const CRASH_BOUNCE := 70.0   ## px/s odbicia od ściany (przy CRASH_BRAKE ok. 6 px)
+const CRASH_BRAKE := 420.0
+const STOP := 10.0           ## px od środka gracza, w których staje w walce (zasięg pazurów 14)
+const NEAREST := 8.5         ## px: bliżej ustępuje krok w tył, przodem do gracza (po szarży stawał w nim, L2)
+const BACK_V := 45.0
+const PAIR_ROOM := 3.8        ## px: drugi Ślepiec przy tym samym graczu staje o tyle dalej (wciąż w zasięgu pazurów), żeby dwa ciała nie zlały się w jedno (A6)
+const PAIR_LOOK := 0.2       ## s między sprawdzeniami, czy ktoś już tam stoi
+const PRESS := 0.16          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)
+const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
+const LEVEL_DY := 20.0       ## px różnicy wysokości, do których pilnuje odstępu
+const HURT_LEAD := 90.0      ## px w stronę strzału, gdzie szuka trafiony bez śladu (L4)
+
+const EnemyFx := preload("res://scripts/enemy_fx.gd")
+
+var crash_t := 0.0           ## s ogłuszenia po uderzeniu w ścianę (`_sp` 4)
+var lunge_from := 0.0        ## x początku szarży
+var _carry := 0.0            ## px/s rozpędu w zamachu, gdy droga w tej klatce jest skrócona przez odstęp od gracza (`before_slide`)
+var _room := 0.0             ## px ustąpione drugiemu Ślepcowi (0 albo PAIR_ROOM)
+var _room_t := 0.0
+var _press_t := 0.0          ## s: zamach z szarży jeszcze niesiony biegiem
+var _press_v := 0.0
+var _seen := -1              ## klient: `net_bits` w chwili, którą pokazuje obraz (−1 = jeszcze nic)
+var lunge_wind := 0.0        ## s zapowiedzi szarży (stan Ai.ALERT: staje i odwraca się ku źródłu)
 var lunge_t := 0.0           ## s trwania szarży (stan Ai.LUNGE: pędzi w stronę źródła dźwięku)
 var lunge_dir := 1.0
 var lunge_pos := Vector2.ZERO ## dokąd (z błędem lokalizacji) leci szarża
@@ -17,6 +44,12 @@ func reset() -> void:
 	lunge_wind = 0.0
 	lunge_t = 0.0
 	lunge_cd = 0.0
+	crash_t = 0.0
+	_press_t = 0.0
+	_carry = 0.0
+	_room = 0.0
+	_room_t = 0.0
+	_seen = -1
 
 func tick_prelude(delta: float) -> void:
 	tick_lunge(delta)
@@ -38,12 +71,156 @@ func drive(_delta: float, target: Node2D, speed: float) -> bool:
 		e.velocity.x = lunge_dir * speed * float((e._def.get("lunge", {}) as Dictionary).get("mult", 2.0))
 		if target != null:
 			e._try_begin_attack(target)
+			if e._windup > 0.0:
+				lunge_t = 0.0                      # dopadł gracza: szarża przechodzi w zamach z biegu, przed nim, nie przez niego (`before_slide`)
+				_press_t = PRESS
+				_press_v = e.velocity.x
 		return true
 	return false
 
 ## Trafiony w zapowiedzi szarży nie stoi (zapowiedź przerwana).
 func on_damaged() -> void:
 	lunge_wind = 0.0
+
+## Trafiony, gdy nic nie robi (wraca do domu, stoi bez śladu): rusza tam, skąd przyszedł ból, z błędem jak przy cichym dźwięku. Bez tego kula bez
+## hałasu go nie obchodziła i po chwili zasypiał (L4). Broń gracza i tak hałasuje, więc zwykłego strzału to nie zmienia.
+func took_hit(info: Dictionary, _dmg: float) -> void:
+	if not e.active or e._target != null or e._has_lead or e._sp != 0 or lunge_t > 0.0 or bool(info.get("silent", false)):
+		return
+	var way := signf((info.get("dir", Vector2.ZERO) as Vector2).x)
+	if way != 0.0:
+		e._lead_at(e._heard_pos(e.global_position - Vector2(way * HURT_LEAD, 0.0), HURT_LEAD, float(e._def["hear"]), e.MIN_WAKE_NOISE))
+
+## Ogłuszony przy ścianie: odbija się od niej i stoi; ogień (`_panic`) go budzi.
+func tick_phase(delta: float, _target: Node2D) -> bool:
+	if e._sp != 4:
+		return false
+	crash_t -= delta
+	e.velocity.x = move_toward(e.velocity.x, 0.0, CRASH_BRAKE * delta)
+	if crash_t <= 0.0 or e._panic > 0.0:
+		crash_t = 0.0
+		e._sp = 0
+	return true
+
+func after_slide() -> void:
+	if _carry != 0.0:
+		e.velocity.x = _carry
+		_carry = 0.0
+	if lunge_t > 0.0 and e._windup <= 0.0 and _hit_wall():
+		_crash()
+
+## Czy szarża właśnie wpadła na ścianę: styk z przodu, po rozbiegu i na wysokości piersi (stopień o kafel to nie ściana).
+func _hit_wall() -> bool:
+	if (e._def.get("lunge", {}) as Dictionary).get("crash", 0.0) <= 0.0 or absf(e.global_position.x - lunge_from) < CRASH_RUN:
+		return false
+	for i in e.get_slide_collision_count():
+		var c: KinematicCollision2D = e.get_slide_collision(i)
+		if c.get_normal().x * lunge_dir > -0.7:
+			continue
+		var col := c.get_collider() as Node
+		if col != null and not col.is_in_group("players") and not col.is_in_group("enemies"):
+			return _wall_within(3.0)
+	return false
+
+## Ściana (także przegroda i krata) na wysokości piersi, najwyżej `px` przed przodem ciała w kierunku szarży.
+func _wall_within(px: float) -> bool:
+	var from: Vector2 = e.global_position + Vector2(0.0, -CRASH_H)
+	var to := from + Vector2(lunge_dir * ((e._def["size"] as Vector2).x * 0.5 + px), 0.0)
+	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, 1 | 128)).is_empty()
+
+## Uderzenie: bez hałasu w NoiseMgr — nie ściąga reszty hordy ani nie uruchamia jego własnej szarży.
+func _crash() -> void:
+	lunge_t = 0.0
+	crash_t = float((e._def["lunge"] as Dictionary)["crash"])
+	e._sp = 4
+	e._facing = lunge_dir
+	e.velocity.x = -lunge_dir * CRASH_BOUNCE
+	_slam_fx()
+
+## Stan dla klientów: bit 0 — ogłuszony po uderzeniu, bit 1 — pędzi (poza szarży).
+func net_bits() -> int:
+	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0)
+
+## U klienta obraz jest ok. 0,1 s za serwerem, czyli przy szarży 17 px przed ścianą. Uderzenie, pył i pozy czekają więc na obraz pozycji.
+func apply_pose_bits(bits: int) -> void:
+	if bits & 1 != 0 and _seen >= 0 and _seen & 1 == 0:
+		_slam_fx()
+	_seen = bits
+
+func _charging() -> bool:
+	return e.alive and e._ai == e.Ai.LUNGE and not e.winding
+
+## Odgłos i pył uderzenia: serwer od razu, klient z `apply_pose_bits`.
+func _slam_fx() -> void:
+	EnemyFx.body_slam(e.get_parent(), e.global_position, lunge_side())
+
+## Strona ściany: serwer zna kierunek szarży, klient zwrot z `_sync`.
+func lunge_side() -> float:
+	return lunge_dir if NoiseMgr.is_server() else (e._net_face if e._net_face != 0.0 else e._view_facing)
+
+## Ogłuszony nie odwraca się, choć odbicie niesie go w tył; w ostatniej chwili zamachu (AIM_LOCK) też już nie: cios idzie tylko przed siebie (`front_only`).
+func holds_facing() -> bool:
+	return e._sp == 4 or e.winding and e._windup <= AIM_LOCK
+
+## W walce i po uderzeniu zwrot modelu daje serwer: odstęp (STOP) i krok w tył nie mogą go obracać plecami do gracza.
+func server_facing() -> bool:
+	return e._sp == 4 or e._ai == e.Ai.CHASE or e._ai == e.Ai.WINDUP
+
+func look_at_point() -> Vector2:
+	if lunge_t <= 0.0 and is_instance_valid(e._target) and e._panic <= 0.0:
+		return e._target.global_position
+	return Vector2(INF, INF)
+
+func stop_gap() -> float:
+	return STOP + _room
+
+## Czy bliżej tego samego gracza, po tej samej stronie, stoi już inny Ślepiec.
+func _mate_ahead(t: Node2D, side: float, gap: float) -> bool:
+	for o: Node in e.get_tree().get_nodes_in_group("enemies"):
+		if o == e or o.get("kind") != e.kind or not o.alive or o._target != t:
+			continue
+		var g: float = (t.global_position.x - o.global_position.x) * side
+		if g > 0.0 and absf(o.global_position.y - e.global_position.y) < LEVEL_DY and (g < gap - 0.5 or g < gap + 0.5 and o.get_instance_id() < e.get_instance_id()):
+			return true
+	return false
+
+## Odstęp od gracza na tym samym poziomie: nie wchodzi w niego z rozpędu, a gdy już jest za blisko, robi krok w tył (o ile ma gdzie stanąć).
+func before_slide(delta: float) -> void:
+	var t: Variant = e._windup_target if e.winding else e._target      # Variant: gracz mógł właśnie wyjść z sesji
+	if not is_instance_valid(t) or e._panic > 0.0 or not e.is_on_floor():
+		return
+	var d: Vector2 = t.global_position - e.global_position
+	if absf(d.y) > LEVEL_DY:
+		return
+	var side: float = signf(d.x) if d.x != 0.0 else e._facing
+	var gap := absf(d.x)
+	_room_t -= delta
+	if _room_t <= 0.0:
+		_room_t = PAIR_LOOK
+		_room = PAIR_ROOM if gap < 40.0 and _mate_ahead(t, side, gap) else 0.0
+	var nearest := NEAREST + _room
+	# Zamach z szarży: do 1.7.970 przebiegał przez gracza i bił go z drugiej strony. Teraz zostaje za nim, więc uciekającego dogania przez PRESS s
+	# (dobrane tak, żeby liczba trafień uciekającego gracza została ta sama)
+	_press_t = maxf(0.0, _press_t - delta) if e.winding else 0.0
+	if _press_t > 0.0 and _press_v * side > 0.0:
+		e.velocity.x = _press_v
+	if gap < nearest - 0.05 and lunge_t <= 0.0:
+		e.velocity.x = -side * minf(BACK_V, (nearest - gap) / delta) if _floor_behind(-side) else 0.0
+	elif e.velocity.x * side > 0.0:
+		if e.winding:
+			_carry = e.velocity.x                  # rozpęd zostaje: gracz, który odchodzi, dalej ma go tuż za sobą
+		e.velocity.x = side * minf(absf(e.velocity.x), maxf(gap - nearest, 0.0) / delta)
+
+func _floor_behind(way: float) -> bool:
+	var top: Vector2 = e.global_position + Vector2(way * 8.0, -4.0)
+	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(top, top + Vector2(0.0, 12.0), 1 | (1 << (e.PLATFORM_BIT - 1)))).is_empty()
+
+## Szarża ma własną pozę w modelu 3D (enemy3d.gd `lunge_pose`), a arkusz 2D, z którego widok bierze animację, nie ma klatek `run`.
+func view_extra(d: Dictionary) -> void:
+	var bits := net_bits() if NoiseMgr.is_server() or _seen < 0 else _seen
+	d["sp"] = 4 if bits & 1 != 0 else 0
+	if bits & 2 != 0:
+		d["anim"] = "run"
 
 func on_heard_noise(lead: Vector2, dist: float, amount: float) -> void:
 	maybe_lunge(lead, dist, amount)
@@ -58,7 +235,7 @@ func maybe_lunge(lead: Vector2, dist: float, amount: float) -> void:
 	var cfg := e._def.get("lunge", {}) as Dictionary
 	if e._target != null or not lunge_triggers(cfg, amount, dist):
 		return
-	if lunge_cd > 0.0 or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e.summoned or not e.alive:
+	if lunge_cd > 0.0 or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0 or e.summoned or not e.alive:
 		return
 	lunge_wind = float(cfg.get("wind", 0.3)) * Difficulty.m("enemy_windup")
 	lunge_cd = float(cfg.get("cd", 6.0)) * Difficulty.m("enemy_cd")
@@ -75,7 +252,12 @@ func tick_lunge(delta: float) -> void:
 			lunge_wind = 0.0
 			lunge_t = float((e._def.get("lunge", {}) as Dictionary).get("time", 0.7))
 			lunge_dir = signf(lunge_pos.x - e.global_position.x) if absf(lunge_pos.x - e.global_position.x) > 1.0 else e._facing
+			lunge_from = e.global_position.x
 	elif lunge_t > 0.0:
 		lunge_t -= delta
-		if (lunge_pos.x - e.global_position.x) * lunge_dir <= 0.0 or e.is_on_wall():
-			lunge_t = 0.0                          # za źródłem albo przy ścianie kończy
+		if e.is_on_wall():
+			lunge_t = 0.0                          # stopień o kafel albo za krótki rozbieg: tylko staje (uderzenie rozstrzyga `after_slide`)
+		elif (lunge_pos.x - e.global_position.x) * lunge_dir <= 0.0:
+			var over := float((e._def.get("lunge", {}) as Dictionary).get("overrun", 0.0))
+			if over <= 0.0 or e._target != null or (e.global_position.x - lunge_pos.x) * lunge_dir > over or not _wall_within(over):
+				lunge_t = 0.0                      # za źródłem kończy; tuż przed ścianą już nie wyhamuje

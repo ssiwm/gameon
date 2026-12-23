@@ -57,7 +57,9 @@ const E7 := {
 	"stalker": [11, 6, {"hair_1_1": [1.0, 35.0], "hair_2_1": [1.0, 35.0], "hair_3_1": [1.0, 35.0], "hair_3_3": [1.0, 60.0], "lock_1_1": [1.0, 35.0],
 		"lock_2_1": [1.0, 35.0], "cloth_1_1": [1.0, 32.0], "cloth_4_1": [1.0, 32.0]}, 88.0],
 	"podsluchacz": [2, 0, {"ear_1_1": [0.5, 25.0], "ear_2_1": [0.5, 25.0]}, 0.0],
-	"slepiec": [5, 1, {"rag_1_1": [1.0, 25.0], "rag_3_1": [1.0, 25.0], "rag_5_1": [1.0, 25.0]}, 70.0],
+	# Ślepiec (raport Slepiec-AAA W1, 1.7.971): łachman wisi w pionie, a poza z modelu jest wyprostowana — u zgarbionego odchylenie od niej to głównie garb;
+	# kąt od pionu i odległość od pleców sprawdza test_slepiec_motion.gd
+	"slepiec": [5, 3, {"rag_1_1": [1.0, 70.0], "rag_3_1": [1.0, 70.0], "rag_5_1": [1.0, 70.0]}, 70.0],
 	# Wołek: przód, lewy bok, tył i prawy bok przepaski; chód 36 px/s (enemy_defs.gd)
 	"wolek": [8, 4, {"cloth_1_1": [1.0, 30.0], "cloth_3_1": [1.0, 30.0], "cloth_5_1": [1.0, 30.0], "cloth_7_1": [1.0, 30.0]}, 36.0],
 	# Trzosek (raport Trzosek-AAA A7, 1.7.915): ogon w galopie, nasada i środek

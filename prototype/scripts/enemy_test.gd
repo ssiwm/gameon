@@ -46,6 +46,10 @@ func run(m: Node2D) -> void:
 		_finish()
 		return
 	Director.set_process(false)
+	if "--enemyonly=slepiec" in OS.get_cmdline_user_args():      # szybki przebieg (ok. 40 s): same testy Ślepca
+		await _slepiec_all()
+		_finish()
+		return
 	_test_noise_validation()
 	_test_noise_same_frame()
 	_test_sound_budget()
@@ -98,10 +102,7 @@ func run(m: Node2D) -> void:
 	await _test_devourer()
 	await _test_wolek_throw_vertical()
 	await _test_wolek_crate_grab()
-	await _test_slepiec_mechanics()
-	await _test_slepiec_listen()
-	await _test_slepiec_step()
-	await _test_slepiec_shaft()
+	await _slepiec_all()
 	await _test_trzosek_step()
 	await _test_trzosek_aim()
 	await _test_trzosek_bite()
@@ -6304,6 +6305,302 @@ func _test_slepiec_shaft() -> void:
 	e.active = false
 	e.global_position = Vector2(51.0 * t + 8.0, 27.0 * t - 1.0)
 	e.velocity = Vector2.ZERO
+	await get_tree().physics_frame
+
+func _slepiec_all() -> void:
+	await _test_slepiec_mechanics()
+	await _test_slepiec_listen()
+	await _test_slepiec_step()
+	await _test_slepiec_shaft()
+	await _test_slepiec_crash()
+	await _test_slepiec_gap()
+	await _test_slepiec_hurt()
+
+## Jedna szarża Ślepca z miejsca na dźwięk `src`: co się wydarzyło do jej końca i końca ogłuszenia (czas z sumy `delta`).
+func _blind_charge(e: CharacterBody2D, src: Vector2) -> Dictionary:
+	e.active = true
+	e._target = null
+	e._beh.lunge_cd = 0.0
+	e._lead_at(src)
+	e._beh.maybe_lunge(src, absf(src.x - e.global_position.x), 3.0)
+	var r := {"ran": false, "anim": true, "crash": false, "stun": 0.0, "far": 0.0, "at": 0.0, "face": 0.0, "noise": false, "end": "", "top": e.global_position.x}
+	var serial: int = NoiseMgr.noise_serial
+	var t := 0.0
+	while t < 4.0:
+		await get_tree().physics_frame
+		var dt := get_physics_process_delta_time()
+		t += dt
+		r.top = maxf(float(r.top), e.global_position.x)
+		if e._ai == e.Ai.LUNGE:
+			r.ran = true
+			r.anim = bool(r.anim) and String(e.view_info().get("anim", "")) == "run"
+		if NoiseMgr.noise_serial != serial:
+			serial = NoiseMgr.noise_serial
+			r.noise = bool(r.noise) or NoiseMgr.last_noise_pos.distance_to(e.global_position) < 60.0
+		if e._sp == 4:
+			if not bool(r.crash):
+				r.crash = true
+				r.at = e.global_position.x
+			r.stun += dt
+			r.far = maxf(float(r.far), absf(e.global_position.x - float(r.at)))
+			r.face = e._view_facing
+		elif bool(r.ran) and e._beh.lunge_t <= 0.0:
+			break
+	r.end = e.ai_name()
+	return r
+
+## Szarża w ścianę (raport Slepiec-AAA L1, 1.7.971, enemy_blind.gd `_crash`): rozpędzony wpada na mur, odbija się i stoi ogłuszony `lunge.crash` s, przodem do
+## muru i bez hałasu dla reszty hordy. Hałas tuż przed murem też kończy się uderzeniem (`overrun`); mur dalej za źródłem, próg o kafel i start tuż przy
+## murze — nie. Widok dostaje w szarży „run” (A3): arkusz 2D nie ma takiej animacji i do 1.7.970 model grał marsz.
+func _test_slepiec_crash() -> void:
+	var y := -10500.0
+	var x := FAR_X + 38000.0
+	var strip := _floor(x - 300.0, x + 400.0, y)
+	var wall := _block(Vector2(x + 130.0, y - 32.0), Vector2(20.0, 64.0))      # lico ściany x + 120, styk ciała x + 114
+	var stun: float = float((load("res://scripts/enemy_defs.gd").DEFS["slepiec"]["lunge"] as Dictionary)["crash"])
+	var e := _spawn("slepiec", Vector2(x, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var r := await _blind_charge(e, Vector2(x + 105.0, y))
+	check("Ślepiec/ściana: szarża na hałas 9 px przed murem kończy się uderzeniem i ogłuszeniem %.1f s" % stun,
+		r.crash and absf(float(r.stun) - stun) < 0.05 and absf(float(r.at) - (x + 114.0)) < 2.0, str(r))
+	check("Ślepiec/ściana: odbija się o 3–10 px, zostaje przodem do muru i potem szuka", float(r.far) >= 3.0 and float(r.far) <= 10.0 and float(r.face) > 0.0 and e._sp == 0 and String(r.end) in ["search", "investigate"], str(r))
+	check("Ślepiec/ściana: uderzenie nie robi hałasu dla hordy", not r.noise)
+	check("Ślepiec/szarża: widok dostaje animację „run” przez całą szarżę", r.ran and r.anim)
+	check("Ślepiec/szarża: poza szarżą widok bierze animację z arkusza", not e.view_info().has("anim"))
+	e.global_position = Vector2(x, y)
+	r = await _blind_charge(e, Vector2(x + 80.0, y))
+	check("Ślepiec/ściana: mur 34 px za źródłem — staje za źródłem bez uderzenia", r.ran and not r.crash and float(r.top) < x + 100.0, str(r))
+	e.global_position = Vector2(x + 106.0, y)
+	r = await _blind_charge(e, Vector2(x + 118.0, y))
+	check("Ślepiec/ściana: start 8 px od muru — za krótki rozbieg na uderzenie", not r.crash, str(r))
+	e.global_position = Vector2(x, y)
+	e._beh.lunge_cd = 0.0
+	e._lead_at(Vector2(x + 105.0, y))
+	e._beh.maybe_lunge(Vector2(x + 105.0, y), 105.0, 3.0)
+	var t := 0.0
+	while t < 3.0 and e._sp != 4:
+		await get_tree().physics_frame
+		t += get_physics_process_delta_time()
+	e._beh.lunge_cd = 0.0
+	e._beh.maybe_lunge(Vector2(x - 60.0, y), 170.0, 3.0)
+	check("Ślepiec/ściana: ogłuszony nie zaczyna kolejnej szarży", e._sp == 4 and e._beh.lunge_wind == 0.0)
+	e._panic = 0.5
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check("Ślepiec/ściana: ogień budzi go z ogłuszenia", e._sp == 0 and e._beh.crash_t == 0.0)
+	e._panic = 0.0
+	# klient: stan z `_sync`, zwrot z serwera
+	var c := _spawn("slepiec", Vector2(x - 200.0, y))
+	c.set_physics_process(false)
+	c._sync(c.global_position, c.hp, true, true, false, 0, c.Ai.LUNGE, 1.0)
+	check("Ślepiec/klient: szarża z `_sync` → „run” w widoku", String(c.view_info().get("anim", "")) == "run")
+	c._sync(c.global_position, c.hp, true, true, false, 4, c.Ai.SEARCH, 1.0)
+	check("Ślepiec/klient: ogłuszenie z `_sync` → `sp` 4, bez „run”", int(c.view_info()["sp"]) == 4 and not c.view_info().has("anim"))
+	c.queue_free()
+	wall.queue_free()
+	await get_tree().physics_frame
+	var step := _block(Vector2(x + 130.0, y - 8.0), Vector2(20.0, 16.0))        # próg o kafel
+	e.global_position = Vector2(x, y)
+	r = await _blind_charge(e, Vector2(x + 160.0, y))
+	check("Ślepiec/ściana: próg o kafel to nie ściana — bez uderzenia", r.ran and not r.crash, str(r))
+	for n in [e, strip, step]:
+		n.queue_free()
+	await get_tree().physics_frame
+
+## Odstęp Ślepca (raport Slepiec-AAA L2, 1.7.971): szarża kończy się przed graczem, nie za nim (hamując w zamachu przenikał go); po szarży i ciosach stoi ≥ 8 px od środka gracza (pazury sięgają 14 px), przodem do niego, i dalej trafia;
+## gracz wchodzący w niego dostaje krok w tył, ale nie z krawędzi podłogi.
+func _test_slepiec_gap() -> void:
+	var y := -10500.0
+	var x := FAR_X + 39000.0
+	var hp0: int = player.hp
+	var orig := player.global_position
+	var strip := _floor(x - 200.0, x + 300.0, y)
+	player.set_physics_process(false)
+	player.velocity = Vector2.ZERO
+	player.global_position = Vector2(x + 90.0, y)
+	var e := _spawn("slepiec", Vector2(x, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	e.active = true
+	e._lead_at(player.global_position)
+	e._beh.maybe_lunge(player.global_position, 90.0, 3.0)
+	var hits := 0
+	var near := INF
+	var back := false
+	var t := 0.0
+	while t < 5.0:
+		player.hp = 5
+		player._invuln = 0.0
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		if player.hp < 5:
+			hits += 1
+		if hits > 0:
+			near = minf(near, absf(player.global_position.x - e.global_position.x))
+			back = back or e._view_facing < 0.0 or e.global_position.x > player.global_position.x
+	check("Ślepiec/odstęp: po pierwszym ciosie najbliżej ≥ 8 px od środka gracza, przed nim, przodem i dalej trafia", hits >= 2 and near >= 8.0 and not back,
+		"trafień %d, najbliżej %.1f px, za graczem albo tyłem %s" % [hits, near, back])
+	player.global_position.x = e.global_position.x + 3.0                      # gracz wszedł w niego
+	t = 0.0
+	while t < 0.4:
+		player.hp = 5
+		player._invuln = 0.0
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	check("Ślepiec/odstęp: gracz wchodzi w niego — ustępuje krok w tył, przodem do gracza", absf(player.global_position.x - e.global_position.x) >= 8.0 and e._view_facing > 0.0,
+		"%.1f px, zwrot %+.0f" % [player.global_position.x - e.global_position.x, e._view_facing])
+	await _slepiec_runner(e, Vector2(x, y))
+	await _slepiec_cross(e, Vector2(x, y))
+	await _slepiec_pair(e, Vector2(x, y))
+	e.global_position = Vector2(x - 196.0, y)                                # za plecami krawędź podłogi
+	player.global_position.x = e.global_position.x + 3.0
+	t = 0.0
+	while t < 0.6:
+		player.hp = 5
+		player._invuln = 0.0
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+	check("Ślepiec/odstęp: nie cofa się z krawędzi podłogi", e.is_on_floor() and e.global_position.y < y + 2.0 and e.global_position.x > x - 201.0, str(e.global_position - Vector2(x, y)))
+	var log := ScriptErrors.new()
+	OS.add_logger(log)
+	var ghost := StaticBody2D.new()                                          # gracz wychodzi z sesji w trakcie zapowiedzi
+	main.add_child(ghost)
+	for field in ["_target", "_windup_target"]:
+		e.winding = field == "_windup_target"
+		if ghost == null or not is_instance_valid(ghost):
+			ghost = StaticBody2D.new()
+			main.add_child(ghost)
+		e.set(field, ghost)
+		ghost.free()
+		e._beh.before_slide(1.0 / 60.0)
+		e._beh.look_at_point()
+		e.set(field, null)
+	e.winding = false
+	OS.remove_logger(log)
+	check("Ślepiec/odstęp: cel znika w trakcie walki — bez błędu skryptu", log.n == 0, "błędów %d" % log.n)
+	for n in [e, strip]:
+		n.queue_free()
+	player.hp = hp0
+	player.global_position = orig
+	player.set_physics_process(true)
+	await get_tree().physics_frame
+
+## Gracz ucieka przed szarżą. Do 1.7.970 Ślepiec przebiegał przez niego i bił go od przodu. Teraz cały czas jest za nim, a cios z biegu (`PRESS`) dalej sięga.
+func _slepiec_runner(e: CharacterBody2D, at: Vector2) -> void:
+	e.global_position = at
+	e.velocity = Vector2.ZERO
+	e._windup = 0.0
+	e.winding = false
+	e._cd = 0.0
+	e._target = null
+	e._beh.reset()
+	player.global_position = at + Vector2(80.0, 0.0)
+	e._beh.maybe_lunge(player.global_position, 80.0, 3.0)
+	var ahead := false
+	var hit := false
+	var t := 0.0
+	var fled := 0.0
+	while t < 1.6 and not hit:
+		player.hp = 5
+		player._invuln = 0.0
+		if e.winding and fled < 70.0:                                         # zrywa się, gdy Ślepiec już się zamachuje
+			player.global_position.x += 95.0 / Engine.physics_ticks_per_second
+			fled += 95.0 / Engine.physics_ticks_per_second
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		hit = player.hp < 5
+		ahead = ahead or e.global_position.x > player.global_position.x
+	check("Ślepiec/odstęp: uciekającego gracza szarża dogania od tyłu, nie przez niego, a cios z biegu sięga", hit and not ahead,
+		"trafiony %s po %.2f s, przebiegł przez niego %s" % [hit, t, ahead])
+
+## Gracz przebiega przez Ślepca w zamachu. Na początku zamachu Ślepiec zdąży się obrócić i trafia przodem; w ostatniej chwili (`AIM_LOCK`) zwrot już stoi
+## i cios za plecy nie trafia. Bez `front_only` serwer zadawał obrażenia, gdy model stał jeszcze tyłem.
+func _slepiec_cross(e: CharacterBody2D, at: Vector2) -> void:
+	for late: bool in [false, true]:
+		e.global_position = at
+		e.velocity = Vector2.ZERO
+		e._windup = 0.0
+		e.winding = false
+		e._cd = 0.0
+		e._beh.reset()
+		e._target = player
+		player.global_position = at + Vector2(10.0, 0.0)
+		var t := 0.0
+		var crossed := false
+		var hit := false
+		var way := 0.0
+		while t < 1.5 and not hit and not (crossed and not e.winding):
+			player.hp = 5
+			player._invuln = 0.0
+			await get_tree().physics_frame
+			t += 1.0 / Engine.physics_ticks_per_second
+			if e.winding and not crossed and (not late or e._windup <= e._beh.AIM_LOCK - 0.04):
+				crossed = true
+				player.global_position.x = e.global_position.x - 9.0
+			hit = player.hp < 5
+			if e.winding or hit:
+				way = e._facing
+		if late:
+			check("Ślepiec/zamach: gracz przebiegł za plecy tuż przed ciosem — bez trafienia i bez obrotu", crossed and not hit and way > 0.0, "przebiegł %s, trafiony %s, zwrot %+.0f" % [crossed, hit, way])
+		else:
+			check("Ślepiec/zamach: gracz przebiegł na początku zamachu — obraca się i trafia przodem", crossed and hit and way < 0.0, "przebiegł %s, trafiony %s, zwrot %+.0f" % [crossed, hit, way])
+
+## Dwóch Ślepców przy jednym graczu (A6): stoją obok siebie, nie jeden w drugim, i obaj dalej sięgają.
+func _slepiec_pair(e: CharacterBody2D, at: Vector2) -> void:
+	var o := _spawn("slepiec", at + Vector2(-30.0, 0.0))
+	await get_tree().physics_frame
+	player.global_position = at + Vector2(40.0, 0.0)
+	e.global_position = at + Vector2(-20.0, 0.0)
+	var hits := {e: 0, o: 0}
+	for k: CharacterBody2D in [e, o]:
+		k.velocity = Vector2.ZERO
+		k._windup = 0.0
+		k.winding = false
+		k._cd = 0.0
+		k._beh.reset()
+		k.active = true
+		k._target = player
+	var apart := INF
+	var t := 0.0
+	var was := {e: 0.0, o: 0.0}
+	while t < 5.0:
+		player.hp = 5
+		await get_tree().physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second
+		for k: CharacterBody2D in [e, o]:
+			player._invuln = 0.0
+			if float(was[k]) > 0.0 and k._windup <= 0.0 and not k.winding and k.hit_lands(player):
+				hits[k] += 1
+			was[k] = k._windup
+		if t > 2.0:
+			apart = minf(apart, absf(e.global_position.x - o.global_position.x))
+	check("Ślepiec/para: przy graczu stoją ≥ 2,5 px od siebie i obaj trafiają", apart >= 2.5 and int(hits[e]) >= 2 and int(hits[o]) >= 2, "odstęp %.1f px, trafienia %d i %d" % [apart, hits[e], hits[o]])
+	o.queue_free()
+
+## Trafiony bez hałasu (raport Slepiec-AAA L4, 1.7.971, enemy_blind.gd `took_hit`): czuwający bez śladu rusza w stronę strzału; ze śladem idzie dalej swoją drogą;
+## `silent` (obrażenia bez kierunku ataku) nic nie zmienia.
+func _test_slepiec_hurt() -> void:
+	var y := -10500.0
+	var x := FAR_X + 40000.0
+	var strip := _floor(x - 300.0, x + 300.0, y)
+	var e := _spawn("slepiec", Vector2(x, y))
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var hit := {"amount": 1.0, "dir": Vector2.RIGHT, "pos": Vector2(x, y - 14.0), "shooter": 0, "type": "bullet"}      # kula leci w prawo, strzelec z lewej
+	e.active = true
+	e._has_lead = false
+	e._target = null
+	e._beh.took_hit(hit.merged({"silent": true}), 1.0)
+	check("Ślepiec/trafiony: obrażenia `silent` nie dają śladu", not e._has_lead)
+	e.take_hit(hit)
+	check("Ślepiec/trafiony: bez śladu szuka tam, skąd przyszła kula (nie szarżuje)", e._has_lead and e._last_known.x < x - 30.0 and e._last_known.x > x - 170.0 and e._beh.lunge_wind == 0.0,
+		"ślad %.0f px" % (e._last_known.x - x))
+	e._lead_at(Vector2(x + 120.0, y))
+	e.take_hit(hit)
+	check("Ślepiec/trafiony: ze śladem trzyma się swojego", e._last_known.x == x + 120.0)
+	for n in [e, strip]:
+		n.queue_free()
 	await get_tree().physics_frame
 
 ## Dom, do którego nie da się dojść (wysoki mur), nie trzyma wroga obudzonego w nieskończoność: po RETURN_STUCK_TIME s bez ruchu dom przenosi się na miejsce postoju i wróg zasypia.
