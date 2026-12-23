@@ -147,7 +147,8 @@ const SPEC := {
 	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami (`turn_ahead`: części czasu obrotu,
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
-	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.65, "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.85, 0.26, 0.8, 1.2], "sheen": 0.026, "sil": 0.11,
+		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.075, 0.105, 0.125], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -3083,6 +3084,8 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
+	if _spec.has("claw_gore"):
+		code = code.replace("//WOUNDFN", CLAW_FN + "//WOUNDFN").replace("//WOUNDFRAG", CLAW_FRAG + "\t//WOUNDFRAG")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
 		code = code.replace("//WOUNDFN", BodyWounds.FN).replace("//WOUNDFRAG", BodyWounds.FRAG)
@@ -3149,6 +3152,8 @@ func _prepare_materials(veiled: bool) -> void:
 				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
 			if _spec.has("sheen"):
 				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
+			if _spec.has("sil"):
+				sm.set_shader_parameter("sil", float(_spec["sil"]))
 		_mesh.set_surface_override_material(i, sm)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
@@ -3568,6 +3573,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	else:
 		_pose_biped(anim, delta)
 		_blend_death_entry()
+		_pins_update(delta)
 		if _spec.get("phase", false):
 			_phase_update()                               # przed oczami: one też znikają w murze
 		if not _eyes.is_empty():
@@ -3576,11 +3582,50 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 
 ## Rany przypięte do kości (SPEC `wounds.pinned`: Trzosek, Skoczek) idą za pozą: spływ krwi i rozrost z ubytkiem zdrowia, także na zwłokach.
 func _pins_update(delta: float) -> void:
+	if _claw_hits != [0, 0]:
+		_claws_update()
 	if _pins == null or _pins.count() == 0:
 		return
 	var wc: Dictionary = _spec["wounds"]
 	_pins.step(delta, float((wc["drip"] as Array)[2]))
 	_pins.push(_sk, _mats, 1.0 + float(wc["grow"]) * (1.0 - _hp_frac))
+
+## Krew na pazurach po celnym ciosie (SPEC `claw_gore`: m promienia po kolejnych trafieniach tą samą dłonią; raport Slepiec-AAA W3). Idzie z dłonią, także
+## na zwłokach, do ożywienia. Kod shadera dostaje tylko wróg z tym polem, a poszarpany brzeg liczy się z UV, więc nie pełznie po skórze w zamachu.
+const CLAW_LANDED := 14.0                       ## px: dalej pazury i tak nikogo nie dosięgły (pudło)
+const CLAW_FN := """uniform vec4 claw_gore[2];
+"""
+const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
+		if (claw_gore[i].w > 0.0) {
+			vec3 cp = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz - claw_gore[i].xyz;
+			float cg = length(cp) / claw_gore[i].w + 0.22 * sin(UV.x * 310.0 + UV.y * 170.0) * sin(UV.y * 260.0 - UV.x * 140.0);
+			float ck = 1.0 - smoothstep(0.55, 1.0, cg);
+			ALBEDO = mix(ALBEDO, vec3(0.075, 0.005, 0.006) * (0.6 + 0.8 * dot(c, vec3(0.333))), ck * 0.92);
+			gore_k = max(gore_k, ck);
+		}
+	}
+"""
+var _claw_hits := [0, 0]                     ## celne ciosy prawą i lewą dłonią, najwyżej tyle, ile promieni w `claw_gore`
+
+func _claws_update() -> void:
+	var at := PackedVector4Array([Vector4.ZERO, Vector4.ZERO])
+	for k in 2:
+		if _claw_hits[k] > 0:
+			var tip := claws_world("Right" if k == 0 else "Left")
+			at[k] = Vector4(tip.x, tip.y, tip.z, float((_spec["claw_gore"] as Array)[_claw_hits[k] - 1]))
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("claw_gore", at)
+
+## Środek końców pazurów dłoni `side` w świecie.
+func claws_world(side: String) -> Vector3:
+	var sum := Vector3.ZERO
+	var n := 0
+	for i in range(1, 5):
+		var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
+		if b >= 0:
+			sum += _gp(b).origin
+			n += 1
+	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
@@ -3632,6 +3677,9 @@ func trigger(clip: String, action := "") -> void:
 			_maw = mini(_maw + 1, (_spec["maw"] as Array).size())
 		if next == "rake" and _wolf != null:
 			_wolf.rake_hit()
+		if _spec.has("claw_gore") and next.begins_with("claw") and is_finite(_prey) and signf(_prey) == signf(_face) and absf(_prey) <= CLAW_LANDED:
+			var struck := 1 if next.ends_with("_l") else 0
+			_claw_hits[struck] = mini(_claw_hits[struck] + 1, (_spec["claw_gore"] as Array).size())
 		if next in RELEASES and _motion_weight > 0.0:
 			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
 			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
@@ -4293,6 +4341,7 @@ func add_wound(at: Vector2) -> bool:
 	var uv := Vector2(-1.0, -1.0)
 	var best_bone := -1
 	var best_at := Vector3.ZERO
+	var tight := float(cfg.get("tight", 4.0))      # kara za odległość od promienia: Ślepiec ma ręce daleko przed tułowiem, przy 4 rana z brzucha uciekała na przedramię
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	for bind in data["binds"]:
 		var bi := int(bind[0])
@@ -4309,7 +4358,7 @@ func add_wound(at: Vector2) -> bool:
 			var lat := (d - toward * along).length()
 			if lat > WOUND_LAT:
 				continue
-			var score := along - 4.0 * lat             # najbliżej kamery i promienia: widoczna strona ciała
+			var score := along - tight * lat           # najbliżej kamery i promienia: widoczna strona ciała
 			if score > best:
 				best = score
 				uv = uvs[j]
@@ -4321,6 +4370,10 @@ func add_wound(at: Vector2) -> bool:
 	if _pins != null:
 		var spill: Array = cfg["drip"]
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
+		var hold := _skin_hold(data, uv) if bool(cfg.get("skinned", false)) else []
+		if not hold.is_empty():
+			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
+		_pins.hold = hold
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		wounds_added += 1
 		last_wound_uv = uv
@@ -4542,6 +4595,24 @@ func _push_wound_dirs() -> void:
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("wound_dir", arr)
 
+## Kości, które niosą wierzchołek skóry o tym UV: [[kość, waga, punkt w układzie kości], …] (SPEC `wounds.skinned`).
+func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
+	var v := _uv_vertex(data, uv, 0.001)
+	if v < 0:
+		return []
+	var bones: PackedInt32Array = data["bones"]
+	var weights: PackedFloat32Array = data["weights"]
+	var rest: Vector3 = (data["rest"] as PackedVector3Array)[v]
+	var skin := _mesh.skin
+	@warning_ignore("integer_division")
+	var per := bones.size() / (data["rest"] as PackedVector3Array).size()
+	var out := []
+	for k in range(v * per, v * per + per):
+		if weights[k] > 0.0:
+			var bone := skin.get_bind_bone(bones[k])
+			out.append([bone if bone >= 0 else _sk.find_bone(skin.get_bind_name(bones[k])), weights[k], skin.get_bind_pose(bones[k]) * rest])
+	return out
+
 ## Próbki skóry rodzaju (raz na rodzaj): co WOUND_STEP-ty wierzchołek pierwszej powierzchni przy kości o największej wadze, z UV;
 ## środek i promień grupy (odrzucenie dalekich kości jednym testem); UV na metr siatki z pól trójkątów (promień rany w UV); wszystkie
 ## wierzchołki w siatce komórek UV z pozycją w spoczynku (`_drip_room`: strużka nie wychodzi za brzeg wyspy UV).
@@ -4616,6 +4687,9 @@ func _wound_data() -> Dictionary:
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
+	if bool((_spec.get("wounds", {}) as Dictionary).get("skinned", false)):
+		out["bones"] = bones
+		out["weights"] = weights
 	_wound_cache[kind] = out
 	return out
 
@@ -5037,6 +5111,10 @@ func revive() -> void:
 		_maw = 0
 		for m in _mats:
 			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
+	if _claw_hits != [0, 0]:
+		_claw_hits = [0, 0]
+		for m in _mats:
+			(m as ShaderMaterial).set_shader_parameter("claw_gore", PackedVector4Array([Vector4.ZERO, Vector4.ZERO]))
 	_ragdoll = null
 	_rag_wait = false
 	_hr_x = Vector4.ZERO

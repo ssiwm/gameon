@@ -1,0 +1,248 @@
+extends SceneTree
+## Ślepiec: skóra, rany i wagi w widoku 3D (raport Slepiec-AAA etap 4; body_wounds.gd, enemy3d.gd `claw_gore`, rig_secondary.py `RELAX`, enemy_skin.py
+## `GHOUL`). Rany leżą na skórze najwyżej 1 px od punktu trafienia i trzymają się ciała w marszu, szarży, przysiadzie, zamachu, śnie i po śmierci. Krew na
+## pazurach dopiero po celnym ciosie, na tej dłoni, która trafiła, i idzie z nią; po ożywieniu ciało jest czyste. Siatka nie ciągnie się między nogami:
+## krawędzi dłuższych o > 3 cm niż w spoczynku jest w marszu i szarży najwyżej STRETCH.x, a najdłuższa rośnie o STRETCH.y (przed etapem 4: 339 i 16,6 cm).
+##   godot --headless --path prototype -s tools/test_slepiec_skin.gd     → ostatni wiersz: [SLEPIEC-SKIN] PASS / FAIL
+const Enemy3D := preload("res://scripts/enemy3d.gd")
+const BodyWounds := preload("res://scripts/body_wounds.gd")
+const Mind := preload("res://scripts/blind_motion.gd").Mind
+const PX := 1.8 / 22.0
+const DT := 1.0 / 60.0
+const STRETCH := Vector2(90.0, 0.12)
+var _fails := 0
+var _frames := 0
+var _seq := 0
+var _v: PackedVector3Array
+var _bo: PackedInt32Array
+var _we: PackedFloat32Array
+var _bind: Array[int] = []
+var _edges: PackedInt32Array
+var _len: PackedFloat32Array
+
+func _ok(cond: bool, msg: String) -> void:
+	print("[SLEPIEC-SKIN] %s  %s" % ["PASS" if cond else "FAIL", msg])
+	if not cond:
+		_fails += 1
+
+func _make(kind := "slepiec") -> Node3D:
+	var e: Node3D = Enemy3D.new()
+	root.add_child(e)
+	e.set("life_seed", 11)
+	if not e.setup(kind):
+		_ok(false, "setup " + kind)
+	_seq = 0
+	_go(e, "idle", 0.5)
+	return e
+
+func _step(e: Node3D, anim: String, vx := 0.0, extra := {}) -> void:
+	var info := {"grounded": true, "rest": false, "alive": true, "hit_seq": _seq, "hit_at": Vector2.ZERO, "hit_from": 1, "hp_frac": 1.0,
+		"mind": Mind.REST, "hear": 0, "way": 1.0, "up": 0}
+	info.merge(extra, true)
+	e.position.x += vx * PX * DT
+	e.motion_context(info)
+	e.track_hits(info)
+	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, absf(vx), absf(vx) * DT)
+
+func _go(e: Node3D, anim: String, secs: float, vx := 0.0, extra := {}) -> void:
+	for i in int(round(secs / DT)):
+		_step(e, anim, vx, extra)
+
+func _hit(e: Node3D, at: Vector2, hp := 0.8) -> void:
+	_seq += 1
+	_step(e, "idle", 0.0, {"hit_at": at, "hp_frac": hp})
+
+func _par(e: Node3D, name: String) -> Variant:
+	return ((e.get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter(name)
+
+func _mesh(e: Node3D) -> void:
+	var sk: Skeleton3D = e.get("_sk")
+	var mi: MeshInstance3D = e.get("_mesh")
+	var arr := mi.mesh.surface_get_arrays(0)
+	_v = arr[Mesh.ARRAY_VERTEX]
+	_bo = arr[Mesh.ARRAY_BONES]
+	_we = arr[Mesh.ARRAY_WEIGHTS]
+	_bind.clear()
+	for k in mi.skin.get_bind_count():
+		var b := mi.skin.get_bind_bone(k)
+		_bind.append(b if b >= 0 else sk.find_bone(mi.skin.get_bind_name(k)))
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var seen := {}
+	for t in range(0, idx.size(), 3):
+		for k in 3:
+			var a := mini(idx[t + k], idx[t + (k + 1) % 3])
+			var b := maxi(idx[t + k], idx[t + (k + 1) % 3])
+			if not seen.has(a * 1000000 + b):
+				seen[a * 1000000 + b] = true
+				_edges.append(a)
+				_edges.append(b)
+				_len.append(_v[a].distance_to(_v[b]))
+
+## Wierzchołki skóry w bieżącej pozie (układ szkieletu, m modelu).
+func _skin(e: Node3D) -> PackedVector3Array:
+	var sk: Skeleton3D = e.get("_sk")
+	var skin: Skin = (e.get("_mesh") as MeshInstance3D).skin
+	@warning_ignore("integer_division")
+	var per := _bo.size() / _v.size()
+	var xf: Array[Transform3D] = []
+	for k in _bind.size():
+		xf.append(sk.get_bone_global_pose(_bind[k]) * skin.get_bind_pose(k))
+	var out := PackedVector3Array()
+	out.resize(_v.size())
+	for v in _v.size():
+		var p := Vector3.ZERO
+		for j in per:
+			var w := _we[v * per + j]
+			if w > 0.0:
+				p += (xf[_bo[v * per + j]] * _v[v]) * w
+		out[v] = p
+	return out
+
+## Największa odległość rany (shader) od najbliższego wierzchołka skóry, m świata.
+func _off_skin(e: Node3D) -> float:
+	var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
+	var back := g.affine_inverse()
+	var skin := _skin(e)
+	var at: PackedVector4Array = _par(e, "pin_at")
+	var worst := 0.0
+	for i in int(_par(e, "pin_n")):
+		var p := back * Vector3(at[i].x, at[i].y, at[i].z)
+		var best := INF
+		for v in skin:
+			best = minf(best, v.distance_squared_to(p))
+		worst = maxf(worst, sqrt(best) * g.basis.get_scale().x)
+	return worst
+
+func _process(_delta: float) -> bool:
+	_frames += 1
+	if _frames < 3:
+		return false
+	_wounds()
+	_claws()
+	_stretch()
+	_others()
+	print("[SLEPIEC-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	quit(0 if _fails == 0 else 1)
+	return true
+
+func _wounds() -> void:
+	var e := _make()
+	_mesh(e)
+	# punkty na sylwetce postawy (tułów, brzuch, udo, głowa): za jej brzegiem rana i tak schodzi na najbliższą skórę
+	var lat := 0.0
+	var worst_at := Vector2.ZERO
+	for at in [Vector2(2, -6), Vector2(4, -6), Vector2(0, -10), Vector2(4, -10), Vector2(0, -12), Vector2(4, -12), Vector2(-4, -14), Vector2(0, -14), Vector2(4, -14),
+			Vector2(0, -17), Vector2(4, -17), Vector2(2, -20), Vector2(6, -20), Vector2(4, -22), Vector2(6, -22), Vector2(4, -23)]:
+		e.revive()
+		_hit(e, at)
+		var p: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[0]
+		var want := e.global_position + Vector3(at.x * Enemy3D.WOUND_IN * PX, -at.y * PX, 0.0)
+		var off_by := Vector2(p.x - want.x, p.y - want.y).length() / PX
+		if off_by > lat:
+			lat = off_by
+			worst_at = at
+	_ok(lat <= 1.0, "16 trafień w ciało: rana najdalej %.2f px od punktu trafienia (≤ 1, najgorzej w %s)" % [lat, worst_at])
+	e.revive()
+	for at in [Vector2(2, -17), Vector2(0, -12), Vector2(5, -22)]:
+		_hit(e, at)
+		_go(e, "idle", 0.4)
+	_ok(int(_par(e, "pin_n")) == 3, "tułów, brzuch, głowa: trzy osobne rany")
+	var run_a: float = (_par(e, "pin_down") as PackedVector4Array)[2].w
+	_go(e, "idle", 0.3)
+	var run_b: float = (_par(e, "pin_down") as PackedVector4Array)[2].w
+	_go(e, "idle", 3.0)
+	var run_c: float = (_par(e, "pin_down") as PackedVector4Array)[2].w
+	_go(e, "idle", 0.5)
+	_ok(run_b > run_a and run_c >= run_b and is_equal_approx(run_c, (_par(e, "pin_down") as PackedVector4Array)[2].w), "strużka rośnie i staje (%.2f → %.2f → %.2f promienia)" % [run_a, run_b, run_c])
+	_ok(_off_skin(e) < 0.02, "rany na skórze (%.3f m)" % _off_skin(e))
+	for i in 8:
+		_hit(e, Vector2(2.0 - i * 0.3, -17.0 + i * 0.5), 0.3)
+	_ok(int(_par(e, "pin_n")) == BodyWounds.MAX, "po 11 trafieniach nadal %d rany" % int(_par(e, "pin_n")))
+	for st in [["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT], ["przysiad", "idle", 0.0, Mind.COIL], ["zamach", "windup", 0.0, Mind.FIGHT],
+			["sen", "sleep", 0.0, Mind.REST]]:
+		var worst := 0.0
+		for i in 48:
+			_step(e, st[1], st[2], {"hp_frac": 0.3, "mind": st[3]})
+			if i % 12 == 11:
+				worst = maxf(worst, _off_skin(e))
+		_ok(worst < 0.02, "%s: rany zostają na skórze (najwyżej %.3f m)" % [st[0], worst])
+	_seq += 1
+	_step(e, "idle", 0.0, {"alive": false, "hp_frac": 0.0, "hit_at": Vector2(0.0, -15.0)})
+	e.die()
+	var off := 0.0
+	for i in 90:
+		_step(e, "death", 0.0, {"alive": false, "hp_frac": 0.0})
+		if i % 18 == 17:
+			off = maxf(off, _off_skin(e))
+	_ok(int(_par(e, "pin_n")) == 3 and off < 0.02, "na zwłokach rany zostają na skórze (najwyżej %.3f m)" % off)
+	e.revive()
+	_ok(int(_par(e, "pin_n")) == 0, "po ożywieniu bez ran")
+	e.free()
+
+func _strike(e: Node3D, action: String, prey: float) -> Array:
+	for i in 18:
+		_step(e, "windup", 0.0, {"winding": true, "windup_remaining": 0.30 - i * DT, "windup_duration": 0.30, "motion_action": action, "prey": prey, "mind": Mind.FIGHT})
+	e.trigger("attack", action)
+	_go(e, "idle", 0.6, 0.0, {"prey": prey, "mind": Mind.FIGHT})
+	var g: Variant = _par(e, "claw_gore")
+	return [0.0, 0.0] if g == null else [(g as PackedVector4Array)[0].w, (g as PackedVector4Array)[1].w]
+
+func _claws() -> void:
+	var e := _make()
+	var miss := _strike(e, "claw", INF)
+	var far := _strike(e, "claw", 20.0)
+	var right := _strike(e, "claw", 9.0)
+	var both := _strike(e, "claw_l", 9.0)
+	var more := _strike(e, "claw", 9.0)
+	for i in 4:
+		_strike(e, "claw", 9.0)
+	var most := _strike(e, "claw", 9.0)
+	var top: Array = (Enemy3D.SPEC["slepiec"] as Dictionary)["claw_gore"]
+	_ok(miss == [0.0, 0.0] and far == [0.0, 0.0], "pudło: pazury czyste")
+	_ok(right[0] > 0.05 and right[1] == 0.0, "celny cios prawą: krew tylko na prawej (%.3f, %.3f m)" % right)
+	_ok(both[0] == right[0] and both[1] > 0.05, "celny cios lewą: krew na obu (%.3f, %.3f m)" % both)
+	_ok(more[0] > right[0] and is_equal_approx(most[0], float(top[-1])), "kolejne ciosy: więcej krwi, najwięcej %.3f m" % most[0])
+	var off := 0.0
+	for i in 40:
+		_step(e, "walk", 60.0, {"mind": Mind.GO})
+		var g: PackedVector4Array = _par(e, "claw_gore")
+		off = maxf(off, Vector3(g[0].x, g[0].y, g[0].z).distance_to(e.claws_world("Right")))
+	_ok(off < 0.01, "krew idzie z dłonią w marszu (najdalej %.3f m)" % off)
+	e.revive()
+	_ok((_par(e, "claw_gore") as PackedVector4Array)[0].w == 0.0, "po ożywieniu pazury czyste")
+	e.free()
+
+func _stretch() -> void:
+	var e := _make()
+	for st in [["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
+		var many := 0
+		var worst := 0.0
+		_go(e, st[1], 0.5, st[2], {"mind": st[3]})
+		for i in 6:
+			_go(e, st[1], 5 * DT, st[2], {"mind": st[3]})
+			var q := _skin(e)
+			var n := 0
+			for k in _len.size():
+				var gain := q[_edges[k * 2]].distance_to(q[_edges[k * 2 + 1]]) - _len[k]
+				worst = maxf(worst, gain)
+				if gain > 0.03:
+					n += 1
+			many = maxi(many, n)
+		_ok(many <= int(STRETCH.x) and worst <= STRETCH.y, "%s: siatka się nie ciągnie (krawędzi dłuższych o > 3 cm najwyżej %d, ≤ %d; najdłuższa +%.1f cm, ≤ %.0f)" %
+			[st[0], many, int(STRETCH.x), worst * 100.0, STRETCH.y * 100.0])
+	var t := Time.get_ticks_usec()
+	for i in 20:
+		e.add_wound(Vector2(-3.0 + i * 0.3, -14.0))
+	var hit := (Time.get_ticks_usec() - t) / 20000.0
+	_ok(hit < 5.0, "koszt trafienia %.2f ms" % hit)
+	e.free()
+
+func _others() -> void:
+	var e := _make()
+	_ok(float(_par(e, "sheen")) > 0.02 and float(_par(e, "sil")) > 0.05 and float((Enemy3D.SPEC["slepiec"] as Dictionary)["flare"]) < 0.4, "mokre mięso, sylwetka w ciemności i słabsza obwódka ciosu")
+	e.free()
+	for kind in ["podsluchacz", "wolek"]:
+		var w := _make(kind)
+		var code: String = (((w.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
+		_ok(not code.contains("claw_gore") and _par(w, "sil") == null, "%s: shader bez krwi na pazurach, sylwetka domyślna" % kind)
+		w.free()

@@ -157,6 +157,15 @@ LOOSE = {
                 "head": {"from": 1.50, "to": 1.57, "tilt": 0.35}},
 }
 
+## Gładkie wagi (raport Slepiec-AAA W5): auto-wagi dawały sąsiednim wierzchołkom przeciwne nogi albo ramię i tułów, więc trójkąt między nimi rozciągał się
+## w kroku do 17 cm. Kilka kręgów wokół każdego takiego skoku (`jump`, połowa różnicy wag na krawędzi; `rings`), krocze (`crotch`: |y|, od, do wysokości) i
+## przepaska (`cloth`: od, do wysokości; tkaninę poznaje stosunek zieleni do czerwieni > `gr`) dostają wagi harmoniczne: średnią sąsiadów, a brzegiem jest
+## reszta skóry. Przepaska jest zrośnięta z udami, więc trzyma się ich przy zroście, a między nogami przechodzi płynnie z jednej na drugą. Łańcuch
+## `skirt` rozciągał ją do 33 cm. Dłonie, stopy, głowa i łachman (`keep`) zostają bit w bit.
+RELAX = {
+    "slepiec": {"jump": 0.35, "rings": 6, "cloth": (0.40, 0.98), "gr": 0.70, "crotch": (0.035, 0.70, 1.02), "keep": ("Hand", "Claw", "Foot", "Toe", "Head", "rag_")},
+}
+
 
 def arg(name, default=None):
     for a in sys.argv[sys.argv.index("--") + 1:]:
@@ -792,6 +801,85 @@ def reweight(body, arm, chains, spec=None):
                 body.vertex_groups[int(j)].add([i], float(row[j] / tot), "REPLACE")
 
 
+def relax(body, spec):
+    """Wagi harmoniczne w miejscach z `RELAX` (gradienty sprzężone, w numpy); najwyżej cztery wpływy na wierzchołek."""
+    me = body.data
+    pts = np.array([(body.matrix_world @ v.co)[:] for v in me.vertices])
+    pid = weld(pts)
+    n = int(pid.max()) + 1
+    cnt = np.bincount(pid).astype(float)
+    names = [g.name for g in body.vertex_groups]
+    w = np.zeros((len(pts), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            w[v.index, g.group] = g.weight
+    at = np.stack([np.bincount(pid, pts[:, i]) / cnt for i in range(3)], 1)
+    w = np.stack([np.bincount(pid, w[:, j]) / cnt for j in range(len(names))], 1)
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = np.unique(np.sort(pid[e.reshape(-1, 2)], axis=1), axis=0)
+    e = e[e[:, 0] != e[:, 1]]
+
+    def grow(mask, rounds):
+        for _ in range(rounds):
+            out = mask.copy()
+            out[e[mask[e[:, 0]], 1]] = True
+            out[e[mask[e[:, 1]], 0]] = True
+            mask = out
+        return mask
+    jumps = 0.5 * np.abs(w[e[:, 0]] - w[e[:, 1]]).sum(axis=1) > spec["jump"]
+    free = np.zeros(n, dtype=bool)
+    free[e[jumps].ravel()] = True
+    free = grow(free, spec["rings"])
+    rgb = vertex_rgb(body)
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    gr = np.bincount(pid, lin[:, 1] / np.maximum(lin[:, 0], 1e-3)) / cnt
+    wide, low, high = spec["crotch"]
+    free |= grow((gr > spec["gr"]) & (at[:, 2] > spec["cloth"][0]) & (at[:, 2] < spec["cloth"][1]), 1)
+    free |= (np.abs(at[:, 1]) < wide) & (at[:, 2] > low) & (at[:, 2] < high)
+    kept = [i for i, x in enumerate(names) if any(k in x for k in spec["keep"])]
+    free &= w[:, kept].sum(axis=1) < 0.05
+    # układ: stopień × waga − suma sąsiadów = 0 w wolnych miejscach, krótsza krawędź ciągnie mocniej
+    pull = 1.0 / np.maximum(np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1), 0.002)
+    deg = np.bincount(e[:, 0], pull, n) + np.bincount(e[:, 1], pull, n)
+
+    def near(x):
+        return np.bincount(e[:, 0], pull * x[e[:, 1]], n) + np.bincount(e[:, 1], pull * x[e[:, 0]], n)
+    out = w.copy()
+    for j in range(len(names)):
+        if j in kept or not (w[grow(free, 1), j] > 0.0).any():      # kości z `keep` nie rozlewają się na sąsiadów (łachman na ręce)
+            continue
+        x = w[:, j].copy()
+        r = np.where(free, near(x) - deg * x, 0.0)
+        z = r / deg
+        p = z.copy()
+        rz = float(r @ z)
+        for _ in range(4000):
+            if rz < 1e-10:
+                break
+            ap = np.where(free, deg * p - near(p), 0.0)
+            a = rz / float(p @ ap)
+            x += a * p
+            r -= a * ap
+            z = r / deg
+            rz, was = float(r @ z), rz
+            p = z + p * (rz / was)
+        out[:, j] = np.where(free, np.clip(x, 0.0, 1.0), w[:, j])
+    rest = [j for j in range(len(names)) if j not in kept]
+    out[free] *= np.where(np.isin(np.arange(len(names)), kept), 1.0, ((1.0 - out[free][:, kept].sum(1)) / np.maximum(out[free][:, rest].sum(1), 1e-9))[:, None])
+    touched = np.nonzero(free[pid])[0]
+    for i in (int(t) for t in touched):
+        row = out[pid[i]]
+        idx = np.argsort(-row)[:4]
+        tot = float(row[idx].sum())
+        for g in list(me.vertices[i].groups):
+            body.vertex_groups[g.group].remove([i])
+        for k in idx:
+            if row[k] > 1e-4:
+                body.vertex_groups[int(k)].add([i], float(row[k] / tot), "REPLACE")
+    print("RELAX skoków wag: %d, wygładzone wierzchołki: %d z %d" % (int(jumps.sum()), len(touched), len(pts)))
+
+
 def preview(arm, chains, prefix):
     sc = bpy.context.scene
     sc.render.engine = "BLENDER_WORKBENCH"
@@ -943,6 +1031,8 @@ def main():
             expand_strands(ch)
     add_bones(arm, chains)
     reweight(body, arm, chains, LOOSE.get(kind))
+    if kind in RELAX:
+        relax(body, RELAX[kind])
     pre = arg("--preview")
     if pre:
         preview(arm, chains, pre)

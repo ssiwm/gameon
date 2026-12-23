@@ -47,6 +47,7 @@ const FRAG := """
 
 var added := 0                                ## trafienia z raną (testy)
 var _list: Array = []                         ## {bone, at, down, out — w układzie kości; r, r0 (m), k, run, to (promienie rany)}
+var hold := []                                ## [[kość, waga, punkt w układzie kości], …] dla następnej nowej rany: idzie za skórą, nie za jedną kością (SPEC `wounds.skinned`)
 var _next := 0                                ## którą z ran pogłębi kolejne trafienie ponad MAX
 
 
@@ -81,6 +82,8 @@ func hit(sk: Skeleton3D, bone: int, at: Vector3, out: Vector3, r: float, k: floa
 		return
 	var inv := (sk.global_transform * sk.get_bone_global_pose(bone)).affine_inverse()
 	_list.append({"bone": bone, "at": inv * at, "down": inv.basis * Vector3.DOWN, "out": inv.basis * out, "r": r, "r0": r, "k": k, "run": 0.0, "to": run})
+	if not hold.is_empty():
+		_list[-1]["hold"] = hold
 
 
 func _deepen(w: Dictionary) -> void:
@@ -95,7 +98,15 @@ func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
 
 ## Punkt rany w świecie.
 func _where(sk: Skeleton3D, w: Dictionary) -> Vector3:
-	return _bone(sk, w) * (w["at"] as Vector3)
+	return sk.global_transform * held(sk, w["hold"]) if w.has("hold") else _bone(sk, w) * (w["at"] as Vector3)
+
+
+## Punkt skóry niesiony przez kilka kości (układ szkieletu).
+static func held(sk: Skeleton3D, by: Array) -> Vector3:
+	var p := Vector3.ZERO
+	for h: Array in by:
+		p += (sk.get_bone_global_pose(int(h[0])) * (h[2] as Vector3)) * float(h[1])
+	return p
 
 
 ## Strużki rosną o `rate` promieni na sekundę.

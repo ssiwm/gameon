@@ -23,6 +23,8 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Żyła (raport Zyla-AAA): `rig_vein.py` oddaje obrazy bez strat (PNG); mapa normalnych idzie bezstratnie do WebP jak u Trzoska, kolor do JPEG 95.
   Od Etapu 4 skóra z `enemy_skin.py` `HIDE`: mokre mięso, suchy pancerz, zęby i oczy w G, warstwa wody w B, włókna w normalnych.
 - Gniazdo Żyły (raport Zyla-AAA, Etap 7): `enemy_skin.py` `NEST` — mięso, płyty i pory w materiale i barwach bossa, więc także nowe albedo.
+- Ślepiec (raport Slepiec-AAA, Etap 4): `enemy_skin.py` `GHOUL` — mokre mięso, sucha i ciemniejsza czaszka, pazury jak brudny róg, matowe szmaty; zmienia też
+  albedo (biel czaszki przepalała się w latarce).
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -58,7 +60,10 @@ MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.
 HIDE_OK = {"vein": {"rough": (0.24, 0.34), "share": (0.65, 0.88), "chitin": (0.55, 0.72), "dry": (0.10, 0.30), "tilt": (5.0, 12.0)}}
 ## …i z `enemy_skin.NEST`: to samo dla gniazda (źródło 9,2°) oraz stosunek zieleni do czerwieni porów (liniowo; żółte lampki z Meshy: 0,40)
 NEST_OK = {"nest": {"rough": (0.24, 0.34), "share": (0.50, 0.75), "chitin": (0.55, 0.72), "dry": (0.22, 0.42), "tilt": (9.6, 16.0), "pore": (0.08, 0.25)}}
-GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła, gniazdo)
+## …i z `enemy_skin.GHOUL`: mięso pod wodą i czaszka ze szmatą na sucho (jak wyżej), nachylenie normalnych (źródło 6,0°) i najjaśniejsza kość
+## (95. percentyl jasności tekseli czaszki, liniowo; model z Meshy miał 0,59 i w latarce przepalał się do bieli)
+GHOUL_OK = {"slepiec": {"rough": (0.24, 0.35), "share": (0.30, 0.50), "chitin": (0.75, 0.92), "dry": (0.33, 0.53), "tilt": (7.5, 12.5), "bone": (0.12, 0.32)}}
+GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła, gniazdo, Ślepiec)
 
 
 # ---------------------------------------------------------------- GLB
@@ -362,6 +367,26 @@ def _nest(kind, doc, bin_data, orm):
     return orm, np.round(np.clip(normal, 0.0, 1.0) * 127.5) * 2.0 / 255.0, alb
 
 
+def _ghoul(kind, doc, bin_data, orm):
+    """Ślepiec z `enemy_skin.py`: mięso, czaszka, pazury i szmaty w ORM (G, B), relief ścięgien w normalnych i nowe albedo."""
+    import numpy as np
+    import enemy_skin
+    base, base_bin = read_glb(os.path.join(ROOT, "art_src", enemy_skin.GHOUL[kind]["source"]))
+    mi, _name, _t, orm_i, alb_i = orm_materials(base)[0]
+    nrm_i = texture_image(base, base["materials"][mi]["normalTexture"]["index"])
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(base, base_bin, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, wet, normal, alb, masks, covered = enemy_skin.paint_ghoul(kind, doc, bin_data, orm[:, :, 0], source(nrm_i), source(orm_i)[:, :, 1], source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = _fill(wet.astype(np.float32), covered)
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f, woda %.2f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel])), float(np.median(wet[sel]))))
+    normal, alb = (np.stack([_fill(v[:, :, i].astype(np.float32), covered) for i in range(3)], 2) for v in (normal, alb))
+    return orm, np.round(np.clip(normal, 0.0, 1.0) * 127.5) * 2.0 / 255.0, alb      # parzyste kroki 8 bitów jak w gnieździe: mniejszy WebP
+
+
 def _tilt(px):
     """Średnie nachylenie mapy normalnych w stopniach."""
     import numpy as np
@@ -445,9 +470,9 @@ def bake_kind(kind, samples, force):
                 orm, skin_alb = _skin(kind, doc, bin_data, orm)
                 replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
                 doc["images"][alb_i]["mimeType"] = "image/jpeg"
-            if kind in MUSCLE_OK or kind in HIDE_OK or kind in NEST_OK:
-                if kind in NEST_OK:
-                    orm, normal, skin_alb = _nest(kind, doc, bin_data, orm)
+            if kind in MUSCLE_OK or kind in HIDE_OK or kind in NEST_OK or kind in GHOUL_OK:
+                if kind in NEST_OK or kind in GHOUL_OK:
+                    orm, normal, skin_alb = (_nest if kind in NEST_OK else _ghoul)(kind, doc, bin_data, orm)
                     replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)), 95)
                     doc["images"][alb_i]["mimeType"] = "image/jpeg"
                 else:
@@ -512,7 +537,7 @@ def format_kind(kind, force):
 
 
 def check():
-    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek, Żyła i gniazdo w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek, Żyła, gniazdo i Ślepiec w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
     for kind in AO_KINDS + SOURCE_AO_KINDS:
@@ -523,7 +548,7 @@ def check():
             line = "%s/%s: R %.3f" % (kind, name, r)
             if r > FLAT_R:
                 bad.append(line + " — płaskie AO")
-            if kind in HIDE_OK or kind in NEST_OK:
+            if kind in HIDE_OK or kind in NEST_OK or kind in GHOUL_OK:
                 wet = orm[:, :, 2] > 0.3
                 dry = orm[:, :, 2] < 0.15
                 v = {"rough": float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0, "share": float(wet.mean()),
@@ -532,13 +557,17 @@ def check():
                                               .convert("RGB")).astype(np.float32) / 255.0)}
                 line += " mięso G %.3f (%.0f%% obrazu), pancerz G %.3f (%.0f%%), normalne %.1f°" % (v["rough"], 100.0 * v["share"], v["chitin"],
                                                                                                 100.0 * v["dry"], v["tilt"])
-                ok = HIDE_OK[kind] if kind in HIDE_OK else NEST_OK[kind]
+                ok = HIDE_OK.get(kind) or NEST_OK.get(kind) or GHOUL_OK[kind]
                 if "pore" in ok:
                     alb = np.asarray(_decode(image_bytes(doc, bin_data, _alb)).convert("RGB")).astype(np.float32) / 255.0
                     lin = np.where(alb <= 0.04045, alb / 12.92, ((alb + 0.055) / 1.055) ** 2.4)
                     hot = lin[:, :, 0] > 0.5
                     v["pore"] = float(np.median(lin[:, :, 1][hot] / lin[:, :, 0][hot])) if hot.any() else 1.0
                     line += " pory G/R %.2f" % v["pore"]
+                if "bone" in ok:
+                    import enemy_skin
+                    v["bone"] = enemy_skin.bone_peak(doc, bin_data, _decode(image_bytes(doc, bin_data, _alb)))
+                    line += " kość p95 %.2f" % v["bone"]
                 if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             if kind in SKIN_OK:
@@ -557,7 +586,7 @@ def check():
                 if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
-    for kind in ("wolek", "vein", "nest"):
+    for kind in ("wolek", "vein", "nest", "slepiec"):
         path = os.path.join(OUT, kind + ".glb")
         doc, bin_data = read_glb(path)
         size = os.path.getsize(path)
