@@ -220,10 +220,12 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss", "crash", "recover", "cut", "skid"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
+	for w: Array in _def.get("warm", []):
+		Audio.warm_family(String(w[0]), int(w[1]))                     # kroki i tasak Rzeźnika (enemy_fx.gd)
 	var dsnd = (_def.get("death_fx", {}) as Dictionary).get("sound")
 	if dsnd is Array:
 		Audio.warm_family(String(dsnd[0]), int(dsnd[1]))                # własny dźwięk śmierci (Ćma: trzask skrzydełek)
@@ -888,6 +890,7 @@ func _mimic_revive_rpc() -> void:
 @rpc("authority", "call_local", "reliable")
 func _crash_fx() -> void:
 	Audio.play_variant_at("impact_hard", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
+	_voice("crash")                                            # Rzeźnik: stęk po uderzeniu w ścianę; rodzaj bez `voice.crash` milczy
 	Vfx.dust(get_parent(), global_position, 1.0)
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(3.5)
@@ -1569,6 +1572,8 @@ func _resolve_attack() -> void:
 		return
 	if pp != null and hit_lands(pp):
 		pp.deliver_hit(_scaled_damage(int(_def["damage"])), global_position, kind)
+		if not EnemyDefs.voice(kind, "cut").is_empty():
+			behavior_fx("cut")                                 # tasak Rzeźnika w ciele: osobny dźwięk u każdego gracza
 
 ## Barykada na drodze do celu albo śladu (`claw_barricade` w danych rodzaju — obrażenia ciosu, DESTRUCTION_PLAN.md D2): wróg podchodzi i bije
 ## w nią pazurami albo pięściami, zamiast stać pod nią i rezygnować — barykada kupuje graczowi czas, nie bezpieczeństwo. Tylko przegrody, które
@@ -1906,6 +1911,8 @@ func _death_fx() -> void:
 	var fx := _def.get("death_fx", {}) as Dictionary        # drobny wróg (Trzosek) pada ciszej: słabszy wstrząs i mniej szczątków (domyślnie ciężki)
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
+	if bool(fx.get("voice", false)):
+		_voice("death")
 	var local := _local_player_pos()
 	if local.distance_to(global_position) < 220.0:
 		if float(fx.get("shake", 3.0)) > 0.0:
@@ -2060,10 +2067,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String) -> void:
+func _voice(event: String, rate := 1.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty():
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]))
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate)
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2117,7 +2124,7 @@ func _present_tick(delta: float) -> void:
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice(_beh.windup_voice())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+			_voice(_beh.windup_voice(), _beh.windup_rate())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
 		if alive:

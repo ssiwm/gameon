@@ -23,7 +23,7 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0).
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `voice` — gra też głos `voice.death`.
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
 ##   hit_r   promień celu [px] dla stożka ciosu i płomienia (Combat.in_cone); domyślnie 0,45 × większy bok ciała. Ćma: rój kłębi się tuż przy
@@ -191,7 +191,12 @@ const DEFS := {
 		"poise": {"max": 70.0, "leak": 16.0, "daze": 0.9, "immune": 5.0},
 		"color": Color(0.5, 0.35, 0.33), "size": Vector2(26, 36), "hurt_h": 44.0, "knock": 8.0, "knock_mult": 0.05, "head": 0.2,
 		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0,
-		"voice": {"attack": ["rzeznik_roar", 2, -2.0, 1.0], "alert": ["rzeznik_roar", 2, 0.5, 0.88], "daze": ["rzeznik_roar", 2, -5.0, 0.78], "recover": ["rzeznik_roar", 2, -7.0, 1.08], "death": ["wolek_death", 2, -1.0, 0.75], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
+		# własny głos każdej akcji (raport Rzeznik-AAA S1–S3, etap 5): `voice_breath` — zapowiedź dopasowana do czasu zamachu i urwana razem z nim;
+		# `warm` — rodziny kroków i tasaka (enemy_fx.gd), wczytane przed walką
+		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_step", 5], ["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
+		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
+			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0],
+			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
 	},
 	# Żerca (GDD §7.2, F4d): elita-porywacz, ZAMASKOWANY do porwania (niewidoczny i nietrafialny). Wyczuwa krew — leżących graczy (nie ludzi na nogach) w `devour.sense` px po trasie; skrada się, **porywa** (ujawnia się) i ciąga ze spowolnieniem
 	# (`carry_speed`) do swojego domu. Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem początkowym (nie ginie na stałe, GDD §4).

@@ -122,6 +122,49 @@ func windup_voice() -> String:
 	var ev := "charge" if e._sp == 1 else ("throw" if e._sp == 3 else "attack")
 	return ev if not EnemyDefs.voice(String(e.kind), ev).is_empty() else "attack"
 
+## Dopasowanie głosu do zamachu (`voice_breath`, raport Rzeznik-AAA S2): zapowiedź trwa 1,3× dłużej na łatwym i 0,8× na trudnym, a stęk ma się
+## skończyć razem z nią. Czas zna też klient (`windup_duration` z `_sync`); granice jak u Żyły (boss.gd `warn_pitch`), żeby głos nie zmieniał postaci.
+const RATE_MIN := 0.85
+const RATE_MAX := 1.2
+func windup_rate() -> float:
+	if not bool(e._def.get("voice_breath", false)):
+		return 1.0
+	var base := _c("windup", CHARGE_WINDUP) if e._sp == 1 else float(e._def["windup"])
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(base / real, RATE_MIN, RATE_MAX) if real > 0.0 else 1.0
+
+## Głos, który właśnie trwa (`voice_breath`): zamach albo szarża. Zachwiany, ogłuszony albo zabity urywa go w pół — bez tego ryk zapowiadał cios,
+## którego już nie będzie. Krzyk szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym peerze, ze stanu, który klient i tak dostaje.
+var _breath := ""
+func present(_delta: float) -> void:
+	if not bool(e._def.get("voice_breath", false)):
+		return
+	var now := ""
+	if e.alive:
+		now = "attack" if e.winding and e._sp == 0 else ("charge" if e._sp == 1 or (_breath == "charge" and e._sp in [2, 5]) else "")
+	if _breath != "" and now != _breath:
+		_hush()
+		if now != "" and e.winding:
+			e._voiced_winding = false                              # cios przeszedł w szarżę między dwiema paczkami: zbocze `winding` zginęło, głos szarży nie może
+	_breath = now
+
+func _hush() -> void:
+	var v: Array = EnemyDefs.voice(String(e.kind), _breath)
+	if v.is_empty():
+		return
+	if e.is_inside_tree():
+		for o in e.get_tree().get_nodes_in_group("enemies"):
+			if o == e or o.get("_beh") == null or o.kind != e.kind:      # Stalker, gniazdo i Żyła w tej grupie nie mają `_beh` ani `kind`
+				continue
+			if o._beh._breath == _breath:
+				return                                             # drugi Rzeźnik zamachuje się w tej chwili: jego ostrzeżenie zostaje
+	Audio.fade_voices(String(v[0]))
+
+func on_exit() -> void:
+	if _breath != "":
+		_hush()
+		_breath = ""
+
 func view_extra(d: Dictionary) -> void:
 	if e._sp in [1, 3]:
 		d["windup_remaining"] = maxf(sp_t, 0.0)
@@ -149,10 +192,10 @@ func fx(event: String) -> void:
 	var dir := fx_dir()
 	match event:
 		"skid":
-			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet))
+			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet), EnemyDefs.voice(String(e.kind), "skid"))
 		"charge_hit":
 			EnemyFx.charge_hit(e.get_parent(), feet + Vector2(dir * 10.0, -8.0))
-		"daze", "recover":
+		"daze", "recover", "cut":
 			e._voice(event)
 
 func on_death() -> void:

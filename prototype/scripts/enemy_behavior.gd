@@ -103,6 +103,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
+func windup_rate() -> float:
+	return 1.0
+
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:
 	return ""

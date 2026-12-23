@@ -67,11 +67,19 @@ static func _shake(tree: SceneTree, pos: Vector2, cfg: Vector2) -> void:
 ## Krok ciężkiego wroga (S1 + V3): stąpnięcie po powierzchni, głuche tąpnięcie ciężaru i pył spod stopy (tylko w kadrze). W szarży głośniej,
 ## z grudkami spod stopy i mocniejszym wstrząsem. `cfg` — SPEC `steps` modelu (`db`, `pitch`, `thud` dB tąpnięcia względem kroku).
 ## `hand`: para kostek dłoni w galopie (A1) — ciszej, mniej pyłu, bez grudek.
+## `own` w `cfg` (Rzeźnik, raport Rzeznik-AAA S1): własny krok [rodzina, wariantów] — but, fartuch i łańcuch — a krok po powierzchni zostaje pod nim
+## (`ground` dB względem niego), żeby dalej było słychać, po czym idzie; w wodzie na odwrót: plusk na wierzchu.
 static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, charging: bool, dir: float, on_screen: bool, hand := false) -> void:
 	var db := float(cfg.get("db", -9.0)) + (4.0 if charging else 0.0) - (KNUCKLE_DB if hand else 0.0)
 	var pitch := float(cfg.get("pitch", 0.62)) * (1.12 if hand else 1.0)
-	Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_WORLD, db, pitch, 0.07)
-	if surf != "water":
+	if cfg.has("own"):
+		var own: Array = cfg["own"]
+		var wet := surf == "water"
+		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, db - (5.0 if wet else 0.0), 1.0, 0.05)
+		Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_WORLD, db + (0.0 if wet else float(cfg.get("ground", -7.0))), pitch, 0.07)
+	else:
+		Audio.play_variant_at("step_" + surf, 5, feet, Audio.BUS_WORLD, db, pitch, 0.07)
+	if surf != "water" and not cfg.has("own"):
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, db + float(cfg.get("thud", -3.0)), pitch * 1.1 * randf_range(0.95, 1.05))
 	if parent != null and on_screen:
 		_step_dust(parent, feet, surf, (0.7 if hand else 1.0) if charging else 0.55, dir)
@@ -229,7 +237,7 @@ static func smash(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 ## w grunt to osobne zdarzenie modelu (`chop`). Czysta kosmetyka.
 static func cleave(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 	stat_cleave = [at, dir, surf]
-	Audio.play_variant_at("kilof_swing", 2, at + Vector2(0.0, -16.0), Audio.BUS_WORLD, -2.0, 0.56, 0.06)
+	Audio.play_variant_at("rzeznik_swing", 3, at + Vector2(0.0, -16.0), Audio.BUS_WORLD, -4.5, 1.0, 0.05)
 	if parent == null:
 		return
 	# nocą smugę widać tylko w świetle sceny albo latarki
@@ -258,10 +266,11 @@ static func chop(parent: Node, at: Vector2, dir: float, surf: String, shown: boo
 	var hard := surf in ["metal", "concrete"]
 	if surf == "water":
 		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, -3.0, 0.6)
+		Audio.play_variant_at("rzeznik_chop", 3, at, Audio.BUS_WORLD, -13.0, 0.9, 0.05)
+	elif hard:
+		Audio.play_variant_at("rzeznik_clang", 3, at, Audio.BUS_WORLD, -6.5, 1.0, 0.05)
 	else:
-		Audio.play_variant_at("impact_hard", 3, at, Audio.BUS_WORLD, -5.0, 0.58, 0.05)
-		if hard:
-			Audio.play_variant_at("impact_metal", 3, at, Audio.BUS_WORLD, -8.0, 0.72, 0.06)
+		Audio.play_variant_at("rzeznik_chop", 3, at, Audio.BUS_WORLD, -7.0, 1.0, 0.05)
 	if shown and parent != null:
 		if surf == "water":
 			Vfx.splash(parent, at, 1.1)
@@ -277,11 +286,15 @@ static func chop(parent: Node, at: Vector2, dir: float, surf: String, shown: boo
 	_shake(parent.get_tree() if parent != null else null, at, CLEAVE_SHAKE)
 
 ## Początek poślizgu po szarży (L3): zgrzyt pazurów i żwiru, fontanna pyłu i grudek przed stopami, wstrząs.
-static func skid(parent: Node, feet: Vector2, dir: float, surf: String) -> void:
-	Audio.play_variant_at("claw_scrape", 3, feet, Audio.BUS_WORLD, -4.0, 0.55, 0.05)
+## `own` — własny dźwięk rodzaju (`voice.skid`: Rzeźnik szoruje butami i wlecze łańcuch) zamiast pazurów i żwiru.
+static func skid(parent: Node, feet: Vector2, dir: float, surf: String, own: Array = []) -> void:
+	if own.is_empty():
+		Audio.play_variant_at("claw_scrape", 3, feet, Audio.BUS_WORLD, -4.0, 0.55, 0.05)
+	else:
+		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, float(own[2]), float(own[3]), 0.05)
 	if surf == "water":
 		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, -4.0, 0.55)
-	else:
+	elif own.is_empty():
 		Audio.play_variant_at("dig_gravel", 3, feet, Audio.BUS_WORLD, -7.0, 0.8)
 	if parent != null:
 		if surf == "water":

@@ -129,7 +129,7 @@ const VOICE := {
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],
 	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
 	"stalker_emerge": [94, 1, 0], "stalker_sink": [72, 1, 0], "stalker_leave": [70, 1, 0],
-	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
@@ -137,6 +137,11 @@ const VOICE := {
 	"zyla_spit_fire": [78, 2, 0], "zyla_spit_splash": [72, 3, 60], "zyla_hurt": [76, 1, 550],
 	# gniazdo (Etap 7): nabrzmiewanie ostrzega przed kwasem, więc nie ginie; puls to tło, pierwszy do kradzieży
 	"nest_swell": [88, 2, 0], "nest_burst": [84, 2, 0], "nest_hit": [48, 2, 80], "nest_pulse": [24, 2, 250],
+	# Rzeźnik (raport Rzeznik-AAA, etap 5): zapowiedź ciosu, szarży i ryk zauważenia to sygnał do uniku — nie giną w strzelaninie; tasak i trafienie
+	# pod nimi, krok ciężkiej elity nad krokami graczy, ale pierwszy do kradzieży z całej rodziny
+	"rzeznik_roar": [70, 2, 0], "rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 1, 0], "rzeznik_death": [84, 1, 0],
+	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
+	"rzeznik_fall": [62, 1, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_recover": [52, 1, 0], "rzeznik_step": [38, 4, 60],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],

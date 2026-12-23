@@ -1,0 +1,396 @@
+extends SceneTree
+## Rzeźnik: własny dźwięk każdej akcji (raport Rzeznik-AAA etap 5; enemy_defs.gd `voice`, enemy_bruiser.gd `voice_breath`, enemy_fx.gd).
+## Dane: zero pożyczonych głosów, wszystkie warianty i napisy w manifeście, polskie tłumaczenia napisów. Zdarzenia: zapowiedź ciosu i szarży, świst,
+## uderzenie w ziemię / beton / wodę, cięcie gracza, krok, poślizg, ściana, zachwianie, otrząśnięcie, śmierć z upadkiem — u hosta i u klienta z samych
+## migawek i zdarzeń sieciowych, a host je wysyła. Zapowiedź skrojona do trudności i urywana, gdy Rzeźnik ją przerwie. Wołek i pozostali: rodziny dźwięków bez zmian.
+##   godot --headless --path prototype -s tools/test_rzeznik_sounds.gd     → ostatni wiersz: [RZEZNIK-SOUNDS] PASS / FAIL
+const DT := 1.0 / 60.0
+const FAMS := {"step": 5, "heave": 2, "swing": 3, "chop": 3, "clang": 3, "cut": 2, "alert": 2, "charge": 2, "hurt": 3, "recover": 2, "death": 2, "fall": 2, "skid": 2}
+class Errors extends Logger:
+	var seen: Array[String] = []
+	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _traces: Array[ScriptBacktrace]) -> void:
+		if type == Logger.ERROR_TYPE_SCRIPT:
+			seen.append("%s:%d %s %s" % [file.get_file(), line, code, rationale])
+## Model, który oddaje widokowi jedno zdarzenie (`view3d._enemy_fx`).
+class FakeModel extends Node3D:
+	var kind := "rzeznik"
+	var ev := {}
+	func take_fx() -> Array:
+		return [ev]
+## Gracz do bicia: tylko to, czego dotyka cios.
+class Victim extends CharacterBody2D:
+	var dead := false
+	var is_bot := true
+	var hits := 0
+	func deliver_hit(_d: int, _p: Vector2, _k: String, _b := false, _r := "") -> void:
+		hits += 1
+	func deliver_knock(_k: float) -> void:
+		pass
+
+## Połączony klient bez sieci: `NoiseMgr.is_server()` = false, więc wróg czyta stan z migawki jak u prawdziwego gracza.
+class ClientPeer extends MultiplayerPeerExtension:
+	func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
+		return MultiplayerPeer.CONNECTION_CONNECTED
+	func _get_unique_id() -> int:
+		return 2
+	func _is_server() -> bool:
+		return false
+	func _poll() -> void:
+		pass
+	func _get_available_packet_count() -> int:
+		return 0
+	func _get_max_packet_size() -> int:
+		return 1 << 16
+	func _set_target_peer(_p: int) -> void:
+		pass
+	func _set_transfer_mode(_m: MultiplayerPeer.TransferMode) -> void:
+		pass
+	func _get_transfer_mode() -> MultiplayerPeer.TransferMode:
+		return MultiplayerPeer.TRANSFER_MODE_RELIABLE
+	func _set_transfer_channel(_c: int) -> void:
+		pass
+	func _get_transfer_channel() -> int:
+		return 0
+	func _put_packet_script(_b: PackedByteArray) -> Error:
+		return OK
+	func _close() -> void:
+		pass
+## Host z jednym podłączonym klientem: liczy wysłane paczki.
+class HostPeer extends ClientPeer:
+	var sent := 0
+	func _get_unique_id() -> int:
+		return 1
+	func _is_server() -> bool:
+		return true
+	func _put_packet_script(_b: PackedByteArray) -> Error:
+		sent += 1
+		return OK
+
+var _errors := Errors.new()
+var _fails := 0
+var _started := false
+var A: Node
+var Diff: Node
+var Defs: GDScript
+var Fx: GDScript
+var world: Node2D
+var _n := 0
+
+func _ok(cond: bool, msg: String) -> void:
+	print("[RZEZNIK-SOUNDS] %s  %s" % ["PASS" if cond else "FAIL", msg])
+	if not cond:
+		_fails += 1
+
+func _process(_d: float) -> bool:
+	if not _started:
+		_started = true
+		_run()
+	return false
+
+## Rodziny, które grają od ostatniego `_quiet` (bez wyciszanych).
+func _heard(fading := false) -> Array:
+	var out: Array = []
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.has_meta("fade") == fading and not out.has(p.get_meta("fam", "")):
+			out.append(String(p.get_meta("fam", "")))
+	out.sort()
+	return out
+
+func _pitch(fam: String) -> float:
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam:
+			return p.pitch_scale
+	return 0.0
+
+func _quiet() -> void:
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		p.stop()
+		A._kill_fade(p)
+	A._last_ms.clear()
+	A._listener_pos = Vector2.ZERO
+
+func _spawn(kind := "rzeznik") -> CharacterBody2D:
+	var e: CharacterBody2D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	e.kind = kind
+	_n += 1
+	e.name = "%s%d" % [kind, _n]
+	world.add_child(e)
+	e.set_physics_process(false)
+	e.set_process(false)
+	e.global_position = Vector2.ZERO
+	e.active = true
+	_quiet()
+	return e
+
+## Stan z migawki, tak jak dostaje go klient (`_sync`), i klatka prezentacji.
+func _net(e: CharacterBody2D, wind: bool, sp := 0, dur := 0.0, alive := true) -> void:
+	e._sync(e.global_position, e.hp if alive else 0.0, true, alive, wind, sp, -1, 1.0, dur, dur)
+	e._present_tick(DT)
+
+func _client(on: bool) -> void:
+	root.multiplayer.multiplayer_peer = ClientPeer.new() if on else OfflineMultiplayerPeer.new()
+
+func _run() -> void:
+	OS.add_logger(_errors)
+	await process_frame
+	A = root.get_node("Audio")
+	Diff = root.get_node("Difficulty")
+	Defs = load("res://scripts/enemy_defs.gd")
+	Fx = load("res://scripts/enemy_fx.gd")
+	A._enabled = true
+	world = Node2D.new()
+	root.add_child(world)
+	_data()
+	_windups()
+	_strike()
+	_moves()
+	await _breaks()
+	_death()
+	_others()
+	OS.remove_logger(_errors)
+	_ok(_errors.seen.is_empty(), "bez błędów skryptu %s" % [_errors.seen])
+	print("[RZEZNIK-SOUNDS] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+	quit(0 if _fails == 0 else 1)
+
+func _data() -> void:
+	var bad: Array = []
+	var voice: Dictionary = Defs.DEFS["rzeznik"]["voice"]
+	for ev in voice:
+		if not String(voice[ev][0]).begins_with("rzeznik_"):
+			bad.append("%s: pożyczony %s" % [ev, voice[ev][0]])
+	for ev in ["attack", "charge", "alert", "daze", "crash", "recover", "cut", "skid", "death", "sleep"]:
+		if not voice.has(ev):
+			bad.append("brak głosu " + ev)
+	var fams: Array = []
+	for ev in ["attack", "charge", "alert", "daze", "recover", "cut", "skid", "death"]:
+		if voice.has(ev) and not fams.has(voice[ev][0]):
+			fams.append(voice[ev][0])
+	_ok(bad.is_empty() and fams.size() == 8, "dane: same własne głosy, każda akcja inna rodzina %s %s" % [fams, bad])
+	bad.clear()
+	var pl := FileAccess.get_file_as_string("res://translations/ui.csv")
+	for f in FAMS:
+		var fam := "rzeznik_" + String(f)
+		for i in range(1, int(FAMS[f]) + 1):                      # ścieżka z repo, nie `audio_licensed/`: kopia na dysku autora nie zakryje braku
+			var key := "%s_%d" % [fam, i]
+			if not A.Manifest.PATHS.has(key) or not ResourceLoader.exists(String(A.Manifest.PATHS[key])):
+				bad.append(key + ": brak pliku")
+		if f != "swing" and not A.Manifest.CAPTIONS.has(fam):
+			bad.append("%s: brak napisu" % fam)
+		elif f != "swing" and not pl.contains("\"%s\",\"[" % A.Manifest.CAPTIONS[fam][0]):
+			bad.append("%s: napis bez polskiego" % fam)
+		if A._voice(fam + "_1") == A.DEFAULT_VOICE:
+			bad.append("%s: bez priorytetu" % fam)
+	_ok(bad.is_empty(), "dane: warianty, napisy z tłumaczeniem i priorytety %s" % [bad])
+	_ok(int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("rzeznik_step_1")[0]) and int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("m83_shot_1")[0]),
+		"dane: zapowiedź ważniejsza od kroków i strzałów")
+
+func _windups() -> void:
+	var keep: int = Diff.level
+	for lv in [0, 1, 2]:
+		Diff.level = lv
+		var m: float = Diff.m("enemy_windup")
+		var want := clampf(1.0 / m, 0.85, 1.2)
+		for charge in [false, true]:
+			var fam: String = "rzeznik_charge" if charge else "rzeznik_heave"
+			var base := 1.0 if charge else 0.8
+			var host := _spawn()
+			host.winding = true
+			host._sp = 1 if charge else 0
+			host._beh.sp_t = base * m if charge else 0.0
+			host._beh.sp_duration = host._beh.sp_t
+			host._windup = 0.0 if charge else base * m
+			host._windup_duration = host._windup
+			host._present_tick(DT)
+			var h := _heard()
+			var hp := _pitch(fam)
+			host.free()
+			var cli := _spawn()
+			_client(true)
+			_net(cli, true, 1 if charge else 0, base * m)
+			var c := _heard()
+			var rate: float = cli._beh.windup_rate()
+			_client(false)
+			cli.free()
+			_ok(h == [fam] and c == [fam] and absf(hp - want) <= 0.0601 and (lv == 1 or absf(hp - want) < absf(hp - 1.0) + 0.0601),
+				"zapowiedź %s, trudność %d: host %s, klient %s, tempo %.2f (cel %.2f)" % [fam, lv, h, c, hp, want])
+			_ok(is_equal_approx(rate, want), "zapowiedź %s, trudność %d: tempo z migawki %.2f" % [fam, lv, rate])
+	Diff.level = keep
+
+func _strike() -> void:
+	var r := _spawn()
+	var v := Victim.new()
+	world.add_child(v)
+	v.add_to_group("players")
+	v.global_position = Vector2(18.0, 0.0)
+	r._facing = 1.0
+	r._windup_target = v
+	r.winding = true
+	r._resolve_attack()
+	_ok(v.hits == 1 and _heard().has("rzeznik_cut"), "cięcie w ciele: trafienie %d, słychać %s" % [v.hits, _heard()])
+	_quiet()
+	v.global_position = Vector2(300.0, 0.0)
+	r._windup_target = v
+	r._resolve_attack()
+	_ok(v.hits == 1 and not _heard().has("rzeznik_cut"), "chybienie: bez dźwięku cięcia %s" % [_heard()])
+	_quiet()
+	Fx.cleave(world, Vector2.ZERO, 1.0, "dirt")
+	_ok(_heard() == ["rzeznik_swing"], "zamach: świst tasaka %s" % [_heard()])
+	for c in [["dirt", ["rzeznik_chop"]], ["concrete", ["rzeznik_clang"]], ["metal", ["rzeznik_clang"]], ["water", ["rzeznik_chop", "step_water"]]]:
+		_quiet()
+		Fx.chop(world, Vector2.ZERO, 1.0, String(c[0]), false)
+		_ok(_heard() == c[1], "tasak w %s: %s" % [c[0], _heard()])
+	# host wysyła cięcie klientom (`_resolve_attack` liczy tylko serwer)
+	var host := HostPeer.new()
+	root.multiplayer.multiplayer_peer = host
+	host.peer_connected.emit(2)
+	r.behavior_fx("cut")                                          # pierwsze RPC węzła niesie też jego ścieżkę — nie liczy się
+	r.visual_attack("")
+	var n: Array = []
+	for x in [300.0, 18.0]:
+		v.global_position = Vector2(x, 0.0)
+		r._windup_target = v
+		_quiet()
+		host.sent = 0
+		r._resolve_attack()
+		n.append([host.sent, _heard().has("rzeznik_cut")])
+	_ok(n[0][1] == false and n[1][1] == true and int(n[1][0]) == int(n[0][0]) + 1, "cięcie: host wysyła je klientom (paczki i dźwięk — chybiony %s, trafiony %s)" % n)
+	_client(false)
+	v.free()
+	r.free()
+
+func _moves() -> void:
+	var view: Node = (load("res://scripts/view3d.gd") as GDScript).new()
+	var fake := FakeModel.new()
+	var r := _spawn()
+	fake.ev = {"ev": "step", "charge": false, "hand": false, "light": false, "tread": 1.0}
+	view._enemy_fx(fake, r, false, false)
+	_ok(_heard() == ["rzeznik_step", "step_dirt"], "krok: własny i pod nim powierzchnia %s" % [_heard()])
+	var cfg: Dictionary = (load("res://scripts/enemy3d.gd") as GDScript).SPEC["rzeznik"]["steps"]
+	_quiet()
+	Fx.step(world, Vector2.ZERO, "water", cfg, true, 1.0, false)
+	_ok(_heard() == ["rzeznik_step", "step_water"], "krok w wodzie: %s" % [_heard()])
+	for c in [["skid", "rzeznik_skid"], ["daze", "rzeznik_hurt"], ["recover", "rzeznik_recover"]]:
+		_quiet()
+		r.behavior_fx(String(c[0]))
+		_ok(_heard() == [c[1]], "%s: %s" % [c[0], _heard()])
+	_quiet()
+	r._crash_fx()
+	_ok(_heard() == ["impact_hard", "rzeznik_hurt"], "ściana: %s" % [_heard()])
+	_quiet()
+	r._ai = r.Ai.CHASE
+	r._set_ai_state(r.Ai.ALERT)
+	_ok(_heard() == ["rzeznik_alert"], "zauważył gracza: %s" % [_heard()])
+	_client(true)
+	for c in [["cut", "rzeznik_cut"], ["skid", "rzeznik_skid"], ["daze", "rzeznik_hurt"], ["recover", "rzeznik_recover"]]:
+		_quiet()
+		r._behavior_fx(String(c[0]))
+		_ok(_heard() == [c[1]], "klient, %s: %s" % [c[0], _heard()])
+	_quiet()
+	r._ai = r.Ai.CHASE
+	r._sync(r.global_position, r.hp, true, true, false, 0, r.Ai.ALERT, 1.0)
+	_ok(_heard() == ["rzeznik_alert"], "klient, zauważył gracza: %s" % [_heard()])
+	_client(false)
+	_ok(view.corpse_heard("rzeznik", false) and view.corpse_heard("wolek", true) and not view.corpse_heard("wolek", false), "upadek zza kadru: słychać tylko Rzeźnika")
+	_quiet()
+	view._corpse_sound("rzeznik", Vector2.ZERO)
+	_ok(_heard() == ["rzeznik_fall", "step_dirt"], "upadek ciała: %s" % [_heard()])
+	fake.free()
+	view.free()
+	r.free()
+
+## Przerwana zapowiedź milknie: [stan `_sp`, zapowiedź] kolejnych migawek → rodzina ma ucichnąć.
+func _breaks() -> void:
+	var other := Node2D.new()                                     # jak Stalker, gniazdo i Żyła: w grupie wrogów, ale bez `kind` i `_beh`
+	world.add_child(other)
+	other.add_to_group("enemies")
+	for c in [["heave", 0, [[4, false]], true, "zachwiany w zamachu"], ["charge", 1, [[4, false]], true, "zachwiany w zapowiedzi szarży"],
+			["charge", 1, [[2, false], [4, false]], true, "ściana w szarży"], ["charge", 1, [[2, false]], false, "bieg: krzyk gra dalej"],
+			["charge", 1, [[2, false], [5, false]], false, "poślizg: krzyk gra dalej"]]:
+		var fam := "rzeznik_" + String(c[0])
+		var e := _spawn()
+		_net(e, true, int(c[1]), 1.0)
+		var on := _heard().has(fam)
+		for s in c[2]:
+			_net(e, bool(s[1]), int(s[0]))
+		_ok(on and _heard(true).has(fam) == bool(c[3]) and _heard().has(fam) != bool(c[3]), "%s: gra %s, cichnie %s" % [c[4], _heard(), _heard(true)])
+		e.free()
+	var d := _spawn()
+	_net(d, true, 0, 1.0)
+	_net(d, false, 0, 0.0, false)
+	_ok(_heard(true) == ["rzeznik_heave"] and _heard().has("rzeznik_death"), "śmierć w zamachu: stęk cichnie %s, głos śmierci %s" % [_heard(true), _heard()])
+	d.free()
+	var x := _spawn()
+	_net(x, true, 0, 1.0)
+	x.free()
+	_ok(_heard(true) == ["rzeznik_heave"], "usunięty w zamachu: stęk cichnie %s" % [_heard(true)])
+	var a := _spawn()
+	var b := _spawn()
+	_net(a, true, 0, 1.0)
+	_net(b, true, 0, 1.0)
+	_net(a, false, 4)
+	_ok(_heard().has("rzeznik_heave") and _heard(true).is_empty(), "dwóch Rzeźników: przerwany nie ucisza zamachu drugiego")
+	_net(b, false, 4)
+	_ok(not _heard().has("rzeznik_heave"), "dwóch Rzeźników: po drugim przerwaniu cisza")
+	a.free()
+	b.free()
+	_client(true)
+	var s := _spawn()
+	_net(s, true, 0, 1.0)
+	_net(s, true, 1, 1.0)
+	_ok(_heard() == ["rzeznik_charge"] and _heard(true) == ["rzeznik_heave"], "klient: cios przechodzi w szarżę bez przerwy w migawkach — %s, cichnie %s" % [_heard(), _heard(true)])
+	s.free()
+	_client(false)
+	other.free()
+	for i in 20:
+		await process_frame
+	_quiet()
+
+func _death() -> void:
+	var h := _spawn()
+	h._die()
+	_ok(_heard() == ["impact_flesh", "rzeznik_death"], "śmierć u hosta: %s" % [_heard()])
+	h.free()
+	var c := _spawn()
+	_client(true)
+	_net(c, false, 0, 0.0, false)
+	_client(false)
+	_ok(_heard() == ["impact_flesh", "rzeznik_death"], "śmierć u klienta: %s" % [_heard()])
+	c.free()
+
+## Reszta wrogów: te same rodziny co przed etapem 5 (Wołek dzieli zachowanie, wszyscy — `enemy.gd` i `EnemyFx.step`).
+func _others() -> void:
+	var keep: int = Diff.level
+	for lv in [0, 2]:
+		Diff.level = lv
+		var c := _spawn("wolek")
+		_client(true)
+		_net(c, true, 0, 0.6 * Diff.m("enemy_windup"))
+		var rate: float = c._beh.windup_rate()
+		var p := _pitch("wolek_attack")
+		_client(false)
+		c.free()
+		_ok(rate == 1.0 and absf(p - 1.0) <= 0.0601, "Wołek: głos zapowiedzi na trudności %d bez strojenia (%.2f)" % [lv, p])
+	Diff.level = keep
+	var w := _spawn("wolek")
+	_net(w, true, 0, 0.5)
+	var at := _heard()
+	_net(w, false, 4)
+	_ok(at == ["wolek_attack"] and _heard() == ["wolek_attack"] and _heard(true).is_empty(), "Wołek: zapowiedź bez zmian %s" % [at])
+	_quiet()
+	w.behavior_fx("skid")
+	_ok(_heard() == ["claw_scrape", "dig_gravel"], "Wołek: poślizg bez zmian %s" % [_heard()])
+	_quiet()
+	w._crash_fx()
+	_ok(_heard() == ["impact_hard"], "Wołek: ściana bez zmian %s" % [_heard()])
+	_quiet()
+	w._die()
+	_ok(_heard() == ["impact_flesh"], "Wołek: śmierć bez zmian %s" % [_heard()])
+	w.free()
+	_quiet()
+	Fx.step(world, Vector2.ZERO, "dirt", (load("res://scripts/enemy3d.gd") as GDScript).SPEC["wolek"]["steps"], false, 1.0, false)
+	_ok(_heard() == ["land_hard", "step_dirt"], "Wołek: krok bez zmian %s" % [_heard()])
+	var view: Node = (load("res://scripts/view3d.gd") as GDScript).new()
+	_quiet()
+	view._corpse_sound("wolek", Vector2.ZERO)
+	_ok(_heard() == ["land_hard", "step_dirt"], "Wołek: upadek ciała bez zmian %s" % [_heard()])
+	view.free()

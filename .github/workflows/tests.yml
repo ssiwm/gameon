@@ -408,6 +408,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_rzeznik_skin.gd 2>&1 | tee rzeznik_skin.log
           grep -a "\[RZEZNIK-SKIN\] PASS$" rzeznik_skin.log
           ! grep -a "SCRIPT ERROR" rzeznik_skin.log
+      - name: Dźwięki Rzeźnika — własny głos każdej akcji u hosta i klienta, zapowiedź skrojona i urywana (test_rzeznik_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_rzeznik_sounds.gd 2>&1 | tee rzeznik_sounds.log
+          grep -a "\[RZEZNIK-SOUNDS\] PASS$" rzeznik_sounds.log
+          ! grep -a "SCRIPT ERROR" rzeznik_sounds.log
       - name: Skoczek pod stropem — łapy, krople, poruszenie, puszczenie, połysk oczu (test_skoczek_hang.gd)
         run: |
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log

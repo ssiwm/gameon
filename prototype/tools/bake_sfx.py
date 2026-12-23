@@ -667,6 +667,168 @@ def _skoczek() -> None:
         finalize("skoczek_step_%d" % (i + 1), d.filt(x, "hp", 300.0, order=2), lufs=-27.0, fade_out_ms=15)
 
 
+def _rzeznik() -> None:
+    """Rzeźnik (raport Rzeznik-AAA S1–S3, etap 5): człowiek trzy i pół metra wysoki, z tasakiem i łańcuchem u pasa. Głos: jeden bas z szeroką
+    klatką (f0 55–130 Hz, usta otwarte), nigdy koń ani byk Wołka. Zapowiedź ciosu (`rzeznik_heave`, 0,78 s) narasta i urywa się w chwili
+    cięcia, zapowiedź szarży (`rzeznik_charge`) wybucha krzykiem w 1,0 s, gdy rusza; ryk po wykryciu (`rzeznik_alert`) ma szczyt w 0,2–0,55 s
+    razem z obłokami pary. Tasak: świst (`rzeznik_swing`), w grunt (`rzeznik_chop`), w beton i blachę (`rzeznik_clang`), w ciało (`rzeznik_cut`).
+    Ciało: krok (`rzeznik_step`), poślizg (`rzeznik_skid`), ból (`rzeznik_hurt`), otrząśnięcie (`rzeznik_recover`), śmierć (`rzeznik_death`)
+    i upadek z brzękiem tasaka (`rzeznik_fall`)."""
+    def chain(r: Rng, n: int, t0: float, t1: float, count: int, g: float = 1.0) -> np.ndarray:
+        """Brzęk łańcucha: krótkie ogniwa o losowych wysokościach, coraz rzadsze i cichsze."""
+        out = np.zeros(n)
+        for k in range(count):
+            u = k / max(count - 1, 1)
+            f = r.uniform(2300.0, 5200.0)
+            _put(out, ring(r, (f, f * 1.47, f * 2.13), (.09, .06, .04), dur=.12, jitter=.03), t0 + (t1 - t0) * u ** 1.3 + r.uniform(0.0, .012), g * (1.0 - .7 * u) * r.uniform(.5, 1.0))
+        return out
+
+    def steel(r: Rng, f: float, t60: float, dur: float) -> np.ndarray:
+        """Gruby płaskownik: kilka nieharmonicznych tonów zginanej płyty, dół gaśnie najdłużej."""
+        return ring(r, (f, f * 2.32, f * 3.86, f * 5.21, f * 7.4), (t60, t60 * .7, t60 * .5, t60 * .32, t60 * .2), (1.0, .8, .6, .45, .3), dur=dur, jitter=.02)
+
+    def throat(n: int, r: Rng, pts, vowels, env, rough_hz: float, rough: float = .6, breath: float = .25) -> np.ndarray:
+        f0 = d.env_pts(n, pts)
+        v = _voice(n, f0, r, vowels, jitter=.05, shimmer=.5, breath=breath, rough_hz=rough_hz, rough=rough, bw=6.0)
+        return (_norm_std(v) + .35 * _norm_std(d.osc("sine", f0 * .5, n))) * d.env_pts(n, env) * .3
+
+    for i in range(5):                                        # krok: bosa, ciężka pięta w bucie — tąpnięcie, mlaśnięcie skóry, ogniwo łańcucha
+        r = Rng(0xED40 + i * 2131)
+        n = ms(330)
+        x = np.zeros(n)
+        _put(x, thump(.24, vary(r, 92.0, .08), 36.0, .03, .06), 0.0, 1.0)
+        _put(x, burst(ms(130), r, 1500, 260, .03, color=.6), .001, .55)
+        _put(x, burst(ms(90), r, 900, 300, .022, color=.7), .055 + .008 * i, .3)
+        x = d.mix([(x, 1.0), (chain(r, n, .05, .20, 2 + i % 2, .05), 1.0)], n)
+        finalize("rzeznik_step_%d" % (i + 1), d.filt(x, "hp", 34.0, order=2), lufs=-19.0, fade_out_ms=40)
+
+    for i in range(2):                                        # zamach: wdech, zaciśnięty stęk rosnący z tasakiem, ucięty w chwili ciosu
+        r = Rng(0xED50 + i * 2609)
+        n = ms(780)
+        T = n / SR
+        inh = _puff(ms(260), r, 900.0 + 120 * i, .8) * d.env_pts(ms(260), [(0, 0), (.02, .5), (.2, 1), (.26, 0)])
+        v = throat(n, r, [(0, 58), (.25, 62 + 5 * i), (.6, 88 + 7 * i), (T, 108 + 6 * i)], (("gutt", 1.0), ("o", .7), ("a", .4)),
+                   [(0, 0), (.2, .12), (.35, .45), (.72, 1.0), (T - .012, .9), (T, 0)], 19.0 + 3 * i, .7)
+        x = d.mix([(inh, .5), (v, 1.0), (d.filt(steel(r, 620.0 + 50 * i, .35, .4), "hp", 500.0), .05, .06), (chain(r, n, .10, .42, 5), .10)], n)
+        finalize("rzeznik_heave_%d" % (i + 1), d.reverb(d.saturate(x * 1.4, 2.2), ir("close"), wet=.1, keep_len=True), lufs=-15.0, fade_out_ms=12)
+
+    for i in range(3):                                        # świst grubego ostrza ze stęknięciem: szczyt zaraz po starcie, bo zdarzenie to chwila ciosu
+        r = Rng(0xED60 + i * 1873)
+        n = ms(300)
+        air = d.sweep(d.colored(n, r, .3), "bp", d.glide_exp(1500.0 + 120 * i, 320.0, n, .07), 1.1) * d.env_pts(n, [(0, .3), (.03, 1), (.09, .45), (.3, 0)])
+        low = d.sweep(d.brown(n, r), "bp", d.glide_exp(260.0, 90.0, n, .06), .9) * d.env_pts(n, [(0, .4), (.03, 1), (.16, .2), (.3, 0)])
+        v = throat(ms(200), r, [(0, 128 + 8 * i), (.06, 118), (.2, 74)], (("a", 1.0), ("gutt", .7)), [(0, 0), (.008, 1), (.07, .6), (.2, 0)], 27.0, .55)
+        x = d.mix([(_norm_std(air), .30), (_norm_std(low), .25), (v, .55)], n)
+        finalize("rzeznik_swing_%d" % (i + 1), d.saturate(x, 1.7), lufs=-15.5, fade_out_ms=40)
+
+    for i in range(3):                                        # w ziemię: głuchy cios, żwir na boki, krótki jęk stali stłumiony gruntem
+        r = Rng(0xED70 + i * 2347)
+        n = ms(520)
+        x = np.zeros(n)
+        _put(x, thump(.34, vary(r, 105.0, .07), 34.0, .035, .09), 0.0, 1.0)
+        _put(x, burst(ms(180), r, 3600, 350, .035, color=.4), 0.0, .8)
+        _put(x, steel(r, vary(r, 410.0, .05), .16, .22), .002, .22)
+        for _ in range(9):
+            _put(x, tick(r, r.uniform(900.0, 3200.0), 1.8, 14, .004), r.uniform(.05, .38), r.uniform(.05, .28))
+        finalize("rzeznik_chop_%d" % (i + 1), d.saturate(d.filt(x, "hp", 34.0, order=2), 1.8), lufs=-14.0, fade_out_ms=90)
+
+    for i in range(3):                                        # w beton i blachę: ten sam ciężar, ale ostrze dzwoni i odskakuje drugi raz
+        r = Rng(0xED80 + i * 2663)
+        n = ms(900)
+        f = vary(r, 520.0, .06)
+        x = np.zeros(n)
+        _put(x, thump(.28, 120.0, 42.0, .03, .07), 0.0, .8)
+        _put(x, burst(ms(70), r, 9000, 1500, .012), 0.0, .9)
+        _put(x, steel(r, f, .75, .85), .001, .5)
+        _put(x, steel(r, f * 1.03, .35, .4), .085 + .01 * i, .16)
+        finalize("rzeznik_clang_%d" % (i + 1), d.saturate(d.filt(x, "hp", 40.0, order=2), 1.7), lufs=-14.0, fade_out_ms=150)
+
+    for i in range(2):                                        # w ciało gracza: mokre cięcie, chrupnięcie kości, bez dzwonienia
+        r = Rng(0xED90 + i * 1997)
+        n = ms(460)
+        x = np.zeros(n)
+        _put(x, thump(.22, 130.0, 45.0, .03, .06), 0.0, .9)
+        _put(x, burst(ms(120), r, 5200, 500, .025, color=.3), 0.0, .8)
+        _put(x, _crunch(r), .018, .5)
+        _put(x, _tear(r, .22), .05, .35)
+        finalize("rzeznik_cut_%d" % (i + 1), d.saturate(x, 1.8), lufs=-14.0, fade_out_ms=80)
+
+    for i in range(2):                                        # wykrył gracza: krótki wdech i ryk całą paszczą
+        r = Rng(0xEDA0 + i * 3389)
+        n = ms(1350 + 60 * i)
+        T = n / SR
+        v = throat(n, r, [(0, 62), (.14, 86), (.28, 134 + 8 * i), (.6, 122), (T, 58)], (("a", 1.0), ("o", .5), ("gutt", .6)),
+                   [(0, 0), (.06, .2), (.18, .8), (.26, 1.0), (.62, .85), (1.0, .35), (T, 0)], 24.0 + 4 * i, .6)
+        inh = _puff(ms(160), r, 1100.0, .8) * d.env_pts(ms(160), [(0, 0), (.1, 1), (.16, 0)])
+        air = d.filt(d.colored(n, r, .4), "bp", 1500.0, .8) * d.env_pts(n, [(0, 0), (.2, 1), (.6, .7), (T, 0)])
+        x = d.saturate(d.mix([(inh, .35), (v, 1.0), (_norm_std(air), .05)], n) * 1.6, 2.8)
+        finalize("rzeznik_alert_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2, keep_len=True), lufs=-11.5, fade_out_ms=150)
+
+    for i in range(2):                                        # przed szarżą: ostrzegawczy pomruk od pierwszej klatki, narasta, krzyk w 1,0 s
+        r = Rng(0xEDB0 + i * 3041)
+        n = ms(1500)
+        T = n / SR
+        g = throat(n, r, [(0, 52), (.5, 60 + 4 * i), (1.0, 84), (T, 60)], (("gutt", 1.0), ("o", .8)), [(0, 0), (.03, .5), (.3, .35), (.95, .8), (1.05, .3), (T, 0)], 15.0 + 2 * i, .8)
+        k = ms(560)
+        sh = throat(k, r, [(0, 105), (.07, 142 + 8 * i), (.3, 120), (.56, 66)], (("a", 1.0), ("o", .5)), [(0, 0), (.05, 1), (.25, .8), (.56, 0)], 29.0, .55)
+        stomp = d.mix([(thump(.3, 90, 34, .04, .08), 1.0), (burst(ms(90), r, 1600, 300, .02, color=.5), .4)])
+        x = d.saturate(d.mix([(g, .9), (sh, 1.1, .94), (stomp, .5, .02), (stomp, .4, .52), (chain(r, n, .03, .3, 4), .10)], n) * 1.5, 2.6)
+        finalize("rzeznik_charge_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16, keep_len=True), lufs=-12.5, fade_out_ms=120)
+
+    for i in range(3):                                        # wybita równowaga, mur: krótki krzyk bólu bez rozbiegu
+        r = Rng(0xEDC0 + i * 2417)
+        n = ms(640 + 50 * i)
+        T = n / SR
+        v = throat(n, r, [(0, 150 - 10 * i), (.05, 172 - 9 * i), (.28, 116), (T, 70)], (("a", 1.0), ("e", .35), ("gutt", .6)),
+                   [(0, 0), (.01, 1), (.2, .8), (.42, .3), (T, 0)], 31.0 - 3 * i, .5, .35)
+        x = d.saturate(d.mix([(v, 1.0), (burst(ms(90), r, 1400, 400, .025, color=.4), .35)], n) * 1.5, 2.5)
+        finalize("rzeznik_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16, keep_len=True), lufs=-13.5, fade_out_ms=80)
+
+    for i in range(2):                                        # otrząśnięcie: wydech przez trzepoczące wargi i brzęk łańcucha, 0,45 s
+        r = Rng(0xEDD0 + i * 2203)
+        n = ms(600)
+        m = ms(420)
+        flap = _snore(m, r, 24.0 + 4 * i, (("o", .7), ("gutt", 1.0)), voiced=.3, breath_f=760.0, sharp=2.2) * d.env_pts(m, [(0, 0), (.02, 1), (.2, .8), (.42, 0)])
+        g = throat(n, r, [(0, 66 + 5 * i), (.3, 58), (.6, 50)], (("gutt", 1.0),), [(0, 0), (.1, .2), (.35, .55), (.6, 0)], 18.0, .7)
+        x = d.mix([(_norm_std(flap), .2), (g, .55), (chain(r, n, .04, .38, 7), .14)], n)
+        finalize("rzeznik_recover_%d" % (i + 1), d.reverb(d.saturate(x, 1.8), ir("close"), wet=.12, keep_len=True), lufs=-17.0, fade_out_ms=60)
+
+    for i in range(2):                                        # śmierć: krzyk łamiący się w bulgot, ostatni wydech po upadku (upadek gra osobno)
+        r = Rng(0xEDE0 + i * 3697)
+        n = ms(2300 + 150 * i)
+        T = n / SR
+        v = throat(n, r, [(0, 128), (.08, 164 - 10 * i), (.5, 140), (.95, 82), (1.4, 58), (T, 42)], (("a", 1.0), ("o", .6), ("gutt", .7)),
+                   [(0, 0), (.02, 1), (.55, .85), (.95, .5), (1.2, .22), (1.6, .16), (T, 0)], 22.0 + 3 * i, .6, .3)
+        gur = _bubbles(n, r, 14, .75, 1.7) * d.env_pts(n, [(0, 0), (.7, 0), (1.0, 1), (1.8, .3), (T, 0)])
+        out = _puff(ms(700), r, 620.0, .7) * d.env_pts(ms(700), [(0, 0), (.15, 1), (.7, 0)])
+        x = d.saturate(d.mix([(v, 1.0), (gur, .10), (out, .22, 1.45)], n) * 1.6, 2.5)
+        finalize("rzeznik_death_%d" % (i + 1), d.reverb(x, ir("room"), wet=.18, keep_len=True), lufs=-13.0, fade_out_ms=250)
+
+    for i in range(2):                                        # upadek cielska: tąpnięcie, drugie uderzenie barku, tasak brzęka i cichnie
+        r = Rng(0xEDF0 + i * 3533)
+        n = ms(1100)
+        x = np.zeros(n)
+        _put(x, thump(.45, 82.0, 28.0, .05, .13), 0.0, 1.0)
+        _put(x, burst(ms(260), r, 1300, 180, .06, color=.6), 0.0, .7)
+        _put(x, thump(.3, 95.0, 36.0, .04, .08), .13 + .02 * i, .45)
+        for t0, g in ((.10, .30), (.23 + .03 * i, .16), (.33 + .03 * i, .08)):
+            _put(x, steel(r, vary(r, 540.0, .04), .3, .4), t0, g)
+        x = d.mix([(x, 1.0), (chain(r, n, .06, .5, 8), .10)], n)
+        finalize("rzeznik_fall_%d" % (i + 1), d.saturate(d.filt(x, "hp", 30.0, order=2), 1.7), lufs=-14.0, fade_out_ms=200)
+
+    for i in range(2):                                        # hamowanie podeszwami po szarży: 0,55 s orania gruntu, łańcuch leci w przód
+        r = Rng(0xEE40 + i * 2861)
+        n = ms(720)
+        T = n / SR
+        env = d.env_pts(n, [(0, 0), (.02, 1), (.25, .75), (.5, .25), (T, 0)])
+        rub = d.sweep(d.colored(n, r, .4), "bp", d.glide(900.0 + 90 * i, 380.0, n), .8) * (.6 + .4 * _norm_std(d.lp(d.white(n, r), 30.0)))
+        low = d.filt(d.brown(n, r), "bp", 95.0, .9)
+        x = d.mix([(_norm_std(rub) * env, .22), (_norm_std(low) * env, .22), (thump(.2, 88, 40, .03, .06), .6), (chain(r, n, .02, .34, 6), .10)], n)
+        for _ in range(12):
+            _put(x, tick(r, r.uniform(800.0, 3000.0), 1.6, 14, .004), r.uniform(.02, .5), r.uniform(.03, .16))
+        finalize("rzeznik_skid_%d" % (i + 1), d.saturate(x, 1.6), lufs=-15.0, fade_out_ms=120)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -892,6 +1054,7 @@ def build_enemies() -> None:
         x = d.mix([(v * env, 1.0), (d.osc("sine", f0 * .5, n) * env, .5), (snort, .8), (thump(.5, 70, 32, .1, .16), .7, .1)], n)
         x = d.saturate(x * 1.6, 3.0)
         finalize("rzeznik_roar_%d" % (i + 1), d.reverb(x, ir("room"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=100)
+    _rzeznik()
 
     # Żerca: chwyt — mokre łapnięcie, chrzęst i gardłowy skrzek ujawnienia
     for i in range(2):

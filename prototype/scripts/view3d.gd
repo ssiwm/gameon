@@ -2332,7 +2332,7 @@ func _sync_enemies(delta: float) -> void:
 		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
 			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
-			if e.call("take_death_contact") and on_screen:
+			if e.call("take_death_contact") and corpse_heard(String(info["kind"]), on_screen):
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
 				_corpse_sound(String(info["kind"]), feet)
 			if not on_screen or bool(e.get("finished")):
@@ -2363,10 +2363,19 @@ func _corpse_space() -> EnemyRagdoll.Space:
 		_rag_space.plane = _world.global_transform.affine_inverse()
 	return _rag_space
 
+## Czy słychać upadek ciała: w kadrze każde, zza kadru tylko elitę z własnym dźwiękiem (`fall_snd`, Rzeźnik).
+static func corpse_heard(k: String, on_screen: bool) -> bool:
+	return on_screen or (Enemy3D.SPEC.get(k, {}) as Dictionary).has("fall_snd")
+
 ## Oddzielny od trafienia, wyłącznie lokalny dźwięk pierwszego kontaktu z podłożem.
 func _corpse_sound(k: String, feet: Vector2) -> void:
 	var surface := "water" if k == "leech" else feet_surface(feet)
 	var heavy := k in ["wolek", "rzeznik", "lupacz"]
+	var own: Array = (Enemy3D.SPEC.get(k, {}) as Dictionary).get("fall_snd", [])
+	if not own.is_empty():                                                    # Rzeźnik: cielsko i wypuszczony tasak zamiast wspólnego łomotu
+		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, float(own[2]) - (4.0 if surface == "water" else 0.0), float(own[3]))
+		Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -6.0 if surface == "water" else -10.0, 0.68)
+		return
 	Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -8.0 if heavy else -13.0, 0.68 if heavy else 0.86)
 	if heavy and surface != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)

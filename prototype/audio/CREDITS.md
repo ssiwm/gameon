@@ -24,7 +24,11 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | alien_death_01 | nagranie | Sonniss GDC 2017 — CREATURES ZONE | MatiasMacSD | sonniss-gdc-2.0 | Creature_Alien_Death_01.wav |
 | anvil_hits_08 | nagranie | Sonniss GDC 2017 — MEDIEVAL, Smithy | Mononeshot | sonniss-gdc-2.0 | MEDIEVAL, Smithy - 08 - Anvil hits - Tree hits.wav |
 | aquatic_gurgling_2 | nagranie | Sonniss GDC 2026 — Vox Bestiae - Source Elements | SoundBits | sonniss-gdc-2.0 | CREAAqua_Aquatic Creature Gurgling 2_SNDBTS_VB-SE.wav |
+| armor_body_drop | nagranie | Sonniss GDC 2020 — Medieval | SmartSoundFX | sonniss-gdc-2.0 | ARMOR Body Drop Chain Leather Short 02.wav |
 | arrow_whoosh | nagranie | Sonniss GDC 2020 — PARTICLES An Organic & Granular Journey | SoundFxwizard | sonniss-gdc-2.0 | PARTICLES_WHOOSH_Arrow 01.wav |
+| axe_drops | nagranie | Sonniss GDC 2024 — Melee Weapons | Justsoundeffects | sonniss-gdc-2.0 | WEAPAxe_One-Handed Axe Drops_JSE_MW.wav |
+| axe_flesh_hit | nagranie | Sonniss GDC 2024 — Melee Weapons | Justsoundeffects | sonniss-gdc-2.0 | WEAPAxe_Long Two-Handed Axe Flesh Hit_JSE_MW.wav |
+| axe_whoosh_impact_003 | nagranie | Sonniss GDC 2020 — Mountain Dweller - Orc Sound Effects | Bluezone | sonniss-gdc-2.0 | Bluezone_BC0261_mountain_dweller_tool_axe_whoosh_impact_003.wav |
 | bag_grab_04 | nagranie | Sonniss GDC 2018 — Footstep and Foley Sounds | Gamemaster Audio | sonniss-gdc-2.0 | foley_sports_bag_grab_pickup_catch_04.wav |
 | banshee_damage_07 | nagranie | Sonniss GDC 2020 — Monster Roars | Phase 4 Libraries | sonniss-gdc-2.0 | MR - Banshee Damage VO 07.wav |
 | bb_rifle_grab_017 | nagranie | Sonniss GDC 2023 — BB Rifle | Sonic Bat | sonniss-gdc-2.0 | SBbbr_Grabbing BB Rifle 017.wav |
@@ -35,6 +39,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | blackboss_scream_04 | nagranie | Sonniss GDC 2018 — 6Monsters | Lukas Tvrdon | sonniss-gdc-2.0 | 6Monsters_BlackBoss_Scream_04.wav |
 | blade_swing_scrape_14 | nagranie | Sonniss GDC 2026 — Melee Weapons Sound Effects Pack 2 | David Dumais Audio | sonniss-gdc-2.0 | METLFric_SWING SCRAPE Swift Melee Weapon Swing With A Long Blade 14_DDUMAIS_MWP2.wav |
 | blocked_door_creaks_09 | nagranie | Sonniss GDC 2017 — Unsettling Creaks and Squeaks – Extension I | SoundBits | sonniss-gdc-2.0 | UCnS_BlockedDoor_01_Creaks_09.wav |
+| bodyfall_concrete_02 | nagranie | Sonniss GDC 2019 — Bodyfall | Red Libraries | sonniss-gdc-2.0 | RL_bodyfall_Concrete_Generic_Feet_Mid_Mono_Med_Impact_02.wav |
+| bodyfall_dirt_10 | nagranie | Sonniss GDC 2019 — Bodyfall | Red Libraries | sonniss-gdc-2.0 | RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav |
 | bone_breaks_celery_01 | nagranie | Sonniss GDC 2024 — Gore Mini Pack | Justsoundeffects | sonniss-gdc-2.0 | GOREBone_Bone Breaks Celery 01_JSE_GMP.wav |
 | boot_concrete_walk | nagranie | Sonniss GDC 2018 — Ultimate Bare Feet Expansion | Joshua Reinhardt | sonniss-gdc-2.0 | BOOT_CONC CLEAN_WALK.R.wav |
 | boot_metal_walk | nagranie | Sonniss GDC 2017 — Edward – Foleyart Collection Add-On Extended Footsteps | Tovusound | sonniss-gdc-2.0 | 237_Foley_Footsteps_Metal_Boot_Walk_Normal_Close.wav |
@@ -51,6 +57,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | cassette_buttons | nagranie | Sonniss GDC 2017 — Cassette Tone | Tone Manufacture | sonniss-gdc-2.0 | TM_CASSETTE TONE_Buttons, play, motor on, long, interior perspective.wav |
 | cave_drips_05 | nagranie | Sonniss GDC 2018 — Hydrology Bubbles and Splashes | Soundrangers | sonniss-gdc-2.0 | cave_drips_05_30_loop.wav |
 | chain_clinking_04 | nagranie | Sonniss GDC 2019 — Ghosts Return | Articulated Sounds | sonniss-gdc-2.0 | METAL CHAIN Old Barn, Manipulation, Clinking 04.wav |
+| chain_drop_close | nagranie | Sonniss GDC 2023 — Essentials 04 Chains | InspectorJ | sonniss-gdc-2.0 | CHAINImpt_InsJ_Chains_Metal_Dropping_Close_01-03.wav |
+| chain_move_vshort | nagranie | Sonniss GDC 2023 — Essentials 04 Chains | InspectorJ | sonniss-gdc-2.0 | CHAINMvmt_InsJ_Chains_Metal_Movement_Distant_Very-Short_03-01.wav |
 | claws_anf003 | nagranie | Sonniss GDC 2023 — Animal Footsteps Foley - Paws With Claws | TheWorkRoom Audio Post | sonniss-gdc-2.0 | ANF003.wav |
 | cop_cough_11 | nagranie | Sonniss GDC 2026 — AAA Game Character Police Officer | Epic Stock Media | sonniss-gdc-2.0 | HMNCough_Police Officer Cough Vocal Male 11.wav |
 | creature_step_damp | nagranie | Sonniss GDC 2020 — Cave Creature Sound Effects | Bluezone | sonniss-gdc-2.0 | Bluezone_BC0272_creature_footstep_damp_015.wav |
@@ -124,6 +132,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | male_shout_pain_132 | nagranie | Sonniss GDC 2016 — Screams & Shouts 2 - Humans | SoundBits | sonniss-gdc-2.0 | Male_Shout-of-Pain_132.wav |
 | metal_creak_13 | nagranie | Sonniss GDC 2017 — Unsettling Creaks and Squeaks | SoundBits | sonniss-gdc-2.0 | Metal_Creak_13.wav |
 | metal_drop_scrap_06 | nagranie | Sonniss GDC 2024 — Torturing Metal | Mechanical Wave | sonniss-gdc-2.0 | METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav |
+| metal_plate_hit_02 | nagranie | Sonniss GDC 2017 — The Blacksmith | SoundBits | sonniss-gdc-2.0 | Metal_Plate_Hit_02_06.wav |
 | metal_rattle_shudder | nagranie | Sonniss GDC 2024 — The Stormbat Hull Interaction Library | Pole Position | sonniss-gdc-2.0 | Metal - RATTLE - Shudder Constant - Geofon.wav |
 | metal_sheets_sledge_02 | nagranie | Sonniss GDC 2019 — Metal Hits, Scrapes and Squeaks | Sound Spark LLC | sonniss-gdc-2.0 | Metal_Sheets_Sledgehammer_Hit_02.wav |
 | monster06_attack_13 | nagranie | Sonniss GDC 2023 — Monster Sound FX Pack 2 | David Dumais Audio | sonniss-gdc-2.0 | MonsterPack2_Monster06_Attack13.wav |
@@ -133,6 +142,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | monster1_breathing3 | nagranie | Sonniss GDC 2020 — Monster Sound FX Pack 1 | David Dumais Audio | sonniss-gdc-2.0 | Monster1_Breathing3.wav |
 | monster_growls_4 | nagranie | Sonniss GDC 2018 — Monsters | Olivier Girardot | sonniss-gdc-2.0 | Monster Growls 4.wav |
 | monster_pain_01 | nagranie | Sonniss GDC 2017 — CREATURES ZONE | MatiasMacSD | sonniss-gdc-2.0 | Creature_Monster_Pain_01.wav |
+| monster_pain_death_121 | nagranie | Sonniss GDC 2016 — Screams & Shouts 2 - Monsters | SoundBits | sonniss-gdc-2.0 | Monster_Pain_Death_121.wav |
 | monster_roar_growl_009 | nagranie | Sonniss GDC 2016 — Screams & Shouts 2 - Monsters | SoundBits | sonniss-gdc-2.0 | Monster_Roar_Growl_009.wav |
 | mouthy_growl_low | nagranie | Sonniss GDC 2017 — Mouthy | Eiravaein Sound | sonniss-gdc-2.0 | Mouthy,growl,sustained,low,steady.wav |
 | mower_motor | nagranie | Sonniss GDC 2020 — Electric Lawn Mower | Matt Script | sonniss-gdc-2.0 | Electric_Mower_Engine_Isolated_running_turn_on_off_blade_spinning_machine_hum_03.wav |
@@ -140,7 +150,13 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | mutation_flesh_03 | nagranie | Sonniss GDC 2019 — Mutation | MatiasMacSD | sonniss-gdc-2.0 | Fx_Mutation_Small Creature_Blood_Flesh-03.wav |
 | nail_hammering_03 | nagranie | Sonniss GDC 2020 — Construction & Tools | The Sound Pack Tree | sonniss-gdc-2.0 | 176403 - Nail Hammering 03.wav |
 | object_grab_04 | nagranie | Sonniss GDC 2018 — Punch and Combat Sounds | Gamemaster Audio | sonniss-gdc-2.0 | foley_object_grab_pickup_04.wav |
+| orc_attack_7 | nagranie | Sonniss GDC 2020 — Orc Creature Library | Sounds Great | sonniss-gdc-2.0 | attack_7.WAV |
+| orc_attack_charged_03 | nagranie | Sonniss GDC 2026 — Humanoid Creatures Vol 4 - Monstrous and Undead Creature Vocalization Sound Sets | Epic Stock Media | sonniss-gdc-2.0 | CREAHmn_Designed Orc Male Attack Long Heavy Hit Charged Up 03_ESM_HC4.wav |
+| orc_attack_vo_04 | nagranie | Sonniss GDC 2020 — Monster Roars | Phase 4 Libraries | sonniss-gdc-2.0 | MR - Orc Attack VO 04.wav |
 | orc_grunt_003 | nagranie | Sonniss GDC 2020 — Mountain Dweller - Orc Sound Effects | Bluezone | sonniss-gdc-2.0 | Bluezone_BC0261_mountain_dweller_creature_orc_grunt_003.wav |
+| orc_injured_5 | nagranie | Sonniss GDC 2020 — Orc Creature Library | Sounds Great | sonniss-gdc-2.0 | hit_injured_5.WAV |
+| orc_pain_scream_5 | nagranie | Sonniss GDC 2020 — Orc Creature Library | Sounds Great | sonniss-gdc-2.0 | pain_scream_5.WAV |
+| orc_surprise_2 | nagranie | Sonniss GDC 2020 — Orc Creature Library | Sounds Great | sonniss-gdc-2.0 | surprise_2.WAV |
 | organic_texture_041 | nagranie | Sonniss GDC 2023 — Biohazard - Organic Textures and Ambiences | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0280_biohazard_creature_organic_texture_041.wav |
 | paper_crumple_02 | nagranie | Sonniss GDC 2016 — Paper Sound Effects | Sounds Hunter | sonniss-gdc-2.0 | Short Crumple 02.wav |
 | paper_rustle_50 | nagranie | Sonniss GDC 2017 — Paperlife | The Soundcatcher | sonniss-gdc-2.0 | Paper_Rustling_Movement_Handling_50.wav |
@@ -177,6 +193,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | rusty_metal_collapse_08 | nagranie | Sonniss GDC 2016 — Black Metal | Alexander Kopeikin | sonniss-gdc-2.0 | dry rusty metal impact with collapse 08.wav |
 | saiga12_close_1m | nagranie | Sonniss GDC 2016 — Saiga-12 12g solid slug | Pole Position Production | sonniss-gdc-2.0 | SAIGA-12_12g_solid_slug_1m_left_off_axis_MKH416_clean_Single_shots_x_5.wav |
 | saiga12_cocking | nagranie | Sonniss GDC 2016 — Various Gun Foley & Handling | Pole Position Production | sonniss-gdc-2.0 | SAIGA-12_12g_solid_slug_foley_close_up_RSM191_R_cocking.wav |
+| sawblade_drop | nagranie | Sonniss GDC 2017 — Tools and Wood | Double Trouble Audio | sonniss-gdc-2.0 | Sawblade Drop.wav |
 | scrap_pile_03 | nagranie | Sonniss GDC 2017 — Junk and Debris | Double Trouble Audio | sonniss-gdc-2.0 | Pile of Scrap Metal - Metal Scrap Pile, Rustle, Drop, Long Tail 03.wav |
 | screech_breath_05 | nagranie | Sonniss GDC 2026 — Humanoid Creatures Vol 4 - Monstrous and Undead Creature Vocalization Sound Sets | Epic Stock Media | sonniss-gdc-2.0 | HMNBrth_Construction Kit Male Screeching Breath Inhale Weak Squeal 05_ESM_HC4.wav |
 | screeching_monster_2 | nagranie | Sonniss GDC 2020 — Monster Sounds & Atmospheres | Olivier Girardot | sonniss-gdc-2.0 | Screeching Monster 2-1.wav |
@@ -194,6 +211,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | stone_impact_041 | nagranie | Sonniss GDC 2024 — Stone Impact | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0297_stone_impact_041.wav |
 | stone_steel_bar_010 | nagranie | Sonniss GDC 2024 — Stone Impact | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0297_stone_impact_steel_bar_01_010.wav |
 | swamp_fish_damage_08 | nagranie | Sonniss GDC 2020 — Monster Roars | Phase 4 Libraries | sonniss-gdc-2.0 | MR - Swamp Fish Creature Damage VO 08.wav |
+| swing_large_03 | nagranie | Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1 | David Dumais Audio | sonniss-gdc-2.0 | SWSH_Swing 3 Large 03_DDUMAIS_NONE.wav |
+| sword_slow_scrapes | nagranie | Sonniss GDC 2024 — Melee Weapons | Justsoundeffects | sonniss-gdc-2.0 | WEAPSwrd_Weapon 03 Slow Scrapes_JSE_MW.wav |
 | tape_play_stop | nagranie | Sonniss GDC 2020 — Studer A80 Master recorder analog tape machine | Ivo Vicic | sonniss-gdc-2.0 | 50 Studer A80_play_stop_15 IPS_mono_contact mic_B.wav |
 | thunder_clap_04 | nagranie | Sonniss GDC 2018 — Thunder | Soundrangers | sonniss-gdc-2.0 | thunder_clap_04.wav |
 | thunder_crack_02 | nagranie | Sonniss GDC 2018 — Thunder | Soundrangers | sonniss-gdc-2.0 | thunder_mountainous_big_crack_02.wav |
@@ -249,6 +268,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | ws_velcro_rip | nagranie | Sonniss GDC 2026 — Velcro | InMotionAudio | sonniss-gdc-2.0 | OBJTape_VelcroRip29_InMotionAudio_Velcro.wav |
 | ws_velcro_squeeze | nagranie | Sonniss GDC 2026 — Velcro | InMotionAudio | sonniss-gdc-2.0 | OBJTape_VelcroSqueeze01_InMotionAudio_Velcro.wav |
 | ws_wire_brush | nagranie | Sonniss GDC 2019 — Hand Tools | Cfry | sonniss-gdc-2.0 | wire brush 1.wav |
+| yeti_breathe_05 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti breathe 05.wav |
+| yeti_groan_21 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti groan 21.wav |
 | yeti_grumble_02 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti grumble 02.wav |
 | yeti_sniff_04 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti sniff 04.wav |
 | zipper_smallbag | nagranie | Sonniss GDC 2017 — Open & Close | SoundBits | sonniss-gdc-2.0 | Zipper_SmallBag_01_04.wav |
