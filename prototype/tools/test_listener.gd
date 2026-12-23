@@ -328,8 +328,9 @@ class Shouter extends Node2D:
 	var from := 1
 	var at := Vector2(8, -20)
 	var zone := Model.HIT_FIELD
+	var resets := 0
 	func view_info() -> Dictionary:
-		return {"shield": up, "shield_left": left, "hit_seq": seq, "hit_at": at, "hit_from": from, "hit_zone": zone}
+		return {"shield": up, "shield_left": left, "hit_seq": seq, "hit_at": at, "hit_from": from, "hit_zone": zone, "resets": resets}
 
 ## Pole i fala alarmu w widoku 3D (etap 3): fala rusza poza bańką, trafienie zapala i gasi krąg, pod koniec pole rzednie, na końcu pęka i znika.
 func _field() -> void:
@@ -362,7 +363,7 @@ func _field() -> void:
 	var dirs := []
 	for i in roundi(whole * 60.0) - 2:
 		foe._ring = maxf(0.0, foe._ring - 1.0 / 60.0)
-		foe.left = snappedf(whole - i / 60.0, 0.05)              # jak u dołączającego: reszta pola co 50 ms
+		foe.left = whole - i / 60.0
 		if i == 30:
 			foe.seq += 1
 		if i == 56:                                              # druga strona, nisko, z „Ogranicz efekty”
@@ -396,7 +397,7 @@ func _field() -> void:
 	for i in 16:
 		await process_frame
 		view._sync_enemy_rings()
-	check(not view._shieldfx.has(id), "po 0,28 s pola nie ma")
+	check(not view._shieldfx.has(id), "po 0,22 s pola nie ma")
 	# dołączający na 0,3 s przed końcem: pole stoi od razu i już rzednie
 	foe.up = true
 	foe.left = 0.1
@@ -404,15 +405,37 @@ func _field() -> void:
 	view._sync_enemy_rings()
 	var late := (view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial
 	check(float(late.get_shader_parameter("fade")) > 0.45 and float(late.get_shader_parameter("fade")) < 0.75, "dołączający pod koniec krzyku: pole od razu rzednie (%.2f)" % late.get_shader_parameter("fade"))
-	# restart misji w środku krzyku: pole znika bez pękania
+	# restart misji w środku krzyku, w jego ostatnich 0,35 s i w trakcie pękania: pole znika od razu, bez odłamków
+	for left: float in [1.0, 0.2, 0.0]:
+		foe.up = true
+		foe.left = maxf(left, 0.1)
+		await process_frame
+		view._sync_enemy_rings()
+		foe.up = false
+		foe.left = 0.0
+		if left == 0.0:
+			await process_frame
+			view._sync_enemy_rings()
+			check(view._shieldfx.has(id), "pole pęka przed restartem")
+		foe.resets += 1
+		await process_frame
+		view._sync_enemy_rings()
+		check(not view._shieldfx.has(id), "restart %s: pole znika bez odłamków" % ("w trakcie pękania" if left == 0.0 else "na %.1f s przed końcem pola" % left))
+	# zabity w polu (węzeł symulacji od razu się chowa): bańka pęka, zamiast zniknąć w jednej klatce
+	foe.up = true
 	foe.left = 1.0
 	await process_frame
 	view._sync_enemy_rings()
 	foe.up = false
-	foe.left = 0.0
+	foe.alive = false
+	foe.visible = false
 	await process_frame
 	view._sync_enemy_rings()
-	check(not view._shieldfx.has(id), "restart w krzyku: pole znika bez pękania")
+	check(view._shieldfx.has(id) and float(((view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("burst")) > 0.0, "zabity w polu: bańka pęka")
+	for i in 16:
+		await process_frame
+		view._sync_enemy_rings()
+	check(not view._shieldfx.has(id), "…i znika")
 	view._enemies.clear()
 	body.free()
 	foe.free()

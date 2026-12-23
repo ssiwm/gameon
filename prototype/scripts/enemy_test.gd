@@ -635,6 +635,19 @@ func _test_listener() -> void:
 	var copy = load("res://scripts/enemy_listener.gd").new(l)
 	copy.apply_net_bits(l._beh.net_bits())
 	check("Podsłuchacz/pole: dołączający dostaje resztę czasu pola", l._beh.shield_t > 0.5 and absf(copy.shield_t - l._beh.shield_t) <= 0.011, "%.2f / %.2f" % [copy.shield_t, l._beh.shield_t])
+	# klient: cztery zgubione paczki (0,2 s) nie zatrzymują pola, spóźniona o 30 ms nie cofa go w górę, nowy krzyk ustawia je od nowa
+	copy.apply_net_bits(45)
+	var fell := []
+	for i in 12:
+		copy.field_tick(1.0 / 60.0)
+		fell.append(copy.shield_t)
+	copy.apply_net_bits(28)
+	fell.append(copy.shield_t)
+	var down := true
+	for i in range(1, fell.size()):
+		down = down and fell[i] <= fell[i - 1]
+	copy.apply_net_bits(140)
+	check("Podsłuchacz/pole: u klienta reszta pola tylko maleje, także bez paczek", down and absf(fell[12] - 0.25) < 0.01 and copy.shield_t == 1.4, "%.2f → %.2f" % [fell[12], copy.shield_t])
 	hp0 = l.hp
 	l.take_bullet(l.global_position, 10.0)
 	check("Podsłuchacz/pole: pocisk bota (take_bullet) też −90%", absf((hp0 - l.hp) - 1.0) < 0.01, "%.2f" % (hp0 - l.hp))

@@ -107,7 +107,17 @@ func net_bits() -> int:
 	return ceili(shield_t * 100.0)
 
 func apply_net_bits(bits: int) -> void:
-	shield_t = bits / 100.0
+	var left := bits / 100.0
+	if left <= 0.0 or shield_t <= 0.0 or absf(left - shield_t) > 0.08:      # drobne różnice to opóźnienie paczki: rzednące pole by migało
+		shield_t = left
+
+## Klient odlicza resztę pola sam: paczka przychodzi co 50 ms, a zgubiona nie zatrzymuje ani nie cofa rzednięcia.
+func present(delta: float) -> void:
+	if not NoiseMgr.is_server():
+		field_tick(delta)
+
+func field_tick(delta: float) -> void:
+	shield_t = maxf(0.0, shield_t - delta)
 
 func asleep_lod() -> bool:
 	return false
@@ -115,7 +125,7 @@ func asleep_lod() -> bool:
 func tick_special(delta: float) -> bool:
 	e.active = true
 	scream_cd = maxf(0.0, scream_cd - delta)
-	shield_t = maxf(0.0, shield_t - delta)
+	field_tick(delta)
 	calm_t += delta
 	if screams > 0 and e._target == null and calm_t >= float((e._def.get("scream", {}) as Dictionary).get("calm", 12.0)):
 		screams = 0                                   # uspokoił się — znów krzyknie z pełnym zasięgiem

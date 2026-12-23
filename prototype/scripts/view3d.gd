@@ -363,7 +363,7 @@ var _nestfx := {}                        ## id gniazda → [węzeł 2D, żar 3D]
 var _ring_mi: MeshInstance3D             ## wiązki leczenia Kapłana (jedna siatka na wszystkie)
 var _alarmfx := {}                       ## id wroga → kula fali alarmu (pulse3d.gd)
 var _telefx := {}                        ## id Kapłana → kula zapowiedzi jego fali (sonar o stałym zasięgu)
-var _shieldfx := {}                      ## id Podsłuchacza → [bańka pola, s od krzyku, s od opadnięcia (−1 — pole stoi), ostatni `hit_seq`, s do końca kręgu, s do końca pola, ostatnia jasność]
+var _shieldfx := {}                      ## id Podsłuchacza → [bańka pola, s od krzyku, s od opadnięcia (−1 — pole stoi), ostatni `hit_seq`, s do końca kręgu, s do końca pola, ostatnia jasność, `resets`]
 var _screamfx := {}                      ## id gracza → kula fali krzyku (pulse3d.gd)
 var _sonar: MeshInstance3D               ## fala skanera „Sowa” lokalnego gracza (pulse3d.gd)
 var _scan_marks: MeshInstance3D          ## romby znajdziek i pudła wrogów bez modelu na skanerze
@@ -9404,15 +9404,12 @@ func _sync_enemy_rings() -> void:
 			if sh.is_empty() or not is_instance_valid(sh[0]):
 				var b := Pulse3D.make_shield(LAYER_WORLD)
 				_world.add_child(b)
-				var past := float(((dfn as Dictionary).get("shield", {}) as Dictionary).get("time", 0.0)) - float(info["shield_left"])
-				sh = [b, maxf(past, 0.0), -1.0, int(info.get("hit_seq", 0)), 0.0, 0.0, 0.0]      # dołączający w środku krzyku: pole już stoi
+				var past := float(((dfn as Dictionary).get("shield", {}) as Dictionary).get("time", 0.0)) - float(info.get("shield_left", 0.0))
+				sh = [b, maxf(past, 0.0), -1.0, int(info.get("hit_seq", 0)), 0.0, 0.0, 0.0, int(info.get("resets", 0))]      # dołączający w środku krzyku: pole już stoi
 				_shieldfx[id] = sh
 			sh[1] = float(sh[1]) + dt
 			sh[2] = -1.0
-			# reszta pola z serwera przychodzi co 50 ms: między paczkami liczymy sami, poprawka dopiero przy większej różnicy
-			sh[5] = float(sh[5]) - dt
-			if absf(float(sh[5]) - float(info["shield_left"])) > 0.08:
-				sh[5] = float(info["shield_left"])
+			sh[5] = float(info.get("shield_left", 0.0))             # u klienta między paczkami odlicza je zachowanie (`enemy_listener.gd: present`)
 			var grow := 1.0 - pow(1.0 - clampf(float(sh[1]) / SHIELD_IN, 0.0, 1.0), 3.0)
 			# ostatnie SHIELD_WARN s ochrony: pole rzednie, gracz widzi, że zaraz puści
 			sh[6] = grow * (1.0 - 0.5 * smoothstep(SHIELD_WARN, 0.0, float(sh[5])))
@@ -9435,24 +9432,21 @@ func _sync_enemy_rings() -> void:
 				_add_tube(im, from3, Level3D.px_to_m(bp + Vector2(0.0, -8.0)), 0.035, Color(0.45, 1.0, 0.55, 0.55 * flow))
 	_fx_sweep(_alarmfx, seen_alarm)
 	_fx_sweep(_telefx, seen_tele)
-	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s (stwór nadal w miejscu; zniknął — od razu precz)
+	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s, także nad zabitym w polu. Stwór zniknął albo restart misji
+	# (`resets`, w dowolnej chwili krzyku i pękania) — od razu precz
 	for id in _shieldfx.keys():
 		if seen_shield.has(id):
 			continue
 		var sh: Array = _shieldfx[id]
 		var src = instance_from_id(id) if is_instance_id_valid(id) else null
-		if not is_instance_valid(sh[0]) or src == null or not (src as Node2D).is_visible_in_tree():
+		if not is_instance_valid(sh[0]) or src == null or not (src as Node2D).is_inside_tree() \
+				or (not (src as Node2D).is_visible_in_tree() and bool(src.get("alive"))) \
+				or int((src.call("view_info") as Dictionary).get("resets", 0)) != int(sh[7]):
 			if is_instance_valid(sh[0]):
 				(sh[0] as Node).queue_free()
 			_shieldfx.erase(id)
 			continue
-		if float(sh[2]) < 0.0:
-			if float(sh[5]) > SHIELD_WARN and bool(src.get("alive")):
-				(sh[0] as Node).queue_free()                       # restart misji w środku krzyku: pole znika, nie pęka
-				_shieldfx.erase(id)
-				continue
-			sh[2] = 0.0
-		sh[2] = float(sh[2]) + dt
+		sh[2] = maxf(float(sh[2]), 0.0) + dt
 		var u := float(sh[2]) / SHIELD_OUT
 		if u >= 1.0 or float(sh[1]) <= 0.0:
 			(sh[0] as Node).queue_free()
