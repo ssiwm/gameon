@@ -1159,7 +1159,8 @@ const FOOT_PULL_AHEAD := 0.09                ## s: stopa rusza ku ciału tyle wc
 const PROBE_DOWN := 28.0                     ## px: zasięg sondy w dół (player.gd `FOOT_PROBE_DOWN`)
 const TELEPORT_PX := 48.0                    ## px: większy skok wysokości ciała w jednej klatce to przeniesienie, nie ruch
 const BODY_TICK := 0.0165                    ## s: tuż poniżej kroku fizyki (60 Hz)
-const PUSH_UP_PX := 10.0                     ## px: ciało wypchnięte w górę o więcej w jednej klatce (osypisko) — model staje od razu na nowym gruncie
+const PUSH_UP := Vector2(2.5, 60.0)          ## px + px/s: ciało stojące na ziemi podniesione w jednej klatce o więcej (osypisko, krok 4 px) — model staje od razu na nowym gruncie
+const PUSH_UP_RUN := 10.0                    ## px: to samo w ruchu (mniejsze podniesienie to stopień schodów)
 const ROOT_LAG := 0.20                       ## m: model na postoju najwyżej tyle pod gruntem, na którym ma stanąć
 const GROUND_FADE := 4.0                     ## m/s: powrót modelu do wysokości ciała po oderwaniu od gruntu (skok, chwyt, śmierć na stopniu)
 const EDGE_STEP := 2.0                       ## px: przed wysokim progiem stopa staje najwyżej tyle niżej niż ciało — schodzi dopiero razem z nim
@@ -1169,7 +1170,7 @@ const FOOT_UP_AHEAD := 0.06                  ## s: pod górę stopa podnosi się
 const FOOT_OVER_LIM := 0.25                  ## m: stopa ściągana ku ciału podnosi się nad `_leg_lim` najwyżej tyle, zamiast sięgać nad biodro
 const FOOT_RISE_V := 9.0                     ## m/s: najszybsze schodzenie względem ciała, które samo zbiega albo spada
 const STAND_STEP := Vector2(0.42, 0.30)      ## m: na postoju stopa najwyżej tyle wyżej albo niżej niż grunt pod ciałem (stojąc, w kucaniu)
-const STAND_RATE := 2.5                      ## m/s: dostawienie stopy i cofnięcie modelu nad próg
+const STAND_RATE := 2.5                      ## m/s: cofnięcie modelu nad próg i powrót stopy pod ciało w locie
 const FOOT_HALF := 1.9                       ## px: pół buta z zapasem — bliżej podstopnia model stoi na wyższym stopniu
 const STAND_EDGE := 0.04                     ## m: zapas od krawędzi stopnia przy wyborze miejsca stopy na postoju — kołysanie ciała go nie zmienia
 const STEP_RATE := 3.5                       ## m/s: przestawienie stopy na postoju
@@ -1191,7 +1192,7 @@ const DIP_Z := 0.75                          ## tłumienie sprężyny ugięcia
 const DIP_MAX := 0.30                        ## m: najgłębsze ugięcie bioder
 const SMOOTH_PX := 0.6                       ## px: grunt pod środkiem buta najdalej tyle od linii pięta–czubek = gładkie zbocze (stopnie mają co najmniej 4 px)
 const SLOPE_TILT := 0.1                      ## rad: od takiego nachylenia grunt pod stopą w podporze to zbocze, a nie krawędź stopnia
-const SLOPE_FOLLOW := 3.5                    ## px: najwyżej o tyle grunt pod dojeżdżającą stopą może być wyżej niż w chwili lądowania
+const SLOPE_FOLLOW := 3.5                    ## px na klatkę: o tyle stopa w podporze idzie za gruntem zbocza; większa różnica to stopień albo zsunięcie z krawędzi
 const KNEE_CLEAR := 0.05                     ## m: środek kolana najniżej tyle nad gruntem w marszu w kucki po stromym
 const KNEE_UP_MAX := 0.20                    ## m: najwięcej podniesienia bioder dla kolan
 const KNEE_UP_RATE := Vector2(30.0, 1.2)     ## 1/s: podnoszenie i opadanie — wolne, żeby biodra nie falowały z każdym krokiem
@@ -6659,7 +6660,8 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 ## Teren pod postacią (sonda player.gd): stopy na gruncie, biodra na linii terenu w ruchu, nad niższą stopą na postoju. W ruchu cały model
 ## schodzi na linię terenu, na postoju na grunt pod środkiem ciała (`ground_m`) — razem z bronią, bo barki nominalne broni są w układzie modelu.
 func _terrain_pose(delta: float) -> void:
-	if not is_nan(_body_prev) and (absf(_body_y - _body_prev) > TELEPORT_PX or _body_prev - _body_y > PUSH_UP_PX):
+	if not is_nan(_body_prev) and (absf(_body_y - _body_prev) > TELEPORT_PX \
+			or (_probe.is_valid() and _body_prev - _body_y > (PUSH_UP.x + PUSH_UP.y * delta if terrain_step_w < 0.5 else PUSH_UP_RUN))):
 		# odrodzenie, przejście drzwiami, wypchnięcie z osypiska: stopy zaczynają od nowa
 		_foot_abs.clear()
 		_ft = {"Left": {}, "Right": {}}

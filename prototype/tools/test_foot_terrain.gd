@@ -275,16 +275,18 @@ func _edge_moves() -> void:
 			leg >= 0.80 and turn <= 0.05)
 	# wypchnięcie w górę: głowa nad nowym gruntem
 	_ground = func(_dx: float) -> float: return _body_y
-	for push: float in [8.0, 16.0, 24.0]:
+	for push: float in [4.0, 8.0, 16.0, 24.0]:
 		_body_y = 0.0
 		_settle("idle", 1.0)
 		var stand := _head_y()
 		_body_y = push
 		var low := INF
+		var sunk := INF
 		for i in 20:
 			_frame("idle", 1.0)
 			low = minf(low, _head_y())
-		check("wypchnięcie o %.0f px: głowa najniżej %.2f m nad gruntem (stojąc %.2f)" % [push, low, stand], low > 0.5 * stand)
+			sunk = minf(sunk, minf(_sole("Left"), _sole("Right")))
+		check("wypchnięcie o %.0f px: głowa najniżej %.2f m nad gruntem (stojąc %.2f), podeszwa %+.2f m" % [push, low, stand, sunk], low > stand - 0.05 and sunk > -TOL)
 	# ciało odrywa się od stopnia: model wraca do jego wysokości płynnie
 	for what: String in ["skok", "śmierć", "chwyt"]:
 		var leap := 0.0
@@ -409,15 +411,18 @@ func _uphill() -> void:
 		_c.back_run = true
 		_c.uphill_k = k
 		var hang := 0
+		var deep := INF
 		for i in 180:
 			_x += float(st[1]) * k * DT
 			_body_y = 0.84 * (_x + 5.0)                             # prostokąt ciała opiera się o zbocze przednim narożnikiem
 			_frame(st[0], -1.0, st[1])
 			if i < 60:
 				continue
+			deep = minf(deep, minf(_sole("Left"), _sole("Right")))
 			if minf(_sole("Left"), _sole("Right")) > 0.05:
 				hang += 1
 		check("%s tyłem pod górę 40°: obie stopy nad ziemią przez %d%% czasu (≤ %d%%)" % [st[0], roundi(hang / 1.2), roundi(float(st[2]) * 100.0)], hang <= float(st[2]) * 120.0)
+		check("%s tyłem pod górę 40°: podeszwa najgłębiej %.3f m w zboczu (≥ −0,06)" % [st[0], deep], deep >= -0.06)
 	# przodem biegiem: stopa w podporze dotyka zbocza
 	_x = 0.0
 	_c.back_run = false
@@ -449,6 +454,36 @@ func _uphill() -> void:
 	_c.uphill_k = 1.0
 	_x = 0.0
 	_body_y = 0.0
+
+## Zbieganie po schodkach terenu 16 px przy obrazie szybszym niż fizyka: ciało 2D rusza się co krok 60 Hz, a klatka obrazu pomiędzy krokami to nie
+## lądowanie — biodra uginają się tak samo jak przy 60 kl./s.
+func _fast_screen() -> void:
+	var dip := {}
+	for hz: float in [60.0, 144.0]:
+		_ground = func(dx: float) -> float: return -16.0 * ceilf(maxf(dx + _x, 0.0) / 32.0)
+		_x = -60.0
+		_body_y = 0.0
+		_settle("idle", 1.0)
+		var vy := 0.0
+		var acc := 0.0
+		dip[hz] = 0.0
+		for i in int(3.0 * hz):
+			acc += 1.0 / hz
+			while acc >= DT - 0.00001:
+				acc -= DT
+				_x += 95.0 * DT
+				var sup := maxf(maxf(float(_ground.call(-5.0)), float(_ground.call(5.0))), float(_ground.call(0.0)))
+				vy = vy - 900.0 * DT if _body_y > sup + 0.01 else 0.0
+				_body_y = maxf(_body_y + vy * DT, sup)
+			_c.terrain(-_body_y, _probe)
+			_c.update(1.0 / hz, "run", 1.0, Vector2(1.0, 0.0), 95.0)
+			if i > int(0.7 * hz):
+				dip[hz] = minf(dip[hz], float(_c._dip))
+	check("zbieganie po schodkach 16 px: ugięcie bioder %.2f m przy 144 kl./s, %.2f m przy 60 (różnica ≤ 0,05)" % [dip[144.0], dip[60.0]],
+		absf(float(dip[144.0]) - float(dip[60.0])) <= 0.05)
+	_x = 0.0
+	_body_y = 0.0
+	_settle("idle", 1.0)
 
 ## Krótki ruch, zwrot i skok na zboczu 40°: stopa względem bioder nie przeskakuje w jednej klatce ani nie wylatuje ponad biodro.
 func _quick() -> void:
@@ -635,6 +670,7 @@ func _process(_d: float) -> bool:
 	_crouch_edge()
 	_uphill()
 	_quick()
+	_fast_screen()
 	# 5. lot: bez sondy dopasowanie wygasa
 	_settle("fall", 1.0, 0.0, false, 30)
 	check("w locie bez sondy: dopasowanie wyłączone (%.2f)" % _c._terrain_w, _c._terrain_w < 0.01 and absf(float(_c.hip_terrain)) < 0.001)

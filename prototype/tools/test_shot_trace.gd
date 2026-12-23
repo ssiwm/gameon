@@ -1,6 +1,7 @@
 extends SceneTree
 ## Smuga pocisku i cień pod postacią w widoku 3D: strzelec stoi na stopniu, więc jego model jest niżej niż ciało 2D. Smuga wychodzi z widocznej
-## lufy, po kilku metrach leci po torze symulacji, a kolega stojący obok na innej wysokości nic w niej nie zmienia. Zdalny gracz też ma cień.
+## lufy, po kilku metrach leci po torze symulacji, a kolega stojący obok na innej wysokości nic w niej nie zmienia. Zdalny gracz też ma cień,
+## a na zboczu krok w tempie faktycznego ruchu.
 ## godot --headless --path prototype -s tools/test_shot_trace.gd      → ma wypisać PASS
 const DT_FRAMES := 14
 var _v: Node
@@ -136,5 +137,23 @@ func _run() -> void:
 		_v.call("_actor_contact", rig, far, actor)
 	var off := float(((rig["contact"] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("strength"))
 	_check("zdalny gracz: cień pod stopami na ziemi %.2f, w locie %.2f" % [on, off], on > 0.3 and off < 0.01)
+	# zbocze 40°: gracz podaje modelowi, ile prędkości zostaje pod górę (player.gd `_ground_normal` → `uphill_k`), także zdalny
+	var hill := StaticBody2D.new()
+	hill.collision_layer = 1
+	var hs := CollisionShape2D.new()
+	var hp := ConcavePolygonShape2D.new()
+	hp.segments = PackedVector2Array([Vector2(2000, 0), Vector2(2300, -252)])
+	hs.shape = hp
+	hill.add_child(hs)
+	sc.add_child(hill)
+	far.global_position = Vector2(2100, -84)
+	var k := {}
+	for vx: float in [95.0, -95.0]:
+		for i in 4:
+			far.set("velocity", Vector2(vx, 0))
+			await physics_frame
+			await process_frame
+		k[vx] = float(far.get("c3d").uphill_k)
+	_check("zdalny gracz na skosie 40°: krok pod górę %.2f, w dół %.2f" % [k[95.0], k[-95.0]], absf(k[95.0] - 0.586) < 0.02 and k[-95.0] == 1.0)
 	print("[SHOT-TRACE] %s" % ("PASS" if _fail == 0 else "FAIL (%d)" % _fail))
 	quit(0 if _fail == 0 else 1)
