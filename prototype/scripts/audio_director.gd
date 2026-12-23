@@ -138,10 +138,10 @@ const VOICE := {
 	# gniazdo (Etap 7): nabrzmiewanie ostrzega przed kwasem, więc nie ginie; puls to tło, pierwszy do kradzieży
 	"nest_swell": [88, 2, 0], "nest_burst": [84, 2, 0], "nest_hit": [48, 2, 80], "nest_pulse": [24, 2, 250],
 	# Rzeźnik (raport Rzeznik-AAA, etap 5): zapowiedź ciosu, szarży i ryk zauważenia to sygnał do uniku — nie giną w strzelaninie; tasak i trafienie
-	# pod nimi, krok ciężkiej elity nad krokami graczy, ale pierwszy do kradzieży z całej rodziny
-	"rzeznik_roar": [70, 2, 0], "rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 2, 0], "rzeznik_death": [84, 2, 0],
+	# pod nimi
+	"rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 2, 0], "rzeznik_death": [84, 2, 0],
 	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
-	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0], "rzeznik_step": [38, 4, 60],
+	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],

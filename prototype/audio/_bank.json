@@ -1139,14 +1139,6 @@
   "sfx/enemies/rzeznik_recover_2",
   0
  ],
- "rzeznik_roar_1": [
-  "sfx/enemies/rzeznik_roar_1",
-  0
- ],
- "rzeznik_roar_2": [
-  "sfx/enemies/rzeznik_roar_2",
-  0
- ],
  "rzeznik_skid_1": [
   "sfx/enemies/rzeznik_skid_1",
   0
@@ -1165,26 +1157,6 @@
  ],
  "rzeznik_sleep_3": [
   "sfx/enemies/rzeznik_sleep_3",
-  0
- ],
- "rzeznik_step_1": [
-  "sfx/enemies/rzeznik_step_1",
-  0
- ],
- "rzeznik_step_2": [
-  "sfx/enemies/rzeznik_step_2",
-  0
- ],
- "rzeznik_step_3": [
-  "sfx/enemies/rzeznik_step_3",
-  0
- ],
- "rzeznik_step_4": [
-  "sfx/enemies/rzeznik_step_4",
-  0
- ],
- "rzeznik_step_5": [
-  "sfx/enemies/rzeznik_step_5",
   0
  ],
  "rzeznik_swing_1": [

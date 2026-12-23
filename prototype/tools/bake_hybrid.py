@@ -34,7 +34,7 @@ amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trz
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
-(braam); rzeznik_roar, zerca_grab, zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
+(braam); zerca_grab, zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
 heart_slow_loop, revive; amb_air, amb_drips. Zostały syntetyczne: kaplan_scream, moth_flutter_loop, moth_crack
 (odsłuch), alarm_bell (brak nagrania dzwonu kościelnego), mine_beep, radio_static, sygnały UI, muzyka.
 Odsłuch 2026-11-14, z nagrań: dig_dirt, dig_gravel, dig_rock (cios kilofem w strefie wydobycia).
@@ -48,8 +48,8 @@ Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap,
 pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
 Odsłuch 2026-12-23, z nagrań: gniazda Żyły (raport Zyla-AAA, Etap 7) — nest_pulse, nest_hit, nest_swell, nest_burst.
-Od 1.7.1006, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzeznik_alert, _heave, _charge, _hurt, _recover, _death (ork, yeti, potwór), _swing, _chop,
-_clang, _cut, _fall (topór, stal, upadki ciała), _step, _skid, _leap (buty, łańcuch, żwir).
+Odsłuch 2026-12-23, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzeznik_alert, _heave, _charge, _hurt, _recover, _death (ork, yeti, potwór), _swing, _chop,
+_clang, _cut, _fall (topór, stal, upadki ciała), _skid, _leap (buty, łańcuch, żwir); zastąpiły rzeznik_roar.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1871,26 +1871,9 @@ def _thud_bake() -> None:
         finalize("amb_thud_%d" % (i + 1), x, lufs=-24.0, fade_out_ms=500)
 
 
-# --- Rzeźnik: ryk trolla (wariant 2: ryk potwora) obniżony o 3 półtony, warkot wilkołaka pod spodem, oktawa w dół i dudnienie.
-RZEZNIK_NEEDS = ["troll_growl_long_05", "monster_roar_growl_009", "werewolf_growl_06"]
-
-
-def _rzeznik_roar_bake() -> None:
-    for i, (sid, t0) in enumerate((("troll_growl_long_05", 0.07), ("monster_roar_growl_009", 0.03))):
-        n = d.sec(1.2 + .1 * i)
-        T = n / d.SR
-        v = _clip(sid, t0, T + .3, -3.0, T, tail=.3)
-        low = _clip("werewolf_growl_06", 0.19 + 1.5 * i, T + .3, -5.0, T, tail=.3, onset=(i == 0))
-        sub = _unit(d.lp(d.repitch(v, -12.0)[:len(v)], 160.0))
-        x = d.mix([(v, 1.0), (low, .55, .03), (sub, .35), (thump(.5, 70, 32, .1, .16), .5, .1)], n)
-        x = d.saturate(_unit(d.filt(x, "hp", 45.0, order=2)), 2.2)
-        finalize("rzeznik_roar_%d" % (i + 1), d.reverb(x, ir("room"), wet=.22, keep_len=True), lufs=-12.6, fade_out_ms=100)
-
-
 # --- Rzeźnik, własna rodzina (raport Rzeznik-AAA S1–S3, etap 5). Głos: jeden aktor (ork z biblioteki Sounds Great) obniżony o 4–6 półtonów,
-# z warkotem trolla z przyjętego ryku pod spodem i oktawą w dół — brzmi jak jedna klatka piersiowa we wszystkich zdarzeniach. Tasak: topór
-# dwuręczny (świst, ciało) i upuszczany topór (dźwięk stali). Kroki: mokra stopa stwora, tąpnięcie i cichy łańcuch u pasa.
-RZEZNIK_STEP_NEEDS = ["creature_step_damp", "creature_step_mud", "boot_concrete_walk", "chain_move_vshort"]
+# z warkotem trolla pod spodem i oktawą w dół — brzmi jak jedna klatka piersiowa we wszystkich zdarzeniach. Tasak: topór
+# dwuręczny (świst, ciało) i upuszczany topór (dźwięk stali). Kroki zostają wspólne (step_*, land_hard): autor odrzucił własne po odsłuchu 2026-12-23.
 RZEZNIK_HEAVE_NEEDS = ["yeti_breathe_05", "orc_attack_charged_03", "troll_taunt_03", "sword_slow_scrapes", "chain_clinking_04"]
 RZEZNIK_SWING_NEEDS = ["swing_large_03", "blade_swing_scrape_14", "orc_attack_vo_04", "orc_attack_7", "orc_injured_5"]
 RZEZNIK_CHOP_NEEDS = ["axe_whoosh_impact_003", "rock_into_gravel_06", "axe_drops"]
@@ -1913,17 +1896,6 @@ def _rz_voice(x: np.ndarray, under: np.ndarray | None, n: int, g_under: float = 
     if under is not None:
         parts.append((under, g_under))
     return d.saturate(_unit(d.filt(d.mix(parts, n), "hp", 42.0, order=2)), drive)
-
-
-def _rzeznik_step_bake() -> None:
-    for i, (semis, t0) in enumerate(((-5.0, .10), (-6.2, .60), (-4.3, 1.10), (-5.6, 1.60), (-6.8, 2.60))):
-        n = ms(250)                                                   # krok co 0,2 s w marszu, co 0,16 s w szarży: dłuższy zlewałby się w szum
-        body = _clip("creature_step_mud", .06, .8, semis - 1.0, .22, tail=.14) if i % 2 else _clip("creature_step_damp", 0.05, .6, semis, .22, tail=.13)
-        heel = _clip("boot_concrete_walk", t0 - .03, .3, -5.0, .22, tail=.12)
-        ch = d.filt(_clip("chain_move_vshort", .30 + .10 * i, .2, -3.0, .2, tail=.12, onset=False), "hp", 900.0, order=2)
-        x = d.mix([(body, 1.0), (heel, .45), (thump(.2, 86.0 - 2 * i, 36.0, .03, .055), .85), (ch, .05, .03)], n)
-        x = d.limiter(d.saturate(_unit(d.filt(x, "hp", 34.0, order=2)), 1.6), -4.0)
-        finalize("rzeznik_step_%d" % (i + 1), x, lufs=-19.0, fade_out_ms=60)
 
 
 def _rzeznik_heave_bake() -> None:
@@ -2329,8 +2301,6 @@ def enemies() -> None:
     bc.hybrid(_keys("nest_hit", 3), _nest_hit_bake, NEST_HIT_NEEDS)
     bc.hybrid(_keys("nest_swell", 2), _nest_swell_bake, NEST_SWELL_NEEDS)
     bc.hybrid(_keys("nest_burst", 2), _nest_burst_bake, NEST_BURST_NEEDS)
-    bc.hybrid(_keys("rzeznik_roar", 2), _rzeznik_roar_bake, RZEZNIK_NEEDS)
-    bc.hybrid(_keys("rzeznik_step", 5), _rzeznik_step_bake, RZEZNIK_STEP_NEEDS)
     bc.hybrid(_keys("rzeznik_heave", 2), _rzeznik_heave_bake, RZEZNIK_HEAVE_NEEDS)
     bc.hybrid(_keys("rzeznik_swing", 3), _rzeznik_swing_bake, RZEZNIK_SWING_NEEDS)
     bc.hybrid(_keys("rzeznik_chop", 3), _rzeznik_chop_bake, RZEZNIK_CHOP_NEEDS)

@@ -672,7 +672,7 @@ def _rzeznik() -> None:
     klatką (f0 55–130 Hz, usta otwarte), nigdy koń ani byk Wołka. Zapowiedź ciosu (`rzeznik_heave`, 0,78 s) narasta i urywa się w chwili
     cięcia, zapowiedź szarży (`rzeznik_charge`) wybucha krzykiem w 1,0 s, gdy rusza; ryk po wykryciu (`rzeznik_alert`) ma szczyt w 0,2–0,55 s
     razem z obłokami pary. Tasak: świst (`rzeznik_swing`), w grunt (`rzeznik_chop`), w beton i blachę (`rzeznik_clang`), w ciało (`rzeznik_cut`).
-    Ciało: krok (`rzeznik_step`), poślizg (`rzeznik_skid`), ból (`rzeznik_hurt`), otrząśnięcie (`rzeznik_recover`), śmierć (`rzeznik_death`)
+    Ciało: poślizg (`rzeznik_skid`), ból (`rzeznik_hurt`), otrząśnięcie (`rzeznik_recover`), śmierć (`rzeznik_death`),
     wyskok z dołu (`rzeznik_leap`) i upadek z brzękiem tasaka (`rzeznik_fall`)."""
     def chain(r: Rng, n: int, t0: float, t1: float, count: int, g: float = 1.0) -> np.ndarray:
         """Brzęk łańcucha: krótkie ogniwa o losowych wysokościach, coraz rzadsze i cichsze."""
@@ -691,16 +691,6 @@ def _rzeznik() -> None:
         f0 = d.env_pts(n, pts)
         v = _voice(n, f0, r, vowels, jitter=.05, shimmer=.5, breath=breath, rough_hz=rough_hz, rough=rough, bw=6.0)
         return (_norm_std(v) + .35 * _norm_std(d.osc("sine", f0 * .5, n))) * d.env_pts(n, env) * .3
-
-    for i in range(5):                                        # krok: bosa, ciężka pięta w bucie — tąpnięcie, mlaśnięcie skóry, ogniwo łańcucha
-        r = Rng(0xED40 + i * 2131)
-        n = ms(250)                                           # krok co 0,2 s: dłuższy zlewałby się w szum
-        x = np.zeros(n)
-        _put(x, thump(.2, vary(r, 92.0, .08), 36.0, .03, .055), 0.0, 1.0)
-        _put(x, burst(ms(130), r, 1500, 260, .03, color=.6), .001, .55)
-        _put(x, burst(ms(90), r, 900, 300, .022, color=.7), .055 + .008 * i, .3)
-        x = d.mix([(x, 1.0), (chain(r, n, .04, .14, 2 + i % 2, .05), 1.0)], n)
-        finalize("rzeznik_step_%d" % (i + 1), d.filt(x, "hp", 34.0, order=2), lufs=-19.0, fade_out_ms=40)
 
     for i in range(2):                                        # zamach: wdech, zaciśnięty stęk rosnący z tasakiem, ucięty w chwili ciosu
         r = Rng(0xED50 + i * 2609)
@@ -1050,18 +1040,6 @@ def build_enemies() -> None:
         x = d.saturate(v * env * 1.3, 2.4)
         finalize("kaplan_scream_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.35, keep_len=True), lufs=-11.0, fade_out_ms=140)
 
-    # Rzeźnik: ryk przed szarżą — niski, zachrypnięty, z narastającym dudnieniem i parsknięciem (cięższy od Wołka)
-    for i in range(2):
-        r = Rng(0xED00 + i * 4261)
-        n = sec(1.2 + .1 * i)
-        T = n / SR
-        f0 = d.env_pts(n, [(0, 55 + 4 * i), (.2, 88 + 6 * i), (.7, 100), (T, 60)])
-        v = _voice(n, f0, r, (("a", 1.0), ("gutt", .9)), jitter=.05, shimmer=.45, breath=.2, rough_hz=21 + 3 * i, rough=.65, bw=6.0)
-        env = d.env_pts(n, [(0, 0), (.04, .7), (.3, 1), (.9, .9), (T, 0)])
-        snort = d.filt(d.colored(ms(300), r, .6), "bp", 520.0, 1.0) * d.env_perc(ms(300), .01, .1)
-        x = d.mix([(v * env, 1.0), (d.osc("sine", f0 * .5, n) * env, .5), (snort, .8), (thump(.5, 70, 32, .1, .16), .7, .1)], n)
-        x = d.saturate(x * 1.6, 3.0)
-        finalize("rzeznik_roar_%d" % (i + 1), d.reverb(x, ir("room"), wet=.22, keep_len=True), lufs=-11.5, fade_out_ms=100)
     _rzeznik()
 
     # Żerca: chwyt — mokre łapnięcie, chrzęst i gardłowy skrzek ujawnienia

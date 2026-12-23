@@ -5,7 +5,7 @@ extends SceneTree
 ## migawek i zdarzeń sieciowych, a host je wysyła. Zapowiedź skrojona do trudności i urywana, gdy Rzeźnik ją przerwie. Wołek i pozostali: rodziny dźwięków bez zmian.
 ##   godot --headless --path prototype -s tools/test_rzeznik_sounds.gd     → ostatni wiersz: [RZEZNIK-SOUNDS] PASS / FAIL
 const DT := 1.0 / 60.0
-const FAMS := {"step": 5, "heave": 2, "swing": 3, "chop": 3, "clang": 3, "cut": 2, "alert": 2, "charge": 2, "hurt": 3, "recover": 2, "death": 2, "fall": 2, "skid": 2, "leap": 2}
+const FAMS := {"heave": 2, "swing": 3, "chop": 3, "clang": 3, "cut": 2, "alert": 2, "charge": 2, "hurt": 3, "recover": 2, "death": 2, "fall": 2, "skid": 2, "leap": 2}
 class Errors extends Logger:
 	var seen: Array[String] = []
 	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _traces: Array[ScriptBacktrace]) -> void:
@@ -194,7 +194,7 @@ func _data() -> void:
 		if A._voice(fam + "_1") == A.DEFAULT_VOICE:
 			bad.append("%s: bez priorytetu" % fam)
 	_ok(bad.is_empty(), "dane: warianty, napisy z tłumaczeniem i priorytety %s" % [bad])
-	_ok(int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("rzeznik_step_1")[0]) and int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("m83_shot_1")[0]),
+	_ok(int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("step_dirt_1")[0]) and int(A._voice("rzeznik_heave_1")[0]) > int(A._voice("m83_shot_1")[0]),
 		"dane: zapowiedź ważniejsza od kroków i strzałów")
 
 func _windups() -> void:
@@ -284,16 +284,12 @@ func _moves() -> void:
 	var r := _spawn()
 	fake.ev = {"ev": "step", "charge": false, "hand": false, "light": false, "tread": 1.0}
 	view._enemy_fx(fake, r, false, false)
-	_ok(_heard() == ["rzeznik_step", "step_dirt"], "krok: własny i pod nim powierzchnia %s" % [_heard()])
-	var loud := _volume("rzeznik_step")
+	_ok(_heard() == ["land_hard", "step_dirt"], "krok: wspólny, jak przed etapem 5 (wybór autora) %s" % [_heard()])
+	var walk := _volume("step_dirt")
 	_quiet()
-	fake.ev["light"] = true
+	fake.ev["charge"] = true
 	view._enemy_fx(fake, r, false, false)
-	_ok(loud - _volume("rzeznik_step") > 2.9, "krok: co drugi lżejszy (%.1f i %.1f dB)" % [loud, _volume("rzeznik_step")])
-	var cfg: Dictionary = (load("res://scripts/enemy3d.gd") as GDScript).SPEC["rzeznik"]["steps"]
-	_quiet()
-	Fx.step(world, Vector2.ZERO, "water", cfg, true, 1.0, false)
-	_ok(_heard() == ["rzeznik_step", "step_water"], "krok w wodzie: %s" % [_heard()])
+	_ok(absf(walk + 7.5) <= 1.01 and absf(_volume("step_dirt") + 3.5) <= 1.01, "krok: głośność w marszu i w szarży jak dotąd (%.1f i %.1f dB)" % [walk, _volume("step_dirt")])
 	for c in [["skid", "rzeznik_skid"], ["daze", "rzeznik_hurt"], ["recover", "rzeznik_recover"]]:
 		_quiet()
 		r.behavior_fx(String(c[0]))

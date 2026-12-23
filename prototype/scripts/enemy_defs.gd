@@ -192,8 +192,8 @@ const DEFS := {
 		"color": Color(0.5, 0.35, 0.33), "size": Vector2(26, 36), "hurt_h": 44.0, "knock": 8.0, "knock_mult": 0.05, "head": 0.2,
 		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0,
 		# własny głos każdej akcji (raport Rzeznik-AAA S1–S3, etap 5): `voice_breath` — zapowiedź dopasowana do czasu zamachu i urwana razem z nim;
-		# `warm` — rodziny kroków i tasaka (enemy_fx.gd), wczytane przed walką
-		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_step", 5], ["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
+		# `warm` — rodziny tasaka i upadku (enemy_fx.gd, view3d.gd), wczytane przed walką
+		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
 		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
 			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0], "climb": ["rzeznik_leap", 2, -3.0, 1.0],
 			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
