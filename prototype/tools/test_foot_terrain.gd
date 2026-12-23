@@ -23,7 +23,7 @@ extends SceneTree
 ##     postać stoi na prostych nogach, wypchnięcie w górę (osypisko) nie zostawia modelu w ziemi, a skok, śmierć i chwyt na stopniu nie
 ##     przestawiają całego modelu w jednej klatce; kucanie przy krawędzi (`_crouch_edge`) nie przestawia stóp w kółko;
 ## 12. pod górę skosu 40° (`_uphill`): krok w tempie faktycznego przesuwania ciała (player.gd `uphill_factor`), stopy stają na zboczu zamiast
-##     przebierać nad nim.
+##     przebierać nad nim, a w marszu w kucki kolano nie wchodzi w ziemię.
 ## godot --headless --path prototype -s tools/test_foot_terrain.gd      → ma wypisać [FOOT-TERRAIN] PASS
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -408,8 +408,20 @@ func _uphill() -> void:
 			if minf(_sole("Left"), _sole("Right")) > 0.05:
 				hang += 1
 		check("%s tyłem pod górę 40°: obie stopy nad ziemią przez %d%% czasu (≤ %d%%)" % [st[0], roundi(hang / 1.2), roundi(float(st[2]) * 100.0)], hang <= float(st[2]) * 120.0)
-	_c.uphill_k = 1.0
+	# przodem w kucki: kolano nogi wykrocznej przechodzi nad zboczem
+	_x = 0.0
 	_c.back_run = false
+	var knee := INF
+	for i in 240:
+		_x += 45.0 * k * DT
+		_body_y = 0.84 * (_x + 5.0)
+		_frame("crouch_walk", 1.0, 45.0)
+		for s in ["Left", "Right"]:
+			var kn: Vector3 = _c._gp(_c._b[s + "Leg"]).origin
+			if i >= 90:
+				knee = minf(knee, kn.y + float(_c.ground_m) - (float(_ground.call(_c._to_px(kn).x)) - _body_y) / Char3D.WP_PER_M)
+	check("marsz w kucki pod górę 40°: kolano najniżej %.2f m nad zboczem (≥ −0,02)" % knee, knee >= -0.02)
+	_c.uphill_k = 1.0
 	_x = 0.0
 	_body_y = 0.0
 

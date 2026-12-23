@@ -3,10 +3,11 @@ extends SceneTree
 ## grawitacja 900 px/s² przy zejściu z krawędzi), sonda gruntu jak player.gd `_foot_probe`, kamera jedzie za postacią. Linia gruntu
 ## rysowana tylko w tym podglądzie (narzędzie, nie gra). Zapisuje klatki PNG (30 kl./s); film składa ffmpeg:
 ##   godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st [--terrain=dig|dig12|gravel|slope|terrace|flat] [--speed=95] [--anim=run]
-##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--back] [--at=PX] [--noterrain]
+##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--back] [--at=PX] [--hz=0.45] [--noterrain]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/st/f_%03d.png -pix_fmt yuv420p st.mp4
 ## Teren: terrace — schodki terenu (16 px w dół co 32 px, pagórek 1.1 / 1.2), dig — schody wykopu po skosie (stopień 8 px co 8 px), dig12 — stopień 8 px co 12 px, gravel — zsyp żwiru (4 px co 4 px),
 ## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę).
+## `--hz` — wysokość stóp w kadrze (0 góra, 1 dół). Pod górę gładkiego skosu ciało jedzie wolniej, jak w `move_and_slide` (player.gd `uphill_factor`).
 ## `--back` — idzie tyłem (patrzy przeciwnie do ruchu); `--at` — początek w tym punkcie x, dla postoju przy krawędzi (krawędź pierwszego stopnia ma x = 0).
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
@@ -43,6 +44,7 @@ var _vy := 0.0                               ## px/s w górę
 var _air_t := 0.0                            ## s w powietrzu (jak player.gd `_c3_air_t`)
 var _air_vy := 0.0                           ## px/s: najszybsze spadanie w tym locie (siła lądowania)
 var _was_air := false
+var _hz := 0.45
 var _cam := Vector2.ZERO                     ## px świata w środku kadru (wygładzony)
 
 func _initialize() -> void:
@@ -54,6 +56,8 @@ func _initialize() -> void:
 			_out = a.substr(6)
 		elif a.begins_with("--frames="):
 			_frames = int(a.substr(9))
+		elif a.begins_with("--hz="):
+			_hz = float(a.substr(5))
 		elif a.begins_with("--zoom="):
 			_zoom = float(a.substr(7))
 		elif a.begins_with("--anim="):
@@ -143,7 +147,9 @@ func _process(_d: float) -> bool:
 	var dir := -1.0 if _up else 1.0
 	var moving := _anim == "run" or _anim == "crouch_walk"
 	if moving and _tick > 20:
-		_x += dir * _speed * DT
+		var k := cos(atan(0.84)) ** 2 if _up and _terrain == "slope" and _x > 0.0 else 1.0
+		_c.uphill_k = k
+		_x += dir * _speed * k * DT
 	var sup := _support()
 	if _y > sup + 0.01:                                       # zejście z krawędzi: ciało spada (jak CharacterBody2D z grawitacją)
 		_vy -= GRAVITY * DT
@@ -177,7 +183,7 @@ func _process(_d: float) -> bool:
 	_c.air_vy = -_vy if not grounded else 0.0
 	_cam.x = _x                                               # kamera w poziomie dokładnie za postacią, w pionie wygładzona
 	_cam.y = lerpf(_cam.y, _support() - 4.0, 1.0 - exp(-6.0 * DT))
-	var feet := Vector2(W * 0.5 + (_x - _cam.x) * _zoom, H * 0.45 - (_y - _cam.y) * _zoom)
+	var feet := Vector2(W * 0.5 + (_x - _cam.x) * _zoom, H * _hz - (_y - _cam.y) * _zoom)
 	_c.position = feet
 	_mark.position = feet - Vector2(3.0, 3.0)
 	var pts := PackedVector2Array()
@@ -188,9 +194,9 @@ func _process(_d: float) -> bool:
 	while wx <= x_end:
 		var g := _ground(wx)
 		var sx := W * 0.5 + (wx - _cam.x) * _zoom
-		var sy := H * 0.45 - (g - _cam.y) * _zoom
+		var sy := H * _hz - (g - _cam.y) * _zoom
 		if not is_nan(prev) and absf(g - prev) > 0.01 and _terrain != "slope":
-			pts.append(Vector2(sx, H * 0.45 - (prev - _cam.y) * _zoom))
+			pts.append(Vector2(sx, H * _hz - (prev - _cam.y) * _zoom))
 		pts.append(Vector2(sx, sy))
 		prev = g
 		wx += step

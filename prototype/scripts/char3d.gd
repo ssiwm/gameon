@@ -1189,6 +1189,11 @@ const DIP_K := 0.35                          ## amortyzacja lądowania z zeskoku
 const DIP_W := 16.0                          ## rad/s: sprężyna ugięcia bioder po lądowaniu (ok. 0,2 s ugięcie i powrót)
 const DIP_Z := 0.75                          ## tłumienie sprężyny ugięcia
 const DIP_MAX := 0.30                        ## m: najgłębsze ugięcie bioder
+const SLOPE_TILT := 0.1                      ## rad: od takiego nachylenia grunt pod stopą w podporze to zbocze, a nie krawędź stopnia
+const SLOPE_FOLLOW := 3.5                    ## px: najwyżej o tyle grunt pod dojeżdżającą stopą może być wyżej niż w chwili lądowania
+const KNEE_CLEAR := 0.05                     ## m: środek kolana najniżej tyle nad gruntem w marszu w kucki po stromym
+const KNEE_UP_MAX := 0.20                    ## m: najwięcej podniesienia bioder dla kolan
+const KNEE_UP_RATE := Vector2(12.0, 1.2)     ## 1/s: podnoszenie i opadanie — wolne, żeby biodra nie falowały z każdym krokiem
 const DIP_CROUCH := 0.25                     ## część ugięcia w kucaniu: biodra są już nisko, kolano nie wchodzi w ziemię
 const BIG_FALL_VY := 30.0                    ## px/s: ciało 2D spada szybciej — zeskok z dużego stopnia (stopy w locie, nie w podporze)
 const ROOT_FEET := 0.30                      ## m: linia terenu najwyżej tyle poniżej / powyżej gruntu pod środkiem ciała
@@ -1208,6 +1213,7 @@ var _terrain_w := 0.0                        ## 0..1 udział dopasowania do tere
 var _foot_abs := {}                          ## strona → px: wygładzony y gruntu pod stopą na postoju (świat)
 var _hip_abs := NAN                          ## px: wygładzony y, na który schodzą biodra na postoju (świat)
 var _line_abs := NAN                         ## px: wygładzony y linii terenu pod biodrami (świat)
+var _knee_up := 0.0                          ## m: podniesienie bioder w marszu w kucki po stromym, żeby kolano nie wchodziło w zbocze (`_knee_clear`)
 var _reach_drop := 0.0                       ## m: dodatkowe zejście bioder, żeby stopa w podporze sięgnęła gruntu
 var _line_slope := 0.0                       ## nachylenie linii terenu w tej klatce (px w górę na px w prawo świata)
 var terrain_steep := 0.0                     ## 0..1 wygładzona stromizna terenu pod postacią w ruchu (1 = skos 45°): krótszy, szybszy krok
@@ -4817,6 +4823,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			_curl[side] = move_toward(float(_curl_was[side]), float(_curl[side]), delta / 0.08)
 	_arm_swap(holding, anim, delta)
 	_align_knees()
+	_knee_clear(delta)
 	_rag_apply(anim, delta)
 	_align_knees(true)
 	_apply_fingers()
@@ -6562,6 +6569,8 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 			st["to"] = NAN
 			st["rise"] = maxf(float(st["lock"]) - float(st.get("h", st["lock"])), 0.0)      # stawia stopę z wysokości lotu, nie skokiem
 			st.erase("s0")
+		elif absf(float(under[1])) > SLOPE_TILT and not is_nan(under_abs) and float(st["lock"]) - under_abs < SLOPE_FOLLOW:
+			st["lock"] = minf(float(st["lock"]), under_abs)          # stopa jeszcze dojeżdża po zboczu pod górę: idzie po nim, zamiast w nie wchodzić
 		st["rise"] = _sink_rise(st, delta)
 		g_abs = float(st["lock"]) - float(st["rise"])
 		tilt = float(under[1])
@@ -6647,6 +6656,7 @@ func _terrain_pose(delta: float) -> void:
 		ground_x_m = move_toward(ground_x_m, 0.0, STAND_RATE * delta)
 		_line_abs = NAN
 		_reach_drop = 0.0
+		_knee_up = 0.0
 		terrain_step_w = 0.0
 		for side in ["Left", "Right"]:
 			_foot_g[side] = 0.0
@@ -6736,7 +6746,7 @@ func _terrain_pose(delta: float) -> void:
 			var w := float((_ft[side] as Dictionary).get("w", 0.0))
 			if w <= 0.0:
 				continue
-			var start := _gp(_b[side + "UpLeg"]).origin + Vector3.UP * line_shift
+			var start := _gp(_b[side + "UpLeg"]).origin + Vector3.UP * (line_shift + _knee_up)
 			var fy := ((_clip_foot[side] as Transform3D).origin.y if _clip_w > 0.0 else _ankle_y) + float(_foot_g[side])   # oba względem stóp ciała
 			var reach: float = (float(_leg_len[side][0]) + float(_leg_len[side][1])) * REACH_SLACK
 			var dx := _foot_x(side) - start.x
@@ -6746,7 +6756,7 @@ func _terrain_pose(delta: float) -> void:
 		_reach_drop = lerpf(_reach_drop, minf(need, REACH_MAX), 1.0 - exp(-REACH_RATE * delta))
 		var on_line := clampf(line_shift, -HIP_LINE_MAX, TERRAIN_UP)
 		root += on_line * terrain_step_w
-		shift = lerpf(shift, on_line - _reach_drop, terrain_step_w)
+		shift = lerpf(shift, on_line + _knee_up - _reach_drop, terrain_step_w)
 	else:
 		_line_abs = NAN
 		_reach_drop = 0.0
@@ -6762,6 +6772,22 @@ func _terrain_pose(delta: float) -> void:
 		_foot_g[side] = float(_foot_g[side]) - ground_m
 	hip_terrain = (shift + _dip) * _terrain_w
 	_move_global(_b["Hips"], Vector3.UP * (hip_terrain - ground_m))
+
+## Marsz w kucki po stromym: kolano nogi wykrocznej wchodziło w zbocze. Po ułożeniu nóg mierzymy, ile brakuje mu do gruntu, a biodra podnoszą
+## się o tyle od następnej klatki.
+func _knee_clear(delta: float) -> void:
+	var low := _run_shares().z
+	var miss := 0.0
+	if terrain_step_w > 0.5 and low > 0.5 and terrain_steep > 0.1 and _probe.is_valid() and _terrain_w > 0.5:
+		miss = -_knee_up
+		for side in ["Left", "Right"]:
+			var kn := _gp(_b[side + "Leg"]).origin
+			var g := float(_probe.call(_to_px(kn).x))
+			if not is_nan(g):
+				miss = maxf(miss, g / WP_PER_M + KNEE_CLEAR - kn.y - ground_m)
+	else:
+		miss = -_knee_up
+	_knee_up = clampf(_knee_up + miss * (1.0 - exp(-(KNEE_UP_RATE.x if miss > 0.0 else KNEE_UP_RATE.y) * delta)), 0.0, KNEE_UP_MAX)
 
 ## Prędkość ciała 2D w pionie i sprężyste ugięcie bioder po lądowaniu z zeskoku z dużego stopnia (bieg dalej, bez pozy lotu i przysiadu):
 ## lądowanie z prędkością v daje ugięcie z prędkością DIP_K·v, sprężyna DIP_W / DIP_Z wraca w ok. 0,2 s. Teleport (skok y) się nie liczy.
