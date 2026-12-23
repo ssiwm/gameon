@@ -183,8 +183,8 @@ const SPEC := {
 		# Nasłuch (raport Podsluchacz-AAA, etap 2): `ears` — korzenie łańcuchów uszu (`_hark_step`, `_hark_pose`). Zwrot prowadzi głowa, za nią barki
 		# i biodra, stopy przestępują także w zapowiedzi.
 		"ears": ["ear_1_1", "ear_2_1"], "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.14, "turn_windup": true,
-		# `shout` — krzyk bez zdarzenia ciosu (dołączający w środku krzyku) wchodzi od razu w pozę krzyku ([s klipu, s: trzyma do końca pola])
-		"shout": [0.35, 1.33],
+		# `shout` — krzyk bez zdarzenia ciosu (dołączający w środku krzyku) wchodzi od razu w pozę krzyku ([s klipu, s: trzyma do końca pola]); `hit_zones` (etap 3) jak u Wołka
+		"shout": [0.35, 1.33], "hit_zones": {"head": [24.0, 13.0, 0.5], "heavy": [1.5, 0.16, 0.6]},
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"sleep_pose": "listen",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -8756,6 +8756,7 @@ const HARK_IN := 0.09                        ## s: postawienie uszu po usłyszen
 const HARK_HOLD := Vector2(0.34, 0.60)       ## część zapowiedzi, w której uszy przechodzą ze stojących w położone
 const HARK_PERK := Vector2(26.0, 24.0)       ## ° uszu postawionych: w górę, do przodu
 const HARK_FOLD := Vector2(4.0, -40.0)       ## ° uszu położonych
+const HARK_LIMP := Vector2(25.0, 45.0)       ## ° uszu zwłok: w dół, do tyłu (przy 38 w dół ucho podpierało ciało 10 cm nad ziemią)
 const HARK_SCAN := Vector2(-9.0, 27.0)       ## ° głowy w czuwaniu: od kamery, ku kamerze
 const HARK_SCAN_T := 6.4                     ## s: przejście głowy tam i z powrotem
 var _ears: Array = []                        ## [[kość, strona ±1], …]
@@ -8779,6 +8780,17 @@ func _hark_step(delta: float, anim: String) -> void:
 	_hark_perk = move_toward(_hark_perk, perk, delta / HARK_IN)
 	_hark_fold = move_toward(_hark_fold, fold, delta / 0.14)
 	_hark_flash = move_toward(_hark_flash, flash, delta / (0.03 if flash > _hark_flash else 0.12))
+
+## Zwłoki: mięśnie uszu puszczają, uszy opadają na boki i do tyłu zamiast sterczeć.
+func _ears_limp(k: float) -> void:
+	if _ears.is_empty() or k <= 0.0:
+		return
+	var head: int = _b["Head"]
+	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
+	for ear in _ears:
+		var side: float = ear[1]
+		_rot_world(ear[0], turn * Vector3.RIGHT, side * deg_to_rad(HARK_LIMP.x) * k)
+		_rot_world(ear[0], turn * Vector3.UP, -side * deg_to_rad(HARK_LIMP.y) * k)
 
 ## `w` — udział spokojnej postawy (0 w zapowiedzi, krzyku i po trafieniu). Osie obrotu idą za głową, więc uszy nie odklejają się przy przechyle.
 func _hark_pose(w: float) -> void:
@@ -9613,6 +9625,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var turn := smoothstep(delay, 1.0, phase)
 		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(13.0) * _death_side * turn)
 		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(6.0) * sin(turn * PI))
+		if _spec.has("ears"):
+			_ears_limp(smoothstep(0.15, 0.7, phase))
 	if not _dead:
 		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001) * (0.0 if _act != null else 1.0)
 		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())
