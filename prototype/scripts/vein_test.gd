@@ -207,7 +207,7 @@ func _nests() -> void:
 	fire.append_array([nest._fire_left == 2.0 and nest.get_node_or_null("_BurnLight") != null, is_equal_approx(nest._charred, 0.7)])
 	nest._ignite_fx(3.0)
 	nest._set_alive(false)
-	fire.append_array([nest.get_node_or_null("_BurnLight") == null, not bool(nest._glow.enabled)])
+	fire.append_array([nest.get_node_or_null("_BurnLight") == null and nest._fire_left == 0.0, not bool(nest._glow.enabled)])
 	nest.reset_enemy()
 	fire.append(bool(nest._glow.enabled))
 	check("gniazdo: ogień bez szarpania, gaśnie z resetem i pęknięciem, dołączający go widzi %s" % str(fire), not fire.has(false))

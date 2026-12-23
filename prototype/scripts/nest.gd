@@ -106,7 +106,7 @@ func _set_alive(a: bool) -> void:
 	visible = a
 	_glow.enabled = a                                              # od razu: przegląd świateł w widoku jest co 0,5 s
 	if not a:
-		Vfx.extinguish(self)
+		_put_out()                                                 # zgaszony kikut nie zwęgla się dalej
 	Hurtbox.set_enabled(self, a)
 
 ## Obrażenia z broni (combat.gd).

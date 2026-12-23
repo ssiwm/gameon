@@ -553,11 +553,9 @@ static func burning(host: Node2D, seconds: float) -> Lights.GameLight:
 
 ## Gasi od razu ogień z `burning` (gniazdo po pęknięciu i po resecie misji): inaczej światło i płomienie dopalały się na nowym celu.
 static func extinguish(host: Node2D) -> void:
-	for part: String in ["_BurnTimer", "_BurnFlick", "_BurnLight"]:
-		var c := host.get_node_or_null(part)
-		if c != null:
-			host.remove_child(c)
-			c.queue_free()
+	if host == null:
+		return
+	_end_burning(host.get_node_or_null("_BurnLight"), host.get_node_or_null("_BurnFlick"), host.get_node_or_null("_BurnTimer"))
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_extinguish", host)
 
@@ -567,13 +565,15 @@ static func _flicker(lt) -> void:
 	if is_instance_valid(lt):
 		lt.energy = randf_range(0.32, 0.54)
 
+## Węzły odpinamy od razu: ponowne podpalenie w tej samej klatce dostawało przez kolizję inne nazwy i dublowało światło.
 static func _end_burning(lt, flick, tm = null) -> void:
-	if is_instance_valid(flick):
-		flick.queue_free()
-	if is_instance_valid(tm):
-		tm.queue_free()
 	if is_instance_valid(lt):
-		lt.queue_free()
+		lt.enabled = false                                    # widok liczy pozycję światła jeszcze w tej klatce, już bez rodzica
+	for c in [flick, tm, lt]:
+		if is_instance_valid(c):
+			if c.get_parent() != null:
+				c.get_parent().remove_child(c)
+			c.queue_free()
 
 class Streak extends Node2D:
 	var a := Vector2.ZERO
