@@ -31,7 +31,7 @@ const TOOL_OFF := Vector3(150.0, -150.0, 70.0)  ## mm — skąd wchodzi narzędz
 ## Materiały brył z kodu: [kolor, kolor startej krawędzi, metaliczność, chropowatość, ziarno wzdłuż części]
 const MATS := {
 	"blued": [Color(0.115, 0.12, 0.135), Color(0.42, 0.42, 0.43), 1.0, 0.46, 1.0], "park": [Color(0.17, 0.175, 0.175), Color(0.45, 0.45, 0.45), 1.0, 0.56, 0.4],
-	"steel": [Color(0.47, 0.47, 0.48), Color(0.68, 0.68, 0.69), 1.0, 0.40, 1.0], "bright": [Color(0.62, 0.62, 0.64), Color(0.8, 0.8, 0.8), 1.0, 0.28, 1.0],
+	"steel": [Color(0.47, 0.47, 0.48), Color(0.68, 0.68, 0.69), 1.0, 0.40, 1.0], "bright": [Color(0.52, 0.52, 0.54), Color(0.7, 0.7, 0.7), 1.0, 0.36, 1.0],
 	"spring": [Color(0.44, 0.45, 0.48), Color(0.7, 0.7, 0.7), 1.0, 0.34, 0.2], "bore": [Color(0.012, 0.012, 0.013), Color(0.05, 0.05, 0.05), 0.6, 0.6, 0.0],
 	"brass": [Color(0.74, 0.53, 0.22), Color(0.9, 0.72, 0.4), 1.0, 0.32, 0.4], "copper": [Color(0.68, 0.36, 0.21), Color(0.86, 0.56, 0.38), 1.0, 0.34, 0.4],
 	"follower": [Color(0.42, 0.42, 0.42), Color(0.7, 0.7, 0.7), 1.0, 0.48, 0.4], "wood": [Color(0.30, 0.17, 0.085), Color(0.45, 0.30, 0.17), 0.0, 0.55, 1.0],
@@ -675,7 +675,7 @@ func _tint(n: String, p: Dictionary) -> void:
 	elif _was == "look":
 		glow = 0.22 * float(_pick_w.get(n, 0.0))
 	elif n == swap_new and _was == "swap":
-		glow = 0.22 * float((_pose_mm[n] as Array)[2])
+		glow = 0.06 * float((_pose_mm[n] as Array)[2])
 		dirt = 0.0
 	var last: Array = _set.get(n, [-1.0, -1.0, -1.0])
 	if absf(float(last[0]) - dirt) + absf(float(last[1]) - glow) + absf(float(last[2]) - oil) < 0.004:
