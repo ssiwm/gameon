@@ -15,6 +15,8 @@ extends Node2D
 
 const Level3D := preload("res://scripts/level3d.gd")
 const LeechWater := preload("res://scripts/leech_water.gd")
+const LeechPlanks := preload("res://scripts/leech_planks.gd")
+const LeechMotion := preload("res://scripts/leech_motion.gd")
 const LoadCurtain := preload("res://scripts/load_curtain.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
 const Building3D := preload("res://scripts/building3d.gd")
@@ -1765,7 +1767,13 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 		fall = Rockring3D.fall_segments(rows_rock, rows, front)
 		Rockring3D.cut(rows, fall, boxes)
 	Level3D.set_skin(Rockskin3D.cells(front, rows_rock), boxes, Rockring3D.plates(rows_rock, front))   # płyty muru w szybach pod przyciętym betonem
+	var pool: Array = _level.call("leech_pool") if _level != null and _level.has_method("leech_pool") else []
+	var loose := LeechPlanks.runs(rows, pool)              # niskie kładki nad basenem Pijawki: pękają pod nią
+	Level3D.loose_decks = {}
+	for q: Vector3i in loose:
+		Level3D.loose_decks[Vector2i(q.x, q.z)] = true
 	Level3D.build_level(root, rows, trench)
+	LeechPlanks.build(root, rows, loose)
 	Rockring3D.build_fall(root, fall)
 	Building3D.build(root, rows)
 	Floor3D.build(root, rows)
@@ -2309,7 +2317,10 @@ func _sync_enemies(delta: float) -> void:
 		if dying:
 			if e.call("take_death_contact") and on_screen:
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
-				_corpse_sound(String(info["kind"]), feet)
+				if String(info["kind"]) == "leech":
+					_leech_fall(e, src)
+				else:
+					_corpse_sound(String(info["kind"]), feet)
 			if not on_screen or bool(e.get("finished")):
 				if _resting_ids.has(id):
 					e.call("shorten_corpse")
@@ -2340,11 +2351,25 @@ func _corpse_space() -> EnemyRagdoll.Space:
 
 ## Oddzielny od trafienia, wyłącznie lokalny dźwięk pierwszego kontaktu z podłożem.
 func _corpse_sound(k: String, feet: Vector2) -> void:
-	var surface := "water" if k == "leech" else feet_surface(feet)
+	var surface := feet_surface(feet)
 	var heavy := k in ["wolek", "rzeznik", "lupacz"]
 	Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -8.0 if heavy else -13.0, 0.68 if heavy else 0.86)
 	if heavy and surface != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)
+
+## Zabita Pijawka wali się na taflę: woda bryzga na całej długości ciała, najmocniej tam, gdzie leci łeb. Zabita pod wodą tylko tonie.
+func _leech_fall(e: Node3D, src: Node2D) -> void:
+	if not bool(e.call("leech_falls")):
+		return
+	var axis: PackedVector3Array = e.call("body_axis")
+	var from: float = e.global_position.x + float(e.call("water_foot"))
+	var to: float = axis[axis.size() - 1].x
+	for k: Vector2 in [Vector2(0.3, 1.0), Vector2(0.65, 1.7), Vector2(1.0, 2.2)]:
+		Vfx.body_splash(src.get_parent(), Vector2(lerpf(from, to, k.x) / PX, float(src.surf_y)), k.y)
+	var at := Vector2(lerpf(from, to, 0.6) / PX, float(src.surf_y))
+	Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, 5.0, 0.38)
+	Audio.play_at("land_hard", at, Audio.BUS_WORLD, -4.0, 0.6)
+	src.call("_shake_near", 4.0)
 
 ## Powierzchnia pod stopami (px) dla dźwięku kroku, upadku i pyłu (`enemy_fx.gd`): woda tam, gdzie postać brodzi (`Level3D.wade_at`),
 ## inaczej kafel mapy sprowadzony do metal / beton / ziemia / woda (`EnemyFx.to_step_surface`).
@@ -8710,8 +8735,24 @@ func _sync_leech_fx(delta: float) -> void:
 		_draw_leech_spit_mark((root.get_node("SpitMark") as MeshInstance3D).mesh as ImmediateMesh, b.spit_mark, base, float(b.SPIT_HIT_R) * PX, drop_phase)
 		root.visible = (b as Node2D).is_visible_in_tree()
 		var actor = (_enemies.get(id, [null, null]) as Array)[1]
-		(water as LeechWater).foot = float(actor.call("water_foot")) if is_instance_valid(actor) and bool(b.call("above_water")) else 0.0
+		var up: bool = is_instance_valid(actor) and bool(b.call("above_water"))
+		(water as LeechWater).foot = float(actor.call("water_foot")) if up else 0.0
 		(water as LeechWater).sync(b as Node2D, delta, _life)
+		for p in get_tree().get_nodes_in_group(LeechPlanks.GROUP):
+			if not p.cracked.is_connected(_on_planks_cracked):
+				p.cracked.connect(_on_planks_cracked)
+				p.landed.connect(_on_planks_landed)
+			p.sync(actor.call("body_axis") if up else PackedVector3Array(), LeechMotion.BODY_R, delta)
+
+## Pijawka przebija kładkę: trzask i drzazgi, a po jej zanurzeniu stuk opadających desek. Tylko obraz i dźwięk, bez hałasu dla wrogów.
+func _on_planks_cracked(at: Vector3, width: float) -> void:
+	var pos := Vector2(at.x, -at.y) / PX
+	Audio.play_variant_at("wood_break", 3, pos, Audio.BUS_WORLD, -3.0, 0.88)
+	for side: float in [-1.0, 1.0]:
+		Vfx.chips(_level, pos + Vector2(side * width * 0.6 / PX, -2.0), Vector2(side * 0.7, -1.0).normalized(), Color(0.60, 0.46, 0.30), 7, "splinter", 150.0, Vector2(0.7, 1.6))
+
+func _on_planks_landed(at: Vector3) -> void:
+	Audio.play_variant_at("wood_hit", 3, Vector2(at.x, -at.y) / PX, Audio.BUS_WORLD, -10.0, 0.8)
 
 const WADE_MAX := 0.9                    ## m: gdy fala Pijawki sięga wyżej, kroki po dnie basenu nie pluskają na jej tafli
 
@@ -8725,11 +8766,21 @@ func _leech_water_at(pos: Vector2) -> LeechWater:
 	return null
 
 ## Ciało Pijawki przebija taflę (`Vfx.body_splash`): piana, krąg i korona wody, a z nich jasne krople dwóch rozmiarów.
-func body_splash(pos: Vector2, strength: float) -> void:
+func body_splash(pos: Vector2, strength: float, geyser := false, lean := 0.0) -> void:
 	var w := _leech_water_at(pos)
 	if w == null:
-		return
+		for id in _leechfx:                                       # wysoka fala stoi też na brzegach
+			if is_instance_valid(_leechfx[id][2]) and ((_leechfx[id][2] as LeechWater).top_at(pos.x) > 0.05 or geyser and is_instance_valid(_leechfx[id][0]) and bool(_leechfx[id][0].call("flooded"))):      # w zapowiedzi fali woda na brzegu faluje do zera
+				w = _leechfx[id][2]
+		if w == null:
+			return
 	w.splash(pos.x, strength)
+	if geyser:
+		w.geyser(pos.x, lean)
+		for k in [[22.0, 150.0, 0.25, 0.7, 9.0], [16.0, 90.0, 0.6, 1.2, 15.0]]:            # słup kropel nad gejzerem, węższy niż pluski ciała
+			spawn_burst(pos + Vector2(0.0, -4.0), {"color": Color(0.40, 0.39, 0.34, 0.85), "amount": int(float(k[0]) * Settings.vfx_mult()) + 1, "life": 1.1,
+				"dir": Vector2(0.8 * lean, -1.0).normalized(), "spread": k[4], "vmin": 70.0, "vmax": float(k[1]) * 1.4, "gravity": Vector2(0.0, 300.0), "smin": k[2], "smax": k[3],
+				"shaded": true, "floor_px": pos.y, "box": Vector2(4.0, 1.0), "body": true})
 	for k in [[16.0, 95.0, 0.20, 0.55, 26.0], [9.0, 60.0, 0.5, 1.05, 40.0]]:       # sztuk, px/s, rozmiar od–do, rozrzut
 		spawn_burst(pos + Vector2(0.0, -2.0), {"color": Color(0.40, 0.39, 0.34, 0.85), "amount": int(float(k[0]) * strength * Settings.vfx_mult()) + 1, "life": 0.8,
 			"dir": Vector2.UP, "spread": k[4], "vmin": 40.0, "vmax": float(k[1]) * sqrt(strength) * 1.4, "gravity": Vector2(0.0, 300.0), "smin": k[2], "smax": k[3],

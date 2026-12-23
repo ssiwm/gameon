@@ -113,6 +113,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_motion.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24921 2>&1 | tee leech_motion.log
           grep -a "\[LEECH-MOTION\] PASS$" leech_motion.log
           ! grep -a "SCRIPT ERROR" leech_motion.log
+      - name: Kładki nad basenem Pijawki — te same deski w spoczynku, rozchylają się przed ciałem i wracają (test_leech_planks.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_leech_planks.gd 2>&1 | tee leech_planks.log
+          grep -a "\[LEECH-PLANKS\] PASS$" leech_planks.log
+          ! grep -a "SCRIPT ERROR" leech_planks.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
         run: |
           godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log

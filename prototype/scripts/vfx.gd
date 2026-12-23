@@ -106,10 +106,11 @@ static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true, b
 		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8))
 
 ## Ciało Pijawki przebija taflę: krople jak w `splash`, a w widoku 3D piana, krąg i korona wody (`view3d.gd body_splash`).
-static func body_splash(parent: Node, pos: Vector2, strength := 1.0) -> void:
+## `geyser` — zamiast ciała z wody wali słup (drugi punkt zasadzki); `lean` −1…1: jego krople lecą na brzeg, gdzie stoi ugryziony.
+static func body_splash(parent: Node, pos: Vector2, strength := 1.0, geyser := false, lean := 0.0) -> void:
 	splash(parent, pos, strength, true, true)
 	if view3d != null and is_instance_valid(view3d):
-		view3d.call("body_splash", pos, strength)
+		view3d.call("body_splash", pos, strength, geyser, lean)
 
 ## Para z wody gaszącej płomień: blady, cieniowany kłąb unoszący się powoli (w ciemności widać go tylko w świetle sceny).
 static func steam(parent: Node, pos: Vector2) -> void:

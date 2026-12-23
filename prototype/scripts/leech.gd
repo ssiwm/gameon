@@ -65,6 +65,9 @@ const N_DEATH := 18.0
 const NOISE_FOLLOW_R := 260.0
 const MINION_EVERY := [22.0, 12.0, 8.0]   ## co ile s dosyła Trzoski w fazach 1 / 2 / 3 (od 1.7.68 także w fazie 1)
 const MINION_MAX := [2, 4, 5]             ## ile Trzosków naraz (+1 za dodatkowego człowieka)
+const SECOND_SEEN := 32.0                 ## bliżej niż tyle px od Pijawki drugi punkt nie ma wiru ani gejzeru: zlałyby się z jej kręgami i pluskiem (sam obraz)
+const SECOND_IN := 6.0                    ## px: wir i gejzer drugiego punktu najbliżej tak od końca basenu — wybrany gracz może stać na brzegu, a woda sięga tylko dotąd
+const SECOND_PAST := 6.0                   ## …chyba że sięga na brzeg o więcej niż tyle px dalej niż jej paszcza
 const SECOND_STRIKE_MIN_DX := 40.0        ## drugi punkt zasadzki (faza 3) co najmniej tyle px od pierwszego
 const GRAB_TIME := 3.5                    ## tyle trwa wciąganie; potem ofiara trafia pod wodę (down)
 const GRAB_FRAC := 0.06                   ## ułamek maks. HP, który drużyna musi zadać w tym oknie, żeby Pijawka puściła
@@ -77,7 +80,7 @@ const SWIM_TURN := 3.0                    ## px drogi pod wodą, po których cie
 const SURGE_STATES := ["idle", "warn", "on", "fall"]      ## kolejność w `_sync` (dołączający w trakcie fali)
 const PHASE_TINT := [Color(1.0, 1.0, 1.0), Color(1.0, 0.72, 0.66), Color(1.0, 0.48, 0.42)]      ## skóra coraz bardziej zakrwawiona (do czasu ran, raport Pijawka-AAA etap 4)
 const LIGHT_UP := 0.55                    ## energia światła przy wynurzonej Pijawce; po śmierci gaśnie razem z ciałem
-const DEATH_HIDE := 1.4                   ## HD: tyle s po śmierci sprite jeszcze gra animację „death" (opada i tonie), potem znika
+const DEATH_HIDE := 3.8                   ## tyle s po śmierci ciało jeszcze pada, leży na tafli i tonie (leech_motion.gd `DEATH_S`): do końca idą z nim piana i kręgi
 const SPIT_RELEASE := 0.25                ## klatka 3 animacji „spit" (12 fps) — wtedy kwas wylatuje z paszczy, także bez okna (testy liczą tę samą walkę co gra)
 const SPIT_FROM := Vector2(18.0, -47.0)   ## skąd leci kwas względem Pijawki zwróconej w prawo: środek paszczy w klatce wyrzutu (leech_motion.gd)
 const ONESHOT := ["strike", "spit", "dive"]              ## animacje jednorazowe (po nich wraca stan ciągły: idle / grab / peek)
@@ -93,8 +96,10 @@ const BASE_GRAB := -14.0                   ## …w chwycie dalej za nią…
 const BASE_ROOM := 20.0                    ## …i najbliżej tyle od końca basenu (leech_motion.gd `BASE_IN`)
 const GRAB_DX := 16.0                     ## px: chwycony stoi tyle przed Pijawką…
 const GRAB_REACH := 30.0                  ## …a przy końcu basenu tyle przed podstawą odsuniętą od brzegu, żeby nie tkwił w jej tułowiu
+const GRAB_SIDE := 2.0                    ## …po tej stronie, po której był; bliżej osi ciała decyduje jej zwrot
 const MOUTH_PAD := 7.0                    ## px: strefa trafień sięga tyle za środek paszczy wyciągniętej do ofiary…
 const LUNGE_X := 16.0                     ## …a gdy nikogo nie ugryzła — za miejsce, w którym kłapie…
+const BITE_GRAB := 0.12                   ## s od wynurzenia: paszcza się zamknęła, więc ugryzienie przechodzi w chwyt od razu, bez cofnięcia karku z klipu
 const LUNGE_HOLD := 0.2                   ## …przez tyle s od wynurzenia (tyle paszcza idzie też za ugryzionym), a potem wraca z karkiem…
 const LUNGE_BACK := 70.0                  ## …o tyle px/s
 const AIM_BEHIND := 10.0                  ## px: pysk sięga ofiary najdalej tyle za osią ciała…
@@ -153,6 +158,8 @@ var _net_t := 0.0
 var _flash := 0.0
 var _hit_seq := 0                          ## ile reakcji na trafienia (widok 3D: szarpnięcie, także w chwycie); każdy peer liczy u siebie
 var _react_cd := 0.0
+var _push := 0                             ## w którą stronę pchnęło ją ostatnie trafienie: −1 w lewo, 1 w prawo (serwer z pocisku, klient z `_sync`)…
+var _hit_push := 0                         ## …i to, na które właśnie reaguje (`view_info` „hit_push”)
 var _gone := false                         ## klient dołączył, gdy Pijawka już nie żyła: bez ciała i bez animacji śmierci
 var _wind_t := 0.0                         ## czas trwającej zapowiedzi (rysowanie cienia)
 var _swim_dir := 1.0                       ## kierunek płynięcia dla cienia pod wodą: −1 w lewo, 1 w prawo
@@ -208,10 +215,12 @@ func _ready() -> void:
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info. `hidden`: całe ciało pod wodą, model 3D się nie rysuje (widok nie patrzy na
 ## `Body.visible`, więc do 1.7.976 śpiąca i świeżo obudzona Pijawka stała nad wodą aż do pierwszej zasadzki). `fury`: pulsująca obwódka.
 ## `skin`: kolor skóry fazy — osobno od `Body.modulate`, bo tamten widok zastępuje bielą przy błysku trafienia, w zapowiedzi i po śmierci.
+## `spit`: zapowiedź plucia (inna sylwetka niż przed ugryzieniem), `tide`: poziom fali, `hold`: trzyma ofiarę, `hit_push`: kierunek trafienia.
 func view_info() -> Dictionary:
 	return {"kind": "leech", "alive": state != State.DEAD, "winding": mode == Mode.WIND, "sp": 0, "flash": _flash > 0.0,
 		"hit_seq": _hit_seq, "hidden": not above_water(), "fury": state == State.AWAKE and _fury(), "skin": PHASE_TINT[clampi(phase - 1, 0, 2)],
-		"aim": _view_aim(), "room": Vector2(pool_x0 - fx_x(), pool_x1 - fx_x())}
+		"aim": _view_aim(), "room": Vector2(pool_x0 - fx_x(), pool_x1 - fx_x()), "loose": grab_progress if mode == Mode.GRAB else 0.0,
+		"spit": mode == Mode.WIND and spit_mark.is_finite(), "tide": surge_level(), "hold": mode == Mode.GRAB, "hit_push": _hit_push}
 
 ## Ofiara, po którą sięga wynurzona Pijawka: jej stopy, px w przód i w górę od tafli. Sięga tylko po gracza, którego serwer naprawdę ugryzł
 ## (`_bite_id` ze zdarzenia), i idzie za nim przez LUNGE_HOLD s, póki jest w zasięgu szyi; kto uskoczył, przed tym paszcza kłapie w miejscu zasadzki.
@@ -651,6 +660,46 @@ func _pick_second_x(first: Node2D) -> float:
 	var side := 1.0 if randf() < 0.5 else -1.0
 	return clampf(global_position.x + side * randf_range(70.0, 130.0), pool_x0, pool_x1)
 
+## Woda fali stoi też na brzegach (obraz: od zapowiedzi do opadnięcia).
+func flooded() -> bool:
+	return surge_state == "warn" or surge_state == "on" or surge_level() > 0.05
+
+## Gdzie na wodzie widać drugi punkt zasadzki `at` (px): najdalej SECOND_IN od końca basenu, a w fali, która stoi też na brzegu, dokładnie tam,
+## gdzie uderzy. Kogo ugryzie, liczy się dalej od `second_x`.
+func second_spot(at: float) -> float:
+	var out := -SHORE_REACH if flooded() else SECOND_IN
+	return clampf(at, minf(pool_x0 + out, pool_x1), maxf(pool_x1 - out, pool_x0))
+
+## Czy drugi punkt ma własną zapowiedź i gejzer (`SECOND_SEEN`): liczy się miejsce ciosu, nie wiru.
+func second_seen(at: float) -> bool:
+	return at >= 0.0 and absf(at - fx_x()) >= SECOND_SEEN
+
+## Wir na wodzie: gdy Pijawka stoi przy samym końcu basenu, a cios padnie na brzeg, zlałby się z jej kręgami — wtedy zostaje woda na brzegu.
+func second_whirl(at: float) -> bool:
+	return second_seen(at) and absf(second_spot(at) - fx_x()) >= SECOND_SEEN - SECOND_IN
+
+## Ile px brzegu od końca basenu obejmie ugryzienie drugiego punktu: − zachodni brzeg, + wschodni, 0 — żaden. Tyle zalewa woda w zapowiedzi.
+func second_shore(at: float) -> float:
+	return 0.0 if flooded() else _shore_bite(at)
+
+## Punkt tuż przy Pijawce (losowy bywa przycięty do samego końca basenu) liczy się wtedy, gdy sięga na brzeg dalej niż jej własna paszcza: o tym
+## kawałku brzegu jej kręgi nie ostrzegają.
+func _shore_bite(at: float) -> float:
+	if at < 0.0:
+		return 0.0
+	var reach := STRIKE_HALF_X + SHORE_LUNGE
+	var west := pool_x0 - at + reach
+	var east := at + reach - pool_x1
+	var px := maxf(west, east)
+	var further := fx_x() - at if west > east else at - fx_x()
+	if px <= 0.0 or not second_seen(at) and further <= SECOND_PAST:
+		return 0.0
+	return -px if west > east else px
+
+## Gejzer drugiego punktu: osobny od plusku ciała albo na brzegu, którego jej paszcza nie sięga (także w fali).
+func second_geyser(at: float) -> bool:
+	return second_seen(at) or _shore_bite(at) != 0.0
+
 ## Wynurzenie: ugryzienie wszystkich w zasięgu (gracze w wodzie pod pyskiem), potem odsłonięta przez UP_TIME.
 func _surface() -> void:
 	var ph := clampi(phase - 1, 0, 2)
@@ -689,7 +738,7 @@ func _surface() -> void:
 				continue
 			if _strike_hits(p, second_x):
 				p.deliver_hit(1, Vector2(second_x, surf_y), "leech")
-		_event.rpc("surface2")
+		_event.rpc("surface2", 0, false, second_x)
 		second_x = -1.0
 	if victim != null and not victim.dead:
 		_begin_grab(victim)
@@ -762,9 +811,10 @@ func _begin_grab(victim: Node2D) -> void:
 	mode = Mode.GRAB
 	_t_mode = GRAB_TIME
 	grab_victim_id = int(victim.player_id)
-	_face_left = true
-	victim.deliver_grab(true, Vector2(global_position.x - _grab_dx(), surf_y))
-	_event.rpc("grab")
+	var dx := victim.global_position.x - global_position.x
+	_face_left = dx < 0.0 if absf(dx) > GRAB_SIDE else _face_left          # po stronie, po której stał: do 1.7.978 zawsze z lewej, więc gracza z prawej przerzucało przez ciało
+	victim.deliver_grab(true, Vector2(global_position.x + (-_grab_dx() if _face_left else _grab_dx()), surf_y))
+	_event.rpc("grab", 0, _face_left)
 
 func _release(success: bool) -> void:
 	var ph := clampi(phase - 1, 0, 2)
@@ -798,18 +848,21 @@ func take_hit(info: Dictionary) -> Dictionary:
 		return {}
 	var surfaced := surfaced_now()
 	var before := hp
+	_push = int(signf((info.get("dir", Vector2.ZERO) as Vector2).x))
 	if mode == Mode.GRAB and _grab_victim != null and String(info.get("type", "")) == "melee" and int(info.get("shooter", -1)) == int(_grab_victim.player_id):
 		_grab_dmg += float(info["amount"]) * (GRAB_MELEE_MULT - 1.0)       # cios chwyconego liczy się podwójnie (reszta w _hit)
 	_hit(float(info["amount"]), surfaced)
 	return {"hit": true, "dealt": before - hp, "killed": state == State.DEAD,
 		"mat": Arsenal.Mat.FLESH if (surfaced or revealed) else Arsenal.Mat.WATER}
 
-func take_bullet_dir(_from_pos: Vector2, dmg: float, _dir: Vector2) -> void:
+func take_bullet_dir(_from_pos: Vector2, dmg: float, dir: Vector2) -> void:
 	if NoiseMgr.is_server():
+		_push = int(signf(dir.x))
 		_hit(dmg, mode == Mode.UP or mode == Mode.GRAB)
 
-func take_bullet(_from_pos: Vector2, dmg: float = 8.0) -> void:
+func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	if NoiseMgr.is_server():
+		_push = int(signf(global_position.x - from_pos.x))
 		_hit(dmg, mode == Mode.UP or mode == Mode.GRAB)
 
 func _hit(dmg: float, surfaced: bool) -> void:
@@ -873,7 +926,7 @@ func _send_state(now: bool) -> void:
 		return
 	_net_t = 0.066
 	_sync.rpc(state, hp, max_hp, mode, revealed, phase, global_position.x, grab_victim_id, grab_progress, grab_time_left, second_x, spit_mark, LagComp.snap_t(),
-		SURGE_STATES.find(surge_state), _surge_sync_t(), -1 if _face_left else 1)
+		SURGE_STATES.find(surge_state), _surge_sync_t(), -1 if _face_left else 1, _push)
 
 ## Zegar fali dla dołączającego: w opadaniu liczony z poziomu wody, bo przerwana zapowiedź opada z niska, a nie z pełnej fali.
 func _surge_sync_t() -> float:
@@ -881,7 +934,8 @@ func _surge_sync_t() -> float:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(s: int, h: float, mh: float, m: int, rev: bool, ph: int, x: float, gv: int, gp: float, gt: float, sx: float, sm: Vector2, t := -1.0,
-		sg := 0, sgt := 0.0, fl := 0) -> void:
+		sg := 0, sgt := 0.0, fl := 0, push := 0) -> void:
+	_push = push
 	if fl != 0:
 		_face_left = fl < 0                        # zwrot rozstrzyga serwer: liczony osobno u każdego różnił się i kwas leciał z karku
 	if not _have_srv:                             # pierwszy stan od serwera (dołączenie): zdarzeń sprzed wejścia nie będzie
@@ -944,9 +998,10 @@ func _client_tick(delta: float) -> void:
 		if _retreat_t > 0.0 and absf(global_position.x - x0) > SHIFT_STEP:
 			_shift += x0 - global_position.x                         # cofnięcie po uwolnieniu: ciało dojeżdża płynnie, jak u serwera
 
+## `at`: miejsce drugiego punktu zasadzki (px) — stan z `second_x` potrafi przyjść po zdarzeniu albo je wyprzedzić.
 ## `who`: przy wynurzeniu `player_id` ugryzionego, po którego sięga paszcza (0 — nikt).
 @rpc("authority", "call_local", "reliable")
-func _event(kind: String, who := 0, left := false) -> void:
+func _event(kind: String, who := 0, left := false, at := -1.0) -> void:
 	var pos := global_position
 	match kind:
 		"awaken":
@@ -966,7 +1021,7 @@ func _event(kind: String, who := 0, left := false) -> void:
 			Audio.play_variant_at("leech_growl", 2, pos, Audio.BUS_STALKER, -2.0, 1.0)
 			_shake_near(3.0)
 		"grab":
-			_face_left = true                                            # ofiara przypięta zawsze po lewej (`_begin_grab`): zwrot od razu, a nie po końcu ugryzienia
+			_face_left = left                                 # strona ofiary (`_begin_grab`): zwrot od razu, a nie po końcu ugryzienia
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -4.0, 1.0)
 			Audio.play_variant_at("step_water", 3, pos, Audio.BUS_WORLD, 2.0, 0.45)
 			_shake_near(4.0)
@@ -1027,8 +1082,9 @@ func _event(kind: String, who := 0, left := false) -> void:
 			Lights.flicker_until_ms = Time.get_ticks_msec() + 1800
 			_shake_near(5.0)
 		"surface2":
-			Vfx.body_splash(get_parent(), Vector2(second_x if second_x >= 0.0 else pos.x, pos.y), 1.3)
-			Audio.play_variant_at("step_water", 3, Vector2(second_x if second_x >= 0.0 else pos.x, pos.y), Audio.BUS_WORLD, 2.0, 0.55)
+			var spot := Vector2(second_spot(at if at >= 0.0 else pos.x), pos.y)
+			Vfx.body_splash(get_parent(), spot, 1.3, second_geyser(at), clampf((at - spot.x) / SHORE_REACH, -1.0, 1.0) if at >= 0.0 else 0.0)
+			Audio.play_variant_at("step_water", 3, spot, Audio.BUS_WORLD, 2.0, 0.55)
 		"death":
 			Audio.play_variant_at("explosion", 2, pos, Audio.BUS_WORLD, -2.0, 0.6)
 			Audio.play_variant_at("leech_shriek", 2, pos, Audio.BUS_STALKER, -2.0, 0.7)
@@ -1128,6 +1184,7 @@ func _on_hit_flash() -> void:
 	if _react_cd <= 0.0:
 		_react_cd = REACT_EVERY
 		_hit_seq += 1
+		_hit_push = _push
 
 func _animate_sprite(delta: float) -> void:
 	if _spr.is_empty():
@@ -1141,7 +1198,7 @@ func _animate_sprite(delta: float) -> void:
 	var want := ""
 	if state == State.DEAD:
 		want = _res("death")
-	elif one and (up or _anim == "dive"):
+	elif one and (up or _anim == "dive") and not (mode == Mode.GRAB and _anim == "strike" and _anim_t >= BITE_GRAB):
 		want = _res(_anim)
 	elif mode == Mode.GRAB:
 		want = "grab"
