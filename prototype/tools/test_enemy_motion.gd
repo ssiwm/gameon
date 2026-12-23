@@ -3789,7 +3789,9 @@ func _process(_dt: float) -> bool:
 					e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, reference * rate)
 					if own and rate > 0.0: expected += reference * rate * dt * TAU / float(e.call("gait_cycle_px"))
 					if f % 10 == 0: geometry(e, kind)
-				check("%s %d fps rate=%s" % [kind, fps, rate], absf(float(e.get("_phase")) - expected) < 0.0001)
+				# SPEC `stand` (Ślepiec): pierwsza klatka marszu z postoju zaczyna od fazy, w której jedna stopa niesie ciężar (`_start_phase`)
+				var start := expected / float(fps) * 2.0 if Enemy.SPEC[kind].has("stand") else 0.0
+				check("%s %d fps rate=%s" % [kind, fps, rate], absf(float(e.get("_phase")) - expected) < 0.0001 + start)
 				if Enemy.SPEC[kind].get("crawler", false) and rate > 0.0:
 					var crawl_px: float = 4.0 * float(e.call("_crawl_step")) * float(e.get("_scale")) / Enemy.PX
 					check("%s crawl cycle from limb reach (%.1f px)" % [kind, crawl_px], absf(float(e.call("gait_cycle_px")) - crawl_px) < 0.001)

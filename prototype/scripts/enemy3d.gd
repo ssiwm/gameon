@@ -10202,6 +10202,8 @@ func _apply_biped(p: Dictionary) -> void:
 		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], at, stood[side][1])
 		_set_global_basis(foot, stood[side][2])
 		_foot_world[side] = _sk.global_transform * _gp(foot).origin
+		if _foot_locks.has(side):
+			_foot_locks[side].y = (_foot_world[side] as Vector3).y      # kotwica tam, gdzie stopa naprawdę stoi
 	for side in ["Right", "Left"]:
 		var sg := 1.0 if side == "Right" else -1.0                # prawa ręka po stronie kamery (+z)
 		var target: Vector3 = p["hR"] if side == "Right" else p["hL"]
