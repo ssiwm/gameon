@@ -461,7 +461,7 @@ LAYOUT = {
         "mag_plate": P((1036.0, -240.0), "FLOOR PLATE", (0, -40), 2, **{"with": "mag_tube"}),
         "cartridge": P((924.0, -72.0), "7.62 × 39", (0, -14), 2, field=[620.0, -180.0], ftag=[0, -14]),
         # --- krótka lufa: bez wycioru i bez ucha wycioru
-        "barrel_short": V("m83_short", "barrel", (680.0, 74.0), "SHORT BARREL", (-60, 26), 25, stag=[126, -36], soot=1.0, wear="barrel", dx=-114.7,
+        "barrel_short": V("m83_short", "barrel", (680.0, 74.0), "SHORT BARREL", (-60, 26), 25, stag=[128, -42], soot=1.0, wear="barrel", dx=-114.7,
                           drops=["cleaning_rod", "detent", "sight_front"], move={"brake": [860.0, 62.0], "m83_hider": [860.0, 62.0], "m83_pbs1": [934.0, 62.0]}, **W),
         "gas_tube_short": V("m83_short", "gas_tube", (924.0, 230.0), "GAS TUBE", (0, -26), 12, soot=1.0, field=[770.0, 200.0], ftag=[0, -28]),
         "hg_upper_short": V("m83_short", "hg_upper", (960.0, 156.0), "UPPER HANDGUARD", (0, -28), 13, soot=0.4, **{"with": "gas_tube_short"}),
