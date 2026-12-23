@@ -232,7 +232,7 @@ vec3 lx_albedo(vec3 wat, Lx o) {
 }
 """
 const FLARE_MURK := "vec3(1.0, 0.44, 0.22)"        ## × kolor wody: barwa światła flary (jak `flare.gd`)
-const RING_GLOW := "0.36, 0.47, 0.44"    ## kręgi mają słabe własne światło, bo w ciemności to jedyny ślad Pijawki (tak samo jasne jak obręcze do 1.7.990)
+const RING_GLOW := "0.36, 0.47, 0.44"    ## kręgi mają słabe własne światło, bo w ciemności to jedyny ślad Pijawki (tak samo jasne jak obręcze do 1.7.986)
 
 ## Wstawki w kod tafli basenu (znaczniki w `Level3D.LIQUID_TOP`).
 const POOL_IN := "Lx lx = lx_all(p);"
