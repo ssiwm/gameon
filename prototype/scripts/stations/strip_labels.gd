@@ -14,6 +14,7 @@ const SIZE_NOTE := 6.5
 const SIZE_TITLE := 18.0
 const DUE := Color(1.0, 0.52, 0.38)           ## zużycie od progu wymiany
 const MARGIN := 3.0
+const BAR_TOP := 0.895                        ## góra paska klawiszy i faz (ułamek wysokości ekranu)
 
 var view: StripView
 var title := ""
@@ -81,6 +82,10 @@ func layout() -> Array:
 		if tag.x < -w * 0.4 or tag.x > size.x + w * 0.4 or tag.y < 0.0 or tag.y > size.y + h:
 			continue                                              # przybliżenie w oględzinach: część poza kadrem
 		tag.x = clampf(tag.x, w * 0.5 + MARGIN * u, size.x - w * 0.5 - MARGIN * u)
+		if view.zoomed and not hot and tag.y + h > size.y * BAR_TOP:
+			continue                                              # sąsiad zasłonięty paskiem klawiszy
+		if view.zoomed and hot:
+			tag.y = minf(tag.y, size.y * BAR_TOP - MARGIN * u - h + px * 0.78)     # zbliżenie: nazwa nad paskiem klawiszy, nie pod nim
 		var at := screen(l["at"])
 		var rect := Rect2(tag.x - w * 0.5, tag.y - px * 0.78, w, h)
 		var to := Vector2(tag.x, tag.y + 2.0 * u + h - px if tag.y < at.y else tag.y - px * 0.86)     # od dopisków, nie przez nie

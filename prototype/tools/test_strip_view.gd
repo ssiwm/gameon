@@ -262,6 +262,7 @@ func _look(v: StripView, labels: Control, what: String) -> void:
 		labels.size = size
 		var mine: Array = labels.layout().filter(func(l: Dictionary) -> bool: return l["id"] == n)
 		check("%s: podpis przybliżonej %s" % [what, n], mine.size() == 1 and Rect2(Vector2.ZERO, size).encloses(mine[0]["rect"]))
+		check("%s: podpis przybliżonej %s nad paskiem klawiszy" % [what, n], mine.size() == 1 and not Rect2(BAR.position * size, BAR.size * size).intersects(mine[0]["rect"]))
 		v.zoomed = false
 	# strzałkami da się dojść do każdej części
 	var seen := {}
