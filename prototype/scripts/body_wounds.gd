@@ -45,6 +45,45 @@ const FRAG := """
 	}
 """
 
+## Rana Ślepca (SPEC `wounds.ragged`, raport Slepiec-AAA etap 4, runda 1 krytyka): brzeg z szumu w układzie rany zamiast z UV, bo na gładkiej czaszce
+## o rzadkim atlasie iloczyn sinusów dawał regularną gwiazdę; lej jest matowy i czarny, a krew barwi własne światło kości na czerwono, zamiast je gasić, bo na nim po ciemku
+## opiera się czytelność głowy. Trzosek i Skoczek zostają przy `FRAG`.
+const RAGGED_FN := """
+float pin_cell(ivec3 c) {
+	uvec3 q = uvec3(c + ivec3(4096)) * uvec3(1597334673u, 3812015801u, 2798796415u);
+	uint n = (q.x ^ q.y ^ q.z) * 1597334673u;
+	return float(n >> 8u) / 16777216.0;
+}
+float pin_noise(vec3 p) {
+	ivec3 i = ivec3(floor(p));
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 lo = mix(vec4(pin_cell(i), pin_cell(i + ivec3(0, 1, 0)), pin_cell(i + ivec3(0, 0, 1)), pin_cell(i + ivec3(0, 1, 1))),
+			vec4(pin_cell(i + ivec3(1, 0, 0)), pin_cell(i + ivec3(1, 1, 0)), pin_cell(i + ivec3(1, 0, 1)), pin_cell(i + ivec3(1, 1, 1))), f.x);
+	return mix(mix(lo.x, lo.y, f.y), mix(lo.z, lo.w, f.y), f.z) - 0.5;
+}
+"""
+const RAGGED := {
+	"float r = length(q) + torn;": """float r = length(q);
+			if (r < 2.2) {
+				vec3 side = normalize(cross(pin_down[i].xyz, pin_out[i].xyz));
+				vec3 l = vec3(dot(q, pin_down[i].xyz), dot(q, side), dot(q, pin_out[i].xyz)) + float(i) * 7.3;
+				r += 0.75 * pin_noise(l * 2.1) + 0.45 * pin_noise(l * 5.3);
+			}""",
+	"smoothstep(0.42, 0.60, r)": "smoothstep(0.22, 0.42, r)",
+	"EMISSION *= 1.0 - 0.8 * max(pb, pd);": "EMISSION *= mix(vec3(1.0), vec3(0.80, 0.36, 0.30), max(pb, pd)) * (1.0 - 0.9 * pk);",
+	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
+}
+
+static func code(cfg: Dictionary) -> Array:
+	if not bool(cfg.get("ragged", false)):
+		return [FN, FRAG]
+	var frag := FRAG
+	for a: String in RAGGED:
+		frag = frag.replace(a, String(RAGGED[a]))
+	return [FN + RAGGED_FN, frag]
+
+
 var added := 0                                ## trafienia z raną (testy)
 var _list: Array = []                         ## {bone, at, down, out — w układzie kości; r, r0 (m), k, run, to (promienie rany)}
 var hold := []                                ## [[kość, waga, punkt w układzie kości], …] dla następnej nowej rany: idzie za skórą, nie za jedną kością (SPEC `wounds.skinned`)

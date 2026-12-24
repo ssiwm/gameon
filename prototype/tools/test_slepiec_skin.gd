@@ -129,6 +129,32 @@ func _off_skin(e: Node3D) -> float:
 		worst = maxf(worst, sqrt(best) * g.basis.get_scale().x)
 	return worst
 
+## Sylwetka pozy: skóra w px względem stóp; z — 1 dla przedramion i dłoni.
+func _shape(e: Node3D) -> PackedVector3Array:
+	var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
+	var out := PackedVector3Array()
+	var skin := _skin(e)
+	@warning_ignore("integer_division")
+	var per := _bo.size() / _v.size()
+	for v in range(0, skin.size(), 3):
+		var top := 0
+		for j in per:
+			if _we[v * per + j] > _we[v * per + top]:
+				top = j
+		var p := (g * skin[v] - e.global_position) / PX
+		out.append(Vector3(p.x, p.y, 1.0 if e.call("_is_forearm", _bind[_bo[v * per + top]]) else 0.0))
+	return out
+
+## Odległość punktu od najbliższej skóry i od najbliższej skóry poza przedramionami, px.
+func _near(shape: PackedVector3Array, at: Vector2) -> Vector2:
+	var best := Vector2(INF, INF)
+	for p in shape:
+		var d := Vector2(p.x, p.y).distance_squared_to(at)
+		best.x = minf(best.x, d)
+		if p.z == 0.0:
+			best.y = minf(best.y, d)
+	return Vector2(sqrt(best.x), sqrt(best.y))
+
 func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames < 3:
@@ -158,6 +184,32 @@ func _wounds() -> void:
 			lat = off_by
 			worst_at = at
 	_ok(lat <= 1.0, "16 trafień w ciało: rana najdalej %.2f px od punktu trafienia (≤ 1, najgorzej w %s)" % [lat, worst_at])
+	# w pozach punkty bierze się z sylwetki tej pozy; kula w tułów nie zostawia rany na ręce, która przed nim wisi (runda 1 krytyka)
+	for st in [["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT], ["przysiad", "idle", 0.0, Mind.COIL], ["zamach", "windup", 0.0, Mind.FIGHT]]:
+		lat = 0.0
+		var n := 0
+		var astray := 0
+		for ph in 3:
+			_go(e, st[1], 0.5 + 0.13 * ph, st[2], {"mind": st[3]})
+			var shape := _shape(e)
+			for y in range(5, 23, 3):
+				for x in range(-8, 12, 2):
+					var near: Vector2 = _near(shape, Vector2(x, y))
+					if near.x > 0.4:
+						continue                                # poza sylwetką
+					e.revive()
+					e.add_wound(Vector2(x / Enemy3D.WOUND_IN, -y))
+					if (e.get("_pins").call("_all") as Array).is_empty():
+						_ok(false, "%s: trafienie w sylwetkę (%d, %d) bez rany" % [st[0], x, y])
+						continue
+					var w: Dictionary = (e.get("_pins").call("_all") as Array)[0]
+					var p: Vector3 = e.get("_pins").call("_where", e.get("_sk"), w)
+					lat = maxf(lat, Vector2(p.x - e.global_position.x - x * PX, p.y - e.global_position.y - y * PX).length() / PX)
+					n += 1
+					if near.y <= 0.8 and e.call("_is_forearm", int(w["bone"])):
+						astray += 1
+			e.revive()
+		_ok(n >= 40 and lat <= 1.1 and astray == 0, "%s: %d trafień w sylwetkę, rana najdalej %.2f px od punktu (≤ 1,1: do 1 px tułów wygrywa z ręką przed nim), z tułowia ani nóg na rękę: %d" % [st[0], n, lat, astray])
 	# strefa z serwera stoi nad stopami, a czaszka wychodzi w marszu przed nią: rana ma być na niej, od strony strzelca
 	for st in [["postój", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
 		var where: Array[float] = []
@@ -209,26 +261,24 @@ func _wounds() -> void:
 	_ok(int(_par(e, "pin_n")) == 0, "po ożywieniu bez ran")
 	e.free()
 
-func _strike(e: Node3D, action: String, prey: float) -> Array:
+## Cios z kontraktu widoku: `claws` to celne trafienia prawą i lewą dłonią, liczone przez serwer (enemy_blind.gd `strike`).
+func _strike(e: Node3D, action: String, claws: Array) -> Array:
 	for i in 18:
-		_step(e, "windup", 0.0, {"winding": true, "windup_remaining": 0.30 - i * DT, "windup_duration": 0.30, "motion_action": action, "prey": prey, "mind": Mind.FIGHT})
+		_step(e, "windup", 0.0, {"winding": true, "windup_remaining": 0.30 - i * DT, "windup_duration": 0.30, "motion_action": action, "prey": 9.0, "mind": Mind.FIGHT})
 	e.trigger("attack", action)
-	_go(e, "idle", 0.6, 0.0, {"prey": prey, "mind": Mind.FIGHT})
+	_go(e, "idle", 0.6, 0.0, {"prey": 9.0, "mind": Mind.FIGHT, "claws": claws, "life": 2})
 	var g: Variant = _par(e, "claw_gore")
 	return [0.0, 0.0] if g == null else [(g as PackedVector4Array)[0].w, (g as PackedVector4Array)[1].w]
 
 func _claws() -> void:
 	var e := _make()
-	var miss := _strike(e, "claw", INF)
-	var far := _strike(e, "claw", 20.0)
-	var right := _strike(e, "claw", 9.0)
-	var both := _strike(e, "claw_l", 9.0)
-	var more := _strike(e, "claw", 9.0)
-	for i in 4:
-		_strike(e, "claw", 9.0)
-	var most := _strike(e, "claw", 9.0)
+	var miss := _strike(e, "claw", [0, 0])
+	var right := _strike(e, "claw", [1, 0])
+	var both := _strike(e, "claw_l", [1, 1])
+	var more := _strike(e, "claw", [2, 1])
+	var most := _strike(e, "claw", [3, 1])
 	var top: Array = (Enemy3D.SPEC["slepiec"] as Dictionary)["claw_gore"]
-	_ok(miss == [0.0, 0.0] and far == [0.0, 0.0], "pudło: pazury czyste")
+	_ok(miss == [0.0, 0.0], "pudło tuż przed graczem: pazury czyste")
 	_ok(right[0] > 0.05 and right[1] == 0.0, "celny cios prawą: krew tylko na prawej (%.3f, %.3f m)" % right)
 	_ok(both[0] == right[0] and both[1] > 0.05, "celny cios lewą: krew na obu (%.3f, %.3f m)" % both)
 	_ok(more[0] > right[0] and is_equal_approx(most[0], float(top[-1])), "kolejne ciosy: więcej krwi, najwięcej %.3f m" % most[0])
@@ -238,13 +288,24 @@ func _claws() -> void:
 		var g: PackedVector4Array = _par(e, "claw_gore")
 		off = maxf(off, Vector3(g[0].x, g[0].y, g[0].z).distance_to(e.claws_world("Right")))
 	_ok(off < 0.01, "krew idzie z dłonią w marszu (najdalej %.3f m)" % off)
+	# restart misji u żywego: `revive` nie ma, zmienia się tylko licznik z serwera
+	_hit(e, Vector2(2, -14))
+	_step(e, "idle", 0.0, {"claws": [3, 1], "life": 2})
+	var kept := int(_par(e, "pin_n"))
+	_step(e, "sleep", 0.0, {"claws": [0, 0], "life": 3})
+	_ok(kept == 1 and int(_par(e, "pin_n")) == 0 and (_par(e, "claw_gore") as PackedVector4Array)[0].w == 0.0, "żywy po restarcie misji: bez ran i z czystymi pazurami (ran przed %d)" % kept)
+	_strike(e, "claw", [1, 0])
 	e.revive()
 	_ok((_par(e, "claw_gore") as PackedVector4Array)[0].w == 0.0, "po ożywieniu pazury czyste")
+	e.free()
+	e = _make()                                     # dołączający w trakcie walki
+	_step(e, "idle", 0.0, {"claws": [2, 1], "life": 1})
+	_ok((_par(e, "claw_gore") as PackedVector4Array)[0].w > 0.05, "dołączający widzi krew na pazurach sprzed wejścia")
 	e.free()
 
 func _stretch() -> void:
 	var e := _make()
-	for st in [["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
+	for st in [["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT], ["zamach", "windup", 0.0, Mind.FIGHT]]:
 		var many := 0
 		var worst := 0.0
 		_go(e, st[1], 0.5, st[2], {"mind": st[3]})
@@ -264,7 +325,7 @@ func _stretch() -> void:
 	for i in 20:
 		e.add_wound(Vector2(-3.0 + i * 0.3, -14.0))
 	var hit := (Time.get_ticks_usec() - t) / 20000.0
-	_ok(hit < 5.0, "koszt trafienia %.2f ms" % hit)
+	_ok(hit < 4.0, "koszt trafienia %.2f ms" % hit)
 	e.free()
 
 func _others() -> void:

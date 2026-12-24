@@ -147,8 +147,8 @@ const SPEC := {
 	# `hears`: nasłuch, zapowiedź szarży i pobudka w ciele (blind_motion.gd). Zwrot 0,30 s z głową przodem i krokami (`turn_ahead`: części czasu obrotu,
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
-	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.85, 0.26, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
-		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "skull": 0.28, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.74, 0.30, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
+		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "arms": 1.0, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -1279,6 +1279,8 @@ func motion_context(info: Dictionary) -> void:
 		_wolf.info(info)
 	if _blind != null:
 		_blind.info(info)
+	if _spec.has("claw_gore"):
+		_body_state(info)
 	if _vein_rig != null:
 		if int(info.get("state", 0)) == 0 and int(_vein_info.get("state", 0)) == 1:
 			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
@@ -2213,6 +2215,8 @@ const HIT_STEP_LIFT := 0.06                ## ułamek długości nogi: uniesieni
 const WOUND_MAX := 12
 const WOUND_STEP := 5                      ## co który wierzchołek siatki jest próbką skóry
 const WOUND_LAT := 0.35                    ## m świata: najdalej w poprzek promienia od kamery, z którego bierzemy punkt skóry
+const WOUND_FLEX := 0.6                    ## m świata: tak daleko od promienia szukamy skóry niesionej przez kilka kości (`skinned`), zanim policzymy jej prawdziwe miejsce
+const WOUND_FIRM := 0.9                    ## od tej wagi najcięższej kości próbkę niesie ona sama
 const WOUND_IN := 0.6                      ## punkt trafienia przesunięty ku osi ciała (kula trafia brzeg prostokąta strefy, skóra jest bliżej osi)
 const WOUND_FN := """
 uniform vec4 wounds[12];          // xy: UV środka rany, z: promień w UV, w: siła 0..1 (rany Wołka, V1)
@@ -3094,7 +3098,8 @@ func _prepare_materials(veiled: bool) -> void:
 		code = code.replace("//WOUNDFN", CLAW_FN + "//WOUNDFN").replace("//WOUNDFRAG", CLAW_FRAG + "\t//WOUNDFRAG")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
-		code = code.replace("//WOUNDFN", BodyWounds.FN).replace("//WOUNDFRAG", BodyWounds.FRAG)
+		var pinned := BodyWounds.code(_spec["wounds"])
+		code = code.replace("//WOUNDFN", String(pinned[0])).replace("//WOUNDFRAG", String(pinned[1]))
 	code = code.replace("//WOUNDFN", WOUND_FN if _spec.has("wounds") else "").replace("//WOUNDFRAG", WOUND_FRAG if _spec.has("wounds") else "")
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -3605,7 +3610,6 @@ func _pins_update(delta: float) -> void:
 
 ## Krew na pazurach po celnym ciosie (SPEC `claw_gore`: m promienia po kolejnych trafieniach tą samą dłonią; raport Slepiec-AAA W3). Idzie z dłonią, także
 ## na zwłokach, do ożywienia. Kod shadera dostaje tylko wróg z tym polem, a poszarpany brzeg liczy się z UV, więc nie pełznie po skórze w zamachu.
-const CLAW_LANDED := 14.0                       ## px: dalej pazury i tak nikogo nie dosięgły (pudło)
 const CLAW_FN := """uniform vec4 claw_gore[2];
 """
 const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
@@ -3619,6 +3623,20 @@ const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
 	}
 """
 var _claw_hits := [0, 0]                     ## celne ciosy prawą i lewą dłonią, najwyżej tyle, ile promieni w `claw_gore`
+var _restarts := -1                              ## licznik restartów z kontraktu widoku (−1 = jeszcze nic): zmiana u żywego zmywa rany
+
+## Kontrakt widoku `claws` i `life` (enemy_blind.gd `net_bits`): o trafieniu i restarcie rozstrzyga serwer. Restart nie woła `revive` u żywego wroga,
+## więc po porażce drużyny chodził dalej z ranami i krwią. Cios niesie zegar obrazu, więc krew u klienta nie wyprzedza uderzenia.
+func _body_state(info: Dictionary) -> void:
+	var life := int(info.get("life", -1))
+	if life >= 0:
+		if _restarts >= 0 and life != _restarts and _pins != null:
+			_pins.clear(_mats)
+		_restarts = life
+	var now: Array = info.get("claws", _claw_hits)
+	if now[0] != _claw_hits[0] or now[1] != _claw_hits[1]:
+		_claw_hits = [now[0], now[1]]
+		_claws_update()
 
 func _claws_update() -> void:
 	var at := PackedVector4Array([Vector4.ZERO, Vector4.ZERO])
@@ -3690,9 +3708,6 @@ func trigger(clip: String, action := "") -> void:
 			_maw = mini(_maw + 1, (_spec["maw"] as Array).size())
 		if next == "rake" and _wolf != null:
 			_wolf.rake_hit()
-		if _spec.has("claw_gore") and next.begins_with("claw") and is_finite(_prey) and signf(_prey) == signf(_face) and absf(_prey) <= CLAW_LANDED:
-			var struck := 1 if next.ends_with("_l") else 0
-			_claw_hits[struck] = mini(_claw_hits[struck] + 1, (_spec["claw_gore"] as Array).size())
 		if next in RELEASES and _motion_weight > 0.0:
 			# zapowiedź szarży Wołka (A2): z postawy na kostkach od razu galop — przejście z ostatniej pozy zapowiedzi, bez części „odzyskania”
 			# klipu (wraca do pozy stojącej i na 0,1 s prostowała go w pierwszym susie)
@@ -4360,24 +4375,55 @@ func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 	var best_bone := -1
 	var best_at := Vector3.ZERO
 	var tight := float(cfg.get("tight", 4.0))      # kara za odległość od promienia: Ślepiec ma ręce daleko przed tułowiem, przy 4 rana z brzucha uciekała na przedramię
+	var arms: float = float(cfg.get("arms", 0.0)) * PX     # w tej odległości od promienia skóra tułowia wygrywa z ręką, która wisi przed nim
+	var on_body := false
+	var flex: Array = data.get("flex", [])         # skóra niesiona przez kilka kości (`skinned`): sama najcięższa kość myli się w rozkroku o pół metra
+	var reach := WOUND_LAT if flex.is_empty() else WOUND_FLEX
+	var slots: Array[Transform3D] = []
+	if not flex.is_empty():
+		for b: Array in data["slots"]:
+			slots.append(to_w * _gp(int(b[0])) * (b[1] as Transform3D))
+	var bn := -1
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	for bind in data["binds"]:
+		bn += 1
 		var bi := int(bind[0])
 		if only >= 0 and bi != only:
 			continue
 		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
 		var c := xf * (bind[4] as Vector3)
 		var dc := c - hit_w
-		if (dc - toward * dc.dot(toward)).length() > WOUND_LAT + float(bind[5]) * _scale:
+		if (dc - toward * dc.dot(toward)).length() > reach + float(bind[5]) * _scale:
 			continue                                 # cała grupa próbek tej kości daleko od promienia
+		var arm := arms > 0.0 and only < 0 and _is_forearm(bi)
+		if arm and on_body:
+			continue
 		var pts: PackedVector3Array = xf * (bind[2] as PackedVector3Array)
 		var uvs: PackedVector2Array = bind[3]
 		for j in pts.size():
 			var d := pts[j] - hit_w
 			var along := d.dot(toward)
 			var lat := (d - toward * along).length()
+			if lat > reach:
+				continue
+			if not flex.is_empty():
+				var by: Array = flex[bn][j]
+				if not by.is_empty():
+					var err: float = by[0]                 # najdalej tak daleko od miejsca liczonego jedną kością; bez szans na wygraną nie liczymy
+					if only >= 0 and err > 0.5 * WOUND_FLEX:
+						continue                             # skóra, którą głowa dzieli z karkiem, to już nie czaszka
+					if lat - err > WOUND_LAT or (along + err - tight * maxf(lat - err, 0.0) <= best and (on_body or arm or lat - err > arms)):
+						continue
+					d = -hit_w
+					for k in range(1, by.size(), 3):
+						d += slots[int(by[k])] * (by[k + 1] as Vector3) * float(by[k + 2])
+					along = d.dot(toward)
+					lat = (d - toward * along).length()
 			if lat > WOUND_LAT:
 				continue
+			if arms > 0.0 and not arm and not on_body and lat <= arms:
+				on_body = true
+				best = -INF                            # tułów jest na promieniu: ręka z wcześniejszych kości odpada
 			var score := along - tight * lat           # najbliżej kamery i promienia: widoczna strona ciała
 			if score > best:
 				best = score
@@ -4394,7 +4440,7 @@ func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 		if not hold.is_empty():
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		_pins.hold = hold
-		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else 1.0) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		wounds_added += 1
 		last_wound_uv = uv
 		return true
@@ -4615,6 +4661,11 @@ func _push_wound_dirs() -> void:
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("wound_dir", arr)
 
+## Przedramię, dłoń i pazury: wiszą przed tułowiem, więc bez SPEC `wounds.arms` zbierały rany po kulach w brzuch i wyglądały na zakrwawione ciosem.
+func _is_forearm(bone: int) -> bool:
+	var n := String(_sk.get_bone_name(bone))
+	return n.contains("ForeArm") or n.contains("Hand") or n.contains("Claw")
+
 ## Trafienie w głowę (SPEC `wounds.skull`: część promienia czaszki): strefa z serwera stoi nad stopami, a pochylona czaszka wychodzi w marszu przed nią,
 ## więc kula z przodu zostawiała ranę na potylicy. Rana siada na czaszce od strony strzału, najwyżej o tę część promienia od jej środka.
 func _skull_spot(data: Dictionary, hit_w: Vector3, from_side: float, part: float) -> Vector3:
@@ -4665,16 +4716,20 @@ func _wound_data() -> Dictionary:
 		return out
 	var nb := bones.size() / verts.size()
 	var groups := {}
+	var skinned := bool((_spec.get("wounds", {}) as Dictionary).get("skinned", false))
 	for i in range(0, verts.size(), WOUND_STEP):
 		var top := 0
 		for j in range(1, nb):
 			if weights[i * nb + j] > weights[i * nb + top]:
 				top = j
+		if skinned and weights[i * nb + top] < WOUND_FIRM and i % (2 * WOUND_STEP) != 0:
+			continue                                 # co druga: miejsce tej próbki liczy się z kilku kości, czyli kilka razy drożej
 		var b := bones[i * nb + top]
 		if not groups.has(b):
 			groups[b] = []                             # indeksy (tablice Packed* to wartości — `append` na kopii by przepadł)
 		(groups[b] as Array).append(i)
 	var binds := []
+	var flex := []
 	for b in groups:
 		var bone := skin.get_bind_bone(b)
 		if bone < 0:
@@ -4686,6 +4741,22 @@ func _wound_data() -> Dictionary:
 		for i in groups[b]:
 			pts.append(verts[i])
 			guv.append(uvs[i])
+		if skinned:
+			var by_all := []
+			for i in groups[b]:
+				var by := [0.0]                           # [błąd jednej kości, m; kość, punkt, waga; …]
+				var top := 0.0
+				var sum := 0.0
+				for k in range(i * nb, i * nb + nb):
+					top = maxf(top, weights[k])
+					if weights[k] > 0.03:
+						sum += weights[k]
+						by.append_array([bones[k], verts[i], weights[k]])
+				for k in range(3, by.size(), 3):
+					by[k] /= sum
+				by[0] = (1.0 - top) * WOUND_FLEX
+				by_all.append(by if top < WOUND_FIRM else [])
+			flex.append(by_all)
 		var bp := skin.get_bind_pose(b)
 		var local: PackedVector3Array = bp * pts
 		var c := Vector3.ZERO
@@ -4717,7 +4788,13 @@ func _wound_data() -> Dictionary:
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
-	if bool((_spec.get("wounds", {}) as Dictionary).get("skinned", false)):
+	if skinned:
+		var slots := []
+		for b in skin.get_bind_count():
+			var bone := skin.get_bind_bone(b)
+			slots.append([bone if bone >= 0 else _sk.find_bone(skin.get_bind_name(b)), skin.get_bind_pose(b)])
+		out["flex"] = flex
+		out["slots"] = slots
 		out["bones"] = bones
 		out["weights"] = weights
 	_wound_cache[kind] = out

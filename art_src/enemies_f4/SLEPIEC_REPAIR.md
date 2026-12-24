@@ -35,7 +35,8 @@ Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `h
 
 - **Wagi** (`rig_secondary.py`, `RELAX["slepiec"]`): przepaska i skóra między udami miały wagi z auto-rigu, które zmieniały się skokiem z jednej nogi
   na drugą, więc w wykroku ciągnęły się między nogami pasma siatki. Wagi miednicy, ud i przepaski liczy teraz rozkład harmoniczny (gładkie przejście
-  między miejscami, które na pewno należą do jednej kości). Kości łachmana (`rag_*`), rąk i stóp zostają nietknięte. Siatka i liczba trójkątów bez zmian.
+  między miejscami, które na pewno należą do jednej kości). Rozkład obejmuje też barki, ramiona i klatkę: zmieniło się 8633 z 23 023 wierzchołków, z tego ok. 3400 na wysokości
+  1,0–1,6 m (zniknął ostry płat pod uniesionym ramieniem). Kości łachmana (`rag_*`), rąk i stóp zostają nietknięte. Siatka i liczba trójkątów bez zmian.
 - **Skóra** (`enemy_skin.py`, `GHOUL`), nakłada ją `bake_enemy_ao.py --only=slepiec` po wypieku AO: mokre mięso z włóknami, sucha i ciemniejsza kość czaszki,
   brudna tkanina, ciemne palce i pazury. Mapa normalnych bezstratnie w WebP (`slepiec_normal.webp`).
 - Kolejność po każdej zmianie: `rig_secondary.py` → `bake_enemy_ao.py --only=slepiec` → import → `tex_vram.py` → import.

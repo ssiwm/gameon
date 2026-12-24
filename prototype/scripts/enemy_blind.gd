@@ -74,6 +74,8 @@ var lunge_dir := 1.0
 var _regain := false         ## wraca do pełnej prędkości po przerwanym hamowaniu
 var skids := false           ## szarża właśnie hamuje (poza, `Mind.SKID`)
 var _hand := ""              ## ręka bieżącego zamachu w obrazie: ustalona na jego początku
+var _claws := [0, 0]         ## trafienia prawą i lewą dłonią od ostatniego restartu (0–3): krew na pazurach w obrazie (enemy3d.gd `claw_gore`)
+var _life := 0               ## licznik restartów (0–3): żywy po restarcie nie przechodzi przez `revive`, a rany mają zniknąć
 var _odd := false            ## klient: parzystość ciosów z serwera (bit 11), dopóki sam żadnego nie widział
 var lunge_pos := Vector2.ZERO ## dokąd (z błędem lokalizacji) leci szarża
 var lunge_cd := 0.0
@@ -101,6 +103,8 @@ func reset() -> void:
 	_listens = false
 	skids = false
 	_regain = false
+	_claws = [0, 0]
+	_life = (_life + 1) % 4
 	_hand = ""
 	_first = -1
 
@@ -247,6 +251,18 @@ func _brake(speed: float, full: float) -> float:
 func attack_action() -> String:
 	return "claw_l" if (_odd if e.visual_attack_seq == 0 else e.visual_attack_seq % 2 == 1) else "claw"
 
+## Cios jak w rdzeniu, a gdy zabrał zdrowie, dłoń zostaje we krwi. Rozstrzyga serwer: zgadywanie z odległości w obrazie gubiło cios powalający
+## i trafienia z 14–20 px, a brudziło pazury po ciosie w nietykalnego. Zdrowie gracza z innego komputera zna jego właściciel, więc tam liczy się trafienie.
+func strike(pp: Node2D) -> bool:
+	if pp == null or not e.hit_lands(pp):
+		return false
+	var had: int = pp.hp
+	pp.deliver_hit(e._scaled_damage(int(e._def["damage"])), e.global_position, e.kind)
+	if pp.hp < had or not pp.is_multiplayer_authority():
+		var k := 1 if String(e.visual_attack_action).ends_with("_l") else 0
+		_claws[k] = mini(_claws[k] + 1, 3)
+	return true
+
 ## Trafiony w zapowiedzi szarży nie stoi (zapowiedź przerwana).
 func on_damaged() -> void:
 	lunge_wind = 0.0
@@ -311,10 +327,10 @@ func _crash_dur() -> float:
 	return float((e._def.get("lunge", {}) as Dictionary).get("crash", 0.0))
 
 ## Stan dla klientów: bit 0 — ogłuszony po uderzeniu, bit 1 — pędzi (poza szarży), bity 2–4 — `Mind`, 5–6 — licznik usłyszanych dźwięków, 7 — źródło
-## po prawej, 8–9 — piętro źródła + 1, 10 — patrzy w prawo, 11 — następny cios lewą ręką.
+## po prawej, 8–9 — piętro źródła + 1, 10 — patrzy w prawo, 11 — następny cios lewą ręką, 12–13 i 14–15 — krew na prawej i lewej dłoni, 16–17 — licznik restartów.
 func net_bits() -> int:
 	return (1 if e._sp == 4 else 0) | (2 if _charging() else 0) | (mind() << 2) | (hear_n << 5) | ((1 if hear_way > 0.0 else 0) << 7) | ((hear_up + 1) << 8) \
-			| ((1 if e._facing > 0.0 else 0) << 10) | ((e.visual_attack_seq % 2) << 11)
+			| ((1 if e._facing > 0.0 else 0) << 10) | ((e.visual_attack_seq % 2) << 11) | (_claws[0] << 12) | (_claws[1] << 14) | (_life << 16)
 
 func mind() -> int:
 	if not e.alive or not e.active or e._sp != 0:
@@ -447,6 +463,8 @@ func view_extra(d: Dictionary) -> void:
 	if e.winding:
 		d["motion_action"] = _hand
 	d["prey"] = _prey_px()
+	d["claws"] = [(bits >> 12) & 3, (bits >> 14) & 3]
+	d["life"] = (bits >> 16) & 3
 
 ## Odległość (px, ze znakiem) do najbliższego gracza przed nim, na tym samym poziomie, albo INF: pazury na obrazie stają na jego ciele (enemy3d.gd
 ## `claw_stop`). Drugi gracz, bliżej za plecami, nie może go zasłaniać. Każdy liczy ją z pozycji, które sam widzi.
