@@ -33,8 +33,10 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
   przechodziły przez nią, dwa zamykały się obok. Chwyt sprawdza `prototype/tools/test_enemy_springs.gd`.
 - `rzeznik_base.glb` — wynik `prototype/tools/prep_enemy3d.py --only=rzeznik` przed łańcuchami; prep sam uruchamia
   `rig_secondary.py rzeznik` (fartuch: łuk 5 łańcuchów z przodu bioder) i zapisuje `prototype/art/enemy3d/rzeznik.glb`.
-  Potem import headless, `python tools/tex_vram.py` (z `prototype/`) i import jeszcze raz. Cały ciąg daje za każdym razem
+  Na końcu prep uruchamia `prototype/tools/rzeznik_chains.py` (raport Rzeznik-AAA etap 6, 1.7.1032): usuwa strzępy, które Meshy zostawił po
+  łańcuchach i sznurówkach, zaszywa dziury i kładzie prawdziwe łańcuchy (100 ogniw po 48 trójkątów) z kaflem stali w pustym rogu atlasu.
+  Potem `python prototype/tools/bake_enemy_ao.py --only=rzeznik` (AO liczy się już z łańcuchami), import headless, `python tools/tex_vram.py` (z `prototype/`) i import jeszcze raz. Cały ciąg daje za każdym razem
   te same bajty.
 
-Siatka z Meshy nie jest zamknięta (brzegi fartucha i ubrań), więc `test_enemy_surface.gd` sprawdza Rzeźnika
+Siatka z Meshy nie jest w pełni zamknięta (po zaszyciu zostaje 35 otwartych krawędzi, wcześniej 1524), więc `test_enemy_surface.gd` sprawdza Rzeźnika
 bez budżetu otwartych krawędzi; rozchodzenie się szwów w pozach dalej musi być 0.

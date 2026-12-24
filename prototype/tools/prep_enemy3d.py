@@ -32,6 +32,7 @@ UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "ne
 SECONDARY = {"kaplan", "rzeznik", "stalker", "podsluchacz", "slepiec", "wolek"}   # E7: włosy i przepaska Stalkera, uszy, łachman Ślepca; przepaska Wołka (Wolek-AAA A4)
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
 HERO = {"wolek"}
+CHAINS = {"rzeznik"}                        ## po łańcuchach fartucha: siatka bez strzępów i łańcuchy na ciele (`rzeznik_chains.py`, raport Rzeznik-AAA etap 6)
 # stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
 # krawędzi, szczeliny w skórze Skoczka). Teraz bez oderwanych fragmentów (`drop_fragments`) i z normalnymi źródła (`transfer_normals`)
 # Trzosek (raport reports/trzosek-model-2026-12-20, 1.7.928): `--clean` od przebudowy 20k, bez niego narożniki dziedziczyły normalne Decimate
@@ -241,6 +242,8 @@ def main():
         subprocess.run(cmd, check=True)
         if k in SECONDARY:
             subprocess.run([exe, "-b", "--factory-startup", "--python-exit-code", "1", "-P", os.path.join(HERE, "rig_secondary.py"), "--", k], check=True)
+        if k in CHAINS:
+            subprocess.run([sys.executable, "-X", "utf8", os.path.join(HERE, "rzeznik_chains.py")], check=True)
 
 
 if __name__ == "__main__":
