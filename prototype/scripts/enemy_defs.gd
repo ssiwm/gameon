@@ -124,7 +124,14 @@ const DEFS := {
 		# przywołania; pole ochronne: `time` s od krzyku, `reduce` ułamek obrażeń pochłonięty (0,9 = 90%).
 		"scream": {"radius": 420.0, "repeat": 0.6, "max": 3, "calm": 12.0, "blind": 1.3, "wave": 900.0},
 		"shield": {"time": 1.4, "reduce": 0.9},
-		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15, "voice": {"death": ["slepiec_death", 2, -4.0, 1.35], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
+		# maczeta w plecy zabija po cichu także czuwającego (decyzja autora 2026-12-23); `nap` — część tych z mapy, która zaczyna misję we śnie (`nappers`)
+		"backstab_kill": true, "nap": 0.33,
+		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15,
+		# własne głosy (raport Podsluchacz-AAA, etap 5; gra je `enemy_listener.gd: present`): `listen` oddech czuwania, `catch` usłyszał, `inhale` wdech tuż
+		# przed krzykiem, `scream` krzyk, `field` trafienie w pole ochronne, `hurt` trafienie w ciało
+		"voice": {"listen": ["podsluchacz_listen", 2, -6.0, 1.0], "catch": ["podsluchacz_catch", 2, 0.0, 1.0], "inhale": ["podsluchacz_inhale", 2, 0.0, 1.0],
+			"scream": ["podsluchacz_alarm", 2, -3.0, 1.0], "field": ["podsluchacz_field", 2, -3.0, 1.0], "hurt": ["podsluchacz_hurt", 2, -4.0, 1.0],
+			"death": ["podsluchacz_death", 2, -4.0, 1.0], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
 	},
 	"wolek": {
 		"tall": "squeeze",
@@ -251,6 +258,21 @@ static func elite_kinds() -> Array:
 ## XP za zabójstwo rodzaju (0 = brak wpisu: nie daje XP).
 static func xp(kind: String) -> int:
 	return int(value(kind, "xp"))
+
+## Którzy z `count` wrogów rodzaju na mapie śpią od początku misji (pole `nap`): zawsze tyle samo (1.2: 3 z 8, 1.3: 1 z 3), a ziarno mapy wybiera miejsca.
+## Bez globalnego losowania — host i klient z tego samego ziarna mają tych samych śpiących.
+static func nappers(kind: String, count: int, map_seed: int) -> Array:
+	var left: Array = range(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s nap %d" % [kind, map_seed])
+	var out: Array = []
+	for n in roundi(count * value(kind, "nap")):
+		out.append(left.pop_at(rng.randi_range(0, left.size() - 1)))
+	return out
+
+## Zwrot stojącego na stanowisku nr `i` (−1 w lewo, 1 w prawo) z ziarna mapy, u hosta i klienta ten sam.
+static func post_side(kind: String, i: int, map_seed: int) -> float:
+	return -1.0 if hash("%s post %d %d" % [kind, i, map_seed]) & 1 else 1.0
 
 ## Głos rodzaju dla zdarzenia: [rodzina, liczba wariantów, głośność dB, wysokość] albo [] (milczy).
 static func voice(kind: String, event: String) -> Array:
