@@ -1247,6 +1247,8 @@ const LATCH_SOFT := 0.08                    ## s: w tym czasie od oderwania but 
 const LATCH_AIR := -0.05                     ## m (`ground_m`): niżej ciało jest w locie i obie stopy mogą się oderwać
 const LATCH_FAST := 6.0                      ## m/s: przy takiej prędkości klipu nad gruntem krok ma pełne uniesienie
 const LATCH_RUN := 11.0                       ## m/s: najszybszy ruch stopy w tym kroku
+const LATCH_AIR_FOOT := 0.05                  ## m: tak wysoko nad gruntem but jest już w powietrzu i `LATCH_REACH` obowiązuje od chwili oderwania
+const LATCH_REACH := 0.97                    ## długości nogi: najdalej tak wyciągnięta jest noga w tym kroku
 const LATCH_JUMP := 0.25                    ## m: najdalej tyle but cofa się na miejsce, w którym dotknął gruntu klatkę wcześniej
 const LATCH_LIFT := 0.06                     ## m: uniesienie tego kroku
 const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
@@ -7309,6 +7311,13 @@ func _foot_hold(delta: float) -> void:
 				var was := float(st.get("tip", NAN))
 				if not is_nan(was):                                           # poza zmienia się szybciej niż noga: stopa ją dogania
 					off = was + clampf(float(tip[side]) + off - was, -LATCH_RUN * delta, LATCH_RUN * delta) - float(tip[side])
+				# noga nie sięga dalej niż wyprostowana: inaczej but unosiłby się po łuku, zamiast wracać do pozy
+				var ankle := (_leg_fin[side][0] as Vector3).x - float(st.get("pre", 0.0))
+				var hip := _gp(_b[side + "UpLeg"]).origin - (_leg_fin[side][0] as Vector3)
+				var reach := sqrt(maxf(pow(LATCH_REACH * (float(_leg_len[side][0]) + float(_leg_len[side][1])), 2.0) - hip.y * hip.y, 0.0))
+				hip.x += (_leg_fin[side][0] as Vector3).x
+				if (float(st["t"]) > 0.0 or float(st.get("gap", 0.0)) > LATCH_AIR_FOOT) and absf(ankle + off - hip.x) > reach and absf(ankle + off - hip.x) > absf(ankle - hip.x):
+					off = hip.x + reach * signf(ankle + off - hip.x) - ankle
 				if (u >= 1.0 and (absf(off) < 0.02 or gap < LATCH_GAP.x)) or (u > 0.7 and lift < 0.02 and not is_nan(float(st.get("end", NAN)))) or (u > 0.5 and bool((_toe[side] as Dictionary).get("on", false))):
 					st.erase("at")
 			else:
@@ -7355,6 +7364,7 @@ func _foot_hold(delta: float) -> void:
 			dy = maxf(dy, float(st.get("y", y)) - LATCH_RUN * delta - y)
 		st["dy"] = dy
 		st["y"] = y + dy
+		st["gap"] = now.x + dy
 		if absf(dy) > 0.001:
 			_set_foot(side, Vector3(0.0, dy, 0.0))
 
