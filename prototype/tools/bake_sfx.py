@@ -947,6 +947,95 @@ def _rzeznik() -> None:
         finalize("rzeznik_skid_%d" % (i + 1), d.saturate(x, 1.6), lufs=-15.0, fade_out_ms=120)
 
 
+def _slepiec_click(r: Rng, f: float) -> np.ndarray:
+    """Kliknięcie językiem o podniebienie: suchy trzask z krótką, niższą komorą ust."""
+    return d.mix([(tick(r, vary(r, f, .06), 3.2, 16, .0028), 1.0), (tick(r, vary(r, f * .42, .08), 2.4, 16, .005), .7)], ms(18))
+
+
+def _slepiec_swipe(r: Rng, i: int) -> np.ndarray:
+    """Świst dłoni i cztery pazury tuż po sobie."""
+    x = np.zeros(ms(380))
+    w = ms(150)
+    sw = d.sweep(d.colored(w, r, .3), "bp", d.env_pts(w, [(0, 700), (.06, 2600.0 + 200 * i), (.15, 900)]), 1.1)
+    _put(x, _norm_std(sw) * d.env_pts(w, [(0, 0), (.05, 1), (.09, .5), (.15, 0)]), 0.0, .30)
+    for k in range(4):                                           # cztery pazury tuż po sobie
+        m = ms(60)
+        scr = d.filt(d.white(m, r), "bp", vary(r, 3400.0, .2), 2.2) * d.env_perc(m, .001, .016)
+        _put(x, scr, .055 + .006 * k + r.uniform(0.0, .003), .35)
+    return x
+
+
+def _slepiec() -> None:
+    """Ślepiec (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): osobny dźwięk na każdy zamiar. Klik (`slepiec_click`) — nasłuch: wolna
+    echolokacja, dwa–trzy suche kliknięcia i cisza, w której słucha; pęd (`slepiec_rush`) — start biegu: chrapliwy wrzask na wydechu; zamach
+    (`slepiec_swing`) — niski, gardłowy charkot narastający do ciosu, bez kliknięć: ma się różnić od zapowiedzi szarży wysokością i kształtem;
+    pazury (`slepiec_claw`) — świst dłoni, wydech i drapnięcie; ból (`slepiec_hurt`) — krótki, urwany skrzek; stopa (`slepiec_step`) — bosa podeszwa
+    i pazury palców. Zapowiedź szarży została przy szybkim klekocie `slepiec_attack` wyżej, a uderzenie w mur bez głosu."""
+    for i in range(4):                                               # nasłuch: 2–3 kliki, potem cisza
+        r = Rng(0xEA00 + i * 2393)
+        n = ms(760)
+        x = np.zeros(n)
+        times = ((0.0, .21), (0.0, .13, .40), (0.0, .27), (0.0, .17, .31))[i]
+        for k, t in enumerate(times):
+            _put(x, _slepiec_click(r, (1750.0, 1950.0, 1600.0, 2100.0)[i] * (1.0 + .05 * k)), .01 + t, (1.0, .8, .6)[k])
+        finalize("slepiec_click_%d" % (i + 1), d.reverb(x, ir("close"), wet=.22), lufs=-23.0, fade_out_ms=60)
+
+    for i in range(2):                                               # start szarży: wrzask na wydechu
+        r = Rng(0xEA70 + i * 4129)
+        n = ms(820 + 60 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 250 + 20 * i), (.05, 470 + 35 * i), (.3, 430 + 20 * i), (T, 250)])
+        v = _voice(n, f0, r, (("a", 1.0), ("e", .8)), jitter=.09, shimmer=.6, breath=.8, rough_hz=43.0 + 6 * i, rough=.75, bw=6.0)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.015, 1), (.4, .75), (T, 0)])
+        c = _clicks(n, r, .02, T - .15, .034, 1.03, 1500.0 + 200 * i, fade=.03)
+        x = d.saturate(d.mix([(v, 1.0), (_norm_std(c), .35)], n) * .5, 2.6)
+        finalize("slepiec_rush_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16), lufs=-15.0, fade_out_ms=80)
+
+    for i in range(3):                                               # zamach: charkot narasta, kontakt po 0,35 s
+        r = Rng(0xEAA0 + i * 1987)
+        n = ms(400)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 62 + 5 * i), (.3, 96 + 8 * i), (T, 104 + 8 * i)])
+        v = _voice(n, f0, r, (("gutt", 1.0), ("o", .7)), jitter=.10, shimmer=.7, breath=.5, rough_hz=27.0 + 3 * i, rough=.8, bw=5.5)
+        v = _norm_std(d.lp(v, 1700.0)) * d.env_pts(n, [(0, 0), (.05, .3), (.31, 1.0), (.36, .5), (T, 0)])
+        crack = np.zeros(n)                                          # bark i łokieć przy zamachu
+        for k in range(3):
+            _put(crack, tick(r, vary(r, 750.0, .25), 1.8, 12, .0035), .07 + .035 * k + r.uniform(0.0, .015), .7 + .3 * k)
+        x = d.saturate(d.mix([(v, 1.0), (_norm_std(crack), .22)], n) * .5, 2.4)
+        finalize("slepiec_swing_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-16.0, fade_out_ms=35)
+
+    for i in range(3):                                               # pazury: świst, wydech, drapnięcie
+        r = Rng(0xEAD0 + i * 2801)
+        x = _slepiec_swipe(r, i)
+        h = ms(260)
+        ex = _whisper(h, r, "a") + .8 * _puff(h, r, 620.0, .9)
+        _put(x, _norm_std(ex) * d.env_pts(h, [(0, 0), (.012, 1), (.08, .45), (.26, 0)]), .035, .30)
+        finalize("slepiec_claw_%d" % (i + 1), d.filt(d.saturate(x, 1.4), "hp", 120.0, order=2), lufs=-17.0, fade_out_ms=40)
+
+    for i in range(3):                                               # ból: urwany skrzek
+        r = Rng(0xEB00 + i * 3767)
+        n = ms(330 + 25 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 360 + 30 * i), (.03, 640 - 40 * i), (.12, 520), (T, 260)])
+        v = _voice(n, f0, r, (("e", 1.0), ("a", .7)), jitter=.10, shimmer=.6, breath=.6, rough_hz=55.0 + 5 * i, rough=.7, bw=6.0)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.006, 1), (.11, .7), (.16 + .02 * i, .15), (T, 0)])
+        c = _clicks(n, r, .13, T - .05, .028, 1.25, 1800.0, fade=.12)
+        x = d.saturate(d.mix([(v, 1.0), (_norm_std(c), .25)], n) * .5, 2.2)
+        finalize("slepiec_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.5, fade_out_ms=40)
+
+    for i in range(5):                                               # bosa stopa: pięta, podeszwa, pazury palców
+        r = Rng(0xEB60 + i * 1511)
+        n = ms(150)
+        x = np.zeros(n)
+        _put(x, thump(.05, vary(r, 130.0, .1), 70.0, .012, .016), 0.0, .45)
+        s = ms(60)
+        _put(x, d.lp(d.colored(s, r, .4), vary(r, 1100.0, .15)) * d.env_perc(s, .0015, .012) * 3.0, .004, .5)
+        toe = (.030, .036, .027, .040, .033)[i]
+        for k in range(int(r.integers(2, 4))):
+            _put(x, tick(r, vary(r, 3000.0, .2), 2.4, 8, .0014), toe + .005 * k + r.uniform(0.0, .002), r.uniform(.25, .5))
+        finalize("slepiec_step_%d" % (i + 1), d.filt(x, "hp", 60.0, order=2), lufs=-27.0, fade_out_ms=25)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -980,6 +1069,7 @@ def build_enemies() -> None:
     _trzosek_paws()
     _trzosek_rake()
     _skoczek()
+    _slepiec()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

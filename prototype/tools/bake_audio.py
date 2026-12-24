@@ -88,6 +88,8 @@ CAPTIONS = {
     "skoczek_hiss": ["[Hissing overhead]", 3], "skoczek_shriek": ["[Shriek from above]", 2], "skoczek_attack": ["[Chittering hiss]", 2],
     "skoczek_land": ["[Claws crunch on landing]", 1], "skoczek_death": ["[Dying squeal]", 1],
     "wolek_death": ["[Dying groan]", 1], "wolek_snort": ["[Snorting]", 2], "wolek_strain": ["[Straining grunt]", 2], "wolek_hurt": ["[Pained bellow]", 2], "slepiec_attack": ["[Rapid clicking]", 2], "slepiec_death": ["[Dying wheeze]", 1],
+    "slepiec_click": ["[Slow clicking]", 1], "slepiec_rush": ["[Rasping shriek, it charges]", 3], "slepiec_swing": ["[Guttural rattle]", 2],
+    "slepiec_claw": ["[Claws slash the air]", 1], "slepiec_hurt": ["[Cut-off screech]", 1], "slepiec_step": ["[Bare feet]", 0],
     "podsluchacz_scream": ["[Alarm scream]", 3], "leech_growl": ["[Wet growl]", 3], "leech_shriek": ["[Screech]", 3],
     "leech_windup": ["[Bubbles rising fast]", 3], "leech_spit_charge": ["[Wet, choking gulp]", 3], "leech_drag": ["[Something is dragged underwater]", 3],
     "leech_dive": ["[Something heavy dives]", 2], "leech_acid": ["[Acid sizzles]", 2], "leech_surge_warn": ["[The water draws back]", 3], "leech_surge_hit": ["[A wave crashes in]", 3],

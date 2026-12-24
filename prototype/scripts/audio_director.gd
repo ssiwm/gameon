@@ -143,6 +143,11 @@ const VOICE := {
 	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
 	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
+	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
+	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
+	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
+	"slepiec_rush": [86, 2, 0], "slepiec_swing": [58, 2, 60], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
+	"slepiec_step": [31, 4, 40],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem

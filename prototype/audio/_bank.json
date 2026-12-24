@@ -1403,12 +1403,60 @@
   "sfx/enemies/slepiec_attack_2",
   0
  ],
+ "slepiec_claw_1": [
+  "sfx/enemies/slepiec_claw_1",
+  0
+ ],
+ "slepiec_claw_2": [
+  "sfx/enemies/slepiec_claw_2",
+  0
+ ],
+ "slepiec_claw_3": [
+  "sfx/enemies/slepiec_claw_3",
+  0
+ ],
+ "slepiec_click_1": [
+  "sfx/enemies/slepiec_click_1",
+  0
+ ],
+ "slepiec_click_2": [
+  "sfx/enemies/slepiec_click_2",
+  0
+ ],
+ "slepiec_click_3": [
+  "sfx/enemies/slepiec_click_3",
+  0
+ ],
+ "slepiec_click_4": [
+  "sfx/enemies/slepiec_click_4",
+  0
+ ],
  "slepiec_death_1": [
   "sfx/enemies/slepiec_death_1",
   0
  ],
  "slepiec_death_2": [
   "sfx/enemies/slepiec_death_2",
+  0
+ ],
+ "slepiec_hurt_1": [
+  "sfx/enemies/slepiec_hurt_1",
+  0
+ ],
+ "slepiec_hurt_2": [
+  "sfx/enemies/slepiec_hurt_2",
+  0
+ ],
+ "slepiec_hurt_3": [
+  "sfx/enemies/slepiec_hurt_3",
+  0
+ ],
+ "slepiec_rush_1": [
+  "sfx/enemies/slepiec_rush_1",
+  0
+ ],
+ "slepiec_rush_2": [
+  "sfx/enemies/slepiec_rush_2",
   0
  ],
  "slepiec_sleep_1": [
@@ -1421,6 +1469,38 @@
  ],
  "slepiec_sleep_3": [
   "sfx/enemies/slepiec_sleep_3",
+  0
+ ],
+ "slepiec_step_1": [
+  "sfx/enemies/slepiec_step_1",
+  0
+ ],
+ "slepiec_step_2": [
+  "sfx/enemies/slepiec_step_2",
+  0
+ ],
+ "slepiec_step_3": [
+  "sfx/enemies/slepiec_step_3",
+  0
+ ],
+ "slepiec_step_4": [
+  "sfx/enemies/slepiec_step_4",
+  0
+ ],
+ "slepiec_step_5": [
+  "sfx/enemies/slepiec_step_5",
+  0
+ ],
+ "slepiec_swing_1": [
+  "sfx/enemies/slepiec_swing_1",
+  0
+ ],
+ "slepiec_swing_2": [
+  "sfx/enemies/slepiec_swing_2",
+  0
+ ],
+ "slepiec_swing_3": [
+  "sfx/enemies/slepiec_swing_3",
   0
  ],
  "sokol6_far_1": [

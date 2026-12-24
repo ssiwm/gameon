@@ -44,6 +44,7 @@ const PREY_NEAR := 24.0      ## px: dalej pazury i tak nikogo nie dosięgną
 const HURT_LEAD := 90.0      ## px w stronę strzału, gdzie szuka trafiony bez śladu (L4)
 
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 
 var hark_t := 0.0            ## s przystanku po usłyszeniu
 var hear_n := 0              ## licznik usłyszanych dźwięków (0–3, dla obrazu), strona i piętro ostatniego
@@ -67,6 +68,12 @@ var _press_v := 0.0          ## px/s szarży, którą zamach jeszcze niesie (0 =
 var _press_still := 0.0
 var slams := 0               ## ile razy na tym komputerze zagrało uderzenie (test sieci: raz u patrzącego, wcale u dołączającego w trakcie ogłuszenia)
 var _seen := -1              ## klient: `net_bits` w chwili, którą pokazuje obraz (−1 = jeszcze nic)
+var _said := -1              ## `net_bits`, dla których głosy już zagrały (−1 = jeszcze nic: dołączający nie słyszy starych zdarzeń)
+var _cried := -1             ## licznik trafień, dla którego zagrał ból
+var _winding := false        ## zamach z ostatniej klatki i licznik ciosów z jego początku
+var _wound_seq := 0
+var _rush_t := 0.0
+var _throat := "off"         ## „off” (śpi), „dead” albo „on”
 var _first := -1             ## klient: `net_bits` z pierwszej paczki, na czas, gdy `_seen` jeszcze nie ma
 var lunge_wind := 0.0        ## s zapowiedzi szarży (stan Ai.ALERT: staje i odwraca się ku źródłu)
 var lunge_t := 0.0           ## s trwania szarży (stan Ai.LUNGE: pędzi w stronę źródła dźwięku)
@@ -107,6 +114,13 @@ func reset() -> void:
 	_life = (_life + 1) % 4
 	_hand = ""
 	_first = -1
+	_hush(THROAT)                              # restart misji ucisza też głos, którego `present` nie zdążył zobaczyć
+	_said = -1
+	_cried = -1
+	_winding = false
+	_rush_t = 0.0
+	_throat = "off"
+	e._voiced_winding = false
 
 func tick_prelude(delta: float) -> void:
 	tick_lunge(delta)
@@ -372,6 +386,69 @@ func apply_pose_bits(bits: int) -> void:
 ## Serwer liczy z zegara szarży, nie z `_ai`: paczka wychodzi przed przeliczeniem stanu i niosła szarżę razem z ogłuszeniem.
 func _charging() -> bool:
 	return e.alive and e._sp == 0 and not e.winding and (lunge_t > 0.0 if NoiseMgr.is_server() else e._ai == e.Ai.LUNGE)
+
+## Głosy z tego, co pokazuje obraz (raport Slepiec-AAA S1–S3): start szarży, klik nasłuchu, ból. U każdego lokalnie i bez hałasu w NoiseMgr.
+## Jedno gardło: nowy głos urywa poprzedni (`speak`), a przerwany zamach, pobudka, śmierć i restart misji uciszają to, co jeszcze gra.
+const THROAT := ["attack", "alert", "charge", "click", "hurt", "death", "sleep"]
+const RUSH_T := 0.45                        ## s: tyle wrzasku na starcie szarży ból nie urywa
+const CLICKS := [Mind.GO, Mind.SEEK, Mind.HARK]
+func present(delta: float) -> void:
+	_rush_t = maxf(0.0, _rush_t - delta)
+	var bits := _view_bits()
+	var on: bool = e.alive and e.active
+	var now := (bits >> 2) & 7
+	if _said >= 0 and on:
+		var was := (_said >> 2) & 7
+		if bits & 2 != 0 and _said & 2 == 0:
+			e._voice("charge")
+			_rush_t = RUSH_T
+		elif now in CLICKS and ((bits >> 5) & 3 != (_said >> 5) & 3 or now == Mind.HARK and was != Mind.HARK):
+			e._voice("click")
+		elif was == Mind.COIL and now != Mind.COIL and bits & 2 == 0:
+			_hush(["alert"])                       # trafiony w zapowiedzi: szarży nie będzie, więc klekot cichnie
+	_said = bits
+	if _winding and not e.winding and e.visual_attack_seq == _wound_seq:
+		_hush(["attack"])
+	if e.winding and not _winding:
+		_wound_seq = e.visual_attack_seq
+	_winding = e.winding
+	var hits: int = e.hit_seq if NoiseMgr.is_server() else e._view_hit_seq
+	if _cried >= 0 and hits != _cried and on:
+		e._voice("hurt")
+	_cried = hits
+	var st := "dead" if not e.alive else ("on" if e.active else "off")
+	if st != _throat:
+		if st == "off":
+			_hush(THROAT)
+		elif _throat == "off":
+			_hush(["sleep"])
+		_throat = st
+
+## Ból nie zagłusza zapowiedzi ciosu ani szarży: to one mówią graczowi, kiedy uciekać. Klik odzywa się tylko w ciszy.
+func speak(event: String) -> bool:
+	if not THROAT.has(event):
+		return true
+	if event == "hurt" and (e.winding or (_view_bits() >> 2) & 7 == Mind.COIL or _rush_t > 0.0):
+		return false
+	_hush(THROAT)
+	return true
+
+func _hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = EnemyDefs.voice(String(e.kind), ev)
+		if not v.is_empty():
+			Audio.fade_voices(String(v[0]), 0.08, e.get_instance_id())
+
+func on_exit() -> void:
+	_hush(THROAT)
+
+func contact_voice() -> String:
+	return "claw"
+
+## Charkot narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej.
+func windup_rate() -> float:
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(float(e._def["windup"]) / real, 0.75, 1.35) if real > 0.0 else 1.0
 
 ## Odgłos i pył uderzenia: serwer od razu, klient z `apply_pose_bits`.
 func _slam_fx() -> void:

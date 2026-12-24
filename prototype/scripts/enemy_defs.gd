@@ -105,7 +105,13 @@ const DEFS := {
 		"color": Color(0.8, 0.78, 0.76), "size": Vector2(12, 17), "hurt_h": 27.0, "knock": 40.0, "knock_mult": 0.6, "head": 0.28,
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
 		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
-		"voice": {"attack": ["slepiec_attack", 2, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25], "death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		# głosy (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): zamach charczy i nie myli się z klekotem zapowiedzi szarży (`alert`, bez zmian);
+		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert`, Mimika i Kapłana
+		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
+			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
+			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		"death_fx": {"voice": true},            # przedśmiertny świst z `voice.death`; do etapu 5 ginął bez głosu
+		"warm": [["slepiec_claw", 3], ["slepiec_click", 4], ["slepiec_hurt", 3], ["slepiec_step", 5]],
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.
 	"podsluchacz": {
