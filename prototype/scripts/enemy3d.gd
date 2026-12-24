@@ -2732,6 +2732,7 @@ const CORPSE_G := 900.0 * PX                ## m/s²
 const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
 const DRAG_WRIST := Vector3(-0.09, 0.09, 0.05)   ## m od kostki do nadgarstka: ku łydce (−x), w górę, na zewnątrz; pazury schodzą po boku nogi
 const EDGE_FOOT_V := 4.0                     ## m/s: przesuwanie stopy, która nie stoi (lot, krok), na jej miejsce
+const EDGE_LAND_V := 7.0                     ## m/s: zwykła droga stopy w ostatniej klatce kroku (30 kl./s: 2,5 px) to nie powód do poprawki
 const EDGE_STEP_T := 0.16                    ## s: krok poprawkowy podpartej stopy …
 const EDGE_STEP_LIFT := 0.09                 ## … m: jego wysokość …
 const EDGE_STEP_TOL := [0.08, 0.2]           ## … m: i o ile stopa może stać od swojego miejsca bez niego [w postoju, w chodzie]
@@ -8619,7 +8620,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		else:
 			var gap := (st["at"] as Vector2).distance_to(goal)
 			var tol: float = EDGE_STEP_TOL[1 if u >= 0.0 else 0]
-			if was_up and (st["off"] as Vector2).distance_to(shift) < tol:      # sama poprawka, bez zwykłej drogi ostatniej klatki kroku (30 kl./s: 2,5 px)
+			if was_up and gap < maxf(tol, EDGE_LAND_V * _pose_dt):
 				st["at"] = goal                                      # właśnie postawiona
 				st["h"] = floor_h
 			elif float(st["t"]) >= 1.0 and gap > tol and not _edge_busy(key):
