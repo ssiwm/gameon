@@ -51,15 +51,19 @@ const LEAP_MAX := 15.0                      ## m/s: najszybszy ruch dłoni z tas
 const WALL_LEAP := 25.0                     ## …a łokcia przy murze, stopniu i pod niskim stropem (prawie prosta ręka zgina się tam w jednej klatce; w etapie 3 dłoń do 62)
 const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
 const DIVE_FAST := -0.025                   ## …a w 120 i 144 kl./s w pierwszych 0,05 s po ciosie (0,02), zanim ręka przejmie ostrze (REST_BLADE_LIFT)
-const HULL_OFF := 0.015                     ## m modelu: tyle punkt otoczki z pliku może odstawać od skóry (w miejscach po strzępach starej siatki: 4% punktów)
-const LINKS := 100                          ## ogniwa: pierś 11, biodra 29 i 24, nadgarstki po 18 (`rzeznik_chains.py`)
+const HULL_OFF := 0.015                     ## m modelu: tyle punkt otoczki z pliku może odstawać od skóry…
+const HULL_LOOSE := 0.07                    ## …najwyżej taka część punktów (w miejscach po strzępach starej siatki)
+const HULL_CELL := 0.03                     ## m modelu: komórka wyszukiwania trójkątów skóry
+const LINKS := 109                          ## ogniwa: pierś 11, biodra 34 i 28, nadgarstki po 18 (`rzeznik_chains.py`)
 const LINK_POINTS := 24                     ## wierzchołki jednego ogniwa po scaleniu szwów UV
 const LINK_TILE := Rect2(187.0 / 2048.0, 1329.0 / 2048.0, 176.0 / 2048.0, 176.0 / 2048.0)      ## kafel stali w atlasie ciała
 const LINK_NEAR := 0.046                    ## m modelu: sąsiednie ogniwa łańcucha (odstęp 0,037, długość 0,050)…
-const LINK_FAR := 0.054                     ## …w ruchu najwyżej tyle, dalej widać przerwę (0,051 w szarży; z wagami skóry pod ogniwem 0,182)
-const LINK_SUNK := 0.10                     ## najwyżej taka część próbek ogniw głębiej niż LINK_DEEP pod skórą albo fartuchem
+const LINK_GAP := -0.001                    ## …w ruchu bryły sąsiednich ogniw zawsze na siebie zachodzą (najwyżej −0,002; ogniwa po 50 mm rozchodziły się na 0,016)
+const LINK_END := 0.008                     ## m modelu: środek ogniwa na końcu łańcucha od skóry (wchodzi w klamrę albo węzeł)
+const UV_EDGE := 100.0                      ## px atlasu: najdłuższy bok trójkąta ciała (95; łata z rogiem poza atlasem miała 1570)
+const LINK_SUNK := 0.16                     ## najwyżej taka część próbek jednego łańcucha w jednym ruchu głębiej niż LINK_DEEP pod skórą albo fałdą (0,14 w szarży)
 const LINK_DEEP := -0.015                   ## m modelu
-const OPEN_MAX := 60                        ## otwarte krawędzie skóry (35; ze strzępami 1524)
+const OPEN_MAX := 60                        ## otwarte krawędzie skóry (ze strzępami 1524)
 const BLEED := "pin_at"                     ## uniform shadera z ranami (body_wounds.gd `FN`)
 ## Błąd skryptu przerywa część testu bez FAIL — liczony osobno.
 class Errors extends Logger:
@@ -1633,6 +1637,18 @@ func _parts(e: Node3D) -> Dictionary:
 		by.get_or_add(top.call(v), PackedInt32Array()).append(v)
 	return {"parts": by.values(), "open": edges.values().count(1)}
 
+func _to_triangle(q: Vector3, a: Vector3, b: Vector3, c: Vector3) -> float:
+	var n := (b - a).cross(c - a)
+	if n.length_squared() > 1e-20:
+		n = n.normalized()
+		var p := q - n * n.dot(q - a)
+		if (b - a).cross(p - a).dot(n) >= 0.0 and (c - b).cross(p - b).dot(n) >= 0.0 and (a - c).cross(p - c).dot(n) >= 0.0:
+			return absf(n.dot(q - a))
+	var out := INF
+	for s: Array in [[a, b], [b, c], [c, a]]:
+		out = minf(out, q.distance_to(Geometry3D.get_closest_point_to_segment(q, s[0], s[1])))
+	return out
+
 func _chains() -> void:
 	var was: bool = Char3D.braid_spring
 	Char3D.braid_spring = true
@@ -1663,31 +1679,66 @@ func _chains() -> void:
 	_ok(other == 1 and int(split["open"]) <= OPEN_MAX, "skóra w jednym kawałku, bez strzępów: %d, otwartych krawędzi %d" % [other, split["open"]])
 	_ok(links.size() == LINKS and links.all(func(l: PackedInt32Array) -> bool: return l.size() == LINK_POINTS) and soft == 0,
 		"%d ogniw łańcuchów, wszystkie sztywne (giętkich %d)" % [links.size(), soft])
-	# otoczka ciała z pliku (SPEC `hull`): zwłoki liczą się na niej, więc jej punkty muszą leżeć na skórze tej siatki
-	var cells := {}
-	for v in vs.size():
-		var cell := Vector3i((vs[v] / HULL_OFF).floor())
-		if not cells.has(cell):
-			cells[cell] = PackedVector3Array()
-		cells[cell].append(vs[v])
-	var sk: Skeleton3D = e.get("_sk")
-	var steel: PackedByteArray = e.get("_weapon_skin")
-	var hull: Array = e.get("_hull")
-	var off := 0
-	for i in hull.size():
-		if steel[i] == 1:
+	# tekstura ciała: żaden trójkąt nie wychodzi poza atlas ani nie rozciąga się przez obce wyspy
+	var tris: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	var cells := {}                            # komórka → trójkąty skóry (bez stali), które przez nią przechodzą
+	var stray := 0
+	var side := 0.0
+	for t in range(0, tris.size(), 3):
+		if LINK_TILE.has_point(uv[tris[t]]) and LINK_TILE.has_point(uv[tris[t + 1]]) and LINK_TILE.has_point(uv[tris[t + 2]]):
 			continue
-		var q := Vector3.ZERO
-		for inf: Array in hull[i]:
-			q += sk.get_bone_global_rest(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
-		var near := INF
+		var box := AABB(vs[tris[t]], Vector3.ZERO)
+		for k in 3:
+			var u := uv[tris[t + k]]
+			stray += int(u.x < -0.001 or u.y < -0.001 or u.x > 1.001 or u.y > 1.001)
+			side = maxf(side, u.distance_to(uv[tris[t + (k + 1) % 3]]) * 2048.0)
+			box = box.expand(vs[tris[t + k]])
+		var lo := Vector3i((box.position / HULL_CELL).floor())
+		var hi := Vector3i((box.end / HULL_CELL).floor())
+		for x in range(lo.x, hi.x + 1):
+			for y in range(lo.y, hi.y + 1):
+				for z in range(lo.z, hi.z + 1):
+					var cell := Vector3i(x, y, z)
+					if not cells.has(cell):
+						cells[cell] = []
+					cells[cell].append(t)
+	_ok(stray == 0 and side < UV_EDGE, "tekstura ciała w atlasie: %d rogów poza nim, najdłuższy bok trójkąta %.0f px" % [stray, side])
+	var skin_far := func(q: Vector3) -> float:         # odległość od powierzchni skóry, najwyżej HULL_CELL
+		var near := HULL_CELL
+		var at := Vector3i((q / HULL_CELL).floor())
 		for x in [-1, 0, 1]:
 			for y in [-1, 0, 1]:
 				for z in [-1, 0, 1]:
-					for pt: Vector3 in cells.get(Vector3i((q / HULL_OFF).floor()) + Vector3i(x, y, z), PackedVector3Array()):
-						near = minf(near, q.distance_to(pt))
-		off += int(near > HULL_OFF)
-	_ok(hull.size() > 800 and steel.count(1) > 10 and off <= hull.size() * 0.05, "otoczka ciała z pliku leży na skórze: %d z %d punktów dalej niż %.1f cm" % [off, hull.size(), HULL_OFF * 100.0])
+					for t: int in cells.get(at + Vector3i(x, y, z), []):
+						near = minf(near, _to_triangle(q, vs[tris[t]], vs[tris[t + 1]], vs[tris[t + 2]]))
+		return near
+	# otoczka ciała z pliku (SPEC `hull`): gra jej używa, kości są w szkielecie, a punkty leżą na skórze tej siatki
+	var steel: PackedByteArray = e.get("_weapon_skin")
+	var hull: Array = e.get("_hull")
+	var sk: Skeleton3D = e.get("_sk")
+	var saved: Dictionary = (load(String(Enemy3D.SPEC["rzeznik"]["hull"])) as JSON).data
+	var same := hull.size() == (saved["samples"] as Array).size()
+	var broken := 0
+	var flesh := 0
+	var off := 0
+	for i in hull.size():
+		var q := Vector3.ZERO
+		var sum := 0.0
+		for inf: Array in hull[i]:
+			if int(inf[0]) < 0 or int(inf[0]) >= sk.get_bone_count():
+				broken += 1
+				continue
+			q += sk.get_bone_global_rest(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+			sum += float(inf[2])
+		broken += int(absf(sum - 1.0) > 0.01)
+		if same:
+			var row: Array = saved["samples"][i]
+			same = row.size() == hull[i].size() * 5 and (hull[i][0][1] as Vector3).distance_to(Vector3(row[1], row[2], row[3])) < 1e-5
+		if steel[i] == 0:
+			flesh += 1
+			off += int(float(skin_far.call(q)) > HULL_OFF)
+	_ok(same and broken == 0 and steel.count(1) > 10, "otoczka ciała pochodzi z pliku (%d próbek, złych %d, broń %d)" % [hull.size(), broken, steel.count(1)])
+	_ok(off <= flesh * HULL_LOOSE, "otoczka ciała leży na skórze: %d z %d punktów dalej niż %.1f cm" % [off, flesh, HULL_OFF * 100.0])
 	if links.is_empty():
 		e.free()
 		return
@@ -1703,6 +1754,23 @@ func _chains() -> void:
 		for j in range(i + 1, rest.size()):
 			if rest[i].distance_to(rest[j]) < LINK_NEAR:
 				pairs.append(Vector2i(i, j))
+	# łańcuchy: ogniwa połączone sąsiedztwem; koniec ma jednego sąsiada
+	var chain := PackedInt32Array(range(rest.size()))
+	var tied := PackedInt32Array()
+	tied.resize(rest.size())
+	for p in pairs:
+		tied[p.x] += 1
+		tied[p.y] += 1
+		var from := chain[p.y]
+		for i in chain.size():
+			chain[i] = chain[p.x] if chain[i] == from else chain[i]
+	var ends := 0
+	var loose := 0.0
+	for i in rest.size():
+		if tied[i] == 1:
+			ends += 1
+			loose = maxf(loose, skin_far.call(rest[i]))
+	_ok(ends == 6 and loose < LINK_END, "końce łańcuchów siedzą w ciele: %d końców, najdalej %.1f mm" % [ends, loose * 1000.0])
 	# skóra wokół ogniwa: numery wierzchołków ciała w promieniu 0,1 m (rąk tylko pod ogniwami na nadgarstkach)
 	var ns: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
 	var is_arm := {}
@@ -1745,8 +1813,14 @@ func _chains() -> void:
 				c += skin[n] / l.size()
 				n += 1
 			at.append(c)
-		for p in pairs:
-			worst[name] = maxf(float(worst.get(name, 0.0)), at[p.x].distance_to(at[p.y]) / scale)
+		for p in pairs:                         # przerwa między bryłami wzdłuż osi łączącej środki; ujemna: zachodzą na siebie
+			var axis := at[p.x].direction_to(at[p.y])
+			var last := -INF
+			var first := INF
+			for k in LINK_POINTS:
+				last = maxf(last, skin[p.x * LINK_POINTS + k].dot(axis))
+				first = minf(first, skin[p.y * LINK_POINTS + k].dot(axis))
+			worst[name] = maxf(float(worst.get(name, -INF)), (first - last) / scale)
 		tick[0] += 1
 		if tick[0] % 12 != 0:
 			return
@@ -1754,8 +1828,8 @@ func _chains() -> void:
 		for k in mi.skin.get_bind_count():
 			var bo := mi.skin.get_bind_bone(k)
 			xf.append((sk.global_transform * sk.get_bone_global_pose(bo if bo >= 0 else sk.find_bone(mi.skin.get_bind_name(k))) * mi.skin.get_bind_pose(k)).basis)
-		var count: Array = sunk.get_or_add(name, [0, 0])
 		for i in links.size():
+			var count: Array = sunk.get_or_add("%s, łańcuch %d" % [name, chain[i]], [0, 0])
 			var body := _skin(e, around[i])
 			var best := 0
 			for v in body.size():
@@ -1789,11 +1863,12 @@ func _chains() -> void:
 	e.corpse_hold = 60.0
 	await run.call("zwłoki", "death", 200, 0.0, {"alive": false, "hp_frac": 0.0})
 	tag[0] = ""
-	var wide := "spoczynek"
-	var deep := "spoczynek"
+	var wide: String = worst.keys()[0]
+	var deep: String = sunk.keys()[0]
 	for name: String in worst:
 		wide = name if worst[name] > worst[wide] else wide
+	for name: String in sunk:
 		deep = name if float(sunk[name][0]) / sunk[name][1] > float(sunk[deep][0]) / sunk[deep][1] else deep
-	_ok(pairs.size() >= LINKS - 3 and worst[wide] < LINK_FAR, "ogniwa nie rozchodzą się w ruchu: najdalej %.3f m (%s, par %d)" % [worst[wide], wide, pairs.size()])
-	_ok(float(sunk[deep][0]) / sunk[deep][1] < LINK_SUNK, "ogniwa leżą na skórze i fartuchu: pod nimi najwyżej %.1f%% (%s)" % [100.0 * sunk[deep][0] / sunk[deep][1], deep])
+	_ok(pairs.size() == LINKS - 3 and worst[wide] < LINK_GAP, "sąsiednie ogniwa zachodzą na siebie w każdym ruchu: najwyżej %.1f mm przerwy (%s, par %d)" % [worst[wide] * 1000.0, wide, pairs.size()])
+	_ok(float(sunk[deep][0]) / sunk[deep][1] < LINK_SUNK, "ogniwa leżą na skórze i fartuchu: pod nimi najwyżej %.1f%% jednego łańcucha (%s)" % [100.0 * sunk[deep][0] / sunk[deep][1], deep])
 	e.free()

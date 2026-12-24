@@ -1822,7 +1822,9 @@ func _prepare_hull() -> void:
 	_floor_cand.clear()
 	_hull_key = kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
 	var file := String(_spec.get("hull", "")) if model_path == "" and hull_skip.is_empty() else ""
-	_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key) if file == "" else SkinHull.from_file(file, _sk, _hull_key)
+	_hull = SkinHull.from_file(file, _sk, _hull_key) if file != "" else []
+	if _hull.is_empty():
+		_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
 
 ## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
 func _hull_mains() -> PackedInt32Array:

@@ -19,9 +19,13 @@ func _initialize() -> void:
 	var e := Enemy.new()
 	root.add_child(e)
 	e.model_path = model if model != "" else String((Enemy.SPEC[kind] as Dictionary).get("model", Enemy.DIR + kind + ".glb"))   # wymuszony model: otoczka z siatki, nie z pliku
-	e.setup(kind)
+	var ok: bool = e.setup(kind)
 	var sk: Skeleton3D = e.get("_sk")
 	var hull: Array = e.get("_hull")
+	if not ok or sk == null or hull.size() < 100 or hull.any(func(s: Array) -> bool: return s.is_empty()):
+		printerr("model „%s” się nie wczytał albo nie ma otoczki (próbek: %d) — plik %s bez zmian" % [e.model_path, hull.size(), out])
+		quit(1)
+		return
 	var bones := []
 	var rows := PackedStringArray()
 	for sample: Array in hull:
@@ -32,7 +36,13 @@ func _initialize() -> void:
 			var p: Vector3 = inf[1]
 			row.append("%d,%.7f,%.7f,%.7f,%.6f" % [bones.find(bone), p.x, p.y, p.z, float(inf[2])])
 		rows.append("[" + ",".join(row) + "]")
-	FileAccess.open(out, FileAccess.WRITE).store_string('{"bones": %s,\n"samples": [\n%s\n]}\n' % [JSON.stringify(bones), ",\n".join(rows)])
+	var text := '{"bones": %s,\n"samples": [\n%s\n]}\n' % [JSON.stringify(bones), ",\n".join(rows)]
+	var back: Variant = JSON.parse_string(text)
+	var file := FileAccess.open(out, FileAccess.WRITE) if back is Dictionary and (back["samples"] as Array).size() == hull.size() else null
+	if file == null or not file.store_string(text):
+		printerr("zapis %s się nie udał" % out)
+		quit(1)
+		return
 	print("OK %s: %d próbek, %d kości" % [out, hull.size(), bones.size()])
 	e.free()
 	quit()

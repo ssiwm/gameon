@@ -27,11 +27,16 @@ ATLAS = 2048
 TILE = (187, 1329, 176)          ## x, y (od góry) i bok kafla stali w px atlasu; wokół zostaje co najmniej 8 px pustego tła
 TILE_PAD = 4                     ## px marginesu wewnątrz kafla: mipmapy nie wciągają tła
 FRAGMENT = 400                   ## mniejsze oderwane kawałki (wierzchołki) to resztki; ciało to jedna część
+UV_STRETCH = 2.0                 ## najwyżej tyle razy gęstość tekstury łaty odbiega od mediany ciała
 PATCH_RADIUS = 0.03              ## m: tyle od brzegu dawnej dziury sięga wygładzenie
-LINK_LEN, LINK_WIDTH, LINK_WIRE = 0.050, 0.033, 0.0056      ## m: długość i szerokość ogniwa, promień pręta (model ma 1,8 m)
+LINK_WIDTH, LINK_WIRE = 0.033, 0.0056      ## m: szerokość ogniwa i promień pręta (model ma 1,8 m)
+PITCH = {"chest": 0.0368, "hip": 0.0322, "wrist": 0.0368}   ## m: odstęp środków ogniw w spoczynku
+SLACK = {"chest": 0.002, "hip": 0.019, "wrist": 0.005}      ## m: luz ogniwa w sąsiednim; długość = odstęp + luz + dwa pręty. W ruchu skóra pod biodrami
+                                 ## rozciąga łańcuch o ok. 40%, a bez luzu między ogniwami robiły się szczeliny do 16 mm
 LINK_SIDES, WIRE_SIDES = 8, 3    ## podział ogniwa i pręta: 48 trójkątów na ogniwo (przy pręcie z 4 boków model przekraczał 40 tys.)
-LIFT = {"chest": 0.016, "hip": 0.016, "wrist": 0.010}       ## m: środek ogniwa nad skórą
-SPREAD = {"chest": 6.0, "hip": 5.0, "wrist": 2.0}           ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
+LIFT = {"chest": 0.016, "hip": 0.018, "wrist": 0.010}       ## m: środek ogniwa nad skórą
+END_LIFT, END_RAMP = 0.002, 0.05 ## m: końce otwartych łańcuchów schodzą na tyle nad skórę za pierwszym ogniwem, więc wchodzą w klamrę albo węzeł
+SPREAD = {"chest": 6.0, "hip": 7.0, "wrist": 3.0}           ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
 JPEG_Q = 95
 
 
@@ -45,7 +50,7 @@ def in_blender(src, dst):
     import bmesh
     import bpy
     import numpy as np
-    from mathutils import Matrix, Vector
+    from mathutils import Vector
     from mathutils.bvhtree import BVHTree
     from mathutils.kdtree import KDTree
 
@@ -152,7 +157,8 @@ def in_blender(src, dst):
                 v.co = co
         bm.normal_update()
 
-        # UV łat: mapa afiniczna trójkąta obok, od najdłuższej wspólnej krawędzi
+        # UV łat: trójkąt rozłożony na płasko przez najdłuższą wspólną krawędź z trójkątem obok. Skala tekstury trzyma się mediany ciała, bo
+        # przedłużanie mapy wąskiego trójkąta wyrzucało róg łaty poza atlas (przy klamrze na piersi o 1500 px)
         bm.faces.index_update()
         bm.faces.ensure_lookup_table()
         for f in patch:
@@ -160,15 +166,33 @@ def in_blender(src, dst):
             f.smooth = True
         todo = {f: True for f in patch}
 
-        def uv_map(ref):
-            p = [l.vert.co.copy() for l in ref.loops][:3]
-            u = [l[uvl].uv.copy() for l in ref.loops][:3]
-            inv = Matrix((p[1] - p[0], p[2] - p[0], ref.normal)).transposed().inverted_safe()
+        def uv_area(f):
+            a, b, c = (l[uvl].uv for l in list(f.loops)[:3])
+            return abs((b - a).cross(c - a)) / 2
+        density = float(np.median([math.sqrt(uv_area(f) / f.calc_area()) for f in bm.faces if f.material_index == 0 and f not in todo and f.calc_area() > 1e-9]))
 
-            def at(q):
-                k = inv @ (q - p[0])
-                return u[0] + (u[1] - u[0]) * k.x + (u[2] - u[0]) * k.y
-            return at
+        def unfold(f, g, e):
+            a, b = e.verts
+            uv = {l.vert: l[uvl].uv.copy() for l in g.loops}
+            far = next(v for v in uv if v not in (a, b))
+            x, du = b.co - a.co, uv[b] - uv[a]
+            size = max(x.length, 1e-9)
+            x /= size
+            scale = min(max(du.length / size, density / UV_STRETCH), density * UV_STRETCH)
+            du = du.normalized() if du.length > 1e-9 else Vector((1.0, 0.0))
+            up = Vector((-du.y, du.x)) * (-1.0 if du.cross(uv[far] - uv[a]) > 0 else 1.0)      # druga strona krawędzi niż trójkąt obok
+            mid, um = (a.co + b.co) / 2, (uv[a] + uv[b]) / 2
+            out = {}
+            for v in f.verts:
+                q = v.co - mid
+                along = q.dot(x)
+                out[v] = um + (du * along + up * (q - x * along).length) * scale
+            for k in (0, 1):
+                lo, hi = min(p[k] for p in out.values()), max(p[k] for p in out.values())
+                move = max(0.0, 0.001 - lo) - max(0.0, hi - 0.999)
+                for p in out.values():
+                    p[k] += move
+            return out
         while todo:
             best = None
             for f in todo:
@@ -177,13 +201,13 @@ def in_blender(src, dst):
                         if g not in todo and g.material_index == 0 and g.calc_area() > 1e-9:
                             k = (e.calc_length(), f.index)
                             if best is None or k > best[0]:
-                                best = (k, f, g)
+                                best = (k, f, g, e)
             if best is None:
                 raise SystemExit("łata bez sąsiada: %d" % len(todo))
-            _, f, g = best
-            at = uv_map(g)
+            _, f, g, e = best
+            uv = unfold(f, g, e)
             for l in f.loops:
-                l[uvl].uv = at(l.vert.co)
+                l[uvl].uv = uv[l.vert]
             del todo[f]
         bmesh.ops.remove_doubles(bm, verts=skin_verts(), dist=2e-5)   # wygładzanie zsuwa sąsiadów w jeden punkt; z innymi wagami rozjeżdżałyby się w ruchu
         left = len(rims())
@@ -212,7 +236,7 @@ def in_blender(src, dst):
             hit, n, _f, _d = tr.ray_cast(p, d)
             return (hit, n if n.dot(d) < 0 else -n) if hit else None
 
-        def lay(path, closed, lift):
+        def lay(path, closed, lift, pitch):
             """Ścieżka na skórze → [(środek, kierunek, normalna)] ogniw i ich odstęp."""
             pts, ns, n = [Vector(p) for p, _ in path], [Vector(q) for _, q in path], len(path)
 
@@ -230,14 +254,24 @@ def in_blender(src, dst):
             ns = [v.normalized() for v in smooth(ns, 8)]
             s = smooth(pts, 7)
             s = smooth([s[i] + ns[i] * max((pts[i] - s[i]).dot(ns[i]), 0.0) for i in range(n)], 3)      # wygładzona ścieżka nie schodzi pod skórę
+            run = [0.0]
+            for i in range(1, n):
+                run.append(run[-1] + (s[i] - s[i - 1]).length)
             s = [s[i] + ns[i] * lift for i in range(n)]
+            if not closed:
+                first = next(i for i in range(n) if run[i] >= pitch / 2)
+                last = next(i for i in range(n - 1, -1, -1) if run[-1] - run[i] >= pitch / 2)
+                down = [(pts[i] + ns[i] * END_LIFT) - s[i] for i in (first, last)]          # o tyle ogniwo na końcu schodzi do skóry
+                for i in range(n):
+                    for shift, far in zip(down, (run[i] - run[first], run[last] - run[i])):
+                        s[i] = s[i] + shift * (1.0 - min(max(far, 0.0) / END_RAMP, 1.0))
             if closed:
                 s.append(s[0])
                 ns.append(ns[0])
             d = [0.0]
             for i in range(1, len(s)):
                 d.append(d[-1] + (s[i] - s[i - 1]).length)
-            count = max(2, round(d[-1] / (LINK_LEN - 2 * LINK_WIRE - 0.002)))
+            count = max(2, round(d[-1] / pitch))
             if closed:
                 count += count % 2                               # ogniwa leżą na przemian: w pętli musi być ich parzyście
             out = []
@@ -258,9 +292,9 @@ def in_blender(src, dst):
             return [r for r in out if r]
         runs = []
         chest = [ray(trunk, Vector((1.2, y, 1.265 - 0.150 * (1 - ((y - 0.004) / 0.154) ** 2))), Vector((-1, 0, 0))) for y in np.linspace(-0.150, 0.158, 60)]
-        runs.append(("chest", lay([r for r in chest if r], False, LIFT["chest"])))
-        runs.append(("hip_l", lay(hip(2, 187, 0.838, 0.640, 0.888), False, LIFT["hip"])))
-        runs.append(("hip_r", lay(hip(-4, -168, 0.838, 0.705, 0.888), False, LIFT["hip"])))
+        runs.append(("chest", lay([r for r in chest if r], False, LIFT["chest"], PITCH["chest"])))
+        runs.append(("hip_l", lay(hip(2, 187, 0.838, 0.640, 0.888), False, LIFT["hip"], PITCH["hip"])))
+        runs.append(("hip_r", lay(hip(-4, -168, 0.838, 0.705, 0.888), False, LIFT["hip"], PITCH["hip"])))
         for side, name in ((1, "Left"), (-1, "Right")):
             hand = tree(lambda vs: min(arm_w[v] for v in vs) > 0.7 and all(pos[v].y * side > 0.35 for v in vs) and max(claw_w[v] for v in vs) < 0.05)
             a, b = (arm.matrix_world @ arm.data.bones["mixamorig:" + name + k].head_local for k in ("ForeArm", "Hand"))
@@ -273,7 +307,7 @@ def in_blender(src, dst):
                 path.append(ray(hand, c + d * 0.22, -d))
             if None in path:
                 raise SystemExit("nadgarstek %s: promień minął rękę" % name)
-            runs.append(("wrist_" + name.lower(), lay(path, True, LIFT["wrist"])))
+            runs.append(("wrist_" + name.lower(), lay(path, True, LIFT["wrist"], PITCH["wrist"])))
 
         bm = bmesh.new()
         bm.from_mesh(me)
@@ -310,7 +344,7 @@ def in_blender(src, dst):
         made = []
         report = {}
         for name, (links, step) in runs:
-            stretch = (step + 0.002 + 2 * LINK_WIRE) / LINK_LEN
+            length = step + SLACK[name.split("_")[0]] + 2 * LINK_WIRE
             report[name] = len(links)
             weights = link_weights(name, [c for c, _t, _n in links])
             for i, (c, t, n) in enumerate(links):
@@ -319,7 +353,7 @@ def in_blender(src, dst):
                 n2 = n * math.cos(roll) + t.cross(n) * math.sin(roll)
                 b2 = t.cross(n2)
                 bend = LINK_WIDTH / 2 - LINK_WIRE
-                half = LINK_LEN * stretch / 2 - LINK_WIRE - bend
+                half = length / 2 - LINK_WIRE - bend
                 rings = []
                 for j in range(LINK_SIDES):
                     a = 2 * math.pi * (j + 0.5) / LINK_SIDES

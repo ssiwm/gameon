@@ -180,13 +180,18 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 
 
 ## Otoczka zapisana przez `tools/bake_enemy_hull.gd`: {"bones": [nazwy], "samples": [[kość, x, y, z, waga, …], …]} — ten sam kształt co `build`.
+## Plik zły albo z kością, której szkielet nie ma: błąd w dzienniku i pusta tablica (nie trafia do pamięci), wtedy wołający liczy otoczkę z siatki.
 static func from_file(path: String, sk: Skeleton3D, cache_key: String) -> Array:
 	if _cache.has(cache_key):
 		return _cache[cache_key]
-	var data: Dictionary = (load(path) as JSON).data
-	var bones: Array = (data["bones"] as Array).map(func(n: String) -> int: return sk.find_bone(n))
+	var json := load(path) as JSON
+	var data: Dictionary = json.data if json != null and json.data is Dictionary else {}
+	var bones: Array = (data.get("bones", []) as Array).map(func(n: String) -> int: return sk.find_bone(n))
 	var hull := []
-	for row: Array in data["samples"]:
+	if bones.is_empty() or bones.has(-1):
+		push_error("otoczka %s: brak pliku albo kości szkieletu" % path)
+		return hull
+	for row: Array in data.get("samples", []):
 		var sample := []
 		for k in range(0, row.size(), 5):
 			sample.append([bones[int(row[k])], Vector3(row[k + 1], row[k + 2], row[k + 3]), float(row[k + 4])])

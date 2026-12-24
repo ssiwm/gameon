@@ -34,7 +34,7 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
 - `rzeznik_base.glb` — wynik `prototype/tools/prep_enemy3d.py --only=rzeznik` przed łańcuchami; prep sam uruchamia
   `rig_secondary.py rzeznik` (fartuch: łuk 5 łańcuchów z przodu bioder) i zapisuje `prototype/art/enemy3d/rzeznik.glb`.
   Na końcu prep uruchamia `prototype/tools/rzeznik_chains.py` (raport Rzeznik-AAA etap 6, 1.7.1033): usuwa strzępy, które Meshy zostawił po
-  łańcuchach i sznurówkach, zaszywa dziury i kładzie prawdziwe łańcuchy (100 ogniw po 48 trójkątów) z kaflem stali w pustym rogu atlasu.
+  łańcuchach i sznurówkach, zaszywa dziury i kładzie prawdziwe łańcuchy (109 ogniw po 48 trójkątów) z kaflem stali w pustym rogu atlasu.
   Potem `python prototype/tools/bake_enemy_ao.py --only=rzeznik` (AO liczy się już z łańcuchami), import headless, `python tools/tex_vram.py` (z `prototype/`) i import jeszcze raz. Siatka i wagi wychodzą za każdym razem
   bajt w bajt takie same; mapa AO może różnić się o 1/255 w pojedynczych pikselach.
 - `prototype/art/enemy3d/rzeznik_hull.json` — otoczka ciała (888 punktów na kościach) zapisana z modelu Etapu 5 (`rzeznik.glb` z `b6db39e4`) narzędziem
