@@ -219,7 +219,10 @@ func drive(delta: float, target: Node2D, speed: float) -> bool:
 		if target == null:
 			v = _brake(speed, full)
 		elif skids or _regain:
-			v = minf(full, maxf(absf(e.velocity.x), STOP_V) + REGAIN_A * delta)
+			# do końca szarży zdąży zejść do prędkości pościgu; pełny pęd na kilku ostatnich pikselach kończył się skokiem 168 → 70 px/s w kroku
+			var left := maxf((lunge_pos.x - e.global_position.x) * lunge_dir, 0.0)
+			var top := minf(sqrt(speed * speed + 2.0 * STOP_A * left), speed + STOP_A * maxf(lunge_t, 0.0))
+			v = minf(minf(full, top), maxf(absf(e.velocity.x), STOP_V) + REGAIN_A * delta)
 		_regain = target != null and v < full
 		skids = target == null and v < full * 0.95
 		e.velocity.x = lunge_dir * v

@@ -7157,7 +7157,8 @@ func _test_slepiec_brake() -> void:
 	check("Ślepiec/cios: na zmianę prawą i lewą", hands[0] != hands[1] and hands[0] == hands[2], str(hands))
 	await _slepiec_hand_net(e, Vector2(x - 300.0, y))
 	await _slepiec_far_wall(e, Vector2(x - 100.0, y), full)
-	await _slepiec_regain(e, Vector2(x, y), full)
+	await _slepiec_regain(e, Vector2(x, y), full, 120.0)
+	await _slepiec_regain(e, Vector2(x, y), full, 0.0)
 	for k in [e, strip]:
 		k.queue_free()
 	await get_tree().physics_frame
@@ -7234,13 +7235,17 @@ func _slepiec_far_wall(e: CharacterBody2D, at: Vector2, full: float) -> void:
 	await get_tree().physics_frame
 
 ## Wyczuł kogoś, gdy już hamował: pęd wraca przez kilka klatek. Skok z 30 na 168 px/s w jednej wyglądał jak szarpnięcie.
-func _slepiec_regain(e: CharacterBody2D, at: Vector2, full: float) -> void:
+func _slepiec_regain(e: CharacterBody2D, at: Vector2, full: float, room: float) -> void:
 	const Mind := preload("res://scripts/blind_motion.gd").Mind
 	var hp0: int = player.hp
 	var orig := player.global_position
 	player.set_physics_process(false)
 	player.velocity = Vector2.ZERO
+	e._windup = 0.0
+	e.winding = false
+	e._cd = 0.0
 	e._beh.reset()
+	e._beh.lunge_cd = 0.0
 	e._has_lead = false
 	e.velocity = Vector2.ZERO
 	e.global_position = at
@@ -7249,6 +7254,7 @@ func _slepiec_regain(e: CharacterBody2D, at: Vector2, full: float) -> void:
 	e._lead_at(at + Vector2(100.0, 0.0))
 	e._beh.maybe_lunge(at + Vector2(100.0, 0.0), 100.0, 3.0)
 	var jump := 0.0
+	var drop := 0.0
 	var top := 0.0
 	var low := INF
 	var v := 0.0
@@ -7263,17 +7269,23 @@ func _slepiec_regain(e: CharacterBody2D, at: Vector2, full: float) -> void:
 			e._target = player
 			e._perceive_t = 10.0                                             # trzyma cel, nie sprawdza zasięgu wzroku
 			e._beh.lunge_t = 0.4
-			e._beh.lunge_pos.x += 120.0                                       # miejsce na cały rozpęd: normalnie kończy na źródle, po 1–3 klatkach
+			e._beh.lunge_pos.x += room                                         # 120: miejsce na cały rozpęd; 0: jak w grze, szarża kończy się na źródle po kilku klatkach
 			low = absf(e.velocity.x)
 			v = low
 		await get_tree().physics_frame
 		t += get_physics_process_delta_time()
 		if met:
 			jump = maxf(jump, absf(e.velocity.x) - v)
+			if not e.winding:
+				drop = maxf(drop, v - absf(e.velocity.x))
 			v = absf(e.velocity.x)
 			top = maxf(top, v)
-	check("Ślepiec/hamowanie: wyczuł gracza w trakcie — wraca do pełnego pędu przez kilka klatek", met and top > full * 0.95 and jump <= full * 0.45,
-		"z %.0f do %.0f px/s, największy skok %.0f" % [low, top, jump])
+	if room > 0.0:
+		check("Ślepiec/hamowanie: wyczuł gracza w trakcie — wraca do pełnego pędu przez kilka klatek", met and top > full * 0.95 and jump <= full * 0.45,
+			"z %.0f do %.0f px/s, największy skok %.0f" % [low, top, jump])
+	else:
+		check("Ślepiec/hamowanie: wyczuł gracza tuż przed źródłem — przechodzi w pościg bez szarpnięcia", met and jump <= full * 0.45 and drop <= full * 0.2,
+			"z %.0f do %.0f px/s, największy skok w górę %.0f, w dół %.0f" % [low, top, jump, drop])
 	e._target = player
 	e._beh.skids = true
 	e._beh._pace(1.0 / 60.0)

@@ -60,6 +60,8 @@ const RUN_SWING := Vector3(0.11, 8.0, 5.0)
 const SKID := Vector4(0.46, -0.05, 0.06, -0.08)
 const SKID_LIFT := 0.18
 const SKID_LEAN := -16.0
+const SKID_BACK := 0.40                        ## ułamek wysokości bioder: tak daleko w tyle stopa może jeszcze stać
+const SKID_FOOT := 225.0                       ## px/s względem ciała: najszybszy ruch stopy w hamowaniu (3,75 px w klatce, w biegu robi do 3,6)
 const HEAR_YAW := 72.0
 const HEAR_PITCH := 34.0
 
@@ -105,6 +107,7 @@ func info(d: Dictionary) -> void:
 			_hark_t = 0.0
 		if mind == Mind.SKID:
 			lead = landing()
+			_stand.clear()
 		if mind == Mind.REST and was in [Mind.GO, Mind.SEEK, Mind.HARK]:
 			_lost_t = 0.0
 
@@ -151,6 +154,10 @@ func step(delta: float, anim: String, dead: bool) -> void:
 func run_cycle(step: float) -> float:
 	return 2.0 * step / RUN_DUTY * m._scale / m.PX
 
+## Najdalej w podporze zaczyna odpychająca się noga (ułamek kroku za biodrem). Ze snu tak daleko w tyle są obie stopy: przy późniejszej fazie druga miała dwie klatki,
+## żeby przejść w przód, więc szorowała po ziemi, a obie zostawały 8 px za biodrami (runda 2 krytyka etapu 3).
+const START_BACK := -0.25
+
 ## Faza, od której zaczyna bieg: stopa bardziej z tyłu stoi dokładnie tam, gdzie stała, i odpycha się; druga od razu idzie w przód.
 func run_start(step: float, push := "") -> float:
 	var x := {}
@@ -158,7 +165,8 @@ func run_start(step: float, push := "") -> float:
 		x[side] = m._gp(m._b[side + "Foot"]).origin.x - m._gp(m._b[side + "UpLeg"]).origin.x
 	if push == "":
 		push = "Right" if float(x["Right"]) < float(x["Left"]) else "Left"
-	var k := 1.0 - RUN_DUTY + RUN_DUTY * (1.0 - clampf(float(x[push]) / step, -0.6, 0.6)) * 0.5
+	var back := START_BACK if _low > 0.2 else -0.6                      # `_low`: jeszcze nie wstał
+	var k := 1.0 - RUN_DUTY + RUN_DUTY * (1.0 - clampf(float(x[push]) / step, back, 0.6)) * 0.5
 	_first = "Left" if push == "Right" else "Right"
 	_first_s = clampf(fposmod(k + 0.5, 1.0) / (1.0 - RUN_DUTY), 0.0, 0.9)
 	return TAU * fposmod(k + (0.0 if push == "Right" else 0.5), 1.0)
@@ -211,6 +219,34 @@ func skid(p: Dictionary) -> void:
 		var off: float = m._sk.get_bone_global_rest(m._b[side + "UpLeg"]).origin.x - m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin.x
 		p["f" + side.left(1)] = Vector3(off + (SKID.x if braced else SKID.y) * h, 0.0 if braced else SKID_LIFT, 0.04 * sg)
 		p["h" + side.left(1)] = Vector3(m._x0 + (0.44 if braced else 0.62) * h, (0.92 if braced else 1.12) * h, 0.52 * h * sg)
+
+var _stand := {}                               ## strona → miejsce w świecie, w którym stopa stoi w hamowaniu
+
+## Stopy w hamowaniu, z miejsc `was` z poprzedniej klatki (układ szkieletu): dopóki zaparta nie wyląduje, stojąca zostaje na ziemi, a dopiero potem się
+## odrywa. Ze zwykłego przejścia póz stopa przeskakiwała o 6 px w pierwszej klatce, a potem przez 4 klatki obie były w powietrzu (runda 2 krytyka etapu 3).
+func skid_feet(p: Dictionary, was: Dictionary, delta: float) -> void:
+	var goal := {}
+	skid(goal)
+	var h: float = m._sk.get_bone_global_rest(m._b["Hips"]).origin.y
+	var far: float = SKID_FOOT * m.PX / m._scale * delta
+	for side: String in ["Right", "Left"]:
+		var rest: Vector3 = m._sk.get_bone_global_rest(m._b[side + "Foot"]).origin
+		var at: Vector3 = (was[side] as Vector3) - rest
+		var to: Vector3 = goal["f" + side.left(1)]
+		if m._foot_locks.has(side):
+			_stand[side] = m._foot_locks[side]
+		if m._foot_locks.has(side) and side == lead or _stand.has(side) and not m._foot_locks.has(lead):
+			at = m._sk.global_transform.affine_inverse() * (_stand[side] as Vector3) - rest      # stoi w świecie, ciało jedzie dalej
+			if side == lead or at.x > -SKID_BACK * h:                    # dalej w tyle stopa ściągałaby biodra: odrywa się
+				p["f" + side.left(1)] = Vector3(at.x, 0.0, at.z)
+				continue
+		_stand.erase(side)
+		if side == lead:
+			var x := move_toward(at.x, to.x, far)
+			var up := minf(absf(to.x - x) * 0.4, SKID_LIFT)      # schodzi na ziemię dopiero nad miejscem, w którym się zaprze
+			p["f" + side.left(1)] = Vector3(x, move_toward(at.y, up, far * 0.5), move_toward(at.z, to.z, far))
+		else:                                                     # odrywa się najpierw w górę, inaczej szorowała po ziemi
+			p["f" + side.left(1)] = Vector3(move_toward(at.x, to.x, far * smoothstep(0.0, 0.5 * SKID_LIFT, at.y)), move_toward(at.y, to.y, far * 0.7), to.z)
 
 ## Ile razy szybciej niż zwykle poza przechodzi w bieżącą: w napięcie zapowiedzi i w hamowanie, które trwa ledwie 0,12 s.
 func haste() -> float:
