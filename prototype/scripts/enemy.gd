@@ -70,6 +70,7 @@ const LAND_OVERLAP := 4.0         ## px: tyle ciała musi zachodzić na kafel ce
 const SOUND_MUFFLE := 3.0
 const WINDUP_INTERRUPT_STUN := 0.4   ## s ogłuszenia z trafienia, od którego przerywa się zapowiedź ciosu (strzelba, szyna, harpun, maczeta; F3.6)
 const HIT_HEAD := 1                  ## `hit_zone`: punkt trafienia w strefie głowy (`head_y`, pocisk lub cios — nie wybuch)
+const HIT_FIELD := 4                 ## `hit_zone`: trafienie stłumiło pole ochronne (cios wręcz przez nie przechodzi, więc go nie ustawia)
 const HIT_HEAVY := 2                 ## `hit_zone`: wybuch, śrut (≥ 5 śrucin), szyna albo ogłuszenie ≥ WINDUP_INTERRUPT_STUN
 const WINDUP_INTERRUPT_CD := 0.6     ## s przerwy po przerwanym ciosie (× enemy_cd trudności)
 const LIGHT_LURE_R := 360.0          ## ciekawość Trzosków: flara w tym promieniu (po trasie) daje im ślad
@@ -762,7 +763,7 @@ func _scaled_damage(base: int) -> int:
 	return maxi(1, roundi(float(base) * Difficulty.m("enemy_damage")))
 
 ## Kierunek patrzenia z faktycznego ruchu (serwer, co tik fizyki) — nie zależy od warstwy animacji, więc cios w plecy działa, nawet gdy jej nie ma.
-## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu albo najbliższego gracza — kierunek liczy serwer i replikuje go w `_sync`
+## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu; nie wie o nikim — trzyma zwrot ze stanowiska. Kierunek liczy serwer i replikuje go w `_sync`
 ## (wcześniej każdy peer widział go zwróconego do własnego gracza).
 func _update_facing() -> void:
 	var dx := global_position.x - _phys_x
@@ -932,6 +933,8 @@ func _priest_clear() -> void:
 ## Krzyk na każdym peerze: dźwięk, fala, lekki wstrząs kamery.
 @rpc("authority", "call_local", "reliable")
 func _scream_fx() -> void:
+	if not _beh.on_scream():
+		return
 	_ring = 0.7
 	if EnemyDefs.voice(kind, "scream").is_empty():
 		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch())
@@ -1677,7 +1680,7 @@ func hit_radius() -> float:
 
 ## Cios w plecy: wróg patrzy w tę samą stronę, w którą zadajemy cios (atakujący stoi za nim).
 func _is_behind(dir: Vector2) -> bool:
-	return signf(dir.x) != 0.0 and signf(dir.x) == _facing
+	return signf(dir.x) != 0.0 and signf(dir.x) == _beh.back_side()
 
 ## Obrażenia z broni (serwer). Zwraca {hit, dealt, killed, mat}.
 ## Maczeta zabija śpiącego albo nieświadomego wroga (`not active`) natychmiast i po cichu; świadomego od tyłu rani ×1,5 (od 1.7.814).
@@ -1697,8 +1700,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_beh.on_damaged()
 	_last_attacker = int(info.get("shooter", _last_attacker))          # kto dobił (też od podpalenia) dostaje XP w _die
 	if info.get("backstab", false):
-		if not active:
-			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie
+		if not active or (bool(_def.get("backstab_kill", false)) and _is_behind(info["dir"])):
+			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie; Podsłuchacz od tyłu zawsze (`backstab_kill`)
 			silent = true
 			info["crit"] = true
 		elif _is_behind(info["dir"]):
@@ -1737,7 +1740,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		_note_elite_dmg(dmg, src_key)
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
-	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info), _hit_point(info))        # `dir` biegnie od strzelca do wroga
+	var fielded := HIT_FIELD if shield_mult < 1.0 and info.get("type", "") != "melee" else 0
+	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info) | fielded, _hit_point(info))        # `dir` biegnie od strzelca do wroga
 	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od pojedynczych trafień i nie traci zapowiedzi od ogłuszenia
 		var stun := float(info.get("stun", 0.0))
 		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
@@ -1818,7 +1822,7 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_beh.on_damaged()
 	_flash = 0.1
 	var dxh := from_pos.x - global_position.x
-	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY, _hit_point({"type": "blast", "pos": from_pos}))
+	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY | (HIT_FIELD if _beh.damage_mult() < 1.0 else 0), _hit_point({"type": "blast", "pos": from_pos}))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
 	if hp > 0.0:
@@ -2079,10 +2083,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String, rate := 1.0, jitter := 0.06) -> void:
+func _voice(event: String, rate := 1.0, jitter := -1.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty() and _beh.speak(event):
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter, get_instance_id())
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2170,7 +2174,7 @@ func _update_sprite(delta: float) -> void:
 		if face != 0.0:
 			_view_facing = signf(face)
 	if _beh.server_facing():
-		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel, ślad albo najbliższego gracza
+		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel albo ślad, a bez nich jak stał
 		var lface := _facing if NoiseMgr.is_server() else _net_face
 		if lface != 0.0:
 			_view_facing = signf(lface)

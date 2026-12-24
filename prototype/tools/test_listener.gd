@@ -1,7 +1,7 @@
 extends SceneTree
 ## Podsłuchacz w widoku 3D (raport Podsluchacz-AAA, etap 1): czuwa od pierwszej chwili, w obu zwrotach tak samo — bliższe kamerze ucho wyżej
 ## i bliższa dłoń zawieszona; światło oczu tylko na aktorach, od początku zapowiedzi do końca krzyku; pod niskim stropem łokcie poniżej głowy
-## i dłonie bez skoku przy śmierci; etap 2: uszy i oczy po usłyszeniu, uszy położone przed krzykiem, poza krzyku na całe pole; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
+## i dłonie bez skoku przy śmierci; etap 2: uszy i oczy po usłyszeniu, uszy położone przed krzykiem, poza krzyku na całe pole; etap 3: fala alarmu od brzegu pola, krąg po trafieniu w pole, koniec pola z odłamkami, trafienie w głowę i ciężkie, opadnięte uszy zwłok; etap 4: rany przypięte do kości, bez ran od trafień w pole; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
 const Model := preload("res://scripts/enemy3d.gd")
 
 var failed := 0
@@ -37,7 +37,10 @@ func _run() -> void:
 	# Skrypty zachowania korzystają z autoloadów, dostępnych dopiero po starcie drzewa.
 	var enemy = load("res://scripts/enemy.gd").new()
 	var behavior = load("res://scripts/enemy_listener.gd").new(enemy)
-	check(behavior.anim("sleep", false) == "idle", "czuwanie przed pierwszą migawką")
+	behavior.on_ready()
+	check(enemy.active and enemy.ai_name() == "listen", "czuwanie przed pierwszą migawką")
+	behavior.nap()
+	check(not enemy.active and enemy.ai_name() == "sleep" and behavior.anim("sleep", false) == "sleep", "drzemiący śpi już przed pierwszą migawką")
 	enemy.free()
 	_watch()
 	_lamp()
@@ -46,11 +49,15 @@ func _run() -> void:
 	_shout()
 	_eyes_in_sockets()
 	_turns()
+	_nap()
 	_late_packets()
 	_soft_noise()
 	_restart()
 	_exhale()
 	_late_windup()
+	_struck()
+	await _wounds()
+	await _field()
 	if failed == 0:
 		print("[LISTENER] PASS")
 	quit(1 if failed else 0)
@@ -225,8 +232,465 @@ func _hark() -> void:
 		yaw_high = maxf(yaw_high, yaw)
 	check(high - low < 0.9 and yaw_high - yaw_low > 15.0 and yaw_high < 70.0 and yaw_low > -70.0, "30 s czuwania: ucho %.2f–%.2f, głowa %.0f–%.0f°" % [low, high, yaw_low, yaw_high])
 
-## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie za głową tylko w części (reszta wag: szyja, barki), więc kulki oczu idą
-## za skórą (SPEC `eye_skin`). Bez tego w krzyku świeciło czoło, 14 cm od oczodołu.
+## Obrót głowy względem klatki piersiowej (bez odrzutu tułowia).
+func _head_turn(model: Node3D) -> Quaternion:
+	var sk: Skeleton3D = model._sk
+	var chest := sk.get_bone_global_pose(sk.get_bone_parent(int(model._b["Neck"]))).basis.orthonormalized()
+	return (chest.inverse() * sk.get_bone_global_pose(int(model._b["Head"])).basis.orthonormalized()).get_rotation_quaternion()
+
+## Trafienie w głowę rusza głową mocniej niż trafienie w tułów, a ciężkie mocniej odrzuca tułów; uszy zwłok opadają (etap 3).
+func _struck() -> void:
+	var head := {}
+	var chest := {}
+	for zone in [0, Model.HIT_HEAD, Model.HIT_HEAVY]:
+		var m := _make()
+		_calm(m, 2.0)
+		var rest := _head_turn(m)
+		var lean: float = (_at(m, "Neck") - _at(m, "Hips")).angle_to(Vector3.UP)
+		m.hit(1.0, zone)
+		head[zone] = 0.0
+		chest[zone] = 0.0
+		for i in 15:
+			_calm(m, 1.0 / 60.0)
+			head[zone] = maxf(head[zone], rad_to_deg(rest.angle_to(_head_turn(m))))
+			chest[zone] = maxf(chest[zone], rad_to_deg(absf((_at(m, "Neck") - _at(m, "Hips")).angle_to(Vector3.UP) - lean)))
+		m.free()
+	check(head[Model.HIT_HEAD] > head[0] + 3.0, "trafienie w głowę szarpie głową (%.1f° wobec %.1f°)" % [head[Model.HIT_HEAD], head[0]])
+	check(chest[Model.HIT_HEAVY] > chest[0] * 1.2, "ciężkie trafienie mocniej odrzuca tułów (%.1f° wobec %.1f°)" % [chest[Model.HIT_HEAVY], chest[0]])
+	_step_back()
+	_dead_ears()
+
+## Pierwsze ciężkie trafienie spokojnego: serwer w tej samej klatce zaczyna zapowiedź, a mimo to stopa po stronie pchnięcia cofa się i wraca.
+## W trwającej już zapowiedzi nie cofa się, żeby nie zepsuć znaku przed krzykiem.
+func _step_back() -> void:
+	for flip in [false, true]:
+		for late in [false, true]:
+			var m := _make()
+			var twin := _make()                        # ta sama zapowiedź bez trafienia: różnica to sam krok
+			for x: Node3D in [m, twin]:
+				_calm(x, 2.0, 60, flip)
+				if late:
+					_windup(x, 0.0, 0.2, 60, 0.9, flip)
+			var from: float = 0.2 if late else 0.0
+			var side: float = -1.0 if flip else 1.0           # strzał z przodu
+			var moved := 0.0
+			for i in 36:
+				var t: float = from + i / 60.0
+				for x: Node3D in [m, twin]:
+					x.motion_context({"grounded": true, "winding": true, "windup_duration": 0.9, "windup_remaining": 0.9 - t})
+					if i == 0 and x == m:
+						x.hit(side, Model.HIT_HEAVY)
+					x.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+				for foot in ["LeftFoot", "RightFoot"]:
+					moved = maxf(moved, (_at(twin, foot).x - _at(m, foot).x) * side / Model.PX)
+			var name := "%s%s" % ["w lewo" if flip else "w prawo", ", w trakcie zapowiedzi" if late else ""]
+			if late:
+				check(moved < 1.0, "ciężkie trafienie %s: stopa stoi (%.1f px)" % [name, moved])
+			else:
+				check(moved > 2.0, "pierwsze ciężkie trafienie %s: stopa cofa się (%.1f px)" % [name, moved])
+			m.free()
+			twin.free()
+
+## Uszy zwłok opadają oba, w obu zwrotach i bez skoku: ze spokoju, z zapowiedzi, z krzyku i od razu po wczytaniu (zabity poza kadrem).
+func _dead_ears() -> void:
+	for flip in [false, true]:
+		for how in ["spokój", "zapowiedź", "krzyk", "bez pozy"]:
+			var m := _make()
+			if how != "bez pozy":
+				_calm(m, 2.0, 60, flip)
+			if how in ["zapowiedź", "krzyk"]:
+				_windup(m, 0.0, 0.35 if how == "zapowiedź" else 0.9, 60, 0.9, flip)
+			if how == "krzyk":
+				m.trigger("attack")
+				for i in 30:
+					m.motion_context({"grounded": true})
+					m.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+			var last := {}
+			if how != "bez pozy":
+				for tip in ["ear_1_2", "ear_2_2"]:
+					last[tip] = _ear_dir(m, m._sk.find_bone(tip))         # skok liczony już od ostatniej żywej klatki
+			var jump := 0.0
+			m.die()
+			for i in 90:
+				m.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+				for tip in ["ear_1_2", "ear_2_2"]:
+					var at := _ear_dir(m, m._sk.find_bone(tip))
+					if last.has(tip):
+						jump = maxf(jump, rad_to_deg(at.angle_to(last[tip])))
+					last[tip] = at
+			check(last["ear_1_2"].y < 0.35 and last["ear_2_2"].y < 0.35 and jump < 9.0,
+				"zwłoki (%s%s): oba uszy opadają bez skoku (%.2f, %.2f; %.1f° na klatkę)" % [how, ", w lewo" if flip else "", last["ear_1_2"].y, last["ear_2_2"].y, jump])
+			m.free()
+
+## Zastępczy wróg dla widoku: tylko to, co czyta `view3d.gd _sync_enemy_rings`.
+class Shouter extends Node2D:
+	var _def := {}
+	var _ring := 0.0
+	var alive := true
+	var up := true
+	var seq := 0
+	var left := 1.4
+	var from := 1
+	var at := Vector2(8, -20)
+	var zone := Model.HIT_FIELD
+	var resets := 0
+	func view_info() -> Dictionary:
+		return {"shield": up, "shield_left": left, "hit_seq": seq, "hit_at": at, "hit_from": from, "hit_zone": zone, "resets": resets}
+
+## Pole i fala alarmu w widoku 3D (etap 3): fala rusza poza bańką, trafienie zapala i gasi krąg, pod koniec pole rzednie, na końcu pęka i znika.
+func _field() -> void:
+	var view = load("res://scripts/view3d.gd").new()
+	view.set_process(false)
+	root.add_child(view)
+	view._world = Node3D.new()
+	view.add_child(view._world)
+	var foe := Shouter.new()
+	foe._def = load("res://scripts/enemy_defs.gd").DEFS["podsluchacz"]
+	foe.add_to_group("enemies")
+	root.add_child(foe)
+	var id := foe.get_instance_id()
+	var whole := float(foe._def["shield"]["time"])
+	foe._ring = view.ALARM_T
+	var settings := root.get_node("Settings")
+	var fx: bool = settings.reduce_fx
+	var body := _make()                                  # wysokość pola liczy się z modelu, jak w grze
+	view._enemies[id] = [null, body]
+	await process_frame
+	view._sync_enemy_rings()
+	var tall: float = view._shield_height(foe, foe._def["size"])
+	check(tall > float(foe._def["size"].y) * Model.PX * 1.2 + 0.1, "pole liczy wysokość z modelu z uszami (%.2f m)" % tall)
+	var bubble: float = view._shield_height(foe, foe._def["size"]) * view.SHIELD_R
+	var wave := (view._alarmfx[id] as MeshInstance3D).material_override as ShaderMaterial
+	check(float(wave.get_shader_parameter("radius")) > bubble, "fala alarmu rusza poza polem (%.2f m wobec %.2f m)" % [wave.get_shader_parameter("radius"), bubble])
+	var mat := (view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial
+	var fade := {}
+	var ring := []
+	var dirs := []
+	for i in roundi(whole * 60.0) - 2:
+		foe._ring = maxf(0.0, foe._ring - 1.0 / 60.0)
+		foe.left = whole - i / 60.0
+		if i == 30 or i in [70, 76, 82]:                         # pojedyncza kula; potem ogień ciągły co 0,1 s
+			foe.seq += 1
+		if i == 56:                                              # druga strona, nisko, z „Ogranicz efekty”
+			settings.reduce_fx = true
+			foe.from = -1
+			foe.at = Vector2(-8, -4)
+			foe.seq += 1
+		await process_frame
+		view._sync_enemy_rings()
+		if i in [30, 56]:
+			dirs.append(mat.get_shader_parameter("hit_dir"))
+		ring.append(float(mat.get_shader_parameter("hit")))
+		fade[i] = float(mat.get_shader_parameter("fade"))
+	settings.reduce_fx = fx
+	check(dirs[0].x > 0.5 and dirs[1].x < -0.5 and dirs[0].y > dirs[1].y + 0.3, "krąg od strony i na wysokości kuli")
+	check(ring[56] > 0.9 and float(mat.get_shader_parameter("hit_amp")) == 0.5, "„Ogranicz efekty”: krąg słabszy, ale z miejsca kuli (%.2f)" % ring[56])
+	check(ring[29] == 0.0 and ring[30] > 0.9 and ring[40] > 0.1 and ring[40] < ring[30] and ring[55] == 0.0, "krąg po trafieniu w pole zapala się i gaśnie")
+	check(ring[75] < ring[70] and ring[76] < ring[75] and ring.slice(70, 82).min() < 0.45, "ogień ciągły: krąg się rozchodzi, zamiast stać w miejscu (%.2f)" % ring.slice(70, 82).min())
+	check(fade[40] > 0.95 and fade[fade.size() - 1] < 0.65, "pole rzednie przed końcem ochrony (%.2f → %.2f)" % [fade[40], fade[fade.size() - 1]])
+	foe.zone = Model.HIT_HEAVY
+	foe.seq += 1
+	await process_frame
+	view._sync_enemy_rings()
+	check(float(mat.get_shader_parameter("hit")) < 0.5, "cios wręcz przez pole nie zapala kręgu")
+	var end := float(mat.get_shader_parameter("fade"))
+	foe.up = false
+	foe.left = 0.0
+	await process_frame
+	view._sync_enemy_rings()
+	check(float(mat.get_shader_parameter("burst")) > 0.0 and float(mat.get_shader_parameter("fade")) <= end,
+		"koniec pola: odłamki od pierwszej klatki, bez błysku (%.2f → %.2f)" % [end, mat.get_shader_parameter("fade")])
+	for i in 16:
+		await process_frame
+		view._sync_enemy_rings()
+	check(not view._shieldfx.has(id), "po 0,22 s pola nie ma")
+	# dołączający na 0,1 s przed końcem: pole stoi od razu i już rzednie
+	foe.up = true
+	foe.left = 0.1
+	await process_frame
+	view._sync_enemy_rings()
+	var late := (view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial
+	check(float(late.get_shader_parameter("fade")) > 0.45 and float(late.get_shader_parameter("fade")) < 0.75, "dołączający pod koniec krzyku: pole od razu rzednie (%.2f)" % late.get_shader_parameter("fade"))
+	# restart misji w środku krzyku, w jego ostatnich 0,35 s i w trakcie pękania: pole znika od razu, bez odłamków
+	for left: float in [1.0, 0.2, 0.0]:
+		foe.up = true
+		foe.left = maxf(left, 0.1)
+		await process_frame
+		view._sync_enemy_rings()
+		foe.up = false
+		foe.left = 0.0
+		if left == 0.0:
+			await process_frame
+			view._sync_enemy_rings()
+			check(view._shieldfx.has(id), "pole pęka przed restartem")
+		foe.resets += 1
+		await process_frame
+		view._sync_enemy_rings()
+		check(not view._shieldfx.has(id), "restart %s: pole znika bez odłamków" % ("w trakcie pękania" if left == 0.0 else "na %.1f s przed końcem pola" % left))
+	# zabity w polu (węzeł symulacji od razu się chowa): bańka pęka, zamiast zniknąć w jednej klatce
+	foe.up = true
+	foe.left = 1.0
+	await process_frame
+	view._sync_enemy_rings()
+	foe.up = false
+	foe.alive = false
+	foe.visible = false
+	await process_frame
+	view._sync_enemy_rings()
+	check(view._shieldfx.has(id) and float(((view._shieldfx[id][0] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("burst")) > 0.0, "zabity w polu: bańka pęka")
+	for i in 16:
+		await process_frame
+		view._sync_enemy_rings()
+	check(not view._shieldfx.has(id), "…i znika")
+	view._enemies.clear()
+	body.free()
+	foe.free()
+	view.free()
+
+## Wierzchołki skóry w bieżącej pozie (świat), ze wszystkich wag jak karta graficzna; `ears` — tylko uszy i ręce albo (false) wszystkie.
+func _skin(m: Node3D, ears := false) -> PackedVector3Array:
+	var mesh: MeshInstance3D = m._mesh
+	var arr := mesh.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	@warning_ignore("integer_division")
+	var per := bs.size() / vs.size()
+	var xf: Array[Transform3D] = []
+	var limb: Array[bool] = []
+	for k in mesh.skin.get_bind_count():
+		var b := mesh.skin.get_bind_bone(k)
+		if b < 0:
+			b = m._sk.find_bone(mesh.skin.get_bind_name(k))
+		xf.append(m._sk.global_transform * m._sk.get_bone_global_pose(b) * mesh.skin.get_bind_pose(k))
+		limb.append(_is_limb(m._sk.get_bone_name(b)))
+	var out := PackedVector3Array()
+	for v in vs.size():
+		var p := Vector3.ZERO
+		var part := 0.0
+		for j in range(v * per, v * per + per):
+			if ws[j] > 0.0:
+				p += (xf[bs[j]] * vs[v]) * ws[j]
+				if limb[bs[j]]:
+					part += ws[j]
+		if not ears or part > 0.5:
+			out.append(p)
+	return out
+
+func _is_limb(bone: String) -> bool:
+	return ["Arm", "Hand", "Claw", "ear_"].any(func(s: String) -> bool: return bone.contains(s))
+
+## Najdalej, ile m od skóry leży któraś z ran.
+func _off_skin(m: Node3D) -> float:
+	var pts := _skin(m)
+	var worst := 0.0
+	for i in int(_par(m, "pin_n")):
+		var w: Vector4 = _par(m, "pin_at")[i]
+		var best := INF
+		for p in pts:
+			best = minf(best, p.distance_to(Vector3(w.x, w.y, w.z)))
+		worst = maxf(worst, best)
+	return worst
+
+## Rana leży na skroni (blisko oka) i nic (ucho, ręka, szczęka, bark) nie stoi przed jej środkiem ani połową promienia (kamera patrzy wzdłuż −z).
+func _seen_on_skull(m: Node3D) -> bool:
+	var w: Vector3 = m._pins._where(m._sk, m._pins._list[0])
+	var eye := INF
+	for e in m._eyes:
+		eye = minf(eye, (e as Node3D).global_position.distance_to(w))
+	if eye > 0.16:                                  # kark, małżowina i bark są dalej
+		return false
+	var r := float(m._pins._list[0]["r0"])
+	for p in _skin(m):
+		if p.z > w.z + r and Vector2(p.x - w.x, p.y - w.y).length() < r * 0.5:
+			return false
+	return true
+
+## Ile wierzchołków uszu i rąk zamalowuje rana `i` (plama do 0,9 promienia).
+func _on_ears(m: Node3D, i := 0) -> int:
+	var w: Vector4 = _par(m, "pin_at")[i]
+	var n := 0
+	for p in _skin(m, true):
+		if p.distance_to(Vector3(w.x, w.y, w.z)) < w.w * 0.9:
+			n += 1
+	return n
+
+func _par(m: Node3D, name: String) -> Variant:
+	return (m._mats[0] as ShaderMaterial).get_shader_parameter(name)
+
+## Rana `i` siedzi na tułowiu, głowie albo nodze — nie na ręce ani uchu.
+func _on_body(m: Node3D, i: int) -> bool:
+	var bone: String = m._sk.get_bone_name(int((m._pins._list[i] as Dictionary)["bone"]))
+	return not _is_limb(bone)
+
+## Rany (etap 4): trafienie w ciało zostawia ranę, która idzie z kością i zostaje na zwłokach; kula stłumiona polem — nie (cios wręcz przez pole
+## i kula sprzed pola — tak); restart czyści także żywego.
+func _wounds() -> void:
+	const FIELD := Model.HIT_FIELD
+	var cfg: Dictionary = (Model.SPEC["podsluchacz"] as Dictionary)["wounds"]
+	for k in ["podsluchacz", "trzosek", "skoczek"]:
+		var o := Model.new()
+		root.add_child(o)
+		o.setup(k)
+		check(is_equal_approx(float(_par(o, "pin_lift")), 3.0 if k == "podsluchacz" else 1.0), "krew %s: jasność %.1f" % [k, float(_par(o, "pin_lift"))])
+		o.free()
+	check(not (Model._muzzle_cache as Dictionary).has("podsluchacz") and (Model._muzzle_cache as Dictionary).has("trzosek"), "dane pyska liczy tylko ten, kto gryzie")
+	# pole: o ranie decyduje strefa z serwera, a nie to, czy pole akurat świeci
+	for c in [[FIELD, true, 0, "kula w pole"], [FIELD, false, 0, "kula w pole, które w tej paczce już zgasło"],
+			[0, true, 1, "cios wręcz przez pole"], [Model.HIT_HEAD, true, 1, "kula tuż przed polem, które w tej paczce już świeci"], [Model.HIT_HEAD | FIELD, true, 0, "kula w głowę przez pole"]]:
+		var f := _make()
+		_calm(f, 0.2)
+		f.track_hits({"hit_seq": 4, "hp_frac": 1.0, "alive": true})
+		f.track_hits({"hit_seq": 5, "hp_frac": 0.9, "alive": true, "shield": c[1], "hit_zone": c[0], "hit_at": Vector2(3, -20), "hit_from": 1})
+		check(f._pins.count() == int(c[2]) and f.hit_reacts == 1, "%s: ran %d, drgnięcie" % [c[3], f._pins.count()])
+		f.free()
+	# w zapowiedzi łokcie są za plecami, a w krzyku ręce z przodu: kula z obu stron i tak zostawia ranę na ciele
+	for flip in [false, true]:
+		for t in [0.25, 0.6, 0.88]:
+			var w := _make()
+			_calm(w, 0.5, 60, flip)
+			_windup(w, 0.0, t, 60, 0.9, flip)
+			var missed: Array[Vector2] = []
+			for x in [-10, -5, 5, 10]:
+				for y in [-14, -20, -25, -29]:
+					w._pins.clear(w._mats)
+					if not w.add_wound(Vector2(x, y)) or not _on_body(w, 0):
+						missed.append(Vector2(x, y))
+			check(missed.is_empty(), "zapowiedź %.2f s, zwrot w %s: kula z przodu i z tyłu rani ciało, nie rękę %s" % [t, "lewo" if flip else "prawo", missed])
+			w.free()
+	# strzał w głowę w zapowiedzi, potem krzyk, czuwanie i śmierć: rana zostaje na czaszce, a nie na uchu, które się nad nią kładzie i wstaje
+	for flip in [false, true]:
+		for t in [0.5, 2.0, 5.0]:                    # strzał w głowę czuwającego, który niczego nie słyszał: w różnych chwilach rozglądania się
+			var calm := _make()
+			_calm(calm, t, 60, flip)
+			calm.add_wound(Vector2(3.0 if flip else -3.0, -30.0), Model.HIT_HEAD)
+			var seen := _seen_on_skull(calm)
+			_calm(calm, 1.0, 60, flip)
+			check(seen and _on_ears(calm) == 0 and _off_skin(calm) < 0.03, "głowa trafiona w czuwaniu po %.1f s, zwrot w %s: ranę widać na skroni" % [t, "lewo" if flip else "prawo"])
+			calm.free()
+		for shot in [[0.3, Vector2(3, -30)], [0.3, Vector2(-3, -30)], [0.65, Vector2(3, -30)], [0.65, Vector2(-3, -30)]]:
+			var h := _make()
+			_calm(h, 0.5, 60, flip)
+			_windup(h, 0.0, shot[0], 60, 0.9, flip)
+			var at: Vector2 = shot[1]
+			h._set_hp_frac(0.3)                      # drugi strzał w to samo miejsce i mało zdrowia: rana największa, jaką widać na żywym
+			for k in 2:
+				h.add_wound(Vector2(-at.x if flip else at.x, at.y), Model.HIT_HEAD)
+			var skull := _seen_on_skull(h)
+			_windup(h, shot[0], 0.9, 60, 0.9, flip)
+			var off := _off_skin(h)
+			var ears := _on_ears(h)
+			h.trigger("attack")
+			for i in 60:
+				h.motion_context({"grounded": true, "shield": true})
+				h.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+				if i % 20 == 19:
+					off = maxf(off, _off_skin(h))
+					ears = maxi(ears, _on_ears(h))
+			_calm(h, 0.8, 60, flip)
+			off = maxf(off, _off_skin(h))
+			ears = maxi(ears, _on_ears(h))
+			h.die()
+			for i in 90:
+				h.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+				if i % 30 == 29:
+					off = maxf(off, _off_skin(h))
+			check(skull, "głowa trafiona w %.2f s zapowiedzi, %s, zwrot w %s: ranę widać na czaszce, ucho jej nie zasłania" % [shot[0], "z przodu" if at.x > 0.0 else "z tyłu", "lewo" if flip else "prawo"])
+			check(off < 0.03 and ears == 0, "głowa trafiona dwa razy w %.2f s zapowiedzi, %s, zwrot w %s: rana na skórze (%.3f m) i poza uchem (%d)" % [shot[0], "z przodu" if at.x > 0.0 else "z tyłu", "lewo" if flip else "prawo", off, ears])
+			h.free()
+	# pod niskim stropem łeb jest daleko przed punktem trafienia, a rana i tak jest na nim
+	for flip in [false, true]:
+		var h := _make(28.0)
+		_calm(h, 0.5, 60, flip)
+		_windup(h, 0.0, 0.55, 60, 0.9, flip)
+		h.add_wound(Vector2(3.0 if flip else -3.0, -28.0), Model.HIT_HEAD)
+		var seen := _seen_on_skull(h)
+		_windup(h, 0.55, 0.6, 60, 0.9, flip)
+		check(seen and _on_ears(h) == 0, "niski strop, zwrot w %s: ranę po strzale w głowę widać na czaszce" % ("lewo" if flip else "prawo"))
+		h.free()
+	# w obu zwrotach: rana blisko punktu trafienia, po stronie kamery, na tułowiu albo głowie, a nie na ręce czy uchu przed nimi
+	for flip in [false, true]:
+		var m := _make()
+		m.motion_context({"grounded": true, "resets": 1})
+		_calm(m, 1.0, 60, flip)
+		var seq := 0
+		m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true})
+		var lat := 0.0
+		var front := INF
+		var body := true
+		for at in [Vector2(3, -19), Vector2(6, -29), Vector2(-1, -24)]:      # biodro pod ręką, czaszka, bark
+			if flip:
+				at.x = -at.x
+			seq += 1
+			m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true, "hit_at": at, "hit_from": 1})
+			var w: Vector3 = m._pins._where(m._sk, m._pins._list[-1])      # od razu: w następnej klatce ciało już się cofa
+			var want: Vector3 = m.global_position + Vector3(at.x * Model.WOUND_IN, -at.y, 0.0) * Model.PX
+			lat = maxf(lat, Vector2(w.x - want.x, w.y - want.y).length())
+			front = minf(front, w.z - m.global_position.z)
+			body = body and _on_body(m, m._pins.count() - 1)
+			_calm(m, 0.5, 60, flip)
+		var side := "w lewo" if flip else "w prawo"
+		check(m._pins.count() == 3 and lat < 0.06 and front > -0.05 and _off_skin(m) < 0.03,
+			"zwrot %s: trzy trafienia, trzy rany; najdalej %.2f m od punktu, od strony kamery (%.2f m), na skórze (%.3f m)" % [side, lat, front, _off_skin(m)])
+		check(body, "zwrot %s: rany na tułowiu i głowie, nie na ręce ani uchu przed nimi" % side)
+		# spadek zdrowia powiększa rany, strużka rośnie i staje
+		var r0: float = _par(m, "pin_at")[2].w
+		var run0: float = _par(m, "pin_down")[2].w
+		m.track_hits({"hit_seq": seq, "hp_frac": 0.2, "alive": true})
+		_calm(m, 0.5, 60, flip)
+		var r1: float = _par(m, "pin_at")[2].w
+		var run1: float = _par(m, "pin_down")[2].w
+		_calm(m, 1.5, 60, flip)
+		var run2: float = _par(m, "pin_down")[2].w
+		_calm(m, 0.5, 60, flip)
+		check(is_equal_approx(r1 / r0, 1.0 + float(cfg["grow"]) * 0.8), "przy 20%% zdrowia rana szersza ×%.2f" % (r1 / r0))
+		check(run1 > run0 + 0.3 and run2 >= run1 and is_equal_approx(run2, float(_par(m, "pin_down")[2].w)) and run2 <= float(cfg["drip"][1]) + 0.001,
+			"strużka rośnie i staje (%.2f → %.2f → %.2f promienia)" % [run0, run1, run2])
+		# dalsze trafienia pogłębiają, a nie dokładają
+		var was := 0.0
+		for w: Vector4 in _par(m, "pin_at"):
+			was = maxf(was, w.w)
+		for i in 5:
+			seq += 1
+			m.track_hits({"hit_seq": seq, "hp_frac": 0.2, "alive": true, "hit_at": Vector2(2 - i, -18 - 2 * i), "hit_from": 1})
+			_calm(m, 1.0 / 60.0, 60, flip)
+		var big := 0.0
+		for w: Vector4 in _par(m, "pin_at"):
+			big = maxf(big, w.w)
+		check(int(_par(m, "pin_n")) == 3 and big > was * 1.1 and big < float(cfg["r"]) * m._scale * 1.15 * 1.7 * 1.35 + 0.001, "po 8 trafieniach nadal 3 rany, głębsze (%.3f → %.3f m)" % [was, big])
+		# restart żywego: bez ran i bez rany od trafienia sprzed restartu w tej samej klatce
+		m.motion_context({"grounded": true, "resets": 2})
+		m.track_hits({"hit_seq": seq + 1, "hp_frac": 1.0, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})
+		seq += 1
+		_calm(m, 0.05, 60, flip)
+		seq += 1
+		m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})      # klient: trafienie sprzed restartu w paczce po nim
+		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0 and m._hp_frac == 1.0, "restart żywego: ciało bez ran, także od spóźnionego trafienia")
+		# rany z życia i od śmiertelnego trafienia zostają na zwłokach
+		for i in 12:                             # poza kadrem: widok podaje stan i trafienia, ale nie układa pozy
+			await process_frame
+			m.motion_context({"grounded": true, "resets": 2})
+		m.track_hits({"hit_seq": seq + 1, "hp_frac": 0.4, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})
+		var reacts: int = m.hit_reacts
+		m.track_hits({"hit_seq": seq + 2, "hp_frac": 0.0, "alive": false, "hit_at": Vector2(-6 if flip else 6, -29), "hit_from": 1})
+		check(m._pins.count() == 2 and m.hit_reacts == reacts, "śmiertelne trafienie zostawia ranę, bez drgnięcia")
+		_calm(m, 1.0 / 60.0, 60, flip)
+		var from: Vector4 = _par(m, "pin_at")[0]
+		m.die()
+		var off := 0.0
+		for i in 90:
+			m.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+			if i % 30 == 29:
+				off = maxf(off, _off_skin(m))
+		var to: Vector4 = _par(m, "pin_at")[0]
+		check(int(_par(m, "pin_n")) == 2 and Vector3(from.x, from.y, from.z).distance_to(Vector3(to.x, to.y, to.z)) > 0.3 and off < 0.03,
+			"rany leżą razem ze zwłokami, na skórze (%.3f m)" % off)
+		m.revive()
+		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0, "po ożywieniu bez ran")
+		m.free()
+
+## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie w całości za głową (`rig_secondary.py`, `SKULL`), więc kulki oczu
+## na kości głowy trafiają w oczodoły. Na starych wagach (45% głowy) w krzyku świeciło czoło, 14 cm od oczodołu.
 func _eyes_in_sockets() -> void:
 	var m := _make()
 	var sk: Skeleton3D = m._sk
@@ -239,6 +703,40 @@ func _eyes_in_sockets() -> void:
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
 	var per := bones.size() / pts.size()
+	var loose := 0                                # wierzchołki czaszki, które ciągnie coś poza głową i uszami (unosząca się ręka, szyja)
+	var skull := 0
+	var jaw := [0, 0]                             # otwarta żuchwa zwisa przed szyją: [wszystkie, luźne]
+	var neck := [0, 0]                            # środek szyi: [wszystkie, ciągnięte przez ręce]
+	for i in pts.size():
+		var fwd: float = pts[i].dot(m._eye_fwd)
+		var side := absf(pts[i].dot(m._eye_side))
+		var is_skull: bool = pts[i].y + 0.35 * fwd >= 1.55
+		var is_jaw: bool = fwd > 0.085 and side < 0.1 and pts[i].y > 1.365 and pts[i].y < 1.47
+		var is_neck: bool = side < 0.055 and pts[i].y > 1.45 and pts[i].y < 1.55
+		if not (is_skull or is_jaw or is_neck):
+			continue
+		var own := 0.0
+		var arms := 0.0
+		for j in range(i * per, i * per + per):
+			var name := String(skin_mesh.skin.get_bind_name(bones[j]))
+			if name == "":
+				name = sk.get_bone_name(skin_mesh.skin.get_bind_bone(bones[j]))
+			if name.ends_with("Head") or name.begins_with("ear_"):
+				own += weights[j]
+			elif name.contains("Shoulder") or name.contains("Arm") or name.contains("Hand"):
+				arms += weights[j]
+		if is_skull:
+			skull += 1
+			loose += 1 if own < 0.98 else 0
+		if is_jaw:
+			jaw[0] += 1
+			jaw[1] += 1 if own < 0.95 else 0
+		if is_neck:
+			neck[0] += 1
+			neck[1] += 1 if arms > 0.02 else 0
+	check(skull > 1000 and loose == 0, "czaszka i uszy idą tylko za głową (%d z %d luźnych)" % [loose, skull])
+	check(jaw[0] > 200 and jaw[1] == 0, "żuchwa idzie tylko za głową (%d z %d luźnych)" % [jaw[1], jaw[0]])
+	check(neck[0] > 300 and neck[1] == 0, "ręce nie ciągną szyi (%d z %d wierzchołków)" % [neck[1], neck[0]])
 	var off: Array = m._spec["eye_off"]
 	var head := sk.get_bone_global_rest(m._eye_bone).origin
 	var picks := []                               # wierzchołek przy każdym oku i jego odległość od kulki w spoczynku
@@ -328,6 +826,45 @@ func _turns() -> void:
 			feet[f] = now
 	check(slide < 0.8, "zwrot tuż po krzyku: stopa na ziemi nie ślizga się (%.2f px na klatkę)" % slide)
 	model.free()
+
+## Sen i pobudka: we śnie oczy przygaszone i głowa nisko, po przebudzeniu najpierw oczy i uszy, potem wstawanie przez całe otrząsanie.
+func _nap() -> void:
+	var wake: Dictionary = Model.SPEC["podsluchacz"]["wake"]
+	check(is_equal_approx(float(wake["dur"]), float(load("res://scripts/enemy_listener.gd").GROGGY)), "sen: model wstaje tyle, ile się otrząsa w symulacji")
+	check(is_equal_approx(float(Model.SPEC["podsluchacz"]["turn_time"]), float(load("res://scripts/enemy_listener.gd").TURN_TIME)), "plecy w symulacji obracają się tak długo jak model")
+	for flip in [false, true]:
+		var m := _make()
+		_calm(m, 1.0, 60, flip)
+		var stand := _at(m, "Head").y / Model.PX
+		var bright := _eye(m)
+		for i in 90:
+			m.motion_context({"grounded": true})
+			m.pose(1.0 / 60.0, "sleep", flip, Color.WHITE)
+		var low := _at(m, "Head").y / Model.PX
+		var dim := _eye(m)
+		check(dim < 0.2 * bright and low < stand - 6.0, "sen: oczy ledwo się tlą, a głowa nisko (%.2f z %.2f, %.1f z %.1f px)" % [dim, bright, low, stand])
+		var ear := _ear_dir(m, m._sk.find_bone("ear_1_2"))
+		var half := 0.0
+		var step := 0.0
+		var last := low
+		var perked := 0.0
+		var lit := 0.0
+		for i in 42:
+			_calm(m, 1.0 / 60.0, 60, flip)
+			var y := _at(m, "Head").y / Model.PX
+			step = maxf(step, absf(y - last))
+			last = y
+			if i == 8:
+				perked = rad_to_deg(ear.angle_to(_ear_dir(m, m._sk.find_bone("ear_1_2"))))
+				lit = _eye(m)
+			if half == 0.0 and y > lerpf(low, stand, 0.5):
+				half = (i + 1) / 60.0
+		check(lit > bright and perked > 15.0, "pobudka: w 0,15 s oczy zapalone (%.2f) i uszy w górę (%.0f°)" % [lit, perked])
+		check(half > 0.2 and half < 0.6 and step < 1.5 and absf(last - stand) < 2.0, "pobudka: wstaje przez całe otrząsanie, bez skoku (połowa po %.2f s, najwięcej %.2f px na klatkę, na końcu %.1f z %.1f px)" % [half, step, last, stand])
+		m.free()
+
+func _eye(m: Node3D) -> float:
+	return ((m._eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier
 
 ## Kolejność paczek w sieci: stan krzyku przed zdarzeniem ciosu albo zdarzenie na długo przed stanem — krzyk nigdy się nie cofa.
 func _late_packets() -> void:

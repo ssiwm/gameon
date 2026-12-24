@@ -728,11 +728,6 @@ func eye_lamps(kind: String) -> void:
 	check(kind + " eyes in front of head", calm > 0.5 and (eyes[0] as Node3D).global_position.x > head.x + ahead and (eyes[1] as Node3D).global_position.x > head.x + ahead)
 	var side_a := (look * ((eyes[0] as Node3D).global_position - head)).z
 	var side_b := (look * ((eyes[1] as Node3D).global_position - head)).z
-	if Enemy.SPEC[kind].has("eye_skin"):      # oczy idą za skórą twarzy, a nie za kością: strony od środka między oczami, rozstaw co najmniej połowa spoczynkowego
-		var mid := 0.5 * (side_a + side_b)
-		var apart := 0.5 * float((Enemy.SPEC[kind]["eye_off"] as Array)[2]) * (e.get("_pivot") as Node3D).scale.x
-		side_a = side_a - mid if absf(side_a - mid) > apart else 0.0
-		side_b = side_b - mid if absf(side_b - mid) > apart else 0.0
 	check(kind + " eyes on both sides", signf(side_a) != signf(side_b))
 	check(kind + " no light while calm", not light.visible)
 	var hot := 0.0
@@ -3298,9 +3293,9 @@ func stalker_eyes() -> void:
 			polish("stalker_eyes", "stalker eye power at eye_a=%.2f: %.3f of windup" % [eye_a, float(power[eye_a]) / full], absf(float(power[eye_a]) / full - eye_a) < 0.02)
 	e.free()
 
-## Fałszywy żar (E2): maska HSV `eye_glow` łapie pas Kapłana, sznur Żercy, pysk Żyły i bark Trzoska — te rodzaje mają `eye_glow: 0.0`.
+## Fałszywy żar (E2): maska HSV `eye_glow` łapie pas Kapłana, sznur Żercy, pysk Żyły, bark Trzoska i skórę Podsłuchacza — te rodzaje mają `eye_glow: 0.0`.
 func false_glow() -> void:
-	for kind in ["kaplan", "zerca", "vein", "trzosek"]:
+	for kind in ["kaplan", "zerca", "vein", "trzosek", "podsluchacz"]:
 		var glow := float(Enemy.SPEC[kind].get("eye_glow", 1.4))
 		polish("glow", "%s HSV eye mask off (eye_glow=%.2f)" % [kind, glow], glow == 0.0)
 

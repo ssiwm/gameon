@@ -123,6 +123,10 @@ func contact_voice() -> String:
 func attack_action() -> String:
 	return ""
 
+## Zwrot, od którego liczy się cios w plecy (`enemy.gd: _is_behind`).
+func back_side() -> float:
+	return e._facing
+
 ## Czy kierunek patrzenia modelu 3D pochodzi z serwera (stoi i patrzy na cel), a nie z przesunięcia pozycji.
 func server_facing() -> bool:
 	return false
@@ -159,6 +163,14 @@ func returns_home() -> bool:
 ## (Mimik w przebraniu odpowiada echem, MIMIC_PLAN.md M8).
 func hears_scream(_pos: Vector2, _heard: float) -> bool:
 	return false
+
+## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali.
+func on_scream() -> bool:
+	return true
+
+## Losowy rozrzut wysokości głosu zdarzenia (± ułamek).
+func voice_jitter(_event: String) -> float:
+	return 0.06
 
 ## Wysokość głosu krzyku demaskacji (Mimik niżej niż Podsłuchacz).
 func scream_pitch() -> float:

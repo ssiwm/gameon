@@ -12,6 +12,7 @@ uniform vec4 pin_at[3];           // xyz: rana w świecie, w: promień (m) — b
 uniform vec4 pin_down[3];         // xyz: w dół po skórze w chwili trafienia (idzie z kością), w: długość strużki teraz (promienie)
 uniform vec4 pin_out[3];          // xyz: na zewnątrz ciała, w: siła 0..1
 uniform int pin_n = 0;
+uniform float pin_lift = 1.0;      // SPEC `wounds.lift`: jaśniejsza krew na ciemnej skórze (Podsłuchacz)
 """
 const FRAG := """
 	if (pin_n > 0) {
@@ -37,8 +38,8 @@ const FRAG := """
 			}
 		}
 		// Trzosek jest odarty ze skóry: rana musi być ciemniejsza od jego własnych wgłębień — czarny lej, wokół zakrzepła krew
-		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
-		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);
+		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) * pin_lift + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
+		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);
 		ALBEDO = mix(ALBEDO, vec3(0.010, 0.001, 0.001), pk * 0.97);
 		EMISSION *= 1.0 - 0.8 * max(pb, pd);
 		gore_k = max(gore_k, max(max(pk, pd), pb * 0.6));
@@ -93,8 +94,18 @@ func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
 	return sk.global_transform * sk.get_bone_global_pose(int(w["bone"]))
 
 
+## Najnowsza rana trzyma się skóry jak siatka: `skin` = [[kość, waga, punkt w układzie kości], ...]. Bez tego idzie sztywno za jedną kością.
+func hold(skin: Array) -> void:
+	(_list[-1] as Dictionary)["skin"] = skin
+
+
 ## Punkt rany w świecie.
 func _where(sk: Skeleton3D, w: Dictionary) -> Vector3:
+	if w.has("skin"):
+		var p := Vector3.ZERO
+		for s in w["skin"]:
+			p += sk.global_transform * sk.get_bone_global_pose(int(s[0])) * (s[2] as Vector3) * float(s[1])
+		return p
 	return _bone(sk, w) * (w["at"] as Vector3)
 
 
