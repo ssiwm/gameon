@@ -7818,7 +7818,7 @@ func _slepiec_hand_net(e: CharacterBody2D, at: Vector2) -> void:
 	c.queue_free()
 	await get_tree().physics_frame
 
-## Krew na pazurach (raport Slepiec-AAA etap 4, 1.7.1024): rozstrzyga serwer — tylko cios, który zabrał zdrowie, i tylko na tej dłoni, która biła.
+## Krew na pazurach (raport Slepiec-AAA etap 4, 1.7.1028): rozstrzyga serwer — tylko cios, który zabrał zdrowie, i tylko na tej dłoni, która biła.
 ## Restart zeruje ją i zmienia licznik `life`, po którym widok zmywa rany; klient dostaje jedno i drugie w bitach stanu.
 func _slepiec_blood(e: CharacterBody2D, at: Vector2) -> void:
 	var home := player.global_position

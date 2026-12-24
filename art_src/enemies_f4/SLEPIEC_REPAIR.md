@@ -31,7 +31,7 @@ blender -b --factory-startup -P prototype/tools/rig_trellis.py -- art_src/enemie
 
 Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `hunch` / `crouch` w `enemy3d.gd` SPEC.
 
-## Wagi nóg i skóra (od 1.7.1024, raport Slepiec-AAA etap 4)
+## Wagi nóg i skóra (od 1.7.1028, raport Slepiec-AAA etap 4)
 
 - **Wagi** (`rig_secondary.py`, `RELAX["slepiec"]`): przepaska i skóra między udami miały wagi z auto-rigu, które zmieniały się skokiem z jednej nogi
   na drugą, więc w wykroku ciągnęły się między nogami pasma siatki. Wagi miednicy, ud i przepaski liczy teraz rozkład harmoniczny (gładkie przejście
