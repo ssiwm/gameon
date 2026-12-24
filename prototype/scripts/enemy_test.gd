@@ -3238,6 +3238,8 @@ func _test_wolek_shaft() -> void:
 ## Wycinek 1.2 (kol. c0…c0+24, rz. r0…r0+15) w powietrzu nad mapą 1.3 od kolumny 60 (tam wiersze 0–15 to samo powietrze): kolizje gruntu `#CM~misO`
 ## i krat `=-` (jednostronne) oraz własna nawigacja — testujący podmienia nią `level.nav` na czas testu. `spot`: stopy na kafelku 1.2 (kolumna, wiersz)
 ## → pozycja; `tile`: pozycja → kafel 1.2 (do opisów).
+var _slice_nav: AStar2D              ## nawigacja ostatniego wycinka
+
 func _m2_slice(c0: int, r0: int) -> Dictionary:
 	var m2: Array = load("res://scripts/maps/z1_m2.gd").MAP
 	const W := 25
@@ -3253,6 +3255,7 @@ func _m2_slice(c0: int, r0: int) -> Dictionary:
 		return "=-".contains(cell.call(c, r))
 	var nav := Nav.new()
 	nav.build(OC + W + 2, H + 1, solid, plat)
+	_slice_nav = nav
 	var geo := StaticBody2D.new()
 	geo.collision_layer = 1
 	geo.collision_mask = 0
@@ -3281,7 +3284,12 @@ func _m2_slice(c0: int, r0: int) -> Dictionary:
 ## Pościg na żywo w wycinku `_m2_slice`: wróg `kind` budzi się w `from`, gracz (bez fizyki, nietykalny) stoi w `to`; co sekundę świeży ślad,
 ## gdy wróg go nie widzi (gracz „strzela”). `home` — miejsce snu wroga, jeśli inne niż start. Zwraca [doszedł — na poziomie gracza, w zasięgu ataku;
 ## czas s; pozycja wroga].
+## Wrogowie z mapy na ten czas stoją: obudzeni rozbijali barykadę, a wtedy poziom wracał do nawigacji całej mapy i jej hałas odciągał badanego.
 func _slice_chase(kind: String, from: Vector2, to: Vector2, limit: float, home := Vector2.INF) -> Array:
+	var others := get_tree().get_nodes_in_group("enemies").filter(func(n: Node) -> bool: return n.get("kind") != null and n.has_method("take_hit") and n.is_physics_processing())
+	for n in others:
+		n.set_physics_process(false)
+	level.nav = _slice_nav
 	player.global_position = to
 	var e := _spawn(kind, from)
 	if home.is_finite():
@@ -3300,6 +3308,9 @@ func _slice_chase(kind: String, from: Vector2, to: Vector2, limit: float, home :
 	var out := [reached.call(), t, e.global_position]
 	e.queue_free()
 	await get_tree().physics_frame
+	for n in others:
+		if is_instance_valid(n):
+			n.set_physics_process(true)
 	return out
 
 ## `walk_off_ok` dla rodzaju bez żywego wroga w scenie (dane z `enemy_defs.gd`, prędkość pościgu).
@@ -7105,6 +7116,30 @@ func _test_trzosek_gone() -> void:
 	e.winding = false
 	OS.remove_logger(log)
 	check("Trzosek: cel albo barykada znika w trakcie pościgu i zapowiedzi — bez błędu skryptu", log.n == 0, "błędów %d" % log.n)
+	# barykada ze skrzynią obok: skrzynia też jest w grupie „enemies” i w siatce sąsiadów, ale nie jest wilkiem
+	var wall = level.BREAKABLE.new()
+	wall.rows = 3
+	wall.position = Vector2(x + 20.0, y)
+	level.add_child(wall)
+	var crate := _crate_at(Vector2(x - 10.0, y - 7.0))
+	var mate := _spawn("trzosek", Vector2(x - 4.0, y))
+	for w in [e, mate]:
+		w.set_physics_process(false)
+		w.active = true
+		w._ai = w.Ai.CHASE
+		w._claw_wall = wall
+		w._beh.boards = Pack.Boards.NONE
+	await get_tree().physics_frame
+	var errs := log.n
+	var near_crate: bool = crate in e._near(e.global_position, Pack.BOARDS_R * 2.0)
+	OS.add_logger(log)
+	e._beh.boards = e._beh._boards_role()
+	mate._beh.boards = mate._beh._boards_role()
+	OS.remove_logger(log)
+	check("Trzosek/barykada: skrzynia obok nie psuje podziału łap — jeden drapie wysoko, drugi kopie, bez błędu skryptu",
+		near_crate and log.n == errs and e._beh.boards == Pack.Boards.HIGH and mate._beh.boards == Pack.Boards.LOW, "błędów %d, role %d i %d, skrzynia w sąsiadach %s" % [log.n - errs, e._beh.boards, mate._beh.boards, near_crate])
+	for n in [wall, crate, mate]:
+		n.queue_free()
 	e.queue_free()
 	strip.queue_free()
 	await get_tree().physics_frame

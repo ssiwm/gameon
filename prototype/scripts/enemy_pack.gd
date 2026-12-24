@@ -448,7 +448,7 @@ func _boards_role() -> Boards:
 	var high := 0
 	var low := 0
 	for o in e._near(e.global_position, BOARDS_R * 2.0):
-		if o != e and is_instance_valid(o) and o.alive and o._beh.get_script() == get_script() and o._claw_wall == e._claw_wall:
+		if is_instance_valid(o) and o != e and o.get_script() == e.get_script() and o.kind == e.kind and o.alive and o._claw_wall == e._claw_wall:      # `_near` oddaje też beczki i skrzynie
 			high += int(o._beh.boards == Boards.HIGH)
 			low += int(o._beh.boards == Boards.LOW)
 	return Boards.HIGH if high == 0 or boards == Boards.NONE and high <= low else Boards.LOW
