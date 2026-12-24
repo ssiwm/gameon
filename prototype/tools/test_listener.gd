@@ -37,7 +37,10 @@ func _run() -> void:
 	# Skrypty zachowania korzystają z autoloadów, dostępnych dopiero po starcie drzewa.
 	var enemy = load("res://scripts/enemy.gd").new()
 	var behavior = load("res://scripts/enemy_listener.gd").new(enemy)
-	check(behavior.anim("sleep", false) == "idle", "czuwanie przed pierwszą migawką")
+	behavior.on_ready()
+	check(enemy.active and enemy.ai_name() == "listen", "czuwanie przed pierwszą migawką")
+	behavior.nap()
+	check(not enemy.active and enemy.ai_name() == "sleep" and behavior.anim("sleep", false) == "sleep", "drzemiący śpi już przed pierwszą migawką")
 	enemy.free()
 	_watch()
 	_lamp()
@@ -46,6 +49,7 @@ func _run() -> void:
 	_shout()
 	_eyes_in_sockets()
 	_turns()
+	_nap()
 	_late_packets()
 	_soft_noise()
 	_restart()
@@ -685,8 +689,8 @@ func _wounds() -> void:
 		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0, "po ożywieniu bez ran")
 		m.free()
 
-## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie za głową tylko w części (reszta wag: szyja, barki), więc kulki oczu idą
-## za skórą (SPEC `eye_skin`). Bez tego w krzyku świeciło czoło, 14 cm od oczodołu.
+## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie w całości za głową (`rig_secondary.py`, `SKULL`), więc kulki oczu
+## na kości głowy trafiają w oczodoły. Na starych wagach (45% głowy) w krzyku świeciło czoło, 14 cm od oczodołu.
 func _eyes_in_sockets() -> void:
 	var m := _make()
 	var sk: Skeleton3D = m._sk
@@ -699,6 +703,40 @@ func _eyes_in_sockets() -> void:
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
 	var per := bones.size() / pts.size()
+	var loose := 0                                # wierzchołki czaszki, które ciągnie coś poza głową i uszami (unosząca się ręka, szyja)
+	var skull := 0
+	var jaw := [0, 0]                             # otwarta żuchwa zwisa przed szyją: [wszystkie, luźne]
+	var neck := [0, 0]                            # środek szyi: [wszystkie, ciągnięte przez ręce]
+	for i in pts.size():
+		var fwd: float = pts[i].dot(m._eye_fwd)
+		var side := absf(pts[i].dot(m._eye_side))
+		var is_skull: bool = pts[i].y + 0.35 * fwd >= 1.55
+		var is_jaw: bool = fwd > 0.085 and side < 0.1 and pts[i].y > 1.365 and pts[i].y < 1.47
+		var is_neck: bool = side < 0.055 and pts[i].y > 1.45 and pts[i].y < 1.55
+		if not (is_skull or is_jaw or is_neck):
+			continue
+		var own := 0.0
+		var arms := 0.0
+		for j in range(i * per, i * per + per):
+			var name := String(skin_mesh.skin.get_bind_name(bones[j]))
+			if name == "":
+				name = sk.get_bone_name(skin_mesh.skin.get_bind_bone(bones[j]))
+			if name.ends_with("Head") or name.begins_with("ear_"):
+				own += weights[j]
+			elif name.contains("Shoulder") or name.contains("Arm") or name.contains("Hand"):
+				arms += weights[j]
+		if is_skull:
+			skull += 1
+			loose += 1 if own < 0.98 else 0
+		if is_jaw:
+			jaw[0] += 1
+			jaw[1] += 1 if own < 0.95 else 0
+		if is_neck:
+			neck[0] += 1
+			neck[1] += 1 if arms > 0.02 else 0
+	check(skull > 1000 and loose == 0, "czaszka i uszy idą tylko za głową (%d z %d luźnych)" % [loose, skull])
+	check(jaw[0] > 200 and jaw[1] == 0, "żuchwa idzie tylko za głową (%d z %d luźnych)" % [jaw[1], jaw[0]])
+	check(neck[0] > 300 and neck[1] == 0, "ręce nie ciągną szyi (%d z %d wierzchołków)" % [neck[1], neck[0]])
 	var off: Array = m._spec["eye_off"]
 	var head := sk.get_bone_global_rest(m._eye_bone).origin
 	var picks := []                               # wierzchołek przy każdym oku i jego odległość od kulki w spoczynku
@@ -788,6 +826,45 @@ func _turns() -> void:
 			feet[f] = now
 	check(slide < 0.8, "zwrot tuż po krzyku: stopa na ziemi nie ślizga się (%.2f px na klatkę)" % slide)
 	model.free()
+
+## Sen i pobudka: we śnie oczy przygaszone i głowa nisko, po przebudzeniu najpierw oczy i uszy, potem wstawanie przez całe otrząsanie.
+func _nap() -> void:
+	var wake: Dictionary = Model.SPEC["podsluchacz"]["wake"]
+	check(is_equal_approx(float(wake["dur"]), float(load("res://scripts/enemy_listener.gd").GROGGY)), "sen: model wstaje tyle, ile się otrząsa w symulacji")
+	check(is_equal_approx(float(Model.SPEC["podsluchacz"]["turn_time"]), float(load("res://scripts/enemy_listener.gd").TURN_TIME)), "plecy w symulacji obracają się tak długo jak model")
+	for flip in [false, true]:
+		var m := _make()
+		_calm(m, 1.0, 60, flip)
+		var stand := _at(m, "Head").y / Model.PX
+		var bright := _eye(m)
+		for i in 90:
+			m.motion_context({"grounded": true})
+			m.pose(1.0 / 60.0, "sleep", flip, Color.WHITE)
+		var low := _at(m, "Head").y / Model.PX
+		var dim := _eye(m)
+		check(dim < 0.2 * bright and low < stand - 6.0, "sen: oczy ledwo się tlą, a głowa nisko (%.2f z %.2f, %.1f z %.1f px)" % [dim, bright, low, stand])
+		var ear := _ear_dir(m, m._sk.find_bone("ear_1_2"))
+		var half := 0.0
+		var step := 0.0
+		var last := low
+		var perked := 0.0
+		var lit := 0.0
+		for i in 42:
+			_calm(m, 1.0 / 60.0, 60, flip)
+			var y := _at(m, "Head").y / Model.PX
+			step = maxf(step, absf(y - last))
+			last = y
+			if i == 8:
+				perked = rad_to_deg(ear.angle_to(_ear_dir(m, m._sk.find_bone("ear_1_2"))))
+				lit = _eye(m)
+			if half == 0.0 and y > lerpf(low, stand, 0.5):
+				half = (i + 1) / 60.0
+		check(lit > bright and perked > 15.0, "pobudka: w 0,15 s oczy zapalone (%.2f) i uszy w górę (%.0f°)" % [lit, perked])
+		check(half > 0.2 and half < 0.6 and step < 1.5 and absf(last - stand) < 2.0, "pobudka: wstaje przez całe otrząsanie, bez skoku (połowa po %.2f s, najwięcej %.2f px na klatkę, na końcu %.1f z %.1f px)" % [half, step, last, stand])
+		m.free()
+
+func _eye(m: Node3D) -> float:
+	return ((m._eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier
 
 ## Kolejność paczek w sieci: stan krzyku przed zdarzeniem ciosu albo zdarzenie na długo przed stanem — krzyk nigdy się nie cofa.
 func _late_packets() -> void:
