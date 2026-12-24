@@ -248,7 +248,12 @@ var _bound_land := -1.0      ## chwila lądowania
 var _pin_until := -1.0
 var _spur_until := -1.0
 
+## Licznik restartów misji (0–3): żywy model nie przechodzi przez `revive`, więc po tym poznaje, że ma zmyć rany (enemy3d.gd `_wash_info`).
+## Idzie w migawce, a nie osobnym RPC: ta sama paczka niesie licznik trafień, więc kula sprzed restartu nie zrani czystego ciała.
+var washes := 0
+
 func reset() -> void:
+	washes = (washes + 1) & 3
 	boards = Boards.NONE
 	coiled = false
 	bounding = false
@@ -396,15 +401,17 @@ func heading(dx: float) -> float:
 func server_facing() -> bool:
 	return e.winding or (e.active and (NoiseMgr.is_server() or face_off or downed or veering or e._ai == e.Ai.RETREAT or e._still_t >= e.MOVE_HOLD))
 
-## Stan dla klientów: bit 0 — `face_off`, bit 1 — `arcing`, bit 2 — `entering`, bit 3 — `coiled`, bit 4 — `downed`, bit 5 — `veering`, bity 6–7 — `mass`.
+## Stan dla klientów: bit 0 — `face_off`, bit 1 — `arcing`, bit 2 — `entering`, bit 3 — `coiled`, bit 4 — `downed`, bit 5 — `veering`, bity 6–7 — `mass`,
+## 8–9 — `boards`, 10–11 — `washes`.
 func net_bits() -> int:
-	return (1 if face_off else 0) | (2 if arcing else 0) | (4 if entering else 0) | (8 if coiled else 0) | (16 if downed else 0) | (32 if veering else 0) | mass << 6 | boards << 8
+	return (1 if face_off else 0) | (2 if arcing else 0) | (4 if entering else 0) | (8 if coiled else 0) | (16 if downed else 0) | (32 if veering else 0) | mass << 6 | boards << 8 | washes << 10
 
 func apply_net_bits(bits: int) -> void:
 	face_off = bits & 1 != 0
 	arcing = bits & 2 != 0
 	entering = bits & 4 != 0
 	downed = bits & 16 != 0
+	washes = (bits >> 10) & 3
 
 ## Przysiad, rozpęd i poślizg należą do miejsca, w którym je widać, więc u klienta czekają na obraz pozycji.
 func apply_pose_bits(bits: int) -> void:
@@ -415,6 +422,7 @@ func apply_pose_bits(bits: int) -> void:
 
 func view_extra(d: Dictionary) -> void:
 	d["arcing"] = arcing
+	d["washes"] = washes
 	d["at_prey"] = boards == Boards.NONE and (entering or e.winding or e._ai == e.Ai.RETREAT)      # w pasie ofiary: wchodzi, gryzie, odskakuje
 	d["cry_seq"] = cry_seq
 	d["cry"] = cry
@@ -440,7 +448,7 @@ func _boards_role() -> Boards:
 	var high := 0
 	var low := 0
 	for o in e._near(e.global_position, BOARDS_R * 2.0):
-		if o != e and is_instance_valid(o) and o.alive and o._beh.get_script() == get_script() and o._claw_wall == e._claw_wall:
+		if is_instance_valid(o) and o != e and o.get_script() == e.get_script() and o.kind == e.kind and o.alive and o._claw_wall == e._claw_wall:      # `_near` oddaje też beczki i skrzynie
 			high += int(o._beh.boards == Boards.HIGH)
 			low += int(o._beh.boards == Boards.LOW)
 	return Boards.HIGH if high == 0 or boards == Boards.NONE and high <= low else Boards.LOW
