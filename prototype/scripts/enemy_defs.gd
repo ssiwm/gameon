@@ -16,7 +16,7 @@ extends RefCounted
 ##   stun_resist / throws / breaks_barricades  Rzeźnik (F4c): brak chwiania od trafień i ogłuszeń / (false) bez rzutów skrzynią i głazem / szarża rozbija każdą przegrodę,
 ##             która przyjmuje szarżę (zamurowanie, deski — nie kratkę)
 ##   charge_breaks  materiały przegród (`breakable.gd`), które łamie szarża rodzaju bez `breaks_barricades` (Wołek: deski i drzwi drewniane)
-##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek) śledzi cel
+##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek, Ślepiec) śledzi cel
 ##             do ostatniej chwili (enemy_pack.gd AIM_LOCK)
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
 ##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
@@ -31,7 +31,8 @@ extends RefCounted
 ##   nest_scrap  złom za rozbite gniazdo (Ćma: ostatnia ćma gniazda zabita ciosem zostawia go na pewno — enemy_moth.gd: on_death)
 ##   melee_only  true = rani go tylko cios wręcz (maczeta, kilof): ciało poza warstwą celów (pociski, promienie i wybuchy przelatują),
 ##               `take_hit` odrzuca inne typy (ogień, flara, granat), `take_bullet` nic nie robi — Ćma od 1.7.444
-##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży
+##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd, crash, overrun} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży;
+##           crash = s ogłuszenia po uderzeniu w ścianę (0 = tylko staje), overrun = px za źródłem, w których ściana jeszcze go łapie
 ##   hear_error  błąd lokalizacji hałasu [px] na granicy zasięgu słyszenia (F3.2; domyślnie enemy.gd HEAR_ERROR = 64): ślepiec słyszy dokładniej, wołek gorzej
 ##   alert   s reakcji „zauważył cię" (F3.1b): wróg staje, odwraca się i rozżarza oczy, zanim ruszy do ataku; 0 / brak = bez reakcji
 ##   voice   zdarzenie → [rodzina, liczba wariantów, głośność dB, wysokość]; „attack" gra przy zapowiedzi ciosu, „alert" przy reakcji „zauważył", „death" przy śmierci;
@@ -100,11 +101,17 @@ const DEFS := {
 	"slepiec": {
 		"hp": 100.0, "speed": 70.0, "damage": 2, "windup": 0.35, "reach": 14.0,
 		"cooldown": 1.1, "leap": true, "hear": 300.0, "wake_near": 36.0, "sight": 26.0,
-		"behavior": "blind", "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
+		"behavior": "blind", "front_only": true, "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
 		"color": Color(0.8, 0.78, 0.76), "size": Vector2(12, 17), "hurt_h": 27.0, "knock": 40.0, "knock_mult": 0.6, "head": 0.28,
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
-		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0},
-		"voice": {"attack": ["slepiec_attack", 2, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25], "death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
+		# głosy (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): zamach charczy i nie myli się z klekotem zapowiedzi szarży (`alert`, bez zmian);
+		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert`, Mimika i Kapłana
+		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
+			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
+			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		"death_fx": {"voice": true},            # przedśmiertny świst z `voice.death`; do etapu 5 ginął bez głosu
+		"warm": [["slepiec_claw", 3], ["slepiec_click", 4], ["slepiec_hurt", 3], ["slepiec_step", 5]],
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.
 	"podsluchacz": {
