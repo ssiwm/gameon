@@ -1228,14 +1228,16 @@ const CARRY_GAP := 0.0                       ## m: w kuckach niższa stopa idzie
 const CARRY_CALF := 0.02                     ## m: zapas dla pięty i łydki, które przy opuszczaniu stopy kładą się niżej
 const CARRY_MAX := 0.12                      ## m: najdalej tyle stopa się opuszcza; większy prześwit to skok albo zejście ze stopnia
 const CARRY_RATE := Vector2(8.0, 2.0)        ## m/s: opuszczanie i powrót
-const TOE_HOLD := Vector2(0.45, 0.2)         ## m: najdalej tyle przytrzymany nosek zostaje za krokiem klipu (`_toe_hold`): czekając na drugą stopę, w podporze
+const TOE_HOLD := 0.45                       ## m: najdalej tyle stojący nosek odsuwa się od kroku klipu (`_toe_hold`)
 const TOE_HOLD_REACH := 0.70                 ## m: ... i za stawem biodrowym
 const TOE_BACK := Vector2(0.055, 0.1)        ## s: tak szybko stopa wraca potem do kroku klipu; w zatrzymaniu wolniej
 const TOE_CLEAR := Vector3(0.05, 0.12, 0.4)  ## m: podeszwa stopy w locie tyle nad gruntem, gdy jest dalej niż y od miejsca oderwania i z od lądowania
+const TOE_LAND := Vector3(0.034, 0.05, 0.12)  ## s: tyle przed lądowaniem klipu stopa staje; od z dochodzi nad to miejsce i jest nad nim w y
 const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
 const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
 const HIP_LIFT_V := 5.0                      ## m/s: najszybsze podniesienie bioder nad ziemię (`_hip_lift`)
 const HIP_SWAY_MAX := 0.16                   ## m: najdalej tyle biodra odsuwają się od ściany stopnia
+const STAND_UP_V := 5.0                      ## m/s: najszybsze podniesienie stopy na wyższy stopień na postoju
 const HIP_DOWN_V := 2.5                      ## m/s: po zatrzymaniu biodra opadają na niższą stopę najwyżej tak szybko
 const LEG_CLEAR_MAX := 0.22                  ## m: najdalej tyle stopa odsuwa się od gruntu, w który wchodzi but albo łydka (`_leg_clear`)
 const LEG_CLEAR_RATE := Vector3(8.0, 1.2, 4.0)    ## m/s: odsuwanie w kroku, powrót, odsuwanie na postoju
@@ -6811,6 +6813,7 @@ func _toe_hold(delta: float) -> void:
 	var dir := -1.0 if _ev_back else signf(_cyc_rate)
 	var u := fposmod(0.25 - _back_ph if _ev_back else _phase / TAU, 1.0)
 	var since := {}
+	var left := {}                                                    # s do lądowania w klipie
 	var air := {}
 	if on:
 		for side in ["Left", "Right"]:
@@ -6818,7 +6821,8 @@ func _toe_hold(delta: float) -> void:
 			var td := float(e[0]) if dir > 0.0 else float(e[1])
 			var lo := float(e[1]) if dir > 0.0 else float(e[0])
 			since[side] = fposmod((u - td) * dir, 1.0)
-			air[side] = float(since[side]) >= fposmod((lo - td) * dir, 1.0) or bool((_ft[side] as Dictionary).get("up", false))
+			left[side] = (1.0 - float(since[side])) / absf(_cyc_rate)
+			air[side] = (float(since[side]) >= fposmod((lo - td) * dir, 1.0) or bool((_ft[side] as Dictionary).get("up", false))) and float(left[side]) > TOE_LAND.x
 	for side in ["Left", "Right"]:
 		var st: Dictionary = _toe[side]
 		var off := float(st.get("x", 0.0))
@@ -6828,8 +6832,9 @@ func _toe_hold(delta: float) -> void:
 		var up := maxf(float(st.get("up", 0.0)) - TOE_DOWN * delta, 0.0)      # opuszczanie po trochu, także gdy krok się urywa
 		st["up"] = up
 		if not on or int(_leg_toe[side]) < 0:
-			off *= exp(-delta / TOE_BACK.y)
+			off = off * exp(-delta / TOE_BACK.y) if is_nan(float(_plant[side])) else 0.0      # `_plant_foot` trzyma już stopę w miejscu
 			st["x"] = off if absf(off) > 0.001 else 0.0
+			st.erase("was")
 			continue
 		var rest := _sk.get_bone_global_rest(_b[side + "Foot"])
 		var toe_r := _sk.get_bone_global_rest(_leg_toe[side]).origin - rest.origin
@@ -6839,17 +6844,21 @@ func _toe_hold(delta: float) -> void:
 		var other := "Right" if side == "Left" else "Left"
 		if not bool(air[side]) or (stood and bool(air[other])):
 			if not stood:
-				st["at"] = tip + off + _travel                             # staje
-			var most := TOE_HOLD.x if bool(air[side]) else TOE_HOLD.y
-			off = clampf(float(st["at"]) - _travel - tip, -most, most)
-			st["on"] = not bool(air[side]) or (absf(off) < most and absf(foot + off - _gp(_b[side + "UpLeg"]).origin.x) < TOE_HOLD_REACH)
+				st["at"] = float(st.get("was", tip + off + _travel))         # staje tam, gdzie była w poprzedniej klatce
+			off = clampf(float(st["at"]) - _travel - tip, -TOE_HOLD, TOE_HOLD)
+			st.erase("b")
+			st["on"] = not bool(air[side]) or (absf(off) < TOE_HOLD and absf(foot + off - _gp(_b[side + "UpLeg"]).origin.x) < TOE_HOLD_REACH)
 			if not bool(air[side]):
 				st["at"] = tip + off + _travel
 		if not bool(st["on"]):
-			off *= exp(-delta / TOE_BACK.x)
+			off = float(st.get("b", off)) * exp(-delta / TOE_BACK.x)
 			var e: Array = ev[side]
-			var to := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3])) + float(_foot_pull[side]) + _v_skel * (1.0 - float(since[side])) / absf(_cyc_rate)
+			var to := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3])) + float(_foot_pull[side]) + _v_skel * float(left[side])
+			var near := 1.0 - smoothstep(TOE_LAND.y, TOE_LAND.z, float(left[side]))
+			st["b"] = off
+			off = lerpf(off, to - foot, near)
 			st["up"] = maxf(up, TOE_CLEAR.x * smoothstep(0.0, TOE_CLEAR.y, absf(tip + off + _travel - float(st.get("at", INF)))) * smoothstep(0.0, TOE_CLEAR.z, absf(foot + off - to)))
+		st["was"] = tip + off + _travel
 		st["x"] = off if absf(off) > 0.001 else 0.0
 
 ## Teren pod postacią (sonda player.gd): stopy na gruncie, biodra na linii terenu w ruchu, nad niższą stopą na postoju. W ruchu cały model
@@ -6974,7 +6983,8 @@ func _terrain_pose(delta: float) -> void:
 		else:
 			if bool(under[2]) and absf(target_abs - tgt_was) < SLOPE_FOLLOW:      # gładkie zbocze: stopa sunąca do pozy idzie po nim, nie pod nim ani nad nim
 				_foot_abs[side] = float(_foot_abs[side]) + clampf(target_abs - tgt_was, -FOOT_FOLLOW, FOOT_FOLLOW)
-			_foot_abs[side] = lerpf(float(_foot_abs[side]), target_abs, kf if target_abs > float(_foot_abs[side]) else 1.0 - exp(-STAND_UP_RATE.x * delta))
+			var foot_was := float(_foot_abs[side])
+			_foot_abs[side] = maxf(lerpf(foot_was, target_abs, kf if target_abs > foot_was else 1.0 - exp(-STAND_UP_RATE.x * delta)), foot_was - STAND_UP_V * WP_PER_M * maxf(delta, 0.0) if delta < 0.1 else -INF)
 		var g_px := _body_y - float(_foot_abs[side])
 		var tilt := float(under[1])
 		if stepping and terrain_step_w > 0.001:
@@ -7195,7 +7205,8 @@ func _foot_carry(delta: float) -> void:
 				fin[0] = (fin[0] as Vector3) + Vector3.UP * raise
 				_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], _b[side + "Foot"], _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
 				_set_global_basis(_b[side + "Foot"], fin[2])
-	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 and (not _uneven or _on_slope()) \
+	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 \
+			and (not _uneven or _on_slope() or bool((_toe["Left"] as Dictionary).get("on", false)) or bool((_toe["Right"] as Dictionary).get("on", false))) \
 			and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
 	var gap := {}
 	var free := {}
@@ -7238,12 +7249,12 @@ func _sole_gap(side: String) -> Vector2:
 	var up := (_gp(_b[side + "Leg"]).origin - at.origin).normalized()
 	var rear := Vector3(-up.y, up.x, 0.0).normalized()
 	var size := float(_leg_len[side][1]) / 0.454
-	var sole := [at.origin + turn * Vector3(0.6 * toe_r.x, 0.004 - rest.origin.y, 0.0), tip + turn * Vector3(0.01, 0.005 - rest.origin.y - toe_r.y, 0.0), at.origin + turn * Vector3(-back.x, 0.035 - rest.origin.y, 0.0)]
+	var sole := [at.origin + turn * Vector3(0.6 * toe_r.x, 0.004 - rest.origin.y, 0.0), at.origin + turn * Vector3(0.2 * toe_r.x, 0.012 - rest.origin.y, 0.0), at.origin + turn * Vector3(-0.5 * back.x, 0.012 - rest.origin.y, 0.0), tip + turn * Vector3(0.01, 0.005 - rest.origin.y - toe_r.y, 0.0), at.origin + turn * Vector3(-back.x, 0.035 - rest.origin.y, 0.0)]
 	var out := Vector2(INF, INF)
 	for q: Vector3 in sole:
 		out.x = minf(out.x, _over_ground(q))
-	for q: Vector3 in [sole[0] + edge, sole[1] + edge, sole[2] + edge]:
-		out.y = minf(out.y, _over_ground(q))
+	for q: Vector3 in sole:
+		out.y = minf(out.y, _over_ground(q + edge))
 	for h: float in [0.02, 0.07, 0.13, 0.25, 0.36]:
 		out.y = minf(out.y, _over_ground(at.origin + rear * (back.x if h < 0.1 else back.y) + up * h * size) - CARRY_CALF)
 	out.y = minf(out.x, out.y)

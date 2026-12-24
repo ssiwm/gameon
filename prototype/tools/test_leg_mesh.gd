@@ -4,7 +4,7 @@ extends "res://tools/shot_stairs.gd"
 ##   godot --headless --path prototype -s tools/test_leg_mesh.gd
 const DEEP_MAX := 0.02                       ## m
 const LIFT_MAX := 0.05                       ## m: w kuckach na zboczu i na płaskim niższy but idzie najwyżej tyle nad gruntem (dłużej niż przez jedną klatkę)
-const DRAG_MAX := 3.5                        ## px: w marszu w kucki po płaskim but dotykający ziemi przejeżdża po niej jednym ciągiem najwyżej tyle
+const DRAG_MAX := 2.5                        ## px: w marszu w kucki po płaskim but dotykający ziemi przejeżdża po niej jednym ciągiem najwyżej tyle
 const DRAG_STEP := 0.6                       ## px na klatkę: wolniejsze przesunięcie styku to przetaczanie z pięty na palce
 ## opis, teren, animacja, tyłem, pod górę, początek x, klatki, postać, ruchy (klatka → jak `--moves`)
 const CASES := [
@@ -21,6 +21,8 @@ const CASES := [
 	["postój w kucki na płaskim", "flat", "crouch", false, false, 0.0, 50, "male_scav", {}],
 	["marsz w kucki po płaskim", "flat", "crouch_walk", false, false, -30.0, 90, "male_hazmat", {20: "1"}],
 	["marsz w kucki tyłem po płaskim", "flat", "crouch_walk", true, false, -80.0, 100, "male_scav", {20: "1"}],
+	["marsz w kucki po półce przed stopniem 8 px", "dig12", "crouch_walk", false, false, -30.0, 56, "male_medic", {20: "1"}],
+	["marsz w kucki tyłem po półce przed stopniem 8 px", "dig12", "crouch_walk", true, false, -30.0, 56, "male_scav", {20: "1"}],
 ]
 var _verts: Array = []                       ## [część, [[kość, punkt w układzie kości, waga], …]]
 
@@ -36,10 +38,11 @@ func _process(_d: float) -> bool:
 	for q: Array in CASES:
 		_start(q)
 		var worst := {}
-		var walk: bool = q[2] == "crouch_walk" and q[1] in ["slope", "flat"]
+		var shelf: bool = q[1] == "dig12" and int(q[6]) < 60          # koniec przed krawędzią
+		var walk: bool = q[2] == "crouch_walk" and (shelf or q[1] in ["slope", "flat"])
 		var held := 0
 		var hung := 0
-		var flat: bool = walk and q[1] == "flat"
+		var flat: bool = walk and q[1] != "slope"
 		var foot := {}
 		var drag := 0.0
 		for i in int(q[6]):
