@@ -179,6 +179,42 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 	return hull
 
 
+## Otoczka zapisana przez `tools/bake_enemy_hull.gd`: {"bones": [nazwy], "samples": [[kość, x, y, z, waga, …], …]} — ten sam kształt co `build`.
+## Plik zły albo z kością, której szkielet nie ma: błąd w dzienniku i pusta tablica (nie trafia do pamięci), wtedy wołający liczy otoczkę z siatki.
+static func from_file(path: String, sk: Skeleton3D, cache_key: String) -> Array:
+	if _cache.has(cache_key):
+		return _cache[cache_key]
+	var json := load(path) as JSON
+	var hull := parse(json.data if json != null and json.data is Dictionary else {}, sk)
+	if hull.is_empty():
+		push_error("otoczka %s: brak pliku, próbek albo kości szkieletu" % path)
+		return hull
+	_cache[cache_key] = hull
+	return hull
+
+
+## Próbki z danych pliku otoczki; pusta tablica, gdy czegokolwiek brakuje (kości, próbek, liczb w wierszu) — wtedy otoczkę liczy `build`.
+static func parse(data: Dictionary, sk: Skeleton3D) -> Array:
+	var bones: Array = (data.get("bones", []) as Array).map(func(n: String) -> int: return sk.find_bone(n))
+	var hull := []
+	if bones.has(-1):
+		return []
+	for row: Array in data.get("samples", []):
+		if row.is_empty() or row.size() % 5 != 0 or not row.all(func(v: Variant) -> bool: return v is float or v is int):
+			return []
+		var sample := []
+		var sum := 0.0
+		for k in range(0, row.size(), 5):
+			if float(row[k]) != floorf(row[k]) or int(row[k]) < 0 or int(row[k]) >= bones.size() or float(row[k + 4]) <= 0.0:
+				return []
+			sum += float(row[k + 4])
+			sample.append([bones[int(row[k])], Vector3(row[k + 1], row[k + 2], row[k + 3]), float(row[k + 4])])
+		if absf(sum - 1.0) > 0.01:
+			return []
+		hull.append(sample)
+	return hull
+
+
 ## Najniższy punkt otoczki nad podporą w układzie `to` (szkielet → układ gruntu). fast: pełny przebieg co FULL_EVERY s (licznik zmniejsza
 ## `tick`), pomiędzy tylko próbki do BAND nad najniższą, najwyżej CAND najniższych (ragdoll w każdej klatce upadku); kandydaci uniesieni
 ## ponad STALE — ciało obróciło się szybciej — od razu pełny przebieg. ground: ragdoll przy uskoku — wysokość punktu nad podporą pod nim
