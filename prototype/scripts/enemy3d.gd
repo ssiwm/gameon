@@ -3520,6 +3520,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
 			_lamp_w = move_toward(_lamp_w, 1.0 if anim == "windup" and not _dead else 0.0, delta * (8.0 if anim == "windup" else 5.0))
+	if _skid_rest:
+		_skid_rest = anim == "walk" and is_finite(step_px) and step_px < RUSH_V * delta
 	var ran := _rushing or _prev_anim == "run"
 	_rush_on = _spec.has("lunge_pose") and anim == "windup" and not _dead and (_rush_on or _prev_anim == "run")
 	_rush_still = _rush_still + delta if _rush_on and is_finite(step_px) and step_px < 0.05 else 0.0
@@ -8871,7 +8873,10 @@ func _land_foot(side: String) -> void:
 
 ## Wyhamował szarżę: zaparta noga stoi, a tylna, niesiona w hamowaniu, dostawia się krokiem; zaparta wraca do postawy dopiero po niej (`one_step`).
 const SKID_STEP := 0.05                      ## s: tyle kroku ma już za sobą, bo stopa jest w powietrzu; pełny wisiał 0,2 s nad ziemią
+## `_skid_rest`: po zatrzymaniu gra podaje jeszcze 2–3 klatki marszu. Klip chodu zdążył wejść w cel dostawianej nogi i zaraz z niego znikał (`_halt`), więc
+## stopa przeskakiwała w jednej klatce o 1,9 px (runda 3 krytyka etapu 3).
 var _skidded := false
+var _skid_rest := false
 func _skid_stop(on: bool) -> void:
 	if _skidded and not on and not _dead and not _airborne and _sp == 0 and _foot_world.has("Right") and _foot_world.has("Left"):
 		var lead: String = _blind.lead
@@ -8882,6 +8887,7 @@ func _skid_stop(on: bool) -> void:
 		_steps[back] = [_foot_world[back], SKID_STEP, 0.4 * (float(_leg_len[back][0]) + float(_leg_len[back][1])), 0.3]
 		_foot_locks.erase(back)
 		_foot_ease.erase(back)
+		_skid_rest = true
 	_skidded = on
 
 ## Znów rusza w tym samym zamachu, bo gracz właśnie odszedł: bieg zaczyna się od fazy, w której stopa bardziej z tyłu stoi tam, gdzie stoi, więc
@@ -8969,6 +8975,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		key = "charge"                                # Ślepiec w szarży `Ai.LUNGE`: pochylony, pazury przed sobą, długi krok (E4)
 	elif _blind != null and not _dead and key == "walk" and _blind.coil > 0.0 and _blind.mind == BlindMotion.Mind.COIL:
 		key = "idle"                                  # zapowiedź szarży zaczęta w marszu: krok gaśnie od razu, nie po wyhamowaniu
+	elif _skid_rest and key == "walk":
+		key = "idle"                                  # wyhamował i już stoi, a gra jeszcze przez kilka klatek podaje marsz: bez klipu chodu (`_skid_stop`)
 	if _spec.has("stand"):
 		if key == "walk" and _gait_w < 0.06:              # po samym zwrocie (0,3 s) marsz jeszcze nie zgasł do zera
 			_phase = _start_phase(_phase)

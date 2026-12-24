@@ -225,12 +225,14 @@ func _charge() -> void:
 	b.free()
 
 ## Klatka z kontraktem widoku Ślepca (`mind`, `prey`, zamach), jak z enemy_blind.gd `view_extra`.
-func _mind_step(e: Node3D, anim: String, vx: float, info: Dictionary) -> void:
+## `window`: stan `GaitSpeed`. Gra podaje prędkość z drogi w 0,1 s, więc po zatrzymaniu jeszcze przez kilka klatek nie jest zerem.
+func _mind_step(e: Node3D, anim: String, vx: float, info: Dictionary, window: Variant = null) -> void:
 	e.position.x += vx * PX * DT
+	var speed: float = absf(vx) if window == null else Gait.update(window, e.position.x / PX, DT)
 	var c := {"grounded": true, "rest": false, "alive": true}
 	c.merge(info, true)
 	e.motion_context(c)
-	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, float(info.get("windup_remaining", 0.0)), 0, false, absf(vx), absf(vx) * DT)
+	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, float(info.get("windup_remaining", 0.0)), 0, false, speed, absf(vx) * DT)
 
 ## Bieg w szarży (raport Slepiec-AAA etap 3, A7): z przysiadu zapowiedzi odpycha się jedną nogą, potem biegnie z fazą lotu. Stopa na ziemi stoi, kolana nie
 ## szorują po betonie, a głowa nie podskakuje.
@@ -311,12 +313,14 @@ func _skid() -> void:
 	var slip := 0.0                # px, które stopy przejechały po ziemi od początku hamowania do końca nasłuchu
 	var aloft := 0                 # klatki hamowania pod rząd bez stopy na ziemi (runda 2 krytyka: hamował w powietrzu)
 	var hang := 0                  # klatki od zatrzymania, w których jedna stopa jeszcze wisi
+	var twitch := 0.0              # px: o tyle droga stopy w klatce rośnie z klatki na klatkę, gdy już stoi (runda 3 krytyka: drgnięcie o 1,9 px)
 	for k in 16:
 		var e := _make(11 + k)
 		var hips := 0.0
 		var feet := {}
+		var gait := {}
 		for i in 50 + k:
-			_mind_step(e, "run", 168.0, {"mind": 5})
+			_mind_step(e, "run", 168.0, {"mind": 5}, gait)
 			hips = lerpf(hips, _bone(e, "Hips").y / PX, 0.1) if hips > 0.0 else _bone(e, "Hips").y / PX
 		var lean := _bone(e, "Head").x - _bone(e, "Hips").x
 		var left := 12.8
@@ -326,6 +330,7 @@ func _skid() -> void:
 		var up := 0
 		var stop := -1
 		var n_up := 0
+		var steps := {}                # poprzednia droga stopy w klatce
 		var far := -INF
 		var low := INF
 		for i in 36:
@@ -333,11 +338,11 @@ func _skid() -> void:
 			if left > 0.0:
 				v = clampf(sqrt(2200.0 * left), 30.0, 168.0)
 				left -= v * DT
-			if k % 2 == 1 and left <= 0.0 and i < 13:
-				_mind_step(e, "walk", maxf(19.0 - 11.0 * float(was.get("n", 0)), 0.0), {"mind": 4})      # w grze ostatnie 2–3 klatki to już marsz szukania
+			if k % 4 > 0 and left <= 0.0 and int(was.get("n", 0)) < 3 + 3 * (k % 4 - 1):
+				_mind_step(e, "walk", maxf(19.0 - 11.0 * float(was.get("n", 0)), 0.0), {"mind": 4}, gait)      # w grze jeszcze 6–9 klatek marszu szukania
 				was["n"] = int(was.get("n", 0)) + 1
 			else:
-				_mind_step(e, "run" if v > 0.0 else "idle", v, {"mind": 6 if v > 0.0 else 4})
+				_mind_step(e, "run" if v > 0.0 else "idle", v, {"mind": 6 if v > 0.0 else 4}, gait)
 			knee = minf(knee, minf(_bone(e, "RightLeg").y, _bone(e, "LeftLeg").y) / PX)
 			sink = maxf(sink, hips - _bone(e, "Hips").y / PX)
 			for f: String in ["RightFoot", "LeftFoot"]:
@@ -357,7 +362,11 @@ func _skid() -> void:
 			for n: String in ["RightFoot", "LeftFoot", "RightHand", "LeftHand", "Head"]:
 				var p := _bone(e, n)
 				var part := "Foot" if n.ends_with("Foot") else "rest"
-				jump[part] = maxf(float(jump[part]), p.distance_to(was[n]) / PX)
+				var d := p.distance_to(was[n]) / PX
+				jump[part] = maxf(float(jump[part]), d)
+				if part == "Foot" and stop >= 0 and i > stop + 1:
+					twitch = maxf(twitch, d - float(steps[n]))
+				steps[n] = d
 				was[n] = p
 		lead = far / PX if lead == -INF else minf(lead, far / PX)
 		back = maxf(back, (low - lean) / PX) if back != 0.0 else (low - lean) / PX
@@ -367,6 +376,7 @@ func _skid() -> void:
 	_ok(knee >= 4.3 and sink <= 2.0, "hamowanie: nie klęka (kolano %.1f px nad ziemią, ≥ 4,3; biodra niżej o %.1f px, ≤ 2)" % [knee, sink])
 	_ok(slip <= 1.5, "hamowanie i dostawienie nóg: stopy nie jadą po ziemi (%.1f px razem, ≤ 1,5)" % slip)
 	_ok(aloft <= 2, "hamowanie: stopa na ziemi, nie hamuje w powietrzu (%d klatek pod rząd, ≤ 2)" % aloft)
+	_ok(twitch <= 0.6, "po hamowaniu noga dochodzi bez drgnięcia (krok w klatce rośnie o %.2f px, ≤ 0,6)" % twitch)
 	_ok(hang <= 9, "po hamowaniu dostawia nogę od razu (wisi %d klatek, ≤ 9)" % hang)
 	# stopa w przenoszeniu robi w samym biegu do 5 px na klatkę, więc doniesienie jej do podpory też może
 	_ok(float(jump["rest"]) <= 2.75 and float(jump["Foot"]) <= 4.5, "hamowanie i nasłuch po nim: bez skoku pozy (głowa i dłonie %.2f px w klatce, ≤ 2,75; stopy %.2f, ≤ 4,5)" % [jump["rest"], jump["Foot"]])
