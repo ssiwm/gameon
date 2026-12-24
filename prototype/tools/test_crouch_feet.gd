@@ -5,19 +5,21 @@ extends "res://tools/test_leg_mesh.gd"
 ## But dotykający gruntu w dwóch kolejnych klatkach nie jedzie po nim (char3d.gd `_foot_latch`), a noga nie przeskakuje w jednej klatce.
 ## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px, zatrzymania z biegu 43 px.
 ## Bez startu kroku z wysokości stopy (`high` w `_step_ground`) stopa po zawróceniu spada w jednej klatce o 0,65 m.
+## W pełnym biegu (`run`, przodem i tyłem) but w wymachu nie szura po ziemi; bez `_swing_clear` poślizg 249 px, z nim 23 px.
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny, lądowania, zatrzymania i zawroty naraz (procesy potomne)
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
 const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
 const SLIP := 0.25                           ## px na klatkę: mniejsze przesunięcie styku to przetaczanie buta
 const LEG_STEP := 0.34                       ## m: kostka przesuwa się względem bioder w klatce najwyżej tyle
 const LEG_STEP_RUN := 0.40                   ## m: ... gdy hamuje z biegu
+const LEG_STEP_LOOP := 0.45                  ## m: ... w pełnym biegu, także po zeskoku ze stopnia
 const DROP := 0.32                           ## m: po zawróceniu, w klatce zmiany kroku na postój albo odwrotnie, kostka opada względem bioder najwyżej tyle
 const PHASES := 16
 const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
-const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1, "stop": 6, "turn": 6}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
+const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1, "stop": 6, "turn": 6, "run": 14}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
 ## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
-const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6]}
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6], "run": [30.0, 2.4]}
 
 func _process(_d: float) -> bool:
 	var ter := ""
@@ -110,9 +112,9 @@ func _one(ter: String) -> bool:
 			if run > 1:
 				_log.append("%s klatka %d: wisi %.2f m" % [name, _tick, low])
 		_c.free()
-	var leg_max := LEG_STEP_RUN if ter == "stop" else (DROP if ter == "turn" else LEG_STEP)
+	var leg_max := LEG_STEP_RUN if ter == "stop" else (DROP if ter == "turn" else (LEG_STEP_LOOP if ter == "run" else LEG_STEP))
 	var lim: Array = MAX[ter]
-	var ok: bool = touched > (500 if ter == "turn" else 1000) and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= leg_max and int(hung[0]) <= int(HANG_MAX[ter])
+	var ok: bool = touched > int({"turn": 500, "run": 150}.get(ter, 1000)) and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= leg_max and int(hung[0]) <= int(HANG_MAX[ter])
 	if "--v" in OS.get_cmdline_user_args():
 		print("\n".join(_log))
 	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; postać wisi %d kl. (≤ %d) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], leg_max, leg[1], hung[0], HANG_MAX[ter], hung[1], touched])
@@ -136,6 +138,12 @@ func _runs(ter: String) -> Array:
 					var who: String = WHO[k % 4]
 					var name := "bieg %s%s%s, zatrzymanie %d, %s" % [spot[0], " w górę" if spot[1] else "", " tyłem" if back else "", 44 + k * 2, who]
 					out.append([name, spot[0], "run", back, spot[1], spot[2], 96, who, {20: "1", 44 + k * 2: "0"}])
+		return out
+	if ter == "run":
+		for spot: Array in [["flat", false, 0.0], ["slope", false, 40.0], ["slope", true, 170.0], ["dig12", false, 0.0]]:
+			for back: bool in [false, true]:
+				for who: String in ["male_hazmat", "female_medic"]:
+					out.append(["bieg %s%s%s, %s" % [spot[0], " w górę" if spot[1] else "", " tyłem" if back else "", who], spot[0], "run", back, spot[1], spot[2], 100, who, {20: "1"}])
 		return out
 	if ter == "turn":
 		for steps: String in ["dig12", "terrace"]:

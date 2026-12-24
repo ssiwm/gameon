@@ -1251,6 +1251,9 @@ const LATCH_RUN := 11.0                       ## m/s: najszybszy ruch stopy w ty
 const LATCH_AIR_FOOT := 0.05                  ## m: tak wysoko nad gruntem but jest już w powietrzu i `LATCH_REACH` obowiązuje od chwili oderwania
 const LATCH_REACH := 0.97                    ## długości nogi: najdalej tak wyciągnięta jest noga w tym kroku
 const LATCH_JUMP := 0.25                    ## m: najdalej tyle but cofa się na miejsce, w którym dotknął gruntu klatkę wcześniej
+const SWING_CLEAR := Vector2(0.09, 0.045)    ## m: tyle nad gruntem idzie but, który w biegu szybko się nad nim przesuwa: w locie i w podporze na zboczu (dojeżdża tam z ciałem)
+const SWING_V := Vector2(3.0, 6.0)           ## m/s: od tej prędkości względem ziemi but zaczyna się unosić, i przy której jest w pełni uniesiony
+const SWING_RATE := Vector2(4.0, 1.0)        ## m/s: najszybsza zmiana tego uniesienia razem z ruchem pozy w tę samą stronę, i co najmniej tyle
 const LATCH_LIFT := 0.06                     ## m: uniesienie tego kroku
 const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
 const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
@@ -1283,6 +1286,7 @@ var _line_abs := NAN                         ## px: wygładzony y linii terenu p
 var _leg_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → m: odsunięcie stopy od gruntu (`_leg_clear`)
 var _carry := {"Left": 0.0, "Right": 0.0}    ## strona → m: opuszczenie stopy, która niesie ciężar (`_foot_carry`)
 var _toe := {"Left": {}, "Right": {}}        ## strona → nosek w marszu w kucki (`_toe_hold`): at — miejsce (m, z `_travel`), x — przesunięcie stopy (m), on — stoi, up — najmniejszy prześwit podeszwy (m)
+var _skim := {"Left": {}, "Right": {}}       ## bieg: {x — nosek w świecie, up — dodane uniesienie} (`_swing_clear`)
 var _land_on := false                         ## postój po lądowaniu: stopy stoją i dostawiają się po jednej (`_foot_latch`)
 var _latch := {"Left": {}, "Right": {}}      ## strona → styk buta z gruntem w kuckach (`_foot_latch`): at — miejsce noska (m, z `_travel`), u — postęp dostawienia, x — przesunięcie stopy względem pozy (m), pre — ono w tej klatce
 var _latch_y := 0.0                          ## y ciała w poprzedniej klatce (px)
@@ -7398,6 +7402,36 @@ func _foot_hold(delta: float) -> void:
 		if absf(dy) > 0.001:
 			_set_foot(side, Vector3(0.0, dy, 0.0))
 
+## W biegu but, który jedzie nad ziemią z prędkością ciała, nie dotyka jej: na zboczu (tyłem w dół czubek szurał nawet 2 m) i tuż przed
+## podporą klip prowadzi go za nisko. Uniesienie znika, gdy but zwalnia do podpory.
+func _swing_clear(delta: float) -> void:
+	var ready := _leg_fin.size() == 2 and delta < 0.1 and _fit_on and int(_leg_toe["Left"]) >= 0 and int(_leg_toe["Right"]) >= 0
+	var on := ready and _anim_key == "run" and _run_shares().x > 0.5 and _terrain_w >= 1.0 and _climb_free() and not _turn_on \
+			and _down < 0.01 and _grab_w < 0.01 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
+	var drift := _travel + ground_x_m * signf(_to_px(Vector3.RIGHT).x)
+	for side in ["Left", "Right"]:
+		var st: Dictionary = _skim[side]
+		if not ready:
+			st.clear()
+			continue
+		var need := 0.0
+		if on:
+			var x := _gp(_leg_toe[side]).origin.x + drift
+			var v := absf(x - float(st.get("x", x))) / maxf(delta, 0.001)
+			var clear := SWING_CLEAR.x if not bool((_ft[side] as Dictionary).get("c", false)) else (SWING_CLEAR.y if _on_slope() else 0.0)
+			var room := _gp(_b[side + "UpLeg"]).origin.y - FOOT_UNDER_HIP.y - (_leg_fin[side][0] as Vector3).y      # nie pod samo biodro
+			need = clampf(clear * smoothstep(SWING_V.x, SWING_V.y, v) - _sole_gap(side).x, 0.0, maxf(room, 0.0))
+			st["x"] = x
+		else:
+			st.erase("x")
+		var was := float(st.get("up", 0.0))
+		var y := (_leg_fin[side][0] as Vector3).y - _gp(_b["Hips"]).origin.y
+		var way := (y - float(st.get("y", y))) * signf(need - was)      # poza sama rusza stopę w tę stronę: uniesienie dokłada mniej, bez szarpnięcia
+		st["y"] = y
+		st["up"] = move_toward(was, need, maxf(SWING_RATE.x * delta - maxf(way, 0.0), SWING_RATE.y * delta))
+		if float(st["up"]) > 0.001:
+			_set_foot(side, Vector3(0.0, float(st["up"]), 0.0))
+
 ## But w kuckach stoi na gruncie (`_foot_latch`) albo ma stać według klipu (`_toe_hold`).
 func _stands(side: String) -> bool:
 	var st: Dictionary = _latch[side]
@@ -7916,6 +7950,7 @@ func _pose_legs(e: float) -> void:
 					_rot_world(foot, Vector3.BACK, turn)
 		_leg_clear(side, target, pole, kneel_k, _pose_dt)
 	_hip_lift(_pose_dt)
+	_swing_clear(_pose_dt)
 	_foot_latch(_pose_dt)
 	_foot_carry(_pose_dt)
 
