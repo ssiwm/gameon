@@ -596,24 +596,30 @@ func _test_listener_stealth() -> void:
 	# trafiony przez kogoś, kogo nie widzi: odrzut nie obraca go tyłem, odwraca się w stronę strzału i krzyczy
 	player.global_position = at + Vector2(-600.0, 0.0)
 	var wrong := []
-	for blow: String in ["kula", "harpun", "wybuch"]:
+	for blow: String in ["kula", "harpun", "wybuch", "kula po krzyku"]:
 		for side: float in [-1.0, 1.0]:                        # po której stronie stoi strzelec
 			for face: float in [-1.0, 1.0]:
 				l = _spawn("podsluchacz", at)
 				l.set_physics_process(false)
 				l._facing = face
 				l._beh._body = face
+				if blow == "kula po krzyku":
+					l._beh.scream()
+					for i in 100:                              # pole i wydech za nim
+						l._phys_tick(1.0 / 60.0)
+						l._update_facing()
+					l._beh.scream_cd = 0.0
 				if blow == "wybuch":
 					l.take_bullet(at + Vector2(side * 40.0, 0.0), 1.0)
 				else:
-					l.take_hit({"amount": 1.0, "dir": Vector2(-side, 0.0), "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet", "knock": 60.0 if blow == "kula" else 200.0})
+					l.take_hit({"amount": 1.0, "dir": Vector2(-side, 0.0), "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet", "knock": 200.0 if blow == "harpun" else 60.0})
 				for i in 20:
 					l._phys_tick(1.0 / 60.0)
 					l._update_facing()
 				if l._facing != side or l._is_behind(Vector2(-side, 0.0)) or not l.winding or l._target != null:
 					wrong.append("%s: strzelec=%.0f stał=%.0f zwrot=%.0f zapowiedź=%s" % [blow, side, face, l._facing, l.winding])
 				l.queue_free()
-	check("Podsłuchacz/plecy: po strzale spoza wzroku stoi twarzą do strzelca (kula, harpun, wybuch, obie strony)", wrong.is_empty(), str(wrong))
+	check("Podsłuchacz/plecy: po strzale spoza wzroku stoi twarzą do strzelca (kula, harpun, wybuch, kula po krzyku, obie strony)", wrong.is_empty(), str(wrong))
 	# cała droga ciosu na serwerze, tą samą idzie cios klienta (`_melee_request`): stożek, plecy z miejsca gracza, bez hałasu trafienia
 	l = _spawn("podsluchacz", at)
 	l.set_physics_process(false)

@@ -309,6 +309,7 @@ func scream() -> void:
 	alerted = true
 	e._has_lead = false
 	NoiseMgr.add_noise(SCREAM_NOISE, e.global_position, "alarm")
+	e._seen_serial = NoiseMgr.noise_serial                # własny krzyk nie jest śladem: patrzyłby pod swoje nogi zamiast w stronę strzału
 	# ściąga hordę: wrogowie w promieniu idą w stronę krzyku (śpiących budzi); kolejne krzyki sięgają bliżej, bo reszta już idzie
 	var radius := float(cfg.get("radius", ALARM_R)) * (float(cfg.get("repeat", 1.0)) if screams > 1 else 1.0)
 	for o in e.get_tree().get_nodes_in_group("enemies"):
