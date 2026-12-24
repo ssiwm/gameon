@@ -42,7 +42,7 @@ const ENEMIES := [
 		"Hangs from the ceiling above a passage and drops on whoever walks under it.",
 		"Look up before you cross a gap, and keep moving."],
 	["slepiec", "slepiec", "idle", "BLIND ONE", "Blind hunter",
-		"Cannot see — only hears. Walks to the source of the last noise and searches around it, stopping to listen. Head jerks up: it heard something quiet. Head drops low: it is about to charge.",
+		"Cannot see — only hears. Walks to the source of the last noise and searches around it. Every so often it stops, clicks and listens. Head jerks up: it heard something quiet. Head drops low: it is about to charge. A shriek: it is already running.",
 		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
 		"Stands motionless and listens. If it sees or hears you it screams, and every enemy nearby gets a trail to your position.",
