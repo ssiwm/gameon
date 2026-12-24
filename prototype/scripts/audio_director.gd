@@ -751,9 +751,10 @@ func fade_voices(fam: String, secs := 0.08) -> void:
 
 
 func _kill_fade(n: Node) -> void:
-	if n.has_meta("fade"):
-		(n.get_meta("fade") as Tween).kill()
-		n.remove_meta("fade")
+	for m in ["fade", "rise"]:
+		if n.has_meta(m):
+			(n.get_meta(m) as Tween).kill()
+			n.remove_meta(m)
 
 
 # ---------------------------------------------------------------- one-shoty
@@ -786,8 +787,9 @@ func play_variant(base: String, count: int, bus: String = BUS_WEAPONS,
 
 
 ## Gra dźwięku w świecie: pozycyjny, z attenuation i z propagacją przez ściany. `captioned` false: podkład pod dźwiękiem, który ma własny napis.
+## `from` (s w pliku): zapowiedź krótsza niż jej dźwięk rusza od środka, żeby kulminacja i tak padła z ciosem.
 func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, captioned := true) -> void:
+		vol_db := 0.0, pitch := 1.0, captioned := true, from := 0.0) -> void:
 	if not _enabled:
 		return
 	# poza zasięgiem słyszalności nie zajmujemy głosu
@@ -804,7 +806,7 @@ func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
 					_caption(key, pos)
 				return
 			vol_db += linear_to_db(cos(t * PI * 0.5))
-	_emit_at(key, place, bus, vol_db, pitch)
+	_emit_at(key, place, bus, vol_db, pitch, from)
 	if captioned:
 		_caption(key, pos)
 	if key.begins_with("explosion"):
@@ -832,7 +834,7 @@ func _far(key: String) -> Array:
 
 
 ## Jeden głos pozycyjny w miejscu wyznaczonym przez _placement(): [pozycja, stopień zasłonięcia].
-func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float) -> void:
+func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float, from := 0.0) -> void:
 	var s := stream(key)
 	if s == null:
 		return
@@ -847,7 +849,12 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 	p.bus = _tier_bus(bus, int(place[1]))
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
-	p.play()
+	p.play(from)
+	if from > 0.0:                                # start w środku próbki: 20 ms narastania zamiast trzasku
+		p.volume_db = vol_db - 40.0
+		var rise := create_tween()
+		p.set_meta("rise", rise)                  # osobno od „fade”: taki głos wolno zaraz wyciszyć
+		rise.tween_property(p, "volume_db", vol_db, 0.02)
 	_weather_signal(key)
 
 
@@ -2016,6 +2023,11 @@ func _caption(key: String, pos: Vector2) -> void:
 		return
 	_last_caption[text] = now
 	caption.emit(text, pos, int(c[1]))
+
+
+## Skąd słucha gracz przy tym komputerze (px).
+func listener() -> Vector2:
+	return _listener_pos
 
 
 ## Napis dla dźwięku, którego nie gra `play_at` (np. pętla `start_loop_at`): ten sam zasięg i odstęp co przy zwykłych dźwiękach.
