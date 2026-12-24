@@ -209,8 +209,8 @@ nagraniach. F3, F4 i F5 są zamknięte: każda rodzina, dla której był kandyda
 |---|---|---|
 | `trzosek_attack` ×3, `trzosek_death` ×2 | Trzosek (i Skoczek, niżej): zapowiedź ciosu, śmierć | niskie, psie warknięcie-szczeknięcie; opadający skowyt |
 | `wolek_attack` ×2, `wolek_death` ×2 | Wołek: zapowiedź ciosu / szarży / rzutu, śmierć | parsknięcie i niski ryk; długi jęk + upadek cielska |
-| `slepiec_attack` ×2, `slepiec_death` ×2 | Ślepiec (i zdemaskowany Mimik, wyżej): zapowiedź, śmierć; śmierć Podsłuchacza | przyspieszające klikanie + świst wdechu; wydech z gasnącym klikaniem |
-| `podsluchacz_scream` ×2 | krzyk alarmu Podsłuchacza, demaskacja Mimika | dwa głosy o pół tonu od siebie, szybkie drżenie |
+| `slepiec_attack` ×2, `slepiec_death` ×2 | Ślepiec (i zdemaskowany Mimik, wyżej): zapowiedź, śmierć | przyspieszające klikanie + świst wdechu; wydech z gasnącym klikaniem |
+| `podsluchacz_scream` ×2 | demaskacja Mimika (krzyk alarmu Podsłuchacza do 1.7.1024, potem własne rodziny — `prototype/AUDIO.md`) | dwa głosy o pół tonu od siebie, szybkie drżenie |
 | `leech_growl` ×2, `leech_shriek` ×2 | Pijawka (boss): te same zdarzenia co dotąd | mokry, bulgoczący warkot; syczący skrzek |
 | `zyla_growl` ×2, `zyla_roar` ×2 | Żyła (boss): te same zdarzenia co dotąd | pomruk tętniący jak serce; ryk z trzech głosów naraz |
 

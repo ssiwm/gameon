@@ -45,8 +45,8 @@ const ENEMIES := [
 		"Cannot see — only hears. Walks to the source of the last noise and searches around it. Every so often it stops, clicks and listens. A click and the head jerks up: it heard something quiet. Head drops fast: it is about to charge. A shriek: it is already running.",
 		"Crouch ({crouch}) and walk past, but keep two meters away. Activate the lure here ({overcharge}) and move away. Loud guns and the lure bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
-		"Stands motionless and listens. If it sees or hears you it screams, and every enemy nearby gets a trail to your position.",
-		"Kill it quietly — the machete is almost silent — or avoid its line of sight altogether."],
+		"Stands motionless and listens; a few of them doze, hunched and snoring with their eyes almost out, until light or noise wakes them. If it sees or hears you, it draws a breath and screams, and enemies nearby converge on the scream. Repeat screams carry less far, and after a few it goes silent until things calm down.",
+		"Watch its eyes and ears. Both ears prick up and the head holds still on a sound: freeze. Eyes flare up: it noticed you. Ears fold back: the scream is a blink away. Kill it before that. While it screams, a shield stops {shield}% of the damage; only a melee hit gets through in full. A machete in the back kills it without a sound, asleep or not. It sees in every direction and turns to face you, so go for a dozing one, or strike while it is staring at a teammate. Crouch: it notices you later."],
 	["mimik", "mimik", "idle", "MIMIC", "Mimic",
 		"Stands like a teammate and calls for help over the radio — or lies among the dead, waiting for someone to search it. Whoever comes close is grabbed and held.",
 		"Standing: no hearts above its head, its weapon never comes up. Lying: no blood under the body. Downed teammate (co-op): check the team panel before you revive — your real teammate is not down, and its timer stops at 0. Its eyes catch your flashlight, and keep the beam on it and its chest starts to rise. Scream and listen: it answers half a second later with your own scream, a little too low. A long look with the flashlight or a shot exposes it. Grabbed: hit it with your melee to break free — a teammate frees you with a shotgun, a harpoon or enough damage. While it changes shape it takes extra damage — that is the moment to shoot."],
@@ -88,6 +88,8 @@ static func bestiary() -> Array:
 		var portrait := _portrait_of(String(e[0]), {"type": "image", "path": e[7]} if e.size() > 7 else {"type": "sprite", "sheet": e[1], "anim": e[2]})
 		out.append({"title": e[3], "tag": e[4], "accent": col, "portrait": portrait, "beast": String(e[0]),
 			"group": "ELITES" if EnemyDefs.is_elite(String(e[0])) else "COMMON", "stats": stats, "text": e[5], "tip": e[6]})
+		if d.has("shield"):
+			out.back()["tip_values"] = {"shield": _pc(float((d["shield"] as Dictionary)["reduce"]))}      # Podsłuchacz: pole ochronne w krzyku
 	out.append({"title": "STALKER", "tag": "Cannot be killed", "accent": Color(0.55, 0.75, 1.0), "beast": "stalker", "group": "SPECIAL",
 		"portrait": _portrait_of("stalker", {"type": "sprite", "sheet": "stalker", "anim": "idle"}),
 		"stats": [["HP", "∞"], ["Hunting", "5.5 m/s"], ["Lurking", "3.4 m/s"], ["Wakes at", "60% noise"], ["Sleeps at", "30% noise"], ["Reach", "0.9 m (0.5 m crouched)"]],

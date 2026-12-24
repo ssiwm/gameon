@@ -13,6 +13,7 @@ const Codex := preload("res://scripts/codex.gd")
 const Boss := preload("res://scripts/boss.gd")
 const Nest := preload("res://scripts/nest.gd")
 const Leech := preload("res://scripts/leech.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const MicScreen := preload("res://scripts/mic_screen.gd")
@@ -36,6 +37,7 @@ const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 var _fails := 0
 var _nest_seen := 0
 var _blind_seen := 0
+var _listener_seen := 0
 var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
 var _leech_seen := 0              ## …i Pijawki
 var _skip_w_en := {}                    ## klucz tabliczki → szerokość pasa bez dekali po angielsku (`_hub_signs_checks`)
@@ -121,6 +123,8 @@ func run(host: Node) -> int:
 						_blind_entry(loc, page)
 					if page._entries[i].get("beast", "") == "leech":
 						_leech_entry(loc, page)
+					if page._entries[i].get("beast", "") == "podsluchacz":
+						_listener_entry(loc, page)
 		if loc == "en":
 			# zmiana języka przy otwartym menu (ustawienia → Język): karta przebudowuje się w nowym języku
 			TranslationServer.set_locale("pl")
@@ -150,6 +154,8 @@ func run(host: Node) -> int:
 		_fail("kodeks: wpis gniazda sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_nest_seen, LOCALES.size()])
 	if _blind_seen != LOCALES.size():
 		_fail("kodeks: wpis Ślepca sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_blind_seen, LOCALES.size()])
+	if _listener_seen != LOCALES.size():
+		_fail("kodeks: wpis Podsłuchacza sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_listener_seen, LOCALES.size()])
 	if _vein_seen != LOCALES.size() + 1:
 		_fail("kodeks: wpis Żyły sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_vein_seen, LOCALES.size() + 1])
 	if _leech_seen != LOCALES.size() + 1:
@@ -1249,6 +1255,20 @@ func _leech_entry(loc: String, page: Node, what := "") -> void:
 	var tex := _boss_portrait("leech", page, what)
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Pijawki%s (liczby z walki, portret %d×%d)" % [loc, what, tex.get_width(), tex.get_height()])
+
+## Podsłuchacz: siła pola w poradzie pochodzi z `EnemyDefs`, a portret ma mipmapy (na liście jest zmniejszany kilkakrotnie).
+func _listener_entry(loc: String, page: Node) -> void:
+	_listener_seen += 1
+	var before := _fails
+	var tip: String = page._tip.text
+	var want := " %d%% " % roundi(float(EnemyDefs.DEFS["podsluchacz"]["shield"]["reduce"]) * 100.0)
+	if not tip.contains(want) or tip.contains("{") or (loc == "pl" and tip.contains("shield")):
+		_fail("%s: porada o Podsłuchaczu bez „%s” albo bez tłumaczenia: %s" % [loc, want, tip])
+	var tex := load("res://art/portraits/podsluchacz.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Podsłuchacza: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Podsłuchacza (pole z danych, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _check_tab(pm: Control, loc: String, t: int, what := "") -> void:
 	var card: Control = pm._card
