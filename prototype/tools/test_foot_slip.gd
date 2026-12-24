@@ -136,12 +136,13 @@ const START_MAX_PX := 2.0
 func _stop_start() -> void:
 	for look in ["male_scav", "female_scav"]:
 		for mode in [["run", "idle", 95.0, 10.0], ["crouch_walk", "crouch", 45.0, 8.0]]:
-			var worst_stop := 0.0
-			for k in 6:
-				var run_n := 70 + k * 5                                 # różne fazy kroku w chwili zatrzymania
-				worst_stop = maxf(worst_stop, _slide(look, mode, [[60, 0.0], [run_n, 1.0], [50, 0.0]], 60 + run_n, 50, true))
-			_check("%s %s → %s: poślizg stóp po zatrzymaniu najwyżej %.2f px (≤ %.1f)" % [look, mode[0], mode[1], worst_stop, STOP_MAX_PX],
-					worst_stop <= STOP_MAX_PX)
+			if mode[0] == "run":                                       # kucki, z gruntem jak w grze: test_crouch_feet.gd
+				var worst_stop := 0.0
+				for k in 6:
+					var run_n := 70 + k * 5                             # różne fazy kroku w chwili zatrzymania
+					worst_stop = maxf(worst_stop, _slide(look, mode, [[60, 0.0], [run_n, 1.0], [50, 0.0]], 60 + run_n, 50, true))
+				_check("%s %s → %s: poślizg stóp po zatrzymaniu najwyżej %.2f px (≤ %.1f)" % [look, mode[0], mode[1], worst_stop, STOP_MAX_PX],
+						worst_stop <= STOP_MAX_PX)
 			var start := _slide(look, mode, [[60, 0.0], [40, 1.0]], 60, 30, false)
 			_check("%s %s → %s: poślizg stóp przy ruszaniu %.2f px (≤ %.1f)" % [look, mode[1], mode[0], start, START_MAX_PX], start <= START_MAX_PX)
 

@@ -1,0 +1,108 @@
+extends "res://tools/test_leg_mesh.gd"
+## Stopy w kuckach: ruszenie, zatrzymanie i ponowne ruszenie w różnych fazach kroku, przodem i tyłem, na płaskim, zboczu 40° i stopniach 8 i 16 px.
+## But dotykający gruntu w dwóch kolejnych klatkach nie jedzie po nim (char3d.gd `_foot_latch`), a noga nie przeskakuje w jednej klatce.
+## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px.
+##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny naraz (procesy potomne)
+##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
+const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
+const SLIP := 0.25                           ## px na klatkę: mniejsze przesunięcie styku to przetaczanie buta
+const LEG_STEP := 0.34                       ## m: kostka przesuwa się względem bioder w klatce najwyżej tyle
+const PHASES := 16
+## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [12.0, 1.4]}
+
+func _process(_d: float) -> bool:
+	var ter := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--ter="):
+			ter = a.trim_prefix("--ter=")
+	if MAX.has(ter):
+		quit(0 if _one(ter) else 1)
+		return true
+	var jobs := {}
+	for t: String in MAX:
+		jobs[t] = WorkerThreadPool.add_task(_child.bind(t))
+	for t: String in jobs:
+		WorkerThreadPool.wait_for_task_completion(jobs[t])
+	var bad := 0
+	for t: String in MAX:
+		var r: Array = _res.get(t, [1, ""])
+		for line in str(r[1]).split("\n"):
+			if line.begins_with("[CROUCH-FEET]") or line.contains("SCRIPT ERROR"):
+				print(line)
+		bad += 0 if int(r[0]) == 0 and str(r[1]).contains("[CROUCH-FEET] PASS") else 1
+	print("[CROUCH-FEET] RAZEM: PASS" if bad == 0 else "[CROUCH-FEET] RAZEM: FAIL (%d)" % bad)
+	quit(0 if bad == 0 else 1)
+	return true
+
+var _res := {}
+var _lock := Mutex.new()
+var _log: PackedStringArray = []            ## `--ter=… -- --v`: wszystkie klatki z poślizgiem
+
+func _child(ter: String) -> void:
+	var log := OS.get_user_data_dir().path_join("crouch_feet_%s.txt" % ter)      # przez plik: potok na Windows gubi polskie znaki
+	var code := OS.execute(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "--log-file", log, "-s", "tools/test_crouch_feet.gd", "--", "--ter=" + ter])
+	_lock.lock()
+	_res[ter] = [code, FileAccess.get_file_as_string(log)]
+	_lock.unlock()
+
+func _one(ter: String) -> bool:
+	_line = Line2D.new()
+	_mark = ColorRect.new()
+	root.add_child(_line)
+	root.add_child(_mark)
+	var sum := 0.0
+	var touched := 0
+	var top := [0.0, ""]
+	var leg := [0.0, ""]
+	for up: bool in ([false] if ter == "flat" else [false, true]):
+		for back: bool in [false, true]:
+			for k in PHASES:
+				var stop := 44 + k * 2
+				var who: String = ["male_scav", "male_medic", "male_hazmat", "female_scav"][k % 4]
+				var name := "%s%s, stop %d, %s" % ["w górę" if up else "w dół", " tyłem" if back else "", stop, who]
+				_start([name, ter, "crouch_walk", back, up, -10.0, 100, who, {20: "1", stop: "0", 76 + k: "1"}])
+				var was := {}
+				for i in 100:
+					_step()
+					var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
+					for side: String in ["Left", "Right"]:
+						var pts := _sole(side)
+						var best := INF                                       # punkt podeszwy, który trzyma najlepiej
+						for j in pts.size():
+							if was.has(side) and pts[j].y < TOUCH and (was[side][j] as Vector2).y < TOUCH:
+								best = minf(best, absf(pts[j].x - (was[side][j] as Vector2).x))
+						was[side] = pts
+						var ankle: Vector3 = _c._gp(_c._b[side + "Foot"]).origin - hip
+						if _tick > 21:
+							touched += 1 if best != INF else 0
+							if best != INF and best > SLIP:
+								sum += best
+								_log.append("%s klatka %d %s: %.2f px" % [name, _tick, side, best])
+								if best > float(top[0]):
+									top = [best, "%s, klatka %d" % [name, _tick]]
+							var d := (ankle - (was[side + "a"] as Vector3)).length()
+							if d > float(leg[0]):
+								leg = [d, "%s, klatka %d" % [name, _tick]]
+						was[side + "a"] = ankle
+				_c.free()
+	var lim: Array = MAX[ter]
+	var ok: bool = touched > 1000 and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= LEG_STEP
+	if "--v" in OS.get_cmdline_user_args():
+		print("\n".join(_log))
+	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], LEG_STEP, leg[1], touched])
+	return ok
+
+## Punkty podeszwy od palców do pięty: x w px świata, y — prześwit (m).
+func _sole(side: String) -> Array[Vector2]:
+	var foot: int = _c._b[side + "Foot"]
+	var rest: Transform3D = _c._sk.get_bone_global_rest(foot)
+	var at: Transform3D = _c._gp(foot)
+	var turn := at.basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+	var tip: float = (_c._sk.get_bone_global_rest(_c._leg_toe[side]).origin - rest.origin).x
+	var out: Array[Vector2] = []
+	for p: Vector2 in [Vector2(tip, 0.004), Vector2(0.6 * tip, 0.004), Vector2(0.2 * tip, 0.012), Vector2(-0.07, 0.012)]:
+		var w: Vector3 = at.origin + turn * Vector3(p.x, p.y - rest.origin.y, 0.0)
+		var x: float = _x + _c._to_px(w).x + float(_c.ground_x_m) * Char3D.WP_PER_M
+		out.append(Vector2(x, w.y + _gm() + (_y - _ground(x)) / Char3D.WP_PER_M))
+	return out
