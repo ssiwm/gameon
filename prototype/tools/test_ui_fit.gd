@@ -36,6 +36,7 @@ const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 
 var _fails := 0
 var _nest_seen := 0
+var _blind_seen := 0
 var _listener_seen := 0
 var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
 var _leech_seen := 0              ## …i Pijawki
@@ -118,6 +119,8 @@ func run(host: Node) -> int:
 						_vein_entry(loc, page)
 					if page._entries[i].get("beast", "") == "nest":
 						_nest_entry(loc, page)
+					if page._entries[i].get("beast", "") == "slepiec":
+						_blind_entry(loc, page)
 					if page._entries[i].get("beast", "") == "leech":
 						_leech_entry(loc, page)
 					if page._entries[i].get("beast", "") == "podsluchacz":
@@ -149,6 +152,8 @@ func run(host: Node) -> int:
 		await tree.process_frame
 	if _nest_seen != LOCALES.size():
 		_fail("kodeks: wpis gniazda sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_nest_seen, LOCALES.size()])
+	if _blind_seen != LOCALES.size():
+		_fail("kodeks: wpis Ślepca sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_blind_seen, LOCALES.size()])
 	if _listener_seen != LOCALES.size():
 		_fail("kodeks: wpis Podsłuchacza sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_listener_seen, LOCALES.size()])
 	if _vein_seen != LOCALES.size() + 1:
@@ -1174,6 +1179,23 @@ func _nest_entry(loc: String, page: Node) -> void:
 		_fail("portret gniazda: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis gniazda (liczby z `nest.gd`, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
+
+## Ślepiec (1.7.1031): opis wymienia klik, wrzask i oba ruchy głowy w języku gry; portret z wyciągniętą dłonią
+## (starszy, stojący prosto, był węższy) ma mipmapy.
+func _blind_entry(loc: String, page: Node) -> void:
+	_blind_seen += 1
+	var before := _fails
+	var text: String = page._text.text
+	for word: String in (["klika", "głowa w górę", "opuszcza głowę", "Wrzask"] if loc == "pl" else ["clicks", "head jerks up", "Head drops fast", "shriek"]):
+		if not text.contains(word):
+			_fail("%s: opis Ślepca bez „%s”: %s" % [loc, word, text])
+	var tex := load("res://art/portraits/slepiec.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Ślepca: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	elif tex.get_width() < tex.get_height() * 0.56:
+		_fail("portret Ślepca nie jest z nasłuchu: %s" % tex.get_size())
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Ślepca (znaki i głosy, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _boss_portrait(id: String, page: Node, what: String) -> Texture2D:
 	var tex := load("res://art/portraits/%s.png" % id) as Texture2D

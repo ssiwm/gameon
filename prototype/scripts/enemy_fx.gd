@@ -351,15 +351,21 @@ const DRIP_HEAR := 75.0                      ## px (ok. 6 m): dalej kropli nie s
 
 ## Pazury Skoczka na ziemi (raport Skoczek-AAA S3): szybki, suchy stukot — jeden kontakt to para pazurów (`cfg.claws`, SPEC `steps`). Na blasze
 ## wyżej i głośniej, w ziemi ciszej i głucho, w wodzie chlupnięcie zamiast stukotu. `light` — druga para łap cykl: ciszej, `run` — bieg: głośniej.
-## Bez wstrząsu kamery i bez hałasu w NoiseMgr; pył tylko w biegu, w kadrze, co drugi kontakt.
+## Bez wstrząsu kamery i bez hałasu w NoiseMgr; pył tylko w biegu, w kadrze, co drugi kontakt. Bosy Ślepiec ma w `cfg` własne `run` (dB w biegu),
+## `dirt` i `water` ([dB, wysokość]): jest cięższy, więc w ziemi słychać go lepiej, a w wodzie niżej; `even` — obie nogi tak samo głośno.
 static func claws(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, light: bool, run: bool, dir: float, on_screen: bool) -> void:
-	var db := float(cfg.get("db", -5.0)) + (2.0 if run else 0.0) - (1.5 if light else 0.0)
+	var db := float(cfg.get("db", -5.0)) + (float(cfg.get("run", 2.0)) if run else 0.0) - (1.5 if light else 0.0)
 	var pitch := float(cfg.get("pitch", 1.0)) * (1.04 if light else 1.0)
+	if light and cfg.get("even", false):
+		db += 1.5
+		pitch /= 1.04
+	var soft: Array = cfg.get("dirt", [-5.0, 0.82])
+	var wet: Array = cfg.get("water", [-6.0, 1.45])
 	match surf:
 		"water":
-			Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db - 6.0, 1.45, 0.08)
+			Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db + float(wet[0]), float(wet[1]), 0.08)
 		"dirt":
-			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db - 5.0, pitch * 0.82, 0.06)
+			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db + float(soft[0]), pitch * float(soft[1]), 0.06)
 		"metal":
 			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db + 1.5, pitch * 1.16, 0.06)
 		_:
@@ -461,3 +467,21 @@ static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0, je
 	Vfx.burst(parent, mouth, Color(0.78, 0.78, 0.76, 0.22 + 0.08 * strength), int(round(2.0 + 2.0 * strength)), 4.0 + 26.0 * jet, 12.0 + 8.0 * strength + 46.0 * jet,
 		Vector2(dir, 0.25).normalized(), 25.0, -14.0, 0.9 + 0.3 * strength, Vector2(1.2, 2.4) * (0.8 + 0.3 * strength), false, true,
 		{"fade": true, "explosiveness": 0.6})
+
+## Ślepiec wpada na ścianę w szarży (raport Slepiec-AAA L1): łomot ciała i kości o mur, pył strząśnięty z lica ściany na wysokości barków
+## i okruchy, które się po niej sypią. Pył z pionowego pasa, nie z jednego punktu (wyglądałby jak szara tarcza). `side` — strona ściany.
+const SLAM_SHAKE := Vector2(1.6, 170.0)      ## siła, zasięg (px)
+static func body_slam(parent: Node, feet: Vector2, side: float) -> void:
+	Audio.play_variant_at("impact_flesh", 3, feet, Audio.BUS_WORLD, -2.0, 0.72, 0.05)
+	Audio.play_variant_at("impact_hard", 3, feet, Audio.BUS_WORLD, -7.0, 0.85, 0.05)
+	if parent == null:
+		return
+	var tree := parent.get_tree()
+	var surf := surface(tree, feet)
+	var col: Color = DUST["concrete"] if surf == "water" else DUST.get(surf, DUST["dirt"])
+	var face := feet + Vector2(side * 7.5, -15.0)
+	Vfx.burst(parent, face, col, 12, 6.0, 34.0, Vector2(-side, -0.25).normalized(), 55.0, 46.0, 1.0, Vector2(1.4, 3.0), false, true,
+		{"fade": true, "explosiveness": 0.9, "box": Vector2(0.8, 10.0)})
+	Vfx.burst(parent, face + Vector2(0.0, -4.0), col.darkened(0.4), 6, 30.0, 70.0, Vector2(-side, -0.6).normalized(), 60.0, 520.0, 0.55, Vector2(0.5, 1.1),
+		false, true, {"mesh": "chip"})      # bryłki ciemniejsze od pyłu, dlatego nie `Vfx.chips`: ten bierze kolor bez przyciemnienia i okruchy były jaśniejsze od ściany
+	_shake(tree, feet, SLAM_SHAKE)

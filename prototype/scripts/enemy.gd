@@ -2178,6 +2178,9 @@ func _update_sprite(delta: float) -> void:
 		var lface := _facing if NoiseMgr.is_server() else _net_face
 		if lface != 0.0:
 			_view_facing = signf(lface)
+	var own: float = _beh.view_facing()
+	if own != 0.0:
+		_view_facing = own
 	if feeding():
 		_view_facing = _feed_dir                  # jedzący patrzy na ciało (T2), także u klienta, zanim dostanie `_sync`
 	var anim := "sleep"

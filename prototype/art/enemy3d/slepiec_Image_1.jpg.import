@@ -9,7 +9,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "cc42bf23cb814e5e76c94558170fd15f"
+"md5": "13177c8d57f54534e8300ba140190779"
 }
 
 [deps]
@@ -29,8 +29,8 @@ compress/normal_map=0
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-roughness/mode=0
-roughness/src_normal=""
+roughness/mode=3
+roughness/src_normal="res://art/enemy3d/slepiec_normal.webp"
 process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2
