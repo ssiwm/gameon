@@ -1,7 +1,7 @@
 extends SceneTree
 ## Podsłuchacz w widoku 3D (raport Podsluchacz-AAA, etap 1): czuwa od pierwszej chwili, w obu zwrotach tak samo — bliższe kamerze ucho wyżej
 ## i bliższa dłoń zawieszona; światło oczu tylko na aktorach, od początku zapowiedzi do końca krzyku; pod niskim stropem łokcie poniżej głowy
-## i dłonie bez skoku przy śmierci; etap 2: uszy i oczy po usłyszeniu, uszy położone przed krzykiem, poza krzyku na całe pole; etap 3: fala alarmu od brzegu pola, krąg po trafieniu w pole, koniec pola z odłamkami, trafienie w głowę i ciężkie, opadnięte uszy zwłok; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
+## i dłonie bez skoku przy śmierci; etap 2: uszy i oczy po usłyszeniu, uszy położone przed krzykiem, poza krzyku na całe pole; etap 3: fala alarmu od brzegu pola, krąg po trafieniu w pole, koniec pola z odłamkami, trafienie w głowę i ciężkie, opadnięte uszy zwłok; etap 4: rany przypięte do kości, bez ran od trafień w pole; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
 const Model := preload("res://scripts/enemy3d.gd")
 
 var failed := 0
@@ -52,6 +52,7 @@ func _run() -> void:
 	_exhale()
 	_late_windup()
 	_struck()
+	await _wounds()
 	await _field()
 	if failed == 0:
 		print("[LISTENER] PASS")
@@ -441,6 +442,248 @@ func _field() -> void:
 	body.free()
 	foe.free()
 	view.free()
+
+## Wierzchołki skóry w bieżącej pozie (świat), ze wszystkich wag jak karta graficzna; `ears` — tylko uszy i ręce albo (false) wszystkie.
+func _skin(m: Node3D, ears := false) -> PackedVector3Array:
+	var mesh: MeshInstance3D = m._mesh
+	var arr := mesh.mesh.surface_get_arrays(0)
+	var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bs: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var ws: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	@warning_ignore("integer_division")
+	var per := bs.size() / vs.size()
+	var xf: Array[Transform3D] = []
+	var limb: Array[bool] = []
+	for k in mesh.skin.get_bind_count():
+		var b := mesh.skin.get_bind_bone(k)
+		if b < 0:
+			b = m._sk.find_bone(mesh.skin.get_bind_name(k))
+		xf.append(m._sk.global_transform * m._sk.get_bone_global_pose(b) * mesh.skin.get_bind_pose(k))
+		limb.append(_is_limb(m._sk.get_bone_name(b)))
+	var out := PackedVector3Array()
+	for v in vs.size():
+		var p := Vector3.ZERO
+		var part := 0.0
+		for j in range(v * per, v * per + per):
+			if ws[j] > 0.0:
+				p += (xf[bs[j]] * vs[v]) * ws[j]
+				if limb[bs[j]]:
+					part += ws[j]
+		if not ears or part > 0.5:
+			out.append(p)
+	return out
+
+func _is_limb(bone: String) -> bool:
+	return ["Arm", "Hand", "Claw", "ear_"].any(func(s: String) -> bool: return bone.contains(s))
+
+## Najdalej, ile m od skóry leży któraś z ran.
+func _off_skin(m: Node3D) -> float:
+	var pts := _skin(m)
+	var worst := 0.0
+	for i in int(_par(m, "pin_n")):
+		var w: Vector4 = _par(m, "pin_at")[i]
+		var best := INF
+		for p in pts:
+			best = minf(best, p.distance_to(Vector3(w.x, w.y, w.z)))
+		worst = maxf(worst, best)
+	return worst
+
+## Rana leży na skroni (blisko oka) i nic (ucho, ręka, szczęka, bark) nie stoi przed jej środkiem ani połową promienia (kamera patrzy wzdłuż −z).
+func _seen_on_skull(m: Node3D) -> bool:
+	var w: Vector3 = m._pins._where(m._sk, m._pins._list[0])
+	var eye := INF
+	for e in m._eyes:
+		eye = minf(eye, (e as Node3D).global_position.distance_to(w))
+	if eye > 0.16:                                  # kark, małżowina i bark są dalej
+		return false
+	var r := float(m._pins._list[0]["r0"])
+	for p in _skin(m):
+		if p.z > w.z + r and Vector2(p.x - w.x, p.y - w.y).length() < r * 0.5:
+			return false
+	return true
+
+## Ile wierzchołków uszu i rąk zamalowuje rana `i` (plama do 0,9 promienia).
+func _on_ears(m: Node3D, i := 0) -> int:
+	var w: Vector4 = _par(m, "pin_at")[i]
+	var n := 0
+	for p in _skin(m, true):
+		if p.distance_to(Vector3(w.x, w.y, w.z)) < w.w * 0.9:
+			n += 1
+	return n
+
+func _par(m: Node3D, name: String) -> Variant:
+	return (m._mats[0] as ShaderMaterial).get_shader_parameter(name)
+
+## Rana `i` siedzi na tułowiu, głowie albo nodze — nie na ręce ani uchu.
+func _on_body(m: Node3D, i: int) -> bool:
+	var bone: String = m._sk.get_bone_name(int((m._pins._list[i] as Dictionary)["bone"]))
+	return not _is_limb(bone)
+
+## Rany (etap 4): trafienie w ciało zostawia ranę, która idzie z kością i zostaje na zwłokach; kula stłumiona polem — nie (cios wręcz przez pole
+## i kula sprzed pola — tak); restart czyści także żywego.
+func _wounds() -> void:
+	const FIELD := Model.HIT_FIELD
+	var cfg: Dictionary = (Model.SPEC["podsluchacz"] as Dictionary)["wounds"]
+	for k in ["podsluchacz", "trzosek", "skoczek"]:
+		var o := Model.new()
+		root.add_child(o)
+		o.setup(k)
+		check(is_equal_approx(float(_par(o, "pin_lift")), 3.0 if k == "podsluchacz" else 1.0), "krew %s: jasność %.1f" % [k, float(_par(o, "pin_lift"))])
+		o.free()
+	check(not (Model._muzzle_cache as Dictionary).has("podsluchacz") and (Model._muzzle_cache as Dictionary).has("trzosek"), "dane pyska liczy tylko ten, kto gryzie")
+	# pole: o ranie decyduje strefa z serwera, a nie to, czy pole akurat świeci
+	for c in [[FIELD, true, 0, "kula w pole"], [FIELD, false, 0, "kula w pole, które w tej paczce już zgasło"],
+			[0, true, 1, "cios wręcz przez pole"], [Model.HIT_HEAD, true, 1, "kula tuż przed polem, które w tej paczce już świeci"], [Model.HIT_HEAD | FIELD, true, 0, "kula w głowę przez pole"]]:
+		var f := _make()
+		_calm(f, 0.2)
+		f.track_hits({"hit_seq": 4, "hp_frac": 1.0, "alive": true})
+		f.track_hits({"hit_seq": 5, "hp_frac": 0.9, "alive": true, "shield": c[1], "hit_zone": c[0], "hit_at": Vector2(3, -20), "hit_from": 1})
+		check(f._pins.count() == int(c[2]) and f.hit_reacts == 1, "%s: ran %d, drgnięcie" % [c[3], f._pins.count()])
+		f.free()
+	# w zapowiedzi łokcie są za plecami, a w krzyku ręce z przodu: kula z obu stron i tak zostawia ranę na ciele
+	for flip in [false, true]:
+		for t in [0.25, 0.6, 0.88]:
+			var w := _make()
+			_calm(w, 0.5, 60, flip)
+			_windup(w, 0.0, t, 60, 0.9, flip)
+			var missed: Array[Vector2] = []
+			for x in [-10, -5, 5, 10]:
+				for y in [-14, -20, -25, -29]:
+					w._pins.clear(w._mats)
+					if not w.add_wound(Vector2(x, y)) or not _on_body(w, 0):
+						missed.append(Vector2(x, y))
+			check(missed.is_empty(), "zapowiedź %.2f s, zwrot w %s: kula z przodu i z tyłu rani ciało, nie rękę %s" % [t, "lewo" if flip else "prawo", missed])
+			w.free()
+	# strzał w głowę w zapowiedzi, potem krzyk, czuwanie i śmierć: rana zostaje na czaszce, a nie na uchu, które się nad nią kładzie i wstaje
+	for flip in [false, true]:
+		for t in [0.5, 2.0, 5.0]:                    # strzał w głowę czuwającego, który niczego nie słyszał: w różnych chwilach rozglądania się
+			var calm := _make()
+			_calm(calm, t, 60, flip)
+			calm.add_wound(Vector2(3.0 if flip else -3.0, -30.0), Model.HIT_HEAD)
+			var seen := _seen_on_skull(calm)
+			_calm(calm, 1.0, 60, flip)
+			check(seen and _on_ears(calm) == 0 and _off_skin(calm) < 0.03, "głowa trafiona w czuwaniu po %.1f s, zwrot w %s: ranę widać na skroni" % [t, "lewo" if flip else "prawo"])
+			calm.free()
+		for shot in [[0.3, Vector2(3, -30)], [0.3, Vector2(-3, -30)], [0.65, Vector2(3, -30)], [0.65, Vector2(-3, -30)]]:
+			var h := _make()
+			_calm(h, 0.5, 60, flip)
+			_windup(h, 0.0, shot[0], 60, 0.9, flip)
+			var at: Vector2 = shot[1]
+			h._set_hp_frac(0.3)                      # drugi strzał w to samo miejsce i mało zdrowia: rana największa, jaką widać na żywym
+			for k in 2:
+				h.add_wound(Vector2(-at.x if flip else at.x, at.y), Model.HIT_HEAD)
+			var skull := _seen_on_skull(h)
+			_windup(h, shot[0], 0.9, 60, 0.9, flip)
+			var off := _off_skin(h)
+			var ears := _on_ears(h)
+			h.trigger("attack")
+			for i in 60:
+				h.motion_context({"grounded": true, "shield": true})
+				h.pose(1.0 / 60.0, "windup", flip, Color.WHITE)
+				if i % 20 == 19:
+					off = maxf(off, _off_skin(h))
+					ears = maxi(ears, _on_ears(h))
+			_calm(h, 0.8, 60, flip)
+			off = maxf(off, _off_skin(h))
+			ears = maxi(ears, _on_ears(h))
+			h.die()
+			for i in 90:
+				h.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+				if i % 30 == 29:
+					off = maxf(off, _off_skin(h))
+			check(skull, "głowa trafiona w %.2f s zapowiedzi, %s, zwrot w %s: ranę widać na czaszce, ucho jej nie zasłania" % [shot[0], "z przodu" if at.x > 0.0 else "z tyłu", "lewo" if flip else "prawo"])
+			check(off < 0.03 and ears == 0, "głowa trafiona dwa razy w %.2f s zapowiedzi, %s, zwrot w %s: rana na skórze (%.3f m) i poza uchem (%d)" % [shot[0], "z przodu" if at.x > 0.0 else "z tyłu", "lewo" if flip else "prawo", off, ears])
+			h.free()
+	# pod niskim stropem łeb jest daleko przed punktem trafienia, a rana i tak jest na nim
+	for flip in [false, true]:
+		var h := _make(28.0)
+		_calm(h, 0.5, 60, flip)
+		_windup(h, 0.0, 0.55, 60, 0.9, flip)
+		h.add_wound(Vector2(3.0 if flip else -3.0, -28.0), Model.HIT_HEAD)
+		var seen := _seen_on_skull(h)
+		_windup(h, 0.55, 0.6, 60, 0.9, flip)
+		check(seen and _on_ears(h) == 0, "niski strop, zwrot w %s: ranę po strzale w głowę widać na czaszce" % ("lewo" if flip else "prawo"))
+		h.free()
+	# w obu zwrotach: rana blisko punktu trafienia, po stronie kamery, na tułowiu albo głowie, a nie na ręce czy uchu przed nimi
+	for flip in [false, true]:
+		var m := _make()
+		m.motion_context({"grounded": true, "resets": 1})
+		_calm(m, 1.0, 60, flip)
+		var seq := 0
+		m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true})
+		var lat := 0.0
+		var front := INF
+		var body := true
+		for at in [Vector2(3, -19), Vector2(6, -29), Vector2(-1, -24)]:      # biodro pod ręką, czaszka, bark
+			if flip:
+				at.x = -at.x
+			seq += 1
+			m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true, "hit_at": at, "hit_from": 1})
+			var w: Vector3 = m._pins._where(m._sk, m._pins._list[-1])      # od razu: w następnej klatce ciało już się cofa
+			var want: Vector3 = m.global_position + Vector3(at.x * Model.WOUND_IN, -at.y, 0.0) * Model.PX
+			lat = maxf(lat, Vector2(w.x - want.x, w.y - want.y).length())
+			front = minf(front, w.z - m.global_position.z)
+			body = body and _on_body(m, m._pins.count() - 1)
+			_calm(m, 0.5, 60, flip)
+		var side := "w lewo" if flip else "w prawo"
+		check(m._pins.count() == 3 and lat < 0.06 and front > -0.05 and _off_skin(m) < 0.03,
+			"zwrot %s: trzy trafienia, trzy rany; najdalej %.2f m od punktu, od strony kamery (%.2f m), na skórze (%.3f m)" % [side, lat, front, _off_skin(m)])
+		check(body, "zwrot %s: rany na tułowiu i głowie, nie na ręce ani uchu przed nimi" % side)
+		# spadek zdrowia powiększa rany, strużka rośnie i staje
+		var r0: float = _par(m, "pin_at")[2].w
+		var run0: float = _par(m, "pin_down")[2].w
+		m.track_hits({"hit_seq": seq, "hp_frac": 0.2, "alive": true})
+		_calm(m, 0.5, 60, flip)
+		var r1: float = _par(m, "pin_at")[2].w
+		var run1: float = _par(m, "pin_down")[2].w
+		_calm(m, 1.5, 60, flip)
+		var run2: float = _par(m, "pin_down")[2].w
+		_calm(m, 0.5, 60, flip)
+		check(is_equal_approx(r1 / r0, 1.0 + float(cfg["grow"]) * 0.8), "przy 20%% zdrowia rana szersza ×%.2f" % (r1 / r0))
+		check(run1 > run0 + 0.3 and run2 >= run1 and is_equal_approx(run2, float(_par(m, "pin_down")[2].w)) and run2 <= float(cfg["drip"][1]) + 0.001,
+			"strużka rośnie i staje (%.2f → %.2f → %.2f promienia)" % [run0, run1, run2])
+		# dalsze trafienia pogłębiają, a nie dokładają
+		var was := 0.0
+		for w: Vector4 in _par(m, "pin_at"):
+			was = maxf(was, w.w)
+		for i in 5:
+			seq += 1
+			m.track_hits({"hit_seq": seq, "hp_frac": 0.2, "alive": true, "hit_at": Vector2(2 - i, -18 - 2 * i), "hit_from": 1})
+			_calm(m, 1.0 / 60.0, 60, flip)
+		var big := 0.0
+		for w: Vector4 in _par(m, "pin_at"):
+			big = maxf(big, w.w)
+		check(int(_par(m, "pin_n")) == 3 and big > was * 1.1 and big < float(cfg["r"]) * m._scale * 1.15 * 1.7 * 1.35 + 0.001, "po 8 trafieniach nadal 3 rany, głębsze (%.3f → %.3f m)" % [was, big])
+		# restart żywego: bez ran i bez rany od trafienia sprzed restartu w tej samej klatce
+		m.motion_context({"grounded": true, "resets": 2})
+		m.track_hits({"hit_seq": seq + 1, "hp_frac": 1.0, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})
+		seq += 1
+		_calm(m, 0.05, 60, flip)
+		seq += 1
+		m.track_hits({"hit_seq": seq, "hp_frac": 1.0, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})      # klient: trafienie sprzed restartu w paczce po nim
+		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0 and m._hp_frac == 1.0, "restart żywego: ciało bez ran, także od spóźnionego trafienia")
+		# rany z życia i od śmiertelnego trafienia zostają na zwłokach
+		for i in 12:                             # poza kadrem: widok podaje stan i trafienia, ale nie układa pozy
+			await process_frame
+			m.motion_context({"grounded": true, "resets": 2})
+		m.track_hits({"hit_seq": seq + 1, "hp_frac": 0.4, "alive": true, "hit_at": Vector2(3, -20), "hit_from": 1})
+		var reacts: int = m.hit_reacts
+		m.track_hits({"hit_seq": seq + 2, "hp_frac": 0.0, "alive": false, "hit_at": Vector2(-6 if flip else 6, -29), "hit_from": 1})
+		check(m._pins.count() == 2 and m.hit_reacts == reacts, "śmiertelne trafienie zostawia ranę, bez drgnięcia")
+		_calm(m, 1.0 / 60.0, 60, flip)
+		var from: Vector4 = _par(m, "pin_at")[0]
+		m.die()
+		var off := 0.0
+		for i in 90:
+			m.pose(1.0 / 60.0, "death", flip, Color.WHITE)
+			if i % 30 == 29:
+				off = maxf(off, _off_skin(m))
+		var to: Vector4 = _par(m, "pin_at")[0]
+		check(int(_par(m, "pin_n")) == 2 and Vector3(from.x, from.y, from.z).distance_to(Vector3(to.x, to.y, to.z)) > 0.3 and off < 0.03,
+			"rany leżą razem ze zwłokami, na skórze (%.3f m)" % off)
+		m.revive()
+		check(m._pins.count() == 0 and int(_par(m, "pin_n")) == 0, "po ożywieniu bez ran")
+		m.free()
 
 ## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie za głową tylko w części (reszta wag: szyja, barki), więc kulki oczu idą
 ## za skórą (SPEC `eye_skin`). Bez tego w krzyku świeciło czoło, 14 cm od oczodołu.
