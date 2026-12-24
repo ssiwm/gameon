@@ -151,7 +151,14 @@ func _test_surface() -> void:
 	await _frames(20)
 	var a: Vector4 = _u("lx_a")
 	var two: Vector4 = _u("lx_c")
-	_ok(absf(a.x - _b.global_position.x * PX) < 0.05 and absf(two.x - (_b.global_position.x - 120.0) * PX) < 0.05 and two.y > 0.9 and (_u("lx_b") as Vector4).w == 1.0, "zapowiedź w fazie 3: kręgi w obu punktach")
+	_ok(absf(a.x - _b.global_position.x * PX) < 0.05 and absf(two.x - (_b.global_position.x - 120.0) * PX) < 0.05 and two.y > 0.9 and (_u("lx_b") as Vector4).w == 1.0, "zapowiedź w fazie 3: kręgi przy Pijawce, wir w drugim punkcie")
+	_b.set("second_x", _b.global_position.x + 20.0)
+	await _frames(20)
+	var close := (_u("lx_c") as Vector4).y
+	_ok(close == 0.0, "drugi punkt tuż przy Pijawce: bez wiru, same jej kręgi (%.2f)" % close)
+	await _geyser()
+	await _second_shore()
+	_hold("WIND")
 	_b.set("second_x", -1.0)
 	_hold("UP")
 	await _frames(40)
@@ -222,6 +229,118 @@ func _test_mirror() -> void:
 	_hold("SUB")
 	await _frames(20)
 	_b.set_physics_process(true)
+
+## Drugi punkt pod graczem stojącym na brzegu, z Pijawką daleko i tuż przy końcu basenu. Kogo sięga cios, a nie jej własna paszcza, ten ma pod nogami
+## wodę wylaną z basenu, a cios słup wody walący się na brzeg i błysk piany. Wir jest przy końcu basenu, chyba że zlałby się z kręgami Pijawki.
+## W fali woda stoi też na brzegu, więc wir i gejzer są dokładnie tam, gdzie padnie cios.
+func _second_shore() -> void:
+	var home := _b.position.x
+	var ends := [float(_b.get("pool_x0")), float(_b.get("pool_x1"))]
+	var reach := float(_b.get("SHORE_REACH"))
+	var bite := float(_b.get("STRIKE_HALF_X")) + float(_b.get("SHORE_LUNGE"))
+	var bad := []
+	var n := 0
+	for tide: bool in [false, true]:
+		for k in 2:
+			var out := -1.0 if k == 0 else 1.0
+			for back: float in [200.0, 45.0, 34.0, 30.0, 20.0, 10.0]:   # 34: cios daleko, a wir przy końcu basenu ledwo osobno od jej kręgów
+				for far: float in [0.0, 10.0, 30.0, reach]:
+					# wybrany gracz stoi najmniej SECOND_STRIKE_MIN_DX od Pijawki; losowy punkt, przycięty do końca basenu, bywa bliżej (far 0)
+					if far > 0.0 and back + far < float(_b.get("SECOND_STRIKE_MIN_DX")) or tide and back == 45.0:
+						continue
+					n += 1
+					_b.position.x = float(ends[k]) - out * back
+					_hold("SUB")
+					_b.set("second_x", -1.0)
+					_b.set("surge_state", "on" if tide else "idle")
+					_b.set("_surge_t", 2.0)
+					await _frames(40)
+					var at := float(ends[k]) + out * far
+					_hold("WIND")
+					_b.set("second_x", at)
+					await _frames(18)                                          # najkrótsza zapowiedź: furia na HARD, 0,31 s
+					var c: Vector4 = _u("lx_c")
+					var spot := at if tide else float(ends[k]) - out * float(_b.get("SECOND_IN"))
+					var whirl := tide and absf(at - _b.position.x) >= float(_b.get("SECOND_SEEN")) or not tide and absf(spot - _b.position.x) >= float(_b.get("SECOND_SEEN")) - float(_b.get("SECOND_IN"))
+					var sheet := [_spill(0), _spill(1)]
+					var mine: Vector4 = sheet[k]
+					var dry := (sheet[1 - k] as Vector4).x < 0.01
+					var told := mine.x < 0.01 if tide else mine.x > 0.85 and absf(mine.y - (far + bite) * PX) < 0.05 and absf(mine.z - far * PX) < 0.05
+					_wipe()
+					for q: Array in _w.get("_crowns"):
+						q[1] = q[2]
+					await _frames(2)
+					_b.call("_event", "surface2", 0, false, at)
+					await _frames(2)
+					var tall := (_w.get("_crowns") as Array).filter(func(q: Array) -> bool: return (q[0] as Node3D).visible and absf((q[0] as Node3D).position.x - spot * PX) < 0.05 and _crown_u(q, "tall") == 1.0 and signf(_crown_u(q, "lean")) == (0.0 if tide else out))
+					var e: Vector4 = _u("lx_e")
+					if not told or not dry or absf(c.y - float(whirl)) > 0.1 or (whirl and absf(c.x - spot * PX) > 0.05) or tall.size() != 1 or e.w < 0.8 or absf(e.z - spot * PX) > 0.05:
+						bad.append("%s %s, Pijawka %.0f px od końca, cios +%.0f px: woda na brzegu %s, wir %.2f w %.0f px, gejzerów %d, błysk %.2f" % ["fala" if tide else "bez fali", "zachód" if k == 0 else "wschód", back, far, str(mine), c.y, c.x / PX, tall.size(), e.w])
+	_ok(bad.is_empty() and n >= 50, "drugi punkt pod graczem na brzegu (%d ustawień): woda na brzegu albo wir w miejscu ciosu, gejzer i błysk %s" % [n, str(bad)])
+	# w zapowiedzi fali woda na brzegu jest jeszcze płytka i faluje: gejzer ma być w każdej chwili, a woda z zapowiedzi drugiego punktu gaśnie, nie znika
+	_b.position.x = float(ends[1]) - 60.0
+	_b.set_physics_process(false)
+	_b.set("surge_state", "idle")
+	_hold("WIND")
+	_b.set("second_x", float(ends[1]) + reach)
+	await _frames(20)
+	_b.set("surge_state", "warn")
+	_b.set("_surge_t", 0.0)
+	await _frames(3)
+	var fade := _spill(1).x
+	var none := []
+	for i in 21:
+		_b.set("_surge_t", 0.1 * float(i + 1))
+		for q: Array in _w.get("_crowns"):
+			q[1] = q[2]
+		await _frames(2)
+		_b.call("_event", "surface2", 0, false, float(ends[1]) + reach)
+		await _frames(2)
+		if (_w.get("_crowns") as Array).filter(func(q: Array) -> bool: return (q[0] as Node3D).visible and _crown_u(q, "tall") == 1.0).size() != 1:
+			none.append(0.1 * float(i + 1))
+	_ok(none.is_empty() and fade > 0.8 and fade < 1.0, "zapowiedź fali: gejzer na brzegu w każdej z 21 chwil (bez niego: %s), a woda z zapowiedzi drugiego punktu gaśnie (po 3 klatkach %.2f)" % [str(none), fade])
+	_b.set_physics_process(true)
+	# spływanie sprawdzam po ciosie bez fali: chwilę zostaje, potem znika
+	_b.set("surge_state", "idle")
+	_b.position.x = float(ends[1]) - 60.0
+	_hold("WIND")
+	_b.set("second_x", float(ends[1]) + 20.0)
+	await _frames(40)
+	var full := _spill(1).x
+	_b.call("_event", "surface2", 0, false, float(ends[1]) + 20.0)
+	_hold("SUB")
+	_b.set("second_x", -1.0)
+	await _frames(6)
+	var left := _spill(1).x
+	await _frames(54)
+	_ok(full > 0.99 and left > 0.5 and _spill(0).x < 0.01 and _spill(1).x < 0.01 and (_u("lx_e") as Vector4).w < 0.01, "po ciosie woda spływa z brzegu (%.2f, po 0,1 s %.2f, po 1 s %.2f), a błysk gaśnie" % [full, left, _spill(1).x])
+	_wipe()
+	_b.position.x = home
+	await _frames(20)
+
+func _spill(side: int) -> Vector4:
+	return ((_w.get("_wet_mi") as Array)[side] as MeshInstance3D).material_override.get_shader_parameter("spill")
+
+func _crown_u(k: Array, nm: String) -> float:
+	return float(((k[0] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter(nm))
+
+## Drugi punkt zasadzki uderza słupem wody w swoim miejscu; tuż przy Pijawce zostaje zwykły plusk.
+func _geyser() -> void:
+	var got := {}
+	for dx: float in [-120.0, 20.0]:
+		_wipe()
+		for k: Array in _w.get("_crowns"):
+			k[1] = k[2]
+		await _frames(2)
+		_b.set("second_x", -1.0)                                       # stan po zdarzeniu potrafi przyjść wcześniej: miejsce niesie samo zdarzenie
+		_b.call("_event", "surface2", 0, false, _b.global_position.x + dx)
+		await _frames(2)
+		var there := (_w.get("_crowns") as Array).filter(func(k: Array) -> bool: return (k[0] as Node3D).visible and absf((k[0] as Node3D).position.x - (_b.global_position.x + dx) * PX) < (0.05 if dx < 0.0 else 30.0 * PX))      # plusk przy ciele idzie za ciałem
+		got[dx] = [there.size(), there.filter(func(k: Array) -> bool: return float(((k[0] as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("tall")) == 1.0).size()]
+	await _frames(int(ceil(float(_w.get("GEYSER_LIFE")) * 60.0)) + 4)
+	_ok(got[-120.0] == [2, 1] and got[20.0] == [1, 0] and (_w.get("_crowns") as Array).all(func(k: Array) -> bool: return not (k[0] as Node3D).visible),
+		"drugi punkt: plusk i gejzer na miejscu, przy samej Pijawce tylko plusk (%s), potem opadają" % str(got))
+	_wipe()
 
 func _test_splash() -> void:
 	_b.set_physics_process(false)                                  # stoi, więc miejsce plusku porównuję z jej położeniem

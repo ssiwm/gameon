@@ -146,24 +146,30 @@ func _test_dive(mode: Dictionary) -> void:
 	_ok(not _shown(), "spóźnione zdarzenie „dive” nie wyciąga modelu z powrotem")
 	_hold(int(mode["SUB"]))
 
-## Ofiara po prawej: chwyt przypina ją po lewej, więc boss odwraca się od razu, choć ugryzienie jeszcze trwa (blokuje zwykły zwrot).
+## Chwyt przypina ofiarę po tej stronie, po której stała (raport Pijawka-AAA, decyzja 3a). Gracz, który w chwili ugryzienia przeskoczył na drugą
+## stronę, odwraca bossa od razu, choć ugryzienie jeszcze trwa (blokuje zwykły zwrot).
 func _test_grab_side(mode: Dictionary) -> void:
-	_hold(int(mode["WIND"]))
 	var home: Vector2 = _p.global_position
-	_p.global_position = Vector2(_b.global_position.x + 14.0, float(_b.get("surf_y")) - 1.0)
-	_p.set("_invuln", 0.0)
-	_p.set("hp", 3)
-	await _frames(12)
-	var right := not bool(_b.get("_face_left"))
-	_b.call("_surface")
-	_b.set("_t_mode", 99.0)
-	await _frames(2)
-	_ok(right and int(_b.get("mode")) == int(mode["GRAB"]) and bool(_b.get("_face_left")) and bool(_model().get("_leech").get("_left")), "chwyt ofiary z prawej: boss od razu zwrócony w lewo, do niej (przed: w prawo %s, tryb %s)" % [right, _b.get("mode")])
-	_b.call("_release", true)
-	_p.set("_invuln", 999.0)
-	_p.global_position = home
-	_hold(int(mode["SUB"]))
-	await _frames(40)
+	for c: Array in [["z prawej", 14.0, 14.0], ["z lewej", -14.0, -14.0], ["z prawej na lewą", 14.0, -14.0], ["z lewej na prawą", -14.0, 14.0]]:
+		_hold(int(mode["WIND"]))
+		_p.global_position = Vector2(_b.global_position.x + float(c[1]), float(_b.get("surf_y")) - 1.0)
+		_p.set("_invuln", 0.0)
+		_p.set("hp", 3)
+		await _frames(12)
+		var before := not bool(_b.get("_face_left"))
+		_p.global_position.x = _b.global_position.x + float(c[2])
+		_b.call("_surface")
+		_b.set("_t_mode", 99.0)
+		await _frames(2)
+		var right := float(c[2]) > 0.0
+		var held: float = _p.global_position.x - _b.global_position.x
+		_ok(before == (float(c[1]) > 0.0) and int(_b.get("mode")) == int(mode["GRAB"]) and bool(_b.get("_face_left")) != right and bool(_model().get("_leech").get("_left")) != right and held * float(c[2]) > 0.0,
+			"chwyt %s: ofiara zostaje po swojej stronie (%.0f px od osi), boss od razu zwrócony do niej" % [c[0], held])
+		_b.call("_release", true)
+		_p.set("_invuln", 999.0)
+		_p.global_position = home
+		_hold(int(mode["SUB"]))
+		await _frames(40)
 
 func _mouth() -> Vector3:
 	return _model().get("_leech").mouth
@@ -457,4 +463,6 @@ func _test_reset(mode: Dictionary) -> void:
 	await _frames(6)
 	_ok(_shown(), "śmierć: model widoczny (tonie na oczach)")
 	await create_timer(2.0).timeout
-	_ok(not _b.visible and is_zero_approx(float(_b.get("_light").energy)), "2 s po śmierci: ciało zniknęło, światło zgaszone (%.2f)" % float(_b.get("_light").energy))
+	_ok(_b.visible and _shown(), "2 s po śmierci: ciało jeszcze leży na tafli i tonie")
+	await create_timer(float(_b.DEATH_HIDE) - 1.8).timeout
+	_ok(not _b.visible and is_zero_approx(float(_b.get("_light").energy)), "zatonęła: ciało zniknęło, światło zgaszone (%.2f)" % float(_b.get("_light").energy))

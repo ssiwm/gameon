@@ -2,8 +2,9 @@ extends SceneTree
 ## Pijawka w sieci (raport Pijawka-AAA etap 1, część „Pijawka” w test_net_session.sh). Host, klient obecny od początku i dwóch dołączających:
 ##  - zwrot bossa u klienta jest taki jak na serwerze, także gdy najbliższy gracz stoi po drugiej stronie, a w zapowiedzi plucia od pierwszej
 ##    klatki w stronę znacznika;
-##  - chwyt klienta stojącego po prawej: przypięty po lewej, boss od razu zwrócony do niego, trafienie w chwycie daje reakcję (`hit_seq`),
-##    cofnięcie po uwolnieniu bez skoku obrazu;
+##  - chwyt klienta stojącego po prawej: przypięty po prawej, boss od razu zwrócony do niego, choć przedtem patrzył w lewo, trafienie w chwycie
+##    daje reakcję (`hit_seq`) z kierunkiem kuli, cofnięcie po uwolnieniu bez skoku obrazu; zwoje ogona są przy ofierze na obrazie u hosta i u
+##    klienta, a postęp uwalniania (QTE) spóźnia się u klienta najwyżej o LATE s;
 ##  - fala: dołączający widzi wysoką wodę; porażka, śmierć w ostrzeżeniu i śmierć w czasie fali kończą ją u klientów razem z paskiem HUD;
 ##  - dołączający po śmierci nie widzi ciała ani kręgów i nie ma strefy trafień.
 ## Numer kroku idzie w `max_hp` (STEP0 + krok), bo `_sync` i tak go rozsyła. Klient potwierdza sprawdzony krok kryptonimem „ackN” (`callsign`,
@@ -13,6 +14,9 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=N --leechrole=stay|tide|dead --autoquit=400
 const STEP0 := 2000
 const MID := 1112.0
+const RAMP := 4.0                        ## s: tyle rośnie postęp uwalniania w próbie
+const LATE := 0.1
+const COIL := 0.30                       ## m: tak daleko od ofiary najwyżej jest środek zwojów
 const DECK := 27.0 * 16.0 - 1.0          ## wysoka kładka: poza zasięgiem zasadzki i fali
 
 var _failed := false
@@ -58,6 +62,37 @@ func _step() -> int:
 ## Host: czy gracz `who` potwierdził krok `n` (albo dalszy).
 func _acked(who: Node, n: int) -> bool:
 	return is_instance_valid(who) and String(who.callsign).begins_with("ack") and int(String(who.callsign).substr(3)) >= n
+
+## Postęp uwalniania z zegara systemowego: host i klient działają na jednym komputerze, więc klient wie, ile powinno być teraz na serwerze.
+static func _ramp() -> float:
+	return 0.9 * fposmod(Time.get_unix_time_from_system(), RAMP) / RAMP
+
+## Najdalej tyle metrów od ofiary `who` był przez `sec` s środek zwojów na obrazie tego komputera: x — zaciśniętych (INF — nie widać), y — puszczających.
+## Od połowy postępu uwalniania zwoje celowo schodzą z ofiary (`leech_motion.gd` UNWIND), więc środek ucieka z nimi: tych klatek nie oceniamy.
+func _coil_gap(who: Node2D, sec: float) -> Vector2:
+	var view := current_scene.find_child("View3D", true, false)
+	var worst := Vector2.ZERO
+	var seen := 0
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < int(sec * 1000.0):
+		await process_frame
+		var pair: Array = (view.get("_enemies") as Dictionary).get(_b.get_instance_id(), [null, null])
+		var e: Node3D = pair[1]
+		if e == null or not e.visible or float(e.get("_leech").call("value", "coil")) < 0.95:
+			continue
+		var sk: Skeleton3D = e.get("_sk")
+		var span := Vector2(INF, -INF)
+		for i in 22:
+			var at := (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("tail_%02d" % i))).origin
+			if at.y + float(_b.surf_y) * 1.8 / 22.0 > 0.30:
+				span = Vector2(minf(span.x, at.x), maxf(span.y, at.x))
+		var gap := absf(0.5 * (span.x + span.y) - float(who.view_pos().x) * 1.8 / 22.0)
+		if float(e.get("_leech").get("_loose")) > 0.5:
+			worst.y = maxf(worst.y, gap)
+		else:
+			worst.x = maxf(worst.x, gap)
+			seen += 1
+	return worst if seen > 5 else Vector2(INF, worst.y)
 
 func _ack(n: int) -> void:
 	_me.callsign = "ack%d" % n
@@ -132,7 +167,7 @@ func _host() -> void:
 	_check(await _until(func() -> bool: return String(other.callsign) == "ack2s", 30.0), "klient sprawdził zapowiedź plucia")
 	_b._spit_pending = false
 	_b._clear_spit_mark()
-	_b._face_left = false                            # chwyt zaczyna ze zwrotem w prawo: inaczej nie widać, czy odwróciło ją zdarzenie „grab”
+	_b._face_left = true                             # chwyt zaczyna ze zwrotem w lewo: inaczej nie widać, czy odwróciło ją zdarzenie „grab”
 	_b.set_process(true)
 	# chwyt klienta stojącego po prawej
 	_b.mode = _b.Mode.SUB
@@ -147,13 +182,15 @@ func _host() -> void:
 	_b._event.rpc("windup")
 	_check(await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 5.0), "klient schwytany")
 	_b._t_mode = 999.0
+	var gap := await _coil_gap(other, 2.0)
+	_check(gap.x <= COIL, "zwoje przy schwytanym kliencie na obrazie hosta (najdalej %.2f m)" % gap.x)
 	var shot := [0]
 	_check(await _until(func() -> bool:                # strzał co 0,4 s, aż klient zobaczy reakcję
 		if Time.get_ticks_msec() - int(shot[0]) > 400:
 			shot[0] = Time.get_ticks_msec()
-			_b.take_hit({"amount": 1.0, "pos": _b.global_position, "dir": Vector2.RIGHT, "w": 0})
-			_b._grab_dmg = 0.0
-		return _acked(other, 3), 30.0), "klient zobaczył reakcję na trafienie w chwycie")
+			_b.take_hit({"amount": 1.0, "pos": _b.global_position, "dir": Vector2.LEFT, "w": 0})
+		_b._grab_dmg = _ramp() * _b.max_hp * float(_b.GRAB_FRAC)
+		return _acked(other, 3), 40.0), "klient zobaczył reakcję na trafienie w chwycie")
 	_b._release(true)
 	_b._cd = 999.0
 	_check(await _until(_acked.bind(other, 4), 30.0), "klient sprawdził cofnięcie")
@@ -271,11 +308,23 @@ func _stay() -> void:
 	_me.global_position = Vector2(MID + 20.0, _b.surf_y - 1.0)
 	_me.velocity = Vector2.ZERO
 	var seen := await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 40.0)
-	var faced := bool(_b._face_left)                # w pierwszej klatce chwytu: później zwrot i tak poprawia koniec ugryzienia
+	var faced := not bool(_b._face_left)            # w pierwszej klatce chwytu: później zwrot i tak poprawia koniec ugryzienia
 	_check(seen and await _until(func() -> bool: return bool(_me.grabbed), 5.0), "schwytany u siebie")
-	_check(faced and await _until(func() -> bool: return _me.global_position.x < _b.global_position.x, 0.5), "boss od pierwszej klatki zwrócony do ofiary (ofiara %.0f px po lewej)" % (_b.global_position.x - _me.global_position.x))
+	var pinned := func() -> bool: return absf(_me.global_position.x - _b.global_position.x - float(_b.GRAB_DX)) < 3.0
+	_check(faced and await _until(pinned, 0.5), "przypięty po swojej stronie (%.0f px na prawo), boss od pierwszej klatki zwrócony do niego" % (_me.global_position.x - _b.global_position.x))
 	var seq := int(_b.view_info()["hit_seq"])
-	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0), "trafienie w chwycie: reakcja u klienta")
+	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0) and int(_b.view_info()["hit_push"]) == -1, "trafienie w chwycie: reakcja u klienta, w stronę lotu kuli (%d)" % int(_b.view_info()["hit_push"]))
+	var gap := await _coil_gap(_me, RAMP + 0.5)      # cały cykl postępu: zawsze trafi na zaciśnięte zwoje
+	_check(gap.x <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m; puszczające %.2f m)" % [gap.x, gap.y])
+	var late := PackedFloat32Array()
+	var t1 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t1 < 6000:
+		await process_frame
+		var due := _ramp()
+		if due > 0.15 and due < 0.88:                 # poza przeskokiem na początek
+			late.append((due - float(_b.grab_progress)) / 0.9 * RAMP)
+	late.sort()
+	_check(late.size() > 20 and absf(late[late.size() / 2]) <= LATE, "postęp uwalniania u klienta: spóźnia się zwykle o %.3f s (90%%: %.3f s)" % [late[late.size() / 2], late[int(late.size() * 0.9)]])
 	_ack(3)
 	_check(await _until(func() -> bool:
 		_track_retreat()
@@ -301,7 +350,7 @@ func _stay() -> void:
 	_check(await _until(func() -> bool: return int(_b.state) == int(_b.State.DEAD), 30.0), "śmierć doszła")
 	await _wait(float(_b.SURGE_FALL) + 0.8)
 	_check(float(_b.surge_level()) < 0.01 and _hud._tide_boss() == null, "śmierć w czasie fali: woda i pasek znikają u klienta")
-	await _wait(0.6)
+	await _wait(maxf(float(_b.DEATH_HIDE) - float(_b.SURGE_FALL), 0.6))
 	_check(not _b.visible, "po animacji śmierci ciała nie widać")
 	_ack(9)
 	await _wait(1.0)

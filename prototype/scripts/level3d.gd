@@ -1203,6 +1203,7 @@ static func roof_purlins(rows: Array, c: int, r: int) -> Array:
 		return [-float(r) * T - ROOF_SHEET - (0.16 if bool(run["steel"]) else 0.18), zs]
 	return []
 
+static var loose_decks := {}               ## Vector2i(pierwsza kolumna, wiersz) → true: kładki z desek, które stawia `leech_planks.gd` (B1); stąd ich deski i konsole wypadają
 static var tower_skip := Rect2i()          ## Kafle strażnicy z `WATCHTOWER` (TOWER_PLAN.md): rysuje ją `watchtower3d.gd`, więc dach, podłoga, nogi i nogi podestów stąd ją pomijają
 
 static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel_mat: Material, wood_mat: Material, wall_mat: Material) -> void:
@@ -1808,9 +1809,10 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				c = c1                                              # pomost z natury: wierzch daje skarpa, kłoda, płyta albo konar (`step3d.gd`)
 				continue
 			if ch == "-":
-				var pd := plank_deck_parts(r, c, c1)
-				planks.append_array(pd["planks"])
-				planks.append_array(pd["joists"])
+				if not loose_decks.has(Vector2i(c, r)):
+					var pd := plank_deck_parts(r, c, c1)
+					planks.append_array(pd["planks"])
+					planks.append_array(pd["joists"])
 				plank_runs.append(Vector3i(c, c1, r))
 				c = c1
 				continue
@@ -2112,10 +2114,13 @@ static func _bracket_wall(rows: Array, c: int, r: int) -> bool:
 
 ## Belki konsol z `deck_brackets`: {"-": [Transform3D pudła], "=": […], "list": [[belka, zastrzał, wpis]] (testy)}. Belka leży pod pokładem
 ## od jego przodu do ściany, zastrzał idzie od ściany pod jego tylną krawędź, na licu ściany słupek (drewno) albo blacha (stal).
-static func deck_bracket_parts(rows: Array) -> Dictionary:
+## `loose` — zamiast wszystkich tylko konsole kładek z `loose_decks`; wpis listy ma wtedy na końcu słupek.
+static func deck_bracket_parts(rows: Array, loose := false) -> Dictionary:
 	var parts := {"-": [], "=": [], "list": []}
 	for b: Dictionary in deck_brackets(rows):
 		var ch: String = b["ch"]
+		if _loose_at(rows, int(b["c"]), int(b["r"])) != loose:
+			continue
 		var x: float = b["x"]
 		var w: float = BRACKET_W[ch]
 		var dh := deck_half(ch)
@@ -2135,8 +2140,16 @@ static func deck_bracket_parts(rows: Array) -> Dictionary:
 		else:
 			for y: float in [y1, y0]:
 				list.append(_span_box(Vector3(x - 0.11, y - 0.13, zw), Vector3(x + 0.11, y + 0.13, zf - 0.02)))
-		(parts["list"] as Array).append([beam, strut, b])
+		(parts["list"] as Array).append([beam, strut, b, list[-1]] if loose else [beam, strut, b])
 	return parts
+
+## Czy pomost w kaflu (c, r) należy do kładek z `loose_decks`.
+static func _loose_at(rows: Array, c: int, r: int) -> bool:
+	if loose_decks.is_empty() or _ch(rows, c, r) != "-":
+		return false
+	while _ch(rows, c - 1, r) == "-":
+		c -= 1
+	return loose_decks.has(Vector2i(c, r))
 
 ## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
 ## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)

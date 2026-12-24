@@ -180,10 +180,10 @@ echo "== Pijawka =="
 # (`--leechsig`), bo jego log jest buforowany i grep widziałby wołanie dopiero po fakcie.
 rm -f "$LOG/leech_sig_tide" "$LOG/leech_sig_dead"
 leech_called() { for _ in $(seq 800); do [ -e "$LOG/leech_sig_$1" ] && return; kill -0 "$HOST" 2>/dev/null || return; sleep 0.25; done; }
-godot --headless --path . -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --port=8994 --leechsig="$LOG/leech_sig" --autoquit=420 >"$LOG/leech_host.log" 2>&1 &
+godot --headless --path . -s tools/test_leech_net.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=8994 --leechsig="$LOG/leech_sig" --autoquit=420 >"$LOG/leech_host.log" 2>&1 &
 HOST=$!
 sleep 3
-godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=stay --autoquit=400 >"$LOG/leech_a.log" 2>&1 &
+godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --view3dheadless --port=8994 --leechrole=stay --autoquit=400 >"$LOG/leech_a.log" 2>&1 &
 CA=$!
 leech_called tide
 godot --headless --path . -s tools/test_leech_net.gd -- --join=127.0.0.1 --port=8994 --leechrole=tide --autoquit=300 >"$LOG/leech_b.log" 2>&1 &

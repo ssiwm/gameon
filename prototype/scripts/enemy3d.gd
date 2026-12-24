@@ -298,7 +298,7 @@ const SPEC := {
 	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
 	"vein": {"ao_strength": 0.75, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0,
 		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028, "wounds": {"pinned": true, "r": 0.05, "grow": 0.3, "drip": [1.2, 2.2, 1.2]}},
-	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "scale": 1.0, "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": 1.9, "eye_glow": 0.0},
+	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "scale": 1.0, "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": LeechMotion.DEATH_S, "eye_glow": 0.0},
 }
 
 ## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
@@ -1220,6 +1220,14 @@ func shown() -> float:
 ## Pijawka: o ile metrów od jej miejsca w symulacji ciało wychodzi z wody (świat, w poziomie); bez szkieletu 0.
 func water_foot() -> float:
 	return (_sk.global_transform * _leech.foot).x - _sk.global_position.x if _leech != null else 0.0
+
+## Pijawka: zabita wali się na taflę (true) czy tonie z samym łbem nad wodą (view3d.gd `_leech_fall`).
+func leech_falls() -> bool:
+	return _leech != null and _leech.falls()
+
+## Pijawka: oś ciała w świecie od ogona do paszczy (promienie: `LeechMotion.BODY_R`); bez szkieletu pusta.
+func body_axis() -> PackedVector3Array:
+	return _sk.global_transform * _leech.axis if _leech != null else PackedVector3Array()
 
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
@@ -5284,7 +5292,7 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			# szkielet i własne pozy (leech_motion.gd): bez przechyłu, zapadania i nakładek z kodu dla brył
 			if _dead:
 				anim = "death"
-				fr = smoothstep(0.0, _death_dur(), _dead_t) * 7.0
+				fr = _dead_t                                          # tempo ma `LeechMotion.death_fr`
 				loop = false
 			var hu := _clip_t / clip_duration("hit") if _clip == "hit" and not _dead else 1.0
 			_leech.pose(delta, anim, fr, loop, sin(PI * minf(hu * 1.35, 1.0)) * (1.0 - hu))
@@ -6886,9 +6894,9 @@ func _death_dur() -> float:
 
 ## Część czasu upadku, w której ciało uderza o grunt (dźwięk kontaktu, osłabienie napędu ragdolla).
 func _contact_at() -> float:
+	if kind == "leech": return LeechMotion.FALL_T / LeechMotion.DEATH_S
 	if kind == "lupacz": return 0.39
 	if kind == "trzosek": return 0.37
-	if kind == "leech": return 0.60
 	if _spec.get("crawler", false): return 0.56
 	return _body_contact_phase()
 

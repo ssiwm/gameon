@@ -4,7 +4,7 @@ extends Node3D
 ##    w taflę basenu, a ten skrypt w taflę fali. Woda na innych mapach dostaje shader bez tej części.
 ##  - fala przypływu: tafla od ściany do krawędzi przed graczami, przekrój wody od kamery i cienka zasłona przed postaciami. Woda nie świeci:
 ##    pokazuje to, co za nią, i zawiesinę w świetle sceny. Świeci tylko piana na linii wody i na brzegu, bo falę ma być widać także w ciemności.
-##  - mokry ślad na brzegach po fali i korona wody przy wynurzeniu.
+##  - mokry ślad na brzegach po fali, woda wylewająca się na brzeg, gdy uderzy tam drugi punkt zasadzki, i korona wody przy wynurzeniu.
 ## Stan przychodzi z `leech.gd` (`fx_state`, `surge_level`), węzeł prowadzi `view3d.gd` (`_sync_leech_fx`).
 
 const PX := 1.8 / 22.0                   ## m na piksel świata (jak Level3D.PX)
@@ -33,8 +33,15 @@ const TIDE_MIN := 0.004                  ## poniżej tej części wysokości fal
 const TIDE_EDGE := 1.7                   ## m: czoło fali na brzegu wznosi się na takiej drodze (ćwierć elipsy, nie klin)
 const WET_RUN := 0.55                    ## m: tyle dalej niż fala sięga mokry ślad
 const WET_DRY := 20.0                    ## s: schnięcie po fali
+const SPILL_MAX := 90.0                  ## px: najdalej tyle brzegu obejmuje ugryzienie drugiego punktu (SHORE_REACH + STRIKE_HALF_X + SHORE_LUNGE)
+const SPILL_LIP := 0.16                  ## m: …a z drugiej strony zachodzi na taflę, żeby między nimi nie było suchego paska
+const SPILL_IN := 5.0                    ## /s: w zapowiedzi woda dobiega tam w 0,2 s (najkrótsza zapowiedź trwa 0,31 s)…
+const SPILL_OUT := 1.8                   ## …a po ciosie spływa z powrotem
+const FLASH_S := 0.45                    ## s: błysk piany w chwili ciosu drugiego punktu, jedyny jego ślad w ciemności
 const CROWN_LIFE := 0.8                  ## s
-const CROWNS := 8                        ## koron naraz, jak plusków ciała
+const GEYSER_LEAN := 3.4                  ## m/s: czubek gejzeru leci na brzeg, do gracza stojącego najdalej
+const GEYSER_LIFE := 1.25                ## s: słup wody w drugim punkcie zasadzki jest wyższy, więc dłużej opada
+const CROWNS := 9                        ## koron naraz: jak plusków ciała i jeden gejzer
 const CROWN_FOLLOW := 0.35               ## s: nurkując, płynie od razu, więc korona i piana idą za ciałem, dopóki jest nad taflą…
 const FOOT_V := 9.0                      ## m/s: tak szybko kręgi i korona idą za podstawą ciała
 const CROWN_NEAR := 30.0                 ## …o ile plusk powstał przy nim [px], a nie w drugim punkcie zasadzki albo na początku fali
@@ -46,9 +53,9 @@ const WARM_FRAMES := 12                  ## tyle pierwszych klatek fala, korona 
 const LOOK := """
 uniform vec4 lx_a = vec4(0.0, 0.0, 1.0, 0.0);      // środek ciała x, z [m]; zwrot −1…1; faza falowania ciała
 uniform vec4 lx_b = vec4(0.0);                     // siła kręgów; faza kręgów; sylwetka 0…1; zapowiedź 0…1 (garb i bąble)
-uniform vec4 lx_c = vec4(0.0, 0.0, 2.35, 2.35);    // drugi punkt zasadzki: x [m], siła; pół długości ciała w lewo i w prawo [m]
+uniform vec4 lx_c = vec4(0.0, 0.0, 2.35, 2.35);    // drugi punkt zasadzki (wir): x [m], siła; pół długości ciała w lewo i w prawo [m]
 uniform vec4 lx_d = vec4(0.0);                     // długość smugi [m]; oczy 0…1; wzburzenie wokół wynurzonej 0…1; fala nad basenem 0…1
-uniform vec4 lx_e = vec4(0.0);                     // kręgi odbite od końca basenu: x [m] i siła — ciała, potem drugiego punktu
+uniform vec4 lx_e = vec4(0.0);                     // kręgi odbite od końca basenu: x [m] i siła; błysk piany gejzeru: x [m] i siła
 uniform vec4 lx_ev[EVENTS_C];                      // plusk: x [m], czas, siła, 0 kula … 1 ciało
 uniform vec4 lx_gore[GORE_C];                      // krew: x, z [m], czas, promień [m]
 uniform vec4 lx_fl[FLARES_C];                      // flara na wodzie: x [m], wysokość nad taflą [m], jasność 0…1
@@ -79,6 +86,26 @@ vec3 lx_ring(vec2 p, vec2 c) {
 		o += vec3(k * gap * (e1 + e2 * 0.28) * mix(1.0, w / we, 0.35), dir * (-s * e1 - s2 * e2 * 0.5) * k);
 	}
 	return o;
+}
+// Wir drugiego punktu zasadzki: trzy ramiona piany wciągane do ciemnego leja. Kręgi rozchodzą się od Pijawki, wir się zwija, więc widać, z którego
+// miejsca wyjdzie ona, a z którego uderzy sama woda. x — jasność ramienia, yz — nachylenie, w — lej 0…1
+vec4 lx_whirl(vec2 p, float cx) {
+	vec2 d = vec2(p.x - cx, (p.y - lx_a.y) * 1.9);
+	vec2 gx = dFdx(d);
+	vec2 gy = dFdy(d);
+	float r = length(d);
+	if (r > 2.1) { return vec4(0.0); }
+	float rr = max(r, 0.10);
+	float u = atan(d.y, d.x) * 3.0 + log(rr) * 5.2 + lx_now * 9.0 + (vn(p * vec2(2.3, 3.1)) - 0.5) * 1.1;
+	vec2 g = vec2(5.2 * d.x - 3.0 * d.y, 5.2 * d.y + 3.0 * d.x) / (rr * rr);
+	float px = abs(dot(g, gx)) + abs(dot(g, gy));                            // rad na piksel, bez skoku kąta na szwie
+	float s = (fract(u / 6.28318) - 0.5) * 6.28318;
+	float w = 0.62;
+	float we = sqrt(w * w + px * px * 0.5);
+	s /= we;
+	float k = smoothstep(0.16, 0.42, r) * (1.0 - smoothstep(1.15, 2.0, r)) * exp(-s * s) * mix(1.0, w / we, 0.5);
+	float hole = 1.0 - smoothstep(0.16, 0.50, r);
+	return vec4(k * 1.25, d / rr * (-s * k * 0.7 - (1.0 - smoothstep(0.2, 1.1, r)) * smoothstep(0.02, 0.2, r) * 1.6), hole);
 }
 // Ciało pod wodą widziane z góry: ogon cienki, tułów gruby, głowa zaokrąglona; falują tułów i ogon. x — sylwetka, y — zmącona woda wokół, z — oczy
 vec3 lx_body(vec2 p) {
@@ -163,9 +190,13 @@ Lx lx_all(vec2 p) {
 	Lx o;
 	vec3 body = lx_b.z > 0.01 ? lx_body(p) : vec3(0.0);
 	vec3 ring = lx_b.x > 0.01 ? lx_ring(p, lx_a.xy) * lx_b.x : vec3(0.0);
-	if (lx_c.y > 0.01) { ring += lx_ring(p, vec2(lx_c.x, lx_a.y)) * lx_c.y; }
 	if (lx_e.y > 0.01) { ring += lx_ring(p, vec2(lx_e.x, lx_a.y)) * lx_e.y; }
-	if (lx_e.w > 0.01) { ring += lx_ring(p, vec2(lx_e.z, lx_a.y)) * lx_e.w; }
+	float hole = 0.0;
+	if (lx_c.y > 0.01) {
+		vec4 wh = lx_whirl(p, lx_c.x) * lx_c.y;
+		ring += wh.xyz;
+		hole = wh.w;
+	}
 	vec3 tr = lx_trail(p);
 	vec4 sp = lx_splash(p);
 	// wokół wynurzonego ciała woda kipi: kołnierz piany zakrywa miejsce, w którym ciało przechodzi przez taflę
@@ -176,10 +207,16 @@ Lx lx_all(vec2 p) {
 		churn = lx_d.z * (1.0 - smoothstep(0.55, 1.25, r)) * smoothstep(0.34, 0.62, n);
 	}
 	o.tilt = ring.yz * 0.10 + tr.xy * 0.16 + sp.zw * 0.16;
-	o.glow = vec3(RING_GLOW_C) * ring.x * (1.0 + 0.45 * lx_b.w);                 // w zapowiedzi mocniej: przy końcu basenu widać tylko połowę kręgów
+	float burst = 0.0;                                                           // cios drugiego punktu: plama wzburzonej piany rozchodzi się i gaśnie
+	if (lx_e.w > 0.01) {
+		float r = length(vec2(p.x - lx_e.z, (p.y - lx_a.y) * 1.7));
+		float run = 0.7 + 1.5 * (1.0 - lx_e.w);
+		burst = lx_e.w * exp(-r * r / (run * run) * 1.6) * (0.25 + 0.75 * smoothstep(0.28, 0.80, vnr(p * vec2(2.6, 5.0) + vec2(0.0, lx_now * 2.0)) * 0.6 + vnr(p * vec2(6.0, 11.0)) * 0.4));
+	}
+	o.glow = vec3(RING_GLOW_C) * (ring.x * (1.0 + 0.45 * lx_b.w) + burst * 1.3);  // w zapowiedzi mocniej: przy końcu basenu widać tylko połowę kręgów
 	o.crest = ring.x + tr.z * 0.7 + sp.y * 0.9;
-	o.foam = clamp(max(sp.x, churn), 0.0, 1.0);
-	o.sil = body.x;
+	o.foam = clamp(max(max(sp.x, churn), burst), 0.0, 1.0);
+	o.sil = max(body.x, hole * 0.85);
 	o.silt = body.y;
 	o.eye = body.z * lx_d.y;
 	o.gore = lx_blood(p);
@@ -218,11 +255,11 @@ float tide_edge(float x) {
 	float k = 1.0 - clamp(min(x - tide_x0, tide_x1 - x) / TIDE_EDGE_C, 0.0, 1.0);
 	return sqrt(max(1.0 - k * k, 0.0));
 }
-// garb nad zaczajoną: zapowiedź widać także z kamery na wysokości tafli
+// garb nad zaczajoną i lej wiru w drugim punkcie: zapowiedź widać także z kamery na wysokości tafli
 float tide_hump(float x) {
 	float a = (x - lx_a.x) / 0.85;
 	float b = (x - lx_c.x) / 0.85;
-	return (lx_b.w * exp(-a * a) + lx_c.y * exp(-b * b)) * (0.34 + 0.10 * sin(lx_now * 18.0));
+	return lx_b.w * exp(-a * a) * (0.34 + 0.10 * sin(lx_now * 18.0)) - lx_c.y * exp(-b * b * 2.2) * (0.42 + 0.05 * sin(lx_now * 11.0));
 }
 float tide_top(float x) {
 	float px = x / PX_C;
@@ -323,6 +360,17 @@ float lx_bubbles(vec2 q, float cx, float k) {
 	float puff = smoothstep(0.30, 0.66, vn(vec2(dx * 2.2 + 5.0, up * 0.8 - lx_now * 1.3)));
 	return min(o, 1.0) * puff * (1.0 - smoothstep(0.55 * wide, wide, abs(dx))) * k;
 }
+// lej wiru w przekroju fali: skręcony słup powietrza od tafli w dół, z jasnymi zwojami na ściance
+float lx_funnel(vec2 q, float dep) {
+	if (lx_c.y < 0.02) { return 0.0; }
+	float w = 0.05 + 0.34 * exp(-max(dep, 0.0) * 1.9);
+	float dx = q.x - lx_c.x - sin(dep * 4.2 - lx_now * 7.0) * 0.07 * smoothstep(0.0, 0.8, dep);
+	float s = dx / w;
+	if (abs(s) > 1.3) { return 0.0; }
+	float band = 0.5 + 0.5 * sin(dep * 17.0 + asin(clamp(s, -1.0, 1.0)) * 1.6 + lx_now * 15.0);
+	float wall = smoothstep(0.35, 0.95, abs(s));
+	return (1.0 - smoothstep(0.95, 1.25, abs(s))) * (wall * 0.55 + band * 0.55) * (1.0 - smoothstep(1.6, 3.0, dep)) * lx_c.y;
+}
 void fragment() {
 	vec2 q = v_w.xy;
 	float dep = tide_y0 + tide_top(q.x) - q.y;                                     // m pod linią wody
@@ -344,7 +392,7 @@ void fragment() {
 	float far = ed / 2.6;
 	float roll = smoothstep(0.30 + 0.40 * far, 0.66 + 0.46 * far, n2 + 0.22 * lip) * (1.0 - smoothstep(0.6, 1.2, far)) * mix(0.30, 1.0, lip * lip);   // rwie się w głąb fali
 	float foam = clamp(line + under * 0.55 + roll * 0.85, 0.0, 1.0);
-	float bub = lx_bubbles(q, lx_a.x, lx_b.w) + lx_bubbles(q, lx_c.x, lx_c.y);
+	float bub = lx_bubbles(q, lx_a.x, lx_b.w) + lx_funnel(q, dep);
 	float murk = vn(q * vec2(0.7, 1.0) + vec2(lx_now * 0.10, 0.0)) * 0.65 + vn(q * vec2(2.1, 2.6) - vec2(lx_now * 0.12, lx_now * 0.05)) * 0.35;
 	vec2 sd = lx_side(q);
 	float sil = sd.x;
@@ -391,6 +439,9 @@ render_mode blend_mix, depth_draw_never, cull_back, specular_schlick_ggx, diffus
 uniform float wet = 0.0;
 uniform float edge_x = 0.0;            // skraj śladu od strony suchej podłogi [m]
 uniform float edge_s = 1.0;            // kierunek od skraju do basenu
+uniform float shore_w = 1.0;           // m od skraju do krawędzi basenu
+uniform vec4 spill = vec4(0.0);        // woda przelana przez krawędź: siła 0…1, dokąd sięga i gdzie padnie cios [m od krawędzi], błysk 0…1
+uniform float now = 0.0;
 varying vec2 v_p;
 void vertex() { v_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz; }
 void fragment() {
@@ -398,11 +449,25 @@ void fragment() {
 	float d = (v_p.x - edge_x) * edge_s;
 	float run = smoothstep(0.0, 0.9, d + (n - 0.5) * 1.1);                      // poszarpany skraj
 	float k = run * smoothstep(1.0 - wet, 1.35 - wet, n + 0.45 * wet);          // schnie od wypukłości, w zagłębieniach zostają kałuże
+	float foam = 0.0;
+	float sheet = 0.0;
+	if (spill.x > 0.01) {
+		float o = shore_w - d;                                                       // m od krawędzi basenu
+		float f = spill.x * spill.y + (vn(vec2(v_p.y * 1.9, now * 0.7)) - 0.5) * 0.7 + (vn(v_p * 6.0) - 0.5) * 0.24 - o;      // m za czołem wody
+		sheet = smoothstep(0.0, 0.07, f);
+		float cells = vnr(v_p * vec2(1.7, 4.2) + vec2(edge_s * now * 2.6, 0.0)) * 0.62 + vnr(v_p * vec2(5.0, 9.0) + vec2(edge_s * now * 1.8, 0.0)) * 0.38;      // smugi piany wzdłuż spływu
+		float r = length(vec2(o - spill.z, v_p.y * 1.5));
+		float ring = exp(-pow((fract(r * 1.1 + now * 2.2) - 0.5) / 0.13, 2.0)) * (1.0 - smoothstep(0.9, 2.1, r));      // fale zbiegają się tam, gdzie uderzy
+		foam = sheet * max(exp(-f * f * 26.0) * (0.45 + 0.55 * cells), max(ring * (0.55 + 0.45 * cells), smoothstep(0.50, 0.92, cells) * 0.30)) * smoothstep(0.0, 0.35, spill.x);
+		foam = max(foam, sheet * spill.w * (0.25 + 0.75 * smoothstep(0.28, 0.80, cells)) * exp(-r * r * 0.55));      // cios: piana wybucha pod graczem i gaśnie ku brzegom
+	}
+	k *= step(d, shore_w);
 	NORMAL = normalize((VIEW_MATRIX * vec4((vn(v_p * 9.0) - 0.5) * 0.10, 1.0, (vn(v_p * 9.0 + 5.0) - 0.5) * 0.10, 0.0)).xyz);
-	ALBEDO = vec3(0.012, 0.011, 0.009);
-	ROUGHNESS = 0.10;
+	ALBEDO = mix(vec3(0.012, 0.011, 0.009), vec3(0.36, 0.36, 0.32), foam);
+	EMISSION = vec3(RING_GLOW_C) * foam;
+	ROUGHNESS = mix(0.10, 0.6, foam);
 	SPECULAR = 0.6;
-	ALPHA = k * 0.66;
+	ALPHA = max(max(k, sheet * smoothstep(0.0, 0.25, spill.x)) * 0.66, foam * 0.92);
 }
 """
 
@@ -415,6 +480,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float age = 10.0;
 uniform float str = 1.0;
 uniform float seed = 0.0;
+uniform float tall = 0.0;              // 1 — gejzer: wąski słup, wyższy i wolniej opadający
+uniform float lean = 0.0;              // gejzer przy końcu basenu wali się na brzeg: m/s w bok
 varying vec2 v_q;
 varying float v_up;
 varying float v_rad;
@@ -424,9 +491,9 @@ vec3 crown_at(vec2 q) {
 	float a = q.x * 6.28318;
 	vec2 c = vec2(cos(a), sin(a));
 	float n = vn(c * 2.6 + seed) * 0.6 + vn(c * 7.0 + seed) * 0.4;
-	float rise = max(age * (4.6 + 3.4 * n) * sqrt(str) - 7.5 * age * age, 0.0);    // m: rzut pionowy, każdy strzęp inaczej
-	float rad = (0.95 + age * (0.5 + 1.7 * q.y)) * sqrt(str);
-	return vec3(c.x * rad, rise * q.y, c.y * rad * 0.62);
+	float rise = max(age * mix(4.6 + 3.4 * n, 8.2 + 2.2 * n, tall) * sqrt(str) - 7.5 * age * age, 0.0);    // m: rzut pionowy, każdy strzęp inaczej
+	float rad = mix(0.95 + age * (0.5 + 1.7 * q.y), 0.24 + age * (0.16 + 0.75 * q.y * q.y), tall) * sqrt(str);
+	return vec3(c.x * rad + lean * age * q.y, rise * q.y, c.y * rad * 0.62);
 }
 void vertex() {
 	VERTEX = crown_at(UV);
@@ -435,10 +502,10 @@ void vertex() {
 	v_w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	v_q = UV;
 	v_up = VERTEX.y;
-	v_rad = length(vec2(VERTEX.x, VERTEX.z / 0.62));
+	v_rad = length(vec2(VERTEX.x - lean * age * UV.y, VERTEX.z / 0.62));
 }
 void fragment() {
-	float t = age / CROWN_LIFE_C;
+	float t = age / mix(CROWN_LIFE_C, GEYSER_LIFE_C, tall);
 	vec2 c = vec2(cos(v_q.x * 6.28318), sin(v_q.x * 6.28318));
 	// szum w metrach w poprzek kadru i w górę: strzępy i krople tej samej wielkości w obu kierunkach, nie pionowe wstążki
 	vec2 s = vec2(c.x * v_rad + step(0.0, c.y) * 11.0, v_up - age * 1.6) + seed;
@@ -448,8 +515,9 @@ void fragment() {
 	float tip = smoothstep(0.35, 1.0, v_q.y);
 	float edge = 1.0 - smoothstep(thr + 0.08, thr + 0.30, n);                     // jasna piana na rozdarciach, w środku płata przejrzysta mętna woda
 	ALBEDO = mix(vec3(0.085, 0.078, 0.056), vec3(0.36, 0.36, 0.32), max(tip * 0.55, edge * 0.8));
+	EMISSION = vec3(RING_GLOW_C) * tall * max(edge, 0.35 * (1.0 - v_q.y)) * mix(0.95, 0.30, v_q.y) * smoothstep(0.25, 0.70, n) * exp(-age * 2.6);      // piana gejzeru jaśnieje jak kręgi: w ciemności widać, gdzie uderzyło
 	float side = smoothstep(0.12, 0.55, abs(dot(v_out, normalize(v_w - CAMERA_POSITION_WORLD))));      // z profilu płat jest cienki: bez pionowej krawędzi z boku
-	ALPHA = clamp(side * tear * mix(0.42, 0.66, max(edge, tip)) * smoothstep(0.0, 0.22, v_q.y) * smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.55, 1.0, t)), 0.0, 1.0);
+	ALPHA = clamp(side * tear * mix(0.42, 0.66, max(edge, tip)) * smoothstep(0.0, mix(0.22, 0.04, tall), v_q.y) * smoothstep(0.0, 0.06, age) * (1.0 - smoothstep(0.55, 1.0, t)), 0.0, 1.0);
 }
 void light() {
 	if (!LIGHT_IS_DIRECTIONAL) {
@@ -468,7 +536,12 @@ var _front: MeshInstance3D
 var _veil: MeshInstance3D
 var _wet_mi: Array = []
 var _wet := 0.0
-var _crowns: Array = []                  ## [węzeł, wiek w s]
+var _spill := 0.0                        ## woda wylana na brzeg w zapowiedzi drugiego punktu 0…1…
+var _spill_to := 0.0                     ## …dokąd sięga (px od końca basenu; − zachodni brzeg) i gdzie padnie cios…
+var _spill_at := 0.0
+var _flash := 0.0                        ## błysk piany gejzeru 0…1 i jego miejsce [px]
+var _flash_x := 0.0
+var _crowns: Array = []                  ## [węzeł, wiek w s, czas życia w s]
 var _ev := PackedVector4Array()          ## najpierw BODY_EV plusków ciała, potem HIT_EV trafień
 var _ev_body := 0
 var _ev_hit := 0
@@ -512,7 +585,7 @@ static func tide_code(kind: String, common: String, water: String) -> String:
 		src = src.replace("//VEIL", "").replace("//BODY", VEIL_BODY).replace("uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;", "")
 	return src.replace("//COMMON", common).replace("//WATER", water).replace("//LOOK", look()) \
 		.replace("//TIDE", TIDE.replace("TIDE_EDGE_C", "%.2f" % TIDE_EDGE).replace("PX_C", "%.7f" % PX)) \
-		.replace("LINE_GLOW_C", LINE_GLOW).replace("CROWN_LIFE_C", "%.2f" % CROWN_LIFE).replace("CROWN_KNEE_C", "%.2f" % CROWN_KNEE).replace("CROWN_LIT_C", "%.2f" % CROWN_LIT).replace("FRONT_KNEE_C", "%.2f" % FRONT_KNEE).replace("FRONT_LIT_C", "%.2f" % FRONT_LIT)
+		.replace("LINE_GLOW_C", LINE_GLOW).replace("RING_GLOW_C", RING_GLOW).replace("CROWN_LIFE_C", "%.2f" % CROWN_LIFE).replace("GEYSER_LIFE_C", "%.2f" % GEYSER_LIFE).replace("CROWN_KNEE_C", "%.2f" % CROWN_KNEE).replace("CROWN_LIT_C", "%.2f" % CROWN_LIT).replace("FRONT_KNEE_C", "%.2f" % FRONT_KNEE).replace("FRONT_LIT_C", "%.2f" % FRONT_LIT)
 
 ## `common`, `water` — wspólny kod cieczy z Level3D; `pool` — materiały tafli basenu; `x0`, `x1` — zasięg fali [px], `floor_px` — dno brzegu [px].
 func setup(common: String, water: String, pool: Array, x0: float, x1: float, floor_px: float) -> void:
@@ -537,12 +610,14 @@ func setup(common: String, water: String, pool: Array, x0: float, x1: float, flo
 		_mats.append(m)
 	_mats.append_array(_pool)
 	for side in [-1.0, 1.0]:
-		var w := (56.0 * PX + WET_RUN)
+		var shore := 56.0 * PX + WET_RUN
+		var w := maxf(shore, SPILL_MAX * PX + 0.6) + SPILL_LIP              # za śladem fali jest sucho; dalej dobiega tylko woda drugiego punktu
 		var pm := PlaneMesh.new()
 		pm.size = Vector2(w, 1.09 - TIDE_Z0)
 		var mi := _part("Wet%s" % ("W" if side < 0.0 else "E"), pm, "wet", common, water, -1)
 		var ex := _x0 - WET_RUN if side < 0.0 else _x1 + WET_RUN
-		mi.position = Vector3(ex - side * w * 0.5, y0 + 0.012, (1.09 + TIDE_Z0) * 0.5)
+		mi.position = Vector3(ex - side * (shore + SPILL_LIP) + side * w * 0.5, y0 + 0.012, (1.09 + TIDE_Z0) * 0.5)
+		(mi.material_override as ShaderMaterial).set_shader_parameter("shore_w", shore)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("edge_x", ex)
 		(mi.material_override as ShaderMaterial).set_shader_parameter("edge_s", -side)
 		_wet_mi.append(mi)
@@ -550,7 +625,7 @@ func setup(common: String, water: String, pool: Array, x0: float, x1: float, flo
 	for i in CROWNS:
 		var mi := _part("Crown%d" % i, cm, "crown", common, water, 1)
 		mi.position = Vector3((x0 + x1) * 0.5 * PX, y0, 0.0)
-		_crowns.append([mi, CROWN_LIFE])
+		_crowns.append([mi, CROWN_LIFE, CROWN_LIFE])
 
 func _part(nm: String, mesh: Mesh, kind: String, common: String, water: String, prio: int) -> MeshInstance3D:
 	var sh := Shader.new()
@@ -630,7 +705,7 @@ func _crown_mesh() -> ArrayMesh:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	am.custom_aabb = AABB(Vector3(-3.0, 0.0, -2.0), Vector3(6.0, 3.5, 4.0))
+	am.custom_aabb = AABB(Vector3(-3.0, 0.0, -2.0), Vector3(6.0, 4.5, 4.0))
 	return am
 
 ## Plusk ciała: piana i krąg na tafli oraz korona wody. `x` w px mapy.
@@ -638,21 +713,34 @@ func splash(x: float, strength: float) -> void:
 	var slot := _ev_body
 	_push(slot, Vector4(x * PX, _now, clampf(strength * 0.62, 0.3, 1.3), 1.0))
 	_ev_body = (_ev_body + 1) % BODY_EV
+	var mi := _crown(x, clampf(strength * 0.62, 0.25, 1.3), 0.0)
+	if absf(x - _last_x) < CROWN_NEAR:
+		_follow = [slot, mi, _now]
+
+## Gejzer w drugim punkcie zasadzki: słup wody ponad zwykłym pluskiem i błysk piany. `lean` −1…1: przy końcu basenu wali się na brzeg.
+func geyser(x: float, lean := 0.0) -> void:
+	(_crown(x, 1.0, 1.0).material_override as ShaderMaterial).set_shader_parameter("lean", lean * GEYSER_LEAN)
+	_flash = 1.0
+	_flash_x = x
+
+func _crown(x: float, strength: float, tall: float) -> MeshInstance3D:
 	var best := 0
 	for i in _crowns.size():
 		if float(_crowns[i][1]) > float(_crowns[best][1]):
 			best = i
 	var mi := _crowns[best][0] as MeshInstance3D
 	_crowns[best][1] = 0.0
+	_crowns[best][2] = GEYSER_LIFE if tall > 0.5 else CROWN_LIFE
 	mi.position.x = x * PX
 	mi.position.y = _y0 + top_at(x)
 	var m := mi.material_override as ShaderMaterial
-	m.set_shader_parameter("str", clampf(strength * 0.62, 0.25, 1.3))
+	m.set_shader_parameter("str", strength)
+	m.set_shader_parameter("tall", tall)
+	m.set_shader_parameter("lean", 0.0)
 	m.set_shader_parameter("seed", randf() * 60.0)
 	m.set_shader_parameter("age", 0.0)
 	mi.visible = true
-	if absf(x - _last_x) < CROWN_NEAR:
-		_follow = [slot, mi, _now]
+	return mi
 
 ## Kula albo odłamek w wodę: mały krąg i kropla piany.
 func hit(x: float, strength: float) -> void:
@@ -680,10 +768,8 @@ func top_at(x: float) -> float:
 	var mx := x * PX
 	var k := 1.0 - clampf(minf(mx - _x0, _x1 - mx) / TIDE_EDGE, 0.0, 1.0)
 	var wave := (sin(x * 0.07 + _now * 3.2) * 1.6 + sin(x * 0.13 - _now * 2.1)) * PX
-	var hump := 0.0
-	for c: Vector2 in [Vector2(_cx, _wind), Vector2(_second_x * PX, _second)]:      # garb nad zaczajoną, jak `tide_hump`
-		hump += c.y * exp(-pow((mx - c.x) / 0.85, 2.0))
-	hump *= 0.34 + 0.10 * sin(_now * 18.0)
+	var hump := _wind * exp(-pow((mx - _cx) / 0.85, 2.0)) * (0.34 + 0.10 * sin(_now * 18.0)) \
+		- _second * exp(-pow((mx - _second_x * PX) / 0.85, 2.0) * 2.2) * (0.42 + 0.05 * sin(_now * 11.0))      # garb i lej, jak `tide_hump`
 	var e := sqrt(maxf(1.0 - k * k, 0.0))
 	return maxf(_tide_h * e - wave * e * clampf(_tide_h * 1.2, 0.0, 1.0) + hump * clampf(_tide_h, 0.0, 1.0), 0.0)
 
@@ -696,7 +782,7 @@ func clear() -> void:
 		m.set_shader_parameter("lx_ev", _ev)
 		m.set_shader_parameter("lx_gore", _gore)
 	for cr: Array in _crowns:
-		cr[1] = CROWN_LIFE
+		cr[1] = float(cr[2])
 	_follow = []
 	_lvl = 0.0
 	_wet = 0.0
@@ -706,6 +792,8 @@ func clear() -> void:
 	_eyes = 0.0
 	_wind = 0.0
 	_second = 0.0
+	_spill = 0.0
+	_flash = 0.0
 	_last_x = INF
 
 ## Stan z węzła 2D bossa. `now` — zegar widoku [s], ten sam co kręgów od graczy.
@@ -744,8 +832,15 @@ func sync(b: Node2D, delta: float, now: float) -> void:
 	_wind = move_toward(_wind, 1.0 if wind else 0.0, delta * WIND_RATE)
 	var second := float(b.second_x)
 	if second >= 0.0:
-		_second_x = second
-	_second = move_toward(_second, _ring if wind and second >= 0.0 else 0.0, delta * WIND_RATE)
+		var spot := float(b.call("second_spot", second))
+		_second_x = spot if _second <= 0.0 else move_toward(_second_x, spot, delta * 260.0)      # fala ruszyła w zapowiedzi: wir przesuwa się na brzeg, nie skacze
+	_second = move_toward(_second, 1.0 if wind and bool(b.call("second_whirl", second)) else 0.0, delta * WIND_RATE)
+	var shore := float(b.call("second_shore", second)) if wind else 0.0
+	if shore != 0.0:
+		_spill_to = shore
+		_spill_at = maxf(px0 - second if shore < 0.0 else second - px1, 0.0)
+	_spill = move_toward(_spill, 1.0 if shore != 0.0 else 0.0, delta * (SPILL_IN if shore != 0.0 else SPILL_OUT))      # fala ruszyła w zapowiedzi: gaśnie, zanim woda ją przykryje
+	_flash = maxf(_flash - delta / FLASH_S, 0.0)
 	var a := Vector4(_cx, 0.0, _turn if absf(_turn) > 0.02 else 0.02, _swim)
 	var bb := Vector4(_ring, _phase, _sil, _wind)
 	var c := Vector4(_second_x * PX, _second,
@@ -755,8 +850,7 @@ func sync(b: Node2D, delta: float, now: float) -> void:
 	_tide_h = lvl * float(b.SURGE_H) * PX if lvl > TIDE_MIN else 0.0
 	var d := Vector4(_trail, _eyes, _churn, smoothstep(TIDE_MIN, 0.06, lvl))
 	var m0 := _mirror(cx, px0, px1) if _ring > 0.0 else Vector2.ZERO
-	var m1 := _mirror(_second_x, px0, px1) if _second > 0.0 else Vector2.ZERO
-	var e := Vector4(m0.x, m0.y * _ring, m1.x, m1.y * _second) * Vector4(1.0, 1.0 - d.w, 1.0, 1.0 - d.w)      # fala sięga za koniec basenu, więc na niej odbicia nie ma
+	var e := Vector4(m0.x, m0.y * _ring * (1.0 - d.w), _flash_x * PX, _flash)      # fala sięga za koniec basenu, więc na niej odbicia nie ma
 	var fl := _flares(px0, px1, float(b.surf_y))
 	for m: ShaderMaterial in _mats:
 		m.set_shader_parameter("lx_a", a)
@@ -770,7 +864,7 @@ func sync(b: Node2D, delta: float, now: float) -> void:
 	for cr: Array in _crowns:
 		cr[1] = float(cr[1]) + delta
 		var mi := cr[0] as MeshInstance3D
-		mi.visible = float(cr[1]) < CROWN_LIFE or _frame <= WARM_FRAMES
+		mi.visible = float(cr[1]) < float(cr[2]) or _frame <= WARM_FRAMES
 		if mi.visible:
 			mi.position.y = _y0 + top_at(mi.position.x / PX)       # w fali korona stoi na jej tafli, nie na dnie
 			(mi.material_override as ShaderMaterial).set_shader_parameter("age", cr[1])
@@ -832,6 +926,11 @@ func _sync_tide(lvl: float, delta: float) -> void:
 			m.set_shader_parameter("tide_h0", _tide_h)
 			m.set_shader_parameter("tide_glow", lerpf(0.64, FULL_GLOW, smoothstep(0.12, 0.4, lvl)))
 	_wet = maxf(_wet - delta / WET_DRY, clampf(lvl * 6.0, 0.0, 1.0))
-	for mi: MeshInstance3D in _wet_mi:
-		mi.visible = _wet > 0.01 or _frame <= WARM_FRAMES
-		(mi.material_override as ShaderMaterial).set_shader_parameter("wet", _wet)
+	for i in _wet_mi.size():
+		var mi := _wet_mi[i] as MeshInstance3D
+		var spill := _spill if (_spill_to < 0.0) == (i == 0) else 0.0
+		mi.visible = _wet > 0.01 or spill > 0.01 or _frame <= WARM_FRAMES
+		var m := mi.material_override as ShaderMaterial
+		m.set_shader_parameter("wet", _wet)
+		m.set_shader_parameter("spill", Vector4(spill, absf(_spill_to) * PX, _spill_at * PX, _flash))
+		m.set_shader_parameter("now", _now)

@@ -9,7 +9,9 @@ extends SceneTree
 ##    kogo serwer nie trafił — nie; kwas wylatuje z paszczy także przy końcach basenu;
 ##  - szarpnięcie od trafienia w każdej fazie ataku i obrót na środku i przy końcach basenu mieszczą się w tych samych granicach;
 ##  - ogon widać tylko w chwycie, w warstwie graczy, owinięty wokół ofiary; puszczony zostaje przy niej i znika; zabita nie dostaje ragdolla, pada
-##    tam, gdzie jest woda, i tonie w dół: nie cofa się i nie wchodzi w beton.
+##    tam, gdzie jest woda, i tonie w dół: nie cofa się i nie wchodzi w beton;
+##  - etap 3b: chwyt po stronie ofiary, obrót do niej bez przeskoku; po ugryzieniu paszcza jest przy niej (`NEAR`); zabita pod wodą nie wyskakuje
+##    na całą wysokość (`LOW_TOP`); deski niskiej kładki rozchylają się przed ciałem i wracają (szczegóły: test_leech_planks.gd).
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_motion.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24921
 ##   → ostatni wiersz: [LEECH-MOTION] PASS / FAIL (n); `--part=ataki|trafienia|smierc` (po przecinku) — tylko część scen
 const PX := 1.8 / 22.0
@@ -25,10 +27,17 @@ const SLIDE := 0.50                         ## …i tyle średnio skóra nad wod
 const RING := 0.45                          ## m: tyle najwyżej między środkiem kręgów a środkiem ciała przy tafli
 const EMPTY := 0.46                         ## najwyżej taka część strefy trafień leży poza obrysem ciała…
 const EMPTY_ARCH := 0.62                    ## …a gdy ciało wygina się łukiem daleko do ofiary (strefa jest prostokątem)
-const BITE := 0.45                          ## m: tak blisko barków ugryzionego jest paszcza w ugryzieniu…
+const BITE := 0.50                          ## m: tak blisko barków ugryzionego jest paszcza w ugryzieniu (uciekającego 0,42–0,45, zależnie od chwili kołysania)…
+const NEAR := 0.30                          ## m: …a 0,1 s po ataku tak blisko punktu ugryzienia
+const HOLD := 1.0                           ## m: tyle najdalej od barków trzymanego jest paszcza (w chwycie wisi nad jego głową)…
+const WRAP := 26                            ## …a po tylu klatkach od wynurzenia zwoje są zamknięte
+const LOW_TOP := 2.4                        ## m nad taflą: tyle najwyżej wynurza się zabita pod wodą
 const DODGE := 0.60                         ## …i tak daleko, najmniej, od barków tego, kto uskoczył
 const TAIL_DEEP := 1.6                      ## m: warstwa graczy rysuje się na chodniku pierwszego planu, więc głębszy ogon widać pod nim
 const ACID := 0.45                          ## m: tyle najwyżej od środka paszczy do miejsca, z którego startuje kwas
+const WAVE_Z := 0.95                       ## m: ściana wody wysokiej fali; bliżej kamery nie ma nic, co zasłoniłoby zanurzone ciało
+const FLAT := 0.62                         ## m: tyle najwyżej wystaje nad taflę zabita, gdy już leży
+const HIDE := 0.35                         ## najwyżej taka część sylwetki ofiary jest za zwojami
 const STEP := 5                             ## co który wierzchołek liczyć w ruchu
 var _fails := 0
 var _m: Node
@@ -139,8 +148,13 @@ func _run() -> void:
 		for c in [["środek, ofiara z lewej", mid, -14.0, 0.0, true], ["środek, ofiara z prawej", mid, 14.0, 0.0, false],
 				["zachodni koniec, ofiara na brzegu", w, -20.0, 0.0, false], ["wschodni koniec, ofiara na brzegu", e, 20.0, 0.0, false],
 				["zachodni koniec, niska kładka", w + 8.0, -6.0, 32.0, true], ["zachodni koniec, chwyt z brzegu", w, -20.0, 0.0, true], ["wschodni koniec, chwyt w wodzie", e, -14.0, 0.0, true],
-				["cofa się do wschodniego końca", e - 64.0, -14.0, 0.0, true]]:
+				["cofa się do wschodniego końca", e - 64.0, -14.0, 0.0, true], ["środek, chwyt gracza z prawej", mid, 14.0, 0.0, true],
+				["wschodni koniec, chwyt z brzegu", e, 20.0, 0.0, true]]:
 			await _attack(c[0], c[1], c[2], c[3], c[4])
+		for c in [["zachodni brzeg", w, -20.0], ["wschodni brzeg", e, 20.0], ["środek", mid, -14.0]]:
+			for k: int in [6, 10, 14, 20]:
+				await _let_go("%s, puszczenie %d klatek po chwycie" % [c[0], k], c[1], c[2], k)
+		await _same_hold(mid)
 		# [nazwa, x bossa, przesunięcie gracza w chwili ugryzienia, wysokość, ucieczka px/s]
 		for c in [["dalej od brzegu", w, -44.0, 0.0, 0.0], ["na skraju zasięgu", mid, 23.0, 0.0, 0.0], ["ucieka po ugryzieniu", mid, -20.0, 0.0, -110.0],
 				["ugryziony z drugiej strony niż najbliższy", mid, -20.0, 0.0, 0.0], ["unik o krok", mid, 32.0, 0.0, 0.0], ["unik na niskiej kładce", mid, -40.0, 32.0, 0.0], ["unik daleko", mid, 52.0, 0.0, 0.0]]:
@@ -152,6 +166,9 @@ func _run() -> void:
 		await _hits(mid)
 		for c in [["środek", mid], ["zachodni koniec", w + 4.0], ["wschodni koniec", e - 4.0]]:
 			await _turn(c[0], c[1])
+		await _spit_look(mid)
+		await _shot_way(mid)
+		await _tide(mid)
 	if "smierc" in part:
 		await _death("śmierć w chwycie", mid, -14.0, true)
 		await _death("śmierć przy zachodnim końcu, zwrot do brzegu", w, -30.0, false)
@@ -159,6 +176,7 @@ func _run() -> void:
 		await _death("śmierć przy wschodnim końcu, zwrot do brzegu", e, 30.0, false)
 		await _death("śmierć w obrocie", mid, -40.0, false, 5)
 		await _death("śmierć w obrocie przy zachodnim końcu", w, 40.0, false, 8)
+		await _death_low(mid)
 	_ok(_errors.list.is_empty(), "bez błędów skryptu (%d) %s" % [_errors.list.size(), str(_errors.list.slice(0, 2))])
 	_end()
 
@@ -330,6 +348,7 @@ func _attack(nm: String, at: float, dx: float, up: float, grab: bool) -> void:
 	_b.set("mode", int(_mode["WIND"]))
 	_b.call("_event", "windup")
 	var st := _stats()
+	var decks := get_nodes_in_group("leech_planks")
 	await _watch(st, 24)
 	_p.global_position = Vector2(at + dx, float(_b.get("surf_y")) - 1.0 - up)
 	_p.set("hp", 3 if grab else 1)                                 # z jednym HP ugryzienie nie kończy się chwytem; niewrażliwy nie pada
@@ -338,10 +357,39 @@ func _attack(nm: String, at: float, dx: float, up: float, grab: bool) -> void:
 	_calm()
 	_b.set("_grab_dmg", 0.0)
 	var got := int(_b.get("mode")) == int(_mode["GRAB"])
-	await _watch(st, 90, true)
+	await _watch(st, 6, true)
+	var lm: Object = _e.get("_leech")
+	var goal := (lm.get("aim") as Vector2) * Vector2(-1.0 if bool(_b.get("_face_left")) else 1.0, 1.0) + Vector2(0.0, 1.55)
+	var miss := Vector2((lm.get("mouth") as Vector3).x, (lm.get("mouth") as Vector3).y).distance_to(goal)
+	var away := 0.0                                                # chwyt: paszcza zostaje przy ofierze, a zwoje zamykają się od razu
+	var wrapped := -1
+	for i in 84:
+		await _watch(st, 1, true)
+		var m: Vector3 = lm.get("mouth")
+		away = maxf(away, Vector2(m.x, m.y).distance_to(goal))
+		if wrapped < 0 and float(lm.call("value", "coil")) > 0.9:
+			wrapped = i + 7
+	if up < 40.0:
+		_ok(miss <= NEAR, "%s: 0,1 s po ataku paszcza przy ofierze (%.2f m)" % [nm, miss])
+	if up > 0.0:
+		var loose := 0
+		for d: Object in decks[0].get("_decks"):
+			loose += (d.get("live") as Array).size()
+		_ok(loose >= 12, "%s: deski kładki rozchylone wokół ciała (%d części)" % [nm, loose])
 	if grab:
-		_ok(got, "%s: chwyt" % nm)
+		var on_right := _p.global_position.x > _b.global_position.x
+		_ok(got and on_right == (dx > 0.0) and on_right != bool(_b.get("_face_left")), "%s: chwyt po stronie ofiary (%+.0f px), Pijawka zwrócona do niej" % [nm, _p.global_position.x - _b.global_position.x])
+		_ok(away <= HOLD and wrapped > 0 and wrapped <= WRAP, "%s: paszcza nie odchodzi od ofiary (najdalej %.2f m od barków), owinięta po %d klatkach" % [nm, away, wrapped])
 		_grab_checks(nm)
+		var veil := _hidden()
+		_ok(veil.x > 0.05 and veil.x <= HIDE and veil.y <= HIDE, "%s: zwoje zasłaniają %.0f%% ofiary, głowy i barków %.0f%%" % [nm, 100.0 * veil.x, 100.0 * veil.y])
+		var tight := _coil_r()
+		var turns := _coil_turns()
+		_b.set("_grab_dmg", 0.9 * float(_b.get("max_hp")) * float(_b.GRAB_FRAC))
+		_b.set("_t_mode", 99.0)
+		await _watch(st, 30, true)
+		_ok(float(_b.get("grab_progress")) > 0.5 and _coil_r() > tight + 0.08 and _coil_turns() < turns - 0.35,
+			"%s: zwoje puszczają z postępem uwalniania (%.0f%%: promień %.2f → %.2f m, owinięcie %.1f → %.1f obrotu)" % [nm, 100.0 * float(_b.get("grab_progress")), tight, _coil_r(), turns, _coil_turns()])
 		var x1 := float(_b.get("pool_x1"))                              # cofa się losowo o 60 px: tu w głąb basenu, a z 64 px od końca — do niego
 		var right := at < 0.5 * (float(_b.get("pool_x0")) + x1) or absf(x1 - at - 64.0) < 1.0
 		for k in 64:
@@ -369,6 +417,58 @@ func _attack(nm: String, at: float, dx: float, up: float, grab: bool) -> void:
 	_verdict(nm, st)
 	if grab:
 		_ok(not (_tail["mi"] as MeshInstance3D).visible, "%s: po uwolnieniu ogon znika" % nm)
+
+## Drużyna wyrywa ofiarę, zanim zwoje się zamkną: pysk nie zdążył dojść do pozy trzymania, a już nurkuje.
+func _let_go(nm: String, at: float, dx: float, k: int) -> void:
+	_p.set("_invuln", 999.0)
+	await _surf(at, dx, 0.0)
+	await _frames(20)
+	_b.global_position.x = at
+	_p.global_position = Vector2(at + dx, float(_b.get("surf_y")) - 1.0)
+	_p.set("hp", 3)
+	_b.call("_surface")
+	_p.set("hp", 3)
+	_calm()
+	_b.set("_grab_dmg", 0.0)
+	var got := int(_b.get("mode")) == int(_mode["GRAB"])
+	var st := _stats()
+	await _watch(st, k)
+	_b.call("_release", true)
+	_calm()
+	await _watch(st, 40)
+	_p.set("_invuln", 999.0)
+	_ok(got and float(st["jump"]) <= JUMP and float(st.get("slide", 0.0)) <= SLIDE, "%s: bez skoku pozy (paszcza %.2f m na klatkę: %s, skóra średnio %.2f m: %s)" % [nm, st["jump"], st.get("jump_at", ""), st.get("slide", 0.0), st.get("slide_at", "")])
+
+## Trzymanie wygląda tak samo, z której strony paszcza by do ofiary nie doszła: poprawka sięgania zapomina drogę (`FIX_EASE`).
+func _same_hold(at: float) -> void:
+	_p.set("_invuln", 999.0)
+	await _surf(at, -14.0, 0.0)
+	await _frames(20)
+	_b.global_position.x = at
+	_p.global_position = Vector2(at - 14.0, float(_b.get("surf_y")) - 1.0)
+	_p.set("hp", 3)
+	_b.call("_surface")
+	_p.set("hp", 3)
+	_calm()
+	_b.set("_grab_dmg", 0.0)
+	await _frames(40)
+	var lm = _e.get("_leech")
+	var held := int(_b.get("mode")) == int(_mode["GRAB"]) and float((lm.get("_now") as PackedFloat32Array)[17]) > 0.9
+	var ends: Array[PackedFloat32Array] = []
+	for from: Array in [[0.0, 0.0, 0.0, 0.0, 0.0], [2.0, 1.0, -3.0, 3.0, -2.0], [-1.0, -1.0, 3.0, -3.0, 3.0]]:
+		lm.set("_fix", PackedFloat32Array(from))
+		for i in 120:
+			lm.call("_apply", 0.0, 1.0 / 60.0)
+		ends.append((lm.get("_last") as PackedFloat32Array).duplicate())
+	var off := 0.0                                                 # ° największej różnicy kąta osi między drogami
+	for k in [1, 2]:
+		for j in [3, 4, 5, 6]:
+			off = maxf(off, absf(ends[k][j] - ends[0][j]))
+	_b.call("_release", true)
+	_calm()
+	await _frames(30)
+	_p.set("_invuln", 999.0)
+	_ok(held and off <= 3.0, "trzymanie wygląda tak samo po każdym ugryzieniu (kąty osi z trzech dróg różnią się najwyżej o %.1f°)" % off)
 
 func _spit_and_hits(at: float) -> void:
 	await _surf(at, -120.0, 64.0)
@@ -495,6 +595,110 @@ func _turn(nm: String, at: float) -> void:
 	await _watch(st, 40)
 	_verdict("obrót, " + nm, st)
 
+## Zapowiedź plucia ma inną sylwetkę niż zapowiedź ugryzienia: nabrzmiałe gardło i łeb wychylony do znacznika. Miara: obrys nad taflą.
+func _spit_look(at: float) -> void:
+	var got := {}
+	for spit: bool in [false, true]:
+		await _wind(at, 90.0 if spit else 14.0, 64.0 if spit else 0.0)
+		_b.set("_face_left", false)
+		_b.set("spit_mark", _p.global_position if spit else Vector2.INF)
+		_b.set("_spit_pending", spit)
+		await _frames(40)
+		var box := Rect2()
+		var mid := 0.0
+		var n := 0
+		for q in _skin(_body, _some):
+			if q.y > 0.0:
+				var k := Vector2(q.x - at * PX, q.y)
+				box = box.expand(k) if n > 0 else Rect2(k, Vector2.ZERO)
+				mid += k.x
+				n += 1
+		got[spit] = [box.size.x, box.end.y, box.end.x, mid / float(maxi(n, 1))]
+	_b.set("spit_mark", Vector2.INF)
+	_b.set("_spit_pending", false)
+	_b.set("mode", int(_mode["SUB"]))
+	_ok(float(got[true][1]) - float(got[false][1]) > 0.4 and float(got[true][3]) - float(got[false][3]) > 0.25,
+		"zapowiedź plucia ma inną sylwetkę niż ugryzienia: szerokość, szczyt, przód i środek %s zamiast %s m" % [str(got[true].map(func(q: float) -> float: return snappedf(q, 0.01))), str(got[false].map(func(q: float) -> float: return snappedf(q, 0.01)))])
+
+## Trafienie pcha łeb w stronę lotu kuli: z przodu w tył, od tyłu w przód. U klienta kierunek przychodzi w `_sync`.
+func _shot_way(at: float) -> void:
+	var moved := {}
+	for left: bool in [false, true]:
+		for dir: Vector2 in [Vector2.LEFT, Vector2.RIGHT]:
+			await _wind(at, -60.0 if left else 60.0, 64.0)
+			_b.set("mode", int(_mode["UP"]))
+			_b.call("_set_anim", "")
+			_calm()
+			await _frames(50)
+			var x0 := _mouth_px().x
+			_b.set("_react_cd", 0.0)
+			_b.call("take_hit", {"amount": 1.0, "pos": _b.global_position, "dir": dir, "w": 0})
+			var most := 0.0
+			for i in 12:
+				await process_frame
+				if absf(_mouth_px().x - x0) > absf(most):
+					most = _mouth_px().x - x0
+			moved["%s, kula w %s" % ["w lewo" if left else "w prawo", "lewo" if dir.x < 0.0 else "prawo"]] = snappedf(most, 0.1)
+	_b.set("mode", int(_mode["SUB"]))
+	_ok(moved.keys().all(func(k: String) -> bool: return float(moved[k]) * (-1.0 if k.ends_with("lewo") else 1.0) > 2.0), "trafienie odrzuca łeb w stronę lotu kuli (px): %s" % str(moved))
+
+## Wysoka fala: nic poniżej jej tafli nie wystaje przed ścianę wody — w ugryzieniu, spoczynku, obrocie, chwycie, pluciu i nurkowaniu.
+func _tide(at: float) -> void:
+	var top := float(_b.get("SURGE_H")) * PX
+	_b.set("surge_state", "on")
+	_b.set("_surge_t", 2.0)
+	var hold := func() -> void:
+		_b.set("surge_state", "on")
+		_b.set("_surge_t", 2.0)
+		_calm()
+	for c in [["ugryzienie", -14.0, "surface", 1, 0.0], ["chwyt", 14.0, "surface", 3, 0.0], ["plucie", -90.0, "spit", 3, 0.9]]:      # na końcu chwila kołysania: najgorsza z ośmiu
+		await _wind(at, c[1], 0.0 if c[2] == "surface" else 64.0)
+		_e.get("_leech").set("_t", c[4])
+		hold.call()
+		await _frames(10)
+		_p.set("hp", c[3])
+		if c[2] == "surface":
+			_b.call("_surface")
+		else:
+			_b.set("mode", int(_mode["UP"]))
+			_b.call("_event", "spit")
+		_p.set("hp", 3)
+		var worst := -INF
+		var when := ""
+		var n := 0
+		var was := PackedVector3Array()
+		var slide := 0.0
+		var slide_at := ""
+		for i in 150:
+			hold.call()
+			if i == 60 and c[0] != "chwyt":
+				_p.global_position.x = at - float(c[1])                       # w spoczynku obraca się za graczem
+			if i == 120:
+				if c[0] == "chwyt":
+					_b.call("_release", true)
+				else:
+					_b.set("mode", int(_mode["SUB"]))
+					_b.call("_begin_dive")
+			await process_frame
+			if not _e.visible:
+				was = PackedVector3Array()
+				continue
+			n += 1
+			var p := _skin(_body, _some)
+			if i >= 50 and _moved(was, p) > slide:                         # po wyrzucie: obrót, trzymanie i nurek
+				slide = _moved(was, p)
+				slide_at = "%s, kl. %d" % [_e.get("_leech").get("_anim"), i]
+			was = p
+			for q in p:
+				if q.y < top - 0.1 and q.z > worst:
+					worst = q.z
+					when = "%s %.1f, y %.1f, kl. %d, obrót %.2f" % [_e.get("_leech").get("_anim"), float(_e.get("_leech").get("_fr")), q.y, i, float(_e.get("_leech").call("value", "side"))]
+		_ok(n > 100 and worst <= WAVE_Z, "wysoka fala, %s: zanurzone ciało nie wystaje przed ścianę wody (Z %.2f z %.2f m: %s)" % [c[0], worst, WAVE_Z, when])
+		_ok(slide > 0.01 and slide <= SLIDE, "wysoka fala, %s: obrót i nurek bez skoku (skóra średnio %.2f m na klatkę: %s)" % [c[0], slide, slide_at])
+	_b.set("surge_state", "idle")
+	_b.set("mode", int(_mode["SUB"]))
+	_calm()
+
 ## `turn` > 0: gracz przechodzi na drugą stronę, a śmierć przychodzi tyle klatek później, w trakcie obrotu.
 func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 	_b.call("reset_enemy")
@@ -516,14 +720,29 @@ func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 	if turn > 0:
 		_p.global_position.x = at - dx
 		await _frames(turn)
-	var out := bool(_b.get("_face_left")) == (at < 0.5 * (float(_b.get("pool_x0")) + float(_b.get("pool_x1"))))
 	var st := _stats()
 	_b.call("_hit", 99999.0, true)
 	var far := 0.0                                                 # najdalej od podstawy był pysk…
 	var back := 0.0                                                # …i o tyle potem do niej wrócił
 	var top := INF
-	for i in 170:
+	var was := INF                                                 # najwyższy punkt ciała klatkę temu…
+	var high := 0.0                                                # …i w czasie leżenia
+	var lies := 0.0                                                # …s leżenia na tafli i najszybsze tonięcie po nim
+	var fast := 0.0
+	var water: Object = ((_v.get("_leechfx") as Dictionary)[_b.get_instance_id()] as Array)[2]
+	var ev := int(water.get("_ev_body"))
+	var waves := 0
+	var alive := 0.0                                               # fala skurczów w leżącym ciele
+	var hit_t := -1.0
+	var t := 0.0
+	for i in 260:
 		await _watch(st, 1)
+		t = float(_e.get("_dead_t"))
+		if hit_t < 0.0 and bool(_e.get("_death_hit")):
+			hit_t = t
+			waves = posmod(int(water.get("_ev_body")) - ev, int(water.get("BODY_EV")))
+		elif hit_t < 0.0:
+			ev = int(water.get("_ev_body"))
 		if grab and i == 40:
 			_ok(coiled and _e.visible and not (_tail["mi"] as MeshInstance3D).visible, "%s: puszcza ofiarę, ogon znika, zanim ciało zatonie" % nm)
 		if not _e.visible:
@@ -533,12 +752,52 @@ func _death(nm: String, at: float, dx: float, grab: bool, turn := 0) -> void:
 			far = maxf(far, absf(m.x))
 			back = maxf(back, far - absf(m.x))
 		top = -INF
-		if i % 5 == 0 or float(_e.get("_dead_t")) > 1.8:
-			for p in _skin(_body, _some):
-				top = maxf(top, p.y)
-	_ok(_e.get("_ragdoll") == null and far > 2.5 and back <= 0.5, "%s: bez ragdolla, pada %s i tonie, nie cofając się (pysk %.1f m od podstawy, wraca o %.2f m)" % [nm, "na wznak" if out and at != 0.5 * (float(_b.get("pool_x0")) + float(_b.get("pool_x1"))) else "w przód", far, back])
+		for p in _skin(_body, _some):
+			top = maxf(top, p.y)
+		if hit_t >= 0.0 and t > hit_t + 0.1 and top > 0.0 and is_finite(was):
+			var v := (was - top) * 60.0
+			if absf(v) < 1.0:
+				lies += 1.0 / 60.0
+			if t > hit_t + 0.7:
+				fast = maxf(fast, v)
+			elif t > hit_t + 0.2:
+				high = maxf(high, top)
+				for b in range(1, 9):
+					var girth := _sk.get_bone_global_pose(_sk.find_bone("spine_%02d" % b)).basis.get_scale()
+					alive = maxf(alive, absf(girth.x - 1.0))
+		was = top
+	_ok(_e.get("_ragdoll") == null and far > 2.5 and back <= 0.5, "%s: bez ragdolla, pada %s i tonie, nie cofając się (pysk %.1f m od podstawy, wraca o %.2f m)" % [nm, "na wznak" if String(_e.get("_leech").get("_anim")) == "death_back" else "w przód", far, back])
+	_ok(hit_t > 0.9 and hit_t < 1.4 and waves >= 3 and lies >= 0.35 and fast < 2.0,
+		"%s: uderza o taflę po %.2f s z pluskiem (%d), leży %.2f s i tonie najwyżej %.1f m/s" % [nm, hit_t, waves, lies, fast])
+	_ok(high > 0.0 and high <= FLAT and alive < 0.005, "%s: leży płasko (najwyżej %.2f m nad taflą) i bezwładnie (skurcze %.3f)" % [nm, high, alive])
+	if grab and minf(at - float(_b.get("pool_x0")), float(_b.get("pool_x1")) - at) > 70.0:      # przy końcu basenu za nią jest beton
+		_ok(signf((_e.get("_leech").get("mouth") as Vector3).x) == (1.0 if dx < 0.0 else -1.0), "%s: wali się w drugą stronę niż ofiara" % nm)
 	_ok(top < -0.1, "%s: znika całkiem pod wodą (najwyższy punkt %.2f m nad taflą)" % [nm, top])
 	_verdict(nm, st)
+
+## Zabita pod wodą (w świetle zadaje się jej tam 40% obrażeń): łeb wynurza się w drgawkach i tonie, ciało nie wyskakuje na całą wysokość.
+func _death_low(at: float) -> void:
+	_b.call("reset_enemy")
+	await _frames(10)
+	get_first_node_in_group("mission").call("_start_boss")
+	_b.set("state", 1)
+	_b.set("hp", 10.0)
+	_b.set("max_hp", 1000.0)
+	_b.set("_hide_t", -1.0)
+	_b.visible = true
+	await _surf(at, -60.0, 0.0)
+	await _frames(20)
+	_b.set("mode", int(_mode["SUB"]))
+	var st := _stats()
+	_b.call("_hit", 99999.0, false)
+	var peak := -INF
+	var seen := 0
+	for i in 100:
+		await _watch(st, 1)
+		seen += int(_e.visible)
+		peak = maxf(peak, (_e.get("_leech").get("mouth") as Vector3).y)
+	_ok(int(_b.get("state")) == 2 and seen > 30 and peak > 0.6 and peak <= LOW_TOP and float(st["jump"]) <= JUMP,
+		"zabita pod wodą: łeb wynurza się najwyżej %.2f m i tonie, bez skoku (%.2f m na klatkę, widoczna %d klatek)" % [peak, st["jump"], seen])
 
 ## Najmniejszy wymiar przekroju kawałka ciała w poprzek osi (średnie odchylenie w najcieńszym z 8 kierunków).
 func _thick(p: PackedVector3Array, axis: Vector3) -> float:
@@ -622,17 +881,10 @@ func _measure(st: Dictionary, hit: bool, edges: bool) -> void:
 		if step > float(st["jump"]):
 			st["jump"] = step
 			st["jump_at"] = now
-	var was: PackedVector3Array = st.get("skin", PackedVector3Array())      # odbicie lustrem zostawia oś i paszczę na miejscu, a przerzuca skórę
-	if last.is_finite() and not burst and was.size() == p.size():
-		var sum := 0.0
-		var over := 0
-		for k in p.size():
-			if p[k].y > 0.0 and was[k].y > 0.0:
-				sum += p[k].distance_to(was[k])
-				over += 1
-		if over > 200 and sum / float(over) > float(st.get("slide", 0.0)):
-			st["slide"] = sum / float(over)
-			st["slide_at"] = now
+	var slide := _moved(st.get("skin", PackedVector3Array()), p) if last.is_finite() and not burst else 0.0      # odbicie lustrem zostawia oś i paszczę na miejscu, a przerzuca skórę
+	if slide > float(st.get("slide", 0.0)):
+		st["slide"] = slide
+		st["slide_at"] = now
 	st["skin"] = p
 	st["last"] = mouth
 	st["own"] = own
@@ -685,6 +937,17 @@ func _measure(st: Dictionary, hit: bool, edges: bool) -> void:
 			if k < float(st["thin"]):
 				st["thin"] = k
 				st["thin_at"] = "%s %s" % [bone, now]
+
+## O ile średnio przesunęła się skóra nad wodą między klatkami [m]; 0, gdy wystaje sam czubek.
+func _moved(was: PackedVector3Array, p: PackedVector3Array) -> float:
+	var sum := 0.0
+	var over := 0
+	if was.size() == p.size():
+		for k in p.size():
+			if p[k].y > 0.0 and was[k].y > 0.0:
+				sum += p[k].distance_to(was[k])
+				over += 1
+	return sum / float(over) if over > 200 else 0.0
 
 ## Rozciągnięcie i zgniecenie krawędzi nad wodą względem siatki spoczynkowej (co 7. trójkąt); bardzo krótkich nie liczy.
 func _edges(st: Dictionary) -> void:
@@ -740,6 +1003,31 @@ func _coil_off() -> float:
 			span = Vector2(minf(span.x, at.x), maxf(span.y, at.x))
 	return absf(0.5 * (span.x + span.y) - _p.global_position.x * PX) if span.x < INF else 0.0
 
+## Średni promień zwojów wokół ofiary, m.
+func _coil_r() -> float:
+	var r := 0.0
+	var n := 0
+	for i in 22:
+		var at := (_sk.global_transform * _sk.get_bone_global_pose(_sk.find_bone("tail_%02d" % i))).origin + Vector3(0.0, float(_b.get("surf_y")) * PX, 0.0)
+		if at.y > 0.15:
+			r += Vector2(at.x - _p.global_position.x * PX, at.z).length()
+			n += 1
+	return r / float(maxi(n, 1))
+
+## Ile razy ogon nad taflą owija się wokół ofiary.
+func _coil_turns() -> float:
+	var turns := 0.0
+	var prev := NAN
+	for i in 22:
+		var at := (_sk.global_transform * _sk.get_bone_global_pose(_sk.find_bone("tail_%02d" % i))).origin + Vector3(0.0, float(_b.get("surf_y")) * PX, 0.0)
+		if at.y < 0.15:
+			continue
+		var a := Vector2(at.x - _p.global_position.x * PX, at.z).angle()
+		if not is_nan(prev):
+			turns += angle_difference(prev, a)
+		prev = a
+	return absf(turns) / TAU
+
 ## Ogon w chwycie: osobna siatka w warstwie graczy (zwój z przodu zasłania ofiarę), owija ją ponad pełny raz i nie wchodzi w nią.
 func _grab_checks(nm: String) -> void:
 	var mi: MeshInstance3D = _tail["mi"]
@@ -773,6 +1061,29 @@ func _tail_bank() -> float:
 		if p.y < -0.04:
 			into = maxf(into, maxf(ends.x - p.x, p.x - ends.y))
 	return into
+
+## Jaką część sylwetki ofiary (0,5 m × 1,7 m, siatka co 5 cm) zasłania skóra ogona przed nią: [całość, głowa i barki]. Ciało rysuje się pod warstwą
+## graczy, więc zasłonić może tylko ogon.
+func _hidden() -> Vector2:
+	var p := _skin(_tail)
+	var idx: PackedInt32Array = _tail["i"]
+	var fx := _p.global_position.x * PX
+	var full := {}
+	for t in range(0, idx.size(), 3):
+		var a := p[idx[t]]
+		var b := p[idx[t + 1]]
+		var c := p[idx[t + 2]]
+		if a.z + b.z + c.z < 0.0:
+			continue
+		var tri := [Vector2(a.x - fx, a.y), Vector2(b.x - fx, b.y), Vector2(c.x - fx, c.y)]
+		var lo: Vector2 = (tri[0] as Vector2).min(tri[1]).min(tri[2])
+		var hi: Vector2 = (tri[0] as Vector2).max(tri[1]).max(tri[2])
+		for x in range(maxi(int(floor((lo.x + 0.25) / 0.05)), 0), mini(int(floor((hi.x + 0.25) / 0.05)), 9) + 1):
+			for y in range(maxi(int(floor(lo.y / 0.05)), 0), mini(int(floor(hi.y / 0.05)), 33) + 1):
+				if Geometry2D.point_is_inside_triangle(Vector2(float(x) * 0.05 - 0.225, float(y) * 0.05 + 0.025), tri[0], tri[1], tri[2]):
+					full[Vector2i(x, y)] = true
+	var head := full.keys().filter(func(k: Vector2i) -> bool: return k.y >= 25).size()
+	return Vector2(float(full.size()) / 340.0, float(head) / 90.0)
 
 ## Najniższy punkt skóry ogona, m od tafli.
 func _tail_low() -> float:
