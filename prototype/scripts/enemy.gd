@@ -515,6 +515,8 @@ func _phys_tick(delta: float) -> void:
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		return
 	if not alive:
+		if _beh.resends_death(delta):
+			_send_state(delta)
 		return
 	if active:
 		SessionLog.awake_ticks += 1
@@ -815,6 +817,8 @@ func _record_history() -> void:
 
 ## Prostokąt trafień wroga tak, jak stał w chwili `at_time` (interpolacja z historii).
 func lag_rect(at_time: float) -> Rect2:
+	if _beh.lag_gone(at_time):
+		return Rect2()
 	var p := global_position
 	var height := _hurt_h()
 	var n := _hist.size()

@@ -283,7 +283,8 @@ const SPEC := {
 		"wounds": {"pinned": true, "r": 0.06, "grow": 0.3, "drip": [1.4, 2.4, 1.6]}},
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
-	"zerca": {"ao_strength": 0.4, "flare": 0.52, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
+	"zerca": {"ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu

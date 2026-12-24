@@ -448,6 +448,11 @@ jobs:
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
           grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
           ! grep -a "SCRIPT ERROR" skoczek_hang.log
+      - name: Żerca — legowisko zawsze do dojścia, strzał w ukrytego, spóźnione wiadomości o porwaniu, światło oczu (test_devourer.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer.gd -- --host --nobot --mission=z1_m2 --port=24931 2>&1 | tee devourer.log
+          grep -a "\[DEVOURER\] ==== PASS" devourer.log
+          ! grep -a "SCRIPT ERROR" devourer.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log

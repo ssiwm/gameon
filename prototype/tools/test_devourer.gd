@@ -1,0 +1,125 @@
+extends SceneTree
+## Żerca bez okna (raport Zerca-AAA). Etap 1: legowisko tylko tam, dokąd da się dojść, na każdej misji, na której bywa; światło oczu i czas zwłok.
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer.gd -- --host --nobot --mission=z1_m2 --port=N
+const Enemy3D := preload("res://scripts/enemy3d.gd")
+const STEP := 9                     ## co który węzeł nawigacji jest miejscem porwania
+
+var _fail := 0
+var _n := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func check(label: String, ok: bool, info := "") -> void:
+	_n += 1
+	_fail += int(not ok)
+	print("[DEVOURER] %s  %s%s" % ["PASS" if ok else "FAIL", label, "" if ok or info == "" else "  (%s)" % info])
+
+func _run() -> void:
+	var m := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(m)
+	current_scene = m
+	var me: Node2D = null
+	for i in 600:
+		await process_frame
+		me = m.get_node("Players").get_node_or_null("1")
+		if me != null:
+			break
+	root.get_node("Director").set_process(false)
+	var lvl := get_first_node_in_group("level")
+	for id in ["z1_m2", "z1_m3"]:
+		if lvl.map_id != id:
+			lvl.load_map(id)
+			await process_frame
+		await _lairs(id, lvl, me)
+	_spec()
+	await _rules(me)
+	print("[DEVOURER] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
+	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
+
+## Z każdego miejsca: trasa do legowiska istnieje i jest do przejścia w czasie porwania.
+func _lairs(id: String, lvl: Node, me: Node2D) -> void:
+	for e in get_nodes_in_group("enemies"):
+		e.queue_free()
+	await process_frame
+	me.set_physics_process(false)
+	me.dead = false
+	var nav = lvl.nav
+	var ids: Array = nav.get_point_ids()
+	var names: Array = root.get_node("Director").spawn_at(["zerca"], nav.get_point_position(ids[0]), Vector2.ZERO)
+	await process_frame
+	var z: Node2D = null
+	for e in get_nodes_in_group("enemies"):
+		if String(e.name) in names:
+			z = e
+	z.set_physics_process(false)
+	var reach: float = float(z._def["speed"]) * float(z._def["devour"]["carry_speed"]) * float(z._def["devour"]["time"]) * root.get_node("Difficulty").m("enemy_speed")
+	var bad: Array = []
+	var far := 0
+	var worst := 0
+	var ticks := 0
+	var places := 0
+	for i in range(0, ids.size(), STEP):
+		var at: Vector2 = nav.get_point_position(ids[i])
+		z.global_position = at
+		me.global_position = at + Vector2(-60.0, 0.0)
+		var t0 := Time.get_ticks_usec()
+		var lair: Vector2 = z._beh._pick_lair()
+		worst = maxi(worst, Time.get_ticks_usec() - t0)
+		places += 1
+		ticks = maxi(ticks, ceili(z._beh._way_queue.size() / float(z._beh.SEARCH_STEP)))
+		var path: Array = nav.find_path(at, lair)
+		var way := 0.0
+		for k in range(1, path.size()):
+			way += (path[k].pos as Vector2).distance_to(path[k - 1].pos)
+		if path.is_empty() or way > reach:
+			bad.append("%s→%s droga %.0f" % [Vector2i(at), Vector2i(lair), way])
+		far += int(absf(lair.x - at.x) >= 250.0)
+	check("%s: z każdego z %d miejsc da się dojść do legowiska przed końcem porwania" % [id, places], bad.is_empty(), "%d: %s" % [bad.size(), bad.slice(0, 4)])
+	check("%s: zwykle zabiera ofiarę co najmniej 250 px dalej (%d z %d)" % [id, far, places], far * 10 >= places * 7)
+	check("%s: szukanie legowiska kończy się pod chwytem (do 0,3 s)" % id, ticks <= 18, "%d tików" % ticks)
+	print("[DEVOURER] INFO  %s: legowisko: szukanie %d tików (najwięcej), cały wybór najdłużej %.1f ms" % [id, ticks, worst / 1000.0])
+	z.queue_free()
+
+## Ukryty nie dostaje strzału liczonego w przeszłość, martwy powtarza stan, spóźnione wiadomości o porwaniu nic nie robią, obraz nie jedzie po odrodzeniu.
+func _rules(me: Node2D) -> void:
+	var names: Array = root.get_node("Director").spawn_at(["zerca"], me.global_position, Vector2.ZERO)
+	await process_frame
+	var z: Node2D = null
+	for e in get_nodes_in_group("enemies"):
+		if String(e.name) in names:
+			z = e
+	z.set_physics_process(false)
+	z._record_history()
+	check("ukryty: strzał w przeszłość nie trafia", z._sp == 2 and z.lag_rect(root.get_node("LagComp").now()).size == Vector2.ZERO)
+	await create_timer(0.3).timeout
+	z._beh.on_hit(true)
+	z._record_history()
+	var t: float = z._beh._shown_at
+	check("ujawniony: chwila sprzed ujawnienia nadal nie trafia, chwila po nim trafia", z.lag_rect(t - 0.12).size == Vector2.ZERO and z.lag_rect(t + 0.01).size.y > 5.0,
+		"%s %s" % [z.lag_rect(t - 0.12), z.lag_rect(t + 0.01)])
+	z._beh.on_death()
+	check("martwy powtarza stan przez 1 s", z._beh.resends_death(0.5) and z._beh.resends_death(0.4) and not z._beh.resends_death(0.2))
+	me.set_physics_process(false)
+	me._go_down()
+	var at := me.global_position
+	me.apply_take(true, at, 20.0, me._down_seq - 1, 901)
+	check("wiadomość z poprzedniego powalenia nie porywa", not me.taken)
+	me.apply_take(true, at, 20.0, me._down_seq, 902)
+	var took: bool = me.taken
+	me.apply_release()
+	me.apply_take(true, at, 15.0, me._down_seq, 902)
+	check("spóźniona wiadomość o zakończonym porwaniu nie porywa znowu", took and not me.taken)
+	me.apply_take(true, at, 20.0, me._down_seq, 903)
+	check("następne porwanie działa", me.taken)
+	me._drag_w = 1.0
+	me._drag_at = at + Vector2(900.0, 0.0)
+	me._drag_car = null
+	me._respawn(1, true, true)
+	await process_frame
+	check("po odrodzeniu obraz postaci jest od razu na miejscu", me.view_pos().distance_to(me.global_position) < 1.0, "%.0f px" % me.view_pos().distance_to(me.global_position))
+	z.queue_free()
+
+func _spec() -> void:
+	var el: Dictionary = Enemy3D.SPEC["zerca"].get("eye_light", {})
+	check("światło oczu krótkie i bez mgły", float(el.get("range", 9.0)) <= 1.1 and float(el.get("fog", 1.0)) == 0.0)
