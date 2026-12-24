@@ -13,7 +13,8 @@ extends RefCounted
 ##
 ## Wrogowie (od 1.7.567, wcześniej płaskie tarcze i pierścienie w płaszczyźnie gry): fala alarmu to ta sama kula co krzyk gracza w czerwieni,
 ## zapowiedź krzyku Kapłana to sonar o stałym zasięgu (fala ściąga do niego od brzegu), pole ochronne Podsłuchacza to bańka (`make_shield`):
-## kula wokół całej postaci (spłaszczona w głąb), z obrysem od kąta patrzenia i jaśniejszym pasem tam, gdzie przecina podłogę, ścianę i samego stwora.
+## kula wokół całej postaci (spłaszczona w głąb), z obrysem od kąta patrzenia i jaśniejszym pasem na podłodze; trafienie rozchodzi się
+## po niej kręgiem, a koniec ochrony rozbija ją na odłamki.
 
 const SONAR_SHADER := """
 shader_type spatial;
@@ -137,6 +138,29 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform vec4 tint : source_color = vec4(0.55, 0.82, 1.0, 1.0);
 uniform float fade = 1.0;              // pojawianie się i pęknięcie bańki
 uniform float pulse = 0.0;             // 0..1 — oddech pola w rytmie krzyku
+uniform float burst = 0.0;             // 0 — całe pole; 0..1 — pękło: powłoka rozpada się na odłamki, pełnego obrysu nie ma od pierwszej klatki
+uniform vec3 hit_dir = vec3(1.0, 0.0, 0.0);   // miejsce trafienia na powłoce (kierunek od środka)
+uniform float hit = 0.0;               // 1 → 0 po trafieniu: rozchodzący się krąg i rozbłysk w tym miejscu
+uniform float hit_amp = 1.0;           // jasność kręgu („Ogranicz efekty” ją zmniejsza, droga kręgu zostaje)
+// Odłamki: komórki Woronoja na powłoce (x — los komórki, y — odległość od jej brzegu). Punkty blisko środków kratek, więc wystarcza 8 sąsiadów
+// zamiast 27 — pęknięcie zajmuje duży kawałek ekranu.
+vec3 cell_rnd(vec3 c) {
+	c = vec3(dot(c, vec3(127.1, 311.7, 74.7)), dot(c, vec3(269.5, 183.3, 246.1)), dot(c, vec3(113.5, 271.9, 124.6)));
+	return fract(sin(c) * 43758.5453);
+}
+vec2 shard(vec3 p) {
+	vec3 base = floor(p - 0.5);
+	float d1 = 9.0;
+	float d2 = 9.0;
+	float id = 0.0;
+	for (int x = 0; x <= 1; x++) for (int y = 0; y <= 1; y++) for (int z = 0; z <= 1; z++) {
+		vec3 c = base + vec3(float(x), float(y), float(z));
+		vec3 r = cell_rnd(c);
+		float d = distance(p, c + 0.2 + 0.6 * r);
+		if (d < d1) { d2 = d1; d1 = d; id = fract(r.x * 7.31 + r.y); } else if (d < d2) { d2 = d; }
+	}
+	return vec2(id, d2 - d1);
+}
 varying vec3 lpos;
 void vertex() {
 	lpos = VERTEX;
@@ -144,15 +168,25 @@ void vertex() {
 void fragment() {
 	// obrys: im bardziej powierzchnia ucieka od patrzącego, tym jaśniej (środek bańki prawie przezroczysty)
 	float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.4);
-	// styk z bryłami: odległość (w głąb) od punktu sceny pod pikselem — pas tam, gdzie bańka wchodzi w podłogę, ścianę, stwora
+	// styk z podłogą: odległość (w głąb) od punktu sceny pod pikselem. Tylko u dołu powłoki — wyżej ten pas wypalał na biało uszy i ręce stwora
 	float z = texture(depth_tex, SCREEN_UV).r;
 	vec4 sv = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
 	float gap = (-sv.z / sv.w) - (-VERTEX.z);
-	float contact = 1.0 - smoothstep(0.0, 0.18, abs(gap));
+	float contact = (1.0 - smoothstep(0.0, 0.18, abs(gap))) * (1.0 - smoothstep(-0.78, -0.66, lpos.y));
 	// fale dźwięku biegnące po powłoce od ust w górę i w dół
 	float wave = 0.5 + 0.5 * sin(abs(lpos.y) * 14.0 - TIME * 16.0);
 	float back = FRONT_FACING ? 1.0 : 0.5;     // tylna ścianka widoczna przez przednią — bańka ma głębię
 	float a = (0.025 + 0.55 * fres * (0.75 + 0.25 * wave) + 0.6 * contact) * back * (0.8 + 0.2 * pulse);
+	if (hit > 0.0) {
+		float away = acos(clamp(dot(normalize(lpos), hit_dir), -1.0, 1.0));
+		float q = (away - (1.0 - hit) * 1.5) / 0.16;
+		a += (0.38 * exp(-q * q) + 0.22 * exp(-away * away * 14.0)) * hit * hit_amp;
+	}
+	if (burst > 0.0) {
+		vec2 s = shard(lpos * 4.5);
+		float keep = step(0.55 + 0.45 * burst, s.x) * smoothstep(0.06 + 0.3 * burst, 0.12 + 0.3 * burst, s.y);
+		a = keep * (0.025 + 0.55 * fres) * back;      // nie jaśniej niż całe pole: koniec ochrony nie zasłania stwora
+	}
 	ALBEDO = tint.rgb;
 	ALPHA = clamp(a * tint.a * fade, 0.0, 1.0);
 }
@@ -212,8 +246,8 @@ static func make_shield(layer: int) -> MeshInstance3D:
 	var sm := SphereMesh.new()
 	sm.radius = 1.0
 	sm.height = 2.0
-	sm.radial_segments = 32
-	sm.rings = 16
+	sm.radial_segments = 64                  # przy 32 krawędź bańki z bliska była wielokątem
+	sm.rings = 32
 	mi.mesh = sm
 	var m := ShaderMaterial.new()
 	m.shader = _shield_sh
