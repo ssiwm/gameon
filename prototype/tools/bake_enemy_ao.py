@@ -23,6 +23,9 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Żyła (raport Zyla-AAA): `rig_vein.py` oddaje obrazy bez strat (PNG); mapa normalnych idzie bezstratnie do WebP jak u Trzoska, kolor do JPEG 95.
   Od Etapu 4 skóra z `enemy_skin.py` `HIDE`: mokre mięso, suchy pancerz, zęby i oczy w G, warstwa wody w B, włókna w normalnych.
 - Gniazdo Żyły (raport Zyla-AAA, Etap 7): `enemy_skin.py` `NEST` — mięso, płyty i pory w materiale i barwach bossa, więc także nowe albedo.
+- Pijawka (raport Pijawka-AAA, Etap 4): `enemy_skin.py` `LEECH` — śluz, płyty, dziąsła i zęby osobno w G, warstwa wody w B, zmarszczki w normalnych
+  i spokojniejszy kolor z ciemnym grzbietem. Kolor JPEG 95, normalne bezstratnie w WebP jak u Żyły. Na końcu drugie UV (`flow_uv`): kąt wokół
+  kręgosłupa i odległość wzdłuż niego dla wody ściekającej po wynurzeniu; samo UV bez wypieku: `--only=leech --flow-uv`.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -58,7 +61,10 @@ MUSCLE_OK = {"trzosek": {"rough": (0.25, 0.35), "dry": (0.03, 0.20), "tilt": (7.
 HIDE_OK = {"vein": {"rough": (0.24, 0.34), "share": (0.65, 0.88), "chitin": (0.55, 0.72), "dry": (0.10, 0.30), "tilt": (5.0, 12.0)}}
 ## …i z `enemy_skin.NEST`: to samo dla gniazda (źródło 9,2°) oraz stosunek zieleni do czerwieni porów (liniowo; żółte lampki z Meshy: 0,40)
 NEST_OK = {"nest": {"rough": (0.24, 0.34), "share": (0.50, 0.75), "chitin": (0.55, 0.72), "dry": (0.22, 0.42), "tilt": (9.6, 16.0), "pore": (0.08, 0.25)}}
-GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła, gniazdo)
+## …i z `enemy_skin.LEECH`: mediana chropowatości pod wodą (B > 0,5) i na sucho (B < 0,3), udział obu w obrazie, nachylenie normalnych (°; źródło 1,5)
+LEECH_OK = {"leech": {"rough": (0.18, 0.32), "share": (0.22, 0.50), "plate": (0.40, 0.55), "dry": (0.25, 0.60), "tilt": (5.0, 14.0)}}
+NORMAL_STEP = (2.0, 2.0, 8.0)   ## `_leech`: krok zapisu mapy normalnych
+GLB_MAX = 6.5 * 1024 * 1024   ## limit pliku modeli z bezstratną mapą normalnych (`--check`: Wołek, Żyła, gniazdo, Pijawka)
 
 
 # ---------------------------------------------------------------- GLB
@@ -364,6 +370,52 @@ def _nest(kind, doc, bin_data, orm):
     return orm, np.round(np.clip(normal, 0.0, 1.0) * 127.5) * 2.0 / 255.0, alb
 
 
+def _leech(kind, doc, bin_data, orm):
+    """Śluz, płyty, dziąsła i zęby z `enemy_skin.py`: ORM z chropowatością (G) i warstwą wody (B), mapa normalnych i albedo."""
+    import numpy as np
+    import enemy_skin
+    # kolor i normalne z samego modelu, a nie ze źródła Tripo: `rig_leech.py` przemalował w atlasie oba boki (pełna rozdzielczość, tu dopiero maleją)
+    mi, _name, _t, _orm_i, alb_i = orm_materials(doc)[0]
+    nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(doc, bin_data, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, wet, normal, alb, masks, covered = enemy_skin.paint_leech(kind, doc, bin_data, orm[:, :, 0], source(nrm_i), source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = _fill(wet.astype(np.float32), covered)
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f, woda %.2f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel])), float(np.median(wet[sel]))))
+    normal, alb = (np.stack([_fill(v[:, :, i].astype(np.float32), covered) for i in range(3)], 2) for v in (normal, alb))
+    # drobne pory nie kompresują się bez strat: X i Y co 2, Z co 8 poziomów (gra i tak liczy Z z X i Y — BC5) dają mapę o 1/4 mniejszą; krok to 0,9°
+    return orm, np.round(normal * 255.0 / NORMAL_STEP) * NORMAL_STEP / 255.0, alb
+
+
+def add_flow_uv(kind, force):
+    """Drugie UV Pijawki (`enemy_skin.flow_uv`) dopisane na końcu GLB; reszta pliku bez zmian. Idzie po wypieku tekstur."""
+    import enemy_skin
+    path = os.path.join(OUT, kind + ".glb")
+    doc, bin_data = read_glb(path)
+    todo = [i for i, m in enumerate(doc["meshes"]) if "TEXCOORD_1" not in m["primitives"][0]["attributes"]]
+    if not todo and not force:
+        print("%s: drugie UV już jest" % kind)
+        return
+    for i in range(len(doc["meshes"])):
+        raw = enemy_skin.flow_uv(doc, bin_data, i).tobytes()
+        at = doc["meshes"][i]["primitives"][0]["attributes"]
+        if "TEXCOORD_1" in at:                                             # powtórka: ten sam widok bufora
+            view = doc["bufferViews"][doc["accessors"][at["TEXCOORD_1"]]["bufferView"]]
+            bin_data = bin_data[:view["byteOffset"]] + raw + bin_data[view["byteOffset"] + view["byteLength"]:]
+            continue
+        bin_data += b"\0" * (-len(bin_data) % 8)
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(bin_data), "byteLength": len(raw), "target": 34962})
+        doc["accessors"].append({"bufferView": len(doc["bufferViews"]) - 1, "componentType": 5126, "count": len(raw) // 8, "type": "VEC2"})
+        at["TEXCOORD_1"] = len(doc["accessors"]) - 1
+        bin_data += raw
+    write_glb(path, doc, bin_data, {})
+    print("%s: drugie UV zapisane, rozmiar %d" % (kind, os.path.getsize(path)))
+
+
 def _tilt(px):
     """Średnie nachylenie mapy normalnych w stopniach."""
     import numpy as np
@@ -419,6 +471,8 @@ def bake_kind(kind, samples, force):
     if "enemy_ao" in extras and not force:
         print("%s: już po wypieku (%s), pomijam — --force wypieka od nowa" % (kind, extras["enemy_ao"]))
         return
+    if "enemy_ao" in extras and kind in LEECH_OK:
+        raise SystemExit("%s: skóra powstaje z tekstur modelu, więc drugi wypiek nałożyłby ją na siebie. Najpierw `rig_leech.py`, potem wypiek." % kind)
     mats = orm_materials(doc)
     tmp = tempfile.mkdtemp(prefix="enemy_ao_")
     try:
@@ -447,11 +501,14 @@ def bake_kind(kind, samples, force):
                 orm, skin_alb = _skin(kind, doc, bin_data, orm)
                 replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
                 doc["images"][alb_i]["mimeType"] = "image/jpeg"
-            if kind in MUSCLE_OK or kind in HIDE_OK or kind in NEST_OK:
+            if kind in MUSCLE_OK or kind in HIDE_OK or kind in NEST_OK or kind in LEECH_OK:
                 if kind in NEST_OK:
                     orm, normal, skin_alb = _nest(kind, doc, bin_data, orm)
                     replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)), 95)
                     doc["images"][alb_i]["mimeType"] = "image/jpeg"
+                elif kind in LEECH_OK:
+                    orm, normal, leech_alb = _leech(kind, doc, bin_data, orm)
+                    replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(leech_alb, 0.0, 1.0) * 255.0).astype(np.uint8)), 95)
                 else:
                     orm, normal = (_muscle if kind in MUSCLE_OK else _hide)(kind, doc, bin_data, orm)
                 nrm_i = texture_image(doc, doc["materials"][mi]["normalTexture"]["index"])
@@ -514,7 +571,7 @@ def format_kind(kind, force):
 
 
 def check():
-    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek, Żyła i gniazdo w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
+    """Bez zmian: AO nie płaskie, skóry z `enemy_skin.py` na miejscu, Wołek, Żyła, gniazdo i Pijawka w JPEG + WebP bez strat i w limicie rozmiaru. Kod 1 przy błędzie."""
     import numpy as np
     bad = []
     for kind in AO_KINDS + SOURCE_AO_KINDS:
@@ -543,6 +600,17 @@ def check():
                     line += " pory G/R %.2f" % v["pore"]
                 if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
+            if kind in LEECH_OK:
+                wet, dry = orm[:, :, 2] > 0.5, orm[:, :, 2] < 0.3
+                v = {"rough": float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0, "share": float(wet.mean()),
+                     "plate": float(np.median(orm[:, :, 1][dry])) if dry.any() else 0.0, "dry": float(dry.mean()),
+                     "tilt": _tilt(np.asarray(_decode(image_bytes(doc, bin_data, texture_image(doc, doc["materials"][_mi]["normalTexture"]["index"])))
+                                              .convert("RGB")).astype(np.float32) / 255.0)}
+                line += " śluz G %.3f (%.0f%% obrazu), płyty G %.3f (%.0f%%), normalne %.1f°" % (v["rough"], 100.0 * v["share"], v["plate"],
+                                                                                             100.0 * v["dry"], v["tilt"])
+                ok = LEECH_OK[kind]
+                if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
+                    bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             if kind in SKIN_OK:
                 wet = orm[:, :, 2] > 0.3
                 g = float(np.median(orm[:, :, 1][wet])) if wet.any() else 1.0
@@ -559,10 +627,12 @@ def check():
                 if not all(ok[k][0] <= v <= ok[k][1] for k, v in (("rough", g), ("dry", dry), ("tilt", tilt))):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             print(line)
-    for kind in ("wolek", "vein", "nest"):
+    for kind in ("wolek", "vein", "nest", "leech"):
         path = os.path.join(OUT, kind + ".glb")
         doc, bin_data = read_glb(path)
         size = os.path.getsize(path)
+        if kind in LEECH_OK and not all("TEXCOORD_1" in m["primitives"][0]["attributes"] for m in doc["meshes"]):
+            bad.append("%s: brak drugiego UV (woda po wynurzeniu): `--only=%s --flow-uv`" % (kind, kind))
         print("%s: %s, %.2f MB" % (kind, [im.get("mimeType") for im in doc["images"]], size / 1048576.0))
         if size > GLB_MAX:
             bad.append("%s.glb %.2f MB > 6,5 MB" % (kind, size / 1048576.0))
@@ -594,7 +664,10 @@ def main():
         if kind in FORMAT_KINDS:
             format_kind(kind, force)
         elif kind in AO_KINDS:
-            bake_kind(kind, samples, force)
+            if "--flow-uv" not in args:
+                bake_kind(kind, samples, force)
+            if kind in LEECH_OK:
+                add_flow_uv(kind, force or "--flow-uv" in args)
         else:
             raise SystemExit("%s: poza zakresem E6 (Łupacz — osobny PR modelu)" % kind)
 

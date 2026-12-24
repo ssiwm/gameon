@@ -26,6 +26,7 @@ static var _debris: Array = []
 static var _gib_frame := -1
 static var _gib_used := 0
 static var _blob: Texture2D
+static var _gore: Texture2D
 ## Widok 3D (view3d.gd) ustawia tu siebie: wybuchy cząsteczek (krew, iskry, kurz, dym) są wtedy odzwierciedlane jako cząsteczki 3D z głębią,
 ## a 2D-owa wersja jest ukrywana.
 static var view3d: Node = null
@@ -58,6 +59,38 @@ static func blob_texture() -> Texture2D:
 				img.set_pixel(x, y, Color(1, 1, 1, clampf(1.6 * (1.0 - d), 0.0, 1.0)))
 		_blob = ImageTexture.create_from_image(img)
 	return _blob
+
+const GORE_KINDS := 4
+## Bryzgi krwi, GORE_KINDS kształtów 16×48 obok siebie (kształt losuje shader kropli z view3d.gd): ciężka kropla z przodu lotu (góra), postrzępiony
+## ogon i kilka drobnych kropel obok. Wyraźny brzeg, bo to ciecz, nie dym.
+static func gore_texture() -> Texture2D:
+	if _gore == null:
+		# w kolumnie: [połowa szerokości, gdzie zaczyna się zwężać, wygięcie, falowanie brzegu], a potem krople, które się oderwały
+		var kinds := [
+			[4.6, 0.16, 1.6, 0.9, [Vector3(4.6, 20.0, 1.9), Vector3(-5.0, 31.0, 1.5), Vector3(3.2, 41.0, 1.3)]],
+			[2.6, 0.45, -2.6, 0.5, [Vector3(-3.8, 9.0, 1.6), Vector3(4.4, 38.0, 1.4)]],
+			[5.4, 0.05, 0.8, 1.6, [Vector3(-2.0, 30.0, 2.4), Vector3(2.6, 36.5, 1.7), Vector3(-0.6, 43.0, 1.2)]],
+			[3.4, 0.22, 3.0, 1.2, [Vector3(-4.6, 14.0, 1.4), Vector3(-3.4, 25.0, 2.0)]],
+		]
+		var img := Image.create(16 * GORE_KINDS, 48, false, Image.FORMAT_RGBA8)
+		for j in GORE_KINDS:
+			var g: Array = kinds[j]
+			for y in 48:
+				for x in 16:
+					var p := Vector2(x + 0.5 - 8.0, y + 0.5)
+					var t := p.y / 48.0
+					var bend := float(g[2]) * sin(t * 5.0)
+					var from := float(g[1])
+					var wide := float(g[0]) * smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(from, 0.92, t)) + float(g[3]) * sin(t * 31.0 + float(j)) * smoothstep(0.2, 0.5, t)
+					var k := wide - absf(p.x - bend)
+					for d: Vector3 in g[4]:
+						k = maxf(k, d.z - p.distance_to(Vector2(d.x, d.y)))
+					k = minf(k, 7.0 - absf(p.x))              # pusty brzeg: przy filtrowaniu sąsiedni kształt nie przecieka
+					var thick := lerpf(1.0, 0.45, smoothstep(0.6, 3.0, k))      # gruba kropla jest w środku ciemniejsza niż cienki brzeg
+					img.set_pixel(16 * j + x, y, Color(thick, thick, thick, clampf(k * 0.9, 0.0, 1.0)))
+		img.generate_mipmaps()
+		_gore = ImageTexture.create_from_image(img)
+	return _gore
 
 ## Jednorazowy wybuch cząsteczek (krew, iskry, kurz, dym): parametry idą wprost do sceny 3D (view3d.gd: spawn_burst) — żadnego węzła 2D.
 ## Prędkości i grawitacja w px świata / s; `amount` skaluje ustawienie jakości efektów. Bez widoku 3D (tryb headless) nic się nie dzieje.
@@ -120,7 +153,12 @@ static func steam(parent: Node, pos: Vector2) -> void:
 ## Krew przy trafieniu: ciemne krople w świetle sceny, jak krew Żyły (`boss.gd _blood`) i kałuże na ziemi.
 ## Do 1.7.972 miały kolor (0,45, 0,04, 0,06) bez cieniowania. Shader bierze kolor cząstek za liniowy, więc wychodził z tego jasny róż, który
 ## świecił w ciemności, a krople po 13–26 cm wyglądały jak kulki. Teraz są drobniejsze, więc leci ich dwa razy więcej.
+## Nad basenem Pijawki (`view3d.gd pool_blood`): wydłużone w locie bryzgi (`mesh` „gore”), rozrzucone od pierwszej klatki. Leci ich dużo naraz
+## z wielkiego ciała oglądanego z bliska i okrągłe krople nadal wyglądały tam jak kulki.
 static func blood(parent: Node, pos: Vector2, dir: Vector2, amount := 8) -> void:
+	if view3d != null and is_instance_valid(view3d) and view3d.has_method("pool_blood") and bool(view3d.call("pool_blood", pos)):
+		burst(parent, pos, BLOOD_COLOR, amount + 6, 20.0, 120.0, dir, 46.0, 480.0, 0.8, Vector2(0.35, 1.5), false, true, {"mesh": "gore", "box": Vector2(2.5, 3.0)})
+		return
 	burst(parent, pos, BLOOD_COLOR, amount * 2, 30.0, 110.0, dir, 45.0, 520.0, 0.5, Vector2(0.4, 1.2), false, true)
 
 ## Krew w cząstkach (kolor liniowy) — zawsze z `shaded`.

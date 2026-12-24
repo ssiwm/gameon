@@ -20,6 +20,7 @@ const VeinMotion := preload("res://scripts/vein_motion.gd")
 const LeechMotion := preload("res://scripts/leech_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
+const LeechSkin := preload("res://scripts/leech_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -298,7 +299,10 @@ const SPEC := {
 	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
 	"vein": {"ao_strength": 0.75, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0,
 		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028, "wounds": {"pinned": true, "r": 0.05, "grow": 0.3, "drip": [1.2, 2.2, 1.2]}},
-	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "scale": 1.0, "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": LeechMotion.DEATH_S, "eye_glow": 0.0},
+	# Pijawka (Etap 4): `wet` + `sheen` — śluz, suchsze płyty, dziąsła i zęby (maska z `enemy_skin.py: paint_leech`); rozdarcia faz i woda ściekająca
+	# po wynurzeniu w leech_skin.gd
+	"leech": {"ao_strength": 0.45, "fit": ["height", 66.0], "scale": 1.0, "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": LeechMotion.DEATH_S, "eye_glow": 0.0,
+		"wet": [1.0, 0.19, 0.6, 2.0], "sheen": 0.026, "wounds": {"pinned": true, "r": 0.10, "grow": 0.25, "drip": [1.2, 2.2, 1.2]}},
 }
 
 ## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
@@ -765,9 +769,9 @@ void vertex() {
 	VERTEX = p;
 }
 """
-const LEECH_FURY_RIM := 0.7                ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
-const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## wykładnik obwódki `flare`; Pijawka ma węższą, bo jej fałdy zapalały cały grzbiet
-const LEECH_FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 6.0)"
+const LEECH_FURY_RIM := 0.6                ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
+const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## obwódka `flare` z normalnych; Pijawka ma własną, bo jej fałdy zapalały cały grzbiet
+const LEECH_FLARE_EDGE := "abs(dot(normalize(v_out + vec3(0.0, 0.0, 1.0e-4)), VIEW)), 6.0) * (1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0)) * smoothstep(0.0, 0.4, dot(NORMAL, normalize(v_out + vec3(0.0, 0.0, 1.0e-4)))) * texture(orm_tex, UV).r * (1.0 - tail)"      ## …liczoną od osi ciała (`leech_skin.gd rim`): świeci obrys, a nie krawędzie płyt, fałdy ani gardło (tam skóra patrzy ku osi)
 const DEFORM := {
 	"cma": """
 uniform float wing = 0.0;               // kąt machnięcia (°): skrzydła po obu stronach wychylają się w przeciwne strony wokół pionu
@@ -1039,6 +1043,7 @@ var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
 var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
+var _leech_phase := 1                        ## Pijawka: faza walki z kontraktu widoku (rozdarcia na skórze, leech_skin.gd)
 var _leech: LeechMotion = null                ## Pijawka: krzywa kręgosłupa, szczęki i ogon (leech_motion.gd)
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
@@ -1241,6 +1246,12 @@ func motion_context(info: Dictionary) -> void:
 		_vein_info = info
 	if _leech != null:
 		_leech.info(info)
+		_leech_phase = int(info.get("phase", 1))
+		if _pins is LeechSkin:
+			if bool(info.get("asleep", false)):
+				(_pins as LeechSkin).rest(_mats)
+			elif bool(info.get("hidden", false)):
+				(_pins as LeechSkin).sink(_mats, _leech_phase)
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
 	if _spec.get("ceiling_grip", false):
@@ -2840,7 +2851,7 @@ func setup(k: String, veiled := false) -> bool:
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	_pins = null
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
-		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else BodyWounds.new()
+		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else (LeechSkin.new() if kind == "leech" else BodyWounds.new())
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -3049,6 +3060,8 @@ func setup(k: String, veiled := false) -> bool:
 		_wound_data()
 		if _pins is VeinSkin:
 			(_pins as VeinSkin).fit(_sk, _mesh, _scale)
+		elif _pins is LeechSkin:
+			(_pins as LeechSkin).fit(_sk, _mesh, _scale)
 		else:
 			_muzzle_rest()
 	return true
@@ -3065,6 +3078,9 @@ func _prepare_materials(veiled: bool) -> void:
 	if String(_spec.get("rig", "")) == "vein":           # przed pustymi podmianami niżej: puls i oczy zajmują wolne miejsca kodu
 		code = code.replace("//WOUNDFN", VeinSkin.fn()).replace("//WOUNDFRAG", VeinSkin.WOUND_FRAG)
 		code = code.replace("//VERTEX", VeinSkin.LIFE_FN).replace("//VARYROUGH", VeinSkin.LIFE_FRAG)
+	if kind == "leech":
+		code = code.replace("//WOUNDFN", LeechSkin.fn()).replace("//WOUNDFRAG", LeechSkin.WOUND_FRAG)
+		code = code.replace("//VERTEX", LeechSkin.WATER_FN).replace("//VARYROUGH", LeechSkin.WATER_FRAG)
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "leech":
 		code = code.replace(FLARE_EDGE, LEECH_FLARE_EDGE)
@@ -3143,6 +3159,7 @@ func _prepare_materials(veiled: bool) -> void:
 		if kind == "leech":
 			for m in _death_meshes:                    # ogon to osobna siatka w tej samej skórze
 				(m as MeshInstance3D).set_surface_override_material(0, sm)
+				(m as MeshInstance3D).set_instance_shader_parameter("tail", 0.0 if m == _mesh else 1.0)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
 			_plate_mats[int(String(src.resource_name).substr(5))] = sm      # skorupa Łupacza: Plate0 kark, Plate1 środek, Plate2 zad (rig_lupacz.py)
@@ -3515,6 +3532,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if skip_skeleton:
 		if _vein_rig != null:
 			(_pins as VeinSkin).away(_mats, _vein_info, _dead)
+		elif _leech != null:
+			(_pins as LeechSkin).live(delta, _mats, _leech_phase, true)
 		_skipped = true
 		_prev_anim = anim
 		return
@@ -5248,6 +5267,14 @@ func vein_points() -> Dictionary:
 func take_vein_opened() -> Array:
 	return (_pins as VeinSkin).take_opened(_sk) if _vein_rig != null else []
 
+## Ile wody jeszcze ścieka po Pijawce, 0..1 (krople w `view3d.gd`).
+func leech_soak() -> float:
+	return (_pins as LeechSkin).soak if _pins is LeechSkin else 0.0
+
+## Rozdarcia Pijawki otwarte zmianą fazy: [[miejsce, na zewnątrz ciała], …] w świecie (krew w `view3d.gd`).
+func take_leech_opened() -> Array:
+	return (_pins as LeechSkin).take_opened(_sk) if _leech != null else []
+
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])
 	var n := maxi(nfr, 1)
@@ -5296,10 +5323,11 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 				loop = false
 			var hu := _clip_t / clip_duration("hit") if _clip == "hit" and not _dead else 1.0
 			_leech.pose(delta, anim, fr, loop, sin(PI * minf(hu * 1.35, 1.0)) * (1.0 - hu))
-			for m in _mats:
-				(m as ShaderMaterial).set_shader_parameter("flare", LEECH_FURY_RIM * (0.6 + 0.4 * sin(_t * 11.0)) if _fury and not _dead else 0.0)
+			(_pins as LeechSkin).rim(_sk, _mats, LEECH_FURY_RIM * (0.6 + 0.4 * sin(_t * 11.0)) if _fury and not _dead else 0.0)
 			_tilt.transform = Transform3D.IDENTITY
 			_pivot.scale = Vector3.ONE * _scale
+			(_pins as LeechSkin).live(delta, _mats, _leech_phase, false)
+			_pins_update(delta)
 			return
 	_deform_overlay(d, prm, fh)
 	if _dead and _ragdoll != null:

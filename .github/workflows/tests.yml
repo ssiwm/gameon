@@ -118,6 +118,11 @@ jobs:
           godot --headless --path prototype -s tools/test_leech_planks.gd 2>&1 | tee leech_planks.log
           grep -a "\[LEECH-PLANKS\] PASS$" leech_planks.log
           ! grep -a "SCRIPT ERROR" leech_planks.log
+      - name: Skóra Pijawki — rozdarcia faz na obu bokach, rany od pocisków, woda po wynurzeniu, połysk, koszt (test_leech_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_leech_skin.gd 2>&1 | tee leech_skin.log
+          grep -a "\[LEECH-SKIN\] PASS$" leech_skin.log
+          ! grep -a "SCRIPT ERROR" leech_skin.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
         run: |
           godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log

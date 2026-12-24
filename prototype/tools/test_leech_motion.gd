@@ -19,7 +19,7 @@ const WALL_Z := -1.70                       ## m: lico słupów przy tylnej ści
 const BASE_Z := Vector2(-1.6, 0.95)         ## m: z przodu stoi ściana wody fali; z tyłu, za ciałem, wznosi się muł i zaczynają słupy
 const BASE_IN := 0.95                       ## m od końca basenu do środka przekroju przy tafli (oś podstawy stoi 1,6 m, ale ciało się przegina, także w tył)
 const CUT := 0.3                            ## m pod taflą: najmniej tyle zostaje do uciętego końca ciała (najdłuższe sięgnięcie na brzeg)
-const EDGE := Vector2(0.10, 4.2)            ## krawędzie siatki względem spoczynku (0,1 i 99,9 percentyla): zgięcie karku o ok. 150° z rozwartą paszczą
+const EDGE := Vector2(0.10, 4.35)           ## krawędzie siatki względem spoczynku (0,1 i 99,9 percentyla wszystkich krawędzi): zgięcie karku o ok. 150° z rozwartą paszczą
 const THICK := 0.72                         ## najmniejsza grubość przekroju względem spoczynku: skóra nie zapada się w zgięciu
 const TOP := 60.0                           ## px: spód wysokiej kładki (64 px) z luzem
 const JUMP := 0.25                          ## m na klatkę: tyle najwyżej przesuwa się paszcza poza wyrzutem
@@ -954,7 +954,7 @@ func _edges(st: Dictionary) -> void:
 	var idx: PackedInt32Array = _body["i"]
 	var rest: PackedVector3Array = _body["v"]
 	var pick := PackedInt32Array()
-	for t in range(0, idx.size() - 2, 21):
+	for t in range(0, idx.size() - 2, 3):
 		for k in 3:
 			pick.append(idx[t + k])
 	var p := _skin(_body, pick)

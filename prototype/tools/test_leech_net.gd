@@ -3,8 +3,8 @@ extends SceneTree
 ##  - zwrot bossa u klienta jest taki jak na serwerze, także gdy najbliższy gracz stoi po drugiej stronie, a w zapowiedzi plucia od pierwszej
 ##    klatki w stronę znacznika;
 ##  - chwyt klienta stojącego po prawej: przypięty po prawej, boss od razu zwrócony do niego, choć przedtem patrzył w lewo, trafienie w chwycie
-##    daje reakcję (`hit_seq`) z kierunkiem kuli, cofnięcie po uwolnieniu bez skoku obrazu; zwoje ogona są przy ofierze na obrazie u hosta i u
-##    klienta, a postęp uwalniania (QTE) spóźnia się u klienta najwyżej o LATE s;
+##    daje reakcję (`hit_seq`) z kierunkiem kuli i ranę w tym samym miejscu (`hit_at`), cofnięcie po uwolnieniu bez skoku obrazu; zwoje ogona są
+##    przy ofierze na obrazie u hosta i u klienta, a postęp uwalniania (QTE) spóźnia się u klienta najwyżej o LATE s;
 ##  - fala: dołączający widzi wysoką wodę; porażka, śmierć w ostrzeżeniu i śmierć w czasie fali kończą ją u klientów razem z paskiem HUD;
 ##  - dołączający po śmierci nie widzi ciała ani kręgów i nie ma strefy trafień.
 ## Numer kroku idzie w `max_hp` (STEP0 + krok), bo `_sync` i tak go rozsyła. Klient potwierdza sprawdzony krok kryptonimem „ackN” (`callsign`,
@@ -17,6 +17,7 @@ const MID := 1112.0
 const RAMP := 4.0                        ## s: tyle rośnie postęp uwalniania w próbie
 const LATE := 0.1
 const COIL := 0.30                       ## m: tak daleko od ofiary najwyżej jest środek zwojów
+const HIT_AT := Vector2(6.0, -28.0)      ## trafienie w chwycie, px od Pijawki
 const DECK := 27.0 * 16.0 - 1.0          ## wysoka kładka: poza zasięgiem zasadzki i fali
 
 var _failed := false
@@ -188,7 +189,7 @@ func _host() -> void:
 	_check(await _until(func() -> bool:                # strzał co 0,4 s, aż klient zobaczy reakcję
 		if Time.get_ticks_msec() - int(shot[0]) > 400:
 			shot[0] = Time.get_ticks_msec()
-			_b.take_hit({"amount": 1.0, "pos": _b.global_position, "dir": Vector2.LEFT, "w": 0})
+			_b.take_hit({"amount": 1.0, "pos": _b.global_position + HIT_AT, "dir": Vector2.LEFT, "w": 0})
 		_b._grab_dmg = _ramp() * _b.max_hp * float(_b.GRAB_FRAC)
 		return _acked(other, 3), 40.0), "klient zobaczył reakcję na trafienie w chwycie")
 	_b._release(true)
@@ -314,6 +315,7 @@ func _stay() -> void:
 	_check(faced and await _until(pinned, 0.5), "przypięty po swojej stronie (%.0f px na prawo), boss od pierwszej klatki zwrócony do niego" % (_me.global_position.x - _b.global_position.x))
 	var seq := int(_b.view_info()["hit_seq"])
 	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0) and int(_b.view_info()["hit_push"]) == -1, "trafienie w chwycie: reakcja u klienta, w stronę lotu kuli (%d)" % int(_b.view_info()["hit_push"]))
+	_check((_b.view_info()["hit_at"] as Vector2).distance_to(HIT_AT) < 2.0, "rana u klienta w tym samym miejscu co na serwerze (%s)" % _b.view_info()["hit_at"])
 	var gap := await _coil_gap(_me, RAMP + 0.5)      # cały cykl postępu: zawsze trafi na zaciśnięte zwoje
 	_check(gap.x <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m; puszczające %.2f m)" % [gap.x, gap.y])
 	var late := PackedFloat32Array()
