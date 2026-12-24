@@ -185,6 +185,7 @@ def in_blender(src, dst):
             for l in f.loops:
                 l[uvl].uv = at(l.vert.co)
             del todo[f]
+        bmesh.ops.remove_doubles(bm, verts=skin_verts(), dist=2e-5)   # wygładzanie zsuwa sąsiadów w jeden punkt; z innymi wagami rozjeżdżałyby się w ruchu
         left = len(rims())
         bm.normal_update()
         bm.to_mesh(me)

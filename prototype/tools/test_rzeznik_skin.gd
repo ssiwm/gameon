@@ -51,6 +51,7 @@ const LEAP_MAX := 15.0                      ## m/s: najszybszy ruch dłoni z tas
 const WALL_LEAP := 25.0                     ## …a łokcia przy murze, stopniu i pod niskim stropem (prawie prosta ręka zgina się tam w jednej klatce; w etapie 3 dłoń do 62)
 const DIVE := -0.01                         ## m: najniżej tyle tasak w którejkolwiek klatce upadku (stal nie podpiera ciała: bez IK ręki do −0,24)
 const DIVE_FAST := -0.025                   ## …a w 120 i 144 kl./s w pierwszych 0,05 s po ciosie (0,02), zanim ręka przejmie ostrze (REST_BLADE_LIFT)
+const HULL_OFF := 0.015                     ## m modelu: tyle punkt otoczki z pliku może odstawać od skóry (w miejscach po strzępach starej siatki: 4% punktów)
 const LINKS := 100                          ## ogniwa: pierś 11, biodra 29 i 24, nadgarstki po 18 (`rzeznik_chains.py`)
 const LINK_POINTS := 24                     ## wierzchołki jednego ogniwa po scaleniu szwów UV
 const LINK_TILE := Rect2(187.0 / 2048.0, 1329.0 / 2048.0, 176.0 / 2048.0, 176.0 / 2048.0)      ## kafel stali w atlasie ciała
@@ -1662,6 +1663,31 @@ func _chains() -> void:
 	_ok(other == 1 and int(split["open"]) <= OPEN_MAX, "skóra w jednym kawałku, bez strzępów: %d, otwartych krawędzi %d" % [other, split["open"]])
 	_ok(links.size() == LINKS and links.all(func(l: PackedInt32Array) -> bool: return l.size() == LINK_POINTS) and soft == 0,
 		"%d ogniw łańcuchów, wszystkie sztywne (giętkich %d)" % [links.size(), soft])
+	# otoczka ciała z pliku (SPEC `hull`): zwłoki liczą się na niej, więc jej punkty muszą leżeć na skórze tej siatki
+	var cells := {}
+	for v in vs.size():
+		var cell := Vector3i((vs[v] / HULL_OFF).floor())
+		if not cells.has(cell):
+			cells[cell] = PackedVector3Array()
+		cells[cell].append(vs[v])
+	var sk: Skeleton3D = e.get("_sk")
+	var steel: PackedByteArray = e.get("_weapon_skin")
+	var hull: Array = e.get("_hull")
+	var off := 0
+	for i in hull.size():
+		if steel[i] == 1:
+			continue
+		var q := Vector3.ZERO
+		for inf: Array in hull[i]:
+			q += sk.get_bone_global_rest(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+		var near := INF
+		for x in [-1, 0, 1]:
+			for y in [-1, 0, 1]:
+				for z in [-1, 0, 1]:
+					for pt: Vector3 in cells.get(Vector3i((q / HULL_OFF).floor()) + Vector3i(x, y, z), PackedVector3Array()):
+						near = minf(near, q.distance_to(pt))
+		off += int(near > HULL_OFF)
+	_ok(hull.size() > 800 and steel.count(1) > 10 and off <= hull.size() * 0.05, "otoczka ciała z pliku leży na skórze: %d z %d punktów dalej niż %.1f cm" % [off, hull.size(), HULL_OFF * 100.0])
 	if links.is_empty():
 		e.free()
 		return
@@ -1701,7 +1727,6 @@ func _chains() -> void:
 	var points := PackedInt32Array()
 	for l in links:
 		points.append_array(l)
-	var sk: Skeleton3D = e.get("_sk")
 	var worst := {}
 	var sunk := {}
 	var tag := [""]

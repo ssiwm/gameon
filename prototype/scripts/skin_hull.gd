@@ -179,6 +179,22 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 	return hull
 
 
+## Otoczka zapisana przez `tools/bake_enemy_hull.gd`: {"bones": [nazwy], "samples": [[kość, x, y, z, waga, …], …]} — ten sam kształt co `build`.
+static func from_file(path: String, sk: Skeleton3D, cache_key: String) -> Array:
+	if _cache.has(cache_key):
+		return _cache[cache_key]
+	var data: Dictionary = (load(path) as JSON).data
+	var bones: Array = (data["bones"] as Array).map(func(n: String) -> int: return sk.find_bone(n))
+	var hull := []
+	for row: Array in data["samples"]:
+		var sample := []
+		for k in range(0, row.size(), 5):
+			sample.append([bones[int(row[k])], Vector3(row[k + 1], row[k + 2], row[k + 3]), float(row[k + 4])])
+		hull.append(sample)
+	_cache[cache_key] = hull
+	return hull
+
+
 ## Najniższy punkt otoczki nad podporą w układzie `to` (szkielet → układ gruntu). fast: pełny przebieg co FULL_EVERY s (licznik zmniejsza
 ## `tick`), pomiędzy tylko próbki do BAND nad najniższą, najwyżej CAND najniższych (ragdoll w każdej klatce upadku); kandydaci uniesieni
 ## ponad STALE — ciało obróciło się szybciej — od razu pełny przebieg. ground: ragdoll przy uskoku — wysokość punktu nad podporą pod nim
