@@ -8993,6 +8993,7 @@ func _land_foot(side: String) -> void:
 	_foot_ease.erase(side)
 
 ## Wyhamował szarżę: zaparta noga stoi, a tylna, niesiona w hamowaniu, dostawia się krokiem; zaparta wraca do postawy dopiero po niej (`one_step`).
+const SKID_STEP := 0.05                      ## s: tyle kroku ma już za sobą, bo stopa jest w powietrzu; pełny wisiał 0,2 s nad ziemią
 var _skidded := false
 func _skid_stop(on: bool) -> void:
 	if _skidded and not on and not _dead and not _airborne and _sp == 0 and _foot_world.has("Right") and _foot_world.has("Left"):
@@ -9001,7 +9002,7 @@ func _skid_stop(on: bool) -> void:
 		if not _foot_locks.has(lead):
 			_land_foot(lead)
 		_rush_feet = true
-		_steps[back] = [_foot_world[back], 0.0, 0.4 * (float(_leg_len[back][0]) + float(_leg_len[back][1])), 1.0]
+		_steps[back] = [_foot_world[back], SKID_STEP, 0.4 * (float(_leg_len[back][0]) + float(_leg_len[back][1])), 0.3]
 		_foot_locks.erase(back)
 		_foot_ease.erase(back)
 	_skidded = on
@@ -9049,7 +9050,11 @@ func _charge_step(anim: String) -> float:
 		return legs * float(_spec["lunge_pose"])
 	return 0.0
 
+var _feet_was := {}
 func _pose_biped(anim: String, delta: float) -> void:
+	if _blind != null:
+		for side: String in ["Right", "Left"]:
+			_feet_was[side] = _gp(_b[side + "Foot"]).origin
 	_sk.reset_bone_poses()
 	if _skipped and not _dead:
 		_w.clear()                                    # wejście w kadr (sfera cięcia ma zapas ok. 40 px): od razu bieżąca poza, bez starych kotwic
@@ -9065,6 +9070,9 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_steps.clear()
 		_foot_ease.clear()
 	_skipped = false
+	var skid_from := {}                               # stopy z poprzedniej klatki (Ślepiec w hamowaniu)
+	if _blind != null and _blind.mind == BlindMotion.Mind.SKID:
+		skid_from = _feet_was
 	var key := "walk" if anim == "run" else anim
 	if not ["idle", "walk", "windup", "sleep", "air", "stun", "charge", "skid"].has(key):
 		key = "idle"                                  # nazwa spoza zestawu (np. sprite bossa) — stoi
@@ -9168,6 +9176,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["fR"] = stand["fR"]
 		p["fL"] = stand["fL"]
 		_rush_feet = float(_w["charge"]) + float(_w["skid"]) > 0.004 * sum and anim != "run"
+	if key == "skid" and not skid_from.is_empty():
+		_blind.skid_feet(p, skid_from, delta)
 	if not _dead and not _motion_values.is_empty():
 		p = _authored_biped(p)
 		# gest bez kanałów stóp (Kapłan: ritual, summon, bless) w marszu nie zatrzymuje kroku: stopy dalej z klipu chodu, a gest niesie
