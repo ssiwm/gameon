@@ -524,6 +524,21 @@ func _test_ledge_fall() -> void:
 	player.set_physics_process(true)
 	await get_tree().physics_frame
 
+## Połączony klient bez sieci (NoiseMgr.is_server() = false) dla kodu, który u klienta liczy sam.
+class ClientPeer extends MultiplayerPeerExtension:
+	func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
+		return MultiplayerPeer.CONNECTION_CONNECTED
+	func _get_unique_id() -> int:
+		return 2
+	func _is_server() -> bool:
+		return false
+	func _poll() -> void:
+		pass
+	func _get_available_packet_count() -> int:
+		return 0
+	func _close() -> void:
+		pass
+
 # ---------------------------------------------------------------- Podsłuchacz: pole ochronne, fala alarmu, limit krzyków (ENEMY_PLAN.md F3.8)
 
 ## Krzyk Podsłuchacza: pole ochronne (−90%) przez `shield.time` od krzyku, zapowiedź nadal do zabicia, fala przywołania (dalsi budzą się później), kolejne krzyki sięgają bliżej,
@@ -603,9 +618,11 @@ func _test_listener() -> void:
 	l._beh.scream()
 	l._set_ai_state(l._derive_ai_state())
 	var resets0 := int(l.view_info()["resets"])
+	l._ring = 0.5
+	var ringing: bool = l._ring > 0.0
 	l.reset_enemy()
 	var after: Dictionary = l.view_info()
-	check("Podsłuchacz/restart: w krzyku gasi nasłuch, pole i zapowiedź i daje znak widokowi", l._heed_t == 0.0 and not bool(after["shield"]) and not bool(after["winding"]) and int(after["resets"]) == resets0 + 1 and l.ai_name() == "listen", "%s resets %d → %d" % [l.ai_name(), resets0, int(after["resets"])])
+	check("Podsłuchacz/restart: w krzyku gasi nasłuch, pole, falę i zapowiedź i daje znak widokowi", ringing and l._ring == 0.0 and l._heed_t == 0.0 and not bool(after["shield"]) and not bool(after["winding"]) and int(after["resets"]) == resets0 + 1 and l.ai_name() == "listen", "%s resets %d → %d" % [l.ai_name(), resets0, int(after["resets"])])
 	# u klienta działa sam znak (`_behavior_fx`), bez `reset_enemy`
 	l._heed_t = 1.5
 	l._view_windup_remaining = 0.4
@@ -631,6 +648,31 @@ func _test_listener() -> void:
 	var info := {"amount": 10.0, "dir": Vector2.RIGHT, "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet"}
 	var res: Dictionary = l.take_hit(info.duplicate())
 	check("Podsłuchacz/pole: trafienie 10 → 1 HP (−90%) i szary hitmarker (mat 1)", absf((hp0 - l.hp) - 1.0) < 0.01 and int(res["mat"]) == 1, "%.2f mat=%s" % [hp0 - l.hp, res.get("mat")])
+	check("Podsłuchacz/pole: widok wie, że kulę stłumiło pole", l.hit_zone & l.HIT_FIELD != 0)
+	var copy = load("res://scripts/enemy_listener.gd").new(l)
+	copy.apply_net_bits(l._beh.net_bits())
+	check("Podsłuchacz/pole: dołączający dostaje resztę czasu pola", l._beh.shield_t > 0.5 and absf(copy.shield_t - l._beh.shield_t) <= 0.011, "%.2f / %.2f" % [copy.shield_t, l._beh.shield_t])
+	# klient (NoiseMgr na chwilę z peerem klienta): cztery zgubione paczki (0,2 s) nie zatrzymują pola, spóźniona o 30 i o 200 ms nie cofa go
+	# w górę, nowy krzyk ustawia je od nowa
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	NoiseMgr._mp = api
+	var as_client: bool = not NoiseMgr.is_server()
+	copy.apply_net_bits(45)
+	var fell := []
+	for i in 12:
+		copy.present(1.0 / 60.0)
+		fell.append(copy.shield_t)
+	NoiseMgr._mp = own
+	for late in [28, 45]:
+		copy.apply_net_bits(late)
+		fell.append(copy.shield_t)
+	var down := true
+	for i in range(1, fell.size()):
+		down = down and fell[i] <= fell[i - 1]
+	copy.apply_net_bits(140)
+	check("Podsłuchacz/pole: u klienta reszta pola tylko maleje, także bez paczek", as_client and NoiseMgr.is_server() and down and absf(fell[13] - 0.25) < 0.01 and copy.shield_t == 1.4, "%.2f → %.2f, klient %s" % [fell[13], copy.shield_t, as_client])
 	hp0 = l.hp
 	l.take_bullet(l.global_position, 10.0)
 	check("Podsłuchacz/pole: pocisk bota (take_bullet) też −90%", absf((hp0 - l.hp) - 1.0) < 0.01, "%.2f" % (hp0 - l.hp))
@@ -638,7 +680,9 @@ func _test_listener() -> void:
 	var melee := info.duplicate()
 	melee["type"] = "melee"
 	melee["amount"] = 4.0
+	await get_tree().physics_frame                       # trafienia z jednej klatki fizyki sumują strefy
 	l.take_hit(melee)
+	check("Podsłuchacz/pole: cios w zwarciu nie jest dla widoku trafieniem w pole", l.hit_zone & l.HIT_FIELD == 0)
 	check("Podsłuchacz/pole: cios w zwarciu przechodzi przez pole w całości (FUN_PLAN.md P1.4)", absf((hp0 - l.hp) - 4.0) < 0.01, "%.2f" % (hp0 - l.hp))
 	await get_tree().create_timer(0.35).timeout
 	check("Podsłuchacz/fala: bliższy wrogi budzi się pierwszy (po ≈ 0,2–0,4 s), dalszy jeszcze nie musiał", near.active and near._has_lead, "near=%s far=%s" % [near.active, far.active])
