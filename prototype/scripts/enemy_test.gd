@@ -791,6 +791,9 @@ func _test_death_voice() -> void:
 			if k in ["mimik", "kaplan", "zerca", "podsluchacz"]:
 				Audio._last_ms.clear()
 				e._scream_fx()                                          # krzyk idzie pewnym pakietem i przychodzi po śmierci
+			elif k == "lupacz":
+				Audio._last_ms.clear()
+				e._beh.fx("plate0")
 			var cries := 0
 			var roars := []
 			var over := []
@@ -810,7 +813,7 @@ func _test_death_voice() -> void:
 			await get_tree().physics_frame
 	Audio._listener_pos = ear
 	strip.queue_free()
-	check("głos śmierci: %s — raz, własny ryk, krzyk i pisk urwane, spóźniony krzyk milczy, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
+	check("głos śmierci: %s — raz, własny ryk, krzyk i pisk urwane, spóźnione milczą, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
 
 ## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
 ## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.
