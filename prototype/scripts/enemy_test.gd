@@ -5165,6 +5165,10 @@ func _test_skoczek_fight() -> void:
 	var client_drop: bool = b._drop_bit
 	b.apply_net_bits(0)
 	check("Skoczek/głos: klient czyta spadek z migawki", client_drop and not b._drop_bit)
+	var washed := _spawn("skoczek", s.global_position)
+	washed.set_physics_process(false)
+	check("Skoczek/restart: licznik zmywania ran idzie w migawce i nie rusza reszty bitów", _wash_net(washed))
+	washed.queue_free()
 	s.active = false
 	b.stir_t = 0.0
 	b._hissed = false
@@ -6767,6 +6771,7 @@ func _test_trzosek_weight() -> void:
 		var vi: Dictionary = w.view_info()
 		bits = bits and w._beh.net_bits() == b and bool(vi["coil"]) == (b & 8 != 0) and bool(vi["down"]) == (b & 16 != 0) and w._beh.veering == (b & 32 != 0) and int(vi["mass"]) == b >> 6
 	check("Trzosek/sieć: przysiad, przewrócenie, obrót w poślizgu i masa dochodzą do klienta i do widoku", bits)
+	check("Trzosek/restart: licznik zmywania ran idzie w migawce i nie rusza reszty bitów", _wash_net(w))
 	w.queue_free()
 	Pack._bound_free = 0.0
 	player.hp = hp0
@@ -7055,3 +7060,16 @@ func _test_return_home_stuck() -> void:
 	for n in [e, wall, strip]:
 		n.queue_free()
 	await get_tree().physics_frame
+
+## Restart misji u serwera podnosi `washes` (widok zmywa rany), a klient czyta tę samą wartość z migawki; cztery restarty z rzędu, każdy inny niż poprzedni.
+func _wash_net(e: Node2D) -> bool:
+	var ok := true
+	for i in 4:
+		var was := int(e.view_info()["washes"])
+		e.reset_enemy()
+		var now := int(e.view_info()["washes"])
+		var bits: int = e._beh.net_bits()
+		e._beh.washes = was
+		e._beh.apply_net_bits(bits)
+		ok = ok and now != was and int(e.view_info()["washes"]) == now and e._beh.net_bits() == bits
+	return ok

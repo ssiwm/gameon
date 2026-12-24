@@ -99,6 +99,7 @@ func _process(_delta: float) -> bool:
 		return false
 	_wounds()
 	_maw()
+	_restart()
 	_breath()
 	_spit()
 	_cost()
@@ -181,6 +182,23 @@ func _maw() -> void:
 	_ok(Vector3(g.x, g.y, g.z).distance_to(e.muzzle_world()) < 0.02, "krew idzie z pyskiem w biegu")
 	e.revive()
 	_ok((_par(e, "gore") as Vector4).w == 0.0, "po ożywieniu pysk czysty")
+	e.queue_free()
+
+## Restart misji: wilk, który go przeżył, nie przechodzi przez `revive`. Kapłan też leczy do pełna, więc samo zdrowie ran nie zmywa.
+func _restart() -> void:
+	var e := _make()
+	_step(e, "idle", 0.0, {"washes": 2})             # dołączający po dwóch restartach
+	_seq += 1
+	_step(e, "idle", 0.0, {"washes": 2, "hit_at": Vector2(3.0, -8.0), "hp_frac": 0.8})
+	_bite(e, "bite")
+	_step(e, "idle", 0.0, {"washes": 2, "hp_frac": 1.0})
+	_ok(int((e.get("_pins") as BodyWounds).count()) == 1 and (_par(e, "gore") as Vector4).w > 0.0, "uleczony do pełna: rana i krew na pysku zostają")
+	_seq += 1                                      # trafienie tuż przed restartem przychodzi w tej samej paczce co nowy licznik
+	_step(e, "idle", 0.0, {"washes": 3, "hit_at": Vector2(-3.0, -8.0)})
+	_ok(int((e.get("_pins") as BodyWounds).count()) == 0 and (_par(e, "gore") as Vector4).w == 0.0, "po restarcie misji żywy ma czyste ciało i pysk")
+	_seq += 1
+	_step(e, "idle", 0.0, {"washes": 3, "hit_at": Vector2(3.0, -8.0), "hp_frac": 0.8})
+	_ok(int((e.get("_pins") as BodyWounds).count()) == 1, "nowa kula znów rani")
 	e.queue_free()
 
 func _puffs(list: Array) -> Array:

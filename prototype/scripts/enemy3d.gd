@@ -1388,6 +1388,8 @@ func motion_context(info: Dictionary) -> void:
 			_drop_shout()
 			_just_reset = true
 		_resets = int(info["resets"])
+	if info.has("washes"):
+		_wash_info(info)
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	_shouting = bool(info.get("shield", false))
@@ -1395,6 +1397,15 @@ func motion_context(info: Dictionary) -> void:
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
 	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
+
+## Restart misji u Trzoska i Skoczka: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
+func _wash_info(info: Dictionary) -> void:
+	var n := int(info["washes"])
+	if n != _washes and not _dead:                         # martwego czyści `revive`; dołączający nie ma jeszcze ran, więc zastany licznik nic mu nie zmywa
+		_clear_pins()
+		_clean_maw()
+		_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # trafienia sprzed restartu nie ranią już czystego ciała
+	_washes = n
 
 ## Restart misji w środku zapowiedzi albo krzyku: żywy model nie dogrywa ich, tylko od razu czuwa.
 func _drop_shout() -> void:
@@ -2795,6 +2806,7 @@ var _clip := ""
 var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
 var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
+var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek)
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
@@ -4885,6 +4897,13 @@ func _set_hp_frac(f: float) -> void:
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("wound_grow", 1.0 + float(cfg.get("grow", 0.0)) * (1.0 - f))
 
+## Krew z pyska po ugryzieniu. Jedzący przy zwłokach dostaje swoją od nowa w `_gore_update`.
+func _clean_maw() -> void:
+	if _maw > 0:
+		_maw = 0
+		for m in _mats:
+			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
+
 func _clear_pins() -> void:
 	if _pins != null:
 		_pins.clear(_wound_mats)
@@ -5714,10 +5733,7 @@ func revive() -> void:
 		_vein_rig.reset()
 	_run_t = 0.0
 	_clear_pins()
-	if _maw > 0:
-		_maw = 0
-		for m in _mats:
-			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
+	_clean_maw()
 	_ragdoll = null
 	_rag_wait = false
 	_hr_x = Vector4.ZERO
