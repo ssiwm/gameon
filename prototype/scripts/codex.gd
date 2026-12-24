@@ -42,8 +42,8 @@ const ENEMIES := [
 		"Hangs from the ceiling above a passage and drops on whoever walks under it.",
 		"Look up before you cross a gap, and keep moving."],
 	["slepiec", "slepiec", "idle", "BLIND ONE", "Blind hunter",
-		"Cannot see — only hears. Walks to the source of the last noise and searches around it. Every so often it stops, clicks and listens. Head jerks up: it heard something quiet. Head drops low: it is about to charge. A shriek: it is already running.",
-		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running: if it charges into a wall, it is stunned for a moment."],
+		"Cannot see — only hears. Walks to the source of the last noise and searches around it. Every so often it stops, clicks and listens. A click and the head jerks up: it heard something quiet. Head drops fast: it is about to charge. A shriek: it is already running.",
+		"Crouch ({crouch}) and walk past, but keep a meter away. Activate the lure here ({overcharge}) and move away. Loud guns and the lure bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
 		"Stands motionless and listens. If it sees or hears you it screams, and every enemy nearby gets a trail to your position.",
 		"Kill it quietly — the machete is almost silent — or avoid its line of sight altogether."],
@@ -122,7 +122,10 @@ static func bestiary() -> Array:
 ## Portret wpisu: render modelu 3D z art/portraits/, a gdy go brak — dotychczasowy rysunek (`fallback`).
 static func _portrait_of(id: String, fallback: Dictionary) -> Dictionary:
 	var path := PORTRAITS + id + ".png"
-	return {"type": "image", "path": path} if ResourceLoader.exists(path) else fallback
+	return {"type": "image", "path": path, "shadow": SHADOWS.get(id, Vector2(0.5, 0.9))} if ResourceLoader.exists(path) else fallback
+
+## Cień pod stopami: środek i szerokość w ułamkach szerokości portretu. Ślepiec wyciąga dłoń daleko przed siebie, więc stoi z lewej.
+const SHADOWS := {"slepiec": Vector2(0.33, 0.59)}
 
 ## Nazwa wpisu bestiariusza (klucz tłumaczenia) — komunikat o nowym wpisie.
 static func beast_name(id: String) -> String:

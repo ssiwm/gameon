@@ -1174,17 +1174,20 @@ func _nest_entry(loc: String, page: Node) -> void:
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis gniazda (liczby z `nest.gd`, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
-## Ślepiec (1.7.1031): opis wymienia każdy znak, po którym gracz pozna jego stan, także klik i wrzask, w języku gry; portret ma mipmapy.
+## Ślepiec (1.7.1031): opis wymienia klik, wrzask i oba ruchy głowy w języku gry; portret z wyciągniętą dłonią
+## (starszy, stojący prosto, był węższy) ma mipmapy.
 func _blind_entry(loc: String, page: Node) -> void:
 	_blind_seen += 1
 	var before := _fails
 	var text: String = page._text.text
-	for word: String in (["klika", "Głowa w górę", "Głowa nisko", "Wrzask"] if loc == "pl" else ["clicks", "Head jerks up", "Head drops low", "shriek"]):
+	for word: String in (["klika", "głowa w górę", "opuszcza głowę", "Wrzask"] if loc == "pl" else ["clicks", "head jerks up", "Head drops fast", "shriek"]):
 		if not text.contains(word):
 			_fail("%s: opis Ślepca bez „%s”: %s" % [loc, word, text])
 	var tex := load("res://art/portraits/slepiec.png") as Texture2D
 	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
 		_fail("portret Ślepca: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	elif tex.get_width() < tex.get_height() * 0.56:
+		_fail("portret Ślepca nie jest z nasłuchu: %s" % tex.get_size())
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Ślepca (znaki i głosy, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
