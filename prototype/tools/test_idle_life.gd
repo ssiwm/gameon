@@ -242,6 +242,11 @@ func _check_heed(k: String, a: Node3D, b: Node3D) -> void:
 	var fwd := (sk_a.global_transform.basis * (r * (sk_a.global_transform.basis.inverse() * Vector3.RIGHT))).normalized()
 	var hip := rad_to_deg(sk_a.get_bone_global_pose(hips).basis.orthonormalized().get_rotation_quaternion().angle_to(
 			sk_b.get_bone_global_pose(hips).basis.orthonormalized().get_rotation_quaternion()))
+	if a.get("_blind") != null:
+		# Ślepiec (raport Slepiec-AAA etap 2) prostuje się z kucek za dźwiękiem: skłon bioder jest zamierzony, obrót ciała wokół pionu nie
+		var turn := sk_a.get_bone_global_pose(hips).basis.orthonormalized() * sk_b.get_bone_global_pose(hips).basis.orthonormalized().inverse()
+		var ahead := turn * Vector3.RIGHT
+		hip = rad_to_deg(absf(atan2(ahead.z, ahead.x)))
 	print("[IDLE-LIFE] %s nasłuch: głowa %.1f° od kontrolnego, przód głowy z = %.2f, biodra %.2f°" % [k, ang, fwd.z, hip])
 	if k == "mimik":
 		_ok(ang < 0.5, "mimik: nasłuch zdradza przebranie (głowa %.1f°)" % ang)

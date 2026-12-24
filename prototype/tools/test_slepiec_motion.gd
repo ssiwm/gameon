@@ -8,6 +8,7 @@ extends SceneTree
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Gait := preload("res://scripts/gait_speed.gd")
+const Mind := preload("res://scripts/blind_motion.gd").Mind
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const BODY := 6.0                   ## px od osi ciała do lica ściany (połowa szerokości ciała)
@@ -39,8 +40,8 @@ func _make(seed_no := 11) -> Node3D:
 ## Jedna klatka jak w view3d.gd `_sync_enemies`: `vx` px/s ze znakiem (dodatnia w prawo), `flip` — przodem w lewo.
 func _step(e: Node3D, anim: String, vx := 0.0, sp := 0, flip := false) -> void:
 	e.position.x += vx * PX * DT
-	e.motion_context({"grounded": true, "rest": false, "alive": true})
-	e.pose(DT, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, sp, false, absf(vx), absf(vx) * DT)
+	e.motion_context({"grounded": true, "rest": false, "alive": true, "mind": Mind.COIL if anim == "coil" else Mind.REST})
+	e.pose(DT, "idle" if anim == "coil" else anim, flip, Color.WHITE, 0.0, 1, true, 0.0, sp, false, absf(vx), absf(vx) * DT)
 
 func _go(e: Node3D, secs: float, anim: String, vx := 0.0, sp := 0, flip := false) -> void:
 	for i in int(round(secs / DT)):
@@ -474,7 +475,8 @@ func _rag_after(e: Node3D, now: Dictionary) -> void:
 	for part: String in axis:
 		_ok(float(axis[part]) > 0.05, "łachman, %s: środek płata za plecami w każdej klatce, %.3f m modelu od ich osi (> 0,05)" % [part, axis[part]])
 
-## m modelu od osi pleców do środka płata `r`, ze znakiem: dodatnie za plecami.
+## m modelu od osi pleców do środka płata `r`, ze znakiem: dodatnie za plecami. Skrajne płaty wiszą po bokach bioder (ok. 0,2 m od środka) i w zwrocie
+## je opływają: przed ciałem są dopiero, gdy miną linię boku o 5 cm.
 func _behind(e: Node3D, now: Dictionary, r: int) -> float:
 	var b: Transform3D = now["rag_%d_2" % (r + 1)]
 	var spine := _spine(now, "Spine2") - _spine(now, "Hips")
@@ -482,7 +484,10 @@ func _behind(e: Node3D, now: Dictionary, r: int) -> float:
 	var back := spine.cross(fwd.cross(Vector3.UP)).normalized() * -1.0      # prostopadle do pleców, w tył
 	if back.dot(fwd) > 0.0:
 		back = -back
-	return signf((b.origin - _spine(now, "Hips")).dot(back)) * _axis(now, b.origin) / b.basis.get_scale().y
+	var k := b.basis.get_scale().y
+	var d := (b.origin - _spine(now, "Hips")) / k
+	var beside := absf(d.dot(fwd.cross(Vector3.UP).normalized())) > 0.15
+	return signf(d.dot(back) + (0.05 if beside else 0.0)) * _axis(now, b.origin) / k
 
 ## ° między płatem (od nasady do końca) a linią pleców (kark → biodra).
 func _off_back(now: Dictionary, from: Vector3, tip: Vector3) -> float:
@@ -505,15 +510,20 @@ func _rag() -> void:
 			if n.begins_with("rag_") or n.get_slice("_", 1) in SPINE or n.get_slice(":", 1) in SPINE:
 				now[n] = g * sk.get_bone_global_pose(i))
 	for c: Array in [["postój", "idle", 0.0, 10.0, 20.0], ["marsz", "walk", 65.0, 20.0, 32.0], ["szarża", "run", 168.0, 20.0, 60.0], ["zamach", "windup", 0.0, 12.0, 22.0], ["cios", "strike", 0.0, 10.0, 24.0],
-			["sen", "sleep", 0.0, 19.0, 28.0]]:
+			["zapowiedź", "coil", 0.0, 18.0, 32.0], ["sen", "sleep", 0.0, 19.0, 28.0]]:
 		var tilt: Array[float] = []
 		var axis := INF
 		if c[1] == "strike":                          # cios zaraz po zapowiedzi: całe 0,42 s klipu
 			e.trigger("attack")
-		for f in 75 if c[1] != "strike" else 25:
+		var brief: bool = c[1] in ["strike", "coil"]      # liczy się całe przejście, nie tylko poza po uspokojeniu
+		if c[1] == "coil":
+			for f in 60:
+				_step(e, "idle")
+				await process_frame
+		for f in 25 if brief else 75:
 			_step(e, c[1] if c[1] != "strike" else "idle", c[2])
 			await process_frame
-			if f < 45 and c[1] != "strike":
+			if f < 45 and not brief:
 				continue
 			for r in RAGS:
 				var a: Transform3D = now["rag_%d_1" % (r + 1)]
