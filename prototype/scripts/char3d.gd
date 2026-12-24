@@ -821,6 +821,7 @@ var _stride_c := {}                          ## stan kroku → [m na cykl, środ
 static var _gait_ev := {}                    ## ten sam klucz co `_strides` → strona → [faza początku podpory, faza końca, x stopy na początku, na końcu] albo {}
 var _gait_ev_c := {}                         ## stan kroku (nazwa jak w `_stride_c`) → zdarzenia z `_gait_ev`
 var _ev_back := false                        ## `_events_now` podało zdarzenia klipu tyłem: gra na własnej fazie `_back_ph`, a nie na `_phase`
+var _edge_flat := false                       ## bieg tyłem: but na krawędzi stopnia leży płasko, a dwa stopnie z rzędu to nie zbocze (`_ground_at`)
 ## Stopa w podporze przy ruszaniu i zatrzymaniu (`_plant_foot`)
 const PLANT_UP := 0.04                       ## m: stopa najwyżej tyle nad kostką postoju liczy się jako stojąca
 const UPHILL_RATE := 4.0                     ## 1/s: jak szybko tempo kroku dochodzi do prędkości na skosie
@@ -1275,6 +1276,8 @@ const ROOT_FEET := 0.30                      ## m: linia terenu najwyżej tyle p
 const LINE_RATE := 20.0                      ## 1/s: wygładzenie linii terenu (krawędź wejścia na schody)
 const LAND_MARGIN := 0.05                    ## m: zapas długości stopy przy lądowaniu (pięta tuż za krawędzią stopnia nie wchodzi w jego narożnik)
 const BACK_MARGIN := -0.05                   ## m: ... stopy w kroku w biegu tyłem w dół: liczy się grunt pod środkiem buta
+const TOE_GRIP := 0.16                       ## m: tyle czubka buta leży na stopniu w biegu tyłem (`_toe_grip`)
+const TOE_EDGE := 2.0                        ## px: ... niższa krawędź to nierówność, nie stopień
 const LAND_RATE := 30.0                      ## 1/s: wygładzenie gruntu przewidzianego lądowania (przewidywany punkt przechodzi przez krawędź stopnia)
 const REACH_RATE := 5.0                     ## 1/s: wygładzenie zejścia bioder po sięgnięcie stopy
 const REACH_SLACK := 0.97                    ## noga sięga gruntu prawie wyprostowana (zapas na zgięcie kolana)
@@ -6479,7 +6482,7 @@ func _ground_at(x: float, z: float, margin := 0.0) -> Array:
 	if not is_nan(heel) and not is_nan(toe):
 		# czubek stopy patrzy w stronę `_to_px` dodatniego x szkieletu — nachylenie liczone wzdłuż stopy w jej własnym kierunku
 		var run := absf(_to_px(Vector3(FOOT_TOE - FOOT_HEEL, 0.0, 0.0)).x) / WP_PER_M
-		if run > 0.05:
+		if run > 0.05 and not (_edge_flat and not smooth):
 			tilt = clampf(atan2((toe - heel) / WP_PER_M, run), -deg_to_rad(FOOT_TILT_MAX), deg_to_rad(FOOT_TILT_MAX))
 			if absf(toe - heel) > 0.5:
 				# zbocze opada dalej za niższym końcem stopy; na pojedynczej krawędzi stopnia but zostaje płasko i nie wchodzi w jej narożnik
@@ -6515,6 +6518,21 @@ func _pull_step(side: String, x: float, z: float, to: float, t_to: float, delta:
 			_foot_pull[side] = next
 			return back
 	return near
+
+## Przesunięcie stopy (m) w stronę czubka, z którym na stopniu leży co najmniej `TOE_GRIP` buta, a nie sam jego koniec; 0, gdy leży i bez
+## tego albo gdy to nie krawędź stopnia.
+func _toe_grip(x: float, z: float) -> float:
+	var top := float(_ground_at(x, z)[0])
+	if is_nan(top):
+		return 0.0
+	var at := x + FOOT_TOE - TOE_GRIP
+	for i in 9:
+		var g := float(_probe.call(_to_px(Vector3(at + TOE_GRIP * i / 7.0, 0.0, z)).x + ground_x_m * WP_PER_M))
+		if is_nan(g) or (i == 0 and top - g < TOE_EDGE):
+			return 0.0
+		if g >= top - 0.5:
+			return TOE_GRIP * i / 7.0
+	return 0.0
 
 ## Najniższa wysokość stopy w kroku (px), z której podnosząc się z prędkością `FOOT_UP_V` zdąży nad grunt, do którego dojdzie za najwyżej
 ## `FOOT_UP_AHEAD` s: przed podstopniem wyżej niż grunt pod nią, na gładkim zboczu tuż nad nim.
@@ -6821,6 +6839,11 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 			# lądowałaby nad biodrem (w górę zbocza): krótszy krok
 			pull = clampf(move_toward(x_td + pull, _under_body(side, x_td), FOOT_PULL_RATE.x * delta) - x_td, -FOOT_PULL_MAX, FOOT_PULL_MAX)
 			st["pull"] = pull
+		if runs_back:                                                 # tyłem czubek buta ma leżeć na stopniu, a nie muskać jego krawędź
+			var grip := _toe_grip(x_td + pull + _v_skel * t_to, z)
+			if grip > 0.0:
+				pull += grip
+				land = _ground_at(x_td + pull + _v_skel * t_to, z, margin)
 		var land_dx := _to_px(Vector3(x_td + pull + _v_skel * t_to, 0.0, 0.0)).x
 		# poza zasięgiem sondy (strome schody): dalej po nachyleniu terenu, co najmniej tak nisko, jak sięga sonda
 		var land_abs := _body_y - (float(land[0]) if not is_nan(float(land[0])) else minf(_line_slope * land_dx, -PROBE_DOWN))
@@ -7037,6 +7060,7 @@ func _terrain_pose(delta: float) -> void:
 	_leg_lim = (_gp(_b["LeftUpLeg"]).origin.y + line_was + _dip - _ankle_y - lerpf(FOOT_UNDER_HIP.x, FOOT_UNDER_HIP.y, low)) * WP_PER_M
 	var lowest := root_stand
 	var limit := lerpf(STAND_STEP.x, STAND_STEP.y, low)
+	_edge_flat = stepping and _ev_back and _run_shares().x > 0.5
 	for side in ["Left", "Right"]:
 		var x := _foot_x(side)
 		var z := _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z

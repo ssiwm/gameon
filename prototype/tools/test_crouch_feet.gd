@@ -18,6 +18,7 @@ const DROP := 0.32                           ## m: po zawróceniu, w klatce zmia
 const BACK_MISS := 0.18                      ## część podpór w biegu tyłem, w których podeszwa ani razu nie jest bliżej stopnia niż 4 cm (przodem 0,19)
 const BACK_DROP := 0.40                      ## m: tyle kostka opada tam względem bioder najwyżej w 1/30 s (przodem 0,34)
 const BACK_LIFT := 0.40                    ## m: ... i największe jej uniesienie w tym czasie (bieg przodem 0.31; szarpnięcie w górę przy odrywaniu 0.60)
+const BACK_BARE := 0.04                    ## część podpór na zsypie (4 px co 4 px), w których na stopniu leży mniej niż 1 px buta: sam czubek muska krawędź
 const PHASES := 16
 const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
@@ -134,6 +135,22 @@ func _back_stairs() -> bool:
 	var miss := 0
 	var drop := [0.0, ""]
 	var lift := [0.0, ""]
+	var rests := 0
+	var bare := 0
+	for who: String in ["male_hazmat", "female_scav", "male_scav"]:
+		for k in 4:
+			_start(["bieg tyłem", "gravel", "run", true, false, -70.0 + 2.3 * k, 110, who, {20: "1"}])
+			var best := {}
+			for i in 110:
+				_step()
+				for side: String in ["Left", "Right"]:
+					if _tick >= 50 and bool((_c._ft[side] as Dictionary).get("c", false)):
+						best[side] = maxf(float(best.get(side, 0.0)), _rest_px(side))
+					elif best.has(side):                                 # koniec podpory
+						rests += 1
+						bare += int(float(best[side]) < 1.0)
+						best.erase(side)
+			_c.free()
 	for who: String in ["male_hazmat", "female_medic", "male_scav"]:
 		for k in 6:
 			_start(["bieg tyłem", "dig12", "run", true, false, -70.0 + 2.0 * k, 110, who, {20: "1"}])
@@ -157,9 +174,23 @@ func _back_stairs() -> bool:
 					if a.size() > 2 and float(a[-1]) - float(a[-3]) > float(lift[0]):
 						lift = [float(a[-1]) - float(a[-3]), "%s %d, klatka %d" % [who, k, _tick]]
 			_c.free()
-	var ok := stands > 100 and miss <= BACK_MISS * stands and float(drop[0]) <= BACK_DROP and float(lift[0]) <= BACK_LIFT
-	print("[CROUCH-FEET] %s  back: podpory bez dotknięcia stopnia %d z %d (≤ %.0f%%); opadanie stopy %.2f m w 1/30 s (≤ %.2f) %s; unoszenie %.2f m (≤ %.2f) %s" % ["PASS" if ok else "FAIL", miss, stands, 100.0 * BACK_MISS, drop[0], BACK_DROP, drop[1], lift[0], BACK_LIFT, lift[1]])
+	var ok := stands > 100 and miss <= BACK_MISS * stands and float(drop[0]) <= BACK_DROP and float(lift[0]) <= BACK_LIFT and rests > 60 and bare <= BACK_BARE * rests
+	print("[CROUCH-FEET] %s  back: podpory bez dotknięcia stopnia %d z %d (≤ %.0f%%); opadanie stopy %.2f m w 1/30 s (≤ %.2f) %s; unoszenie %.2f m (≤ %.2f) %s; na zsypie podpory samym czubkiem %d z %d (≤ %.0f%%)" % ["PASS" if ok else "FAIL", miss, stands, 100.0 * BACK_MISS, drop[0], BACK_DROP, drop[1], lift[0], BACK_LIFT, lift[1], bare, rests, 100.0 * BACK_BARE])
 	return ok
+
+## Ile px długości buta leży na gruncie (najwyżej 0,6 px pod podeszwą).
+func _rest_px(side: String) -> float:
+	var from := INF
+	var to := -INF
+	var h := INF
+	for q in _sole(side):
+		from = minf(from, q.x)
+		to = maxf(to, q.x)
+		h = minf(h, q.y * Char3D.WP_PER_M + _ground(q.x))
+	var n := 0
+	for i in int((to - from) * 10.0) + 1:
+		n += int(h - _ground(from + 0.1 * i) < 0.6)
+	return 0.1 * n
 
 ## Przebiegi w układzie `CASES` z test_leg_mesh.gd.
 func _runs(ter: String) -> Array:
