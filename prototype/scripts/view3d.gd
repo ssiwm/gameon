@@ -8736,6 +8736,8 @@ func _sync_leech_fx(delta: float) -> void:
 		_leechfx[id][3] = drop_phase
 		_draw_leech_spit_mark((root.get_node("SpitMark") as MeshInstance3D).mesh as ImmediateMesh, b.spit_mark, base, float(b.SPIT_HIT_R) * PX, drop_phase)
 		root.visible = (b as Node2D).is_visible_in_tree()
+		var actor = (_enemies.get(id, [null, null]) as Array)[1]
+		(water as LeechWater).foot = float(actor.call("water_foot")) if is_instance_valid(actor) and bool(b.call("above_water")) else 0.0
 		(water as LeechWater).sync(b as Node2D, delta, _life)
 
 const WADE_MAX := 0.9                    ## m: gdy fala Pijawki sięga wyżej, kroki po dnie basenu nie pluskają na jej tafli

@@ -36,6 +36,7 @@ const WET_DRY := 20.0                    ## s: schnięcie po fali
 const CROWN_LIFE := 0.8                  ## s
 const CROWNS := 8                        ## koron naraz, jak plusków ciała
 const CROWN_FOLLOW := 0.35               ## s: nurkując, płynie od razu, więc korona i piana idą za ciałem, dopóki jest nad taflą…
+const FOOT_V := 9.0                      ## m/s: tak szybko kręgi i korona idą za podstawą ciała
 const CROWN_NEAR := 30.0                 ## …o ile plusk powstał przy nim [px], a nie w drugim punkcie zasadzki albo na początku fali
 const TIDE_RISE := 0.8                   ## /s: woda zapowiedzi wzbiera, a nie pojawia się
 const TIDE_DROP := 4.0                   ## /s: najszybszy spadek poziomu na obrazie (opadanie fali ma ok. 1,1 /s)
@@ -487,6 +488,8 @@ var _eyes := 0.0
 var _wind := 0.0
 var _second := 0.0
 var _second_x := 0.0
+var foot := 0.0                          ## m: tyle od miejsca w symulacji ciało wychodzi z wody (widok pyta model); wynurzona cofa podstawę, żeby sięgnąć pyskiem
+var _foot := 0.0
 var _cx := 0.0                           ## środek ciała na wodzie [m], jak `lx_a.x`
 var _lvl := 0.0                          ## poziom fali na obrazie 0…1: `surge_level` bez skoków (w chwili uderzenia wraca do zera, a woda już stoi)
 var _tide_h := 0.0                       ## wysokość wody fali [m], jak `tide_h0`
@@ -725,14 +728,15 @@ func sync(b: Node2D, delta: float, now: float) -> void:
 	if v > 600.0:
 		v = 0.0                                                # skok pozycji (powrót na start), nie płynięcie
 	_last_x = x
-	_follow_body(x, shown and bool(b.call("above_water")))
+	_foot = move_toward(_foot, foot, delta * FOOT_V)
+	_follow_body(x + _foot / PX, shown and bool(b.call("above_water")))
 	_swim = fposmod(_swim + delta * (2.2 + v * 0.055), TAU)
 	_trail = lerpf(_trail, clampf(v / 60.0, 0.0, 1.0) * TRAIL_MAX if under else 0.0, 1.0 - exp(-delta * 3.0))
 	_churn = move_toward(_churn, 1.0 if shown and bool(b.call("above_water")) and not wind else 0.0, delta * 3.0)
 	# ciało mieści się w basenie: przy krawędzi środek odsuwa się o najwyżej 12 px, a strona od brzegu jest krótsza
 	var px0 := float(b.pool_x0)
 	var px1 := float(b.pool_x1)
-	var cx := clampf(x, minf(px0 + 12.0, px1), maxf(px1 - 12.0, px0))
+	var cx := clampf(x + _foot / PX, minf(px0 + 12.0, px1), maxf(px1 - 12.0, px0))
 	_cx = cx * PX
 	var want := sqrt(clampf(float(fs[2]), 0.0, 1.0)) if under or wind else 0.0
 	_sil = move_toward(_sil, want, delta * (WIND_RATE if wind and want > _sil else FADE_RATE))
@@ -742,7 +746,7 @@ func sync(b: Node2D, delta: float, now: float) -> void:
 	if second >= 0.0:
 		_second_x = second
 	_second = move_toward(_second, _ring if wind and second >= 0.0 else 0.0, delta * WIND_RATE)
-	var a := Vector4(cx * PX, 0.0, _turn if absf(_turn) > 0.02 else 0.02, _swim)
+	var a := Vector4(_cx, 0.0, _turn if absf(_turn) > 0.02 else 0.02, _swim)
 	var bb := Vector4(_ring, _phase, _sil, _wind)
 	var c := Vector4(_second_x * PX, _second,
 		clampf((cx - px0) * PX - 0.05, 0.5, BODY_HALF), clampf((px1 - cx) * PX - 0.05, 0.5, BODY_HALF))

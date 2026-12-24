@@ -108,6 +108,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_water.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24919 2>&1 | tee leech_water.log
           grep -a "\[LEECH-WATER\] PASS$" leech_water.log
           ! grep -a "SCRIPT ERROR" leech_water.log
+      - name: Model i szkielet Pijawki — siatka, podstawa w wodzie, paszcza w strefie trafień, ogon w chwycie, bez skoków pozy (test_leech_motion.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_motion.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24921 2>&1 | tee leech_motion.log
+          grep -a "\[LEECH-MOTION\] PASS$" leech_motion.log
+          ! grep -a "SCRIPT ERROR" leech_motion.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
         run: |
           godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log

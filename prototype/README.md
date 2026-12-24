@@ -579,7 +579,7 @@ scripts/
   station_*.gd      # rysunki kart stanowisk (STATION_CARDS_PLAN.md): kit (tabliczka, licznik, pieczątka, taśma), supply_art, service_art, lab_art, noise; vu_meter.gd
   profile.gd        # autoload Profile: lokalny profil (XP, poziom, perki), perk_icon.gd — miniatury perków
   throwables.gd     # granaty, miny, ładunki; smoke_cloud.gd — dym, fire_patch.gd — ogień HKM-9
-  # Pijawka (boss B1): leech.gd (symulacja i animacje; po zasadzce z brzegu 5 s odpoczynku od brzegu — SHORE_REST, od 1.7.425; od 1.7.467 kwas leci w miejsce ustalone na początku zapowiedzi, a znacznik `spit_mark` pokazuje, gdzie spadnie; od 1.7.1013 `view_info()` mówi widokowi, kiedy cała jest pod wodą i jaki kolor ma skóra w tej fazie, zwrot rozstrzyga serwer, a fala opada także po jej śmierci), acid_spit.gd — kwas; woda, kręgi, sylwetka, pluski, krew w wodzie, fala przypływu i mokry ślad: leech_water.gd (od 1.7.1014), prowadzi view3d.gd `_sync_leech_fx`
+  # Pijawka (boss B1): leech.gd (symulacja i animacje; po zasadzce z brzegu 5 s odpoczynku od brzegu — SHORE_REST, od 1.7.425; od 1.7.467 kwas leci w miejsce ustalone na początku zapowiedzi, a znacznik `spit_mark` pokazuje, gdzie spadnie; od 1.7.1013 `view_info()` mówi widokowi, kiedy cała jest pod wodą i jaki kolor ma skóra w tej fazie, zwrot rozstrzyga serwer, a fala opada także po jej śmierci), acid_spit.gd — kwas; woda, kręgi, sylwetka, pluski, krew w wodzie, fala przypływu i mokry ślad: leech_water.gd (od 1.7.1014), prowadzi view3d.gd `_sync_leech_fx`; model i szkielet od 1.7.1015: `art/enemy3d/leech.glb` z `tools/rig_leech.py` (12 segmentów kręgosłupa, 6 płatów paszczy, ogon), pozy, sięganie do ofiary i ogon w chwycie w leech_motion.gd, strefy trafień `HURT_*` w leech.gd z obrysu modelu
   # grafika i postacie: char3d.gd (postać 3D w czasie rzeczywistym, patrz CHAR3D_SPIKE.md), gib_art.gd — szczątki HD, horror_fx.gd — gradacja, winieta, ziarno
   maps/             # dane map (siatka ASCII): z1_hub (kryjówka), z1_m1 „Zaginiony Patrol”, z1_m2 „Przerwa w Nadawaniu”, z1_m3 „Gniazdo”, z1_b1 „Pijawka”, t_mine (mapa testowa zawału: niskie przejście ze stemplem, poza kampanią), t_dig (mapa testowa stref wydobycia D5: ziemia, skała z żyłą i żwir pod halą, poza kampanią)
 scenes/
@@ -593,7 +593,7 @@ tools/
 
 - serwer nie sprawdza pełnego wyposażenia i magazynka przy strzale (`_fire_request` waliduje nadawcę, tempo i wylot). Zamiana broni ma osobny serwerowy rejestr zestawu; `_drop_rpc` nie tworzy przedmiotów, a starą broń odkłada wyłącznie serwer po przyjętym podniesieniu
 - wydajność mierzona wyłącznie na RTX 3080 (HD: ok. 260 MB pamięci wideo na misję); brak pomiaru na słabszym GPU, a grzbiety i mgła tła HD są importowane jako S3TC (PC, Steam Deck; bez S3TC trzeba je przełączyć z powrotem na bezstratne)
-- hitbox wynurzonej Pijawki nie podąża za wychyleniem głowy w ataku; arkusze HD potworów mają warstwę glow tylko u Mimika i Trzoska
+- arkusze HD potworów mają warstwę glow tylko u Mimika i Trzoska
 - pozycje zdalnych graczy ufane (OK dla kooperacji, blokuje host migration)
 - relay tylko przez Steam (wymaga wtyczki GodotSteam, patrz wyżej); bez niej tylko ENet P2P/LAN
 

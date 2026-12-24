@@ -6,7 +6,7 @@ cień, kręgi i zapowiedź rysuje leech.gd proceduralnie (światło ujawnia go d
 
 Animacje: rise (wynurzenie, 4 klatki), idle (kołysanie, 6), grab (głowa nisko, paszcza szeroko, 3), dead (zwisa, 1).
 Układ jak u potworów: wiersz = animacja, ciało cieniowane + warstwa `glow` (unshaded: oczy, żar w gardle).
-Linia wody: wiersz GROUND_Y arkusza = y 0 w świecie (sprite przesuwany o SPRITE_DROP w leech.gd).
+Linia wody: wiersz GROUND_Y arkusza = y 0 w świecie (początek węzła 2D Pijawki).
 """
 import math
 import random

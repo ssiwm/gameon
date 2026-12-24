@@ -198,7 +198,9 @@ def run_in_blender():
         mat.node_tree.nodes.active = node
         targets[name] = img
     bpy.ops.object.select_all(action="DESELECT")
-    users = [o for o in meshes if any(s.material is not None and s.material.name in targets for s in o.material_slots)]
+    for o in meshes:                               # ogon Pijawki bierze skórę z kawałka atlasu ciała: wypiek ma tam cień ciała, nie ogona
+        o.hide_render = o.name.startswith("tail")
+    users = [o for o in meshes if any(s.material is not None and s.material.name in targets for s in o.material_slots) and not o.hide_render]
     for o in users:
         o.select_set(True)
         for s in o.material_slots:                 # wypiek wymaga obrazu w każdym materiale zaznaczonych siatek
