@@ -15,7 +15,7 @@ const BREATH_R := 420.0          ## px: na tej odległości oddech cichnie do ze
 const BREATH_MIN := 0.25         ## …ale gra (i ma napis) tylko od tej części głośności, czyli do 315 px (ok. 20 m)
 const GROGGY := 0.7              ## s po przebudzeniu (także trafieniem), zanim zacznie zapowiedź krzyku — chwila na dobicie albo ucieczkę; tyle samo model wstaje (SPEC `wake.dur`)
 const GROGGY_TURN := 0.3         ## …s przed końcem otrząsania odwraca się ku graczowi; wcześniej wstaje, zwrócony jak we śnie
-const TURN_GRACE := 0.15         ## s po zwrocie, przez które plecy są jeszcze po starej stronie: model obraca się 0,3 s
+const TURN_TIME := 0.3           ## s obrotu modelu o 180° (SPEC `turn_time`): plecy liczą się tam, gdzie je widać, więc zmieniają stronę w połowie
 
 var scream_cd := 0.0             ## przerwa między krzykami
 var alerted := false             ## już krzyknął (od tej pory boty widzą go jako zagrożenie)
@@ -24,9 +24,7 @@ var screams := 0                 ## krzyki od ostatniego spokoju — kolejne maj
 var _naps := false               ## zaczyna misję we śnie (`nap`); po restarcie znów śpi, raz obudzony czuwa do końca
 var _groggy := 0.0               ## s do otrząśnięcia się po pobudce
 var _post := 0.0                 ## zwrot ze stanowiska (z ziarna mapy; 0 — nieustalony); wraca po restarcie
-var _face := 0.0                 ## zwrot z ostatniego tiku…
-var _face_was := 0.0             ## …i ten sprzed obrotu,
-var _turn_t := 0.0               ## który liczy się jeszcze tyle s
+var _body := 1.0                 ## zwrot ciała, jak go widać: płynnie −1…1, za `_facing` serwera
 var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
 var resets := 0                  ## który restart misji (`fx("reset")`): model żywego Podsłuchacza porzuca wtedy krzyk razem z symulacją
 var _snd_alive := true           ## dźwięk: stan z ostatniej klatki, na każdym peerze
@@ -42,10 +40,9 @@ func reset() -> void:
 	screams = 0
 	calm_t = 0.0
 	_groggy = 0.0
-	_turn_t = 0.0
-	_face = 0.0
 	if _post != 0.0:
 		e._facing = _post
+	_body = e._facing
 	on_ready()
 	e.behavior_fx("reset")
 
@@ -112,18 +109,18 @@ func post(side: float) -> void:
 	_post = side
 	e._facing = side
 	e._view_facing = side
+	_body = side
+
+## Stoi w miejscu: przesunięcie to odrzut, nie marsz. Bez tego trafiony spoza wzroku odwracał się tyłem do strzelca.
+func heading(_dx: float) -> float:
+	return 0.0
 
 ## Plecy tam, gdzie je widać: pierwszą połowę obrotu model stoi jeszcze po staremu.
 func back_side() -> float:
-	return _face_was if _turn_t > 0.0 else super()
+	return signf(_body) if absf(_body) > 0.001 else super()
 
 func _track_turn(delta: float) -> void:
-	_turn_t = maxf(0.0, _turn_t - delta)
-	if e._facing != _face:
-		if _face != 0.0:
-			_face_was = _face
-			_turn_t = TURN_GRACE
-		_face = e._facing
+	_body = move_toward(_body, e._facing, delta * 2.0 / TURN_TIME)
 
 ## Pobudka watahy obok go nie budzi, a on nie budzi jej: od tego jest krzyk.
 func sibling_wake_ok(_other) -> bool:
@@ -207,8 +204,11 @@ func can_interrupt_windup() -> bool:
 	return false
 
 func on_hit(silent: bool) -> void:
-	if not silent:
-		begin_scream()
+	if silent:
+		return
+	if e._target == null and not e._has_lead and e.hit_from != 0 and not holds_facing():
+		e._facing = float(e.hit_from)                    # nikogo nie widział: odwraca się w stronę, z której dostał
+	begin_scream()
 
 func view_extra(d: Dictionary) -> void:
 	d["alert"] = bool(d["alert"]) or e._ai == e.Ai.WINDUP or e._ai == e.Ai.SCREAM        # zapowiedź i krzyk: oczy żarzą się jak przy „zauważył"

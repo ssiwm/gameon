@@ -831,6 +831,7 @@ func _turns() -> void:
 func _nap() -> void:
 	var wake: Dictionary = Model.SPEC["podsluchacz"]["wake"]
 	check(is_equal_approx(float(wake["dur"]), float(load("res://scripts/enemy_listener.gd").GROGGY)), "sen: model wstaje tyle, ile się otrząsa w symulacji")
+	check(is_equal_approx(float(Model.SPEC["podsluchacz"]["turn_time"]), float(load("res://scripts/enemy_listener.gd").TURN_TIME)), "plecy w symulacji obracają się tak długo jak model")
 	for flip in [false, true]:
 		var m := _make()
 		_calm(m, 1.0, 60, flip)
