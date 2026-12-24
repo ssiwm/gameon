@@ -186,6 +186,7 @@ func on_exit() -> void:
 		_hush(THROAT)
 
 func view_extra(d: Dictionary) -> void:
+	d["washes"] = washes
 	if e._sp in [1, 3]:
 		d["windup_remaining"] = maxf(sp_t, 0.0)
 		d["windup_duration"] = maxf(sp_duration, sp_t)
@@ -194,12 +195,14 @@ func view_extra(d: Dictionary) -> void:
 		if e._sp == 3 and not sp_boulder and String(e.throw_crate_name) != "":
 			d["throw_crate"] = String(e.throw_crate_name)
 
+## Stan dla klientów: bit 0 — rzuca głazem, bit 1 — pcha rekwizyt, bity 2–3 — `washes`.
 func net_bits() -> int:
-	return (1 if (e._sp == 3 and sp_boulder) else 0) | (2 if _shoving else 0)
+	return (1 if (e._sp == 3 and sp_boulder) else 0) | (2 if _shoving else 0) | washes << 2
 
 func apply_net_bits(bits: int) -> void:
 	sp_boulder = (bits & 1) != 0
 	_shoving = (bits & 2) != 0
+	washes = (bits >> 2) & 3
 
 ## Kierunek efektów faz: na serwerze `_facing`, na kliencie replikowane `_net_face` (zapasowo `_view_facing`).
 func fx_dir(from_client := false) -> float:
@@ -233,7 +236,12 @@ func on_death() -> void:
 	_clear_shove_exc()
 	e.set_throw_crate("")
 
+## Licznik restartów misji (0–3): żywy model nie przechodzi przez `revive`, więc po tym poznaje, że ma zmyć rany (enemy3d.gd `_wash_info`).
+## Idzie w migawce razem z licznikiem trafień, więc kula sprzed restartu nie zrani czystego ciała. Samo pełne zdrowie nie wystarczy: Kapłan też leczy.
+var washes := 0
+
 func reset() -> void:
+	washes = (washes + 1) & 3
 	e._sp = 0
 	if bool(e._def.get("voice_breath", false)):                   # restart misji ucisza też chrapanie i ryk, którego `present` nie zdążył zobaczyć
 		_hush(THROAT)

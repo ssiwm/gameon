@@ -1457,11 +1457,12 @@ func motion_context(info: Dictionary) -> void:
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
 	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
 
-## Restart misji u Trzoska i Skoczka: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
+## Restart misji u Trzoska, Skoczka, Wołka i Rzeźnika: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
 func _wash_info(info: Dictionary) -> void:
 	var n := int(info["washes"])
 	if n != _washes and not _dead:                         # martwego czyści `revive`; dołączający nie ma jeszcze ran, więc zastany licznik nic mu nie zmywa
 		_clear_pins()
+		_clear_wounds()
 		_clean_maw()
 		_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # trafienia sprzed restartu nie ranią już czystego ciała
 	_washes = n
@@ -2883,7 +2884,7 @@ var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
 var _fresh := 0.0                             ## s: tuż po restarcie misji żywy nie dostaje ran (`WOUND_FRESH`)
 var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
-var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek)
+var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek, Wołek, Rzeźnik)
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
@@ -5094,6 +5095,20 @@ func _clean_maw() -> void:
 		for m in _mats:
 			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 
+## Rany w UV (Wołek, Stalker) razem ze strużkami i rozrostem od ubytku zdrowia.
+func _clear_wounds() -> void:
+	if _wounds.is_empty() and _hp_frac >= 1.0:
+		return
+	_set_hp_frac(1.0)                              # także `wound_grow`: bez tego pierwsza rana po restarcie była od razu tak duża jak przed śmiercią
+	_wounds.clear()
+	_wound_dirs.clear()
+	_wound_full.clear()
+	_wound_age.clear()
+	_wound_run0.clear()
+	_drip_grow = false
+	_wound_ring = 0
+	_push_wounds()
+
 func _clear_pins() -> void:
 	if _pins != null:
 		_pins.clear(_wound_mats)
@@ -6333,17 +6348,7 @@ func revive() -> void:
 	_climb_reset()
 	if _spec.has("ears"):                 # zabity w zapowiedzi albo krzyku: po restarcie uszy i oczy od spokoju
 		_calm_ears()
-	if not _wounds.is_empty() or _hp_frac < 1.0:
-		_wounds.clear()
-		_wound_dirs.clear()
-		_wound_full.clear()
-		_wound_age.clear()
-		_wound_run0.clear()
-		_drip_grow = false
-		_wound_ring = 0
-		_hp_frac = 1.0
-		low_hp = 0.0
-		_push_wounds()
+	_clear_wounds()
 	_death_hanging = false
 	_death_dir = 0.0
 	corpse_hold = CORPSE_HOLD
