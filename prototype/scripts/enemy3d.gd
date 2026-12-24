@@ -18,8 +18,10 @@ const IdleLife := preload("res://scripts/idle_life.gd")
 const WolfMotion := preload("res://scripts/wolf_motion.gd")
 const BlindMotion := preload("res://scripts/blind_motion.gd")
 const VeinMotion := preload("res://scripts/vein_motion.gd")
+const LeechMotion := preload("res://scripts/leech_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
+const LeechSkin := preload("res://scripts/leech_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const DIR := "res://art/enemy3d/"
@@ -310,7 +312,10 @@ const SPEC := {
 	# (Etap 4) `wet` + `sheen`: mokre mięso, sucha chityna (maska z `enemy_skin.py: paint_hide`); rany faz, puls i oczy w vein_skin.gd
 	"vein": {"ao_strength": 0.75, "fit": ["height", 58.0], "rig": "vein", "clips": true, "death_dur": 1.8, "sink_frac": 0.84, "sink_dur": 1.3, "eye_glow": 0.0,
 		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028, "wounds": {"pinned": true, "r": 0.05, "grow": 0.3, "drip": [1.2, 2.2, 1.2]}},
-	"leech": {"ao_strength": 0.25, "fit": ["height", 66.0], "frame_h": 80.0, "deform": "leech", "death_dur": 1.4},
+	# Pijawka (Etap 4): `wet` + `sheen` — śluz, suchsze płyty, dziąsła i zęby (maska z `enemy_skin.py: paint_leech`); rozdarcia faz i woda ściekająca
+	# po wynurzeniu w leech_skin.gd
+	"leech": {"ao_strength": 0.45, "fit": ["height", 66.0], "scale": 1.0, "frame_h": 80.0, "deform": "leech", "clips": true, "death_dur": LeechMotion.DEATH_S, "eye_glow": 0.0,
+		"wet": [1.0, 0.19, 0.6, 2.0], "sheen": 0.026, "wounds": {"pinned": true, "r": 0.10, "grow": 0.25, "drip": [1.2, 2.2, 1.2]}},
 }
 
 ## AO wrogów w świetle bezpośrednim (ENEMY_POLISH_PLAN.md E6): otoczenie aktorów to tylko ACTOR_AMBIENT 0,09 (`view3d.gd`), więc samo `AO`
@@ -777,6 +782,9 @@ void vertex() {
 	VERTEX = p;
 }
 """
+const LEECH_FURY_RIM := 0.6                ## furia Pijawki: szczyt pulsującej, ciepłej obwódki (zamiast czerwonego świecenia całego ciała)
+const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## obwódka `flare` z normalnych; Pijawka ma własną, bo jej fałdy zapalały cały grzbiet
+const LEECH_FLARE_EDGE := "abs(dot(normalize(v_out + vec3(0.0, 0.0, 1.0e-4)), VIEW)), 6.0) * (1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0)) * smoothstep(0.0, 0.4, dot(NORMAL, normalize(v_out + vec3(0.0, 0.0, 1.0e-4)))) * texture(orm_tex, UV).r * (1.0 - tail)"      ## …liczoną od osi ciała (`leech_skin.gd rim`): świeci obrys, a nie krawędzie płyt, fałdy ani gardło (tam skóra patrzy ku osi)
 const DEFORM := {
 	"cma": """
 uniform float wing = 0.0;               // kąt machnięcia (°): skrzydła po obu stronach wychylają się w przeciwne strony wokół pionu
@@ -820,55 +828,6 @@ vec3 deform(vec3 pos) {
 		b.xy += rad * tear * H * (0.08 + 0.32 * max(h - stump, 0.0));     // płaty wywinięte na zewnątrz, wyższe dalej
 		b.z += tear * H * (0.12 * max(h - stump, 0.0) - 0.05 * burst);     // i w górę, potem opadają
 	}
-	return vec3(b.x, b.z, -b.y);
-}
-""" + DEFORM_FRAME,
-	"leech": """
-uniform vec4 p0 = vec4(-50.0, 0.0, 0.0, 1.0);    // yaw (°), bend (rad), dz (ułamek H), sz
-uniform vec4 p1 = vec4(0.0, 0.0, 0.0, 0.0);      // close, wide, amp, ph
-uniform vec3 p2 = vec3(0.0, 0.0, 0.0);           // shake (m), headtilt (rad), ox (m)
-uniform float H = 0.35;
-const float SPINE[21] = float[21](0.059, 0.031, 0.030, 0.014, -0.021, -0.027, -0.041, -0.066, -0.058, -0.049, -0.043, -0.027, -0.014, 0.000, 0.006, 0.017, 0.008, 0.022, 0.032, 0.046, 0.053);
-float spine_x(float t) {
-	float f = clamp(t, 0.0, 1.0) * 20.0;
-	int k = min(int(f), 19);
-	return mix(SPINE[k], SPINE[k + 1], f - float(k));
-}
-vec3 deform(vec3 pos) {
-	vec3 b = vec3(pos.x, -pos.z, pos.y);
-	float x = b.x;
-	float y = b.y;
-	float z = b.z;
-	float t = clamp(z / H, 0.0, 1.0);
-	float R = 0.058;
-	float mz = 0.78 * H;
-	float d = length(vec2(y, z - mz));
-	float w = (1.0 - smoothstep(0.8 * R, 1.7 * R, d)) * smoothstep(0.0, 0.05, x);
-	float f = 1.0 - 0.85 * p1.x * w + 0.55 * p1.y * w;
-	y = y * f;
-	z = mz + (z - mz) * f;
-	float c = spine_x(t);
-	float s = 1.0 + p1.z * sin(6.28318 * 2.2 * t - p1.w);
-	x = c + (x - c) * s;
-	y *= s;
-	z *= p0.w;
-	float k = 1.0 / sqrt(p0.w);
-	x = c + (x - c) * k;
-	y *= k;
-	float tt = clamp((z / H - 0.1) / 0.9, 0.0, 1.0);
-	float a = p0.y * pow(tt, 1.3) + p2.y * smoothstep(0.55, 0.95, t);
-	float px = spine_x(0.1);
-	float pz = 0.10 * H;
-	float dx = x - px;
-	float dzz = z - pz;
-	x = px + dx * cos(a) + dzz * sin(a);
-	z = pz - dx * sin(a) + dzz * cos(a);
-	y += p2.x * t * t;
-	z += p0.z * H;
-	float yw = radians(p0.x);
-	float cy = cos(yw);
-	float sy = sin(yw);
-	b = vec3(x * cy - y * sy + p2.z, x * sy + y * cy, z);
 	return vec3(b.x, b.z, -b.y);
 }
 """ + DEFORM_FRAME,
@@ -1102,6 +1061,8 @@ var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
 var _blind: BlindMotion = null                ## Ślepiec: nasłuch, zapowiedź szarży i pobudka (SPEC `hears`, blind_motion.gd)
 var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
+var _leech_phase := 1                        ## Pijawka: faza walki z kontraktu widoku (rozdarcia na skórze, leech_skin.gd)
+var _leech: LeechMotion = null                ## Pijawka: krzywa kręgosłupa, szczęki i ogon (leech_motion.gd)
 var _sole_points: Dictionary = {}
 var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
@@ -1279,8 +1240,21 @@ func skin_at(at: Array) -> Transform3D:
 func shown() -> float:
 	return _veil if _veiled else 1.0
 
+## Pijawka: o ile metrów od jej miejsca w symulacji ciało wychodzi z wody (świat, w poziomie); bez szkieletu 0.
+func water_foot() -> float:
+	return (_sk.global_transform * _leech.foot).x - _sk.global_position.x if _leech != null else 0.0
+
+## Pijawka: zabita wali się na taflę (true) czy tonie z samym łbem nad wodą (view3d.gd `_leech_fall`).
+func leech_falls() -> bool:
+	return _leech != null and _leech.falls()
+
+## Pijawka: oś ciała w świecie od ogona do paszczy (promienie: `LeechMotion.BODY_R`); bez szkieletu pusta.
+func body_axis() -> PackedVector3Array:
+	return _sk.global_transform * _leech.axis if _leech != null else PackedVector3Array()
+
 ## Migawka zapowiedzi z symulacji. Zegar modelu nie rozstrzyga trafień.
 func motion_context(info: Dictionary) -> void:
+	_fury = bool(info.get("fury", false))
 	if _wolf != null:
 		_wolf.info(info)
 	if _blind != null:
@@ -1290,6 +1264,14 @@ func motion_context(info: Dictionary) -> void:
 			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
 			_pins.clear(_mats)
 		_vein_info = info
+	if _leech != null:
+		_leech.info(info)
+		_leech_phase = int(info.get("phase", 1))
+		if _pins is LeechSkin:
+			if bool(info.get("asleep", false)):
+				(_pins as LeechSkin).rest(_mats)
+			elif bool(info.get("hidden", false)):
+				(_pins as LeechSkin).sink(_mats, _leech_phase)
 	if _spec.has("track") or _spec.has("gaze"):
 		look = info.get("look", Vector3.ZERO)
 	if _spec.get("ceiling_grip", false):
@@ -2120,6 +2102,7 @@ var _rub_t := INF                            ## s od ostatniego tarcia o skałę
 var _rub_n := 0                              ## które to tarcie (RUB_LONG)
 var _rub_new := true                         ## od ostatniego tarcia wyszedł spod skały
 var smashes := 0                             ## ciosy w barykadę
+var _fury := false                          ## Pijawka w furii (`view_info`): pulsująca obwódka (`_pose_deform`)
 var _flare := 0.0                            ## bieżąca siła obwódki (testy, zrzuty)
 ## Przemiana Mimika po demaskacji (MIMIC_PLAN.md M7, SPEC `morph`): czas od demaskacji z symulacji (`since_reveal`) → waga przemiany.
 ## Przedramiona wydłużają się (skala kości), głowa skręca się za daleko w szarpnięciu, plecak spada i zostaje na ziemi, mundur szarzeje,
@@ -2906,7 +2889,7 @@ func setup(k: String, veiled := false) -> bool:
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	_pins = null
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
-		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else BodyWounds.new()
+		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else (LeechSkin.new() if kind == "leech" else BodyWounds.new())
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -3012,6 +2995,10 @@ func setup(k: String, veiled := false) -> bool:
 	_prepare_materials(veiled)
 	if _spec.get("hears", false):
 		_blind = BlindMotion.new(self)
+	if deform == "leech":
+		if not LeechMotion.fits(_sk):
+			return false
+		_leech = LeechMotion.new(_sk)
 	if _spec.get("quad", false):
 		for pre in ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]:
 			var chain := []
@@ -3115,6 +3102,8 @@ func setup(k: String, veiled := false) -> bool:
 		_wound_data()
 		if _pins is VeinSkin:
 			(_pins as VeinSkin).fit(_sk, _mesh, _scale)
+		elif _pins is LeechSkin:
+			(_pins as LeechSkin).fit(_sk, _mesh, _scale)
 		else:
 			_muzzle_rest()
 	return true
@@ -3131,7 +3120,12 @@ func _prepare_materials(veiled: bool) -> void:
 	if String(_spec.get("rig", "")) == "vein":           # przed pustymi podmianami niżej: puls i oczy zajmują wolne miejsca kodu
 		code = code.replace("//WOUNDFN", VeinSkin.fn()).replace("//WOUNDFRAG", VeinSkin.WOUND_FRAG)
 		code = code.replace("//VERTEX", VeinSkin.LIFE_FN).replace("//VARYROUGH", VeinSkin.LIFE_FRAG)
+	if kind == "leech":
+		code = code.replace("//WOUNDFN", LeechSkin.fn()).replace("//WOUNDFRAG", LeechSkin.WOUND_FRAG)
+		code = code.replace("//VERTEX", LeechSkin.WATER_FN).replace("//VARYROUGH", LeechSkin.WATER_FRAG)
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
+	if kind == "leech":
+		code = code.replace(FLARE_EDGE, LEECH_FLARE_EDGE)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
@@ -3204,6 +3198,10 @@ func _prepare_materials(veiled: bool) -> void:
 			if _spec.has("sheen"):
 				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
 		_mesh.set_surface_override_material(i, sm)
+		if kind == "leech":
+			for m in _death_meshes:                    # ogon to osobna siatka w tej samej skórze
+				(m as MeshInstance3D).set_surface_override_material(0, sm)
+				(m as MeshInstance3D).set_instance_shader_parameter("tail", 0.0 if m == _mesh else 1.0)
 		_mats.append(sm)
 		if src != null and String(src.resource_name).begins_with("Plate"):
 			_plate_mats[int(String(src.resource_name).substr(5))] = sm      # skorupa Łupacza: Plate0 kark, Plate1 środek, Plate2 zad (rig_lupacz.py)
@@ -3391,9 +3389,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
 	else:
+		if _leech != null:
+			_leech.face(flip)                              # obraca się sama wokół pionu, przodem do kamery
 		# gniazdo nie ma przodu i ma materiał dwustronny: w odbiciu lustrzanym silnik brał przód za tył, więc trzy z czterech gniazd na 1.3 były
 		# oświetlone od środka, a ich pory nie świeciły
-		scale.x = 1.0 if _spec.has("rig") or kind == "nest" else (-1.0 if flip else 1.0)
+		scale.x = -1.0 if flip and not _spec.has("rig") and _leech == null and kind != "nest" else 1.0
 	_sp = sp
 	if _spec.get("crash", false):
 		_crash_step(delta)
@@ -3604,6 +3604,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if skip_skeleton:
 		if _vein_rig != null:
 			(_pins as VeinSkin).away(_mats, _vein_info, _dead)
+		elif _leech != null:
+			(_pins as LeechSkin).live(delta, _mats, _leech_phase, true)
 		_skipped = true
 		_prev_anim = anim
 		return
@@ -3670,6 +3672,8 @@ func trigger(clip: String, action := "") -> void:
 			# osobna warstwa: działa też w trakcie ciosu; w pancerz ledwie drgnie, bo taki strzał prawie nic nie robi
 			_vein_rig.hit(1.0 if bool(_vein_info.get("maw_open", false)) else 0.25, signf((_vein_info.get("hit_at", Vector2.ZERO) as Vector2).x))
 		return                                    # ciosy rysuje z zegarów walki (`view_info`), nie z klipów
+	if kind == "leech" and clip != "hit":
+		return                                    # ataki Pijawki to jej własne pozy; nakładka „attack” blokowałaby szarpnięcie tuż po wynurzeniu
 	if clip == "hit" and kind in HIT_SPRING_KINDS:
 		hit(0.0)                                  # bez strony (narzędzia, starsze wywołania): sprężyna zamiast klipu
 		return
@@ -4880,7 +4884,10 @@ func _capture_death_pose() -> void:
 		_death_pos.append(_sk.get_bone_pose_position(i))
 
 ## Ragdoll od tej chwili śmierci (`_rag_t0`): pchnięcie `kick` w układzie wroga, promienie ze skóry bieżącej pozy (`_fit_ragdoll`).
+## Pijawka go nie ma: osuwa się do wody pozami kręgosłupa.
 func _start_ragdoll(kick: Vector3) -> void:
+	if _leech != null:
+		return
 	var soft: bool = _spec.has("deform")
 	_ragdoll = Ragdoll.new(kind, null if soft else _sk, kick, _model_h * _scale, null if soft else rag_space)
 	_rag_t0 = _dead_t
@@ -5334,6 +5341,14 @@ func vein_points() -> Dictionary:
 func take_vein_opened() -> Array:
 	return (_pins as VeinSkin).take_opened(_sk) if _vein_rig != null else []
 
+## Ile wody jeszcze ścieka po Pijawce, 0..1 (krople w `view3d.gd`).
+func leech_soak() -> float:
+	return (_pins as LeechSkin).soak if _pins is LeechSkin else 0.0
+
+## Rozdarcia Pijawki otwarte zmianą fazy: [[miejsce, na zewnątrz ciała], …] w świecie (krew w `view3d.gd`).
+func take_leech_opened() -> Array:
+	return (_pins as LeechSkin).take_opened(_sk) if _leech != null else []
+
 func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -> void:
 	var d := String(_spec["deform"])
 	var n := maxi(nfr, 1)
@@ -5375,28 +5390,19 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			else:
 				prm["ember"] = NEST_EMBER.y * _char_amt * (0.85 + 0.15 * sin(_t * 1.7)) * fade
 		"leech":
+			# szkielet i własne pozy (leech_motion.gd): bez przechyłu, zapadania i nakładek z kodu dla brył
 			if _dead:
 				anim = "death"
-				fr = smoothstep(0.0, _death_dur(), _dead_t) * 7.0
-				n = 8
+				fr = _dead_t                                          # tempo ma `LeechMotion.death_fr`
 				loop = false
-			var i := int(floor(fr))
-			var k2 := fr - float(i)
-			var i0 := posmod(i, n) if loop else clampi(i, 0, n - 1)
-			var i1 := posmod(i + 1, n) if loop else clampi(i + 1, 0, n - 1)
-			var a: Array = _leech_pose(anim, i0, n)
-			var b: Array = _leech_pose(anim, i1, n)
-			var v: Array = []
-			for j in a.size():
-				v.append(lerpf(float(a[j]), float(b[j]), k2))
-			if anim == "idle":                     # faza fali ciągła (bez cofania na złączeniu pętli)
-				v[7] = ph * TAU
-			elif anim == "grab":
-				v[7] = ph * TAU * 2.0
-			prm["p0"] = Vector4(v[0], v[1], v[2], v[3])
-			prm["p1"] = Vector4(v[4], v[5], v[6], v[7])
-			prm["p2"] = Vector3(v[8], v[9], v[10])
-			prm["H"] = _model_h
+			var hu := _clip_t / clip_duration("hit") if _clip == "hit" and not _dead else 1.0
+			_leech.pose(delta, anim, fr, loop, sin(PI * minf(hu * 1.35, 1.0)) * (1.0 - hu))
+			(_pins as LeechSkin).rim(_sk, _mats, LEECH_FURY_RIM * (0.6 + 0.4 * sin(_t * 11.0)) if _fury and not _dead else 0.0)
+			_tilt.transform = Transform3D.IDENTITY
+			_pivot.scale = Vector3.ONE * _scale
+			(_pins as LeechSkin).live(delta, _mats, _leech_phase, false)
+			_pins_update(delta)
+			return
 	_deform_overlay(d, prm, fh)
 	if _dead and _ragdoll != null:
 		var local := _tilt.transform * _pivot.transform
@@ -5414,7 +5420,7 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			(m as ShaderMaterial).set_shader_parameter(key, prm[key])
 
 ## Klipy zdarzeń dla modeli deformowanych: Ćma (trafienie: drżenie skrzydeł, atak: nurkowanie, śmierć: spadanie koziołkami), gniazdo (trafienie:
-## wstrząs, śmierć: nabrzmiewa i zapada się). Pijawka ma własne klatki hurt / death.
+## wstrząs, śmierć: nabrzmiewa i zapada się). Pijawka: szarpnięcie na każde trafienie (też w chwycie), śmierć z własnych klatek.
 func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 	_tilt.basis = Basis.IDENTITY
 	var off := Vector3.ZERO
@@ -5481,100 +5487,6 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 	_pivot.scale = Vector3(_scale * sc.x, _scale * sc.y, _scale * sc.z)
 	if roll != 0.0 and _pivot.rotation.x == 0.0:                            # (Ćma śpiąca do góry nogami nie przechyla się)
 		_pivot.rotation = Vector3(0.0, 0.0, roll)
-
-## Poza Pijawki z klatki (jak `leech_pose` w static_tripo_bake.py): [yaw, bend, dz, sz, close, wide, amp, ph, shake, headtilt, ox].
-func _leech_pose(anim: String, i: int, n: int) -> Array:
-	var yaw := -50.0
-	var bend := 0.0
-	var dz := 0.0
-	var sz := 1.0
-	var close := 0.0
-	var wide := 0.0
-	var amp := 0.0
-	var ph := 0.0
-	var shake := 0.0
-	var ht := 0.0
-	var ox := 0.0
-	match anim:
-		"idle":
-			var a := float(i) / 8.0 * TAU
-			bend = 0.07 * sin(a)
-			sz = 1.0 + 0.018 * sin(a + 1.0)
-			amp = 0.07
-			ph = a
-			wide = 0.10 + 0.10 * (0.5 + 0.5 * sin(a * 2.0))
-			yaw = -50.0 + 4.0 * sin(a)
-		"peek":
-			var a := float(i) / 4.0 * TAU
-			yaw = -75.0 + 6.0 * sin(a)
-			dz = -0.70 + 0.012 * sin(a)
-			close = 0.75
-			bend = -0.15
-			amp = 0.05
-			ph = float(i) * 1.5
-		"strike":
-			var j := clampi(i, 0, 5)
-			yaw = [-70.0, -55.0, -22.0, -20.0, -30.0, -42.0][j]
-			dz = [-0.45, -0.20, 0.02, 0.0, -0.02, 0.0][j]
-			bend = [-0.55, -0.25, 0.60, 0.65, 0.40, 0.22][j]
-			ox = [0.0, 0.0, -0.06, -0.06, -0.03, 0.0][j]
-			sz = [0.94, 1.08, 1.10, 1.05, 1.0, 1.0][j]
-			close = [0.7, 0.4, 0.0, 0.0, 0.0, 0.0][j]
-			wide = [0.0, 0.15, 0.7, 0.75, 0.45, 0.25][j]
-			amp = 0.07
-			ph = float(j) * 1.3
-		"grab":
-			var a := float(i) / 6.0 * TAU
-			yaw = -30.0
-			bend = 0.42 + 0.07 * sin(a * 2.0)
-			ht = 0.12 + 0.08 * sin(a * 2.0 + 1.0)
-			ox = -0.05
-			shake = 0.012 * sin(a * 2.0)
-			amp = 0.09
-			ph = a * 2.0
-			wide = 0.6 if i % 2 == 0 else 0.0
-			close = 0.0 if i % 2 == 0 else 0.5
-			sz = 1.0 + 0.03 * sin(a * 2.0)
-		"spit":
-			var j := clampi(i, 0, 5)
-			yaw = [-60.0, -60.0, -48.0, -25.0, -30.0, -45.0][j]
-			dz = [-0.45, -0.18, 0.0, 0.0, 0.0, 0.0][j]
-			bend = [-0.3, -0.45, -0.55, 0.35, 0.2, 0.05][j]
-			ox = [0.0, 0.0, 0.0, -0.03, -0.02, 0.0][j]
-			close = [0.6, 0.25, 0.0, 0.0, 0.0, 0.0][j]
-			wide = [0.0, 0.2, 0.6, 0.85, 0.5, 0.2][j]
-			amp = [0.06, 0.12, 0.16, 0.05, 0.05, 0.05][j]
-			ph = [0.0, 1.5, 3.0, 4.5, 5.0, 5.5][j]
-			sz = [1.06, 1.05, 1.05, 0.96, 1.0, 1.0][j]
-		"hurt":
-			var j := clampi(i, 0, 1)
-			bend = [-0.14, -0.05][j]
-			sz = [0.92, 0.97][j]
-			wide = [0.45, 0.25][j]
-			amp = 0.05
-			ph = float(j) * 2.0
-			shake = [0.010, -0.005][j]
-		"dive":
-			var j := clampi(i, 0, 4)
-			yaw = [-50.0, -55.0, -60.0, -65.0, -70.0][j]
-			bend = [0.12, -0.10, -0.25, -0.35, -0.35][j]
-			dz = [-0.05, -0.30, -0.58, -0.80, -0.97][j]
-			close = [0.2, 0.5, 0.7, 0.75, 0.75][j]
-			sz = [1.04, 1.05, 1.03, 1.0, 1.0][j]
-			amp = 0.06
-			ph = float(j) * 1.2
-		"death":
-			var j := clampi(i, 0, 7)
-			yaw = [-50.0, -45.0, -40.0, -35.0, -30.0, -30.0, -30.0, -30.0][j]
-			bend = [-0.18, 0.12, 0.34, 0.72, 0.97, 1.08, 1.13, 1.15][j]
-			ox = [0.0, 0.0, 0.0, -0.02, -0.04, -0.05, -0.05, -0.05][j]
-			dz = [0.0, 0.0, 0.0, -0.05, -0.15, -0.35, -0.60, -0.85][j]
-			wide = [0.5, 0.7, 0.85, 0.85, 0.75, 0.6, 0.4, 0.2][j]
-			shake = [0.014, -0.012, 0.016, -0.010, 0.006, 0.0, 0.0, 0.0][j]
-			amp = [0.10, 0.10, 0.12, 0.08, 0.05, 0.03, 0.0, 0.0][j]
-			ph = float(j) * 2.2
-			sz = [1.0, 1.04, 0.96, 1.05, 1.0, 1.0, 1.0, 1.0][j]
-	return [yaw, bend, dz, sz, close, wide, amp, ph, shake, ht, ox]
 
 ## Próbka animacji chodu z pliku (rotacje i pozycje kości lokalne) w chwili t.
 ## Klipy czworonoga w modelu: ruch wilka Quaterniusa (CC0) przeniesiony na rig Trzoska przez `tools/retarget_quad.py`
@@ -7089,9 +7001,9 @@ func _death_dur() -> float:
 
 ## Część czasu upadku, w której ciało uderza o grunt (dźwięk kontaktu, osłabienie napędu ragdolla).
 func _contact_at() -> float:
+	if kind == "leech": return LeechMotion.FALL_T / LeechMotion.DEATH_S
 	if kind == "lupacz": return 0.39
 	if kind == "trzosek": return 0.37
-	if kind == "leech": return 0.60
 	if _spec.get("crawler", false): return 0.56
 	return _body_contact_phase()
 

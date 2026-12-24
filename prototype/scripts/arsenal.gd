@@ -24,7 +24,8 @@ const Parts := preload("res://scripts/parts.gd")
 ## Materiał trafionego celu — dobiera efekt i dźwięk uderzenia. DUST: Ćma (pyłek ze skrzydeł zamiast krwi; nie liczy się do wprawy).
 ## SLATE (1.7.685): płyta skorupy Łupacza — iskry, okruchy łupka, rykoszet o kamień. GOO (STALKER_PLAN.md ST1): Stalker — czarna maź zamiast krwi
 ## i własny mokry dźwięk; dla wprawy i hałasu ciosu liczy się jak ciało (combat.gd `report`, weapon_controller.gd).
-enum Mat { FLESH, ARMOR, WOOD, METAL, WORLD, DUST, SLATE, GOO }
+## WATER: kula w taflę nad zanurzoną, nieoświetloną Pijawką — plusk jak w pustą wodę.
+enum Mat { FLESH, ARMOR, WOOD, METAL, WORLD, DUST, SLATE, GOO, WATER }
 ## Co strzelec widzi po trafieniu (hitmarker).
 enum Confirm { HIT, CRIT, KILL, ARMOR }
 

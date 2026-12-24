@@ -48,5 +48,5 @@ func _physics_process(delta: float) -> void:
 
 func _splash() -> void:
 	Vfx.splash(get_parent(), global_position, 0.8, false)
-	Audio.play_variant_at("step_water", 3, global_position, Audio.BUS_WORLD, -4.0, 1.6)
+	Audio.play_variant_at("leech_acid", 3, global_position, Audio.BUS_WORLD, -2.0, 1.0)
 	queue_free()
