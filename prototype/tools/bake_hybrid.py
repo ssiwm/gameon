@@ -30,7 +30,7 @@ impact_flesh, shell, reload, reload_shell, maczeta, hkm9_flame_loop, foley_gear,
 item_pickup, medkit_pickup, scrap_pickup, tag_pickup;
 stalker_growl, stalker_shriek, stalker_step,
 stalker_whisper_loop (niski oddech),
-amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, podsluchacz_scream, leech_growl,
+amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, podsluchacz_scream, leech_growl,
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
@@ -1361,6 +1361,31 @@ def _slepiec_death_bake() -> None:
         finalize("slepiec_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.2), lufs=-17.9, fade_out_ms=60)
 
 
+# Szarża i ból Ślepca z nagrań (raport Slepiec-AAA etap 5, wybór autora 2026-12-24); klik, zamach, pazury i kroki zostają syntezą w obu wersjach.
+SLEPIEC_RUSH_NEEDS = ["insect_tremble_long_1", "flutter_death_05"]
+SLEPIEC_HURT_NEEDS = ["flutter_death_05"]
+
+
+def _slepiec_rush_bake() -> None:
+    import bake_sfx
+    for i in range(2):                                               # owadzi, drżący wrzask; pod spodem trzepoczące gardło, którym też ginie
+        r = Rng(0x5F60 + i * 1931)
+        T = .88 + .06 * i
+        n = ms(T * 1000)
+        a = _clip("insect_tremble_long_1", (0.0, .55)[i], 1.2, (2.0, 3.5)[i], T, tail=.35, onset=i == 0)
+        b = _clip("flutter_death_05", (3.0, 1.1)[i], 1.2, 1.0, T, tail=.4, onset=False)
+        c = bake_sfx._clicks(n, r, .02, T - .15, .034, 1.03, 1500.0 + 200 * i, fade=.03)
+        x = d.saturate(_unit(d.filt(d.mix([(a, 1.0), (b, .5), (_unit(c), .25)], n), "hp", 110.0, order=2)), 2.0)
+        finalize("slepiec_rush_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-15.0, fade_out_ms=80)
+
+
+def _slepiec_hurt_bake() -> None:
+    for i, (t0, semis) in enumerate(((1.18, 1.0), (.70, 2.0), (4.18, 0.0))):      # urwany skrzek z najwyższych miejsc tego samego gardła
+        x = _clip("flutter_death_05", t0, .5, semis, .30 + .02 * i, tail=.14)
+        x = d.saturate(_unit(d.filt(x, "hp", 160.0, order=2)), 1.9)
+        finalize("slepiec_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.5, fade_out_ms=40)
+
+
 SCREAM_NEEDS = ["banshee_damage_07", "alien_death_01", "ethereal_pain_4"]
 SCREAM_CEIL = -6.0
 
@@ -2450,6 +2475,8 @@ def enemies() -> None:
     bc.hybrid(_keys("wolek_strain", 2), _wolek_strain_bake, WOLEK_STRAIN_NEEDS)
     bc.hybrid(_keys("wolek_hurt", 2), _wolek_hurt_bake, WOLEK_HURT_NEEDS)
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
+    bc.hybrid(_keys("slepiec_rush", 2), _slepiec_rush_bake, SLEPIEC_RUSH_NEEDS)
+    bc.hybrid(_keys("slepiec_hurt", 3), _slepiec_hurt_bake, SLEPIEC_HURT_NEEDS)
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)

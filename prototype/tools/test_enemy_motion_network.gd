@@ -183,7 +183,8 @@ func _process(dt: float) -> bool:
 		blind_model.pose(dt, b_anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 168.0, 168.0 * dt)
 		lunge_frames = lunge_frames + 1 if b_anim == "run" else 0
 		if lunge_frames > 30:
-			var charge_px := 4.0 * float(blind_model.get("_charge_m")) * float(blind_model.get("_scale")) / Enemy3D.PX
+			# bieg z fazą lotu (blind_motion.gd): stopa stoi tylko przez `RUN_DUTY` cyklu, więc cykl jest dłuższy niż 4 × pół wykroku
+			var charge_px := 2.0 * float(blind_model.get("_charge_m")) / Enemy3D.BlindMotion.RUN_DUTY * float(blind_model.get("_scale")) / Enemy3D.PX
 			if float((blind_model.get("_w") as Dictionary).get("charge", 0.0)) > 0.9 and charge_px > 1.0 and absf(float(blind_model.call("gait_cycle_px")) - charge_px) < 0.001:
 				saw_lunge = true
 		var grab: Dictionary = stalker.view_info()

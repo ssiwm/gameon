@@ -76,7 +76,9 @@ bez crossfade'u i bez dziury w energii.
   zasadzki (`skoczek_shriek`, zdarzenie `shriek` przy zapowiedzi spadku — `windup_voice`), przyspieszający klekot ze świstem przed ciosem i doskokiem (`skoczek_attack`),
   chrzęst pazurów przy każdym lądowaniu (`skoczek_land`, głośniej z wyższego lotu; łoskot spadku `impact_hard` bez zmian), urwany pisk przy śmierci (`skoczek_death`)
   i szybki, suchy stukot w biegu (`skoczek_step`, pięć wariantów: para pazurów na kontakt, na blasze wyżej i głośniej, w ziemi ciszej, w wodzie plusk; bez wstrząsu i hałasu),
-  Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — przyspieszające klikanie i świst oddechu (`slepiec_*`), Podsłuchacz
+  Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — klekot zapowiedzi szarży, śmierć i sen (`slepiec_attack`, `slepiec_death`, `slepiec_sleep`; pożyczają je
+  Mimik, Kapłan, Podsłuchacz i Żerca), a od 1.7.1029 (raport Slepiec-AAA S1–S4) własne rodziny: klik nasłuchu `slepiec_click`, wrzask na starcie szarży `slepiec_rush` i ból `slepiec_hurt` (oba z nagrań,
+  bez nich gra synteza), charkot zamachu `slepiec_swing` w tempie trudności, pazury `slepiec_claw` i krok bosej stopy `slepiec_step` (równo z postawieniem stopy, bez hałasu w `NoiseMgr`); ma jedno gardło — nowy głos urywa poprzedni (`enemy_blind.gd` `speak`), Podsłuchacz
   (raport Podsluchacz-AAA, etap 5; sama synteza, `build_listener` w `bake_sfx.py`, gra `enemy_listener.gd: present`) — oddech czuwania słyszalny z bliska (`podsluchacz_listen`),
   urwany trzask, gdy usłyszał albo zobaczył (`podsluchacz_catch`), wdech kończący się razem z zapowiedzią, także spóźniony (`podsluchacz_inhale`, 0,73 s), krzyk długi jak pole ochronne
   (`podsluchacz_alarm`, 1,4 s), głuche odbicie od pola (`podsluchacz_field`) inne niż ból po trafieniu w ciało (`podsluchacz_hurt`), śmierć (`podsluchacz_death`);
@@ -108,7 +110,8 @@ bez crossfade'u i bez dziury w energii.
   Głosy zza ściany nie przyciszają muzyki.
 * **Ogłuszenie**: LP na Music/Ambience/SFX + szum w uszach po wybuchu blisko słuchawki i mocnym trafieniu.
 * **Voice management**: priorytety, limity na rodzinę, minimalny odstęp, kradzież najsłabszego, brak powtórzeń tego
-  samego wariantu, jitter głośności, pomijanie źródeł poza zasięgiem.
+  samego wariantu, jitter głośności, pomijanie źródeł poza zasięgiem. Czwarte pole w `VOICE` (`true`, od 1.7.1029): ponad limit rodziny grają
+  najbliżsi słuchacza, a nie ostatnio odezwani (wrzask i zamach Ślepca).
 * **Emitery ambientu** (gęstsze przy wysokiej Uwadze), foley biegu, sygnał **`caption`** + `CAPTIONS` w manifeście
   (napisy dla niesłyszących, GDD §14 — jeszcze bez UI).
 * `project.godot`: `audio/driver/mix_rate = 48000` (assety są 48 kHz; wcześniej resampling do 44,1 kHz).

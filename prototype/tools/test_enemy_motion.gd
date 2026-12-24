@@ -3307,9 +3307,11 @@ func combat_cues() -> void:
 		e.pose(0.016, "idle", false, Color.WHITE)
 		check(kind + " no idle flare", is_zero_approx(float(e.get("_flare"))))
 		if kind == "slepiec":
+			e.motion_context({"mind": e.BlindMotion.Mind.COIL, "way": 1.0, "grounded": true})      # zapowiedź szarży: przysiad (blind_motion.gd)
 			for frame in 8:
 				e.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, true)
-			check("slepiec alert", float(e.get("_alert_w")) > 0.95)
+			check("slepiec coil", float(e.get("_blind").coil) > 0.95)
+			check("slepiec coil instead of the common alert", is_zero_approx(float(e.get("_alert_w"))))
 		for frame in 30:
 			e.motion_context({"winding": true, "windup_duration": 0.5, "windup_remaining": (30 - frame) / 60.0, "grounded": true})
 			e.pose(1.0 / 60.0, "windup", false, Color.WHITE)
@@ -3317,6 +3319,8 @@ func combat_cues() -> void:
 				check(kind + " no early flare", is_zero_approx(float(e.get("_flare"))))
 		check(kind + " cue near contact", float(e.get("_flare")) > 0.15)
 		check(kind + " alert released", is_zero_approx(float(e.get("_alert_w"))))
+		if kind == "slepiec":
+			check("slepiec coil released", is_zero_approx(float(e.get("_blind").coil)))
 		e.free()
 
 func polish_audits() -> void:
@@ -4956,7 +4960,9 @@ func _process(_dt: float) -> bool:
 					e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, reference * rate)
 					if own and rate > 0.0: expected += reference * rate * dt * TAU / float(e.call("gait_cycle_px"))
 					if f % 10 == 0: geometry(e, kind)
-				check("%s %d fps rate=%s" % [kind, fps, rate], absf(float(e.get("_phase")) - expected) < 0.0001)
+				# SPEC `stand` (Ślepiec): pierwsza klatka marszu z postoju zaczyna od fazy, w której jedna stopa niesie ciężar (`_start_phase`)
+				var start := expected / float(fps) * 2.0 if Enemy.SPEC[kind].has("stand") else 0.0
+				check("%s %d fps rate=%s" % [kind, fps, rate], absf(float(e.get("_phase")) - expected) < 0.0001 + start)
 				if Enemy.SPEC[kind].get("crawler", false) and rate > 0.0:
 					var crawl_px: float = 4.0 * float(e.call("_crawl_step")) * float(e.get("_scale")) / Enemy.PX
 					check("%s crawl cycle from limb reach (%.1f px)" % [kind, crawl_px], absf(float(e.call("gait_cycle_px")) - crawl_px) < 0.001)
