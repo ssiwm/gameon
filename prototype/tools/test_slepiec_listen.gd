@@ -6,6 +6,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
+const Defs := preload("res://scripts/enemy_defs.gd")
 const MOVE_HOLD := 0.1                 ## s: tyle enemy.gd trzyma animację marszu po zatrzymaniu
 const PXM := 1.8 / 22.0
 const DT := 1.0 / 60.0
@@ -184,14 +185,18 @@ func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
 	var h := _bone("Head")
 	var r := _bone("RightHand")
 	var l := _bone("LeftHand")
-	var t := _go(0.3, anim, Mind.COIL)
+	var wind := float(Defs.DEFS["slepiec"]["lunge"]["wind"])
+	var t := _go(wind, anim, Mind.COIL)
 	var a := _at(t, 0.15)
 	_ok((h.y - (a[0] as Vector3).y) * SCR >= 15.0, "zapowiedź %s: czaszka w dół o %.0f pikseli w 0,15 s (≥ 15)" % [what, (h.y - (a[0] as Vector3).y) * SCR])
 	var hands := minf(((a[1] as Vector3) - r).length(), ((a[2] as Vector3) - l).length()) * SCR
 	_ok(hands >= 25.0, "zapowiedź %s: obie dłonie ruszyły o %.0f pikseli w 0,15 s (≥ 25)" % [what, hands])
 	var high := maxf((a[1] as Vector3).y, (a[2] as Vector3).y)
 	_ok(high < (a[0] as Vector3).y, "zapowiedź %s: dłonie niżej niż czaszka (nie zamach)" % what)
-	var end := _at(t, 0.3)
+	var end := _at(t, wind)
+	if vx == 0.0:
+		var sunk := (((_at(t, 0.12)[0] as Vector3).y - (end[0] as Vector3).y)) * SCR
+		_ok(sunk >= 5.0, "zapowiedź %s: nie zastyga, czaszka schodzi jeszcze o %.0f pikseli do końca (≥ 5)" % [what, sunk])
 	_ok((h.y - (end[0] as Vector3).y) * SCR >= 12.0, "zapowiedź %s: czaszka nisko do końca (%.0f pikseli)" % [what, (h.y - (end[0] as Vector3).y) * SCR])
 	_smooth("zapowiedź %s" % what)
 
