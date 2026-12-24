@@ -711,11 +711,21 @@ func eye_lamps(kind: String) -> void:
 		if fade: e.motion_context({"grounded": true, "eye_a": 0.18})
 		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	var sk: Skeleton3D = e.get("_sk")
-	var head := sk.global_transform * sk.get_bone_global_pose(int(e.get("_eye_bone"))).origin
+	var eye_bone := int(e.get("_eye_bone"))
+	var head := sk.global_transform * sk.get_bone_global_pose(eye_bone).origin
+	# strony liczone w układzie głowy: Podsłuchacz w czuwaniu powoli nią obraca (`ears`), więc w osiach świata oboje oczu bywa po jednej stronie
+	var look := Basis.IDENTITY if not Enemy.SPEC[kind].has("ears") else (sk.global_transform.basis * sk.get_bone_global_pose(eye_bone).basis * sk.get_bone_global_rest(eye_bone).basis.inverse()).orthonormalized().inverse()
 	var calm := ((eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier
 	var ahead := 0.5 * float((Enemy.SPEC[kind]["eye_off"] as Array)[0]) * (e.get("_pivot") as Node3D).scale.x
 	check(kind + " eyes in front of head", calm > 0.5 and (eyes[0] as Node3D).global_position.x > head.x + ahead and (eyes[1] as Node3D).global_position.x > head.x + ahead)
-	check(kind + " eyes on both sides", signf((eyes[0] as Node3D).global_position.z - head.z) != signf((eyes[1] as Node3D).global_position.z - head.z))
+	var side_a := (look * ((eyes[0] as Node3D).global_position - head)).z
+	var side_b := (look * ((eyes[1] as Node3D).global_position - head)).z
+	if Enemy.SPEC[kind].has("eye_skin"):      # oczy idą za skórą twarzy, a nie za kością: strony od środka między oczami, rozstaw co najmniej połowa spoczynkowego
+		var mid := 0.5 * (side_a + side_b)
+		var apart := 0.5 * float((Enemy.SPEC[kind]["eye_off"] as Array)[2]) * (e.get("_pivot") as Node3D).scale.x
+		side_a = side_a - mid if absf(side_a - mid) > apart else 0.0
+		side_b = side_b - mid if absf(side_b - mid) > apart else 0.0
+	check(kind + " eyes on both sides", signf(side_a) != signf(side_b))
 	check(kind + " no light while calm", not light.visible)
 	var hot := 0.0
 	for f in 30:
@@ -812,7 +822,7 @@ func library_check() -> void:
 		var clip := library.get_animation(name)
 		var reference := generated.get_animation(name)
 		check(name + " baked track count", clip.get_track_count() == reference.get_track_count())
-		if name in ["claw", "grab", "grab_hold", "morph", "jab", "scream", "ritual", "summon", "bless"]:
+		if name in ["claw", "grab", "grab_hold", "morph", "jab", "alarm", "ritual", "summon", "bless"]:
 			for channel in ["pelvis_yaw", "chest_yaw", "wristR", "wristL"]:
 				check(name + " gesture " + channel, clip.find_track(NodePath(":" + channel), Animation.TYPE_VALUE) >= 0)
 		if name in ["claw", "grab"]:
@@ -945,6 +955,13 @@ func priest_wake() -> void:
 		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 42.0, 42.0 * dt)
 		if float(e.get("_wake_t")) >= 1.0 and rush == 0.0: rush = (f + 11) * dt
 	check("kaplan wake: walking speeds up the rest of the rise (done at %.2f s)" % rush, rush > 0.0 and rush < 0.6)
+	# dłonie złożone (`clasp`): barki nie kontrują kroku jak przy opuszczonych rękach (0,4 z 5°)
+	var twist := 0.0
+	for f in 90:
+		e.position.x += 42.0 * Enemy.PX * dt
+		e.pose(dt, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 42.0, 42.0 * dt)
+		twist = maxf(twist, absf(float((e.get("_last_p") as Dictionary)["chest_yaw"])))
+	check("kaplan walk: shoulders stay calm over clasped hands (%.1f°)" % twist, twist > 0.5 and twist < 2.5)
 	e.free()
 
 ## E5: Kapłan w walce śledzi cel głową (z opóźnieniem), a tiki spoczynku w walce to przechył głowy i drgnięcie dłoni, nie drzemka.
