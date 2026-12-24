@@ -31,14 +31,15 @@ UV_STRETCH = 2.0                 ## najwyżej tyle razy gęstość tekstury łat
 PATCH_RADIUS = 0.03              ## m: tyle od brzegu dawnej dziury sięga wygładzenie
 LINK_WIDTH, LINK_WIRE = 0.033, 0.0056      ## m: szerokość ogniwa i promień pręta (model ma 1,8 m)
 PITCH = {"chest": 0.0368, "hip_l": 0.0328, "hip_r": 0.0332, "wrist": 0.0385}  ## m: odstęp środków ogniw w spoczynku
-SLACK = {"chest": 0.002, "hip_l": 0.019, "hip_r": 0.019, "wrist": 0.005}    ## m: luz ogniwa w sąsiednim; długość = odstęp + luz + dwa pręty.
+SLACK = {"chest": 0.002, "hip_l": 0.022, "hip_r": 0.019, "wrist": 0.005}    ## m: luz ogniwa w sąsiednim; długość = odstęp + luz + dwa pręty.
                                  ## W ruchu skóra pod biodrami rozciąga łańcuch o ok. 40%, a bez luzu między ogniwami robiły się szczeliny do 16 mm
 LINK_SIDES, WIRE_SIDES = 8, 3    ## podział ogniwa i pręta: 48 trójkątów na ogniwo (przy pręcie z 4 boków model przekraczał 40 tys.)
-LIFT = {"chest": 0.016, "hip_l": 0.021, "hip_r": 0.024, "wrist": 0.015}     ## m: środek ogniwa nad skórą
+LIFT = {"chest": 0.016, "hip_l": 0.025, "hip_r": 0.024, "wrist": 0.015}     ## m: środek ogniwa nad skórą
 END_LIFT, END_RAMP = 0.002, 0.05 ## m: końce otwartych łańcuchów schodzą na tyle nad skórę za pierwszym ogniwem, więc wchodzą w klamrę albo węzeł
-SPREAD = {"chest": 6.0, "hip_l": 8.0, "hip_r": 4.5}       ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
-TO_HIPS = {"hip_l": 0.6, "hip_r": 0.72}     ## tyle wagi uda bierze miednica: uda obracają się w szarży w przeciwne strony, a mieszanka dwóch mocno
-                                 ## obróconych kości spłaszcza ogniwo (przed zmianą do 59% długości)
+SPREAD = {"chest": 6.0, "hip_l": 7.5, "hip_r": 4.5}       ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
+TO_HIPS = {"hip_r": 0.72}        ## tyle wagi uda bierze miednica: uda obracają się w szarży w przeciwne strony, a mieszanka dwóch mocno obróconych kości
+                                 ## spłaszcza ogniwo (przed zmianą do 59% długości). Lewy łańcuch idzie za udem: z wagą miednicy w chodzie znikało
+                                 ## pod spodniami pięć ogniw z rzędu
 JPEG_Q = 95
 
 

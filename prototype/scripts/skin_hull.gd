@@ -200,13 +200,17 @@ static func parse(data: Dictionary, sk: Skeleton3D) -> Array:
 	if bones.has(-1):
 		return []
 	for row: Array in data.get("samples", []):
-		if row.is_empty() or row.size() % 5 != 0:
+		if row.is_empty() or row.size() % 5 != 0 or not row.all(func(v: Variant) -> bool: return v is float or v is int):
 			return []
 		var sample := []
+		var sum := 0.0
 		for k in range(0, row.size(), 5):
-			if int(row[k]) < 0 or int(row[k]) >= bones.size():
+			if float(row[k]) != floorf(row[k]) or int(row[k]) < 0 or int(row[k]) >= bones.size() or float(row[k + 4]) <= 0.0:
 				return []
+			sum += float(row[k + 4])
 			sample.append([bones[int(row[k])], Vector3(row[k + 1], row[k + 2], row[k + 3]), float(row[k + 4])])
+		if absf(sum - 1.0) > 0.01:
+			return []
 		hull.append(sample)
 	return hull
 
