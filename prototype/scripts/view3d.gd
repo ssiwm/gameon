@@ -2339,8 +2339,9 @@ func _sync_enemies(delta: float) -> void:
 			e.set("climb_sink", float(st.get("wade", 0.0)))                    # podpory na krawędzi schodzą pod taflę razem z ciałem (ST2.5)
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
+		var near: bool = absf(pos.x - cam_x) < 90.0
 		if alive and body != null:
-			if (info.has("attack_seq") and int(info["attack_seq"]) > int(st.get("attack_seq", 0))) or (not info.has("attack_seq") and bool(st["wind"]) and not winding):
+			if attack_began(info, st, winding, near):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
 				if String(info.get("attack_action", "")) == "throw":
 					for cid in _crate_holds:                               # rzut skrzynią (L5): skrzynia w jego dłoniach przechodzi w lot (`_crate_hold`)
@@ -2350,12 +2351,14 @@ func _sync_enemies(delta: float) -> void:
 					# pięści Wołka w grunt (raport Wolek-AAA L6): huk, pył, okruchy, ślad, pył ze stropu i wstrząs — u każdego peera z kontraktu widoku
 					var at := src.global_position + Vector2((-1.0 if body.flip_h else 1.0) * EnemyFx.SMASH_REACH, 0.0)
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
+				elif String(info.get("attack_action", "")) == "cleave":
+					_cleave_fx(e, src)
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
+		st["near"] = near
 		_estate[id] = st
 		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and not bool(info.get("hidden", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
-		var near: bool = absf(pos.x - cam_x) < 90.0
 		if dying and not near:
 			_resting_ids.erase(id)
 			e.set("finished", true)
@@ -2457,7 +2460,7 @@ func _sync_enemies(delta: float) -> void:
 		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
 			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
-			if e.call("take_death_contact") and (on_screen or String(info["kind"]) == "leech"):
+			if e.call("take_death_contact") and (corpse_heard(String(info["kind"]), on_screen) or String(info["kind"]) == "leech"):
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
 				if String(info["kind"]) == "leech":
 					_leech_fall(e, src, on_screen)
@@ -2491,10 +2494,19 @@ func _corpse_space() -> EnemyRagdoll.Space:
 		_rag_space.plane = _world.global_transform.affine_inverse()
 	return _rag_space
 
+## Czy słychać upadek ciała: w kadrze każde, zza kadru tylko elitę z własnym dźwiękiem (`fall_snd`, Rzeźnik).
+static func corpse_heard(k: String, on_screen: bool) -> bool:
+	return on_screen or (Enemy3D.SPEC.get(k, {}) as Dictionary).has("fall_snd")
+
 ## Oddzielny od trafienia, wyłącznie lokalny dźwięk pierwszego kontaktu z podłożem.
 func _corpse_sound(k: String, feet: Vector2) -> void:
 	var surface := feet_surface(feet)
 	var heavy := k in ["wolek", "rzeznik", "lupacz"]
+	var own: Array = (Enemy3D.SPEC.get(k, {}) as Dictionary).get("fall_snd", [])
+	if not own.is_empty():                                                    # Rzeźnik: cielsko i wypuszczony tasak zamiast wspólnego łomotu
+		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, float(own[2]) - (4.0 if surface == "water" else 0.0), float(own[3]))
+		Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -6.0 if surface == "water" else -10.0, 0.68)
+		return
 	Audio.play_variant_at("step_" + surface, 5, feet, Audio.BUS_WORLD, -8.0 if heavy else -13.0, 0.68 if heavy else 0.86)
 	if heavy and surface != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, -10.0, 0.78)
@@ -2536,6 +2548,24 @@ func wall_surface(at: Vector2, air: float) -> String:
 ## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
 func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
+
+## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
+## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
+## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
+static func attack_began(info: Dictionary, st: Dictionary, winding: bool, near := true) -> bool:
+	if info.has("attack_seq"):
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+	return bool(st["wind"]) and not winding
+
+## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi
+## z klipu (`_enemy_fx`, zdarzenie `chop`). Strona z modelu (`_face`), który trzyma zwrot ciosu: ciało 2D mogło się już odwrócić.
+func _cleave_fx(e: Node3D, src: Node2D) -> void:
+	var dir := 1.0 if float(e.get("_face")) >= 0.0 else -1.0
+	var reach := EnemyFx.CLEAVE_REACH
+	if _level != null and _level.has_method("wall_dist"):
+		reach = minf(reach, maxf(float(_level.call("wall_dist", src.global_position.x, src.global_position.y, 4.0, 32.0, dir, reach + 2.0)) - 2.0, 6.0))
+	var at := src.global_position + Vector2(dir * reach, 0.0)
+	EnemyFx.cleave(src.get_parent(), at, dir, feet_surface(at))
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
 ## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`; Skoczek: `claws`, `claws_land`); para z nozdrzy tylko w kadrze.
@@ -2581,6 +2611,10 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 				EnemyFx.squeeze(parent, at, wall_surface(at - Vector2(0.0, 4.0), 0.0), on_screen and float(ev["seen"]) > 0.1)
 			"rend":                                                            # cios Stalkera w barykadę (ST2.6)
 				EnemyFx.rend(parent, feet + (ev["at"] as Vector2), String(ev["cue"]), bool(ev["ram"]), dir, on_screen and float(ev["seen"]) > 0.1)
+			"chop":                                                            # tasak Rzeźnika wbija się w grunt (raport Rzeznik-AAA L6)
+				var at := feet + Vector2(float(ev["dx"]), 0.0)
+				if EnemyFx.chop_lands(_level, feet, at):
+					EnemyFx.chop(parent, at, float(ev["dir"]), feet_surface(at), on_screen)
 			"paw":
 				var at := feet + Vector2(float(ev.get("dx", 0.0)), 0.0)
 				EnemyFx.paw(parent if on_screen else null, at, dir, feet_surface(at))
@@ -2600,7 +2634,7 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 			"breath":
 				if on_screen:
 					var m: Vector3 = e.call("mouth_world")
-					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), dir, float(ev.get("k", 1.0)))
+					EnemyFx.breath(parent, Vector2(m.x / PX, -m.y / PX), float(ev.get("dir", dir)), float(ev.get("k", 1.0)), float(ev.get("jet", 0.0)))
 			"grip", "drip":                                                    # Skoczek pod stropem (raport Skoczek-AAA L1, S2, V3)
 				var at: Vector2 = ev["at"]
 				var fall := _fall_h(at)

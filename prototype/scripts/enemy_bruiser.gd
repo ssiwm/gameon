@@ -55,20 +55,132 @@ var skip_crate: Node = null  ## skrzynia, do której nie doszedł — `_find_cra
 var skip_t := 0.0
 var sp_target: Node2D = null ## cel rzutu skrzynią z chwili decyzji (L5): idąc po skrzynię plecami do gracza i schylając się po nią, traci go z oczu
 var climb_dir := 1.0
+var _shove_prop: Variant = null ## rekwizyt (`props`, warstwa 32), o który opiera się Rzeźnik (`shove_props`); bez typu przed `is_instance_valid`
+var _shove_best_x := 0.0     ## najdalszy x osiągnięty przez pchaną beczkę (odporny na odbijanie od gracza)
+var _shove_dir := 0.0        ## kierunek aktualnego pchania beczki (−1 / +1)
+var _shove_t := 0.0          ## s zaklinowania beczki (suma `delta`): po 0,25 s przerzut nad ciałem bez detonacji
+var _shove_cd := 0.0         ## s przerwy po przerzucie beczki
+var _shove_dt := 0.0         ## ostatni krok `delta` dla `after_slide()`
+var _shove_exc: Variant = null ## beczka tymczasowo wyłączona z kolizji Rzeźnika podczas przerzutu (mija bryłę nawet pod stropem 48 px)
+var _shoving := false        ## trwa pchanie beczki (replikowane bitem 2 `net_bits`, trzyma zwrot przy mikro-odbiciach)
+var _want_x := 0.0           ## zamierzona prędkość pozioma przed `_slide()` — `after_slide` pcha tylko w kierunku marszu
+var _turn_hold := 0.0        ## s wygaszenia wymachu po ciosie `frontal`, po których stojący w `stop_gap` odwraca się ku celowi
+
+const SHOVE_PIN_TIME := 0.25         ## s zaklinowania beczki przed przerzutem za siebie
+const SHOVE_FLICK_CD := 0.6          ## s przerwy po przerzucie beczki (tyle trwa wyjątek kolizji z tą beczką)
+const SHOVE_FLICK_VEL := Vector2(140.0, -270.0) ## px/s: łuk nad bryłą (wys. ~41 px w otwartym polu; pod stropem 48 px mija bryłę dzięki `_shove_exc`)
+const TURN_HOLD_AFTER_ATK := 0.45    ## s utrzymania zwrotu po ciosie `frontal` przed obrotem do celu za plecami
+
+func stop_gap() -> float:
+	return float(e._def.get("stop_gap", 3.0))
+
+func front_gap(_target: Node2D) -> float:
+	return float(e._def.get("front_gap", -1.0))
+
+func holds_facing() -> bool:
+	return (bool(e._def.get("charge_face", false)) and e._sp in [1, 2, 4, 5]) or _shoving
+
+func _clear_shove_exc() -> void:
+	if _shove_exc != null:
+		if is_instance_valid(_shove_exc):
+			e.remove_collision_exception_with(_shove_exc as PhysicsBody2D)
+		_shove_exc = null
+
+func _clear_shove() -> void:
+	_shoving = false
+	_shove_prop = null
+	_shove_t = 0.0
+
+func tick_prelude(delta: float) -> void:
+	_shove_dt = delta
+	_turn_hold = maxf(0.0, _turn_hold - delta)
+	if _shove_cd > 0.0:
+		_shove_cd = maxf(0.0, _shove_cd - delta)
+		if _shove_cd <= 0.0:
+			_clear_shove_exc()
+	if e._sp != 0 or not e.active or e.winding or climb_plan or climb_air:
+		_clear_shove()
+
+func before_slide(_delta: float) -> void:
+	_want_x = e.velocity.x
+
+func after_attack() -> void:
+	if bool(e._def.get("frontal", false)):
+		_turn_hold = TURN_HOLD_AFTER_ATK
 
 ## Parametr szarży z danych rodzaju (`charge`: min, max, windup, time, mult, cd, crash_stun, damage); brak wpisu = stałe Wołka. Dzięki temu Rzeźnik to ten sam kod z innymi liczbami.
 func _c(key: String, base: float) -> float:
 	return float((e._def.get("charge", {}) as Dictionary).get(key, base))
 
-## Klip zapowiedzi i kontaktu szarży (`charge.clip`): Wołek grzebie nogą na kostkach (`charge_paw`, A2), Rzeźnik — wspólny `charge`.
+## Klip zapowiedzi i kontaktu szarży (`charge.clip`): Wołek grzebie nogą na kostkach (`charge_paw`, A2), Rzeźnik — przysiad do taranu (`charge_butcher`), bez pola — wspólny `charge`.
 func charge_clip() -> String:
 	return String((e._def.get("charge", {}) as Dictionary).get("clip", "charge"))
 
 ## Głos zapowiedzi wg ataku (raport Wolek-AAA A3/S2): szarża — prychnięcie (`charge`), rzut — stęk wysiłku (`throw`), cios — ryk (`attack`).
-## Rodzaj bez osobnego głosu (Rzeźnik) gra `attack`. `_sp` zna każdy peer, więc wybór jest lokalny.
+## Rodzaj bez osobnego głosu gra `attack`. `_sp` zna każdy peer, więc wybór jest lokalny.
 func windup_voice() -> String:
 	var ev := "charge" if e._sp == 1 else ("throw" if e._sp == 3 else "attack")
 	return ev if not EnemyDefs.voice(String(e.kind), ev).is_empty() else "attack"
+
+## Głos wyskoku z dołu: stęk wysiłku Rzeźnika (`climb`), żeby nie zapowiadał cięcia, którego nie ma; Wołek ryczy jak przy ciosie.
+func climb_voice() -> String:
+	return "climb" if not EnemyDefs.voice(String(e.kind), "climb").is_empty() else "attack"
+
+## Dopasowanie głosu do zamachu (`voice_breath`, raport Rzeznik-AAA S2): zapowiedź trwa 1,3× dłużej na łatwym i 0,8× na trudnym, a stęk ma się
+## skończyć razem z nią, a krzyk szarży paść, gdy rusza. Czas zna też klient (`windup_duration` z `_sync`). Granice obejmują wszystkie poziomy trudności:
+## przy 0,85 (jak u Żyły) stęk na łatwym kończył się 0,12 s przed ciosem.
+const RATE_MIN := 0.76
+const RATE_MAX := 1.25
+func windup_rate() -> float:
+	if not bool(e._def.get("voice_breath", false)):
+		return 1.0
+	var base := _c("windup", CHARGE_WINDUP) if e._sp == 1 else float(e._def["windup"])
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(base / real, RATE_MIN, RATE_MAX) if real > 0.0 else 1.0
+
+## Jedno gardło (`voice_breath`): nowy głos urywa poprzedni (`speak`): ból ryk zauważenia i zapowiedź, parsknięcie ból, zapowiedź ryk, pobudka chrapanie.
+## Wyjątek: ryk zauważenia nie zagłusza trwającej zapowiedzi ani szarży, bo to one mówią graczowi, kiedy uciekać, a ogłuszony nie ryczy. Tu, w `present`, głos milknie,
+## gdy nic go nie zastępuje: zapowiedź przerwana, pobudka bez ryku, sen i restart misji. Krzyk szarży gra dalej w biegu i w poślizgu. Lokalnie na każdym
+## peerze, ze stanu i zdarzeń, które klient i tak dostaje; drugi Rzeźnik ma własny głos.
+const THROAT := ["attack", "charge", "alert", "daze", "crash", "recover", "climb", "death", "sleep"]
+var _breath := ""                     ## trwająca zapowiedź: „attack”, „charge” albo pusto
+var _throat := "off"                  ## stan w ostatniej klatce: „off” (śpi), „dead” albo „on”
+func present(_delta: float) -> void:
+	if not bool(e._def.get("voice_breath", false)):
+		return
+	var now := ""
+	if e.alive and e.active:
+		now = "attack" if e.winding and e._sp == 0 else ("charge" if e._sp == 1 or (_breath == "charge" and e._sp in [2, 5]) else "")
+	if _breath != "" and now != _breath:
+		_hush([_breath])
+		if now != "" and e.winding:
+			e._voiced_winding = false                              # cios przeszedł w szarżę między dwiema paczkami: zbocze `winding` zginęło, głos szarży nie może
+	_breath = now
+	var st := "dead" if not e.alive else ("on" if e.active else "off")
+	if st != _throat:
+		if st == "off":
+			_hush(THROAT)
+		elif _throat == "off":
+			_hush(["sleep"])
+		_throat = st
+
+func speak(event: String) -> bool:
+	if not bool(e._def.get("voice_breath", false)) or not THROAT.has(event):
+		return true
+	if event == "alert" and (_breath != "" or e.winding or e._sp != 0):
+		return false
+	_hush(THROAT)
+	return true
+
+func _hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = EnemyDefs.voice(String(e.kind), ev)
+		if not v.is_empty():
+			Audio.fade_voices(String(v[0]), 0.08, e.get_instance_id())
+
+func on_exit() -> void:
+	if bool(e._def.get("voice_breath", false)):
+		_hush(THROAT)
 
 func view_extra(d: Dictionary) -> void:
 	if e._sp in [1, 3]:
@@ -80,33 +192,62 @@ func view_extra(d: Dictionary) -> void:
 			d["throw_crate"] = String(e.throw_crate_name)
 
 func net_bits() -> int:
-	return 1 if (e._sp == 3 and sp_boulder) else 0
+	return (1 if (e._sp == 3 and sp_boulder) else 0) | (2 if _shoving else 0)
 
 func apply_net_bits(bits: int) -> void:
 	sp_boulder = (bits & 1) != 0
+	_shoving = (bits & 2) != 0
 
-## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z replikowanego `_facing` — `sp_dir` zna tylko serwer.
+## Kierunek efektów faz: na serwerze `_facing`, na kliencie replikowane `_net_face` (zapasowo `_view_facing`).
+func fx_dir(from_client := false) -> float:
+	var face: float = e._net_face if (from_client or not NoiseMgr.is_server()) else e._facing
+	return signf(face) if absf(face) > 0.01 else (signf(e._view_facing) if absf(e._view_facing) > 0.01 else 1.0)
+
+## Efekty faz u każdego peera (`enemy.gd: behavior_fx`, niezawodne RPC). Zwrot z `_facing` na serwerze i replikowanego `_net_face` na kliencie.
 func fx(event: String) -> void:
 	var feet: Vector2 = e.global_position
-	var dir: float = e._facing if e._facing != 0.0 else 1.0
+	var dir := fx_dir()
 	match event:
 		"skid":
-			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet))
+			EnemyFx.skid(e.get_parent(), feet, dir, EnemyFx.surface(e.get_tree(), feet), EnemyDefs.voice(String(e.kind), "skid"))
 		"charge_hit":
 			EnemyFx.charge_hit(e.get_parent(), feet + Vector2(dir * 10.0, -8.0))
-		"daze", "recover":
+		"daze", "recover", "cut":
 			e._voice(event)
 
 func on_death() -> void:
 	sp_crate = null
 	sp_target = null
 	sp_boulder = false
+	_shove_prop = null
+	_shove_best_x = 0.0
+	_shove_dir = 0.0
+	_shove_t = 0.0
+	_shove_cd = 0.0
+	_shoving = false
+	_want_x = 0.0
+	_turn_hold = 0.0
+	_clear_shove_exc()
 	e.set_throw_crate("")
 
 func reset() -> void:
 	e._sp = 0
+	if bool(e._def.get("voice_breath", false)):                   # restart misji ucisza też chrapanie i ryk, którego `present` nie zdążył zobaczyć
+		_hush(THROAT)
+		_breath = ""
+		_throat = "off"
+		e._voiced_winding = false
 	sp_crate = null
 	sp_boulder = false
+	_shove_prop = null
+	_shove_best_x = 0.0
+	_shove_dir = 0.0
+	_shove_t = 0.0
+	_shove_cd = 0.0
+	_shoving = false
+	_want_x = 0.0
+	_turn_hold = 0.0
+	_clear_shove_exc()
 	e.set_throw_crate("")
 	boulder_cd = 2.0
 	charge_cd = 3.0
@@ -131,17 +272,21 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 	match e._sp:
 		0:
 			if e._windup <= 0.0 and e._panic <= 0.0 and _tick_climb(delta, target):
+				_clear_shove()
 				return true
-			if target == null or e._windup > 0.0 or e._stagger > 0.0 or e._panic > 0.0:
+			if target == null or e._windup > 0.0 or e._stagger > 0.0 or e._panic > 0.0 or (e._alert > 0.0 and bool(e._def.get("charge_face", false))):
 				return false
 			var d: Vector2 = target.global_position - e.global_position
 			var level := absf(d.y) <= 24.0
 			var ax := absf(d.x)
 			if level and ax > _c("min", 100.0) and ax < _c("max", 280.0) and charge_cd <= 0.0 and _run_clear(signf(d.x), ax):
+				_clear_shove()
 				e._sp = 1
 				sp_t = _c("windup", CHARGE_WINDUP) * Difficulty.m("enemy_windup")
 				sp_duration = sp_t
 				sp_dir = signf(d.x)
+				if bool(e._def.get("charge_face", false)):
+					e._facing = sp_dir
 				charge_hit = false
 				e.winding = true
 				return true
@@ -218,7 +363,7 @@ func tick_phase(delta: float, target: Node2D) -> bool:
 			return true
 	return false
 
-## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna (Rzeźnik).
+## Mnożnik prędkości szarży w rozpędzie (`charge.accel` s od CHARGE_START do pełnej); bez pola — od razu pełna.
 func charge_ramp() -> float:
 	var accel := _c("accel", 0.0)
 	if accel <= 0.0:
@@ -244,8 +389,11 @@ func _stun(t: float) -> void:
 ## Pełna równowaga (L1, enemy.gd `_add_poise`): poza szarżą zachwiewa go (stan 4) i przerywa zapowiedź rzutu, szarży albo ciosu.
 ## W szarży odmawia — pęd jest jego pancerzem, a gracz ma wtedy uskoczyć, nie zatrzymać go ogniem.
 func poise_break(daze: float) -> bool:
-	if e._sp == 2:
+	if e._sp == 2 or (e._sp == 4 and bool(e._def.get("charge_face", false))):
 		return false
+	if bool(e._def.get("charge_face", false)):
+		e._alert = 0.0
+		_clear_shove()
 	match e._sp:
 		1:
 			charge_cd = maxf(charge_cd, _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd") * 0.5)       # przerwana zapowiedź: krótsza przerwa niż po szarży
@@ -306,9 +454,9 @@ func _tick_climb(delta: float, target: Node2D) -> bool:
 	e.velocity.y = e.JUMP_V
 	e.velocity.x = climb_dir * float(e._def["speed"]) * Difficulty.m("enemy_speed")
 	if NoiseMgr.has_network():
-		e._cue_fx.rpc("attack")
+		e._cue_fx.rpc(climb_voice())
 	else:
-		e._cue_fx("attack")
+		e._cue_fx(climb_voice())
 	return true
 
 ## Plan wyskoku: uwięziony (pieszo nie dojdzie do domu) i na trasie do celu, śladu albo domu najbliższa krawędź JUMP zaczyna się na jego poziomie, w zasięgu `CLIMB_REACH` px.
@@ -419,8 +567,9 @@ func after_phase_move() -> void:
 	var struck := false
 	if not charge_hit:
 		var knock := _c("knock", 0.0)
+		var hit_r := _c("hit_r", 16.0)
 		for p in e.get_tree().get_nodes_in_group("players"):
-			if not p.dead and absf(p.global_position.x - e.global_position.x) < 16.0 and absf(p.global_position.y - e.global_position.y) < 18.0:
+			if not p.dead and absf(p.global_position.x - e.global_position.x) < hit_r and absf(p.global_position.y - e.global_position.y) < 18.0:
 				# L2: z `charge.knock` gracz odlatuje w kierunku szarży i reaguje jak na wybuch (char3d.gd HIT_KINDS „blast”), a Wołek hamuje —
 				# nie przebiega przez niego (do 1.7.891 szarża mijała trafionego i biegła dalej)
 				p.deliver_hit(e._scaled_damage(int(_c("damage", 2.0))), e.global_position, e.kind, false, "blast" if knock > 0.0 else "")
@@ -438,12 +587,79 @@ func after_phase_move() -> void:
 func _crash() -> void:
 	_stun(_c("crash_stun", CRASH_STUN))
 	charge_cd = _c("cd", CHARGE_CD) * Difficulty.m("enemy_cd")
+	if bool(e._def.get("charge_face", false)):
+		e._facing = sp_dir
 	e.velocity.x = -sp_dir * 40.0
 	NoiseMgr.add_noise(7.0, e.global_position, "enemy")
 	if NoiseMgr.has_network():
 		e._crash_fx.rpc()
 	else:
 		e._crash_fx()
+
+## Przepychanie beczek i rozbijanie skrzyń w zwykłym marszu (raport Rzeznik-AAA L1, pole `shove_props`):
+## Rzeźnik nie skacze ani nie rzuca, więc beczka/skrzynia (warstwa 32) blokowała go na stałe w Pompowni `z1_m2`.
+## Skrzynię rozbija (`shatter`), beczkę pcha bez zadawania obrażeń (`push`, zero samodetonacji), a zaklinowaną pod ścianą
+## przerzuca łukiem ponad swoją bryłą (`throw_to` z `thrown_t = 0.0` — nie rani przypadkiem gracza).
+func after_slide() -> void:
+	if not NoiseMgr.is_server() or not bool(e._def.get("shove_props", false)):
+		return
+	if e._sp != 0 or e.winding or absf(_want_x) <= 1.0:
+		_clear_shove()
+		return
+	var want_dir := signf(_want_x)
+	var hit_barrel: Variant = null
+	var hit_dir := 0.0
+	for i in e.get_slide_collision_count():
+		var c: KinematicCollision2D = e.get_slide_collision(i)
+		var col := c.get_collider() as Node
+		if col == null or not is_instance_valid(col) or not col.is_in_group("props") or bool(col.get("exploded")):
+			continue
+		if absf(c.get_normal().x) < 0.5:
+			continue
+		var dir := signf((col as Node2D).global_position.x - e.global_position.x)
+		if dir == 0.0:
+			dir = want_dir
+		if dir != want_dir:
+			continue
+		if String(col.get("kind")) == "crate":
+			col.call("shatter", e.global_position)
+		elif absf((col as RigidBody2D).linear_velocity.y) <= 40.0:
+			hit_barrel = col
+			hit_dir = dir
+			break
+	if hit_barrel == null:
+		_shoving = false
+		_shove_t = maxf(0.0, _shove_t - 2.0 * _shove_dt)
+		if _shove_t <= 0.0 or not is_instance_valid(_shove_prop):
+			_shove_prop = null
+			_shove_t = 0.0
+		return
+	var b: RigidBody2D = hit_barrel as RigidBody2D
+	_shoving = true
+	e._facing = hit_dir
+	if is_instance_valid(_shove_prop) and _shove_prop == b and _shove_dir == hit_dir:
+		if (b.global_position.x - _shove_best_x) * hit_dir >= 2.0:
+			_shove_best_x = b.global_position.x
+			_shove_t = 0.0
+		else:
+			_shove_t += _shove_dt
+	else:
+		_shove_prop = b
+		_shove_dir = hit_dir
+		_shove_best_x = b.global_position.x
+		_shove_t = 0.0
+	if _shove_t >= SHOVE_PIN_TIME and _shove_cd <= 0.0:
+		_clear_shove_exc()
+		e.add_collision_exception_with(b)
+		_shove_exc = b
+		b.call("throw_to", b.global_position + Vector2(0.0, -4.0), Vector2(-hit_dir * SHOVE_FLICK_VEL.x, SHOVE_FLICK_VEL.y))
+		b.set("thrown_t", 0.0)
+		_shove_prop = null
+		_shove_t = 0.0
+		_shove_cd = SHOVE_FLICK_CD
+		_shoving = false
+		return
+	b.call("push", hit_dir)
 
 ## Najbliższa skrzynia do rzutu (do 60 px w poziomie). Z polem `grab` (Wołek, L5) tylko na jego poziomie (`grab.dy`), bez gracza na wierzchu
 ## i bez skrzyni, do której właśnie nie doszedł (`skip_crate`); bez pola — do 30 px w pionie jak dawniej.
@@ -569,15 +785,26 @@ func _end_approach(skip: bool) -> void:
 ## Zwrot w zapowiedzi rzutu (L5, tylko z polem `grab`): najpierw ku skrzyni — schyla się po nią — a od `grab.turn` zapowiedzi, gdy skrzynia jest
 ## już nad głową, ku celowi; głaz od razu ku celowi. Serwer liczy zwrot, klienci biorą go z `_sync` (`server_facing`).
 func look_at_point() -> Vector2:
-	if e._sp != 3 or _grab().is_empty():
-		return Vector2(INF, INF)
-	var prog := 1.0 - sp_t / maxf(sp_duration, 0.001)
-	if not sp_boulder and sp_crate != null and is_instance_valid(sp_crate) and prog < float(_grab().get("turn", 0.5)):
-		return (sp_crate as Node2D).global_position
-	return e.global_position + Vector2(sp_dir * 100.0, 0.0)
+	if e._sp == 3 and not _grab().is_empty():
+		var prog := 1.0 - sp_t / maxf(sp_duration, 0.001)
+		if not sp_boulder and sp_crate != null and is_instance_valid(sp_crate) and prog < float(_grab().get("turn", 0.5)):
+			return (sp_crate as Node2D).global_position
+		return e.global_position + Vector2(sp_dir * 100.0, 0.0)
+	if e._sp == 0 and bool(e._def.get("frontal", false)) and not e.winding and _turn_hold <= 0.0 and not _shoving:
+		if e._target != null and is_instance_valid(e._target) and not e._target.dead:
+			var d: Vector2 = e._target.global_position - e.global_position
+			if absf(d.x) <= stop_gap() + 2.0 and absf(d.y) < 24.0:
+				return e._target.global_position
+	return Vector2(INF, INF)
 
 func server_facing() -> bool:
-	return e._sp == 3 and not _grab().is_empty()
+	if e._sp == 3 and not _grab().is_empty():
+		return true
+	if bool(e._def.get("frontal", false)) and e._sp == 0 and e.active and (e.winding or e._still_t >= e.MOVE_HOLD):
+		return true
+	if _shoving:
+		return true
+	return bool(e._def.get("charge_face", false)) and e._sp in [1, 2, 4, 5]
 
 ## Czy rzut ma sens: prosta od ramienia do celu bez ściany (nie zaczyna rzutu w mur ani w zamknięty strop) albo — gdy prostą zasłania róg — wolny sam łuk
 ## rzutu (`_arc_clear`, od 1.7.833). Wołek w szybie do drezyny 1.2 z graczem na krawędzi nad sobą: prosta szła przez róg gruntu, a łuk znad głowy go mija.
