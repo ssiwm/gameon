@@ -33,6 +33,9 @@ func _run() -> void:
 			await process_frame
 		await _lairs(id, lvl, me)
 	_spec()
+	lvl.load_map("z1_m2")
+	await process_frame
+	await _stairs(me)
 	await _rules(me)
 	await _bullets(me)
 	await _restart(m, me)
@@ -118,6 +121,77 @@ func _cave_in(id: String, z: Node2D, me: Node2D, nav: Object) -> void:
 	me._do_revive()
 
 ## Ukryty nie dostaje strzału liczonego w przeszłość, martwy powtarza stan, spóźnione wiadomości o porwaniu nic nie robią, obraz nie jedzie po odrodzeniu.
+## Schody 1.2 (dwa stopnie w górę i dwa w dół): obraz ciągniętego leży na gruncie, nie wchodzi w stopień i nie skacze (etap 2, player.gd `_drag_lay`).
+func _stairs(me: Node2D) -> void:
+	for e in get_nodes_in_group("enemies"):
+		e.queue_free()
+	await process_frame
+	var spot := Vector2(16 * 33, 416)
+	me.set_physics_process(true)
+	me.global_position = spot
+	me.velocity = Vector2.ZERO
+	me._go_down()
+	me.bleed_left = 90.0
+	var names: Array = root.get_node("Director").spawn_at(["zerca"], spot + Vector2(-12, 0), Vector2.ZERO)
+	await process_frame
+	var z: Node2D = null
+	for e in get_nodes_in_group("enemies"):
+		if String(e.name) in names:
+			z = e
+	z.active = true
+	z._beh._take(me, z._def["devour"])
+	var to := spot + Vector2(-330, 0)
+	var space := me.get_world_2d().direct_space_state
+	var ground := func(x: float, y: float) -> float:
+		var h := space.intersect_ray(PhysicsRayQueryParameters2D.create(Vector2(x, y - 12.0), Vector2(x, y + 60.0), me.collision_mask & ~2, [me.get_rid()]))
+		return y + 60.0 if h.is_empty() else float(h["position"].y)
+	var deep := 0.0
+	var hang := 0                         # klatek z rzędu nad gruntem, gdy Żerca na nim stoi
+	var hang_max := 0
+	var jump := 0.0
+	var climbed := 0.0
+	var last := Vector2.INF
+	var floor_t := 0.0
+	for f in 420:
+		z._beh._way_queue = []
+		z._beh._way_i = 0
+		z._beh._way_nav = z._beh._nav_key()
+		z._beh.lair = to
+		await process_frame
+		var v: Vector2 = me.view_pos()
+		if f < 45:
+			continue
+		climbed = maxf(climbed, spot.y - z.global_position.y)
+		floor_t = floor_t + 1.0 / 60.0 if z.is_on_floor() else 0.0
+		var side: float = -me.drag_face()
+		var gap := INF
+		for i in me.DRAG_UNDER.size():
+			var s: float = me.DRAG_HOLD + i
+			var u: float = me.DRAG_UNDER[i]
+			var at: Vector2 = v + Vector2(side * (s * cos(me._drag_b) - u * sin(me._drag_b)), -(s * sin(me._drag_b) + u * cos(me._drag_b)))
+			var over: float = ground.call(at.x, at.y) - at.y
+			for dx in [-1.0, 1.0, -2.0, 2.0]:
+				var g: float = ground.call(at.x + dx, at.y) - at.y
+				if over < 0.0 and g >= 0.0:
+					over = -absf(dx)
+			gap = minf(gap, over)
+		deep = maxf(deep, -gap)
+		hang = hang + 1 if gap > 3.0 and floor_t > 0.12 else 0
+		hang_max = maxi(hang_max, hang)
+		var head: Vector2 = v + Vector2(side * 13.0 * cos(me._drag_b), -13.0 * sin(me._drag_b))
+		if last != Vector2.INF:
+			jump = maxf(jump, head.distance_to(last))
+		last = head
+	check("schody 1.2: Żerca przeszedł z ofiarą dwa stopnie w górę i w dół", me.taken and climbed > 30.0 and z.global_position.x < spot.x - 300.0, "wejście %.0f px, x %.0f" % [climbed, z.global_position.x])
+	check("schody: ciało nie wchodzi w stopień", deep < 3.0, "%.1f px" % deep)
+	check("schody: ciało nie wisi nad gruntem dłużej niż 0,1 s, gdy Żerca na nim stoi", hang_max <= 6, "%d klatek" % hang_max)
+	check("schody: głowa ofiary bez skoku", jump < 5.0, "%.1f px na klatkę" % jump)
+	z._die()
+	await create_timer(0.6).timeout
+	check("schody: puszczony wraca do poziomu", not me.taken and me.drag_tilt() == 0.0)
+	z.queue_free()
+	me._do_revive()
+
 func _rules(me: Node2D) -> void:
 	var names: Array = root.get_node("Director").spawn_at(["zerca"], me.global_position, Vector2.ZERO)
 	await process_frame

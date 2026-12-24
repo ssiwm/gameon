@@ -1,0 +1,196 @@
+extends SceneTree
+## Ruch Żercy bez mapy i bez okna (raport Zerca-AAA etap 2): obie dłonie na kostkach ofiary w 3D — w chodzie, w skoku na stopień i w klipie
+## chwytu, podparta stopa bez poślizgu, stopa cofnięta z krawędzi, stopień terenu to nie strop, kroki i szurnięcia dopiero po ujawnieniu,
+## ofiara na gruncie (player.gd `drag_line`), Skoczek bez nowych reguł.
+##   godot --headless --path prototype -s tools/test_devourer_motion.gd
+const Enemy := preload("res://scripts/enemy3d.gd")
+const PX := 1.8 / 22.0
+const SPEED := 57.0                 ## px/s: ciągnięcie (95 × 0,6)
+
+var _fail := 0
+var _n := 0
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func check(label: String, ok: bool, info := "") -> void:
+	_n += 1
+	_fail += int(not ok)
+	print("[DEVOURER-MOTION] %s  %s%s" % ["PASS" if ok else "FAIL", label, "" if info == "" else "  (%s)" % info])
+
+func _run() -> void:
+	await process_frame
+	for side in [1.0, -1.0]:
+		for hz in [30.0, 60.0, 144.0]:
+			_grip(side, hz)
+	_edge_foot()
+	_step_is_not_ceiling()
+	_steps()
+	_lay()
+	var j: Node3D = _make("skoczek")
+	check("Skoczek: bez stóp szukających krawędzi", not j.edge_feet())
+	j.free()
+	print("[DEVOURER-MOTION] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
+	quit(1 if _fail > 0 else 0)
+
+func _make(kind: String) -> Node3D:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.setup(kind)
+	return e
+
+func _at(e: Node3D, bone: String) -> Vector3:
+	return e._sk.global_transform * e._gp(e._b[bone]).origin
+
+## Kostki ofiary po stronie `side`: 0,68 m od osi Żercy, jak w grze; `down` — ofiara tyle m niżej.
+func _ankles(e: Node3D, side: float, down := 0.0) -> Array:
+	var c := e.global_position + Vector3(side * Enemy.DRAG_REACH_M, 0.55 - down, 0.0)
+	return [c + Vector3(0, 0, -0.39), c + Vector3(0.05, 0, 0.24)]
+
+## Dalsza dłoń na dalszej kostce, bliższa na bliższej: odległość nadgarstka od kostki (m).
+func _gap(e: Node3D, ank: Array) -> float:
+	var h := [_at(e, "LeftHand"), _at(e, "RightHand")]
+	if h[0].z > h[1].z: h.reverse()
+	return maxf(h[0].distance_to(ank[0]), h[1].distance_to(ank[1]))
+
+func _grip(side: float, hz: float) -> void:
+	var e := _make("zerca")
+	var dt := 1.0 / hz
+	var worst := {"chód": 0.0, "skok": 0.0, "stopień niżej": 0.0}
+	var slip := 0.0
+	var jump := 0.0
+	var tail := -INF                                        # najwyższa stopa w skoku na stopień (m nad poziomem stóp w staniu)
+	var was := {}
+	var hop := 0.0                                          # najdłuższy ruch stopy względem ciała przy wybiciu i lądowaniu (px na klatkę)
+	var foot_was := {}
+	var prev: Array = []
+	for f in int(hz * 4.0):
+		var t := f * dt
+		var mode := "chód" if t < 2.0 else ("skok" if t < 2.5 else "stopień niżej")
+		var down := 0.0 if mode != "stopień niżej" else minf((t - 2.5) * 3.0, 0.45)
+		e.position.x -= side * SPEED * PX * dt
+		var ank := _ankles(e, side, down)
+		e.motion_context({"drag_to": side, "drag_feet": ank})
+		var vy := -160.0 if mode == "skok" else 0.0
+		e.pose(dt, "jump" if mode == "skok" else "walk", side > 0.0, Color.WHITE, 0.0, 1, true, vy, 0, false, SPEED)
+		if t > 0.5:
+			worst[mode] = maxf(worst[mode], _gap(e, ank))
+			var hands := [_at(e, "LeftHand") - e.position, _at(e, "RightHand") - e.position]
+			if not prev.is_empty():
+				for i in 2: jump = maxf(jump, (hands[i] as Vector3).distance_to(prev[i]) / PX * minf(hz, 60.0) / 60.0)
+			prev = hands
+		for s in ["Left", "Right"]:
+			var at := _at(e, s + "Foot")
+			if mode == "skok": tail = maxf(tail, at.y - e.global_position.y)
+			if t > 1.9 and t < 2.7 and foot_was.has(s):
+				hop = maxf(hop, (at - e.position).distance_to(foot_was[s]) / PX * minf(hz, 60.0) / 60.0)
+			foot_was[s] = at - e.position
+			var u := fposmod((e._phase + (PI if s == "Right" else TAU)) / TAU, 1.0)
+			var down_now := mode == "chód" and t > 0.5 and u > 0.54 and u < 0.96
+			if down_now and was.has(s):
+				slip = maxf(slip, absf(at.x - (was[s] as Vector3).x) / PX * hz / 60.0)
+			if down_now: was[s] = at
+			else: was.erase(s)
+	var tag := "%s, %d kl./s" % ["w lewo" if side > 0.0 else "w prawo", int(hz)]
+	for mode in worst:
+		check("obie dłonie na kostkach, %s: %s" % [mode, tag], float(worst[mode]) < 3.0 * PX, "%.3f m" % worst[mode])
+	check("skok na stopień: stopy podkurczone pod tułowiem, nie w poziomie: %s" % tag, tail < 0.75, "%.2f m" % tail)
+	check("wybicie i lądowanie: stopy bez skoku: %s" % tag, hop < 4.5, "%.1f px na klatkę" % hop)
+	check("dłonie bez skoku: %s" % tag, jump < 4.0, "%.1f px na klatkę" % jump)
+	check("podparta stopa stoi: %s" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
+	e.free()
+
+## Stopa nad pustką staje na gruncie wskazanym przez widok (`dx`), płynnie; `ground_probes` pyta dalej o miejsce bez cofnięcia.
+func _edge_foot() -> void:
+	var e := _make("zerca")
+	for f in 30:
+		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var free: Vector3 = _at(e, "LeftFoot")
+	var probe: Vector3 = e.ground_probes()["Left"]
+	var step := 0.0
+	var last := free.x
+	for f in 30:
+		e.ground_profile = {"Left": {"height": 0.0, "normal": Vector3.UP, "dx": 0.5}}
+		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		step = maxf(step, absf(_at(e, "LeftFoot").x - last))
+		last = _at(e, "LeftFoot").x
+	check("stopa cofa się z krawędzi na grunt", absf(last - free.x - 0.5) < 0.06, "%.2f m" % (last - free.x))
+	check("stopa cofa się płynnie", step < 2.0 * PX, "%.2f px na klatkę" % (step / PX))
+	check("sonda gruntu pyta o miejsce sprzed cofnięcia", absf((e.ground_probes()["Left"] as Vector3).x - probe.x) < 0.06)
+	e.free()
+
+## Ciągnie tyłem na stopień terenu: nie kuca przed nim jak przed niskim stropem i biodra nie skaczą.
+func _step_is_not_ceiling() -> void:
+	var e := _make("zerca")
+	e.body_half = 7.0
+	e.ceiling = func(x: float, limit: float) -> float: return 0.0 if e.position.x / PX + x < -40.0 else limit
+	var low := INF
+	var hi := -INF
+	for f in 60:
+		if e.position.x / PX > -32.0: e.position.x -= SPEED * PX / 60.0
+		e.motion_context({"drag_to": 1.0, "drag_feet": _ankles(e, 1.0)})
+		e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+		if f > 20:
+			low = minf(low, _at(e, "Hips").y)
+			hi = maxf(hi, _at(e, "Hips").y)
+	check("przed stopniem terenu nie kuca", (hi - low) / PX < 2.0, "biodra %.1f px" % ((hi - low) / PX))
+	e.free()
+
+func _steps() -> void:
+	var out := {}
+	for c in [["ukryty", 0.0, 0.0], ["ujawniony", 1.0, 0.0], ["ciągnie", 1.0, 1.0]]:
+		var e := _make("zerca")
+		e.fx_on = true
+		var n := 0
+		var haul := 0
+		for f in 120:
+			e.position.x -= SPEED * PX / 60.0
+			e.motion_context({"tread": c[1], "drag_to": c[2], "drag_feet": _ankles(e, 1.0) if c[2] != 0.0 else []})
+			e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+			for ev in e.take_fx():
+				if ev["ev"] == "step":
+					n += 1
+					haul += int(float(ev.get("haul", 0.0)) != 0.0)
+		out[c[0]] = [n, haul]
+		e.free()
+	check("w ukryciu ani jednego kroku", out["ukryty"][0] == 0, str(out))
+	check("po ujawnieniu kroki, bez szurnięć ciała", out["ujawniony"][0] >= 3 and out["ujawniony"][1] == 0)
+	check("ciągnie: szurnięcie ciała z krokami", out["ciągnie"][0] >= 3 and out["ciągnie"][1] >= out["ciągnie"][0] - 1)
+
+## `drag_line`: profil gruntu co 1 px. Ciało nie wchodzi w grunt i leży na nim (albo wisi z rąk, gdy Żerca stoi wyżej, niż sięga).
+func _lay() -> void:
+	var P = load("res://scripts/player.gd")
+	var n: int = P.DRAG_TO - P.DRAG_FROM + 1
+	var worst_in := 0.0
+	var worst_gap := 0.0
+	var cases := {}
+	for h: float in [-16.0, -8.0, 8.0, 16.0]:
+		for edge in range(-1, n + 1):
+			var prof := PackedFloat32Array()
+			for i in n: prof.append(0.0 if i < edge else h)
+			cases["%.0f/%d" % [h, edge]] = prof
+	for slope: float in [-0.5, 0.5]:
+		var prof := PackedFloat32Array()
+		for i in n: prof.append(slope * float(i + P.DRAG_FROM))
+		cases["zbocze %.1f" % slope] = prof
+	for key in cases:
+		var prof: PackedFloat32Array = cases[key]
+		var l: Vector2 = P.drag_line(prof)
+		var gap := INF
+		for i in P.DRAG_UNDER.size():
+			var s: float = P.DRAG_HOLD + i
+			var x: float = s * cos(l.y) - float(P.DRAG_UNDER[i]) * sin(l.y)
+			var y: float = l.x + s * sin(l.y) + float(P.DRAG_UNDER[i]) * cos(l.y)
+			var over := INF                                      # nad gruntem: w pionie albo do krawędzi w poziomie (3 px)
+			for dx in [0, -1, 1, -2, 2, -3, 3]:
+				var g: float = prof[clampi(roundi(x) - P.DRAG_FROM + dx, 0, n - 1)]
+				if dx == 0: over = y - g
+				elif over < 0.0 and y - g >= 0.0: over = maxf(over, -absf(dx))
+			gap = minf(gap, over)
+		worst_in = minf(worst_in, gap)
+		worst_gap = maxf(worst_gap, gap)
+	check("ciało na gruncie w %d ułożeniach stopnia i zbocza: nie wchodzi w niego" % cases.size(), worst_in > -1.6, "%.2f px" % worst_in)
+	check("ciało leży na gruncie, nie wisi", worst_gap < 3.0, "%.2f px" % worst_gap)
+	var flat := PackedFloat32Array()
+	for i in n: flat.append(0.0)
+	check("równy grunt: ciało płasko", (P.drag_line(flat) as Vector2) == Vector2.ZERO)

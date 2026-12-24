@@ -300,6 +300,7 @@ const SPEC := {
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	"zerca": {"ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
@@ -958,6 +959,11 @@ var _heft_lean_v := 0.0
 var _phase := 0.0
 var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofiary (view3d `_drag_to` z player.gd `drag_face`), 0 = nie ciągnie
 var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
+var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsza od kamery, bliższa] (view3d.gd `_drag_feet`); puste bez modelu ofiary
+var _drag_wall := 0.0                        ## px: odsunięcie ciągnącego od ściany (stopień za plecami), wygładzone
+var _drag_sq := 0.0                          ## schylenie z poprzedniej klatki (`_squeeze_amount`; ciągnący schyla się płynnie)
+var _drag_wall_t := 0.0                      ## s od ostatniego kontaktu ze ścianą
+var _edge_dx := {}                           ## kończyna → m świata: cofnięcie z pustki na grunt (SPEC `edge_feet`)
 var _prev_anim := ""
 var _foot_locks: Dictionary = {}
 ## Krok zamiast przeskoku stopy (przegląd ruchu Kapłana 2026-12-18, E1). Dwunożny nie zrywa już kotwic przy zmianie animacji: stopa w podporze,
@@ -1210,6 +1216,8 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 			elif (_spec["steps"] as Dictionary).has("voice"):
 				ev["dx"] = _limb_dx(["RightFoot" if n & 1 == 1 else "LeftFoot"])
 				ev["seen"] = _veil_sh if _veiled else 1.0
+			if _drag_w > 0.5:
+				ev["haul"] = _drag_to
 			_push_fx(ev)
 			if _spec.has("plant"):
 				plant_kick(float((_spec["plant"] as Array)[3]) if hand else 1.0 - _lurk_w)      # skradający się Stalker stawia stopy miękko
@@ -1417,6 +1425,7 @@ func motion_context(info: Dictionary) -> void:
 			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu (`ghost_fade`)
 			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
+	_drag_feet = info.get("drag_feet", [])
 	if _spec.has("variants"):
 		_cry_info(info)
 	_rest_ok = bool(info.get("rest", false))
@@ -1670,7 +1679,14 @@ func ground_probes() -> Dictionary:
 		points[side] = _sk.global_transform * _gp(_b[side + "Foot"]).origin
 		if _spec.get("crawler", false):
 			points[side + "Hand"] = _sk.global_transform * _gp(_b[side + "Hand"]).origin
+	for key in _edge_dx:
+		if points.has(key):
+			points[key] -= Vector3(float(_edge_dx[key]), 0.0, 0.0)      # gdzie kończyna stałaby bez cofnięcia — inaczej cofnięta znajdowałaby grunt i wracała nad pustkę
 	return points
+
+## Stopy przy krawędzi cofają się na grunt (SPEC `edge_feet`; view3d.gd `_edge_foot`).
+func edge_feet() -> bool:
+	return bool(_spec.get("edge_feet", false))
 
 func _ground_y(side: String) -> float:
 	if _ground_cache.has(side): return float(_ground_cache[side])
@@ -2709,6 +2725,15 @@ const CORPSE_G := 900.0 * PX                ## m/s²
 ## więc Żerca odwraca się ku niej, idzie tyłem, pochylony nisko nad nią, i trzyma ją łapami za kostki uniesionych nóg (char3d.gd `drag_lift`).
 ## Dotąd szedł przodem jak zwykle, a ofiara leżała w nim. Z barków na 1,9 m łapy (1,2 m) nie sięgają gruntu nawet w głębokim pochyleniu.
 const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
+const DRAG_WRIST := Vector3(0.05, 0.10, 0.06)   ## m od kostki do nadgarstka: ku Żercy, w górę, na zewnątrz (dłoń obejmuje nogę z boku)
+const EDGE_FOOT_V := 4.0                     ## m/s: cofanie stopy z krawędzi na grunt
+const DRAG_STOOP := 60.0                   ## stopnie na metr: mocniejsze pochylenie, gdy kostki leżą niżej niż DRAG_HANDS_Y …
+const DRAG_STOOP_MAX := 26.0               ## … i jego granica
+const DRAG_HOP_LIFT := 0.16                ## m szkieletu: podkurczenie nóg w skoku na stopień z ofiarą
+const DRAG_WALL_IN := 150.0                ## px/s: odsuwanie pleców od ściany …
+const DRAG_WALL_OUT := 60.0                ## … i powrót,
+const DRAG_WALL_HOLD := 0.1                ## s po ostatnim kontakcie
+const DRAG_SQUEEZE_V := 2.6                ## m/s: najszybsze schylanie ciągnącego (całe w SQUEEZE_LEAD)
 const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych nóg (char3d.gd DRAG_LEG_LIFT)
 const DRAG_LEAN := 35.0                    ## stopnie: tułów pochylony nad ofiarą
 const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nogach
@@ -8372,9 +8397,10 @@ func _pose_crawler(anim: String) -> void:
 		legs_x += HOP_LEGS * _air_w
 	elif _air_w > 0.002:                            # skok: ręce wyrzucone do przodu, nogi odrzucone w tył, tułów pochylony — jak w ataku z sufitu
 		var rise_c := clampf(-_air_vy / 275.0, 0.0, 1.0)
-		lean_x += (16.0 * rise_c + 6.0) * _air_w
-		arms_x += 48.0 * _air_w
-		legs_x += -26.0 * _air_w * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
+		var leap := _air_w * (1.0 - _drag_w)       # z ofiarą wchodzi na stopień, a nie rzuca się w przód
+		lean_x += (16.0 * rise_c + 6.0) * leap
+		arms_x += 48.0 * leap
+		legs_x += -26.0 * leap * (1.0 - clampf(_air_vy / 380.0, 0.0, 1.0) * 0.7)
 	if _landing_t < Motion.recovery("landing"):
 		var landing := Motion.sample("landing", _landing_t)
 		var land_k := float(_spec.get("land_k", 1.0))
@@ -8384,10 +8410,16 @@ func _pose_crawler(anim: String) -> void:
 		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
 		hd.y -= DRAG_DROP * _drag_w
 		back -= DRAG_TUG * tug * _drag_w
-		lean_x += (DRAG_LEAN - 6.0 * tug) * _drag_w
+		lean_x += (DRAG_LEAN - 6.0 * tug + _drag_stoop()) * _drag_w
+		back += (_sk.global_transform.basis.inverse() * Vector3(_drag_wall * PX, 0.0, 0.0)).x
+	else:
+		_drag_wall = 0.0
 	var squeeze := 0.0                            # pełzacz pod niską kratą: biodra niżej
 	if not _dead and _inv_w < 0.01:
 		squeeze = minf(_squeeze_amount(), _sk.get_bone_global_rest(hips).origin.y * SQUEEZE_DROP_MAX)
+		if _drag_w > 0.0:
+			squeeze = move_toward(_drag_sq, squeeze, DRAG_SQUEEZE_V * _pose_dt / _scale)
+		_drag_sq = squeeze
 		hd.y -= squeeze
 	if not _dead and _hr_x != Vector4.ZERO:
 		back -= _hr_x.w * 0.5
@@ -8438,7 +8470,7 @@ func _pose_crawler(anim: String) -> void:
 	if grip > 0.0:
 		_idle_post((1.0 - _hit_busy()) * grip * (1.0 - _letgo_w))       # oddech w zwisie, przed IK chwytu
 	if resting:
-		_crawler_support(anim, ["arm", "leg"], 0.0)
+		_crawler_support(anim, ["arm", "leg"], DRAG_HOP_LIFT * _air_w if _drag_w > 0.0 else 0.0)
 	elif grip > 0.0:
 		_ceiling_grip(grip)
 		if _look_w > 0.001:
@@ -8448,6 +8480,8 @@ func _pose_crawler(anim: String) -> void:
 		# chwyt z ziemi: ręce w przód z klipu, stopy na gruncie — pod niską kratą (squeeze) biodra są niżej, a nogi bez IK
 		# wchodziły w podłogę na 24 cm (test_headroom.gd; do E1 ukryte w obwiedni wadliwej zapowiedzi)
 		_crawler_support(anim, ["leg"], 0.0)
+	elif _drag_w > 0.0 and not _dead and _airborne:
+		_crawler_support("walk", ["leg"], DRAG_HOP_LIFT * _air_w)       # skok na stopień z ofiarą: nogi zostają pod tułowiem, podkurczone
 	if (resting or (support and _clip == "attack")) and (anim == "windup" or squeeze > 0.001) and _spec.get("death_floor", false) and is_inside_tree():
 		# przysiad (zapowiedź, schylanie) zgina kolano, a palce Żercy mają 20% wagi goleni: obracają się z nią i wchodziły
 		# do 3 cm w podłogę (ENEMY_POLISH_PLAN.md E1) — stopy wstają na palce o zmierzoną głębokość otoczki skóry
@@ -8457,12 +8491,16 @@ func _pose_crawler(anim: String) -> void:
 	# pazury Żercy v2 (A6d): zgięcie z kodu jak u dwunożnych — w chodzie lekko, w zapowiedzi i ataku rozczapierzone, w zwisie zaciśnięte
 	var walking := 1.0 if anim in ["walk", "run"] else 0.0
 	_curl_claws(_pose_dt, walking * (1.0 - _drag_w), 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, maxf(1.0 if anim == "sleep" else 0.0, _drag_w))     # ciągnie: pazury zaciśnięte na kostkach
-	if not _dead and iw < 0.01:
+	if _drag_w > 0.0 and not _dead:
+		_drag_wall_step(hips)
+	elif not _dead and iw < 0.01:
 		for it in 2:                                  # łapy i łeb przed ścianą (CLEARANCE_PLAN.md E2): zryw zapowiedzi przy ścianie — całe ciało w tył
 			var shift := _wall_shift("body", hips)
 			if absf(shift) < 0.05:
 				break
 			_shift_global(hips, _sk.global_transform.basis.inverse() * Vector3((shift + signf(shift) * 0.2) * PX, 0.0, 0.0))
+	if _drag_w > 0.0 and not _dead:
+		_drag_arms()                                  # po odsunięciu od ściany, także w skoku na stopień i w klipie: dłonie nie puszczają kostek
 	if _dead and _spec.get("death_floor", false) and is_inside_tree():
 		# martwy leży na otoczce skóry (bok w przewrocie, potem grzbiet z kolcami), zapadanie zwłok (`_sink_y`) liczy się od podparcia
 		_tilt.position.y -= _sink_y
@@ -8510,8 +8548,11 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 					target.x += step * (1.0 - 4.0 * (u - 0.5))
 			if _lj_w > 0.0:
 				target += _jerk_off(side, limb)
-			if limb == "arm" and _drag_w > 0.0:
-				target = target.lerp(_drag_grip(rest.origin), _drag_w)          # łapy na kostkach ofiary zamiast na gruncie
+			if edge_feet():
+				var foot: String = String(side) + "Hand" if limb == "arm" else String(side)
+				var dx := move_toward(float(_edge_dx.get(foot, 0.0)), float((ground_profile.get(foot, {}) as Dictionary).get("dx", 0.0)), _pose_dt * EDGE_FOOT_V)
+				_edge_dx[foot] = dx
+				target += _sk.global_transform.basis.inverse() * Vector3(dx, 0.0, 0.0)
 			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
 			var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
 			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
@@ -8592,9 +8633,43 @@ func _ceiling_grip(w: float) -> void:
 			if limb == "leg" or _letgo_w < 0.5:
 				_set_global_basis(endpoint, rest.basis)
 
-## Chwyt ciągniętej ofiary (układ szkieletu): kostki DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem; głębia dłoni jak w spoczynku.
-func _drag_grip(rest_hand: Vector3) -> Vector3:
+## Ciągnący idzie tyłem na stopień: plecy odsuwają się od ściany płynnie i jeszcze przed podparciem stóp (`back` w następnej klatce). Zwykła
+## poprawka (`_wall_shift` naraz) przesuwała go tam i z powrotem o 3–9 px w jednej klatce.
+func _drag_wall_step(hips: int) -> void:
+	var need := _wall_shift("body", hips)
+	if absf(need) > 0.05:
+		_drag_wall_t = 0.0
+		_drag_wall += clampf(need, -DRAG_WALL_IN * _pose_dt, DRAG_WALL_IN * _pose_dt)
+		return
+	_drag_wall_t += _pose_dt
+	if _drag_wall_t > DRAG_WALL_HOLD:
+		_drag_wall = move_toward(_drag_wall, 0.0, DRAG_WALL_OUT * _pose_dt)
+
+## Stopnie dodatkowego pochylenia, gdy kostki są niżej niż zwykle (ofiara jeszcze stopień niżej): bez niego łapy nie dosięgają.
+func _drag_stoop() -> float:
+	if _drag_feet.size() != 2:
+		return 0.0
+	var h := ((_drag_feet[0] as Vector3).y + (_drag_feet[1] as Vector3).y) * 0.5 - global_position.y
+	return clampf((DRAG_HANDS_Y - h) * DRAG_STOOP, 0.0, DRAG_STOOP_MAX)
+
+## Dłonie na kostkach ofiary w każdej pozie (chód, lot, klip): z miejsca, które dała animacja, ku chwytowi z wagą `_drag_w`.
+func _drag_arms() -> void:
+	for side in ["Right", "Left"]:
+		var hand: int = _b[side + "Hand"]
+		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), _drag_w)
+		var lens: Array = _arm_len[side]
+		_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], hand, lens[0], lens[1], at, Vector3(1.0, 0.2, 0.0))
+
+## Chwyt ciągniętej ofiary (układ szkieletu): bliższa kamery dłoń na bliższej kostce, druga na dalszej — tam, gdzie kostki są w tej klatce
+## (`_drag_feet`), z nadgarstkiem DRAG_WRIST od kostki. Do 1.7.1034 głębia dłoni zostawała jak w spoczynku i jedna wisiała ok. 0,9 m obok nogi.
+## Bez modelu ofiary (testy bez widoku): DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem.
+func _drag_grip(side: String, rest_hand: Vector3) -> Vector3:
 	var to_sk := _sk.global_transform.affine_inverse()
+	if _drag_feet.size() == 2:
+		var other := _sk.get_bone_global_rest(_b[("Left" if side == "Right" else "Right") + "Hand"]).origin
+		var near := (_sk.global_transform * rest_hand).z > (_sk.global_transform * other).z
+		var ankle: Vector3 = _drag_feet[1 if near else 0]
+		return to_sk * (ankle + Vector3(-_drag_to * DRAG_WRIST.x, DRAG_WRIST.y, DRAG_WRIST.z if near else -DRAG_WRIST.z))
 	var g := to_sk * Vector3(global_position.x + _drag_to * DRAG_REACH_M, global_position.y + DRAG_HANDS_Y, global_position.z)
 	return Vector3(g.x, g.y, rest_hand.z)
 
@@ -11408,7 +11483,7 @@ func _path_room(lim: float, ahead: bool, front := 0.0) -> float:
 	var x := a
 	while true:
 		var r := _ceil_at(x, lim)
-		if r > CLEAVE_STEP or not _spec.has("squeeze_ease"):             # mur i stopień to nie strop: przed nimi się nie schyla
+		if r > CLEAVE_STEP or not (_spec.has("squeeze_ease") or _drag_w > 0.0):             # mur i stopień to nie strop: przed nimi się nie schyla
 			room = minf(room, r)
 		if x >= b:
 			break

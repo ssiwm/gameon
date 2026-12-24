@@ -146,6 +146,7 @@ func on_hit(_silent: bool) -> void:
 func view_extra(d: Dictionary) -> void:
 	d["carrying"] = carrying
 	d["hidden"] = e._sp == 2
+	d["tread"] = 0.0 if e._sp == 2 else 1.0           # w ukryciu bez kroków (enemy3d.gd SPEC `steps`)
 
 ## Śmierć Żercy uwalnia ofiarę.
 func on_death() -> void:
