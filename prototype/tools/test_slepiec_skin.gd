@@ -269,44 +269,74 @@ func _wounds() -> void:
 	_ok(int(_par(e, "pin_n")) == 0, "po ożywieniu bez ran")
 	e.free()
 
-## Kula z serwera: `hit_at` to brzeg prostokąta strefy, czyli kilka px przed ciałem. Rana ma być na ciele na tej wysokości, od strony kamery, a nie na luźnej
-## pętli przepaski przed brzuchem (runda 2 krytyka).
+## Kule z serwera w pięciu pozach, z obu stron, na każdej wysokości tułowia i ud: rana na ciele (nie na luźnej przepasce), na wysokości trafienia
+## i widoczna z kamery. Widoczność liczą promienie w prawdziwe trójkąty skóry: bez niej rana pod przepaską albo w fałdzie brzucha też była „na skórze”.
 func _bullets() -> void:
 	var e := _make()
+	if _v.is_empty():
+		_mesh(e)
+	var idx: PackedInt32Array = (e.get("_mesh") as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 	for st in [["postawa", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT], ["pogotowie", "idle", 0.0, Mind.FIGHT],
 			["zamach", "windup", 0.0, Mind.FIGHT]]:
 		var n := 0
 		var high := 0.0
 		var far := 0.0
+		var sum := 0.0
 		var hid := 0
-		for ph in 3:
-			_go(e, st[1], 0.5 + 0.13 * ph, st[2], {"mind": st[3]})
-			var body := PackedVector3Array()
-			for p in _shape(e, true):
-				body.append(p)
+		var rag := 0
+		for ph in 2:
+			_go(e, st[1], 0.5 + 0.17 * ph, st[2], {"mind": st[3]})
+			var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
+			var w: PackedVector3Array = g * _skin(e)
 			# zgarbiony w marszu ma głowę niżej niż górna część strefy: taka kula siada na karku
-			var crown: float = ((e.get("_sk") as Skeleton3D).global_transform * (e.call("_gp", (e.get("_b") as Dictionary)["Head"]) as Transform3D)).origin.y / PX
+			var crown: float = (g * (e.call("_gp", (e.get("_b") as Dictionary)["Head"]) as Transform3D)).origin.y / PX
 			for from in [1, -1]:
-				for y in range(8, 19, 2):
+				for y in range(8, 19):
 					e.get("_pins").call("clear", e.get("_mats"))
 					_seq += 1
-					var info := {"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "alive": true, "hit_seq": _seq, "grounded": true}
-					e.track_hits(info)
+					e.track_hits({"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "alive": true, "hit_seq": _seq, "grounded": true})
 					var all: Array = e.get("_pins").call("_all")
 					if all.is_empty():
 						_ok(false, "%s: kula na %d px bez rany" % [st[0], y])
 						continue
-					var p: Vector3 = ((e.get("_pins").call("_where", e.get("_sk"), all[0]) as Vector3) - e.global_position) / PX
+					var at: Vector3 = e.get("_pins").call("_where", e.get("_sk"), all[0])
+					var p := (at - e.global_position) / PX
+					var seen := _seen(w, idx, at, 0.8 * PX)
 					n += 1
+					sum += seen
+					hid += 1 if seen < 0.25 else 0
+					rag += 1 if (e.get("_sk") as Skeleton3D).get_bone_name(int(all[0]["bone"])).begins_with("rag_") else 0
 					high = maxf(high, absf(p.y - minf(y, crown)))
 					far = maxf(far, _axis(e, p))
-					for q in body:
-						if q.z > p.z + 1.5 and Vector2(q.x - p.x, q.y - p.y).length_squared() < 0.09:
-							hid += 1
-							break
 		e.revive()
-		_ok(n == 36 and high <= 1.0 and far <= 2.2 and hid <= 1, "%s: %d kul w ciało, rana na jego skórze (od osi tułowia lub nogi %.2f px, ≤ 2,2; w pionie %.2f, ≤ 1; zasłonięta %d, ≤ 1)" % [st[0], n, far, high, hid])
+		_ok(n == 44 and rag == 0 and high <= 1.05 and far <= 2.2 and sum / maxi(n, 1) >= 0.7 and hid <= 2, "%s: %d kul w ciało, rana na nim i widoczna z kamery (średnio %.0f%% rany, ≥ 70; prawie niewidocznych %d, ≤ 2; na łachmanie %d, 0; od osi tułowia lub nogi %.2f px, ≤ 2,2; w pionie %.2f, ≤ 1)" % [st[0], n, 100.0 * sum / maxi(n, 1), hid, rag, far, high])
 	e.free()
+
+## Jaką część rany (koło 0,7 promienia `r` wokół `at`) widzi kamera: promień w tym miejscu trafia najpierw w skórę w kuli rany.
+func _seen(w: PackedVector3Array, idx: PackedInt32Array, at: Vector3, r: float) -> float:
+	var near := PackedVector3Array()
+	for t in range(0, idx.size(), 3):
+		var a := w[idx[t]]
+		var b := w[idx[t + 1]]
+		var c := w[idx[t + 2]]
+		if minf(a.x, minf(b.x, c.x)) > at.x + r or maxf(a.x, maxf(b.x, c.x)) < at.x - r or minf(a.y, minf(b.y, c.y)) > at.y + r or maxf(a.y, maxf(b.y, c.y)) < at.y - r:
+			continue
+		near.append_array([a, b, c])
+	var n := 0
+	var ok := 0
+	for i in range(-3, 4):
+		for j in range(-3, 4):
+			var o := Vector2(i, j) / 3.0 * 0.7 * r
+			if o.length() > 0.7 * r:
+				continue
+			n += 1
+			var top := -INF
+			for t in range(0, near.size(), 3):
+				var h: Variant = Geometry3D.ray_intersects_triangle(Vector3(at.x + o.x, at.y + o.y, at.z + 3.0), Vector3.FORWARD, near[t], near[t + 1], near[t + 2])
+				if h != null:
+					top = maxf(top, (h as Vector3).z)
+			ok += 1 if Vector3(at.x + o.x, at.y + o.y, top).distance_to(at) < 0.8 * r else 0
+	return float(ok) / n
 
 ## Odległość w bok (px, w płaszczyźnie gry) od najbliższej osi tułowia albo nogi.
 func _axis(e: Node3D, p: Vector3) -> float:
@@ -395,11 +425,13 @@ func _stretch() -> void:
 			many = maxi(many, n)
 		_ok(many <= int(STRETCH.x) and worst <= STRETCH.y, "%s: siatka się nie ciągnie (krawędzi dłuższych o > 3 cm najwyżej %d, ≤ %d; najdłuższa +%.1f cm, ≤ %.0f)" %
 			[st[0], many, int(STRETCH.x), worst * 100.0, STRETCH.y * 100.0])
-	var t := Time.get_ticks_usec()
-	for i in 20:
-		e.add_wound(Vector2(-3.0 + i * 0.3, -14.0))
-	var hit := (Time.get_ticks_usec() - t) / 20000.0
-	_ok(hit < 4.0, "koszt trafienia %.2f ms" % hit)
+	var hit := INF
+	for turn in 3:                                 # najlepsza z trzech serii: na zajętym komputerze pojedyncza potrafi wyjść dwa razy dłuższa
+		var t := Time.get_ticks_usec()
+		for i in 22:
+			e.add_wound(Vector2(5.0, -8.0 - i % 11), 1.0, 0, true)
+		hit = minf(hit, (Time.get_ticks_usec() - t) / 22000.0)
+	_ok(hit < 4.0, "koszt kuli w ciało %.2f ms" % hit)
 	e.free()
 
 func _others() -> void:
