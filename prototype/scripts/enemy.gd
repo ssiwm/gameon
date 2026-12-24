@@ -481,6 +481,7 @@ const HEED_RPC_GAP_MS := 350             ## serwer: najczęstsze powiadomienie k
 var _heed_pos := Vector2.ZERO            ## ostatni „prawie usłyszany" hałas (świat, px)
 var _heed_t := 0.0                       ## s do końca patrzenia w jego stronę (widok: `view_info["heed"]`)
 var _heed_sent_ms := -100000
+var _listen_d := -1.0                    ## droga dźwięku ostatniego hałasu z `_listen` (−1: cichszy niż próg, niepoliczona)
 static var stat_poise_breaks := 0        ## licznik zachwiań z pełnego kubełka równowagi (enemy_test)
 static var stat_heeds := 0               ## licznik nasłuchów (enemy_test)
 
@@ -960,12 +961,17 @@ func _lead_at(pos: Vector2) -> void:
 func _listen() -> void:
 	if NoiseMgr.noise_serial == _seen_serial:
 		return
+	_listen_d = -1.0
 	var reach := _noise_reach(NoiseMgr.last_noise_amount, 1.4)
-	if reach > 0.0 and _sound_needs_path(NoiseMgr.last_noise_pos, reach) and not _sound_slot():
+	# czuwający, który obraca głowę także za niedosłyszanym (`heeds_awake`), mierzy drogę dźwięku do granicy nasłuchu, nie tylko alarmu:
+	# bez tego hałas zza granicy alarmu wracał z odległością w linii prostej i głowa szła za strzałem za ścianą
+	var limit := maxf(reach, _heed_reach(NoiseMgr.last_noise_amount)) if _beh.heeds_awake() else reach
+	if limit > 0.0 and _sound_needs_path(NoiseMgr.last_noise_pos, limit) and not _sound_slot():
 		return                                # budżet A* tej klatki wyczerpany — hałas zostaje nieprzeczytany, wróg usłyszy go w następnej
 	_seen_serial = NoiseMgr.noise_serial
-	if reach > 0.0:
-		var heard := _sound_distance(NoiseMgr.last_noise_pos, reach)
+	if limit > 0.0:
+		var heard := _sound_distance(NoiseMgr.last_noise_pos, limit)
+		_listen_d = heard
 		if heard < reach:
 			var lead := _heard_pos(NoiseMgr.last_noise_pos, heard, reach, NoiseMgr.last_noise_amount)
 			_lead_at(lead)
@@ -1424,13 +1430,17 @@ func _apply_gravity(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
 
+## Zasięg nasłuchu [px] dla hałasu o głośności `amount`.
+func _heed_reach(amount: float) -> float:
+	return float(_def.get("hear", 0.0)) * Difficulty.m("enemy_hear") * HEED_MULT * clampf(amount / float(_def.get("min_noise", MIN_WAKE_NOISE)), 0.3, 1.0)
+
 ## Nasłuch (IDLE_PLAN.md A5, I4): hałas za słaby albo za daleki, żeby obudzić, obraca śpiącemu głowę w stronę źródła — sygnał
 ## „prawie mnie usłyszał". Sam widok: nie budzi, nie daje śladu (`_lead_at`) i nie zmienia stanu. Zasięg do HEED_MULT × słyszenia rodzaju,
 ## dla hałasu poniżej progu (bieg 0,25) proporcjonalnie mniejszy. `heard` = odległość drogą dźwięku, gdy już policzona (−1: w linii prostej).
 func _maybe_heed(pos: Vector2, amount: float, heard: float) -> void:
 	if amount <= 0.0:
 		return
-	var lim := float(_def.get("hear", 0.0)) * Difficulty.m("enemy_hear") * HEED_MULT 			* clampf(amount / float(_def.get("min_noise", MIN_WAKE_NOISE)), 0.3, 1.0)
+	var lim := _heed_reach(amount)
 	var dist := heard if heard >= 0.0 else global_position.distance_to(pos)
 	if lim <= 0.0 or dist > lim:
 		return
@@ -2107,7 +2117,7 @@ func _process(delta: float) -> void:
 func _present_tick(delta: float) -> void:
 	_beh.present(delta)
 	_sleep_sound(delta)
-	_heed_t = 0.0 if active or not alive else maxf(0.0, _heed_t - delta)
+	_heed_t = 0.0 if (active and not _beh.heeds_awake()) or not alive else maxf(0.0, _heed_t - delta)
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
