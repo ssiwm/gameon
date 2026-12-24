@@ -172,9 +172,14 @@ func returns_home() -> bool:
 func hears_scream(_pos: Vector2, _heard: float) -> bool:
 	return false
 
-## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali.
+## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali. Idzie pewnym pakietem, a śmierć zwykłym, więc bywa
+## spóźniony: zabity już nie krzyczy.
 func on_scream() -> bool:
-	return true
+	return e.alive
+
+## Rodziny głosów spoza `voice` w enemy_defs.gd, które śmierć też urywa (`enemy.gd` `_death_fx`): krzyk Mimika i Podsłuchacza bez własnego wpisu.
+func cries() -> Array:
+	return ["podsluchacz_scream"]
 
 ## Losowy rozrzut wysokości głosu zdarzenia (± ułamek).
 func voice_jitter(_event: String) -> float:

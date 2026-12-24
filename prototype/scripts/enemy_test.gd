@@ -770,6 +770,10 @@ func _test_death_voice() -> void:
 				e._voice("attack")
 				Audio._last_ms.clear()
 				Audio.play_variant_at(String(from[0]), int(from[1]), spot, Audio.BUS_WORLD, 0.0, 1.0, 0.0, 1)      # ryk sąsiada
+			if k in ["mimik", "kaplan", "zerca", "podsluchacz"] and case == "serwer":
+				e._scream_fx()                                          # zabity w krzyku (Mimik tuż po demaskacji)
+			elif k == "lupacz" and case == "serwer":
+				e._beh.fx("plate0")                                  # kula łamie płytę i zabija
 			var noise: int = NoiseMgr.noise_serial
 			if case == "serwer":
 				e._die()
@@ -784,23 +788,29 @@ func _test_death_voice() -> void:
 					e._sync(spot, 0.0, true, false, false, 0, -1, 1.0, 0.0, 0.0, true, -1, 1)
 			e._present_tick(1.0 / 60.0)
 			NoiseMgr._mp = own
+			if k in ["mimik", "kaplan", "zerca", "podsluchacz"]:
+				Audio._last_ms.clear()
+				e._scream_fx()                                          # krzyk idzie pewnym pakietem i przychodzi po śmierci
 			var cries := 0
 			var roars := []
+			var over := []
 			for p: AudioStreamPlayer2D in Audio._pos_pool:
 				if not p.playing or p.has_meta("fade"):
 					continue
 				if p.get_meta("fam", "") == String(v[0]) and int(p.get_meta("owner", 0)) == e.get_instance_id():
 					cries += 1
+				elif int(p.get_meta("owner", 0)) == e.get_instance_id():
+					over.append(p.get_meta("fam", ""))
 				if not from.is_empty() and p.get_meta("fam", "") == String(from[0]):
 					roars.append(int(p.get_meta("owner", 0)))
 			var want_roars := [] if from.is_empty() or case == "dołącza" else [1]
-			if cries != (0 if case == "dołącza" else 1) or roars != want_roars or NoiseMgr.noise_serial != noise:
-				bad.append("%s/%s: %d× śmierć, ryki %s, hałas %d" % [k, case, cries, roars, NoiseMgr.noise_serial - noise])
+			if cries != (0 if case == "dołącza" else 1) or roars != want_roars or not over.is_empty() or NoiseMgr.noise_serial != noise:
+				bad.append("%s/%s: %d× śmierć, ryki %s, naraz %s, hałas %d" % [k, case, cries, roars, over, NoiseMgr.noise_serial - noise])
 			e.queue_free()
 			await get_tree().physics_frame
 	Audio._listener_pos = ear
 	strip.queue_free()
-	check("głos śmierci: %s — raz, własny ryk urwany, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
+	check("głos śmierci: %s — raz, własny ryk, krzyk i pisk urwane, spóźniony krzyk milczy, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
 
 ## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
 ## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.
