@@ -812,6 +812,7 @@ const GAIT := {
 const BACK_LOW_STRIDE := 2.1                 ## marsz tyłem w kucaniu: najdłuższe rozsunięcie kroku nagrania (idzie drobnym krokiem)
 const GAIT_BACK := 1.1                       ## bieg tyłem: krótszy krok w szybszym tempie niż przodem
 const STRIDE_RATE := 6.0                     ## 1/s: jak szybko długość kroku goni docelową (bez skoku przy zmianie prędkości)
+const STAND_SPEED := 0.7                      ## klip grany wstecz: but stoi, gdy cofa się względem bioder co najmniej tą częścią prędkości podpory
 const STRIDE_SAMPLES := 32                   ## chwil klipu przy pomiarze długości kroku
 const JOG_MIX_STEP := 0.25                   ## co tyle udziału truchtu mierzona jest długość kroku mieszanki sprint + trucht
 static var _strides := {}                    ## „model|plik klipu:rev” → [m na cykl, środek toru stopy x: lewa, prawa] albo [] (brak klipu)
@@ -1251,8 +1252,10 @@ const LATCH_RUN := 11.0                       ## m/s: najszybszy ruch stopy w ty
 const LATCH_AIR_FOOT := 0.05                  ## m: tak wysoko nad gruntem but jest już w powietrzu i `LATCH_REACH` obowiązuje od chwili oderwania
 const LATCH_REACH := 0.97                    ## długości nogi: najdalej tak wyciągnięta jest noga w tym kroku
 const LATCH_JUMP := 0.25                    ## m: najdalej tyle but cofa się na miejsce, w którym dotknął gruntu klatkę wcześniej
-const SWING_CLEAR := Vector2(0.09, 0.045)    ## m: tyle nad gruntem idzie but, który w biegu szybko się nad nim przesuwa: w locie i w podporze na zboczu (dojeżdża tam z ciałem)
+const SWING_CLEAR := Vector2(0.09, 0.045)    ## m: tyle nad gruntem idzie but, który w biegu szybko się nad nim przesuwa: w locie i na początku podpory (dojeżdża jeszcze do miejsca)
+const SWING_REACH := 0.45                    ## w biegu tyłem w dół zbocza: taka część brakującego zasięgu nogi (`_reach_slope`) idzie w uniesienie
 const SWING_V := Vector2(3.0, 6.0)           ## m/s: od tej prędkości względem ziemi but zaczyna się unosić, i przy której jest w pełni uniesiony
+const SWING_DROP := 400.0                    ## m/s²: najszybszy spadek prędkości, z której liczy się uniesienie
 const SWING_RATE := Vector2(4.0, 1.0)        ## m/s: najszybsza zmiana tego uniesienia razem z ruchem pozy w tę samą stronę, i co najmniej tyle
 const LATCH_LIFT := 0.06                     ## m: uniesienie tego kroku
 const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
@@ -5051,14 +5054,14 @@ func _stride_of(st: String, jog := -1.0) -> Array:
 					speeds += absf(b.x - a.x) * STRIDE_SAMPLES
 					n += 1
 		_strides[key] = [speeds / n, mid["Left"], mid["Right"]] if n > 0 else []
-		_gait_ev[key] = _contact_events(tr)
+		_gait_ev[key] = _contact_events(tr, speeds / n if name == "run_back" and n > 0 else 0.0)
 	_stride_c[name] = _strides[key]
 	_gait_ev_c[name] = _gait_ev.get(key, {})
 	return _stride_c[name]
 
 ## Podpora każdej stopy w cyklu klipu kroku (tor stopy z `_stride_of`, próbki co 1/STRIDE_SAMPLES fazy): najdłuższy ciągły odcinek,
-## w którym stopa stoi przy podłożu kroku. Strona → [faza początku, faza końca (po podporze), x stopy na początku, x na końcu] albo {}.
-static func _contact_events(tr: Dictionary) -> Dictionary:
+## w którym stopa stoi przy podłożu kroku (`stand` > 0: m na cykl, klip grany wstecz — bez chwil, w których but dojeżdża jeszcze do miejsca). Strona → [faza początku, faza końca (po podporze), x stopy na początku, x na końcu] albo {}.
+static func _contact_events(tr: Dictionary, stand := 0.0) -> Dictionary:
 	var out := {}
 	for side in tr:
 		var pts: Array = tr[side]
@@ -5084,6 +5087,8 @@ static func _contact_events(tr: Dictionary) -> Dictionary:
 				best_a = a
 		if best_a < 0 or best >= n:
 			return {}
+		while best > 3 and stand > 0.0 and absf((pts[(best_a + best - 1) % n] as Vector3).x - (pts[(best_a + best - 2) % n] as Vector3).x) * n < STAND_SPEED * stand:
+			best -= 1
 		var b := (best_a + best) % n
 		out[side] = [float(best_a) / n, float(b) / n, (pts[best_a] as Vector3).x, (pts[(b - 1 + n) % n] as Vector3).x]
 	return out
@@ -5369,13 +5374,17 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	_stand_w = float(_aw["idle"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down)) * (1.0 - _grab_w) * (1.0 - pw_pl_w) if not _climbing() else 0.0
 	var stand_offset := Vector3.ZERO
 	var eff_back := back_run and (_face * px_flip >= 0.05)
+	var rested := is_zero_approx(_cyc_rate)
 	_cyc_rate = 0.0
 	if anim == "run" or anim == "crouch_walk":
 		if landed:
 			_back_w = 1.0 if eff_back else 0.0
 			_step_in(anim == "crouch_walk", eff_back, true)
 		elif _probe.is_valid() and absf(_face - px_flip) <= 0.001 and ((eff_back and _back_w <= 0.01) or (not eff_back and _back_w >= 0.99)):
+			var fresh := eff_back and rested and _run_shares().x < 0.5      # z postoju od razu cały klip tyłem: klip przodem ciągnął nogi w przeciwną stronę
 			_step_in(anim == "crouch_walk", eff_back, false)
+			if fresh:
+				_back_w = 1.0
 		_cyc_rate = (-1.0 if eff_back else 1.0) * _step_rate(delta, anim, speed, eff_back)
 		_phase += delta * _cyc_rate * TAU
 		if _back_w <= 0.01 and not eff_back and not landed:
@@ -7417,13 +7426,16 @@ func _swing_clear(delta: float) -> void:
 		var need := 0.0
 		if on:
 			var x := _gp(_leg_toe[side]).origin.x + drift
-			var v := absf(x - float(st.get("x", x))) / maxf(delta, 0.001)
-			var clear := SWING_CLEAR.x if not bool((_ft[side] as Dictionary).get("c", false)) else (SWING_CLEAR.y if _on_slope() else 0.0)
+			var v := maxf(absf(x - float(st.get("x", x))) / maxf(delta, 0.001), float(st.get("v", 0.0)) - SWING_DROP * delta)      # nosek zwalnia na chwilę, gdy stopa się obraca: but nie opada
+			var clear := SWING_CLEAR.x if not bool((_ft[side] as Dictionary).get("c", false)) else SWING_CLEAR.y
+			clear = maxf(clear, SWING_REACH * (_reach_off[side] as Vector3).y * float(_foot_even[side]) * _back_w)      # tyłem w dół noga nie sięga tam, gdzie klip: łuk, który opada, gdy zasięg wraca
 			var room := _gp(_b[side + "UpLeg"]).origin.y - FOOT_UNDER_HIP.y - (_leg_fin[side][0] as Vector3).y      # nie pod samo biodro
 			need = clampf(clear * smoothstep(SWING_V.x, SWING_V.y, v) - _sole_gap(side).x, 0.0, maxf(room, 0.0))
 			st["x"] = x
+			st["v"] = v
 		else:
 			st.erase("x")
+			st.erase("v")
 		var was := float(st.get("up", 0.0))
 		var y := (_leg_fin[side][0] as Vector3).y - _gp(_b["Hips"]).origin.y
 		var way := (y - float(st.get("y", y))) * signf(need - was)      # poza sama rusza stopę w tę stronę: uniesienie dokłada mniej, bez szarpnięcia

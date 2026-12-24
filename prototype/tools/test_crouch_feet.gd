@@ -5,7 +5,7 @@ extends "res://tools/test_leg_mesh.gd"
 ## But dotykający gruntu w dwóch kolejnych klatkach nie jedzie po nim (char3d.gd `_foot_latch`), a noga nie przeskakuje w jednej klatce.
 ## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px, zatrzymania z biegu 43 px.
 ## Bez startu kroku z wysokości stopy (`high` w `_step_ground`) stopa po zawróceniu spada w jednej klatce o 0,65 m.
-## W pełnym biegu (`run`, przodem i tyłem) but w wymachu nie szura po ziemi; bez `_swing_clear` poślizg 249 px, z nim 23 px.
+## W pełnym biegu (`run`, przodem i tyłem) but w wymachu nie szura po ziemi; bez `_swing_clear` poślizg 249 px, z nim 13 px.
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny, lądowania, zatrzymania i zawroty naraz (procesy potomne)
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
 const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
@@ -19,7 +19,7 @@ const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
 const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1, "stop": 6, "turn": 6, "run": 14}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
 ## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
-const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6], "run": [30.0, 2.4]}
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6], "run": [20.0, 2.4]}
 
 func _process(_d: float) -> bool:
 	var ter := ""
