@@ -113,6 +113,7 @@ func _initialize() -> void:
 	root.add_child(_mark)
 	if not _c.setup(ch, gun):
 		push_error("setup nie powiodło się: %s" % ch)
+	_c.set_view_yaw(0.0)                                      # widok 3/4 (15°) przesuwa stopy w bok względem linii gruntu; w grze model 3D stoi w scenie bez niego
 	var l := Label.new()
 	l.text = label if label != "" else "%s  %s  %.0f px/s%s" % [_terrain, "w górę" if _up else "w dół", _speed, "" if _probe_on else "  (bez sondy)"]
 	l.position = Vector2(14.0, H - 30.0)

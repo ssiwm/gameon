@@ -1224,6 +1224,10 @@ const LEG_BACK := {"male_scav": Vector2(0.150, 0.14), "female_scav": Vector2(0.1
 	"male_hazmat": Vector2(0.130, 0.14), "female_hazmat": Vector2(0.110, 0.10)}      ## m: pięta za kostką i łydka za osią goleni (zmierzone na siatkach)
 const SEAT_BACK := {"male": Vector2(0.23, 0.19), "female": Vector2(0.165, 0.13)}      ## m: pośladki i spód uda za stawem biodrowym
 const SEAT_SIDE := 0.16                      ## m: pośladki od środka ciała w bok
+const CARRY_GAP := 0.0                       ## m: w kuckach niższa stopa idzie najwyżej tyle nad gruntem (`_foot_carry`)
+const CARRY_CALF := 0.01                     ## m: zapas dla pięty i łydki, które przy opuszczaniu stopy kładą się niżej
+const CARRY_MAX := 0.12                      ## m: najdalej tyle stopa się opuszcza; większy prześwit to skok albo zejście ze stopnia
+const CARRY_RATE := Vector2(8.0, 2.0)        ## m/s: opuszczanie i powrót
 const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
 const HIP_LIFT_V := 5.0                      ## m/s: najszybsze podniesienie bioder nad ziemię (`_hip_lift`)
 const HIP_SWAY_MAX := 0.16                   ## m: najdalej tyle biodra odsuwają się od ściany stopnia
@@ -1251,6 +1255,7 @@ var _foot_abs := {}                          ## strona → px: wygładzony y gru
 var _hip_abs := NAN                          ## px: wygładzony y, na który schodzą biodra na postoju (świat)
 var _line_abs := NAN                         ## px: wygładzony y linii terenu pod biodrami (świat)
 var _leg_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → m: odsunięcie stopy od gruntu (`_leg_clear`)
+var _carry := {"Left": 0.0, "Right": 0.0}    ## strona → m: opuszczenie stopy, która niesie ciężar (`_foot_carry`)
 var _leg_fin := {}                           ## strona → [cel kostki, kierunek kolana, obrót stopy] z tej klatki (`_hip_lift`)
 var _flat_g := 0.0                           ## px: grunt pod środkiem ciała, gdy wokół jest płasko
 var _uneven := false                         ## pod postacią i tuż obok nie jest płasko
@@ -7120,6 +7125,63 @@ func _hip_lift(delta: float) -> void:
 		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
 		_set_global_basis(foot, fin[2])
 
+## Marsz w kucki to nie bieg: gdy obie stopy są nad ziemią (zmiana nogi, zatrzymanie), niższa z nich schodzi na grunt.
+func _foot_carry(delta: float) -> void:
+	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 and (not _uneven or _on_slope()) \
+			and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
+	var gap := {}
+	var free := {}
+	if on:
+		for side in ["Left", "Right"]:
+			var g := _sole_gap(side)
+			gap[side] = g.x
+			free[side] = maxf(g.y, 0.0)
+	var low := "" if gap.is_empty() else ("Left" if float(gap["Left"]) <= float(gap["Right"]) else "Right")
+	for side in ["Left", "Right"]:
+		var want := 0.0
+		if side == low and float(gap[side]) > CARRY_GAP and float(gap[side]) < CARRY_MAX:
+			want = float(gap[side]) - CARRY_GAP
+		var was := float(_carry[side])
+		var now := move_toward(was, want, (CARRY_RATE.x if want > was else CARRY_RATE.y) * delta)
+		if not free.is_empty():
+			now = minf(now, float(free[side]))                       # ani but, ani łydka nie wchodzi przy tym w grunt
+		_carry[side] = now
+		if now < 0.001 or _leg_fin.size() < 2:
+			continue
+		var fin: Array = _leg_fin[side]
+		var foot: int = _b[side + "Foot"]
+		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], (fin[0] as Vector3) + Vector3.DOWN * now, fin[1], _leg_hinge[side], _stand_w)
+		_set_global_basis(foot, fin[2])
+
+## Prześwit (m, w pionie) nad gruntem w obecnej pozie: x — podeszwy, y — podeszwy z jej zewnętrzną krawędzią i łydki.
+func _sole_gap(side: String) -> Vector2:
+	var foot: int = _b[side + "Foot"]
+	var rest := _sk.get_bone_global_rest(foot)
+	var at := _gp(foot)
+	var turn := at.basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+	var toe: int = _leg_toe[side]
+	var toe_r := _sk.get_bone_global_rest(toe).origin - rest.origin if toe >= 0 else Vector3(0.14, -0.045, 0.0)
+	var tip := _gp(toe).origin if toe >= 0 else at.origin + turn * toe_r
+	var back: Vector2 = LEG_BACK.get(_char_name, Vector2(0.14, 0.13))
+	var edge := turn * Vector3(0.0, 0.0, 0.05 * signf(rest.origin.z))
+	var up := (_gp(_b[side + "Leg"]).origin - at.origin).normalized()
+	var rear := Vector3(-up.y, up.x, 0.0).normalized()
+	var size := float(_leg_len[side][1]) / 0.454
+	var sole := [at.origin + turn * Vector3(0.6 * toe_r.x, 0.004 - rest.origin.y, 0.0), tip + turn * Vector3(0.01, 0.005 - rest.origin.y - toe_r.y, 0.0), at.origin + turn * Vector3(-back.x, 0.035 - rest.origin.y, 0.0)]
+	var out := Vector2(INF, INF)
+	for q: Vector3 in sole:
+		out.x = minf(out.x, _over_ground(q))
+	for q: Vector3 in [sole[0] + edge, sole[1] + edge, sole[2] + edge]:
+		out.y = minf(out.y, _over_ground(q))
+	for h: float in [0.02, 0.07, 0.13, 0.25, 0.36]:
+		out.y = minf(out.y, _over_ground(at.origin + rear * (back.x if h < 0.1 else back.y) + up * h * size) - CARRY_CALF)
+	out.y = minf(out.x, out.y)
+	return out
+
+func _over_ground(p: Vector3) -> float:
+	var g := _flat_g if not _uneven else float(_probe.call(_to_px(p).x + ground_x_m * WP_PER_M))
+	return p.y + ground_m - g / WP_PER_M if not is_nan(g) else INF
+
 ## O ile (m) kolano w punkcie `kn` musi się podnieść, żeby jego bryła nie wchodziła w stopień pod sobą ani w narożnik obok.
 func _knee_corner(kn: Vector3, r := KNEE_R) -> float:
 	var x := _to_px(kn).x + ground_x_m * WP_PER_M
@@ -7556,6 +7618,7 @@ func _pose_legs(e: float) -> void:
 					_rot_world(foot, Vector3.BACK, turn)
 		_leg_clear(side, target, pole, kneel_k, _pose_dt)
 	_hip_lift(_pose_dt)
+	_foot_carry(_pose_dt)
 
 const KNEEL_KNEE_Y := 0.075                  ## m: środek kolana nad ziemią w przyklęku
 const KNEEL_ANKLE_Y := 0.150                 ## m: kostka klęczącej nogi (stopa na czubku buta)
