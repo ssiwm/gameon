@@ -562,12 +562,67 @@ func _test_listener() -> void:
 	l.winding = false
 	l._target = null
 
+	# hałas niedosłyszany: sam zwrot głowy i uszu, bez śladu, celu i zapowiedzi; głośny — ślad, a nie „prawie usłyszał”
+	l._target = null
+	l._has_lead = false
+	l._heed_t = 0.0
+	l._lose_t = 99.0
+	l._beh.scream_cd = 5.0
+	l._seen_serial = NoiseMgr.noise_serial
+	NoiseMgr.add_noise(0.3, l.global_position + Vector2(40.0, -4.0), "step")      # drogą dźwięku 120 px (bez przejścia ×3)
+	l._beh.tick_special(1.0 / 60.0)
+	l._present_tick(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: cichy hałas zwraca głowę, ale nie daje śladu ani zapowiedzi", l._heed_t > 1.0 and not l._has_lead and not l.winding, "heed=%.2f lead=%s" % [l._heed_t, l._has_lead])
+	l._heed_t = 0.0
+	NoiseMgr.add_noise(2.0, l.global_position + Vector2(60.0, -4.0), "shot")
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: głośny hałas daje ślad, a nie „prawie usłyszał”", l._heed_t == 0.0 and l._has_lead, "heed=%.2f lead=%s" % [l._heed_t, l._has_lead])
+	l._windup = 0.0
+	l.winding = false
+	l._has_lead = false
+	l._heed_t = 0.0
+	NoiseMgr.add_noise(2.0, l.global_position + Vector2(100.0, -4.0), "shot")      # w linii 100 px, ale drogą dźwięku 300 (bez przejścia ×3)
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: strzał za ścianą liczy się drogą dźwięku — ani śladu, ani zwrotu głowy", l._heed_t == 0.0 and not l._has_lead, "heed=%.2f lead=%s d=%.0f" % [l._heed_t, l._has_lead, l._listen_d])
+	# między granicą alarmu a granicą nasłuchu i cichy krok: też drogą dźwięku, nie w linii prostej
+	var edge: float = (l._noise_reach(2.0, 1.4) + l._heed_reach(2.0)) * 0.5
+	NoiseMgr.add_noise(2.0, l.global_position + Vector2(edge, -4.0), "shot")
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: strzał za ścianą zza granicy alarmu nie obraca głowy", l._heed_t == 0.0 and not l._has_lead, "%.0f px, droga %.0f, heed=%.2f" % [edge, l._listen_d, l._heed_t])
+	await get_tree().physics_frame                    # w tej samej klatce głośniejszy hałas zasłania cichszy
+	await get_tree().physics_frame
+	NoiseMgr.add_noise(0.3, l.global_position + Vector2(80.0, -4.0), "step")
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/nasłuch: cichy krok za ścianą nie obraca głowy", l._heed_t == 0.0 and absf(l._listen_d - 240.0) < 3.0, "droga %.0f, heed=%.2f" % [l._listen_d, l._heed_t])
+	# restart w środku krzyku: gaśnie nasłuch, pole i zapowiedź, a widok dostaje znak, żeby żywy model porzucił klip
+	l._heed_t = 1.5
+	l._beh.scream_cd = 0.0
+	l._beh.scream()
+	l._set_ai_state(l._derive_ai_state())
+	var resets0 := int(l.view_info()["resets"])
+	l.reset_enemy()
+	var after: Dictionary = l.view_info()
+	check("Podsłuchacz/restart: w krzyku gasi nasłuch, pole i zapowiedź i daje znak widokowi", l._heed_t == 0.0 and not bool(after["shield"]) and not bool(after["winding"]) and int(after["resets"]) == resets0 + 1 and l.ai_name() == "listen", "%s resets %d → %d" % [l.ai_name(), resets0, int(after["resets"])])
+	# u klienta działa sam znak (`_behavior_fx`), bez `reset_enemy`
+	l._heed_t = 1.5
+	l._view_windup_remaining = 0.4
+	l.winding = true
+	l._set_ai_state(l.Ai.SCREAM)
+	l._behavior_fx("reset")
+	check("Podsłuchacz/restart: znak wystarcza klientowi przed następną paczką stanu", l._heed_t == 0.0 and l._view_windup_remaining == 0.0 and not l.winding and l.ai_name() == "listen", l.ai_name())
+
 	# krzyk: pole, fala, zasięg
 	l._beh.scream_cd = 0.0
 	l._beh.scream()
 	check("Podsłuchacz/krzyk: uruchamia pole ochronne i liczy krzyk", l._beh.shield_t > 1.0 and l._beh.screams == 1 and l._beh.alerted, "%.2f / %d" % [l._beh.shield_t, l._beh.screams])
 	l._set_ai_state(l._derive_ai_state())
 	check("Podsłuchacz/widok: w polu stan scream, `shield` i `alert` w view_info, boty nie strzelają", l.ai_name() == "scream" and bool(l.view_info()["shield"]) and bool(l.view_info()["alert"]) and not l.is_threat())
+	l._facing = -signf(player.global_position.x - l.global_position.x)
+	var held: float = l._facing
+	l._target = player
+	l._update_facing()
+	check("Podsłuchacz/krzyk: w trakcie krzyku nie obraca się za graczem (serwer, więc i dołączający)", l._facing == held and l._beh.server_facing())
+	l._target = null
 	check("Podsłuchacz/fala: tuż po krzyku nikt jeszcze nie reaguje (głos ma czas dojść)", not near.active and not far.active)
 	hp0 = l.hp
 	var info := {"amount": 10.0, "dir": Vector2.RIGHT, "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet"}
@@ -633,10 +688,26 @@ func _test_listener() -> void:
 	l._target = player
 	l._update_facing()
 	check("Podsłuchacz/patrzenie: ślad po prawej → +1, po lewej → −1, cel (gracz daleko po lewej) ma pierwszeństwo przed śladem", f_lead > 0.0 and f_lead2 < 0.0 and l._facing < 0.0, "%.0f / %.0f / %.0f" % [f_lead, f_lead2, l._facing])
+	# paczka z pierwszej klatki zapowiedzi i krzyku niesie już właściwy stan (wysyła ją `tick_special`)
+	l._beh.reset()
+	l._windup = 0.0
+	l.winding = false
+	l._set_ai_state(Enemy.Ai.LISTEN)
+	l._target = player
+	l._perceive_t = 1.0
+	l._beh.tick_special(1.0 / 60.0)
+	var sent_wind: int = l.sent_ai
+	l._windup = 0.001
+	l._beh.tick_special(1.0 / 60.0)
+	check("Podsłuchacz/sieć: zapowiedź i krzyk wysłane razem ze swoim stanem", sent_wind == Enemy.Ai.WINDUP and l.sent_ai == Enemy.Ai.SCREAM, "%d / %d" % [sent_wind, l.sent_ai])
 	var client := _spawn("podsluchacz", Vector2(x0 + 300.0, y))
 	client.set_physics_process(false)
+	client._update_sprite(0.0)
+	var fresh: bool = client.active and client._ai == Enemy.Ai.LISTEN and (client._spr.is_empty() or (client._spr[0] as AnimatedSprite2D).modulate == Color.WHITE)
+	client.reset_enemy()
+	check("Podsłuchacz/klient: przed pierwszą paczką i po restarcie czuwa, nie śpi", fresh and client.active and client._ai == Enemy.Ai.LISTEN, "%s %d" % [client.active, client._ai])
 	client._sync(client.global_position, client.hp, true, true, false, 0, Enemy.Ai.SCREAM, -1.0)
-	check("Podsłuchacz/klient: stan scream z `_sync` → `shield` w widoku, kierunek z serwera", bool(client.view_info()["shield"]) and client._net_face < 0.0)
+	check("Podsłuchacz/klient: stan scream z `_sync` → `shield` w widoku, kierunek z serwera", bool(client.view_info()["shield"]) and client._net_face < 0.0 and client._beh.server_facing())
 
 	# zabity w zapowiedzi nie krzyczy (kontra: zdążyć przed krzykiem)
 	var dl := _spawn("podsluchacz", Vector2(x0 + 500.0, y))
