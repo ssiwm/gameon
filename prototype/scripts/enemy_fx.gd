@@ -96,8 +96,8 @@ static func _smear_dust(parent: Node, at: Vector2, surf: String, half: float, wa
 		Vfx.splash(parent, at, 0.35)
 		return
 	var dust: Color = DUST.get(surf, DUST["dirt"])
-	Vfx.burst(parent, at + Vector2(0.0, -1.0), Color(dust, dust.a * 0.32), int(round(3.0 + half * 0.5)), 5.0, 20.0, Vector2(way * 0.8, -0.45).normalized(), 50.0, -4.0,
-		0.8, Vector2(1.2, 2.8), false, true, {"fade": true, "explosiveness": 0.35, "box": Vector2(half, 1.0)})
+	Vfx.burst(parent, at + Vector2(0.0, -1.0), Color(dust, dust.a * 0.16), int(round(3.0 + half * 0.5)), 5.0, 20.0, Vector2(way * 0.8, -0.45).normalized(), 50.0, -4.0,
+		0.9, Vector2(2.0, 5.0), false, true, {"fade": true, "explosiveness": 0.35, "box": Vector2(half, 1.0)})
 
 ## Niski, szeroki obłoczek pyłu spod stopy (`k` 0..1 — siła), w wodzie bryzg. Cieniowany: nocą widać go tylko w świetle; rośnie i rozwiewa się.
 static func _step_dust(parent: Node, feet: Vector2, surf: String, k: float, dir: float) -> void:

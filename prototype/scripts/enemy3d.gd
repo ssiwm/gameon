@@ -2725,7 +2725,7 @@ const CORPSE_G := 900.0 * PX                ## m/s²
 ## więc Żerca odwraca się ku niej, idzie tyłem, pochylony nisko nad nią, i trzyma ją łapami za kostki uniesionych nóg (char3d.gd `drag_lift`).
 ## Dotąd szedł przodem jak zwykle, a ofiara leżała w nim. Z barków na 1,9 m łapy (1,2 m) nie sięgają gruntu nawet w głębokim pochyleniu.
 const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
-const DRAG_WRIST := Vector3(0.05, 0.10, 0.06)   ## m od kostki do nadgarstka: ku Żercy, w górę, na zewnątrz (dłoń obejmuje nogę z boku)
+const DRAG_WRIST := Vector3(-0.09, 0.09, 0.05)   ## m od kostki do nadgarstka: ku łydce (−x), w górę, na zewnątrz; pazury schodzą po boku nogi
 const EDGE_FOOT_V := 4.0                     ## m/s: cofanie stopy z krawędzi na grunt
 const DRAG_STOOP := 60.0                   ## stopnie na metr: mocniejsze pochylenie, gdy kostki leżą niżej niż DRAG_HANDS_Y …
 const DRAG_STOOP_MAX := 26.0               ## … i jego granica
@@ -2734,6 +2734,8 @@ const DRAG_WALL_IN := 150.0                ## px/s: odsuwanie pleców od ściany
 const DRAG_WALL_OUT := 60.0                ## … i powrót,
 const DRAG_WALL_HOLD := 0.1                ## s po ostatnim kontakcie
 const DRAG_SQUEEZE_V := 2.6                ## m/s: najszybsze schylanie ciągnącego (całe w SQUEEZE_LEAD)
+const DRAG_PALM := 20.0                    ## stopnie: dłoń pochylona palcami w dół, na nogę
+const DRAG_CLAW := 1.15                    ## rad: zgięcie pazurów na kostce
 const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych nóg (char3d.gd DRAG_LEG_LIFT)
 const DRAG_LEAN := 35.0                    ## stopnie: tułów pochylony nad ofiarą
 const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nogach
@@ -3490,6 +3492,9 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		# Autorski kanał zgięcia palców w klipie (WOLEK_PLAN.md W4: pięści w smash, otwarcie przy wyrzucie).
 		goal = lerpf(goal, float(_motion_values["claw"]), _motion_weight)
 		rate = 18.0
+	if _drag_w > 0.0 and not _dead:
+		goal = lerpf(goal, DRAG_CLAW, _drag_w)                     # ciągnie ofiarę: pazury zaciśnięte, choćby krzyczał albo oberwał
+		rate = 14.0
 	if _dead:
 		goal = CLAW_DEAD * smoothstep(0.15, 0.9, clampf(_dead_t / _death_dur(), 0.0, 1.0))
 		rate = 3.0
@@ -8490,7 +8495,7 @@ func _pose_crawler(anim: String) -> void:
 			_crawler_support(anim, ["leg"], pen / _sk.global_transform.basis.get_scale().y)
 	# pazury Żercy v2 (A6d): zgięcie z kodu jak u dwunożnych — w chodzie lekko, w zapowiedzi i ataku rozczapierzone, w zwisie zaciśnięte
 	var walking := 1.0 if anim in ["walk", "run"] else 0.0
-	_curl_claws(_pose_dt, walking * (1.0 - _drag_w), 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, maxf(1.0 if anim == "sleep" else 0.0, _drag_w))     # ciągnie: pazury zaciśnięte na kostkach
+	_curl_claws(_pose_dt, walking * (1.0 - _drag_w), 1.0 if anim == "windup" else 0.0, 1.0 if _clip == "attack" else 0.0, 1.0 if anim == "sleep" else 0.0)
 	if _drag_w > 0.0 and not _dead:
 		_drag_wall_step(hips)
 	elif not _dead and iw < 0.01:
@@ -8658,7 +8663,10 @@ func _drag_arms() -> void:
 		var hand: int = _b[side + "Hand"]
 		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), _drag_w)
 		var lens: Array = _arm_len[side]
+		var free := _gp(hand).basis.orthonormalized()
 		_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], hand, lens[0], lens[1], at, Vector3(1.0, 0.2, 0.0))
+		var hold := Basis(Vector3.BACK, -deg_to_rad(DRAG_PALM)) * _sk.get_bone_global_rest(hand).basis.orthonormalized()
+		_set_global_basis(hand, free.slerp(hold, _drag_w))        # dłoń z góry na nodze, a nie za przedramieniem
 
 ## Chwyt ciągniętej ofiary (układ szkieletu): bliższa kamery dłoń na bliższej kostce, druga na dalszej — tam, gdzie kostki są w tej klatce
 ## (`_drag_feet`), z nadgarstkiem DRAG_WRIST od kostki. Do 1.7.1034 głębia dłoni zostawała jak w spoczynku i jedna wisiała ok. 0,9 m obok nogi.

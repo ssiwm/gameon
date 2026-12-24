@@ -23,6 +23,7 @@ func _run() -> void:
 	for side in [1.0, -1.0]:
 		for hz in [30.0, 60.0, 144.0]:
 			_grip(side, hz)
+	_claws()
 	_edge_foot()
 	_step_is_not_ceiling()
 	_steps()
@@ -98,6 +99,25 @@ func _grip(side: float, hz: float) -> void:
 	check("wybicie i lądowanie: stopy bez skoku: %s" % tag, hop < 4.5, "%.1f px na klatkę" % hop)
 	check("dłonie bez skoku: %s" % tag, jump < 4.0, "%.1f px na klatkę" % jump)
 	check("podparta stopa stoi: %s" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
+	e.free()
+
+## Pazury zaciśnięte na nodze przez cały chwyt, także w krzyku porwania i przy trafieniu, a dłoń skierowana w dół; bez ofiary zwykły zwis.
+func _claws() -> void:
+	var e := _make("zerca")
+	var open := INF
+	var up := -INF
+	for f in 90:
+		if f == 30: e.trigger("attack", "snatch")
+		if f == 70: e.hit(1.0)
+		var ank := _ankles(e, 1.0)
+		e.motion_context({"drag_to": 1.0, "drag_feet": ank})
+		e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, true, SPEED)
+		if f > 25:
+			open = minf(open, e._claw_k)
+			for c in e._claws:
+				if int(c[3]) == 2: up = maxf(up, (e._sk.global_transform * e._gp(int(c[0])).origin).y - _at(e, "LeftHand" if float(c[4]) > 0.0 else "RightHand").y)
+	check("pazury zaciśnięte na kostkach", open > 0.9, "zgięcie %.2f" % open)
+	check("palce schodzą po nodze w dół", up < 0.03, "%.2f m nad nadgarstkiem" % up)
 	e.free()
 
 ## Stopa nad pustką staje na gruncie wskazanym przez widok (`dx`), płynnie; `ground_probes` pyta dalej o miejsce bez cofnięcia.
