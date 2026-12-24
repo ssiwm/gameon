@@ -205,6 +205,10 @@ func _slope_pose() -> void:
 				_ground = func(dx: float) -> float: return k * dx * side
 				_body_y = 5.0 * 0.84
 				_settle(anim, side)
+				for i in 20:                                                 # trwa jeszcze krok dostawienia (`_foot_latch`): pomiar po postawieniu stopy
+					if not _c._stepping_back("Left") and not _c._stepping_back("Right"):
+						break
+					_frame(anim, side)
 				var knee := INF
 				var gap := 0.0
 				for s in ["Left", "Right"]:
