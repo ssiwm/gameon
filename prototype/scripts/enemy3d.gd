@@ -8619,7 +8619,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		else:
 			var gap := (st["at"] as Vector2).distance_to(goal)
 			var tol: float = EDGE_STEP_TOL[1 if u >= 0.0 else 0]
-			if was_up and gap < tol:
+			if was_up and (st["off"] as Vector2).distance_to(shift) < tol:      # sama poprawka, bez zwykłej drogi ostatniej klatki kroku (30 kl./s: 2,5 px)
 				st["at"] = goal                                      # właśnie postawiona
 				st["h"] = floor_h
 			elif float(st["t"]) >= 1.0 and gap > tol and not _edge_busy(key):

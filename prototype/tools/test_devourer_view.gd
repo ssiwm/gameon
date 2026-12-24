@@ -140,6 +140,8 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	var deep := 0.0
 	var head_jump := 0.0
 	var both := 0
+	var march := 0
+	var land_gap := 0.0
 	var claw := INF
 	var lift_n := 0
 	var prev := {}
@@ -181,9 +183,11 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 			note += " %s=%.1f,%.1f%s%s" % [s, at.x, -at.y, "" if down else "^", "!" if over else ""]
 		lift_n = lift_n + 1 if not e._airborne and up == 2 else 0
 		both = maxi(both, lift_n)
+		if f > _sec(1.0): march += int(lift_n > 0)
 		var gap := _gap()
 		hang = hang + 1 if gap > 3.0 and ground_t > 0.0 else 0
 		hang_max = maxi(hang_max, hang)
+		if ground_t > 0.0: land_gap = maxf(land_gap, gap)
 		air_gap = maxf(air_gap, gap)
 		deep = maxf(deep, -gap)
 		now["y"] = e.global_position.y / PX
@@ -205,11 +209,12 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	print("[DEVOURER-VIEW] %s: pazur najbliżej osi goleni %.1f cm" % [tag, claw])
 	check("%s: podparta stopa stoi" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
 	check("%s: podparta stopa ma pod sobą grunt" % tag, void_n == 0, "%d klatek nad pustką" % void_n)
-	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
+	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu i na stopniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
+	if spot.x > 1000.0: check("%s: w marszu po równym zawsze stoi jedna stopa" % tag, march == 0, "%d klatek" % march)
 	check("%s: stopy bez skoku" % tag, foot_jump < 4.5, "%.1f px na klatkę" % foot_jump)
 	check("%s: dłonie bez skoku" % tag, hand_jump < 4.5, "%.1f px na klatkę" % hand_jump)
 	check("%s: głowa ofiary bez skoku" % tag, head_jump < 5.0, "%.1f px na klatkę" % head_jump)
-	check("%s: ofiara nie wisi, gdy Żerca stoi na gruncie" % tag, hang_max <= _sec(0.05), "%d klatek z rzędu ponad 3 px, w skoku najwyżej %.1f px" % [hang_max, air_gap])
+	check("%s: ofiara na gruncie najdalej 0,05 s od lądowania Żercy (zsuwa się z krawędzi i spada)" % tag, hang_max <= _sec(0.05), "%d klatek z rzędu ponad 3 px, najwyżej %.1f px, w skoku %.1f px" % [hang_max, land_gap, air_gap])
 	check("%s: ofiara nie wchodzi w grunt" % tag, deep <= 1.0, "%.2f px" % deep)
 
 ## Dołącza, gdy Żerca już stoi z ofiarą w legowisku: obraz powstaje od zera i też leży po właściwej stronie, w łapach.
