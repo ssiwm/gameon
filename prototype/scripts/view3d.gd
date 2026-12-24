@@ -2296,7 +2296,7 @@ func _sync_enemies(delta: float) -> void:
 		if wades and on_screen:
 			_splash_update(e, src.global_position, sp_v2, LAYER_WORLD, float(st["wade"]))
 		var sf := body.sprite_frames
-		var anim := body.animation
+		var anim: StringName = info.get("anim", body.animation)      # rodzaj może podać stan, którego arkusz 2D nie ma (szarża Ślepca: „run”)
 		var nfr := sf.get_frame_count(anim) if sf != null and sf.has_animation(anim) else 1
 		var lp := sf.get_animation_loop(anim) if sf != null and sf.has_animation(anim) else true
 		var md: Color = body.modulate if alive else Color.WHITE

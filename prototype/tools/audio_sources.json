@@ -849,6 +849,14 @@
    "supplier": "Olivier Girardot",
    "license": "sonniss-gdc-2.0"
   },
+  "insect_tremble_long_1": {
+   "kind": "lib",
+   "file": "sonniss/2026/SoundBits - Vox Bestiae - Source Elements/CREAInsc_Insectoid Creature Tremble Attack Long 1_SNDBTS_VB-SE.wav",
+   "sha256": "2be627183c6652ae6ae47528cae580fb0311c03f544951e3060af5e588419e9c",
+   "pack": "Sonniss GDC 2026 — Vox Bestiae - Source Elements",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
   "jump_land_two_feet": {
    "kind": "lib",
    "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 8of9/Tovusound - Edward – Foleyart Collection Add-On Extended Footsteps/289_Foley_Footsteps_Rocks_Sneaker_Jump_Land_On_Two_Feet_Close.wav",
