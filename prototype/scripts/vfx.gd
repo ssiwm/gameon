@@ -95,13 +95,21 @@ static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
 ## Krople wody nikną na tafli w `pos` (`floor_px`); kwas trafia też w ściany, więc spada swobodnie.
 ## Do 1.7.943 krople wody miały do 15 cm średnicy, jasny kolor (kolor cząstek shader bierze za liniowy, więc 0,3 to jasna szarość) i wspólny
 ## punkt startu: przy nogach brodzącego co krok mrugała biała kulka. Teraz drobne, mętne jak tafla i rozrzucone od pierwszej klatki (`box`).
-static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true) -> void:
+## `body` — krople od ciała Pijawki: krąg i pianę na jej wodzie daje `body_splash`, więc bez śladu jak po kuli. `shot` — kula: w fali Pijawki
+## przebija jej taflę. Pozostałe (kroki, lądowanie) dzieją się wtedy na dnie, pod wodą, więc widok je pomija.
+static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true, body := false, shot := false) -> void:
 	if water:
 		burst(parent, pos + Vector2(0, -1), Color(0.045, 0.038, 0.022, 0.8), int(14 + 14 * strength), 25.0, 70.0 * strength,
-			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4)})
+			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4), "body": body, "shot": shot})
 		return
 	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
 		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8))
+
+## Ciało Pijawki przebija taflę: krople jak w `splash`, a w widoku 3D piana, krąg i korona wody (`view3d.gd body_splash`).
+static func body_splash(parent: Node, pos: Vector2, strength := 1.0) -> void:
+	splash(parent, pos, strength, true, true)
+	if view3d != null and is_instance_valid(view3d):
+		view3d.call("body_splash", pos, strength)
 
 ## Para z wody gaszącej płomień: blady, cieniowany kłąb unoszący się powoli (w ciemności widać go tylko w świetle sceny).
 static func steam(parent: Node, pos: Vector2) -> void:
@@ -359,7 +367,7 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			if snd:
 				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -14.0, 0.62)
 		Arsenal.Mat.WATER:
-			splash(parent, pos, 0.9 if heavy else 0.6)              # jak kula w pustą taflę (`impact` „water”): bez krwi i drzazg (znacznik trafienia na celowniku pokazuje się jak zawsze)
+			splash(parent, pos, 0.9 if heavy else 0.6, true, false, true)              # jak kula w pustą taflę (`impact` „water”): bez krwi i drzazg (znacznik trafienia na celowniku pokazuje się jak zawsze)
 			if snd:
 				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)
 		Arsenal.Mat.DUST:
@@ -402,7 +410,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 		_impact_snd_ms = now
 	match surface:
 		"water":
-			splash(parent, pos, 0.6)
+			splash(parent, pos, 0.6, true, false, true)
 			if snd:
 				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)          # plusk kuli
 		"mud":                                                    # błoto połyka kulę: grudy i chlupnięcie, bez iskier i rykoszetu

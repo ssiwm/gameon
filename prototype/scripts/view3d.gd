@@ -14,6 +14,7 @@ extends Node2D
 ## Kamera 3D jest dopasowana do Camera2D: płaszczyzna z = 0 pokrywa się z kadrem 2D (zoom, wstrząsy, „Camera zoom”).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const LeechWater := preload("res://scripts/leech_water.gd")
 const LoadCurtain := preload("res://scripts/load_curtain.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
 const Building3D := preload("res://scripts/building3d.gd")
@@ -368,7 +369,7 @@ var _scan_mk := Pulse3D.Marks.new()
 var _scan_labels: Array = []             ## napisy głębokości cennych znajdziek na skanerze (K2), pula Label3D
 var _xray := {}                          ## id wroga 2D → [model 3D, siatki z nakładką prześwietlenia, materiał] (skaner)
 var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
-var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu, zwrot cienia]
+var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D ze znacznikiem kwasu, woda areny (leech_water.gd), faza kropli kwasu]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
 var _bossfx := {}                        ## id Żyły → [węzeł 2D, `VeinFx`]
@@ -3126,6 +3127,16 @@ func burst_nodes() -> int:
 func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	if _world == null or not is_instance_valid(_world):
 		return
+	var lift := 0.0                          # m: w fali Pijawki krople wylatują z jej tafli, nie z dna
+	if cfg.has("floor_px"):
+		var lw := _leech_water_at(Vector2(pos.x, float(cfg["floor_px"]) + 3.0))
+		if lw != null:
+			lift = lw.top_at(pos.x)
+			var body := bool(cfg.get("body", false))
+			if lift > WADE_MAX and not body and not bool(cfg.get("shot", false)):
+				return                               # krok po dnie głęboko pod falą: na jej tafli, nad głową gracza, nic nie pluska
+			if not body:
+				lw.hit(pos.x, float(cfg.get("amount", 14)) / 24.0)                      # kula albo kawałek ciała zostawia na tafli krąg
 	var life := float(cfg.get("life", 0.5))
 	var dir: Vector2 = cfg.get("dir", Vector2.UP)
 	var grav: Vector2 = cfg.get("gravity", Vector2(0.0, 500.0))
@@ -3158,7 +3169,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	else:
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINT
 	if cfg.has("floor_px"):                  # krople cieczy (`Vfx.splash`): nikną na tafli w `floor_px` zamiast spadać metrami pod grunt
-		var fm := _drop_material(true, bool(cfg.get("shaded", false)), Level3D.px_to_m(Vector2(0.0, float(cfg["floor_px"]))).y - Level3D.LIQUID_SINK)
+		var fm := _drop_material(true, bool(cfg.get("shaded", false)), Level3D.px_to_m(Vector2(0.0, float(cfg["floor_px"]))).y - Level3D.LIQUID_SINK + lift)
 		fm.set_shader_parameter("tex", Vfx.blob_texture())
 		fm.set_shader_parameter("roughness", 1.0)        # jak domyślny StandardMaterial3D pozostałych wybuchów
 		var q := QuadMesh.new()
@@ -3167,7 +3178,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		p.mesh = q
 	else:
 		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, 0.0, 0.2 + _lane_lift(pos))
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, 0.2 + _lane_lift(pos))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
@@ -7916,13 +7927,33 @@ func _sync_casings() -> void:
 			continue
 		var b := cs[0] as RigidBody2D
 		var mi := cs[1] as Node3D
-		mi.position = Level3D.px_to_m(b.global_position) + Vector3(0.0, -float(mi.get_meta("drop", 0.0)), 0.35 + float(cs[2]) * 0.3)
+		mi.position = Level3D.px_to_m(b.global_position) + Vector3(0.0, -float(mi.get_meta("drop", 0.0)) - _sink_step(mi, b), 0.35 + float(cs[2]) * 0.3)
 		mi.rotation = Vector3(float(cs[2]), 0.0, -b.global_rotation + (float(cs[3]) if cs.size() > 3 else PI * 0.5))       # łuska: walec wzdłuż osi łuski 2D; szczątek: płasko
+		if cs.size() > 5 and float(mi.get_meta("sink", 0.0)) > 0.0:
+			if not mi.visible:                                 # bryła utonęła w basenie Pijawki: znika, a nie wraca jako gruz na tafli
+				mi.queue_free()
+				b.queue_free()
+				_casings.erase(id)
+			continue
 		var age := Time.get_ticks_msec() - int(cs[5]) if cs.size() > 5 else 0
 		if cs.size() > 5 and (age > 600 and (b.sleeping or b.linear_velocity.length() < CHUNK_REST_V and absf(b.angular_velocity) < 0.5)
 				or age > CHUNK_SETTLE_S * 1000.0):
 			_settle_chunk(cs)                                  # bryła pre-fraktury leży: do gruzu
 			_casings.erase(id)
+
+## Łuski, odłamki i szczątki, które spadły do basenu Pijawki, toną: obraz schodzi pod taflę i znika, ciało 2D zostaje na dnie [m].
+const SINK_V := 0.5                      ## m/s
+const SINK_M := 0.45
+func _sink_step(mi: Node3D, b: RigidBody2D) -> float:
+	if _leechfx.is_empty():
+		return 0.0
+	var s := float(mi.get_meta("sink", 0.0))
+	if s <= 0.0 and (b.linear_velocity.length() > 40.0 or _leech_water_at(b.global_position + Vector2(0.0, 3.0)) == null):
+		return 0.0
+	s = minf(s + get_process_delta_time() * SINK_V, SINK_M)
+	mi.set_meta("sink", s)
+	mi.visible = s < SINK_M
+	return s
 
 # ---------------------------------------------------------------- ogień, wybuchy, dym
 
@@ -8623,11 +8654,7 @@ func _sync_boss_fx(delta: float) -> void:
 		var model: Variant = _enemies[id][1] if _enemies.has(id) and is_instance_valid(_enemies[id][1]) else null
 		(fx as VeinFx).sync(delta, model as Node3D, VeinFx.hall_clip(_level))
 
-# ---------------------------------------------------------------- Pijawka: kręgi, cień, woda przypływu; lampy
-
-const POOL_Y := 0.12                     ## wysokość kręgów i cienia nad dnem basenu: tuż nad taflą [m]
-const TIDE_Z0 := -1.6                    ## woda przypływu: od ściany w głębi…
-const TIDE_Z1 := 0.95                    ## …do krawędzi przed graczami [m]
+# ---------------------------------------------------------------- Pijawka: znacznik kwasu i woda areny; lampy
 
 ## Kwas Pijawki: zewnętrzne zęby sięgają promienia trafienia. Wewnątrz krople zbiegają do celu, szybciej podczas lotu.
 func _draw_leech_spit_mark(mark: ImmediateMesh, sm: Vector2, base: Vector3, hit_r: float, drop_phase: float) -> void:
@@ -8673,11 +8700,8 @@ func _water_ring(im: ImmediateMesh, c: Vector3, r: float, w: float, col: Color) 
 		im.surface_add_vertex(c + d * (r + w))
 	im.surface_end()
 
-## Efekty Pijawki w scenie 3D (stan z `leech.gd: fx_state`):
-##  - kręgi na wodzie nad zanurzoną Pijawką — jedyna wskazówka w ciemności; szybsze i mocniejsze tuż przed zasadzką (także w drugim punkcie, faza 3);
-##  - cień pod wodą: ciemna podłużna plama z dwojgiem bladych oczu, widoczna tylko tam, gdzie pada światło;
-##  - woda przypływu (fazy 2–3): bryła wody nad basenem i brzegami, rosnąca do `SURGE_H`, z falującą powierzchnią i jasną krawędzią piany.
-##    Leży na warstwie graczy, więc zakrywa postaci stojące w wodzie.
+## Efekty Pijawki w scenie 3D: znacznik lądowania kwasu tutaj, a cała woda (kręgi, sylwetka, pluski, fala, mokry ślad) w `leech_water.gd`
+## ze stanu `leech.gd: fx_state`.
 func _sync_leech_fx(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("boss"):
 		if not (n is Node2D) or n.is_queued_for_deletion() or _leechfx.has(n.get_instance_id()) or not n.has_method("fx_state"):
@@ -8685,166 +8709,56 @@ func _sync_leech_fx(delta: float) -> void:
 		var root := Node3D.new()
 		root.name = "LeechFx"
 		_world.add_child(root)
-		_imm(root, _add_mat()).name = "Rings"
 		var spit_km := _add_mat()                              # jak u Żyły: bez testu głębi, znacznik widać przez wodę i trzciny
 		spit_km.no_depth_test = true
+		spit_km.render_priority = 3                            # po wodzie fali (2), która rysuje obraz sceny bez przezroczystych
 		_imm(root, spit_km).name = "SpitMark"
-		var sm := StandardMaterial3D.new()                     # cień: czarna miękka plama — na ciemnej wodzie niewidoczna, w świetle wyraźna
-		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		sm.albedo_texture = _soft()
-		sm.albedo_color = Color(0.01, 0.03, 0.03, 0.0)
-		for part in [["Shadow", Vector2(54.0, 15.0), -6.0], ["Head", Vector2(22.0, 12.0), 15.0]]:
-			var sh := MeshInstance3D.new()
-			sh.name = part[0]
-			var pl := PlaneMesh.new()
-			pl.size = (part[1] as Vector2) * PX
-			sh.mesh = pl
-			sh.material_override = sm
-			sh.position = Vector3(float(part[2]) * PX, POOL_Y - 0.03, 0.2)
-			sh.layers = LAYER_WORLD
-			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(sh)
-		var em := StandardMaterial3D.new()                     # oczy: blade, bez własnego światła — błyszczą dopiero w latarce albo flarze
-		em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		em.albedo_color = Color(0.8, 0.95, 0.9, 0.0)
-		em.roughness = 0.15
-		for ex in [16.0, 20.0]:
-			var eye := MeshInstance3D.new()
-			eye.name = "Eye%d" % int(ex)
-			var sp := SphereMesh.new()
-			sp.radius = 1.1 * PX
-			sp.height = 2.2 * PX
-			sp.radial_segments = 10
-			sp.rings = 5
-			eye.mesh = sp
-			eye.material_override = em
-			eye.position = Vector3(ex * PX, POOL_Y, 0.2 + (0.12 if ex < 18.0 else -0.12))
-			eye.layers = LAYER_WORLD
-			eye.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			root.add_child(eye)
-		var tm := StandardMaterial3D.new()                     # woda przypływu: widoczna także w mroku (jak w 2D), kolor z wierzchołków
-		tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		tm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		tm.vertex_color_use_as_albedo = true
-		var tide := MeshInstance3D.new()
-		tide.name = "Tide"
-		tide.mesh = ImmediateMesh.new()
-		tide.material_override = tm
-		tide.layers = LAYER_WORLD
-		tide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_world.add_child(tide)                                 # w świecie, nie przy Pijawce: woda stoi w miejscu
-		var veil := tide.duplicate() as MeshInstance3D         # cienka zasłona wody przed graczami (warstwa postaci): stojący w wodzie są nią przykryci
-		veil.name = "TideVeil"
-		veil.mesh = ImmediateMesh.new()
-		veil.layers = LAYER_ACTORS
-		_world.add_child(veil)
-		_leechfx[n.get_instance_id()] = [n, root, tide, veil, 0.0, 1.0]
-	var t := Time.get_ticks_msec() / 1000.0
+		var water := LeechWater.new()
+		water.name = "LeechWater"
+		_world.add_child(water)                                # w świecie, nie przy Pijawce: woda stoi w miejscu
+		water.setup(Level3D.LIQUID_COMMON, Level3D.water_look(), _water_mats.duplicate(), float(n.pool_x0) - float(n.SURGE_PAD), float(n.pool_x1) + float(n.SURGE_PAD), float(n.surf_y))
+		_leechfx[n.get_instance_id()] = [n, root, water, 0.0]
 	for id in _leechfx.keys():
 		var b = _leechfx[id][0]
 		var root: Node3D = _leechfx[id][1]
-		var tide_mi = _leechfx[id][2]
+		var water = _leechfx[id][2]
 		if not is_instance_valid(b) or (b as Node).is_queued_for_deletion():
-			if is_instance_valid(root):
-				root.queue_free()
-			for k in [2, 3]:
-				if is_instance_valid(_leechfx[id][k]):
-					(_leechfx[id][k] as Node).queue_free()
+			for k in [root, water]:
+				if is_instance_valid(k):
+					(k as Node).queue_free()
 			_leechfx.erase(id)
 			continue
-		var fs: Array = b.call("fx_state")
 		var base := Level3D.px_to_m((b as Node2D).global_position)
 		root.position = base
 		var drop_phase := 0.0
 		if b.spit_mark.is_finite():
-			drop_phase = fposmod(float(_leechfx[id][4]) + delta * (1.5 if b.spit_flying() else 0.85), 1.0)
-		_leechfx[id][4] = drop_phase
+			drop_phase = fposmod(float(_leechfx[id][3]) + delta * (1.5 if b.spit_flying() else 0.85), 1.0)
+		_leechfx[id][3] = drop_phase
 		_draw_leech_spit_mark((root.get_node("SpitMark") as MeshInstance3D).mesh as ImmediateMesh, b.spit_mark, base, float(b.SPIT_HIT_R) * PX, drop_phase)
 		root.visible = (b as Node2D).is_visible_in_tree()
-		var rings := (root.get_node("Rings") as MeshInstance3D).mesh as ImmediateMesh
-		rings.clear_surfaces()
-		var strength := float(fs[0])
-		var centers: Array = [Vector3(0.0, POOL_Y, 0.2)]
-		if bool(fs[3]):
-			if float(b.second_x) >= 0.0:
-				centers.append(Vector3((float(b.second_x) - (b as Node2D).global_position.x) * PX, POOL_Y, 0.2))
-			var pr := (5.0 + 3.0 * sin(t * 18.0)) * PX          # zapowiedź: pulsujący krąg w miejscu wynurzenia
-			_water_ring(rings, centers[0], pr * 0.5, pr * 0.5, Color(0.5, 0.65, 0.62, 0.25))
-		for cpos in centers:
-			for i in 3:
-				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
-				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
-				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
-		# cień zwrócony tam, dokąd płynie (do 1.7.1013 głowa i oczy były zawsze po prawej)
-		var turn := move_toward(float(_leechfx[id][5]), float(b.call("heading")), delta * 8.0)
-		_leechfx[id][5] = turn
-		for part in [["Shadow", -6.0], ["Head", 15.0], ["Eye16", 16.0], ["Eye20", 20.0]]:
-			(root.get_node(String(part[0])) as Node3D).position.x = float(part[1]) * turn * PX
-		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
-		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
-		(root.get_node("Shadow") as MeshInstance3D).visible = sa > 0.0
-		# głowa i oczy cienia tylko, gdy całe ciało jest pod wodą: w zapowiedzi i przy nurkowaniu widać prawdziwy pysk. Przy krawędzi basenu
-		# przysuwają się do środka (drugi element: połowa szerokości, px), żeby nie leżały na betonie
-		var bx := (b as Node2D).global_position.x
-		for part in [["Head", 11.0], ["Eye16", 2.0], ["Eye20", 2.0]]:
-			var pn := root.get_node(String(part[0])) as MeshInstance3D
-			pn.visible = sa > 0.0 and not bool(b.call("above_water"))
-			pn.position.x = (clampf(bx + pn.position.x / PX, float(b.pool_x0) + float(part[1]), float(b.pool_x1) - float(part[1])) - bx) * PX
-		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa
-		((root.get_node("Eye16") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = sa
-		# woda przypływu
-		var tide := (tide_mi as MeshInstance3D).mesh as ImmediateMesh
-		tide.clear_surfaces()
-		var veil := (_leechfx[id][3] as MeshInstance3D).mesh as ImmediateMesh
-		veil.clear_surfaces()
-		var lvl: float = b.call("surge_level")
-		if String(b.surge_state) != "idle" and lvl > 0.01:
-			var h: float = lvl * float(b.SURGE_H)
-			var x0: float = float(b.pool_x0) - float(b.SURGE_PAD)
-			var x1: float = float(b.pool_x1) + float(b.SURGE_PAD)
-			var y0 := -float(b.surf_y) * PX
-			var warn: bool = String(b.surge_state) == "warn"
-			var top_c := Color(0.20, 0.50, 0.58, 0.12 if warn else 0.30)
-			var bot_c := Color(0.07, 0.28, 0.36, 0.07 if warn else 0.20)
-			var foam_c := Color(0.75, 0.96, 1.0, 0.25 if warn else 0.6)
-			var prof: Array = []
-			var x := x0
-			while x <= x1 + 0.1:
-				var edge := clampf(minf(x - x0, x1 - x) / 40.0, 0.0, 1.0)
-				var wv := sin(x * 0.07 + t * 3.2) * 1.6 + sin(x * 0.13 - t * 2.1) * 1.0
-				prof.append(Vector2(x * PX, y0 + maxf(h * edge - wv, 0.5) * PX))
-				x += 16.0
-			for pass_i in 3:                                     # 0: tafla, 1: ściana od kamery (jaśniej u góry), 2: pas piany na krawędzi
-				tide.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-				for pt in prof:
-					var q: Vector2 = pt
-					if pass_i == 0:
-						tide.surface_set_color(Color(top_c.r, top_c.g, top_c.b, top_c.a * 0.55))
-						tide.surface_add_vertex(Vector3(q.x, q.y, TIDE_Z0))
-						tide.surface_set_color(top_c)
-						tide.surface_add_vertex(Vector3(q.x, q.y, TIDE_Z1))
-					elif pass_i == 1:
-						tide.surface_set_color(bot_c)
-						tide.surface_add_vertex(Vector3(q.x, y0, TIDE_Z1))
-						tide.surface_set_color(top_c)
-						tide.surface_add_vertex(Vector3(q.x, q.y, TIDE_Z1))
-					else:
-						tide.surface_set_color(foam_c)
-						tide.surface_add_vertex(Vector3(q.x, q.y - 0.035, TIDE_Z1 + 0.01))
-						tide.surface_set_color(foam_c)
-						tide.surface_add_vertex(Vector3(q.x, q.y + 0.02, TIDE_Z1 + 0.01))
-				tide.surface_end()
-			veil.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-			for pt in prof:
-				var q2: Vector2 = pt
-				veil.surface_set_color(Color(bot_c.r, bot_c.g, bot_c.b, 0.06))
-				veil.surface_add_vertex(Vector3(q2.x, y0, TIDE_Z1))
-				veil.surface_set_color(Color(top_c.r, top_c.g, top_c.b, 0.09))
-				veil.surface_add_vertex(Vector3(q2.x, q2.y, TIDE_Z1))
-			veil.surface_end()
+		(water as LeechWater).sync(b as Node2D, delta, _life)
+
+const WADE_MAX := 0.9                    ## m: gdy fala Pijawki sięga wyżej, kroki po dnie basenu nie pluskają na jej tafli
+
+## Woda areny Pijawki albo null (inna mapa, brak bossa, punkt poza wodą).
+func _leech_water_at(pos: Vector2) -> LeechWater:
+	if _leechfx.is_empty() or _liquid_kind(pos) != 2:
+		return null
+	for id in _leechfx:
+		if is_instance_valid(_leechfx[id][2]):
+			return _leechfx[id][2]
+	return null
+
+## Ciało Pijawki przebija taflę (`Vfx.body_splash`): piana, krąg i korona wody, a z nich jasne krople dwóch rozmiarów.
+func body_splash(pos: Vector2, strength: float) -> void:
+	var w := _leech_water_at(pos)
+	if w == null:
+		return
+	w.splash(pos.x, strength)
+	for k in [[16.0, 95.0, 0.20, 0.55, 26.0], [9.0, 60.0, 0.5, 1.05, 40.0]]:       # sztuk, px/s, rozmiar od–do, rozrzut
+		spawn_burst(pos + Vector2(0.0, -2.0), {"color": Color(0.40, 0.39, 0.34, 0.85), "amount": int(float(k[0]) * strength * Settings.vfx_mult()) + 1, "life": 0.8,
+			"dir": Vector2.UP, "spread": k[4], "vmin": 40.0, "vmax": float(k[1]) * sqrt(strength) * 1.4, "gravity": Vector2(0.0, 300.0), "smin": k[2], "smax": k[3],
+			"shaded": true, "floor_px": pos.y, "box": Vector2(11.0, 0.5), "body": true})
 
 const WIN_FRAME_M := 0.07                ## grubość ramy okna [m]
 const WIN_FRAME_D := 0.14                ## głębokość ramy (przy froncie ściany)
@@ -10500,6 +10414,11 @@ func _corpse_stain(at: Vector3, flip: float, fed := false) -> MeshInstance3D:
 func mirror_blood(pos: Vector2, radius: float, acid := false) -> void:
 	if not _blood_supported(pos):
 		return                                                 # trafienie w ścianę wykopu albo w powietrze strefy: kałuża nie ma na czym leżeć
+	var lw := _leech_water_at(pos)
+	if lw != null:
+		if not acid:
+			lw.blood(pos.x, randf_range(-0.35, 0.55), clampf(radius * PX * 1.7, 0.25, BLOOD_MAX_R))      # w basenie krew rozchodzi się w wodzie, nie leży na tafli
+		return
 	var at := Level3D.px_to_m(pos)
 	var want := clampf(radius * PX * 1.7, 0.10, BLOOD_MAX_R)
 	for b in _blood:

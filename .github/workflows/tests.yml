@@ -103,6 +103,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913 2>&1 | tee leech_view.log
           grep -a "\[LEECH-VIEW\] PASS$" leech_view.log
           ! grep -a "SCRIPT ERROR" leech_view.log
+      - name: Woda areny Pijawki — część bossa tylko w B1, sylwetka, kręgi, pluski, krew, flara, fala i mokry ślad (test_leech_water.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_water.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24919 2>&1 | tee leech_water.log
+          grep -a "\[LEECH-WATER\] PASS$" leech_water.log
+          ! grep -a "SCRIPT ERROR" leech_water.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
         run: |
           godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log
