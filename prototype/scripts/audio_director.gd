@@ -721,7 +721,7 @@ func _acquire(pool: Array, key: String, at := Vector2.INF) -> Node:
 				free_one = n
 			continue
 		var t0: int = n.get_meta("t0", 0)
-		if n.get_meta("fam", "") == fam:
+		if n.get_meta("fam", "") == fam and not (near and n.has_meta("fade")):      # gasnący nie zajmuje miejsca najbliższym
 			same += 1
 			if float(t0) < oldest_same_t:
 				oldest_same_t = float(t0)
@@ -775,8 +775,10 @@ func owner_plays(fam: String, owner_id: int) -> bool:
 func hand_over(fam: String, from_id: int, to_id: int, pos: Vector2) -> void:
 	for n: AudioStreamPlayer2D in _pos_pool:
 		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == from_id and not n.has_meta("fade"):
+			var place := _placement(pos)
 			n.set_meta("owner", to_id)
-			n.global_position = pos
+			n.position = place[0]
+			n.bus = _tier_bus(String(n.get_meta("bus", BUS_WORLD)), int(place[1]))      # nowy właściciel może stać za ścianą
 
 
 ## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
@@ -893,6 +895,7 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
 	p.set_meta("owner", owner_id)
+	p.set_meta("bus", bus)
 	p.play(from)
 	if from > 0.0:                                # start w środku próbki: 20 ms narastania zamiast trzasku
 		p.volume_db = vol_db - 40.0
