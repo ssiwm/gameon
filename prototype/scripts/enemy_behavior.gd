@@ -36,6 +36,10 @@ static func create(behavior_name: String, enemy):
 func reset() -> void:
 	pass
 
+## Czy czuwający (aktywny) wróg też obraca głowę za hałasem, którego nie dosłyszał (`_heed_fx`) — domyślnie robi to tylko śpiący.
+func heeds_awake() -> bool:
+	return false
+
 ## Czy żywy, aktywny wróg jest realnym zagrożeniem dla botów (np. Podsłuchacz dopiero po krzyku).
 func threat_ok() -> bool:
 	return true

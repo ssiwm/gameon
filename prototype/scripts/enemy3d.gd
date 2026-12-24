@@ -166,9 +166,16 @@ const SPEC := {
 	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
+		# czaszka modelu idzie za głową tylko w 45% (reszta: szyja, barki): kulki oczu mają wagi skóry wokół oczodołu, inaczej w krzyku świeci czoło
+		"eye_skin": [{"Head": 0.387, "Neck": 0.238, "LeftShoulder": 0.235, "Spine2": 0.140}, {"Head": 0.348, "Neck": 0.318, "RightShoulder": 0.175, "LeftShoulder": 0.100, "Spine2": 0.059}],
 		"eye_light": {"range": 0.95, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.20, -0.05, 0.24], "floor": 0.35},
 		# `watch_roll` — ° przechyłu głowy w czuwaniu (bliższe kamerze ucho wyżej), `sil` — sylwetka w mroku, gaśnie po śmierci
 		"watch_roll": 18.0, "sil": 0.09, "squeeze_hands": true,
+		# Nasłuch (raport Podsluchacz-AAA, etap 2): `ears` — korzenie łańcuchów uszu (`_hark_step`, `_hark_pose`). Zwrot prowadzi głowa, za nią barki
+		# i biodra, stopy przestępują także w zapowiedzi.
+		"ears": ["ear_1_1", "ear_2_1"], "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.14, "turn_windup": true,
+		# `shout` — krzyk bez zdarzenia ciosu (dołączający w środku krzyku) wchodzi od razu w pozę krzyku ([s klipu, s: trzyma do końca pola])
+		"shout": [0.35, 1.33],
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
 		"sleep_pose": "listen",
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
@@ -1345,6 +1352,12 @@ func motion_context(info: Dictionary) -> void:
 		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
 	_prey = float(info.get("prey", INF))
+	_just_reset = false
+	if info.has("resets") and int(info["resets"]) != _resets:
+		if _resets >= 0 and not _dead:                     # pierwsza wartość to tylko stan zastany (dołączający), martwego podnosi `revive`
+			_drop_shout()
+			_just_reset = true
+		_resets = int(info["resets"])
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	_shouting = bool(info.get("shield", false))
@@ -1352,6 +1365,28 @@ func motion_context(info: Dictionary) -> void:
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
 	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
+
+## Restart misji w środku zapowiedzi albo krzyku: żywy model nie dogrywa ich, tylko od razu czuwa.
+func _drop_shout() -> void:
+	_clip = ""
+	_motion_name = ""
+	_motion_pending = ""
+	_motion_wind_clock = 0.0
+	_motion_weight = 0.0
+	_motion_values.clear()
+	_motion_drawn = ""
+	_xf_from.clear()
+	_calm_ears()
+
+## Uszy, oczy i nasłuch od spokoju.
+func _calm_ears() -> void:
+	_shouting = false
+	_hark_perk = 0.0
+	_hark_fold = 0.0
+	_hark_flash = 0.0
+	_lamp_w = 0.0
+	_heed_w = 0.0
+	heed = Vector3.ZERO
 
 func clip_duration(clip: String) -> float:
 	if clip == "attack" and _spec.get("burrow_clips", false):
@@ -1372,12 +1407,21 @@ func motion_phase() -> String:
 func _advance_motion(delta: float, anim: String) -> void:
 	var active := false
 	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
-			and not _spec.get("burrow_clips", false):
+			and not _spec.get("burrow_clips", false) and not _spec.has("shout"):
+		# (`shout`: przerwa między krzykami jest dłuższa niż klip, więc zapowiedź w jego trakcie to zawsze spóźniona paczka stanu — krzyk trwa)
 		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
 		# chowała się w powrocie klipu krzyku i cios przychodził bez widocznego zamachu
 		_clip = ""
 		_motion_wind_clock = 0.0
 		_start_blend()
+	if _spec.has("shout") and anim == "windup" and not _dead and _clip != "attack" and _shouting and not is_finite(_motion_remaining):
+		_start_blend()
+		_clip = "attack"
+		_clip_t = float(_spec["shout"][0])
+		_motion_name = Motion.action(kind)
+		_motion_weight = 1.0 if clips_on else 0.0
+	if _spec.has("shout") and _shouting and _clip == "attack":
+		_clip_t = minf(_clip_t, float(_spec["shout"][1]))              # wydech dopiero po opadnięciu pola, także przy opóźnionych paczkach
 	if anim == "windup" and not _dead and _clip != "attack":             # klip trafienia leży na wierzchu: przy serii trafień zapowiedź nadal musi być widoczna
 		_motion_wind_clock += delta
 		_motion_name = _motion_pending if _motion_pending != "" else Motion.action(kind)
@@ -2278,6 +2322,8 @@ var _w := {}                               ## wagi póz bazowych (idle / walk / 
 var _clip := ""
 var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
+var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
+var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
 var _hr_v := Vector4.ZERO
@@ -3283,6 +3329,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _blind != null:
 		_blind.step(delta, anim, _dead)
 	_heed_step(delta, anim == "sleep" or anim == "idle")
+	if _spec.has("ears"):
+		_hark_step(delta, anim)
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
 		_lit_w = move_toward(_lit_w, _lit_target, delta / (0.3 if _lit_target > _lit_w else 0.6))
@@ -3438,6 +3486,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			# E3: we śnie oczy przygaszone (powieki), przy przebudzeniu zapalają się pierwsze — przed głową i wstawaniem
 			_eye_open = move_toward(_eye_open, 0.0 if anim == "sleep" and not _dead else 1.0, delta / 0.15)
 			lamp *= lerpf(sleep_eyes, 1.0, _eye_open)
+		lamp *= 1.0 + 1.8 * _hark_flash                      # Podsłuchacz usłyszał: błysk oczu widać z daleka także bez latarki
 		if _spec.get("eye_fade", false):
 			_eye_shown = maxf(_eye_a, _eye_flash())     # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`; światło celu (ST1.3)
 			lamp = EYE_FADE_POWER * _eye_shown
@@ -3466,6 +3515,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			elif _shouting and not _dead:
 				goal = 1.0                                             # krzyk w polu nie ma zegara zapowiedzi, a oczy żarzą się dalej
 			_lamp_w = move_toward(_lamp_w, goal, delta * (12.0 if goal > 0.0 else EYE_LIGHT_OFF))
+			_lamp_w = maxf(_lamp_w, 0.6 * _hark_flash)
 			if released:
 				_lamp_w = maxf(_lamp_w, DROP_FLASH)
 		else:
@@ -3625,6 +3675,10 @@ func trigger(clip: String, action := "") -> void:
 		return
 	if clip == "hit" and _clip == "attack" and _clip_t < 0.8 * clip_duration("attack"):
 		return                                    # trafienie nie przerywa trwającego ciosu
+	if clip == "attack" and _just_reset:
+		return
+	if clip == "attack" and _clip == "attack" and _shouting and _spec.has("shout"):
+		return                                    # zdarzenie krzyku po paczce stanu (sieć): poza krzyku już trwa, nie cofa się do początku
 	_clip = clip
 	_clip_t = 0.0
 	if clip == "hit":
@@ -5067,6 +5121,8 @@ func revive() -> void:
 	_pl_v = 0.0
 	_react_reset()
 	_climb_reset()
+	if _spec.has("ears"):                 # zabity w zapowiedzi albo krzyku: po restarcie uszy i oczy od spokoju
+		_calm_ears()
 	if not _wounds.is_empty() or _hp_frac < 1.0:
 		_wounds.clear()
 		_wound_dirs.clear()
@@ -5177,6 +5233,14 @@ func _eye_color(fallback: Color) -> Color:
 	var c: Array = _spec.get("eye_color", [])
 	return Color(float(c[0]), float(c[1]), float(c[2])) if c.size() == 3 else fallback
 
+## Punkt twarzy z pozy spoczynkowej, przesunięty jak skóra: suma po kościach z wagami `w` (SPEC `eye_skin`: strona −, strona +).
+func _eye_skinned(p: Vector3, w: Dictionary) -> Vector3:
+	var out := Vector3.ZERO
+	for bone in w:
+		var i := int(_b[bone])
+		out += float(w[bone]) * (_sk.get_bone_global_pose(i) * (_sk.get_bone_global_rest(i).affine_inverse() * p))
+	return out
+
 func _place_eyes() -> void:
 	# oczy: przesunięcie względem kości głowy (`_eye_bone`) w pozie spoczynkowej (przód, góra, rozstaw modelu — osie `_eye_fwd` / `_eye_side`),
 	# obracane razem z głową, przeliczone z przestrzeni szkieletu do węzła modelu (szkielet w GLB może mieć własną transformację)
@@ -5189,12 +5253,13 @@ func _place_eyes() -> void:
 	if _act != null and _edge.kind == Climb.WALL_OUT:
 		through = maxf(through, VEIL_EYES.x * (1.0 - smoothstep(Climb.OUT_T - 0.4, Climb.OUT_T, _act_t)))      # z muru wychodzi czołem naprzód: oczy są pierwszym, co widać
 	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
+	var eye_skin: Array = _spec.get("eye_skin", [])
 	for e in _eyes:
 		var mi := e as MeshInstance3D
 		var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
 		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
 		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
-		mi.position = rel * (hp * (rest.affine_inverse() * p))
+		mi.position = rel * (_eye_skinned(p, eye_skin[0 if float(mi.get_meta("side")) < 0.0 else 1]) if eye_skin.size() == 2 else hp * (rest.affine_inverse() * p))
 		# kulki oczu nie mają progu krawędzi przenikania: w murze i za stropem chowa je ta sama głębokość co głowę (ST2.3)
 		var sunk := phase_on and is_inside_tree() and phase_depth_px(Vector2(mi.global_position.x, -mi.global_position.y) / PX) > 0.0
 		if cam != null:
@@ -8142,6 +8207,76 @@ func _heed_step(delta: float, rest: bool) -> void:
 	var want: bool = heed.z > 0.5 and rest and not _dead and not _spec.get("no_heed", false) and not _is_non_mixamo() and _inv_w < 0.01
 	_heed_w = move_toward(_heed_w, 1.0 if want else 0.0, delta / (0.35 if want else 0.8))
 
+## Uszy i głowa Podsłuchacza (SPEC `ears`; raport Podsluchacz-AAA, etap 2). Trzy stopnie do odczytania po samej sylwetce:
+## • czuwa — głowa powoli przeszukuje otoczenie z postojami, ucho skierowane ku kamerze i dalsze strzygą każde w swoim rytmie;
+## • usłyszał — uszy stają w górę i do przodu w HARK_IN s, oczy błyskają (`_hark_flash`), głowa zamiera;
+## • zaraz krzyknie — uszy kładą się do tyłu razem z wdechem i zostają położone przez cały krzyk.
+## Czas liczony z zapowiedzi w symulacji (`_motion_remaining`), więc drugi gracz i dołączający widzą ten sam stopień.
+const HARK_IN := 0.09                        ## s: postawienie uszu po usłyszeniu
+const HARK_HOLD := Vector2(0.34, 0.60)       ## część zapowiedzi, w której uszy przechodzą ze stojących w położone
+const HARK_PERK := Vector2(26.0, 24.0)       ## ° uszu postawionych: w górę, do przodu
+const HARK_FOLD := Vector2(4.0, -40.0)       ## ° uszu położonych
+const HARK_SCAN := Vector2(-9.0, 27.0)       ## ° głowy w czuwaniu: od kamery, ku kamerze
+const HARK_SCAN_T := 6.4                     ## s: przejście głowy tam i z powrotem
+var _ears: Array = []                        ## [[kość, strona ±1], …]
+var _hark_perk := 0.0
+var _hark_fold := 0.0
+var _hark_flash := 0.0                       ## 1 w chwili usłyszenia, gaśnie w ok. 0,3 s
+
+func _hark_step(delta: float, anim: String) -> void:
+	var winding_now := anim == "windup" and not _dead and is_finite(_motion_remaining) and _motion_duration > 0.0
+	var perk := 0.0
+	var fold := 0.0
+	var flash := 0.0
+	if winding_now:
+		var since := maxf(_motion_duration - _motion_remaining, 0.0)
+		var prog := clampf(since / _motion_duration, 0.0, 1.0)
+		fold = smoothstep(HARK_HOLD.x, HARK_HOLD.y, prog)
+		perk = 1.0 - fold
+		flash = 1.0 - smoothstep(0.08, 0.34, since)
+	elif anim == "windup" or (_clip == "attack" and _shouting):      # w wydechu, po polu, uszy już wstają
+		fold = 0.0 if _dead else 1.0
+	_hark_perk = move_toward(_hark_perk, perk, delta / HARK_IN)
+	_hark_fold = move_toward(_hark_fold, fold, delta / 0.14)
+	_hark_flash = move_toward(_hark_flash, flash, delta / (0.03 if flash > _hark_flash else 0.12))
+
+## `w` — udział spokojnej postawy (0 w zapowiedzi, krzyku i po trafieniu). Osie obrotu idą za głową, więc uszy nie odklejają się przy przechyle.
+func _hark_pose(w: float) -> void:
+	var head: int = _b["Head"]
+	if _ears.is_empty():
+		for n: String in _spec["ears"]:
+			var bone := _sk.find_bone(n)
+			var tip := _sk.find_bone(n.left(-1) + "2")
+			if bone >= 0 and tip >= 0:
+				_ears.append([bone, signf(_sk.get_bone_global_rest(tip).origin.z - _sk.get_bone_global_rest(head).origin.z)])
+	var clock := _lt()
+	var quiet := w * (1.0 - _heed_w)
+	if quiet > 0.001:
+		# postoje na końcach drogi: słucha, dopiero potem przesuwa głowę dalej
+		var sweep := tanh(2.4 * sin(TAU * clock / HARK_SCAN_T)) / tanh(2.4)
+		var yaw := lerpf(HARK_SCAN.x, HARK_SCAN.y, 0.5 + 0.5 * sweep) * quiet
+		var toward := -_face           # ku kamerze: w lewo i w prawo odwrotny znak obrotu szkieletu; w zwrocie płynnie przez zero, bez skoku głowy
+		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(yaw * 0.4) * toward)
+		_rot_world(head, Vector3.UP, deg_to_rad(yaw * 0.6) * toward)
+	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
+	var heed_side := signf(_heed_rel.x) * _face
+	for ear in _ears:
+		var side: float = ear[1]
+		var up := HARK_PERK.x * _hark_perk + HARK_FOLD.x * _hark_fold
+		var ahead := HARK_PERK.y * _hark_perk + HARK_FOLD.y * _hark_fold
+		if w > 0.001:
+			up += 3.0 * sin(clock * 1.7 + side * 1.3) * w
+			ahead += (6.0 * sin(clock * 0.9 + side * 2.1) + 2.5 * sin(clock * 2.3 - side)) * quiet
+			if _life != null and _life.tic_sign == side:
+				ahead += -10.0 * _life.tic_k * w                  # strzygnięcie jednym uchem
+			# hałas niedosłyszany: oba uszy w górę, ku źródłu z przodu do przodu, zza pleców do tyłu
+			up += 18.0 * _heed_w * w
+			ahead += 20.0 * heed_side * _heed_w * w
+		if _clip == "attack":
+			up += 3.0 * smoothstep(0.5, 1.0, _hark_fold) * sin(_t * 47.0 + side)                      # drżenie w krzyku
+		_rot_world(ear[0], turn * Vector3.RIGHT, -side * deg_to_rad(up))
+		_rot_world(ear[0], turn * Vector3.UP, side * deg_to_rad(ahead))
+
 ## Obrót szyi i głowy ku hałasowi (po pozie, z wagą `w`). Kierunek liczony w świecie: przodem do źródła, jeśli jest przed wrogiem;
 ## zza pleców do HEED_YAW przez stronę kamery (twarz widać, ciało stoi); w pionie do HEED_PITCH. Obrót w przestrzeni szkieletu,
 ## więc działa przy odbiciu lustrem (scale.x = −1) i w trakcie obrotu ciała.
@@ -8325,7 +8460,7 @@ func _turn_update(delta: float, anim: String, turned: bool, feet: Dictionary, sp
 	# `speed` jest z okna 0,1 s (gait_speed.gd): Ślepiec, który odwraca się zaraz po zatrzymaniu, ma w nim jeszcze 24 px/s, więc pytamy o drogę z klatek
 	var still := not is_finite(speed) or absf(speed) < 10.0 or _blind != null and _still_view >= STILL_IDLE
 	var standing := (anim == "idle" or anim == "windup" and bool(_spec.get("turn_windup", false))) and still \
-			and not _dead and not _airborne and _clip == "" and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
+			and not _dead and not _airborne and (_clip == "" or _clip == "attack" and not _shouting and _spec.has("shout")) and _inv_w < 0.01 and _drag_to == 0.0 and delta < 0.1
 	if turned and standing and _blind != null:
 		_turn_air.clear()
 		for side: String in ["Right", "Left"]:
@@ -9242,6 +9377,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		if _sniff_w > 0.001 or _scent_w > 0.001:
 			_sniff_head()
 		_avert(_lit_w * _disguise_w * rest_w)
+		if _spec.has("ears"):
+			_hark_pose(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		if _spec.get("morph", false):
 			_morph_post()
 	_place_carry()
