@@ -1,5 +1,6 @@
 extends SceneTree
-## godot --headless --path prototype -s tools/test_enemy_ragdoll.gd [-- --verbose]
+## godot --headless --path prototype -s tools/test_enemy_ragdoll.gd [-- --verbose] [--kinds=rzeznik,wolek]
+## --kinds: tylko budowa ciała, ściana i krawędź tych gatunków (przy pracy nad jednym wrogiem); bez niego cały zestaw.
 ## Pełny ragdoll zwłok (enemy_ragdoll.gd, ENEMY_DEATH_PLAN.md D8–D9): budowa ciała 13 gatunków bez Stalkera i Żyły, fizyka tułowia i kończyn,
 ## ściana za plecami i przed twarzą (lita kolumna kafli — z kolizjami skóra zostaje przed licem, bez nich wchodzi w mur), stos
 ## dwóch zwłok, pomost od góry, upadek z krawędzi pomostu i stopnia, uśpienie i zastygnięcie, reset po `revive`, wirtualne kości
@@ -15,6 +16,7 @@ const EDGE_LIE := 1.0           ## m: środek tułowia zwłok na dolnym gruncie 
 const EDGE_KINDS := ["kaplan", "slepiec", "wolek", "rzeznik", "podsluchacz", "mimik", "zerca"]
 var failures := 0
 var verbose := false
+var kinds := PackedStringArray()              ## `--kinds=`: tylko te gatunki, bez stosu, tłumu i limitów
 
 func check(ok: bool, label: String) -> void:
 	if not ok:
@@ -23,6 +25,13 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	verbose = "--verbose" in OS.get_cmdline_user_args()
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--kinds="):
+			kinds = a.substr(8).split(",")
+			for kind in kinds:
+				check(Enemy.SPEC.has(kind), "--kinds: „%s” jest w SPEC" % kind)
+				if kind not in EDGE_KINDS:
+					print("--kinds: ", kind, " bez przypadku krawędzi (EDGE_KINDS)")
 	call_deferred("_run")
 
 ## Uskok: grunt układu (y = 0) jako pomost (płyta 0,24 kafla) albo stopień (bryła), za kolumną `edge_c` w stronę `dir` powietrze
@@ -56,6 +65,9 @@ class Grid:
 		if Vector2i(c, r) == deck or Vector2i(c - 1, r) == deck:
 			return 0.24
 		return 0.0
+
+func _picked(kind: String) -> bool:
+	return kinds.is_empty() or kind in kinds
 
 func _spawn(kind: String, x: float, space: Ragdoll.Space, z := 0.0) -> Enemy:
 	var e := Enemy.new()
@@ -102,7 +114,7 @@ func _skin_in_wall(e: Enemy, face: float, dir: int) -> float:
 func _run() -> void:
 	var costs := {}
 	for kind in Enemy.SPEC:
-		if kind == "corpse":
+		if kind == "corpse" or not _picked(kind):
 			continue
 		var e := _spawn(kind, 0.0, null)
 		e.die(1.0)
@@ -190,6 +202,11 @@ func _run() -> void:
 		check(e._ragdoll == null, kind + " reset")
 		e.free()
 	_walls()
+	if not kinds.is_empty():
+		_edge()
+		print("PASS ragdoll" if failures == 0 else "FAIL ragdoll %d" % failures)
+		root.get_node("Audio").quit_game(0 if failures == 0 else 1)
+		return
 	_pile()
 	_deck()
 	_edge()
@@ -337,7 +354,7 @@ func _own_rig(e: Enemy, kind: String) -> void:
 ## Ściana tuż za plecami i tuż przed twarzą: z przestrzenią zwłok skóra zostaje przed licem, bez niej ten sam upadek wchodzi w mur.
 func _walls() -> void:
 	for kind in Enemy.SPEC:
-		if kind in ["corpse", "stalker"] or Enemy.is_non_mixamo(kind):
+		if kind in ["corpse", "stalker"] or Enemy.is_non_mixamo(kind) or not _picked(kind):
 			continue
 		var worst := 0.0
 		var free_worst := 0.0
@@ -447,7 +464,9 @@ func _deck() -> void:
 ## w deskę, stopień ani dolny grunt; ciało zastyga. Każdy gatunek choć raz spada. Z domyślnym leżeniem zwłoki z wysokiej kładki znikają
 ## dopiero na ziemi.
 func _edge() -> void:
-	for kind in EDGE_KINDS:
+	for kind: String in EDGE_KINDS:
+		if not _picked(kind):
+			continue
 		var falls := 0
 		var worst := 0.0
 		for solid in [false, true]:
