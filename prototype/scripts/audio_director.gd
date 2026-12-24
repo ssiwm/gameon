@@ -129,6 +129,9 @@ const VOICE := {
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],
 	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
 	"stalker_emerge": [94, 1, 0], "stalker_sink": [72, 1, 0], "stalker_leave": [70, 1, 0],
+	# Podsłuchacz (raport Podsluchacz-AAA, etap 5): usłyszał i wdech to ostrzeżenia, więc nie giną w strzelaninie; oddech czuwania to tło
+	"podsluchacz_alarm": [88, 2, 0], "podsluchacz_inhale": [87, 2, 0], "podsluchacz_catch": [87, 2, 0], "podsluchacz_field": [58, 2, 90],
+	"podsluchacz_hurt": [48, 2, 250], "podsluchacz_death": [50, 2, 0], "podsluchacz_listen": [24, 2, 700],
 	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],

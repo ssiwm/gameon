@@ -117,7 +117,12 @@ const DEFS := {
 		# przywołania; pole ochronne: `time` s od krzyku, `reduce` ułamek obrażeń pochłonięty (0,9 = 90%).
 		"scream": {"radius": 420.0, "repeat": 0.6, "max": 3, "calm": 12.0, "blind": 1.3, "wave": 900.0},
 		"shield": {"time": 1.4, "reduce": 0.9},
-		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15, "voice": {"death": ["slepiec_death", 2, -4.0, 1.35], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
+		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15,
+		# własne głosy (raport Podsluchacz-AAA, etap 5; gra je `enemy_listener.gd: present`): `listen` oddech czuwania, `catch` usłyszał, `inhale` wdech tuż
+		# przed krzykiem, `scream` krzyk, `field` trafienie w pole ochronne, `hurt` trafienie w ciało
+		"voice": {"listen": ["podsluchacz_listen", 2, -6.0, 1.0], "catch": ["podsluchacz_catch", 2, 0.0, 1.0], "inhale": ["podsluchacz_inhale", 2, 0.0, 1.0],
+			"scream": ["podsluchacz_alarm", 2, -3.0, 1.0], "field": ["podsluchacz_field", 2, -3.0, 1.0], "hurt": ["podsluchacz_hurt", 2, -4.0, 1.0],
+			"death": ["podsluchacz_death", 2, -4.0, 1.0], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
 	},
 	"wolek": {
 		"tall": "squeeze",
