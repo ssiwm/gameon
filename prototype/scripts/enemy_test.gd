@@ -122,6 +122,8 @@ func run(m: Node2D) -> void:
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
+	await _test_listener_voice()
+	await _test_listener_stealth()
 	await _test_wolek_boulder()
 	await _test_wolek_rhythm()
 	await _test_ledge_fall()
@@ -540,6 +542,381 @@ class ClientPeer extends MultiplayerPeerExtension:
 		pass
 
 # ---------------------------------------------------------------- Podsłuchacz: pole ochronne, fala alarmu, limit krzyków (ENEMY_PLAN.md F3.8)
+
+## Cicha droga (raport Podsluchacz-AAA, decyzje autora 2026-12-23): maczeta w plecy zabija czuwającego bez krzyku, a część Podsłuchaczy z mapy śpi.
+func _test_listener_stealth() -> void:
+	var Defs := load("res://scripts/enemy_defs.gd")
+	var y := -14500.0
+	var strip := _floor(FAR_X + 26000.0, FAR_X + 26900.0, y)
+	var at := Vector2(FAR_X + 26400.0, y)
+	var orig: Vector2 = player.global_position
+	var cut := func(e: Node2D, dir: Vector2) -> Dictionary:
+		return e.take_hit({"amount": 1.0, "dir": dir, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
+	var l := _spawn("podsluchacz", at)
+	await get_tree().physics_frame
+	# nie wie o graczu: nie obraca się za nim (do 1.7.1026 patrzył zawsze na najbliższego, więc w grze solo nie dało się zajść go od tyłu)
+	l._facing = 1.0
+	l._target = null
+	l._has_lead = false
+	player.global_position = at + Vector2(-600.0, 0.0)
+	for i in 4:
+		await get_tree().physics_frame
+	check("Podsłuchacz/plecy: nieświadomy gracza nie obraca się za nim", l._facing > 0.0 and l._target == null, "zwrot=%.0f cel=%s" % [l._facing, l._target])
+	l.set_physics_process(false)
+	var front: Dictionary = cut.call(l, Vector2.LEFT)
+	check("Podsłuchacz/plecy: maczeta z przodu rani zwyczajnie i budzi zapowiedź krzyku", l.alive and not bool(front["killed"]) and l.winding, str(front))
+	var back: Dictionary = cut.call(l, Vector2.RIGHT)
+	check("Podsłuchacz/plecy: maczeta w plecy zabija po cichu, także w zapowiedzi", not l.alive and bool(back["killed"]) and bool(back["silent"]) and l._beh.screams == 0, str(back))
+	l.queue_free()
+	# w środku krzyku: pole nie chroni pleców przed maczetą, ale alarm już poszedł
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	l._beh.scream()
+	var held: bool = l._beh.shield_t > 0.0 and l._beh.screams == 1
+	back = cut.call(l, Vector2.RIGHT)
+	check("Podsłuchacz/plecy: w krzyku pole ich nie osłania", held and not l.alive and bool(back["silent"]), str(back))
+	l.queue_free()
+	# zwrot: model obraca się 0,3 s, więc przez pierwszą połowę plecy są tam, gdzie je jeszcze widać
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	l._beh._track_turn(1.0 / 60.0)
+	l._facing = -1.0
+	l._beh._track_turn(1.0 / 60.0)
+	var early: bool = l._is_behind(Vector2.RIGHT) and not l._is_behind(Vector2.LEFT)
+	l._facing = 1.0                                          # gracz przeskoczył nad nim i wrócił: ciało nie doszło do połowy obrotu
+	l._beh._track_turn(1.0 / 60.0)
+	early = early and l._is_behind(Vector2.RIGHT) and not l._is_behind(Vector2.LEFT)
+	l._facing = -1.0
+	for i in 11:
+		l._beh._track_turn(1.0 / 60.0)
+	check("Podsłuchacz/plecy: tuż po zwrocie liczą się plecy z obrazu, po połowie obrotu już nowe, szybki zwrot tam i z powrotem ich nie przenosi", early and l._is_behind(Vector2.LEFT) and not l._is_behind(Vector2.RIGHT))
+	l.queue_free()
+	# trafiony przez kogoś, kogo nie widzi: odrzut nie obraca go tyłem, odwraca się w stronę strzału i krzyczy
+	player.global_position = at + Vector2(-600.0, 0.0)
+	var wrong := []
+	for blow: String in ["kula", "harpun", "wybuch", "kula po krzyku"]:
+		for side: float in [-1.0, 1.0]:                        # po której stronie stoi strzelec
+			for face: float in [-1.0, 1.0]:
+				l = _spawn("podsluchacz", at)
+				l.set_physics_process(false)
+				l._facing = face
+				l._beh._body = face
+				if blow == "kula po krzyku":
+					l._beh.scream()
+					for i in 100:                              # pole i wydech za nim
+						l._phys_tick(1.0 / 60.0)
+						l._update_facing()
+					l._beh.scream_cd = 0.0
+				if blow == "wybuch":
+					l.take_bullet(at + Vector2(side * 40.0, 0.0), 1.0)
+				else:
+					l.take_hit({"amount": 1.0, "dir": Vector2(-side, 0.0), "pos": l.global_position, "shooter": int(player.player_id), "type": "bullet", "knock": 200.0 if blow == "harpun" else 60.0})
+				for i in 20:
+					l._phys_tick(1.0 / 60.0)
+					l._update_facing()
+				if l._facing != side or l._is_behind(Vector2(-side, 0.0)) or not l.winding or l._target != null:
+					wrong.append("%s: strzelec=%.0f stał=%.0f zwrot=%.0f zapowiedź=%s" % [blow, side, face, l._facing, l.winding])
+				l.queue_free()
+	check("Podsłuchacz/plecy: po strzale spoza wzroku stoi twarzą do strzelca (kula, harpun, wybuch, kula po krzyku, obie strony)", wrong.is_empty(), str(wrong))
+	# cała droga ciosu na serwerze, tą samą idzie cios klienta (`_melee_request`): stożek, plecy z miejsca gracza, bez hałasu trafienia
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	l._beh._body = 1.0
+	await get_tree().physics_frame
+	var noises: int = NoiseMgr.noise_serial
+	player.weapons._server_melee(at + Vector2(-14.0, -9.0), Vector2.RIGHT, Weapons.MACZETA, int(player.player_id))
+	check("Podsłuchacz/plecy: cios z broni gracza stojącego za nim zabija i nie hałasuje", not l.alive and NoiseMgr.noise_serial == noises, "żyje=%s hałas %d → %d" % [l.alive, noises, NoiseMgr.noise_serial])
+	l.queue_free()
+	check("Podsłuchacz/plecy: tylko on ma tę słabość", Defs.DEFS.keys().filter(func(k): return Defs.DEFS[k].has("backstab_kill") or Defs.DEFS[k].has("nap")) == ["podsluchacz"])
+
+	# sen
+	var s := _spawn("podsluchacz", at)
+	var pal := _spawn("trzosek", at + Vector2(60.0, 0.0))
+	s._beh.nap()
+	for i in 3:
+		await get_tree().physics_frame
+	check("Podsłuchacz/sen: śpi — stan, widok i boty go nie ruszają", s.ai_name() == "sleep" and not s.active and s._beh.anim("sleep", false) == "sleep" and not s.is_threat(), s.ai_name())
+	NoiseMgr.add_noise(0.3, at + Vector2(60.0, -4.0), "step")
+	for i in 3:
+		await get_tree().physics_frame
+	check("Podsłuchacz/sen: cichy krok go nie budzi", not s.active)
+	pal.wake("hit")
+	check("Podsłuchacz/sen: pobudka wilka obok go nie budzi", not s.active)
+	pal.reset_enemy()
+	pal.set_physics_process(false)
+	s.set_physics_process(false)
+	NoiseMgr.add_noise(2.0, at + Vector2(-30.0, -4.0), "shot")          # bez ścieżki w teście słyszana odległość ×3 = 90 px
+	s._phys_tick(1.0 / 60.0)
+	check("Podsłuchacz/sen: hałas go budzi, ale nie budzi watahy — od tego jest krzyk", s.active and s.wake_cause == "noise" and not pal.active, "%s wilk=%s" % [s.wake_cause, pal.active])
+	var idle_t := 0.0
+	while idle_t < 3.0 and not s.winding:
+		s._phys_tick(1.0 / 60.0)
+		idle_t += 1.0 / 60.0
+	check("Podsłuchacz/sen: po pobudce ok. %.1f s otrząsania, potem zapowiedź krzyku" % s._beh.GROGGY, s.winding and absf(idle_t - s._beh.GROGGY) < 0.1, "%.2f s" % idle_t)
+	# trafiony albo podmuchem zbudzony też się najpierw otrząsa; w tym czasie wstaje, odwraca się dopiero pod koniec i ma plecy
+	player.global_position = at + Vector2(-60.0, 0.0)
+	for blow: String in ["kula", "wybuch"]:
+		s.reset_enemy()
+		s._facing = 1.0
+		s._beh._body = 1.0
+		if blow == "kula":
+			s.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "pos": s.global_position, "shooter": int(player.player_id), "type": "bullet"})
+		else:
+			s.take_bullet(at + Vector2(-40.0, 0.0), 1.0)
+		var calm: bool = s.active and not s.winding and s.wake_cause == "hit"
+		var turn_at := -1.0
+		idle_t = 0.0
+		while idle_t < 3.0 and not s.winding:
+			s._phys_tick(1.0 / 60.0)
+			s._update_facing()
+			idle_t += 1.0 / 60.0
+			if turn_at < 0.0 and s._facing < 0.0:
+				turn_at = idle_t
+		check("Podsłuchacz/sen: %s go budzi, zapowiedź dopiero po otrząśnięciu, zwrot pod koniec" % blow, calm and s.winding and absf(idle_t - s._beh.GROGGY) < 0.1
+			and absf(turn_at - (s._beh.GROGGY - s._beh.GROGGY_TURN)) < 0.1, "zapowiedź %.2f s, zwrot %.2f s" % [idle_t, turn_at])
+	for from_back in [false, true]:
+		s.reset_enemy()
+		s._facing = 1.0
+		s._beh._body = 1.0
+		s.wake("noise")
+		s._phys_tick(1.0 / 60.0)
+		cut.call(s, Vector2.RIGHT if from_back else Vector2.LEFT)
+		check("Podsłuchacz/sen: otrząsa się — maczeta %s" % ("w plecy zabija" if from_back else "z przodu tylko rani i nie przyspiesza krzyku"), s.alive != from_back and not s.winding)
+	s._beh.post(-1.0)
+	s._facing = 1.0
+	s.reset_enemy()
+	check("Podsłuchacz/sen: restart kładzie go z powrotem, w tę samą stronę co na początku", not s.active and s.ai_name() == "sleep" and not s.winding and s._facing < 0.0)
+	# u klienta działa sam znak restartu, przed następną paczką stanu
+	s.active = true
+	s._set_ai_state(s.Ai.LISTEN)
+	s._behavior_fx("reset")
+	check("Podsłuchacz/sen: znak restartu kładzie go także u klienta", not s.active and s.ai_name() == "sleep")
+	# snop latarki budzi, ale tylko w zasięgu (8 m); zza niego gracz może świecić po pokoju
+	var lamp_was: bool = player.flashlight
+	var aim_was: Vector2 = player.aim_dir
+	player.set_physics_process(false)
+	player.flashlight = true
+	player.aim_dir = Vector2.RIGHT
+	var by_light := []
+	for gap: float in [150.0, 95.0]:
+		s.reset_enemy()
+		player.global_position = s.global_position - Vector2(gap, 0.0)
+		s._flash_check_ms = 0
+		s._phys_tick(1.0 / 60.0)
+		by_light.append([s.active, s.wake_cause if s.active else ""])
+	check("Podsłuchacz/sen: snop latarki z 95 px budzi, ze 150 px jeszcze nie", by_light == [[false, ""], [true, "light"]], str(by_light))
+	player.flashlight = lamp_was
+	player.aim_dir = aim_was
+	player.set_physics_process(true)
+	s.reset_enemy()
+	var asleep: Dictionary = cut.call(s, Vector2.LEFT)
+	check("Podsłuchacz/sen: śpiącego maczeta zabija po cichu z każdej strony", not s.alive and bool(asleep["silent"]))
+	s.queue_free()
+	pal.queue_free()
+	strip.queue_free()
+
+	# kto śpi: stała liczba, miejsca z ziarna mapy, host i klient tak samo
+	var seen := {}
+	for sd in 60:
+		for i in Defs.nappers("podsluchacz", 8, sd):
+			seen[i] = true
+	check("Podsłuchacz/sen: 3 z 8, 1 z 3, jedyny na mapie czuwa; to samo ziarno — ci sami, różne trafiają we wszystkich",
+		Defs.nappers("podsluchacz", 8, 5).size() == 3 and Defs.nappers("podsluchacz", 3, 5).size() == 1 and Defs.nappers("podsluchacz", 1, 5).is_empty()
+		and Defs.nappers("podsluchacz", 8, 5) == Defs.nappers("podsluchacz", 8, 5) and seen.size() == 8, str(seen.size()))
+	player.global_position = orig
+	await get_tree().physics_frame
+
+## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
+## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.
+func _test_listener_voice() -> void:
+	var y := -13500.0
+	var strip := _floor(FAR_X + 26000.0, FAR_X + 26900.0, y)
+	var l := _spawn("podsluchacz", Vector2(FAR_X + 26400.0, y))
+	await get_tree().physics_frame
+	l.set_physics_process(false)
+	l.set_process(false)
+	var ear: Vector2 = Audio._listener_pos
+	Audio._listener_pos = l.global_position
+	var heard := func(fam: String) -> bool:                       # czy rodzina gra od ostatniego pytania
+		var yes := false
+		for p: AudioStreamPlayer2D in Audio._pos_pool:
+			if p.playing and p.get_meta("fam", "") == "podsluchacz_" + fam and not p.has_meta("fade"):
+				yes = true
+				p.stop()
+		Audio._last_ms.erase("podsluchacz_" + fam)
+		return yes
+	var tick := func(ai: int, wind: float) -> void:
+		l._set_ai_state(ai)
+		l.winding = wind > 0.0
+		l._windup = wind
+		l._present_tick(1.0 / 60.0)
+	for fam in ["listen", "catch", "inhale", "alarm", "field", "hurt", "death"]:
+		heard.call(fam)
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	tick.call(Enemy.Ai.WINDUP, 0.9)
+	var catch_first: bool = heard.call("catch") and not heard.call("inhale")
+	tick.call(Enemy.Ai.WINDUP, 0.7)
+	var inhale: bool = heard.call("inhale") and not heard.call("catch")
+	tick.call(Enemy.Ai.WINDUP, 0.5)
+	check("Podsłuchacz/głos: „usłyszał” na początku zapowiedzi, jeden wdech dopiero 0,73 s przed krzykiem", catch_first and inhale and not heard.call("inhale"))
+	l._scream_fx()
+	tick.call(Enemy.Ai.SCREAM, 0.0)
+	var cry: AudioStreamPlayer2D = _listener_player("alarm")
+	check("Podsłuchacz/głos: krzyk stałej wysokości, więc trwa tyle co pole", cry != null and cry.pitch_scale == 1.0)
+	check("Podsłuchacz/głos: krzyk własny, nie wspólny z Mimikiem", heard.call("alarm") and not heard.call("scream"))
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	tick.call(Enemy.Ai.WINDUP, 0.72)
+	var breath_in: AudioStreamPlayer2D = _listener_player("inhale")
+	var whole: bool = breath_in != null and breath_in.pitch_scale == 1.0 and not breath_in.has_meta("rise")      # od początku pliku
+	l._scream_fx()
+	check("Podsłuchacz/głos: wdech stałej wysokości, a krzyk go ucina", whole and not heard.call("inhale") and heard.call("alarm"))
+	heard.call("catch")
+	# o głosie decyduje strefa trafienia, a nie stan z tej samej klatki: kula stłumiona tuż przed końcem pola dzwoni, cios wręcz przez pole boli
+	var tones := []
+	for c in [[Enemy.HIT_FIELD, Enemy.Ai.SCREAM], [Enemy.HIT_FIELD, Enemy.Ai.LISTEN], [0, Enemy.Ai.LISTEN], [0, Enemy.Ai.SCREAM]]:
+		l._hit_frame = -1
+		l._note_hit(1.0, c[0])
+		tick.call(c[1], 0.0)
+		tones.append("field" if heard.call("field") else "")
+		tones.append("hurt" if heard.call("hurt") else "")
+	check("Podsłuchacz/głos: trafienie w pole dzwoni, trafienie w ciało i cios wręcz przez pole bolą", tones == ["field", "", "field", "", "", "hurt", "", "hurt"], str(tones))
+	# restart misji ucisza jego krzyk, a drugi Podsłuchacz 200 px dalej krzyczy dalej
+	l._scream_fx()
+	Audio._last_ms.erase("podsluchacz_alarm")
+	Audio.play_variant_at("podsluchacz_alarm", 2, l.global_position + Vector2(200.0, 0.0), Audio.BUS_WORLD)
+	l._beh.fx("reset")
+	var still := []
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.playing and p.get_meta("fam", "") == "podsluchacz_alarm" and not p.has_meta("fade"):
+			still.append(roundi(p.global_position.x - l.global_position.x))
+	check("Podsłuchacz/głos: restart urywa krzyk tego jednego", still == [200], str(still))
+	heard.call("alarm")
+	# zasłonięte źródło: odtwarzacz stoi na drodze dźwięku, daleko od Podsłuchacza, a i tak milknie razem z nim
+	var walled := func() -> void:
+		var grid: RefCounted = level.sound_grid
+		Audio._routes.clear()
+		Audio._routes_ear = grid.cell(level.to_local(Audio._listener_pos))
+		Audio._routes_ver = int(grid.version)
+		Audio._routes[grid.cell(level.to_local(l.global_position))] = [l.global_position + Vector2(300.0, 0.0), 40.0]
+		Audio._occl[Vector2i(round(l.global_position.x / Audio.OCCL_CELL), round(l.global_position.y / Audio.OCCL_CELL))] = 3
+	walled.call()
+	l._scream_fx()
+	var far_cry: AudioStreamPlayer2D = _listener_player("alarm")
+	var moved: bool = far_cry != null and far_cry.global_position.distance_to(l.global_position) > 200.0
+	l._beh.fx("reset")
+	check("Podsłuchacz/głos: krzyk słyszany drogą zza ściany też urywa się z restartem", moved and not heard.call("alarm"))
+	var said := []
+	var note := func(text: String, _pos: Vector2, _prio: int) -> void: said.append(text)
+	Audio.caption.connect(note)
+	for wall in [true, false]:
+		Audio._occl.clear()
+		if wall:
+			walled.call()
+		Audio._last_caption.erase("[Breath through teeth]")
+		l._beh._snd_breath = 0.0
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+		said.append(heard.call("listen"))
+	Audio.caption.disconnect(note)
+	check("Podsłuchacz/głos: oddech zza pełnej ściany bez napisu, bez ściany z napisem", said == [true, "[Breath through teeth]", true], str(said))
+	var breathe := func() -> void:
+		l._beh._snd_breath = 0.0
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	for i in 600:
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	var breath: bool = heard.call("listen")
+	var far_px: float = l._beh.BREATH_R * (1.0 - l._beh.BREATH_MIN)
+	Audio._listener_pos = l.global_position + Vector2(far_px - 10.0, 0.0)
+	breathe.call()
+	var edge: bool = heard.call("listen")
+	Audio._listener_pos = l.global_position + Vector2(far_px + 10.0, 0.0)
+	for i in 600:
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	check("Podsłuchacz/głos: oddech czuwania słychać z bliska, dalej niż %d px już nie" % int(far_px), breath and edge and not heard.call("listen"))
+	Audio._listener_pos = l.global_position
+	breathe.call()
+	tick.call(Enemy.Ai.WINDUP, 0.9)
+	check("Podsłuchacz/głos: usłyszał — urywa oddech", not heard.call("listen") and heard.call("catch"))
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	check("Podsłuchacz/głos: spóźniony wdech rusza od środka, resztka wcale", l._beh.inhale_from(0.72) == 0.0 and is_equal_approx(l._beh.inhale_from(0.4), 0.33) and l._beh.inhale_from(0.1) < 0.0)
+	Audio._listener_pos = l.global_position
+	l._ring = 0.0
+	walled.call()
+	tick.call(Enemy.Ai.WINDUP, 0.6)
+	l.alive = false
+	l._present_tick(1.0 / 60.0)
+	Audio._occl.clear()
+	Audio._routes.clear()
+	check("Podsłuchacz/głos: zabity w zapowiedzi za ścianą — głos śmierci i urwany wdech", heard.call("death") and not heard.call("inhale"))
+	l.queue_free()
+	await _listener_voice_client(y, heard)
+	Audio._listener_pos = ear
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Grający (nie wyciszany) odtwarzacz rodziny `podsluchacz_*` albo null.
+func _listener_player(fam: String) -> AudioStreamPlayer2D:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.playing and p.get_meta("fam", "") == "podsluchacz_" + fam and not p.has_meta("fade"):
+			return p
+	return null
+
+## Te same głosy u klienta, ze stanu z paczek `_sync` (zawodnych) i z krzyku (pewny pakiet, więc bywa później niż śmierć).
+func _listener_voice_client(y: float, heard: Callable) -> void:
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var got := {}
+	for case: String in ["trafienia", "wdech", "resztka", "krzyk", "martwy", "spóźniony"]:
+		var c := _spawn("podsluchacz", Vector2(FAR_X + 26400.0, y))
+		await get_tree().physics_frame
+		c.set_physics_process(false)
+		c.set_process(false)
+		Audio._listener_pos = c.global_position             # po każdym `await`: gra w tle ustawia tu gracza
+		for fam in ["listen", "catch", "inhale", "alarm", "field", "hurt", "death"]:
+			heard.call(fam)
+		NoiseMgr._mp = api
+		c._view_hit_seq = -1
+		c._beh._snd_hit = -1
+		var pack := func(ai: int, wind: float, hits: int, zone := 0, alive := true, bits := 0) -> void:
+			c._sync(c.global_position, 30.0 if alive else 0.0, true, alive, wind > 0.0, 0, ai, 1.0, wind, 0.9, true, bits, hits, 1, -1.0, zone)
+			c._present_tick(1.0 / 60.0)
+		c._present_tick(1.0 / 60.0)                           # klatka przed pierwszą paczką
+		match case:
+			"trafienia":                                          # dołącza po trzech trafieniach, potem dwa w jednej paczce
+				pack.call(Enemy.Ai.LISTEN, 0.0, 3)
+				var old: bool = heard.call("hurt") or heard.call("field")
+				pack.call(Enemy.Ai.LISTEN, 0.0, 5, Enemy.HIT_FIELD)
+				got[case] = [old, heard.call("field"), heard.call("hurt")]
+			"wdech":                                              # paczki od 0,9 do 0,4 s zginęły
+				pack.call(Enemy.Ai.WINDUP, 0.4, 0)
+				var mid := _listener_player("inhale")
+				var once: bool = mid != null and mid.has_meta("rise") and heard.call("inhale")      # `rise`: start w środku pliku
+				pack.call(Enemy.Ai.WINDUP, 0.35, 0)
+				got[case] = [once, heard.call("inhale")]
+			"resztka":
+				pack.call(Enemy.Ai.WINDUP, 0.1, 0)
+				got[case] = [heard.call("inhale")]
+			"krzyk":                                              # dołącza w środku krzyku: cisza zamiast krzyku od nowa i zamiast oddechu
+				c._beh._snd_breath = 0.01                              # oddech właśnie miał zabrzmieć
+				for i in 5:
+					pack.call(Enemy.Ai.SCREAM, 0.0, 0, 0, true, 100)
+				got[case] = [heard.call("alarm"), heard.call("inhale"), heard.call("listen")]
+			"martwy":
+				pack.call(Enemy.Ai.LISTEN, 0.0, 4, 0, false)
+				got[case] = [heard.call("death")]
+			"spóźniony":                                          # zapowiedź, śmierć, a dopiero po niej krzyk wysłany przed śmiercią
+				pack.call(Enemy.Ai.WINDUP, 0.5, 0)
+				pack.call(Enemy.Ai.LISTEN, 0.0, 1, 0, false)
+				c._scream_fx()
+				got[case] = [heard.call("inhale"), heard.call("death"), heard.call("alarm"), c._ring > 0.0]
+		NoiseMgr._mp = own
+		c.queue_free()
+	check("Podsłuchacz/głos u klienta: stare trafienia milczą, dwa w paczce to jeden głos, spóźniony wdech raz, resztka wcale, krzyk i śmierć sprzed dołączenia bez głosu, krzyk po śmierci nie gra",
+		got == {"trafienia": [false, true, false], "wdech": [true, false], "resztka": [false], "krzyk": [false, false, false], "martwy": [false], "spóźniony": [false, true, false, false]}
+		and NoiseMgr.is_server(), str(got))
 
 ## Krzyk Podsłuchacza: pole ochronne (−90%) przez `shield.time` od krzyku, zapowiedź nadal do zabicia, fala przywołania (dalsi budzą się później), kolejne krzyki sięgają bliżej,
 ## po `scream.max` milknie, a kierunek patrzenia i flaga `alert`/`shield` idą z serwera do widoku. (Dwa Podsłuchacze na mapie 1.2 stoją 416 px od siebie — dalej niż słuch 238 px,
@@ -4319,7 +4696,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb", "listen", "catch", "inhale", "field", "hurt"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4351,7 +4728,7 @@ func _test_defs() -> void:
 	check("kodeks: każda elita ma wpis i portret z wycinka konceptu", codex_missing.is_empty(), ", ".join(codex_missing))
 	check("dane rodzajów: nieznany rodzaj nic nie daje", Defs.xp("nie_ma") == 0 and Defs.value("nie_ma", "ammo") == 0.0 and Defs.voice("nie_ma", "death").is_empty())
 	check("dane rodzajów: Enemy.KINDS to ta sama tabela (kodeks, HUD, testy)", Enemy.KINDS == Defs.DEFS)
-	check("dane rodzajów: Podsłuchacz krzyczy tylko przy śmierci, Ćma milczy", Defs.voice("podsluchacz", "attack").is_empty() and not Defs.voice("podsluchacz", "death").is_empty() and Defs.voice("cma", "death").is_empty())
+	check("dane rodzajów: Podsłuchacz nie ma głosu ciosu, Ćma milczy", Defs.voice("podsluchacz", "attack").is_empty() and not Defs.voice("podsluchacz", "death").is_empty() and Defs.voice("cma", "death").is_empty())
 
 # ---------------------------------------------------------------- bossowie: wspólna podstawa (ENEMY_PLAN.md F2b)
 
