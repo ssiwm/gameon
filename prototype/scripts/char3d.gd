@@ -1237,6 +1237,7 @@ const TOE_START := 0.10                      ## s: po ruszeniu dojście nad miej
 const LATCH_GAP := Vector2(0.015, 0.03)      ## m: prześwit podeszwy, przy którym but w kuckach staje, i od którego się odrywa (`_foot_latch`)
 const LATCH_FAR := 0.45                      ## m: najdalej tyle stojący nosek odsuwa się od pozy
 const LATCH_REST := 0.04                     ## m: na postoju stopa stojąca dalej od pozy dostawia się krokiem
+const LATCH_REST_LAND := 0.08                ## m: ... po lądowaniu dalej, bo poza dochodzi jeszcze do postoju i krok byłby zbędny
 const LATCH_HIP := 0.18                      ## m: na stopniach kostka wyżej niż tyle pod biodrem — stopa odrywa się od półki
 const DROP_REACH := Vector2(3.0, 60.0)       ## px, px/s: w zeskoku w kucki stopa wyciąga się najwyżej tyle pod stopy ciała i tak szybko
 const LATCH_UP := 8.0                        ## m/s: najszybsze uniesienie stopy na stopień po zatrzymaniu
@@ -1282,6 +1283,7 @@ var _line_abs := NAN                         ## px: wygładzony y linii terenu p
 var _leg_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → m: odsunięcie stopy od gruntu (`_leg_clear`)
 var _carry := {"Left": 0.0, "Right": 0.0}    ## strona → m: opuszczenie stopy, która niesie ciężar (`_foot_carry`)
 var _toe := {"Left": {}, "Right": {}}        ## strona → nosek w marszu w kucki (`_toe_hold`): at — miejsce (m, z `_travel`), x — przesunięcie stopy (m), on — stoi, up — najmniejszy prześwit podeszwy (m)
+var _land_on := false                         ## postój po lądowaniu: stopy stoją i dostawiają się po jednej (`_foot_latch`)
 var _latch := {"Left": {}, "Right": {}}      ## strona → styk buta z gruntem w kuckach (`_foot_latch`): at — miejsce noska (m, z `_travel`), u — postęp dostawienia, x — przesunięcie stopy względem pozy (m), pre — ono w tej klatce
 var _latch_y := 0.0                          ## y ciała w poprzedniej klatce (px)
 var _ankle_fix := {"Left": Basis.IDENTITY, "Right": Basis.IDENTITY}   ## strona → obrót stopy przez ograniczenie skrętu kostki w poprzedniej klatce
@@ -4727,6 +4729,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
 	# blokada stopy przy zatrzymaniu (`_plant_foot`): droga postaci w osi szkieletu, dostawianie, zwrot kasuje blokadę
+	_land_on = (anim == "idle" or anim == "crouch") and px_flip == flip_was and (_land_on or (land_t >= 0.0 and land_t < 0.35 and _anim_key != anim))
 	_anim_key = anim
 	_pace_k = move_toward(_pace_k, uphill_k, delta * UPHILL_RATE)
 	var pace := speed * _pace_k                    # krok w tempie faktycznego przesuwania; hamowanie i ruszanie z prędkości zadanej
@@ -7142,6 +7145,8 @@ func _reach_slope(side: String, target: Vector3) -> Vector3:
 
 ## Pod ciałem jest gładkie zbocze (nie krawędź stopnia).
 func _on_slope() -> bool:
+	if not _probe.is_valid():                                       # w locie sondy nie ma
+		return false
 	var l := float(_probe.call(-3.0))
 	var r := float(_probe.call(3.0))
 	return not is_nan(l) and not is_nan(r) and absf(r - l) > 0.6 and absf(float(_probe.call(0.0)) - 0.5 * (l + r)) < SMOOTH_PX
@@ -7240,8 +7245,9 @@ func _hip_lift(delta: float) -> void:
 
 ## W kuckach but trzyma się gruntu: nosek, który dotknął ziemi, stoi w miejscu świata, aż klip go oderwie — w marszu, przy ruszaniu,
 ## zatrzymaniu i zwrocie, na płaskim, półce i zboczu. Do pozy stopa wraca w powietrzu; na postoju kroczy jedna, gdy druga stoi.
+## Tak samo staje postać, która po skoku zostaje w miejscu (`_land_on`): bliższa gruntu stopa od razu trzyma ciężar, druga dochodzi krokiem.
 func _latching() -> bool:
-	return _run_shares().z > 0.9 and (_anim_key == "crouch" or _anim_key == "crouch_walk") and _fit_on and _terrain_w >= 1.0 and _climb_free() and not _turn_on \
+	return (_land_on or _run_shares().z > 0.9 and (_anim_key == "crouch" or _anim_key == "crouch_walk")) and _fit_on and _terrain_w >= 1.0 and _climb_free() and not _turn_on \
 			and _act_w < 0.01 and _throw_w < 0.01 and _place_w < 0.01 and _stun_s < 0.01 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
 
 func _foot_latch(delta: float) -> void:
@@ -7271,10 +7277,10 @@ func _foot_hold(delta: float) -> void:
 		far[side] = absf(float(st["at"]) - float(tip[side])) if held[side] else 0.0
 	if not on:
 		return
-	var rest := _anim_key == "crouch" and _run_shares().y < 0.3
+	var rest := _land_on or _anim_key == "crouch" and _run_shares().y < 0.3
 	var air := (_big_w > 0.5 and absf(_body_y - _latch_y) > 0.3) or ground_m < LATCH_AIR                    # ciało jeszcze spada ze stopnia
 	var land := ""
-	if not air and _anim_key == "crouch" and not bool(held["Left"]) and not bool(held["Right"]):
+	if not air and (_land_on or _anim_key == "crouch") and not bool(held["Left"]) and not bool(held["Right"]):
 		land = "Left" if _sole_gap("Left").x <= _sole_gap("Right").x else "Right"      # nic nie niesie ciężaru: bliższa gruntu staje od razu
 	for side in ["Left", "Right"]:
 		var other := "Right" if side == "Left" else "Left"
@@ -7293,7 +7299,7 @@ func _foot_hold(delta: float) -> void:
 				var toe := _gp(_leg_toe[side]).origin
 				high = minf(high, gap + _over_ground(toe + Vector3(d, 0.0, 0.0)) - _over_ground(toe))
 			if u < 0.0 and ((high > LATCH_GAP.y and (bool(held[other]) or high > CARRY_MAX)) or (ledge and (_gp(_b[side + "UpLeg"]).origin.y - _gp(_b[side + "Foot"]).origin.y < LATCH_HIP) \
-					or ((air or bool(held[other])) and (ledge or _anim_key == "crouch_walk") and not bool((_ft[side] as Dictionary).get("c", rest)) and not bool((_toe[side] as Dictionary).get("on", rest)))) or (absf(d) > LATCH_FAR and not rest) or (rest and absf(d) > LATCH_REST and bool(held[other]) and float(far[side]) >= float(far[other]))):
+					or ((air or bool(held[other])) and (ledge or _anim_key == "crouch_walk") and not bool((_ft[side] as Dictionary).get("c", rest)) and not bool((_toe[side] as Dictionary).get("on", rest)))) or (absf(d) > LATCH_FAR and not rest) or (rest and absf(d) > (LATCH_REST_LAND if _land_on else LATCH_REST) and bool(held[other]) and float(far[side]) >= float(far[other]))):
 				u = 0.0
 				held[side] = false
 				st["t"] = -delta
@@ -7307,6 +7313,8 @@ func _foot_hold(delta: float) -> void:
 				soft = clampf(float(st["t"]) / LATCH_SOFT, 0.0, 1.0)
 				off = t0.x * (1.0 - smoothstep(0.0, 1.0, u)) + t0.y * LATCH_SOFT * soft * (1.0 - soft) * (1.0 - soft)
 				st["amp"] = clampf(maxf(absf(t0.x) / 0.15, absf(float(tip[side]) - float(st.get("clip", tip[side]))) / delta / LATCH_FAST), float(st["amp"]), 1.0)
+				if rest and _uneven and not ledge and absf(t0.x) > 0.5 * LATCH_REST:
+					st["amp"] = 1.0                                          # na zboczu mały krok na postoju schodzi też w dół: bez pełnego uniesienia but szorowałby po gruncie
 				lift = LATCH_LIFT * float(st["amp"]) * sin(PI * pow(clampf(u, 0.0, 1.0), 0.6))
 				var was := float(st.get("tip", NAN))
 				if not is_nan(was):                                           # poza zmienia się szybciej niż noga: stopa ją dogania
@@ -7316,8 +7324,8 @@ func _foot_hold(delta: float) -> void:
 				var hip := _gp(_b[side + "UpLeg"]).origin - (_leg_fin[side][0] as Vector3)
 				var reach := sqrt(maxf(pow(LATCH_REACH * (float(_leg_len[side][0]) + float(_leg_len[side][1])), 2.0) - hip.y * hip.y, 0.0))
 				hip.x += (_leg_fin[side][0] as Vector3).x
-				if (float(st["t"]) > 0.0 or float(st.get("gap", 0.0)) > LATCH_AIR_FOOT) and absf(ankle + off - hip.x) > reach and absf(ankle + off - hip.x) > absf(ankle - hip.x):
-					off = hip.x + reach * signf(ankle + off - hip.x) - ankle
+				if (float(st["t"]) > 0.0 or float(st.get("gap", 0.0)) > LATCH_AIR_FOOT) and absf(ankle + off - hip.x) > maxf(reach, absf(ankle - hip.x)):
+					off = hip.x + maxf(reach, absf(ankle - hip.x)) * signf(ankle + off - hip.x) - ankle      # ale nigdy bliżej niż poza
 				if (u >= 1.0 and (absf(off) < 0.02 or gap < LATCH_GAP.x)) or (u > 0.7 and lift < 0.02 and not is_nan(float(st.get("end", NAN)))) or (u > 0.5 and bool((_toe[side] as Dictionary).get("on", false))):
 					st.erase("at")
 			else:

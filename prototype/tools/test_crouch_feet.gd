@@ -1,17 +1,19 @@
 extends "res://tools/test_leg_mesh.gd"
 ## Stopy w kuckach: ruszenie, zatrzymanie i ponowne ruszenie w różnych fazach kroku, przodem i tyłem, na płaskim, zboczu 40° i stopniach 8 i 16 px.
+## Tak samo postój po skoku (`landing`): zatrzymanie w locie, na stojąco i w kuckach, na płaskim i na stopniach.
 ## But dotykający gruntu w dwóch kolejnych klatkach nie jedzie po nim (char3d.gd `_foot_latch`), a noga nie przeskakuje w jednej klatce.
-## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px.
-##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny naraz (procesy potomne)
+## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px.
+##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny i lądowania naraz (procesy potomne)
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
 const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
 const SLIP := 0.25                           ## px na klatkę: mniejsze przesunięcie styku to przetaczanie buta
 const LEG_STEP := 0.34                       ## m: kostka przesuwa się względem bioder w klatce najwyżej tyle
 const PHASES := 16
+const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
-const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
+const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
 ## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
-const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4]}
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5]}
 
 func _process(_d: float) -> bool:
 	var ter := ""
@@ -58,52 +60,71 @@ func _one(ter: String) -> bool:
 	var top := [0.0, ""]
 	var leg := [0.0, ""]
 	var hung := [0, ""]
-	for up: bool in ([false] if ter == "flat" else [false, true]):
-		for back: bool in [false, true]:
-			for k in PHASES:
-				var stop := 44 + k * 2
-				var who: String = ["male_scav", "male_medic", "male_hazmat", "female_scav"][k % 4]
-				var name := "%s%s, stop %d, %s" % ["w górę" if up else "w dół", " tyłem" if back else "", stop, who]
-				_start([name, ter, "crouch_walk", back, up, -10.0, 100, who, {20: "1", stop: "0", 76 + k: "1"}])
-				var was := {}
-				var run := 0
-				for i in 100:
-					_step()
-					var low := INF
-					var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
-					for side: String in ["Left", "Right"]:
-						var pts := _sole(side)
-						var best := INF                                       # punkt podeszwy, który trzyma najlepiej
-						for j in pts.size():
-							var edge := maxf(_ground(pts[j].x - 1.0), _ground(pts[j].x + 1.0)) - _ground(pts[j].x)      # but wystaje za krawędź stopnia
-							low = minf(low, pts[j].y - maxf(edge, 0.0) / Char3D.WP_PER_M)
-							if was.has(side) and pts[j].y < TOUCH and (was[side][j] as Vector2).y < TOUCH:
-								best = minf(best, absf(pts[j].x - (was[side][j] as Vector2).x))
-						was[side] = pts
-						var ankle: Vector3 = _c._gp(_c._b[side + "Foot"]).origin - hip
-						if _tick > 21:
-							touched += 1 if best != INF else 0
-							if best != INF and best > SLIP:
-								sum += best
-								_log.append("%s klatka %d %s: %.2f px" % [name, _tick, side, best])
-								if best > float(top[0]):
-									top = [best, "%s, klatka %d" % [name, _tick]]
-							var d := (ankle - (was[side + "a"] as Vector3)).length()
-							if d > float(leg[0]):
-								leg = [d, "%s, klatka %d" % [name, _tick]]
-						was[side + "a"] = ankle
-					run = run + 1 if low > HANG and _tick > 21 and absf(_y - _support()) < 0.01 and float(_c.ground_m) > -0.05 else 0
-					if run > int(hung[0]):
-						hung = [run, "%s, klatka %d" % [name, _tick]]
-					if run > 1:
-						_log.append("%s klatka %d: wisi %.2f m" % [name, _tick, low])
-				_c.free()
+	for q: Array in _runs(ter):
+		var name: String = q[0]
+		_start(q)
+		var was := {}
+		var run := 0
+		var from := 21
+		for i in int(q[6]):
+			_step()
+			if ter == "landing":
+				from = 21 if _c._anim_key == "idle" or _c._anim_key == "crouch" else 9999
+			var low := INF
+			var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
+			for side: String in ["Left", "Right"]:
+				var pts := _sole(side)
+				var best := INF                                       # punkt podeszwy, który trzyma najlepiej
+				for j in pts.size():
+					var edge := maxf(_ground(pts[j].x - 1.0), _ground(pts[j].x + 1.0)) - _ground(pts[j].x)      # but wystaje za krawędź stopnia
+					low = minf(low, pts[j].y - maxf(edge, 0.0) / Char3D.WP_PER_M)
+					if was.has(side) and pts[j].y < TOUCH and (was[side][j] as Vector2).y < TOUCH:
+						best = minf(best, absf(pts[j].x - (was[side][j] as Vector2).x))
+				was[side] = pts
+				var ankle: Vector3 = _c._gp(_c._b[side + "Foot"]).origin - hip
+				if _tick > from:
+					touched += 1 if best != INF else 0
+					if best != INF and best > SLIP:
+						sum += best
+						_log.append("%s klatka %d %s: %.2f px" % [name, _tick, side, best])
+						if best > float(top[0]):
+							top = [best, "%s, klatka %d" % [name, _tick]]
+					var d := (ankle - (was[side + "a"] as Vector3)).length()
+					if d > float(leg[0]):
+						leg = [d, "%s, klatka %d" % [name, _tick]]
+				was[side + "a"] = ankle
+			run = run + 1 if low > HANG and _tick > from and absf(_y - _support()) < 0.01 and float(_c.ground_m) > -0.05 else 0
+			if run > int(hung[0]):
+				hung = [run, "%s, klatka %d" % [name, _tick]]
+			if run > 1:
+				_log.append("%s klatka %d: wisi %.2f m" % [name, _tick, low])
+		_c.free()
 	var lim: Array = MAX[ter]
 	var ok: bool = touched > 1000 and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= LEG_STEP and int(hung[0]) <= int(HANG_MAX[ter])
 	if "--v" in OS.get_cmdline_user_args():
 		print("\n".join(_log))
 	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; postać wisi %d kl. (≤ %d) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], LEG_STEP, leg[1], hung[0], HANG_MAX[ter], hung[1], touched])
 	return ok
+
+## Przebiegi w układzie `CASES` z test_leg_mesh.gd.
+func _runs(ter: String) -> Array:
+	var out := []
+	if ter == "landing":
+		for spot: Array in [["flat", false, 0.0], ["dig12", true, 100.0], ["terrace", true, 106.0], ["dig12", false, -10.0]]:
+			for anim: String in ["run", "crouch_walk"]:
+				for k in 8:
+					var who: String = WHO[k % 4]
+					var name := "skok %s%s, %s, zatrzymanie %d, %s" % [spot[0], " w górę" if spot[1] else "", "bieg" if anim == "run" else "kucki", 40 + k * 2, who]
+					out.append([name, spot[0], anim, false, spot[1], spot[2], 96, who, {20: "1", 24 + k: "j", 40 + k * 2: "0"}])
+		return out
+	for up: bool in ([false] if ter == "flat" else [false, true]):
+		for back: bool in [false, true]:
+			for k in PHASES:
+				var stop := 44 + k * 2
+				var who: String = WHO[k % 4]
+				var name := "%s%s, stop %d, %s" % ["w górę" if up else "w dół", " tyłem" if back else "", stop, who]
+				out.append([name, ter, "crouch_walk", back, up, -10.0, 100, who, {20: "1", stop: "0", 76 + k: "1"}])
+	return out
 
 ## Punkty podeszwy od palców do pięty: x w px świata, y — prześwit (m).
 func _sole(side: String) -> Array[Vector2]:
