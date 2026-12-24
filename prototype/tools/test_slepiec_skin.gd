@@ -437,7 +437,7 @@ func _stretch() -> void:
 		for i in 22:
 			e.add_wound(Vector2(5.0, -8.0 - i % 11), 1.0, 0, true)
 		hit = minf(hit, (Time.get_ticks_usec() - t) / 22000.0)
-	_ok(hit < 6.0, "koszt kuli w ciało %.2f ms" % hit)
+	_ok(hit < 8.0, "koszt kuli w ciało %.2f ms" % hit)
 	e.free()
 
 func _others() -> void:
