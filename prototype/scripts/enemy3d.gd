@@ -3618,6 +3618,7 @@ const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
 			float cg = length(cp) / claw_gore[i].w + 0.22 * sin(UV.x * 310.0 + UV.y * 170.0) * sin(UV.y * 260.0 - UV.x * 140.0);
 			float ck = 1.0 - smoothstep(0.55, 1.0, cg);
 			ALBEDO = mix(ALBEDO, vec3(0.075, 0.005, 0.006) * (0.6 + 0.8 * dot(c, vec3(0.333))), ck * 0.92);
+			EMISSION *= mix(vec3(1.0), vec3(0.50, 0.14, 0.11), ck);
 			gore_k = max(gore_k, ck);
 		}
 	}
