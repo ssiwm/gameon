@@ -1,7 +1,7 @@
 extends "res://scripts/enemy_behavior.gd"
-## Podsłuchacz (GDD §7.1): stoi i czuwa (zawsze „aktywny", ale się nie rusza). Zobaczy gracza albo usłyszy hałas — krzyk z zapowiedzią (0,9 s); zabity po cichu
+## Podsłuchacz (GDD §7.1): stoi i czuwa („aktywny", ale się nie rusza) albo drzemie od początku misji (`nap`). Zobaczy gracza albo usłyszy hałas — krzyk z zapowiedzią (0,9 s); zabity po cichu
 ## (maczeta w plecy) nie krzyczy. W trakcie krzyku stoi w polu ochronnym (−90% obrażeń), kolejne krzyki sięgają bliżej, a po `scream.max` milknie (F3.8).
-## Dane w `enemy_defs.gd`: `scream`, `shield`.
+## Dane w `enemy_defs.gd`: `scream`, `shield`, `backstab_kill`, `nap`.
 
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 
@@ -13,11 +13,18 @@ const BREATH_GAP := Vector2(5.0, 9.0)       ## s między oddechami czuwania
 const INHALE_MIN := 0.15         ## s: krótszej resztki wdechu nie gra (zgubione paczki, dołączający tuż przed krzykiem)
 const BREATH_R := 420.0          ## px: na tej odległości oddech cichnie do zera…
 const BREATH_MIN := 0.25         ## …ale gra (i ma napis) tylko od tej części głośności, czyli do 315 px (ok. 20 m)
+const GROGGY := 0.7              ## s po przebudzeniu (także trafieniem), zanim zacznie zapowiedź krzyku — chwila na dobicie albo ucieczkę; tyle samo model wstaje (SPEC `wake.dur`)
+const GROGGY_TURN := 0.3         ## …s przed końcem otrząsania odwraca się ku graczowi; wcześniej wstaje, zwrócony jak we śnie
+const TURN_TIME := 0.3           ## s obrotu modelu o 180° (SPEC `turn_time`): plecy liczą się tam, gdzie je widać, więc zmieniają stronę w połowie
 
 var scream_cd := 0.0             ## przerwa między krzykami
 var alerted := false             ## już krzyknął (od tej pory boty widzą go jako zagrożenie)
 var shield_t := 0.0              ## s pola ochronnego, które chroni go w trakcie krzyku (obrażenia × (1 − `shield.reduce`))
 var screams := 0                 ## krzyki od ostatniego spokoju — kolejne mają mniejszy zasięg, a po `scream.max` milknie
+var _naps := false               ## zaczyna misję we śnie (`nap`); po restarcie znów śpi, raz obudzony czuwa do końca
+var _groggy := 0.0               ## s do otrząśnięcia się po pobudce
+var _post := 0.0                 ## zwrot ze stanowiska (z ziarna mapy; 0 — nieustalony); wraca po restarcie
+var _body := 1.0                 ## zwrot ciała, jak go widać: płynnie −1…1, za `_facing` serwera
 var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
 var resets := 0                  ## który restart misji (`fx("reset")`): model żywego Podsłuchacza porzuca wtedy krzyk razem z symulacją
 var _snd_alive := true           ## dźwięk: stan z ostatniej klatki, na każdym peerze
@@ -32,6 +39,10 @@ func reset() -> void:
 	shield_t = 0.0
 	screams = 0
 	calm_t = 0.0
+	_groggy = 0.0
+	if _post != 0.0:
+		e._facing = _post
+	_body = e._facing
 	on_ready()
 	e.behavior_fx("reset")
 
@@ -48,7 +59,8 @@ func fx(event: String) -> void:
 	e._view_windup_remaining = 0.0
 	_hush()
 	if e.alive:
-		e._set_ai_state(e.Ai.LISTEN)
+		e.active = not _naps
+		e._set_ai_state(e.Ai.SLEEP if _naps else e.Ai.LISTEN)
 
 ## Urwane głosy tego Podsłuchacza (śmierć, restart misji, początek zapowiedzi i krzyku); inny obok oddycha i krzyczy dalej.
 func _hush(events: Array = ["listen", "inhale", "scream"]) -> void:
@@ -74,20 +86,53 @@ func inhale_from(left: float) -> float:
 		return -1.0
 	return INHALE - left if INHALE - left > 0.05 else 0.0
 
-## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
+## Czuwa (albo śpi, `nap`) od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego czuwający przez chwilę był przyciemniony i mógł zachrapać.
 func on_ready() -> void:
-	e.active = true
-	e._set_ai_state(e.Ai.LISTEN)
+	e.active = not _naps
+	e._set_ai_state(e.Ai.SLEEP if _naps else e.Ai.LISTEN)
 	for ev: String in ["listen", "catch", "inhale", "scream", "field", "hurt", "death"]:
 		var v: Array = EnemyDefs.voice(e.kind, ev)
 		if not v.is_empty():
 			Audio.warm_family(String(v[0]), int(v[1]))
+
+## Ten śpi od początku misji. Woła `level.gd` na każdym peerze z ziarna mapy, więc klient nie czeka na paczkę. We śnie działa wspólny kod snu
+## (`enemy.gd: _check_wake`): budzi go hałas w zasięgu słuchu, światło latarki i trafienie; maczeta zabija po cichu z każdej strony.
+func nap() -> void:
+	_naps = true
+	on_ready()
+
+func on_wake() -> void:
+	_groggy = GROGGY
+
+## W którą stronę stoi na stanowisku. Woła `level.gd` na każdym peerze z ziarna mapy; dalej zwrot liczy i rozsyła serwer.
+func post(side: float) -> void:
+	_post = side
+	e._facing = side
+	e._view_facing = side
+	_body = side
+
+## Stoi w miejscu: przesunięcie to odrzut, nie marsz. Bez tego trafiony spoza wzroku odwracał się tyłem do strzelca.
+func heading(_dx: float) -> float:
+	return 0.0
+
+## Plecy tam, gdzie je widać: pierwszą połowę obrotu model stoi jeszcze po staremu.
+func back_side() -> float:
+	return signf(_body) if absf(_body) > 0.001 else super()
+
+func _track_turn(delta: float) -> void:
+	_body = move_toward(_body, e._facing, delta * 2.0 / TURN_TIME)
+
+## Pobudka watahy obok go nie budzi, a on nie budzi jej: od tego jest krzyk.
+func sibling_wake_ok(_other) -> bool:
+	return false
 
 ## W polu ochronnym boty nie marnują amunicji; przed pierwszym krzykiem nie ma go na liście zagrożeń.
 func threat_ok() -> bool:
 	return alerted and shield_t <= 0.0
 
 func derive_pre() -> int:
+	if not e.active:
+		return -1
 	if shield_t > 0.0:
 		return e.Ai.SCREAM
 	return e.Ai.WINDUP if e._windup > 0.0 else e.Ai.LISTEN
@@ -97,14 +142,13 @@ func damage_mult() -> float:
 		return 1.0
 	return 1.0 - clampf(float((e._def.get("shield", {}) as Dictionary).get("reduce", 0.0)), 0.0, 1.0)
 
-## Punkt, w który patrzy: cel > ślad > najbliższy gracz (INF, gdy nikogo nie ma).
+## Punkt, w który patrzy: cel > ślad. Bez nich trzyma zwrot (INF) — nie wie o graczu, więc nie obraca się za nim i da się zajść go od tyłu.
 func look_at_point() -> Vector2:
 	if e._target != null and is_instance_valid(e._target) and not e._target.dead:
 		return e._target.global_position
 	if e._has_lead:
 		return e._last_known
-	var p = e._nearest_player()
-	return p.global_position if p != null else Vector2(INF, INF)
+	return Vector2(INF, INF)
 
 ## Początek zapowiedzi: usłyszał albo zobaczył (uszy stają).
 func windup_voice() -> String:
@@ -160,8 +204,11 @@ func can_interrupt_windup() -> bool:
 	return false
 
 func on_hit(silent: bool) -> void:
-	if not silent:
-		begin_scream()
+	if silent:
+		return
+	if e._target == null and not e._has_lead and e.hit_from != 0 and not holds_facing():
+		e._facing = float(e.hit_from)                    # nikogo nie widział: odwraca się w stronę, z której dostał
+	begin_scream()
 
 func view_extra(d: Dictionary) -> void:
 	d["alert"] = bool(d["alert"]) or e._ai == e.Ai.WINDUP or e._ai == e.Ai.SCREAM        # zapowiedź i krzyk: oczy żarzą się jak przy „zauważył"
@@ -170,9 +217,6 @@ func view_extra(d: Dictionary) -> void:
 	d["shield_left"] = shield_t
 
 func anim(a: String, _moving: bool) -> String:
-	# Klient startuje z active=false do pierwszego pakietu. Podsłuchacz zawsze czuwa.
-	if a == "sleep":
-		return "idle"
 	return "windup" if e._ai == e.Ai.SCREAM else a        # krzyk w polu ochronnym trzyma pozę zapowiedzi (otwarte usta)
 
 ## Stoi w miejscu, więc kierunek obrazu daje serwer.
@@ -180,9 +224,10 @@ func server_facing() -> bool:
 	return true
 
 ## W krzyku trzyma kierunek, w którym zaczął: ślad gaśnie razem z krzykiem i obrót o 180° do najbliższego gracza w połowie krzyku wyglądał
-## jak pomyłka. Trzyma go serwer, więc dołączający widzi ten sam, a plecy na obrazie to te same plecy co przy ciosie (×1,5 maczety).
+## jak pomyłka. Trzyma go serwer, więc dołączający widzi ten sam, a plecy na obrazie to te same plecy co przy ciosie maczetą.
+## Zbudzony najpierw wstaje, a odwraca się dopiero pod koniec otrząsania.
 func holds_facing() -> bool:
-	return shield_t > 0.0
+	return shield_t > 0.0 or _groggy > GROGGY_TURN
 
 func heeds_awake() -> bool:
 	return true
@@ -206,11 +251,11 @@ func apply_net_bits(bits: int) -> void:
 func field_tick(delta: float) -> void:
 	shield_t = maxf(0.0, shield_t - delta)
 
-func asleep_lod() -> bool:
-	return false
-
 func tick_special(delta: float) -> bool:
-	e.active = true
+	if not e.active:
+		return false                                  # śpi: wspólny sen i pobudka
+	_groggy = maxf(0.0, _groggy - delta)
+	_track_turn(delta)
 	scream_cd = maxf(0.0, scream_cd - delta)
 	field_tick(delta)
 	calm_t += delta
@@ -230,7 +275,9 @@ func tick_special(delta: float) -> bool:
 		if not _caught and e._seen_serial != before and shield_t <= 0.0:
 			e._maybe_heed(NoiseMgr.last_noise_pos, NoiseMgr.last_noise_amount, e._listen_d)
 		e._perceive(delta)
-		if e._target != null or (e._has_lead and e._lose_t < 0.3):
+		if _groggy > 0.0:
+			e._lose_t = 0.0                           # ślad, który go obudził, czeka, aż się otrząśnie
+		elif e._target != null or (e._has_lead and e._lose_t < 0.3):
 			begin_scream()
 	e._apply_gravity(delta)
 	e._slide()
@@ -240,9 +287,9 @@ func tick_special(delta: float) -> bool:
 	return true
 
 ## Zapowiedź krzyku. Podsłuchacz, który tylko usłyszał (nie widzi celu), zbiera się dłużej (`scream.blind`) — cichy gracz ma więcej czasu; po `scream.max`
-## krzykach z rzędu (licznik zeruje się po `scream.calm` s spokoju) milknie, bo horda i tak już idzie.
+## krzykach z rzędu (licznik zeruje się po `scream.calm` s spokoju) milknie, bo horda i tak już idzie. Zbudzony najpierw się otrząsa, także po trafieniu.
 func begin_scream() -> void:
-	if scream_cd > 0.0 or e._windup > 0.0 or shield_t > 0.0:
+	if scream_cd > 0.0 or e._windup > 0.0 or shield_t > 0.0 or _groggy > 0.0:
 		return
 	var cfg := e._def.get("scream", {}) as Dictionary
 	if screams >= int(cfg.get("max", 99)):
@@ -262,6 +309,7 @@ func scream() -> void:
 	alerted = true
 	e._has_lead = false
 	NoiseMgr.add_noise(SCREAM_NOISE, e.global_position, "alarm")
+	e._seen_serial = NoiseMgr.noise_serial                # własny krzyk nie jest śladem: patrzyłby pod swoje nogi zamiast w stronę strzału
 	# ściąga hordę: wrogowie w promieniu idą w stronę krzyku (śpiących budzi); kolejne krzyki sięgają bliżej, bo reszta już idzie
 	var radius := float(cfg.get("radius", ALARM_R)) * (float(cfg.get("repeat", 1.0)) if screams > 1 else 1.0)
 	for o in e.get_tree().get_nodes_in_group("enemies"):

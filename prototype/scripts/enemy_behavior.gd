@@ -123,6 +123,10 @@ func contact_voice() -> String:
 func attack_action() -> String:
 	return ""
 
+## Zwrot, od którego liczy się cios w plecy (`enemy.gd: _is_behind`).
+func back_side() -> float:
+	return e._facing
+
 ## Czy kierunek patrzenia modelu 3D pochodzi z serwera (stoi i patrzy na cel), a nie z przesunięcia pozycji.
 func server_facing() -> bool:
 	return false

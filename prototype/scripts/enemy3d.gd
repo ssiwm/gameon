@@ -189,7 +189,8 @@ const SPEC := {
 		"wounds": {"pinned": true, "r": 0.056, "grow": 0.35, "drip": [1.3, 2.3, 1.6], "lift": 3.0,
 			"spare": ["Arm", "Hand", "Claw", "ear_"], "apart": ["ear_"]},
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
-		"sleep_pose": "listen",
+		# `wake` — wstaje z przysiadu tyle, ile się otrząsa w symulacji (`enemy_listener.gd` GROGGY); we śnie oczy ledwo się tlą (`eyes`), zapalają się pierwsze
+		"sleep_pose": "listen", "wake": {"dur": 0.7, "eyes": 0.12},
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	# Kapłan (F4e): model z Meshy (image-to-3D, A6c), stawy z auto-rigu Meshy, wagi i pazury z `tools/rig_trellis.py --joints --claws` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
@@ -8492,6 +8493,8 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 ## Prawa stopa stoi od przyklęku do końca (kotwica E1); dosunięcie do postawy robi po pobudce zwykły krok `_begin_step`.
 func _wake_pose(stand: Dictionary) -> Dictionary:
 	var u := clampf(_wake_t / float(_spec["wake"]["dur"]), 0.0, 1.0)
+	if String(_spec["sleep_pose"]) == "listen":
+		return _wake_squat(stand, u)
 	var l1: float = _leg_len["Right"][0]
 	var l2: float = _leg_len["Right"][1]
 	var r_hip := _sk.get_bone_global_rest(_b["RightUpLeg"]).origin
@@ -8538,6 +8541,21 @@ func _wake_pose(stand: Dictionary) -> Dictionary:
 		q["hR"] = (k2["hR"] as Vector3).lerp(stand["hR"], smoothstep(0.35, 1.0, c))      # dłoń odpycha się od kolana
 		p = q
 	return p
+
+## Wstawanie z przysiadu `listen` (Podsłuchacz, raport Podsluchacz-AAA). Do `u` 0,3 głowa podrywa się i prostuje, ciało jeszcze siedzi; potem
+## biodra w górę, tułów na końcu. Stopy trzymają kotwice z przysiadu i dochodzą do postawy zwykłym krokiem (`_begin_step`).
+func _wake_squat(stand: Dictionary, u: float) -> Dictionary:
+	var k0 := stand.duplicate()
+	_sleep_pose(k0, "listen", _life.breath_phase() if _life != null else 0.0)
+	var up := k0.duplicate()
+	up["hk"] = 1.0
+	up["head_roll"] = 0.0
+	up["lean"] = 30.0
+	var p := _blend_from(k0, up, smoothstep(0.0, 0.3, u))
+	var rise := smoothstep(0.2, 0.95, u)
+	var q := _blend_from(p, stand, rise)
+	q["lean"] = lerpf(float(p["lean"]), float(stand["lean"]), smoothstep(0.4, 1.0, u))
+	return q
 
 ## Podłoga pod wrogiem w przestrzeni szkieletu (węzeł wroga stoi na podłodze); poza snu liczy od niej wysokość bioder i dłoni.
 func _sleep_floor() -> float:
@@ -8954,6 +8972,9 @@ func _hark_step(delta: float, anim: String) -> void:
 		flash = 1.0 - smoothstep(0.08, 0.34, since)
 	elif anim == "windup" or (_clip == "attack" and _shouting):      # w wydechu, po polu, uszy już wstają
 		fold = 0.0 if _dead else 1.0
+	elif _wake_t < INF and not _dead:                                # zbudzony: uszy podrywają się, zanim wstanie; błysk oczu słabszy niż przy „usłyszał”
+		perk = 1.0 - smoothstep(0.7, 1.0, _wake_t / float(_spec["wake"]["dur"]))
+		flash = 0.6 * (1.0 - smoothstep(0.08, 0.34, _wake_t))
 	_hark_perk = move_toward(_hark_perk, perk, delta / HARK_IN)
 	_hark_fold = move_toward(_hark_fold, fold, delta / 0.14)
 	_hark_flash = move_toward(_hark_flash, flash, delta / (0.03 if flash > _hark_flash else 0.12))

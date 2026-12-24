@@ -16,6 +16,7 @@ extends "res://scripts/corpse_test.gd"
 
 const MIMIC := preload("res://scripts/enemy_mimic.gd")
 const Weapons := preload("res://scripts/weapons.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 
 var mim: CharacterBody2D
 var cp_fake: Node2D
@@ -54,6 +55,7 @@ func run(m: Node2D) -> void:
 		_finish()
 		return
 	# świat wyciszony jak w stalker_test.gd, ale Mimik-zwłoki zostaje
+	_listener_posts()
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if not String(e.name).begins_with("MimikCorpse") and String(e.name) != "Mimik1":
 			e.queue_free()
@@ -81,6 +83,19 @@ func run(m: Node2D) -> void:
 	_check_reveal_log()
 	_cleanup_log()
 	_finish()
+
+## Podsłuchacze z mapy: kto drzemie i w którą stronę stoi — z tego samego ziarna, które dostaje klient (`_load_map_rpc`).
+func _listener_posts() -> void:
+	var posts := get_tree().get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return String(e.name).begins_with("Podsluchacz"))
+	var naps: Array = EnemyDefs.nappers("podsluchacz", posts.size(), int(level.mimic_seed))
+	var right := posts.filter(func(e: Node) -> bool:
+		var i := int(String(e.name).trim_prefix("Podsluchacz")) - 1
+		return e._beh._naps == (i in naps) and e._beh._post == EnemyDefs.post_side("podsluchacz", i, int(level.mimic_seed)))
+	var ways := {}
+	for p in posts:
+		ways[p._beh._post] = true
+	check("Podsłuchacze: %d z mapy, drzemie %d, zwrot i sen z ziarna mapy, patrzą w obie strony" % [posts.size(), naps.size()],
+		posts.size() == 8 and naps.size() == 3 and right.size() == 8 and ways.size() == 2)
 
 func _park_bot() -> void:
 	bot.set_physics_process(false)
