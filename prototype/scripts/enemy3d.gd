@@ -174,19 +174,23 @@ const SPEC := {
 	# Sen (E7): `sleep_pose` `listen` — przysiad z głową uniesioną i przechyloną ku barkowi, jedno ucho w górę (dotąd spał na stojąco).
 	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
-		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true,
-		# czaszka modelu idzie za głową tylko w 45% (reszta: szyja, barki): kulki oczu mają wagi skóry wokół oczodołu, inaczej w krzyku świeci czoło
-		"eye_skin": [{"Head": 0.387, "Neck": 0.238, "LeftShoulder": 0.235, "Spine2": 0.140}, {"Head": 0.348, "Neck": 0.318, "RightShoulder": 0.175, "LeftShoulder": 0.100, "Spine2": 0.059}],
+		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4,      # maska ciepłych pikseli zapalała kropki na skórze
 		"eye_light": {"range": 0.95, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.20, -0.05, 0.24], "floor": 0.35},
 		# `watch_roll` — ° przechyłu głowy w czuwaniu (bliższe kamerze ucho wyżej), `sil` — sylwetka w mroku, gaśnie po śmierci
 		"watch_roll": 18.0, "sil": 0.09, "squeeze_hands": true,
 		# Nasłuch (raport Podsluchacz-AAA, etap 2): `ears` — korzenie łańcuchów uszu (`_hark_step`, `_hark_pose`). Zwrot prowadzi głowa, za nią barki
 		# i biodra, stopy przestępują także w zapowiedzi.
 		"ears": ["ear_1_1", "ear_2_1"], "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.14, "turn_windup": true,
-		# `shout` — krzyk bez zdarzenia ciosu (dołączający w środku krzyku) wchodzi od razu w pozę krzyku ([s klipu, s: trzyma do końca pola])
-		"shout": [0.35, 1.33],
+		# `shout` — krzyk bez zdarzenia ciosu (dołączający w środku krzyku) wchodzi od razu w pozę krzyku ([s klipu, s: trzyma do końca pola]); `hit_zones` (etap 3) jak u Wołka
+		"shout": [0.35, 1.33], "hit_zones": {"head": [24.0, 13.0, 0.5], "heavy": [1.5, 0.16, 0.6]},
+		# etap 4: rany przypięte do kości (atlas ma 790 drobnych wysp); trafienie w pole ochronne ran nie zostawia (`track_hits`)
+		# `spare` — ręce i uszy ustępują tułowiowi, głowie i nogom: wiszą przed ciałem albo za plecami, a kula idzie w ciało (`_skin_spot`).
+		# Rana trzyma się skóry wszystkimi wagami, bo na szyi, barkach i przy uszach ciągnie ją kilka kości naraz (czaszka od 1.7.1026 idzie cała za głową)
+		"wounds": {"pinned": true, "r": 0.056, "grow": 0.35, "drip": [1.3, 2.3, 1.6], "lift": 3.0,
+			"spare": ["Arm", "Hand", "Claw", "ear_"], "apart": ["ear_"]},
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
-		"sleep_pose": "listen",
+		# `wake` — wstaje z przysiadu tyle, ile się otrząsa w symulacji (`enemy_listener.gd` GROGGY); we śnie oczy ledwo się tlą (`eyes`), zapalają się pierwsze
+		"sleep_pose": "listen", "wake": {"dur": 0.7, "eyes": 0.12},
 		"idle": {"tics": ["look", "jerk", "twitch"], "rate": [3.0, 8.0]},
 		"death": {"dir": 1.0, "lean": -4.0, "dur": 1.0, "tilt": 88.0}, "death_floor": true},
 	# Kapłan (F4e): model z Meshy (image-to-3D, A6c), stawy z auto-rigu Meshy, wagi i pazury z `tools/rig_trellis.py --joints --claws` (art/enemy3d/kaplan.glb). Chód `human`, cykl 0,75 s: klip `zombie` z cyklem 1,0 s przy 42 px/s
@@ -1383,10 +1387,15 @@ func motion_context(info: Dictionary) -> void:
 		_climb_info(info)
 	_target_world_y = -float(info.get("target_y", NAN)) * PX
 	_just_reset = false
+	_fresh = maxf(0.0, _fresh - get_process_delta_time())      # tutaj, a nie w `pose`: poza kadrem poza się nie liczy, a trafienia tak
 	if info.has("resets") and int(info["resets"]) != _resets:
 		if _resets >= 0 and not _dead:                     # pierwsza wartość to tylko stan zastany (dołączający), martwego podnosi `revive`
 			_drop_shout()
 			_just_reset = true
+			_fresh = WOUND_FRESH
+			if _pins != null:                              # nowa próba misji: ciało bez ran z poprzedniej
+				_clear_pins()
+				_set_hp_frac(1.0)
 		_resets = int(info["resets"])
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
@@ -1414,6 +1423,7 @@ func _calm_ears() -> void:
 	_hark_perk = 0.0
 	_hark_fold = 0.0
 	_hark_flash = 0.0
+	_ear_at.fill(Vector2.ZERO)
 	_lamp_w = 0.0
 	_heed_w = 0.0
 	heed = Vector3.ZERO
@@ -2712,8 +2722,9 @@ const HIP_RISE := 1.0                            ## m modelu/s: biodra wracają 
 var _hip_lower := 0.0
 var _pose_dt := 1.0 / 60.0
 const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
-const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY)
+const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY / HIT_FIELD)
 const HIT_HEAVY := 2
+const HIT_FIELD := 4
 const HEAD_OMEGA := 19.0                   ## 1/s: sprężyna głowy szybsza od tułowia (to samo tłumienie Char3D.HIT_ZETA) — szarpnięcie, nie skłon
 const HEAD_MAX := Vector2(0.75, 0.4)       ## rad: limity serii trafień w głowę (odchylenie, skręt)
 const HIT_STEP_PHASE := Vector2(0.27, 0.6) ## ułamki czasu kroku ratunkowego (`heavy[2]`): stopa doszła, zaczyna wracać
@@ -2725,6 +2736,14 @@ const HIT_STEP_LIFT := 0.06                ## ułamek długości nogi: uniesieni
 const WOUND_MAX := 12
 const WOUND_STEP := 5                      ## co który wierzchołek siatki jest próbką skóry
 const WOUND_LAT := 0.35                    ## m świata: najdalej w poprzek promienia od kamery, z którego bierzemy punkt skóry
+const WOUND_REACH := 0.7                   ## m: jak WOUND_LAT, ale dla ciała modelu z `wounds.spare` — kula przy ręce leci dalej, w tułów
+const WOUND_CLEAR := 0.15                  ## m: tyle od skóry `wounds.apart` (uszy) w spoczynku, żeby rana przy nasadzie ucha nie malowała się na nim
+const WOUND_VEIL := 0.06                   ## m: ucho bliżej niż tyle od linii do kamery zasłania ranę na głowie
+const WOUND_FACE := 0.3                    ## waga odległości od promienia na głowie: ważniejsze, żeby rana była po stronie kamery (skroń, policzek) niż pod szczęką
+const WOUND_TEMPLE := Vector3(0.07, 0.13, 0.03)      ## strzał w głowę rani skroń: od–do m od oka i co najmniej tyle nad nim (dalej i niżej jest małżowina)
+const WOUND_HEAD_REACH := 2.0              ## m: jak WOUND_REACH dla strefy głowy — pod niskim stropem łeb jest daleko przed punktem trafienia
+const WOUND_SOFT := 10                     ## co który wierzchołek jest próbką skóry z pełnymi wagami (`_skin_spot`)
+const WOUND_FRESH := 0.15                  ## s po restarcie bez nowych ran: trafienie sprzed niego dochodzi do klienta z następną paczką
 const WOUND_IN := 0.6                      ## punkt trafienia przesunięty ku osi ciała (kula trafia brzeg prostokąta strefy, skóra jest bliżej osi)
 const WOUND_FN := """
 uniform vec4 wounds[12];          // xy: UV środka rany, z: promień w UV, w: siła 0..1 (rany Wołka, V1)
@@ -2794,6 +2813,7 @@ var _w := {}                               ## wagi póz bazowych (idle / walk / 
 var _clip := ""
 var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
+var _fresh := 0.0                             ## s: tuż po restarcie misji żywy nie dostaje ran (`WOUND_FRESH`)
 var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
@@ -3715,6 +3735,8 @@ func _prepare_materials(veiled: bool) -> void:
 				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
 			if _spec.has("sheen"):
 				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
+		if _pins != null:
+			sm.set_shader_parameter("pin_lift", float((_spec["wounds"] as Dictionary).get("lift", 1.0)))
 		_mesh.set_surface_override_material(i, sm)
 		if kind == "leech":
 			for m in _death_meshes:                    # ogon to osobna siatka w tej samej skórze
@@ -4273,8 +4295,8 @@ func track_hits(info: Dictionary) -> int:
 		return 0
 	if _spec.has("wounds"):
 		_set_hp_frac(float(info.get("hp_frac", 1.0)))
-		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at"):
-			add_wound(info["hit_at"])                   # także zabójcze trafienie: rana zostaje na zwłokach
+		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
+			add_wound(info["hit_at"], int(info.get("hit_zone", 0)))                   # także zabójcze trafienie: rana zostaje na zwłokach
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
@@ -4298,6 +4320,8 @@ func hit(from_side: float, zone := 0) -> void:
 	var dir := rel if rel != 0.0 else -0.3                              # z przodu w tył, z tyłu do przodu; z miejsca lekko do przodu
 	var k := _hit_amp()
 	var busy := is_finite(_motion_remaining) or _prev_anim == "windup" or _clip == "attack"
+	if _spec.has("shout") and _prev_anim != "windup" and _clip != "attack":
+		busy = false                                  # to trafienie dopiero zaczyna zapowiedź Podsłuchacza: spokojny przyjmuje je w pełni, z cofnięciem stopy
 	if busy:
 		k *= HIT_WINDUP_K
 	if _spec.has("limb_jerk"):
@@ -4891,7 +4915,7 @@ func _clear_pins() -> void:
 		_pin_skin.clear()
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
-func add_wound(at: Vector2) -> bool:
+func add_wound(at: Vector2, zone := 0) -> bool:
 	var cfg: Dictionary = _spec.get("wounds", {})
 	if cfg.is_empty() or _mesh == null or _sk == null:
 		return false
@@ -4907,6 +4931,7 @@ func add_wound(at: Vector2) -> bool:
 	if cam != null and cam.global_position.distance_to(hit_w) > 0.5:
 		toward = (cam.global_position - hit_w).normalized()
 	var to_w := me * _transform_under(_sk, self)
+	var soft := _skin_spot(data["soft"], hit_w, toward, to_w, zone & HIT_HEAD != 0) if data.has("soft") else {}
 	var best := -INF
 	var uv := Vector2(-1.0, -1.0)
 	var best_bone := -1
@@ -4915,7 +4940,11 @@ func add_wound(at: Vector2) -> bool:
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	var skinned: bool = cfg.get("skinned", false)
 	var picks := []                                # `skinned`: najlepsza próbka każdej kości [kość, wierzchołek]
-	for bind in data["binds"]:
+	if not soft.is_empty():
+		uv = soft["uv"]
+		best_bone = int((soft["skin"] as Array)[0][0])
+		best_at = soft["at"]
+	for bind in data["binds"] if soft.is_empty() else []:
 		var bi := int(bind[0])
 		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
 		var c := xf * (bind[4] as Vector3)
@@ -4962,12 +4991,15 @@ func add_wound(at: Vector2) -> bool:
 	if _pins != null:
 		var spill: Array = cfg["drip"]
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
+		var had := _pins.count()
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		if skinned and _pins.count() > _pin_skin.size():
 			_pin_skin.append(_skin_sample(best_v, data))
 		if skinned:
 			for w: Dictionary in _pins._list:      # setka kul w te same trzy rany: strużka nie dłuższa niż DRIP_MAX najdłuższej świeżej
 				w["to"] = minf(float(w["to"]), float(spill[1]) * DRIP_MAX * float(w["r0"]) / float(w["r"]))
+		if not soft.is_empty() and _pins.count() > had:
+			_pins.hold(soft["skin"])
 		wounds_added += 1
 		last_wound_uv = uv
 		return true
@@ -5266,8 +5298,158 @@ func _wound_data() -> Dictionary:
 	if skinned:
 		out["bones"] = bones
 		out["weights"] = weights
+	var cfg: Dictionary = _spec.get("wounds", {})
+	if cfg.has("spare"):
+		out["soft"] = _soft_skin(verts, uvs, bones, weights, cfg["spare"], cfg.get("apart", []))
 	_wound_cache[kind] = out
 	return out
+
+## Punkt siatki w spoczynku na skroni (WOUND_TEMPLE od któregoś oka).
+func _on_temple(v: Vector3, eyes: PackedVector3Array) -> bool:
+	var rise := (v.y - eyes[0].y) * _scale
+	if rise < WOUND_TEMPLE.z or rise > WOUND_TEMPLE.y:
+		return false
+	var gap := minf(v.distance_to(eyes[0]), v.distance_to(eyes[1])) * _scale
+	return gap > WOUND_TEMPLE.x and gap < WOUND_TEMPLE.y
+
+## Próbki skóry ciała z pełnymi wagami: bez kości `spare` (nazwy częściowe) i nie bliżej niż WOUND_CLEAR od `apart` w spoczynku.
+## `first[i]` .. `first[i + 1]` — wpisy próbki i w `bone`, `w`, `at` (punkt w układzie kości), od najcięższego.
+func _soft_skin(verts: PackedVector3Array, uvs: PackedVector2Array, bones: PackedInt32Array, weights: PackedFloat32Array, spare: Array, apart: Array) -> Dictionary:
+	var skin := _mesh.skin
+	var nb := bones.size() / verts.size()
+	var ids := PackedInt32Array()
+	var off := PackedByteArray()
+	var ear := PackedByteArray()
+	for b in skin.get_bind_count():
+		var bone := skin.get_bind_bone(b)
+		if bone < 0:
+			bone = _sk.find_bone(skin.get_bind_name(b))
+		var bone_name := _sk.get_bone_name(bone)
+		ids.append(bone)
+		off.append(1 if spare.any(func(s: String) -> bool: return bone_name.contains(s)) else 0)
+		ear.append(1 if apart.any(func(s: String) -> bool: return bone_name.contains(s)) else 0)
+	var clear := WOUND_CLEAR / _scale
+	var near := {}                                 # komórka → wierzchołki uszu
+	var picks := PackedInt32Array()
+	var veil_bone := PackedInt32Array()            # uszy jako zasłona (sztywno za kością o największej wadze)
+	var veil_at := PackedVector3Array()
+	var eyes := PackedVector3Array([_eye_rest(-1.0), _eye_rest(1.0)])
+	for i in verts.size():
+		var brow := _on_temple(verts[i], eyes)     # skroń to kilkanaście wierzchołków: bierzemy wszystkie
+		if i % WOUND_SOFT != 0 and i % 3 != 0 and not brow:
+			continue
+		var part := 0.0
+		var ear_part := 0.0
+		for j in nb:
+			part += weights[i * nb + j] * off[bones[i * nb + j]]
+			ear_part += weights[i * nb + j] * ear[bones[i * nb + j]]
+		if ear_part > 0.3:
+			var key := Vector3i((verts[i] / clear).floor())
+			if not near.has(key):
+				near[key] = PackedVector3Array()
+			var cell: PackedVector3Array = near[key]
+			cell.append(verts[i])
+			near[key] = cell
+			var top := 0
+			for j in nb:
+				if weights[i * nb + j] > weights[i * nb + top]:
+					top = j
+			veil_bone.append(ids[bones[i * nb + top]])
+			veil_at.append(skin.get_bind_pose(bones[i * nb + top]) * verts[i])
+		elif part <= 0.3 and (i % WOUND_SOFT == 0 or brow):
+			picks.append(i)
+	var first := PackedInt32Array([0])
+	var bone := PackedInt32Array()
+	var w := PackedFloat32Array()
+	var at := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var open := PackedByteArray()                  # skroń: miejsce na ranę od strzału w głowę
+	for i in picks:
+		var v := verts[i]
+		var c := Vector3i((v / clear).floor())
+		var free := true
+		for k in 27:
+			var cell: PackedVector3Array = near.get(c + Vector3i(k % 3 - 1, k / 3 % 3 - 1, k / 9 - 1), PackedVector3Array())
+			for p in cell:
+				if p.distance_squared_to(v) < clear * clear:
+					free = false
+					break
+			if not free:
+				break
+		if not free:
+			continue
+		var row := []
+		var sum := 0.0
+		for j in nb:
+			if weights[i * nb + j] > 0.02:
+				row.append([weights[i * nb + j], bones[i * nb + j]])
+				sum += weights[i * nb + j]
+		if row.is_empty():
+			continue
+		row.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		for e in row:
+			bone.append(ids[int(e[1])])
+			w.append(float(e[0]) / sum)
+			at.append(skin.get_bind_pose(int(e[1])) * v)
+		first.append(bone.size())
+		uv.append(uvs[i])
+		open.append(int(_on_temple(v, eyes)))
+	return {"first": first, "bone": bone, "w": w, "at": at, "uv": uv, "open": open, "veil_bone": veil_bone, "veil_at": veil_at}
+
+## Punkt skóry ciała najbliżej promienia kuli i kamery, liczony jak siatka: ze wszystkich wag. Zwraca {at (świat), uv, skin: [[kość, waga, punkt w układzie kości], ...]}
+## albo pusty, gdy w WOUND_REACH nie ma ciała. `head` — trafienie w strefę głowy: rana na czaszce tam, gdzie nie zasłania jej ucho (głowa wychyla się
+## przed punkt trafienia, więc najbliższa skóra to kark pod uchem).
+func _skin_spot(soft: Dictionary, hit_w: Vector3, toward: Vector3, to_w: Transform3D, head := false) -> Dictionary:
+	var first: PackedInt32Array = soft["first"]
+	var bone: PackedInt32Array = soft["bone"]
+	var w: PackedFloat32Array = soft["w"]
+	var at: PackedVector3Array = soft["at"]
+	var xf: Array[Transform3D] = []
+	for b in _sk.get_bone_count():
+		xf.append(to_w * _gp(b))
+	var skull := int(_b.get("Head", -1)) if head else -1
+	var open: PackedByteArray = soft["open"]
+	var right := Vector3.UP.cross(toward).normalized()
+	var up := toward.cross(right)
+	var veil := {}                                 # komórka w płaszczyźnie kamery → najbliższe kamerze ucho
+	if skull >= 0:
+		var veil_bone: PackedInt32Array = soft["veil_bone"]
+		var veil_at: PackedVector3Array = soft["veil_at"]
+		for i in veil_bone.size():
+			var d := xf[veil_bone[i]] * veil_at[i] - hit_w
+			var key := Vector2i(floori(d.dot(right) / WOUND_VEIL), floori(d.dot(up) / WOUND_VEIL))
+			veil[key] = maxf(d.dot(toward), veil.get(key, -INF))
+	var best := -INF
+	var pick := -1
+	var spot := Vector3.ZERO
+	for i in first.size() - 1:
+		if skull >= 0 and open[i] == 0:
+			continue
+		var p := Vector3.ZERO
+		for j in range(first[i], first[i + 1]):
+			p += xf[bone[j]] * at[j] * w[j]
+		var d := p - hit_w
+		var along := d.dot(toward)
+		var lat := (d - toward * along).length()
+		var score := along - (4.0 if skull < 0 else WOUND_FACE) * lat
+		if lat >= (WOUND_REACH if skull < 0 else WOUND_HEAD_REACH) or score <= best:
+			continue
+		if skull >= 0:
+			var c := Vector2i(floori(d.dot(right) / WOUND_VEIL), floori(d.dot(up) / WOUND_VEIL))
+			var hidden := false
+			for k in 9:
+				hidden = hidden or float(veil.get(c + Vector2i(k % 3 - 1, k / 3 - 1), -INF)) > along
+			if hidden:
+				continue
+		best = score
+		pick = i
+		spot = p
+	if pick < 0:
+		return _skin_spot(soft, hit_w, toward, to_w) if head else {}
+	var rows := []
+	for j in range(first[pick], first[pick + 1]):
+		rows.append([bone[j], w[j], at[j]])
+	return {"at": spot, "uv": (soft["uv"] as PackedVector2Array)[pick], "skin": rows}
 
 ## Krok sprężyny reakcji (podkroki jak w char3d.gd), z limitami serii trafień; sprężyna głowy i zegar kroku ratunkowego (A6).
 func _hit_step(delta: float) -> void:
@@ -5855,13 +6037,11 @@ func _eye_color(fallback: Color) -> Color:
 	var c: Array = _spec.get("eye_color", [])
 	return Color(float(c[0]), float(c[1]), float(c[2])) if c.size() == 3 else fallback
 
-## Punkt twarzy z pozy spoczynkowej, przesunięty jak skóra: suma po kościach z wagami `w` (SPEC `eye_skin`: strona −, strona +).
-func _eye_skinned(p: Vector3, w: Dictionary) -> Vector3:
-	var out := Vector3.ZERO
-	for bone in w:
-		var i := int(_b[bone])
-		out += float(w[bone]) * (_sk.get_bone_global_pose(i) * (_sk.get_bone_global_rest(i).affine_inverse() * p))
-	return out
+## Środek oka w pozie spoczynkowej szkieletu (`side`: −1 / 1).
+func _eye_rest(side: float) -> Vector3:
+	var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
+	var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
+	return _sk.get_bone_global_rest(_eye_bone).origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * side)
 
 func _place_eyes() -> void:
 	# oczy: przesunięcie względem kości głowy (`_eye_bone`) w pozie spoczynkowej (przód, góra, rozstaw modelu — osie `_eye_fwd` / `_eye_side`),
@@ -5875,13 +6055,10 @@ func _place_eyes() -> void:
 	if _act != null and _edge.kind == Climb.WALL_OUT:
 		through = maxf(through, VEIL_EYES.x * (1.0 - smoothstep(Climb.OUT_T - 0.4, Climb.OUT_T, _act_t)))      # z muru wychodzi czołem naprzód: oczy są pierwszym, co widać
 	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
-	var eye_skin: Array = _spec.get("eye_skin", [])
 	for e in _eyes:
 		var mi := e as MeshInstance3D
-		var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
-		var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
-		var p := rest.origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * float(mi.get_meta("side")))
-		mi.position = rel * (_eye_skinned(p, eye_skin[0 if float(mi.get_meta("side")) < 0.0 else 1]) if eye_skin.size() == 2 else hp * (rest.affine_inverse() * p))
+		var p := _eye_rest(float(mi.get_meta("side")))
+		mi.position = rel * (hp * (rest.affine_inverse() * p))
 		# kulki oczu nie mają progu krawędzi przenikania: w murze i za stropem chowa je ta sama głębokość co głowę (ST2.3)
 		var sunk := phase_on and is_inside_tree() and phase_depth_px(Vector2(mi.global_position.x, -mi.global_position.y) / PX) > 0.0
 		if cam != null:
@@ -8316,6 +8493,8 @@ func _sleep_pose(p: Dictionary, style: String, ph: float) -> void:
 ## Prawa stopa stoi od przyklęku do końca (kotwica E1); dosunięcie do postawy robi po pobudce zwykły krok `_begin_step`.
 func _wake_pose(stand: Dictionary) -> Dictionary:
 	var u := clampf(_wake_t / float(_spec["wake"]["dur"]), 0.0, 1.0)
+	if String(_spec["sleep_pose"]) == "listen":
+		return _wake_squat(stand, u)
 	var l1: float = _leg_len["Right"][0]
 	var l2: float = _leg_len["Right"][1]
 	var r_hip := _sk.get_bone_global_rest(_b["RightUpLeg"]).origin
@@ -8362,6 +8541,21 @@ func _wake_pose(stand: Dictionary) -> Dictionary:
 		q["hR"] = (k2["hR"] as Vector3).lerp(stand["hR"], smoothstep(0.35, 1.0, c))      # dłoń odpycha się od kolana
 		p = q
 	return p
+
+## Wstawanie z przysiadu `listen` (Podsłuchacz, raport Podsluchacz-AAA). Do `u` 0,3 głowa podrywa się i prostuje, ciało jeszcze siedzi; potem
+## biodra w górę, tułów na końcu. Stopy trzymają kotwice z przysiadu i dochodzą do postawy zwykłym krokiem (`_begin_step`).
+func _wake_squat(stand: Dictionary, u: float) -> Dictionary:
+	var k0 := stand.duplicate()
+	_sleep_pose(k0, "listen", _life.breath_phase() if _life != null else 0.0)
+	var up := k0.duplicate()
+	up["hk"] = 1.0
+	up["head_roll"] = 0.0
+	up["lean"] = 30.0
+	var p := _blend_from(k0, up, smoothstep(0.0, 0.3, u))
+	var rise := smoothstep(0.2, 0.95, u)
+	var q := _blend_from(p, stand, rise)
+	q["lean"] = lerpf(float(p["lean"]), float(stand["lean"]), smoothstep(0.4, 1.0, u))
+	return q
 
 ## Podłoga pod wrogiem w przestrzeni szkieletu (węzeł wroga stoi na podłodze); poza snu liczy od niej wysokość bioder i dłoni.
 func _sleep_floor() -> float:
@@ -8756,9 +8950,11 @@ const HARK_IN := 0.09                        ## s: postawienie uszu po usłyszen
 const HARK_HOLD := Vector2(0.34, 0.60)       ## część zapowiedzi, w której uszy przechodzą ze stojących w położone
 const HARK_PERK := Vector2(26.0, 24.0)       ## ° uszu postawionych: w górę, do przodu
 const HARK_FOLD := Vector2(4.0, -40.0)       ## ° uszu położonych
+const HARK_LIMP := Vector2(25.0, 45.0)       ## ° uszu zwłok: w dół, do tyłu (przy 38 w dół ucho podpierało ciało 10 cm nad ziemią)
 const HARK_SCAN := Vector2(-9.0, 27.0)       ## ° głowy w czuwaniu: od kamery, ku kamerze
 const HARK_SCAN_T := 6.4                     ## s: przejście głowy tam i z powrotem
 var _ears: Array = []                        ## [[kość, strona ±1], …]
+var _ear_at: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]   ## ° uszu z ostatniej klatki (w górę, do przodu): stąd opadają u zwłok
 var _hark_perk := 0.0
 var _hark_fold := 0.0
 var _hark_flash := 0.0                       ## 1 w chwili usłyszenia, gaśnie w ok. 0,3 s
@@ -8776,19 +8972,41 @@ func _hark_step(delta: float, anim: String) -> void:
 		flash = 1.0 - smoothstep(0.08, 0.34, since)
 	elif anim == "windup" or (_clip == "attack" and _shouting):      # w wydechu, po polu, uszy już wstają
 		fold = 0.0 if _dead else 1.0
+	elif _wake_t < INF and not _dead:                                # zbudzony: uszy podrywają się, zanim wstanie; błysk oczu słabszy niż przy „usłyszał”
+		perk = 1.0 - smoothstep(0.7, 1.0, _wake_t / float(_spec["wake"]["dur"]))
+		flash = 0.6 * (1.0 - smoothstep(0.08, 0.34, _wake_t))
 	_hark_perk = move_toward(_hark_perk, perk, delta / HARK_IN)
 	_hark_fold = move_toward(_hark_fold, fold, delta / 0.14)
 	_hark_flash = move_toward(_hark_flash, flash, delta / (0.03 if flash > _hark_flash else 0.12))
 
+## Zwłoki: mięśnie uszu puszczają, uszy opadają na boki i do tyłu zamiast sterczeć.
+func _ears_limp(k: float) -> void:
+	_find_ears()
+	var head: int = _b["Head"]
+	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
+	for i in _ears.size():
+		_turn_ear(i, turn, _ear_at[i].lerp(-HARK_LIMP, k))        # z ułożenia w chwili śmierci (w krzyku położone, w zapowiedzi stojące), bez skoku
+
+## Kości uszu znajdowane raz. Także z `_ears_limp`: zabity poza kadrem albo przed dołączeniem gracza nigdy nie był w `_hark_pose`.
+func _find_ears() -> void:
+	if not _ears.is_empty():
+		return
+	for n: String in _spec["ears"]:
+		var bone := _sk.find_bone(n)
+		var tip := _sk.find_bone(n.left(-1) + "2")
+		if bone >= 0 and tip >= 0:
+			_ears.append([bone, signf(_sk.get_bone_global_rest(tip).origin.z - _sk.get_bone_global_rest(_b["Head"]).origin.z)])
+
+## Ucho `i` obrócone o `at` ° (w górę, do przodu) w osiach głowy `turn`.
+func _turn_ear(i: int, turn: Basis, at: Vector2) -> void:
+	var side: float = _ears[i][1]
+	_rot_world(_ears[i][0], turn * Vector3.RIGHT, -side * deg_to_rad(at.x))
+	_rot_world(_ears[i][0], turn * Vector3.UP, side * deg_to_rad(at.y))
+
 ## `w` — udział spokojnej postawy (0 w zapowiedzi, krzyku i po trafieniu). Osie obrotu idą za głową, więc uszy nie odklejają się przy przechyle.
 func _hark_pose(w: float) -> void:
 	var head: int = _b["Head"]
-	if _ears.is_empty():
-		for n: String in _spec["ears"]:
-			var bone := _sk.find_bone(n)
-			var tip := _sk.find_bone(n.left(-1) + "2")
-			if bone >= 0 and tip >= 0:
-				_ears.append([bone, signf(_sk.get_bone_global_rest(tip).origin.z - _sk.get_bone_global_rest(head).origin.z)])
+	_find_ears()
 	var clock := _lt()
 	var quiet := w * (1.0 - _heed_w)
 	if quiet > 0.001:
@@ -8800,8 +9018,8 @@ func _hark_pose(w: float) -> void:
 		_rot_world(head, Vector3.UP, deg_to_rad(yaw * 0.6) * toward)
 	var turn := _gp(head).basis.orthonormalized() * _sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
 	var heed_side := signf(_heed_rel.x) * _face
-	for ear in _ears:
-		var side: float = ear[1]
+	for i in _ears.size():
+		var side: float = _ears[i][1]
 		var up := HARK_PERK.x * _hark_perk + HARK_FOLD.x * _hark_fold
 		var ahead := HARK_PERK.y * _hark_perk + HARK_FOLD.y * _hark_fold
 		if w > 0.001:
@@ -8814,8 +9032,8 @@ func _hark_pose(w: float) -> void:
 			ahead += 20.0 * heed_side * _heed_w * w
 		if _clip == "attack":
 			up += 3.0 * smoothstep(0.5, 1.0, _hark_fold) * sin(_t * 47.0 + side)                      # drżenie w krzyku
-		_rot_world(ear[0], turn * Vector3.RIGHT, -side * deg_to_rad(up))
-		_rot_world(ear[0], turn * Vector3.UP, side * deg_to_rad(ahead))
+		_ear_at[i] = Vector2(up, ahead)
+		_turn_ear(i, turn, _ear_at[i])
 
 ## Obrót szyi i głowy ku hałasowi (po pozie, z wagą `w`). Kierunek liczony w świecie: przodem do źródła, jeśli jest przed wrogiem;
 ## zza pleców do HEED_YAW przez stronę kamery (twarz widać, ciało stoi); w pionie do HEED_PITCH. Obrót w przestrzeni szkieletu,
@@ -9613,6 +9831,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var turn := smoothstep(delay, 1.0, phase)
 		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(13.0) * _death_side * turn)
 		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(6.0) * sin(turn * PI))
+		if _spec.has("ears"):
+			_ears_limp(smoothstep(0.15, 0.7, phase))
 	if not _dead:
 		var rest_w := (float(_w["idle"]) + float(_w["sleep"])) / maxf(sum, 0.0001) * (0.0 if _act != null else 1.0)
 		var calm := (0.0 if _clip == "hit" else 1.0) * (1.0 - _hit_busy())

@@ -367,7 +367,7 @@ var _nestfx := {}                        ## id gniazda → [węzeł 2D, żar 3D]
 var _ring_mi: MeshInstance3D             ## wiązki leczenia Kapłana (jedna siatka na wszystkie)
 var _alarmfx := {}                       ## id wroga → kula fali alarmu (pulse3d.gd)
 var _telefx := {}                        ## id Kapłana → kula zapowiedzi jego fali (sonar o stałym zasięgu)
-var _shieldfx := {}                      ## id Podsłuchacza → [bańka pola, s od krzyku, s od opadnięcia (−1 — pole stoi)]
+var _shieldfx := {}                      ## id Podsłuchacza → [bańka pola, s od krzyku, s od opadnięcia (−1 — pole stoi), ostatni `hit_seq`, s do końca kręgu, s do końca pola, ostatnia jasność, `resets`]
 var _screamfx := {}                      ## id gracza → kula fali krzyku (pulse3d.gd)
 var _sonar: MeshInstance3D               ## fala skanera „Sowa” lokalnego gracza (pulse3d.gd)
 var _scan_marks: MeshInstance3D          ## romby znajdziek i pudła wrogów bez modelu na skanerze
@@ -9520,7 +9520,11 @@ func _sync_enemy_rings() -> void:
 			var mi := _fx_pool(_alarmfx, id, func() -> MeshInstance3D: return Pulse3D.make_wave(true, LAYER_WORLD))
 			var k := clampf(1.0 - float(rv) / ALARM_T, 0.0, 1.0)
 			var reach := float((dfn as Dictionary).get("ring_r", 70.0)) * PX
-			var r := 8.0 * PX + reach * (1.0 - pow(1.0 - k, 2.2))
+			var from := 8.0 * PX
+			if (dfn as Dictionary).has("shield"):
+				from = _shield_height(n as Node2D, size) * SHIELD_R + ALARM_GAP      # Podsłuchacz: fala rusza od brzegu bańki, sylwetki nie zasłania
+				reach += from
+			var r := from + (reach - from) * (1.0 - pow(1.0 - k, 2.2)) if from > 8.0 * PX else from + reach * (1.0 - pow(1.0 - k, 2.2))
 			Pulse3D.place(mi, Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.7)), r, reach + 0.8,
 				{"tint": ALARM_TINT, "fade": pow(1.0 - k, 1.2), "width": 0.22 + 0.3 * k, "distort": 0.0 if calm else 0.7})
 		var bk := String((dfn as Dictionary).get("behavior", ""))
@@ -9533,12 +9537,17 @@ func _sync_enemy_rings() -> void:
 			if sh.is_empty() or not is_instance_valid(sh[0]):
 				var b := Pulse3D.make_shield(LAYER_WORLD)
 				_world.add_child(b)
-				sh = [b, 0.0, -1.0]
+				var past := float(((dfn as Dictionary).get("shield", {}) as Dictionary).get("time", 0.0)) - float(info.get("shield_left", 0.0))
+				sh = [b, maxf(past, 0.0), -1.0, int(info.get("hit_seq", 0)), 0.0, 0.0, 0.0, int(info.get("resets", 0))]      # dołączający w środku krzyku: pole już stoi
 				_shieldfx[id] = sh
 			sh[1] = float(sh[1]) + dt
 			sh[2] = -1.0
+			sh[5] = float(info.get("shield_left", 0.0))             # u klienta między paczkami odlicza je zachowanie (`enemy_listener.gd: present`)
 			var grow := 1.0 - pow(1.0 - clampf(float(sh[1]) / SHIELD_IN, 0.0, 1.0), 3.0)
-			_place_shield(sh[0], n as Node2D, size, 0.7 + 0.3 * grow, grow)
+			# ostatnie SHIELD_WARN s ochrony: pole rzednie, gracz widzi, że zaraz puści
+			sh[6] = grow * (1.0 - 0.5 * smoothstep(SHIELD_WARN, 0.0, float(sh[5])))
+			_place_shield(sh[0], n as Node2D, size, 0.7 + 0.3 * grow, sh[6])
+			_shield_hit(sh, info, dt, _shield_height(n as Node2D, size))
 		var tele := float(info.get("tele", 0.0))
 		if tele > 0.0:
 			seen_tele[id] = true
@@ -9556,20 +9565,21 @@ func _sync_enemy_rings() -> void:
 				_add_tube(im, from3, Level3D.px_to_m(bp + Vector2(0.0, -8.0)), 0.035, Color(0.45, 1.0, 0.55, 0.55 * flow))
 	_fx_sweep(_alarmfx, seen_alarm)
 	_fx_sweep(_telefx, seen_tele)
-	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s (stwór nadal w miejscu; zniknął — od razu precz)
+	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s, także nad zabitym w polu. Stwór zniknął albo restart misji
+	# (`resets`, w dowolnej chwili krzyku i pękania) — od razu precz
 	for id in _shieldfx.keys():
 		if seen_shield.has(id):
 			continue
 		var sh: Array = _shieldfx[id]
 		var src = instance_from_id(id) if is_instance_id_valid(id) else null
-		if not is_instance_valid(sh[0]) or src == null or not (src as Node2D).is_visible_in_tree():
+		if not is_instance_valid(sh[0]) or src == null or not (src as Node2D).is_inside_tree() \
+				or (not (src as Node2D).is_visible_in_tree() and bool(src.get("alive"))) \
+				or int((src.call("view_info") as Dictionary).get("resets", 0)) != int(sh[7]):
 			if is_instance_valid(sh[0]):
 				(sh[0] as Node).queue_free()
 			_shieldfx.erase(id)
 			continue
-		if float(sh[2]) < 0.0:
-			sh[2] = 0.0
-		sh[2] = float(sh[2]) + dt
+		sh[2] = maxf(float(sh[2]), 0.0) + dt
 		var u := float(sh[2]) / SHIELD_OUT
 		if u >= 1.0 or float(sh[1]) <= 0.0:
 			(sh[0] as Node).queue_free()
@@ -9577,7 +9587,7 @@ func _sync_enemy_rings() -> void:
 			continue
 		var dfn2 = src.get("_def")
 		var size2: Vector2 = (dfn2 as Dictionary)["size"] if dfn2 is Dictionary else Vector2(12, 24)
-		_place_shield(sh[0], src as Node2D, size2, 1.0 + 0.35 * u, pow(1.0 - u, 1.5))
+		_place_shield(sh[0], src as Node2D, size2, 1.0 + 0.22 * u, float(sh[6]) * (1.0 - u), maxf(u, 0.01))      # od jasności, w której pole puściło — bez błysku
 		sh[1] = 1.0                                               # po pęknięciu nie „rośnie” od nowa, gdy krzyk wróci za chwilę
 
 const ALARM_T := 0.7                     ## czas fali alarmu [s] = `enemy.gd: _scream_fx` `_ring` na starcie
@@ -9586,7 +9596,10 @@ const TELE_TINT := Color(1.0, 0.72, 0.3, 0.85)   ## zapowiedź fali Kapłana
 const TELE_PULL := 1.8                   ## fal zapowiedzi na sekundę (ściąganych do Kapłana)
 const SHIELD_TINT := Color(0.55, 0.82, 1.0)
 const SHIELD_IN := 0.16                  ## rozrost bańki po krzyku [s]
-const SHIELD_OUT := 0.28                 ## pęknięcie bańki po opadnięciu pola [s]
+const SHIELD_OUT := 0.22                 ## odłamki bańki po opadnięciu pola [s]
+const SHIELD_WARN := 0.35                ## rzednięcie pola przed końcem ochrony [s]
+const SHIELD_HIT := 0.32                 ## krąg po trafieniu w pole [s]
+const ALARM_GAP := 0.3                   ## odstęp fali alarmu od brzegu bańki na starcie [m]
 const SHIELD_R := 0.62                   ## promień bańki × wysokość modelu 3D: mieści całą postać w każdej klatce animacji krzyku
 const SHIELD_Z_M := 1.0                  ## półoś bańki w głąb [m]: pełna kula wystawałaby przed przekrój skały (z = 1,1 m)
 
@@ -9594,32 +9607,56 @@ const SHIELD_Z_M := 1.0                  ## półoś bańki w głąb [m]: pełna
 ## wysokości (do 1.7.567 promień z wysokości strefy trafień, niższej niż model: głowa i uszy w animacji krzyku wystawały górą).
 ## Wysokość modelu (siatka spoczynkowa, z uszami) liczona raz, przy pierwszym ustawieniu bańki — rozmiar nie zmienia się w trakcie
 ## animacji. Bez modelu — strefa trafień × 1,2. `s` skala (rozrost / pęknięcie), `fade` jasność.
-func _place_shield(mi: MeshInstance3D, src: Node2D, size: Vector2, s: float, fade: float) -> void:
-	if not mi.has_meta("model_h"):
-		var hgt := size.y * PX * 1.2
-		var pr: Array = _enemies.get(src.get_instance_id(), [])
-		if pr.size() > 1 and pr[1] != null and is_instance_valid(pr[1]):
-			var box := AABB()
-			var any := false
-			for m3 in (pr[1] as Node3D).find_children("*", "MeshInstance3D", true, false):
-				var g := m3 as MeshInstance3D
-				if g == mi or g.mesh == null:
-					continue
-				var wb := g.global_transform * g.get_aabb()
-				box = wb if not any else box.merge(wb)
-				any = true
-			if any:
-				hgt = maxf(hgt, box.size.y)
-		mi.set_meta("model_h", hgt)
-	var h: float = mi.get_meta("model_h")
+## `burst` > 0 — pęknięcie (odłamki).
+func _place_shield(mi: MeshInstance3D, src: Node2D, size: Vector2, s: float, fade: float, burst := 0.0) -> void:
+	var h := _shield_height(src, size)
 	var r := h * SHIELD_R
 	mi.position = Level3D.px_to_m(src.global_position) + Vector3(0.0, h * 0.5, 0.0)
 	mi.scale = Vector3(r, r, minf(r, SHIELD_Z_M)) * s
 	var m := mi.material_override as ShaderMaterial
 	m.set_shader_parameter("tint", SHIELD_TINT)
 	m.set_shader_parameter("fade", fade)
+	m.set_shader_parameter("burst", burst)
 	m.set_shader_parameter("pulse", 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.012))
 	mi.visible = true
+
+## Trafienie, które stłumiło pole (`hit_seq` i bit HIT_FIELD z kontraktu widoku): krąg od miejsca kuli. `sh` jak w `_shieldfx`, `h` — wysokość stwora [m].
+func _shield_hit(sh: Array, info: Dictionary, dt: float, h: float) -> void:
+	var m := (sh[0] as MeshInstance3D).material_override as ShaderMaterial
+	var seq := int(info.get("hit_seq", 0))
+	sh[4] = maxf(0.0, float(sh[4]) - dt)
+	if seq > int(sh[3]) and int(info.get("hit_zone", 0)) & Enemy3D.HIT_FIELD != 0:
+		var at: Vector2 = info.get("hit_at", Vector2.ZERO)
+		var up := clampf((-at.y * PX - h * 0.5) / (h * SHIELD_R), -0.8, 0.8)
+		var side := float(info.get("hit_from", 0))
+		if float(sh[4]) < SHIELD_HIT * 0.5:                    # ogień ciągły (co 0,1 s): krąg najpierw się rozchodzi, zamiast stać jako plama
+			m.set_shader_parameter("hit_dir", Vector3(side * sqrt(1.0 - up * up), up, 0.45).normalized())
+			sh[4] = SHIELD_HIT
+	sh[3] = seq
+	m.set_shader_parameter("hit", float(sh[4]) / SHIELD_HIT)
+	m.set_shader_parameter("hit_amp", 0.5 if Settings.reduce_fx else 1.0)
+
+## Wysokość modelu 3D stwora [m], liczona raz (siatka spoczynkowa z uszami); bez modelu — strefa trafień × 1,2, do ponownego sprawdzenia.
+func _shield_height(src: Node2D, size: Vector2) -> float:
+	if src.has_meta("shield_h"):
+		return float(src.get_meta("shield_h"))
+	var hgt := size.y * PX * 1.2
+	var pr: Array = _enemies.get(src.get_instance_id(), [])
+	if pr.size() < 2 or pr[1] == null or not is_instance_valid(pr[1]):
+		return hgt
+	var box := AABB()
+	var any := false
+	for m3 in (pr[1] as Node3D).find_children("*", "MeshInstance3D", true, false):
+		var g := m3 as MeshInstance3D
+		if g.mesh == null:
+			continue
+		var wb := g.global_transform * g.get_aabb()
+		box = wb if not any else box.merge(wb)
+		any = true
+	if any:
+		hgt = maxf(hgt, box.size.y)
+		src.set_meta("shield_h", hgt)
+	return hgt
 
 ## Kula z puli efektów (id źródła → MeshInstance3D); brak albo zwolniona — tworzy nową przez `make`.
 func _fx_pool(pool: Dictionary, id: int, make: Callable) -> MeshInstance3D:
