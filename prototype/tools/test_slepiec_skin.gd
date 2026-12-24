@@ -130,7 +130,8 @@ func _off_skin(e: Node3D) -> float:
 	return worst
 
 ## Sylwetka pozy: skóra w px względem stóp; z — 1 dla przedramion i dłoni.
-func _shape(e: Node3D) -> PackedVector3Array:
+## `body`: bez przedramion i z prawdziwą głębokością w z.
+func _shape(e: Node3D, body := false) -> PackedVector3Array:
 	var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
 	var out := PackedVector3Array()
 	var skin := _skin(e)
@@ -142,7 +143,11 @@ func _shape(e: Node3D) -> PackedVector3Array:
 			if _we[v * per + j] > _we[v * per + top]:
 				top = j
 		var p := (g * skin[v] - e.global_position) / PX
-		out.append(Vector3(p.x, p.y, 1.0 if e.call("_is_forearm", _bind[_bo[v * per + top]]) else 0.0))
+		var arm: bool = e.call("_is_forearm", _bind[_bo[v * per + top]])
+		if not body:
+			out.append(Vector3(p.x, p.y, 1.0 if arm else 0.0))
+		elif not arm:
+			out.append(p)
 	return out
 
 ## Odległość punktu od najbliższej skóry i od najbliższej skóry poza przedramionami, px.
@@ -160,7 +165,9 @@ func _process(_delta: float) -> bool:
 	if _frames < 3:
 		return false
 	_wounds()
+	_bullets()
 	_claws()
+	_smear()
 	_stretch()
 	_others()
 	print("[SLEPIEC-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -176,7 +183,8 @@ func _wounds() -> void:
 	for at in [Vector2(2, -6), Vector2(4, -6), Vector2(0, -10), Vector2(4, -10), Vector2(0, -12), Vector2(4, -12), Vector2(-4, -14), Vector2(0, -14), Vector2(4, -14),
 			Vector2(0, -17), Vector2(4, -17), Vector2(2, -20), Vector2(6, -20), Vector2(4, -22), Vector2(6, -22), Vector2(4, -23)]:
 		e.revive()
-		_hit(e, at)
+		e.add_wound(at)
+		_step(e, "idle")
 		var p: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[0]
 		var want := e.global_position + Vector3(at.x * Enemy3D.WOUND_IN * PX, -at.y * PX, 0.0)
 		var off_by := Vector2(p.x - want.x, p.y - want.y).length() / PX
@@ -259,6 +267,72 @@ func _wounds() -> void:
 	_ok(int(_par(e, "pin_n")) == 3 and off < 0.02, "na zwłokach rany zostają na skórze (najwyżej %.3f m)" % off)
 	e.revive()
 	_ok(int(_par(e, "pin_n")) == 0, "po ożywieniu bez ran")
+	e.free()
+
+## Kula z serwera: `hit_at` to brzeg prostokąta strefy, czyli kilka px przed ciałem. Rana ma być na ciele na tej wysokości, od strony kamery, a nie na luźnej
+## pętli przepaski przed brzuchem (runda 2 krytyka).
+func _bullets() -> void:
+	var e := _make()
+	for st in [["postawa", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT], ["pogotowie", "idle", 0.0, Mind.FIGHT],
+			["zamach", "windup", 0.0, Mind.FIGHT]]:
+		var n := 0
+		var high := 0.0
+		var far := 0.0
+		var hid := 0
+		for ph in 3:
+			_go(e, st[1], 0.5 + 0.13 * ph, st[2], {"mind": st[3]})
+			var body := PackedVector3Array()
+			for p in _shape(e, true):
+				body.append(p)
+			# zgarbiony w marszu ma głowę niżej niż górna część strefy: taka kula siada na karku
+			var crown: float = ((e.get("_sk") as Skeleton3D).global_transform * (e.call("_gp", (e.get("_b") as Dictionary)["Head"]) as Transform3D)).origin.y / PX
+			for from in [1, -1]:
+				for y in range(8, 19, 2):
+					e.get("_pins").call("clear", e.get("_mats"))
+					_seq += 1
+					var info := {"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "alive": true, "hit_seq": _seq, "grounded": true}
+					e.track_hits(info)
+					var all: Array = e.get("_pins").call("_all")
+					if all.is_empty():
+						_ok(false, "%s: kula na %d px bez rany" % [st[0], y])
+						continue
+					var p: Vector3 = ((e.get("_pins").call("_where", e.get("_sk"), all[0]) as Vector3) - e.global_position) / PX
+					n += 1
+					high = maxf(high, absf(p.y - minf(y, crown)))
+					far = maxf(far, _axis(e, p))
+					for q in body:
+						if q.z > p.z + 1.5 and Vector2(q.x - p.x, q.y - p.y).length_squared() < 0.09:
+							hid += 1
+							break
+		e.revive()
+		_ok(n == 36 and high <= 1.0 and far <= 2.2 and hid <= 1, "%s: %d kul w ciało, rana na jego skórze (od osi tułowia lub nogi %.2f px, ≤ 2,2; w pionie %.2f, ≤ 1; zasłonięta %d, ≤ 1)" % [st[0], n, far, high, hid])
+	e.free()
+
+## Odległość w bok (px, w płaszczyźnie gry) od najbliższej osi tułowia albo nogi.
+func _axis(e: Node3D, p: Vector3) -> float:
+	var sk: Skeleton3D = e.get("_sk")
+	var best := INF
+	for c in [["Hips", "Spine2"], ["Spine2", "Head"], ["RightUpLeg", "RightLeg"], ["RightLeg", "RightFoot"], ["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"]]:
+		var a: Vector3 = (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorig_" + c[0])).origin - e.global_position) / PX
+		var b: Vector3 = (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("mixamorig_" + c[1])).origin - e.global_position) / PX
+		var on := Geometry2D.get_closest_point_to_segment(Vector2(p.x, p.y), Vector2(a.x, a.y), Vector2(b.x, b.y))
+		best = minf(best, on.distance_to(Vector2(p.x, p.y)))
+	return best
+
+## Krew na pazurach to kula wokół ich końców: nie może barwić kolan ani brzucha, gdy dłoń przy nich leży (sen).
+func _smear() -> void:
+	var e := _make()
+	var r := 0.0
+	for st in [["postawa", "idle", Mind.REST], ["pogotowie", "idle", Mind.FIGHT], ["sen", "sleep", Mind.REST], ["nasłuch", "idle", Mind.HARK]]:
+		_go(e, st[1], 1.5, 0.0, {"mind": st[2], "claws": [3, 3], "life": 1})
+		var n := 0
+		for g: Vector4 in (_par(e, "claw_gore") as PackedVector4Array):
+			var tip := (Vector3(g.x, g.y, g.z) - e.global_position) / PX
+			r = g.w
+			for p in _shape(e, true):
+				if p.distance_to(tip) * PX < 0.8 * r:
+					n += 1
+		_ok(n <= 8, "%s: krew z pazurów nie barwi reszty ciała (%d próbek w plamie, ≤ 8)" % [st[0], n])
 	e.free()
 
 ## Cios z kontraktu widoku: `claws` to celne trafienia prawą i lewą dłonią, liczone przez serwer (enemy_blind.gd `strike`).

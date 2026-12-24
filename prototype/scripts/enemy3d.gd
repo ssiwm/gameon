@@ -150,7 +150,7 @@ const SPEC := {
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.74, 0.30, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
-		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "arms": 1.0, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "arms": 1.0, "core": [1.3, 0.5], "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -3693,12 +3693,14 @@ func _body_state(info: Dictionary) -> void:
 		_claw_hits = [now[0], now[1]]
 		_claws_update()
 
+const GORE_ASLEEP := 0.25
 func _claws_update() -> void:
 	var at := PackedVector4Array([Vector4.ZERO, Vector4.ZERO])
 	for k in 2:
 		if _claw_hits[k] > 0:
 			var tip := claws_world("Right" if k == 0 else "Left")
-			at[k] = Vector4(tip.x, tip.y, tip.z, float((_spec["claw_gore"] as Array)[_claw_hits[k] - 1]))
+			# we śnie dłonie leżą przy kolanach: kula wokół pazurów barwiła je, więc zostają same końce (runda 2 krytyka)
+			at[k] = Vector4(tip.x, tip.y, tip.z, float((_spec["claw_gore"] as Array)[_claw_hits[k] - 1]) * lerpf(1.0, GORE_ASLEEP, clampf(float(_w.get("sleep", 0.0)), 0.0, 1.0)))
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("claw_gore", at)
 
@@ -3800,7 +3802,7 @@ func track_hits(info: Dictionary) -> int:
 	if _spec.has("wounds"):
 		_set_hp_frac(float(info.get("hp_frac", 1.0)))
 		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at"):
-			add_wound(info["hit_at"], float(info.get("hit_from", 0)), int(info.get("hit_zone", 0)))                   # także zabójcze trafienie: rana zostaje na zwłokach
+			add_wound(_core_spot(info["hit_at"], int(info.get("hit_zone", 0))), float(info.get("hit_from", 0)), int(info.get("hit_zone", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
@@ -4411,8 +4413,11 @@ func _set_hp_frac(f: float) -> void:
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
 ## `from_side` i `zone` jak w `hit`; liczą się tylko z SPEC `wounds.skull`.
-func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
+## `shot`: kula z serwera, a nie dokładny punkt (SPEC `wounds.core`): narzuta liczy się tylko trafiona wprost, a z podobnie bliskich miejsc wygrywa bliższe kamery, bo rana
+## na piersi chowała się za ramieniem.
+func add_wound(at: Vector2, from_side := 0.0, zone := 0, shot := false) -> bool:
 	var cfg: Dictionary = _spec.get("wounds", {})
+	var core: bool = shot and cfg.has("core") and not zone & HIT_HEAD
 	if cfg.is_empty() or _mesh == null or _sk == null:
 		return false
 	if _vein_rig != null and float(_vein_info.get("sink", 0.0)) > 0.05:
@@ -4435,7 +4440,7 @@ func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 	var uv := Vector2(-1.0, -1.0)
 	var best_bone := -1
 	var best_at := Vector3.ZERO
-	var tight := float(cfg.get("tight", 4.0))      # kara za odległość od promienia: Ślepiec ma ręce daleko przed tułowiem, przy 4 rana z brzucha uciekała na przedramię
+	var tight := CORE_TIGHT if core else float(cfg.get("tight", 4.0))      # kara za odległość od promienia: Ślepiec ma ręce daleko przed tułowiem, przy 4 rana z brzucha uciekała na przedramię
 	var arms: float = float(cfg.get("arms", 0.0)) * PX     # w tej odległości od promienia skóra tułowia wygrywa z ręką, która wisi przed nim
 	var on_body := false
 	var flex: Array = data.get("flex", [])         # skóra niesiona przez kilka kości (`skinned`): sama najcięższa kość myli się w rozkroku o pół metra
@@ -4451,6 +4456,7 @@ func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 		var bi := int(bind[0])
 		if only >= 0 and bi != only:
 			continue
+		var side := CORE_RAG if core and String(_sk.get_bone_name(bi)).begins_with("rag_") else WOUND_LAT
 		var xf := to_w * _gp(bi) * (bind[1] as Transform3D)
 		var c := xf * (bind[4] as Vector3)
 		var dc := c - hit_w
@@ -4480,7 +4486,7 @@ func add_wound(at: Vector2, from_side := 0.0, zone := 0) -> bool:
 						d += slots[int(by[k])] * (by[k + 1] as Vector3) * float(by[k + 2])
 					along = d.dot(toward)
 					lat = (d - toward * along).length()
-			if lat > WOUND_LAT:
+			if lat > side:
 				continue
 			if arms > 0.0 and not arm and not on_body and lat <= arms:
 				on_body = true
@@ -4726,6 +4732,42 @@ func _push_wound_dirs() -> void:
 func _is_forearm(bone: int) -> bool:
 	var n := String(_sk.get_bone_name(bone))
 	return n.contains("ForeArm") or n.contains("Hand") or n.contains("Claw")
+
+## Punkt trafienia na ciele (SPEC `wounds.core`: [px od osi tułowia, px od osi nogi]). Kula daje brzeg prostokąta strefy, czyli tylko wysokość i stronę,
+## a w postawie Ślepca jest tam przed brzuchem luźna pętla przepaski: rana lądowała na niej i ciało po pierwszych kulach było czyste (runda 2 krytyka
+## etapu 4). Wysokość zostaje, a w poziomie punkt schodzi na najbliższy tułów, udo albo goleń bieżącej pozy, od strony strzału.
+const CORE := [["Hips", "Spine2"], ["Spine2", "Head"], ["Hips", "RightUpLeg"], ["Hips", "LeftUpLeg"], ["RightUpLeg", "RightLeg"], ["RightLeg", "RightFoot"], ["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"]]
+const CORE_NEAR := 2.0                     ## px: o tyle noga bliżej kamery wygrywa z dalszą; rana na dalszej chowa się za nią
+const CORE_TIGHT := 4.0
+const CORE_RAG := 0.03                       ## m od promienia
+func _core_spot(at: Vector2, zone: int) -> Vector2:
+	var cfg: Dictionary = _spec.get("wounds", {})
+	if not cfg.has("core") or zone & HIT_HEAD or _sk == null:
+		return at
+	var to_px := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
+	var me := global_transform.origin if is_inside_tree() else transform.origin
+	var x := at.x * WOUND_IN
+	var best := INF
+	var out := x
+	var tip := Vector2(x, -at.y)                     # koniec osi najbliższy wysokości trafienia: strefa sięga wyżej niż zgarbione plecy
+	var miss := INF
+	for i in CORE.size():
+		var a := (to_px * _gp(_b[CORE[i][0]]).origin - me) / PX
+		var b := (to_px * _gp(_b[CORE[i][1]]).origin - me) / PX
+		if absf(a.y - b.y) < 0.01 or (-at.y - a.y) * (-at.y - b.y) > 0.0:
+			for p: Vector3 in [a, b]:                    # odcinek nie przechodzi przez tę wysokość
+				if absf(p.y + at.y) < miss:
+					miss = absf(p.y + at.y)
+					tip = Vector2(p.x, p.y)
+			continue
+		var on := lerpf(a.x, b.x, (-at.y - a.y) / (b.y - a.y))
+		var off := absf(on - x) - (CORE_NEAR if i >= 4 and lerpf(a.z, b.z, 0.5) > 0.0 else 0.0)
+		if off < best:
+			best = off
+			# pochylony niemal poziomo (kark w marszu): w bok od osi jest tam już powietrze nad plecami
+			var wide := float((cfg["core"] as Array)[0 if i < 4 else 1]) * absf(a.y - b.y) / Vector2(a.x - b.x, a.y - b.y).length()
+			out = on + clampf(x - on, -wide, wide)
+	return Vector2(out / WOUND_IN, at.y) if best < INF else Vector2(tip.x / WOUND_IN, -tip.y)
 
 ## Trafienie w głowę (SPEC `wounds.skull`: część promienia czaszki): strefa z serwera stoi nad stopami, a pochylona czaszka wychodzi w marszu przed nią,
 ## więc kula z przodu zostawiała ranę na potylicy. Rana siada na czaszce od strony strzału, najwyżej o tę część promienia od jej środka.
