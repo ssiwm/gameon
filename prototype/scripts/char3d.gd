@@ -1233,6 +1233,9 @@ const TOE_HOLD_REACH := 0.70                 ## m: ... i za stawem biodrowym
 const TOE_BACK := Vector2(0.055, 0.1)        ## s: tak szybko stopa wraca potem do kroku klipu; w zatrzymaniu wolniej
 const TOE_CLEAR := Vector3(0.05, 0.12, 0.4)  ## m: podeszwa stopy w locie tyle nad gruntem, gdy jest dalej niż y od miejsca oderwania i z od lądowania
 const TOE_LAND := Vector3(0.034, 0.05, 0.12)  ## s: tyle przed lądowaniem klipu stopa staje; od z dochodzi nad to miejsce i jest nad nim w y
+const TOE_START := 0.10                      ## s: po ruszeniu dojście nad miejsce lądowania narasta tyle, więc noga nie przeskakuje do niego z postoju
+const TOE_PULL := 0.06                       ## m: najdalej tyle gotowa stopa wraca do miejsca, w którym stanęła (podeszwa ułożona na gruncie leży inaczej niż w klipie)
+const TOE_PULL_V := 2.5                      ## m/s: ... najwyżej tak szybko
 const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
 const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
 const HIP_LIFT_V := 5.0                      ## m/s: najszybsze podniesienie bioder nad ziemię (`_hip_lift`)
@@ -6835,7 +6838,9 @@ func _toe_hold(delta: float) -> void:
 			off = off * exp(-delta / TOE_BACK.y) if is_nan(float(_plant[side])) else 0.0      # `_plant_foot` trzyma już stopę w miejscu
 			st["x"] = off if absf(off) > 0.001 else 0.0
 			st.erase("was")
+			st.erase("in")
 			continue
+		st["in"] = minf(float(st.get("in", 0.0)) + delta / TOE_START, 1.0)
 		var rest := _sk.get_bone_global_rest(_b[side + "Foot"])
 		var toe_r := _sk.get_bone_global_rest(_leg_toe[side]).origin - rest.origin
 		var turn := (_clip_foot[side] as Transform3D).basis.orthonormalized() * rest.basis.orthonormalized().inverse()
@@ -6854,7 +6859,7 @@ func _toe_hold(delta: float) -> void:
 			off = float(st.get("b", off)) * exp(-delta / TOE_BACK.x)
 			var e: Array = ev[side]
 			var to := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3])) + float(_foot_pull[side]) + _v_skel * float(left[side])
-			var near := 1.0 - smoothstep(TOE_LAND.y, TOE_LAND.z, float(left[side]))
+			var near := (1.0 - smoothstep(TOE_LAND.y, TOE_LAND.z, float(left[side]))) * smoothstep(0.0, 1.0, float(st["in"]))
 			st["b"] = off
 			off = lerpf(off, to - foot, near)
 			st["up"] = maxf(up, TOE_CLEAR.x * smoothstep(0.0, TOE_CLEAR.y, absf(tip + off + _travel - float(st.get("at", INF)))) * smoothstep(0.0, TOE_CLEAR.z, absf(foot + off - to)))
@@ -7198,11 +7203,29 @@ func _hip_lift(delta: float) -> void:
 func _foot_carry(delta: float) -> void:
 	if _fit_on and _terrain_w >= 1.0 and _leg_fin.size() == 2 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M:
 		for side in ["Left", "Right"]:
-			var up := float((_toe[side] as Dictionary).get("up", 0.0))
-			var raise := clampf(up - _sole_gap(side).x, 0.0, up) if up > 0.001 else 0.0
-			if raise > 0.001:                                         # stopa w locie idzie nad ziemią (`_toe_hold`)
+			var st: Dictionary = _toe[side]
+			var up := float(st.get("up", 0.0))
+			var raise := clampf(up - _sole_gap(side).x, 0.0, up) if up > 0.001 else 0.0      # stopa w locie idzie nad ziemią (`_toe_hold`)
+			var pull_was := float(st.get("pull", 0.0))
+			var pull := pull_was * exp(-delta / TOE_BACK.x)
+			if int(_leg_toe[side]) >= 0:
+				var toe := _gp(_leg_toe[side]).origin
+				var back := toe.x - _gp(_b[side + "Foot"]).origin.x
+				var g := _over_ground(toe)
+				var level := absf(_over_ground(toe + Vector3.LEFT * 3.0 * back) - g) + absf(_over_ground(toe + Vector3.RIGHT * back) - g) < 0.01
+				var tip := toe.x + _travel
+				if bool(st.get("on", false)) and level:                    # a stojąca na równym nie rusza noska z miejsca
+					if not st.has("stay"):
+						st["stay"] = float(st.get("seen", tip))
+					pull = clampf(float(st["stay"]) - tip, -TOE_PULL, TOE_PULL)
+				else:
+					st.erase("stay")
+				pull = move_toward(pull_was, pull, TOE_PULL_V * delta)
+				st["seen"] = tip + pull
+			st["pull"] = pull
+			if raise > 0.001 or absf(pull) > 0.0005:
 				var fin: Array = _leg_fin[side]
-				fin[0] = (fin[0] as Vector3) + Vector3.UP * raise
+				fin[0] = (fin[0] as Vector3) + Vector3(pull, raise, 0.0)
 				_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], _b[side + "Foot"], _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
 				_set_global_basis(_b[side + "Foot"], fin[2])
 	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 \

@@ -5,6 +5,8 @@ extends "res://tools/shot_stairs.gd"
 const DEEP_MAX := 0.02                       ## m
 const LIFT_MAX := 0.05                       ## m: w kuckach na zboczu i na płaskim niższy but idzie najwyżej tyle nad gruntem (dłużej niż przez jedną klatkę)
 const DRAG_MAX := 2.5                        ## px: w marszu w kucki po płaskim but dotykający ziemi przejeżdża po niej jednym ciągiem najwyżej tyle
+const TOE_STILL := 0.5                       ## px: nosek stopy podporowej odsuwa się od miejsca, w którym stanął, najwyżej tyle
+const START_STEP := 0.35                     ## m: po ruszeniu z postoju kostka przesuwa się względem bioder w klatce najwyżej tyle
 const DRAG_STEP := 0.6                       ## px na klatkę: wolniejsze przesunięcie styku to przetaczanie z pięty na palce
 ## opis, teren, animacja, tyłem, pod górę, początek x, klatki, postać, ruchy (klatka → jak `--moves`)
 const CASES := [
@@ -45,8 +47,23 @@ func _process(_d: float) -> bool:
 		var flat: bool = walk and q[1] != "slope"
 		var foot := {}
 		var drag := 0.0
+		var toe := {}
+		var off := 0.0                                                # nosek poza miejscem, w którym stanął (px)
+		var hop := 0.0                                                # krok kostki po ruszeniu z postoju (m)
 		for i in int(q[6]):
 			_step()
+			for side: String in ["Left", "Right"]:
+				var ankle: float = _c._gp(_c._b[side + "Foot"]).origin.x
+				if q[2] == "crouch_walk" and q[8].get(100) == "1" and _tick > 99:
+					hop = maxf(hop, absf(ankle - float(toe[side + "x"])))
+				toe[side + "x"] = ankle
+				var tip: float = _x + _c._to_px(_c._gp(_c._leg_toe[side]).origin).x + float(_c.ground_x_m) * Char3D.WP_PER_M
+				if flat and _tick > 40 and bool((_c._toe[side] as Dictionary).get("on", false)):
+					if not toe.has(side):
+						toe[side] = tip
+					off = maxf(off, absf(tip - float(toe[side])))
+				else:
+					toe.erase(side)
 			if _tick > 30:
 				var lift := _measure(worst)
 				held = held + 1 if walk and lift > LIFT_MAX else 0
@@ -58,9 +75,9 @@ func _process(_d: float) -> bool:
 		for kind: String in worst:
 			deep = maxf(deep, float(worst[kind][0]))
 			note += "  %s %.1f cm (klatka %d)" % [kind, float(worst[kind][0]) * 100.0, worst[kind][1]]
-		var ok := deep <= DEEP_MAX and hung <= 1 and drag <= DRAG_MAX and not _verts.is_empty()
+		var ok := deep <= DEEP_MAX and hung <= 1 and drag <= DRAG_MAX and off <= TOE_STILL and hop <= START_STEP and not _verts.is_empty()
 		errors += 0 if ok else 1
-		print("[LEG-MESH] %s  %s (%s): siatka w gruncie najwyżej %.1f cm (≤ %.1f)%s%s%s" % ["PASS" if ok else "FAIL", q[0], q[7], deep * 100.0, DEEP_MAX * 100.0, note, "; oba buty nad gruntem najdłużej %d kl. (≤ 1)" % hung if walk else "", "; but jedzie po ziemi najwyżej %.1f px (≤ %.1f)" % [drag, DRAG_MAX] if flat else ""])
+		print("[LEG-MESH] %s  %s (%s): siatka w gruncie najwyżej %.1f cm (≤ %.1f)%s%s%s%s" % ["PASS" if ok else "FAIL", q[0], q[7], deep * 100.0, DEEP_MAX * 100.0, note, "; oba buty nad gruntem najdłużej %d kl. (≤ 1)" % hung if walk else "", "; but jedzie po ziemi najwyżej %.1f px (≤ %.1f), nosek %.2f px (≤ %.1f)" % [drag, DRAG_MAX, off, TOE_STILL] if flat else "", "; ruszenie %.2f m w klatce (≤ %.2f)" % [hop, START_STEP] if hop > 0.0 else ""])
 		_c.free()
 	print("[LEG-MESH] PASS" if errors == 0 else "[LEG-MESH] FAIL (%d)" % errors)
 	quit(0 if errors == 0 else 1)
