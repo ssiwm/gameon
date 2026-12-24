@@ -185,7 +185,7 @@ const SPEC := {
 		"shout": [0.35, 1.33], "hit_zones": {"head": [24.0, 13.0, 0.5], "heavy": [1.5, 0.16, 0.6]},
 		# etap 4: rany przypięte do kości (atlas ma 790 drobnych wysp); trafienie w pole ochronne ran nie zostawia (`track_hits`)
 		# `spare` — ręce i uszy ustępują tułowiowi, głowie i nogom: wiszą przed ciałem albo za plecami, a kula idzie w ciało (`_skin_spot`).
-		# Rana trzyma się skóry wszystkimi wagami: czaszka idzie za kością głowy tylko w 45%, więc przypięta do samej kości zjeżdżała na ucho
+		# Rana trzyma się skóry wszystkimi wagami, bo na szyi, barkach i przy uszach ciągnie ją kilka kości naraz (czaszka od 1.7.1026 idzie cała za głową)
 		"wounds": {"pinned": true, "r": 0.056, "grow": 0.35, "drip": [1.3, 2.3, 1.6], "lift": 3.0,
 			"spare": ["Arm", "Hand", "Claw", "ear_"], "apart": ["ear_"]},
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",

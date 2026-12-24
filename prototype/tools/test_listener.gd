@@ -701,20 +701,38 @@ func _eyes_in_sockets() -> void:
 	var per := bones.size() / pts.size()
 	var loose := 0                                # wierzchołki czaszki, które ciągnie coś poza głową i uszami (unosząca się ręka, szyja)
 	var skull := 0
+	var jaw := [0, 0]                             # otwarta żuchwa zwisa przed szyją: [wszystkie, luźne]
+	var neck := [0, 0]                            # środek szyi: [wszystkie, ciągnięte przez ręce]
 	for i in pts.size():
-		if pts[i].y + 0.35 * pts[i].dot(m._eye_fwd) < 1.55:
+		var fwd: float = pts[i].dot(m._eye_fwd)
+		var side := absf(pts[i].dot(m._eye_side))
+		var is_skull: bool = pts[i].y + 0.35 * fwd >= 1.55
+		var is_jaw: bool = fwd > 0.085 and side < 0.1 and pts[i].y > 1.365 and pts[i].y < 1.47
+		var is_neck: bool = side < 0.055 and pts[i].y > 1.45 and pts[i].y < 1.55
+		if not (is_skull or is_jaw or is_neck):
 			continue
-		skull += 1
 		var own := 0.0
+		var arms := 0.0
 		for j in range(i * per, i * per + per):
 			var name := String(skin_mesh.skin.get_bind_name(bones[j]))
 			if name == "":
 				name = sk.get_bone_name(skin_mesh.skin.get_bind_bone(bones[j]))
 			if name.ends_with("Head") or name.begins_with("ear_"):
 				own += weights[j]
-		if own < 0.98:
-			loose += 1
+			elif name.contains("Shoulder") or name.contains("Arm") or name.contains("Hand"):
+				arms += weights[j]
+		if is_skull:
+			skull += 1
+			loose += 1 if own < 0.98 else 0
+		if is_jaw:
+			jaw[0] += 1
+			jaw[1] += 1 if own < 0.95 else 0
+		if is_neck:
+			neck[0] += 1
+			neck[1] += 1 if arms > 0.02 else 0
 	check(skull > 1000 and loose == 0, "czaszka i uszy idą tylko za głową (%d z %d luźnych)" % [loose, skull])
+	check(jaw[0] > 200 and jaw[1] == 0, "żuchwa idzie tylko za głową (%d z %d luźnych)" % [jaw[1], jaw[0]])
+	check(neck[0] > 300 and neck[1] == 0, "ręce nie ciągną szyi (%d z %d wierzchołków)" % [neck[1], neck[0]])
 	var off: Array = m._spec["eye_off"]
 	var head := sk.get_bone_global_rest(m._eye_bone).origin
 	var picks := []                               # wierzchołek przy każdym oku i jego odległość od kulki w spoczynku
