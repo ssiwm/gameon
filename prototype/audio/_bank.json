@@ -459,6 +459,50 @@
   "sfx/player/land_hard",
   0
  ],
+ "leech_acid_1": [
+  "sfx/enemies/leech_acid_1",
+  0
+ ],
+ "leech_acid_2": [
+  "sfx/enemies/leech_acid_2",
+  0
+ ],
+ "leech_acid_3": [
+  "sfx/enemies/leech_acid_3",
+  0
+ ],
+ "leech_death_1": [
+  "sfx/enemies/leech_death_1",
+  0
+ ],
+ "leech_death_2": [
+  "sfx/enemies/leech_death_2",
+  0
+ ],
+ "leech_dive_1": [
+  "sfx/enemies/leech_dive_1",
+  0
+ ],
+ "leech_dive_2": [
+  "sfx/enemies/leech_dive_2",
+  0
+ ],
+ "leech_drag_1": [
+  "sfx/enemies/leech_drag_1",
+  0
+ ],
+ "leech_drag_2": [
+  "sfx/enemies/leech_drag_2",
+  0
+ ],
+ "leech_fall_1": [
+  "sfx/enemies/leech_fall_1",
+  0
+ ],
+ "leech_fall_2": [
+  "sfx/enemies/leech_fall_2",
+  0
+ ],
  "leech_growl_1": [
   "sfx/enemies/leech_growl_1",
   0
@@ -467,12 +511,76 @@
   "sfx/enemies/leech_growl_2",
   0
  ],
+ "leech_hurt_1": [
+  "sfx/enemies/leech_hurt_1",
+  0
+ ],
+ "leech_hurt_2": [
+  "sfx/enemies/leech_hurt_2",
+  0
+ ],
+ "leech_hurt_3": [
+  "sfx/enemies/leech_hurt_3",
+  0
+ ],
+ "leech_roar_1": [
+  "sfx/enemies/leech_roar_1",
+  0
+ ],
+ "leech_roar_2": [
+  "sfx/enemies/leech_roar_2",
+  0
+ ],
  "leech_shriek_1": [
   "sfx/enemies/leech_shriek_1",
   0
  ],
  "leech_shriek_2": [
   "sfx/enemies/leech_shriek_2",
+  0
+ ],
+ "leech_spit_charge_1": [
+  "sfx/enemies/leech_spit_charge_1",
+  0
+ ],
+ "leech_spit_charge_2": [
+  "sfx/enemies/leech_spit_charge_2",
+  0
+ ],
+ "leech_suck_loop": [
+  "sfx/enemies/leech_suck_loop",
+  1
+ ],
+ "leech_surge_fall_1": [
+  "sfx/enemies/leech_surge_fall_1",
+  0
+ ],
+ "leech_surge_hit_1": [
+  "sfx/enemies/leech_surge_hit_1",
+  0
+ ],
+ "leech_surge_hit_2": [
+  "sfx/enemies/leech_surge_hit_2",
+  0
+ ],
+ "leech_surge_warn_1": [
+  "sfx/enemies/leech_surge_warn_1",
+  0
+ ],
+ "leech_swim_loop": [
+  "sfx/enemies/leech_swim_loop",
+  1
+ ],
+ "leech_windup_1": [
+  "sfx/enemies/leech_windup_1",
+  0
+ ],
+ "leech_windup_2": [
+  "sfx/enemies/leech_windup_2",
+  0
+ ],
+ "leech_windup_3": [
+  "sfx/enemies/leech_windup_3",
   0
  ],
  "lever_clamp_1": [
@@ -1039,12 +1147,112 @@
   "sfx/weapons/rocket_loop",
   1
  ],
- "rzeznik_roar_1": [
-  "sfx/enemies/rzeznik_roar_1",
+ "rzeznik_alert_1": [
+  "sfx/enemies/rzeznik_alert_1",
   0
  ],
- "rzeznik_roar_2": [
-  "sfx/enemies/rzeznik_roar_2",
+ "rzeznik_alert_2": [
+  "sfx/enemies/rzeznik_alert_2",
+  0
+ ],
+ "rzeznik_charge_1": [
+  "sfx/enemies/rzeznik_charge_1",
+  0
+ ],
+ "rzeznik_charge_2": [
+  "sfx/enemies/rzeznik_charge_2",
+  0
+ ],
+ "rzeznik_chop_1": [
+  "sfx/enemies/rzeznik_chop_1",
+  0
+ ],
+ "rzeznik_chop_2": [
+  "sfx/enemies/rzeznik_chop_2",
+  0
+ ],
+ "rzeznik_chop_3": [
+  "sfx/enemies/rzeznik_chop_3",
+  0
+ ],
+ "rzeznik_clang_1": [
+  "sfx/enemies/rzeznik_clang_1",
+  0
+ ],
+ "rzeznik_clang_2": [
+  "sfx/enemies/rzeznik_clang_2",
+  0
+ ],
+ "rzeznik_clang_3": [
+  "sfx/enemies/rzeznik_clang_3",
+  0
+ ],
+ "rzeznik_cut_1": [
+  "sfx/enemies/rzeznik_cut_1",
+  0
+ ],
+ "rzeznik_cut_2": [
+  "sfx/enemies/rzeznik_cut_2",
+  0
+ ],
+ "rzeznik_death_1": [
+  "sfx/enemies/rzeznik_death_1",
+  0
+ ],
+ "rzeznik_death_2": [
+  "sfx/enemies/rzeznik_death_2",
+  0
+ ],
+ "rzeznik_fall_1": [
+  "sfx/enemies/rzeznik_fall_1",
+  0
+ ],
+ "rzeznik_fall_2": [
+  "sfx/enemies/rzeznik_fall_2",
+  0
+ ],
+ "rzeznik_heave_1": [
+  "sfx/enemies/rzeznik_heave_1",
+  0
+ ],
+ "rzeznik_heave_2": [
+  "sfx/enemies/rzeznik_heave_2",
+  0
+ ],
+ "rzeznik_hurt_1": [
+  "sfx/enemies/rzeznik_hurt_1",
+  0
+ ],
+ "rzeznik_hurt_2": [
+  "sfx/enemies/rzeznik_hurt_2",
+  0
+ ],
+ "rzeznik_hurt_3": [
+  "sfx/enemies/rzeznik_hurt_3",
+  0
+ ],
+ "rzeznik_leap_1": [
+  "sfx/enemies/rzeznik_leap_1",
+  0
+ ],
+ "rzeznik_leap_2": [
+  "sfx/enemies/rzeznik_leap_2",
+  0
+ ],
+ "rzeznik_recover_1": [
+  "sfx/enemies/rzeznik_recover_1",
+  0
+ ],
+ "rzeznik_recover_2": [
+  "sfx/enemies/rzeznik_recover_2",
+  0
+ ],
+ "rzeznik_skid_1": [
+  "sfx/enemies/rzeznik_skid_1",
+  0
+ ],
+ "rzeznik_skid_2": [
+  "sfx/enemies/rzeznik_skid_2",
   0
  ],
  "rzeznik_sleep_1": [
@@ -1057,6 +1265,18 @@
  ],
  "rzeznik_sleep_3": [
   "sfx/enemies/rzeznik_sleep_3",
+  0
+ ],
+ "rzeznik_swing_1": [
+  "sfx/enemies/rzeznik_swing_1",
+  0
+ ],
+ "rzeznik_swing_2": [
+  "sfx/enemies/rzeznik_swing_2",
+  0
+ ],
+ "rzeznik_swing_3": [
+  "sfx/enemies/rzeznik_swing_3",
   0
  ],
  "scrap_pickup": [

@@ -30,7 +30,12 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"mag_spring": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]], "trigger_plate": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
 	"drum": [["strip_click", 8, -4.0], ["strip_click", 8, -4.0]], "foregrip": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]],
 	"muzzle_ring": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]], "scope": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]],
-	"front_frame": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
+	"front_frame": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]], "breech": [["strip_click", 8, -7.0], ["strip_click", 8, -7.0]],
+	"rammer": [["mech_bolt_back", 2, -10.0], ["mech_bolt_fwd", 3, -10.0]], "barrel_nut": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]],
+	"coil_7": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]], "coil_4": [["strip_click", 8, -10.0], ["strip_click", 8, -10.0]], "coil_1": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
+	"cone": [["thread_turn", 2, -8.0], ["thread_turn", 2, -8.0]], "lens_out": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]],
+	"cell_cover": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]], "cells": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
+	"radiator": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]],
 	"pump": [["mech_bolt_back", 2, -9.0], ["mech_bolt_fwd", 3, -9.0]], "magazine": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]]}
 
 var data: Dictionary

@@ -73,12 +73,44 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
+  "armor_body_drop": {
+   "kind": "lib",
+   "file": "sonniss/2020/SmartSoundFX – Medieval/ARMOR Body Drop Chain Leather Short 02.wav",
+   "sha256": "35eca342cf34097b52a4b08cdcffa9d95fb94239a8cb2674957fbf90790dca47",
+   "pack": "Sonniss GDC 2020 — Medieval",
+   "supplier": "SmartSoundFX",
+   "license": "sonniss-gdc-2.0"
+  },
   "arrow_whoosh": {
    "kind": "lib",
    "file": "sonniss/2020/SoundFxwizard - PARTICLES An Organic & Granular Journey/PARTICLES_WHOOSH_Arrow 01.wav",
    "sha256": "260549f43752421376ec7ab23c902bc941b4c79959013d8fe8ca17825fd0ae50",
    "pack": "Sonniss GDC 2020 — PARTICLES An Organic & Granular Journey",
    "supplier": "SoundFxwizard",
+   "license": "sonniss-gdc-2.0"
+  },
+  "axe_drops": {
+   "kind": "lib",
+   "file": "sonniss/2024/Justsoundeffects - Melee Weapons/WEAPAxe_One-Handed Axe Drops_JSE_MW.wav",
+   "sha256": "4524cebbf81d3d691992b4f8e14352c7d3d2b534b095bae31e51be0c4971ac9d",
+   "pack": "Sonniss GDC 2024 — Melee Weapons",
+   "supplier": "Justsoundeffects",
+   "license": "sonniss-gdc-2.0"
+  },
+  "axe_flesh_hit": {
+   "kind": "lib",
+   "file": "sonniss/2024/Justsoundeffects - Melee Weapons/WEAPAxe_Long Two-Handed Axe Flesh Hit_JSE_MW.wav",
+   "sha256": "1847bfc84072c8a33d033d757d8c1868b46a78d5665a7c262c836a1f2576c2a1",
+   "pack": "Sonniss GDC 2024 — Melee Weapons",
+   "supplier": "Justsoundeffects",
+   "license": "sonniss-gdc-2.0"
+  },
+  "axe_whoosh_impact_003": {
+   "kind": "lib",
+   "file": "sonniss/2020/Bluezone - Mountain Dweller - Orc Sound Effects/Bluezone_BC0261_mountain_dweller_tool_axe_whoosh_impact_003.wav",
+   "sha256": "5765160aa3ae3f6f6e39af7b09d01b39c412e1d30c9c30ea6b8d70fee24fbdc7",
+   "pack": "Sonniss GDC 2020 — Mountain Dweller - Orc Sound Effects",
+   "supplier": "Bluezone",
    "license": "sonniss-gdc-2.0"
   },
   "bag_grab_04": {
@@ -95,6 +127,14 @@
    "sha256": "23e6c0cb86d67d2c5b44a579c2d903a5404ed85c923a72d1c38efa004e14ac65",
    "pack": "Sonniss GDC 2020 — Monster Roars",
    "supplier": "Phase 4 Libraries",
+   "license": "sonniss-gdc-2.0"
+  },
+  "bath_dunk": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Airborne Sound - Bathroom/Water,Splashes,Bath Tub,Roomy,Dunk,Slow,Hard,x3.wav",
+   "sha256": "58e29b2c3353615c976f579a74d644da05fd917d8bbdac8ac53366e3a7de05b0",
+   "pack": "Sonniss GDC 2018 — Bathroom",
+   "supplier": "Airborne Sound",
    "license": "sonniss-gdc-2.0"
   },
   "bb_rifle_grab_017": {
@@ -161,6 +201,22 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
+  "bodyfall_concrete_02": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 5of8/Red Libraries - Bodyfall/RL_bodyfall_Concrete_Generic_Feet_Mid_Mono_Med_Impact_02.wav",
+   "sha256": "ad010fc36d1522daad9e18a99c9dfc5119c0370f3df64dc1d5c5c3e59804b8ce",
+   "pack": "Sonniss GDC 2019 — Bodyfall",
+   "supplier": "Red Libraries",
+   "license": "sonniss-gdc-2.0"
+  },
+  "bodyfall_dirt_10": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 5of8/Red Libraries - Bodyfall/RL_bodyfall_Dirt_M4_Close_Stereo_Hard_Impact_10.wav",
+   "sha256": "90d5ae7ee9f62593c8902c2e8008cc2a6a769d3232957807531d47c693272a99",
+   "pack": "Sonniss GDC 2019 — Bodyfall",
+   "supplier": "Red Libraries",
+   "license": "sonniss-gdc-2.0"
+  },
   "bone_breaks_celery_01": {
    "kind": "lib",
    "file": "sonniss/2024/Justsoundeffects - Gore Mini Pack/GOREBone_Bone Breaks Celery 01_JSE_GMP.wav",
@@ -225,6 +281,14 @@
    "supplier": "Soundholder",
    "license": "sonniss-gdc-2.0"
   },
+  "bubble_sequence": {
+   "kind": "lib",
+   "file": "sonniss/2020/Articulated Sounds - Bubbles Water & Aquariums/LIQUID BUBBLE Sequence, Medium Force, 04.wav",
+   "sha256": "3be11565d62091a6470efe645833e4d44ab205785c0241cf7d410854ce590e8c",
+   "pack": "Sonniss GDC 2020 — Bubbles Water & Aquariums",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
   "building_collapse": {
    "kind": "lib",
    "file": "sonniss/2023/BluezoneCorp - Building Collapse/Bluezone_BC0275_building_collapse_debris_falling_rock_rubble_008.wav",
@@ -287,6 +351,22 @@
    "sha256": "a72002a8e4a1b01f33343c131448d6b6688dd891d37815a22b6672561b491f7b",
    "pack": "Sonniss GDC 2019 — Ghosts Return",
    "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
+  "chain_drop_close": {
+   "kind": "lib",
+   "file": "sonniss/2023/InspectorJ - Essentials 04 Chains/CHAINImpt_InsJ_Chains_Metal_Dropping_Close_01-03.wav",
+   "sha256": "7f9287752c96dbb240003b945f8888a3d9c3bcc134c5416ff811202bbd6cdab4",
+   "pack": "Sonniss GDC 2023 — Essentials 04 Chains",
+   "supplier": "InspectorJ",
+   "license": "sonniss-gdc-2.0"
+  },
+  "chain_move_vshort": {
+   "kind": "lib",
+   "file": "sonniss/2023/InspectorJ - Essentials 04 Chains/CHAINMvmt_InsJ_Chains_Metal_Movement_Distant_Very-Short_03-01.wav",
+   "sha256": "68849c2b59ed389f9791b37bf2f4fadeb647af0efd139782e448a84868f6ffb7",
+   "pack": "Sonniss GDC 2023 — Essentials 04 Chains",
+   "supplier": "InspectorJ",
    "license": "sonniss-gdc-2.0"
   },
   "claws_anf003": {
@@ -471,6 +551,14 @@
    "sha256": "563dfc1594d9f226dd2eefefd35f843e38eddaf4424d373c2ca4a5a38313bd66",
    "pack": "Sonniss GDC 2017 — CREATURES ZONE",
    "supplier": "MatiasMacSD",
+   "license": "sonniss-gdc-2.0"
+  },
+  "drain_suction": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 6of8/The Sound Pack Tree - This Library Sucks/253203 - Drain Suction 03.wav",
+   "sha256": "68e7e3288545315eb0520b5a98454db1f8f458cb5693bcec8138f00686ec316a",
+   "pack": "Sonniss GDC 2019 — This Library Sucks",
+   "supplier": "The Sound Pack Tree",
    "license": "sonniss-gdc-2.0"
   },
   "dry_ice_shriek_3": {
@@ -873,6 +961,14 @@
    "supplier": "Mechanical Wave",
    "license": "sonniss-gdc-2.0"
   },
+  "metal_plate_hit_02": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 8of9/SoundBits - The Blacksmith/Metal_Plate_Hit_02_06.wav",
+   "sha256": "b143a627193322d19376a40dd7abad73a89fbd8e1f36a9a28555980c8939ce00",
+   "pack": "Sonniss GDC 2017 — The Blacksmith",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
   "metal_rattle_shudder": {
    "kind": "lib",
    "file": "sonniss/2024/Pole Position - The Stormbat Hull Interaction Library/Metal - RATTLE - Shudder Constant - Geofon.wav",
@@ -945,6 +1041,14 @@
    "supplier": "MatiasMacSD",
    "license": "sonniss-gdc-2.0"
   },
+  "monster_pain_death_121": {
+   "kind": "lib",
+   "file": "sonniss/2016/SoundBits -  Screams & Shouts 2 - Monsters/Monster_Pain_Death_121.wav",
+   "sha256": "d752dcc0c183d2ce925f556b2a926c51d2ed36bafc273f2d8369b2a1f7c38a46",
+   "pack": "Sonniss GDC 2016 — Screams & Shouts 2 - Monsters",
+   "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
   "monster_roar_growl_009": {
    "kind": "lib",
    "file": "sonniss/2016/SoundBits -  Screams & Shouts 2 - Monsters/Monster_Roar_Growl_009.wav",
@@ -1001,12 +1105,60 @@
    "supplier": "Gamemaster Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "orc_attack_7": {
+   "kind": "lib",
+   "file": "sonniss/2020/Sounds Great - Orc Creature Library/attack_7.WAV",
+   "sha256": "25dae0081e432015a108ae630f7fff8402735f10b9bd553436a790736cfa186d",
+   "pack": "Sonniss GDC 2020 — Orc Creature Library",
+   "supplier": "Sounds Great",
+   "license": "sonniss-gdc-2.0"
+  },
+  "orc_attack_charged_03": {
+   "kind": "lib",
+   "file": "sonniss/2026/Epic Stock Media - Humanoid Creatures Vol 4 - Monstrous and Undead Creature Vocalization Sound Sets/CREAHmn_Designed Orc Male Attack Long Heavy Hit Charged Up 03_ESM_HC4.wav",
+   "sha256": "68d32787871840cb889d5c1f46d1687152757be4ed67acb1c5b495cb0c17479c",
+   "pack": "Sonniss GDC 2026 — Humanoid Creatures Vol 4 - Monstrous and Undead Creature Vocalization Sound Sets",
+   "supplier": "Epic Stock Media",
+   "license": "sonniss-gdc-2.0"
+  },
+  "orc_attack_vo_04": {
+   "kind": "lib",
+   "file": "sonniss/2020/Phase 4 Libraries - Monster Roars/MR - Orc Attack VO 04.wav",
+   "sha256": "55060a008776948a49c93fc845e047b4f8bd9a84ee940bf9264d520ba33694c1",
+   "pack": "Sonniss GDC 2020 — Monster Roars",
+   "supplier": "Phase 4 Libraries",
+   "license": "sonniss-gdc-2.0"
+  },
   "orc_grunt_003": {
    "kind": "lib",
    "file": "sonniss/2020/Bluezone - Mountain Dweller - Orc Sound Effects/Bluezone_BC0261_mountain_dweller_creature_orc_grunt_003.wav",
    "sha256": "430bc1ee9cb9bb74d9133390f26c6203e4abcfa5a348245e0306c37004155d73",
    "pack": "Sonniss GDC 2020 — Mountain Dweller - Orc Sound Effects",
    "supplier": "Bluezone",
+   "license": "sonniss-gdc-2.0"
+  },
+  "orc_injured_5": {
+   "kind": "lib",
+   "file": "sonniss/2020/Sounds Great - Orc Creature Library/hit_injured_5.WAV",
+   "sha256": "0aa0240a5e0c9dcd094bf857b34df74fd876c8cec906585199099d2d067b95e5",
+   "pack": "Sonniss GDC 2020 — Orc Creature Library",
+   "supplier": "Sounds Great",
+   "license": "sonniss-gdc-2.0"
+  },
+  "orc_pain_scream_5": {
+   "kind": "lib",
+   "file": "sonniss/2020/Sounds Great - Orc Creature Library/pain_scream_5.WAV",
+   "sha256": "cb79d69f494e4df3bb1220e6814ab31d9df6831b71857e11c1ebb74fb95096b7",
+   "pack": "Sonniss GDC 2020 — Orc Creature Library",
+   "supplier": "Sounds Great",
+   "license": "sonniss-gdc-2.0"
+  },
+  "orc_surprise_2": {
+   "kind": "lib",
+   "file": "sonniss/2020/Sounds Great - Orc Creature Library/surprise_2.WAV",
+   "sha256": "877ec528302fd1869853171b3cf67a46bc935e124c7380664333bcef2906d4af",
+   "pack": "Sonniss GDC 2020 — Orc Creature Library",
+   "supplier": "Sounds Great",
    "license": "sonniss-gdc-2.0"
   },
   "organic_texture_041": {
@@ -1079,6 +1231,14 @@
    "sha256": "bb3198e015e83a48a158f4bb21c97c572aee2f1eed0647eb6db7c58db87e9ecf",
    "pack": "Sonniss GDC 2020 — Footsteps",
    "supplier": "Wav Junction Sound Effects",
+   "license": "sonniss-gdc-2.0"
+  },
+  "puke_burst": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 5of9/Joshua Reinhardt -  Ultimate Eats and Drinks/PUKE ON GUY_03_04_01_.wav",
+   "sha256": "b48c4ae1f82ad9a7d962117edd42108cf182608ca2e58a8eca0814986695bee1",
+   "pack": "Sonniss GDC 2017 — Ultimate Eats and Drinks",
+   "supplier": "Joshua Reinhardt",
    "license": "sonniss-gdc-2.0"
   },
   "quake_rumble": {
@@ -1297,6 +1457,14 @@
    "supplier": "Pole Position Production",
    "license": "sonniss-gdc-2.0"
   },
+  "sawblade_drop": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Double Trouble Audio - Tools and Wood/Sawblade Drop.wav",
+   "sha256": "d7c48cd25ebaf651494582db9ccab8a1be24aa739db4dbc0266cd052075a57d4",
+   "pack": "Sonniss GDC 2017 — Tools and Wood",
+   "supplier": "Double Trouble Audio",
+   "license": "sonniss-gdc-2.0"
+  },
   "scrap_pile_03": {
    "kind": "lib",
    "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 3of9/Double Trouble Audio - Junk and Debris/Pile of Scrap Metal - Metal Scrap Pile, Rustle, Drop, Long Tail 03.wav",
@@ -1431,6 +1599,22 @@
    "sha256": "2c44fa18c0388be28d6bc4904a3df8d75de07752609681b22f9f345106025cb7",
    "pack": "Sonniss GDC 2020 — Monster Roars",
    "supplier": "Phase 4 Libraries",
+   "license": "sonniss-gdc-2.0"
+  },
+  "swing_large_03": {
+   "kind": "lib",
+   "file": "sonniss/2023/David Dumais Audio - Melee Weapons Sound Effects Pack 1/SWSH_Swing 3 Large 03_DDUMAIS_NONE.wav",
+   "sha256": "47012d0d2eaa32bb3c8afc2769f91b5aebf8a4d8dba86effd7522eeb082d2744",
+   "pack": "Sonniss GDC 2023 — Melee Weapons Sound Effects Pack 1",
+   "supplier": "David Dumais Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "sword_slow_scrapes": {
+   "kind": "lib",
+   "file": "sonniss/2024/Justsoundeffects - Melee Weapons/WEAPSwrd_Weapon 03 Slow Scrapes_JSE_MW.wav",
+   "sha256": "41189177027dc53bcf397871162cf0b362460d82a75a5aa1eaf1ea503b4ef66f",
+   "pack": "Sonniss GDC 2024 — Melee Weapons",
+   "supplier": "Justsoundeffects",
    "license": "sonniss-gdc-2.0"
   },
   "tape_play_stop": {
@@ -1871,6 +2055,22 @@
    "sha256": "40864b7beeac4d8b3c2d545334f4bcba2dbce126dcb34468e19cc1a5a9679693",
    "pack": "Sonniss GDC 2019 — Hand Tools",
    "supplier": "Cfry",
+   "license": "sonniss-gdc-2.0"
+  },
+  "yeti_breathe_05": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Yeti Monster/MONSTER Yeti breathe 05.wav",
+   "sha256": "38cad17bbd899b19d714b70256dc63ced6a914a3cf791c5de05488585a89770e",
+   "pack": "Sonniss GDC 2018 — Yeti Monster",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
+  "yeti_groan_21": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Articulated Sounds - Yeti Monster/MONSTER Yeti groan 21.wav",
+   "sha256": "3f823b6795fa06cd481fe461ebd7b606402a6a8740927d66e225c852fc765ef4",
+   "pack": "Sonniss GDC 2018 — Yeti Monster",
+   "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
   "yeti_grumble_02": {
