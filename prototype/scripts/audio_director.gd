@@ -129,7 +129,10 @@ const VOICE := {
 	"stalker_climb": [74, 3, 30], "stalker_land": [82, 2, 100],
 	# mur (ST2.3–ST2.4): pękanie to ostrzeżenie przed wyjściem — ważne jak krzyk; wnikanie i odejście mówią, że polowanie się skończyło
 	"stalker_emerge": [94, 1, 0], "stalker_sink": [72, 1, 0], "stalker_leave": [70, 1, 0],
-	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "rzeznik_roar": [70, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	# Podsłuchacz (raport Podsluchacz-AAA, etap 5): usłyszał i wdech to ostrzeżenia, więc nie giną w strzelaninie; oddech czuwania to tło
+	"podsluchacz_alarm": [88, 2, 0], "podsluchacz_inhale": [87, 2, 0], "podsluchacz_catch": [87, 2, 0], "podsluchacz_field": [58, 2, 90],
+	"podsluchacz_hurt": [48, 2, 250], "podsluchacz_death": [50, 2, 0], "podsluchacz_listen": [24, 2, 700],
+	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
@@ -137,7 +140,17 @@ const VOICE := {
 	"zyla_spit_fire": [78, 2, 0], "zyla_spit_splash": [72, 3, 60], "zyla_hurt": [76, 1, 550],
 	# gniazdo (Etap 7): nabrzmiewanie ostrzega przed kwasem, więc nie ginie; puls to tło, pierwszy do kradzieży
 	"nest_swell": [88, 2, 0], "nest_burst": [84, 2, 0], "nest_hit": [48, 2, 80], "nest_pulse": [24, 2, 250],
+	# Rzeźnik (raport Rzeznik-AAA, etap 5): zapowiedź ciosu, szarży i ryk zauważenia to sygnał do uniku — nie giną w strzelaninie; tasak i trafienie
+	# pod nimi
+	"rzeznik_heave": [88, 2, 0], "rzeznik_charge": [88, 2, 0], "rzeznik_alert": [86, 2, 0], "rzeznik_death": [84, 2, 0],
+	"rzeznik_hurt": [74, 2, 200], "rzeznik_cut": [74, 2, 0], "rzeznik_chop": [68, 2, 0], "rzeznik_clang": [68, 2, 0], "rzeznik_swing": [66, 2, 0],
+	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
+	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
+	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
+	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
+	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
+	"slepiec_step": [31, 4, 40],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem
@@ -670,7 +683,7 @@ func _family(key: String) -> String:
 	return key.rstrip("0123456789").rstrip("_")
 
 
-## [priorytet, max równoczesnych, min odstęp ms] — najdłuższy pasujący prefiks, z cache'em.
+## [priorytet, max równoczesnych, min odstęp ms, opcjonalnie `true`: ponad limit grają najbliżsi, a nie najnowsi] — najdłuższy pasujący prefiks, z cache'em.
 func _voice(key: String) -> Array:
 	if _voice_cache.has(key):
 		return _voice_cache[key]
@@ -687,7 +700,7 @@ func _voice(key: String) -> Array:
 ## wszystkie głosy są ważniejsze od niego — wtedy NOWY jest porzucany, nie stary).
 ## Najpierw rodzina: przy przekroczeniu limitu kradniemy najstarszy głos TEJ rodziny
 ## (podobne widmo = kradzież najmniej słyszalna).
-func _acquire(pool: Array, key: String) -> Node:
+func _acquire(pool: Array, key: String, at := Vector2.INF) -> Node:
 	var v := _voice(key)
 	var prio: int = v[0]
 	var fam := _family(key)
@@ -699,6 +712,9 @@ func _acquire(pool: Array, key: String) -> Node:
 	var same := 0
 	var oldest_same: Node = null
 	var oldest_same_t := INF
+	var near: bool = v.size() > 3 and bool(v[3]) and at != Vector2.INF      # rodzina, w której liczy się odległość: wypada najdalszy
+	var farthest: Node = null
+	var farthest_d := -1.0
 	var free_one: Node = null
 	var weakest: Node = null
 	var weakest_score := INF
@@ -708,18 +724,25 @@ func _acquire(pool: Array, key: String) -> Node:
 				free_one = n
 			continue
 		var t0: int = n.get_meta("t0", 0)
-		if n.get_meta("fam", "") == fam:
+		if n.get_meta("fam", "") == fam and not (near and n.has_meta("fade")):      # gasnący nie zajmuje miejsca najbliższym
 			same += 1
 			if float(t0) < oldest_same_t:
 				oldest_same_t = float(t0)
 				oldest_same = n
+			if near and n.global_position.distance_to(_listener_pos) > farthest_d:
+				farthest_d = n.global_position.distance_to(_listener_pos)
+				farthest = n
 		# wynik kradzieży: niski priorytet i stary głos = pierwszy do wyrzucenia
 		var score := float(n.get_meta("prio", 40)) * 100000.0 + float(t0)
 		if score < weakest_score:
 			weakest_score = score
 			weakest = n
 	var chosen: Node = null
-	if same >= max_n and oldest_same != null:
+	if same >= max_n and near:
+		if at.distance_to(_listener_pos) >= farthest_d:
+			return null
+		chosen = farthest
+	elif same >= max_n and oldest_same != null:
 		chosen = oldest_same
 	elif free_one != null:
 		chosen = free_one
@@ -737,10 +760,35 @@ func _acquire(pool: Array, key: String) -> Node:
 	return chosen
 
 
-## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
-func fade_voices(fam: String, secs := 0.08) -> void:
+## Czy rodzina `fam` minęła swój odstęp, czyli czy nowy głos w ogóle ma szansę zagrać (przed uciszeniem starego dla niego).
+func gap_ok(fam: String) -> bool:
+	var v := _voice(fam + "_1")
+	return int(v[2]) <= 0 or int(v[0]) >= 90 or Time.get_ticks_msec() - int(_last_ms.get(fam, -100000)) >= int(v[2])
+
+
+## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy).
+func owner_plays(fam: String, owner_id: int) -> bool:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade"):
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade"):
+			return true
+	return false
+
+
+## Grający głos zmienia właściciela i miejsce (para Ślepców z jednym klekotem: pierwszy zamilkł, drugi szykuje się dalej).
+func hand_over(fam: String, from_id: int, to_id: int, pos: Vector2) -> void:
+	for n: AudioStreamPlayer2D in _pos_pool:
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == from_id and not n.has_meta("fade"):
+			var place := _placement(pos)
+			n.set_meta("owner", to_id)
+			n.position = place[0]
+			n.bus = _tier_bus(String(n.get_meta("bus", BUS_WORLD)), int(place[1]))      # nowy właściciel może stać za ścianą
+
+
+## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
+## `owner_id` (id wroga z `play_variant_at`): tylko jego głosy, drugi osobnik tego rodzaju gra dalej; 0 — cała rodzina.
+func fade_voices(fam: String, secs := 0.08, owner_id := 0) -> void:
+	for n: AudioStreamPlayer2D in _pos_pool:
+		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade") or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
 			continue
 		var tw := create_tween()
 		n.set_meta("fade", tw)
@@ -751,9 +799,10 @@ func fade_voices(fam: String, secs := 0.08) -> void:
 
 
 func _kill_fade(n: Node) -> void:
-	if n.has_meta("fade"):
-		(n.get_meta("fade") as Tween).kill()
-		n.remove_meta("fade")
+	for m in ["fade", "rise"]:
+		if n.has_meta(m):
+			(n.get_meta(m) as Tween).kill()
+			n.remove_meta(m)
 
 
 # ---------------------------------------------------------------- one-shoty
@@ -786,8 +835,9 @@ func play_variant(base: String, count: int, bus: String = BUS_WEAPONS,
 
 
 ## Gra dźwięku w świecie: pozycyjny, z attenuation i z propagacją przez ściany. `captioned` false: podkład pod dźwiękiem, który ma własny napis.
+## `from` (s w pliku): zapowiedź krótsza niż jej dźwięk rusza od środka, żeby kulminacja i tak padła z ciosem.
 func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, captioned := true) -> void:
+		vol_db := 0.0, pitch := 1.0, captioned := true, from := 0.0, owner_id := 0) -> void:
 	if not _enabled:
 		return
 	# poza zasięgiem słyszalności nie zajmujemy głosu
@@ -804,7 +854,7 @@ func play_at(key: String, pos: Vector2, bus: String = BUS_WORLD,
 					_caption(key, pos)
 				return
 			vol_db += linear_to_db(cos(t * PI * 0.5))
-	_emit_at(key, place, bus, vol_db, pitch)
+	_emit_at(key, place, bus, vol_db, pitch, from, owner_id)
 	if captioned:
 		_caption(key, pos)
 	if key.begins_with("explosion"):
@@ -832,11 +882,11 @@ func _far(key: String) -> Array:
 
 
 ## Jeden głos pozycyjny w miejscu wyznaczonym przez _placement(): [pozycja, stopień zasłonięcia].
-func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float) -> void:
+func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: float, from := 0.0, owner_id := 0) -> void:
 	var s := stream(key)
 	if s == null:
 		return
-	var p := _acquire(_pos_pool, key) as AudioStreamPlayer2D
+	var p := _acquire(_pos_pool, key, place[0]) as AudioStreamPlayer2D
 	if p == null:
 		return
 	p.stream = s
@@ -847,16 +897,23 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 	p.bus = _tier_bus(bus, int(place[1]))
 	p.volume_db = vol_db
 	p.pitch_scale = pitch
-	p.play()
+	p.set_meta("owner", owner_id)
+	p.set_meta("bus", bus)
+	p.play(from)
+	if from > 0.0:                                # start w środku próbki: 20 ms narastania zamiast trzasku
+		p.volume_db = vol_db - 40.0
+		var rise := create_tween()
+		p.set_meta("rise", rise)                  # osobno od „fade”: taki głos wolno zaraz wyciszyć
+		rise.tween_property(p, "volume_db", vol_db, 0.02)
 	_weather_signal(key)
 
 
 func play_variant_at(base: String, count: int, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06) -> void:
+		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0) -> void:
 	if variant(base, count) < 0:
 		return
 	play_at(pick(base, count), pos, bus, vol_db + randf_range(-1.0, 1.0),
-		pitch + randf_range(-pitch_jitter, pitch_jitter))
+		pitch + randf_range(-pitch_jitter, pitch_jitter), true, 0.0, owner_id)
 
 
 ## --- powierzchnie pod stopami -------------------------------------------
@@ -2016,6 +2073,11 @@ func _caption(key: String, pos: Vector2) -> void:
 		return
 	_last_caption[text] = now
 	caption.emit(text, pos, int(c[1]))
+
+
+## Skąd słucha gracz przy tym komputerze (px).
+func listener() -> Vector2:
+	return _listener_pos
 
 
 ## Napis dla dźwięku, którego nie gra `play_at` (np. pętla `start_loop_at`): ten sam zasięg i odstęp co przy zwykłych dźwiękach.

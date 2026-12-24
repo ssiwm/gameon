@@ -207,8 +207,9 @@ func _draw_image(floor_y: float) -> void:
 	var w := src.size * s
 	var pos := Vector2(roundf((size.x - w.x) * 0.5), floor_y - w.y)
 	var unknown := bool(spec.get("unknown", false))
-	if not thumb or src.size.y >= tsz.y:
-		_shadow(pos.x + w.x * 0.5, floor_y, w.x * 0.9)
+	if (not thumb or src.size.y >= tsz.y) and not bool(spec.get("on_water", false)):      # Pijawka stoi w wodzie, nie na podłodze
+		var sh: Vector2 = spec.get("shadow", Vector2(0.5, 0.9))
+		_shadow(pos.x + w.x * sh.x, floor_y, w.x * sh.y)
 	draw_texture_rect_region(_tex, Rect2(pos, w), src, Color(0.03, 0.03, 0.03, 0.92) if unknown else Color.WHITE)
 	if unknown and not thumb:
 		var f := get_theme_default_font()

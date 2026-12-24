@@ -10,6 +10,7 @@ const Enemy := preload("res://scripts/enemy.gd")
 const Leech := preload("res://scripts/leech.gd")
 const Boss := preload("res://scripts/boss.gd")
 const Nest := preload("res://scripts/nest.gd")
+const Flare := preload("res://scripts/flare.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -41,11 +42,11 @@ const ENEMIES := [
 		"Hangs from the ceiling above a passage and drops on whoever walks under it.",
 		"Look up before you cross a gap, and keep moving."],
 	["slepiec", "slepiec", "idle", "BLIND ONE", "Blind hunter",
-		"Cannot see — only hears. Walks to the source of the last noise and searches around it.",
-		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running."],
+		"Cannot see — only hears. Walks to the source of the last noise and searches around it. Every so often it stops, clicks and listens. A click and the head jerks up: it heard something quiet. Head drops fast: it is about to charge. A shriek: it is already running.",
+		"Crouch ({crouch}) and walk past, but keep two meters away. Activate the lure here ({overcharge}) and move away. Loud guns and the lure bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
-		"Stands motionless and listens. If it sees or hears you it screams, and every enemy nearby gets a trail to your position.",
-		"Kill it quietly — the machete is almost silent — or avoid its line of sight altogether."],
+		"Stands motionless and listens; a few of them doze, hunched and snoring with their eyes almost out, until light or noise wakes them. If it sees or hears you, it draws a breath and screams, and enemies nearby converge on the scream. Repeat screams carry less far, and after a few it goes silent until things calm down.",
+		"Watch its eyes and ears. Both ears prick up and the head holds still on a sound: freeze. Eyes flare up: it noticed you. Ears fold back: the scream is a blink away. Kill it before that. While it screams, a shield stops {shield}% of the damage; only a melee hit gets through in full. A machete in the back kills it without a sound, asleep or not. It sees in every direction and turns to face you, so go for a dozing one, or strike while it is staring at a teammate. Crouch: it notices you later."],
 	["mimik", "mimik", "idle", "MIMIC", "Mimic",
 		"Stands like a teammate and calls for help over the radio — or lies among the dead, waiting for someone to search it. Whoever comes close is grabbed and held.",
 		"Standing: no hearts above its head, its weapon never comes up. Lying: no blood under the body. Downed teammate (co-op): check the team panel before you revive — your real teammate is not down, and its timer stops at 0. Its eyes catch your flashlight, and keep the beam on it and its chest starts to rise. Scream and listen: it answers half a second later with your own scream, a little too low. A long look with the flashlight or a shot exposes it. Grabbed: hit it with your melee to break free — a teammate frees you with a shotgun, a harpoon or enough damage. While it changes shape it takes extra damage — that is the moment to shoot."],
@@ -87,6 +88,8 @@ static func bestiary() -> Array:
 		var portrait := _portrait_of(String(e[0]), {"type": "image", "path": e[7]} if e.size() > 7 else {"type": "sprite", "sheet": e[1], "anim": e[2]})
 		out.append({"title": e[3], "tag": e[4], "accent": col, "portrait": portrait, "beast": String(e[0]),
 			"group": "ELITES" if EnemyDefs.is_elite(String(e[0])) else "COMMON", "stats": stats, "text": e[5], "tip": e[6]})
+		if d.has("shield"):
+			out.back()["tip_values"] = {"shield": _pc(float((d["shield"] as Dictionary)["reduce"]))}      # Podsłuchacz: pole ochronne w krzyku
 	out.append({"title": "STALKER", "tag": "Cannot be killed", "accent": Color(0.55, 0.75, 1.0), "beast": "stalker", "group": "SPECIAL",
 		"portrait": _portrait_of("stalker", {"type": "sprite", "sheet": "stalker", "anim": "idle"}),
 		"stats": [["HP", "∞"], ["Hunting", "5.5 m/s"], ["Lurking", "3.4 m/s"], ["Wakes at", "60% noise"], ["Sleeps at", "30% noise"], ["Reach", "0.9 m (0.5 m crouched)"]],
@@ -108,18 +111,23 @@ static func bestiary() -> Array:
 		"tip": "Jump the wave, then shoot the open maw. A flashlight to her maw during a wind-up blinds her for {stun} s. Under the floor, a lit hump takes {hump}% damage. Step off cracking floor. The lure ({overcharge}) diverts her for {lure} s: she only spits at it. Steep shots from above always do {above}%; blasts have no direction.",
 		"tip_values": {"stun": roundi(Boss.STUN_TIME), "hump": _pc(Boss.HUMP_MULT), "lure": roundi(Boss.DIVERT_TIME), "above": _pc(Boss.CLOSED_MULT)}})
 	out.append({"title": "THE LEECH", "tag": "Boss — hides under water", "accent": Color(0.35, 0.68, 0.62), "beast": "leech", "group": "BOSSES",
-		"portrait": _portrait_of("leech", {"type": "leech"}),
+		"portrait": _portrait_of("leech", {"type": "leech"}).merged({"on_water": true}),
 		"stats": [["HP", _t("%d (+%d per extra player)") % [int(Leech.BASE_HP), int(Leech.HP_PER_EXTRA_HUMAN)]],
-			["Hidden", _t("%d%% (lit %d%%)") % [int(Leech.SUB_MULT * 100.0), int(Leech.LIT_MULT * 100.0)]], ["Phase 2", "below 66% — adds"], ["Phase 3", "below 33% — scream"],
-			["Surfaced", "full damage"], ["Grab", _t("%.1f s — free: %d%% HP") % [Leech.GRAB_TIME, int(Leech.GRAB_FRAC * 100.0)]]],   # krótkie etykiety i wartości: siatka 4-kolumnowa nie może być szersza niż DETAIL_W (jak u Żyły)
-		"text": "Lives under the flooded hall's pool. Unseen in the dark: only ripples betray it — and in the dark it heals. It swims under whoever wades in the water, stands on a low catwalk or crowds the shore, telegraphs with churning rings, then bursts out, bites and grabs. A grabbed player is dragged under in three and a half seconds and goes down. From the second phase it also spits acid at anyone it cannot reach, even on the high catwalks. Its minions crawl out of the water from the start. In the later phases a tidal wave floods the low catwalks and the shore every ~25 s — it hurts and douses flares there.",
-		"tip": "Throw a flare ({flare}) or sweep the flashlight over the ripples — the shadow shows, but only 40% of your damage lands on it. Bait the ambush, then hit it while it is out of the water. A flare that lands in the water burns out in 8 s. Keep moving: the high catwalks stop its bite and the tide, but not its acid. Shoot a surfaced leech with everything; if someone is grabbed, the whole squad must hurt it and their melee counts double."})
+			["Hidden", _t("%d%% (lit %d%%)") % [_pc(Leech.SUB_MULT), _pc(Leech.LIT_MULT)]], ["Phase 2", _t("below %d%% — acid, tide") % _pc(Leech.PHASE_HP[1])], ["Phase 3", _t("below %d%% — scream") % _pc(Leech.PHASE_HP[2])],
+			["Surfaced", "full damage"], ["Grab", _t("%.1f s — free: %d%% HP") % [Leech.GRAB_TIME, _pc(Leech.GRAB_FRAC)]]],   # krótkie etykiety i wartości: siatka 4-kolumnowa nie może być szersza niż DETAIL_W (jak u Żyły)
+		"text": "Lives in the flooded hall's pool. In the dark only ripples betray it, and except on EASY it heals. It swims under anyone in the water, on a low catwalk or near the shore and bursts out, even through planks. After {grab} s a grabbed player is dragged under and downed. From phase 2 the Leech spits acid if nobody is within reach, and a tidal wave hits low catwalks and the shore every half a minute or so. In phase 3 it strikes in two places at once. It has minions.",
+		"text_values": {"grab": Upgrades.UiTheme.num_text("%.1f" % Leech.GRAB_TIME)},
+		"tip": "High catwalks stop its bite and the tide, but not the acid. A flare ({flare}) or a flashlight shows its shadow, but until it surfaces only {lit}% of your damage lands: bait it, then shoot. If it grabs someone, shoot it; the victim can too, and their melee counts double. In phase 3 a whirlpool, or water on the shore, marks the second bite. A flare burns {burn} s in the water.",
+		"tip_values": {"lit": _pc(Leech.LIT_MULT), "burn": roundi(Flare.WATER_LIFE)}})
 	return out
 
 ## Portret wpisu: render modelu 3D z art/portraits/, a gdy go brak — dotychczasowy rysunek (`fallback`).
 static func _portrait_of(id: String, fallback: Dictionary) -> Dictionary:
 	var path := PORTRAITS + id + ".png"
-	return {"type": "image", "path": path} if ResourceLoader.exists(path) else fallback
+	return {"type": "image", "path": path, "shadow": SHADOWS.get(id, Vector2(0.5, 0.9))} if ResourceLoader.exists(path) else fallback
+
+## Cień pod stopami: środek i szerokość w ułamkach szerokości portretu. Ślepiec wyciąga dłoń daleko przed siebie, więc stoi z lewej.
+const SHADOWS := {"slepiec": Vector2(0.33, 0.59)}
 
 ## Nazwa wpisu bestiariusza (klucz tłumaczenia) — komunikat o nowym wpisie.
 static func beast_name(id: String) -> String:

@@ -30,11 +30,11 @@ impact_flesh, shell, reload, reload_shell, maczeta, hkm9_flame_loop, foley_gear,
 item_pickup, medkit_pickup, scrap_pickup, tag_pickup;
 stalker_growl, stalker_shriek, stalker_step,
 stalker_whisper_loop (niski oddech),
-amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, podsluchacz_scream, leech_growl,
+amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, podsluchacz_scream, leech_growl,
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
-(braam); rzeznik_roar, zerca_grab, zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
+(braam); zerca_grab, zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
 heart_slow_loop, revive; amb_air, amb_drips. Zostały syntetyczne: kaplan_scream, moth_flutter_loop, moth_crack
 (odsłuch), alarm_bell (brak nagrania dzwonu kościelnego), mine_beep, radio_static, sygnały UI, muzyka.
 Odsłuch 2026-11-14, z nagrań: dig_dirt, dig_gravel, dig_rock (cios kilofem w strefie wydobycia).
@@ -48,6 +48,8 @@ Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap,
 pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
 Odsłuch 2026-12-23, z nagrań: gniazda Żyły (raport Zyla-AAA, Etap 7) — nest_pulse, nest_hit, nest_swell, nest_burst.
+Odsłuch 2026-12-23, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzeznik_alert, _heave, _charge, _hurt, _recover, _death (ork, yeti, potwór), _swing, _chop,
+_clang, _cut, _fall (topór, stal, upadki ciała), _skid, _leap (buty, łańcuch, żwir); zastąpiły rzeznik_roar.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
@@ -1359,6 +1361,31 @@ def _slepiec_death_bake() -> None:
         finalize("slepiec_death_%d" % (i + 1), d.reverb(x, ir("close"), wet=.2), lufs=-17.9, fade_out_ms=60)
 
 
+# Szarża i ból Ślepca z nagrań (raport Slepiec-AAA etap 5, wybór autora 2026-12-24); klik, zamach, pazury i kroki zostają syntezą w obu wersjach.
+SLEPIEC_RUSH_NEEDS = ["insect_tremble_long_1", "flutter_death_05"]
+SLEPIEC_HURT_NEEDS = ["flutter_death_05"]
+
+
+def _slepiec_rush_bake() -> None:
+    import bake_sfx
+    for i in range(2):                                               # owadzi, drżący wrzask; pod spodem trzepoczące gardło, którym też ginie
+        r = Rng(0x5F60 + i * 1931)
+        T = .88 + .06 * i
+        n = ms(T * 1000)
+        a = _clip("insect_tremble_long_1", (0.0, .55)[i], 1.2, (2.0, 3.5)[i], T, tail=.35, onset=i == 0)
+        b = _clip("flutter_death_05", (3.0, 1.1)[i], 1.2, 1.0, T, tail=.4, onset=False)
+        c = bake_sfx._clicks(n, r, .02, T - .15, .034, 1.03, 1500.0 + 200 * i, fade=.03)
+        x = d.saturate(_unit(d.filt(d.mix([(a, 1.0), (b, .5), (_unit(c), .25)], n), "hp", 110.0, order=2)), 2.0)
+        finalize("slepiec_rush_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-15.0, fade_out_ms=80)
+
+
+def _slepiec_hurt_bake() -> None:
+    for i, (t0, semis) in enumerate(((1.18, 1.0), (.70, 2.0), (4.18, 0.0))):      # urwany skrzek z najwyższych miejsc tego samego gardła
+        x = _clip("flutter_death_05", t0, .5, semis, .30 + .02 * i, tail=.14)
+        x = d.saturate(_unit(d.filt(x, "hp", 160.0, order=2)), 1.9)
+        finalize("slepiec_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.5, fade_out_ms=40)
+
+
 SCREAM_NEEDS = ["banshee_damage_07", "alien_death_01", "ethereal_pain_4"]
 SCREAM_CEIL = -6.0
 
@@ -1403,6 +1430,180 @@ def _leech_shriek_bake() -> None:
         x = d.saturate(_unit(d.filt(x, "hp", 35.0, order=2)), 2.6)
         x = d.limiter(_unit(_fade(d.reverb(x, ir("hall"), wet=.28), 1.25, 1.7)), SCREAM_CEIL)
         finalize("leech_shriek_%d" % (i + 1), x, lufs=-10.55, fade_out_ms=120)
+
+
+# Pijawka z nagrań (raport Pijawka-AAA, etap 5): woda z prawdziwych plusków i bąbli, gardło z bulgoczących i mlaszczących stworów. Układ warstw i chwile
+# uderzeń te same co w syntezie (bake_sfx.py `_leech_set`), więc obraz i dźwięk zgadzają się w obu wersjach.
+_ROCKS = (0.10, 8.16, 19.0)                                          # głazy wpadające do jeziora w lake_rock_splashes_06 [s]
+
+
+def _bed(sid: str, t0: float, dur: float, semis: float, n: int) -> np.ndarray:
+    """Fragment nagrania bez szukania ataku, przestrojony i dopełniony do `n` próbek; szczyt = 1."""
+    return _unit(d.pad_to(d.repitch(bc.src(sid, t0, dur), semis), n)[:n])
+
+
+def _wet(x: np.ndarray, lo: float = 40.0) -> np.ndarray:
+    return _unit(d.filt(x, "hp", lo, order=4))
+
+
+LEECH_WINDUP_NEEDS = ["water_bubbles_big_4", "bubble_sequence"]
+
+
+def _leech_windup_bake() -> None:
+    for i in range(3):
+        n = d.sec(.95)
+        a = _bed("water_bubbles_big_4", .52 + 1.15 * i, 1.2, 1.0 + i, n) * d.env_pts(n, [(0, .6), (.2, .65), (.8, 1), (.95, 0)])
+        b = _bed("bubble_sequence", .2 + 1.7 * i, 1.5, 6.0, n) * d.env_pts(n, [(0, .4), (.8, 1), (.95, 0)])
+        x = d.sweep(d.mix([(a, 1.0), (_wet(b, 200.0), .7)], n), "lp", d.env_pts(n, [(0, 900), (.8, 5200), (.95, 3000)]), .7)
+        finalize("leech_windup_%d" % (i + 1), d.saturate(_wet(x, 60.0), 1.4), lufs=-19.0, fade_out_ms=60)
+
+
+LEECH_SUCK_NEEDS = ["drain_suction", "aquatic_gurgling_2", "bubble_sequence"]
+
+
+def _leech_suck_bake() -> None:
+    n = d.sec(2.7)
+    x = np.zeros(d.sec(3.4))
+    for k in range(3):                                           # trzy łyki: zassanie z gulgoczącego odpływu, przełknięcie i cichy bulgot gardła
+        m = d.sec(.8)
+        a = _bed("drain_suction", .55 + .62 * k, .55, -5.0, m) * d.env_pts(m, [(0, 0), (.1, .6), (.38, 1), (.5, .25), (.8, 0)])
+        g = _bed("aquatic_gurgling_2", (1.1, 1.9, 2.9)[k], .5, -9.0, m) * d.env_pts(m, [(0, 0), (.35, .3), (.5, 1), (.8, 0)])
+        part = d.mix([(d.lp(a, 1500.0), 1.0), (d.lp(g, 1800.0), .55), (thump(.18, 120, 55, .03, .05), .8, .47)], m)
+        st = d.sec(.9 * k)
+        x[st:st + m] += part[:m]
+    bed = d.seam_xfade(d.lp(d.repitch(bc.src("aquatic_gurgling_2", 1.0, 2.2), -10.0), 700.0), d.sec(.3))       # cichy bulgot gardła między łykami: bez niego pętla urywała się do ciszy
+    x = _unit(d.fold_loop(x, n)) + .22 * _unit(d.fold_loop(bed, n))
+    finalize("leech_suck_loop", d.circ_filter(x, lambda z: d.filt(z, "hp", 50.0, order=2)), loop=True, lufs=-20.0)
+
+
+LEECH_DRAG_NEEDS = ["bath_dunk", "uw_splash_large_06", "water_bubbles_big_4", "uw_move_deep_15"]
+
+
+def _leech_drag_bake() -> None:
+    for i in range(2):
+        n = d.sec(2.3)
+        dunk = _clip("bath_dunk", (.12, 8.55)[i], 1.4, -4.0, 1.2, tail=.6)
+        under = _bed("uw_splash_large_06", .25, 2.4, 0.0, n) * d.env_pts(n, [(0, .4), (.2, 1), (2.3, 0)])
+        bub = d.lp(_bed("water_bubbles_big_4", .4 + 1.6 * i, 2.0, -3.0, n), 1100.0) * d.env_pts(n, [(0, 0), (.35, 1), (1.3, .7), (2.3, 0)])
+        move = _bed("uw_move_deep_15", .5, 1.6, -3.0, n) * d.env_pts(n, [(0, .3), (.4, 1), (2.3, 0)])
+        x = d.mix([(_wet(dunk), 1.0), (_wet(under), .7), (_unit(bub), .55), (move, .4)], n)
+        x = d.sweep(x, "lp", d.env_pts(n, [(0, 9000), (.25, 7000), (.6, 1100), (2.3, 600)]), .7)
+        finalize("leech_drag_%d" % (i + 1), d.reverb(d.saturate(_wet(x), 1.4), ir("hall"), wet=.14, keep_len=True), lufs=-14.0, fade_out_ms=350)
+
+
+LEECH_DIVE_NEEDS = ["bath_dunk", "water_movement_large_009"]
+
+
+def _leech_dive_bake() -> None:
+    for i in range(2):
+        x = d.mix([(_wet(_clip("bath_dunk", (4.76, 3.45)[i], 1.3, -3.0, 1.2, tail=.6)), 1.0), (_wet(_clip("water_movement_large_009", .05, 1.4, -1.0, 1.3, tail=.6)), .6)], d.sec(1.3))
+        finalize("leech_dive_%d" % (i + 1), d.reverb(_wet(x), ir("close"), wet=.12), lufs=-18.0, fade_out_ms=200)
+
+
+LEECH_SPIT_CHARGE_NEEDS = ["puke_burst", "aquatic_gurgling_2", "drain_suction"]
+
+
+def _leech_spit_charge_bake() -> None:
+    for i in range(2):
+        n = d.sec(.95)
+        inh = _bed("puke_burst", .40, .5, -7.0, n)                                             # wyrzut puszczony od tyłu: dławiący wdech
+        m = min(n, d.sec(.75))
+        inh = _unit(d.pad_to(inh[:m][::-1], n)) * d.env_pts(n, [(0, .3), (.6, 1), (.8, .3), (.95, 0)])
+        gurg = _bed("aquatic_gurgling_2", (1.05, 1.75)[i], .8, -8.0, n) * d.env_pts(n, [(0, .8), (.25, .7), (.7, 1), (.95, 0)])
+        drain = d.lp(_bed("drain_suction", .1, .8, -7.0, n), 1200.0) * d.env_pts(n, [(0, .5), (.75, 1), (.95, 0)])
+        finalize("leech_spit_charge_%d" % (i + 1), d.reverb(d.saturate(_wet(d.mix([(inh, 1.0), (gurg, .7), (_unit(drain), .4)], n), 60.0), 1.7), ir("close"), wet=.12), lufs=-17.0, fade_out_ms=40)
+
+
+LEECH_ACID_NEEDS = ["mud_splat_heavy_03", "acid_soak_hard_03"]
+
+
+def _leech_acid_bake() -> None:
+    for i in range(3):
+        n = d.sec(.95)
+        soak = d.filt(_bed("acid_soak_hard_03", .15 + .5 * i, 1.0, 3.0, n), "hp", 900.0, order=2) * d.env_pts(n, [(0, .3), (.05, 1), (.35, .5), (.95, 0)])
+        x = d.mix([(_wet(_clip("mud_splat_heavy_03", .05, .5, 4.0 + i, .35, tail=.2), 90.0), 1.0), (_unit(soak), .5)], n)
+        finalize("leech_acid_%d" % (i + 1), _wet(x, 80.0), lufs=-18.0, fade_out_ms=150)
+
+
+LEECH_SWIM_NEEDS = ["uw_move_deep_15", "water_movement_large_009", "liquid_bubble_cavity"]
+
+
+def _leech_swim_bake() -> None:
+    n = d.sec(4.0)
+    x = np.zeros(d.sec(5.2))
+    for k in range(2):                                           # dwa ruchy ciała na obieg, pod nimi rzadkie bąble
+        m = d.sec(2.6)
+        a = _bed("uw_move_deep_15", (.3, .55)[k], 2.0, (-4.0, -6.0)[k], m) * d.env_pts(m, [(0, 0), (.8, 1), (1.4, .7), (2.6, 0)])
+        b = d.lp(_bed("water_movement_large_009", .1 + .4 * k, 2.2, -4.0, m), 700.0) * d.env_pts(m, [(0, 0), (.7, 1), (2.6, 0)])
+        st = d.sec(2.0 * k)
+        x[st:st + m] += (a * .8 + _unit(b) * .7)[:m]
+    bub = d.seam_xfade(d.lp(bc.src("liquid_bubble_cavity", 2.0, 4.4), 800.0), d.sec(.4))[:n]
+    x = _unit(d.fold_loop(x, n)) + .25 * _unit(d.pad_to(bub, n))
+    finalize("leech_swim_loop", d.circ_filter(x, lambda z: d.filt(z, "hp", 50.0, order=2)), loop=True, lufs=-26.0)
+
+
+LEECH_SURGE_NEEDS = ["wave_splash_large_21", "lake_rock_splashes_06", "uw_splash_large_06", "drain_suction", "bath_dunk"]
+
+
+def _leech_surge_bake() -> None:
+    n = d.sec(2.3)
+    pull = _wet(_bed("wave_splash_large_21", 3.6, 2.6, -5.0, n), 45.0)
+    deep = _wet(_bed("uw_splash_large_06", .3, 2.4, -3.0, n), 35.0)
+    swell = d.env_pts(n, [(0, .06), (1.2, .4), (2.1, 1), (2.3, 0)])
+    x = d.sweep(d.mix([(pull, 1.0), (deep, .6), (d.osc("sine", d.glide(41.0, 70.0, n), n), .16)], n) * swell, "lp", d.env_pts(n, [(0, 400), (2.1, 3600), (2.3, 1500)]), .7)
+    finalize("leech_surge_warn_1", d.saturate(_wet(x, 32.0), 1.5), lufs=-16.0, fade_out_ms=120)
+    for i in range(2):
+        n = d.sec(3.2)
+        wave = _bed("wave_splash_large_21", .5, 3.4, -4.0 - i, n) * d.env_pts(n, [(0, 0), (.02, 1), (1.4, .6), (3.2, 0)])
+        rock = _clip("lake_rock_splashes_06", _ROCKS[i], 3.0, -7.0 + i, 3.0, tail=1.4)
+        x = d.mix([(_wet(wave, 45.0), 1.0), (_wet(rock), .9), (thump(1.0, 70, 28, .2, .4), .9)], n)
+        finalize("leech_surge_hit_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 30.0), 1.7), ir("hall"), wet=.16, keep_len=True), lufs=-12.0, fade_out_ms=600)
+    n = d.sec(2.2)
+    run = _wet(_bed("wave_splash_large_21", 5.2, 2.4, -1.0, n), 70.0) * d.env_pts(n, [(0, 0), (.12, 1), (1.2, .5), (2.2, 0)])
+    drain = _bed("drain_suction", .1, 2.2, -4.0, n) * d.env_pts(n, [(0, 0), (.6, .6), (1.4, 1), (2.2, 0)])
+    finalize("leech_surge_fall_1", _wet(d.mix([(run, 1.0), (d.lp(drain, 1400.0), .5)], n), 50.0), lufs=-18.0, fade_out_ms=300)
+
+
+LEECH_HURT_NEEDS = ["swamp_fish_damage_08", "seabeast_pain_04", "aquatic_gurgling_2"]
+
+
+def _leech_hurt_bake() -> None:
+    for i in range(3):
+        fish = _clip("swamp_fish_damage_08", .20 + .05 * i, .6, (-3.0, -5.0, -6.5)[i], .5, tail=.28, onset=False)
+        fish = fish * d.env_pts(len(fish), [(0, 1), (.15, .8), (.5, .3)])
+        beast = _clip("seabeast_pain_04", (.3, 1.3, 2.3)[i], .6, -5.0, .45, tail=.25, onset=False)
+        gurg = _clip("aquatic_gurgling_2", (1.3, 2.3, .1)[i], .5, -4.0, .5, tail=.2, onset=False)
+        x = d.mix([(fish, 1.0), (beast, .45), (gurg, .45, .06)], ms(600))
+        finalize("leech_hurt_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 80.0), 1.8), ir("close"), wet=.14), lufs=-15.0, fade_out_ms=80)
+
+
+LEECH_ROAR_NEEDS = ["seabeast_pain_04", "aquatic_gurgling_2", "large_beast_taunt_03"]
+
+
+def _leech_roar_bake() -> None:
+    for i in range(2):
+        n = d.sec(1.9)
+        beast = _bed("seabeast_pain_04", (.2, 2.0)[i], 2.2, (-6.0, -8.0)[i], n) * d.env_pts(n, [(0, 0), (.15, .6), (.7, 1), (1.3, .7), (1.9, 0)])
+        low = _bed("large_beast_taunt_03", 0.0, 1.6, -5.0, n) * d.env_pts(n, [(0, 0), (.05, 1), (1.0, .7), (1.9, 0)])
+        gurg = _bed("aquatic_gurgling_2", (1.0, 2.3)[i], 1.5, -7.0, n) * d.env_pts(n, [(0, .5), (.5, 1), (1.9, 0)])
+        x = d.saturate(_wet(d.mix([(beast, 1.0), (low, .7), (gurg, .7)], n), 35.0), 2.4)
+        finalize("leech_roar_%d" % (i + 1), d.limiter(_unit(d.reverb(x, ir("hall"), wet=.25, keep_len=True)), SCREAM_CEIL), lufs=-11.0, fade_out_ms=250)
+
+
+LEECH_DEATH_NEEDS = ["sea_beast_yell_04", "seabeast_pain_04", "aquatic_gurgling_2", "lake_rock_splashes_06", "water_bubbles_big_4"]
+
+
+def _leech_death_bake() -> None:
+    for i in range(2):
+        n = d.sec(3.3)
+        yell = _bed(("sea_beast_yell_04", "seabeast_pain_04")[i], (.2, .4)[i], 1.4, -4.0, n) * d.env_pts(n, [(0, 0), (.02, 1), (.7, .8), (1.2, .2), (1.5, 0), (3.3, 0)])
+        gurg = _bed("aquatic_gurgling_2", (.0, 1.0)[i], 2.6, -9.0, n) * d.env_pts(n, [(0, .3), (.8, 1), (1.8, .5), (2.6, 0), (3.3, 0)])
+        fall = _clip("lake_rock_splashes_06", _ROCKS[2 - i], 2.2, -4.0, 2.0, tail=1.0)
+        bub = d.lp(_bed("water_bubbles_big_4", .5, 3.0, -4.0, n), 1000.0) * d.env_pts(n, [(0, 0), (1.3, 0), (1.7, 1), (2.6, .4), (3.3, 0)])
+        x = d.mix([(yell, 1.0), (gurg, .8), (_unit(bub), .4)], n)
+        finalize("leech_death_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 32.0), 1.8), ir("hall"), wet=.2, keep_len=True), lufs=-12.9, fade_out_ms=500)
+        x = d.mix([(_wet(fall), .9), (thump(.6, 90, 32, .1, .24), .6)], d.sec(2.18))                 # zwalenie ciała do wody: gra je widok w chwili upadku (view3d.gd `_leech_fall`)
+        finalize("leech_fall_%d" % (i + 1), d.reverb(d.saturate(_wet(x, 32.0), 1.8), ir("hall"), wet=.2, keep_len=True), lufs=-15.0, fade_out_ms=500)
 
 
 ZYLA_ROAR_NEEDS = ["dragon_roar_01", "large_beast_taunt_03", "behemoth_talk_04", "large_monster11_roar03"]
@@ -1869,20 +2070,193 @@ def _thud_bake() -> None:
         finalize("amb_thud_%d" % (i + 1), x, lufs=-24.0, fade_out_ms=500)
 
 
-# --- Rzeźnik: ryk trolla (wariant 2: ryk potwora) obniżony o 3 półtony, warkot wilkołaka pod spodem, oktawa w dół i dudnienie.
-RZEZNIK_NEEDS = ["troll_growl_long_05", "monster_roar_growl_009", "werewolf_growl_06"]
+# --- Rzeźnik, własna rodzina (raport Rzeznik-AAA S1–S3, etap 5). Głos: jeden aktor (ork z biblioteki Sounds Great) obniżony o 4–6 półtonów,
+# z warkotem trolla pod spodem i oktawą w dół — brzmi jak jedna klatka piersiowa we wszystkich zdarzeniach. Tasak: topór
+# dwuręczny (świst, ciało) i upuszczany topór (dźwięk stali). Kroki zostają wspólne (step_*, land_hard): autor odrzucił własne po odsłuchu 2026-12-23.
+RZEZNIK_HEAVE_NEEDS = ["yeti_breathe_05", "orc_attack_charged_03", "troll_taunt_03", "sword_slow_scrapes", "chain_clinking_04"]
+RZEZNIK_SWING_NEEDS = ["swing_large_03", "blade_swing_scrape_14", "orc_attack_vo_04", "orc_attack_7", "orc_injured_5"]
+RZEZNIK_CHOP_NEEDS = ["axe_whoosh_impact_003", "rock_into_gravel_06", "axe_drops"]
+RZEZNIK_CLANG_NEEDS = ["metal_plate_hit_02", "axe_drops", "stone_steel_bar_010", "sawblade_drop"]
+RZEZNIK_CUT_NEEDS = ["axe_flesh_hit", "gore_flesh_rip"]
+RZEZNIK_ALERT_NEEDS = ["orc_attack_charged_03", "troll_growl_long_05", "monster_roar_growl_009", "yeti_breathe_05"]
+RZEZNIK_CHARGE_NEEDS = ["troll_growl_long_05", "werewolf_growl_06", "orc_attack_7", "orc_attack_vo_04", "creature_step_damp", "chain_clinking_04"]
+RZEZNIK_HURT_NEEDS = ["orc_injured_5", "orc_pain_scream_5", "orc_surprise_2"]
+RZEZNIK_RECOVER_NEEDS = ["yeti_breathe_05", "orc_surprise_2", "chain_move_vshort"]
+RZEZNIK_DEATH_NEEDS = ["orc_pain_scream_5", "monster_pain_death_121", "yeti_groan_21", "gore_squeeze_air"]
+RZEZNIK_FALL_NEEDS = ["bodyfall_dirt_10", "bodyfall_concrete_02", "axe_drops", "chain_drop_close", "armor_body_drop"]
+RZEZNIK_LEAP_NEEDS = ["orc_attack_vo_04", "orc_attack_7", "creature_step_damp", "chain_move_vshort"]
+RZEZNIK_SKID_NEEDS = ["rock_drag_029", "rock_drag_003", "rock_into_gravel_06", "chain_clinking_04"]
 
 
-def _rzeznik_roar_bake() -> None:
-    for i, (sid, t0) in enumerate((("troll_growl_long_05", 0.07), ("monster_roar_growl_009", 0.03))):
-        n = d.sec(1.2 + .1 * i)
+def _rz_voice(x: np.ndarray, under: np.ndarray | None, n: int, g_under: float = .4, sub: float = .35, drive: float = 1.9) -> np.ndarray:
+    """Wspólna klatka piersiowa Rzeźnika: głos, warkot pod spodem i oktawa w dół tego samego głosu."""
+    low = _unit(d.lp(d.repitch(x, -12.0)[:len(x)], 170.0))
+    parts = [(x, 1.0), (low, sub)]
+    if under is not None:
+        parts.append((under, g_under))
+    return d.saturate(_unit(d.filt(d.mix(parts, n), "hp", 42.0, order=2)), drive)
+
+
+def _rzeznik_heave_bake() -> None:
+    n = ms(780)
+    for i in range(2):
+        inh = _clip("yeti_breathe_05", (.15, 1.25)[i], .5, 2.0, .30, tail=.12, onset=False)
+        v = _clip("orc_attack_charged_03", (.12, .95)[i], .75, -6.0 - i, .785, tail=.012, onset=False)
+        g = _clip("troll_taunt_03", (1.2, 2.4)[i], .8, -5.0, .785, tail=.012, onset=False)
+        rise = d.env_pts(n, [(0, 0), (.12, .10), (.35, .45), (.75, 1.0), (.77, .95), (.78, 0)])
+        voice = _rz_voice(d.pad_to(v, n), d.pad_to(g, n), n, .5, .3, 1.7) * rise
+        blade = d.filt(_clip("sword_slow_scrapes", (.2, 2.5)[i], .5, -9.0, .42, tail=.25, onset=False), "hp", 350.0, order=2)
+        ch = _clip("chain_clinking_04", .68, .3, -4.0, .3, tail=.15, onset=False)
+        x = d.mix([(voice, 1.0), (inh, .40), (blade, .14, .10), (ch, .10, .22)], n)
+        finalize("rzeznik_heave_%d" % (i + 1), d.limiter(_unit(x), -3.0), lufs=-15.0, fade_out_ms=12)
+
+
+def _rzeznik_swing_bake() -> None:
+    for i, (sid, semis) in enumerate((("orc_attack_vo_04", -4.0), ("orc_attack_7", -5.0), ("orc_injured_5", -4.5))):
+        n = ms(340)
+        air = _clip("swing_large_03", .175, .4, -2.0 - i, .28, tail=.18, onset=False)              # od narastania: szczyt ok. 40 ms po starcie
+        edge = d.filt(_clip("blade_swing_scrape_14", .05, .45, -7.0 - i, .26, tail=.18, onset=False), "bp", 1500.0, .7)
+        v = _clip(sid, 0.0, .5, semis, .32, tail=.16)
+        x = d.mix([(air, 1.0), (_unit(edge), .40), (_rz_voice(v, None, len(v), sub=.3, drive=1.6), .60)], n)
+        x = x * d.env_pts(n, [(0, .6), (.035, 1), (.09, .75), (.18, .28), (n / d.SR, 0)])
+        finalize("rzeznik_swing_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 40.0, order=2)), 1.5), -4.0), lufs=-15.5, fade_out_ms=50)
+
+
+_RZ_DROPS = (.165, 2.505, 7.295)                                      # pierwsze uderzenia stali w axe_drops [s]
+
+
+def _rzeznik_chop_bake() -> None:
+    for i, t0 in enumerate(_RZ_DROPS):
+        n = ms(560)
+        hit = _clip("axe_whoosh_impact_003", .122, .4, -3.0 - i, .32, tail=.2)      # samo uderzenie: świst przed nim gra osobno
+        dirt = _clip("rock_into_gravel_06", .05, .6, -4.0 - 1.5 * i, .50, tail=.3)
+        steel = d.lp(_clip("axe_drops", t0 - .02, .3, -7.0, .20, tail=.15), 2600.0)                  # grunt tłumi dzwonienie
+        x = d.mix([(hit, 1.0), (thump(.34, 104.0 - 4 * i, 34.0, .035, .09), .55), (dirt, .95, .004), (steel, .55, .002)], n)
+        finalize("rzeznik_chop_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 34.0, order=2)), 3.0), -5.0), lufs=-14.0, fade_out_ms=120)
+
+
+def _rzeznik_clang_bake() -> None:
+    for i, t0 in enumerate(_RZ_DROPS):
+        n = ms(900)
+        plate = _clip("metal_plate_hit_02", 0.0, 1.0, -2.0 - i, .60, tail=.4)
+        steel = _clip("axe_drops", t0 - .02, .5, -5.0 - i, .55, tail=.4)
+        stone = _clip("stone_steel_bar_010", 0.0, .4, -4.0, .25, tail=.15)
+        ringing = d.filt(_clip("sawblade_drop", 0.0, .8, -8.0, .85, tail=.6), "bp", 1300.0, .5)
+        x = d.mix([(plate, .9), (steel, .55, .001), (stone, .5), (_unit(ringing), .22, .01), (thump(.28, 118.0, 42.0, .03, .07), .6)], n)
+        finalize("rzeznik_clang_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 40.0, order=2)), 2.4), -5.0), lufs=-14.0, fade_out_ms=200)
+
+
+def _rzeznik_cut_bake() -> None:
+    for i, t0 in enumerate((.115, 4.955)):
+        n = ms(480)
+        hit = _clip("axe_flesh_hit", t0, .6, -2.0 - i, .42, tail=.2)
+        rip = _clip("gore_flesh_rip", .08 + .5 * i, .45, -3.0, .34, tail=.2)
+        x = d.mix([(hit, 1.0), (rip, .35, .03), (thump(.22, 125.0, 45.0, .03, .06), .6)], n)
+        finalize("rzeznik_cut_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 38.0, order=2)), 1.7), -4.0), lufs=-14.0, fade_out_ms=100)
+
+
+def _rzeznik_alert_bake() -> None:
+    for i in range(2):
+        n = ms(1350 + 60 * i)
         T = n / d.SR
-        v = _clip(sid, t0, T + .3, -3.0, T, tail=.3)
-        low = _clip("werewolf_growl_06", 0.19 + 1.5 * i, T + .3, -5.0, T, tail=.3, onset=(i == 0))
-        sub = _unit(d.lp(d.repitch(v, -12.0)[:len(v)], 160.0))
-        x = d.mix([(v, 1.0), (low, .55, .03), (sub, .35), (thump(.5, 70, 32, .1, .16), .5, .1)], n)
-        x = d.saturate(_unit(d.filt(x, "hp", 45.0, order=2)), 2.2)
-        finalize("rzeznik_roar_%d" % (i + 1), d.reverb(x, ir("room"), wet=.22, keep_len=True), lufs=-12.6, fade_out_ms=100)
+        inh = _clip("yeti_breathe_05", (2.35, 3.90)[i], .4, 3.0, .20, tail=.08, onset=False)
+        v = _clip("orc_attack_charged_03", (.95, .10)[i], 1.6, -5.0 - .7 * i, T - .12, tail=.55, onset=False)
+        sid, t0 = (("troll_growl_long_05", .07), ("monster_roar_growl_009", .03))[i]
+        g = _clip(sid, t0, T + .2, -4.0, T - .12, tail=.5)
+        env = d.env_pts(n, [(0, .15), (.08, .5), (.16, 1.0), (.62, .95), (T, .5)])                  # szczyt razem z obłokami pary (0,20–0,50 s)
+        x = _rz_voice(d.pad_to(d.at(v, .10), n), d.pad_to(d.at(g, .08), n), n, .6, .4, 2.3) * env
+        x = d.mix([(x, 1.0), (inh, .25)], n)
+        finalize("rzeznik_alert_%d" % (i + 1), d.reverb(x, ir("room"), wet=.18, keep_len=True), lufs=-11.5, fade_out_ms=200)
+
+
+def _rzeznik_charge_bake() -> None:
+    for i in range(2):
+        n = ms(1500)
+        T = n / d.SR
+        g = _clip("troll_growl_long_05", (.9, 1.9)[i], 1.2, -6.0, 1.15, tail=.2, onset=False)
+        w = _clip("werewolf_growl_06", (1.7, 3.2)[i], 1.2, -6.0, 1.15, tail=.2, onset=False)
+        rise = d.env_pts(n, [(0, .5), (.12, .55), (.5, .5), (.98, 1.0), (1.12, .3), (T, 0)])
+        growl = _rz_voice(d.pad_to(g, n), d.pad_to(w, n), n, .7, .35, 1.9) * rise
+        shout = _clip("orc_attack_7", 0.0, .9, -5.0, .56, tail=.25) if i == 0 else _clip("orc_attack_vo_04", 0.0, .5, -6.0, .56, tail=.25)
+        shout = _rz_voice(shout, None, len(shout), sub=.45, drive=2.2)
+        stomp = d.mix([(_clip("creature_step_damp", .05, .6, -6.0, .3, tail=.2), 1.0), (thump(.3, 88.0, 33.0, .04, .08), .9)])
+        ch = _clip("chain_clinking_04", .68, .8, -4.0, .5, tail=.2, onset=False)
+        x = d.mix([(growl, .75), (shout, 1.1, .93), (stomp, .45, .02), (stomp, .35, .52), (ch, .07, .05)], n)
+        x = d.limiter(_unit(d.filt(x, "hp", 38.0, order=2)), -3.0)
+        finalize("rzeznik_charge_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14, keep_len=True), lufs=-12.5, fade_out_ms=150)
+
+
+def _rzeznik_hurt_bake() -> None:
+    for i, (sid, t0, dur, semis) in enumerate((("orc_injured_5", 0.0, .7, -4.0), ("orc_pain_scream_5", 1.42, .6, -5.0), ("orc_pain_scream_5", .08, .5, -6.0))):
+        n = ms(680 + 40 * i)
+        v = _clip(sid, t0, dur, semis, .60 + .04 * i, tail=.25)
+        under = _clip("orc_surprise_2", 0.0, .5, -7.0, .5, tail=.25)
+        x = _rz_voice(d.pad_to(v, n), d.pad_to(under, n), n, .35, .35, 1.9)
+        finalize("rzeznik_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.15, keep_len=True), lufs=-13.5, fade_out_ms=80)
+
+
+def _rzeznik_recover_bake() -> None:
+    for i in range(2):
+        import bake_sfx                                              # trzepot warg to ta sama synteza co w wersji publicznej
+        n = ms(600)
+        m = ms(420)
+        r = Rng(0x5ED0 + i * 1433)
+        flap = bake_sfx._snore(m, r, 24.0 + 4 * i, (("o", .7), ("gutt", 1.0)), voiced=.15, breath_f=760.0, sharp=2.2) * d.env_pts(m, [(0, 0), (.02, 1), (.2, .8), (.42, 0)])
+        ex = _clip("yeti_breathe_05", (.15, 2.40)[i], .8, -1.0, .52, tail=.2, onset=False)
+        gr = _clip("orc_surprise_2", 0.0, .5, -8.0, .42, tail=.2)
+        ch = d.filt(_clip("chain_move_vshort", .28, .6, -3.0, .45, tail=.2, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(ex, .8), (_unit(flap), .45), (_rz_voice(gr, None, len(gr)), .45, .14), (ch, .12, .03)], n) * d.env_pts(n, [(0, 1), (.42, .9), (.59, 0)])
+        finalize("rzeznik_recover_%d" % (i + 1), d.reverb(d.limiter(_unit(x), -3.0), ir("close"), wet=.12, keep_len=True), lufs=-17.0, fade_out_ms=70)
+
+
+def _rzeznik_death_bake() -> None:
+    for i in range(2):
+        n = ms(2300 + 150 * i)
+        T = n / d.SR
+        v = _clip("orc_pain_scream_5", .06, 1.25, -5.0, 1.45, tail=.6) if i == 0 else _clip("monster_pain_death_121", 0.0, 1.3, -8.0, 1.6, tail=.7)
+        g = _clip("yeti_groan_21", (.25, 3.90)[i], 1.4, -2.0, 1.3, tail=.6, onset=False)
+        gur = d.filt(_clip("gore_squeeze_air", .1 + .4 * i, .8, -8.0, .8, tail=.4, onset=False), "lp", 1800.0)
+        voice = _rz_voice(d.pad_to(v, n), None, n, sub=.4, drive=2.0)
+        x = d.mix([(voice, 1.0), (g, .50, .95), (_unit(gur), .10, .85)], n) * d.env_pts(n, [(0, 1), (1.7, .9), (T, 0)])
+        finalize("rzeznik_death_%d" % (i + 1), d.reverb(d.limiter(_unit(x), -3.0), ir("room"), wet=.16, keep_len=True), lufs=-13.0, fade_out_ms=250)
+
+
+def _rzeznik_fall_bake() -> None:
+    for i in range(2):
+        n = ms(1150)
+        a = _clip("bodyfall_dirt_10", 0.0, .8, -5.0, .85, tail=.4) if i == 0 else _clip("bodyfall_concrete_02", .10, .9, -7.0, .90, tail=.4)
+        b = _clip("bodyfall_concrete_02", .10, .7, -6.0, .75, tail=.35) if i == 0 else _clip("bodyfall_dirt_10", 0.0, .3, -3.0, .30, tail=.2)
+        blade = _clip("axe_drops", (4.88, 9.68)[i], .7, -5.0, .75, tail=.4)
+        ch = _clip("chain_drop_close", .28, .9, -4.0, .8, tail=.4, onset=False)
+        leather = _clip("armor_body_drop", .55, .6, -4.0, .5, tail=.3)
+        x = d.mix([(a, 1.0), (b, .45, .02), (thump(.45, 80.0, 28.0, .05, .13), .95), (leather, .35, .01), (blade, .24, .10 + .07 * i), (ch, .06, .08)], n)
+        finalize("rzeznik_fall_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 30.0, order=2)), 2.6), -5.0), lufs=-14.0, fade_out_ms=250)
+
+
+def _rzeznik_leap_bake() -> None:
+    """Wyskok z dołu: jeden stęk wysiłku z wybicia, bez narastania — nie może brzmieć jak zapowiedź ciosu."""
+    for i, (sid, semis) in enumerate((("orc_attack_7", -8.0), ("orc_attack_vo_04", -8.5))):
+        n = ms(520)
+        v = _clip(sid, 0.0, .5, semis, .42, tail=.22)
+        push = _clip("creature_step_damp", .05, .6, -5.0, .26, tail=.16)
+        ch = d.filt(_clip("chain_move_vshort", .28, .5, -3.0, .4, tail=.2, onset=False), "hp", 900.0, order=2)
+        x = d.mix([(_rz_voice(v, None, len(v), sub=.4, drive=1.7), 1.0, .02), (push, .5), (thump(.24, 92.0, 36.0, .03, .07), .6), (ch, .10, .06)], n)
+        finalize("rzeznik_leap_%d" % (i + 1), d.reverb(d.limiter(_unit(d.filt(x, "hp", 38.0, order=2)), -3.0), ir("close"), wet=.1, keep_len=True), lufs=-15.0, fade_out_ms=90)
+
+
+def _rzeznik_skid_bake() -> None:
+    for i in range(2):
+        n = ms(760)
+        T = n / d.SR
+        a = _clip("rock_drag_029", .70, .5, -7.0, .62, tail=.35, onset=False)
+        b = _clip("rock_drag_003", (.55, 1.15)[i], .5, -5.0, .60, tail=.35, onset=False)
+        gr = _clip("rock_into_gravel_06", .05, .6, -6.0, .62, tail=.4)
+        ch = _clip("chain_clinking_04", .68, .8, -3.0, .5, tail=.3, onset=False)
+        r = Rng(0x5EE0 + i * 1627)
+        plough = d.sweep(d.colored(n, r, .4), "bp", d.glide(820.0 + 80 * i, 340.0, n), .8) * (.65 + .35 * np.clip(_unit(d.lp(d.white(n, r), 28.0)), -1, 1))
+        x = d.mix([(_unit(plough), .55), (a, .8), (b, .7, .03), (a, .5, .22), (gr, .6), (thump(.2, 88.0, 40.0, .03, .06), .35), (ch, .08, .04)], n)
+        x = x * d.env_pts(n, [(0, .7), (.03, 1), (.35, .8), (.55, .35), (T, 0)])
+        finalize("rzeznik_skid_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 36.0, order=2)), 1.6), -4.0), lufs=-15.0, fade_out_ms=150)
 
 
 # --- Żerca: chrapliwy skrzek z syczeniem i mokrym chwytem; ukryty Żerca — dwa niskie, mokre oddechy i suchy szelest.
@@ -2101,10 +2475,23 @@ def enemies() -> None:
     bc.hybrid(_keys("wolek_strain", 2), _wolek_strain_bake, WOLEK_STRAIN_NEEDS)
     bc.hybrid(_keys("wolek_hurt", 2), _wolek_hurt_bake, WOLEK_HURT_NEEDS)
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
+    bc.hybrid(_keys("slepiec_rush", 2), _slepiec_rush_bake, SLEPIEC_RUSH_NEEDS)
+    bc.hybrid(_keys("slepiec_hurt", 3), _slepiec_hurt_bake, SLEPIEC_HURT_NEEDS)
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)
     bc.hybrid(_keys("zyla_growl", 2), _zyla_growl_bake, ZYLA_GROWL_NEEDS)
+    bc.hybrid(_keys("leech_windup", 3), _leech_windup_bake, LEECH_WINDUP_NEEDS)
+    bc.hybrid(_keys("leech_drag", 2), _leech_drag_bake, LEECH_DRAG_NEEDS)
+    bc.hybrid(_keys("leech_dive", 2), _leech_dive_bake, LEECH_DIVE_NEEDS)
+    bc.hybrid(_keys("leech_spit_charge", 2), _leech_spit_charge_bake, LEECH_SPIT_CHARGE_NEEDS)
+    bc.hybrid(_keys("leech_acid", 3), _leech_acid_bake, LEECH_ACID_NEEDS)
+    bc.hybrid(_keys("leech_hurt", 3), _leech_hurt_bake, LEECH_HURT_NEEDS)
+    bc.hybrid(_keys("leech_roar", 2), _leech_roar_bake, LEECH_ROAR_NEEDS)
+    bc.hybrid(_keys("leech_death", 2) + _keys("leech_fall", 2), _leech_death_bake, LEECH_DEATH_NEEDS)
+    bc.hybrid(["leech_suck_loop"], _leech_suck_bake, LEECH_SUCK_NEEDS)
+    bc.hybrid(["leech_swim_loop"], _leech_swim_bake, LEECH_SWIM_NEEDS)
+    bc.hybrid(["leech_surge_warn_1", "leech_surge_hit_1", "leech_surge_hit_2", "leech_surge_fall_1"], _leech_surge_bake, LEECH_SURGE_NEEDS)
     bc.hybrid(_keys("zyla_roar", 2), _zyla_roar_bake, ZYLA_ROAR_NEEDS)
     bc.hybrid(_keys("zyla_lash_windup", 2), _zyla_lash_windup_bake, ZYLA_LASH_WINDUP_NEEDS)
     bc.hybrid(_keys("zyla_lash_hit", 3), _zyla_lash_hit_bake, ZYLA_LASH_HIT_NEEDS)
@@ -2126,7 +2513,19 @@ def enemies() -> None:
     bc.hybrid(_keys("nest_hit", 3), _nest_hit_bake, NEST_HIT_NEEDS)
     bc.hybrid(_keys("nest_swell", 2), _nest_swell_bake, NEST_SWELL_NEEDS)
     bc.hybrid(_keys("nest_burst", 2), _nest_burst_bake, NEST_BURST_NEEDS)
-    bc.hybrid(_keys("rzeznik_roar", 2), _rzeznik_roar_bake, RZEZNIK_NEEDS)
+    bc.hybrid(_keys("rzeznik_heave", 2), _rzeznik_heave_bake, RZEZNIK_HEAVE_NEEDS)
+    bc.hybrid(_keys("rzeznik_swing", 3), _rzeznik_swing_bake, RZEZNIK_SWING_NEEDS)
+    bc.hybrid(_keys("rzeznik_chop", 3), _rzeznik_chop_bake, RZEZNIK_CHOP_NEEDS)
+    bc.hybrid(_keys("rzeznik_clang", 3), _rzeznik_clang_bake, RZEZNIK_CLANG_NEEDS)
+    bc.hybrid(_keys("rzeznik_cut", 2), _rzeznik_cut_bake, RZEZNIK_CUT_NEEDS)
+    bc.hybrid(_keys("rzeznik_alert", 2), _rzeznik_alert_bake, RZEZNIK_ALERT_NEEDS)
+    bc.hybrid(_keys("rzeznik_charge", 2), _rzeznik_charge_bake, RZEZNIK_CHARGE_NEEDS)
+    bc.hybrid(_keys("rzeznik_hurt", 3), _rzeznik_hurt_bake, RZEZNIK_HURT_NEEDS)
+    bc.hybrid(_keys("rzeznik_recover", 2), _rzeznik_recover_bake, RZEZNIK_RECOVER_NEEDS)
+    bc.hybrid(_keys("rzeznik_death", 2), _rzeznik_death_bake, RZEZNIK_DEATH_NEEDS)
+    bc.hybrid(_keys("rzeznik_fall", 2), _rzeznik_fall_bake, RZEZNIK_FALL_NEEDS)
+    bc.hybrid(_keys("rzeznik_skid", 2), _rzeznik_skid_bake, RZEZNIK_SKID_NEEDS)
+    bc.hybrid(_keys("rzeznik_leap", 2), _rzeznik_leap_bake, RZEZNIK_LEAP_NEEDS)
     bc.hybrid(_keys("zerca_grab", 2), _zerca_grab_bake, ZERCA_GRAB_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)
     bc.hybrid(_keys("moth_dust", 2), _moth_dust_bake, MOTH_DUST_NEEDS)

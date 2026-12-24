@@ -14,6 +14,7 @@ const DUST := {"dirt": Color(0.5, 0.42, 0.3, 0.7), "concrete": Color(0.6, 0.6, 0
 const STEP_SHAKE := Vector2(0.45, 70.0)      ## wstrząs kamery od zwykłego kroku: siła (px), zasięg (px świata) z liniowym spadkiem
 const CHARGE_SHAKE := Vector2(1.4, 170.0)    ## krok w szarży
 const SMASH_SHAKE := Vector2(3.0, 220.0)     ## pięści w grunt
+const CLEAVE_SHAKE := Vector2(2.0, 175.0)    ## tasak Rzeźnika wbija się w grunt (raport Rzeznik-AAA L6)
 const SKID_SHAKE := Vector2(1.6, 150.0)      ## początek poślizgu po szarży
 const TREAD_SHAKE := Vector2(0.4, 110.0)     ## krok Stalkera w polowaniu: ledwie drgnięcie, ale czuć go z ok. 9 m
 const LAND_SHAKE := Vector2(1.5, 170.0)      ## lądowanie Stalkera z pełnej wysokości (ok. 7 m); z niższej słabiej
@@ -22,7 +23,13 @@ const RAM_SHAKE := Vector2(1.4, 170.0)       ## …i barkiem w drzwi metalowe
 const STONE_SHAKE := Vector2(1.5, 200.0)     ## Stalker przebija lico muru (ST2.3), przy pękaniu słabiej
 const SMASH_REACH := 15.0                    ## px przed osią: tam pięści uderzają w grunt (`enemy_motion.gd` smash: dłonie 0,98 wysokości bioder przed ciałem)
 const SMASH_MARK := 2.4                      ## mnożnik średnicy śladu w gruncie (`view3d.mark_hit`)
+const CLEAVE_REACH := 20.0                   ## px przed osią: linia cięcia tasaka Rzeźnika na brzegu sylwetki gracza (`stop_gap=16, reach=22`)
+const CHOP_STAND := 13.0                     ## px: połowa szerokości ciała Rzeźnika — tak daleko za krawędź może wyjść jego oś, gdy jeszcze stoi
+const CLEAVE_MARK := 1.6                     ## mnożnik rysy na podłożu po cięciu tasakiem
 const KNUCKLE_DB := 3.0                      ## o tyle dB ciszej i trochę wyżej brzmi para kostek dłoni w galopie niż para stóp (`step`, `hand`)
+
+static var stat_chop: Array = []             ## test: [miejsce, kierunek, powierzchnia] ostatniego uderzenia tasaka w grunt
+static var stat_cleave: Array = []           ## test: [miejsce, kierunek, powierzchnia] ostatniego świstu tasaka
 
 ## Powierzchnia pod `feet` dla dźwięku i pyłu: widok 3D zna brodzenie (`view3d.feet_surface`), bez niego — kafel mapy.
 static func surface(tree: SceneTree, feet: Vector2) -> String:
@@ -217,12 +224,69 @@ static func smash(parent: Node, at: Vector2, dir: float, surf: String) -> void:
 		Feel.shake(a)
 		Feel.kick(Vector2(0.0, 2.0 * a / SMASH_SHAKE.x))                 # ziemia podskakuje pod kamerą
 
+## Cięcie tasakiem Rzeźnika w klatce kontaktu (raport Rzeznik-AAA L6, `view3d.gd` z `attack_seq` dla `cleave` — identycznie u hosta
+## i klientów sieciowych): ciężki świst stali, smuga cieniowanego pyłu po skosie łuku i lekkie szarpnięcie kamery w stronę cięcia. Uderzenie
+## w grunt to osobne zdarzenie modelu (`chop`). Czysta kosmetyka.
+static func cleave(parent: Node, at: Vector2, dir: float, surf: String) -> void:
+	stat_cleave = [at, dir, surf]
+	Audio.play_variant_at("rzeznik_swing", 3, at + Vector2(0.0, -16.0), Audio.BUS_WORLD, -4.5, 1.0, 0.05)
+	if parent == null:
+		return
+	# nocą smugę widać tylko w świetle sceny albo latarki
+	var slash_col := Color((DUST.get(surf, DUST["dirt"]) as Color).lightened(0.28), 0.55)
+	Vfx.burst(parent, at + Vector2(-dir * 3.0, -24.0), slash_col, 7, 18.0, 62.0, Vector2(dir * 0.72, 1.0).normalized(), 22.0, 20.0, 0.34,
+		Vector2(1.4, 2.6), false, true, {"fade": true, "explosiveness": 0.92, "box": Vector2(2.5, 7.0)})
+	var a := shake_at(local_dist(parent.get_tree(), at), CLEAVE_SHAKE)
+	if a > 0.05:
+		Feel.kick(Vector2(dir * 0.8, 0.4) * a / CLEAVE_SHAKE.x)
+
+## Czy pod punktem `at` (px, poziom stóp) jest podłoga, w którą może uderzyć ostrze: wróg na krawędzi pomostu tnie za nią powietrze, bez iskier
+## i huku. Gdy pod całym ciałem wroga (`feet` ± CHOP_STAND) nie ma kafla mapy (stoi na skrzyni, drezynie), mapa nic nie mówi — cios liczy się
+## jak w grunt.
+static func chop_lands(level: Node, feet: Vector2, at: Vector2) -> bool:
+	if level == null or not level.has_method("has_floor"):
+		return true
+	for dx in [0.0, -CHOP_STAND, CHOP_STAND]:
+		if bool(level.call("has_floor", feet + Vector2(dx, 0.0))):
+			return bool(level.call("has_floor", at))
+	return true
+
+## Ostrze tasaka wbija się w grunt (zdarzenie `chop` z zegara klipu, enemy3d.gd CHOP_T s po kontakcie; `at` — najniższy punkt ostrza): huk,
+## na betonie i blasze brzęk i snop iskier w przód, rysa, pył, okruchy, zakołysane lampy i wstrząs. Dźwięk także zza kadru (`shown`).
+static func chop(parent: Node, at: Vector2, dir: float, surf: String, shown: bool) -> void:
+	stat_chop = [at, dir, surf]
+	var hard := surf in ["metal", "concrete"]
+	if surf == "water":
+		Audio.play_variant_at("step_water", 5, at, Audio.BUS_WORLD, -3.0, 0.6)
+		Audio.play_variant_at("rzeznik_chop", 3, at, Audio.BUS_WORLD, -13.0, 0.9, 0.05)
+	elif hard:
+		Audio.play_variant_at("rzeznik_clang", 3, at, Audio.BUS_WORLD, -6.5, 1.0, 0.05)
+	else:
+		Audio.play_variant_at("rzeznik_chop", 3, at, Audio.BUS_WORLD, -7.0, 1.0, 0.05)
+	if shown and parent != null:
+		if surf == "water":
+			Vfx.splash(parent, at, 1.1)
+		else:
+			var dust_col: Color = DUST.get(surf, DUST["dirt"])
+			Vfx.impact(parent, at + Vector2(0.0, -1.0), Vector2.UP, surf, false, true, Vector2(dir, 0.0), CLEAVE_MARK)
+			Vfx.burst(parent, at + Vector2(0.0, -1.0), dust_col, 8, 16.0, 68.0, Vector2(dir * 0.65, -0.75).normalized(), 65.0, 60.0, 0.65,
+				Vector2(1.5, 2.8), false, true, {"fade": true, "explosiveness": 0.95, "box": Vector2(5.0, 1.0)})
+			Vfx.chips(parent, at, Vector2(dir * 0.75, -0.9).normalized(), dust_col.darkened(0.4), 4, "chip", 105.0, Vector2(0.45, 1.0))
+			if hard:
+				Vfx.sparks(parent, at + Vector2(0.0, -2.0), Vector2(-dir * 0.75, 0.66).normalized())  # `sparks` strzela w `-dir` (w przód i w górę)
+		Vfx.quake(at, 55.0, 0.30)
+	_shake(parent.get_tree() if parent != null else null, at, CLEAVE_SHAKE)
+
 ## Początek poślizgu po szarży (L3): zgrzyt pazurów i żwiru, fontanna pyłu i grudek przed stopami, wstrząs.
-static func skid(parent: Node, feet: Vector2, dir: float, surf: String) -> void:
-	Audio.play_variant_at("claw_scrape", 3, feet, Audio.BUS_WORLD, -4.0, 0.55, 0.05)
+## `own` — własny dźwięk rodzaju (`voice.skid`: Rzeźnik szoruje butami i wlecze łańcuch) zamiast pazurów i żwiru.
+static func skid(parent: Node, feet: Vector2, dir: float, surf: String, own: Array = []) -> void:
+	if own.is_empty():
+		Audio.play_variant_at("claw_scrape", 3, feet, Audio.BUS_WORLD, -4.0, 0.55, 0.05)
+	else:
+		Audio.play_variant_at(String(own[0]), int(own[1]), feet, Audio.BUS_WORLD, float(own[2]), float(own[3]), 0.05)
 	if surf == "water":
 		Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, -4.0, 0.55)
-	else:
+	elif own.is_empty():
 		Audio.play_variant_at("dig_gravel", 3, feet, Audio.BUS_WORLD, -7.0, 0.8)
 	if parent != null:
 		if surf == "water":
@@ -287,15 +351,21 @@ const DRIP_HEAR := 75.0                      ## px (ok. 6 m): dalej kropli nie s
 
 ## Pazury Skoczka na ziemi (raport Skoczek-AAA S3): szybki, suchy stukot — jeden kontakt to para pazurów (`cfg.claws`, SPEC `steps`). Na blasze
 ## wyżej i głośniej, w ziemi ciszej i głucho, w wodzie chlupnięcie zamiast stukotu. `light` — druga para łap cykl: ciszej, `run` — bieg: głośniej.
-## Bez wstrząsu kamery i bez hałasu w NoiseMgr; pył tylko w biegu, w kadrze, co drugi kontakt.
+## Bez wstrząsu kamery i bez hałasu w NoiseMgr; pył tylko w biegu, w kadrze, co drugi kontakt. Bosy Ślepiec ma w `cfg` własne `run` (dB w biegu),
+## `dirt` i `water` ([dB, wysokość]): jest cięższy, więc w ziemi słychać go lepiej, a w wodzie niżej; `even` — obie nogi tak samo głośno.
 static func claws(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, light: bool, run: bool, dir: float, on_screen: bool) -> void:
-	var db := float(cfg.get("db", -5.0)) + (2.0 if run else 0.0) - (1.5 if light else 0.0)
+	var db := float(cfg.get("db", -5.0)) + (float(cfg.get("run", 2.0)) if run else 0.0) - (1.5 if light else 0.0)
 	var pitch := float(cfg.get("pitch", 1.0)) * (1.04 if light else 1.0)
+	if light and cfg.get("even", false):
+		db += 1.5
+		pitch /= 1.04
+	var soft: Array = cfg.get("dirt", [-5.0, 0.82])
+	var wet: Array = cfg.get("water", [-6.0, 1.45])
 	match surf:
 		"water":
-			Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db - 6.0, 1.45, 0.08)
+			Audio.play_variant_at("step_water", 5, feet, Audio.BUS_WORLD, db + float(wet[0]), float(wet[1]), 0.08)
 		"dirt":
-			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db - 5.0, pitch * 0.82, 0.06)
+			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db + float(soft[0]), pitch * float(soft[1]), 0.06)
 		"metal":
 			Audio.play_variant_at(String(cfg["claws"]), 5, feet, Audio.BUS_WORLD, db + 1.5, pitch * 1.16, 0.06)
 		_:
@@ -390,10 +460,28 @@ static func charge_hit(parent: Node, at: Vector2) -> void:
 		Vfx.dust(parent, at, 1.2)
 
 ## Para z nozdrzy (V3): blady, cieniowany obłoczek przed pyskiem — widać go tylko w świetle sceny (snop latarki, lampa), jak prawdziwy oddech w zimnie.
-## `strength` 0,5 spoczynek … 1,5 zadyszka po szarży.
-static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0) -> void:
+## `strength` 0,5 spoczynek … 1,5 zadyszka po szarży. `jet` 0 = obłoczek wisi przy pysku (jak dotąd), 1 = gęsty strumień wyrzucony rykiem (Rzeźnik).
+static func breath(parent: Node, mouth: Vector2, dir: float, strength := 1.0, jet := 0.0) -> void:
 	if parent == null:
 		return
-	Vfx.burst(parent, mouth, Color(0.78, 0.78, 0.76, 0.22 + 0.08 * strength), int(round(2.0 + 2.0 * strength)), 4.0, 12.0 + 8.0 * strength,
+	Vfx.burst(parent, mouth, Color(0.78, 0.78, 0.76, 0.22 + 0.08 * strength), int(round(2.0 + 2.0 * strength)), 4.0 + 26.0 * jet, 12.0 + 8.0 * strength + 46.0 * jet,
 		Vector2(dir, 0.25).normalized(), 25.0, -14.0, 0.9 + 0.3 * strength, Vector2(1.2, 2.4) * (0.8 + 0.3 * strength), false, true,
 		{"fade": true, "explosiveness": 0.6})
+
+## Ślepiec wpada na ścianę w szarży (raport Slepiec-AAA L1): łomot ciała i kości o mur, pył strząśnięty z lica ściany na wysokości barków
+## i okruchy, które się po niej sypią. Pył z pionowego pasa, nie z jednego punktu (wyglądałby jak szara tarcza). `side` — strona ściany.
+const SLAM_SHAKE := Vector2(1.6, 170.0)      ## siła, zasięg (px)
+static func body_slam(parent: Node, feet: Vector2, side: float) -> void:
+	Audio.play_variant_at("impact_flesh", 3, feet, Audio.BUS_WORLD, -2.0, 0.72, 0.05)
+	Audio.play_variant_at("impact_hard", 3, feet, Audio.BUS_WORLD, -7.0, 0.85, 0.05)
+	if parent == null:
+		return
+	var tree := parent.get_tree()
+	var surf := surface(tree, feet)
+	var col: Color = DUST["concrete"] if surf == "water" else DUST.get(surf, DUST["dirt"])
+	var face := feet + Vector2(side * 7.5, -15.0)
+	Vfx.burst(parent, face, col, 12, 6.0, 34.0, Vector2(-side, -0.25).normalized(), 55.0, 46.0, 1.0, Vector2(1.4, 3.0), false, true,
+		{"fade": true, "explosiveness": 0.9, "box": Vector2(0.8, 10.0)})
+	Vfx.burst(parent, face + Vector2(0.0, -4.0), col.darkened(0.4), 6, 30.0, 70.0, Vector2(-side, -0.6).normalized(), 60.0, 520.0, 0.55, Vector2(0.5, 1.1),
+		false, true, {"mesh": "chip"})      # bryłki ciemniejsze od pyłu, dlatego nie `Vfx.chips`: ten bierze kolor bez przyciemnienia i okruchy były jaśniejsze od ściany
+	_shake(tree, feet, SLAM_SHAKE)

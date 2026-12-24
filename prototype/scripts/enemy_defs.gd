@@ -16,14 +16,14 @@ extends RefCounted
 ##   stun_resist / throws / breaks_barricades  Rzeźnik (F4c): brak chwiania od trafień i ogłuszeń / (false) bez rzutów skrzynią i głazem / szarża rozbija każdą przegrodę,
 ##             która przyjmuje szarżę (zamurowanie, deski — nie kratkę)
 ##   charge_breaks  materiały przegród (`breakable.gd`), które łamie szarża rodzaju bez `breaks_barricades` (Wołek: deski i drzwi drewniane)
-##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek) śledzi cel
+##   frontal / front_only  cios trafia tylko przed sobą; `frontal` (Łupacz) zamraża też zwrot na początku zamachu, `front_only` (Trzosek, Ślepiec) śledzi cel
 ##             do ostatniej chwili (enemy_pack.gd AIM_LOCK)
 ##   claw_barricade  obrażenia ciosu w barykadę (DESTRUCTION_PLAN.md D2): wróg, którego cel albo ślad jest za deskami, podchodzi i bije w nie (`enemy.gd: _barricade_tick`)
 ##   charge    parametry szarży bruisera {min, max, windup, time, mult, cd, crash_stun, damage}; brak = stałe Wołka (enemy_bruiser.gd)
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0).
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `voice` — gra też głos `voice.death`.
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
 ##   hit_r   promień celu [px] dla stożka ciosu i płomienia (Combat.in_cone); domyślnie 0,45 × większy bok ciała. Ćma: rój kłębi się tuż przy
@@ -31,7 +31,8 @@ extends RefCounted
 ##   nest_scrap  złom za rozbite gniazdo (Ćma: ostatnia ćma gniazda zabita ciosem zostawia go na pewno — enemy_moth.gd: on_death)
 ##   melee_only  true = rani go tylko cios wręcz (maczeta, kilof): ciało poza warstwą celów (pociski, promienie i wybuchy przelatują),
 ##               `take_hit` odrzuca inne typy (ogień, flara, granat), `take_bullet` nic nie robi — Ćma od 1.7.444
-##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży
+##   lunge   szarża na głośny dźwięk (Ślepiec): {noise, range, wind, mult, time, cd, crash, overrun} — patrz enemy_blind.gd: maybe_lunge; brak = bez szarży;
+##           crash = s ogłuszenia po uderzeniu w ścianę (0 = tylko staje), overrun = px za źródłem, w których ściana jeszcze go łapie
 ##   hear_error  błąd lokalizacji hałasu [px] na granicy zasięgu słyszenia (F3.2; domyślnie enemy.gd HEAR_ERROR = 64): ślepiec słyszy dokładniej, wołek gorzej
 ##   alert   s reakcji „zauważył cię" (F3.1b): wróg staje, odwraca się i rozżarza oczy, zanim ruszy do ataku; 0 / brak = bez reakcji
 ##   voice   zdarzenie → [rodzina, liczba wariantów, głośność dB, wysokość]; „attack" gra przy zapowiedzi ciosu, „alert" przy reakcji „zauważył", „death" przy śmierci;
@@ -100,11 +101,17 @@ const DEFS := {
 	"slepiec": {
 		"hp": 100.0, "speed": 70.0, "damage": 2, "windup": 0.35, "reach": 14.0,
 		"cooldown": 1.1, "leap": true, "hear": 300.0, "wake_near": 36.0, "sight": 26.0,
-		"behavior": "blind", "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
+		"behavior": "blind", "front_only": true, "keen": true, "min_noise": 0.25, "blind": true, "fire_shy": true,
 		"color": Color(0.8, 0.78, 0.76), "size": Vector2(12, 17), "hurt_h": 27.0, "knock": 40.0, "knock_mult": 0.6, "head": 0.28,
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
-		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0},
-		"voice": {"attack": ["slepiec_attack", 2, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25], "death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.3, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
+		# głosy (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): zamach charczy i nie myli się z klekotem zapowiedzi szarży (`alert`, bez zmian);
+		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert`, Mimika i Kapłana
+		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
+			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
+			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
+		"death_fx": {"voice": true},            # przedśmiertny świst z `voice.death`; do etapu 5 ginął bez głosu
+		"warm": [["slepiec_claw", 3], ["slepiec_click", 4], ["slepiec_hurt", 3], ["slepiec_step", 5]],
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.
 	"podsluchacz": {
@@ -117,7 +124,14 @@ const DEFS := {
 		# przywołania; pole ochronne: `time` s od krzyku, `reduce` ułamek obrażeń pochłonięty (0,9 = 90%).
 		"scream": {"radius": 420.0, "repeat": 0.6, "max": 3, "calm": 12.0, "blind": 1.3, "wave": 900.0},
 		"shield": {"time": 1.4, "reduce": 0.9},
-		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15, "voice": {"death": ["slepiec_death", 2, -4.0, 1.35], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
+		# maczeta w plecy zabija po cichu także czuwającego (decyzja autora 2026-12-23); `nap` — część tych z mapy, która zaczyna misję we śnie (`nappers`)
+		"backstab_kill": true, "nap": 0.33,
+		"xp": 4, "scrap": 4, "supply": 0.15, "battery": 0.1, "ammo": 0.15,
+		# własne głosy (raport Podsluchacz-AAA, etap 5; gra je `enemy_listener.gd: present`): `listen` oddech czuwania, `catch` usłyszał, `inhale` wdech tuż
+		# przed krzykiem, `scream` krzyk, `field` trafienie w pole ochronne, `hurt` trafienie w ciało
+		"voice": {"listen": ["podsluchacz_listen", 2, -6.0, 1.0], "catch": ["podsluchacz_catch", 2, 0.0, 1.0], "inhale": ["podsluchacz_inhale", 2, 0.0, 1.0],
+			"scream": ["podsluchacz_alarm", 2, -3.0, 1.0], "field": ["podsluchacz_field", 2, -3.0, 1.0], "hurt": ["podsluchacz_hurt", 2, -4.0, 1.0],
+			"death": ["podsluchacz_death", 2, -4.0, 1.0], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
 	},
 	"wolek": {
 		"tall": "squeeze",
@@ -126,7 +140,7 @@ const DEFS := {
 		# `climbs_out` (od 1.7.833): z dołu, z którego pieszo nie wróci na swoje miejsce (szyb do drezyny 1.2), wyskakuje jak Rzeźnik
 		"behavior": "bruiser", "armor": 3.0, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0, "climbs_out": true,
 		# szarża (WOLEK_AAA, etap 2): `accel` s rozpędu od CHARGE_START prędkości, `skid` s hamowania po szarży i po trafieniu gracza (stan 5),
-		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik bez tych pól — jak dawniej.
+		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik ma własny zestaw pól niżej.
 		# `clip` (etap 3, A2): zapowiedź na kostkach z grzebaniem nogą (`charge_paw`), po kontakcie galop (enemy3d.gd SPEC `gallop`).
 		"charge": {"mult": 3.4, "accel": 0.22, "skid": 0.45, "knock": 220.0, "recover": 0.4, "clip": "charge_paw"},
 		# równowaga (L1): kule poniżej WINDUP_INTERRUPT_STUN nie chwieją go pojedynczo, tylko napełniają kubełek `max` (obrażenia po pancerzu),
@@ -175,16 +189,28 @@ const DEFS := {
 		"color": Color(0.55, 0.5, 0.42), "size": Vector2(12, 32), "hurt_h": 44.0, "knock": 20.0, "knock_mult": 0.05, "head": 0.22,
 		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, "voice": {"attack": ["slepiec_attack", 2, -3.0, 0.8], "scream": ["kaplan_scream", 2, -3.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.8], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
 	},
-	# Rzeźnik (GDD §7.2, F4c): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi: cięższa szarża (`charge`: min/max px, windup, time, mult, cd, crash_stun, damage)
-	# przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje), nie rzuca (`throws: false`), nie chwieje się od trafień i ogłuszeń (`stun_resist`), ledwo odrzucany.
+	# Rzeźnik (GDD §7.2, F4c; raport Rzeznik-AAA 2026-12-21): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi:
+	# ciężka szarża z rozpędem, poślizgiem, odrzutem i otrząśnięciem (`charge`), przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje),
+	# nie rzuca (`throws: false`), odporny na pojedyncze ogłuszenia (`stun_resist`), ale skumulowany ogień wybija mu równowagę (`poise`).
+	# Etap 1: cios tylko przed siebie (`frontal`, `front_gap: 0.0`), styk ciał (`stop_gap: 16.0`, `reach: 22.0`), zwrot (`charge_face`), beczki/skrzynie (`shove_props`).
+	# Etap 2: rozpęd/poślizg/odrzut/otrząśnięcie szarży (`charge_butcher`), równowaga (`poise`), ryk przy wykryciu (`alert`, `butcher_roar`).
 	"rzeznik": {
 		"tall": "squeeze",
-		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 18.0,
-		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0,
+		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 22.0,
+		"frontal": true, "stop_gap": 16.0, "front_gap": 0.0, "charge_face": true, "shove_props": true,
+		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0, "alert": 0.75, "alert_gesture": "butcher_roar",
 		"behavior": "bruiser", "elite": true, "armor": 4.0, "stun_resist": true, "throws": false, "breaks_barricades": true, "claw_barricade": 30.0, "climbs_out": true, "sheet": "wolek",
-		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2},
+		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2,
+			"accel": 0.28, "skid": 0.55, "knock": 260.0, "recover": 0.45, "hit_r": 18.0, "clip": "charge_butcher"},
+		"poise": {"max": 70.0, "leak": 16.0, "daze": 0.9, "immune": 5.0},
 		"color": Color(0.5, 0.35, 0.33), "size": Vector2(26, 36), "hurt_h": 44.0, "knock": 8.0, "knock_mult": 0.05, "head": 0.2,
-		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0, "voice": {"attack": ["rzeznik_roar", 2, -2.0, 1.0], "death": ["wolek_death", 2, -1.0, 0.75], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
+		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0,
+		# własny głos każdej akcji (raport Rzeznik-AAA S1–S3, etap 5): `voice_breath` — zapowiedź dopasowana do czasu zamachu i urwana razem z nim;
+		# `warm` — rodziny tasaka i upadku (enemy_fx.gd, view3d.gd), wczytane przed walką
+		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
+		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
+			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0], "climb": ["rzeznik_leap", 2, -3.0, 1.0],
+			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
 	},
 	# Żerca (GDD §7.2, F4d): elita-porywacz, ZAMASKOWANY do porwania (niewidoczny i nietrafialny). Wyczuwa krew — leżących graczy (nie ludzi na nogach) w `devour.sense` px po trasie; skrada się, **porywa** (ujawnia się) i ciąga ze spowolnieniem
 	# (`carry_speed`) do swojego domu. Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem początkowym (nie ginie na stałe, GDD §4).
@@ -232,6 +258,21 @@ static func elite_kinds() -> Array:
 ## XP za zabójstwo rodzaju (0 = brak wpisu: nie daje XP).
 static func xp(kind: String) -> int:
 	return int(value(kind, "xp"))
+
+## Którzy z `count` wrogów rodzaju na mapie śpią od początku misji (pole `nap`): zawsze tyle samo (1.2: 3 z 8, 1.3: 1 z 3), a ziarno mapy wybiera miejsca.
+## Bez globalnego losowania — host i klient z tego samego ziarna mają tych samych śpiących.
+static func nappers(kind: String, count: int, map_seed: int) -> Array:
+	var left: Array = range(count)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s nap %d" % [kind, map_seed])
+	var out: Array = []
+	for n in roundi(count * value(kind, "nap")):
+		out.append(left.pop_at(rng.randi_range(0, left.size() - 1)))
+	return out
+
+## Zwrot stojącego na stanowisku nr `i` (−1 w lewo, 1 w prawo) z ziarna mapy, u hosta i klienta ten sam.
+static func post_side(kind: String, i: int, map_seed: int) -> float:
+	return -1.0 if hash("%s post %d %d" % [kind, i, map_seed]) & 1 else 1.0
 
 ## Głos rodzaju dla zdarzenia: [rodzina, liczba wariantów, głośność dB, wysokość] albo [] (milczy).
 static func voice(kind: String, event: String) -> Array:

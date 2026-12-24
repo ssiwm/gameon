@@ -70,6 +70,7 @@ const LAND_OVERLAP := 4.0         ## px: tyle ciała musi zachodzić na kafel ce
 const SOUND_MUFFLE := 3.0
 const WINDUP_INTERRUPT_STUN := 0.4   ## s ogłuszenia z trafienia, od którego przerywa się zapowiedź ciosu (strzelba, szyna, harpun, maczeta; F3.6)
 const HIT_HEAD := 1                  ## `hit_zone`: punkt trafienia w strefie głowy (`head_y`, pocisk lub cios — nie wybuch)
+const HIT_FIELD := 4                 ## `hit_zone`: trafienie stłumiło pole ochronne (cios wręcz przez nie przechodzi, więc go nie ustawia)
 const HIT_HEAVY := 2                 ## `hit_zone`: wybuch, śrut (≥ 5 śrucin), szyna albo ogłuszenie ≥ WINDUP_INTERRUPT_STUN
 const WINDUP_INTERRUPT_CD := 0.6     ## s przerwy po przerwanym ciosie (× enemy_cd trudności)
 const LIGHT_LURE_R := 360.0          ## ciekawość Trzosków: flara w tym promieniu (po trasie) daje im ślad
@@ -128,6 +129,7 @@ var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); l
 var _def: Dictionary
 var _hit_shape: RectangleShape2D
 var _home := Vector2.ZERO
+var _lvl_cache: Variant = null  ## kesz węzła „level” (headroom_at / wall_at: bez 400× get_first_node_in_group na klatkę)
 ## Jedzący (TRZOSEK_REST_PLAN.md T2): zwłoki, przy których śpi, stanowisko obok nich i zwrot ku nim. Ustawia `set_feed` z danych mapy
 ## (level.gd `feed_pairs`) na każdym peerze; wipe i powrót do domu wracają na stanowisko.
 var feed_corpse: Node2D = null
@@ -188,6 +190,7 @@ var _poise := 0.0             ## równowaga (`poise` w enemy_defs, Wołek): kule
 var _poise_lock := 0.0        ## s spokoju po zachwianiu — seria nie trzyma ciężkiego wroga w ciągłym zachwianiu (serwer)
 var _ai: int = Ai.SLEEP       ## bieżący stan AI (patrz `Ai`)
 var _ai_t := 0.0              ## s w bieżącym stanie AI (serwer)
+var sent_ai := -1             ## stan z chwili ostatniej wysyłki `_send_state` (testy kolejności: paczka po zmianie stanu)
 var _alert := 0.0             ## s reakcji „zauważył cię" (stan Ai.ALERT): wróg stoi i patrzy na źródło, zanim ruszy (serwer)
 var _sweep_dir := 1.0         ## kierunek przeszukiwania okolicy śladu (Ślepiec)
 var _alert_cd := 0.0          ## s do następnej reakcji — ten sam wróg nie staje za każdym razem, gdy cel mignie na granicy wzroku
@@ -219,10 +222,12 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss", "crash", "recover", "cut", "skid", "climb"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
+	for w: Array in _def.get("warm", []):
+		Audio.warm_family(String(w[0]), int(w[1]))                     # tasak i upadek Rzeźnika (enemy_fx.gd, view3d.gd)
 	var dsnd = (_def.get("death_fx", {}) as Dictionary).get("sound")
 	if dsnd is Array:
 		Audio.warm_family(String(dsnd[0]), int(dsnd[1]))                # własny dźwięk śmierci (Ćma: trzask skrzydełek)
@@ -480,6 +485,7 @@ const HEED_RPC_GAP_MS := 350             ## serwer: najczęstsze powiadomienie k
 var _heed_pos := Vector2.ZERO            ## ostatni „prawie usłyszany" hałas (świat, px)
 var _heed_t := 0.0                       ## s do końca patrzenia w jego stronę (widok: `view_info["heed"]`)
 var _heed_sent_ms := -100000
+var _listen_d := -1.0                    ## droga dźwięku ostatniego hałasu z `_listen` (−1: cichszy niż próg, niepoliczona)
 static var stat_poise_breaks := 0        ## licznik zachwiań z pełnego kubełka równowagi (enemy_test)
 static var stat_heeds := 0               ## licznik nasłuchów (enemy_test)
 
@@ -705,10 +711,16 @@ func _headroom_guard(delta: float) -> void:
 	if headroom_at(lead, need) < need:
 		velocity.x = 0.0
 
+func _level_node() -> Node:
+	if _lvl_cache != null and is_instance_valid(_lvl_cache) and (_lvl_cache as Node).is_inside_tree():
+		return _lvl_cache as Node
+	_lvl_cache = get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	return _lvl_cache as Node
+
 ## Wolne miejsce nad stopami (px, najwyżej `limit`) w kolumnie `dx` px od środka ciała (level.gd `headroom`); bez poziomu — `limit`.
 ## Każdy peer liczy je z własnych kafli — widok 3D przycina nim gest wysokiego wroga (view3d.gd: `ceiling` modelu).
 func headroom_at(dx: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("headroom"):
 		return limit
 	return float(lvl.headroom(global_position.x + dx, global_position.y, limit))
@@ -716,7 +728,7 @@ func headroom_at(dx: float, limit: float) -> float:
 ## Odległość (px, najwyżej `limit`) od osi ciała do pierwszej litej kolumny w stronę `dir`, w pasie `h0`…`h1` px nad stopami (level.gd `wall_dist`;
 ## pomosty się nie liczą). Widok 3D cofa nią ręce, głowę i tasak sprzed ściany (enemy3d.gd `wall`, `_clamp_reach`).
 func wall_at(dir: float, h0: float, h1: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("wall_dist"):
 		return limit
 	return float(lvl.wall_dist(global_position.x, global_position.y, h0, h1, dir, limit))
@@ -751,7 +763,7 @@ func _scaled_damage(base: int) -> int:
 	return maxi(1, roundi(float(base) * Difficulty.m("enemy_damage")))
 
 ## Kierunek patrzenia z faktycznego ruchu (serwer, co tik fizyki) — nie zależy od warstwy animacji, więc cios w plecy działa, nawet gdy jej nie ma.
-## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu albo najbliższego gracza — kierunek liczy serwer i replikuje go w `_sync`
+## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu; nie wie o nikim — trzyma zwrot ze stanowiska. Kierunek liczy serwer i replikuje go w `_sync`
 ## (wcześniej każdy peer widział go zwróconego do własnego gracza).
 func _update_facing() -> void:
 	var dx := global_position.x - _phys_x
@@ -881,6 +893,7 @@ func _mimic_revive_rpc() -> void:
 @rpc("authority", "call_local", "reliable")
 func _crash_fx() -> void:
 	Audio.play_variant_at("impact_hard", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
+	_voice("crash")                                            # Rzeźnik: stęk po uderzeniu w ścianę; rodzaj bez `voice.crash` milczy
 	Vfx.dust(get_parent(), global_position, 1.0)
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(3.5)
@@ -920,6 +933,8 @@ func _priest_clear() -> void:
 ## Krzyk na każdym peerze: dźwięk, fala, lekki wstrząs kamery.
 @rpc("authority", "call_local", "reliable")
 func _scream_fx() -> void:
+	if not _beh.on_scream():
+		return
 	_ring = 0.7
 	if EnemyDefs.voice(kind, "scream").is_empty():
 		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch())
@@ -959,12 +974,17 @@ func _lead_at(pos: Vector2) -> void:
 func _listen() -> void:
 	if NoiseMgr.noise_serial == _seen_serial:
 		return
+	_listen_d = -1.0
 	var reach := _noise_reach(NoiseMgr.last_noise_amount, 1.4)
-	if reach > 0.0 and _sound_needs_path(NoiseMgr.last_noise_pos, reach) and not _sound_slot():
+	# czuwający, który obraca głowę także za niedosłyszanym (`heeds_awake`), mierzy drogę dźwięku do granicy nasłuchu, nie tylko alarmu:
+	# bez tego hałas zza granicy alarmu wracał z odległością w linii prostej i głowa szła za strzałem za ścianą
+	var limit := maxf(reach, _heed_reach(NoiseMgr.last_noise_amount)) if _beh.heeds_awake() else reach
+	if limit > 0.0 and _sound_needs_path(NoiseMgr.last_noise_pos, limit) and not _sound_slot():
 		return                                # budżet A* tej klatki wyczerpany — hałas zostaje nieprzeczytany, wróg usłyszy go w następnej
 	_seen_serial = NoiseMgr.noise_serial
-	if reach > 0.0:
-		var heard := _sound_distance(NoiseMgr.last_noise_pos, reach)
+	if limit > 0.0:
+		var heard := _sound_distance(NoiseMgr.last_noise_pos, limit)
+		_listen_d = heard
 		if heard < reach:
 			var lead := _heard_pos(NoiseMgr.last_noise_pos, heard, reach, NoiseMgr.last_noise_amount)
 			_lead_at(lead)
@@ -1423,13 +1443,17 @@ func _apply_gravity(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y = minf(velocity.y + GRAVITY * delta, MAX_FALL)
 
+## Zasięg nasłuchu [px] dla hałasu o głośności `amount`.
+func _heed_reach(amount: float) -> float:
+	return float(_def.get("hear", 0.0)) * Difficulty.m("enemy_hear") * HEED_MULT * clampf(amount / float(_def.get("min_noise", MIN_WAKE_NOISE)), 0.3, 1.0)
+
 ## Nasłuch (IDLE_PLAN.md A5, I4): hałas za słaby albo za daleki, żeby obudzić, obraca śpiącemu głowę w stronę źródła — sygnał
 ## „prawie mnie usłyszał". Sam widok: nie budzi, nie daje śladu (`_lead_at`) i nie zmienia stanu. Zasięg do HEED_MULT × słyszenia rodzaju,
 ## dla hałasu poniżej progu (bieg 0,25) proporcjonalnie mniejszy. `heard` = odległość drogą dźwięku, gdy już policzona (−1: w linii prostej).
 func _maybe_heed(pos: Vector2, amount: float, heard: float) -> void:
 	if amount <= 0.0:
 		return
-	var lim := float(_def.get("hear", 0.0)) * Difficulty.m("enemy_hear") * HEED_MULT 			* clampf(amount / float(_def.get("min_noise", MIN_WAKE_NOISE)), 0.3, 1.0)
+	var lim := _heed_reach(amount)
 	var dist := heard if heard >= 0.0 else global_position.distance_to(pos)
 	if lim <= 0.0 or dist > lim:
 		return
@@ -1562,6 +1586,8 @@ func _resolve_attack() -> void:
 		return
 	if pp != null and hit_lands(pp):
 		pp.deliver_hit(_scaled_damage(int(_def["damage"])), global_position, kind)
+		if not EnemyDefs.voice(kind, "cut").is_empty():
+			behavior_fx("cut")                                 # tasak Rzeźnika w ciele: osobny dźwięk u każdego gracza
 
 ## Barykada na drodze do celu albo śladu (`claw_barricade` w danych rodzaju — obrażenia ciosu, DESTRUCTION_PLAN.md D2): wróg podchodzi i bije
 ## w nią pazurami albo pięściami, zamiast stać pod nią i rezygnować — barykada kupuje graczowi czas, nie bezpieczeństwo. Tylko przegrody, które
@@ -1654,7 +1680,7 @@ func hit_radius() -> float:
 
 ## Cios w plecy: wróg patrzy w tę samą stronę, w którą zadajemy cios (atakujący stoi za nim).
 func _is_behind(dir: Vector2) -> bool:
-	return signf(dir.x) != 0.0 and signf(dir.x) == _facing
+	return signf(dir.x) != 0.0 and signf(dir.x) == _beh.back_side()
 
 ## Obrażenia z broni (serwer). Zwraca {hit, dealt, killed, mat}.
 ## Maczeta zabija śpiącego albo nieświadomego wroga (`not active`) natychmiast i po cichu; świadomego od tyłu rani ×1,5 (od 1.7.814).
@@ -1674,8 +1700,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_beh.on_damaged()
 	_last_attacker = int(info.get("shooter", _last_attacker))          # kto dobił (też od podpalenia) dostaje XP w _die
 	if info.get("backstab", false):
-		if not active:
-			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie
+		if not active or (bool(_def.get("backstab_kill", false)) and _is_behind(info["dir"])):
+			dmg = maxf(dmg, hp + 1.0)    # śpiący / nieświadomy: jedno ciche cięcie; Podsłuchacz od tyłu zawsze (`backstab_kill`)
 			silent = true
 			info["crit"] = true
 		elif _is_behind(info["dir"]):
@@ -1714,15 +1740,16 @@ func take_hit(info: Dictionary) -> Dictionary:
 		_note_elite_dmg(dmg, src_key)
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
-	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info), _hit_point(info))        # `dir` biegnie od strzelca do wroga
-	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
+	var fielded := HIT_FIELD if shield_mult < 1.0 and info.get("type", "") != "melee" else 0
+	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info) | fielded, _hit_point(info))        # `dir` biegnie od strzelca do wroga
+	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od pojedynczych trafień i nie traci zapowiedzi od ogłuszenia
 		var stun := float(info.get("stun", 0.0))
 		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
 			_stagger = maxf(_stagger, 0.12 + stun)                     # ciężki z równowagą chwieje się tylko od mocnego ogłuszenia (strzelba, maczeta)
 		if stun >= WINDUP_INTERRUPT_STUN:
 			_interrupt_windup()
-		if hp > 0.0:
-			_add_poise(dmg)                                            # równowaga (L1): seria kul chwieje go dopiero po napełnieniu kubełka
+	if hp > 0.0:
+		_add_poise(dmg)                                                # równowaga (Wołek L1, Rzeźnik L4): skumulowane obrażenia chwieją także elitę z `poise` mimo `stun_resist`
 	velocity.x += signf(info["dir"].x) * float(info.get("knock", 0.0)) * float(_def["knock_mult"])
 	var pull: float = info.get("pull", 0.0)
 	if pull > 0.0:
@@ -1789,16 +1816,17 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	dmg = _beh.absorb({"type": "blast", "pos": from_pos}, dmg)          # wybuch beczki i inne obrażenia otoczenia: jak wybuch (skorupa Łupacza)
 	hp -= dmg * _beh.damage_mult()
 	_note_elite_dmg(dmg * _beh.damage_mult(), "blast")       # bez strzelca i pancerza: wybuch beczki (prop.gd) i inne obrażenia otoczenia
-	_alert = 0.0
+	if not _def.has("poise"):
+		_alert = 0.0
 	_alert_cd = ALERT_COOLDOWN
 	_beh.on_damaged()
 	_flash = 0.1
 	var dxh := from_pos.x - global_position.x
-	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY, _hit_point({"type": "blast", "pos": from_pos}))
+	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY | (HIT_FIELD if _beh.damage_mult() < 1.0 else 0), _hit_point({"type": "blast", "pos": from_pos}))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
-		if hp > 0.0:
-			_add_poise(dmg)                                            # wybuch beczki też podcina równowagę
+	if hp > 0.0:
+		_add_poise(dmg)                                                # wybuch beczki podcina równowagę także Rzeźnikowi (`poise` mimo `stun_resist`)
 	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
 	var knock: float = _def["knock"] * (float(_def["knock_mult"]) if bool(_def.get("stun_resist", false)) else 1.0)        # elita odporna na zatrzymywanie (Rzeźnik, Żerca) prawie nie jest odrzucana
 	velocity.x += signf(global_position.x - from_pos.x) * knock
@@ -1898,6 +1926,8 @@ func _death_fx() -> void:
 	var fx := _def.get("death_fx", {}) as Dictionary        # drobny wróg (Trzosek) pada ciszej: słabszy wstrząs i mniej szczątków (domyślnie ciężki)
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
+	if bool(fx.get("voice", false)):
+		_voice("death")
 	var local := _local_player_pos()
 	if local.distance_to(global_position) < 220.0:
 		if float(fx.get("shake", 3.0)) > 0.0:
@@ -1919,6 +1949,7 @@ func _local_player_pos() -> Vector2:
 	return Vector2(INF, INF)
 
 func _send_state(delta: float) -> void:
+	sent_ai = _ai
 	# Najpierw zegar: sieć sprawdzamy 20 razy na sekundę, nie co tik. Gra solo też hostuje ENet, a bez klientów
 	# `view_info` i RPC to czysty koszt (GAMEPLAY_IMPROVEMENTS_PLAN.md U2). Po dołączeniu klienta paczki ruszają w ciągu 50 ms.
 	_net_timer -= delta
@@ -2052,10 +2083,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String) -> void:
+func _voice(event: String, rate := 1.0, jitter := -1.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
-	if not v.is_empty():
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]))
+	if not v.is_empty() and _beh.speak(event):
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2086,7 +2117,7 @@ func _sleep_sound(delta: float) -> void:
 		stat_eat_sounds += 1
 	else:
 		stat_sleep_sounds += 1
-	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]))
+	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]), 0.06, get_instance_id())
 
 ## Dodatkowe ściszenie odgłosu snu z odległości [dB]: 0 tuż przy wrogu, opada do zera na SLEEP_SOUND_R, dalej -INF (nie grać).
 static func sleep_fade_db(dist: float) -> float:
@@ -2105,11 +2136,11 @@ func _process(delta: float) -> void:
 func _present_tick(delta: float) -> void:
 	_beh.present(delta)
 	_sleep_sound(delta)
-	_heed_t = 0.0 if active or not alive else maxf(0.0, _heed_t - delta)
+	_heed_t = 0.0 if (active and not _beh.heeds_awake()) or not alive else maxf(0.0, _heed_t - delta)
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice(_beh.windup_voice())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06)                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
 		if alive:
@@ -2143,10 +2174,13 @@ func _update_sprite(delta: float) -> void:
 		if face != 0.0:
 			_view_facing = signf(face)
 	if _beh.server_facing():
-		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel, ślad albo najbliższego gracza
+		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel albo ślad, a bez nich jak stał
 		var lface := _facing if NoiseMgr.is_server() else _net_face
 		if lface != 0.0:
 			_view_facing = signf(lface)
+	var own: float = _beh.view_facing()
+	if own != 0.0:
+		_view_facing = own
 	if feeding():
 		_view_facing = _feed_dir                  # jedzący patrzy na ciało (T2), także u klienta, zanim dostanie `_sync`
 	var anim := "sleep"
