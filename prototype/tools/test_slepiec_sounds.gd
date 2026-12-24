@@ -502,6 +502,23 @@ func _both_die() -> void:
 			e.free()
 		_quiet()
 
+	_client(true)                                             # klient: obie śmierci w jednej paczce
+	var pair: Array = [_spawn_quietly(Vector2(40.0, 0.0)), _spawn_quietly(Vector2(70.0, 0.0))]
+	for e in pair:
+		_net(e, _bits(Mind.COIL, 1))
+	_quiet()
+	for e in pair:
+		_net(e, _bits(Mind.FIGHT, 1, true))
+	var both := _count("slepiec_rush")
+	for e in pair:
+		_net(e, _bits(Mind.REST, 1), false, 0, true, false)
+	var end := _heard().filter(func(f: String) -> bool: return f.begins_with("slepiec_"))
+	_ok(both == 2 and end == ["slepiec_death"] and _count("slepiec_death") == 1, "klient, dwaj zabici naraz w szarży (słychać było %d): z gardeł tylko jeden świst %s" % [both, end])
+	for e in pair:
+		e.free()
+	_client(false)
+	_quiet()
+
 ## Krótka szarża bez ofiary: wrzask kończy się razem z nią, więc nasłuch zaczyna się klikiem, a nie własnym wrzaskiem.
 func _after_rush() -> void:
 	_client(true)
@@ -513,14 +530,32 @@ func _after_rush() -> void:
 			_net(e, _bits(Mind.FIGHT, 1, true))
 		var rush := _heard()
 		if skid:
-			_net(e, _bits(Mind.SKID, 1))
-		var brake := _heard()
+			_net(e, _bits(Mind.SKID, 1, true))           # hamowanie to jeszcze szarża: bit gaśnie dopiero na postoju
 		_net(e, _bits(Mind.HARK, 1))
-		_ok(rush == ["slepiec_rush"] and (not skid or brake.is_empty()) and _heard() == ["slepiec_click"] and _heard(true) == ["slepiec_rush"],
+		_ok(rush == ["slepiec_rush"] and _heard() == ["slepiec_click"] and _heard(true) == ["slepiec_rush"],
 			"klient, z szarży %s w nasłuch: gra %s, cichnie %s" % ["przez hamowanie" if skid else "prosto", _heard(), _heard(true)])
 		e.free()
 		_quiet()
+	var w := _spawn()
+	_net(w, _bits(Mind.COIL, 1))
+	_net(w, _bits(Mind.FIGHT, 1, true))
+	_quiet()
+	_net(w, _bits(Mind.FIGHT, 1) | 1, false, 1)              # wpadł na ścianę tuż po starcie i od razu dostał kulę
+	_ok(_heard().has("slepiec_hurt"), "klient, trafiony tuż po uderzeniu w ścianę: ból słychać %s" % [_heard()])
+	w.free()
 	_client(false)
+	_quiet()
+	var h := _spawn()                                         # to samo na serwerze, ze stanu symulacji
+	h._beh.maybe_lunge(Vector2(200, 0), 200.0, 1.2)
+	h._present_tick(DT)
+	h._beh.tick_lunge(1.0)
+	h._present_tick(DT)
+	var rush := _heard()
+	h._beh.lunge_t = 0.0
+	h._present_tick(DT)
+	_ok(rush == ["slepiec_rush"] and not _heard().has("slepiec_rush") and _heard(true).has("slepiec_rush"), "host, koniec szarży: wrzask cichnie (gra %s)" % [_heard()])
+	h.free()
+	_quiet()
 
 ## Para zapowiada szarżę jednym klekotem; gdy jeden oberwie, klekot przechodzi na drugiego, który szykuje się dalej.
 func _pair() -> void:
