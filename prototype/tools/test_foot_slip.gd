@@ -88,7 +88,7 @@ func _run() -> void:
 
 ## Marsz tyłem w kucaniu: stopa w locie idzie najwyżej 4,5 cm nad ziemią, więc podpora wynika ze zdarzeń klipu (lądowanie, oderwanie), a nie
 ## z wysokości. Mierzy, jak daleko stopa zjeżdża w świecie od lądowania do oderwania (netto) i jaką drogę przy tym przebywa, na jeden krok.
-const LOW_NET_PX := 3.0
+const LOW_NET_PX := 1.5
 const LOW_PATH_PX := 4.8
 
 

@@ -1,9 +1,11 @@
 extends "res://tools/shot_stairs.gd"
 ## But, goleń, udo i biodra nie wchodzą w grunt: wierzchołki siatki stroju (nie stawy) w ruchu z `shot_stairs.gd` na stopniach, na zboczu 40°
-## i na płaskim. W marszu w kucki jeden but zawsze niesie ciężar. Liczy się najkrótsza droga na zewnątrz: na zboczu prostopadle, przy ścianie stopnia w bok.
+## i na płaskim. W marszu w kucki jeden but zawsze niesie ciężar, a na płaskim but nie jedzie po ziemi. Liczy się najkrótsza droga na zewnątrz: na zboczu prostopadle, przy ścianie stopnia w bok.
 ##   godot --headless --path prototype -s tools/test_leg_mesh.gd
 const DEEP_MAX := 0.02                       ## m
 const LIFT_MAX := 0.05                       ## m: w kuckach na zboczu i na płaskim niższy but idzie najwyżej tyle nad gruntem (dłużej niż przez jedną klatkę)
+const DRAG_MAX := 3.5                        ## px: w marszu w kucki po płaskim but dotykający ziemi przejeżdża po niej jednym ciągiem najwyżej tyle
+const DRAG_STEP := 0.6                       ## px na klatkę: wolniejsze przesunięcie styku to przetaczanie z pięty na palce
 ## opis, teren, animacja, tyłem, pod górę, początek x, klatki, postać, ruchy (klatka → jak `--moves`)
 const CASES := [
 	["kucki: zejście, zwrot i postój na stopniach 8 px", "dig12", "crouch_walk", false, false, -10.0, 126, "male_scav", {20: "1", 60: "-1", 72: "0", 100: "1"}],
@@ -18,6 +20,7 @@ const CASES := [
 	["postój w kucki na zboczu 40°", "slope", "crouch", false, false, 40.0, 60, "female_medic", {}],
 	["postój w kucki na płaskim", "flat", "crouch", false, false, 0.0, 50, "male_scav", {}],
 	["marsz w kucki po płaskim", "flat", "crouch_walk", false, false, -30.0, 90, "male_hazmat", {20: "1"}],
+	["marsz w kucki tyłem po płaskim", "flat", "crouch_walk", true, false, -80.0, 100, "male_scav", {20: "1"}],
 ]
 var _verts: Array = []                       ## [część, [[kość, punkt w układzie kości, waga], …]]
 
@@ -36,20 +39,25 @@ func _process(_d: float) -> bool:
 		var walk: bool = q[2] == "crouch_walk" and q[1] in ["slope", "flat"]
 		var held := 0
 		var hung := 0
+		var flat: bool = walk and q[1] == "flat"
+		var foot := {}
+		var drag := 0.0
 		for i in int(q[6]):
 			_step()
 			if _tick > 30:
 				var lift := _measure(worst)
 				held = held + 1 if walk and lift > LIFT_MAX else 0
 				hung = maxi(hung, held)
+				if flat:
+					drag = maxf(drag, _drag(foot))
 		var deep := 0.0
 		var note := ""
 		for kind: String in worst:
 			deep = maxf(deep, float(worst[kind][0]))
 			note += "  %s %.1f cm (klatka %d)" % [kind, float(worst[kind][0]) * 100.0, worst[kind][1]]
-		var ok := deep <= DEEP_MAX and hung <= 1 and not _verts.is_empty()
+		var ok := deep <= DEEP_MAX and hung <= 1 and drag <= DRAG_MAX and not _verts.is_empty()
 		errors += 0 if ok else 1
-		print("[LEG-MESH] %s  %s (%s): siatka w gruncie najwyżej %.1f cm (≤ %.1f)%s%s" % ["PASS" if ok else "FAIL", q[0], q[7], deep * 100.0, DEEP_MAX * 100.0, note, "; oba buty nad gruntem najdłużej %d kl. (≤ 1)" % hung if walk else ""])
+		print("[LEG-MESH] %s  %s (%s): siatka w gruncie najwyżej %.1f cm (≤ %.1f)%s%s%s" % ["PASS" if ok else "FAIL", q[0], q[7], deep * 100.0, DEEP_MAX * 100.0, note, "; oba buty nad gruntem najdłużej %d kl. (≤ 1)" % hung if walk else "", "; but jedzie po ziemi najwyżej %.1f px (≤ %.1f)" % [drag, DRAG_MAX] if flat else ""])
 		_c.free()
 	print("[LEG-MESH] PASS" if errors == 0 else "[LEG-MESH] FAIL (%d)" % errors)
 	quit(0 if errors == 0 else 1)
@@ -157,3 +165,37 @@ func _measure(worst: Dictionary) -> float:
 		if deep > float((worst.get(v[0], [0.0, 0]) as Array)[0]):
 			worst[v[0]] = [deep, _tick]
 	return lift
+
+## Najdłuższy przejazd (px) buta, który dotyka płaskiej ziemi: środek styku (wierzchołki do 2 cm nad najniższym) z klatki na klatkę. `was`: stan stóp.
+func _drag(was: Dictionary) -> float:
+	var sk: Skeleton3D = _c._sk
+	var pose := {}
+	var most := 0.0
+	for side: String in ["Left", "Right"]:
+		var pts: Array[Vector2] = []
+		var low := INF
+		for v: Array in _verts:
+			if v[0] != "but" or not sk.get_bone_name(v[1][0][0]).contains(side):
+				continue
+			var p := Vector3.ZERO
+			for w: Array in v[1]:
+				if not pose.has(w[0]):
+					pose[w[0]] = sk.get_bone_global_pose(w[0])
+				p += float(w[2]) * ((pose[w[0]] as Transform3D) * (w[1] as Vector3))
+			var x: float = _x + _c._to_px(p).x + float(_c.ground_x_m) * Char3D.WP_PER_M
+			var up: float = p.y + _gm() + (_y - _ground(x)) / Char3D.WP_PER_M
+			pts.append(Vector2(x, up))
+			low = minf(low, up)
+		var mid := 0.0
+		var n := 0
+		for p in pts:
+			if p.y < low + 0.02:
+				mid += p.x
+				n += 1
+		mid /= maxf(n, 1.0)
+		var st: Array = was.get(side, [mid, false, 0.0])
+		var step := mid - float(st[0])
+		var run := float(st[2]) + step if low < 0.015 and bool(st[1]) and absf(step) > DRAG_STEP else 0.0
+		was[side] = [mid, low < 0.015, run]
+		most = maxf(most, absf(run))
+	return most

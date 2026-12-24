@@ -1225,9 +1225,14 @@ const LEG_BACK := {"male_scav": Vector2(0.150, 0.14), "female_scav": Vector2(0.1
 const SEAT_BACK := {"male": Vector2(0.23, 0.19), "female": Vector2(0.165, 0.13)}      ## m: pośladki i spód uda za stawem biodrowym
 const SEAT_SIDE := 0.16                      ## m: pośladki od środka ciała w bok
 const CARRY_GAP := 0.0                       ## m: w kuckach niższa stopa idzie najwyżej tyle nad gruntem (`_foot_carry`)
-const CARRY_CALF := 0.01                     ## m: zapas dla pięty i łydki, które przy opuszczaniu stopy kładą się niżej
+const CARRY_CALF := 0.02                     ## m: zapas dla pięty i łydki, które przy opuszczaniu stopy kładą się niżej
 const CARRY_MAX := 0.12                      ## m: najdalej tyle stopa się opuszcza; większy prześwit to skok albo zejście ze stopnia
 const CARRY_RATE := Vector2(8.0, 2.0)        ## m/s: opuszczanie i powrót
+const TOE_HOLD := Vector2(0.45, 0.2)         ## m: najdalej tyle przytrzymany nosek zostaje za krokiem klipu (`_toe_hold`): czekając na drugą stopę, w podporze
+const TOE_HOLD_REACH := 0.70                 ## m: ... i za stawem biodrowym
+const TOE_BACK := Vector2(0.055, 0.1)        ## s: tak szybko stopa wraca potem do kroku klipu; w zatrzymaniu wolniej
+const TOE_CLEAR := Vector3(0.05, 0.12, 0.4)  ## m: podeszwa stopy w locie tyle nad gruntem, gdy jest dalej niż y od miejsca oderwania i z od lądowania
+const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
 const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
 const HIP_LIFT_V := 5.0                      ## m/s: najszybsze podniesienie bioder nad ziemię (`_hip_lift`)
 const HIP_SWAY_MAX := 0.16                   ## m: najdalej tyle biodra odsuwają się od ściany stopnia
@@ -1256,6 +1261,7 @@ var _hip_abs := NAN                          ## px: wygładzony y, na który sch
 var _line_abs := NAN                         ## px: wygładzony y linii terenu pod biodrami (świat)
 var _leg_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → m: odsunięcie stopy od gruntu (`_leg_clear`)
 var _carry := {"Left": 0.0, "Right": 0.0}    ## strona → m: opuszczenie stopy, która niesie ciężar (`_foot_carry`)
+var _toe := {"Left": {}, "Right": {}}        ## strona → nosek w marszu w kucki (`_toe_hold`): at — miejsce (m, z `_travel`), x — przesunięcie stopy (m), on — stoi, up — najmniejszy prześwit podeszwy (m)
 var _leg_fin := {}                           ## strona → [cel kostki, kierunek kolana, obrót stopy] z tej klatki (`_hip_lift`)
 var _flat_g := 0.0                           ## px: grunt pod środkiem ciała, gdy wokół jest płasko
 var _uneven := false                         ## pod postacią i tuż obok nie jest płasko
@@ -4711,6 +4717,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_speed_was = speed
 	for side in _plant_u:
 		if px_flip != flip_was or delta >= 0.1:
+			_toe[side] = {}
 			_plant[side] = NAN
 			_plant_u[side] = -1.0
 		elif float(_plant_u[side]) >= 0.0:
@@ -6379,7 +6386,7 @@ func _foot_x(side: String) -> float:
 	var x := _origin_x + ((_leg_mix(side)[0]) as Vector3).x
 	if _clip_w > 0.0:
 		x += ((_clip_foot[side] as Transform3D).origin.x - rest_x) + _clip_w * (rest_x - _origin_x)
-		x = _stretch_x(side, x)
+		x = _stretch_x(side, x) + float((_toe[side] as Dictionary).get("x", 0.0))
 	if _stand_w > 0.001:
 		x = lerpf(x, (_stand_foot[side] as Transform3D).origin.x, _stand_w)
 	if _clip_w > 0.0 and not is_nan(float(_plant[side])):           # przytrzymana stopa (`_plant_foot`): grunt pod nią, nie pod pozą
@@ -6794,9 +6801,61 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	_ft[side] = st
 	return [_body_y - g_abs, tilt]
 
+## Marsz w kucki: klip zabiera tylną stopę do przodu, zanim przednia stanie, a tyłem stawia ją, zanim dojdzie na miejsce — jedno i drugie nisko,
+## więc but jechał po ziemi (ok. 0,1 s, do 9 px). Nosek stoi w miejscu świata od lądowania do chwili, gdy stanie druga stopa; potem dogania
+## krok klipu (`TOE_BACK`), a między miejscami oderwania i lądowania podeszwa idzie nad ziemią (`TOE_CLEAR`).
+func _toe_hold(delta: float) -> void:
+	var ev := _events_now() if _clip_w > 0.0 else {}
+	var on := _run_shares().z > 0.9 and _anim_key == "crouch_walk" and not _braking and absf(_cyc_rate) > 0.05 and ev.size() == 2 \
+			and _down < 0.01 and _grab_w < 0.01 and delta < 0.1
+	var dir := -1.0 if _ev_back else signf(_cyc_rate)
+	var u := fposmod(0.25 - _back_ph if _ev_back else _phase / TAU, 1.0)
+	var since := {}
+	var air := {}
+	if on:
+		for side in ["Left", "Right"]:
+			var e: Array = ev[side]
+			var td := float(e[0]) if dir > 0.0 else float(e[1])
+			var lo := float(e[1]) if dir > 0.0 else float(e[0])
+			since[side] = fposmod((u - td) * dir, 1.0)
+			air[side] = float(since[side]) >= fposmod((lo - td) * dir, 1.0) or bool((_ft[side] as Dictionary).get("up", false))
+	for side in ["Left", "Right"]:
+		var st: Dictionary = _toe[side]
+		var off := float(st.get("x", 0.0))
+		var stood := bool(st.get("on", false))
+		st["x"] = 0.0
+		st["on"] = false
+		var up := maxf(float(st.get("up", 0.0)) - TOE_DOWN * delta, 0.0)      # opuszczanie po trochu, także gdy krok się urywa
+		st["up"] = up
+		if not on or int(_leg_toe[side]) < 0:
+			off *= exp(-delta / TOE_BACK.y)
+			st["x"] = off if absf(off) > 0.001 else 0.0
+			continue
+		var rest := _sk.get_bone_global_rest(_b[side + "Foot"])
+		var toe_r := _sk.get_bone_global_rest(_leg_toe[side]).origin - rest.origin
+		var turn := (_clip_foot[side] as Transform3D).basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+		var foot := _foot_x(side)                                       # kostka z klipu, bez przytrzymania
+		var tip := foot + (turn * toe_r).x
+		var other := "Right" if side == "Left" else "Left"
+		if not bool(air[side]) or (stood and bool(air[other])):
+			if not stood:
+				st["at"] = tip + off + _travel                             # staje
+			var most := TOE_HOLD.x if bool(air[side]) else TOE_HOLD.y
+			off = clampf(float(st["at"]) - _travel - tip, -most, most)
+			st["on"] = not bool(air[side]) or (absf(off) < most and absf(foot + off - _gp(_b[side + "UpLeg"]).origin.x) < TOE_HOLD_REACH)
+			if not bool(air[side]):
+				st["at"] = tip + off + _travel
+		if not bool(st["on"]):
+			off *= exp(-delta / TOE_BACK.x)
+			var e: Array = ev[side]
+			var to := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3])) + float(_foot_pull[side]) + _v_skel * (1.0 - float(since[side])) / absf(_cyc_rate)
+			st["up"] = maxf(up, TOE_CLEAR.x * smoothstep(0.0, TOE_CLEAR.y, absf(tip + off + _travel - float(st.get("at", INF)))) * smoothstep(0.0, TOE_CLEAR.z, absf(foot + off - to)))
+		st["x"] = off if absf(off) > 0.001 else 0.0
+
 ## Teren pod postacią (sonda player.gd): stopy na gruncie, biodra na linii terenu w ruchu, nad niższą stopą na postoju. W ruchu cały model
 ## schodzi na linię terenu, na postoju na grunt pod środkiem ciała (`ground_m`) — razem z bronią, bo barki nominalne broni są w układzie modelu.
 func _terrain_pose(delta: float) -> void:
+	_toe_hold(delta)
 	if not is_nan(_body_prev) and (absf(_body_y - _body_prev) > TELEPORT_PX \
 			or (_probe.is_valid() and _body_prev - _body_y > (PUSH_UP.x + PUSH_UP.y * delta if terrain_step_w < 0.5 else PUSH_UP_RUN))):
 		# odrodzenie, przejście drzwiami, wypchnięcie z osypiska: stopy zaczynają od nowa
@@ -7127,6 +7186,15 @@ func _hip_lift(delta: float) -> void:
 
 ## Marsz w kucki to nie bieg: gdy obie stopy są nad ziemią (zmiana nogi, zatrzymanie), niższa z nich schodzi na grunt.
 func _foot_carry(delta: float) -> void:
+	if _fit_on and _terrain_w >= 1.0 and _leg_fin.size() == 2 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M:
+		for side in ["Left", "Right"]:
+			var up := float((_toe[side] as Dictionary).get("up", 0.0))
+			var raise := clampf(up - _sole_gap(side).x, 0.0, up) if up > 0.001 else 0.0
+			if raise > 0.001:                                         # stopa w locie idzie nad ziemią (`_toe_hold`)
+				var fin: Array = _leg_fin[side]
+				fin[0] = (fin[0] as Vector3) + Vector3.UP * raise
+				_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], _b[side + "Foot"], _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
+				_set_global_basis(_b[side + "Foot"], fin[2])
 	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 and (not _uneven or _on_slope()) \
 			and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
 	var gap := {}
@@ -7137,6 +7205,9 @@ func _foot_carry(delta: float) -> void:
 			gap[side] = g.x
 			free[side] = maxf(g.y, 0.0)
 	var low := "" if gap.is_empty() else ("Left" if float(gap["Left"]) <= float(gap["Right"]) else "Right")
+	var on_l := bool((_toe["Left"] as Dictionary).get("on", false))
+	if low != "" and on_l != bool((_toe["Right"] as Dictionary).get("on", false)):
+		low = "Left" if on_l else "Right"                             # ciężar przejmuje stopa, która staje, a nie ta, która się właśnie odrywa
 	for side in ["Left", "Right"]:
 		var want := 0.0
 		if side == low and float(gap[side]) > CARRY_GAP and float(gap[side]) < CARRY_MAX:
@@ -7473,7 +7544,7 @@ func _pose_legs(e: float) -> void:
 			# stopa z klipu: jej odchylenie od spoczynku już niesie wagę klipu (drzewo miesza klip z pozą spoczynkową); przy pełnej wadze cel = stopa klipu
 			var cf: Transform3D = _clip_foot[side]
 			target += (cf.origin - rest_foot) + _clip_w * (rest_foot - base)
-			target.x = _stretch_x(side, target.x)                       # krok rozsunięty / zsunięty wokół środka toru stopy (`_step_rate`)
+			target.x = _stretch_x(side, target.x) + float((_toe[side] as Dictionary).get("x", 0.0))      # krok rozsunięty / zsunięty wokół środka toru stopy (`_step_rate`)
 			rest_gb = cf.basis
 			# kolano tam, gdzie w klipie (leżenie na plecach, przyklęk): bez tego IK wyginałoby je zawsze do przodu
 			var ck: Vector3 = _clip_knee[side]
