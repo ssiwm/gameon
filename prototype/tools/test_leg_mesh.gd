@@ -1,0 +1,147 @@
+extends "res://tools/shot_stairs.gd"
+## But, goleń, udo i biodra nie wchodzą w grunt: wierzchołki siatki stroju (nie stawy) w ruchu z `shot_stairs.gd` na stopniach, na zboczu 40°
+## i na płaskim. Liczy się najkrótsza droga na zewnątrz: na zboczu prostopadle, przy ścianie stopnia w bok.
+##   godot --headless --path prototype -s tools/test_leg_mesh.gd
+const DEEP_MAX := 0.02                       ## m
+## opis, teren, animacja, tyłem, pod górę, początek x, klatki, postać, ruchy (klatka → jak `--moves`)
+const CASES := [
+	["kucki: zejście, zwrot i postój na stopniach 8 px", "dig12", "crouch_walk", false, false, -10.0, 126, "male_scav", {20: "1", 60: "-1", 72: "0", 100: "1"}],
+	["bieg: zejście, zwrot i postój na stopniach 8 px", "dig12", "run", false, false, -10.0, 110, "female_medic", {20: "1", 48: "-1", 56: "0", 80: "1"}],
+	["kucki tyłem w dół stopni 8 px", "dig12", "crouch_walk", true, false, -30.0, 126, "male_scav", {20: "1"}],
+	["kucki w dół stopni 16 px", "terrace", "crouch_walk", false, false, -30.0, 126, "male_hazmat", {20: "1"}],
+	["kucki tyłem pod górę 40°", "slope", "crouch_walk", true, true, 130.0, 126, "female_scav", {20: "1"}],
+	["kucki pod górę 40°", "slope", "crouch_walk", false, true, 130.0, 126, "male_scav", {20: "1"}],
+	["krótkie ruchy tyłem pod górę 40°", "slope", "run", true, true, 100.0, 90, "male_scav", {34: "1", 46: "0", 64: "1", 74: "0"}],
+	["bieg pod górę 40°", "slope", "run", false, true, 170.0, 100, "male_medic", {20: "1"}],
+	["postój w kucki na zboczu 40°", "slope", "crouch", false, false, 40.0, 60, "female_medic", {}],
+	["postój w kucki na płaskim", "flat", "crouch", false, false, 0.0, 50, "male_scav", {}],
+	["marsz w kucki po płaskim", "flat", "crouch_walk", false, false, -30.0, 90, "male_hazmat", {20: "1"}],
+]
+var _verts: Array = []                       ## [część, [[kość, punkt w układzie kości, waga], …]]
+
+func _initialize() -> void:
+	pass
+
+func _process(_d: float) -> bool:
+	var errors := 0
+	_line = Line2D.new()
+	_mark = ColorRect.new()
+	root.add_child(_line)
+	root.add_child(_mark)
+	for q: Array in CASES:
+		_start(q)
+		var worst := {}
+		for i in int(q[6]):
+			_step()
+			if _tick > 30:
+				_measure(worst)
+		var deep := 0.0
+		var note := ""
+		for kind: String in worst:
+			deep = maxf(deep, float(worst[kind][0]))
+			note += "  %s %.1f cm (klatka %d)" % [kind, float(worst[kind][0]) * 100.0, worst[kind][1]]
+		var ok := deep <= DEEP_MAX and not _verts.is_empty()
+		errors += 0 if ok else 1
+		print("[LEG-MESH] %s  %s (%s): siatka w gruncie najwyżej %.1f cm (≤ %.1f)%s" % ["PASS" if ok else "FAIL", q[0], q[7], deep * 100.0, DEEP_MAX * 100.0, note])
+		_c.free()
+	print("[LEG-MESH] PASS" if errors == 0 else "[LEG-MESH] FAIL (%d)" % errors)
+	quit(0 if errors == 0 else 1)
+	return true
+
+func _start(q: Array) -> void:
+	_terrain = q[1]
+	_anim = q[2]
+	_back = q[3]
+	_up = q[4]
+	_x = q[5]
+	_moves = q[8]
+	_speed = 95.0 if _anim == "run" else 45.0
+	_tick = 0
+	_go = 0.0
+	_vx = 0.0
+	_vy = 0.0
+	_jump = false
+	_air_t = 0.0
+	_air_vy = 0.0
+	_was_air = false
+	_leapt = false
+	_y = _support()
+	_cam = Vector2(_x, _y)
+	_c = Char3D.new()
+	_c.clips_on = true
+	_c.life_seed = 1
+	root.add_child(_c)
+	_verts.clear()
+	if _c.setup(q[7], "m83"):
+		_collect()
+
+## Wierzchołki nóg i bioder rozrzedzone do siatki 1,4 cm, z kośćmi i wagami skóry.
+func _collect() -> void:
+	var sk: Skeleton3D = _c._sk
+	var part := {_c._b["Hips"]: "biodra"}
+	for side in ["Left", "Right"]:
+		part[_c._b[side + "UpLeg"]] = "udo"
+		part[_c._b[side + "Leg"]] = "goleń"
+		part[_c._b[side + "Foot"]] = "but"
+		part[_c._leg_toe[side]] = "but"
+	var seen := {}
+	for node in sk.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = node
+		if mi.skin == null or mi.mesh == null or not mi.visible:
+			continue
+		var bones: Array[int] = []
+		for i in mi.skin.get_bind_count():
+			var b := mi.skin.get_bind_bone(i)
+			bones.append(b if b >= 0 else sk.find_bone(mi.skin.get_bind_name(i)))
+		for surface in mi.mesh.get_surface_count():
+			var arrays := mi.mesh.surface_get_arrays(surface)
+			if arrays[Mesh.ARRAY_BONES] == null:
+				continue
+			var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var bi: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+			var bw: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+			var n := bi.size() / maxi(pts.size(), 1)
+			for i in pts.size():
+				var cell := Vector3i((pts[i] * 70.0).round())
+				if seen.has(cell):
+					continue
+				var best := 0
+				for j in n:
+					if bw[i * n + j] > bw[i * n + best]:
+						best = j
+				var kind := String(part.get(bones[bi[i * n + best]], ""))
+				if kind == "":
+					continue
+				seen[cell] = true
+				var weights := []
+				for j in n:
+					if bw[i * n + j] > 0.02:
+						weights.append([bones[bi[i * n + j]], mi.skin.get_bind_pose(bi[i * n + j]) * pts[i], bw[i * n + j]])
+				_verts.append([kind, weights])
+
+func _measure(worst: Dictionary) -> void:
+	var sk: Skeleton3D = _c._sk
+	var pose := {}
+	for v: Array in _verts:
+		var p := Vector3.ZERO
+		for w: Array in v[1]:
+			if not pose.has(w[0]):
+				pose[w[0]] = sk.get_bone_global_pose(w[0])
+			p += float(w[2]) * ((pose[w[0]] as Transform3D) * (w[1] as Vector3))
+		var x: float = _x + _c._to_px(p).x + float(_c.ground_x_m) * Char3D.WP_PER_M
+		var y: float = (p.y + _gm()) * Char3D.WP_PER_M + _y
+		var deep := _ground(x) - y
+		if deep <= 0.0:
+			continue
+		if _terrain == "slope" and x > 0.0:
+			deep *= cos(atan(0.84))
+		else:
+			var e := 0.2
+			while e < deep:
+				if _ground(x + e) < y or _ground(x - e) < y:
+					deep = e
+					break
+				e += 0.2
+		deep /= Char3D.WP_PER_M
+		if deep > float((worst.get(v[0], [0.0, 0]) as Array)[0]):
+			worst[v[0]] = [deep, _tick]

@@ -108,12 +108,17 @@ func _size(w: Dictionary) -> float:
 	return float(w["r"])
 
 
+## Rany, które w tej pozie idą do shadera.
+func _shown(_sk: Skeleton3D) -> Array:
+	return _all()
+
+
 ## Miejsca ran z bieżącej pozy do materiałów; `grow` — mnożnik promieni (spadające zdrowie).
 func push(sk: Skeleton3D, mats: Array, grow: float) -> void:
 	var at := PackedVector4Array()
 	var down := PackedVector4Array()
 	var out := PackedVector4Array()
-	for w in _all():
+	for w in _shown(sk):
 		var xf := _bone(sk, w)
 		var p := _where(sk, w)
 		var d := (xf.basis * (w["down"] as Vector3)).normalized()

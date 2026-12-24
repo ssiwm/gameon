@@ -152,7 +152,8 @@ func _probe(dx: float) -> float:
 func _support() -> float:
 	return maxf(maxf(_ground(_x - 5.0), _ground(_x + 5.0)), _ground(_x))
 
-func _process(_d: float) -> bool:
+## Klatka fizyki: ruch ciała, sonda i poza postaci — bez obrazu (używa jej też `test_leg_mesh.gd`).
+func _step() -> void:
 	_tick += 1
 	var dir := -1.0 if _up else 1.0
 	var moving := _anim == "run" or _anim == "crouch_walk"
@@ -258,6 +259,9 @@ func _process(_d: float) -> bool:
 			print("t%d %s ft=%s g=%+.2f clip_y=%+.3f ankle=%.3f gm=%+.2f u=%.2f" % [_tick, side[0], str(_c._ft[side]), _c._foot_g[side], (_c._clip_foot[side] as Transform3D).origin.y, _c._ankle_y, _gm(), fposmod(_c._phase / TAU, 1.0)])
 	if _debug and _tick > 20 and _tick < 90:
 		print("t%d x=%.1f y=%.1f sup=%.1f %s gL=%+.2f gR=%+.2f hip=%+.2f drop=%.2f steep=%.2f k=%.2f c=%.2f" % [_tick, _x, _y, sup, anim, _c._foot_g["Left"], _c._foot_g["Right"], _c.hip_terrain, _c.get("_reach_drop"), _c.get("terrain_steep"), _c._stride_k, _c.get("_cyc_rate")])
+
+func _process(_d: float) -> bool:
+	_step()
 	if _tick > 30 and _tick % 2 == 0:
 		root.get_texture().get_image().get_region(Rect2i(0, 0, W, H)).save_png("%s/f_%03d.png" % [_out, _saved])
 		_saved += 1

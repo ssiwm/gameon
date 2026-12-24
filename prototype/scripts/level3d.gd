@@ -5,6 +5,7 @@ extends RefCounted
 ## Skala: 1 px świata = PX m (postać 22 px = 1,8 m), kafel 16 px = T m.
 
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
+const LeechWater := preload("res://scripts/leech_water.gd")
 const PX := 1.8 / 22.0
 const TILE := 16.0
 const T := TILE * PX
@@ -1202,6 +1203,7 @@ static func roof_purlins(rows: Array, c: int, r: int) -> Array:
 		return [-float(r) * T - ROOF_SHEET - (0.16 if bool(run["steel"]) else 0.18), zs]
 	return []
 
+static var loose_decks := {}               ## Vector2i(pierwsza kolumna, wiersz) → true: kładki z desek, które stawia `leech_planks.gd` (B1); stąd ich deski i konsole wypadają
 static var tower_skip := Rect2i()          ## Kafle strażnicy z `WATCHTOWER` (TOWER_PLAN.md): rysuje ją `watchtower3d.gd`, więc dach, podłoga, nogi i nogi podestów stąd ją pomijają
 
 static func _build_roofs(parent: Node3D, rows: Array, sheet_mat: Material, steel_mat: Material, wood_mat: Material, wall_mat: Material) -> void:
@@ -1807,9 +1809,10 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 				c = c1                                              # pomost z natury: wierzch daje skarpa, kłoda, płyta albo konar (`step3d.gd`)
 				continue
 			if ch == "-":
-				var pd := plank_deck_parts(r, c, c1)
-				planks.append_array(pd["planks"])
-				planks.append_array(pd["joists"])
+				if not loose_decks.has(Vector2i(c, r)):
+					var pd := plank_deck_parts(r, c, c1)
+					planks.append_array(pd["planks"])
+					planks.append_array(pd["joists"])
 				plank_runs.append(Vector3i(c, c1, r))
 				c = c1
 				continue
@@ -2111,10 +2114,13 @@ static func _bracket_wall(rows: Array, c: int, r: int) -> bool:
 
 ## Belki konsol z `deck_brackets`: {"-": [Transform3D pudła], "=": […], "list": [[belka, zastrzał, wpis]] (testy)}. Belka leży pod pokładem
 ## od jego przodu do ściany, zastrzał idzie od ściany pod jego tylną krawędź, na licu ściany słupek (drewno) albo blacha (stal).
-static func deck_bracket_parts(rows: Array) -> Dictionary:
+## `loose` — zamiast wszystkich tylko konsole kładek z `loose_decks`; wpis listy ma wtedy na końcu słupek.
+static func deck_bracket_parts(rows: Array, loose := false) -> Dictionary:
 	var parts := {"-": [], "=": [], "list": []}
 	for b: Dictionary in deck_brackets(rows):
 		var ch: String = b["ch"]
+		if _loose_at(rows, int(b["c"]), int(b["r"])) != loose:
+			continue
 		var x: float = b["x"]
 		var w: float = BRACKET_W[ch]
 		var dh := deck_half(ch)
@@ -2134,8 +2140,16 @@ static func deck_bracket_parts(rows: Array) -> Dictionary:
 		else:
 			for y: float in [y1, y0]:
 				list.append(_span_box(Vector3(x - 0.11, y - 0.13, zw), Vector3(x + 0.11, y + 0.13, zf - 0.02)))
-		(parts["list"] as Array).append([beam, strut, b])
+		(parts["list"] as Array).append([beam, strut, b, list[-1]] if loose else [beam, strut, b])
 	return parts
+
+## Czy pomost w kaflu (c, r) należy do kładek z `loose_decks`.
+static func _loose_at(rows: Array, c: int, r: int) -> bool:
+	if loose_decks.is_empty() or _ch(rows, c, r) != "-":
+		return false
+	while _ch(rows, c - 1, r) == "-":
+		c -= 1
+	return loose_decks.has(Vector2i(c, r))
 
 ## Belki podpór pomostów: {"-": [Transform3D pudła 1×1×1], "=": […], "caps", "knees", "feet", "legs": te same belki z podziałem (testy)}.
 ## Od 1.7.938 pod tylną krawędzią pokładu na nogach leży oczep, a zastrzały (0,3 wysokości nogi, 0,5–0,9 m; środkowe nogi w obie strony)
@@ -2411,9 +2425,15 @@ vec3 wake_at(vec2 p) { return vec3(0.0); }
 vec2 calm_tilt(vec2 p) { return vec2(0.0); }
 vec3 mirror_at(vec3 p, vec3 v, vec3 n, mat4 clip) { return vec3(0.0); }
 """
-static func liquid_top_code(water: bool) -> String:
-	var look := WATER_LOOK.replace("WAKES_C", str(WAKES)).replace("WAKE_LIFE_C", "%.2f" % WAKE_LIFE).replace("MIRROR_K_C", "%.2f" % MIRROR_K) if water else WATER_NONE
-	return _pool_consts(LIQUID_TOP.replace("//COMMON", LIQUID_COMMON + OIL_LOOK).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE).replace("//WATER", look))
+## `leech`: tafla areny Pijawki (kręgi, sylwetka, pluski i krew bossa, `leech_water.gd`); pozostałe wody nie mają tej części w kodzie.
+static func liquid_top_code(water: bool, leech := false) -> String:
+	var code := LIQUID_TOP.replace("//LEECH_IN", LeechWater.POOL_IN if leech else "").replace("/*LEECH_TILT*/", LeechWater.POOL_TILT if leech else "") \
+		.replace("//LEECH_OUT", LeechWater.POOL_OUT if leech else "")
+	return _pool_consts(code.replace("//COMMON", LIQUID_COMMON + OIL_LOOK).replace("//SURF", LIQUID_SURF).replace("//RIPPLE", RAIN_RIPPLE) \
+		.replace("//WATER", (water_look() + (LeechWater.look() if leech else "")) if water else WATER_NONE))
+
+static func water_look() -> String:
+	return WATER_LOOK.replace("WAKES_C", str(WAKES)).replace("WAKE_LIFE_C", "%.2f" % WAKE_LIFE).replace("MIRROR_K_C", "%.2f" % MIRROR_K)
 
 ## Tafla bez własnego światła (ciemność to mechanika, GDD §8.3): nocą widać ją tylko w świetle sceny — latarka, flara, ogień dają połysk.
 const LIQUID_TOP := """
@@ -2546,7 +2566,8 @@ void fragment() {
 		float depthc = smoothstep(0.05, 0.6, wd);
 		vec3 wk = wake_at(p);
 		vec2 rp = rain_ripple(p, wp);
-		vec2 tl = calm_tilt(p) + wk.xy * 0.13 + rp * 0.10;
+		//LEECH_IN
+		vec2 tl = calm_tilt(p) + wk.xy * 0.13 + rp * 0.10/*LEECH_TILT*/;
 		vec3 mn = normalize(vec3(-tl.x, 1.0, -tl.y));
 		// światło w mętnej wodzie rozprasza się w głębi, nie na zmarszczkach: rozproszenie z prawie płaską normalną (bez plam jak na klepisku)
 		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(mix(mn, n, 0.25 + 0.35 * wind)), 0.0)).xyz);
@@ -2556,6 +2577,7 @@ void fragment() {
 		ROUGHNESS = mix(0.16, 0.6, foam);
 		SPECULAR = 0.6;
 		ALPHA = clamp(0.92 + foam * 0.08, 0.0, 1.0) * smoothstep(-0.01, 0.05, wd_f);
+		//LEECH_OUT
 	}
 	}
 }
@@ -4624,7 +4646,7 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 	var top_sh := Shader.new()
 	top_sh.code = liquid_top_code(false)
 	var water_sh := Shader.new()
-	water_sh.code = liquid_top_code(true)
+	water_sh.code = liquid_top_code(true, rows.any(func(r: String) -> bool: return r.contains("K")))      # „K”: arena Pijawki (B1)
 	var front_sh := Shader.new()
 	front_sh.code = _pool_consts(LIQUID_FRONT.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF))
 	var drip_sh := Shader.new()

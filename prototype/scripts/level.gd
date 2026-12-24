@@ -1339,6 +1339,10 @@ func _spawn_entities() -> void:
 		b.position = boss_home
 		add_child(b)
 
+## Kolumny basenu Pijawki na bieżącej mapie (`POOL`: od, do włącznie); poza jej areną puste.
+func leech_pool() -> Array:
+	return (MAPS[map_id] as GDScript).get_script_constant_map().get("POOL", []) if MAPS.has(map_id) else []
+
 ## Ile ukrytych skrytek (znaczniki „H") ma bieżąca mapa — cel poboczny misji 1.1 i 1.3.
 func stash_total() -> int:
 	return (_map_items.get("H", []) as Array).size() if Scrap.enabled() else 0
