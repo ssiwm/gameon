@@ -150,7 +150,7 @@ const SPEC := {
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.74, 0.30, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
-		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 2, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+		"wounds": {"pinned": true, "skinned": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -4763,7 +4763,7 @@ func _is_forearm(bone: int) -> bool:
 	var n := String(_sk.get_bone_name(bone))
 	return n.contains("ForeArm") or n.contains("Hand") or n.contains("Claw")
 
-## Punkt trafienia na ciele (SPEC `wounds.core`). Kula daje brzeg prostokąta strefy, czyli tylko wysokość i stronę, a w postawie Ślepca jest tam przed
+## Punkt trafienia na ciele (SPEC `wounds.core`; wymaga też `skinned` i `step`). Kula daje brzeg prostokąta strefy, czyli tylko wysokość i stronę, a w postawie Ślepca jest tam przed
 ## brzuchem luźna pętla przepaski: rana lądowała na niej i ciało po pierwszych kulach było czyste (runda 2 krytyka etapu 4). Wysokość zostaje,
 ## a w poziomie punkt schodzi na oś najbliższego tułowia, uda albo goleni w bieżącej pozie; miejsce widoczne z kamery wybiera obok niego `_core_seen`.
 const CORE := [["Hips", "Spine2"], ["Spine2", "Head"], ["Hips", "RightUpLeg"], ["Hips", "LeftUpLeg"], ["RightUpLeg", "RightLeg"], ["RightLeg", "RightFoot"], ["LeftUpLeg", "LeftLeg"], ["LeftLeg", "LeftFoot"]]

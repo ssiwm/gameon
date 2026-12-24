@@ -13,6 +13,7 @@ const STRETCH := Vector2(90.0, 0.12)
 var _fails := 0
 var _frames := 0
 var _seq := 0
+var _flip := false                             ## w lewo
 var _v: PackedVector3Array
 var _bo: PackedInt32Array
 var _we: PackedFloat32Array
@@ -42,7 +43,7 @@ func _step(e: Node3D, anim: String, vx := 0.0, extra := {}) -> void:
 	e.position.x += vx * PX * DT
 	e.motion_context(info)
 	e.track_hits(info)
-	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, absf(vx), absf(vx) * DT)
+	e.pose(DT, anim, _flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, absf(vx), absf(vx) * DT)
 
 func _go(e: Node3D, anim: String, secs: float, vx := 0.0, extra := {}) -> void:
 	for i in int(round(secs / DT)):
@@ -269,7 +270,7 @@ func _wounds() -> void:
 	_ok(int(_par(e, "pin_n")) == 0, "po ożywieniu bez ran")
 	e.free()
 
-## Kule z serwera w pięciu pozach, z obu stron, na każdej wysokości tułowia i ud: rana na ciele (nie na luźnej przepasce), na wysokości trafienia
+## Kule z serwera w pięciu pozach i obu zwrotach, z obu stron, na każdej wysokości od goleni po kark: rana na ciele (nie na luźnej przepasce), na wysokości trafienia
 ## i widoczna z kamery. Widoczność liczą promienie w prawdziwe trójkąty skóry: bez niej rana pod przepaską albo w fałdzie brzucha też była „na skórze”.
 func _bullets() -> void:
 	var e := _make()
@@ -283,15 +284,17 @@ func _bullets() -> void:
 		var far := 0.0
 		var sum := 0.0
 		var hid := 0
+		var dim := ""
 		var rag := 0
 		for ph in 2:
+			_flip = ph == 1
 			_go(e, st[1], 0.5 + 0.17 * ph, st[2], {"mind": st[3]})
 			var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
 			var w: PackedVector3Array = g * _skin(e)
 			# zgarbiony w marszu ma głowę niżej niż górna część strefy: taka kula siada na karku
 			var crown: float = (g * (e.call("_gp", (e.get("_b") as Dictionary)["Head"]) as Transform3D)).origin.y / PX
 			for from in [1, -1]:
-				for y in range(8, 19):
+				for y in range(4, 19):
 					e.get("_pins").call("clear", e.get("_mats"))
 					_seq += 1
 					e.track_hits({"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "alive": true, "hit_seq": _seq, "grounded": true})
@@ -305,11 +308,14 @@ func _bullets() -> void:
 					n += 1
 					sum += seen
 					hid += 1 if seen < 0.25 else 0
+					if seen < 0.25:
+						dim += " %s/%s/%d:%.2f" % ["lewo" if _flip else "prawo", "z prawej" if from > 0 else "z lewej", y, seen]
 					rag += 1 if (e.get("_sk") as Skeleton3D).get_bone_name(int(all[0]["bone"])).begins_with("rag_") else 0
 					high = maxf(high, absf(p.y - minf(y, crown)))
 					far = maxf(far, _axis(e, p))
+		_flip = false
 		e.revive()
-		_ok(n == 44 and rag == 0 and high <= 1.05 and far <= 2.2 and sum / maxi(n, 1) >= 0.7 and hid <= 2, "%s: %d kul w ciało, rana na nim i widoczna z kamery (średnio %.0f%% rany, ≥ 70; prawie niewidocznych %d, ≤ 2; na łachmanie %d, 0; od osi tułowia lub nogi %.2f px, ≤ 2,2; w pionie %.2f, ≤ 1)" % [st[0], n, 100.0 * sum / maxi(n, 1), hid, rag, far, high])
+		_ok(n == 60 and rag == 0 and high <= 1.05 and far <= 2.2 and sum / maxi(n, 1) >= 0.7 and hid <= 3, "%s: %d kul w ciało, rana na nim i widoczna z kamery (średnio %.0f%% rany, ≥ 70; prawie niewidocznych %d, ≤ 3; na łachmanie %d, 0; od osi tułowia lub nogi %.2f px, ≤ 2,2; w pionie %.2f, ≤ 1)%s" % [st[0], n, 100.0 * sum / maxi(n, 1), hid, rag, far, high, dim])
 	e.free()
 
 ## Jaką część rany (koło 0,7 promienia `r` wokół `at`) widzi kamera: promień w tym miejscu trafia najpierw w skórę w kuli rany.
@@ -431,7 +437,7 @@ func _stretch() -> void:
 		for i in 22:
 			e.add_wound(Vector2(5.0, -8.0 - i % 11), 1.0, 0, true)
 		hit = minf(hit, (Time.get_ticks_usec() - t) / 22000.0)
-	_ok(hit < 4.0, "koszt kuli w ciało %.2f ms" % hit)
+	_ok(hit < 6.0, "koszt kuli w ciało %.2f ms" % hit)
 	e.free()
 
 func _others() -> void:

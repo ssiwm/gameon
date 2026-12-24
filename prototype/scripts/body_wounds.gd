@@ -47,7 +47,8 @@ const FRAG := """
 
 ## Rana Ślepca (SPEC `wounds.ragged`, raport Slepiec-AAA etap 4, runda 1 krytyka): brzeg z szumu w układzie rany zamiast z UV, bo na gładkiej czaszce
 ## o rzadkim atlasie iloczyn sinusów dawał regularną gwiazdę; lej jest matowy i czarny, a krew barwi własne światło kości na czerwono, zamiast je gasić, bo na nim po ciemku
-## opiera się czytelność głowy. Trzosek i Skoczek zostają przy `FRAG`.
+## opiera się czytelność głowy. Na odsłoniętym mięsie (czerwone kilka razy mocniejsze od zielonego) sama krew ginęła jak cień między żebrami, więc lej jest tam
+## większy, a wokół niego widać jasny, poszarpany brzeg (runda 3). Trzosek i Skoczek zostają przy `FRAG`.
 const RAGGED_FN := """
 float pin_cell(ivec3 c) {
 	uvec3 q = uvec3(c + ivec3(4096)) * uvec3(1597334673u, 3812015801u, 2798796415u);
@@ -70,7 +71,9 @@ const RAGGED := {
 				vec3 l = vec3(dot(q, pin_down[i].xyz), dot(q, side), dot(q, pin_out[i].xyz)) + float(i) * 7.3;
 				r += 0.75 * pin_noise(l * 2.1) + 0.45 * pin_noise(l * 5.3);
 			}""",
-	"smoothstep(0.42, 0.60, r)": "smoothstep(0.22, 0.42, r)",
+	"float pb = 0.0;": "float pb = 0.0;\n\t\tfloat meat = smoothstep(1.7, 2.6, ALBEDO.r / max(ALBEDO.g, 0.01));\n\t\tfloat lip = 0.0;",
+	"pk = max(pk, (1.0 - smoothstep(0.42, 0.60, r)) * k);": "pk = max(pk, (1.0 - smoothstep(0.22 + 0.20 * meat, 0.42 + 0.20 * meat, r)) * k);\n\t\t\tlip = max(lip, smoothstep(0.62, 0.78, r) * (1.0 - smoothstep(0.92, 1.12, r)) * k * meat);",
+	"ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);": "ALBEDO = mix(ALBEDO, vec3(0.50, 0.24, 0.17), lip * 0.55);\n\t\tALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);",
 	"EMISSION *= 1.0 - 0.8 * max(pb, pd);": "EMISSION *= mix(vec3(1.0), vec3(0.80, 0.36, 0.30), max(pb, pd)) * (1.0 - 0.9 * pk);",
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
