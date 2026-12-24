@@ -100,7 +100,7 @@ func _host_side(m: Node) -> void:
 	for e in get_nodes_in_group("enemies"):
 		e.queue_free()
 	# 1. jedno porwanie
-	var z := await _hunt(true)
+	var z := await _hunt()
 	if z == null:
 		return
 	var seq: int = z.visual_attack_seq
@@ -116,7 +116,7 @@ func _host_side(m: Node) -> void:
 	_check(v.taken and left < 17.6 and left > 15.0, "porwany klient, licznik idzie bez zerowania (%.1f s)" % left)
 	z._net_timer = 999.4                            # jak zgubiona paczka: `_die` nic nie wyśle, następna najwcześniej po 0,4 s
 	z._die()
-	_check(await _until(func() -> bool: return not v.taken, 0.5), "po śmierci Żercy ofiara wolna w 0,5 s")
+	_check(await _until(func() -> bool: return not v.taken, 1.0), "po śmierci Żercy ofiara wolna w 1 s")      # wiadomość i odpowiedź to 0,15 s, a każda może zginąć i iść drugi raz
 	await create_timer(1.5).timeout                 # klient liczy żywych Żerców, zanim pojawi się następny
 	# 2. śmierć w chwili porwania (serwer nie zna jeszcze `taken` klienta)
 	z = await _hunt()
@@ -160,14 +160,17 @@ func _host_side(m: Node) -> void:
 	_check(is_instance_valid(z) and z.alive and not z._beh.carrying and z._sp != 1, "Żerca wraca do walki, nie ciągnie nikogo")
 
 ## Nowy Żerca przy leżącym kliencie; zwraca go w chwili porwania.
-func _hunt(first := false) -> Node2D:
+var _last_seq := 0
+func _hunt() -> Node2D:
 	for e in get_nodes_in_group("enemies"):
 		if e.get("kind") == "zerca":
 			e.queue_free()
 	var v := _human(false)
-	if not await _until(func() -> bool: return first or (is_instance_valid(v) and not v.dead), 10.0) or not await _until(func() -> bool: return is_instance_valid(v) and v.dead and not v.taken, 10.0):
+	# numer powalenia, nie `dead`: klient mógł wstać i paść, zanim tu doszliśmy
+	if not await _until(func() -> bool: return is_instance_valid(v) and v.dead and not v.taken and v._down_seq != _last_seq, 20.0):
 		_check(false, "klient leży i czeka")
 		return null
+	_last_seq = v._down_seq
 	await create_timer(0.3).timeout
 	var names: Array = root.get_node("Director").spawn_at(["zerca"], v.global_position + Vector2(-30.0, 0.0), v.global_position)
 	await process_frame
