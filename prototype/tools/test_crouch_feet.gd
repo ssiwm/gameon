@@ -17,6 +17,7 @@ const LEG_STEP_LOOP := 0.45                  ## m: ... w pełnym biegu, także p
 const DROP := 0.32                           ## m: po zawróceniu, w klatce zmiany kroku na postój albo odwrotnie, kostka opada względem bioder najwyżej tyle
 const BACK_MISS := 0.18                      ## część podpór w biegu tyłem, w których podeszwa ani razu nie jest bliżej stopnia niż 4 cm (przodem 0,19)
 const BACK_DROP := 0.40                      ## m: tyle kostka opada tam względem bioder najwyżej w 1/30 s (przodem 0,34)
+const BACK_LIFT := 0.40                    ## m: ... i największe jej uniesienie w tym czasie (bieg przodem 0.31; szarpnięcie w górę przy odrywaniu 0.60)
 const PHASES := 16
 const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
@@ -132,6 +133,7 @@ func _back_stairs() -> bool:
 	var stands := 0
 	var miss := 0
 	var drop := [0.0, ""]
+	var lift := [0.0, ""]
 	for who: String in ["male_hazmat", "female_medic", "male_scav"]:
 		for k in 6:
 			_start(["bieg tyłem", "dig12", "run", true, false, -70.0 + 2.0 * k, 110, who, {20: "1"}])
@@ -152,9 +154,11 @@ func _back_stairs() -> bool:
 					a.append(_c._gp(_c._b[side + "Foot"]).origin.y - _c._gp(_c._b["Hips"]).origin.y)
 					if a.size() > 2 and float(a[-3]) - float(a[-1]) > float(drop[0]):
 						drop = [float(a[-3]) - float(a[-1]), "%s %d, klatka %d" % [who, k, _tick]]
+					if a.size() > 2 and float(a[-1]) - float(a[-3]) > float(lift[0]):
+						lift = [float(a[-1]) - float(a[-3]), "%s %d, klatka %d" % [who, k, _tick]]
 			_c.free()
-	var ok := stands > 100 and miss <= BACK_MISS * stands and float(drop[0]) <= BACK_DROP
-	print("[CROUCH-FEET] %s  back: podpory bez dotknięcia stopnia %d z %d (≤ %.0f%%); opadanie stopy %.2f m w 1/30 s (≤ %.2f) %s" % ["PASS" if ok else "FAIL", miss, stands, 100.0 * BACK_MISS, drop[0], BACK_DROP, drop[1]])
+	var ok := stands > 100 and miss <= BACK_MISS * stands and float(drop[0]) <= BACK_DROP and float(lift[0]) <= BACK_LIFT
+	print("[CROUCH-FEET] %s  back: podpory bez dotknięcia stopnia %d z %d (≤ %.0f%%); opadanie stopy %.2f m w 1/30 s (≤ %.2f) %s; unoszenie %.2f m (≤ %.2f) %s" % ["PASS" if ok else "FAIL", miss, stands, 100.0 * BACK_MISS, drop[0], BACK_DROP, drop[1], lift[0], BACK_LIFT, lift[1]])
 	return ok
 
 ## Przebiegi w układzie `CASES` z test_leg_mesh.gd.
