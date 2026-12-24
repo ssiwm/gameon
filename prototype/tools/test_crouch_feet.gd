@@ -1,19 +1,20 @@
 extends "res://tools/test_leg_mesh.gd"
 ## Stopy w kuckach: ruszenie, zatrzymanie i ponowne ruszenie w różnych fazach kroku, przodem i tyłem, na płaskim, zboczu 40° i stopniach 8 i 16 px.
-## Tak samo postój po skoku (`landing`): zatrzymanie w locie, na stojąco i w kuckach, na płaskim i na stopniach.
+## Tak samo postój po skoku (`landing`: zatrzymanie w locie, na stojąco i w kuckach) i po biegu (`stop`: przodem i tyłem), na płaskim, zboczu i stopniach.
 ## But dotykający gruntu w dwóch kolejnych klatkach nie jedzie po nim (char3d.gd `_foot_latch`), a noga nie przeskakuje w jednej klatce.
-## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px.
-##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny i lądowania naraz (procesy potomne)
+## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px, zatrzymania z biegu 43 px.
+##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny, lądowania i zatrzymania naraz (procesy potomne)
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
 const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
 const SLIP := 0.25                           ## px na klatkę: mniejsze przesunięcie styku to przetaczanie buta
 const LEG_STEP := 0.34                       ## m: kostka przesuwa się względem bioder w klatce najwyżej tyle
+const LEG_STEP_RUN := 0.40                   ## m: ... gdy hamuje z biegu
 const PHASES := 16
 const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
-const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
+const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1, "stop": 6}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
 ## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
-const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5]}
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6]}
 
 func _process(_d: float) -> bool:
 	var ter := ""
@@ -68,7 +69,7 @@ func _one(ter: String) -> bool:
 		var from := 21
 		for i in int(q[6]):
 			_step()
-			if ter == "landing":
+			if ter == "landing" or ter == "stop":
 				from = 21 if _c._anim_key == "idle" or _c._anim_key == "crouch" else 9999
 			var low := INF
 			var hip: Vector3 = _c._gp(_c._b["Hips"]).origin
@@ -99,11 +100,12 @@ func _one(ter: String) -> bool:
 			if run > 1:
 				_log.append("%s klatka %d: wisi %.2f m" % [name, _tick, low])
 		_c.free()
+	var leg_max := LEG_STEP_RUN if ter == "stop" else LEG_STEP
 	var lim: Array = MAX[ter]
-	var ok: bool = touched > 1000 and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= LEG_STEP and int(hung[0]) <= int(HANG_MAX[ter])
+	var ok: bool = touched > 1000 and sum <= float(lim[0]) and float(top[0]) <= float(lim[1]) and float(leg[0]) <= leg_max and int(hung[0]) <= int(HANG_MAX[ter])
 	if "--v" in OS.get_cmdline_user_args():
 		print("\n".join(_log))
-	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; postać wisi %d kl. (≤ %d) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], LEG_STEP, leg[1], hung[0], HANG_MAX[ter], hung[1], touched])
+	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; postać wisi %d kl. (≤ %d) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], leg_max, leg[1], hung[0], HANG_MAX[ter], hung[1], touched])
 	return ok
 
 ## Przebiegi w układzie `CASES` z test_leg_mesh.gd.
@@ -116,6 +118,14 @@ func _runs(ter: String) -> Array:
 					var who: String = WHO[k % 4]
 					var name := "skok %s%s, %s, zatrzymanie %d, %s" % [spot[0], " w górę" if spot[1] else "", "bieg" if anim == "run" else "kucki", 40 + k * 2, who]
 					out.append([name, spot[0], anim, false, spot[1], spot[2], 96, who, {20: "1", 24 + k: "j", 40 + k * 2: "0"}])
+		return out
+	if ter == "stop":
+		for spot: Array in [["flat", false, 0.0], ["dig12", false, -10.0], ["terrace", false, -10.0], ["slope", false, 40.0], ["slope", true, 150.0]]:
+			for back: bool in [false, true]:
+				for k in 8:
+					var who: String = WHO[k % 4]
+					var name := "bieg %s%s%s, zatrzymanie %d, %s" % [spot[0], " w górę" if spot[1] else "", " tyłem" if back else "", 44 + k * 2, who]
+					out.append([name, spot[0], "run", back, spot[1], spot[2], 96, who, {20: "1", 44 + k * 2: "0"}])
 		return out
 	for up: bool in ([false] if ter == "flat" else [false, true]):
 		for back: bool in [false, true]:

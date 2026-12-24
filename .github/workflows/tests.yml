@@ -487,7 +487,7 @@ jobs:
           godot --headless --path prototype -s tools/test_leg_mesh.gd 2>&1 | tee leg_mesh.log
           grep -a "^\[LEG-MESH\] PASS$" leg_mesh.log
           ! grep -a "SCRIPT ERROR" leg_mesh.log
-      - name: Stopy w kuckach i po lądowaniu nie jadą po gruncie (test_crouch_feet.gd)
+      - name: Stopy w kuckach, po lądowaniu i po biegu nie jadą po gruncie (test_crouch_feet.gd)
         run: |
           godot --headless --path prototype -s tools/test_crouch_feet.gd 2>&1 | tee crouch_feet.log
           grep -a "^\[CROUCH-FEET\] RAZEM: PASS$" crouch_feet.log

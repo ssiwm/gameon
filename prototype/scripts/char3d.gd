@@ -4729,7 +4729,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
 	# blokada stopy przy zatrzymaniu (`_plant_foot`): droga postaci w osi szkieletu, dostawianie, zwrot kasuje blokadę
-	_land_on = (anim == "idle" or anim == "crouch") and px_flip == flip_was and (_land_on or (land_t >= 0.0 and land_t < 0.35 and _anim_key != anim))
+	_land_on = (anim == "idle" or anim == "crouch") and px_flip == flip_was and (_land_on or (_anim_key != anim and (_anim_key == "run" or (land_t >= 0.0 and land_t < 0.35))))
 	_anim_key = anim
 	_pace_k = move_toward(_pace_k, uphill_k, delta * UPHILL_RATE)
 	var pace := speed * _pace_k                    # krok w tempie faktycznego przesuwania; hamowanie i ruszanie z prędkości zadanej
@@ -7270,9 +7270,19 @@ func _foot_hold(delta: float) -> void:
 			st["dy"] = 0.0
 			st["tip"] = NAN
 			st.erase("y")
+			if _braking and _leg_fin.size() == 2 and int(_leg_toe[side]) >= 0:      # hamowanie: tu stoi but, gdy zaraz zacznie się postój
+				st["y"] = (_leg_fin[side][0] as Vector3).y + ground_m - _body_y / WP_PER_M
+				st["was"] = _gp(_leg_toe[side]).origin.x + drift if _sole_gap(side).x < LATCH_GAP.y else NAN
+			else:
+				st.erase("was")
 			continue
 		_set_foot(side, Vector3.ZERO)
 		tip[side] = _gp(_leg_toe[side]).origin.x + drift - float(st.get("pre", 0.0))
+		var stood := float(st.get("was", NAN))
+		if _land_on and not st.has("at") and not is_nan(stood) and absf(stood - float(tip[side])) < LATCH_FAR:
+			st["at"] = stood                                             # but stał już w ostatniej klatce biegu: zostaje tam, a nie w pozie po przeskoku
+			st["u"] = -1.0
+		st.erase("was")
 		held[side] = st.has("at") and float(st["u"]) < 0.0
 		far[side] = absf(float(st["at"]) - float(tip[side])) if held[side] else 0.0
 	if not on:
@@ -7366,7 +7376,7 @@ func _foot_hold(delta: float) -> void:
 			dy = clampf(maxf(lift, up) - now.x, 0.0, maxf(lift, up) + CARRY_MAX)
 		dy = move_toward(float(st.get("dy", 0.0)), dy, (LATCH_V if ledge else LEG_CLEAR_RATE.x) * delta)
 		var y := (_leg_fin[side][0] as Vector3).y + ground_m - _body_y / WP_PER_M      # świat: razem z ruchem pozy stopa nie podskakuje szybciej
-		if ledge:
+		if ledge or _land_on:
 			dy = minf(dy, maxf(float(st.get("y", y)) + LATCH_V * delta - y, -maxf(now.y, 0.0)))
 		if _uneven and st.has("at") and not stands:
 			dy = maxf(dy, float(st.get("y", y)) - LATCH_RUN * delta - y)
@@ -7551,8 +7561,8 @@ func _leg_clear(side: String, target: Vector3, pole: Vector3, kneel: float, delt
 			off = off.limit_length(LEG_CLEAR_MAX)
 	off = was.move_toward(off, ((LEG_CLEAR_RATE.x if _no_step_t <= 0.0 else LEG_CLEAR_RATE.z) if off.length() > was.length() else LEG_CLEAR_RATE.y) * delta)
 	var seen := float((_latch[side] as Dictionary).get("y", NAN))
-	if _no_step_t > 0.0 and not is_nan(seen) and _latching():      # na postoju razem z gruntem pod stopą nie szybciej niż `LATCH_UP`
-		off.y = minf(off.y, maxf(seen + LATCH_UP * delta - (target.y + ground_m - _body_y / WP_PER_M), 0.0))
+	if _no_step_t > 0.0 and not is_nan(seen) and _latching():      # na postoju razem z gruntem pod stopą nie szybciej niż `LATCH_UP`, po biegu i skoku `LATCH_V`
+		off.y = minf(off.y, maxf(seen + (LATCH_V if _land_on else LATCH_UP) * delta - (target.y + ground_m - _body_y / WP_PER_M), 0.0))
 	_leg_off[side] = off
 	var basis := _gp(foot).basis.orthonormalized()
 	_leg_fin[side] = [target + off, pole, basis]
