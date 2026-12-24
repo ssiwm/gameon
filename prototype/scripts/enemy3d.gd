@@ -2083,7 +2083,15 @@ func _rest_blade() -> void:
 		_rest_moves = angle > REST_BLADE_TURN * maxf(_pose_dt, 0.0) + REST_BLADE_DONE.y
 		lay = _rest_lay.slerp(lay, minf(1.0, REST_BLADE_TURN * maxf(_pose_dt, 0.0) / maxf(angle, 0.0001)))
 	_rest_lay = lay
-	_rest_moves = _rest_moves or (weight >= 1.0 and air > REST_BLADE_AIR)
+	# dłoń leżących zwłok tak wysoko, że nawet najbardziej pochylone ostrze wisi nad gruntem: ręka powoli opada z bronią,
+	# ale zostaje zgięta (wyprostowana przeskakiwała w bok)
+	var drop := 0.0
+	if weight >= 1.0 and not _rest_moves and over != null and not over.edge and high < REST_BLADE_PITCH.y + 0.02 and air > 0.0:
+		var arm := at + shift - from
+		var side_way := Vector2(arm.x, arm.z).length()
+		drop = clampf(arm.y + sqrt(maxf(reach * reach * 0.9 - side_way * side_way, 0.0)), 0.0, minf(air, REST_BLADE_DROP.x))
+	_rest_drop = move_toward(_rest_drop, drop, REST_BLADE_DROP.y * maxf(_pose_dt, 0.0))
+	_rest_moves = _rest_moves or (weight >= 1.0 and air - _rest_drop > REST_BLADE_AIR) or absf(_rest_drop - drop) > REST_BLADE_DONE.x
 	# w pół obrotu i na szerokość ostrze z pięścią też mieszczą się nad gruntem i przed murem: resztę robi ręka. Nad gruntem od początku upadku
 	# (stal nie podpiera ciała, więc w locie schodziła pod niego, w ogłuszeniu o 24 cm), z murem i zwłokami pod spodem dopiero, gdy się kładzie
 	var rise := 0.0
@@ -2117,7 +2125,7 @@ func _rest_blade() -> void:
 	var step_max := maxf(_pose_dt, 0.0)
 	# mur, stopień i podpora pojawiają się i znikają całym kaflem albo kulą, a prawie prosta ręka w fizyce zgina się raz w jedną, raz w drugą
 	# stronę: dłoń i łokieć dochodzą względem barku z ograniczoną prędkością
-	var goal := at + _rest_shift + Vector3(0.0, rise, 0.0) - from
+	var goal := at + _rest_shift + Vector3(0.0, rise - _rest_drop, 0.0) - from
 	if _rest_hand == Vector3.INF:                 # pierwsza klatka: od pozy żywego, który trzymał broń w stopniu albo w murze; po upadku od razu na miejscu
 		_rest_hand = at - from if weight < 1.0 else goal
 	_rest_moves = _rest_moves or goal.distance_to(_rest_hand) > REST_BLADE_HAND * step_max + REST_BLADE_DONE.x
@@ -2155,6 +2163,7 @@ func _rest_anew() -> void:
 	_rest_pitch = INF
 	_rest_over = INF
 	_rest_shift = Vector3.ZERO
+	_rest_drop = 0.0
 	_rest_elbow = Vector3.ZERO
 	_rest_hand = Vector3.INF
 	_rest_lay = REST_NONE
@@ -2647,6 +2656,7 @@ const REST_BLADE_DEPTH := Vector2(-2.4, 0.8)      ## m od wroga w głąb sceny (
 const REST_BLADE_LIFT := 0.05                     ## s od śmierci, po których ręka w pełni trzyma tasak nad gruntem
 const REST_BLADE_KEEP := Vector2(0.05, 0.95)      ## m: o tyle dłoń musi minąć wierzch stopnia, żeby broń przeszła z niego na grunt albo z powrotem (w upadku, w leżeniu)
 const REST_BLADE_AIR := 0.1                       ## m: wyżej nad podporą broń jeszcze nie leży (`_death_rest`)
+const REST_BLADE_DROP := Vector2(0.6, 1.0)        ## m, m/s: najwyżej tyle i tak szybko opada dłoń zwłok z ostrzem, które wisi nad gruntem
 const REST_BLADE_DONE := Vector2(0.02, 0.04)     ## m, rad: bliżej celu dłoń z bronią już leży (`_death_rest`)
 const REST_BLADE_WAIT := 2.0                     ## s po upadku: najdłużej tyle zwłoki czekają na broń
 const BLADE_EDGE := 0.06                    ## m modelu: odstęp punktów brzegu ostrza (`_mark_blade_edge`)
@@ -2876,6 +2886,7 @@ var _rest_lay := REST_NONE                   ## ułożenie dłoni z bronią zwł
 var _rest_pitch := INF                       ## rad: pochylenie broni zwłok w poprzedniej klatce; INF — szukanie od góry
 var _rest_fist := PackedVector3Array()       ## pięść na rękojeści zwłok (`_fist_points`)
 var _rest_shift := Vector3.ZERO              ## m: odsunięcie dłoni z bronią zwłok w poziomie w poprzedniej klatce: od muru i od granic głębi (układ wroga)
+var _rest_drop := 0.0                       ## m: o tyle opadła już dłoń zwłok z ostrzem, które wisiało nad gruntem (REST_BLADE_DROP)
 var _rest_hand := Vector3.INF                ## m: dłoń z bronią zwłok względem barku w poprzedniej klatce (układ wroga); INF — jeszcze nie
 var _rest_elbow := Vector3.ZERO              ## kierunek, w którym zgina się łokieć tej ręki (prostopadły do osi bark–dłoń, układ wroga); zero — jeszcze nie
 var _rest_past := false                      ## ręka nie sięga na wierzch kafla, w którym tkwi: broń kładzie się za nim (do końca śmierci)

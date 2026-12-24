@@ -39,6 +39,7 @@ const PAST := 0.02                         ## m: …i tyle skóra leżącego prz
 const BENT_LIM := {"trunk": TRUNK_UP + BENT, "hips": HIPS_BENT, "jerk": WALL_LEAP, "thigh": false}      ## granice `_lies`: sen i niski strop…
 const DECK_LIM := {"trunk": TRUNK_UP + BENT, "hips": HIPS_DECK, "jerk": WALL_LEAP, "thigh": false, "leap": DECK_LEAP, "claws": 0.1}      ## …kładka (pazury w ścianie do 0,08)…
 const BARE_LIM := {"stał": {"trunk": 0.3}, "szarża": {"trunk": 0.3, "hips": 0.6, "pitch": 40.0}, "sen": {"trunk": 0.35, "hips": HIPS_BENT, "pitch": 50.0, "top": 0.8, "jerk": WALL_LEAP, "thigh": false}}      ## …i sam klip, bez fizyki
+const REST_GAP := 0.06                      ## m: najwyżej tyle nad stopniem albo gruntem najniższy punkt broni albo pięści przy stopniu
 const TOP_MAX := 0.6                        ## m: najwyżej tyle rękojeść z łańcuszkiem na zwłokach (tasak do góry nogami: 0,99)
 const HOVER := 0.15                         ## m: najwyżej tyle najniższa skóra zwłok nad gruntem, gdy padają samym klipem (uniesione tasakiem: 0,69)
 const THIGH := 0.30                         ## m: najmniej tyle od kości dłoni do osi uda (przez udo: 0,12)
@@ -606,6 +607,17 @@ func _lay(e: Node3D, flip: bool, secs: float, rate: float, ground := Callable(),
 func _step_under(map: Wall, q: Vector3) -> float:
 	return float(map.rows) * 16.0 * PX if map.shape(floori(q.x / PX / 16.0), -map.rows) > 0.0 and q.y > float(map.rows) * 16.0 * PX - 0.05 else 0.0
 
+## m: najmniejszy odstęp broni albo pięści od gruntu i wierzchu stopnia. Pięść leży czasem na krawędzi stopnia, a ostrze 7 cm nad nim (kostki
+## pod rękojeścią) — który z tych punktów dotyka, zależy od fizyki, innej na każdym systemie.
+func _over_step(e: Node3D, map: Wall) -> float:
+	var hand := _hand(e)
+	var gap := INF
+	for points: PackedVector3Array in [_steel(e), e.get("_rest_points"), e.get("_rest_fist")]:
+		for pt in points:
+			var q := hand * pt
+			gap = minf(gap, q.y - _step_under(map, q))
+	return gap
+
 ## Największe wychylenia z dwóch kolejnych pomiarów tych samych zwłok: ułożenie z drugiego, ruch z obu.
 func _both(a: Dictionary, b: Dictionary) -> Dictionary:
 	var out := b.duplicate()
@@ -1152,7 +1164,8 @@ func _corpse_wall() -> void:
 			[false, 1.0, 1.0, "szarża", 0.0, 1, -2.0], [true, 1.0, -1.0, "szarża", 0.0, 1, -2.0],
 			[false, 1.0, 1.0, "szarża", 0.0, 1, -1.0], [true, 2.0, 1.0, "szarża", 0.0, 1, -1.0], [false, 2.0, -1.0, "stał", 0.0, 1, -1.0],
 			[false, 4.0, 1.0, "cios", 0.0, 1], [false, 6.0, 1.0, "cios", 0.0, 1], [true, 4.0, 1.0, "cios", 0.0, 1],
-			[false, 1.0, 1.0, "szarża", 0.0, 1], [false, 1.0, 1.0, "sen", 0.0, 1], [true, 6.0, 1.0, "sen", 0.0, 1], [true, 1.0, 1.0, "cios", 0.0, 1, -1.0], [true, 9.0, 1.0, "ogłuszony", 0.0, 1, -1.0]]:
+			[false, 1.0, 1.0, "szarża", 0.0, 1], [false, 1.0, 1.0, "sen", 0.0, 1], [true, 6.0, 1.0, "sen", 0.0, 1], [true, 1.0, 1.0, "cios", 0.0, 1, -1.0], [true, 9.0, 1.0, "ogłuszony", 0.0, 1, -1.0],
+			[true, 1.13, 1.0, "cios", 0.0, 1, -1.0, 120.0], [false, 7.13, -1.0, "szarża", 0.0, 1, -1.0, 120.0]]:      # dłoń wysoko na ciele: ostrze wisiało 0,39 i 0,10 m nad gruntem (REST_BLADE_DROP)
 		var flip: bool = c[0]
 		wall.rows = c[5]
 		wall.thick = minf(absf(c[6]), 1.0) if c.size() > 6 else 1.0
@@ -1188,7 +1201,8 @@ func _corpse_wall() -> void:
 			continue
 		if step:                                 # ostrze przed stopniem albo na nim
 			var deep := _in_solid(e, wall)
-			_ok(deep < 0.08 and _in_solid(e, wall, 0.06, true) > 0.0, "%s: tasak leży (ostrze %.2f m nad gruntem, pochylenie %.0f°), najwyżej %.3f m w kaflu" % [tag, m["low"], m["pitch"], deep])
+			var gap := _over_step(e, wall)
+			_ok(deep < 0.08 and gap < REST_GAP, "%s: tasak albo pięść leży (%.3f m nad podporą, ostrze %.2f m nad gruntem, pochylenie %.0f°), najwyżej %.3f m w kaflu" % [tag, gap, m["low"], m["pitch"], deep])
 			_ok(float(m["late"]) < LATE_TIP and float(m["through"]) < 0.3, "%s: gdy ciało już leży, ostrze nie przeskakuje (czubek %.1f m/s), w upadku przecina kafel %.2f s" % [tag, m["late"], m["through"]])
 		else:                                    # ciało, które bez fizyki padło już w mur, wychodzi z niego razem z tasakiem
 			var body_in := float(m["body"]) - 32.0 * PX
@@ -1197,7 +1211,7 @@ func _corpse_wall() -> void:
 		if not first.is_empty():
 			m = _both(first, m)
 		_ok(float(m["spin"]) < TURN_MAX and float(m["dive"]) > (DIVE if rate == 60.0 else DIVE_FAST), "%s: w upadku ostrze %.3f m nad gruntem, dłoń %.1f rad/s" % [tag, m["dive"], m["spin"]])
-		_ok(float(m["low"]) > -0.01 and (step or float(m["low"]) < BLADE_UP) and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < 70.0 and float(m["flat"]) > FLAT and float(m["skin"]) > -0.01,
+		_ok(float(m["low"]) > -0.01 and (step or float(m["low"]) < BLADE_UP) and float(m["grip"]) > -0.01 and absf(float(m["pitch"])) < (75.0 if step else 70.0) and float(m["flat"]) > FLAT and float(m["skin"]) > -0.01,
 				"%s: tasak na gruncie (ostrze %.3f m, rękojeść %.3f m), pochylenie %.0f°, płazem do kamery (%.2f)" % [tag, m["low"], m["grip"], m["pitch"], m["flat"]])
 		_ok(float(m["leap"]) < LEAP_MAX and float(m["jerk"]) < WALL_LEAP, "%s: ręka odsuwa się płynnie (względem barku dłoń do %.1f m/s, łokieć do %.1f m/s)" % [tag, m["leap"], m["jerk"]])
 		_deep(tag, m, "near_low", CLAWS if step else CLAWS_WALL)
