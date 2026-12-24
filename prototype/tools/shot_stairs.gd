@@ -169,7 +169,11 @@ func _process(_d: float) -> bool:
 		var k := cos(atan(0.84)) ** 2 if dir * _vx < 0.0 and _terrain == "slope" and _x > 0.0 and not _jump else 1.0
 		_c.uphill_k = k
 		_c.back_run = _back != (_vx < 0.0)
+		var was_x := _x
 		_x += dir * _vx * k * DT
+		if _terrain != "slope" and _support() > _y + 0.5:          # ściana stopnia zatrzymuje ciało jak w grze, wyżej wchodzi się skokiem
+			_x = was_x
+			_vx = 0.0
 	else:
 		_c.uphill_k = 1.0
 		_c.back_run = false
