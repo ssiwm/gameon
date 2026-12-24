@@ -1239,6 +1239,7 @@ def build_enemies() -> None:
 
     _build_shell()
     _build_sleep()
+    build_listener()
     _build_eat()
     bake_hybrid.enemies()                                  # wersje z nagrań → audio_licensed/ (gra woli je, jeśli są)
 
@@ -1934,7 +1935,88 @@ def _build_sleep() -> None:
         finalize("kaplan_sleep_%d" % (i + 1), d.reverb(x, ir("room"), wet=.18, keep_len=True), lufs=-22.0, fade_out_ms=150)
 
 
+def build_listener() -> None:
+    """Podsłuchacz (raport Podsluchacz-AAA, etap 5): wdech, krzyk i śmierć mają ten sam rezonans gardła. Suchy sygnał, pogłos daje szyna świata.
+    Wołane z `build_enemies`; bez wersji z nagrań — autor wybrał te w odsłuchu 2026-12-23."""
+    # Znacznik alarmu dzieli formanty z wdechem. Po uderzeniu w pole zostaje tylko ich metaliczne echo.
+    for i in range(2):
+        pitch = 1.0 - .075 * i
+
+        def throat(n, r, points, breath, jitter=.035):
+            f0 = pitch * d.env_pts(n, points)
+            src = glottal(n, f0, r, jitter=jitter, shimmer=.34, breath=breath)
+            t = np.arange(n) / SR
+            throat_open = np.clip(t / (.1 + .03 * i), 0, 1)
+            closed = _norm_std(vowel(src, "o", bw=5.5, shift=.91))
+            opened = _norm_std(vowel(src, "a", bw=6.5, shift=1.04)) + .44 * _norm_std(vowel(src, "e", bw=7.0))
+            return (1.0 - throat_open) * closed + throat_open * opened
+
+        def air(n, r, peak):
+            src = d.pink(n, r)
+            coarse = _norm_std(d.bp(src, peak * pitch, 1.9))
+            edges = _norm_std(d.bp(src, 2950 * pitch, 2.8))
+            return (coarse + .36 * edges) * np.clip(1 + .17 * _norm_std(d.lp(d.white(n, r), 34)), .3, 1.7)
+
+        def save(key, dry, target, fade):
+            finalize("podsluchacz_%s_%d" % (key, i + 1), d.hp(dry, 80), lufs=target,
+                     fade_in_ms=1.2, fade_out_ms=fade, trim=False)
+
+        # Nieregularny oddech przez zęby. Pierwsze drgnięcie błony usznej jest cichsze niż drugie.
+        r = Rng(0xDA1700 + i)
+        n = ms(1620 + 130 * i)
+        a = air(n, r, 920)
+        b = throat(n, r, [(0, 96), (.55, 127), (.88, 114), (1.6, 74)], .78, .09)
+        env = d.env_pts(n, [(0, 0), (.19, .45), (.38, .36), (.55, .1), (.68, .01),
+                            (.76, .35), (.9, 1), (1.05, .43), (1.16, .55), (n / SR, 0)])
+        save("listen", (a + .46 * b) * env, -27, 105)
+
+        r = Rng(0xDA1710 + i)
+        n = ms(190)
+        snaps = [(tick(r, 1420 * pitch, 3.2, 28, .005), .8, .005),
+                 (tick(r, 2290 * pitch, 2.5, 23, .003), .64, .040 + .012 * i)]
+        puff = throat(n, r, [(0, 102), (.046, 226), (.086, 197), (.19, 122)], .6)
+        save("catch", .52 * _norm_std(d.mix(snaps, n)) + puff * d.env_perc(n, .012, .050), -21, 28)
+
+        r = Rng(0xDA1720 + i)
+        n = ms(730)
+        breath = air(n, r, 1420)
+        wheeze = throat(n, r, [(0, 118), (.37, 173), (.63, 262), (.73, 218)], .56)
+        env = d.env_pts(n, [(0, 0), (.10, .24), (.25, .48), (.33, .39), (.60, .98), (.655, .88), (.705, .05), (.73, 0)])
+        save("inhale", (breath + .6 * wheeze) * env, -19, 26)
+
+        r = Rng(0xDA1730 + i)
+        n = ms(1400)
+        t = np.arange(n) / SR
+        sub = throat(n, r, [(0, 98), (.07, 226), (.34, 196), (1.0, 178), (1.40, 86)], .26, .07)
+        cry = throat(n, r, [(0, 260), (.056, 604), (.19, 524), (.32, 638), (.87, 678), (1.16, 502), (1.40, 177)], .23)
+        trill = 1 + .16 * np.sin(TAU * (12.0 * t + 2.4 * t * t)) + .10 * np.sin(TAU * 39 * t)
+        rasp = air(n, r, 1850)
+        env = d.env_pts(n, [(0, 0), (.027, 1), (.12, .93), (.225, .65), (.34, .94),
+                            (.82, .82), (1.04, .74), (1.25, .58), (1.34, .23), (1.40, 0)])
+        call = d.saturate((.54 * sub + .69 * cry) * trill + .26 * rasp, 1.18)
+        save("alarm", call * env, -12, 72)
+
+        r = Rng(0xDA1740 + i)
+        n = ms(355)
+        tone = ring(r, [474 * pitch, 718 * pitch, 1285, 2660], [.23, .27, .16, .09], dur=n / SR)
+        save("field", _norm_std(tone) + .56 * _norm_std(thump(.355, 251, 88, .024, .053))
+             + .6 * air(n, r, 2630) * d.env_perc(n, .001, .034), -17, 35)
+
+        r = Rng(0xDA1750 + i)
+        n = ms(315)
+        yelp = throat(n, r, [(0, 184), (.026, 372), (.085, 234), (.26, 107), (.315, 78)], .36, .057)
+        save("hurt", (yelp + .31 * air(n, r, 1360)) * d.env_perc(n, .012, .089), -18, 60)
+
+        r = Rng(0xDA1760 + i)
+        n = ms(1050 + 90 * i)
+        last = throat(n, r, [(0, 278), (.075, 225), (.17, 129), (.48, 92), (.74, 77), (1.14, 51)], .55, .11)
+        env = d.env_pts(n, [(0, 0), (.032, 1), (.12, .75), (.34, .24), (.42, .11), (.49, .43),
+                            (.55, .28), (.58, .34), (.66, .18), (n / SR, 0)])
+        save("death", (last + .45 * air(n, r, 770)) * env, -18, 110)
+
+
 # ============================================================ ŚWIAT
+
 
 def build_world() -> None:
     group("sfx/world")
