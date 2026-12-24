@@ -2132,6 +2132,7 @@ func _down_physics(delta: float) -> void:
 		_taken_quiet += delta
 		if _taken_quiet > TAKEN_LOST:
 			apply_release()
+			_down_t = 0.0                                 # „Druga szansa” liczy od nowa: wyrok serwera może jeszcze dojść po przerwie łącza
 		return
 	bleed_left = maxf(0.0, bleed_left - delta)
 	_down_t += delta
@@ -3450,7 +3451,7 @@ func apply_take(on: bool, pos: Vector2, remaining := 0.0, epoch := -1, take_id :
 		grab_pos = pos
 		global_position = pos
 		velocity = Vector2.ZERO
-	elif taken:
+	elif taken and take_id == _take_id:
 		apply_release()
 
 ## Porwany znów leży sam: można go podnieść (właściciel postaci).
@@ -3470,7 +3471,7 @@ func deliver_devour(take_id := 0) -> void:
 	if level != null and NoiseMgr.is_server():
 		level.register_weapon_kit(player_id)
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_devour()
+		apply_devour(_down_seq, take_id)
 	else:
 		apply_devour.rpc_id(get_multiplayer_authority(), _down_seq, take_id)
 
@@ -3478,7 +3479,7 @@ func deliver_devour(take_id := 0) -> void:
 func apply_devour(epoch := -1, take_id := 0) -> void:
 	if not is_multiplayer_authority() or not _from_server() or not dead or (epoch >= 0 and epoch != _down_seq):
 		return
-	if not taken and (take_id == 0 or take_id != _take_done):
+	if take_id != (_take_id if taken else _take_done) or (take_id == 0 and not taken):
 		return
 	_respawn(1, false, true)
 	weapons.reset()

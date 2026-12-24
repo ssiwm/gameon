@@ -86,8 +86,36 @@ func _lairs(id: String, lvl: Node, me: Node2D) -> void:
 	var key: String = z._beh._way_nav
 	nav.rebuild_region(Rect2i(4, 4, 2, 2))
 	check("%s: przebudowa grafu w trakcie szukania zaczyna je od nowa" % id, z._beh._nav_key() != key)
+	await _cave_in(id, z, me, nav)
 	print("[DEVOURER] INFO  %s: legowisko: szukanie %d tików (najwięcej), cały wybór najdłużej %.1f ms" % [id, ticks, worst / 1000.0])
 	z.queue_free()
+
+## Zawał w drodze: prawdziwy tik niesienia zaczyna szukanie od nowa, a przy końcu porwania wybiera tylko cel, na który starczy czasu.
+func _cave_in(id: String, z: Node2D, me: Node2D, nav: Object) -> void:
+	var pal := _pal(me)
+	var at: Vector2 = nav.get_point_position(nav.get_point_ids()[nav.get_point_ids().size() / 2])
+	z.global_position = at
+	pal.global_position = at + Vector2(-60.0, 0.0)
+	pal.dead = false
+	me._go_down()
+	me.global_position = at
+	z._beh._take(me, z._beh.cfg())
+	for i in 30:
+		z._beh._carry(0.001, z._beh.cfg())
+	var first: Vector2 = z._beh.lair
+	var ok: bool = z._beh.carrying and first != at
+	for left: float in [6.0, 0.4]:
+		z._beh.carry_t = 20.0 - left
+		nav.rebuild_region(Rect2i(4, 4, 2, 2))
+		z._beh._carry(0.001, z._beh.cfg())
+		ok = ok and z._beh._way_nav == z._beh._nav_key() and z._beh._way_i > 0
+		for i in 30:
+			z._beh._carry(0.001, z._beh.cfg())
+		ok = ok and z._beh._way_i >= z._beh._way_queue.size() and float(z._beh._way.get(nav.nearest_id(z._beh.lair), INF)) <= z._beh._way_limit() + 1.0
+	check("%s: zawał w drodze — szuka od nowa i wybiera cel na pozostały czas" % id, ok, "pierwsze %s ostatnie %s, węzłów %d" % [first, z._beh.lair, z._beh._way.size()])
+	z._beh._release()
+	z._beh._hide()
+	me._do_revive()
 
 ## Ukryty nie dostaje strzału liczonego w przeszłość, martwy powtarza stan, spóźnione wiadomości o porwaniu nic nie robią, obraz nie jedzie po odrodzeniu.
 func _rules(me: Node2D) -> void:
@@ -125,7 +153,13 @@ func _rules(me: Node2D) -> void:
 	check("spóźniona wiadomość o zakończonym porwaniu nie porywa znowu", took and not me.taken)
 	me.apply_take(true, at, 20.0, me._down_seq, 903)
 	check("następne porwanie działa", me.taken)
-	me.apply_release()
+	me.apply_take(false, at, 0.0, me._down_seq, 902)
+	me.apply_devour(me._down_seq, 902)
+	check("stare zwolnienie i stara kara nie ruszają następnego porwania", me.taken and me.dead)
+	me._down_t = 7.9
+	me._taken_quiet = 99.0
+	me._down_physics(0.02)
+	check("uwolniony po przerwie łącza: „Druga szansa” liczy od nowa", not me.taken and me._down_t < 0.1)
 	me.apply_devour(me._down_seq, 902)
 	var early: bool = me.dead
 	me.apply_devour(me._down_seq, 903)
@@ -182,6 +216,10 @@ func _bullets(me: Node2D) -> void:
 	for i in 6:
 		await physics_frame
 	check("wybuch ujawnia ukrytego, a kula go trafia", z._sp != 2 and z.visible and hits.call(), "sp=%d" % z._sp)
+	z._beh._hide()
+	check("schował się: warstwa celów znika od razu, bez czekania na klatkę obrazu", (int(z.collision_layer) & 4) == 0 and not z.visible)
+	z.reset_enemy()
+	check("ożywiony przez restart jest ukryty od razu", z._sp == 2 and (int(z.collision_layer) & 4) == 0 and not z.visible)
 
 ## Zabity Żerca nie wraca do życia z następną próbą (wipe).
 func _restart(m: Node, me: Node) -> void:

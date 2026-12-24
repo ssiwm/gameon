@@ -157,10 +157,12 @@ func _reveal(sp: int) -> void:
 		_shown_at = LagComp.now()
 		e._net_timer = 0.0                            # paczka z ujawnieniem od razu, nie za 0–50 ms
 	e._sp = sp
+	e.apply_hidden()
 
 func _hide() -> void:
 	e._sp = 2
 	_hid_at = LagComp.now()
+	e.apply_hidden()
 	e.winding = false
 	e.velocity.x = 0.0
 
@@ -285,11 +287,15 @@ func _search_begin() -> void:
 	if _way.is_empty():
 		lair = _best_lair()
 
+## px drogi, na które starczy czasu: LAIR_WALK s, a gdy szuka od nowa w drodze (zawał) — tylko tyle, ile zostało do końca porwania.
+func _way_limit() -> float:
+	return float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(cfg().get("carry_speed", 0.6)) \
+		* clampf(float(cfg().get("time", 20.0)) - carry_t, 0.0, LAIR_WALK)
+
 ## Rozwija najwyżej `count` węzłów: `_way` zbiera te, do których trasa z miejsca porwania mieści się w LAIR_WALK s (koszt jak w nav.gd: skoki droższe).
 func _search(count: int) -> void:
 	var nav = _nav()
-	var limit := float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(cfg().get("carry_speed", 0.6)) \
-		* minf(LAIR_WALK, float(cfg().get("time", 20.0)) - carry_t)                # szukanie od nowa w drodze: tylko tyle, ile zostało
+	var limit := _way_limit()
 	var end := _way_i + count
 	while _way_i < _way_queue.size() and _way_i < end:
 		var a: int = _way_queue[_way_i]
@@ -306,6 +312,9 @@ func _best_lair() -> Vector2:
 		if not p.dead and not p.is_queued_for_deletion():
 			humans.append(p)
 	var here: Vector2 = e.global_position
+	var limit := _way_limit()
+	if (_way.is_empty() or humans.is_empty()) and limit < 400.0:
+		return here                                       # na 400 px na ślepo nie starczy czasu
 	if _way.is_empty() or humans.is_empty():
 		var away: float = e._facing
 		var near := INF
@@ -319,6 +328,8 @@ func _best_lair() -> Vector2:
 	var best: Vector2 = here
 	var best_score := -1.0
 	for id in _way:
+		if float(_way[id]) > limit:
+			continue                                      # doliczony, gdy zostało więcej czasu
 		var pt: Vector2 = nav.get_point_position(id)
 		var dx: float = absf(pt.x - here.x)
 		var dmin: float = INF
