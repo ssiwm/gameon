@@ -5381,7 +5381,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_back_w = 1.0 if eff_back else 0.0
 			_step_in(anim == "crouch_walk", eff_back, true)
 		elif _probe.is_valid() and absf(_face - px_flip) <= 0.001 and ((eff_back and _back_w <= 0.01) or (not eff_back and _back_w >= 0.99)):
-			var fresh := eff_back and rested and _run_shares().x < 0.5      # z postoju od razu cały klip tyłem: klip przodem ciągnął nogi w przeciwną stronę
+			var fresh := anim == "run" and eff_back and rested and _run_shares().x < 0.5      # z postoju od razu cały klip tyłem: klip przodem ciągnął nogi w przeciwną stronę
 			_step_in(anim == "crouch_walk", eff_back, false)
 			if fresh:
 				_back_w = 1.0
