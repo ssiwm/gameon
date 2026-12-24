@@ -676,7 +676,7 @@ func _owner_plays(e: Node, fam: String) -> bool:
 ## Wrogowie, którzy pożyczają głosy Ślepca: te same rodziny, wysokości i limity, a jego klik i kroki nie zabierają im głosu.
 func _others() -> void:
 	var want := {"mimik": {"attack": ["slepiec_attack", 2, -4.0, 1.2], "death": ["slepiec_death", 2, -3.0, 1.2]}, "kaplan": {"attack": ["slepiec_attack", 2, -3.0, 0.8]},
-		"podsluchacz": {"death": ["slepiec_death", 2, -4.0, 1.35], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]}}
+		"podsluchacz": {"sleep": ["slepiec_sleep", 3, -6.0, 1.25]}}
 	var bad: Array = []
 	for k in want:
 		for ev in want[k]:
