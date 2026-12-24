@@ -10,6 +10,7 @@ const Enemy := preload("res://scripts/enemy.gd")
 const Leech := preload("res://scripts/leech.gd")
 const Boss := preload("res://scripts/boss.gd")
 const Nest := preload("res://scripts/nest.gd")
+const Flare := preload("res://scripts/flare.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -108,12 +109,14 @@ static func bestiary() -> Array:
 		"tip": "Jump the wave, then shoot the open maw. A flashlight to her maw during a wind-up blinds her for {stun} s. Under the floor, a lit hump takes {hump}% damage. Step off cracking floor. The lure ({overcharge}) diverts her for {lure} s: she only spits at it. Steep shots from above always do {above}%; blasts have no direction.",
 		"tip_values": {"stun": roundi(Boss.STUN_TIME), "hump": _pc(Boss.HUMP_MULT), "lure": roundi(Boss.DIVERT_TIME), "above": _pc(Boss.CLOSED_MULT)}})
 	out.append({"title": "THE LEECH", "tag": "Boss — hides under water", "accent": Color(0.35, 0.68, 0.62), "beast": "leech", "group": "BOSSES",
-		"portrait": _portrait_of("leech", {"type": "leech"}),
+		"portrait": _portrait_of("leech", {"type": "leech"}).merged({"on_water": true}),
 		"stats": [["HP", _t("%d (+%d per extra player)") % [int(Leech.BASE_HP), int(Leech.HP_PER_EXTRA_HUMAN)]],
-			["Hidden", _t("%d%% (lit %d%%)") % [int(Leech.SUB_MULT * 100.0), int(Leech.LIT_MULT * 100.0)]], ["Phase 2", "below 66% — adds"], ["Phase 3", "below 33% — scream"],
-			["Surfaced", "full damage"], ["Grab", _t("%.1f s — free: %d%% HP") % [Leech.GRAB_TIME, int(Leech.GRAB_FRAC * 100.0)]]],   # krótkie etykiety i wartości: siatka 4-kolumnowa nie może być szersza niż DETAIL_W (jak u Żyły)
-		"text": "Lives under the flooded hall's pool. Unseen in the dark: only ripples betray it — and in the dark it heals. It swims under whoever wades in the water, stands on a low catwalk or crowds the shore, telegraphs with churning rings, then bursts out, bites and grabs. A grabbed player is dragged under in three and a half seconds and goes down. From the second phase it also spits acid at anyone it cannot reach, even on the high catwalks. Its minions crawl out of the water from the start. In the later phases a tidal wave floods the low catwalks and the shore every ~25 s — it hurts and douses flares there.",
-		"tip": "Throw a flare ({flare}) or sweep the flashlight over the ripples — the shadow shows, but only 40% of your damage lands on it. Bait the ambush, then hit it while it is out of the water. A flare that lands in the water burns out in 8 s. Keep moving: the high catwalks stop its bite and the tide, but not its acid. Shoot a surfaced leech with everything; if someone is grabbed, the whole squad must hurt it and their melee counts double."})
+			["Hidden", _t("%d%% (lit %d%%)") % [_pc(Leech.SUB_MULT), _pc(Leech.LIT_MULT)]], ["Phase 2", _t("below %d%% — acid, tide") % _pc(Leech.PHASE_HP[1])], ["Phase 3", _t("below %d%% — scream") % _pc(Leech.PHASE_HP[2])],
+			["Surfaced", "full damage"], ["Grab", _t("%.1f s — free: %d%% HP") % [Leech.GRAB_TIME, _pc(Leech.GRAB_FRAC)]]],   # krótkie etykiety i wartości: siatka 4-kolumnowa nie może być szersza niż DETAIL_W (jak u Żyły)
+		"text": "Lives in the flooded hall's pool. In the dark only ripples betray it, and except on EASY it heals. It swims under anyone in the water, on a low catwalk or near the shore and bursts out, even through planks. After {grab} s a grabbed player is dragged under and downed. From phase 2 the Leech spits acid if nobody is within reach, and a tidal wave hits low catwalks and the shore every half a minute or so. In phase 3 it strikes in two places at once. It has minions.",
+		"text_values": {"grab": Upgrades.UiTheme.num_text("%.1f" % Leech.GRAB_TIME)},
+		"tip": "High catwalks stop its bite and the tide, but not the acid. A flare ({flare}) or a flashlight shows its shadow, but until it surfaces only {lit}% of your damage lands: bait it, then shoot. If it grabs someone, shoot it; the victim can too, and their melee counts double. In phase 3 a whirlpool, or water on the shore, marks the second bite. A flare burns {burn} s in the water.",
+		"tip_values": {"lit": _pc(Leech.LIT_MULT), "burn": roundi(Flare.WATER_LIFE)}})
 	return out
 
 ## Portret wpisu: render modelu 3D z art/portraits/, a gdy go brak — dotychczasowy rysunek (`fallback`).

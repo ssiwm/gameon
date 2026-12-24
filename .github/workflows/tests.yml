@@ -98,6 +98,31 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --mission=z1_b1 --leechtest --autoquit=120 2>&1 | tee leechtest.log
           grep -a -q "\[LEECH-TEST\] PASS (0 błędów)" leechtest.log
+      - name: Pijawka w widoku 3D — schowana pod wodą, reakcja na trafienie, zwrot, fazy, fala i światło po śmierci (test_leech_view.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_view.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24913 2>&1 | tee leech_view.log
+          grep -a "\[LEECH-VIEW\] PASS$" leech_view.log
+          ! grep -a "SCRIPT ERROR" leech_view.log
+      - name: Woda areny Pijawki — część bossa tylko w B1, sylwetka, kręgi, pluski, krew, flara, fala i mokry ślad (test_leech_water.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_water.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24919 2>&1 | tee leech_water.log
+          grep -a "\[LEECH-WATER\] PASS$" leech_water.log
+          ! grep -a "SCRIPT ERROR" leech_water.log
+      - name: Model i szkielet Pijawki — siatka, podstawa w wodzie, paszcza w strefie trafień, ogon w chwycie, bez skoków pozy (test_leech_motion.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_motion.gd -- --host --nobot --mission=z1_b1 --view3dheadless --port=24921 2>&1 | tee leech_motion.log
+          grep -a "\[LEECH-MOTION\] PASS$" leech_motion.log
+          ! grep -a "SCRIPT ERROR" leech_motion.log
+      - name: Kładki nad basenem Pijawki — te same deski w spoczynku, rozchylają się przed ciałem i wracają (test_leech_planks.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_leech_planks.gd 2>&1 | tee leech_planks.log
+          grep -a "\[LEECH-PLANKS\] PASS$" leech_planks.log
+          ! grep -a "SCRIPT ERROR" leech_planks.log
+      - name: Skóra Pijawki — rozdarcia faz na obu bokach, rany od pocisków, woda po wynurzeniu, połysk, koszt (test_leech_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_leech_skin.gd 2>&1 | tee leech_skin.log
+          grep -a "\[LEECH-SKIN\] PASS$" leech_skin.log
+          ! grep -a "SCRIPT ERROR" leech_skin.log
       - name: Pasek akcji — cel przed opisem narzędzia, bez duchów, ratowanie (--actionbartest)
         run: |
           godot --headless --path prototype -- --host --mission=z1_m2 --actionbartest --autoquit=90 2>&1 | tee actionbar.log
@@ -137,6 +162,11 @@ jobs:
         run: |
           godot --headless --path prototype -- --host --mission=z1_m1 --passtest --autoquit=20 2>&1 | tee passtest.log
           grep -a "\[PASS-TEST\] PASS (0" passtest.log
+      - name: Dźwięki Pijawki — własny dźwięk każdego zdarzenia, zapowiedzi do odróżnienia, pętle gasną (test_leech_sound.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_leech_sound.gd -- --host --nobot --mission=z1_b1 --port=24917 2>&1 | tee leech_sound.log
+          grep -a "\[LEECH-SOUND\] PASS$" leech_sound.log
+          ! grep -a "SCRIPT ERROR" leech_sound.log
       - name: Droga dźwięku po mapie (test_sound_grid.gd)
         run: |
           godot --headless --path prototype -s tools/test_sound_grid.gd 2>&1 | tee soundgrid.log

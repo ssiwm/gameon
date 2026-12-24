@@ -25,7 +25,7 @@ SRC = os.path.join(ROOT, "art_src", "enemies", "tripo")
 OUT = os.path.join(ROOT, "prototype", "art", "enemy3d")
 
 # rodzaj: (plik źródłowy, animacja z pliku, obrót wokół pionu dla modeli statycznych bez rigu lub None, liczba trójkątów, tekstura px)
-# Modele statyczne (Ćma, gniazdo, Żyła, Pijawka) są animowane deformacją wierzchołków w shaderze (`enemy3d.gd`), więc dostają układ jak w wypieku
+# Modele statyczne (Ćma, gniazdo, Żyła) są animowane deformacją wierzchołków w shaderze (`enemy3d.gd`), więc dostają układ jak w wypieku
 # `concept/static_tripo_bake.py`: obrót ROT_Z, postawienie na podłodze (z = 0) i wyśrodkowanie w x, y.
 UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "nest"}         ## rodzaje z atlasem z TRELLIS-a lub Meshy: decymacja z `--uvkeep`
 # rodzaje z wtórnym ruchem (`rig_secondary.py`): wynik idzie do art_src/enemies_f4/<rodzaj>_base.glb, a łańcuchy dokłada rig_secondary.py
@@ -35,7 +35,7 @@ HERO = {"wolek"}
 # stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
 # krawędzi, szczeliny w skórze Skoczka). Teraz bez oderwanych fragmentów (`drop_fragments`) i z normalnymi źródła (`transfer_normals`)
 # Trzosek (raport reports/trzosek-model-2026-12-20, 1.7.928): `--clean` od przebudowy 20k, bez niego narożniki dziedziczyły normalne Decimate
-CLEAN = {"skoczek", "vein", "leech", "trzosek"}
+CLEAN = {"skoczek", "vein", "trzosek"}
 # rodzaj: (łańcuch kości, kości obszaru, przebiegi, siła) dla `smooth_chain_weights` — Trzosek: szyja z klipów wilka zgina się ostro w upadku,
 # trafieniu i ataku; 8 × 0,5 to o ok. 30 % mniej krawędzi szyi ściśniętych poniżej 60 % długości (mocniej już nie pomaga, tylko zmienia kształt)
 SMOOTH = {
@@ -71,7 +71,7 @@ KINDS = {
     # Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): koncept Flux → Meshy image-to-3D (statyczne, bez rigu), pory z bursztynowym żarem
     "nest": ("../meshy/nest_v2.glb", False, 0.0, 16000, 2048),
     "vein": ("vein_01.glb", False, -90.0, 14000, 2048),
-    "leech": ("leech_01.glb", False, 0.0, 14000, 2048),
+    # Pijawki tu nie ma: siatkę, szkielet i ogon robi `rig_leech.py` wprost ze źródła leech_01.glb (raport Pijawka-AAA etap 2)
 }
 
 
