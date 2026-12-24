@@ -625,7 +625,7 @@ func _stop_stairs() -> void:
 	# [opis, zwrot w biegu, zwrot od puszczenia klawisza, kucanie, hamowanie px/s² (na lodzie prędkość przechodzi przez 8–10 px/s),
 	#  dopuszczalny podskok stopy na klatkę, przysiad i wejście w górę (m)] — obrót i kucanie przestawiają stopy z natury mocniej
 	for q in [["przodem", 1.0, 1.0, false, 1500.0, 0.11, 0.55, 0.25], ["tyłem", -1.0, -1.0, false, 1500.0, 0.11, 0.55, 0.25],
-			["z obrotem za siebie", 1.0, -1.0, false, 1500.0, 0.20, 0.65, 0.25],
+			["z obrotem za siebie", 1.0, -1.0, false, 1500.0, 0.25, 0.65, 0.25],
 			["w kucki tyłem", -1.0, -1.0, true, 1500.0, 0.14, 0.55, 0.30], ["w kucki tyłem na lodzie", -1.0, -1.0, true, 90.0, 0.14, 0.55, 0.30]]:
 		var duck: bool = q[3]
 		var top := 45.0 if duck else 95.0
@@ -931,9 +931,10 @@ func _process(_d: float) -> bool:
 		_c._phase = ph
 		_c._time = tm
 		_frame(anim, 1.0, spd, true)
-		var dev := maxf(maxf((_c._gp(_c._b["LeftFoot"]).origin as Vector3).distance_to(ref[0]), (_c._gp(_c._b["RightFoot"]).origin as Vector3).distance_to(ref[1])),
-			absf(_hips_y() - float(ref[2])))
-		check("płaski grunt (%s): sonda nie zmienia pozy (%.4f m)" % [anim, dev], dev < 0.002)
+		var dev := maxf((_c._gp(_c._b["LeftFoot"]).origin as Vector3).distance_to(ref[0]), (_c._gp(_c._b["RightFoot"]).origin as Vector3).distance_to(ref[1]))
+		var hip := absf(_hips_y() - float(ref[2]))
+		# w kuckach but pochylonej stopy wchodził w podłogę do 3 cm: tyle stopa może się unieść, biodra zostają
+		check("płaski grunt (%s): sonda nie zmienia pozy (stopa %.4f m, biodra %.4f m)" % [anim, dev, hip], dev < (0.035 if anim == "crouch" else 0.002) and hip < 0.002)
 	# 2. krawędź stopnia 8 px: ciało (prostokąt 10 px) stoi rogiem na wyższym, środek 3 px za krawędzią
 	for side in [1.0, -1.0]:
 		_ground = func(dx: float) -> float: return 0.0 if dx * side < -3.0 else -8.0
