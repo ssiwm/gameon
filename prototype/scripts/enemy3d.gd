@@ -8587,7 +8587,8 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var height := float(spot.get("height", 0.0))
 	var floor_h := global_position.y + height
 	var st: Dictionary = _foot_hold.get(key, {})
-	if st.is_empty() or (st["at"] as Vector2).distance_to(goal) > 1.6:                 # pierwszy raz albo przeniesiony daleko
+	# pierwszy raz, po przerwie (cios, skok, poza kadrem: tam kończyny nie liczy podpora) albo przeniesiony daleko: od razu na miejsce
+	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > 1.6:
 		st = {"at": goal, "h": floor_h, "hy": height, "off": shift, "t": 1.0, "rem": 0.5, "from": goal, "h0": floor_h, "lift": 0.0, "up": false}
 		_foot_hold[key] = st
 	elif int(st["n"]) != _edge_n:

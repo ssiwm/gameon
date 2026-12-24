@@ -28,6 +28,7 @@ func _run() -> void:
 	_step_is_not_ceiling()
 	_steps()
 	_stop()
+	_after_strike()
 	_lay()
 	var j: Node3D = _make("skoczek")
 	check("Skoczek: bez stóp szukających krawędzi", not j.edge_feet())
@@ -207,6 +208,19 @@ func _stop() -> void:
 		check("zatrzymanie i ruszenie: podparta stopa stoi, %d kl./s" % int(hz), slip < 0.15, "%.2f px na klatkę" % slip)
 		check("zatrzymanie i ruszenie: stopy krokiem, bez skoku, %d kl./s" % int(hz), jump < 4.5 and both <= int(hz * 0.27), "%.1f px na klatkę, obie w kroku %d klatek" % [jump, both])
 		e.free()
+
+## Po ciosie łapa wraca z pozy ciosu na swoje miejsce, a nie na miejsce sprzed ciosu, od którego Żerca już odszedł.
+func _after_strike() -> void:
+	var e := _make("zerca")
+	for f in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	e.trigger("attack")
+	var back := 0.0
+	for f in 90:
+		if f < 30: e.position.x += 0.02
+		e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		if e._clip == "": back = maxf(back, e.position.x + float(e._sk.get_bone_global_rest(e._b["LeftHand"]).origin.x) * e._sk.global_transform.basis.x.x - _at(e, "LeftHand").x)
+	check("po ciosie z krokiem w przód łapa nie wraca na stare miejsce", back < 0.12, "%.2f m za swoim miejscem" % back)
+	e.free()
 
 ## `drag_line`: profil gruntu co 1 px. Ciało nie wchodzi w grunt i leży na nim (albo wisi z rąk, gdy Żerca stoi wyżej, niż sięga).
 func _lay() -> void:
