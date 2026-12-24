@@ -347,11 +347,13 @@ func _twins() -> void:
 	var worst := 0.0
 	var aside := 0.0
 	var made := 0
+	var steel := 0                             # rany przypięte do ogniw łańcuchów, a nie do skóry pod nimi
 	for x in range(-10, 11, 2):
 		for y in range(2, 44, 1):
 			e.call("_clear_pins")
 			if e.add_wound(Vector2(x, -y)):
 				made += 1
+				steel += int(LINK_TILE.has_point(e.get("last_wound_uv")))
 				var at: Vector3 = ((e.get("_pins") as BodyWounds)._list[0] as Dictionary)["at"]
 				var bone := int(((e.get("_pins") as BodyWounds)._list[0] as Dictionary)["bone"])
 				var sk: Skeleton3D = e.get("_sk")
@@ -360,7 +362,8 @@ func _twins() -> void:
 				worst = maxf(worst, p0.distance_to(_pin(e, 0)))
 				var off := _pin(e, 0) - e.global_position - Vector3(x * Enemy3D.WOUND_IN, y, 0.0) * PX
 				aside = maxf(aside, Vector2(off.x, off.y).length())
-	_ok(made > 440 and worst < 0.01 and aside < 0.42, "%d z 462 trafień zostawia ranę (reszta mija ciało): rana na wybranej skórze (%.3f m), najdalej %.2f m od toru kuli" % [made, worst, aside])      # z samej głównej kości 0,47 i 0,54
+	_ok(made > 440 and worst < 0.01 and aside < 0.42, "%d z 462 trafień zostawia ranę (reszta mija ciało): rana na wybranej skórze (%.3f m), najdalej %.2f m od toru kuli" % [made, worst, aside])
+	_ok(steel == 0, "rana na skórze, a nie na ogniwie łańcucha (na ogniwach %d z %d)" % [steel, made])      # z samej głównej kości 0,47 i 0,54
 	e.free()
 
 ## Setka kul: strużki nie rosną bez końca. Restart misji (żywy, znów pełne zdrowie) czyści rany, a następna kula robi nową. Kule w plecy.
