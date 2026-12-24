@@ -3764,6 +3764,10 @@ func _prepare_materials(veiled: bool) -> void:
 		var pinned := BodyWounds.code(_spec["wounds"])
 		wound_fn = String(pinned[0])
 		wound_frag = String(pinned[1])
+	if _spec.has("chain_uv"):                  # rana to kula w świecie, więc bez maski malowała krew także na ogniwach leżących w jej zasięgu
+		var tile: Rect2 = _spec["chain_uv"]
+		wound_frag = wound_frag.replace("if (pin_n > 0) {", "if (pin_n > 0 && (UV.x < %.6f || UV.x > %.6f || UV.y < %.6f || UV.y > %.6f)) {"
+			% [tile.position.x, tile.end.x, tile.position.y, tile.end.y])
 	var weapon := int((_spec.get("death_blade", {}) as Dictionary).get("surface", -1))      # stal nie krwawi: broń dostaje shader bez ran (raport Rzeznik-AAA V3)
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)

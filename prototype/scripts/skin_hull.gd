@@ -185,18 +185,29 @@ static func from_file(path: String, sk: Skeleton3D, cache_key: String) -> Array:
 	if _cache.has(cache_key):
 		return _cache[cache_key]
 	var json := load(path) as JSON
-	var data: Dictionary = json.data if json != null and json.data is Dictionary else {}
+	var hull := parse(json.data if json != null and json.data is Dictionary else {}, sk)
+	if hull.is_empty():
+		push_error("otoczka %s: brak pliku, próbek albo kości szkieletu" % path)
+		return hull
+	_cache[cache_key] = hull
+	return hull
+
+
+## Próbki z danych pliku otoczki; pusta tablica, gdy czegokolwiek brakuje (kości, próbek, liczb w wierszu) — wtedy otoczkę liczy `build`.
+static func parse(data: Dictionary, sk: Skeleton3D) -> Array:
 	var bones: Array = (data.get("bones", []) as Array).map(func(n: String) -> int: return sk.find_bone(n))
 	var hull := []
-	if bones.is_empty() or bones.has(-1):
-		push_error("otoczka %s: brak pliku albo kości szkieletu" % path)
-		return hull
+	if bones.has(-1):
+		return []
 	for row: Array in data.get("samples", []):
+		if row.is_empty() or row.size() % 5 != 0:
+			return []
 		var sample := []
 		for k in range(0, row.size(), 5):
+			if int(row[k]) < 0 or int(row[k]) >= bones.size():
+				return []
 			sample.append([bones[int(row[k])], Vector3(row[k + 1], row[k + 2], row[k + 3]), float(row[k + 4])])
 		hull.append(sample)
-	_cache[cache_key] = hull
 	return hull
 
 

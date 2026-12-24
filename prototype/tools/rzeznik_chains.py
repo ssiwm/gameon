@@ -30,13 +30,15 @@ FRAGMENT = 400                   ## mniejsze oderwane kawałki (wierzchołki) to
 UV_STRETCH = 2.0                 ## najwyżej tyle razy gęstość tekstury łaty odbiega od mediany ciała
 PATCH_RADIUS = 0.03              ## m: tyle od brzegu dawnej dziury sięga wygładzenie
 LINK_WIDTH, LINK_WIRE = 0.033, 0.0056      ## m: szerokość ogniwa i promień pręta (model ma 1,8 m)
-PITCH = {"chest": 0.0368, "hip": 0.0322, "wrist": 0.0368}   ## m: odstęp środków ogniw w spoczynku
-SLACK = {"chest": 0.002, "hip": 0.019, "wrist": 0.005}      ## m: luz ogniwa w sąsiednim; długość = odstęp + luz + dwa pręty. W ruchu skóra pod biodrami
-                                 ## rozciąga łańcuch o ok. 40%, a bez luzu między ogniwami robiły się szczeliny do 16 mm
+PITCH = {"chest": 0.0368, "hip_l": 0.0328, "hip_r": 0.0332, "wrist": 0.0385}  ## m: odstęp środków ogniw w spoczynku
+SLACK = {"chest": 0.002, "hip_l": 0.019, "hip_r": 0.019, "wrist": 0.005}    ## m: luz ogniwa w sąsiednim; długość = odstęp + luz + dwa pręty.
+                                 ## W ruchu skóra pod biodrami rozciąga łańcuch o ok. 40%, a bez luzu między ogniwami robiły się szczeliny do 16 mm
 LINK_SIDES, WIRE_SIDES = 8, 3    ## podział ogniwa i pręta: 48 trójkątów na ogniwo (przy pręcie z 4 boków model przekraczał 40 tys.)
-LIFT = {"chest": 0.016, "hip": 0.018, "wrist": 0.010}       ## m: środek ogniwa nad skórą
+LIFT = {"chest": 0.016, "hip_l": 0.021, "hip_r": 0.024, "wrist": 0.015}     ## m: środek ogniwa nad skórą
 END_LIFT, END_RAMP = 0.002, 0.05 ## m: końce otwartych łańcuchów schodzą na tyle nad skórę za pierwszym ogniwem, więc wchodzą w klamrę albo węzeł
-SPREAD = {"chest": 6.0, "hip": 7.0, "wrist": 3.0}           ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
+SPREAD = {"chest": 6.0, "hip_l": 8.0, "hip_r": 4.5}       ## o tyle ogniw (sigma) rozchodzą się wagi wzdłuż łańcucha, patrz `link_weights`
+TO_HIPS = {"hip_l": 0.6, "hip_r": 0.72}     ## tyle wagi uda bierze miednica: uda obracają się w szarży w przeciwne strony, a mieszanka dwóch mocno
+                                 ## obróconych kości spłaszcza ogniwo (przed zmianą do 59% długości)
 JPEG_Q = 95
 
 
@@ -293,8 +295,8 @@ def in_blender(src, dst):
         runs = []
         chest = [ray(trunk, Vector((1.2, y, 1.265 - 0.150 * (1 - ((y - 0.004) / 0.154) ** 2))), Vector((-1, 0, 0))) for y in np.linspace(-0.150, 0.158, 60)]
         runs.append(("chest", lay([r for r in chest if r], False, LIFT["chest"], PITCH["chest"])))
-        runs.append(("hip_l", lay(hip(2, 187, 0.838, 0.640, 0.888), False, LIFT["hip"], PITCH["hip"])))
-        runs.append(("hip_r", lay(hip(-4, -168, 0.838, 0.705, 0.888), False, LIFT["hip"], PITCH["hip"])))
+        runs.append(("hip_l", lay(hip(2, 187, 0.838, 0.640, 0.888), False, LIFT["hip_l"], PITCH["hip_l"])))
+        runs.append(("hip_r", lay(hip(-4, -168, 0.838, 0.705, 0.888), False, LIFT["hip_r"], PITCH["hip_r"])))
         for side, name in ((1, "Left"), (-1, "Right")):
             hand = tree(lambda vs: min(arm_w[v] for v in vs) > 0.7 and all(pos[v].y * side > 0.35 for v in vs) and max(claw_w[v] for v in vs) < 0.05)
             a, b = (arm.matrix_world @ arm.data.bones["mixamorig:" + name + k].head_local for k in ("ForeArm", "Hand"))
@@ -320,22 +322,27 @@ def in_blender(src, dst):
         kd.balance()
 
         def link_weights(name, centers):
-            """Wagi ogniw [[(kość, waga)]]: średnia trzech najbliższych wierzchołków skóry, wygładzona wzdłuż łańcucha i ścięta do czterech kości.
-            Ścięcie odejmuje piątą wagę od wszystkich, więc kość znika płynnie, a nie skokiem między sąsiednimi ogniwami."""
-            wrist = name.startswith("wrist")
+            """Wagi ogniw [[(kość, waga)]]. Pętla na nadgarstku siedzi na samym przedramieniu: z wagami dłoni i pazurów ogniwa zgniatały się w zamachu
+            do 42% długości. Reszta: średnia trzech najbliższych wierzchołków skóry, część wagi ud przeniesiona na miednicę (`TO_HIPS`), wygładzona
+            wzdłuż łańcucha i ścięta do czterech kości. Ścięcie odejmuje piątą wagę od wszystkich, więc kość znika płynnie, a nie skokiem między
+            sąsiednimi ogniwami."""
+            index = {g.name.replace("mixamorig:", "").replace("mixamorig_", ""): g.index for g in body.vertex_groups}
+            if name.startswith("wrist"):
+                return [[(index[name.split("_")[1].capitalize() + "ForeArm"], 1.0)]] * len(centers)
             raw = np.zeros((len(centers), len(body.vertex_groups)))
             for i, c in enumerate(centers):
-                pool = [ix for _co, ix, _d in kd.find_n(c, 24) if (arm_w[ix] > 0.5) == wrist][:3]
+                pool = [ix for _co, ix, _d in kd.find_n(c, 24) if arm_w[ix] <= 0.5][:3]
                 if not pool:
                     raise SystemExit("ogniwo %s %d bez skóry pod spodem" % (name, i))
                 for ix in pool:
                     for g in me.vertices[ix].groups:
                         raw[i, g.group] += g.weight / len(pool)
+            for thigh in ("LeftUpLeg", "RightUpLeg"):
+                part = raw[:, index[thigh]] * TO_HIPS.get(name, 0.0)
+                raw[:, index[thigh]] -= part
+                raw[:, index["Hips"]] += part
             k = np.arange(len(centers))
-            gap = np.abs(k[:, None] - k[None])
-            if wrist:
-                gap = np.minimum(gap, len(centers) - gap)
-            mix = np.exp(-0.5 * (gap / SPREAD[name.split("_")[0]]) ** 2)
+            mix = np.exp(-0.5 * ((k[:, None] - k[None]) / SPREAD[name]) ** 2)
             w = mix / mix.sum(1, keepdims=True) @ raw
             w = np.maximum(w - np.sort(w, 1)[:, -5][:, None], 0.0)
             w /= w.sum(1, keepdims=True)
@@ -344,7 +351,7 @@ def in_blender(src, dst):
         made = []
         report = {}
         for name, (links, step) in runs:
-            length = step + SLACK[name.split("_")[0]] + 2 * LINK_WIRE
+            length = step + SLACK["wrist" if name.startswith("wrist") else name] + 2 * LINK_WIRE
             report[name] = len(links)
             weights = link_weights(name, [c for c, _t, _n in links])
             for i, (c, t, n) in enumerate(links):
