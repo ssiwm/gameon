@@ -175,8 +175,6 @@ const SPEC := {
 	"podsluchacz": {"ao_strength": 0.65, "body_motion": true, "flare": 0.55, "fit": ["height", 34.0], "frame_h": 40.0, "cycle": 1.0,
 		"springs": [["ear_1_1", "ear_1_2", 25.0, 0.6, 0.15, 0.06], ["ear_2_1", "ear_2_2", 25.0, 0.6, 0.15, 0.06]],
 		"eyes": true, "eye_off": [0.255, 0.105, 0.057], "eye_r": 0.016, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4,      # maska ciepłych pikseli zapalała kropki na skórze
-		# czaszka modelu idzie za głową tylko w 45% (reszta: szyja, barki): kulki oczu mają wagi skóry wokół oczodołu, inaczej w krzyku świeci czoło
-		"eye_skin": [{"Head": 0.387, "Neck": 0.238, "LeftShoulder": 0.235, "Spine2": 0.140}, {"Head": 0.348, "Neck": 0.318, "RightShoulder": 0.175, "LeftShoulder": 0.100, "Spine2": 0.059}],
 		"eye_light": {"range": 0.95, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.20, -0.05, 0.24], "floor": 0.35},
 		# `watch_roll` — ° przechyłu głowy w czuwaniu (bliższe kamerze ucho wyżej), `sil` — sylwetka w mroku, gaśnie po śmierci
 		"watch_roll": 18.0, "sil": 0.09, "squeeze_hands": true,
@@ -187,7 +185,7 @@ const SPEC := {
 		"shout": [0.35, 1.33], "hit_zones": {"head": [24.0, 13.0, 0.5], "heavy": [1.5, 0.16, 0.6]},
 		# etap 4: rany przypięte do kości (atlas ma 790 drobnych wysp); trafienie w pole ochronne ran nie zostawia (`track_hits`)
 		# `spare` — ręce i uszy ustępują tułowiowi, głowie i nogom: wiszą przed ciałem albo za plecami, a kula idzie w ciało (`_skin_spot`).
-		# Rana trzyma się skóry wszystkimi wagami: czaszka idzie za kością głowy tylko w 45%, więc przypięta do samej kości zjeżdżała na ucho
+		# Rana trzyma się skóry wszystkimi wagami, bo na szyi, barkach i przy uszach ciągnie ją kilka kości naraz (czaszka od 1.7.1026 idzie cała za głową)
 		"wounds": {"pinned": true, "r": 0.056, "grow": 0.35, "drip": [1.3, 2.3, 1.6], "lift": 3.0,
 			"spare": ["Arm", "Hand", "Claw", "ear_"], "apart": ["ear_"]},
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "zombie",
@@ -6038,14 +6036,6 @@ func _eye_color(fallback: Color) -> Color:
 	var c: Array = _spec.get("eye_color", [])
 	return Color(float(c[0]), float(c[1]), float(c[2])) if c.size() == 3 else fallback
 
-## Punkt twarzy z pozy spoczynkowej, przesunięty jak skóra: suma po kościach z wagami `w` (SPEC `eye_skin`: strona −, strona +).
-func _eye_skinned(p: Vector3, w: Dictionary) -> Vector3:
-	var out := Vector3.ZERO
-	for bone in w:
-		var i := int(_b[bone])
-		out += float(w[bone]) * (_sk.get_bone_global_pose(i) * (_sk.get_bone_global_rest(i).affine_inverse() * p))
-	return out
-
 ## Środek oka w pozie spoczynkowej szkieletu (`side`: −1 / 1).
 func _eye_rest(side: float) -> Vector3:
 	var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
@@ -6064,11 +6054,10 @@ func _place_eyes() -> void:
 	if _act != null and _edge.kind == Climb.WALL_OUT:
 		through = maxf(through, VEIL_EYES.x * (1.0 - smoothstep(Climb.OUT_T - 0.4, Climb.OUT_T, _act_t)))      # z muru wychodzi czołem naprzód: oczy są pierwszym, co widać
 	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
-	var eye_skin: Array = _spec.get("eye_skin", [])
 	for e in _eyes:
 		var mi := e as MeshInstance3D
 		var p := _eye_rest(float(mi.get_meta("side")))
-		mi.position = rel * (_eye_skinned(p, eye_skin[0 if float(mi.get_meta("side")) < 0.0 else 1]) if eye_skin.size() == 2 else hp * (rest.affine_inverse() * p))
+		mi.position = rel * (hp * (rest.affine_inverse() * p))
 		# kulki oczu nie mają progu krawędzi przenikania: w murze i za stropem chowa je ta sama głębokość co głowę (ST2.3)
 		var sunk := phase_on and is_inside_tree() and phase_depth_px(Vector2(mi.global_position.x, -mi.global_position.y) / PX) > 0.0
 		if cam != null:
