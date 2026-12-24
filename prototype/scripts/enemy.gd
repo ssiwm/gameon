@@ -128,6 +128,7 @@ var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); l
 var _def: Dictionary
 var _hit_shape: RectangleShape2D
 var _home := Vector2.ZERO
+var _lvl_cache: Variant = null  ## kesz węzła „level” (headroom_at / wall_at: bez 400× get_first_node_in_group na klatkę)
 ## Jedzący (TRZOSEK_REST_PLAN.md T2): zwłoki, przy których śpi, stanowisko obok nich i zwrot ku nim. Ustawia `set_feed` z danych mapy
 ## (level.gd `feed_pairs`) na każdym peerze; wipe i powrót do domu wracają na stanowisko.
 var feed_corpse: Node2D = null
@@ -220,10 +221,12 @@ func _ready() -> void:
 	ai_changed.connect(_on_ai_changed)
 	_def = KINDS.get(kind, KINDS["trzosek"])
 	_beh = Behavior.create(String(_def.get("behavior", "")), self)
-	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
+	for ev in ["attack", "alert", "death", "charge", "throw", "daze", "bite", "snap", "yap", "yelp", "shriek", "hiss", "crash", "recover", "cut", "skid", "climb"]:      # głosy rodzaju wczytane z góry: pierwszy warkot w walce nie zacina klatki
 		var vo: Array = EnemyDefs.voice(kind, ev)
 		if not vo.is_empty():
 			Audio.warm_family(String(vo[0]), int(vo[1]))
+	for w: Array in _def.get("warm", []):
+		Audio.warm_family(String(w[0]), int(w[1]))                     # tasak i upadek Rzeźnika (enemy_fx.gd, view3d.gd)
 	var dsnd = (_def.get("death_fx", {}) as Dictionary).get("sound")
 	if dsnd is Array:
 		Audio.warm_family(String(dsnd[0]), int(dsnd[1]))                # własny dźwięk śmierci (Ćma: trzask skrzydełek)
@@ -707,10 +710,16 @@ func _headroom_guard(delta: float) -> void:
 	if headroom_at(lead, need) < need:
 		velocity.x = 0.0
 
+func _level_node() -> Node:
+	if _lvl_cache != null and is_instance_valid(_lvl_cache) and (_lvl_cache as Node).is_inside_tree():
+		return _lvl_cache as Node
+	_lvl_cache = get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	return _lvl_cache as Node
+
 ## Wolne miejsce nad stopami (px, najwyżej `limit`) w kolumnie `dx` px od środka ciała (level.gd `headroom`); bez poziomu — `limit`.
 ## Każdy peer liczy je z własnych kafli — widok 3D przycina nim gest wysokiego wroga (view3d.gd: `ceiling` modelu).
 func headroom_at(dx: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("headroom"):
 		return limit
 	return float(lvl.headroom(global_position.x + dx, global_position.y, limit))
@@ -718,7 +727,7 @@ func headroom_at(dx: float, limit: float) -> float:
 ## Odległość (px, najwyżej `limit`) od osi ciała do pierwszej litej kolumny w stronę `dir`, w pasie `h0`…`h1` px nad stopami (level.gd `wall_dist`;
 ## pomosty się nie liczą). Widok 3D cofa nią ręce, głowę i tasak sprzed ściany (enemy3d.gd `wall`, `_clamp_reach`).
 func wall_at(dir: float, h0: float, h1: float, limit: float) -> float:
-	var lvl := get_tree().get_first_node_in_group("level") if is_inside_tree() else null
+	var lvl := _level_node()
 	if lvl == null or not lvl.has_method("wall_dist"):
 		return limit
 	return float(lvl.wall_dist(global_position.x, global_position.y, h0, h1, dir, limit))
@@ -883,6 +892,7 @@ func _mimic_revive_rpc() -> void:
 @rpc("authority", "call_local", "reliable")
 func _crash_fx() -> void:
 	Audio.play_variant_at("impact_hard", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
+	_voice("crash")                                            # Rzeźnik: stęk po uderzeniu w ścianę; rodzaj bez `voice.crash` milczy
 	Vfx.dust(get_parent(), global_position, 1.0)
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(3.5)
@@ -1573,6 +1583,8 @@ func _resolve_attack() -> void:
 		return
 	if pp != null and hit_lands(pp):
 		pp.deliver_hit(_scaled_damage(int(_def["damage"])), global_position, kind)
+		if not EnemyDefs.voice(kind, "cut").is_empty():
+			behavior_fx("cut")                                 # tasak Rzeźnika w ciele: osobny dźwięk u każdego gracza
 
 ## Barykada na drodze do celu albo śladu (`claw_barricade` w danych rodzaju — obrażenia ciosu, DESTRUCTION_PLAN.md D2): wróg podchodzi i bije
 ## w nią pazurami albo pięściami, zamiast stać pod nią i rezygnować — barykada kupuje graczowi czas, nie bezpieczeństwo. Tylko przegrody, które
@@ -1726,14 +1738,14 @@ func take_hit(info: Dictionary) -> Dictionary:
 	_flash = 0.1
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
 	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info), _hit_point(info))        # `dir` biegnie od strzelca do wroga
-	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od trafień i nie traci zapowiedzi od ogłuszenia
+	if not bool(_def.get("stun_resist", false)):                       # elita (Rzeźnik) nie chwieje się od pojedynczych trafień i nie traci zapowiedzi od ogłuszenia
 		var stun := float(info.get("stun", 0.0))
 		if not _def.has("poise") or stun >= WINDUP_INTERRUPT_STUN:
 			_stagger = maxf(_stagger, 0.12 + stun)                     # ciężki z równowagą chwieje się tylko od mocnego ogłuszenia (strzelba, maczeta)
 		if stun >= WINDUP_INTERRUPT_STUN:
 			_interrupt_windup()
-		if hp > 0.0:
-			_add_poise(dmg)                                            # równowaga (L1): seria kul chwieje go dopiero po napełnieniu kubełka
+	if hp > 0.0:
+		_add_poise(dmg)                                                # równowaga (Wołek L1, Rzeźnik L4): skumulowane obrażenia chwieją także elitę z `poise` mimo `stun_resist`
 	velocity.x += signf(info["dir"].x) * float(info.get("knock", 0.0)) * float(_def["knock_mult"])
 	var pull: float = info.get("pull", 0.0)
 	if pull > 0.0:
@@ -1800,7 +1812,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	dmg = _beh.absorb({"type": "blast", "pos": from_pos}, dmg)          # wybuch beczki i inne obrażenia otoczenia: jak wybuch (skorupa Łupacza)
 	hp -= dmg * _beh.damage_mult()
 	_note_elite_dmg(dmg * _beh.damage_mult(), "blast")       # bez strzelca i pancerza: wybuch beczki (prop.gd) i inne obrażenia otoczenia
-	_alert = 0.0
+	if not _def.has("poise"):
+		_alert = 0.0
 	_alert_cd = ALERT_COOLDOWN
 	_beh.on_damaged()
 	_flash = 0.1
@@ -1808,8 +1821,8 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	_note_hit(0.0 if absf(dxh) < 1.0 else signf(dxh), HIT_HEAVY, _hit_point({"type": "blast", "pos": from_pos}))
 	if not bool(_def.get("stun_resist", false)):
 		_stagger = 0.12
-		if hp > 0.0:
-			_add_poise(dmg)                                            # wybuch beczki też podcina równowagę
+	if hp > 0.0:
+		_add_poise(dmg)                                                # wybuch beczki podcina równowagę także Rzeźnikowi (`poise` mimo `stun_resist`)
 	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
 	var knock: float = _def["knock"] * (float(_def["knock_mult"]) if bool(_def.get("stun_resist", false)) else 1.0)        # elita odporna na zatrzymywanie (Rzeźnik, Żerca) prawie nie jest odrzucana
 	velocity.x += signf(global_position.x - from_pos.x) * knock
@@ -1909,6 +1922,8 @@ func _death_fx() -> void:
 	var fx := _def.get("death_fx", {}) as Dictionary        # drobny wróg (Trzosek) pada ciszej: słabszy wstrząs i mniej szczątków (domyślnie ciężki)
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
+	if bool(fx.get("voice", false)):
+		_voice("death")
 	var local := _local_player_pos()
 	if local.distance_to(global_position) < 220.0:
 		if float(fx.get("shake", 3.0)) > 0.0:
@@ -2064,10 +2079,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String) -> void:
+func _voice(event: String, rate := 1.0, jitter := 0.06) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
-	if not v.is_empty():
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]))
+	if not v.is_empty() and _beh.speak(event):
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter, get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2098,7 +2113,7 @@ func _sleep_sound(delta: float) -> void:
 		stat_eat_sounds += 1
 	else:
 		stat_sleep_sounds += 1
-	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]))
+	Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]) + fade, float(v[3]), 0.06, get_instance_id())
 
 ## Dodatkowe ściszenie odgłosu snu z odległości [dB]: 0 tuż przy wrogu, opada do zera na SLEEP_SOUND_R, dalej -INF (nie grać).
 static func sleep_fade_db(dist: float) -> float:
@@ -2121,7 +2136,7 @@ func _present_tick(delta: float) -> void:
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice(_beh.windup_voice())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06)                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
 		if alive:
