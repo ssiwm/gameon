@@ -160,6 +160,14 @@ func returns_home() -> bool:
 func hears_scream(_pos: Vector2, _heard: float) -> bool:
 	return false
 
+## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali.
+func on_scream() -> bool:
+	return true
+
+## Losowy rozrzut wysokości głosu zdarzenia (± ułamek).
+func voice_jitter(_event: String) -> float:
+	return 0.06
+
 ## Wysokość głosu krzyku demaskacji (Mimik niżej niż Podsłuchacz).
 func scream_pitch() -> float:
 	return 1.0

@@ -122,6 +122,7 @@ func run(m: Node2D) -> void:
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
+	await _test_listener_voice()
 	await _test_wolek_boulder()
 	await _test_wolek_rhythm()
 	await _test_ledge_fall()
@@ -540,6 +541,195 @@ class ClientPeer extends MultiplayerPeerExtension:
 		pass
 
 # ---------------------------------------------------------------- Podsłuchacz: pole ochronne, fala alarmu, limit krzyków (ENEMY_PLAN.md F3.8)
+
+## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
+## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.
+func _test_listener_voice() -> void:
+	var y := -13500.0
+	var strip := _floor(FAR_X + 26000.0, FAR_X + 26900.0, y)
+	var l := _spawn("podsluchacz", Vector2(FAR_X + 26400.0, y))
+	await get_tree().physics_frame
+	l.set_physics_process(false)
+	l.set_process(false)
+	var ear: Vector2 = Audio._listener_pos
+	Audio._listener_pos = l.global_position
+	var heard := func(fam: String) -> bool:                       # czy rodzina gra od ostatniego pytania
+		var yes := false
+		for p: AudioStreamPlayer2D in Audio._pos_pool:
+			if p.playing and p.get_meta("fam", "") == "podsluchacz_" + fam and not p.has_meta("fade"):
+				yes = true
+				p.stop()
+		Audio._last_ms.erase("podsluchacz_" + fam)
+		return yes
+	var tick := func(ai: int, wind: float) -> void:
+		l._set_ai_state(ai)
+		l.winding = wind > 0.0
+		l._windup = wind
+		l._present_tick(1.0 / 60.0)
+	for fam in ["listen", "catch", "inhale", "alarm", "field", "hurt", "death"]:
+		heard.call(fam)
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	tick.call(Enemy.Ai.WINDUP, 0.9)
+	var catch_first: bool = heard.call("catch") and not heard.call("inhale")
+	tick.call(Enemy.Ai.WINDUP, 0.7)
+	var inhale: bool = heard.call("inhale") and not heard.call("catch")
+	tick.call(Enemy.Ai.WINDUP, 0.5)
+	check("Podsłuchacz/głos: „usłyszał” na początku zapowiedzi, jeden wdech dopiero 0,73 s przed krzykiem", catch_first and inhale and not heard.call("inhale"))
+	l._scream_fx()
+	tick.call(Enemy.Ai.SCREAM, 0.0)
+	var cry: AudioStreamPlayer2D = _listener_player("alarm")
+	check("Podsłuchacz/głos: krzyk stałej wysokości, więc trwa tyle co pole", cry != null and cry.pitch_scale == 1.0)
+	check("Podsłuchacz/głos: krzyk własny, nie wspólny z Mimikiem", heard.call("alarm") and not heard.call("scream"))
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	tick.call(Enemy.Ai.WINDUP, 0.72)
+	var breath_in: AudioStreamPlayer2D = _listener_player("inhale")
+	var whole: bool = breath_in != null and breath_in.pitch_scale == 1.0 and not breath_in.has_meta("rise")      # od początku pliku
+	l._scream_fx()
+	check("Podsłuchacz/głos: wdech stałej wysokości, a krzyk go ucina", whole and not heard.call("inhale") and heard.call("alarm"))
+	heard.call("catch")
+	# o głosie decyduje strefa trafienia, a nie stan z tej samej klatki: kula stłumiona tuż przed końcem pola dzwoni, cios wręcz przez pole boli
+	var tones := []
+	for c in [[Enemy.HIT_FIELD, Enemy.Ai.SCREAM], [Enemy.HIT_FIELD, Enemy.Ai.LISTEN], [0, Enemy.Ai.LISTEN], [0, Enemy.Ai.SCREAM]]:
+		l._hit_frame = -1
+		l._note_hit(1.0, c[0])
+		tick.call(c[1], 0.0)
+		tones.append("field" if heard.call("field") else "")
+		tones.append("hurt" if heard.call("hurt") else "")
+	check("Podsłuchacz/głos: trafienie w pole dzwoni, trafienie w ciało i cios wręcz przez pole bolą", tones == ["field", "", "field", "", "", "hurt", "", "hurt"], str(tones))
+	# restart misji ucisza jego krzyk, a drugi Podsłuchacz 200 px dalej krzyczy dalej
+	l._scream_fx()
+	Audio._last_ms.erase("podsluchacz_alarm")
+	Audio.play_variant_at("podsluchacz_alarm", 2, l.global_position + Vector2(200.0, 0.0), Audio.BUS_WORLD)
+	l._beh.fx("reset")
+	var still := []
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.playing and p.get_meta("fam", "") == "podsluchacz_alarm" and not p.has_meta("fade"):
+			still.append(roundi(p.global_position.x - l.global_position.x))
+	check("Podsłuchacz/głos: restart urywa krzyk tego jednego", still == [200], str(still))
+	heard.call("alarm")
+	# zasłonięte źródło: odtwarzacz stoi na drodze dźwięku, daleko od Podsłuchacza, a i tak milknie razem z nim
+	var walled := func() -> void:
+		var grid: RefCounted = level.sound_grid
+		Audio._routes.clear()
+		Audio._routes_ear = grid.cell(level.to_local(Audio._listener_pos))
+		Audio._routes_ver = int(grid.version)
+		Audio._routes[grid.cell(level.to_local(l.global_position))] = [l.global_position + Vector2(300.0, 0.0), 40.0]
+		Audio._occl[Vector2i(round(l.global_position.x / Audio.OCCL_CELL), round(l.global_position.y / Audio.OCCL_CELL))] = 3
+	walled.call()
+	l._scream_fx()
+	var far_cry: AudioStreamPlayer2D = _listener_player("alarm")
+	var moved: bool = far_cry != null and far_cry.global_position.distance_to(l.global_position) > 200.0
+	l._beh.fx("reset")
+	check("Podsłuchacz/głos: krzyk słyszany drogą zza ściany też urywa się z restartem", moved and not heard.call("alarm"))
+	var said := []
+	var note := func(text: String, _pos: Vector2, _prio: int) -> void: said.append(text)
+	Audio.caption.connect(note)
+	for wall in [true, false]:
+		Audio._occl.clear()
+		if wall:
+			walled.call()
+		Audio._last_caption.erase("[Breath through teeth]")
+		l._beh._snd_breath = 0.0
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+		said.append(heard.call("listen"))
+	Audio.caption.disconnect(note)
+	check("Podsłuchacz/głos: oddech zza pełnej ściany bez napisu, bez ściany z napisem", said == [true, "[Breath through teeth]", true], str(said))
+	var breathe := func() -> void:
+		l._beh._snd_breath = 0.0
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	for i in 600:
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	var breath: bool = heard.call("listen")
+	var far_px: float = l._beh.BREATH_R * (1.0 - l._beh.BREATH_MIN)
+	Audio._listener_pos = l.global_position + Vector2(far_px - 10.0, 0.0)
+	breathe.call()
+	var edge: bool = heard.call("listen")
+	Audio._listener_pos = l.global_position + Vector2(far_px + 10.0, 0.0)
+	for i in 600:
+		tick.call(Enemy.Ai.LISTEN, 0.0)
+	check("Podsłuchacz/głos: oddech czuwania słychać z bliska, dalej niż %d px już nie" % int(far_px), breath and edge and not heard.call("listen"))
+	Audio._listener_pos = l.global_position
+	breathe.call()
+	tick.call(Enemy.Ai.WINDUP, 0.9)
+	check("Podsłuchacz/głos: usłyszał — urywa oddech", not heard.call("listen") and heard.call("catch"))
+	tick.call(Enemy.Ai.LISTEN, 0.0)
+	check("Podsłuchacz/głos: spóźniony wdech rusza od środka, resztka wcale", l._beh.inhale_from(0.72) == 0.0 and is_equal_approx(l._beh.inhale_from(0.4), 0.33) and l._beh.inhale_from(0.1) < 0.0)
+	Audio._listener_pos = l.global_position
+	l._ring = 0.0
+	walled.call()
+	tick.call(Enemy.Ai.WINDUP, 0.6)
+	l.alive = false
+	l._present_tick(1.0 / 60.0)
+	Audio._occl.clear()
+	Audio._routes.clear()
+	check("Podsłuchacz/głos: zabity w zapowiedzi za ścianą — głos śmierci i urwany wdech", heard.call("death") and not heard.call("inhale"))
+	l.queue_free()
+	await _listener_voice_client(y, heard)
+	Audio._listener_pos = ear
+	strip.queue_free()
+	await get_tree().physics_frame
+
+## Grający (nie wyciszany) odtwarzacz rodziny `podsluchacz_*` albo null.
+func _listener_player(fam: String) -> AudioStreamPlayer2D:
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		if p.playing and p.get_meta("fam", "") == "podsluchacz_" + fam and not p.has_meta("fade"):
+			return p
+	return null
+
+## Te same głosy u klienta, ze stanu z paczek `_sync` (zawodnych) i z krzyku (pewny pakiet, więc bywa później niż śmierć).
+func _listener_voice_client(y: float, heard: Callable) -> void:
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var got := {}
+	for case: String in ["trafienia", "wdech", "resztka", "krzyk", "martwy", "spóźniony"]:
+		var c := _spawn("podsluchacz", Vector2(FAR_X + 26400.0, y))
+		await get_tree().physics_frame
+		c.set_physics_process(false)
+		c.set_process(false)
+		Audio._listener_pos = c.global_position             # po każdym `await`: gra w tle ustawia tu gracza
+		for fam in ["listen", "catch", "inhale", "alarm", "field", "hurt", "death"]:
+			heard.call(fam)
+		NoiseMgr._mp = api
+		c._view_hit_seq = -1
+		c._beh._snd_hit = -1
+		var pack := func(ai: int, wind: float, hits: int, zone := 0, alive := true, bits := 0) -> void:
+			c._sync(c.global_position, 30.0 if alive else 0.0, true, alive, wind > 0.0, 0, ai, 1.0, wind, 0.9, true, bits, hits, 1, -1.0, zone)
+			c._present_tick(1.0 / 60.0)
+		c._present_tick(1.0 / 60.0)                           # klatka przed pierwszą paczką
+		match case:
+			"trafienia":                                          # dołącza po trzech trafieniach, potem dwa w jednej paczce
+				pack.call(Enemy.Ai.LISTEN, 0.0, 3)
+				var old: bool = heard.call("hurt") or heard.call("field")
+				pack.call(Enemy.Ai.LISTEN, 0.0, 5, Enemy.HIT_FIELD)
+				got[case] = [old, heard.call("field"), heard.call("hurt")]
+			"wdech":                                              # paczki od 0,9 do 0,4 s zginęły
+				pack.call(Enemy.Ai.WINDUP, 0.4, 0)
+				var mid := _listener_player("inhale")
+				var once: bool = mid != null and mid.has_meta("rise") and heard.call("inhale")      # `rise`: start w środku pliku
+				pack.call(Enemy.Ai.WINDUP, 0.35, 0)
+				got[case] = [once, heard.call("inhale")]
+			"resztka":
+				pack.call(Enemy.Ai.WINDUP, 0.1, 0)
+				got[case] = [heard.call("inhale")]
+			"krzyk":                                              # dołącza w środku krzyku: cisza zamiast krzyku od nowa i zamiast oddechu
+				c._beh._snd_breath = 0.01                              # oddech właśnie miał zabrzmieć
+				for i in 5:
+					pack.call(Enemy.Ai.SCREAM, 0.0, 0, 0, true, 100)
+				got[case] = [heard.call("alarm"), heard.call("inhale"), heard.call("listen")]
+			"martwy":
+				pack.call(Enemy.Ai.LISTEN, 0.0, 4, 0, false)
+				got[case] = [heard.call("death")]
+			"spóźniony":                                          # zapowiedź, śmierć, a dopiero po niej krzyk wysłany przed śmiercią
+				pack.call(Enemy.Ai.WINDUP, 0.5, 0)
+				pack.call(Enemy.Ai.LISTEN, 0.0, 1, 0, false)
+				c._scream_fx()
+				got[case] = [heard.call("inhale"), heard.call("death"), heard.call("alarm"), c._ring > 0.0]
+		NoiseMgr._mp = own
+		c.queue_free()
+	check("Podsłuchacz/głos u klienta: stare trafienia milczą, dwa w paczce to jeden głos, spóźniony wdech raz, resztka wcale, krzyk i śmierć sprzed dołączenia bez głosu, krzyk po śmierci nie gra",
+		got == {"trafienia": [false, true, false], "wdech": [true, false], "resztka": [false], "krzyk": [false, false, false], "martwy": [false], "spóźniony": [false, true, false, false]}
+		and NoiseMgr.is_server(), str(got))
 
 ## Krzyk Podsłuchacza: pole ochronne (−90%) przez `shield.time` od krzyku, zapowiedź nadal do zabicia, fala przywołania (dalsi budzą się później), kolejne krzyki sięgają bliżej,
 ## po `scream.max` milknie, a kierunek patrzenia i flaga `alert`/`shield` idą z serwera do widoku. (Dwa Podsłuchacze na mapie 1.2 stoją 416 px od siebie — dalej niż słuch 238 px,
@@ -4319,7 +4509,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb", "listen", "catch", "inhale", "field", "hurt"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4351,7 +4541,7 @@ func _test_defs() -> void:
 	check("kodeks: każda elita ma wpis i portret z wycinka konceptu", codex_missing.is_empty(), ", ".join(codex_missing))
 	check("dane rodzajów: nieznany rodzaj nic nie daje", Defs.xp("nie_ma") == 0 and Defs.value("nie_ma", "ammo") == 0.0 and Defs.voice("nie_ma", "death").is_empty())
 	check("dane rodzajów: Enemy.KINDS to ta sama tabela (kodeks, HUD, testy)", Enemy.KINDS == Defs.DEFS)
-	check("dane rodzajów: Podsłuchacz krzyczy tylko przy śmierci, Ćma milczy", Defs.voice("podsluchacz", "attack").is_empty() and not Defs.voice("podsluchacz", "death").is_empty() and Defs.voice("cma", "death").is_empty())
+	check("dane rodzajów: Podsłuchacz nie ma głosu ciosu, Ćma milczy", Defs.voice("podsluchacz", "attack").is_empty() and not Defs.voice("podsluchacz", "death").is_empty() and Defs.voice("cma", "death").is_empty())
 
 # ---------------------------------------------------------------- bossowie: wspólna podstawa (ENEMY_PLAN.md F2b)
 

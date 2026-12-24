@@ -933,6 +933,8 @@ func _priest_clear() -> void:
 ## Krzyk na każdym peerze: dźwięk, fala, lekki wstrząs kamery.
 @rpc("authority", "call_local", "reliable")
 func _scream_fx() -> void:
+	if not _beh.on_scream():
+		return
 	_ring = 0.7
 	if EnemyDefs.voice(kind, "scream").is_empty():
 		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch())
@@ -2081,10 +2083,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String, rate := 1.0, jitter := 0.06) -> void:
+func _voice(event: String, rate := 1.0, jitter := -1.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty() and _beh.speak(event):
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter, get_instance_id())
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu

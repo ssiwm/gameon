@@ -3,9 +3,16 @@ extends "res://scripts/enemy_behavior.gd"
 ## (maczeta w plecy) nie krzyczy. W trakcie krzyku stoi w polu ochronnym (−90% obrażeń), kolejne krzyki sięgają bliżej, a po `scream.max` milknie (F3.8).
 ## Dane w `enemy_defs.gd`: `scream`, `shield`.
 
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+
 const SCREAM_NOISE := 14.0       ## krzyk to hałas (podnosi Uwagę, budzi okolicę)
 const FIELD_NEW := 0.5           ## s: o tyle dłuższa reszta pola z paczki to już nowy krzyk (klient)
 const ALARM_R := 420.0           ## wrogowie w tym promieniu dostają ślad do krzyku
+const INHALE := 0.73             ## s wdechu (`podsluchacz_inhale`): rusza tyle przed krzykiem, więc kończy się razem z zapowiedzią
+const BREATH_GAP := Vector2(5.0, 9.0)       ## s między oddechami czuwania
+const INHALE_MIN := 0.15         ## s: krótszej resztki wdechu nie gra (zgubione paczki, dołączający tuż przed krzykiem)
+const BREATH_R := 420.0          ## px: na tej odległości oddech cichnie do zera…
+const BREATH_MIN := 0.25         ## …ale gra (i ma napis) tylko od tej części głośności, czyli do 315 px (ok. 20 m)
 
 var scream_cd := 0.0             ## przerwa między krzykami
 var alerted := false             ## już krzyknął (od tej pory boty widzą go jako zagrożenie)
@@ -13,6 +20,10 @@ var shield_t := 0.0              ## s pola ochronnego, które chroni go w trakci
 var screams := 0                 ## krzyki od ostatniego spokoju — kolejne mają mniejszy zasięg, a po `scream.max` milknie
 var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
 var resets := 0                  ## który restart misji (`fx("reset")`): model żywego Podsłuchacza porzuca wtedy krzyk razem z symulacją
+var _snd_alive := true           ## dźwięk: stan z ostatniej klatki, na każdym peerze
+var _snd_hit := -1               ## …licznik trafień (−1 przed pierwszą klatką — stare trafienia milczą)
+var _snd_inhaled := false        ## …wdech tej zapowiedzi już zagrał
+var _snd_breath := -1.0          ## …s do oddechu czuwania (−1 — losuj od nowa)
 var calm_t := 0.0                ## s od ostatniego krzyku (po `scream.calm` bez celu licznik krzyków się zeruje)
 
 func reset() -> void:
@@ -35,13 +46,42 @@ func fx(event: String) -> void:
 	e._heed_t = 0.0
 	e.winding = false
 	e._view_windup_remaining = 0.0
+	_hush()
 	if e.alive:
 		e._set_ai_state(e.Ai.LISTEN)
+
+## Urwane głosy tego Podsłuchacza (śmierć, restart misji, początek zapowiedzi i krzyku); inny obok oddycha i krzyczy dalej.
+func _hush(events: Array = ["listen", "inhale", "scream"]) -> void:
+	for ev: String in events:
+		var v: Array = EnemyDefs.voice(e.kind, ev)
+		if not v.is_empty():
+			Audio.fade_voices(String(v[0]), 0.08, e.get_instance_id())
+
+## Krzyk idzie pewnym pakietem, a śmierć zwykłym, więc krzyk bywa spóźniony: zabity już nie krzyczy. Krzyk zastępuje resztę wdechu.
+func on_scream() -> bool:
+	if not e.alive:
+		return false
+	_hush(["inhale"])
+	return true
+
+## Wdech i krzyk mają stałą wysokość, bo z wysokością zmienia się długość: wdech kończy się z zapowiedzią, a krzyk trwa tyle co pole.
+func voice_jitter(event: String) -> float:
+	return 0.0 if event == "scream" else super(event)
+
+## Od której sekundy zagrać wdech, gdy do krzyku zostało `left` s (−1 — już wcale): spóźniony rusza od środka i tak kończy się z krzykiem.
+func inhale_from(left: float) -> float:
+	if left < INHALE_MIN:
+		return -1.0
+	return INHALE - left if INHALE - left > 0.05 else 0.0
 
 ## Czuwa od pierwszej chwili, także u klienta przed pierwszą paczką: bez tego przez chwilę był przyciemniony i mógł zachrapać jak śpiący.
 func on_ready() -> void:
 	e.active = true
 	e._set_ai_state(e.Ai.LISTEN)
+	for ev: String in ["listen", "catch", "inhale", "scream", "field", "hurt", "death"]:
+		var v: Array = EnemyDefs.voice(e.kind, ev)
+		if not v.is_empty():
+			Audio.warm_family(String(v[0]), int(v[1]))
 
 ## W polu ochronnym boty nie marnują amunicji; przed pierwszym krzykiem nie ma go na liście zagrożeń.
 func threat_ok() -> bool:
@@ -65,6 +105,55 @@ func look_at_point() -> Vector2:
 		return e._last_known
 	var p = e._nearest_player()
 	return p.global_position if p != null else Vector2(INF, INF)
+
+## Początek zapowiedzi: usłyszał albo zobaczył (uszy stają).
+func windup_voice() -> String:
+	return "catch"
+
+## Głosy ze stanu replikowanego, na każdym peerze: śmierć, trafienie w ciało albo w pole, wdech dociągnięty do chwili krzyku, oddech czuwania.
+## Same dźwięki — bez hałasu w NoiseMgr. Klient odlicza tu też resztę pola: paczka przychodzi co 50 ms, a zgubiona nie zatrzymuje rzednięcia.
+func present(delta: float) -> void:
+	if not NoiseMgr.is_server():
+		field_tick(delta)
+	if e.alive != _snd_alive:
+		_snd_alive = e.alive
+		if not _snd_alive:
+			_hush()                                          # zabity w zapowiedzi albo w krzyku: głos się urywa
+			if _snd_hit >= 0:                                # dołączający dostaje martwego w pierwszej paczce: umarł, zanim on przyszedł
+				e._voice("death")
+	var srv: bool = NoiseMgr.is_server()
+	var hits: int = e.hit_seq if srv else e._view_hit_seq
+	if hits != _snd_hit:
+		if _snd_hit >= 0 and hits > _snd_hit and _snd_alive:
+			var zone: int = e.hit_zone if srv else e._view_hit_zone      # o tym, czy pole stłumiło trafienie, wie serwer; stan z paczki bywa już inny
+			e._voice("field" if zone & e.HIT_FIELD else "hurt")
+		_snd_hit = hits
+	var left: float = e._windup if srv else e._view_windup_remaining
+	if _snd_alive and e.winding:
+		if not _snd_inhaled and left > 0.0 and left <= INHALE:
+			_snd_inhaled = true
+			var v: Array = EnemyDefs.voice(e.kind, "inhale")
+			var from := inhale_from(left)
+			if from >= 0.0 and not v.is_empty():
+				Audio.play_at(Audio.pick(String(v[0]), int(v[1])), e.global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]), true, from, e.get_instance_id())
+	else:
+		_snd_inhaled = false
+	if not _snd_alive or not e.active or e.winding or shield_up():
+		if _snd_breath >= 0.0:
+			_hush(["listen"])                                # usłyszał: wstrzymuje oddech
+		_snd_breath = -1.0
+		return
+	if _snd_breath < 0.0:
+		_snd_breath = randf_range(1.5, BREATH_GAP.y)      # rozrzucone, żeby dwa obok siebie nie oddychały razem
+	_snd_breath -= delta
+	if _snd_breath <= 0.0:
+		_snd_breath = randf_range(BREATH_GAP.x, BREATH_GAP.y)
+		var near: float = 1.0 - e.global_position.distance_to(Audio.listener_pos()) / BREATH_R
+		var v: Array = EnemyDefs.voice(e.kind, "listen")
+		if near >= BREATH_MIN and not v.is_empty():
+			var walled: bool = Audio.occlusion_tier(e.global_position) >= 2      # zza pełnej ściany prawie go nie słychać, więc bez napisu
+			Audio.play_at(Audio.pick(String(v[0]), int(v[1])), e.global_position, Audio.BUS_WORLD, float(v[2]) + linear_to_db(near) + randf_range(-1.0, 1.0),
+				float(v[3]) + randf_range(-0.06, 0.06), not walled, 0.0, e.get_instance_id())
 
 ## Krzyk i tak zaczyna się od nowa po trafieniu, więc ogłuszenie go nie przerywa.
 func can_interrupt_windup() -> bool:
@@ -113,11 +202,6 @@ func apply_net_bits(bits: int) -> void:
 	# w górę tylko nowy krzyk (pole trwa 1,4 s): spóźniona paczka rozjaśniałaby rzednące pole; w dół od 0,08 s, mniej to zwykłe drganie łącza
 	if left <= 0.0 or shield_t <= 0.0 or left - shield_t > FIELD_NEW or shield_t - left > 0.08:
 		shield_t = left
-
-## Klient odlicza resztę pola sam: paczka przychodzi co 50 ms, a zgubiona nie zatrzymuje ani nie cofa rzednięcia.
-func present(delta: float) -> void:
-	if not NoiseMgr.is_server():
-		field_tick(delta)
 
 func field_tick(delta: float) -> void:
 	shield_t = maxf(0.0, shield_t - delta)
