@@ -7794,6 +7794,15 @@ func _slepiec_front(e: CharacterBody2D, at: Vector2) -> void:
 	check("Ślepiec/zamach z szarży: zegar postoju nie zostaje po poprzedniej walce", e._beh._press_still == 0.0, "%.2f s" % e._beh._press_still)
 
 ## Drugi gracz w próbach celu i zwrotu. Poza grupą `players`: reszta gry oczekuje w niej pełnego gracza.
+class ClawPrey extends Node2D:
+	var dead := false
+	var hp := 5
+	var far := false          ## gra na innym komputerze: zdrowie zmieni się dopiero u niego
+	func deliver_hit(amount: int, _from: Vector2, _source := "", _force := false, _kind := "") -> void:
+		if not far:
+			hp -= amount
+			dead = hp <= 0
+
 class SecondPlayer extends Node2D:
 	var dead := false
 	var crouching := false
@@ -8188,6 +8197,7 @@ func _test_slepiec_brake() -> void:
 		hands.append(wind)
 	check("Ślepiec/cios: na zmianę prawą i lewą", hands[0] != hands[1] and hands[0] == hands[2], str(hands))
 	await _slepiec_hand_net(e, Vector2(x - 300.0, y))
+	await _slepiec_blood(e, Vector2(x - 300.0, y))
 	await _slepiec_far_wall(e, Vector2(x - 100.0, y), full)
 	await _slepiec_regain(e, Vector2(x, y), full, 120.0)
 	await _slepiec_regain(e, Vector2(x, y), full, 0.0)
@@ -8227,6 +8237,78 @@ func _slepiec_hand_net(e: CharacterBody2D, at: Vector2) -> void:
 	c.winding = true
 	check("Ślepiec/klient: ręka nie zmienia się w trakcie zamachu, dopiero w następnym", during == before and String(c.view_info()["motion_action"]) != before, "%s, %s" % [before, during])
 	c.queue_free()
+	await get_tree().physics_frame
+
+## Krew na pazurach (raport Slepiec-AAA etap 4, 1.7.1028): rozstrzyga serwer — tylko cios, który zabrał zdrowie, i tylko na tej dłoni, która biła.
+## Restart zeruje ją i zmienia licznik `life`, po którym widok zmywa rany; klient dostaje jedno i drugie w bitach stanu.
+func _slepiec_blood(e: CharacterBody2D, at: Vector2) -> void:
+	var home := player.global_position
+	var hp0: int = player.hp
+	player.set_physics_process(false)
+	e.set_physics_process(false)
+	e.global_position = at
+	e._view_facing = 1.0
+	e._facing = 1.0
+	await get_tree().physics_frame
+	var claws := func() -> Array: return e.view_info()["claws"]
+	var hit := func(pp: Node2D, dx: float, safe := 0.0) -> Array:            # krew [prawa, lewa] po jednym ciosie prawą po restarcie
+		e._beh.reset()
+		e.visual_attack_seq = 0
+		pp.global_position = at + Vector2(dx, 0.0)
+		if pp == player:
+			player.hp = 5
+			player._invuln = safe
+		e._windup_target = pp
+		e._resolve_attack()
+		return claws.call()
+	var near: Array = hit.call(player, 10.0)
+	var hand := 1 if String(e.visual_attack_action) == "claw_l" else 0
+	var first := [1, 0] if hand == 0 else [0, 1]
+	check("Ślepiec/krew: celny cios zostawia ją na dłoni, która biła", near == first and player.hp < 5, "%s, %s" % [near, e.visual_attack_action])
+	var edge: Array = hit.call(player, float(e._def["reach"]) + 5.0)
+	check("Ślepiec/krew: trafienie z końca zasięgu też", edge == first and player.hp < 5, "%s z %.0f px" % [edge, float(e._def["reach"]) + 5.0])
+	var safe: Array = hit.call(player, 10.0, 9.0)
+	check("Ślepiec/krew: gracz nietykalny po ciosie — pazury czyste", safe == [0, 0] and player.hp == 5, str(safe))
+	var miss: Array = hit.call(player, float(e._def["reach"]) + 12.0)
+	var behind: Array = hit.call(player, -14.0)
+	check("Ślepiec/krew: pudło i gracz za plecami — pazury czyste", miss == [0, 0] and behind == [0, 0] and player.hp == 5, "%s, %s" % [miss, behind])
+	var prey := ClawPrey.new()
+	main.add_child(prey)
+	prey.hp = 1
+	var down: Array = hit.call(prey, 10.0)
+	check("Ślepiec/krew: cios, który powala, też ją zostawia", down == first and prey.dead, str(down))
+	prey.hp = 5
+	prey.dead = false
+	prey.far = true
+	prey.set_multiplayer_authority(7)
+	var far: Array = hit.call(prey, 10.0)
+	check("Ślepiec/krew: gracz z innego komputera (zdrowie zna jego właściciel) — liczy się trafienie", far == first and prey.hp == 5, str(far))
+	prey.queue_free()
+
+	for i in 8:
+		player.hp = 5
+		player._invuln = 0.0
+		player.global_position = at + Vector2(10.0, 0.0)
+		e._windup_target = player
+		e._resolve_attack()
+	var c := _spawn("slepiec", at + Vector2(-60.0, 0.0))
+	c.set_physics_process(false)
+	c._beh.apply_net_bits(e._beh.net_bits())
+	var seen: Dictionary = c.view_info()
+	check("Ślepiec/krew: najwyżej 3 na dłoń, a dołączający widzi to samo", claws.call() == [3, 3] and seen["claws"] == [3, 3] and int(seen["life"]) == int(e.view_info()["life"]), "%s, klient %s" % [claws.call(), seen["claws"]])
+	var life := int(seen["life"])
+	e._beh.reset()
+	c._beh.apply_pose_bits(e._beh.net_bits())
+	seen = c.view_info()
+	check("Ślepiec/krew: restart zmywa ją i zmienia `life`, także u klienta", seen["claws"] == [0, 0] and int(seen["life"]) != life and claws.call() == [0, 0], "%s, life %d → %d" % [seen["claws"], life, seen["life"]])
+	c.queue_free()
+	e.visual_attack_seq = 0
+	e._cd = 0.0
+	e.set_physics_process(true)
+	player.hp = hp0
+	player._invuln = 0.0
+	player.global_position = home
+	player.set_physics_process(true)
 	await get_tree().physics_frame
 
 ## Mur tuż za końcem szarży: nie dobiegnie do niego, więc hamuje jak na pustym, zamiast biec całym pędem i stanąć w jednej klatce.
