@@ -497,6 +497,12 @@ jobs:
           godot --headless --path prototype -s tools/test_twist_bones.gd 2>&1 | tee twist_bones.log
           grep -a "^\[TWIST\] PASS$" twist_bones.log
           ! grep -a "SCRIPT ERROR" twist_bones.log
+      - name: Podsłuchacz — czuwanie, światło oczu, niski strop, zwłoki (test_listener.gd)
+        run: |
+          set -o pipefail
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_listener.gd 2>&1 | tee listener.log
+          grep -a "^\[LISTENER\] PASS$" listener.log
+          ! grep -aE "FAIL|SCRIPT ERROR" listener.log
       - name: Wrogowie w spoczynku — oddech, ciężar, tiki, pozy snu (test_idle_life.gd)
         run: |
           godot --headless --path prototype -s tools/test_idle_life.gd 2>&1 | tee idle_life.log
