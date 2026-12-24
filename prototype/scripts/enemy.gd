@@ -938,7 +938,7 @@ func _scream_fx() -> void:
 		return
 	_ring = 0.7
 	if EnemyDefs.voice(kind, "scream").is_empty():
-		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch())
+		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch(), 0.06, get_instance_id())
 	else:
 		_voice("scream")                                       # elity mają własny krzyk (`voice.scream` w enemy_defs.gd)
 	if _local_player_pos().distance_to(global_position) < 300.0:
@@ -1929,10 +1929,13 @@ func _death_fx(heard := true) -> void:
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
 	if heard and bool(fx.get("voice", true)):
-		var voices := _def.get("voice", {}) as Dictionary
-		for ev: String in voices:                                 # jedno gardło: zabity w zapowiedzi nie ryczy i nie kona naraz
-			if ev != "death" and not _beh.own_throat():
-				Audio.fade_voices(String(voices[ev][0]), 0.08, get_instance_id())
+		if not _beh.own_throat():                                 # jedno gardło: zabity w zapowiedzi albo w krzyku nie ryczy i nie kona naraz
+			var voices := _def.get("voice", {}) as Dictionary
+			for ev: String in voices:
+				if ev != "death":
+					Audio.fade_voices(String(voices[ev][0]), 0.08, get_instance_id())
+			for fam: String in _beh.cries():
+				Audio.fade_voices(fam, 0.08, get_instance_id())
 		_voice("death")
 	var local := _local_player_pos()
 	if local.distance_to(global_position) < 220.0:
