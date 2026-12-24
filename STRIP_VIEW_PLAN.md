@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowa M-83 (1.7.983). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany), SPECTER-1 (1.7.1004) i LR-7 (1.7.1007). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -66,19 +66,93 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   nie schodzi oka poniżej 0,40 m od części, dalej zwęża kąt.
 - **Wymiana lufy:** schodzi cały przód broni, stary i nowy zestaw jeden nad drugim, urządzenie wylotowe czeka z boku i wchodzi na nowy wylot.
 
+### E2 — SPREAD-12 (1.7.985)
+
+- **Części:** 46 w broni fabrycznej, do tego lufa obcięta i z dławikiem (każda z łożem, nakładką, rurą gazową i nasadą), większy bęben i magazynek na 8.
+  Bęben rozkłada się na korpus, pokrywę, koło, sprężynę, oś, kluczyk i donośnik; zamek 12 ga, zaczep zamka i nabój 12/70 z kodu.
+  `gunstrip_spread12.glb`: 260 tys. trójkątów, 8,9 MB, w jednym zestawie części na ekranie poniżej 190 tys.
+- **Rodzina AK:** suwadło, sprężyna, zespół spustowy, okucia drewna i zatrzask magazynka wspólne z M-83 — `gun_strip_ak.py`.
+- **Krótka rozbiórka:** bęben schodzi w całości, obrócony tarczą do gracza; zespół części obraca się razem ze swoją częścią główną.
+- **Drewno:** `tone` w układzie przygasza skórę części, bo jasna okładzina w lampach widoku była prześwietlona.
+- **Koszt:** jak M-83 (pomiar na przemian w jednym oknie, 1080p: 21–22 ms na klatkę i ok. 6 ms GPU obu broni przy procesorze zajętym innymi zadaniami).
+
+### E2 — PELLET-8 (1.7.992)
+
+- **Części:** 44 w broni fabrycznej, do tego długa lufa, przedłużka magazynka, ładownica na 5 naboi, amortyzowana stopka i przerywacz ognia ciągłego.
+  Z modelu gry są kolba, komora, osłona lufy, czółenko, ładownica, przyrządy i płyta spustowa; zamek z suwakiem i blokiem ryglowym, listwy
+  czółenka, rura ze sprężyną, podajnik, zatrzaski i zespół spustowy — z kodu.
+  `gunstrip_srut8.glb`: 219 tys. trójkątów, 8,2 MB, w jednym zestawie części na ekranie poniżej 190 tys.
+- **Naprawa bryły:** prawy bok komory pod ładownicą był w modelu gry płaską łatą, a zamek i podajnik były namalowane. Bok jest odbiciem lewego,
+  okno wyrzutowe i otwór ładowania są wycięte na wylot, a wgniecenia osłony lufy zamienione na okrągłe otwory.
+- **Wymiana lufy** (`kind` „tube”): nakrętka magazynka schodzi na bok, lufa wychodzi z obejmą do przodu, stara odjeżdża w górę (pod nią jest rura).
+- **Próba zamka:** cały ruch czółenka w tył i w przód z nagraniem pompki (`check` w `action`).
+
+### E2 — WRATH-4 (1.7.996)
+
+- **Części:** 53 w broni fabrycznej (43 podpisy: granaty i kołki mają wspólne), do tego skrócona rura, szybkoładowacz i dwa rodzaje głowic.
+  Z modelu gry są kolba, komora, bęben, rama, lufa, chwyty, kolimator i kabłąk; oś, sprężyna i koło zapadkowe bębna, szyna, bateria, zespół
+  spustowy, iglica, rygiel i granaty — z kodu. `gunstrip_gniew4.glb`: 241 tys. trójkątów, 8,0 MB, w jednym zestawie na ekranie poniżej 195 tys.
+- **Cięcie:** model jest jedną zamkniętą powłoką, więc części powstają działaniami na bryłach (`take`, `carve` w `gun_strip_gniew4.py`), a nie
+  podziałem płaszczyznami. Bęben ma w modelu siedem nierównych żłobków; poszycie z dwóch najlepszych powtarza się co 60 stopni nad sześcioma komorami.
+- **Pułapka:** `materials.clear()` w Blenderze zeruje numery materiałów ścian. Wycięte wnętrza dostawały teksturę modelu z zerowym UV (czarne albo
+  brązowe plamy); `export` przerywa teraz, gdy takich ścian jest więcej niż 25 mm².
+- **Próba mechanizmu:** `action.spin` obraca bęben z granatami o komorę, `action.cock` odwodzi i spuszcza kurek.
+- **Wymiana lufy** (`kind` „screw”): chwyt przedni i jego śruba na bok, lufa wykręca się z ramy, stara odjeżdża w górę.
+
+### E2 — FALCON-6 (1.7.999)
+
+- **Dostępność:** broń jest w `Scrap.LATER` (`scrap.gd`), więc `is_unlocked` jest fałszem i stół konserwacji jej nie pokazuje. Widok czeka na strefę,
+  która ją odblokuje. Do zrzutów QA blokadę zdejmuje się tylko w procesie skryptu, nigdy w `scrap.gd`.
+- **Części:** 58 w broni fabrycznej, do tego długa taśma, ostra głowica (siedem brył) i potrójna salwa. Z modelu gry są kolba, komora, łoże, noktowizor
+  z montażem, dwójnóg, dysza i bęben; wnętrze noktowizora, mechanizm, lufa, wnętrze bębna, taśma i rakieta — z kodu.
+  `gunstrip_sokol6.glb`: 260 tys. trójkątów, 9,1 MB.
+- **Cięcie:** `gun_strip_solid.py` ma działania na bryłach wydzielone z WRATH-4 i `unwall`, które usuwa ściany działowe wewnątrz modelu z Meshy —
+  bez tego zszyta powłoka nie jest zamknięta i pierwsze cięcie ją psuje.
+- **Pułapki:** wypiek nie ma wnętrza bębna, więc po zdjęciu pokrywy widać było tło; dno, ściana i prowadnica taśmy są wkładką z kodu. Soczewka
+  potrzebuje wyraźnej wypukłości i strony zwróconej do kamery — płaska jest czarna albo cała biała.
+- **Wymiana lufy:** nie ma. Gniazda tej broni to zasilanie, celownik i mechanizm.
+
+### E2 — SPECTER-1 (1.7.1004)
+
+- **Części:** 67 w broni fabrycznej, do tego duża bateria, siedem szybkich uzwojeń, rura z hartowanymi szynami i kondensator przeładowania. Z modelu gry
+  są kolba, komora, pokrywa, tarcza, nakrętka wylotu, łoże, wiązka przewodów, uzwojenia i koryto baterii; rura z tekstolitu, szyny, blok zamkowy,
+  dosyłacz, łódka z pociskami, elektronika i osiem kondensatorów — z kodu. `gunstrip_widmo1.glb`: 197 tys. trójkątów, 7,7 MB.
+- **Dostępność:** broń jest trofeum za misję `z1_b1` (`Scrap.REWARDS`), więc QA musi ustawić trofeum, zanim otworzy stół.
+- **Cięcie:** korpus, uzwojenia i bateria to trzy osobne zamknięte powłoki — tnie się je osobno, każde uzwojenie jako blok wzdłuż rury. Rura modelu jest
+  wycięta razem ze środkiem uzwojeń, a na jej miejsce wchodzi bryła z kodu.
+- **Wymiana lufy** (`kind` „coil”): nakrętka i tarcza schodzą na bok, uzwojenia zjeżdżają z rury po kolei od wylotu i stają w rzędzie, stara rura wychodzi
+  z komory, nowa wchodzi, a uzwojenia wracają od strony zamka. Czasy są w `SWAP_TIMES` i `SLIP` w `strip_view.gd`.
+- **Pułapki:** miedź o pełnym połysku świeci w lampach widoku jak rozżarzona — szyny mają materiał `busbar`, a `copper` zostaje dla drutu.
+  Język spustowy z modelu ma dziury i zadzior, więc jest z kodu.
+
+### E2 — LR-7 (1.7.1007)
+
+- **Części:** 57 w broni fabrycznej (66 brył w pliku razem z wariantami). Z modelu gry są kolba, komora, łoże, radiator, uchwyt przedni, stożek wylotu, celownik
+  z montażem i ogniwo; z kodu jest układ optyczny jak w dalmierzach rubinowych z epoki — pręt, lampa ksenonowa, złocony odbłyśnik, zwierciadła, pryzmat
+  przesłony na suwadle, rura lasera, soczewki — oraz elektronika: kondensatory, dławik, przetwornica, płytka, zapłonnik piezo i wiązka.
+  Zespół spustowy, żerdź i zaczep daje `gun_strip_ak.py`. `gunstrip_lr7.glb`: 225 tys. trójkątów, 7,8 MB.
+- **Wymiana na ławie:** LR-7 nie ma wymiennej lufy, ma soczewki w gnieździe wylotu. `SWAP_SLOT` w `strip_view.gd` mówi, które gniazdo gra w tym widoku
+  (domyślnie lufa), a `swap.part` w układzie — która część wychodzi i wchodzi (tu stożek `cone`, `kind` „screw”).
+- **Warianty:** soczewka skupiająca i rozpraszacz (własny stożek i soczewka), duże ogniwo z osłoną, celami i kablem, dławik po podkręceniu.
+- **Podpisy:** układanie nazw kosztowało przy tylu częściach 26 ms na klatkę procesora, bo każda linia sprawdzała się z każdą. `strip_labels.gd` pomija teraz
+  podpisy bez linii i odrzuca pary po prostokątach — wynik ten sam, 4,7 ms (M-83 z 17–19 na 3,3 ms).
+- **Pułapki:** model ma luźne płatki na krawędziach z trzema ścianami, przez które działania na bryłach zwracają puste wyniki — `flaps()` w `gun_strip_solid.py`
+  usuwa je przed `close`. Małe resztki po cięciach przesuwają środek części, więc każda ma własny próg `shed`.
+
 ### E3 — dalej
 
-1. SPREAD-12 i reszta broni palnej. LR-7, HYM-9 i broń biała wymagają innego podziału
-   (ogniwo i soczewki, zbiornik i dysza, ostrze) albo zostają przy dzisiejszym stole — do decyzji przy planie broni.
+1. Reszta broni palnej. HKM-9 i broń biała wymagają innego podziału
+   (zbiornik i dysza, ostrze) albo zostają przy dzisiejszym stole — do decyzji przy planie broni.
 2. Wymiana pozostałych gniazd w tym samym widoku.
 3. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
 
 ## 4. Dodanie broni
 
 1. Skrypt części `tools/gun_strip_<klucz>.py`: cięcia modelu gry, bryły wnętrza i `LAYOUT`; wspólne narzędzia (`split`, `shed`, `solidify`, `prism`,
-   `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
-   `lips`, `action` (co cofa się przy próbie zamka i o ile), `work` / `oil` (czynności), `swap` (`kind` „slide” albo „front”), `extra` (części
-   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`.
-2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83`, import headless, `python tools/tex_vram.py --check`.
+   `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`, działania na zamkniętych bryłach (`take`, `carve`, `close`, `unwall`) w `gun_strip_solid.py`,
+   a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
+   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
+   z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno), `twin` — jednakowe części pod jednym podpisem, `tilt` — pochylenie wokół osi lufy.
+2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
 4. Zestawy części w `KITS` / `SWAPS` testu; test znajduje układy sam i zgłasza brak zestawu.

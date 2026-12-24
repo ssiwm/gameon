@@ -23,7 +23,7 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0).
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `voice` — gra też głos `voice.death`.
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
 ##   hit_r   promień celu [px] dla stożka ciosu i płomienia (Combat.in_cone); domyślnie 0,45 × większy bok ciała. Ćma: rój kłębi się tuż przy
@@ -127,7 +127,7 @@ const DEFS := {
 		# `climbs_out` (od 1.7.833): z dołu, z którego pieszo nie wróci na swoje miejsce (szyb do drezyny 1.2), wyskakuje jak Rzeźnik
 		"behavior": "bruiser", "armor": 3.0, "charge_breaks": ["planks", "door_wood"], "claw_barricade": 20.0, "climbs_out": true,
 		# szarża (WOLEK_AAA, etap 2): `accel` s rozpędu od CHARGE_START prędkości, `skid` s hamowania po szarży i po trafieniu gracza (stan 5),
-		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik bez tych pól — jak dawniej.
+		# `knock` px/s odrzutu gracza trafionego szarżą, `recover` s otrząsania się na końcu ogłuszenia (gest `shake`). Rzeźnik ma własny zestaw pól niżej.
 		# `clip` (etap 3, A2): zapowiedź na kostkach z grzebaniem nogą (`charge_paw`), po kontakcie galop (enemy3d.gd SPEC `gallop`).
 		"charge": {"mult": 3.4, "accel": 0.22, "skid": 0.45, "knock": 220.0, "recover": 0.4, "clip": "charge_paw"},
 		# równowaga (L1): kule poniżej WINDUP_INTERRUPT_STUN nie chwieją go pojedynczo, tylko napełniają kubełek `max` (obrażenia po pancerzu),
@@ -176,16 +176,28 @@ const DEFS := {
 		"color": Color(0.55, 0.5, 0.42), "size": Vector2(12, 32), "hurt_h": 44.0, "knock": 20.0, "knock_mult": 0.05, "head": 0.22,
 		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, "voice": {"attack": ["slepiec_attack", 2, -3.0, 0.8], "scream": ["kaplan_scream", 2, -3.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.8], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
 	},
-	# Rzeźnik (GDD §7.2, F4c): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi: cięższa szarża (`charge`: min/max px, windup, time, mult, cd, crash_stun, damage)
-	# przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje), nie rzuca (`throws: false`), nie chwieje się od trafień i ogłuszeń (`stun_resist`), ledwo odrzucany.
+	# Rzeźnik (GDD §7.2, F4c; raport Rzeznik-AAA 2026-12-21): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi:
+	# ciężka szarża z rozpędem, poślizgiem, odrzutem i otrząśnięciem (`charge`), przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje),
+	# nie rzuca (`throws: false`), odporny na pojedyncze ogłuszenia (`stun_resist`), ale skumulowany ogień wybija mu równowagę (`poise`).
+	# Etap 1: cios tylko przed siebie (`frontal`, `front_gap: 0.0`), styk ciał (`stop_gap: 16.0`, `reach: 22.0`), zwrot (`charge_face`), beczki/skrzynie (`shove_props`).
+	# Etap 2: rozpęd/poślizg/odrzut/otrząśnięcie szarży (`charge_butcher`), równowaga (`poise`), ryk przy wykryciu (`alert`, `butcher_roar`).
 	"rzeznik": {
 		"tall": "squeeze",
-		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 18.0,
-		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0,
+		"hp": 400.0, "speed": 60.0, "damage": 2, "windup": 0.8, "reach": 22.0,
+		"frontal": true, "stop_gap": 16.0, "front_gap": 0.0, "charge_face": true, "shove_props": true,
+		"cooldown": 1.8, "leap": false, "hear": 180.0, "wake_near": 70.0, "sight": 240.0, "alert": 0.75, "alert_gesture": "butcher_roar",
 		"behavior": "bruiser", "elite": true, "armor": 4.0, "stun_resist": true, "throws": false, "breaks_barricades": true, "claw_barricade": 30.0, "climbs_out": true, "sheet": "wolek",
-		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2},
+		"charge": {"min": 100.0, "max": 320.0, "windup": 1.0, "time": 1.4, "mult": 3.2, "cd": 9.0, "crash_stun": 1.6, "damage": 2,
+			"accel": 0.28, "skid": 0.55, "knock": 260.0, "recover": 0.45, "hit_r": 18.0, "clip": "charge_butcher"},
+		"poise": {"max": 70.0, "leak": 16.0, "daze": 0.9, "immune": 5.0},
 		"color": Color(0.5, 0.35, 0.33), "size": Vector2(26, 36), "hurt_h": 44.0, "knock": 8.0, "knock_mult": 0.05, "head": 0.2,
-		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0, "voice": {"attack": ["rzeznik_roar", 2, -2.0, 1.0], "death": ["wolek_death", 2, -1.0, 0.75], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
+		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0,
+		# własny głos każdej akcji (raport Rzeznik-AAA S1–S3, etap 5): `voice_breath` — zapowiedź dopasowana do czasu zamachu i urwana razem z nim;
+		# `warm` — rodziny tasaka i upadku (enemy_fx.gd, view3d.gd), wczytane przed walką
+		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
+		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
+			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0], "climb": ["rzeznik_leap", 2, -3.0, 1.0],
+			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
 	},
 	# Żerca (GDD §7.2, F4d): elita-porywacz, ZAMASKOWANY do porwania (niewidoczny i nietrafialny). Wyczuwa krew — leżących graczy (nie ludzi na nogach) w `devour.sense` px po trasie; skrada się, **porywa** (ujawnia się) i ciąga ze spowolnieniem
 	# (`carry_speed`) do swojego domu. Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem początkowym (nie ginie na stałe, GDD §4).

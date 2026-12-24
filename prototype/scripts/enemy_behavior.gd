@@ -36,6 +36,10 @@ static func create(behavior_name: String, enemy):
 func reset() -> void:
 	pass
 
+## Czy czuwający (aktywny) wróg też obraca głowę za hałasem, którego nie dosłyszał (`_heed_fx`) — domyślnie robi to tylko śpiący.
+func heeds_awake() -> bool:
+	return false
+
 ## Czy żywy, aktywny wróg jest realnym zagrożeniem dla botów (np. Podsłuchacz dopiero po krzyku).
 func threat_ok() -> bool:
 	return true
@@ -102,6 +106,14 @@ func anim(a: String, _moving: bool) -> String:
 ## Zdarzenie głosu przy początku zapowiedzi (`enemy_defs.gd` voice, `enemy.gd: _present_tick`); Wołek wybiera wg ataku.
 func windup_voice() -> String:
 	return "attack"
+
+## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
+func speak(_event: String) -> bool:
+	return true
+
+## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
+func windup_rate() -> float:
+	return 1.0
 
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:
