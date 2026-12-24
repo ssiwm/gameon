@@ -43,7 +43,7 @@ const ENEMIES := [
 		"Look up before you cross a gap, and keep moving."],
 	["slepiec", "slepiec", "idle", "BLIND ONE", "Blind hunter",
 		"Cannot see — only hears. Walks to the source of the last noise and searches around it.",
-		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running."],
+		"Crouch ({crouch}) and walk past. Activate the lure here ({overcharge}) and move away. Shots will bring it running: if it charges into a wall, it is stunned for a moment."],
 	["podsluchacz", "podsluchacz", "idle", "EAVESDROPPER", "Listener",
 		"Stands motionless and listens; a few of them doze, hunched and snoring with their eyes almost out, until light or noise wakes them. If it sees or hears you, it draws a breath and screams, and enemies nearby converge on the scream. Repeat screams carry less far, and after a few it goes silent until things calm down.",
 		"Watch its eyes and ears. Both ears prick up and the head holds still on a sound: freeze. Eyes flare up: it noticed you. Ears fold back: the scream is a blink away. Kill it before that. While it screams, a shield stops {shield}% of the damage; only a melee hit gets through in full. A machete in the back kills it without a sound, asleep or not. It sees in every direction and turns to face you, so go for a dozing one, or strike while it is staring at a teammate. Crouch: it notices you later."],

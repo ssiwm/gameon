@@ -448,6 +448,11 @@ jobs:
           godot --headless --path prototype -s tools/test_skoczek_hang.gd 2>&1 | tee skoczek_hang.log
           grep -a "\[SKOCZEK-HANG\] PASS$" skoczek_hang.log
           ! grep -a "SCRIPT ERROR" skoczek_hang.log
+      - name: Ślepiec — uderzenie w ścianę, poza szarży, krok w tył, wiszący łachman (test_slepiec_motion.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_motion.gd 2>&1 | tee slepiec_motion.log
+          grep -a "\[SLEPIEC-MOTION\] PASS$" slepiec_motion.log
+          ! grep -a "SCRIPT ERROR" slepiec_motion.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log
