@@ -760,6 +760,8 @@ func _test_death_voice() -> void:
 			e.set_physics_process(false)
 			e.set_process(false)
 			e.summoned = true                                      # bez łupu
+			if case == "serwer":
+				e._present_tick(1.0 / 60.0)                             # żył choć jedną klatkę obrazu
 			for p: AudioStreamPlayer2D in Audio._pos_pool:
 				p.stop()
 			Audio._last_ms.clear()
