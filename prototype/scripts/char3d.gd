@@ -6840,6 +6840,13 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if st.has("h"):
 		var climb := maxf(_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, 0.0)      # pod górę: tyle szybciej, ile wznosi się ciało
 		g_abs = maxf(g_abs, float(st["h"]) - (FOOT_UP_V * WP_PER_M + climb) * delta)
+		if st.has("high"):                                           # krok zaczęty ze stopą w górze: w dół też ruchem, aż dogoni swój tor
+			var down := maxf(maxf(-_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, _body_vy), 0.0)
+			var low := float(st["h"]) + (FOOT_RISE_V * WP_PER_M + down) * delta
+			if g_abs > low:
+				g_abs = low
+			else:
+				st.erase("high")
 	st["h"] = g_abs
 	_ft[side] = st
 	return [_body_y - g_abs, tilt]
@@ -7025,6 +7032,7 @@ func _terrain_pose(delta: float) -> void:
 		_foot_even[side] = move_toward(float(_foot_even[side]), 1.0 if stepping and bool(under[2]) and _terrain_w >= 1.0 else 0.0, delta / 0.1)
 		var tgt_was := float(_foot_grd.get(side, target_abs))
 		_foot_grd[side] = target_abs
+		var seen := float(_foot_abs.get(side, target_abs))
 		if not _foot_abs.has(side):
 			_foot_abs[side] = target_abs
 		else:
@@ -7032,9 +7040,13 @@ func _terrain_pose(delta: float) -> void:
 				_foot_abs[side] = float(_foot_abs[side]) + clampf(target_abs - tgt_was, -FOOT_FOLLOW, FOOT_FOLLOW)
 			var foot_was := float(_foot_abs[side])
 			_foot_abs[side] = maxf(lerpf(foot_was, target_abs, kf if target_abs > foot_was else 1.0 - exp(-STAND_UP_RATE.x * delta)), foot_was - lerpf(STAND_UP_V.x, STAND_UP_V.y, low) * WP_PER_M * maxf(delta, 0.0) if delta < 0.1 else -INF)
+			if delta < 0.1 and float(_foot_abs[side]) > foot_was:      # w dół też ruchem, nie przeskokiem
+				_foot_abs[side] = minf(float(_foot_abs[side]), foot_was + (FOOT_RISE_V * WP_PER_M + maxf(_body_vy, 0.0)) * delta)
 		var g_px := _body_y - float(_foot_abs[side])
 		var tilt := float(under[1])
 		if stepping and terrain_step_w > 0.001:
+			if (_ft[side] as Dictionary).is_empty() and seen < target_abs - 0.5:      # krok zaczyna się, gdy stopa jest jeszcze w górze: schodzi z tej wysokości
+				_ft[side] = {"h": seen, "from": seen, "high": true}
 			var gs := _step_ground(side, x, z, under, ev, delta, _big_w > 0.5 and _body_vy > BIG_FALL_VY)
 			g_px = lerpf(g_px, float(gs[0]), terrain_step_w)
 			tilt = lerpf(tilt, float(gs[1]), terrain_step_w)
