@@ -26,6 +26,7 @@ static var _debris: Array = []
 static var _gib_frame := -1
 static var _gib_used := 0
 static var _blob: Texture2D
+static var _gore: Texture2D
 ## Widok 3D (view3d.gd) ustawia tu siebie: wybuchy cząsteczek (krew, iskry, kurz, dym) są wtedy odzwierciedlane jako cząsteczki 3D z głębią,
 ## a 2D-owa wersja jest ukrywana.
 static var view3d: Node = null
@@ -58,6 +59,38 @@ static func blob_texture() -> Texture2D:
 				img.set_pixel(x, y, Color(1, 1, 1, clampf(1.6 * (1.0 - d), 0.0, 1.0)))
 		_blob = ImageTexture.create_from_image(img)
 	return _blob
+
+const GORE_KINDS := 4
+## Bryzgi krwi, GORE_KINDS kształtów 16×48 obok siebie (kształt losuje shader kropli z view3d.gd): ciężka kropla z przodu lotu (góra), postrzępiony
+## ogon i kilka drobnych kropel obok. Wyraźny brzeg, bo to ciecz, nie dym.
+static func gore_texture() -> Texture2D:
+	if _gore == null:
+		# w kolumnie: [połowa szerokości, gdzie zaczyna się zwężać, wygięcie, falowanie brzegu], a potem krople, które się oderwały
+		var kinds := [
+			[4.6, 0.16, 1.6, 0.9, [Vector3(4.6, 20.0, 1.9), Vector3(-5.0, 31.0, 1.5), Vector3(3.2, 41.0, 1.3)]],
+			[2.6, 0.45, -2.6, 0.5, [Vector3(-3.8, 9.0, 1.6), Vector3(4.4, 38.0, 1.4)]],
+			[5.4, 0.05, 0.8, 1.6, [Vector3(-2.0, 30.0, 2.4), Vector3(2.6, 36.5, 1.7), Vector3(-0.6, 43.0, 1.2)]],
+			[3.4, 0.22, 3.0, 1.2, [Vector3(-4.6, 14.0, 1.4), Vector3(-3.4, 25.0, 2.0)]],
+		]
+		var img := Image.create(16 * GORE_KINDS, 48, false, Image.FORMAT_RGBA8)
+		for j in GORE_KINDS:
+			var g: Array = kinds[j]
+			for y in 48:
+				for x in 16:
+					var p := Vector2(x + 0.5 - 8.0, y + 0.5)
+					var t := p.y / 48.0
+					var bend := float(g[2]) * sin(t * 5.0)
+					var from := float(g[1])
+					var wide := float(g[0]) * smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(from, 0.92, t)) + float(g[3]) * sin(t * 31.0 + float(j)) * smoothstep(0.2, 0.5, t)
+					var k := wide - absf(p.x - bend)
+					for d: Vector3 in g[4]:
+						k = maxf(k, d.z - p.distance_to(Vector2(d.x, d.y)))
+					k = minf(k, 7.0 - absf(p.x))              # pusty brzeg: przy filtrowaniu sąsiedni kształt nie przecieka
+					var thick := lerpf(1.0, 0.45, smoothstep(0.6, 3.0, k))      # gruba kropla jest w środku ciemniejsza niż cienki brzeg
+					img.set_pixel(16 * j + x, y, Color(thick, thick, thick, clampf(k * 0.9, 0.0, 1.0)))
+		img.generate_mipmaps()
+		_gore = ImageTexture.create_from_image(img)
+	return _gore
 
 ## Jednorazowy wybuch cząsteczek (krew, iskry, kurz, dym): parametry idą wprost do sceny 3D (view3d.gd: spawn_burst) — żadnego węzła 2D.
 ## Prędkości i grawitacja w px świata / s; `amount` skaluje ustawienie jakości efektów. Bez widoku 3D (tryb headless) nic się nie dzieje.
@@ -95,13 +128,22 @@ static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
 ## Krople wody nikną na tafli w `pos` (`floor_px`); kwas trafia też w ściany, więc spada swobodnie.
 ## Do 1.7.943 krople wody miały do 15 cm średnicy, jasny kolor (kolor cząstek shader bierze za liniowy, więc 0,3 to jasna szarość) i wspólny
 ## punkt startu: przy nogach brodzącego co krok mrugała biała kulka. Teraz drobne, mętne jak tafla i rozrzucone od pierwszej klatki (`box`).
-static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true) -> void:
+## `body` — krople od ciała Pijawki: krąg i pianę na jej wodzie daje `body_splash`, więc bez śladu jak po kuli. `shot` — kula: w fali Pijawki
+## przebija jej taflę. Pozostałe (kroki, lądowanie) dzieją się wtedy na dnie, pod wodą, więc widok je pomija.
+static func splash(parent: Node, pos: Vector2, strength := 1.0, water := true, body := false, shot := false) -> void:
 	if water:
 		burst(parent, pos + Vector2(0, -1), Color(0.045, 0.038, 0.022, 0.8), int(14 + 14 * strength), 25.0, 70.0 * strength,
-			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4)})
+			Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.25, 0.75), false, true, {"floor_px": pos.y, "box": Vector2(3.5, 0.4), "body": body, "shot": shot})
 		return
 	burst(parent, pos + Vector2(0, -1), Color(0.55, 0.78, 0.9, 0.85), int(8 + 8 * strength), 25.0, 70.0 * strength,
 		Vector2.UP, 40.0, 420.0, 0.55, Vector2(0.8, 1.8))
+
+## Ciało Pijawki przebija taflę: krople jak w `splash`, a w widoku 3D piana, krąg i korona wody (`view3d.gd body_splash`).
+## `geyser` — zamiast ciała z wody wali słup (drugi punkt zasadzki); `lean` −1…1: jego krople lecą na brzeg, gdzie stoi ugryziony.
+static func body_splash(parent: Node, pos: Vector2, strength := 1.0, geyser := false, lean := 0.0) -> void:
+	splash(parent, pos, strength, true, true)
+	if view3d != null and is_instance_valid(view3d):
+		view3d.call("body_splash", pos, strength, geyser, lean)
 
 ## Para z wody gaszącej płomień: blady, cieniowany kłąb unoszący się powoli (w ciemności widać go tylko w świetle sceny).
 static func steam(parent: Node, pos: Vector2) -> void:
@@ -111,7 +153,12 @@ static func steam(parent: Node, pos: Vector2) -> void:
 ## Krew przy trafieniu: ciemne krople w świetle sceny, jak krew Żyły (`boss.gd _blood`) i kałuże na ziemi.
 ## Do 1.7.972 miały kolor (0,45, 0,04, 0,06) bez cieniowania. Shader bierze kolor cząstek za liniowy, więc wychodził z tego jasny róż, który
 ## świecił w ciemności, a krople po 13–26 cm wyglądały jak kulki. Teraz są drobniejsze, więc leci ich dwa razy więcej.
+## Nad basenem Pijawki (`view3d.gd pool_blood`): wydłużone w locie bryzgi (`mesh` „gore”), rozrzucone od pierwszej klatki. Leci ich dużo naraz
+## z wielkiego ciała oglądanego z bliska i okrągłe krople nadal wyglądały tam jak kulki.
 static func blood(parent: Node, pos: Vector2, dir: Vector2, amount := 8) -> void:
+	if view3d != null and is_instance_valid(view3d) and view3d.has_method("pool_blood") and bool(view3d.call("pool_blood", pos)):
+		burst(parent, pos, BLOOD_COLOR, amount + 6, 20.0, 120.0, dir, 46.0, 480.0, 0.8, Vector2(0.35, 1.5), false, true, {"mesh": "gore", "box": Vector2(2.5, 3.0)})
+		return
 	burst(parent, pos, BLOOD_COLOR, amount * 2, 30.0, 110.0, dir, 45.0, 520.0, 0.5, Vector2(0.4, 1.2), false, true)
 
 ## Krew w cząstkach (kolor liniowy) — zawsze z `shaded`.
@@ -358,6 +405,10 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			chips(parent, pos, -dir, Color(0.6, 0.45, 0.28), 4 + (2 if heavy else 0), "splinter", 110.0, Vector2(0.6, 1.3))
 			if snd:
 				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -14.0, 0.62)
+		Arsenal.Mat.WATER:
+			splash(parent, pos, 0.9 if heavy else 0.6, true, false, true)              # jak kula w pustą taflę (`impact` „water”): bez krwi i drzazg (znacznik trafienia na celowniku pokazuje się jak zawsze)
+			if snd:
+				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)
 		Arsenal.Mat.DUST:
 			pollen(parent, pos, 2)                                  # Ćma: bez krwi — dźwięk i główny obłok daje śmierć (enemy.gd: _death_fx)
 
@@ -398,7 +449,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 		_impact_snd_ms = now
 	match surface:
 		"water":
-			splash(parent, pos, 0.6)
+			splash(parent, pos, 0.6, true, false, true)
 			if snd:
 				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)          # plusk kuli
 		"mud":                                                    # błoto połyka kulę: grudy i chlupnięcie, bez iskier i rykoszetu

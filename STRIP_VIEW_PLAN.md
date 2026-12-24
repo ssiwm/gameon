@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-23):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany), SPECTER-1 (1.7.1004), LR-7 (1.7.1007) i HKM-9 (1.7.1008). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany), SPECTER-1 (1.7.1004), LR-7 (1.7.1007) i HKM-9 (1.7.1035). Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -139,7 +139,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Pułapki:** model ma luźne płatki na krawędziach z trzema ścianami, przez które działania na bryłach zwracają puste wyniki — `flaps()` w `gun_strip_solid.py`
   usuwa je przed `close`. Małe resztki po cięciach przesuwają środek części, więc każda ma własny próg `shed`.
 
-### E2 — HKM-9 (1.7.1008)
+### E2 — HKM-9 (1.7.1035)
 
 - **Części:** 54 w broni fabrycznej (64 bryły w pliku razem z wariantami). Z modelu gry są kolba, chwyt, komora z pokrywą, osłona termiczna, dysza, uchwyt
   z trzema nabojami, obejmy, zbiornik z pokrywą, zawór i manometr; z kodu jest cała droga paliwa — butla z gazem, rurka syfonowa z koszem, zawór zwrotny,

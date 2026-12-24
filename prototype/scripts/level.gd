@@ -1025,6 +1025,12 @@ func _is_platform_cell(c: int, r: int) -> bool:
 	var ch := _ch(c, r)
 	return KINDS.has(ch) and KINDS[ch][2] == 1
 
+## Czy tuż pod punktem `feet` (px, stopy) leży bryła albo pomost.
+func has_floor(feet: Vector2) -> bool:
+	var c := int(floor(feet.x / TILE))
+	var r := int(floor((feet.y + 3.0) / TILE))
+	return _is_solid(c, r) or _is_platform_cell(c, r)
+
 ## Grubość pomostu w kaflu (c, r) w obrazie 3D (Level3D.DECK_H, ułamek kafla pod wierzchem); 0 — to nie pomost.
 func _deck_thickness(c: int, r: int) -> float:
 	return float(Level3D.DECK_H.get(_ch(c, r), 0.0)) if _is_platform_cell(c, r) else 0.0
@@ -1127,6 +1133,9 @@ func _spawn_entities() -> void:
 		_add_enemy("Slepiec%d" % (i + 1), "slepiec", found["L"][i])
 	for i in found["P"].size():
 		_add_enemy("Podsluchacz%d" % (i + 1), "podsluchacz", found["P"][i])
+		get_node("Podsluchacz%d" % (i + 1))._beh.post(EnemyDefs.post_side("podsluchacz", i, mimic_seed))
+	for i: int in EnemyDefs.nappers("podsluchacz", found["P"].size(), mimic_seed):
+		get_node("Podsluchacz%d" % (i + 1))._beh.nap()
 	for i in found["Y"].size():
 		_add_enemy("Mimik%d" % (i + 1), "mimik", found["Y"][i])
 	for i in found["J"].size():
@@ -1338,6 +1347,10 @@ func _spawn_entities() -> void:
 		b.name = "Boss"
 		b.position = boss_home
 		add_child(b)
+
+## Kolumny basenu Pijawki na bieżącej mapie (`POOL`: od, do włącznie); poza jej areną puste.
+func leech_pool() -> Array:
+	return (MAPS[map_id] as GDScript).get_script_constant_map().get("POOL", []) if MAPS.has(map_id) else []
 
 ## Ile ukrytych skrytek (znaczniki „H") ma bieżąca mapa — cel poboczny misji 1.1 i 1.3.
 func stash_total() -> int:

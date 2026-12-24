@@ -121,7 +121,9 @@ CHAINS = {
          "mask": {"z": (1.5, 2.0), "abs_y": (0.125, 1.0), "arm_r": 0.04}},
     ],
     # Ślepiec v2 (Meshy, 1,8 m): łachman na barkach — płachta na plecach od z ≈ 1,45 do poszarpanego brzegu przy 1,12 i płaty po bokach
-    # (|y| ≈ 0,2). Tkanina ma nasycenie < 0,3, skóra ok. 0,5; przepaska (ta sama tkanina) leży niżej (z < 1,05).
+    # (|y| ≈ 0,2). Tkanina ma nasycenie < 0,3, skóra ok. 0,5; przepaska (ta sama tkanina) leży niżej (z < 1,05), więc pas `z` kończy się na 1,07.
+    # `tips`: dwa strzępy z tyłu sięgają niżej, do 0,98, z dala od przepaski. Do 1.7.970 maska je ucinała, końce zostawały z wagami rąk i przy każdym
+    # ruchu ręki odrywały się od łachmana i sterczały w powietrzu (raport Slepiec-AAA W1).
     "slepiec": [
         {"kind": "strands", "name": "rag", "parent": "mixamorig:Spine2", "ramp": (0.06, 0.20), "share": 1.0, "smooth": 3, "strip_arms": True,
          "strands": [[(-0.05, 0.20, 1.44), (-0.06, 0.21, 1.28), (-0.06, 0.21, 1.12)],
@@ -129,7 +131,7 @@ CHAINS = {
                      [(-0.10, 0.0, 1.44), (-0.125, 0.0, 1.28), (-0.13, 0.0, 1.12)],
                      [(-0.10, -0.10, 1.44), (-0.12, -0.10, 1.28), (-0.125, -0.10, 1.12)],
                      [(-0.05, -0.20, 1.44), (-0.06, -0.21, 1.28), (-0.06, -0.21, 1.12)]],
-         "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05}},
+         "mask": {"z": (1.07, 1.50), "x": (-1.0, 0.02), "s_max": 0.3, "arm_r": 0.05, "tips": {"x": (-0.17, -0.12), "abs_y": (0.10, 0.20), "z": (0.96, 1.08)}}},
     ],
     # Wołek (Tripo → `prep_enemy3d.py --hero`, 1,8 m, pochylony; raport Wolek-AAA A4): przepaska — pierścień poszarpanej tkaniny spod pasa
     # (z ≈ 0,86; pas zostaje na biodrach) do połowy ud (z ≈ 0,58), płaty z przodu i z tyłu do z ≈ 0,37. Uda są grube i w chodzie idą
@@ -153,6 +155,23 @@ CHAINS = {
 LOOSE = {
     "stalker": {"thin": 0.018, "roots": (1.15, 1.35), "belt": (0.93, 1.07), "front": (-0.055, -0.02), "abs_y": 0.23, "bright": 0.3, "cut": (1.40, 1.52), "nape": 0.10, "knot": 1.13,
                 "head": {"from": 1.50, "to": 1.57, "tilt": 0.35}},
+}
+
+## Gładkie wagi (raport Slepiec-AAA W5): auto-wagi dawały sąsiednim wierzchołkom przeciwne nogi albo ramię i tułów, więc trójkąt między nimi rozciągał się
+## w kroku do 17 cm. Kilka kręgów wokół każdego takiego skoku (`jump`, połowa różnicy wag na krawędzi; `rings`), krocze (`crotch`: |y|, od, do wysokości) i
+## przepaska (`cloth`: od, do wysokości; tkaninę poznaje stosunek zieleni do czerwieni > `gr`) dostają wagi harmoniczne: średnią sąsiadów, a brzegiem jest
+## reszta skóry. Przepaska jest zrośnięta z udami, więc trzyma się ich przy zroście, a między nogami przechodzi płynnie z jednej na drugą. Łańcuch
+## `skirt` rozciągał ją do 33 cm. Dłonie, stopy, głowa i łachman (`keep`) zostają bit w bit.
+RELAX = {
+    "slepiec": {"jump": 0.35, "rings": 6, "cloth": (0.40, 0.98), "gr": 0.70, "crotch": (0.035, 0.70, 1.02), "keep": ("Hand", "Claw", "Foot", "Toe", "Head", "rag_")},
+}
+
+## czaszka sztywna rodzajów bez `LOOSE` (raport Podsluchacz-AAA): auto-wagi dały twarzy Podsłuchacza ok. 45% kości głowy, a resztę szyi, barkom
+## i tułowiowi — uniesiona ręka ciągnęła policzek, a oczy z kodu wysuwały się z oczodołów. `from` / `to` / `tilt` jak w `LOOSE["head"]` (przejście szyi
+## w czaszkę), `jaw` — otwarta żuchwa zwisa przed szyją poniżej tego przejścia: x od / do i dolna granica z, `neck` — słup szyi, który traci wagi rąk:
+## z od / do i |y| do / od, `smooth` — przebiegi wygładzenia udziału po krawędziach siatki. Kształt i UV bez zmian.
+SKULL = {
+    "podsluchacz": {"from": 1.45, "to": 1.53, "tilt": 0.35, "jaw": (0.045, 0.070, 1.335), "neck": (1.38, 1.44, 0.06, 0.09), "smooth": 3},
 }
 
 
@@ -255,7 +274,7 @@ def vertex_rgb(body):
 
 def strand_mask(spec, pts, body, arm):
     """Maska wierzchołków pasma (0/1): obrys `back` (x poniżej granicy pleców w rzucie z boku), pasy `x`, `z`, `abs_y`, kolor `v_max`
-    (jasność), `s_max` (nasycenie), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni). `chin` (z od, do): niżej nie ma już twarzy,
+    (jasność), `s_max` (nasycenie), `tips` (skrzynka z końcami strzępów, które wychodzą poza pasy: dokładana w całości), `arm_r` (skóra rąk — bliżej kości ramion, przedramion i dłoni). `chin` (z od, do): niżej nie ma już twarzy,
     więc dolna granica |y| schodzi do zera."""
     m = np.ones(len(pts), dtype=bool)
     if "back" in spec:
@@ -273,6 +292,10 @@ def strand_mask(spec, pts, body, arm):
             m &= v <= spec["v_max"]
         if "s_max" in spec:
             m &= (v - rgb.min(axis=1)) / np.maximum(v, 1e-4) <= spec["s_max"]
+    if "tips" in spec:
+        t = spec["tips"]
+        ay = np.abs(pts[:, 1])
+        m |= (pts[:, 0] >= t["x"][0]) & (pts[:, 0] <= t["x"][1]) & (ay >= t["abs_y"][0]) & (ay <= t["abs_y"][1]) & (pts[:, 2] >= t["z"][0]) & (pts[:, 2] <= t["z"][1])
     if "arm_r" in spec:
         m &= arm_distance(pts, arm) > spec["arm_r"]
     return m.astype(float)
@@ -305,6 +328,15 @@ def place_graph(pts, me, pid):
         out[a].append((int(b), d))
         out[b].append((int(a), d))
     return at, out
+
+
+def smooth_places(f, pts, me, pid, passes):
+    """Udział `f` (N) wygładzony po krawędziach siatki; duplikaty w szwach UV dostają tę samą wartość."""
+    at = (np.bincount(pid, f) / np.bincount(pid))
+    near = place_graph(pts, me, pid)[1]
+    for _ in range(passes):
+        at = np.array([0.5 * at[i] + 0.5 * (sum(at[j] for j, _d in nb) / len(nb)) if nb else at[i] for i, nb in enumerate(near)])
+    return at[pid]
 
 
 def thickness(pts, me, pid):
@@ -608,7 +640,7 @@ def seg_dist(p, a, b):
     return np.linalg.norm(p - (a + t[:, None] * ab), axis=1), t
 
 
-def reweight(body, arm, chains, spec=None):
+def reweight(body, arm, chains, spec=None, skull_spec=None):
     me = body.data
     hair = side = None
     if spec:
@@ -670,6 +702,19 @@ def reweight(body, arm, chains, spec=None):
         arm_w = w[:, arm_cols].sum(axis=1)
         free = np.where(arm_w > 0.0, 0.0, 1.0)
         print("LOOSE wagi rąk przeniesione: %.1f, szyi, głowy i tułowia z tkaniny na biodra: %.1f" % (gone.sum(), cut.sum()))
+    if skull_spec:
+        k0, k1, y0, y1 = skull_spec["neck"]
+        changed |= strip(smoothstep(k0, k1, pts[:, 2]) * (1.0 - smoothstep(y0, y1, np.abs(pts[:, 1]))), "mixamorig:Neck") > 0.0
+        x0, x1, jz = skull_spec["jaw"]
+        skull = np.maximum(smoothstep(skull_spec["from"], skull_spec["to"], pts[:, 2] + skull_spec["tilt"] * pts[:, 0]),
+                           smoothstep(x0, x1, pts[:, 0]) * (pts[:, 2] > jz))
+        skull = smooth_places(skull, pts, me, pid, skull_spec["smooth"])
+        w[:] *= (1.0 - skull)[:, None]
+        w[:, groups["mixamorig:Head"]] += skull
+        changed |= skull > 0.0
+        arm_w = w[:, arm_cols].sum(axis=1)
+        free = np.where(arm_w > 0.0, 0.0, 1.0)
+        print("SKULL wierzchołki w całości na głowie: %d, w przejściu: %d" % (int((skull > 0.999).sum()), int(((skull > 0.001) & (skull <= 0.999)).sum())))
     for ch in chains:
         names = bone_names(ch)
         for name in names:
@@ -784,6 +829,85 @@ def reweight(body, arm, chains, spec=None):
         for j in idx:
             if row[j] > 1e-6:
                 body.vertex_groups[int(j)].add([i], float(row[j] / tot), "REPLACE")
+
+
+def relax(body, spec):
+    """Wagi harmoniczne w miejscach z `RELAX` (gradienty sprzężone, w numpy); najwyżej cztery wpływy na wierzchołek."""
+    me = body.data
+    pts = np.array([(body.matrix_world @ v.co)[:] for v in me.vertices])
+    pid = weld(pts)
+    n = int(pid.max()) + 1
+    cnt = np.bincount(pid).astype(float)
+    names = [g.name for g in body.vertex_groups]
+    w = np.zeros((len(pts), len(names)))
+    for v in me.vertices:
+        for g in v.groups:
+            w[v.index, g.group] = g.weight
+    at = np.stack([np.bincount(pid, pts[:, i]) / cnt for i in range(3)], 1)
+    w = np.stack([np.bincount(pid, w[:, j]) / cnt for j in range(len(names))], 1)
+    e = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = np.unique(np.sort(pid[e.reshape(-1, 2)], axis=1), axis=0)
+    e = e[e[:, 0] != e[:, 1]]
+
+    def grow(mask, rounds):
+        for _ in range(rounds):
+            out = mask.copy()
+            out[e[mask[e[:, 0]], 1]] = True
+            out[e[mask[e[:, 1]], 0]] = True
+            mask = out
+        return mask
+    jumps = 0.5 * np.abs(w[e[:, 0]] - w[e[:, 1]]).sum(axis=1) > spec["jump"]
+    free = np.zeros(n, dtype=bool)
+    free[e[jumps].ravel()] = True
+    free = grow(free, spec["rings"])
+    rgb = vertex_rgb(body)
+    lin = np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    gr = np.bincount(pid, lin[:, 1] / np.maximum(lin[:, 0], 1e-3)) / cnt
+    wide, low, high = spec["crotch"]
+    free |= grow((gr > spec["gr"]) & (at[:, 2] > spec["cloth"][0]) & (at[:, 2] < spec["cloth"][1]), 1)
+    free |= (np.abs(at[:, 1]) < wide) & (at[:, 2] > low) & (at[:, 2] < high)
+    kept = [i for i, x in enumerate(names) if any(k in x for k in spec["keep"])]
+    free &= w[:, kept].sum(axis=1) < 0.05
+    # układ: stopień × waga − suma sąsiadów = 0 w wolnych miejscach, krótsza krawędź ciągnie mocniej
+    pull = 1.0 / np.maximum(np.linalg.norm(at[e[:, 0]] - at[e[:, 1]], axis=1), 0.002)
+    deg = np.bincount(e[:, 0], pull, n) + np.bincount(e[:, 1], pull, n)
+
+    def near(x):
+        return np.bincount(e[:, 0], pull * x[e[:, 1]], n) + np.bincount(e[:, 1], pull * x[e[:, 0]], n)
+    out = w.copy()
+    for j in range(len(names)):
+        if j in kept or not (w[grow(free, 1), j] > 0.0).any():      # kości z `keep` nie rozlewają się na sąsiadów (łachman na ręce)
+            continue
+        x = w[:, j].copy()
+        r = np.where(free, near(x) - deg * x, 0.0)
+        z = r / deg
+        p = z.copy()
+        rz = float(r @ z)
+        for _ in range(4000):
+            if rz < 1e-10:
+                break
+            ap = np.where(free, deg * p - near(p), 0.0)
+            a = rz / float(p @ ap)
+            x += a * p
+            r -= a * ap
+            z = r / deg
+            rz, was = float(r @ z), rz
+            p = z + p * (rz / was)
+        out[:, j] = np.where(free, np.clip(x, 0.0, 1.0), w[:, j])
+    rest = [j for j in range(len(names)) if j not in kept]
+    out[free] *= np.where(np.isin(np.arange(len(names)), kept), 1.0, ((1.0 - out[free][:, kept].sum(1)) / np.maximum(out[free][:, rest].sum(1), 1e-9))[:, None])
+    touched = np.nonzero(free[pid])[0]
+    for i in (int(t) for t in touched):
+        row = out[pid[i]]
+        idx = np.argsort(-row)[:4]
+        tot = float(row[idx].sum())
+        for g in list(me.vertices[i].groups):
+            body.vertex_groups[g.group].remove([i])
+        for k in idx:
+            if row[k] > 1e-4:
+                body.vertex_groups[int(k)].add([i], float(row[k] / tot), "REPLACE")
+    print("RELAX skoków wag: %d, wygładzone wierzchołki: %d z %d" % (int(jumps.sum()), len(touched), len(pts)))
 
 
 def preview(arm, chains, prefix):
@@ -936,7 +1060,9 @@ def main():
         elif ch["kind"] == "strands":
             expand_strands(ch)
     add_bones(arm, chains)
-    reweight(body, arm, chains, LOOSE.get(kind))
+    reweight(body, arm, chains, LOOSE.get(kind), SKULL.get(kind))
+    if kind in RELAX:
+        relax(body, RELAX[kind])
     pre = arg("--preview")
     if pre:
         preview(arm, chains, pre)

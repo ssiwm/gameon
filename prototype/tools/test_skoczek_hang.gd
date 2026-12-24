@@ -376,6 +376,17 @@ func _test_wounds() -> void:
 		_run(e, {"hit_seq": 3, "alive": false, "hp_frac": 0.0}, "idle", true, 0.0)
 	_ok(int(pins.call("count")) == 3, "zabójcze trafienie też zostawia ranę na zwłokach (%d)" % int(pins.call("count")))
 	e.free()
+	# restart misji: żywy nie przechodzi przez `revive`, rany zmywa licznik z migawki, a kula z tej samej paczki już nie rani
+	var r := _make()
+	_run(r, {"washes": 3}, "idle", true, 0.0)
+	_run(r, {"washes": 3, "hit_seq": 1, "hit_at": Vector2(0.0, -8.0), "hp_frac": 0.7}, "idle", true, 0.0)
+	var had := int(r.get("_pins").call("count"))
+	_run(r, {"washes": 0, "hit_seq": 2, "hit_at": Vector2(3.0, -6.0)}, "idle", true, 0.0)
+	var pin_n: Variant = ((r.get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("pin_n")
+	_ok(had == 1 and int(r.get("_pins").call("count")) == 0 and int(pin_n) == 0, "po restarcie misji żywy ma czyste ciało (ran %d → %d)" % [had, int(r.get("_pins").call("count"))])
+	_run(r, {"washes": 0, "hit_seq": 3, "hit_at": Vector2(0.0, -8.0), "hp_frac": 0.7}, "idle", true, 0.0)
+	_ok(int(r.get("_pins").call("count")) == 1, "nowa kula znów rani")
+	r.free()
 
 ## Wysokość głowy nad biodrami i wysunięcie dłoni przed biodra (m świata; patrzy w prawo).
 func _hop_shape(e: Node3D) -> Vector2:

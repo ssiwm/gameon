@@ -36,6 +36,10 @@ static func create(behavior_name: String, enemy):
 func reset() -> void:
 	pass
 
+## Czy czuwający (aktywny) wróg też obraca głowę za hałasem, którego nie dosłyszał (`_heed_fx`) — domyślnie robi to tylko śpiący.
+func heeds_awake() -> bool:
+	return false
+
 ## Czy żywy, aktywny wróg jest realnym zagrożeniem dla botów (np. Podsłuchacz dopiero po krzyku).
 func threat_ok() -> bool:
 	return true
@@ -103,6 +107,14 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
+func speak(_event: String) -> bool:
+	return true
+
+## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
+func windup_rate() -> float:
+	return 1.0
+
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:
 	return ""
@@ -111,9 +123,17 @@ func contact_voice() -> String:
 func attack_action() -> String:
 	return ""
 
+## Zwrot, od którego liczy się cios w plecy (`enemy.gd: _is_behind`).
+func back_side() -> float:
+	return e._facing
+
 ## Czy kierunek patrzenia modelu 3D pochodzi z serwera (stoi i patrzy na cel), a nie z przesunięcia pozycji.
 func server_facing() -> bool:
 	return false
+
+## Zwrot modelu na każdym peerze (−1 / 1) zamiast liczonego z ruchu i `_sync`; 0 = zwykłe reguły. Ślepiec: bit zwrotu z bufora pozycji.
+func view_facing() -> float:
+	return 0.0
 
 ## Faza specjalna rodzaju w tiku aktywnego wroga (po percepcji, przed zwykłym łańcuchem decyzji — szarża i rzuty Wołka); true = przejęła ruch w tej klatce.
 func tick_phase(_delta: float, _target: Node2D) -> bool:
@@ -147,6 +167,14 @@ func returns_home() -> bool:
 ## (Mimik w przebraniu odpowiada echem, MIMIC_PLAN.md M8).
 func hears_scream(_pos: Vector2, _heard: float) -> bool:
 	return false
+
+## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali.
+func on_scream() -> bool:
+	return true
+
+## Losowy rozrzut wysokości głosu zdarzenia (± ułamek).
+func voice_jitter(_event: String) -> float:
+	return 0.06
 
 ## Wysokość głosu krzyku demaskacji (Mimik niżej niż Podsłuchacz).
 func scream_pitch() -> float:

@@ -74,7 +74,12 @@ var _hop_face_t := 0.0       ## s po odskoku (u każdego peera): model dalej pat
 const HOP_FACE_HOLD := 0.3   ## …tyle: ostatnia klatka lotu w tył obracała go po lądowaniu tyłem do strzelca
 var _hissed := false         ## poruszenie z poprzedniej klatki widoku: syk raz na początku poruszenia
 
+## Licznik restartów misji (0–3): żywy model nie przechodzi przez `revive`, więc po tym poznaje, że ma zmyć rany (enemy3d.gd `_wash_info`).
+## Idzie w migawce, a nie osobnym RPC: ta sama paczka niesie licznik trafień, więc kula sprzed restartu nie zrani czystego ciała.
+var washes := 0
+
 func reset() -> void:
+	washes = (washes + 1) & 3
 	drop_attack = false
 	stir_t = -1.0
 	letgo_t = -1.0
@@ -441,9 +446,10 @@ func lands_on(p: Node2D) -> bool:
 			return false
 	return true
 
-## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop, bit 3 — spadek z zasadzki, bit 4 — odskok.
+## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop, bit 3 — spadek z zasadzki, bit 4 — odskok,
+## bity 5–6 — `washes`.
 func net_bits() -> int:
-	return (1 if stirring() else 0) | (2 if letting_go() else 0) | (4 if climbing() else 0) | (8 if dropping() else 0) | (16 if hopping() else 0)
+	return (1 if stirring() else 0) | (2 if letting_go() else 0) | (4 if climbing() else 0) | (8 if dropping() else 0) | (16 if hopping() else 0) | washes << 5
 
 func apply_net_bits(bits: int) -> void:
 	_stir_bit = bits & 1 != 0
@@ -451,6 +457,7 @@ func apply_net_bits(bits: int) -> void:
 	_climb_bit = bits & 4 != 0
 	_drop_bit = bits & 8 != 0
 	_hop_bit = bits & 16 != 0
+	washes = (bits >> 5) & 3
 
 func climbing() -> bool:
 	return phase == Phase.CLIMB if NoiseMgr.is_server() else _climb_bit
@@ -470,6 +477,7 @@ const SHINE_REACH := 1.35            ## × zasięg latarki: połysk oczu widać 
 ## Widok: poruszenie, puszczenie, głowa za graczem (`look`, SPEC `track`) i połysk oczu w pobliżu snopu latarki.
 func view_extra(d: Dictionary) -> void:
 	var hanging: bool = e._hanging and e.alive and not e.active      # klient nie zeruje `_hanging` po pobudce — patrzy na `active`
+	d["washes"] = washes
 	d["stir"] = hanging and stirring()
 	d["letgo"] = hanging and letting_go()
 	d["look"] = Vector3.ZERO

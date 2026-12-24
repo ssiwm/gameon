@@ -12,6 +12,7 @@ uniform vec4 pin_at[3];           // xyz: rana w świecie, w: promień (m) — b
 uniform vec4 pin_down[3];         // xyz: w dół po skórze w chwili trafienia (idzie z kością), w: długość strużki teraz (promienie)
 uniform vec4 pin_out[3];          // xyz: na zewnątrz ciała, w: siła 0..1
 uniform int pin_n = 0;
+uniform float pin_lift = 1.0;      // SPEC `wounds.lift`: jaśniejsza krew na ciemnej skórze (Podsłuchacz)
 """
 const FRAG := """
 	if (pin_n > 0) {
@@ -37,13 +38,55 @@ const FRAG := """
 			}
 		}
 		// Trzosek jest odarty ze skóry: rana musi być ciemniejsza od jego własnych wgłębień — czarny lej, wokół zakrzepła krew
-		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
-		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);
+		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) * pin_lift + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
+		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);
 		ALBEDO = mix(ALBEDO, vec3(0.010, 0.001, 0.001), pk * 0.97);
 		EMISSION *= 1.0 - 0.8 * max(pb, pd);
 		gore_k = max(gore_k, max(max(pk, pd), pb * 0.6));
 	}
 """
+
+## Rana Ślepca (SPEC `wounds.ragged`, raport Slepiec-AAA etap 4, runda 1 krytyka): brzeg z szumu w układzie rany zamiast z UV, bo na gładkiej czaszce
+## o rzadkim atlasie iloczyn sinusów dawał regularną gwiazdę; lej jest matowy i czarny, a krew barwi własne światło kości na czerwono, zamiast je gasić, bo na nim po ciemku
+## opiera się czytelność głowy. Na odsłoniętym mięsie (czerwone kilka razy mocniejsze od zielonego) sama krew ginęła jak cień między żebrami, więc lej jest tam
+## większy, a wokół niego widać jasny, poszarpany brzeg (runda 3). Trzosek i Skoczek zostają przy `FRAG`.
+const RAGGED_FN := """
+float pin_cell(ivec3 c) {
+	uvec3 q = uvec3(c + ivec3(4096)) * uvec3(1597334673u, 3812015801u, 2798796415u);
+	uint n = (q.x ^ q.y ^ q.z) * 1597334673u;
+	return float(n >> 8u) / 16777216.0;
+}
+float pin_noise(vec3 p) {
+	ivec3 i = ivec3(floor(p));
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec4 lo = mix(vec4(pin_cell(i), pin_cell(i + ivec3(0, 1, 0)), pin_cell(i + ivec3(0, 0, 1)), pin_cell(i + ivec3(0, 1, 1))),
+			vec4(pin_cell(i + ivec3(1, 0, 0)), pin_cell(i + ivec3(1, 1, 0)), pin_cell(i + ivec3(1, 0, 1)), pin_cell(i + ivec3(1, 1, 1))), f.x);
+	return mix(mix(lo.x, lo.y, f.y), mix(lo.z, lo.w, f.y), f.z) - 0.5;
+}
+"""
+const RAGGED := {
+	"float r = length(q) + torn;": """float r = length(q);
+			if (r < 2.2) {
+				vec3 side = normalize(cross(pin_down[i].xyz, pin_out[i].xyz));
+				vec3 l = vec3(dot(q, pin_down[i].xyz), dot(q, side), dot(q, pin_out[i].xyz)) + float(i) * 7.3;
+				r += 0.75 * pin_noise(l * 2.1) + 0.45 * pin_noise(l * 5.3);
+			}""",
+	"float pb = 0.0;": "float pb = 0.0;\n\t\tfloat meat = smoothstep(1.7, 2.6, ALBEDO.r / max(ALBEDO.g, 0.01));\n\t\tfloat lip = 0.0;",
+	"pk = max(pk, (1.0 - smoothstep(0.42, 0.60, r)) * k);": "pk = max(pk, (1.0 - smoothstep(0.22 + 0.20 * meat, 0.42 + 0.20 * meat, r)) * k);\n\t\t\tlip = max(lip, smoothstep(0.62, 0.78, r) * (1.0 - smoothstep(0.92, 1.12, r)) * k * meat);",
+	"ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);": "ALBEDO = mix(ALBEDO, vec3(0.50, 0.24, 0.17), lip * 0.55);\n\t\tALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);",
+	"EMISSION *= 1.0 - 0.8 * max(pb, pd);": "EMISSION *= mix(vec3(1.0), vec3(0.80, 0.36, 0.30), max(pb, pd)) * (1.0 - 0.9 * pk);",
+	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
+}
+
+static func code(cfg: Dictionary) -> Array:
+	if not bool(cfg.get("ragged", false)):
+		return [FN, FRAG]
+	var frag := FRAG
+	for a: String in RAGGED:
+		frag = frag.replace(a, String(RAGGED[a]))
+	return [FN + RAGGED_FN, frag]
+
 
 var added := 0                                ## trafienia z raną (testy)
 var _list: Array = []                         ## {bone, at, down, out — w układzie kości; r, r0 (m), k, run, to (promienie rany)}
@@ -93,9 +136,22 @@ func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
 	return sk.global_transform * sk.get_bone_global_pose(int(w["bone"]))
 
 
+## Najnowsza rana trzyma się skóry jak siatka: `skin` = [[kość, waga, punkt w układzie kości], ...]. Bez tego idzie sztywno za jedną kością.
+func hold(skin: Array) -> void:
+	(_list[-1] as Dictionary)["skin"] = skin
+
+
 ## Punkt rany w świecie.
 func _where(sk: Skeleton3D, w: Dictionary) -> Vector3:
-	return _bone(sk, w) * (w["at"] as Vector3)
+	return sk.global_transform * held(sk, w["skin"]) if w.has("skin") else _bone(sk, w) * (w["at"] as Vector3)
+
+
+## Punkt skóry niesiony przez kilka kości (układ szkieletu).
+static func held(sk: Skeleton3D, by: Array) -> Vector3:
+	var p := Vector3.ZERO
+	for h: Array in by:
+		p += (sk.get_bone_global_pose(int(h[0])) * (h[2] as Vector3)) * float(h[1])
+	return p
 
 
 ## Strużki rosną o `rate` promieni na sekundę.
@@ -108,12 +164,17 @@ func _size(w: Dictionary) -> float:
 	return float(w["r"])
 
 
+## Rany, które w tej pozie idą do shadera.
+func _shown(_sk: Skeleton3D) -> Array:
+	return _all()
+
+
 ## Miejsca ran z bieżącej pozy do materiałów; `grow` — mnożnik promieni (spadające zdrowie).
 func push(sk: Skeleton3D, mats: Array, grow: float) -> void:
 	var at := PackedVector4Array()
 	var down := PackedVector4Array()
 	var out := PackedVector4Array()
-	for w in _all():
+	for w in _shown(sk):
 		var xf := _bone(sk, w)
 		var p := _where(sk, w)
 		var d := (xf.basis * (w["down"] as Vector3)).normalized()

@@ -132,6 +132,49 @@ NEST = {
 
 # ---------------------------------------------------------------- siatka z GLB
 
+## Ślepiec (raport Slepiec-AAA, Etap 4): ciało bez skóry, czaszka, pazury i szmaty. Model z Meshy miał jedną chropowatość (0,60–0,72), więc mięso, kość
+## i tkanina odbijały światło tak samo, a czaszka (jasność 0,30–0,59 liniowo) przepalała się w latarce do gładkiej bieli. Tkaninę poznaje się po barwie
+## (stosunek zieleni do czerwieni ma dwa szczyty, 0,45 i 0,85), czaszkę po wadze głowy i jasności, pazury po wagach palców.
+GHOUL = {
+    "slepiec": {
+        "source": "enemies_f4/slepiec_base.glb",
+        "cloth_gr": (0.66, 0.76),
+        "bone_y": (0.05, 0.13),
+        "bone_gr": (0.50, 0.64),
+        "claw_y": (0.775, 0.82),             # końce palców dłoni (m modelu): poniżej sam pazur
+        "toe_x": (0.10, 0.15),               # …i palców stóp
+        "flesh": (0.27, 0.22),               # chropowatość: podstawa i przyrost we wnękach
+        "bone": (0.46, 0.25),
+        "claw": 0.30,
+        "cloth": 0.86,
+        "noise": 0.08,
+        "dust_y": (0.10, 0.30),
+        "dust": 0.66,
+        "wet": (0.22, 0.38, 0.55),           # warstwa wody: we wnęce, przyrost na odsłoniętym, o tyle słabsza między strużkami
+        "wet_bone": 0.22,
+        "wet_claw": 0.35,
+        "fibre": (1.0, 5.0),
+        "relief": 0.8,
+        "relief_bone": 0.30,
+        "relief_cloth": 0.45,
+        "even": (0.06, 0.14),
+        "skull": (0.0, 0.27, 0.030),         # (nieużywane), najjaśniejszy i najciemniejszy ton kości (liniowo)
+        "bone_tint": (1.0, 0.80, 0.55),
+        "dirt": 0.70,
+        "rust_y": (1.56, 1.74),
+        "pit": 0.80,
+        "meat": (0.86, 0.66, 0.62),
+        "hollow": 0.55,
+        "hand_y": (0.86, 1.00),
+        "foot_y": (0.03, 0.14),
+        "smear": 0.45,
+        "horn": (0.040, 0.028, 0.020),
+        "grime": (0.75, 1.25),
+        "rag": 0.80,
+        "dried": (0.050, 0.020, 0.013),      # zaschnięta krew na szmacie i kości
+    },
+}
+
 _COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -490,3 +533,273 @@ def paint_nest(kind, doc, bin_data, ao, normal_src, albedo_src):
     web[covered] = 1.0 - r["vein"][1] * step(0.72, 0.96, 1.0 - np.abs(2.0 * noise3(p[covered], r["vein"][0], 15) - 1.0))
     out += (rim + (core - rim) * step(0.45, 0.85, c[:, :, 0])[:, :, None]) * (pore * web)[:, :, None]
     return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(out), {"flesh": flesh, "chitin": chitin, "pore": pore}, covered
+
+
+# ---------------------------------------------------------------- mięso bez skóry, kość, pazury i szmaty (Ślepiec)
+
+def ghoul_masks(r, img, lin):
+    """Maski w UV (0..1): {"flesh", "bone", "claw", "cloth"}; sumują się do jedności. `img`: położenie, waga głowy i końców palców."""
+    lum = gaussian_filter(lin @ LUM, 1.5)
+    gr = gaussian_filter(lin[:, :, 1], 1.5) / np.maximum(gaussian_filter(lin[:, :, 0], 1.5), 1e-3)
+    head = step(0.4, 0.7, img[:, :, 3])
+    cloth = step(*r["cloth_gr"], gr) * (1.0 - head)
+    bone = head * step(*r["bone_y"], lum) * step(*r["bone_gr"], gr)
+    y = img[:, :, 1]
+    claw = img[:, :, 4] * (1.0 - step(r["claw_y"][0], r["claw_y"][1], y)) * (1.0 - cloth)
+    toe = img[:, :, 5] * step(r["toe_x"][0], r["toe_x"][1], img[:, :, 0]) * (1.0 - cloth)
+    claw = np.maximum(claw, toe)
+    return {"flesh": np.clip(1.0 - cloth - bone - claw, 0.0, 1.0), "bone": bone * (1.0 - claw), "claw": claw, "cloth": cloth}
+
+
+def paint_ghoul(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, mapa normalnych 0..1, albedo sRGB, maski, pokrycie) w rozmiarze `ao`."""
+    r = GHOUL[kind]
+    size = ao.shape[0]
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+
+    def share(test):
+        return weights[:, [i for i, n in enumerate(names) if test(n.split(":")[-1])]].sum(1)
+    values = np.column_stack([pos, share(lambda n: n == "Head"), share(lambda n: "Claw" in n), share(lambda n: "Toe" in n)])
+    img, covered = raster(uv, tris, values.astype(np.float32), size)
+    p = img[:, :, :3]
+    lin = to_linear(albedo_src)
+    m = ghoul_masks(r, img, lin)
+    flesh, bone, claw, cloth = m["flesh"], m["bone"], m["claw"], m["cloth"]
+    pts = p[covered]
+
+    def field(*octaves):
+        out = np.zeros_like(ao)
+        out[covered] = sum(k * noise3(pts, f, seed) for k, f, seed in octaves)
+        return out
+    grain = field((0.6, 60.0, 1), (0.4, 170.0, 2)) - 0.5
+    run = field((0.65, (55.0, 7.0, 55.0), 3), (0.35, (120.0, 15.0, 120.0), 4))      # strużki: wąskie, wyciągnięte w dół ciała
+    blot = field((0.6, 11.0, 5), (0.4, 27.0, 6))                                    # plamy wielkości dłoni
+
+    # relief: ścięgna z jasności koloru źródła, na szmacie i czaszce słabszy
+    band, gx, gy = fibres(lin, r)
+    inside = covered.copy()
+    for axis in (0, 1):
+        inside &= np.roll(covered, 1, axis) & np.roll(covered, -1, axis)
+    normal = engrave(normal_src, gx * inside, gy * inside, r["relief"] * (flesh + 0.4 * claw + r["relief_bone"] * bone + r["relief_cloth"] * cloth), size)
+
+    # chropowatość i woda: ścięgna gładkie i mokre, czaszka sucha z natłuszczeniem, szmata matowa
+    deep = 1.0 - ao
+    fine = np.clip(band, -1.0, 1.0)
+    g = (r["flesh"][0] + r["flesh"][1] * deep + r["noise"] * grain - 0.04 * fine) * flesh
+    g += (r["bone"][0] + r["bone"][1] * deep + 1.5 * r["noise"] * grain + 0.10 * (blot - 0.5)) * bone
+    g += (r["claw"] + r["noise"] * grain) * claw
+    fibre = rough_src - blur(rough_src, covered, 6.0)
+    g += (r["cloth"] + np.clip(fibre, -0.08, 0.08)) * cloth
+    lo, rise, streak = r["wet"]
+    wet = (lo + rise * step(0.15, 0.6, ao)) * (1.0 - streak * step(0.35, 0.62, run)) * flesh
+    wet += r["wet_bone"] * step(0.45, 0.70, blot) * bone + r["wet_claw"] * claw
+
+    # stopy i dół goleni w pyle: suche i szorstkie, bez wody (mokre wyglądały jak lakierowane buty)
+    dust = (1.0 - step(r["dust_y"][0], r["dust_y"][1], p[:, :, 1] + 0.05 * (blot - 0.5))) * (1.0 - 0.5 * claw)
+    g = g * (1.0 - dust) + (r["dust"] + 2.0 * r["noise"] * grain) * dust
+    wet *= 1.0 - 0.9 * dust
+
+    # kolor
+    c = lin.copy()
+    lum = np.maximum(c @ LUM, 1e-5)
+    # czaszka: ściśnięta jasność (biel przepalała się w latarce do gładkiej plamy), brud we wnękach i szwach, plamy starej krwi od dołu
+    lo, hi, floor = r["skull"]
+    t = np.clip((lum - 0.02) / 0.56, 0.0, 1.0) ** 0.8
+    tone = np.asarray(r["bone_tint"], np.float32) * (floor + (hi - floor) * t)[:, :, None]
+    dirt = np.clip(1.0 - r["dirt"] * step(0.05, 0.55, deep) - 0.35 * step(0.52, 0.75, blot), 0.15, 1.0)
+    tone = tone * (dirt[:, :, None] ** np.asarray((0.85, 1.0, 1.25), np.float32))
+    rust = step(0.46, 0.66, field((0.6, (24.0, 9.0, 24.0), 7), (0.4, 70.0, 8))) * (1.0 - step(r["rust_y"][0], r["rust_y"][1], p[:, :, 1]))
+    tone = tone * (1.0 - 0.6 * rust[:, :, None]) + np.asarray(r["dried"], np.float32) * (0.6 * rust)[:, :, None]
+    c = c * (1.0 - bone[:, :, None]) + tone * bone[:, :, None]
+    # oczodoły i nos: ciemniej niż wszystko dookoła, żeby twarz miała rysunek także z daleka
+    pit = step(0.4, 0.7, img[:, :, 3]) * (1.0 - bone) * step(0.25, 0.75, deep)
+    c = c * (1.0 - r["pit"] * pit)[:, :, None]
+    # mięso: głębsza czerwień, jaśniejsze ścięgna zostają, wnęki prawie czarne
+    k = flesh[:, :, None]
+    meat = c * np.asarray(r["meat"], np.float32) * (1.0 - r["hollow"] * step(0.2, 0.85, deep) - 0.18 * step(0.5, 0.75, blot))[:, :, None]
+    c = c * (1.0 - k) + meat * k
+    # dłonie i stopy ciemnieją ku pazurom, same pazury to brudny róg
+    y = p[:, :, 1]
+    smear = step(0.3, 0.9, img[:, :, 4]) * (1.0 - step(r["hand_y"][0], r["hand_y"][1], y))
+    smear = np.maximum(smear, 1.0 - step(r["foot_y"][0], r["foot_y"][1], y))
+    c = c * (1.0 - r["smear"] * smear * (0.75 + 0.5 * blot) * (1.0 - cloth))[:, :, None]
+    horn = np.asarray(r["horn"], np.float32) * (0.6 + 0.8 * blot + 0.35 * fine)[:, :, None]
+    c = c * (1.0 - 0.85 * claw[:, :, None]) + horn * 0.85 * claw[:, :, None]
+    # szmata: brud od dołu, zacieki i zaschnięta krew przy strzępach
+    lo, hi = r["grime"]
+    low = 1.0 - step(lo, hi, y)
+    dirty = np.clip(1.0 - 0.45 * low * (0.4 + 0.9 * run) - 0.35 * step(0.48, 0.72, blot) - 0.45 * step(0.2, 0.8, deep), 0.2, 1.0)
+    rag = c * r["rag"] * dirty[:, :, None]
+    blood = step(0.56, 0.74, field((0.6, (18.0, 7.0, 18.0), 9), (0.4, 44.0, 10)))[:, :, None] * 0.7
+    rag = rag * (1.0 - blood) + np.asarray(r["dried"], np.float32) * (0.5 + 6.0 * lum)[:, :, None] * blood
+    c = c * (1.0 - cloth[:, :, None]) + rag * cloth[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(c), m, covered
+
+
+def bone_peak(doc, bin_data, image):
+    """95. percentyl jasności (liniowo) tekseli czaszki w gotowym modelu — `bake_enemy_ao.py --check`."""
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+    head = weights[:, [i for i, n in enumerate(names) if n.split(":")[-1] == "Head"]].sum(1)
+    size = 1024
+    img, covered = raster(uv, tris, np.column_stack([pos, head]).astype(np.float32), size)
+    alb = to_linear(np.asarray(image.convert("RGB").resize((size, size))).astype(np.float32) / 255.0)
+    sel = covered & (img[:, :, 3] > 0.7)
+    return float(np.percentile((alb @ LUM)[sel], 95))
+
+
+# ---------------------------------------------------------------- śluz, płyty, dziąsła i zęby (Pijawka)
+
+## Pijawka (raport Pijawka-AAA, Etap 4). Model z Tripo miał jedną chropowatość (0,22–0,27) na wszystkim, więc wyglądał jak z lanego plastiku.
+## Materiał poznaje się po barwie: stosunek zieleni do czerwieni ma dwa szczyty (żółte płyty 0,8, zielony śluz 1,55), czerwień to dziąsła, a jasne
+## i blade w paszczy to zęby. Kolor: mniej jaskrawa zieleń, ciemny grzbiet i jaśniejszy brzuch, plamy; rysunek źródła zostaje.
+LEECH = {
+    "leech": {
+        "red_gr": (0.30, 0.50),              # poniżej dziąsła i gardziel
+        "slime_gr": (1.08, 1.36),            # poniżej płyta, powyżej śluz
+        "teeth_y": (0.17, 0.26),             # jasne…
+        "teeth_br": (0.32, 0.42),            # …i blade (błękit do czerwieni); płyty są żółte (0,3)
+        "wart_sat": (0.30, 0.46),            # brodawki: szare i ciemne
+        "wart_y": (0.012, 0.030),
+        "slime": (0.20, 0.16, 0.10),         # chropowatość: podstawa, przyrost we wnękach, rozrzut szumu
+        "plate": (0.44, 0.12, 0.16),
+        "gum": (0.27, 0.10, 0.06),
+        "tooth": (0.50, 0.12, 0.08),
+        "wart": 0.62,
+        "wet": (0.55, 0.45, 0.30),           # warstwa wody na śluzie: we wnęce, przyrost na odsłoniętym, o tyle słabsza między strużkami
+        "wet_plate": (0.10, 0.42),           # na płycie: sucho, a w strużkach mokro
+        "wet_gum": 0.95,
+        "wet_tooth": 0.30,
+        "fibre": (1.5, 7.0),
+        "even": (0.06, 0.14),
+        "relief": 1.2,
+        "relief_plate": 0.75,
+        "grain": (0.012, 0.007),             # m: zmarszczki i pory z położenia (wysokość na śluzie i na płycie)
+        "calm": 0.78,                        # nasycenie zieleni wobec źródła
+        "calm_plate": 0.80,
+        "back": 0.62,                        # grzbiet ciemniejszy…
+        "belly": 1.12,                       # …brzuch jaśniejszy
+        "blotch": 0.42,                      # głębokość ciemnych plam na grzbiecie
+        "tint_slime": (0.98, 0.92, 0.70),
+        "tint_plate": (0.98, 0.94, 0.90),
+        "tint_gum": (0.92, 1.0, 1.05),
+        "tint_tooth": (0.86, 0.80, 0.66),
+    },
+}
+
+
+def flow_uv(doc, bin_data, mesh_i):
+    """Drugie UV siatki (N × 2) dla ściekającej wody (`leech_skin.gd` WATER_FRAG): kierunek wektora = kąt wokół kręgosłupa (0 z przodu, ±π na
+    grzbiecie), długość = 2 + metry wzdłuż niego od podstawy. Zapis biegunowy nie ma szwu, którego interpolacja robiłaby pasek śmieci na grzbiecie."""
+    prim = doc["meshes"][mesh_i]["primitives"][0]
+    pos = accessor(doc, bin_data, prim["attributes"]["POSITION"])
+    skin = doc["skins"][0]
+    rest = np.linalg.inv(accessor(doc, bin_data, skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1))[:, :3, 3]
+    prefix = "tail_" if doc["meshes"][mesh_i]["name"].startswith("tail") else "spine_"
+    c = np.array([p for j, p in sorted(zip((doc["nodes"][j].get("name", "") for j in skin["joints"]), rest.tolist())) if j.startswith(prefix)])
+    c = np.vstack([c, 2.0 * c[-1] - c[-2]])                                                # czubek: przedłużenie ostatniej kości
+    k = np.arange(len(c))
+    fine = np.linspace(0, len(c) - 1, 40 * len(c))
+    c = np.stack([gaussian_filter(np.interp(fine, k, c[:, a]), 12.0, mode="nearest") for a in range(3)], 1)
+    along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))])
+    t = np.gradient(c, axis=0)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    front = np.stack([t[:, 1], -t[:, 0], np.zeros(len(t))], 1)                             # oś leży w płaszczyźnie XY, przód ciała to +X
+    near = np.concatenate([((part[:, None, :] - c[None]) ** 2).sum(2).argmin(1) for part in np.array_split(pos, 40)])
+    d = pos - c[near]
+    a = np.arctan2(d[:, 2], (d * front[near]).sum(1))
+    r = 2.0 + along[near] + (d * t[near]).sum(1)
+    return np.stack([np.cos(a) * r, np.sin(a) * r], 1).astype("<f4")
+
+
+def leech_masks(kind, covered, albedo_lin):
+    """Maski w UV (0..1): {"gum", "tooth", "wart", "plate", "slime"}; sumują się do jedności."""
+    r = LEECH[kind]
+    soft = 1.2 * covered.shape[0] / 1024.0
+    c = np.stack([gaussian_filter(albedo_lin[:, :, i], soft) for i in range(3)], 2)
+    lum = c @ LUM
+    gr = c[:, :, 1] / np.maximum(c[:, :, 0], 1e-3)
+    br = c[:, :, 2] / np.maximum(c[:, :, 0], 1e-3)
+    sat = 1.0 - c.min(2) / np.maximum(c.max(2), 1e-4)
+    tooth = step(*r["teeth_y"], lum) * step(*r["teeth_br"], br) * (1.0 - step(1.0, 1.15, gr))
+    gum = (1.0 - step(*r["red_gr"], gr)) * (1.0 - tooth)
+    wart = (1.0 - step(*r["wart_sat"], sat)) * (1.0 - step(0.10, 0.16, lum)) * step(*r["wart_y"], lum) * (1.0 - tooth) * (1.0 - gum)
+    slime = step(*r["slime_gr"], gr) * (1.0 - tooth) * (1.0 - gum) * (1.0 - wart)
+    return {"gum": gum, "tooth": tooth, "wart": wart, "plate": np.clip(1.0 - gum - tooth - wart - slime, 0.0, 1.0), "slime": slime}
+
+
+def _grain_slope(p, covered, height):
+    """Nachylenie wysokości `height` (m) po UV: różnica w pikselu podzielona przez jego szerokość w metrach; na szwach wysp zero."""
+    inner = covered & np.roll(covered, 1, 0) & np.roll(covered, -1, 0) & np.roll(covered, 1, 1) & np.roll(covered, -1, 1)
+    out = []
+    for axis in (1, 0):
+        dp = (np.roll(p, -1, axis) - np.roll(p, 1, axis))
+        width = np.linalg.norm(dp, axis=2)
+        ok = inner & (width > 1e-5) & (width < 0.05)
+        out.append(np.where(ok, (np.roll(height, -1, axis) - np.roll(height, 1, axis)) / np.maximum(width, 1e-5), 0.0))
+    return out
+
+
+def paint_leech(kind, doc, bin_data, ao, normal_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, mapa normalnych 0..1, albedo sRGB, maski, pokrycie) w rozmiarze `ao`. Szum, plamy i strużki z położenia
+    w pozie spoczynkowej, więc bez uskoków na szwach; ogon ma te same UV co korpus, więc bierze skórę z niego."""
+    r = LEECH[kind]
+    size = ao.shape[0]
+    pos, uv, tris, _names, _weights = mesh(doc, bin_data)
+    prim = doc["meshes"][0]["primitives"][0]
+    nrm = accessor(doc, bin_data, prim["attributes"]["NORMAL"])
+    img, covered = raster(uv, tris, np.concatenate([pos, nrm], 1).astype(np.float32), size)
+    p, n = img[:, :, :3], img[:, :, 3:]
+    lin4 = to_linear(albedo_src)
+    lin = shrink(lin4, size)
+    m = leech_masks(kind, covered, lin)
+    gum, tooth, wart, plate, slime = m["gum"], m["tooth"], m["wart"], m["plate"], m["slime"]
+    band, gx, gy = fibres(lin4, r)
+    fine = np.clip(shrink(band, size), -1.0, 1.0)
+
+    pts = p[covered]
+
+    def field(*rows):
+        out = np.zeros_like(ao)
+        out[covered] = sum(w * noise3(pts, f, s) for w, f, s in rows)
+        return out
+    grain = field((0.6, 16.0, 1), (0.4, 42.0, 2)) - 0.5
+    run = field((0.65, (13.0, 1.8, 13.0), 3), (0.35, (28.0, 3.6, 28.0), 4))              # strużki: wąskie, wyciągnięte w dół ciała
+    big = field((0.6, 1.7, 5), (0.4, 4.3, 6))
+    ridge = 1.0 - np.abs(2.0 * field((1.0, (9.0, 26.0, 9.0), 7)) - 1.0)                 # poprzeczne zmarszczki
+    pores = field((0.55, 34.0, 8), (0.45, 60.0, 9))
+    height = r["grain"][0] * slime * (0.55 * ridge ** 2 + 0.45 * pores) + r["grain"][1] * (plate + wart) * (0.35 * ridge ** 2 + 0.65 * pores)
+    hx, hy = _grain_slope(p, covered, height)
+
+    keep = r["relief"] * (slime + r["relief_plate"] * (plate + wart) + 0.6 * gum + 0.2 * tooth)
+    base = normal_src * 2.0 - 1.0
+    z = np.maximum(base[:, :, 2], 0.2)
+    normal = np.stack([shrink(base[:, :, 0] / z, size) - shrink(gx, size) * keep - hx, shrink(base[:, :, 1] / z, size) + shrink(gy, size) * keep + hy,
+                       np.ones((size, size), np.float32)], 2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+
+    def rough(key, mask):
+        b, rise, spread = r[key]
+        return (b + rise * (1.0 - ao) + spread * grain - 0.04 * fine) * mask
+    g = rough("slime", slime) + rough("plate", plate) + rough("gum", gum) + rough("tooth", tooth) + r["wart"] * wart
+    lo, rise, streak = r["wet"]
+    trickle = step(0.42, 0.66, run)
+    wet = (lo + rise * step(0.15, 0.6, ao)) * (1.0 - streak * (1.0 - trickle)) * slime
+    wet += (r["wet_plate"][0] + r["wet_plate"][1] * trickle) * (plate + 0.5 * wart) + r["wet_gum"] * gum + r["wet_tooth"] * tooth
+
+    # kolor: spokojniejsza zieleń, ciemny grzbiet, jasny brzuch, plamy; drobny rysunek źródła zostaje
+    c = lin.copy()
+
+    def tone(c, mask, calm, tint):
+        lum = (c @ LUM)[:, :, None]
+        return c * (1.0 - mask[:, :, None]) + (lum + (c - lum) * calm) * np.asarray(tint, np.float32) * mask[:, :, None]
+    c = tone(c, slime, r["calm"], r["tint_slime"])
+    c = tone(c, plate, r["calm_plate"], r["tint_plate"])
+    c = tone(c, gum, 0.92, r["tint_gum"])
+    c = tone(c, tooth, 1.0, r["tint_tooth"])
+    skin = np.clip(slime + plate + wart, 0.0, 1.0)
+    back = step(-0.35, 0.75, -n[:, :, 0])                                               # przód ciała to +X, więc grzbiet patrzy w −X
+    shade = r["belly"] + (r["back"] - r["belly"]) * back
+    shade = shade * (1.0 - r["blotch"] * step(0.52, 0.70, big) * (0.35 + 0.65 * back)) * (0.90 + 0.20 * (grain + 0.5))
+    c = c * (1.0 + (shade - 1.0) * skin)[:, :, None]
+    c = c * (1.0 - 0.30 * gum * (1.0 - ao))[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(c), m, covered
