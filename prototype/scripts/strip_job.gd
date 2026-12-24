@@ -36,6 +36,9 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"cone": [["thread_turn", 2, -8.0], ["thread_turn", 2, -8.0]], "lens_out": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]],
 	"cell_cover": [["lever_clamp", 2, -9.0], ["lever_clamp", 2, -9.0]], "cells": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
 	"radiator": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "rod": [["strip_click", 8, -11.0], ["strip_click", 8, -11.0]],
+	"tank": [["lever_clamp", 2, -7.0], ["lever_clamp", 2, -7.0]], "tank_cap": [["thread_turn", 2, -7.0], ["thread_turn", 2, -7.0]],
+	"valve": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]], "nozzle": [["thread_turn", 2, -8.0], ["thread_turn", 2, -8.0]],
+	"shroud": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "gas_bottle": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
 	"pump": [["mech_bolt_back", 2, -9.0], ["mech_bolt_fwd", 3, -9.0]], "magazine": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]]}
 
 var data: Dictionary
