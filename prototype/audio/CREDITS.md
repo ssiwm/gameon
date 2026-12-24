@@ -31,6 +31,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | axe_whoosh_impact_003 | nagranie | Sonniss GDC 2020 — Mountain Dweller - Orc Sound Effects | Bluezone | sonniss-gdc-2.0 | Bluezone_BC0261_mountain_dweller_tool_axe_whoosh_impact_003.wav |
 | bag_grab_04 | nagranie | Sonniss GDC 2018 — Footstep and Foley Sounds | Gamemaster Audio | sonniss-gdc-2.0 | foley_sports_bag_grab_pickup_catch_04.wav |
 | banshee_damage_07 | nagranie | Sonniss GDC 2020 — Monster Roars | Phase 4 Libraries | sonniss-gdc-2.0 | MR - Banshee Damage VO 07.wav |
+| bath_dunk | nagranie | Sonniss GDC 2018 — Bathroom | Airborne Sound | sonniss-gdc-2.0 | Water,Splashes,Bath Tub,Roomy,Dunk,Slow,Hard,x3.wav |
 | bb_rifle_grab_017 | nagranie | Sonniss GDC 2023 — BB Rifle | Sonic Bat | sonniss-gdc-2.0 | SBbbr_Grabbing BB Rifle 017.wav |
 | bearer_damage_03 | nagranie | Sonniss GDC 2018 — Monster Within | SoundMorph | sonniss-gdc-2.0 | Monster Within - Bearer - Vocal_TakeDamage03.wav |
 | beast01_attack_08 | nagranie | Sonniss GDC 2020 — Monsters | SmartSoundFX | sonniss-gdc-2.0 | BEAST 01 Attack 08.wav |
@@ -49,6 +50,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | braam_slow_dark | nagranie | Sonniss GDC 2026 — Ultra Transitions & Impacts | Cinematic Sound Design | sonniss-gdc-2.0 | Transition Braam Slow Dark Creepy.wav |
 | breaker_on | nagranie | Sonniss GDC 2018 — The Cabin Audio Playset | UberDuo | sonniss-gdc-2.0 | Switch,ElectricalPanelBreaker,On.wav |
 | broom_swings_long | nagranie | Sonniss GDC 2019 — Swipes And Whooshes | Soundholder | sonniss-gdc-2.0 | swipes and whooshes broom long stick slow and long swings stereo ORTF 8040.wav |
+| bubble_sequence | nagranie | Sonniss GDC 2020 — Bubbles Water & Aquariums | Articulated Sounds | sonniss-gdc-2.0 | LIQUID BUBBLE Sequence, Medium Force, 04.wav |
 | building_collapse | nagranie | Sonniss GDC 2023 — Building Collapse | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0275_building_collapse_debris_falling_rock_rubble_008.wav |
 | bullet_drop_wood_04 | nagranie | Sonniss GDC 2016 — Bullet SFX | Stuart Duffield | sonniss-gdc-2.0 | Bullet_Drop_Wood_04.wav |
 | bullet_metal_heavy_08 | nagranie | Sonniss GDC 2017 — Bullet Impact Sounds | Gamemaster Audio | sonniss-gdc-2.0 | bullet_impact_metal_heavy_08.wav |
@@ -82,6 +84,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | door_creak_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Fast Metal Creak_02.wav |
 | door_impact_metal | nagranie | Sonniss GDC 2018 — The Creepy Door | RZ Post | sonniss-gdc-2.0 | Creepy Door, Metal,Door,Medium,Impact_01.wav |
 | dragon_roar_01 | nagranie | Sonniss GDC 2017 — CREATURES ZONE | MatiasMacSD | sonniss-gdc-2.0 | Creature_Dragon_Roar_01.wav |
+| drain_suction | nagranie | Sonniss GDC 2019 — This Library Sucks | The Sound Pack Tree | sonniss-gdc-2.0 | 253203 - Drain Suction 03.wav |
 | dry_ice_shriek_3 | nagranie | Sonniss GDC 2018 — The Dry Ice Library | Alexander Kopeikin | sonniss-gdc-2.0 | dry ice shriek - very hot knife pressed against block of dry ice 003.wav |
 | ethereal_pain_4 | nagranie | Sonniss GDC 2026 — Vox Bestiae - Source Elements | SoundBits | sonniss-gdc-2.0 | CREAEthr_Ethereal Entity Grim Pain Long 4_SNDBTS_VB-SE.wav |
 | evil_exhale | nagranie | Sonniss GDC 2018 — Variety 1 Sound Effects | Airborne Sound | sonniss-gdc-2.0 | Breaths,Male,Exhale,Ghost,Evil,Hostile,Snarl,1.wav |
@@ -166,6 +169,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | pig_breath_02 | nagranie | Sonniss GDC 2020 — Pig Farm Animal Groan | Articulated Sounds | sonniss-gdc-2.0 | ANIMAL FARM Pig, Grunt, Breathe, Single, Isolated, 0.2m 02.wav |
 | pig_squeal_18 | nagranie | Sonniss GDC 2024 — Farm Animals | Mechanical Wave | sonniss-gdc-2.0 | ANMLFarm_Pig Squeal and Snort-18_MWSFX_FA.wav |
 | puddle_splashes | nagranie | Sonniss GDC 2020 — Footsteps | Wav Junction Sound Effects | sonniss-gdc-2.0 | 0014_Footsteps_water_puddle_single_splashes.wav |
+| puke_burst | nagranie | Sonniss GDC 2017 — Ultimate Eats and Drinks | Joshua Reinhardt | sonniss-gdc-2.0 | PUKE ON GUY_03_04_01_.wav |
 | quake_rumble | nagranie | Sonniss GDC 2024 — Alien Tripod | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0292_alien_tripod_debris_rock_collapse_earthquake_rumble_large_005.wav |
 | radio_tuning_static | nagranie | Sonniss GDC 2016 — NOISE | MatiasMacSD | sonniss-gdc-2.0 | OldRadioTuningStaticNoise_001.wav |
 | rain_cabin_porch | nagranie | Sonniss GDC 2020 — Rain in urban and natural environment | Ivo Vicic | sonniss-gdc-2.0 | 92 Rain_mountain_cabin_porch MS STEREO.WAV |

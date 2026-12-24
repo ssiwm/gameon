@@ -127,6 +127,12 @@ func _run() -> void:
 			continue
 		var soft: bool = Enemy.SPEC[kind].has("deform")
 		var rag: Ragdoll = e._ragdoll
+		if kind == "leech":                       # osuwa się do wody pozami kręgosłupa (leech_motion.gd, test_leech_motion.gd), bez ciał fizyki
+			for f in 80:
+				e.pose(DT, "death", false, Color.WHITE)
+			check(rag == null and e._ragdoll == null and e._dead, "leech sinks with its own spine")
+			e.free()
+			continue
 		if soft:
 			check(rag != null and rag.soft_chain() != null, kind + " soft chain")
 			var driven := false

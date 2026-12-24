@@ -446,6 +446,126 @@ def _bubbles(n: int, r: Rng, count: int, t0: float, t1: float) -> np.ndarray:
     return out
 
 
+def _water_hit(n: int, r: Rng, size: float, tail: float) -> np.ndarray:
+    """Uderzenie w wodę: głuchy słup wody, rozbryzg o opadającej barwie i krople spadające z powrotem. `size` 0,5 (nurek) … 1,5 (fala)."""
+    T = n / SR
+    wall = d.sweep(d.colored(n, r, .7), "lp", d.glide_exp(5200.0 / size, 700.0, n, .22 * size), .7) * d.env_pts(n, [(0, 0), (.02 * size, 1), (.16 * size, .55), (tail, .12), (T, 0)])
+    drops = np.zeros(n)
+    for _ in range(int(26 * size * T)):
+        c = tick(r, r.uniform(900.0, 4200.0), 2.2, 22, .005)
+        _put(drops, c, .1 + (T - .25) * r.uniform(0.0, 1.0) ** 1.4, r.uniform(.15, .7))
+    low = d.osc("sine", d.glide_exp(95.0 / size, 38.0, n, .12 * size), n) * d.env_perc(n, .004, .16 * size)
+    return _norm_std(wall) * .35 + drops * .5 + low * 1.3
+
+
+def _leech_set() -> None:
+    """Pijawka (raport Pijawka-AAA, etap 5): każde zdarzenie walki ma własny dźwięk zamiast przestrojonego kroku w wodzie i wspólnego skrzeku.
+    Zapowiedzi różnią się od pierwszych 0,2 s: zasadzka to bąble gęstniejące ku górze, plucie — jeden długi, dławiący haust. Chwyt trzyma pętla
+    ssania w rytmie zwojów, a każde wyjście z chwytu (uwolnienie, wciągnięcie) brzmi inaczej."""
+    for i in range(3):                                           # zapowiedź zasadzki: bąble przyspieszają i jaśnieją, pod spodem rosnący pomruk
+        r = Rng(0xEB00 + i * 2417)
+        n = sec(.95)
+        T = n / SR
+        x = np.zeros(n)
+        t = .0
+        while t < T - .1:
+            m = ms(r.uniform(28.0, 60.0))
+            f = r.uniform(150.0, 240.0) * (1.0 + 1.1 * t / T)
+            _put(x, d.osc("sine", d.glide(f, f * r.uniform(1.7, 2.4), m), m) * d.env_perc(m, .003, .016), t, .5 + .5 * t / T)
+            t += (.075 - .055 * t / T) * r.uniform(.6, 1.4)
+        fizz = d.sweep(d.colored(n, r, .6), "bp", d.glide(700.0, 2300.0, n), 1.2) * d.env_pts(n, [(0, .2), (T * .8, 1), (T, 0)])
+        rum = d.lp(d.brown(n, r), 110.0) * d.env_pts(n, [(0, .3), (T * .85, 1), (T, 0)])
+        finalize("leech_windup_%d" % (i + 1), d.mix([(_norm_std(x), .9), (_norm_std(fizz), .22), (_norm_std(rum), .5)], n), lufs=-19.0, fade_out_ms=60)
+    asset("leech_suck_loop", "sfx/enemies/leech_suck_loop", loop=True)      # ssanie: trzy łyki na obieg, każdy to zassanie i głuche przełknięcie
+    r = Rng(0xEC00)
+    n = sec(2.7)
+    x = np.zeros(sec(3.3))
+    for k in range(3):
+        m = sec(.62)
+        a = d.sweep(d.colored(m, r, .8), "bp", d.env_pts(m, [(0, 320), (.4, 980 + 90 * k), (.62, 260)]), 3.0) * d.env_pts(m, [(0, 0), (.36, 1), (.46, .2), (.62, 0)])
+        _put(x, _norm_std(a) * .3 + _bubbles(m, r, 5, .1, .45) * .4, .9 * k)
+        _put(x, thump(.18, 130, 58, .03, .05), .9 * k + .47, .9)
+    x = _norm_std(d.fold_loop(x, n)) + .16 * _norm_std(d.circ_filter(d.brown(n, r), lambda z: d.lp(d.filt(z, "hp", 90.0), 500.0)))     # cichy szmer gardła między łykami: bez niego pętla urywała się do ciszy
+    finalize("leech_suck_loop", x, loop=True, lufs=-20.0)
+    for i in range(2):                                           # wciągnięcie pod wodę: chlust, a potem świat głuchnie i uciekają bąble powietrza
+        r = Rng(0xEC80 + i * 2539)
+        n = sec(2.3)
+        T = n / SR
+        x = d.mix([(_water_hit(n, r, 1.1, .7), 1.0), (d.lp(_bubbles(n, r, 46, .25, T - .3), 900.0), 1.1), (d.lp(d.brown(n, r), 90.0) * d.env_pts(n, [(0, 0), (.3, 1), (T, 0)]) * 6.0, .5)], n)
+        x = d.sweep(x, "lp", d.env_pts(n, [(0, 9000), (.25, 7000), (.6, 900), (T, 500)]), .7)
+        finalize("leech_drag_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.16, keep_len=True), lufs=-14.0, fade_out_ms=350)
+    for i in range(2):                                           # nurkowanie: ciało zsuwa się pod taflę
+        r = Rng(0xECC0 + i * 1609)
+        n = sec(1.3)
+        x = d.mix([(_water_hit(n, r, .7, .7), 1.0), (_bubbles(n, r, 12, .3, 1.1), .5)], n)
+        finalize("leech_dive_%d" % (i + 1), d.reverb(x, ir("close"), wet=.12), lufs=-18.0, fade_out_ms=200)
+    for i in range(2):                                           # zapowiedź plucia: jeden dławiący haust, gardło puchnie i zamiera tuż przed wyrzutem
+        r = Rng(0xED00 + i * 3539)
+        n = sec(.95)
+        T = n / SR
+        gag = _voice(n, d.env_pts(n, [(0, 58), (.3, 78), (.75, 118 + 10 * i), (T, 96)]), r, (("gutt", 1.0), ("o", .8)), jitter=.05, shimmer=.55, breath=.25, rough_hz=13.0, rough=.9)
+        inh = d.sweep(d.colored(n, r, .7), "bp", d.glide(500.0, 1500.0, n), 2.2)
+        env = d.env_pts(n, [(0, 0), (.06, .5), (T * .8, 1), (T, 0)])
+        finalize("leech_spit_charge_%d" % (i + 1), d.reverb(d.saturate(d.mix([(_norm_std(gag) * env, .8), (_norm_std(inh) * env, .3)], n), 1.8), ir("close"), wet=.12), lufs=-17.0, fade_out_ms=40)
+    for i in range(3):                                           # kwas o ziemię: mlask i syk, który wygasa z trzaskaniem
+        r = Rng(0xED80 + i * 1453)
+        n = sec(.95)
+        T = n / SR
+        splat = d.sweep(d.colored(n, r, .8), "lp", d.glide_exp(3000.0, 500.0, n, .05), .8) * d.env_perc(n, .002, .06)
+        siz = d.filt(d.white(n, r), "bp", 5200.0, .7) * d.env_pts(n, [(0, 0), (.03, 1), (.3, .45), (T, 0)]) * (.45 + .55 * np.clip(np.abs(d.lp(d.white(n, r), 45.0)) / .03, 0, 1.5))
+        finalize("leech_acid_%d" % (i + 1), d.mix([(_norm_std(splat), .6), (_norm_std(siz), .22), (thump(.12, 170, 80, .02, .03), .6)], n), lufs=-18.0, fade_out_ms=150)
+    asset("leech_swim_loop", "sfx/enemies/leech_swim_loop", loop=True)      # pływanie: cicha, głucha fala wody od ciała, dwa ruchy na obieg
+    r = Rng(0xEDC0)
+    n = sec(4.0)
+    t = np.arange(n) / SR
+    bed = d.circ_filter(d.brown(n, r), lambda z: d.lp(d.filt(z, "hp", 45.0), 420.0))
+    x = _norm_std(bed) * (.35 + .65 * (.5 - .5 * np.cos(TAU * t / 2.0)) ** 2) + d.circ_filter(_bubbles(n, r, 9, .2, 3.8), lambda z: d.lp(z, 700.0)) * .8
+    finalize("leech_swim_loop", d.seam_xfade(np.concatenate([x, x[:sec(.3)]]), sec(.3)), loop=True, lufs=-26.0)
+    r = Rng(0xEE00)                                              # zapowiedź fali: woda cofa się i nabiera, coraz głośniej do samego uderzenia (SURGE_WARN 2,2 s)
+    n = sec(2.3)
+    T = n / SR
+    swell = d.env_pts(n, [(0, .05), (1.2, .4), (2.1, 1), (T, 0)])
+    pull = d.sweep(d.colored(n, r, .9), "lp", d.env_pts(n, [(0, 260), (2.1, 1900), (T, 900)]), .8)
+    finalize("leech_surge_warn_1", d.mix([(_norm_std(pull) * swell, .5), (d.osc("sine", d.glide(34.0, 58.0, n), n) * swell, .8), (_bubbles(n, r, 22, .4, 2.0), .4)], n), lufs=-16.0, fade_out_ms=120)
+    for i in range(2):                                           # fala uderza: ściana wody i długie syczenie piany
+        r = Rng(0xEE40 + i * 2711)
+        n = sec(3.2)
+        T = n / SR
+        foam = d.filt(d.white(n, r), "bp", 2600.0, .5) * d.env_pts(n, [(0, 0), (.25, 1), (1.4, .35), (T, 0)])
+        x = d.mix([(_water_hit(n, r, 1.7, 1.9), 1.0), (_norm_std(foam), .16), (thump(1.0, 70, 28, .2, .4), 1.6)], n)
+        finalize("leech_surge_hit_%d" % (i + 1), d.reverb(d.saturate(x, 1.6), ir("hall"), wet=.2, keep_len=True), lufs=-12.0, fade_out_ms=600)
+    r = Rng(0xEE80)                                              # woda opada: odpływ z gulgotem
+    n = sec(2.2)
+    T = n / SR
+    run = d.sweep(d.colored(n, r, .8), "lp", d.env_pts(n, [(0, 2400), (T, 420)]), .8) * d.env_pts(n, [(0, 0), (.15, 1), (1.2, .45), (T, 0)])
+    finalize("leech_surge_fall_1", d.mix([(_norm_std(run), .5), (_bubbles(n, r, 26, .4, 1.9), .7)], n), lufs=-18.0, fade_out_ms=300)
+    for i in range(3):                                           # ból: krótkie szarpnięcie głosu, urwane
+        r = Rng(0xEEC0 + i * 1931)
+        n = ms(560 + 40 * i)
+        T = n / SR
+        v = _voice(n, d.env_pts(n, [(0, 230), (.05, 400 - 40 * i), (.25, 260), (T, 150)]), r, (("e", 1.0), ("gutt", .8)), jitter=.06, shimmer=.45, breath=.5, rough_hz=38.0 - 3 * i, rough=.8)
+        x = d.mix([(_norm_std(v) * d.env_pts(n, [(0, 0), (.01, 1), (.2, .6), (T, 0)]), .8), (_bubbles(n, r, 5, .08, T - .1), .5)], n)
+        finalize("leech_hurt_%d" % (i + 1), d.reverb(d.saturate(x, 2.2), ir("close"), wet=.14), lufs=-15.0, fade_out_ms=80)
+    for i in range(2):                                           # nowa faza: ryk z głębi brzucha przechodzący w skrzek
+        r = Rng(0xEF00 + i * 3307)
+        n = sec(1.9)
+        T = n / SR
+        v = _voice(n, d.env_pts(n, [(0, 70), (.4, 150), (.9, 330 - 40 * i), (T, 130)]), r, (("a", 1.0), ("gutt", .8)), jitter=.05, shimmer=.5, breath=.35, rough_hz=27.0 + 4 * i, rough=.85)
+        lo = _voice(n, d.env_pts(n, [(0, 38), (.6, 52), (T, 34)]), r, (("o", 1.0),), jitter=.05, shimmer=.5, breath=.1, rough_hz=17.0, rough=.7)
+        env = d.env_pts(n, [(0, 0), (.08, .7), (.8, 1), (1.4, .7), (T, 0)])
+        finalize("leech_roar_%d" % (i + 1), d.reverb(d.saturate(d.mix([(_norm_std(v) * env, .8), (_norm_std(lo) * env, .6), (_bubbles(n, r, 14, .1, 1.5), .4)], n), 2.6), ir("hall"), wet=.25, keep_len=True), lufs=-11.0, fade_out_ms=250)
+    for i in range(2):                                           # śmierć: drgawkowy skrzek i ostatnie bąble; zwalenie do wody osobno (`leech_fall`), bo gra z upadkiem ciała, a zabita pod wodą nie pada
+        r = Rng(0xEF40 + i * 2999)
+        n = sec(3.3)
+        T = n / SR
+        v = _voice(n, d.env_pts(n, [(0, 300), (.15, 470 - 40 * i), (.6, 300), (1.0, 120), (1.6, 50), (T, 36)]), r, (("e", 1.0), ("gutt", .9)), jitter=.07, shimmer=.55, breath=.45, rough_hz=24.0, rough=.9)
+        env = d.env_pts(n, [(0, 0), (.02, 1), (.7, .8), (1.1, .4), (1.7, .15), (2.2, 0), (T, 0)])
+        hit = _water_hit(sec(1.8), r, 1.3, 1.0)
+        x = d.mix([(_norm_std(v) * env, .8), (_bubbles(n, r, 30, 1.4, T - .3), .7)], n)
+        finalize("leech_death_%d" % (i + 1), d.reverb(d.saturate(x, 1.9), ir("hall"), wet=.2, keep_len=True), lufs=-13.2, fade_out_ms=500)
+        finalize("leech_fall_%d" % (i + 1), d.reverb(d.saturate(d.pad_to(hit, sec(2.18)), 1.9), ir("hall"), wet=.2, keep_len=True), lufs=-15.0, fade_out_ms=500)
+
+
 def _trzosek_close() -> None:
     """Trzosek z bliska (raport Trzosek-AAA S2 i S3). Warknięcie: ciągły, niski warkot z pulsującym gardłem, który rośnie i jaśnieje do 3/4
     długości — groźba, nie szczeknięcie ataku. Kłapnięcie w ciało: trzask zębów, mokre szarpnięcie i warkot przez zaciśnięte zęby. Pudło: sam
@@ -984,6 +1104,8 @@ def build_enemies() -> None:
         x = d.mix([(v * env, 1.0), (hiss, .6), (_bubbles(n, r, 6, .0, .5), .3), (thump(.4, 85, 36, .1, .14), .7)], n)
         x = d.saturate(x * 1.4, 3.0)
         finalize("leech_shriek_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.28, keep_len=True), lufs=-9.5, fade_out_ms=120)
+
+    _leech_set()
 
     # --- Żyła (matka gniazd): pomruk tętniący jak serce i ryk z trzech głosów naraz
     for i in range(2):

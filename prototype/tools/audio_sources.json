@@ -129,6 +129,14 @@
    "supplier": "Phase 4 Libraries",
    "license": "sonniss-gdc-2.0"
   },
+  "bath_dunk": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Airborne Sound - Bathroom/Water,Splashes,Bath Tub,Roomy,Dunk,Slow,Hard,x3.wav",
+   "sha256": "58e29b2c3353615c976f579a74d644da05fd917d8bbdac8ac53366e3a7de05b0",
+   "pack": "Sonniss GDC 2018 — Bathroom",
+   "supplier": "Airborne Sound",
+   "license": "sonniss-gdc-2.0"
+  },
   "bb_rifle_grab_017": {
    "kind": "lib",
    "file": "sonniss/2023/Sonic Bat - BB Rifle/SBbbr_Grabbing BB Rifle 017.wav",
@@ -271,6 +279,14 @@
    "sha256": "c6385f99792aade45c2ba78d5a80c0b6cfc7552e4a0e5f94ad8bf32ce3436ee1",
    "pack": "Sonniss GDC 2019 — Swipes And Whooshes",
    "supplier": "Soundholder",
+   "license": "sonniss-gdc-2.0"
+  },
+  "bubble_sequence": {
+   "kind": "lib",
+   "file": "sonniss/2020/Articulated Sounds - Bubbles Water & Aquariums/LIQUID BUBBLE Sequence, Medium Force, 04.wav",
+   "sha256": "3be11565d62091a6470efe645833e4d44ab205785c0241cf7d410854ce590e8c",
+   "pack": "Sonniss GDC 2020 — Bubbles Water & Aquariums",
+   "supplier": "Articulated Sounds",
    "license": "sonniss-gdc-2.0"
   },
   "building_collapse": {
@@ -535,6 +551,14 @@
    "sha256": "563dfc1594d9f226dd2eefefd35f843e38eddaf4424d373c2ca4a5a38313bd66",
    "pack": "Sonniss GDC 2017 — CREATURES ZONE",
    "supplier": "MatiasMacSD",
+   "license": "sonniss-gdc-2.0"
+  },
+  "drain_suction": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 6of8/The Sound Pack Tree - This Library Sucks/253203 - Drain Suction 03.wav",
+   "sha256": "68e7e3288545315eb0520b5a98454db1f8f458cb5693bcec8138f00686ec316a",
+   "pack": "Sonniss GDC 2019 — This Library Sucks",
+   "supplier": "The Sound Pack Tree",
    "license": "sonniss-gdc-2.0"
   },
   "dry_ice_shriek_3": {
@@ -1207,6 +1231,14 @@
    "sha256": "bb3198e015e83a48a158f4bb21c97c572aee2f1eed0647eb6db7c58db87e9ecf",
    "pack": "Sonniss GDC 2020 — Footsteps",
    "supplier": "Wav Junction Sound Effects",
+   "license": "sonniss-gdc-2.0"
+  },
+  "puke_burst": {
+   "kind": "lib",
+   "file": "sonniss/2017/Sonniss.com - GDC 2017 - Game Audio Bundle Part 5of9/Joshua Reinhardt -  Ultimate Eats and Drinks/PUKE ON GUY_03_04_01_.wav",
+   "sha256": "b48c4ae1f82ad9a7d962117edd42108cf182608ca2e58a8eca0814986695bee1",
+   "pack": "Sonniss GDC 2017 — Ultimate Eats and Drinks",
+   "supplier": "Joshua Reinhardt",
    "license": "sonniss-gdc-2.0"
   },
   "quake_rumble": {

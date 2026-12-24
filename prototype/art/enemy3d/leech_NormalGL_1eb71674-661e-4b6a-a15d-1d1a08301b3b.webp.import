@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b7raveskqawoo"
-path.s3tc="res://.godot/imported/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.jpg-38a3f3f65a069fb03164cb2e43381e5d.s3tc.ctex"
+uid="uid://bfnaajup0ivo8"
+path.s3tc="res://.godot/imported/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.webp-d2c8a7ca0552ca9b38c801e1673d8bd1.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "646fb90edfd36765b4f7ee1a850e6163"
+"md5": "744cdbf8ec255089ce522fbf38929eb7"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.jpg"
-dest_files=["res://.godot/imported/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.jpg-38a3f3f65a069fb03164cb2e43381e5d.s3tc.ctex"]
+source_file="res://art/enemy3d/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.webp"
+dest_files=["res://.godot/imported/leech_NormalGL_1eb71674-661e-4b6a-a15d-1d1a08301b3b.webp-d2c8a7ca0552ca9b38c801e1673d8bd1.s3tc.ctex"]
 
 [params]
 

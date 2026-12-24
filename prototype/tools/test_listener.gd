@@ -1,7 +1,7 @@
 extends SceneTree
 ## Podsłuchacz w widoku 3D (raport Podsluchacz-AAA, etap 1): czuwa od pierwszej chwili, w obu zwrotach tak samo — bliższe kamerze ucho wyżej
 ## i bliższa dłoń zawieszona; światło oczu tylko na aktorach, od początku zapowiedzi do końca krzyku; pod niskim stropem łokcie poniżej głowy
-## i dłonie bez skoku przy śmierci; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
+## i dłonie bez skoku przy śmierci; etap 2: uszy i oczy po usłyszeniu, uszy położone przed krzykiem, poza krzyku na całe pole; zwłoki bez światła i bez sylwetki w mroku. Pozy z kodu, bez sprężyn uszu (te mierzy `test_enemy_springs.gd`).
 const Model := preload("res://scripts/enemy3d.gd")
 
 var failed := 0
@@ -42,6 +42,15 @@ func _run() -> void:
 	_watch()
 	_lamp()
 	_low()
+	_hark()
+	_shout()
+	_eyes_in_sockets()
+	_turns()
+	_late_packets()
+	_soft_noise()
+	_restart()
+	_exhale()
+	_late_windup()
 	if failed == 0:
 		print("[LISTENER] PASS")
 	quit(1 if failed else 0)
@@ -119,3 +128,344 @@ func _low() -> void:
 		var jump := maxf(_at(m, "LeftHand").distance_to(before[0]), _at(m, "RightHand").distance_to(before[1])) / Model.PX
 		check(jump < 1.5, "niski strop: dłonie bez skoku przy śmierci (%.2f px)" % jump)
 		m.free()
+
+## Kierunek ucha w układzie głowy (x — przód, y — góra): odczyt tego, co widać, a nie pól wewnętrznych.
+func _ear_dir(model: Node3D, tip: int) -> Vector3:
+	var sk: Skeleton3D = model._sk
+	var root_bone := sk.get_bone_parent(tip)
+	var head: int = model._b["Head"]
+	var turn := sk.get_bone_global_pose(head).basis.orthonormalized() * sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
+	return turn.inverse() * (sk.get_bone_global_pose(tip).origin - sk.get_bone_global_pose(root_bone).origin).normalized()
+
+func _windup(model: Node3D, from: float, to: float, fps: int, length: float, flip := false) -> void:
+	for i in range(roundi(from * fps), roundi(to * fps)):
+		model.motion_context({"grounded": true, "winding": true, "windup_duration": length, "windup_remaining": length - float(i) / fps})
+		model.pose(1.0 / fps, "windup", flip, Color.WHITE)
+
+## Krzyk: poza trwa całe pole ochronne (1,4 s) i dłonie nie przeskakują ani w jego środku, ani na końcu (dawniej klip kończył się po 0,6 s,
+## a dłoń skakała o 16 px w jednej klatce). Druga próba: dołączający widzi od razu krzyk, bez zdarzenia ciosu.
+func _shout() -> void:
+	var model := _make()
+	var sk: Skeleton3D = model._sk
+	var hands := [model._b["LeftHand"], model._b["RightHand"]]
+	var px: float = Model.PX
+	for joined in [false, true]:
+		_calm(model, 1.5, 60)
+		if not joined:
+			_windup(model, 0.0, 0.9, 60, 0.9)
+			model.trigger("attack")
+		var last := []
+		var jump := 0.0
+		var at := 0.0
+		var reach := 0.0
+		for i in 114:
+			var t := i / 60.0
+			model.motion_context({"grounded": true, "shield": t < 1.4})
+			model.pose(1.0 / 60.0, "windup" if t < 1.4 else "idle", false, Color.WHITE)
+			var now := []
+			for h: int in hands:
+				now.append(sk.global_transform * sk.get_bone_global_pose(h).origin)
+			if t > 0.2 and t <= 1.7:
+				for k in 2:
+					var d := (now[k] as Vector3).distance_to(last[k]) / px
+					if d > jump:
+						jump = d
+						at = t
+			if t > 0.4 and t < 1.0:
+				reach = maxf(reach, absf((now[0] as Vector3).x - (now[1] as Vector3).x) / px)
+			last = now
+		check(jump < 2.0, "krzyk%s: dłoń najwyżej 2 px na klatkę (%.2f px w %.2f s)" % [" u dołączającego" if joined else "", jump, at])
+		check(reach > 10.0, "krzyk%s: rozpiętość rąk widoczna z boku (%.1f px)" % [" u dołączającego" if joined else "", reach])
+
+## Trzy stopnie nasłuchu (etap 2): czuwa → usłyszał (uszy stają, błysk oczu) → zaraz krzyknie (uszy położone do tyłu). Obie długości zapowiedzi, 30/60/120 Hz.
+func _hark() -> void:
+	var model := _make()
+	var ear_a: int = model._sk.find_bone("ear_1_2")
+	var ear_b: int = model._sk.find_bone("ear_2_2")
+	for fps in [30, 60, 120, -60]:                 # ujemne: zwrot w lewo
+		var flip: bool = fps < 0
+		fps = absi(fps)
+		for length in [0.9, 1.17]:
+			_calm(model, 2.0, fps, flip)
+			var calm := [_ear_dir(model, ear_a), _ear_dir(model, ear_b)]
+			var dim: float = model._eye_light.light_energy if model._eye_light.visible else 0.0
+			var near := "RightHand" if _at(model, "RightHand").z > _at(model, "LeftHand").z else "LeftHand"
+			var lowest := INF
+			for k in 3:
+				_windup(model, 0.0334 * k, 0.0334 * (k + 1), fps, length, flip)
+				lowest = minf(lowest, _at(model, near).y)
+			var dip := (_at(model, near).y - lowest) / Model.PX
+			check(dip < 0.5, "zapowiedź prowadzi bliższą dłoń prosto pod pierś, bez opadnięcia niżej, %d Hz%s (%.1f px)" % [fps, " w lewo" if flip else "", dip])
+			_windup(model, 0.1, 0.17, fps, length, flip)
+			var alert := [_ear_dir(model, ear_a), _ear_dir(model, ear_b)]
+			var flash: float = model._eye_light.light_energy
+			_windup(model, 0.17, length - 0.05, fps, length, flip)
+			var folded := [_ear_dir(model, ear_a), _ear_dir(model, ear_b)]
+			var up := minf(alert[0].y - calm[0].y, alert[1].y - calm[1].y)
+			var back := minf(alert[0].x - folded[0].x, alert[1].x - folded[1].x)
+			check(up > 0.15 and flash > dim + 0.5, "usłyszał w 0,17 s: uszy w górę i błysk oczu, %d Hz%s / %.2f s (%.2f, lampa %.2f)" % [fps, " w lewo" if flip else "", length, up, flash])
+			check(back > 0.5, "przed krzykiem uszy położone do tyłu, %d Hz%s / %.2f s (%.2f)" % [fps, " w lewo" if flip else "", length, back])
+	# uszy i głowa liczone co klatkę od spoczynku: pół minuty czuwania (powolne przeszukiwanie i tiki „look”) niczego nie narasta
+	_calm(model, 3.0, 60)
+	var low := 9.0
+	var high := -9.0
+	var yaw_low := 9.0
+	var yaw_high := -9.0
+	var sk: Skeleton3D = model._sk
+	var head: int = model._b["Head"]
+	for i in 30 * 60:
+		_calm(model, 1.0 / 60.0, 60)
+		var d := _ear_dir(model, ear_a)
+		low = minf(low, d.y)
+		high = maxf(high, d.y)
+		var turn := sk.get_bone_global_pose(head).basis.orthonormalized() * sk.get_bone_global_rest(head).basis.orthonormalized().inverse()
+		var face := turn * Vector3.RIGHT
+		var yaw := rad_to_deg(atan2(face.z, face.x))
+		yaw_low = minf(yaw_low, yaw)
+		yaw_high = maxf(yaw_high, yaw)
+	check(high - low < 0.9 and yaw_high - yaw_low > 15.0 and yaw_high < 70.0 and yaw_low > -70.0, "30 s czuwania: ucho %.2f–%.2f, głowa %.0f–%.0f°" % [low, high, yaw_low, yaw_high])
+
+## Świecące oczy siedzą w oczodołach w każdej pozie. Czaszka modelu idzie za głową tylko w części (reszta wag: szyja, barki), więc kulki oczu idą
+## za skórą (SPEC `eye_skin`). Bez tego w krzyku świeciło czoło, 14 cm od oczodołu.
+func _eyes_in_sockets() -> void:
+	var m := _make()
+	var sk: Skeleton3D = m._sk
+	var skin_mesh: MeshInstance3D = null
+	for mi: MeshInstance3D in m._model.find_children("*", "MeshInstance3D", true, false):
+		if mi.skin != null:
+			skin_mesh = mi
+	var arr: Array = skin_mesh.mesh.surface_get_arrays(0)
+	var pts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / pts.size()
+	var off: Array = m._spec["eye_off"]
+	var head := sk.get_bone_global_rest(m._eye_bone).origin
+	var picks := []                               # wierzchołek przy każdym oku i jego odległość od kulki w spoczynku
+	for side in [-1.0, 1.0]:
+		var eye: Vector3 = head + m._eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + m._eye_side * float(off[2]) * side
+		var best := 0
+		for i in pts.size():
+			if pts[i].distance_squared_to(eye) < pts[best].distance_squared_to(eye):
+				best = i
+		picks.append([best, pts[best].distance_to(eye)])
+	var gap := func() -> float:
+		var worst := 0.0
+		var rel: Transform3D = sk.global_transform.affine_inverse() * (m._model as Node3D).global_transform
+		for k in 2:
+			var at := Vector3.ZERO
+			for j in range(int(picks[k][0]) * per, int(picks[k][0]) * per + per):
+				var bone := skin_mesh.skin.get_bind_bone(bones[j])
+				if bone < 0:
+					bone = sk.find_bone(skin_mesh.skin.get_bind_name(bones[j]))
+				at += weights[j] * (sk.get_bone_global_pose(bone) * skin_mesh.skin.get_bind_pose(bones[j]) * pts[picks[k][0]])
+			worst = maxf(worst, (rel * (m._eyes[k] as Node3D).position).distance_to(at) - float(picks[k][1]))
+		return worst
+	for flip in [false, true]:
+		_calm(m, 1.0, 60, flip)
+		check(gap.call() < 0.02, "oczy w oczodołach w czuwaniu%s (%.3f m)" % [" w lewo" if flip else "", gap.call()])
+	_calm(m, 0.5)
+	_windup(m, 0.0, 0.45, 60, 0.9)
+	check(gap.call() < 0.02, "oczy w oczodołach w zapowiedzi (%.3f m)" % gap.call())
+	_windup(m, 0.45, 0.9, 60, 0.9)
+	m.trigger("attack")
+	var worst := 0.0
+	for i in 80:
+		m.motion_context({"grounded": true, "shield": true})
+		m.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		worst = maxf(worst, gap.call())
+	check(worst < 0.02, "oczy w oczodołach przez cały krzyk (%.3f m)" % worst)
+	m.free()
+
+## Kierunek, w który patrzy twarz (świat): obrót ciała, wyprzedzenie głowy w zwrocie i przeszukiwanie razem.
+func _head_look(model: Node3D) -> Vector3:
+	var sk: Skeleton3D = model._sk
+	var head: int = model._b["Head"]
+	return (sk.global_transform.basis * sk.get_bone_global_pose(head).basis.orthonormalized() * sk.get_bone_global_rest(head).basis.orthonormalized().inverse() * Vector3.RIGHT).normalized()
+
+## Zwroty (recenzja etapu 2): w czuwaniu głowa i uszy przechodzą przez środek płynnie w każdej chwili przeszukiwania i przy nasłuchu; po krzyku stopy
+## przestępują, zamiast kręcić się w miejscu razem z biodrami.
+func _turns() -> void:
+	var model := _make()
+	var ear: int = model._sk.find_bone("ear_1_2")
+	var flip := false
+	_calm(model, 2.0)
+	for soft in [false, true]:
+		var jump := 0.0
+		var ear_jump := 0.0
+		for turn in 8:
+			_calm(model, 0.85, 60, flip)                     # 8 zwrotów rozrzuconych po całym cyklu przeszukiwania (6,4 s)
+			flip = not flip
+			var last := _head_look(model)
+			var last_ear := _ear_dir(model, ear)
+			for i in 26:
+				if soft:
+					model.heed = Vector3(80.0, -4.0, 1.0)
+				_calm(model, 1.0 / 60.0, 60, flip)
+				jump = maxf(jump, rad_to_deg(last.angle_to(_head_look(model))))
+				ear_jump = maxf(ear_jump, rad_to_deg(last_ear.angle_to(_ear_dir(model, ear))))
+				last = _head_look(model)
+				last_ear = _ear_dir(model, ear)
+			model.heed = Vector3.ZERO
+		check(jump < 33.0 and ear_jump < 14.0, "zwrot w czuwaniu%s: głowa i ucho bez skoku (%.1f°, %.1f° na klatkę)" % [" przy nasłuchu" if soft else "", jump, ear_jump])
+	model.free()
+	model = _make()
+	_calm(model, 1.5)
+	_windup(model, 0.0, 0.9, 60, 0.9)
+	model.trigger("attack")
+	for i in 84:
+		model.motion_context({"grounded": true, "shield": true})
+		model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	var slide := 0.0
+	var feet := {"LeftFoot": _at(model, "LeftFoot"), "RightFoot": _at(model, "RightFoot")}
+	var floor_y := {"LeftFoot": feet["LeftFoot"].y, "RightFoot": feet["RightFoot"].y}
+	for i in 24:
+		_calm(model, 1.0 / 60.0, 60, true)
+		for f: String in feet:
+			var now := _at(model, f)
+			if now.y - float(floor_y[f]) < 0.4 * Model.PX and (feet[f] as Vector3).y - float(floor_y[f]) < 0.4 * Model.PX:
+				slide = maxf(slide, Vector2(now.x - feet[f].x, now.z - feet[f].z).length() / Model.PX)
+			feet[f] = now
+	check(slide < 0.8, "zwrot tuż po krzyku: stopa na ziemi nie ślizga się (%.2f px na klatkę)" % slide)
+	model.free()
+
+## Kolejność paczek w sieci: stan krzyku przed zdarzeniem ciosu albo zdarzenie na długo przed stanem — krzyk nigdy się nie cofa.
+func _late_packets() -> void:
+	for event_late in [true, false]:
+		var model := _make()
+		_calm(model, 1.0)
+		_windup(model, 0.0, 0.9, 60, 0.9)
+		var back := 0.0
+		var last: float = model._motion_time
+		if not event_late:
+			model.trigger("attack")
+			for i in 18:                                     # 0,3 s bez paczki stanu: zapowiedź wygasła do zera, krzyk już trwa
+				model.motion_context({"grounded": true, "winding": true, "windup_duration": 0.9, "windup_remaining": 0.0})
+				model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+				back = maxf(back, last - model._motion_time)
+				last = model._motion_time
+		for i in 60:
+			model.motion_context({"grounded": true, "shield": true})
+			if event_late and i == 6:
+				model.trigger("attack")
+			model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+			back = maxf(back, last - model._motion_time)
+			last = model._motion_time
+		check(back < 0.001 and model._clip == "attack", "sieć: %s — krzyk się nie cofa (%.2f s)" % ["zdarzenie po stanie" if event_late else "stan 0,3 s po zdarzeniu", back])
+		model.free()
+
+## Cichy hałas (`heed`): oba uszy w górę, z przodu do przodu, zza pleców do tyłu — tak samo w obu zwrotach.
+func _soft_noise() -> void:
+	for flip in [false, true]:
+		var got := {}
+		for way in [0, 1, -1]:                          # nic, przed nim, za nim
+			var model := _make()
+			_calm(model, 1.5, 60, flip)
+			var sum := Vector3.ZERO
+			for i in 60:
+				model.heed = Vector3(80.0 * way * (-1.0 if flip else 1.0), -4.0, absf(way))
+				_calm(model, 1.0 / 60.0, 60, flip)
+				if i >= 40:
+					sum += (_ear_dir(model, model._sk.find_bone("ear_1_2")) + _ear_dir(model, model._sk.find_bone("ear_2_2"))) / 40.0
+			got[way] = sum
+			model.free()
+		check(got[1].y - got[0].y > 0.1 and got[-1].y - got[0].y > 0.1 and got[1].x - got[-1].x > 0.3,
+			"cichy hałas%s: uszy w górę i ku źródłu (%.2f, %.2f, %.2f)" % [" w lewo" if flip else "", got[1].y - got[0].y, got[-1].y - got[0].y, got[1].x - got[-1].x])
+
+## Restart po śmierci w zapowiedzi: uszy i oczy zaczynają od spokoju.
+func _restart() -> void:
+	var model := _make()
+	_calm(model, 1.0)
+	var calm := _ear_dir(model, model._sk.find_bone("ear_1_2"))
+	_windup(model, 0.0, 0.12, 60, 0.9)
+	model.heed = Vector3(80.0, -4.0, 1.0)
+	model.die()
+	model.revive()
+	_calm(model, 1.0 / 60.0)
+	var off := rad_to_deg(calm.angle_to(_ear_dir(model, model._sk.find_bone("ear_1_2"))))
+	check(off < 12.0 and not model._eye_light.visible, "restart: uszy w spoczynku i bez błysku oczu (%.0f°)" % off)
+	model.free()
+	# żywy w środku krzyku (i w środku zapowiedzi): licznik `resets` od razu wraca go do czuwania, nie dogrywa klipu
+	for shout in [true, false]:
+		model = _make()
+		model.motion_context({"grounded": true, "resets": 3})
+		_calm(model, 1.0)
+		calm = _ear_dir(model, model._sk.find_bone("ear_1_2"))
+		var hand := _at(model, "LeftHand")
+		_windup(model, 0.0, 0.9 if shout else 0.6, 60, 0.9)
+		if shout:
+			model.trigger("attack")
+			for i in 30:
+				model.motion_context({"grounded": true, "shield": true, "resets": 3})
+				model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		var before := _at(model, "LeftHand").distance_to(hand) / Model.PX
+		model.motion_context({"grounded": true, "resets": 4})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		off = rad_to_deg(calm.angle_to(_ear_dir(model, model._sk.find_bone("ear_1_2"))))
+		var dropped: bool = model._clip == "" and model._motion_weight == 0.0
+		for i in 12:                                       # dłoń dochodzi do pozy czuwania w 0,2 s
+			model.motion_context({"grounded": true, "resets": 4})
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var left := _at(model, "LeftHand").distance_to(hand) / Model.PX
+		check(before > 4.0 and left < 2.0 and off < 12.0 and dropped and not model._eye_light.visible,
+			"restart żywego w %s: od razu czuwa (dłoń %.1f → %.1f px, ucho %.0f°)" % ["krzyku" if shout else "zapowiedzi", before, left, off])
+		model.free()
+	# krzyk i restart w jednej klatce widoku (rzadsze odświeżanie poza kadrem, dwa zdarzenia naraz z sieci): krzyk jest sprzed restartu
+	model = _make()
+	model.motion_context({"grounded": true, "resets": 3})
+	_calm(model, 0.5)
+	model.motion_context({"grounded": true, "resets": 4})
+	model.trigger("attack")
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var quiet: bool = model._clip == ""
+	model.motion_context({"grounded": true, "resets": 4})
+	model.trigger("attack")
+	check(quiet and model._clip == "attack", "restart w jednej klatce z krzykiem: nie odgrywa starego krzyku, następny już tak")
+	model.free()
+	# dołączający po kilku restartach widzi trwający krzyk — pierwsza wartość licznika niczego nie gasi
+	model = _make()
+	model.motion_context({"grounded": true, "shield": true, "resets": 2})
+	model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	model.motion_context({"grounded": true, "shield": true, "resets": 2})
+	model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	check(model._clip == "attack" and model._shouting, "restart: dołączający w krzyku widzi krzyk")
+	model.free()
+
+## Wydech po polu (0,42 s): uszy od razu wstają i nie drżą. Dawniej leżały płasko i drżały do końca klipu.
+func _exhale() -> void:
+	var model := _make()
+	_calm(model, 1.0)
+	_windup(model, 0.0, 0.9, 60, 0.9)
+	model.trigger("attack")
+	var bone: int = model._sk.find_bone("ear_1_2")
+	for i in 84:
+		model.motion_context({"grounded": true, "shield": true})
+		model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+	var folded: float = model._hark_fold
+	var shake := 0.0
+	var last := Vector3.ZERO
+	for i in 24:
+		model.motion_context({"grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var dir := _ear_dir(model, bone)
+		if i > 10:
+			shake = maxf(shake, rad_to_deg(dir.angle_to(last)))
+		last = dir
+	check(folded > 0.99 and model._hark_fold < 0.01 and shake < 2.0, "wydech: uszy wstają zaraz po polu i nie drżą (%.2f → %.2f, %.1f°/klatkę)" % [folded, model._hark_fold, shake])
+	model.free()
+
+## Zapowiedź spóźniona o jedną paczkę (zostało jeszcze 0,02 s) po zdarzeniu krzyku nie cofa go do zapowiedzi.
+func _late_windup() -> void:
+	var model := _make()
+	_calm(model, 1.0)
+	_windup(model, 0.0, 0.9, 60, 0.9)
+	model.trigger("attack")
+	var back := 0.0
+	var last: float = model._motion_time
+	for i in 30:
+		model.motion_context({"grounded": true, "winding": true, "windup_duration": 0.9, "windup_remaining": 0.02})
+		model.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		back = maxf(back, last - model._motion_time)
+		last = model._motion_time
+	check(back < 0.001, "sieć: spóźniona paczka zapowiedzi nie cofa krzyku (%.2f s)" % back)
+	model.free()
