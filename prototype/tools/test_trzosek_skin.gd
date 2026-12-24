@@ -190,6 +190,7 @@ func _restart() -> void:
 	_step(e, "idle", 0.0, {"washes": 2})             # dołączający po dwóch restartach
 	_seq += 1
 	_step(e, "idle", 0.0, {"washes": 2, "hit_at": Vector2(3.0, -8.0), "hp_frac": 0.8})
+	_ok(int((e.get("_pins") as BodyWounds).count()) == 1, "dołączający po restartach: zastany licznik nic nie zmywa, pierwsza kula rani")
 	_bite(e, "bite")
 	_step(e, "idle", 0.0, {"washes": 2, "hp_frac": 1.0})
 	_ok(int((e.get("_pins") as BodyWounds).count()) == 1 and (_par(e, "gore") as Vector4).w > 0.0, "uleczony do pełna: rana i krew na pysku zostają")
@@ -199,6 +200,14 @@ func _restart() -> void:
 	_seq += 1
 	_step(e, "idle", 0.0, {"washes": 3, "hit_at": Vector2(3.0, -8.0), "hp_frac": 0.8})
 	_ok(int((e.get("_pins") as BodyWounds).count()) == 1, "nowa kula znów rani")
+	_seq += 1
+	_step(e, "idle", 0.0, {"washes": 3, "alive": false, "hp_frac": 0.0})
+	e.revive()                                     # zabity wstaje w tym samym restarcie, który podnosi licznik
+	_step(e, "idle", 0.0, {"washes": 0, "hp_frac": 1.0})
+	var risen := int((e.get("_pins") as BodyWounds).count())
+	_seq += 1
+	_step(e, "idle", 0.0, {"washes": 0, "hit_at": Vector2(3.0, -8.0), "hp_frac": 0.8})
+	_ok(risen == 0 and int((e.get("_pins") as BodyWounds).count()) == 1, "wskrzeszony w restarcie: czysty (%d), a kula znów rani" % risen)
 	e.queue_free()
 
 func _puffs(list: Array) -> Array:

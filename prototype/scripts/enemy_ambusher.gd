@@ -446,7 +446,8 @@ func lands_on(p: Node2D) -> bool:
 			return false
 	return true
 
-## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop, bit 3 — spadek z zasadzki, bit 4 — odskok.
+## Stan dla klientów: bit 0 — poruszenie, bit 1 — dłonie puściły strop, bit 2 — skok pod strop, bit 3 — spadek z zasadzki, bit 4 — odskok,
+## bity 5–6 — `washes`.
 func net_bits() -> int:
 	return (1 if stirring() else 0) | (2 if letting_go() else 0) | (4 if climbing() else 0) | (8 if dropping() else 0) | (16 if hopping() else 0) | washes << 5
 

@@ -401,7 +401,8 @@ func heading(dx: float) -> float:
 func server_facing() -> bool:
 	return e.winding or (e.active and (NoiseMgr.is_server() or face_off or downed or veering or e._ai == e.Ai.RETREAT or e._still_t >= e.MOVE_HOLD))
 
-## Stan dla klientów: bit 0 — `face_off`, bit 1 — `arcing`, bit 2 — `entering`, bit 3 — `coiled`, bit 4 — `downed`, bit 5 — `veering`, bity 6–7 — `mass`.
+## Stan dla klientów: bit 0 — `face_off`, bit 1 — `arcing`, bit 2 — `entering`, bit 3 — `coiled`, bit 4 — `downed`, bit 5 — `veering`, bity 6–7 — `mass`,
+## 8–9 — `boards`, 10–11 — `washes`.
 func net_bits() -> int:
 	return (1 if face_off else 0) | (2 if arcing else 0) | (4 if entering else 0) | (8 if coiled else 0) | (16 if downed else 0) | (32 if veering else 0) | mass << 6 | boards << 8 | washes << 10
 

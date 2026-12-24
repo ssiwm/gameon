@@ -7067,9 +7067,16 @@ func _wash_net(e: Node2D) -> bool:
 	for i in 4:
 		var was := int(e.view_info()["washes"])
 		e.reset_enemy()
+		var pack: bool = "boards" in e._beh                  # sąsiednie bity Trzoska: deski, które rozdrapuje
+		if pack:
+			e._beh.boards = 2
 		var now := int(e.view_info()["washes"])
 		var bits: int = e._beh.net_bits()
 		e._beh.washes = was
+		if pack:
+			e._beh.boards = 0
 		e._beh.apply_net_bits(bits)
+		e._beh.apply_pose_bits(bits)
+		ok = ok and (not pack or int(e._beh.boards) == 2)
 		ok = ok and now != was and int(e.view_info()["washes"]) == now and e._beh.net_bits() == bits
 	return ok
