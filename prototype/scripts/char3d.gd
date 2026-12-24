@@ -1177,6 +1177,7 @@ const FOOT_UP_V := 12.0                      ## m/s: najszybsze podnoszenie stop
 const FOOT_UP_AHEAD := 0.06                  ## s: pod górę stopa podnosi się na stopień, do którego ciało dojdzie za tyle
 const FOOT_OVER_LIM := 0.25                  ## m: stopa ściągana ku ciału podnosi się nad `_leg_lim` najwyżej tyle, zamiast sięgać nad biodro
 const FOOT_RISE_V := 9.0                     ## m/s: najszybsze schodzenie względem ciała, które samo zbiega albo spada
+const FOOT_BACK_V := 4.5                     ## m/s: ... w biegu tyłem, gdzie noga prostuje się za ciałem i spadek o stopień w jednej klatce widać najbardziej
 const STAND_STEP := Vector2(0.42, 0.30)      ## m: na postoju stopa najwyżej tyle wyżej albo niżej niż grunt pod ciałem (stojąc, w kucaniu)
 const STAND_RATE := 2.5                      ## m/s: cofnięcie modelu nad próg i powrót stopy pod ciało w locie
 const FOOT_HALF := 1.9                       ## px: pół buta z zapasem — bliżej podstopnia model stoi na wyższym stopniu
@@ -5090,7 +5091,7 @@ static func _contact_events(tr: Dictionary, stand := 0.0) -> Dictionary:
 		while best > 3 and stand > 0.0 and absf((pts[(best_a + best - 1) % n] as Vector3).x - (pts[(best_a + best - 2) % n] as Vector3).x) * n < STAND_SPEED * stand:
 			best -= 1
 		var b := (best_a + best) % n
-		out[side] = [float(best_a) / n, float(b) / n, (pts[best_a] as Vector3).x, (pts[(b - 1 + n) % n] as Vector3).x]
+		out[side] = [float(best_a) / n, float(b) / n, (pts[best_a] as Vector3).x, (pts[b if stand > 0.0 else (b - 1 + n) % n] as Vector3).x]      # wstecz stopa ląduje dokładnie w fazie końca
 	return out
 
 ## Zdarzenia podpory obecnej mieszanki kroku (`_contact_events`): przeważający stan kroku, w biegu najbliższy pomiar mieszanki truchtu.
@@ -6528,17 +6529,19 @@ func _near_up(x: float, z: float) -> float:
 	return need
 
 ## Grunt lądowania stopy (px): stopa dosuwa się jeszcze przez klatkę — pod górę może wejść w podstopień i staje wtedy od razu na nim.
-func _land_up(x: float, z: float, delta: float) -> float:
-	var g := float(_ground_at(x, z, LAND_MARGIN)[0])
+func _land_up(x: float, z: float, delta: float, margin := LAND_MARGIN) -> float:
+	var g := float(_ground_at(x, z, margin)[0])
 	if is_nan(g) or _line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x <= 0.0:
 		return g
-	var ahead := float(_ground_at(x + _v_skel * delta, z, LAND_MARGIN)[0])
+	var ahead := float(_ground_at(x + _v_skel * delta, z, margin)[0])
 	return ahead if not is_nan(ahead) and ahead - g > FOOT_UP_V * WP_PER_M * delta else g
 
-## px: o tyle stopa jest jeszcze nad swoim torem po zejściu z krawędzi stopnia (`rise`), krok dalej.
-func _sink_rise(st: Dictionary, delta: float) -> float:
+## px: o tyle stopa jest jeszcze nad swoim torem po zejściu z krawędzi stopnia (`rise`), krok dalej. `steady`: stałą prędkością aż do gruntu (podpora biegu tyłem jest za krótka na wolne dochodzenie).
+func _sink_rise(st: Dictionary, delta: float, steady := false) -> float:
 	var r := float(st.get("rise", 0.0))
 	var down := maxf(-_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, _body_vy)
+	if steady:
+		return maxf(r - (FOOT_BACK_V * WP_PER_M + maxf(down, 0.0)) * delta, 0.0)
 	return maxf(r * exp(-delta / FOOT_RISE_T), r - (FOOT_RISE_V * WP_PER_M + maxf(down, 0.0)) * delta)
 
 ## Czy między ciałem a miejscem `dx` (px) jest wysoki próg w dół (`BIG_STEP`), a nie zwykłe schody. Grunt poza zasięgiem sondy (NAN)
@@ -6747,6 +6750,8 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	var since := fposmod((u - td) * dir, 1.0)                    # od lądowania
 	var g_abs := NAN
 	var tilt := 0.0
+	var runs_back := _ev_back and _run_shares().x > 0.5
+	var margin := 0.0 if runs_back else LAND_MARGIN              # tyłem palce są ostatnie: czubek tuż za krawędzią to jeszcze nie podpora
 	var early := free
 	if not early and _big_w < 0.5 and since < span and bool(st.get("c", false)) and not is_nan(_line_abs) and not is_nan(float(st.get("lock", NAN))):
 		# zbieganie: stopa za biodrami wysoko nad linią terenu odrywa się, zanim klip skończy podporę (dalej leci jak w locie)
@@ -6759,13 +6764,13 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if since < span and not early and not bool(st.get("up", false)):
 		if not bool(st.get("c", false)) or is_nan(float(st.get("lock", NAN))):
 			var land := float(st.get("to", NAN))                  # właśnie wylądowała: na przewidzianym gruncie, chyba że pod stopą jest wyżej
-			var near := _land_up(x, z, delta)
+			var near := _land_up(x, z, delta, margin)
 			if not is_nan(near):
 				under_abs = _body_y - near
 			if is_nan(land):
 				land = under_abs
 			elif not is_nan(under_abs):
-				land = under_abs if bool(under[2]) else minf(land, under_abs)
+				land = under_abs if bool(under[2]) or (runs_back and under_abs - land < BIG_STEP) else minf(land, under_abs)
 			st["lock"] = land if not is_nan(land) else _body_y
 			st["c"] = true
 			st["to"] = NAN
@@ -6777,7 +6782,7 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 				if under_abs - float(st["lock"]) >= SLOPE_FOLLOW:      # zsunęła się z krawędzi na zbocze (zwrot): opada na nie płynnie
 					st["rise"] = float(st["rise"]) + under_abs - float(st["lock"])
 				st["lock"] = under_abs
-		st["rise"] = _sink_rise(st, delta)
+		st["rise"] = _sink_rise(st, delta, runs_back)
 		g_abs = float(st["lock"]) - float(st["rise"])
 		tilt = float(under[1])
 		st["w"] = 1.0
@@ -6808,7 +6813,7 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 		var s := clampf(fposmod(since - s0, 1.0) / maxf(fposmod(1.0 - s0, 1.0), 0.01), 0.0, 1.0)
 		var t_to := (1.0 - since) / maxf(absf(_cyc_rate), 0.05)    # s do lądowania
 		var pull := float(st.get("pull", 0.0))
-		var land := _ground_at(x_td + pull + _v_skel * t_to, z, LAND_MARGIN)
+		var land := _ground_at(x_td + pull + _v_skel * t_to, z, margin)
 		if not is_nan(float(land[0])) and float(land[0]) > _leg_lim + _line_slope * _to_px(Vector3(_v_skel * t_to, 0.0, 0.0)).x:
 			# lądowałaby nad biodrem (w górę zbocza): krótszy krok
 			pull = clampf(move_toward(x_td + pull, _under_body(side, x_td), FOOT_PULL_RATE.x * delta) - x_td, -FOOT_PULL_MAX, FOOT_PULL_MAX)
@@ -6853,9 +6858,10 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if st.has("h"):
 		var climb := maxf(_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, 0.0)      # pod górę: tyle szybciej, ile wznosi się ciało
 		g_abs = maxf(g_abs, float(st["h"]) - (FOOT_UP_V * WP_PER_M + climb) * delta)
-		if st.has("high"):                                           # krok zaczęty ze stopą w górze: w dół też ruchem, aż dogoni swój tor
+		var fall := FOOT_BACK_V if runs_back else FOOT_RISE_V
+		if st.has("high") or fall < FOOT_RISE_V:                                           # krok zaczęty ze stopą w górze: w dół też ruchem, aż dogoni swój tor
 			var down := maxf(maxf(-_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, _body_vy), 0.0)
-			var low := float(st["h"]) + (FOOT_RISE_V * WP_PER_M + down) * delta
+			var low := float(st["h"]) + (fall * WP_PER_M + down) * delta
 			if g_abs > low:
 				g_abs = low
 			else:

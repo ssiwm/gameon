@@ -6,6 +6,7 @@ extends "res://tools/test_leg_mesh.gd"
 ## Bez `_foot_latch` poślizg w tych samych przebiegach: płasko 238 px, zbocze 616 px, stopnie 8 px 592 px, stopnie 16 px 509 px, lądowania 119 px, zatrzymania z biegu 43 px.
 ## Bez startu kroku z wysokości stopy (`high` w `_step_ground`) stopa po zawróceniu spada w jednej klatce o 0,65 m.
 ## W pełnym biegu (`run`, przodem i tyłem) but w wymachu nie szura po ziemi; bez `_swing_clear` poślizg 249 px, z nim 13 px.
+## W biegu tyłem po stopniach 8 px (`back`) but w podporze dotyka stopnia i nie spada o stopień w jednej klatce obrazu; dawniej bez dotknięcia 77 ze 144 podpór i 0,53 m.
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd            # cztery tereny, lądowania, zatrzymania i zawroty naraz (procesy potomne)
 ##   godot --headless --path prototype -s tools/test_crouch_feet.gd -- --ter=slope
 const TOUCH := 0.015                         ## m: podeszwa bliżej gruntu dotyka go
@@ -14,12 +15,14 @@ const LEG_STEP := 0.34                       ## m: kostka przesuwa się względe
 const LEG_STEP_RUN := 0.40                   ## m: ... gdy hamuje z biegu
 const LEG_STEP_LOOP := 0.45                  ## m: ... w pełnym biegu, także po zeskoku ze stopnia
 const DROP := 0.32                           ## m: po zawróceniu, w klatce zmiany kroku na postój albo odwrotnie, kostka opada względem bioder najwyżej tyle
+const BACK_MISS := 0.18                      ## część podpór w biegu tyłem, w których podeszwa ani razu nie jest bliżej stopnia niż 4 cm (przodem 0,19)
+const BACK_DROP := 0.40                      ## m: tyle kostka opada tam względem bioder najwyżej w 1/30 s (przodem 0,34)
 const PHASES := 16
 const WHO := ["male_scav", "male_medic", "male_hazmat", "female_scav"]
 const HANG := 0.03                           ## m: ciało stoi na gruncie, a obie podeszwy są wyżej — postać wisi
 const HANG_MAX := {"flat": 2, "slope": 2, "dig12": 2, "terrace": 5, "landing": 1, "stop": 6, "turn": 6, "run": 14}      ## klatek z rzędu; po zeskoku z 16 px noga dochodzi do gruntu kilka klatek po ciele
 ## teren → [suma poślizgu ze wszystkich przebiegów, największy w jednej klatce] (px)
-const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6], "run": [20.0, 2.4]}
+const MAX := {"flat": [1.5, 0.6], "slope": [18.0, 2.4], "dig12": [6.0, 1.3], "terrace": [16.0, 1.4], "landing": [2.0, 0.5], "stop": [4.0, 1.6], "turn": [2.0, 0.6], "run": [20.0, 2.4], "back": []}
 
 func _process(_d: float) -> bool:
 	var ter := ""
@@ -27,7 +30,7 @@ func _process(_d: float) -> bool:
 		if a.begins_with("--ter="):
 			ter = a.trim_prefix("--ter=")
 	if MAX.has(ter):
-		quit(0 if _one(ter) else 1)
+		quit(0 if (_back_stairs() if ter == "back" else _one(ter)) else 1)
 		return true
 	var jobs := {}
 	for t: String in MAX:
@@ -118,6 +121,40 @@ func _one(ter: String) -> bool:
 	if "--v" in OS.get_cmdline_user_args():
 		print("\n".join(_log))
 	print("[CROUCH-FEET] %s  %s: poślizg razem %.1f px (≤ %.1f), w klatce %.2f px (≤ %.1f) %s; krok kostki %.2f m (≤ %.2f) %s; postać wisi %d kl. (≤ %d) %s; klatek styku %d" % ["PASS" if ok else "FAIL", ter, sum, lim[0], top[0], lim[1], top[1], leg[0], leg_max, leg[1], hung[0], HANG_MAX[ter], hung[1], touched])
+	return ok
+
+## Bieg tyłem w dół stopni 8 px w różnych fazach kroku: czy but ląduje na stopniu i jak szybko opada (co druga klatka, jak na obrazie 30 kl./s).
+func _back_stairs() -> bool:
+	_line = Line2D.new()
+	_mark = ColorRect.new()
+	root.add_child(_line)
+	root.add_child(_mark)
+	var stands := 0
+	var miss := 0
+	var drop := [0.0, ""]
+	for who: String in ["male_hazmat", "female_medic", "male_scav"]:
+		for k in 6:
+			_start(["bieg tyłem", "dig12", "run", true, false, -70.0 + 2.0 * k, 110, who, {20: "1"}])
+			var low := {}
+			var ys := {"Left": [], "Right": []}
+			for i in 110:
+				_step()
+				if _tick < 50:
+					continue
+				for side: String in ys:
+					if bool((_c._ft[side] as Dictionary).get("c", false)):
+						low[side] = minf(float(low.get(side, INF)), _c._sole_gap(side).x)
+					elif low.has(side):                                  # koniec podpory
+						stands += 1
+						miss += int(float(low[side]) > 0.04)
+						low.erase(side)
+					var a: Array = ys[side]
+					a.append(_c._gp(_c._b[side + "Foot"]).origin.y - _c._gp(_c._b["Hips"]).origin.y)
+					if a.size() > 2 and float(a[-3]) - float(a[-1]) > float(drop[0]):
+						drop = [float(a[-3]) - float(a[-1]), "%s %d, klatka %d" % [who, k, _tick]]
+			_c.free()
+	var ok := stands > 100 and miss <= BACK_MISS * stands and float(drop[0]) <= BACK_DROP
+	print("[CROUCH-FEET] %s  back: podpory bez dotknięcia stopnia %d z %d (≤ %.0f%%); opadanie stopy %.2f m w 1/30 s (≤ %.2f) %s" % ["PASS" if ok else "FAIL", miss, stands, 100.0 * BACK_MISS, drop[0], BACK_DROP, drop[1]])
 	return ok
 
 ## Przebiegi w układzie `CASES` z test_leg_mesh.gd.
