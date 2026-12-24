@@ -157,6 +157,14 @@ LOOSE = {
                 "head": {"from": 1.50, "to": 1.57, "tilt": 0.35}},
 }
 
+## czaszka sztywna rodzajów bez `LOOSE` (raport Podsluchacz-AAA): auto-wagi dały twarzy Podsłuchacza ok. 45% kości głowy, a resztę szyi, barkom
+## i tułowiowi — uniesiona ręka ciągnęła policzek, a oczy z kodu wysuwały się z oczodołów. `from` / `to` / `tilt` jak w `LOOSE["head"]` (przejście szyi
+## w czaszkę), `jaw` — otwarta żuchwa zwisa przed szyją poniżej tego przejścia: x od / do i dolna granica z, `neck` — słup szyi, który traci wagi rąk:
+## z od / do i |y| do / od, `smooth` — przebiegi wygładzenia udziału po krawędziach siatki. Kształt i UV bez zmian.
+SKULL = {
+    "podsluchacz": {"from": 1.45, "to": 1.53, "tilt": 0.35, "jaw": (0.045, 0.070, 1.335), "neck": (1.38, 1.44, 0.06, 0.09), "smooth": 3},
+}
+
 
 def arg(name, default=None):
     for a in sys.argv[sys.argv.index("--") + 1:]:
@@ -311,6 +319,15 @@ def place_graph(pts, me, pid):
         out[a].append((int(b), d))
         out[b].append((int(a), d))
     return at, out
+
+
+def smooth_places(f, pts, me, pid, passes):
+    """Udział `f` (N) wygładzony po krawędziach siatki; duplikaty w szwach UV dostają tę samą wartość."""
+    at = (np.bincount(pid, f) / np.bincount(pid))
+    near = place_graph(pts, me, pid)[1]
+    for _ in range(passes):
+        at = np.array([0.5 * at[i] + 0.5 * (sum(at[j] for j, _d in nb) / len(nb)) if nb else at[i] for i, nb in enumerate(near)])
+    return at[pid]
 
 
 def thickness(pts, me, pid):
@@ -614,7 +631,7 @@ def seg_dist(p, a, b):
     return np.linalg.norm(p - (a + t[:, None] * ab), axis=1), t
 
 
-def reweight(body, arm, chains, spec=None):
+def reweight(body, arm, chains, spec=None, skull_spec=None):
     me = body.data
     hair = side = None
     if spec:
@@ -676,6 +693,19 @@ def reweight(body, arm, chains, spec=None):
         arm_w = w[:, arm_cols].sum(axis=1)
         free = np.where(arm_w > 0.0, 0.0, 1.0)
         print("LOOSE wagi rąk przeniesione: %.1f, szyi, głowy i tułowia z tkaniny na biodra: %.1f" % (gone.sum(), cut.sum()))
+    if skull_spec:
+        k0, k1, y0, y1 = skull_spec["neck"]
+        changed |= strip(smoothstep(k0, k1, pts[:, 2]) * (1.0 - smoothstep(y0, y1, np.abs(pts[:, 1]))), "mixamorig:Neck") > 0.0
+        x0, x1, jz = skull_spec["jaw"]
+        skull = np.maximum(smoothstep(skull_spec["from"], skull_spec["to"], pts[:, 2] + skull_spec["tilt"] * pts[:, 0]),
+                           smoothstep(x0, x1, pts[:, 0]) * (pts[:, 2] > jz))
+        skull = smooth_places(skull, pts, me, pid, skull_spec["smooth"])
+        w[:] *= (1.0 - skull)[:, None]
+        w[:, groups["mixamorig:Head"]] += skull
+        changed |= skull > 0.0
+        arm_w = w[:, arm_cols].sum(axis=1)
+        free = np.where(arm_w > 0.0, 0.0, 1.0)
+        print("SKULL wierzchołki w całości na głowie: %d, w przejściu: %d" % (int((skull > 0.999).sum()), int(((skull > 0.001) & (skull <= 0.999)).sum())))
     for ch in chains:
         names = bone_names(ch)
         for name in names:
@@ -942,7 +972,7 @@ def main():
         elif ch["kind"] == "strands":
             expand_strands(ch)
     add_bones(arm, chains)
-    reweight(body, arm, chains, LOOSE.get(kind))
+    reweight(body, arm, chains, LOOSE.get(kind), SKULL.get(kind))
     pre = arg("--preview")
     if pre:
         preview(arm, chains, pre)

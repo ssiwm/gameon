@@ -16,6 +16,8 @@ const SETTLE := 24                       ## klatek pozy przed zrzutem (klipy i s
 const VEIN_AWAKE := {"state": 1, "phase": 1, "move": 0, "maw_open": true, "face": 0.35, "alive": true, "strike_t": INF}
 ## Pijawka bierze stan z kontraktu widoku (`leech.gd: view_info`): zdrowa i wynurzona. Wystaje z wody, więc portret też ma taflę (`_water`).
 const LEECH_UP := {"alive": true, "phase": 1, "hidden": false}
+## Podsłuchacz w chwili, gdy usłyszał gracza: początek zapowiedzi krzyku, tuż po błysku oczu, uszy jeszcze stoją.
+const HEARD := {"winding": true, "windup_duration": 0.9, "windup_remaining": 0.6}
 ## [rodzaj, kierunek kamery (od modelu), animacja, dłuższy bok (domyślnie MAX_SIDE), stan dla `motion_context`, klatek pozy (domyślnie SETTLE), promień tafli w m (0 — bez wody)]
 const JOBS := [
 	["trzosek", Vector3(0.75, 0.22, 1.0), "idle"],
@@ -23,7 +25,7 @@ const JOBS := [
 	["wolek", Vector3(0.55, 0.12, 1.0), "idle"],
 	["skoczek", Vector3(0.55, 0.25, 1.0), "idle"],
 	["slepiec", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
-	["podsluchacz", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
+	["podsluchacz", Vector3(1.0, 0.12, 0.6), "windup", MAX_SIDE, HEARD],          # usłyszał: uszy stoją, oczy się żarzą
 	["mimik", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["cma", Vector3(0.35, 0.35, 1.0), "idle"],
 	["kaplan", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
