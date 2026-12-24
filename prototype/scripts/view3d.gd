@@ -368,7 +368,7 @@ var _scan_mk := Pulse3D.Marks.new()
 var _scan_labels: Array = []             ## napisy głębokości cennych znajdziek na skanerze (K2), pula Label3D
 var _xray := {}                          ## id wroga 2D → [model 3D, siatki z nakładką prześwietlenia, materiał] (skaner)
 var _xray_mat: Array[ShaderMaterial] = []   ## [spokojny, zagrożenie]
-var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu]
+var _leechfx := {}                       ## id Pijawki → [węzeł 2D, korzeń 3D, przypływ, zasłona wody, faza kropli kwasu, zwrot cienia]
 var _lampfx := {}                        ## id lampy → [węzeł 2D, poświata żarówki]
 var _winfx := {}                         ## id okna (window_glass.gd) → [węzeł 2D, model, szyba, resztki szkła]
 var _bossfx := {}                        ## id Żyły → [węzeł 2D, `VeinFx`]
@@ -2228,7 +2228,7 @@ func _sync_enemies(delta: float) -> void:
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
 		_estate[id] = st
-		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
+		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and not bool(info.get("hidden", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
 		var near: bool = absf(pos.x - cam_x) < 90.0
 		if dying and not near:
 			_resting_ids.erase(id)
@@ -2292,6 +2292,8 @@ func _sync_enemies(delta: float) -> void:
 		# klip trafienia i krew, poza zapowiedzi / wstanie z siadu i rozżarzone oczy — model nie zmienia koloru
 		if flash or winding:
 			md = Color(1.0, 1.0, 1.0, md.a)
+		if info.has("skin"):                                              # Pijawka: zakrwawienie skóry od fazy zostaje przy trafieniu, w zapowiedzi i po śmierci
+			md = Color(info["skin"] as Color, md.a)
 		# prędkość pionowa z przesunięcia (u klientów węzeł wroga ma tylko pozycję): skok / spadanie → poza lotu w modelu 3D
 		var ypx := body.global_position.y if body != null else src.global_position.y
 		var vy_now := 0.0
@@ -8739,7 +8741,7 @@ func _sync_leech_fx(delta: float) -> void:
 		veil.mesh = ImmediateMesh.new()
 		veil.layers = LAYER_ACTORS
 		_world.add_child(veil)
-		_leechfx[n.get_instance_id()] = [n, root, tide, veil, 0.0]
+		_leechfx[n.get_instance_id()] = [n, root, tide, veil, 0.0, 1.0]
 	var t := Time.get_ticks_msec() / 1000.0
 	for id in _leechfx.keys():
 		var b = _leechfx[id][0]
@@ -8776,13 +8778,22 @@ func _sync_leech_fx(delta: float) -> void:
 				var ph := fposmod(float(b._ripple_t) * float(fs[1]) * 0.9 + float(i) * 0.33, 1.0)
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX, 0.035, Color(0.55, 0.75, 0.72, (1.0 - ph) * 0.55 * strength))
 				_water_ring(rings, cpos, (6.0 + ph * 26.0) * PX * 0.8, 0.025, Color(0.4, 0.6, 0.58, (1.0 - ph) * 0.3 * strength))
+		# cień zwrócony tam, dokąd płynie (do 1.7.1013 głowa i oczy były zawsze po prawej)
+		var turn := move_toward(float(_leechfx[id][5]), float(b.call("heading")), delta * 8.0)
+		_leechfx[id][5] = turn
+		for part in [["Shadow", -6.0], ["Head", 15.0], ["Eye16", 16.0], ["Eye20", 20.0]]:
+			(root.get_node(String(part[0])) as Node3D).position.x = float(part[1]) * turn * PX
 		# Wzmocnij narastający cień, bez ujawniania ukrytej Pijawki.
 		var sa := sqrt(clampf(float(fs[2]), 0.0, 1.0))
-		for nm in ["Shadow", "Head"]:
-			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
+		(root.get_node("Shadow") as MeshInstance3D).visible = sa > 0.0
+		# głowa i oczy cienia tylko, gdy całe ciało jest pod wodą: w zapowiedzi i przy nurkowaniu widać prawdziwy pysk. Przy krawędzi basenu
+		# przysuwają się do środka (drugi element: połowa szerokości, px), żeby nie leżały na betonie
+		var bx := (b as Node2D).global_position.x
+		for part in [["Head", 11.0], ["Eye16", 2.0], ["Eye20", 2.0]]:
+			var pn := root.get_node(String(part[0])) as MeshInstance3D
+			pn.visible = sa > 0.0 and not bool(b.call("above_water"))
+			pn.position.x = (clampf(bx + pn.position.x / PX, float(b.pool_x0) + float(part[1]), float(b.pool_x1) - float(part[1])) - bx) * PX
 		((root.get_node("Shadow") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.9 * sa
-		for nm in ["Eye16", "Eye20"]:
-			(root.get_node(nm) as MeshInstance3D).visible = sa > 0.0
 		((root.get_node("Eye16") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = sa
 		# woda przypływu
 		var tide := (tide_mi as MeshInstance3D).mesh as ImmediateMesh
