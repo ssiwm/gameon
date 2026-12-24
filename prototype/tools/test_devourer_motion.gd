@@ -28,6 +28,9 @@ func _run() -> void:
 	_step_is_not_ceiling()
 	_steps()
 	_stop()
+	for speed in [57.0, 65.5, 95.0, 109.0]:                 # ciągnięcie i pościg, zwykły i trudny poziom
+		for hz in [30.0, 45.0, 60.0, 144.0]:
+			_march(speed, hz)
 	_after_strike()
 	_lay()
 	var j: Node3D = _make("skoczek")
@@ -208,6 +211,35 @@ func _stop() -> void:
 		check("zatrzymanie i ruszenie: podparta stopa stoi, %d kl./s" % int(hz), slip < 0.15, "%.2f px na klatkę" % slip)
 		check("zatrzymanie i ruszenie: stopy krokiem, bez skoku, %d kl./s" % int(hz), jump < 4.5 and both <= int(hz * 0.27), "%.1f px na klatkę, obie w kroku %d klatek" % [jump, both])
 		e.free()
+
+## Równy marsz: każda stopa ląduje od razu na swoim miejscu, bez kroku poprawkowego, który przy 95 px/s trwa dłużej niż cała podpora.
+func _march(speed: float, hz: float) -> void:
+	var e := _make("zerca")
+	var drag := speed < 80.0
+	var fixes := 0
+	var both := 0
+	var slip := 0.0
+	var was := {}
+	for f in int(hz * 4.0):
+		e.position.x -= speed * PX / hz
+		e.motion_context({"drag_to": 1.0 if drag else 0.0, "drag_feet": _ankles(e, 1.0) if drag else []})
+		e.pose(1.0 / hz, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 1 if drag else 0, false, speed)
+		if f < int(hz): continue
+		var up := 0
+		for s in ["Left", "Right"]:
+			var st: Dictionary = e._foot_hold[s]
+			var down := float(st["t"]) >= 1.0 and not bool(st["up"])
+			fixes += int(float(st["t"]) < 1.0)
+			up += int(not down)
+			var x := _at(e, s + "Foot").x
+			if was.has(s) and down and was[s][1]: slip = maxf(slip, absf(x - float(was[s][0])) / PX * hz / 60.0)
+			was[s] = [x, down]
+		for s in ["LeftHand", "RightHand"]:
+			if not drag: fixes += int(float(e._foot_hold[s]["t"]) < 1.0)
+		both += int(up == 2)
+	check("marsz %.1f px/s, %d kl./s: bez kroków poprawkowych, zawsze któraś stopa stoi i się nie ślizga" % [speed, int(hz)], fixes == 0 and both == 0 and slip < 0.15,
+		"w poprawce %d klatek, obie w górze %d, poślizg %.2f px" % [fixes, both, slip])
+	e.free()
 
 ## Po ciosie łapa wraca z pozy ciosu na swoje miejsce, a nie na miejsce sprzed ciosu, od którego Żerca już odszedł.
 func _after_strike() -> void:

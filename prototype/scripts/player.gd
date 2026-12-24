@@ -904,7 +904,7 @@ const DRAG_TILT := 1.134               ## rad: największe pochylenie (65°: Że
 const DRAG_STEPS := 13                 ## tyle pochyleń w każdą stronę sprawdza `drag_line` (co 5°)
 const DRAG_RISE := 150.0               ## px/s: najszybsze unoszenie ciała wciąganego na krawędź
 const DRAG_FALL := 240.0               ## px/s: najwolniejsze opadanie na grunt — po lądowaniu Żercy ciało nie wisi
-const DRAG_FACE_T := 0.8               ## s: Żerca stoi, odkąd go widać z ofiarą (dołączający w legowisku) — kierunek bierze się z jego zwrotu
+const DRAG_FACE_T := 0.8               ## s: Żerca stoi zwrócony inaczej, niż leży ofiara (dołączający w legowisku) — obraz idzie za jego zwrotem
 const DRAG_DECK_UP := 6.0              ## px: kładka wyżej niż tyle nad poprzednią próbką to strop, a nie grunt
 const DRAG_PAD := 0.6                  ## px: zapas pochylonego ciała nad krawędzią stopnia (profil ma próbkę co 1 px)
 const DRAG_EARLY := 2                  ## px drogi: wyprzedzenie wysokości …
@@ -914,8 +914,8 @@ const DRAG_LAG := 12.0                 ## px: najwięcej tyle ciało zostaje za 
 var _drag_a := NAN                     ## px świata (y): spód ciała w pozycji leżącego
 var _drag_b := 0.0                     ## rad: pochylenie ciała, dodatnie = głowa wyżej niż stopy
 var _drag_side := 0.0                  ## −1/1: w którą stronę od Żercy leży ciało
-var _drag_want := 0.0                  ## −1/1: ostatni kierunek drogi Żercy (między krokami fizyki stoi, a obraz obraca się dalej)
-var _drag_still := 0.0                 ## s: Żerca nie ruszył, odkąd go widać z ofiarą
+var _drag_want := 0.0                  ## −1/1: kierunek drogi Żercy według serwera (enemy.gd `server_face`); między krokami fizyki obraz obraca się dalej
+var _drag_still := 0.0                 ## s: Żerca stoi zwrócony inaczej niż `_drag_want`
 var _drag_prof := PackedFloat32Array() ## grunt pod ciałem z ostatniego kroku fizyki
 var _drag_prof_f := -1
 var _drag_prof_side := 0.0
@@ -1002,7 +1002,7 @@ func drag_face() -> float:
 	return signf(_drag_dir) if _drag_w > 0.0 and absf(_drag_dir) > 0.001 else 0.0
 
 ## Raz na klatkę: Żerca przy porwanym, kierunek jego drogi i pozycja obrazu — DRAG_GAP_PX za nim, na jego wysokości (oba leżą na tym samym
-## gruncie: Żerca 12 px dalej stoi na nim stopami). Bez ruchu Żercy (dopiero porwał, stoi w legowisku) kierunek się nie zmienia.
+## gruncie: Żerca 12 px dalej stoi na nim stopami). Kierunek zna serwer; bez ruchu Żercy (dopiero porwał, stoi w legowisku) się nie zmienia.
 func _drag_step(dt: float) -> void:
 	if taken and not _drag_ok(_drag_car):
 		_drag_car = _find_drag_car()
@@ -1024,12 +1024,14 @@ func _drag_step(dt: float) -> void:
 		return
 	var body := car.get_node_or_null("Body") as Node2D
 	var cp: Vector2 = body.global_position if body != null else car.global_position
-	if not is_nan(_drag_last) and absf(cp.x - _drag_last) > 0.02:
-		_drag_want = signf(cp.x - _drag_last)
-	elif _drag_want == 0.0:
+	var face: float = car.call("server_face")
+	if face == _drag_want or face == 0.0:
+		_drag_still = 0.0
+	else:
+		# ruch w stronę zwrotu: rusza albo zawrócił. Sam ruch nie wystarcza: po spóźnionej paczce obraz Żercy cofa się u klienta o kilka px
 		_drag_still += dt
-		if _drag_still > DRAG_FACE_T:
-			_drag_want = -1.0 if body != null and bool(body.get("flip_h")) else 1.0
+		if _drag_still > DRAG_FACE_T or (not is_nan(_drag_last) and (cp.x - _drag_last) * face > 0.02):
+			_drag_want = face
 	_drag_dir = move_toward(_drag_dir, _drag_want, dt * 2.0 / DRAG_TURN)
 	_drag_last = cp.x
 	_drag_at = cp + Vector2(-_drag_dir * DRAG_GAP_PX, 0.0)
@@ -1139,6 +1141,16 @@ static func _drag_rest(prof: PackedFloat32Array, ang: float) -> float:
 		var u: float = DRAG_UNDER[i]
 		a = maxf(a, prof[clampi(roundi(s * cs - u * sn) - DRAG_FROM, 0, prof.size() - 1)] - s * sn - u * cs)
 	return a + DRAG_PAD * absf(sn)
+
+## Porwany, którego nikt już nie ciągnie na widoku, bo Żerca obok właśnie się schował, a wiadomość o zwolnieniu jeszcze nie doszła. Strzałka
+## ku ofierze (taken_arrow.gd) pokazywałaby wtedy, gdzie jest.
+func taken_hidden() -> bool:
+	if not taken or _drag_ok(_drag_car) or _find_drag_car() != null:
+		return false
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e is Node2D and str(e.get("kind")) == "zerca" and int(e.get("_sp")) == 2 and (e as Node2D).global_position.distance_to(global_position) < DRAG_FIND_PX:
+			return true
+	return false
 
 ## Żywy, ujawniony Żerca najbliżej porwanego (w DRAG_FIND_PX) albo null.
 func _find_drag_car() -> Node2D:

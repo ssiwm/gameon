@@ -44,9 +44,12 @@ func _run() -> void:
 		return
 	print("[DEVOURER-VIEW] mapa gotowa po %d ms" % Time.get_ticks_msec())
 	await _route("schody w lewo", Vector2(16 * 33, 416), -330.0)
+	await _late_packet()
 	await _joiner()
 	await _hidden()
 	await _route("równo w prawo", Vector2(16 * 190, 416), 260.0)
+	await _turn()
+	await _crate()
 	await _bridge()
 	await _respawn()
 	print("[DEVOURER-VIEW] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
@@ -131,7 +134,8 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	await _take(spot, way)
 	var grip := 0.0
 	var slip := 0.0
-	var void_n := 0
+	var void_n := 0                      # najdłużej z rzędu (klatek) podparta stopa bez gruntu pod sobą
+	var void_run := {}
 	var foot_jump := 0.0
 	var hand_jump := 0.0
 	var hang := 0
@@ -139,6 +143,7 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	var air_gap := 0.0
 	var deep := 0.0
 	var head_jump := 0.0
+	var hip_jump := 0.0
 	var both := 0
 	var march := 0
 	var land_gap := 0.0
@@ -179,7 +184,8 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 				if down and prev[s + "d"]: slip = maxf(slip, absf(at.x - prev[s].x) * _hz / 60.0)
 			var under := _ground(at.x, _z.global_position.y - 8.0)
 			var over := absf(under - _z.global_position.y) > 6.0 and absf(_ground(at.x - 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0 and absf(_ground(at.x + 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0
-			if down and ground_t > 0.05 and over: void_n += 1
+			void_run[s] = int(void_run.get(s, 0)) + 1 if down and ground_t > 0.05 and over else 0
+			void_n = maxi(void_n, void_run[s])
 			note += " %s=%.1f,%.1f%s%s" % [s, at.x, -at.y, "" if down else "^", "!" if over else ""]
 		lift_n = lift_n + 1 if not e._airborne and up == 2 else 0
 		both = maxi(both, lift_n)
@@ -192,6 +198,8 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 		deep = maxf(deep, -gap)
 		now["y"] = e.global_position.y / PX
 		now["air"] = e._airborne
+		now["hip"] = _bone(e, "Hips").x - _z.global_position.x
+		if prev.has("hip"): hip_jump = maxf(hip_jump, absf(float(now["hip"]) - float(prev["hip"])) * per60)
 		now["h0"] = h[0]
 		now["h1"] = h[1]
 		var v: Vector2 = _me.view_pos()
@@ -208,14 +216,79 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	check("%s: obie dłonie na kostkach" % tag, grip < 3.0, "%.2f px" % grip)
 	print("[DEVOURER-VIEW] %s: pazur najbliżej osi goleni %.1f cm" % [tag, claw])
 	check("%s: podparta stopa stoi" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
-	check("%s: podparta stopa ma pod sobą grunt" % tag, void_n == 0, "%d klatek nad pustką" % void_n)
+	# w klatce, w której Żerca schodzi z krawędzi, najbliższy grunt bywa dalej, niż stopa szuka (view3d.gd EDGE_FOOT_PX)
+	check("%s: podparta stopa ma pod sobą grunt, najwyżej 0,02 s bez niego przy schodzeniu z krawędzi" % tag, void_n <= _sec(0.02), "%d klatek nad pustką" % void_n)
 	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu i na stopniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
 	if spot.x > 1000.0: check("%s: w marszu po równym zawsze stoi jedna stopa" % tag, march == 0, "%d klatek" % march)
 	check("%s: stopy bez skoku" % tag, foot_jump < 4.5, "%.1f px na klatkę" % foot_jump)
 	check("%s: dłonie bez skoku" % tag, hand_jump < 4.5, "%.1f px na klatkę" % hand_jump)
+	check("%s: biodra bez skoku, także gdy odsuwa się od ściany stopnia" % tag, hip_jump < 1.9, "%.1f px na klatkę" % hip_jump)
 	check("%s: głowa ofiary bez skoku" % tag, head_jump < 5.0, "%.1f px na klatkę" % head_jump)
 	check("%s: ofiara na gruncie najdalej 0,05 s od lądowania Żercy (zsuwa się z krawędzi i spada)" % tag, hang_max <= _sec(0.05), "%d klatek z rzędu ponad 3 px, najwyżej %.1f px, w skoku %.1f px" % [hang_max, land_gap, air_gap])
 	check("%s: ofiara nie wchodzi w grunt" % tag, deep <= 1.0, "%.2f px" % deep)
+
+## Klient: paczka spóźniła się przy zatrzymaniu, więc obraz Żercy wrócił o kilka px. Ofiara zostaje po swojej stronie.
+func _late_packet() -> void:
+	var face: float = _me.drag_face()
+	var same := face != 0.0
+	_z.set_physics_process(false)
+	for i in _sec(1.6):
+		if i < 6: _z.global_position.x -= face * 0.9
+		await process_frame
+		same = same and _me.drag_face() == face
+	_z._phys_x = _z.global_position.x               # cofnął się tylko obraz: zwrot na serwerze zostaje
+	_z.set_physics_process(true)
+	check("obraz Żercy cofnięty o 5 px po spóźnionej paczce: ofiara nie przechodzi na drugą stronę", same, "zwrot %.0f, było %.0f" % [_me.drag_face(), face])
+
+## Zawraca z ofiarą. Dłonie i kończyny tylko mierzone: ofiara przechodzi jeszcze przez Żercę (raport Zerca-AAA O2, etap 3).
+func _turn() -> void:
+	var at := _z.global_position
+	var was: float = _me.drag_face()
+	var grip := 0.0
+	var jump := 0.0
+	var prev := {}
+	for f in _sec(2.5):
+		_lair(at - Vector2(was * 90.0, 0))
+		await process_frame
+		var e := _model()
+		var ank: Array = _v._drag_feet(_z)
+		var h := [_bone(e, "LeftHand"), _bone(e, "RightHand")]
+		if h[0].z > h[1].z: h.reverse()
+		if ank.size() == 2: grip = maxf(grip, maxf(h[0].distance_to(ank[0] / PX), h[1].distance_to(ank[1] / PX)))
+		var now := {"LeftFoot": _bone(e, "LeftFoot"), "RightFoot": _bone(e, "RightFoot"), "LeftHand": _bone(e, "LeftHand"), "RightHand": _bone(e, "RightHand")}
+		for k in now:
+			if prev.has(k): jump = maxf(jump, ((now[k] - prev[k]) * Vector3(1, 1, 0)).length() * minf(_hz, 60.0) / 60.0)
+		prev = now
+	check("zawraca z ofiarą: ofiara przechodzi na drugą stronę", _me.drag_face() == -was)
+	print("[DEVOURER-VIEW] zawracanie: dłoń od kostki do %.1f px, kończyna do %.1f px na klatkę" % [grip, jump])
+
+## Skrzynia na drodze: ofiara i stopy Żercy mają na niej grunt.
+func _crate() -> void:
+	var at := _z.global_position
+	var b := StaticBody2D.new()
+	b.collision_layer = 32
+	b.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var r := RectangleShape2D.new()
+	r.size = Vector2(60, 12)
+	cs.shape = r
+	b.add_child(cs)
+	b.position = at + Vector2(0, 6)
+	_me.get_parent().get_parent().add_child(b)
+	_z.global_position = at - Vector2(0, 12.5)
+	b.position = at - Vector2(0, 6)
+	for i in _sec(0.8):
+		_lair(_z.global_position)
+		await process_frame
+	var g: Dictionary = _model().ground_profile
+	var ok := g.size() >= 2
+	for k in g: ok = ok and absf(float(g[k]["height"])) < 0.1
+	check("skrzynia: stopy i plecy ofiary mają na niej grunt", ok and _v._haul_at(_z) != Vector2.INF and absf(_me.view_pos().y - _z.global_position.y) < 1.5, "%s, plecy %s" % [g, _v._haul_at(_z)])
+	b.queue_free()
+	_z.global_position = at
+	for i in _sec(0.6):
+		_lair(at)
+		await process_frame
 
 ## Dołącza, gdy Żerca już stoi z ofiarą w legowisku: obraz powstaje od zera i też leży po właściwej stronie, w łapach.
 func _joiner() -> void:
@@ -223,6 +296,7 @@ func _joiner() -> void:
 	_me._drag_reset()
 	var e := _model()
 	e._drag_forget()
+	_z._view_facing = 1.0                           # nowy węzeł u dołączającego: nie widział, skąd Żerca przyszedł
 	for i in _sec(2.2):
 		_lair(_z.global_position)
 		await process_frame
@@ -239,6 +313,7 @@ func _hidden() -> void:
 	for i in _sec(0.6): await process_frame
 	var e := _model()
 	check("schowany: nie ciągnie w obrazie, choć `taken` jeszcze trwa", _me.taken and _me.drag_carrier() == null and _me.drag_face() == 0.0 and _v._drag_to(_z) == 0.0)
+	check("schowany: strzałka ku ofierze gaśnie", _me.taken_hidden())
 	check("schowany: bez smugi, poza ciągnięcia wyzerowana", _v._drag_last.is_empty() and e._drag_w == 0.0 and not e.visible)
 	_z.set_physics_process(true)
 

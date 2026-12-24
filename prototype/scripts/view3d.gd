@@ -2873,7 +2873,7 @@ static func wake_strength(last: Array, x: float, fall: float, now: float, limp: 
 ## w ścianie stopnia, szuka co 2 px w obie strony, najdalej EDGE_FOOT_PX, najpierw ku ciału — gdy ciało jest już za krawędzią, grunt leży za nim.
 ## `dx` — przesunięcie stopy w m świata.
 const EDGE_FOOT_PX := 16
-const EDGE_MASK := 1 | 16                    ## grunt i kładki jednokierunkowe (level.gd LAYER_PLATFORM)
+const EDGE_MASK := 1 | 16 | 32               ## grunt, kładki jednokierunkowe (level.gd LAYER_PLATFORM), skrzynie i beczki — po wszystkich chodzi
 func _edge_foot(space: PhysicsDirectSpaceState2D, side: String, origin: Vector2, at: Vector3, ground: Dictionary) -> void:
 	var toward := 1.0 if at.x / PX >= origin.x else -1.0
 	for i in range(0, EDGE_FOOT_PX + 1, 2):

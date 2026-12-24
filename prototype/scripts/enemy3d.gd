@@ -963,9 +963,13 @@ var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsz
 var _drag_wall := 0.0                        ## px: odsunięcie ciągnącego od ściany (stopień za plecami), wygładzone
 var _drag_sq := 0.0                          ## schylenie z poprzedniej klatki (`_squeeze_amount`; ciągnący schyla się płynnie)
 var _drag_wall_t := 0.0                      ## s od ostatniego kontaktu ze ścianą
+var _drag_wall_v := 0.0                      ## px/s: bieżąca prędkość odsuwania
 var _foot_hold := {}                         ## kończyna → podpora przy krawędzi (SPEC `edge_feet`, `_edge_step`): miejsce w świecie (m), faza kroku
 var _edge_ask := {}                          ## kończyna → [czy w świecie, x w m]: o które miejsce pyta `ground_probes`
 var _edge_n := 0                             ## numer pozy: drugie `_crawler_support` w tej samej pozie nie posuwa podpór
+var _edge_x := NAN                           ## m: x ciała w tej pozie …
+var _edge_dx := 0.0                          ## … i jego droga od poprzedniej
+var _edge_low := 0.0                         ## 0…1: obniżenie bioder w chodzie (EDGE_CROUCH)
 var _prev_anim := ""
 var _foot_locks: Dictionary = {}
 ## Krok zamiast przeskoku stopy (przegląd ruchu Kapłana 2026-12-18, E1). Dwunożny nie zrywa już kotwic przy zmianie animacji: stopa w podporze,
@@ -2732,15 +2736,18 @@ const CORPSE_G := 900.0 * PX                ## m/s²
 const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
 const DRAG_WRIST := Vector3(-0.09, 0.09, 0.05)   ## m od kostki do nadgarstka: ku łydce (−x), w górę, na zewnątrz; pazury schodzą po boku nogi
 const EDGE_FOOT_V := 4.0                     ## m/s: przesuwanie stopy, która nie stoi (lot, krok), na jej miejsce
-const EDGE_LAND_V := 7.0                     ## m/s: zwykła droga stopy w ostatniej klatce kroku (30 kl./s: 2,5 px) to nie powód do poprawki
+const EDGE_CROUCH := 0.20                    ## m: biodra niżej w chodzie bez ofiary: noga na końcu podpory była za krótka i ciągnęła stopę ok. 12 cm
+const EDGE_LAND_K := 1.15                    ## zapas zwykłej drogi stopy w ostatniej klatce kroku (`_edge_land`); dalej od miejsca lądowania robi krok poprawkowy
 const EDGE_STEP_T := 0.16                    ## s: krok poprawkowy podpartej stopy …
 const EDGE_STEP_LIFT := 0.09                 ## … m: jego wysokość …
 const EDGE_STEP_TOL := [0.08, 0.2]           ## … m: i o ile stopa może stać od swojego miejsca bez niego [w postoju, w chodzie]
 const DRAG_STOOP := 60.0                   ## stopnie na metr: mocniejsze pochylenie, gdy kostki leżą niżej niż DRAG_HANDS_Y …
 const DRAG_STOOP_MAX := 26.0               ## … i jego granica
 const DRAG_HOP_LIFT := 0.16                ## m szkieletu: podkurczenie nóg w skoku na stopień z ofiarą
-const DRAG_WALL_IN := 150.0                ## px/s: odsuwanie pleców od ściany …
+const DRAG_WALL_IN := 150.0                ## px/s: najszybsze odsuwanie pleców od ściany …
 const DRAG_WALL_OUT := 60.0                ## … i powrót,
+const DRAG_WALL_K := 15.0                  ## 1/s: prędkość odsuwania na px brakującej drogi …
+const DRAG_WALL_ACC := 1200.0              ## … px/s²: i jej narastanie: bez niego biodra ruszały od razu pełną prędkością (5 px w klatce przy 30 kl./s)
 const DRAG_WALL_HOLD := 0.1                ## s po ostatnim kontakcie
 const DRAG_SQUEEZE_V := 2.6                ## m/s: najszybsze schylanie ciągnącego (całe w SQUEEZE_LEAD)
 const DRAG_REACH_K := 0.97                  ## część długości ręki, powyżej której ciało zsuwa się ku kostkom …
@@ -3957,6 +3964,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_t += delta
 	_pose_dt = delta
 	_edge_n += 1
+	_edge_dx = 0.0 if is_nan(_edge_x) else absf(global_position.x - _edge_x)
+	_edge_x = global_position.x
 	_lj_t += delta
 	if is_finite(step_px):
 		_still_view = 0.0 if step_px > 0.0005 else _still_view + delta
@@ -8423,6 +8432,9 @@ func _pose_crawler(anim: String) -> void:
 		var land_k := float(_spec.get("land_k", 1.0))
 		hd.y -= float(landing.get("drop", 0.0)) * _landing_strength * land_k
 		lean_x += float(landing.get("lean", 0.0)) * _landing_strength * land_k
+	if edge_feet() and not _dead:
+		_edge_low = move_toward(_edge_low, 1.0 if anim in ["walk", "run"] and _drag_to == 0.0 else 0.0, _pose_dt / 0.2)
+		hd.y -= EDGE_CROUCH * smoothstep(0.0, 1.0, _edge_low)
 	if _drag_w > 0.0 and not _dead:
 		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
 		hd.y -= DRAG_DROP * _drag_w
@@ -8431,6 +8443,7 @@ func _pose_crawler(anim: String) -> void:
 		back += (_sk.global_transform.basis.inverse() * Vector3(_drag_wall * PX, 0.0, 0.0)).x
 	else:
 		_drag_wall = 0.0
+		_drag_wall_v = 0.0
 	var squeeze := 0.0                            # pełzacz pod niską kratą: biodra niżej
 	if not _dead and _inv_w < 0.01:
 		squeeze = minf(_squeeze_amount(), _sk.get_bone_global_rest(hips).origin.y * SQUEEZE_DROP_MAX)
@@ -8620,7 +8633,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		else:
 			var gap := (st["at"] as Vector2).distance_to(goal)
 			var tol: float = EDGE_STEP_TOL[1 if u >= 0.0 else 0]
-			if was_up and gap < maxf(tol, EDGE_LAND_V * _pose_dt):
+			if was_up and gap < maxf(tol, _edge_land(absf(xf.basis.x.x) * step)):
 				st["at"] = goal                                      # właśnie postawiona
 				st["h"] = floor_h
 			elif float(st["t"]) >= 1.0 and gap > tol and not _edge_busy(key):
@@ -8647,6 +8660,13 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var d: Vector2 = (st["at"] as Vector2) - w
 	return target + xf.basis.inverse() * Vector3(d.x, float(st["h"]) - floor_h + float(st["lift"]), d.y)
 
+## Zwykła droga stopy (m świata) w klatce, w której ląduje: ciało niesie ją o swoją drogę, a reszta łuku kroku (`_crawler_support`) dokłada swoje.
+## Liczona z drogi ciała, więc pasuje do ciągnięcia i do pościgu przy każdej liczbie klatek. `reach` — pół wykroku w m świata.
+func _edge_land(reach: float) -> float:
+	if reach < 0.001:
+		return 0.0
+	return EDGE_LAND_K * (_edge_dx + reach * (1.0 - cos(minf(TAU * _edge_dx / (4.0 * reach), PI))))
+
 ## Druga kończyna z pary w kroku poprawkowym albo w kroku chodu: jedna zawsze stoi.
 func _edge_busy(key: String) -> bool:
 	var other := key.replace("Right", "Left") if key.begins_with("Right") else key.replace("Left", "Right")
@@ -8660,6 +8680,7 @@ func _drag_forget() -> void:
 	_drag_feet = []
 	_drag_wall = 0.0
 	_drag_wall_t = 0.0
+	_drag_wall_v = 0.0
 	_drag_sq = 0.0
 	_foot_hold.clear()
 	_edge_ask.clear()
@@ -8742,13 +8763,14 @@ func _ceiling_grip(w: float) -> void:
 ## poprawka (`_wall_shift` naraz) przesuwała go tam i z powrotem o 3–9 px w jednej klatce.
 func _drag_wall_step(hips: int) -> void:
 	var need := _wall_shift("body", hips)
-	if absf(need) > 0.05:
-		_drag_wall_t = 0.0
-		_drag_wall += clampf(need, -DRAG_WALL_IN * _pose_dt, DRAG_WALL_IN * _pose_dt)
-		return
-	_drag_wall_t += _pose_dt
-	if _drag_wall_t > DRAG_WALL_HOLD:
-		_drag_wall = move_toward(_drag_wall, 0.0, DRAG_WALL_OUT * _pose_dt)
+	var go := 0.0
+	_drag_wall_t = 0.0 if absf(need) > 0.05 else _drag_wall_t + _pose_dt
+	if _drag_wall_t == 0.0:
+		go = clampf(need * DRAG_WALL_K, -DRAG_WALL_IN, DRAG_WALL_IN)
+	elif _drag_wall_t > DRAG_WALL_HOLD:
+		go = clampf(-_drag_wall * DRAG_WALL_K, -DRAG_WALL_OUT, DRAG_WALL_OUT)
+	_drag_wall_v = move_toward(_drag_wall_v, go, DRAG_WALL_ACC * _pose_dt)
+	_drag_wall += _drag_wall_v * _pose_dt
 
 ## Stopnie dodatkowego pochylenia, gdy kostki są niżej niż zwykle (ofiara jeszcze stopień niżej): bez niego łapy nie dosięgają.
 func _drag_stoop() -> float:
