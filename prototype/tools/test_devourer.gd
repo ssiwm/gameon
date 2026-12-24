@@ -170,21 +170,22 @@ func _stairs(me: Node2D) -> void:
 			var u: float = me.DRAG_UNDER[i]
 			var at: Vector2 = v + Vector2(side * (s * cos(me._drag_b) - u * sin(me._drag_b)), -(s * sin(me._drag_b) + u * cos(me._drag_b)))
 			var over: float = ground.call(at.x, at.y) - at.y
-			for dx in [-1.0, 1.0, -2.0, 2.0]:
-				var g: float = ground.call(at.x + dx, at.y) - at.y
-				if over < 0.0 and g >= 0.0:
-					over = -absf(dx)
+			if over < 0.0:                                     # przy krawędzi liczy się krótsza droga z gruntu, także w poziomie
+				for n in range(1, 13):
+					for dx: float in [-0.25 * n, 0.25 * n]:
+						if ground.call(at.x + dx, at.y) - at.y >= 0.0:
+							over = maxf(over, -absf(dx))
 			gap = minf(gap, over)
 		deep = maxf(deep, -gap)
-		hang = hang + 1 if gap > 3.0 and floor_t > 0.12 else 0
+		hang = hang + 1 if gap > 3.0 and floor_t > 0.0 else 0
 		hang_max = maxi(hang_max, hang)
 		var head: Vector2 = v + Vector2(side * 13.0 * cos(me._drag_b), -13.0 * sin(me._drag_b))
 		if last != Vector2.INF:
 			jump = maxf(jump, head.distance_to(last))
 		last = head
 	check("schody 1.2: Żerca przeszedł z ofiarą dwa stopnie w górę i w dół", me.taken and climbed > 30.0 and z.global_position.x < spot.x - 300.0, "wejście %.0f px, x %.0f" % [climbed, z.global_position.x])
-	check("schody: ciało nie wchodzi w stopień", deep < 3.0, "%.1f px" % deep)
-	check("schody: ciało nie wisi nad gruntem dłużej niż 0,1 s, gdy Żerca na nim stoi", hang_max <= 6, "%d klatek" % hang_max)
+	check("schody: ciało nie wchodzi w stopień", deep < 1.5, "%.1f px" % deep)
+	check("schody: ciało nie wisi nad gruntem dłużej niż 0,05 s od lądowania Żercy", hang_max <= 3, "%d klatek" % hang_max)
 	check("schody: głowa ofiary bez skoku", jump < 5.0, "%.1f px na klatkę" % jump)
 	z._die()
 	await create_timer(0.6).timeout

@@ -1015,7 +1015,7 @@ static func ss_for_view(zoom: float, win_h: float) -> int:
 	return clampi(int(ceil(zoom * win_h / 360.0)), 3, ss_cap)
 
 static func available() -> bool:
-	return DisplayServer.get_name() != "headless" and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
+	return (DisplayServer.get_name() != "headless" or "--char3dheadless" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
 
 var _ss_now := 0
 
@@ -3672,6 +3672,12 @@ func _drag_sit_step(delta: float) -> void:
 			var low := _rag_hull.lowest_in(_sk, actor.global_transform.affine_inverse() * _sk.global_transform, true)
 			want = clampf(0.003 - low, 0.0, DRAG_SIT_MAX) if is_finite(low) else 0.0
 	drag_sit = move_toward(drag_sit, want, delta * DRAG_SIT_V)
+
+## Odrodzony po porwaniu (`player.gd` `_drag_reset`): bez uniesionych nóg i podniesienia, od razu.
+func drag_snap() -> void:
+	_drag_lift_w = 0.0
+	drag_lift = 0.0
+	drag_sit = 0.0
 
 ## Ręce przy upadku i wstawaniu (PLAYER_RAGDOLL_PLAN.md G3): przy `_down` 0,2 broń znika, a ręce przechodziły w jednej klatce z chwytu
 ## do pozy klipu (dłonie o ok. 0,45 m, przy wstawaniu do 0,9 m). Teraz ręce przechodzą z ostatniej klatki w ARM_SWAP_T. Z kośćmi skrętu

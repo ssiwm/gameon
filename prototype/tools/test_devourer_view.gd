@@ -1,0 +1,267 @@
+extends SceneTree
+## Żerca z ofiarą w prawdziwym widoku 3D, bez okna (raport Zerca-AAA etap 2, uwagi krytyka): cała trasa po schodach 1.2 — wejście dwa stopnie w górę,
+## zejście i zatrzymanie w legowisku — klatka po klatce na jednym modelu: obie dłonie do 3 px od kostek, podparta stopa stoi i ma pod sobą grunt, ofiara
+## leży na gruncie, dłonie i stopy bez skoków. Potem: dołączający przy stojącym Żercy, schowanie przed wiadomością o zwolnieniu, odrodzenie, kładka nad ofiarą.
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer_view.gd -- --host --nobot --mission=z1_m2 --view3dheadless --char3dheadless --port=8935 [--log=PLIK]
+const PX := 1.8 / 22.0
+
+var _fail := 0
+var _n := 0
+var _v: Node
+var _me: Node2D
+var _z: Node2D
+var _log: FileAccess
+var _hz := 60.0
+var _gap_at := 0.0                  ## px od pozycji leżącego ku głowie: miejsce najmniejszego odstępu
+
+func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--log="): _log = FileAccess.open(a.substr(6), FileAccess.WRITE)
+		if a.begins_with("--hz="): _hz = float(a.substr(5))
+	(load("res://scripts/sprites.gd") as Script).set("newmon", true)          # jak w grze z oknem: bez niego gracz headless nie ma modelu 3D
+	(load("res://scripts/sprites.gd") as Script).set("char3d", true)
+	_run.call_deferred()
+
+func check(label: String, ok: bool, info := "") -> void:
+	_n += 1
+	_fail += int(not ok)
+	print("[DEVOURER-VIEW] %s  %s%s" % ["PASS" if ok else "FAIL", label, "" if info == "" else "  (%s)" % info])
+
+func _run() -> void:
+	var m := (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(m)
+	current_scene = m
+	for i in 900:
+		await process_frame
+		_me = m.get_node("Players").get_node_or_null("1")
+		_v = m.get_node_or_null("View3D")
+		if _me != null and _v != null and _v.player_model(_me) != null: break
+	root.get_node("Director").set_process(false)
+	m.set_physics_process(false)                                    # jedyny gracz leży: bez restartu misji
+	check("widok 3D i model gracza działają bez okna", _v != null and _v.player_model(_me) != null)
+	if _fail > 0:
+		root.get_node("Audio").quit_game(1)
+		return
+	print("[DEVOURER-VIEW] mapa gotowa po %d ms" % Time.get_ticks_msec())
+	await _route("schody w lewo", Vector2(16 * 33, 416), -330.0)
+	await _joiner()
+	await _hidden()
+	await _route("równo w prawo", Vector2(16 * 190, 416), 260.0)
+	await _bridge()
+	await _respawn()
+	print("[DEVOURER-VIEW] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
+	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
+
+func _sec(s: float) -> int:
+	return int(s * _hz)
+
+func _take(spot: Vector2, way: float) -> void:
+	for e in get_nodes_in_group("enemies"): e.queue_free()
+	await process_frame
+	_me.taken = false
+	_me.dead = false
+	_me.global_position = spot
+	_me.velocity = Vector2.ZERO
+	for i in _sec(0.5): await process_frame
+	_me._go_down()
+	_me.bleed_left = 90.0
+	for i in _sec(0.8): await process_frame
+	var names: Array = root.get_node("Director").spawn_at(["zerca"], spot + Vector2(12.0 * signf(way), 0), Vector2.ZERO)
+	await process_frame
+	for e in get_nodes_in_group("enemies"):
+		if String(e.name) in names: _z = e
+	_z.active = true
+	_z._beh._take(_me, _z._def["devour"])
+	_lair(spot + Vector2(way, 0))
+
+func _lair(to: Vector2) -> void:
+	_z._beh._way_queue = []
+	_z._beh._way_i = 0
+	_z._beh._way_nav = _z._beh._nav_key()
+	_z._beh.lair = to
+
+func _model() -> Node3D:
+	var it: Array = _v._enemies.get(_z.get_instance_id(), [])
+	return it[1] if it.size() > 1 else null
+
+func _bone(e: Node3D, b: String) -> Vector3:
+	return e._sk.global_transform * e._gp(e._b[b]).origin / PX
+
+func _ground(x: float, y0: float, far := 60.0) -> float:
+	var h := _me.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(Vector2(x, y0), Vector2(x, y0 + far), 1 | 16))
+	return y0 + far if h.is_empty() else float(h["position"].y)
+
+## Najmniejszy odstęp skóry ofiary od gruntu (px): > 0 wisi, < 0 wchodzi w grunt (przy krawędzi liczy się krótsza droga, także w poziomie).
+func _gap() -> float:
+	var pm: Node = _v.player_model(_me)
+	pm.prepare_rag_hull()
+	if pm._rag_hull == null: return NAN
+	var low := {}
+	for a: Vector3 in pm._rag_hull.points_in(pm._sk, pm._sk.global_transform)[0]:
+		var k := floori(a.x / PX)
+		if not low.has(k) or a.y < low[k].y: low[k] = a
+	var out := INF
+	for k in low:
+		var a: Vector3 = low[k] / PX
+		var top := minf(-a.y, _z.global_position.y) - 14.0
+		var over := _ground(a.x, top) + a.y
+		if over < 0.0:
+			for i in range(1, 13):
+				for dx: float in [-0.25 * i, 0.25 * i]:
+					if _ground(a.x + dx, top) + a.y >= 0.0: over = maxf(over, -absf(dx))
+		if over < out:
+			out = over
+			_gap_at = (a.x - _me.view_pos().x) * -_me.drag_face()
+	return out
+
+## Najmniejsza odległość kości pazurów od osi goleni ofiary (cm): mniej niż pół grubości goleni = pazur w nodze.
+func _claw_leg(e: Node3D) -> float:
+	var pm: Node = _v.player_model(_me)
+	var to: Transform3D = pm._sk.global_transform
+	var out := INF
+	for c in e._claws:
+		var at: Vector3 = e._sk.global_transform * e._gp(int(c[0])).origin
+		for s in ["Left", "Right"]:
+			var a: Vector3 = to * pm._gp(pm._b[s + "Leg"]).origin
+			var b: Vector3 = to * pm._gp(pm._b[s + "Foot"]).origin
+			out = minf(out, at.distance_to(Geometry3D.get_closest_point_to_segment(at, a, b)))
+	return out * 100.0
+
+func _route(tag: String, spot: Vector2, way: float) -> void:
+	await _take(spot, way)
+	var grip := 0.0
+	var slip := 0.0
+	var void_n := 0
+	var foot_jump := 0.0
+	var hand_jump := 0.0
+	var hang := 0
+	var hang_max := 0
+	var air_gap := 0.0
+	var deep := 0.0
+	var head_jump := 0.0
+	var both := 0
+	var claw := INF
+	var lift_n := 0
+	var prev := {}
+	var seen := 0
+	var ground_t := 0.0
+	var per60 := minf(_hz, 60.0) / 60.0
+	for f in _sec(8.5):
+		_lair(spot + Vector2(way, 0))
+		await process_frame
+		var e := _model()
+		if e == null or not e.visible or e._drag_w < 1.0 or _me.drag_face() == 0.0 or absf(_me._drag_dir) < 1.0:
+			prev = {}
+			continue
+		seen += 1
+		ground_t = ground_t + 1.0 / _hz if _z.is_on_floor() else 0.0
+		var ank: Array = _v._drag_feet(_z)
+		var now := {}
+		var h := [_bone(e, "LeftHand"), _bone(e, "RightHand")]
+		if h[0].z > h[1].z: h.reverse()
+		var g := maxf(h[0].distance_to(ank[0] / PX), h[1].distance_to(ank[1] / PX))
+		grip = maxf(grip, g)
+		claw = minf(claw, _claw_leg(e))
+		var up := 0
+		var note := ""
+		for s in ["Left", "Right"]:
+			var at := _bone(e, s + "Foot")
+			var st: Dictionary = e._foot_hold.get(s, {})
+			var down: bool = not e._airborne and not st.is_empty() and float(st["t"]) >= 1.0 and not bool(st["up"])
+			now[s] = at
+			now[s + "d"] = down
+			up += int(not down)
+			if prev.has(s):
+				var ride := Vector3(0.0, e.global_position.y / PX - prev["y"], 0.0) if e._airborne or prev["air"] else Vector3.ZERO      # w skoku stopy lecą z ciałem
+				foot_jump = maxf(foot_jump, ((at - prev[s] - ride) * Vector3(1, 1, 0)).length() * per60)
+				if down and prev[s + "d"]: slip = maxf(slip, absf(at.x - prev[s].x) * _hz / 60.0)
+			var under := _ground(at.x, _z.global_position.y - 8.0)
+			var over := absf(under - _z.global_position.y) > 6.0 and absf(_ground(at.x - 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0 and absf(_ground(at.x + 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0
+			if down and ground_t > 0.05 and over: void_n += 1
+			note += " %s=%.1f,%.1f%s%s" % [s, at.x, -at.y, "" if down else "^", "!" if over else ""]
+		lift_n = lift_n + 1 if not e._airborne and up == 2 else 0
+		both = maxi(both, lift_n)
+		var gap := _gap()
+		hang = hang + 1 if gap > 3.0 and ground_t > 0.0 else 0
+		hang_max = maxi(hang_max, hang)
+		air_gap = maxf(air_gap, gap)
+		deep = maxf(deep, -gap)
+		now["y"] = e.global_position.y / PX
+		now["air"] = e._airborne
+		now["h0"] = h[0]
+		now["h1"] = h[1]
+		var v: Vector2 = _me.view_pos()
+		now["head"] = Vector3(v.x - _me.drag_face() * 13.0 * cos(_me._drag_b), -v.y + 13.0 * sin(_me._drag_b), 0.0)
+		if prev.has("h0"):
+			hand_jump = maxf(hand_jump, maxf(h[0].distance_to(prev["h0"]), h[1].distance_to(prev["h1"])) * per60)
+			head_jump = maxf(head_jump, (now["head"] as Vector3).distance_to(prev["head"]) * per60)
+		prev = now
+		if _log != null:
+			_log.store_line("%s f=%d z=%.1f,%.1f floor=%s air=%s ph=%.3f grip=%.2f gap=%.2f@%.0f tilt=%.0f hips=%.1f,%.1f%s" % [tag, f, _z.global_position.x, _z.global_position.y, _z.is_on_floor(), e._airborne, e._phase, g, gap, _gap_at,
+				rad_to_deg(_me._drag_b), _bone(e, "Hips").x, -_bone(e, "Hips").y, note]
+				+ " leży=%.2f,%.2f podparcie=%.2f podniesienie=%.2f" % [_me.view_pos().x, _me._drag_a, _z.global_position.y - _me._drag_rest(_me._drag_early(_me._drag_prof, _me.DRAG_EARLY), _me._drag_b), _v.player_model(_me).drag_sit / PX])
+	check("%s: cała trasa w kadrze i zatrzymanie" % tag, seen > _sec(5.0) and absf(_z.global_position.x - spot.x - way) < 14.0, "%d klatek, x %.0f" % [seen, _z.global_position.x])
+	check("%s: obie dłonie na kostkach" % tag, grip < 3.0, "%.2f px" % grip)
+	print("[DEVOURER-VIEW] %s: pazur najbliżej osi goleni %.1f cm" % [tag, claw])
+	check("%s: podparta stopa stoi" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
+	check("%s: podparta stopa ma pod sobą grunt" % tag, void_n == 0, "%d klatek nad pustką" % void_n)
+	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
+	check("%s: stopy bez skoku" % tag, foot_jump < 4.5, "%.1f px na klatkę" % foot_jump)
+	check("%s: dłonie bez skoku" % tag, hand_jump < 4.5, "%.1f px na klatkę" % hand_jump)
+	check("%s: głowa ofiary bez skoku" % tag, head_jump < 5.0, "%.1f px na klatkę" % head_jump)
+	check("%s: ofiara nie wisi, gdy Żerca stoi na gruncie" % tag, hang_max <= _sec(0.05), "%d klatek z rzędu ponad 3 px, w skoku najwyżej %.1f px" % [hang_max, air_gap])
+	check("%s: ofiara nie wchodzi w grunt" % tag, deep <= 1.0, "%.2f px" % deep)
+
+## Dołącza, gdy Żerca już stoi z ofiarą w legowisku: obraz powstaje od zera i też leży po właściwej stronie, w łapach.
+func _joiner() -> void:
+	var face: float = _me.drag_face()
+	_me._drag_reset()
+	var e := _model()
+	e._drag_forget()
+	for i in _sec(2.2):
+		_lair(_z.global_position)
+		await process_frame
+	var ank: Array = _v._drag_feet(_z)
+	check("dołączający przy stojącym Żercy: ofiara za nim, w łapach", _me.drag_face() == face and ank.size() == 2 and e._drag_w == 1.0 and _me.view_pos().distance_to(_z.global_position) > 9.0,
+		"zwrot %.0f, było %.0f, odstęp %.1f px" % [_me.drag_face(), face, _me.view_pos().distance_to(_z.global_position)])
+
+## Klient: Żerca już schowany, a wiadomość o zwolnieniu ofiary jeszcze nie doszła. Obraz ofiary, smuga ani kroki nie pokazują, gdzie jest.
+func _hidden() -> void:
+	_z.set_physics_process(false)
+	_z._sp = 2
+	_z.apply_hidden()
+	_v._drag_last.clear()
+	for i in _sec(0.6): await process_frame
+	var e := _model()
+	check("schowany: nie ciągnie w obrazie, choć `taken` jeszcze trwa", _me.taken and _me.drag_carrier() == null and _me.drag_face() == 0.0 and _v._drag_to(_z) == 0.0)
+	check("schowany: bez smugi, poza ciągnięcia wyzerowana", _v._drag_last.is_empty() and e._drag_w == 0.0 and not e.visible)
+	_z.set_physics_process(true)
+
+## Kładka jednokierunkowa 16 px nad podłogą, pod którą Żerca przeciąga ofiarę: ciało zostaje na podłodze.
+func _bridge() -> void:
+	var at := _z.global_position
+	var b := StaticBody2D.new()
+	b.collision_layer = 16
+	b.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var r := RectangleShape2D.new()
+	r.size = Vector2(120, 4)
+	cs.shape = r
+	cs.one_way_collision = true
+	b.add_child(cs)
+	b.position = Vector2(at.x, at.y - 16.0 + 2.0)
+	_me.get_parent().get_parent().add_child(b)
+	for i in _sec(0.5):
+		_lair(at)
+		await process_frame
+	check("kładka 16 px nad podłogą: ofiara zostaje na podłodze", absf(_me.view_pos().y - at.y) < 1.5 and absf(_me._drag_b) < 0.05, "%.1f px, %.0f°" % [at.y - _me.view_pos().y, rad_to_deg(_me._drag_b)])
+	b.queue_free()
+
+## Odrodzenie w trakcie ciągnięcia, także blisko: od razu bez przechyłu, uniesienia i uniesionych nóg.
+func _respawn() -> void:
+	_me._drag_b = 0.5
+	_me._spawn_point = _me.global_position + Vector2(30, 0)
+	_z.set_physics_process(false)
+	_me._respawn(3, true)
+	var pm: Node = _v.player_model(_me)
+	check("odrodzony blisko: od razu bez śladu ciągnięcia", _me.drag_tilt() == 0.0 and _me.view_pos() == _me.global_position and pm.drag_sit == 0.0 and pm._drag_lift_w == 0.0, "podniesienie %.2f m" % pm.drag_sit)

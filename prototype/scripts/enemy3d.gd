@@ -963,7 +963,9 @@ var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsz
 var _drag_wall := 0.0                        ## px: odsunięcie ciągnącego od ściany (stopień za plecami), wygładzone
 var _drag_sq := 0.0                          ## schylenie z poprzedniej klatki (`_squeeze_amount`; ciągnący schyla się płynnie)
 var _drag_wall_t := 0.0                      ## s od ostatniego kontaktu ze ścianą
-var _edge_dx := {}                           ## kończyna → m świata: cofnięcie z pustki na grunt (SPEC `edge_feet`)
+var _foot_hold := {}                         ## kończyna → podpora przy krawędzi (SPEC `edge_feet`, `_edge_step`): miejsce w świecie (m), faza kroku
+var _edge_ask := {}                          ## kończyna → [czy w świecie, x w m]: o które miejsce pyta `ground_probes`
+var _edge_n := 0                             ## numer pozy: drugie `_crawler_support` w tej samej pozie nie posuwa podpór
 var _prev_anim := ""
 var _foot_locks: Dictionary = {}
 ## Krok zamiast przeskoku stopy (przegląd ruchu Kapłana 2026-12-18, E1). Dwunożny nie zrywa już kotwic przy zmianie animacji: stopa w podporze,
@@ -1426,6 +1428,8 @@ func motion_context(info: Dictionary) -> void:
 			_veil_sh = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
 	_drag_feet = info.get("drag_feet", [])
+	if edge_feet() and int(info.get("sp", 0)) == 2 and _drag_w > 0.0:
+		_drag_forget()
 	if _spec.has("variants"):
 		_cry_info(info)
 	_rest_ok = bool(info.get("rest", false))
@@ -1679,12 +1683,13 @@ func ground_probes() -> Dictionary:
 		points[side] = _sk.global_transform * _gp(_b[side + "Foot"]).origin
 		if _spec.get("crawler", false):
 			points[side + "Hand"] = _sk.global_transform * _gp(_b[side + "Hand"]).origin
-	for key in _edge_dx:
+	for key in _edge_ask:
 		if points.has(key):
-			points[key] -= Vector3(float(_edge_dx[key]), 0.0, 0.0)      # gdzie kończyna stałaby bez cofnięcia — inaczej cofnięta znajdowałaby grunt i wracała nad pustkę
+			var ask: Array = _edge_ask[key]                            # gdzie kończyna stałaby bez poprawki, a w kroku — gdzie stanie
+			points[key].x = float(ask[1]) + (0.0 if ask[0] else global_position.x)
 	return points
 
-## Stopy przy krawędzi cofają się na grunt (SPEC `edge_feet`; view3d.gd `_edge_foot`).
+## Stopy przy krawędzi stają na gruncie (SPEC `edge_feet`; view3d.gd `_edge_foot`).
 func edge_feet() -> bool:
 	return bool(_spec.get("edge_feet", false))
 
@@ -2726,7 +2731,10 @@ const CORPSE_G := 900.0 * PX                ## m/s²
 ## Dotąd szedł przodem jak zwykle, a ofiara leżała w nim. Z barków na 1,9 m łapy (1,2 m) nie sięgają gruntu nawet w głębokim pochyleniu.
 const DRAG_REACH_M := 0.68                 ## m od osi Żercy do kostek ofiary: player.gd DRAG_GAP_PX (12 px = 0,98 m) minus 0,30 m od pozycji leżącego do jego uniesionych kostek
 const DRAG_WRIST := Vector3(-0.09, 0.09, 0.05)   ## m od kostki do nadgarstka: ku łydce (−x), w górę, na zewnątrz; pazury schodzą po boku nogi
-const EDGE_FOOT_V := 4.0                     ## m/s: cofanie stopy z krawędzi na grunt
+const EDGE_FOOT_V := 4.0                     ## m/s: przesuwanie stopy, która nie stoi (lot, krok), na jej miejsce
+const EDGE_STEP_T := 0.16                    ## s: krok poprawkowy podpartej stopy …
+const EDGE_STEP_LIFT := 0.09                 ## … m: jego wysokość …
+const EDGE_STEP_TOL := [0.08, 0.2]           ## … m: i o ile stopa może stać od swojego miejsca bez niego [w postoju, w chodzie]
 const DRAG_STOOP := 60.0                   ## stopnie na metr: mocniejsze pochylenie, gdy kostki leżą niżej niż DRAG_HANDS_Y …
 const DRAG_STOOP_MAX := 26.0               ## … i jego granica
 const DRAG_HOP_LIFT := 0.16                ## m szkieletu: podkurczenie nóg w skoku na stopień z ofiarą
@@ -2734,6 +2742,8 @@ const DRAG_WALL_IN := 150.0                ## px/s: odsuwanie pleców od ściany
 const DRAG_WALL_OUT := 60.0                ## … i powrót,
 const DRAG_WALL_HOLD := 0.1                ## s po ostatnim kontakcie
 const DRAG_SQUEEZE_V := 2.6                ## m/s: najszybsze schylanie ciągnącego (całe w SQUEEZE_LEAD)
+const DRAG_REACH_K := 0.97                  ## część długości ręki, powyżej której ciało zsuwa się ku kostkom …
+const DRAG_REACH_MAX := 0.35               ## … najwyżej o tyle m naraz (dwa przejścia)
 const DRAG_PALM := 20.0                    ## stopnie: dłoń pochylona palcami w dół, na nogę
 const DRAG_CLAW := 1.15                    ## rad: zgięcie pazurów na kostce
 const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych nóg (char3d.gd DRAG_LEG_LIFT)
@@ -3945,6 +3955,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	_wall_cache.clear()
 	_t += delta
 	_pose_dt = delta
+	_edge_n += 1
 	_lj_t += delta
 	if is_finite(step_px):
 		_still_view = 0.0 if step_px > 0.0005 else _still_view + delta
@@ -8474,6 +8485,8 @@ func _pose_crawler(anim: String) -> void:
 		_apply_heed(_heed_w * calm)
 	if grip > 0.0:
 		_idle_post((1.0 - _hit_busy()) * grip * (1.0 - _letgo_w))       # oddech w zwisie, przed IK chwytu
+	if _drag_w > 0.0 and not _dead:
+		_drag_reach(hips)
 	if resting:
 		_crawler_support(anim, ["arm", "leg"], DRAG_HOP_LIFT * _air_w if _drag_w > 0.0 else 0.0)
 	elif grip > 0.0:
@@ -8554,15 +8567,100 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 			if _lj_w > 0.0:
 				target += _jerk_off(side, limb)
 			if edge_feet():
-				var foot: String = String(side) + "Hand" if limb == "arm" else String(side)
-				var dx := move_toward(float(_edge_dx.get(foot, 0.0)), float((ground_profile.get(foot, {}) as Dictionary).get("dx", 0.0)), _pose_dt * EDGE_FOOT_V)
-				_edge_dx[foot] = dx
-				target += _sk.global_transform.basis.inverse() * Vector3(dx, 0.0, 0.0)
+				target = _edge_step(key, target, rest.origin, fposmod(ph_limb / TAU, 1.0) if locomotion else -1.0, step)
 			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
 			var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
 			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
 			_two_bone(upper, middle, endpoint, lengths[0], lengths[1], target, Vector3(1.0, 0.2, 0.0))
 			_set_global_basis(endpoint, rest.basis)
+
+## Podparta kończyna Żercy (SPEC `edge_feet`, raport Zerca-AAA O4, O5): stoi w miejscu, dopóki jest w podporze. W kroku celuje od razu w grunt, na którym
+## stanie (view3d.gd `_edge_foot` pyta o miejsce lądowania), więc po postawieniu nic jej już nie przesuwa. Gdy podparta stopa ma stać gdzie indziej (zatrzymanie, zwrot,
+## ruszenie, lądowanie przy krawędzi), robi krótki krok poprawkowy, najwyżej jedna z pary naraz. `u` — część cyklu (< 0,5 krok, ≥ 0,5 podpora), −1 = postój.
+func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: float) -> Vector3:
+	var xf := _sk.global_transform
+	var spot: Dictionary = ground_profile.get(key, {})
+	var at := xf * target                                        # cel z animacji, świat
+	var w := Vector2(at.x, at.z)
+	var shift := Vector2(float(spot.get("dx", 0.0)), 0.0)
+	var goal := w + shift
+	var height := float(spot.get("height", 0.0))
+	var floor_h := global_position.y + height
+	var st: Dictionary = _foot_hold.get(key, {})
+	if st.is_empty() or (st["at"] as Vector2).distance_to(goal) > 1.6:                 # pierwszy raz albo przeniesiony daleko
+		st = {"at": goal, "h": floor_h, "hy": height, "off": shift, "t": 1.0, "rem": 0.5, "from": goal, "h0": floor_h, "lift": 0.0, "up": false}
+		_foot_hold[key] = st
+	elif int(st["n"]) != _edge_n:
+		var back := _drag_to != 0.0 or _backing()
+		var rem := (u if back else 0.5 - u) if u >= 0.0 and u < 0.5 else -1.0      # ile cyklu do postawienia
+		var was_up: bool = st["up"]
+		var max_off := _pose_dt * EDGE_FOOT_V
+		st["up"] = rem >= 0.0 and not _airborne
+		st["lift"] = 0.0
+		if _airborne:
+			st["off"] = (st["off"] as Vector2).move_toward(shift, max_off)
+			st["at"] = w + (st["off"] as Vector2)
+			st["h"] = global_position.y + move_toward(float(st["hy"]), height, max_off)      # na szczycie skoku grunt pojawia się pod stopami w jednej klatce
+			st["t"] = 1.0
+			st["rem"] = 0.5
+		elif rem >= 0.0:
+			if not was_up:
+				st["rem"] = 0.5 if rem > 0.4 else rem
+				if rem <= 0.4:
+					st["off"] = (st["at"] as Vector2) - w              # ruszył w środku kroku: stopa dochodzi z miejsca, w którym stała
+			var k := clampf(1.0 - rem / maxf(float(st["rem"]), 0.001), 0.0, 1.0)
+			var off: Vector2 = st["off"]
+			st["rem"] = rem
+			st["off"] = off.move_toward(off.lerp(shift, k), 2.0 * max_off)      # został za mały kawałek kroku: resztę zrobi krok poprawkowy
+			st["at"] = w + (st["off"] as Vector2)
+			st["h"] = lerpf(float(st["h"]), floor_h, k)
+			st["t"] = 1.0
+		else:
+			var gap := (st["at"] as Vector2).distance_to(goal)
+			var tol: float = EDGE_STEP_TOL[1 if u >= 0.0 else 0]
+			if was_up and gap < tol:
+				st["at"] = goal                                      # właśnie postawiona
+				st["h"] = floor_h
+			elif float(st["t"]) >= 1.0 and gap > tol and not _edge_busy(key):
+				st["t"] = 0.0
+				st["from"] = st["at"]
+				st["h0"] = st["h"]
+			if float(st["t"]) < 1.0:
+				st["t"] = minf(float(st["t"]) + _pose_dt / EDGE_STEP_T, 1.0)
+				var s := smoothstep(0.0, 1.0, float(st["t"]))
+				st["at"] = (st["from"] as Vector2).lerp(goal, s)
+				st["h"] = lerpf(float(st["h0"]), floor_h, s)
+				st["lift"] = EDGE_STEP_LIFT * sin(PI * float(st["t"]))
+			else:
+				st["h"] = move_toward(float(st["h"]), floor_h, max_off)
+			st["off"] = (st["at"] as Vector2) - w
+	st["n"] = _edge_n
+	st["hy"] = float(st["h"]) - global_position.y
+	if u >= 0.0 and not _airborne:
+		var sgn := -1.0 if _drag_to != 0.0 or _backing() else 1.0
+		var left := (u if sgn < 0.0 else 0.5 - u) if u < 0.5 else 0.0
+		_edge_ask[key] = [true, (xf * Vector3(rest.x + sgn * step * (1.0 + 4.0 * left), rest.y, rest.z)).x if u < 0.5 else w.x]
+	else:
+		_edge_ask[key] = [false, w.x - global_position.x]
+	var d: Vector2 = (st["at"] as Vector2) - w
+	return target + xf.basis.inverse() * Vector3(d.x, float(st["h"]) - floor_h + float(st["lift"]), d.y)
+
+## Druga kończyna z pary w kroku poprawkowym albo w kroku chodu: jedna zawsze stoi.
+func _edge_busy(key: String) -> bool:
+	var other := key.replace("Right", "Left") if key.begins_with("Right") else key.replace("Left", "Right")
+	var st: Dictionary = _foot_hold.get(other, {})
+	return not st.is_empty() and (float(st["t"]) < 1.0 or bool(st["up"]))
+
+## Schowany po posiłku (`sp` 2): poza ciągnięcia od zera przy następnym ujawnieniu — ukrytego widok nie pozuje, więc stan by zamarzł.
+func _drag_forget() -> void:
+	_drag_w = 0.0
+	_drag_to = 0.0
+	_drag_feet = []
+	_drag_wall = 0.0
+	_drag_wall_t = 0.0
+	_drag_sq = 0.0
+	_foot_hold.clear()
+	_edge_ask.clear()
 
 ## Szarpnięcie podpartej łapy po stronie trafienia (Skoczek, raport A4; SPEC `limb_jerk`): z przodu dłonie w tył i w górę, z tyłu stopy pod
 ## brzuch i w górę; mocniej łapa `_lj_side`, druga z JERK_OTHER. Przesunięcie celu IK w m szkieletu (ułamki zasięgu łapy), więc pazury
@@ -8656,6 +8754,20 @@ func _drag_stoop() -> float:
 		return 0.0
 	var h := ((_drag_feet[0] as Vector3).y + (_drag_feet[1] as Vector3).y) * 0.5 - global_position.y
 	return clampf((DRAG_HANDS_Y - h) * DRAG_STOOP, 0.0, DRAG_STOOP_MAX)
+
+## Kostki dalej, niż sięgają ręce (skok na stopień, ofiara zostaje niżej): całe ciało zsuwa się ku nim o brakujący kawałek, a nogi dosięgają z IK.
+func _drag_reach(hips: int) -> void:
+	for it in 2:
+		var need := Vector3.ZERO
+		for side in ["Right", "Left"]:
+			var lens: Array = _arm_len[side]
+			var d := _drag_grip(side, _sk.get_bone_global_rest(_b[side + "Hand"]).origin) - _gp(_b[side + "Arm"]).origin
+			var short := d.length() - (float(lens[0]) + float(lens[1])) * DRAG_REACH_K
+			if short > need.length():
+				need = d.normalized() * short
+		if need == Vector3.ZERO:
+			return
+		_shift_global(hips, Vector3(need.x, need.y, 0.0).limit_length(DRAG_REACH_MAX / _scale) * _drag_w)
 
 ## Dłonie na kostkach ofiary w każdej pozie (chód, lot, klip): z miejsca, które dała animacja, ku chwytowi z wagą `_drag_w`.
 func _drag_arms() -> void:

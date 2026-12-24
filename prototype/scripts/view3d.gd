@@ -1904,11 +1904,12 @@ func _sync_rigs() -> void:
 		rig["wade_wet"] = w_next
 		if c3.has_method("set_wade_wet"):
 			c3.set_wade_wet(w_next)
-		actor.position = Level3D.px_to_m(vis) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m) + float(c3.drag_sit), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
+		var laid := Basis(Vector3.BACK, float(p.call("drag_tilt")) if p.has_method("drag_tilt") else 0.0)      # ciągnięty przez Żercę: pochylenie do gruntu
+		actor.position = Level3D.px_to_m(vis) + laid.y * float(c3.drag_sit) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)
-		actor.basis = Basis(Vector3.BACK, float(p.call("drag_tilt")) if p.has_method("drag_tilt") else 0.0) * Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
+		actor.basis = laid * Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
 		c3._on_screen = true                       # poza liczymy zawsze (bez powiadomień o ekranie 2D)
 	for p in _rigs.keys():
 		if not alive.has(p) or not is_instance_valid(p):
@@ -2324,21 +2325,23 @@ func _sync_enemies(delta: float) -> void:
 			var space := src.get_world_2d().direct_space_state
 			var reach: bool = e.call("edge_feet")
 			_probe_q.hit_from_inside = reach
+			_probe_q.collision_mask = EDGE_MASK if reach else 1
 			for side in probes:
 				var point: Vector3 = probes[side]
 				var origin := Vector2(point.x / Level3D.PX, -e.position.y / Level3D.PX)
+				if reach:
+					_edge_foot(space, side, origin, e.position, ground)       # Żerca: stopa nad pustką albo w ścianie stopnia staje na gruncie obok
+					continue
 				_probe_q.from = origin + Vector2(0, -8)
 				_probe_q.to = origin + Vector2(0, 8)
 				var hit := space.intersect_ray(_probe_q)
-				if reach:
-					_edge_foot(space, side, origin, e.position, ground)       # Żerca: stopa nad pustką albo w ścianie stopnia cofa się na grunt
-					continue
 				if not hit.is_empty():
 					var height: float = -float(hit["position"].y) * Level3D.PX - e.position.y
 					if absf(height) <= 0.45:
 						var normal: Vector2 = hit["normal"]
 						ground[side] = {"height": height, "normal": Vector3(normal.x, -normal.y, 0.0)}
 			_probe_q.hit_from_inside = false
+			_probe_q.collision_mask = 1
 		e.set("ground_profile", ground)
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
@@ -2459,7 +2462,7 @@ func _cleave_fx(e: Node3D, src: Node2D) -> void:
 
 ## Zdarzenia efektów modelu wroga po `pose` (enemy3d.gd `take_fx`, SPEC `steps` / `breath_fx`): krok — dźwięk zawsze (słychać go też zza kadru),
 ## pył i wstrząs przez `EnemyFx.step` (Stalker: `tread`, `drag`, `climb`, `sniff` i `squeeze`; Skoczek: `claws`, `claws_land`); para z nozdrzy tylko w kadrze.
-const HAUL_PX := 22.0                         ## px od stóp Żercy do pleców ciągniętej ofiary (player.gd DRAG_GAP_PX + pół tułowia)
+const HAUL_PX := 5.0                          ## px: plecy ciągniętej ofiary wyżej nad gruntem nie szurają
 const SNIFF_AT := Vector2(12.0, -38.0)       ## px od stóp Stalkera: pysk w pozie węszenia
 func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 	var evs: Array = e.call("take_fx")
@@ -2482,8 +2485,9 @@ func _enemy_fx(e: Node3D, src: Node2D, flip: bool, on_screen: bool) -> void:
 					continue
 				EnemyFx.step(parent, at, feet_surface(at), cfg, bool(ev.get("charge", false)), dir, on_screen, bool(ev.get("hand", false)))
 				if float(ev.get("haul", 0.0)) != 0.0:                          # Żerca: szurnięcie ciągniętego ciała co krok
-					var body_at := feet + Vector2(float(ev["haul"]) * HAUL_PX, 0.0)
-					EnemyFx.haul(parent, body_at, feet_surface(body_at), cfg, float(ev["haul"]), on_screen)
+					var body_at := _haul_at(src)
+					if body_at != Vector2.INF:
+						EnemyFx.haul(parent, body_at, feet_surface(body_at), cfg, float(ev["haul"]), on_screen)
 			"claws_land":                                                     # Skoczek (S1): chrzęst pazurów przy lądowaniu
 				EnemyFx.claws_land(parent, feet, feet_surface(feet), cfg, float(ev["k"]), on_screen)
 			"drag":
@@ -2866,19 +2870,35 @@ static func wake_strength(last: Array, x: float, fall: float, now: float, limp: 
 	return 0.22 if since >= WAKE_IDLE and not limp else 0.0
 
 ## Podparcie stopy przy krawędzi (SPEC `edge_feet`, Żerca, raport Zerca-AAA O4): gdy pod stopą nie ma gruntu w zasięgu (0,45 m) albo stoi ona
-## w ścianie stopnia, szuka co 2 px ku ciału, najdalej EDGE_FOOT_PX. `dx` — przesunięcie stopy w m świata.
+## w ścianie stopnia, szuka co 2 px w obie strony, najdalej EDGE_FOOT_PX, najpierw ku ciału — gdy ciało jest już za krawędzią, grunt leży za nim.
+## `dx` — przesunięcie stopy w m świata.
 const EDGE_FOOT_PX := 16
+const EDGE_MASK := 1 | 16                    ## grunt i kładki jednokierunkowe (level.gd LAYER_PLATFORM)
 func _edge_foot(space: PhysicsDirectSpaceState2D, side: String, origin: Vector2, at: Vector3, ground: Dictionary) -> void:
-	var toward := signf(at.x / PX - origin.x)
+	var toward := 1.0 if at.x / PX >= origin.x else -1.0
 	for i in range(0, EDGE_FOOT_PX + 1, 2):
-		_probe_q.from = origin + Vector2(toward * float(i), -8.0)
-		_probe_q.to = origin + Vector2(toward * float(i), 8.0)
-		var hit := space.intersect_ray(_probe_q)
-		if hit.is_empty() or (hit["normal"] as Vector2) == Vector2.ZERO:
-			continue
-		var normal: Vector2 = hit["normal"]
-		ground[side] = {"height": -float(hit["position"].y) * PX - at.y, "normal": Vector3(normal.x, -normal.y, 0.0), "dx": toward * float(i) * PX}
-		return
+		for dir: float in ([toward, -toward] if i > 0 else [toward]):
+			_probe_q.from = origin + Vector2(dir * float(i), -8.0)
+			_probe_q.to = origin + Vector2(dir * float(i), 8.0)
+			var hit := space.intersect_ray(_probe_q)
+			if hit.is_empty() or (hit["normal"] as Vector2) == Vector2.ZERO:
+				continue
+			var normal: Vector2 = hit["normal"]
+			ground[side] = {"height": -float(hit["position"].y) * PX - at.y, "normal": Vector3(normal.x, -normal.y, 0.0), "dx": dir * float(i) * PX}
+			return
+
+## Gdzie szura ciało ciągnięte przez tego Żercę: grunt pod jego plecami (px) albo INF, gdy plecy są w powietrzu.
+func _haul_at(src: Node2D) -> Vector2:
+	for p in _players.get_children():
+		if p.has_method("drag_carrier") and p.call("drag_carrier") == src:
+			var back: Vector2 = p.call("drag_back")
+			_probe_q.from = back + Vector2(0.0, -8.0)
+			_probe_q.to = back + Vector2(0.0, HAUL_PX)
+			_probe_q.collision_mask = EDGE_MASK
+			var hit := src.get_world_2d().direct_space_state.intersect_ray(_probe_q)
+			_probe_q.collision_mask = 1
+			return Vector2.INF if hit.is_empty() else hit["position"]
+	return Vector2.INF
 
 ## Strona porwanego, którego ciągnie ten Żerca (−1/1), albo 0. Obraz ofiary leży za Żercą stopami do niego (player.gd `drag_face`),
 ## więc Żerca patrzy w przeciwną stronę niż ona. Każdy peer liczy to sam z `taken` — `prey` zna tylko serwer.
@@ -10750,7 +10770,7 @@ var _drag_last := {}                        ## id gracza → pozycja ostatniej s
 func _sync_drag_trails() -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		var id := p.get_instance_id()
-		if not bool(p.get("taken")):
+		if not bool(p.get("taken")) or p.has_method("drag_carrier") and p.call("drag_carrier") == null:      # Żerca już schowany: smuga nie prowadzi do ukrytego
 			_drag_last.erase(id)
 			continue
 		var pos: Vector2 = _vis_pos(p as Node2D)                # pod ciałem, które Żerca wlecze za sobą (player.gd `view_pos`), nie pod nim

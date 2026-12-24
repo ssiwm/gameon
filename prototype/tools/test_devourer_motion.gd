@@ -27,6 +27,7 @@ func _run() -> void:
 	_edge_foot()
 	_step_is_not_ceiling()
 	_steps()
+	_stop()
 	_lay()
 	var j: Node3D = _make("skoczek")
 	check("Skoczek: bez stóp szukających krawędzi", not j.edge_feet())
@@ -156,26 +157,56 @@ func _step_is_not_ceiling() -> void:
 	check("przed stopniem terenu nie kuca", (hi - low) / PX < 2.0, "biodra %.1f px" % ((hi - low) / PX))
 	e.free()
 
+## Jeden model przez całą kolej: skrada się, ujawnia, ciągnie, chowa po posiłku i znów skrada — jak w grze, bez nowego modelu na każdy stan.
 func _steps() -> void:
-	var out := {}
-	for c in [["ukryty", 0.0, 0.0], ["ujawniony", 1.0, 0.0], ["ciągnie", 1.0, 1.0]]:
-		var e := _make("zerca")
-		e.fx_on = true
+	var e := _make("zerca")
+	e.fx_on = true
+	var out: Array = []
+	for c in [["ukryty", 0.0, 0.0, 2], ["ujawniony", 1.0, 0.0, 0], ["ciągnie", 1.0, 1.0, 1], ["schowany po posiłku", 0.0, 0.0, 2]]:
 		var n := 0
 		var haul := 0
 		for f in 120:
 			e.position.x -= SPEED * PX / 60.0
-			e.motion_context({"tread": c[1], "drag_to": c[2], "drag_feet": _ankles(e, 1.0) if c[2] != 0.0 else []})
-			e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+			e.motion_context({"tread": c[1], "sp": c[3], "drag_to": c[2], "drag_feet": _ankles(e, 1.0) if c[2] != 0.0 else []})
+			if f == 0 and c[3] == 2: check("%s: poza ciągnięcia od zera" % c[0], e._drag_w == 0.0)
+			e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, c[3], false, SPEED)
 			for ev in e.take_fx():
 				if ev["ev"] == "step":
 					n += 1
 					haul += int(float(ev.get("haul", 0.0)) != 0.0)
-		out[c[0]] = [n, haul]
+		out.append([n, haul])
+	e.free()
+	check("w ukryciu ani jednego kroku, także po posiłku", out[0][0] == 0 and out[3][0] == 0, str(out))
+	check("po ujawnieniu kroki, bez szurnięć ciała", out[1][0] >= 3 and out[1][1] == 0)
+	check("ciągnie: szurnięcie ciała z krokami", out[2][0] >= 3 and out[2][1] >= out[2][0] - 1)
+
+## Zatrzymanie i ruszenie z ofiarą: stopy dochodzą na miejsce krokiem, po jednej, a stojąca się nie ślizga.
+func _stop() -> void:
+	for hz in [30.0, 60.0, 144.0]:
+		var e := _make("zerca")
+		var slip := 0.0
+		var jump := 0.0
+		var both := 0
+		var was := {}
+		for f in int(hz * 3.0):
+			var walks := int(f / (hz * 0.75)) % 2 == 0
+			if walks: e.position.x -= SPEED * PX / hz
+			e.motion_context({"drag_to": 1.0, "drag_feet": _ankles(e, 1.0)})
+			e.pose(1.0 / hz, "walk" if walks else "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 1, false, SPEED if walks else 0.0)
+			var up := 0
+			for s in ["Left", "Right"]:
+				var st: Dictionary = e._foot_hold[s]
+				var down := float(st["t"]) >= 1.0 and not bool(st["up"])
+				var at := _at(e, s + "Foot")
+				up += int(not down)
+				if was.has(s) and f > int(hz * 0.5):
+					jump = maxf(jump, at.distance_to(was[s][0]) / PX * minf(hz, 60.0) / 60.0)
+					if down and was[s][1]: slip = maxf(slip, absf(at.x - (was[s][0] as Vector3).x) / PX * hz / 60.0)
+				was[s] = [at, down]
+			both += int(up == 2 and f > int(hz * 0.5))
+		check("zatrzymanie i ruszenie: podparta stopa stoi, %d kl./s" % int(hz), slip < 0.15, "%.2f px na klatkę" % slip)
+		check("zatrzymanie i ruszenie: stopy krokiem, bez skoku, %d kl./s" % int(hz), jump < 4.5 and both <= int(hz * 0.27), "%.1f px na klatkę, obie w kroku %d klatek" % [jump, both])
 		e.free()
-	check("w ukryciu ani jednego kroku", out["ukryty"][0] == 0, str(out))
-	check("po ujawnieniu kroki, bez szurnięć ciała", out["ujawniony"][0] >= 3 and out["ujawniony"][1] == 0)
-	check("ciągnie: szurnięcie ciała z krokami", out["ciągnie"][0] >= 3 and out["ciągnie"][1] >= out["ciągnie"][0] - 1)
 
 ## `drag_line`: profil gruntu co 1 px. Ciało nie wchodzi w grunt i leży na nim (albo wisi z rąk, gdy Żerca stoi wyżej, niż sięga).
 func _lay() -> void:
