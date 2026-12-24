@@ -149,7 +149,8 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		only = arg.trim_prefix("--only=") if arg.begins_with("--only=") else only
 	if only in ["", "coil"]:
-		_coil("z postoju", "idle", 0.0)
+		for k: float in [1.0, 1.3, 0.8]:       # normalny, łatwy i trudny (difficulty.gd)
+			_coil("z postoju ×%.1f" % k, "idle", 0.0, 0.0, k)
 		for k in 8:                            # kulejąc, sam opuszcza czaszkę o 14 pikseli: zapowiedź ma być widać z każdej fazy kroku
 			_coil("z marszu", "walk", 60.0, 1.0 + 0.05 * k)
 	if only in ["", "perk"]:
@@ -176,7 +177,7 @@ func _run() -> void:
 	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
-func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
+func _coil(what: String, anim: String, vx: float, secs := 0.0, level := 1.0) -> void:
 	_make()
 	if vx != 0.0:
 		_go(secs, anim, Mind.GO, vx)
@@ -185,7 +186,7 @@ func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
 	var h := _bone("Head")
 	var r := _bone("RightHand")
 	var l := _bone("LeftHand")
-	var wind := float(Defs.DEFS["slepiec"]["lunge"]["wind"])
+	var wind := float(Defs.DEFS["slepiec"]["lunge"]["wind"]) * level
 	var t := _go(wind, anim, Mind.COIL)
 	var a := _at(t, 0.15)
 	_ok((h.y - (a[0] as Vector3).y) * SCR >= 15.0, "zapowiedź %s: czaszka w dół o %.0f pikseli w 0,15 s (≥ 15)" % [what, (h.y - (a[0] as Vector3).y) * SCR])
@@ -195,8 +196,8 @@ func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
 	_ok(high < (a[0] as Vector3).y, "zapowiedź %s: dłonie niżej niż czaszka (nie zamach)" % what)
 	var end := _at(t, wind)
 	if vx == 0.0:
-		var sunk := (((_at(t, 0.12)[0] as Vector3).y - (end[0] as Vector3).y)) * SCR
-		_ok(sunk >= 5.0, "zapowiedź %s: nie zastyga, czaszka schodzi jeszcze o %.0f pikseli do końca (≥ 5)" % [what, sunk])
+		var sunk := (((_at(t, wind - 0.15)[0] as Vector3).y - (end[0] as Vector3).y)) * SCR
+		_ok(sunk >= 2.0, "zapowiedź %s: nie zastyga, przez ostatnie 0,15 s czaszka schodzi jeszcze o %.1f piksela (≥ 2)" % [what, sunk])
 	_ok((h.y - (end[0] as Vector3).y) * SCR >= 12.0, "zapowiedź %s: czaszka nisko do końca (%.0f pikseli)" % [what, (h.y - (end[0] as Vector3).y) * SCR])
 	_smooth("zapowiedź %s" % what)
 

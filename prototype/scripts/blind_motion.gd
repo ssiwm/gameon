@@ -10,7 +10,7 @@ extends RefCounted
 enum Mind { REST, COIL, GO, SEEK, HARK, FIGHT, SKID }
 
 ## Zapowiedź szarży: przysiad jak napięta sprężyna. s wejścia i wyjścia; w pozie m w dół, ° pochylenia, m bioder w tył.
-const GATHER := Vector3(0.06, 7.0, 0.45)       ## …i do końca zapowiedzi zbiera się dalej: m niżej, ° głębszy skłon, s — bez tego zastygał na 0,35 s
+const GATHER := Vector3(0.08, 9.0, 0.60)       ## …i do końca zapowiedzi zbiera się dalej, równym tempem: m niżej, ° głębszy skłon, s (najdłuższa zapowiedź, na łatwym, trwa 0,59)
 const COIL_T := Vector2(0.09, 0.12)
 const COIL := Vector3(0.36, 24.0, -0.12)
 const COIL_ARM_T := 0.15                        ## s: ręce idą w tył wolniej niż głowa w dół
@@ -311,7 +311,7 @@ func body(p: Dictionary, calm: float, asleep := 0.0) -> void:
 	var c2 := smoothstep(0.0, 1.0, coil) * still
 	if c2 > 0.0:
 		var l := smoothstep(0.0, 1.0, _low)
-		var tight := smoothstep(COIL_T.x, GATHER.z, _coil_t)
+		var tight := clampf(inverse_lerp(COIL_T.x, GATHER.z, _coil_t), 0.0, 1.0)
 		p["lean"] = float(p["lean"]) + GATHER.y * tight * c2
 		p["drop"] = float(p["drop"]) + (COIL.x + GATHER.x * tight) * (1.0 - asleep) * c2      # śpiący już siedzi: z przysiadem ponad to biodra sunęły po podłodze
 		p["lean"] = float(p["lean"]) + (COIL.y + BURST.y * l) * c2
