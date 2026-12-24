@@ -370,6 +370,17 @@ func _series() -> void:
 	e._beh._note(Vector2(200, 0))
 	e._present_tick(DT)
 	_ok(_heard() == ["slepiec_click"] and _heard(true).is_empty(), "drugi cichy strzał po 0,06 s: klik gra dalej %s, cichnie %s" % [_heard(), _heard(true)])
+	await _wait(260)                                          # odstęp rodziny kliku minął
+	_quiet()
+	e.hit_seq += 1
+	A._last_ms.erase("slepiec_hurt")
+	e._present_tick(DT)
+	e._beh._note(Vector2(200, 0))
+	e._present_tick(DT)
+	var pain := _heard()
+	_quiet()
+	e._present_tick(DT)
+	_ok(pain == ["slepiec_hurt"] and _heard() == ["slepiec_click"], "klik czeka, aż skrzek wybrzmi: najpierw %s, potem %s" % [pain, _heard()])
 	e.free()
 
 ## Klient: zapowiedź i zamach grają od razu z paczki, a klik i start szarży dopiero z obrazem, więc spóźnione nie mogą ich urwać ani zgubić bólu.
@@ -382,6 +393,11 @@ func _late() -> void:
 	e._beh.apply_pose_bits(_bits(Mind.GO, 1))
 	e._present_tick(DT)
 	_ok(_heard() == ["slepiec_attack"] and _heard(true).is_empty(), "klient, spóźniony klik: klekot zapowiedzi gra dalej %s, cichnie %s" % [_heard(), _heard(true)])
+	_quiet()                                                  # klekot pary należy do drugiego: ten i tak nie klika w zapowiedzi
+	e._beh.apply_pose_bits(_bits(Mind.GO, 3))
+	e._present_tick(DT)
+	_ok(_heard().is_empty(), "klient, w zapowiedzi bez kliku %s" % [_heard()])
+	e._voice("alert")
 	e._beh.apply_pose_bits(_bits(Mind.COIL, 2))
 	e._present_tick(DT)
 	e._sync(e.global_position, e.hp, true, true, false, 0, e.Ai.ALERT, 1.0, 0.0, 0.0, true, _bits(Mind.COIL, 2), 1)
