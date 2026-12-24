@@ -111,6 +111,10 @@ func windup_voice() -> String:
 func speak(_event: String) -> bool:
 	return true
 
+## Rodzaj sam urywa swoje głosy przy śmierci (`speak`, `present`); innym robi to `enemy.gd: _death_fx`.
+func own_throat() -> bool:
+	return false
+
 ## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
 func windup_rate() -> float:
 	return 1.0
