@@ -411,6 +411,7 @@ func present(delta: float) -> void:
 	if _said >= 0 and on:
 		var was := (_said >> 2) & 7
 		if bits & 2 == 0 and _said & 2 != 0:
+			_rush_t = 0.0                            # ogłuszony na ścianie: ból już słychać
 			_hush(["charge"], RUSH_OUT)              # po krótkiej szarży stał i nasłuchiwał z własnym wrzaskiem, więc klik nie doczekał ciszy
 		if bits & 2 != 0 and _said & 2 == 0:
 			if not e.winding:
