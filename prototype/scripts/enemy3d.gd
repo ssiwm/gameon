@@ -170,7 +170,8 @@ const SPEC := {
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.74, 0.30, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
-		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19], "crash": true, "gait_vary": true, "backs": true, "one_step": true,
+		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19],
+		"steps": {"claws": "slepiec_step", "contact": true, "even": true, "db": 0.0, "run": 3.0, "dirt": [-2.0, 0.92], "water": [-8.0, 0.95]}, "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
 		"springs": [["rag_1_1", "rag_1_2", 0.6, 0.4, 4.0, 0.14], ["rag_2_1", "rag_2_2", 0.6, 0.4, 4.0, 0.14], ["rag_3_1", "rag_3_2", 0.6, 0.4, 4.0, 0.14],
@@ -1145,6 +1146,25 @@ var _blade_fix := Basis.IDENTITY             ## stały obrót lokalny dłoni z b
 ## z ruchem przy każdym FPS i u obserwatora sieciowego. Bez kroków: w locie, w ogłuszeniu (stan 4), w poślizgu (5 — ten ma własny zgrzyt) i we śnie.
 ## Para: w spoczynku przy wydechu (zawinięcie fazy oddechu `IdleLife`), w marszu co 4. krok, w zadyszce po szarży co 2. krok albo co PANT_GAP s.
 ## Wilk (bez `steps`) dostaje zadyszkę od galopu dłuższego niż RUN_PANT.x s — dyszy w biegu i jeszcze RUN_PANT.y s po nim; jedzący nie paruje.
+## SPEC `steps.contact` (Ślepiec, raport Slepiec-AAA S2): krok to chwila, w której uniesiona stopa staje na kotwicy, nie pół cyklu fazy. W biegu stopa stoi
+## tylko przez 0,36 cyklu, więc z fazy tupał, gdy była jeszcze w powietrzu. Poza kadrem stopy nie są liczone (`skip_skeleton`), więc tam krok idzie z fazy.
+const LAND_UP := 0.03                        ## m świata: tyle musi się unieść, żeby postawienie było krokiem
+var _landed := 0
+var _landed_y := {}                          ## strona → wysokość ostatniego postawienia
+var _landed_up := {}
+func _landings() -> int:
+	for side: String in ["Right", "Left"]:
+		var down := _foot_locks.has(side)
+		if not down:
+			if _foot_world.has(side) and absf((_foot_world[side] as Vector3).y - float(_landed_y.get(side, -INF))) > LAND_UP:
+				_landed_up[side] = true
+			continue
+		if _landed_up.get(side, false):
+			_landed_up[side] = false
+			_landed += 1
+		_landed_y[side] = (_foot_locks[side] as Vector3).y
+	return _landed
+
 func _fx_step(delta: float, anim: String, moving: bool) -> void:
 	_pant_t = PANT_T if _sp == 2 and _wolf == null else maxf(0.0, _pant_t - delta)
 	if _wolf != null:
@@ -1170,6 +1190,12 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		if gallop:
 			var c := floori(_phase / TAU)
 			n = 2 * c + (1 if _phase / TAU - float(c) >= float(GALLOP_CONTACTS[1]) else 0)
+		var landing: bool = (_spec["steps"] as Dictionary).get("contact", false) and not skip_skeleton
+		if landing:
+			n = _landings()
+		if landing != _step_landing:
+			_step_landing = landing
+			_step_seen = false
 		if gallop != _step_gallop:
 			_step_gallop = gallop
 			_step_seen = false                        # inna rachuba kroków: bez zdarzenia z samej zmiany licznika
@@ -1177,7 +1203,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 			stepped = true
 			_step_count += 1
 			var hand := gallop and n % 2 == 0
-			var ev := {"ev": "step", "charge": _sp == 2, "hand": hand, "light": n & 1 == 1, "tread": _tread}
+			var ev := {"ev": "step", "charge": _sp == 2 or _blind != null and anim == "run", "hand": hand, "light": n & 1 == 1, "tread": _tread}
 			if gallop:
 				ev["dx"] = _limb_dx(["RightHand", "LeftHand"] if hand else ["RightFoot", "LeftFoot"])
 			elif (_spec["steps"] as Dictionary).has("voice"):
@@ -2949,6 +2975,7 @@ var fx_on := false                         ## model wysyła zdarzenia efektów (
 var _fx: Array = []                          ## zdarzenia od ostatniego `take_fx`: {"ev": "step"/"breath", …}
 var _step_n := 0                             ## ⌊faza kroku / π⌋ z poprzedniej klatki: zmiana = postawienie stopy (`_heavy_gait`, szarża)
 var _step_seen := false
+var _step_landing := false                   ## ostatni krok liczony z postawienia stopy (`_landings`)
 var _step_gallop := false                    ## ostatnie zdarzenie kroku liczone galopem (`_fx_step`)
 var _chop_prev := -1.0                       ## s klipu ciosu `cleave` z poprzedniej klatki (`_chop_cue`); −1 poza nim
 var _low_w := Vector2.ZERO                   ## udział zamachu zza barku (x, `cleave_low`) i przy żebrach (y, `cleave_tight`) według prześwitu nad nim
@@ -4318,6 +4345,7 @@ func _body_state(info: Dictionary) -> void:
 	if life >= 0:
 		if _restarts >= 0 and life != _restarts and _pins != null:
 			_pins.clear(_mats)
+			_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # kula sprzed restartu z tej samej paczki nie rani już czystego ciała
 		_restarts = life
 	var now: Array = info.get("claws", _claw_hits)
 	if now[0] != _claw_hits[0] or now[1] != _claw_hits[1]:
