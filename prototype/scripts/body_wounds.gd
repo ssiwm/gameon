@@ -12,6 +12,7 @@ uniform vec4 pin_at[3];           // xyz: rana w świecie, w: promień (m) — b
 uniform vec4 pin_down[3];         // xyz: w dół po skórze w chwili trafienia (idzie z kością), w: długość strużki teraz (promienie)
 uniform vec4 pin_out[3];          // xyz: na zewnątrz ciała, w: siła 0..1
 uniform int pin_n = 0;
+uniform float pin_lift = 1.0;      // SPEC `wounds.lift`: jaśniejsza krew na ciemnej skórze (Podsłuchacz)
 """
 const FRAG := """
 	if (pin_n > 0) {
@@ -37,8 +38,8 @@ const FRAG := """
 			}
 		}
 		// Trzosek jest odarty ze skóry: rana musi być ciemniejsza od jego własnych wgłębień — czarny lej, wokół zakrzepła krew
-		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
-		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);
+		ALBEDO = mix(ALBEDO, vec3(0.060, 0.004, 0.005) * pin_lift + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94);
+		ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);
 		ALBEDO = mix(ALBEDO, vec3(0.010, 0.001, 0.001), pk * 0.97);
 		EMISSION *= 1.0 - 0.8 * max(pb, pd);
 		gore_k = max(gore_k, max(max(pk, pd), pb * 0.6));
@@ -89,7 +90,6 @@ static func code(cfg: Dictionary) -> Array:
 
 var added := 0                                ## trafienia z raną (testy)
 var _list: Array = []                         ## {bone, at, down, out — w układzie kości; r, r0 (m), k, run, to (promienie rany)}
-var hold := []                                ## [[kość, waga, punkt w układzie kości], …] dla następnej nowej rany: idzie za skórą, nie za jedną kością (SPEC `wounds.skinned`)
 var _next := 0                                ## którą z ran pogłębi kolejne trafienie ponad MAX
 
 
@@ -124,8 +124,6 @@ func hit(sk: Skeleton3D, bone: int, at: Vector3, out: Vector3, r: float, k: floa
 		return
 	var inv := (sk.global_transform * sk.get_bone_global_pose(bone)).affine_inverse()
 	_list.append({"bone": bone, "at": inv * at, "down": inv.basis * Vector3.DOWN, "out": inv.basis * out, "r": r, "r0": r, "k": k, "run": 0.0, "to": run})
-	if not hold.is_empty():
-		_list[-1]["hold"] = hold
 
 
 func _deepen(w: Dictionary) -> void:
@@ -138,9 +136,14 @@ func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
 	return sk.global_transform * sk.get_bone_global_pose(int(w["bone"]))
 
 
+## Najnowsza rana trzyma się skóry jak siatka: `skin` = [[kość, waga, punkt w układzie kości], ...]. Bez tego idzie sztywno za jedną kością.
+func hold(skin: Array) -> void:
+	(_list[-1] as Dictionary)["skin"] = skin
+
+
 ## Punkt rany w świecie.
 func _where(sk: Skeleton3D, w: Dictionary) -> Vector3:
-	return sk.global_transform * held(sk, w["hold"]) if w.has("hold") else _bone(sk, w) * (w["at"] as Vector3)
+	return sk.global_transform * held(sk, w["skin"]) if w.has("skin") else _bone(sk, w) * (w["at"] as Vector3)
 
 
 ## Punkt skóry niesiony przez kilka kości (układ szkieletu).
