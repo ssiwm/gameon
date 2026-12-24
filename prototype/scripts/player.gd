@@ -2007,7 +2007,7 @@ func _defib_target() -> Node2D:
 	var space := get_world_2d().direct_space_state
 	for q in get_tree().get_nodes_in_group("players"):
 		var pp := q as Node2D
-		if pp == null or pp == self or not pp.dead:
+		if pp == null or pp == self or not pp.dead or pp.is_held():      # porwanego defibrylator nie podniesie, a sztuka by przepadła
 			continue
 		var d := pp.global_position.distance_to(global_position)
 		if d >= best_d:
@@ -2676,7 +2676,7 @@ func _bot_gear(delta: float, downed: Node2D) -> bool:
 	var kind := ""
 	var target: Node2D = null
 	var space := get_world_2d().direct_space_state
-	if downed != null and not downed.is_bot and Arsenal.get_throwable("defib") > 0:
+	if downed != null and not downed.is_bot and not downed.is_held() and Arsenal.get_throwable("defib") > 0:
 		var dd := downed.global_position.distance_to(global_position)
 		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), downed.global_position + Vector2(0, -6), 1)
 		if dd <= float(Throwables.KINDS["defib"]["range"]) and space.intersect_ray(ray).is_empty():
@@ -3461,7 +3461,8 @@ func apply_release() -> void:
 	bleed_left = maxf(bleed_left, TAKEN_MIN_BLEED)
 
 ## Kara po 20 s porwania: postać wraca na start misji z wyposażeniem początkowym (nie ginie na stałe — GDD §4: kara dystansem i czasem).
-func deliver_devour() -> void:
+## Rozstrzyga serwer: `take_id` pozwala przyjąć karę także komuś, kto w przerwie łącza uwolnił się sam (TAKEN_LOST), bo serwer już ją zaliczył.
+func deliver_devour(take_id := 0) -> void:
 	if not taken:
 		return
 	_held_frame = -1000
@@ -3471,11 +3472,13 @@ func deliver_devour() -> void:
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
 		apply_devour()
 	else:
-		apply_devour.rpc_id(get_multiplayer_authority())
+		apply_devour.rpc_id(get_multiplayer_authority(), _down_seq, take_id)
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_devour() -> void:
-	if not is_multiplayer_authority() or not _from_server() or not taken:
+func apply_devour(epoch := -1, take_id := 0) -> void:
+	if not is_multiplayer_authority() or not _from_server() or not dead or (epoch >= 0 and epoch != _down_seq):
+		return
+	if not taken and (take_id == 0 or take_id != _take_done):
 		return
 	_respawn(1, false, true)
 	weapons.reset()

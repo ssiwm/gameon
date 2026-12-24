@@ -312,6 +312,10 @@ func is_hidden() -> bool:
 func lag_gone(_at: float) -> bool:
 	return false
 
+## Czy ukrycie (`is_hidden`) zdejmuje ciało ruchu z warstwy celów, żeby kule przelatywały. Kret ma od tego `immune` (pod ziemią i tak go nie dosięgną).
+func hides_body() -> bool:
+	return false
+
 ## Serwer: czy martwy wróg jeszcze powtarza swój stan klientom (paczki stanu są zawodne). Żerca.
 func resends_death(_delta: float) -> bool:
 	return false

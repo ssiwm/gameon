@@ -4,7 +4,8 @@ extends SceneTree
 ##     zgubiona paczka o śmierci Żercy: klient i tak widzi go martwego;
 ##  2. Żerca zabity w tej samej chwili, w której porwał, a kolega właśnie kończył podnoszenie: ofiara jest wolna i da się ją podnieść;
 ##  3. Żerca zniknął bez zwolnienia (czyszczenie mapy): ofiara uwalnia się sama po TAKEN_LOST;
-##  4. ofiara wychodzi z gry w trakcie: Żerca nie zostaje „w porwaniu”, bez błędów skryptu.
+##  4. koniec 20 s: klient wstaje na starcie z 1 HP, Żerca znika;
+##  5. ofiara wychodzi z gry w trakcie: Żerca nie zostaje „w porwaniu”, bez błędów skryptu.
 ## Klient sam pada, a po uwolnieniu wstaje i pada znowu. Uruchamiaj przez relay (test_enemy_motion_proxy.py): 75 ms w każdą stronę i utrata pakietów.
 ##   godot --headless --path prototype -s tools/test_devourer_net.gd -- --host --nobot --mission=z1_m1 --port=N --autoquit=90
 ##   godot --headless --path prototype -s tools/test_devourer_net.gd -- --join=127.0.0.1 --port=M --autoquit=80
@@ -57,10 +58,10 @@ func _run() -> void:
 	print("[DEVOURER-NET] ==== %s %s ====" % ["client" if _client else "host", "FAIL" if _failed else "PASS"])
 	root.get_node("Audio").quit_game(1 if _failed else 0)
 
-## Klient: leży, aż go porwą i puszczą; po uwolnieniu wstaje i pada znowu. Czwarte porwanie — wychodzi z gry.
+## Klient: leży, aż go porwą i puszczą; po uwolnieniu wstaje i pada znowu. Czwarte porwanie — zjedzony, wstaje na starcie; piąte — wychodzi z gry.
 func _client_side() -> void:
 	var me := _human(true)
-	for turn in 4:
+	for turn in 5:
 		var last: int = me._take_id
 		await create_timer(0.6).timeout
 		me._go_down()
@@ -68,13 +69,17 @@ func _client_side() -> void:
 		if not await _until(func() -> bool: return me._take_id != last, 25.0):              # numer, nie `taken`: porwanie i zwolnienie mogą przyjść w jednej klatce
 			_check(false, "porwanie %d dochodzi do klienta" % (turn + 1))
 			return
-		if turn == 3:
+		if turn == 4:
 			await create_timer(1.0).timeout
 			_check(me.taken, "porwany do wyjścia z gry")
 			return
 		if not await _until(func() -> bool: return not me.taken, 12.0):
 			_check(false, "ofiara wolna po porwaniu %d" % (turn + 1))
 			return
+		if turn == 3:
+			_check(not me.dead and me.hp == 1 and me.global_position.distance_to(me._spawn_point) < 60.0, "zjedzony wstaje na starcie misji z 1 HP")
+			me.hp = 3
+			continue
 		if turn == 0:
 			_check(await _until(func() -> bool: return _living() == 0, 2.0), "zgubiona paczka o śmierci: Żerca u klienta i tak pada")
 		if turn == 1:
@@ -111,7 +116,7 @@ func _host_side(m: Node) -> void:
 	_check(v.taken and left < 17.6 and left > 15.0, "porwany klient, licznik idzie bez zerowania (%.1f s)" % left)
 	z._net_timer = 999.4                            # jak zgubiona paczka: `_die` nic nie wyśle, następna najwcześniej po 0,4 s
 	z._die()
-	_check(await _until(func() -> bool: return not v.taken, 1.0), "po śmierci Żercy ofiara wolna w 1 s")
+	_check(await _until(func() -> bool: return not v.taken, 0.5), "po śmierci Żercy ofiara wolna w 0,5 s")
 	await create_timer(1.5).timeout                 # klient liczy żywych Żerców, zanim pojawi się następny
 	# 2. śmierć w chwili porwania (serwer nie zna jeszcze `taken` klienta)
 	z = await _hunt()
@@ -138,7 +143,14 @@ func _host_side(m: Node) -> void:
 	z._beh.carrying = false
 	z.queue_free()
 	_check(await _until(func() -> bool: return not v.taken, v.TAKEN_LOST + 1.5), "Żerca zniknął: ofiara uwalnia się sama")
-	# 4. ofiara wychodzi z gry
+	# 4. koniec 20 s
+	z = await _hunt()
+	if z == null:
+		return
+	await _until(func() -> bool: return v.taken, 2.0)
+	z._beh.carry_t = 17.0
+	_check(await _until(func() -> bool: return z._sp == 2, 4.0) and await _until(func() -> bool: return not v.dead and not v.taken, 1.0), "po 20 s klient wraca na start, Żerca się chowa")
+	# 5. ofiara wychodzi z gry
 	z = await _hunt()
 	if z == null:
 		return

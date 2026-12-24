@@ -11,11 +11,12 @@ var _seen_taken := false     ## serwer zobaczył już `prey.taken` — u klienta
 var _way := {}               ## węzeł nawigacji → koszt drogi od miejsca porwania (`_search`) …
 var _way_queue: Array = []   ## … kolejka węzłów do rozwinięcia …
 var _way_i := 0              ## … i pierwszy nierozwinięty
+var _way_nav := ""           ## graf, na którym liczono (`_nav_key`): po zawale albo odbudowie ściany szukamy od nowa
 var _still_t := 0.0          ## s bez postępu w drodze do legowiska
 var _still_at := Vector2.INF
 var _take_id := 0            ## numer porwania: właściciel ofiary odrzuca spóźnione wiadomości o porwaniu, z którego już się uwolnił
 var _prey_seq := 0           ## `_down_seq` ofiary w chwili porwania; inny = wstała i padła znowu, więc to już nie to porwanie
-var _shown_at := -INF        ## s zegara LagComp: kiedy się ujawnił …
+var _shown_at := INF         ## s zegara LagComp: kiedy się ujawnił (INF: jeszcze nigdy) …
 var _hid_at := -INF          ## … i kiedy ostatnio zniknął (`lag_gone`)
 var _dead_t := 0.0           ## s od śmierci (`resends_death`)
 static var _take_next := 0
@@ -43,10 +44,14 @@ func reset() -> void:
 func is_hidden() -> bool:
 	return e._sp == 2
 
-## Strzał klienta liczony w przeszłość (lag_comp.gd): czy w chwili `at` Żercy nie było widać. Obraz klienta jest spóźniony o INTERP_DELAY, więc tyle przed
-## ujawnieniem jeszcze go widział. Bez tego pocisk wystrzelony w puste miejsce tuż przed porwaniem trafiał ukrytego.
+func hides_body() -> bool:
+	return true
+
+## Strzał klienta liczony w przeszłość (lag_comp.gd): czy w chwili `at` Żercy nie było widać. Klient widzi go od paczki z ujawnieniem, a jego strzał
+## liczymy wtedy na `_shown_at` minus opóźnienie obrazu (co najmniej VIEW_DELAY.x) — tyle przed ujawnieniem trafienie jest uczciwe, wcześniejsze poszło
+## w puste miejsce. Ukryty: liczy się tylko ostatni czas na widoku.
 func lag_gone(at: float) -> bool:
-	return at > _hid_at if e._sp == 2 else at < _shown_at - LagComp.INTERP_DELAY
+	return at < _shown_at - LagComp.VIEW_DELAY.x or (e._sp == 2 and at > _hid_at)
 
 ## Śmierć idzie jedną zawodną paczką; zgubiona zostawiała u klienta żywego Żercę w miejscu śmierci do końca misji. Martwy powtarza stan przez 1 s.
 func resends_death(delta: float) -> bool:
@@ -150,6 +155,7 @@ func on_death() -> void:
 func _reveal(sp: int) -> void:
 	if e._sp == 2:
 		_shown_at = LagComp.now()
+		e._net_timer = 0.0                            # paczka z ujawnieniem od razu, nie za 0–50 ms
 	e._sp = sp
 
 func _hide() -> void:
@@ -210,12 +216,15 @@ func _carry(delta: float, c: Dictionary) -> bool:
 	carry_t += delta
 	var remaining := float(c.get("time", 20.0)) - carry_t
 	if remaining <= 0.0:
-		prey.deliver_devour()                         # „zjedzony": kara, gracz wraca na start
+		prey.deliver_devour(_take_id)                         # „zjedzony": kara, gracz wraca na start
 		prey = null
 		carrying = false
 		_hide()                                       # po posiłku znów znika
 		return false
 	var speed: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(c.get("carry_speed", 0.6))
+	if _way_nav != _nav_key():
+		lair = e.global_position
+		_search_begin()
 	if _way_i < _way_queue.size():
 		e.velocity.x = 0.0
 		_search(SEARCH_STEP)
@@ -259,8 +268,13 @@ func _nav() -> AStar2D:
 	var lvl = e.get_tree().get_first_node_in_group("level")
 	return lvl.get("nav") if lvl != null else null
 
+func _nav_key() -> String:
+	var nav = _nav()
+	return "" if nav == null else "%d/%d" % [nav.get_instance_id(), nav.version]
+
 func _search_begin() -> void:
 	_way = {}
+	_way_nav = _nav_key()
 	_way_i = 0
 	var nav = _nav()
 	if nav != null and nav.get_point_count() > 0:
@@ -274,7 +288,8 @@ func _search_begin() -> void:
 ## Rozwija najwyżej `count` węzłów: `_way` zbiera te, do których trasa z miejsca porwania mieści się w LAIR_WALK s (koszt jak w nav.gd: skoki droższe).
 func _search(count: int) -> void:
 	var nav = _nav()
-	var limit := float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(cfg().get("carry_speed", 0.6)) * LAIR_WALK
+	var limit := float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(cfg().get("carry_speed", 0.6)) \
+		* minf(LAIR_WALK, float(cfg().get("time", 20.0)) - carry_t)                # szukanie od nowa w drodze: tylko tyle, ile zostało
 	var end := _way_i + count
 	while _way_i < _way_queue.size() and _way_i < end:
 		var a: int = _way_queue[_way_i]

@@ -34,6 +34,8 @@ func _run() -> void:
 		await _lairs(id, lvl, me)
 	_spec()
 	await _rules(me)
+	await _bullets(me)
+	await _restart(m, me)
 	print("[DEVOURER] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
 	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
 
@@ -53,7 +55,7 @@ func _lairs(id: String, lvl: Node, me: Node2D) -> void:
 		if String(e.name) in names:
 			z = e
 	z.set_physics_process(false)
-	var reach: float = float(z._def["speed"]) * float(z._def["devour"]["carry_speed"]) * float(z._def["devour"]["time"]) * root.get_node("Difficulty").m("enemy_speed")
+	var reach: float = float(z._def["speed"]) * float(z._def["devour"]["carry_speed"]) * float(z._beh.LAIR_WALK) * root.get_node("Difficulty").m("enemy_speed")
 	var bad: Array = []
 	var far := 0
 	var worst := 0
@@ -75,9 +77,15 @@ func _lairs(id: String, lvl: Node, me: Node2D) -> void:
 		if path.is_empty() or way > reach:
 			bad.append("%s→%s droga %.0f" % [Vector2i(at), Vector2i(lair), way])
 		far += int(absf(lair.x - at.x) >= 250.0)
-	check("%s: z każdego z %d miejsc da się dojść do legowiska przed końcem porwania" % [id, places], bad.is_empty(), "%d: %s" % [bad.size(), bad.slice(0, 4)])
+	check("%s: z każdego z %d miejsc da się dojść do legowiska w 16 s" % [id, places], bad.is_empty(), "%d: %s" % [bad.size(), bad.slice(0, 4)])
 	check("%s: zwykle zabiera ofiarę co najmniej 250 px dalej (%d z %d)" % [id, far, places], far * 10 >= places * 7)
 	check("%s: szukanie legowiska kończy się pod chwytem (do 0,3 s)" % id, ticks <= 18, "%d tików" % ticks)
+	# graf zmieniony w połowie szukania (zawał): kolejka liczona od nowa, bez usuniętych węzłów
+	z._beh._search_begin()
+	z._beh._search(20)
+	var key: String = z._beh._way_nav
+	nav.rebuild_region(Rect2i(4, 4, 2, 2))
+	check("%s: przebudowa grafu w trakcie szukania zaczyna je od nowa" % id, z._beh._nav_key() != key)
 	print("[DEVOURER] INFO  %s: legowisko: szukanie %d tików (najwięcej), cały wybór najdłużej %.1f ms" % [id, ticks, worst / 1000.0])
 	z.queue_free()
 
@@ -91,13 +99,18 @@ func _rules(me: Node2D) -> void:
 			z = e
 	z.set_physics_process(false)
 	z._record_history()
-	check("ukryty: strzał w przeszłość nie trafia", z._sp == 2 and z.lag_rect(root.get_node("LagComp").now()).size == Vector2.ZERO)
+	var lc := root.get_node("LagComp")
+	check("ukryty: strzał w przeszłość nie trafia, także w chwilę sprzed jego pojawienia się", z._sp == 2 and z.lag_rect(lc.now()).size == Vector2.ZERO and z._beh.lag_gone(lc.now() - 0.14))
 	await create_timer(0.3).timeout
 	z._beh.on_hit(true)
 	z._record_history()
 	var t: float = z._beh._shown_at
 	check("ujawniony: chwila sprzed ujawnienia nadal nie trafia, chwila po nim trafia", z.lag_rect(t - 0.12).size == Vector2.ZERO and z.lag_rect(t + 0.01).size.y > 5.0,
 		"%s %s" % [z.lag_rect(t - 0.12), z.lag_rect(t + 0.01)])
+	check("ujawniony: opóźnienie obrazu klienta (50 ms) nie odbiera uczciwego trafienia", not z._beh.lag_gone(t - 0.04) and z._beh.lag_gone(t - 0.06))
+	await create_timer(0.3).timeout
+	z._beh._hide()
+	check("schowany po posiłku: strzał w chwilę, gdy był na widoku, trafia, późniejszy nie", not z._beh.lag_gone(z._beh._hid_at - 0.05) and z._beh.lag_gone(z._beh._hid_at + 0.01))
 	z._beh.on_death()
 	check("martwy powtarza stan przez 1 s", z._beh.resends_death(0.5) and z._beh.resends_death(0.4) and not z._beh.resends_death(0.2))
 	me.set_physics_process(false)
@@ -112,6 +125,26 @@ func _rules(me: Node2D) -> void:
 	check("spóźniona wiadomość o zakończonym porwaniu nie porywa znowu", took and not me.taken)
 	me.apply_take(true, at, 20.0, me._down_seq, 903)
 	check("następne porwanie działa", me.taken)
+	me.apply_release()
+	me.apply_devour(me._down_seq, 902)
+	var early: bool = me.dead
+	me.apply_devour(me._down_seq, 903)
+	check("kara dochodzi, gdy ofiara w przerwie łącza uwolniła się sama, ale tylko z tego porwania", early and not me.dead)
+	# defibrylator na porwanym: sztuka zostaje
+	var pal := _pal(me)
+	if pal != null:
+		me._go_down()
+		me.bleed_left = 60.0
+		pal.global_position = me.global_position + Vector2(20.0, 0.0)
+		me.deliver_take(true, me.global_position, 20.0, 904)
+		var ars := root.get_node("Arsenal")
+		ars.stock["defib"] = 1
+		ars._use_server("defib", int(me.player_id), int(pal.player_id))
+		var kept: int = ars.get_throwable("defib")
+		me.deliver_take(false, me.global_position, 0.0, 904)
+		ars._use_server("defib", int(me.player_id), int(pal.player_id))
+		check("defibrylator: na porwanym nie przepada, na uwolnionym działa", kept == 1 and ars.get_throwable("defib") == 0 and not me.dead, "%d %d" % [kept, ars.get_throwable("defib")])
+	check("jest kolega do próby z defibrylatorem", pal != null)
 	me._drag_w = 1.0
 	me._drag_at = at + Vector2(900.0, 0.0)
 	me._drag_car = null
@@ -119,6 +152,46 @@ func _rules(me: Node2D) -> void:
 	await process_frame
 	check("po odrodzeniu obraz postaci jest od razu na miejscu", me.view_pos().distance_to(me.global_position) < 1.0, "%.0f px" % me.view_pos().distance_to(me.global_position))
 	z.queue_free()
+
+func _pal(me: Node) -> Node:
+	current_scene.companion_on = true
+	current_scene._reconcile_bots()
+	for p in get_nodes_in_group("players"):
+		if p != me and not p.is_queued_for_deletion():
+			p.set_physics_process(false)
+			return p
+	return null
+
+func _zercas() -> Array:
+	return get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return str(e.get("kind")) == "zerca" and not e.is_queued_for_deletion())
+
+## Kula przez ukrytego przelatuje (ciało ruchu nie jest celem), ujawnionego trafia; wybuch w ukryciu ujawnia.
+func _bullets(me: Node2D) -> void:
+	var combat: GDScript = load("res://scripts/combat.gd")        # nie preload: skrypt `-s` kompiluje się przed autoloadami
+	var at := me.global_position
+	root.get_node("Director").spawn_at(["zerca"], at, Vector2.ZERO)
+	for i in 12:
+		await physics_frame
+	var z: Node2D = _zercas()[0]
+	var hits := func() -> bool:
+		var c: Vector2 = z.global_position + Vector2(0.0, -8.0)
+		var res: Dictionary = combat.trace(z.get_world_2d().direct_space_state, c + Vector2(-14.0, 0.0), Vector2.RIGHT, 28.0, 3)
+		return (res["hits"] as Array).any(func(h: Dictionary) -> bool: return h["collider"] == z)
+	check("ukryty: kula przez tułów przelatuje", z._sp == 2 and not z.visible and not hits.call())
+	combat.explode(self, z.global_position + Vector2(6.0, -8.0), 40.0, 10.0, 0, 0)
+	for i in 6:
+		await physics_frame
+	check("wybuch ujawnia ukrytego, a kula go trafia", z._sp != 2 and z.visible and hits.call(), "sp=%d" % z._sp)
+
+## Zabity Żerca nie wraca do życia z następną próbą (wipe).
+func _restart(m: Node, me: Node) -> void:
+	var z: Node2D = _zercas()[0]
+	z._die()
+	root.get_node("Director")._cleanup([me])
+	await m._restart_mission(false)
+	for i in 5:
+		await process_frame
+	check("po restarcie próby zabitego Żercy nie ma", _zercas().is_empty())
 
 func _spec() -> void:
 	var el: Dictionary = Enemy3D.SPEC["zerca"].get("eye_light", {})

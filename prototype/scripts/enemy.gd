@@ -401,6 +401,8 @@ func _set_alive(a: bool) -> void:
 	alive = a
 	visible = a
 	Hurtbox.set_enabled(self, a)
+	if _beh != null and _beh.hides_body():
+		set_collision_layer_value(3, true)
 	_was_hidden = false                       # ukrycie liczy `_process` od nowa (np. wstający Żerca)
 	if not a:
 		_set_ai_state(Ai.DEAD)
@@ -2155,6 +2157,8 @@ func _present_tick(delta: float) -> void:
 	if hid != _was_hidden:
 		_was_hidden = hid
 		visible = alive and not hid
+		if _beh.hides_body():
+			set_collision_layer_value(3, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone
 		if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
 			(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
 	if visible:
