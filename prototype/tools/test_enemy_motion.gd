@@ -4863,6 +4863,12 @@ func _smash_case(tag: String, move: int, seq: int, age: float, clip: String, dir
 func _process(_dt: float) -> bool:
 	if ran: return false
 	ran = true
+	var first: Node3D = Enemy.new()                       # klipy ruchu z dysku (ok. 0,15 s) razem z modelem, a nie w klatce pierwszego zamachu
+	root.add_child(first)
+	var early: bool = Motion._library != null
+	first.setup("trzosek")
+	check("motion library loads with the first model, not at the first windup", not early and Motion._library != null)
+	first.free()
 	if "--polish" in OS.get_cmdline_user_args():          # szybki przebieg (kilka s): same audyty ENEMY_POLISH_PLAN.md
 		polish_audits()
 		polish_summary()
