@@ -15,7 +15,7 @@ const BODY := 6.0                   ## px od osi ciała do lica ściany (połowa
 const TOE := 0.167                  ## m świata od kości palców do czubków pazurów stopy
 const CRASHES := 6
 const SHOULDER := 0.68               ## część wysokości głowy z postoju, od której dłoń na ścianie jest „przy barkach”, nie przy brzuchu
-const DOOR_T := 0.10
+const DOOR_T := 0.12                 ## s: tyle ciało jest dociśnięte do drzwi (enemy_blind.gd CRASH_HOLD); stopa z wykroku ma do odbicia wrócić przed ich lico
 const RAGS := 5
 const SPINE := ["Hips", "Spine", "Spine1", "Spine2", "Neck"]
 var HOLD := 0.0                     ## s przy murze przed odbiciem (enemy_blind.gd CRASH_HOLD)
@@ -80,6 +80,13 @@ func _run() -> void:
 		_to_windup()
 		_melee()
 		_start()
+		_claws()
+	if _part("run"):
+		_run_gait()
+		_skid()
+		_skid_go()
+	if _part("hits"):
+		_hits()
 	if _part("step"):
 		_charge()
 		_lane()
@@ -126,13 +133,14 @@ func _crash(door := false, left := false) -> void:
 	var jump := {}                 # kość → największy ruch w klatce (m)
 	for k in CRASHES:
 		var e := _make(11 + k)
+		var cycle: float = e.get("_blind").run_cycle(float(e.call("_charge_step", "run")))      # bieg rusza zawsze od tej samej fazy, więc fazę uderzenia zmienia droga
 		var face := 40.0 * PX * way    # lico muru w świecie
 		e.wall = func(dir: float, _h0: float, _h1: float, limit: float) -> float:
 			var d := (face - e.global_position.x) * way / PX
 			return minf(d, limit) if dir * way > 0.0 and d > 0.0 and not door else limit
 		_go(e, 0.5, "idle", 0.0, 0, left)
 		var head0 := _bone(e, "Head").y
-		e.position.x = face - (BODY + 2.8 * 24.0 + 2.8 * k / CRASHES) * PX * way
+		e.position.x = face - (BODY + 2.8 * 24.0 + cycle * k / CRASHES) * PX * way
 		var held := 0
 		var was := {}
 		var hit := INF
@@ -216,6 +224,247 @@ func _charge() -> void:
 	a.free()
 	b.free()
 
+## Klatka z kontraktem widoku Ślepca (`mind`, `prey`, zamach), jak z enemy_blind.gd `view_extra`.
+## `window`: stan `GaitSpeed`. Gra podaje prędkość z drogi w 0,1 s, więc po zatrzymaniu jeszcze przez kilka klatek nie jest zerem.
+func _mind_step(e: Node3D, anim: String, vx: float, info: Dictionary, window: Variant = null) -> void:
+	e.position.x += vx * PX * DT
+	var speed: float = absf(vx) if window == null else Gait.update(window, e.position.x / PX, DT)
+	var c := {"grounded": true, "rest": false, "alive": true}
+	c.merge(info, true)
+	e.motion_context(c)
+	e.pose(DT, anim, false, Color.WHITE, 0.0, 1, true, float(info.get("windup_remaining", 0.0)), 0, false, speed, absf(vx) * DT)
+
+## Bieg w szarży (raport Slepiec-AAA etap 3, A7): z przysiadu zapowiedzi odpycha się jedną nogą, potem biegnie z fazą lotu. Stopa na ziemi stoi, kolana nie
+## szorują po betonie, a głowa nie podskakuje.
+func _run_gait() -> void:
+	var behind := INF              # bliższa przodu stopa względem bioder na starcie (px)
+	var air := 0.0
+	var knee := INF
+	var slip: Array[float] = []
+	var bob := Vector2(INF, -INF)
+	var late := 0                  # klatki z obiema stopami w tyle przy starcie ze snu (trzy próby razem): kuca wychylony, więc stopy są za biodrami od początku
+	var scrape := 0.0              # px, które stopa w przenoszeniu przejechała tuż nad ziemią w pierwszym kroku (runda 1 krytyka etapu 3: 17,8)
+	var leap := 0.0                # największy ruch stopy względem ciała w klatce: zła droga na cykl rozciąga kotwicę, a potem ją zrywa
+	for k in 9:                    # ostatnie trzy: szarża wprost ze snu
+		var e := _make(11 + k)
+		for i in 60 if k > 5 else 30:
+			_mind_step(e, "sleep" if k > 5 else "walk" if k % 2 == 1 else "idle", 60.0 if k % 2 == 1 and k < 6 else 0.0, {"mind": 0, "rest": k > 5})
+		for i in 19:
+			_mind_step(e, "idle", 0.0, {"mind": 1, "way": 1.0})
+		var was := {}
+		var low := {"Right": 0.0, "Left": 0.0}
+		var n := 0
+		for i in 72:
+			_mind_step(e, "run", 168.0, {"mind": 5})
+			var up := 0
+			var ahead := -INF
+			for side: String in ["Right", "Left"]:
+				var p := _bone(e, side + "ToeBase")
+				var w := e.global_position.x + p.x
+				ahead = maxf(ahead, (_bone(e, side + "Foot").x - _bone(e, "Hips").x) / PX)
+				var f := _bone(e, side + "Foot")
+				if i > 24:
+					leap = maxf(leap, f.distance_to(was[side + "f"]) / PX)
+				was[side + "f"] = f
+				if i < 10 and i > 0:
+					var moved := absf(w - float(was[side + "w"])) / PX
+					low[side] = float(low[side]) + moved if moved > 1.5 and p.y / PX < 1.6 else 0.0
+					scrape = maxf(scrape, float(low[side]))
+				was[side + "w"] = w
+				var down := p.y / PX < 1.25
+				up += 0 if down else 1
+				if down and was.has(side):
+					slip.append(absf(w - float(was[side])) / PX / DT)
+				if down:
+					was[side] = w
+				else:
+					was.erase(side)
+				if i > 24:
+					knee = minf(knee, _bone(e, side + "Leg").y / PX)
+			if k > 5:
+				late += 1 if ahead < -6.0 and i < 18 else 0
+			elif i < 18:
+				behind = minf(behind, ahead)
+			if i > 24:
+				n += 1
+				air += 1.0 if up == 2 else 0.0
+				bob = Vector2(minf(bob.x, _bone(e, "Head").y / PX), maxf(bob.y, _bone(e, "Head").y / PX))
+		e.free()
+		air = air if k < 8 else air / (n * 9.0)
+	slip.sort()
+	var mid := slip[slip.size() / 2]
+	var p90 := slip[int(slip.size() * 0.9)]
+	_ok(behind >= -6.0, "start szarży: nigdy obie stopy dalej niż 6 px za biodrami (bliższa %.1f px)" % behind)
+	_ok(late <= 9, "start szarży ze snu: stopa przechodzi przed ciało od razu (%d klatek w trzech próbach, ≤ 9)" % late)
+	_ok(scrape <= 5.0, "start szarży: stopa w pierwszym kroku idzie nad ziemią (tuż nad nią %.1f px, ≤ 5)" % scrape)
+	_ok(mid <= 25.0 and p90 <= 120.0, "szarża: stopa na ziemi stoi, poślizg mediana %.0f px/s (≤ 25, 15%% z 168), p90 %.0f (≤ 120)" % [mid, p90])
+	_ok(leap <= 3.8, "szarża: noga idzie płynnie (stopa względem ciała %.1f px w klatce, ≤ 3,8)" % leap)
+	_ok(air >= 0.08 and air <= 0.45, "szarża: bieg z fazą lotu (%.0f%% klatek bez stopy na ziemi)" % (air * 100.0))
+	_ok(knee >= 4.5, "szarża: kolana nad ziemią (%.1f px, ≥ 4,5)" % knee)
+	_ok(bob.y - bob.x <= 3.0, "szarża: głowa bez podskoków (%.1f px, ≤ 3)" % (bob.y - bob.x))
+
+## Hamowanie przed źródłem dźwięku (A3): zapiera się nogą przed sobą, tułów zostaje z tyłu, a do nasłuchu przechodzi bez skoku.
+func _skid() -> void:
+	var lead := -INF
+	var back := 0.0
+	var jump := {"Foot": 0.0, "rest": 0.0}
+	var knee := INF                # px nad ziemią: klękał i ciągnął goleń po betonie
+	var sink := 0.0                # px, o które biodra schodzą poniżej biegu
+	var slip := 0.0                # px, które stopy przejechały po ziemi od początku hamowania do końca nasłuchu
+	var aloft := 0                 # klatki hamowania pod rząd bez stopy na ziemi (runda 2 krytyka: hamował w powietrzu)
+	var hang := 0                  # klatki od zatrzymania, w których jedna stopa jeszcze wisi
+	var twitch := 0.0              # px: o tyle droga stopy w klatce rośnie z klatki na klatkę, gdy już stoi (runda 3 krytyka: drgnięcie o 1,9 px)
+	for k in 16:
+		var e := _make(11 + k)
+		var hips := 0.0
+		var feet := {}
+		var gait := {}
+		for i in 50 + k:
+			_mind_step(e, "run", 168.0, {"mind": 5}, gait)
+			hips = lerpf(hips, _bone(e, "Hips").y / PX, 0.1) if hips > 0.0 else _bone(e, "Hips").y / PX
+		var lean := _bone(e, "Head").x - _bone(e, "Hips").x
+		var left := 12.8
+		var was := {}
+		for n: String in ["RightFoot", "LeftFoot", "RightHand", "LeftHand", "Head"]:
+			was[n] = _bone(e, n)                                                   # skok liczy się już od ostatniej klatki biegu
+		var up := 0
+		var stop := -1
+		var n_up := 0
+		var steps := {}                # poprzednia droga stopy w klatce
+		var far := -INF
+		var low := INF
+		for i in 36:
+			var v := 0.0
+			if left > 0.0:
+				v = clampf(sqrt(2200.0 * left), 30.0, 168.0)
+				left -= v * DT
+			if k % 4 > 0 and left <= 0.0 and int(was.get("n", 0)) < 3 + 3 * (k % 4 - 1):
+				_mind_step(e, "walk", maxf(19.0 - 11.0 * float(was.get("n", 0)), 0.0), {"mind": 4}, gait)      # w grze jeszcze 6–9 klatek marszu szukania
+				was["n"] = int(was.get("n", 0)) + 1
+			else:
+				_mind_step(e, "run" if v > 0.0 else "idle", v, {"mind": 6 if v > 0.0 else 4}, gait)
+			knee = minf(knee, minf(_bone(e, "RightLeg").y, _bone(e, "LeftLeg").y) / PX)
+			sink = maxf(sink, hips - _bone(e, "Hips").y / PX)
+			for f: String in ["RightFoot", "LeftFoot"]:
+				feet[f] = float(feet.get(f, 0.0)) + _slide(e, f, feet)
+				slip = maxf(slip, float(feet[f]))
+			var high := (1 if _lift(e, "RightFoot") > 0.4 else 0) + (1 if _lift(e, "LeftFoot") > 0.4 else 0)
+			up = up + 1 if v > 0.0 and high == 2 else 0
+			aloft = maxi(aloft, up)
+			if v <= 0.0:
+				stop = i if stop < 0 else stop
+				if stop >= 0 and i - stop == n_up and high > 0:
+					n_up += 1                                                     # pierwszy krok po zatrzymaniu: dostawia nogę niesioną w hamowaniu
+				hang = maxi(hang, n_up)
+			if i < 14:
+				far = maxf(far, maxf(_bone(e, "RightFoot").x, _bone(e, "LeftFoot").x) - _bone(e, "Hips").x)
+				low = minf(low, _bone(e, "Head").x - _bone(e, "Hips").x)
+			for n: String in ["RightFoot", "LeftFoot", "RightHand", "LeftHand", "Head"]:
+				var p := _bone(e, n)
+				var part := "Foot" if n.ends_with("Foot") else "rest"
+				var d := p.distance_to(was[n]) / PX
+				jump[part] = maxf(float(jump[part]), d)
+				if part == "Foot" and stop >= 0 and i > stop + 1:
+					twitch = maxf(twitch, d - float(steps[n]))
+				steps[n] = d
+				was[n] = p
+		lead = far / PX if lead == -INF else minf(lead, far / PX)
+		back = maxf(back, (low - lean) / PX) if back != 0.0 else (low - lean) / PX
+		e.free()
+	_ok(lead >= 4.5, "hamowanie: zaparta noga przed biodrami (%.1f px, ≥ 4,5)" % lead)
+	_ok(back <= -2.0, "hamowanie: tułów cofa się względem biegu (%.1f px, ≤ −2)" % back)
+	_ok(knee >= 4.3 and sink <= 2.0, "hamowanie: nie klęka (kolano %.1f px nad ziemią, ≥ 4,3; biodra niżej o %.1f px, ≤ 2)" % [knee, sink])
+	_ok(slip <= 1.5, "hamowanie i dostawienie nóg: stopy nie jadą po ziemi (%.1f px razem, ≤ 1,5)" % slip)
+	_ok(aloft <= 2, "hamowanie: stopa na ziemi, nie hamuje w powietrzu (%d klatek pod rząd, ≤ 2)" % aloft)
+	_ok(twitch <= 0.6, "po hamowaniu noga dochodzi bez drgnięcia (krok w klatce rośnie o %.2f px, ≤ 0,6)" % twitch)
+	_ok(hang <= 9, "po hamowaniu dostawia nogę od razu (wisi %d klatek, ≤ 9)" % hang)
+	# stopa w przenoszeniu robi w samym biegu do 5 px na klatkę, więc doniesienie jej do podpory też może
+	_ok(float(jump["rest"]) <= 2.75 and float(jump["Foot"]) <= 4.5, "hamowanie i nasłuch po nim: bez skoku pozy (głowa i dłonie %.2f px w klatce, ≤ 2,75; stopy %.2f, ≤ 4,5)" % [jump["rest"], jump["Foot"]])
+
+## Wyczuł gracza w trakcie hamowania: noga dochodzi do biegu krokiem, bez przeskoku (runda 2 krytyka etapu 3).
+func _skid_go() -> void:
+	var jump := 0.0
+	for k in 16:
+		var e := _make(11 + k)
+		for i in 50 + k:
+			_mind_step(e, "run", 168.0, {"mind": 5})
+		for i in 5:
+			_mind_step(e, "run", 168.0 - 20.0 * i, {"mind": 6})
+		var was := {}
+		for f: String in ["RightFoot", "LeftFoot"]:
+			was[f] = _bone(e, f)
+		for i in 20:
+			_mind_step(e, "run", minf(88.0 + 57.0 * (i + 1), 168.0), {"mind": 5})
+			for f: String in ["RightFoot", "LeftFoot"]:
+				jump = maxf(jump, _bone(e, f).distance_to(was[f]) / PX)
+				was[f] = _bone(e, f)
+		e.free()
+	_ok(jump <= 4.5, "z hamowania z powrotem w bieg: bez skoku stopy (%.2f px w klatce, ≤ 4,5)" % jump)
+
+## Cios (A4): na zmianę prawą i lewą, pazury najwyżej 2 px w głąb tułowia gracza (przód 2,5 px od jego osi), bez skoku dłoni. Druga dłoń nie idzie nad głowę.
+func _claws() -> void:
+	var jump := 0.0
+	var deep := -INF
+	var hands := {}
+	for act: String in ["claw", "claw_l"]:
+		for gap: float in [8.5, 10.0, 12.0]:
+			var e := _make()
+			for i in 30:
+				_mind_step(e, "idle", 0.0, {"mind": 5, "prey": gap})
+			var was := {}
+			var top := {"Right": -INF, "Left": -INF}
+			for i in 60:
+				var t := i * DT
+				if t < 0.42:
+					_mind_step(e, "windup", 0.0, {"mind": 5, "prey": gap, "winding": true, "windup_remaining": 0.42 - t, "windup_duration": 0.42, "motion_action": act})
+				else:
+					if t - DT < 0.42:
+						e.trigger("attack", act)
+					_mind_step(e, "idle", 0.0, {"mind": 5, "prey": gap})
+				for side: String in ["Right", "Left"]:
+					deep = maxf(deep, _claw_reach(e, side) - (gap - 2.5))
+					var p := _bone(e, side + "Hand")
+					top[side] = maxf(float(top[side]), p.y - _bone(e, "Head").y)
+					if was.has(side):
+						jump = maxf(jump, p.distance_to(was[side]) / PX)
+					was[side] = p
+			hands[act] = "Right" if float(top["Right"]) > 0.15 and float(top["Left"]) < 0.0 else ("Left" if float(top["Left"]) > 0.15 and float(top["Right"]) < 0.0 else "obie albo żadna")
+			e.free()
+	_ok(hands["claw"] == "Right" and hands["claw_l"] == "Left", "cios: jedna dłoń nad głową, na zmianę prawa i lewa (%s)" % [hands])
+	_ok(deep <= 2.2, "cios: pazury najwyżej %.1f px w głąb tułowia gracza (≤ 2,2)" % deep)
+	_ok(jump <= 4.5, "cios: dłoń bez skoku (%.1f px w klatce, ≤ 4,5)" % jump)
+
+## Trafienie widać (A5): kula w głowę odrzuca głowę, w tułów — barki, ciężka (śrut, wybuch) mocniej. Mierzone względem bliźniaka bez trafienia.
+func _hits() -> void:
+	var r := {}
+	for zone: int in [0, 1, 2]:
+		r[zone] = Vector2(INF, INF)
+		for from: float in [1.0, -1.0]:
+			for walk: bool in [false, true]:
+				var a := _make()
+				var b := _make()
+				var top := Vector2.ZERO
+				for i in 70:
+					for e: Node3D in [a, b]:
+						_mind_step(e, "walk" if walk else "idle", 60.0 if walk else 0.0, {"mind": 2})
+					if i == 39:
+						a.call("hit", from, zone)
+					if i > 39:
+						top = Vector2(maxf(top.x, _turn(a, b, "Head")), maxf(top.y, _turn(a, b, "Spine2")))
+				r[zone] = Vector2(minf(r[zone].x, top.x), minf(r[zone].y, top.y))
+				a.free()
+				b.free()
+	_ok(r[1].x >= 20.0, "trafienie w głowę: głowa odskakuje o %.0f° (≥ 20)" % r[1].x)
+	_ok(r[0].y >= 10.0, "trafienie w tułów: barki o %.0f° (≥ 10)" % r[0].y)
+	_ok(r[2].y >= r[0].y * 1.3, "ciężkie trafienie mocniejsze: barki o %.0f°" % r[2].y)
+
+func _turn(a: Node3D, b: Node3D, bone: String) -> float:
+	var q: Array[Quaternion] = []
+	for e: Node3D in [a, b]:
+		var sk: Skeleton3D = e.get("_sk")
+		q.append(sk.get_bone_global_pose(maxi(sk.find_bone(bone), sk.find_bone("mixamorig_" + bone))).basis.get_rotation_quaternion())
+	return rad_to_deg(q[0].angle_to(q[1]))
+
 ## Zamach z biegu jak w grze: ciało dobiega jeszcze za graczem (enemy_blind.gd `before_slide`: PRESS, BRAKE, NEAREST), a prędkość kroku liczy
 ## `gait_speed.gd`. 12 faz kroku, gracz stoi, ucieka albo odchodzi chwilę po dobiegnięciu. Stopa na ziemi nie jedzie, nic nie skacze, a do ciosu czaszka i pazury nie wchodzą w gracza
 ## za głęboko. Próba, w której zamach zaczynał się w bezruchu, przepuszczała poślizg 10 px i czaszkę w plecaku (krytyk, runda 2).
@@ -247,14 +496,17 @@ func _to_windup() -> void:
 	for flee: float in [0.0, 60.0, 100.0, LATE]:
 		var slip := 0.0
 		var jump := {"Foot": 0.0, "Hand": 0.0, "Head": 0.0}
-		var aloft := 0                # klatek po zatrzymaniu, w których obie stopy są w powietrzu
+		var land := 0.0               # ruch stopy w klatce, w której bieg staje (px w świecie): bez zejścia (`_land_foot`) przeskakiwała na ziemię
+		var aloft := 0                # najdłuższy lot po zatrzymaniu (klatki): bieg ma fazę lotu, więc staje dopiero po wylądowaniu
 		var head := -INF              # px za oś gracza (ujemne: przed nią)
 		var claw := -INF
+		var toes := -INF              # px w głąb nóg gracza (przód 2,5 px przed jego osią): przednia stopa wychodziła za nim
 		for k in 12:
 			var e := _make()
 			var st := {}
 			var prey := 2.8 * (34 + k) + 13.5
 			var was := {}
+			var up := 0
 			_go(e, 0.4, "idle")
 			e.position.x = 0.0
 			for i in 34 + k + 21:
@@ -269,7 +521,7 @@ func _to_windup() -> void:
 				var ctx := {"grounded": true, "alive": true, "prey": gap if gap < 24.0 else INF}
 				var wind := t > DT * 1.5
 				if wind:
-					ctx.merge({"winding": true, "windup_remaining": WINDUP - t, "windup_duration": WINDUP, "motion_action": "claw"})
+					ctx.merge({"winding": true, "windup_remaining": WINDUP - t, "windup_duration": WINDUP, "motion_action": "claw_l" if k % 2 == 1 else "claw"})
 				e.motion_context(ctx)
 				e.pose(DT, "windup" if wind else "run", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, hs, st["gd"])
 				if t < 0.0:
@@ -281,20 +533,27 @@ func _to_windup() -> void:
 					var p := _bone(e, n) + (Vector3(x, 0.0, 0.0) if part == "Foot" else Vector3.ZERO)      # stopy w świecie, reszta przy ciele
 					if was.has(n) and not (part == "Foot" and (legs or bool(was["legs"]))):
 						jump[part] = maxf(float(jump[part]), Vector2(p.x - was[n].x, p.y - was[n].y).length() / PX)
+					elif was.has(n) and not legs:
+						land = maxf(land, Vector2(p.x - was[n].x, p.y - was[n].y).length() / PX)
 					was[n] = p
 					if part == "Foot":
 						slip = maxf(slip, _slide(e, n, was))
-				if t > 0.0 and not legs and int(was["RightFootdown"]) + int(was["LeftFootdown"]) == 0:
-					aloft += 1
+				up = up + 1 if t > 0.0 and not legs and int(was["RightFootdown"]) + int(was["LeftFootdown"]) == 0 else 0
+				aloft = maxi(aloft, up)
 				was["legs"] = legs
+				if gap < 24.0:
+					for side: String in ["Right", "Left"]:
+						toes = maxf(toes, (_bone(e, side + "ToeBase").x + TOE) / PX - gap + 2.5)
 				if t > 0.0 and t < WINDUP - 0.05:
 					head = maxf(head, _bone(e, "Head").x / PX - gap)
 					claw = maxf(claw, maxf(_claw_reach(e, "Left"), _claw_reach(e, "Right")) - gap)
 			e.free()
 		var who := "stoi" if flee == 0.0 else "odchodzi, gdy Ślepiec już stanął" if flee == LATE else "ucieka %.0f px/s" % flee
 		_ok(slip <= 1.0 and float(jump["Foot"]) <= 2.0, "szarża → zamach, gracz %s: stopa na ziemi stoi (%.2f px w klatce, ≤ 1), druga dochodzi krokiem (%.2f, ≤ 2)" % [who, slip, jump["Foot"]])
-		_ok(aloft == 0, "szarża → zamach, gracz %s: po zatrzymaniu zawsze stoi na którejś nodze (%d klatek w powietrzu)" % [who, aloft])
+		_ok(land <= 2.0, "szarża → zamach, gracz %s: stopa w chwili zatrzymania schodzi na ziemię, nie przeskakuje (%.1f px w klatce, ≤ 2)" % [who, land])
+		_ok(aloft <= 3, "szarża → zamach, gracz %s: po zatrzymaniu ląduje w 0,05 s i dalej zawsze stoi na którejś nodze (najdłuższy lot %d klatek, ≤ 3)" % [who, aloft])
 		_ok(float(jump["Head"]) <= 1.5 and float(jump["Hand"]) <= 5.0, "szarża → zamach, gracz %s: głowa i dłonie bez skoku (%.2f i %.2f px w klatce, ≤ 1,5 i 5)" % [who, jump["Head"], jump["Hand"]])
+		_ok(toes <= 1.0, "szarża → zamach, gracz %s: palce stóp przed jego nogami (%.1f px w głąb, ≤ 1)" % [who, toes])
 		_ok(head <= -5.8 and claw <= 0.0, "szarża → zamach, gracz %s: czaszka %.1f px przed jego osią (≥ 5,8), pazury nie przechodzą na wylot (%.1f px przed nią)" % [who, -head, -claw])
 
 ## Zwykła walka: podchodzi, staje, zamach w miejscu, cios i powrót, dwa razy z rzędu. Stojąca stopa nie rusza się z miejsca (przed każdym ciosem
