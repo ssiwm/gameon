@@ -4323,6 +4323,7 @@ func _body_state(info: Dictionary) -> void:
 	if life >= 0:
 		if _restarts >= 0 and life != _restarts and _pins != null:
 			_pins.clear(_mats)
+			_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # kula sprzed restartu z tej samej paczki nie rani już czystego ciała
 		_restarts = life
 	var now: Array = info.get("claws", _claw_hits)
 	if now[0] != _claw_hits[0] or now[1] != _claw_hits[1]:

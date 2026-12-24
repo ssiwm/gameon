@@ -404,6 +404,11 @@ func _claws() -> void:
 	var kept := int(_par(e, "pin_n"))
 	_step(e, "sleep", 0.0, {"claws": [0, 0], "life": 3})
 	_ok(kept == 1 and int(_par(e, "pin_n")) == 0 and (_par(e, "claw_gore") as PackedVector4Array)[0].w == 0.0, "żywy po restarcie misji: bez ran i z czystymi pazurami (ran przed %d)" % kept)
+	_seq += 1                                        # kula tuż przed restartem przychodzi w tej samej paczce co nowy licznik
+	_step(e, "idle", 0.0, {"claws": [0, 0], "life": 0, "hit_at": Vector2(2, -14), "hp_frac": 1.0})
+	var stale := int(_par(e, "pin_n"))
+	_hit(e, Vector2(2, -14))
+	_ok(stale == 0 and int(_par(e, "pin_n")) == 1, "kula sprzed restartu nie rani czystego ciała (%d), następna już tak (%d)" % [stale, int(_par(e, "pin_n"))])
 	_strike(e, "claw", [1, 0])
 	e.revive()
 	_ok((_par(e, "claw_gore") as PackedVector4Array)[0].w == 0.0, "po ożywieniu pazury czyste")

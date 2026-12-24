@@ -397,6 +397,7 @@ func _charging() -> bool:
 ## klik czeka na ciszę, ból na koniec zapowiedzi, a start szarży ustępuje trwającemu zamachowi.
 const THROAT := ["attack", "alert", "charge", "click", "hurt", "death", "sleep"]
 const RUSH_T := 0.45                        ## s: tyle wrzasku na starcie szarży ból nie urywa
+const RUSH_OUT := 0.15                       ## s: tyle wrzask gaśnie, gdy szarża się skończyła
 const CLICK_WAIT := 0.5                      ## s: tyle klik czeka na ciszę
 const CRY_WAIT := 0.2                        ## s: tyle ból czeka, aż klient dowie się, że trafienie przerwało zapowiedź
 const CLICKS := [Mind.GO, Mind.SEEK, Mind.HARK]
@@ -409,6 +410,8 @@ func present(delta: float) -> void:
 	var now := (bits >> 2) & 7
 	if _said >= 0 and on:
 		var was := (_said >> 2) & 7
+		if bits & 2 == 0 and _said & 2 != 0:
+			_hush(["charge"], RUSH_OUT)              # po krótkiej szarży stał i nasłuchiwał z własnym wrzaskiem, więc klik nie doczekał ciszy
 		if bits & 2 != 0 and _said & 2 == 0:
 			if not e.winding:
 				e._voice("charge")
@@ -449,14 +452,15 @@ func present(delta: float) -> void:
 			_hush(["sleep"])
 		_throat = st
 
-## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa: seria z M-83 gasiła skrzek po pierwszej kuli.
+## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa: seria z M-83 gasiła skrzek po pierwszej kuli. Śmierć ucisza zawsze: z dwóch
+## zabitych jednym granatem drugi wrzeszczał dalej ze zwłok.
 func speak(event: String) -> bool:
 	if not THROAT.has(event):
 		return true
-	if not Audio.gap_ok(_fam(event)):
-		return false
-	_hush(THROAT)
-	return true
+	var plays: bool = Audio.gap_ok(_fam(event))
+	if plays or event == "death":
+		_hush(THROAT)
+	return plays
 
 func _fam(event: String) -> String:
 	var v: Array = EnemyDefs.voice(String(e.kind), event)
@@ -470,10 +474,10 @@ func _coiling() -> bool:
 func _speaking() -> bool:
 	return THROAT.any(func(ev: String) -> bool: return Audio.owner_plays(_fam(ev), e.get_instance_id()))
 
-func _hush(events: Array) -> void:
+func _hush(events: Array, secs := 0.08) -> void:
 	for ev: String in events:
 		if ev != "alert" or not _pass_alert():
-			Audio.fade_voices(_fam(ev), 0.08, e.get_instance_id())
+			Audio.fade_voices(_fam(ev), secs, e.get_instance_id())
 
 ## Para zapowiada szarżę jednym klekotem, bo słyszy ten sam strzał, a rodzina ma odstęp 100 ms. Gdy ten, do którego klekot należy, zamilknie,
 ## przejmuje go drugi: inaczej szykowałby się dalej w ciszy.

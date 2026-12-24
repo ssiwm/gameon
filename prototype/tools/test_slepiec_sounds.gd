@@ -78,6 +78,12 @@ func _of(fam: String, what: String) -> float:
 			return p.volume_db if what == "db" else (p.global_position.x if what == "x" else p.pitch_scale)
 	return NAN
 
+func _bus(fam: String) -> String:
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam:
+			return String(p.bus)
+	return ""
+
 func _count(fam: String) -> int:
 	var n := 0
 	for p: AudioStreamPlayer2D in A._pos_pool:
@@ -133,6 +139,8 @@ func _run() -> void:
 	_host_events()
 	_tempo()
 	_throat()
+	_both_die()
+	_after_rush()
 	_pain()
 	await _series()
 	_late()
@@ -452,11 +460,67 @@ func _crowd() -> void:
 			for e in all:
 				e.free()
 	_quiet()
+	var four: Array = [30.0, 40.0, 50.0, 90.0].map(func(d: float) -> Node2D: return _spawn_quietly(Vector2(d, 0.0)))
+	for i in 3:
+		four[i]._voice("charge")
+	for i in 3:
+		four[i]._voice("attack")
+	four[3]._voice("charge")
+	_ok(_owner_plays(four[3], "slepiec_rush"), "trzy bliższe wrzaski właśnie cichną: czwarty, dalszy, już gra")
+	for e in four:
+		e.free()
+	_quiet()
 
 func _spawn_quietly(at: Vector2) -> CharacterBody2D:
 	var e := _spawn()
 	e.global_position = at
 	return e
+
+## Dwaj zabici w tej samej chwili (granat): świst śmierci ma jeden, bo rodzina ma odstęp, ale milkną obaj.
+func _both_die() -> void:
+	for c in [["w szarży", "slepiec_rush"], ["w zapowiedzi", "slepiec_attack"], ["w zamachu", "slepiec_swing"]]:
+		var two: Array = [_spawn_quietly(Vector2(40.0, 0.0)), _spawn_quietly(Vector2(70.0, 0.0))]
+		for e in two:
+			A._last_ms.clear()
+			if c[0] == "w zamachu":
+				e.winding = true
+				e._windup = 0.35
+			else:
+				e._beh.maybe_lunge(Vector2(200, 0), 200.0, 1.2)
+			e._present_tick(DT)
+			if c[0] == "w szarży":
+				e._beh.tick_lunge(1.0)
+				A._last_ms.clear()
+				e._present_tick(DT)
+		var on := _count(c[1])
+		for e in two:
+			e._die()
+			e._present_tick(DT)
+		var left := _heard().filter(func(f: String) -> bool: return f.begins_with("slepiec_"))      # bez łomotu padających ciał
+		_ok(on == 2 and left == ["slepiec_death"] and _count("slepiec_death") == 1, "dwaj zabici naraz %s (słychać było %d): z gardeł tylko jeden świst śmierci %s" % [c[0], on, left])
+		for e in two:
+			e.free()
+		_quiet()
+
+## Krótka szarża bez ofiary: wrzask kończy się razem z nią, więc nasłuch zaczyna się klikiem, a nie własnym wrzaskiem.
+func _after_rush() -> void:
+	_client(true)
+	for skid in [false, true]:
+		var e := _spawn()
+		_net(e, _bits(Mind.COIL, 1))
+		_quiet()
+		for i in 24:
+			_net(e, _bits(Mind.FIGHT, 1, true))
+		var rush := _heard()
+		if skid:
+			_net(e, _bits(Mind.SKID, 1))
+		var brake := _heard()
+		_net(e, _bits(Mind.HARK, 1))
+		_ok(rush == ["slepiec_rush"] and (not skid or brake.is_empty()) and _heard() == ["slepiec_click"] and _heard(true) == ["slepiec_rush"],
+			"klient, z szarży %s w nasłuch: gra %s, cichnie %s" % ["przez hamowanie" if skid else "prosto", _heard(), _heard(true)])
+		e.free()
+		_quiet()
+	_client(false)
 
 ## Para zapowiada szarżę jednym klekotem; gdy jeden oberwie, klekot przechodzi na drugiego, który szykuje się dalej.
 func _pair() -> void:
@@ -467,6 +531,9 @@ func _pair() -> void:
 			e._beh.maybe_lunge(Vector2(200, 0), 200.0, 1.2)
 			e._present_tick(DT)
 		var one := _count("slepiec_attack")
+		for p: AudioStreamPlayer2D in A._pos_pool:
+			if p.playing:
+				p.bus = A.OCC_BUSES[2]                  # pierwszy stał za ścianą, drugi stoi na otwartym
 		if c == "trafiony":
 			a._beh.on_damaged()
 			a.hit_seq += 1
@@ -475,7 +542,7 @@ func _pair() -> void:
 			a._die()
 			a._present_tick(DT)
 		b._present_tick(DT)
-		var passed := one == 1 and _owner_plays(b, "slepiec_attack") and not _owner_plays(a, "slepiec_attack") and _of("slepiec_attack", "x") == 70.0
+		var passed := one == 1 and _owner_plays(b, "slepiec_attack") and not _owner_plays(a, "slepiec_attack") and _of("slepiec_attack", "x") == 70.0 and _bus("slepiec_attack") == String(A.BUS_WORLD)
 		b._beh.on_damaged()
 		b._present_tick(DT)
 		_ok(passed and _count("slepiec_attack") == 0, "para, pierwszy %s: klekot przejmuje drugi (%s), a cichnie dopiero z nim (%d)" % [c, passed, _count("slepiec_attack")])

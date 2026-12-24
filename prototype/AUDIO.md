@@ -107,7 +107,8 @@ bez crossfade'u i bez dziury w energii.
   Głosy zza ściany nie przyciszają muzyki.
 * **Ogłuszenie**: LP na Music/Ambience/SFX + szum w uszach po wybuchu blisko słuchawki i mocnym trafieniu.
 * **Voice management**: priorytety, limity na rodzinę, minimalny odstęp, kradzież najsłabszego, brak powtórzeń tego
-  samego wariantu, jitter głośności, pomijanie źródeł poza zasięgiem.
+  samego wariantu, jitter głośności, pomijanie źródeł poza zasięgiem. Czwarte pole w `VOICE` (`true`, od 1.7.1029): ponad limit rodziny grają
+  najbliżsi słuchacza, a nie ostatnio odezwani (wrzask i zamach Ślepca).
 * **Emitery ambientu** (gęstsze przy wysokiej Uwadze), foley biegu, sygnał **`caption`** + `CAPTIONS` w manifeście
   (napisy dla niesłyszących, GDD §14 — jeszcze bez UI).
 * `project.godot`: `audio/driver/mix_rate = 48000` (assety są 48 kHz; wcześniej resampling do 44,1 kHz).
