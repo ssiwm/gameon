@@ -75,13 +75,13 @@ func _heard(fading := false) -> Array:
 func _of(fam: String, what: String) -> float:
 	for p: AudioStreamPlayer2D in A._pos_pool:
 		if p.playing and p.get_meta("fam", "") == fam:
-			return p.volume_db if what == "db" else p.pitch_scale
+			return p.volume_db if what == "db" else (p.global_position.x if what == "x" else p.pitch_scale)
 	return NAN
 
 func _count(fam: String) -> int:
 	var n := 0
 	for p: AudioStreamPlayer2D in A._pos_pool:
-		n += 1 if p.playing and p.get_meta("fam", "") == fam else 0
+		n += 1 if p.playing and p.get_meta("fam", "") == fam and not p.has_meta("fade") else 0      # gasnący się nie liczy
 	return n
 
 func _quiet() -> void:
@@ -134,6 +134,11 @@ func _run() -> void:
 	_tempo()
 	_throat()
 	_pain()
+	await _series()
+	_late()
+	_before_first()
+	_crowd()
+	_pair()
 	_steps()
 	_contacts()
 	_others()
@@ -339,6 +344,129 @@ func _pain() -> void:
 	_client(false)
 	c.free()
 
+func _wait(ms: int) -> void:
+	var t := Time.get_ticks_msec() + ms
+	while Time.get_ticks_msec() < t:
+		await process_frame
+
+## Prawdziwy czas: seria z M-83 (kula co 0,11 s) nie gasi skrzeku, który sama wywołała, a drugi klik w odstępie rodziny nie gasi pierwszego.
+func _series() -> void:
+	var e := _spawn()
+	var cut := 0
+	var heard := 0
+	for i in 5:
+		e.hit_seq += 1
+		e._present_tick(DT)
+		if i < 2:                                          # skrzek trwa ok. 0,3 s, więc przy trzeciej kuli może już wybrzmieć
+			heard += _count("slepiec_hurt")
+			cut += 1 if _heard(true).has("slepiec_hurt") else 0
+		await _wait(110)
+	_ok(heard == 2 and cut == 0, "seria co 0,11 s: skrzek pierwszej kuli gra dalej (słychać %d z 2, uciszony %d)" % [heard, cut])
+	_quiet()
+	e._has_lead = true
+	e._beh._note(Vector2(200, 0))
+	e._present_tick(DT)
+	await _wait(60)
+	e._beh._note(Vector2(200, 0))
+	e._present_tick(DT)
+	_ok(_heard() == ["slepiec_click"] and _heard(true).is_empty(), "drugi cichy strzał po 0,06 s: klik gra dalej %s, cichnie %s" % [_heard(), _heard(true)])
+	e.free()
+
+## Klient: zapowiedź i zamach grają od razu z paczki, a klik i start szarży dopiero z obrazem, więc spóźnione nie mogą ich urwać ani zgubić bólu.
+func _late() -> void:
+	_client(true)
+	var e := _spawn()
+	_net(e, _bits(Mind.REST))
+	_quiet()
+	e._set_ai_state(e.Ai.ALERT)                              # paczka: już zapowiada; obraz pokazuje jeszcze, że usłyszał cicho
+	e._beh.apply_pose_bits(_bits(Mind.GO, 1))
+	e._present_tick(DT)
+	_ok(_heard() == ["slepiec_attack"] and _heard(true).is_empty(), "klient, spóźniony klik: klekot zapowiedzi gra dalej %s, cichnie %s" % [_heard(), _heard(true)])
+	e._beh.apply_pose_bits(_bits(Mind.COIL, 2))
+	e._present_tick(DT)
+	e._sync(e.global_position, e.hp, true, true, false, 0, e.Ai.ALERT, 1.0, 0.0, 0.0, true, _bits(Mind.COIL, 2), 1)
+	e._beh.apply_pose_bits(_bits(Mind.COIL, 2))
+	e._present_tick(DT)
+	var waits := _heard()
+	e._set_ai_state(e.Ai.INVESTIGATE)                         # trafienie przerwało zapowiedź; obraz jeszcze o tym nie wie
+	e._present_tick(DT)
+	_ok(waits == ["slepiec_attack"] and _heard() == ["slepiec_hurt"], "klient, trafiony w zapowiedzi: najpierw klekot %s, potem ból %s" % [waits, _heard()])
+	_quiet()
+	_net(e, _bits(Mind.FIGHT, 2), true, 1)                    # zamach już trwa, a obraz dopiero pokazuje start szarży
+	e._beh.apply_pose_bits(_bits(Mind.FIGHT, 2, true))
+	e._present_tick(DT)
+	_ok(_heard() == ["slepiec_swing"] and _heard(true).is_empty(), "klient, spóźniony start szarży: charkot gra dalej %s, cichnie %s" % [_heard(), _heard(true)])
+	e.free()
+	_client(false)
+	_quiet()
+
+## Klatka obrazu przed pierwszą paczką nie robi z zastanego stanu nowego zdarzenia.
+func _before_first() -> void:
+	_client(true)
+	for c in [["w szarży", _bits(Mind.FIGHT, 2, true)], ["w nasłuchu", _bits(Mind.HARK, 3)]]:
+		var j: CharacterBody2D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+		j.kind = "slepiec"
+		world.add_child(j)
+		j.set_physics_process(false)
+		j.set_process(false)
+		for i in 3:
+			j._present_tick(DT)
+		_quiet()
+		_net(j, int(c[1]), false, 7)
+		_net(j, int(c[1]), false, 7)
+		_ok(_heard().is_empty(), "klient, obraz przed pierwszą paczką, dołączył %s: cisza %s" % [c[0], _heard()])
+		j.free()
+	_client(false)
+
+## Pięciu naraz: ponad limit grają najbliżsi, bez względu na kolejność.
+func _crowd() -> void:
+	for order in [[270.0, 30.0, 90.0, 210.0, 150.0], [30.0, 90.0, 150.0, 210.0, 270.0]]:
+		for ev in ["charge", "attack"]:
+			_quiet()
+			var all: Array = []
+			for d in order:
+				var e := _spawn_quietly(Vector2(d, 0.0))
+				all.append(e)
+			for e in all:
+				e._voice(ev)
+			var fam := String(Defs.voice("slepiec", ev)[0])
+			var on: Array = all.filter(func(e: Node2D) -> bool: return _owner_plays(e, fam)).map(func(e: Node2D) -> float: return e.global_position.x)
+			on.sort()
+			_ok(on == [30.0, 90.0, 150.0], "pięciu naraz, %s: słychać najbliższych %s" % [ev, on])
+			for e in all:
+				e.free()
+	_quiet()
+
+func _spawn_quietly(at: Vector2) -> CharacterBody2D:
+	var e := _spawn()
+	e.global_position = at
+	return e
+
+## Para zapowiada szarżę jednym klekotem; gdy jeden oberwie, klekot przechodzi na drugiego, który szykuje się dalej.
+func _pair() -> void:
+	for c in ["trafiony", "zabity"]:
+		var a := _spawn_quietly(Vector2(40.0, 0.0))
+		var b := _spawn_quietly(Vector2(70.0, 0.0))
+		for e in [a, b]:
+			e._beh.maybe_lunge(Vector2(200, 0), 200.0, 1.2)
+			e._present_tick(DT)
+		var one := _count("slepiec_attack")
+		if c == "trafiony":
+			a._beh.on_damaged()
+			a.hit_seq += 1
+			a._present_tick(DT)
+		else:
+			a._die()
+			a._present_tick(DT)
+		b._present_tick(DT)
+		var passed := one == 1 and _owner_plays(b, "slepiec_attack") and not _owner_plays(a, "slepiec_attack") and _of("slepiec_attack", "x") == 70.0
+		b._beh.on_damaged()
+		b._present_tick(DT)
+		_ok(passed and _count("slepiec_attack") == 0, "para, pierwszy %s: klekot przejmuje drugi (%s), a cichnie dopiero z nim (%d)" % [c, passed, _count("slepiec_attack")])
+		a.free()
+		b.free()
+		_quiet()
+
 ## Krok bosej stopy: własna rodzina na twardym i w ziemi, w biegu głośniej, w wodzie chlupot, bez hałasu dla hordy.
 func _steps() -> void:
 	var cfg: Dictionary = (load("res://scripts/enemy3d.gd").SPEC["slepiec"] as Dictionary)["steps"]
@@ -355,6 +483,12 @@ func _steps() -> void:
 			if not run:
 				_ok(_heard() == (["step_water"] if surf == "water" else ["slepiec_step"]), "krok, %s: %s" % [surf, _heard()])
 	_ok(float(db["concrete+"]) - float(db["concrete"]) > 2.0 and float(db["dirt+"]) - float(db["dirt"]) > 2.0, "krok w biegu głośniejszy: %s" % [db])
+	var side := [0.0, 0.0]
+	for i in 48:
+		_quiet()
+		Fx.claws(world, Vector2.ZERO, "concrete", cfg, i % 2 == 1, false, 1.0, false)
+		side[i % 2] += _of("slepiec_step", "db") / 24.0
+	_ok(absf(side[0] - side[1]) < 0.8, "obie nogi tak samo głośno (%.1f i %.1f dB)" % side)
 	_ok(root.get_node("NoiseMgr").noise_serial == noise, "krok nie robi hałasu w NoiseMgr")
 	_quiet()
 	for i in 24:                                                     # Skoczek: te same poziomy co przed etapem 5
@@ -402,6 +536,17 @@ func _contacts() -> void:
 			if i == 10:
 				e.take_fx()
 		_ok(e.take_fx().filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").is_empty(), "%s: na postoju cicho" % c[0])
+		steps = 0                                                # poza kadrem szkielet stoi, a kroki słychać dalej
+		e.set("skip_skeleton", true)
+		for i in 240:
+			if i == 60:                                      # start z postoju ustawia fazę od nowa
+				ph = float(e.get("_phase"))
+				steps = 0
+			e.motion_context({"grounded": true, "rest": false, "alive": true, "mind": Mind.REST})
+			e.pose(DT, c[0], false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, float(c[1]), float(c[1]) * DT)
+			steps += e.take_fx().filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").size()
+		want = (float(e.get("_phase")) - ph) / PI
+		_ok(want > 5.0 and absf(steps - want) <= 1.0, "%s %.0f px/s poza kadrem: %d kroków na %.1f półcykli" % [c[0], c[1], steps, want])
 		e.free()
 
 func _owner_plays(e: Node, fam: String) -> bool:

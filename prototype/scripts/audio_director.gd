@@ -144,9 +144,9 @@ const VOICE := {
 	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
-	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
+	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
 	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
-	"slepiec_rush": [86, 2, 0], "slepiec_swing": [58, 2, 60], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
+	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
@@ -680,7 +680,7 @@ func _family(key: String) -> String:
 	return key.rstrip("0123456789").rstrip("_")
 
 
-## [priorytet, max równoczesnych, min odstęp ms] — najdłuższy pasujący prefiks, z cache'em.
+## [priorytet, max równoczesnych, min odstęp ms, opcjonalnie `true`: ponad limit grają najbliżsi, a nie najnowsi] — najdłuższy pasujący prefiks, z cache'em.
 func _voice(key: String) -> Array:
 	if _voice_cache.has(key):
 		return _voice_cache[key]
@@ -697,7 +697,7 @@ func _voice(key: String) -> Array:
 ## wszystkie głosy są ważniejsze od niego — wtedy NOWY jest porzucany, nie stary).
 ## Najpierw rodzina: przy przekroczeniu limitu kradniemy najstarszy głos TEJ rodziny
 ## (podobne widmo = kradzież najmniej słyszalna).
-func _acquire(pool: Array, key: String) -> Node:
+func _acquire(pool: Array, key: String, at := Vector2.INF) -> Node:
 	var v := _voice(key)
 	var prio: int = v[0]
 	var fam := _family(key)
@@ -709,6 +709,9 @@ func _acquire(pool: Array, key: String) -> Node:
 	var same := 0
 	var oldest_same: Node = null
 	var oldest_same_t := INF
+	var near: bool = v.size() > 3 and bool(v[3]) and at != Vector2.INF      # rodzina, w której liczy się odległość: wypada najdalszy
+	var farthest: Node = null
+	var farthest_d := -1.0
 	var free_one: Node = null
 	var weakest: Node = null
 	var weakest_score := INF
@@ -723,13 +726,20 @@ func _acquire(pool: Array, key: String) -> Node:
 			if float(t0) < oldest_same_t:
 				oldest_same_t = float(t0)
 				oldest_same = n
+			if near and n.global_position.distance_to(_listener_pos) > farthest_d:
+				farthest_d = n.global_position.distance_to(_listener_pos)
+				farthest = n
 		# wynik kradzieży: niski priorytet i stary głos = pierwszy do wyrzucenia
 		var score := float(n.get_meta("prio", 40)) * 100000.0 + float(t0)
 		if score < weakest_score:
 			weakest_score = score
 			weakest = n
 	var chosen: Node = null
-	if same >= max_n and oldest_same != null:
+	if same >= max_n and near:
+		if at.distance_to(_listener_pos) >= farthest_d:
+			return null
+		chosen = farthest
+	elif same >= max_n and oldest_same != null:
 		chosen = oldest_same
 	elif free_one != null:
 		chosen = free_one
@@ -745,6 +755,28 @@ func _acquire(pool: Array, key: String) -> Node:
 	_kill_fade(chosen)                            # głos wzięty w trakcie wyciszania (`fade_voices`): nowy dźwięk nie może zgasnąć razem ze starym
 	_last_ms[fam] = now
 	return chosen
+
+
+## Czy rodzina `fam` minęła swój odstęp, czyli czy nowy głos w ogóle ma szansę zagrać (przed uciszeniem starego dla niego).
+func gap_ok(fam: String) -> bool:
+	var v := _voice(fam + "_1")
+	return int(v[2]) <= 0 or int(v[0]) >= 90 or Time.get_ticks_msec() - int(_last_ms.get(fam, -100000)) >= int(v[2])
+
+
+## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy).
+func owner_plays(fam: String, owner_id: int) -> bool:
+	for n: AudioStreamPlayer2D in _pos_pool:
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade"):
+			return true
+	return false
+
+
+## Grający głos zmienia właściciela i miejsce (para Ślepców z jednym klekotem: pierwszy zamilkł, drugi szykuje się dalej).
+func hand_over(fam: String, from_id: int, to_id: int, pos: Vector2) -> void:
+	for n: AudioStreamPlayer2D in _pos_pool:
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == from_id and not n.has_meta("fade"):
+			n.set_meta("owner", to_id)
+			n.global_position = pos
 
 
 ## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
@@ -849,7 +881,7 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 	var s := stream(key)
 	if s == null:
 		return
-	var p := _acquire(_pos_pool, key) as AudioStreamPlayer2D
+	var p := _acquire(_pos_pool, key, place[0]) as AudioStreamPlayer2D
 	if p == null:
 		return
 	p.stream = s
