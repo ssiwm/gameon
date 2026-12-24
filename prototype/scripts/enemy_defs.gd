@@ -263,6 +263,10 @@ static func nappers(kind: String, count: int, map_seed: int) -> Array:
 		out.append(left.pop_at(rng.randi_range(0, left.size() - 1)))
 	return out
 
+## Zwrot stojącego na stanowisku nr `i` (−1 w lewo, 1 w prawo) z ziarna mapy, u hosta i klienta ten sam.
+static func post_side(kind: String, i: int, map_seed: int) -> float:
+	return -1.0 if hash("%s post %d %d" % [kind, i, map_seed]) & 1 else 1.0
+
 ## Głos rodzaju dla zdarzenia: [rodzina, liczba wariantów, głośność dB, wysokość] albo [] (milczy).
 static func voice(kind: String, event: String) -> Array:
 	var v: Dictionary = (DEFS.get(kind, {}) as Dictionary).get("voice", {})

@@ -763,7 +763,7 @@ func _scaled_damage(base: int) -> int:
 	return maxi(1, roundi(float(base) * Difficulty.m("enemy_damage")))
 
 ## Kierunek patrzenia z faktycznego ruchu (serwer, co tik fizyki) — nie zależy od warstwy animacji, więc cios w plecy działa, nawet gdy jej nie ma.
-## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu albo najbliższego gracza — kierunek liczy serwer i replikuje go w `_sync`
+## Podsłuchacz stoi i patrzy na swój cel (F3.8), a bez celu na ślad hałasu; nie wie o nikim — trzyma zwrot ze stanowiska. Kierunek liczy serwer i replikuje go w `_sync`
 ## (wcześniej każdy peer widział go zwróconego do własnego gracza).
 func _update_facing() -> void:
 	var dx := global_position.x - _phys_x
@@ -1680,7 +1680,7 @@ func hit_radius() -> float:
 
 ## Cios w plecy: wróg patrzy w tę samą stronę, w którą zadajemy cios (atakujący stoi za nim).
 func _is_behind(dir: Vector2) -> bool:
-	return signf(dir.x) != 0.0 and signf(dir.x) == _facing
+	return signf(dir.x) != 0.0 and signf(dir.x) == _beh.back_side()
 
 ## Obrażenia z broni (serwer). Zwraca {hit, dealt, killed, mat}.
 ## Maczeta zabija śpiącego albo nieświadomego wroga (`not active`) natychmiast i po cichu; świadomego od tyłu rani ×1,5 (od 1.7.814).
@@ -2174,7 +2174,7 @@ func _update_sprite(delta: float) -> void:
 		if face != 0.0:
 			_view_facing = signf(face)
 	if _beh.server_facing():
-		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel, ślad albo najbliższego gracza
+		# stoi w miejscu — patrzy tam, gdzie serwer (F3.8): na cel albo ślad, a bez nich jak stał
 		var lface := _facing if NoiseMgr.is_server() else _net_face
 		if lface != 0.0:
 			_view_facing = signf(lface)

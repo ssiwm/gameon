@@ -554,7 +554,7 @@ func _test_listener_stealth() -> void:
 		return e.take_hit({"amount": 1.0, "dir": dir, "pos": e.global_position, "shooter": int(player.player_id), "type": "melee", "backstab": true})
 	var l := _spawn("podsluchacz", at)
 	await get_tree().physics_frame
-	# nie wie o graczu: nie obraca się za nim (do 1.7.1016 patrzył zawsze na najbliższego, więc w grze solo nie dało się zajść go od tyłu)
+	# nie wie o graczu: nie obraca się za nim (do 1.7.1026 patrzył zawsze na najbliższego, więc w grze solo nie dało się zajść go od tyłu)
 	l._facing = 1.0
 	l._target = null
 	l._has_lead = false
@@ -567,6 +567,36 @@ func _test_listener_stealth() -> void:
 	check("Podsłuchacz/plecy: maczeta z przodu rani zwyczajnie i budzi zapowiedź krzyku", l.alive and not bool(front["killed"]) and l.winding, str(front))
 	var back: Dictionary = cut.call(l, Vector2.RIGHT)
 	check("Podsłuchacz/plecy: maczeta w plecy zabija po cichu, także w zapowiedzi", not l.alive and bool(back["killed"]) and bool(back["silent"]) and l._beh.screams == 0, str(back))
+	l.queue_free()
+	# w środku krzyku: pole nie chroni pleców przed maczetą, ale alarm już poszedł
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	l._beh.scream()
+	var held: bool = l._beh.shield_t > 0.0 and l._beh.screams == 1
+	back = cut.call(l, Vector2.RIGHT)
+	check("Podsłuchacz/plecy: w krzyku pole ich nie osłania", held and not l.alive and bool(back["silent"]), str(back))
+	l.queue_free()
+	# zwrot: model obraca się 0,3 s, więc przez pierwszą połowę plecy są tam, gdzie je jeszcze widać
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	l._beh._track_turn(1.0 / 60.0)
+	l._facing = -1.0
+	l._beh._track_turn(1.0 / 60.0)
+	var early: bool = l._is_behind(Vector2.RIGHT) and not l._is_behind(Vector2.LEFT)
+	for i in 10:
+		l._beh._track_turn(1.0 / 60.0)
+	check("Podsłuchacz/plecy: tuż po zwrocie liczą się plecy z obrazu, po 0,17 s już nowe", early and l._is_behind(Vector2.LEFT) and not l._is_behind(Vector2.RIGHT))
+	l.queue_free()
+	# cała droga ciosu na serwerze, tą samą idzie cios klienta (`_melee_request`): stożek, plecy z miejsca gracza, bez hałasu trafienia
+	l = _spawn("podsluchacz", at)
+	l.set_physics_process(false)
+	l._facing = 1.0
+	await get_tree().physics_frame
+	var noises: int = NoiseMgr.noise_serial
+	player.weapons._server_melee(at + Vector2(-14.0, -9.0), Vector2.RIGHT, Weapons.MACZETA, int(player.player_id))
+	check("Podsłuchacz/plecy: cios z broni gracza stojącego za nim zabija i nie hałasuje", not l.alive and NoiseMgr.noise_serial == noises, "żyje=%s hałas %d → %d" % [l.alive, noises, NoiseMgr.noise_serial])
 	l.queue_free()
 	check("Podsłuchacz/plecy: tylko on ma tę słabość", Defs.DEFS.keys().filter(func(k): return Defs.DEFS[k].has("backstab_kill") or Defs.DEFS[k].has("nap")) == ["podsluchacz"])
 
@@ -594,8 +624,42 @@ func _test_listener_stealth() -> void:
 		s._phys_tick(1.0 / 60.0)
 		idle_t += 1.0 / 60.0
 	check("Podsłuchacz/sen: po pobudce ok. %.1f s otrząsania, potem zapowiedź krzyku" % s._beh.GROGGY, s.winding and absf(idle_t - s._beh.GROGGY) < 0.1, "%.2f s" % idle_t)
+	# trafiony albo podmuchem zbudzony też się najpierw otrząsa; w tym czasie wstaje, odwraca się dopiero pod koniec i ma plecy
+	player.global_position = at + Vector2(-60.0, 0.0)
+	for blow: String in ["kula", "wybuch"]:
+		s.reset_enemy()
+		s._facing = 1.0
+		if blow == "kula":
+			s.take_hit({"amount": 1.0, "dir": Vector2.RIGHT, "pos": s.global_position, "shooter": int(player.player_id), "type": "bullet"})
+		else:
+			s.take_bullet(at + Vector2(-40.0, 0.0), 1.0)
+		var calm: bool = s.active and not s.winding and s.wake_cause == "hit"
+		var turn_at := -1.0
+		idle_t = 0.0
+		while idle_t < 3.0 and not s.winding:
+			s._phys_tick(1.0 / 60.0)
+			s._update_facing()
+			idle_t += 1.0 / 60.0
+			if turn_at < 0.0 and s._facing < 0.0:
+				turn_at = idle_t
+		check("Podsłuchacz/sen: %s go budzi, zapowiedź dopiero po otrząśnięciu, zwrot pod koniec" % blow, calm and s.winding and absf(idle_t - s._beh.GROGGY) < 0.1
+			and absf(turn_at - (s._beh.GROGGY - s._beh.GROGGY_TURN)) < 0.1, "zapowiedź %.2f s, zwrot %.2f s" % [idle_t, turn_at])
+	for from_back in [false, true]:
+		s.reset_enemy()
+		s._facing = 1.0
+		s.wake("noise")
+		s._phys_tick(1.0 / 60.0)
+		cut.call(s, Vector2.RIGHT if from_back else Vector2.LEFT)
+		check("Podsłuchacz/sen: otrząsa się — maczeta %s" % ("w plecy zabija" if from_back else "z przodu tylko rani i nie przyspiesza krzyku"), s.alive != from_back and not s.winding)
+	s._beh.post(-1.0)
+	s._facing = 1.0
 	s.reset_enemy()
-	check("Podsłuchacz/sen: restart kładzie go z powrotem", not s.active and s.ai_name() == "sleep" and not s.winding)
+	check("Podsłuchacz/sen: restart kładzie go z powrotem, w tę samą stronę co na początku", not s.active and s.ai_name() == "sleep" and not s.winding and s._facing < 0.0)
+	# u klienta działa sam znak restartu, przed następną paczką stanu
+	s.active = true
+	s._set_ai_state(s.Ai.LISTEN)
+	s._behavior_fx("reset")
+	check("Podsłuchacz/sen: znak restartu kładzie go także u klienta", not s.active and s.ai_name() == "sleep")
 	# snop latarki budzi, ale tylko w zasięgu (8 m); zza niego gracz może świecić po pokoju
 	var lamp_was: bool = player.flashlight
 	var aim_was: Vector2 = player.aim_dir

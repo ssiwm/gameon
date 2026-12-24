@@ -13,7 +13,9 @@ const BREATH_GAP := Vector2(5.0, 9.0)       ## s między oddechami czuwania
 const INHALE_MIN := 0.15         ## s: krótszej resztki wdechu nie gra (zgubione paczki, dołączający tuż przed krzykiem)
 const BREATH_R := 420.0          ## px: na tej odległości oddech cichnie do zera…
 const BREATH_MIN := 0.25         ## …ale gra (i ma napis) tylko od tej części głośności, czyli do 315 px (ok. 20 m)
-const GROGGY := 0.7              ## s po przebudzeniu, zanim zacznie zapowiedź krzyku — chwila na dobicie albo ucieczkę
+const GROGGY := 0.7              ## s po przebudzeniu (także trafieniem), zanim zacznie zapowiedź krzyku — chwila na dobicie albo ucieczkę; tyle samo model wstaje (SPEC `wake.dur`)
+const GROGGY_TURN := 0.3         ## …s przed końcem otrząsania odwraca się ku graczowi; wcześniej wstaje, zwrócony jak we śnie
+const TURN_GRACE := 0.15         ## s po zwrocie, przez które plecy są jeszcze po starej stronie: model obraca się 0,3 s
 
 var scream_cd := 0.0             ## przerwa między krzykami
 var alerted := false             ## już krzyknął (od tej pory boty widzą go jako zagrożenie)
@@ -21,6 +23,10 @@ var shield_t := 0.0              ## s pola ochronnego, które chroni go w trakci
 var screams := 0                 ## krzyki od ostatniego spokoju — kolejne mają mniejszy zasięg, a po `scream.max` milknie
 var _naps := false               ## zaczyna misję we śnie (`nap`); po restarcie znów śpi, raz obudzony czuwa do końca
 var _groggy := 0.0               ## s do otrząśnięcia się po pobudce
+var _post := 0.0                 ## zwrot ze stanowiska (z ziarna mapy; 0 — nieustalony); wraca po restarcie
+var _face := 0.0                 ## zwrot z ostatniego tiku…
+var _face_was := 0.0             ## …i ten sprzed obrotu,
+var _turn_t := 0.0               ## który liczy się jeszcze tyle s
 var _caught := false             ## ostatni hałas dał ślad (`on_heard_noise`), więc nie jest „prawie usłyszany”
 var resets := 0                  ## który restart misji (`fx("reset")`): model żywego Podsłuchacza porzuca wtedy krzyk razem z symulacją
 var _snd_alive := true           ## dźwięk: stan z ostatniej klatki, na każdym peerze
@@ -36,6 +42,10 @@ func reset() -> void:
 	screams = 0
 	calm_t = 0.0
 	_groggy = 0.0
+	_turn_t = 0.0
+	_face = 0.0
+	if _post != 0.0:
+		e._facing = _post
 	on_ready()
 	e.behavior_fx("reset")
 
@@ -96,6 +106,24 @@ func nap() -> void:
 
 func on_wake() -> void:
 	_groggy = GROGGY
+
+## W którą stronę stoi na stanowisku. Woła `level.gd` na każdym peerze z ziarna mapy; dalej zwrot liczy i rozsyła serwer.
+func post(side: float) -> void:
+	_post = side
+	e._facing = side
+	e._view_facing = side
+
+## Plecy tam, gdzie je widać: pierwszą połowę obrotu model stoi jeszcze po staremu.
+func back_side() -> float:
+	return _face_was if _turn_t > 0.0 else super()
+
+func _track_turn(delta: float) -> void:
+	_turn_t = maxf(0.0, _turn_t - delta)
+	if e._facing != _face:
+		if _face != 0.0:
+			_face_was = _face
+			_turn_t = TURN_GRACE
+		_face = e._facing
 
 ## Pobudka watahy obok go nie budzi, a on nie budzi jej: od tego jest krzyk.
 func sibling_wake_ok(_other) -> bool:
@@ -196,9 +224,10 @@ func server_facing() -> bool:
 	return true
 
 ## W krzyku trzyma kierunek, w którym zaczął: ślad gaśnie razem z krzykiem i obrót o 180° do najbliższego gracza w połowie krzyku wyglądał
-## jak pomyłka. Trzyma go serwer, więc dołączający widzi ten sam, a plecy na obrazie to te same plecy co przy ciosie (×1,5 maczety).
+## jak pomyłka. Trzyma go serwer, więc dołączający widzi ten sam, a plecy na obrazie to te same plecy co przy ciosie maczetą.
+## Zbudzony najpierw wstaje, a odwraca się dopiero pod koniec otrząsania.
 func holds_facing() -> bool:
-	return shield_t > 0.0
+	return shield_t > 0.0 or _groggy > GROGGY_TURN
 
 func heeds_awake() -> bool:
 	return true
@@ -226,6 +255,7 @@ func tick_special(delta: float) -> bool:
 	if not e.active:
 		return false                                  # śpi: wspólny sen i pobudka
 	_groggy = maxf(0.0, _groggy - delta)
+	_track_turn(delta)
 	scream_cd = maxf(0.0, scream_cd - delta)
 	field_tick(delta)
 	calm_t += delta
@@ -257,9 +287,9 @@ func tick_special(delta: float) -> bool:
 	return true
 
 ## Zapowiedź krzyku. Podsłuchacz, który tylko usłyszał (nie widzi celu), zbiera się dłużej (`scream.blind`) — cichy gracz ma więcej czasu; po `scream.max`
-## krzykach z rzędu (licznik zeruje się po `scream.calm` s spokoju) milknie, bo horda i tak już idzie.
+## krzykach z rzędu (licznik zeruje się po `scream.calm` s spokoju) milknie, bo horda i tak już idzie. Zbudzony najpierw się otrząsa, także po trafieniu.
 func begin_scream() -> void:
-	if scream_cd > 0.0 or e._windup > 0.0 or shield_t > 0.0:
+	if scream_cd > 0.0 or e._windup > 0.0 or shield_t > 0.0 or _groggy > 0.0:
 		return
 	var cfg := e._def.get("scream", {}) as Dictionary
 	if screams >= int(cfg.get("max", 99)):
