@@ -2778,6 +2778,7 @@ var _human := false
 var _hold_to := Vector2(INF, INF)            ## px od Mimika do tego, kogo trzyma albo zaraz chwyci (view_info `hold_to`); INF = nikt
 var _hold_at := Vector2.ZERO                 ## ostatni skończony `_hold_to` — dłonie wracają stamtąd płynnie
 var _hold_w := 0.0                           ## 0..1 waga sięgania do ofiary
+var _hold_k := {}                            ## strona → ile razy dłuższa ręka w tej chwili chwytu (`_hold_arms`)
 var _hold_idle := 0.0                        ## s trzymania bez klipu ciosu (dołączający nie dostał jego zdarzenia)
 var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
 var _human_eyes: Array = []                  ## [lewe, prawe] przód gałki względem kości głowy w spoczynku (`human_eyes`)
@@ -2840,6 +2841,7 @@ const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nog
 const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co krok
 const HOLD_LEAD := 0.15                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
 const HOLD_BODY := 0.36                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
+const HOLD_DIE := 0.3                      ## s po śmierci w chwycie: wydłużone ręce wracają do długości po przemianie
 const HOLD_ARM := 3.0                      ## najwięcej razy wydłużają się ręce sięgające dalekiej ofiary (`_hold_arms`)
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
@@ -4150,7 +4152,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if not _is_non_mixamo():
 		# Mimik udaje gracza, więc odwraca się jak postać gracza (char3d.gd): obrót przodem do kamery w TURN_TIME, tułów zwrócony ku kamerze
 		# w obie strony (_apply_biped). Odbicie lustrem w jednej klatce zdradzało go na tle graczy, którzy od 1.7.216 się obracają.
-		if not (_clip == "attack" and _clip_t < clip_duration("attack") * 0.25):
+		if not (_clip == "attack" and _clip_t < clip_duration("attack") * 0.25) or sp != 0 and sp == int(_spec.get("hold_sp", -1)):      # w chwycie klip stoi (`HOLD_AT`), a ofiara mogła zmienić stronę
 			var tt := float(_spec.get("turn_time", TURN_TIME))
 			if anim == "windup" and _spec.get("quad", false):
 				tt = clampf(_motion_remaining, 0.04, TURN_TIME) if is_finite(_motion_remaining) else TURN_TIME     # pysk musi zdążyć za ofiarą, zanim zamkną się zęby
@@ -4589,6 +4591,7 @@ func _hold_pose(p: Dictionary) -> void:
 
 ## Ręce wydłużone od barku dokładnie do ofiary (po IK i `_morph_bones`): ramię i przedramię tyle samo razy, więc dłoń zostaje na linii bark–ofiara.
 func _hold_arms() -> void:
+	_hold_k.clear()
 	var dir := signf(_hold_at.x)
 	var xf := _sk.global_transform
 	for side in ["Left", "Right"]:
@@ -4597,8 +4600,12 @@ func _hold_arms() -> void:
 		if reach < 0.25:
 			continue                               # jeszcze się odwraca: ręce nie wskazują ofiary
 		var k := lerpf(1.0, clampf((absf(_hold_at.x) * PX - HOLD_BODY - (from - global_position.x) * dir) / reach, 1.0, HOLD_ARM), smoothstep(0.0, 1.0, _hold_w))
-		_sk.set_bone_pose_scale(_b[side + "Arm"], Vector3(1.0, k, 1.0))
-		_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / (k * (1.0 + MORPH_ARM * _morph_w)), 1.0))
+		_hold_k[side] = k
+		_stretch_arm(side, k)
+
+func _stretch_arm(side: String, k: float) -> void:
+	_sk.set_bone_pose_scale(_b[side + "Arm"], Vector3(1.0, k, 1.0))
+	_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / (k * (1.0 + MORPH_ARM * _morph_w)), 1.0))
 
 ## Mimik po demaskacji: przemiana i chwyt świecą od pierwszej chwili do końca, nie tylko tuż przed kontaktem.
 func _human_glow(anim: String) -> float:
@@ -9826,6 +9833,8 @@ func _morph_post() -> void:
 	_morph_bones(_morph_w)
 	if _hold_w > 0.001:
 		_hold_arms()
+	else:
+		_hold_k.clear()
 	if _since_reveal >= MORPH_HEAD.x and _since_reveal < MORPH_HEAD.y and _b.has("Head"):
 		var u := (_since_reveal - MORPH_HEAD.x) / (MORPH_HEAD.y - MORPH_HEAD.x)
 		var k := sin(PI * minf(u * 1.6, 1.0)) * (1.0 - smoothstep(0.7, 1.0, u))     # szybko za daleko, wolniej z powrotem
@@ -11194,6 +11203,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_morph_post()
 	elif _spec.get("morph", false):
 		_morph_bones(_morph_w)                 # zwłoki po przemianie: przedramiona nie skracają się w chwili śmierci
+		for side in _hold_k:
+			_stretch_arm(side, lerpf(float(_hold_k[side]), 1.0, smoothstep(0.0, HOLD_DIE, _dead_t)))      # zabity w chwycie: ręce kurczą się płynnie
 	if _blind != null:
 		_blind.jaw()
 	_place_carry()

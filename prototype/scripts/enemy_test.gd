@@ -4108,17 +4108,23 @@ func _test_mimic_morph() -> void:
 	var cp: Node2D = load("res://scripts/corpse.gd").new()
 	cp.outfit = "patrol"
 	main.add_child(cp)
+	cp.global_position = back.global_position
 	back._beh.become_corpse(cp)
 	var zone := [back._hit_shape.size.y]
 	back.wake("near")
 	back._present_tick(0.016)
 	zone.append(back._hit_shape.size.y)
-	back.active = false
+	back.global_position += Vector2(12.0, -9.0)      # wrócił „do domu” z dopuszczalnym odchyleniem i zasnął
+	back._patrolled = true
+	back._home_t = 99.0
+	back._return_home(60.0, 0.016)
 	back._present_tick(0.016)
 	zone.append(back._hit_shape.size.y)
+	var off: float = back.global_position.distance_to(cp.global_position)
+	var asleep: bool = not back.active
 	back.queue_free()
 	cp.queue_free()
-	check("Mimik/zwłoki: po powrocie do przebrania strefa trafień znów leży", zone[0] < 6.0 and zone[1] > 16.0 and zone[2] < 6.0, str(zone))
+	check("Mimik/zwłoki: po powrocie do przebrania strefa trafień znów leży, dokładnie pod widocznym ciałem", asleep and zone[0] < 6.0 and zone[1] > 16.0 and zone[2] < 6.0 and off < 0.1, "%s, %.1f px" % [zone, off])
 	check("Mimik/przemiana: dołączający w jej trakcie widzi tę samą fazę, wstającego powalonego i klip przemiany; po niej — gotowego Mimika",
 			before < 0.0 and absf(float(lv["since_reveal"]) - 0.4) < 0.02 and float(lv["rise"]) > 0.4 and lv["rise_down"] == true and lv["motion_action"] == "morph"
 			and absf(float(lv2["since_reveal"]) - 0.5) < 0.02 and float(dv["since_reveal"]) > 10.0 and mid_bits >> 4 != 0 and (lv["hold_to"] as Vector2).is_finite(),

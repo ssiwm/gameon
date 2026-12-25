@@ -78,6 +78,7 @@ func _late(downed: bool) -> void:
 		api.multiplayer_peer = ClientPeer.new()
 		noise.set("_mp", api)
 		var got := []
+		var low := []
 		for i in 70:
 			var left := 0.9 - from - i / 60.0
 			_e.call("_sync", _e.global_position, 50.0, true, true, left > 0.0, 0, -1, 1.0, maxf(left, 0.0), 0.9, true, (2 if left > 0.0 else 0) | (2 if downed else 1) << 2, 0)
@@ -85,6 +86,10 @@ func _late(downed: bool) -> void:
 			await process_frame
 			if i > 1:                              # pierwsze dwie klatki: paczka i budowa modelu
 				got.append(_bodies().size())
+			var up: Variant = (_v.get("_downed") as Dictionary).get(_e.get_instance_id())
+			if up is Array and up[1] != null and is_instance_valid(up[1]) and from + i / 60.0 < 0.7 and float(up[1].get("rise_u")) < from / 0.75 - 0.05:
+				low.append(i)                      # od pierwszej klatki w fazie z serwera, nie znów na ziemi (runda 3, P1)
+		_ok(low.is_empty(), "dołączający w %.1f s: ciało od razu w połowie wstawania %s" % [from, str(low.slice(0, 5))])
 		noise.set("_mp", own)
 		rows.append([from, got.count(0), got.count(1), got.size()])
 	_ok(rows.all(func(r: Array) -> bool: return r[2] == r[3]), "dołączający w 0,1 / 0,4 / 0,7 s przemiany: w każdej klatce jedno ciało [od, bez ciała, jedno, klatek] %s" % str(rows))

@@ -277,6 +277,24 @@ func _hold() -> void:
 	_ok(jump < 1.0, "puszczenie: głowa i biodra bez skoku (najwięcej %.2f px na klatkę)" % jump)
 	_run_since(0.6, 5.0)
 	_ok(sk.get_bone_pose_scale(b["LeftArm"]).is_equal_approx(Vector3.ONE), "po chwycie ręce wracają do długości po przemianie")
+	# ofiara po drugiej stronie dopiero w chwili kontaktu albo potem, także bez zdarzenia ciosu: odwraca się i sięga (runda 3 krytyka, B1)
+	var wrong := []
+	for fps: int in [30, 60, 120]:
+		for at_t: float in [0.0, 0.1, 0.5]:
+			for joined in [false, true]:
+				_run_since(0.5, 5.0)
+				var dt := 1.0 / fps
+				if not joined:
+					_e.call("trigger", "attack", "morph")
+				for i in int(1.2 * fps):
+					var s := 1.0 if i * dt < at_t else -1.0
+					_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(22.0 * s, 0)})
+					_e.call("pose", dt, "idle", s < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1)
+				for hand in ["LeftHand", "RightHand"]:
+					var hx := (sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position).x
+					if absf(hx + 22.0 * PX_M) > 0.6:
+						wrong.append("%d kl./s, %.1f s, %s: %.2f m" % [fps, at_t, joined, hx])
+	_ok(wrong.is_empty(), "chwyt: ofiara zmienia stronę przy kontakcie i po nim, ręce idą za nią %s" % str(wrong.slice(0, 4)))
 	# kroki słychać dopiero po demaskacji (raport Mimik-AAA etap 1): model nie wysyła ich, póki udaje, i po restarcie
 	var heard := []
 	for hidden in [true, false, true]:
@@ -317,6 +335,27 @@ func _death() -> void:
 	_ok(absf(_forearm() / arm - 1.0) < 0.03 and is_equal_approx(float((mats[0] as ShaderMaterial).get_shader_parameter("amount")), 1.0) and not _gear_mesh("backpack").visible,
 			"śmierć: zwłoki zostają po przemianie (przedramię ×%.2f)" % (_forearm() / arm))
 	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "śmierć: obwódka i światło gasną")
+	# zabity w chwycie z 26 px: wydłużone ręce kurczą się płynnie, nie w jednej klatce (runda 3 krytyka, P2)
+	_e.call("revive")
+	_run_since(0.6, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var last := {}
+	var jump := 0.0
+	var reach := 0.0
+	for i in 70:
+		if i == 30:
+			_e.call("die")
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 5.0, "hold_to": Vector2(26, 0) if i < 30 else Vector2(INF, INF)})
+		_e.call("pose", DT, "idle" if i < 30 else "death", false, Color.WHITE, 0.0, 1, true, 0.0, 1 if i < 30 else 0)
+		for hand in ["LeftHand", "RightHand"]:
+			var at := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin
+			if i >= 30:
+				jump = maxf(jump, at.distance_to(last[hand]))
+			else:
+				reach = at.x - _e.global_position.x
+			last[hand] = at
+	_ok(reach > 1.5 and jump < 0.2 and sk.get_bone_pose_scale(b["LeftArm"]).is_equal_approx(Vector3.ONE), "śmierć w chwycie: ręce wracają płynnie (z %.2f m, najwięcej %.2f m na klatkę)" % [reach, jump])
 
 ## Wstał z ziemi (zwłoki, powalony): od pierwszej klatki bez broni, a stojący wciąż ją upuszcza.
 func _from_ground() -> void:

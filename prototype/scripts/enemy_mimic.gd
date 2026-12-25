@@ -484,7 +484,10 @@ func present(delta: float) -> void:
 		_low_view = not _low_view
 		_lie(_low_view)                        # po demaskacji strefa trafień wstaje także u klienta
 	elif srv and act == 0 and corpse != null and e.alive and e._hit_shape.size != LYING:
-		_lie(true)                             # wrócił do domu i znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało, u hosta i klienta
+		_lie(true)                             # wrócił do domu i znów udaje zwłoki: leży dokładnie tam, gdzie widać ciało (zasypia do 14 px od domu
+		e.global_position = corpse.global_position      # albo tam, gdzie utknął), u hosta i klienta
+		e._home = e.global_position
+		e.velocity = Vector2.ZERO
 		if not _nest:
 			e._sp = SP_CORPSE
 	if dn and not _view_downed:

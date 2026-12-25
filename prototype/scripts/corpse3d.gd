@@ -61,6 +61,7 @@ var mimic := false                               ## Mimik-zwłoki (M5)
 var mimic_lit := 0.0                             ## 0..1 snop latarki na nim (view3d z `view_info` Mimika)
 var mimic_echo := 0.0                            ## 1 → 0 drgnięcie przy echu krzyku (view3d z `view_info` Mimika, M8)
 var rise_u := -1.0                               ## 0..1 postęp wstawania (M7); < 0 = leży
+var _rise_since := 0.0                       ## s od demaskacji w ostatnim `rise`
 const RISE_ARCH := 24.0                          ## °: łuk pleców w połowie wstawania
 const RISE_VARIANT := 0.45                       ## ułamek wstawania, w którym gaśnie ułożenie (przetoczenie, nogi)
 var _lie_rot := {}                               ## kość → obrót w wypieczonej pozie (początek wstawania)
@@ -351,6 +352,7 @@ func rise(u: float, since: float) -> void:
 	if rise_u < 0.0:
 		_eye_layer(true)
 	rise_u = clampf(u, 0.0, 1.0)
+	_rise_since = since
 	var k := smoothstep(0.0, 1.0, rise_u)
 	_sk.reset_bone_poses()
 	_down_at(_rise_time(k))
@@ -407,7 +409,13 @@ func end_rise() -> void:
 ## Zbudowane przed wejściem do drzewa: skóra nie dostała zmiany pozy (szkielet odświeża ją dopiero w drzewie) — wypiekamy jeszcze raz.
 func _ready() -> void:
 	if _sk != null:
-		_bake.call_deferred()
+		_rebake.call_deferred()
+
+func _rebake() -> void:
+	var u := rise_u
+	_bake()
+	if u >= 0.0:
+		rise(u, _rise_since)                   # zbudowane w połowie wstawania (dołączający): wypiek nie kładzie go z powrotem
 
 ## Ułożenie wg `pose_id` i ziarna. Kierunki liczone w przestrzeni węzła (ciało wzdłuż osi x, głowa w stronę −x, kamera gry od +z) i przeliczane
 ## do przestrzeni szkieletu (`_to_sk`) — dziś różnią się tylko skalą, ale poza nie zależy od tego, jak armatura siedzi w pliku GLB. Klip upadku kończy się w różnym przetoczeniu,

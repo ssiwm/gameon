@@ -10848,7 +10848,7 @@ func _sync_downed() -> void:
 			_downed.erase(id)
 			continue
 		var vi: Dictionary = n.view_info()
-		var rise := float(vi.get("rise", -1.0))
+		var rise := float(vi.get("rise", -1.0)) if bool(vi.get("rise_down", false)) else -1.0      # zwłoki wstają w `_sync_corpses`
 		var lying := bool(vi.get("as_downed", false))
 		var model := String(vi.get("outfit_model", ""))
 		if not lying and rise < 0.0:
