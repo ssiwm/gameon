@@ -30,8 +30,8 @@
 #     dołączający przeszukuje go i serwer go chwyta — `grabbed` u klienta (M6). Powalony kolega (M9): Mimik `Y` leży jako powalony u klienta,
 #     podnoszenie [E] — chwyt.
 # 16. Ślepiec u klienta (raport Slepiec-AAA L1, tools/test_slepiec_net.gd): poza szarży razem z ruchem, uderzenie i ogłuszenie dopiero przy ścianie.
-# 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia ani fali krzyku z poprzedniej
-#     próby, dołączający dostaje wezwane Trzoski z ich zdrowiem.
+# 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia, gestu ani fali krzyku
+#     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
 # 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
@@ -547,7 +547,7 @@ grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_client.log" && ok "klient: poza s
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_late.log" && ok "dołączający w trakcie ogłuszenia: widzi je od razu, bez uderzenia" || fail "dołączający: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_late.log" | tr '\n' ';'))"
 
 echo "== Kapłan u klienta =="
-godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=120 >"$LOG/priest_host.log" 2>&1 &
+godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=300 >"$LOG/priest_host.log" 2>&1 &
 HOST=$!
 sleep 4
 godot --headless --path . -s tools/test_kaplan_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m1 --port=8978 --autoquit=120 >"$LOG/priest_client.log" 2>&1

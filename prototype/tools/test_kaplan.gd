@@ -2,7 +2,9 @@ extends SceneTree
 ## Kapłan w widoku 3D (raport Kaplan-AAA). Prawdziwa scena 1.1 z widokiem 3D bez okna, stały krok klatki.
 ##  - pobudka z klęczek: żadna dłoń ani stopa nie skacze (do 1.7.1063 prawa stopa i dłoń przestawiały się o 29 cm w jednej klatce);
 ##  - światło oczu w zapowiedzi krzyku, wezwania i pazura: od pierwszych klatek, tylko na ciało i graczy, bez mgły — nie pali słupów, belek i gruntu;
-##  - restart misji w środku gestu, krzyku i leczenia: żywy od razu czuwa, bez gestu, fali i wiązek;
+##    poza zapowiedzią (postój, marsz, sen, zwłoki) zgaszone; wnętrze kaptura i szaty bez podwójnie odwróconej normalnej (`back_faces`);
+##  - restart misji w środku gestu, zapowiedzi, krzyku i leczenia: żywy od razu śpi, bez gestu, fali i wiązek; śmierć też je gasi;
+##  - wezwani: Kapłan-wędrowiec Dyrektora znika przy restarcie razem z nimi, a dołączający dostaje ich czuwających, z zastanym zdrowiem i bez udawanego trafienia;
 ##  - widoczne zwłoki leżą 6 s, a Trzoska dalej 4 s.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931
 ##   → ostatni wiersz: [KAPLAN] PASS / FAIL (n)
@@ -21,6 +23,27 @@ class Errors extends Logger:
 	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _trace: Array[ScriptBacktrace]) -> void:
 		if type == ErrorType.ERROR_TYPE_SCRIPT:
 			list.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
+
+## Połączony klient bez sieci (wzór: `enemy_test.gd`).
+class Guest extends MultiplayerPeerExtension:
+	func _get_connection_status() -> ConnectionStatus: return CONNECTION_CONNECTED
+	func _get_unique_id() -> int: return 2
+	func _is_server() -> bool: return false
+	func _poll() -> void: pass
+	func _close() -> void: pass
+	func _get_available_packet_count() -> int: return 0
+	func _get_max_packet_size() -> int: return 1400
+	func _get_packet_channel() -> int: return 0
+	func _get_packet_mode() -> TransferMode: return TRANSFER_MODE_RELIABLE
+	func _get_packet_peer() -> int: return 1
+	func _get_transfer_channel() -> int: return 0
+	func _get_transfer_mode() -> TransferMode: return TRANSFER_MODE_RELIABLE
+	func _is_refusing_new_connections() -> bool: return true
+	func _put_packet_script(_buffer: PackedByteArray) -> Error: return OK
+	func _set_refuse_new_connections(_on: bool) -> void: pass
+	func _set_target_peer(_peer: int) -> void: pass
+	func _set_transfer_channel(_channel: int) -> void: pass
+	func _set_transfer_mode(_mode: TransferMode) -> void: pass
 
 func _ok(cond: bool, msg: String) -> void:
 	print("[KAPLAN] %s  %s" % ["PASS" if cond else "FAIL", msg])
@@ -65,10 +88,14 @@ func _run() -> void:
 	_ok(_p != null and _v != null, "gracz i widok 3D na mapie")
 	_wake()
 	_lamp()
+	_lamp_off()
+	_shader()
 	_restart_pose()
 	if _p != null and _v != null:
 		root.get_node("Director").set_process(false)
 		await _restart_fx()
+		await _death_quiet()
+		await _brood()
 		await _corpses()
 	_ok(_errors.list.is_empty(), "bez błędów skryptu %s" % str(_errors.list.slice(0, 3)))
 	print("[KAPLAN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -133,6 +160,33 @@ func _lamp() -> void:
 		_ok(float(e.get("_flare")) > 0.15 and float(e.get("_flare")) <= 0.35, "%s: obwódka przed kontaktem %.2f nie zalewa ciała" % [act[0], float(e.get("_flare"))])
 		e.free()
 
+func _lamp_off() -> void:
+	for state: Array in [["idle", {}], ["walk", {}], ["sleep", {}], ["dead", {}]]:
+		var e := _make()
+		var light: OmniLight3D = e.get("_eye_light")
+		for i in 20:                                         # z pełnej zapowiedzi, żeby było co gasić
+			_step(e, "windup", false, _wind("ritual", 0.7 - i * DT, 0.7))
+		var lit := light.light_energy if light.visible else 0.0
+		if state[0] == "dead":
+			e.die(1.0)
+		var worst := 0.0
+		for i in 90:
+			if state[0] == "dead":
+				_step(e, "idle", false, {"alive": false})
+			else:
+				_step(e, String(state[0]), false, state[1])
+			if i > 45:
+				worst = maxf(worst, light.light_energy if light.visible else 0.0)
+		_ok(lit > 1.0 and worst < 0.02, "światło oczu gaśnie po zapowiedzi: %s (%.2f → %.3f)" % [state[0], lit, worst])
+		e.free()
+
+func _shader() -> void:
+	var e := _make()
+	var mats: Array = e.get("_mats")
+	_ok(not mats.is_empty() and mats.all(func(m: ShaderMaterial) -> bool: return not Enemy3D.BACK_FLIP in m.shader.code and "cull_disabled" in m.shader.code),
+		"wnętrze kaptura i szaty: normalną odwraca sam Godot")
+	e.free()
+
 func _restart_pose() -> void:
 	for after: bool in [false, true]:                        # w zapowiedzi i w powrocie po niej
 		var e := _make()
@@ -166,9 +220,60 @@ func _restart_fx() -> void:
 	k._heal_fx(PackedVector2Array([k.global_position + Vector2(30, 0)]))
 	var before := [float(k._ring) > 0.5, (k.view_info()["beams"] as PackedVector2Array).size()]
 	var n := int(k.view_info()["resets"])
+	k._sp = 1
+	k.winding = true
+	k._beh.tele_t = 0.5
+	k._view_windup_remaining = 0.5
+	var told := float(k.view_info()["tele"])
 	k.reset_enemy()
+	var info: Dictionary = k.view_info()
+	_ok(told > 0.0 and float(info["tele"]) == 0.0 and not bool(info["winding"]) and int(info["sp"]) == 0 and k._view_windup_remaining == 0.0 and not k.active,
+		"restart w zapowiedzi krzyku: bez kręgu i gestu, śpi (krąg %.0f → %.0f px)" % [told, float(info["tele"])])
 	_ok(before == [true, 1] and float(k._ring) == 0.0 and (k.view_info()["beams"] as PackedVector2Array).is_empty() and int(k.view_info()["resets"]) != n,
 		"restart misji żywego: fala i wiązki gasną od razu, licznik restartów rośnie (%s, fala %.2f)" % [before, float(k._ring)])
+	k.queue_free()
+	await physics_frame
+
+func _death_quiet() -> void:
+	var k := _spawn("kaplan", _p.global_position + Vector2(200, 0))
+	await physics_frame
+	k.set("active", true)
+	k._scream_fx()
+	k._heal_fx(PackedVector2Array([k.global_position + Vector2(30, 0)]))
+	var lit: bool = float(k._ring) > 0.5 and not (k.view_info()["beams"] as PackedVector2Array).is_empty()
+	k.take_hit({"amount": 9999.0, "dir": Vector2.RIGHT, "pos": k.global_position + Vector2(-4, -12), "shooter": 1, "type": "bullet"})
+	k._heal_fx(PackedVector2Array([k.global_position]))      # spóźnione leczenie i krzyk
+	k._scream_fx()
+	_ok(lit and not k.alive and float(k._ring) == 0.0 and (k.view_info()["beams"] as PackedVector2Array).is_empty(), "śmierć w krzyku i leczeniu gasi falę i wiązki, spóźnione ich nie zapalą")
+	k.queue_free()
+	await physics_frame
+
+func _brood_of(k: Node) -> Array:
+	return get_first_node_in_group("level").get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with("PriestSpawn_%s_" % k.name) and not n.is_queued_for_deletion())
+
+func _brood() -> void:
+	var dir := root.get_node("Director")
+	var at := _p.global_position + Vector2(200, 0)
+	dir._spawn_roamer("Test_wedrowiec", "kaplan", at, at)
+	await physics_frame
+	var k: Node = get_first_node_in_group("level").get_node("Test_wedrowiec")
+	k._beh.spawn_wave(at + Vector2(24, 0))
+	var had := _brood_of(k).size()
+	dir.reset()
+	_ok(had == 2 and k.is_queued_for_deletion() and _brood_of(k).is_empty(), "restart: Kapłan-wędrowiec znika razem z wezwanymi (%d → %d)" % [had, _brood_of(k).size()])
+	await physics_frame
+	k = _spawn("kaplan", at)
+	await physics_frame
+	var host: MultiplayerPeer = root.multiplayer.multiplayer_peer      # jak u dołączającego: na chwilę, bez klatki pomiędzy, ten proces nie jest serwerem
+	root.multiplayer.multiplayer_peer = Guest.new()
+	var client: bool = not root.get_node("NoiseMgr").is_server()
+	k._beh.spawn_minion("PriestSpawn_%s_77" % k.name, at, 5.0)
+	root.multiplayer.multiplayer_peer = host
+	var m: Node = _brood_of(k)[0]
+	_ok(client and bool(m.active) and is_equal_approx(m.hp, 5.0), "dołączający: wezwany czuwa od razu, z zastanym zdrowiem (%s, %.0f)" % [m.active, m.hp])
+	m._sync(at, 5.0, true, true, false)
+	_ok(float(m._flash) == 0.0, "dołączający: pierwsza paczka nie udaje trafienia")
+	k.reset_enemy()
 	k.queue_free()
 	await physics_frame
 

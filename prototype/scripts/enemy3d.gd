@@ -360,8 +360,8 @@ const AO_LIGHT := 0.6
 ## Materiał: kolor + normalne + ORM z modelu, bez metaliczności; oczy świecą (maska jak `pack_monsters_hd.py::glow_mask`);
 ## `mod` to modulate sprite'a 2D (błysk trafienia, zapowiedź ataku, przygaszenie śpiącego, przezroczystość Stalkera).
 ## Tył ściany w materiale dwustronnym: Godot sam odwraca `NORMAL` ku kamerze (DO_SIDE_CHECK), więc ten blok odwraca go drugi raz — wnętrze
-## i skrawki ubrania dostają światło od złej strony (czarne plamy) i całą obwódkę `flare` naraz. SPEC `back_faces` usuwa go z shadera; na razie
-## tylko Rzeźnik (raport Rzeznik-AAA V2), bo innym zmieniłoby to wygląd.
+## i skrawki ubrania dostają światło od złej strony (czarne plamy) i całą obwódkę `flare` naraz. SPEC `back_faces` usuwa go z shadera:
+## Rzeźnik (raport Rzeznik-AAA V2) i Kapłan (raport Kaplan-AAA etap 1, wnętrze kaptura i szaty). Innym zmieniłoby to wygląd.
 const BACK_FLIP := """	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 		TANGENT = -TANGENT;
