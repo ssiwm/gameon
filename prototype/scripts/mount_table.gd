@@ -9,6 +9,7 @@ extends RefCounted
 const MountJob := preload("res://scripts/mount_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Tools := preload("res://scripts/mount_tools.gd")
 
 ## Dźwięk przedmiotu przy stole (styl gniazda); gra go stanowisko tylko u montującego (`_station_sound`, słyszy drużyna).
@@ -43,6 +44,7 @@ func build(holder: Node3D, gun_node: Node3D, gun_key: String, before: Array, aft
 	_home = gun.transform
 	_fwd = 1.0 if muzzle.x >= _gun_box(gun).get_center().x else -1.0
 	outgoing = GunModel.build(gun_key, before, bm)
+	PartsPose.rest(outgoing, gun_key)                             # stara część z tym samym osprzętem, z którym siedziała w broni
 	outgoing.name = "MountOld"
 	outgoing.transform = gun.transform
 	holder.add_child(outgoing)

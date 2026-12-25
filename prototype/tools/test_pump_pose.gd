@@ -76,6 +76,7 @@ func _run_rider(face: float) -> void:
 	var tag := "%s, pasażer, zwrot w %s" % [_model, "prawo" if face > 0.0 else "lewo"]
 	_c.pump = 0.0
 	_c.ride_lean = 0.0
+	_c._still_t = 0.0                                             # przenoszenie ciężaru w długim postoju (od 0,8 s) nie wchodzi do punktu odniesienia
 	_idle(face, 40)
 	var l0 := _lean()
 	for v in [5.0, -5.0]:
