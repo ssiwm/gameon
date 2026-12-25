@@ -645,7 +645,8 @@ func late_kinds() -> Array:
 	if objective == "hub":
 		return []
 	var out := ["trzosek", "stalker"]
-	var more: Array = Director.groups_for(map_id).map(func(g: Array) -> Array: return g[1])
+	# misja „boss": Dyrektor milknie przy bossie, najpóźniej po 40 s (mission.gd BOSS_WAIT), a z grup zdąży wypuścić tylko Trzoski
+	var more: Array = [] if objective == "boss" else Director.groups_for(map_id).map(func(g: Array) -> Array: return g[1])
 	more.append(finale_spawns.map(func(f: Array) -> String: return String(f[0])))
 	more.append(chase.get("kinds", []))
 	if not dig_zones().is_empty():
