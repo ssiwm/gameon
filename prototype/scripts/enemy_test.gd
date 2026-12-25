@@ -55,6 +55,7 @@ func run(m: Node2D) -> void:
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
 			if arg.ends_with("death"):
 				await _test_death_voice()
+				await _test_death_net()
 			else:
 				await _test_restart_clean()
 			_finish()
@@ -132,6 +133,7 @@ func run(m: Node2D) -> void:
 	await _test_trzosek_feed()
 	await _test_listener()
 	await _test_death_voice()
+	await _test_death_net()
 	await _test_listener_voice()
 	await _test_listener_stealth()
 	await _test_restart_clean()
@@ -818,6 +820,59 @@ func _test_death_voice() -> void:
 	Audio._listener_pos = ear
 	strip.queue_free()
 	check("głos śmierci: %s — raz, własny ryk, krzyk i pisk urwane, spóźnione milczą, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
+
+## Śmierć w sieci: idzie pakietem z potwierdzeniem, spóźniony żywy stan sprzed śmierci nie wskrzesza, stan po restarcie misji wskrzesza;
+## zabity, zanim gracz dołączył, znika bez krwi, dźwięku i upadku.
+func _test_death_net() -> void:
+	var y := -13500.0
+	var strip := _floor(FAR_X + 27000.0, FAR_X + 27400.0, y)
+	var spot := Vector2(FAR_X + 27200.0, y)
+	var srv := _spawn("wolek", spot)
+	var cl := _spawn("wolek", spot)
+	var late := _spawn("wolek", spot)
+	for e in [srv, cl, late]:
+		e.summoned = true
+		e.set_physics_process(false)
+		e.set_process(false)
+	await get_tree().physics_frame
+	var cfg: Dictionary = (srv.get_script() as Script).get_rpc_config().get(&"_fell", {})
+	srv.active = true
+	var before: Array = srv._state()
+	srv._die()
+	var dead: Array = srv._state()
+	srv.reset_enemy()
+	var again: Array = srv._state()
+	again[Enemy.STATE_T] = float(dead[Enemy.STATE_T]) + 0.05
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	NoiseMgr._mp = api
+	cl.callv("_sync", before)
+	cl._fell(dead)
+	var fell: bool = not cl.alive and not cl.view_info()["gone"]
+	cl.callv("_sync", before)
+	var stays: bool = not cl.alive and not cl.visible
+	cl.callv("_sync", again)
+	var back: bool = cl.alive and cl.visible
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		p.stop()
+	Audio._last_ms.clear()
+	var ear: Vector2 = Audio._listener_pos
+	Audio._listener_pos = spot
+	late.set_fallen(dead)
+	late.set_fallen(dead)
+	var gone: bool = not late.alive and not late.visible and late.view_info()["gone"] and late._flash <= 0.0
+	var loud := Audio._pos_pool.filter(func(p: AudioStreamPlayer2D) -> bool: return p.playing).map(func(p: AudioStreamPlayer2D) -> String: return "%s/%s" % [p.get_meta("fam", ""), int(p.get_meta("owner", 0)) == late.get_instance_id()])
+	late.callv("_sync", again)
+	var up: bool = late.alive and not late.view_info()["gone"]
+	NoiseMgr._mp = own
+	Audio._listener_pos = ear
+	check("śmierć w sieci: pakiet z potwierdzeniem", int(cfg.get("transfer_mode", -1)) == MultiplayerPeer.TRANSFER_MODE_RELIABLE, str(cfg))
+	check("śmierć w sieci: spóźniony żywy stan nie wskrzesza, restart misji wskrzesza", fell and stays and back, "%s %s %s" % [fell, stays, back])
+	check("śmierć w sieci: zabity przed dołączeniem znika po cichu, restart misji go przywraca", gone and loud.is_empty() and up, "%s %s %s" % [gone, loud, up])
+	for e in [srv, cl, late, strip]:
+		e.queue_free()
+	await get_tree().physics_frame
 
 ## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
 ## zabity w zapowiedzi urywa wdech, oddech czuwania słychać tylko z bliska.
