@@ -722,6 +722,7 @@ func _update_char3d() -> void:
 	_ride_inertia(pumps, grounded)
 	var dface := drag_face()                       # ciągnięty za kostki: stopami do Żercy (sam obraz)
 	c3d.drag_lift = 1.0 if dface != 0.0 else 0.0
+	c3d.drag_turn = _drag_dir if dface != 0.0 else NAN
 	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, Vector2(_facing, 0.0) if pumps else aim_dir, absf(vx), not working and not pumps, _tint_color())     # przy stole i przy dźwigni broń odłożona
 
 ## Pasażer drezyny (HANDCAR_RIDE_PLAN.md E4, sam obraz): pochylenie z przyspieszenia — w tył przy ruszaniu, w przód przy hamowaniu,
@@ -879,15 +880,29 @@ const NET_RT_SNAP := 0.25              ## s: przy większym rozjeździe (przest�
 const DRAG_GAP_PX := 12.0              ## px od Żercy do stóp leżącego (pozycja postaci w pozie „down", ciało leży dalej, za stopami)
 const DRAG_FIND_PX := 28.0             ## px: tak daleko od porwanego szukamy Żercy (serwer trzyma go 4 px nad nim; u klienta dochodzi opóźnienie)
 const DRAG_BLEND := 0.3                ## s: wejście w obraz ciągniętego i powrót do pozycji z symulacji po puszczeniu
+const PX3D := 1.8 / 22.0               ## m na px świata (level3d.gd PX)
+const DRAG_CAR_W := 10.0               ## px: tyle miejsca za kostkami potrzebuje Żerca
 const DRAG_SNAP_PX := 64.0             ## px: po większym przeniesieniu (odrodzenie, restart) obraz nie wraca płynnie, tylko od razu jest na miejscu
-const DRAG_TURN := 0.5                 ## s: przejście na drugą stronę Żercy (rusza z ofiarą albo zawraca)
+const DRAG_TURN := 1.0                 ## s: zawraca — para Żerca–ofiara obraca się o 180° jak sztywna całość (`drag_away`)
+## Obrót pary (raport Zerca-AAA etap 3, O2): do 1.7.1053 ofiara przejeżdżała przez Żercę po prostej. Teraz zatacza łuk przed nim, od strony kamery,
+## a on cofa się w głąb o DRAG_ARC, żeby oboje zmieścili się w pasie gry.
+const DRAG_ARC := 1.3                  ## m: tyle Żerca cofa się w głąb w połowie obrotu
+const DRAG_CAR_Z := 0.3                ## m: Żerca stoi tyle przed płaszczyzną gry (view3d.gd ENEMY_Z)
+## Początek porwania (raport Zerca-AAA etap 3, O1; sam obraz, chwila i liczby z serwera): Żerca wyłania się przy kostkach leżącego, chwyta i szarpie.
+## Do 1.7.1053 ofiara przeskakiwała ku niemu i obracała się w miejscu. Serwer trzyma go wtedy najwyżej 14 px od leżącego, więc obraz pary odstaje
+## od symulacji do ok. 26 px i dochodzi do niej w DRAG_YANK s.
+const DRAG_HOLD_T := Vector2(0.18, 0.42)     ## s: chwyt, zanim szarpnie — wyłonił się z ukrycia / był już na widoku (musi dobiec do kostek)
+const DRAG_YANK := 0.42                ## s: szarpnięcie
+const DRAG_FAR := 34.0                 ## px: dalej od symulacji obraz pary nie zaczyna
+const DRAG_WAIT := 0.6                 ## s: u klienta wiadomość o porwaniu (z nowym miejscem ciała) wyprzedza ujawnienie Żercy; tyle leży jeszcze tam, gdzie leżał
+const DRAG_FRESH := 0.4                ## s od ujawnienia: jeszcze się wyłania
 var _drag_car: Node2D = null           ## Żerca, który ciągnie postać (obraz), albo null
 var _drag_w := 0.0                     ## 0…1: obraz przy Żercy zamiast w pozycji z sieci
 var _drag_dir := 0.0                   ## −1…1: kierunek drogi Żercy, wygładzony (0 = jeszcze nie ruszył)
 var _drag_last := NAN                  ## px: x Żercy w poprzedniej klatce
 var _drag_at := Vector2.ZERO           ## px: pozycja obrazu przy Żercy (po puszczeniu obraz z niej wraca)
 var _drag_vf := -1                     ## klatka ostatniego `_drag_step`
-## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1042 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
+## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1052 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
 ## albo wchodziło w ścianę. Teraz ciało to sztywna bryła o kształcie pleców (DRAG_UNDER) oparta na profilu gruntu pod nim i na trzymanych kostkach (`drag_line`).
 const DRAG_HOLD := -3.0                ## px za pozycją leżącego (ku Żercy): trzymane kostki
 const DRAG_SLACK := 6.0                ## px: o tyle niżej niż stopy Żercy mogą zejść trzymane kostki (Żerca stoi już stopień wyżej)
@@ -920,6 +935,14 @@ var _drag_still := 0.0                 ## s: Żerca stoi zwrócony inaczej niż 
 var _drag_prof := PackedFloat32Array() ## grunt pod ciałem z ostatniego kroku fizyki
 var _drag_prof_f := -1
 var _drag_prof_side := 0.0
+var _drag_seen := Vector2.INF          ## px: ostatnia widoczna pozycja, zanim porwał
+var _drag_wait := INF                  ## s porwania bez widocznego porywacza (`DRAG_WAIT`)
+var _drag_from := Vector2.INF          ## px: skąd obraz wchodzi w ciągnięcie, gdy przy kostkach nie ma miejsca na Żercę
+var _drag_spot := Vector2.INF          ## px: gdzie Żerca chwyta (przy kostkach leżącego) …
+var _drag_t := INF                     ## … s od chwytu …
+var _drag_hold := 0.0                  ## … ile trzyma, zanim szarpnie …
+var _drag_go := 0.0                    ## … i skąd rusza ku kostkom (px; 0 = wyłonił się od razu przy nich)
+var _drag_shift := Vector2.ZERO        ## px: obraz Żercy względem jego pozycji (view3d.gd `_drag_pose`)
 
 ## Nowy stan od właściciela (sygnał `synchronized`: wszystkie pola paczki już ustawione).
 func _net_sample() -> void:
@@ -954,12 +977,17 @@ func net_delay() -> float:
 func view_pos() -> Vector2:
 	var p := _net_pos()
 	if not taken and _drag_w <= 0.0:
+		_drag_seen = p
+		_drag_wait = 0.0
 		return p
 	var f := Engine.get_process_frames()
 	if f != _drag_vf:
 		_drag_vf = f
 		_drag_step(get_process_delta_time())
-	return p.lerp(_drag_at, smoothstep(0.0, 1.0, _drag_w))
+		if _drag_w <= 0.0: _drag_wait += get_process_delta_time()
+	if _drag_w <= 0.0 and _drag_wait < DRAG_WAIT and _drag_seen.is_finite():
+		return _drag_seen
+	return (_drag_from if _drag_from.is_finite() else p).lerp(_drag_at, smoothstep(0.0, 1.0, _drag_w))
 
 func _net_pos() -> Vector2:
 	if _net_buf.is_empty() or is_multiplayer_authority():
@@ -991,16 +1019,37 @@ func _drag_reset() -> void:
 	_drag_a = NAN
 	_drag_b = 0.0
 	_drag_side = 0.0
+	_drag_from = Vector2.INF
+	_drag_spot = Vector2.INF
+	_drag_shift = Vector2.ZERO
 	if c3d != null:
 		c3d.drag_snap()
 
 ## Miejsce, w którym plecy ciągniętego dotykają gruntu (px świata) — tam szura i się kurzy.
 func drag_back() -> Vector2:
-	return _drag_at + Vector2(_drag_side * DRAG_BACK * cos(_drag_b), -DRAG_BACK * sin(_drag_b))
+	return _drag_at + Vector2(drag_away().x * DRAG_BACK * cos(_drag_b), -DRAG_BACK * sin(_drag_b))
 
 ## Zwrot leżącego ciągniętego za kostki (stopy ku Żercy) albo 0, gdy nikt go nie ciągnie.
 func drag_face() -> float:
-	return signf(_drag_dir) if _drag_w > 0.0 and absf(_drag_dir) > 0.001 else 0.0
+	return 0.0 if _drag_w <= 0.0 else (signf(_drag_dir) if _drag_dir != 0.0 else _drag_want)
+
+## Kierunek od Żercy ku głowie ofiary (x, z świata 3D; długość 1): ±x w ciągnięciu, ku kamerze w połowie obrotu. Ten sam wzór co obrót modeli
+## (enemy3d.gd i char3d.gd: `_cam_c`), więc Żerca cały czas patrzy na ofiarę.
+func drag_away() -> Vector2:
+	var a := PI * 0.5 * sin(PI * 0.5 * _drag_dir)
+	return Vector2(-sin(a), cos(a))
+
+## Ofiara w głąb (m, + ku kamerze): łuk wokół Żercy.
+func drag_z() -> float:
+	return drag_away().y * (DRAG_CAR_Z + DRAG_GAP_PX * PX3D - DRAG_ARC) * smoothstep(0.0, 1.0, _drag_w) if _drag_w > 0.0 else 0.0
+
+## Obraz Żercy, który ciągnie: x, y — px od jego pozycji (chwyt i szarpnięcie), z — m w głąb (obrót pary).
+func drag_car_shift() -> Vector3:
+	return Vector3(_drag_shift.x, _drag_shift.y, -drag_away().y * DRAG_ARC)
+
+## s od chwytu do szarpnięcia (ujemne: jeszcze chwyta); INF — dawno po nim.
+func drag_yank_t() -> float:
+	return _drag_t - _drag_hold
 
 ## Raz na klatkę: Żerca przy porwanym, kierunek jego drogi i pozycja obrazu — DRAG_GAP_PX za nim, na jego wysokości (oba leżą na tym samym
 ## gruncie: Żerca 12 px dalej stoi na nim stopami). Kierunek zna serwer; bez ruchu Żercy (dopiero porwał, stoi w legowisku) się nie zmienia.
@@ -1012,10 +1061,14 @@ func _drag_step(dt: float) -> void:
 	var car := drag_carrier()
 	if car == null:
 		_drag_car = null
+		_drag_from = Vector2.INF
+		_drag_spot = Vector2.INF
+		_drag_shift = Vector2.ZERO
 		if _net_pos().distance_to(_drag_at) > DRAG_SNAP_PX:
 			_drag_reset()
 			return
 		_drag_w = move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
+		_drag_dir = move_toward(_drag_dir, signf(_drag_dir), dt / DRAG_BLEND)      # puszczony w połowie obrotu: kończy go na bliższą stronę
 		if _drag_w <= 0.0:
 			_drag_dir = 0.0
 			_drag_want = 0.0
@@ -1026,10 +1079,10 @@ func _drag_step(dt: float) -> void:
 	var body := car.get_node_or_null("Body") as Node2D
 	var cp: Vector2 = body.global_position if body != null else car.global_position
 	var face: float = car.call("server_face")
-	if _drag_want == 0.0 and face != 0.0 and taken_t < float(car._def["devour"]["time"]) - DRAG_OLD:
-		_drag_want = face                             # dołączający: porwanie trwa od dawna, więc ofiara od razu leży za Żercą
-		_drag_dir = face
-	if face == _drag_want or face == 0.0:
+	if _drag_want == 0.0 and not _drag_begin(car, cp, face):
+		return
+	_drag_t += dt
+	if face == _drag_want or face == 0.0 or _drag_t < _drag_hold:
 		_drag_still = 0.0
 	else:
 		# ruch w stronę zwrotu: rusza albo zawrócił. Sam ruch nie wystarcza: po spóźnionej paczce obraz Żercy cofa się u klienta o kilka px
@@ -1038,23 +1091,69 @@ func _drag_step(dt: float) -> void:
 			_drag_want = face
 	_drag_dir = move_toward(_drag_dir, _drag_want, dt * 2.0 / DRAG_TURN)
 	_drag_last = cp.x
-	_drag_at = cp + Vector2(-_drag_dir * DRAG_GAP_PX, 0.0)
-	_drag_lay(cp.y, dt)
+	var held := cp
+	if _drag_spot.is_finite():
+		var k := smoothstep(0.0, DRAG_YANK, _drag_t - _drag_hold)
+		held = _drag_spot.lerp(cp, k)
+		held.y = _drag_floor(held, held.y)
+		_drag_shift = held - cp + Vector2(_drag_go * (1.0 - smoothstep(0.0, _drag_hold * 0.7, _drag_t)), 0.0)
+		if k >= 1.0:
+			_drag_spot = Vector2.INF
+			_drag_shift = Vector2.ZERO
+	_drag_at = held + Vector2(drag_away().x * DRAG_GAP_PX, 0.0)
+	_drag_lay(held.y, dt)
 	_drag_w = move_toward(_drag_w, 1.0, dt / DRAG_BLEND)
+	if _drag_w >= 1.0:
+		_drag_from = Vector2.INF
 
-## Obrót ciągniętego wokół osi w głąb (rad, świat 3D; view3d.gd `_sync_rigs`).
+## Pierwsza klatka obrazu porwania: ofiara zostaje tam, gdzie leżała, i w tę samą stronę, a Żerca staje przy jej kostkach. false — jeszcze nie wiadomo,
+## w którą stronę ciągnie (dołączający przed pierwszą paczką).
+func _drag_begin(car: Node2D, cp: Vector2, face: float) -> bool:
+	_drag_t = INF
+	_drag_wait = INF
+	if taken_t < float(car._def["devour"]["time"]) - DRAG_OLD:
+		_drag_want = face                             # dołączający: porwanie trwa od dawna, więc ofiara od razu leży za Żercą
+		_drag_dir = face
+		return face != 0.0
+	_drag_want = signf(c3d._face) if c3d != null and c3d.ready_ok and c3d._face != 0.0 else signf(_facing)
+	_drag_dir = _drag_want
+	if not _drag_seen.is_finite() or _drag_seen.distance_to(cp) > DRAG_FAR * 2.0:
+		return true
+	var spot := _drag_seen + Vector2(_drag_want * DRAG_GAP_PX, 0.0)
+	var q := PhysicsRayQueryParameters2D.create(_drag_seen + Vector2(0.0, -DRAG_UP), spot + Vector2(_drag_want * DRAG_CAR_W, -DRAG_UP), 1)
+	spot.y = _drag_floor(spot, NAN)
+	if absf(spot.x - cp.x) > DRAG_FAR or is_nan(spot.y) or not get_world_2d().direct_space_state.intersect_ray(q).is_empty():
+		_drag_from = _drag_seen                       # przy kostkach ściana albo przepaść: ofiara dosuwa się do Żercy
+		return true
+	var fresh: bool = float(Engine.get_physics_frames() - int(car._shown_frame)) < DRAG_FRESH * Engine.physics_ticks_per_second
+	_drag_spot = spot
+	_drag_t = 0.0
+	_drag_hold = DRAG_HOLD_T.x if fresh else DRAG_HOLD_T.y
+	_drag_go = 0.0 if fresh else cp.x - spot.x
+	_drag_a = _drag_seen.y
+	_drag_w = 1.0
+	return true
+
+## Grunt pod punktem (px świata, y) w zasięgu stopnia albo `other`.
+func _drag_floor(at: Vector2, other: float) -> float:
+	var q := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -DRAG_UP), at + Vector2(0.0, DRAG_UP), collision_mask & ~2, [get_rid()])
+	var h := get_world_2d().direct_space_state.intersect_ray(q)
+	return other if h.is_empty() else (h["position"] as Vector2).y
+
+## Pochylenie ciągniętego (świat 3D; view3d.gd `_sync_rigs`): głowa w górę albo w dół, wokół osi poziomej w poprzek ciała.
+func drag_laid() -> Basis:
+	if _drag_w <= 0.0 or _drag_b == 0.0:
+		return Basis.IDENTITY
+	var to := drag_away()
+	return Basis(Vector3(-to.y, 0.0, to.x), _drag_b * smoothstep(0.0, 1.0, _drag_w))
+
 func drag_tilt() -> float:
-	return _drag_b * _drag_side * smoothstep(0.0, 1.0, _drag_w) if _drag_w > 0.0 else 0.0
+	return _drag_b * smoothstep(0.0, 1.0, _drag_w) if _drag_w > 0.0 else 0.0
 
 ## Układa ciągniętego na gruncie: prosta z `drag_line` wygładzona w czasie, w układzie świata — gdy Żerca wchodzi na stopień albo z niego
 ## schodzi, ciało nie skacze razem z nim.
 func _drag_lay(car_y: float, dt: float) -> void:
-	var side := -signf(_drag_dir) if absf(_drag_dir) > 0.001 else 0.0
-	if side == 0.0:
-		_drag_a = car_y
-		return
-	if side != _drag_side:
-		_drag_b = -_drag_b if _drag_side != 0.0 else 0.0           # przechodzi na drugą stronę: pochylenie w świecie zostaje i dopiero się układa
+	var side := drag_away().x                         # w obrocie profil skraca się razem z cieniem ciała na płaszczyźnie gry
 	_drag_side = side
 	var pf := Engine.get_physics_frames()
 	if pf != _drag_prof_f or side != _drag_prof_side:                # grunt i Żerca zmieniają się co krok fizyki, nie co klatkę obrazu
@@ -1074,7 +1173,7 @@ func _drag_lay(car_y: float, dt: float) -> void:
 		_drag_a = maxf(rest, _drag_a - DRAG_RISE * dt)
 	_drag_at.y = _drag_a
 
-## Grunt pod ciągniętym co 1 px od DRAG_FROM do DRAG_TO (ku głowie): px w górę względem stóp Żercy. Promień rusza znad poprzedniej próbki; kładka
+## `side` — x kierunku ku głowie (`drag_away`). Grunt pod ciągniętym co 1 px od DRAG_FROM do DRAG_TO (ku głowie): px w górę względem stóp Żercy. Promień rusza znad poprzedniej próbki; kładka
 ## nad ciałem się nie liczy (DRAG_DECK_UP), a ściana wyższa niż stopień powtarza poprzednią próbkę.
 func _drag_profile(car_y: float, side: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()

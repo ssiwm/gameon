@@ -671,6 +671,8 @@ var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynn
 var grab_ground := false                     ## chwyt spod ziemi (Łupacz): nogi w gruncie, ciało zapada się zamiast wisieć
 var drag_lift := 0.0                         ## 0/1: leżący ciągnięty za kostki przez Żercę (player.gd `drag_face`): nogi uniesione do jego łap
 var _drag_lift_w := 0.0
+var drag_turn := NAN                         ## −1…1: zwrot ciągniętego przez Żercę (player.gd `_drag_dir`); obraca się tyłem do kamery, razem z nim
+var _drag_turned := false
 var drag_sit := 0.0                          ## m: podniesienie ciągniętego, żeby skóra leżała na gruncie, a nie 2 px w nim (view3d.gd `_sync_rigs`)
 const DRAG_SIT_MAX := 0.4                      ## m
 const DRAG_SIT_V := 0.8                        ## m/s
@@ -2933,6 +2935,13 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_rag_start(anim, delta)
 	var face_to := px_flip * _down_turn
 	_face = move_toward(_face, face_to, delta * 2.0 / (DOWN_TURN_T if anim == "down" else TURN_TIME)) if _posed and delta < 0.1 else face_to
+	if is_finite(drag_turn):
+		_face = drag_turn
+		_drag_turned = true
+	elif _drag_turned:                                            # puszczony: leży dalej tak, jak go puścił
+		_drag_turned = false
+		_face = signf(_face)
+		_down_turn = _face * px_flip
 	_turn_step(delta, anim, speed, px_flip != flip_was)
 	if absf(_face - px_flip) > 0.001:
 		_acc_turning = true
@@ -2945,7 +2954,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		if _acc_turn_t >= ACC_TURN_T:
 			_acc_turn_t = -1.0
 	_cam_c = sin(PI * 0.5 * _face)
-	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
+	model_yaw = (PI * 0.5 - PI * 0.5 * _cam_c) if is_finite(drag_turn) else (-PI * 0.5 + PI * 0.5 * _cam_c)
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
 	var wk := smoothstep(0.0, 1.0, _work_w)
 	if wk > 0.0:

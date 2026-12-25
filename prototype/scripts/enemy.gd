@@ -124,6 +124,7 @@ var _poses: Array = []
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
+var _shown_frame := -1000000  ## krok fizyki, w którym ostatnio wyszedł z ukrycia (obraz porwania: player.gd `_drag_begin`)
 var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); logika tylko na serwerze
 
 var _def: Dictionary
@@ -2168,6 +2169,8 @@ func apply_hidden() -> void:
 	if hid == _was_hidden:
 		return
 	_was_hidden = hid
+	if not hid:
+		_shown_frame = Engine.get_physics_frames()
 	visible = alive and not hid
 	if _beh.hides_body():
 		set_collision_layer_value(3, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone

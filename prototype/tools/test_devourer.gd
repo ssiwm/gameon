@@ -38,6 +38,7 @@ func _run() -> void:
 	await _stairs(me)
 	await _rules(me)
 	await _bullets(me)
+	await _strike(me)
 	await _restart(m, me)
 	print("[DEVOURER] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
 	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
@@ -309,6 +310,38 @@ func _bullets(me: Node2D) -> void:
 	check("schował się: warstwa celów znika od razu, bez czekania na klatkę obrazu", (int(z.collision_layer) & 4) == 0 and not z.visible)
 	z.reset_enemy()
 	check("ożywiony przez restart jest ukryty od razu", z._sp == 2 and (int(z.collision_layer) & 4) == 0 and not z.visible)
+
+## Ujawniony bije gracza z odległości swoich łap: nie staje w nim, a cios dochodzi (raport Zerca-AAA O7).
+func _strike(me: Node2D) -> void:
+	var z: Node2D = _zercas()[0]
+	me.dead = false
+	me.taken = false
+	me.hp = 3
+	me.set_physics_process(false)
+	for side in [1.0, -1.0]:
+		z.global_position = me.global_position + Vector2(60.0 * side, 0.0)
+		z.velocity = Vector2.ZERO
+		z._sp = 0
+		z._cd = 0.0
+		z._target = me
+		var was: int = z.visual_attack_seq
+		var near := INF
+		var hits := 0
+		for i in 240:
+			me.hp = 3
+			me._invuln = 0.0
+			z._target = me
+			await physics_frame
+			hits += int(me.hp < 3)
+			near = minf(near, absf(z.global_position.x - me.global_position.x))
+		check("cios z %s: staje na długość łap, nie w graczu, i trafia" % ("prawej" if side > 0.0 else "lewej"), near > 9.0 and near < 13.5 and z.visual_attack_seq > was and hits > 0,
+			"%.1f px, ciosów %d, trafień %d" % [near, z.visual_attack_seq - was, hits])
+	var gaps := []
+	for v in [-60.0, 0.0, 60.0]:
+		me.velocity.x = v
+		gaps.append(z._beh.stop_gap())
+	me.velocity = Vector2.ZERO
+	check("cios: przy graczu w ruchu odstęp jak dawniej (trudność bez zmian)", gaps == [3.0, z._beh.STOP_GAP, 3.0], str(gaps))
 
 ## Zabity Żerca nie wraca do życia z następną próbą (wipe).
 func _restart(m: Node, me: Node) -> void:

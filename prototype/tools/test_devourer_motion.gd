@@ -32,6 +32,9 @@ func _run() -> void:
 		for hz in [30.0, 45.0, 60.0, 144.0]:
 			_march(speed, hz)
 	_after_strike()
+	_feast()
+	_hits()
+	_corpse()
 	_lay()
 	var j: Node3D = _make("skoczek")
 	check("Skoczek: bez stóp szukających krawędzi", not j.edge_feet())
@@ -47,6 +50,73 @@ func _make(kind: String) -> Node3D:
 
 func _at(e: Node3D, bone: String) -> Vector3:
 	return e._sk.global_transform * e._gp(e._b[bone]).origin
+
+## Czas do posiłku widać po Żercy: nachyla się nad ofiarą tym częściej, im bliżej końca, a szarpie ją pyskiem dopiero w legowisku na sam koniec.
+func _feast() -> void:
+	var e := _make("zerca")
+	var bends := [0, 0]                                     # w pierwszych i ostatnich 8 s marszu
+	var up := true
+	var ate_early := false
+	var step := 0.0
+	var head := Vector3.INF
+	var eat := 0.0
+	for f in 1200:
+		var t := f / 60.0
+		var still := t > 15.0
+		if not still: e.position.x -= SPEED * PX / 60.0
+		e.motion_context({"tread": 1.0, "sp": 1, "drag_to": 1.0, "drag_feet": _ankles(e, 1.0), "prey_t": 20.0 - t})
+		e.pose(1.0 / 60.0, "idle" if still else "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 1, false, 0.0 if still else SPEED)
+		if up and e._bend_w > 0.7:
+			up = false
+			if t < 7.5: bends[0] += 1
+			elif t >= 7.5 and t < 15.0: bends[1] += 1
+		elif e._bend_w < 0.3: up = true
+		if t < 16.5: ate_early = ate_early or e._eat_w > 0.0
+		eat = maxf(eat, e._eat_w)
+		var h := _at(e, "Head") - e.position
+		if t > 1.0 and head != Vector3.INF: step = maxf(step, h.distance_to(head) / PX)
+		head = h
+	e.free()
+	check("ciągnie: nachyla się nad ofiarą coraz częściej", bends[0] >= 2 and bends[1] >= bends[0] * 2, str(bends))
+	check("posiłek: szarpie ją pyskiem tylko w legowisku, w ostatnich sekundach", eat == 1.0 and not ate_early)
+	check("nachylenie i posiłek: głowa bez skoku", step < 1.6, "%.2f px na klatkę" % step)
+
+## Trafienie widać i nie zatrzymuje go: kula w tułów szarpie łapy, w głowę odrzuca samą głowę, śrut i wybuch mocniej.
+func _hits() -> void:
+	var out := {}
+	for c in [["bez trafienia", -1], ["tułów", 0], ["głowa", 1], ["śrut", 2]]:
+		var e := _make("zerca")
+		e.life_seed = 11
+		var pit := 0.0
+		var body := 0.0
+		for f in 90:
+			e.position.x -= SPEED * PX / 60.0
+			e.motion_context({"tread": 1.0, "sp": 0})
+			if f == 60 and int(c[1]) >= 0: e.hit(-1.0, int(c[1]))
+			e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+			if f >= 60:
+				pit = maxf(pit, absf(e._hd_x.x))
+				body = maxf(body, e._lj_w)
+		out[c[0]] = [rad_to_deg(pit), body]
+		e.free()
+	check("trafienie w głowę odrzuca głowę, w tułów nie", out["głowa"][0] > 12.0 and out["tułów"][0] < 1.0 and out["bez trafienia"][0] == 0.0, str(out))
+	check("trafienie szarpie łapę, śrut mocniej", out["tułów"][1] > 0.4 and out["śrut"][1] > out["tułów"][1] * 1.3 and out["bez trafienia"][1] == 0.0, str(out))
+
+## Zwłoki leżą na plecach, a nie siedzą: czaszka i grzbiet przy ziemi.
+func _corpse() -> void:
+	for dir in [1.0, -1.0]:
+		var e := _make("zerca")
+		e.life_seed = 11
+		e.corpse_hold = 30.0
+		for f in 12: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		e.die(dir)
+		for f in 240: e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+		var head: Transform3D = e._sk.global_transform * e._gp(e._b["Head"])
+		var chest := _at(e, "Spine2")
+		var face: float = head.basis.y.normalized().y          # oś czaszki: 1 = sterczy w górę
+		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 7.0 and chest.y / PX < 7.0 and face < 0.5,
+			"głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head.origin.y / PX, chest.y / PX, face])
+		e.free()
 
 ## Kostki ofiary po stronie `side`: 0,68 m od osi Żercy, jak w grze; `down` — ofiara tyle m niżej.
 func _ankles(e: Node3D, side: float, down := 0.0) -> Array:
@@ -182,7 +252,7 @@ func _steps() -> void:
 	e.free()
 	check("w ukryciu ani jednego kroku, także po posiłku", out[0][0] == 0 and out[3][0] == 0, str(out))
 	check("po ujawnieniu kroki, bez szurnięć ciała", out[1][0] >= 3 and out[1][1] == 0)
-	check("ciągnie: szurnięcie ciała z krokami", out[2][0] >= 3 and out[2][1] >= out[2][0] - 1)
+	check("ciągnie: szurnięcie ciała z krokami, gdy tylko ją chwyci", out[2][0] >= 3 and out[2][1] >= out[2][0] - 2, str(out[2]))      # dwa kroki obrotu ku niej są jeszcze bez ofiary
 
 ## Zatrzymanie i ruszenie z ofiarą: stopy dochodzą na miejsce krokiem, po jednej, a stojąca się nie ślizga.
 func _stop() -> void:

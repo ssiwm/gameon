@@ -66,6 +66,21 @@ func threat_ok() -> bool:
 func may_attack() -> bool:
 	return e._sp != 2
 
+## Ujawniony staje na długość łap przed stojącym graczem, nie w jego nogach (raport Zerca-AAA O7; jak Skoczek): cios kończy się na nim, a nie za jego
+## plecami. Przy graczu w ruchu wszystko jak dawniej: ten sam odstęp zmieniałby liczbę trafień (za uciekającym mniej, przy krążącym więcej).
+func stop_gap() -> float:
+	return super() if _moves(e._target) else STOP_GAP
+
+func _moves(target) -> bool:
+	return is_instance_valid(target) and absf(float(target.velocity.x)) > MOVE_V
+
+## …także z rozpędu: hamowanie w zapowiedzi (800 px/s², enemy.gd) kończy się przed celem, nie w nim.
+func begin_attack(target: Node2D) -> void:
+	if target != null and not _moves(target):
+		var room := maxf(absf(target.global_position.x - e.global_position.x) - STOP_GAP, 0.0)
+		var most := sqrt(1600.0 * room)
+		e.velocity.x = clampf(e.velocity.x, -most, most)
+
 ## Ukryty Żerca: cały tik jest tutaj — węszy leżących, skrada się do nich i porywa; żywych ludzi ignoruje (bez percepcji, głosów i reakcji „zauważył").
 func asleep_lod() -> bool:
 	return false
@@ -113,6 +128,8 @@ func _warn(delta: float) -> void:
 const TAKE_ACK := 6.0
 ## Legowisko: tyle s drogi z prędkością niesienia najwyżej (z `devour.time` 20 s zostaje na posiłek) i tyle px różnicy wysokości na końcu.
 const LAIR_WALK := 16.0
+const STOP_GAP := 10.5       ## px od środka celu; mniej niż zasięg ciosu (`reach` 13)
+const MOVE_V := 20.0         ## px/s: cel jest w ruchu
 const LAIR_DY := 20.0
 const SEARCH_STEP := 80      ## węzłów nawigacji na tik: całe szukanie naraz to kilka ms w klatce porwania, a tak mija w kilka klatek pod chwytem
 ## Bez postępu przez tyle s (zawalone przejście, kratka) legowisko jest tam, gdzie stoi.
