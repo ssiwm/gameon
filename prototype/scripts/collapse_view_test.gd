@@ -16,6 +16,8 @@ extends Node
 ## 7. Przegroda w zasypanym miejscu (deski w 1.2, kol. 66) znika pod skałą, a stan z punktu kontrolnego jej tam nie stawia.
 ## 8. Ślady zawału (`falls3d.gd`, `FALLS` mapy): węzeł `Falls` tylko w wersji „po zawale”; na skopanej ziemi nie rośnie trawa, a jej części
 ##    przed przekrojem gasną razem z podłożem, gdy kamera schodzi pod ziemię.
+## 9. Wrogowie, którzy mogą dojść w trakcie gry (wędrowcy Dyrektora, strefy wydobycia, Stalker pod raportem), mają modele wczytane pod
+##    planszą (1.7.1050, level.gd `late_kinds`), a po jej zejściu nic z rozgrzewki nie zostaje przed kamerą.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
@@ -25,6 +27,8 @@ const LogStep3D := preload("res://scripts/logstep3d.gd")
 const Falls3D := preload("res://scripts/falls3d.gd")
 const Weather := preload("res://scripts/weather.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
+const Enemy3D := preload("res://scripts/enemy3d.gd")
+const DigZone := preload("res://scripts/dig_zone.gd")
 const LIGHTS := ["Moon", "MoonRim", "StormFlash"]
 const WEATHER := ["FogVolume", "ForestFloor", "FlashShade"]
 const WEATHER_MANY := ["GroundFog", "CanopyHaze", "BackdropLamp"]
@@ -84,6 +88,7 @@ func _go() -> void:
 		and (view.get("_vp_bg") as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS
 		and (view.get("_vp_fg") as SubViewport).render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	check("pierwsze wczytanie: karta zapamiętana jako gotowa", GfxReady.state(String(level.map_id)) == GfxReady.State.READY)
+	_late_kinds()
 	_calm()
 	if not "--collapseloads" in OS.get_cmdline_user_args():   # dev: tylko druga część (--collapseall --collapseloads)
 		await _map_checks()
@@ -96,6 +101,22 @@ func _calm() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		e.set_physics_process(false)
 		e.set_process(false)
+
+func _late_kinds() -> void:
+	var want := {"stalker": true}
+	for g: Array in Director.groups_for(String(level.map_id)):
+		for k in g[1]:
+			want[String(k)] = true
+	for k in DigZone.wake_kinds(String(level.map_id)):
+		want[String(k)] = true
+	var here := {}
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if e.get("kind") != null:
+			here[String(e.kind)] = true
+	var cold: Array = want.keys().filter(func(k: String) -> bool: return not Enemy3D._scene_cache.has(Enemy3D.DIR + k + ".glb"))
+	var fresh: Array = want.keys().filter(func(k: String) -> bool: return not here.has(k))
+	check("wrogowie, którzy mogą dojść później, wczytani pod planszą (spoza mapy: %s; brak: %s), rozgrzewka posprzątana" % [fresh, cold],
+		cold.is_empty() and fresh.size() >= 2 and view.get("_destr_warm") == null)
 
 # ---------------------------------------------------------------- stan widoku
 

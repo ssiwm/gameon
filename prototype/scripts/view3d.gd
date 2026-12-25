@@ -1281,7 +1281,7 @@ func _tick_curtain(delta: float) -> void:
 	if not curtain_up():
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
 		return
-	if _geo_key != _curtain_key or _building or _warm_stage >= 0:
+	if _geo_key != _curtain_key or _building or _warm_stage >= 0 or _warm_next_kind():
 		return
 	if _blind:
 		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
@@ -1513,6 +1513,7 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 		spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "shaded": sh})
 	if spread:
 		_warm_stage = 0
+		_warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
 	_building = false
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
 
@@ -6711,12 +6712,7 @@ func _warm_destruction(mat_id: String) -> void:
 	if _destr_warm_key.contains(key):
 		return
 	_destr_warm_key += key + ";"
-	if _destr_warm == null:
-		_destr_warm = Node3D.new()
-		_destr_warm.name = "DestructionWarm"
-		_destr_warm.position = Vector3(0.0, 0.0, -1.6)
-		_cam_a.add_child(_destr_warm)
-		_destr_warm_frames = 0
+	_destr_warm_root()
 	var tiny := Basis.from_scale(Vector3.ONE * 0.004)
 	if mat_id == "hitfx":
 		# D4: bryłki i drzazgi trafień (cieniowany materiał z kolorem wierzchołków), cieniowany obłoczek pyłu i tekstury śladów po kulach
@@ -6828,6 +6824,39 @@ func _warm_destruction(mat_id: String) -> void:
 	if rb != null:
 		rb.scale = Vector3.ONE * PX * 0.004
 		_destr_warm.add_child(rb)
+
+var _warm_kinds: Array = []                 ## rodzaje wrogów czekające na rozgrzewkę pod planszą (level.gd `late_kinds`)
+static var _kinds_done := {}                ## rodzaje już rozgrzane w tym uruchomieniu gry (scena, dane skóry i shader zostają w pamięci)
+
+## Wróg rodzaju, którego nie było na mapie od startu, zatrzymywał obraz na 0,05–0,4 s: wczytanie modelu, dane skóry i shader w jednej klatce.
+## Pod planszą powstaje po jednym modelu na klatkę, kilkumilimetrowy przed kamerą świata, i znika razem z nią (`_destr_warm_drop`).
+## True: ta klatka zbudowała model, plansza czeka.
+func _warm_next_kind() -> bool:
+	while not _warm_kinds.is_empty():
+		var k := String(_warm_kinds.pop_front())
+		if _kinds_done.has(k) or not Enemy3D.has_model(k):
+			continue
+		_kinds_done[k] = true
+		var e := Enemy3D.new()
+		e.life_seed = 87
+		if not e.setup(k, k == "stalker"):
+			e.free()
+			continue
+		_set_layer(e, LAYER_WORLD)
+		_destr_warm_root().add_child(e)
+		e.call("pose", 0.016, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)      # reszta danych powstaje dopiero przy pierwszej pozie
+		e.transform.basis = Basis.from_scale(Vector3.ONE * 0.004)
+		return true
+	return false
+
+func _destr_warm_root() -> Node3D:
+	if _destr_warm == null:
+		_destr_warm = Node3D.new()
+		_destr_warm.name = "DestructionWarm"
+		_destr_warm.position = Vector3(0.0, 0.0, -1.6)
+		_cam_a.add_child(_destr_warm)
+		_destr_warm_frames = 0
+	return _destr_warm
 
 func _destr_warm_sync() -> void:
 	if _destr_warm == null:

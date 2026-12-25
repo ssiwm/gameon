@@ -4869,6 +4869,15 @@ func _process(_dt: float) -> bool:
 	first.setup("trzosek")
 	check("motion library loads with the first model, not at the first windup", not early and Motion._library != null)
 	first.free()
+	var butchers: Array = []                              # dane tasaka raz na model: drugi Rzeźnik dostaje te same, a nie liczy ich od nowa (ok. 40 ms)
+	for i in 2:
+		var b: Node3D = Enemy.new()
+		root.add_child(b)
+		b.setup("rzeznik")
+		butchers.append(b)
+	check("second butcher reuses the blade points", Enemy._blade_points.size() == 1 and butchers[0]._blade == butchers[1]._blade
+		and butchers[0]._rest_points == butchers[1]._rest_points and (butchers[1]._blade[3] as Array).size() > 3)
+	for b in butchers: b.free()
 	if "--polish" in OS.get_cmdline_user_args():          # szybki przebieg (kilka s): same audyty ENEMY_POLISH_PLAN.md
 		polish_audits()
 		polish_summary()
