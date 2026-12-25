@@ -344,6 +344,27 @@ func _strike(me: Node2D) -> void:
 			near = minf(near, absf(z.global_position.x - me.global_position.x))
 		check("cios z %s: staje na długość łap, nie w graczu, i trafia" % ("prawej" if side > 0.0 else "lewej"), near > 9.0 and near < 13.5 and z.visual_attack_seq > was and hits > 0,
 			"%.1f px, ciosów %d, trafień %d" % [near, z.visual_attack_seq - was, hits])
+	var blood := {}
+	var seen: Dictionary = z.view_info()
+	blood["po trafieniach"] = [z._beh.claws, z._beh.maw, seen["claws"], seen["maw"]]
+	z._beh.claws = 0
+	me._invuln = 99.0
+	z.global_position = me.global_position + Vector2(10.0, 0.0)
+	z._facing = -1.0
+	z._beh.strike(me)
+	blood["nietykalny"] = z._beh.claws
+	me._invuln = 0.0
+	me.hp = 3
+	z._beh.strike(me)
+	blood["trafiony"] = z._beh.claws
+	me.hp = 3
+	z._beh.maw = 2
+	var was: int = z._beh.washes
+	z._beh.reset()
+	blood["po restarcie"] = [z._beh.claws, z._beh.maw, (z._beh.washes - was + 4) % 4]
+	z._sp = 0
+	z.apply_hidden()
+	check("krew na łapach tylko po ciosie, który zabrał zdrowie; restart ją zmywa", blood == {"po trafieniach": [3, 0, [3, 3], 0], "nietykalny": 0, "trafiony": 1, "po restarcie": [0, 0, 1]}, str(blood))
 	var gaps := []
 	for v in [-60.0, 0.0, 60.0]:
 		me.velocity.x = v

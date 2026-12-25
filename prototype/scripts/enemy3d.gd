@@ -306,7 +306,11 @@ const SPEC := {
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
 	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
-	"zerca": {"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	# Skóra i rany (etap 4): trzy rany pogłębiane kolejnymi trafieniami i rosnące ze spadkiem zdrowia (300 HP), zadyszka na końcu; krew na łapach (`claw_gore`)
+	# i pysku (`maw`, `maw_at` — [przód, góra] m modelu od kości głowy) ze stanu serwera (enemy_devourer.gd `net_bits`)
+	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03],
+		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "skull": 0.30, "skull_r": 0.8, "r": 0.075, "grow": 0.6, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
+		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -4421,6 +4425,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 func _pins_update(delta: float) -> void:
 	if _claw_hits != [0, 0]:
 		_claws_update()
+	if _maw > 0 and _spec.has("maw_at"):
+		_maw_update()
 	if _pins == null or _pins.count() == 0:
 		return
 	_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
@@ -4487,6 +4493,12 @@ func _body_state(info: Dictionary) -> void:
 			_pins.clear(_mats)
 			_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # kula sprzed restartu z tej samej paczki nie rani już czystego ciała
 		_restarts = life
+	if info.has("maw"):
+		_maw = mini(int(info["maw"]), (_spec["maw"] as Array).size())
+		if _maw == 0 and _maw_wet:
+			_maw_wet = false
+			for m in _mats:
+				(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 	var now: Array = info.get("claws", _claw_hits)
 	if now[0] != _claw_hits[0] or now[1] != _claw_hits[1]:
 		_claw_hits = [now[0], now[1]]
@@ -5373,7 +5385,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 			best_bone = seen[4]
 			best_at = seen[5]
 	if uv.x < 0.0:
-		return false
+		return core and bool(cfg.get("always", false)) and add_wound(at, zone, from_side)      # wąska talia Żercy bywa obok osi kręgosłupa: najbliższa skóra
 	if skinned:                                    # jedna kość to przybliżenie: przy barku i łokciu skóra leży do 0,5 m dalej, więc wybiera miejsce z pełnych wag
 		best = -INF
 		var poses := {}
@@ -8230,6 +8242,19 @@ func _gore_update() -> void:
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, r))
 
+## Krew na pysku Żercy (SPEC `maw_at`): punkt idzie sztywno z kością głowy, jak oczy.
+var _maw_wet := false
+func _maw_update() -> void:
+	var tip := maw_world()
+	_maw_wet = true
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, float((_spec["maw"] as Array)[_maw - 1])))
+
+func maw_world() -> Vector3:
+	var at: Array = _spec["maw_at"]
+	var rest := _sk.get_bone_global_rest(_b["Head"])
+	return _sk.global_transform * (_gp(_b["Head"]) * (rest.affine_inverse() * (rest.origin + _eye_fwd * float(at[0]) + Vector3.UP * float(at[1]))))
+
 ## Koniec pyska w świecie (krew na pysku, testy: pysk nad ciałem). INF, gdy model nie ma siatki ze skórą.
 func muzzle_world() -> Vector3:
 	if _sk == null:
@@ -8451,6 +8476,8 @@ func _pose_crawler(anim: String) -> void:
 		# oddech tylko w spoczynku: w klipie ataku i trafienia łapy nie mają podparcia z IK, a opadanie bioder z fazy oddechu
 		# (od 1.7.584 losowej dla egzemplarza) wbijało Żercę po ciosie do 3,5 cm w podłogę (audit_enemy_assets.gd, recovery)
 		hd = Vector3(0.0, 0.012 * sin(ph), 0.0)
+		if low_hp > 0.0:                           # ciężki oddech przy niskim zdrowiu (Żerca)
+			hd.y *= 1.0 + float(((_spec["wounds"] as Dictionary).get("breath", [0.0, 0.0]) as Array)[0]) * low_hp
 	# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
 	# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1).
 	# SPEC `load_ease` [s, s]: przysiad Żercy narasta i puszcza przez tyle — włączany w jednej klatce rzucał głową o 5,5 px

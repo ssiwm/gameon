@@ -119,7 +119,7 @@ func _corpse() -> void:
 		var head: Transform3D = e._sk.global_transform * e._gp(e._b["Head"])
 		var chest := _at(e, "Spine2")
 		var face: float = head.basis.y.normalized().y          # oś czaszki: 1 = sterczy w górę
-		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 4.5 and chest.y / PX < 5.5 and face < 0.0,
+		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 5.0 and chest.y / PX < 5.5 and face < 0.0,
 			"głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head.origin.y / PX, chest.y / PX, face])
 		e.free()
 

@@ -6,6 +6,7 @@ extends SceneTree
 ##  3. Żerca zniknął bez zwolnienia (czyszczenie mapy): ofiara uwalnia się sama po TAKEN_LOST;
 ##  4. koniec 20 s: klient wstaje na starcie z 1 HP, Żerca znika;
 ##  5. ofiara wychodzi z gry w trakcie: Żerca nie zostaje „w porwaniu”, bez błędów skryptu.
+##     Krew po posiłku (`net_bits`) dochodzi do klienta, a Żerca dalej jest u niego ukryty.
 ## Klient sam pada, a po uwolnieniu wstaje i pada znowu. Uruchamiaj przez relay (test_enemy_motion_proxy.py): 75 ms w każdą stronę i utrata pakietów.
 ##   godot --headless --path prototype -s tools/test_devourer_net.gd -- --host --nobot --mission=z1_m1 --port=N --autoquit=90
 ##   godot --headless --path prototype -s tools/test_devourer_net.gd -- --join=127.0.0.1 --port=M --autoquit=80
@@ -81,6 +82,7 @@ func _client_side() -> void:
 		if turn == 3:
 			_check(not me.dead and me.hp == 1 and me.global_position.distance_to(me._spawn_point) < 60.0, "zjedzony wstaje na starcie misji z 1 HP")
 			me.hp = 3
+			_check(await _until(func() -> bool: return _fed(), 3.0), "Żerca po posiłku u klienta: krew na łapach i pysku w kontrakcie widoku, on sam dalej ukryty")
 			continue
 		if turn == 0:
 			_check(await _until(func() -> bool: return _living() == 0, 2.0), "zgubiona paczka o śmierci: Żerca u klienta i tak pada")
@@ -90,6 +92,13 @@ func _client_side() -> void:
 		_check(me.dead and me.bleed_left >= me.TAKEN_MIN_BLEED - 0.05, "po porwaniu %d leży wolna, zostało %.1f s" % [turn + 1, me.bleed_left])
 		await create_timer(0.6).timeout
 		me._do_revive()
+
+func _fed() -> bool:
+	for e in get_nodes_in_group("enemies"):
+		if e.get("kind") == "zerca" and e.alive:
+			var d: Dictionary = e.view_info()
+			return d["claws"] == [3, 3] and int(d["maw"]) == 2 and bool(d["hidden"]) and not (e as Node2D).visible
+	return false
 
 func _living() -> int:
 	var n := 0
