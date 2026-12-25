@@ -304,7 +304,9 @@ const SPEC := {
 	# Żerca v2 (ANIM_QUALITY_PLAN.md A6d): model z Meshy (image-to-3D), stawy z auto-rigu Meshy, wagi i 16 kości pazurów z
 	# `tools/rig_trellis.py --preset=crawler --joints --claws` (art/enemy3d/zerca.glb); pazury zgina `_pose_crawler` przez `_curl_claws`
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
-	"zerca": {"ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
+	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
+	"zerca": {"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -963,7 +965,19 @@ var _heft_lean := 0.0                        ## °: pochylenie ze sprężyny (do
 var _heft_lean_v := 0.0
 var _phase := 0.0
 var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofiary (view3d `_drag_to` z player.gd `drag_face`), 0 = nie ciągnie
+var _drag_dir := 0.0                         ## −1…1: zwrot ku ofierze, płynnie przez obrót pary (player.gd `_drag_dir`)
+var _drag_lock := false                      ## zwrot idzie już za `_drag_dir` (dobiegł do kostek i stanął przodem)
+var _reach_was := {}                         ## dłoń → jej miejsce w świecie w poprzedniej klatce sięgania po ofiarę (`_drag_arms`)
 var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
+var _drag_z := 0.0
+var _drag_way := 0.0                         ## px: droga stóp w obrocie pary w tej klatce (w głąb i dookoła) — tyle szybciej drobi
+var _yank_t := INF                           ## s od szarpnięcia (ujemne: dopiero chwyta)
+var _feast := 0.0                            ## s od porwania, wygładzone między paczkami (`_feast_step`)
+var _bend_w := 0.0                           ## 0…1: nachyla się nad ofiarą
+var _eat_w := 0.0                            ## 0…1: je, tuż przed końcem czasu
+const LET_GO_TURN := 0.45                    ## s: zabity w połowie obrotu z ofiarą kończy go, padając; w tempie zwykłego zwrotu łapy leciały 5 px w klatce
+var _let_go := 0.0                           ## −1/1: zwrot, w którym zginął z ofiarą w łapach (pada w tył, od niej); 0 = bez ofiary
+var _veil_wait := 0.0                        ## s: ujawniony porwaniem czeka na ofiarę w obrazie
 var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsza od kamery, bliższa] (view3d.gd `_drag_feet`); puste bez modelu ofiary
 var _drag_wall := 0.0                        ## px: odsunięcie ciągnącego od ściany (stopień za plecami), wygładzone
 var _drag_sq := 0.0                          ## schylenie z poprzedniej klatki (`_squeeze_amount`; ciągnący schyla się płynnie)
@@ -1046,6 +1060,7 @@ var _wing_ph := 0.0                        ## faza machania skrzydeł Ćmy [cykl
 var _motion_name := ""
 var _motion_pending := ""
 var _motion_weight := 0.0
+var _load_w := 0.0                          ## 0…1: przysiad zapowiedzi pełzacza (`_pose_crawler`, SPEC `load_ease`)
 var _motion_time := 0.0
 var _motion_wind_clock := 0.0
 var _motion_remaining := NAN
@@ -1434,10 +1449,15 @@ func motion_context(info: Dictionary) -> void:
 	if _veiled:
 		_shadow_a = float(info.get("shadow_a", -1.0))
 		_veil_to = info.get("veil_to", Vector2.ZERO)
-		if int(info.get("st", -1)) == STALKER_DORMANT and not visible:
+		if (int(info.get("st", -1)) == STALKER_DORMANT or _spec.has("veil") and int(info.get("sp", 0)) == 2) and not visible:
 			_veil = 0.0                            # śpi poza światem: pobudka wyłania go od zera, nie z odsłonięcia sprzed snu (`ghost_fade`)
 			_veil_sh = 0.0
+			_veil_wait = 0.0
 	_drag_to = float(info.get("drag_to", 0.0))
+	_drag_dir = float(info.get("drag_dir", _drag_to))
+	_yank_t = float(info.get("yank_t", INF))
+	if _drag_to != 0.0 and info.has("prey_t"):
+		_feast_step(float(info["prey_t"]))
 	_drag_feet = info.get("drag_feet", [])
 	if edge_feet() and int(info.get("sp", 0)) == 2 and _drag_w > 0.0:
 		_drag_forget()
@@ -2526,8 +2546,12 @@ var _alert_w := 0.0
 func _veil_step(delta: float, reveal: float) -> void:
 	var a := clampf(reveal, 0.0, 1.0)
 	var sh := clampf(_shadow_a, a, 1.0) if _shadow_a >= 0.0 else a
-	_veil = a if _veil < 0.0 else move_toward(_veil, a, delta * (VEIL_IN if a > _veil else VEIL_OUT))
-	_veil_sh = sh if _veil_sh < 0.0 else move_toward(_veil_sh, sh, delta * (VEIL_IN if sh > _veil_sh else VEIL_OUT))
+	var rate: Array = _spec.get("veil", [VEIL_IN, VEIL_OUT])
+	var now: bool = skip_skeleton and _spec.has("veil")               # Żerca ujawniony poza kadrem wchodzi w kadr cały
+	if _spec.has("veil"):
+		delta = minf(delta, 0.034)                   # ukrytego widok odwiedza co kilka klatek: pierwsza po ujawnieniu nie odsłania od razu trzeciej części ciała
+	_veil = a if _veil < 0.0 or now else move_toward(_veil, a, delta * float(rate[0 if a > _veil else 1]))
+	_veil_sh = sh if _veil_sh < 0.0 or now else move_toward(_veil_sh, sh, delta * float(rate[0 if sh > _veil_sh else 1]))
 	_veil_sh = maxf(_veil_sh, _veil)
 	var hidden := _veil_sh < BODY_HIDE_A
 	var only := not hidden and _veil < BODY_HIDE_A
@@ -2554,6 +2578,9 @@ func _veil_step(delta: float, reveal: float) -> void:
 ## w ok. GHOST_T s zamiast zniknąć w jednej klatce (ST2.4). Woła view3d.gd zamiast `pose`; false — nic już nie widać.
 const GHOST_T := 0.3
 var _eye_shown := 0.0                        ## jasność oczu z ostatniej pozy (`_eye_a` razem z rozbłyskiem)
+func fades() -> bool:
+	return _veiled
+
 func ghost_fade(delta: float) -> bool:
 	if not _veiled or _dead or skip_skeleton:
 		return false
@@ -2779,7 +2806,8 @@ const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
-const CRAWLER_DEATH_BACK := 95.0           ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
+const CRAWLER_DEATH_BACK := 108.0          ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
+const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 34.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
 const CRAWLER_DEATH_TWIST := 18.0          ## …z lekkim skrętem na bok, żeby w kamerze z boku nie leżał płasko w profilu
 const FLOOR_FULL_EVERY := 0.15             ## s: pełny przebieg otoczki skóry w _floor_penetration (między nimi tylko próbki przy gruncie)
 const FLOOR_BAND := 0.15                   ## m: próbki do tylu nad najniższą zostają kandydatami do następnego pełnego przebiegu
@@ -4046,9 +4074,19 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_morph_reset()                         # restart misji bez śmierci: znów udaje
 		_morph_w = morph_weight(_since_reveal)
 	var dragging := _drag_to != 0.0 and not _dead
-	_drag_w = move_toward(_drag_w, 1.0 if dragging else 0.0, delta / 0.25)
 	if dragging:
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
+		if _veiled and _veil <= 0.0:
+			_face = _drag_dir                      # wyłania się już przodem do niej
+			_drag_lock = true
+		elif absf(_face - _drag_dir) < 1.0:
+			_drag_lock = true
+	else:
+		_drag_lock = false
+		if _dead and _let_go != 0.0:
+			flip = _let_go < 0.0                   # zginął z ofiarą w łapach: pada w tył od niej, a nie odwraca się i siada na niej
+	_drag_w = move_toward(_drag_w, 1.0 if _drag_lock else 0.0, delta / (DRAG_GRAB_T if _yank_t < 0.0 and _veil < 1.0 else DRAG_REACH_T))
+	_feast_pose(delta, anim)
 	var turned := flip != _last_flip
 	var turn_from: Dictionary = _foot_locks.duplicate() if turned else {}     # podpory sprzed zwrotu (`_turn_update`)
 	if turned:
@@ -4083,9 +4121,13 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				tt = TURN_TIME                         # w walce nie szuka już uchem: cios ma iść tam, gdzie patrzy (enemy_blind.gd AIM_LOCK)
 			elif _blind != null and _blind.mind == BlindMotion.Mind.COIL:
 				tt = BlindMotion.COIL_TURN             # zdąży stanąć przodem, zanim ruszy
+			if _dead and _let_go != 0.0:
+				tt = LET_GO_TURN
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
+			if _drag_lock:
+				_face = _drag_dir if absf(_face - _drag_dir) < 0.3 or absf(_drag_dir) < 0.999 else _face      # obrót pary: patrzy na ofiarę w każdej jego chwili
 			if (tt > TURN_TIME or _blind != null) and _t > delta:
 				var ahead: Array = _spec.get("turn_ahead", [TURN_HEAD, TURN_CHEST])
 				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * float(ahead[0])))
@@ -4093,7 +4135,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			else:
 				_face_head = _face
 				_face_chest = _face
+		var cam_was := _cam_c
 		_cam_c = sin(PI * 0.5 * _face)
+		_drag_way = (absf(global_position.z - _drag_z) / PX + PI * 0.5 * absf(_cam_c - cam_was) * DRAG_FOOT_R) if _drag_lock else 0.0
+		_drag_z = global_position.z
 		scale.x = 1.0
 		rotation.y = -PI * 0.5 + PI * 0.5 * _cam_c - atan(_lane_b)
 		_turn_update(delta, anim, turned, turn_from, horizontal_speed, flip)
@@ -4183,7 +4228,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _dead:
 		eye = eye_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))        # oczy gasną po śmierci
 	if _veiled:
-		_veil_step(delta, mod.a)
+		var wait: bool = _spec.has("veil") and _veil <= 0.0 and sp == 1 and _drag_to == 0.0 and not _dead and _veil_wait < VEIL_WAIT
+		_veil_wait += delta if wait else 0.0
+		_veil_step(delta, 0.0 if wait else mod.a)
 	if not skip_skeleton:
 		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
 		if _spec.has("sil"):
@@ -4207,8 +4254,11 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if _spec.get("eye_fade", false):
 			_eye_shown = maxf(_eye_a, _eye_flash())     # Stalker: rozbłysk w zapowiedzi to `eye_a` = 1 z `stalker.gd eye_alpha`; światło celu (ST1.3)
 			lamp = EYE_FADE_POWER * _eye_shown
+		lamp *= 1.0 + (DRAG_GLOW + DRAG_GLOW_BEND * maxf(_bend_w, _eat_w)) * _drag_w      # ciągnie: ślepia widać w ciemności bez latarki
 		if _dead:
 			lamp = lamp_base * (1.0 - smoothstep(0.0, 0.35, _dead_t))
+		if _spec.has("veil"):
+			_eye_shown = lamp / EYE_FADE_POWER
 		var shine_c := Color.BLACK
 		if _spec.get("ceiling_grip", false) and not _eyes.is_empty():
 			# V3: snop latarki obok wiszącego — oczy odbijają światło jak u zwierzęcia, jaśniej i bledziej niż żar
@@ -4231,6 +4281,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				goal = maxf(goal, float((_spec["eye_light"] as Dictionary).get("floor", 0.0)))      # Podsłuchacz: widać od pierwszej chwili zapowiedzi
 			elif _shouting and not _dead:
 				goal = 1.0                                             # krzyk w polu nie ma zegara zapowiedzi, a oczy żarzą się dalej
+			if _drag_w > 0.0 and not _dead:
+				goal = maxf(goal, (DRAG_LAMP + DRAG_LAMP_BEND * maxf(_bend_w, _eat_w)) * _drag_w)
 			_lamp_w = move_toward(_lamp_w, goal, delta * (12.0 if goal > 0.0 else EYE_LIGHT_OFF))
 			_lamp_w = maxf(_lamp_w, 0.6 * _hark_flash)
 			if released:
@@ -4290,7 +4342,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		elif _lane_b != 0.0:
 			cycle_px /= sqrt(1.0 + _lane_b * _lane_b)                    # dwunożny z `lanes` (Ślepiec): jak u wilka, droga na skos jest dłuższa niż w px
 		_cycle_px = cycle_px
-		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0)     # ciągnie albo cofa się tyłem: krok wstecz
+		_phase += (step_px if is_finite(step_px) else delta * speed_px) * TAU / cycle_px * (-1.0 if _drag_to != 0.0 and not _dead or _backing() else 1.0) - _drag_way * TAU / cycle_px     # ciągnie albo cofa się tyłem: krok wstecz
 		# wilk w postój dopiero po STILL_T s: nawrót w krążeniu przechodzi przez zero na klatkę, a zmiana animacji w tę i z powrotem puszczała łapy
 		_slow_t = _slow_t + delta if is_finite(horizontal_speed) and absf(horizontal_speed) < 0.5 else 0.0
 		if _slow_t > (STILL_T if _wolf != null else 0.0):
@@ -6050,6 +6102,7 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_death_charge = kind == "wolek" and _sp == 2
 	_death_support_x = NAN
 	_death_side = -1.0 if (hash([life_seed, kind]) & 1) == 0 else 1.0
+	_let_go = (1.0 if _face >= 0.0 else -1.0) if _drag_w > 0.3 else 0.0
 	if _foot_locks.size() == 1:
 		_death_side = 1.0 if _foot_locks.has("Right") else -1.0
 	_death_slide = clampf(_fwd_speed * PX * 0.065, -0.24, 0.46)
@@ -6403,6 +6456,9 @@ func revive() -> void:
 	_run_t = 0.0
 	_clear_pins()
 	_clean_maw()
+	_let_go = 0.0
+	if _spec.has("edge_feet"):
+		_drag_forget()
 	if _claw_hits != [0, 0]:
 		_claw_hits = [0, 0]
 		for m in _mats:
@@ -6574,6 +6630,8 @@ func _place_eyes() -> void:
 		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
 		if _wolf != null:
 			_eye_light.light_energy *= 1.0 - 0.8 * _wolf.board_w     # L10: kurz z drapanych desek, 20 cm od lampy, palił się jak kula ognia
+		if _drag_w > 0.0 or _spec.has("veil"):
+			_eye_light.omni_range = lerpf(float(el.get("range", EYE_LIGHT_RANGE)), DRAG_LAMP_R, _drag_w)      # ciągnie: światło sięga ofiary, nie tylko pyska
 		if _eye_light.visible and is_inside_tree():
 			# przed pyskiem, by światło padało na ręce i grunt, a nie od środka głowy; Stalker (SPEC `eye_light.at`: m świata w przód, w górę
 			# i ku kamerze) — tuż przed twarzą i bliżej kamery, żeby krótki zasięg oświetlał twarz, pierś i dłonie od widocznej strony
@@ -6584,6 +6642,8 @@ func _place_eyes() -> void:
 				# głowa schylona ku ofierze (ST4.2) nie zabiera światła spod uniesionych dłoni: oczy liczone jak przy twarzy na wprost
 				eyes_at = _sk.global_transform * hp.origin + (forward * GAZE_LAMP.x + Vector3.UP * GAZE_LAMP.y) * _scale
 			_eye_light.global_position = eyes_at + forward * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
+			if _drag_w > 0.0:
+				_eye_light.global_position += (forward * DRAG_LAMP_AT.x + Vector3.UP * DRAG_LAMP_AT.y + Vector3.BACK * DRAG_LAMP_AT.z) * _drag_w
 
 ## Światło oczu w zapowiedzi tylko na ciało i graczy (SPEC `eye_light`, ST1.5): siatki modelu dostają dodatkową warstwę EYE_LIT_LAYER,
 ## a światło widzą obie kamery widoku. Woła view3d.gd po ustawieniu warstw modelu (`_set_layer` zeruje je też światłu).
@@ -8387,16 +8447,27 @@ func _pose_crawler(anim: String) -> void:
 			var sw := sin(_phase + (0.0 if side == "Right" else PI))
 			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(-30.0 * sw))
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(-26.0 * sw))
-	elif anim == "windup":
-		# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
-		# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1)
-		hd = Vector3(0.0, -0.18, 0.0)
-		_rot_world(hips, Vector3.BACK, deg_to_rad(-22.0))
-	elif _clip == "":
+	elif _clip == "" and anim != "windup":
 		# oddech tylko w spoczynku: w klipie ataku i trafienia łapy nie mają podparcia z IK, a opadanie bioder z fazy oddechu
 		# (od 1.7.584 losowej dla egzemplarza) wbijało Żercę po ciosie do 3,5 cm w podłogę (audit_enemy_assets.gd, recovery)
 		hd = Vector3(0.0, 0.012 * sin(ph), 0.0)
+	# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
+	# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1).
+	# SPEC `load_ease` [s, s]: przysiad Żercy narasta i puszcza przez tyle — włączany w jednej klatce rzucał głową o 5,5 px
+	var load_to := 1.0 if anim == "windup" and not _dead else 0.0
+	if _spec.has("load_ease"):
+		var ease: Array = _spec["load_ease"]
+		if (_motion_remaining if is_finite(_motion_remaining) else Motion.contact(_motion_name) - _motion_time) <= float(ease[1]) + 0.001:
+			load_to = 0.0                          # puszcza tuż przed uderzeniem: w samym uderzeniu tułów jest już nad graczem
+		_load_w = move_toward(_load_w, load_to, _pose_dt / float(ease[0 if load_to > 0.0 else 1]))
+	else:
+		_load_w = load_to
+	if _load_w > 0.0:
+		var load_k := smoothstep(0.0, 1.0, _load_w)
+		hd.y -= 0.18 * load_k
+		_rot_world(hips, Vector3.BACK, deg_to_rad(-22.0 * load_k))
 	var roll := 0.0                                # rad: przewrót wokół osi długiej tułowia (śmierć)
+	var neck_x := 0.0
 	if _dead:
 		var dd := _death_dur()
 		var u := clampf(_dead_t / dd, 0.0, 1.0)
@@ -8412,6 +8483,7 @@ func _pose_crawler(anim: String) -> void:
 			# Po kontakcie z gruntem ciężkie łapy rozwierają się wcześniej niż pazury.
 			legs_x = -26.0 * smoothstep(0.55, 0.94, u)
 			tilt = deg_to_rad(CRAWLER_DEATH_BACK) * fall
+			neck_x = fall
 			roll = deg_to_rad(CRAWLER_DEATH_TWIST) * fall * _death_side
 		else:
 			roll = deg_to_rad(CRAWLER_DEATH_ROLL) * fall * _death_side
@@ -8477,7 +8549,17 @@ func _pose_crawler(anim: String) -> void:
 		var tug := maxf(0.0, -sin(2.0 * _phase)) if anim in ["walk", "run"] else 0.0
 		hd.y -= DRAG_DROP * _drag_w
 		back -= DRAG_TUG * tug * _drag_w
-		lean_x += (DRAG_LEAN - 6.0 * tug + _drag_stoop()) * _drag_w
+		var stoop := _drag_stoop()
+		lean_x += (DRAG_LEAN - 6.0 * tug + stoop) * _drag_w
+		var over := maxf(_bend_w, _eat_w) * _drag_w
+		lean_x += BEND_LEAN * over * (1.0 - stoop / DRAG_STOOP_MAX)
+		hd.y -= BEND_DROP * over
+		if _yank_t < YANK_END:
+			var reach := 1.0 - smoothstep(-0.02, 0.08, _yank_t)
+			var pull := smoothstep(0.0, 0.16, _yank_t) * (1.0 - smoothstep(0.22, YANK_END, _yank_t))
+			lean_x += (YANK_REACH * reach - YANK_LEAN * pull) * _drag_w
+			hd.y -= YANK_DROP * reach * _drag_w
+			back -= YANK_BACK * pull * _drag_w
 		back += (_sk.global_transform.basis.inverse() * Vector3(_drag_wall * PX, 0.0, 0.0)).x
 	else:
 		_drag_wall = 0.0
@@ -8516,6 +8598,10 @@ func _pose_crawler(anim: String) -> void:
 		for side in ["Right", "Left"]:
 			_rot_world(_b[side + "Arm"], Vector3.BACK, curl)
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, curl if fall_back else -curl)     # na plecach kolana do piersi (w górę)
+	if neck_x > 0.0:
+		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(CRAWLER_DEATH_NECK.x) * neck_x)
+		_rot_world(_sk.find_bone(PRE + "Neck"), Vector3.BACK, deg_to_rad(CRAWLER_DEATH_NECK.y) * neck_x)
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(CRAWLER_DEATH_NECK.z) * neck_x)
 	if not _dead:
 		_sink_y = 0.0
 	_tilt.basis = Basis(Vector3.BACK, tilt) * Basis(Vector3.RIGHT, roll)
@@ -8535,6 +8621,11 @@ func _pose_crawler(anim: String) -> void:
 		var calm := (1.0 - _hit_busy()) * (1.0 - _drag_w)
 		_idle_post(calm)
 		_apply_heed(_heed_w * calm)
+	if _hd_x != Vector2.ZERO and not _dead and _spec.has("veil"):      # trafienie w głowę (raport Zerca-AAA O9)
+		_rot_world(_b["Head"], Vector3.BACK, _hd_x.x)
+		_rot_world(_b["Head"], Vector3.UP, _hd_x.y)
+	if _drag_w > 0.0 and not _dead:
+		_feast_head()
 	if grip > 0.0:
 		_idle_post((1.0 - _hit_busy()) * grip * (1.0 - _letgo_w))       # oddech w zwisie, przed IK chwytu
 	if _drag_w > 0.0 and not _dead:
@@ -8616,10 +8707,12 @@ func _crawler_support(anim: String, limbs: Array, lift: float) -> void:
 					target += Vector3(-step * cos(u * TAU), CRAWL_LIFT * sin(u * TAU), 0.0)
 				else:
 					target.x += step * (1.0 - 4.0 * (u - 0.5))
-			if _lj_w > 0.0:
+			if _lj_w > 0.0 and not edge_feet():
 				target += _jerk_off(side, limb)
 			if edge_feet():
 				target = _edge_step(key, target, rest.origin, fposmod(ph_limb / TAU, 1.0) if locomotion else -1.0, step)
+				if _lj_w > 0.0:
+					target += _jerk_off(side, limb)      # po podporze: miejsce stopy zostaje, łapa tylko się od niego odrywa i wraca
 			var upper: int = _b[side + ("Arm" if limb == "arm" else "UpLeg")]
 			var middle: int = _b[side + ("ForeArm" if limb == "arm" else "Leg")]
 			var lengths: Array = _arm_len[side] if limb == "arm" else _leg_len[side]
@@ -8639,8 +8732,10 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var height := float(spot.get("height", 0.0))
 	var floor_h := global_position.y + height
 	var st: Dictionary = _foot_hold.get(key, {})
+	# chwyt, szarpnięcie i obrót z ofiarą: ciało ucieka stopie szybciej niż w marszu, więc resztę drogi robi krok, a nie skok w chwili postawienia
+	var rush := _drag_to != 0.0 and (absf(_drag_dir) < 0.999 or _yank_t < YANK_END or not _drag_lock)
 	# pierwszy raz, po przerwie (cios, skok, poza kadrem: tam kończyny nie liczy podpora) albo przeniesiony daleko: od razu na miejsce
-	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > 1.6:
+	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > (EDGE_LOST_DRAG if _drag_to != 0.0 else EDGE_LOST):
 		st = {"at": goal, "h": floor_h, "hy": height, "off": shift, "t": 1.0, "rem": 0.5, "from": goal, "h0": floor_h, "lift": 0.0, "up": false}
 		_foot_hold[key] = st
 	elif int(st["n"]) != _edge_n:
@@ -8648,6 +8743,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		var rem := (u if back else 0.5 - u) if u >= 0.0 and u < 0.5 else -1.0      # ile cyklu do postawienia
 		var was_up: bool = st["up"]
 		var max_off := _pose_dt * EDGE_FOOT_V
+		var rush_px := EDGE_RUSH_V * maxf(_pose_dt, 1.0 / 60.0)      # ciało rusza się co krok fizyki: przy 144 kl./s limit na klatkę zostawiałby stopę w tyle
 		st["up"] = rem >= 0.0 and not _airborne
 		st["lift"] = 0.0
 		if _airborne:
@@ -8659,29 +8755,32 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		elif rem >= 0.0:
 			if not was_up:
 				st["rem"] = 0.5 if rem > 0.4 else rem
-				if rem <= 0.4:
-					st["off"] = (st["at"] as Vector2) - w              # ruszył w środku kroku: stopa dochodzi z miejsca, w którym stała
+				st["off"] = (st["at"] as Vector2) - w                  # stopa dochodzi z miejsca, w którym stała (także gdy ruszył z postoju)
 			var k := clampf(1.0 - rem / maxf(float(st["rem"]), 0.001), 0.0, 1.0)
 			var off: Vector2 = st["off"]
+			var from: Vector2 = st["at"]
 			st["rem"] = rem
-			st["off"] = off.move_toward(off.lerp(shift, k), 2.0 * max_off)      # został za mały kawałek kroku: resztę zrobi krok poprawkowy
+			st["off"] = off.move_toward(off.lerp(shift, k), (4.0 if rush else 2.0) * max_off)      # został za mały kawałek kroku: resztę zrobi krok poprawkowy
 			st["at"] = w + (st["off"] as Vector2)
+			if rush:                                                  # w obrocie i szarpnięciu cel kroku ucieka: stopa ma być wymachem, a nie smugą
+				st["at"] = from.move_toward(st["at"], rush_px)
+				st["off"] = (st["at"] as Vector2) - w
 			st["h"] = lerpf(float(st["h"]), floor_h, k)
 			st["t"] = 1.0
 		else:
 			var gap := (st["at"] as Vector2).distance_to(goal)
 			var tol: float = EDGE_STEP_TOL[1 if u >= 0.0 else 0]
-			if was_up and gap < maxf(tol, _edge_land(absf(xf.basis.x.x) * step)):
+			if was_up and gap < (EDGE_RUSH_TOL if rush else maxf(tol, _edge_land(absf(xf.basis.x.x) * step))):
 				st["at"] = goal                                      # właśnie postawiona
 				st["h"] = floor_h
-			elif float(st["t"]) >= 1.0 and gap > tol and not _edge_busy(key):
+			elif float(st["t"]) >= 1.0 and gap > tol and (not _edge_busy(key) or rush and gap > EDGE_RUSH_FAR):
 				st["t"] = 0.0
 				st["from"] = st["at"]
 				st["h0"] = st["h"]
 			if float(st["t"]) < 1.0:
 				st["t"] = minf(float(st["t"]) + _pose_dt / EDGE_STEP_T, 1.0)
 				var s := smoothstep(0.0, 1.0, float(st["t"]))
-				st["at"] = (st["from"] as Vector2).lerp(goal, s)
+				st["at"] = (st["at"] as Vector2).move_toward((st["from"] as Vector2).lerp(goal, s), rush_px)
 				st["h"] = lerpf(float(st["h0"]), floor_h, s)
 				st["lift"] = EDGE_STEP_LIFT * sin(PI * float(st["t"]))
 			else:
@@ -8698,6 +8797,11 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var d: Vector2 = (st["at"] as Vector2) - w
 	return target + xf.basis.inverse() * Vector3(d.x, float(st["h"]) - floor_h + float(st["lift"]), d.y)
 
+const EDGE_LOST := 1.6                     ## m: dalej od swojego miejsca stopa staje na nim od razu …
+const EDGE_LOST_DRAG := 4.0                ## … z ofiarą dopiero tyle: w szarpnięciu i po zeskoku ze stopnia ciało odjeżdża jej o ponad 1,6 m i przeskakiwała o 11–19 px
+const EDGE_RUSH_FAR := 0.55                ## m: … a dalej niż tyle od swojego miejsca nie czeka na drugą stopę
+const EDGE_RUSH_V := 18.0                  ## m/s: najszybszy wymach stopy (3,7 px w klatce 60 kl./s) w obrocie i szarpnięciu z ofiarą
+const EDGE_RUSH_TOL := 0.12                 ## m: w obrocie i szarpnięciu z ofiarą stopa ląduje od razu tylko tak blisko celu
 ## Zwykła droga stopy (m świata) w klatce, w której ląduje: ciało niesie ją o swoją drogę, a reszta łuku kroku (`_crawler_support`) dokłada swoje.
 ## Liczona z drogi ciała, więc pasuje do ciągnięcia i do pościgu przy każdej liczbie klatek. `reach` — pół wykroku w m świata.
 func _edge_land(reach: float) -> float:
@@ -8713,8 +8817,14 @@ func _edge_busy(key: String) -> bool:
 
 ## Schowany po posiłku (`sp` 2): poza ciągnięcia od zera przy następnym ujawnieniu — ukrytego widok nie pozuje, więc stan by zamarzł.
 func _drag_forget() -> void:
+	_reach_was.clear()
 	_drag_w = 0.0
 	_drag_to = 0.0
+	_drag_dir = 0.0
+	_drag_lock = false
+	_yank_t = INF
+	_bend_w = 0.0
+	_eat_w = 0.0
 	_drag_feet = []
 	_drag_wall = 0.0
 	_drag_wall_t = 0.0
@@ -8722,6 +8832,60 @@ func _drag_forget() -> void:
 	_drag_sq = 0.0
 	_foot_hold.clear()
 	_edge_ask.clear()
+
+## Czas do posiłku w ciele (raport Zerca-AAA O8): Żerca co jakiś czas nachyla się nad ofiarą, na początku co ok. 4 s, pod koniec co sekundę, a w ostatnich
+## EAT_LAST s, gdy już stoi, je. Wszystko z czasu, który i tak zna każdy peer (`taken_t`), więc wszędzie wygląda tak samo.
+const DRAG_GRAB_T := 0.13                  ## s: łapy na kostki po wyłonieniu …
+const DRAG_REACH_T := 0.40                 ## … i gdy był już na widoku (tyle też puszcza)
+const DRAG_REACH_V := 18.6                 ## m/s: najszybciej sięga (3,8 px w klatce 60 kl./s): zamach z biegu i wyłonienie w pół ruchu dokładały się do sięgania
+const DRAG_GLOW := 1.4                     ## × jasności ślepi, gdy ciągnie …
+const DRAG_GLOW_BEND := 1.6                ## … i dodatkowo, gdy nachyla się nad ofiarą
+const DRAG_LAMP := 0.35                    ## światło ślepi na nim i na ofierze (część światła zapowiedzi) …
+const DRAG_LAMP_R := 2.6                   ## m: jego zasięg …
+const DRAG_LAMP_AT := Vector3(0.25, -0.15, 0.3)      ## … i przesunięcie (m: przed pysk, w dół, ku kamerze)
+const DRAG_LAMP_BEND := 0.45               ## … i więcej w nachyleniu
+const DRAG_FOOT_R := 7.0                   ## px: promień, po którym stopy idą dookoła w obrocie pary
+const VEIL_WAIT := 0.25                    ## s: u klienta wiadomość o ujawnieniu wyprzedza obraz ofiary; tyle czeka w mroku, żeby wyłonić się przy niej
+const BEND_RATE := Vector2(0.25, 1.1)      ## nachyleń na s: tuż po porwaniu i na końcu czasu
+const BEND_LEAN := 18.0                    ## °: tułów niżej nad ofiarą
+const BEND_DROP := 0.07                    ## m szkieletu: biodra niżej
+const BEND_HEAD := 24.0                    ## °: pysk ku ofierze
+const EAT_LAST := 3.2                      ## s przed końcem czasu
+const EAT_HZ := 1.7                        ## szarpnięć pyskiem na s
+const YANK_REACH := 12.0                   ## °: niski wypad na kostki
+const YANK_DROP := 0.10                    ## m szkieletu
+const YANK_LEAN := 34.0                    ## °: szarpnięcie — tułów w tył …
+const YANK_BACK := 0.14                    ## … i biodra (m szkieletu)
+const YANK_END := 0.75                     ## s
+func _feast_step(left: float) -> void:
+	var whole := float((EnemyDefs.DEFS[kind] as Dictionary)["devour"]["time"])
+	var now := clampf(whole - left, 0.0, whole)
+	_feast = now if _drag_w <= 0.0 or absf(now - _feast) > 0.5 else lerpf(_feast, now, 0.15)
+
+func _feast_pose(delta: float, anim: String) -> void:
+	var bend := 0.0
+	var eat := false
+	if _drag_lock and not _dead:
+		_feast += delta
+		var whole := float((EnemyDefs.DEFS[kind] as Dictionary)["devour"]["time"])
+		var k := clampf(_feast / whole, 0.0, 1.0)
+		var turn := fposmod(BEND_RATE.x * _feast + (BEND_RATE.y - BEND_RATE.x) * k * _feast * 0.5, 1.0)
+		var part := minf(0.8 * lerpf(BEND_RATE.x, BEND_RATE.y, k), 0.6)
+		if _feast > 1.6 and turn < part:
+			bend = pow(sin(PI * turn / part), 2.0)
+		eat = _feast > whole - EAT_LAST and anim == "idle"
+	bend *= 1.0 - _air_w
+	_eat_w = move_toward(_eat_w, 1.0 if eat else 0.0, delta / 0.45)
+	_bend_w = move_toward(_bend_w, bend, delta * 6.0)
+
+## Pysk nad ofiarą: w nachyleniu opuszczony ku niej, w jedzeniu szarpie na boki.
+func _feast_head() -> void:
+	var w := maxf(_bend_w, _eat_w) * _drag_w
+	if w <= 0.001:
+		return
+	var bite := _feast * TAU * EAT_HZ
+	_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(BEND_HEAD * w + 9.0 * sin(bite) * _eat_w * _drag_w))
+	_rot_world(_b["Head"], Vector3.UP, deg_to_rad(13.0 * sin(bite * 0.5) * _eat_w * _drag_w))
 
 ## Szarpnięcie podpartej łapy po stronie trafienia (Skoczek, raport A4; SPEC `limb_jerk`): z przodu dłonie w tył i w górę, z tyłu stopy pod
 ## brzuch i w górę; mocniej łapa `_lj_side`, druga z JERK_OTHER. Przesunięcie celu IK w m szkieletu (ułamki zasięgu łapy), więc pazury
@@ -8836,23 +9000,32 @@ func _drag_reach(hips: int) -> void:
 func _drag_arms() -> void:
 	for side in ["Right", "Left"]:
 		var hand: int = _b[side + "Hand"]
-		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), _drag_w)
+		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), smoothstep(0.0, 1.0, _drag_w))      # łagodny start: z biegu dłoń i tak leci w przód
+		if _drag_lock and _drag_w < 1.0:
+			var world := _sk.global_transform * at
+			if _reach_was.has(side): world = (_reach_was[side] as Vector3).move_toward(world, DRAG_REACH_V * _pose_dt)
+			_reach_was[side] = world
+			at = _sk.global_transform.affine_inverse() * world
+		else:
+			_reach_was.erase(side)
 		var lens: Array = _arm_len[side]
 		var free := _gp(hand).basis.orthonormalized()
 		_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], hand, lens[0], lens[1], at, Vector3(1.0, 0.2, 0.0))
 		var hold := Basis(Vector3.BACK, -deg_to_rad(DRAG_PALM)) * _sk.get_bone_global_rest(hand).basis.orthonormalized()
 		_set_global_basis(hand, free.slerp(hold, _drag_w))        # dłoń z góry na nodze, a nie za przedramieniem
 
-## Chwyt ciągniętej ofiary (układ szkieletu): bliższa kamery dłoń na bliższej kostce, druga na dalszej — tam, gdzie kostki są w tej klatce
+## Chwyt ciągniętej ofiary (układ szkieletu): każda dłoń na kostce po swojej stronie — tam, gdzie kostki są w tej klatce
 ## (`_drag_feet`), z nadgarstkiem DRAG_WRIST od kostki. Do 1.7.1065 głębia dłoni zostawała jak w spoczynku i jedna wisiała ok. 0,9 m obok nogi.
 ## Bez modelu ofiary (testy bez widoku): DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem.
 func _drag_grip(side: String, rest_hand: Vector3) -> Vector3:
 	var to_sk := _sk.global_transform.affine_inverse()
 	if _drag_feet.size() == 2:
 		var other := _sk.get_bone_global_rest(_b[("Left" if side == "Right" else "Right") + "Hand"]).origin
-		var near := (_sk.global_transform * rest_hand).z > (_sk.global_transform * other).z
-		var ankle: Vector3 = _drag_feet[1 if near else 0]
-		return to_sk * (ankle + Vector3(-_drag_to * DRAG_WRIST.x, DRAG_WRIST.y, DRAG_WRIST.z if near else -DRAG_WRIST.z))
+		# strony w układzie Żercy, nie kamery: w połowie obrotu pary obie kostki są tak samo daleko od kamery
+		var a: Vector3 = to_sk * (_drag_feet[0] as Vector3)
+		var b: Vector3 = to_sk * (_drag_feet[1] as Vector3)
+		var out := 1.0 if rest_hand.z > other.z else -1.0
+		return (a if (a.z - b.z) * out > 0.0 else b) + Vector3(-DRAG_WRIST.x, DRAG_WRIST.y, DRAG_WRIST.z * out) / _scale
 	var g := to_sk * Vector3(global_position.x + _drag_to * DRAG_REACH_M, global_position.y + DRAG_HANDS_Y, global_position.z)
 	return Vector3(g.x, g.y, rest_hand.z)
 
@@ -11159,8 +11332,8 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
 	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
-	var sliced := _spec.has("squeeze_ease")
-	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
+	var sliced := _spec.has("squeeze_ease") or (_spec.has("wall_bands") and _drag_w <= 0.0)      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami), nie w ciągnięciu
+	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`, `wall_bands`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
 	for sample in _clip_sets[key]:

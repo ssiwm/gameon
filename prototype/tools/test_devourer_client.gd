@@ -90,6 +90,23 @@ func _hold(z: Node2D, to: Vector2) -> void:
 	z._beh._way_nav = z._beh._nav_key()
 	z._beh.lair = to
 
+## Początek porwania u ofiary na złym łączu (etap 3): leży tam, gdzie leżała, aż Żerca ją chwyci, potem rusza szarpnięciem, bez przeskoku.
+func _snatch(v: Node2D, z: Node2D, lay: Vector2) -> void:
+	var held := 0.0
+	var top := 0.0
+	var was: Vector2 = lay
+	var last := Time.get_ticks_usec()
+	var t0 := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - t0 < 1200000 and is_instance_valid(z):
+		var at: Vector2 = v.view_pos()
+		var now := Time.get_ticks_usec()
+		top = maxf(top, at.distance_to(was) / maxf((now - last) / 1e6 * 60.0, 1.0))      # na klatkę 60 kl./s: trzy procesy naraz gubią klatki
+		last = now
+		if at.distance_to(lay) < 1.5: held = (Time.get_ticks_usec() - t0) / 1e6
+		was = at
+		await process_frame
+	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s" % [held, top])
+
 func _client_side() -> void:
 	var late := _role == "late"
 	if not late:
@@ -100,11 +117,16 @@ func _client_side() -> void:
 		for p in get_nodes_in_group("players"):
 			if p.taken: return p
 		return null
-	if not await _until(func() -> bool: return pick.call() != null and _devourer() != null and _devourer()._sp == 1, 30.0):
+	var lay := [Vector2.INF]
+	if not await _until(func() -> bool:
+			var got: bool = pick.call() != null and _devourer() != null and _devourer()._sp == 1
+			if not late and not got: lay[0] = (_humans(true)[0] as Node2D).view_pos()
+			return got, 30.0):
 		_check(false, "widzi porwanie")
 		return
 	var v: Node2D = pick.call()
 	var z := _devourer()
+	if not late: await _snatch(v, z, lay[0])
 	var from := z.global_position.x                     # miejsce poprzedniego postoju
 	var last := from
 	var still := 0.0

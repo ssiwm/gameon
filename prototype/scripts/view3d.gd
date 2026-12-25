@@ -1906,12 +1906,12 @@ func _sync_rigs() -> void:
 		rig["wade_wet"] = w_next
 		if c3.has_method("set_wade_wet"):
 			c3.set_wade_wet(w_next)
-		var laid := Basis(Vector3.BACK, float(p.call("drag_tilt")) if p.has_method("drag_tilt") else 0.0)      # ciągnięty przez Żercę: pochylenie do gruntu
+		var laid: Basis = p.call("drag_laid") if p.has_method("drag_laid") else Basis.IDENTITY      # ciągnięty przez Żercę: pochylenie do gruntu
 		c3.wade_depth = float(rig["wade"])
 		c3.ground_front = Level3D.rail_trench.is_empty()
 		var stand := Level3D.px_to_m(vis) + Vector3(float(c3.ground_x_m), float(c3.ground_m) - float(rig["wade"]), float(rig["lift"]))
 		c3.care_for(_care_patient(p, c3), stand)
-		actor.position = stand + laid.y * float(c3.drag_sit) + Vector3(float(c3.work_x_m), -float(c3.sink_m), float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza); ground_x_m: cofnięty znad krawędzi progu
+		actor.position = stand + laid.y * float(c3.drag_sit) + Vector3(float(c3.work_x_m), -float(c3.sink_m), (float(p.call("drag_z")) if p.has_method("drag_z") else 0.0) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza); ground_x_m: cofnięty znad krawędzi progu
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)
@@ -2241,7 +2241,7 @@ func _sync_enemies(delta: float) -> void:
 			elif outfit.begins_with("res://") and ResourceLoader.exists(outfit):
 				e.model_path = outfit                               # Mimik jako powalony kolega wstaje w modelu kolegi (M9)
 			e.set_meta("outfit", outfit)
-			if not e.setup(k, k == "stalker"):
+			if not e.setup(k, k == "stalker" or (Enemy3D.SPEC.get(k, {}) as Dictionary).has("veil")):
 				e.free()
 				_enemies[id] = [n, null]                  # bez modelu nic nie widać (wszystkie rodzaje mają modele)
 				continue
@@ -2283,7 +2283,7 @@ func _sync_enemies(delta: float) -> void:
 		# poza kadrem nie widać ani pozy, ani pozycji modelu: reszta tej pętli (view_info, klipy, zegary) wystarczy co kilka klatek, po kolei. Wejście w kadr
 		# spóźnia się najwyżej o 3 klatki, a promień testu kadru (ENEMY_CULL_R) ma zapas większy niż droga wroga w tym czasie.
 		var st_skip: Dictionary = _estate.get(id, {})
-		if bool(st_skip.get("off", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0:
+		if bool(st_skip.get("off", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0 and not (src_v.has_method("just_shown") and src_v.just_shown()):
 			st_skip["off_dt"] = float(st_skip.get("off_dt", 0.0)) + delta
 			continue
 		var enemy_dt: float = delta + float(st_skip.get("off_dt", 0.0))
@@ -2322,8 +2322,7 @@ func _sync_enemies(delta: float) -> void:
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
 		if String(info["kind"]) == "zerca":
-			info["drag_to"] = _drag_to(src)                                # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
-			info["drag_feet"] = _drag_feet(src) if float(info["drag_to"]) != 0.0 else []
+			_drag_info(src, info, st, enemy_dt)                            # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
 		var crate_grip_id := 0
 		var crate_grip_prog := 0.0
 		if alive and winding and int(info.get("sp", 0)) == 3 and String(info["kind"]) == "wolek":
@@ -2369,8 +2368,8 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and info["kind"] == "lupacz" and int(info["sp"]) == EnemyDefs.Mole.SP_UNDER:
 				if e.call("burrow_sink", enemy_dt):
 					continue
-			if alive and near and not show and e.visible and info["kind"] == "stalker" and e.call("ghost_fade", enemy_dt):
-				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4)
+			if alive and near and not show and e.visible and e.call("fades") and e.call("ghost_fade", enemy_dt):
+				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4; Żerca po posiłku: raport Zerca-AAA O8)
 			e.visible = false
 			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
 			continue
@@ -2407,6 +2406,8 @@ func _sync_enemies(delta: float) -> void:
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
+		if st.has("ds"):
+			desired += Vector3((st["ds"] as Vector3).x * PX, -(st["ds"] as Vector3).y * PX, (st["ds"] as Vector3).z)      # chwyt i obrót pary (`_drag_info`)
 		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "grab" \
 				and e.position.distance_to(desired) < 4.0:
 			var retreat_weight := 0.0 if bool(e.get("_contact_frame")) else 1.0 - exp(-14.0 * delta)
@@ -3027,6 +3028,32 @@ func _drag_to(src: Node) -> float:
 		if p.has_method("drag_carrier") and p.call("drag_carrier") == src:
 			return -float(p.call("drag_face"))
 	return 0.0
+
+## Obraz ciągnięcia dla modelu Żercy: strona i zwrot ofiary, jej kostki, chwyt, czas do posiłku oraz przesunięcie modelu `st.ds` (px, px, m w głąb).
+## Po puszczeniu ofiary przesunięcie wraca do zera, także u zabitego w szarpnięciu albo w połowie obrotu: łup i ofiara są tam, gdzie zginął w symulacji.
+func _drag_info(src: Node, info: Dictionary, st: Dictionary, dt: float) -> void:
+	for p in _players.get_children() if _players != null else []:
+		if p.has_method("drag_carrier") and p.call("drag_carrier") == src:
+			_vis_pos(p as Node2D)                                      # obraz ofiary z tej klatki: Żerca nie może iść za poprzednią
+			info["drag_to"] = -float(p.call("drag_face"))
+			info["drag_dir"] = -float(p.get("_drag_dir"))
+			info["yank_t"] = p.call("drag_yank_t")
+			info["prey_t"] = float(p.get("taken_t"))
+			info["drag_feet"] = _drag_feet(src)
+			st["ds"] = p.call("drag_car_shift")
+			st.erase("dv")
+			return
+	info["drag_to"] = 0.0
+	if st.has("ds"):
+		var ds: Vector3 = st["ds"]
+		var v := minf(float(st.get("dv", 50.0)) + 500.0 * dt, 140.0)      # px/s: rusza wolno, bo w pierwszej klatce dokłada się do ostatniego szarpnięcia
+		st["dv"] = v
+		var flat := Vector2(ds.x, ds.y).move_toward(Vector2.ZERO, v * dt)
+		ds = Vector3(flat.x, flat.y, move_toward(ds.z, 0.0, 4.0 * dt))
+		if ds == Vector3.ZERO or (bool(info["alive"]) and not src.is_visible_in_tree()):
+			st.erase("ds")
+		else:
+			st["ds"] = ds
 
 ## Kostki porwanego w świecie 3D: [dalsza od kamery, bliższa]. Żerca chwyta je tam, gdzie naprawdę są (enemy3d.gd `_drag_grip`); pusto bez modelu.
 func _drag_feet(src: Node) -> Array:

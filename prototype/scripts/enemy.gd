@@ -129,6 +129,7 @@ var _sent_t := -1.0           ## serwer: znacznik ostatniego wysłanego stanu (`
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
+var _shown_frame := -1000000  ## krok fizyki, w którym ostatnio wyszedł z ukrycia (obraz porwania: player.gd `_drag_begin`)
 var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); logika tylko na serwerze
 
 var _def: Dictionary
@@ -2217,11 +2218,17 @@ func apply_hidden() -> void:
 	if hid == _was_hidden:
 		return
 	_was_hidden = hid
+	if not hid:
+		_shown_frame = Engine.get_physics_frames()
 	visible = alive and not hid
 	if _beh.hides_body():
 		set_collision_layer_value(3, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone
 	if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
 		(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
+
+## Dopiero co wyszedł z ukrycia (Żerca): widok 3D rysuje go od razu, a nie w swojej kolejce wrogów spoza kadru (view3d.gd, do 3 klatek później).
+func just_shown() -> bool:
+	return Engine.get_physics_frames() - _shown_frame < 8 and _beh.hides_body()
 
 ## Zwrot według serwera na każdym peerze: u klienta z ostatniej paczki (0, zanim dojdzie pierwsza). Nie zależy od drogi obrazu, którą
 ## spóźniona paczka cofa o kilka px, ani od tego, czy ten peer widział wroga w ruchu (dołączający).

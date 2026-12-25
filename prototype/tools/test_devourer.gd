@@ -25,7 +25,13 @@ func _run() -> void:
 		me = m.get_node("Players").get_node_or_null("1")
 		if me != null:
 			break
+	if me == null:                                     # np. zajęty port: gra nie wystartowała, a próby kończyły się błędami skryptu i „PASS (1/1)”
+		check("gra wystartowała i jest gracz", false, "zajęty port?")
+		print("[DEVOURER] ==== FAIL (0/1) ====")
+		root.get_node("Audio").quit_game(1)
+		return
 	root.get_node("Director").set_process(false)
+	root.get_node("Feel").set("_hitstop_ready_at_ms", 1 << 60)      # bez hitstopu: trwa w czasie zegara, więc po wybuchu (`_bullets`) pierwszy cios w `_strike` wypadał w zwolnieniu
 	var lvl := get_first_node_in_group("level")
 	for id in ["z1_m2", "z1_m3"]:
 		if lvl.map_id != id:
@@ -34,10 +40,13 @@ func _run() -> void:
 		await _lairs(id, lvl, me)
 	_spec()
 	lvl.load_map("z1_m2")
+	for e in get_nodes_in_group("enemies"):            # sami: Stalker i sąsiedzi z mapy podchodzili w trakcie prób i bili gracza
+		e.queue_free()
 	await process_frame
 	await _stairs(me)
 	await _rules(me)
 	await _bullets(me)
+	await _strike(me)
 	await _restart(m, me)
 	print("[DEVOURER] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
 	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
@@ -308,6 +317,39 @@ func _bullets(me: Node2D) -> void:
 	check("schował się: warstwa celów znika od razu, bez czekania na klatkę obrazu", (int(z.collision_layer) & 4) == 0 and not z.visible)
 	z.reset_enemy()
 	check("ożywiony przez restart jest ukryty od razu", z._sp == 2 and (int(z.collision_layer) & 4) == 0 and not z.visible)
+
+## Ujawniony bije gracza z odległości swoich łap: nie staje w nim, a cios dochodzi (raport Zerca-AAA O7).
+func _strike(me: Node2D) -> void:
+	var z: Node2D = _zercas()[0]
+	me.dead = false
+	me.taken = false
+	me.hp = 3
+	me.set_physics_process(false)
+	for side in [1.0, -1.0]:
+		z.global_position = me.global_position + Vector2(60.0 * side, 0.0)
+		z.velocity = Vector2.ZERO
+		z._sp = 0
+		z.active = true                               # 60 px to dokładnie granica pobudki (`wake_near`): raz budził się sam, raz spał całą próbę
+		z._cd = 0.0
+		z._target = me
+		var was: int = z.visual_attack_seq
+		var near := INF
+		var hits := 0
+		for i in 240:
+			me.hp = 3
+			me._invuln = 0.0
+			z._target = me
+			await physics_frame
+			hits += int(me.hp < 3)
+			near = minf(near, absf(z.global_position.x - me.global_position.x))
+		check("cios z %s: staje na długość łap, nie w graczu, i trafia" % ("prawej" if side > 0.0 else "lewej"), near > 9.0 and near < 13.5 and z.visual_attack_seq > was and hits > 0,
+			"%.1f px, ciosów %d, trafień %d" % [near, z.visual_attack_seq - was, hits])
+	var gaps := []
+	for v in [-60.0, 0.0, 60.0]:
+		me.velocity.x = v
+		gaps.append(z._beh.stop_gap())
+	me.velocity = Vector2.ZERO
+	check("cios: przy graczu w ruchu odstęp jak dawniej (trudność bez zmian)", gaps == [3.0, z._beh.STOP_GAP, 3.0], str(gaps))
 
 ## Zabity Żerca nie wraca do życia z następną próbą (wipe).
 func _restart(m: Node, me: Node) -> void:

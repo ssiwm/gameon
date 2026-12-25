@@ -20,6 +20,10 @@ func check(label: String, ok: bool, info := "") -> void:
 
 func _run() -> void:
 	await process_frame
+	if "--strike" in OS.get_cmdline_user_args():                # sam cios, klatka po klatce
+		_strike()
+		quit(1 if _fail > 0 else 0)
+		return
 	for side in [1.0, -1.0]:
 		for hz in [30.0, 60.0, 144.0]:
 			_grip(side, hz)
@@ -31,7 +35,11 @@ func _run() -> void:
 	for speed in [57.0, 65.5, 95.0, 109.0]:                 # ciągnięcie i pościg, zwykły i trudny poziom
 		for hz in [30.0, 45.0, 60.0, 144.0]:
 			_march(speed, hz)
+	_strike()
 	_after_strike()
+	_feast()
+	_hits()
+	_corpse()
 	_lay()
 	var j: Node3D = _make("skoczek")
 	check("Skoczek: bez stóp szukających krawędzi", not j.edge_feet())
@@ -47,6 +55,73 @@ func _make(kind: String) -> Node3D:
 
 func _at(e: Node3D, bone: String) -> Vector3:
 	return e._sk.global_transform * e._gp(e._b[bone]).origin
+
+## Czas do posiłku widać po Żercy: nachyla się nad ofiarą tym częściej, im bliżej końca, a szarpie ją pyskiem dopiero w legowisku na sam koniec.
+func _feast() -> void:
+	var e := _make("zerca")
+	var bends := [0, 0]                                     # w pierwszych i ostatnich 8 s marszu
+	var up := true
+	var ate_early := false
+	var step := 0.0
+	var head := Vector3.INF
+	var eat := 0.0
+	for f in 1200:
+		var t := f / 60.0
+		var still := t > 15.0
+		if not still: e.position.x -= SPEED * PX / 60.0
+		e.motion_context({"tread": 1.0, "sp": 1, "drag_to": 1.0, "drag_feet": _ankles(e, 1.0), "prey_t": 20.0 - t})
+		e.pose(1.0 / 60.0, "idle" if still else "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 1, false, 0.0 if still else SPEED)
+		if up and e._bend_w > 0.7:
+			up = false
+			if t < 7.5: bends[0] += 1
+			elif t >= 7.5 and t < 15.0: bends[1] += 1
+		elif e._bend_w < 0.3: up = true
+		if t < 16.5: ate_early = ate_early or e._eat_w > 0.0
+		eat = maxf(eat, e._eat_w)
+		var h := _at(e, "Head") - e.position
+		if t > 1.0 and head != Vector3.INF: step = maxf(step, h.distance_to(head) / PX)
+		head = h
+	e.free()
+	check("ciągnie: nachyla się nad ofiarą coraz częściej", bends[0] >= 2 and bends[1] >= bends[0] * 2, str(bends))
+	check("posiłek: szarpie ją pyskiem tylko w legowisku, w ostatnich sekundach", eat == 1.0 and not ate_early)
+	check("nachylenie i posiłek: głowa bez skoku", step < 1.6, "%.2f px na klatkę" % step)
+
+## Trafienie widać i nie zatrzymuje go: kula w tułów szarpie łapy, w głowę odrzuca samą głowę, śrut i wybuch mocniej.
+func _hits() -> void:
+	var out := {}
+	for c in [["bez trafienia", -1], ["tułów", 0], ["głowa", 1], ["śrut", 2]]:
+		var e := _make("zerca")
+		e.life_seed = 11
+		var pit := 0.0
+		var body := 0.0
+		for f in 90:
+			e.position.x -= SPEED * PX / 60.0
+			e.motion_context({"tread": 1.0, "sp": 0})
+			if f == 60 and int(c[1]) >= 0: e.hit(-1.0, int(c[1]))
+			e.pose(1.0 / 60.0, "walk", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, SPEED)
+			if f >= 60:
+				pit = maxf(pit, absf(e._hd_x.x))
+				body = maxf(body, e._lj_w)
+		out[c[0]] = [rad_to_deg(pit), body]
+		e.free()
+	check("trafienie w głowę odrzuca głowę, w tułów nie", out["głowa"][0] > 12.0 and out["tułów"][0] < 1.0 and out["bez trafienia"][0] == 0.0, str(out))
+	check("trafienie szarpie łapę, śrut mocniej", out["tułów"][1] > 0.4 and out["śrut"][1] > out["tułów"][1] * 1.3 and out["bez trafienia"][1] == 0.0, str(out))
+
+## Zwłoki leżą na plecach, a nie siedzą: czaszka i grzbiet przy ziemi.
+func _corpse() -> void:
+	for dir in [1.0, -1.0]:
+		var e := _make("zerca")
+		e.life_seed = 11
+		e.corpse_hold = 30.0
+		for f in 12: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		e.die(dir)
+		for f in 240: e.pose(1.0 / 60.0, "death", false, Color.WHITE)
+		var head: Transform3D = e._sk.global_transform * e._gp(e._b["Head"])
+		var chest := _at(e, "Spine2")
+		var face: float = head.basis.y.normalized().y          # oś czaszki: 1 = sterczy w górę
+		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 4.5 and chest.y / PX < 5.5 and face < 0.0,
+			"głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head.origin.y / PX, chest.y / PX, face])
+		e.free()
 
 ## Kostki ofiary po stronie `side`: 0,68 m od osi Żercy, jak w grze; `down` — ofiara tyle m niżej.
 func _ankles(e: Node3D, side: float, down := 0.0) -> Array:
@@ -182,7 +257,7 @@ func _steps() -> void:
 	e.free()
 	check("w ukryciu ani jednego kroku, także po posiłku", out[0][0] == 0 and out[3][0] == 0, str(out))
 	check("po ujawnieniu kroki, bez szurnięć ciała", out[1][0] >= 3 and out[1][1] == 0)
-	check("ciągnie: szurnięcie ciała z krokami", out[2][0] >= 3 and out[2][1] >= out[2][0] - 1)
+	check("ciągnie: szurnięcie ciała z krokami, gdy tylko ją chwyci", out[2][0] >= 3 and out[2][1] >= out[2][0] - 2, str(out[2]))      # dwa kroki obrotu ku niej są jeszcze bez ofiary
 
 ## Zatrzymanie i ruszenie z ofiarą: stopy dochodzą na miejsce krokiem, po jednej, a stojąca się nie ślizga.
 func _stop() -> void:
@@ -239,6 +314,55 @@ func _march(speed: float, hz: float) -> void:
 		both += int(up == 2)
 	check("marsz %.1f px/s, %d kl./s: bez kroków poprawkowych, zawsze któraś stopa stoi i się nie ślizga" % [speed, int(hz)], fixes == 0 and both == 0 and slip < 0.15,
 		"w poprawce %d klatek, obie w górze %d, poślizg %.2f px" % [fixes, both, slip])
+	e.free()
+
+## Cios przy stojącym graczu (raport Zerca-AAA O7, uwaga krytyka etapu 3): staje STOP_GAP px przed nim; w zapowiedzi i ciosie czaszka nie zasłania mu głowy,
+## a pazury kończą się na nim, a nie za plecami.
+func _strike() -> void:
+	var e := _make("zerca")
+	var gap: float = (load("res://scripts/enemy_devourer.gd") as Script).get_script_constant_map()["STOP_GAP"]
+	var mains: PackedInt32Array = e._hull_mains()
+	var hand := {}
+	for i in e._sk.get_bone_count():
+		var b: int = i
+		while b >= 0 and b != int(e._b["LeftHand"]) and b != int(e._b["RightHand"]): b = e._sk.get_bone_parent(b)
+		if b >= 0: hand[i] = true
+	for f in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var skull := -INF
+	var claw := -INF
+	var was := {}
+	var jump := [0.0, ""]                                # głowa, tułów, biodra przez cały cios i dłonie poza klatką uderzenia
+	var hit := 0.0                                       # dłonie w klatce uderzenia: odrywają się od gruntu i już są na graczu
+	for f in 48:
+		if f < 24:
+			e.motion_context({"windup_remaining": 0.4 - f / 60.0, "windup_duration": 0.4})
+			e.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		else:
+			if f == 24:
+				e.motion_context({"windup_remaining": INF})
+				e.trigger("attack")
+			e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var front := Vector2(-INF, -INF)
+		var poses := {}
+		for i in e._hull.size():
+			var head := mains[i] == int(e._b["Head"])
+			if not head and not hand.has(mains[i]): continue
+			var x: float = (e._sk.global_transform * e._hull_point(e._hull[i], poses)).x / PX
+			if head: front.x = maxf(front.x, x)
+			else: front.y = maxf(front.y, x)
+		for k in ["Head", "Spine2", "Hips", "LeftHand", "RightHand"]:
+			var at: Vector2 = Vector2(_at(e, k).x, _at(e, k).y) / PX
+			var d := at.distance_to(was.get(k, at))
+			was[k] = at
+			if f == 24 and k.ends_with("Hand"): hit = maxf(hit, d)
+			elif d > jump[0]: jump = [d, "%s f=%d" % [k, f]]
+		if f >= 4: skull = maxf(skull, front.x)                # wcześniej wychodzi dopiero z pozy spoczynku
+		claw = maxf(claw, front.y)
+		if "--strike" in OS.get_cmdline_user_args(): print("cios f=%d czaszka %.1f pazury %.1f głowa %.1f,%.1f biodra %.1f dłoń %.1f,%.1f" % [f, front.x, front.y, _at(e, "Head").x / PX, _at(e, "Head").y / PX, _at(e, "Hips").x / PX, _at(e, "LeftHand").x / PX, _at(e, "LeftHand").y / PX])
+	check("cios: czaszka zostaje przed głową gracza", skull < gap - 1.0, "%.1f px, gracz na %.1f" % [skull, gap])
+	check("cios: bez skoku pozy, od początku zapowiedzi", jump[0] < 4.05, "%.1f px (%s) na klatkę" % jump)
+	check("cios: w klatce uderzenia dłonie najwyżej 6 px", hit < 6.0, "%.1f px" % hit)
+	check("cios: pazury kończą się na graczu", claw > gap - 2.0 and claw < gap + 3.5, "%.1f px, gracz na %.1f" % [claw, gap])
 	e.free()
 
 ## Po ciosie łapa wraca z pozy ciosu na swoje miejsce, a nie na miejsce sprzed ciosu, od którego Żerca już odszedł.
