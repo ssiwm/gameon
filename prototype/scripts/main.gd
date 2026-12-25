@@ -5416,9 +5416,9 @@ func _finale_test() -> void:
 	var via_shaft := back_path.any(func(n: Dictionary) -> bool: return (n.pos as Vector2).x < 198.0 * 16.0 and (n.pos as Vector2).y > 23.0 * 16.0 and (n.pos as Vector2).y < 29.0 * 16.0)   # szyb wentylacyjny kol. 193–197
 	check.call("po zawale: z sali szybem na powierzchnię i lasem do wyjścia przy starcie (ścieżka %d węzłów, przez szyb=%s)" % [back_path.size(), str(via_shaft)],
 		not back_path.is_empty() and via_shaft)
-	check.call("radio patrolu: linie 0 s / 3 s / 6 s / 9 s i cisza po %.1f s" % mission.FINALE_RADIO_END,
-		mission.radio_line_at(0.0).begins_with("…Seven") and mission.radio_line_at(3.5).contains("mine") and mission.radio_line_at(6.5).contains("shaft on the west")
-		and mission.radio_line_at(6.5, true).contains("Don't go down") and mission.radio_line_at(9.5, true).contains("woods")
+	check.call("radio centrali: linie 0 s / 3 s / 6 s / 9 s i cisza po %.1f s" % mission.FINALE_RADIO_END,
+		mission.radio_line_at(0.0).begins_with("Silent Hour") and mission.radio_line_at(3.5).contains("Seismics") and mission.radio_line_at(6.5).contains("shaft on the west")
+		and mission.radio_line_at(6.5, true).contains("Stay out of the pit") and mission.radio_line_at(9.5, true).contains("woods")
 		and mission.radio_line_at(9.5).contains("woods") and mission.radio_line_at(mission.FINALE_RADIO_END) == "" and mission.radio_line_at(-1.0) == "")
 	check.call("radio na HUD tylko w finale (clock %.1f, linia '%s')" % [mission.finale_clock, mission.finale_radio_line().substr(0, 20)], mission.finale and mission.finale_radio_line() != "")
 	p.global_position = mission.exit_pos + Vector2(0, -2)

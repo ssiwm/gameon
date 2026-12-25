@@ -106,6 +106,13 @@ const MARKS := {
 }
 const MARK_NAMES := {"objective": "objective", "boss": "boss", "woke": "Stalker woke", "down": "down", "revive": "revive",
 	"escape": "close call", "lure": "lure", "extract": "extraction"}
+## Epilogi radiowe Bazy po ukończeniu misji kampanii (LORE.md §8.2): krótkie mostki prowadzące do kolejnej misji.
+const EPILOGUES := {
+	"z1_m1": "Patrol Seven is logged. The 3rd Brigade relay mast east of the ridge is still dead — move on it next.",
+	"z1_m2": "Carrier is back on the air, and the handcar rail is live. The tunnel leads straight under the timber depot.",
+	"z1_m3": "The Vein offshoot is down, and the depot shaft is clear. Beyond the shed lies the flooded pump hall under the river.",
+	"z1_b1": "The hall is quiet again — only the water drips. Faint carrier on 106.8 MHz from across the river: a church bell in the fog.",
+}
 
 ## Warstwa Szczegóły (§15.2): wybór trwa do końca sesji (następny raport otwiera się w tej samej warstwie po sekwencji).
 static var details_pref := false
@@ -659,9 +666,10 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 	var success: bool = ctx["success"]
 	var kind := String(ctx["kind"])
 	var md := {"success": success, "night": bool(night["active"])}
-	# --- tytuł i podpis (D1: podpis tylko tam, gdzie mówi coś nowego — boss i Nocny Dyżur)
+	# --- tytuł i podpis (D1: podpis pod tytułem tylko tam, gdzie nie obciąża skrótu — boss i Nocny Dyżur; epilogi 1.1–1.3 idą w Szczegółach i radiu kryjówki)
 	var title := "EXTRACTION COMPLETE"
 	var sub := ""
+	var epilogue := ""
 	var col: Color = UiTheme.OK
 	if bool(night["active"]):
 		if not success:
@@ -676,9 +684,13 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 			sub = "Night Shift — the next one is harder."
 	elif kind == "boss":
 		title = "THE LEECH IS DEAD"
-		sub = "The hall is quiet again — only the water drips."
+		sub = String(EPILOGUES["z1_b1"])
+		epilogue = sub
+	elif success:
+		epilogue = String(EPILOGUES.get(String(ctx["map_id"]), ""))
 	md["title"] = _tr(title)
 	md["sub"] = _tr(sub) if sub != "" else ""
+	md["epilogue"] = _tr(epilogue) if epilogue != "" else ""
 	# wpis radiowy (§15 pomysł 5): kanał z mapy (stały dla mapy); przerwana seria Nocnego Dyżuru — cisza w eterze („dead air”)
 	var ch: int = absi(hash(String(ctx["map_id"]))) % 9 + 1
 	var heard: bool = success or not bool(night["active"])
@@ -1071,6 +1083,7 @@ func _rebuild() -> void:
 	_anim(title, T_TITLE, "title")                 # bez dźwięku: tytuł niesie wejście kadencji wyniku (Audio.music_result)
 	if String(model["sub"]) != "":
 		_sub = UiTheme.whisper(UiTheme.label(String(model["sub"]), _f(10), UiTheme.BONE_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_top.add_child(_sub)
 	if bool(model["demo_footer"]):
 		_top.add_child(UiTheme.heading("THANKS FOR PLAYING THE DEMO", _f(8), UiTheme.TEXT, HORIZONTAL_ALIGNMENT_CENTER))
@@ -1462,6 +1475,11 @@ func _build_loot(box: VBoxContainer) -> void:
 func _build_details() -> Control:
 	var outer := VBoxContainer.new()
 	outer.add_theme_constant_override("separation", 8)
+	if String(model.get("epilogue", "")) != "" and String(model["sub"]) == "":
+		var ep := UiTheme.whisper(UiTheme.label("%s  ·  %s" % [tr("BASE — RADIO"), String(model["epilogue"])], _f(8), UiTheme.BONE_DIM))
+		ep.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		outer.add_child(ep)
+		outer.add_child(_rule())
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", 20)
 	var left := VBoxContainer.new()
