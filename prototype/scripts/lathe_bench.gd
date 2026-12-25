@@ -55,13 +55,17 @@ func focus_frame(aspect: float, band: Vector2, work_w := 0.0) -> Dictionary:
 		fr = b if _grind_w >= 1.0 else StationShot.blend(fr, b, smoothstep(0.0, 1.0, _grind_w))
 	if work_w <= 0.0:
 		return fr
-	return StationShot.blend(fr, StationShot.frame(global_position, models, GRIND_WORK, aspect, Vector2(0.0, 1.0)), work_w)
+	var sv := strip_view()                                   # broń biała rozłożona na części albo zbliżenie na jej krawędź (STRIP_VIEW_PLAN.md E3)
+	return StationShot.blend(fr, sv.frame(aspect) if sv != null else StationShot.frame(global_position, models, GRIND_WORK, aspect, Vector2(0.0, 1.0)), work_w)
+
+func overhead_light() -> float:
+	return lerpf(1.0, STRIP_OVERHEAD, strip_k())
 
 func work_light() -> float:
-	return LAMP
+	return lerpf(LAMP, STRIP_LAMP, strip_k())
 
 func shot_exposure() -> float:
-	return EXPOSURE
+	return lerpf(EXPOSURE, STRIP_EXPOSURE, strip_k())
 
 ## Punkt celowania (lampa robocza): uchwyt tokarki albo tarcza szlifierki.
 func focus_target() -> Vector3:
