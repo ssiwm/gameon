@@ -3500,6 +3500,7 @@ func _worker_gun() -> void:
 ## w drodze, dźwięki stylu (zatrzask magazynka), na końcu nowa w gnieździe, stara leży na filcu (nad blatem, w obrysie ławy, przed bronią),
 ## karta wraca, `gun|…`; dowolny klawisz pomija — ława kładzie części na miejsca od razu; kolega (sam `station_act`) widzi ten sam przebieg;
 ## „Reduce effects” i wyłączone animacje karty — bez trybu pracy (podgląd); stół przebudowany w trakcie zaczyna od upływu czasu.
+## U montującego magazynek wymienia się na broni przed kamerą (strip_view.gd), a imadło czeka puste.
 func _world_mount() -> void:
 	var SS := preload("res://scripts/station_state3d.gd")
 	var ui := get_tree().get_first_node_in_group("workshop_ui")
@@ -3515,6 +3516,8 @@ func _world_mount() -> void:
 	Profile.set_fit("m83", "feed", "")
 	Profile.set_fit("m83", "muzzle", "")
 	Settings.reduce_fx = false
+	var strip_data := StripView.layout("m83")
+	StripView._data["m83"] = {}                                  # najpierw montaż w imadle: tak widzą go koledzy
 	player.weapon = Weapons.M83
 	station("workshop")
 	await frames(3)
@@ -3596,6 +3599,29 @@ func _world_mount() -> void:
 	if st.mount == null or absf(st.mount.t - 1.0) > 0.1:
 		fails.append("przebudowany stół nie zaczyna od upływu czasu (t %s)" % (str(st.mount.t) if st.mount != null else "—"))
 	player.station_act = CleanJob.gun_act(Weapons.M83)
+	# montujący: ten sam magazynek na broni przed kamerą (STRIP_VIEW_PLAN.md E5), klawisz odsyła ją do imadła
+	StripView._data["m83"] = strip_data
+	var since := Time.get_ticks_msec()
+	while not StripView.is_ready("m83", ["m83_drum75", "m83_pbs1"]) and Time.get_ticks_msec() - since < 15000:      # bryły części wczytują się w tle
+		await get_tree().process_frame
+	st.sync(0.0)
+	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "feed", "id": ""}))
+	ui._act()
+	st.sync(0.0)
+	var sv: StripView = st.strip
+	if sv == null or sv.mode != "swap" or sv.swap_old != "m83_drum75" or sv.swap_new != "mag_tube":
+		fails.append("magazynek bez widoku przed kamerą (%s)" % ("brak" if sv == null else "tryb „%s”, „%s” → „%s”" % [sv.mode, sv.swap_old, sv.swap_new]))
+	else:
+		for i in 45:
+			ui._tick_mount(1.0 / 30.0)
+			st.sync(1.0 / 30.0)
+		if not sv.shown() or st.bench_gun_node() == null or st.bench_gun_node().visible or sv.swap_t <= 0.0:
+			fails.append("w czasie wymiany broń zostaje w imadle")
+		ui._input(_key_event("menu_left", true))
+		for i in 45:
+			st.sync(1.0 / 30.0)
+		if ui._mount_w >= 0 or sv.active() or sv.shown() or not st.bench_gun_node().visible:
+			fails.append("po pominięciu broń nie wraca do imadła")
 	# „Reduce effects”: bez trybu pracy
 	Settings.reduce_fx = true
 	ui._pick_opt(ui._options(Weapons.M83).find({"slot": "muzzle", "id": "m83_pbs1"}))
@@ -3609,7 +3635,7 @@ func _world_mount() -> void:
 	r.queue_free()
 	Profile.fits = saved_fit
 	Scrap.parts = saved_parts
-	check("montaż na ławie w świecie (E5): tryb pracy i station_act, broń w imadle z nową częścią, stara na filcu, dźwięki stylu, pominięcie klawiszem, dołączający od upływu czasu, Reduce effects%s"
+	check("montaż na ławie w świecie (E5): tryb pracy i station_act, broń w imadle z nową częścią, stara na filcu, dźwięki stylu, pominięcie klawiszem, dołączający od upływu czasu, u montującego broń przed kamerą, Reduce effects%s"
 		% ("" if fails.is_empty() else " — " + "; ".join(fails)), fails.is_empty())
 
 ## Ława w świecie (BENCH_WORLD_PLAN.md B1): karta ARMS z boku, broń wybrana na karcie w imadle (także biała), dla każdej broni z modelem
