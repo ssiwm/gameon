@@ -488,6 +488,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mantle.gd 2>&1 | tee mantle.log
           grep -a "^\[MANTLE\] PASS$" mantle.log
+      - name: Zmiana broni, taśmy i kilof na plecach (test_draw.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_draw.gd 2>&1 | tee draw.log
+          grep -a "^\[DRAW\] PASS$" draw.log
+          ! grep -a "SCRIPT ERROR" draw.log
       - name: Pompowanie drezyny — dłonie na drążku rączki przez cały suw (test_pump_pose.gd)
         run: |
           godot --headless --path prototype -s tools/test_pump_pose.gd 2>&1 | tee pump_pose.log
@@ -497,6 +502,21 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_foot_terrain.gd 2>&1 | tee foot_terrain.log
           grep -a "^\[FOOT-TERRAIN\] PASS$" foot_terrain.log
+      - name: Siatka nóg nie wchodzi w stopnie, zbocze ani podłogę (test_leg_mesh.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_leg_mesh.gd 2>&1 | tee leg_mesh.log
+          grep -a "^\[LEG-MESH\] PASS$" leg_mesh.log
+          ! grep -a "SCRIPT ERROR" leg_mesh.log
+      - name: Stopy w kuckach, po lądowaniu, biegu i zawróceniu nie jadą po gruncie ani nie spadają (test_crouch_feet.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_crouch_feet.gd 2>&1 | tee crouch_feet.log
+          grep -a "^\[CROUCH-FEET\] RAZEM: PASS$" crouch_feet.log
+          ! grep -a "SCRIPT ERROR" crouch_feet.log
+      - name: Smuga pocisku z widocznej lufy na stopniu, cień zdalnego gracza (test_shot_trace.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_shot_trace.gd 2>&1 | tee shot_trace.log
+          grep -a "^\[SHOT-TRACE\] PASS$" shot_trace.log
+          ! grep -a "SCRIPT ERROR" shot_trace.log
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log

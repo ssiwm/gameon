@@ -29,6 +29,9 @@ const Char3D := preload("res://scripts/char3d.gd")
 const RangeTargets := preload("res://scripts/range3d/range_targets.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 const RangeLocker := preload("res://scripts/range3d/range_locker.gd")
+const RangeFx := preload("res://scripts/range3d/range_fx.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
@@ -62,6 +65,8 @@ func run(m: Node2D) -> void:
 	door.board = []                                              # tablica z ustawień gracza (Settings.range_board) nie miesza się do testu
 	await _t_static()
 	_t_view_static()
+	_t_drops()
+	_t_flame()
 	_t_kit()
 	_t_sights()
 	_t_records()
@@ -72,6 +77,7 @@ func run(m: Node2D) -> void:
 	_t_extras_sim()
 	await _t_special_hook()
 	await _t_coop_pose()
+	await _t_ally_brace()
 	await _t_server()
 	await _t_drill()
 	await _t_compare()
@@ -112,6 +118,90 @@ func _t_static() -> void:
 	for v in dirs:
 		wide = maxf(wide, rad_to_deg((v as Vector3).angle_to(Vector3.FORWARD)))
 	check("SPREAD-12: %d śrucin, najdalsza %.1f° ≤ %.1f°" % [dirs.size(), wide, sg.cone_half_deg(0.0)], dirs.size() == sg.pellets and wide <= sg.cone_half_deg(0.0) + 0.01)
+
+## Magazynki upuszczane w jedno miejsce kładą się na ławie, na podłodze albo na sobie, także gdy najstarszy zniknie spod innych. Łuski mają
+## osobny limit i ich nie zabierają.
+func _t_drops() -> void:
+	var gun := GunModel.build("m83", [], Vector3.ZERO)
+	var parts := PartsPose.new()
+	parts.bind(gun, "m83")
+	var hang := 0
+	var awake := 0
+	var mags := 0
+	var cases := 0
+	for s in 12:
+		seed(100 + s)
+		var fx := RangeFx.new()
+		main.add_child(fx)
+		fx.set_physics_process(false)
+		for i in 14:
+			fx.drop_mag(parts.loose_mag(), Vector3(randf_range(-0.03, 0.03), 1.1, randf_range(-0.24, -0.06)), Basis(Vector3.UP, PI * 0.5), Vector3(0.0, -0.6, 0.0))
+			for k in 6:
+				fx.eject(Vector3(1.0, 1.3, -0.3), Vector3(1.0, 1.0, 0.0), RangeFx.Case.RIFLE)
+			for k in 150:
+				fx._physics_process(1.0 / 60.0)
+			hang += _hanging(fx)
+		var lying: Array = fx._casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false))
+		awake += lying.filter(func(c: Dictionary) -> bool: return not c["rest"]).size()
+		mags += lying.size()
+		cases += fx._casings.size() - lying.size()
+		fx.free()
+	gun.free()
+	var tank := GunModel.build("hkm9", ["hkm_tank"], Vector3.ZERO)
+	parts.bind(tank, "hkm9")
+	var tight := 0
+	for s in 8:                                                  # strzelec obrócony o 40° w lewo: między stosem a przegrodą nie ma miejsca na następny długi zbiornik
+		seed(200 + s)
+		var fx := RangeFx.new()
+		main.add_child(fx)
+		fx.set_physics_process(false)
+		for i in 8:
+			fx.drop_mag(parts.loose_mag(), Vector3(-0.26, 1.15, -0.2), Basis.from_euler(Vector3(0.7, 2.6, -0.2)), Vector3(randf_range(-0.3, 0.3), randf_range(-0.9, -0.4), randf_range(-0.3, 0.3)))
+			for k in 150:
+				fx._physics_process(1.0 / 60.0)
+		for k in 360:
+			fx._physics_process(1.0 / 60.0)
+		tight += fx._casings.filter(func(c: Dictionary) -> bool: return not c["rest"]).size()
+		hang += _hanging(fx)
+		fx.free()
+	tank.free()
+	randomize()
+	check("zbiorniki HKM-9 upuszczone w ciasnym miejscu wszystkie się kładą (ruchomych %d z 64)" % tight, tight == 0)
+	check("upuszczone magazynki: żaden nie wisi (%d), wszystkie leżą (ruchomych %d), limity osobno: %d magazynków, %d łusek na 12 prób" % [hang, awake, mags, cases],
+		hang == 0 and awake == 0 and mags == 12 * RangeFx.MAGS_MAX and cases == 12 * RangeFx.CASINGS_MAX)
+
+## Płomień i dym strzału gasną także wtedy, gdy pierwsza klatka po strzale ma ujemny czas.
+func _t_flame() -> void:
+	var fx := RangeFx.new()
+	main.add_child(fx)
+	fx.set_physics_process(false)
+	fx.shot(Weapons.def(0), Vector3.ZERO, Vector3.FORWARD)
+	var lit := func() -> int: return (fx._flames + fx._puffs).filter(func(f: Dictionary) -> bool: return (f["node"] as Node3D).visible).size()
+	var fresh: int = lit.call()
+	for dt: float in [-0.0002, RangeFx.FLAME_S, 0.01]:
+		fx._process(dt)
+	var smoke: int = lit.call()
+	for dt: float in [RangeFx.PUFF_S, 0.01]:
+		fx._process(dt)
+	check("płomień i dym strzału: po strzale %d, potem sam dym %d, na końcu %d" % [fresh, smoke, lit.call()], fresh == 2 and smoke == 1 and lit.call() == 0)
+	fx.free()
+
+## Ile leżących magazynków nie ma pod sobą ławy, podłogi ani innego magazynka.
+func _hanging(fx: RangeFx) -> int:
+	var lying: Array = fx._casings.filter(func(c: Dictionary) -> bool: return c.get("is_mag", false) and c["rest"])
+	var out := 0
+	for c in lying:
+		var n := c["node"] as Node3D
+		var p := n.position
+		var r := RangeFx._reach(n.basis, c["ext"])
+		var under := RangeSim.BENCH_H if p.y >= RangeSim.BENCH_H and p.z - r.z <= 0.0 and p.z + r.z >= RangeSim.BENCH_Z else 0.0
+		for o in lying:
+			var q := (o["node"] as Node3D).position
+			var sum := r + RangeFx._reach((o["node"] as Node3D).basis, o["ext"])
+			if o != c and q.y < p.y and absf(p.x - q.x) < sum.x and absf(p.z - q.z) < sum.z:
+				under = maxf(under, q.y + GunModel.rest_height(o["node"]))
+		out += int(p.y - GunModel.rest_height(n) - under > 0.01)
+	return out
 
 ## Obraz bez okna: kulochwyt, sprężyna odrzutu i mieszanie obrazu rąk (audyt 2026-12-22).
 func _t_view_static() -> void:
@@ -219,6 +309,28 @@ func _t_scene(fp: Node) -> void:
 			wrong += 1
 	var most := RangeDress.MARKS_OLD + RangeView.HOLES_MAX + RangeView.PLATE_MARKS + RangeView.PLATE_OLD * 4
 	check("ślady trafień: %d dekali z teksturami, poza warstwą broni (złych %d, najwyżej %d)" % [marks.size(), wrong, most], marks.size() >= RangeDress.MARKS_OLD and marks.size() <= most and wrong == 0)
+	var was: Array = [fp.locker_w, fp.locker_choice]
+	var lk: RangeLocker = view._locker
+	fp.locker_w = Weapons.HKM9
+	fp.locker_choice = {"muzzle": "hkm_nozzle"}
+	var until := Time.get_ticks_msec() + 20000                    # model tnie się w tle, więc czekamy na czas, a nie na klatki
+	while Time.get_ticks_msec() < until:
+		lk._tray_t = 1.0                                          # przy zamkniętej karcie półka sama się chowa
+		lk._tick_tray()
+		if lk._tray_gun != null:
+			break
+		await get_tree().process_frame
+	var rack := (lk._guns[Weapons.HKM9] as Node3D).find_children("*", "MeshInstance3D", true, false).size()
+	var bad := -1
+	for n in lk._tray_gun.get_children() if lk._tray_gun != null else []:
+		if String(n.get_meta("part", "")) == "hkm_nozzle":
+			bad = 0
+			var f: PackedVector3Array = (n.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh.get_faces()     # pierwsza: siatka części, dalej dobudowana szyjka
+			for i in range(0, f.size(), 3):
+				bad += int(PartsPose.front_cut((f[i] + f[i + 1] + f[i + 2]) / 3.0, "hkm_nozzle") < 0)
+	check("szafa: HKM-9 na stojaku i na półce taki jak w dłoniach (%d siatek, obcej komory na długiej dyszy %d trójkątów)" % [rack, bad], rack > 10 and bad == 0)
+	fp.locker_w = was[0]
+	fp.locker_choice = was[1]
 	view.fp = null
 	view.queue_free()
 	await get_tree().process_frame
@@ -394,6 +506,54 @@ func _t_extras_sim() -> void:
 		fast_hit and up_again and sm.mover_hits == 1 and sm.mover_tries == 2)
 	var lead := RangeSim.MOVER_SPEED * bd / v
 	info("wyprzedzenie bełtu na wózek %.0f m: %.2f m (lot %.2f s)" % [-RangeSim.MOVER_Z, lead, bd / v])
+
+## Pola gracza z replikacji, które czyta range_others.gd.
+class Ally extends Node:
+	var range_pose := Vector4(0.0, 0.0, 0.0, 1.0)
+	var range_shots := 0
+	var weapon := 0
+	var w_state := 0
+	var notches := 0
+	var kit := Vector3i(-1, -1, -1)
+	var fits := PackedInt32Array()
+
+## Kolega oparty o ławę: magazynek jego broni, także z części, leży najwyżej na blacie, a postać dalej wyraźnie się opiera.
+func _t_ally_brace() -> void:
+	var others: Node3D = preload("res://scripts/range3d/range_others.gd").new()
+	main.add_child(others)
+	others.view = others
+	var ally := Ally.new()
+	ally.fits.resize(Weapons.COUNT)
+	var o: Dictionary = others._make(ally)
+	var runs := 0
+	var deepest := INF
+	var stands: Array[String] = []
+	for key in ["m83", "spread12", "sokol6", "hkm9", "lr7", "widmo1"]:
+		var w := range(Weapons.COUNT).filter(func(i: int) -> bool: return Weapons.def(i).key == key)[0] as int
+		var sets: Array = [[]] + Parts.of(key).map(func(p: Dictionary) -> String: return String(p["id"])).filter(
+			func(id: String) -> bool: return GunModel.part_info(id).get("hides", []).any(func(h: String) -> bool: return h in ["mag", "tank"])).map(func(id: String) -> Array: return [id])
+		for ids in sets:
+			ally.weapon = w
+			ally.fits[w] = Parts.encode_ids(key, ids)
+			for pitch: float in [-0.15, 0.0, 0.15]:
+				ally.range_pose = Vector4(0.0, 0.0, pitch, 1.0)
+				for i in 40:
+					others._drive(ally, o, 1.0 / 60.0)
+				runs += 1
+				var low := INF
+				for mi: MeshInstance3D in o["c3"]._gun.find_children("*", "MeshInstance3D", true, false):
+					for v in mi.mesh.get_faces() if mi.is_visible_in_tree() and mi.layers != 2 else PackedVector3Array():
+						var at := mi.global_transform * v
+						if at.z < 0.0 and at.z > RangeSim.BENCH_Z:
+							low = minf(low, at.y)
+				deepest = minf(deepest, low - RangeSim.BENCH_H)
+				if float(o["low"]) < 0.1:
+					stands.append("%s %s %.2f: %.2f m" % [key, ids, pitch, o["low"]])
+	others._release(o)
+	others.queue_free()
+	ally.free()
+	check("kolega oparty o ławę: magazynek najniżej %.1f mm od blatu w %d układach, na stojąco zostaje %s" % [deepest * 1000.0, runs, stands], deepest > -0.004 and stands.is_empty() and runs >= 24)
+	await _frames(2)
 
 ## Strzelnica w co-op: lokalny gracz publikuje stanowisko, kierunek patrzenia, przyklęk i licznik strzałów (replikowane) — z tego inni
 ## gracze rysują jego postać na sąsiednim stanowisku (range_others.gd).

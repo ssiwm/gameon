@@ -63,8 +63,9 @@ Po zapisaniu nowego lub przebudowanego modelu do `prototype/art/*3d/`:
 1. **Jeśli zmieniłeś postać MPFB (`art/char3d/mpfb/*.glb`):**
    ```bash
    python prototype/tools/glb_glove_weights.py prototype/art/char3d/mpfb/*.glb --check
+   python prototype/tools/glb_mouth.py prototype/art/char3d/mpfb/*.glb --check
    ```
-   (bez `--check` naprawia wagi rękawic w miejscu).
+   (bez `--check` pierwsze naprawia wagi rękawic w miejscu, drugie wycina usta z zębami i językiem).
 2. **Podwójny import z kompresją VRAM** (bez tego CI obleje `tex_vram.py --check`, a VRAM wzrośnie ~4×):
    ```bash
    godot --headless --path prototype --import

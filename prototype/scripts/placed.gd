@@ -10,6 +10,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
+const HandRelease := preload("res://scripts/hand_release.gd")
 
 const SCAN_EVERY := 0.1
 
@@ -23,6 +24,8 @@ var _scan_t := 0.0
 var _done := false
 var _hd: ItemsHd.ItemMark
 var _hd_on := false
+var held := false            ## stawiający trzyma go jeszcze w dłoni: model i dioda niewidoczne (`hand_release.gd`)
+var _who: Node2D = null
 var _beeping := false        ## uzbrojona mina piszczy (pętla pozycyjna, lokalnie na każdym peerze)
 
 func _ready() -> void:
@@ -38,6 +41,18 @@ func _ready() -> void:
 		_hd = ItemsHd.make(kind, self, 0.8 if kind == "mine" else 0.75, 0.3)
 		if kind == "mine" and dir.x < 0.0:
 			_hd.scale.x = -_hd.scale.x
+		_who = HandRelease.thrower(self, shooter_id) if shooter_id != 0 else null
+		_sync_held()
+
+func _process(_delta: float) -> void:
+	if held:                                                   # także gdy stawiający wyszedł z gry: `_who` jest wtedy puste
+		_sync_held()
+
+func _sync_held() -> void:
+	held = HandRelease.held(_who, true)
+	_hd.visible = not held
+	if not held:
+		_who = null
 
 func is_armed() -> bool:
 	return kind == "mine" and _t >= float(_data["arm"])

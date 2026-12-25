@@ -10,6 +10,7 @@ extends Node3D
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
@@ -29,7 +30,7 @@ const SLIDE := 0.13                           ## m — wybrana broń wysuwa się
 const TRAY_Y := 1.02                          ## m — wysuwana półka z filcem (zakładka CZĘŚCI) przed kolbami
 const TRAY_OUT := 0.34                        ## m — półka wysunięta przed szafę
 const TRAY_LEN := 1.2                         ## m — długość półki wzdłuż tunelu
-## Kamera przy otwartej karcie: znad przegrody stanowiska 0 (DIVIDER_Y do barków — oko wyżej), z ukosa na szafę.
+## Kamera przy otwartej karcie: znad przegrody stanowiska 0 (DIVIDER_Y — oko wyżej), z ukosa na szafę.
 const CAM_EYE := Vector3(-1.05, 1.9, 0.35)
 const CAM_LOOK := Vector3(-2.62, 1.3, -1.55)  ## środek stojaka
 const CAM_LOOK_TRAY := Vector3(-2.4, 1.08, -1.55)
@@ -82,6 +83,7 @@ func _build_cabinet() -> void:
 		if not ResourceLoader.exists(Char3D.DIR + "gun_%s.glb" % key):
 			continue
 		var g: Node3D = GunModel.build(key, [], Char3D.gun_info(key)["muzzle"])
+		PartsPose.rest(g, key)
 		g.basis = GUN_BASIS
 		g.position = b + Vector3(-0.05, 0.13, -SIZE.z * 0.5 + 0.08 + step * float(i))
 		_no_shadow(g)
@@ -421,13 +423,17 @@ func _tick_tray() -> void:
 	var sig := "%s:%d" % [key, code]
 	if sig == _tray_sig:
 		return
+	var ids: Array = Parts.decode(key, code)
+	if not GunModel.prepare(key, ids, func(g: Node3D) -> void: PartsPose.new().bind(g, key)):
+		return                                                  # do tej chwili leży poprzednia
 	_tray_sig = sig
 	if _tray_gun != null:
 		_tray_gun.queue_free()
 		_tray_gun = null
 	if not ResourceLoader.exists(Char3D.DIR + "gun_%s.glb" % key):
 		return
-	_tray_gun = GunModel.build(key, Parts.decode(key, code), Char3D.gun_info(key)["muzzle"])
+	_tray_gun = GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
+	PartsPose.rest(_tray_gun, key)
 	_no_shadow(_tray_gun)
 	# układ broni: x lufa, y góra, z prawo → leży na lewym boku, lufą w głąb tunelu (−z), prawy bok do góry i do kamery
 	var xa := Vector3(0, 0, -1)
