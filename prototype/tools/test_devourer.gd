@@ -215,7 +215,6 @@ func _rules(me: Node2D) -> void:
 	z._beh._hide()
 	check("schowany po posiłku: strzał w chwilę, gdy był na widoku, trafia, późniejszy nie", not z._beh.lag_gone(z._beh._hid_at - 0.05) and z._beh.lag_gone(z._beh._hid_at + 0.01))
 	z._beh.on_death()
-	check("martwy powtarza stan przez 1 s", z._beh.resends_death(0.5) and z._beh.resends_death(0.4) and not z._beh.resends_death(0.2))
 	me.set_physics_process(false)
 	me._go_down()
 	var at := me.global_position

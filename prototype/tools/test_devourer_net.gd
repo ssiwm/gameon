@@ -116,7 +116,7 @@ func _host_side(m: Node) -> void:
 	left = 20.0 - float(z._beh.carry_t)
 	_check(z.visual_attack_seq == seq and flips == 0, "jedno porwanie (dodatkowych %d, klatek bez porwania %d)" % [z.visual_attack_seq - seq, flips])
 	_check(v.taken and left < 17.6 and left > 15.0, "porwany klient, licznik idzie bez zerowania (%.1f s)" % left)
-	z._net_timer = 999.4                            # jak zgubiona paczka: `_die` nic nie wyśle, następna najwcześniej po 0,4 s
+	z._net_timer = 999.4                            # zwykła paczka stanu nie pójdzie przez 0,4 s: o śmierci mówi tylko `_fell` (enemy.gd)
 	z._die()
 	# wiadomość i odpowiedź to 0,15 s, ale każda może zginąć (ponowienie ENet po ok. 0,5 s, następne po 1 s); LINK_T < TAKEN_LOST, więc nie zaliczy
 	# ofiary, która uwolniła się sama

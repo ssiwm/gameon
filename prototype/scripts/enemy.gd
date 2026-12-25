@@ -525,8 +525,6 @@ func _phys_tick(delta: float) -> void:
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)
 		return
 	if not alive:
-		if _beh.resends_death(delta):
-			_send_state(delta)
 		return
 	if active:
 		SessionLog.awake_ticks += 1
