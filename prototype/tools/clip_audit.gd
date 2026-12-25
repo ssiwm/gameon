@@ -17,6 +17,9 @@ const TILE := 16.0
 const MAPS := ["z1_m1", "z1_m2", "z1_m3", "z1_b1", "z1_hub"]
 const KINDS := ["rzeznik", "kaplan", "wolek", "podsluchacz", "zerca", "slepiec", "stalker"]
 const PER := 8                              ## punktów S2 i S3 na mapę i rodzaj (stałe ziarno)
+## Kafle przy ścianie (S2) sprawdzane zawsze, obok losowanych: „rodzaj/mapa” → [kolumna, rząd]. Żerca w wąskim przejściu 1.1: niski stopień
+## za piętą liczony jak mur za plecami spychał go w mur przed nim, łapa wchodziła w ciosie 5,7 px (SPEC `wall_bands`, raport Zerca-AAA etap 3).
+const ALWAYS := {"zerca/z1_m1": [Vector2i(40, 33)]}
 const LIMIT := 2.0                          ## px: cel §2 planu — ręce, głowa, tułów
 const LIMIT_BLADE := 4.0                    ## px: tasak Rzeźnika
 const DUCK_MIN := 30.0                      ## px: stalker.gd DUCK_MIN
@@ -136,7 +139,7 @@ func _no_deck(_c: int, _r: int) -> float:
 
 # ---------------------------------------------------------------- punkty
 
-func _points(kind: String, per: int) -> Array:
+func _points(map_id: String, kind: String, per: int) -> Array:
 	var out: Array = []                     ## [scenariusz, stopy px, zwrot ±1]
 	if not _at.is_empty():
 		var at := Vector2((float(_at[0]) + 0.5) * TILE, float(int(_at[1]) + 1) * TILE)
@@ -170,6 +173,8 @@ func _points(kind: String, per: int) -> Array:
 				if face < REACH:
 					var x: float = feet.x + dir * minf(face - half - 0.5, 0.0)          # bliżej niż pół ciała — dosunięty do ściany
 					walls.append(["S2", Vector2(x, feet.y), dir])
+					if (ALWAYS.get("%s/%s" % [kind, map_id], []) as Array).has(Vector2i(c, r)):
+						out.append(walls.back())
 			if room < fit + 14.0:
 				ceils.append(["S3", feet, 1.0 if _rng.randf() < 0.5 else -1.0])
 	var rocks: Array = []
@@ -208,7 +213,7 @@ func _settle(feet: Vector2, kind: String) -> Vector2:
 ## dalszych map po każdej zmianie wcześniejszej — zawały 1.2 i 1.3 (PR #991) zmieniły punkty kryjówki i wyciągnęły stary przypadek.
 func _audit(map_id: String, kind: String, per: int) -> void:
 	_rng.seed = ("87/%s/%s" % [map_id, kind]).hash()
-	for pt in _points(kind, per):
+	for pt in _points(map_id, kind, per):
 		_feet = _settle(pt[1], kind)
 		var e: Node3D = Enemy3D.new()
 		e.set("life_seed", 5)

@@ -219,7 +219,14 @@ func _late() -> void:
 		return p != null and int(p.moth_cover) == 12, 6.0)
 	_check(ok, "dołączający: to samo przesłonięcie")
 	if is_instance_valid(who): _beside(who)
+	# na wolnym komputerze dołącza dopiero przy ciosach klienta, gdy rój ginie, wstaje i siada od nowa: mierzy tylko rój, który cały już siedzi
+	var up := [Time.get_ticks_msec()]
+	_cutting = true
 	await create_timer(0.5).timeout
 	if is_instance_valid(who): _watch(who)
-	await create_timer(4.0).timeout
+	var t0 := Time.get_ticks_msec()
+	await _until(func() -> bool:
+		if not _nest().all(func(e) -> bool: return e.alive and int(e._sp) == 3): up[0] = Time.get_ticks_msec()
+		_cutting = Time.get_ticks_msec() - up[0] < 400
+		return Time.get_ticks_msec() - t0 > 4000 and _seen > 300, 14.0)
 	_glass("dołączający")

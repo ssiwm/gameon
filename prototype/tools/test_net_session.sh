@@ -3,6 +3,10 @@
 #   tools/test_net_session.sh        # z katalogu prototype/
 # 16. Pijawka (tools/test_leech_net.gd, raport Pijawka-AAA etap 1): zwrot z serwera, chwyt klienta z reakcją na trafienie, cofnięcie bez skoku,
 #     fala u dołączającego i jej koniec po porażce i śmierci (także w ostrzeżeniu), dołączający po śmierci bez ciała, kręgów i strefy trafień.
+# 17. Żerca (tools/test_devourer_net.gd, raport Zerca-AAA etap 1): porwanie klienta przez relay 75 ms ze stratą pakietów — jedno porwanie, śmierć
+#     Żercy w chwili porwania i w trakcie podnoszenia, zgubiona paczka o jego śmierci, Żerca znika, ofiara wychodzi z gry.
+# 18. Obraz porwania u klientów (tools/test_devourer_client.gd, etap 2): ofiara za Żercą po każdym zatrzymaniu przy stracie pakietów, dołączający
+#     przy stojącym Żercy, schowany przed wiadomością o zwolnieniu.
 # 1. Inna wersja: klient z --fakebuild nie wchodzi do gry (host nie tworzy mu postaci), lobby klienta podaje powód.
 # 2. Utrata hosta: klient przeładowuje scenę (jak leave_session), wraca do lobby z komunikatem i nie dołącza ponownie z --join.
 # 4. Bez AI towarzysza (NOBOT_PLAN.md): host z --nobot, klient dostaje ustawienie hosta, przy dwóch ludziach nie ma bota.
@@ -198,6 +202,44 @@ for r in host:leech_host:"serwer: kroki walki, chwyt, fala i śmierć" stay:leec
 	tide:leech_b:"dołączający w czasie fali widzi wysoką wodę, a po porażce jej nie ma" dead:leech_c:"dołączający po śmierci: bez ciała, kręgów i strefy trafień"; do
 	IFS=: read -r role file label <<< "$r"
 	grep -a -q "^\[LEECH-NET\] $role PASS\s*$" "$LOG/$file.log" && ok "$label" || fail "$role: $(grep -a "\[LEECH-NET\].*FAIL" "$LOG/$file.log" | head -4)"
+done
+
+echo "== porwanie przez Żercę =="
+# raport Zerca-AAA etap 1: `taken` klienta wraca do serwera z opóźnieniem łącza — bez opóźnienia te błędy nie wychodzą, stąd relay
+PY=python3; "$PY" -c "" 2>/dev/null || PY=python
+godot --headless --max-fps 60 --path . -s tools/test_devourer_net.gd -- --host --nobot --mission=z1_m1 --port=8995 --autoquit=130 >"$LOG/devourer_host.log" 2>&1 &
+HOST=$!
+"$PY" tools/test_enemy_motion_proxy.py --listen 8996 --server 8995 --seconds 130 >"$LOG/devourer_relay.log" 2>&1 &
+RELAY=$!
+sleep 3
+godot --headless --max-fps 60 --path . -s tools/test_devourer_net.gd -- --join=127.0.0.1 --port=8996 --autoquit=120 >"$LOG/devourer_client.log" 2>&1
+wait $HOST
+kill $RELAY 2>/dev/null; wait $RELAY 2>/dev/null
+for r in host:"serwer: jedno porwanie, ofiara wolna po śmierci, zniknięciu Żercy i swoim wyjściu" client:"klient: wolny po każdym porwaniu, zabity Żerca pada mimo zgubionej paczki"; do
+	IFS=: read -r role label <<< "$r"
+	grep -a -q "\[DEVOURER-NET\] ==== $role PASS ====" "$LOG/devourer_$role.log" && ok "$label" || fail "$role: $(grep -a "\[DEVOURER-NET\].*FAIL" "$LOG/devourer_$role.log" | head -4)"
+done
+
+echo "== obraz porwania u klientów =="
+# raport Zerca-AAA etap 2: host zatrzymuje Żercę dziesięć razy; `late` dołącza, gdy ten stoi z ofiarą (host woła plikiem, jak przy Pijawce)
+rm -f "$LOG/devc_sig"
+PY=python3; "$PY" -c "" 2>/dev/null || PY=python
+godot --headless --max-fps 60 --path . -s tools/test_devourer_client.gd -- --host --nobot --mission=z1_m1 --port=8997 --devsig="$LOG/devc_sig" --autoquit=170 >"$LOG/devc_host.log" 2>&1 &
+HOST=$!
+"$PY" tools/test_enemy_motion_proxy.py --listen 8998 --server 8997 --seconds 170 >"$LOG/devc_relay_a.log" 2>&1 &
+RELAY=$!
+"$PY" tools/test_enemy_motion_proxy.py --listen 8999 --server 8997 --seconds 170 >"$LOG/devc_relay_b.log" 2>&1 &
+RELAY2=$!
+sleep 3
+godot --headless --max-fps 60 --path . -s tools/test_devourer_client.gd -- --join=127.0.0.1 --port=8998 --devrole=stay --autoquit=160 >"$LOG/devc_stay.log" 2>&1 &
+CA=$!
+for _ in $(seq 400); do [ -e "$LOG/devc_sig" ] && break; kill -0 "$HOST" 2>/dev/null || break; sleep 0.25; done
+godot --headless --max-fps 60 --path . -s tools/test_devourer_client.gd -- --join=127.0.0.1 --port=8999 --devrole=late --autoquit=100 >"$LOG/devc_late.log" 2>&1
+wait $CA; wait $HOST
+kill $RELAY $RELAY2 2>/dev/null; wait $RELAY $RELAY2 2>/dev/null
+for r in host:"serwer: dziesięć postojów z ofiarą i posiłek" stay:"porwany: przy każdym zatrzymaniu leży za Żercą, po posiłku nic go nie pokazuje" late:"dołączający przy stojącym Żercy: ofiara po właściwej stronie"; do
+	IFS=: read -r role label <<< "$r"
+	grep -a -q "\[DEVOURER-CLIENT\] ==== $role PASS ====" "$LOG/devc_$role.log" && ok "$label" || fail "$role: $(grep -a "\[DEVOURER-CLIENT\].*FAIL" "$LOG/devc_$role.log" | head -4)"
 done
 
 echo "== praca przy stanowisku =="

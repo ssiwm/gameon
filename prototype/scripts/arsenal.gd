@@ -501,7 +501,7 @@ func _use_server(kind: String, target_id: int, user_id: int) -> void:
 				t.deliver_heal(1)
 		"defib":
 			var t2 := _player_by_id(target_id)
-			ok = t2 != null and t2.dead and user.global_position.distance_to(t2.global_position) <= float(data["range"]) + 24.0
+			ok = t2 != null and t2.dead and not t2.is_held() and user.global_position.distance_to(t2.global_position) <= float(data["range"]) + 24.0
 			if ok:
 				t2.request_revive()
 		"scanner":
