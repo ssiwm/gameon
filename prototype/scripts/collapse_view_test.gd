@@ -17,7 +17,7 @@ extends Node
 ## 8. Ślady zawału (`falls3d.gd`, `FALLS` mapy): węzeł `Falls` tylko w wersji „po zawale”; na skopanej ziemi nie rośnie trawa, a jej części
 ##    przed przekrojem gasną razem z podłożem, gdy kamera schodzi pod ziemię.
 ## 9. Wrogowie, którzy mogą dojść w trakcie gry (wędrowcy Dyrektora, strefy wydobycia, Stalker pod raportem), mają modele wczytane pod
-##    planszą (1.7.1041, level.gd `late_kinds`), a po jej zejściu nic z rozgrzewki nie zostaje przed kamerą.
+##    planszą (1.7.1050, level.gd `late_kinds`), a po jej zejściu nic z rozgrzewki nie zostaje przed kamerą.
 ## Z `--collapseall` (CI): druga mapa z zawałem wczytana po pierwszej, zawał przed budową świata (dołączający gracz) i w jej
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
