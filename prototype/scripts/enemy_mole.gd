@@ -350,7 +350,11 @@ func begin_entry(face: float, elapsed: float) -> void:
 	e._net_face = entry_face
 	e._view_facing = entry_face
 
+## Ile razy restart misji postawił go na nowo (2 bity): widok zmywa wtedy rany i odpryski także żywemu (jak `washes` Skoczka).
+var washes := 0
+
 func reset() -> void:
+	washes = (washes + 1) & 3
 	(load(VFX_PATH) as GDScript).extinguish(e)               # nowa próba albo koniec misji: nie płonie dalej
 	entry_time = 0.0
 	entry_stamp = 0
@@ -428,6 +432,7 @@ func absorb(info: Dictionary, dmg: float) -> float:
 		info["shell"] = true
 		return 0.0
 	if e._sp == SP_BELLY:
+		info["soft"] = true
 		info["crit"] = true                                  # na grzbiecie: brzuch do góry, płyty pod spodem (L4)
 		return dmg * BELLY_UP_MULT
 	if t == "blast":
@@ -442,11 +447,13 @@ func absorb(info: Dictionary, dmg: float) -> float:
 	if e._sp == SP_GRAB:
 		return dmg                                           # chwyt: nad gruntem sam łeb, płyty w ziemi
 	if exposed_t > 0.0:
+		info["soft"] = true
 		info["crit"] = true                                  # po uniku albo uwolnieniu: wychylony łeb
 		return dmg * EXPOSED_MULT
 	var pos: Vector2 = info.get("pos", e.global_position)
 	var ball := rolling()
 	if e._windup > 0.0 and not ball and pos.y < e.global_position.y - BELLY_Y:
+		info["soft"] = true
 		info["crit"] = true                                  # brzuch podniesiony do ciosu
 		return dmg * BELLY_MULT
 	var i := _ball_plate() if ball else plate_at(pos, e.global_position, e._facing)
@@ -1021,6 +1028,7 @@ func net_bits() -> int:
 		m |= 1 << 3                                          # poza tunelem te same bity niosą kierunek ciosu
 		m |= (posmod(roundi(strike_dir.angle() / TAU * 256.0), 256)) << 4
 	m |= (strokes & 15) << 12                                # licznik ciosów: rytm łap i efekt ciosu u klientów
+	m |= washes << 16
 	return m
 
 func apply_net_bits(bits: int) -> void:
@@ -1028,6 +1036,9 @@ func apply_net_bits(bits: int) -> void:
 		plates[i] = PLATE_HP if bits & (1 << i) else 0.0
 	view_dir = Vector2.from_angle(float((bits >> 4) & 255) / 256.0 * TAU) if bits & (1 << 3) else Vector2.ZERO
 	_net_strokes = (bits >> 12) & 15
+	if washes != (bits >> 16) & 3:
+		washes = (bits >> 16) & 3
+		(load(VFX_PATH) as GDScript).extinguish(e)            # restart: u klienta też gasną płomienie z poprzedniej próby
 
 ## Każdy peer: oś kopanego tunelu albo tunelu, w którym trzyma się ściany (ZERO — ani jedno, ani drugie).
 func dig_view() -> Vector2:
@@ -1188,6 +1199,7 @@ func view_extra(d: Dictionary) -> void:
 		d["burrow_time"] = entry_time
 	if recovery_left > 0.0:
 		d["swipe_recovery"] = recovery_left
+	d["washes"] = washes
 	d["shell"] = net_bits() & 7                              # maska całych płyt — dla modelu ze skorupą
 	if e._sp == SP_GRAB:
 		d["grab_hold"] = true                                # chwyt spod ziemi: łeb i barki nad gruntem
@@ -1997,7 +2009,7 @@ func _present_roll(delta: float) -> void:
 	_spark_t -= delta
 	if _spark_t <= 0.0:
 		_spark_t = 0.15
-		(load(VFX_PATH) as GDScript).sparks(e.get_parent(), e.global_position + Vector2(-e._facing * 3.0, -1.0), Vector2(-e._facing, -0.6).normalized())
+		(load(VFX_PATH) as GDScript).slate_sparks(e.get_parent(), e.global_position + Vector2(-e._facing * 3.0, -1.0), Vector2(-e._facing, -0.6).normalized(), 5)
 
 ## Węzeł znika (koniec misji): pętla przypięta do węzła ginie z nim, a wpis w AudioDirector trzeba zwolnić.
 func on_exit() -> void:

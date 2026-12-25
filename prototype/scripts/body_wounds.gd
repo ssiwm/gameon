@@ -79,12 +79,24 @@ const RAGGED := {
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
 
+## Jasny, poszarpany brzeg rany na mięsie (SPEC `wounds.lip`, Łupacz): bez niego czarny lej ginie na ciemnym ciele jak cień między mięśniami.
+const LIP_SKIN := ["* k * meat);", "* k * max(meat, 0.6));"]      ## brzeg także na ciemnej skórze, nie tylko na czerwonym mięsie
+const LIP_AT := "ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);"
+## Na mięsie po rozbitej płycie (`raw`) wszystko dookoła jest czerwone i mokre, więc rana odcina się tam nie kolorem krwi, tylko jasnością: ciemny
+## skrzep, wokół leja blady, tłuszczowy brzeg i strużka ciemniejsza od mięsa.
+const LIP := """ALBEDO *= 1.0 - 0.75 * raw * pb;
+		EMISSION *= 1.0 - 0.75 * raw * pb;
+		ALBEDO = mix(ALBEDO, mix(vec3(0.42, 0.13, 0.10), vec3(0.52, 0.29, 0.20), raw), lip * mix(0.6, 0.8, raw));
+		"""
+
 static func code(cfg: Dictionary) -> Array:
 	if not bool(cfg.get("ragged", false)):
 		return [FN, FRAG]
 	var frag := FRAG
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
+	if bool(cfg.get("lip", false)):
+		frag = frag.replace(LIP_SKIN[0], LIP_SKIN[1]).replace(LIP_AT, LIP + LIP_AT.replace("pin_lift", "mix(pin_lift, 0.5, raw)"))
 	return [FN + RAGGED_FN, frag]
 
 
