@@ -51,6 +51,8 @@ const LYING := Vector2(26.0, 5.0)    ## px: ciało ruchu i strefa trafień leż�
 const GRAB_READY_S := 2.5            ## s po demaskacji, w których cios jest chwytem (potem tylko zwykłe ciosy)
 const MORPH_TURN_S := 0.3            ## s przed końcem przemiany: odwraca się do gracza w zasięgu chwytu (sam obraz)
 const GRAB_S := 1.5                  ## s trzymania chwyconego
+const GRAB_NEAR := 12.0              ## px: tyle od środka ofiary sięgają dłonie modelu — chwytając z dalszej odległości, dosuwa się do niej
+const GRAB_STEP := 120.0             ## px/s dosunięcia (z 26 px ok. 0,12 s)
 const GRAB_DMG := 1                  ## obrażenia na początku i na końcu chwytu (× trudność)
 const GRAB_FREE_DMG := 20.0          ## obrażenia od innych (kolega, bot) w trakcie chwytu, które go zrywają
 const GRAB_SLACK := 12.0             ## px ponad zasięg ciosu: przemiana chwyta przeszukującego zwłoki (corpse.gd REACH_X 24 px)
@@ -708,12 +710,24 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 	if not is_instance_valid(v) or v.is_queued_for_deletion() or v.dead:
 		_release("down")
 		return false
-	e.velocity.x = 0.0
+	e.velocity.x = _grab_step(v, delta)
 	grab_t -= delta
 	if grab_t <= 0.0:
 		_grab_hit(v)
 		_release("time")
 	return true
+
+## Krok do ofiary w chwycie (px/s): bez niego przy chwycie z 13–26 px ręce trzymały powietrze. Rusza się ciało, a nie sam obraz, więc strefa
+## trafień zostaje w modelu. Nie schodzi z krawędzi i nie wspina się na inną wysokość.
+func _grab_step(v: Node2D, delta: float) -> float:
+	var d: Vector2 = v.global_position - e.global_position
+	var left := absf(d.x) - GRAB_NEAR
+	if left <= 0.5 or absf(d.y) > 6.0 or not e.is_on_floor():
+		return 0.0
+	var dir := signf(d.x)
+	if not e.test_move(e.global_transform.translated(Vector2(dir * 6.0, 0.0)), Vector2(0.0, 6.0)):
+		return 0.0
+	return dir * minf(GRAB_STEP, left / maxf(delta, 0.001))
 
 ## Uwolnienie: cios wręcz chwyconego, ogłuszenie, obrażenia od innych (MIMIC_PLAN.md M6).
 func took_hit(info: Dictionary, dmg: float) -> void:

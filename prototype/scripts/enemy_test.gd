@@ -3783,6 +3783,35 @@ func _test_mimic_grab() -> void:
 	for f in DirAccess.get_files_at(LOG_DIR):
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
+	# chwyt z pełnego zasięgu (raport Mimik-AAA etap 1): dosuwa się do ofiary, z bliska stoi, z krawędzi nie schodzi
+	var fy := -5200.0
+	var floor_a := _floor(FAR_X + 36000.0, FAR_X + 36200.0, fy)
+	var gaps: Array = []
+	var near0 := 0.0
+	for from: float in [24.0, -24.0, 10.0]:
+		var g := _spawn("mimik", Vector2(FAR_X + 36100.0, fy - 1.0))
+		g.wake("search")
+		g._windup = 0.0
+		g._windup_target = null
+		player.hp = 5
+		player._invuln = 0.0
+		player.grabbed = false
+		player.global_position = g.global_position + Vector2(from, 0.0)
+		g._beh._morph_hit = false
+		g._beh.grab_ready = 1.0
+		for _i in 4:
+			await get_tree().physics_frame
+		g._beh.strike(player)
+		var took: bool = g._beh.grab_victim == player
+		if absf(from) < 12.0:
+			near0 = player.global_position.x - g.global_position.x
+		for _i in 24:
+			await get_tree().physics_frame
+		gaps.append(snappedf(player.global_position.x - g.global_position.x, 0.1) if took else NAN)
+		g.queue_free()
+		await get_tree().process_frame
+	check("Mimik/chwyt: z 24 px dosuwa się na zasięg rąk (12 px), z bliska stoi", absf(gaps[0] - 12.0) < 1.5 and absf(gaps[1] + 12.0) < 1.5 and absf(gaps[2] - near0) < 0.6, "%s, bliski na początku %.1f" % [gaps, near0])
+	floor_a.queue_free()
 	m.queue_free()
 	player.global_position = saved_pos
 	player.hp = saved_hp

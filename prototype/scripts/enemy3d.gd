@@ -331,7 +331,7 @@ const SPEC := {
 		"tempo": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 		"carry": "m83", "eye_shine": true, "human": true, "scale": 1.0,
 		# raport Mimik-AAA etap 1: zapowiedź widać w ciemności, kroki słychać — jedno i drugie dopiero po demaskacji
-		"flare": 0.5, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 1.6, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
+		"flare": 0.32, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 0.7, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
 		"steps": {"db": -9.0, "pitch": 0.86, "thud": -9.0, "shake": 0.0},
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
@@ -9407,11 +9407,12 @@ func _drop_gear() -> void:
 			if mat != null and mat in _mats:
 				mat = mat.duplicate() as Material          # leżący plecak to rzecz, nie Mimik: bez błysku trafień i sylwetki
 				(mat as ShaderMaterial).set_shader_parameter("sil", 0.0)
+				(mat as ShaderMaterial).set_shader_parameter("flare", 0.0)
 				(mat as ShaderMaterial).set_shader_parameter("mod", Vector4.ONE)
 				own_mats.append(mat)
 			if mat != null:
 				copy.set_surface_override_material(i, mat)
-		copy.layers = mi.layers
+		copy.layers = mi.layers & ~EYE_LIT_LAYER      # światło oczu Mimika (`eye_light`) go nie oświetla
 		var xf := _sk.global_transform * carry * mi.transform
 		parts.append([copy, xf])
 		var wb: AABB = xf * copy.mesh.get_aabb()
