@@ -1084,6 +1084,7 @@ func fx(event: String) -> void:
 	var off: Vector2 = PLATE_LIFT[i]
 	var at: Vector2 = e.global_position + Vector2(off.x * e._facing, off.y)
 	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), ROCK_TINT, 14, "chip", 140.0, Vector2(1.0, 2.4))
+	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.5, -1.0).normalized(), ROCK_TINT, 4, "chip", 95.0, Vector2(4.0, 7.5))      # bryła odpada w kawałkach
 	var au := _autoload("Audio")
 	if au == null:
 		return

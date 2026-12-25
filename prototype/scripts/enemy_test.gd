@@ -58,6 +58,7 @@ func run(m: Node2D) -> void:
 			await _test_mole_clash()
 			await _test_mole_shell()
 			await _test_mole_wounds()
+			await _test_mole_break()
 			await _test_mole_roll()
 			_finish()
 			return
@@ -98,6 +99,7 @@ func run(m: Node2D) -> void:
 	await _test_mole_clash()
 	await _test_mole_shell()
 	await _test_mole_wounds()
+	await _test_mole_break()
 	await _test_mole_roll()
 	await _test_director()
 	await _test_pincer()
@@ -4599,6 +4601,7 @@ func _test_mole_shell() -> void:
 		model.motion_context({"shell": 3, "grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("skorupa: rozbity zad — lampa dogasa, nie znika w jednej klatce", model._back_lamp != null and model._back_lamp.visible)
+		check("skorupa: klosz znika razem z odpadłą bryłą, nie wisi w powietrzu", not model._back_glow.visible)
 		var lamp_run := func(anim: String, shell: int) -> Array:      # [s do zgaśnięcia, największy skok energii na klatkę 60 Hz jako część pełnej]
 			var last: float = model._back_lamp.light_energy
 			var jump := 0.0
@@ -4718,6 +4721,88 @@ func _test_mole_shell() -> void:
 	spy.queue_free()
 	e.queue_free()
 	floor_body.queue_free()
+	await get_tree().physics_frame
+
+## Rozbite płyty naprawdę odpadają (raport Lupacz-AAA etap 2b): bryła znika w kilku klatkach, zostaje odarty grzbiet, odrasta powoli, a pierwszy stan
+## (dołączający), wyjście spod ziemi i restart pokazują od razu właściwy kształt. Reszta ciała i kształt przy całych płytach bez zmian.
+func _test_mole_break() -> void:
+	var model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(model)
+	if not model.setup("lupacz") or model._breaks.size() != 8:
+		check("odpadanie: model ma siedem kształtów grzbietu", false)
+		model.queue_free()
+		return
+	var mesh: MeshInstance3D = model._mesh
+	var shown := func() -> Dictionary:                              # maska → udział kształtu
+		var out := {}
+		for m in range(1, 8):
+			var w: float = mesh.get_blend_shape_value(model._breaks[m])
+			if w > 0.001:
+				out[m] = snappedf(w, 0.01)
+		return out
+	var st := {"shell": 7, "grounded": true, "washes": 0, "hit_seq": 0, "hit_zone": 0, "hit_at": Vector2.ZERO, "hp_frac": 1.0, "alive": true}
+	var run := func(shell: int, frames: int) -> Dictionary:
+		st["shell"] = shell
+		for i in frames:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		return shown.call()
+	var whole: Dictionary = run.call(7, 2)
+	var one: Dictionary = run.call(5, 8)                             # środek odpada: 0,07 s, z zapasem 8 klatek
+	var sum_max := 0.0
+	st["shell"] = 1                                                  # i zad: jeden kształt przechodzi w drugi, nigdy suma ponad 1
+	for i in 8:
+		model.motion_context(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var sum := 0.0
+		for w: float in (shown.call() as Dictionary).values():
+			sum += w
+		sum_max = maxf(sum_max, sum)
+	var two: Dictionary = shown.call()
+	check("odpadanie: przy całych płytach żadnego kształtu, po rozbiciu od razu właściwy (%s, %s, %s)" % [whole, one, two],
+		whole.is_empty() and one == {2: 1.0} and two == {6: 1.0} and sum_max < 1.02)
+	var early: Dictionary = run.call(7, 6)
+	var late: Dictionary = run.call(7, 40)
+	check("odpadanie: płyta odrasta powoli, na koniec grzbiet cały (%s → %s)" % [early, late], early.has(6) and float(early[6]) > 0.6 and late.is_empty())
+	model.burrow_gone()
+	var out: Dictionary = run.call(3, 1)
+	model.burrow_gone()
+	check("odpadanie: wynurza się od razu z właściwym grzbietem (%s)" % out, out == {4: 1.0})
+	# próbki ran i otoczka zwłok idą za kształtem: odarty grzbiet jest niższy, a przy całych płytach nic się nie zmienia
+	run.call(7, 1)
+	var data: Dictionary = model._wound_data()
+	var top := func() -> float:
+		var y := -INF
+		for bind: Array in model._skin_binds(data):
+			for p: Vector3 in bind[2]:
+				y = maxf(y, (model._sk.get_bone_global_rest(int(bind[0])) * p).y)
+		return y
+	var y_full: float = top.call()
+	# szwy: bliźniaki z tego samego miejsca (szew UV, granica płyty i ciała) idą razem w każdym kształcie, więc przy całej sąsiadce nie ma szpary
+	var ats: Array = data["ats"]
+	var first := {}
+	var gap := 0.0
+	var twins := 0
+	for v in (ats[0] as PackedVector3Array).size():
+		var key := Vector3i((ats[0][v] as Vector3) * 100000.0)
+		if not first.has(key):
+			first[key] = v
+			continue
+		twins += 1
+		for m in range(1, 8):
+			gap = maxf(gap, (ats[m][v] as Vector3).distance_to(ats[m][first[key]]))
+	check("odpadanie: brak szpar między bryłą a grzbietem w siedmiu kształtach (%.2f mm, %d par)" % [gap * 1000.0, twins], twins > 1000 and gap <= 0.001)
+	run.call(0, 1)
+	var y_bare: float = top.call()
+	check("odpadanie: kula w odarty grzbiet trafia w mięso, nie w powietrze po płycie (%.2f → %.2f)" % [y_full, y_bare], y_bare < y_full - 0.2)
+	model.queue_free()
+	var late_model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(late_model)
+	late_model.setup("lupacz")
+	late_model.motion_context(st)
+	late_model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("odpadanie: dołączający od razu widzi odarty grzbiet", late_model._mesh.get_blend_shape_value(late_model._breaks[7]) == 1.0)
+	late_model.queue_free()
 	await get_tree().physics_frame
 
 ## Trafienia i rany Łupacza (raport Lupacz-AAA etap 2): płyta, ciało i miękkie miejsce dają trzy różne materiały i strefy; rana tylko w ciele albo na mięsie

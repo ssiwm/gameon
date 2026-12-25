@@ -760,6 +760,107 @@ def build_pose(action,t):
         solve_leg(rig,chain,pts,target,toe,sign*toe_yaw)
     return rig
 
+# ---------------------------------------------------------------- odpadające płyty (raport Lupacz-AAA etap 2b, 1.7.1072)
+# Siedem kształtów `break1..7` (numer = maska rozbitych płyt: bit 0 kark, 1 środek, 2 zad) na tej samej siatce, bez nowych trójkątów: bryły rozbitych
+# płyt zapadają się do odartego grzbietu. Najpierw grzbiet bez wszystkich płyt: błona rozpięta na skórze dookoła (każdy wierzchołek w średniej
+# sąsiadów). Przy mniejszej liczbie rozbitych płyt ta sama powierzchnia, która przy krawędzi całej sąsiadki idzie pionowo w dół po jej ścianie
+# (`BREAK_WALL`, `BREAK_HUG`), więc nie ma szpar ani namiotu z naciągniętej skóry. Pas skóry `BREAK_RING` m wokół idzie razem z nimi: bez niego
+# paski i brzegi brył zostawały jako kolce. Kształt liczy się po położeniu, nie po indeksie, więc bliźniaki szwów i dwie powierzchnie zostają razem.
+BREAK_RING = .05
+BREAK_HUG = .6
+BREAK_WALL = .22                # m: na tym odcinku od całej sąsiadki skóra zsuwa się prosto w dół po jej ścianie, zamiast zwisać z niej jak płachta
+BREAK_RIB = (.013, .115)        # m: wysokość i odstęp żeber pod mięsem
+
+def break_shapes(mesh):
+    import numpy as np
+    co = np.array([v.co[:] for v in mesh.vertices])
+    _, key = np.unique(np.round(co / 2e-5).astype(np.int64), axis=0, return_inverse=True)
+    key = key.ravel()
+    m = int(key.max()) + 1
+    base = np.zeros((m, 3))
+    base[key] = co
+    edges = np.unique(np.sort(key[np.array([e.vertices[:] for e in mesh.edges])], axis=1), axis=0)
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    src, dst = np.concatenate([edges[:, 0], edges[:, 1]]), np.concatenate([edges[:, 1], edges[:, 0]])
+    length = np.linalg.norm(base[src] - base[dst], axis=1)
+    own = np.zeros((3, m), bool)
+    for f in mesh.polygons:
+        if f.material_index > 0:
+            own[f.material_index - 1][key[list(f.vertices)]] = True
+
+    def spread(d, limit=60):
+        for _ in range(limit):
+            n = d.copy()
+            np.minimum.at(n, src, d[dst] + length)
+            if np.array_equal(n, d):
+                break
+            d = n
+        return d
+
+    def root(at, limit=60):                                     # odległość po siatce i numer najbliższego wierzchołka z `at`
+        d, near = np.where(at, 0.0, np.inf), np.where(at, np.arange(m), -1)
+        for _ in range(limit):
+            n = d.copy()
+            np.minimum.at(n, src, d[dst] + length)
+            won = np.isfinite(n[src]) & (d[dst] + length <= n[src]) & (n[src] < d[src])
+            if not won.any():
+                break
+            near = near.copy()
+            near[src[won]] = near[dst[won]]
+            d = n
+        return d, near
+
+    def settle(broken, floor):
+        gone = own[broken].any(axis=0)
+        kept = own[[b for b in range(3) if b not in broken]].any(axis=0)
+        free = (spread(np.where(gone & ~kept, 0.0, np.inf)) < BREAK_RING) & ~kept
+        s = free[src]
+        a, b = src[s], dst[s]
+        n = np.bincount(a, minlength=m)[:, None].clip(1)
+        if floor is not None:
+            d, near = root(kept & np.isin(np.arange(m), dst[s]))
+            foot = floor[full]
+            hit = np.unique(near[free & (near >= 0)])
+            under = {int(h): foot[np.argmin(np.sum((foot[:, :2] - base[h, :2]) ** 2, axis=1))] for h in hit}
+            k = np.clip(d / BREAK_WALL, 0, 1)
+            k = k * k * (3 - 2 * k)
+            slid = np.full((m, 3), np.nan)
+            for v in np.nonzero(free & (near >= 0) & (k < 1))[0]:
+                slid[v] = under[int(near[v])] * (1 - k[v]) + floor[v] * k[v]
+            floor = np.where(np.isnan(slid), floor, slid)
+        p = base.copy() if floor is None else np.where(free[:, None], floor, base)
+        prev, om, rho = p.copy(), 1.0, .9985
+        for k in range(2500 if floor is None else 600):
+            q = np.stack([np.bincount(a, p[b, i], m) for i in range(3)], axis=1) / n
+            if floor is None:
+                om = 1.0 if k == 0 else 1.0 / (1.0 - rho * rho * (.5 if k == 1 else om * .25))      # przyspieszenie Czebyszewa
+                p, prev = np.where(free[:, None], om * (q - prev) + prev, base), p
+            else:
+                p = np.where(free[:, None], (q + BREAK_HUG * floor) / (1.0 + BREAK_HUG), base)
+        return p, free
+
+    floor, full = settle([0, 1, 2], None)
+    free = full
+    tri = np.array([key[list(f.vertices)] for f in mesh.polygons if len(f.vertices) == 3])
+    nrm = np.zeros((m, 3))
+    fn = np.cross(floor[tri[:, 1]] - floor[tri[:, 0]], floor[tri[:, 2]] - floor[tri[:, 0]])
+    for i in range(3):
+        np.add.at(nrm, tri[:, i], fn)
+    nrm /= np.linalg.norm(nrm, axis=1)[:, None].clip(1e-9)
+    deep = np.clip(spread(np.where(free, np.inf, 0.0)) / .07, 0, 1)            # przy brzegu rany żeber nie ma
+    rib = np.maximum(0, np.sin(floor[:, 0] * TAU / BREAK_RIB[1] + 1.4 * np.abs(floor[:, 1]) / .1)) ** 2 * BREAK_RIB[0]
+    floor = floor + nrm * (rib * deep)[:, None]
+    body.shape_key_add(name='Basis', from_mix=False)
+    for mask in range(1, 8):
+        p = floor if mask == 7 else settle([b for b in range(3) if mask >> b & 1], floor)[0]
+        shape = body.shape_key_add(name='break%d' % mask, from_mix=False)
+        shape.data.foreach_set('co', p[key].astype(np.float32).ravel())
+        shape.value = 0.0
+        print('BREAK', mask, 'śr. przesunięcie %.3f m' % np.linalg.norm(p - base, axis=1)[np.linalg.norm(p - base, axis=1) > 1e-6].mean())
+
+if VARIANT_NAME == 'predator':
+    break_shapes(body.data)
+
 scene=bpy.context.scene
 scene.render.fps=FPS
 arm.animation_data_create()
