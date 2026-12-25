@@ -8338,6 +8338,10 @@ func _sync_burning() -> void:
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
 			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
+			if node.has_meta("lick"):
+				var body = (_enemies[id] as Array)[1] if _enemies.has(id) else null
+				if is_instance_valid(body):
+					node.position = _world.to_local((body as Enemy3D).back_point()) + Vector3(MOLE_FIRE_AT.x * signf((body as Enemy3D)._face), MOLE_FIRE_AT.y, MOLE_FIRE_AT.z)      # benzyna z lampy: płonie grzbiet
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -8359,11 +8363,32 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 		_burn[id][3] = _life + seconds
 		return
 	var nest := host.is_in_group("nests")
-	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(0.6, 0.75)
+	var mole := _enemies.has(id) and String(host.get("kind")) == "lupacz"
+	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(MOLE_FIRE.x, MOLE_FIRE.y, Color(1.0, 0.36, 0.08)) if mole else _make_fire_line(0.6, 0.75)
+	if mole:
+		_lick_fire(f)
+		lights_changed()                       # blask ognia razem z płomieniem, a nie po najbliższym przeglądzie świateł (do 0,5 s)
 	if nest:
 		_ring_fire(f)
 	_world.add_child(f)
 	_burn[id] = [host, f, "host", _life + seconds]
+
+const MOLE_FIRE := Vector2(0.34, 0.42)   ## m: szerokość i wysokość płomienia na zadzie Łupacza
+const MOLE_FIRE_AT := Vector3(0.24, 0.02, 0.36)   ## m od lampy ku pyskowi, w górę i do kamery: bliżej osi płomienie chowały się w ciele i widać było tylko te za zadem
+## Rozbita lampa Łupacza: kilka wąskich języków na grzbiecie. Miękkie kółka `_make_fire_line` nakładały się na boku w białą kulę większą niż płyta.
+func _lick_fire(root: Node3D) -> void:
+	root.set_meta("lick", true)
+	var p := root.get_node("Flame") as CPUParticles3D
+	var q := p.mesh as QuadMesh
+	q.size = Vector2(0.13, 0.34)
+	(q.material as StandardMaterial3D).albedo_texture = _tongue()
+	p.amount = maxi(6, roundi(11.0 * Settings.vfx_mult()))
+	p.lifetime = 0.5
+	p.emission_box_extents = Vector3(MOLE_FIRE.x * 0.5, 0.05, 0.05)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.15
+	p.color_ramp.set_color(1, Color(1.0, 0.50, 0.14, 0.30))      # addytywne: kremowy środek dawał białą plamę
+	p.color_ramp.set_color(2, Color(1.0, 0.30, 0.05, 0.26))
 
 ## Wołane z `Vfx.extinguish`: płomienie na ciele gasną w następnej klatce.
 func mirror_extinguish(host: Node2D) -> void:

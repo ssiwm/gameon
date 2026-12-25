@@ -28,6 +28,12 @@ const DIR := "res://art/enemy3d/"
 const PRE := "mixamorig_"
 const BACK_LAMP_RANGE := 1.6               ## m: lampa górnicza na skorupie Łupacza oświetla tylko jego grzbiet i najbliższy chodnik
 const BACK_LAMP_ENERGY := 0.7
+const BACK_LAMP_FOG := 0.3                 ## z pełną energią we mgle lampa robiła brunatną plamę większą niż samo zwierzę
+const BACK_LAMP_FADE := 0.95               ## s: rozbita lampa i lampa zabitego dogasa z migotaniem (do 1.7.1063 znikała w jednej klatce)
+const BACK_LAMP_RISE := 0.4                ## s: płyta zadu odrosła — płomień rozpala się na nowo
+const BACK_LAMP_BELLY := Vector3(0.0, 0.8, 0.5)     ## m: gdy leży na grzbiecie, lampa jest pod nim, więc światło wychodzi nad brzuch od strony kamery
+const BACK_LAMP_UP := 1.6                 ## o tyle mocniej (× energii) świeci wtedy: 2 s z brzuchem do góry to nagroda, więc ma być widać, gdzie strzelać
+const BACK_LAMP_REAR := Vector3(0.75, 0.05, 0.6)    ## m (x — w stronę pyska): w zamachu światło obchodzi ciało, bo uniesiony brzuch był czarny
 const PX := 1.8 / 22.0                     ## metrów na piksel świata (jak Level3D.PX)
 ## Ręce pod stropem (`ceiling`): wysoki wróg (Kapłan, 44 px) mieści się pod kładką, ale gest z rękami w górze sięga ~56 px. Cel dłoni
 ## schodzi pod strop nad jej kolumną: kość dłoni o tyle (m modelu) niżej, ile nad nią sięgają palce — dłoń w górze / dłoń w przód.
@@ -84,8 +90,10 @@ const SPEC := {
 	# AO (E6): ORM v3 ma AO ze źródła (`prep_lupacz_v3.py`), a albedo nie ma cienia we wnękach, więc `ao_strength` zostaje domyślne 1,0
 	# (w snopie latarki wnęki ciemnieją o 4%, czernie bez zgniecenia).
 	# Śmierć (BURROW_DEATH_TIP, `_pose_burrow_death`): `death_floor` — otoczka skóry gotowa przy budowie modelu, nie w klatce śmierci.
+	# `back_lamp.sil` i `raw`: bez lampy ciało i odsłonięte mięso mają słabe światło własne (jak `sil` Ślepca), bo zwierzę znikało w mroku,
+	# gdy gracz rozbił płytę zadu.
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true, "death_floor": true, "death_dur": 1.3,
-		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0)},
+		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0), "sil": 0.32, "raw": 0.12, "tint": Vector3(0.80, 0.80, 0.86)},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
@@ -381,9 +389,11 @@ uniform float normal_strength = 1.0;
 uniform vec4 mod = vec4(1.0);
 uniform float eye_glow = 1.4;
 uniform float sil = 0.06;              // słaba, chłodna sylwetka widoczna w całkowitej ciemności (jak warstwa `Silhouette` arkuszy HD w 2D)
+uniform vec3 sil_tint = vec3(0.55, 0.70, 1.0);   // barwa tej sylwetki; SPEC `back_lamp.tint`: mocniejsza chłodna robiła z czerwonego mięsa fioletowe
 uniform float flare = 0.0;             // 0..1: ciepła obwódka ciała tuż przed ciosem (SPEC `flare`), czytelna także w ciemności
 uniform float lit = 0.0;               // ciało świeci własnym kolorem (Ćma w snopie latarki — pył na skrzydłach)
 uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
+uniform float raw_sil = 0.0;           // słabe światło własne surowego ciała (SPEC `back_lamp.raw`), gdy lampa na grzbiecie nie świeci
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
@@ -414,10 +424,11 @@ void fragment() {
 	vec3 h = rgb2hsv(c);
 	float eye = smoothstep(0.05, 0.075, h.x) * (1.0 - smoothstep(0.17, 0.2, h.x)) * smoothstep(0.55, 0.68, h.y) * smoothstep(0.5, 0.65, h.z);
 	ALBEDO = c * clamp(mod.rgb, 0.0, 1.0);
-	EMISSION = c * eye * eye_glow + max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * vec3(0.55, 0.70, 1.0) * sil;
+	EMISSION = c * eye * eye_glow + max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * sil_tint * sil;
 	EMISSION += vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 	EMISSION += c * lit;
 	ALBEDO = mix(ALBEDO, vec3(0.34, 0.038, 0.026) * (0.10 + 3.4 * dot(c, vec3(0.333))), raw);
+	EMISSION += ALBEDO * raw * raw_sil;
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
 	float gore_k = 0.0;
 	if (gore.w > 0.0) {
@@ -888,6 +899,9 @@ var _back_lamp: OmniLight3D                  ## SPEC `back_lamp`: lampa górnicz
 var _back_glow: MeshInstance3D               ## żarzący się klosz w miejscu lampy
 var _back_bone := -1
 var _back_on := true                         ## płyta zadu cała (maska `shell`)
+var _back_rear := 0.0                         ## sin kąta tułowia od bioder do klatki: 0 na czterech łapach
+var _back_lift := Vector3.ZERO                ## m: o tyle światło lampy odsuwa się od klosza, żeby oświetlić brzuch
+var _back_level := -1.0                      ## 0..1: ile świeci lampa; −1 — jeszcze nieustalone (budowa modelu, restart): stan płyty od razu
 var _back_t := 0.0             ## numer płyty skorupy → materiał jej powierzchni (Łupacz, rig_lupacz.py wariant „shell”)
 var _b := {}                               ## nazwa kości (bez przedrostka) → indeks
 var _leg_len := {}
@@ -1052,7 +1066,8 @@ var _strike_out := 0.0                       ## px wypadu w tym ciosie
 var _surf := Vector2.ZERO                    ## styczna powierzchni pod ciałem w wyrobisku (enemy_mole.gd `surf_dir`; ZERO — poza strefą)
 var _dig_floor := -1.0                       ## px od środka ciała do ściany tunelu pod brzuchem (enemy_mole.gd `dig_floor`; −1 — brak)
 var _dig_sink := 0.0                         ## px: wygładzone zsunięcie modelu ku ścianie pod brzuchem
-const GRAB_LOWER := 7.0                      ## px: o tyle model siedzi w dołku przy chwycie
+const GRAB_LOWER := 9.5                      ## px: o tyle model siedzi w dołku przy chwycie
+const GRAB_PITCH := 30.0                     ## °: i o tyle zadziera przód, więc nad grunt wychodzą łeb i łapy
 var _ball_sp := 0                            ## Łupacz (L4): faza kuli w poprzedniej klatce — początek zwijania i leżenia liczony od zmiany
 var _ball_t0 := 0.0
 var _ball_ang := 0.0                         ## rad: obrót kłębka wg przebytej drogi
@@ -3715,6 +3730,7 @@ func setup(k: String, veiled := false) -> bool:
 			_back_lamp.light_color = Color(1.0, 0.6, 0.24)
 			_back_lamp.omni_range = BACK_LAMP_RANGE
 			_back_lamp.light_energy = BACK_LAMP_ENERGY
+			_back_lamp.light_volumetric_fog_energy = BACK_LAMP_FOG
 			_back_lamp.shadow_enabled = false
 			add_child(_back_lamp)
 			_back_glow = MeshInstance3D.new()
@@ -3847,6 +3863,8 @@ func _prepare_materials(veiled: bool) -> void:
 				sm.set_shader_parameter("ao_light", float(_spec.get("ao_light", AO_LIGHT)))
 			if _spec.has("sheen"):
 				sm.set_shader_parameter("sheen", float(_spec["sheen"]))
+		if _spec.has("back_lamp"):
+			sm.set_shader_parameter("sil_tint", _spec["back_lamp"]["tint"])
 		if _pins != null:
 			sm.set_shader_parameter("pin_lift", float((_spec["wounds"] as Dictionary).get("lift", 1.0)))
 		_mesh.set_surface_override_material(i, sm)
@@ -4033,6 +4051,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
+			if _burrow_clip == "" and _spec.get("burrow_clips", false):
+				_face = goal                           # wychodzi spod ziemi (chwyt, wynurzenie): od razu przodem, nie w obrocie z kierunku sprzed zanurzenia
 			if (tt > TURN_TIME or _blind != null) and _t > delta:
 				var ahead: Array = _spec.get("turn_ahead", [TURN_HEAD, TURN_CHEST])
 				_face_head = move_toward(_face_head, goal, delta * 2.0 / (tt * float(ahead[0])))
@@ -4135,6 +4155,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
 		if _spec.has("sil"):
 			sil = float(_spec["sil"]) * (1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0)
+		if _back_lamp != null:
+			sil = _back_sil()
 		for m in _mats:
 			var sm := m as ShaderMaterial
 			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a))
@@ -6401,6 +6423,7 @@ func revive() -> void:
 	_bdeath_mode = ""
 	_bdeath_frame = Transform3D.IDENTITY
 	_bdeath_lift = 0.0
+	_back_level = -1.0
 	_ball_sp = 0
 	_ball_ang = 0.0
 	_roll_exit_age = INF
@@ -6462,19 +6485,48 @@ func revive() -> void:
 
 ## Oczy Mimika: dwie świecące kulki przy głowie (model gracza nie ma świecących pikseli w teksturze).
 ## Lampa na skorupie (SPEC `back_lamp`): punkt z pozy spoczynkowej kości przeniesiony do jej bieżącej pozy; płomień benzyny lekko
-## migocze. Gaśnie po rozbiciu płyty zadu (lampa pęka, grzbiet płonie — enemy_mole.gd) i z martwym ciałem.
+## migocze. Po rozbiciu płyty zadu (lampa pęka, grzbiet płonie — enemy_mole.gd) i po śmierci dogasa przez BACK_LAMP_FADE s.
 func _place_back_lamp(delta: float) -> void:
 	_back_t += delta
 	var rest := _sk.get_bone_global_rest(_back_bone)
 	var pose := _sk.get_bone_global_pose(_back_bone)
 	var at: Vector3 = _sk.global_transform * (pose * (rest.affine_inverse() * (_spec["back_lamp"]["at"] as Vector3)))
-	var on := _back_on and (not _dead or _dead_t < 0.35)
-	_back_lamp.visible = on
-	_back_glow.visible = on
-	_back_lamp.global_position = at
+	var lit := _back_on and not _dead
+	if _back_level < 0.0:
+		_back_level = 1.0 if lit else 0.0
+	else:
+		_back_level = move_toward(_back_level, 1.0 if lit else 0.0, delta / (BACK_LAMP_RISE if lit else BACK_LAMP_FADE))
+	_back_lamp.visible = _back_level > 0.0
+	_back_glow.visible = _back_level > 0.0
+	var up := clampf(-_tilt.basis.y.y, 0.0, 1.0) if _dead or _ball_sp == EnemyDefs.Mole.SP_BELLY else 0.0
+	var hip := _sk.get_bone_global_pose(_back_bone).origin
+	var chest := _sk.get_bone_global_pose(_sk.find_bone("Chest")).origin
+	_back_rear = (chest - hip).normalized().y
+	var rear := smoothstep(0.35, 0.65, _back_rear) if is_finite(_motion_remaining) and not _dead and _sp == 0 else 0.0
+	_back_lift = _back_lift.lerp(BACK_LAMP_BELLY * up + BACK_LAMP_REAR * Vector3(signf(_face), 1.0, 1.0) * rear, 1.0 - exp(-14.0 * delta))
+	_back_lamp.global_position = at + _back_lift
 	_back_glow.global_position = at
+	var k := pow(_back_level, 1.4)
+	if not lit:
+		k *= 1.0 - 0.45 * smoothstep(0.0, 0.2, 1.0 - _back_level) * (0.5 + 0.5 * sin(_back_t * 27.0))      # resztka benzyny: płomień rwie się coraz niżej
+	(_back_glow.material_override as StandardMaterial3D).emission_energy_multiplier = 2.5 * k
 	var jolt := DIG_LAMP_DIP * exp(-_dig_age * 9.0) * (0.75 + 0.25 * sin(_back_t * 61.0)) if _sp < 0 and _dig_dir != Vector2.ZERO else 0.0
-	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt)     # cios: płomień szarpie się z grzbietem
+	k *= 1.0 + BACK_LAMP_UP * clampf(_back_lift.y / BACK_LAMP_BELLY.y, 0.0, 1.0)
+	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt) * k     # cios: płomień szarpie się z grzbietem
+
+## Światło własne skóry (`sil`) i surowego ciała bez lampy: rośnie, gdy ona dogasa. Na zwłokach wraca do zwykłej, ledwie widocznej sylwetki.
+func _back_sil() -> float:
+	var cfg: Dictionary = _spec["back_lamp"]
+	var k := 1.0 - clampf(_back_level, 0.0, 1.0) if _back_level >= 0.0 else 0.0 if _back_on else 1.0
+	if _dead:
+		k *= 1.0 - smoothstep(BACK_LAMP_FADE, BACK_LAMP_FADE + 1.5, _dead_t)
+	for i in _plate_mats:
+		(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw_sil", float(cfg["raw"]) * k)
+	return lerpf(0.06, float(cfg["sil"]), k)
+
+## Miejsce lampy na grzbiecie w świecie: stąd pali się ogień po jej rozbiciu (view3d.gd `mirror_burning`).
+func back_point() -> Vector3:
+	return _back_glow.global_position if _back_glow != null and _back_glow.is_inside_tree() else global_position
 
 ## Kolor żaru oczu i światła z pyska: SPEC `eye_color` [r, g, b] albo domyślny pomarańczowy.
 func _eye_color(fallback: Color) -> Color:
@@ -7015,7 +7067,7 @@ func _pose_burrower(anim: String) -> void:
 	if _grab_hold:
 		clip = "grip"
 		t = fmod(_t, _qlen(clip))
-		_tilt.position.y = -GRAB_LOWER * PX
+		_grab_sit(1.0)
 	elif _burrow_time >= 0.0:
 		clip = "emerge"
 		t = _burrow_time
@@ -7030,7 +7082,7 @@ func _pose_burrower(anim: String) -> void:
 	elif _grab_miss > 0.0:
 		clip = "grip"
 		t = 0.16 - _grab_miss
-		_tilt.position.y = -GRAB_LOWER * PX
+		_grab_sit(1.0)
 	elif _roll_drop:
 		clip = "curl"
 		t = _qlen(clip)
@@ -7070,7 +7122,7 @@ func _pose_burrower(anim: String) -> void:
 	_burrow_sample(clip, t)
 	var age := _t - _burrow_start
 	if _burrow_previous == "grip" and _grab_miss == 0.0 and clip in ["idle", "land", "walk", "turn"] and age < 0.12:
-		_tilt.position.y -= GRAB_LOWER * PX * (1.0 - smoothstep(0.0, 0.12, age))
+		_grab_sit(1.0 - smoothstep(0.0, 0.12, age))
 	elif _burrow_previous == "idle" and clip in ["walk", "trot", "bound"] and age < 0.14:
 		# Krótkie cofnięcie ciężaru przed odbiciem.
 		_tilt.position.x -= 0.028 * sin(PI * age / 0.14)
@@ -7080,6 +7132,12 @@ func _pose_burrower(anim: String) -> void:
 		_strike_tail()
 	_blend_roll_exit()
 	_burrow_hit()
+
+## Chwyt spod ziemi: zad z lampą zostaje w dołku, a nad grunt wychodzą łeb i łapy (`k` 0..1 — tyle tej pozy). Płasko opuszczony model
+## pokazywał cały pancerz, choć w chwycie płyty nie osłaniają.
+func _grab_sit(k: float) -> void:
+	_tilt.basis = Basis(Vector3.BACK, deg_to_rad(GRAB_PITCH) * k) * _tilt.basis
+	_tilt.position.y -= GRAB_LOWER * PX * k
 
 func _blend_roll_exit() -> void:
 	if _roll_exit_age >= BURROW_BLEND:
