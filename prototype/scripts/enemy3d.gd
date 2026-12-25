@@ -224,9 +224,11 @@ const SPEC := {
 	# Przegląd ruchu 2026-12-18: `wake` (E3), `turn_*` (E4), `track` i `awake_tics` (E5) opisane przy swoim kodzie; `clasp` — dłonie złożone
 	# [x od bioder, wysokość, rozstaw] w m modelu (`_biped_params`), `gesture_in` s wejścia gestu (`_advance_motion`), `hit_amp` — siła reakcji na trafienie, `death`: `knees` część upadku do
 	# klęku, `kpole` kierunek kolan w klęku, `start` / `contact` początek przewrotu i przejęcie ciężaru przez tułów (części czasu `dur`).
-	"kaplan": {"ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+	# Raport Kaplan-AAA etap 1: `eye_light` tylko na ciało i graczy, bez mgły — z domyślnej lampy (2,6 m, mgła) w każdej zapowiedzi świeciły na czerwono
+	# słupy, belki i grunt. Zasięg do uniesionych dłoni, `floor` — czytelny od pierwszej chwili zapowiedzi. `corpse_hold`: s leżenia widocznych zwłok (view3d.gd)
+	"kaplan": {"eye_light": {"range": 2.8, "energy": 3.4, "atten": 0.8, "fog": 0.0, "at": [0.24, 0.08, 0.32], "floor": 0.8}, "back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
-		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.6,
+		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.32,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
 		"prof": {"lean": 4.0, "lean_walk": 6.0, "hy": 0.42, "hz": 0.55, "sleep_lean": 14.0, "windup": "point"}, "clips": true, "attack_kind": "scream", "walk_clip": "human",
 		"sleep_pose": "kneel", "wake": {"dur": 1.0, "eyes": 0.5}, "turn_time": 0.45, "turn_lead": 0.35, "turn_step": 0.2, "turn_windup": true,
@@ -8989,14 +8991,14 @@ func _wake_pose(stand: Dictionary) -> Dictionary:
 		p["fR"] = (p["fR"] as Vector3) + Vector3(0.0, 0.30 * l2 * sin(PI * b), 0.0)      # kolano w górę, stopa łukiem nad ziemią
 	if c > 0.0:
 		var q := _blend_from(p, stand, c)
-		q["fR"] = k2["fR"]                                # podpora
+		q["fR"] = p["fR"]                                 # podpora; przyklęk (`b`) kończy się dopiero w 0,55, więc od razu `k2` przestawiało stopę i dłoń o 29 cm w klatce
 		var s := smoothstep(0.15, 0.75, c)
-		q["fL"] = (k2["fL"] as Vector3).lerp(stand["fL"], s) + Vector3(0.0, 0.18 * l2 * sin(PI * s), 0.0)
-		q["toeL"] = lerpf(float(k2["toeL"]), 0.0, smoothstep(0.1, 0.6, c))
+		q["fL"] = (p["fL"] as Vector3).lerp(stand["fL"], s) + Vector3(0.0, 0.18 * l2 * sin(PI * s), 0.0)
+		q["toeL"] = lerpf(float(p["toeL"]), 0.0, smoothstep(0.1, 0.6, c))
 		q["drop"] = lerpf(float(p["drop"]), float(stand["drop"]), c)
 		q["lean"] = float(q["lean"]) + 12.0 * sin(PI * minf(c / 0.7, 1.0))     # tułów nad przednią stopę, potem wyprost
 		q["shift"] = float(q["shift"]) + 0.12 * l1 * sin(PI * c)
-		q["hR"] = (k2["hR"] as Vector3).lerp(stand["hR"], smoothstep(0.35, 1.0, c))      # dłoń odpycha się od kolana
+		q["hR"] = (p["hR"] as Vector3).lerp(stand["hR"], smoothstep(0.35, 1.0, c))      # dłoń odpycha się od kolana
 		p = q
 	return p
 

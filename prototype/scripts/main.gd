@@ -6780,6 +6780,9 @@ func _on_peer_connected(id: int) -> void:
 		for vb in get_tree().get_nodes_in_group("boss"):
 			if vb.has_method("send_brood_to"):
 				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali
+		for pr in get_tree().get_nodes_in_group("enemies"):
+			if pr.get("kind") == "kaplan" and not pr.is_queued_for_deletion():
+				pr._beh.send_brood_to(id)            # Trzoski, które wezwał Kapłan
 		level.send_cabinets_to(id)
 		NoiseMgr._flares_rpc.rpc_id(id, NoiseMgr.flares)
 		_spawn_player(id)

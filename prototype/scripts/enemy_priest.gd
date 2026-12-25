@@ -20,6 +20,8 @@ var channel_hp := 0.0        ## HP na początku gestu wezwania (`summon.break`)
 var serial := 0              ## numer w nazwach wezwanych
 var bless_t := 0.0           ## s do następnego gestu leczenia
 var minions: Array = []      ## wezwani (serwer)
+## Licznik restartów misji (0–3, w migawce): żywy model nie przechodzi przez `revive`, więc po tym porzuca gest i rany z poprzedniej próby (enemy3d.gd).
+var resets := 0
 
 var tele_duration := 0.0
 var holding := false         ## stoi na progu dystansu (`chase_hold`); rusza dopiero, gdy cel odejdzie o `slack` px dalej
@@ -45,6 +47,7 @@ func reset() -> void:
 	tele_t = 0.0
 	summon_t = float(summon_cfg().get("first", 6.0))
 	waves = 0
+	resets = (resets + 1) & 3
 	minions.clear()
 	if e.is_inside_tree() and NoiseMgr.is_server():
 		if NoiseMgr.has_network():
@@ -179,8 +182,22 @@ func spawn_wave(spot: Vector2) -> void:
 func _minion_prefix() -> String:
 	return "PriestSpawn_%s_" % String(e.name)
 
+## Stan dla klientów: `resets`.
+func net_bits() -> int:
+	return resets
+
+func apply_net_bits(bits: int) -> void:
+	resets = bits & 3
+
+## Żywi wezwani dla dołączającego w trakcie walki (main.gd `_on_peer_connected`), jak wędrowcy Dyrektora: bez tego gryzły go niewidzialne Trzoski.
+func send_brood_to(peer_id: int) -> void:
+	for m in alive_minions():
+		if not m.is_queued_for_deletion():
+			e._priest_spawn.rpc_id(peer_id, String(m.name), m.global_position, m.hp)
+
 ## Wezwany na każdym peerze (`enemy.gd: _priest_spawn`): jak Trzoski bossa (`boss_base.gd: _summon`) — wie, gdzie są gracze, bez XP i łupu.
-func spawn_minion(n: String, pos: Vector2) -> void:
+## `hp` ≥ 0 — zastane zdrowie dla dołączającego: pierwsza paczka stanu nie udaje wtedy trafienia.
+func spawn_minion(n: String, pos: Vector2, hp := -1.0) -> void:
 	var lvl: Node = e.get_parent()
 	if lvl.has_node(n):
 		return
@@ -191,12 +208,17 @@ func spawn_minion(n: String, pos: Vector2) -> void:
 	m.summoned = true
 	m.position = pos
 	lvl.add_child(m)
+	if hp >= 0.0:
+		m.hp = hp
 	if NoiseMgr.is_server():
 		m.wake()
 		minions.append(m)
 
-## Usuwa wezwanych tego Kapłana (restart misji; `enemy.gd: _priest_clear`).
+## Restart misji na każdym peerze (`enemy.gd: _priest_clear`): usuwa wezwanych tego Kapłana i gasi falę krzyku oraz wiązki leczenia z poprzedniej próby.
 func clear_minions() -> void:
+	e._ring = 0.0
+	e._heal_fx_t = 0.0
+	e._heal_pts = PackedVector2Array()
 	for n in e.get_parent().get_children():
 		if String(n.name).begins_with(_minion_prefix()):
 			n.queue_free()
@@ -264,6 +286,7 @@ func server_facing() -> bool:
 	return true
 
 func view_extra(d: Dictionary) -> void:
+	d["resets"] = resets
 	if e._sp != 0:
 		d["windup_remaining"] = maxf(tele_t, 0.0)
 		d["windup_duration"] = tele_duration

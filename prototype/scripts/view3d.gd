@@ -2475,6 +2475,8 @@ func _sync_enemies(delta: float) -> void:
 				st["rested"] = true
 				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz"] else 4.0)
 				_resting_ids.append(id)
+				if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("corpse_hold"):
+					e.set("corpse_hold", float(Enemy3D.SPEC[String(info["kind"])]["corpse_hold"]))      # czas z danych modelu (Kapłan: 6 s jak inne duże ciała)
 				if _resting_ids.size() > MAX_RESTING_BODIES:
 					var old: Variant = _resting_ids.pop_front()
 					if _enemies.has(old) and is_instance_valid(_enemies[old][1]):

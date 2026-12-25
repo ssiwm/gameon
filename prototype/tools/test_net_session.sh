@@ -30,6 +30,8 @@
 #     dołączający przeszukuje go i serwer go chwyta — `grabbed` u klienta (M6). Powalony kolega (M9): Mimik `Y` leży jako powalony u klienta,
 #     podnoszenie [E] — chwyt.
 # 16. Ślepiec u klienta (raport Slepiec-AAA L1, tools/test_slepiec_net.gd): poza szarży razem z ruchem, uderzenie i ogłuszenie dopiero przy ścianie.
+# 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia ani fali krzyku z poprzedniej
+#     próby, dołączający dostaje wezwane Trzoski z ich zdrowiem.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
 # 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
@@ -543,6 +545,17 @@ wait $HOST
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_host.log" && ok "host: szarża Ślepca kończy się uderzeniem w ścianę" || fail "host: szarża Ślepca ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_host.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_client.log" && ok "klient: poza szarży z ruchem, uderzenie i ogłuszenie przy ścianie" || fail "klient: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_client.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_late.log" && ok "dołączający w trakcie ogłuszenia: widzi je od razu, bez uderzenia" || fail "dołączający: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_late.log" | tr '\n' ';'))"
+
+echo "== Kapłan u klienta =="
+godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=120 >"$LOG/priest_host.log" 2>&1 &
+HOST=$!
+sleep 4
+godot --headless --path . -s tools/test_kaplan_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m1 --port=8978 --autoquit=120 >"$LOG/priest_client.log" 2>&1
+godot --headless --path . -s tools/test_kaplan_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m1 --port=8978 --autoquit=90 --late >"$LOG/priest_late.log" 2>&1
+wait $HOST
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_host.log" && ok "host: Kapłan po restarcie misji zaczyna od nowa" || fail "host: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_host.log" | tr '\n' ';'))"
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_client.log" && ok "klient: po restarcie bez wiązki leczenia i fali krzyku Kapłana" || fail "klient: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_client.log" | tr '\n' ';'))"
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_late.log" && ok "dołączający: widzi Trzoski wezwane przed jego wejściem" || fail "dołączający: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_late.log" | tr '\n' ';'))"
 
 # Błąd GDScript może przerwać pojedynczą korutynę bez niezerowego kodu procesu.
 for f in "$LOG"/*.log; do
