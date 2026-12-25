@@ -2300,8 +2300,8 @@ func _sync_enemies(delta: float) -> void:
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
-		if bool(info.get("as_downed", false)) and String(info.get("outfit_model", "")) != String(e.get_meta("outfit", "")):
-			e.queue_free()                                                     # Mimik położył się jako powalony kolega (M9): model wroga od nowa w jego stroju
+		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
+			e.queue_free()                                                     # Mimik zmienił przebranie (co-op ↔ solo, M9; dołączający przed pierwszą paczką): model od nowa w tym stroju
 			_enemies.erase(id)
 			_estate.erase(id)
 			_resting_ids.erase(id)
@@ -2401,7 +2401,7 @@ func _sync_enemies(delta: float) -> void:
 				_front_nest = Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z)
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
-		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
+		var desired := pos + Vector3(float(e.get("hold_x")), -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
@@ -10795,6 +10795,9 @@ func _sync_downed() -> void:
 		if rise >= 0.0 and c.visible:
 			c.call("rise", rise, float(vi.get("since_reveal", 0.0)))
 			c.position.z = lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
+		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
+			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
+			c.position.z = CORPSE_Z
 
 ## Zaschnięta krew pod tułowiem (shader kałuży, `wet` = 0: matowa i ciemna). W geometrii mapy, jak kałuże — znika z mapą.
 ## `fed` (TRZOSEK_REST_PLAN.md T2): ciało je Trzosek — kałuża świeża (lśni), większa, pod brzuchem i bliżej płaszczyzny gry, w której stoi jedzący.

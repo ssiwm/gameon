@@ -91,6 +91,7 @@ func _face_dir() -> Vector3:
 
 ## Przed E2 audyt materiałów tylko raportował (`[MIMIC-3D] TODO`, bez FAIL); od E2 (1.7.856) to zwykłe asercje.
 const POLISH_E2 := true
+const PX_M := 1.8 / 22.0                      ## m na piksel symulacji
 
 func _polish(cond: bool, msg: String) -> void:
 	if POLISH_E2: _ok(cond, msg)
@@ -224,6 +225,53 @@ func _glow() -> void:
 		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 2.5 + i * DT})
 		_e.call("pose", DT, "attack", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
 	_ok(float(_e.get("_flare")) > 0.12 and _light_on(), "chwyt: obwódka i światło oczu przez cały chwyt")
+
+## Dłonie w chwycie sięgają ofiary od chwili kontaktu, z obu stron i na innej wysokości, a dołączający widzi pozę trzymania bez zdarzenia ciosu.
+func _hold() -> void:
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var worst := 0.0
+	var where := ""
+	var late := INF
+	for side: float in [1.0, -1.0]:
+		for at: Vector2 in [Vector2(12, 0), Vector2(20, 0), Vector2(26, 0), Vector2(26, 6), Vector2(26, 8), Vector2(26, -8), Vector2(20, 18), Vector2(20, -18)]:
+			var to := Vector2(at.x * side, at.y)
+			for i in 30:
+				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(INF, INF), "hold_step": 0.0})
+				_e.call("pose", DT, "idle", side < 0.0, Color.WHITE)
+			for i in 34:
+				var hit := i >= 24
+				if i == 24:
+					_e.call("trigger", "attack", "grab_hold")
+				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0 + i * DT, "winding": not hit, "windup_remaining": (24 - i) * DT,
+						"windup_duration": 0.4, "motion_action": "grab_hold", "hold_to": to, "hold_step": 10.0})
+				_e.call("pose", DT, "idle" if hit else "windup", side < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1 if hit else 0)
+				if i < 25:
+					continue
+				for hand in ["LeftHand", "RightHand"]:
+					var p := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position + Vector3(float(_e.get("hold_x")), 0.0, 0.0)
+					var feet := -to.y * PX_M
+					var gap := maxf(absf(p.x - to.x * PX_M) - 0.30, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
+					if gap > worst:
+						worst = gap
+						where = "%s klatka %d, dłoń %s" % [to, i - 24, p]
+	_ok(worst < 0.20, "chwyt: obie dłonie na tułowiu ofiary od kontaktu, 12–26 px, różnica wysokości do 18 px (najdalej %.2f m: %s)" % [worst, where])
+	_run_since(0.6, 5.0)
+	_ok(absf(float(_e.get("hold_x"))) < 0.001, "po chwycie obraz wraca na miejsce ciała")
+	for i in 30:                                  # bez `trigger`: dołączył w trakcie
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 99.0, "hold_to": Vector2(12, 0), "hold_step": 8.0})
+		_e.call("pose", DT, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
+	late = _hand_y()
+	_ok(late > 0.9 and String(_e.get("_clip")) == "attack", "dołączający w trakcie chwytu: ręce trzymają ofiarę (dłoń %.2f m)" % late)
+	_run_since(0.8, 5.0)
+	var lit_at := INF
+	for i in 24:                                  # zwykły zamach 0,4 s
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "winding": true, "windup_remaining": 0.4 - i * DT, "windup_duration": 0.4,
+				"motion_action": "jab", "hold_to": Vector2(INF, INF), "hold_step": 0.0})
+		_e.call("pose", DT, "windup", false, Color.WHITE)
+		if float(_e.get("_flare")) > 0.12:
+			lit_at = minf(lit_at, i * DT)
+	_ok(lit_at < 0.12, "zwykły cios: obwódka od początku zamachu (po %.2f s)" % lit_at)
 
 ## Zabity po przemianie: przedramiona, nakładka i leżący plecak zostają (do etapu 1 śmierć cofała przemianę w jednej klatce).
 func _death() -> void:
@@ -366,6 +414,7 @@ func _go() -> void:
 	var amount2 := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else -1.0
 	_ok(is_zero_approx(amount2), "restart: bez nakładki przemiany")
 	_glow()
+	_hold()
 	_death()
 	_from_ground()
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])

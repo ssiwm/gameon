@@ -2,8 +2,8 @@ extends SceneTree
 ## Mimik w pełnym widoku 3D (raport Mimik-AAA etap 1): prawdziwa misja 1.2 bez okna, w każdej klatce od demaskacji do 1,6 s liczone są jego
 ## widoczne ciała (leżące zwłoki, leżący powalony, model wroga). Zawsze dokładnie jedno: do etapu 1 powalony wstawał jako dwa ciała, a przy
 ## przejściu na model wroga znikał na 1–3 klatki. Wstający z ziemi nie ma broni w dłoniach, a przebrany nie świeci. Restart: znów leży.
-##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_view.gd -- --host --nobot --mission=z1_m2 --mimicseed=5 --view3dheadless --port=24925 [--mimicdowned=1]
-##   Bez `--mimicdowned=1`: Mimik-zwłoki z gniazda; z nim: powalony kolega. → ostatni wiersz: [MIMIC-VIEW] PASS / FAIL (n)
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_view.gd -- --host --nobot --mission=z1_m2 --mimicseed=5 --view3dheadless --port=24925 [--mimicdowned=1 | --who=y]
+##   Bez flagi: Mimik-zwłoki z gniazda; `--mimicdowned=1`: powalony kolega; `--who=y`: Mimik `Y` w solo (zwłoki). → ostatni wiersz: [MIMIC-VIEW] PASS / FAIL (n)
 var _fails := 0
 var _m: Node
 var _v: Node
@@ -50,13 +50,16 @@ func _bodies() -> Array:
 			out.append(n)
 	return out
 
+func _eye_lit(body: Node3D) -> bool:
+	return ((body.get("_model") as Node).find_child("body", true, false) as MeshInstance3D).layers & 2048 != 0
+
 func _place() -> void:
 	_p.set("hp", _p.get("MAX_HP"))
 	_p.set("velocity", Vector2.ZERO)
 	_p.global_position = _e.global_position + Vector2(-90.0, -0.5)
 
 func _run() -> void:
-	var downed := "--mimicdowned=1" in OS.get_cmdline_user_args()
+	var downed := "--mimicdowned=1" in OS.get_cmdline_user_args() or "--who=y" in OS.get_cmdline_user_args()      # Mimik `Y`, nie gniazdo
 	for i in 1500:
 		await process_frame
 		_v = _m.get_node_or_null("View3D")
@@ -82,6 +85,33 @@ func _run() -> void:
 	_ok(lying.size() == 1 and lying[0].get("kind") == "corpse", "leży jedno ciało (%d)" % lying.size())
 	if lying.size() == 1:
 		_ok(not (lying[0].get("_eye_light") as Light3D).visible, "leżący nie świeci")
+		# światło oczu innego wroga pada na aktorów (także prawdziwego powalonego), a na zwłoki nie: udawane nie mogą się nim zdradzić (uwaga 7 krytyka)
+		_ok(_eye_lit(lying[0]) == ("--mimicdowned=1" in OS.get_cmdline_user_args()), "leżący łapie światło oczu innych wrogów tylko jako powalony kolega")
+	if "--who=y" in OS.get_cmdline_user_args():
+		# solo ↔ co-op: model wroga czeka w stroju bieżącego przebrania (uwaga 6 krytyka)
+		var worn := []
+		for mode in ["stand", "corpse"]:
+			_e.get("_beh").call("_set_mode", mode, false)
+			for i in 16:
+				_place()
+				await process_frame
+			worn.append(String(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get_meta("outfit", "?")))
+		_ok(worn == ["", String((_e.get("_beh").get("corpse") as Node).get("outfit"))] and worn[1] != "", "zmiana przebrania zmienia strój modelu, który wstanie %s" % str(worn))
+	# restart misji w połowie wstawania: znów leży jedno ciało, bez światła, obwódki i pozy przemiany (uwaga 5 krytyka)
+	_e.call("wake", "near")
+	for i in 20:
+		_place()
+		await process_frame
+	var up := _bodies()
+	_ok(up.size() == 1 and float(up[0].get("rise_u")) > 0.1 and (up[0].get("_eye_light") as Light3D).visible and _eye_lit(up[0]), "wstaje i świeci")
+	_e.call("reset_enemy")
+	for i in 12:
+		_place()
+		await process_frame
+	var again := _bodies()
+	_ok(again.size() == 1 and again[0].get("kind") == "corpse" and float(again[0].get("rise_u")) < 0.0 and not (again[0].get("_eye_light") as Light3D).visible
+			and absf((again[0] as Node3D).position.z - (_v.get_script() as Script).get_script_constant_map()["CORPSE_Z"]) < 0.001
+			and is_zero_approx(float(((again[0].get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("flare"))), "restart w połowie wstawania: leży jak przedtem, nic nie świeci")
 	var counts := {}
 	var bad := []
 	var gun := false

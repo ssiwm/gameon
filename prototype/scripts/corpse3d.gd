@@ -235,6 +235,19 @@ func step_mimic(delta: float) -> void:
 static func echo_jerk(w: float) -> float:
 	return w * w * sin((1.0 - w) * TAU * ECHO_JERKS)
 
+## Światło oczu wrogów (EYE_LIT_LAYER) nie pada na prawdziwe zwłoki, więc udawane dostają tę warstwę dopiero, gdy wstają. Powalony kolega leży
+## na warstwie aktorów, którą to światło oświetla — jego udawacz ma ją od początku.
+func eye_light_layers(world_layer: int, actors_layer: int) -> void:
+	super(world_layer, actors_layer)
+	_eye_layer(pose_id == "downed")
+
+func _eye_layer(on: bool) -> void:
+	if _eye_light == null:
+		return
+	for n in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.layers = mi.layers | EYE_LIT_LAYER if on else mi.layers & ~EYE_LIT_LAYER
+
 ## Oczy przy kości głowy (przestrzeń szkieletu → węzeł modelu), widoczne tylko z połyskiem.
 func _place_mimic_eyes(shine := true) -> void:
 	var hp := _gp(_b["Head"])
@@ -335,6 +348,8 @@ func _rise_time(k: float) -> float:
 func rise(u: float, since: float) -> void:
 	if _sk == null:
 		return
+	if rise_u < 0.0:
+		_eye_layer(true)
 	rise_u = clampf(u, 0.0, 1.0)
 	var k := smoothstep(0.0, 1.0, rise_u)
 	_sk.reset_bone_poses()
@@ -383,6 +398,7 @@ func _rise_glow(since: float) -> void:
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
 	_rise_glow(-1.0)
+	_eye_layer(pose_id == "downed")
 	morph_overlay(0.0)
 	for e in _mimic_eyes:
 		e.scale = Vector3.ONE
