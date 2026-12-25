@@ -453,6 +453,16 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer.gd -- --host --nobot --mission=z1_m2 --port=24931 2>&1 | tee devourer.log
           grep -a "\[DEVOURER\] ==== PASS" devourer.log
           ! grep -a "SCRIPT ERROR" devourer.log
+      - name: Żerca — dłonie na kostkach ofiary, ciało na gruncie, stopy bez poślizgu, kroki po ujawnieniu (test_devourer_motion.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_devourer_motion.gd 2>&1 | tee devourer_motion.log
+          grep -a "\[DEVOURER-MOTION\] ==== PASS" devourer_motion.log
+          ! grep -a "SCRIPT ERROR" devourer_motion.log
+      - name: Żerca — ciągnięcie po schodach w prawdziwym widoku 3D, schowany i dołączający (test_devourer_view.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer_view.gd -- --host --nobot --mission=z1_m2 --view3dheadless --char3dheadless --port=24937 2>&1 | tee devourer_view.log
+          grep -a "\[DEVOURER-VIEW\] ==== PASS" devourer_view.log
+          ! grep -a "SCRIPT ERROR" devourer_view.log
       - name: Ślepiec — uderzenie w ścianę, poza szarży, krok w tył, wiszący łachman (test_slepiec_motion.gd)
         run: |
           godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_motion.gd 2>&1 | tee slepiec_motion.log

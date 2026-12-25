@@ -2223,6 +2223,11 @@ func apply_hidden() -> void:
 	if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
 		(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
 
+## Zwrot według serwera na każdym peerze: u klienta z ostatniej paczki (0, zanim dojdzie pierwsza). Nie zależy od drogi obrazu, którą
+## spóźniona paczka cofa o kilka px, ani od tego, czy ten peer widział wroga w ruchu (dołączający).
+func server_face() -> float:
+	return signf(_facing if NoiseMgr.is_server() else _net_face)
+
 ## Animacja: sen / zapowiedź / bieg / czuwanie. Kierunek z przesunięcia pozycji
 ## (u klientów prędkość wroga nie jest replikowana).
 func _update_sprite(delta: float) -> void:

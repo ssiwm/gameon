@@ -859,6 +859,9 @@ var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynn
 var grab_ground := false                     ## chwyt spod ziemi (Łupacz): nogi w gruncie, ciało zapada się zamiast wisieć
 var drag_lift := 0.0                         ## 0/1: leżący ciągnięty za kostki przez Żercę (player.gd `drag_face`): nogi uniesione do jego łap
 var _drag_lift_w := 0.0
+var drag_sit := 0.0                          ## m: podniesienie ciągniętego, żeby skóra leżała na gruncie, a nie 2 px w nim (view3d.gd `_sync_rigs`)
+const DRAG_SIT_MAX := 0.4                      ## m
+const DRAG_SIT_V := 0.8                        ## m/s
 const DRAG_LEG_LIFT := 15.0                  ## stopnie: nogi ciągniętego w górę — kostki z ok. 0,24 na 0,45 m, na wysokości łap Żercy (enemy3d.gd DRAG_HANDS_Y)
 const GROUND_SINK := 0.35                    ## m: o tyle zapada się chwycony spod ziemi przez cały chwyt (enemy_mole.gd GRAB_S)
 const GROUND_SINK_S := 3.0
@@ -1396,7 +1399,7 @@ static func ss_for_view(zoom: float, win_h: float) -> int:
 	return clampi(int(ceil(zoom * win_h / 360.0)), 3, ss_cap)
 
 static func available() -> bool:
-	return DisplayServer.get_name() != "headless" and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
+	return (DisplayServer.get_name() != "headless" or "--char3dheadless" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
 
 var _ss_now := 0
 
@@ -4931,6 +4934,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_knee_clear(delta)
 	_rag_apply(anim, delta)
 	_align_knees(true)
+	_drag_sit_step(delta)
 	_apply_fingers()
 	_apply_twist()
 	_pose_face(delta, theta)
@@ -5837,6 +5841,30 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			var h := Vector3(v.x, 0.0, v.z)
 			if h.length() > 0.05:
 				_rot_world(up_leg, h.normalized().cross(Vector3.UP), deg_to_rad(DRAG_LEG_LIFT) * smoothstep(0.0, 1.0, _drag_lift_w))
+
+## Kostki w świecie 3D (chwyt Żercy, view3d.gd `_drag_feet`): [lewa, prawa].
+func ankles() -> Array:
+	var to := _sk.global_transform
+	return [to * _gp(_b["LeftFoot"]).origin, to * _gp(_b["RightFoot"]).origin]
+
+## Skóra ciągniętego nad podłogą (raport Zerca-AAA etap 2, O4): poza „down” leży w gruncie, a ragdoll, który ją podnosił, przy ciągnięciu nie działa.
+## Najniższy punkt otoczki w układzie aktora — pochylenie ciała (`player.gd` `drag_tilt`) go nie zmienia.
+func _drag_sit_step(delta: float) -> void:
+	var want := 0.0
+	var actor := _rag_actor() if _drag_lift_w > 0.0 else null
+	if actor != null:
+		prepare_rag_hull()
+		if _rag_hull != null:
+			_rag_hull.tick(delta)
+			var low := _rag_hull.lowest_in(_sk, actor.global_transform.affine_inverse() * _sk.global_transform, true)
+			want = clampf(0.003 - low, 0.0, DRAG_SIT_MAX) if is_finite(low) else 0.0
+	drag_sit = move_toward(drag_sit, want, delta * DRAG_SIT_V)
+
+## Odrodzony po porwaniu (`player.gd` `_drag_reset`): bez uniesionych nóg i podniesienia, od razu.
+func drag_snap() -> void:
+	_drag_lift_w = 0.0
+	drag_lift = 0.0
+	drag_sit = 0.0
 
 ## Klipy biegu i marszu w kucki niosą barki ok. 13 cm przed miejscem, z którego rozgrywka liczy wylot, i skręcają ich linię, więc głowa trafia
 ## na chwyt i komorę. Kręgosłup ustawia linię barków jak w pozie nominalnej i prostuje się; nogi biegną bez zmian.
