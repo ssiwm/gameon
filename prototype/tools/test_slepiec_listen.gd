@@ -3,7 +3,7 @@ extends SceneTree
 ## czaszce, bo poza latarką widać prawie tylko ją: cichy dźwięk podrywa ją w górę (także gdy źródło jest z przodu), zapowiedź szarży zbija w dół, w nasłuchu
 ## stoi i skacze na boki, po zgubieniu śladu powoli opada. Ruch w pikselach ekranu 1080p (6 na px symulacji). Do tego: zapowiedź zaczęta w marszu,
 ## głowa przed barkami w zwrocie, pobudka z kucek bez skoku, pazury we śnie nad podłogą, żadna kość tułowia i rąk nie skacze.
-##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake|jaw]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
 const Defs := preload("res://scripts/enemy_defs.gd")
@@ -174,6 +174,8 @@ func _run() -> void:
 		_turn(0.0, Mind.COIL, 0.0)
 	if only in ["", "wake"]:
 		_wake()
+	if only in ["", "jaw"]:
+		_jaw()
 	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
@@ -396,6 +398,96 @@ func _again() -> void:
 			low = minf(low, (s[0] as Vector3).y)
 		_ok((was - low) * SCR <= 1.5, "drugi dźwięk po %.2f s: czaszka nie szarpie w dół (%.1f piksela, ≤ 1,5)" % [wait, (was - low) * SCR])
 		_smooth("drugi dźwięk po %.2f s" % wait)
+
+## Żuchwa (1.7.1051): kąt otwarcia w tej klatce (°).
+func _gape() -> float:
+	var sk: Skeleton3D = _e.get("_sk")
+	var q := sk.get_bone_pose_rotation(sk.find_bone("jaw"))
+	return rad_to_deg(2.0 * atan2(-q.z, q.w))
+
+## Środek żuchwy i środek czaszki w układzie kości głowy (m modelu): żuchwa ma naprawdę odejść od czaszki, a nie tylko mieć obróconą kość.
+func _chin() -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	var i := sk.find_bone("jaw")
+	return sk.get_bone_pose(i) * Vector3(0.10, -0.02, 0.0)
+
+func _pose_for(secs: float, dt: float, anim: String, mind: int, alive := true, sp := 0, left := NAN) -> void:
+	for i in int(round(secs / dt)):
+		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": alive, "mind": mind, "hear": _hear, "way": 1.0, "up": 0,
+			"winding": is_finite(left), "windup_remaining": left - (i + 1) * dt, "windup_duration": 0.35})
+		_e.pose(dt, anim, false, Color.WHITE, 0.0, 1, alive, 0.0, sp, mind == Mind.COIL, 0.0, 240.0 * dt if anim == "run" else 0.0)      # bieg bez drogi to dla modelu postój
+
+func _jaw() -> void:
+	_make()
+	var sk: Skeleton3D = _e.get("_sk")
+	var jaw := sk.find_bone("jaw")
+	_ok(jaw >= 0 and sk.get_bone_parent(jaw) == int((_e.get("_b") as Dictionary)["Head"]), "żuchwa: kość `jaw` pod czaszką (po rig_secondary.py i bake_enemy_ao.py trzeba puścić rig_jaw.py)")
+	if jaw < 0:
+		return
+	var mesh: MeshInstance3D = _e.get("_mesh")
+	var bones: PackedInt32Array = mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_WEIGHTS]
+	var held := 0
+	for i in bones.size():
+		var b := mesh.skin.get_bind_bone(bones[i])
+		if b < 0:
+			b = sk.find_bone(mesh.skin.get_bind_name(bones[i]))
+		held += 1 if b == jaw and weights[i] > 0.9 else 0
+	_ok(held >= 200, "żuchwa: %d wierzchołków idzie w całości za nią (≥ 200)" % held)
+	for quiet: Array in [["idle", Mind.REST], ["sleep", Mind.REST], ["walk", Mind.GO], ["walk", Mind.SEEK], ["idle", Mind.HARK], ["idle", Mind.FIGHT]]:
+		_pose_for(0.5, DT, quiet[0], quiet[1])
+		_ok(absf(_gape() + 8.0) < 0.1, "żuchwa: zamknięta w stanie %s/%d (%.1f°, −8)" % [quiet[0], quiet[1], _gape()])
+	var shut := _chin()
+	for hz: float in [30.0, 60.0, 120.0]:
+		for loud: Array in [["idle", Mind.COIL, "zapowiedź"], ["run", Mind.GO, "szarża"], ["windup", Mind.FIGHT, "zamach"]]:
+			_pose_for(0.5, 1.0 / hz, "idle", Mind.FIGHT)
+			_pose_for(0.05, 1.0 / hz, loud[0], loud[1])
+			var half := _gape()
+			_pose_for(0.1, 1.0 / hz, loud[0], loud[1])
+			var top := -INF
+			var low := INF
+			for i in int(0.25 * hz):
+				_pose_for(1.0 / hz, 1.0 / hz, loud[0], loud[1])
+				top = maxf(top, _gape())
+				low = minf(low, _gape())
+			_ok(half > 5.0 and half < 40.0 and low > 42.0 and top < 46.0 and top - low > 1.0, "żuchwa, %s, %.0f kl./s: po 0,05 s w drodze (%.0f°), od 0,15 s otwarta i drży (%.1f–%.1f°, 44 ± 1,6)" % [loud[2], hz, half, low, top])
+			_pose_for(2.0 / 30.0, 1.0 / hz, "attack", Mind.FIGHT)
+			_ok(absf(_gape() + 8.0) < 0.1, "żuchwa, %s, %.0f kl./s: cios zatrzaskuje ją w 0,07 s (%.1f°)" % [loud[2], hz, _gape()])
+	_pose_for(0.3, DT, "idle", Mind.COIL)
+	var gap := (_chin() - shut).length() * float(_e.get("_scale")) / PXM * SCR
+	_ok(gap >= 5.0, "żuchwa: broda odchodzi od czaszki o %.0f pikseli (≥ 5)" % gap)
+	for hz: float in [30.0, 60.0, 120.0]:
+		_pose_for(0.5, 1.0 / hz, "idle", Mind.FIGHT)
+		_pose_for(0.25, 1.0 / hz, "windup", Mind.FIGHT, true, 0, 0.35)
+		var wide := _gape()
+		_pose_for(0.1, 1.0 / hz, "windup", Mind.FIGHT, true, 0, 0.1)
+		_ok(wide > 42.0 and _gape() < 0.0, "żuchwa, zamach, %.0f kl./s: 0,1 s przed ciosem jeszcze otwarta (%.1f°), w chwili ciosu już zamknięta (%.1f°)" % [hz, wide, _gape()])
+	_pose_for(0.3, DT, "run", Mind.SKID)
+	var skid := _gape()
+	_pose_for(0.07, DT, "idle", Mind.REST, true, 4)
+	_ok(skid > 42.0 and absf(_gape() + 8.0) < 0.1, "żuchwa: w hamowaniu otwarta (%.1f°), ogłuszony o ścianę zamyka ją w 0,07 s (%.1f°)" % [skid, _gape()])
+	# ta sama poza z zamkniętą i otwartą paszczą (krok zegara 0): czaszka 8° w górę, a żuchwa zsunięta po łuku w przód i w dół, przed szyję
+	var pair := []
+	for open: float in [0.0, 1.0]:
+		(_e.get("_blind") as Object).set("gape", open)
+		_pose_for(DT, DT, "idle", Mind.FIGHT) if pair.is_empty() else null
+		(_e.get("_blind") as Object).set("gape", open)
+		_e.pose(0.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+		pair.append([sk.get_bone_pose_rotation(sk.get_bone_parent(jaw)), sk.get_bone_pose_position(jaw)])
+	var up: Quaternion = (pair[0][0] as Quaternion).inverse() * (pair[1][0] as Quaternion)
+	var lift := rad_to_deg(2.0 * atan2(up.z, up.w))
+	_ok(absf(lift - 8.0) < 0.5, "żuchwa: przy wrzasku czaszka idzie w górę o %.1f° (8 ± 0,5)" % lift)
+	var slid: Vector3 = (pair[1][1] as Vector3) - (pair[0][1] as Vector3)
+	_ok(slid.distance_to(Vector3(0.050, -0.047, 0.0)) < 0.005, "żuchwa: zsuwa się w przód i w dół %s m (0,050; −0,047), więc nie wchodzi w szyję" % slid)
+	_pose_for(0.3, DT, "idle", Mind.FIGHT)
+	_e.die()
+	_pose_for(0.3, DT, "death", Mind.REST, false)
+	var dead := _gape()
+	_pose_for(2.0, DT, "death", Mind.REST, false)
+	_ok(absf(dead - 44.0) < 0.1 and absf(_gape() - 44.0) < 0.1, "żuchwa: po śmierci opada i zostaje bez drżenia (%.1f°, po 2 s %.1f°)" % [dead, _gape()])
+	_e.revive()
+	_pose_for(0.2, DT, "idle", Mind.REST)
+	_ok(absf(_gape() + 8.0) < 0.1, "żuchwa: po restarcie misji znów zamknięta (%.1f°)" % _gape())
 
 func _wake() -> void:
 	_make()
