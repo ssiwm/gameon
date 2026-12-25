@@ -18,6 +18,7 @@ const Parts := preload("res://scripts/parts.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const StripBlade := preload("res://scripts/strip_blade.gd")
+const StripTip := preload("res://scripts/strip_tip.gd")
 const DIR := "res://art/char3d/strip/gunstrip_%s"
 const MM := 0.001
 const FOV := 14.0                             ## wąski kąt: części leżą w jednej płaszczyźnie i prawie nie mają skrótu (jak zdjęcie z instrukcji)
@@ -32,7 +33,6 @@ const PICK_LEAD := 34.0                       ## mm — część wybrana w oglę
 const OPEN_TIME := 1.1                        ## s — rozłożenie i złożenie w oględzinach
 const ZOOM_TIME := 0.35
 const HOLD := 0.15                            ## s — kadr zostaje przy częściach, aż kamera na pewno wróci do karty
-const AIM_EDGE := -34.0                       ## mm — na tej wysokości układu `field_view` stoi krawędź broni białej w zbliżeniu
 const TOOL_OFF := Vector3(150.0, -150.0, 70.0)  ## mm — skąd wchodzi narzędzie (prawy dół kadru)
 
 ## Materiały brył z kodu: [kolor, kolor startej krawędzi, metaliczność, chropowatość, ziarno wzdłuż części]
@@ -55,6 +55,7 @@ const MATS := {
 	"olive": [Color(0.112, 0.105, 0.048), Color(0.34, 0.33, 0.27), 0.25, 0.50, 0.4],         # lakier zbiornika miotacza: pod obejmami i w środku
 	"latex": [Color(0.50, 0.275, 0.055), Color(0.64, 0.42, 0.16), 0.0, 0.40, 0.0], "cord": [Color(0.40, 0.34, 0.23), Color(0.50, 0.44, 0.32), 0.0, 0.85, 0.3],      # cięgna i linka kuszy
 	"stone": [Color(0.150, 0.142, 0.132), Color(0.24, 0.23, 0.21), 0.0, 0.95, 0.0], "hone": [Color(0.40, 0.355, 0.275), Color(0.50, 0.46, 0.38), 0.0, 0.85, 0.0],      # tarcza i gruba strona osełki, drobna strona
+	"ash": [Color(0.185, 0.128, 0.078), Color(0.34, 0.25, 0.16), 0.0, 0.62, 1.0], "iron": [Color(0.27, 0.27, 0.275), Color(0.50, 0.50, 0.50), 0.55, 0.50, 1.0], "beech": [Color(0.40, 0.29, 0.175), Color(0.52, 0.40, 0.26), 0.0, 0.60, 1.0],      # czop i klin kilofa: świeże drewno
 	"fibre": [Color(0.085, 0.026, 0.018), Color(0.20, 0.09, 0.06), 0.0, 0.62, 0.6], "paper": [Color(0.42, 0.37, 0.27), Color(0.42, 0.37, 0.27), 0.0, 0.9, 0.0],      # fibra przekładek, etykieta tarczy
 	"gold": [Color(0.56, 0.35, 0.09), Color(0.86, 0.66, 0.34), 1.0, 0.27, 0.2],                # złocony odbłyśnik i zwierciadło
 }
@@ -157,6 +158,8 @@ const SWAP_SOUNDS := {"slide": [[0.03, "mech_bolt_back", 2, -9.0], [0.21, "pin_p
 	[0.94, "thread_turn", 2, -5.0]],
 	"hilt": [[0.02, "thread_turn", 2, -7.0], [0.06, "pin_punch", 3, -5.0], [0.09, "pin_punch", 3, -4.0], [0.12, "pin_punch", 3, -5.0], [0.20, "strip_click", 8, -5.0], [0.40, "strip_click", 8, -8.0],
 	[0.62, "strip_click", 8, -5.0], [0.78, "strip_click", 8, -6.0], [0.88, "pin_punch", 3, -5.0], [0.91, "pin_punch", 3, -4.0], [0.95, "thread_turn", 2, -6.0]],
+	"wedge": [[0.02, "pin_punch", 3, -5.0], [0.05, "pin_punch", 3, -5.0], [0.08, "pin_punch", 3, -6.0], [0.18, "strip_click", 8, -4.0], [0.42, "strip_click", 8, -8.0], [0.77, "strip_click", 8, -3.0],
+	[0.86, "pin_punch", 3, -4.0], [0.90, "pin_punch", 3, -3.0], [0.94, "pin_punch", 3, -2.0]],
 	"edge": [[0.16, "clean_brush", 3, -3.0], [0.29, "clean_brush", 3, -2.0], [0.42, "clean_brush", 3, -3.0], [0.55, "clean_brush", 3, -2.0], [0.68, "clean_brush", 3, -3.0]]}
 
 static var _data := {}                        ## klucz → układ z JSON ({} — broń bez widoku)
@@ -188,6 +191,7 @@ var blade: StripBlade                         ## krawędź broni białej (null �
 var _sw := {}                                 ## układ trwającej wymiany (`swap` broni palnej albo gniazdo z `swaps`)
 var _dull := 0.0                              ## stępienie na początku ostrzenia
 var _to_honed := false                        ## wymiana krawędzi: na „Honed edge” (false — z powrotem na fabryczną)
+var _roll := 0.0                              ## kilof: obrót wokół trzonka, żeby drugi szpic stanął przy tarczy [rad]
 var _follow := 0.0                            ## zbliżenie: miejsce krawędzi w środku kadru [mm]
 var _edge_done := false                       ## ostrzenie skończone: świeża krawędź zostaje, aż widok zniknie
 var _reach := Vector2.ZERO                    ## ostrzony odcinek krawędzi [mm]
@@ -291,7 +295,7 @@ func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
 	visible = false
 	job.foley.connect(func(a: String, b: int, c: float, d: float) -> void: foley.emit(a, b, c, d))
 	if data.has("edge"):
-		blade = StripBlade.new()
+		blade = StripTip.new() if (data["edge"] as Dictionary).values()[0].has("tip") else StripBlade.new()      # szpice kilofa albo krawędź wzdłuż głowni
 		blade.setup(data)
 	_asm = Node3D.new()
 	add_child(_asm)
@@ -693,58 +697,65 @@ func tick(delta: float, cut := false) -> void:
 	_place(e)
 	_tick_tools()
 	if blade != null:
-		var at := _asm.transform * _to_m(_tool_pose("disc", blade.part, float(_wk["q"])).origin) if grinding() else Vector3.ZERO
-		blade.tick(delta, at, grinding() and not cut, _sc)
+		var at := _tool_pose("disc", blade.part, float(_wk["q"])) if grinding() else Transform3D.IDENTITY
+		blade.tick(delta, _asm.transform * _to_m(at.origin), grinding() and not cut, _sc, at.basis.get_euler().z)
 
 ## Krawędź tej klatki (strip_blade.gd): stępienie, droga tarczy i osełki, a w zbliżeniu — środek kadru przy narzędziu.
 func _tick_edge(delta: float) -> void:
 	var dull := job.dirt0
+	_roll = 0.0
 	if _was == "clean":
 		if job.t >= 0.0:
 			_edge_done = job.t >= StripJob.BUILT
 		var u := 0.0
 		var s := 0.0
 		if job.works.size() == 2 and not (job.settled() and not _edge_done):
-			u = StripBlade.way(job.through(0))
-			s = StripBlade.way(job.through(1))
+			u = blade.way(job.through(0))
+			s = blade.way(job.through(1))
+			_roll = blade.rolled(job.through(0), job.through(1))
 			if job.undoing() > 0.0:                              # przerwane: postęp przepada, szczerby wracają
 				u *= job.undoing()
 				s *= job.undoing()
+				_roll *= job.undoing()
 			elif _edge_done:
 				u = 1.0
 				s = 1.0
 			if job.reduced and job.t >= 0.0:                     # „Ogranicz efekty”: bez drogi narzędzia, sama zmiana krawędzi
 				u = 1.0 if job.t >= job.moment(0, 1.0) else 0.0
 				s = 1.0 if job.t >= job.moment(1, 1.0) else 0.0
+				_roll = 0.0
 		blade.paint(_dull, u, s, _reach)
 		if not job.full and (job.t >= 0.0 or _edge_done):
-			_aim_at(lerpf(_reach.x, _reach.y, u) if s <= 0.0 else lerpf(_reach.y, _reach.x, s))
+			_aim_at(blade.along(u, s, _reach))
 	elif _by_tool():
-		var u := StripBlade.way(swap_t if mode == "swap" else 1.0)
+		var u := blade.way(swap_t if mode == "swap" else 1.0)
 		if job.reduced:
 			u = 1.0 if swap_t >= 0.5 else 0.0
 		blade.honed = not _to_honed
 		blade.paint(dull, u, u, _reach, 1.0 if _to_honed else 0.0)
 		blade.honed = _to_honed
 		_wk = {}
-		_aim_at(lerpf(_reach.x, _reach.y, u))
+		if mode == "swap" and not job.reduced:                   # po drugim szpicu kilof wraca do pozycji z imadła
+			_roll = blade.rolled(swap_t, clampf(inverse_lerp(0.88, 1.0, swap_t), 0.0, 1.0))
+		_aim_at(blade.along(u, 0.0, _reach))
 	else:
 		blade.paint(dull)
 	blade.spin += delta * 26.0
 
 ## Zbliżenie: broń przesuwa się tak, żeby miejsce `x` krawędzi stało pośrodku kadru.
 func _aim_at(x: float) -> void:
-	var mid := Vector3(x + (float(_rect[0]) + float(_rect[2])) * 0.5, (float(_rect[1]) + float(_rect[3])) * 0.5 + blade.edge_at(x).y - AIM_EDGE, 0.0)
+	var at := blade.focus(x)
+	var mid := Vector3(at.x + (float(_rect[0]) + float(_rect[2])) * 0.5, at.y + (float(_rect[1]) + float(_rect[3])) * 0.5, 0.0)
 	_to.origin = _center - _to_m(mid) * _sc
 	_follow = x
 
 ## Tarcza dotyka krawędzi: iskry w widoku, pętla szlifowania na stanowisku (station_state3d.gd).
 func grinding() -> bool:
-	return mode == "clean" and String(_wk.get("tool", "")) == "disc" and StripBlade.touching(float(_wk["q"]))
+	return mode == "clean" and String(_wk.get("tool", "")) == "disc" and blade.touching(float(_wk["q"]))
 
 ## Ile krawędzi jest już ostre: 0 — jak przed ostrzeniem, 1 — cała (liczba pod nazwą głowni).
 func sharpened() -> float:
-	return 1.0 if _edge_done else 0.7 * StripBlade.way(job.through(0)) + 0.3 * StripBlade.way(job.through(1)) if blade != null and _was == "clean" else 0.0
+	return 1.0 if _edge_done else 0.7 * blade.way(job.through(0)) + 0.3 * blade.way(job.through(1)) if blade != null and _was == "clean" else 0.0
 
 ## Sekundy do zetknięcia krawędzi z tarczą (ujemne — już po nim): wcześniej rusza silnik.
 func wheel_in() -> float:
@@ -835,6 +846,10 @@ func _pose_strip(delta: float, cut: bool) -> void:
 			_turns[n] = t
 			now.z += PICK_LEAD / _sc * smoothstep(0.0, 1.0, pw)
 			b = Basis(Vector3.RIGHT, t.y) * Basis(Vector3.UP, t.x) * b
+		if _roll != 0.0 and (job.names.is_empty() or job.is_core(n)):
+			var q := Basis(Vector3.RIGHT, _roll)
+			now = q * now
+			b = q * b
 		_pose_mm[n] = [now, place, w, b]
 
 func _pose_swap() -> void:
@@ -849,9 +864,13 @@ func _pose_swap() -> void:
 		"hilt":
 			_pose_hilt(f, sw, ss)
 			return
+		"wedge":
+			_pose_wedge(f, sw, ss)
+			return
 		"edge":
 			for n in parts:
-				_pose_mm[n] = [parts[n]["mm"], parts[n]["mm"], 1.0 if n == blade.part else 0.0, Basis.IDENTITY]
+				var q := Basis(Vector3.RIGHT, _roll)
+				_pose_mm[n] = [q * (parts[n]["mm"] as Vector3), parts[n]["mm"], 1.0 if n == blade.part else 0.0, q]
 			_wk = {"tool": "file", "part": blade.part, "q": f, "j": 0, "m": 1} if mode == "swap" and not job.reduced else {}
 			return
 		_:
@@ -1017,6 +1036,49 @@ func _pose_hilt(f: float, sw: Dictionary, ss: Callable) -> void:
 			pos += Vector3(park[b][0], park[b][1], side * float(at.call("open")) * (1.0 - float(at.call("shut")))) * Vector3(w, w, 1.0)
 		_pose_mm[n] = [pos, pos, w, turned]
 
+## Kiedy co się rusza przy wymianie głowicy kilofa: [początek, koniec] fazy.
+const WEDGE := {"out": [0.02, 0.12], "in": [0.80, 0.92], "off": [0.17, 0.32], "gone": [0.52, 0.64], "come": [0.30, 0.47], "seat": [0.62, 0.78]}
+const WEDGE_GAP := 0.03                       ## odstęp między kolejnymi klinami
+
+## Wymiana głowicy kilofa: kliny wychodzą z czoła trzonka i czekają nad nim, stara głowica zsuwa się z czopa i schodzi w dół, nowa przyjeżdża
+## z prawej i siada. Każda głowica ma inny koniec trzonka: bryły zamieniają się w chwili, gdy oko nowej zakrywa oba końce naraz.
+func _pose_wedge(f: float, sw: Dictionary, ss: Callable) -> void:
+	var at := func(k: String) -> float: return ss.call(float(WEDGE[k][0]), float(WEDGE[k][1]))
+	var ends: Dictionary = sw["ends"]
+	var end_of := func(n: String) -> Array: return ends[n.trim_prefix(_base(n)) if n != _base(n) else "base"]
+	var seat := float(sw["new"]) * (1.0 - float(at.call("seat")))
+	var cover := maxf(float(end_of.call(swap_old)[0]), float(end_of.call(swap_new)[0])) - float(end_of.call(swap_new)[1]) + 1.0
+	var changed := seat <= cover
+	for n in parts:
+		var p: Dictionary = parts[n]
+		var b := _base(n)
+		var node := p["node"] as Node3D
+		var pos: Vector3 = p["mm"]
+		var w := 0.0
+		var turned := Basis.IDENTITY
+		if n == swap_old:
+			w = at.call("off")
+			pos += Vector3(float(sw["off"]) * w, float(sw["gone"]) * float(at.call("gone")), 0.0)
+			node.visible = f < float(WEDGE["gone"][1])
+		elif n == swap_new:
+			w = 1.0 - float(at.call("seat"))
+			pos.x += seat + float(sw["come"]) * (1.0 - float(at.call("come")))
+			node.visible = f > float(WEDGE["come"][0])
+		else:
+			if _olds.has(n):
+				node.visible = not changed
+			elif _news.has(n):
+				node.visible = changed
+			if (sw["park"] as Dictionary).has(b):
+				var i := float(["pin_a", "pin_b", "wedge"].find(b))
+				w = float(ss.call(float(WEDGE["out"][0]) + WEDGE_GAP * i, float(WEDGE["out"][1]) + WEDGE_GAP * i)) - float(ss.call(float(WEDGE["in"][0]) + WEDGE_GAP * (2.0 - i), float(WEDGE["in"][1]) + WEDGE_GAP * (2.0 - i)))
+				var spot: Array = sw["park"][b]
+				var go := smoothstep(0.35, 1.0, w)
+				pos.x += 60.0 * smoothstep(0.0, 0.4, w)              # najpierw prosto z rzazu, potem łukiem przed głowicą na miejsce
+				pos = pos.lerp(Vector3(spot[0], spot[1], 0.0), go) + Vector3(0.0, 0.0, 70.0 * sin(PI * go))
+				turned = Basis(Vector3.RIGHT, deg_to_rad(float(p["d"].get("tilt", 0.0))) * go)
+		_pose_mm[n] = [pos, pos, w, turned]
+
 ## Ustawia węzły z `_pose_mm`; magazynek jedzie z płótna razem z pokazaniem widoku (`e`).
 func _place(e: float) -> void:
 	var feed := _feed != Transform3D.IDENTITY and e < 1.0
@@ -1073,14 +1135,17 @@ func _tick_tools() -> void:
 		var q := float(wk["q"])
 		var j := int(wk["j"])
 		var pose := _tool_pose(t, String(wk["part"]), q)
-		var away := Transform3D(pose.basis, pose.origin + (TOOL_OFF if t != "rod" else Vector3(330.0, 0.0, 0.0)) / _sc)
+		var off := TOOL_OFF if t != "rod" else Vector3(330.0, 0.0, 0.0)
+		if blade != null and t in ["stone", "file"] and blade.hand_from() != Vector3.ZERO:
+			off = blade.hand_from()
+		var away := Transform3D(pose.basis, pose.origin + off / _sc)
 		var prev := _prev_same(t, j)
 		var from := _tool_pose(t, prev, 1.0) if prev != "" else away
 		var xf := from.interpolate_with(pose, smoothstep(0.0, 0.16, q))
 		if not _next_same(t, j):
 			xf = xf.interpolate_with(away, smoothstep(0.86, 1.0, q))
 		if t == "disc":
-			away = Transform3D(pose.basis, pose.origin + Vector3(0.0, -170.0, 30.0) / _sc)
+			away = Transform3D(pose.basis, pose.origin + blade.away() / _sc)
 			xf = away.interpolate_with(pose, smoothstep(0.0, StripBlade.IN, q)).interpolate_with(away, smoothstep(StripBlade.OUT, 1.0, q))
 		var big := float(data.get("tool_scale", 1.0)) if t != "rod" else 1.0      # przy karabinie szczotka i szmatka ginęłyby w kadrze
 		node.transform = _asm.transform * Transform3D(xf.basis.scaled_local(Vector3.ONE * big), _to_m(xf.origin))
@@ -1178,7 +1243,9 @@ func labels() -> Array:
 		var ps: Array = _pose_mm[n]
 		var a := smoothstep(0.86, 1.0, float(ps[2]))
 		if _was == "swap":
-			if n == "slide" or n == "frame" or (_olds.has(n) and n != swap_old) or (_news.has(n) and n != swap_new):
+			if String(_sw.get("kind", "")) == "wedge" and (_sw["park"] as Dictionary).has(_base(n)):
+				pass                                             # kliny: widać tylko jeden zestaw naraz
+			elif n == "slide" or n == "frame" or (_olds.has(n) and n != swap_old) or (_news.has(n) and n != swap_new):
 				a = 0.0
 			elif String(_sw.get("kind", "slide")) == "hilt" and n != swap_old and n != swap_new and not d.has("slabel") and not _base(n) in ["guard", "rivet_a"]:
 				a = 0.0
@@ -1190,6 +1257,8 @@ func labels() -> Array:
 		var field := _was == "clean" and not job.full
 		var tag: Array = d["ftag"] if field and d.has("ftag") else d["stag"] if _was == "swap" and d.has("stag") else d["tag"]
 		var at: Vector3 = ps[0]
+		if d.has("aim"):                                        # wygięta część (głowica kilofa): kreska dochodzi do ramienia, nie do pustego środka
+			at += Vector3(d["aim"][0], d["aim"][1], 0.0)
 		var st := ""
 		if not wk.is_empty() and String(wk["part"]) == n:
 			st = "now"
@@ -1199,9 +1268,9 @@ func labels() -> Array:
 			st = "sel"
 			at = (_pose_mm[sel] as Array)[0]
 		if following():                                          # zbliżenie: podpis głowni przy narzędziu, nie w środku długiej części
-			var by := Vector3(_follow + float(d["ftag"][0]), blade.edge_at(_follow).y + float(d["ftag"][1]), 0.0)      # pod krawędzią, obok narzędzia: na stali napis ginie
-			var x := maxf(by.x + 14.0, float((blade.data[blade.part] as Dictionary)["x0"]) + 8.0)
-			at = Vector3(x, blade.edge_at(x).y + 6.0, 0.0)
+			var m := blade.mark(_follow, d.get("ftag", []))
+			at = Vector3(m[0].x, m[0].y, 0.0)
+			var by := Vector3(m[1].x, m[1].y, 0.0)
 			out.append({"id": n, "text": _label(n, true), "at": _world(_asm.transform * _to_m(at)), "tag": _world(_asm.transform * _to_m(by)), "state": st, "a": a, "wear": ""})
 			continue
 		var spot: Vector3 = (ps[0 if _was == "look" else 1] as Vector3) + Vector3(tag[0], tag[1], 0.0)

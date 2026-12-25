@@ -179,9 +179,19 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Pułapki:** import Godota gubi węzeł z końcówką `_wheel` (koło pojazdu), stąd narzędzie `disc`. Faza odchylona w dół odbija ciemny dół kadru i jest czarna, dlatego normalna
   idzie ku lampie. Płaskie części z otworami potrzebują normalnych ważonych polem (`even`).
 
-### E4 — dalej
+### E4 — broń biała: kilof (1.7.1056)
 
-1. Kilof: ten sam widok, osobny PR.
+- **Części:** 5 — trzonek z czopem i rzazem, głowica, klin drewniany, dwa kliny stalowe; w pliku 15 brył (każda głowica ma własny koniec trzonka i kliny).
+  Z modelu gry są trzonek i głowice, czop, oko i kliny z kodu. `gunstrip_kilof.glb`: 120 tys. trójkątów, 3,2 MB.
+- **Szpice** (`strip_tip.gd`, następca `strip_blade.gd`): stępienie spłaszcza czubek w siatce (shader wierzchołków), szlif zaczyna się od nasady szpica i dochodzi do czubka.
+  Dwa szpice robi się bez przestawiania tarczy: głowica (w zbliżeniu cały kilof) obraca się o pół obrotu wokół trzonka. Ostrzenie poniżej 3 s pokazuje jeden szpic.
+- **Wymiana głowicy** („wedge”, `_pose_wedge`): model głowicy z Meshy ma w sobie kawałek trzonka przed okiem i za okiem, a w każdej głowicy inny. To drewno przeszło do trzonka,
+  więc odmiany trzonka zamieniają się dokładnie wtedy, gdy oko nowej głowicy zakrywa oba końce (`ends` układu).
+- **Pola układu:** `ends` (fazy pełnej rozbiórki, gdy części jest mało), `edge` z `tip` / `tips` / `rows` (obrys szpica od czubka), `aim` (miejsce, do którego dochodzi kreska podpisu).
+
+### E5 — dalej
+
+1. Wszystkie bronie gry są w tym widoku.
 2. Wymiana pozostałych gniazd w tym samym widoku.
 3. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
 
@@ -192,6 +202,6 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
    a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
    `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka, `forward` — ruch do przodu zamiast do tyłu), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
    z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno), `twin` — jednakowe części pod jednym podpisem, `tilt` — pochylenie wokół osi lufy.
-2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta`, import headless, `python tools/tex_vram.py --check`.
+2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta|kilof`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
 4. Zestawy części w `KITS` / `SWAPS` testu; test znajduje układy sam i zgłasza brak zestawu.
