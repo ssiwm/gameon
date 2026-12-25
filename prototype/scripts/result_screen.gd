@@ -676,7 +676,7 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 			sub = "Night Shift — the next one is harder."
 	elif kind == "boss":
 		title = "THE LEECH IS DEAD"
-		sub = "The hall is quiet again — only the water drips."
+		sub = "The hall is quiet again — only the water drips. Faint carrier on 106.8 MHz from across the river: a church bell in the fog."
 	md["title"] = _tr(title)
 	md["sub"] = _tr(sub) if sub != "" else ""
 	# wpis radiowy (§15 pomysł 5): kanał z mapy (stały dla mapy); przerwana seria Nocnego Dyżuru — cisza w eterze („dead air”)
@@ -1071,6 +1071,7 @@ func _rebuild() -> void:
 	_anim(title, T_TITLE, "title")                 # bez dźwięku: tytuł niesie wejście kadencji wyniku (Audio.music_result)
 	if String(model["sub"]) != "":
 		_sub = UiTheme.whisper(UiTheme.label(String(model["sub"]), _f(10), UiTheme.BONE_DIM, HORIZONTAL_ALIGNMENT_CENTER))
+		_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_top.add_child(_sub)
 	if bool(model["demo_footer"]):
 		_top.add_child(UiTheme.heading("THANKS FOR PLAYING THE DEMO", _f(8), UiTheme.TEXT, HORIZONTAL_ALIGNMENT_CENTER))

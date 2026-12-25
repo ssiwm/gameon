@@ -13,10 +13,13 @@ const Weapons := preload("res://scripts/weapons.gd")
 const ID := "z1_b1"
 const TITLE := "B1  THE LEECH"
 const OBJECTIVE := "boss"
-const RADIO := ["...the water moves on its own. Don't wade in the dark.", "Flares show its shadow. Shoot it when it shows."]
+const RADIO := [
+	"…the drainage hall under the river is flooded. The water moves on its own — don't wade in the dark.",
+	"Flares show its shadow. Clear the hall so we can cross to the village on the far bank.",
+]
 const RACKS := false
 const AMBIENT := Color(0, 0, 0, 0)
-const BRIEF := "Something lives in the flooded hall. Light shows its shadow under the water, but it only takes full damage when it surfaces — bait the ambush, then hit it. Watch the tide."
+const BRIEF := "The Leech lurks in the flooded pump hall under the river. Light shows its shadow under the water, but it only takes full damage when it surfaces — bait the ambush, then hit it. Watch the tide."
 const ENEMY_HP := 1.0
 const UNDERGROUND_ROW := 99
 const MOONLIGHT := false                   ## hala w skale: światło księżyca nie rzuca cienia, więc świeciło przez strop i barwiło podłogę na granatowo

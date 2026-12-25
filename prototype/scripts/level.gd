@@ -288,6 +288,12 @@ func load_map(id: String) -> void:
 	_load(id)
 	map_changed.emit(id)
 
+## Linie radia dla bieżącej mapy (kryjówka dobiera treść progresywnie wg postępu kampanii w `Scrap.cleared`).
+func radio_lines() -> Array:
+	if map_id == "z1_hub":
+		return MAPS["z1_hub"].radio_for(Scrap.cleared)
+	return radio
+
 func _load(id: String) -> void:
 	var m = MAPS[id]
 	map_id = id

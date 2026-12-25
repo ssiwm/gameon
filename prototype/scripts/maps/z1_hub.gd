@@ -98,8 +98,26 @@ const FRONT := [
 	{"set": "bunker", "c0": 0, "c1": 52, "r0": 9, "r1": 14, "shell": true, "build": "vault", "bays": [10, 20, 28, 41], "cut_cols": false, "ribs": RIBS},      # piwnica
 ]
 const FRONT_SKIP := []                     ## [c0, c1] bez pierwszego planu
-## Radio: kolejne linie pokazuje HUD w pierwszych sekundach pobytu.
-const RADIO := ["...the transmitter is still humming. Whatever listens out there heard it too.", "Restock. Swap guns at the armory. Check the board for the next job."]
+## Radio: kolejne linie pokazuje HUD w pierwszych sekundach pobytu (progresywnie wg postępu kampanii w `Scrap.cleared`).
+const RADIO := [
+	"Old Facility 86 listening bunker, edge of the Kęszyca sector. Don't touch door D-7 in the engine room.",
+	"Restock. Swap guns at the armory. Check the board for the next job.",
+]
+const RADIO_AFTER_M2 := [
+	"…the relay mast is still humming. Whatever listens out there heard it too.",
+	"Restock. Swap guns at the armory. Check the board for the next job.",
+]
+const RADIO_AFTER_B1 := [
+	"The river crossing is open. 106.8 MHz carries a bell tolling in the dead village beyond the trees.",
+	"Restock. Swap guns at the armory. Check the board for the next job.",
+]
+
+static func radio_for(cleared: Dictionary) -> Array:
+	if cleared.has("z1_b1"):
+		return RADIO_AFTER_B1
+	if cleared.has("z1_m2"):
+		return RADIO_AFTER_M2
+	return RADIO
 const RACKS := true                       ## broń z „g" stoi w miejscu (ekspozycja)
 const CABINET_SLOTS := 3                  ## każde „g" to gablota na tyle broni (cabinet.gd); 3 gabloty × 3 = WEAPONS
 const AMBIENT := Color(0.15, 0.108, 0.075, 1.0)     ## cieplejsza i jaśniejsza ciemność: tu jest bezpiecznie

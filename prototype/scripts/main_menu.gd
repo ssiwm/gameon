@@ -665,10 +665,10 @@ func _map_title(id: String) -> String:
 	return tr(String(s.get_script_constant_map().get("TITLE", id))).replace("  ", " ")
 
 const _NOTES := [
+	"Intercept #14/87, 87.1 MHz: 40 seconds of breathing. Then: “Don't shoot. He can't see. He hears.”",
+	"Site 3003 / Facility 86 — fourteen days of dead air. On civilian maps, this grid is only forest.",
+	"Patrol Seven, Unit 2187: last signal 4 Oct 1987. Do not answer voices from the trees.",
 	"Extraction complete. Nobody went down. It heard us anyway.",
-	"Patrol Seven, do you read? ...we went into the trees.",
-	"Don't shoot unless you must. Noise carries.",
-	"Crouch and the dark can't hear you.",
 	"If you hear it breathing, it has already found you.",
 ]
 

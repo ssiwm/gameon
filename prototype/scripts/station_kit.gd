@@ -60,7 +60,7 @@ class StationPlate extends PanelContainer:
 		var p: Array = PLATES.get(mode, PLATES["bench"])
 		code.text = String(p[0])
 		squad = mode == "locker"
-		sub.text = tr("SQUAD “QUIET HOUR” · PERSONAL LOCKER") if squad else String(p[1])
+		sub.text = tr("SQUAD “SILENT HOUR” · PERSONAL LOCKER") if squad else String(p[1])
 		_restyle()
 		queue_redraw()
 	func _restyle() -> void:

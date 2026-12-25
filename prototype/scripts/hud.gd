@@ -2604,9 +2604,12 @@ func _post_title(m: Node) -> void:
 			lines.append(tr("The first mission — no modifiers"))
 	else:
 		head = String(lvl.title) if lvl != null else ""
-		if lvl != null and not (lvl.radio as Array).is_empty():
+		var rlines: Array = []
+		if lvl != null:
+			rlines = lvl.radio_lines() if lvl.has_method("radio_lines") else (lvl.radio as Array)
+		if not rlines.is_empty():
 			kicker = tr("RADIO")
-			for rl in lvl.radio:
+			for rl in rlines:
 				lines.append(tr(String(rl)))
 	if not NightShift.active and Weather.active_id() != "":
 		lines.append(tr("WEATHER — %s: %s") % [tr(Weather.name_of(Weather.active_id())), tr(Weather.text_of(Weather.active_id()))])     # złożony wiersz: etykieta sama go nie przetłumaczy
@@ -2645,9 +2648,9 @@ func _drive_prompt() -> void:
 		col = cur.get("color", UiTheme.TEXT)
 	if wipe_left <= 0.0 and m != null and m.banner_visible() and not _inspect.visible and not in_range:
 		_post_title(m)
-	# ostatnia transmisja patrolu w finale misji 1.1 (zamiast baneru tytułu)
+	# transmisja centrali w finale misji 1.1 (zamiast baneru tytułu)
 	if wipe_left <= 0.0 and m != null and m.finale_radio_line() != "":
-		Msg.hold("hud.finale", Msg.Ch.TITLE, tr("PATROL SEVEN — RADIO"), {"sub": m.finale_radio_line(), "kicker": tr("RADIO"), "style": Msg.Style.DANGER, "prio": 80, "log": true, "icon": "glyph:radio"})
+		Msg.hold("hud.finale", Msg.Ch.TITLE, tr("BASE — RADIO"), {"sub": tr(m.finale_radio_line()), "kicker": tr("RADIO"), "style": Msg.Style.DANGER, "prio": 80, "log": true, "icon": "glyph:radio"})
 	_prompt_card.visible = text != ""
 	if _prompt_card.visible:
 		_prompt.text = "[center]" + UiTheme.keycaps(text) + "[/center]"
