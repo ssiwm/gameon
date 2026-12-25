@@ -958,7 +958,7 @@ func _burrow_fx(event: String) -> void:
 		au.play_variant_at("claw_scrape", 3, spot, au.BUS_WORLD, -4.0, randf_range(0.95, 1.05))      # sygnatura: trzy pociągnięcia pazurów
 	elif event == "emerge":
 		au.play_at("collapse", at, au.BUS_WORLD, -5.0, 1.35)
-		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, -3.0, randf_range(0.9, 1.0))
+		_squeal(au, at, -3.0, randf_range(0.9, 1.0))
 		vfx.chips(e.get_parent(), at + Vector2(0.0, -8.0), Vector2.UP, Color(0.36, 0.32, 0.27), 12, "chip", 120.0, Vector2(1.0, 2.2))
 	else:
 		au.play_variant_at("dig_gravel", 3, at, au.BUS_WORLD, -6.0, 0.5)
@@ -993,7 +993,7 @@ func _grab_fx(event: String) -> void:
 		au.play_variant_at("mole_grab", 2, at, au.BUS_WORLD, -2.0, randf_range(0.95, 1.05))
 	else:
 		au.play_variant_at("dig_gravel", 3, at, au.BUS_WORLD, -4.0, 0.6)
-		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, -3.0, randf_range(0.9, 1.0))
+		_squeal(au, at, -3.0, randf_range(0.9, 1.0))
 
 ## Tłumaczenie tekstu UI (zachowanie to RefCounted bez `tr`).
 func tr_ui(text: String) -> String:
@@ -1067,7 +1067,16 @@ func fx(event: String) -> void:
 	if au == null:
 		return
 	au.play_variant_at("shell_crack", 2, at, au.BUS_WORLD, -2.0, randf_range(0.94, 1.06))      # łupek pęka wzdłuż warstw (bake_sfx.py `_build_shell`)
-	au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, -4.0, randf_range(0.95, 1.08))
+	_squeal(au, at, -4.0, randf_range(0.95, 1.08))
+
+## Pisk przy pęknięciu płyty, wynurzeniu i rozbiciu. Zdarzenie idzie pewnym pakietem, a śmierć zwykłym, więc bywa spóźnione: zabity już nie piszczy.
+func _squeal(au: Node, at: Vector2, vol: float, pitch: float) -> void:
+	if e.alive:
+		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, vol, pitch, 0.06, e.get_instance_id())
+
+## Kula, która łamie płytę i zabija, nie zostawia pisku pod głosem śmierci.
+func cries() -> Array:
+	return ["lupacz_squeal"]
 
 func tick_special(delta: float) -> bool:
 	_clock += delta
@@ -1953,7 +1962,7 @@ func _roll_fx(event: String) -> void:
 		au.play_variant_at("shell_curl", 2, at, au.BUS_WORLD, -2.0, randf_range(0.95, 1.05))
 	elif event == "rcrash":
 		au.play_variant_at("shell_crack", 2, at, au.BUS_WORLD, -9.0, randf_range(0.85, 0.95))
-		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, -5.0, randf_range(1.0, 1.1))
+		_squeal(au, at, -5.0, randf_range(1.0, 1.1))
 	elif event == "rhit":
 		au.play_variant_at("shell_ricochet", 3, at, au.BUS_WORLD, -4.0, randf_range(0.6, 0.7))
 
