@@ -164,6 +164,9 @@ func present(_delta: float) -> void:
 			_hush(["sleep"])
 		_throat = st
 
+func own_throat() -> bool:
+	return bool(e._def.get("voice_breath", false))
+
 func speak(event: String) -> bool:
 	if not bool(e._def.get("voice_breath", false)) or not THROAT.has(event):
 		return true
