@@ -124,6 +124,7 @@ var _poses: Array = []
 var _met := false             ## klient: była już paczka o tym wrogu (dołączający nie słyszy śmierci sprzed swojego przyjścia)
 var _gone := false            ## klient: zginął, zanim ten gracz dołączył (`set_fallen`): bez efektów, bez upadku i bez ciała
 var _dead_t := -1.0           ## klient: znacznik czasu śmierci z serwera; żywy stan nie nowszy od niego jest spóźniony i nie wskrzesza (`_sync`)
+var _live_t := -1.0           ## klient: znacznik ostatniego przyjętego żywego stanu; starsza od niego śmierć jest sprzed restartu misji (`_fell`)
 var _sent_t := -1.0           ## serwer: znacznik ostatniego wysłanego stanu (`_state`), śmierć nigdy nie dostaje wcześniejszego
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
@@ -1989,6 +1990,8 @@ func _state() -> Array:
 ## Śmierć u klienta: ten sam stan co `_sync`, ale z potwierdzeniem odbioru. Idzie innym kanałem, więc żywy stan sprzed śmierci może dojść po niej.
 @rpc("authority", "call_remote", "reliable")
 func _fell(state: Array) -> void:
+	if float(state[STATE_T]) < _live_t:
+		return                            # śmierć sprzed restartu misji, ponowiona po zgubieniu: ten wróg już wstał
 	_dead_t = float(state[STATE_T])
 	callv("_sync", state)
 
@@ -2004,8 +2007,10 @@ func set_fallen(state: Array) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0, new_hit_zone := 0, new_hit_at := Vector2.ZERO) -> void:
-	if is_alive and t >= 0.0 and t <= _dead_t:
-		return
+	if is_alive and t >= 0.0:
+		if t <= _dead_t:
+			return
+		_live_t = maxf(_live_t, t)
 	var met := _met
 	_met = true
 	_remote_pos = pos
