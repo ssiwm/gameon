@@ -456,6 +456,7 @@ func _killed(tag: String, far := 0.0) -> void:
 		if _log != null: _log.store_line("zabity %s f=%d view=%s w=%.2f %s" % [tag, i, _me.view_pos(), _me._drag_w, now])
 	var lies: float = prev["p.Hips"].y
 	check("zabity %s: puszczona ofiara nie podskakuje" % tag, rose - lies < 2.2, "biodra do %.1f px ponad miejsce, w którym leżą" % (rose - lies))
+	check("zabity %s: Żerca pada bez skoku" % tag, top[0][0] < 4.05, "%.1f px (%s) na klatkę" % top[0])
 	check("zabity %s: ofiara wraca bez skoku" % tag, top[1][0] < 4.05, "%.1f px (%s) na klatkę, z %.0f px" % [top[1][0], top[1][1], way])
 	var near := INF
 	for k in ["Hips", "Head", "Spine2"]: near = minf(near, (_bone(e, k).x - _me.view_pos().x) * -face)
@@ -467,7 +468,8 @@ func _killed(tag: String, far := 0.0) -> void:
 	var head := _bone(e, "Head").y - low
 	var chest := _bone(e, "Spine2").y - low
 	var skull: float = (e._sk.global_transform * e._gp(e._b["Head"])).basis.y.normalized().y
-	check("zabity %s: leży z głową i piersią przy ziemi" % tag, head < 5.5 and chest < 6.2 and skull < 0.0, "głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head, chest, skull])
+	# pierś 5,1–6,3 px zależnie od tego, jak ułożą się ręce pod tułowiem; w półsiadzie sprzed poprawki głowa była na 7,8 px
+	check("zabity %s: leży z głową i piersią przy ziemi" % tag, head < 5.5 and chest < 6.6 and skull < 0.0, "głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head, chest, skull])
 
 ## Skrzynia na drodze: ofiara i stopy Żercy mają na niej grunt.
 func _crate() -> void:

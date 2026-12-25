@@ -330,6 +330,9 @@ func _strike() -> void:
 	for f in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	var skull := -INF
 	var claw := -INF
+	var was := {}
+	var jump := [0.0, ""]                                # głowa, tułów, biodra przez cały cios i dłonie poza klatką uderzenia
+	var hit := 0.0                                       # dłonie w klatce uderzenia: odrywają się od gruntu i już są na graczu
 	for f in 48:
 		if f < 24:
 			e.motion_context({"windup_remaining": 0.4 - f / 60.0, "windup_duration": 0.4})
@@ -347,10 +350,18 @@ func _strike() -> void:
 			var x: float = (e._sk.global_transform * e._hull_point(e._hull[i], poses)).x / PX
 			if head: front.x = maxf(front.x, x)
 			else: front.y = maxf(front.y, x)
+		for k in ["Head", "Spine2", "Hips", "LeftHand", "RightHand"]:
+			var at: Vector2 = Vector2(_at(e, k).x, _at(e, k).y) / PX
+			var d := at.distance_to(was.get(k, at))
+			was[k] = at
+			if f == 24 and k.ends_with("Hand"): hit = maxf(hit, d)
+			elif d > jump[0]: jump = [d, "%s f=%d" % [k, f]]
 		if f >= 4: skull = maxf(skull, front.x)                # wcześniej wychodzi dopiero z pozy spoczynku
 		claw = maxf(claw, front.y)
 		if "--strike" in OS.get_cmdline_user_args(): print("cios f=%d czaszka %.1f pazury %.1f głowa %.1f,%.1f biodra %.1f dłoń %.1f,%.1f" % [f, front.x, front.y, _at(e, "Head").x / PX, _at(e, "Head").y / PX, _at(e, "Hips").x / PX, _at(e, "LeftHand").x / PX, _at(e, "LeftHand").y / PX])
 	check("cios: czaszka zostaje przed głową gracza", skull < gap - 1.0, "%.1f px, gracz na %.1f" % [skull, gap])
+	check("cios: bez skoku pozy, od początku zapowiedzi", jump[0] < 4.05, "%.1f px (%s) na klatkę" % jump)
+	check("cios: w klatce uderzenia dłonie najwyżej 6 px", hit < 6.0, "%.1f px" % hit)
 	check("cios: pazury kończą się na graczu", claw > gap - 2.0 and claw < gap + 3.5, "%.1f px, gracz na %.1f" % [claw, gap])
 	e.free()
 

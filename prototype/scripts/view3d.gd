@@ -3041,11 +3041,14 @@ func _drag_info(src: Node, info: Dictionary, st: Dictionary, dt: float) -> void:
 			info["prey_t"] = float(p.get("taken_t"))
 			info["drag_feet"] = _drag_feet(src)
 			st["ds"] = p.call("drag_car_shift")
+			st.erase("dv")
 			return
 	info["drag_to"] = 0.0
 	if st.has("ds"):
 		var ds: Vector3 = st["ds"]
-		var flat := Vector2(ds.x, ds.y).move_toward(Vector2.ZERO, 110.0 * dt)
+		var v := minf(float(st.get("dv", 50.0)) + 500.0 * dt, 140.0)      # px/s: rusza wolno, bo w pierwszej klatce dokłada się do ostatniego szarpnięcia
+		st["dv"] = v
+		var flat := Vector2(ds.x, ds.y).move_toward(Vector2.ZERO, v * dt)
 		ds = Vector3(flat.x, flat.y, move_toward(ds.z, 0.0, 4.0 * dt))
 		if ds == Vector3.ZERO or (bool(info["alive"]) and not src.is_visible_in_tree()):
 			st.erase("ds")

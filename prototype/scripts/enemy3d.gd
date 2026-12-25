@@ -306,7 +306,7 @@ const SPEC := {
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
 	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
-	"zerca": {"veil": [5.0, 3.6], "wall_bands": true, "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	"zerca": {"veil": [5.0, 3.6], "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -975,6 +975,7 @@ var _yank_t := INF                           ## s od szarpnięcia (ujemne: dopie
 var _feast := 0.0                            ## s od porwania, wygładzone między paczkami (`_feast_step`)
 var _bend_w := 0.0                           ## 0…1: nachyla się nad ofiarą
 var _eat_w := 0.0                            ## 0…1: je, tuż przed końcem czasu
+const LET_GO_TURN := 0.45                    ## s: zabity w połowie obrotu z ofiarą kończy go, padając; w tempie zwykłego zwrotu łapy leciały 5 px w klatce
 var _let_go := 0.0                           ## −1/1: zwrot, w którym zginął z ofiarą w łapach (pada w tył, od niej); 0 = bez ofiary
 var _veil_wait := 0.0                        ## s: ujawniony porwaniem czeka na ofiarę w obrazie
 var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsza od kamery, bliższa] (view3d.gd `_drag_feet`); puste bez modelu ofiary
@@ -1059,6 +1060,7 @@ var _wing_ph := 0.0                        ## faza machania skrzydeł Ćmy [cykl
 var _motion_name := ""
 var _motion_pending := ""
 var _motion_weight := 0.0
+var _load_w := 0.0                          ## 0…1: przysiad zapowiedzi pełzacza (`_pose_crawler`, SPEC `load_ease`)
 var _motion_time := 0.0
 var _motion_wind_clock := 0.0
 var _motion_remaining := NAN
@@ -4119,6 +4121,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				tt = TURN_TIME                         # w walce nie szuka już uchem: cios ma iść tam, gdzie patrzy (enemy_blind.gd AIM_LOCK)
 			elif _blind != null and _blind.mind == BlindMotion.Mind.COIL:
 				tt = BlindMotion.COIL_TURN             # zdąży stanąć przodem, zanim ruszy
+			if _dead and _let_go != 0.0:
+				tt = LET_GO_TURN
 			var goal := -1.0 if flip else 1.0
 			_face_goal = goal
 			_face = move_toward(_face, goal, delta * 2.0 / tt) if _t > delta else goal
@@ -8443,15 +8447,19 @@ func _pose_crawler(anim: String) -> void:
 			var sw := sin(_phase + (0.0 if side == "Right" else PI))
 			_rot_world(_b[side + "Arm"], Vector3.BACK, deg_to_rad(-30.0 * sw))
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(-26.0 * sw))
-	elif anim == "windup":
-		# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
-		# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1)
-		hd = Vector3(0.0, -0.18, 0.0)
-		_rot_world(hips, Vector3.BACK, deg_to_rad(-22.0))
-	elif _clip == "":
+	elif _clip == "" and anim != "windup":
 		# oddech tylko w spoczynku: w klipie ataku i trafienia łapy nie mają podparcia z IK, a opadanie bioder z fazy oddechu
 		# (od 1.7.584 losowej dla egzemplarza) wbijało Żercę po ciosie do 3,5 cm w podłogę (audit_enemy_assets.gd, recovery)
 		hd = Vector3(0.0, 0.012 * sin(ph), 0.0)
+	# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
+	# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1).
+	# SPEC `load_ease` [s, s]: przysiad Żercy narasta i puszcza przez tyle — włączany w jednej klatce rzucał głową o 5,5 px
+	var load_to := 1.0 if anim == "windup" and not _dead else 0.0
+	_load_w = move_toward(_load_w, load_to, _pose_dt / float(_spec["load_ease"][0 if load_to > 0.0 else 1])) if _spec.has("load_ease") else load_to
+	if _load_w > 0.0:
+		var load_k := smoothstep(0.0, 1.0, _load_w)
+		hd.y -= 0.18 * load_k
+		_rot_world(hips, Vector3.BACK, deg_to_rad(-22.0 * load_k))
 	var roll := 0.0                                # rad: przewrót wokół osi długiej tułowia (śmierć)
 	var neck_x := 0.0
 	if _dead:
@@ -11318,8 +11326,8 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
 	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
-	var sliced := _spec.has("squeeze_ease") or (_spec.has("wall_bands") and _drag_w <= 0.0)      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami), nie w ciągnięciu
-	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`, `wall_bands`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
+	var sliced := _spec.has("squeeze_ease")
+	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
 	for sample in _clip_sets[key]:
