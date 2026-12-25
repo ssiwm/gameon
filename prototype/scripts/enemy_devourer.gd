@@ -382,8 +382,8 @@ func _feast_sound(left: float, delta: float) -> void:
 		_snd_at = e.global_position
 		_snd_still = 0.0
 	_snd_still += delta
-	var eats: bool = left >= 0.0 and left <= EnemyMotion.EAT_LAST and _snd_still > STAND_T
-	if eats != _snd_feast:
+	var eats: bool = left >= 0.0 and left <= EnemyMotion.EAT_LAST + (0.5 if _snd_feast else 0.0) and _snd_still > STAND_T
+	if eats != _snd_feast:                            # raz zaczętego nie przerywa czas cofnięty o paczkę
 		_snd_feast = eats
 		if not eats:
 			_hush(["feast"])

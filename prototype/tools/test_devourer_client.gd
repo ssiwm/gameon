@@ -91,7 +91,7 @@ func _hold(z: Node2D, to: Vector2) -> void:
 	z._beh.lair = to
 
 ## Początek porwania u ofiary na złym łączu (etap 3): leży tam, gdzie leżała, aż Żerca ją chwyci, potem rusza szarpnięciem, bez przeskoku.
-func _snatch(v: Node2D, z: Node2D, lay: Vector2) -> void:
+func _snatch(v: Node2D, z: Node2D, lay: Vector2, heard: Dictionary) -> void:
 	var held := 0.0
 	var top := 0.0
 	var was: Vector2 = lay
@@ -104,6 +104,7 @@ func _snatch(v: Node2D, z: Node2D, lay: Vector2) -> void:
 		last = now
 		if at.distance_to(lay) < 1.5: held = (Time.get_ticks_usec() - t0) / 1e6
 		was = at
+		for f: String in _voices(): heard[f] = true          # krzyk porwania trwa tyle, co ta próba
 		await process_frame
 	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s" % [held, top])
 
@@ -135,7 +136,8 @@ func _client_side() -> void:
 		return
 	var v: Node2D = pick.call()
 	var z := _devourer()
-	if not late: await _snatch(v, z, lay[0])
+	var heard := {}
+	if not late: await _snatch(v, z, lay[0], heard)
 	var from := z.global_position.x                     # miejsce poprzedniego postoju
 	var last := from
 	var still := 0.0
@@ -147,7 +149,6 @@ func _client_side() -> void:
 	var bled := 0
 	var leak := 0
 	var hid := 0.0
-	var heard := {}
 	var loud := 0                                       # klatki z głosem Żercy po schowaniu (0,2 s na wyciszenie)
 	var gone := 0.0
 	var t0 := Time.get_ticks_msec()

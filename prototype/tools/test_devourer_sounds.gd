@@ -351,7 +351,10 @@ func _feast(client: bool) -> void:
 				if q.get_meta("fam", "") == "zerca_sniff":
 					q.stop()
 			A._last_ms.erase("zerca_sniff")
-		if _count("zerca_eat") > 0 and (eats.is_empty() or _count("zerca_eat") > 1):
+		var on := 0
+		for q: AudioStreamPlayer2D in A._pos_pool:                # razem z gasnącym: przerwany i zaczęty od nowa to też drugi posiłek
+			on += int(q.playing and q.get_meta("fam", "") == "zerca_eat")
+		if on > eats.size():
 			eats.append(left)
 	var gaps: Array = []
 	for i in range(1, at.size()):
@@ -363,7 +366,7 @@ func _feast(client: bool) -> void:
 	_quiet()
 	_client(false)
 
-## Seria z M-83 przez całe ciągnięcie: ból słychać, a wdechów jest tyle, ile nachyleń, i żadnego nic nie urywa.
+## Seria z M-83 przez całe ciągnięcie: ból przy każdym trafieniu (gorzej niż w grze, bez odstępu 0,5 s), a wdechów jest tyle, ile nachyleń, i żadnego nic nie urywa.
 func _under_fire(client: bool) -> void:
 	_client(client)
 	var who := "klient" if client else "host"
@@ -381,8 +384,6 @@ func _under_fire(client: bool) -> void:
 		e._beh.carry_t = WHOLE - left
 		hits += int(i % 6 == 0)
 		e.global_position.x += 57.0 * DT
-		if i % 30 == 0:
-			A._last_ms.erase("zerca_hurt")                        # test biegnie szybciej niż zegar odstępów: ból co 0,5 s
 		if client:
 			_net(e, 1, false, hits)
 		else:
