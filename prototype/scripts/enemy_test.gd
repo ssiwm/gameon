@@ -52,8 +52,11 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
-		if arg == "--enemyonly=death":
-			await _test_death_voice()
+		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
+			if arg.ends_with("death"):
+				await _test_death_voice()
+			else:
+				await _test_restart_clean()
 			_finish()
 			return
 	_test_noise_validation()
@@ -131,6 +134,7 @@ func run(m: Node2D) -> void:
 	await _test_death_voice()
 	await _test_listener_voice()
 	await _test_listener_stealth()
+	await _test_restart_clean()
 	await _test_wolek_boulder()
 	await _test_wolek_rhythm()
 	await _test_ledge_fall()
@@ -8608,6 +8612,89 @@ func _test_return_home_stuck() -> void:
 	for n in [e, wall, strip]:
 		n.queue_free()
 	await get_tree().physics_frame
+
+## Restart misji z żywym wrogiem: każdy rodzaj, któremu zostają rany (SPEC `wounds` bez `heal`), ma po nim czyste ciało u hosta i u klienta; ta sama paczka
+## z kulą sprzed restartu nie rani, następna kula już tak, świeżą raną. Uleczony do pełna (Kapłan) zachowuje rany, poza Rzeźnikiem.
+func _test_restart_clean() -> void:
+	var Model: GDScript = load("res://scripts/enemy3d.gd")
+	var y := -13500.0
+	var strip := _floor(FAR_X + 27500.0, FAR_X + 27900.0, y)
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var bad := []
+	var kinds := []
+	for k: String in EnemyDefs.DEFS:
+		var cfg: Dictionary = (Model.SPEC.get(k, {}) as Dictionary).get("wounds", {})
+		if cfg.is_empty() or cfg.has("heal"):
+			continue
+		kinds.append(k)
+		var e := _spawn(k, Vector2(FAR_X + 27700.0, y))
+		var c := _spawn(k, Vector2(FAR_X + 27700.0, y))              # „klient”: dostaje stan bitami z migawki
+		await get_tree().physics_frame
+		for n in [e, c]:
+			n.set_physics_process(false)
+			n.set_process(false)
+		var m: Node3D = Model.new()
+		var mc: Node3D = Model.new()
+		for v: Node3D in [m, mc]:
+			level.add_child(v)
+			v.setup(k)
+		var show := func() -> Array:
+			var info: Dictionary = e.view_info()
+			var bits: int = e._beh.net_bits()
+			NoiseMgr._mp = api
+			c._beh.apply_net_bits(bits)
+			c._beh.apply_pose_bits(bits)
+			var far_info: Dictionary = c.view_info()
+			NoiseMgr._mp = own
+			for key in ["hit_seq", "hit_at", "hit_from", "hit_zone", "hp_frac", "alive"]:
+				far_info[key] = info[key]
+			if k == "podsluchacz":
+				far_info["resets"] = info["resets"]                  # jego licznik idzie osobnym zdarzeniem (`_test_listener`)
+			var out := []
+			for pair in [[m, info], [mc, far_info]]:
+				(pair[0] as Node3D).motion_context(pair[1])
+				(pair[0] as Node3D).track_hits(pair[1])
+				var pins: RefCounted = pair[0].get("_pins")
+				out.append((pair[0].get("_wounds") as Array).size() + (int(pins.count()) if pins != null else 0))
+				var grow: Variant = (pair[0].get("_mats")[0] as ShaderMaterial).get_shader_parameter("wound_grow")
+				out.append(snappedf(float(grow), 0.01) if pins == null and grow != null else 1.0)
+			return out
+		var shoot := func(share: float) -> void:
+			e._hit_frame = -1
+			e.hp = e._max_hp
+			e.take_hit({"amount": e._max_hp * share, "dir": Vector2(-1.0, 0.0), "pos": e.global_position + Vector2(4.0, -float(e._hurt_h()) * 0.6), "shooter": 1, "type": "bullet"})
+		show.call()
+		shoot.call(0.7)
+		var hurt: Array = show.call()
+		e.hp = e._max_hp
+		var healed: Array = show.call()
+		shoot.call(0.7)
+		e.reset_enemy()                                              # kula i restart między dwiema paczkami
+		m.set("_fresh", 0.0)
+		var clean: Array = show.call()
+		for v: Node3D in [m, mc]:
+			v.set("_fresh", 0.0)                                         # Podsłuchacz: chwila po restarcie bez ran
+		shoot.call(0.1)
+		var again: Array = show.call()
+		if int(hurt[0]) < 1 or int(hurt[2]) < 1 or int(clean[0]) != 0 or int(clean[2]) != 0 or float(clean[1]) != 1.0 or float(clean[3]) != 1.0 \
+				or int(again[0]) != 1 or int(again[2]) != 1 or (k != "rzeznik" and (int(healed[0]) < 1 or int(healed[2]) < 1)):
+			bad.append("%s: rany %s, uleczony %s, restart %s, nowa kula %s" % [k, hurt, healed, clean, again])
+		for n in [e, c, m, mc]:
+			n.queue_free()
+		await get_tree().physics_frame
+	strip.queue_free()
+	check("restart misji z żywym wrogiem: %s — czyste ciało u hosta i klienta, kula sprzed restartu nie rani, następna tak" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 6, "; ".join(bad))
+	var w := _spawn("wolek", Vector2(FAR_X + 27700.0, y - 400.0))
+	w._sp = 3
+	w._beh.sp_boulder = true
+	w._beh._shoving = true
+	var mixed: int = w._beh.net_bits()
+	w._beh.apply_net_bits(mixed)
+	var kept: bool = mixed & 3 == 3 and w._beh.sp_boulder and w._beh._shoving
+	check("Wołek/restart: licznik zmywania ran idzie w migawce i nie rusza reszty bitów", kept and _wash_net(w), "bity %d" % mixed)
+	w.queue_free()
 
 ## Restart misji u serwera podnosi `washes` (widok zmywa rany), a klient czyta tę samą wartość z migawki; cztery restarty z rzędu, każdy inny niż poprzedni.
 func _wash_net(e: Node2D) -> bool:
