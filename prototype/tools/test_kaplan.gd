@@ -95,6 +95,7 @@ func _run() -> void:
 	_wake()
 	_lamp()
 	_lamp_off()
+	_colours()
 	_shader()
 	_gestures()
 	_broken()
@@ -165,7 +166,8 @@ func _lamp() -> void:
 				hand = maxf(hand, light.global_position.distance_to((e.get("_sk") as Skeleton3D).global_transform * (e.get("_sk") as Skeleton3D).get_bone_global_pose(int((e.get("_b") as Dictionary)[s])).origin))
 		_ok(light.light_volumetric_fog_energy == 0.0 and light.light_cull_mask & WORLD == 0 and light.light_cull_mask & ACTORS != 0,
 			"%s: światło oczu bez mgły, na ciało i graczy, nie na świat (maska %d)" % [act[0], light.light_cull_mask])
-		_ok(early > 1.0 and full > early and hand < light.omni_range,
+		var need := 0.6 if act[0] == "summon" else 1.0       # w wezwaniu oczy przygasają na rzecz dłoni, bez błysku na starcie
+		_ok(early > need and full >= early and (act[0] != "summon" or full < 1.1) and hand < light.omni_range,
 			"%s: świeci od początku zapowiedzi (po 0,1 s %.2f, szczyt %.2f) i sięga dłoni (%.2f z %.2f m)" % [act[0], early, full, hand, light.omni_range])
 		var rim := float(e.get("_flare"))
 		if act[0] == "summon":
@@ -173,6 +175,32 @@ func _lamp() -> void:
 		else:
 			_ok(rim > 0.15 and rim <= 0.35, "%s: obwódka przed kontaktem %.2f nie zalewa ciała" % [act[0], rim])
 		e.free()
+
+## Barwa oczu wraca po krzyku, światło dłoni idzie krokiem pozy, a nowe życie zaczyna bez jednego i drugiego.
+func _colours() -> void:
+	var e := _make()
+	for i in 20:
+		_step(e, "idle")
+	var light: OmniLight3D = e.get("_eye_light")
+	var base := light.light_color
+	_hold(e, "ritual", 0.7, 0.9)
+	var red := light.light_color
+	for i in 30:
+		_step(e, "windup", false, _wind("claw", 0.5 - i * DT, 0.5))
+	_ok(absf(red.g - base.g) > 0.2 and absf(light.light_color.g - base.g) < 0.02, "pazur po krzyku: oczy znów w swojej barwie (%.2f → %.2f, spoczynek %.2f)" % [red.g, light.light_color.g, base.g])
+	e.free()
+	e = _make()
+	for i in 20:
+		_step(e, "idle")
+	_step(e, "idle", false, {"heal_left": 0.6})
+	_ok(is_equal_approx(float(e.get("_hand_w")), DT * 9.0), "światło dłoni rośnie krokiem pozy (%.3f)" % float(e.get("_hand_w")))
+	_hold(e, "summon", 1.2, 0.8)
+	var was := float(e.get("_hand_w"))
+	e.die(1.0)
+	e.revive()
+	_ok(was > 0.9 and float(e.get("_hand_w")) == 0.0 and (e.get("hand_glow") as Array).is_empty() and not (e.get("_hand_light") as OmniLight3D).visible and float(e.get("_eye_k")) == 1.0,
+		"nowe życie po śmierci w wezwaniu: bez światła dłoni (%.2f → %.2f)" % [was, float(e.get("_hand_w"))])
+	e.free()
 
 func _lamp_off() -> void:
 	for state: Array in [["idle", {}], ["walk", {}], ["sleep", {}], ["dead", {}]]:
@@ -385,6 +413,25 @@ func _broken() -> void:
 	fx.shatter(5, {"resets": 2}, e)
 	fx.shards(im, DT, func(_id: int) -> int: return 3, false)
 	_ok(fx.bursts.is_empty(), "restart misji od razu zabiera odłamki")
+	fx.shatter(5, {"resets": 2}, e)
+	fx.bursts.resize(1)
+	var from: Vector3 = fx.bursts[0][2]
+	fx.bursts[0][3] = 0.12
+	im.clear_surfaces()
+	fx.begin()
+	fx.shards(im, DT, func(_id: int) -> int: return 2, true)
+	fx.end(im)
+	var sides := [0, 0]
+	var verts: PackedVector3Array = im.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for i in range(6, verts.size(), 6):                          # pierwszy czworokąt to błysk
+		var mid := (verts[i] + verts[i + 2]) * 0.5
+		sides[int(mid.y < from.y)] += 1
+	_ok(sides[0] >= 2 and sides[1] >= 2, "„Ogranicz efekty”: odłamki lecą we wszystkie strony (w górę %d, w dół %d)" % sides)
+	var view: GDScript = load("res://scripts/view3d.gd")
+	var fresh: bool = view.attack_began({"attack_seq": 4, "attack_action": "summon_break"}, {}, false, true)
+	var far: bool = view.attack_began({"attack_seq": 4, "attack_action": "summon_break"}, {"attack_seq": 3, "near": false}, false, true)
+	var now: bool = view.attack_began({"attack_seq": 4, "attack_action": "summon_break"}, {"attack_seq": 3, "near": true}, false, true)
+	_ok(not fresh and not far and now, "przerwanie sprzed wejścia w zasięg nie pęka drugi raz (%s, %s, %s)" % [fresh, far, now])
 	e.free()
 
 ## Kapłan leczy biegnącego Trzoska: pięć leczeń z rzędu w prawdziwym widoku.
@@ -431,6 +478,25 @@ func _heal() -> void:
 	_ok(pulses == 5 and clips.has("bless") and clips.has("mend"), "leczenie: dłoń unosi się przy każdym z 5 leczeń (%d, klipy %s)" % [pulses, clips.keys()])
 	_ok(lit >= shown and shown > 100 and worst[0] <= 3.0 and worst[1] <= 3.0,
 		"leczenie: łuk od dłoni (%.1f px) do biegnącego Trzoska (%.1f px) w każdej klatce (%d z %d)" % [worst[0], worst[1], lit, shown])
+	# przerwane wezwanie i od razu leczenie: Trzosek dostaje zdrowie, a odrzut i odłamki zostają
+	t.hp = 5.0
+	k._beh.heal_t = 0.0
+	k._beh.bless_t = 0.0
+	k._beh.gesture_t = 0.0
+	k._sp = 2
+	k.winding = true
+	k._beh._break_summon()
+	k._beh.tick_phase(DT, null)
+	await process_frame
+	await process_frame
+	var model: Node3D = (_v.get("_enemies")[k.get_instance_id()] as Array)[1]
+	_ok(t.hp > 5.0 and k.visual_attack_action == "summon_break" and model.get("_motion_name") == "summon_break" and (_v.get("_priest_fx") as PriestFx).bursts.size() == 2,
+		"przerwanie i leczenie w następnym tiku: leczy (%.0f HP), ale obraz przerwania zostaje (%s, odłamki %d)" % [t.hp, k.visual_attack_action, (_v.get("_priest_fx") as PriestFx).bursts.size()])
+	k._beh.broken_t = 0.0
+	k._beh.heal_t = 0.0
+	t.hp = 5.0
+	k._beh.tick_phase(DT, null)
+	_ok(k.visual_attack_action in ["bless", "mend"], "po odrzucie leczenie znów unosi dłoń (%s)" % k.visual_attack_action)
 	# zapowiedź krzyku: fala tylko na gruncie; skaner i reszta fal dalej z wartością domyślną 0
 	k._sp = 1
 	k.winding = true
@@ -440,7 +506,7 @@ func _heal() -> void:
 	await process_frame
 	var tele: MeshInstance3D = (_v.get("_telefx") as Dictionary).get(k.get_instance_id())
 	var other := Pulse3D.make_wave(false, 1)
-	_ok(tele != null and float((tele.material_override as ShaderMaterial).get_shader_parameter("ground")) == 1.0 and (other.material_override as ShaderMaterial).get_shader_parameter("ground") == null,
+	_ok(tele != null and float((tele.material_override as ShaderMaterial).get_shader_parameter("ground")) == 1.0 and absf(float((tele.material_override as ShaderMaterial).get_shader_parameter("feet")) + k.global_position.y * PX) < 0.01 and (other.material_override as ShaderMaterial).get_shader_parameter("ground") == null,
 		"fala zapowiedzi tylko na gruncie, skaner bez zmian")
 	other.free()
 	k.queue_free()

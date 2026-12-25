@@ -1492,7 +1492,7 @@ func _drop_shout() -> void:
 	_motion_values.clear()
 	_motion_drawn = ""
 	_xf_from.clear()
-	_hand_w = 0.0
+	_calm_hands()
 	_calm_ears()
 
 ## Uszy, oczy i nasłuch od spokoju.
@@ -2462,6 +2462,7 @@ var _lit_w := 0.0                            ## 0..1 snop latarki na przebranym 
 var _carry_gun: Node3D                       ## SPEC `carry`: broń w dłoniach przebranego; po demaskacji spada na ziemię
 var _hand_light: OmniLight3D                 ## SPEC `hand_light` (Kapłan): światło z dłoni w wezwaniu i leczeniu
 var _hand_w := 0.0                           ## 0..1 siła światła dłoni
+var _hand_dt := 0.0                          ## krok pozy, w której liczy się światło dłoni (`pose` po powrocie w kadr dostaje dłuższy)
 var _hand_cold := false                      ## wezwanie (zimne) albo leczenie (zielone)
 var hand_glow: Array = []                    ## [punkt świata, barwa, siła] świecących dłoni w tej klatce (priest_fx.gd)
 var _channel_hurt := 0.0                     ## kontrakt widoku: 0..1 — ile do przerwania wezwania
@@ -6378,6 +6379,7 @@ func revive() -> void:
 	_run_t = 0.0
 	_clear_pins()
 	_clean_maw()
+	_calm_hands()
 	if _claw_hits != [0, 0]:
 		_claw_hits = [0, 0]
 		for m in _mats:
@@ -6564,12 +6566,28 @@ func _place_eyes() -> void:
 
 ## Oczy w geście (SPEC `gesture_eyes`, Kapłan): moc i barwa żaru oraz światła oczu przechodzą płynnie; poza gestem jak dotąd.
 func _gesture_eyes(lamp: float, anim: String, delta: float) -> float:
-	var on := not _dead and _motion_weight > 0.05 and (anim == "windup" or _clip == "attack")
-	var g: Array = (_spec["gesture_eyes"] as Dictionary).get(_motion_name, []) if on else []
-	_eye_k = move_toward(_eye_k, float(g[0]) if not g.is_empty() else 1.0, delta * 6.0)
-	if _eye_light != null and not g.is_empty():
-		_eye_light.light_color = g[1]
+	var on := not _dead and (anim == "windup" or (_clip == "attack" and _motion_weight > 0.05))      # zapowiedź od pierwszej klatki, zanim poza nabierze wagi
+	var gesture := _motion_pending if anim == "windup" and _motion_pending != "" else _motion_name      # `_motion_name` zmienia się dopiero dalej w tej klatce
+	var g: Array = (_spec["gesture_eyes"] as Dictionary).get(gesture, []) if on else []
+	var want := float(g[0]) if not g.is_empty() else 1.0
+	_eye_k = move_toward(_eye_k, want, delta * 6.0) if _lamp_w > 0.02 else want      # zgaszone oczy nie mają z czego schodzić: bez błysku na starcie wezwania
+	if _eye_light != null:
+		_eye_light.light_color = _eye_light.light_color.lerp(g[1] if not g.is_empty() else _eye_color(Color(1.0, 0.45, 0.15)), 1.0 - exp(-14.0 * delta))
+	_hand_dt = delta
 	return lamp * _eye_k
+
+## Nowe życie: bez światła dłoni i barwy oczu z gestu, w którym zginął.
+func _calm_hands() -> void:
+	_hand_w = 0.0
+	_hand_cold = false
+	hand_glow.clear()
+	_channel_hurt = 0.0
+	_heal_left = 0.0
+	_eye_k = 1.0
+	if _hand_light != null:
+		_hand_light.visible = false
+	if _eye_light != null and _spec.has("gesture_eyes"):
+		_eye_light.light_color = _eye_color(Color(1.0, 0.45, 0.15))
 
 ## Światło z dłoni (SPEC `hand_light`, Kapłan; raport Kaplan-AAA etap 2): w wezwaniu zimne, narasta przez cały gest i przygasa z każdym trafieniem
 ## (`channel_hurt`), w leczeniu zielone, w prawej dłoni. Lampa świeci tylko na ciało i graczy, jak światło oczu; poświatę przy dłoniach i drobiny
@@ -6585,14 +6603,14 @@ func _hands_glow() -> void:
 		var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0)
 		want = (0.25 + 0.75 * smoothstep(0.0, 0.7, prog)) * (1.0 - 0.8 * _channel_hurt)
 		_hand_cold = true
-	elif _heal_left > 0.0:
+	elif _heal_left > 0.0 and not (_hand_cold and _motion_name == "summon_break" and _clip == "attack" and _clip_t < 0.34):      # błysk pękającego światła ma pierwszeństwo
 		want = smoothstep(0.0, 0.25, _heal_left)
 		_hand_cold = false
 	var burst := want == 0.0 and _hand_cold and not _dead and _motion_name == "summon_break" and _clip == "attack"
 	if burst:
 		_hand_w = 1.0 - smoothstep(0.0, 0.34, _clip_t)             # światło pękło: błysk na odrzuconym ciele, poświatę zastępują odłamki (priest_fx.gd)
 	else:
-		_hand_w = move_toward(_hand_w, want, get_process_delta_time() * 9.0)
+		_hand_w = move_toward(_hand_w, want, _hand_dt * 9.0)
 	_hand_light.visible = _hand_w > 0.01 and is_inside_tree()
 	if not _hand_light.visible:
 		return

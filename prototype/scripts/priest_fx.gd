@@ -10,6 +10,7 @@ const PX := 1.8 / 22.0
 const COLD := Color(0.62, 0.82, 1.0)
 const HEAL := Color(0.36, 1.0, 0.50)
 const PULSE := 0.6                       ## s impulsu leczenia = `enemy.gd: _heal_fx_t` na starcie
+const LIFT := 0.09                       ## s: tyle dłoń wychodzi z tułowia, zanim ruszy z niej światło
 const REACH := 0.18                      ## s: tyle drobiny lecą z dłoni do Trzoska
 const MOTES := 18                        ## drobin na łuk
 const RISE := 26                         ## drobin z ziemi w wezwaniu
@@ -38,7 +39,7 @@ func priest(im: ImmediateMesh, e: Node3D, info: Dictionary, aim: Callable, floor
 			var to = aim.call(id)
 			if to is Vector3:
 				links.append([from, to])
-				_arc(im, from, to, PULSE - left, id, calm)
+				_arc(im, from, to, PULSE - left - LIFT, id, calm)
 
 ## Światło w dłoni: słaba poświata, mały żar i języki liżące ku górze — bez nich była to gładka kula, jak żarówka.
 func _flame(im: ImmediateMesh, at: Vector3, col: Color, k: float, now: float, calm: bool) -> void:
@@ -59,7 +60,7 @@ func _flame(im: ImmediateMesh, at: Vector3, col: Color, k: float, now: float, ca
 func _arc(im: ImmediateMesh, a: Vector3, b: Vector3, age: float, seed_id: int, calm: bool) -> void:
 	var up := 0.35 + 0.16 * a.distance_to(b)
 	var c := (a + b) * 0.5 + Vector3(0.0, up, 0.0)
-	var fade := smoothstep(0.0, 0.05, age) * smoothstep(PULSE, PULSE - 0.22, age)
+	var fade := smoothstep(0.0, 0.05, age) * smoothstep(PULSE - LIFT, PULSE - LIFT - 0.22, age)
 	# nitka przez całą drogę: od pierwszej klatki widać, kogo leczy
 	var last := a
 	for i in range(1, 13):
@@ -114,8 +115,9 @@ func shards(im: ImmediateMesh, dt: float, resets: Callable, calm: bool) -> void:
 		var at: Vector3 = b[2]
 		var k := 1.0 - t / SHATTER
 		_mote(im, at + Vector3(0.0, 0.0, 0.15), 0.7 + 2.6 * t, COLD.lerp(Color.WHITE, 0.25), 0.85 * smoothstep(0.16, 0.0, t) * (0.5 if calm else 1.0))
-		for s in (SHARDS / 2 if calm else SHARDS):
-			var ang := TAU * (float(s) + 1.6 * _rnd(b[4], s)) / SHARDS
+		var n := SHARDS / 2 if calm else SHARDS
+		for s in n:
+			var ang := TAU * (float(s) + 1.6 * _rnd(b[4], s)) / n
 			var v := Vector3(cos(ang), sin(ang) + 0.35, 0.5 * (_rnd(b[4], s + 50) - 0.3)) * (1.0 + 4.6 * _rnd(b[4], s + 90))
 			var long := 0.10 + 0.16 * _rnd(b[4], s + 130)
 			var p := at + v * t + Vector3(0.0, -4.5 * t * t, 0.0)
