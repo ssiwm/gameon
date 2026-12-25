@@ -310,7 +310,7 @@ const SPEC := {
 	# i pysku (`maw`, `maw_at` — [przód, góra] m modelu od kości głowy) ze stanu serwera (enemy_devourer.gd `net_bits`)
 	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03],
 		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "skull": 0.30, "skull_r": 0.8, "r": 0.075, "grow": 0.6, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
-		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back", "tail": [-0.4, 0.8],
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -1943,6 +1943,8 @@ func _prepare_hull() -> void:
 	_hull = SkinHull.from_file(file, _sk, _hull_key) if file != "" else []
 	if _hull.is_empty():
 		_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
+	if _spec.has("tail"):
+		_mark_tail()
 
 ## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
 func _hull_mains() -> PackedInt32Array:
@@ -2009,6 +2011,20 @@ func _prepare_blade() -> void:
 		var want := Vector3(float(spec_blade["rest_dir"][0]), float(spec_blade["rest_dir"][1]), float(spec_blade["rest_dir"][2])).normalized()
 		var turn := Basis(Quaternion((hb * axis).normalized(), want))
 		_blade_fix = hb.inverse() * turn * hb
+
+## SPEC `tail` [x, y] (m modelu w spoczynku): skóra dalej za plecami niż x i niżej niż y to wiszący ogon. Jest miękki: zwłoki leżące na grzbiecie nie opierają się
+## na nim jak na kołku (Żerca wisiał 1,5 px nad ziemią), więc traktujemy go jak broń w dłoni zwłok (`_weapon_skin`).
+func _mark_tail() -> void:
+	if not _weapon_cache.has(_hull_key):
+		var marks := PackedByteArray()
+		marks.resize(_hull.size())
+		for i in _hull.size():
+			var at := Vector3.ZERO
+			for influence: Array in _hull[i]:
+				at += _sk.get_bone_global_rest(influence[0]) * (influence[1] as Vector3) * float(influence[2])
+			marks[i] = int(at.x < float(_spec["tail"][0]) and at.y < float(_spec["tail"][1]))
+		_weapon_cache[_hull_key] = [marks, {}]
+	_weapon_skin = _weapon_cache[_hull_key][0]
 
 ## Próbki otoczki `_hull`, które są bronią, a nie skórą (`_weapon_skin`): wierzchołki powierzchni broni w przestrzeni kości dłoni.
 func _mark_weapon_skin(to_bone: Transform3D, vertices: PackedVector3Array) -> void:
@@ -2811,7 +2827,7 @@ const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
 const CRAWLER_DEATH_BACK := 108.0          ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
-const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 34.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
+const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 8.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
 const CRAWLER_DEATH_TWIST := 18.0          ## …z lekkim skrętem na bok, żeby w kamerze z boku nie leżał płasko w profilu
 const FLOOR_FULL_EVERY := 0.15             ## s: pełny przebieg otoczki skóry w _floor_penetration (między nimi tylko próbki przy gruncie)
 const FLOOR_BAND := 0.15                   ## m: próbki do tylu nad najniższą zostają kandydatami do następnego pełnego przebiegu
@@ -3090,7 +3106,7 @@ var _blade_was := Vector3.ZERO               ## oś ostrza w poprzedniej klatce 
 var _blade_side := Vector3.ZERO              ## szerokość ostrza w poprzedniej klatce (układ wroga, `_ease_blade`)
 var _blade_late := 0.0                       ## s: jak długo ostrze goni cel dalej niż o krok (`_ease_blade`)
 var _blade_flip := 0.0                       ## strona (znak) trwającego przewrotu na drugi płaz
-var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
+var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`), albo ogon (`_mark_tail`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 var _rest_points := PackedVector3Array()     ## punkty broni zwłok, które szukają podpory (`_mark_blade_edge`)
 static var _blade_points: Dictionary = {}    ## rodzaj + model → skrajne punkty broni `_blade[3]`

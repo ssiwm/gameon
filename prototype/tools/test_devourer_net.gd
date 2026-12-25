@@ -82,7 +82,7 @@ func _client_side() -> void:
 		if turn == 3:
 			_check(not me.dead and me.hp == 1 and me.global_position.distance_to(me._spawn_point) < 60.0, "zjedzony wstaje na starcie misji z 1 HP")
 			me.hp = 3
-			_check(await _until(func() -> bool: return _fed(), 3.0), "Żerca po posiłku u klienta: krew na łapach i pysku w kontrakcie widoku, on sam dalej ukryty")
+			_check(await _until(func() -> bool: return _fed(), 3.0), "Żerca po posiłku u klienta: krew na łapach i pysku w kontrakcie widoku, on sam dalej ukryty%s" % _fed_info())
 			continue
 		if turn == 0:
 			_check(await _until(func() -> bool: return _living() == 0, 2.0), "zgubiona paczka o śmierci: Żerca u klienta i tak pada")
@@ -93,11 +93,20 @@ func _client_side() -> void:
 		await create_timer(0.6).timeout
 		me._do_revive()
 
+func _fed_info() -> String:
+	var out := ""
+	for e in get_nodes_in_group("enemies"):
+		if e.get("kind") == "zerca":
+			var d: Dictionary = e.view_info()
+			out += " (żyje %s, łapy %s, pysk %s, ukryty %s, widoczny %s)" % [e.alive, d["claws"], d["maw"], d["hidden"], (e as Node2D).visible]
+	return out
+
 func _fed() -> bool:
 	for e in get_nodes_in_group("enemies"):
 		if e.get("kind") == "zerca" and e.alive:
-			var d: Dictionary = e.view_info()
-			return d["claws"] == [3, 3] and int(d["maw"]) == 2 and bool(d["hidden"]) and not (e as Node2D).visible
+			var d: Dictionary = e.view_info()       # u klienta stoi jeszcze ten z próby 3, usunięty tylko na serwerze
+			if d["claws"] == [3, 3] and int(d["maw"]) == 2 and bool(d["hidden"]) and not (e as Node2D).visible:
+				return true
 	return false
 
 func _living() -> int:
@@ -168,6 +177,7 @@ func _host_side(m: Node) -> void:
 	await _until(func() -> bool: return v.taken, 2.0)
 	z._beh.carry_t = 17.0
 	_check(await _until(func() -> bool: return z._sp == 2, 4.0) and await _until(func() -> bool: return not v.dead and not v.taken, LINK_T), "po 20 s klient wraca na start, Żerca się chowa")
+	await create_timer(1.0).timeout                 # krew po posiłku dochodzi do klienta, zanim pojawi się następny
 	# 5. ofiara wychodzi z gry
 	z = await _hunt()
 	if z == null:

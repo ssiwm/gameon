@@ -493,8 +493,10 @@ func _edge() -> void:
 						check(torso.y > -0.5 and past < 0.1, label + " lies on top or below (torso %+.2f m past edge, %+.2f m high)" % [past, torso.y])
 					var poses := {}
 					var tr := e._sk.global_transform
-					for sample in e._hull:
-						var p: Vector3 = tr * e._hull_point(sample, poses)
+					for i in e._hull.size():
+						if e._spec.has("tail") and e._weapon_skin[i] == 1:
+							continue                       # miękki ogon chowa się pod leżącym ciałem
+						var p: Vector3 = tr * e._hull_point(e._hull[i], poses)
 						var x: float = (p.x - face) * dir
 						var under := 0.0
 						if x > 0.05:
