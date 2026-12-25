@@ -13,6 +13,9 @@ Surowe BVH nie są w repo (rozmiar); lokalnie leżą w `C:\deadair87\char_src\mo
 |---|---|---|
 | `idle_swat.glb` (stan `idle`) | `Swat/Swat_ID.bvh`, ujęcie 636–1395 | `blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=<100STYLE>/Swat/Swat_ID.bvh --range=636:1395 --loop=3.5:6.0 --yaw=-14 --name=idle_swat` |
 | `crouch_run_toes.glb` (stan `crouch_walk`, od 1.7.711) | `OnToesCrouched/OnToesCrouched_FR.bvh`, ujęcie 446–4722 | `blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=<100STYLE>/OnToesCrouched/OnToesCrouched_FR.bvh --range=446:4722 --loop=0.4:1.2 --step-sync --name=crouch_run_toes` |
+| `run_back.glb` (stan `run_back`, `rev: true`) | `Swat/Swat_BR.bvh`, ujęcie 3360–3490 | `blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=<100STYLE>/Swat/Swat_BR.bvh --range=3360:3490 --skip=0.0 --loop=0.75:0.86 --step-sync --name=run_back` |
+| `crouch_back.glb` (stan `crouch_back`, `rev: true`) | `OnToesCrouched/OnToesCrouched_BR.bvh`, ujęcie 4280–4480 | `blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=<100STYLE>/OnToesCrouched/OnToesCrouched_BR.bvh --range=4280:4480 --skip=0.02 --loop=0.50:0.90 --step-sync --name=crouch_back` |
+| `run_limp.glb` (stan `run_limp`, rany 1 HP) | `LimpLeft/LimpLeft_FR.bvh`, ujęcie 850–1040 | `blender -b --factory-startup -P prototype/tools/prep_anim3d.py -- --from=<100STYLE>/LimpLeft/LimpLeft_FR.bvh --range=850:1040 --skip=0.02 --loop=0.55:0.95 --step-sync --name=run_limp` |
 
 W 1.7.709–1.7.710 marsz w kucaniu grał `crouch_walk_toes.glb` (`OnToesCrouched_FW`, ujęcie 409–8991, `--loop=0.7:2.0`): krok ok. 0,55 m
 przy 3,7 m/s gry dawał rozkrok albo ślizg — wersja biegnąca (FR) ma krok ok. 1 m, a tempo i długość kroku dobiera `char3d.gd` (`GAIT`).

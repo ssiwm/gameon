@@ -28,12 +28,13 @@ static func pick(ranked: Array, current: Dictionary, limit: int, keep: int) -> D
 
 ## Kopie „tylko cień” wszystkich siatek z warstwy `src_layer` pod `root` (ciało, broń, kilof): ta sama siatka, skóra i szkielet (rodzeństwo
 ## oryginału, więc ścieżka do szkieletu wskazuje ten sam węzeł), warstwa `cast_layer`, `SHADOWS_ONLY` — w obrazie nic nie widać, a lampy
-## widzą postać jak wroga. Siatki już skopiowane (i same kopie) pomija. Zwraca nowe pary [oryginał, kopia] do `sync`.
+## widzą postać jak wroga. Siatki już skopiowane (i same kopie) oraz drobiazgi z wyłączonym cieniem pomija. Zwraca nowe pary [oryginał, kopia]
+## do `sync`.
 static func add(root: Node, src_layer: int, cast_layer: int) -> Array:
 	var pairs: Array = []
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
-		if m.layers != src_layer or m.has_meta("shadow_cast") or m.has_meta("shadow_src"):
+		if m.layers != src_layer or m.has_meta("shadow_cast") or m.has_meta("shadow_src") or m.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 			continue
 		var c := m.duplicate(0) as MeshInstance3D
 		for ch in c.get_children():
@@ -48,7 +49,8 @@ static func add(root: Node, src_layer: int, cast_layer: int) -> Array:
 		pairs.append([m, c])
 	return pairs
 
-## Widoczność kopii jak u oryginału (np. schowana broń); pary z usuniętym węzłem (zmiana wyglądu zwalnia stary model) wypadają z listy.
+## Widoczność i położenie kopii jak u oryginału (schowana broń, magazynek w dłoni, cięciwa, pas nośny — kopia jest rodzeństwem, więc wystarczy
+## transformacja lokalna); pary z usuniętym węzłem (zmiana wyglądu zwalnia stary model) wypadają z listy.
 static func sync(pairs: Array) -> Array:
 	var alive: Array = []
 	for pr in pairs:
@@ -60,6 +62,8 @@ static func sync(pairs: Array) -> Array:
 		var c := pr[1] as MeshInstance3D
 		if c.visible != m.visible:
 			c.visible = m.visible
+		if c.transform != m.transform:
+			c.transform = m.transform
 		alive.append(pr)
 	return alive
 

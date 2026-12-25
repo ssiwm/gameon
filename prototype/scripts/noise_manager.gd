@@ -365,7 +365,10 @@ func reset_mission() -> void:
 	_regen_needed = false
 	_regen_timer = 0.0
 	_server_last_active = Time.get_ticks_msec() / 1000.0
-	flares_changed.emit(flares)
+	if is_server():
+		_push_flares()                                    # klient sprawdza pulę u siebie (player.gd: pusta = suchy klik)
+	else:
+		flares_changed.emit(flares)
 	level_changed.emit(level, stalker_awake)
 	overcharge_used.emit(overcharge_charges)
 
