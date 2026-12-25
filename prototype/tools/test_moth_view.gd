@@ -1,14 +1,18 @@
 extends SceneTree
-## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etap 1), bez okna:
+## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etapy 1 i 2), bez okna:
 ##  - wszystkie gniazda śpią od startu mapy (w pierwszym kroku fizyki promień przechodził przez skałę); lampa misji wabi tylko obudzone;
 ##  - obsiadająca ćma trzyma się wylotu prawdziwego reflektora (SpotLight3D), a nie punktu światła 2D: w postoju, w biegu, w kucki i przy celowaniu
 ##    w górę i w dół; po zgaszeniu latarki przestaje świecić;
 ##  - zabita na szkle nie skacze i razem z zabitymi w locie opada na grunt, zanim zniknie; martwa leży też na kładce, przez którą żywa przelatuje;
-##  - komora strefy kopania ma jeden trzepot na gniazdo, a dźwięk zrywu istnieje.
+##  - komora strefy kopania ma jeden trzepot na gniazdo, a dźwięk zrywu istnieje;
+##  - sen w jednym gronie brzuchem do stropu, zryw falą, skrzydła bez wspólnego taktu, lot głową naprzód, podloty przy szkle;
+##  - siadanie, obrót gracza, odlot, zaśnięcie, powrót w kadr i restart misji bez skoku i bez złej pozy, martwa na gruncie, lampa i flara bez szorowania.
+##  `--part=fps` z `--fixed-fps 15 / 30 / 144`: ruch przy innej liczbie klatek; `--part=boot`: start dowolnej mapy; `--part=bot` bez `--nobot`: latarka bota.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_view.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931
 ##   → ostatni wiersz: [MOTH-VIEW] PASS / FAIL (n)
 const PX := 1.8 / 22.0
-const GLASS_MAX := 0.30        ## m od wylotu do środka ćmy (promień szkła + rozstaw ku kamerze)
+const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
+const HOP_MAX := 0.55          ## …i tej, która akurat podlatuje przed szkłem
 var _fails := 0
 var _m: Node
 var _p: Node2D
@@ -54,7 +58,7 @@ func _on_glass() -> Array:
 	return _nest.filter(func(e) -> bool: return e.alive and int(e._sp) == 3)
 
 func _hold(keys: Array) -> void:
-	for a in ["aim_right", "aim_up", "aim_down", "move_right", "move_left", "crouch"]:
+	for a in ["aim_right", "aim_left", "aim_up", "aim_down", "move_right", "move_left", "crouch"]:
 		if a in keys: Input.action_press(a)
 		else: Input.action_release(a)
 
@@ -86,53 +90,85 @@ func _run() -> void:
 		if int(e.get_meta("nest", 0)) == 1: _nest.append(e)
 		if String(e.get_meta("chamber", "")) != "":
 			dead_nest[e] = true
-	if part != "bot":
-		_chamber(dead_nest.keys())
+	if part != "bot" and part != "fps":
+		await _chamber(dead_nest.keys())
 	root.get_node("Director").set_process(false)
 	for e in get_nodes_in_group("enemies"):
 		if not e in _nest: e.queue_free()
 	_place(-70.0)
 	_hold(["aim_right"])
+	if part == "fps":
+		await _frames(60)                                   # gniazdo dopiero wjeżdża w kadr
+	elif part != "bot":
+		await _sleep_pose()
 	_p.flashlight = true
 	if part == "bot":
 		await _bot()
 		_finish()
 		return
-	for i in 420:
-		await process_frame
-		if _on_glass().size() == 12: break
+	await _wake()
 	_ok(_on_glass().size() == 12, "cały rój siedzi na latarce (%d z 12)" % _on_glass().size())
 	await _frames(20)
 	for pose in [["postój", ["aim_right"], 20], ["bieg", ["aim_right", "move_right"], 40], ["w kucki", ["aim_right", "crouch"], 40],
 			["celowanie w górę", ["aim_right", "aim_up"], 40], ["celowanie w dół", ["aim_right", "aim_down"], 40]]:
 		_hold(pose[1])
 		var worst := 0.0
+		var hop := 0.0
+		var flying := Vector2i(99, 0)
+		var loose := 0
 		_p._beam.energy = 0.0                               # dołek migotania w chwili przeglądu świateł
 		_v._scan_lights()
 		var lit_on := _spot() != Vector3.INF
-		for i in int(pose[2]):
+		var fps := maxf(1.0 / root.get_process_delta_time(), 60.0)
+		for i in int(float(pose[2]) * fps / 60.0):
 			await process_frame
 			_p.battery = 180.0
-			if i < 5: continue
+			if i < 3: continue
 			var lamp := _spot()
 			lit_on = lit_on and lamp != Vector3.INF
 			if lamp == Vector3.INF:
 				continue
+			var up := 0
 			for e in _on_glass():
-				if _model(e) != null: worst = maxf(worst, _model(e).position.distance_to(lamp))
+				if _model(e) == null: continue
+				loose += int(_hop(e) <= 0.0 and float(_model(e).moth_sit) < 0.99)
+				var sits: bool = float(_model(e).moth_sit) > 0.99
+				if sits: worst = maxf(worst, _model(e).position.distance_to(lamp))
+				else: hop = maxf(hop, _model(e).position.distance_to(lamp))
+				up += int(float(_model(e).moth_sit) < 0.5)
+			flying = Vector2i(mini(flying.x, up), maxi(flying.y, up))
 		_ok(worst > 0.0 and worst <= GLASS_MAX, "%s: ćmy trzymają się wylotu reflektora (najdalej %.2f m)" % [pose[0], worst])
+		_ok(hop > 0.0 and hop <= HOP_MAX and flying.x >= 2 and flying.y <= 7, "%s: zawsze kilka podlatuje przy szkle (%d–%d z 12, do %.2f m)" % [pose[0], flying.x, flying.y, hop])
+		_ok(loose == 0, "%s: zmiana celowania nie zrywa siedzących (%d prób)" % [pose[0], loose])
 		_ok(lit_on, "%s: latarka z rojem nie znika ze sceny" % pose[0])
+	await _turn()
 	_p.flashlight = false
 	_hold(["aim_right", "aim_up"])                        # zgaszona i podniesiona: rój ma iść za bronią, a nie zostać pod kątem z chwili zgaszenia
-	await _frames(24)
+	await _frames(int(0.4 / root.get_process_delta_time()))
 	var a: float = _p.aim_dir.angle()
 	var astray := 0.0
 	for e in _on_glass(): astray = maxf(astray, _model(e).position.distance_to(_v._torch_at(_p, Vector3(cos(a), -sin(a), 0.0))))
-	_ok(absf(angle_difference(_p._beam.global_rotation, a)) < 0.01 and astray > 0.0 and astray <= GLASS_MAX, "zgaszona latarka z rojem dalej idzie za bronią (najdalej %.2f m)" % astray)
+	_ok(absf(angle_difference(_p._beam.global_rotation, a)) < 0.01 and astray > 0.0 and astray <= HOP_MAX, "zgaszona latarka z rojem dalej idzie za bronią (najdalej %.2f m)" % astray)
 	_hold(["aim_right"])
 	var glow := 0.0
 	for e in _on_glass(): glow = maxf(glow, float(e._beh._lit))
 	_ok(_on_glass().size() == 12 and glow < 0.02, "zgaszona latarka: ćmy jeszcze na szkle, ale już nie świecą (%.2f)" % glow)
+	await _home()
+	_place(80.0)                                          # …i z drugiej strony gniazda: miejsce w gronie bywa wtedy dalej niż punkt w symulacji
+	_hold(["aim_left"])
+	_p.flashlight = true
+	for i in int(7.0 / root.get_process_delta_time()):
+		await process_frame
+		if _on_glass().size() == 12: break
+	_p.flashlight = false
+	await _home()
+	_place(-70.0)
+	_hold(["aim_right"])
+	await _frames(int(0.5 / root.get_process_delta_time()))
+	if part == "fps":
+		_finish()
+		return
+	await _back_in_view()
 	_p.flashlight = true
 	await _death()
 	_p.flashlight = false
@@ -141,6 +177,8 @@ func _run() -> void:
 	await _swing()
 	await _unseen()
 	await _wall()
+	await _around(true)
+	await _around(false)
 	_finish()
 
 func _boot() -> void:
@@ -166,17 +204,290 @@ func _boot() -> void:
 	await physics_frame
 	await physics_frame
 	var early: bool = fresh.active
-	for i in 6: await physics_frame
+	for i in 26: await physics_frame                       # razem z jej kolejką w fali pobudki (`STIR_S`)
 	_ok(not early and fresh.active, "nowa ćma patrzy na światło dopiero po wczytaniu kolizji mapy (od razu: %s, potem: %s)" % [early, fresh.active])
 	fresh.free()
 	_p.flashlight = false
+
+## Obrót z rojem na latarce w lewo i z powrotem: rój jedzie z lufą, a nie przez ciało gracza.
+func _turn() -> void:
+	var worst := 0.0
+	var swept := 0.0
+	var was := _spot()
+	var loose := 0
+	for i in 80:
+		_hold(["aim_left"] if i < 40 else ["aim_right"])
+		await process_frame
+		_p.battery = 180.0
+		var lamp := _spot()
+		if lamp == Vector3.INF: continue
+		swept += lamp.distance_to(was)
+		was = lamp
+		for e in _on_glass():
+			if _hop(e) > 0.0: continue
+			loose += int(float(_model(e).moth_sit) < 0.99)
+			worst = maxf(worst, _model(e).position.distance_to(lamp))
+	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
+
+## Miejsce w gronie [m od punktu w symulacji], bez głębi.
+func _roost(e: Node) -> Vector3:
+	var r: Vector3 = _v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
+	return Vector3(r.x, r.y, 0.0)
+
+## Faza podlotu według widoku: 0 = ma siedzieć.
+func _hop(e: Node) -> float:
+	return float(_v._estate[e.get_instance_id()].get("moth_hop", 0.0))
+
+## Śpiąca poza śnie: brzuchem do stropu i ze złożonymi skrzydłami.
+func _sleeps_right(mo: Node3D) -> bool:
+	return float(mo._inv_w) > 0.95 and (-Basis(mo._moth_q).z).y < -0.95 and float((mo._mats[0] as ShaderMaterial).get_shader_parameter("wing")) > 25.0
+
+## Rój, który zasnął poza kadrem, po powrocie w kadr od razu śpi, zamiast obracać się na oczach gracza.
+func _back_in_view() -> void:
+	_p.flashlight = true
+	for i in 420:
+		await process_frame
+		if _on_glass().size() == 12: break
+	_p.flashlight = false
+	_p.set_physics_process(false)
+	for e in _nest: e._beh._detach()
+	await _frames(30)
+	var at := _p.global_position
+	_p.global_position += Vector2(700.0, 0.0)
+	await _frames(20)
+	var flew := _nest.filter(func(e) -> bool: return e.active and not _model(e).visible).size()
+	for i in 900:
+		await process_frame
+		if _nest.all(func(e) -> bool: return not e.active): break
+	_p.global_position = at
+	var good := {}
+	var bad := 0
+	for i in 60:
+		await process_frame
+		for e in _nest:
+			if _model(e).visible and not good.has(e):
+				good[e] = true
+				bad += int(not _sleeps_right(_model(e)))
+	_ok(flew == 12 and good.size() == 12 and bad == 0, "zasnęły poza kadrem (%d leciało): po powrocie od pierwszej klatki śpią (%d z 12, źle %d)" % [flew, good.size(), bad])
+	_p.set_physics_process(true)
+	# lecąca w prawo wychodzi z kadru i wraca lecąc w lewo: od drugiej klatki głową w lewo
+	var mo: Node3D = (load("res://scripts/enemy3d.gd") as Script).new()
+	_v.add_child(mo)
+	mo.setup("cma")
+	for i in 70:
+		mo.skip_skeleton = i >= 40 and i < 60
+		mo.position.x += 0.05 if i < 58 else -0.05
+		mo.pose(1.0 / 60.0, "idle", true, Color.WHITE)
+		if i == 61: break
+	_ok(Basis(mo._moth_q).y.x < -0.5, "wraca w kadr, lecąc w drugą stronę: od razu głową w stronę lotu (%.2f)" % Basis(mo._moth_q).y.x)
+	mo.free()
+
+## Rój przy lampie misji i przy flarze nie szoruje po stropie ani po ziemi.
+func _around(lamp: bool) -> void:
+	_p.flashlight = false
+	for e in _nest:
+		e.reset_enemy()
+	await _frames(5)
+	var c := Vector2.ZERO
+	var lit: Node2D = null
+	if lamp:
+		for l in get_nodes_in_group("mission_lamps"):
+			if lit == null or l.bulb_pos().distance_to(_nest[0]._home) < lit.bulb_pos().distance_to(_nest[0]._home): lit = l
+		lit.lit = true
+		c = lit.bulb_pos()
+	else:
+		_place(-70.0)
+		get_first_node_in_group("level").spawn_flare(_p.global_position + Vector2(30.0, -6.0), Vector2.ZERO)
+		await _frames(60)
+		lit = get_nodes_in_group("flares")[0]
+		c = lit.global_position
+	for k in 12:
+		_nest[k].global_position = c + Vector2(4.0 * k - 24.0, 22.0 if lamp else -26.0)
+		_nest[k].wake("light")
+	var touch := 0
+	var seen := 0
+	var near := 0.0
+	var spread := 0.0
+	for i in 420:
+		await physics_frame
+		if i < 90: continue
+		var mid := Vector2.ZERO
+		for e in _nest: mid += e.global_position / 12.0
+		for e in _nest:
+			seen += 1
+			touch += int(e.global_position.y < c.y - 8.0 if lamp else e.global_position.y > _p.global_position.y - 2.0)
+			near += e.global_position.distance_to(lit.bulb_pos() if lamp else lit.global_position)
+			spread += e.global_position.distance_to(mid)
+	_ok(touch < seen * 0.04 and near / seen < 45.0 and spread / seen > 6.0, "%s: rój krąży luźno i nie szoruje po %s (dotyka przez %.1f%% czasu, średnio %.0f px od światła, %.0f px od środka roju)" % ["lampa misji" if lamp else "flara", "stropie" if lamp else "ziemi", 100.0 * touch / seen, near / seen, spread / seen])
+	if not lamp: lit.queue_free()
+	for e in _nest: e.reset_enemy()
+
+## Największy ruch modelu ponad to, co wolno: 3 px na 1/60 s albo sam lot (px na klatkę). `process_frame` przychodzi po kroku fizyki, a przed widokiem, więc
+## model pokazuje jeszcze poprzedni krok — stąd większa z dwóch ostatnich prędkości.
+var _pos := {}
+var _vel := {}
+var _sim := {}
+var _lamp_was := Vector3.INF
+var _lag: Array[float] = []             ## px: o ile lecący model jest za symulacją
+var _seen := 0                 ## zmierzone ruchy widocznych modeli
+func _jump() -> float:
+	var over := 0.0
+	var lamp: Vector3 = _v._moth_lamp(_p)[1]
+	for e in _nest:
+		var mo := _model(e)
+		if mo == null: continue
+		var dt := root.get_process_delta_time()
+		var fly: float = e.velocity.length() * maxf(dt, 1.0 / 60.0)
+		var ride: Vector3 = lamp - _lamp_was if int(e._sp) == 3 and _lamp_was != Vector3.INF else Vector3.ZERO          # siedząca jedzie z latarką
+		if _pos.has(e) and mo.visible:                                   # ukryty model view3d.gd przesuwa co 4 klatki (`OFFSCREEN_ENEMY_EVERY`): to nie skok, bo go nie widać
+			_seen += 1
+			var most := maxf(fly, float(_vel[e]))
+			if dt > 0.02:                                                # kilka kroków fizyki w klatce: prędkość z ostatniego nie opisuje całej drogi
+				most = maxf(most, minf(e.global_position.distance_to(_sim[e]), float(e._def["speed"]) * 2.4 * dt)) + 0.3 * dt * 60.0
+			over = maxf(over, minf(mo.position.distance_to(_pos[e]), (mo.position - ride).distance_to(_pos[e])) / PX - maxf(3.0 * maxf(dt * 60.0, 1.0), most + 1.0))
+			if int(e._sp) != 3 and e.active: _lag.append((_v._estate[e.get_instance_id()].get("moth_rest", Vector3.ZERO) as Vector3).length() / PX)
+		if mo.visible: _pos[e] = mo.position
+		else: _pos.erase(e)
+		_vel[e] = fly
+		_sim[e] = e.global_position
+	_lamp_was = lamp
+	return over
+
+## Gniazdo we śnie: brzuchem do stropu, każda w swoją stronę, w skupisku zamiast rzędu; co jakiś czas któraś drgnie.
+func _sleep_pose() -> void:
+	await _frames(40)                                       # gniazdo dopiero wjechało w kadr
+	var yaws := {}
+	var z := Vector2(INF, -INF)
+	var hang := true
+	for e in _nest:
+		var b: Basis = Basis(_model(e)._moth_q)
+		hang = hang and (-b.z).y < -0.95
+		yaws[int(fposmod(rad_to_deg(atan2(b.y.z, b.y.x)), 360.0) / 45.0)] = true
+		z = Vector2(minf(z.x, _model(e).position.z), maxf(z.y, _model(e).position.z))
+	_ok(hang and yaws.size() >= 5 and z.y - z.x > 0.15, "śpią brzuchem do stropu, w %d z 8 kierunków, rozstawione w głąb o %.2f m" % [yaws.size(), z.y - z.x])
+	var xs := _nest.map(func(e) -> float: return _model(e).position.x)
+	xs.sort()
+	var lone := 0.0
+	for i in range(1, 12): lone = maxf(lone, xs[i] - xs[i - 1])
+	_ok(lone < 0.45 and xs[11] - xs[0] < 2.4, "śpią w jednym gronie (szerokość %.2f m, największa przerwa %.2f m)" % [xs[11] - xs[0], lone])
+	var wing := {}
+	var first := {}
+	var turned := {}
+	for i in 420:
+		await process_frame
+		for e in _nest:
+			var w: float = (_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("wing")
+			var s: Vector2 = wing.get(e, Vector2(INF, -INF))
+			wing[e] = Vector2(minf(s.x, w), maxf(s.y, w))
+			if not first.has(e): first[e] = _model(e)._moth_q
+			if (first[e] as Quaternion).angle_to(_model(e)._moth_q) > 0.05: turned[e] = true
+	var moved := wing.values().filter(func(s: Vector2) -> bool: return s.y - s.x > 12.0).size()
+	_ok(moved == 12 and turned.size() >= 10, "w 7 s każda śpiąca choć raz drgnęła skrzydłami (%d z 12) i ułożyła się inaczej (%d)" % [moved, turned.size()])
+
+## Zryw falą, własne fazy skrzydeł, lot przodem do kierunku ruchu, lądowanie bez skoku.
+func _wake() -> void:
+	var first := -1
+	var last := -1
+	var over := 0.0
+	var ahead := Vector2.ZERO
+	var span := {}
+	_pos.clear()
+	_lamp_was = Vector3.INF
+	_lag.clear()
+	for i in 1200:
+		await process_frame
+		_p.battery = 180.0
+		over = maxf(over, _jump())
+		var up := _nest.filter(func(e) -> bool: return e.active)
+		if first < 0 and not up.is_empty(): first = i
+		if last < 0 and up.size() == 12: last = i
+		for e in up:
+			var mo := _model(e)
+			var w: float = (mo._mats[0] as ShaderMaterial).get_shader_parameter("wing")
+			var s: Vector2 = span.get(e, Vector2(INF, -INF))
+			span[e] = Vector2(minf(s.x, w), maxf(s.y, w))
+			if int(e._sp) == 0 and mo._moth_v.length() > 3.0 and mo._inv_w < 0.01:
+				ahead += Vector2(Basis(mo._moth_q).y.dot(mo._moth_v.normalized()), 1.0)
+		if _on_glass().size() == 12: break
+	var wave := float(last - first) * root.get_process_delta_time()
+	_lag.sort()
+	_ok(_lag[int(_lag.size() * 0.9)] < 0.5, "model leci tam, gdzie symulacja, bez ciągnięcia się za nią (90%% klatek do %.2f px)" % _lag[int(_lag.size() * 0.9)])
+	_ok(first >= 0 and last >= 0 and wave >= 0.15 and wave <= 0.42, "gniazdo zrywa się falą (%.2f s)" % wave)
+	_ok(over <= 0.01, "pobudka, lot i siadanie bez skoku modelu (najwyżej %.2f px ponad lot)" % maxf(over, 0.0))
+	_ok(ahead.y > 50.0 and ahead.x / ahead.y > 0.5, "ciało leci głową do przodu (średni cosinus %.2f)" % (ahead.x / maxf(ahead.y, 1.0)))
+	# tempo każdej jest inne, więc przypadkiem spotyka się czasem 5: liczy się mediana z sekundy
+	var most: Array[int] = []
+	for i in 60:
+		await process_frame
+		_p.battery = 180.0
+		var bins := {}
+		for e in _nest:
+			var k := int(float(_model(e)._wing_ph) * 10.0)
+			bins[k] = int(bins.get(k, 0)) + 1
+		most.append(int(bins.values().max()))
+	most.sort()
+	_ok(most[30] <= 4 and most[59] <= 7, "skrzydła bez wspólnego taktu (w jednej dziesiątej cyklu zwykle %d z 12, najwięcej %d)" % [most[30], most[59]])
+	_ok(span.values().all(func(s: Vector2) -> bool: return s.y - s.x > 60.0), "w locie skrzydła robią pełny zamach")
+	# zawias w shaderze idzie wzdłuż tułowia (oś y siatki), więc rozpiętość musi leżeć w x: poprzednia bryła miała ją gdzie indziej i skrzydła stały
+	var box: AABB = (_model(_nest[0])._mesh as MeshInstance3D).mesh.get_aabb()
+	_ok(box.size.x > 2.0 * box.size.z and box.size.y > 2.0 * box.size.z, "siatka leży tak, jak zakłada zawias skrzydeł (%s)" % str(box.size))
+
+## Zgaszone światło: odlot, powrót i zaśnięcie bez skoku.
+func _home() -> void:
+	var over := 0.0
+	var dark := 0
+	var tight := INF
+	_seen = 0
+	_pos.clear()
+	_lamp_was = Vector3.INF
+	var fps := 1.0 / root.get_process_delta_time()
+	for i in int(15.0 * fps):
+		await process_frame
+		over = maxf(over, _jump())
+		dark = dark + 1 if _on_glass().is_empty() else 0
+		if dark >= fps * 0.67 and dark <= fps * 1.83:                       # szukają światła, które zgasło (`LOST_MEMORY` 2 s)
+			var mid := Vector2.ZERO
+			for e in _nest: mid += e.global_position / 12.0
+			var far := 0.0
+			for e in _nest: far += e.global_position.distance_to(mid) / 12.0
+			tight = minf(tight, far)
+		if _nest.all(func(e) -> bool: return not e.active): break
+	await _frames(40)
+	var awake := _nest.filter(func(e) -> bool: return e.active or e.global_position.distance_to(e._home) >= 0.5)
+	for e in awake.slice(0, 4):
+		print("  nie śpi: %s aktywna=%s od domu %.1f px, bez światła %.1f s, światło %s" % [e.name, e.active, e.global_position.distance_to(e._home), e._lose_t, e._beh._lt.get("kind", "-")])
+	_ok(awake.is_empty(), "bez światła rój wraca pod strop i zasypia (%d nie śpi)" % awake.size())
+	_ok(tight >= 3.0 and tight < 40.0, "po zgaszeniu światła szukają go rozproszone, a nie w jednym punkcie (średnio %.1f px od środka)" % tight)
+	_ok(over <= 0.01 and _seen > fps * 12.0, "odlot, powrót i zaśnięcie bez skoku modelu (najwyżej %.2f px ponad lot, %d ruchów w kadrze)" % [maxf(over, 0.0), _seen])
 
 func _chamber(ms: Array) -> void:
 	var keys := {}
 	for e in ms: keys[int(e.get_meta("nest", 0))] = true
 	_ok(ms.size() == 8 and keys.size() == 1, "komora: jeden trzepot na gniazdo (%d ćm, kluczy %d)" % [ms.size(), keys.size()])
 	var paths: Dictionary = (load("res://scripts/audio_manifest.gd") as Script).get_script_constant_map()["PATHS"]
+	# punkty są na zmianę 3 i 6 px pod stropem; bliżej niż 2,8 px ćmę zasłania brzeg skały od strony kamery
+	var space := _p.get_world_2d().direct_space_state
+	_p.global_position = (ms[3] as Node2D).global_position + Vector2(0.0, 24.0)
+	await _frames(30)
+	var gaps := []
+	for e in ms:
+		var mo := _model(e)
+		if mo == null: continue
+		var from := Vector2(mo.position.x / PX, e.global_position.y + 2.0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), 1))
+		gaps.append(-mo.position.y / PX - float((hit["position"] as Vector2).y) if not hit.is_empty() else INF)
+	_ok(gaps.size() == 8 and gaps.all(func(g) -> bool: return float(g) > 2.8 and float(g) < 4.6), "komora: śpiące wiszą na widocznym stropie, nie w powietrzu i nie za skałą (px pod nim: %s)" % str(gaps.map(func(g) -> String: return "%.1f" % float(g))))
 	_ok([1, 2, 3].all(func(i: int) -> bool: return paths.has("moth_flutter_%d" % i) and ResourceLoader.exists(String(paths["moth_flutter_%d" % i]))), "dźwięk zrywu gniazda istnieje w 3 wariantach")
+	# przebita komora woła pobudkę dla każdej swojej ćmy: ma wyjść jedna fala, a nie osiem naraz
+	for z in _m.find_children("*", "", true, false):
+		if z.has_method("_wake_chamber") and String(z.name) == String(ms[0].get_meta("chamber", "")):
+			z._wake_chamber(z.chamber_px().get_center())
+	var at_once := ms.filter(func(e) -> bool: return e.active).size()
+	var wave := 0
+	while wave < 60 and not ms.all(func(e) -> bool: return e.active):
+		await physics_frame
+		wave += 1
+	_ok(at_once == 1 and wave >= 9 and wave <= 24, "przebita komora zrywa się falą (od razu %d z 8, wszystkie po %.2f s)" % [at_once, wave / 60.0])
 
 ## Połowa ginie na szkle, połowa w locie: bez skoku w chwili śmierci, a na ziemi (jedna na kładce) leżą, zanim znikną.
 func _death() -> void:
@@ -198,6 +509,7 @@ func _death() -> void:
 		e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
 	var jump := 0.0
 	var low := {}
+	var sunk := {}
 	var front := 0
 	for i in 420:
 		await process_frame
@@ -208,12 +520,36 @@ func _death() -> void:
 			last[e] = mo.position
 			low[e] = mo.position.y - (-(shelf.y - 2.0) * PX if e == _nest[5] else floor_y)
 			front += int(i > 0 and (mo._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
+			if not sunk.has(e) and mo._dead_t >= mo._settle_t() and mo._sink_y == 0.0: sunk[e] = _under(mo)
+	_ok(sunk.size() == 12 and sunk.values().all(func(h) -> bool: return absf(float(h)) < 0.012), "tułów martwej leży na gruncie, nie w nim (%s)" % str(sunk.values().map(func(h) -> String: return "%.3f" % float(h))))
 	_ok(jump < 0.08, "zabita ćma nie skacze (najwyżej %.3f m na klatkę)" % jump)
 	var high := low.values().filter(func(h) -> bool: return absf(float(h)) > 0.17)
+	var back := 0
+	var laid := 0
+	for e in _nest:
+		var mo := _model(e)
+		var w: float = (mo._mats[0] as ShaderMaterial).get_shader_parameter("wing")
+		var up: float = (-Basis(mo._moth_q).z).y                    # grzbiet w górę albo w dół
+		back += int(up < 0.0)
+		laid += int(absf(up) > 0.95 and w * up > 0.0)              # skrzydła uniesione od ziemi, a nie wbite w nią
+	_ok(laid == 12 and back >= 2 and back <= 10, "martwe leżą płasko, skrzydłami nad ziemią (%d z 12, na grzbiecie %d)" % [laid, back])
 	_ok(low.size() == 12 and high.is_empty(), "wszystkie zabite opadły na grunt, a jedna na kładkę, przez którą żywa przelatuje (najdalej %.2f m)" % float(low.values().reduce(func(a, b): return maxf(a, absf(b)), 0.0)))
 	_ok(front == 0, "zabita na szkle wraca do warstwy świata")
 	_ok(_nest.all(func(e) -> bool: return bool(_model(e).get("finished"))), "ciała znikają po upadku")
 	body.free()
+
+## m: najniższy punkt tułowia nad gruntem pod martwą, z ugięciem dokładanym w shaderze (`rag_offset`).
+func _under(mo: Node3D) -> float:
+	var mat := mo._mats[0] as ShaderMaterial
+	var mid: Variant = mat.get_shader_parameter("rag_mid")
+	var tip: Variant = mat.get_shader_parameter("rag_tip")
+	var low := INF
+	for p: Vector3 in (mo._mesh as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		if absf(p.x) > 0.02: continue
+		var h := clampf(p.y / mo._model_h, 0.0, 1.0)
+		var bend := (mid as Vector3 if mid != null else Vector3.ZERO) * (1.0 - absf(2.0 * h - 1.0)) + (tip as Vector3 if tip != null else Vector3.ZERO) * maxf(2.0 * h - 1.0, 0.0)
+		low = minf(low, (mo._mesh.global_transform * (p + bend)).y - mo.global_position.y)
+	return low
 
 func _shelf(at: Vector2) -> StaticBody2D:
 	var body := StaticBody2D.new()
@@ -234,14 +570,18 @@ func _revive() -> void:
 	var off := 0.0
 	var front := 0
 	var seen := {}
+	var awake := 0
 	for i in 40:
 		await process_frame
 		for e in _nest:
 			if i < 1 or not _model(e).visible or bool(_model(e).get("finished")): continue
-			seen[e] = true
-			off = maxf(off, _model(e).position.distance_to(_to3(e.global_position, _model(e).position.z)))
+			if not seen.has(e):
+				seen[e] = _model(e).position
+				awake += int(not _sleeps_right(_model(e)))
+			off = maxf(off, _model(e).position.distance_to(seen[e]))
+			off = maxf(off, _model(e).position.distance_to(_to3(e.global_position, _model(e).position.z) + _roost(e)))
 			front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
-	_ok(seen.size() == 12 and off < 0.02 and front == 0, "po restarcie misji każda od pierwszej klatki w obrazie na swoim miejscu (%d z 12, najdalej %.2f m, w warstwie graczy %d)" % [seen.size(), off, front])
+	_ok(seen.size() == 12 and off < 0.02 and front == 0 and awake == 0, "po restarcie misji każda od pierwszej klatki w obrazie śpi na swoim miejscu (%d z 12, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [seen.size(), off, front, awake])
 
 func _to3(at: Vector2, z: float) -> Vector3:
 	return Vector3(at.x * PX, -at.y * PX, z)
@@ -262,10 +602,12 @@ func _alive_again() -> void:
 	await _frames(3)
 	var off := 0.0
 	var front := 0
+	var awake := 0
 	for e in _nest:
-		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z)))
+		awake += int(not _sleeps_right(_model(e)))
+		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z) + _roost(e)))
 		front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
-	_ok(sat == 12 and told and off < 0.02 and front == 0, "restart z rojem na szkle: każda u siebie, w warstwie świata (na szkle było %d, najdalej %.2f m, w warstwie graczy %d)" % [sat, off, front])
+	_ok(sat == 12 and told and off < 0.02 and front == 0 and awake == 0, "restart z rojem na szkle: każda śpi u siebie, w warstwie świata (na szkle było %d, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [sat, off, front, awake])
 
 ## Cios zabija cały rój z własnej latarki także wtedy, gdy zamach wyniósł ją z rojem za głowę.
 func _swing() -> void:

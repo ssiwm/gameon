@@ -127,10 +127,10 @@ func _run() -> void:
 			continue
 		var soft: bool = Enemy.SPEC[kind].has("deform")
 		var rag: Ragdoll = e._ragdoll
-		if kind == "leech":                       # osuwa się do wody pozami kręgosłupa (leech_motion.gd, test_leech_motion.gd), bez ciał fizyki
+		if kind in ["leech", "cma"]:              # Pijawka osuwa się do wody pozami kręgosłupa (test_leech_motion.gd), Ćma opada sama (test_moth_view.gd): bez ciał fizyki
 			for f in 80:
 				e.pose(DT, "death", false, Color.WHITE)
-			check(rag == null and e._ragdoll == null and e._dead, "leech sinks with its own spine")
+			check(rag == null and e._ragdoll == null and e._dead, kind + " dies without soft physics")
 			e.free()
 			continue
 		if soft:

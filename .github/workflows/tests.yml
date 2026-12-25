@@ -586,7 +586,11 @@ jobs:
           grep -a "\[MOTH-VIEW\] PASS$" moth_view.log
           godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_view.gd -- --host --mission=z1_m1 --view3dheadless --port=24931 --part=bot 2>&1 | tee moth_bot.log
           grep -a "\[MOTH-VIEW\] PASS$" moth_bot.log
-          ! grep -a "SCRIPT ERROR" moth_view.log moth_bot.log
+          for f in 15 144; do
+            godot --headless --fixed-fps $f --path prototype -s tools/test_moth_view.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931 --part=fps 2>&1 | tee moth_fps$f.log
+            grep -a "\[MOTH-VIEW\] PASS$" moth_fps$f.log
+          done
+          ! grep -a "SCRIPT ERROR" moth_view.log moth_bot.log moth_fps15.log moth_fps144.log
       - name: Podsłuchacz — czuwanie, światło oczu, niski strop, zwłoki (test_listener.gd)
         run: |
           set -o pipefail

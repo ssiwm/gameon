@@ -46,6 +46,8 @@ const STEER := 0.29                  ## wygładzanie skrętu na klatkę (było 0
 const LIT_EVERY := 0.1               ## s między sprawdzeniami, czy ćma jest w snopie (raycast, każdy peer)
 const LIGHT_EVERY := 0.1             ## s między pełnymi poszukiwaniami światła (raycasty) obudzonej ćmy; pomiędzy — to samo źródło, pozycja na bieżąco
 const BOOT_STEPS := 3                 ## kroki fizyki, zanim śpiąca zacznie patrzeć: w pierwszym promień wzroku nie trafia jeszcze w kafle nowej mapy i lampa świeciła przez skałę
+const STIR_S := 0.3                  ## s: gniazdo zrywa się falą, a nie w jednej klatce; pierwsza ćma od razu
+const RESTART_PX := 48.0              ## px od gniazda: serwer usypia ćmę do 8 px od niego, a obraz klienta jest spóźniony o ok. 0,1 s lotu
 const SLEEP_SYNC := 1.0              ## s między wysyłkami stanu śpiącej ćmy (wisi bez ruchu; budzi się — od razu zwykłe 20 Hz)
 
 enum Mode { SEEK, WIND, DIVE, CLING }
@@ -58,6 +60,9 @@ var _seen_from := 0                  ## krok fizyki, od którego śpiąca wypatr
 var _mode_t := 0.0
 var _dark_t := 0.0                   ## s od zgaszenia latarki gospodarza
 var _noise_acc := 0.0
+var _restarts := 0                   ## restarty misji: widok stawia wtedy model od razu w gnieździe (`view_extra`: `reset`)
+var _was_active := false             ## klient: stan z poprzedniej klatki (`_restart_seen`)
+var _no := 0                         ## numer z nazwy węzła (`seat_no`)
 var _slot := 0.0                     ## kąt miejsca na szkle
 var _slot_r := 1.0                   ## …i odległość od środka szkła (× CLING_SPOT) — 12 ćm nie siada w jednym punkcie
 var _last_pos := Vector2(INF, INF)   ## ostatnie widziane światło
@@ -74,6 +79,8 @@ var _lit_t := 0.0
 
 func on_ready() -> void:
 	e.add_to_group("moths")
+	var n := String(e.name).to_int()
+	_no = absi(n if n != 0 else hash(String(e.name))) % 9973
 	var no := seat_no()
 	_slot = fmod(float(no) * 2.39996, TAU)        # złoty kąt: kolejne ćmy rozkładają się równo wokół szkła
 	_slot_r = 0.45 + 0.55 * fmod(float(no) * 0.618034, 1.0)
@@ -87,10 +94,10 @@ func on_ready() -> void:
 
 ## Numer miejsca na szkle z nazwy węzła (level.gd numeruje ćmy po kolei): ten sam u każdego gracza.
 func seat_no() -> int:
-	var n := String(e.name).to_int()
-	return absi(n if n != 0 else hash(String(e.name))) % 9973
+	return _no
 
 func reset() -> void:
+	_restarts += 1
 	_set_mode(Mode.SEEK)
 	host = null
 	_last_pos = Vector2(INF, INF)
@@ -111,7 +118,19 @@ func derive_pre() -> int:
 	return e.Ai.FLY if e.active else e.Ai.HANG
 
 func anim(a: String, _moving: bool) -> String:
-	return "idle" if e.active else a          # trzepocze skrzydłami w locie
+	return a if asleep() else "idle"          # trzepocze skrzydłami w locie
+
+## Klient: do gniazda wraca się lotem, więc ćma, która zasnęła daleko od niego, to restart misji: bez drogi przez pół mapy.
+func _restart_seen() -> void:
+	if _was_active and not e.active and e.global_position.distance_to(e._home) > RESTART_PX:
+		_restarts += 1
+		e._snaps.clear()
+		e.global_position = e._home
+	_was_active = e.active
+
+## Śpi w obrazie. U klienta stan „śpi” wyprzedza pozycję z sieci: ostatni kawałek drogi do gniazda jeszcze leci.
+func asleep() -> bool:
+	return not e.active and (NoiseMgr.is_server() or e.global_position.distance_to(e._home) < 2.0)
 
 ## Ćma nie jest celem broni (zabija ją tylko cios wręcz): boty jej nie ostrzeliwują, naprowadzanie jej nie wybiera, skaner jej nie podświetla.
 func threat_ok() -> bool:
@@ -150,6 +169,23 @@ func host_player() -> Node2D:
 		if int(p.display_id) == host_id and not p.is_queued_for_deletion():
 			return p
 	return null
+
+## Ćma, która ma już swoją kolej w fali (`stir`), nie zmienia jej; sąsiednie gniazdo zrywa się tym później, im dalej wisi.
+func sibling_wake_delay(dist: float) -> float:
+	return e._wake_in if e._wake_in > 0.0 else STIR_S * clampf(dist / e.SIBLING_WAKE_RADIUS, 0.05, 1.0)
+
+## Pobudka całego gniazda falą od `at` (światło, przebita ściana komory): najbliższa rusza od razu, reszta po kolei w `STIR_S`.
+func stir(cause: String, at: Vector2) -> void:
+	if e.active or e._wake_in > 0.0:
+		return
+	var nest: Array = e.get_tree().get_nodes_in_group("moths").filter(func(m) -> bool:
+		return bool(m.alive) and not bool(m.active) and m.get_parent() == e.get_parent() and int(m.get_meta("nest", 0)) == int(e.get_meta("nest", 0)) \
+				and m.global_position.distance_to(e.global_position) < e.SIBLING_WAKE_RADIUS)
+	nest.sort_custom(func(a, b) -> bool: return a.global_position.distance_squared_to(at) < b.global_position.distance_squared_to(at))
+	for i in range(1, nest.size()):
+		nest[i].wake_in(STIR_S * float(i) / float(nest.size() - 1), cause)
+	if not nest.is_empty():
+		nest[0].wake(cause)
 
 func net_bits() -> int:
 	return host_id
@@ -276,7 +312,11 @@ func _moth_tick(delta: float) -> void:
 	if not e.active:
 		e.velocity = Vector2.ZERO
 		if not lt.is_empty() and Engine.get_physics_frames() >= _seen_from:
-			e.wake()
+			stir("light", lt["pos"])
+		if not e.active and e._wake_in > 0.0:                    # `tick_special` omija odliczanie w enemy.gd
+			e._wake_in -= delta
+			if e._wake_in <= 0.0:
+				e.wake(e._wake_in_why)
 		_sleep_sync -= delta
 		if e.active or _sleep_sync <= 0.0:
 			_sleep_sync = SLEEP_SYNC
@@ -290,8 +330,8 @@ func _moth_tick(delta: float) -> void:
 	var want := Vector2.ZERO
 	if not lt.is_empty():
 		e._lose_t = 0.0
-		var tp: Vector2 = lt["pos"]
-		_last_pos = tp
+		var tp: Vector2 = lt["pos"] + (_ring(lt["node"]) if lt["kind"] == "flare" else Vector2.ZERO)
+		_last_pos = lt["pos"]
 		var to: Vector2 = tp - e.global_position
 		var dist := to.length()
 		var dir := to / maxf(dist, 0.001)
@@ -333,9 +373,9 @@ func _moth_tick(delta: float) -> void:
 		if mode != Mode.SEEK:
 			_set_mode(Mode.SEEK)
 		e._lose_t += delta
-		want = Vector2(sin(t_moth * 6.6), cos(t_moth * 5.3)) * speed * 0.4
+		want = Vector2(sin(t_moth * 6.6 + _slot), cos(t_moth * 5.3 + _slot * 1.7)) * speed * 0.4
 		if e._lose_t < LOST_MEMORY and _last_pos.is_finite():
-			want += (_last_pos - e.global_position).limit_length(1.0) * speed * 0.8       # dolatuje tam, gdzie błysnęło
+			want += (_last_pos + _ring(null) - e.global_position).limit_length(1.0) * speed * 0.8       # dolatuje tam, gdzie błysnęło, i szuka wokół, a nie w jednym punkcie
 		if e._lose_t > RETURN_AFTER:
 			# światło zgasło: wraca pod sufit i znów zasypia
 			var back: Vector2 = e._home - e.global_position
@@ -346,16 +386,30 @@ func _moth_tick(delta: float) -> void:
 				e.global_position = e._home
 				e._lose_t = 0.0
 				_last_pos = Vector2(INF, INF)
+				e._send_state(delta)
+				return                                         # bez tego jeszcze jeden krok lotu odsuwał śpiącą od jej miejsca
 	if mode != Mode.DIVE:
 		_jink_t -= delta
 		if _jink_t <= 0.0:
 			_jink_t = randf_range(JINK_MIN, JINK_MAX)
 			e.velocity += Vector2.from_angle(randf() * TAU) * speed * JINK_SPEED      # zryw: ćma nagle odbija w bok
 	e.velocity = e.velocity.lerp(want, STEER if mode != Mode.DIVE else 0.4)
+	if not lt.is_empty() and lt["kind"] == "flare" and e.is_on_floor():
+		e.velocity.y = minf(e.velocity.y, -speed * 0.5)            # odbija się od ziemi i wody, zamiast ślizgać się po nich przy flarze
 	if e.is_on_wall() or e.is_on_ceiling():
 		e.velocity.y += 25.0 * (-1.0 if e.is_on_floor() else 1.0)
 	e.move_and_slide()
 	e._send_state(delta)
+
+## Własne miejsce wokół flary, ognia, lampy misji albo światła, które właśnie zgasło (`n` = null) [px]: rój krąży w całym kole, a nie w jednym
+## punkcie ani na cienkim okręgu. Flara i ogień leżą na ziemi, więc nad nimi tylko górna połowa (inaczej ćmy chowały się w podłodze i w wodzie), a lampa
+## misji wisi 11 px pod stropem, więc pod nią tylko dolna.
+func _ring(n: Node) -> Vector2:
+	var r := lerpf(3.0, 16.0, sqrt(fposmod(float(seat_no()) * 0.381966 + 0.1, 1.0))) * (1.0 + 0.2 * sin(t_moth * 1.3 + _slot * 3.0))
+	var v := Vector2.from_angle(_slot + t_moth * (0.9 if seat_no() % 2 == 0 else -0.7)) * r
+	if n != null:
+		v.y = absf(v.y) * 0.8 - 1.0 if n.is_in_group("mission_lamps") else -absf(v.y) - 9.0
+	return v
 
 ## Siada na szkle latarki gracza `p`.
 func _attach(p: Node2D) -> void:
@@ -438,12 +492,17 @@ func fx(event: String) -> void:
 		Audio.play_variant_at("moth_dust", 2, e.global_position, Audio.BUS_WORLD, -4.0, 1.0)
 
 ## Poświata w widoku 3D (enemy3d.gd: `lit`).
-## `glass`: gracz, na którego latarce siedzi — widok trzyma ją na szkle prawdziwego reflektora (view3d.gd `_moth_offset`), `slot` to jej miejsce.
+## `glass`: gracz, na którego latarce siedzi — widok trzyma ją na szkle prawdziwego reflektora (view3d.gd `_moth_place`), `seat` to jej numer (miejsce i rytm).
 func view_extra(d: Dictionary) -> void:
+	if not NoiseMgr.is_server():
+		_restart_seen()
+	d["reset"] = _restarts
 	d["lit"] = _lit
 	d["glass"] = host_player() if e.alive else null
-	d["awake"] = e.active
-	d["slot"] = Vector2.from_angle(_slot) * _slot_r
+	d["seat"] = seat_no()
+	d["awake"] = not asleep()
+	# px/s: największa prędkość stanu (klient ma tylko pozycje, a w długiej klatce prędkość z ostatniego kroku nie opisuje całej drogi)
+	d["fly"] = 0.0 if int(e._sp) == SP_CLING or asleep() else maxf(e.velocity.length(), float(e._def["speed"]) * Difficulty.m("enemy_speed") * (DIVE_MULT if int(e._sp) == SP_DIVE else 1.4))
 
 ## Trzepot skrzydeł (pętla pozycyjna na każdym peerze): cichy w locie, głośny przy nurkowaniu i na latarce — gra go jedna obudzona ćma gniazda
 ## (`_is_voice`), nie każda z dwunastu. Do tego poświata: ćma na szkle świeci w pełni, w snopie (Lights.flashlight_on — zasięg, kąt, ściana)
