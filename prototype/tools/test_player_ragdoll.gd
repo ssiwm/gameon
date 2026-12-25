@@ -21,7 +21,8 @@ const DT := 1.0 / 60.0
 const PX := 1.8 / 22.0
 const TILE_M := 16.0 * PX
 const TRACK := ["Hips", "Spine2", "Neck", "Head", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm", "LeftLeg", "RightLeg", "LeftFoot", "RightFoot"]
-const FLAT_HIPS := 0.15          ## m: biodra ragdolla na równym gruncie najdalej tyle od końca klipu
+const FLAT_HIPS := 0.18          ## m: biodra ragdolla na równym gruncie najdalej tyle od końca klipu; sam dobór próbek otoczki skóry
+                                 ## (co 1., 2., 3. albo 5. wierzchołek tej samej siatki) przesuwa je o 4 cm: male_scav 0,12–0,16 m
 const FLAT_JOINT := 0.25         ## m: każdy staw
 const SKIN_TOL := 0.02           ## m: skóra najwyżej tyle pod gruntem
 const BONE_TOL := 0.02           ## m: kość od cząstki

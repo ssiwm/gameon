@@ -3,6 +3,7 @@ extends SceneTree
 ## bieg, odrzut, przeładowanie, trafienie i cios nie przesuwają toru pocisków — oraz (2) leżeć tam, gdzie broń modelu w spokojnej pozie, żeby pocisk
 ## wychodził z lufy, którą widać. Wypisuje też średnie odchylenie barku modelu od nominalnego (stoi / kuca).
 ## godot --headless --path prototype -s tools/test_aim_points.gd      → ma wypisać PASS
+## `-- --looks=male_scav,female_scav`: tylko te modele (równoległe przebiegi przy pracy; CI sprawdza wszystkie).
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
@@ -17,8 +18,12 @@ const RUN_ACCEL := 1500.0                    ## px/s²: gra dochodzi do 95 px/s 
 const SETTLE := 40                           ## klatek na ustalenie pozy (mieszanie stanów ok. 80 ms)
 var _c: Node2D
 var _fail := 0
+var _looks: Array = LOOKS.duplicate()
 
 func _initialize() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--looks="):
+			_looks = Array(a.trim_prefix("--looks=").split(","))
 	_c = Char3D.new()
 	root.add_child(_c)
 	if not _c.setup("male_scav", "m83"):
@@ -87,7 +92,7 @@ func _process(_d: float) -> bool:
 	var worst_at := ""
 	var sum := [Vector3.ZERO, Vector3.ZERO]
 	var cnt := [0, 0]
-	for look in LOOKS:
+	for look in _looks:
 		_c.set_look(look)
 		for gun in GUNS:
 			_c.set_gun(gun)

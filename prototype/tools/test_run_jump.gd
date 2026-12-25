@@ -96,7 +96,7 @@ func _run() -> void:
 			lean = minf(lean, tor[f])
 		mean /= float(air.size() - 6)
 		var land_swaps := 0
-		for f in 3:
+		for f in 2:                                               # od pierwszej klatki noga niesie ciało: w trzeciej mija już drugą
 			if signf(land[f]) != sign0 and absf(land[f]) > 0.5:
 				land_swaps += 1
 		leads[sign0] = true

@@ -35,6 +35,14 @@ static var _drop_cache := {}                     ## klucz (plik, siatka) → Arr
 const POSES := ["back", "side", "curl", "downed"]  ## ułożenia (wariant pozy z klipu upadku; „downed” — sam klip, jak powalony gracz, M9)
 const DOWN_T := 1.65                             ## s: koniec klipu upadku (char_clips.gd „down”, `scrub`)
 const MOD := Color(0.78, 0.76, 0.72)             ## wyblakły, przybrudzony strój (ten sam u Mimika-zwłok, M5)
+## Warkocz powalonego gracza na końcu klipu upadku (char3d.gd `_step_braid`): model → [głową w lewo, głową w prawo], a w nich położenie
+## nasady i obroty kości `braid_1` → `braid_3`. Wypisuje je `test_corpses.gd -- --braids`; ten sam test porównuje je z żywą postacią.
+const DOWNED_BRAID := {
+	"female_scav": [[Vector3(-0.0440, 0.0969, -0.1852), Quaternion(-0.4146, 0.7040, -0.3964, -0.4188), Quaternion(0.1244, -0.0000, -0.2004, 0.9718), Quaternion(-0.0025, 0.0000, 0.0041, 1.0000)],
+		[Vector3(0.0360, 0.0969, -0.1852), Quaternion(-0.2968, -0.0920, -0.3134, 0.8973), Quaternion(0.0261, -0.0000, -0.3462, 0.9378), Quaternion(-0.0006, -0.0000, 0.0076, 1.0000)]],
+	"female_medic": [[Vector3(-0.0649, 0.0619, -0.1253), Quaternion(-0.3055, 0.6094, -0.2068, 0.7019), Quaternion(-0.5003, -0.0795, 0.2934, 0.8107), Quaternion(-0.0593, -0.1260, 0.1787, 0.9740)],
+		[Vector3(0.0248, 0.0591, -0.1804), Quaternion(-0.2700, 0.1745, -0.2322, 0.9180), Quaternion(0.3408, -0.0054, -0.3920, 0.8545), Quaternion(0.0384, -0.1378, 0.0861, 0.9860)]],
+}
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
 const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku (jak SPEC `mimik` „eye_off”)
 const EYE_R := 0.012
@@ -60,6 +68,7 @@ var _lie_rot := {}                               ## kość → obrót w wypieczo
 var _rise_arc := PackedFloat32Array()            ## droga głowy i bioder od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
 const RISE_SAMPLES := 48
 var _lie_pos := {}
+var _lie_braid := -1                             ## kość nasady warkocza ułożonego z DOWNED_BRAID (−1 = brak)
 var lit_w := 0.0                                 ## wygładzone `lit` (połysk oczu)
 var breath_w := 0.0                              ## 0..1 waga oddechu (rośnie po BREATH_AFTER s światła)
 var _lit_s := 0.0
@@ -262,6 +271,7 @@ func _bake() -> void:
 	_sk.reset_bone_poses()
 	_down_at(DOWN_T)
 	_variant()
+	_lay_braid()
 	_settle()
 	if pose_id != "downed":
 		_drape()                                                  # powalony gracz (M9) leży jak w char3d.gd — Mimik musi wyglądać tak samo
@@ -270,6 +280,18 @@ func _bake() -> void:
 	for i in _sk.get_bone_count():
 		_lie_rot[i] = _sk.get_bone_pose_rotation(i)
 		_lie_pos[i] = _sk.get_bone_pose_position(i)
+
+## Warkocz powalonego kolegi leży za barkiem jak u gracza.
+func _lay_braid() -> void:
+	var lies: Array = DOWNED_BRAID.get(model_path.get_file().get_basename(), [])
+	if pose_id != "downed" or lies.is_empty() or not Char3D.braid_spring:
+		return
+	var lie: Array = lies[1 if absf(rotation.y) > 1.0 else 0]
+	_lie_braid = _sk.find_bone("braid_1")
+	_sk.set_bone_pose_scale(_lie_braid, Vector3.ONE * Char3D.BRAID_SIZE)
+	_sk.set_bone_pose_position(_lie_braid, lie[0])
+	for i in 3:
+		_sk.set_bone_pose_rotation(_sk.find_bone("braid_%d" % (i + 1)), lie[i + 1])
 
 ## Poza z klipu upadku gracza w chwili `t` (od zresetowanej pozy).
 func _down_at(t: float) -> void:
@@ -331,6 +353,8 @@ func rise(u: float, since: float) -> void:
 		for i in _lie_rot:
 			_sk.set_bone_pose_rotation(i, _sk.get_bone_pose_rotation(i).slerp(_lie_rot[i], lw))
 			_sk.set_bone_pose_position(i, _sk.get_bone_pose_position(i).lerp(_lie_pos[i], lw))
+		if _lie_braid >= 0:
+			_sk.set_bone_pose_scale(_lie_braid, Vector3.ONE * lerpf(1.0, Char3D.BRAID_SIZE, lw))
 	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()
 	var arch := deg_to_rad(RISE_ARCH) * sin(PI * rise_u)
 	_rot_world(_b["Spine1"], lr, -arch * 0.5)                # pierś wypchnięta, głowa w tył — ciało ciągnie się w górę od mostka

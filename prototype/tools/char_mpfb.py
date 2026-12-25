@@ -2128,8 +2128,9 @@ def bake_shading(rig, body, size_cap=2048):
                 if stray_sleeve_white.any():
                     rgb[stray_sleeve_white] = np.array([0.048, 0.056, 0.092], dtype=np.float32)[None, :] * shade[stray_sleeve_white, None]
                 # 2. P0-1 AAA: Pełne 360° materiałowe opaski bawełniane z ostrym czerwonym krzyżem malowane BEZPOŚREDNIO na rękawach!
-                # Uwaga: rękaw `male_medic` w A-pose zwisa w tyle do x=-0.18 (r_perp ~0.20 m od prostej kości LeftArm!) — dlatego
-                # liczymy rzeczywisty środek przekroju rękawa z pikseli `pts3` i NIE ucinamy r_perp na 0.105 (pełne 360° przód/bok/TYŁ!).
+                # Rękaw `male_medic` w A-pose zwisa w tyle do x=-0.18 (ok. 0,20 m od kości LeftArm), więc środek przekroju liczymy z pikseli `pts3`.
+                # Do 0,40 długości ramienia rękaw jest zszyty z bokiem kurtki: opaska leży niżej i tylko na rękawie (tułów zaczyna się 0,13 m
+                # po wewnętrznej stronie kości), inaczej biały klin wychodzi pod pachą na bok kurtki.
                 pts3 = np.stack([px_x, px_y, z], axis=1)
                 for s_name, sgn in (("Left", 1.0), ("Right", -1.0)):
                     arm_b = _bone(rig, s_name + "Arm")
@@ -2147,12 +2148,11 @@ def bake_shading(rig, body, size_cap=2048):
                     f_np = np.array([fwd_v.x, fwd_v.y, fwd_v.z], dtype=np.float32)
                     rel = pts3 - np.array([arm_b.x, arm_b.y, arm_b.z], dtype=np.float32)[None, :]
                     t_along = rel @ u_np
-                    b_center = 0.37 * u_len
-                    b_half = 0.048
+                    b_center = 0.64 * u_len
+                    b_half = 0.043
                     d_ax = t_along - b_center
-                    # R14 P1-3: Pełne 360° owinięcie BEZ limitu `r_arm` (luźny rękaw z tyłu sięga r_arm=0.229 m — stąd dziura w R13 `aaa_01 R2C5`!)
-                    # i przesunięcie lekko wyżej (0.37 u_len, szer. 9.6 cm) z objęciem wewnętrznego bicepsa — ZERO granatowego klina w R2C2 i ZERO dziury z tyłu!
-                    bm_s = valid_pos & (px_y * sgn > abs(arm_b.y) - 0.004) & (z > 1.22) & (z < 1.52) & (np.abs(d_ax) < b_half)
+                    # pełne owinięcie bez limitu odległości od kości: luźny rękaw z tyłu sięga 0,23 m
+                    bm_s = valid_pos & (px_y * sgn > 0.10) & (rel @ o_np > -0.10) & (np.abs(d_ax) < b_half)
                     if bm_s.any():
                         m_med_band |= bm_s
                         c_arm = np.median(pts3[bm_s], axis=0)
@@ -6760,12 +6760,15 @@ def build(name, spec):
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="WEBP", export_image_quality=88,
                               export_animations=False, export_apply=False,
                               export_morph=True, export_morph_normal=False, export_morph_tangent=False)
-    # A5 (ANIM_QUALITY_PLAN.md): kości skrętu rąk i sprężyny ekwipunku tymi samymi łatkami co gotowe GLB — jedna implementacja
+    # A5 (ANIM_QUALITY_PLAN.md): kości skrętu rąk, sprężyny ekwipunku i usta tymi samymi łatkami co gotowe GLB — jedna implementacja.
+    # Kolejność: kości skrętu i sprężyny (dopisują kości do skóry), potem usta (nowa siatka głowy, wnętrze ust i klucz `scream` paska hełmu)
     sys.path.insert(0, HERE)
     import glb_gear_springs
+    import glb_mouth
     import glb_twist_bones
     glb_twist_bones.patch(dst, False)
     glb_gear_springs.patch(dst, False)
+    glb_mouth.patch(dst, False)
     print("OK", dst)
 
 

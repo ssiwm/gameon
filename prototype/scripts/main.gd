@@ -6781,6 +6781,7 @@ func _on_peer_connected(id: int) -> void:
 			if vb.has_method("send_brood_to"):
 				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali
 		level.send_cabinets_to(id)
+		NoiseMgr._flares_rpc.rpc_id(id, NoiseMgr.flares)
 		_spawn_player(id)
 
 ## AI towarzysz w tej sesji (NOBOT_PLAN.md): serwer bierze go z ustawień hosta (`Settings.ai_companion`), klient dostaje od serwera
