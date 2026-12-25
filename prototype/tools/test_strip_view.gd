@@ -5,14 +5,16 @@ extends SceneTree
 ## - złożona broń na początku i na końcu (każda część na swoim miejscu), pełne rozłożenie w fazie czyszczenia;
 ## - kadr: części i podpisy na ekranie, podpisy bez nakładania się na siebie i na pasek faz — EN / PL, 16:10 … 21:9, obie rozbiórki, oględziny;
 ## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
-## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6]   (jedna broń — do puszczania równolegle)
+## - broń biała (E3): szczerby rosnące ze stępieniem, świeża krawędź za tarczą i osełką, ostrzenie bez rozbiórki z kadrem przy tarczy, przerwanie,
+##   wymiana rękojeści, głowni i samej krawędzi.
+## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta]   (jedna broń — do puszczania równolegle)
 const StripView := preload("res://scripts/strip_view.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
-const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000, "gniew4": 255000, "sokol6": 265000, "widmo1": 230000, "lr7": 245000, "hkm9": 215000, "ciegno6": 190000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
-const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000, "gniew4": 195000, "sokol6": 215000, "widmo1": 200000, "lr7": 200000, "hkm9": 180000, "ciegno6": 165000} ## trójkątów na ekranie w jednym zestawie części
+const TRIS := {"p64": 120000, "m83": 230000, "spread12": 265000, "srut8": 240000, "gniew4": 255000, "sokol6": 265000, "widmo1": 230000, "lr7": 245000, "hkm9": 215000, "ciegno6": 190000, "maczeta": 105000}  ## trójkątów w pliku (broń + warianty luf + narzędzia)
+const SHOWN := {"p64": 100000, "m83": 180000, "spread12": 190000, "srut8": 190000, "gniew4": 195000, "sokol6": 215000, "widmo1": 200000, "lr7": 200000, "hkm9": 180000, "ciegno6": 165000, "maczeta": 75000} ## trójkątów na ekranie w jednym zestawie części
 ## Warstwy wizualne zajęte przez świat gry: widok nie może ich używać (inaczej jego lampy świecą na mapę, a światła mapy na części)
 const TAKEN := 1 | 2 | 8 | 16 | 32 | 64 | 128 | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE
 const BAR := Rect2(0.336, 0.895, 0.328, 0.085)  ## pasek faz na ekranie (ułamki), work_bar.gd
@@ -27,18 +29,23 @@ const KITS := {"p64": [[], ["p64_match"], ["p64_long"], ["p64_ext", "p64_supp", 
 	"widmo1": [[], ["w1_cap"], ["w1_fast"], ["w1_rails"], ["w1_cap", "w1_over"], ["w1_cap", "w1_fast", "w1_rails"]],
 	"lr7": [[], ["lr7_cell"], ["lr7_lens"], ["lr7_diffuser", "lr7_coil"], ["lr7_cell", "lr7_coil", "lr7_lens"]],
 	"hkm9": [[], ["hkm_tank"], ["hkm_nozzle"], ["hkm_gel", "hkm_mix"], ["hkm_tank", "hkm_mix", "hkm_nozzle"]],
-	"ciegno6": [[], ["c6_twin"], ["c6_bands"], ["c6_tether"], ["c6_twin", "c6_bands", "c6_tether"]]}
+	"ciegno6": [[], ["c6_twin"], ["c6_bands"], ["c6_tether"], ["c6_twin", "c6_bands", "c6_tether"]],
+	"maczeta": [[], ["mc_honed"], ["mc_long"], ["mc_short"], ["mc_exec"], ["mc_long", "mc_honed", "mc_exec"], ["mc_short", "mc_exec"]]}
+## Wymiany [stara, nowa] albo — gdy widok pokazuje kilka gniazd tej broni — [stara, nowa, gniazdo]
 const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long", ""]], "m83": [["", "m83_short"], ["m83_short", "m83_rpkbar"], ["m83_rpkbar", ""]],
 	"spread12": [["", "sp12_sawn"], ["sp12_sawn", "sp12_choke"], ["sp12_choke", ""]], "srut8": [["", "s8_long"], ["s8_long", ""]], "gniew4": [["", "g4_short"], ["g4_short", ""]],
-	"widmo1": [["", "w1_rails"], ["w1_rails", ""]], "lr7": [["", "lr7_lens"], ["lr7_lens", "lr7_diffuser"], ["lr7_diffuser", ""]], "hkm9": [["", "hkm_nozzle"], ["hkm_nozzle", "hkm_gel"], ["hkm_gel", ""]], "ciegno6": [["", "c6_tether"], ["c6_tether", ""]], "sokol6": []}                                  ## bez gniazda lufy — wymianę innych części pokazuje zwykły montaż
+	"widmo1": [["", "w1_rails"], ["w1_rails", ""]], "lr7": [["", "lr7_lens"], ["lr7_lens", "lr7_diffuser"], ["lr7_diffuser", ""]], "hkm9": [["", "hkm_nozzle"], ["hkm_nozzle", "hkm_gel"], ["hkm_gel", ""]], "ciegno6": [["", "c6_tether"], ["c6_tether", ""]],
+	"maczeta": [["", "mc_long", "stock"], ["mc_long", "mc_short", "stock"], ["mc_short", "", "stock"], ["", "mc_exec", "special"], ["mc_exec", "", "special"], ["", "mc_honed", "edge"], ["mc_honed", "", "edge"]],
+	"sokol6": []}                                  ## bez gniazda lufy — wymianę innych części pokazuje zwykły montaż
 ## Wymiana lufy z innymi częściami w broni: urządzenie wylotowe musi stanąć na nowym wylocie
 const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]], "srut8": [[], ["s8_tube", "s8_carrier", "s8_slam"]],
-	"gniew4": [[], ["g4_loader", "g4_heavy"]], "widmo1": [[], ["w1_fast", "w1_cap"]], "lr7": [[], ["lr7_cell", "lr7_coil"]], "hkm9": [[], ["hkm_tank", "hkm_mix"]], "ciegno6": [[], ["c6_twin", "c6_bands"]]}
-const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50, "ciegno6": 46}      ## podpisów w pełnej rozbiórce
+	"gniew4": [[], ["g4_loader", "g4_heavy"]], "widmo1": [[], ["w1_fast", "w1_cap"]], "lr7": [[], ["lr7_cell", "lr7_coil"]], "hkm9": [[], ["hkm_tank", "hkm_mix"]], "ciegno6": [[], ["c6_twin", "c6_bands"]],
+	"maczeta": [[], ["mc_exec"]]}
+const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50, "ciegno6": 46, "maczeta": 7}      ## podpisów w pełnej rozbiórce
 ## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
 const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
-const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"], "gniew4": ["oil_drip", "dry_fire", "strip_click", "thread_turn", "lever_clamp"], "hkm9": ["oil_drip", "dry_fire", "mech_bolt_fwd", "thread_turn", "lever_clamp"], "ciegno6": ["oil_drip", "dry_fire", "mech_bolt_fwd", "strip_click", "thread_turn", "lever_clamp"]}
-const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"], "gniew4": ["thread_turn", "lever_clamp"], "widmo1": ["thread_turn", "strip_click", "pin_punch"], "lr7": ["thread_turn"], "hkm9": ["thread_turn"], "ciegno6": ["thread_turn"]}
+const SOUNDS_OWN := {"srut8": ["oil_drip", "dry_fire", "srut8_pump", "thread_turn"], "gniew4": ["oil_drip", "dry_fire", "strip_click", "thread_turn", "lever_clamp"], "hkm9": ["oil_drip", "dry_fire", "mech_bolt_fwd", "thread_turn", "lever_clamp"], "ciegno6": ["oil_drip", "dry_fire", "mech_bolt_fwd", "strip_click", "thread_turn", "lever_clamp"], "maczeta": ["oil_drip", "clean_brush", "pin_punch", "strip_click", "thread_turn"]}
+const SWAP_SOUNDS := {"p64": ["pin_punch", "mech_bolt_fwd"], "srut8": ["thread_turn", "strip_click"], "gniew4": ["thread_turn", "lever_clamp"], "widmo1": ["thread_turn", "strip_click", "pin_punch"], "lr7": ["thread_turn"], "hkm9": ["thread_turn"], "ciegno6": ["thread_turn"], "edge": ["clean_brush"]}
 
 var StripLabels: GDScript                     ## wczytany po starcie — używa autoloadu Audio
 var total := 0
@@ -59,7 +66,7 @@ func run() -> void:
 	for f in DirAccess.get_files_at("res://art/char3d/strip"):
 		if f.ends_with(".json"):
 			keys.append(f.trim_prefix("gunstrip_").trim_suffix(".json"))
-	check("jest układ P-83, M-83, SPREAD-12, PELLET-8, WRATH-4, FALCON-6, SPECTER-1, LR-7, HKM-9 i SINEW-6", ["p64", "m83", "spread12", "srut8", "gniew4", "sokol6", "widmo1", "lr7", "hkm9", "ciegno6"].all(func(k: String) -> bool: return keys.has(k)))
+	check("jest układ P-83, M-83, SPREAD-12, PELLET-8, WRATH-4, FALCON-6, SPECTER-1, LR-7, HKM-9, SINEW-6 i maczety", ["p64", "m83", "spread12", "srut8", "gniew4", "sokol6", "widmo1", "lr7", "hkm9", "ciegno6", "maczeta"].all(func(k: String) -> bool: return keys.has(k)))
 	check("widok ma własną warstwę wizualną", (StripView.LAYER_LIT & TAKEN) == 0)
 	check("każdy układ ma zestawy w teście", keys.all(func(k: String) -> bool: return KITS.has(k) and SWAPS.has(k)))
 	for a in OS.get_cmdline_user_args():
@@ -70,7 +77,7 @@ func run() -> void:
 		for ids in KITS.get(k, [[]]):
 			await _kit(k, ids)
 		for s in SWAPS.get(k, []):
-			await _swap(k, String(s[0]), String(s[1]))
+			await _swap(k, String(s[0]), String(s[1]), String(s[2]) if s.size() > 2 else String(StripView.SWAP_SLOT.get(k, "barrel")))
 	print("[STRIP] %d sprawdzeń, błędów %d" % [total, failed])
 	print("PASS rozłożona broń" if failed == 0 else "FAIL rozłożona broń")
 	quit(0 if failed == 0 else 1)
@@ -88,7 +95,8 @@ func _files(key: String) -> void:
 	var pl := TranslationServer.get_translation_object("pl")
 	for n in data["parts"]:
 		check("%s: bryła %s" % [key, n], meshes.has(n))
-	for t in ["rod", "brush", "rag", "oil"]:
+	var used: Array = (data["work"] + data["field_work"]).map(func(e: Array) -> String: return String(e[0])) + (data.get("finish", {}) as Dictionary).values() + ["oil"]
+	for t in used if data.has("edge") else ["rod", "brush", "rag", "oil"]:
 		check("%s: narzędzie %s" % [key, t], meshes.has("tool_" + t))
 	for n in data["parts"]:                                       # części z montażu biorą nazwę z parts.gd
 		var d: Dictionary = data["parts"][n]
@@ -97,6 +105,12 @@ func _files(key: String) -> void:
 			if s != "" and (not d.has("opt") or d.has("piece")) and not s[0].is_valid_int():
 				check("%s: „%s” po polsku" % [key, s], pl != null and String(pl.get_message(s)) != "")
 	src.free()
+
+## Materiał z teksturą modelu; głownia ma ją w shaderze krawędzi.
+func _skinned(m: Material) -> bool:
+	if m is ShaderMaterial:
+		return (m as ShaderMaterial).get_shader_parameter("tex_albedo") != null
+	return m is BaseMaterial3D and (m as BaseMaterial3D).albedo_texture != null
 
 ## Widok gotowy do sprawdzeń: broń stoi w początku układu.
 func _make(key: String, ids: Array) -> StripView:
@@ -139,7 +153,8 @@ func _kit(key: String, ids: Array) -> void:
 	var v := _make(key, ids)
 	await process_frame
 	var have := v._have([])
-	check(what + ": jedna lufa", have.filter(func(n: String) -> bool: return v._base(n) == "barrel").size() == 1)
+	var only := v.job.core if v.data.has("edge") else "barrel"   # broń biała: jedna głownia zamiast jednej lufy
+	check(what + ": jedna część „%s”" % only, have.filter(func(n: String) -> bool: return v._base(n) == only).size() == 1)
 	var tris := 0
 	for n in have:
 		for mi: MeshInstance3D in v.parts[n]["meshes"]:
@@ -147,6 +162,9 @@ func _kit(key: String, ids: Array) -> void:
 				tris += mi.mesh.surface_get_array_index_len(i) / 3
 	check("%s: na ekranie %d trójkątów" % [what, tris], tris <= int(SHOWN[key]))
 	for id in ids:
+		if (v.data.get("finish", {}) as Dictionary).has(id):     # sama krawędź: bez bryły
+			check(what + ": faza krawędzi z montażu " + id, v.blade.honed)
+			continue
 		check(what + ": część z montażu " + id, have.any(func(n: String) -> bool: return n == id or String(v.parts[n]["d"].get("opt", "")) == id))
 	for n in have:
 		var d: Dictionary = v.parts[n]["d"]
@@ -155,7 +173,7 @@ func _kit(key: String, ids: Array) -> void:
 			var mi := v.parts[n]["node"] as MeshInstance3D
 			for i in mi.mesh.get_surface_count():
 				if String(mi.mesh.surface_get_material(i).resource_name).begins_with("ext_"):
-					check(what + ": skóra " + n, mi.get_surface_override_material(i) is BaseMaterial3D and (mi.get_surface_override_material(i) as BaseMaterial3D).albedo_texture != null)
+					check(what + ": skóra " + n, _skinned(mi.get_surface_override_material(i)))
 	var labels: Control = StripLabels.new()
 	root.add_child(labels)
 	for time: float in [9.0, 4.5, 1.5]:
@@ -177,6 +195,10 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 	v.job.progress(0.0)
 	_open(v)
 	check(what + ": na początku złożona", _apart(v) < 0.01)
+	var stays := v.job.names.is_empty()                      # krótkie ostrzenie: nic nie odchodzi, kadr jedzie za narzędziem
+	if v.blade != null:
+		check(what + ": tępa krawędź (%.2f)" % float(v.blade.state["dull"]), absf(float(v.blade.state["dull"]) - 0.7) < 0.001 and float(v.blade.state["rest"]) == 0.0)
+	var ground := 0.0                                        # klatki z tarczą na krawędzi
 	var worked := {}
 	var dirty := 0.0
 	var main := String(v.data["action"]["parts"][0])         # zamek pistoletu albo suwadło karabinu
@@ -194,15 +216,18 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 			worked["%s>%s" % [w["tool"], w["part"]]] = true
 			check(what + ": narzędzie nad obecną częścią " + String(w["part"]), v._have([]).has(String(w["part"])))
 			check(what + ": narzędzie widać", (v.tools[w["tool"]] as Node3D).visible)
+			if v.blade != null and String(w["tool"]) != "oil" and StripView.StripBlade.touching(float(w["q"])):
+				ground += 1.0 if v.grinding() else 0.0
+				_contact(v, w, what)
 		if absf(f - float(v.job.ends[0])) < 0.5 / steps:
 			dirty = v.job.dirt(main)
-			check(what + ": wszystko rozłożone", v.job.open() > 0.999)
+			check(what + ": wszystko rozłożone", v.job.open() > 0.999 if not stays else _apart(v) < 0.01)
 			_frame(v, labels, what)
-		if f >= StripJob.BUILT:
+		if f >= v.job.built:
 			pulled = maxf(pulled, _off(v, main))
 			turned = maxf(turned, (v.parts[main]["node"] as Node3D).basis.get_rotation_quaternion().angle_to(rest))
 			swung = maxf(swung, _off(v, "hammer")) if v.parts.has("hammer") else 0.0
-		if f >= StripJob.BUILT and v.job.slide() <= 0.0 and (v.job.spin() in [0.0, 1.0]) and v.job.cock() <= 0.0:
+		if f >= v.job.built and v.job.slide() <= 0.0 and (v.job.spin() in [0.0, 1.0]) and v.job.cock() <= 0.0:
 			check(what + ": złożona po %d%% (%.2f mm)" % [int(f * 100.0), _apart_spun(v)], _apart_spun(v) < 0.01)
 	check(what + ": czynności %d + %d" % [v.job.works.size(), v.job.oils.size()], worked.size() == v.job.works.size() + v.job.oils.size())
 	check(what + ": zamek czystszy (%.2f → %.2f)" % [dirty, v.job.dirt(main)], v.job.dirt(main) < dirty * 0.2)
@@ -211,7 +236,10 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 	else:
 		check(what + ": bęben o jedną komorę (%.0f°)" % rad_to_deg(turned), absf(rad_to_deg(turned) - float(v.data["action"]["spin"]["deg"])) < 1.0)
 		check(what + ": kurek odchodzi (%.1f mm)" % swung, swung > 5.0)
-	for k in SOUNDS_OWN.get(v.key, SOUNDS):
+	if v.blade != null:
+		check(what + ": krawędź ostra na całej długości", v.sharpened() >= 1.0 and float(v.blade.state["rest"]) >= 1.0 and float(v.blade.state["fine"]) < float(v.blade.reach(time).x))
+		check(what + ": tarcza szlifuje (%d klatek)" % int(ground), ground > steps * 0.2)
+	for k in SOUNDS_OWN.get(v.key, SOUNDS) if not stays else ["clean_brush"]:
 		check(what + ": dźwięk " + k, heard.has(k))
 	v.end()
 	check(what + ": po końcu czysta", absf(v.job.dirt0 - 0.05) < 0.001)
@@ -221,17 +249,23 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 	v.begin_clean(0.7, 0.05, time, 0.5)
 	v.job.progress(0.5)
 	_open(v)
-	check(what + ": dołączenie w połowie — rozłożona", v.job.open() > 0.999)
+	check(what + ": dołączenie w połowie — rozłożona", stays or v.job.open() > 0.999)
 	v.end()
 	v.tick(StripJob.CANCEL * 0.5)
 	_open(v)
 	check(what + ": przerwana — złożona, brud został", _apart(v) < 0.01 and v.job.settled() and v.job.dirt0 > 0.69 and not v.shown())
+	if v.blade != null:                                      # szczerby wracają, bo postęp przepada
+		v.begin_look()
+		_open(v)
+		check(what + ": przerwana — krawędź znów tępa", float(v.blade.state["rest"]) == 0.0 and float(v.blade.state["dull"]) > 0.69 and v.sharpened() == 0.0)
+		v.end()
+		_open(v)
 	# „Ogranicz efekty”: bez ruchu części i narzędzi
 	v.begin_clean(0.7, 0.05, time)
 	for f: float in [0.01, 0.3, float(v.job.ends[2]) - 0.01]:
 		v.job.progress(f)
 		v.tick(1.0 / 30.0, true)
-		check(what + ": ograniczone efekty — od razu rozłożona, bez narzędzi", v.job.open() == 1.0 and v.k == 1.0
+		check(what + ": ograniczone efekty — od razu rozłożona, bez narzędzi", (stays or v.job.open() == 1.0) and v.k == 1.0
 			and not v.tools.values().any(func(t: Node3D) -> bool: return t.visible))
 	v.job.progress(0.95)
 	v.tick(1.0 / 30.0, true)
@@ -243,13 +277,21 @@ func _clean(v: StripView, labels: Control, what: String, time: float) -> void:
 	v.foley.disconnect(listen)
 	_open(v)
 
+## Miejsce styku narzędzia z krawędzią: na ekranie, nad paskiem faz, a w zbliżeniu z zapasem od brzegu.
+func _contact(v: StripView, w: Dictionary, what: String) -> void:
+	var mm: Vector3 = v._tool_pose(String(w["tool"]), String(w["part"]), float(w["q"])).origin
+	for size: Vector2 in SCREENS:
+		var q := v.StationShot.project(v._world(v._asm.transform * v._to_m(mm)), v.frame(size.x / size.y), size.x / size.y)
+		var at := Vector2((q.x + 1.0) * 0.5, (1.0 - q.y) * 0.5)
+		check("%s %dx%d: %s przy krawędzi w kadrze %s" % [what, size.x, size.y, w["tool"], str(at)], Rect2(0.0, 0.0, 1.0, 1.0).grow(-0.12 if v.following() else -0.02).has_point(at) and not BAR.has_point(at))
+
 ## Części i podpisy w kadrze dla każdej proporcji i języka; podpisy bez nakładania.
 func _frame(v: StripView, labels: Control, what: String) -> void:
 	for size: Vector2 in SCREENS:
 		var fr := v.frame(size.x / size.y)
 		var screen := Rect2(Vector2.ZERO, size)
 		for n in v._have([]):
-			if bool(v.parts[n]["d"].get("away", false)):
+			if bool(v.parts[n]["d"].get("away", false)) or v.following():      # w zbliżeniu na krawędź broń celowo wychodzi z kadru
 				continue
 			var r := v.screen_rect(n, fr, size)
 			check("%s %dx%d: %s w kadrze %s" % [what, size.x, size.y, n, str(r)], screen.encloses(r))
@@ -257,10 +299,10 @@ func _frame(v: StripView, labels: Control, what: String) -> void:
 		labels.size = size
 		for lang in ["en", "pl"]:
 			TranslationServer.set_locale(lang)
-			labels.present(v, fr, "P-83", {"barrel": [["zużycie 62% — do wymiany", Color.WHITE]], "recoil_spring": [["zużycie 18%", Color.WHITE]]})
+			labels.present(v, fr, "P-83", {"barrel": [["zużycie 62% — do wymiany", Color.WHITE]], "recoil_spring": [["zużycie 18%", Color.WHITE]], "blade": [["ostrze 45%", Color.WHITE]]})
 			labels.size = size
 			var list: Array = labels.layout()
-			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum75")) else 7 if v.ids.any(func(i: String) -> bool: return i.contains("drum30") or i.contains("box8") or i == "f6_belt") else 0) if v.job.full else 4))
+			check("%s %s: podpisów %d" % [what, lang, list.size()], list.size() >= (int(MIN_TAGS[v.key]) - (4 if v.ids.any(func(i: String) -> bool: return i.contains("rpk40") or i.contains("drum75")) else 7 if v.ids.any(func(i: String) -> bool: return i.contains("drum30") or i.contains("box8") or i == "f6_belt") else 0) if v.job.full else 1 if v.following() else 4))
 			var bare := list.filter(func(l: Dictionary) -> bool: return l["from"] == l["to"]).map(func(l: Dictionary) -> String: return l["text"])
 			check("%s %dx%d %s: nazwy bez kreski %s" % [what, size.x, size.y, lang, str(bare)], bare.size() <= 3)
 			for i in list.size():
@@ -352,18 +394,20 @@ func _swap_tags(v: StripView, labels: Control, what: String) -> void:
 				for j in range(i + 1, list.size()):
 					check("%s %dx%d %s: „%s” nie nachodzi na „%s”" % [what, size.x, size.y, lang, list[i]["text"], list[j]["text"]], not a.intersects(list[j]["rect"]))
 
-func _swap(key: String, before: String, after: String) -> void:
-	var slot := String(StripView.SWAP_SLOT.get(key, "barrel"))   # laser wymienia stożek z soczewkami, miotacz dyszę w gnieździe wylotu, a kusza grot
+func _swap(key: String, before: String, after: String, slot: String) -> void:      # laser wymienia stożek z soczewkami, miotacz dyszę w gnieździe wylotu, a kusza grot
 	for more in SWAP_MORE[key]:
+		if more.has(before) or more.has(after):
+			continue
 		var ids: Array = more + ([after] if after != "" else [])
-		var what := "%s lufa „%s” → „%s” %s" % [key, before, after, str(more)]
+		var what := "%s %s „%s” → „%s” %s" % [key, slot, before, after, str(more)]
 		check(what + ": pokazuje ją ten widok", StripView.can_swap(key, [[slot, before, after]]))
 		var v := _make(key, ids)
 		await process_frame
 		var heard := {}
 		v.foley.connect(func(k: String, _a: int, _b: float, _c: float) -> void: heard[k] = true)
-		v.begin_swap(before, after)
-		check(what + ": dwie różne lufy", v.swap_old != v.swap_new and v.parts.has(v.swap_old) and v.parts.has(v.swap_new))
+		var edge := slot == "edge"                               # ta sama głownia, zmienia się faza na krawędzi
+		v.begin_swap(before, after, 0.0, slot)
+		check(what + ": dwie różne części", (v.swap_old != v.swap_new) != edge and v.parts.has(v.swap_old) and v.parts.has(v.swap_new))
 		_open(v)
 		var labels: Control = StripLabels.new()
 		root.add_child(labels)
@@ -372,27 +416,38 @@ func _swap(key: String, before: String, after: String) -> void:
 		for i in 101:
 			v.swap_progress(float(i) / 100.0)
 			v.tick(1.0 / 60.0)
+			if edge and i == 0:
+				check(what + ": na początku stara krawędź", float(v.blade.state["ground"].y) < 0.0 and float(v.blade.state["bevel"]) == (0.0 if after != "" else 1.0))
+			if edge and StripView.StripBlade.touching(float(i) / 100.0):
+				check(what + ": pilnik przy krawędzi", (v.tools["file"] as Node3D).visible)
+				_contact(v, {"tool": "file", "part": v.blade.part, "q": float(i) / 100.0}, what)
 			if i != 50:
 				continue
 			both = (v.parts[v.swap_old]["node"] as Node3D).visible and (v.parts[v.swap_new]["node"] as Node3D).visible
 			_swap_tags(v, labels, what)
 			for size: Vector2 in SCREENS:
 				var fr := v.frame(size.x / size.y)
-				var watch: Array = ["slide", "frame", "recoil_spring"] if key == "p64" else (["frame"] if key != "ciegno6" else ["head"]) + v._olds + v._news      # belka kuszy celowo wychodzi z kadru w lewo
+				if edge:
+					continue
+				var both_have := func(n: String) -> bool:      # nit, którego nie ma druga rękojeść, właśnie wjeżdża albo schodzi z kadru
+					return not (v._base(n).begins_with("rivet") or v._base(n).begins_with("nut")) or [v._olds, v._news].all(func(l: Array) -> bool: return l.any(func(m: String) -> bool: return v._base(m) == v._base(n)))
+				var watch: Array = (v._olds + v._news).filter(both_have) + (["guard"] if slot == "special" else []) if v.blade != null else ["slide", "frame", "recoil_spring"] if key == "p64" else (["frame"] if key != "ciegno6" else ["head"]) + v._olds + v._news      # belka kuszy celowo wychodzi z kadru w lewo
 				for n in [v.swap_old, v.swap_new] + watch + v._have([]).filter(func(m: String) -> bool: return bool(v.parts[m]["muzzle"])):
 					var r := v.screen_rect(n, fr, size)
 					check("%s %dx%d: %s w kadrze" % [what, size.x, size.y, n], Rect2(Vector2.ZERO, size).encloses(r))
 					check("%s %dx%d: %s nad paskiem faz" % [what, size.x, size.y, n], n == "frame" or not Rect2(BAR.position * size, BAR.size * size).intersects(r))
 		labels.queue_free()
 		check(what + ": obie lufy obok siebie", both)
-		check(what + ": stara zniknęła", not (v.parts[v.swap_old]["node"] as Node3D).visible)
+		check(what + ": stara zniknęła", edge or not (v.parts[v.swap_old]["node"] as Node3D).visible)
+		if edge:
+			check(what + ": na końcu nowa krawędź", float(v.blade.state["bevel_new"]) == (1.0 if after != "" else 0.0) and float(v.blade.state["ground"].y) > float(v.blade.reach(99.0).y))
 		check(what + ": na końcu złożona (%.2f mm)" % _apart(v), _apart(v) < 0.5)
 		for n in v._have([]):                                    # wylot starej i nowej lufy: kompensator / tłumik styka się z końcem lufy
 			if bool(v.parts[n]["muzzle"]):
 				var b: Dictionary = v.parts[v.swap_new]
 				var gap := float(v.parts[n]["mm"].x) - float(v.parts[n]["size"].x) * 0.5 - (float(b["mm"].x) + float(b["size"].x) * 0.5)
 				check("%s: %s na nowym wylocie (%.1f mm)" % [what, n, gap], gap < 1.0 and gap > -30.0)
-		check(what + ": dźwięki wymiany", SWAP_SOUNDS.get(key, ["pin_punch", "thread_turn"]).all(func(k: String) -> bool: return heard.has(k)))
+		check(what + ": dźwięki wymiany", SWAP_SOUNDS.get("edge" if edge else key, ["pin_punch", "thread_turn"]).all(func(k: String) -> bool: return heard.has(k)))
 		v.end()
 		_open(v)
 		check(what + ": widok zamknięty", not v.shown())
