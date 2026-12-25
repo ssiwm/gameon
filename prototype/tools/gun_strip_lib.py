@@ -517,7 +517,11 @@ def make_tools(rod_len=170, bore=1.0):
     bpy.ops.object.modifier_apply(modifier='s')
     paint(rag)
     tool('rag', rag, (0, 0, 0))
-    # oliwiarka z igłą: punkt pracy na końcu igły, puszka wyżej i w bok
+    make_oiler()
+
+
+def make_oiler():
+    """Oliwiarka z igłą: punkt pracy na końcu igły, puszka wyżej i w bok."""
     nd = tube('t', [Vector((0, 0, 0)), Vector((3, 0, 5)), Vector((10, 0, 14)), Vector((20, 0, 26)), Vector((26, 0, 34))], 0.55, 'bright', seg=10)
     noz = revolve('t', [(0, 1.0), (2, 2.2), (8, 3.0), (9, 5.6), (12, 5.8), (13, 4.4)], (0, 0, 0), 'brass', seg=26, bev=0.0, axis='Z', close=False)
     can = revolve('t', [(13, 4.4), (15, 9.0), (18, 10.8), (22, 11.2), (66, 11.2), (68, 10.4), (69, 9.6)], (0, 0, 0), 'can', seg=40, bev=0.0, axis='Z', close=False)

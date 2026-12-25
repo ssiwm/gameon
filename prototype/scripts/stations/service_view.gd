@@ -612,6 +612,12 @@ func wear_notes(v: StripView, key: String) -> Dictionary:
 		var part := String((v.parts[n]["d"] as Dictionary).get("wear", ""))
 		if part == "":
 			continue
+		if part == "edge":                                       # broń biała: stan krawędzi zamiast zużycia, w ostrzeniu rośnie z postępem
+			var e := Profile.edge_of(key)
+			if ui._clean_w >= 0:
+				e = lerpf(e, 100.0, v.sharpened())
+			out[n] = [[tr("edge %d%%") % int(round(e)), StripLabels.DUE if e < 50.0 else UiTheme.MUTED]]
+			continue
 		var wear := int(round(Profile.part_wear(key, part)))
 		var due := Profile.service_due(key, part)
 		out[n] = [[tr("wear %d%% — replace") % wear if due else tr("wear %d%%") % wear, StripLabels.DUE if due else UiTheme.MUTED]]

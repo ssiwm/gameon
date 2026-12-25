@@ -12,6 +12,7 @@ const LabArt := preload("res://scripts/station_lab_art.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
+const StripView := preload("res://scripts/strip_view.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 
@@ -589,6 +590,8 @@ func _lathe_hint(pad: bool) -> String:
 		and String(ui._action.get_meta("st", "")) in ["ready", "busy"]
 	if act_ok:
 		parts.append(StationKit.tape_entry("act", (tr("%s hold: sharpen") if ui._grind else tr("%s machine")) % ui._cap("menu_accept", pad)))
+	if ui._grind and StripView.has(String(Weapons.def(int(ui.LIST[ui._sel])).key)):      # STRIP_VIEW_PLAN.md E3: oględziny broni białej na części
+		parts.append(StationKit.tape_entry("extra", tr("%s parts") % ui._cap("menu_inspect", pad)))
 	if ui._page_btns[0].visible:
 		parts.append(StationKit.tape_entry("pages", (tr("%s lathe") if ui._grind else tr("%s grinder")) % ui._cap("menu_tab", pad)))
 	parts.append(StationKit.tape_entry("close", tr("%s close") % ui._cap("menu_back", pad)))
