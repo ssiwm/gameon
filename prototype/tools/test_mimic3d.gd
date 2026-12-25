@@ -4,7 +4,7 @@ extends SceneTree
 ## a twarz odwraca się od kamery; po demaskacji broń wypada z rąk i ląduje na ziemi, oczy świecą stale; przy ponownym przebraniu (restart)
 ## broń wraca do dłoni. Przemiana (M7): przedramiona dłuższe o ~42%, nakładka materiału (skóra z żyłami, szary mundur), większe oczy,
 ## plecak spada i leży na ziemi, głowa skręca się za daleko w szarpnięciu, chód pochylony z rękami niżej; restart wraca do przebrania.
-## Naprawy (raport Mimik-AAA etap 1): połysk siedzi w gałkach ocznych, usta ukryte jak u gracza, zapowiedź przemiany i chwytu świeci (obwódka
+## Naprawy (raport Mimik-AAA etap 1): połysk siedzi w gałkach ocznych, zapowiedź przemiany i chwytu świeci (obwódka
 ## i małe światło oczu), w przebraniu i po śmierci nic nie świeci, zwłoki zostają po przemianie, wstający z ziemi nie ma broni.
 ## Koszt (ENEMY_POLISH_PLAN.md E8): przebrany Mimik ma tyle siatek, powierzchni i trójkątów co gracz w tym samym stroju (male_scav + m83),
 ## w snopie dochodzą tylko dwie kulki oczu.
@@ -213,7 +213,7 @@ func _light_on() -> bool:
 ## Zapowiedź widać w ciemności, a przebranie i zwłoki nie świecą.
 func _glow() -> void:
 	_run(0.5, true, 1.0)
-	_e.call("motion_context", {"disguised": true, "lit": 1.0, "grounded": true, "windup_remaining": 0.1, "windup_duration": 0.9})
+	_e.call("motion_context", {"disguised": true, "lit": 1.0, "grounded": true, "winding": true, "windup_remaining": 0.05, "windup_duration": 0.9})
 	_e.call("pose", DT, "windup", false, Color.WHITE)
 	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "przebrany: bez obwódki i światła oczu, także w snopie i w stanie zapowiedzi")
 	_run_since(0.4, 0.0, "windup")
@@ -229,6 +229,7 @@ func _glow() -> void:
 func _death() -> void:
 	_run_since(1.5, 0.0)
 	var arm := _forearm()
+	_e.call("die")
 	for i in 30:
 		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 1.5})
 		_e.call("pose", DT, "death", false, Color.WHITE)
@@ -245,6 +246,9 @@ func _from_ground() -> void:
 	_e.set("life_seed", 11)
 	_e.setup("mimik")
 	var seen := false
+	for i in 5:                                   # model stoi ukryty, póki leżące ciało udaje zwłoki
+		_e.call("motion_context", {"disguised": true, "from_corpse": true, "lit": 0.0, "grounded": true})
+		_e.call("pose", DT, "idle", false, Color.WHITE)
 	var before := root.get_children()             # broń upuszczona wcześniej w tym teście jeszcze leży
 	for i in 40:
 		_e.call("motion_context", {"disguised": false, "from_corpse": true, "lit": 0.0, "grounded": true, "since_reveal": 0.6 + i * DT})
@@ -257,7 +261,6 @@ func _from_ground() -> void:
 
 func _go() -> void:
 	await process_frame
-	_ok(not _gear_mesh("mouth").visible, "wnętrze ust ukryte jak u gracza")
 	# przebrany, ciemno
 	var calm := _run(4.0, true, 0.0)
 	_audit_disguise()

@@ -3882,8 +3882,6 @@ func _prepare_human_materials() -> void:
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_mats.append(sm)
-		if String(mi.name) == "mouth":
-			mi.visible = false                     # wnętrze ust jak u gracza (char3d.gd `_setup_face`): przy zamkniętych ustach zęby przebijały przez wargi
 
 # ---------------------------------------------------------------- narzędzia kostne (jak w char3d.gd)
 

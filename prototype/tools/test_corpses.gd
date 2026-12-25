@@ -195,12 +195,11 @@ func _downed_view() -> void:
 				bad.append("%s_%s %s %.2f/%.2f" % [g, o, ok, bb.position.y, bb.size.y])
 			c.step_mimic(0.02)
 			gaps.append(_eye_gap(c))
-			var lips := c._model.find_child("mouth", true, false) as Node3D      # nie każdy model ma wnętrze ust
-			if float(gaps[-1]) > 0.015 or (lips != null and lips.visible):
-				bad.append("%s_%s oczy %.0f mm od gałek albo widoczne usta" % [g, o, float(gaps[-1]) * 1000.0])
+			if float(gaps[-1]) > 0.015:
+				bad.append("%s_%s oczy %.0f mm od gałek" % [g, o, float(gaps[-1]) * 1000.0])
 			c.queue_free()
 	await _downed_braid()
-	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika w gałkach (≤ %.0f mm) i bez wnętrza ust %s" % [float(gaps.max()) * 1000.0, str(bad)])
+	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika w gałkach (≤ %.0f mm) %s" % [float(gaps.max()) * 1000.0, str(bad)])
 	var x := Corpse3D.new()
 	root.add_child(x)
 	var fb: bool = x.build("res://art/char3d/mpfb/nie_ma.glb", "downed", 7, 1.0, true, false)
