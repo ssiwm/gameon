@@ -63,6 +63,13 @@ const SKID_LIFT := 0.18
 const SKID_LEAN := -16.0
 const SKID_BACK := 0.40                        ## ułamek wysokości bioder: tak daleko w tyle stopa może jeszcze stać
 const SKID_FOOT := 225.0                       ## px/s względem ciała: najszybszy ruch stopy w hamowaniu (3,75 px w klatce, w biegu robi do 3,6)
+## Żuchwa (raport Slepiec-AAA D3, wariant C autora; kość `jaw` z `tools/rig_jaw.py`): w ciszy zamknięta, w zapowiedzi szarży, w szarży i w zamachu
+## otwarta jak do wrzasku; cios ją zatrzaskuje, a po śmierci opada. ° otwarcia: cisza i wrzask; s otwierania i zatrzaśnięcia; ° czaszki w górę przy wrzasku.
+const JAW := Vector2(-8.0, 44.0)
+const JAW_T := Vector2(0.10, 0.055)
+const JAW_CHIN := 8.0
+const JAW_SHIVER := Vector2(1.6, 18.0)          ## ° i Hz drżenia przy wrzasku (nie u martwego)
+const JAW_PIVOT := Vector3(0.033, 0.086, 0.0)   ## m od zawiasu do stawu głowy: żuchwa zsuwa się po łuku wokół niego, bo w miejscu wchodziła w szyję
 const HEAR_YAW := 72.0
 const HEAR_PITCH := 34.0
 
@@ -91,9 +98,13 @@ var lead := "Right"               ## noga, na której hamuje
 var _first := ""                  ## noga w pierwszym kroku biegu i ułamek przenoszenia, od którego ruszyła
 var _first_s := 0.0
 var _run_u := 0.0                 ## ułamek cyklu biegu w ostatniej klatce
+var gape := 0.0                   ## 0–1: otwarcie żuchwy
+var _gape_t := 0.0
+var _jaw := -1
 
 func _init(model) -> void:
 	m = model
+	_jaw = m._chin
 
 func info(d: Dictionary) -> void:
 	var was := mind
@@ -118,6 +129,11 @@ func step(delta: float, anim: String, dead: bool) -> void:
 	coil = move_toward(coil, on if mind == Mind.COIL else 0.0, delta / (COIL_T.x if mind == Mind.COIL else COIL_T.y))
 	_coil_t = _coil_t + delta if mind == Mind.COIL else (0.0 if coil <= 0.0 else _coil_t)
 	_arms = move_toward(_arms, on if mind == Mind.COIL else 0.0, delta / (COIL_ARM_T if mind == Mind.COIL else COIL_T.y))
+	# zęby schodzą się razem z ciosem: zatrzask po nim trwałby przez zwolnienie czasu (Feel.hitstop) i paszcza stałaby półotwarta w najlepiej widocznej klatce
+	var bites: bool = anim == "windup" and is_finite(m._motion_remaining) and m._motion_remaining <= JAW_T.y
+	var screams := dead or (mind == Mind.COIL or anim == "run" or anim == "windup") and not bites
+	gape = move_toward(gape, 1.0 if screams else 0.0, delta / (JAW_T.x if screams else JAW_T.y))
+	_gape_t = 0.0 if dead else _gape_t + delta
 	_perk_t += delta
 	_lost_t += delta
 	_lost = move_toward(_lost, on if mind == Mind.REST else 0.0, delta / LOST_OUT)
@@ -322,6 +338,18 @@ func body(p: Dictionary, calm: float, asleep := 0.0) -> void:
 		for side: String in ["R", "L"]:
 			var sg := 1.0 if side == "R" else -1.0
 			p["h" + side] = (p["h" + side] as Vector3).lerp(Vector3(x0 + COIL_HAND.x, COIL_HAND.y, COIL_HAND.z * sg), a)
+
+## Żuchwa i uniesienie czaszki, po wszystkich obrotach głowy.
+func jaw() -> void:
+	if _jaw < 0:
+		return
+	var k := smoothstep(0.0, 1.0, gape)
+	var turn := deg_to_rad(lerpf(JAW.x, JAW.y, k) + JAW_SHIVER.x * sin(TAU * JAW_SHIVER.y * _gape_t) * k)
+	var sk: Skeleton3D = m._sk
+	sk.set_bone_pose_rotation(_jaw, Quaternion(Vector3.FORWARD, turn))
+	sk.set_bone_pose_position(_jaw, sk.get_bone_rest(_jaw).origin + JAW_PIVOT.rotated(Vector3.FORWARD, maxf(turn, 0.0)) - JAW_PIVOT)
+	var skull: int = m._b["Head"]
+	sk.set_bone_pose_rotation(skull, sk.get_bone_pose_rotation(skull) * Quaternion(Vector3.BACK, deg_to_rad(JAW_CHIN) * k))
 
 ## Twarz: do źródła po usłyszeniu i w zapowiedzi, na boki w nasłuchu.
 func head(calm: float) -> void:
