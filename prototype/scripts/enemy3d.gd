@@ -11297,7 +11297,7 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
 	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
-	var sliced := _spec.has("squeeze_ease") or _spec.has("wall_bands")      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami)
+	var sliced := _spec.has("squeeze_ease") or (_spec.has("wall_bands") and _drag_w <= 0.0)      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami), nie w ciągnięciu
 	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`, `wall_bands`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
