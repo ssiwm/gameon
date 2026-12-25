@@ -15,6 +15,7 @@
  "field_work": [["rag", "harpoon"], ["brush", "reel"], ["rag", "frame"]],
  "field_oil": ["housing", "reel"],
  "swap": {"kind": "screw", "part": "tip", "frame": [-20.0, 0.0], "old": [60.0, -112.0], "new": [70.0, 56.0], "gone": -230.0, "out": {}},
+ "swaps": {"feed": {"kind": "rail", "part": "spare_bolt", "view": [250.0, -330.0, 1120.0, 70.0], "dir": [0.0, -44.0], "old": [0.0, -110.0], "new": [0.0, -110.0], "come": [860.0, 0.0], "gone": [860.0, 0.0], "tags": {"spare_bolt": [0, -40]}}},
  "parts": {
   "harpoon": {"at": [553.0, 287.0], "yaw": 0, "label": "HARPOON", "tag": [0, 24], "order": 2, "soot": 0.8, "field": [620.0, 276.0], "ftag": [0, 34], "mid": [629.5, 2.77, -0.0], "size": [851.0, 16.04, 22.8]},
   "tip": {"at": [1062.0, 284.0], "yaw": 0, "label": "HARPOON TIP", "tag": [0, 30], "order": 1, "soot": 0.6, "stag": [0, 40], "with": "harpoon", "mid": [1074.99, -7.17, -0.25], "size": [69.98, 24.97, 12.17]},

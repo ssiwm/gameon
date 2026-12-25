@@ -449,6 +449,13 @@ LAYOUT = {
     "field_oil": ["bolt", "pump"],
     # lufa długiej broni nie ma dokąd zejść w dół: pod nią stoi rura magazynka, więc stara odjeżdża w górę
     "swap": {"kind": "tube", "frame": [-30.0, -60.0], "old": [70.0, 250.0], "new": [70.0, 130.0], "gone": 300.0, "out": {}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): nakrętka rury magazynka (gwint wokół osi rury), siodło z nabojami na boku komory
+    "swaps": {
+        "feed": {"kind": "thread", "part": "mag_cap", "view": [800.0, -246.0, 1260.0, 70.0], "dir": [56.0, 0.0], "old": [-30.0, -84.0], "new": [118.0, -84.0], "turn": 2.5, "axis": -35.6,
+                 "gone": [0.0, -200.0], "come": [300.0, 0.0], "tags": {"mag_cap": [0, -34], "mag_ext": [0, -34]}},
+        "stock": {"kind": "rail", "part": "saddle", "view": [170.0, -140.0, 770.0, 210.0], "dir": [0.0, 62.0], "old": [-160.0, 120.0], "new": [160.0, 120.0],
+                  "gone": [-460.0, 0.0], "come": [460.0, 0.0], "tags": {"saddle": [0, 50], "saddle_s8": [0, 66]}},
+    },
     "parts": {
         "shield": P((300.0, 284.0), "HEAT SHIELD", (0, -26), 5, soot=0.5, tone=TONE, **F),
         "mag_spring": P((762.0, 284.0), "MAGAZINE SPRING", (0, -24), 9, soot=0.3, wear="springs", field=[560.0, 240.0], ftag=[0, -26]),

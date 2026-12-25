@@ -355,6 +355,11 @@ LAYOUT = {
     "field_work": [["rag", "harpoon"], ["brush", "reel"], ["rag", "frame"]],
     "field_oil": ["housing", "reel"],
     "swap": {"kind": "screw", "part": "tip", "frame": [-20.0, 0.0], "old": [60.0, -112.0], "new": [70.0, 56.0], "gone": -230.0, "out": {}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): drugi bełt w klipsach pod łożem — nic nie schodzi
+    "swaps": {
+        "feed": {"kind": "rail", "part": "spare_bolt", "view": [250.0, -330.0, 1120.0, 70.0], "dir": [0.0, -44.0], "old": [0.0, -110.0], "new": [0.0, -110.0],
+                 "come": [860.0, 0.0], "gone": [860.0, 0.0], "tags": {"spare_bolt": [0, -40]}},
+    },
     "parts": {
         # --- góra: bełt, szyna, druty
         "harpoon": P((553.0, 287.0), "HARPOON", (0, 24), 2, soot=0.8, field=[620.0, 276.0], ftag=[0, 34]),

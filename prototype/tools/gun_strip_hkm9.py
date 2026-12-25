@@ -399,6 +399,11 @@ LAYOUT = {
     "field_work": [["brush", "nozzle"], ["brush", "carrier"], ["rag", "frame"]],
     "field_oil": ["carrier", "recoil_spring"],
     "swap": {"kind": "screw", "part": "nozzle", "frame": [-20.0, 0.0], "old": [150.0, -170.0], "new": [150.0, 130.0], "gone": -330.0, "out": {}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): zbiornik z obejmami
+    "swaps": {
+        "feed": {"kind": "draw", "part": "tank", "view": [60.0, -390.0, 1160.0, 70.0], "dir": [0.0, -120.0], "old": [-300.0, -150.0], "new": [300.0, -150.0],
+                 "tags": {"tank": [0, -78], "tank_big": [0, -84]}},
+    },
     "parts": {
         # --- góra: gniazdo z iglicą i mieszalnik; dalej zawór zbiornika
         "trunnion": P((164.0, 290.0), "FRONT TRUNNION", (0, 34), 27, 40, **W),

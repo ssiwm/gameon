@@ -400,6 +400,13 @@ LAYOUT = {
     "field_oil": ["carrier", "recoil_spring"],
     "swap": {"kind": "front", "frame": [-30.0, 0.0], "old": [130.0, -136.0], "new": [130.0, 80.0], "brake": [1130.0, 226.0],
              "out": {"gas_tube": [0.0, 34.0], "hg_upper": [0.0, 62.0], "hg_lower": [0.0, -36.0], "hg_ring": [34.0, 0.0], "detent": [0.0, 0.0], "sight_front": [0.0, 0.0], "barrel": [0.0, 0.0]}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): bęben na przednim zaczepie, osłona gwintu
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [40.0, -440.0, 1010.0, 70.0], "dir": [20.0, -130.0], "old": [-250.0, -150.0], "new": [340.0, -150.0],
+                 "rock": [498.0, -14.0, 15.0], "tags": {"mag_tube": [0, 134], "mag_drum30": [0, 146], "mag_box8": [0, 144]}},
+        "muzzle": {"kind": "thread", "part": "brake", "view": [690.0, -186.0, 1290.0, 156.0], "dir": [70.0, 0.0], "old": [90.0, -84.0], "new": [100.0, 86.0], "turn": 2.0,
+                   "tags": {"brake": [0, -26], "sp12_ported": [0, -28]}},
+    },
     "extra": {
         "sp12_ported": P((1010.0, 2.0), "PORTED BRAKE", (0, -24), 10, soot=1.0, replaces=["brake"], **W),
     },

@@ -160,6 +160,15 @@ LAYOUT = {
     "swap": {"frame": [-56.0, -24.0], "slide": [-56.0, 58.0], "recoil_spring": [318.0, 2.0], "new": [186.0, 2.0], "old": [196.0, -72.0]},
     # części z montażu z własnym modelem w grze (gunpart_<id>.glb): miejsce środka, podpis, kolejność; replaces — bryła, którą zastępują,
     # with — część, z którą jadą, swap — miejsce przy wymianie lufy, away — odjeżdża poza kadr, zanim zacznie się rozbiórka
+    # wymiana w pozostałych gniazdach (strip_slot.gd): stopka magazynka zsuwa się w dół, tłumik nakręca się na lufę, kabura-kolba wchodzi na chwyt od tyłu
+    "swaps": {
+        "feed": {"kind": "draw", "part": "mag_plate", "view": [-160.0, -290.0, 290.0, 34.0], "dir": [0.0, -30.0], "old": [-90.0, -44.0], "new": [104.0, -44.0],
+                 "gone": [0.0, -240.0], "come": [360.0, 0.0], "tags": {"mag_plate": [0, -18], "p64_ext": [0, -32]}},
+        "muzzle": {"kind": "thread", "part": "brake", "view": [40.0, -140.0, 440.0, 90.0], "dir": [44.0, 0.0], "old": [70.0, -40.0], "new": [70.0, 44.0], "turn": 2.0,
+                   "gone": [0.0, -200.0], "come": [280.0, 0.0], "tags": {"p64_supp": [0, -28]}},
+        "stock": {"kind": "draw", "part": "stock", "view": [-340.0, -290.0, 240.0, 50.0], "dir": [-56.0, 0.0], "old": [-96.0, 0.0], "new": [-96.0, 0.0],
+                  "gone": [-360.0, 0.0], "come": [-360.0, 0.0], "tags": {"p64_stock": [0, 92]}},
+    },
     "extra": {
         "p64_ext": P((346.0, -138.0), "MAG EXTENSION", (0, -27), 2, replaces=["mag_plate"], **{"with": "mag_tube"}),
         "p64_supp": P((306.0, 92.0), "SUPPRESSOR", (0, -21), 5, soot=1.0, field=[262.0, 62.0], ftag=[0, -21], swap=[288.0, 64.0]),

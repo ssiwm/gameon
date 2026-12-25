@@ -429,6 +429,11 @@ LAYOUT = {
     "field_work": [["rag", "cone"], ["brush", "carrier"], ["rag", "frame"]],
     "field_oil": ["carrier", "recoil_spring"],
     "swap": {"kind": "screw", "part": "cone", "frame": [-20.0, 0.0], "old": [150.0, -170.0], "new": [150.0, 130.0], "gone": -330.0, "out": {}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): ogniwo z przewodem
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -450.0, 1190.0, 130.0], "dir": [16.0, -150.0], "old": [-330.0, -130.0], "new": [404.0, -54.0],
+                 "rock": [532.0, -34.0, 12.0], "tags": {"mag_tube": [0, 126], "mag_big": [0, 182]}},
+    },
     "parts": {
         # --- góra: celownik, dalej elektronika
         "eyecup": P((134.0, 292.0), "EYEPIECE", (0, 36), 11, **W),
