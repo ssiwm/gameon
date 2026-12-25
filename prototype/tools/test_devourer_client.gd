@@ -76,10 +76,10 @@ func _host_side() -> void:
 	FileAccess.open(_sig, FileAccess.WRITE).close()
 	var stay := z.global_position
 	var n := [0]
-	if not await _until(func() -> bool: _hold(z, stay); z._beh.carry_t = 0.0; return _humans(false).size() == 2, 60.0):
+	if not await _until(func() -> bool: _hold(z, stay); z._beh.carry_t = 5.0; return _humans(false).size() == 2, 60.0):
 		_check(false, "drugi klient dołącza")
 		return
-	await _until(func() -> bool: _hold(z, stay); z._beh.carry_t = 0.0; return false, 9.0)          # klient wczytuje jeszcze mapę
+	await _until(func() -> bool: _hold(z, stay); z._beh.carry_t = 5.0; return false, 9.0)          # klient wczytuje jeszcze mapę
 	z._beh.carry_t = 19.95
 	_check(await _until(func() -> bool: return z._sp == 2, 2.0), "po posiłku Żerca się chowa")
 	await create_timer(3.0).timeout
@@ -142,7 +142,7 @@ func _client_side() -> void:
 		last = x
 		if still > 0.6 and way != 0.0 and (late or absf(x - from) > 25.0):
 			var side: float = (v.view_pos().x - x) * -way
-			if not late or Time.get_ticks_msec() - t0 > 2500:      # dołączający: po DRAG_FACE_T i obrocie
+			if not late or Time.get_ticks_msec() - t0 > 700:       # dołączający: od razu po wejściu w obraz ciągniętego (DRAG_BLEND)
 				stops += 1
 				if not late: back = maxf(back, top - (x - from) * way)
 				if v.drag_face() != way or side < 9.0: wrong += 1
@@ -155,5 +155,6 @@ func _client_side() -> void:
 		_check(stops > 0 and wrong == 0, "dołączający przy stojącym Żercy: ofiara leży za nim (klatek %d, źle %d)" % [stops, wrong])
 	else:
 		_check(stops >= LEGS - 2 and wrong == 0, "po każdym zatrzymaniu ofiara leży za Żercą (postojów %d, źle %d, obraz cofnął się do %.1f px)" % [stops, wrong, back])
-	print("[DEVOURER-CLIENT] %s: schowany przed zwolnieniem przez %d klatek" % [_role, bled])
+	if bled == 0: print("[DEVOURER-CLIENT] %s: schowania przed zwolnieniem nie sprawdzono, obie wiadomości przyszły razem" % _role)
+	else: print("[DEVOURER-CLIENT] %s: schowany przed zwolnieniem przez %d klatek" % [_role, bled])
 	_check(z._sp == 2 and leak == 0, "schowany po posiłku: nic nie pokazuje, gdzie jest (klatek z przeciekiem %d)" % leak)

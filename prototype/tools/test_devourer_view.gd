@@ -134,7 +134,9 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	await _take(spot, way)
 	var grip := 0.0
 	var slip := 0.0
-	var void_n := 0                      # najdłużej z rzędu (klatek) podparta stopa bez gruntu pod sobą
+	var void_n := 0                      # klatki podpartej stopy bez gruntu pod sobą
+	var wall_n := 0                      # klatki głębiej niż 3 px
+	var wall_in := 0.0                   # px: o tyle ciało wchodzi w ścianę stopnia, zanim się od niej odsunie
 	var void_run := {}
 	var foot_jump := 0.0
 	var hand_jump := 0.0
@@ -184,8 +186,12 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 				if down and prev[s + "d"]: slip = maxf(slip, absf(at.x - prev[s].x) * _hz / 60.0)
 			var under := _ground(at.x, _z.global_position.y - 8.0)
 			var over := absf(under - _z.global_position.y) > 6.0 and absf(_ground(at.x - 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0 and absf(_ground(at.x + 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0
-			void_run[s] = int(void_run.get(s, 0)) + 1 if down and ground_t > 0.05 and over else 0
-			void_n = maxi(void_n, void_run[s])
+			var bad: bool = down and ground_t > 0.05 and over
+			if not bad:
+				# przebaczone tylko na stopniach i tylko tuż przed utratą gruntu: najbliższy leży wtedy dalej, niż stopa szuka (view3d.gd EDGE_FOOT_PX)
+				var edge: bool = not _z.is_on_floor() and spot.x < 1000.0 and int(void_run.get(s, 0)) <= maxi(1, _sec(0.02))
+				void_n += 0 if edge else int(void_run.get(s, 0))
+			void_run[s] = int(void_run.get(s, 0)) + 1 if bad else 0
 			note += " %s=%.1f,%.1f%s%s" % [s, at.x, -at.y, "" if down else "^", "!" if over else ""]
 		lift_n = lift_n + 1 if not e._airborne and up == 2 else 0
 		both = maxi(both, lift_n)
@@ -198,6 +204,9 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 		deep = maxf(deep, -gap)
 		now["y"] = e.global_position.y / PX
 		now["air"] = e._airborne
+		var deep_wall: float = e._drag_wall_in
+		wall_in = maxf(wall_in, deep_wall)
+		wall_n += int(deep_wall > 3.0)
 		now["hip"] = _bone(e, "Hips").x - _z.global_position.x
 		if prev.has("hip"): hip_jump = maxf(hip_jump, absf(float(now["hip"]) - float(prev["hip"])) * per60)
 		now["h0"] = h[0]
@@ -216,8 +225,8 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	check("%s: obie dłonie na kostkach" % tag, grip < 3.0, "%.2f px" % grip)
 	print("[DEVOURER-VIEW] %s: pazur najbliżej osi goleni %.1f cm" % [tag, claw])
 	check("%s: podparta stopa stoi" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
-	# w klatce, w której Żerca schodzi z krawędzi, najbliższy grunt bywa dalej, niż stopa szuka (view3d.gd EDGE_FOOT_PX)
-	check("%s: podparta stopa ma pod sobą grunt, najwyżej 0,02 s bez niego przy schodzeniu z krawędzi" % tag, void_n <= _sec(0.02), "%d klatek nad pustką" % void_n)
+	check("%s: podparta stopa ma pod sobą grunt" % tag, void_n == 0, "%d klatek nad pustką" % void_n)
+	check("%s: tułów w ścianie stopnia głębiej niż 3 px najwyżej 0,05 s" % tag, wall_n <= maxi(1, _sec(0.05)), "najgłębiej %.1f px, ponad 3 px przez %d klatek" % [wall_in, wall_n])
 	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu i na stopniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
 	if spot.x > 1000.0: check("%s: w marszu po równym zawsze stoi jedna stopa" % tag, march == 0, "%d klatek" % march)
 	check("%s: stopy bez skoku" % tag, foot_jump < 4.5, "%.1f px na klatkę" % foot_jump)
@@ -297,10 +306,13 @@ func _joiner() -> void:
 	var e := _model()
 	e._drag_forget()
 	_z._view_facing = 1.0                           # nowy węzeł u dołączającego: nie widział, skąd Żerca przyszedł
+	var at_once := true
 	for i in _sec(2.2):
 		_lair(_z.global_position)
 		await process_frame
+		if i > 1: at_once = at_once and _me._drag_dir == face
 	var ank: Array = _v._drag_feet(_z)
+	check("dołączający: ofiara za Żercą od pierwszej chwili, bez obrotu", at_once)
 	check("dołączający przy stojącym Żercy: ofiara za nim, w łapach", _me.drag_face() == face and ank.size() == 2 and e._drag_w == 1.0 and _me.view_pos().distance_to(_z.global_position) > 9.0,
 		"zwrot %.0f, było %.0f, odstęp %.1f px" % [_me.drag_face(), face, _me.view_pos().distance_to(_z.global_position)])
 

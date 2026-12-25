@@ -905,6 +905,7 @@ const DRAG_STEPS := 13                 ## tyle pochyleń w każdą stronę spraw
 const DRAG_RISE := 150.0               ## px/s: najszybsze unoszenie ciała wciąganego na krawędź
 const DRAG_FALL := 240.0               ## px/s: najwolniejsze opadanie na grunt — po lądowaniu Żercy ciało nie wisi
 const DRAG_FACE_T := 0.8               ## s: Żerca stoi zwrócony inaczej, niż leży ofiara (dołączający w legowisku) — obraz idzie za jego zwrotem
+const DRAG_OLD := 1.5                  ## s od porwania: kto widzi je dopiero teraz (dołączający), nie czeka DRAG_FACE_T ani nie ogląda obrotu
 const DRAG_DECK_UP := 6.0              ## px: kładka wyżej niż tyle nad poprzednią próbką to strop, a nie grunt
 const DRAG_PAD := 0.6                  ## px: zapas pochylonego ciała nad krawędzią stopnia (profil ma próbkę co 1 px)
 const DRAG_EARLY := 2                  ## px drogi: wyprzedzenie wysokości …
@@ -1025,6 +1026,9 @@ func _drag_step(dt: float) -> void:
 	var body := car.get_node_or_null("Body") as Node2D
 	var cp: Vector2 = body.global_position if body != null else car.global_position
 	var face: float = car.call("server_face")
+	if _drag_want == 0.0 and face != 0.0 and taken_t < float(car._def["devour"]["time"]) - DRAG_OLD:
+		_drag_want = face                             # dołączający: porwanie trwa od dawna, więc ofiara od razu leży za Żercą
+		_drag_dir = face
 	if face == _drag_want or face == 0.0:
 		_drag_still = 0.0
 	else:

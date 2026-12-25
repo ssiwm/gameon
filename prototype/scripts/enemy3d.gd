@@ -963,6 +963,7 @@ var _drag_feet: Array = []                   ## kostki ofiary w świecie: [dalsz
 var _drag_wall := 0.0                        ## px: odsunięcie ciągnącego od ściany (stopień za plecami), wygładzone
 var _drag_sq := 0.0                          ## schylenie z poprzedniej klatki (`_squeeze_amount`; ciągnący schyla się płynnie)
 var _drag_wall_t := 0.0                      ## s od ostatniego kontaktu ze ścianą
+var _drag_wall_in := 0.0                     ## px: tyle tułowia jest jeszcze w ścianie, zanim się odsunie (testy)
 var _drag_wall_v := 0.0                      ## px/s: bieżąca prędkość odsuwania
 var _foot_hold := {}                         ## kończyna → podpora przy krawędzi (SPEC `edge_feet`, `_edge_step`): miejsce w świecie (m), faza kroku
 var _edge_ask := {}                          ## kończyna → [czy w świecie, x w m]: o które miejsce pyta `ground_probes`
@@ -2746,8 +2747,8 @@ const DRAG_STOOP_MAX := 26.0               ## … i jego granica
 const DRAG_HOP_LIFT := 0.16                ## m szkieletu: podkurczenie nóg w skoku na stopień z ofiarą
 const DRAG_WALL_IN := 150.0                ## px/s: najszybsze odsuwanie pleców od ściany …
 const DRAG_WALL_OUT := 60.0                ## … i powrót,
-const DRAG_WALL_K := 15.0                  ## 1/s: prędkość odsuwania na px brakującej drogi …
-const DRAG_WALL_ACC := 1200.0              ## … px/s²: i jej narastanie: bez niego biodra ruszały od razu pełną prędkością (5 px w klatce przy 30 kl./s)
+const DRAG_WALL_K := 30.0                  ## 1/s: prędkość odsuwania na px brakującej drogi …
+const DRAG_WALL_ACC := 3000.0              ## … px/s²: i jej narastanie: bez niego biodra ruszały od razu pełną prędkością (5 px w klatce przy 30 kl./s)
 const DRAG_WALL_HOLD := 0.1                ## s po ostatnim kontakcie
 const DRAG_SQUEEZE_V := 2.6                ## m/s: najszybsze schylanie ciągnącego (całe w SQUEEZE_LEAD)
 const DRAG_REACH_K := 0.97                  ## część długości ręki, powyżej której ciało zsuwa się ku kostkom …
@@ -8763,6 +8764,7 @@ func _ceiling_grip(w: float) -> void:
 ## poprawka (`_wall_shift` naraz) przesuwała go tam i z powrotem o 3–9 px w jednej klatce.
 func _drag_wall_step(hips: int) -> void:
 	var need := _wall_shift("body", hips)
+	_drag_wall_in = absf(need)
 	var go := 0.0
 	_drag_wall_t = 0.0 if absf(need) > 0.05 else _drag_wall_t + _pose_dt
 	if _drag_wall_t == 0.0:
