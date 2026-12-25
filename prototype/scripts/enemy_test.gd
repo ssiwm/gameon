@@ -3784,13 +3784,13 @@ func _test_mimic_grab() -> void:
 	for f in DirAccess.get_files_at(LOG_DIR):
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
-	# chwyt z pełnego zasięgu (raport Mimik-AAA etap 1): ciało stoi w miejscu — dosunięte zabierało ratującemu zasięg maczety; wypad robi obraz
+	# chwyt z pełnego zasięgu (raport Mimik-AAA etap 1): ciało stoi w miejscu — dosunięte zabierało ratującemu zasięg maczety; sięgają ręce modelu
 	var fy := -5200.0
 	var floor_a := _floor(FAR_X + 36000.0, FAR_X + 36200.0, fy)
 	var wall_a := _block(Vector2(FAR_X + 36040.0, fy - 30.0), Vector2(4.0, 60.0))
 	var moved := 0.0
-	var steps: Array = []
-	for at: Array in [[100.0, 24.0], [100.0, -24.0], [100.0, 10.0], [51.0, -20.0], [196.0, 24.0]]:      # pole, pole, z bliska, ofiara za ścianą, krawędź
+	var aims: Array = []
+	for at: Array in [[100.0, 24.0], [100.0, -24.0], [100.0, 10.0], [196.0, 24.0]]:      # pole, pole, z bliska, krawędź
 		var g := _spawn("mimik", Vector2(FAR_X + 36000.0 + float(at[0]), fy - 1.0))
 		g.wake("search")
 		g._windup = 0.0
@@ -3810,13 +3810,11 @@ func _test_mimic_grab() -> void:
 		for _i in 24:
 			await get_tree().physics_frame
 		moved = maxf(moved, absf(g.global_position.x - x0))
-		var hv: Dictionary = g.view_info()
-		steps.append(snappedf(float(hv["hold_step"]), 0.1) if absf((hv["hold_to"] as Vector2).x - float(at[1])) < 1.0 else NAN)
+		aims.append(absf((g.view_info()["hold_to"] as Vector2).x - float(at[1])) < 1.0)
 		g.queue_free()
 		await get_tree().process_frame
-	check("Mimik/chwyt: w chwycie ciało nie zmienia miejsca, obraz dostaje kierunek i miejsce na wypad (ściana i krawędź go skracają)",
-			moved < 0.5 and steps.slice(0, 2) == [10.0, 10.0] and steps[3] < 10.0 and steps[4] < 10.0,
-			"ruch %.2f px, wypad %s" % [moved, steps])
+	check("Mimik/chwyt: w chwycie ciało nie zmienia miejsca, obraz dostaje rzeczywiste miejsce ofiary",
+			moved < 0.5 and not false in aims, "ruch %.2f px, %s" % [moved, aims])
 	wall_a.queue_free()
 	# wyjście ofiary z gry w trakcie chwytu: puszcza bez błędu skryptu
 	var log := ScriptErrors.new()
@@ -4088,7 +4086,39 @@ func _test_mimic_morph() -> void:
 	done._sync(done.global_position, 50.0, true, true, false, 0, -1, 1.0, 0.0, 0.0, true, 0, 0)
 	done._present_tick(0.016)
 	var dv: Dictionary = done.view_info()
+	# klient znał leżącego, zgubił paczki i widzi go dopiero w chwycie: bez wstawania od nowa (runda 2 krytyka, P2)
+	var gap := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	gap.set_physics_process(false)
+	gap.set_process(false)
+	var unmet: bool = gap.view_info()["hidden"]
+	gap._sync(gap.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.0, true, 0, 0)
+	gap._present_tick(0.016)
+	var lay: bool = gap.view_info()["as_downed"]
+	gap._sync(gap.global_position, 50.0, true, true, false, b.SP_HOLD, -1, 1.0, 0.0, 0.0, true, 2 << 2, 0)
+	gap._present_tick(0.016)
+	var gv: Dictionary = gap.view_info()
+	gap.queue_free()
 	NoiseMgr._mp = own
+	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
+			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
+	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)
+	var back := _spawn("mimik", pos + Vector2(1800.0, 0.0))
+	back.set_physics_process(false)
+	back.set_process(false)
+	var cp: Node2D = load("res://scripts/corpse.gd").new()
+	cp.outfit = "patrol"
+	main.add_child(cp)
+	back._beh.become_corpse(cp)
+	var zone := [back._hit_shape.size.y]
+	back.wake("near")
+	back._present_tick(0.016)
+	zone.append(back._hit_shape.size.y)
+	back.active = false
+	back._present_tick(0.016)
+	zone.append(back._hit_shape.size.y)
+	back.queue_free()
+	cp.queue_free()
+	check("Mimik/zwłoki: po powrocie do przebrania strefa trafień znów leży", zone[0] < 6.0 and zone[1] > 16.0 and zone[2] < 6.0, str(zone))
 	check("Mimik/przemiana: dołączający w jej trakcie widzi tę samą fazę, wstającego powalonego i klip przemiany; po niej — gotowego Mimika",
 			before < 0.0 and absf(float(lv["since_reveal"]) - 0.4) < 0.02 and float(lv["rise"]) > 0.4 and lv["rise_down"] == true and lv["motion_action"] == "morph"
 			and absf(float(lv2["since_reveal"]) - 0.5) < 0.02 and float(dv["since_reveal"]) > 10.0 and mid_bits >> 4 != 0 and (lv["hold_to"] as Vector2).is_finite(),

@@ -233,33 +233,65 @@ func _hold() -> void:
 	var worst := 0.0
 	var where := ""
 	var late := INF
+	var out := 0.0
+	var out_at := ""
 	for side: float in [1.0, -1.0]:
 		for at: Vector2 in [Vector2(12, 0), Vector2(20, 0), Vector2(26, 0), Vector2(26, 6), Vector2(26, 8), Vector2(26, -8), Vector2(20, 18), Vector2(20, -18)]:
 			var to := Vector2(at.x * side, at.y)
 			for i in 30:
-				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(INF, INF), "hold_step": 0.0})
+				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(INF, INF)})
 				_e.call("pose", DT, "idle", side < 0.0, Color.WHITE)
 			for i in 34:
 				var hit := i >= 24
 				if i == 24:
 					_e.call("trigger", "attack", "grab_hold")
 				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0 + i * DT, "winding": not hit, "windup_remaining": (24 - i) * DT,
-						"windup_duration": 0.4, "motion_action": "grab_hold", "hold_to": to, "hold_step": 10.0})
+						"windup_duration": 0.4, "motion_action": "grab_hold", "hold_to": to})
 				_e.call("pose", DT, "idle" if hit else "windup", side < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1 if hit else 0)
-				if i < 25:
+				for part in ["Head", "Spine2", "Hips"]:      # to, co widać, leży w strefie trafień (10 px + 1 px tolerancji serwera, enemy.gd `lag_rect`)
+					var bx := (sk.global_transform * sk.get_bone_global_pose(b[part]).origin - _e.global_position).x / PX_M
+					if absf(bx) > absf(out):
+						out = bx
+						out_at = "%s %s klatka %d" % [part, to, i - 24]
+				if i < 24:
 					continue
 				for hand in ["LeftHand", "RightHand"]:
-					var p := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position + Vector3(float(_e.get("hold_x")), 0.0, 0.0)
+					var p := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position
 					var feet := -to.y * PX_M
-					var gap := maxf(absf(p.x - to.x * PX_M) - 0.30, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
+					var gap := maxf(absf(p.x - to.x * PX_M) - 0.36, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
 					if gap > worst:
 						worst = gap
 						where = "%s klatka %d, dłoń %s" % [to, i - 24, p]
 	_ok(worst < 0.20, "chwyt: obie dłonie na tułowiu ofiary od kontaktu, 12–26 px, różnica wysokości do 18 px (najdalej %.2f m: %s)" % [worst, where])
+	_ok(absf(out) <= 6.0, "chwyt: głowa, tułów i biodra w strefie trafień przez cały chwyt (najdalej %.1f px: %s)" % [out, out_at])
+	var jump := 0.0                               # puszczenie: ręce wracają płynnie, tułów nie skacze (runda 2 krytyka, P1)
+	var last := {}
+	for i in 40:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(-26, 0) if i < 20 else Vector2(INF, INF)})
+		_e.call("pose", DT, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 1 if i < 20 else 0)
+		for part in ["Head", "Hips"]:
+			var at2 := sk.global_transform * sk.get_bone_global_pose(b[part]).origin
+			if i >= 20:
+				jump = maxf(jump, at2.distance_to(last[part]) / PX_M)
+			last[part] = at2
+	_ok(jump < 1.0, "puszczenie: głowa i biodra bez skoku (najwięcej %.2f px na klatkę)" % jump)
 	_run_since(0.6, 5.0)
-	_ok(absf(float(_e.get("hold_x"))) < 0.001, "po chwycie obraz wraca na miejsce ciała")
+	_ok(sk.get_bone_pose_scale(b["LeftArm"]).is_equal_approx(Vector3.ONE), "po chwycie ręce wracają do długości po przemianie")
+	# kroki słychać dopiero po demaskacji (raport Mimik-AAA etap 1): model nie wysyła ich, póki udaje, i po restarcie
+	var heard := []
+	for hidden in [true, false, true]:
+		_e.call("take_fx")
+		var n := 0
+		for i in 120:
+			_e.call("motion_context", {"disguised": hidden, "lit": 0.0, "grounded": true, "since_reveal": -1.0 if hidden else 6.0})
+			_e.call("pose", DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 95.0)
+			for ev in _e.call("take_fx"):
+				n += int(String(ev["ev"]) == "step")
+		heard.append(n)
+	_ok(heard[0] == 0 and heard[1] >= 3 and heard[2] == 0, "kroki: przebrany i po restarcie milczy, zdemaskowany stąpa %s" % str(heard))
+	_run_since(0.6, 5.0)
 	for i in 30:                                  # bez `trigger`: dołączył w trakcie
-		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 99.0, "hold_to": Vector2(12, 0), "hold_step": 8.0})
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 99.0, "hold_to": Vector2(12, 0)})
 		_e.call("pose", DT, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
 	late = _hand_y()
 	_ok(late > 0.9 and String(_e.get("_clip")) == "attack", "dołączający w trakcie chwytu: ręce trzymają ofiarę (dłoń %.2f m)" % late)
@@ -267,7 +299,7 @@ func _hold() -> void:
 	var lit_at := INF
 	for i in 24:                                  # zwykły zamach 0,4 s
 		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "winding": true, "windup_remaining": 0.4 - i * DT, "windup_duration": 0.4,
-				"motion_action": "jab", "hold_to": Vector2(INF, INF), "hold_step": 0.0})
+				"motion_action": "jab", "hold_to": Vector2(INF, INF)})
 		_e.call("pose", DT, "windup", false, Color.WHITE)
 		if float(_e.get("_flare")) > 0.12:
 			lit_at = minf(lit_at, i * DT)

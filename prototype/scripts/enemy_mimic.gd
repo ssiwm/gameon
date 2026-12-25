@@ -51,7 +51,6 @@ const LYING := Vector2(26.0, 5.0)    ## px: ciało ruchu i strefa trafień leż�
 const GRAB_READY_S := 2.5            ## s po demaskacji, w których cios jest chwytem (potem tylko zwykłe ciosy)
 const MORPH_TURN_S := 0.3            ## s przed końcem przemiany: odwraca się do gracza w zasięgu chwytu (sam obraz)
 const GRAB_S := 1.5                  ## s trzymania chwyconego
-const HOLD_STEP := 10.0              ## px (widok): najdłuższy wypad samego obrazu — ciało na serwerze stoi, żeby ratujący nie stracił zasięgu
 const NO_AIM := Vector2(INF, INF)
 const GRAB_DMG := 1                  ## obrażenia na początku i na końcu chwytu (× trudność)
 const GRAB_FREE_DMG := 20.0          ## obrażenia od innych (kolega, bot) w trakcie chwytu, które go zrywają
@@ -77,6 +76,7 @@ const DOWNED_CLEAR_PX := 300.0       ## px: przebranie zmienia się tylko, gdy �
 const MODE_EVERY := 2.0              ## s między sprawdzeniami przebrania (serwer)
 const REVIVE_GRAB_S := 0.3           ## s podnoszenia do chwytu (jak przeszukiwanie Mimika-zwłok, D6)
 const REVIVE_SLACK := 1.4            ## serwer: zapas zasięgu podnoszenia (pozycja klienta dochodzi z opóźnieniem)
+const DOWNED_VIEW := "mimic_downs"    ## Mimiki, których ciało powalonego rysuje widok: leżące i wstające (view3d.gd `_sync_downed`)
 const DOWNED_GROUP := "downed_mimics" ## Mimiki widziane jako powaleni koledzy (każdy peer) — cele podnoszenia w player.gd
 const DOWNED_MODEL := "res://art/char3d/mpfb/%s.glb"   ## model postaci gracza (char3d.gd `set_look`, zestaw „mpfb”)
 ## Kryptonimy, gdy nie ma kogo udawać (sam, bez innych postaci i bez bota) — brzmią jak operatorzy, ale nikt ich nie nosi.
@@ -107,8 +107,6 @@ var _view_grab := false      ## klient: następny cios będzie chwytem (`net_bit
 var _view_morph := false     ## klient: trwa przemiana (`net_bits`) — dołączający w jej trakcie liczy czas od końca zapowiedzi
 var _was := 0                ## przebranie w chwili demaskacji: 0 stojący, 1 zwłoki, 2 powalony (klient: z `net_bits`)
 var _view_aim := 0           ## klient: numer gracza, którego Mimik trzyma albo zaraz chwyci (`_number`); 0 = nikt
-var _step_for := 0           ## widok: dla kogo policzono `_step_room`
-var _step_room := 0.0        ## widok: px miejsca na wypad (ściana, krawędź)
 var _low_view := false       ## klient: strefa trafień leżącego (serwer przestawia ją sam)
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
@@ -464,19 +462,20 @@ func present(delta: float) -> void:
 	var srv := NoiseMgr.is_server()
 	if not srv and not e._met:
 		return                                  # klient przed pierwszą paczką nie wie, czy to jeszcze przebranie: dołączający nie odgrywa cudzej demaskacji od nowa
-	if act == 1 and _seen_active == 0:
+	if act == 1 and _seen_active == 0 and srv:
 		_view_since = 0.0
-	elif act == 1 and _seen_active == -1:
-		# dołączający: przemiana od miejsca, w którym jest na serwerze, a po niej gotowy Mimik — w stroju, który miał
+	elif act == 1 and _seen_active != 1:
+		# klient: przemiana od miejsca, w którym jest na serwerze (dołączył w połowie, zgubił paczki), a po niej gotowy Mimik — w stroju, który miał
 		_view_since = clampf(MORPH_S - float(e._view_windup_remaining), 0.0, MORPH_S) if _view_morph and e.winding else 99.0
-		if _was == 1 and corpse == null:
-			corpse = y_body
-		elif _was == 2:
-			_view_downed = true
+		if not srv and not _nest:
+			corpse = y_body if _was == 1 else null
+			_view_downed = _was == 2
 	elif act == 0:
 		_view_since = -1.0
 	elif _view_since >= 0.0 and e.alive:
 		_view_since += delta                   # zabity w przemianie zostaje w połowie drogi
+		if not srv and not _view_morph:
+			_view_since = maxf(_view_since, MORPH_S)      # serwer już po przemianie: klient nie wstaje dalej, gdy tamten trzyma ofiarę
 	_seen_active = act
 	if act == 0 and not _nest and not srv:
 		corpse = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
@@ -484,6 +483,10 @@ func present(delta: float) -> void:
 	if not srv and _low_view != (act == 0 and (corpse != null or dn)):
 		_low_view = not _low_view
 		_lie(_low_view)                        # po demaskacji strefa trafień wstaje także u klienta
+	elif srv and act == 0 and corpse != null and e.alive and e._hit_shape.size != LYING:
+		_lie(true)                             # wrócił do domu i znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało, u hosta i klienta
+		if not _nest:
+			e._sp = SP_CORPSE
 	if dn and not _view_downed:
 		down_timer = Player.BLEED_TIME * Difficulty.m("bleed")       # jak prawdziwy powalony: odliczanie od pełnego wykrwawiania
 	if act == 0:
@@ -500,6 +503,11 @@ func present(delta: float) -> void:
 	elif e.is_in_group(DOWNED_GROUP):
 		e.remove_from_group(DOWNED_GROUP)
 		fake_revive = 0.0
+	if e.is_in_group(DOWNED_VIEW) != (_view_downed and _view_since < RISE_S):
+		if _view_downed and _view_since < RISE_S:
+			e.add_to_group(DOWNED_VIEW)
+		else:
+			e.remove_from_group(DOWNED_VIEW)
 	_echo_view = maxf(0.0, _echo_view - delta)
 	_lit_t -= delta
 	if _lit_t > 0.0:
@@ -527,11 +535,7 @@ func view_extra(d: Dictionary) -> void:
 	d["disguised"] = not e.active
 	var v := _aim_view() if e.active else null
 	d["hold_to"] = v.global_position - e.global_position if v != null else NO_AIM      # dokąd sięgają dłonie w chwycie (enemy3d.gd `_hold_pose`)
-	var no := _number(v)
-	if no != _step_for:
-		_step_for = no
-		_step_room = _room(signf(d["hold_to"].x)) if v != null else 0.0
-	d["hold_step"] = _step_room
+	d["hidden"] = not _nest and not NoiseMgr.is_server() and not e._met      # klient przed pierwszą paczką (≤ 50 ms) nie wie, czy stoi, czy leży
 	d["lit"] = _lit
 	d["echo"] = _echo_view / ECHO_VIEW_S if not e.active else 0.0      # 1 → 0: drgnięcie leżącego przy echu (M8)
 	d["as_corpse"] = corpse != null and not e.active and e.alive          # widok rysuje go jako zwłoki (view3d `_sync_corpses`), nie jako wroga
@@ -567,14 +571,6 @@ func _aim_view() -> Node2D:
 				return n
 	return null
 
-## Miejsce na wypad obrazu ku ofierze (px): bez wchodzenia w ścianę i bez stania w powietrzu za krawędzią.
-func _room(dir: float) -> float:
-	for px: float in [HOLD_STEP, HOLD_STEP * 0.6, HOLD_STEP * 0.3]:
-		var at: Transform2D = e.global_transform.translated(Vector2(0.0, -1.0))
-		if not e.test_move(at, Vector2(dir * px, 0.0)) and e.test_move(at.translated(Vector2(dir * (px + 5.0), 0.0)), Vector2(0.0, 7.0)):
-			return px
-	return 0.0
-
 ## W chwycie stoi w miejscu, więc zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab`).
 func server_facing() -> bool:
 	return e._sp == SP_HOLD
@@ -586,7 +582,7 @@ func view_facing() -> float:
 	return signf(dx) if absf(dx) > 0.1 else 0.0
 
 func disguise_label() -> String:
-	if e.active or corpse != null or _view_downed:
+	if e.active or corpse != null or _view_downed or not NoiseMgr.is_server() and not e._met:
 		return ""                              # powalony: kryptonim rysuje plakietka powalonego (`down_state`)
 	_refresh_label()
 	return _label

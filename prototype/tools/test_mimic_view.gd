@@ -53,6 +53,56 @@ func _bodies() -> Array:
 func _eye_lit(body: Node3D) -> bool:
 	return ((body.get("_model") as Node).find_child("body", true, false) as MeshInstance3D).layers & 2048 != 0
 
+## Klient w pełnym widoku: dostaje pierwszą paczkę dopiero w 0,1 / 0,4 / 0,7 s przemiany (runda 2 krytyka, B1). W każdej klatce jedno ciało.
+func _late(downed: bool) -> void:
+	var noise := root.get_node("NoiseMgr")
+	var own: Variant = noise.call("_api")
+	var beh: Object = _e.get("_beh")
+	var rows := []
+	for from: float in [0.1, 0.4, 0.7]:
+		_e.call("reset_enemy")
+		_place()
+		await process_frame
+		for g in ["mimic_downs", "downed_mimics"]:
+			if _e.is_in_group(g): _e.remove_from_group(g)
+		var pr: Variant = (_v.get("_downed") as Dictionary).get(_e.get_instance_id())
+		if pr is Array and pr[1] != null and is_instance_valid(pr[1]): (pr[1] as Node).free()
+		(_v.get("_downed") as Dictionary).erase(_e.get_instance_id())
+		beh.set("_seen_active", -1)
+		beh.set("_view_downed", false)
+		beh.set("_view_since", -1.0)
+		beh.set("downed", false)
+		_e.set("_met", false)
+		_e.set("_sp", 0)
+		var api := SceneMultiplayer.new()
+		api.multiplayer_peer = ClientPeer.new()
+		noise.set("_mp", api)
+		var got := []
+		for i in 70:
+			var left := 0.9 - from - i / 60.0
+			_e.call("_sync", _e.global_position, 50.0, true, true, left > 0.0, 0, -1, 1.0, maxf(left, 0.0), 0.9, true, (2 if left > 0.0 else 0) | (2 if downed else 1) << 2, 0)
+			_place()
+			await process_frame
+			if i > 1:                              # pierwsze dwie klatki: paczka i budowa modelu
+				got.append(_bodies().size())
+		noise.set("_mp", own)
+		rows.append([from, got.count(0), got.count(1), got.size()])
+	_ok(rows.all(func(r: Array) -> bool: return r[2] == r[3]), "dołączający w 0,1 / 0,4 / 0,7 s przemiany: w każdej klatce jedno ciało [od, bez ciała, jedno, klatek] %s" % str(rows))
+
+class ClientPeer extends MultiplayerPeerExtension:
+	func _get_connection_status() -> MultiplayerPeer.ConnectionStatus:
+		return MultiplayerPeer.CONNECTION_CONNECTED
+	func _get_unique_id() -> int:
+		return 2
+	func _is_server() -> bool:
+		return false
+	func _poll() -> void:
+		pass
+	func _get_available_packet_count() -> int:
+		return 0
+	func _close() -> void:
+		pass
+
 func _place() -> void:
 	_p.set("hp", _p.get("MAX_HP"))
 	_p.set("velocity", Vector2.ZERO)
@@ -129,6 +179,8 @@ func _run() -> void:
 			gun = gun or (g != null and is_instance_valid(g) and (g as Node3D).visible)
 		if got.size() == 1 and got[0].get("kind") == "mimik":
 			turned += 1
+	if not "--who=y" in OS.get_cmdline_user_args():
+		await _late("--mimicdowned=1" in OS.get_cmdline_user_args())
 	_ok(bad.is_empty() and turned > 40, "od demaskacji w każdej klatce dokładnie jedno ciało (%s, model wroga %d kl.) %s" % [counts, turned, bad.slice(0, 8)])
 	_ok(not gun, "wstał z ziemi bez broni w dłoniach")
 	_ok(_errors.list.is_empty(), "bez błędów skryptów %s" % str(_errors.list.slice(0, 3)))

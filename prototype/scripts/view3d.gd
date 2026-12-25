@@ -2402,7 +2402,7 @@ func _sync_enemies(delta: float) -> void:
 				_front_nest = Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z)
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
-		var desired := pos + Vector3(float(e.get("hold_x")), -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
+		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
@@ -10834,7 +10834,7 @@ func _sync_corpses() -> void:
 ## Mimik jako powalony kolega (MIMIC_PLAN.md M9): leży w modelu postaci kolegi (corpse3d.gd poza „downed”, świeży strój, bez plamy krwi),
 ## z sygnałami Mimika-zwłok (oczy i oddech w snopie, drgnięcie przy echu) i wstaje „wstecz”; potem widać model wroga w tym samym stroju.
 func _sync_downed() -> void:
-	for n in get_tree().get_nodes_in_group("downed_mimics"):
+	for n in get_tree().get_nodes_in_group("mimic_downs"):
 		var nid: int = n.get_instance_id()
 		if not _downed.has(nid) and not n.is_queued_for_deletion():
 			_downed[nid] = [n, null, ""]
@@ -10857,7 +10857,7 @@ func _sync_downed() -> void:
 			_downed.erase(id)                                   # wstał albo wrócił do przebrania stojącego (koniec co-op)
 			continue
 		var c: Node3D = pr[1] if pr[1] != null and is_instance_valid(pr[1]) else null
-		if lying and (c == null or model != String(pr[2])) and String(pr[2]) != "!" + model:
+		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
 			if c != null:
 				c.queue_free()
 			c = Corpse3D.new()

@@ -375,9 +375,11 @@ func _mimic_view() -> void:
 			var fg: Dictionary = cd[4]
 			if fg.get("mimic", false) and fg.get("flip", false) and String(cd[2]) in ["side", "curl"]:
 				dim.append("gniazdo %s %s: twarz od kamery" % [id, str(cd)])
-		var h := hash([id, 0]) & 0x7fffffff                            # ciało `Y` (level.gd `_add_y_bodies`)
-		if h % 3 > 0 and (h / 3) % 2 == 1:
-			dim.append("ciało Y na %s: twarz od kamery" % id)
+	for id in ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]:
+		for i in 4:                                                    # ciała `Y` (level.gd `_add_y_bodies`), z zapasem: na 1.3 są dwa
+			var lie: Array = load("res://scripts/level.gd").y_lie(id, i)
+			if bool(lie[1]) and String(lie[0]) != "back":
+				dim.append("ciało Y nr %d na %s: twarz od kamery" % [i, id])
 	_ok(dim.is_empty(), "Mimik-zwłoki: połysk oczu w snopie nie jest niczym zasłonięty %s" % str(dim))
 	# wstawanie (M7)
 	var lie_bb: AABB = fake.skin_bounds()

@@ -1237,7 +1237,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		if gallop != _step_gallop:
 			_step_gallop = gallop
 			_step_seen = false                        # inna rachuba kroków: bez zdarzenia z samej zmiany licznika
-		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep" and _tread > 0.0:
+		if _step_seen and n != _step_n and moving and not _airborne and _sp != 4 and _sp != 5 and anim != "sleep" and _tread > 0.0 and not _disguised:
 			stepped = true
 			_step_count += 1
 			var hand := gallop and n % 2 == 0
@@ -1480,7 +1480,6 @@ func motion_context(info: Dictionary) -> void:
 	_since_reveal = float(info.get("since_reveal", -1.0))
 	if info.has("hold_to"):
 		_hold_to = info["hold_to"]
-		_hold_room = float(info["hold_step"])
 	_unarmed = bool(info.get("from_corpse", false))
 	if _unarmed and not _disguised:
 		_disguise_w = 0.0                      # przebranie skończyło się na ciele, które wstało (corpse3d.gd `rise`)
@@ -2778,10 +2777,8 @@ static var _human_shaders: Array = []        ## [strój i skóra, karty brwi i r
 var _human := false
 var _hold_to := Vector2(INF, INF)            ## px od Mimika do tego, kogo trzyma albo zaraz chwyci (view_info `hold_to`); INF = nikt
 var _hold_at := Vector2.ZERO                 ## ostatni skończony `_hold_to` — dłonie wracają stamtąd płynnie
-var _hold_room := 0.0                        ## px miejsca na wypad (view_info `hold_step`)
 var _hold_w := 0.0                           ## 0..1 waga sięgania do ofiary
 var _hold_idle := 0.0                        ## s trzymania bez klipu ciosu (dołączający nie dostał jego zdarzenia)
-var hold_x := 0.0                            ## m: wypad obrazu ku ofierze (view3d.gd dodaje go do miejsca modelu)
 var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
 var _human_eyes: Array = []                  ## [lewe, prawe] przód gałki względem kości głowy w spoczynku (`human_eyes`)
 static var _eyes_of := {}                    ## model → pomiar `human_eyes`
@@ -2841,9 +2838,9 @@ const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych 
 const DRAG_LEAN := 35.0                    ## stopnie: tułów pochylony nad ofiarą
 const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nogach
 const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co krok
-const HOLD_LEAD := 0.15                    ## s przed kontaktem, w których dłonie i wypad idą ku ofierze (`_hold_step`)
-const HOLD_NEAR := 12.0                    ## px: z tej odległości dłonie sięgają ofiary bez wypadu
-const HOLD_BODY := 0.30                    ## m od środka ofiary, w których kończą się dłonie (przód tułowia)
+const HOLD_LEAD := 0.15                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
+const HOLD_BODY := 0.36                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
+const HOLD_ARM := 3.0                      ## najwięcej razy wydłużają się ręce sięgające dalekiej ofiary (`_hold_arms`)
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
@@ -4558,8 +4555,8 @@ func claws_world(side: String) -> Vector3:
 			n += 1
 	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
 
-## Chwyt Mimika w obrazie: dłonie idą do rzeczywistego miejsca ofiary (odległość i wysokość), a z daleka model robi wypad o `hold_step`.
-## Symulacja stoi. Dołączający w trakcie chwytu nie dostał zdarzenia ciosu, więc pozę trzymania bierze ze stanu.
+## Chwyt Mimika w obrazie: dłonie idą do rzeczywistego miejsca ofiary (odległość i wysokość), a z daleka wydłużają się ręce (`_hold_arms`).
+## Ciało i głowa zostają w strefie trafień: strzał w to, co widać, trafia. Dołączający w trakcie chwytu nie dostał zdarzenia ciosu, więc pozę trzymania bierze ze stanu.
 func _hold_step(delta: float, anim: String) -> void:
 	var held := _sp == int(_spec["hold_sp"]) and not _dead
 	_hold_idle = _hold_idle + delta if held and _clip == "" else 0.0
@@ -4576,20 +4573,32 @@ func _hold_step(delta: float, anim: String) -> void:
 		elif anim == "windup" and is_finite(_motion_remaining):
 			goal = 1.0 - smoothstep(0.0, HOLD_LEAD, _motion_remaining)
 	_hold_w = move_toward(_hold_w, goal, delta * (14.0 if goal > _hold_w else 8.0))
-	hold_x = signf(_hold_at.x) * clampf(absf(_hold_at.x) - HOLD_NEAR, 0.0, _hold_room) * PX * smoothstep(0.0, 1.0, _hold_w)
 
 func _hold_pose(p: Dictionary) -> void:
-	var gap := (absf(_hold_at.x) * PX - absf(hold_x) - HOLD_BODY) / _scale
-	var far := clampf((gap - 0.70) / 0.45, 0.0, 1.0) * _hold_w                 # dalej niż sięgają ręce: skłon i noga w przód
-	p["lean"] = float(p["lean"]) + 28.0 * far
-	p["shift"] = float(p["shift"]) + 0.30 * far
-	p["fR"] = (p["fR"] as Vector3) + Vector3(0.42 * far, 0.0, 0.0)
+	var gap := (absf(_hold_at.x) * PX - HOLD_BODY) / _scale
+	var far := clampf((gap - 0.70) / 0.45, 0.0, 1.0) * _hold_w                 # dalej niż sięgają ręce: zapiera się szerzej (tułów zostaje w strefie trafień)
+	p["fR"] = (p["fR"] as Vector3) + Vector3(0.16 * far, 0.0, 0.0)
+	p["fL"] = (p["fL"] as Vector3) - Vector3(0.14 * far, 0.0, 0.0)
+	p["drop"] = float(p["drop"]) + 0.05 * far
 	var y := clampf(1.15 - _hold_at.y * PX / _scale, 0.10, 1.85)             # ofiara na stopniu wyżej: nogi, niżej: barki i głowa
 	var low := smoothstep(1.0, 0.45, y) * _hold_w                            # ofiara niżej: przyklęka i schyla się do niej
 	p["lean"] = float(p["lean"]) + 24.0 * low
 	p["drop"] = float(p["drop"]) + 0.46 * low
 	for hand in ["hR", "hL"]:
 		p[hand] = (p[hand] as Vector3).lerp(Vector3(_x0 + clampf(gap, 0.35, 1.7), y, 0.13 if hand == "hR" else -0.13), _hold_w)
+
+## Ręce wydłużone od barku dokładnie do ofiary (po IK i `_morph_bones`): ramię i przedramię tyle samo razy, więc dłoń zostaje na linii bark–ofiara.
+func _hold_arms() -> void:
+	var dir := signf(_hold_at.x)
+	var xf := _sk.global_transform
+	for side in ["Left", "Right"]:
+		var from := (xf * _gp(_b[side + "Arm"]).origin).x
+		var reach := ((xf * _gp(_b[side + "Hand"]).origin).x - from) * dir
+		if reach < 0.25:
+			continue                               # jeszcze się odwraca: ręce nie wskazują ofiary
+		var k := lerpf(1.0, clampf((absf(_hold_at.x) * PX - HOLD_BODY - (from - global_position.x) * dir) / reach, 1.0, HOLD_ARM), smoothstep(0.0, 1.0, _hold_w))
+		_sk.set_bone_pose_scale(_b[side + "Arm"], Vector3(1.0, k, 1.0))
+		_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / (k * (1.0 + MORPH_ARM * _morph_w)), 1.0))
 
 ## Mimik po demaskacji: przemiana i chwyt świecą od pierwszej chwili do końca, nie tylko tuż przed kontaktem.
 func _human_glow(anim: String) -> float:
@@ -9815,6 +9824,8 @@ static func morph_weight(since: float) -> float:
 ## Po IK: przedramiona, skręt głowy w szarpnięciu, nakładka materiału, plecak (MIMIC_PLAN.md M7).
 func _morph_post() -> void:
 	_morph_bones(_morph_w)
+	if _hold_w > 0.001:
+		_hold_arms()
 	if _since_reveal >= MORPH_HEAD.x and _since_reveal < MORPH_HEAD.y and _b.has("Head"):
 		var u := (_since_reveal - MORPH_HEAD.x) / (MORPH_HEAD.y - MORPH_HEAD.x)
 		var k := sin(PI * minf(u * 1.6, 1.0)) * (1.0 - smoothstep(0.7, 1.0, u))     # szybko za daleko, wolniej z powrotem
