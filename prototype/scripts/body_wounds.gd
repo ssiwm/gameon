@@ -79,12 +79,55 @@ const RAGGED := {
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
 
+## Rana Kapłana (SPEC `wounds.cloth`, raport Kaplan-AAA etap 3; razem z `ragged`): ORM.B mówi, w co trafiła kula (`enemy_skin.py` ROBE). Skóra (od 0,2)
+## krwawi jak u Ślepca. Tkanina (0) pęka w pionowe, postrzępione rozdarcie, a wokół nasiąka krwią: plama rośnie razem ze strużką (`pin_down.w`), splot
+## i fałdy zostają widoczne, nic się nie świeci jak mokre mięso. Ozdoby (0,09: kości u pasa, kula na piersi) zostają czyste.
+const CLOTH := {
+	"\t\tfloat pk = 0.0;": """		float pin_b = texture(orm_tex, UV).b;
+		float robe = 1.0 - smoothstep(0.025, 0.055, pin_b);
+		float flesh = smoothstep(0.12, 0.17, pin_b);
+		float tear = 0.0;
+		float fray = 0.0;
+		float soak = 0.0;
+		float pk = 0.0;""",
+	"\t\t\tfloat run_to = pin_down[i].w;": """			float run_to = pin_down[i].w;
+			if (robe > 0.0 && length(q) < 4.0) {
+				vec3 across = normalize(cross(pin_down[i].xyz, pin_out[i].xyz));
+				float ta = dot(q, pin_down[i].xyz);
+				float tc = dot(q, across);
+				float thread = pin_noise(vec3(tc * 9.0, ta * 1.6, float(i) * 5.1)) + 0.5 * pin_noise(vec3(tc * 21.0, ta * 3.0, float(i) * 3.7));      // nitki osnowy biegną w dół
+				float slit = length(vec2(tc * 2.3, ta * 0.95)) + 0.42 * thread;
+				float near = 1.0 - smoothstep(1.6, 2.4, abs(dot(q, pin_out[i].xyz)));                              // tylko po tej stronie ciała, jak plama
+				tear = max(tear, (1.0 - smoothstep(0.52, 0.60, slit)) * k * near);
+				fray = max(fray, smoothstep(0.52, 0.62, slit) * (1.0 - smoothstep(0.70, 0.95, slit)) * k * near);
+				float wide = 0.95 + 0.34 * min(run_to, 3.0);                                                   // krew schodzi w dół szybciej niż na boki
+				float wick = length(vec2(tc * 1.15, ta > 0.0 ? ta * 0.62 : ta * 1.1)) + 0.55 * pin_noise(vec3(tc * 2.4, ta * 1.5, float(i) * 9.0)) + 0.25 * thread;
+				soak = max(soak, (1.0 - smoothstep(wide * 0.72, wide, wick)) * k * near);
+			}""",
+	"\t\t// Trzosek jest odarty": """		pk *= flesh;
+		pb *= flesh;
+		pd *= flesh;
+		lip *= flesh;
+		tear *= robe;
+		fray *= robe * (1.0 - tear);
+		soak *= robe * (1.0 - tear);
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.40, 0.085, 0.075) + vec3(0.020, 0.0012, 0.0012), soak * 0.92);
+		ALBEDO = mix(ALBEDO, ALBEDO * 1.5 + vec3(0.012, 0.007, 0.005), fray * 0.45);      // postrzępiony brzeg łapie światło
+		ALBEDO = mix(ALBEDO, vec3(0.008, 0.002, 0.002), tear * 0.97);
+		EMISSION *= mix(vec3(1.0), vec3(0.75, 0.30, 0.26), soak) * (1.0 - 0.95 * tear);
+		// Trzosek jest odarty""",
+	"gore_k = max(gore_k, max(pd, pb * 0.6) * (1.0 - pk));": "gore_k = max(gore_k, max(max(pd, pb * 0.6) * (1.0 - pk), soak * 0.22));      // nasiąknięta tkanina tylko lekko lśni",
+}
+
 static func code(cfg: Dictionary) -> Array:
 	if not bool(cfg.get("ragged", false)):
 		return [FN, FRAG]
 	var frag := FRAG
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
+	if bool(cfg.get("cloth", false)):
+		for a: String in CLOTH:
+			frag = frag.replace(a, String(CLOTH[a]))
 	return [FN + RAGGED_FN, frag]
 
 

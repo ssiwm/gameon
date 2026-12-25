@@ -8708,8 +8708,8 @@ func _test_restart_clean() -> void:
 			NoiseMgr._mp = own
 			for key in ["hit_seq", "hit_at", "hit_from", "hit_zone", "hp_frac", "alive"]:
 				far_info[key] = info[key]
-			if k == "podsluchacz":
-				far_info["resets"] = info["resets"]                  # jego licznik idzie osobnym zdarzeniem (`_test_listener`)
+			if k in ["podsluchacz", "kaplan"]:
+				far_info["resets"] = info["resets"]                  # ich licznik idzie osobnym zdarzeniem (`_test_listener`, `test_kaplan_net.gd`)
 			var out := []
 			for pair in [[m, info], [mc, far_info]]:
 				(pair[0] as Node3D).motion_context(pair[1])

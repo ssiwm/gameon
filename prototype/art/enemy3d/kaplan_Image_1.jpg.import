@@ -9,7 +9,7 @@ metadata={
 "vram_texture": true
 }
 generator_parameters={
-"md5": "ca81514955597172bc8214e4e04ad13d"
+"md5": "6787dd6b336f35a6f6c086edeb13fce2"
 }
 
 [deps]
@@ -20,7 +20,7 @@ dest_files=["res://.godot/imported/kaplan_Image_1.jpg-8fac0d3f0b4db1bab71c1c26e2
 [params]
 
 compress/mode=2
-compress/high_quality=false
+compress/high_quality=true
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
