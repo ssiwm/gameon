@@ -78,6 +78,8 @@ func _grabs() -> void:
 	await _grab("porwanie na widoku w stronę głowy", flat, -1.0, -200.0, true)
 	await _grab("porwanie przed śmiercią w szarpnięciu", flat, -1.0, -200.0, false, 0.3)
 	await _killed("w szarpnięciu")
+	await _grab("porwanie na widoku przed śmiercią na początku szarpnięcia", flat, -1.0, -200.0, true, 0.41)       # obraz najdalej od symulacji
+	await _killed("na początku szarpnięcia", 64.0)
 	await _grab("porwanie przed śmiercią w obrocie", flat, 1.0, 200.0)
 	_lair(_z.global_position - Vector2(signf(_z.velocity.x) * 90.0, 0))
 	for i in _sec(3.0):
@@ -394,6 +396,7 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, c
 	var hold: float = _me.DRAG_HOLD_T.y if seen else _me.DRAG_HOLD_T.x
 	var off_t := 0.0                    # s: widać go dalej niż 16 px od miejsca, w którym można go trafić
 	var off_max := 0.0
+	var calm := 0.0                     # s: Żerca na widoku trzyma leżącego, zanim szarpnie
 	for f in _sec(1.6 if cut == 0.0 else cut):
 		_lair(spot + Vector2(way, 0))
 		await process_frame
@@ -407,6 +410,7 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, c
 		if full < 0.0 and e._veil >= 1.0: full = t
 		var g := _grip_px(now)
 		if held_at < 0.0 and g < 3.0: held_at = t
+		calm += float(_me.drag_yank_t() <= 0.0) / _hz
 		if held_at >= 0.0: grip = maxf(grip, g)
 		var lies: Vector2 = _me.view_pos()                  # najpierw obraz: dopiero on przesuwa czas szarpnięcia tej klatki
 		if _me.drag_yank_t() <= 0.0: slip = maxf(slip, lies.distance_to(from))
@@ -414,30 +418,45 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, c
 		if _log != null:
 			_log.store_line("%s f=%d veil=%.2f w=%.2f d=%.2f grip=%.1f yank=%.2f view=%s z=%s %s" % [tag, f, e._veil, e._drag_w, _me._drag_dir, g, _me.drag_yank_t(), _me.view_pos(), _z.global_position, now])
 		if e._veil > 0.0: top = _jumps(now, prev, top)
-		if e._veil > 0.5:
+		if e._veil > 0.0:
 			var off := absf(e.global_position.x / PX - _z.global_position.x)
 			off_max = maxf(off_max, off)
 			off_t += float(off > 16.0) / _hz
 		prev = now
+	if not seen: check("%s: widać go, zanim szarpnie" % tag, calm >= 0.1, "%.2f s" % calm)
 	if cut > 0.0: return
 	if not seen: check("%s: wyłania się z mroku od zera w ok. 0,2 s, a nie w jednej klatce" % tag, first >= 0 and first <= 3 and veil0 < 0.2 and full > 0.12 and full < 0.35, "klatka %d, odsłonięcie %.2f, cały po %.2f s" % [first, veil0, full])
 	check("%s: ofiara zostaje tam, gdzie leżała, aż ją chwyci, bez obrotu w miejscu" % tag, slip < 1.0 and spun == 0, "%.1f px, %d klatek odwrócona" % [slip, spun])
 	check("%s: łapy na kostkach, zanim szarpnie, i już ich nie puszczają" % tag, held_at >= 0.0 and held_at <= hold + 0.02 and grip < 3.5, "po %.2f s, potem do %.1f px" % [held_at, grip])
-	check("%s: widać go najdalej %.2f s dalej niż 16 px od miejsca, w którym można go trafić" % [tag, 0.6 if seen else 0.25], off_t < (0.6 if seen else 0.25), "%.2f s, najdalej %.1f px" % [off_t, off_max])
+	check("%s: widać go najdalej %.2f s dalej niż 16 px od miejsca, w którym można go trafić" % [tag, 0.6 if seen else 0.35], off_t < (0.6 if seen else 0.35), "%.2f s, najdalej %.1f px" % [off_t, off_max])
 	check("%s: bez skoku obrazu" % tag, top[0][0] < 4.05 and top[1][0] < 4.05, "Żerca %.1f px (%s), ofiara %.1f px (%s) na klatkę" % [top[0][0], top[0][1], top[1][0], top[1][1]])
 
 ## Zabity z ofiarą w łapach (raport Zerca-AAA O10): pada w tył od niej, nie odwraca się i nie siada na niej. Leży tam, gdzie zginął w symulacji
 ## (łup, ofiara), na plecach, z głową i piersią przy ziemi.
-func _killed(tag: String) -> void:
+## `far` px: tyle obraz ofiary jest za symulacją w chwili puszczenia (na najwyższym poziomie do 64, na zwykłym najwyżej 32).
+func _killed(tag: String, far := 0.0) -> void:
 	var e := _model()
 	var face := signf(e._face)
 	var victim: float = _me.view_pos().x
 	var turned := 0
 	var ds: Vector3 = _me.drag_car_shift()
+	if far > 0.0: _me.global_position.x = _me.view_pos().x + signf(_me.global_position.x - _me.view_pos().x) * far
+	var way := absf(_me.view_pos().x - _me.global_position.x)
+	var top := [[0.0, ""], [0.0, ""]]
+	var prev := _pair()
+	var rose: float = prev["p.Hips"].y
 	_z._die()
 	for i in _sec(2.5):
 		await process_frame
 		turned += int(signf(e._face) != face)
+		var now := _pair()
+		top = _jumps(now, prev, top)
+		rose = maxf(rose, now["p.Hips"].y)
+		prev = now
+		if _log != null: _log.store_line("zabity %s f=%d view=%s w=%.2f %s" % [tag, i, _me.view_pos(), _me._drag_w, now])
+	var lies: float = prev["p.Hips"].y
+	check("zabity %s: puszczona ofiara nie podskakuje" % tag, rose - lies < 2.2, "biodra do %.1f px ponad miejsce, w którym leżą" % (rose - lies))
+	check("zabity %s: ofiara wraca bez skoku" % tag, top[1][0] < 4.05, "%.1f px (%s) na klatkę, z %.0f px" % [top[1][0], top[1][1], way])
 	var near := INF
 	for k in ["Hips", "Head", "Spine2"]: near = minf(near, (_bone(e, k).x - _me.view_pos().x) * -face)
 	if tag == "z ofiarą":

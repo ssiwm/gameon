@@ -671,6 +671,7 @@ var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynn
 var grab_ground := false                     ## chwyt spod ziemi (Łupacz): nogi w gruncie, ciało zapada się zamiast wisieć
 var drag_lift := 0.0                         ## 0/1: leżący ciągnięty za kostki przez Żercę (player.gd `drag_face`): nogi uniesione do jego łap
 var _drag_lift_w := 0.0
+var _hauled := false                        ## Żerca ciągnął go, odkąd leży (`_rag_start`)
 var drag_turn := NAN                         ## −1…1: zwrot ciągniętego przez Żercę (player.gd `_drag_dir`); obraca się tyłem do kamery, razem z nim
 var _drag_turned := false
 var drag_sit := 0.0                          ## m: podniesienie ciągniętego, żeby skóra leżała na gruncie, a nie 2 px w nim (view3d.gd `_sync_rigs`)
@@ -841,6 +842,7 @@ const RAG_LEG_ZETA := 1.0                    ## tłumienie napędu nóg (enemy_r
                                              ## zamiast 0,66 m) i szarpało tułów, który unosił cel jeszcze wyżej
 const RAG_TETHER := 0.35                     ## m: środek tułowia najdalej tyle w poziomie od środka tułowia klipu (enemy_ragdoll.gd `tether`)
 const RAG_HANG := 0.5                        ## m: tułów najniżej tyle pod tułowiem klipu (wąski słup — zwisa przez krawędź, nie spada)
+const RAG_WARM := 12                         ## kroków bez rozpędu, gdy ragdoll startuje u puszczonego przez Żercę: poza klipu tkwi 2 px w gruncie i ciało wyskakiwało z niego o 5 px
 const RAG_IN := 0.12                         ## s: wejście ragdolla (startuje z pozy klipu, więc bez skoku)
 const RAG_OUT := 0.35                        ## s: przejście z ułożenia ragdolla w klip wstawania albo w pozę ciągniętego przez Żercę
 const RAG_PULL := 0.25                       ## m: przy uskoku skóra ściągana w dół tylko z tej wysokości nad podporą (enemy3d.gd)
@@ -3855,10 +3857,13 @@ func _rag_start(anim: String, delta: float) -> void:
 		_rag = null
 		var rel := signf(_hit_side) * px_flip if _hit_t < RAG_HIT_T else 0.0
 		_down_turn = -1.0 if rel < 0.0 else 1.0
+	if not down or fresh:
+		_hauled = false
 	if not down:
 		if _down < 0.01:
 			_down_turn = 1.0
 		return
+	_hauled = _hauled or drag_lift > 0.0
 	if _rag != null or not ragdoll_on or drag_lift > 0.0 or _drag_lift_w > 0.0:
 		return
 	var actor := _rag_actor()
@@ -3901,6 +3906,9 @@ func _rag_start(anim: String, delta: float) -> void:
 	_rag.solid = false                       # zwłoki nie leżą na powalonym: po jego wstaniu zostałyby w powietrzu (zastygają)
 	var lying := not fresh and _down > 0.5
 	_rag_t = RAG_CONTACT + RAG_RELAX + RAG_FADE if lying else 0.0
+	if _hauled:
+		_rag.warm = RAG_WARM
+		_rag.alone = true
 	_rag_w = 0.0
 	_rag_land = INF
 	_rag_edge = INF
@@ -3994,7 +4002,9 @@ func _rag_apply(anim: String, delta: float) -> void:
 			want = maxf(want, 0.0)
 		_rag_drop_v = _rag_drop_v + 9.81 * delta if want < _rag_lift else 0.0
 		_rag_lift = maxf(want, _rag_lift - _rag_drop_v * delta)
-	Ragdoll.move_roots(_sk, Transform3D(Basis.IDENTITY, to.basis.inverse() * Vector3(0.0, _rag_lift * w, 0.0)))
+	# puszczony przez Żercę: aktora podnosi jeszcze malejące `drag_sit`, więc otoczka dokłada tylko resztę — oba naraz unosiły ciało dwa razy
+	var up := _rag_lift - drag_sit if _hauled and not leaving else _rag_lift * w
+	Ragdoll.move_roots(_sk, Transform3D(Basis.IDENTITY, to.basis.inverse() * Vector3(0.0, up, 0.0)))
 	if idle:
 		# poza klipu pod uśpionym ciałem stoi (koniec klipu), więc lokalne pozy kości ragdolla wystarczy powtarzać
 		var moved := {}

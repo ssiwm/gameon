@@ -153,7 +153,7 @@ const KEYS := {
 		[0.0,{"lean": 16.0,"shift": 0.14,"arm": 46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": 34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": 6.0,"leg": 5.0}]],
 	# Żerca stoi wtedy 10,5 px przed graczem (enemy_devourer.gd STOP_GAP), a czaszka wystaje 7 px przed kość głowy: do samego ciosu trzyma ją cofniętą,
 	# żeby nie zasłaniała gracza, a dłonie sięgają jego środka, nie dalej (raport Zerca-AAA etap 3).
-	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -12.0,"shift": -0.12,"arm": -16.0}],
+	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.80,{"lean": -9.0,"shift": -0.09,"arm": -9.0}],[-0.45,{"lean": -12.0,"shift": -0.12,"arm": -16.0}],
 		[-0.02,{"lean": -10.0,"shift": -0.10,"arm": -10.0,"leg": 0.0}],
 		[0.0,{"lean": -4.0,"shift": -0.06,"arm": 33.0,"leg": -10.0}], [0.08,{"lean": 9.0,"shift": 0.0,"arm": 31.0,"leg": -10.0}], [0.26,{"lean": 6.0,"shift": 0.0,"arm": 21.0}], [0.70,{"lean": 2.0,"shift": 0.0,"arm": 5.0,"leg": 0.0}]],
 	"bite": BITE_KEYS, "snap": BITE_KEYS,

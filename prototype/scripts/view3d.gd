@@ -2166,7 +2166,7 @@ func _sync_enemies(delta: float) -> void:
 		# poza kadrem nie widać ani pozy, ani pozycji modelu: reszta tej pętli (view_info, klipy, zegary) wystarczy co kilka klatek, po kolei. Wejście w kadr
 		# spóźnia się najwyżej o 3 klatki, a promień testu kadru (ENEMY_CULL_R) ma zapas większy niż droga wroga w tym czasie.
 		var st_skip: Dictionary = _estate.get(id, {})
-		if bool(st_skip.get("off", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0:
+		if bool(st_skip.get("off", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0 and not (src_v.has_method("just_shown") and src_v.just_shown()):
 			st_skip["off_dt"] = float(st_skip.get("off_dt", 0.0)) + delta
 			continue
 		var enemy_dt: float = delta + float(st_skip.get("off_dt", 0.0))

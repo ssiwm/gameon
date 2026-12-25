@@ -882,7 +882,8 @@ const DRAG_FIND_PX := 28.0             ## px: tak daleko od porwanego szukamy Ż
 const DRAG_BLEND := 0.3                ## s: wejście w obraz ciągniętego i powrót do pozycji z symulacji po puszczeniu
 const PX3D := 1.8 / 22.0               ## m na px świata (level3d.gd PX)
 const DRAG_CAR_W := 10.0               ## px: tyle miejsca za kostkami potrzebuje Żerca
-const DRAG_SNAP_PX := 64.0             ## px: po większym przeniesieniu (odrodzenie, restart) obraz nie wraca płynnie, tylko od razu jest na miejscu
+const DRAG_BACK_V := 150.0             ## px/s: … a z daleka (puszczony w szarpnięciu) wraca dłużej, żeby nie skakał o ponad 4 px na klatkę
+const DRAG_SNAP_PX := 80.0             ## px: po większym przeniesieniu (odrodzenie, restart) obraz nie wraca płynnie, tylko od razu jest na miejscu
 const DRAG_TURN := 1.0                 ## s: zawraca — para Żerca–ofiara obraca się o 180° jak sztywna całość (`drag_away`)
 ## Obrót pary (raport Zerca-AAA etap 3, O2): do 1.7.1053 ofiara przejeżdżała przez Żercę po prostej. Teraz zatacza łuk przed nim, od strony kamery,
 ## a on cofa się w głąb o DRAG_ARC, żeby oboje zmieścili się w pasie gry.
@@ -903,6 +904,7 @@ const DRAG_WAIT := 0.6                 ## s: u klienta wiadomość o porwaniu (z
 const DRAG_FRESH := 0.4                ## s od ujawnienia: jeszcze się wyłania
 var _drag_car: Node2D = null           ## Żerca, który ciągnie postać (obraz), albo null
 var _drag_w := 0.0                     ## 0…1: obraz przy Żercy zamiast w pozycji z sieci
+var _drag_back := 0.0                  ## s: ile trwa powrót obrazu po puszczeniu (0 = jeszcze trzymany)
 var _drag_dir := 0.0                   ## −1…1: kierunek drogi Żercy, wygładzony (0 = jeszcze nie ruszył)
 var _drag_last := NAN                  ## px: x Żercy w poprzedniej klatce
 var _drag_at := Vector2.ZERO           ## px: pozycja obrazu przy Żercy (po puszczeniu obraz z niej wraca)
@@ -1074,7 +1076,9 @@ func _drag_step(dt: float) -> void:
 		if _net_pos().distance_to(_drag_at) > DRAG_SNAP_PX:
 			_drag_reset()
 			return
-		_drag_w = move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
+		if _drag_back <= 0.0:
+			_drag_back = maxf(DRAG_BLEND, _net_pos().distance_to(_drag_at) / DRAG_BACK_V)
+		_drag_w = move_toward(_drag_w, 0.0, dt / _drag_back)
 		_drag_dir = move_toward(_drag_dir, signf(_drag_dir) if _drag_dir != 0.0 else _drag_want, dt / DRAG_BLEND)      # puszczony w połowie obrotu: kończy go na bliższą stronę
 		if _drag_w <= 0.0:
 			_drag_dir = 0.0
@@ -1083,6 +1087,7 @@ func _drag_step(dt: float) -> void:
 			_drag_b = 0.0
 			_drag_side = 0.0
 		return
+	_drag_back = 0.0
 	var body := car.get_node_or_null("Body") as Node2D
 	var cp: Vector2 = body.global_position if body != null else car.global_position
 	var face: float = car.call("server_face")

@@ -8803,6 +8803,7 @@ func _edge_busy(key: String) -> bool:
 
 ## Schowany po posiłku (`sp` 2): poza ciągnięcia od zera przy następnym ujawnieniu — ukrytego widok nie pozuje, więc stan by zamarzł.
 func _drag_forget() -> void:
+	_reach_was.clear()
 	_drag_w = 0.0
 	_drag_to = 0.0
 	_drag_dir = 0.0
@@ -8822,7 +8823,7 @@ func _drag_forget() -> void:
 ## EAT_LAST s, gdy już stoi, je. Wszystko z czasu, który i tak zna każdy peer (`taken_t`), więc wszędzie wygląda tak samo.
 const DRAG_GRAB_T := 0.13                  ## s: łapy na kostki po wyłonieniu …
 const DRAG_REACH_T := 0.40                 ## … i gdy był już na widoku (tyle też puszcza)
-const DRAG_REACH_V := 18.6                 ## m/s: najszybciej wtedy sięga (3,8 px w klatce 60 kl./s): przy 30 kl./s zamach z biegu dokładał się do sięgania
+const DRAG_REACH_V := 18.6                 ## m/s: najszybciej sięga (3,8 px w klatce 60 kl./s): zamach z biegu i wyłonienie w pół ruchu dokładały się do sięgania
 const DRAG_GLOW := 1.4                     ## × jasności ślepi, gdy ciągnie …
 const DRAG_GLOW_BEND := 1.6                ## … i dodatkowo, gdy nachyla się nad ofiarą
 const DRAG_LAMP := 0.35                    ## światło ślepi na nim i na ofierze (część światła zapowiedzi) …
@@ -8986,7 +8987,7 @@ func _drag_arms() -> void:
 	for side in ["Right", "Left"]:
 		var hand: int = _b[side + "Hand"]
 		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), smoothstep(0.0, 1.0, _drag_w))      # łagodny start: z biegu dłoń i tak leci w przód
-		if _drag_lock and _drag_w < 1.0 and _veil >= 1.0:
+		if _drag_lock and _drag_w < 1.0:
 			var world := _sk.global_transform * at
 			if _reach_was.has(side): world = (_reach_was[side] as Vector3).move_toward(world, DRAG_REACH_V * _pose_dt)
 			_reach_was[side] = world

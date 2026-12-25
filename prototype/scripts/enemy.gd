@@ -2226,6 +2226,10 @@ func apply_hidden() -> void:
 	if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
 		(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
 
+## Dopiero co wyszedł z ukrycia (Żerca): widok 3D rysuje go od razu, a nie w swojej kolejce wrogów spoza kadru (view3d.gd, do 3 klatek później).
+func just_shown() -> bool:
+	return Engine.get_physics_frames() - _shown_frame < 8 and _beh.hides_body()
+
 ## Zwrot według serwera na każdym peerze: u klienta z ostatniej paczki (0, zanim dojdzie pierwsza). Nie zależy od drogi obrazu, którą
 ## spóźniona paczka cofa o kilka px, ani od tego, czy ten peer widział wroga w ruchu (dołączający).
 func server_face() -> float:

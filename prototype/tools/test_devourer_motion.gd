@@ -347,7 +347,7 @@ func _strike() -> void:
 			var x: float = (e._sk.global_transform * e._hull_point(e._hull[i], poses)).x / PX
 			if head: front.x = maxf(front.x, x)
 			else: front.y = maxf(front.y, x)
-		if f >= 8: skull = maxf(skull, front.x)                # wcześniej wychodzi dopiero z pozy spoczynku
+		if f >= 4: skull = maxf(skull, front.x)                # wcześniej wychodzi dopiero z pozy spoczynku
 		claw = maxf(claw, front.y)
 		if "--strike" in OS.get_cmdline_user_args(): print("cios f=%d czaszka %.1f pazury %.1f głowa %.1f,%.1f biodra %.1f dłoń %.1f,%.1f" % [f, front.x, front.y, _at(e, "Head").x / PX, _at(e, "Head").y / PX, _at(e, "Hips").x / PX, _at(e, "LeftHand").x / PX, _at(e, "LeftHand").y / PX])
 	check("cios: czaszka zostaje przed głową gracza", skull < gap - 1.0, "%.1f px, gracz na %.1f" % [skull, gap])
