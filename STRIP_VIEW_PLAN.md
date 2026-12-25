@@ -1,7 +1,7 @@
 # Rozłożona broń — detale przy czyszczeniu i ulepszeniach
 
 **Stan (2026-12-24):** E0 (usterki stołu konserwacji i ławy) i E1 (pilot na P-83) wdrożone w 1.7.980; pilot przyjęty przez autora 2026-12-23.
-Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany), SPECTER-1 (1.7.1004), LR-7 (1.7.1007), HKM-9 (1.7.1035) i SINEW-6 (1.7.1036, w grze jeszcze zablokowany) — to cała broń palna. Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
+Z E2 gotowe M-83 (1.7.983), SPREAD-12 (1.7.985), PELLET-8 (1.7.992), WRATH-4 (1.7.996), FALCON-6 (1.7.999, w grze jeszcze zablokowany), SPECTER-1 (1.7.1004), LR-7 (1.7.1007), HKM-9 (1.7.1035) i SINEW-6 (1.7.1041, w grze jeszcze zablokowany) — to cała broń palna. Trzy decyzje autora z 2026-12-22 w §2. Propozycja z wizualizacją: `reports/rozlozona-bron-2026-12-22/`.
 Kontynuuje `SERVICE_WORK_PLAN.md` i zmienia dwie jego decyzje: ujęcie pracy (D1) i brak napisów w kadrze (D3).
 
 Zmienia się **tylko prezentacja**: `Profile.clean_time`, `clean_cap`, koszty, wynik, moment zapisu i rozstrzyganie w sesji zostają. Koledzy
@@ -151,7 +151,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   Powierzchnie, które w modelu gry są zlane z sąsiednią częścią (spód dyszy i nabój, wierzch manometru i osłona), zasłania czysty wycinek tej samej części
   obrócony wokół osi: `sector` i `reskin` w `gun_strip_hkm9.py`.
 
-### E2 — SINEW-6 (1.7.1036)
+### E2 — SINEW-6 (1.7.1041)
 
 - **Części:** 51 w broni fabrycznej (56 brył w pliku razem z wariantami). Z modelu gry są belka, głowica, kolba ze stopką, chwyt, gniazdo i lotki bełtu, kabłąk prowadzący,
   obudowa i kabłąk spustu, druty cięgien, bęben, stopa i korba kołowrotka oraz grot; z kodu są szyna, trzon bełtu, cięgna z wiązaniami, mechanizm (blachy, zaczep z rolką,
@@ -164,7 +164,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   belki, odbijanego wzdłuż broni. Cienka blacha z otworami musi być cieniowana płasko (`flat`).
 - **Odblokowanie:** broń jest w `Scrap.LATER`, więc na razie widać ją tylko w testach.
 
-### E3 — broń biała: maczeta (1.7.1039)
+### E3 — broń biała: maczeta (1.7.1042)
 
 - **Decyzje autora (2026-12-24):** ostrzenie zostaje przy szlifierce obok tokarki, zmienia się sam obraz; pełna rozbiórka tylko poniżej 50% ostrza (od 6 s),
   przy lżejszym stępieniu zbliżenie na krawędź złożonej broni; najpierw maczeta, kilof w osobnym PR. Czas, koszt i wynik bez zmian.
