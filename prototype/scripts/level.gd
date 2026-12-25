@@ -639,6 +639,23 @@ func send_collapse_to(peer_id: int) -> void:
 	if NoiseMgr.is_server() and NoiseMgr.has_network() and _finale_on:
 		_finale_spawn_rpc.rpc_id(peer_id, map_id)
 
+## Rodzaje wrogów, które mogą dojść w trakcie gry na tej mapie: wędrowcy Dyrektora, finał i pościg, strefy wydobycia, przywołane Trzoski
+## i Stalker pod raportem. Widok wczytuje ich modele pod planszą (view3d.gd `_warm_kinds`), nie przy pierwszym pojawieniu.
+func late_kinds() -> Array:
+	if objective == "hub":
+		return []
+	var out := ["trzosek", "stalker"]
+	var more: Array = Director.groups_for(map_id).map(func(g: Array) -> Array: return g[1])
+	more.append(finale_spawns.map(func(f: Array) -> String: return String(f[0])))
+	more.append(chase.get("kinds", []))
+	if not dig_zones().is_empty():
+		more.append(DIG_ZONE.wake_kinds(map_id) + ["cma"])
+	for kinds: Array in more:
+		for k in kinds:
+			if not String(k) in out:
+				out.append(String(k))
+	return out
+
 ## Serwer: finał wypuszcza śpiące grupy z FINALE_SPAWNS na drogę powrotną (u wszystkich peerów, stałe nazwy „Finale1”…).
 func spawn_finale() -> void:
 	if not NoiseMgr.is_server() or finale_spawns.is_empty():
