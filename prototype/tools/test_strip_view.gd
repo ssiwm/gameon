@@ -51,13 +51,17 @@ const SLOTS := {"m83": [["", "m83_rpk40", "feed"], ["m83_rpk40", "m83_drum75", "
 	["", "m83_akms", "stock"], ["m83_akms", "", "stock"]],
 	"p64": [["", "p64_ext", "feed"], ["p64_ext", "", "feed"], ["", "p64_supp", "muzzle"], ["p64_supp", "", "muzzle"], ["", "p64_stock", "stock"], ["p64_stock", "", "stock"]],
 	"spread12": [["", "sp12_drum30", "feed"], ["sp12_drum30", "sp12_box8", "feed"], ["sp12_box8", "", "feed"], ["", "sp12_ported", "muzzle"], ["sp12_ported", "", "muzzle"]],
-	"srut8": [["", "s8_tube", "feed"], ["s8_tube", "", "feed"], ["", "s8_carrier", "stock"], ["s8_carrier", "", "stock"]],
-	"lr7": [["", "lr7_cell", "feed"], ["lr7_cell", "", "feed"]], "hkm9": [["", "hkm_tank", "feed"], ["hkm_tank", "", "feed"]],
+	"srut8": [["", "s8_tube", "feed"], ["s8_tube", "", "feed"], ["", "s8_carrier", "stock"], ["s8_carrier", "", "stock"],
+		["", "s8_pump", "action"], ["s8_pump", "s8_slam", "action"], ["s8_slam", "s8_pump", "action"], ["s8_pump", "", "action"], ["", "s8_slam", "action"], ["s8_slam", "", "action"]],
+	"gniew4": [["", "g4_loader", "feed"], ["g4_loader", "", "feed"], ["", "g4_heavy", "special"], ["g4_heavy", "g4_cluster", "special"], ["g4_cluster", "", "special"]],
+	"lr7": [["", "lr7_cell", "feed"], ["lr7_cell", "", "feed"], ["", "lr7_coil", "action"], ["lr7_coil", "", "action"]],
+	"hkm9": [["", "hkm_tank", "feed"], ["hkm_tank", "", "feed"], ["", "hkm_mix", "action"], ["hkm_mix", "", "action"]],
 	"sokol6": [["", "f6_belt", "feed"], ["f6_belt", "", "feed"], ["", "f6_seeker", "optic"], ["f6_seeker", "", "optic"], ["", "f6_salvo", "action"], ["f6_salvo", "", "action"]],
-	"widmo1": [["", "w1_cap", "feed"], ["w1_cap", "", "feed"]], "ciegno6": [["", "c6_twin", "feed"], ["c6_twin", "", "feed"]]}
+	"widmo1": [["", "w1_cap", "feed"], ["w1_cap", "", "feed"], ["", "w1_fast", "action"], ["w1_fast", "w1_over", "action"], ["w1_over", "w1_fast", "action"], ["w1_fast", "", "action"], ["", "w1_over", "action"], ["w1_over", "", "action"]],
+	"ciegno6": [["", "c6_twin", "feed"], ["c6_twin", "", "feed"], ["", "c6_bands", "action"], ["c6_bands", "", "action"]]}
 const SLOT_MORE := {"m83": [[], ["m83_rpkbar", "m83_akms"], ["m83_short", "m83_drum75"], ["m83_pbs1"]], "p64": [[], ["p64_long", "p64_stock"], ["p64_match", "p64_ext"], ["p64_supp"]],
-	"spread12": [[], ["sp12_sawn", "sp12_box8"], ["sp12_choke", "sp12_ported"]], "srut8": [[], ["s8_long", "s8_carrier"], ["s8_tube", "s8_pump"]], "lr7": [[], ["lr7_lens", "lr7_coil"]],
-	"hkm9": [[], ["hkm_nozzle", "hkm_mix"]], "sokol6": [[], ["f6_seeker", "f6_salvo"], ["f6_belt"]], "widmo1": [[], ["w1_rails", "w1_over"]], "ciegno6": [[], ["c6_tether", "c6_bands"]]}
+	"spread12": [[], ["sp12_sawn", "sp12_box8"], ["sp12_choke", "sp12_ported"]], "srut8": [[], ["s8_long", "s8_carrier"], ["s8_tube", "s8_pump"]], "lr7": [[], ["lr7_lens", "lr7_coil"], ["lr7_diffuser", "lr7_cell"]], "gniew4": [[], ["g4_short", "g4_loader"], ["g4_heavy"]],
+	"hkm9": [[], ["hkm_nozzle", "hkm_mix"], ["hkm_gel", "hkm_tank"]], "sokol6": [[], ["f6_seeker", "f6_salvo"], ["f6_belt"]], "widmo1": [[], ["w1_rails", "w1_over"], ["w1_rails", "w1_cap"]], "ciegno6": [[], ["c6_tether", "c6_bands"], ["c6_tether", "c6_twin"]]}
 const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50, "ciegno6": 46, "maczeta": 7, "kilof": 4}      ## podpisów w pełnej rozbiórce
 ## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
 const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
@@ -485,14 +489,32 @@ func _swap(key: String, before: String, after: String, slot: String) -> void:   
 	check("dwie zmiany naraz pokazuje zwykły montaż", not StripView.can_swap(key, [[slot, "", after], ["optic", "", "x"]]))
 	check("wymianę innego gniazda pokazuje zwykły montaż", not StripView.can_swap(key, [["brak", "", "x"]]))
 
+## Bryła części w układzie rozłożenia [mm], z obrotem, ciaśniejsza o 12% (rogi pudełka okrągłej części są puste).
+func _box(v: StripView, n: String) -> AABB:
+	var s: Vector3 = v.parts[n]["size"] * 0.88
+	var ps: Array = v._pose_mm[n]
+	return Transform3D(ps[3] as Basis, ps[0] as Vector3) * AABB(-s * 0.5, s)
+
+## Granat jest obok bębna (w drodze), a nie w swojej komorze: na wysokości komory wsuwa się prosto wzdłuż osi.
+func _beside(v: StripView, n: String) -> bool:
+	var at: Vector3 = v._pose_mm[n][0]
+	var d := at - (v._pose_mm["drum"][0] as Vector3) - ((v.parts[n]["mm"] as Vector3) - (v.parts["drum"]["mm"] as Vector3))
+	return Vector2(d.y, d.z).length() > 2.0
+
 ## Wymiana w gnieździe innym niż lufa (E5, strip_slot.gd): stara część wychodzi swoją drogą, obie leżą obok siebie, nowa siada; reszta broni stoi.
 func _slot(key: String, before: String, after: String, slot: String) -> void:
-	var sw: Dictionary = StripView.layout(key)["swaps"][slot]
+	var by: Dictionary = StripView.layout(key)["swaps"][slot].get("by", {})
+	var sws: Array = [StripView.layout(key)["swaps"][slot]] if by.is_empty() else [before, after].filter(func(id: String) -> bool: return by.has(id)).map(func(id: String) -> Dictionary: return by[id])
+	var out := {}                                                # to, co odchodzi na chwilę; przy dwóch modułach z różnych miejsc broni — z obu układów
+	var tags := {}
+	for sw: Dictionary in sws:
+		out.merge(sw.get("out", {}))
+		tags.merge(sw.get("tags", {}))
 	for more in SLOT_MORE[key]:
 		if more.any(func(id: String) -> bool: return String(Parts.get_part(id)["slot"]) == slot):
 			continue
 		var what := "%s %s „%s” → „%s” %s" % [key, slot, before, after, str(more)]
-		check(what + ": pokazuje ją ten widok", StripView.can_swap(key, [[slot, before, after]]) and StripSlot.KINDS.has(String(sw["kind"])))
+		check(what + ": pokazuje ją ten widok", StripView.can_swap(key, [[slot, before, after]]) and sws.all(func(sw: Dictionary) -> bool: return StripSlot.KINDS.has(String(sw["kind"]))))
 		var v := _make(key, more + ([after] if after != "" else []))
 		await process_frame
 		var heard := {}
@@ -501,12 +523,13 @@ func _slot(key: String, before: String, after: String, slot: String) -> void:
 		var both: Array = [v.swap_old, v.swap_new].filter(func(n: String) -> bool: return n != "")      # tłumik P-83 i drugi bełt kuszy nie mają fabrycznego odpowiednika
 		check(what + ": dwie różne części", v.swap_old != v.swap_new and (v.swap_old == "") == v._olds.is_empty() and (v.swap_new == "") == v._news.is_empty()
 			and both.all(func(n: String) -> bool: return (v._olds + v._news).has(n)))
-		check(what + ": układ zna swoje części", ((sw.get("out", {}) as Dictionary).keys() + (sw.get("tags", {}) as Dictionary).keys()).all(func(n: String) -> bool: return v.parts.has(n) or (v.data.get("extra", {}) as Dictionary).has(n)))
+		check(what + ": układ zna swoje części", (out.keys() + tags.keys()).all(func(n: String) -> bool: return v.parts.has(n) or (v.data.get("extra", {}) as Dictionary).has(n)))
 		_open(v)
 		var labels: Control = StripLabels.new()
 		root.add_child(labels)
 		var kept := v._have([]).filter(func(n: String) -> bool: return not v._news.has(n) and not n.begins_with("cartridge"))
 		var last := {}
+		var through := {}                                        # sztuka kompletu przechodzi w drodze przez bęben albo przez odłożony rząd
 		var jump := 0.0                                          # największy skok części między klatkami [mm]
 		for i in 401:
 			v.swap_progress(float(i) / 400.0)
@@ -519,10 +542,16 @@ func _slot(key: String, before: String, after: String, slot: String) -> void:
 					var at := (v.parts[n]["node"] as Node3D).position
 					jump = maxf(jump, (at - (last.get(n, at) as Vector3)).length() * 1000.0)
 					last[n] = at
+			if String(v._sw["kind"]) == "row" and i % 4 == 0:
+				var set := (v._olds + v._news).filter(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible)
+				for n in set:
+					for m in set.slice(set.find(n) + 1) + (["drum"] if v.parts.has("drum") else []):
+						if (m != "drum" or _beside(v, n)) and _box(v, n).intersects(_box(v, m)):
+							through["%s przez %s" % [n, m]] = i
 			if i != 200:
 				continue
 			check(what + ": obie części obok siebie", both.all(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
-			check(what + ": reszta broni stoi", kept.all(func(n: String) -> bool: return _off(v, n) < 0.01 or (sw.get("out", {}) as Dictionary).has(n)))
+			check(what + ": reszta broni stoi", kept.all(func(n: String) -> bool: return _off(v, n) < 0.01 or out.has(n)))
 			_swap_tags(v, labels, what)
 			for size: Vector2 in SCREENS:
 				var fr := v.frame(size.x / size.y)
@@ -532,10 +561,11 @@ func _slot(key: String, before: String, after: String, slot: String) -> void:
 					check("%s %dx%d: %s nad paskiem faz" % [what, size.x, size.y, n], not Rect2(BAR.position * size, BAR.size * size).intersects(at))
 				check("%s %dx%d: stara i nowa osobno" % [what, size.x, size.y], both.size() < 2 or not v.screen_rect(v.swap_old, fr, size).intersects(v.screen_rect(v.swap_new, fr, size)))
 		labels.queue_free()
+		check(what + ": nic nie przechodzi przez sąsiada %s" % str(through), through.is_empty())
 		check(what + ": ruch bez skoków (%.1f mm na klatkę)" % jump, jump < 40.0)
 		check(what + ": stara zniknęła", not v._olds.any(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
 		check(what + ": na końcu złożona (%.2f mm)" % _apart(v), _apart(v) < 0.01 and v._news.all(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
-		check(what + ": dźwięki wymiany", (StripSlot.SOUNDS[String(sw["kind"])] as Array).all(func(e: Array) -> bool: return heard.has(e[1])))
+		check(what + ": dźwięki wymiany", (StripSlot.SOUNDS[String(v._sw["kind"])] as Array).all(func(e: Array) -> bool: return heard.has(e[1])))
 		v.end()
 		_open(v)
 		check(what + ": widok zamknięty", not v.shown())

@@ -355,10 +355,13 @@ LAYOUT = {
     "field_work": [["rag", "harpoon"], ["brush", "reel"], ["rag", "frame"]],
     "field_oil": ["housing", "reel"],
     "swap": {"kind": "screw", "part": "tip", "frame": [-20.0, 0.0], "old": [60.0, -112.0], "new": [70.0, 56.0], "gone": -230.0, "out": {}},
-    # wymiana w pozostałych gniazdach (strip_slot.gd): drugi bełt w klipsach pod łożem — nic nie schodzi
+    # wymiana w pozostałych gniazdach (strip_slot.gd): drugi bełt w klipsach pod łożem — nic nie schodzi; guma zsuwa się z głowicy do przodu
     "swaps": {
         "feed": {"kind": "rail", "part": "spare_bolt", "view": [250.0, -330.0, 1120.0, 70.0], "dir": [0.0, -44.0], "old": [0.0, -110.0], "new": [0.0, -110.0],
                  "come": [860.0, 0.0], "gone": [860.0, 0.0], "tags": {"spare_bolt": [0, -40]}},
+        "action": {"kind": "draw", "part": "band_upper", "view": [620.0, -270.0, 1420.0, 170.0], "dir": [240.0, 0.0], "tilt": 62, "old": [190.0, -120.0], "new": [310.0, 26.0],
+                   "gone": [0.0, -330.0], "come": [560.0, 0.0], "out": {"harpoon": [50.0, 104.0], "tip": [50.0, 104.0], "tip_barbed": [50.0, 104.0]},
+                   "tags": {"band_upper": [-180, -10], "band_double": [212, -16]}},
     },
     "parts": {
         # --- góra: bełt, szyna, druty
