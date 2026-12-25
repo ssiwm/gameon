@@ -16,6 +16,9 @@ const MOUNT_PHASES := ["Removal", "Swap", "Fitting"]
 const MOUNT_ENDS := [0.38, 0.62, 1.0]          ## granice faz montażu (mount_job.gd OFF_END, LAND)
 const SHARPEN_PHASES := ["Grind", "Hone"]      ## LATHE_CLARITY_PLAN.md L4: ostrzenie przy tarczy — zgrubnie, potem wygładzanie
 const SHARPEN_ENDS := [0.7, 1.0]
+## Ostrzenie z rozbiórką (od 6 s, STRIP_VIEW_PLAN.md E3): granice wg `split` układu broni białej (tarcza 0,7, osełka 0,3 fazy pracy)
+const SHARPEN_FULL := ["Strip", "Grind", "Hone", "Oil", "Assemble"]
+const SHARPEN_FULL_ENDS := [0.24, 0.576, 0.72, 0.80, 1.0]
 ## Broń rozłożona na części (STRIP_VIEW_PLAN.md): te same cztery fazy z granicami pełnej albo krótkiej rozbiórki; „look” — oględziny, sam wiersz klawiszy
 const STRIP_ENDS := {"strip": StripJob.ENDS_FULL, "strip_field": StripJob.ENDS_FIELD}
 const SEG := Vector2(98.0, 4.0)         ## segment paska
@@ -40,7 +43,7 @@ func _init() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
 	v.add_child(row)
-	for i in PHASES.size():
+	for i in SHARPEN_FULL.size():
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 2)
 		row.add_child(col)
@@ -76,7 +79,7 @@ func _gui_input(event: InputEvent) -> void:
 		stop_pressed.emit()
 		accept_event()
 
-## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”), `kind` — „clean”, „mount”, „sharpen”,
+## Postęp `f` 0..1 (−1 — pasek schowany), `hold` — czynność trzymana klawiszem (podpowiedź „puść”), `kind` — „clean”, „mount”, „sharpen”, „sharpen_full”,
 ## „strip”, „strip_field” albo „look” (bez faz); `extra` — dalsze wpisy taśmy klawiszy.
 func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean", extra := "") -> void:
 	visible = f >= 0.0
@@ -84,11 +87,11 @@ func show_progress(f: float, screen: Vector2, hold: bool, kind := "clean", extra
 		_last = -1.0
 		return
 	var mount := kind == "mount"
-	var ends: Array = MOUNT_ENDS if mount else (SHARPEN_ENDS if kind == "sharpen" else STRIP_ENDS.get(kind, []))
-	var names: Array = MOUNT_PHASES if mount else (SHARPEN_PHASES if kind == "sharpen" else ([] if kind == "look" else PHASES))
+	var ends: Array = MOUNT_ENDS if mount else (SHARPEN_ENDS if kind == "sharpen" else (SHARPEN_FULL_ENDS if kind == "sharpen_full" else STRIP_ENDS.get(kind, [])))
+	var names: Array = MOUNT_PHASES if mount else (SHARPEN_PHASES if kind == "sharpen" else (SHARPEN_FULL if kind == "sharpen_full" else ([] if kind == "look" else PHASES)))
 	var ph := _phase_of(f, ends)
 	if _last < 0.0 or _phase_of(_last, ends) != ph or hold != _last_hold or kind != _kind or extra != _extra:
-		for i in PHASES.size():
+		for i in _cols.size():
 			(_cols[i] as Control).visible = i < names.size()
 			if i >= names.size():
 				continue
