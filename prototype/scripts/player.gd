@@ -946,12 +946,12 @@ const DRAG_CAR_W := 10.0               ## px: tyle miejsca za kostkami potrzebuj
 const DRAG_BACK_V := 150.0             ## px/s: … a z daleka (puszczony w szarpnięciu) wraca dłużej, żeby nie skakał o ponad 4 px na klatkę
 const DRAG_SNAP_PX := 80.0             ## px: po większym przeniesieniu (odrodzenie, restart) obraz nie wraca płynnie, tylko od razu jest na miejscu
 const DRAG_TURN := 1.0                 ## s: zawraca — para Żerca–ofiara obraca się o 180° jak sztywna całość (`drag_away`)
-## Obrót pary (raport Zerca-AAA etap 3, O2): do 1.7.1065 ofiara przejeżdżała przez Żercę po prostej. Teraz zatacza łuk przed nim, od strony kamery,
+## Obrót pary (raport Zerca-AAA etap 3, O2): do 1.7.1066 ofiara przejeżdżała przez Żercę po prostej. Teraz zatacza łuk przed nim, od strony kamery,
 ## a on cofa się w głąb o DRAG_ARC, żeby oboje zmieścili się w pasie gry.
 const DRAG_ARC := 1.3                  ## m: tyle Żerca cofa się w głąb w połowie obrotu
 const DRAG_CAR_Z := 0.3                ## m: Żerca stoi tyle przed płaszczyzną gry (view3d.gd ENEMY_Z)
 ## Początek porwania (raport Zerca-AAA etap 3, O1; sam obraz, chwila i liczby z serwera): Żerca wyłania się przy kostkach leżącego, chwyta i szarpie.
-## Do 1.7.1065 ofiara przeskakiwała ku niemu i obracała się w miejscu. Serwer trzyma go wtedy najwyżej 14 px od leżącego i od razu
+## Do 1.7.1066 ofiara przeskakiwała ku niemu i obracała się w miejscu. Serwer trzyma go wtedy najwyżej 14 px od leżącego i od razu
 ## rusza, więc obraz pary odstaje od symulacji — najbardziej (ok. 35 px), gdy ciągnie w stronę głowy. Trafić można tylko symulację, więc taki
 ## odstęp szybko maleje do DRAG_OFF, a resztę obraz nadrabia w DRAG_YANK s.
 const DRAG_OFF := 14.0                 ## px
@@ -970,7 +970,7 @@ var _drag_dir := 0.0                   ## −1…1: kierunek drogi Żercy, wygł
 var _drag_last := NAN                  ## px: x Żercy w poprzedniej klatce
 var _drag_at := Vector2.ZERO           ## px: pozycja obrazu przy Żercy (po puszczeniu obraz z niej wraca)
 var _drag_vf := -1                     ## klatka ostatniego `_drag_step`
-## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1064 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
+## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1065 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
 ## albo wchodziło w ścianę. Teraz ciało to sztywna bryła o kształcie pleców (DRAG_UNDER) oparta na profilu gruntu pod nim i na trzymanych kostkach (`drag_line`).
 const DRAG_HOLD := -3.0                ## px za pozycją leżącego (ku Żercy): trzymane kostki
 const DRAG_SLACK := 6.0                ## px: o tyle niżej niż stopy Żercy mogą zejść trzymane kostki (Żerca stoi już stopień wyżej)
