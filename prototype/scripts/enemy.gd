@@ -408,7 +408,10 @@ func _set_alive(a: bool) -> void:
 	if a:
 		_gone = false
 	Hurtbox.set_enabled(self, a)
-	_was_hidden = false                       # ukrycie liczy `_process` od nowa (np. wstający Żerca)
+	_was_hidden = false                       # ukrycie liczy się od nowa (np. wstający Żerca)
+	if _beh != null and _beh.hides_body():
+		set_collision_layer_value(3, true)
+		apply_hidden()
 	if not a:
 		_set_ai_state(Ai.DEAD)
 
@@ -822,6 +825,8 @@ func _record_history() -> void:
 
 ## Prostokąt trafień wroga tak, jak stał w chwili `at_time` (interpolacja z historii).
 func lag_rect(at_time: float) -> Rect2:
+	if _beh.lag_gone(at_time):
+		return Rect2()
 	var p := global_position
 	var height := _hurt_h()
 	var n := _hist.size()
@@ -2047,6 +2052,8 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		_set_alive(true)
 		global_position = pos
 		_snaps.clear()                    # ożywiony (restart): od razu w nowym miejscu, bez drogi od miejsca śmierci
+	if _beh.hides_body():
+		apply_hidden()
 	if new_face != 0.0:
 		_net_face = new_face
 	if new_ai >= 0:
@@ -2198,15 +2205,23 @@ func _present_tick(delta: float) -> void:
 			_voice(_beh.contact_voice())                        # Trzosek: zęby w ciele albo w powietrzu, w klatce kontaktu
 	_ring = maxf(0.0, _ring - delta)
 	_heal_fx_t = maxf(0.0, _heal_fx_t - delta)
-	var hid: bool = alive and _beh.is_hidden()
-	if hid != _was_hidden:
-		_was_hidden = hid
-		visible = alive and not hid
-		if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
-			(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
+	apply_hidden()
 	if visible:
 		_update_sprite(delta)
 		queue_redraw()
+
+## Ukrycie na tym peerze: obraz, strefa trafień i (`hides_body`) warstwa celów. Raz na klatkę obrazu, a Żerca woła też od razu przy zmianie stanu:
+## przy kilku tikach fizyki na klatkę ukryty byłby jeszcze przez chwilę celem.
+func apply_hidden() -> void:
+	var hid: bool = alive and _beh.is_hidden()
+	if hid == _was_hidden:
+		return
+	_was_hidden = hid
+	visible = alive and not hid
+	if _beh.hides_body():
+		set_collision_layer_value(3, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone
+	if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
+		(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
 
 ## Animacja: sen / zapowiedź / bieg / czuwanie. Kierunek z przesunięcia pozycji
 ## (u klientów prędkość wroga nie jest replikowana).

@@ -2473,7 +2473,7 @@ func _sync_enemies(delta: float) -> void:
 					_resting_ids.erase(id)
 			elif bool(e.get("_death_rest")) and not bool(st.get("rested", false)):
 				st["rested"] = true
-				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz"] else 4.0)
+				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz", "zerca"] else 4.0)
 				_resting_ids.append(id)
 				if _resting_ids.size() > MAX_RESTING_BODIES:
 					var old: Variant = _resting_ids.pop_front()

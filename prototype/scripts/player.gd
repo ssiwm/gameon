@@ -62,6 +62,8 @@ const INVULN_AFTER_HIT := 0.6   ## chroni przed „serią\" trafień z kilku wro
 const CHIP_INVULN := 0.3         ## krótsza niewrażliwość po lekkim trafieniu (głaz 0,5 HP)
 const STUN_IMMUNITY := 3.0       ## s po ogłuszeniu, w których kolejny stun nie działa (nie da się zablokować gracza w pętli)
 const TAKEN_MIN_BLEED := 3.0     ## s do wykrwawienia, które porwany zachowuje po uwolnieniu (zabity Żerca)
+const HELD_FRAMES := 30          ## klatek fizyki od ostatniego przypięcia, przez które serwer uważa leżącego za porwanego (`is_held`)
+const TAKEN_LOST := 3.0          ## s bez wieści od Żercy (serwer przypina co 0,05 s): porywacza już nie ma, więc porwany jest wolny
 const KICK_DECAY := 600.0
 const DROP_TIME := 0.25         ## tyle trwa zeskok przez kładkę (dół + skok)
 const PLATFORM_LAYER_BIT := 5   ## warstwa kładek = 16 (level.gd LAYER_PLATFORM)
@@ -165,6 +167,10 @@ var grabbed := false            ## chwycony przez Pijawkę (leech.gd): przypięt
 var taken := false               ## porwany (leżący) przez Żercę (F4d): ciągnięty z pozycją `grab_pos`, wykrwawianie wstrzymane, nie da się go podnieść; replikowane
 var taken_t := 0.0               ## s do „zjedzenia” (kary), ustawia Żerca co tik — widzi je HUD wszystkich graczy
 var grab_pos := Vector2.ZERO
+var _take_id := 0                ## numer trwającego porwania (enemy_devourer.gd `_take_id`) …
+var _take_done := 0              ## … i ostatniego zakończonego: spóźnione wiadomości o nim nie porywają znowu
+var _held_frame := -1000         ## serwer: klatka fizyki ostatniego przypięcia do Żercy (`is_held`), bo `taken` klienta wraca z opóźnieniem łącza
+var _taken_quiet := 0.0          ## s od ostatniej wieści Żercy o porwaniu (u właściciela postaci)
 var grab_ground := false        ## chwyt spod ziemi (Łupacz, enemy_mole.gd L2): noga w gruncie, model zapada się zamiast wisieć; replikowane
 var pumping := false            ## drezyna (handcar.gd): gracz pompuje — nie chodzi, nie skacze i nie strzela
 var bleed_left := 0.0
@@ -934,6 +940,7 @@ const NET_RT_SNAP := 0.25              ## s: przy większym rozjeździe (przest�
 const DRAG_GAP_PX := 12.0              ## px od Żercy do stóp leżącego (pozycja postaci w pozie „down", ciało leży dalej, za stopami)
 const DRAG_FIND_PX := 28.0             ## px: tak daleko od porwanego szukamy Żercy (serwer trzyma go 4 px nad nim; u klienta dochodzi opóźnienie)
 const DRAG_BLEND := 0.3                ## s: wejście w obraz ciągniętego i powrót do pozycji z symulacji po puszczeniu
+const DRAG_SNAP_PX := 64.0             ## px: po większym przeniesieniu (odrodzenie, restart) obraz nie wraca płynnie, tylko od razu jest na miejscu
 const DRAG_TURN := 0.5                 ## s: przejście na drugą stronę Żercy (rusza z ofiarą albo zawraca)
 var _drag_car: Node2D = null           ## Żerca, który ciągnie postać (obraz), albo null
 var _drag_w := 0.0                     ## 0…1: obraz przy Żercy zamiast w pozycji z sieci
@@ -1010,7 +1017,7 @@ func _drag_step(dt: float) -> void:
 	var car := drag_carrier()
 	if car == null or not bool(car.get("alive")):
 		_drag_car = null
-		_drag_w = move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
+		_drag_w = 0.0 if _net_pos().distance_to(_drag_at) > DRAG_SNAP_PX else move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
 		if _drag_w <= 0.0:
 			_drag_dir = 0.0
 		return
@@ -2111,7 +2118,7 @@ func _defib_target() -> Node2D:
 	var space := get_world_2d().direct_space_state
 	for q in get_tree().get_nodes_in_group("players"):
 		var pp := q as Node2D
-		if pp == null or pp == self or not pp.dead:
+		if pp == null or pp == self or not pp.dead or pp.is_held():      # porwanego defibrylator nie podniesie, a sztuka by przepadła
 			continue
 		var d := pp.global_position.distance_to(global_position)
 		if d >= best_d:
@@ -2233,6 +2240,10 @@ func _down_physics(delta: float) -> void:
 		global_position = grab_pos
 		velocity = Vector2.ZERO
 		_revive_hold = 0.0
+		_taken_quiet += delta
+		if _taken_quiet > TAKEN_LOST:
+			apply_release()
+			_down_t = 0.0                                 # „Druga szansa” liczy od nowa: wyrok serwera może jeszcze dojść po przerwie łącza
 		return
 	bleed_left = maxf(0.0, bleed_left - delta)
 	_down_t += delta
@@ -2378,7 +2389,7 @@ func _revive_intent(patient_id: int, attempt: int, epoch: int) -> void:
 
 func _can_rescue(p: Node2D) -> bool:
 	return is_instance_valid(p) and p != self and p.is_inside_tree() and not p.is_queued_for_deletion() \
-		and not dead and not grabbed and not is_queued_for_deletion() and p.dead and not p.taken \
+		and not dead and not grabbed and not is_queued_for_deletion() and p.dead and not p.is_held() \
 		and p._down_seq == _server_down and p._claimed_down != _server_down
 
 func _server_begin_revive(p: Node2D, attempt: int) -> void:
@@ -2777,7 +2788,7 @@ func _bot_gear(delta: float, downed: Node2D) -> bool:
 	var kind := ""
 	var target: Node2D = null
 	var space := get_world_2d().direct_space_state
-	if downed != null and not downed.is_bot and Arsenal.get_throwable("defib") > 0:
+	if downed != null and not downed.is_bot and not downed.is_held() and Arsenal.get_throwable("defib") > 0:
 		var dd := downed.global_position.distance_to(global_position)
 		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), downed.global_position + Vector2(0, -6), 1)
 		if dd <= float(Throwables.KINDS["defib"]["range"]) and space.intersect_ray(ray).is_empty():
@@ -3524,44 +3535,62 @@ func apply_grab(on: bool, pos: Vector2, ground := false) -> void:
 
 ## Porwanie przez Żercę (F4d): serwer co tik (`deliver_take(true, pos, pozostało_s)`) przypina LEŻĄCEGO gracza do pozycji Żercy i podaje czas do „zjedzenia";
 ## `deliver_take(false, …)` go puszcza (Żerca zabity) z co najmniej TAKEN_MIN_BLEED s do wykrwawienia. Rozstrzyga właściciel postaci, jak chwyt Pijawki.
-func deliver_take(on: bool, pos: Vector2, remaining := 0.0) -> void:
+## Wiadomość niesie numer powalenia i numer porwania, więc spóźniona (zaległa po przerwie łącza) nie porywa ani nie puszcza przy następnym.
+func deliver_take(on: bool, pos: Vector2, remaining := 0.0, take_id := 0) -> void:
+	_held_frame = Engine.get_physics_frames() if on else -1000
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_take(on, pos, remaining)
+		apply_take(on, pos, remaining, _down_seq, take_id)
 	else:
-		apply_take.rpc_id(get_multiplayer_authority(), on, pos, remaining)
+		apply_take.rpc_id(get_multiplayer_authority(), on, pos, remaining, _down_seq, take_id)
+
+## Czy leżącego trzyma Żerca. Na serwerze prawda od chwili porwania, zanim `taken` wróci od właściciela: inaczej kolega kończył podnoszenie, klient je
+## odrzucał jako porwany, a serwer uznawał powalenie za rozliczone i nikt już nie mógł go podnieść. Wygasa samo, gdy Żerca zniknie.
+func is_held() -> bool:
+	return taken or Engine.get_physics_frames() - _held_frame < HELD_FRAMES
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_take(on: bool, pos: Vector2, remaining := 0.0) -> void:
-	if not is_multiplayer_authority() or not _from_server():
+func apply_take(on: bool, pos: Vector2, remaining := 0.0, epoch := -1, take_id := 0) -> void:
+	if not is_multiplayer_authority() or not _from_server() or (epoch >= 0 and epoch != _down_seq):
 		return
 	if on:
-		if not dead:
+		if not dead or (take_id > 0 and take_id == _take_done):
 			return
+		_take_id = take_id
 		taken = true
+		_taken_quiet = 0.0
 		taken_t = remaining
 		grab_pos = pos
 		global_position = pos
 		velocity = Vector2.ZERO
-	elif taken:
-		taken = false
-		taken_t = 0.0
-		bleed_left = maxf(bleed_left, TAKEN_MIN_BLEED)
+	elif taken and take_id == _take_id:
+		apply_release()
+
+## Porwany znów leży sam: można go podnieść (właściciel postaci).
+func apply_release() -> void:
+	taken = false
+	taken_t = 0.0
+	_take_done = _take_id
+	bleed_left = maxf(bleed_left, TAKEN_MIN_BLEED)
 
 ## Kara po 20 s porwania: postać wraca na start misji z wyposażeniem początkowym (nie ginie na stałe — GDD §4: kara dystansem i czasem).
-func deliver_devour() -> void:
+## Rozstrzyga serwer: `take_id` pozwala przyjąć karę także komuś, kto w przerwie łącza uwolnił się sam (TAKEN_LOST), bo serwer już ją zaliczył.
+func deliver_devour(take_id := 0) -> void:
 	if not taken:
 		return
+	_held_frame = -1000
 	var level := get_tree().get_first_node_in_group("level")
 	if level != null and NoiseMgr.is_server():
 		level.register_weapon_kit(player_id)
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_devour()
+		apply_devour(_down_seq, take_id)
 	else:
-		apply_devour.rpc_id(get_multiplayer_authority())
+		apply_devour.rpc_id(get_multiplayer_authority(), _down_seq, take_id)
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_devour() -> void:
-	if not is_multiplayer_authority() or not _from_server() or not taken:
+func apply_devour(epoch := -1, take_id := 0) -> void:
+	if not is_multiplayer_authority() or not _from_server() or not dead or (epoch >= 0 and epoch != _down_seq):
+		return
+	if take_id != (_take_id if taken else _take_done) or (take_id == 0 and not taken):
 		return
 	_respawn(1, false, true)
 	weapons.reset()
