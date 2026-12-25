@@ -31,6 +31,7 @@ func _run() -> void:
 		root.get_node("Audio").quit_game(1)
 		return
 	root.get_node("Director").set_process(false)
+	root.get_node("Feel").set("_hitstop_ready_at_ms", 1 << 60)      # bez hitstopu: trwa w czasie zegara, więc po wybuchu (`_bullets`) pierwszy cios w `_strike` wypadał w zwolnieniu
 	var lvl := get_first_node_in_group("level")
 	for id in ["z1_m2", "z1_m3"]:
 		if lvl.map_id != id:
@@ -39,6 +40,8 @@ func _run() -> void:
 		await _lairs(id, lvl, me)
 	_spec()
 	lvl.load_map("z1_m2")
+	for e in get_nodes_in_group("enemies"):            # sami: Stalker i sąsiedzi z mapy podchodzili w trakcie prób i bili gracza
+		e.queue_free()
 	await process_frame
 	await _stairs(me)
 	await _rules(me)
@@ -327,6 +330,7 @@ func _strike(me: Node2D) -> void:
 		z.global_position = me.global_position + Vector2(60.0 * side, 0.0)
 		z.velocity = Vector2.ZERO
 		z._sp = 0
+		z.active = true                               # 60 px to dokładnie granica pobudki (`wake_near`): raz budził się sam, raz spał całą próbę
 		z._cd = 0.0
 		z._target = me
 		var was: int = z.visual_attack_seq
