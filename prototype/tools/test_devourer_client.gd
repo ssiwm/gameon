@@ -83,7 +83,7 @@ func _host_side() -> void:
 	z._beh.carry_t = 19.95
 	_check(await _until(func() -> bool: return z._sp == 2, 2.0), "po posiłku Żerca się chowa")
 	await create_timer(3.0).timeout
-	z._beh._empty_t = 90.0                              # długo nie czuł krwi: odchodzi i u klientów (1.7.1068)
+	z._beh._empty_t = 90.0                              # długo nie czuł krwi: odchodzi i u klientów (1.7.1069)
 	root.get_node("Director")._cleanup(_humans(false))
 	await create_timer(3.0).timeout
 	_check(_devourer() == null, "Żerca odszedł")
