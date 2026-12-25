@@ -38,7 +38,7 @@ def solid(o, c, op, keep=False):
             setattr(md, k, v)
         bpy.ops.object.modifier_apply(modifier='c')
         now = volume(o)
-        gone = now if op == 'INTERSECT' else was - now
+        gone = {'INTERSECT': now, 'UNION': now - was}.get(op, was - now)
         if -30 < gone < min(cut, was) + 30 and not (op == 'INTERSECT' and not o.data.polygons):
             break
         o.data = src.copy()
