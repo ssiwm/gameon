@@ -516,7 +516,7 @@ func lunge_side() -> float:
 	return lunge_dir if NoiseMgr.is_server() else view_facing()
 
 ## Ogłuszony nie odwraca się, choć odbicie niesie go w tył; w ostatniej chwili zamachu (AIM_LOCK) też już nie: cios idzie tylko przed siebie (`front_only`).
-## W zapowiedzi szarży zwrot daje `before_slide`: hamowanie z marszu obracało go z powrotem tyłem do źródła na całe 0,3 s.
+## W zapowiedzi szarży zwrot daje `before_slide`: hamowanie z marszu obracało go z powrotem tyłem do źródła na całą zapowiedź.
 func holds_facing() -> bool:
 	return e._sp == 4 or lunge_wind > 0.0 or e.winding and e._windup <= AIM_LOCK
 
@@ -630,7 +630,7 @@ func maybe_lunge(lead: Vector2, dist: float, amount: float) -> void:
 		return
 	if lunge_cd > 0.0 or lunge_wind > 0.0 or lunge_t > 0.0 or e._windup > 0.0 or e._sp != 0 or e.summoned or not e.alive:
 		return
-	lunge_wind = float(cfg.get("wind", 0.3)) * Difficulty.m("enemy_windup")
+	lunge_wind = float(cfg.get("wind", 0.45)) * Difficulty.m("enemy_windup")
 	lunge_cd = float(cfg.get("cd", 6.0)) * Difficulty.m("enemy_cd")
 	lunge_pos = lead
 	if absf(e.velocity.x) < SLOW:
