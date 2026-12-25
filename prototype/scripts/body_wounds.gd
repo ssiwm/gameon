@@ -164,6 +164,10 @@ func deepen_near(sk: Skeleton3D, at: Vector3, toward: Vector3) -> void:
 	_deepen(best)
 
 
+func has_bone(bone: int) -> bool:
+	return _list.any(func(w: Dictionary) -> bool: return int(w["bone"]) == bone)
+
+
 ## Rany, które powstały, zanim ten gracz dołączył: krew już spłynęła.
 func settle() -> void:
 	for w: Dictionary in _list:

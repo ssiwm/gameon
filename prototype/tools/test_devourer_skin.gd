@@ -7,6 +7,7 @@ const Enemy := preload("res://scripts/enemy3d.gd")
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const SPEED := 57.0                 ## px/s: ciągnięcie
+const THIGH_Y := -11.0              ## px od stóp: kula w udo (nad kolanem)
 
 var _fail := 0
 var _n := 0
@@ -31,6 +32,7 @@ func _run() -> void:
 	_poses()
 	_progress()
 	_burst()
+	_full()
 	_late()
 	_shader()
 	_blood()
@@ -252,9 +254,41 @@ func _progress() -> void:
 	check("przy 60% zdrowia jeszcze bez zadyszki", float(e.get("low_hp")) == 0.0)
 	e.free()
 
+## Serie w różne miejsca: na ciele najwyżej sześć ran, dalsza kula pogłębia najbliższą, a pierwsze trafienie w głowę i tak rani czaszkę.
+func _full() -> void:
+	var e := _make()
+	var pins: RefCounted = e.get("_pins")
+	var sk: Skeleton3D = e.get("_sk")
+	var head := sk.find_bone("mixamorig_Head")
+	for i in 40:
+		_seq += 1
+		_step(e, "idle", {"hit_at": Vector2(5.0 if i % 2 == 0 else -5.0, -5.0 - (i * 5) % 14), "hit_from": 1 if i % 2 == 0 else -1, "hp_frac": 0.4})
+	var body := _pins(e)
+	var all: Array = pins.call("_all")
+	var skull := bool(pins.call("has_bone", head))
+	var was: Array = all.map(func(w: Dictionary) -> float: return float(w["to"]))
+	var spot: Vector3 = pins.call("_where", sk, all[3])
+	var near := 0
+	for k in all.size():                           # najbliższa na ekranie (widok od przodu)
+		var p: Vector3 = pins.call("_where", sk, all[k])
+		near = k if Vector2(p.x - spot.x, p.y - spot.y).length() < Vector2((pins.call("_where", sk, all[near]) as Vector3).x - spot.x, (pins.call("_where", sk, all[near]) as Vector3).y - spot.y).length() else near
+	pins.call("deepen_near", sk, spot, Vector3.BACK)
+	var grew := []
+	for k in all.size():
+		if float(all[k]["to"]) > was[k]:
+			grew.append(k)
+	check("komplet: sześć ran na ciele, dalsza kula pogłębia tylko najbliższą", body == 6 and not skull and grew == [near], "%d ran, pogłębiona %s, najbliższa %d" % [body, grew, near])
+	_seq += 1
+	_step(e, "idle", {"hit_at": Vector2(5.0, -24.0), "hit_from": 1, "hit_zone": 1, "hp_frac": 0.4})
+	check("komplet ran na ciele: trafienie w głowę i tak rani czaszkę", _pins(e) == 7 and bool(pins.call("has_bone", head)) and _off_skin(e) <= 1.0, "%d ran" % _pins(e))
+	_seq += 1
+	_step(e, "idle", {"hit_at": Vector2(5.0, -12.0), "hit_from": 1, "hp_frac": 0.4})
+	check("dalej już żadnej nowej", _pins(e) == 7, "%d ran" % _pins(e))
+	e.free()
+
 ## Setka kul w udo i w tułów na końcu zdrowia: strużka nie rośnie bez końca (przeskakiwała na stopę i drugą nogę), a rana nie obejmuje całej kończyny.
 func _burst() -> void:
-	for at in [Vector2(4, -9), Vector2(4, -17)]:
+	for at in [Vector2(4, THIGH_Y), Vector2(4, -17)]:
 		var e := _make()
 		var long := 0.0
 		for i in 100:
@@ -275,7 +309,7 @@ func _burst() -> void:
 			var far := bone.contains("Foot") or bone.contains("Toe") or limb and bone.contains("Leg") and bone.contains("Left") != name.contains("Left")
 			spill += int(far and _bloody(e, skin[v]))
 		var r: float = (_par(e, "pin_at") as PackedVector4Array)[0].w
-		check("sto kul w %s: krew zostaje przy ranie" % ("udo" if limb else "tułów"), long <= 0.33 and spill == 0 and r < (0.17 if limb else 0.26) and limb == (at.y > -12.0), "%s, strużka %.2f m, promień %.2f m, wierzchołków stopy i drugiej nogi we krwi: %d" % [name, long, r, spill])
+		check("sto kul w %s: krew zostaje przy ranie" % ("udo" if limb else "tułów"), long <= 0.33 and spill == 0 and r < (0.17 if limb else 0.26) and limb == (at.y > THIGH_Y - 1.0) and (not limb or name.contains("UpLeg")), "%s, strużka %.2f m, promień %.2f m, wierzchołków stopy i drugiej nogi we krwi: %d" % [name, long, r, spill])
 		e.free()
 
 ## Kość o największej wadze wierzchołka.
@@ -288,7 +322,7 @@ func _main(v: int) -> int:
 			best = j
 	return _bind[_bo[v * per + best]]
 
-## Czy shader (body_wounds.gd) maluje ten punkt: wnętrze rany albo strużka (bez szumu brzegu).
+## Czy shader (body_wounds.gd) maluje ten punkt: wnętrze rany z najdalszym strzępem brzegu albo strużka.
 func _bloody(e: Node3D, p: Vector3) -> bool:
 	for k in int(_par(e, "pin_n")):
 		var a: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[k]
@@ -298,34 +332,45 @@ func _bloody(e: Node3D, p: Vector3) -> bool:
 		var down := Vector3(d.x, d.y, d.z)
 		var out := Vector3(o.x, o.y, o.z)
 		var along := q.dot(down)
-		if q.length() < 0.78 or along > 0.1 and along < d.w and absf(q.dot(down.cross(out).normalized())) < 0.4 and absf(q.dot(out)) < 1.1:
+		if q.length() < 1.2 or along > 0.1 and along < d.w and absf(q.dot(down.cross(out).normalized())) < 0.4 and absf(q.dot(out)) < 1.1:
 			return true
 	return false
 
 ## Dołączający w trakcie walki: ranny ma rany od pierwszej klatki (bez strumienia świeżej krwi), zdrowy jest czysty; restart zmywa je jak zwykłe.
 func _late() -> void:
 	var e := _join(0.35, 17)
-	var n := int(_par(e, "pin_n"))
-	var down: PackedVector4Array = _par(e, "pin_down")
-	var off := _off_skin(e)
+	var n := _pins(e)
+	var down: PackedVector4Array = _par(e, "pin_down") if n > 0 else PackedVector4Array([Vector4.ZERO])
+	var off := _off_skin(e) if n > 0 else INF
 	check("dołączający widzi rannego z ranami", n == 4 and off <= 1.0 and down[0].w > 1.0 and int(e.get("hit_reacts")) == 0, "%d ran, od skóry %.2f px, strużka %.1f, reakcji %d" % [n, off, down[0].w, int(e.get("hit_reacts"))])
 	_seq = 17
 	_step(e, "idle", {"washes": 1})
-	check("restart zmywa też rany sprzed dołączenia", int(_par(e, "pin_n")) == 0)
+	check("restart zmywa też rany sprzed dołączenia", _pins(e) == 0)
+	e.free()
+	e = _join(0.35, 17, 1)
+	check("dołączający po restarcie misji też widzi rannego z ranami", _pins(e) == 4, "%d ran" % _pins(e))
 	e.free()
 	e = _join(1.0, 5)
-	check("dołączający widzi zdrowego bez ran (trafienia sprzed restartu)", _par(e, "pin_n") == null or int(_par(e, "pin_n")) == 0)
+	check("dołączający widzi zdrowego bez ran (trafienia sprzed restartu)", _pins(e) == 0)
 	e.free()
 
-func _join(hp: float, hits: int) -> Node3D:
+## Ile ran; ciało, które żadnej jeszcze nie miało, nie ma nawet parametru.
+func _pins(e: Node3D) -> int:
+	var n: Variant = _par(e, "pin_n")
+	return 0 if n == null else int(n)
+
+func _join(hp: float, hits: int, washes := 0) -> Node3D:
 	var e: Node3D = Enemy.new()
 	root.add_child(e)
 	e.set("life_seed", 11)
 	e.setup("zerca")
 	_seq = hits
-	_step(e, "idle", {"hp_frac": hp})
-	_step(e, "idle", {"hp_frac": hp})
+	_step(e, "idle", {"hp_frac": hp, "washes": washes})
+	_step(e, "idle", {"hp_frac": hp, "washes": washes})
 	return e
+
+func _bare(s: String) -> String:
+	return s.replace("\t", "").replace("\n", "").replace("\r", "").replace(" ", "")
 
 ## Podmiany w kodzie shadera trafiają: nieaktualny klucz po cichu zostawiał stary wygląd rany.
 func _shader() -> void:
@@ -340,7 +385,7 @@ func _shader() -> void:
 		frag = frag.replace(a, String(W.FLESH[a]))
 	var e := _make()
 	var code: String = (((e.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
-	check("rana Żercy: każda podmiana w shaderze trafia, krew na pysku trzyma się UV", lost.is_empty() and code.contains(frag.strip_edges().left(400)) and not code.contains("wp.x * 140.0"), str(lost))
+	check("rana Żercy: każda podmiana w shaderze trafia, krew na pysku trzyma się UV", lost.is_empty() and _bare(code).contains(_bare(frag)) and not code.contains("wp.x * 140.0"), str(lost))
 	e.free()
 
 func _blood() -> void:
