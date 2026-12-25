@@ -373,4 +373,4 @@ Zamiast jednej powtarzanej linijki dla każdej broni:
 - [x] `src/components/home/CampaignMap.astro`, `src/components/home/Gameplay.astro`, `src/dossier.ts`: zaktualizować opisy stref I–VI (Podziemia MRU, Obiekt 3003 / schrony T-7, Dzwonnik zamiast B2 Kapłan, Kleszcze zamiast Pijawek w II), poprawić `P-64` → `P-83`, dopisać `1.2` do stref Ślepca, zaktualizować akta Stalkera (skupiony ogień spowalnia / rzuca na kolana) oraz zamienić angielskie `Trzosek`/`Trzoski` na `Cutpurse`/`Cutpurses`.
 - [x] `src/radio.ts`: podmienić `K-2` na Petrenkę w `91.4 MHz` i doprecyzować opisy pasm (§8.5).
 - [x] `src/scripts/mimicLogic.ts`: rozdzielić kryptonimy oddziału (`S-1`..`S-4`) od Patrolu Siedem i geofizyk Orłowej.
-- [ ] Mapa ekspedycji (`public/img/map-en-1280.webp`, `map-pl-1280.webp` i źródło w `gameon/art_src/maps_campaign/`): zweryfikować i przy kolejnej iteracji zaktualizować opisy geograficzne (Ziemia Lubuska zamiast Bajkału).
+- [x] Mapa ekspedycji (`public/img/map-en-1280.webp`, `map-pl-1280.webp` i źródło w `gameon/art_src/maps_campaign/`): zweryfikowane i zaktualizowane pod Ziemię Lubuską (Kęszyca Leśna / MRU / Obiekt 3003 Templewo / schrony T-7 / Dzwonnik B2).
