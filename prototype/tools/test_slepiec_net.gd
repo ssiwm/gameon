@@ -4,6 +4,7 @@ extends SceneTree
 ## więc stan wzięty prosto z paczki pokazywał uderzenie w powietrzu, do 17 px przed murem. Od 1.7.1005 klient widzi też zapowiedź (`mind`) i stronę
 ## dźwięku (`way`), a przed szarżą cichy dźwięk: licznik, stronę i piętro, nasłuch w miejscu i zwrot zgodny z ruchem. Czasy z zegara serwera (`LagComp.view_t`), bo na zajętym komputerze obraz idzie wolniej niż klatki. Potem host trzyma Ślepca
 ## w ogłuszeniu, aż wejdzie trzeci proces (`--late`): dołączający widzi je od pierwszego stanu do końca, bez uderzenia, pyłu i pozy biegu.
+## Na początku host zabija jednego śpiącego wroga: ginie też u klienta, a dołączający dostaje go od razu martwego (enemy.gd `_fell`).
 ## Uruchamia `test_net_session.sh`.
 
 const WHO := "Slepiec1"
@@ -29,6 +30,15 @@ func _until(condition: Callable, sec := 30.0) -> bool:
 			return false
 		await physics_frame
 	return true
+
+## Pierwszy z nazwy śpiący wróg mapy poza Ślepcem, ten sam w każdym procesie.
+func _victim() -> Node2D:
+	var best: Node2D = null
+	for n in get_nodes_in_group("enemies"):
+		if n.has_method("fallen_state") and not n.is_in_group("roamers") and not String(n.name).begins_with("Slepiec") \
+				and (best == null or String(n.name) < String(best.name)):
+			best = n as Node2D
+	return best
 
 func _find() -> Node2D:
 	for n in get_nodes_in_group("enemies"):
@@ -70,6 +80,7 @@ func _host(e: Node2D) -> void:
 	var came := [false]                    # trzeci proces rusza zaraz po wyjściu drugiego: na zajętym komputerze łączył się, zanim host zaczął słuchać
 	root.multiplayer.peer_connected.connect(func(_id: int) -> void: came[0] = true)
 	await create_timer(HEAD_START).timeout
+	_victim()._die()
 	e.active = true
 	e._patrolled = true
 	noise.add_noise(0.6, home + Vector2(QUIET_AT, -1.0), "shot")
@@ -111,6 +122,8 @@ func _late() -> void:
 		odd += 1 if int(info["sp"]) != 4 or String(info.get("anim", "")) == "run" else 0
 		await physics_frame
 	_check(seen and odd == 0, "dołączający: ogłuszony od pierwszej paczki, bez cofnięcia do szarży (innych klatek %d)" % odd)
+	var prey := _victim()
+	_check(not prey.alive and not prey.visible and prey.view_info()["gone"], "dołączający: %s zabity przed jego wejściem jest martwy, bez upadku" % prey.name)
 	_check(int(e._beh.slams) == 0, "dołączający: bez łomotu i pyłu uderzenia sprzed wejścia (%d)" % int(e._beh.slams))
 
 ## Cichy dźwięk po prawej (serwer jest ok. 0,1 s dalej niż obraz): licznik i strona, potem marsz bez jednej klatki tyłem i nasłuch w miejscu.
@@ -149,7 +162,9 @@ func _client(e: Node2D) -> void:
 	var wall := _wall(e.global_position, -1.0)
 	var clock := root.get_node("LagComp")
 	var home := e.global_position.x
+	var prey := _victim()
 	await _quiet(e)
+	_check(not prey.alive and not prey.view_info()["gone"], "klient: %s zabity u hosta ginie i u niego" % prey.name)
 	await _until(func(): return absf(e.global_position.x - home) < 0.5, 4.0)
 	var stood := 0.0          # s pozy szarży, zanim ruszył z miejsca
 	var from := NAN
