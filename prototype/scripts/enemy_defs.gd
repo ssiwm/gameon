@@ -23,7 +23,8 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `voice` — gra też głos `voice.death`.
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0). Głos `voice.death` gra każdy, kto go ma;
+##             `voice`: false = woła go samo zachowanie (Podsłuchacz, enemy_listener.gd: present).
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
 ##   hit_r   promień celu [px] dla stożka ciosu i płomienia (Combat.in_cone); domyślnie 0,45 × większy bok ciała. Ćma: rój kłębi się tuż przy
@@ -110,7 +111,6 @@ const DEFS := {
 		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
 			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
 			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
-		"death_fx": {"voice": true},            # przedśmiertny świst z `voice.death`; do etapu 5 ginął bez głosu
 		"warm": [["slepiec_claw", 3], ["slepiec_click", 4], ["slepiec_hurt", 3], ["slepiec_step", 5]],
 	},
 	# Podsłuchacz (GDD §7.1): stoi nieruchomo i nasłuchuje; zobaczy albo usłyszy — krzyczy i ściąga hordę.
@@ -132,6 +132,7 @@ const DEFS := {
 		"voice": {"listen": ["podsluchacz_listen", 2, -6.0, 1.0], "catch": ["podsluchacz_catch", 2, 0.0, 1.0], "inhale": ["podsluchacz_inhale", 2, 0.0, 1.0],
 			"scream": ["podsluchacz_alarm", 2, -3.0, 1.0], "field": ["podsluchacz_field", 2, -3.0, 1.0], "hurt": ["podsluchacz_hurt", 2, -4.0, 1.0],
 			"death": ["podsluchacz_death", 2, -4.0, 1.0], "sleep": ["slepiec_sleep", 3, -6.0, 1.25]},
+		"death_fx": {"voice": false},
 	},
 	"wolek": {
 		"tall": "squeeze",
@@ -207,7 +208,7 @@ const DEFS := {
 		"xp": 40, "scrap": 25, "supply": 0.6, "battery": 0.3, "ammo": 0.7, "health": 1.0, "hear_error": 96.0,
 		# własny głos każdej akcji (raport Rzeznik-AAA S1–S3, etap 5): `voice_breath` — zapowiedź dopasowana do czasu zamachu i urwana razem z nim;
 		# `warm` — rodziny tasaka i upadku (enemy_fx.gd, view3d.gd), wczytane przed walką
-		"voice_breath": true, "death_fx": {"voice": true}, "warm": [["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
+		"voice_breath": true, "warm": [["rzeznik_swing", 3], ["rzeznik_chop", 3], ["rzeznik_clang", 3], ["rzeznik_fall", 2]],
 		"voice": {"attack": ["rzeznik_heave", 2, -0.5, 1.0], "charge": ["rzeznik_charge", 2, -1.5, 1.0], "alert": ["rzeznik_alert", 2, -0.5, 1.0], "daze": ["rzeznik_hurt", 3, -4.0, 1.0],
 			"crash": ["rzeznik_hurt", 3, -5.0, 0.92], "recover": ["rzeznik_recover", 2, -2.5, 1.0], "cut": ["rzeznik_cut", 2, -5.0, 1.0], "skid": ["rzeznik_skid", 2, -6.5, 1.0], "climb": ["rzeznik_leap", 2, -3.0, 1.0],
 			"death": ["rzeznik_death", 2, -2.5, 1.0], "sleep": ["rzeznik_sleep", 3, -3.0, 0.92]},
