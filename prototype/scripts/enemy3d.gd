@@ -8721,7 +8721,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	# chwyt, szarpnięcie i obrót z ofiarą: ciało ucieka stopie szybciej niż w marszu, więc resztę drogi robi krok, a nie skok w chwili postawienia
 	var rush := _drag_to != 0.0 and (absf(_drag_dir) < 0.999 or _yank_t < YANK_END or not _drag_lock)
 	# pierwszy raz, po przerwie (cios, skok, poza kadrem: tam kończyny nie liczy podpora) albo przeniesiony daleko: od razu na miejsce
-	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > (EDGE_LOST_RUSH if rush else EDGE_LOST):
+	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > (EDGE_LOST_DRAG if _drag_to != 0.0 else EDGE_LOST):
 		st = {"at": goal, "h": floor_h, "hy": height, "off": shift, "t": 1.0, "rem": 0.5, "from": goal, "h0": floor_h, "lift": 0.0, "up": false}
 		_foot_hold[key] = st
 	elif int(st["n"]) != _edge_n:
@@ -8784,7 +8784,7 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	return target + xf.basis.inverse() * Vector3(d.x, float(st["h"]) - floor_h + float(st["lift"]), d.y)
 
 const EDGE_LOST := 1.6                     ## m: dalej od swojego miejsca stopa staje na nim od razu …
-const EDGE_LOST_RUSH := 4.0                ## … w szarpnięciu dopiero tyle: ciało odjeżdża jej wtedy o ponad 1,6 m i przeskakiwała o 19 px
+const EDGE_LOST_DRAG := 4.0                ## … z ofiarą dopiero tyle: w szarpnięciu i po zeskoku ze stopnia ciało odjeżdża jej o ponad 1,6 m i przeskakiwała o 11–19 px
 const EDGE_RUSH_FAR := 0.55                ## m: … a dalej niż tyle od swojego miejsca nie czeka na drugą stopę
 const EDGE_RUSH_V := 18.0                  ## m/s: najszybszy wymach stopy (3,7 px w klatce 60 kl./s) w obrocie i szarpnięciu z ofiarą
 const EDGE_RUSH_TOL := 0.12                 ## m: w obrocie i szarpnięciu z ofiarą stopa ląduje od razu tylko tak blisko celu
