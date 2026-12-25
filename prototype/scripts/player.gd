@@ -948,7 +948,7 @@ var _drag_dir := 0.0                   ## −1…1: kierunek drogi Żercy, wygł
 var _drag_last := NAN                  ## px: x Żercy w poprzedniej klatce
 var _drag_at := Vector2.ZERO           ## px: pozycja obrazu przy Żercy (po puszczeniu obraz z niej wraca)
 var _drag_vf := -1                     ## klatka ostatniego `_drag_step`
-## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1059 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
+## Ciało ciągniętego na gruncie (raport Zerca-AAA etap 2, O4): do 1.7.1064 leżało poziomo na wysokości stóp Żercy — na stopniu wisiało w pustce
 ## albo wchodziło w ścianę. Teraz ciało to sztywna bryła o kształcie pleców (DRAG_UNDER) oparta na profilu gruntu pod nim i na trzymanych kostkach (`drag_line`).
 const DRAG_HOLD := -3.0                ## px za pozycją leżącego (ku Żercy): trzymane kostki
 const DRAG_SLACK := 6.0                ## px: o tyle niżej niż stopy Żercy mogą zejść trzymane kostki (Żerca stoi już stopień wyżej)
