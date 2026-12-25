@@ -235,7 +235,7 @@ na 1.1 wcześniej 35 / 40, przy odnowieniu 0 to samo miejsce).
 - **`MINING_PLAN.md` (kopalnia FPP z wokseli) — zrobione 2026-12-09 (decyzja 4):** plan „zatwierdzony” 2026-10-18, Etap 0 nigdy nie ruszył,
   a wymaga wyjątku od symulacji 2D i dużej pracy wydajnościowej w czasie, gdy E3 walczy o płynność. Strefy D5 dały w 2.5D rdzeń tej
   fantazji i działają w co-op. Przeniesiony do `docs/plans/MINING_PLAN.md` ze statusem „odłożony”; jego pomysły (sektory z kartami, łuki,
-  lampy, wagonik) to bank pomysłów dla Strefy III „Kopalnia Kości” w 2.5D.
+  lampy, wagonik) to bank pomysłów dla Strefy III „Podziemia MRU” w 2.5D.
 
 ## 6. Karta celów kopania
 
