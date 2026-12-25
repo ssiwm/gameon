@@ -39,4 +39,7 @@ Model stoi prosto (stary miał garb w siatce) — garb i przysiad daje profil `h
   1,0–1,6 m (zniknął ostry płat pod uniesionym ramieniem). Kości łachmana (`rag_*`), rąk i stóp zostają nietknięte. Siatka i liczba trójkątów bez zmian.
 - **Skóra** (`enemy_skin.py`, `GHOUL`), nakłada ją `bake_enemy_ao.py --only=slepiec` po wypieku AO: mokre mięso z włóknami, sucha i ciemniejsza kość czaszki,
   brudna tkanina, ciemne palce i pazury. Mapa normalnych bezstratnie w WebP (`slepiec_normal.webp`).
-- Kolejność po każdej zmianie: `rig_secondary.py` → `bake_enemy_ao.py --only=slepiec` → import → `tex_vram.py` → import.
+- **Żuchwa** (`rig_jaw.py`, 1.7.1051): kość `jaw` pod czaszką, wybór autora (raport D3, wariant C, 44°). Łata gotowy GLB bez Blendera: siatka, UV i tekstury
+  zostają co do bajta, zmieniają się wagi żuchwy (auto-rig dał jej wagi szyi). Rusza nią `blind_motion.gd` (`jaw`). Bez tego kroku model traci żuchwę,
+  a `test_slepiec_listen.gd` to zgłasza.
+- Kolejność po każdej zmianie: `rig_secondary.py` → `bake_enemy_ao.py --only=slepiec` → `rig_jaw.py` → import → `tex_vram.py` → import.
