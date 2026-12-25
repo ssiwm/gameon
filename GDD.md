@@ -16,7 +16,7 @@
 
 ## 1. High concept
 
-Rok 1987. Oddział specjalny „Cicha Godzina" wkracza do zamkniętego kompleksu **Obiekt 86** na Syberii, gdzie radziecki program biologiczny obudził coś, co poluje dźwiękiem. Strzelasz jak w *Contrze*, ale **każdy strzał, krzyk i bieg przywołują Istotę, której nie da się zabić**.
+Październik 1987, zachodnia Polska (Ziemia Lubuska). W zamkniętej, wykreślonej z map enklawie Północnej Grupy Wojsk Armii Radzieckiej — między **Kęszycą Leśną**, podziemiami **MRU** a tajnym składem atomowym **Obiekt 3003 (Templewo)** — zamilkł utajniony węzeł **Obiekt 86**. W las wchodzi czteroosobowy oddział specjalny **„Cicha Godzina”**. Strzelasz jak w *Contrze*, ale **każdy strzał, krzyk i bieg przywołują Istotę, której nie da się zabić**.
 
 > **Pitch sprzedażowy (jedno zdanie):** „Contra spotyka Lethal Company — run-and-gun, w którym twoja własna krzycząca ekipa jest najgroźniejszym wrogiem."
 
@@ -38,22 +38,21 @@ Rok 1987. Oddział specjalny „Cicha Godzina" wkracza do zamkniętego kompleksu
 
 ## 3. Setting i fabuła
 
-**Miejsce:** ZSRR, okolice jeziora Bajkał, jesień 1987. Kompleks **Obiekt 86** — połączenie kopalni, wioski górniczej, laboratoriów biologicznych i reaktora. Oficjalnie: kopalnia uranu. W rzeczywistości: program badawczy nad organizmem z rdzenia meteorytu tunguskiego — **„Pierwszym Głosem"**.
+> Pełna biblia świata, chronologia (1945–1987), słownik nazw PL/EN i kanoniczne teksty: **[`LORE.md`](LORE.md)**.
 
-**Incydent:** 14 dni przed akcją cała obsada Obiektu 86 przestała nadawać. Ostatnia transmisja to 40 sekund oddechu i czyjś głos mówiący do mikrofonu: *„Nie strzelajcie. On nie widzi. On słyszy."*
+**Miejsce:** PRL, zachodnia Polska (Ziemia Lubuska), październik 1987. Zamknięta, eksterytorialna enklawa PGW Armii Radzieckiej obejmująca garnizon łączności w **Kęszycy Leśnej** (3. Samodzielna Warszawska Brygada Łączności), podziemia przedwojennego **Międzyrzeckiego Rejonu Umocnionego (MRU)** oraz tajny radziecki skład broni jądrowej **Obiekt 3003 (Templewo / Wędrzyn)** (program „Zamierzenie 3000”, schrony T-7 i „Granit”). Wewnątrz strefy działa utajniona jednostka techniczno-łącznościowa **Obiekt 86 (Lab 3)**, rozbudowująca eksperymentalną sieć łączności troposferycznej **BARS** (1987).
 
-**Cel fabularny:** drużyna ma potwierdzić likwidację kompleksu (ładunki atomowe), ale odkrywa, że Pierwszy Głos nie jest organizmem — jest **anteną**, a cała okolica jego uchem.
+**Zjawisko:** Podczas drążenia szybu kablowego pod zamurowanym w 1945 r. odcinkiem MRU brygady przebiły poniemiecki beton i obudziły niewyjaśnioną podziemną anomalię — **„Pierwszy Głos”**. Gdy obsada Obiektu 86 nakazała radiostacji nadawać ciągłą nośną BARS 24/7, żeby „zagłuszyć” buczenie z ziemi, nośna sprzęgła się z podziemną siecią żył i zamieniła cały pas lasu w żywą antenę. Pochodzenie anomalii z 1945 r. pozostaje celowo niewyjaśnione.
 
-**Struktura narracji:** 6 stref, narracja przez radio (nadająca wciąż obsada? ich głosy?), znajdźki (taśmy, listy robotników, od 1.7.684 marki lampowe górników — mosiężne żetony z lampowni, wyrywane z hełmów na skorupie Łupacza), dialogi NPC-ów uratowanych w misjach.
+**Incydent:** 2 października 1987 r. cała obsada Obiektu 86 przestała nadawać, a warta w schronie T-7 Obiektu 3003 otworzyła pancerne wrota, słysząc przez radiotelefon podrobiony głos dowódcy. Ostatnia przechwycona transmisja (**#14/87**, 87,1 MHz) to 40 sekund oddechu i szept tuż przy mikrofonie: *„Nie strzelajcie. On nie widzi. On słyszy.”* Wysłany tego samego wieczoru zwiad — **Patrol Siedem (JW 2187)** — zaginął w lesie. Czternaście dni później (16 X 1987) w strefę wchodzi tajny oddział specjalny **„Cicha Godzina”** (*Squad “Silent Hour”*).
 
-### Postacie grywalne (4)
+**Cel fabularny:** Odnaleźć ślad Patrolu Siedem, przebić się przez podziemia MRU do Obiektu 86 i komór T-7 Obiektu 3003, a jeśli kompleksu nie da się odzyskać — potwierdzić lub dokończyć jego likwidację, zanim cokolwiek opuści zamknięty kwadrat. Po drodze oddział odkrywa, że Pierwszy Głos nie jest pojedynczym potworem — jest **żywą anteną**, a cała enklawa jego uchem.
 
-| Postać | Rola | Unikalny gadżet | Charakter |
-|--------|------|-----------------|-----------|
-| **Borsuk** | Dowódca / wszechstronny | Radio taktyczne: 1× ping ujawniający wrogów | Weteran Afganistanu |
-| **Igła** | Sanitariuszka / szybka | Strzykawka adrenaliny: revive na dystans | Cyniczna, opanowana |
-| **Wulkan** | Granadier / tank | Tarcza balistyczna (stawiana, 8 s) | Głośny, dosłownie i w przenośni |
-| **Sowa** | Snajperka / skradanie | Skaner ciszy: pokazuje promień słuchu wrogów | Mówi szeptem, także w intrukcji |
+**Struktura narracji:** 6 stref, narracja przez radio (centrala nasłuchu, przechwycone transmisje, martwe pasma), znajdźki (taśmy magnetofonowe obsady i patrolu, od 1.7.684 mosiężne marki lampowe górników wyrywane ze skorupy Łupacza) oraz uratowani ocalali.
+
+### Oddział „Cicha Godzina” (operatorzy)
+
+Gracze tworzą własnych operatorów (wygląd, kryptonim, perki w szafkach śluzy; `prototype/scripts/characters.gd`) zamiast sztywnych bohaterów z imionami. Pierwotny szkic 4 przypisanych postaci (Borsuk, Igła, Wulkan, Sowa) został zastąpiony wspólną pulą narzędzi drużynowych i perków; kryptonim **„Sowa” (OWL)** pozostał nazwą skanera ruchu (§6.6).
 
 ---
 
@@ -287,12 +286,12 @@ względem tabel powyżej — **wartości z kodu są nadrzędne** (`scripts/weapo
 | **Trzosek** | 30 | szybka | Wataha 3–6, biegnie wprost; po zauważeniu gracza staje na ok. 0,4 s (odwraca się, oczy żarzą się, cichy warkot) — czytelny sygnał „zauważył cię"; w walce stoi nisko, z łbem poniżej barków, a siada i kładzie się tylko bez celu (od 1.7.912); w zapowiedzi kłapnięcia obraca się za graczem do 0,1 s przed ciosem, więc uskok w ostatniej chwili zostawia go z zębami w powietrzu; gryzie z krótkiego doskoku (od 1.7.913): staje na długość pyska, rzuca się, zamyka zęby na nodze, szarpie i jednym susem odskakuje przodem do gracza; wataha wchodzi po kolei — dwa wilki ranią tak często jak jeden (co 1,3 s), trzy i więcej co 0,75–0,9 s, a od 1.7.914 gryzie ten, kto najdłużej czeka; po jednej stronie gracza stoją najwyżej dwa, trzeci obiega stojącego przez głąb sceny (za jego plecami, bez ciosu) na drugą; czekający stoją 40 i 57 px od gracza, powarkują, co 1–2 s robią krok albo pozorowany doskok; biegną trzema pasami w głębi i różnią się wielkością, odcieniem i bliznami; co drugie kłapnięcie wyprzedza gracza biegnącego wprost na wilka, a kto minął już jego łeb, nie obrywa; od 1.7.915 ma masę: rozpędza się w 0,12 s, a przeskoczony sunie jeszcze ok. 7 px, zanim zawróci, przed skokiem przysiada na 0,05–0,1 s, kula spycha go i kuli, a ciężkie trafienie, które nie zabija (PELLET-8, co najmniej dwie śruciny SPREAD-12 naraz, wybuch), przewraca go na bok na 0,6 s; w biegu słychać jego łapy i pazury; od 1.7.916 dobiega susami: z ok. 9–4 m od gracza co ok. 1–2 s przysiada na 0,15 s i rzuca się długim, płaskim skokiem — przysiad to chwila na celny strzał, a ogień ciągły zatrzymuje najwyżej jednego, bo pozostali przez pół sekundy biegną o 15% szybciej i go mijają; watahę od trzech wilków prowadzi **przewodnik** — większy, z jasnymi kolcami i dwiema bliznami: pierwszy wstaje na hałas i on nawołuje, a siłę ma taką jak reszta; od 1.7.917 ciało pokazuje walkę: do trzech ran tam, gdzie trafiły kule, krew na pysku po udanym ugryzieniu, para z pyska po biegu i nitka śliny w postawie bojowej; nieobudzona wataha siedzi albo leży, a przy ciałach Patrolu jedzący stoi nad zwłokami i słychać z bliska, jak szarpie i mlaszcze (`TRZOSEK_REST_PLAN.md`); kto pierwszy zauważy gracza, daje znać kolegom z watahy w ok. 14 m (dwa krótkie szczeknięcia), więc schodzą się razem, a śpiący wstają falą, od najbliższego (najdalszy po ok. 0,6 s); gracza za barykadą z desek (od 1.7.489) drapią od swojej strony — wolno i głośno, ale w końcu ją rozbiją (od 1.7.916 pierwszy opiera się o deski i rwie je pazurami na przemian, drugi węszy i kopie pod nimi); **morale:** śmierć przewodnika i kolegi w ciągu ok. 3 s albo trzech z watahy w ciągu ok. 4 s rozbija resztę: słychać jeden skowyt, każdy wilk ucieka do innej kryjówki (2–2,8 s, potem wracają), a zapędzony w róg odwraca się, warczy i po 0,6–0,8 s atakuje | Ogień ciągły, maczeta; mocne ogłuszenie (strzelba, szyna, harpun) przerywa jego cios w zapowiedzi, a strzelba z bliska przewraca |
 | **Wołek** | 140 | wolna | Tankuje (pancerz 3 na trafienie; od 1.7.402 śrut traci go raz na cały strzał, nie na każdą śrucinę), potężny cios; szarża po poziomie, rzut skrzynią także w górę i w dół (do ok. 10 kafli różnicy poziomów); bez skrzyni w pobliżu rzuca **głazem** (0,5 HP — dwa trafienia = jedno serce, przerwa 8 / 5 / 3,2 s wg trudności); barykadę z desek łamie szarżą albo kilkoma ciosami pięści, kratka wentylacji go zatrzymuje (od 1.7.489). Pod kratą niższą niż on (2 kafle nad podłogą) przechodzi schylony, a strefa trafień ma wtedy wysokość prześwitu; szarża przez taką kratę przechodzi (od 1.7.827). Z dołu, z którego pieszo nie wróci na swoje miejsce (szyb do drezyny 1.2), po chwili wyskakuje jak Rzeźnik, a głazem rzuca łukiem znad głowy także wtedy, gdy prostą do gracza na krawędzi zasłania róg gruntu (od 1.7.833). **Rytm walki (od 1.7.892):** pojedyncza kula go nie chwieje — obrażenia po pancerzu napełniają pasek równowagi (30, wycieka 18/s), a pełny zachwiewa go na 0,8 s (przerywa zapowiedź rzutu, szarży i ciosu; potem 3 s spokoju); w szarży jest na to odporny. Szarża rusza z rozpędu (0,22 s od 35% prędkości), kończy się poślizgiem (0,45 s, ok. 1,5 kafla), a trafiony nią gracz odlatuje (220 px/s) i Wołek hamuje zamiast przebiec przez niego. Ogłuszony otrząsa się w ostatnich 0,4 s. „Zauważył cię” to 0,7 s ryku, którego kula nie przerywa. Kroki słychać i czuć (pył, wstrząs kamery), a cios pięściami w grunt zostawia ślad, pył ze stropu i wstrząs. **Czytelne ataki (od 1.7.893):** każda zapowiedź ma własny głos — szarża prychnięcie, rzut (skrzynia i głaz) stęk wysiłku, cios ryk; przed szarżą (0,7 s) odchyla się z parą z nozdrzy, opada na kostki dłoni i dwa razy grzebie nogą, a szarżuje galopem na kostkach (nisko, rogami naprzód), z tąpnięciem pary dłoni i pary stóp. **Rzut z dłoni (od 1.7.894):** po skrzynię podchodzi tempem chodu (do 60 px, tylko na swoim poziomie, nie tę, na której stoi gracz) i staje 18 px od jej środka, schyla się, chwyta ją oburącz za boki i dźwiga nad głowę, a gdy cel jest za plecami, w połowie zapowiedzi się odwraca; skrzynia i głaz lecą z punktu dłoni (dotąd skrzynia przyciągana z odległości, lot z ramienia). Gdy nie dojdzie w 1,6 s, pomija tę skrzynię przez 8 s; pełna równowaga przerywa podejście. **Ciało (od 1.7.895):** przepaska kołysze się w marszu, a klatka osiada przy każdym kroku; kula w głowę szarpie mu głową, a śrut i wybuch odrzucają tułów i zmuszają do kroku. Rany zostają na skórze tam, gdzie trafiły kule, krew z nich spływa w dół, rany rosną, gdy traci zdrowie, a poniżej ok. 45% zdrowia ciężko dyszy — ciało jest paskiem zdrowia w świecie | Unik, strzelba w plecy (mocne ogłuszenie chwieje go od razu), ogień ciągły przed szarżą |
 | **Skoczek** | 40 | skok | Wisi pod stropem. Gracz ok. 6 m od niego budzi poruszenie na 0,5–0,7 s (zgrzyt pazurów słyszalny z bliska, pył i okruchy spod łap, głowa za graczem, odblask oczu w snopie latarki); potem puszcza strop nad tym, kto stoi albo jest pod nim, i spada w pion — idący dalej go mija, cofnięcie się go uspokaja (od 1.7.925). Na ziemi staje na długość łap, z 3–5 m doskakuje z przysiadu (pazury w locie), ląduje na czterech łapach; po 2–3 ciosach albo mocnym trafieniu skacze pod strop (do ok. 4 kafli nad głową) i znów czeka w zasadzce, najwyżej 2 razy (od 1.7.926). Własny głos: syk z klekotem w poruszeniu, wrzask w locie zasadzki, klekot przed ciosem i doskokiem, chrzęst pazurów przy lądowaniu, suchy stukot pazurów w biegu; trafienie szarpie łapami po stronie strzału, mocne odrzuca go w krótkim odskoku w tył (ok. 0,7 m), rany zostają na ciele (od 1.7.927) | Ciągły ogień w górę, FALCON; nie stawać pod nim — syk nad głową to poruszenie, iść dalej albo się cofnąć; przysiad z kilku metrów to zapowiedź doskoku — cofnąć się albo strzelać |
-| **Pijawka** | 15 | pełznie | Dopada, wysysa HP, QTE (30 s) | Maczeta, strzał w twarz kolegi? (friendly fire) |
+| **Kleszcz** *(dawniej mała Pijawka)* | 15 | pełznie | Dopada w piwnicach i zalanych komorach, wysysa HP, QTE (30 s). Przemianowany, by nie mylić się z bossem B1 (Pijawką) | Maczeta, strzał kolegi (ryzyko krzyku) |
 | **Ślepiec** | 100 | węszy | **Nie widzi — słyszy.** Idzie w okolice ostatniego hałasu (z błędem lokalizacji — z daleka i przy cichych dźwiękach mniej dokładnie), po dojściu **przeszukuje okolicę** (±4 m, 6 s): idzie z wyciągniętą dłonią, a przed zawróceniem staje i nasłuchuje; gdy nic nie znajdzie, stoi chwilę ze spuszczoną głową i wraca. Cichy dźwięk podrywa mu głowę **w górę**. Na **głośny dźwięk w 19 m** (rozgrzana M-83 i głośniejsze: strzelba, granat, krzyk) głowa spada **w dół**, w przysiad, i po 0,45 s (łatwy 0,59, trudny 0,36) **szarżuje** w jego stronę (do 1,4 s, 2,4× szybciej, z błędem celu; 2 obrażenia za cios, na zmianę prawą i lewą łapą, tylko przed sobą; skacze przez przeszkody). Gdy nikogo nie wyczuje, hamuje tuż przed miejscem dźwięku, staje i nasłuchuje. Rozpędzony wpada na ścianę i stoi **ogłuszony 0,9 s**, także gdy hałas był tuż przed nią; próg o kafel tylko przerywa szarżę, bez ogłuszenia. Kroki w błocie i oleju go nie budzą. **Słychać go:** klika, gdy nasłuchuje, klekocze przed szarżą, wrzeszczy, gdy rusza, a przed ciosem charczy | Kucnij i przejdź; wabik pod ścianą; harpun |
 | **Podsłuchacz** | 35 | stoi | Nieruchomy „słuchacz" — widzi (240 px) albo słyszy (kroki z bliska, strzały z dalej); po zapowiedzi 0,9 s (dłuższej o 30%, gdy tylko usłyszał) **krzyczy**: przez 1,4 s stoi w **polu ochronnym (−90% obrażeń; tuż przed końcem rzednie i pęka na odłamki)**, a horda w 26 m budzi się **falą** (dalsi później) i idzie na krzyk. Kolejne krzyki sięgają bliżej, po trzecim milknie do uspokojenia (12 s). W krzyku nie obraca się za graczem. Nie obraca się też za graczem, o którym nie wie, ale widzi we wszystkie strony i do zauważonego odwraca się w 0,3 s. Gdy czuwa i trafi go ktoś, kogo nie widzi, odwraca się w stronę strzału. Co trzeci (na 1.2 trzech z ośmiu, na 1.3 jeden z trzech; miejsca z ziarna mapy) zaczyna misję we śnie: siedzi skulony z przygaszonymi oczami, chrapie, nie widzi i słyszy słabiej. Budzi go hałas, światło latarki, wybuch albo trafienie; wstaje 0,7 s i dopiero wtedy zaczyna zapowiedź krzyku (od 1.7.1027). Hałas niedosłyszany zwraca ku sobie jego głowę i uszy — ostrzeżenie bez alarmu; uszy stają, gdy usłyszał, i kładą się tuż przed krzykiem (od 1.7.1011). Słychać go: z bliska oddech, przy zapowiedzi trzask, a ostatnie 0,7 s to wdech urwany krzykiem; trafienie w pole brzmi głucho, w ciało — bólem (od 1.7.1025). Pod niską kratą stoi schylony, strefa trafień na wysokość prześwitu (od 1.7.827) | Priorytet: zabić cicho (harpun; maczeta w plecy — zawsze jednym ciosem, od 1.7.1027: śpiącego z każdej strony, czuwającego, gdy patrzy na kolegę albo cię nie widzi) albo w zapowiedzi; w polu przeczekać albo dobić w zwarciu — cios przechodzi przez pole w całości (od 1.7.402) |
 | **Mimik** | 70 | udaje | Udaje kolegę z drużyny: stoi jak żywy z bronią opuszczoną lufą w dół (nigdy nie celuje), z imieniem w kolorze gracza (w co-op kryptonim kolegi, solo — inna postać z ekranu OPERATORZY albo bot), ale bez serduszek; nie oddycha, oczy nie świecą. Z zasięgu słuchu woła o pomoc krzykiem kolegi z trzaskiem radia i rozmytym kierunkiem. Podejście, trafienie albo hałas demaskują go od razu; snop latarki dopiero po ok. 1,5 s ciągłego światła (0,5 s ciemności zeruje licznik) — w snopie odwraca twarz, oczy łapią połysk, a klatka piersiowa zaczyna oddychać. Po demaskacji broń wypada mu z rąk (od 1.7.667, `MIMIC_PLAN.md` M0–M2). **Mimik-zwłoki** (od 1.7.669, M5): na 1.2 i 1.3 jeden z gniazd zwłok (losowanie z ziarna mapy, to samo u wszystkich graczy) — leży w tej samej pozie i stroju co zwłoki obok, bez etykiety, nie woła; łapie po 0,3 s przeszukiwania [E], budzi go też przejście tuż nad nim (także bot), trafienie albo ok. 2,5 s ciągłego snopu. Zabity zostawia łup ciała, które udawał. **Chwyt z przebrania** (od 1.7.670, M6): pierwszy cios w ciągu 2,5 s po demaskacji to chwyt — przemiana chwyta tego, kto stoi przy nim (przeszukującego); chwycony jest przypięty jak u Pijawki (strzela i bije), dostaje 1 obrażenie na początku i 1 na końcu 1,5 s, potem Mimik odskakuje i walczy zwykłymi, lżejszymi ciosami. Puszcza wcześniej po ciosie wręcz chwyconego (jego strzał nie wystarcza), po ogłuszeniu (strzelba, harpun, kilof) albo po 20 obrażeniach od kolegi lub bota. **Przemiana** (od 1.7.671, M7): demaskacja trwa 0,9 s — szarpnięcie, głowa skręca się za daleko, przedramiona wydłużają się, plecak spada i zostaje na ziemi, mundur szarzeje, skóra blednie z żyłami, oczy rosną; leżący wstaje „wstecz” (jak odwrócony upadek) w stroju zwłok. W tym czasie przyjmuje 25% więcej obrażeń (okno kontry), potem rusza zgarbionym zrywem 110 px/s przez 1,5 s. **Echo krzyku** (od 1.7.672, M8): krzyk G (albo mikrofon) go nie demaskuje — po ok. 0,5 s odpowiada tym samym krzykiem, odrobinę za nisko, z miejsca, w którym stoi albo leży (leżący ciszej, stłumiony, a ciało drga); koledzy, bot i zwłoki milczą, więc krzyk to test „kto to?”. Przebrany nie budzi się z watahą. **Powalony kolega** (od 1.7.673, M9): w co-op (≥ 2 ludzi) Mimik stojący z mapy z szansą 50% (ziarno mapy) leży jak powalony gracz — w modelu postaci kolegi, z jego kryptonimem i odliczaniem wykrwawiania nad sobą; woła o pomoc. Przy próbie podniesienia [E] po 0,3 s się demaskuje i chwyta podnoszącego; wstaje „wstecz” w modelu kolegi. Sygnały: prawdziwy kolega nie leży na karcie drużyny, odliczanie rusza dopiero przy podejściu i staje na 0 s (prawdziwy by się odrodził), oczy w snopie, echo krzyku. Bot go nie podnosi. **Solo** (od 1.7.676): Mimik z mapy nie stoi jak gracz, tylko leży jako zwłoki w swoim miejscu (strój zwłok tej mapy, bez plamy krwi) — jak Mimik-zwłoki; stoi tylko w co-op. Alarm Podsłuchacza nie budzi przebranego Mimika | Stojący: brak serduszek, broń nigdy w górze. Leżący: brak plamy krwi pod ciałem, oczy łapią połysk w snopie, a po ok. 1 s światła klatka piersiowa się unosi. Krzyknij i słuchaj: odpowie echem za nisko. Powalony kolega (co-op): zanim podniesiesz, sprawdź kartę drużyny. Przytrzymaj na nim latarkę albo strzel z dystansu |
 | **Ćma** | 18 | lata | Naturalnej wielkości (ok. 14 cm rozpiętości), szarpany, szybki lot ze zrywami; w snopie latarki świeci. **Rój** (gniazdo 12+ pod sufitem) budzi się od światła, które widzi (latarka, flara, ogień, błysk z lufy strzelby i cięższych, wiązka LR-7); bez ściany po drodze, przez szpary w kładkach przelatuje. Nie gryzie: po krótkiej zapowiedzi nurkuje i **obsiada latarkę** — każda ćma −7,5% zasięgu i jasności snopu i +25% zużycia baterii (do 12: cały rój −90% — zostaje słaba poświata przy szkle — i +300%), a trzepot to hałas przy latarce (ściąga Ślepców; sufit jak przy 4 ćmach). Obudzony rój nie budzi innych wrogów; złom tylko za rozbite gniazdo (4), nie z każdej ćmy. **Zabija ją tylko cios wręcz** (maczeta, kilof — jeden cios zdejmuje każdą ćmę w łuku); kule, śrut, wybuchy, promienie i ogień przez nią przelatują | Tnij rój na latarce maczetą albo kilofem, zgaś latarkę (strząsa rój po 0,8 s) albo rzuć **flarę** w bok — flara i ogień mają pierwszeństwo przed latarką i trzymają przy sobie cały rój, dopóki płoną (zapalona lampa misji `I` też trzyma rój przy sobie, ale latarka bliżej niej wygrywa — stłuczona lampa puszcza rój); zabita tuż przy twarzy sypie pyłem (kaszel = hałas, raz na cios) |
-| **Żyła** | 750 (+250 za każdego człowieka ponad jednego) | rośnie | Splot 5–10 m, rodzi Trzoski. W prototypie: paszcza otwarta tylko chwilę po ataku (macka, fala ogona, plucie do 300 px — od 1.7.551 do 460 px, gdy przez 3 s nikt nie stoi w zasięgu), zamknięta przyjmuje 5%. Od 1.7.552 walczy w krytej hali z bramą z korzeni i stałym kadrem kamery (`VEIN_PLAN.md`); od 1.7.553 po serii ataków albo mocnym ostrzale zanurza się i wynurza w innej z trzech gardzieli (wybór przeciw kampieniu i za obrażenia), pęknięcia zapowiadają wynurzenie, cios wynurzenia 1 HP; od 1.7.554 obraca się do celu (±35°, atak na drugą stronę po obrocie 0,3 s, macka tylko przed siebie), a garb w przejściu oświetlony latarką albo flarą przyjmuje 20% | Ogień, WRATH-4, ładunek |
+| **Żyła** *(Odnoga)* | 750 (+250 za każdego człowieka ponad jednego) | rośnie | Peryferyjna odnoga sieci spod MRU (hala Składu w 1.3; właściwy organizm to boss B3 Matka Żył). Splot 5–10 m, rodzi Trzoski. W prototypie: paszcza otwarta tylko chwilę po ataku (macka, fala ogona, plucie do 300 px — od 1.7.551 do 460 px, gdy przez 3 s nikt nie stoi w zasięgu), zamknięta przyjmuje 5%. Od 1.7.552 walczy w krytej hali z bramą z korzeni i stałym kadrem kamery (`VEIN_PLAN.md`); od 1.7.553 po serii ataków albo mocnym ostrzale zanurza się i wynurza w innej z trzech gardzieli (wybór przeciw kampieniu i za obrażenia), pęknięcia zapowiadają wynurzenie, cios wynurzenia 1 HP; od 1.7.554 obraca się do celu (±35°, atak na drugą stronę po obrocie 0,3 s, macka tylko przed siebie), a garb w przejściu oświetlony latarką albo flarą przyjmuje 20% | Ogień, WRATH-4, ładunek |
 
 ### 7.2 Elity
 
@@ -348,11 +347,11 @@ pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez
 | # | Boss | Strefa | Mechanika |
 |---|------|--------|-----------|
 | 1 | **PIJAWKA** | I | Arena zalana wodą; pod wodą niewidoczna (także przed walką) — flary i latarki ujawniają cień, w ciemności zdradzają ją tylko kręgi na wodzie; 3 fazy, wciąga graczy pod wodę (QTE drużyny); fala przypływu opada, gdy zginie |
-| 2 | **KAPŁAN** | II | Fale krzyku niszczące światło; 4 totemy do zniszczenia; fazy ciszy, gdy boss „nasłuchuje" — nie wolno strzelać |
-| 3 | **MATKA ŻYŁ** | III | Gigantyczny robak w grocie; segmenty z pancerzem, słabe punkty od spodu; sekwencja ucieczki kolejką górniczą |
-| 4 | **BLIŹNIAK** | IV | Mimikuje losowego gracza (broń, sylwetka, linie głosowe); trzeba go zdemaskować (tells: brak cienia, brak oddechu), potem pokonać jego loadoutem |
-| 5 | **KOLEKCJONER** | V | Wrzuca downed graczy do klatek na arenie; drużyna walczy i odbija ich mid-fight; kradnie broń i używa jej |
-| 6 | **PIERWSZY GŁOS** | VI | Żywa antena. Faza 1: mówi głosami drużyny, gracze muszą zachować ciszę (mikrofon!). Faza 2: tarcza reaguje na dźwięk — trzeba **krzyczeć** do mikrofonu, żeby ją przeciążyć. Finał: cisza vs. krzyk |
+| 2 | **DZWONNIK** | II | Strażnik dzwonnicy Martwej Wsi (rozdzielony nazewniczo od elity Kapłana); fale krzyku niszczące światło; 4 totemy akustyczne do zniszczenia; fazy ciszy, gdy boss „nasłuchuje" — nie wolno strzelać |
+| 3 | **MATKA ŻYŁ** | III | Centralny organizm oplatający główne tunele MRU; segmenty z pancerzem, słabe punkty od spodu; pościg podziemną kolejką wąskotorową |
+| 4 | **BLIŹNIAK** | IV | Najdoskonalsza forma Mimika z kwarantanny Lab 3; kopiuje losowego gracza (broń, sylwetka, linie głosowe); trzeba go zdemaskować (brak cienia, brak oddechu), potem pokonać jego loadoutem |
+| 5 | **KOLEKCJONER** | V | Strażnik hali przeładunkowej schronu T-7 w Obiekcie 3003; zamyka powalonych graczy w klatkach technologicznych; drużyna walczy i odbija ich w trakcie starcia; przejmuje broń |
+| 6 | **PIERWSZY GŁOS** | VI | Żywa antena zrośnięta z ekranowaniem i okablowaniem węzła BARS. Faza 1: mówi głosami drużyny, gracze muszą zachować ciszę (mikrofon!). Faza 2: tarcza reaguje na dźwięk — trzeba **krzyczeć** do mikrofonu (lub przyciskiem), żeby ją przeciążyć. Finał: cisza vs. krzyk |
 
 ---
 
@@ -383,7 +382,7 @@ pochylić się. Rozmiar modeli bez zmian. Tylko obraz: zasięg i linia ciosu bez
 **Model rozgrzania lufy (obowiązujący, zastępuje stałe +4/strzał):**
 - Każda broń ma `n_min`, `n_max`, `heat_gain`. Rozgrzanie `h` (0–1) rośnie o `heat_gain` na strzał i spada o 1,2/s. Hałas strzału = `lerp(n_min, n_max, h)`.
 - Efekt: **krótka seria (3–5 strzałów) jest tania** (~6 pkt), **ciągły ogień drogi** (~21 pkt/s → próg 60 po ok. 3 s). To zostawia Contrę — strzelanie seriami i wyjście z cienia — bez zamieniania każdego strzału w alarm.
-- Wartości startowe (prototyp): M-83 `0,6 → 2,6`, gain `0,10`; P-64 `1,0 → 1,6`, gain `0,08`; SPREAD-12 `3,5 → 5,0`, gain `0,40`.
+- Wartości startowe (prototyp): M-83 `0,6 → 2,6`, gain `0,10`; P-83 `1,0 → 1,6`, gain `0,08`; SPREAD-12 `3,5 → 5,0`, gain `0,40`.
 - Wszystkie wartości hałasu pochodzą z jednej tabeli (`weapons.gd` / `noise_manager.gd`) i są identyczne w trybie solo i sieciowym. Stare „połowienie w sieci" usunięte (to było obejście, nie balans).
 - Bieg: **0,5 pkt/s** (dokładnie jak w tabeli). Trafienie gracza: +6 (krzyk bólu), niezależnie od trybu.
 
@@ -448,89 +447,87 @@ Sedno poprawki. Problem: pierwotna wersja traktowała hałas jako coś, czego si
 
 ## 9. KAMPANIA — pełna lista misji
 
-### STREFA I: BÓR CIEMNY (Dark Pinery) — „Zaginiony patrol"
-Las, posterunek, tartak. Kolory: mgła, brąz, zieleń. Wprowadza: strzelanie, skok, latarkę.
+### STREFA I: BÓR CIEMNY (Dark Pinery) — „Zaginiony patrol” (obrzeża Kęszycy Leśnej)
+Bór sosnowy, radiostacja 3. Brygady Łączności, posterunek, tartak, przepompownia pod rzeką. Kolory: mgła, brąz, zieleń. Wprowadza: strzelanie, skok, latarkę.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 1.1 | **Zaginiony Patrol** | Znajdź 6 nieśmiertelników | 2 skrytki ze złomem | Ruch, strzał, latarka. **Tutorial ciszy:** kucz i chodź — pasek Uwagi spada; bród przed polaną (woda chlapie, błoto tłumi kroki, Wołek na skarpie); obóz patrolu: wataha śpi pod zerwanym mostem, cicho tylko górą po konarach. Strażnica: rój ćm pod dachem obsiada latarkę, flara rzucona w bok ściąga go z latarki, a zabić go można tylko ostrzem (lekcja flary i broni białej). **Finał:** zawał w kopalni pod strażnicą, szybem wentylacyjnym przy wylocie jaskini na powierzchnię albo sztolnią pod obozem aż do brodu (otwór za sobą można zabić deskami, deski przy brodzie rozbić) i z powrotem przez obudzony las do wyjścia przy starcie. Po finale za stemplem sztolni rusza w pościg grupa Trzosków — stempel złamany za sobą ich zasypuje (napis „Zasypani: N”, od 1.7.829). **Lekcja hałasu:** po pierwszym nieśmiertelniku Uwaga ≥ 80 (HARD: 95) wywołuje „przechodzącego” Stalkera — wychodzi z ciemności za plecami drużyny, poluje 28 s i znika | Trzoski, Wołki, Kapłan (obóz patrolu) | 8 min |
-| 1.2 | **Przerwa w Nadawaniu** | Uruchom 4 generatory radiostacji | Nie przekrocz 40 Uwagi | Poziom Uwagi, Podsłuchacze. **Cicha droga:** przepustem pod śpiącą watahą na kucaka (wataha słyszy przez ziemię). **Skrót** (od 1.7.830): zasypany właz w piwnicy za zamurowaniem — kilofem w dół do tunelu drezyny. **Tutorial Przesterowania:** użyj Q, żeby odciągnąć stalkera od koledów. **Finał:** nadawanie zasypuje studnię przy stacji, ucieczka tylko drezyną przez tunel (do toru szybem masztu albo włazem w magazynie hali za kratką); wykrwawiony wstaje przy ostatnim generatorze, w ewakuacji przy drezynie | Trzoski, Podsłuchacze, Stalker (skrypt), Rzeźnik (parter pompowni) | 10 min |
-| 1.3 | **Gniazdo** | Zniszcz 4 gniazda, potem zabij matkę gniazd Żyłę (gniazdo niszczy każda broń; od 1.7.566 ogień — strumień HKM-9, amunicja zapalająca, plama ognia — podpala je na ≥ 4 s, płonące traci 8 HP/s i parzy każdego w ok. 1,5 m za pół serca co 1 s; od 1.7.732 zniszczone gniazdo nabrzmiewa 0,28 s i pęka z bryzgiem kwasu — pół serca dla każdego w tym samym zasięgu, kto nie odskoczy) | 2 skrytki ze złomem poza główną trasą (od 1.7.551: antresola Składu, ślepa sala pod tartakiem; pomysł z NPC-zwiadowcą czeka na NPC) | **Pierwsze pełne starcie ze stalkerem** (bez skryptu). Podziemia pod całą mapą, trzy szyby; chodnik między szybem 1 a salą 2 zamyka zawał ziemi (od 1.7.830: przekop ze stemplem albo objazd), a szyb ze startu do sali 1 jest zasypany; punkt kontrolny bossa (od 1.7.552 stały, w przedsionku hali Żyły), wykrwawiony wstaje przy ostatnim zniszczonym gnieździe; walka w hali zamkniętej bramą z korzeni, Stalker dopiero od fazy 3 | Trzoski, Wołki, Podsłuchacze, Żyła, Stalker | 12 min |
-| **B1** | **PIJAWKA** | Zabij bossa | — | Flary ujawniają cień pod wodą | Pijawka, Trzoski | 6 min |
+| 1.1 | **Zaginiony Patrol** | Znajdź 6 nieśmiertelników Patrolu Siedem (JW 2187) | 2 skrytki ze złomem | Ruch, strzał, latarka. **Tutorial ciszy:** kucz i chodź — pasek Uwagi spada; bród przed polaną (woda chlapie, błoto tłumi kroki, Wołek na skarpie); obóz patrolu: wataha śpi pod zerwanym mostem, cicho tylko górą po konarach. Strażnica: rój ćm pod dachem obsiada latarkę, flara rzucona w bok ściąga go z latarki, a zabić go można tylko ostrzem (lekcja flary i broni białej). **Finał:** zawał w starym wyrobisku pod strażnicą (zamurowanym w 1945 r.), szybem wentylacyjnym przy wylocie jaskini na powierzchnię albo sztolnią pod obozem aż do brodu (otwór za sobą można zabić deskami, deski przy brodzie rozbić) i z powrotem przez obudzony las do wyjścia przy starcie. Po finale za stemplem sztolni rusza w pościg grupa Trzosków — stempel złamany za sobą ich zasypuje (napis „Zasypani: N”, od 1.7.829). **Lekcja hałasu:** po pierwszym nieśmiertelniku Uwaga ≥ 80 (HARD: 95) wywołuje „przechodzącego” Stalkera — wychodzi z ciemności za plecami drużyny, poluje 28 s i znika | Trzoski, Wołki, Kapłan (obóz patrolu) | 8 min |
+| 1.2 | **Przerwa w Nadawaniu** | Uruchom 4 generatory radiostacji | Nie przekrocz 40 Uwagi | Poziom Uwagi, Podsłuchacze. **Cicha droga:** przepustem pod śpiącą watahą na kucaka (wataha słyszy przez ziemię). **Skrót** (od 1.7.830): zasypany właz w piwnicy za zamurowaniem — kilofem w dół do tunelu drezyny. **Tutorial Przesterowania:** użyj Q, żeby odciągnąć stalkera od kolegów. **Finał:** nadawanie zasypuje studnię przy stacji, ucieczka tylko drezyną przez tunel (do toru szybem masztu albo włazem w magazynie hali za kratką); wykrwawiony wstaje przy ostatnim generatorze, w ewakuacji przy drezynie | Trzoski, Podsłuchacze, Ślepcy, Mimiki, Stalker (skrypt), Rzeźnik (parter pompowni) | 10 min |
+| 1.3 | **Gniazdo** | Zniszcz 4 gniazda, potem zabij Odnogę Żyły (gniazdo niszczy każda broń; od 1.7.566 ogień — strumień HKM-9, amunicja zapalająca, plama ognia — podpala je na ≥ 4 s, płonące traci 8 HP/s i parzy każdego w ok. 1,5 m za pół serca co 1 s; od 1.7.732 zniszczone gniazdo nabrzmiewa 0,28 s i pęka z bryzgiem kwasu — pół serca dla każdego w tym samym zasięgu, kto nie odskoczy) | 2 skrytki ze złomem poza główną trasą (od 1.7.551: antresola Składu, ślepa sala pod tartakiem; pomysł z NPC-zwiadowcą czeka na NPC) | **Pierwsze pełne starcie ze stalkerem** (bez skryptu). Podziemia pod całą mapą, trzy szyby; chodnik między szybem 1 a salą 2 zamyka zawał ziemi (od 1.7.830: przekop ze stemplem albo objazd), a szyb ze startu do sali 1 jest zasypany; punkt kontrolny bossa (od 1.7.552 stały, w przedsionku hali Żyły), wykrwawiony wstaje przy ostatnim zniszczonym gnieździe; walka w hali zamkniętej bramą z korzeni, Stalker dopiero od fazy 3 | Trzoski, Wołki, Podsłuchacze, Mimiki, Żyła (Odnoga), Stalker | 12 min |
+| **B1** | **PIJAWKA** | Zabij bossa w zalanej przepompowni pod rzeką | — | Flary ujawniają cień pod wodą; po walce na 106,8 MHz przebija się dzwon ze wsi za rzeką | Pijawka, Trzoski | 6 min |
 
-**Stan w prototypie (1.7.24):** zaimplementowane są **1.2 „Przerwa w Nadawaniu"** (w v2 — 1.7.25 — **4 generatory** na mapie 288×44, skok Uwagi po ostatnim, lekcja Q na Stalkerze, cel poboczny „Uwaga < 40") i **1.3 „Gniazdo"** (gniazda + Żyła zamiast Pijawki). Kampania gra je po kolei (1.2 → kryjówka → 1.3 → kryjówka → od początku); w 1.2 powrót to **ucieczka drezyną** (1.7.26); brakuje 1.1 „Zaginiony Patrol" i bossa Pijawki. **(Aktualizacja od 1.7.54:** kampania `z1_m1 → z1_m2 → z1_m3 → z1_b1` ma wszystkie trzy misje i bossa Pijawkę, więc Strefa I jest kompletna; ten akapit opisuje stan z 1.7.24.)
-
-**Nagroda strefy:** odblokowanie sklepu broni (SPREAD-12, PELLET-8), postać Igła. **(Stan 1.7.392:** SPREAD-12 jest od startu, PELLET-8 i pozostałe bronie kupuje się w warsztacie od początku, Pijawka daje SPECTER-1 jako trofeum; postaci grywalnych z imionami w EA nie ma — wygląd wybiera się w szafkach.)
+**Stan w prototypie:** od 1.7.54 kampania `z1_m1 → z1_m2 → z1_m3 → z1_b1` obejmuje wszystkie trzy misje i bossa Pijawkę (Strefa I jest kompletna). SPREAD-12 jest od startu, PELLET-8 i pozostałe bronie kupuje się w warsztacie, a Pijawka odblokowuje SPECTER-1 jako trofeum.
 
 ---
 
-### STREFA II: MARTWA WIEŚ (Dead Village) — „Nie budź wioski"
-Niszczejąca wioska górnicza, cerkiew, piwnice. Nowy wróg: Ślepcy (słuch), Mimiki.
+### STREFA II: MARTWA WIEŚ (Dead Village) — „Nie budź wioski” (wysiedlona wieś przy poligonie Wędrzyn)
+Wysiedlona po wojnie poniemiecka wieś za rzeką, dzwonnica, zalane piwnice z ocalałymi z obrzeży garnizonu.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 2.1 | **Cisza** | Przeprowadź drużynę przez wioskę bez alarmu | „Duch" — zero wykrycia | Szept, przejście obok Ślepców | Ślepcy, Trzoski | 10 min |
-| 2.2 | **Piwnice** | Uratuj 4 ocalałych z piwnic | Znajdź pamiętnik górnika | Dźwiganie rannych NPC; pierwszy Mimik udaje ocalałego | Mimiki, Pijawki, Wołki | 12 min |
-| 2.3 | **Dzwon** | Ochroniaj dzwonnicy, potem uciekaj | Zniszcz 2 gniazda | Dzwon budzi hordę; obrona 3 fali | Horda, Kapłan (elita), Stalker | 12 min |
-| **B2** | **KAPŁAN** | Zniszcz 4 totemy i zabij bossa | — | Fazy ciszy: nie wolno strzelać | Kapłan, Trzoski | 7 min |
+| 2.1 | **Cisza** | Przeprowadź drużynę przez wioskę bez alarmu | „Duch” — zero wykrycia | Szept, przejście obok Ślepców | Ślepcy, Trzoski | 10 min |
+| 2.2 | **Piwnice** | Uratuj 4 ocalałych z piwnic | Znajdź pamiętnik górnika | Dźwiganie rannych NPC; Mimik udaje ocalałego | Mimiki, Kleszcze, Wołki | 12 min |
+| 2.3 | **Dzwon** | Obroń dzwonnicę, potem uciekaj | Zniszcz 2 gniazda | Dzwon zaczyna bić od drgań i budzi hordę; obrona 3 fal | Horda, Kapłan (elita), Stalker | 12 min |
+| **B2** | **DZWONNIK** | Zniszcz 4 totemy akustyczne i zabij bossa | — | Fazy ciszy: nie wolno strzelać | Dzwonnik, Trzoski | 7 min |
 
-**Nagroda strefy:** SINEW-6 (harpun), FALCON-6, postać Wulkan.
+**Nagroda strefy:** SINEW-6 (kusza), FALCON-6.
 
 ---
 
-### STREFA III: KOPALNIA KOŚCI (Bone Mine) — „Zjazd w ciemność"
-Sztolnie, windy, podziemne jezioro. Zarządzanie światłem i bateriami.
+### STREFA III: PODZIEMIA MRU (Bone Tunnels) — „Zjazd w ciemność” (główna linia fortyfikacji)
+Przedwojenne tunele Międzyrzeckiego Rejonu Umocnionego, szyb windowy, zalane syfony i podziemna kolejka wąskotorowa. Zarządzanie światłem i bateriami.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 3.1 | **Zjazd** | Przetrwaj 3 fale na opadającej windzie | Bez utraty apteczki zespołowej | Arena obronna w ruchu | Trzoski, Skoczkowie, Rzeźnik | 10 min |
-| 3.2 | **Ciemność** | Znajdź 3 bezpieczniki | Odnajdź zaginionych górników | Zarządzanie baterią: ładowarki co 90 s | Ślepcy, Skoczkowie | 12 min |
-| 3.3 | **Żyły** | Zniszcz sieć żył (5 węzłów) | Przejedź kolejką bez śmierci | Sekcja kolejki: strzelanie w ruchu | Żyły, Trzoski, Wołki | 12 min |
-| **B3** | **MATKA ŻYŁ** | Przetrwaj pościg i zabij bossa | — | Fazy z pancerzem segmentów; ucieczka kolejką | Matka Żył | 8 min |
+| 3.1 | **Zjazd** | Przetrwaj 3 fale na opadającej windzie szybowej | Bez utraty apteczki zespołowej | Arena obronna w ruchu | Trzoski, Skoczkowie, Rzeźnik | 10 min |
+| 3.2 | **Ciemność** | Znajdź 3 bezpieczniki w zalanych komorach | Odnajdź ślad zaginionej brygady | Zarządzanie baterią: ładowarki co 90 s | Ślepcy, Skoczkowie | 12 min |
+| 3.3 | **Żyły** | Zniszcz sieć żył (5 węzłów) | Przejedź kolejką bez śmierci | Sekcja kolejki wąskotorowej: strzelanie w ruchu | Żyły, Trzoski, Wołki | 12 min |
+| **B3** | **MATKA ŻYŁ** | Przetrwaj pościg i zabij centralny organizm | — | Fazy z pancerzem segmentów; pościg kolejką przez główne tunele MRU | Matka Żył | 8 min |
 
-**Nagroda strefy:** HKM-9 (miotacz), WRATH-4 (granatnik), postać Sowa.
+**Nagroda strefy:** HKM-9 (miotacz), WRATH-4 (granatnik).
 
 ---
 
-### STREFA IV: OBIEKT 86 (Facility 86) — „Kwarantanna"
-Laboratoria, kwatery, serwerownia. Automatyczne turret-y z czasów ZSRR. Mimiki w pełnej krasie.
+### STREFA IV: OBIEKT 86 (Facility 86) — „Kwarantanna” (podziemny węzeł BARS i Lab 3)
+Dwupoziomowy bunkier łączności z klatkami Faradaya, pracownie Lab 3, serwerownia nasłuchu. Automatyczne wieżyczki z czasów Układu Warszawskiego. Zwrot fabularny: nośna BARS zamieniła cały sektor w żywą antenę.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 4.1 | **Kwarantanna** | Uratuj naukowca z bloku B | Wyłącz 3 turret-y | Turret-y: skradanie lub EMP (ładunek) | Turret-y, Trzoski, Wołki | 12 min |
-| 4.2 | **Eksperyment 9** | Pobierz 3 próbki z kwarantanny | Nie zabij ani jednego Ślepca | Jeden gracz **zarażony** — musi dotrzeć do medbay w 5 min (efekt: miga na radarze) | Ślepcy, Mimiki | 13 min |
-| 4.3 | **Wyciek** | Uciekaj w 6 min, zanim strefa zostanie odcięta | Uratuj 2 techników | Zamknięte drzwi, mapy ucieczki, Bliźniak za plecami | Bliźniak (skrypt), Trzoski | 8 min |
-| **B4** | **BLIŹNIAK** | Zdemaskuj i zabij bossa | — | Boss kopiuje loadout gracza | Bliźniak | 7 min |
+| 4.1 | **Kwarantanna** | Uratuj naukowca z bloku B | Wyłącz 3 wieżyczki | Wieżyczki: skradanie lub EMP (ładunek) | Wieżyczki, Trzoski, Wołki | 12 min |
+| 4.2 | **Eksperyment 9** | Pobierz 3 próbki z kwarantanny | Nie zabij ani jednego Ślepca | Jeden gracz z objawami **rezonansu** — musi dotrzeć do punktu medycznego w 5 min (miga na radarze) | Ślepcy, Mimiki | 13 min |
+| 4.3 | **Wyciek** | Uciekaj w 6 min, zanim śluzy odetną sektor | Uratuj 2 techników | Zamknięte śluzy, mapy ucieczki, Bliźniak za plecami | Bliźniak (skrypt), Trzoski | 8 min |
+| **B4** | **BLIŹNIAK** | Zdemaskuj i zabij bossa | — | Boss kopiuje uzbrojenie i głos członka oddziału | Bliźniak | 7 min |
 
-**Nagroda strefy:** SPECTER-1 (railgun), ulepszenia pancerza, finałowa zbroja dla drużyny.
+**Nagroda strefy:** ulepszenia pancerza i wyposażenie specjalne Lab 3.
 
 ---
 
-### STREFA V: SARKOFAG (Reactor Sarcophagus) — „Rdzeń słyszy"
-Reaktor, strefy radiacji, rdzeń. Sekcje zero-hałasu — broń palna = śmierć.
+### STREFA V: SARKOFAG — OBIEKT 3003 (Sarcophagus — Site 3003) — „Rdzeń słyszy” (schrony jądrowe T-7, Templewo)
+Bliźniacze schrony głowic jądrowych T-7 (6°C, suwnice, 4 komory głowic, gazoszczelne wrota odblokowane 2 X przez podrobiony głos dowódcy w radiotelefonie). Sekcje zero-hałasu — broń palna = śmierć.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 5.1 | **Sarkofag** | Włóż 3 pręty paliwowe w wyznaczone miejsca | Zbierz 5 taśm audio | Strefy radiacji: licznik Geigera, skafandry (HP spada w skażeniu) | Wołki, Żyły, Pijawki | 12 min |
-| 5.2 | **Rdzeń** | Wyłącz reaktor (3 panele) | Zero strzałów (osiągnięcie) | **Sekcja ciszy:** każdy strzał = natychmiastowa horda; tylko harpun/maczeta/wabik | Ślepcy, Rzeźnik | 10 min |
-| 5.3 | **Zejście** | Zejdź do gardzieli (platformy) | Bez śmierci | Platforming, spadające fragmenty | Skoczkowie, Trzoski | 10 min |
-| **B5** | **KOLEKCJONER** | Zabij bossa i odbij pojmanych | Uwolnij wszystkich w 1. próbie | Boss porywa downed graczy do klatek | Kolekcjoner, Trzoski | 8 min |
+| 5.1 | **Komory T-7** | Zabezpiecz 3 moduły przy rozszczelnionej komorze głowic | Zbierz 5 taśm z nocy upadku | Strefy skażenia: licznik Geigera, skafandry (HP spada w skażeniu) | Wołki, Żyły, Kleszcze | 12 min |
+| 5.2 | **Rdzeń** | Wyłącz 3 panele blokady | Zero strzałów (osiągnięcie) | **Sekcja ciszy:** każdy strzał = natychmiastowa horda; tylko kusza/maczeta/wabik | Ślepcy, Rzeźnik | 10 min |
+| 5.3 | **Zejście** | Zejdź szybem technicznym pod najniższą komorą T-7 | Bez śmierci | Platforming, spadające fragmenty | Skoczkowie, Trzoski | 10 min |
+| **B5** | **KOLEKCJONER** | Zabij bossa w hali przeładunkowej i odbij pojmanych | Uwolnij wszystkich w 1. próbie | Boss zamyka powalonych graczy w klatkach i przejmuje ich broń | Kolekcjoner, Trzoski | 8 min |
 
-**Nagroda strefy:** wszystkie ulepszenia poziomu III, finałowa scena fabularna.
+**Nagroda strefy:** wszystkie ulepszenia poziomu III, finałowe rozstrzygnięcie operacji.
 
 ---
 
-### STREFA VI: MARTWA CISZA (Dead Air) — „Pierwszy Głos"
-Inny wymiar: organiczne korytarze, grawitacja się zmienia, radio mówi głosami drużyny. Finał.
+### STREFA VI: MARTWA CISZA (Dead Air) — „Pierwszy Głos” (komora antenowa)
+Organiczna pustka zrośnięta z ekranowaniem Faradaya i okablowaniem BARS; centrala milknie — w radiu mówi już tylko Pierwszy Głos. Finał.
 
 | # | Misja | Cel główny | Cel poboczny | Nowa mechanika | Wrogowie | Czas |
 |---|-------|------------|--------------|----------------|----------|------|
-| 6.1 | **Membrana** | Przejdź przez membranę (3 sekcje) | Znajdź 3 wspomnienia (taśmy) | Grawitacja: chodzenie po sufitach; organiczne ściany | Mimiki, Trzoski | 12 min |
-| 6.2 | **Głosy** | Odnajdź prawdziwe wyjście | Nie daj się zwieść ani raz | Radio podaje **fałszywe cele**; kod drużyny (hasło z 4 słów) odróżnia prawdę | Mimiki, Kapłan | 12 min |
-| 6.3 | **Martwa Cisza** | Dotrzyj do Pierwszego Głosu | Przetrwaj z 3 nabojami zapasu | Finałowy gauntlet: wszyscy wrogowie, mało amunicji | Wszyscy | 15 min |
-| **B6** | **PIERWSZY GŁOS** | Zniszcz antenę | — | Faza ciszy (mikrofon!) i faza krzyku (przeciążenie) | Pierwszy Głos | 10 min |
+| 6.1 | **Membrana** | Przejdź przez membranę (3 sekcje) | Znajdź 3 taśmy-wspomnienia | Zniekształcona przestrzeń rezonansowa; organiczne ściany | Mimiki, Trzoski | 12 min |
+| 6.2 | **Głosy** | Odnajdź prawdziwe wyjście | Nie daj się zwieść ani raz | Kanał centrali podaje **fałszywe rozkazy ewakuacji**; hasło oddziału (4 słowa) odróżnia prawdę | Mimiki, Kapłan | 12 min |
+| 6.3 | **Martwa Cisza** | Dotrzyj do rdzenia Pierwszego Głosu | Przetrwaj z 3 nabojami zapasu | Finałowy marsz: wszyscy wrogowie, skrajny deficyt amunicji | Wszyscy | 15 min |
+| **B6** | **PIERWSZY GŁOS** | Przeciąż żywą antenę | — | Faza ciszy (mikrofon!) i faza krzyku (przeciążenie) | Pierwszy Głos | 10 min |
 
-**Nagroda:** zakończenie zależne od uratowanych NPC i zebranych taśm (3 warianty: „Likwidacja", „Powrót", „Dead Air").
+**Nagroda:** zakończenie zależne od uratowanych NPC i zebranych taśm (3 warianty opisane w `LORE.md` §7: „Likwidacja”, „Powrót”, „Dead Air”).
 
 ---
 
@@ -818,7 +815,7 @@ Prototyp w `dead-air-87/prototype/` jest vertical slice'em, nie grą. Poniższe 
 | 15 | Hitstop (`Engine.time_scale`) na hoście | `feel.gd` | Spowalniał symulację serwera — szarpanie u wszystkich klientów przy każdym zabójstwie | **P1 — naprawione (1.3.1)**: na hoście z klientami tylko shake |
 | 16 | Próg budzenia wrogów 1,0 > hałas strzału zimnego M-83 (0,6) | `enemy.gd` | Pojedyncze strzały M-83 były dla wrogów nieme | **P2 — naprawione (1.3.1)**: próg 0,5 (kroki 0,25 nadal nie budzą) |
 | 17 | Postęp podnoszenia widoczny tylko u podnoszącego | `player.gd` | Leżący nie wiedział, że ktoś go ratuje | **P2 — naprawione (1.3.1)**: synchronizacja 10 Hz, HUD „Podnoszą cię… N%" |
-| 18 | Wspólny `HEAT_DECAY` 1,2/s większy niż przyrost ciepła × tempo (M-83: 0,10 × 8,3; P-64: 0,08 × 5) | `weapons.gd` | Rozgrzewała się tylko strzelba; hałas M-83/P-64 stały, `n_max` nieosiągalne — wbrew §8.1 i README | **P1 — naprawione (1.6)**: `heat_decay` per broń, walidacja i test pilnują `peak heat ≥ 0,99` |
+| 18 | Wspólny `HEAT_DECAY` 1,2/s większy niż przyrost ciepła × tempo (M-83: 0,10 × 8,3; P-83: 0,08 × 5) | `weapons.gd` | Rozgrzewała się tylko strzelba; hałas M-83/P-83 stały, `n_max` nieosiągalne — wbrew §8.1 i README | **P1 — naprawione (1.6)**: `heat_decay` per broń, walidacja i test pilnują `peak heat ≥ 0,99` |
 | 19 | Własny pocisk strzelca-klienta pojawiał się po RTT; `whizz` grał strzelającemu | `player.gd` | Smuga spóźniona o 50–150 ms względem huku | **P1 — naprawione (1.6)**: predykcja kosmetyczna po stronie strzelca, serwer autorytatywny |
 | 20 | Pocisk = `Area2D` przesuwany dyskretnie | `bullet.gd` | Szybka broń tunelowałaby przez wąskich wrogów i cienkie ściany | **P1 — naprawione (1.6)**: przeciąganie promienia; test: 9000 px/s trafia wroga 10 px |
 | 21 | Serwer ufał żądaniu strzału (tempo, wylot) | `player.gd` | Zmodyfikowany klient: strzał bez limitu | **P1 — naprawione (1.6)**: token bucket, korekta wylotu, walidacja nadawcy; test sieciowy |
@@ -842,19 +839,19 @@ Prototyp w `dead-air-87/prototype/` jest vertical slice'em, nie grą. Poniższe 
 | 2.1 | Wieś | Cisza | Przejście | — |
 | 2.2 | Wieś | Piwnice | Ratunek | — |
 | 2.3 | Wieś | Dzwon | Obrona | — |
-| B2 | Wieś | — | Walka | Kapłan |
-| 3.1 | Kopalnia | Zjazd | Obrona w ruchu | — |
-| 3.2 | Kopalnia | Ciemność | Zbieranie | — |
-| 3.3 | Kopalnia | Żyły | Zniszczenie + przejazd | — |
-| B3 | Kopalnia | — | Pościg + walka | Matka Żył |
+| B2 | Wieś | — | Walka | Dzwonnik |
+| 3.1 | Podziemia MRU | Zjazd | Obrona w ruchu | — |
+| 3.2 | Podziemia MRU | Ciemność | Zbieranie | — |
+| 3.3 | Podziemia MRU | Żyły | Zniszczenie + przejazd | — |
+| B3 | Podziemia MRU | — | Pościg + walka | Matka Żył |
 | 4.1 | Obiekt 86 | Kwarantanna | Ratunek | — |
 | 4.2 | Obiekt 86 | Eksperyment 9 | Zbieranie + status | — |
 | 4.3 | Obiekt 86 | Wyciek | Ucieczka (timed) | — |
 | B4 | Obiekt 86 | — | Walka | Bliźniak |
-| 5.1 | Sarkofag | Sarkofag | Dostarczanie | — |
-| 5.2 | Sarkofag | Rdzeń | Wyłączenie (cisza) | — |
-| 5.3 | Sarkofag | Zejście | Platforming | — |
-| B5 | Sarkofag | — | Walka + odbicie | Kolekcjoner |
+| 5.1 | Obiekt 3003 | Komory T-7 | Zabezpieczenie | — |
+| 5.2 | Obiekt 3003 | Rdzeń | Wyłączenie (cisza) | — |
+| 5.3 | Obiekt 3003 | Zejście | Platforming | — |
+| B5 | Obiekt 3003 | — | Walka + odbicie | Kolekcjoner |
 | 6.1 | Martwa Cisza | Membrana | Przejście | — |
 | 6.2 | Martwa Cisza | Głosy | Nawigacja | — |
 | 6.3 | Martwa Cisza | Martwa Cisza | Gauntlet | — |
