@@ -122,6 +122,10 @@ var _view_grounded := true
 ## pozycją z bufora: wróg przyjmował pozę lotu, stojąc jeszcze na podłodze, i lądował w powietrzu.
 var _poses: Array = []
 var _met := false             ## klient: była już paczka o tym wrogu (dołączający nie słyszy śmierci sprzed swojego przyjścia)
+var _gone := false            ## klient: zginął, zanim ten gracz dołączył (`set_fallen`): bez efektów, bez upadku i bez ciała
+var _dead_t := -1.0           ## klient: znacznik czasu śmierci z serwera; żywy stan nie nowszy od niego jest spóźniony i nie wskrzesza (`_sync`)
+var _live_t := -1.0           ## klient: znacznik ostatniego przyjętego żywego stanu; starsza od niego śmierć jest sprzed restartu misji (`_fell`)
+var _sent_t := -1.0           ## serwer: znacznik ostatniego wysłanego stanu (`_state`), śmierć nigdy nie dostaje wcześniejszego
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
@@ -401,6 +405,8 @@ func reset_enemy() -> void:
 func _set_alive(a: bool) -> void:
 	alive = a
 	visible = a
+	if a:
+		_gone = false
 	Hurtbox.set_enabled(self, a)
 	_was_hidden = false                       # ukrycie liczy `_process` od nowa (np. wstający Żerca)
 	if not a:
@@ -1920,7 +1926,9 @@ func _die() -> void:
 	_windup = 0.0
 	_sp = 0
 	_death_fx()
-	_send_state(999.0)
+	# ostatni stan wroga: martwy nic już nie wysyła, więc zgubiona paczka bez potwierdzenia zostawiała go klientowi żywego do końca misji
+	if NoiseMgr.is_server() and NoiseMgr.has_remote_peers():
+		_fell.rpc(_state())
 
 ## Efekty śmierci na KAŻDYM peerze (serwer wywołuje wprost, klient po zmianie alive).
 ## `heard` = false: dołączający dostał go martwego w pierwszej paczce, więc głosu nie ma — zginął, zanim gracz przyszedł.
@@ -1967,11 +1975,42 @@ func _send_state(delta: float) -> void:
 	_net_timer = 0.05
 	if not NoiseMgr.is_server() or not NoiseMgr.has_remote_peers():
 		return
+	callv("rpc", [&"_sync"] + _state())
+
+const STATE_HP := 1
+const STATE_T := 14
+
+## Stan dla klientów: argumenty `_sync` po kolei.
+func _state() -> Array:
 	var info := view_info()
-	_sync.rpc(global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]), bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, LagComp.snap_t(), hit_zone, hit_at)
+	_sent_t = maxf(LagComp.snap_t(), _sent_t)          # wyrównanie zegara potrafi się cofnąć o kilka ms (lag_comp.gd)
+	return [global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]),
+		bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, _sent_t, hit_zone, hit_at]
+
+## Śmierć u klienta: ten sam stan co `_sync`, ale z potwierdzeniem odbioru. Idzie innym kanałem, więc żywy stan sprzed śmierci może dojść po niej.
+@rpc("authority", "call_remote", "reliable")
+func _fell(state: Array) -> void:
+	if float(state[STATE_T]) < _live_t:
+		return                            # śmierć sprzed restartu misji, ponowiona po zgubieniu: ten wróg już wstał
+	_dead_t = float(state[STATE_T])
+	callv("_sync", state)
+
+## Serwer: stan martwego dla dołączającego (level.gd `send_walls_to`).
+func fallen_state() -> Array:
+	return _state()
+
+## Klient: zginął, zanim ten gracz dołączył — od razu leży poza grą, bez krwi, wstrząsu i upadku.
+func set_fallen(state: Array) -> void:
+	_gone = _gone or alive
+	hp = float(state[STATE_HP])
+	_fell(state)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0, new_hit_zone := 0, new_hit_at := Vector2.ZERO) -> void:
+	if is_alive and t >= 0.0:
+		if t <= _dead_t:
+			return
+		_live_t = maxf(_live_t, t)
 	var met := _met
 	_met = true
 	_remote_pos = pos
@@ -2002,7 +2041,8 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		throw_crate_name = ""
 	if alive and not is_alive:
 		_set_alive(false)
-		_death_fx(met)
+		if not _gone:
+			_death_fx(met)
 	elif not alive and is_alive:
 		_set_alive(true)
 		global_position = pos
@@ -2052,7 +2092,7 @@ func _throw_crate_rpc(cname: String) -> void:
 	throw_crate_name = cname
 
 func view_info() -> Dictionary:
-	var d := {"kind": kind, "alive": alive, "winding": winding, "sp": _sp, "flash": _flash > 0.0, "ai": _ai, "alert": _ai == Ai.ALERT, "shield": false, "tele": 0.0, "beams": PackedVector2Array()}
+	var d := {"kind": kind, "alive": alive, "gone": _gone, "winding": winding, "sp": _sp, "flash": _flash > 0.0, "ai": _ai, "alert": _ai == Ai.ALERT, "shield": false, "tele": 0.0, "beams": PackedVector2Array()}
 	d["windup_remaining"] = maxf(_windup, 0.0)
 	d["windup_duration"] = maxf(_windup_duration, _windup)
 	_beh.view_extra(d)

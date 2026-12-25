@@ -2191,6 +2191,22 @@ func send_walls_to(peer_id: int) -> void:
 			z.send_state_to(peer_id)                         # wykopy w strefach wydobycia (dig_zone.gd)
 		for cp in get_tree().get_nodes_in_group("corpses"):
 			cp.send_state_to(peer_id)                        # przeszukane zwłoki (corpse.gd)
+		var fallen := {}
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if e.has_method("fallen_state") and e.get_parent() == self and not e.is_queued_for_deletion() and not e.alive:
+				fallen[String(e.name)] = e.fallen_state()    # martwy nie wysyła stanu, więc dołączający widział go żywego (enemy.gd `_fell`)
+		if not fallen.is_empty():
+			_fallen_rpc.rpc_id(peer_id, map_id, fallen)
+
+## Wrogowie zabici, zanim gracz dołączył: nazwa → stan. Wędrowców i przywołanych, których dołączający nie dostał, pomija.
+@rpc("authority", "call_remote", "reliable")
+func _fallen_rpc(id: String, fallen: Dictionary) -> void:
+	if id != map_id:
+		return
+	for n in fallen:
+		var e := get_node_or_null(String(n))
+		if e != null and e.has_method("set_fallen"):
+			e.set_fallen(fallen[n])
 
 # ---------------------------------------------------------------- barykadowanie (DESTRUCTION_PLAN.md D2b)
 
