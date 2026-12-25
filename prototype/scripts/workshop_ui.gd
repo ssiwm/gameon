@@ -1052,6 +1052,8 @@ func _process(delta: float) -> void:
 	else:
 		var sv = _strip()
 		var apart: bool = sv != null and sv.mode == "clean"
+		if apart and _mode == "lathe":
+			_work_bar.full_ends = sv.job.sharpen_ends()
 		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, ("sharpen_full" if apart and sv.job.full else "sharpen") if _mode == "lathe" else ("clean" if not apart
 			else ("strip" if sv.job.full else "strip_field")), tr("%s names") % _cap("menu_details", Actions.pad_mode) if apart else "")
 	_sync_strip(delta)
