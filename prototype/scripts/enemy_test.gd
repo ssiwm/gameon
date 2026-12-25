@@ -52,6 +52,11 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
+		if arg == "--enemyonly=mimik":                # sam Mimik (ok. 10 s)
+			for one: Callable in [_test_mimic, _test_mimic_grab, _test_mimic_morph, _test_mimic_echo, _test_mimic_downed]:
+				await one.call()
+			_finish()
+			return
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
 			if arg.ends_with("death"):
 				await _test_death_voice()
