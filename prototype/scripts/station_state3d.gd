@@ -150,6 +150,8 @@ var lathe_rods: Array = []                   ## tokarka: wałki zleceń w kolejn
 var grind_blade: Node3D                      ## szlifierka (L4): broń biała pracującego przy tarczy, póki ostrzy (`station_act` „grind|broń”)
 var grind_sparks: CPUParticles3D             ## iskry spod ostrza (bez nich przy „Reduce effects”)
 var _grind_t := 0.0
+var _grind_motor := 0                        ## szlifierka u nas: 0 — stoi, 1 — rozruch, 2 — pętla szlifowania
+var _strip_grind := false                    ## ostrzenie pokazuje widok rozłożony (`strip`)
 var _grind_base := Vector3.ZERO
 var item_model: Callable                     ## view3d.gd `_item_model` (strojenie materiałów); pusty — zwykłe wczytanie
 var door: Node3D                             ## szafka: drzwi szafki lokalnego gracza (kartka R4 obraca się razem z nimi)
@@ -341,6 +343,8 @@ func sync(delta: float) -> void:
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
 		spin.rotate_x(TAU * SPIN * delta)
+	if mode == "lathe":
+		_tick_lathe_strip(delta)
 	if grind_blade != null and is_instance_valid(grind_blade):
 		_tick_grind(delta)
 	if mode == "locker":
@@ -391,7 +395,8 @@ func _rebuild() -> void:
 	if table != null:
 		table.dispose()                                          # narzędzia z powrotem na blat
 		table = null
-	strip = null                                                 # węzeł znika razem z `holder`
+	if mode != "lathe":
+		strip = null                                             # węzeł znika razem z `holder`; przy szlifierce wisi pod `root` i zamyka się sam
 	if holder != null and is_instance_valid(holder):
 		holder.queue_free()
 		root.remove_child(holder)
@@ -638,20 +643,16 @@ func _build_grind(p: Node2D, going := false) -> void:
 	var blade := GunModel.build(key, [], Char3D.gun_info(key)["muzzle"])
 	if blade == null:
 		return
-	blade.basis = Basis(Vector3.UP, PI) * (Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(key) else Basis.IDENTITY)   # czubek ku tarczy, rękojeść na zewnątrz
-	blade.rotate_z(deg_to_rad(5.0))                                # czubek lekko w dół, ku tarczy
-	var box := Transform3D(blade.basis, Vector3.ZERO) * _bounds(blade)
+	_lay_on_wheel(blade, key)
 	var at := _at(2, GRIND_AT)
-	# głownia na tarczy ćwierć długości od czubka (czubek nie wchodzi na korpus silnika), dolna krawędź na wysokości osi
-	_grind_base = at - Vector3(box.position.x + box.size.x * 0.25, box.position.y, box.get_center().z)
-	blade.position = _grind_base
+	_grind_base = blade.position
 	blade.name = "GrindBlade"
 	holder.add_child(blade)
 	grind_blade = blade
 	if not going:                                                  # przebudowa w trakcie (np. nowe zlecenie tokarki) nie zaczyna od rozruchu
 		_grind_t = 0.0
-		if node != null and is_instance_valid(node):
-			Audio.play_at("grind_start", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
+		if not _strip_ready(key):                                  # w widoku rozłożonym silnik rusza dopiero przed tarczą (`_tick_lathe_strip`)
+			_grind_spin_up()
 	if Settings.fx_mult() <= 0.0:
 		return
 	var sp := CPUParticles3D.new()
@@ -679,17 +680,100 @@ func _build_grind(p: Node2D, going := false) -> void:
 ## Klatka ostrzenia: po rozruchu silnika (GRIND_SPINUP) ostrze sunie wzdłuż tarczy, sypią się iskry i gra pętla szlifowania
 ## (przy „Reduce effects” ostrze stoi i nie ma iskier — dźwięk zostaje).
 func _tick_grind(delta: float) -> void:
-	var was := _grind_t
 	_grind_t += delta
+	if _strip_grind:                                              # broń jest przed kamerą, nie przy tarczy: iskry i ruch ma widok
+		grind_blade.visible = false
+		if grind_sparks != null and is_instance_valid(grind_sparks):
+			grind_sparks.emitting = false
+		return
 	var on := _grind_t >= GRIND_SPINUP
-	if on and was < GRIND_SPINUP and node != null and is_instance_valid(node):
-		Audio.start_loop_at("grind_loop", _grind_sound_at(), Audio.BUS_WORLD, GRIND_VOL, true, _grind_loop_id())
+	if on and _grind_motor < 2:
+		_grind_loop_on()
 	if grind_sparks != null and is_instance_valid(grind_sparks):
 		grind_sparks.emitting = on
 	if Settings.fx_mult() <= 0.0 or not on:
 		grind_blade.position = _grind_base
 		return
 	grind_blade.position = _grind_base + Vector3(sin(TAU * GRIND_RATE * (_grind_t - GRIND_SPINUP)) * GRIND_STROKE, 0.0, 0.0)
+
+## Broń biała `blade` przy tarczy: płazem do kamery, głownia na tarczy ćwierć długości od czubka (czubek nie wchodzi na korpus silnika),
+## dolna krawędź na wysokości osi.
+func _lay_on_wheel(blade: Node3D, key: String) -> void:
+	blade.basis = Basis(Vector3.UP, PI) * (Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(key) else Basis.IDENTITY)   # czubek ku tarczy, rękojeść na zewnątrz
+	blade.rotate_z(deg_to_rad(5.0))                                # czubek lekko w dół, ku tarczy
+	var box := Transform3D(blade.basis, Vector3.ZERO) * _bounds(blade)
+	blade.position = _at(2, GRIND_AT) - Vector3(box.position.x + box.size.x * 0.25, box.position.y, box.get_center().z)
+
+func _strip_ready(key: String) -> bool:
+	return strip != null and is_instance_valid(strip) and strip.key == key
+
+## Szlifierka u gracza, który sam ostrzy (STRIP_VIEW_PLAN.md E3): broń z karty wczytuje się w tle, a po starcie ostrzenia staje przed kamerą
+## rozłożona na części albo w zbliżeniu na krawędź. Koledzy widzą ostrze przy tarczy jak dotąd. Bez pliku części — dotychczasowy widok.
+func _tick_lathe_strip(delta: float) -> void:
+	var p := worker()
+	var ui := _worker_ui()
+	var act := grind_weapon(String(p.get("station_act"))) if p != null else -1
+	if strip != null and (not is_instance_valid(strip) or ui == null and not strip.framing()):
+		_drop_lathe_strip()
+	var w := act
+	if w < 0 and ui != null and bool(ui.get("_open")) and String(ui.get("_mode")) == "lathe" and bool(ui.get("_grind")) and int(ui.get("_page")) != 4:
+		w = int(ui.LIST[int(ui.get("_sel"))])
+	var g: Array = gun_of(p, w, true) if ui != null and w >= 0 else []
+	if not g.is_empty() and Weapons.def(w).is_melee() and StripView.has(String(g[0])):
+		if strip != null and not strip.framing() and (strip.key != String(g[0]) or strip.ids != g[1]):
+			_drop_lathe_strip()
+		if strip == null and StripView.is_ready(String(g[0]), g[1]) and (act < 0 or _grind_t <= 0.0):      # ostrzenie już trwa — zostaje przy tarczy do końca
+			_make_lathe_strip(String(g[0]), g[1])
+	if strip == null:
+		_strip_grind = false
+		return
+	if act >= 0 and not _strip_grind and strip.mode != "clean" and _grind_t <= 0.0 and strip.key == String(Weapons.def(act).key):
+		_strip_grind = true
+		strip.begin_clean(1.0 - Profile.edge_of(strip.key) / 100.0, 0.0, Profile.sharpen_time(strip.key))
+	elif act < 0 and strip.mode == "clean":
+		strip.end()
+	if strip.mode == "clean":
+		var f: float = ui.clean_frac() if ui != null else -1.0
+		if f >= 0.0:
+			strip.job.progress(f)
+	elif strip.job.settled():
+		strip.job.dirt0 = clampf(1.0 - Profile.edge_of(strip.key) / 100.0, 0.0, 1.0)
+	strip.tick(delta, Settings.fx_mult() <= 0.0)
+	if strip.mode == "clean":
+		if strip.grinding() and _grind_motor < 2:
+			_grind_loop_on()
+		elif _grind_motor == 0 and strip.wheel_in() > 0.0 and strip.wheel_in() <= GRIND_SPINUP:
+			_grind_spin_up()
+		elif _grind_motor == 2 and not strip.grinding():
+			_grind_audio_stop()
+	elif act < 0:
+		_strip_grind = false
+
+func _make_lathe_strip(key: String, part_ids: Array) -> void:
+	var gun := GunModel.build(key, part_ids, Char3D.gun_info(key)["muzzle"])
+	if gun == null:
+		return
+	root.add_child(gun)
+	_lay_on_wheel(gun, key)
+	_make_strip(gun, key, part_ids, root)
+	strip.bind(gun.transform)
+	root.remove_child(gun)
+	gun.queue_free()
+
+func _drop_lathe_strip() -> void:
+	if strip != null and is_instance_valid(strip):
+		strip.queue_free()
+	strip = null
+
+func _grind_spin_up() -> void:
+	_grind_motor = 1
+	if node != null and is_instance_valid(node):
+		Audio.play_at("grind_start", _grind_sound_at().global_position, Audio.BUS_WORLD, GRIND_VOL)
+
+func _grind_loop_on() -> void:
+	_grind_motor = 2
+	if node != null and is_instance_valid(node):
+		Audio.start_loop_at("grind_loop", _grind_sound_at(), Audio.BUS_WORLD, GRIND_VOL, true, _grind_loop_id())
 
 ## Źródło dźwięku szlifierki w świecie 2D: przy tarczy (`MODELS[2]` + GRIND_AT), nie w środku stanowiska — szlifierka stoi ~2 m w lewo
 ## od węzła tokarki, więc panorama i odległość słuchacza idą za tarczą.
@@ -708,6 +792,9 @@ func _grind_loop_id() -> String:
 
 ## Koniec ostrzenia (ostrze zdjęte z tarczy): pętla gaśnie, silnik wybiega.
 func _grind_audio_stop() -> void:
+	if _grind_motor == 0:
+		return
+	_grind_motor = 0
 	if node == null or not is_instance_valid(node):
 		return
 	Audio.stop_loop(_grind_loop_id())
@@ -1184,7 +1271,9 @@ func _start_mount(p: Node2D, gun: Node3D, key: String) -> void:
 	if _worker_ui() != null and StripView.can_swap(key, changed) and StripView.is_ready(key, before + Parts.decode(key, int(m["after"]))):
 		_make_strip(gun, key, Parts.decode(key, int(m["after"])))    # wymiana lufy z rozłożoną bronią — u kolegów zwykły montaż w imadle
 		strip.bind(gun.transform)
-		strip.begin_swap(String(changed[0][1]), String(changed[0][2]), MountJob.world_phase(elapsed))
+		if strip.blade != null:
+			strip.job.dirt0 = clampf(1.0 - Profile.edge_of(key) / 100.0, 0.0, 1.0)      # szczerby tępej krawędzi widać także na ławie
+		strip.begin_swap(String(changed[0][1]), String(changed[0][2]), MountJob.world_phase(elapsed), String(changed[0][0]))
 		return
 	var mt := MountTable.new()
 	# krótka broń ma bliższy kadr: stara część ląduje najdalej przy lewym końcu broni (rękojeść maczety wychodziła poza ekran)
@@ -1209,10 +1298,11 @@ func _tick_mount(delta: float) -> void:
 	mount.tick(delta)
 
 ## Widok rozłożonej broni nad stanowiskiem: środek kadru przed bronią `gun` (układ `holder`).
-func _make_strip(gun: Node3D, key: String, part_ids: Array) -> void:
+func _make_strip(gun: Node3D, key: String, part_ids: Array, home: Node3D = null) -> void:
+	var at := home if home != null else holder
 	strip = StripView.new()
-	holder.add_child(strip)
-	strip.setup(key, part_ids, _bounds_in(gun, holder).get_center())
+	at.add_child(strip)
+	strip.setup(key, part_ids, _bounds_in(gun, at).get_center())
 	strip.foley.connect(func(k: String, v: int, d: float, pitch: float) -> void:
 		var ui := _worker_ui()
 		if ui != null:                                           # dźwięki tylko u pracującego — `_station_sound` niesie je drużynie
@@ -1240,6 +1330,12 @@ func _tick_swap(delta: float) -> void:
 
 ## Oględziny rozłożonej broni ze stołu konserwacji (karta: [C]); false — ta broń nie ma widoku części albo jeszcze się wczytuje.
 func strip_look(on: bool) -> bool:
+	if mode == "lathe" and strip != null and strip.mode != "clean":      # szlifierka: broń nie leży na stole, wyjeżdża od strony tarczy
+		if on and not strip.active():
+			strip.begin_look()
+		elif not on and strip.mode == "look":
+			strip.end()
+		return true
 	if strip == null or table == null or strip.mode == "clean":
 		return false
 	if on and not strip.active():
