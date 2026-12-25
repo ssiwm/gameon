@@ -10,7 +10,7 @@ const PX := 1.8 / 22.0
 const COLD := Color(0.62, 0.82, 1.0)
 const HEAL := Color(0.36, 1.0, 0.50)
 const PULSE := 0.6                       ## s impulsu leczenia = `enemy.gd: _heal_fx_t` na starcie
-const LIFT := 0.09                       ## s: tyle dłoń wychodzi z tułowia, zanim ruszy z niej światło
+const LIFT := 0.13                       ## s: tyle dłoń wychodzi z tułowia, zanim ruszy z niej światło
 const REACH := 0.18                      ## s: tyle drobiny lecą z dłoni do Trzoska
 const MOTES := 18                        ## drobin na łuk
 const RISE := 26                         ## drobin z ziemi w wezwaniu
