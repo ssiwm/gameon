@@ -298,6 +298,16 @@ LAYOUT = {
     "swap": {"kind": "front", "frame": [-30.0, 0.0], "old": [130.0, -126.0], "new": [130.0, 74.0], "brake": [1030.0, 206.0],
              "out": {"gas_tube": [0.0, 30.0], "hg_upper": [0.0, 56.0], "hg_lower": [0.0, -34.0], "hg_ring": [0.0, -26.0], "cleaning_rod": [60.0, -24.0], "detent": [0.0, 0.0],
                      "bipod": [0.0, -26.0], "sight_front": [0.0, 0.0], "barrel": [0.0, 0.0]}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): magazynek kołysze się na przednim zaczepie, wylot schodzi z gwintu, kolba po wkrętach w tył
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -474.0, 960.0, 56.0], "dir": [26.0, -130.0], "old": [-236.0, -214.0], "new": [262.0, -214.0],
+                 "rock": [436.0, -14.0, 19.0], "tags": {"mag_tube": [0, 126], "m83_rpk40": [0, 140], "m83_drum75": [0, 140]}},
+        "muzzle": {"kind": "thread", "part": "brake", "view": [560.0, -190.0, 1190.0, 164.0], "dir": [70.0, 0.0], "old": [90.0, -92.0], "new": [120.0, 84.0], "turn": 2.0,
+                   "out": {"detent": [-7.0, 0.0]}, "tags": {"brake": [0, -26], "m83_pbs1": [0, -34], "m83_hider": [0, -26]}},
+        "stock": {"kind": "draw", "part": "stock", "view": [-330.0, -340.0, 600.0, 190.0], "dir": [-64.0, 0.0], "old": [-90.0, -196.0], "new": [-90.0, 156.0],
+                  "gone": [0.0, -300.0], "come": [-520.0, 0.0], "out": {"stock_screws": [-6.0, 74.0], "buttplate": [-34.0, 0.0]},
+                  "tags": {"stock": [150, -20], "stock_akms": [170, -10]}},
+    },
     "extra": {
         "m83_rpk40": P((880.0, -196.0), "MAGAZINE", (104, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
         "m83_drum75": P((880.0, -190.0), "DRUM MAGAZINE", (108, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
