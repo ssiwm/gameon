@@ -5586,7 +5586,7 @@ func _skull_spot(data: Dictionary, hit_w: Vector3, from_side: float, part: float
 	var far := 0.0
 	for bind in data["binds"]:
 		var bone := int(bind[0])
-		if bone == _b["Head"] or bone == _chin:      # żuchwa liczy się do czaszki: bez niej środek uciekał ku potylicy i rana z tyłu siadała na karku
+		if bone == _b["Head"] or bone == _chin:      # żuchwa liczy się do czaszki: bez niej przy otwartej paszczy rana z przodu siadała za połową czaszki
 			var many := (bind[2] as PackedVector3Array).size()
 			c += to_w * _gp(bone) * (bind[4] as Vector3) * many
 			n += many

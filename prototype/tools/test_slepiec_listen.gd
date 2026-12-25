@@ -411,10 +411,11 @@ func _chin() -> Vector3:
 	var i := sk.find_bone("jaw")
 	return sk.get_bone_pose(i) * Vector3(0.10, -0.02, 0.0)
 
-func _pose_for(secs: float, dt: float, anim: String, mind: int, alive := true) -> void:
+func _pose_for(secs: float, dt: float, anim: String, mind: int, alive := true, sp := 0, left := NAN) -> void:
 	for i in int(round(secs / dt)):
-		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": alive, "mind": mind, "hear": _hear, "way": 1.0, "up": 0})
-		_e.pose(dt, anim, false, Color.WHITE, 0.0, 1, alive, 0.0, 0, mind == Mind.COIL, 0.0, 240.0 * dt if anim == "run" else 0.0)      # bieg bez drogi to dla modelu postój
+		_e.motion_context({"grounded": true, "rest": mind == Mind.REST, "alive": alive, "mind": mind, "hear": _hear, "way": 1.0, "up": 0,
+			"winding": is_finite(left), "windup_remaining": left - (i + 1) * dt, "windup_duration": 0.35})
+		_e.pose(dt, anim, false, Color.WHITE, 0.0, 1, alive, 0.0, sp, mind == Mind.COIL, 0.0, 240.0 * dt if anim == "run" else 0.0)      # bieg bez drogi to dla modelu postój
 
 func _jaw() -> void:
 	_make()
@@ -455,6 +456,29 @@ func _jaw() -> void:
 	_pose_for(0.3, DT, "idle", Mind.COIL)
 	var gap := (_chin() - shut).length() * float(_e.get("_scale")) / PXM * SCR
 	_ok(gap >= 5.0, "żuchwa: broda odchodzi od czaszki o %.0f pikseli (≥ 5)" % gap)
+	for hz: float in [30.0, 60.0, 120.0]:
+		_pose_for(0.5, 1.0 / hz, "idle", Mind.FIGHT)
+		_pose_for(0.25, 1.0 / hz, "windup", Mind.FIGHT, true, 0, 0.35)
+		var wide := _gape()
+		_pose_for(0.1, 1.0 / hz, "windup", Mind.FIGHT, true, 0, 0.1)
+		_ok(wide > 42.0 and _gape() < 0.0, "żuchwa, zamach, %.0f kl./s: 0,1 s przed ciosem jeszcze otwarta (%.1f°), w chwili ciosu już zamknięta (%.1f°)" % [hz, wide, _gape()])
+	_pose_for(0.3, DT, "run", Mind.SKID)
+	var skid := _gape()
+	_pose_for(0.07, DT, "idle", Mind.REST, true, 4)
+	_ok(skid > 42.0 and absf(_gape() + 8.0) < 0.1, "żuchwa: w hamowaniu otwarta (%.1f°), ogłuszony o ścianę zamyka ją w 0,07 s (%.1f°)" % [skid, _gape()])
+	# ta sama poza z zamkniętą i otwartą paszczą (krok zegara 0): czaszka 8° w górę, a żuchwa zsunięta po łuku w przód i w dół, przed szyję
+	var pair := []
+	for open: float in [0.0, 1.0]:
+		(_e.get("_blind") as Object).set("gape", open)
+		_pose_for(DT, DT, "idle", Mind.FIGHT) if pair.is_empty() else null
+		(_e.get("_blind") as Object).set("gape", open)
+		_e.pose(0.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+		pair.append([sk.get_bone_pose_rotation(sk.get_bone_parent(jaw)), sk.get_bone_pose_position(jaw)])
+	var up: Quaternion = (pair[0][0] as Quaternion).inverse() * (pair[1][0] as Quaternion)
+	var lift := rad_to_deg(2.0 * atan2(up.z, up.w))
+	_ok(absf(lift - 8.0) < 0.5, "żuchwa: przy wrzasku czaszka idzie w górę o %.1f° (8 ± 0,5)" % lift)
+	var slid: Vector3 = (pair[1][1] as Vector3) - (pair[0][1] as Vector3)
+	_ok(slid.distance_to(Vector3(0.050, -0.047, 0.0)) < 0.005, "żuchwa: zsuwa się w przód i w dół %s m (0,050; −0,047), więc nie wchodzi w szyję" % slid)
 	_pose_for(0.3, DT, "idle", Mind.FIGHT)
 	_e.die()
 	_pose_for(0.3, DT, "death", Mind.REST, false)

@@ -375,9 +375,10 @@ func _strike(e: Node3D, action: String, claws: Array) -> Array:
 	return [0.0, 0.0] if g == null else [(g as PackedVector4Array)[0].w, (g as PackedVector4Array)[1].w]
 
 ## Strefa głowy z serwera stoi nad stopami, a czaszka wychodzi w marszu przed nią: rana ma być na niej, po stronie strzelca. Dwadzieścia faz ruchu i trzy
-## wysokości na stronę: jeden punkt zależał od jednego wierzchołka (przed 1.7.1051 co siódma rana z tyłu siedziała na karku, a test tego nie widział).
+## wysokości na stronę: jeden punkt zależał od jednego wierzchołka (przed 1.7.1051 co dziesiąta rana z tyłu siedziała za czaszką, a test tego nie widział).
 func _skull_hits(e: Node3D) -> void:
-	for st in [["postój", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
+	for st in [["postój", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["zapowiedź", "idle", 0.0, Mind.COIL], ["szarża", "run", 168.0, Mind.FIGHT],
+			["zamach", "windup", 0.0, Mind.FIGHT]]:
 		var mid: Array[float] = []
 		for from in [1, -1]:
 			var xs: Array[float] = []
@@ -387,7 +388,7 @@ func _skull_hits(e: Node3D) -> void:
 				_go(e, st[1], 0.31 + 0.07 * ph, st[2], {"mind": st[3]})
 				for y: float in [18.0, 21.6, 24.0]:
 					e.revive()
-					_go(e, st[1], 0.05, st[2], {"mind": st[3]})
+					_go(e, st[1], 0.15, st[2], {"mind": st[3]})      # paszcza zdąży się w pełni otworzyć
 					_seq += 1
 					_step(e, st[1], st[2], {"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "hit_zone": 1})
 					var p: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[0]

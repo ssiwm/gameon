@@ -129,7 +129,9 @@ func step(delta: float, anim: String, dead: bool) -> void:
 	coil = move_toward(coil, on if mind == Mind.COIL else 0.0, delta / (COIL_T.x if mind == Mind.COIL else COIL_T.y))
 	_coil_t = _coil_t + delta if mind == Mind.COIL else (0.0 if coil <= 0.0 else _coil_t)
 	_arms = move_toward(_arms, on if mind == Mind.COIL else 0.0, delta / (COIL_ARM_T if mind == Mind.COIL else COIL_T.y))
-	var screams := dead or mind == Mind.COIL or anim == "run" or anim == "windup"
+	# zęby schodzą się razem z ciosem: zatrzask po nim trwałby przez zwolnienie czasu (Feel.hitstop) i paszcza stałaby półotwarta w najlepiej widocznej klatce
+	var bites: bool = anim == "windup" and is_finite(m._motion_remaining) and m._motion_remaining <= JAW_T.y
+	var screams := dead or (mind == Mind.COIL or anim == "run" or anim == "windup") and not bites
 	gape = move_toward(gape, 1.0 if screams else 0.0, delta / (JAW_T.x if screams else JAW_T.y))
 	_gape_t = 0.0 if dead else _gape_t + delta
 	_perk_t += delta
