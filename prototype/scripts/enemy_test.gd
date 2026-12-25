@@ -854,6 +854,8 @@ func _test_death_net() -> void:
 	var stays: bool = not cl.alive and not cl.visible
 	cl.callv("_sync", again)
 	var back: bool = cl.alive and cl.visible
+	cl._fell(dead)
+	var up_still: bool = cl.alive and cl.visible
 	for p: AudioStreamPlayer2D in Audio._pos_pool:
 		p.stop()
 	Audio._last_ms.clear()
@@ -869,6 +871,7 @@ func _test_death_net() -> void:
 	Audio._listener_pos = ear
 	check("śmierć w sieci: pakiet z potwierdzeniem", int(cfg.get("transfer_mode", -1)) == MultiplayerPeer.TRANSFER_MODE_RELIABLE, str(cfg))
 	check("śmierć w sieci: spóźniony żywy stan nie wskrzesza, restart misji wskrzesza", fell and stays and back, "%s %s %s" % [fell, stays, back])
+	check("śmierć w sieci: spóźniona śmierć sprzed restartu nie zabija wskrzeszonego", up_still)
 	check("śmierć w sieci: zabity przed dołączeniem znika po cichu, restart misji go przywraca", gone and loud.is_empty() and up, "%s %s %s" % [gone, loud, up])
 	for e in [srv, cl, late, strip]:
 		e.queue_free()
