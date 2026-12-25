@@ -44,7 +44,7 @@ const DOWNED_BRAID := {
 		[Vector3(0.0248, 0.0591, -0.1804), Quaternion(-0.2700, 0.1745, -0.2322, 0.9180), Quaternion(0.3408, -0.0054, -0.3920, 0.8545), Quaternion(0.0384, -0.1378, 0.0861, 0.9860)]],
 }
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
-const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku (jak SPEC `mimik` „eye_off”)
+const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku, gdy model nie ma siatki oczu (`human_eyes`)
 const EYE_R := 0.012
 const SHINE := Color(0.78, 1.0, 0.82)            ## połysk oczu w snopie (blady, zielonkawy — jak u stojącego Mimika)
 const BREATH_AFTER := 1.0                        ## s ciągłego snopu, po których „przyłapany” zaczyna oddychać
@@ -141,6 +141,10 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 			mi.set_meta("side", sd)
 			_model.add_child(mi)
 			_mimic_eyes.append(mi)
+		var cfg: Dictionary = SPEC["mimik"]
+		var ec: Array = cfg["eye_color"]
+		_eye_light = make_eye_light(cfg["eye_light"], Color(float(ec[0]), float(ec[1]), float(ec[2])))
+		add_child(_eye_light)
 	if mimic:
 		_prepare_rise()
 		_bake()
@@ -252,7 +256,8 @@ func _place_mimic_eyes(shine := true) -> void:
 	var rel := _transform_under(_sk, _model)
 	for e in _mimic_eyes:
 		var mi := e as MeshInstance3D
-		var p := rest.origin + Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * float(mi.get_meta("side")))
+		var sd := float(mi.get_meta("side"))
+		var p := rest.origin + (_human_eyes[1 if sd > 0.0 else 0] as Vector3 if _human_eyes.size() == 2 else Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * sd))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
 		if shine:
 			(mi.material_override as StandardMaterial3D).albedo_color = Color(SHINE, lit_w)
@@ -370,9 +375,28 @@ func rise(u: float, since: float) -> void:
 		e.scale = Vector3.ONE * (1.0 + MORPH_EYE * w)
 		e.visible = true
 	_place_mimic_eyes(false)
+	_rise_glow(since)
+
+## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
+func _rise_glow(since: float) -> void:
+	var cfg: Dictionary = SPEC["mimik"]
+	var k := HOLD_GLOW * morph_glow(since)
+	for sm in _mats:
+		(sm as ShaderMaterial).set_shader_parameter("flare", k * float(cfg["flare"]))
+	if _eye_light == null:
+		return
+	var lc: Dictionary = cfg["eye_light"]
+	_eye_light.visible = k > 0.01
+	_eye_light.light_energy = float(lc["energy"]) * k
+	if _eye_light.visible and is_inside_tree() and _mimic_eyes.size() == 2:
+		var at: Array = lc["at"]
+		var mid := ((_mimic_eyes[0] as Node3D).global_position + (_mimic_eyes[1] as Node3D).global_position) * 0.5
+		var ahead := (_sk.global_transform.basis * (_gp(_b["Head"]).basis * (_sk.get_bone_global_rest(_b["Head"]).basis.inverse() * Vector3.RIGHT))).normalized()
+		_eye_light.global_position = mid + ahead * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
 
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
+	_rise_glow(-1.0)
 	morph_overlay(0.0)
 	for e in _mimic_eyes:
 		e.scale = Vector3.ONE

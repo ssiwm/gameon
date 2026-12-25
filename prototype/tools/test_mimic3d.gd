@@ -4,6 +4,8 @@ extends SceneTree
 ## a twarz odwraca się od kamery; po demaskacji broń wypada z rąk i ląduje na ziemi, oczy świecą stale; przy ponownym przebraniu (restart)
 ## broń wraca do dłoni. Przemiana (M7): przedramiona dłuższe o ~42%, nakładka materiału (skóra z żyłami, szary mundur), większe oczy,
 ## plecak spada i leży na ziemi, głowa skręca się za daleko w szarpnięciu, chód pochylony z rękami niżej; restart wraca do przebrania.
+## Naprawy (raport Mimik-AAA etap 1): połysk siedzi w gałkach ocznych, usta ukryte jak u gracza, zapowiedź przemiany i chwytu świeci (obwódka
+## i małe światło oczu), w przebraniu i po śmierci nic nie świeci, zwłoki zostają po przemianie, wstający z ziemi nie ma broni.
 ## Koszt (ENEMY_POLISH_PLAN.md E8): przebrany Mimik ma tyle siatek, powierzchni i trójkątów co gracz w tym samym stroju (male_scav + m83),
 ## w snopie dochodzą tylko dwie kulki oczu.
 ##   godot --headless --path prototype -s tools/test_mimic3d.gd
@@ -188,8 +190,74 @@ func _cost_vs_player(dark: Vector3i, lit: Vector3i) -> void:
 			"koszt: w snopie dochodzą tylko oczy (powierzchnie %d ≤ %d + %d, trójkąty %d)" % [lit.y, player.y, eyes, lit.z])
 	c.free()
 
+## Najdalsze oko od siatki gałek (`low-poly`, sztywno na kości głowy), w metrach świata.
+func _eye_gap() -> float:
+	var sk: Skeleton3D = _e.get("_sk")
+	var head: int = (_e.get("_b") as Dictionary)["Head"]
+	var mi := _gear_mesh("low-poly")
+	var to_world := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse() * mi.transform
+	var worst := 0.0
+	for eye in _e.get("_eyes"):
+		var at := to_world.affine_inverse() * (eye as Node3D).global_position
+		var best := INF
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				best = minf(best, v.distance_to(at))
+		worst = maxf(worst, best * to_world.basis.get_scale().x)
+	return worst
+
+func _light_on() -> bool:
+	var l: OmniLight3D = _e.get("_eye_light")
+	return l != null and l.visible and l.light_energy > 0.05
+
+## Zapowiedź widać w ciemności, a przebranie i zwłoki nie świecą.
+func _glow() -> void:
+	_run(0.5, true, 1.0)
+	_e.call("motion_context", {"disguised": true, "lit": 1.0, "grounded": true, "windup_remaining": 0.1, "windup_duration": 0.9})
+	_e.call("pose", DT, "windup", false, Color.WHITE)
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "przebrany: bez obwódki i światła oczu, także w snopie i w stanie zapowiedzi")
+	_run_since(0.4, 0.0, "windup")
+	_ok(float(_e.get("_flare")) > 0.2 and _light_on(), "przemiana: obwódka i światło oczu od początku (%.2f)" % float(_e.get("_flare")))
+	_run_since(1.0, 1.2)
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "po przemianie: spokojny nie świeci")
+	for i in 20:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 2.5 + i * DT})
+		_e.call("pose", DT, "attack", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
+	_ok(float(_e.get("_flare")) > 0.2 and _light_on(), "chwyt: obwódka i światło oczu przez cały chwyt")
+
+## Zabity po przemianie: przedramiona, nakładka i leżący plecak zostają (do etapu 1 śmierć cofała przemianę w jednej klatce).
+func _death() -> void:
+	_run_since(1.5, 0.0)
+	var arm := _forearm()
+	for i in 30:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 1.5})
+		_e.call("pose", DT, "death", false, Color.WHITE)
+	var mats: Array = _e.get("_morph_mats")
+	_ok(absf(_forearm() / arm - 1.0) < 0.03 and is_equal_approx(float((mats[0] as ShaderMaterial).get_shader_parameter("amount")), 1.0) and not _gear_mesh("backpack").visible,
+			"śmierć: zwłoki zostają po przemianie (przedramię ×%.2f)" % (_forearm() / arm))
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "śmierć: obwódka i światło gasną")
+
+## Wstał z ziemi (zwłoki, powalony): od pierwszej klatki bez broni, a stojący wciąż ją upuszcza.
+func _from_ground() -> void:
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.setup("mimik")
+	var seen := false
+	var before := root.get_children()             # broń upuszczona wcześniej w tym teście jeszcze leży
+	for i in 40:
+		_e.call("motion_context", {"disguised": false, "from_corpse": true, "lit": 0.0, "grounded": true, "since_reveal": 0.6 + i * DT})
+		_e.call("pose", DT, "windup", false, Color.WHITE)
+		var g: Node3D = _e.get("_carry_gun")
+		seen = seen or (g != null and is_instance_valid(g) and g.visible)
+	for n in root.get_children():
+		seen = seen or (not n in before and n != _e and n != _e.get("_gear_drop"))              # broń upuszczona do świata
+	_ok(not seen, "wstał z ziemi: broń nie pojawia się w dłoniach")
+
 func _go() -> void:
 	await process_frame
+	_ok(not _gear_mesh("mouth").visible, "wnętrze ust ukryte jak u gracza")
 	# przebrany, ciemno
 	var calm := _run(4.0, true, 0.0)
 	_audit_disguise()
@@ -217,6 +285,7 @@ func _go() -> void:
 	var lit := _run(4.0, true, 1.0)
 	_ok(lit > 0.8, "w snopie oddycha głęboko (klatka %.2f°)" % lit)
 	_ok(_eyes_visible(), "w snopie: połysk oczu")
+	_ok(_eye_gap() < 0.015, "w snopie: połysk siedzi w gałkach ocznych (%.0f mm od siatki)" % (_eye_gap() * 1000.0))
 	_cost_vs_player(dark_cost, _mesh_cost(_e))
 	var face_lit := _face_dir()
 	_ok(face_lit.z < face_dark.z - 0.3 and face_lit.y < face_dark.y, "w snopie: twarz odwrócona od kamery i opuszczona (z %.2f → %.2f, y %.2f → %.2f)" % [face_dark.z, face_lit.z, face_dark.y, face_lit.y])
@@ -293,5 +362,8 @@ func _go() -> void:
 			"restart: przedramiona i plecak wracają, leżący plecak znika")
 	var amount2 := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else -1.0
 	_ok(is_zero_approx(amount2), "restart: bez nakładki przemiany")
+	_glow()
+	_death()
+	_from_ground()
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)

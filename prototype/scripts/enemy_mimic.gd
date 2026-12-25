@@ -49,6 +49,7 @@ const CORPSE_LIGHT_S := 2.5          ## s ciągłego snopu do demaskacji leżąc
 const OVER_PX := 10.0                ## px: przejście tuż nad leżącym (ok. 0,6 m) go budzi
 const LYING := Vector2(26.0, 5.0)    ## px: ciało ruchu i strefa trafień leżącego (zwłoki mają ok. 26 px długości)
 const GRAB_READY_S := 2.5            ## s po demaskacji, w których cios jest chwytem (potem tylko zwykłe ciosy)
+const MORPH_TURN_S := 0.3            ## s przed końcem przemiany: odwraca się do gracza w zasięgu chwytu (sam obraz)
 const GRAB_S := 1.5                  ## s trzymania chwyconego
 const GRAB_DMG := 1                  ## obrażenia na początku i na końcu chwytu (× trudność)
 const GRAB_FREE_DMG := 20.0          ## obrażenia od innych (kolega, bot) w trakcie chwytu, które go zrywają
@@ -100,7 +101,7 @@ var grab_t := 0.0            ## s do końca chwytu
 var grabs := 0               ## chwyty od początku misji (testy)
 var _grab_team := 0.0        ## obrażenia od innych w trakcie chwytu
 var _grab_dealt := 0         ## obrażenia zadane chwyconemu
-var _view_grab := 0.0        ## s okna chwytu wg widoku (klient nie zna `grab_ready`: liczy od demaskacji, którą widzi)
+var _view_grab := false      ## klient: następny cios będzie chwytem (`net_bits` serwera) — zapowiedź taka sama jak u hosta
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
 var lope_t := 0.0            ## s zrywu (serwer)
@@ -450,14 +451,13 @@ func on_death() -> void:
 func present(delta: float) -> void:
 	var act := 1 if e.active else 0
 	if act == 1 and _seen_active == 0:
-		_view_grab = GRAB_READY_S
 		_view_since = 0.0
 	elif act == 1 and _seen_active == -1:
 		_view_since = 99.0                     # dołączający widzi Mimika już po przemianie
 	elif act == 0:
 		_view_since = -1.0
-	elif _view_since >= 0.0:
-		_view_since += delta
+	elif _view_since >= 0.0 and e.alive:
+		_view_since += delta                   # zabity w przemianie zostaje w połowie drogi
 	_seen_active = act
 	if act == 0 and not _nest and not NoiseMgr.is_server():
 		var want_c: Node2D = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
@@ -481,7 +481,6 @@ func present(delta: float) -> void:
 	elif e.is_in_group(DOWNED_GROUP):
 		e.remove_from_group(DOWNED_GROUP)
 		fake_revive = 0.0
-	_view_grab = maxf(0.0, _view_grab - delta)
 	_echo_view = maxf(0.0, _echo_view - delta)
 	_lit_t -= delta
 	if _lit_t > 0.0:
@@ -495,12 +494,13 @@ func view_extra(d: Dictionary) -> void:
 	var morphing: bool = _morph_hit if NoiseMgr.is_server() else (_view_since >= 0.0 and _view_since < MORPH_S + 0.2)
 	if e.winding and morphing:
 		d["motion_action"] = "morph"                # przemiana (M7)
-	elif (grab_ready if NoiseMgr.is_server() else _view_grab) > 0.0 and e.winding:
-		d["motion_action"] = "grab_hold"            # zapowiedź chwytu; klient liczy okno od demaskacji, którą widzi (`present`)
-	d["since_reveal"] = _view_since if e.alive else -1.0
+	elif (grab_ready > 0.0 if NoiseMgr.is_server() else _view_grab) and e.winding:
+		d["motion_action"] = "grab_hold"            # zapowiedź chwytu; klient zna ją z `net_bits`
+	d["since_reveal"] = _view_since            # także po śmierci: −1 to restart, a zwłoki zostają po przemianie
 	var low := corpse != null or _view_downed
 	d["rise"] = _view_since / RISE_S if low and e.alive and _view_since >= 0.0 and _view_since < RISE_S else -1.0
 	d["from_corpse"] = low
+	d["rise_down"] = _view_downed             # wstaje powalony (view3d `_sync_downed`), a nie nieużywane ciało `Y` (`_sync_corpses`)
 	if _view_downed and _label_model == "":
 		_refresh_label()
 	d["outfit_model"] = String(corpse.outfit) if corpse != null else (_label_model if _view_downed else "")
@@ -509,6 +509,33 @@ func view_extra(d: Dictionary) -> void:
 	d["lit"] = _lit
 	d["echo"] = _echo_view / ECHO_VIEW_S if not e.active else 0.0      # 1 → 0: drgnięcie leżącego przy echu (M8)
 	d["as_corpse"] = corpse != null and not e.active and e.alive          # widok rysuje go jako zwłoki (view3d `_sync_corpses`), nie jako wroga
+
+## Serwer → klienci: 1 = następny cios będzie chwytem.
+func net_bits() -> int:
+	return 1 if grab_ready > 0.0 else 0
+
+func apply_net_bits(bits: int) -> void:
+	_view_grab = bits & 1 != 0
+
+## W chwycie stoi w miejscu, więc zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab`).
+func server_facing() -> bool:
+	return e._sp == SP_HOLD
+
+## Końcówka przemiany (każdy peer, sam obraz): odwraca się do gracza stojącego w zasięgu chwytu, zanim ręce dojdą. Leżący najpierw wstaje.
+func view_facing() -> float:
+	if not e.active or not e.alive or not e.winding or _view_since < maxf(MORPH_S - MORPH_TURN_S, RISE_S if corpse != null or _view_downed else 0.0) or _view_since > MORPH_S + 0.2:
+		return 0.0
+	var best := 0.0
+	var near: float = float(e._def["reach"]) + GRAB_SLACK
+	for n in e.get_tree().get_nodes_in_group("players"):
+		var p := n as Node2D
+		if p == null or p.is_queued_for_deletion() or p.dead:
+			continue
+		var d: Vector2 = p.global_position - e.global_position
+		if absf(d.x) <= near and absf(d.x) > 0.1 and absf(d.y) <= 18.0:
+			near = absf(d.x)
+			best = signf(d.x)
+	return best
 
 func disguise_label() -> String:
 	if e.active or corpse != null or _view_downed:

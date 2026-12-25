@@ -330,6 +330,9 @@ const SPEC := {
 	"mimik": {"body_motion": true, "no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "eye_off": [0.12, 0.095, 0.033], "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "eyes": true, "turn": true,
 		"tempo": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 		"carry": "m83", "eye_shine": true, "human": true, "scale": 1.0,
+		# raport Mimik-AAA etap 1: zapowiedź widać w ciemności, kroki słychać — jedno i drugie dopiero po demaskacji
+		"flare": 0.5, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 1.6, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
+		"steps": {"db": -9.0, "pitch": 0.86, "thud": -9.0, "shake": 0.0},
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
@@ -1436,6 +1439,9 @@ func motion_context(info: Dictionary) -> void:
 		_disguise_w = 1.0
 	_disguise_seen = true
 	_since_reveal = float(info.get("since_reveal", -1.0))
+	_unarmed = bool(info.get("from_corpse", false))
+	if _unarmed and not _disguised:
+		_disguise_w = 0.0                      # przebranie skończyło się na ciele, które wstało (corpse3d.gd `rise`)
 	_lit_target = float(info.get("lit", 0.0)) if _disguised else 0.0
 	_grounded_hint = int(bool(info["grounded"])) if info.has("grounded") else -1
 	if _spec.get("climbs", false):
@@ -2491,6 +2497,8 @@ var _eye_base := Color.BLACK
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
+const EYE_SET := 0.006                       ## m: połysk Mimika osadzony w gałce, wystaje połowa kulki (`human_eyes`)
+const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _alert_w := 0.0
@@ -2692,6 +2700,9 @@ const HUMAN_FRAG := "\tc = mix(c, vec3(dot(c, vec3(0.21, 0.72, 0.07))) * 0.48, d
 const HUMAN_SIL := 0.06                      ## `sil` zdemaskowanego Mimika (jak domyślne `sil` w SHADER)
 static var _human_shaders: Array = []        ## [strój i skóra, karty brwi i rzęs] — wspólne dla wszystkich modeli `human`
 var _human := false
+var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
+var _human_eyes: Array = []                  ## [lewe, prawe] przód gałki względem kości głowy w spoczynku (`human_eyes`)
+static var _eyes_of := {}                    ## model → pomiar `human_eyes`
 var _disguise_seen := false                  ## pierwszy kontekst z `disguised` — przebranie od razu pełne (bez sylwetki i pustych dłoni przy pojawieniu się)
 var _since_reveal := -1.0                    ## s od demaskacji (view_info `since_reveal`); < 0 = udaje
 var _morph_w := 0.0                          ## 0..1 waga przemiany (wygląd i chód)
@@ -3665,6 +3676,8 @@ func setup(k: String, veiled := false) -> bool:
 	var to_sk := Basis(Vector3.UP, -yaw)
 	_eye_fwd = to_sk * Vector3.RIGHT
 	_eye_side = to_sk * Vector3.BACK
+	if _human and _eye_bone >= 0:
+		_human_eyes = human_eyes(_model, _sk, _eye_bone, mp)
 	if _spec.get("eyes", false) and _eye_bone >= 0:
 		var radius := float(_spec.get("eye_r", 0.012))
 		var lamp := bool(_spec.get("eye_lamp", false))
@@ -3693,16 +3706,9 @@ func setup(k: String, veiled := false) -> bool:
 			mi.set_meta("side", sd)
 			_model.add_child(mi)
 			_eyes.append(mi)
-		if lamp:
+		if lamp or _spec.has("eye_light"):
 			# zapowiedź ciosu oświetla pysk i grunt przed potworem — sygnał czytelny w nocy, gdy samo ciało ginie w ciemności
-			_eye_light = OmniLight3D.new()
-			_eye_light.light_color = _eye_color(Color(1.0, 0.45, 0.15))
-			_eye_light.omni_range = float((_spec.get("eye_light", {}) as Dictionary).get("range", EYE_LIGHT_RANGE))
-			_eye_light.omni_attenuation = float((_spec.get("eye_light", {}) as Dictionary).get("atten", 1.0))
-			_eye_light.light_volumetric_fog_energy = float((_spec.get("eye_light", {}) as Dictionary).get("fog", 1.0))
-			_eye_light.light_energy = 0.0
-			_eye_light.shadow_enabled = false
-			_eye_light.visible = false
+			_eye_light = make_eye_light(_spec.get("eye_light", {}), _eye_color(Color(1.0, 0.45, 0.15)))
 			add_child(_eye_light)                     # pod węzłem bez skali: zasięg w metrach świata
 	_veiled = veiled
 	if veiled:
@@ -3876,6 +3882,8 @@ func _prepare_human_materials() -> void:
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
 				_mats.append(sm)
+		if String(mi.name) == "mouth":
+			mi.visible = false                     # wnętrze ust jak u gracza (char3d.gd `_setup_face`): przy zamkniętych ustach zęby przebijały przez wargi
 
 # ---------------------------------------------------------------- narzędzia kostne (jak w char3d.gd)
 
@@ -4141,6 +4149,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			sm.set_shader_parameter("eye_glow", eye)
 			if sil >= 0.0:
 				sm.set_shader_parameter("sil", sil)
+	if _spec.get("eye_shine", false) and _eye_light != null:
+		_shine_lamp(delta, anim)
 	if _spec.get("eye_lamp", false):
 		# kulki oczu mogą świecić, gdy maska żaru w shaderze jest wyłączona (`eye_glow` 0: Rzeźnik — maska ciepłych pikseli zapalała czerwoną skórę)
 		var lamp_base := float(_spec.get("lamp_glow", eye_base))
@@ -4409,6 +4419,25 @@ func claws_world(side: String) -> Vector3:
 			n += 1
 	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
 
+## Mimik po demaskacji: przemiana i chwyt świecą od pierwszej chwili do końca, nie tylko tuż przed kontaktem.
+func _human_glow(anim: String) -> float:
+	if _dead or _disguised:
+		return 0.0
+	if _sp == int(_spec.get("hold_sp", -1)):
+		return HOLD_GLOW
+	return HOLD_GLOW * morph_glow(_since_reveal) if anim == "windup" else 0.0
+
+static func morph_glow(since: float) -> float:
+	return smoothstep(0.0, 0.12, since) * (1.0 - smoothstep(0.9, 1.1, since)) if since >= 0.0 else 0.0
+
+## Światło oczu modelu `eye_shine` (Mimik): rośnie z zapowiedzią, trwa w przemianie i chwycie; w przebraniu i po śmierci zero.
+func _shine_lamp(delta: float, anim: String) -> void:
+	var goal := _human_glow(anim)
+	if anim == "windup" and not _dead and not _disguised and is_finite(_motion_remaining):
+		var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0)
+		goal = maxf(goal, maxf(smoothstep(0.0, 0.85, prog), float((_spec["eye_light"] as Dictionary).get("floor", 0.0))))
+	_lamp_w = 0.0 if _disguised else move_toward(_lamp_w, goal, delta * (12.0 if goal > _lamp_w else EYE_LIGHT_OFF))
+
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
 	var f := 0.0
@@ -4419,6 +4448,8 @@ func _update_flare(anim: String) -> void:
 		f = 1.0 - smoothstep(0.0, FLARE_LEAD, left)
 	elif not _dead and _clip == "attack":
 		f = 1.0 - smoothstep(0.0, 0.15, _clip_t)
+	if _human:
+		f = maxf(f, _human_glow(anim)) if not _disguised else 0.0      # Mimik: nic nie świeci, póki udaje
 	_flare = f * float(_spec["flare"])
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("flare", _flare)
@@ -6476,6 +6507,42 @@ func _place_back_lamp(delta: float) -> void:
 	var jolt := DIG_LAMP_DIP * exp(-_dig_age * 9.0) * (0.75 + 0.25 * sin(_back_t * 61.0)) if _sp < 0 and _dig_dir != Vector2.ZERO else 0.0
 	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt)     # cios: płomień szarpie się z grzbietem
 
+## Małe światło oczu bez cienia (SPEC `eye_light`) — wspólne dla modelu wroga i wstającego ciała (corpse3d.gd `_rise_glow`).
+static func make_eye_light(cfg: Dictionary, col: Color) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = col
+	l.omni_range = float(cfg.get("range", EYE_LIGHT_RANGE))
+	l.omni_attenuation = float(cfg.get("atten", 1.0))
+	l.light_volumetric_fog_energy = float(cfg.get("fog", 1.0))
+	l.light_energy = 0.0
+	l.shadow_enabled = false
+	l.visible = false
+	return l
+
+## Przód gałek ocznych modelu postaci gracza (siatka `low-poly`): [strona −1, strona +1] względem kości głowy w spoczynku. Każdy strój ma
+## oczy gdzie indziej (scav 14 cm bliżej niż dawne stałe `eye_off`), więc połysk Mimika bierze miejsce z siatki. Bez siatki oczu: [].
+static func human_eyes(model: Node3D, sk: Skeleton3D, head: int, key: String) -> Array:
+	if _eyes_of.has(key):
+		return _eyes_of[key]
+	var out := []
+	var mi := model.find_child("low-poly", true, false) as MeshInstance3D
+	if mi != null and mi.mesh != null:
+		var o := sk.get_bone_global_rest(head).origin
+		var lo := [Vector3.INF, Vector3.INF]
+		var hi := [-Vector3.INF, -Vector3.INF]
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var p := mi.transform * v - o
+				var i := 1 if p.z > 0.0 else 0
+				lo[i] = (lo[i] as Vector3).min(p)
+				hi[i] = (hi[i] as Vector3).max(p)
+		if (lo[0] as Vector3).is_finite() and (lo[1] as Vector3).is_finite():
+			for i in 2:
+				var c: Vector3 = ((lo[i] as Vector3) + (hi[i] as Vector3)) * 0.5
+				out.append(Vector3((hi[i] as Vector3).x - EYE_SET, c.y, c.z))
+	_eyes_of[key] = out
+	return out
+
 ## Kolor żaru oczu i światła z pyska: SPEC `eye_color` [r, g, b] albo domyślny pomarańczowy.
 func _eye_color(fallback: Color) -> Color:
 	var c: Array = _spec.get("eye_color", [])
@@ -6483,6 +6550,8 @@ func _eye_color(fallback: Color) -> Color:
 
 ## Środek oka w pozie spoczynkowej szkieletu (`side`: −1 / 1).
 func _eye_rest(side: float) -> Vector3:
+	if _human_eyes.size() == 2:
+		return _sk.get_bone_global_rest(_eye_bone).origin + (_human_eyes[1 if side > 0.0 else 0] as Vector3)
 	var off: Array = _spec.get("eye_off", [0.085, 0.115, 0.035])
 	var mid := float(off[3]) if off.size() > 3 else 0.0                  # środek między oczami w bok od kości (głowa modelu poza osią kości)
 	return _sk.get_bone_global_rest(_eye_bone).origin + _eye_fwd * float(off[0]) + Vector3.UP * float(off[1]) + _eye_side * (mid + float(off[2]) * side)
@@ -6535,7 +6604,7 @@ func _place_eyes() -> void:
 ## Światło oczu w zapowiedzi tylko na ciało i graczy (SPEC `eye_light`, ST1.5): siatki modelu dostają dodatkową warstwę EYE_LIT_LAYER,
 ## a światło widzą obie kamery widoku. Woła view3d.gd po ustawieniu warstw modelu (`_set_layer` zeruje je też światłu).
 func eye_light_layers(world_layer: int, actors_layer: int) -> void:
-	if _eye_light == null or not _spec.has("eye_light"):
+	if _eye_light == null or not (_spec.has("eye_light") or kind == "corpse"):
 		return
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers |= EYE_LIT_LAYER
@@ -9173,6 +9242,10 @@ func _place_throw_rock() -> void:
 
 ## Broń w dłoniach przebranego (po IK rąk): chwyt w prawej dłoni, lufa ku lewej. Po demaskacji wypada z rąk (`_drop_carry`).
 func _place_carry() -> void:
+	if _unarmed:
+		if _carry_gun != null:
+			_carry_gun.visible = false
+		return
 	if _carry_gun == null:
 		if _spec.has("carry") and not _dead and _disguise_w >= 0.5:
 			_build_carry()                             # restart misji: Mimik znów udaje, a poprzednia broń leży (albo już znikła)
@@ -10621,6 +10694,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_hark_pose(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		if _spec.get("morph", false):
 			_morph_post()
+	elif _spec.get("morph", false):
+		_morph_bones(_morph_w)                 # zwłoki po przemianie: przedramiona nie skracają się w chwili śmierci
 	if _blind != null:
 		_blind.jaw()
 	_place_carry()

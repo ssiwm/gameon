@@ -182,6 +182,7 @@ func _go() -> void:
 ## gruncie jak zwłoki, nie wyżej niż ~0,9 m; strój nie wyblakły; oczy i drgnięcie jak u Mimika-zwłok; brak pliku → mundur patrolu.
 func _downed_view() -> void:
 	var bad: Array = []
+	var gaps: Array = []
 	for g in ["male", "female"]:
 		for o in ["scav", "hazmat", "medic"]:
 			var path := "res://art/char3d/mpfb/%s_%s.glb" % [g, o]
@@ -192,9 +193,14 @@ func _downed_view() -> void:
 			var bb: AABB = c.skin_bounds() if ok else AABB()
 			if not ok or c.model_path != path or bb.size.y > 0.9 or absf(bb.position.y) > 0.05 or c._mimic_eyes.size() != 2:
 				bad.append("%s_%s %s %.2f/%.2f" % [g, o, ok, bb.position.y, bb.size.y])
+			c.step_mimic(0.02)
+			gaps.append(_eye_gap(c))
+			var lips := c._model.find_child("mouth", true, false) as Node3D      # nie każdy model ma wnętrze ust
+			if float(gaps[-1]) > 0.015 or (lips != null and lips.visible):
+				bad.append("%s_%s oczy %.0f mm od gałek albo widoczne usta" % [g, o, float(gaps[-1]) * 1000.0])
 			c.queue_free()
 	await _downed_braid()
-	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika %s" % str(bad))
+	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika w gałkach (≤ %.0f mm) i bez wnętrza ust %s" % [float(gaps.max()) * 1000.0, str(bad)])
 	var x := Corpse3D.new()
 	root.add_child(x)
 	var fb: bool = x.build("res://art/char3d/mpfb/nie_ma.glb", "downed", 7, 1.0, true, false)
@@ -243,6 +249,22 @@ func _downed_braid() -> void:
 		if "--braids" in OS.get_cmdline_user_args():
 			print('\t"%s": [%s,\n\t\t%s],' % [look, rows[0], rows[1]])
 	_ok(bad.is_empty(), "powalona koleżanka (M9): warkocz Mimika leży jak u gracza %s" % str(bad))
+
+## Najdalszy połysk Mimika od siatki gałek ocznych (`low-poly`, sztywno na kości głowy), w metrach (raport Mimik-AAA etap 1).
+func _eye_gap(c: Node3D) -> float:
+	var sk: Skeleton3D = c._sk
+	var head: int = c._b["Head"]
+	var mi := c._model.find_child("low-poly", true, false) as MeshInstance3D
+	var to_world := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse() * mi.transform
+	var worst := 0.0
+	for eye in c._mimic_eyes:
+		var at := to_world.affine_inverse() * (eye as Node3D).global_position
+		var best := INF
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				best = minf(best, v.distance_to(at))
+		worst = maxf(worst, best * to_world.basis.get_scale().x)
+	return worst
 
 ## Mimik-zwłoki w widoku (M5): poza jak prawdziwe ciało, oczy i oddech tylko w snopie.
 func _mimic_view() -> void:
@@ -303,6 +325,8 @@ func _mimic_view() -> void:
 	var echo_rest: float = rad_to_deg(fake._sk.get_bone_pose_rotation(chest).angle_to(still)) + rad_to_deg(fake._sk.get_bone_pose_rotation(head).angle_to(head_still))
 	_ok(jerk_max > 3.0 and head_max > 5.0 and flips >= 2 and echo_rest < 0.5,
 		"Mimik-zwłoki: echo krzyku — klatka drga do %.1f°, głowa do %.1f°, %d zmian kierunku, potem poza zwłok (%.2f°)" % [jerk_max, head_max, flips, echo_rest])
+	_ok(fake._mats.all(func(sm: ShaderMaterial) -> bool: return is_zero_approx(float(sm.get_shader_parameter("flare")) if sm.get_shader_parameter("flare") != null else 0.0)) and not fake._eye_light.visible,
+		"Mimik-zwłoki: leżący nie świeci, także po snopie i echu")
 	# wstawanie (M7)
 	var lie_bb: AABB = fake.skin_bounds()
 	var arm := func() -> float: return fake._gp(fake._b["RightForeArm"]).origin.distance_to(fake._gp(fake._b["RightHand"]).origin)
@@ -326,7 +350,12 @@ func _mimic_view() -> void:
 	_ok(start_bb.size.y < lie_bb.size.y + 0.05 and up_bb.size.y > 1.4 and max_jump < 0.2 and absf(up_bb.get_center().x) < 0.45
 		and fwd.x > 0.5 and eyes_on and arm1 > arm0 * 1.3 and ov > 0.8,
 		"Mimik-zwłoki wstaje: z pozy zwłok (%.2f → %.2f m), płynnie (skok %.2f m), stoi %.2f m w miejscu stóp (x %.2f), przodem do stóp (%.2f), oczy %s, przedramię ×%.2f, nakładka %.2f" % [lie_bb.size.y, start_bb.size.y, max_jump, up_bb.size.y, up_bb.get_center().x, fwd.x, eyes_on, arm1 / arm0, ov])
+	fake.rise(0.5, 0.35)
+	var glow: float = float((fake._mats[0] as ShaderMaterial).get_shader_parameter("flare"))
+	var lamp: bool = fake._eye_light.visible
 	fake.end_rise()
+	_ok(glow > 0.2 and lamp and is_zero_approx(float((fake._mats[0] as ShaderMaterial).get_shader_parameter("flare"))) and not fake._eye_light.visible,
+		"Mimik-zwłoki: wstający świeci obwódką (%.2f) i oczami, po restarcie nie" % glow)
 	var back_bb: AABB = fake.skin_bounds()
 	var ov2: float = float((fake._morph_mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not fake._morph_mats.is_empty() else 0.0
 	_ok(absf(back_bb.size.y - lie_bb.size.y) < 0.01 and fake.rise_u < 0.0 and is_zero_approx(ov2) and absf(arm.call() / arm0 - 1.0) < 0.01,

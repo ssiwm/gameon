@@ -77,7 +77,8 @@ static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, cha
 		_step_dust(parent, feet, surf, (0.7 if hand else 1.0) if charging else 0.55, dir)
 		if charging and surf == "dirt" and not hand:
 			Vfx.chips(parent, feet, Vector2(-dir, -1.4).normalized(), Color(0.3, 0.23, 0.16), 3, "chip", 70.0, Vector2(0.5, 1.0))
-	_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
+	if float(cfg.get("shake", 1.0)) > 0.0:                          # człowiek (Mimik) nie trzęsie ziemią
+		_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
 
 ## Niski, szeroki obłoczek pyłu spod stopy (`k` 0..1 — siła), w wodzie bryzg. Cieniowany: nocą widać go tylko w świetle; rośnie i rozwiewa się.
 static func _step_dust(parent: Node, feet: Vector2, surf: String, k: float, dir: float) -> void:

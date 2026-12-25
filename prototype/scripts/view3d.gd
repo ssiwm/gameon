@@ -2370,7 +2370,7 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and info["kind"] == "stalker" and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4)
 			e.visible = false
-			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
+			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
 		# biegną tylko zegary klipów i prędkości, więc po wejściu w kadr poza toczy się dalej. W walce na z1_m2 pozowano 46 wrogów
@@ -10713,6 +10713,7 @@ func _sync_corpses() -> void:
 			c.position = Vector3(at.x, at.y, CORPSE_Z)
 			c.set_searched(bool(n.searched))
 			_set_layer(c, LAYER_WORLD)
+			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(c)
 			_corpses[n.get_instance_id()] = [n, c, null if fake else _corpse_stain(at, fl, bool(n.get("fed")))]       # Mimik-zwłoki bez plamy krwi (M5, sygnał 1)
 	var cam_x := _cam_a.global_position.x
@@ -10729,7 +10730,7 @@ func _sync_corpses() -> void:
 		var c: Node3D = pr[1]
 		var mm = pr[0].get("mimic")
 		var vi: Dictionary = mm.view_info() if mm != null and is_instance_valid(mm) else {}
-		var rise := float(vi.get("rise", -1.0))
+		var rise := float(vi.get("rise", -1.0)) if not bool(vi.get("rise_down", false)) else -1.0      # powalony kolega wstaje w `_sync_downed`; ciało `Y` obok zostaje ukryte
 		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and (bool(pr[0].present()) or rise >= 0.0)
 		if c.visible and bool(pr[0].searched) != bool(c.searched):
 			c.set_searched(bool(pr[0].searched))
@@ -10782,6 +10783,7 @@ func _sync_downed() -> void:
 			var at := Level3D.px_to_m(n.global_position)
 			c.position = Vector3(at.x, at.y, CORPSE_Z)
 			_set_layer(c, LAYER_WORLD)
+			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(c)
 			pr[1] = c
 			pr[2] = model
