@@ -3,7 +3,7 @@ extends Node3D
 ## ławy) wyjeżdża przed kamerę, rozchodzi się na wszystkie części w rzędach wzdłuż osi lufy i wraca złożona. Trzy tryby:
 ## - „clean” — czyszczenie: narzędzia pracują po kolei nad częściami, nagar schodzi (strip_job.gd; czas i wynik bez zmian);
 ## - „look” — oględziny: gracz wybiera część, obraca ją i przybliża;
-## - „swap” — wymiana lufy na ławie (w laserze: stożka z soczewkami, w miotaczu: dyszy): rozchodzą się tylko części na drodze do gniazda, stara i nowa leżą obok siebie. Pistolet zdejmuje
+## - „swap” — wymiana lufy na ławie (w laserze: stożka z soczewkami, w miotaczu: dyszy, w kuszy: grotu): rozchodzą się tylko części na drodze do gniazda, stara i nowa leżą obok siebie. Pistolet zdejmuje
 ##   zamek (`swap.kind` „slide”), karabin wymienia cały przód — lufę z łożem, nakładką i rurą gazową („front”), a pompka odkręca nakrętkę
 ##   magazynka i zsuwa lufę z rury („tube”), a granatnik zdejmuje chwyt przedni i wykręca lufę z pierścienia („screw”).
 ## Dane: `art/char3d/strip/gunstrip_<klucz>.glb` (bryły, tools/gun_strip.py) i `.json` (układ w mm: x wzdłuż lufy, y w górę, z ku kamerze).
@@ -49,6 +49,7 @@ const MATS := {
 	"ceramic": [Color(0.56, 0.53, 0.46), Color(0.68, 0.65, 0.58), 0.0, 0.38, 0.0],
 	"ruby": [Color(0.40, 0.012, 0.045), Color(0.62, 0.10, 0.14), 0.35, 0.10, 0.0], "quartz": [Color(0.36, 0.43, 0.46), Color(0.62, 0.68, 0.70), 0.55, 0.10, 0.0],      # pręt lasera, szkło lampy i pryzmatów
 	"olive": [Color(0.112, 0.105, 0.048), Color(0.34, 0.33, 0.27), 0.25, 0.50, 0.4],         # lakier zbiornika miotacza: pod obejmami i w środku
+	"latex": [Color(0.50, 0.275, 0.055), Color(0.64, 0.42, 0.16), 0.0, 0.40, 0.0], "cord": [Color(0.40, 0.34, 0.23), Color(0.50, 0.44, 0.32), 0.0, 0.85, 0.3],      # cięgna i linka kuszy
 	"gold": [Color(0.56, 0.35, 0.09), Color(0.86, 0.66, 0.34), 1.0, 0.27, 0.2],                # złocony odbłyśnik i zwierciadło
 }
 ## Stal z kodu: ślady obróbki wzdłuż części, plamy oksydy i starte krawędzie (COLOR.r z generatora). Współrzędne w mm części.
@@ -697,7 +698,7 @@ func _pose_strip(delta: float, cut: bool) -> void:
 		if root == lead:
 			now.z += fwd
 		if back > 0.0 and (action["parts"] as Array).has(n):
-			now.x -= back
+			now.x += back if bool(action.get("forward", false)) else -back      # kusza: bełt wysuwa się z gniazda do przodu i wraca na zaczep
 		var b := turned
 		if back > 0.0 and n == String(action["spring"]):         # ściśnięta w zamku: tylny koniec stoi na szkielecie
 			now.x -= back * 0.5
@@ -777,7 +778,7 @@ func _at_muzzle(p: Dictionary, old: bool) -> Vector3:
 ## Kiedy co się rusza przy wymianie rury: [początek, koniec] fazy. `coil` — z rury najpierw zjeżdżają uzwojenia, więc na samą rurę zostaje mniej czasu.
 const SWAP_TIMES := {"": {"off": [0.0, 0.12], "on": [0.86, 0.98], "old_x": [0.18, 0.32], "old_y": [0.24, 0.36], "gone": [0.62, 0.80], "come": [0.26, 0.48], "new_y": [0.60, 0.70], "new_x": [0.66, 0.78]},
 	"coil": {"off": [0.0, 0.07], "on": [0.93, 0.995], "old_x": [0.34, 0.44], "old_y": [0.38, 0.47], "gone": [0.54, 0.63], "come": [0.36, 0.48], "new_y": [0.57, 0.64], "new_x": [0.61, 0.69]}}
-const SWAP_SLOT := {"lr7": "muzzle", "hkm9": "muzzle"}  ## broń, w której ten widok pokazuje wymianę innego gniazda niż lufa: laser ma stożek z soczewkami, miotacz — dyszę
+const SWAP_SLOT := {"lr7": "muzzle", "hkm9": "muzzle", "ciegno6": "special"}  ## broń, w której ten widok pokazuje wymianę innego gniazda niż lufa: laser ma stożek z soczewkami, miotacz — dyszę, kusza — grot
 const SLIP := [0.06, 0.68, 0.028, 0.10]       ## uzwojenia: początek zdejmowania i zakładania, odstęp między kolejnymi, czas jednego
 
 ## Uzwojenie `k`-te od wylotu: 0 — na rurze, 1 — odłożone. Schodzą od wylotu, wracają od zamka.
@@ -954,7 +955,8 @@ func frame(aspect: float) -> Dictionary:
 		var roll := deg_to_rad(float(parts[sel]["d"].get("roll", 0.0)))      # część obrócona w układzie (granat stoi) ma inną wysokość
 		s = Vector3(absf(s.x * cos(roll)) + absf(s.y * sin(roll)), absf(s.x * sin(roll)) + absf(s.y * cos(roll)), s.z)
 		c = c.lerp(_to * _to_m((_pose_mm[sel] as Array)[1]), z)
-		see = lerpf(d, clampf(maxf(maxf(s.y, s.x / aspect) * 1.9 * MM, 0.07) * _sc * 0.5 / th, NEAR * _sc, d), z)
+		var tight := maxf(s.y, s.x / aspect) * 1.15 * MM * _sc * 0.5 / th        # część niemal na cały układ (bełt kuszy) też się przybliża, tylko z mniejszym zapasem
+		see = lerpf(d, clampf(maxf(maxf(s.y, s.x / aspect) * 1.9 * MM, 0.07) * _sc * 0.5 / th, NEAR * _sc, maxf(d * 0.85, minf(tight, d))), z)
 		d = maxf(see, NEAR)                                      # bliżej część ucięłaby przednia płaszczyzna kamery — dalej zwęża się kąt
 	_dist = d
 	var eye := c + Vector3(EYE.x * d, EYE.y * d, d)
@@ -1004,6 +1006,8 @@ func labels() -> Array:
 		var spot: Vector3 = (ps[0 if _was == "look" else 1] as Vector3) + Vector3(tag[0], tag[1], 0.0)
 		if d.has("ztag") and st == "sel":                        # podpis całego rzędu: przy zbliżeniu staje pod wybraną sztuką
 			spot = spot.lerp(at + Vector3(d["ztag"][0], d["ztag"][1], 0.0), smoothstep(0.0, 1.0, _zoom))
+		elif st == "sel" and sel != n:                          # druga z pary leży daleko od podpisu: przy zbliżeniu podpis idzie za nią
+			spot = spot.lerp(at + Vector3(tag[0], tag[1], 0.0), smoothstep(0.0, 1.0, _zoom))
 		out.append({"id": n, "text": _label(n, field), "at": _world(_asm.transform * _to_m(at)), "tag": _world(_asm.transform * _to_m(spot)), "state": st, "a": a, "wear": String(d.get("wear", ""))})
 	return out
 
