@@ -107,8 +107,10 @@ func _warn(delta: float) -> void:
 	else:
 		e._cue_fx("warn")
 
-## Potwierdzenie porwania od właściciela ofiary (`taken`) musi wrócić w tym czasie, inaczej porwanie się nie udało (np. ktoś ją właśnie podniósł).
-const TAKE_ACK := 2.0
+## Potwierdzenie porwania od właściciela ofiary (`taken`) musi wrócić w tym czasie, inaczej porwanie się nie udało. Podniesienie i nowe powalenie widać
+## po `dead` i `_down_seq`, więc to tylko bezpiecznik. Przy 2 s na łączu gubiącym co czwartą paczkę potwierdzenie przychodziło po 2,6 s: porwanie szło
+## od nowa, z krzykiem i nowymi 20 s.
+const TAKE_ACK := 6.0
 ## Legowisko: tyle s drogi z prędkością niesienia najwyżej (z `devour.time` 20 s zostaje na posiłek) i tyle px różnicy wysokości na końcu.
 const LAIR_WALK := 16.0
 const LAIR_DY := 20.0

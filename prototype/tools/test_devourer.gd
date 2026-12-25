@@ -164,6 +164,20 @@ func _rules(me: Node2D) -> void:
 	var early: bool = me.dead
 	me.apply_devour(me._down_seq, 903)
 	check("kara dochodzi, gdy ofiara w przerwie łącza uwolniła się sama, ale tylko z tego porwania", early and not me.dead)
+	# złe łącze: potwierdzenie (`taken`) od klienta wraca po kilku sekundach albo wcale
+	me._go_down()
+	z.global_position = me.global_position
+	z._beh._take(me, z._beh.cfg())
+	var id: int = z._beh._take_id
+	me.taken = false
+	me._take_done = id                              # właściciel odrzuca wiadomości, więc `taken` zostaje fałszem
+	while z._beh.carrying and z._beh.carry_t < 4.0:
+		z._beh._carry(0.1, z._beh.cfg())
+	check("złe łącze: 4 s bez potwierdzenia nie kończą porwania", z._beh.carrying and z._beh._take_id == id, "%.1f s" % z._beh.carry_t)
+	while z._beh.carrying and z._beh.carry_t < 10.0:
+		z._beh._carry(0.1, z._beh.cfg())
+	check("ofiara, która nigdy nie potwierdza, jest w końcu puszczona", not z._beh.carrying, "%.1f s" % z._beh.carry_t)
+	me._do_revive()
 	# defibrylator na porwanym: sztuka zostaje
 	var pal := _pal(me)
 	if pal != null:
