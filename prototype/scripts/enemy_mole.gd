@@ -115,8 +115,8 @@ const EXIT_CRUMBLE := 28.0
 const ROCK_TINT := Color(0.13, 0.115, 0.095)      ## okruchy skały: do 1.7.1063 (0,36) przy lampie wyglądały jak strzępy papieru
 ## Pył spod pazurów w kolorze skały tunelu. Shader bierze kolor cząstek za liniowy, więc jasny kurz z `Vfx.dust` świecił przy lampie na zadzie
 ## i w latarce jak ogień (raport Lupacz-AAA W6).
-const ROCK_DUST := Color(0.050, 0.043, 0.034, 0.5)
-const DUST_Z := -0.15      ## m: pył za nogą gracza; przed nią powstawał 10 cm od światła jego aury i świecił na bucie jaśniej niż podłoga
+const ROCK_DUST := Color(0.120, 0.103, 0.082, 0.5)
+const DUST_Z := -0.18      ## m: pył za nogą gracza, szerszy od niej (`rock_dust`); przed nią i przy niej wpadał w światło jego aury i świecił na bucie jaśniej niż podłoga
 
 ## Skorupa z urobku (1.7.681, `reports/lupacz-pancerz-2026-11-25`): trzy płyty łupka na grzbiecie — 0 kark (hełm górnika), 1 środek
 ## (nakładka szyny), 2 zad (lampa). Płyta wybierana z punktu trafienia wzdłuż ciała, więc ogień od przodu bije w kark, od tyłu w zad.
@@ -900,7 +900,6 @@ func took_hit(info: Dictionary, dmg: float) -> void:
 			_end_grab("team")
 
 func on_death() -> void:
-	(load(VFX_PATH) as GDScript).extinguish(e)               # płomienie gasną ze śmiercią, więc ich światło też, u każdego gracza i poza kadrem
 	if grab_victim != null:
 		_end_grab("death")
 	var log_s: GDScript = load(SESSION_LOG_PATH)
@@ -1003,8 +1002,8 @@ func _grab_fx(event: String) -> void:
 
 ## Ciemny, cieniowany pył z pękającej skały: niski, szeroki obłok, który opada. `k` 0..1 — ile go jest.
 func rock_dust(at: Vector2, k: float) -> void:
-	(load(VFX_PATH) as GDScript).burst(e.get_parent(), at + Vector2(0.0, -1.0), ROCK_DUST, int(6 + 10 * k), 8.0, 12.0 + 30.0 * k, Vector2.UP, 80.0, 35.0, 0.75,
-		Vector2(1.6, 3.4), false, true, {"fade": true, "explosiveness": 0.85, "box": Vector2(8.0, 1.5), "z": DUST_Z})
+	(load(VFX_PATH) as GDScript).burst(e.get_parent(), at + Vector2(0.0, -1.0), ROCK_DUST, int(9 + 14 * k), 8.0, 12.0 + 30.0 * k, Vector2.UP, 80.0, 35.0, 0.75,
+		Vector2(1.6, 3.4), false, true, {"fade": true, "explosiveness": 0.85, "box": Vector2(13.0, 1.5), "z": DUST_Z})
 
 ## Tłumaczenie tekstu UI (zachowanie to RefCounted bez `tr`).
 func tr_ui(text: String) -> String:

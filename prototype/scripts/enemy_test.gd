@@ -4701,6 +4701,14 @@ func _test_mole_shell() -> void:
 	Vfx.burning(e, 3.0)
 	e._die()
 	var died_out: bool = not e.has_node("_BurnLight") and spy.put_out == [e, e]
+	var far := _spawn("lupacz", pos + Vector2(40.0, 0.0))            # u klienta: śmierć przychodzi stanem z serwera, bez `_die`
+	far.set_physics_process(false)
+	far._sync(far.global_position, 72.0, true, true, false)
+	Vfx.burning(far, 3.0)
+	var far_burnt: bool = far.has_node("_BurnLight")
+	far._sync(far.global_position, 0.0, true, false, false)
+	check("skorupa: u klienta śmierć też od razu gasi ogień i jego światło", far_burnt and not far.alive and not far.has_node("_BurnLight") and spy.put_out == [e, e, far])
+	far.queue_free()
 	Vfx.view3d = was_view
 	check("skorupa: zanurzenie gasi ogień na ciele", sunk)
 	check("skorupa: śmierć i restart od razu gaszą ogień razem ze światłem (także poza kadrem)", reset_out and died_out)
