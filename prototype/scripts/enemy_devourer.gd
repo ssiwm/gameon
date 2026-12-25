@@ -18,7 +18,6 @@ var _take_id := 0            ## numer porwania: właściciel ofiary odrzuca spó
 var _prey_seq := 0           ## `_down_seq` ofiary w chwili porwania; inny = wstała i padła znowu, więc to już nie to porwanie
 var _shown_at := INF         ## s zegara LagComp: kiedy się ujawnił (INF: jeszcze nigdy) …
 var _hid_at := -INF          ## … i kiedy ostatnio zniknął (`lag_gone`)
-var _dead_t := 0.0           ## s od śmierci (`resends_death`)
 static var _take_next := 0
 var carry_t := 0.0           ## s od porwania
 var scan_t := 0.0
@@ -52,11 +51,6 @@ func hides_body() -> bool:
 ## w puste miejsce. Ukryty: liczy się tylko ostatni czas na widoku.
 func lag_gone(at: float) -> bool:
 	return at < _shown_at - LagComp.VIEW_DELAY.x or (e._sp == 2 and at > _hid_at)
-
-## Śmierć idzie jedną zawodną paczką; zgubiona zostawiała u klienta żywego Żercę w miejscu śmierci do końca misji. Martwy powtarza stan przez 1 s.
-func resends_death(delta: float) -> bool:
-	_dead_t += delta
-	return _dead_t < 1.0
 
 ## Boty nie strzelają do tego, czego nie widać.
 func threat_ok() -> bool:
@@ -151,7 +145,6 @@ func view_extra(d: Dictionary) -> void:
 
 ## Śmierć Żercy uwalnia ofiarę.
 func on_death() -> void:
-	_dead_t = 0.0
 	_release()
 
 func _reveal(sp: int) -> void:
