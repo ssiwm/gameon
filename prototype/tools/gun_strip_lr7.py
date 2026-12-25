@@ -429,10 +429,15 @@ LAYOUT = {
     "field_work": [["rag", "cone"], ["brush", "carrier"], ["rag", "frame"]],
     "field_oil": ["carrier", "recoil_spring"],
     "swap": {"kind": "screw", "part": "cone", "frame": [-20.0, 0.0], "old": [150.0, -170.0], "new": [150.0, 130.0], "gone": -330.0, "out": {}},
-    # wymiana w pozostałych gniazdach (strip_slot.gd): ogniwo z przewodem
+    # wymiana w pozostałych gniazdach (strip_slot.gd): ogniwo z przewodem; cewka pod pokrywą i nośnikiem migawki
     "swaps": {
         "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -450.0, 1190.0, 130.0], "dir": [16.0, -150.0], "old": [-330.0, -130.0], "new": [404.0, -54.0],
                  "rock": [532.0, -34.0, 12.0], "tags": {"mag_tube": [0, 126], "mag_big": [0, 182]}},
+        "action": {"kind": "open", "steps": 3, "part": "coil", "view": [140.0, -150.0, 900.0, 270.0], "dir": [0.0, 92.0], "old": [350.0, 140.0], "new": [200.0, 140.0],
+                   "gone": [460.0, 0.0], "come": [0.0, 260.0],
+                   "out": {"scope": [-92.0, 128.0, 0], "mount": [-92.0, 128.0, 0], "eyecup": [-92.0, 128.0, 0], "focus_ring": [-92.0, 128.0, 0], "objective": [-92.0, 128.0, 0], "reticle": [-92.0, 128.0, 0], "turret_cap": [-92.0, 128.0, 0],
+                           "cover": [-104.0, 76.0, 1], "carrier": [-128.0, 52.0, 2], "recoil_guide": [-128.0, 52.0, 2], "recoil_spring": [-128.0, 52.0, 2], "igniter": [-128.0, 52.0, 2], "harness": [-128.0, 52.0, 2]},
+                   "tags": {"cover": [-60, 30], "carrier": [-110, 0], "scope": [190, 4], "coil": [0, 46], "coil_over": [0, 66]}},
     },
     "parts": {
         # --- góra: celownik, dalej elektronika
