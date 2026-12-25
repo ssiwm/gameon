@@ -164,7 +164,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   belki, odbijanego wzdłuż broni. Cienka blacha z otworami musi być cieniowana płasko (`flat`).
 - **Odblokowanie:** broń jest w `Scrap.LATER`, więc na razie widać ją tylko w testach.
 
-### E3 — broń biała: maczeta (1.7.1042)
+### E3 — broń biała: maczeta (1.7.1044)
 
 - **Decyzje autora (2026-12-24):** ostrzenie zostaje przy szlifierce obok tokarki, zmienia się sam obraz; pełna rozbiórka tylko poniżej 50% ostrza (od 6 s),
   przy lżejszym stępieniu zbliżenie na krawędź złożonej broni; najpierw maczeta, kilof w osobnym PR. Czas, koszt i wynik bez zmian.
