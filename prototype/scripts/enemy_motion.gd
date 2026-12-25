@@ -151,8 +151,11 @@ const KEYS := {
 	# i odbicie udami w tył. Do 1.7.854 znak `arm` był odwrotny: Skoczek i Żerca chwytały rękami za barkami (ENEMY_POLISH_PLAN.md E1).
 	"pounce": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.35,{"lean": -12.0,"shift": -0.10,"arm": -24.0,"leg": 20.0}],
 		[0.0,{"lean": 16.0,"shift": 0.14,"arm": 46.0,"leg": -20.0}], [0.20,{"lean": 19.0,"arm": 34.0,"leg": -12.0}], [0.65,{"lean": 4.0,"shift": 0.04,"arm": 6.0,"leg": 5.0}]],
-	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -8.0,"shift": -0.06,"arm": -16.0}],
-		[0.0,{"lean": 12.0,"shift": 0.11,"arm": 40.0,"leg": -10.0}], [0.22,{"lean": 8.0,"arm": 27.0}], [0.70,{"lean": 3.0,"shift": 0.02,"arm": 5.0,"leg": 0.0}]],
+	# Żerca stoi wtedy 10,5 px przed graczem (enemy_devourer.gd STOP_GAP), a czaszka wystaje 7 px przed kość głowy: do samego ciosu trzyma ją cofniętą,
+	# żeby nie zasłaniała gracza, a dłonie sięgają jego środka, nie dalej (raport Zerca-AAA etap 3).
+	"snatch": [[-1.0,{"lean": 0.0,"shift": 0.0,"lift": 0.0,"arm": 0.0,"leg": 0.0}],[-0.45,{"lean": -12.0,"shift": -0.12,"arm": -16.0}],
+		[-0.02,{"lean": -10.0,"shift": -0.10,"arm": -10.0,"leg": 0.0}],
+		[0.0,{"lean": -4.0,"shift": -0.06,"arm": 33.0,"leg": -10.0}], [0.08,{"lean": 9.0,"shift": 0.0,"arm": 31.0,"leg": -10.0}], [0.26,{"lean": 6.0,"shift": 0.0,"arm": 21.0}], [0.70,{"lean": 2.0,"shift": 0.0,"arm": 5.0,"leg": 0.0}]],
 	"bite": BITE_KEYS, "snap": BITE_KEYS,
 	# Trzosek przy deskach (raport Trzosek-AAA L10): łapy i tułów prowadzi wolf_motion.gd `paws_on_boards`, klip niesie tylko czasy ciosu
 	"rake": [[-1.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}],[0.0,{"pitch": 0.0,"arch": 0.0,"shift": 0.0}]],

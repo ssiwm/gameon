@@ -20,6 +20,10 @@ func check(label: String, ok: bool, info := "") -> void:
 
 func _run() -> void:
 	await process_frame
+	if "--strike" in OS.get_cmdline_user_args():                # sam cios, klatka po klatce
+		_strike()
+		quit(1 if _fail > 0 else 0)
+		return
 	for side in [1.0, -1.0]:
 		for hz in [30.0, 60.0, 144.0]:
 			_grip(side, hz)
@@ -31,6 +35,7 @@ func _run() -> void:
 	for speed in [57.0, 65.5, 95.0, 109.0]:                 # ciągnięcie i pościg, zwykły i trudny poziom
 		for hz in [30.0, 45.0, 60.0, 144.0]:
 			_march(speed, hz)
+	_strike()
 	_after_strike()
 	_feast()
 	_hits()
@@ -114,7 +119,7 @@ func _corpse() -> void:
 		var head: Transform3D = e._sk.global_transform * e._gp(e._b["Head"])
 		var chest := _at(e, "Spine2")
 		var face: float = head.basis.y.normalized().y          # oś czaszki: 1 = sterczy w górę
-		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 7.0 and chest.y / PX < 7.0 and face < 0.5,
+		check("zwłoki (%s): leży z głową przy ziemi" % ("w lewo" if dir > 0.0 else "w prawo"), head.origin.y / PX < 4.5 and chest.y / PX < 5.5 and face < 0.0,
 			"głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head.origin.y / PX, chest.y / PX, face])
 		e.free()
 
@@ -309,6 +314,44 @@ func _march(speed: float, hz: float) -> void:
 		both += int(up == 2)
 	check("marsz %.1f px/s, %d kl./s: bez kroków poprawkowych, zawsze któraś stopa stoi i się nie ślizga" % [speed, int(hz)], fixes == 0 and both == 0 and slip < 0.15,
 		"w poprawce %d klatek, obie w górze %d, poślizg %.2f px" % [fixes, both, slip])
+	e.free()
+
+## Cios przy stojącym graczu (raport Zerca-AAA O7, uwaga krytyka etapu 3): staje STOP_GAP px przed nim; w zapowiedzi i ciosie czaszka nie zasłania mu głowy,
+## a pazury kończą się na nim, a nie za plecami.
+func _strike() -> void:
+	var e := _make("zerca")
+	var gap: float = (load("res://scripts/enemy_devourer.gd") as Script).get_script_constant_map()["STOP_GAP"]
+	var mains: PackedInt32Array = e._hull_mains()
+	var hand := {}
+	for i in e._sk.get_bone_count():
+		var b: int = i
+		while b >= 0 and b != int(e._b["LeftHand"]) and b != int(e._b["RightHand"]): b = e._sk.get_bone_parent(b)
+		if b >= 0: hand[i] = true
+	for f in 30: e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var skull := -INF
+	var claw := -INF
+	for f in 48:
+		if f < 24:
+			e.motion_context({"windup_remaining": 0.4 - f / 60.0, "windup_duration": 0.4})
+			e.pose(1.0 / 60.0, "windup", false, Color.WHITE)
+		else:
+			if f == 24:
+				e.motion_context({"windup_remaining": INF})
+				e.trigger("attack")
+			e.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var front := Vector2(-INF, -INF)
+		var poses := {}
+		for i in e._hull.size():
+			var head := mains[i] == int(e._b["Head"])
+			if not head and not hand.has(mains[i]): continue
+			var x: float = (e._sk.global_transform * e._hull_point(e._hull[i], poses)).x / PX
+			if head: front.x = maxf(front.x, x)
+			else: front.y = maxf(front.y, x)
+		if f >= 8: skull = maxf(skull, front.x)                # wcześniej wychodzi dopiero z pozy spoczynku
+		claw = maxf(claw, front.y)
+		if "--strike" in OS.get_cmdline_user_args(): print("cios f=%d czaszka %.1f pazury %.1f głowa %.1f,%.1f biodra %.1f dłoń %.1f,%.1f" % [f, front.x, front.y, _at(e, "Head").x / PX, _at(e, "Head").y / PX, _at(e, "Hips").x / PX, _at(e, "LeftHand").x / PX, _at(e, "LeftHand").y / PX])
+	check("cios: czaszka zostaje przed głową gracza", skull < gap - 1.0, "%.1f px, gracz na %.1f" % [skull, gap])
+	check("cios: pazury kończą się na graczu", claw > gap - 2.0 and claw < gap + 3.5, "%.1f px, gracz na %.1f" % [claw, gap])
 	e.free()
 
 ## Po ciosie łapa wraca z pozy ciosu na swoje miejsce, a nie na miejsce sprzed ciosu, od którego Żerca już odszedł.

@@ -967,6 +967,7 @@ var _phase := 0.0
 var _drag_to := 0.0                          ## −1/1: strona ciągniętej ofiary (view3d `_drag_to` z player.gd `drag_face`), 0 = nie ciągnie
 var _drag_dir := 0.0                         ## −1…1: zwrot ku ofierze, płynnie przez obrót pary (player.gd `_drag_dir`)
 var _drag_lock := false                      ## zwrot idzie już za `_drag_dir` (dobiegł do kostek i stanął przodem)
+var _reach_was := {}                         ## dłoń → jej miejsce w świecie w poprzedniej klatce sięgania po ofiarę (`_drag_arms`)
 var _drag_w := 0.0                           ## 0…1: poza ciągnięcia
 var _drag_z := 0.0
 var _drag_way := 0.0                         ## px: droga stóp w obrocie pary w tej klatce (w głąb i dookoła) — tyle szybciej drobi
@@ -2795,7 +2796,7 @@ const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
-const CRAWLER_DEATH_BACK := 95.0           ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
+const CRAWLER_DEATH_BACK := 108.0          ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
 const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 34.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
 const CRAWLER_DEATH_TWIST := 18.0          ## …z lekkim skrętem na bok, żeby w kamerze z boku nie leżał płasko w profilu
 const FLOOR_FULL_EVERY := 0.15             ## s: pełny przebieg otoczki skóry w _floor_penetration (między nimi tylko próbki przy gruncie)
@@ -8694,8 +8695,10 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var height := float(spot.get("height", 0.0))
 	var floor_h := global_position.y + height
 	var st: Dictionary = _foot_hold.get(key, {})
+	# chwyt, szarpnięcie i obrót z ofiarą: ciało ucieka stopie szybciej niż w marszu, więc resztę drogi robi krok, a nie skok w chwili postawienia
+	var rush := _drag_to != 0.0 and (absf(_drag_dir) < 0.999 or _yank_t < YANK_END or not _drag_lock)
 	# pierwszy raz, po przerwie (cios, skok, poza kadrem: tam kończyny nie liczy podpora) albo przeniesiony daleko: od razu na miejsce
-	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > 1.6:
+	if st.is_empty() or int(st["n"]) < _edge_n - 1 or (st["at"] as Vector2).distance_to(goal) > (EDGE_LOST_RUSH if rush else EDGE_LOST):
 		st = {"at": goal, "h": floor_h, "hy": height, "off": shift, "t": 1.0, "rem": 0.5, "from": goal, "h0": floor_h, "lift": 0.0, "up": false}
 		_foot_hold[key] = st
 	elif int(st["n"]) != _edge_n:
@@ -8704,8 +8707,6 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 		var was_up: bool = st["up"]
 		var max_off := _pose_dt * EDGE_FOOT_V
 		var rush_px := EDGE_RUSH_V * maxf(_pose_dt, 1.0 / 60.0)      # ciało rusza się co krok fizyki: przy 144 kl./s limit na klatkę zostawiałby stopę w tyle
-		# chwyt, szarpnięcie i obrót z ofiarą: ciało ucieka stopie szybciej niż w marszu, więc resztę drogi robi krok, a nie skok w chwili postawienia
-		var rush := _drag_to != 0.0 and (absf(_drag_dir) < 0.999 or _yank_t < YANK_END or not _drag_lock)
 		st["up"] = rem >= 0.0 and not _airborne
 		st["lift"] = 0.0
 		if _airborne:
@@ -8759,6 +8760,8 @@ func _edge_step(key: String, target: Vector3, rest: Vector3, u: float, step: flo
 	var d: Vector2 = (st["at"] as Vector2) - w
 	return target + xf.basis.inverse() * Vector3(d.x, float(st["h"]) - floor_h + float(st["lift"]), d.y)
 
+const EDGE_LOST := 1.6                     ## m: dalej od swojego miejsca stopa staje na nim od razu …
+const EDGE_LOST_RUSH := 4.0                ## … w szarpnięciu dopiero tyle: ciało odjeżdża jej wtedy o ponad 1,6 m i przeskakiwała o 19 px
 const EDGE_RUSH_FAR := 0.55                ## m: … a dalej niż tyle od swojego miejsca nie czeka na drugą stopę
 const EDGE_RUSH_V := 18.0                  ## m/s: najszybszy wymach stopy (3,7 px w klatce 60 kl./s) w obrocie i szarpnięciu z ofiarą
 const EDGE_RUSH_TOL := 0.12                 ## m: w obrocie i szarpnięciu z ofiarą stopa ląduje od razu tylko tak blisko celu
@@ -8795,7 +8798,8 @@ func _drag_forget() -> void:
 ## Czas do posiłku w ciele (raport Zerca-AAA O8): Żerca co jakiś czas nachyla się nad ofiarą, na początku co ok. 4 s, pod koniec co sekundę, a w ostatnich
 ## EAT_LAST s, gdy już stoi, je. Wszystko z czasu, który i tak zna każdy peer (`taken_t`), więc wszędzie wygląda tak samo.
 const DRAG_GRAB_T := 0.13                  ## s: łapy na kostki po wyłonieniu …
-const DRAG_REACH_T := 0.36                 ## … i gdy był już na widoku (tyle też puszcza)
+const DRAG_REACH_T := 0.40                 ## … i gdy był już na widoku (tyle też puszcza)
+const DRAG_REACH_V := 18.6                 ## m/s: najszybciej wtedy sięga (3,8 px w klatce 60 kl./s): przy 30 kl./s zamach z biegu dokładał się do sięgania
 const DRAG_GLOW := 1.4                     ## × jasności ślepi, gdy ciągnie …
 const DRAG_GLOW_BEND := 1.6                ## … i dodatkowo, gdy nachyla się nad ofiarą
 const DRAG_LAMP := 0.35                    ## światło ślepi na nim i na ofierze (część światła zapowiedzi) …
@@ -8959,6 +8963,13 @@ func _drag_arms() -> void:
 	for side in ["Right", "Left"]:
 		var hand: int = _b[side + "Hand"]
 		var at := _gp(hand).origin.lerp(_drag_grip(side, _sk.get_bone_global_rest(hand).origin), smoothstep(0.0, 1.0, _drag_w))      # łagodny start: z biegu dłoń i tak leci w przód
+		if _drag_lock and _drag_w < 1.0 and _veil >= 1.0:
+			var world := _sk.global_transform * at
+			if _reach_was.has(side): world = (_reach_was[side] as Vector3).move_toward(world, DRAG_REACH_V * _pose_dt)
+			_reach_was[side] = world
+			at = _sk.global_transform.affine_inverse() * world
+		else:
+			_reach_was.erase(side)
 		var lens: Array = _arm_len[side]
 		var free := _gp(hand).basis.orthonormalized()
 		_two_bone(_b[side + "Arm"], _b[side + "ForeArm"], hand, lens[0], lens[1], at, Vector3(1.0, 0.2, 0.0))

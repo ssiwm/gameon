@@ -2912,7 +2912,7 @@ func _drag_to(src: Node) -> float:
 	return 0.0
 
 ## Obraz ciągnięcia dla modelu Żercy: strona i zwrot ofiary, jej kostki, chwyt, czas do posiłku oraz przesunięcie modelu `st.ds` (px, px, m w głąb).
-## Po puszczeniu ofiary przesunięcie wraca do zera, a zwłoki zostają tam, gdzie padły.
+## Po puszczeniu ofiary przesunięcie wraca do zera, także u zabitego w szarpnięciu albo w połowie obrotu: łup i ofiara są tam, gdzie zginął w symulacji.
 func _drag_info(src: Node, info: Dictionary, st: Dictionary, dt: float) -> void:
 	for p in _players.get_children() if _players != null else []:
 		if p.has_method("drag_carrier") and p.call("drag_carrier") == src:
@@ -2925,11 +2925,11 @@ func _drag_info(src: Node, info: Dictionary, st: Dictionary, dt: float) -> void:
 			st["ds"] = p.call("drag_car_shift")
 			return
 	info["drag_to"] = 0.0
-	if st.has("ds") and bool(info["alive"]):
+	if st.has("ds"):
 		var ds: Vector3 = st["ds"]
 		var flat := Vector2(ds.x, ds.y).move_toward(Vector2.ZERO, 110.0 * dt)
 		ds = Vector3(flat.x, flat.y, move_toward(ds.z, 0.0, 4.0 * dt))
-		if ds == Vector3.ZERO or not src.is_visible_in_tree():
+		if ds == Vector3.ZERO or (bool(info["alive"]) and not src.is_visible_in_tree()):
 			st.erase("ds")
 		else:
 			st["ds"] = ds

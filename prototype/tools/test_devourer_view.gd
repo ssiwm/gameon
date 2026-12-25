@@ -52,6 +52,9 @@ func _run() -> void:
 		_end()
 		return
 	await _route("schody w lewo", Vector2(16 * 33, 416), -330.0)
+	if "--only=steps" in OS.get_cmdline_user_args():
+		_end()
+		return
 	await _late_packet()
 	await _joiner()
 	await _hidden()
@@ -68,9 +71,19 @@ func _grabs() -> void:
 	await _grab("porwanie od strony stóp", flat, 1.0, 200.0)
 	await _grab("porwanie od strony głowy", flat, -1.0, 200.0)
 	await _grab("porwanie i od razu w drugą stronę", flat, 1.0, -200.0)
+	await _grab("porwanie od strony głowy i w stronę głowy", flat, -1.0, -200.0)
 	await _turn()
-	await _killed()
+	await _killed("z ofiarą")
 	await _grab("porwanie na widoku", flat, -1.0, 200.0, true)
+	await _grab("porwanie na widoku w stronę głowy", flat, -1.0, -200.0, true)
+	await _grab("porwanie przed śmiercią w szarpnięciu", flat, -1.0, -200.0, false, 0.3)
+	await _killed("w szarpnięciu")
+	await _grab("porwanie przed śmiercią w obrocie", flat, 1.0, 200.0)
+	_lair(_z.global_position - Vector2(signf(_z.velocity.x) * 90.0, 0))
+	for i in _sec(3.0):
+		await process_frame
+		if absf(_me._drag_dir) < 0.3: break
+	await _killed("w połowie obrotu")
 
 func _end() -> void:
 	print("[DEVOURER-VIEW] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
@@ -205,7 +218,7 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 			if prev.has(s):
 				var ride := Vector3(0.0, e.global_position.y / PX - prev["y"], 0.0) if e._airborne or prev["air"] else Vector3.ZERO      # w skoku stopy lecą z ciałem
 				foot_jump = maxf(foot_jump, ((at - prev[s] - ride) * Vector3(1, 1, 0)).length() * per60)
-				if down and prev[s + "d"]: slip = maxf(slip, absf(at.x - prev[s].x) * per60)
+				if down and prev[s + "d"]: slip = maxf(slip, absf(at.x - prev[s].x) * _hz / 60.0)
 			var under := _ground(at.x, _z.global_position.y - 8.0)
 			var over := absf(under - _z.global_position.y) > 6.0 and absf(_ground(at.x - 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0 and absf(_ground(at.x + 1.0, _z.global_position.y - 8.0) - _z.global_position.y) > 6.0
 			var bad: bool = down and ground_t > 0.05 and over
@@ -247,15 +260,15 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	check("%s: cała trasa w kadrze i zatrzymanie" % tag, seen > _sec(5.0) and absf(_z.global_position.x - spot.x - way) < 14.0, "%d klatek, x %.0f" % [seen, _z.global_position.x])
 	check("%s: obie dłonie na kostkach" % tag, grip < 3.0, "%.2f px" % grip)
 	print("[DEVOURER-VIEW] %s: pazur najbliżej osi goleni %.1f cm" % [tag, claw])
-	check("%s: podparta stopa stoi" % tag, slip < 0.2, "%.2f px na klatkę" % slip)
+	check("%s: podparta stopa stoi" % tag, slip < 0.15, "%.2f px na klatkę" % slip)
 	check("%s: podparta stopa ma pod sobą grunt" % tag, void_n == 0, "%d klatek nad pustką" % void_n)
-	check("%s: tułów w ścianie stopnia głębiej niż 3 px najwyżej 0,05 s" % tag, wall_n <= maxi(1, _sec(0.05)), "najgłębiej %.1f px, ponad 3 px przez %d klatek" % [wall_in, wall_n])
+	check("%s: tułów w ścianie stopnia głębiej niż 3 px najwyżej 0,05 s na stopień" % tag, wall_n <= maxi(1, _sec(0.05)), "najgłębiej %.1f px, ponad 3 px przez %d klatek" % [wall_in, wall_n])
 	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu i na stopniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
 	if spot.x > 1000.0: check("%s: w marszu po równym zawsze stoi jedna stopa" % tag, march == 0, "%d klatek" % march)
-	check("%s: stopy bez skoku" % tag, foot_jump < 4.5, "%.1f px na klatkę" % foot_jump)
-	check("%s: dłonie bez skoku" % tag, hand_jump < 4.5, "%.1f px na klatkę" % hand_jump)
+	check("%s: stopy bez skoku" % tag, foot_jump < 4.05, "%.1f px na klatkę" % foot_jump)
+	check("%s: dłonie bez skoku" % tag, hand_jump < 4.05, "%.1f px na klatkę" % hand_jump)
 	check("%s: biodra bez skoku, także gdy odsuwa się od ściany stopnia" % tag, hip_jump < 1.9, "%.1f px na klatkę" % hip_jump)
-	check("%s: głowa ofiary bez skoku" % tag, head_jump < 5.0, "%.1f px na klatkę" % head_jump)
+	check("%s: głowa ofiary bez skoku" % tag, head_jump < 4.05, "%.1f px na klatkę" % head_jump)
 	check("%s: ofiara na gruncie najdalej 0,05 s od lądowania Żercy (zsuwa się z krawędzi i spada)" % tag, hang_max <= _sec(0.05), "%d klatek z rzędu ponad 3 px, najwyżej %.1f px, w skoku %.1f px" % [hang_max, land_gap, air_gap])
 	check("%s: ofiara nie wchodzi w grunt" % tag, deep <= 1.0, "%.2f px" % deep)
 
@@ -331,11 +344,11 @@ func _turn() -> void:
 	check("zawraca z ofiarą: ofiara przechodzi na drugą stronę", _me.drag_face() == -was)
 	check("zawraca z ofiarą: ani na klatkę jej nie puszcza, dłonie na kostkach", off == 0 and grip < 3.0, "%.2f px, %d klatek bez chwytu" % [grip, off])
 	check("zawraca z ofiarą: nie przechodzi przez Żercę i cały czas na nią patrzy", near > 12.0 and face_err < 3.0, "biodra najbliżej %.1f px, zwrot do %.1f°" % [near, face_err])
-	check("zawraca z ofiarą: bez skoku obrazu", top[0][0] < 4.5 and top[1][0] < 4.5, "Żerca %.1f px (%s), ofiara %.1f px (%s) na klatkę" % [top[0][0], top[0][1], top[1][0], top[1][1]])
+	check("zawraca z ofiarą: bez skoku obrazu", top[0][0] < 4.05 and top[1][0] < 4.05, "Żerca %.1f px (%s), ofiara %.1f px (%s) na klatkę" % [top[0][0], top[0][1], top[1][0], top[1][1]])
 	print("[DEVOURER-VIEW] zawracanie: głębia %.2f…%.2f m" % [depth.x, depth.y])
 
 ## Porwanie (raport Zerca-AAA O1): `side` — z której strony leżącego (względem jego stóp) podszedł w ukryciu, `way` — dokąd ciągnie, `seen` — był już na widoku.
-func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false) -> void:
+func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, cut := 0.0) -> void:
 	for e in get_nodes_in_group("enemies"): e.queue_free()
 	await process_frame
 	_me.taken = false
@@ -379,7 +392,9 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false) -
 	var veil0 := -1.0
 	var full := -1.0
 	var hold: float = _me.DRAG_HOLD_T.y if seen else _me.DRAG_HOLD_T.x
-	for f in _sec(1.6):
+	var off_t := 0.0                    # s: widać go dalej niż 16 px od miejsca, w którym można go trafić
+	var off_max := 0.0
+	for f in _sec(1.6 if cut == 0.0 else cut):
 		_lair(spot + Vector2(way, 0))
 		await process_frame
 		e = _model()
@@ -393,30 +408,47 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false) -
 		var g := _grip_px(now)
 		if held_at < 0.0 and g < 3.0: held_at = t
 		if held_at >= 0.0: grip = maxf(grip, g)
-		if t < hold - 0.03: slip = maxf(slip, _me.view_pos().distance_to(from))
+		var lies: Vector2 = _me.view_pos()                  # najpierw obraz: dopiero on przesuwa czas szarpnięcia tej klatki
+		if _me.drag_yank_t() <= 0.0: slip = maxf(slip, lies.distance_to(from))
 		if t < hold: spun += int(signf(pm._face) != face)
 		if _log != null:
 			_log.store_line("%s f=%d veil=%.2f w=%.2f d=%.2f grip=%.1f yank=%.2f view=%s z=%s %s" % [tag, f, e._veil, e._drag_w, _me._drag_dir, g, _me.drag_yank_t(), _me.view_pos(), _z.global_position, now])
 		if e._veil > 0.0: top = _jumps(now, prev, top)
+		if e._veil > 0.5:
+			var off := absf(e.global_position.x / PX - _z.global_position.x)
+			off_max = maxf(off_max, off)
+			off_t += float(off > 16.0) / _hz
 		prev = now
+	if cut > 0.0: return
 	if not seen: check("%s: wyłania się z mroku od zera w ok. 0,2 s, a nie w jednej klatce" % tag, first >= 0 and first <= 3 and veil0 < 0.2 and full > 0.12 and full < 0.35, "klatka %d, odsłonięcie %.2f, cały po %.2f s" % [first, veil0, full])
 	check("%s: ofiara zostaje tam, gdzie leżała, aż ją chwyci, bez obrotu w miejscu" % tag, slip < 1.0 and spun == 0, "%.1f px, %d klatek odwrócona" % [slip, spun])
 	check("%s: łapy na kostkach, zanim szarpnie, i już ich nie puszczają" % tag, held_at >= 0.0 and held_at <= hold + 0.02 and grip < 3.5, "po %.2f s, potem do %.1f px" % [held_at, grip])
-	check("%s: bez skoku obrazu" % tag, top[0][0] < 4.5 and top[1][0] < 4.5, "Żerca %.1f px (%s), ofiara %.1f px (%s) na klatkę" % [top[0][0], top[0][1], top[1][0], top[1][1]])
+	check("%s: widać go najdalej %.2f s dalej niż 16 px od miejsca, w którym można go trafić" % [tag, 0.6 if seen else 0.25], off_t < (0.6 if seen else 0.25), "%.2f s, najdalej %.1f px" % [off_t, off_max])
+	check("%s: bez skoku obrazu" % tag, top[0][0] < 4.05 and top[1][0] < 4.05, "Żerca %.1f px (%s), ofiara %.1f px (%s) na klatkę" % [top[0][0], top[0][1], top[1][0], top[1][1]])
 
-## Zabity z ofiarą w łapach (raport Zerca-AAA O10): pada w tył od niej, nie odwraca się i nie siada na niej.
-func _killed() -> void:
+## Zabity z ofiarą w łapach (raport Zerca-AAA O10): pada w tył od niej, nie odwraca się i nie siada na niej. Leży tam, gdzie zginął w symulacji
+## (łup, ofiara), na plecach, z głową i piersią przy ziemi.
+func _killed(tag: String) -> void:
 	var e := _model()
 	var face := signf(e._face)
 	var victim: float = _me.view_pos().x
 	var turned := 0
+	var ds: Vector3 = _me.drag_car_shift()
 	_z._die()
-	for i in _sec(1.6):
+	for i in _sec(2.5):
 		await process_frame
 		turned += int(signf(e._face) != face)
 	var near := INF
 	for k in ["Hips", "Head", "Spine2"]: near = minf(near, (_bone(e, k).x - _me.view_pos().x) * -face)
-	check("zabity z ofiarą: nie odwraca się, tułów i głowa poza nią", not _z.alive and turned == 0 and near > 6.0 and absf(_me.view_pos().x - victim) < 16.0, "%d klatek odwrócony, najbliżej %.1f px" % [turned, near])
+	if tag == "z ofiarą":
+		check("zabity %s: nie odwraca się, tułów i głowa poza nią" % tag, not _z.alive and turned == 0 and near > 6.0 and absf(_me.view_pos().x - victim) < 16.0, "%d klatek odwrócony, najbliżej %.1f px" % [turned, near])
+	var at := e.global_position / PX - Vector3(_z.global_position.x, -_z.global_position.y, 0.0)
+	check("zabity %s: zwłoki w miejscu z symulacji" % tag, not _z.alive and absf(at.x) < 1.0 and absf(at.z * PX - 0.3) < 0.1, "przesunięcie w chwili śmierci %.0f px i %.1f m w głąb, na końcu %.1f px, %.2f m" % [ds.x, ds.z, at.x, at.z * PX])
+	var low := -_z.global_position.y
+	var head := _bone(e, "Head").y - low
+	var chest := _bone(e, "Spine2").y - low
+	var skull: float = (e._sk.global_transform * e._gp(e._b["Head"])).basis.y.normalized().y
+	check("zabity %s: leży z głową i piersią przy ziemi" % tag, head < 5.5 and chest < 6.2 and skull < 0.0, "głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head, chest, skull])
 
 ## Skrzynia na drodze: ofiara i stopy Żercy mają na niej grunt.
 func _crate() -> void:

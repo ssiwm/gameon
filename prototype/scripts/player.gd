@@ -889,10 +889,15 @@ const DRAG_TURN := 1.0                 ## s: zawraca — para Żerca–ofiara ob
 const DRAG_ARC := 1.3                  ## m: tyle Żerca cofa się w głąb w połowie obrotu
 const DRAG_CAR_Z := 0.3                ## m: Żerca stoi tyle przed płaszczyzną gry (view3d.gd ENEMY_Z)
 ## Początek porwania (raport Zerca-AAA etap 3, O1; sam obraz, chwila i liczby z serwera): Żerca wyłania się przy kostkach leżącego, chwyta i szarpie.
-## Do 1.7.1053 ofiara przeskakiwała ku niemu i obracała się w miejscu. Serwer trzyma go wtedy najwyżej 14 px od leżącego, więc obraz pary odstaje
-## od symulacji do ok. 26 px i dochodzi do niej w DRAG_YANK s.
-const DRAG_HOLD_T := Vector2(0.18, 0.42)     ## s: chwyt, zanim szarpnie — wyłonił się z ukrycia / był już na widoku (musi dobiec do kostek)
-const DRAG_YANK := 0.42                ## s: szarpnięcie
+## Do 1.7.1053 ofiara przeskakiwała ku niemu i obracała się w miejscu. Serwer trzyma go wtedy najwyżej 14 px od leżącego i od razu
+## rusza, więc obraz pary odstaje od symulacji — najbardziej (ok. 35 px), gdy ciągnie w stronę głowy. Trafić można tylko symulację, więc taki
+## odstęp szybko maleje do DRAG_OFF, a resztę obraz nadrabia w DRAG_YANK s.
+const DRAG_OFF := 14.0                 ## px
+const DRAG_OFF_V := 155.0              ## px/s: tak szybko maleje większy odstęp …
+const DRAG_OFF_T := 0.05               ## … s rozpędu
+const DRAG_HOLD_T := Vector2(0.15, 0.42)     ## s: chwyt, zanim szarpnie — wyłonił się z ukrycia / był już na widoku (musi dobiec do kostek)
+const DRAG_YANK := 0.42                ## s: szarpnięcie …
+const DRAG_YANK_PX := 30.0             ## … na taką drogę; dłuższa trwa odpowiednio dłużej
 const DRAG_FAR := 34.0                 ## px: dalej od symulacji obraz pary nie zaczyna
 const DRAG_WAIT := 0.6                 ## s: u klienta wiadomość o porwaniu (z nowym miejscem ciała) wyprzedza ujawnienie Żercy; tyle leży jeszcze tam, gdzie leżał
 const DRAG_FRESH := 0.4                ## s od ujawnienia: jeszcze się wyłania
@@ -918,7 +923,7 @@ const DRAG_DOWN := 26.0                ## px: głębiej ciało zwisa z rąk Żer
 const DRAG_TILT := 1.134               ## rad: największe pochylenie (65°: Żerca w skoku unosi nogi, głowa i barki zostają na ziemi)
 const DRAG_STEPS := 13                 ## tyle pochyleń w każdą stronę sprawdza `drag_line` (co 5°)
 const DRAG_RISE := 150.0               ## px/s: najszybsze unoszenie ciała wciąganego na krawędź
-const DRAG_FALL := 240.0               ## px/s: najwolniejsze opadanie na grunt — po lądowaniu Żercy ciało nie wisi
+const DRAG_FALL := 205.0               ## px/s: najwolniejsze opadanie na grunt — po lądowaniu Żercy ciało nie wisi
 const DRAG_FACE_T := 0.8               ## s: Żerca stoi zwrócony inaczej, niż leży ofiara (dołączający w legowisku) — obraz idzie za jego zwrotem
 const DRAG_OLD := 1.5                  ## s od porwania: kto widzi je dopiero teraz (dołączający), nie czeka DRAG_FACE_T ani nie ogląda obrotu
 const DRAG_DECK_UP := 6.0              ## px: kładka wyżej niż tyle nad poprzednią próbką to strop, a nie grunt
@@ -942,6 +947,8 @@ var _drag_spot := Vector2.INF          ## px: gdzie Żerca chwyta (przy kostkach
 var _drag_t := INF                     ## … s od chwytu …
 var _drag_hold := 0.0                  ## … ile trzyma, zanim szarpnie …
 var _drag_go := 0.0                    ## … i skąd rusza ku kostkom (px; 0 = wyłonił się od razu przy nich)
+var _drag_len := DRAG_YANK             ## … ile s trwa szarpnięcie …
+var _drag_cap := INF                   ## px: największy dozwolony teraz odstęp obrazu od symulacji (`DRAG_OFF`)
 var _drag_shift := Vector2.ZERO        ## px: obraz Żercy względem jego pozycji (view3d.gd `_drag_pose`)
 
 ## Nowy stan od właściciela (sygnał `synchronized`: wszystkie pola paczki już ustawione).
@@ -1068,7 +1075,7 @@ func _drag_step(dt: float) -> void:
 			_drag_reset()
 			return
 		_drag_w = move_toward(_drag_w, 0.0, dt / DRAG_BLEND)
-		_drag_dir = move_toward(_drag_dir, signf(_drag_dir), dt / DRAG_BLEND)      # puszczony w połowie obrotu: kończy go na bliższą stronę
+		_drag_dir = move_toward(_drag_dir, signf(_drag_dir) if _drag_dir != 0.0 else _drag_want, dt / DRAG_BLEND)      # puszczony w połowie obrotu: kończy go na bliższą stronę
 		if _drag_w <= 0.0:
 			_drag_dir = 0.0
 			_drag_want = 0.0
@@ -1093,8 +1100,13 @@ func _drag_step(dt: float) -> void:
 	_drag_last = cp.x
 	var held := cp
 	if _drag_spot.is_finite():
-		var k := smoothstep(0.0, DRAG_YANK, _drag_t - _drag_hold)
+		if _drag_t <= _drag_hold: _drag_len = DRAG_YANK * maxf(absf(_drag_spot.x - cp.x) / DRAG_YANK_PX, 1.0)
+		var k := smoothstep(0.0, _drag_len, _drag_t - _drag_hold)
 		held = _drag_spot.lerp(cp, k)
+		if _drag_t > _drag_hold:
+			_drag_cap = minf(_drag_cap, maxf(absf(held.x - cp.x), DRAG_OFF))
+			_drag_cap = maxf(_drag_cap - DRAG_OFF_V * minf((_drag_t - _drag_hold) / DRAG_OFF_T, 1.0) * dt, DRAG_OFF)
+			held.x = cp.x + clampf(held.x - cp.x, -_drag_cap, _drag_cap)
 		held.y = _drag_floor(held, held.y)
 		_drag_shift = held - cp + Vector2(_drag_go * (1.0 - smoothstep(0.0, _drag_hold * 0.7, _drag_t)), 0.0)
 		if k >= 1.0:
@@ -1127,6 +1139,7 @@ func _drag_begin(car: Node2D, cp: Vector2, face: float) -> bool:
 		return true
 	var fresh: bool = float(Engine.get_physics_frames() - int(car._shown_frame)) < DRAG_FRESH * Engine.physics_ticks_per_second
 	_drag_spot = spot
+	_drag_cap = INF
 	_drag_t = 0.0
 	_drag_hold = DRAG_HOLD_T.x if fresh else DRAG_HOLD_T.y
 	_drag_go = 0.0 if fresh else cp.x - spot.x
@@ -1168,9 +1181,11 @@ func _drag_lay(car_y: float, dt: float) -> void:
 	_drag_b = lerpf(_drag_b, drag_line(_drag_early(prof, DRAG_LEAD)).y, k)
 	var rest := car_y - _drag_rest(_drag_early(prof, DRAG_EARLY), _drag_b)
 	_drag_a = clampf(_drag_a, car_y - DRAG_LAG, car_y + DRAG_LAG)
+	var top := _drag_a - DRAG_RISE * dt
 	_drag_a = maxf(lerpf(_drag_a, rest, k), minf(rest, _drag_a + DRAG_FALL * dt))
 	if _drag_a > rest:                                # wygładzanie nie wciska ciała w grunt, ale i nie wyrzuca go w jednej klatce
 		_drag_a = maxf(rest, _drag_a - DRAG_RISE * dt)
+	_drag_a = maxf(_drag_a, top)                      # oba kroki razem też nie szybciej niż DRAG_RISE
 	_drag_at.y = _drag_a
 
 ## `side` — x kierunku ku głowie (`drag_away`). Grunt pod ciągniętym co 1 px od DRAG_FROM do DRAG_TO (ku głowie): px w górę względem stóp Żercy. Promień rusza znad poprzedniej próbki; kładka

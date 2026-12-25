@@ -95,14 +95,17 @@ func _snatch(v: Node2D, z: Node2D, lay: Vector2) -> void:
 	var held := 0.0
 	var top := 0.0
 	var was: Vector2 = lay
+	var last := Time.get_ticks_usec()
 	var t0 := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - t0 < 1200000 and is_instance_valid(z):
 		var at: Vector2 = v.view_pos()
-		top = maxf(top, at.distance_to(was))
+		var now := Time.get_ticks_usec()
+		top = maxf(top, at.distance_to(was) / maxf((now - last) / 1e6 * 60.0, 1.0))      # na klatkę 60 kl./s: trzy procesy naraz gubią klatki
+		last = now
 		if at.distance_to(lay) < 1.5: held = (Time.get_ticks_usec() - t0) / 1e6
 		was = at
 		await process_frame
-	_check(held > 0.1 and top < 8.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę" % [held, top])
+	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s" % [held, top])
 
 func _client_side() -> void:
 	var late := _role == "late"
