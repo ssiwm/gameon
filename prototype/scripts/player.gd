@@ -10,6 +10,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Interact := preload("res://scripts/interact.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const HandRelease := preload("res://scripts/hand_release.gd")
 const Perks := preload("res://scripts/perks.gd")
 const AudioManifest := preload("res://scripts/audio_manifest.gd")
 const WeaponController := preload("res://scripts/weapon_controller.gd")
@@ -157,6 +158,8 @@ var is_reviving := false        ## podnosi leżącego towarzysza (replikowane; k
 enum WorkPose { NONE, KNEEL, STAND }
 var work_pose := WorkPose.NONE  ## poza przy trzymaniu [E] i użyciu apteczki / defibrylatora / zestawu (replikowane, sam obraz; `_update_work_pose`)
 var work_dir := 0               ## strona celu pracy względem postaci (−1 / 0 / +1) — postać zwraca się do niego
+var work_kind := ""             ## rodzaj czynności w pozie pracy (self_heal, heal_ally, defib, cleankit, barricade, generator, safe, tape, corpse); "" — pompowanie drezyny albo czynność bez własnego rekwizytu
+var scan_on := false            ## replikowane: skaner „Sowa” w lewej dłoni (sam obraz)
 ## Pchanie skrzyni / beczki (replikowane; kosmetyka — ruch rekwizytu rozstrzyga serwer w prop.gd): 0 — nie pcha, ±1 — napiera w stronę znaku
 ## i rekwizyt jedzie, ±2 — napiera, a rekwizyt stoi (zaparty o ścianę albo inny rekwizyt). Liczy ten, kto symuluje gracza: właściciel, a bota serwer.
 var push_state := 0
@@ -482,18 +485,34 @@ func _update_sprite() -> void:
 	Sprites.play(_spr, anim, _facing < 0.0)
 	body.modulate = _tint_color()
 
-## Poza rzutu postaci 3D: lokalnie od razu, u zdalnych graczy przez `_throw_pose_rpc` (efekt rzucanego przedmiotu widzą wszyscy).
-func _start_throw_pose() -> void:
-	if c3d != null:
-		c3d.throw_t = 0.0
-	if NoiseMgr.has_network() and is_multiplayer_authority():
-		_throw_pose_rpc.rpc()
+const PLACE_RISE := 0.78               ## faza `Char3D.place_t`, od której postać wstaje z przyklęku
 
-## Poza rzutu u zdalnych graczy (ich model 3D robi zamach razem z lokalnym właścicielem).
+## Poza rzutu lub podkładania postaci 3D: lokalnie od razu, u zdalnych graczy przez `_throw_pose_rpc` (z rekwizytem 3D i rozróżnieniem rzut vs podłożenie).
+func _start_throw_pose(kind := "flare", is_place := false) -> void:
+	if c3d != null:
+		c3d.throw_prop = kind
+		if is_place:
+			c3d.place_t = 0.0
+			c3d.throw_t = -1.0
+		else:
+			c3d.throw_t = 0.0
+			c3d.place_t = -1.0
+	if NoiseMgr.has_network() and is_multiplayer_authority():
+		_throw_pose_rpc.rpc(kind, is_place)
+
+## Poza rzutu / podkładania u zdalnych graczy (ich model 3D robi zamach lub klęka z tym samym rekwizytem).
 @rpc("authority", "call_remote", "unreliable")
-func _throw_pose_rpc() -> void:
+func _throw_pose_rpc(kind := "flare", is_place := false) -> void:
+	if kind != "flare" and not Throwables.KINDS.has(kind):        # rodzaj z sieci idzie dalej jako nazwa modelu — tylko znane
+		return
 	if c3d != null and not dead:
-		c3d.throw_t = 0.0
+		c3d.throw_prop = kind
+		if is_place:
+			c3d.place_t = 0.0
+			c3d.throw_t = -1.0
+		else:
+			c3d.throw_t = 0.0
+			c3d.place_t = -1.0
 
 ## Model 3D wg wyglądu: bot to kobieta Scavenger '87 (jak w grafice HD), gracz — płeć i strój z profilu (Look), domyślnie wg numeru gracza.
 func _char3d_name() -> String:
@@ -513,6 +532,7 @@ var _hit_down := false                 ## … trafienie, które powaliło (albo 
 var hit_reacts := 0                    ## ile reakcji na trafienie pokazał ten peer dla tej postaci (testy sieci, także bez modelu 3D)
 var _c3_was_air := false
 var _c3_air_vy := 0.0                  ## największa prędkość spadania w ostatnim locie (siła lądowania)
+var _c3_leapt := false                 ## ten lot zaczął się skokiem (`_c3_jumped` gaśnie już przy dotknięciu ziemi)
 var _c3_climbed := false               ## podciągnięcie już odegrane w tym locie
 var _mantle_top := NAN                 ## px: wierzch pomostu (`Level.mantle_deck`), na który gracz się wspina (tylko obraz 3D, `_mantle_h`); NAN = brak
 ## Zejście ze stopnia (zbocze wykopane w strefie wydobycia, schody po skosie co 8 px): ciało 2D spada z krawędzi ok. 0,1 s, ale animacja
@@ -605,6 +625,24 @@ func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> flo
 		return global_position.y - (deck["position"] as Vector2).y
 	return NAN if solid.is_empty() else global_position.y - (solid["position"] as Vector2).y
 
+## Jaka część prędkości poziomej `vx` zostaje przy ruchu pod górę skosu o normalnej `n` (`move_and_slide` rzutuje ruch na skos,
+## a `velocity.x` zostaje pełne): na 40° ok. 0,59. W dół i na płaskim 1.
+static func uphill_factor(vx: float, n: Vector2) -> float:
+	return n.y * n.y if n.y < -0.5 and vx * n.x < 0.0 else 1.0
+
+## Krok tyłem do kierunku celowania; progi te same co dla animacji `crouch_walk` i `run`.
+static func steps_back(vx: float, facing: float, crouched: bool) -> bool:
+	return absf(vx) > (8.0 if crouched else 10.0) and signf(vx) != facing
+
+## Normalna gruntu pod stopami: u gracza lokalnego i bota z ostatniego ruchu, u zdalnego (bez `move_and_slide`) z promienia.
+func _ground_normal() -> Vector2:
+	if not _is_remote:
+		return get_floor_normal() if is_on_floor() else Vector2.UP
+	var o := global_position + view_offset
+	var q := PhysicsRayQueryParameters2D.create(o + Vector2(0.0, -8.0), o + Vector2(0.0, 12.0), collision_mask & ~2, [get_rid()])
+	var h := get_world_2d().direct_space_state.intersect_ray(q)
+	return Vector2.UP if h.is_empty() else h["normal"] as Vector2
+
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
 ## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
@@ -657,11 +695,13 @@ func _update_char3d() -> void:
 		c3d.down_hit(float(hit_from), String(Char3D.HIT_KINDS[clampi(hit_kind, 0, Char3D.HIT_KINDS.size() - 1)]))
 	if not grounded:
 		_c3_air_vy = maxf(_c3_air_vy, velocity.y)
+		_c3_leapt = _c3_leapt or _c3_jumped
 	elif _c3_was_air:
-		if _c3_air_vy > 140.0 and not dead:
+		if _c3_air_vy > (60.0 if _c3_leapt else 140.0) and not dead:      # skok pod górę ląduje wolno, ale też na ugiętych kolanach
 			c3d.land_t = 0.0
 			c3d.land_str = clampf(_c3_air_vy / 420.0, 0.35, 1.0)
 		_c3_air_vy = 0.0
+		_c3_leapt = false
 	_c3_was_air = not grounded
 	c3d.air_vy = velocity.y if not grounded else 0.0
 	# podciągnięcie na pomost (STEPS_PLAN.md S3): model wychodzi przed przednią krawędź, dłoń na krawędzi, wypchnięcie nad pokład
@@ -677,12 +717,21 @@ func _update_char3d() -> void:
 				_c3_climbed = true
 	if grounded:
 		_c3_climbed = false
-	c3d.back_run = absf(vx) > 10.0 and signf(vx) != _facing and grounded
+	c3d.back_run = steps_back(vx, _facing, crouching) and grounded
+	c3d.uphill_k = uphill_factor(vx, _ground_normal()) if grounded and push_state == 0 and absf(vx) > 8.0 else 1.0
 	c3d.push_strain = absi(push_state) == 2
 	c3d.grabbed = grabbed
 	c3d.grab_ground = grab_ground
 	c3d.dying = clampf(1.0 - bleed_left / 1.0, 0.0, 1.0) if dead else 0.0     # ostatnia sekunda wykrwawiania: drgawki i zapadanie się
 	c3d.scream_t = clampf(_scream_ring / 0.6, 0.0, 1.0)
+	c3d.stun_w = clampf(stun_t / 0.4, 0.0, 1.0)
+	# rekwizyt pracy tylko przy granej pozie: w kucki, w ruchu i tuż po strzale ręce trzymają broń
+	c3d.work_kind = ("revive" if is_reviving else work_kind) if anim in ["work", "revive"] else ""
+	if c3d.work_kind == "generator":
+		c3d.work_dx = _generator_dx()
+	elif c3d._act_w <= 0.0:                               # po pracy miejsce maszyny zostaje, aż poza zgaśnie
+		c3d.work_dx = NAN
+	c3d.scan_on = scan_on and not dead and station == "" and not in_range      # przy stanowisku i na strzelnicy `_gear_tick` nie odlicza skanera
 	c3d.breath_w = clampf(maxf(winded, 0.65 if (absf(vx) > 25.0 and grounded and not crouching) else (0.35 if crouching else 0.0)), 0.0, 1.0)
 	c3d.combat_w = 1.0 if (w_firing or (c3d.fire_t >= 0.0 and c3d.fire_t < 0.6) or c3d.swing_t >= 0.0 or grabbed or _dmg > 0.35) else 0.0
 	if not is_bot:
@@ -691,14 +740,14 @@ func _update_char3d() -> void:
 		c3d.set_palette(Look.palette_of(lc))
 		c3d.set_face(Look.face_of(lc))
 		c3d.set_accessories(Look.head_of(lc), Look.back_of(lc))
-		if is_multiplayer_authority():
-			var wd := Weapons.def(weapon)
-			var cond := Profile.edge_of(String(wd.key)) if wd.is_melee() else Profile.condition(String(wd.key))
-			c3d.set_gun_wear(1.0 - clampf(cond / 100.0, 0.0, 1.0))
 	if c3d.throw_t >= 0.0:
-		c3d.throw_t += get_process_delta_time() / 0.38
-		if c3d.throw_t >= 1.0:
-			c3d.throw_t = -1.0
+		c3d.throw_t = HandRelease.throw_step(c3d.throw_t, get_process_delta_time())
+	if c3d.place_t >= 0.0:
+		if not grounded or absf(vx) >= 10.0:
+			c3d.place_t = maxf(c3d.place_t, PLACE_RISE)       # ruszył albo oderwał się od ziemi: od razu wstaje, zamiast sunąć na kolanie
+		c3d.place_t += get_process_delta_time() / HandRelease.PLACE_S
+		if c3d.place_t >= 1.0:
+			c3d.place_t = -1.0
 	c3d.scale = squash
 	if not _c3_probe.is_valid():
 		_c3_probe = _foot_probe
@@ -743,7 +792,7 @@ func _ride_inertia(pumps: bool, grounded: bool) -> void:
 
 ## Drezyna, rączka i miejsce w głąb, jeśli gracz pompuje (stoi na pokładzie w pozie STAND), inaczej {} — handcar.gd `pump_slots`.
 func _pump_slot() -> Dictionary:
-	if dead or work_pose != WorkPose.STAND:
+	if dead or not pump_pose_on():
 		return {}
 	for car in get_tree().get_nodes_in_group("handcar"):
 		if not car.enabled or car.arrived or is_nan(deck_dx(car)):
@@ -754,15 +803,27 @@ func _pump_slot() -> Dictionary:
 			return {"car": car, "side": int(v.x), "dz": v.y}
 	return {}
 
-## Poza STAND z trzymanego [E] (replikowana): na pokładzie drezyny to pompowanie (handcar.gd `pump_slots`).
+## Poza STAND bez rodzaju czynności (replikowana): na pokładzie drezyny to pompowanie (handcar.gd `pump_slots`). Opatrywanie się
+## na stojąco ma własny rodzaj i nie zajmuje rączki.
 func pump_pose_on() -> bool:
-	return work_pose == WorkPose.STAND
+	return work_pose == WorkPose.STAND and work_kind == ""
+
+## Odległość w poziomie (m) od postaci do uruchamianego generatora, w stronę patrzenia (char3d.gd `work_dx`: koniec linki rozrusznika);
+## NAN — brak generatora w zasięgu. Każdy peer liczy ją z pozycji, które rysuje.
+func _generator_dx() -> float:
+	var at := view_pos()
+	var best := NAN
+	for g in get_tree().get_nodes_in_group("generators"):
+		var dx: float = g.global_position.x - at.x
+		if g._in_reach(at, 1.5) and (is_nan(best) or absf(dx) < absf(best)):
+			best = dx
+	return NAN if is_nan(best) else maxf(0.0, best * _facing) / Char3D.WP_PER_M
 
 ## Ręce zajęte bronią (strzał, przeładowanie, cios, rzut): pchanie oburącz ustępuje wtedy zwykłej pozie z bronią — krok zostaje.
 func _c3d_busy() -> bool:
 	if c3d == null:
 		return w_firing
-	return w_firing or c3d.reload_t >= 0.0 or c3d.swing_t >= 0.0 or c3d.throw_t >= 0.0 or (c3d.fire_t >= 0.0 and c3d.fire_t < 0.5)
+	return w_firing or c3d.reload_t >= 0.0 or c3d.swing_t >= 0.0 or c3d.throw_t >= 0.0 or c3d.place_t >= 0.0 or (c3d.fire_t >= 0.0 and c3d.fire_t < 0.5)
 
 ## Kolor ciała: błysk po trafieniu i migotanie nietykalności (broń dostaje ten sam).
 func _tint_color() -> Color:
@@ -824,7 +885,7 @@ func _setup_sync() -> void:
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
 	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":is_bot", ":display_id"]:
 		cfg.property_set_spawn(path, true)
-	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir"]:
+	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir", ":work_kind", ":scan_on"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
 	sync.replication_config = cfg
@@ -1607,6 +1668,7 @@ func work_station() -> Node2D:
 func _work_brain(delta: float) -> void:
 	is_reviving = false
 	crouching = false
+	_drop_work_pose()
 	var dx := float(_work_st.work_x(self)) - global_position.x
 	velocity.x = clampf(dx / maxf(delta, 0.001), -WORK_WALK, WORK_WALK) if absf(dx) > 0.5 else 0.0
 	aim_dir = Vector2(float(_work_st.work_face(self)), 0.35).normalized()   # zwrot ku stołowi (zwykle na prawo; szafki — na lewo), wzrok na blat
@@ -1635,6 +1697,7 @@ func _range_brain(delta: float) -> void:
 		return
 	is_reviving = false
 	crouching = false
+	_drop_work_pose()
 	aim_by_mouse = true                                      # podrzut jak przy myszy (ściąganie lufy), także z padem
 	aim_dir = Vector2.RIGHT.rotated(-float(fp.pitch))
 	weapons.tick_local(delta, bool(fp.locker_open))                # otwarta szafa strzelnicy: ręce zajęte, klik myszą nie strzela
@@ -1805,11 +1868,14 @@ func _tick_drop(delta: float) -> bool:
 		set_collision_mask_value(PLATFORM_LAYER_BIT, true)
 	return true
 
-## Flara (F): rzut łukiem w stronę celowania; pulę i spawn rozstrzyga serwer (NoiseMgr.request_flare).
+## Flara (F): rzut łukiem w stronę celowania; pulę i spawn rozstrzyga serwer (NoiseMgr.request_flare). Pusta pula = suchy klik.
 func _throw_flare() -> void:
 	if dead or is_bot:
 		return
-	_start_throw_pose()
+	if NoiseMgr.flares <= 0:
+		Audio.play("dry_fire", Audio.BUS_WEAPONS, -10.0, 1.2)
+		return
+	_start_throw_pose("flare", false)
 	var origin := global_position + Vector2(aim_dir.x * 6.0, -12.0)
 	var vel := aim_dir.normalized() * 190.0 + Vector2(velocity.x * 0.5, -70.0)
 	NoiseMgr.request_flare(origin, vel)
@@ -1839,10 +1905,12 @@ func _gear_tick(delta: float) -> bool:
 		if _scan_noise_t >= 1.0:
 			_scan_noise_t = 0.0
 			NoiseMgr.add_noise(float(Throwables.KINDS["scanner"]["noise"]), global_position, "scanner")     # skaner emituje hałas 1/s
+	scan_on = scan_left > 0.0 and not dead
 	if dead or is_bot:
 		_gear_cancel()
 		return false
 	if Input.is_action_just_pressed("throw_next"):
+		_gear_cancel()                                    # przerwane trzymanie apteczki albo zestawu nie zostawia pozy pracy
 		Arsenal.cycle_throwable()
 		Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)
 	var kind := Arsenal.selected_throwable()
@@ -1887,22 +1955,60 @@ func _gear_cancel() -> void:
 			_defib_ref.set_revive_progress(0.0)
 		_defib_ref = null
 
+## Koniec czynności przy wejściu do stanowiska i na strzelnicę: tam `_update_work_pose` nie działa.
+func _drop_work_pose() -> void:
+	if work_pose == WorkPose.NONE and work_kind == "":
+		return
+	_gear_cancel()
+	work_pose = WorkPose.NONE
+	work_dir = 0
+	work_kind = ""
+
 ## Poza pracy (sam obraz, replikowana — kolega widzi, że ktoś przeszukuje, wyważa, zabija deskami): klęk albo praca rąk na stojąco,
 ## gdy lokalny gracz trzyma [E] przy obiekcie (klucz „pose” oferty, interact.gd `held_offer`) albo używa apteczki, defibrylatora
 ## czy zestawu czyszczącego. Do 1.7.817 każda z tych akcji szła w pozie stojącej z bronią — z boku nie było widać, że gracz coś robi.
 ## Reanimacja ma własny stan (`is_reviving`).
 func _update_work_pose(reviving: bool) -> void:
 	var pose := WorkPose.NONE
+	var wkind := ""
 	var x := NAN
 	if not dead and not reviving:
-		if _med_hold > 0.0 or _defib_hold > 0.0 or _clean_hold > 0.0:
+		if _med_hold > 0.0:
+			var mt := _medkit_target()
+			if mt == self:
+				pose = WorkPose.STAND
+				wkind = "self_heal"
+			else:
+				pose = WorkPose.KNEEL
+				wkind = "heal_ally"
+				if mt != null and is_instance_valid(mt):
+					x = mt.global_position.x
+		elif _defib_hold > 0.0:
 			pose = WorkPose.KNEEL
+			wkind = "defib"
 			if _defib_ref != null and is_instance_valid(_defib_ref):
 				x = _defib_ref.global_position.x
+		elif _clean_hold > 0.0:
+			pose = WorkPose.KNEEL
+			wkind = "cleankit"
 		else:
 			var o := Interact.held_offer(self)
 			if not o.is_empty() and o["node"] != self:
 				pose = WorkPose.KNEEL if String(o.get("pose", "work")) == "kneel" else WorkPose.STAND
+				var pr := int(o.get("prio", 0))
+				var nn := String((o["node"] as Node).name).to_lower()
+				if pr == Interact.P_PUMP:
+					wkind = ""                                 # pusty rodzaj w pozie STAND to pompowanie (`pump_pose_on`)
+				elif pr == Interact.P_TAPE:
+					wkind = "tape"
+				elif pr == Interact.P_PROP or "nail" in nn or "barricade" in nn or "door" in nn or "strut" in nn:
+					wkind = "barricade"
+				elif pr == Interact.P_SEARCH or "corpse" in nn:
+					wkind = "corpse"
+				elif "gen" in nn:
+					wkind = "generator"
+				elif "safe" in nn or "box" in nn:
+					wkind = "safe"
 				var box: Rect2 = o["box"]
 				x = box.get_center().x if box.has_area() else (o["node"] as Node2D).global_position.x
 	var d := 0 if is_nan(x) or absf(x - global_position.x) < 2.0 else int(signf(x - global_position.x))
@@ -1910,16 +2016,21 @@ func _update_work_pose(reviving: bool) -> void:
 		work_pose = pose
 	if d != work_dir:
 		work_dir = d
+	if wkind != work_kind:
+		work_kind = wkind
 
 ## Rzut / postawienie (lewy Alt): wybrany rodzaj (X). Brak zapasu = suchy klik.
 func _throw_item(kind: String) -> void:
 	if Arsenal.get_throwable(kind) <= 0:
 		Audio.play("dry_fire", Audio.BUS_WEAPONS, -10.0, 1.2)
 		return
-	_start_throw_pose()
+	var is_place := Throwables.mode_of(kind) == "place"
+	# przyklęk tylko w miejscu; w biegu, w locie i przy pchaniu mina od razu stoi pod nogami, bez pozy i bez kopii w dłoni
+	if not is_place or (is_on_floor() and absf(velocity.x) < 10.0 and absi(push_state) != 1):
+		_start_throw_pose(kind, is_place)
 	var origin := global_position + Vector2(aim_dir.x * 6.0, -12.0)
 	var vel := (aim_dir.normalized() * 230.0 + Vector2(velocity.x * 0.5, -90.0)) * perk_param("wide_arm", "throw_mult", 1.0)
-	if Throwables.mode_of(kind) == "place":
+	if is_place:
 		origin = global_position + Vector2(0, -6.0)
 		vel = aim_dir.normalized()                 # mina: kierunek stożka = celowanie; ładunek ignoruje
 	Audio.play_variant("foley_gear", 3, Audio.BUS_PLAYER, -10.0, 0.8)

@@ -16,6 +16,7 @@ extends SceneTree
 ##   (+x węzła), w miejscu stóp, ze świecącymi oczami, dłuższymi przedramionami i nakładką przemiany; `end_rise` znów kładzie ciało.
 ##   godot --headless --path prototype -s tools/test_corpses.gd
 const Corpse3D := preload("res://scripts/corpse3d.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 const MAPS := ["z1_m1", "z1_m2", "z1_m3"]
 const FLOOR := "#CM-="
 const AIR := ".bwF"
@@ -192,6 +193,7 @@ func _downed_view() -> void:
 			if not ok or c.model_path != path or bb.size.y > 0.9 or absf(bb.position.y) > 0.05 or c._mimic_eyes.size() != 2:
 				bad.append("%s_%s %s %.2f/%.2f" % [g, o, ok, bb.position.y, bb.size.y])
 			c.queue_free()
+	await _downed_braid()
 	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika %s" % str(bad))
 	var x := Corpse3D.new()
 	root.add_child(x)
@@ -199,6 +201,48 @@ func _downed_view() -> void:
 	_ok(fb and x.model_path == String(Corpse3D.OUTFITS["patrol"]), "powalony kolega: brak pliku modelu → mundur patrolu (%s)" % x.model_path)
 	x.queue_free()
 	await process_frame
+
+## Warkocz Mimika udającego powaloną koleżankę leży jak u żywej postaci na końcu klipu upadku i ma tę samą wielkość, także na początku
+## wstawania. `--braids` wypisuje wiersze DOWNED_BRAID (corpse3d.gd) z żywej postaci.
+func _downed_braid() -> void:
+	var bad: Array = []
+	for look in ["female_scav", "female_medic"]:
+		var rows: Array = []
+		for flip in [1.0, -1.0]:
+			var p := Char3D.new()
+			root.add_child(p)
+			p.setup(look, "m83")
+			p._set_on_screen(true)
+			for i in 180:
+				p.update(1.0 / 60.0, "down", flip, Vector2(flip, 0.0), 0.0)
+			var c := Corpse3D.new()
+			root.add_child(c)
+			c.build("res://art/char3d/mpfb/%s.glb" % look, "downed", 7, flip, true, false)
+			await process_frame
+			await process_frame
+			var row := []
+			var at: Vector3 = p._sk.get_bone_pose_position(p._sk.find_bone("braid_1"))
+			row.append("Vector3(%.4f, %.4f, %.4f)" % [at.x, at.y, at.z])
+			for when in ["leży", "wstaje"]:
+				if when == "wstaje":
+					c.rise(0.02, 0.0)
+				var size: float = c._sk.get_bone_pose_scale(c._sk.find_bone("braid_1")).x
+				var gap: float = at.distance_to(c._sk.get_bone_pose_position(c._sk.find_bone("braid_1")))
+				var turn := 0.0
+				for i in 3:
+					var name := "braid_%d" % (i + 1)
+					var q: Quaternion = p._sk.get_bone_pose_rotation(p._sk.find_bone(name))
+					turn = maxf(turn, rad_to_deg(q.angle_to(c._sk.get_bone_pose_rotation(c._sk.find_bone(name)))))
+					if row.size() < 4:
+						row.append("Quaternion(%.4f, %.4f, %.4f, %.4f)" % [q.x, q.y, q.z, q.w])
+				if absf(size - Char3D.BRAID_SIZE) > 0.01 or gap > 0.01 or turn > 6.0:
+					bad.append("%s %+d %s: skala %.2f, nasada %.0f mm, obrót %.0f°" % [look, int(flip), when, size, gap * 1000.0, turn])
+			rows.append("[%s]" % ", ".join(row))
+			p.free()
+			c.free()
+		if "--braids" in OS.get_cmdline_user_args():
+			print('\t"%s": [%s,\n\t\t%s],' % [look, rows[0], rows[1]])
+	_ok(bad.is_empty(), "powalona koleżanka (M9): warkocz Mimika leży jak u gracza %s" % str(bad))
 
 ## Mimik-zwłoki w widoku (M5): poza jak prawdziwe ciało, oczy i oddech tylko w snopie.
 func _mimic_view() -> void:

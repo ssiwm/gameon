@@ -45,6 +45,11 @@ func sample(descriptor: Vector4i, clock: Vector2, delta: float) -> void:
 		elapsed = minf(duration, maxf(elapsed + maxf(delta, 0.0), clock.y))
 		phase = maxf(phase, clampf(elapsed / duration, 0.0, 1.0))
 
+## Pochylenie broni białej (rad, dodatnie = w dół) w fazie ciosu `t`: zamach nad głowę, cięcie i powrót.
+static func swing_tilt(t: float) -> float:
+	const ARC := 1.9
+	return lerpf(-ARC * 0.55, ARC * 0.45, ease(clampf(t * 1.6, 0.0, 1.0), 0.45)) * (1.0 - clampf((t - 0.7) / 0.3, 0.0, 1.0))
+
 ## Szybki impuls i krytycznie tłumiony powrót, niezależne od FPS. x = metry, y = radiany.
 static func recoil_at(key: String, seconds: float, strength := 1.0) -> Vector2:
 	if seconds < 0.0:

@@ -2,7 +2,7 @@ extends SceneTree
 ## Miniatury strojów (szafka → WYGLĄD): ten sam model 3D postaci i ta sama poza spoczynkowa co podgląd w szafce (char3d.gd, tryb `preview`),
 ## kamera 3/4, przezroczyste tło, przycięte do zawartości → art/portraits/look_<płeć>_<strój>.png (dłuższy bok do 480 px). Paleta domyślna.
 ## Dotąd kafle stroju rysowały stary arkusz 2D, a duży podgląd obok — model 3D; teraz oba pokazują to samo.
-##   godot --path prototype --rendering-driver opengl3 --script tools/bake_look_portraits.gd
+##   godot --path prototype --script tools/bake_look_portraits.gd
 ## Wynik wymaga importu: godot --headless --path prototype --import
 const Char3D := preload("res://scripts/char3d.gd")
 const Look := preload("res://scripts/look.gd")

@@ -21,6 +21,7 @@ extends RefCounted
 ## Stan liczony co klatkę jako krótki podpis; przy zmianie rzeczy budują się od nowa (rzadko — zakup, misja, odbiór).
 
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -1017,12 +1018,13 @@ func _build_bench() -> void:
 	var gun := GunModel.build(key, ids, Char3D.gun_info(key)["muzzle"])
 	if gun == null:
 		return
+	PartsPose.rest(gun, key)
 	var box := _bounds(gun)
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)     # najniższy punkt (magazynek, kolba) na blacie
 	holder.add_child(gun)
 	if GunModel.has_model(id):
-		var pn := GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % id).instantiate() as Node3D
+		var pn := part_model(id)
 		var pb := _bounds(pn)
 		var at := _at(0, BENCH_PART)
 		pn.position = at - Vector3(pb.get_center().x, pb.position.y, pb.get_center().z)
@@ -1039,6 +1041,7 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var gun := GunModel.build(String(g[0]), g[1], Char3D.gun_info(String(g[0]))["muzzle"])
 	if gun == null:
 		return false
+	PartsPose.rest(gun, String(g[0]))
 	gun.basis = Basis(Vector3.RIGHT, PI) if VISE_FLIP.has(String(g[0])) else Basis.IDENTITY
 	var box := Transform3D(gun.basis, Vector3.ZERO) * _bounds(gun)
 	var top := _at(0, BENCH_TOP)
@@ -1049,10 +1052,26 @@ func _build_worker_vise(p: Node2D) -> bool:
 	_place_preview()
 	return true
 
-## B2: część `id` z karty ARMS na filcu przed bronią ("" — nic); karta woła co klatkę, przebudowa tylko przy zmianie.
+## Część `id` poza bronią: taka sama jak w złożonej broni po `PartsPose.rest`, czyli z dobudowanymi szczegółami i bez wyciętych kawałków.
+static func part_model(id: String) -> Node3D:
+	var key := String(Parts.get_part(id)["weapon"])
+	var gun := GunModel.build(key, [id], Char3D.gun_info(key)["muzzle"])
+	PartsPose.rest(gun, key)
+	var part: Node3D = gun.get_children().filter(func(n: Node) -> bool: return String(n.get_meta("part", "")) == id)[0]
+	gun.remove_child(part)
+	gun.free()
+	part.transform = Transform3D.IDENTITY
+	return part
+
+## B2: część `id` z karty ARMS na filcu przed bronią ("" — nic); karta woła co klatkę, przebudowa tylko przy zmianie. Siatki części są
+## cięte w tle, zanim się pokaże (do tej chwili leży poprzednia), więc montaż też już na nie nie czeka.
 func set_bench_preview(id: String) -> void:
 	if id == bench_preview and (id == "" or (_preview_node != null and is_instance_valid(_preview_node))):
 		return
+	if id != "" and GunModel.has_model(id):
+		var key := String(Parts.get_part(id)["weapon"])
+		if not GunModel.prepare(key, [id], func(g: Node3D) -> void: PartsPose.new().bind(g, key)):
+			return
 	bench_preview = id
 	_place_preview()
 
@@ -1068,7 +1087,7 @@ func _place_preview() -> void:
 		return
 	var n: Node3D
 	if GunModel.has_model(bench_preview):
-		n = GunModel.scene(GunModel.DIR + "gunpart_%s.glb" % bench_preview).instantiate() as Node3D
+		n = part_model(bench_preview)
 	else:
 		n = StripView.part_node(String(Parts.get_part(bench_preview).get("weapon", "")), bench_preview)      # lufa z modelu części (P-83)
 	var bundle := n == null
