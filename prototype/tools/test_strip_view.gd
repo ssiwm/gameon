@@ -7,9 +7,12 @@ extends SceneTree
 ## - czynności, dźwięki, nagar, przerwanie, „Ogranicz efekty”; wymiana lufy; wybór, obrót i przybliżenie w oględzinach.
 ## - broń biała (E3): szczerby rosnące ze stępieniem, świeża krawędź za tarczą i osełką, ostrzenie bez rozbiórki z kadrem przy tarczy, przerwanie,
 ##   wymiana rękojeści, głowni i samej krawędzi.
+## - wymiana w pozostałych gniazdach (E5): magazynek, urządzenie wylotowe i kolba — droga bez skoków, obie części i podpisy w kadrze.
 ## godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta|kilof]   (jedna broń — do puszczania równolegle)
 const StripView := preload("res://scripts/strip_view.gd")
 const StripJob := preload("res://scripts/strip_job.gd")
+const StripSlot := preload("res://scripts/strip_slot.gd")
+const Parts := preload("res://scripts/parts.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const SCREENS := [Vector2(1280, 720), Vector2(1280, 800), Vector2(1720, 720), Vector2(1024, 768)]
@@ -43,6 +46,18 @@ const SWAPS := {"p64": [["", "p64_match"], ["p64_match", "p64_long"], ["p64_long
 const SWAP_MORE := {"p64": [[], ["p64_supp", "p64_ext"]], "m83": [[], ["m83_pbs1", "m83_akms"]], "spread12": [[], ["sp12_ported", "sp12_box8"]], "srut8": [[], ["s8_tube", "s8_carrier", "s8_slam"]],
 	"gniew4": [[], ["g4_loader", "g4_heavy"]], "widmo1": [[], ["w1_fast", "w1_cap"]], "lr7": [[], ["lr7_cell", "lr7_coil"]], "hkm9": [[], ["hkm_tank", "hkm_mix"]], "ciegno6": [[], ["c6_twin", "c6_bands"]],
 	"maczeta": [[], ["mc_exec"]], "kilof": [[], ["kf_sharp"]]}
+## Wymiany w pozostałych gniazdach (E5): [stara, nowa, gniazdo], każda sama i z innymi częściami w broni
+const SLOTS := {"m83": [["", "m83_rpk40", "feed"], ["m83_rpk40", "m83_drum75", "feed"], ["m83_drum75", "", "feed"], ["", "m83_pbs1", "muzzle"], ["m83_pbs1", "m83_hider", "muzzle"], ["m83_hider", "", "muzzle"],
+	["", "m83_akms", "stock"], ["m83_akms", "", "stock"]],
+	"p64": [["", "p64_ext", "feed"], ["p64_ext", "", "feed"], ["", "p64_supp", "muzzle"], ["p64_supp", "", "muzzle"], ["", "p64_stock", "stock"], ["p64_stock", "", "stock"]],
+	"spread12": [["", "sp12_drum30", "feed"], ["sp12_drum30", "sp12_box8", "feed"], ["sp12_box8", "", "feed"], ["", "sp12_ported", "muzzle"], ["sp12_ported", "", "muzzle"]],
+	"srut8": [["", "s8_tube", "feed"], ["s8_tube", "", "feed"], ["", "s8_carrier", "stock"], ["s8_carrier", "", "stock"]],
+	"lr7": [["", "lr7_cell", "feed"], ["lr7_cell", "", "feed"]], "hkm9": [["", "hkm_tank", "feed"], ["hkm_tank", "", "feed"]],
+	"sokol6": [["", "f6_belt", "feed"], ["f6_belt", "", "feed"], ["", "f6_seeker", "optic"], ["f6_seeker", "", "optic"], ["", "f6_salvo", "action"], ["f6_salvo", "", "action"]],
+	"widmo1": [["", "w1_cap", "feed"], ["w1_cap", "", "feed"]], "ciegno6": [["", "c6_twin", "feed"], ["c6_twin", "", "feed"]]}
+const SLOT_MORE := {"m83": [[], ["m83_rpkbar", "m83_akms"], ["m83_short", "m83_drum75"], ["m83_pbs1"]], "p64": [[], ["p64_long", "p64_stock"], ["p64_match", "p64_ext"], ["p64_supp"]],
+	"spread12": [[], ["sp12_sawn", "sp12_box8"], ["sp12_choke", "sp12_ported"]], "srut8": [[], ["s8_long", "s8_carrier"], ["s8_tube", "s8_pump"]], "lr7": [[], ["lr7_lens", "lr7_coil"]],
+	"hkm9": [[], ["hkm_nozzle", "hkm_mix"]], "sokol6": [[], ["f6_seeker", "f6_salvo"], ["f6_belt"]], "widmo1": [[], ["w1_rails", "w1_over"]], "ciegno6": [[], ["c6_tether", "c6_bands"]]}
 const MIN_TAGS := {"p64": 28, "m83": 38, "spread12": 42, "srut8": 43, "gniew4": 43, "sokol6": 53, "widmo1": 43, "lr7": 52, "hkm9": 50, "ciegno6": 46, "maczeta": 7, "kilof": 4}      ## podpisów w pełnej rozbiórce
 ## Dźwięki, które muszą zabrzmieć przy czyszczeniu i przy wymianie lufy (pompka: ruch czółenka zamiast zamka, nakrętka zamiast magazynka)
 const SOUNDS := ["oil_drip", "dry_fire", "mech_bolt_fwd", "mech_mag_release"]
@@ -74,11 +89,17 @@ func run() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--gun="):
 			keys = [a.trim_prefix("--gun=")]
+	var slots_only := "--only=slots" in OS.get_cmdline_user_args()   # sama wymiana gniazd (E5) — szybka próba układu
 	for k in keys:
 		_files(k)
-		for ids in KITS.get(k, [[]]):
+		for ids in KITS.get(k, [[]]) if not slots_only else []:
 			await _kit(k, ids)
-		for s in SWAPS.get(k, []):
+		for s in SLOTS.get(k, []):
+			await _slot(k, String(s[0]), String(s[1]), String(s[2]))
+		for slot in (StripView.layout(k).get("swaps", {}) as Dictionary):      # każda część z gniazda układu ma tu swoją wymianę
+			for p in Parts.in_slot(k, slot):
+				check("%s: wymiana „%s” w teście" % [k, p["id"]], (SLOTS.get(k, []) + SWAPS[k]).any(func(s: Array) -> bool: return s[1] == p["id"]))
+		for s in SWAPS.get(k, []) if not slots_only else []:
 			await _swap(k, String(s[0]), String(s[1]), String(s[2]) if s.size() > 2 else String(StripView.SWAP_SLOT.get(k, "barrel")))
 	print("[STRIP] %d sprawdzeń, błędów %d" % [total, failed])
 	print("PASS rozłożona broń" if failed == 0 else "FAIL rozłożona broń")
@@ -386,7 +407,7 @@ func _swap_tags(v: StripView, labels: Control, what: String) -> void:
 			var fr := v.frame(size.x / size.y)
 			labels.present(v, fr, "X", {v.swap_old: [["schodzi", Color.WHITE]], v.swap_new: [["Dobycie −0,08 s", Color.WHITE], ["Promień rozbłysku +40%", Color.WHITE]]})
 			var list: Array = labels.layout()
-			for n in [v.swap_old, v.swap_new]:
+			for n in [v.swap_old, v.swap_new].filter(func(m: String) -> bool: return m != ""):
 				check("%s %dx%d %s: podpis „%s”" % [what, size.x, size.y, lang, n], list.any(func(l: Dictionary) -> bool: return l["id"] == n))
 			for i in list.size():
 				var a: Rect2 = list[i]["rect"]
@@ -462,4 +483,61 @@ func _swap(key: String, before: String, after: String, slot: String) -> void:   
 		v.queue_free()
 		await process_frame
 	check("dwie zmiany naraz pokazuje zwykły montaż", not StripView.can_swap(key, [[slot, "", after], ["optic", "", "x"]]))
-	check("wymianę innego gniazda pokazuje zwykły montaż", not StripView.can_swap(key, [["feed", "", "x"]]))
+	check("wymianę innego gniazda pokazuje zwykły montaż", not StripView.can_swap(key, [["brak", "", "x"]]))
+
+## Wymiana w gnieździe innym niż lufa (E5, strip_slot.gd): stara część wychodzi swoją drogą, obie leżą obok siebie, nowa siada; reszta broni stoi.
+func _slot(key: String, before: String, after: String, slot: String) -> void:
+	var sw: Dictionary = StripView.layout(key)["swaps"][slot]
+	for more in SLOT_MORE[key]:
+		if more.any(func(id: String) -> bool: return String(Parts.get_part(id)["slot"]) == slot):
+			continue
+		var what := "%s %s „%s” → „%s” %s" % [key, slot, before, after, str(more)]
+		check(what + ": pokazuje ją ten widok", StripView.can_swap(key, [[slot, before, after]]) and StripSlot.KINDS.has(String(sw["kind"])))
+		var v := _make(key, more + ([after] if after != "" else []))
+		await process_frame
+		var heard := {}
+		v.foley.connect(func(k: String, _a: int, _b: float, _c: float) -> void: heard[k] = true)
+		v.begin_swap(before, after, 0.0, slot)
+		var both: Array = [v.swap_old, v.swap_new].filter(func(n: String) -> bool: return n != "")      # tłumik P-83 i drugi bełt kuszy nie mają fabrycznego odpowiednika
+		check(what + ": dwie różne części", v.swap_old != v.swap_new and (v.swap_old == "") == v._olds.is_empty() and (v.swap_new == "") == v._news.is_empty()
+			and both.all(func(n: String) -> bool: return (v._olds + v._news).has(n)))
+		check(what + ": układ zna swoje części", ((sw.get("out", {}) as Dictionary).keys() + (sw.get("tags", {}) as Dictionary).keys()).all(func(n: String) -> bool: return v.parts.has(n) or (v.data.get("extra", {}) as Dictionary).has(n)))
+		_open(v)
+		var labels: Control = StripLabels.new()
+		root.add_child(labels)
+		var kept := v._have([]).filter(func(n: String) -> bool: return not v._news.has(n) and not n.begins_with("cartridge"))
+		var last := {}
+		var jump := 0.0                                          # największy skok części między klatkami [mm]
+		for i in 401:
+			v.swap_progress(float(i) / 400.0)
+			v.tick(1.0 / 120.0)
+			if i == 0:
+				check(what + ": na początku stara w gnieździe", v._olds.all(func(n: String) -> bool: return _off(v, n) < 0.01 and (v.parts[n]["node"] as Node3D).visible))
+				check(what + ": nowej jeszcze nie widać", v._news.all(func(n: String) -> bool: return not (v.parts[n]["node"] as Node3D).visible))
+			for n in v._olds + v._news:
+				if (v.parts[n]["node"] as Node3D).visible:
+					var at := (v.parts[n]["node"] as Node3D).position
+					jump = maxf(jump, (at - (last.get(n, at) as Vector3)).length() * 1000.0)
+					last[n] = at
+			if i != 200:
+				continue
+			check(what + ": obie części obok siebie", both.all(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
+			check(what + ": reszta broni stoi", kept.all(func(n: String) -> bool: return _off(v, n) < 0.01 or (sw.get("out", {}) as Dictionary).has(n)))
+			_swap_tags(v, labels, what)
+			for size: Vector2 in SCREENS:
+				var fr := v.frame(size.x / size.y)
+				for n in v._olds + v._news:
+					var at := v.screen_rect(n, fr, size)
+					check("%s %dx%d: %s w kadrze %s" % [what, size.x, size.y, n, str(at)], Rect2(Vector2.ZERO, size).encloses(at))
+					check("%s %dx%d: %s nad paskiem faz" % [what, size.x, size.y, n], not Rect2(BAR.position * size, BAR.size * size).intersects(at))
+				check("%s %dx%d: stara i nowa osobno" % [what, size.x, size.y], both.size() < 2 or not v.screen_rect(v.swap_old, fr, size).intersects(v.screen_rect(v.swap_new, fr, size)))
+		labels.queue_free()
+		check(what + ": ruch bez skoków (%.1f mm na klatkę)" % jump, jump < 40.0)
+		check(what + ": stara zniknęła", not v._olds.any(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
+		check(what + ": na końcu złożona (%.2f mm)" % _apart(v), _apart(v) < 0.01 and v._news.all(func(n: String) -> bool: return (v.parts[n]["node"] as Node3D).visible))
+		check(what + ": dźwięki wymiany", (StripSlot.SOUNDS[String(sw["kind"])] as Array).all(func(e: Array) -> bool: return heard.has(e[1])))
+		v.end()
+		_open(v)
+		check(what + ": widok zamknięty", not v.shown())
+		v.queue_free()
+		await process_frame

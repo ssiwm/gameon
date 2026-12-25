@@ -607,7 +607,11 @@ func begin_look() -> void:
 ## Wymiana części `before` → `after` w gnieździe `slot` (broń palna ma jedno: lufę albo to z SWAP_SLOT); `at` — faza montażu 0..1.
 func begin_swap(before: String, after: String, at := 0.0, slot := "") -> void:
 	_sw = (data.get("swaps", {}) as Dictionary).get(slot, data.get("swap", {}))
-	_begin("swap", _sw.get("view", data.get("swap_view", [])))
+	var view: Array = (_sw.get("view", data.get("swap_view", [])) as Array).duplicate()
+	if String(_sw.get("kind", "")) == "thread":                  # wylot: kadr idzie za końcem krótszej albo dłuższej lufy
+		view[0] = float(view[0]) + _shift(ids)
+		view[2] = float(view[2]) + _shift(ids)
+	_begin("swap", view)
 	if _part_extra(before) and not parts.has(before):            # zdejmowana część z własnym modelem: broń jest już złożona z nową
 		_add_extra(before, data["extra"][before], _soot)
 	swap_old = _barrel(before)
@@ -644,7 +648,7 @@ func _barrel(id: String) -> String:
 	for n in parts:
 		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == main and not bool(parts[n]["d"].get("piece", false)):
 			return n
-	return main
+	return main if parts.has(main) and not (parts[main]["d"] as Dictionary).has("opt") else ""                       # gniazdo puste w fabrycznej broni (tłumik P-83, drugi bełt kuszy)
 
 ## Bryły zestawu lufy `id`; fabryczny ("") to te, które zastąpił i zdjął `other`.
 func _kit_of(id: String, other: String) -> Array:
@@ -880,10 +884,12 @@ func _pose_swap() -> void:
 	if StripSlot.KINDS.has(String(sw.get("kind", "slide"))):
 		for n in parts:
 			var side := -1 if _olds.has(n) else 1 if _news.has(n) else 0
-			var ps := StripSlot.pose(sw, parts[n]["mm"], side, (sw.get("out", {}) as Dictionary).get(n, [0.0, 0.0]), ss)
+			var ps := StripSlot.pose(sw, parts[n]["mm"], side, (sw.get("out", {}) as Dictionary).get(n, [0.0, 0.0]), _olds.is_empty() or _news.is_empty(), ss)
 			_pose_mm[n] = [ps[0], ps[0], ps[1], ps[2]]
 			if side != 0:
 				(parts[n]["node"] as Node3D).visible = bool(ps[3])
+			elif (sw.get("inside", []) as Array).has(n):
+				(parts[n]["node"] as Node3D).visible = false
 		return
 	match String(sw.get("kind", "slide")):
 		"slide":
@@ -1115,16 +1121,20 @@ func _place(e: float) -> void:
 		var xf := Transform3D((ps[3] as Basis) * (p["basis"] as Basis), _to_m(ps[0]))
 		if feed and (_base(n) == "mag_tube" or String(p["d"].get("with", "")) == "mag_tube" or (p["d"].get("replaces", []) as Array).has("mag_tube")):
 			xf = (_feed * xf).interpolate_with(xf, e)
-		if bool(p["d"].get("away", false)):                      # kolba odjeżdża poza kadr przed rozbiórką i wraca na końcu
+		if _away(p["d"]):                      # kolba odjeżdża poza kadr przed rozbiórką i wraca na końcu
 			xf.origin += Vector3(-0.45, -0.12, 0.0) * smoothstep(0.0, 1.0, minf(1.0, 3.0 * _opened()))
 		(p["node"] as Node3D).transform = xf
 		_tint(n, p)
+
+## Część, która schodzi z kadru przed rozbiórką (kabura-kolba P-83); przy wymianie w gnieździe broń zostaje złożona i nic nie zasłania.
+func _away(d: Dictionary) -> bool:
+	return bool(d.get("away", false)) and not (_was == "swap" and StripSlot.KINDS.has(String(_sw.get("kind", ""))))
 
 ## Jak bardzo cokolwiek jest rozłożone (kolba schodzi z drogi pierwsza).
 func _opened() -> float:
 	var m := 0.0
 	for n in parts:
-		m = maxf(m, float((_pose_mm[n] as Array)[2])) if not bool(parts[n]["d"].get("away", false)) else m
+		m = maxf(m, float((_pose_mm[n] as Array)[2])) if not _away(parts[n]["d"]) else m
 	return m
 
 ## Nagar, olej i podświetlenie części `n`.
@@ -1265,7 +1275,7 @@ func labels() -> Array:
 	for n in parts:
 		var p: Dictionary = parts[n]
 		var d: Dictionary = p["d"]
-		if not (p["node"] as Node3D).visible or d.has("twin") or String(d.get("label", "")) == "" or bool(d.get("away", false)):
+		if not (p["node"] as Node3D).visible or d.has("twin") or String(d.get("label", "")) == "" or _away(d):
 			continue
 		var ps: Array = _pose_mm[n]
 		var a := smoothstep(0.86, 1.0, float(ps[2]))
@@ -1324,6 +1334,8 @@ func _name_of(n: String, field: bool) -> String:
 	var d: Dictionary = parts[n]["d"]
 	if _was == "swap" and d.has("slabel") and not d.has("opt"):
 		return tr(String(d["slabel"]))
+	if _was == "swap" and StripSlot.KINDS.has(String(_sw.get("kind", ""))) and not d.has("opt") and d.has("flabel"):
+		return tr(String(d["flabel"]))                           # schodzi cały magazynek, nie jego pudełko
 	var id := String("" if d.has("piece") else d.get("opt", n if parts[n].has("extra") else ""))
 	if id != "":
 		var pt := Parts.get_part(id)

@@ -5,11 +5,15 @@ extends RefCounted
 ## Ruch jest funkcją fazy montażu; różnice między broniami są w układzie (`swaps` w `gunstrip_<klucz>.json`):
 ## - `dir` [mm] — droga wprost z gniazda; `old`, `new` — miejsca odłożenia; `gone`, `come` — dokąd stara schodzi z kadru i skąd wjeżdża nowa;
 ## - `rock` [x, y, stopnie] — magazynek kołysze się wokół przedniego zaczepu; `turn` — obroty na gwincie wokół osi lufy;
-## - `out` {część: [dx, dy]} — wkręty, stopka i kołki: schodzą przed częścią i wracają po niej.
+## - `axis` — wysokość osi gwintu, gdy to nie oś lufy;
+## - `out` {część: [dx, dy]} — wkręty, stopka i kołki: schodzą przed częścią i wracają po niej;
+## - `inside` — to, co siedzi wewnątrz części w obu wariantach (bateria i lampa noktowizora): niewidoczne przez całą wymianę.
 
 ## Kiedy co się rusza: [początek, koniec] fazy montażu.
 const T := {"out": [0.02, 0.13], "rock": [0.07, 0.17], "dir": [0.13, 0.27], "side": [0.24, 0.40], "gone": [0.55, 0.69],
 	"come": [0.27, 0.45], "back": [0.53, 0.67], "seat": [0.64, 0.79], "shut": [0.76, 0.86], "in": [0.85, 0.96]}
+## Broń bez fabrycznej części w tym gnieździe (tłumik P-83): nowa rusza od razu, a sama zdejmowana leży dłużej.
+const T_ALONE := {"come": [0.02, 0.20], "back": [0.54, 0.68], "seat": [0.64, 0.80], "gone": [0.66, 0.84]}
 const LIFT := 45.0                            ## mm — odłożona część jest bliżej kamery niż broń, więc jej nie przecina
 const KINDS := ["drop", "thread", "draw", "rail"]
 ## Dźwięki przy fazie montażu (te same klucze co ława, mount_job.gd)
@@ -23,10 +27,12 @@ const SOUNDS := {"drop": [[0.05, "mech_mag_release", 2, -8.0], [0.17, "mech_mag_
 static func _vec(a: Array) -> Vector3:
 	return Vector3(float(a[0]), float(a[1]), 0.0)
 
-## Miejsce części w fazie `f`: [środek (mm), odłożenie 0..1, obrót, widoczna]. `mm` — miejsce w złożonej broni, `side` — −1 stara, 1 nowa,
-## 0 — zostaje w broni; `loose` — jej przesunięcie z `out`; `ss` — wygładzony odcinek fazy (przy „Ogranicz efekty” skokowy).
-static func pose(sw: Dictionary, mm: Vector3, side: int, loose: Array, ss: Callable) -> Array:
-	var at := func(k: String) -> float: return ss.call(float(T[k][0]), float(T[k][1]))
+## Miejsce części w fazie `f`: [środek (mm), odłożenie w kadrze 0..1, obrót, widoczna]. `mm` — miejsce w złożonej broni, `side` — −1 stara, 1 nowa,
+## 0 — zostaje w broni; `alone` — nie ma drugiej części; `loose` — jej przesunięcie z `out`; `ss` — wygładzony odcinek fazy (przy „Ogranicz efekty” skokowy).
+static func pose(sw: Dictionary, mm: Vector3, side: int, loose: Array, alone: bool, ss: Callable) -> Array:
+	var at := func(k: String) -> float:
+		var t: Array = T_ALONE.get(k, T[k]) if alone else T[k]
+		return ss.call(float(t[0]), float(t[1]))
 	var freed := float(at.call("out"))
 	var shut := float(at.call("in"))
 	var out := _vec(loose)
@@ -36,19 +42,19 @@ static func pose(sw: Dictionary, mm: Vector3, side: int, loose: Array, ss: Calla
 	var away: float                                              # 1 — odłożona na bok
 	var rocked: float
 	var off: Vector3
-	var seen: bool
+	var here: float                                              # 1 — cała w kadrze (podpis znika razem z odjeżdżającą częścią)
 	if side < 0:
 		along = at.call("dir")
 		away = at.call("side")
+		here = 1.0 - float(at.call("gone"))
 		rocked = float(at.call("rock")) * (1.0 - away)
-		off = out * freed + _vec(sw.get("gone", [0.0, -420.0])) * float(at.call("gone"))
-		seen = float(at.call("gone")) < 1.0
+		off = out * freed + _vec(sw.get("gone", [0.0, -420.0])) * (1.0 - here)
 	else:
 		along = 1.0 - float(at.call("seat"))
 		away = 1.0 - float(at.call("back"))
+		here = at.call("come")
 		rocked = (1.0 - float(at.call("shut"))) * (1.0 - away)
-		off = out * (1.0 - shut) + _vec(sw.get("come", [760.0, 0.0])) * (1.0 - float(at.call("come")))
-		seen = float(at.call("come")) > 0.0
+		off = out * (1.0 - shut) + _vec(sw.get("come", [760.0, 0.0])) * (1.0 - here)
 	var dir := _vec(sw["dir"])
 	var rest := _vec(sw["old"] if side < 0 else sw["new"])
 	off += (dir * along).lerp(rest, away) + Vector3(0.0, 0.0, LIFT * away)
@@ -59,5 +65,5 @@ static func pose(sw: Dictionary, mm: Vector3, side: int, loose: Array, ss: Calla
 		arm = mm - _vec(sw["rock"])
 	elif sw.has("turn"):                                         # gwint: obroty kończą się, zanim część zsunie się z końca lufy
 		q = Basis(Vector3.RIGHT, -TAU * float(sw["turn"]) * minf(1.0, along * 1.6))
-		arm = Vector3(0.0, mm.y, mm.z)
-	return [mm + off + q * arm - arm, away, q, seen]
+		arm = Vector3(0.0, mm.y - float(sw.get("axis", 0.0)), mm.z)
+	return [mm + off + q * arm - arm, away * here, q, here > 0.0]

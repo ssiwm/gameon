@@ -343,6 +343,16 @@ LAYOUT = {
     "oil": ["carrier", "bolt", "feed_pawl"],
     "field_work": [["rod", "barrel"], ["brush", "carrier"], ["rag", "frame"]],
     "field_oil": ["carrier", "recoil_spring"],
+    # wymiana w pozostałych gniazdach (strip_slot.gd): bęben z taśmą, celownik z montażem na szynie, dysza wylotowa
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -450.0, 1000.0, 170.0], "dir": [20.0, -130.0], "old": [-292.0, -120.0], "new": [350.0, -110.0],
+                 "rock": [506.0, -14.0, 14.0], "tags": {"mag_tube": [0, 146], "mag_belt": [-150, -10]}},
+        "optic": {"kind": "rail", "part": "scope", "view": [-80.0, -140.0, 920.0, 310.0], "dir": [0.0, 44.0], "old": [-262.0, 110.0], "new": [262.0, 110.0],
+                  "gone": [-560.0, 0.0], "come": [660.0, 0.0], "inside": ["battery", "ir_bulb"],
+                  "tags": {"scope": [0, -76], "scope_seeker": [0, -80]}},
+        "action": {"kind": "thread", "part": "brake", "view": [620.0, -220.0, 1240.0, 170.0], "dir": [80.0, 0.0], "old": [110.0, -92.0], "new": [120.0, 92.0], "turn": 2.0,
+                   "tags": {"brake": [0, -34], "brake_salvo": [0, -50]}},
+    },
     "parts": {
         # --- góra: noktowizor i reflektor podczerwieni
         "eyecup": P((147.0, 290.0), "EYECUP", (0, -52), 11, **W),
