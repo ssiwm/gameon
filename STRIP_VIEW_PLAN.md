@@ -164,7 +164,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   belki, odbijanego wzdłuż broni. Cienka blacha z otworami musi być cieniowana płasko (`flat`).
 - **Odblokowanie:** broń jest w `Scrap.LATER`, więc na razie widać ją tylko w testach.
 
-### E3 — broń biała: maczeta (1.7.1042)
+### E3 — broń biała: maczeta (1.7.1044)
 
 - **Decyzje autora (2026-12-24):** ostrzenie zostaje przy szlifierce obok tokarki, zmienia się sam obraz; pełna rozbiórka tylko poniżej 50% ostrza (od 6 s),
   przy lżejszym stępieniu zbliżenie na krawędź złożonej broni; najpierw maczeta, kilof w osobnym PR. Czas, koszt i wynik bez zmian.
@@ -179,7 +179,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Pułapki:** import Godota gubi węzeł z końcówką `_wheel` (koło pojazdu), stąd narzędzie `disc`. Faza odchylona w dół odbija ciemny dół kadru i jest czarna, dlatego normalna
   idzie ku lampie. Płaskie części z otworami potrzebują normalnych ważonych polem (`even`).
 
-### E4 — broń biała: kilof (1.7.1043)
+### E4 — broń biała: kilof (1.7.1045)
 
 - **Części:** 5 — trzonek z czopem i rzazem, głowica, klin drewniany, dwa kliny stalowe; w pliku 15 brył (każda głowica ma własny koniec trzonka i kliny).
   Z modelu gry są trzonek i głowice, czop, oko i kliny z kodu. `gunstrip_kilof.glb`: 120 tys. trójkątów, 3,2 MB.
