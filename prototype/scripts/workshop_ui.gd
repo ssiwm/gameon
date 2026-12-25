@@ -904,6 +904,8 @@ func _sync_strip(delta: float) -> void:
 		notes = {v.swap_new: _strip_notes.get("new", [])}
 	elif v.swap_new != "":
 		notes = {v.swap_old: _strip_notes.get("old", []), v.swap_new: _strip_notes.get("new", [])}
+	elif v.swap_old != "":                                    # część schodzi, a gniazdo zostaje puste: przy niej także to, co się zmienia
+		notes = {v.swap_old: (_strip_notes.get("old", []) as Array) + (_strip_notes.get("new", []) as Array)}
 	elif Settings.reliability_mult() > 0.0:
 		notes = _v_service.wear_notes(v, key)
 	_strip_labels.present(v, _station.focus_frame(size.x / maxf(size.y, 1.0), focus_band(), smoothstep(0.0, 1.0, v.k)), tr(String(Weapons.def(w).name)), notes)

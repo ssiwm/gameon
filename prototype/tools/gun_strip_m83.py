@@ -225,12 +225,12 @@ join('selector', selector, ax, st)
 
 # --------------------------------------------------------------- kolba, chwyt, magazynek, nabój
 furniture(NO, NO)
-lip = prism('lips', [(375.3, -44), (378.0, -11), (384, -5.4), (436, -3.4), (440.6, -11), (445.4, -44)], -12.4, 12.4, 'park', bev=1.2)
-col = prism('col', [(374.6, -46), (373.9, -36), (443.6, -36), (446.2, -46)], -13.1, 13.1, 'park', bev=1.0)
-boolean(lip, prism('cut', [(383.5, -14), (383.5, 6), (448, 6), (448, -10), (437, -14)], -5.0, 5.0, 'park', bev=0))
-boolean(lip, revolve('cut', [(383.5, 7.6), (437.5, 7.6)], (0, 0, -13.6), 'park', seg=28, bev=0, close=False))
-r1 = prism('rl', [(374.6, -21), (380, -21), (380, -11.4), (376.4, -11.4)], -5.4, 5.4, 'park', bev=0.6)
-r2 = prism('fl', [(439, -21), (444.8, -19), (444.8, -12.6), (440, -11)], -7.0, 7.0, 'park', bev=0.6)
+lip = prism('lips', [(375.3, -44), (378.0, -11), (384, -5.4), (436, -3.4), (440.6, -11), (445.4, -44)], -12.4, 12.4, 'blued', bev=1.2)
+col = prism('col', [(374.6, -46), (373.9, -36), (443.6, -36), (446.2, -46)], -13.1, 13.1, 'blued', bev=1.0)
+boolean(lip, prism('cut', [(383.5, -14), (383.5, 6), (448, 6), (448, -10), (437, -14)], -5.0, 5.0, 'blued', bev=0))
+boolean(lip, revolve('cut', [(383.5, 7.6), (437.5, 7.6)], (0, 0, -13.6), 'blued', seg=28, bev=0, close=False))
+r1 = prism('rl', [(374.6, -21), (380, -21), (380, -11.4), (376.4, -11.4)], -5.4, 5.4, 'blued', bev=0.6)
+r2 = prism('fl', [(439, -21), (444.8, -19), (444.8, -12.6), (440, -11)], -7.0, 7.0, 'blued', bev=0.6)
 join('mag_tube', mag, lip, col, r1, r2)
 
 
@@ -298,6 +298,16 @@ LAYOUT = {
     "swap": {"kind": "front", "frame": [-30.0, 0.0], "old": [130.0, -126.0], "new": [130.0, 74.0], "brake": [1030.0, 206.0],
              "out": {"gas_tube": [0.0, 30.0], "hg_upper": [0.0, 56.0], "hg_lower": [0.0, -34.0], "hg_ring": [0.0, -26.0], "cleaning_rod": [60.0, -24.0], "detent": [0.0, 0.0],
                      "bipod": [0.0, -26.0], "sight_front": [0.0, 0.0], "barrel": [0.0, 0.0]}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): magazynek kołysze się na przednim zaczepie, wylot schodzi z gwintu, kolba po wkrętach w tył
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [-10.0, -494.0, 1030.0, 60.0], "dir": [26.0, -130.0], "old": [-236.0, -184.0], "new": [384.0, -166.0],
+                 "rock": [436.0, -14.0, 19.0], "tags": {"mag_tube": [-46, 144], "m83_rpk40": [-20, 158], "m83_drum75": [0, 144]}},
+        "muzzle": {"kind": "thread", "part": "brake", "view": [560.0, -190.0, 1190.0, 164.0], "dir": [70.0, 0.0], "old": [90.0, -86.0], "new": [112.0, 90.0], "turn": 2.0,
+                   "out": {"detent": [-7.0, 0.0]}, "tags": {"brake": [0, -26], "m83_pbs1": [0, -34], "m83_hider": [0, -26]}},
+        "stock": {"kind": "draw", "part": "stock", "view": [-330.0, -340.0, 620.0, 200.0], "dir": [-64.0, 0.0], "old": [-90.0, -130.0], "new": [-90.0, 112.0],
+                  "gone": [0.0, -300.0], "come": [-520.0, 0.0], "out": {"stock_screws": [-6.0, 74.0], "buttplate": [-34.0, 0.0]},
+                  "tags": {"stock": [-30, 86], "stock_akms": [30, -30]}},
+    },
     "extra": {
         "m83_rpk40": P((880.0, -196.0), "MAGAZINE", (104, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
         "m83_drum75": P((880.0, -190.0), "DRUM MAGAZINE", (108, 60), 1, soot=0.6, replaces=MAGS, field=[870.0, -172.0], ftag=[108, 50], move={"cartridge": [1000.0, -76.0]}),
