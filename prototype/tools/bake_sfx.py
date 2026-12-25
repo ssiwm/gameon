@@ -1297,6 +1297,27 @@ def build_enemies() -> None:
     y = paper / (d.peak(paper) + 1e-9) * x * .6 + puff / (d.peak(puff) + 1e-9) * x * 1.0
     finalize("moth_flutter_loop", y, loop=True, lufs=-20.0)
 
+    # Rój zrywa się spod stropu (komora strefy kopania, dig_zone.gd `_chamber_rpc`): te same uderzenia skrzydeł co w pętli, ale każda ćma rusza
+    # w swojej chwili i zwalnia tempo po starcie, więc słychać narastającą falę, a nie jeden strzał
+    for i in range(3):
+        r = Rng(0xF180 + i * 1709)
+        n = ms(760 + 60 * i)
+        T = n / SR
+        t = np.arange(n) / SR
+        x = np.zeros(n)
+        for k in range(9):
+            at = .26 * (k / 9.0) ** 1.3 + .02 * float(r.uniform())
+            rate = 17.0 + 11.0 * float(r.uniform())
+            ph = np.maximum(t - at, 0.0) * rate * (1.0 + .35 * np.exp(-np.maximum(t - at, 0.0) / .12))
+            f = ph % 1.0
+            stroke = (np.exp(-f / .09) * (f < .5) + .45 * np.exp(-((f - .5) % 1.0) / .07) * (f >= .5)) * (t >= at)
+            x += (.5 + .5 * float(r.uniform())) * stroke * np.exp(-np.maximum(t - at, 0.0) / .3)
+        x /= d.peak(x) + 1e-9
+        paper = d.filt(d.filt(d.white(n, r), "hp", 1800.0, .7), "lp", 5200.0, .7)
+        puff = d.filt(d.colored(n, r, 1.0), "bp", 85.0, .9)
+        y = paper / (d.peak(paper) + 1e-9) * x * .6 + puff / (d.peak(puff) + 1e-9) * x
+        finalize("moth_flutter_%d" % (i + 1), d.reverb(y, ir("close"), wet=.12, keep_len=True), lufs=-20.0, fade_out_ms=160)
+
     # Ćma zabita tuż przy twarzy: suchy obłok pyłu (miękki wydmuch) i stłumiony, dwukrotny kaszel gracza
     for i in range(2):
         r = Rng(0xF200 + i * 3907)

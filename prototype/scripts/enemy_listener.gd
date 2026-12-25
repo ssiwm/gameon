@@ -313,7 +313,7 @@ func scream() -> void:
 	# ściąga hordę: wrogowie w promieniu idą w stronę krzyku (śpiących budzi); kolejne krzyki sięgają bliżej, bo reszta już idzie
 	var radius := float(cfg.get("radius", ALARM_R)) * (float(cfg.get("repeat", 1.0)) if screams > 1 else 1.0)
 	for o in e.get_tree().get_nodes_in_group("enemies"):
-		if o == e or o.get_script() != e.get_script() or not o.alive or o.kind == e.kind:
+		if o == e or o.get_script() != e.get_script() or not o.alive or o.kind == e.kind or o._beh.deaf():
 			continue
 		var heard: float = o._sound_distance(e.global_position, radius)
 		if heard < radius:

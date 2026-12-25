@@ -90,6 +90,9 @@ const HorrorFx := preload("res://scripts/horror_fx.gd")
 const ENEMY_MODELS_PER_FRAME := 1        ## nowe modele wrogów na klatkę poza budową mapy (`_sync_enemies`)
 const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrogów (`_sync_enemies`), poza tym tylko po dodaniu węzła z `view_info`
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
+const MOTH_CLEAR_PX := [4.0, 8.0, 14.0, 20.0]      ## px w dół i w bok: gdzie szukać wolnego miejsca nad gruntem (`_moth_free`)
+const MOTH_SEAT_S := 0.12                 ## s: ćma przechodzi z lotu na szkło latarki i z powrotem (`_moth_offset`)
+const MOTH_GLASS_R := 0.15                ## m: promień miejsc na szkle
 const ENEMY_CULL_R := 3.5                ## m: promień sfery wroga przy teście kadru (`_sync_enemies`); bossowie ×3
 const MAX_LIGHTS := 14
 const SHADOW_LIGHTS := 5
@@ -2112,6 +2115,34 @@ const CLASH_BACK_Z := -0.45               ## m: pół szerokości Łupacza i gra
 const LANE_PROBE := [0.0, 24.0, -10.0]     ## px od środka wilka wzdłuż biegu: gdzie pod łapami sprawdza, czy grunt jest szeroki (`_lane_ground`)
 const LANE_POST_PX := 20.0                 ## px od osi stempla: tu obiegający mija go przodem
 
+## Skąd zabita Ćma szuka gruntu [px od `at`]: tuż nad sobą, spod stropu (szkło uniesione w skałę nad głową gracza) niżej, a ze szkła wsuniętego
+## w ścianę — obok niej. Najpierw po stronie najbliższego gracza, żeby nie wypaść za cienką ścianą; druga strona, gdy po jego jest sama skała.
+static func _moth_free(co: CollisionObject2D, space: PhysicsDirectSpaceState2D, mask: int, at: Vector2) -> Vector2:
+	var side := -1.0
+	var near := 80.0
+	var tries: Array[Vector2] = [Vector2(0.0, -1.0), Vector2(0.0, 1.0)]
+	var over := false                                                # nad tułowiem gracza: skała nad nią to strop
+	for p in co.get_tree().get_nodes_in_group("players"):
+		var to: Vector2 = (p as Node2D).global_position - at
+		if to.length() < near and not (p as Node).is_queued_for_deletion():
+			near = to.length()
+			side = signf(to.x) if absf(to.x) > 1.0 else side
+			over = to.y > 9.0
+	if over:
+		for d in MOTH_CLEAR_PX:
+			tries.append(Vector2(0.0, d))
+	for s in [side, -side]:
+		for d in MOTH_CLEAR_PX:
+			for dy in [-1.0, 1.0]:
+				tries.append(Vector2(d * s, dy))
+	var q := PhysicsPointQueryParameters2D.new()
+	q.collision_mask = mask
+	for t in tries:
+		q.position = at + t
+		if space.intersect_point(q, 1).is_empty():
+			return t
+	return Vector2(0.0, -1.0)
+
 ## m spadania zwłok spod stóp `at` (px świata 2D) do gruntu, którego trzyma się wróg `src` (CORPSE_DROP_MAX_PX bez gruntu; 0 — stoi).
 ## Promienie spod środka i obu krańców kształtu ruchu (`CollisionShape2D`, 1 px od boków): najbliższy grunt pod ciałem podpiera zwłoki,
 ## więc wróg na krawędzi kładki albo stopnia, z kształtem jeszcze na niej, nie zsuwa się w dół w ścianę stopnia.
@@ -2125,11 +2156,18 @@ static func corpse_drop(src: Node2D, at: Vector2) -> float:
 	if cs != null and cs.shape is RectangleShape2D:
 		half = maxf((cs.shape as RectangleShape2D).size.x * 0.5 * absf(cs.global_scale.x) - 1.0, 0.0)
 	var space := co.get_world_2d().direct_space_state
+	var mask := co.collision_mask & ~(1 << 9)                        # bez muru ognia (enemy.gd FIRE_BIT 10): ogień nie podtrzymuje zwłok
+	var up := 6.0
+	if co.is_in_group("moths"):
+		var free := _moth_free(co, space, mask, at)                  # lata tuż pod stropem: promień zaczęty 6 px wyżej tkwił w skale i zwłoki zostawały w powietrzu
+		at.x += free.x
+		up = -free.y
+		mask |= 1 << 4                                               # żywa ćma przelatuje przez kładki (enemy_moth.gd), martwa na nich leży
 	var px := CORPSE_DROP_MAX_PX
 	for dx in [0.0, -half, half]:
 		var foot := at + Vector2(dx, 0.0)
-		var q := PhysicsRayQueryParameters2D.create(foot + Vector2(0.0, -6.0), foot + Vector2(0.0, CORPSE_DROP_MAX_PX),
-				co.collision_mask & ~(1 << 9), [co.get_rid()])        # bez muru ognia (enemy.gd FIRE_BIT 10): ogień nie podtrzymuje zwłok
+		var q := PhysicsRayQueryParameters2D.create(foot + Vector2(0.0, -up), foot + Vector2(0.0, CORPSE_DROP_MAX_PX),
+				mask, [co.get_rid()])
 		q.hit_from_inside = true                                     # zaczęty w bryle: trafia od razu, zwłoki nie spadają
 		var hit := space.intersect_ray(q)
 		if not hit.is_empty():
@@ -2311,12 +2349,24 @@ func _sync_enemies(delta: float) -> void:
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
-			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
+			var died := body.global_position if body != null else src.global_position
+			if st.has("moth_w"):
+				# Ćma spada stamtąd, gdzie ją widać: w chwili ciosu symulacja jest już o krok zamachu dalej, a u klienta wraca do spóźnionej pozycji z sieci.
+				# Poza kadrem model stoi tam, gdzie widziano go ostatnio, więc tam liczy się symulacja
+				if e.visible:
+					st["moth_dead"] = e.position
+					died = Vector2(e.position.x, -e.position.y) / PX
+				_moth_layer(e, st, false)
+			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, died), float(st["vy"]))
 			if bool(info.get("gone", false)):
 				e.set("finished", true)                                    # zniszczone, zanim ten gracz dołączył (nest.gd): bez spóźnionej śmierci
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
+			if st.has("moth_w"):
+				_moth_layer(e, st, false)
+				for k in ["moth_w", "moth_seat", "moth_dead"]:
+					st.erase(k)
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
@@ -2402,6 +2452,8 @@ func _sync_enemies(delta: float) -> void:
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
+		if String(info["kind"]) == "cma":
+			desired += _moth_offset(e, st, info, desired, enemy_dt)
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
@@ -12755,7 +12807,10 @@ func _scan_lights() -> void:
 		if n >= MAX_LIGHTS:
 			break
 		var li := l as Lights.GameLight
-		if not li.enabled or li.energy <= 0.02 or not li.is_visible_in_tree():
+		# latarka gracza zostaje także w dołku migotania: pełny rój ćm schodzi z jej jasnością do zera kilkanaście razy na sekundę, a przegląd,
+		# który na to trafił, gasił ją w scenie do następnego (0,5 s)
+		var torch: bool = li.is_cone and li.get_parent() != null and (li.get_parent() as Node).is_in_group("players")
+		if not li.enabled or (li.energy <= 0.02 and not torch) or not li.is_visible_in_tree():
 			continue
 		# aura gracza (ciepła poświata 6 m): w 3D słabsza niż zwykłe światło omni i bez cieni — ta sama plama widoczności wokół gracza co w 2D
 		if li.get_parent() != null and li.get_parent().get("static_display") == true and _item_scene("lamp") != null:
@@ -12918,6 +12973,48 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	var at := Vector2(float(c3.ground_x_m), float(c3.ground_m) * (1.0 - float(c3.terrain_step_w))) if c3 != null else Vector2.ZERO      # pod modelem na stopniu i przy krawędzi; w ruchu przy stopach ciała
 	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(at.x, at.y + 0.012, actor.position.z)
 
+## Wylot reflektora gracza w scenie 3D: lufa modelu broni (punkt `muzzle` z pliku broni), a bez niego wysokość barku. `d` — kierunek snopa.
+func _torch_at(p: Node2D, d: Vector3) -> Vector3:
+	var rig = _rigs.get(p)
+	var c3 = p.get("c3d")
+	if rig != null and c3 != null and is_instance_valid(c3) and rig["gun"] != null and is_instance_valid(rig["gun"]) and (rig["gun"] as Node3D).visible:
+		return (rig["gun"] as Node3D).global_transform * (c3._gun_info["muzzle"] as Vector3) + d * 0.05
+	var up_px := FLASH_UP_PX * (0.62 if bool(p.get("crouching")) else 1.0)
+	return Level3D.px_to_m(_vis_pos(p) + Vector2(0.0, -up_px)) + d * 0.35 - Vector3(0.0, 0.0, 0.2)
+
+## Przesunięcie modelu Ćmy względem symulacji [m]: siedząca trzyma się szkła prawdziwego reflektora (`_torch_at`), a nie punktu światła 2D, który
+## nie zna brodzenia (`wade`): u gracza stojącego w wodzie rój wisiał pół metra nad bronią. Rysuje ją wtedy warstwa graczy, inaczej broń zasłaniałaby rój. Zabita
+## opada z miejsca, w którym było ją widać (`moth_dead`).
+func _moth_offset(e: Node3D, st: Dictionary, info: Dictionary, at: Vector3, dt: float) -> Vector3:
+	if not bool(info["alive"]):
+		return (st["moth_dead"] as Vector3) - Vector3(0.0, float(e.call("death_drop")), 0.0) - at if st.has("moth_dead") else Vector3.ZERO
+	var p = info.get("glass")
+	var on: bool = p != null and is_instance_valid(p)
+	_moth_layer(e, st, on)
+	var w := move_toward(float(st.get("moth_w", 0.0)), 1.0 if on else 0.0, dt / MOTH_SEAT_S)
+	if not on and not bool(info.get("awake", true)):
+		w = 0.0                                                      # restart misji: wisi od razu u siebie, a nie dojeżdża ze szkła
+	st["moth_w"] = w
+	if on:
+		var a := float((p.get("_beam") as Node2D).global_rotation) if p.get("_beam") != null else 0.0
+		var d := Vector3(cos(a), -sin(a), 0.0)
+		var slot: Vector2 = info.get("slot", Vector2.ZERO)
+		st["moth_seat"] = _torch_at(p, d) + Vector3(-d.y, d.x, 0.0) * slot.y * MOTH_GLASS_R + Vector3(0.0, 0.0, slot.x * MOTH_GLASS_R + 0.05) \
+				+ d * 0.06 * sin(slot.angle() * 3.0) - at                  # szkło widać z boku: bez rozstawu wzdłuż snopa rój był pionową kreską
+	return (st.get("moth_seat", Vector3.ZERO) as Vector3) * smoothstep(0.0, 1.0, w)
+
+## Warstwa rysowania Ćmy: na szkle razem z graczami, w locie i po śmierci ze światem.
+func _moth_layer(e: Node3D, st: Dictionary, on: bool) -> void:
+	if on == bool(st.get("moth_on", false)):
+		return
+	st["moth_on"] = on
+	# silnik odpina światła od modelu według jego obecnej warstwy: zmiana na widocznym zostawiała w nich stare powiązanie
+	# („BUG, indexing did not unpair geometries from light”)
+	var shown := e.visible
+	e.visible = false
+	_set_layer(e, LAYER_ACTORS if on else LAYER_WORLD)
+	e.visible = shown
+
 ## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
 static func omni_fog_energy(aura: bool, pickup: bool) -> float:
 	return AURA_FOG_ENERGY if aura else (PICKUP_FOG_ENERGY if pickup else OMNI_FOG_ENERGY)
@@ -12929,7 +13026,7 @@ func _sync_lights() -> void:
 		var li_v = pair[0]
 		var l3: Light3D = pair[1]
 		var l3a = pair[2]
-		if not is_instance_valid(li_v) or not (li_v as Lights.GameLight).enabled:
+		if not is_instance_valid(li_v) or not (li_v as Lights.GameLight).is_inside_tree() or not (li_v as Lights.GameLight).enabled:      # poza drzewem: gracz właśnie wychodzi
 			if is_instance_valid(l3):
 				l3.visible = false
 			if l3a != null and is_instance_valid(l3a):
@@ -12973,12 +13070,7 @@ func _sync_lights() -> void:
 			var owner_p := li.get_parent() as Node2D
 			var src := Level3D.px_to_m(gp) + Vector3(0.0, 0.0, 0.6)
 			if owner_p != null and owner_p.is_in_group("players"):
-				var up_px := FLASH_UP_PX * (0.62 if bool(owner_p.get("crouching")) else 1.0)
-				src = Level3D.px_to_m(_vis_pos(owner_p) + Vector2(0.0, -up_px)) + d * 0.35 + Vector3(0.0, 0.0, 0.3)
-				var rig = _rigs.get(owner_p)
-				var c3 = owner_p.get("c3d")
-				if rig != null and c3 != null and is_instance_valid(c3) and rig["gun"] != null and is_instance_valid(rig["gun"]) and (rig["gun"] as Node3D).visible:
-					src = (rig["gun"] as Node3D).global_transform * (c3._gun_info["muzzle"] as Vector3) + d * 0.05 + Vector3(0.0, 0.0, 0.5)      # lekko ku kamerze: snop oświetla też fronty przeszkód na drodze
+				src = _torch_at(owner_p, d) + Vector3(0.0, 0.0, 0.5)      # lekko ku kamerze: snop oświetla też fronty przeszkód na drodze
 			l3.position = src
 			l3.basis = Basis.looking_at(d + Vector3(0.0, 0.0, -0.04), Vector3.UP)
 			l3.light_energy = li.energy * (13.0 if _old_torch else TORCH_ENERGY)

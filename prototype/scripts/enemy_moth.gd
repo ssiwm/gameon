@@ -45,13 +45,16 @@ const JINK_SPEED := 1.1              ## …zryw: nagły skok prędkości w losow
 const STEER := 0.29                  ## wygładzanie skrętu na klatkę (było 0.18 — ćma skręcała jak szybowiec; 1.7.446: 0.32 → 0.29, tempo −10%)
 const LIT_EVERY := 0.1               ## s między sprawdzeniami, czy ćma jest w snopie (raycast, każdy peer)
 const LIGHT_EVERY := 0.1             ## s między pełnymi poszukiwaniami światła (raycasty) obudzonej ćmy; pomiędzy — to samo źródło, pozycja na bieżąco
+const BOOT_STEPS := 3                 ## kroki fizyki, zanim śpiąca zacznie patrzeć: w pierwszym promień wzroku nie trafia jeszcze w kafle nowej mapy i lampa świeciła przez skałę
 const SLEEP_SYNC := 1.0              ## s między wysyłkami stanu śpiącej ćmy (wisi bez ruchu; budzi się — od razu zwykłe 20 Hz)
 
 enum Mode { SEEK, WIND, DIVE, CLING }
 
 var t_moth := 0.0
 var mode := Mode.SEEK
-var host: Node2D = null              ## gracz, na którego latarce siedzi
+var host: Node2D = null              ## gracz, na którego latarce siedzi (serwer)
+var host_id := 0                     ## …i jego `display_id` (1–4; `player_id` klienta to długi numer peera), replikowany w bitach stanu; 0 = nie siedzi (każdy peer)
+var _seen_from := 0                  ## krok fizyki, od którego śpiąca wypatruje światła (BOOT_STEPS)
 var _mode_t := 0.0
 var _dark_t := 0.0                   ## s od zgaszenia latarki gospodarza
 var _noise_acc := 0.0
@@ -71,20 +74,38 @@ var _lit_t := 0.0
 
 func on_ready() -> void:
 	e.add_to_group("moths")
-	_slot = fmod(float(e.get_instance_id() % 997) * 2.39996, TAU)        # złoty kąt: kolejne ćmy rozkładają się równo wokół szkła
-	_slot_r = 0.45 + 0.55 * fmod(float(e.get_instance_id() % 991) * 0.618034, 1.0)
+	var no := seat_no()
+	_slot = fmod(float(no) * 2.39996, TAU)        # złoty kąt: kolejne ćmy rozkładają się równo wokół szkła
+	_slot_r = 0.45 + 0.55 * fmod(float(no) * 0.618034, 1.0)
 	_lt_t = randf() * LIGHT_EVERY                 # rój nie szuka światła w tej samej klatce
 	Audio.warm_family("moth_dust", 2)             # pył z kaszlem przy pierwszym ciosie w rój nie czeka na wczytanie pliku
 	_sleep_sync = randf() * SLEEP_SYNC
+	_seen_from = Engine.get_physics_frames() + BOOT_STEPS
 	# przelatuje przez szpary w kładkach (warstwa 16, level.gd LAYER_PLATFORM): widzi przez nie (`_sees` bada tylko teren), więc musi też przez nie
 	# dolecieć — inaczej rój z dachu strażnicy utykał na podeście nad graczem
 	e.set_collision_mask_value(PLATFORM_LAYER_BIT, false)
+
+## Numer miejsca na szkle z nazwy węzła (level.gd numeruje ćmy po kolei): ten sam u każdego gracza.
+func seat_no() -> int:
+	var n := String(e.name).to_int()
+	return absi(n if n != 0 else hash(String(e.name))) % 9973
 
 func reset() -> void:
 	_set_mode(Mode.SEEK)
 	host = null
 	_last_pos = Vector2(INF, INF)
 	_noise_acc = 0.0
+	_dark_t = 0.0
+	_jink_t = 0.0
+	_lt = {}
+	_lt_t = randf() * LIGHT_EVERY
+	_lit = 0.0
+	_lit_want = 0.0
+	_sleep_sync = 0.0                             # klienci dostają stan po restarcie od razu, a nie po SLEEP_SYNC
+
+## Ćmę budzi tylko światło, które widzi: krzyk gracza i alarm Podsłuchacza jej nie ruszają (`hear` 0 nie obejmuje tych dwóch dróg).
+func deaf() -> bool:
+	return true
 
 func derive_pre() -> int:
 	return e.Ai.FLY if e.active else e.Ai.HANG
@@ -108,19 +129,52 @@ func tick_special(delta: float) -> bool:
 	_moth_tick(delta)
 	return true
 
-## Punkt szkła latarki gracza (snop wychodzi z wylotu broni — `player.gd: _update_lights`, każdy peer).
+## Punkt szkła latarki gracza (snop wychodzi z wylotu broni — `player.gd: _update_lights`). U serwera przy ciele z symulacji: obraz zdalnego gracza jest
+## o drogę przez sieć w tyle, a cios rozlicza się od ciała, więc rój wiszący przy obrazie wypadał biegnącemu spoza ciosu. U klienta przy obrazie.
 static func lamp_pos(p: Node2D) -> Vector2:
 	var b = p.get("_beam")
 	if b != null and is_instance_valid(b) and (b as Node2D).is_inside_tree():
-		return (b as Node2D).global_position
+		var feet: Vector2 = p.global_position if NoiseMgr.is_server() else p.view_pos()
+		return feet + (b as Node2D).position - (p.get("view_offset") as Vector2)
 	return p.global_position + Vector2(0, -14) + (p.get("aim_dir") as Vector2) * 4.0
 
 ## Czy latarka (albo wiązka LR-7) gracza świeci — tylko taką ćma może obsiąść.
 func lamp_lit(p: Node) -> bool:
 	return p != null and is_instance_valid(p) and not p.dead and (p.flashlight or beam_lit(p))
 
+## Gracz, na którego latarce siedzi, z `host_id` (każdy peer); null — nie siedzi albo gracz wyszedł.
+func host_player() -> Node2D:
+	if host_id == 0 or int(e._sp) != SP_CLING:
+		return null
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if int(p.display_id) == host_id and not p.is_queued_for_deletion():
+			return p
+	return null
+
+func net_bits() -> int:
+	return host_id
+
+func apply_net_bits(bits: int) -> void:
+	host_id = bits
+
+## Klient: trzyma ją na latarce, którą widać w tej klatce. Pozycja z paczek jest o drogę przez sieć w tyle, więc rój biegnącego gracza ciągnął się
+## metr za jego bronią, a przy większym opóźnieniu wypadał poza szkło.
+func _stick() -> void:
+	var p: Node2D = host_player()
+	if p != null:
+		e.global_position = glass_px(p)
+
+## Serwer: siedzi na latarce gracza `p`. Jego cios trafia ją zawsze: latarka idzie w zamachu z bronią aż za głowę, a u zdalnego gracza jest jeszcze
+## o drogę przez sieć dalej, więc z samego położenia wypadałaby z łuku.
+func on_lamp_of(p: Node2D) -> bool:
+	return e.alive and mode == Mode.CLING and host == p
+
+## Miejsce na szkle latarki `p` [px świata]: kiwa się wokół swojego kąta.
+func glass_px(p: Node2D) -> Vector2:
+	return lamp_pos(p) + Vector2.from_angle(_slot + sin(t_moth * 7.0 + _slot) * 0.6) * CLING_SPOT * _slot_r
+
 ## Najbliższe widoczne źródło światła w promieniu `max_r` (bez ściany po drodze): {pos, kind ("flare" / "player"), node}. Flara i ogień na podłodze
-## mają pierwszeństwo przed graczem, nawet dalej — jaśniejsze, więc rzucona flara ściąga cały rój, także z latarki.
+## mają pierwszeństwo przed graczem, nawet dalej — jaśniejsze, więc rzucona flara ściąga cały rój, także z latarki. Śpiąca nie widzi lamp misji.
 func nearest_light(max_r: float) -> Dictionary:
 	var best := {}
 	var best_d := max_r
@@ -137,14 +191,15 @@ func nearest_light(max_r: float) -> Dictionary:
 	if not best.is_empty():
 		return best
 	for f in Lights.active_flashes():
-		var shooter: Node = f["node"]
+		var shooter = f["node"]                      # bez typu: strzelec mógł właśnie wyjść z gry
 		if shooter == null or not is_instance_valid(shooter):
 			continue
 		var d3: float = e.global_position.distance_to(f["pos"])
 		if d3 < best_d and _sees(f["pos"]):
 			best_d = d3
 			best = {"pos": f["pos"], "kind": "player", "node": shooter}                             # błysk z lufy: ćma leci na strzelca
-	for ml in e.get_tree().get_nodes_in_group("mission_lamps"):
+	# lampa misji wabi tylko obudzone (decyzja autora 2026-12-25): śpiące gniazdo jest zasadzką na światło gracza
+	for ml in (e.get_tree().get_nodes_in_group("mission_lamps") if e.active else []):
 		if not ml.lit:
 			continue
 		var bp: Vector2 = ml.bulb_pos()
@@ -208,6 +263,7 @@ func _set_mode(m: int) -> void:
 		e.winding = m == Mode.WIND
 		if m != Mode.WIND:
 			e._windup = 0.0
+		host_id = int(host.display_id) if m == Mode.CLING and host != null and is_instance_valid(host) else 0
 		e._sp = SP_CLING if m == Mode.CLING else (SP_DIVE if m == Mode.WIND or m == Mode.DIVE else 0)
 
 func _moth_tick(delta: float) -> void:
@@ -219,7 +275,7 @@ func _moth_tick(delta: float) -> void:
 	var lt := _light(delta)
 	if not e.active:
 		e.velocity = Vector2.ZERO
-		if not lt.is_empty():
+		if not lt.is_empty() and Engine.get_physics_frames() >= _seen_from:
 			e.wake()
 		_sleep_sync -= delta
 		if e.active or _sleep_sync <= 0.0:
@@ -322,8 +378,8 @@ func _detach() -> void:
 ## Na latarce: trzyma się szkła (pozycja wprost — bez kolizji, lampa jest w powietrzu przed graczem), trzepocze (hałas) i drenuje baterię
 ## (to liczy właściciel latarki z `moth_cover`). Flara w zasięgu, zgaszona lampa po CLING_LINGER s albo upadek gracza — odlatuje.
 func _cling_tick(delta: float, lt: Dictionary) -> void:
-	var p := host
-	if p == null or not is_instance_valid(p) or bool(p.dead) or (not lt.is_empty() and lt["kind"] == "flare"):
+	var p = host                                      # bez typu: gospodarz mógł właśnie wyjść z gry
+	if p == null or not is_instance_valid(p) or p.is_queued_for_deletion() or bool(p.dead) or (not lt.is_empty() and lt["kind"] == "flare"):
 		_detach()
 		return
 	if lamp_lit(p):
@@ -337,8 +393,7 @@ func _cling_tick(delta: float, lt: Dictionary) -> void:
 		if _dark_t >= CLING_LINGER:
 			_detach()
 			return
-	var wob := sin(t_moth * 7.0 + _slot) * 0.6
-	e.global_position = lamp_pos(p) + Vector2.from_angle(_slot + wob) * CLING_SPOT * _slot_r
+	e.global_position = glass_px(p)
 	e.velocity = Vector2.ZERO
 
 ## Zabita ćma tuż przy graczu wybucha pyłem: kaszel to hałas, chmurę widać u wszystkich. Cios zdejmuje kilka ćm naraz — pył (i kaszel) najwyżej
@@ -383,14 +438,22 @@ func fx(event: String) -> void:
 		Audio.play_variant_at("moth_dust", 2, e.global_position, Audio.BUS_WORLD, -4.0, 1.0)
 
 ## Poświata w widoku 3D (enemy3d.gd: `lit`).
+## `glass`: gracz, na którego latarce siedzi — widok trzyma ją na szkle prawdziwego reflektora (view3d.gd `_moth_offset`), `slot` to jej miejsce.
 func view_extra(d: Dictionary) -> void:
 	d["lit"] = _lit
+	d["glass"] = host_player() if e.alive else null
+	d["awake"] = e.active
+	d["slot"] = Vector2.from_angle(_slot) * _slot_r
 
 ## Trzepot skrzydeł (pętla pozycyjna na każdym peerze): cichy w locie, głośny przy nurkowaniu i na latarce — gra go jedna obudzona ćma gniazda
 ## (`_is_voice`), nie każda z dwunastu. Do tego poświata: ćma na szkle świeci w pełni, w snopie (Lights.flashlight_on — zasięg, kąt, ściana)
 ## słabiej; sprawdzane co LIT_EVERY s i wygładzane.
 func present(delta: float) -> void:
 	var awake: bool = e.alive and e.active and e.is_inside_tree()
+	if awake:
+		if not NoiseMgr.is_server():
+			t_moth += delta
+			_stick()
 	var on: bool = awake and _is_voice()
 	_lit_t -= delta
 	if _lit_t <= 0.0:
@@ -398,7 +461,7 @@ func present(delta: float) -> void:
 		_lit_want = 0.0
 		if awake:
 			if int(e._sp) == SP_CLING:
-				_lit_want = 1.0
+				_lit_want = 1.0 if lamp_lit(host_player()) else 0.0          # zgaszona latarka: ćma na niej nie świeci
 			elif Lights.flashlight_on(e.global_position + Vector2(0, -1), e.get_tree(), e.get_world_2d().direct_space_state) != null:
 				_lit_want = 0.7
 	_lit = move_toward(_lit, _lit_want, delta * 6.0)

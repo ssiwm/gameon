@@ -1,0 +1,225 @@
+extends SceneTree
+## Ćma w sieci (raport Cma-AAA etap 1): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
+##  - u hosta, u klienta i u dołączającego model każdej ćmy trzyma się w biegu prawdziwego SpotLight3D tej latarki (dawniej u klienta ciągnęły się
+##    ok. metra za bronią), a pozycja w symulacji jest przy szkle;
+##  - przesłonięcie szkła (`moth_cover`) jest pełne u hosta i u klienta przez cały bieg;
+##  - trzeci proces (`--late`) dołącza, gdy rój już siedzi: widzi go na tej samej latarce i to samo przesłonięcie;
+##  - klient tnie w biegu od roju: serwer rozlicza cios od ciała, więc jeden cios zabija cały rój; po restarcie rój siada znowu;
+##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
+## Uruchamia `test_net_session.sh`.
+const GLASS_MAX := 0.30        ## m od wylotu do środka ćmy
+const CUTS := 8                ## ciosy klienta w biegu, na przemian od roju i na rój
+const PX_MAX := 4.0            ## px w symulacji (szkło ma promień 2 px)
+var _failed := false
+var _m: Node
+var _errors := Errors.new()
+
+class Errors extends Logger:
+	var list: Array[String] = []
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _trace: Array[ScriptBacktrace]) -> void:
+		if type == ErrorType.ERROR_TYPE_SCRIPT or (type == ErrorType.ERROR_TYPE_ERROR and "scene/" in file and not _trace.is_empty()) or "Lambda capture" in code + rationale:
+			list.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
+
+func _initialize() -> void:
+	OS.add_logger(_errors)
+	_m = (load("res://scenes/main.tscn") as PackedScene).instantiate()
+	root.add_child(_m)
+	current_scene = _m
+	_run()
+
+func _check(ok: bool, label: String) -> void:
+	print("[MOTH-NET] %s  %s" % ["PASS" if ok else "FAIL", label])
+	_failed = _failed or not ok
+
+func _until(condition: Callable, sec := 60.0) -> bool:
+	var end := Time.get_ticks_msec() + int(sec * 1000.0)
+	while not condition.call():
+		if Time.get_ticks_msec() >= end: return false
+		await process_frame
+	return true
+
+func _nest() -> Array:
+	return get_nodes_in_group("moths").filter(func(e) -> bool: return int(e.get_meta("nest", 0)) == 1)
+
+func _remote(mine: bool) -> Node2D:
+	for p in get_nodes_in_group("players"):
+		if int(p.player_id) != 1 and p.is_multiplayer_authority() == mine: return p
+	return null
+
+func _run() -> void:
+	var args := OS.get_cmdline_user_args()
+	var host := "--host" in args
+	var late := "--late" in args
+	if host:
+		await _until(func() -> bool: return _nest().size() == 12)
+		await create_timer(2.0).timeout
+		print("[MOTH-NET] MAPA GOTOWA")                         # wcześniej wczytywanie blokuje hosta i klient nie zdąży się uwierzytelnić (3 s)
+	var ready := await _until(func() -> bool: return _nest().size() == 12 and _remote(not host and not late) != null)          # dołączający też czeka na cudzą postać
+	_check(ready, "klient i gniazdo na mapie")
+	if ready:
+		if host: await _host()
+		elif late: await _late()
+		else: await _client()
+	_check(_errors.list.is_empty(), "bez błędów skryptu %s" % str(_errors.list.slice(0, 3)))
+	print("[MOTH-NET] %s" % ("FAIL" if _failed else "PASS"))
+	root.get_node("Audio").quit_game(1 if _failed else 0)
+
+## Pomiar na końcu klatki, po graczach, ćmach i widoku: na jej początku paczka z ruchem przesunęła już gracza, a obraz jest jeszcze stary.
+class Probe extends Node:
+	var tick := Callable()
+	var step := Callable()                                   # po kroku fizyki: serwer liczy wtedy miejsca ćm
+	func _physics_process(_d: float) -> void:
+		if step.is_valid(): step.call()
+	func _process(_d: float) -> void:
+		if tick.is_valid(): tick.call()
+
+func _watch(p: Node2D) -> void:
+	var probe := Probe.new()
+	probe.process_priority = 1000
+	probe.process_physics_priority = 1000
+	var id := p.get_instance_id()
+	probe.tick = func() -> void:
+		var q := instance_from_id(id) as Node2D
+		if q != null and q.is_inside_tree() and not q.is_queued_for_deletion() and bool(q.flashlight) and not _cutting: _measure(q)
+	probe.step = func() -> void:
+		var q := instance_from_id(id) as Node2D
+		if root.get_node("NoiseMgr").is_server() and q != null and q.is_inside_tree() and not q.is_queued_for_deletion() and bool(q.flashlight) and not _cutting: _reach(q, q.global_position)
+	root.add_child(probe)
+
+## Od szkła w symulacji (wylot od stóp `feet`) do pozycji ćm [px]: u serwera od ciała, u klienta od widocznej postaci.
+func _reach(p: Node2D, feet: Vector2) -> void:
+	for e in _nest():
+		if int(e._sp) == 3: _far = maxf(_far, e.global_position.distance_to(feet + p._beam.position - p.view_offset))
+
+## Jedna klatka: jak daleko od wylotu prawdziwego reflektora gracza `p` są modele i od jego latarki w symulacji pozycje ćm.
+var _cutting := false                                       ## ciosy klienta: rój ginie, wstaje i siada od nowa, więc bez pomiaru
+var _worst := 0.0
+var _far := 0.0
+var _seen := 0
+func _measure(p: Node2D) -> void:
+	var v := _m.get_node("View3D")
+	var lamp := Vector3.INF
+	for id in v._lights:
+		var pair: Array = v._lights[id]
+		if is_instance_valid(pair[0]) and pair[0] == p._beam and pair[1] is SpotLight3D:
+			lamp = (pair[1] as SpotLight3D).position - Vector3(0.0, 0.0, 0.5)          # view3d.gd stawia go 0,5 m ku kamerze
+	if lamp == Vector3.INF: return
+	for e in _nest():
+		if int(e._sp) != 3: continue
+		var pair: Array = v._enemies.get(e.get_instance_id(), [])
+		if pair.size() < 2 or not is_instance_valid(pair[1]) or not (pair[1] as Node3D).visible: continue
+		_worst = maxf(_worst, (pair[1] as Node3D).position.distance_to(lamp))
+		_seen += 1
+	if not root.get_node("NoiseMgr").is_server(): _reach(p, p.view_pos())
+
+## Własna postać staje obok gracza z rojem: poza kadrem widok nie stawia świateł ani modeli.
+func _beside(p: Node2D) -> void:
+	for q in get_nodes_in_group("players"):
+		if q.is_multiplayer_authority() and q != p:
+			q.global_position = p.global_position + Vector2(-24.0, -1.0)
+			q.velocity = Vector2.ZERO
+
+func _glass(who: String) -> void:
+	_check(_seen > 300 and _worst <= GLASS_MAX, "%s: w biegu modele trzymają się wylotu reflektora (najdalej %.2f m, %d próbek)" % [who, _worst, _seen])
+	_check(_far <= PX_MAX, "%s: w biegu pozycje przy szkle (najdalej %.1f px)" % [who, _far])
+
+func _host() -> void:
+	root.get_node("Director").set_process(false)
+	var nest := _nest()
+	for e in get_nodes_in_group("enemies"):
+		if not e in nest: e.set_physics_process(false)
+	var who = _remote(false)                                   # bez typu: klient wychodzi w trakcie, a lambda nie może trzymać zwolnionego węzła
+	var who_id: int = who.get_instance_id()
+	var sat := await _until(func() -> bool:
+		var p = instance_from_id(who_id)
+		return p != null and int(p.moth_cover) == 12)
+	_check(sat, "host: cały rój na latarce klienta")
+	if not sat: return
+	var low := [12]
+	var cuts: Array[int] = []
+	var cut_ms := [0]
+	_beside(who)
+	who = null
+	await create_timer(0.4).timeout
+	_watch(instance_from_id(who_id))
+	await _until(func() -> bool:
+		var p := instance_from_id(who_id) as Node2D
+		if p == null or p.is_queued_for_deletion(): return true
+		if not nest.all(func(e) -> bool: return e.alive):
+			_cutting = true
+			if cut_ms[0] == 0: cut_ms[0] = Time.get_ticks_msec()
+			elif Time.get_ticks_msec() - cut_ms[0] > 350:                      # przed następnym zamachem
+				cuts.append(nest.filter(func(e) -> bool: return not e.alive).size())
+				for e in nest: e.reset_enemy()
+				cut_ms[0] = 0
+		if bool(p.flashlight) and not _cutting:
+			low[0] = mini(low[0], int(p.moth_cover))
+		return false, 90.0)
+	_glass("host")
+	_check(low[0] == 12, "host: przesłonięcie pełne przez cały bieg klienta (min. %d)" % low[0])
+	_check(cuts.size() == CUTS and cuts.min() == 12, "host: każdy cios klienta w biegu zabija cały rój (%s)" % str(cuts))
+	await create_timer(0.5).timeout
+	_check(nest.all(func(e) -> bool: return int(e._sp) != 3 and int(e._beh.host_id) == 0), "host: po wyjściu klienta rój odlatuje")
+
+func _client() -> void:
+	var p := _remote(true)
+	var nest := _nest()
+	var c := Vector2.ZERO
+	for e in nest: c += e._home / nest.size()
+	await create_timer(1.0).timeout
+	var hit: Dictionary = p.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(c + Vector2(-70.0, 12.0), c + Vector2(-70.0, 600.0), 1 | (1 << 4) | (1 << 15)))
+	p.global_position = (hit["position"] as Vector2) - Vector2(0.0, 0.5)
+	Input.action_press("aim_right")
+	p.flashlight = true
+	var sat := await _until(func() -> bool: return int(p.moth_cover) == 12)
+	_check(sat, "klient: cały rój na jego latarce")
+	if not sat: return
+	await create_timer(0.4).timeout
+	_watch(p)
+	print("[MOTH-NET] SIEDZI")                                  # trzeci dołącza w trakcie biegu
+	var low := 12
+	var x := Vector2(INF, -INF)
+	var t0 := Time.get_ticks_msec()
+	var joined := 0
+	while Time.get_ticks_msec() - t0 < 5000 or (Time.get_ticks_msec() - t0 < 50000 and (joined == 0 or Time.get_ticks_msec() - joined < 9000)):
+		if joined == 0 and get_nodes_in_group("players").size() >= 3: joined = Time.get_ticks_msec()
+		var right := (Time.get_ticks_msec() - t0) % 2000 < 1000
+		if right: Input.action_press("move_right"); Input.action_release("move_left")
+		else: Input.action_press("move_left"); Input.action_release("move_right")
+		await process_frame
+		p.battery = 180.0
+		x = Vector2(minf(x.x, p.global_position.x), maxf(x.y, p.global_position.x))
+		low = mini(low, int(p.moth_cover))
+	for k in ["move_left", "move_right"]: Input.action_release(k)
+	_check(x.y - x.x > 40.0, "klient: biegał (%.0f px)" % (x.y - x.x))
+	_glass("klient")
+	_check(low == 12, "klient: przesłonięcie pełne przez cały bieg (min. %d)" % low)
+	_check(joined > 0, "klient: trzeci gracz dołączył w trakcie biegu")
+	_cutting = true
+	for i in CUTS:
+		p.battery = 180.0
+		await _until(func() -> bool: return int(p.moth_cover) == 12 and nest.all(func(e) -> bool: return e.alive), 12.0)
+		Input.action_press("move_left" if i % 2 == 0 else "move_right")
+		await create_timer(0.45).timeout
+		p.weapons.try_melee()
+		await create_timer(0.45).timeout
+		for k in ["move_left", "move_right"]: Input.action_release(k)
+		await create_timer(0.6).timeout
+	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
+
+func _late() -> void:
+	var who: Node2D = null
+	for p in get_nodes_in_group("players"):
+		if int(p.player_id) != 1 and not p.is_multiplayer_authority(): who = p
+	_check(who != null, "dołączający: widzi klienta z rojem")
+	if who == null: return
+	var id := who.get_instance_id()
+	var ok := await _until(func() -> bool:
+		var p = instance_from_id(id)
+		return p != null and int(p.moth_cover) == 12, 6.0)
+	_check(ok, "dołączający: to samo przesłonięcie")
+	if is_instance_valid(who): _beside(who)
+	await create_timer(0.5).timeout
+	if is_instance_valid(who): _watch(who)
+	await create_timer(4.0).timeout
+	_glass("dołączający")

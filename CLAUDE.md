@@ -142,6 +142,7 @@ godot --headless --path prototype -s tools/test_slepiec_sounds.gd  # dźwięki �
 godot --headless --path prototype -s tools/test_trzosek_skin.gd  # skóra Trzoska w widoku 3D: rany przypięte do kości, krew na pysku, para i ślina, koszt (raport Trzosek-AAA etap 5, 1.7.917), szyja modelu 20 tys. trójkątów bez zgniecenia w jednym pasie (1.7.928), po restarcie misji żywy bez ran i krwi, uleczony przez Kapłana z ranami (1.7.1032)
 godot --path prototype --script tools/shot_trzosek_feed.gd -- --out=C:/tmp/feed.png […]  # stykówka jedzącego Trzoska… — okno, override.cfg
 godot --path prototype --script tools/shot_sleep3d.gd -- --out=C:/tmp/sleep.png […]  # stykówka póz snu wrogów (IDLE_PLAN.md I2; --heed — okno, override.cfg
+godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_view.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931  # Ćma w widoku 3D (raport Cma-AAA etap 1, 1.7.1067): wszystkie gniazda śpią od startu mapy, lampa misji wabi tylko obudzone, rój trzyma się wylotu prawdziwej latarki w każdej pozie, po zgaszeniu nie świeci, zabita opada na grunt i na kładkę bez skoku także w zamachu, restart misji, dźwięk zrywu gniazda; `--part=boot` (start dowolnej mapy), `--part=bot` bez `--nobot` (bot z latarką obok)
 godot --headless --path prototype -s tools/test_mimic3d.gd  # E8: koszt przebranego Mimika nie większy niż gracza w tym samym stroju. E5a: odbarwienie stroju bez nakładki, żyły na skórze. Mimik w przebraniu w widoku 3D (MIMIC_PLAN.md…
 godot --headless --path prototype -s tools/test_corpses.gd  # zwłoki w świecie (MIMIC_PLAN.md M3, corpse3d.gd)
 godot --path prototype --script tools/shot_mocap.gd -- --anim=run|idle|crouch_walk --out=C:/tmp/mc […]]  # film ruchu postaci 3D (mężczyzna i kobieta… — okno
@@ -170,7 +171,7 @@ python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik 
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.1013; wróg zabity przed dołączeniem — 1.7.1049, w teście Ślepca; Ślepiec u klienta — `tools/test_slepiec_net.gd`, trzy procesy: zapowiedź przed ruchem i strona dźwięku, poza szarży z ruchem, ogłuszenie dopiero przy ścianie, dołączający w trakcie ogłuszenia)
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.1013; wróg zabity przed dołączeniem — 1.7.1049, w teście Ślepca; Ślepiec u klienta — `tools/test_slepiec_net.gd`, trzy procesy: zapowiedź przed ruchem i strona dźwięku, poza szarży z ruchem, ogłuszenie dopiero przy ścianie, dołączający w trakcie ogłuszenia; Ćma na latarce klienta — `tools/test_moth_net.gd`, trzy procesy: rój przy szkle w biegu, to samo przesłonięcie u wszystkich, cios klienta w biegu zabija cały rój, wyjście gracza z rojem na latarce)
 
 ```
 

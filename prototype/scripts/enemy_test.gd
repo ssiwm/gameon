@@ -195,6 +195,8 @@ func _test_sleep_sound() -> void:
 	check("odgłos snu: pełna głośność przy wrogu, cisza od SLEEP_SOUND_R",
 			is_zero_approx(Enemy.sleep_fade_db(0.0)) and Enemy.sleep_fade_db(Enemy.SLEEP_SOUND_R * 0.5) < -6.0
 			and is_inf(Enemy.sleep_fade_db(Enemy.SLEEP_SOUND_R)), "połowa %.1f dB" % Enemy.sleep_fade_db(Enemy.SLEEP_SOUND_R * 0.5))
+	for i in 2:
+		await get_tree().process_frame                        # poprzedni test przeniósł gracza, a słuchacz idzie za nim dopiero w klatce obrazu
 	var ear := Audio.listener_pos()
 	var near := _spawn("trzosek", ear + Vector2(0.0, -4000.0))
 	var far := _spawn("trzosek", ear + Vector2(Enemy.SLEEP_SOUND_R + 40.0, -4000.0))
@@ -258,7 +260,7 @@ func _test_sleep_sound() -> void:
 # ---------------------------------------------------------------- rój ćm (od 1.7.442)
 
 ## Ćma (enemy_moth.gd): nie widzi światła przez ścianę; rój budzi tylko ćmy; nurkuje na latarkę i ją obsiada (krótszy snop, szybsza bateria, hałas
-## trzepotu, bez obrażeń); zgaszona latarka strząsa rój; flara ściąga go z latarki i spala; zabita przy twarzy sypie pyłem (hałas); gniazda z mapy.
+## trzepotu, bez obrażeń); zgaszona latarka strząsa rój; flara ściąga go z latarki i trzyma przy sobie, ale nie spala; zabita przy twarzy sypie pyłem (hałas); gniazda z mapy.
 func _test_moth_swarm() -> void:
 	var MothB := load("res://scripts/enemy_moth.gd")
 	var y := -14000.0
@@ -325,6 +327,24 @@ func _test_moth_swarm() -> void:
 	var cover: int = player.moth_cover
 	check("ćma: przesłonięty snop krótszy i ciemniejszy (×%.2f, zasięg %.0f px)" % [player.beam_mult, player._beam.range_px],
 		is_equal_approx(player.beam_mult, 1.0 - Player.MOTH_BEAM_CUT * float(cover)) and player._beam.range_px < Lights.FLASHLIGHT_M * Lights.PX_PER_M - 1.0)
+	var sat := swarm.filter(func(m) -> bool: return int(m._sp) == MothB.SP_CLING)
+	check("ćma: siedząca podaje klientom, na czyjej latarce siedzi (`host_id` w bitach stanu)", sat.size() == cover
+		and sat.all(func(m) -> bool: return int(m._beh.net_bits()) == int(player.display_id) and m._beh.host_player() == player))
+	sat[0]._beh.host_id = int(player.display_id) + 1
+	player._moth_cover_t = 0.0
+	player._update_moth_cover()
+	check("ćma: na cudzej latarce nie przesłania mojej, choć jest tuż obok", int(player.moth_cover) == cover - 1)
+	sat[0]._beh.host_id = int(player.display_id)
+	player._moth_cover_t = 0.0
+	player._update_moth_cover()
+	var disp := int(player.display_id)                         # numer 1–4, inny u każdego człowieka i bota
+	player.display_id = 3
+	sat[0]._beh._attach(player)
+	check("ćma: gospodarza rozpoznaje po `display_id`", int(sat[0]._beh.net_bits()) == 3 and sat[0]._beh.host_player() == player)
+	player.display_id = disp
+	sat[0]._beh._attach(player)
+	player._moth_cover_t = 0.0
+	player._update_moth_cover()
 	var b0: float = player.battery
 	player._update_flashlight(1.0)
 	check("ćma: bateria drenuje się szybciej (−%.2f s za 1 s)" % (b0 - player.battery), is_equal_approx(b0 - player.battery, 1.0 + Player.MOTH_DRAIN * float(cover)))
@@ -335,7 +355,8 @@ func _test_moth_swarm() -> void:
 	# zgaszona latarka strząsa rój
 	player.flashlight = false
 	await get_tree().create_timer(MothB.CLING_LINGER + 0.4).timeout
-	check("ćma: zgaszona latarka strząsa rój", swarm.all(func(m) -> bool: return int(m._sp) != MothB.SP_CLING) and int(player.moth_cover) == 0)
+	check("ćma: zgaszona latarka strząsa rój", swarm.all(func(m) -> bool: return int(m._sp) != MothB.SP_CLING) and int(player.moth_cover) == 0
+		and swarm.all(func(m) -> bool: return int(m._beh.net_bits()) == 0))
 
 	# flara ściąga rój z latarki i trzyma go przy sobie — od 1.7.444 nie spala (zabija tylko cios wręcz)
 	player.flashlight = true
@@ -447,6 +468,24 @@ func _test_moth_swarm() -> void:
 		not map_moths.is_empty() and not nests_seen.has(0) and nests_seen.values().all(func(c) -> bool: return int(c) >= swarm_n))
 	var hung := map_moths.filter(func(m) -> bool: return level._is_solid(int(m.global_position.x / 16.0), int((m.global_position.y - 4.0) / 16.0)))
 	check("ćma: każda ćma gniazda wisi pod sufitem (%d z %d)" % [hung.size(), map_moths.size()], hung.size() == map_moths.size())
+
+	# budzi ją tylko światło, a po restarcie misji śpi czysta i dalej przelatuje przez kładki
+	player.flashlight = false
+	var calm := _spawn("cma", Vector2(sx - 900.0, y - 60.0))
+	await get_tree().physics_frame
+	calm.hear_scream(calm.global_position + Vector2(40.0, 0.0))
+	calm.answer_alarm(calm.global_position + Vector2(40.0, 0.0), 40.0, 520.0, 0.0)
+	var crier := _spawn("podsluchacz", calm.global_position + Vector2(60.0, 0.0))
+	crier._beh.scream()
+	await get_tree().create_timer(0.7).timeout               # fala alarmu dochodzi do 60 px w ułamku sekundy
+	crier.queue_free()
+	check("ćma: krzyk gracza i alarm Podsłuchacza jej nie budzą", not calm.active)
+	calm.wake("light")
+	calm._beh._attach(player)
+	calm.reset_enemy()
+	check("ćma: po restarcie misji śpi, nie siedzi na latarce i przelatuje przez kładki", not calm.active and int(calm._sp) == 0
+		and int(calm._beh.net_bits()) == 0 and calm._beh._lt.is_empty() and not calm.get_collision_mask_value(Enemy.PLATFORM_BIT))
+	calm.queue_free()
 
 	NoiseMgr.noise_added.disconnect(on_noise)
 	for m in swarm:

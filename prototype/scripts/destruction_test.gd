@@ -588,6 +588,8 @@ func _lamps() -> void:
 	level._add_enemy("TMoth", "cma", bulb + Vector2(-60.0, 4.0))
 	var moth: Node2D = level.get_node_or_null("TMoth")
 	await _frames(0.05)
+	check("ćma: śpiącej zapalona lampa nie budzi", moth != null and not moth.active and moth._beh.nearest_light(400.0).get("node") != lamp)
+	moth.wake("test")
 	var lt: Dictionary = moth._beh.nearest_light(400.0) if moth != null else {}
 	check("ćma: zapalona lampa to światło do krążenia (jak płomień)", lt.get("node") == lamp and String(lt.get("kind", "")) == "flare")
 	var tr := Combat.trace(space, bulb + Vector2(0.0, 30.0), Vector2.UP, 200.0, 0)
