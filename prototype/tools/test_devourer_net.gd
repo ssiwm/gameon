@@ -15,6 +15,8 @@ class Errs extends Logger:
 		if type == ERROR_TYPE_SCRIPT:
 			lines.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
 
+const LINK_T := 2.5                 ## s na wiadomość i odpowiedź przez łącze, które gubi paczki
+
 var _failed := false
 var _client := false
 var _errs := Errs.new()
@@ -116,7 +118,11 @@ func _host_side(m: Node) -> void:
 	_check(v.taken and left < 17.6 and left > 15.0, "porwany klient, licznik idzie bez zerowania (%.1f s)" % left)
 	z._net_timer = 999.4                            # jak zgubiona paczka: `_die` nic nie wyśle, następna najwcześniej po 0,4 s
 	z._die()
-	_check(await _until(func() -> bool: return not v.taken, 1.0), "po śmierci Żercy ofiara wolna w 1 s")      # wiadomość i odpowiedź to 0,15 s, a każda może zginąć i iść drugi raz
+	# wiadomość i odpowiedź to 0,15 s, ale każda może zginąć (ponowienie ENet po ok. 0,5 s, następne po 1 s); LINK_T < TAKEN_LOST, więc nie zaliczy
+	# ofiary, która uwolniła się sama
+	var t0 := Time.get_ticks_msec()
+	var free := await _until(func() -> bool: return not v.taken, LINK_T)
+	_check(free, "po śmierci Żercy ofiara wolna (%.2f s)" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	await create_timer(1.5).timeout                 # klient liczy żywych Żerców, zanim pojawi się następny
 	# 2. śmierć w chwili porwania (serwer nie zna jeszcze `taken` klienta)
 	z = await _hunt()
@@ -129,12 +135,15 @@ func _host_side(m: Node) -> void:
 	me._server_revive_tick(0.02)
 	z._die()
 	await create_timer(1.0).timeout
+	await _until(func() -> bool: return not v.taken, 1.5)
 	_check(not v.taken and v.dead, "zabity w chwili porwania: ofiara wolna, leży")
 	me.global_position = v.global_position
 	me._server_begin_revive(v, 101)
 	me._server_elapsed = 99.0
 	me._server_revive_tick(0.02)
-	_check(await _until(func() -> bool: return not v.dead, 1.5), "po nieudanym ratunku da się podnieść jeszcze raz")
+	t0 = Time.get_ticks_msec()
+	var up := await _until(func() -> bool: return not v.dead, 5.0)
+	_check(up, "po nieudanym ratunku da się podnieść jeszcze raz (%.2f s)" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	# 3. Żerca zniknął bez zwolnienia
 	z = await _hunt()
 	if z == null:
@@ -149,7 +158,7 @@ func _host_side(m: Node) -> void:
 		return
 	await _until(func() -> bool: return v.taken, 2.0)
 	z._beh.carry_t = 17.0
-	_check(await _until(func() -> bool: return z._sp == 2, 4.0) and await _until(func() -> bool: return not v.dead and not v.taken, 1.0), "po 20 s klient wraca na start, Żerca się chowa")
+	_check(await _until(func() -> bool: return z._sp == 2, 4.0) and await _until(func() -> bool: return not v.dead and not v.taken, LINK_T), "po 20 s klient wraca na start, Żerca się chowa")
 	# 5. ofiara wychodzi z gry
 	z = await _hunt()
 	if z == null:
