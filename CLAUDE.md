@@ -172,7 +172,7 @@ python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik 
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 prototype/tools/test_weapons.sh  # bronie + sieć (~3 min); audyt pocisków (WEAPONS.md §39): strzał z bliska, cień serwera i kopia od lufy, cel rakiety, przelot, tłumik, toczenie granatu
 prototype/tools/test_cabinets.sh  # gabloty; karty prognozy i odprawy chowają się w oględzinach gabloty
-prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.1013; wróg zabity przed dołączeniem — 1.7.1049, w teście Ślepca; Ślepiec u klienta — `tools/test_slepiec_net.gd`, trzy procesy: zapowiedź przed ruchem i strona dźwięku, poza szarży z ruchem, ogłuszenie dopiero przy ścianie, dołączający w trakcie ogłuszenia; Kapłan u klienta — `tools/test_kaplan_net.gd`, trzy procesy: restart gasi leczenie i krzyk, dołączający widzi wezwane Trzoski — 1.7.1075)
+prototype/tools/test_net_session.sh  # sesja sieciowa (także pierwsza próbka pasażera na ruchomej drezynie, Pijawka u klienta i dołączających — 1.7.1013; wróg zabity przed dołączeniem — 1.7.1049, w teście Ślepca; Ślepiec u klienta — `tools/test_slepiec_net.gd`, trzy procesy: zapowiedź przed ruchem i strona dźwięku, poza szarży z ruchem, ogłuszenie dopiero przy ścianie, dołączający w trakcie ogłuszenia; Kapłan u klienta — `tools/test_kaplan_net.gd`, trzy procesy: restart gasi leczenie i krzyk, dołączający widzi wezwane Trzoski — 1.7.1075 i 1.7.1076)
 
 ```
 

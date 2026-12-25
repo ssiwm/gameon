@@ -110,7 +110,7 @@ func _run() -> void:
 		Msg.post("shot.alert", Msg.Ch.ALERT, String(alerts[i][0]), o)
 		await _shot("alert_%02d" % i)
 	Msg.clear(Msg.Ch.ALERT)
-	Msg.post("shot.title", Msg.Ch.TITLE, tr("PATROL SEVEN — RADIO"), {"sub": "…", "kicker": tr("RADIO"), "style": S.DANGER, "prio": 99, "ttl": 60.0, "icon": "glyph:radio"})
+	Msg.post("shot.title", Msg.Ch.TITLE, tr("BASE — RADIO"), {"sub": "…", "kicker": tr("RADIO"), "style": S.DANGER, "prio": 99, "ttl": 60.0, "icon": "glyph:radio"})
 	await _shot("title_01")
 	Msg.clear(Msg.Ch.TITLE)
 	Msg.post("shot.tip", Msg.Ch.TIP, Actions.fmt(tr(String(Hints.TIPS[0][1]))), {"prio": 99, "ttl": 60.0})

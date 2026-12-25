@@ -21,6 +21,7 @@ var serial := 0              ## numer w nazwach wezwanych
 var bless_t := 0.0           ## s do następnego gestu leczenia
 var minions: Array = []      ## wezwani (serwer)
 var channel_hurt := 0        ## 0–7: ile z progu przerwania zabrały już trafienia w tym wezwaniu (w migawce; światło w dłoniach przygasa)
+var broken_t := 0.0          ## s odrzutu po przerwanym wezwaniu: leczenie dalej leczy, ale nie zmienia pozy (samo zdarzenie, bez wpływu na ruch i ciosy)
 var swing_t := 0.0           ## s do końca powrotu po pazurze: leczenie w tym czasie nie zmienia pozy
 ## Który restart misji (`fx("reset")`, u każdego gracza osobno): żywy model nie przechodzi przez `revive`, więc po tym porzuca gest i rany z poprzedniej próby (enemy3d.gd).
 var resets := 0
@@ -45,6 +46,7 @@ func reset() -> void:
 	holding = false
 	gesture_t = 0.0
 	swing_t = 0.0
+	broken_t = 0.0
 	channel_hurt = 0
 	_vx = 0.0
 	heal_t = 0.0
@@ -119,6 +121,7 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 	bless_t = maxf(0.0, bless_t - delta)
 	gesture_t = maxf(0.0, gesture_t - delta)
 	swing_t = maxf(0.0, swing_t - delta)
+	broken_t = maxf(0.0, broken_t - delta)
 	if e._sp == SP_SUMMON:
 		e.velocity.x = move_toward(e.velocity.x, 0.0, 800.0 * delta)
 		channel_hurt = clampi(floori(7.0 * (channel_hp - e.hp) / float(summon_cfg().get("break", 60.0))), 0, 7)
@@ -172,6 +175,7 @@ func _can_summon() -> bool:
 ## odbioru): bez `gesture_t`, więc nie wstrzymuje ani ruchu, ani następnego ciosu.
 func _break_summon() -> void:
 	e.visual_attack("summon_break")
+	broken_t = EnemyMotion.recovery("summon_break")
 	e._log_elite("summon_break", {"dmg": roundi(channel_hp - e.hp)})
 	e._sp = 0
 	e.winding = false
@@ -427,7 +431,9 @@ func _tick_heal(delta: float) -> void:
 			e._heal_fx(who)
 		# Gest raz na `bless_every` s, tylko gdy nie zasłoni zapowiedzi (klip kontaktu wstrzymuje klip zapowiedzi, `enemy3d.gd: _advance_motion`)
 		# i nie przerwie powrotu po innym geście (E2: dłonie skakały o 1 m).
-		if bless_t <= 0.0 and gesture_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
+		if broken_t > 0.0:
+			pass                                                  # leczenie w następnym tiku kasowało odrzut i odłamki: u klienta oba zdarzenia mieściły się w jednej klatce
+		elif bless_t <= 0.0 and gesture_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
 			bless_t = float(c.get("bless_every", 3.0))
 			_gesture("bless")
 		elif gesture_t <= 0.0 and swing_t <= 0.0 and not e.winding:

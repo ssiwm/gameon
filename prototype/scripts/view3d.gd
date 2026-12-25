@@ -2343,6 +2343,7 @@ func _sync_enemies(delta: float) -> void:
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		var near: bool = absf(pos.x - cam_x) < 90.0
+		var broke := false
 		if alive and body != null:
 			if attack_began(info, st, winding, near):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
@@ -2356,8 +2357,8 @@ func _sync_enemies(delta: float) -> void:
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
 				elif String(info.get("attack_action", "")) == "cleave":
 					_cleave_fx(e, src)
-				elif String(info.get("attack_action", "")) == "summon_break" and near:
-					_priest_fx.shatter(id, info, e)
+				elif String(info.get("attack_action", "")) == "summon_break":
+					broke = near
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -2458,6 +2459,8 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		if broke:
+			_priest_fx.shatter(id, info, e)                              # dopiero z pozą tej klatki: dłonie modelu sprzed niej mogły być gdzie indziej
 		if alive and bool(e.get("fx_on")):
 			_enemy_fx(e, src, body.flip_h, on_screen)
 		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
@@ -2558,10 +2561,10 @@ func _wood_at(feet: Vector2) -> bool:
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
 ## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
-## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
+## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. Tak samo przerwane wezwanie Kapłana (`summon_break`). W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
 static func attack_began(info: Dictionary, st: Dictionary, winding: bool, near := true) -> bool:
 	if info.has("attack_seq"):
-		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or not String(info.get("attack_action", "")) in ["cleave", "summon_break"])
 	return bool(st["wind"]) and not winding
 
 ## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi
@@ -9594,7 +9597,7 @@ func _sync_enemy_rings() -> void:
 			var tp := 0.5 + 0.5 * sin(now * 20.0)
 			var pull := fmod(now * TELE_PULL, 1.0)                  # fala ściągana od brzegu do Kapłana
 			Pulse3D.place(tm, Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.5)), tr * (1.0 - pull), tr,
-				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.75 + 0.25 * tp, "fade": 1.0, "lines": 0.0, "ground": 1.0})
+				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.75 + 0.25 * tp, "fade": 1.0, "lines": 0.0, "ground": 1.0, "feet": Level3D.px_to_m(pos).y})
 		var pair: Array = _enemies.get(id, [])
 		if bk == "priest" and pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
 			_priest_fx.priest(im, pair[1], info, _heal_aim, Level3D.px_to_m(pos).y, now, calm)

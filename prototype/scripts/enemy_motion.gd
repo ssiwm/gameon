@@ -153,12 +153,12 @@ const KEYS := {
 	# Kapłan leczy: unosi jedną rękę, od razu i wysoko. Klatka kontaktu to zwykła poza, bo gest startuje od razu z `trigger`, bez zapowiedzi.
 	"bless": [[-1.0,{"lean": 1.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
 		[0.0,{"lean": 1.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[0.31,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": -16.0,"wristL": 3.0,"claw": -0.24,"lean": -3.0,"head": 1.1,"hR": Vector3(0.62,1.58,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
+		[0.20,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": -16.0,"wristL": 3.0,"claw": -0.24,"lean": -3.0,"head": 1.1,"hR": Vector3(0.62,1.58,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
 		[0.66,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": -9.0,"wristL": 1.0,"claw": -0.15,"lean": -3.0,"head": 1.1,"hR": Vector3(0.66,1.66,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
 	# Leczenie między pełnymi gestami (co 1 s): ta sama ręka, tylko do piersi.
 	"mend": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
 		[0.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[0.32,{"chest_yaw": 6.0,"wristR": -12.0,"claw": -0.2,"lean": -1.0,"hR": Vector3(0.52,1.20,0.28),"hL": Vector3(0.06,0.78,-0.35)}],
+		[0.24,{"chest_yaw": 6.0,"wristR": -12.0,"claw": -0.2,"lean": -1.0,"hR": Vector3(0.52,1.20,0.28),"hL": Vector3(0.06,0.78,-0.35)}],
 		[0.60,{"chest_yaw": 5.0,"wristR": -8.0,"claw": -0.12,"lean": -1.0,"hR": Vector3(0.50,1.18,0.28),"hL": Vector3(0.06,0.78,-0.35)}]],
 	# Pełzacze (enemy3d.gd `_pose_crawler`): `arm` i `leg` to wymach ramion i ud w stopniach, + = w przód (+X szkieletu). Zapowiedź —
 	# ręce cofnięte, uda podciągnięte pod tułów (dłonie i stopy i tak trzyma na gruncie IK podparcia); kontakt — wyrzut rąk w przód
