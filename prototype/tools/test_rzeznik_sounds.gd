@@ -489,6 +489,8 @@ func _breaks() -> void:
 	for dead in [true, false]:
 		var k := _spawn()
 		_client(true)
+		if dead:
+			_net(k, false, 0)                                      # żył, gdy gracz przyszedł
 		_net(k, not dead, 0, 0.0 if dead else 1.0, not dead)
 		var fam: String = "rzeznik_death" if dead else "rzeznik_heave"
 		var on := _heard().has(fam)
@@ -526,6 +528,7 @@ func _death() -> void:
 	h.free()
 	var c := _spawn()
 	_client(true)
+	_net(c, false, 0)
 	_net(c, false, 0, 0.0, false)
 	_client(false)
 	_ok(_heard() == ["impact_flesh", "rzeznik_death"], "śmierć u klienta: %s" % [_heard()])
@@ -564,7 +567,7 @@ func _others() -> void:
 	_ok(_heard() == ["impact_hard"], "Wołek: ściana bez zmian %s" % [_heard()])
 	_quiet()
 	w._die()
-	_ok(_heard() == ["impact_flesh"], "Wołek: śmierć bez zmian %s" % [_heard()])
+	_ok(_heard() == ["impact_flesh", "wolek_death"], "Wołek: śmierć własnym głosem %s" % [_heard()])
 	w.free()
 	for k in ["skoczek", "lupacz", "trzosek"]:
 		var o := _spawn(k)
@@ -573,7 +576,7 @@ func _others() -> void:
 		_ok(_heard() == ["impact_hard"], "%s: łoskot lądowania i ściany bez zmian %s" % [k, _heard()])
 		_quiet()
 		o._die()
-		_ok(_heard() == ["impact_flesh"], "%s: śmierć bez zmian %s" % [k, _heard()])
+		_ok(_heard() == ["impact_flesh", "wolek_death" if k == "lupacz" else k + "_death"], "%s: śmierć własnym głosem %s" % [k, _heard()])
 		o.free()
 	_quiet()
 	Fx.step(world, Vector2.ZERO, "dirt", (load("res://scripts/enemy3d.gd") as GDScript).SPEC["wolek"]["steps"], false, 1.0, false)
