@@ -25,6 +25,11 @@ func _run() -> void:
 		me = m.get_node("Players").get_node_or_null("1")
 		if me != null:
 			break
+	if me == null:                                     # np. zajęty port: gra nie wystartowała, a próby kończyły się błędami skryptu i „PASS (1/1)”
+		check("gra wystartowała i jest gracz", false, "zajęty port?")
+		print("[DEVOURER] ==== FAIL (0/1) ====")
+		root.get_node("Audio").quit_game(1)
+		return
 	root.get_node("Director").set_process(false)
 	var lvl := get_first_node_in_group("level")
 	for id in ["z1_m2", "z1_m3"]:
