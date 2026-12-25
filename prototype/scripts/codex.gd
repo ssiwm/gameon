@@ -29,7 +29,7 @@ const PORTRAITS := "res://art/portraits/"
 
 ## [klucz w Enemy.KINDS, arkusz, animacja, nazwa, etykieta, opis, wskazówka]; elity (bez arkusza 2D) mają ósmy element — ścieżkę portretu z konceptu modelu 3D.
 const ENEMIES := [
-	["lupacz", "", "idle", "SHALEBREAKER", "Mine burrower",
+	["lupacz", "", "idle", "SHALEBREAKER", "Tunnel burrower",
 		"Scratching behind the rock warns you that a Shalebreaker is digging toward you. Its pale claws come through first. A pit won't hold it — it claws through earth and rock to reach you. Its back is a shell of shale plates fused with what it dug up, and bullets ring off it. It is nearly deaf to the air but feels the ground through rock: running, digging and hard landings lead it to you. Hurt or lost, it sinks back into the rock and comes out next to whoever it feels, with a new plate. It rears up on its hind legs before striking.",
 		"Crouch and stop digging — it feels the ground, not the air. When the ground cracks under your feet, jump or step aside; if it grabs your leg, hit it with the pickaxe. Claws scratching in the roof above mean it is undermining it — run out or prop it. Shoot the belly when it rears up, then back away from the paw. A pickaxe cracks a plate in one blow, a blast strips the shell, and fire gets through.", "res://art/portraits/lupacz.png"],
 	["trzosek", "trzosek", "idle", "CUTPURSE", "Pack hunter",
