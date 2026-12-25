@@ -9015,7 +9015,7 @@ func _drag_arms() -> void:
 		_set_global_basis(hand, free.slerp(hold, _drag_w))        # dłoń z góry na nodze, a nie za przedramieniem
 
 ## Chwyt ciągniętej ofiary (układ szkieletu): każda dłoń na kostce po swojej stronie — tam, gdzie kostki są w tej klatce
-## (`_drag_feet`), z nadgarstkiem DRAG_WRIST od kostki. Do 1.7.1059 głębia dłoni zostawała jak w spoczynku i jedna wisiała ok. 0,9 m obok nogi.
+## (`_drag_feet`), z nadgarstkiem DRAG_WRIST od kostki. Do 1.7.1064 głębia dłoni zostawała jak w spoczynku i jedna wisiała ok. 0,9 m obok nogi.
 ## Bez modelu ofiary (testy bez widoku): DRAG_REACH_M przed osią Żercy, DRAG_HANDS_Y nad gruntem.
 func _drag_grip(side: String, rest_hand: Vector3) -> Vector3:
 	var to_sk := _sk.global_transform.affine_inverse()
