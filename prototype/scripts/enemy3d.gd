@@ -1966,8 +1966,10 @@ func _prepare_blade() -> void:
 	var width := bind.basis * side
 	# [3]: skrajne wierzchołki broni w 26 kierunkach (przestrzeń kości) — czubek, krawędź i grzbiet ostrza dla `_clamp_blade`
 	var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(_mesh, _model)
+	# raz na model: dla każdego Rzeźnika od nowa zatrzymywało grę na ok. 40 ms
+	var key := kind + model_path
 	var extreme := {}
-	for v in vertices:
+	for v in (vertices if not _blade_points.has(key) else PackedVector3Array()):
 		var q := bind * (xf * v)
 		for x in [-1.0, 0.0, 1.0]:
 			for y in [-1.0, 0.0, 1.0]:
@@ -1979,6 +1981,10 @@ func _prepare_blade() -> void:
 	for q in extreme.values():
 		if not pts.has(q):
 			pts.append(q)
+	if _blade_points.has(key):
+		pts.assign(_blade_points[key])
+	else:
+		_blade_points[key] = pts.duplicate()
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized(), pts]
 	_blade_len = (tip - grip).length()
 	if (_spec["death_blade"] as Dictionary).has("rest_lean"):
@@ -3080,6 +3086,7 @@ var _blade_flip := 0.0                       ## strona (znak) trwającego przewr
 var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 var _rest_points := PackedVector3Array()     ## punkty broni zwłok, które szukają podpory (`_mark_blade_edge`)
+static var _blade_points: Dictionary = {}    ## rodzaj + model → skrajne punkty broni `_blade[3]`
 static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`, `_rest_points`]
 var _blade_len := 0.0                        ## m modelu: od kości dłoni do czubka broni
 const REST_NONE := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
