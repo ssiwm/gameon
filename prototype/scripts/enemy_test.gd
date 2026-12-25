@@ -4837,7 +4837,7 @@ const GOLDEN := {
 	"wolek": {"xp": 12, "scrap": 6, "supply": 0.35, "ammo": 0.6, "health": 0.75, "voice": ["wolek_attack", 2, -3.0, 1.0]},
 	"kaplan": {"xp": 40, "scrap": 15, "supply": 0.5, "ammo": 0.5, "health": 1.0, "voice": ["slepiec_attack", 2, -3.0, 0.8]},
 	"rzeznik": {"xp": 40, "scrap": 25, "supply": 0.6, "ammo": 0.7, "health": 1.0, "voice": ["rzeznik_heave", 2, -0.5, 1.0]},     # etap 5 Rzeznik-AAA: stęk zamachu, było rzeznik_roar
-	"zerca": {"xp": 30, "scrap": 20, "supply": 0.3, "ammo": 0.3, "health": 0.5, "voice": ["trzosek_attack", 3, -4.0, 0.7]},
+	"zerca": {"xp": 30, "scrap": 20, "supply": 0.3, "ammo": 0.3, "health": 0.5, "voice": ["zerca_windup", 3, -3.0, 1.0]},     # etap 5 Zerca-AAA: własny wdech, było trzosek_attack
 }
 
 ## Jedno źródło danych rodzaju: komplet pól, wartości jak przed przeniesieniem, głosy istnieją w manifeście dźwięku, każdy rodzaj ma model 3D.
@@ -4855,7 +4855,7 @@ func _test_defs() -> void:
 			problems.append("%s bez wpisu SPEC (model 3D)" % k)
 		if not GOLDEN.has(k):
 			problems.append("%s: brak wzorca w teście" % k)
-		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb", "listen", "catch", "inhale", "field", "hurt"]:
+		for ev in ["attack", "alert", "death", "scream", "warn", "sleep", "eat", "charge", "throw", "daze", "recover", "guard", "bite", "snap", "shriek", "hiss", "crash", "cut", "skid", "climb", "listen", "catch", "inhale", "field", "hurt", "swing", "skull", "sniff", "feast", "free"]:
 			var v: Array = Defs.voice(k, ev)
 			if v.is_empty():
 				continue
@@ -4873,7 +4873,7 @@ func _test_defs() -> void:
 			diffs.append("%s.voice attack = %s (było %s)" % [k, Defs.voice(k, "attack"), g["voice"]])
 	check("dane rodzajów: drop, XP, złom i głos bez zmian względem starych tabel", diffs.is_empty(), ", ".join(diffs))
 	check("dane rodzajów: elity mają własny krzyk (Kapłan, Żerca), ryk szarży (Rzeźnik) i ostrzeżenie Żercy",
-		Defs.voice("kaplan", "scream")[0] == "kaplan_scream" and Defs.voice("zerca", "scream")[0] == "zerca_grab" and Defs.voice("zerca", "warn")[0] == "zerca_warn" and Defs.voice("rzeznik", "charge")[0] == "rzeznik_charge")
+		Defs.voice("kaplan", "scream")[0] == "kaplan_scream" and Defs.voice("zerca", "scream")[0] == "zerca_take" and Defs.voice("zerca", "warn")[0] == "zerca_warn" and Defs.voice("rzeznik", "charge")[0] == "rzeznik_charge")
 	var codex_missing := []
 	for k in Defs.elite_kinds():
 		var found := false

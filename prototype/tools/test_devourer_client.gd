@@ -107,8 +107,17 @@ func _snatch(v: Node2D, z: Node2D, lay: Vector2) -> void:
 		await process_frame
 	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s" % [held, top])
 
+## Głosy Żercy, które słychać (etap 5).
+func _voices() -> Array:
+	var out: Array = []
+	for p: AudioStreamPlayer2D in root.get_node("Audio")._pos_pool:
+		if p.playing and not p.has_meta("fade") and String(p.get_meta("fam", "")).begins_with("zerca"):
+			out.append(String(p.get_meta("fam", "")))
+	return out
+
 func _client_side() -> void:
 	var late := _role == "late"
+	root.get_node("Audio")._enabled = true                 # bez okna dźwięk jest wyłączony, a liczą się zdarzenia
 	if not late:
 		var me: Node2D = _humans(true)[0]
 		await create_timer(0.6).timeout
@@ -138,6 +147,9 @@ func _client_side() -> void:
 	var bled := 0
 	var leak := 0
 	var hid := 0.0
+	var heard := {}
+	var loud := 0                                       # klatki z głosem Żercy po schowaniu (0,2 s na wyciszenie)
+	var gone := 0.0
 	var t0 := Time.get_ticks_msec()
 	var now := t0
 	while Time.get_ticks_msec() - t0 < 90000:
@@ -147,6 +159,10 @@ func _client_side() -> void:
 		if not is_instance_valid(v) or not is_instance_valid(z): break
 		if v.is_multiplayer_authority(): v.bleed_left = 90.0
 		v.view_pos()
+		for f: String in _voices():
+			if z._sp != 2: heard[f] = true
+		gone = gone + dt if z._sp == 2 else 0.0
+		loud += int(gone > 0.2 and not _voices().is_empty())
 		if z._sp == 2:
 			if v.taken:
 				bled += 1
@@ -177,6 +193,8 @@ func _client_side() -> void:
 		_check(stops > 0 and wrong == 0, "dołączający przy stojącym Żercy: ofiara leży za nim (klatek %d, źle %d)" % [stops, wrong])
 	else:
 		_check(stops >= LEGS - 2 and wrong == 0, "po każdym zatrzymaniu ofiara leży za Żercą (postojów %d, źle %d, obraz cofnął się do %.1f px)" % [stops, wrong, back])
+	_check(heard.has("zerca_sniff") if not late else not heard.has("zerca_take"), "słychać %s" % [heard.keys()])
+	_check(loud == 0, "schowany milknie (klatek z głosem %d)" % loud)
 	if bled == 0: print("[DEVOURER-CLIENT] %s: schowania przed zwolnieniem nie sprawdzono, obie wiadomości przyszły razem" % _role)
 	else: print("[DEVOURER-CLIENT] %s: schowany przed zwolnieniem przez %d klatek" % [_role, bled])
 	_check(z._sp == 2 and leak == 0, "schowany po posiłku: nic nie pokazuje, gdzie jest (klatek z przeciekiem %d)" % leak)
