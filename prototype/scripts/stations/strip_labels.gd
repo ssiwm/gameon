@@ -132,7 +132,7 @@ func _draw() -> void:
 	var x := 16.0 * u
 	draw_string_outline(_head, Vector2(x, 26.0 * u), title, HORIZONTAL_ALIGNMENT_LEFT, -1, int(SIZE_TITLE * u), int(2.0 * u), Color(0.0, 0.0, 0.0, 0.6 * k))
 	draw_string(_head, Vector2(x, 26.0 * u), title, HORIZONTAL_ALIGNMENT_LEFT, -1, int(SIZE_TITLE * u), Color(UiTheme.TEXT, k))
-	var sub := tr("%d parts") % view.count() if view.swap_new == "" else ""
+	var sub := tr("%d parts") % view.count() if view.swap_new == "" and view.swap_old == "" else ""
 	if view.mode == "look" and view.sel != "":
 		sub = view.label_of(view.sel)
 	_line(_font, Vector2(x, 36.0 * u), sub, int(SIZE * u), Color(UiTheme.MUTED, k))
