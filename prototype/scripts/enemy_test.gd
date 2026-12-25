@@ -736,7 +736,7 @@ func _test_listener_stealth() -> void:
 	player.global_position = orig
 	await get_tree().physics_frame
 
-## Głos śmierci (od 1.7.252 do 1.7.1036 nie grał u większości wrogów): każdy rodzaj z wpisem `voice.death` kona raz, swoim głosem, a jego zapowiedź
+## Głos śmierci (od 1.7.252 do 1.7.1045 nie grał u większości wrogów): każdy rodzaj z wpisem `voice.death` kona raz, swoim głosem, a jego zapowiedź
 ## się urywa; sąsiad ryczy dalej. U klienta tak samo z paczki `_sync`, a dołączający nie słyszy dawno zabitych. Bez hałasu dla wrogów.
 func _test_death_voice() -> void:
 	var y := -13500.0
