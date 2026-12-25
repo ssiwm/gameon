@@ -399,10 +399,14 @@ LAYOUT = {
     "field_work": [["brush", "nozzle"], ["brush", "carrier"], ["rag", "frame"]],
     "field_oil": ["carrier", "recoil_spring"],
     "swap": {"kind": "screw", "part": "nozzle", "frame": [-20.0, 0.0], "old": [150.0, -170.0], "new": [150.0, 130.0], "gone": -330.0, "out": {}},
-    # wymiana w pozostałych gniazdach (strip_slot.gd): zbiornik z obejmami
+    # wymiana w pozostałych gniazdach (strip_slot.gd): zbiornik z obejmami; mieszalnik pod pokrywą i nośnikiem zaworu
     "swaps": {
         "feed": {"kind": "draw", "part": "tank", "view": [60.0, -390.0, 1160.0, 70.0], "dir": [0.0, -120.0], "old": [-300.0, -150.0], "new": [300.0, -150.0],
                  "tags": {"tank": [0, -78], "tank_big": [0, -84]}},
+        "action": {"kind": "open", "steps": 2, "part": "mixer", "view": [130.0, -140.0, 850.0, 220.0], "dir": [0.0, 86.0], "old": [320.0, 116.0], "new": [170.0, 116.0],
+                   "gone": [460.0, 0.0], "come": [0.0, 240.0],
+                   "out": {"cover": [-104.0, 92.0, 0], "carrier": [-104.0, 48.0, 1], "needle": [-104.0, 48.0, 1], "recoil_guide": [-104.0, 48.0, 1], "recoil_spring": [-104.0, 48.0, 1]},
+                   "tags": {"cover": [0, 30], "carrier": [-30, -27], "mixer": [0, 34], "mixer_hot": [0, 54]}},
     },
     "parts": {
         # --- góra: gniazdo z iglicą i mieszalnik; dalej zawór zbiornika

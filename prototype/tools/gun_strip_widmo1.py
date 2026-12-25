@@ -382,10 +382,20 @@ LAYOUT = {
     "oil": ["rammer", "recoil_spring", "trigger"],
     "field_work": [["rag", "rammer"], ["brush", "mag_tube"], ["rag", "frame"]], "field_oil": ["rammer", "frame"],
     "swap": {"kind": "coil", "frame": [-50.0, -20.0], "old": [120.0, 190.0], "new": [120.0, 50.0], "gone": 260.0, "out": {}, "clear": 1130.0, "slips": 7},
-    # wymiana w pozostałych gniazdach (strip_slot.gd): skrzynka kondensatorów z pasem
+    # wymiana w pozostałych gniazdach (strip_slot.gd): skrzynka kondensatorów z pasem; uzwojenia zjeżdżają z lufy po kolei, opornik pod pokrywą
     "swaps": {
         "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -420.0, 1110.0, 100.0], "dir": [0.0, -124.0], "old": [-316.0, -130.0], "new": [340.0, -84.0],
                  "tags": {"mag_tube": [0, -82], "mag_big": [0, -108]}},
+        "action": {"both": [110.0, -400.0, 1540.0, 250.0], "by": {
+            "w1_fast": {"kind": "row", "steps": 1, "over": 96.0, "part": "coil_4", "view": [600.0, -400.0, 1540.0, 190.0], "dir": [0.0, 0.0], "clear": 1230.0, "yaw": 58, "old": [700.0, -252.0], "new": [680.0, -140.0],
+                        "gone": [-900.0, 0.0], "come": [900.0, 0.0], "row": {"coil_1": [576.0, 0.0, 6], "coil_2": [480.0, 0.0, 5], "coil_3": [384.0, 0.0, 4], "coil_4": [288.0, 0.0, 3], "coil_5": [192.0, 0.0, 2], "coil_6": [96.0, 0.0, 1], "coil_7": [0.0, 0.0, 0]},
+                        "out": {"brake": [356.0, 0.0, 0], "shield": [250.0, 0.0, 0], "bus": [230.0, 90.0, 0]},
+                        "tags": {"bus": [0, 26], "brake": [0, 38], "coil_4": [404, 0], "coil_4_fast": [404, 14]}},
+            "w1_over": {"kind": "open", "steps": 2, "part": "resistor", "view": [90.0, -140.0, 810.0, 240.0], "dir": [0.0, 92.0], "old": [-186.0, 164.0], "new": [-26.0, 164.0],
+                        "gone": [-420.0, 0.0], "come": [0.0, 240.0],
+                        "out": {"cover": [190.0, 136.0, 0], "top_rail": [190.0, 136.0, 0], "screw_1": [190.0, 136.0, 0, 40.0], "screw_2": [190.0, 136.0, 0, 40.0],
+                                "rammer": [190.0, 76.0, 1], "handle": [190.0, 76.0, 1], "recoil_guide": [190.0, 76.0, 1], "recoil_spring": [190.0, 76.0, 1], "battery": [-130.0, 66.0, 1], "thyristor": [-122.0, 72.0, 1]},
+                        "tags": {"cover": [40, 40], "rammer": [136, -30], "resistor": [0, 34], "resistor_over": [0, 58]}}}},
     },
     "parts": {
         # --- góra: pokrywa, mechanizm podajnika
