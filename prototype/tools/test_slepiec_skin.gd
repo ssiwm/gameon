@@ -99,9 +99,9 @@ func _skin(e: Node3D) -> PackedVector3Array:
 		out[v] = p
 	return out
 
-## Czaszka (skóra kości głowy, waga > 0,6) w świecie.
+## Czaszka z żuchwą (skóra obu kości, waga > 0,6) w świecie.
 func _skull(e: Node3D) -> AABB:
-	var head := (e.get("_sk") as Skeleton3D).find_bone("mixamorig_Head")
+	var head := [(e.get("_sk") as Skeleton3D).find_bone("mixamorig_Head"), (e.get("_sk") as Skeleton3D).find_bone("jaw")]
 	var g: Transform3D = (e.get("_sk") as Skeleton3D).global_transform
 	var skin := _skin(e)
 	@warning_ignore("integer_division")
@@ -110,7 +110,7 @@ func _skull(e: Node3D) -> AABB:
 	var first := true
 	for v in _v.size():
 		for j in per:
-			if _bind[_bo[v * per + j]] == head and _we[v * per + j] > 0.6:
+			if _bind[_bo[v * per + j]] in head and _we[v * per + j] > 0.6:
 				box = AABB(g * skin[v], Vector3.ZERO) if first else box.expand(g * skin[v])
 				first = false
 	return box
@@ -165,6 +165,13 @@ func _process(_delta: float) -> bool:
 	_frames += 1
 	if _frames < 3:
 		return false
+	if "--only=head" in OS.get_cmdline_user_args():
+		var e := _make()
+		_mesh(e)
+		_skull_hits(e)
+		print("[SLEPIEC-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
+		quit(0 if _fails == 0 else 1)
+		return true
 	_wounds()
 	_bullets()
 	_claws()
@@ -219,20 +226,7 @@ func _wounds() -> void:
 						astray += 1
 			e.revive()
 		_ok(n >= 40 and lat <= 1.1 and astray == 0, "%s: %d trafień w sylwetkę, rana najdalej %.2f px od punktu (≤ 1,1: do 1 px tułów wygrywa z ręką przed nim), z tułowia ani nóg na rękę: %d" % [st[0], n, lat, astray])
-	# strefa z serwera stoi nad stopami, a czaszka wychodzi w marszu przed nią: rana ma być na niej, od strony strzelca
-	for st in [["postój", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
-		var where: Array[float] = []
-		for from in [1, -1]:
-			e.revive()
-			_go(e, st[1], 0.7, st[2], {"mind": st[3]})
-			_seq += 1
-			_step(e, st[1], st[2], {"mind": st[3], "hit_at": Vector2(5.0 * from, -21.6), "hit_from": from, "hit_zone": 1})
-			var p: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[0]
-			var skull := _skull(e)
-			where.append((p.x - skull.position.x) / skull.size.x)
-			if p.y < skull.position.y or p.y > skull.end.y:
-				where[-1] = -1.0
-		_ok(where[0] < 0.95 and where[1] > 0.05 and where[1] < 0.45 and where[0] - where[1] > 0.15, "%s, kula w głowę: rana na czaszce od strony strzału (z przodu %.2f, z tyłu %.2f; 0 potylica, 1 twarz)" % [st[0], where[0], where[1]])
+	_skull_hits(e)
 	e.revive()
 	for at in [Vector2(2, -17), Vector2(0, -12), Vector2(5, -22)]:
 		_hit(e, at)
@@ -379,6 +373,33 @@ func _strike(e: Node3D, action: String, claws: Array) -> Array:
 	_go(e, "idle", 0.6, 0.0, {"prey": 9.0, "mind": Mind.FIGHT, "claws": claws, "life": 2})
 	var g: Variant = _par(e, "claw_gore")
 	return [0.0, 0.0] if g == null else [(g as PackedVector4Array)[0].w, (g as PackedVector4Array)[1].w]
+
+## Strefa głowy z serwera stoi nad stopami, a czaszka wychodzi w marszu przed nią: rana ma być na niej, po stronie strzelca. Dwadzieścia faz ruchu i trzy
+## wysokości na stronę: jeden punkt zależał od jednego wierzchołka (przed 1.7.1051 co siódma rana z tyłu siedziała na karku, a test tego nie widział).
+func _skull_hits(e: Node3D) -> void:
+	for st in [["postój", "idle", 0.0, Mind.REST], ["marsz", "walk", 60.0, Mind.GO], ["szarża", "run", 168.0, Mind.FIGHT]]:
+		var mid: Array[float] = []
+		for from in [1, -1]:
+			var xs: Array[float] = []
+			var off := 0
+			for ph in 20:
+				e.revive()
+				_go(e, st[1], 0.31 + 0.07 * ph, st[2], {"mind": st[3]})
+				for y: float in [18.0, 21.6, 24.0]:
+					e.revive()
+					_go(e, st[1], 0.05, st[2], {"mind": st[3]})
+					_seq += 1
+					_step(e, st[1], st[2], {"mind": st[3], "hit_at": Vector2(5.0 * from, -y), "hit_from": from, "hit_zone": 1})
+					var p: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[0]
+					var skull := _skull(e)
+					var x := (p.x - skull.position.x) / skull.size.x
+					xs.append(x)
+					if x < 0.02 or x > 0.98 or p.y < skull.position.y or p.y > skull.end.y or (x > 0.5 if from < 0 else x < 0.45):
+						off += 1
+			xs.sort()
+			mid.append(xs[30])
+			_ok(off == 0, "%s, 60 kul w głowę %s: rana zawsze na czaszce i po tej stronie (od %.2f do %.2f; 0 potylica, 1 twarz; poza: %d)" % [st[0], "z przodu" if from > 0 else "z tyłu", xs[0], xs[-1], off])
+		_ok(mid[0] - mid[1] > 0.15, "%s: kula z przodu siada bliżej twarzy niż kula z tyłu (środek %.2f i %.2f)" % [st[0], mid[0], mid[1]])
 
 func _claws() -> void:
 	var e := _make()
