@@ -3774,6 +3774,8 @@ func _bench_world() -> void:
 		if String(op["id"]) == "kf_heavy":
 			kslot = String(op["slot"])
 	Profile.set_fit("kilof", kslot, "")
+	var kparts: Dictionary = StripView.layout("kilof")
+	StripView._data["kilof"] = {}                                    # bez widoku rozłożonego: zwykły montaż (dwie zmiany naraz, brak pliku części)
 	st.sync(0.0)
 	var kg: Node3D = st.bench_gun_node()
 	if kg == null or SS._bounds_in(kg, st.holder).position.y < top_y:
@@ -3794,6 +3796,7 @@ func _bench_world() -> void:
 	if ui._mount_w >= 0 or Profile.fitted("kilof", kslot) != "kf_heavy" or not ui._workbench.stamp.visible or (st.mount != null and not st.mount.done()):
 		fails.append("Reduce effects: montaż nie jest cięciem (broń od razu z częścią, pieczątka)")
 	Settings.reduce_fx = false
+	StripView._data["kilof"] = kparts
 	Profile.set_fit("kilof", kslot, "")
 	ui._select(ui.LIST.find(Weapons.M83))
 	ui._mount_w = Weapons.M83                                  # tryb pracy (montaż): bez etykiet
@@ -4150,7 +4153,7 @@ func _lab_lathe() -> void:
 	Profile.edge[gkey] = 40.0
 	var StripV := preload("res://scripts/strip_view.gd")
 	var blade_parts: Dictionary = StripV.layout(gkey)
-	StripV._data[gkey] = {}                                       # najpierw ostrze przy tarczy: tak widzą je koledzy, tak wygląda kilof
+	StripV._data[gkey] = {}                                       # najpierw ostrze przy tarczy: tak widzą je koledzy
 	ui._refresh()
 	await frames(10)
 	lbtn = ui._v_lab.lathe_btns
