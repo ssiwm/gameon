@@ -121,6 +121,7 @@ var _view_grounded := true
 ## Klient: [czas serwera, na ziemi, bity zachowania] czekające na chwilę, którą pokazuje obraz. Do 1.7.914 „na ziemi” działało od razu, ok. 0,1 s przed
 ## pozycją z bufora: wróg przyjmował pozę lotu, stojąc jeszcze na podłodze, i lądował w powietrzu.
 var _poses: Array = []
+var _met := false             ## klient: była już paczka o tym wrogu (dołączający nie słyszy śmierci sprzed swojego przyjścia)
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
@@ -945,7 +946,7 @@ func _scream_fx() -> void:
 		return
 	_ring = 0.7
 	if EnemyDefs.voice(kind, "scream").is_empty():
-		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch())
+		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch(), 0.06, get_instance_id())
 	else:
 		_voice("scream")                                       # elity mają własny krzyk (`voice.scream` w enemy_defs.gd)
 	if _local_player_pos().distance_to(global_position) < 300.0:
@@ -1930,11 +1931,19 @@ func _die() -> void:
 	_send_state(999.0)
 
 ## Efekty śmierci na KAŻDYM peerze (serwer wywołuje wprost, klient po zmianie alive).
-func _death_fx() -> void:
+## `heard` = false: dołączający dostał go martwego w pierwszej paczce, więc głosu nie ma — zginął, zanim gracz przyszedł.
+func _death_fx(heard := true) -> void:
 	var fx := _def.get("death_fx", {}) as Dictionary        # drobny wróg (Trzosek) pada ciszej: słabszy wstrząs i mniej szczątków (domyślnie ciężki)
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
-	if bool(fx.get("voice", false)):
+	if heard and bool(fx.get("voice", true)):
+		if not _beh.own_throat():                                 # jedno gardło: zabity w zapowiedzi albo w krzyku nie ryczy i nie kona naraz
+			var voices := _def.get("voice", {}) as Dictionary
+			for ev: String in voices:
+				if ev != "death":
+					Audio.fade_voices(String(voices[ev][0]), 0.08, get_instance_id())
+			for fam: String in _beh.cries():
+				Audio.fade_voices(fam, 0.08, get_instance_id())
 		_voice("death")
 	var local := _local_player_pos()
 	if local.distance_to(global_position) < 220.0:
@@ -1971,6 +1980,8 @@ func _send_state(delta: float) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_winding: bool, new_sp := 0, new_ai := -1, new_face := 0.0, wind_remaining := 0.0, wind_duration := 0.0, grounded := true, beh_bits := -1, new_hit_seq := -1, new_hit_from := 0, t := -1.0, new_hit_zone := 0, new_hit_at := Vector2.ZERO) -> void:
+	var met := _met
+	_met = true
 	_remote_pos = pos
 	_snaps.push(t, pos)                   # `t` < 0: stan wstawiony lokalnie (pierwsza migawka wędrowca) — obraz staje od razu
 	if new_hit_seq >= 0:
@@ -1999,7 +2010,7 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		throw_crate_name = ""
 	if alive and not is_alive:
 		_set_alive(false)
-		_death_fx()
+		_death_fx(met)
 	elif not alive and is_alive:
 		_set_alive(true)
 		global_position = pos
