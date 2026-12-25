@@ -306,7 +306,7 @@ const SPEC := {
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
 	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
-	"zerca": {"veil": [5.0, 3.6], "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	"zerca": {"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -8455,7 +8455,13 @@ func _pose_crawler(anim: String) -> void:
 	# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1).
 	# SPEC `load_ease` [s, s]: przysiad Żercy narasta i puszcza przez tyle — włączany w jednej klatce rzucał głową o 5,5 px
 	var load_to := 1.0 if anim == "windup" and not _dead else 0.0
-	_load_w = move_toward(_load_w, load_to, _pose_dt / float(_spec["load_ease"][0 if load_to > 0.0 else 1])) if _spec.has("load_ease") else load_to
+	if _spec.has("load_ease"):
+		var ease: Array = _spec["load_ease"]
+		if (_motion_remaining if is_finite(_motion_remaining) else Motion.contact(_motion_name) - _motion_time) <= float(ease[1]) + 0.001:
+			load_to = 0.0                          # puszcza tuż przed uderzeniem: w samym uderzeniu tułów jest już nad graczem
+		_load_w = move_toward(_load_w, load_to, _pose_dt / float(ease[0 if load_to > 0.0 else 1]))
+	else:
+		_load_w = load_to
 	if _load_w > 0.0:
 		var load_k := smoothstep(0.0, 1.0, _load_w)
 		hd.y -= 0.18 * load_k
@@ -11326,8 +11332,8 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
 	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
-	var sliced := _spec.has("squeeze_ease")
-	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
+	var sliced := _spec.has("squeeze_ease") or (_spec.has("wall_bands") and _drag_w <= 0.0)      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami), nie w ciągnięciu
+	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`, `wall_bands`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
 	for sample in _clip_sets[key]:

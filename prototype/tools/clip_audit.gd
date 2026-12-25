@@ -17,8 +17,8 @@ const TILE := 16.0
 const MAPS := ["z1_m1", "z1_m2", "z1_m3", "z1_b1", "z1_hub"]
 const KINDS := ["rzeznik", "kaplan", "wolek", "podsluchacz", "zerca", "slepiec", "stalker"]
 const PER := 8                              ## punktów S2 i S3 na mapę i rodzaj (stałe ziarno)
-## Kafle przy ścianie (S2) sprawdzane zawsze, obok losowanych: „rodzaj/mapa” → [kolumna, rząd]. Żerca w wąskim przejściu 1.1 z niskim
-## stopniem za piętą: przysiad włączany i puszczany w jednej klatce wpychał łapę w ciosie 5,7 px w mur (SPEC `load_ease`, raport Zerca-AAA etap 3).
+## Kafle przy ścianie (S2) sprawdzane zawsze, obok losowanych: „rodzaj/mapa” → [kolumna, rząd]. Żerca w wąskim przejściu 1.1: niski stopień
+## za piętą liczony jak mur za plecami spychał go w mur przed nim, łapa wchodziła w ciosie 5,7 px (SPEC `wall_bands`, raport Zerca-AAA etap 3).
 const ALWAYS := {"zerca/z1_m1": [Vector2i(40, 33)]}
 const LIMIT := 2.0                          ## px: cel §2 planu — ręce, głowa, tułów
 const LIMIT_BLADE := 4.0                    ## px: tasak Rzeźnika
