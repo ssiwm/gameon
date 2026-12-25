@@ -4148,6 +4148,9 @@ func _lab_lathe() -> void:
 	var gkey := String(Weapons.def(gw).key)
 	var edge0 = Profile.edge.get(gkey)
 	Profile.edge[gkey] = 40.0
+	var StripV := preload("res://scripts/strip_view.gd")
+	var blade_parts: Dictionary = StripV.layout(gkey)
+	StripV._data[gkey] = {}                                       # najpierw ostrze przy tarczy: tak widzą je koledzy, tak wygląda kilof
 	ui._refresh()
 	await frames(10)
 	lbtn = ui._v_lab.lathe_btns
@@ -4186,6 +4189,36 @@ func _lab_lathe() -> void:
 	ui._stop_clean()
 	lst3.sync(0.1)
 	check("szlifierka (L4): przerwanie — act pusty, karta wraca, ostrze zdjęte z tarczy", String(player.station_act) == "" and not ui.work_mode() and lst3.grind_blade == null)
+	# STRIP_VIEW_PLAN.md E3: ostrzący widzi broń rozłożoną, a przy lekkim stępieniu samą krawędź; ostrze przy tarczy się chowa
+	StripV._data[gkey] = blade_parts
+	if StripV.has(gkey):
+		for lay: Array in [[40.0, true], [70.0, false]]:
+			Profile.edge[gkey] = lay[0]
+			ui._refresh()
+			var since := Time.get_ticks_msec()
+			while lst3.strip == null and Time.get_ticks_msec() - since < 15000:      # bryły części wczytują się w tle
+				await get_tree().process_frame
+				lst3.sync(0.1)
+			var sv: StripView = lst3.strip
+			if sv == null:
+				check("szlifierka (E3): widok rozłożonej broni jest gotowy", false)
+				break
+			ui._start_clean(gw)
+			lst3.sync(0.1)
+			ui.tick_clean(ui._clean_total * 0.4)
+			for i in 20:
+				lst3.sync(0.1)
+			for i in 2:                                           # klatki obrazu, nie fizyki: pasek faz odświeża `_process`
+				await get_tree().process_frame
+			check("szlifierka (E3): ostrze %d%% — %s, tarcza szlifuje, pętla gra (motor %d), ostrze przy tarczy schowane, pasek „%s”"
+				% [int(lay[0]), "rozłożona" if lay[1] else "zbliżenie na krawędź", lst3._grind_motor, ui._work_bar._kind], sv.mode == "clean" and sv.shown() and sv.job.full == bool(lay[1])
+				and (sv.job.open() > 0.99) == bool(lay[1]) and sv.grinding() and lst3._grind_motor == 2 and lst3.grind_blade != null and not lst3.grind_blade.visible
+				and ui._work_bar._kind == ("sharpen_full" if lay[1] else "sharpen"))
+			ui._stop_clean()
+			for i in 30:
+				lst3.sync(0.1)
+			check("szlifierka (E3): przerwanie — broń złożona i schowana, silnik stoi, ostrze dalej %d%%" % int(lay[0]),
+				(lst3.strip == null or not lst3.strip.shown()) and lst3._grind_motor == 0 and lst3.grind_blade == null and is_equal_approx(Profile.edge_of(gkey), float(lay[0])))
 	# STATION_UX_PLAN.md S3.2: ostrzenie nic nie kosztuje — bez licznika złomu (jak szafka); ROZWÓJ tokarki (badania za złom) — z licznikiem
 	var scrap_grind: bool = ui._drum_plate.visible
 	ui._set_page(4)
