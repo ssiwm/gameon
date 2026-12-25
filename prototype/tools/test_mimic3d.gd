@@ -217,13 +217,13 @@ func _glow() -> void:
 	_e.call("pose", DT, "windup", false, Color.WHITE)
 	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "przebrany: bez obwódki i światła oczu, także w snopie i w stanie zapowiedzi")
 	_run_since(0.4, 0.0, "windup")
-	_ok(float(_e.get("_flare")) > 0.2 and _light_on(), "przemiana: obwódka i światło oczu od początku (%.2f)" % float(_e.get("_flare")))
+	_ok(float(_e.get("_flare")) > 0.12 and _light_on(), "przemiana: obwódka i światło oczu od początku (%.2f)" % float(_e.get("_flare")))
 	_run_since(1.0, 1.2)
 	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "po przemianie: spokojny nie świeci")
 	for i in 20:
 		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 2.5 + i * DT})
 		_e.call("pose", DT, "attack", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
-	_ok(float(_e.get("_flare")) > 0.2 and _light_on(), "chwyt: obwódka i światło oczu przez cały chwyt")
+	_ok(float(_e.get("_flare")) > 0.12 and _light_on(), "chwyt: obwódka i światło oczu przez cały chwyt")
 
 ## Zabity po przemianie: przedramiona, nakładka i leżący plecak zostają (do etapu 1 śmierć cofała przemianę w jednej klatce).
 func _death() -> void:

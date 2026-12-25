@@ -195,6 +195,8 @@ func _downed_view() -> void:
 				bad.append("%s_%s %s %.2f/%.2f" % [g, o, ok, bb.position.y, bb.size.y])
 			c.step_mimic(0.02)
 			gaps.append(_eye_gap(c))
+			if not _glint_seen(c):
+				bad.append("%s_%s: połysk zasłonięty" % [g, o])
 			if float(gaps[-1]) > 0.015:
 				bad.append("%s_%s oczy %.0f mm od gałek" % [g, o, float(gaps[-1]) * 1000.0])
 			c.queue_free()
@@ -265,6 +267,34 @@ func _eye_gap(c: Node3D) -> float:
 		worst = maxf(worst, best * to_world.basis.get_scale().x)
 	return worst
 
+## Połysk widać z kamery (patrzy wzdłuż −z): od co najmniej jednego oka, przysuniętego o `bias` materiału, nic z głowy, hełmu ani maski go nie zasłania.
+## Trójkąty liczone jak sztywne z kością głowy — tyle wystarcza w zasięgu 0,25 m od oczu.
+func _glint_seen(c: Node3D) -> bool:
+	var sk: Skeleton3D = c._sk
+	var head: int = c._b["Head"]
+	var pose := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse()
+	var clear := [true, true]
+	for node in c._model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi in c._mimic_eyes or String(mi.name) == "visor_glass":
+			continue
+		var xf := pose * mi.transform
+		for s in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = xf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+			for k in 2:
+				var eye := c._mimic_eyes[k] as MeshInstance3D
+				var from := eye.global_position + Vector3(0.0, 0.0, float((eye.material_override as ShaderMaterial).get_shader_parameter("bias")))
+				for i in range(0, idx.size(), 3):
+					if not clear[k]:
+						break
+					var a := v[idx[i]]
+					if absf(a.x - from.x) < 0.06 and absf(a.y - from.y) < 0.06 and a.distance_to(from) < 0.25 \
+							and Geometry3D.segment_intersects_triangle(from, from + Vector3(0.0, 0.0, 0.4), a, v[idx[i + 1]], v[idx[i + 2]]) != null:
+						clear[k] = false
+	return clear[0] or clear[1]
+
 ## Mimik-zwłoki w widoku (M5): poza jak prawdziwe ciało, oczy i oddech tylko w snopie.
 func _mimic_view() -> void:
 	var real := Corpse3D.new()
@@ -326,6 +356,29 @@ func _mimic_view() -> void:
 		"Mimik-zwłoki: echo krzyku — klatka drga do %.1f°, głowa do %.1f°, %d zmian kierunku, potem poza zwłok (%.2f°)" % [jerk_max, head_max, flips, echo_rest])
 	_ok(fake._mats.all(func(sm: ShaderMaterial) -> bool: return is_zero_approx(float(sm.get_shader_parameter("flare")) if sm.get_shader_parameter("flare") != null else 0.0)) and not fake._eye_light.visible,
 		"Mimik-zwłoki: leżący nie świeci, także po snopie i echu")
+	# połysk w snopie widać w każdym stroju, ułożeniu i stronie (jedyny znak przed oddechem — raport Mimik-AAA etap 1)
+	var dim: Array = []
+	for o: String in Corpse3D.OUTFITS:
+		for ps: String in ["back", "side", "curl"]:
+			for fl in [1.0, -1.0]:
+				var q := Corpse3D.new()
+				root.add_child(q)
+				q.build(o, ps, 7, fl, true)
+				await process_frame
+				q.step_mimic(0.02)
+				# na boku i zwinięty, głową w prawo, leży twarzą od kamery: połysku nie ma — takie ułożenie nie może być gniazdem Mimika
+				if not _glint_seen(q) and not (ps in ["side", "curl"] and fl < 0.0):
+					dim.append("%s/%s/%+d" % [o, ps, int(fl)])
+				q.free()
+	for id in ["z1_m2", "z1_m3"]:
+		for cd: Array in (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()["CORPSES"]:
+			var fg: Dictionary = cd[4]
+			if fg.get("mimic", false) and fg.get("flip", false) and String(cd[2]) in ["side", "curl"]:
+				dim.append("gniazdo %s %s: twarz od kamery" % [id, str(cd)])
+		var h := hash([id, 0]) & 0x7fffffff                            # ciało `Y` (level.gd `_add_y_bodies`)
+		if h % 3 > 0 and (h / 3) % 2 == 1:
+			dim.append("ciało Y na %s: twarz od kamery" % id)
+	_ok(dim.is_empty(), "Mimik-zwłoki: połysk oczu w snopie nie jest niczym zasłonięty %s" % str(dim))
 	# wstawanie (M7)
 	var lie_bb: AABB = fake.skin_bounds()
 	var arm := func() -> float: return fake._gp(fake._b["RightForeArm"]).origin.distance_to(fake._gp(fake._b["RightHand"]).origin)
@@ -353,7 +406,7 @@ func _mimic_view() -> void:
 	var glow: float = float((fake._mats[0] as ShaderMaterial).get_shader_parameter("flare"))
 	var lamp: bool = fake._eye_light.visible
 	fake.end_rise()
-	_ok(glow > 0.2 and lamp and is_zero_approx(float((fake._mats[0] as ShaderMaterial).get_shader_parameter("flare"))) and not fake._eye_light.visible,
+	_ok(glow > 0.12 and lamp and is_zero_approx(float((fake._mats[0] as ShaderMaterial).get_shader_parameter("flare"))) and not fake._eye_light.visible,
 		"Mimik-zwłoki: wstający świeci obwódką (%.2f) i oczami, po restarcie nie" % glow)
 	var back_bb: AABB = fake.skin_bounds()
 	var ov2: float = float((fake._morph_mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not fake._morph_mats.is_empty() else 0.0

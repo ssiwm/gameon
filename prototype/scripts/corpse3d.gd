@@ -45,7 +45,6 @@ const DOWNED_BRAID := {
 }
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
 const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku, gdy model nie ma siatki oczu (`human_eyes`)
-const EYE_R := 0.012
 const SHINE := Color(0.78, 1.0, 0.82)            ## połysk oczu w snopie (blady, zielonkawy — jak u stojącego Mimika)
 const BREATH_AFTER := 1.0                        ## s ciągłego snopu, po których „przyłapany” zaczyna oddychać
 const BREATH_DEG := 8.0                          ## °: wychylenie klatki piersiowej
@@ -124,21 +123,8 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 	_bake()
 	if mimic:
 		for sd in [-1.0, 1.0]:
-			var mi := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = EYE_R
-			sph.height = EYE_R * 2.0
-			sph.radial_segments = 8
-			sph.rings = 4
-			mi.mesh = sph
-			var em := StandardMaterial3D.new()
-			em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			em.albedo_color = Color(SHINE, 0.0)
-			mi.material_override = em
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var mi := make_glint(sd)
 			mi.visible = false
-			mi.set_meta("side", sd)
 			_model.add_child(mi)
 			_mimic_eyes.append(mi)
 		var cfg: Dictionary = SPEC["mimik"]
@@ -260,7 +246,7 @@ func _place_mimic_eyes(shine := true) -> void:
 		var p := rest.origin + (_human_eyes[1 if sd > 0.0 else 0] as Vector3 if _human_eyes.size() == 2 else Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * sd))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
 		if shine:
-			(mi.material_override as StandardMaterial3D).albedo_color = Color(SHINE, lit_w)
+			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(SHINE, lit_w))
 			mi.visible = lit_w > 0.02
 
 ## Przeszukane (M4): ułożenie zmienia się o szczegół, który widać z kamery gry.
@@ -371,7 +357,7 @@ func rise(u: float, since: float) -> void:
 	_settle()
 	_sk.force_update_all_bone_transforms()
 	for e in _mimic_eyes:
-		(e.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w)
+		(e.material_override as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w))
 		e.scale = Vector3.ONE * (1.0 + MORPH_EYE * w)
 		e.visible = true
 	_place_mimic_eyes(false)

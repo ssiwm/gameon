@@ -2497,7 +2497,26 @@ var _eye_base := Color.BLACK
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
-const EYE_SET := 0.006                       ## m: połysk Mimika osadzony w gałce, wystaje połowa kulki (`human_eyes`)
+## Połysk oka Mimika: płaska plamka na gałce, zawsze przodem do kamery i rysowana GLINT_BIAS m bliżej niej na tej samej linii wzroku (ten sam punkt
+## ekranu). Kulka w oczodole ginęła za policzkiem i daszkiem hełmu, a to jedyny znak, po którym w snopie poznaje się leżącego.
+const GLINT_BIAS := 0.14
+const GLINT_HALF := 0.036                    ## m: pół boku plamki; jasny środek ok. 1,2 cm jak dawna kulka
+const GLINT_SHADER := "shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, shadows_disabled;
+uniform vec4 col : source_color = vec4(0.0);
+uniform float bias = 0.14;
+void vertex() {
+	vec3 c = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	vec3 p = c + vec3(VERTEX.xy * length(MODEL_MATRIX[0].xyz), 0.0);
+	POSITION = PROJECTION_MATRIX * vec4(p * (1.0 - bias / max(length(c), 0.3)), 1.0);
+}
+void fragment() {
+	float d = length(UV - 0.5) * 2.0;
+	ALBEDO = col.rgb;
+	ALPHA = col.a * clamp(smoothstep(0.46, 0.22, d) + 0.35 * pow(max(1.0 - d, 0.0), 2.0), 0.0, 1.0);
+}"
+static var _glint_shader: Shader
+const EYE_SET := 0.006                       ## m: środek połysku Mimika tyle pod powierzchnią gałki (`human_eyes`)
 const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
@@ -3682,6 +3701,11 @@ func setup(k: String, veiled := false) -> bool:
 		var radius := float(_spec.get("eye_r", 0.012))
 		var lamp := bool(_spec.get("eye_lamp", false))
 		for sd in [-1.0, 1.0]:
+			if _human:
+				var gl := make_glint(sd)
+				_model.add_child(gl)
+				_eyes.append(gl)
+				continue
 			var mi := MeshInstance3D.new()
 			var sph := SphereMesh.new()
 			sph.radius = radius
@@ -3699,8 +3723,6 @@ func setup(k: String, veiled := false) -> bool:
 			else:
 				em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 				em.albedo_color = Color(1.0, 0.8, 0.25)
-				if _spec.get("eye_shine", false):
-					em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA      # połysk w snopie narasta i gaśnie (`_place_eyes`)
 			mi.material_override = em
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			mi.set_meta("side", sd)
@@ -6505,6 +6527,24 @@ func _place_back_lamp(delta: float) -> void:
 	var jolt := DIG_LAMP_DIP * exp(-_dig_age * 9.0) * (0.75 + 0.25 * sin(_back_t * 61.0)) if _sp < 0 and _dig_dir != Vector2.ZERO else 0.0
 	_back_lamp.light_energy = BACK_LAMP_ENERGY * (0.86 + 0.1 * sin(_back_t * 9.3) + 0.06 * sin(_back_t * 23.1)) * (1.0 - jolt)     # cios: płomień szarpie się z grzbietem
 
+## Połysk jednego oka (`side` −1 / 1), wspólny dla modelu wroga i leżącego ciała (corpse3d.gd).
+static func make_glint(side: float) -> MeshInstance3D:
+	if _glint_shader == null:
+		_glint_shader = Shader.new()
+		_glint_shader.code = GLINT_SHADER
+	var mi := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE * GLINT_HALF * 2.0
+	mi.mesh = quad
+	var sm := ShaderMaterial.new()
+	sm.shader = _glint_shader
+	sm.set_shader_parameter("bias", GLINT_BIAS)
+	mi.material_override = sm
+	mi.extra_cull_margin = 0.2
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.set_meta("side", side)
+	return mi
+
 ## Małe światło oczu bez cienia (SPEC `eye_light`) — wspólne dla modelu wroga i wstającego ciała (corpse3d.gd `_rise_glow`).
 static func make_eye_light(cfg: Dictionary, col: Color) -> OmniLight3D:
 	var l := OmniLight3D.new()
@@ -6578,8 +6618,7 @@ func _place_eyes() -> void:
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
 			var shine := maxf(_lit_w, 1.0 - _disguise_w)
-			var em := mi.material_override as StandardMaterial3D
-			em.albedo_color = Color(Color(0.78, 1.0, 0.82).lerp(Color(1.0, 0.8, 0.25), 1.0 - _disguise_w).lerp(Color(1.0, 0.96, 0.62), _morph_w), shine)
+			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(Color(0.78, 1.0, 0.82).lerp(Color(1.0, 0.8, 0.25), 1.0 - _disguise_w).lerp(Color(1.0, 0.96, 0.62), _morph_w), shine))
 			mi.scale = Vector3.ONE * (1.0 + MORPH_EYE * _morph_w)          # po przemianie oczy większe i jaśniejsze (M7)
 			mi.visible = mi.visible and shine > 0.02
 	if _eye_light != null:
