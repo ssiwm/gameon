@@ -193,7 +193,7 @@ func _client_side() -> void:
 		_check(stops > 0 and wrong == 0, "dołączający przy stojącym Żercy: ofiara leży za nim (klatek %d, źle %d)" % [stops, wrong])
 	else:
 		_check(stops >= LEGS - 2 and wrong == 0, "po każdym zatrzymaniu ofiara leży za Żercą (postojów %d, źle %d, obraz cofnął się do %.1f px)" % [stops, wrong, back])
-	_check(heard.has("zerca_sniff") if not late else not heard.has("zerca_take"), "słychać %s" % [heard.keys()])
+	_check((heard.has("zerca_take") and heard.has("zerca_sniff")) if not late else not heard.has("zerca_take"), "słychać %s" % [heard.keys()])
 	_check(loud == 0, "schowany milknie (klatek z głosem %d)" % loud)
 	if bled == 0: print("[DEVOURER-CLIENT] %s: schowania przed zwolnieniem nie sprawdzono, obie wiadomości przyszły razem" % _role)
 	else: print("[DEVOURER-CLIENT] %s: schowany przed zwolnieniem przez %d klatek" % [_role, bled])

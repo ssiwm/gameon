@@ -318,17 +318,16 @@ func _release() -> void:
 	_reveal(0)
 
 ## Głosy ze stanu, który zna każdy peer (raport Zerca-AAA etap 5): ból, wdech nad ofiarą w chwili nachylenia, posiłek, puszczenie ofiary. Same
-## dźwięki, bez hałasu w NoiseMgr. Ukryty nie wydaje żadnego poza `warn`, który wysyła serwer. Jedno gardło: nowy głos urywa poprzedni.
-const THROAT := ["attack", "scream", "warn", "hurt", "skull", "sniff", "death"]
+## dźwięki, bez hałasu w NoiseMgr. Ukryty nie wydaje żadnego poza `warn`, który wysyła serwer. Jedno gardło: nowy głos urywa poprzedni,
+## tylko wdech nad ofiarą gra niezależnie, bo mówi, ile czasu zostało, a pod ciągłym ogniem ból urywałby każdy.
+const THROAT := ["attack", "scream", "warn", "hurt", "skull", "death"]
 const FREE_LATE := 0.5       ## s: u klienta wiadomość o zwolnieniu może wyprzedzić śmierć o tyle
-const CRY_HOLD := 0.35       ## s: tyle wdech nad ofiarą nie urywa bólu
 const STAND_T := 0.25        ## s bez ruchu: stoi (prędkości Żercy klient nie zna)
 var _snd_hits := -1          ## ostatni licznik trafień; -1: przed pierwszą paczką
 var _snd_alive := true
 var _snd_shown := false
 var _snd_wind := false
 var _snd_wound := 0          ## `visual_attack_seq` z początku zapowiedzi: bez zmiany = przerwana
-var _snd_cry_t := 0.0
 var _snd_prey_ago := INF     ## s, odkąd ostatnio miał ofiarę
 var _snd_left := -1.0
 var _snd_turns := -1
@@ -341,7 +340,6 @@ func present(delta: float) -> void:
 	var hits: int = e.hit_seq if srv else e._view_hit_seq
 	var hit: bool = _snd_hits >= 0 and hits > _snd_hits
 	_snd_hits = hits
-	_snd_cry_t = maxf(0.0, _snd_cry_t - delta)
 	_snd_prey_ago += delta
 	if e.alive != _snd_alive:
 		_snd_alive = e.alive
@@ -350,7 +348,7 @@ func present(delta: float) -> void:
 	var shown: bool = e.alive and e._sp != 2
 	if not shown:
 		if _snd_shown:
-			_hush(THROAT if e.alive else [])          # zabitego ucisza `speak("death")`
+			_hush(["sniff"] + (THROAT if e.alive else []))      # resztę u zabitego ucisza `speak("death")`
 		_snd_shown = false
 		_snd_wind = false
 		_snd_prey_ago = INF
@@ -363,7 +361,6 @@ func present(delta: float) -> void:
 		_snd_wound = e.visual_attack_seq
 	_snd_wind = e.winding
 	if hit and not e.winding and e._ring <= 0.0:      # ból nie zagłusza porwania ani zapowiedzi ciosu
-		_snd_cry_t = CRY_HOLD
 		e._voice("skull" if (e.hit_zone if srv else e._view_hit_zone) & e.HIT_HEAD else "hurt")
 	var left := _prey_left()
 	if left >= 0.0:
@@ -400,7 +397,7 @@ func _feast_sound(left: float, delta: float) -> void:
 		return
 	var whole := float(cfg().get("time", 20.0))
 	var turns := int(EnemyMotion.feast_turns(whole - left, whole))
-	if _snd_turns >= 0 and turns > _snd_turns and not eats and _snd_cry_t <= 0.0:
+	if _snd_turns >= 0 and turns > _snd_turns and not eats:
 		e._voice("sniff")
 	_snd_turns = maxi(_snd_turns, turns)              # czas z sieci bywa cofnięty o paczkę
 
@@ -417,13 +414,15 @@ func own_throat() -> bool:
 func speak(event: String) -> bool:
 	if not THROAT.has(event):
 		return true
+	if event == "warn" and (e._sp != 2 or e._ring > 0.0):
+		return false                                  # spóźniona paczka: już porywa, krzyk jest ważniejszy
 	var plays: bool = Audio.gap_ok(String(EnemyDefs.voice(e.kind, event)[0]))
 	if plays or event == "death":
 		_hush(THROAT)
 	return plays
 
 func on_exit() -> void:
-	_hush(THROAT + ["feast"])
+	_hush(THROAT + ["sniff", "feast"])
 
 ## Porwanie (`_scream_fx`) też jest zdarzeniem ciosu, ale ma swój krzyk.
 func contact_voice() -> String:

@@ -2088,14 +2088,6 @@ def _zerca(wet: int = 0) -> None:
         chatter(x, r, .66, 1.05, .055, 820.0 * down, 1.5)
         save("take", i, x, -11.5, 90)
 
-    for i in range(2):                                        # cichy sygnał w ukryciu: ta sama głośność i długość co `zerca_warn_1`, inny oddech
-        r = Rng(0xEF10 + i * 2221 + wet * 977)
-        n = sec(1.6)
-        peaks = [[(0, 0), (.35, .5), (.62, .12), (1.05, .7), (1.6, 0)], [(0, 0), (.62, .7), (.95, .2), (1.2, .4), (1.6, 0)]][i]
-        x = .8 * hollow(n, r, .85) * d.env_pts(n, peaks) + .45 * growl(n, r, [(0, 66), (1.6, 50)]) * d.env_pts(n, [(0, 0), (.7, .8), (1.6, 0)])
-        x += .22 * _norm_std(d.bp(d.white(n, r), 3100.0, .7)) * d.env_pts(n, [(0, 0), (.4, .3), (.7, .1), (1.1, .35), (1.6, 0)])
-        save("warn", i + 1, x, -24.0, 300)
-
     for i in range(3):                                        # zapowiedź ciosu: krótki wdech z terkotem szczęki, narasta do uderzenia
         r = Rng(0xEE50 + i * 1871 + wet * 977)
         n = ms(410)
@@ -2110,9 +2102,10 @@ def _zerca(wet: int = 0) -> None:
         x = np.zeros(n)
         for k in range(4):                                    # cztery pazury, jeden za drugim
             m = ms(150)
-            _put(x, d.sweep(d.colored(m, r, .2), "bp", d.glide_exp(vary(r, 3300.0 * down, .1), 750.0, m, .05), 2.6) * d.env_perc(m, .012, .035), .004 + .011 * k, 1.0 - .12 * k)
+            _put(x, d.sweep(d.colored(m, r, .2), "bp", d.glide_exp(vary(r, (3300.0, 2500.0, 3900.0)[i] * down, .1), 750.0, m, .05), 2.6) * d.env_perc(m, .012, (.035, .05, .025)[i]),
+                 .004 + (.007, .017, .028)[i] * k, 1.0 - .12 * k)
         x = _norm_std(x) + .7 * growl(n, r, [(0, 190 + 14 * i), (.08, 150), (.29, 70)]) * d.env_perc(n, .006, .06)
-        _put(x, bone(r, 760.0 * down), .075, 2.0)
+        _put(x, bone(r, (760.0, 560.0, 930.0)[i] * down), (.055, .105, .14)[i], 2.0)
         save("swing", i, x, -17.0, 40)
 
     for i in range(3):                                        # ból: urwany skrzek na wydechu

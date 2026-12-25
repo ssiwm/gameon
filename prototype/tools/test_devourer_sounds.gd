@@ -1,10 +1,10 @@
 extends SceneTree
 ## Żerca: własny dźwięk każdego zdarzenia (raport Zerca-AAA etap 5; enemy_defs.gd `voice`, enemy_devourer.gd `present` i `speak`, enemy_fx.gd `haul`).
-## Dane: warianty, napisy z tłumaczeniem, priorytety, głośność ostrzeżenia. Zdarzenia u hosta i u klienta z samych migawek: porwanie, wdech w chwili
+## Dane: warianty, napisy z tłumaczeniem, priorytety, ostrzeżenie bez zmian. Zdarzenia u hosta i u klienta z samych migawek: porwanie, wdech w chwili
 ## nachylenia i coraz częściej, posiłek w ostatnich sekundach tylko na stojąco, cios, ból, puszczenie ofiary i śmierć. W ukryciu tylko ostrzeżenie.
 ##   godot --headless --path prototype -s tools/test_devourer_sounds.gd     → ostatni wiersz: [DEVOURER-SOUNDS] PASS / FAIL
 const DT := 1.0 / 60.0
-const FAMS := {"take": 2, "warn": 3, "windup": 3, "swing": 3, "hurt": 3, "skull": 2, "sniff": 3, "eat": 2, "haul": 4, "free": 2, "death": 2}
+const FAMS := {"take": 2, "warn": 1, "windup": 3, "swing": 3, "hurt": 3, "skull": 2, "sniff": 3, "eat": 2, "haul": 4, "free": 2, "death": 2}
 const WHOLE := 20.0
 const Motion := preload("res://scripts/enemy_motion.gd")
 class Errors extends Logger:
@@ -147,6 +147,7 @@ func _run() -> void:
 		_fight(client)
 		_feast(client)
 		_eat_late(client)
+		_under_fire(client)
 		_release(client)
 	_tempo()
 	_order()
@@ -177,26 +178,7 @@ func _data() -> void:
 	var rifle: int = A._voice("m83_shot_1")[0]
 	_ok(int(A._voice("zerca_take_1")[0]) > rifle and int(A._voice("zerca_death_1")[0]) > rifle and int(A._voice("zerca_free_1")[0]) > rifle and int(A._voice("zerca_eat_1")[0]) > rifle
 		and int(A._voice("zerca_sniff_1")[0]) > int(A._voice("zerca_hurt_1")[0]), "dane: porwanie, śmierć, puszczenie i posiłek nie giną w strzelaninie")
-	var loud: Array = []
-	for i in 3:
-		loud.append(_rms("zerca_warn_%d" % (i + 1)))
-	_ok(absf(loud[1] - loud[0]) < 2.0 and absf(loud[2] - loud[0]) < 2.0, "ostrzeżenie: nowe warianty tak głośne jak dawny %s dB" % [loud])
-
-## Głośność środka próbki z repo (dB, z okna o największej energii 0,4 s).
-func _rms(key: String) -> float:
-	var s := ResourceLoader.load(String(A.Manifest.PATHS[key])) as AudioStreamWAV
-	var pb := s.instantiate_playback()
-	pb.start(0.0)
-	var rate := AudioServer.get_mix_rate()
-	var buf: PackedVector2Array = pb.mix_audio(1.0, int(s.get_length() * rate))
-	var win := int(0.4 * rate)
-	var best := 0.0
-	for a in range(0, buf.size() - win, win / 4):
-		var sum := 0.0
-		for i in range(a, a + win, 4):
-			sum += buf[i].x * buf[i].x
-		best = maxf(best, sum / (win / 4.0))
-	return snappedf(linear_to_db(sqrt(best)), 0.1)
+	_ok(Defs.voice("zerca", "warn") == ["zerca_warn", 1, -4.0, 1.0], "ostrzeżenie w ukryciu bez zmian %s" % [Defs.voice("zerca", "warn")])
 
 ## Dołączający nie słyszy trafień, śmierci ani nachyleń sprzed swojego przyjścia.
 func _joiner() -> void:
@@ -281,6 +263,11 @@ func _grab() -> void:
 	e.hit_seq += 1
 	e._present_tick(DT)
 	_ok(_heard() == ["zerca_take"] and _heard(true) == ["zerca_warn"], "porwanie: gra %s, cichnie %s" % [_heard(), _heard(true)])
+	_quiet()
+	e._ring = 0.0
+	e._scream_fx()
+	e._cue_fx("warn")
+	_ok(_heard() == ["zerca_take"] and _heard(true).is_empty(), "spóźnione ostrzeżenie nie urywa krzyku porwania %s" % [_heard()])
 	for i in 60:
 		e._present_tick(DT)
 	e.visual_attack("snatch")
@@ -376,6 +363,56 @@ func _feast(client: bool) -> void:
 	_quiet()
 	_client(false)
 
+## Seria z M-83 przez całe ciągnięcie: ból słychać, a wdechów jest tyle, ile nachyleń, i żadnego nic nie urywa.
+func _under_fire(client: bool) -> void:
+	_client(client)
+	var who := "klient" if client else "host"
+	var e := _spawn(1)
+	var p := _prey(e)
+	e._beh.carrying = not client
+	var sniffs := 0
+	var cries := 0
+	var cut := 0
+	var hits := 0
+	var hold := 0                                             # klatki do końca próbki wdechu (0,8 s)
+	for i in int((WHOLE - 4.0) / DT):
+		var left := WHOLE - i * DT
+		p.taken_t = left
+		e._beh.carry_t = WHOLE - left
+		hits += int(i % 6 == 0)
+		e.global_position.x += 57.0 * DT
+		if i % 30 == 0:
+			A._last_ms.erase("zerca_hurt")                        # test biegnie szybciej niż zegar odstępów: ból co 0,5 s
+		if client:
+			_net(e, 1, false, hits)
+		else:
+			e.hit_seq = hits
+			e._present_tick(DT)
+		if hold > 0:
+			hold -= 1
+			cut += int(_heard(true).has("zerca_sniff"))
+			if hold == 0:
+				_take("zerca_sniff")
+		elif _count("zerca_sniff") > 0:
+			sniffs += 1
+			hold = 48
+		cries += _take("zerca_hurt") if i % 6 == 5 else 0
+	var bends := int(Motion.feast_turns(WHOLE - 4.0, WHOLE))
+	_ok(sniffs == bends and cut == 0 and cries >= 20, "%s, pod ciągłym ogniem: wdechów %d na %d nachyleń, urwanych %d, bólu %d" % [who, sniffs, bends, cut, cries])
+	p.free()
+	e.free()
+	_quiet()
+	_client(false)
+
+## Ile głosów rodziny gra; zatrzymuje je, żeby następne liczyć od nowa.
+func _take(fam: String) -> int:
+	var n := _count(fam)
+	for q: AudioStreamPlayer2D in A._pos_pool:
+		if q.get_meta("fam", "") == fam:
+			q.stop()
+	A._last_ms.erase(fam)
+	return n
+
 ## Staje dopiero 1,5 s przed końcem: posiłek od środka próbki, a dopóki idzie — cisza posiłku. Ruszył znowu: milknie.
 func _eat_late(client: bool) -> void:
 	_client(client)
@@ -451,7 +488,7 @@ func _tempo() -> void:
 		_quiet()
 	Diff.level = keep
 
-## Wdech nad ofiarą nie urywa świeżego bólu, a cudzy głos gra dalej.
+## Wdech nad ofiarą i ból w tej samej chwili grają oba, a cudzy głos gra dalej.
 func _order() -> void:
 	var a := _spawn(1)
 	var b := _spawn(0)
@@ -464,11 +501,11 @@ func _order() -> void:
 	a.hit_seq += 1
 	a._beh.carry_t = 3.3                                        # w tej samej klatce zaczyna nachylenie
 	a._present_tick(DT)
-	_ok(_heard() == ["zerca_hurt", "zerca_windup"] and _heard(true).is_empty(), "trafiony w chwili nachylenia: słychać ból, sąsiad gra dalej %s" % [_heard()])
+	_ok(_heard() == ["zerca_hurt", "zerca_sniff", "zerca_windup"] and _heard(true).is_empty(), "trafiony w chwili nachylenia: słychać ból i wdech, sąsiad gra dalej %s" % [_heard()])
 	a._beh.carrying = false
 	a._die()
 	a._present_tick(DT)
-	_ok(_heard().has("zerca_windup") and not _heard().has("zerca_hurt"), "zabity ucisza tylko siebie %s" % [_heard()])
+	_ok(_heard().has("zerca_windup") and not _heard().has("zerca_hurt") and not _heard().has("zerca_sniff"), "zabity ucisza tylko siebie %s" % [_heard()])
 	a.free()
 	b.free()
 	_quiet()

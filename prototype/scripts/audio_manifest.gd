@@ -610,8 +610,6 @@ const PATHS := {
 	"zerca_take_1": "res://audio/sfx/enemies/zerca_take_1.wav",
 	"zerca_take_2": "res://audio/sfx/enemies/zerca_take_2.wav",
 	"zerca_warn_1": "res://audio/sfx/enemies/zerca_warn_1.wav",
-	"zerca_warn_2": "res://audio/sfx/enemies/zerca_warn_2.wav",
-	"zerca_warn_3": "res://audio/sfx/enemies/zerca_warn_3.wav",
 	"zerca_windup_1": "res://audio/sfx/enemies/zerca_windup_1.wav",
 	"zerca_windup_2": "res://audio/sfx/enemies/zerca_windup_2.wav",
 	"zerca_windup_3": "res://audio/sfx/enemies/zerca_windup_3.wav",
