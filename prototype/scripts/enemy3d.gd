@@ -175,7 +175,7 @@ const SPEC := {
 	# w których dochodzą głowa i barki), w zapowiedzi szarży 0,20 s, w zamachu i szarży dalej 0,16 s. Kroki kończą się razem z obrotem.
 	# `stand`: strona → fazy klipu chodu (0–1), w których stopa niesie ciężar (`_stand_k`): klip trzyma ją wtedy 2–6 cm nad ziemią.
 	"slepiec": {"ao_strength": 0.5, "body_motion": true, "flare": 0.34, "wet": [0.74, 0.30, 0.8, 1.2], "sheen": 0.026, "sil": 0.15,
-		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "skull": 0.36, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19],
+		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "skull": 0.30, "skull_r": 0.8, "r": 0.055, "grow": 0.3, "drip": [1.4, 2.4, 1.4]}, "claw_gore": [0.13, 0.16, 0.19],
 		"steps": {"claws": "slepiec_step", "contact": true, "even": true, "db": 0.0, "run": 3.0, "dirt": [-2.0, 0.92], "water": [-8.0, 0.95]}, "crash": true, "gait_vary": true, "backs": true, "one_step": true,
 		"hears": true, "turn_time": 0.30, "turn_lead": 0.35, "turn_step": 0.08, "turn_ahead": [0.35, 0.85], "stand": {"Right": [0.42, 0.12], "Left": [0.91, 0.57]},
 		"lanes": {"z": [0.3, 0.02, 0.58], "bite": 0.3, "circle": 0.3, "post": 0.3, "deck": 0.3, "trench": 0.3},
@@ -1101,6 +1101,7 @@ var _prey := INF                             ## px (ze znakiem) do gracza przed 
 var _landing_t := 10.0
 var _landing_strength := 0.0
 var _q_limbs: Dictionary = {}
+var _chin := -1                                ## Ślepiec: ruchoma żuchwa (tools/rig_jaw.py)
 var _blind: BlindMotion = null                ## Ślepiec: nasłuch, zapowiedź szarży i pobudka (SPEC `hears`, blind_motion.gd)
 var _wolf: WolfMotion = null                  ## Trzosek: masa, trafienia, pysk, uszy i ogon (wolf_motion.gd)
 var _leech_phase := 1                        ## Pijawka: faza walki z kontraktu widoku (rozdarcia na skórze, leech_skin.gd)
@@ -1462,11 +1463,12 @@ func motion_context(info: Dictionary) -> void:
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
 	_throw_crate_rel = info.get("throw_crate_rel", Vector2.ZERO) as Vector2 if bool(info.get("winding", false)) else Vector2.ZERO
 
-## Restart misji u Trzoska i Skoczka: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
+## Restart misji u Trzoska, Skoczka, Wołka i Rzeźnika: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
 func _wash_info(info: Dictionary) -> void:
 	var n := int(info["washes"])
 	if n != _washes and not _dead:                         # martwego czyści `revive`; dołączający nie ma jeszcze ran, więc zastany licznik nic mu nie zmywa
 		_clear_pins()
+		_clear_wounds()
 		_clean_maw()
 		_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # trafienia sprzed restartu nie ranią już czystego ciała
 	_washes = n
@@ -1920,8 +1922,10 @@ func _prepare_blade() -> void:
 	var width := bind.basis * side
 	# [3]: skrajne wierzchołki broni w 26 kierunkach (przestrzeń kości) — czubek, krawędź i grzbiet ostrza dla `_clamp_blade`
 	var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(_mesh, _model)
+	# raz na model: dla każdego Rzeźnika od nowa zatrzymywało grę na ok. 40 ms
+	var key := kind + model_path
 	var extreme := {}
-	for v in vertices:
+	for v in (vertices if not _blade_points.has(key) else PackedVector3Array()):
 		var q := bind * (xf * v)
 		for x in [-1.0, 0.0, 1.0]:
 			for y in [-1.0, 0.0, 1.0]:
@@ -1933,6 +1937,10 @@ func _prepare_blade() -> void:
 	for q in extreme.values():
 		if not pts.has(q):
 			pts.append(q)
+	if _blade_points.has(key):
+		pts.assign(_blade_points[key])
+	else:
+		_blade_points[key] = pts.duplicate()
 	_blade = [bone, axis, (width - axis * width.dot(axis)).normalized(), pts]
 	_blade_len = (tip - grip).length()
 	if (_spec["death_blade"] as Dictionary).has("rest_lean"):
@@ -2891,7 +2899,7 @@ var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
 var _fresh := 0.0                             ## s: tuż po restarcie misji żywy nie dostaje ran (`WOUND_FRESH`)
 var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
-var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek)
+var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek, Wołek, Rzeźnik)
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
@@ -3006,6 +3014,7 @@ var _blade_flip := 0.0                       ## strona (znak) trwającego przewr
 var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 var _rest_points := PackedVector3Array()     ## punkty broni zwłok, które szukają podpory (`_mark_blade_edge`)
+static var _blade_points: Dictionary = {}    ## rodzaj + model → skrajne punkty broni `_blade[3]`
 static var _weapon_cache: Dictionary = {}    ## klucz otoczki → [`_weapon_skin`, `_weapon_points`, `_rest_points`]
 var _blade_len := 0.0                        ## m modelu: od kości dłoni do czubka broni
 const REST_NONE := Basis(Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
@@ -3509,6 +3518,7 @@ func setup(k: String, veiled := false) -> bool:
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
 		return false
+	Motion.library()                   # 1,7 MB tekstu: wczytywane dopiero przy pierwszym zamachu na mapie zatrzymywało grę na ok. 0,15 s
 	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false)) or bool(_spec.get("ceiling_grip", false))      # Skoczek: pył i krople spod stropu
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	_pins = null
@@ -3618,6 +3628,7 @@ func setup(k: String, veiled := false) -> bool:
 				_spine.append(bi)
 	_prepare_materials(veiled)
 	if _spec.get("hears", false):
+		_chin = _sk.find_bone("jaw")
 		_blind = BlindMotion.new(self)
 	if deform == "leech":
 		if not LeechMotion.fits(_sk):
@@ -5106,6 +5117,20 @@ func _clean_maw() -> void:
 		for m in _mats:
 			(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 
+## Rany w UV (Wołek, Stalker) razem ze strużkami i rozrostem od ubytku zdrowia.
+func _clear_wounds() -> void:
+	if _wounds.is_empty() and _hp_frac >= 1.0:
+		return
+	_set_hp_frac(1.0)                              # także `wound_grow`: bez tego pierwsza rana po restarcie była od razu tak duża jak przed śmiercią
+	_wounds.clear()
+	_wound_dirs.clear()
+	_wound_full.clear()
+	_wound_age.clear()
+	_wound_run0.clear()
+	_drip_grow = false
+	_wound_ring = 0
+	_push_wounds()
+
 func _clear_pins() -> void:
 	if _pins != null:
 		_pins.clear(_wound_mats)
@@ -5164,7 +5189,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	for bind in data["binds"] if soft.is_empty() else []:
 		bn += 1
 		var bi := int(bind[0])
-		if only >= 0 and bi != only:
+		if only >= 0 and bi != only and bi != _chin:
 			continue
 		if bi != last:
 			last = bi
@@ -5206,8 +5231,8 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 					continue
 				if not by.is_empty():
 					var err: float = by[0]                 # najdalej tak daleko od miejsca liczonego jedną kością; bez szans na wygraną nie liczymy
-					if only >= 0 and err > 0.5 * WOUND_FLEX:
-						continue                             # skóra, którą głowa dzieli z karkiem, to już nie czaszka
+					if only >= 0 and err > 0.4 * WOUND_FLEX:
+						continue                             # skóra, którą głowa dzieli z karkiem (waga < 0,6), to już nie czaszka
 					if lat - err > (CORE_WIN.x if core else WOUND_LAT) or (not core and along + err - tight * maxf(lat - err, 0.0) <= best and (on_body or arm or lat - err > arms)):
 						continue
 					d = -hit_w
@@ -5555,12 +5580,22 @@ func _core_spot(at: Vector2, zone: int) -> Vector2:
 ## Trafienie w głowę (SPEC `wounds.skull`: część promienia czaszki): strefa z serwera stoi nad stopami, a pochylona czaszka wychodzi w marszu przed nią,
 ## więc kula z przodu zostawiała ranę na potylicy. Rana siada na czaszce od strony strzału, najwyżej o tę część promienia od jej środka.
 func _skull_spot(data: Dictionary, hit_w: Vector3, from_side: float, part: float) -> Vector3:
+	var to_w := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
+	var c := Vector3.ZERO
+	var n := 0
+	var far := 0.0
 	for bind in data["binds"]:
-		if int(bind[0]) == _b["Head"]:
-			var c := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self) * _gp(int(bind[0])) * (bind[4] as Vector3)
-			var far := float(bind[5]) * _scale * part
-			return Vector3(c.x + signf(from_side) * far, clampf(hit_w.y, c.y - far, c.y + far), hit_w.z)
-	return hit_w
+		var bone := int(bind[0])
+		if bone == _b["Head"] or bone == _chin:      # żuchwa liczy się do czaszki: bez niej przy otwartej paszczy rana z przodu siadała za połową czaszki
+			var many := (bind[2] as PackedVector3Array).size()
+			c += to_w * _gp(bone) * (bind[4] as Vector3) * many
+			n += many
+			if bone == _b["Head"]:
+				far = float(bind[5]) * _scale * part
+	if n == 0:
+		return hit_w
+	c /= n
+	return Vector3(c.x + signf(from_side) * far, clampf(hit_w.y, c.y - far, c.y + far), hit_w.z)
 
 ## Kości, które niosą wierzchołek skóry o tym UV: [[kość, waga, punkt w układzie kości], …] (SPEC `wounds.flexed`; Rzeźnik ma własne `wounds.skinned` z `_pin_skin`).
 func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
@@ -5607,24 +5642,22 @@ func _wound_data() -> Dictionary:
 	var flexed := bool((_spec.get("wounds", {}) as Dictionary).get("flexed", false))
 	var dense: bool = (_spec.get("wounds", {}) as Dictionary).has("step")
 	var every := int((_spec.get("wounds", {}) as Dictionary).get("step", WOUND_STEP))
-	var skull := -1                                # czaszka zostaje w jednym kawałku i przy zwykłej gęstości: jej środek i promień mierzy `_skull_spot`
+	var skull := []                                # czaszka i żuchwa zostają w jednym kawałku: ich środek i promień mierzy `_skull_spot`
 	for b in skin.get_bind_count():
-		if (skin.get_bind_bone(b) if skin.get_bind_bone(b) >= 0 else _sk.find_bone(skin.get_bind_name(b))) == _b.get("Head", -2):
-			skull = b
+		var bone := skin.get_bind_bone(b) if skin.get_bind_bone(b) >= 0 else _sk.find_bone(skin.get_bind_name(b))
+		if bone >= 0 and (bone == _b.get("Head", -2) or bone == _chin):
+			skull.append(b)
 	for i in verts.size():
-		if i % every != 0 and i % WOUND_STEP != 0 or steel.has_point(uvs[i]):
+		if i % every != 0 or steel.has_point(uvs[i]):
 			continue
 		var top := 0
 		for j in range(1, nb):
 			if weights[i * nb + j] > weights[i * nb + top]:
 				top = j
-		var each := WOUND_STEP if bones[i * nb + top] == skull else every
-		if i % each != 0:
-			continue
-		if flexed and weights[i * nb + top] < WOUND_FIRM and i % (2 * each) != 0:
+		if flexed and weights[i * nb + top] < WOUND_FIRM and i % (2 * every) != 0:
 			continue                                 # co druga: miejsce tej próbki liczy się z kilku kości, czyli kilka razy drożej
 		var b := Vector4i(bones[i * nb + top], 0, 0, 0)
-		if dense and b.x != skull:                    # gęste próbki w kostkach: trafienie odrzuca naraz wszystkie dalekie
+		if dense and not b.x in skull:                    # gęste próbki w kostkach: trafienie odrzuca naraz wszystkie dalekie
 			var at := Vector3i((verts[i] / CORE_BOX).floor())
 			b = Vector4i(b.x, at.x, at.y, at.z)
 		if not groups.has(b):
@@ -6347,17 +6380,7 @@ func revive() -> void:
 	_climb_reset()
 	if _spec.has("ears"):                 # zabity w zapowiedzi albo krzyku: po restarcie uszy i oczy od spokoju
 		_calm_ears()
-	if not _wounds.is_empty() or _hp_frac < 1.0:
-		_wounds.clear()
-		_wound_dirs.clear()
-		_wound_full.clear()
-		_wound_age.clear()
-		_wound_run0.clear()
-		_drip_grow = false
-		_wound_ring = 0
-		_hp_frac = 1.0
-		low_hp = 0.0
-		_push_wounds()
+	_clear_wounds()
 	_death_hanging = false
 	_death_dir = 0.0
 	corpse_hold = CORPSE_HOLD
@@ -10598,6 +10621,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 			_hark_pose(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
 		if _spec.get("morph", false):
 			_morph_post()
+	if _blind != null:
+		_blind.jaw()
 	_place_carry()
 	_place_throw_rock()
 	if _spec.has("death_blade"):

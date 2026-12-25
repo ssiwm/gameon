@@ -645,6 +645,24 @@ func send_collapse_to(peer_id: int) -> void:
 	if NoiseMgr.is_server() and NoiseMgr.has_network() and _finale_on:
 		_finale_spawn_rpc.rpc_id(peer_id, map_id)
 
+## Rodzaje wrogów, które mogą dojść w trakcie gry na tej mapie: wędrowcy Dyrektora, finał i pościg, strefy wydobycia, przywołane Trzoski
+## i Stalker pod raportem. Widok wczytuje ich modele pod planszą (view3d.gd `_warm_kinds`), nie przy pierwszym pojawieniu.
+func late_kinds() -> Array:
+	if objective == "hub":
+		return []
+	var out := ["trzosek", "stalker"]
+	# misja „boss": Dyrektor milknie przy bossie, najpóźniej po 40 s (mission.gd BOSS_WAIT), a z grup zdąży wypuścić tylko Trzoski
+	var more: Array = [] if objective == "boss" else Director.groups_for(map_id).map(func(g: Array) -> Array: return g[1])
+	more.append(finale_spawns.map(func(f: Array) -> String: return String(f[0])))
+	more.append(chase.get("kinds", []))
+	if not dig_zones().is_empty():
+		more.append(DIG_ZONE.wake_kinds(map_id) + ["cma"])
+	for kinds: Array in more:
+		for k in kinds:
+			if not String(k) in out:
+				out.append(String(k))
+	return out
+
 ## Serwer: finał wypuszcza śpiące grupy z FINALE_SPAWNS na drogę powrotną (u wszystkich peerów, stałe nazwy „Finale1”…).
 func spawn_finale() -> void:
 	if not NoiseMgr.is_server() or finale_spawns.is_empty():
@@ -2197,6 +2215,22 @@ func send_walls_to(peer_id: int) -> void:
 			z.send_state_to(peer_id)                         # wykopy w strefach wydobycia (dig_zone.gd)
 		for cp in get_tree().get_nodes_in_group("corpses"):
 			cp.send_state_to(peer_id)                        # przeszukane zwłoki (corpse.gd)
+		var fallen := {}
+		for e in get_tree().get_nodes_in_group("enemies"):
+			if e.has_method("fallen_state") and e.get_parent() == self and not e.is_queued_for_deletion() and not e.alive:
+				fallen[String(e.name)] = e.fallen_state()    # martwy nie wysyła stanu, więc dołączający widział go żywego (enemy.gd `_fell`)
+		if not fallen.is_empty():
+			_fallen_rpc.rpc_id(peer_id, map_id, fallen)
+
+## Wrogowie zabici, zanim gracz dołączył: nazwa → stan. Wędrowców i przywołanych, których dołączający nie dostał, pomija.
+@rpc("authority", "call_remote", "reliable")
+func _fallen_rpc(id: String, fallen: Dictionary) -> void:
+	if id != map_id:
+		return
+	for n in fallen:
+		var e := get_node_or_null(String(n))
+		if e != null and e.has_method("set_fallen"):
+			e.set_fallen(fallen[n])
 
 # ---------------------------------------------------------------- barykadowanie (DESTRUCTION_PLAN.md D2b)
 

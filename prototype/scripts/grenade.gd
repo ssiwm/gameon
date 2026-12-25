@@ -9,6 +9,7 @@ const Combat := preload("res://scripts/combat.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
+const HandRelease := preload("res://scripts/hand_release.gd")
 
 const GRAVITY := 520.0
 const BOUNCE := 0.35
@@ -35,6 +36,7 @@ var _light: Lights.GameLight
 var _hd := false
 var _pivot: Node2D                  ## środek bryły: obraca się znacznik modelu (ItemsHd)
 var _half := Vector2(2.0, 3.0)      ## połowa szerokości / wysokości bryły [px]
+var _who: Node2D = null             ## rzucający, póki trzyma granat w dłoni (`hand_release.gd`)
 var _angle := 0.0
 var _spin_v := 0.0
 var _contact_t := 0.0
@@ -59,10 +61,15 @@ func _ready() -> void:
 		_half = ItemsHd.body_wp(kind) * sc * 0.5
 		mark.position = Vector2(0.0, _half.y)                     # stopy znacznika pod środkiem bryły (obrót wokół środka)
 	_spin_v = clampf(vel.x * SPIN_K, -SPIN_MAX, SPIN_MAX)
+	_who = HandRelease.thrower(self, shooter_id) if shooter_id != 0 else null
 	process_priority = -1                                      # przed widokiem 3D, który czyta pozycję znacznika w tej samej klatce
 	_apply_pivot()
 
 func _process(_delta: float) -> void:
+	if _pivot != null and (_who != null or not _pivot.visible):       # `_who` jest puste także po wyjściu rzucającego z gry
+		_pivot.visible = not HandRelease.held(_who)
+		if _pivot.visible:
+			_who = null
 	_apply_pivot()
 
 func _physics_process(delta: float) -> void:

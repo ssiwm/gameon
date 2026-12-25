@@ -52,6 +52,14 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
+		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
+			if arg.ends_with("death"):
+				await _test_death_voice()
+				await _test_death_net()
+			else:
+				await _test_restart_clean()
+			_finish()
+			return
 	_test_noise_validation()
 	_test_noise_same_frame()
 	_test_sound_budget()
@@ -124,8 +132,11 @@ func run(m: Node2D) -> void:
 	await _test_return_home_stuck()
 	await _test_trzosek_feed()
 	await _test_listener()
+	await _test_death_voice()
+	await _test_death_net()
 	await _test_listener_voice()
 	await _test_listener_stealth()
+	await _test_restart_clean()
 	await _test_wolek_boulder()
 	await _test_wolek_rhythm()
 	await _test_ledge_fall()
@@ -729,6 +740,141 @@ func _test_listener_stealth() -> void:
 		Defs.nappers("podsluchacz", 8, 5).size() == 3 and Defs.nappers("podsluchacz", 3, 5).size() == 1 and Defs.nappers("podsluchacz", 1, 5).is_empty()
 		and Defs.nappers("podsluchacz", 8, 5) == Defs.nappers("podsluchacz", 8, 5) and seen.size() == 8, str(seen.size()))
 	player.global_position = orig
+	await get_tree().physics_frame
+
+## Głos śmierci (od 1.7.252 do 1.7.1045 nie grał u większości wrogów): każdy rodzaj z wpisem `voice.death` kona raz, swoim głosem, a jego zapowiedź
+## się urywa; sąsiad ryczy dalej. U klienta tak samo z paczki `_sync`, a dołączający nie słyszy dawno zabitych. Bez hałasu dla wrogów.
+func _test_death_voice() -> void:
+	var y := -13500.0
+	var strip := _floor(FAR_X + 27000.0, FAR_X + 27400.0, y)
+	var ear: Vector2 = Audio._listener_pos
+	var spot := Vector2(FAR_X + 27200.0, y)
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var bad := []
+	var kinds := []
+	for k: String in EnemyDefs.DEFS:
+		var v: Array = EnemyDefs.voice(k, "death")
+		if v.is_empty():
+			continue
+		kinds.append(k)
+		var from: Array = EnemyDefs.voice(k, "attack")
+		for case: String in ["serwer", "klient", "dołącza"]:
+			var e := _spawn(k, spot)
+			await get_tree().physics_frame
+			e.set_physics_process(false)
+			e.set_process(false)
+			e.summoned = true                                      # bez łupu
+			if case == "serwer":
+				e._present_tick(1.0 / 60.0)                             # żył choć jedną klatkę obrazu
+			for p: AudioStreamPlayer2D in Audio._pos_pool:
+				p.stop()
+			Audio._last_ms.clear()
+			Audio._listener_pos = spot
+			if not from.is_empty() and case != "dołącza":
+				e._voice("attack")
+				Audio._last_ms.clear()
+				Audio.play_variant_at(String(from[0]), int(from[1]), spot, Audio.BUS_WORLD, 0.0, 1.0, 0.0, 1)      # ryk sąsiada
+			if k in ["mimik", "kaplan", "zerca", "podsluchacz"] and case == "serwer":
+				e._scream_fx()                                          # zabity w krzyku (Mimik tuż po demaskacji)
+			elif k == "lupacz" and case == "serwer":
+				e._beh.fx("plate0")                                  # kula łamie płytę i zabija
+			var noise: int = NoiseMgr.noise_serial
+			if case == "serwer":
+				e._die()
+			else:
+				NoiseMgr._mp = api
+				if "_snd_hit" in e._beh:
+					e._beh._snd_hit = -1                                   # Podsłuchacz: klient przed pierwszą paczką
+				if case == "klient":
+					e._sync(spot, e.hp, true, true, false, 0, -1, 1.0, 0.0, 0.0, true, -1, 0)
+					e._present_tick(1.0 / 60.0)
+				for i in 2:
+					e._sync(spot, 0.0, true, false, false, 0, -1, 1.0, 0.0, 0.0, true, -1, 1)
+			e._present_tick(1.0 / 60.0)
+			NoiseMgr._mp = own
+			if k in ["mimik", "kaplan", "zerca", "podsluchacz"]:
+				Audio._last_ms.clear()
+				e._scream_fx()                                          # krzyk idzie pewnym pakietem i przychodzi po śmierci
+			elif k == "lupacz":
+				Audio._last_ms.clear()
+				e._beh.fx("plate0")
+			var cries := 0
+			var roars := []
+			var over := []
+			for p: AudioStreamPlayer2D in Audio._pos_pool:
+				if not p.playing or p.has_meta("fade"):
+					continue
+				if p.get_meta("fam", "") == String(v[0]) and int(p.get_meta("owner", 0)) == e.get_instance_id():
+					cries += 1
+				elif int(p.get_meta("owner", 0)) == e.get_instance_id():
+					over.append(p.get_meta("fam", ""))
+				if not from.is_empty() and p.get_meta("fam", "") == String(from[0]):
+					roars.append(int(p.get_meta("owner", 0)))
+			var want_roars := [] if from.is_empty() or case == "dołącza" else [1]
+			if cries != (0 if case == "dołącza" else 1) or roars != want_roars or not over.is_empty() or NoiseMgr.noise_serial != noise:
+				bad.append("%s/%s: %d× śmierć, ryki %s, naraz %s, hałas %d" % [k, case, cries, roars, over, NoiseMgr.noise_serial - noise])
+			e.queue_free()
+			await get_tree().physics_frame
+	Audio._listener_pos = ear
+	strip.queue_free()
+	check("głos śmierci: %s — raz, własny ryk, krzyk i pisk urwane, spóźnione milczą, sąsiad ryczy dalej, dołączający go nie słyszy, bez hałasu" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 9, "; ".join(bad))
+
+## Śmierć w sieci: idzie pakietem z potwierdzeniem, spóźniony żywy stan sprzed śmierci nie wskrzesza, stan po restarcie misji wskrzesza;
+## zabity, zanim gracz dołączył, znika bez krwi, dźwięku i upadku.
+func _test_death_net() -> void:
+	var y := -13500.0
+	var strip := _floor(FAR_X + 27000.0, FAR_X + 27400.0, y)
+	var spot := Vector2(FAR_X + 27200.0, y)
+	var srv := _spawn("wolek", spot)
+	var cl := _spawn("wolek", spot)
+	var late := _spawn("wolek", spot)
+	for e in [srv, cl, late]:
+		e.summoned = true
+		e.set_physics_process(false)
+		e.set_process(false)
+	await get_tree().physics_frame
+	var cfg: Dictionary = (srv.get_script() as Script).get_rpc_config().get(&"_fell", {})
+	srv.active = true
+	var before: Array = srv._state()
+	srv._die()
+	var dead: Array = srv._state()
+	srv.reset_enemy()
+	var again: Array = srv._state()
+	again[Enemy.STATE_T] = float(dead[Enemy.STATE_T]) + 0.05
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	NoiseMgr._mp = api
+	cl.callv("_sync", before)
+	cl._fell(dead)
+	var fell: bool = not cl.alive and not cl.view_info()["gone"]
+	cl.callv("_sync", before)
+	var stays: bool = not cl.alive and not cl.visible
+	cl.callv("_sync", again)
+	var back: bool = cl.alive and cl.visible
+	cl._fell(dead)
+	var up_still: bool = cl.alive and cl.visible
+	for p: AudioStreamPlayer2D in Audio._pos_pool:
+		p.stop()
+	Audio._last_ms.clear()
+	var ear: Vector2 = Audio._listener_pos
+	Audio._listener_pos = spot
+	late.set_fallen(dead)
+	late.set_fallen(dead)
+	var gone: bool = not late.alive and not late.visible and late.view_info()["gone"] and late._flash <= 0.0
+	var loud := Audio._pos_pool.filter(func(p: AudioStreamPlayer2D) -> bool: return p.playing).map(func(p: AudioStreamPlayer2D) -> String: return "%s/%s" % [p.get_meta("fam", ""), int(p.get_meta("owner", 0)) == late.get_instance_id()])
+	late.callv("_sync", again)
+	var up: bool = late.alive and not late.view_info()["gone"]
+	NoiseMgr._mp = own
+	Audio._listener_pos = ear
+	check("śmierć w sieci: pakiet z potwierdzeniem", int(cfg.get("transfer_mode", -1)) == MultiplayerPeer.TRANSFER_MODE_RELIABLE, str(cfg))
+	check("śmierć w sieci: spóźniony żywy stan nie wskrzesza, restart misji wskrzesza", fell and stays and back, "%s %s %s" % [fell, stays, back])
+	check("śmierć w sieci: spóźniona śmierć sprzed restartu nie zabija wskrzeszonego", up_still)
+	check("śmierć w sieci: zabity przed dołączeniem znika po cichu, restart misji go przywraca", gone and loud.is_empty() and up, "%s %s %s" % [gone, loud, up])
+	for e in [srv, cl, late, strip]:
+		e.queue_free()
 	await get_tree().physics_frame
 
 ## Własne głosy Podsłuchacza (raport Podsluchacz-AAA, etap 5): usłyszał → wdech tuż przed krzykiem → krzyk; trafienie w pole i w ciało brzmi inaczej,
@@ -8524,6 +8670,89 @@ func _test_return_home_stuck() -> void:
 	for n in [e, wall, strip]:
 		n.queue_free()
 	await get_tree().physics_frame
+
+## Restart misji z żywym wrogiem: każdy rodzaj, któremu zostają rany (SPEC `wounds` bez `heal`), ma po nim czyste ciało u hosta i u klienta; ta sama paczka
+## z kulą sprzed restartu nie rani, następna kula już tak, świeżą raną. Uleczony do pełna (Kapłan) zachowuje rany, poza Rzeźnikiem.
+func _test_restart_clean() -> void:
+	var Model: GDScript = load("res://scripts/enemy3d.gd")
+	var y := -13500.0
+	var strip := _floor(FAR_X + 27500.0, FAR_X + 27900.0, y)
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var bad := []
+	var kinds := []
+	for k: String in EnemyDefs.DEFS:
+		var cfg: Dictionary = (Model.SPEC.get(k, {}) as Dictionary).get("wounds", {})
+		if cfg.is_empty() or cfg.has("heal"):
+			continue
+		kinds.append(k)
+		var e := _spawn(k, Vector2(FAR_X + 27700.0, y))
+		var c := _spawn(k, Vector2(FAR_X + 27700.0, y))              # „klient”: dostaje stan bitami z migawki
+		await get_tree().physics_frame
+		for n in [e, c]:
+			n.set_physics_process(false)
+			n.set_process(false)
+		var m: Node3D = Model.new()
+		var mc: Node3D = Model.new()
+		for v: Node3D in [m, mc]:
+			level.add_child(v)
+			v.setup(k)
+		var show := func() -> Array:
+			var info: Dictionary = e.view_info()
+			var bits: int = e._beh.net_bits()
+			NoiseMgr._mp = api
+			c._beh.apply_net_bits(bits)
+			c._beh.apply_pose_bits(bits)
+			var far_info: Dictionary = c.view_info()
+			NoiseMgr._mp = own
+			for key in ["hit_seq", "hit_at", "hit_from", "hit_zone", "hp_frac", "alive"]:
+				far_info[key] = info[key]
+			if k == "podsluchacz":
+				far_info["resets"] = info["resets"]                  # jego licznik idzie osobnym zdarzeniem (`_test_listener`)
+			var out := []
+			for pair in [[m, info], [mc, far_info]]:
+				(pair[0] as Node3D).motion_context(pair[1])
+				(pair[0] as Node3D).track_hits(pair[1])
+				var pins: RefCounted = pair[0].get("_pins")
+				out.append((pair[0].get("_wounds") as Array).size() + (int(pins.count()) if pins != null else 0))
+				var grow: Variant = (pair[0].get("_mats")[0] as ShaderMaterial).get_shader_parameter("wound_grow")
+				out.append(snappedf(float(grow), 0.01) if pins == null and grow != null else 1.0)
+			return out
+		var shoot := func(share: float) -> void:
+			e._hit_frame = -1
+			e.hp = e._max_hp
+			e.take_hit({"amount": e._max_hp * share, "dir": Vector2(-1.0, 0.0), "pos": e.global_position + Vector2(4.0, -float(e._hurt_h()) * 0.6), "shooter": 1, "type": "bullet"})
+		show.call()
+		shoot.call(0.7)
+		var hurt: Array = show.call()
+		e.hp = e._max_hp
+		var healed: Array = show.call()
+		shoot.call(0.7)
+		e.reset_enemy()                                              # kula i restart między dwiema paczkami
+		m.set("_fresh", 0.0)
+		var clean: Array = show.call()
+		for v: Node3D in [m, mc]:
+			v.set("_fresh", 0.0)                                         # Podsłuchacz: chwila po restarcie bez ran
+		shoot.call(0.1)
+		var again: Array = show.call()
+		if int(hurt[0]) < 1 or int(hurt[2]) < 1 or int(clean[0]) != 0 or int(clean[2]) != 0 or float(clean[1]) != 1.0 or float(clean[3]) != 1.0 \
+				or int(again[0]) != 1 or int(again[2]) != 1 or (k != "rzeznik" and (int(healed[0]) < 1 or int(healed[2]) < 1)):
+			bad.append("%s: rany %s, uleczony %s, restart %s, nowa kula %s" % [k, hurt, healed, clean, again])
+		for n in [e, c, m, mc]:
+			n.queue_free()
+		await get_tree().physics_frame
+	strip.queue_free()
+	check("restart misji z żywym wrogiem: %s — czyste ciało u hosta i klienta, kula sprzed restartu nie rani, następna tak" % ", ".join(kinds), bad.is_empty() and kinds.size() >= 6, "; ".join(bad))
+	var w := _spawn("wolek", Vector2(FAR_X + 27700.0, y - 400.0))
+	w._sp = 3
+	w._beh.sp_boulder = true
+	w._beh._shoving = true
+	var mixed: int = w._beh.net_bits()
+	w._beh.apply_net_bits(mixed)
+	var kept: bool = mixed & 3 == 3 and w._beh.sp_boulder and w._beh._shoving
+	check("Wołek/restart: licznik zmywania ran idzie w migawce i nie rusza reszty bitów", kept and _wash_net(w), "bity %d" % mixed)
+	w.queue_free()
 
 ## Restart misji u serwera podnosi `washes` (widok zmywa rany), a klient czyta tę samą wartość z migawki; cztery restarty z rzędu, każdy inny niż poprzedni.
 func _wash_net(e: Node2D) -> bool:

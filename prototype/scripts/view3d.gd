@@ -46,6 +46,9 @@ const Weapons := preload("res://scripts/weapons.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
+const CharProps := preload("res://scripts/char_props.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 const Parts := preload("res://scripts/parts.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -319,6 +322,7 @@ var _crate_holds := {}                   ## id skrzyni 2D → obraz skrzyni w d�
 var _cabinets := {}                      ## id gabloty (cabinet.gd) → {node, root, door, ghosts: [Node3D], open}
 var _guns := {}                          ## id pickupu z bronią → [pickup, Node3D przegub modelu, sprite 2D, z]
 var _gun_warm_t := 0.0                   ## s do następnego przeglądu ekwipunku graczy (_warm_loadouts)
+var _guns_ready := false                 ## broń graczy wczytana i pocięta (plansza wczytywania na to czeka)
 var _casings := {}                       ## id ciała łuski 2D → [RigidBody2D, MeshInstance3D, losowe odchylenie]
 var _rain: Array = []                   ## deszcz 3D: plany bliski, środkowy i daleki (GPUParticles3D, `RAIN_PLANES`)
 var _ws_lamps := {}                      ## id warsztatu → lampa nad nim (Node3D w geometrii mapy)
@@ -715,8 +719,8 @@ func _tick(delta: float) -> void:
 	SessionLog.frame(delta, String(_level.get("map_id")) if NoiseMgr.has_network() else "menu", curtain_up())
 	_gun_warm_t -= delta
 	if _gun_warm_t <= 0.0:
-		_gun_warm_t = 1.0
-		_warm_loadouts()
+		_guns_ready = _warm_loadouts()
+		_gun_warm_t = 1.0 if _guns_ready else 0.0
 	if GunModel.pending():
 		GunModel.poll()
 	_life += delta
@@ -819,6 +823,7 @@ func _tick(delta: float) -> void:
 	_sync_weapon_fx()
 	tp = _tp("weapon_fx", tp)
 	_sync_casings()
+	_tick_dropped_mags(delta)
 	tp = _tp("casings", tp)
 	_sync_burning()
 	tp = _tp("burning", tp)
@@ -1281,7 +1286,7 @@ func _tick_curtain(delta: float) -> void:
 	if not curtain_up():
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
 		return
-	if _geo_key != _curtain_key or _building or _warm_stage >= 0:
+	if _geo_key != _curtain_key or _building or _warm_stage >= 0 or _warm_next_kind() or not _guns_ready:
 		return
 	if _blind:
 		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
@@ -1513,6 +1518,7 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 		spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "shaded": sh})
 	if spread:
 		_warm_stage = 0
+		_warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
 	_building = false
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
 
@@ -1871,24 +1877,20 @@ func _sync_rigs() -> void:
 			rig["model"] = model_now
 			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
 			c3.prepare_rag_hull()                         # nowy wygląd: otoczka powalonego od razu, razem z budową modelu
-		var gun_now = c3._gun                              # zmiana broni: Char3D tworzy nowy model w swoim świecie — przepinamy go do aktora
-		if gun_now != null and is_instance_valid(gun_now) and (gun_now as Node).get_parent() != actor:
-			(gun_now as Node).reparent(actor, false)
-			for mi in (gun_now as Node).find_children("*", "MeshInstance3D", true, false):
+		# Części, które Char3D buduje we własnym świecie i wymienia w grze: broń w dłoniach, kilof (B1), broń na plecaku, kabura i pistolet,
+		# rekwizyt w dłoni, pas nośny (pola `_<nazwa>`, dla broni i kilofa też kopia do normalnych `_<nazwa>_n`) — przepinane do aktora z kopiami cienia
+		for slot: String in Char3D.RIG_SLOTS:
+			var part = c3.get("_" + slot)
+			if part == null or not is_instance_valid(part) or (part as Node).get_parent() == actor:
+				continue
+			(part as Node).reparent(actor, false)
+			for mi in (part as Node).find_children("*", "MeshInstance3D", true, false) + ([part] if part is MeshInstance3D else []):     # kabura to sama siatka
 				(mi as MeshInstance3D).layers = LAYER_ACTORS
-			rig["gun"] = gun_now
-			rig["casts"].append_array(ShadowCasts.add(gun_now, LAYER_ACTORS, LAYER_WORLD))
-			if c3._gun_n != null:
-				c3._gun_n.visible = false
-		var tool_now = c3._tool                            # kilof na plecach (B1): Char3D buduje go w swoim świecie — przepinamy do aktora jak broń
-		if tool_now != null and is_instance_valid(tool_now) and (tool_now as Node).get_parent() != actor:
-			(tool_now as Node).reparent(actor, false)
-			for mi in (tool_now as Node).find_children("*", "MeshInstance3D", true, false):
-				(mi as MeshInstance3D).layers = LAYER_ACTORS
-			rig["tool"] = tool_now
-			rig["casts"].append_array(ShadowCasts.add(tool_now, LAYER_ACTORS, LAYER_WORLD))
-			if c3._tool_n != null:
-				c3._tool_n.visible = false
+			rig[slot] = part
+			rig["casts"].append_array(ShadowCasts.add(part, LAYER_ACTORS, LAYER_WORLD))
+			var twin = c3.get("_" + slot + "_n")
+			if twin != null and is_instance_valid(twin):
+				(twin as Node3D).visible = false
 		# na drezynie: tor leży w korycie przed peronem, a pokład jest równo z peronem — pasażer przesuwa się tylko na oś toru (ku kamerze)
 		var want_lift := 0.0
 		for hc in get_tree().get_nodes_in_group("handcar"):
@@ -1904,16 +1906,47 @@ func _sync_rigs() -> void:
 		rig["wade_wet"] = w_next
 		if c3.has_method("set_wade_wet"):
 			c3.set_wade_wet(w_next)
-		actor.position = Level3D.px_to_m(vis) + Vector3(0.0, -float(c3.sink_m) - float(rig["wade"]) + float(c3.ground_m), float(rig["lift"]) + float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza)
+		c3.wade_depth = float(rig["wade"])
+		c3.ground_front = Level3D.rail_trench.is_empty()
+		var stand := Level3D.px_to_m(vis) + Vector3(float(c3.ground_x_m), float(c3.ground_m) - float(rig["wade"]), float(rig["lift"]))
+		c3.care_for(_care_patient(p, c3), stand)
+		actor.position = stand + Vector3(float(c3.work_x_m), -float(c3.sink_m), float(c3.mantle_z) + float(c3.work_z_m))   # mantle_z: podciąganie przed krawędzią pomostu; work_z_m: krok ku stołowi warsztatu (R2); ground_m: model na linii terenu (schody, zbocza); ground_x_m: cofnięty znad krawędzi progu
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)
 		actor.basis = Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
+		# pusty magazynek: licznik jest własnością modelu broni (nowa broń, część albo nacięcie = nowy licznik od zera)
+		var pose = c3._parts_pose
+		if pose != null:
+			var same: bool = rig.get("mag_pose") == pose
+			if same and int(pose.mag_dropped_seq) > int(rig["mag_seq"]) and _drops_mag(p, rig):
+				_spawn_dropped_mag(pose.loose_mag(), actor.global_transform * (pose.mag_drop_xform as Transform3D), p)
+			rig["mag_pose"] = pose
+			rig["mag_seq"] = int(pose.mag_dropped_seq)
 		c3._on_screen = true                       # poza liczymy zawsze (bez powiadomień o ekranie 2D)
 	for p in _rigs.keys():
 		if not alive.has(p) or not is_instance_valid(p):
 			_release_rig(p)
 			_rigs.erase(p)
+
+## Model kolegi, przy którym `p` klęka (char3d.gd CARE_KINDS): przy apteczce najbliższy stojący, przy podnoszeniu i defibrylatorze najbliższy
+## leżący. Zakres rąk sprawdza `care_for`; każdy gracz liczy to u siebie, bo cel czynności nie jest replikowany.
+func _care_patient(p: Node2D, c3: Node) -> Node:
+	if not (c3.work_kind in Char3D.CARE_KINDS):
+		return null
+	var lying: bool = c3.work_kind != "heal_ally"
+	var best: Node = null
+	var best_d := INF
+	for q in _rigs:
+		if q == p or not is_instance_valid(q) or bool(q.dead) != lying or absf(q.global_position.y - p.global_position.y) > 30.0:
+			continue
+		if not lying and int(q.hp) >= int(q.max_hp()):         # zdrowego nikt nie opatruje (player.gd `_medkit_target`)
+			continue
+		var d := absf(q.global_position.x - p.global_position.x)
+		if d < best_d and q.get("c3d") != null and is_instance_valid(q.c3d):
+			best_d = d
+			best = q.c3d
+	return best
 
 func _make_rig(p: Node, c3: Node) -> void:
 	var actor := Node3D.new()
@@ -1956,10 +1989,10 @@ func _release_rig(p) -> void:
 		var root: Node = rig["root"]
 		if is_instance_valid(rig["model"]) and is_instance_valid(root):
 			(rig["model"] as Node).reparent(root, false)
-		if rig["gun"] != null and is_instance_valid(rig["gun"]) and is_instance_valid(root):
-			(rig["gun"] as Node).reparent(root, false)
-		if rig.get("tool") != null and is_instance_valid(rig["tool"]) and is_instance_valid(root):
-			(rig["tool"] as Node).reparent(root, false)
+		for slot: String in Char3D.RIG_SLOTS:
+			var part = rig.get(slot)
+			if part != null and is_instance_valid(part) and is_instance_valid(root):
+				(part as Node).reparent(root, false)
 		if is_instance_valid(root):
 			for mi in root.find_children("*", "MeshInstance3D", true, false):
 				var m := mi as MeshInstance3D
@@ -1974,6 +2007,91 @@ func _release_rig(p) -> void:
 			c3._gun_n.visible = true
 	if is_instance_valid(rig["actor"]):
 		(rig["actor"] as Node).queue_free()
+
+## Kosmetyczne puste magazynki / zbiorniki spadające na ziemię przy przeładowaniu z pustego (obrót, odbicie od podłogi, stuk, leżą na boku).
+var _dropped_mags: Array = []            ## [{node, v (m/s), w (rad/s), floor (m), t (s), bounces, p2 (px, dźwięk)}]
+const DROPPED_MAG_MAX := 12
+const DROPPED_MAG_SECS := 7.5
+
+## Czy magazynek gracza ma upaść w tym świecie: nie na strzelnicy (`range_fx.gd` upuszcza własny), nie na jadącej drezynie i nie wtedy, gdy
+## broń z ustawieniem REALISTIC zostawiła już podnoszalny magazynek (`pickup.gd` „mag”).
+func _drops_mag(p: Node, rig: Dictionary) -> bool:
+	if p.get("in_range") == true or float(rig.get("lift", 0.0)) > 0.1:
+		return false
+	var wc = p.get("weapons")                             # u klienta znajdźka przychodzi z serwera później niż ten moment animacji
+	if wc != null and wc.is_owner() and wc.mag_on_ground:
+		return false
+	for it in get_tree().get_nodes_in_group("pickups"):
+		if String(it.get("kind")) == "mag" and (int(it.get("arg")) & 0xff) == int(p.get("weapon")) and float(it.get("_t")) < 1.0 \
+				and (it as Node2D).global_position.distance_to((p as Node2D).global_position) < 48.0:
+			return false
+	return true
+
+func _spawn_dropped_mag(mag: Node3D, xf: Transform3D, p: Node2D) -> void:
+	if mag == null:
+		return
+	mag.name = "DroppedMag"
+	for mi: MeshInstance3D in mag.get_children():
+		mi.layers = LAYER_ACTORS
+		for s in mi.mesh.get_surface_count():                    # matowy: kontra postaci dawała na leżącym magazynku biały pasek
+			var mat := mi.get_active_material(s)
+			if mat is BaseMaterial3D:
+				mat = mat.duplicate()
+				mat.metallic = 0.0
+				mat.metallic_specular = 0.1
+				mi.set_surface_override_material(s, mat)
+	_world.add_child(mag)
+	mag.global_transform = Transform3D(xf.basis.orthonormalized(), xf * (mag.get_meta("at") as Vector3))
+	var vel := Vector3(randf_range(-0.5, 0.5), randf_range(-0.6, -0.15), randf_range(0.15, 0.45))
+	var ang := Vector3(randf_range(-6.0, 6.0), randf_range(-4.0, 4.0), randf_range(-8.0, 8.0))
+	# podłoga pod miejscem upadku (strzelec może być w skoku, na schodach albo przy krawędzi): 0,45 s lotu
+	var feet := Level3D.px_to_m(p.global_position)
+	var at := p.global_position + Vector2((mag.global_position.x + vel.x * 0.45 - feet.x) / PX, -10.0)
+	var hit := p.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(0.0, 600.0), 1 | 16))
+	var fl := Level3D.px_to_m(hit["position"] as Vector2).y if not hit.is_empty() else feet.y
+	_dropped_mags.append({"node": mag, "v": vel, "w": ang, "floor": fl, "t": 0.0, "bounces": 0, "p2": p.global_position})
+	while _dropped_mags.size() > DROPPED_MAG_MAX:
+		var old: Dictionary = _dropped_mags.pop_front()
+		if is_instance_valid(old["node"]):
+			(old["node"] as Node).queue_free()
+
+func _tick_dropped_mags(delta: float) -> void:
+	for i in range(_dropped_mags.size() - 1, -1, -1):
+		var m: Dictionary = _dropped_mags[i]
+		m["t"] = float(m["t"]) + delta
+		if not is_instance_valid(m["node"]) or float(m["t"]) > DROPPED_MAG_SECS:
+			if is_instance_valid(m["node"]):
+				(m["node"] as Node).queue_free()
+			_dropped_mags.remove_at(i)
+			continue
+		var n: Node3D = m["node"]
+		var v: Vector3 = m["v"]
+		var w: Vector3 = m["w"]
+		if w.length_squared() > 0.001:
+			n.basis = Basis(w.normalized(), w.length() * delta) * n.basis
+		if int(m["bounces"]) > 0:
+			GunModel.settle(n, delta)
+		var fl: float = float(m["floor"]) + GunModel.rest_height(n)
+		if v == Vector3.ZERO:                                    # opada, w miarę jak kładzie się na płask
+			n.position.y = fl
+			continue
+		v.y -= 9.81 * delta
+		var p := n.position + v * delta
+		if p.y <= fl and v.y < 0.0:
+			p.y = fl
+			v = Vector3(v.x * 0.55, -v.y * 0.28, v.z * 0.55)
+			w *= 0.45
+			var bc := int(m["bounces"])
+			if bc < 2 and v.y > 0.25:
+				Audio.play_variant_at("shell", 3, m["p2"] as Vector2, Audio.BUS_WEAPONS, -14.0 - 4.0 * float(bc), randf_range(0.54, 0.66))
+			m["bounces"] = bc + 1
+			if v.y < 0.18:
+				v = Vector3.ZERO
+				w = Vector3.ZERO
+		p.y = maxf(p.y, fl)                                      # po odbiciu może się obracać szybciej, niż wznosić
+		n.position = p
+		m["v"] = v
+		m["w"] = w
 
 # ---------------------------------------------------------------- billboardy (wrogowie i reszta animowanych sprite'ów)
 
@@ -3043,22 +3161,20 @@ func _make_proj(n: Node2D) -> void:
 		_box(root, Vector3(0.2, 0.06, 0.06), Vector3(0.04, 0.0, 0.0), Color(1.0, 0.97, 0.85))
 	_world.add_child(root)
 	n.self_modulate = Color(1, 1, 1, 0)
-	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; model zdalnego gracza stoi tam, gdzie go widać
-	# (`_vis_pos`, kilka px za pozycją z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy
-	# tor (trafienia liczy serwer z toru symulacji)
+	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; na stopniu i przy krawędzi model stoi na gruncie obok
+	# stóp ciała 2D (char3d.gd `ground_m`, `ground_x_m`); model zdalnego gracza stoi tam, gdzie go widać (`_vis_pos`, kilka px za pozycją
+	# z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy tor (trafienia liczy serwer z toru symulacji)
 	var drop := 0.0
+	var stand := Vector3.ZERO
 	var vis_off := Vector2.ZERO
-	var near := 40.0
 	for p in _rigs.keys():
-		if not is_instance_valid(p):
+		if not is_instance_valid(p) or int(p.get("player_id")) != int(n.get("shooter_id")) or (p as Node2D).global_position.distance_to(n.get("origin")) >= 40.0:
 			continue
-		var dist := (p as Node2D).global_position.distance_to(n.global_position)
-		if dist < 40.0:
-			drop = maxf(drop, float(_rigs[p].get("wade", 0.0)))
-			if dist < near:
-				near = dist
-				vis_off = _vis_pos(p) - (p as Node2D).global_position
-	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + Vector3(0.0, -drop, 0.0), n.global_position]
+		drop = float(_rigs[p].get("wade", 0.0))
+		vis_off = _vis_pos(p) - (p as Node2D).global_position
+		var c3 = p.get("c3d")
+		stand = Vector3(float(c3.ground_x_m), float(c3.ground_m), 0.0) if c3 != null else Vector3.ZERO
+	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + stand + Vector3(0.0, -drop, 0.0)]
 
 ## Kadłub mikrorakiety: cieniowany stalowy walec ze stożkiem, oś wzdłuż +X.
 func _rocket_body() -> Node3D:
@@ -3084,6 +3200,10 @@ func _rocket_body() -> Node3D:
 		body.add_child(mi)
 	return body
 
+## Część przesunięcia widocznej lufy `off`, która została w punkcie `at` (px) toru: pełne przy wylocie, zero po WADE_SHOT_BLEND_M lotu.
+func _shot_off(n: Node2D, off: Vector3, at: Vector2) -> Vector3:
+	return off * clampf(1.0 - (at.distance_to(n.get("origin")) + float(n.get("flown"))) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+
 func _sync_projectiles() -> void:
 	for n in get_tree().get_nodes_in_group("projectiles"):
 		if n is Node2D and not n.is_queued_for_deletion() and not _proj.has(n.get_instance_id()):
@@ -3100,13 +3220,13 @@ func _sync_projectiles() -> void:
 		var s2 := src as Node2D
 		# pozycja między krokami fizyki (projectile.gd `vis_pos`): przy obrazie szybszym niż 60 Hz pocisk nie skacze co krok
 		var at2: Vector2 = s2.call("vis_pos") if s2.has_method("vis_pos") else s2.global_position
-		var off: Vector3 = (pr[2] as Vector3) * clampf(1.0 - at2.distance_to(pr[3]) * PX / WADE_SHOT_BLEND_M, 0.0, 1.0)
+		var off := _shot_off(s2, pr[2], at2)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
 			var head: Vector2 = at2
 			var tail_at: Vector2 = head - (s2.get("direction") as Vector2) * float(s2.call("tracer_len_at", head))
 			var w: Vector2 = tr[2]
-			var a3 := Level3D.px_to_m(tail_at) + off + _shot_z(s2, tail_at)
+			var a3 := Level3D.px_to_m(tail_at) + _shot_off(s2, pr[2], tail_at) + _shot_z(s2, tail_at)
 			var b3 := Level3D.px_to_m(head) + off + _shot_z(s2, head)
 			_span_quad(tr[0], a3, b3, w.x)
 			_span_quad(tr[1], a3, b3, w.y)
@@ -5160,22 +5280,32 @@ func _cab_box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshI
 	parent.add_child(mi)
 	return mi
 
-## Broń z ekwipunku każdego gracza (główne, boczna, biała) i jej zamontowane części wczytywane w tle, zanim trafią do ręki (GunModel.warm).
-func _warm_loadouts() -> void:
+## Broń z ekwipunku każdego gracza (główne, boczna, biała) i ta do wzięcia (na ziemi, na stojaku), z zamontowanymi częściami, oraz rekwizyty
+## czynności (granat, apteczka, skaner…) wczytywane w tle, zanim trafią do ręki. Siatki broni, które rozdziela mechanizm, są też od razu
+## pocięte (GunModel.prepare): zrobione dopiero przy zmianie broni zatrzymywały obraz na 25–100 ms. Zwraca true, gdy wszystko jest gotowe.
+func _warm_loadouts() -> bool:
+	CharProps.warm()
+	var done := true
+	var lying: Array = []
+	for n in get_tree().get_nodes_in_group("pickups"):
+		if String(n.get("kind")) == "weapon":
+			lying.append(int(n.get("arg")))
 	for p in get_tree().get_nodes_in_group("players"):
 		var wc = p.get("weapons")
 		if wc == null:
 			continue
 		var ids: Array = (wc.get("loadout") as Array).duplicate() if wc.get("loadout") != null else []
 		ids.append(int(wc.get("melee_id")) if wc.get("melee_id") != null else -1)
+		if p.get("kit") != null:                                                  # `loadout` zdalnego gracza nie przychodzi z sieci, `kit` tak
+			ids.append_array([p.kit.x, p.kit.y, p.kit.z, int(p.weapon)])
 		ids.append(Weapons.TOOL)                                                  # kilof nosi każdy (B1)
+		ids.append_array(lying)
 		for id in ids:
 			if int(id) >= 0 and int(id) < Weapons.defs().size():
 				var key := String(Weapons.def(int(id)).key)
-				GunModel.warm(GUN_DIR + "gun_%s.glb" % key)
-				if wc.has_method("fit_of"):
-					for part in Parts.decode(key, int(wc.fit_of(int(id)))):      # zamontowane części (lufa RPK, bęben…): na starcie misji 143 ms
-						GunModel.warm(GUN_DIR + "gunpart_%s.glb" % String(part))
+				var parts: Array = Parts.decode(key, int(wc.fit_of(int(id)))) if wc.has_method("fit_of") else []
+				done = GunModel.prepare(key, parts, func(g: Node3D) -> void: PartsPose.new().bind(g, key)) and done
+	return done
 
 ## Skala renderu świata z ustawień (Settings.RENDER_SCALE_LIST): poniżej 100% viewport świata skaluje FSR 1. Warstwa graczy zostaje
 ## w pełnej rozdzielczości — postacie są małe na ekranie i rozmyłyby się pierwsze, a kosztują ok. 0,7 ms GPU w 4K.
@@ -6711,12 +6841,7 @@ func _warm_destruction(mat_id: String) -> void:
 	if _destr_warm_key.contains(key):
 		return
 	_destr_warm_key += key + ";"
-	if _destr_warm == null:
-		_destr_warm = Node3D.new()
-		_destr_warm.name = "DestructionWarm"
-		_destr_warm.position = Vector3(0.0, 0.0, -1.6)
-		_cam_a.add_child(_destr_warm)
-		_destr_warm_frames = 0
+	_destr_warm_root()
 	var tiny := Basis.from_scale(Vector3.ONE * 0.004)
 	if mat_id == "hitfx":
 		# D4: bryłki i drzazgi trafień (cieniowany materiał z kolorem wierzchołków), cieniowany obłoczek pyłu i tekstury śladów po kulach
@@ -6828,6 +6953,39 @@ func _warm_destruction(mat_id: String) -> void:
 	if rb != null:
 		rb.scale = Vector3.ONE * PX * 0.004
 		_destr_warm.add_child(rb)
+
+var _warm_kinds: Array = []                 ## rodzaje wrogów czekające na rozgrzewkę pod planszą (level.gd `late_kinds`)
+static var _kinds_done := {}                ## rodzaje już rozgrzane w tym uruchomieniu gry (scena, dane skóry i shader zostają w pamięci)
+
+## Wróg rodzaju, którego nie było na mapie od startu, zatrzymywał obraz na 0,05–0,4 s: wczytanie modelu, dane skóry i shader w jednej klatce.
+## Pod planszą powstaje po jednym modelu na klatkę, kilkumilimetrowy przed kamerą świata, i znika razem z nią (`_destr_warm_drop`).
+## True: ta klatka zbudowała model, plansza czeka.
+func _warm_next_kind() -> bool:
+	while not _warm_kinds.is_empty():
+		var k := String(_warm_kinds.pop_front())
+		if _kinds_done.has(k) or not Enemy3D.has_model(k):
+			continue
+		_kinds_done[k] = true
+		var e := Enemy3D.new()
+		e.life_seed = 87
+		if not e.setup(k, k == "stalker"):
+			e.free()
+			continue
+		_set_layer(e, LAYER_WORLD)
+		_destr_warm_root().add_child(e)
+		e.call("pose", 0.016, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)      # reszta danych powstaje dopiero przy pierwszej pozie
+		e.transform.basis = Basis.from_scale(Vector3.ONE * 0.004)
+		return true
+	return false
+
+func _destr_warm_root() -> Node3D:
+	if _destr_warm == null:
+		_destr_warm = Node3D.new()
+		_destr_warm.name = "DestructionWarm"
+		_destr_warm.position = Vector3(0.0, 0.0, -1.6)
+		_cam_a.add_child(_destr_warm)
+		_destr_warm_frames = 0
+	return _destr_warm
 
 func _destr_warm_sync() -> void:
 	if _destr_warm == null:
@@ -7130,7 +7288,7 @@ func _sync_fires() -> void:
 			var life_v = src.get("life")
 			var a := clampf(float(life_v) / 3.0, 0.0, 1.0) if life_v != null else 1.0
 			fire.scale = Vector3.ONE * lerpf(0.35, 1.0, a)
-			fire.visible = src.is_visible_in_tree()
+			fire.visible = src.is_visible_in_tree() and src.get("held") != true
 		else:
 			var on: bool = src.get("_active") == true
 			fire.visible = on
@@ -7719,6 +7877,10 @@ func clear_marks() -> void:
 	_marks_dug.clear()
 	if _damp != null and is_instance_valid(_damp):
 		_damp.clear()
+	for m in _dropped_mags:
+		if is_instance_valid(m["node"]):
+			(m["node"] as Node).queue_free()
+	_dropped_mags.clear()
 
 ## Liczba śladów w scenie (testy): [po kulach, osmalenia].
 func marks_count() -> Vector2i:
@@ -9196,7 +9358,7 @@ func _sync_world_fx(delta: float) -> void:
 	for pl in get_tree().get_nodes_in_group("placed"):
 		if pl.get("_hd") == null or not (pl is Node2D):
 			continue
-		if not (pl as Node2D).is_visible_in_tree():
+		if not (pl as Node2D).is_visible_in_tree() or pl.get("held") == true:
 			continue
 		var data: Dictionary = pl.get("_data")
 		var pc: Color = data["color"]
@@ -10873,7 +11035,8 @@ const ITEM_SCALE := {
 const ITEM_BACK := ["shelf", "table", "chair", "locker", "cot", "stool", "board", "results_board", "workshop", "tools_wall", "rack"]
 ## Głębia (z, m) przedmiotów stojących między płaszczyzną gry a meblami: sejf (skrzynia patrolu) stoi tuż za graczem, poza ślizgowym
 ## światłem latarki przy samej płaszczyźnie, a niski nie ginie w głębi jak meble z ITEM_BACK.
-const ITEM_Z := {"strongbox": -0.85, "strongbox_open": -0.85, "charger": -0.85}      # ładowarka (BATTERY_PLAN.md B3) też za graczem, który przy niej stoi
+## Generator (bryła 1,8 m w głąb) przodem ramy na −0,38 m: gracz staje przed nim, a nie w środku.
+const ITEM_Z := {"strongbox": -0.85, "strongbox_open": -0.85, "charger": -0.85, "generator": -1.1}      # ładowarka (BATTERY_PLAN.md B3) też za graczem, który przy niej stoi
 
 ## Każdy sprite z `ItemsHd.make` (grupa „items_hd”) dostaje w scenie 3D kartę z tym samym albedo i mapą normalnych: oświetlają ją światła 3D,
 ## rzuca cień na ścianę za sobą, łapie SSAO i mgłę — zamiast płaskiego rysunku 2D z osobnym oświetleniem nałożonego na obraz 3D.
@@ -12745,13 +12908,15 @@ func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 		_world.add_child(mi)
 		rig["contact"] = mi
 		blob = mi
-	var on_floor := p.has_method("is_on_floor") and bool(p.call("is_on_floor"))
+	var on_floor := p.has_method("_anim_grounded") and bool(p.call("_anim_grounded"))              # także u zdalnego gracza, którego ciało nie liczy `is_on_floor`
 	var k := 0.0 if _flat_aura or not on_floor or float(rig.get("wade", 0.0)) > 0.05 else 1.0
 	var bm := (blob as MeshInstance3D).material_override as ShaderMaterial
 	var cur := float(bm.get_shader_parameter("strength")) if bm.get_shader_parameter("strength") != null else 0.0
 	bm.set_shader_parameter("strength", move_toward(cur, ACTOR_CONTACT * k, 0.12))
 	(blob as MeshInstance3D).visible = cur > 0.01 or k > 0.0
-	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(0.0, 0.012, actor.position.z)
+	var c3 = p.get("c3d")
+	var at := Vector2(float(c3.ground_x_m), float(c3.ground_m) * (1.0 - float(c3.terrain_step_w))) if c3 != null else Vector2.ZERO      # pod modelem na stopniu i przy krawędzi; w ruchu przy stopach ciała
+	(blob as MeshInstance3D).position = Level3D.px_to_m(_vis_pos(p as Node2D)) + Vector3(at.x, at.y + 0.012, actor.position.z)
 
 ## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
 static func omni_fog_energy(aura: bool, pickup: bool) -> float:
