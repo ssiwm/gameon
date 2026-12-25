@@ -3,10 +3,13 @@ extends SceneTree
 ## grawitacja 900 px/s² przy zejściu z krawędzi), sonda gruntu jak player.gd `_foot_probe`, kamera jedzie za postacią. Linia gruntu
 ## rysowana tylko w tym podglądzie (narzędzie, nie gra). Zapisuje klatki PNG (30 kl./s); film składa ffmpeg:
 ##   godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st [--terrain=dig|dig12|gravel|slope|terrace|flat] [--speed=95] [--anim=run]
-##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--noterrain]
+##         [--char=male_scav] [--gun=m83] [--frames=120] [--zoom=8] [--label=TEKST] [--up] [--back] [--at=PX] [--hz=0.45] [--noterrain]
 ##   ffmpeg -y -framerate 30 -i C:/tmp/st/f_%03d.png -pix_fmt yuv420p st.mp4
 ## Teren: terrace — schodki terenu (16 px w dół co 32 px, pagórek 1.1 / 1.2), dig — schody wykopu po skosie (stopień 8 px co 8 px), dig12 — stopień 8 px co 12 px, gravel — zsyp żwiru (4 px co 4 px),
-## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę gładkiego skosu).
+## slope — gładki skos 40°. Najpierw płasko, potem schody w dół (z `--up` postać idzie w przeciwną stronę: w górę).
+## `--hz` — wysokość stóp w kadrze (0 góra, 1 dół). Pod górę gładkiego skosu ciało jedzie wolniej, jak w `move_and_slide` (player.gd `uphill_factor`).
+## `--moves=KLATKA:RUCH,…` — zmiana ruchu w klatce fizyki: 1 idzie, 0 stoi, -1 zawraca (patrzy dalej w tę samą stronę), j skacze, np. `--moves=20:1,38:0`.
+## `--back` — idzie tyłem (patrzy przeciwnie do ruchu); `--at` — początek w tym punkcie x, dla postoju przy krawędzi (krawędź pierwszego stopnia ma x = 0).
 const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 const W := 960
@@ -26,6 +29,12 @@ var _speed := 95.0
 var _zoom := 8.0
 var _terrain := "dig"
 var _up := false
+var _back := false
+var _at := NAN
+var _moves := {20: "1"}                      ## klatka → ruch (1, 0, -1, j)
+var _go := 0.0
+var _vx := 0.0                               ## px/s wzdłuż kierunku ruchu: rozpędza się, staje i zawraca jak w player.gd
+var _jump := false
 var _debug := "--debug" in OS.get_cmdline_user_args()
 var _dbgft := ""                            ## --dbgft=OD-DO: stan stóp (char3d `_ft`) w tych klatkach
 var _metrics := "--metrics" in OS.get_cmdline_user_args()
@@ -40,6 +49,8 @@ var _vy := 0.0                               ## px/s w górę
 var _air_t := 0.0                            ## s w powietrzu (jak player.gd `_c3_air_t`)
 var _air_vy := 0.0                           ## px/s: najszybsze spadanie w tym locie (siła lądowania)
 var _was_air := false
+var _leapt := false
+var _hz := 0.45
 var _cam := Vector2.ZERO                     ## px świata w środku kadru (wygładzony)
 
 func _initialize() -> void:
@@ -51,6 +62,8 @@ func _initialize() -> void:
 			_out = a.substr(6)
 		elif a.begins_with("--frames="):
 			_frames = int(a.substr(9))
+		elif a.begins_with("--hz="):
+			_hz = float(a.substr(5))
 		elif a.begins_with("--zoom="):
 			_zoom = float(a.substr(7))
 		elif a.begins_with("--anim="):
@@ -67,6 +80,14 @@ func _initialize() -> void:
 			label = a.substr(8)
 		elif a == "--up":
 			_up = true
+		elif a == "--back":
+			_back = true
+		elif a.begins_with("--moves="):
+			_moves.clear()
+			for m in a.substr(8).split(","):
+				_moves[int(m.get_slice(":", 0))] = m.get_slice(":", 1)
+		elif a.begins_with("--at="):
+			_at = float(a.substr(5))
 		elif a.begins_with("--dbgft="):
 			_dbgft = a.substr(8)
 		elif a == "--noterrain":
@@ -92,6 +113,7 @@ func _initialize() -> void:
 	root.add_child(_mark)
 	if not _c.setup(ch, gun):
 		push_error("setup nie powiodło się: %s" % ch)
+	_c.set_view_yaw(0.0)                                      # widok 3/4 (15°) przesuwa stopy w bok względem linii gruntu; w grze model 3D stoi w scenie bez niego
 	var l := Label.new()
 	l.text = label if label != "" else "%s  %s  %.0f px/s%s" % [_terrain, "w górę" if _up else "w dół", _speed, "" if _probe_on else "  (bez sondy)"]
 	l.position = Vector2(14.0, H - 30.0)
@@ -101,8 +123,11 @@ func _initialize() -> void:
 	_x = (FLAT + 140.0) if _up else -FLAT * 0.8
 	if _up:
 		_x = 160.0
-	_y = _ground(_x)
+	if not is_nan(_at):
+		_x = _at
+	_y = _support()
 	_cam = Vector2(_x, _y)
+	_c.back_run = _back and _speed > 0.0
 
 ## Grunt (px w górę) w punkcie x świata: płasko do 0, dalej schody w dół w stronę +x.
 func _ground(x: float) -> float:
@@ -128,14 +153,34 @@ func _probe(dx: float) -> float:
 func _support() -> float:
 	return maxf(maxf(_ground(_x - 5.0), _ground(_x + 5.0)), _ground(_x))
 
-func _process(_d: float) -> bool:
+## Klatka fizyki: ruch ciała, sonda i poza postaci — bez obrazu (używa jej też `test_leg_mesh.gd`).
+func _step() -> void:
 	_tick += 1
 	var dir := -1.0 if _up else 1.0
 	var moving := _anim == "run" or _anim == "crouch_walk"
-	if moving and _tick > 20:
-		_x += dir * _speed * DT
+	if _moves.has(_tick):
+		_jump = _moves[_tick] == "j"
+		if _jump:
+			_vy = 275.0
+		else:
+			_go = float(_moves[_tick])
+	if moving:
+		var want := _speed * _go
+		_vx = move_toward(_vx, want, (1500.0 if want == 0.0 else (2400.0 if want * _vx < 0.0 else 1100.0)) * DT)
+	if moving and absf(_vx) > 10.0:
+		var k := cos(atan(0.84)) ** 2 if dir * _vx < 0.0 and _terrain == "slope" and _x > 0.0 and not _jump else 1.0
+		_c.uphill_k = k
+		_c.back_run = _back != (_vx < 0.0)
+		var was_x := _x
+		_x += dir * _vx * k * DT
+		if _terrain != "slope" and _support() > _y + 0.5:          # ściana stopnia zatrzymuje ciało jak w grze, wyżej wchodzi się skokiem
+			_x = was_x
+			_vx = 0.0
+	else:
+		_c.uphill_k = 1.0
+		_c.back_run = false
 	var sup := _support()
-	if _y > sup + 0.01:                                       # zejście z krawędzi: ciało spada (jak CharacterBody2D z grawitacją)
+	if _y > sup + 0.01 or (_jump and _vy > 0.0):              # zejście z krawędzi: ciało spada (jak CharacterBody2D z grawitacją)
 		_vy -= GRAVITY * DT
 		_y += _vy * DT
 		if _y <= sup:
@@ -153,21 +198,25 @@ func _process(_d: float) -> bool:
 		if g >= -STEP_DOWN_PX and g <= 1.0:
 			gap = minf(gap, -g)
 	var stepping := gap <= 1.5 or (gap <= STEP_DOWN_PX and _air_t <= STEP_AIR_MAX)
-	var grounded := on_floor or stepping
+	if on_floor and _vy <= 0.0:
+		_jump = false
+	var grounded := on_floor or (stepping and not _jump)
 	var anim := _anim
 	if not grounded:
-		anim = "fall"
+		anim = "jump" if _vy > 0.0 else "fall"
 		_air_vy = maxf(_air_vy, -_vy)
+		_leapt = _leapt or _vy > 0.0
 	elif _was_air:
-		if _air_vy > 140.0:
+		if _air_vy > (60.0 if _leapt else 140.0):
 			_c.land_t = 0.0
 			_c.land_str = clampf(_air_vy / 420.0, 0.35, 1.0)
 		_air_vy = 0.0
+		_leapt = false
 	_was_air = not grounded
 	_c.air_vy = -_vy if not grounded else 0.0
 	_cam.x = _x                                               # kamera w poziomie dokładnie za postacią, w pionie wygładzona
 	_cam.y = lerpf(_cam.y, _support() - 4.0, 1.0 - exp(-6.0 * DT))
-	var feet := Vector2(W * 0.5 + (_x - _cam.x) * _zoom, H * 0.45 - (_y - _cam.y) * _zoom)
+	var feet := Vector2(W * 0.5 + (_x - _cam.x) * _zoom, H * _hz - (_y - _cam.y) * _zoom)
 	_c.position = feet
 	_mark.position = feet - Vector2(3.0, 3.0)
 	var pts := PackedVector2Array()
@@ -178,16 +227,19 @@ func _process(_d: float) -> bool:
 	while wx <= x_end:
 		var g := _ground(wx)
 		var sx := W * 0.5 + (wx - _cam.x) * _zoom
-		var sy := H * 0.45 - (g - _cam.y) * _zoom
+		var sy := H * _hz - (g - _cam.y) * _zoom
 		if not is_nan(prev) and absf(g - prev) > 0.01 and _terrain != "slope":
-			pts.append(Vector2(sx, H * 0.45 - (prev - _cam.y) * _zoom))
+			pts.append(Vector2(sx, H * _hz - (prev - _cam.y) * _zoom))
 		pts.append(Vector2(sx, sy))
 		prev = g
 		wx += step
 	_line.points = pts
 	_c._set_on_screen(true)
 	_c.terrain(-_y, Callable(self, "_probe") if _probe_on and grounded else Callable())
-	_c.update(DT, anim, dir, Vector2(dir, 0.0), _speed if moving and _tick > 20 else 0.0, true)
+	var face := -dir if _back else dir
+	if grounded and moving and absf(_vx) <= 10.0:
+		anim = "idle" if _anim == "run" else "crouch"
+	_c.update(DT, anim, face, Vector2(face, 0.0), absf(_vx), true)
 	if _metrics and _tick > 40:
 		var row := [_tick, _x, _y]
 		for side in ["Left", "Right"]:
@@ -208,6 +260,9 @@ func _process(_d: float) -> bool:
 			print("t%d %s ft=%s g=%+.2f clip_y=%+.3f ankle=%.3f gm=%+.2f u=%.2f" % [_tick, side[0], str(_c._ft[side]), _c._foot_g[side], (_c._clip_foot[side] as Transform3D).origin.y, _c._ankle_y, _gm(), fposmod(_c._phase / TAU, 1.0)])
 	if _debug and _tick > 20 and _tick < 90:
 		print("t%d x=%.1f y=%.1f sup=%.1f %s gL=%+.2f gR=%+.2f hip=%+.2f drop=%.2f steep=%.2f k=%.2f c=%.2f" % [_tick, _x, _y, sup, anim, _c._foot_g["Left"], _c._foot_g["Right"], _c.hip_terrain, _c.get("_reach_drop"), _c.get("terrain_steep"), _c._stride_k, _c.get("_cyc_rate")])
+
+func _process(_d: float) -> bool:
+	_step()
 	if _tick > 30 and _tick % 2 == 0:
 		root.get_texture().get_image().get_region(Rect2i(0, 0, W, H)).save_png("%s/f_%03d.png" % [_out, _saved])
 		_saved += 1

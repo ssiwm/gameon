@@ -16,6 +16,33 @@ func _ok(cond: bool, msg: String) -> void:
 	if not cond:
 		_fails += 1
 
+## Szew warg głowy: pary wierzchołków, które w spoczynku leżą w jednym miejscu, a w krzyku się rozchodzą.
+## Zwraca [liczba par, rozwarcie w krzyku (mm), największe rozejście w pozostałych kluczach mimiki (mm)].
+func _lips(body: MeshInstance3D) -> Array:
+	var mesh := body.mesh as ArrayMesh
+	var rest: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var shapes := {}
+	for k in MORPHS:
+		shapes[k] = mesh.surface_get_blend_shape_arrays(0)[body.find_blend_shape_by_name(k)][Mesh.ARRAY_VERTEX]
+	var first := {}
+	var pairs := 0
+	var opened := 0.0
+	var leak := 0.0
+	for i in rest.size():
+		if not first.has(rest[i]):
+			first[rest[i]] = i
+			continue
+		var j: int = first[rest[i]]
+		var gap: float = (shapes["scream"][i] - shapes["scream"][j]).length()
+		if gap < 0.002:
+			continue
+		pairs += 1
+		opened = maxf(opened, gap)
+		for k in MORPHS:
+			if k != "scream":
+				leak = maxf(leak, (shapes[k][i] - shapes[k][j]).length())
+	return [pairs, opened * 1000.0, leak * 1000.0]
+
 func _initialize() -> void:
 	# P0: shader PBR i klasyfikacja ról powierzchni
 	var sh := Char3D.PALETTE_SHADER
@@ -24,8 +51,8 @@ func _initialize() -> void:
 		"P0: PALETTE_SHADER ma Burley/GGX, mat_role, wade_wet, metallic_mul, wound_0..3 i energooszczędne light()")
 	_ok(Char3D.material_role("outfit", "outfit") == 0 and Char3D.material_role("Human.body", "body") == 1
 		and Char3D.material_role("Human.low-poly", "low-poly") == 2 and Char3D.material_role("braid", "braid") == 3
-		and Char3D.material_role("visor_glass", "visor_glass") == 4,
-		"P0: material_role rozróżnia strój(0), skórę(1), oczy(2), włosy(3) i wizjer(4)")
+		and Char3D.material_role("visor_glass", "visor_glass") == 4 and Char3D.material_role("mouth", "mouth") == 5,
+		"P0: material_role rozróżnia strój(0), skórę(1), oczy(2), włosy(3), wizjer(4) i wnętrze ust(5)")
 	_ok(Look.portrait_material(Look.code(0, 0, 0, 0, 0)) == null and Look.portrait_material(Look.code(0, 0, 0, 0, 4)) is ShaderMaterial,
 		"P0: Look.portrait_material — null dla standardowej palety, ShaderMaterial dla barwionych")
 
@@ -100,6 +127,16 @@ func _initialize() -> void:
 			and c._sk.get_bone_parent(c._sk.find_bone("eye_R")) == c._sk.find_bone("mixamorig_Head")
 		_ok(ok and body_bs == 6 and brow_bs == 6 and lash_bs == 6 and eye_par_ok,
 			"P2 %s: 6 morphów na ciele/brwiach/rzęsach (%d/%d/%d) i kości eye_L/eye_R pod Head" % [cn, body_bs, brow_bs, lash_bs])
+		# usta: szew rozchodzi się tylko w krzyku, wnętrze jest rysowane tylko przy otwartych ustach, a pasek hełmu idzie za brodą
+		var body := c._char_node.find_child("body", true, false) as MeshInstance3D
+		var lips := _lips(body)
+		_ok(int(lips[0]) >= 15 and float(lips[1]) >= 14.0 and float(lips[2]) < 0.1,
+			"P2 %s: klucz scream rozwiera wargi o %.1f mm (%d par na szwie), pozostałe klucze trzymają je razem (%.2f mm)" % [cn, lips[1], lips[0], lips[2]])
+		for _i in 6:
+			c.update(1.0 / 30.0, "idle", 1.0, Vector2(0.4, 0.0), 0.0, true, Color.WHITE)
+		var strap := c._char_node.find_child("helmet_strap", true, false) as MeshInstance3D
+		var strap_k := strap.find_blend_shape_by_name("scream") if strap != null else -1
+		var shut := c._mouth != null and not c._mouth.visible
 		# sprawdź reakcję _pose_face na krzyk i celowanie w górę
 		c.scream_t = 1.0
 		var eye_bi := c._sk.find_bone("eye_L")
@@ -110,6 +147,10 @@ func _initialize() -> void:
 		var eye_deg := rad_to_deg(eye_q0.angle_to(c._sk.get_bone_pose_rotation(eye_bi)))
 		_ok(scream_val > 0.7 and eye_deg > 3.0 and eye_deg < 22.0,
 			"P2 %s: krzyk napędza morph (%.2f) i oczy podążają za celowaniem (%.1f°)" % [cn, scream_val, eye_deg])
+		var open := c._mouth != null and c._mouth.visible and c._mouth.get_blend_shape_value(c._mouth.find_blend_shape_by_name("scream")) > 0.7
+		var strap_v := strap.get_blend_shape_value(strap_k) if strap_k >= 0 else 0.0
+		_ok(shut and open and strap_v > 0.7,
+			"P2 %s: wnętrze ust ukryte w spoczynku i widoczne w krzyku, pasek hełmu idzie za żuchwą (%.2f)" % [cn, strap_v])
 		c.free()
 
 	for cn in HAZMAT_CHARS:

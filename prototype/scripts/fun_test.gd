@@ -172,6 +172,8 @@ func _lure(ground: Dictionary) -> void:
 	check("uspokojenie kończy wabik bez komunikatu o świetle", second_lure and NoiseMgr.lure_left == 0.0 and breaks.size() == 1 and not Msg.has("hud.lure.light"))
 	NoiseMgr.lure_left = 0.01
 	await _ticks(3)
+	for _i in 2:                                         # wabik odlicza czas w _process, a trzy kroki fizyki mogą zmieścić się w jednej klatce
+		await get_tree().process_frame
 	check("wygaśnięcie wabika nie zgłasza światła", NoiseMgr.lure_left == 0.0 and breaks.size() == 1)
 	NoiseMgr.lure_broken_by_light.disconnect(on_light)
 	player.flashlight = flash0

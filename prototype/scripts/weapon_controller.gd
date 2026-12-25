@@ -171,6 +171,7 @@ var ammo_enabled := true          ## boty mają nieskończoną amunicję
 ## Strzelnica FPP (RANGE_FPS_PLAN.md, scripts/range3d/fp_mode.gd): obiekt z `range_shot(d, seed, extra)` i `braced()` — przejmuje strzał
 ## (zamiast pocisku 2D promień w tunelu 3D) i oparcie. Cała reszta (magazynek, przeładowania, zacięcia, lufa, podrzut) liczy się jak na misji.
 var range_sink: Object = null
+var mag_on_ground := false        ## to przeładowanie zostawiło podnoszalny magazynek (REALISTIC): widok nie upuszcza drugiego (view3d.gd)
 var practice := false             ## amunicja ćwiczebna (strzelnica): przeładowanie nie bierze naboi z zapasu, strzał nie zużywa broni
 var _mass_sig := ""               ## podpis ekwipunku, dla którego policzono `_mass` (kit_mass)
 var _mass := 0.0
@@ -190,6 +191,7 @@ var _buf_t := 0.0
 var _dry_latch := false
 var _rl_total := 0.0
 var _rl_left := 0.0
+var _rl_stage_u := -1.0           ## poprzedni postęp przeładowania (0..1) do wieloetapowego foley mechaniki
 var _rl_req := false
 var _rl_pending := 0
 var _rl_cap := 0                  ## ile naboi zmieści broń po tym przeładowaniu (WeaponDef.capacity: z nabojem w komorze o jeden więcej)
@@ -576,10 +578,9 @@ func _start_clear(d: WeaponDef) -> void:
 	_rl_pending = 0
 	_rl_total = (CLEAR_TIME + (DOUBLE_FEED_EXTRA if jammed(d.id) == "double" else 0.0)) * (1.0 - MASTERY_CLEAR_STEP * float(mastery_of(d.id)))
 	_rl_left = _rl_total
+	_rl_stage_u = -0.01
 	_begin_motion(Motion.RELOAD, d.id, _rl_total, Motion.CLEAR)
 	NoiseMgr.add_noise(NOISE_CLEAR, player.global_position, "reload")
-	if is_owner():
-		Audio.play_variant("reload_bolt", 1, Audio.BUS_WEAPONS, -8.0, 1.05)
 
 ## Rozgrzewa lufę jednym strzałem.
 func _heat_barrel(d: WeaponDef) -> void:
@@ -751,6 +752,11 @@ func _hand_tip(dir: Vector2, d: WeaponDef) -> Array:
 func eject_pos(dir: Vector2, d: WeaponDef) -> Vector2:
 	var ht := _hand_tip(dir, d)
 	return (ht[0] as Vector2).lerp(ht[1], d.eject_frac)
+
+## Przesunięcie widocznego modelu względem ciała 2D (px): na stopniu i przy krawędzi stoi na gruncie obok jego stóp. Tylko dla efektów.
+func _model_shift() -> Vector2:
+	var c3d = player.get("c3d")
+	return Vector2(float(c3d.ground_x_m), -float(c3d.ground_m)) * c3d.WP_PER_M if c3d != null and c3d.ready_ok else Vector2.ZERO
 
 # ---------------------------------------------------------------- reset / zestaw
 
@@ -1180,7 +1186,7 @@ func _remote_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 func _cosmetic_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2, eject_now: bool) -> void:
 	var parent: Node = player._fx_root()
 	if eject_now and d.casing > 0:
-		Vfx.casing(parent, eject_pos(dir, d), dir, d.casing >= 2)
+		Vfx.casing(parent, eject_pos(dir, d) + _model_shift(), dir, d.casing >= 2)
 	Vfx.smoke(parent, muzzle, dir)
 
 func _schedule_cycle(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
@@ -1198,7 +1204,7 @@ func _cycle_fx() -> void:
 		else:
 			Audio.play_variant_at(d.sfx_cycle, d.sfx_cycle_count, _cycle_muzzle, Audio.BUS_WEAPONS, d.sfx_vol - 8.0, 1.0)
 	if d.casing > 0:
-		Vfx.casing(player._fx_root(), eject_pos(_cycle_dir, d), _cycle_dir, d.casing >= 2)          # pompka: okno wyrzutowe w chwili przeładowania
+		Vfx.casing(player._fx_root(), eject_pos(_cycle_dir, d) + _model_shift(), _cycle_dir, d.casing >= 2)          # pompka: okno wyrzutowe w chwili przeładowania
 
 # ---------------------------------------------------------------- strzał: serwer i sieć
 
@@ -1492,14 +1498,16 @@ func try_reload(auto := false) -> bool:
 	_rl_wait = 0.0
 	_rl_cap = cap
 	tactical = false
+	mag_on_ground = false
 	_rl_out = MAG_OUT_AT if (d.mag_drop and Settings.realistic_handling and not swap) else -1.0
 	if d.reload_per_round:
 		_begin_round(d)
 	else:
 		_rl_total = (d.reload_time + (d.reload_empty_extra if mag_of(d.id) <= 0 else 0.0)) * mastery_mult(d.id)
 		_rl_left = _rl_total
-		_reload_sfx(d)
+		_rl_stage_u = -0.01
 		_begin_motion(Motion.RELOAD, d.id, _rl_total, Motion.EMPTY if mag_of(d.id) <= 0 else Motion.TACTICAL)
+		_reload_sfx(d)
 	NoiseMgr.add_noise(NOISE_RELOAD, player.global_position, "reload")
 	reload_started.emit(d.id)
 	return true
@@ -1508,17 +1516,62 @@ func try_reload(auto := false) -> bool:
 func _free_ammo(d: WeaponDef) -> bool:
 	return d.infinite or practice
 
+## Wieloetapowe foley przeładowania i zacięć (klipy `mech_*` z audio_manifest.gd): zsynchronizowane z fazą `reload_progress()`.
+func _uses_staged_reload_sfx(d: WeaponDef) -> bool:
+	return String(d.key) in ["m83", "p64", "spread12", "sokol6", "lr7", "hkm9", "widmo1", "ciegno6", "srut8", "gniew4"]
+
 func _reload_sfx(d: WeaponDef) -> void:
 	if d.reload_sfx == "":
 		return
 	if range_sink != null and bool(range_sink.call("clip_sounds", d)):
-		return                                             # strzelnica FPP: dźwięki mechaniki grają w klatkach klipu
+		return                                             # strzelnica FPP z rękami: dźwięki gra klip rąk
+	if _uses_staged_reload_sfx(d):
+		return                                             # wieloetapowe foley gra `_tick_reload_foley` w trakcie cyklu
 	if is_owner():
 		Audio.play_variant(d.reload_sfx, d.reload_sfx_count, Audio.BUS_WEAPONS, -8.0, 1.0)
+
+func _tick_reload_foley(d: WeaponDef) -> void:
+	if not is_owner() or player == null or player.is_bot:
+		return
+	if range_sink != null and bool(range_sink.call("clip_sounds", d)):
+		return
+	if not clearing and not _uses_staged_reload_sfx(d):
+		return
+	var prev := _rl_stage_u
+	var u := maxf(prev, reload_progress())        # przeładowanie taktyczne wydłuża czas w trakcie i cofa postęp — dźwięk nie gra drugi raz
+	_rl_stage_u = u
+	var cues: Array = []
+	var k := String(d.key)
+	if clearing:
+		cues = [[0.14, "mech_mag_in", 3, -11.0, 1.05], [0.46, "mech_bolt_back", 2, -7.0, 1.0], [0.74, "mech_bolt_fwd", 3, -6.5, 1.0]]
+	elif d.reload_per_round:
+		if k == "gniew4":
+			cues = [[0.16, "mech_mag_release", 2, -10.0, 0.85], [0.56, "reload_launcher", 1, -7.5, 1.0], [0.84, "mech_bolt_fwd", 3, -10.0, 0.85]]
+		else:
+			cues = [[0.18, "foley_gear", 3, -15.0, 1.1], [0.58, "reload_shell", 3, -7.5, 1.0]]
+	elif k in ["m83", "p64", "spread12", "sokol6"]:
+		var p_sc := 1.14 if k == "p64" else (0.90 if k == "spread12" else 1.0)
+		cues = [[0.10, "mech_mag_release", 2, -9.5, p_sc], [0.22, "mech_mag_out", 2, -8.5, p_sc], [0.66, "mech_mag_in", 3, -6.5, p_sc]]
+		if _action.w == Motion.EMPTY:
+			cues.append([0.81, "mech_bolt_back", 2, -7.5, p_sc])
+			cues.append([0.90, "mech_bolt_fwd", 3, -6.5, p_sc])
+		else:
+			cues.append([0.86, "mech_regrip", 2, -11.0, p_sc])
+	elif k in ["lr7", "hkm9", "widmo1"]:
+		var sfx_in := "reload_rail" if k == "widmo1" else "reload_cell"
+		var cnt_in := 1 if k == "widmo1" else 2
+		cues = [[0.14, "mech_mag_release", 2, -9.5, 0.88], [0.28, "mech_mag_out", 2, -9.5, 0.84], [0.66, sfx_in, cnt_in, -7.5, 1.0], [0.86, "mech_regrip", 2, -11.5, 0.95]]
+	elif k == "ciegno6":
+		cues = [[0.22, "foley_gear", 3, -11.0, 0.82], [0.64, "reload_bolt", 1, -7.5, 1.0]]
+	for c in cues:
+		var at := float(c[0])
+		if at > prev and at <= u:
+			Audio.play_variant(String(c[1]), int(c[2]), Audio.BUS_WEAPONS, float(c[3]), float(c[4]) * randf_range(0.97, 1.03))
 
 func _begin_round(d: WeaponDef) -> void:
 	_rl_total = d.reload_time * mastery_mult(d.id)
 	_rl_left = _rl_total
+	_rl_stage_u = -0.01
 	_rl_wait = 0.0
 	_begin_motion(Motion.RELOAD, d.id, _rl_total, Motion.ROUND)
 	_rl_req = true
@@ -1533,6 +1586,7 @@ func _tick_reload(delta: float) -> void:
 	var d := cur()
 	if clearing:
 		_rl_left -= delta
+		_tick_reload_foley(d)
 		if _rl_left <= 0.0:
 			if jammed(d.id) in ["misfire", "double"]:
 				mags[d.id] = maxi(0, mag_of(d.id) - 1)          # nabój z komory wylatuje na ziemię
@@ -1549,6 +1603,7 @@ func _tick_reload(delta: float) -> void:
 			_cancel_reload()
 		return
 	_rl_left -= delta
+	_tick_reload_foley(d)
 	if _rl_left > 0.0:
 		return
 	if d.reload_per_round:
@@ -1582,6 +1637,7 @@ func _mag_out(d: WeaponDef) -> void:
 	mags[d.id] = keep
 	if practice:
 		return                                             # strzelnica: magazynek z resztkami nie ląduje na podłodze kryjówki
+	mag_on_ground = true
 	var n := left if (ammo_enabled and not d.infinite) else 0
 	if n > 0:
 		dropped_mags += 1

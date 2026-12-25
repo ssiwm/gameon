@@ -400,6 +400,8 @@ func shot_basis() -> Basis:
 func range_shot(d: WeaponDef, seed: int, extra: float) -> void:
 	shots_fired += 1
 	player.range_shots += 1                                       # replikowane: błysk i strzał u innych graczy na strzelnicy
+	if view != null and is_instance_valid(view) and not d.is_continuous():
+		view.before_shot()
 	var hits := sim.shoot(eye(), shot_basis(), d, seed, extra)
 	if view != null and is_instance_valid(view):
 		view.on_shot(d, hits)

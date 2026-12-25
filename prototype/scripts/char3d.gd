@@ -24,11 +24,11 @@ static var ss := 4
 static var msaa := true
 ## Mapa normalnych (drugi przebieg renderu): światła 2D (latarka, flara) dają relief jak na sprite'ach HD. Kosztuje drugi render siatki; wyłączane w niskiej jakości.
 static var normals := true
-## Kołysanie warkocza (CHARACTER_QUALITY_PLAN.md Q1): kości `braid_*` z tools/char_mpfb.py prowadzi SpringBoneSimulator3D. Sam widok;
+## Kołysanie warkocza (CHARACTER_QUALITY_PLAN.md Q1): kości `braid_*` z tools/char_mpfb.py prowadzi `_step_braid`. Sam widok;
 ## w niskiej jakości wyłączone (warkocz sztywno za głową).
 static var braid_spring := true
 ## Sprężyny wiszącego ekwipunku (ANIM_QUALITY_PLAN.md A5 pkt 2): kości `gear_*` z tools/glb_gear_springs.py (maska przy biodrze scava,
-## torba i stetoskop medyka) prowadzi SpringBoneSimulator3D jak warkocz. Sam widok; w niskiej jakości i poza ekranem wyłączone,
+## torba i stetoskop medyka) prowadzi SpringBoneSimulator3D. Sam widok; w niskiej jakości i poza ekranem wyłączone,
 ## zwłoki (corpse3d.gd) wczytują model bez symulacji.
 static var gear_spring := true
 const GEAR_SPRING_R := 0.02                 ## m: promień końca łańcucha w zderzeniach
@@ -52,13 +52,18 @@ const CharClips := preload("res://scripts/char_clips.gd")
 const IdleLife := preload("res://scripts/idle_life.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
+const Props := preload("res://scripts/char_props.gd")
+const HandRelease := preload("res://scripts/hand_release.gd")
+
+## Części postaci poza modelem ciała: węzeł `_<nazwa>` powstaje w świecie Char3D, a widok (view3d.gd, range_others.gd) przepina go do aktora.
+const RIG_SLOTS := ["gun", "tool", "stowed", "holster", "sidearm", "hand_prop"]
 const CombatMotion := preload("res://art/char3d/anim/combat_motion.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
 static var _combat_motion: Dictionary = CombatMotion.CURVES
 
 ## Materiał modelu z paletą kolorów (look.gd, PALETTES): kolor + normalne + ORM (AO z AO_LIGHT_AFFECT, szorstkość, metaliczność),
-## jawna rola materiału (`mat_role`: 0 strój/ekwipunek, 1 skóra z wrap-diffuse, 2 oczy, 3 włosy, 4 szkło wizjera) zamiast heurystyki HSV,
+## jawna rola materiału (`mat_role`: 0 strój/ekwipunek, 1 skóra z wrap-diffuse, 2 oczy, 3 włosy, 4 szkło wizjera, 5 wnętrze ust) zamiast heurystyki HSV,
 ## która barwiła ciemną skórę `male_medic` i brudziła gałki oczne.
 ## Zużycie stroju w shaderze palety (`grime`): mniej nasycona, ciemniejsza tkanina i błoto od butów; dev `--noactorgrime`.
 const GRIME := 0.6
@@ -71,7 +76,7 @@ uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D orm_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform bool has_normal = false;
 uniform bool has_orm = false;
-uniform int mat_role = 0;                 // 0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera
+uniform int mat_role = 0;                 // 0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera, 5 = wnętrze ust
 uniform float metallic_mul = 0.0;         // mnożnik metaliczności z kanału B ORM (0 na starych GLB z B=1, 1 na modelach z maską metalu)
 uniform float ao_light = 0.6;             // udział AO w świetle bezpośrednim (jak enemy3d.gd AO_LIGHT)
 uniform float hue_target = -1.0;          // < 0: bez zmiany barwy
@@ -88,6 +93,17 @@ uniform float soil = 0.0;                 // 0..1: urobek na stroju po kopaniu (
 uniform vec3 soil_col = vec3(0.36, 0.29, 0.21);   // kolor pyłu ostatnio kopanego materiału (dig_materials.gd `dust`)
 uniform float rain_wet = 0.0;             // 0..1: strój przemoczony deszczem (view3d.gd `_sync_wet`, WEATHER_PLAN.md W6) — ciemniejszy i błyszczący
 uniform float wade_wet = 0.0;             // 0..1: zamoczenie butów i nogawek od brodzenia w wodzie / bagnie (view3d.gd `_sync_rigs`)
+uniform mat4 head_rest = mat4(1.0);       // układ szkieletu w pozie → poza spoczynkowa głowy (VERTEX jest już po skinningu)
+uniform mat4 neck_rest = mat4(1.0);       // to samo dla szyi
+uniform vec3 neck_pos = vec3(0.0);        // środek kości szyi w pozie spoczynkowej
+uniform vec4 neck_fix = vec4(0.0);        // x > 0.5: czysta skóra szyi (yzw = liniowe RGB, usuwa wyciek UV kamuflażu na male_scav); x < -0.5: wysunięcie skóry szyi nad kołnierz (female_scav)
+// wyspy UV ze skórą szyi na stroju male_scav (x0, y0, x1, y1), zmierzone na siatce modelu
+const vec4 NECK_UV[12] = vec4[](vec4(0.279, 0.047, 0.328, 0.103), vec4(0.716, 0.608, 0.749, 0.652), vec4(0.322, 0.005, 0.343, 0.039),
+	vec4(0.827, 0.974, 0.842, 0.997), vec4(0.159, 0.446, 0.175, 0.464), vec4(0.144, 0.639, 0.155, 0.651), vec4(0.002, 0.523, 0.012, 0.562),
+	vec4(0.348, 0.615, 0.363, 0.648), vec4(0.111, 0.519, 0.126, 0.539), vec4(0.312, 0.614, 0.323, 0.627), vec4(0.204, 0.595, 0.217, 0.608),
+	vec4(0.381, 0.776, 0.388, 0.789));
+const vec4 COLLAR_UV = vec4(0.296, 0.138, 0.406, 0.195);      // górny brzeg kołnierza: skóra wypieczona na tkaninie
+uniform float eye_open = 0.0;             // 0..1: krzyk male_scav — oko domalowane w miejscu gałki; tekstura ma tęczówkę w szparze nad nią, a tu biel
 varying float wy;                         // wysokość w świecie (m): krew gęstsza na tułowiu i ramionach niż na łydkach
 float bh(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -133,10 +149,25 @@ vec2 wound_eval(vec3 p, vec4 w, float wn, float speck, float glass_k) {
 	return vec2(wb, wc);
 }
 varying float ly;                         // wysokość nad początkiem modelu (stopy) [m]: błoto na nogawkach
-varying vec3 lpos;                        // lokalna pozycja wierzchołka w układzie szkieletu (strefy trafień krwi)
+varying vec3 lpos;                        // pozycja wierzchołka w układzie szkieletu, w pozie (plamy krwi: `_place_wounds` prowadzi je za kością)
+varying vec3 hpos;                        // pozycja w spoczynkowym układzie głowy
+varying vec3 npos;                        // pozycja w spoczynkowym układzie szyi (skóra szyi)
 void vertex() {
+	hpos = (head_rest * vec4(VERTEX, 1.0)).xyz;
+	if (mat_role == 1 && neck_fix.x < -0.5 && neck_pos.y > 0.1) {
+		vec3 nd = (neck_rest * vec4(VERTEX, 1.0)).xyz - neck_pos;
+		if (nd.y > -0.065 && nd.y < 0.075 && length(nd.xz) < 0.085) {
+			float jaw = dot(hpos.xy - vec2(0.067, 1.4926), vec2(0.497, 0.868));      // m nad linią żuchwy female_scav (glb_mouth.py FACES)
+			VERTEX += normalize(NORMAL) * 0.0036 * (1.0 - smoothstep(-0.030, -0.012, jaw));   // sama szyja: pod paskiem hełmu skóra zostaje na miejscu
+		}
+	}
 	wy = (MODEL_MATRIX * vec4(VERTEX, 1.0)).y;
 	ly = wy - MODEL_MATRIX[3].y;
+	if (mat_role == 1 && neck_fix.x > 0.5 && hpos.y > 1.745) {
+		// czubek głowy male_scav schowany pod hełm: przesunięcie w dół w układzie głowy
+		VERTEX -= vec3(head_rest[0].y, head_rest[1].y, head_rest[2].y) * (hpos.y - 1.745) * 0.42;
+	}
+	npos = (neck_rest * vec4(VERTEX, 1.0)).xyz;
 	lpos = VERTEX;
 }
 void fragment() {
@@ -146,6 +177,44 @@ void fragment() {
 	bool is_eye = (mat_role == 2);
 	bool is_hair = (mat_role == 3);
 	bool is_glass = (mat_role == 4);
+	bool is_mouth = (mat_role == 5);
+	float neck_mask = 0.0;
+	if (is_cloth && neck_fix.x > 0.5 && length(npos - neck_pos) < 0.18) {
+		// skóra szyi stroju to kilkanaście małych wysp UV; koszulkę i kołnierz na ich brzegach odcina barwa (skóra: jaśniejsza, czerwień wyraźnie nad zielenią)
+		float skin_px = smoothstep(0.075, 0.115, c.r) * smoothstep(1.32, 1.46, c.r / max(c.g, 0.001));
+		for (int i = 0; i < 12; i++) {
+			vec4 r = NECK_UV[i];
+			if (UV.x > r.x && UV.y > r.y && UV.x < r.z && UV.y < r.w) {
+				neck_mask = skin_px;
+			}
+		}
+		if (UV.x > COLLAR_UV.x && UV.y > COLLAR_UV.y && UV.x < COLLAR_UV.z && UV.y < COLLAR_UV.w) {
+			c = mix(c, vec3(0.062, 0.064, 0.044), skin_px);
+		}
+	}
+	float eye_ball = 0.0;
+	if (is_skin && eye_open > 0.001) {
+		// UV → mm od środka oka (x na zewnątrz twarzy, y w górę), osobno dla obu oczu; `down` — krok UV o 1 mm w dół policzka
+		bool left = UV.x > 0.5;
+		vec2 e = left ? vec2(-687.47, -2953.93) + UV.x * vec2(-1232.3, 2043.3) + UV.y * vec2(2128.5, 1123.2)
+			: vec2(408.89, 1104.30) + UV.x * vec2(-1850.8, 597.7) + UV.y * vec2(-597.5, -1808.9);
+		vec2 down = left ? vec2(-0.000371, -0.000215) : vec2(-0.000161, 0.000500);
+		float patch = 1.0 - smoothstep(0.86, 1.10, length((e + vec2(0.0, 0.8)) / vec2(16.5, 9.0)));
+		if (patch > 0.0) {
+			float gape = smoothstep(0.0, 0.8, eye_open);                      // dolna powieka schodzi ze szpary, a tęczówka za nią
+			float arch = max(1.0 - e.x * e.x / 196.0, 0.0);
+			float over = 6.0 * arch + 0.05 * e.x - e.y;                      // mm od brzegu górnej powieki i od brzegu dolnej
+			float under = e.y - mix(6.0, -5.4, gape) * arch - 0.05 * e.x;
+			float ring = length(e - vec2(0.0, mix(6.0, 0.2, gape)));
+			vec3 ball = mix(vec3(0.056, 0.040, 0.023), vec3(0.010, 0.008, 0.007), smoothstep(3.2, 5.6, ring)) * smoothstep(1.9, 2.5, ring);
+			ball = mix(ball, vec3(0.40, 0.34, 0.31) * (1.0 - 0.40 * smoothstep(7.0, 14.0, abs(e.x))), smoothstep(5.5, 6.2, ring));
+			ball *= mix(0.42, 1.0, smoothstep(0.0, 3.6, over));               // cień górnej powieki
+			vec3 lid = texture(albedo_tex, UV + down * (e.y + 11.5)).rgb;
+			c = mix(c, lid, patch * gape * smoothstep(0.0, 1.2, over));
+			eye_ball = smoothstep(0.0, 0.7, over) * smoothstep(0.0, 0.7, under);
+			c = mix(c, ball, eye_ball);
+		}
+	}
 	if (is_cloth && (hue_target >= 0.0 || sat_mul != 1.0 || val_mul != 1.0)) {
 		vec3 h = rgb2hsv(c);
 		// tylko nasycone piksele tkaniny/stroju dostają obrót barwy; szarości, czerń, biel i czerwony krzyż medyka zostają
@@ -194,18 +263,18 @@ void fragment() {
 		float blood_all = 0.0;
 		float core_all = 0.0;
 		if (damage > 0.001) {
-			// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami; rdzeń ciemniejszy, brzeg zaschnięty
+			// plamy krwi: szum w UV (stały na ciele), próg spada z obrażeniami — przy 1 HP realistyczne lokalne zacieki (~30% stroju, bez zalewania maski gazowej)
 			vec2 bp = UV * 9.0 + vec2(blood_seed, blood_seed * 0.63);
 			float n = bn(bp) * 0.55 + bn(bp * 2.3 + 5.0) * 0.3 + bn(bp * 5.1 + 11.0) * 0.15;
 			float zone = smoothstep(0.15, 1.1, wy);
-			float thr = 1.0 - damage * 0.62 - 0.1 * zone;
-			blood_all = smoothstep(thr, thr + 0.07, n) * (is_glass ? 0.45 : 1.0);
-			core_all = smoothstep(thr + 0.07, thr + 0.2, n);
+			float thr = 1.0 - damage * 0.42 - 0.08 * zone;
+			blood_all = smoothstep(thr, thr + 0.08, n) * (is_glass ? 0.22 : 1.0);
+			core_all = smoothstep(thr + 0.08, thr + 0.22, n);
 		}
 		if (wound_0.w > 0.001 || wound_1.w > 0.001 || wound_2.w > 0.001 || wound_3.w > 0.001) {
 			float wn = bn(UV * 16.0 + 19.0) * 0.60 + bn(UV * 44.0 + 3.0) * 0.40;
 			float speck = bn(UV * 88.0 + 7.0);
-			float gk = is_glass ? 0.55 : 1.0;
+			float gk = is_glass ? 0.35 : 1.0;
 			vec2 w0 = wound_eval(lpos, wound_0, wn, speck, gk);
 			vec2 w1 = wound_eval(lpos, wound_1, wn, speck, gk);
 			vec2 w2 = wound_eval(lpos, wound_2, wn, speck, gk);
@@ -216,19 +285,19 @@ void fragment() {
 			core_all = max(core_all, wc);
 		}
 		if (blood_all > 0.001) {
-			// dwuwarstwowa krew AAA (TLOU2/RE4R): szeroki matowy wsiąknięty brzeg ciemny oxblood + małe, ciemno-karmazynowe mokre jądro (zero keczupu!)
+			// dwuwarstwowa krew AAA (TLOU2/RE4R): matowy wsiąknięty brzeg ciemny oxblood + ograniczone ciemno-karmazynowe jądro (zero błyszczącej polewy!)
 			float weave_b = 0.82 + 0.34 * bn(UV * 195.0 + 17.0);
 			float bm = clamp(blood_all * weave_b, 0.0, 1.0);
-			vec3 dried = vec3(0.024, 0.0042, 0.0036);
-			vec3 fresh = vec3(0.052, 0.0020, 0.0019);
-			vec3 bcol = mix(dried, fresh, smoothstep(0.35, 0.85, core_all));
-			vec3 soaked = mix(c * vec3(0.20, 0.026, 0.022), bcol, 0.78 + 0.20 * core_all);
-			c = mix(c, is_cloth ? soaked : bcol, bm * 0.95);
+			vec3 dried = vec3(0.026, 0.0055, 0.0046);
+			vec3 fresh = vec3(0.050, 0.0030, 0.0028);
+			vec3 bcol = mix(dried, fresh, smoothstep(0.40, 0.88, core_all));
+			vec3 soaked = mix(c * vec3(0.24, 0.040, 0.034), bcol, 0.72 + 0.22 * core_all);
+			c = mix(c, is_cloth ? soaked : bcol, bm * 0.90);
 			if (is_cloth) {
-				blood_cloth = bm * (1.0 - 0.55 * smoothstep(0.45, 0.88, core_all));
-				blood_fresh = bm * smoothstep(0.48, 0.88, core_all);
+				blood_cloth = bm * (1.0 - 0.35 * smoothstep(0.55, 0.92, core_all));
+				blood_fresh = bm * smoothstep(0.62, 0.94, core_all) * 0.55;
 			} else {
-				wet = bm * (0.35 + 0.65 * core_all);
+				wet = bm * (0.10 + 0.22 * core_all);
 			}
 		}
 	}
@@ -240,31 +309,52 @@ void fragment() {
 		wet = max(wet, dw * 0.75);
 	}
 	if (wade_wet > 0.001 && is_cloth) {
-		// zamoczenie butów i nogawek od brodzenia w wodzie i bagnie (do ~0,75 m nad podeszwą)
+		// naturalne, matowo-wilgotne podsiąkanie nogawek nad lustrem wody (bez plastikowego połysku i bez ostrej czarnej kreski!)
 		float wn = bn(UV * 17.0 + 9.0) * 0.14;
-		float low_w = (1.0 - smoothstep(0.28 + wn, 0.76 + wn, ly)) * wade_wet;
-		c *= 1.0 - 0.42 * low_w;
-		wet = max(wet, low_w * 0.88);
+		float low_w = (1.0 - smoothstep(0.36 + wn, 0.68 + wn, ly)) * wade_wet;
+		c *= 1.0 - 0.32 * low_w;
+		wet = max(wet, low_w * 0.42);
+	}
+	if (is_glass) {
+		c = mix(c, vec3(0.085, 0.115, 0.105), 0.36);
+	}
+	if (neck_mask > 0.001) {
+		float tone_nk = bn(UV * 160.0 + 7.0) * 0.5 + bn(UV * 480.0 + 19.0) * 0.5;
+		vec3 nk_c = neck_fix.yzw * mix(vec3(0.95, 0.93, 0.91), vec3(1.04, 1.00, 0.96), tone_nk);
+		// zarost schodzi z żuchwy na szyję: brzeg siatki głowy nie odcina się od niej barwą
+		float jaw_y = dot(hpos.xy - vec2(0.029, 1.573), vec2(0.464, 0.886));
+		nk_c *= mix(vec3(1.0), vec3(0.45, 0.55, 0.55), smoothstep(-0.045, -0.008, jaw_y) * smoothstep(-0.100, -0.065, hpos.x));
+		c = mix(c, nk_c, neck_mask);
+	}
+	if (is_mouth) {
+		// wnętrze ust (tools/glb_mouth.py): U wybiera tkankę (jama, dziąsło, język, ząb), V to światło, jakie wpada tam przez usta
+		c = UV.x < 0.25 ? vec3(0.420, 0.085, 0.073) : (UV.x < 0.5 ? vec3(0.480, 0.145, 0.125) : (UV.x < 0.75 ? vec3(0.860, 0.300, 0.270) : vec3(0.370, 0.302, 0.210)));
+		c *= UV.y;
+		wet = 0.0;
+	}
+	if (is_skin) {
+		// Organiczna wariacja tonu skóry, subtelny rumieniec i mikro-ziarno (koniec woskowej skóry w zbliżeniach!)
+		float tone_n = bn(UV * 160.0 + 7.0) * 0.45 + bn(UV * 480.0 + 19.0) * 0.35 + bn(UV * 1100.0 + 31.0) * 0.20;
+		c *= mix(vec3(0.93, 0.91, 0.89), vec3(1.05, 1.00, 0.96), tone_n);
 	}
 	ALBEDO = c;
 	float skin_pore = 0.5;
 	if (is_skin) {
-		// R12 P1-6: Sub-milimetrowy mikro-detal porów skóry na pełnym atlasie UV postaci (1400× ≈ 0,6 mm, amplituda 0,032 — koniec 4 mm „kraterów/ospy” na prawym policzku!)
-		float p0 = bn(UV * 1400.0 + 11.0);
-		float px = bn(UV * 1400.0 + vec2(11.35, 11.0));
-		float py = bn(UV * 1400.0 + vec2(11.0, 11.35));
-		skin_pore = p0 * 0.60 + bn(UV * 2600.0 + 3.0) * 0.40;
+		float p0 = bn(UV * 1350.0 + 11.0);
+		float px = bn(UV * 1350.0 + vec2(11.35, 11.0));
+		float py = bn(UV * 1350.0 + vec2(11.0, 11.35));
+		skin_pore = p0 * 0.55 + bn(UV * 2600.0 + 3.0) * 0.45;
 		vec3 nm = has_normal ? texture(normal_tex, UV).xyz : vec3(0.5, 0.5, 1.0);
-		nm.xy = clamp(nm.xy + vec2(px - p0, py - p0) * 0.032, 0.0, 1.0);
+		nm.xy = clamp(nm.xy + vec2(px - p0, py - p0) * 0.095, 0.0, 1.0);
 		NORMAL_MAP = nm;
 	} else if (is_cloth) {
-		// mikro-splot tkaniny ripstop/brezentu w zbliżeniach (nadaje ostrość mundurom, opaskom i plecakom bez dodatkowych tekstur)
-		float w0 = bn(UV * 310.0 + 3.0);
-		float wx = bn(UV * 310.0 + vec2(3.45, 3.0));
-		float wy_n = bn(UV * 310.0 + vec2(3.0, 3.45));
+		// Ostry mikro-splot tkaniny ripstop/brezentu w zbliżeniach (wyciszony na gładkiej skórze szyi!)
+		float w0 = bn(UV * 420.0 + 3.0);
+		float wx = bn(UV * 420.0 + vec2(3.45, 3.0));
+		float wy_n = bn(UV * 420.0 + vec2(3.0, 3.45));
 		vec3 nm = has_normal ? texture(normal_tex, UV).xyz : vec3(0.5, 0.5, 1.0);
-		nm.xy = clamp(nm.xy + vec2(wx - w0, wy_n - w0) * 0.11, 0.0, 1.0);
-		NORMAL_MAP = nm;
+		nm.xy = clamp(nm.xy + vec2(wx - w0, wy_n - w0) * 0.18 * (1.0 - neck_mask), 0.0, 1.0);
+		NORMAL_MAP = mix(nm, vec3(0.5, 0.5, 1.0), neck_mask * 0.85);
 	} else if (has_normal) {
 		NORMAL_MAP = texture(normal_tex, UV).xyz;
 	}
@@ -276,12 +366,21 @@ void fragment() {
 		ROUGHNESS = o.g;
 		met = (is_cloth || is_glass) ? o.b * metallic_mul : 0.0;
 	} else {
-		ROUGHNESS = is_eye ? 0.14 : (is_glass ? 0.06 : 0.85);
+		ROUGHNESS = is_eye ? 0.14 : (is_glass ? 0.06 : (is_mouth ? mix(0.80, 0.34, UV.y) : 0.85));
 		met = is_glass ? 0.18 : 0.0;
 	}
+	ROUGHNESS = mix(ROUGHNESS, 0.10, eye_ball);
 	float is_cornea = (is_skin && ROUGHNESS < 0.14) ? (1.0 - smoothstep(0.08, 0.14, ROUGHNESS)) : 0.0;
 	if (is_skin && ROUGHNESS > 0.25) {
-		ROUGHNESS = clamp(ROUGHNESS + (skin_pore - 0.5) * 0.05 + 0.03, 0.30, 0.95);
+		ROUGHNESS = clamp(ROUGHNESS + (skin_pore - 0.5) * 0.08 + 0.07, 0.38, 0.96);
+	}
+	if (neck_mask > 0.001) {
+		AO = mix(AO, 0.94, neck_mask);
+		ROUGHNESS = mix(ROUGHNESS, 0.54, neck_mask);
+	}
+	if (is_glass) {
+		ROUGHNESS = min(ROUGHNESS, 0.08);
+		met = max(met, 0.28);
 	}
 	if (boot_zone > 0.001) {
 		ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, 0.72), boot_zone * 0.80);
@@ -417,6 +516,9 @@ var _acc_head_n: Node3D
 var _acc_back_n: Node3D
 var _acc_head_inv := Basis.IDENTITY
 var _acc_back_inv := Basis.IDENTITY
+var _gear_bag_bone := -1
+var _gear_bag_inv := Basis.IDENTITY
+var _gear_bag_sp2_off := Vector3.ZERO
 var _wounds: Array = []                      ## do 4 kierunkowych plam krwi Vector4(x, y, z, r) w układzie szkieletu
 var _wound_seq := 0
 var _skin_mats: Array = []                   ## [ShaderMaterial, bazowa tekstura albedo] — podmiana skóry w _apply_face
@@ -440,6 +542,41 @@ var _gun_n: Node3D
 var _tool: Node3D                             ## narzędzie na plecach (B1: kilof ma każdy), ukryte, gdy jest w dłoniach
 var _tool_n: Node3D
 var _tool_key := ""
+var _tool_low := PackedVector3Array()        ## skrajne punkty narzędzia (jego układ): leżącemu nie wchodzi w ziemię
+var _stowed: Node3D                           ## broń długa na plecach (ta z ekwipunku, której nie ma w dłoniach)
+var _stowed_key := ""
+var _stowed_info := {}                       ## info_with broni na plecach
+var _stowed_fit := 0
+var _stowed_notch := 0
+var _stowed_bolts := 0                       ## bełty w kuszy na plecach
+var _stowed_box := AABB()                    ## wymiary broni na plecach w jej układzie
+var _stowed_mats: Array = []
+var _stowed_wear := 0.0
+var _put_away := ""                          ## broń zdjęta z dłoni przy ostatniej zamianie: długa w drugiej fazie dobycia idzie jeszcze na plecy
+var _swing := {}                             ## broń długa z pleców w ruchu przy dobyciu: {xf, k} z `_draw_hands`, puste = leży na plecaku
+var _sidearm: Node3D                         ## P-64 w kaburze udowej
+var _sidearm_fit := 0
+var _sidearm_notch := 0
+var _sidearm_mats: Array = []
+var _sidearm_wear := 0.0
+var _holster: Node3D                         ## kabura udowa: zostaje na udzie po dobyciu pistoletu
+var _holster_look := ""                      ## postać, na której udo dopasowano opaski kabury
+var _holster_pin := []                       ## miejsca na stroju, po których idzie pasek kabury: pas biodrowy i nogawka pod nim (`_outfit_pins`)
+var _loop_out := Vector3.BACK                ## kierunek od pasa na zewnątrz w miejscu szlufki (osie jak w `_pinned`)
+var _holster_leg_inv := Basis.IDENTITY       ## spoczynkowa baza `RightUpLeg` (mocowanie kabury do uda)
+var _gun_box := AABB()                       ## wymiary trzymanej broni w jej układzie
+var _gun_hold_xf := Transform3D.IDENTITY     ## ostatnie położenie broni w dłoniach
+const NOD_SPEED := 240.0                     ## °/s: najszybszy ruch głowy do przeładowania i z powrotem
+var _nod := Vector3.ZERO                     ## °: pochylenie szyi, głowy i zwrot głowy do przeładowywanej broni
+var _gun_away := 0.0                         ## 0..1 broń z dłoni na plecach, gdy obie ręce są zajęte
+var _hand_prop: Node3D                       ## rekwizyt akcji (char_props.gd): w dłoniach i na ziemi obok postaci
+var _hand_prop_key := ""
+var _gear_y := 0.0                            ## sprężyna wtórnego podskoku ekwipunku na plecach (m)
+var _gear_vy := 0.0
+var _gear_sway := 0.0                         ## sprężyna przechyłu przy zwrocie / biegu (rad)
+var _gear_vsway := 0.0
+var _gear_hips_y := NAN
+var _gear_yaw := NAN
 var _normal_mat: ShaderMaterial
 var _cam: Camera3D
 var _sprite: Sprite2D
@@ -471,6 +608,7 @@ var _arm_hinge := {}                         ## strona → [oś zgięcia łokcia
 var _hand_rel := {}                          ## strona → orientacja dłoni względem przedramienia w spoczynku (do podziału skrętu nadgarstka)
 var _hand := {}                              ## strona → {"fix": Basis, "len": m, "thick": m}: układ anatomiczny dłoni zmierzony z siatki (_measure_hands)
 var _fing := {}                              ## strona → [[kość, obrót spoczynkowy, oś zgięcia w układzie kości, człon 1–3, kciuk?], …] (_measure_fingers)
+var _thumb_out := 0.0                        ## 0..1: lewy kciuk wyprostowany i odwiedziony (THUMB_OUT)
 var _curl := {"Left": 0.0, "Right": 0.0}     ## zacisk palców w tej klatce (0 = jak w spoczynku, 1 = pełny chwyt); ustawiają go pozy rąk
 static var _hand_cache := {}                 ## nazwa modelu → to samo (pomiar raz na model)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (1 = w prawo, −1 = w lewo); w połowie postać stoi przodem do kamery
@@ -480,15 +618,44 @@ var _turn_w := 0.0                          ## udział stóp zwrotu w celu stopy
 var _turn_feet := {}                        ## strona → stopa w świecie przy rozpoczęciu zwrotu (oś szkieletu obrócona o model_yaw)
 var _turn_first := "Left"                   ## stopa dostawiana jako pierwsza (dalej od swojej pozy postoju)
 var _foot_tgt := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}   ## cel stopy z ostatniej klatki (oś szkieletu)
+# wagi nakładek akcji (`_layer_step`): cele przychodzą z gry skokiem, a poza dochodzi do nich w ok. 0,1 s
+const STOW_AT := 0.44                        ## faza `draw_t`, w której odkładana broń zmienia się w dobywaną
+const LAYER_TIME := 0.10                     ## s: wejście i zejście nakładki
+const SCAN_REST := 0.5                       ## s po strzale, po których dłoń może wrócić do skanera
+const KNEEL_KINDS := ["heal_ally", "revive", "defib", "cleankit"]
+var _shot_age := 9.0                         ## s od ostatniego strzału
+var _fire_hold := 0.0                        ## 0..1 broń na linii strzału: 1 od razu przy strzale, gaśnie po ostatnim
+var _scan_w := 0.0                           ## 0..1 lewa dłoń ze skanerem (pistolet, maczeta)
+var _scream_w := 0.0                         ## 0..1 broń opuszczona przy krzyku
+var _scream_body := 0.0                      ## 0..1 odchylenie tułowia i głowy przy krzyku
+var _stun_s := 0.0                           ## `stun_w` bez skoku na początku
+var _stun_a := 0.0                           ## to samo dla rąk: 0, gdy trwa przeładowanie, cios albo rzut
+var _limp_a := 0.0                           ## 0..1 chwyt broni przy utykaniu
+var _elbow_dir := {}                          ## strona -> kierunek łokcia z poprzedniej klatki (`_wrist_pole`)
+var _pole_free := 0.0                        ## 0..1 łokieć dokładnie w podanym kierunku, bez dociągania do nadgarstka (dobycie, ogłuszenie)
+var _act_kind := ""                          ## ostatnia praca rąk: trwa, dopóki klip pracy nie zejdzie (gra czyści `work_kind` od razu)
+var _act_w := 0.0                            ## 0..1 waga pozy tej pracy
+var _place_w := 0.0                          ## 0..1 waga podkładania i jego ostatnia faza
+var _place_u := 0.0
+var _throw_w := 0.0                          ## 0..1 waga rzutu i jego ostatnia faza
+var _throw_u := 0.0
+var _shift_w := 0.0                          ## 0..1 waga przenoszenia ciężaru w postoju
+var _rl_was := -1.0
+var _rl_ramp := 0.08                         ## ułamek przeładowania odpowiadający ok. 0,07 s (wejście i zejście okien ruchu dłoni)
+var _curl_was := {"Left": 0.0, "Right": 0.0}
 var _snap_turn := false                     ## strzał od ostatniej klatki (`shot_fired`): obrót modelu kończy się od razu
 var _cam_c := 1.0                            ## −1..1: po której stronie modelu jest kamera (+1 = +Z, prawy bok); przy obrocie przechodzi płynnie przez 0
+var _yaw_c := 1.0                            ## jak `_cam_c`, dla zwrotu tułowia: w lewo broń palna trzyma prawy bark z tyłu
 var _grip_depth_offset := 0.0                ## poprzednia korekta głębokości: wybiera ciągłą gałąź rozwiązania IK
+var _grip_turn_t := 0.0                      ## s wygaszania limitu głębokości tuż po końcu obrotu, strzału z kuszy i jej ładowania (bez przeskoku w klatce zakończenia)
+var _still_t := 0.0                          ## s ciągłego postoju — opóźnia i łagodnie wprowadza `IdleLife.shift`
 var _pose_dt := 0.0                           ## s ostatniego `update` (prędkość korekty głębokości chwytu, `_fit_weapon_grips`)
 var model_yaw := 0.0                         ## rad: obrót modelu wokół pionu w widoku 3D (czyta view3d.gd zamiast odbicia lustrzanego)
 var _vis_aim := NAN                          ## rad: kąt broni modelu (goni kąt celowania sprężyną — broń ma bezwładność); NAN = pierwsza klatka
 var _vis_vel := 0.0                          ## rad/s
 var _last_recoil := 0.0
 var _stance := {}                            ## czy kuca → punkty postawy (biodra, kręgosłup, barki) do liczenia barków „nominalnych" (_stance_pts)
+var _nominal := {}                           ## [cel, czy kuca, pochylenie, zwrot] → barki nominalne: klatka pyta o te same kilka razy (_nominal_shoulders)
 var _posed := false                          ## pierwsza poza już policzona (drzewo klipów działa dopiero od pierwszej klatki)
 var _origin_x := 0.163                       ## oś ciała (m) — biodra w pozie spoczynkowej
 var _ankle_y := 0.077                        ## wysokość kostki na podłożu (m)
@@ -500,8 +667,19 @@ var _on_screen := true
 var gun_extra := 0.0                         ## rad — dodatkowy obrót lufy w dół (odrzut, dobycie, przeładowanie, zamach), względem kierunku patrzenia
 var gun_kick_px := 0.0                       ## px — cofnięcie broni wzdłuż lufy (odrzut)
 var reload_t := -1.0                         ## 0..1 trwającego przeładowania, <0 = brak (lewa dłoń sięga do magazynka)
+var sidearm_away := false                    ## P-64 leży na stole (ława, konserwacja): kabura pusta
+var draw_to := ""                            ## klucz dobywanej broni w pierwszej fazie dobycia
+var draw_t := -1.0                           ## 0..1 dwufazowego dobycia broni (0..0.44 chowanie poprzedniej, 0.44..1.0 podnoszenie nowej)
 var swing_t := -1.0                          ## 0..1 trwającego ciosu, <0 = brak
-var throw_t := -1.0                          ## 0..1 trwającego rzutu (flara, granat), <0 = brak: prawa ręka zamachem nad głową, broń schowana
+var throw_t := -1.0                          ## 0..1 trwającego rzutu (flara, granat), <0 = brak: warstwa `throw_overhand` + rekwizyt w dłoni
+var place_t := -1.0                          ## 0..1 podkładania miny / ładunku na podłożu (`place_ground`), <0 = brak
+var throw_prop := "flare"                    ## klucz modelu 3D w `art/items3d/<klucz>.glb` trzymanego przy rzucie / podkładaniu
+var work_kind := ""                          ## rodzaj pracy rąk: self_heal | heal_ally | revive | defib | cleankit | barricade | generator | safe | tape | corpse
+var work_dx := NAN                           ## m: odległość w przód do uruchamianego generatora (koniec linki rozrusznika), NAN = nieznana
+var ground_front := true                     ## przed postacią (ku kamerze) jest podłoga; false przy korycie torów
+var scan_on := false                         ## aktywny skaner „Sowa” — lewa dłoń trzyma `scanner.glb`
+var stun_w := 0.0                            ## 0..1 ogłuszenie (fala krzyku Kapłana): zachwianie i zasłona głowy
+var wade_depth := 0.0                        ## m zanurzenia stóp w wodzie / błocie (view3d.gd): wyższe unoszenie kolan i prześwit broni
 ## Reakcja na trafienie (ANIM_QUALITY_PLAN.md A1): `hit()` z player.gd daje impuls sprężynie drugiego rzędu (lekko niedotłumionej, ok. 0,35 s)
 ## na tułowiu (Spine1, Spine2, barki), głowie, ugięciu i biodrach. Kierunek z boku świata, z którego przyszło trafienie, wielkość wg rodzaju.
 ## Kolejne trafienia dodają się do bieżącego ruchu, z limitem kąta. Broń palna zostaje przy torze pocisku: ręce wybierają ruch barku.
@@ -606,6 +784,7 @@ var _ss_vmax := 0.0                          ## px/s szczyt prędkości z ostatn
 var _ss_prev := "idle"                       ## stan z poprzedniej klatki
 var back_run := false                        ## biegnie tyłem względem kierunku celowania: krok w przeciwną stronę, tułów odchylony
 var _back_w := 0.0                           ## 0..1 wygładzone `back_run` (klip „run_back” i odchylenie tułowia bez skoku przy zmianie kierunku)
+var _back_ph := 0.0                          ## ciągła faza 0..1 dla klipów biegu tyłem (startuje z fazy biegu przodem — brak przeskoku stóp przy zwrocie)
 ## Oddech i rozglądanie się na postoju i w kucaniu (warstwa „żywe ciało” jak u wrogów, IDLE_PLAN.md; CHARACTER_QUALITY_PLAN.md Q2) —
 ## na wierzchu klipu postoju, który sam niemal stoi w miejscu. Ziarno: `life_seed` (gracz: id peera), inaczej id obiektu.
 var life_seed := -1
@@ -630,8 +809,10 @@ const GAIT := {
 	"run": [0.95, 0.12, 0.8, 2.2, 0.6, 1.2],
 	"crouch_walk": [1.0, 0.18, 0.8, 1.9, 0.6, 1.7],
 }
+const BACK_LOW_STRIDE := 2.1                 ## marsz tyłem w kucaniu: najdłuższe rozsunięcie kroku nagrania (idzie drobnym krokiem)
 const GAIT_BACK := 1.1                       ## bieg tyłem: krótszy krok w szybszym tempie niż przodem
 const STRIDE_RATE := 6.0                     ## 1/s: jak szybko długość kroku goni docelową (bez skoku przy zmianie prędkości)
+const STAND_SPEED := 0.7                      ## klip grany wstecz: but stoi, gdy cofa się względem bioder co najmniej tą częścią prędkości podpory
 const STRIDE_SAMPLES := 32                   ## chwil klipu przy pomiarze długości kroku
 const JOG_MIX_STEP := 0.25                   ## co tyle udziału truchtu mierzona jest długość kroku mieszanki sprint + trucht
 static var _strides := {}                    ## „model|plik klipu:rev” → [m na cykl, środek toru stopy x: lewa, prawa] albo [] (brak klipu)
@@ -639,18 +820,24 @@ var _stride_k := 1.0                         ## bieżący mnożnik długości kr
 var _stride_c := {}                          ## stan kroku → [m na cykl, środek x lewej, prawej] dla tego modelu (z `_strides`)
 static var _gait_ev := {}                    ## ten sam klucz co `_strides` → strona → [faza początku podpory, faza końca, x stopy na początku, na końcu] albo {}
 var _gait_ev_c := {}                         ## stan kroku (nazwa jak w `_stride_c`) → zdarzenia z `_gait_ev`
+var _ev_back := false                        ## `_events_now` podało zdarzenia klipu tyłem: gra na własnej fazie `_back_ph`, a nie na `_phase`
+var _edge_flat := false                       ## bieg tyłem: but na krawędzi stopnia leży płasko, a dwa stopnie z rzędu to nie zbocze (`_ground_at`)
 ## Stopa w podporze przy ruszaniu i zatrzymaniu (`_plant_foot`)
 const PLANT_UP := 0.04                       ## m: stopa najwyżej tyle nad kostką postoju liczy się jako stojąca
+const UPHILL_RATE := 4.0                     ## 1/s: jak szybko tempo kroku dochodzi do prędkości na skosie
 const PLANT_BRAKE_V := 80.0                  ## px/s: poniżej tej prędkości zwalniający krok liczy się jako hamowanie (`_braking`)
 const PLANT_START_W := 0.9                   ## przy ruszaniu stopa trzyma się ziemi, póki klip kroku ma mniej niż tyle wagi
 const PLANT_END_W := 0.15                    ## przy zatrzymaniu stopa idzie krokiem, gdy klip kroku spadnie poniżej tyle wagi (krok kończy się ok. 0,3 s po zatrzymaniu, przed uspokojeniem postoju)
 const PLANT_MAX := 0.3                       ## m: przytrzymana stopa najwyżej tyle od stopy klipu, potem idzie krokiem
+const PLANTED_FROM := 0.55                   ## udział postoju i kucania w pozie, od którego stopy opadają z klipu na ziemię
 const PLANT_STEP_T := 0.16                   ## s: dostawienie stopy
 const PLANT_LIFT := 0.07                     ## m: uniesienie stopy przy dostawieniu (pełne od 15 cm odległości)
 var _travel := 0.0                           ## m: droga postaci wzdłuż osi x szkieletu
 var _plant := {"Left": NAN, "Right": NAN}    ## x świata (m, z `_travel`) stopy przytrzymanej w podporze albo NAN
 var _plant_u := {"Left": -1.0, "Right": -1.0} ## postęp dostawienia przytrzymanej stopy 0..1, -1 = trzymana / brak
 var _anim_key := "idle"                      ## stan, do którego idzie postać (argument `update`)
+var uphill_k := 1.0                         ## ustawia właściciel: jaka część prędkości poziomej zostaje przy ruchu pod górę skosu (player.gd `uphill_factor`)
+var _pace_k := 1.0                          ## `uphill_k` wygładzone (UPHILL_RATE), żeby tempo kroku nie skakało na załamaniu gruntu
 var _braking := false                        ## stan kroku, ale postać zwalnia poniżej `PLANT_BRAKE_V`
 var _speed_was := 0.0                        ## px/s: prędkość z poprzedniej klatki
 var push_strain := false                     ## stan „push”: napiera, a skrzynia stoi — krok kończy się w rozkroku i postać zapiera się mocniej (player.gd)
@@ -665,6 +852,7 @@ var reload_variant := Motion.TACTICAL
 var _combat_clip := ""
 var _parts_pose: PartsPose
 var _parts_pose_n: PartsPose
+var bow := PartsPose.Bow.new()                ## mechanizm CIĘGNO-6, trzymanej albo na plecach; `bow.rounds` podaje weapon_view.gd
 var recoil_px := 0.0                         ## px odrzutu broni (to samo co gun_kick_px, ale także po strzale poza przeładowaniem): wznos lufy i cofnięcie ciała
 var grabbed := false                         ## chwycony przez Pijawkę (player.gd): szamocze się, nogi dyndają nad ziemią
 var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynne wejście i wyjście)
@@ -696,6 +884,7 @@ const MANTLE_OUT := 0.22                     ## s: powrót nad pokład od minię
 var _air_t := 0.0                            ## s w powietrzu (od odbicia)
 var sink_m := 0.0                            ## m: o tyle opuszczamy model pod podłoże (czyta view3d.gd)
 var ground_m := 0.0                          ## m: cały model (z bronią) przesunięty w pionie do linii terenu względem stóp ciała 2D (− w dół; czyta view3d.gd)
+var ground_x_m := 0.0                        ## m: cały model przesunięty w poziomie (świat), gdy środek ciała 2D stoi już za krawędzią wysokiego progu (czyta view3d.gd)
 ## Praca przy stole warsztatu (WORKSHOP_IMMERSION_PLAN.md R2, player.gd `station`): postać obraca się półbokiem do ściany, pochyla nad blatem
 ## i opiera dłonie na jego przedniej krawędzi; bez broni w dłoniach. Ustawia player.gd co klatkę; przejście trwa WORK_TIME.
 var work := 0.0                              ## 0..1 — cel: pracuje przy stole
@@ -704,6 +893,25 @@ var work_lean := 0.0                         ## ° pochylenia tułowia nad blate
 var work_z := 0.0                            ## m: o ile postać podchodzi w głąb, ku stołowi (cel)
 var work_z_m := 0.0                          ## m: bieżące przesunięcie w głąb (czyta view3d.gd, jak mantle_z)
 var _work_w := 0.0                           ## 0..1 — bieżący udział pozy pracy
+var _care_w := 0.0                           ## 0..1 — klęczenie przy leżącym (`CARE_KINDS`)
+var _care_up_w := 0.0                        ## 0..1 — opatrywany stoi: ratownik klęka przed nim
+const CARE_KINDS := ["heal_ally", "revive", "defib"]
+const CARE_Z := -0.46                        ## m: krok w głąb, za leżącego
+const CARE_YAW := 0.62                       ## rad: obrót ku kamerze, nad leżącego
+const CARE_TIME := 0.22                      ## s
+const CARE_AHEAD := 0.36                     ## m: opatrywane miejsce tyle przed klęczącym
+const CARE_AHEAD_UP := 0.56                  ## m: to samo przy stojącym (udo kolegi)
+const CARE_STEP := 0.62                      ## m: o tyle ratownik przesuwa się (sam obraz) wzdłuż leżącego, ku jego klatce
+var care_at := Vector3.INF                   ## m: opatrywane miejsce względem stóp ratownika, osie świata (`care_for`); INF = nikogo w zasięgu rąk
+var care_solid := PackedVector2Array()       ## m: ciało i kilof leżącego z góry (x, z względem stóp ratownika, osie świata) — tu nie staną odłożone rzeczy
+var care_legs := 1.0                         ## +1: nogi rannego są dalej w stronę patrzenia ratownika, −1: za nim (po tej stronie stoi apteczka)
+var work_x_m := 0.0                          ## m: bieżące przesunięcie w poziomie do miejsca opatrywania (czyta view3d.gd, jak work_z_m)
+## Rozruch generatora: postać stoi przed maszyną (bryła ±GEN_HALF, przód korpusu na głębi GEN_FRONT) i obraca się ku niej.
+const GEN_YAW := 0.32                        ## rad
+const GEN_HALF := 0.95                       ## m
+const GEN_OUT := 0.20                        ## m: krok ku kamerze, żeby stopy i kolana były przed płozami i osłoną
+const GEN_FRONT := -0.45                     ## m: view3d.gd ITEM_Z „generator” + 0,64 m bryły
+var _gen_w := 0.0
 const WORK_TIME := 0.35                      ## s: wejście w pozę pracy i wyjście z niej
 const WORK_YAW := deg_to_rad(58.0)           ## obrót od boku ku ścianie (półbokiem do kamery — widać twarz z profilu i dłonie na blacie)
 const WORK_SPREAD := 0.17                    ## m: dłonie na blacie od środka (wzdłuż stołu)
@@ -744,34 +952,54 @@ var _push_w := 0.0                           ## 0..1 udział stanu „push” w 
 ## (°, + = knykcie wyżej niż nadgarstek; chwyt pistoletowy 12, szyjka kolby −8, rękojeść broni białej −50), grip_dy — przesunięcie dłoni tylnej wzdłuż
 ## chwytu (m, − = niżej: rękawica jest większa od pistoletu, więc trzyma go nisko, żeby zamek wystawał nad dłoń), follow — jak GUN_FOLLOW, dla tej broni.
 const WEAPON_POSE := {
-	"m83": {"reload": "mag", "radial": 0.30, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
-	"sokol6": {"reload": "mag", "radial": 0.31, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
+	"m83": {"reload": "mag", "radial": 0.31, "perp": 0.11, "side": -0.106, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
+	"sokol6": {"reload": "mag", "radial": 0.32, "perp": 0.11, "side": -0.106, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.0, "body": 1.0, "shoulder": true},
 	"p64": {"reload": "pistol", "follow": 0.8, "radial": 0.56, "perp": 0.16, "side": -0.21, "wrist": 10.0, "grip_dy": -0.010, "climb": 1.6, "body": 0.6},
-	"spread12": {"reload": "mag", "radial": 0.30, "perp": 0.11, "side": -0.088, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.2, "body": 1.3, "shoulder": true},      # od 1.7.313 półautomat na komorze AK z bębnem: chwyt pistoletowy, bez pompki
+	"spread12": {"reload": "mag", "radial": 0.31, "perp": 0.11, "side": -0.106, "wrist": 22.0, "grip_dx": 0.022, "grip_dy": 0.010, "climb": 1.2, "body": 1.3, "shoulder": true},      # od 1.7.313 półautomat na komorze AK z bębnem: chwyt pistoletowy, bez pompki
 	"srut8": {"reload": "shell", "cycle": "pump", "radial": 0.28, "perp": 0.10, "side": -0.092, "climb": 1.4, "body": 1.7, "lean": -2.0, "wrist": -8.0, "shoulder": true},
 	"lr7": {"reload": "cell", "radial": 0.30, "perp": 0.11, "climb": 0.5, "body": 0.5},
-	"hkm9": {"reload": "cell", "radial": 0.24, "perp": 0.20, "climb": 0.3, "body": 0.5, "lean": 3.0, "wrist": -8.0},
-	"gniew4": {"reload": "shell", "radial": 0.20, "perp": -0.03, "climb": 1.2, "body": 2.2, "lean": -6.0},
-	"widmo1": {"reload": "rail", "radial": 0.27, "perp": 0.10, "climb": 1.0, "body": 2.4, "lean": -6.0},
-	"ciegno6": {"reload": "bolt", "cycle": "bolt", "radial": 0.31, "perp": 0.10, "side": -0.078, "climb": 0.8, "body": 1.2, "wrist": -8.0, "shoulder": true},
+	"hkm9": {"reload": "cell", "radial": 0.34, "perp": 0.22, "side": -0.105, "wrist": 22.0, "grip_dx": 0.008, "grip_dy": -0.012, "climb": 0.3, "body": 0.5, "lean": 3.0},
+	"gniew4": {"reload": "shell", "radial": 0.28, "perp": 0.035, "wrist": 22.0, "grip_dy": -0.024, "climb": 1.2, "body": 2.2, "lean": -6.0},
+	"widmo1": {"reload": "rail", "radial": 0.34, "perp": 0.125, "wrist": 22.0, "grip_dy": -0.014, "climb": 1.0, "body": 2.4, "lean": -6.0},
+	"ciegno6": {"reload": "bolt", "cycle": "bolt", "radial": 0.33, "perp": 0.11, "side": -0.088, "climb": 0.8, "body": 1.2, "wrist": -8.0, "shoulder": true},
 	"maczeta": {"wrist": -50.0},
-	"kilof": {"wrist": -50.0},
+	"kilof": {"wrist": -50.0, "roll": 50.0},
 }
-## Kolba w barku (CHARACTER_QUALITY_PLAN.md Q6): broń z `shoulder` w WEAPON_POSE ma stopkę kolby tuż przed stawem barku, a nie przed
-## piersią, linię lufy wyżej (policzek przy kolbie), a głowa schodzi do kolby. Wylot rozgrywki liczy ta sama funkcja (`_gun_origin`).
-const SHOULDER_POCKET := 0.064                ## m: stopka kolby w dołku strzeleckim barku (otwarty kąt prawego łokcia i zero łamania nadgarstka w biegu!)
+## Kolba w barku (CHARACTER_QUALITY_PLAN.md Q6): broń z `shoulder` w WEAPON_POSE ma stopkę kolby w dołku strzeleckim barku.
+const SHOULDER_POCKET := 0.064                ## m: stopka kolby w dołku barkowym; `mag` w poziomie ma własną wartość w `_gun_origin`
 const SHOULDER_PERP := 0.042                  ## m: domyślny odstęp kolby w stromym celowaniu (gwarantuje 0 błędów `srut8 sweep` w `test_weapon_grips`)
-const CHEEK_NECK := 22.0                      ## °: skłon szyi opuszczający policzek bezpośrednio na grzbiet kolby (P1-4: prawdziwy cheek-weld stojąc!)
-const CHEEK_HEAD := -18.5                     ## °: ujemna wartość → wyprost głowy do poziomu (wzrok 0° prosto przez szczerbinkę i muszkę!)
-const CHEEK_ROLL := 16.0                      ## °: naturalny przechył głowy policzkiem ku kolbie na prawym barku
+const FAR_HOLD := ["spread12", "widmo1"]        ## łoże daleko przed barkiem: do dłoni przedniej dosięga też obojczyk
+const CHEEK_NECK := 32.0                      ## °: skłon szyi, który opuszcza policzek na grzbiet kolby
+const CHEEK_HEAD := -24.0                     ## °: ujemna wartość prostuje głowę do poziomu, żeby wzrok szedł wzdłuż przyrządów
+const CHEEK_ROLL := 22.0                      ## °: naturalny przechył głowy policzkiem ku kolbie na prawym barku
 const HEAD_FOLLOW_FREE := 0.3                ## ułamek kąta celowania, o który głowa dodatkowo idzie za celem bez kolby przy policzku
 const CHEEK_FOLLOW := 0.45                    ## ułamek kąta celowania, o który głowa dodatkowo idzie za lufą (oko na przyrządach)
 var _weld_w := 0.0                           ## 0..1 wygładzony „policzek przy kolbie” (broń z kolbą w rękach, bez przeładowania i ciosu)
+## Celowanie bronią palną (`_brace_back`, `_look_at_aim`): tułów, głowa i broń mieszczą się obok siebie, a rozgrywka liczy wylot po swojemu.
+const HIPS_BACK := Vector2(0.09, 0.18)       ## m: cofnięcie bioder w marszu w kucki przodem / tyłem — klip niesie je 20–28 cm przed kucaniem w miejscu
+const RUN_BACK := 0.05                       ## m: to samo w biegu przodem, żeby tułów mógł zostać pochylony
+const HIPS_UP := Vector3(0.05, 0.015, 0.075) ## m: o tyle wyżej biodra w marszu w kucki / w biegu przodem / tyłem; klipy schodzą 3–10 cm poniżej postawy w miejscu
+const AIM_LEAD := 0.03                       ## m: najwyżej tyle przed miejscem z rozgrywki zostają barki w ruchu
+const RUN_LEAN := 8.0                        ## °: z celem pionowo w górę tułów w ruchu odchyla się o tyle mniej niż w postoju, bo udo w kroku sięga trzonka kilofa na plecach
+const KNEEL_BACK := 0.05                     ## m: cofnięcie barków w kucaniu w miejscu z bronią długą
+const SEAT := Vector3(0.01, 0.06, 0.07)      ## m: x — stopka kolby tyle przed stawem barkowym; y — przy większej luce tułów już się nie cofa; z — najwyżej o tyle szuka jej obojczyk
+const WADE_BACK := 0.20                       ## m: najwięcej tyle broń cofa się nad wodą wzdłuż lufy do dołka barkowego
+const WADE_SEAT := 0.03                      ## m: brodząc, stopka kolby najwyżej tyle nad stawem barkowym
+const POCKET_Z := Vector2(0.04, 0.01)        ## m: broń długa najwyżej tyle od stawu barkowego ku osi ciała; y — w masce, której pochłaniacz sięga dalej od twarzy
+const GAZE_NECK := 0.42                      ## udział szyi w obrocie głowy ku celowi
+const NECK_LEAN := 30.0                      ## °: boczny przechył szyi, który przesuwa głowę od broni
+var _brace_w := 0.0                          ## 0..1 wygładzone „broń palna w rękach” dla powyższych
+var _room := 0.0                             ## m: na tyle cofnięcia barków w `_brace_back` pozwala broń długa
+var _knelt := 0.0                            ## m: o tyle `_brace_back` cofnęła barki w kucaniu; broń za nimi nie idzie
+var _long_w := 0.0                           ## 0..1 jak `_brace_w`, tylko broń długa
+var _seat_w := 0.0                           ## 0..1 kolba w dołku: prawym barkiem rządzi stopka, nie chwyt (tylko w `_pose_arms`)
 var _armed_now := true                       ## czy w bieżącej klatce postać trzyma broń (bez broni skręt tułowia jest naturalnie stonowany)
 const PALM_AT := 0.45                        ## środek dłoni: ułamek długości dłoni od nadgarstka (tam leży chwyt)
 const FINGERS := ["Index", "Middle", "Ring", "Pinky"]
 const FINGER_CURL := [74.0, 84.0, 60.0]      ## ° zgięcia członów palca przy pełnym chwycie (ciasne objęcie chwytu pistoletowego i P-64 bez szpar!)
 const THUMB_CURL := [48.0, 42.0, 28.0]       ## ° zgięcia członów kciuka (pewne objęcie grzbietu chwytu pistoletowego i łoża!)
+const THUMB_ALONG := {"p64": 24.0, "srut8": 34.0}        ## ° przywiedzenia prawego kciuka: leży wzdłuż zamka i szyjki kolby, zamiast sterczeć nad nimi
+const THUMB_OUT := 50.0                      ## ° odwiedzenia lewego kciuka przy pionowym chwycie niesionej broni: prosty kciuk leży obok drewna (`_thumb_out`)
 const CURL_RELAX := 0.30                     ## luźna dłoń: palce naturalnie, lekko ugięte
 const CURL_HOLD := 0.88                      ## dłoń przednia pod łożem: pewne, ścisłe objęcie drewnianego łoża AK-74 bez odstających palców
 const PISTOL_CLAVICLE_FOLLOW := 1.0          ## oburęczny chwyt z przodu: barki podążają za dłońmi także przy zwrocie i celowaniu w górę
@@ -793,7 +1021,14 @@ const SHOT_STEADY := Vector2(0.25, 0.45)     ## s od strzału: do x broń nie bi
 const GUN_FOLLOW := 0.5                      ## ile ruchu barku względem pozy nominalnej przechodzi na broń (1 = broń sztywno przy barku, 0 = nieruchoma w pozie nominalnej)
 const AIM_SPRING := 34.0                     ## 1/s: sztywność sprężyny, którą broń MODELU goni kierunek celowania (rozgrywka celuje od razu)
 const AIM_STEP := 1.0 / 120.0                ## s: najdłuższy krok całkowania tej sprężyny (dłuższa klatka dzieli się na podkroki)
+const MELEE_AIM := Vector2(0.8, 0.4)          ## część kąta celu, o którą obraca się tor prawej i lewej dłoni w ciosie (resztę bierze tułów)
+const SLASH_POLE := Vector3(-0.3, 0.4, 1.0)  ## łokieć w cięciu: wysoko i na zewnątrz, więc przedramię schodzi razem z ostrzem, a nadgarstek nie opada
 const MELEE_GUARD := 0.95                    ## rad: uniesienie ostrza w gardzie (broń biała w spoczynku)
+const MELEE_HOLD := Vector3(0.30, -0.23, 0.06)      ## m: rękojeść w gardzie względem prawego barku — przed ładownicami kamizelki, a nie w nich
+const MELEE_TWIST := Vector2(-240.0, 240.0)          ## °: zakres skrętu dłoni na broni białej (`_set_hand`): w zamachu skręt mija ±180, a przedramię ma iść dalej w tę samą stronę
+const ELBOW_SPEED := 2.5                     ## m/s: najszybszy obieg łokcia wokół linii bark–dłoń (4 cm na klatkę przy 60 kl./s)
+const ELBOW_WRIST_HARD := 0.105              ## cos 84°: dalej `_set_hand` odchyla dłoń od chwytu
+const ELBOW_KEEP := 0.10                     ## koszt odejścia od łokcia z poprzedniej klatki: przy dwóch równie dobrych ustawieniach zostaje to samo
 const GRIP_DEPTH_SPEED := 1.2                ## m/s: najszybsza zmiana korekty głębokości chwytu w trakcie zwrotu (`_fit_weapon_grips`) — bez przeskoku broni
 const TURN_TIME := 0.16                      ## s: obrót postaci przy zmianie kierunku (przodem do kamery)
 const TURN_STEP_T := 0.12                    ## s: krok jednej stopy po zwrocie na postoju (dwie stopy po kolei)
@@ -803,7 +1038,8 @@ const CROUCH_DROP := 0.48                    ## m: o tyle niżej są biodra w pr
 const SPINE_AIM := 0.13                      ## ułamek kąta celowania, o który pochyla się każda z trzech kości kręgosłupa
 const SPINE_AIM_UP := 0.060                    ## … i dodatkowo przy celowaniu w górę (rośnie z sinusem kąta): tułów odchyla się do tyłu, a głowa
                                              ## odsuwa się od rąk — bez tego przy celowaniu stromo w górę ręce zasłaniały twarz
-const BODY_YAW := -22.0                      ## °: tułów zwrócony ku kamerze — w obie strony (znak z `_cam_c`), więc po obrocie w lewo widać pierś,
+const SPINE_AIM_FREE := 0.35                 ## bez broni palnej tułów bierze w górę tylko tę część obu ułamków: resztę robią uniesiona garda i głowa
+const BODY_YAW := -22.0                      ## °: tułów zwrócony ku kamerze — w obie strony (znak z `_cam_c`, w lewo z bronią palną `_yaw_c`), więc po obrocie w lewo widać pierś,
                                              ## dłonie i broń, a nie plecak. Poza nominalna (rozgrywka) liczy go zawsze jak dla zwrotu w prawo, żeby wylot
                                              ## był lustrzany; różnicę (bark ok. 0,18 m dalej w przód przy zwrocie w lewo) wybierają ręce (GUN_FOLLOW).
 const AW_RATE := 13.0                        ## 1/s: tempo mieszania póz bazowych (przejścia ~80 ms)
@@ -871,9 +1107,16 @@ const RAG_ANKLE_SLACK := 10.0                ## °: ragdoll — palce na cząstc
 const ARM_SWAP_T := 0.25                     ## s: ręce przy upadku i wstawaniu przechodzą z ostatniej pozy (chwyt broni ↔ klip) zamiast skoku
 const ARM_SWAP_BONES := ["Shoulder", "Arm", "ForeArm", "Hand"]
 var _hold_was := false
+var _draw_was := -1.0                        ## `draw_t` z poprzedniej klatki
 var _arm_last := {}                          ## kość ręki → obrót lokalny z ostatniej klatki (przed ragdollem); dłoń — względem klatki piersiowej
 var _arm_snap := {}                          ## … zapamiętany w chwili zmiany (początek przejścia)
 var _arm_snap_t := -1.0                      ## s od zmiany, <0 = brak przejścia
+var _arm_snap_len := ARM_SWAP_T              ## s przejścia: krócej, gdy postać stoi (broń schowana albo wyjęta)
+const GUN_SNAP_T := 0.10                     ## s: szybki cios bronią białą zmienia model bez dobycia — ręce z nową bronią dochodzą z poprzedniego chwytu
+const GUN_BACK_T := 0.12                     ## s: … powrót na łoże broni długiej ma dłuższą drogę
+const SNAP_ARC := 0.17                       ## m: o tyle lewa dłoń wracająca na łoże mija broń po zewnętrznej
+var _gun_snap := false                       ## przejście po takiej zmianie: broń idzie za prawą dłonią
+var _arm_gun := ""                           ## broń w dłoniach w poprzedniej klatce
 var _hit_side := 0.0                         ## ostatnie trafienie: strona świata (`hit`)
 var _hit_kind := ""
 var _hit_t := INF                            ## s od ostatniego trafienia
@@ -902,7 +1145,11 @@ var _clip_foot := {}                         ## strona → Transform3D stopy z k
 ##    gdy czubek ją minie), a stopa w locie leci z wysokości oderwania na grunt przewidzianego lądowania (faza i tor stopy klipu
 ##    z `_stride_of`, prędkość postaci), nigdy pod grunt pod sobą;
 ##  - biodra schodzą niżej, gdy stopa w podporze (albo tuż przed lądowaniem) nie sięga gruntu wyprostowaną nogą — długi krok sprintu
-##    w dół skosu 45° ląduje ponad pół metra niżej niż biodra nad linią terenu.
+##    w dół skosu 45° ląduje ponad pół metra niżej niż biodra nad linią terenu;
+##  - stopa nie staje ponad biodrem: na stromym terenie krok skraca się ku ciału (`_foot_pull`), a z krawędzi stopnia stopa schodzi
+##    w kilka klatek (`rise`), nie spada w jednej;
+##  - na postoju model z bronią stoi na gruncie pod środkiem ciała (niski stopień), a za krawędzią wysokiego progu cofa się nad próg
+##    (`ground_x_m`); stopa, pod którą jest wyższy albo niższy stopień, dostawia się bliżej ciała.
 ## Sonda (player.gd `_foot_probe`) sięga 28 px w dół i 16 px w górę od stóp ciała; poza zasięgiem — NAN.
 const TERRAIN_DOWN := 2.2                    ## m: najniżej stawiana stopa względem stóp ciała (ciało nad schodami + stopień w dół)
 const TERRAIN_UP := 1.2                      ## m: najwyżej (stopa na wyższym stopniu za plecami, stok w górę)
@@ -910,8 +1157,48 @@ const HIP_TERRAIN_MAX := 0.45                ## m: na postoju biodra obniżone n
 const HIP_LINE_MAX := 1.6                    ## m: w ruchu biodra najwyżej tyle pod stopami ciała (linia terenu pod podskakującym ciałem 2D)
 const FOOT_HEEL := -0.07                     ## m: pięta względem kostki wzdłuż stopy (sonda gruntu)
 const FOOT_TOE := 0.17                       ## m: czubek stopy
-const FOOT_TILT_MAX := 24.0                  ## °: najmocniejsze nachylenie stopy do skosu gruntu
+const FOOT_TILT_MAX := 40.0                  ## °: najmocniejsze nachylenie stopy do skosu gruntu
+const FOOT_UNDER_HIP := Vector2(0.25, 0.14)  ## m: kostka stopy w kroku najmniej tyle pod stawem biodrowym (bieg, marsz w kucaniu)
+const FOOT_PULL_MAX := 0.6                   ## m: najdalsze skrócenie kroku ku ciału na stromym terenie
+const FOOT_PULL_RATE := Vector2(7.0, 2.5)    ## m/s: skrócenie i powrót do kroku klipu
+const FOOT_PULL_AHEAD := 0.09                ## s: stopa rusza ku ciału tyle wcześniej, bo na schodach w dół biodra zaraz będą niżej
+const PROBE_DOWN := 28.0                     ## px: zasięg sondy w dół (player.gd `FOOT_PROBE_DOWN`)
+const TELEPORT_PX := 48.0                    ## px: większy skok wysokości ciała w jednej klatce to przeniesienie, nie ruch
+const BODY_TICK := 0.0165                    ## s: tuż poniżej kroku fizyki (60 Hz)
+const PUSH_UP := Vector2(2.5, 60.0)          ## px + px/s: ciało stojące na ziemi podniesione w jednej klatce o więcej (osypisko, krok 4 px) — model staje od razu na nowym gruncie
+const PUSH_UP_RUN := 10.0                    ## px: to samo w ruchu (mniejsze podniesienie to stopień schodów)
+const LAND_EASE := 0.6                       ## wykładnik czasu ugięcia po lądowaniu (`_land_bend`): 1 = symetrycznie, mniej = szybsze ugięcie
+const LAND_TOUCH := 0.5                      ## px: ciało dotyka gruntu, gdy najwyższy punkt pod nim jest najdalej tyle pod stopami — otarcie o krawędź w locie to nie lądowanie
+const ROOT_UP_V := 5.0                       ## m/s: najszybciej tyle model podnosi się do dozwolonej głębokości pod stopniem po zatrzymaniu
+const STEP_HOLD := 0.025                     ## s: krótsza przerwa w kroku (zwrot) nie oddaje stóp postojowi
+const LAND_FAST := 60.0                      ## px/s: szybszy upadek dosuwa model do gruntu w tej samej klatce, w której zaczyna się ugięcie po lądowaniu
+const LAND_FIT_T := 0.05                     ## s: po dotknięciu ziemi model schodzi z wysokości ciała 2D na grunt pod stopami (na skosie 40° o 0,34 m)
+const ROOT_LAG := 0.20                       ## m: model na postoju najwyżej tyle pod gruntem, na którym ma stanąć
+const GROUND_FADE := 4.0                     ## m/s: powrót modelu do wysokości ciała po oderwaniu od gruntu (skok, chwyt, śmierć na stopniu)
+const EDGE_STEP := 2.0                       ## px: przed wysokim progiem stopa staje najwyżej tyle niżej niż ciało — schodzi dopiero razem z nim
+const FOOT_RISE_T := 0.055                   ## s: schodzenie stopy z krawędzi stopnia (stała czasowa)
+const FOOT_UP_V := 12.0                      ## m/s: najszybsze podnoszenie stopy w kroku względem terenu — na krawędź stopnia wchodzi ruchem, nie przeskokiem
+const FOOT_UP_AHEAD := 0.06                  ## s: pod górę stopa podnosi się na stopień, do którego ciało dojdzie za tyle
+const FOOT_OVER_LIM := 0.25                  ## m: stopa ściągana ku ciału podnosi się nad `_leg_lim` najwyżej tyle, zamiast sięgać nad biodro
+const FOOT_RISE_V := 9.0                     ## m/s: najszybsze schodzenie względem ciała, które samo zbiega albo spada
+const FOOT_BACK_V := 4.5                     ## m/s: ... w biegu tyłem, gdzie noga prostuje się za ciałem i spadek o stopień w jednej klatce widać najbardziej
+const FOOT_UP_BACK_V := 4.0                  ## m/s: najszybsze podnoszenie stopy w biegu tyłem w dół (stopnie są za nią, nie przed nią)
+const STAND_STEP := Vector2(0.42, 0.30)      ## m: na postoju stopa najwyżej tyle wyżej albo niżej niż grunt pod ciałem (stojąc, w kucaniu)
+const STAND_RATE := 2.5                      ## m/s: cofnięcie modelu nad próg i powrót stopy pod ciało w locie
+const FOOT_HALF := 1.9                       ## px: pół buta z zapasem — bliżej podstopnia model stoi na wyższym stopniu
+const STAND_EDGE := 0.04                     ## m: zapas od krawędzi stopnia przy wyborze miejsca stopy na postoju — kołysanie ciała go nie zmienia
+const STEP_RATE := 3.5                       ## m/s: przestawienie stopy na postoju
+const EDGE_DROP := 6.5                       ## px: na postoju grunt pod stopą niżej o więcej to krawędź (stopień 8 px, próg), nie zbocze
+const SLOPE_TOP := 0.10                      ## m: tyle pod stawem biodrowym kończy się najwyższy krok pod górę gładkiego zbocza (`_reach_slope`)
+const FOOT_FOLLOW := 2.0                     ## px na klatkę: najwięcej o tyle stopa sunąca do pozy idzie za gruntem zbocza, reszta wygładzona
+const LOWER_KEEP := 0.3                      ## model niżej o tę część stopnia zostaje po zatrzymaniu na dolnym, zamiast wchodzić na górny
+const BOOT_EDGE := 0.10                      ## m: bryła buta sięga tyle poza `FOOT_HEEL` i `FOOT_TOE` (z zapasem od ściany stopnia)
+const LOWER_FIT := 2.6                       ## px: bliżej podstopnia nawet złączone stopy nie mieszczą się na dolnym stopniu — model odsuwa się o brakującą część
+const LOWER_REACH := 6.0                     ## px: na dolnym stopniu model odsuwa się od podstopnia najwyżej o tyle
+const LEDGE_KEEP := 2.0                      ## px: tyle od krawędzi w dół model trzyma się na postoju, gdy środek ciała stoi jeszcze na stopniu
+const LEDGE_IN := 1.0                        ## px: za krawędzią wysokiego progu model staje tyle w głąb półki
 const FOOT_GROUND_RATE := 24.0               ## 1/s: wygładzenie gruntu pod stopą na postoju (krawędź stopnia pod stopą)
+const STAND_UP_RATE := Vector2(14.0, 25.0)  ## 1/s: na postoju stopy i model wchodzą na wyższy stopień, biodra nadążają za stopami — bez przysiadu
 const HIP_TERRAIN_RATE := 10.0               ## 1/s: wygładzenie obniżenia bioder na postoju
 const LINE_HALF := 12.0                      ## px: pół okna linii terenu (1 m) — na schodach wykopu (8 px) i żwiru (4 px) wielokrotność stopnia
 const LINE_SAMPLES := 13                     ## próbek gruntu w oknie linii terenu (co 2 px, średnia trapezami: na schodach 4, 8 i 12 px linia
@@ -925,10 +1212,75 @@ const DIP_K := 0.35                          ## amortyzacja lądowania z zeskoku
 const DIP_W := 16.0                          ## rad/s: sprężyna ugięcia bioder po lądowaniu (ok. 0,2 s ugięcie i powrót)
 const DIP_Z := 0.75                          ## tłumienie sprężyny ugięcia
 const DIP_MAX := 0.30                        ## m: najgłębsze ugięcie bioder
+const SMOOTH_PX := 0.6                       ## px: grunt pod środkiem buta najdalej tyle od linii pięta–czubek = gładkie zbocze (stopnie mają co najmniej 4 px)
+const SLOPE_TILT := 0.1                      ## rad: od takiego nachylenia grunt pod stopą w podporze to zbocze, a nie krawędź stopnia
+const SLOPE_FOLLOW := 3.5                    ## px na klatkę: o tyle stopa w podporze idzie za gruntem zbocza; większa różnica to stopień albo zsunięcie z krawędzi
+const KNEE_CLEAR := 0.12                     ## m: środek kolana najniżej tyle nad gruntem w marszu w kucki po stromym
+const KNEE_CLEAR_RUN := 0.08                 ## m: to samo w biegu po zboczu
+const KNEE_R := 0.09                         ## m: promień bryły kolana przy narożniku stopnia
+const KNEE_EDGE := 2.0                       ## px: różnica gruntu na promieniu kolana większa niż na zboczu 40° = narożnik stopnia
+const KNEE_LIFT := Vector2(0.10, 1.5)        ## m, m/s: najwyżej tyle stopa w locie czeka nad niższym stopniem, aż kolano minie narożnik; tempo opadania
+const KNEE_STEP_UP := 0.12                   ## m: na stopniach w kucki biodra idą co najmniej o tyle wyżej
+const KNEE_LIFT_V := 4.0                     ## m/s: tempo unoszenia
+const KNEE_LIFT_T := 0.06                    ## s: tyle po lądowaniu stopa może jeszcze czekać na kolano
+const KNEE_HIT := 0.03                       ## m: goleń wchodzi w krawędź głębiej: tylna stopa odrywa się od wyższego stopnia
+const KNEE_SWAY := 0.08                      ## m: schodząc w kucki po stopniach, biodra wychodzą tyle w stronę ruchu, dalej od wyższego stopnia
+const KNEE_SWAY_RATE := 8.0                  ## 1/s: tempo tego przesunięcia
+const KNEE_UP_MAX := 0.34                    ## m: najwięcej podniesienia bioder dla kolan
+const LEG_BACK := {"male_scav": Vector2(0.150, 0.14), "female_scav": Vector2(0.125, 0.12), "male_medic": Vector2(0.160, 0.14), "female_medic": Vector2(0.155, 0.13),
+	"male_hazmat": Vector2(0.130, 0.14), "female_hazmat": Vector2(0.110, 0.10)}      ## m: pięta za kostką i łydka za osią goleni (zmierzone na siatkach)
+const SEAT_BACK := {"male": Vector2(0.23, 0.19), "female": Vector2(0.165, 0.13)}      ## m: pośladki i spód uda za stawem biodrowym
+const SEAT_SIDE := 0.16                      ## m: pośladki od środka ciała w bok
+const CARRY_GAP := 0.0                       ## m: w kuckach niższa stopa idzie najwyżej tyle nad gruntem (`_foot_carry`)
+const CARRY_CALF := 0.02                     ## m: zapas dla pięty i łydki, które przy opuszczaniu stopy kładą się niżej
+const CARRY_MAX := 0.12                      ## m: najdalej tyle stopa się opuszcza; większy prześwit to skok albo zejście ze stopnia
+const CARRY_RATE := Vector2(8.0, 2.0)        ## m/s: opuszczanie i powrót
+const TOE_HOLD := 0.45                       ## m: najdalej tyle stojący nosek odsuwa się od kroku klipu (`_toe_hold`)
+const TOE_HOLD_REACH := 0.70                 ## m: ... i za stawem biodrowym
+const TOE_BACK := Vector2(0.055, 0.1)        ## s: tak szybko stopa wraca potem do kroku klipu; w zatrzymaniu wolniej
+const TOE_CLEAR := Vector3(0.05, 0.12, 0.4)  ## m: podeszwa stopy w locie tyle nad gruntem, gdy jest dalej niż y od miejsca oderwania i z od lądowania
+const TOE_LAND := Vector3(0.034, 0.05, 0.12)  ## s: tyle przed lądowaniem klipu stopa staje; od z dochodzi nad to miejsce i jest nad nim w y
+const TOE_START := 0.10                      ## s: po ruszeniu dojście nad miejsce lądowania narasta tyle, więc noga nie przeskakuje do niego z postoju
+const LATCH_GAP := Vector2(0.015, 0.03)      ## m: prześwit podeszwy, przy którym but w kuckach staje, i od którego się odrywa (`_foot_latch`)
+const LATCH_FAR := 0.45                      ## m: najdalej tyle stojący nosek odsuwa się od pozy
+const LATCH_REST := 0.04                     ## m: na postoju stopa stojąca dalej od pozy dostawia się krokiem
+const LATCH_REST_LAND := 0.08                ## m: ... po lądowaniu dalej, bo poza dochodzi jeszcze do postoju i krok byłby zbędny
+const LATCH_HIP := 0.18                      ## m: na stopniach kostka wyżej niż tyle pod biodrem — stopa odrywa się od półki
+const DROP_REACH := Vector2(3.0, 60.0)       ## px, px/s: w zeskoku w kucki stopa wyciąga się najwyżej tyle pod stopy ciała i tak szybko
+const LATCH_UP := 8.0                        ## m/s: najszybsze uniesienie stopy na stopień po zatrzymaniu
+const LATCH_SLOPE := Vector2(0.012, 0.005)   ## m: w marszu i na postoju but stoi na zboczu tyle nad linią gruntu (łydka leży tuż nad nim)
+const LATCH_V := 5.0                         ## m/s: najszybsze dosunięcie stopy w pionie do gruntu pod nowym miejscem
+const LATCH_T := Vector3(0.16, 0.18, 0.20)   ## s: powrót stopy do pozy w powietrzu: przy stopniach (i na postoju), na zboczu, na równym
+const LATCH_SOFT := 0.08                    ## s: w tym czasie od oderwania but nabiera prędkości klipu
+const LATCH_AIR := -0.05                     ## m (`ground_m`): niżej ciało jest w locie i obie stopy mogą się oderwać
+const LATCH_FAST := 6.0                      ## m/s: przy takiej prędkości klipu nad gruntem krok ma pełne uniesienie
+const LATCH_RUN := 11.0                       ## m/s: najszybszy ruch stopy w tym kroku
+const LATCH_AIR_FOOT := 0.05                  ## m: tak wysoko nad gruntem but jest już w powietrzu i `LATCH_REACH` obowiązuje od chwili oderwania
+const LATCH_REACH := 0.97                    ## długości nogi: najdalej tak wyciągnięta jest noga w tym kroku
+const LATCH_JUMP := 0.25                    ## m: najdalej tyle but cofa się na miejsce, w którym dotknął gruntu klatkę wcześniej
+const SWING_CLEAR := Vector2(0.09, 0.045)    ## m: tyle nad gruntem idzie but, który w biegu szybko się nad nim przesuwa: w locie i na początku podpory (dojeżdża jeszcze do miejsca)
+const SWING_REACH := 0.45                    ## w biegu tyłem w dół zbocza: taka część brakującego zasięgu nogi (`_reach_slope`) idzie w uniesienie
+const SWING_V := Vector2(3.0, 6.0)           ## m/s: od tej prędkości względem ziemi but zaczyna się unosić, i przy której jest w pełni uniesiony
+const SWING_DROP := 400.0                    ## m/s²: najszybszy spadek prędkości, z której liczy się uniesienie
+const SWING_RATE := Vector2(4.0, 1.0)        ## m/s: najszybsza zmiana tego uniesienia razem z ruchem pozy w tę samą stronę, i co najmniej tyle
+const LATCH_LIFT := 0.06                     ## m: uniesienie tego kroku
+const TOE_DOWN := 1.5                        ## m/s: najszybsze obniżenie tego prześwitu
+const SEAT_GAP := 0.01                       ## m: tyle nad zboczem
+const HIP_LIFT_V := 5.0                      ## m/s: najszybsze podniesienie bioder nad ziemię (`_hip_lift`)
+const HIP_SWAY_MAX := 0.16                   ## m: najdalej tyle biodra odsuwają się od ściany stopnia
+const STAND_UP_V := Vector2(5.0, 4.0)        ## m/s: najszybsze podniesienie stopy na wyższy stopień na postoju i w kuckach
+const HIP_DOWN_V := 2.5                      ## m/s: po zatrzymaniu biodra opadają na niższą stopę najwyżej tak szybko
+const LEG_CLEAR_MAX := 0.22                  ## m: najdalej tyle stopa odsuwa się od gruntu, w który wchodzi but albo łydka (`_leg_clear`)
+const LEG_CLEAR_RATE := Vector3(8.0, 1.2, 4.0)    ## m/s: odsuwanie w kroku, powrót, odsuwanie na postoju
+const KNEE_UP_RATE := Vector2(30.0, 1.2)     ## 1/s: podnoszenie i opadanie — wolne, żeby biodra nie falowały z każdym krokiem
+const DIP_CROUCH := 0.25                     ## część ugięcia w kucaniu: biodra są już nisko, kolano nie wchodzi w ziemię
 const BIG_FALL_VY := 30.0                    ## px/s: ciało 2D spada szybciej — zeskok z dużego stopnia (stopy w locie, nie w podporze)
 const ROOT_FEET := 0.30                      ## m: linia terenu najwyżej tyle poniżej / powyżej gruntu pod środkiem ciała
 const LINE_RATE := 20.0                      ## 1/s: wygładzenie linii terenu (krawędź wejścia na schody)
 const LAND_MARGIN := 0.05                    ## m: zapas długości stopy przy lądowaniu (pięta tuż za krawędzią stopnia nie wchodzi w jego narożnik)
+const BACK_MARGIN := -0.05                   ## m: ... stopy w kroku w biegu tyłem w dół: liczy się grunt pod środkiem buta
+const TOE_GRIP := 0.16                       ## m: tyle czubka buta leży na stopniu w biegu tyłem (`_toe_grip`)
+const TOE_EDGE := 2.0                        ## px: ... niższa krawędź to nierówność, nie stopień
 const LAND_RATE := 30.0                      ## 1/s: wygładzenie gruntu przewidzianego lądowania (przewidywany punkt przechodzi przez krawędź stopnia)
 const REACH_RATE := 5.0                     ## 1/s: wygładzenie zejścia bioder po sięgnięcie stopy
 const REACH_SLACK := 0.97                    ## noga sięga gruntu prawie wyprostowana (zapas na zgięcie kolana)
@@ -943,6 +1295,22 @@ var _terrain_w := 0.0                        ## 0..1 udział dopasowania do tere
 var _foot_abs := {}                          ## strona → px: wygładzony y gruntu pod stopą na postoju (świat)
 var _hip_abs := NAN                          ## px: wygładzony y, na który schodzą biodra na postoju (świat)
 var _line_abs := NAN                         ## px: wygładzony y linii terenu pod biodrami (świat)
+var _leg_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → m: odsunięcie stopy od gruntu (`_leg_clear`)
+var _carry := {"Left": 0.0, "Right": 0.0}    ## strona → m: opuszczenie stopy, która niesie ciężar (`_foot_carry`)
+var _toe := {"Left": {}, "Right": {}}        ## strona → nosek w marszu w kucki (`_toe_hold`): at — miejsce (m, z `_travel`), x — przesunięcie stopy (m), on — stoi, up — najmniejszy prześwit podeszwy (m)
+var _skim := {"Left": {}, "Right": {}}       ## bieg: {x — nosek w świecie, up — dodane uniesienie} (`_swing_clear`)
+var _land_on := false                         ## postój po lądowaniu: stopy stoją i dostawiają się po jednej (`_foot_latch`)
+var _latch := {"Left": {}, "Right": {}}      ## strona → styk buta z gruntem w kuckach (`_foot_latch`): at — miejsce noska (m, z `_travel`), u — postęp dostawienia, x — przesunięcie stopy względem pozy (m), pre — ono w tej klatce
+var _latch_y := 0.0                          ## y ciała w poprzedniej klatce (px)
+var _ankle_fix := {"Left": Basis.IDENTITY, "Right": Basis.IDENTITY}   ## strona → obrót stopy przez ograniczenie skrętu kostki w poprzedniej klatce
+var _leg_fin := {}                           ## strona → [cel kostki, kierunek kolana, obrót stopy] z tej klatki (`_hip_lift`)
+var _flat_g := 0.0                           ## px: grunt pod środkiem ciała, gdy wokół jest płasko
+var _uneven := false                         ## pod postacią i tuż obok nie jest płasko
+var _knee_lift := {"Left": 0.0, "Right": 0.0}   ## strona → m: uniesienie stopy w locie, żeby kolano minęło narożnik stopnia
+var _knee_hit := {"Left": 0.0, "Right": 0.0}    ## strona → m: ile kolano albo goleń wchodzi w stopień
+var _knee_sway := 0.0                        ## m: przesunięcie bioder w stronę ruchu (`KNEE_SWAY`)
+var _knee_land_t := {"Left": 0.0, "Right": 0.0}   ## strona → s od lądowania stopy
+var _knee_up := 0.0                          ## m: podniesienie bioder w marszu w kucki po stromym, żeby kolano nie wchodziło w zbocze (`_knee_clear`)
 var _reach_drop := 0.0                       ## m: dodatkowe zejście bioder, żeby stopa w podporze sięgnęła gruntu
 var _line_slope := 0.0                       ## nachylenie linii terenu w tej klatce (px w górę na px w prawo świata)
 var terrain_steep := 0.0                     ## 0..1 wygładzona stromizna terenu pod postacią w ruchu (1 = skos 45°): krótszy, szybszy krok
@@ -951,11 +1319,27 @@ var _v_skel := 0.0                           ## m/s: prędkość postaci wzdłu�
 var _cyc_rate := 0.0                         ## cykle kroku na sekundę w tej klatce (ze znakiem: bieg tyłem cofa fazę); 0 poza stanami kroku
 var _foot_g := {"Left": 0.0, "Right": 0.0}   ## strona → m: grunt pod stopą względem stóp ciała (+ w górę) w tej klatce
 var _foot_tilt := {"Left": 0.0, "Right": 0.0}   ## strona → rad: nachylenie stopy do gruntu (+ czubek w górę)
+var _foot_pull := {"Left": 0.0, "Right": 0.0}   ## strona → m: przesunięcie stopy wzdłuż osi szkieletu ku ciału (stromy teren, krawędź)
+var _foot_to := {"Left": 0.0, "Right": 0.0}     ## strona → m: wybrane miejsce stopy na postoju (cel `_foot_pull`)
+var _foot_spot := {"Left": [], "Right": []}     ## strona → miejsce, w którym but stoi (`_stand_ground`)
+var _foot_turn := ""                         ## strona, która właśnie się przestawia na postoju („” — żadna)
+var _foot_even := {"Left": 0.0, "Right": 0.0}   ## strona → 0..1: pod stopą w kroku jest gładkie zbocze (`_reach_slope`)
+var _reach_off := {"Left": Vector3.ZERO, "Right": Vector3.ZERO}      ## strona → przesunięcie stopy z `_reach_slope`; w locie wygasa z `_terrain_w`
+var _went_down := false                      ## ostatni krok prowadził w dół (schody, zbocze)
+var _no_step_t := 0.0                          ## s: od ostatniego kroku
+var _fit_on := false                         ## w tej klatce ciało stoi na gruncie z sondą (nie lot, upadek ani chwyt)
+var _fall_vy := 0.0                          ## px/s: prędkość spadania z ostatniej klatki lotu
+var _foot_grd := {}                          ## strona → px: grunt pod stopą (świat) w poprzedniej klatce
+var _foot_hop := {"Left": 0.0, "Right": 0.0}    ## strona → m: uniesienie stopy dostawianej na postoju
+var _root_abs := NAN                         ## px: wygładzony y gruntu, na którym model stoi na postoju (świat)
+var _leg_lim := INF                          ## px w górę względem stóp ciała: najwyższy grunt pod stopą w kroku (`FOOT_UNDER_HIP`)
+var _hip_keep := 0.0                         ## m: przesunięcie bioder względem modelu z ostatniej klatki na ziemi (wygasa w locie z `_terrain_w`)
 var hip_terrain := 0.0                       ## m: przesunięcie bioder do terenu w tej klatce (− w dół; test)
 var _line_riser := 0.0                       ## px: najwyższy podstopień w oknie linii terenu w tej klatce
 var _big_w := 0.0                            ## 0..1 udział trybu dużych stopni (model z ciałem 2D, zeskok z biegu)
 var _body_vy := 0.0                          ## px/s: prędkość ciała 2D w pionie (+ w dół), do wykrycia lądowania
 var _body_prev := NAN                        ## px: y ciała 2D w poprzedniej klatce
+var _body_dt := 0.0                          ## s od ostatniego ruchu ciała 2D (klatki obrazu między krokami fizyki)
 var _dip := 0.0                              ## m: ugięcie bioder po lądowaniu z zeskoku (≤ 0)
 var _dip_v := 0.0                            ## m/s
 var terrain_step_w := 0.0                    ## 0..1 udział kroku (linia terenu, blokada stopy) w tej klatce (test)
@@ -1157,8 +1541,6 @@ func _set_on_screen(v: bool) -> void:
 	_on_screen = v
 	if _gear_sim != null:
 		_gear_sim.active = v                                      # poza ekranem sprężyny ekwipunku nie liczą
-	if _braid_sim != null:
-		_braid_sim.active = v                                     # poza ekranem warkocz też nie liczy
 	var mode := SubViewport.UPDATE_ALWAYS if v else SubViewport.UPDATE_DISABLED
 	_vp.render_target_update_mode = mode
 	if _vpn != null:
@@ -1278,7 +1660,7 @@ static func palette_shaders(code: String = PALETTE_SHADER) -> Array:
 	sh_cut.code = cut_code.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
 	return [sh, sh_cut]
 
-## Rola powierzchni modelu gracza (0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera).
+## Rola powierzchni modelu gracza (0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera, 5 = wnętrze ust).
 static func material_role(mat_name: String, mesh_name: String = "") -> int:
 	var s := (mat_name + " " + mesh_name).to_lower()
 	if "low-poly" in s or "eye_ball" in s or "cornea" in s:
@@ -1289,6 +1671,8 @@ static func material_role(mat_name: String, mesh_name: String = "") -> int:
 		return 3
 	if "body" in s or "skin" in s:
 		return 1
+	if "mouth" in s:
+		return 5
 	return 0
 
 ## Materiał palety powierzchni modelu z jej StandardMaterial3D z GLB: kolor, normalne, roughness, AO i metaliczność, zużycie stroju
@@ -1355,7 +1739,7 @@ var _soil_col := Color(0.36, 0.29, 0.21)
 var _rain_wet := 0.0
 var _wade_wet := 0.0
 var _gun_wear := 0.0                         ## 0..1 zabrudzenie/zużycie trzymanej broni (Profile.condition / edge_of)
-var _gun_mats: Array = []                    ## [StandardMaterial3D, base_rough, base_albedo, base_metal] — osobne kopie na gracza
+var _gun_mats: Array = []                    ## [materiał, chropowatość, barwa, metaliczność] trzymanej broni — osobne kopie na gracza
 
 func _all_shader_mats() -> Array:
 	return _pal_mats if _acc_mats.is_empty() else (_pal_mats + _acc_mats)
@@ -1415,7 +1799,7 @@ static func _get_gun_wear_tex() -> ImageTexture:
 	var im := Image.create(128, 128, false, Image.FORMAT_RGBA8)
 	for y in 128:
 		for x in 128:
-			# Drobne kierunkowe rysy szczotkowanej oksydy i przetarcia kaburowe (subtelna ciemna stal — koniec białego „dalmatyńczyka”!)
+			# drobne kierunkowe rysy oksydy i przetarcia od kabury
 			var h1 := fposmod(sin(float(x) * 12.9898 + float(y) * 78.233) * 43758.5453, 1.0)
 			var brush := pow(maxf(0.0, sin(float(y) * 0.85 + float(x) * 0.06 + h1 * 0.9)), 14.0)
 			var rub := pow(maxf(0.0, sin(float(x) * 0.09) * cos(float(y) * 0.28 + 0.7)), 6.0)
@@ -1425,25 +1809,30 @@ static func _get_gun_wear_tex() -> ImageTexture:
 	return _gun_wear_tex
 
 func _sync_gun_surface() -> void:
-	for entry in _gun_mats:
+	_sync_surface(_gun_mats, _gun_wear)
+	_sync_surface(_stowed_mats, _stowed_wear)
+	_sync_surface(_sidearm_mats, _sidearm_wear)
+
+func _sync_surface(mats: Array, wear: float) -> void:
+	for entry in mats:
 		var sm: StandardMaterial3D = entry[0]
 		if not is_instance_valid(sm):
 			continue
 		var base_r: float = float(entry[1])
 		var base_c: Color = entry[2]
 		var base_m: float = float(entry[3]) if entry.size() > 3 else 1.0
-		var r := clampf(base_r + 0.45 * _gun_wear, 0.08, 1.0)
+		var r := clampf(base_r + 0.45 * wear, 0.08, 1.0)
 		r = lerpf(r, r * 0.62, _rain_wet)
 		r = lerpf(r, minf(1.0, r + 0.18), _soil * (1.0 - 0.5 * _rain_wet))
 		sm.roughness = r
-		sm.metallic = lerpf(base_m, base_m * 0.18, _gun_wear)
-		sm.metallic_specular = lerpf(lerpf(0.60, 0.08, _gun_wear), 0.80, _rain_wet)
-		var c := base_c.lerp(Color(0.24, 0.21, 0.18, base_c.a), _gun_wear * 0.60)
+		sm.metallic = lerpf(base_m, base_m * 0.18, wear)
+		sm.metallic_specular = lerpf(lerpf(0.60, 0.08, wear), 0.80, _rain_wet)
+		var c := base_c.lerp(Color(0.24, 0.21, 0.18, base_c.a), wear * 0.60)
 		c = c.lerp(Color(c.r * 0.78, c.g * 0.78, c.b * 0.78, c.a), _rain_wet * 0.4)
 		c = c.lerp(Color(_soil_col.r, _soil_col.g, _soil_col.b, c.a), _soil * 0.30)
 		sm.albedo_color = c
-		# Metaliczne przetarcia oksydy WYŁĄCZNIE na powierzchniach metalowych (drewno/bakelit bez białych plam!)
-		if _gun_wear > 0.35 and base_m > 0.4:
+		# przetarcia oksydy tylko na metalu (na drewnie i bakelicie wychodziły białe plamy)
+		if wear > 0.35 and base_m > 0.4:
 			sm.detail_enabled = true
 			sm.detail_blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 			sm.detail_albedo = _get_gun_wear_tex()
@@ -1619,6 +2008,15 @@ func _rebuild_accessories() -> void:
 	var b_pair := _spawn_acc(Look.back_model_path(_back_acc), shaders)
 	_acc_back_node = b_pair[0]
 	_acc_back_n = b_pair[1]
+	if _back_acc == 3 and _acc_back_node != null:
+		# wspornik modelu jest pod szelkę plecaka; na pasie biodrowym latarnię trzyma szlufka
+		for h: Node3D in [_acc_back_node, _acc_back_n]:
+			if h == null:
+				continue
+			var mount := h.find_child("mount_strap", true, false) as Node3D
+			if mount != null:
+				mount.visible = false
+		_acc_back_node.add_child(Props.belt_loop())
 	_apply_palette()
 	_apply_damage()
 	_apply_wounds()
@@ -1663,8 +2061,9 @@ func _pose_accessories() -> void:
 		if _acc_head_n != null and is_instance_valid(_acc_head_n):
 			_acc_head_n.transform = xf
 	if _acc_back_node != null and is_instance_valid(_acc_back_node) and _b.has("Spine2"):
-		var gp := _gp(_b["Spine2"])
-		var b := gp.basis.orthonormalized() * _acc_back_inv
+		var pf_b := _pack_frame()
+		var p_orig: Vector3 = pf_b[0]
+		var b: Basis = pf_b[1]
 		var bx: float = float(fit["back_x"])
 		var mx: float = float(fit["mid_x"])
 		var sz: float = float(fit["side_z"])
@@ -1672,26 +2071,110 @@ func _pose_accessories() -> void:
 		var bsc := 0.90 if _char_name.begins_with("female") else 0.96
 		var boff := Vector3(bx, by, 0.0)
 		if _back_acc == 1:
-			# Radio R-107 przypięte 2 taśmami z tyłu dolnej/środkowej sekcji plecaka/butli (omija zawory O2 i krzyż medyka!)
-			boff = Vector3(bx + 0.008, by - (0.04 if is_med else 0.02), -0.02 if is_med else 0.0)
+			boff = Vector3(bx + 0.008, by - (0.04 if is_med else 0.02) + _gear_y * 0.45, -0.02 if is_med else 0.0)
 		elif _back_acc == 2:
-			# Flary przypięte 2 taśmami do lewej ścianki bocznej plecaka / lewej butli (ciasno na kieszeni bocznej!)
-			boff = Vector3(mx - 0.018, by + 0.055, -sz + (0.024 if is_med else 0.012))
+			boff = Vector3(mx - 0.018, by + 0.055 + _gear_y * 0.45, -sz + (0.024 if is_med else 0.012))
 		elif _back_acc == 3:
-			# Latarnia na karabińczyku i D-ringu: na Hazmacie wyraźnie na zewnętrznej bocznej obejmie prawej butli (P1-5: 100% widoczna z tyłu!)
-			if is_haz:
-				boff = Vector3(bx + 0.045, by + 0.045, sz + 0.032)
-			else:
-				boff = Vector3(mx - 0.008, by + 0.065, sz - (0.018 if is_med else 0.010))
-		var xf := Transform3D(b.scaled(Vector3(bsc, bsc, bsc)), gp.origin + b * boff)
+			_place_lantern()
+			return
+		var xf := Transform3D(b.scaled(Vector3(bsc, bsc, bsc)), p_orig + b * boff)
 		_acc_back_node.transform = xf
 		if _acc_back_n != null and is_instance_valid(_acc_back_n):
 			_acc_back_n.transform = xf
+
+static var _pins := {}                       ## „postać [punkty]" → lista [punkt munduru w spoczynku, kości, wagi, normalna]
+
+## Punkty na prawym boku munduru (spoczynek: x, y) z wagami jego skóry: oporządzenie przypięte do pasa i do nogawki idzie z ciałem w każdej pozie.
+func _outfit_pins(pts: Array) -> Array:
+	var key := "%s %s" % [_char_name, pts]
+	if _pins.has(key):
+		return _pins[key]
+	var out := []
+	var span := Rect2(pts[0], Vector2.ZERO)
+	for p: Vector2 in pts:
+		out.append([Vector3(p.x, p.y, 0.0), [_b["Hips"]], [1.0], Vector3.BACK])
+		span = span.expand(p)
+	span = span.grow(0.05)
+	var mi := _sk.get_parent().find_child("outfit", true, false) as MeshInstance3D
+	for s in (mi.mesh.get_surface_count() if mi != null and mi.skin != null else 0):
+		var a := mi.mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var ids: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+		var n := (a[Mesh.ARRAY_BONES] as PackedInt32Array).size() / maxi(v.size(), 1)
+		for t in range(0, ids.size(), 3):
+			var p0 := v[ids[t]]
+			if p0.z < 0.05 or not span.has_point(Vector2(p0.x, p0.y)):
+				continue
+			var p1 := v[ids[t + 1]]
+			var p2 := v[ids[t + 2]]
+			for i in pts.size():
+				var hit = Geometry3D.ray_intersects_triangle(Vector3(pts[i].x, pts[i].y, 1.0), Vector3.FORWARD, p0, p1, p2)
+				if hit == null or hit.z <= (out[i][0] as Vector3).z or hit.z > 0.30:      # wierzchnia warstwa stroju, bez dłoni przed biodrem
+					continue
+				var bc := Geometry3D.get_triangle_barycentric_coords(hit, p0, p1, p2)
+				var part := {}
+				for c in 3:
+					for k in n:
+						var at: int = ids[t + c] * n + k
+						var w: float = a[Mesh.ARRAY_WEIGHTS][at] * bc[c]
+						if w > 0.005:
+							var bind: int = a[Mesh.ARRAY_BONES][at]
+							part[bind] = float(part.get(bind, 0.0)) + w
+				var bones := []
+				for bind: int in part:
+					var bi := mi.skin.get_bind_bone(bind)
+					bones.append(bi if bi >= 0 else _sk.find_bone(mi.skin.get_bind_name(bind)))
+				var nrm := Vector3.ZERO
+				for c in 3:
+					nrm += (a[Mesh.ARRAY_NORMAL][ids[t + c]] as Vector3) * bc[c]
+				out[i] = [hit, bones, part.values(), nrm.normalized()]
+	_pins[key] = out
+	return out
+
+## Punkt z `_outfit_pins` w bieżącej pozie; osie jak w spoczynku (y w górę, z na zewnątrz prawego boku).
+func _pinned(pin: Array) -> Transform3D:
+	var at := Vector3.ZERO
+	var x := Vector3.ZERO
+	var y := Vector3.ZERO
+	var sum := 0.0
+	for i in (pin[1] as Array).size():
+		var bi: int = pin[1][i]
+		var w: float = pin[2][i]
+		var m := _gp(bi) * _sk.get_bone_global_rest(bi).affine_inverse()
+		at += m * (pin[0] as Vector3) * w
+		x += m.basis.x * w
+		y += m.basis.y * w
+		sum += w
+	x = x.normalized()
+	var z := x.cross(y).normalized()
+	return Transform3D(Basis(x, z.cross(x), z), at / maxf(sum, 0.001))
+
+## Latarnia na pasie biodrowym, za kaburą: wieszak jest przy pasie, a reszta wisi z niego pionowo i kołysze się w biegu.
+const LANTERN_X := -0.088                    ## m: za osią biodra
+const LANTERN_OUT := 0.046                   ## m: od pasa do osi latarni (żeby korpus nie wchodził w udo)
+
+func _place_lantern() -> void:
+	var belt := _pinned(_outfit_pins([Vector2(LANTERN_X, float(_pack_fit()["belt_y"]))])[0])
+	var b := belt.basis
+	var at := belt.origin + b.z * LANTERN_OUT
+	var fwd := Vector3(b.x.x, 0.0, b.x.z)
+	fwd = fwd.normalized() if fwd.length() > 0.05 else Vector3.RIGHT
+	var sway := clampf(_gear_sway * 0.40 - 0.12 * float(_aw.get("run", 0.0)) * (1.0 - _back_w) * (0.75 + 0.25 * sin(_phase)), -0.16, 0.14)
+	var hang := Basis(fwd, Vector3.UP, fwd.cross(Vector3.UP)) * Basis(Vector3.BACK, sway)
+	var xf := Transform3D(hang.scaled(Vector3.ONE * 0.92), at)
+	_acc_back_node.transform = xf
+	if _acc_back_n != null and is_instance_valid(_acc_back_n):
+		_acc_back_n.transform = xf
+	var loop := _acc_back_node.get_node_or_null("BeltLoop") as Node3D
+	if loop != null:
+		loop.transform = xf.affine_inverse() * belt
 
 ## Kopie siatek sceny na warstwie 2 z materiałem normalnych. skinned: kopie dzielą szkielet z oryginałem (są jego dziećmi).
 func _normal_clones(root: Node, skinned: bool) -> void:
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
+		if not mi.visible:                                       # wnętrze ust: widać je tylko w krzyku, światła 2D się bez niego obejdą
+			continue
 		var c := MeshInstance3D.new()
 		c.mesh = mi.mesh
 		c.layers = 2
@@ -1801,11 +2284,14 @@ func set_look(char_name: String) -> bool:
 			_arm_hinge[side] = [ga.basis.orthonormalized().inverse() * hinge, gf.basis.orthonormalized().inverse() * hinge]
 		_hand_rel[side] = gf.basis.orthonormalized().inverse() * gh.basis.orthonormalized()
 	_stance.clear()
+	_nominal.clear()
 	_stride_c.clear()
+	_arm_last.clear()                                              # numery kości z poprzedniego szkieletu
+	_arm_snap_t = -1.0
 	_posed = false
 	_measure_hands(scene)
 	_measure_fingers()
-	_add_braid_spring()
+	_setup_braid()
 	_add_gear_springs()
 	_clips = CharClips.build(_sk, char_name, clips_raw)
 	if _clips != null:
@@ -1818,14 +2304,28 @@ func set_look(char_name: String) -> bool:
 		_normal_clones(scene, true)
 	_acc_head_inv = _sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse() if _b.has("Head") and int(_b["Head"]) >= 0 else Basis.IDENTITY
 	_acc_back_inv = _sk.get_bone_global_rest(_b["Spine2"]).basis.orthonormalized().inverse() if _b.has("Spine2") and int(_b["Spine2"]) >= 0 else Basis.IDENTITY
+	_holster_leg_inv = _sk.get_bone_global_rest(_b["RightUpLeg"]).basis.orthonormalized().inverse() if _b.has("RightUpLeg") and int(_b["RightUpLeg"]) >= 0 else Basis.IDENTITY
+	_gear_bag_bone = _sk.find_bone("gear_bag")
+	if _gear_bag_bone >= 0 and _b.has("Spine2") and int(_b["Spine2"]) >= 0:
+		var gr := _sk.get_bone_global_rest(_gear_bag_bone)
+		_gear_bag_inv = gr.basis.orthonormalized().inverse()
+		_gear_bag_sp2_off = _sk.get_bone_global_rest(_b["Spine2"]).origin - gr.origin
+	else:
+		_gear_bag_bone = -1
+		_gear_bag_inv = Basis.IDENTITY
+		_gear_bag_sp2_off = Vector3.ZERO
 	_setup_face(scene)
 	_rebuild_accessories()
 	return true
 
-## Mimika P2: indeksy 6 kluczy kształtu (ciało, brwi, rzęsy + kopie normalnych) oraz lokalne osie obrotu kości gałek ocznych (`eye_L`/`eye_R`).
+## Mimika P2: indeksy 6 kluczy kształtu (ciało, brwi, rzęsy, a sam krzyk także wnętrze ust i pasek hełmu; + kopie normalnych) oraz lokalne osie obrotu kości gałek ocznych (`eye_L`/`eye_R`).
 func _setup_face(scene: Node) -> void:
 	_face_meshes.clear()
 	_eye_rest.clear()
+	_mouth = scene.find_child("mouth", true, false) as MeshInstance3D
+	if _mouth != null:
+		_mouth.visible = false
+		_mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for n in scene.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or mi.get_blend_shape_count() <= 0:
@@ -1851,6 +2351,59 @@ func _setup_face(scene: Node) -> void:
 	_eye_off = Vector2.ZERO
 	_eye_cur = Vector2.ZERO
 
+const SCREAM_WIDE := 0.30                     ## krzyk: o tyle klucza `blink` górna powieka idzie w górę
+const SCREAM_LID := 0.12                      ## i tyle klucza `squint` napina dolną
+const SCREAM_GAZE := 6.0                      ## °: o tyle oczy schodzą w dół względem odchylonej głowy
+
+var _mouth: MeshInstance3D                    ## wnętrze ust (zęby, język, jama): rysowane tylko przy rozwartych ustach
+
+## Barwa skóry szyi male_scav (liniowe RGB) dla karnacji z Look.FACES: policzek z tekstury twarzy
+const NECK_TONES := [Vector3(0.365, 0.132, 0.082), Vector3(0.226, 0.079, 0.036), Vector3(0.057, 0.014, 0.0073), Vector3(0.345, 0.118, 0.054)]
+
+## Uniformy głowy i szyi liczone od gotowej pozy: shader dostaje wierzchołki po skinningu, więc maskę szyi cofamy do pozy spoczynkowej
+## macierzą kości. Wołane na końcu `update`, gdy poza głowy jest już ostateczna.
+func _sync_skin_space() -> void:
+	if _pal_mats.is_empty() or not _b.has("Head") or not _b.has("Neck"):
+		return
+	if not _char_name.ends_with("_scav"):                     # szyję poprawia się tylko na strojach scavów
+		return
+	var head := _sk.get_bone_global_rest(_b["Head"]) * _gp(_b["Head"]).affine_inverse()
+	var neck_r := _sk.get_bone_global_rest(_b["Neck"])
+	var neck := neck_r * _gp(_b["Neck"]).affine_inverse()
+	var fix := Vector4.ZERO
+	var cry := 0.0
+	if _char_name == "male_scav":
+		var tone: Vector3 = NECK_TONES[_face_id]
+		fix = Vector4(1.0, tone.x, tone.y, tone.z)
+		cry = float((face_override if not face_override.is_empty() else _face_w).get("scream", 0.0))
+	else:
+		fix = Vector4(-1.0, 0.0, 0.0, 0.0)
+	for m in _pal_mats:
+		var sm := m as ShaderMaterial
+		if not is_instance_valid(sm):
+			continue
+		sm.set_shader_parameter(&"head_rest", Projection(head))
+		sm.set_shader_parameter(&"neck_rest", Projection(neck))
+		sm.set_shader_parameter(&"neck_pos", neck_r.origin)
+		sm.set_shader_parameter(&"neck_fix", fix)
+		sm.set_shader_parameter(&"eye_open", cry)
+
+## Plamy krwi po trafieniach są zapisane w pozie spoczynkowej (`_add_wound`), a shader widzi pozę: każdą prowadzi kość, na której leży.
+func _place_wounds() -> void:
+	if _wounds.is_empty():
+		return
+	for i in _wounds.size():
+		var w: Vector4 = _wounds[i]
+		var bone := "Spine2" if w.y > 1.12 else ("Hips" if w.y > 0.88 else (("Right" if w.z > 0.0 else "Left") + ("UpLeg" if w.y > 0.52 else "Leg")))
+		if not _b.has(bone):
+			continue
+		var p := _gp(_b[bone]) * (_sk.get_bone_global_rest(_b[bone]).affine_inverse() * Vector3(w.x, w.y, w.z))
+		for m in _pal_mats:
+			if is_instance_valid(m):
+				(m as ShaderMaterial).set_shader_parameter(WOUND_PARAMS[i], Vector4(p.x, p.y, p.z, w.w))
+
+const WOUND_PARAMS: Array[StringName] = [&"wound_0", &"wound_1", &"wound_2", &"wound_3"]
+
 ## Animacja twarzy i oczu (P2): naturalne mruganie, grymas bólu, krzyk, mrużenie przy celowaniu, oddech w wysiłku i spojrzenie za celem.
 func _pose_face(delta: float, theta: float) -> void:
 	if _face_meshes.is_empty() and _eye_rest.is_empty():
@@ -1864,6 +2417,8 @@ func _pose_face(delta: float, theta: float) -> void:
 			var idx: Dictionary = entry[1]
 			for k in idx:
 				mi.set_blend_shape_value(int(idx[k]), clampf(float(face_override.get(k, 0.0)), 0.0, 1.0))
+		if _mouth != null:
+			_mouth.visible = float(face_override.get("scream", 0.0)) > 0.0
 		var oy := float(face_override.get("eye_yaw", 0.0))
 		var op := float(face_override.get("eye_pitch", 0.0))
 		for bn in _eye_rest:
@@ -1887,29 +2442,45 @@ func _pose_face(delta: float, theta: float) -> void:
 	var hit_pain := smoothstep(0.42, 0.05, _hit_t) if _hit_t < 0.45 else 0.0
 	var down_w := smoothstep(0.25, 0.85, _down)
 	var scream_w := clampf(scream_t, 0.0, 1.0)
-	var pain_target := clampf(maxf(hit_pain, down_w * 0.65), 0.0, 1.0)
+	var stun_f := clampf(stun_w, 0.0, 1.0)
+	var pain_target := clampf(maxf(maxf(hit_pain, down_w * 0.65), stun_f * 1.00), 0.0, 1.0) * (1.0 - scream_w * 0.88)
 	if dying > 0.25:
 		blink_target = maxf(blink_target, smoothstep(0.25, 0.85, dying) * 0.92)
 		pain_target = lerpf(pain_target, 0.35, smoothstep(0.35, 0.95, dying))
 	elif down_w > 0.1:
 		blink_target = maxf(blink_target, down_w * 0.45)
-	var focus := clampf(maxf(_weld_w * 0.85, combat_w), 0.0, 1.0) * (1.0 - down_w) * (1.0 - scream_w * 0.8)
-	var squint_target := focus * 0.42
-	var brow_target := clampf(focus * 0.48 + hit_pain * 0.65 + (0.45 if push_strain else 0.0), 0.0, 1.0) * (1.0 - scream_w * 0.85)
+	var focus := clampf(maxf(_weld_w * 0.85, combat_w), 0.0, 1.0) * (1.0 - down_w) * (1.0 - scream_w * 0.95)
+	# Przy krzyku [G] oczy szeroko otwarte (blink poniżej zera unosi powiekę) i dolna powieka lekko napięta; brwi ściąga sam klucz `scream`
+	# (tools/glb_mouth.py). Przy ogłuszeniu zaciśnięte powieki i szczęka
+	blink_target -= SCREAM_WIDE * scream_w
+	var squint_target := clampf(focus * 0.42 + stun_f * 1.00, 0.0, 1.0) * (1.0 - scream_w)
+	var brow_target := clampf(focus * 0.48 + hit_pain * 0.65 + stun_f * 1.00 + (0.45 if push_strain else 0.0), 0.0, 1.0) * (1.0 - scream_w)
 	var breath_cycle := 0.5 + 0.5 * sin(_time * (4.6 if breath_w > 0.4 else 2.1) + float(life_seed) * 0.31)
 	var breath_target := clampf((breath_w * 0.72 + down_w * 0.35) * breath_cycle, 0.0, 1.0) * (1.0 - scream_w)
 	var goals := {"blink": blink_target, "scream": scream_w, "pain": pain_target, "squint": squint_target, "breath": breath_target, "brow_furrow": brow_target}
 	for k in goals:
 		var spd := 28.0 if k == "blink" else (18.0 if k in ["scream", "pain"] else 9.0)
 		_face_w[k] = move_toward(float(_face_w[k]), float(goals[k]), dt * spd)
+	var jaw := clampf(maxf(float(_face_w["scream"]), stun_f * 0.24), 0.0, 1.0)      # ogłuszony: szczęki lekko rozchylone, zęby na wierzchu
+	if _mouth != null:
+		_mouth.visible = jaw > 0.01
 	for entry in _face_meshes:
 		var mi := entry[0] as MeshInstance3D
 		if not is_instance_valid(mi):
 			continue
 		var idx: Dictionary = entry[1]
 		for k in idx:
-			mi.set_blend_shape_value(int(idx[k]), float(_face_w[k]))
-	# ruch gałek ocznych: podążanie za pionem celowania (+ pozostałe ~28% kąta po obrocie głowy) i drobne mikro-sakady
+			var v := float(_face_w[k])
+			if k == "scream":
+				v = jaw
+			elif k == "brow_furrow":
+				v *= 1.85 if stun_f > 0.2 else 1.0
+			elif k == "pain" and stun_f > 0.2:
+				v *= 1.65
+			elif k == "squint":
+				v = maxf(v * (1.65 if stun_f > 0.2 else 1.0), scream_w * SCREAM_LID)
+			mi.set_blend_shape_value(int(idx[k]), v)
+	# ruch gałek ocznych: podążanie za pionem celowania (i spojrzenie w dół na zamek albo magazynek podczas przeładowania) i drobne mikro-sakady
 	if not _eye_rest.is_empty():
 		_saccade_cd -= dt
 		if _saccade_cd <= 0.0:
@@ -1917,39 +2488,349 @@ func _pose_face(delta: float, theta: float) -> void:
 			var s2 := cos(float(life_seed) * 1.73 + _time * 3.29)
 			_eye_off = Vector2(s1 * deg_to_rad(5.5), s2 * deg_to_rad(3.0)) * (1.0 - focus * 0.65)
 			_saccade_cd = 1.2 + absf(s2) * 1.7
-		var pitch_goal := clampf(theta * 0.28 + _eye_off.y, deg_to_rad(-16.0), deg_to_rad(16.0)) * (1.0 - down_w * 0.8)
-		var yaw_goal := clampf(_eye_off.x, deg_to_rad(-12.0), deg_to_rad(12.0)) * (1.0 - down_w * 0.8)
+		var rl_look := deg_to_rad(-11.0) * sin(PI * clampf(reload_t, 0.0, 1.0)) if reload_t >= 0.0 else 0.0
+		var stare := _eye_off * (1.0 - scream_w)                  # krzyk: wzrok nieruchomo przed siebie mimo odchylonej głowy
+		var pitch_goal := clampf(theta * 0.28 + rl_look + stare.y - deg_to_rad(SCREAM_GAZE) * scream_w, deg_to_rad(-18.0), deg_to_rad(16.0)) * (1.0 - down_w * 0.8)
+		var yaw_goal := clampf(stare.x, deg_to_rad(-12.0), deg_to_rad(12.0)) * (1.0 - down_w * 0.8)
 		var eye_rate := 1.0 - exp(-dt * 14.0)
 		_eye_cur = _eye_cur.lerp(Vector2(yaw_goal, pitch_goal), eye_rate)
 		for bn in _eye_rest:
 			var e: Array = _eye_rest[bn]
 			_sk.set_bone_pose_rotation(int(e[0]), (e[1] as Quaternion) * Quaternion(e[2] as Vector3, _eye_cur.x) * Quaternion(e[3] as Vector3, _eye_cur.y))
 
-## Sprężyna warkocza: łańcuch braid_1 → braid_3 (+ przedłużenie do końca pędzelka) goni pozę z modelu, grawitacja w dół, bezwładność
-## w świecie — w biegu warkocz odchyla się do tyłu, przy zwrocie i lądowaniu się kołysze. Sztywność trzyma go przy plecach, bo
-## sprężyny nie zderzają się z plecakiem. Model bez kości `braid_1` (mężczyźni, hazmat) — nic.
-var _braid_sim: SpringBoneSimulator3D
+## Warkocz: łańcuch braid_1 → braid_3 → koniec pędzelka w układzie szkieletu. Wychodzi spod brzegu hełmu za uchem od strony kamery i opada przez
+## bliższy jej bark, przed szelką. Gdy bark dochodzi do hełmu (uniesiona lufa) albo sięga ponad nasadę (kucanie, cel w dół), nasada przesuwa się
+## wzdłuż brzegu tam, gdzie zostaje luz: do przodu przy kolbie po stronie kamery, a do tyłu przy barku wysuniętym do broni, i wtedy warkocz spada
+## na plecy, po wierzchu szelki. Kierunek zwisania daje jedno wahadło (ciążenie w świecie, pęd powietrza, bezwładność).
+## Odcinek odchyla się od zwisu o najmniejszy kąt, przy którym leży
+## na wierzchu ubrania — nigdy ponad poziom, a pierwszy nie wyżej niż pod brzegiem hełmu — i omija głowę, kilof, broń i ziemię. Ta sama poza daje
+## zawsze to samo ułożenie, bez drgań na styku. Model bez kości `braid_1` (mężczyźni, hazmat) — nic.
+const BRAID_SIZE := 1.45                     ## skala siatki warkocza: krótszy ginie pod hełmem i za szelką medyczki
+const BRAID_R := [0.022, 0.018, 0.009]       ## m: promień odcinków — warkocz zwęża się ku końcowi
+const BRAID_AIR := 0.55                      ## 1/s: pęd powietrza (m/s) → przyspieszenie warkocza
+const BRAID_DAMP := 5.0                      ## 1/s: tłumienie kołysania względem głowy
+const BRAID_CARRY := 0.5                     ## jaką część ruchu głowy warkocz robi razem z nią (reszta to bezwładność)
+const BRAID_SWING := 0.44                    ## rad: największy wychył wahadła od pionu
+const BRAID_EASE := 40.0                     ## 1/s: tempo, w jakim odcinki dochodzą do ułożenia
+const BRAID_TURN := 10.0                     ## rad/s: najszybszy obrót odcinka — przełożony na drugą stronę ostrza albo szelki przechodzi ruchem, nie skokiem
+const BRAID_SINK := 8.0                      ## rad/s: tempo, w jakim opada z tego, na czym leżał
+const BRAID_STEP := 0.14                     ## rad: krok szukania kąta
+const BRAID_DEEP := Vector3(0.64, 0.77, 0.0) ## kierunek od nasady w głąb hełmu (głowa w spoczynku)
+const BRAID_SLIP := 0.5                      ## rad: o tyle za ciasno między barkiem a brzegiem hełmu, by nasada przesunęła się do końca
+const BRAID_SHIFT := 8.0                     ## 1/s: tempo przesuwania nasady
+const BRAID_LEAN := 0.2                      ## o ile płaszczyzna warkocza odchyla się od kamery do tyłu
+const BRAID_BACK := 1.2                      ## jak mocno warkocz przesunięty do tyłu układa się na plecy zamiast ku kamerze
+const BRAID_BRIM := 0.006                    ## m: o ile może zachodzić na brzeg hełmu
+## Wierzch ubrania pod warkoczem to punkty zebrane z siatek w spoczynku (`BRAID_AREA`: prawa strona, lewa to odbicie), co `BRAID_GRAIN` m.
+const BRAID_CLOTH := ["gear", "chest_rig", "backpack", "medbag", "outfit"]
+const BRAID_AREA := AABB(Vector3(-0.36, 1.21, 0.0), Vector3(0.45, 0.32, 0.33))
+const BRAID_GRAIN := 0.025
+const BRAID_PAD := 0.008                     ## m: zapas na to, co wystaje między punktami
+## `root` = skąd warkocz wychodzi względem kości `braid_1`: w przód, w górę i ku kamerze (m), tak że gumka mieści się między karkiem a brzegiem
+## hełmu; `front`, `back` = najdalsze przesunięcie nasady wzdłuż brzegu; `rim` = brzeg hełmu w spoczynku od potylicy do skroni (prawa strona);
+## `out` = jak mocno (m) wysuwa nasadę pochylona w przód głowa: zwisając ku twarzy, splot przechodziłby przez skorupę; `tip` = koniec pędzelka
+## względem ostatniej kości w spoczynku (m); `head` = środek kuli głowy z hełmem w spoczynku i jej promień (m).
+const BRAID_FIT := {
+	"female_scav": {"root": Vector3(0.024, 0.007, 0.040), "back": Vector3(-0.012, 0.0, -0.020), "front": Vector3(0.035, 0.0, 0.030), "out": 0.050,
+		"rim": [Vector3(-0.162, 1.588, 0.0), Vector3(-0.158, 1.588, 0.045), Vector3(-0.140, 1.589, 0.077), Vector3(-0.110, 1.590, 0.099), Vector3(-0.060, 1.593, 0.116), Vector3(0.0, 1.604, 0.119)],
+		"tip": Vector3(0.0, -0.080, 0.0), "head": [Vector3(-0.020, 1.670, 0.0), 0.120]},
+	"female_medic": {"root": Vector3(0.024, 0.0, 0.055), "back": Vector3(-0.024, 0.0, -0.029), "front": Vector3(0.055, 0.010, 0.022), "out": 0.030,
+		"rim": [Vector3(-0.165, 1.558, 0.0), Vector3(-0.158, 1.558, 0.045), Vector3(-0.140, 1.558, 0.068), Vector3(-0.110, 1.558, 0.092), Vector3(-0.080, 1.562, 0.103), Vector3(-0.050, 1.583, 0.109), Vector3(0.0, 1.622, 0.102)],
+		"tip": Vector3(-0.034, -0.096, -0.001), "head": [Vector3(-0.025, 1.660, 0.0), 0.125]},
+}
+static var _braid_cloths := {}               ## postać → [prawa, lewa strona]: punkty z `_cloth_points`
+var _braid := []                             ## [[kość, kierunek odcinka w spoczynku (układ głowy), długość, układ kości w spoczynku (jw.)]]; pusto = warkocz sztywno za głową
+var _braid_line := PackedVector3Array()      ## kierunki odcinków; pusto = ułożyć od nowa
+var _braid_bob := Vector3.ZERO               ## m: koniec wahadła i jego prędkość
+var _braid_v := Vector3.ZERO
+var _braid_root := Vector3.ZERO
+var _braid_yaw := 0.0
+var _braid_side := 1.0                       ## −1..1: bark, przez który opada warkocz (bliższy kamery)
+var _braid_slide := 0.0                      ## −1..1: przesunięcie nasady wzdłuż brzegu hełmu (do tyłu — do przodu)
+var _braid_rise := 0.0                       ## m: o ile nasada unosi się ponad kołnierz
+var _braid_up := PackedFloat32Array([0.0, 0.0, 0.0])      ## rad: odchylenie odcinków od zwisu
 
-func _add_braid_spring() -> void:
-	_braid_sim = null
-	if not braid_spring or _sk.find_bone(BRAID_ROOT) < 0 or _sk.find_bone(BRAID_END) < 0:
+func _setup_braid() -> void:
+	_braid = []
+	_braid_line.clear()
+	var fit: Dictionary = BRAID_FIT.get(_char_name, {})
+	if not braid_spring or fit.is_empty() or _sk.find_bone(BRAID_ROOT) < 0 or _sk.find_bone(BRAID_END) < 0:
 		return
-	var sim := SpringBoneSimulator3D.new()
-	sim.name = "BraidSpring"
-	sim.set_setting_count(1)
-	sim.set_root_bone_name(0, BRAID_ROOT)
-	sim.set_end_bone_name(0, BRAID_END)
-	sim.set_extend_end_bone(0, true)
-	sim.set_end_bone_direction(0, SkeletonModifier3D.BONE_DIRECTION_FROM_PARENT)
-	sim.set_end_bone_length(0, 0.1)
-	sim.set_radius(0, 0.02)
-	sim.set_stiffness(0, 1.3)                    # luźniej niż na początku (2,0): ruch warkocza w biegu i przy zwrocie przyciąga wzrok
-	sim.set_drag(0, 0.35)
-	sim.set_gravity(0, 1.0)
-	sim.set_gravity_direction(0, Vector3.DOWN)
-	sim.active = _on_screen
-	_sk.add_child(sim)
-	_braid_sim = sim
+	var inv := _sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse()
+	var chain := [_sk.find_bone(BRAID_END)]
+	while chain[0] != _sk.find_bone(BRAID_ROOT):
+		chain.push_front(_sk.get_bone_parent(chain[0]))
+	for i in chain.size():
+		var seg: Vector3 = fit["tip"]
+		if i + 1 < chain.size():
+			seg = _sk.get_bone_global_rest(chain[i + 1]).origin - _sk.get_bone_global_rest(chain[i]).origin
+		_braid.append([chain[i], inv * seg.normalized(), seg.length() * BRAID_SIZE, inv * _sk.get_bone_global_rest(chain[i]).basis.orthonormalized()])
+	if not _braid_cloths.has(_char_name):
+		_braid_cloths[_char_name] = [_braid_cloth(1.0), _braid_cloth(-1.0)]
+
+## Punkty warkocza na wierzchu ubrania po jednej stronie.
+func _braid_cloth(side: float) -> Array:
+	var area := BRAID_AREA if side > 0.0 else AABB(BRAID_AREA.position * Vector3(1.0, 1.0, -1.0) - Vector3(0.0, 0.0, BRAID_AREA.size.z), BRAID_AREA.size)
+	return _cloth_points(BRAID_CLOTH, area, Vector3(-1.0, 1.0, side), BRAID_GRAIN)
+
+## Punkty siatek `names` w obszarze `area` spoczynku, zwrócone ku `away`, co `grain` metrów, z wagami skóry: najpierw te najdalej od środka ciała,
+## więc szelka ma pierwszeństwo przed kurtką. Zwraca [liczba punktów, [[kość, punkty w jej układzie, ich numery, wagi]]].
+func _cloth_points(names: Array, area: AABB, away: Vector3, grain: float) -> Array:
+	var parts := []
+	var order := []
+	for nm in names:
+		var mi := _sk.get_parent().find_child(nm, true, false) as MeshInstance3D
+		for s in (mi.mesh.get_surface_count() if mi != null and mi.skin != null else 0):
+			var a := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var normal: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			for i in v.size():
+				if area.has_point(v[i]) and normal[i].dot(away) > 0.3:
+					order.append(Vector3(-v[i].dot(away), parts.size(), i))
+			parts.append([v, a[Mesh.ARRAY_BONES], a[Mesh.ARRAY_WEIGHTS], mi.skin])
+	order.sort()
+	var kept := PackedVector3Array()
+	var bones := {}
+	for o: Vector3 in order:
+		var part: Array = parts[int(o.y)]
+		var i := int(o.z)
+		var p: Vector3 = part[0][i]
+		var new := true
+		for q in kept:
+			if q.distance_squared_to(p) < grain * grain:
+				new = false
+				break
+		if not new:
+			continue
+		var n: int = (part[1] as PackedInt32Array).size() / (part[0] as PackedVector3Array).size()
+		for k in range(i * n, i * n + n):
+			var w: float = part[2][k]
+			if w > 0.01:
+				var skin: Skin = part[3]
+				var bind: int = part[1][k]
+				var bi := skin.get_bind_bone(bind)
+				bi = bi if bi >= 0 else _sk.find_bone(skin.get_bind_name(bind))
+				var own: Array = bones.get_or_add(bi, [bi, PackedVector3Array(), PackedInt32Array(), PackedFloat32Array()])
+				own[1].append(skin.get_bind_pose(bind) * p)
+				own[2].append(kept.size())
+				own[3].append(w)
+		kept.append(p)
+	return [kept.size(), bones.values()]
+
+## Punkty ubrania pod warkoczem w układzie `frame` (x — wzdłuż zwisu, y — ku kamerze, z — od płaszczyzny warkocza).
+func _braid_under(frame: Transform3D) -> PackedVector3Array:
+	return _cloth_at(_braid_cloths[_char_name][0 if _braid_side >= 0.0 else 1], frame)
+
+## Punkty z `_cloth_points` w bieżącej pozie, w układzie `frame`.
+func _cloth_at(cloth: Array, frame: Transform3D) -> PackedVector3Array:
+	var at := PackedVector3Array()
+	at.resize(cloth[0])
+	for b: Array in cloth[1]:
+		var to: PackedVector3Array = (frame * _gp(b[0])) * (b[1] as PackedVector3Array)
+		var ids: PackedInt32Array = b[2]
+		var w: PackedFloat32Array = b[3]
+		for k in to.size():
+			at[ids[k]] += to[k] * w[k]
+	return at
+
+## Ubranie w pasie szerokości warkocza.
+static func _braid_strip(cloth: PackedVector3Array, level: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for p in cloth:
+		if absf(p.z - level) < BRAID_R[0] + BRAID_PAD:
+			out.append(p)
+	return out
+
+## Kąt (rad) od zwisu ku kamerze, przy którym odcinek z `joint` leży na punktach `cloth` (oba w układzie z `_braid_under`).
+static func _braid_drape(joint: Vector3, length: float, thick: float, press: float, cloth: PackedVector3Array) -> float:
+	var top := 0.0
+	for p in cloth:
+		var wide := thick * thick - (p.z - joint.z) * (p.z - joint.z)
+		if wide <= 0.0:
+			continue
+		var to := Vector2(p.x - joint.x, p.y - joint.y)
+		var far := to.length()
+		var gap := sqrt(wide) - press
+		var reach := length + maxf(gap, 0.0) - far
+		if reach <= 0.0:
+			continue
+		var hold := minf(2.0 * minf(wide / thick, reach) / thick, 1.0)      # punkt, który dopiero wchodzi pod splot bokiem albo końcem, unosi go stopniowo, nie skokiem
+		var turn := asin(clampf(gap / maxf(far, length * 0.7), -1.0, 1.0))
+		if far * far - gap * gap > length * length:                    # punkt za końcem: odcinek dotyka go samym końcem
+			turn = acos(clampf((length * length + far * far - gap * gap) / (2.0 * length * far), -1.0, 1.0))
+		turn = minf(to.angle() + turn, PI * 0.5)
+		top = maxf(top, hold * (turn if to.x > 0.0 else turn * clampf(to.y / thick, 0.0, 1.0)))
+	return top
+
+## O ile (m) trzeba unieść nasadę `joint`, żeby splot przeszedł ponad kołnierzem i barkiem `cloth` (układ z `_braid_under`).
+static func _braid_over(joint: Vector3, cloth: PackedVector3Array) -> float:
+	var rise := 0.0
+	for p in cloth:
+		p -= joint
+		if p.y < 0.15 and absf(p.z) < BRAID_R[0]:
+			rise = maxf(rise, BRAID_PAD - p.x - 2.0 * maxf(0.02 - p.y, 0.0))
+	return rise
+
+## Brzeg hełmu `rim` w płaszczyźnie warkocza, względem `joint` (układ z `_braid_under`). Płaszczyzna mija brzeg: warkocz ma nad sobą 3 cm luzu.
+static func _braid_brim(joint: Vector3, rim: PackedVector3Array) -> Vector2:
+	for i in rim.size() - 1:
+		var a := rim[i] - joint
+		var b := rim[i + 1] - joint
+		if a.z * b.z <= 0.0 and a.z != b.z:
+			var at := a.lerp(b, a.z / (a.z - b.z))
+			return Vector2(at.x, at.y)
+	return Vector2(-0.03, 1.0)
+
+## Bryły, które warkocz omija: [początek osi, koniec osi, promień].
+func _braid_solids() -> Array:
+	var ball: Array = BRAID_FIT[_char_name]["head"]
+	var at := _gp(_b["Head"]) * (_sk.get_bone_global_rest(_b["Head"]).affine_inverse() * (ball[0] as Vector3))
+	var out := [[at, at + Vector3(0.0, 0.001, 0.0), ball[1]]]
+	if _tool != null and _tool.visible:
+		out.append([_tool.transform * Vector3(0.51, -0.165, 0.0), _tool.transform * Vector3(0.51, 0.335, 0.0), 0.014])
+		out.append([_tool.transform * Vector3(0.0, 0.085, 0.0), _tool.transform * Vector3(0.51, 0.085, 0.0), 0.018])
+	for g in [[_stowed, _stowed_box], [_gun if _gun_away >= 1.0 and _long_gun(_gun_key) else null, _gun_box]]:
+		if g[0] != null and (g[0] as Node3D).visible:
+			var bb: AABB = g[1]
+			var axis := Vector3(0.0, bb.position.y + bb.size.y * 0.62, bb.get_center().z)
+			out.append([(g[0] as Node3D).transform * (axis + Vector3.RIGHT * bb.position.x), (g[0] as Node3D).transform * (axis + Vector3.RIGHT * bb.end.x), 0.030])
+	return out
+
+## Bryły w zasięgu odcinka wychodzącego z `from`: [początek osi, koniec osi, najmniejsza odległość]. Od bryły, której dotyka już sam początek,
+## odcinek nie musi się oddalać — nie może tylko wejść głębiej.
+static func _braid_near(from: Vector3, length: float, thick: float, solids: Array) -> Array:
+	var out := []
+	for c: Array in solids:
+		var gap := from.distance_to(Geometry3D.get_closest_point_to_segment(from, c[0], c[1])) - 0.002
+		if gap < length + float(c[2]) + thick:
+			out.append([c[0], c[1], minf(float(c[2]) + thick, gap)])
+	return out
+
+static func _braid_free(from: Vector3, to: Vector3, thick: float, near: Array) -> bool:
+	if to.y < thick and to.y < from.y:                          # leżący: warkocz na ziemi
+		return false
+	for c: Array in near:
+		var at := Geometry3D.get_closest_points_between_segments(from, to, c[0], c[1])
+		if at[0].distance_to(at[1]) < float(c[2]):
+			return false
+	return true
+
+## Kąt (rad), o jaki odcinek z `from` odchyla się od `dir` wokół `axis`, żeby na nic nie zachodził. `was` = poprzedni kąt: odcinek opada
+## z niego do `base` (ułożenie na ubraniu) o najwyżej `sink`, a zepchnięty przez bryłę bierze najbliższy wolny kąt.
+static func _braid_lift(from: Vector3, dir: Vector3, axis: Vector3, length: float, thick: float, base: float, was: float, sink: float, solids: Array) -> float:
+	var near := _braid_near(from, length, thick, solids)
+	var taken := maxf(base, was - sink)
+	if _braid_free(from, from + dir.rotated(axis, taken) * length, thick, near):
+		return taken
+	for i in range(1, 14):
+		for way: float in [1.0, -1.0]:
+			var a := taken + way * BRAID_STEP * i
+			if a < base or a > 1.9 or not _braid_free(from, from + dir.rotated(axis, a) * length, thick, near):
+				continue
+			var hit := a - way * BRAID_STEP
+			for k in 3:
+				var mid := (hit + a) * 0.5
+				if _braid_free(from, from + dir.rotated(axis, mid) * length, thick, near):
+					a = mid
+				else:
+					hit = mid
+			return a
+	return taken
+
+func _step_braid(delta: float) -> void:
+	if _braid.is_empty():
+		_braid_line.clear()
+		return
+	var fresh := _braid_line.is_empty() or delta >= 0.1           # nowa poza: warkocz od razu zwisa, bez rozkołysania
+	_braid_side = px_flip if fresh else move_toward(_braid_side, px_flip, delta * 5.0)
+	var fit: Dictionary = BRAID_FIT[_char_name]
+	var out := (fit["root"] as Vector3) * Vector3(1.0, 1.0, _braid_side)
+	var place := _sk.get_bone_rest(_braid[0][0]).origin + _sk.get_bone_global_rest(_b["Head"]).basis.inverse() * out
+	_sk.set_bone_pose_scale(_braid[0][0], Vector3.ONE * BRAID_SIZE)
+	var head := _gp(_b["Head"])
+	var root := head * place
+	var total := 0.0
+	for seg: Array in _braid:
+		total += float(seg[2])
+	var wind := _v_skel * (1.0 if _v_skel > 0.0 else 0.3) * BRAID_AIR
+	var pull := Vector3(-wind * (1.0 + 0.25 * sin(_phase * 2.0)), -9.8, 0.12 * wind * sin(_phase))
+	if fresh:
+		_braid_bob = root + pull.normalized() * total
+		_braid_v = Vector3.ZERO
+		_braid_root = root
+	else:                                                         # zwrot postaci: warkocz zostaje w tyle za ciałem
+		_braid_bob = _braid_root + Basis(Vector3.UP, -0.4 * angle_difference(_braid_yaw, model_yaw)) * (_braid_bob - _braid_root)
+		_braid_bob += (root - _braid_root) * BRAID_CARRY
+		_braid_root += (root - _braid_root) * BRAID_CARRY
+	_braid_yaw = model_yaw
+	var steps := ceili(delta * 120.0)
+	var h := delta / maxf(steps, 1.0)
+	var drift := (root - _braid_root) / maxf(delta, 0.001)
+	for i in steps:
+		var was := _braid_bob
+		var at := _braid_root.lerp(root, (i + 1.0) / steps)
+		_braid_v = drift + (_braid_v + pull * h - drift) * exp(-BRAID_DAMP * h)
+		_braid_bob = at + (_braid_bob + _braid_v * h - at).normalized() * total
+		_braid_v = drift + ((_braid_bob - was) / h - drift).limit_length(4.0)
+	_braid_root = root
+	var hang := (_braid_bob - root).normalized()
+	if hang.angle_to(Vector3.DOWN) > BRAID_SWING:
+		hang = Vector3.DOWN.slerp(hang, BRAID_SWING / hang.angle_to(Vector3.DOWN))
+		_braid_bob = root + hang * total
+	var skull := head * _sk.get_bone_global_rest(_b["Head"]).affine_inverse()
+	var deep := skull.basis * BRAID_DEEP
+	var lean := (deep - hang) * float(fit["out"]) * minf(deep.y - 0.35, 0.0) / maxf(1.0 - deep.dot(hang), 0.3)
+	root += lean
+	var chest := (_pack_frame()[1] as Basis).x
+	var axis := hang.cross(Vector3(0.0, 0.0, _braid_side) - chest * BRAID_LEAN).normalized()
+	var frame := Transform3D(Basis(hang, axis.cross(hang), axis), root).affine_inverse()
+	var cloth := _braid_under(frame) if chest.y < 0.6 else PackedVector3Array()      # leżąc na plecach, opada na ziemię za barkiem, nie na ramię
+	var mirror := Vector3(1.0, 1.0, _braid_side)
+	var rim := PackedVector3Array()
+	for p: Vector3 in fit["rim"]:
+		rim.append(frame * (skull * (p * mirror)))
+	var shift := 1.0 if fresh else 1.0 - exp(-BRAID_SHIFT * delta)
+	var edge := _braid_brim(Vector3.ZERO, rim)
+	var room := edge.angle() - asin(minf(BRAID_R[0] / edge.length(), 1.0)) if edge.y > 0.0 else PI
+	var under := _braid_strip(cloth, 0.0)
+	var tight := (_braid_drape(Vector3.ZERO, total, BRAID_R[0] + BRAID_PAD, BRAID_R[0] - BRAID_PAD, under) - room) / BRAID_SLIP
+	tight = maxf(tight, _braid_over(Vector3.ZERO, under) / BRAID_R[0])      # bark sięga ponad nasadę: uniesiona w miejscu wyszłaby przez skorupę
+	_braid_slide = lerpf(_braid_slide, clampf(tight, 0.0, 1.0) * (_braid_side if _long_gun(_gun_key) else -absf(_braid_side)), shift)
+	if _braid_slide < 0.0:                                        # dopiero teraz: ciasnota liczona w odchylonej płaszczyźnie zależałaby od wyniku i warkocz drżałby w bezruchu
+		axis = hang.cross(Vector3(0.0, 0.0, _braid_side) - chest * (BRAID_LEAN - BRAID_BACK * _braid_slide)).normalized()
+		var back := Transform3D(Basis(hang, axis.cross(hang), axis), root).affine_inverse()
+		var turn := back * frame.affine_inverse()
+		cloth = turn * cloth
+		rim = turn * rim
+		frame = back
+	var joint := root + skull.basis * ((fit["front" if _braid_slide > 0.0 else "back"] as Vector3) * mirror * absf(_braid_slide))
+	joint -= lean * maxf(_braid_slide, 0.0)                       # przy skroni splot zwisa obok skorupy: nasada zostaje pod brzegiem
+	edge = _braid_brim(frame * joint, rim)
+	under = _braid_strip(cloth, (frame * joint).z)
+	_braid_rise = lerpf(_braid_rise, minf(_braid_over(frame * joint, under), maxf(-1.5 * edge.x, 0.0)), shift)      # w hełm pochylonej głowy, nie przez skorupę
+	joint -= hang * _braid_rise
+	edge.x += _braid_rise - BRAID_BRIM
+	_sk.set_bone_pose_position(_braid[0][0], head.affine_inverse() * joint)
+	var solids := _braid_solids()
+	var ease := 1.0 if fresh else 1.0 - exp(-BRAID_EASE * delta)
+	var sink := INF if fresh else delta * BRAID_SINK
+	var q := head.basis.orthonormalized().get_rotation_quaternion()      # obrót kości najkrótszą drogą od ułożenia w spoczynku
+	_braid_line.resize(_braid.size())
+	for i in _braid.size():
+		var length: float = _braid[i][2]
+		var base := _braid_drape(frame * joint, total, BRAID_R[i] + BRAID_PAD, BRAID_R[0] - BRAID_PAD if i == 0 else 0.0, under)
+		if i == 0 and edge.y > 0.0:
+			base = clampf(edge.angle(), 0.0, base)
+		_braid_up[i] = _braid_lift(joint, hang, axis, length, BRAID_R[i], base, _braid_up[i], sink, solids)
+		var line := hang.rotated(axis, _braid_up[i])
+		line = Vector3(line.x, minf(line.y, 0.0), line.z).normalized()
+		if not fresh:
+			line = _braid_line[i].slerp(line, minf(ease, delta * BRAID_TURN / maxf(_braid_line[i].angle_to(line), 0.001)))
+		_braid_line[i] = line
+		q = Quaternion((q * (_braid[i][1] as Vector3)).normalized(), line) * q
+		_set_global_basis(_braid[i][0], Basis(q) * (_braid[i][3] as Basis))
+		joint += line * length
+		total -= length
 
 var _gear_sim: SpringBoneSimulator3D
 
@@ -2025,6 +2906,7 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 		if key == _gun_key and fit == _gun_fit and notch == _gun_notch and _gun != null:
 			return
 	if _gun != null:
+		_put_away = _gun_key if _gun.visible else ""
 		_clear_surface_overrides(_gun)
 		_gun.queue_free()
 	if _gun_n != null:
@@ -2037,7 +2919,9 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 	_gun.visible = false                                     # do pierwszej pozy (update ustawia transformację i widoczność) — bez błysku w zerze świata
 	_root3d.add_child(_gun)
 	_gun_mats.clear()
-	_tune_gun_materials(_gun, true)
+	_tune_gun_materials(_gun, key, _gun_mats)
+	_sync_gun_surface()
+	_gun_box = Props.bounds(_gun)
 	if _camn != null:                                        # kopia broni na warstwie 2 (osobny egzemplarz sceny, ta sama transformacja)
 		_gun_n = GunModel.build(key, ids, base_muzzle, notch % 16, notch / 16)
 		_gun_n.visible = false
@@ -2046,6 +2930,7 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 			(mi as MeshInstance3D).layers = 2
 			(mi as MeshInstance3D).material_override = _normal_mat
 	_gun_key = key
+	bow.pull = -1.0
 	_grip_depth_offset = 0.0
 	_gun_fit = fit
 	_gun_notch = notch
@@ -2053,10 +2938,13 @@ func set_gun(key: String, fit := 0, notch := 0) -> void:
 	_hands = int(_gun_info["hands"])
 	_gun_len = float(_gun_info["length"])
 	_parts_pose = PartsPose.new()
+	_parts_pose.bow = bow
 	_parts_pose.bind(_gun)
+	_add_lash(_gun, key)
 	_parts_pose_n = null
 	if _gun_n != null:
 		_parts_pose_n = PartsPose.new()
+		_parts_pose_n.bow = bow
 		_parts_pose_n.bind(_gun_n)
 
 ## Narzędzie na plecach (BARRIER_FIX_PLAN.md B1): kilof nosi każdy, więc wisi ukosem na plecach, dopóki nie trafi do dłoni (cios kilofem).
@@ -2078,7 +2966,9 @@ func set_back_tool(key: String) -> void:
 	_tool = GunModel.build(key, [], muzzle)
 	_tool.visible = false
 	_root3d.add_child(_tool)
-	_tune_gun_materials(_tool)
+	_tune_gun_materials(_tool, key)
+	_add_lash(_tool, key)
+	_tool_low = Props.corners(_tool)
 	if _camn != null:
 		_tool_n = GunModel.build(key, [], muzzle)
 		_tool_n.visible = false
@@ -2089,36 +2979,868 @@ func set_back_tool(key: String) -> void:
 
 ## Kilof na plecach: trzonek ukosem od lewego biodra do prawego barku, obuch nad barkiem, ostrza płasko przy plecach (model: x wzdłuż trzonka,
 ## y wzdłuż ostrzy, z — grubość). Układ liczony z kości (biodra → szyja, bark → bark, stopa → palce), więc idzie za każdą pozą i klipem.
-func _place_back_tool() -> void:
-	if _tool == null:
+## Wymiary plecaka / butli, elipsa przekroju uda (`thigh_rx`, `thigh_rz`) i wysokość środka pasa biodrowego nad kaburą (`belt_y`, w spoczynku;
+## pas jest namalowany na teksturze munduru, więc zmierzony na niej) każdej postaci, w metrach. `belt_x` — szlufka paska kabury: miejsce,
+## gdzie pas idzie bokiem ciała, a jeszcze nie skręca na brzuch.
+const PACK_FIT := {
+	"male_scav":     {"depth": 0.370, "half_z": 0.232, "thigh_r": 0.098, "thigh_rx": 0.096, "thigh_rz": 0.094, "belt_y": 1.056, "belt_x": -0.040},
+	"female_scav":   {"depth": 0.285, "half_z": 0.214, "thigh_r": 0.096, "thigh_rx": 0.094, "thigh_rz": 0.092, "belt_y": 1.050, "belt_x": 0.007},
+	"male_hazmat":   {"depth": 0.377, "half_z": 0.163, "thigh_r": 0.100, "thigh_rx": 0.102, "thigh_rz": 0.096, "belt_y": 1.054, "belt_x": -0.038},
+	"female_hazmat": {"depth": 0.276, "half_z": 0.150, "thigh_r": 0.098, "thigh_rx": 0.098, "thigh_rz": 0.094, "belt_y": 1.068, "belt_x": 0.007},
+	"male_medic":    {"depth": 0.339, "half_z": 0.246, "thigh_r": 0.102, "thigh_rx": 0.095, "thigh_rz": 0.096, "belt_y": 1.055, "belt_x": -0.045},
+	"female_medic":  {"depth": 0.255, "half_z": 0.227, "thigh_r": 0.094, "thigh_rx": 0.088, "thigh_rz": 0.088, "belt_y": 1.052, "belt_x": 0.008},
+}
+
+func _pack_fit() -> Dictionary:
+	return PACK_FIT.get(_char_name, PACK_FIT["male_scav"])
+
+func _pack_depth() -> float:
+	return float(_pack_fit()["depth"])
+
+## Jednolity układ mocowań plecaka: na medykach podpięty na sztywno pod `gear_bag` (idzie razem z białym plecakiem), na pozostałych `Spine2`.
+func _pack_frame() -> Array:
+	if _gear_bag_bone >= 0:
+		var gp := _gp(_gear_bag_bone)
+		var b := gp.basis.orthonormalized() * _gear_bag_inv
+		return [gp.origin + b * _gear_bag_sp2_off, b]
+	var gp := _gp(_b["Spine2"])
+	return [gp.origin, gp.basis.orthonormalized() * _acc_back_inv]
+
+## Położenie trzonka kilofa w układzie plecaka (metry): `x` = zmierzona tylna ściana plecaka / butli, żeby trzonek ani obuch w nią nie wchodził.
+const TOOL_FIT := {
+	"male_scav":     {"x": -0.292, "z": 0.155, "y": -0.22},
+	"female_scav":   {"x": -0.262, "z": 0.142, "y": -0.23},
+	"male_hazmat":   {"x": -0.330, "z": 0.112, "y": -0.22},
+	"female_hazmat": {"x": -0.281, "z": 0.104, "y": -0.23},
+	"male_medic":    {"x": -0.280, "z": 0.148, "y": -0.22},
+	"female_medic":  {"x": -0.250, "z": 0.136, "y": -0.23},
+}
+
+const TOOL_HELD := Vector3(0.31, 0.085, 0.0) ## m: trzonek pod górną taśmą, układ kilofa
+const TOOL_END := 0.46                       ## m: od górnej taśmy do końca trzonka
+const TOOL_GAP := 0.030                      ## m: oś trzonka najbliżej tyle od munduru
+const TOOL_TURN := 24.0                      ## °: dalej taśmy nie puszczają trzonka od plecaka
+const TOOL_NEAR := 0.40                      ## m: staw biodrowy dalej od trzonka — mundur na pewno go nie dotyka
+const TOOL_SWING := Vector2(1.2, 5.0)        ## rad/s: tempo opadania trzonka na plecak i odpychania go
+var _tool_turn := 0.0                        ## rad: wychylenie trzonka od pleców
+const SEAT_AREA := AABB(Vector3(-0.32, 0.60, -0.20), Vector3(0.32, 0.46, 0.40))      ## pośladki i tył ud w spoczynku
+const SEAT_GRAIN := 0.04
+static var _seat_cloths := {}                ## postać → punkty munduru z SEAT_AREA (`_cloth_points`)
+
+## Kilof przytroczony dwiema taśmami do prawej strony plecaka / butli, głowica płasko, równolegle do pleców.
+func _place_back_tool(delta: float) -> void:
+	if _tool == null or not _b.has("Spine2"):
 		return
-	var show := _gun_key != _tool_key
+	var show := not _in_hands(_tool_key)
 	_tool.visible = show
 	if _tool_n != null:
 		_tool_n.visible = show
 	if not show:
 		return
-	var hips := _gp(_b["Hips"]).origin
-	var up := (_gp(_b["Neck"]).origin - hips).normalized()
-	var right := _gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin
-	right = (right - up * right.dot(up)).normalized()
-	var fwd := up.cross(right)
-	var toe: int = _leg_toe.get("Right", -1)
-	if toe >= 0 and fwd.dot(_gp(toe).origin - _gp(_b["RightFoot"]).origin) < 0.0:
-		fwd = -fwd
-	var dir := (up * 0.86 + right * 0.5).normalized()
-	var z := -fwd
-	var y := z.cross(dir).normalized()
-	var head := _gp(_b["Neck"]).origin + up * 0.07 + right * 0.12 - fwd * BACK_TOOL_DEPTH     # obuch nad prawym barkiem, obok hełmu
-	var xf := Transform3D(Basis(dir, y, dir.cross(y)), head - dir * 0.5)      # obuch modelu na x ≈ 0,5 m, trzonek w dół do lewego biodra
+	var pf_b := _pack_frame()
+	var p_orig: Vector3 = pf_b[0]
+	var b: Basis = pf_b[1]
+	var tf: Dictionary = TOOL_FIT.get(_char_name, TOOL_FIT["male_scav"])
+	var loc_x := Vector3(0.0, 0.985, 0.17).normalized()
+	var loc_y := Vector3(0.0, 0.0, 1.0)
+	var loc_z := loc_x.cross(loc_y).normalized()
+	loc_y = loc_z.cross(loc_x).normalized()
+	var loc_b := Basis(loc_x, loc_y, loc_z)
+	var mount_loc := Vector3(float(tf["x"]), float(tf["y"]), float(tf["z"]))
+	var shaft_mid := Vector3(0.18, 0.085, 0.0)
+	var origin := p_orig + b * (mount_loc - loc_b * shaft_mid)
+	var xf := Transform3D(b * loc_b, origin)
+	var on_pack := true
+	if _down > 0.3:
+		# leżący na plecach: pod ciężarem ciała kilof leży płasko na ziemi, głowica zostaje w tym samym miejscu przy barku
+		var sunk := 0.012 - _lowest(xf, _tool_low)
+		if sunk > 0.0:
+			on_pack = false
+			var head := Vector3(0.51, 0.085, 0.0)
+			var head_at := xf * head
+			var end := xf * Vector3(-0.15, 0.085, 0.0) - head_at
+			var level := Vector3(end.x, 0.0, end.z)
+			var rest_y := maxf(0.03 - head_at.y, -end.length())
+			if end.y < rest_y and level.length() > 0.01:             # póki głowica jest wysoko, trzonek tylko opiera się końcem o ziemię
+				var to := level.normalized() * sqrt(maxf(end.length_squared() - rest_y * rest_y, 0.0)) + Vector3.UP * rest_y
+				xf.basis = Basis(Quaternion(end.normalized(), to.normalized())) * xf.basis
+				xf.origin = head_at - xf.basis * head
+			var shaft := Vector3(xf.basis.x.x, 0.0, xf.basis.x.z).normalized()
+			var face := Vector3.UP * (signf(xf.basis.z.y) if xf.basis.z.y != 0.0 else 1.0)
+			var flat := Basis(shaft, face.cross(shaft), face)
+			xf = _mix(xf, Transform3D(flat, head_at - flat * head), smoothstep(0.0, 0.08, sunk) * (1.0 - smoothstep(0.08, 0.30, head_at.y)))
+			xf.origin.y += maxf(0.012 - _lowest(xf, _tool_low), 0.0)
 	_tool.transform = xf
+	_show_lash(_tool, on_pack)                                    # kształt taśm liczy się z miejsca na plecaku, a wychylają się razem z trzonkiem
+	if _down <= 0.0:
+		xf = _clear_seat(xf, -b.x, delta)
+		_tool.transform = xf
+	else:
+		_tool_turn = 0.0
 	if _tool_n != null:
 		_tool_n.transform = xf
+
+## Pośladek w biegu tyłem i przy odchylonym tułowiu odpycha dolny koniec trzonka od pleców (`out`); górna taśma trzyma go w miejscu.
+func _clear_seat(xf: Transform3D, out: Vector3, delta: float) -> Transform3D:
+	var held := xf * TOOL_HELD
+	var along := -xf.basis.x
+	var side := along.cross(out).normalized()
+	var turn := 0.0
+	if (_gp(_b["RightUpLeg"]).origin - held - along * 0.33).dot(out) > -TOOL_NEAR:
+		if not _seat_cloths.has(_char_name):
+			_seat_cloths[_char_name] = _cloth_points(["outfit"], SEAT_AREA, Vector3.LEFT, SEAT_GRAIN)
+		for p in _cloth_at(_seat_cloths[_char_name], Transform3D(Basis(along, side.cross(along), side), held).affine_inverse()):
+			var gap := TOOL_GAP * TOOL_GAP - p.z * p.z
+			if gap > 0.0 and p.x > 0.05:
+				var far := Vector2(p.x, p.y).length()
+				turn = maxf(turn, (atan2(p.y, p.x) + asin(minf(sqrt(gap) / far, 1.0))) * (1.0 - smoothstep(TOOL_END - 0.02, TOOL_END + 0.02, p.x)))
+		turn = minf(turn, deg_to_rad(TOOL_TURN))
+	_tool_turn = turn if delta >= 0.1 else clampf(turn, _tool_turn - TOOL_SWING.x * delta, _tool_turn + TOOL_SWING.y * delta)
+	if _tool_turn > 0.0:
+		xf.basis = Basis(side, _tool_turn) * xf.basis
+		xf.origin = held - xf.basis * TOOL_HELD
+	return xf
+
+static func _lowest(xf: Transform3D, pts: PackedVector3Array) -> float:
+	var low := INF
+	for p in pts:
+		low = minf(low, (xf * p).y)
+	return low
+
+## Broń, która ma swoje miejsce na oporządzeniu, zamiast znikać, gdy nie ma jej w dłoniach.
+func _in_hands(key: String) -> bool:
+	return key == _gun_key and _gun != null and _gun.visible
+
+static func _long_gun(key: String) -> bool:
+	return key != "" and key != "p64" and key != "maczeta" and key != "kilof"
+
+func _holster_xform(rest := false) -> Transform3D:
+	# sztywno w układzie kości uda, więc kabura nie obraca się przy głębokim zgięciu biodra (podciąganie na pomost)
+	var up_gp := _sk.get_bone_global_rest(_b["RightUpLeg"]) if rest else _gp(_b["RightUpLeg"])
+	var leg_b := up_gp.basis.orthonormalized() * _holster_leg_inv
+	var bx := (leg_b * Vector3.DOWN).normalized()
+	var by := (leg_b * Vector3.RIGHT).normalized()
+	var bz := bx.cross(by).normalized()
+	by = bz.cross(bx).normalized()
+	var side_r: float = float(_pack_fit()["thigh_r"]) - 0.004
+	var pos := up_gp.origin + leg_b * Vector3(0.006, -0.155, side_r)
+	var basis := Basis(bx, by, bz)
+	return Transform3D(basis, pos - basis * Vector3(0.068, 0.148, 0.0))
+
+## Pistolet w kaburze na prawym udzie (weapon_view.gd): ma go każdy gracz. Kabura zostaje na udzie, a pistolet znika z niej, gdy jest w dłoni.
+func set_sidearm(fit := 0, notch := 0) -> void:
+	if _sidearm != null and fit == _sidearm_fit and notch == _sidearm_notch:
+		return
+	if _sidearm != null:
+		_clear_surface_overrides(_sidearm)
+		_sidearm.queue_free()
+	_sidearm_fit = fit
+	_sidearm_notch = notch
+	_sidearm_mats.clear()
+	_sidearm = _carried_gun("p64", fit, notch, _sidearm_mats)
+	_sync_gun_surface()
+
+## Model broni noszonej poza dłońmi: części i nacięcia jak w dłoniach, mechanizm w spoczynku, materiały na liście `mats` (deszcz, pył, zużycie).
+func _carried_gun(key: String, fit: int, notch: int, mats: Array) -> Node3D:
+	var gun := GunModel.build(key, Parts.decode(key, fit), gun_info(key)["muzzle"], notch % 16, notch / 16)
+	PartsPose.rest(gun, key, _stowed_bolts if key == "ciegno6" else -1)
+	gun.visible = false
+	_root3d.add_child(gun)
+	_tune_gun_materials(gun, key, mats)
+	return gun
+
+func _place_sidearm() -> void:
+	if _sidearm == null:
+		return
+	if _holster == null or _holster_look != _char_name:          # opaski kabury mają wymiar uda postaci
+		if _holster != null:
+			_holster.queue_free()
+		_holster = Props.holster(_pack_fit())
+		_root3d.add_child(_holster)
+		_holster_look = _char_name
+		# szlufka na pasie, a pod nią punkty nogawki, po których schodzi pasek
+		var eye := _holster_xform(true) * Props.HOLSTER_EYE
+		var top := Vector2(float(_pack_fit()["belt_x"]), float(_pack_fit()["belt_y"]))
+		var pts := [top, top - Vector2(0.012, 0.0), top + Vector2(0.012, 0.0)]
+		for i in range(1, Props.DROP_SEG):
+			var mid := (top + Vector2(0.0, Props.LOOP_END)).lerp(Vector2(eye.x, eye.y), float(i) / Props.DROP_SEG)
+			pts.append_array([mid - Vector2(STRAP_SIDE, 0.0), mid + Vector2(STRAP_SIDE, 0.0)])
+		_holster_pin = _outfit_pins(pts)
+		var turn: Vector3 = _holster_pin[2][0] - _holster_pin[1][0]              # jak pas skręca w tym miejscu
+		_loop_out = Vector3(-turn.z, 0.0, turn.x).normalized()
+	var xf := _holster_xform()
+	_holster.transform = xf
+	_place_holster_strap(xf)
+	_sidearm.transform = xf
+	_sidearm.visible = not _in_hands("p64") and not sidearm_away
+
+const LOOP_TILT := 0.6                        ## rad: najdalej o tyle szlufka przechyla się na pasie za paskiem
+const STRAP_SIDE := 0.018                     ## m: o tyle przed paskiem i za nim leżą punkty nogawki
+
+## Pasek nośny kabury: napięty od szlufki na pasie biodrowym do ucha kabury i oparty na nogawce (punkty `_holster_pin`: szlufka, dwa obok niej
+## na pasie, potem pary po obu stronach paska) — przy zgiętym biodrze leży na materiale, a fałdę przechodzi górą. Szlufka przechyla się za nim,
+## a pasek wychodzi z niej łagodnym łukiem i cały czas leży płasko.
+func _place_holster_strap(xf: Transform3D) -> void:
+	var inv := xf.affine_inverse()
+	var loop := inv * _pinned(_holster_pin[0])
+	var out := (loop.basis * _loop_out).normalized()
+	var to := Props.HOLSTER_EYE - loop.origin
+	to = (to - out * minf(to.dot(out), 0.0)).normalized()          # od pasa szlufka może odstawać, w biodro nie wchodzi
+	var down := -loop.basis.y
+	down = down.slerp(to, minf(1.0, LOOP_TILT / maxf(down.angle_to(to), 0.001)))
+	out = (out - down * out.dot(down)).normalized()
+	loop.basis = Basis(out.cross(down), -down, out)
+	_part(_holster, "Loop", loop)
+	var top := loop * Vector3(0.0, Props.LOOP_END, Props.STRAP_OUT)
+	var chord := Props.HOLSTER_EYE - top
+	var bow := -loop.basis.y * chord.length() - chord
+	var n := Props.DROP_SEG
+	var line := PackedVector3Array()
+	var high := PackedFloat32Array()                              # wysokość paska nad swobodnym łukiem
+	high.resize(n + 1)
+	for i in n + 1:
+		var t := float(i) / n
+		line.append(top + chord * t + bow * t * (1.0 - t) * (1.0 - t))
+		if i > 0 and i < n:
+			var rear := inv * _pinned(_holster_pin[1 + i * 2]).origin
+			var fore := inv * _pinned(_holster_pin[2 + i * 2]).origin
+			high[i] = lerpf(rear.z, fore.z, clampf(inverse_lerp(rear.y, fore.y, line[i].y), 0.0, 1.0)) - line[i].z + Props.STRAP_OUT
+	for pass_i in n:
+		for i in range(1, n):
+			high[i] = maxf(high[i], (high[i - 1] + high[i + 1]) * 0.5)
+	for i in n:
+		var a := line[i] + Vector3.BACK * high[i]
+		var b := line[i + 1] + Vector3.BACK * high[i + 1]
+		var ext := (b - a).normalized() * 0.002                    # zakładka zasłania szczeliny na załamaniach
+		_part(_holster, "Drop%d" % i, Props.span(a - ext, b + ext, out.lerp(Vector3.BACK, (i + 0.5) / n)))
+
+## Miejsca, w których taśmy trzymają broń długą i kilof na plecaku (układ broni, metry): [x wzdłuż lufy, dół, góra, połowa grubości przekroju] —
+## odcinek leżący na plecaku, poza celownikiem. Zmierzone na modelach.
+const LASH := {
+	"m83":      [[0.06, 0.069, 0.180, 0.024], [0.30, 0.115, 0.185, 0.021]],
+	"spread12": [[0.04, 0.073, 0.184, 0.030], [0.28, 0.115, 0.191, 0.020]],
+	"srut8":    [[0.04, 0.048, 0.147, 0.037], [0.30, 0.082, 0.154, 0.020]],
+	"sokol6":   [[0.05, 0.068, 0.180, 0.031], [0.28, 0.119, 0.210, 0.026]],
+	"hkm9":     [[0.06, 0.060, 0.183, 0.026], [0.28, 0.030, 0.183, 0.045]],
+	"lr7":      [[0.06, 0.071, 0.170, 0.035], [0.28, 0.004, 0.193, 0.043]],
+	"gniew4":   [[0.04, 0.020, 0.187, 0.022], [0.28, 0.099, 0.174, 0.036]],
+	"widmo1":   [[0.08, 0.059, 0.204, 0.027], [0.32, 0.060, 0.195, 0.043]],
+	"ciegno6":  [[0.24, 0.036, 0.156, 0.033], [0.44, 0.059, 0.155, 0.033]],
+	"kilof":    [[0.14, 0.060, 0.110, 0.021], [0.31, 0.060, 0.110, 0.021]],
+}
+const LASH_REACH := 0.15                     ## m: dalej od broni taśma nie sięga plecaka
+const LASH_TUCK := 5                          ## kroki WALL_CELL, o które koniec taśmy cofa się pod broń w poszukiwaniu ściany plecaka
+const LASH_SLIDE := [0.0, 0.03, -0.03, 0.06, -0.06, 0.09, -0.09]      ## m: przesunięcia taśmy wzdłuż broni, gdy pod nią nie ma plecaka
+
+## Taśmy troczące jako dziecko broni `gun`; kształt dostają przy pierwszym pokazaniu, gdy znane jest jej miejsce na plecaku (`_show_lash`).
+func _add_lash(gun: Node3D, key: String) -> void:
+	if LASH.has(key):
+		var lash := MeshInstance3D.new()
+		lash.name = "Lash"
+		lash.visible = false
+		lash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lash.set_meta("key", key)
+		gun.add_child(lash)
+
+## `over` (m): grubość broni leżącej pod spodem — taśmy obejmują obie.
+func _show_lash(gun: Node3D, on: bool, over := 0.0) -> void:
+	var lash := gun.get_node_or_null("Lash") as MeshInstance3D
+	if lash == null:
+		return
+	lash.visible = on
+	if not on:
+		return
+	var pf := _pack_frame()
+	var rel := Transform3D(pf[1], pf[0]).affine_inverse() * gun.transform
+	var at := "%s %v %.2f" % [_char_name, rel.origin.snappedf(0.01), over]
+	if lash.get_meta("at", "") == at:
+		return
+	lash.set_meta("at", at)
+	lash.mesh = _lash_mesh(lash.get_meta("key"), rel, LASH_REACH + over)
+	for n in gun.find_children("*", "MeshInstance3D", true, false):
+		if n != lash:
+			lash.layers = (n as MeshInstance3D).layers               # powstaje już po przeniesieniu broni na warstwę graczy (view3d.gd)
+			break
+
+## Siatka taśm broni `key` leżącej w `rel` (układ plecaka): każdy koniec dochodzi do ściany plecaka pod nim, a taśma bez plecaka pod spodem
+## przesuwa się wzdłuż broni. Gdy broń wszędzie wystaje poza plecak, koniec taśmy zawija się pod nią do najbliższego miejsca na ścianie.
+func _lash_mesh(key: String, rel: Transform3D, reach: float) -> Mesh:
+	var wall := _pack_wall()
+	var at := []
+	for l: Array in LASH[key]:
+		var best := []
+		var best_in := LASH_TUCK + 1
+		for dx: float in LASH_SLIDE:
+			var row := [snappedf(float(l[0]) + dx, 0.001), l[1], l[2], l[3]]
+			var tucked := 0
+			for e in [[float(l[1]) - 0.016, 1.0], [float(l[2]) + 0.016, -1.0]]:
+				for i in LASH_TUCK + 1:
+					var p := rel * Vector3(float(l[0]) + dx, float(e[0]) + float(e[1]) * WALL_CELL * i, 0.0)
+					var cell := Vector2i(floori(p.y / WALL_CELL), floori(p.z / WALL_CELL))
+					var d := float(wall.get(cell, INF)) - p.x
+					if d < reach and d > float(l[3]) * 0.3:
+						row.append_array([snappedf(d, 0.002), i > 0])
+						tucked = maxi(tucked, i)
+						break
+			if row.size() == 8 and tucked < best_in:
+				best = row
+				best_in = tucked
+			if best_in == 0:
+				break
+		if not best.is_empty():
+			at.append(best)
+	return Props.lash_mesh(at) if not at.is_empty() else null
+
+const WALL_CELL := 0.015                     ## m
+static var _pack_walls := {}                 ## postać → {komórka (y, z) układu plecaka: x tylnej ściany plecaka / torby / butli}
+
+func _pack_wall() -> Dictionary:
+	if _pack_walls.has(_char_name):
+		return _pack_walls[_char_name]
+	var wall := {}
+	var o := _sk.get_bone_global_rest(_b["Spine2"]).origin
+	for nm in ["backpack", "medbag", "airtank"]:
+		var mi := _sk.get_parent().find_child(nm, true, false) as MeshInstance3D
+		if mi == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var a := mi.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			for t in range(0, ix.size(), 3):
+				var p0 := v[ix[t]] - o
+				var p1 := v[ix[t + 1]] - o
+				var p2 := v[ix[t + 2]] - o
+				var den := (p1.z - p2.z) * (p0.y - p2.y) + (p2.y - p1.y) * (p0.z - p2.z)
+				if absf(den) < 1e-9:
+					continue
+				for cy in range(floori(minf(p0.y, minf(p1.y, p2.y)) / WALL_CELL), floori(maxf(p0.y, maxf(p1.y, p2.y)) / WALL_CELL) + 1):
+					for cz in range(floori(minf(p0.z, minf(p1.z, p2.z)) / WALL_CELL), floori(maxf(p0.z, maxf(p1.z, p2.z)) / WALL_CELL) + 1):
+						var y := (cy + 0.5) * WALL_CELL - p2.y
+						var z := (cz + 0.5) * WALL_CELL - p2.z
+						var u := ((p1.z - p2.z) * y + (p2.y - p1.y) * z) / den
+						var w := ((p2.z - p0.z) * y + (p0.y - p2.y) * z) / den
+						if u >= -0.02 and w >= -0.02 and u + w <= 1.02:
+							var cell := Vector2i(cy, cz)
+							wall[cell] = minf(float(wall.get(cell, INF)), u * p0.x + w * p1.x + (1.0 - u - w) * p2.x)
+	_pack_walls[_char_name] = wall
+	return wall
+
+## Broń długa na plecach (weapon_view.gd): ta z ekwipunku, której gracz nie ma w dłoniach. "" — brak.
+func set_stowed_gun(key: String, fit := 0, notch := 0) -> void:
+	if key != "" and not ResourceLoader.exists(DIR + "gun_%s.glb" % key):
+		key = ""
+	var bolts := (9 if bow.rounds < 0 else bow.rounds) if key == "ciegno6" else 0
+	if key == _stowed_key and fit == _stowed_fit and notch == _stowed_notch and bolts == _stowed_bolts:
+		return
+	_stowed_bolts = bolts
+	if _stowed != null:
+		_clear_surface_overrides(_stowed)
+		_stowed.queue_free()
+	_stowed = null
+	_stowed_key = key
+	_stowed_fit = fit
+	_stowed_notch = notch
+	_stowed_mats.clear()
+	if key == "":
+		return
+	_stowed = _carried_gun(key, fit, notch, _stowed_mats)
+	_stowed_info = info_with(key, Parts.decode(key, fit))
+	_stowed_box = Props.bounds(_stowed)
+	_add_lash(_stowed, key)
+	_sync_gun_surface()
+
+## Zużycie broni na plecach i w kaburze (0..1), osobne od broni w dłoniach (`set_gun_wear`).
+func set_carried_wear(stowed: float, sidearm: float) -> void:
+	var s := clampf(stowed, 0.0, 1.0)
+	var p := clampf(sidearm, 0.0, 1.0)
+	if absf(s - _stowed_wear) < 0.01 and absf(p - _sidearm_wear) < 0.01:
+		return
+	_stowed_wear = s
+	_sidearm_wear = p
+	_sync_gun_surface()
+
+## Broń długa płasko na tylnej ścianie plecaka / butli: prawy bok (zamek) do pleców, magazynek w lewo i w dół, lufa ukosem nad lewy bark.
+## Odległość od pleców = `back_x` (zmierzona tylna ściana) + połowa grubości modelu, więc broń z bębnem odstaje o swój bęben.
+## `over` (m): grubość broni, która już tam wisi — druga kładzie się na niej na krzyż.
+func _back_mount(bb: AABB, over := 0.0) -> Transform3D:
+	var pf_b := _pack_frame()
+	var b: Basis = pf_b[1]
+	var fit: Dictionary = ACC_FIT.get(_char_name, ACC_FIT["male_scav"])
+	var half := bb.size * 0.5
+	var tilt := -0.31 if over == 0.0 else 0.24
+	var loc_x := Vector3(0.0, 0.95, tilt).normalized()
+	var loc_z := Vector3.RIGHT
+	var world_b := b * Basis(loc_x, loc_z.cross(loc_x).normalized(), loc_z)
+	var side := -maxf(float(fit["side_z"]) * 0.47, 0.105) if over == 0.0 else -0.03
+	var centre := Vector3(float(fit["back_x"]) - half.z - 0.002 - over, float(fit["back_y"]) - 0.08 + maxf(half.x - 0.44, 0.0) * 0.5, side)
+	return Transform3D(world_b, (pf_b[0] as Vector3) + b * centre - world_b * bb.get_center())
+
+func _place_stowed_gun() -> void:
+	if _stowed == null:
+		return
+	_stowed.visible = not (_stowed_key == _gun_key and _gun != null and _gun.visible)
+	if not _stowed.visible:
+		return
+	_stowed.transform = _back_mount(_stowed_box) if _swing.is_empty() else _swing["xf"]
+	_show_lash(_stowed, _swing.is_empty() or float(_swing["k"]) >= 1.0)
+	_swing = {}
+
+## Broń z dłoni, gdy obie ręce robią co innego (podkładanie, opatrunek, barykada): z wagą `_gun_away` przechodzi na plecy, a pistolet
+## do kabury, i wraca do dłoni tą samą drogą.
+func _place_idle_gun(holding: bool) -> void:
+	if _gun == null:
+		return
+	var w := _gun_away if _armed_now and _down <= 0.0 else 0.0
+	var xf := _gun_hold_xf
+	var shown := holding
+	var over := 0.0
+	if w > 0.0:
+		if _long_gun(_gun_key):
+			over = _stowed_box.size.z + 0.012 if _stowed != null and _stowed.visible else 0.0
+			xf = _mix(xf, _back_mount(_gun_box, over), w)
+			xf.origin.z -= 0.14 * sin(PI * w)
+			shown = true
+		else:
+			shown = w < (1.0 if _gun_key == "p64" else 0.5)
+			if _gun_key == "p64":
+				xf = _mix(xf, _holster_xform(), w)
+	_gun.transform = xf
+	_gun.visible = shown
+	_show_lash(_gun, w >= 1.0, over)
+	if _gun_n != null:
+		_gun_n.transform = xf
+		_gun_n.visible = shown
+
+static func _part(root: Node3D, nm: String, xf: Transform3D) -> void:
+	(root.get_node(nm) as Node3D).transform = xf
+
+# ---------------------------------------------------------------- rekwizyty w dłoniach
+
+## Przedmioty trzymane jedną dłonią: [dłoń, przesunięcie od środka dłoni (m, układ dłoni), obrót (°)].
+const HAND_ITEM := {
+	"flare": ["Right", Vector3.ZERO, Vector3(0.0, 0.0, 82.0)],
+	"frag": ["Right", Vector3(0.012, -0.022, 0.0), Vector3(0.0, 0.0, 15.0)],
+	"smoke": ["Right", Vector3(0.016, -0.020, 0.0), Vector3(0.0, 0.0, 80.0)],
+	"phos": ["Right", Vector3(0.016, -0.020, 0.0), Vector3(0.0, 0.0, 80.0)],
+	"lure": ["Right", Vector3(0.014, -0.006, 0.0), Vector3.ZERO],
+	"mine": ["Right", Vector3(0.018, -0.025, 0.0), Vector3.ZERO],
+	"charge": ["Right", Vector3(0.018, -0.025, 0.0), Vector3.ZERO],
+	"tape": ["Right", Vector3(0.015, 0.0, 0.0), Vector3.ZERO],
+}
+
+func _set_hand_prop(key: String) -> void:
+	if key == _hand_prop_key:
+		return
+	if _hand_prop != null:
+		_hand_prop.queue_free()
+	_hand_prop = null
+	_hand_prop_key = ""
+	_laid_at = Vector2.INF
+	if key == "" or not Props.has(key) or not Props.is_ready(key):   # model jeszcze się wczytuje: następna próba w kolejnej klatce
+		return
+	_hand_prop_key = key
+	_hand_prop = Props.build(key)
+	if key == "cleankit":
+		var mag := _own_mag()
+		if mag != null:
+			mag.name = "Mag"
+			_hand_prop.add_child(mag)
+	_root3d.add_child(_hand_prop)
+
+## Osobny egzemplarz magazynka trzymanej broni (środek w zerze) albo null, gdy broń nie ma wyjmowanego.
+func _own_mag() -> Node3D:
+	return _parts_pose.loose_mag() if _parts_pose != null else null
+
+func _want_hand_prop() -> String:
+	if _down > 0.25 or _pump_w > 0.05:
+		return ""
+	if throw_t >= 0.0 and throw_t < HandRelease.THROW:
+		return throw_prop
+	if place_t >= 0.0 and place_t < HandRelease.PLACE:
+		return throw_prop
+	if work_kind != "" and _act_w > 0.3:
+		match work_kind:
+			"self_heal":
+				return "dressing"
+			"heal_ally", "revive":
+				return "medkit"
+			"barricade":
+				return "walkway_plank"
+			"generator":
+				return "starter_cord"
+			"defib", "cleankit", "tape":
+				return work_kind
+	if reload_t >= 0.0 and reload_variant != Motion.CLEAR:
+		match _gun_key:
+			"srut8":
+				return "shell_12ga" if reload_t >= 0.20 and reload_t < 0.72 else ""
+			"gniew4":
+				return "grenade_40mm" if reload_t >= 0.28 and reload_t <= 0.68 else ""
+			"p64":
+				return "p64_mag" if PartsPose.p64_mag_out(reload_t, reload_variant) else ""
+	if _scan_w > 0.35:
+		return "scanner"
+	return ""
+
+func _palm_xf(side: String) -> Array:
+	var hand := _gp(_b[side + "Hand"])
+	var axes := hand.basis.orthonormalized() * (_hand[side]["fix"] as Basis).inverse()
+	var palm := hand.origin + axes.x * float(_hand[side]["len"]) * PALM_AT - axes.y * float(_hand[side]["thick"]) * 0.85
+	return [axes, palm]
+
+## Miejsce na ziemi obok postaci w układzie jej modelu: `ahead` m przed postacią, `z` m głębokości w świecie (+ ku kamerze), `yaw` — obrót
+## rzeczy. Liczone w świecie, więc apteczka nie skacze za plecy przy patrzeniu w lewo ani przy obrocie ratownika nad leżącym.
+func _ground_xf(ahead: float, z: float, yaw: float) -> Transform3D:
+	var inv := Basis(Vector3.UP, -model_yaw)
+	return Transform3D(inv * Basis(Vector3.UP, yaw), inv * Vector3(px_flip * ahead, 0.0, z - work_z_m) + Vector3(_origin_x, 0.0, 0.0))
+
+## Punkt świata w układzie modelu: `ahead` m przed postacią, `y` nad ziemią, `z` głębokości.
+func _world_pt(ahead: float, y: float, z: float) -> Vector3:
+	return _ground_xf(ahead, z, 0.0).origin + Vector3(0.0, y, 0.0)
+
+## Miejsce opatrywania na ciele rannego `p` (Char3D albo null), gdy stopy ratownika bez przesunięć obrazu są w `base`. Leżący: klatka, a gdy
+## jest za daleko — najbliższa część tułowia; stojący: udo. Woła view3d.gd, gdy gracz pracuje przy koledze.
+func care_for(p: Node, base: Vector3) -> void:
+	if p == null and work_kind == "" and maxf(_care_w, _act_w) > 0.0:
+		return                                                    # czynność skończona: miejsce zostaje, aż poza zgaśnie
+	care_at = Vector3.INF
+	care_solid.clear()
+	care_limb = Transform3D(Basis(), Vector3.INF)
+	if p == null or p._sk == null or not (p._sk as Node3D).is_inside_tree():
+		return
+	var lying: bool = p._down > 0.5
+	var at := func(bone: String) -> Vector3: return (p._sk as Node3D).global_transform * (p._gp(p._b[bone]) as Transform3D).origin - base
+	var spots: Array = [at.call("Spine2"), at.call("Spine"), at.call("Hips")] if lying else [(at.call("RightUpLeg") as Vector3).lerp(at.call("RightLeg"), 0.62), (at.call("LeftUpLeg") as Vector3).lerp(at.call("LeftLeg"), 0.62)]
+	if not lying and spots[1].z > spots[0].z:                     # udo bliższe kamery
+		spots.reverse()
+	var best := INF
+	for s: Vector3 in spots:
+		var step := absf(s.x - px_flip * (CARE_AHEAD if lying else CARE_AHEAD_UP))
+		if step < best - 0.02 and best > CARE_STEP:
+			best = step
+			care_at = s
+	if lying and not _laid_at.is_finite():
+		var pts: PackedVector3Array = p._tool.transform * p._tool_low if p._tool != null and p._tool.visible else PackedVector3Array()
+		for i in (p._sk as Skeleton3D).get_bone_count():
+			var o: Vector3 = p._gp(i).origin
+			var up := (p._sk as Skeleton3D).get_bone_parent(i)
+			pts.append(o)
+			if up >= 0:
+				pts.append((o + (p._gp(up) as Transform3D).origin) * 0.5)
+		for q in (p._sk as Node3D).global_transform * pts:
+			care_solid.append(Vector2(q.x - base.x, q.z - base.z))
+	if best > CARE_STEP + 0.20:
+		care_at = Vector3.INF
+		return
+	if not lying:
+		# przekrój uda: środek poza kością, osie x — przód nogi, y — ku biodru
+		var leg := "Left" if care_at.distance_to(at.call("LeftUpLeg")) < care_at.distance_to(at.call("RightUpLeg")) else "Right"
+		var bi: int = p._b[leg + "UpLeg"]
+		var turn: Basis = (p._sk as Node3D).global_transform.basis.orthonormalized() * (p._gp(bi) as Transform3D).basis.orthonormalized() \
+				* (p._sk as Skeleton3D).get_bone_global_rest(bi).basis.orthonormalized().inverse()
+		var girth: Array = CARE_THIGH.get(p._char_name, CARE_THIGH["male_scav"])
+		var c: Vector2 = girth[0]
+		care_girth = girth[1]
+		care_limb = Transform3D(turn, care_at + turn * Vector3(c.x, -0.030, c.y if leg == "Right" else -c.y))
+	if lying:
+		care_at.y = maxf(care_at.y, 0.05) + CARE_SKIN
+		care_legs = signf(((at.call("LeftLeg") as Vector3).x - (at.call("Spine2") as Vector3).x) * px_flip)
+
+const CARE_SKIN := 0.150                     ## m: od kości tułowia leżącego do wierzchu munduru i kamizelki
+## Udo rannego w połowie długości: środek mięśnia względem kości (przód, na zewnątrz) i półosie przekroju z nogawką (m).
+const CARE_THIGH := {
+	"male_scav":     [Vector2(-0.016, -0.024), Vector2(0.115, 0.107)],
+	"female_scav":   [Vector2(0.008, -0.016), Vector2(0.087, 0.082)],
+	"male_hazmat":   [Vector2(-0.019, -0.024), Vector2(0.119, 0.111)],
+	"female_hazmat": [Vector2(0.008, -0.014), Vector2(0.092, 0.092)],
+	"male_medic":    [Vector2(0.008, -0.011), Vector2(0.100, 0.111)],
+	"female_medic":  [Vector2(0.0, -0.018), Vector2(0.092, 0.081)],
+}
+var care_limb := Transform3D(Basis(), Vector3.INF)      ## opatrywane udo stojącego: oś y wzdłuż nogi, środek na wysokości opatrunku (osie świata jak `care_at`)
+var care_girth := Vector2.ONE                ## m: półosie jego przekroju (x, z)
+
+## Udo rannego w układzie modelu ratownika; początek nieskończony, gdy ranny leży albo go nie ma.
+func _care_limb_xf() -> Transform3D:
+	var inv := Basis(Vector3.UP, -model_yaw)
+	return Transform3D(inv * care_limb.basis, inv * (care_limb.origin - Vector3(work_x_m, 0.0, work_z_m)) + Vector3(_origin_x, 0.0, 0.0))
+
+## Obwód uda `limb` pod kątem `ang` od strony ratownika ku jego prawej: [punkt `off` m nad nogawką, kierunek na zewnątrz, styczna ku prawej].
+func _limb_side(limb: Transform3D, ang: float, off: float) -> Array:
+	var axis := limb.basis.y
+	var near := Vector3(_origin_x - limb.origin.x, 0.0, -limb.origin.z)
+	near = (near - axis * near.dot(axis)).normalized()
+	var right := axis.cross(near).normalized()
+	right *= signf(right.z) if absf(right.z) > 0.05 else 1.0
+	var d := near * cos(ang) + right * sin(ang)
+	var r := 1.0 / sqrt(pow(d.dot(limb.basis.x) / care_girth.x, 2.0) + pow(d.dot(limb.basis.z) / care_girth.y, 2.0))
+	return [limb.origin + d * (r + off), d, right * cos(ang) - near * sin(ang)]
+
+## Opatrywane miejsce w układzie modelu; bez rannego w zasięgu rąk — nad ziemią przed ratownikiem.
+func _care_point() -> Vector3:
+	if not care_at.is_finite():
+		return _world_pt(CARE_AHEAD, 0.34, 0.0)
+	return Basis(Vector3.UP, -model_yaw) * (care_at - Vector3(work_x_m, 0.0, work_z_m)) + Vector3(_origin_x, 0.0, 0.0)
+
+## Zaczep linki rozrusznika na przodzie maszyny; `work_dx` — odległość do jej środka.
+func _gen_anchor() -> Vector3:
+	return _world_pt(maxf(0.34, (work_dx if is_finite(work_dx) else 0.0) - GEN_HALF + 0.15), 0.88, GEN_FRONT)
+
+func _place_hand_prop() -> void:
+	_set_hand_prop(_want_hand_prop())
+	if _hand_prop == null:
+		return
+	var palm_r: Vector3 = _palm_xf("Right")[1]
+	var palm_l: Vector3 = _palm_xf("Left")[1]
+	var ax_r: Basis = _palm_xf("Right")[0]
+	match _hand_prop_key:
+		"dressing":
+			# bandaż na lewym przedramieniu, rolka w prawej dłoni, między nimi rozwinięty koniec
+			var fa := _gp(_b["LeftForeArm"]).origin
+			var wrist := _gp(_b["LeftHand"]).origin
+			var axis := (wrist - fa).normalized()
+			var out := axis.cross(Vector3.UP).normalized()
+			var at := fa.lerp(wrist, 0.52)
+			_part(_hand_prop, "ArmWrap", Transform3D(Basis(out, axis, out.cross(axis)), at))
+			var roll := palm_r - ax_r.y * 0.020
+			_part(_hand_prop, "Roll", Transform3D(Basis(out, axis, out.cross(axis)), roll))
+			var from_dir := (roll - at) - axis * (roll - at).dot(axis)
+			_place_strip(at + from_dir.normalized() * 0.050, roll, axis, 0.012)
+		"medkit":
+			_part(_hand_prop, "Case", _laid_xf(CASE_HALF, CASE_YAW))
+			var wrap := _hand_prop.get_node("LimbWrap") as Node3D
+			wrap.visible = care_limb.origin.is_finite()
+			(_hand_prop.get_node("Stain") as Node3D).visible = wrap.visible
+			if wrap.visible:
+				_place_limb_wrap(wrap, palm_r - ax_r.y * 0.030)
+				return
+			var roll := palm_r - ax_r.y * 0.020
+			var across := (palm_l - palm_r).normalized()
+			var side_ax := across.cross(Vector3.UP).normalized()
+			_part(_hand_prop, "Roll", Transform3D(Basis(across, side_ax, across.cross(side_ax)), roll))
+			_place_strip(roll + across * 0.020, palm_l, side_ax, 0.030)
+		"defib":
+			_place_defib()
+		"walkway_plank":
+			# deska stoi w poprzek przejścia, przyciśnięta lewą dłonią; młotek w prawej, bijakiem ku desce
+			_part(_hand_prop, "Plank", Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-3.0)) * Basis(Vector3.UP, PI * 0.5), palm_l + Vector3(0.017, 0.0, 0.10)))
+			_part(_hand_prop, "Hammer", Transform3D(Basis(ax_r.x, -ax_r.z, ax_r.y), palm_r - ax_r.y * 0.012))
+		"starter_cord":
+			var hold := palm_r - ax_r.y * 0.010
+			var anchor := _gen_anchor()
+			var dir := (anchor - hold).normalized()
+			var z_ax := (ax_r.z - dir * ax_r.z.dot(dir)).normalized()
+			_part(_hand_prop, "Handle", Transform3D(Basis(dir, z_ax.cross(dir), z_ax), hold))
+			_part(_hand_prop, "Starter", Transform3D(_ground_xf(0.0, 0.0, 0.0).basis, anchor - _ground_xf(0.0, 0.0, 0.0).basis.z * 0.028))
+			(_hand_prop.get_node("Starter") as Node3D).visible = is_finite(work_dx)
+			var prev := hold + dir * 0.030
+			for i in Props.CORD_SEG:
+				var u := float(i + 1) / Props.CORD_SEG
+				var p := (hold + dir * 0.030).lerp(anchor, u) + Vector3(0.0, -0.05 * u * (1.0 - u), 0.0)
+				_part(_hand_prop, "Cord%d" % i, Props.span(prev, p))
+				(_hand_prop.get_node("Cord%d" % i) as Node3D).visible = is_finite(work_dx)
+				prev = p
+		"cleankit":
+			# szmatka pod dłonią; skrzynka, wycior i wyjęty magazynek na ziemi obok kolana
+			_part(_hand_prop, "Rag", Transform3D(ax_r, palm_r - ax_r.y * 0.006 + ax_r.x * 0.020))
+			var lay: Array = KIT_SPOTS if ground_front else KIT_SPOTS_BACK
+			_part(_hand_prop, "KitGround", _ground_xf(lay[0].x, lay[0].y, deg_to_rad(18.0)))
+			var rod := _ground_xf(lay[1].x, lay[1].y, PI * 0.5 * (1.0 - px_flip) + px_flip * deg_to_rad(8.0))      # końcówką od postaci, w obie strony
+			_part(_hand_prop, "Rod", Transform3D(rod.basis * Basis(Vector3.BACK, -PI * 0.5), rod.origin + Vector3(0.0, 0.011, 0.0)))
+			if _hand_prop.has_node("Mag"):
+				var g := _ground_xf(lay[2].x, lay[2].y, deg_to_rad(38.0))
+				_part(_hand_prop, "Mag", Transform3D(g.basis * Basis(Vector3.RIGHT, PI * 0.5), g.origin + Vector3(0.0, 0.020, 0.0)))
+		"scanner":
+			# obudowa za dolną część, ekran ku oczom operatora i częściowo ku kamerze
+			_part(_hand_prop, "Model", Transform3D(Basis(Vector3.UP, deg_to_rad(-65.0)) * Basis(Vector3.RIGHT, deg_to_rad(-22.0)), palm_l + Vector3(0.012, 0.083, -0.008)))
+		"shell_12ga":
+			_part(_hand_prop, "Shell", Transform3D(_gun.transform.basis * Basis(Vector3.BACK, deg_to_rad(-86.0)), palm_l + Vector3(0.014, 0.014, 0.006)))
+		"grenade_40mm":
+			_part(_hand_prop, "Round", Transform3D(_gun.transform.basis * Basis(Vector3.BACK, deg_to_rad(90.0)), palm_l + Vector3(0.0, 0.018, 0.004)))
+		"p64_mag":
+			var seat := PartsPose.p64_seat(_gun.transform)
+			var in_palm := Transform3D(seat.basis, palm_l + seat.basis.y * 0.030)
+			_part(_hand_prop, "P64Mag", PartsPose.p64_mag_xf(reload_t, reload_variant, seat, in_palm))
+		_:
+			_place_item()
+
+func _place_item() -> void:
+	var spec: Array = HAND_ITEM[_hand_prop_key]
+	var pf := _palm_xf(spec[0])
+	var axes: Basis = pf[0]
+	var palm: Vector3 = pf[1]
+	var rot := axes * Basis.from_euler((spec[2] as Vector3) * (PI / 180.0))
+	var pos := palm + axes * (spec[1] as Vector3)
+	if place_t >= 0.0:
+		# mina / ładunek: poziomo między dłońmi, a po dojściu do ziemi płasko na niej
+		rot = Basis.IDENTITY
+		var between := (palm + (_palm_xf("Left")[1] as Vector3)) * 0.5
+		var low := Props.bounds(_hand_prop).size.y * 0.5
+		var down := smoothstep(0.34, 0.44, place_t)
+		pos = Vector3(between.x, lerpf(maxf(between.y, low), low, down), between.z)
+	_part(_hand_prop, "Model", Transform3D(rot, pos))
+	if _hand_prop_key == "flare":
+		_place_fire(_hand_prop.get_node("Fire") as Node3D, Transform3D(rot, pos))
+
+## Ogień na końcu flary w dłoni, od początku zamachu: płomień wieje przeciw ruchowi dłoni, a migotanie i iskry liczą się z czasu.
+func _place_fire(fire: Node3D, held: Transform3D) -> void:
+	var lit := smoothstep(0.0, 0.10, throw_t)
+	var end := float(Props.ITEM_LEN["flare"]) * -0.5             # pali się koniec od strony kciuka (dół modelu)
+	fire.transform = Transform3D(Basis(), held * Vector3(0.0, end, 0.0))
+	fire.visible = lit > 0.01
+	var flick := 0.86 + 0.14 * sin(_time * 47.0) * sin(_time * 31.0 + 1.3)
+	_part(fire, "Core", Transform3D(held.basis, Vector3.ZERO))
+	_part(fire, "Flame0", Transform3D(Basis.from_scale(Vector3(0.92 + 0.10 * sin(_time * 38.0), flick, 1.0) * lit), Vector3.ZERO))
+	_part(fire, "Flame1", Transform3D(Basis.from_scale(Vector3(1.0, 1.06 - 0.20 * sin(_time * 53.0 + 0.7), 1.0) * lit), Vector3(0.0, 0.006, 0.0)))
+	_part(fire, "Glow", Transform3D(Basis.from_scale(Vector3.ONE * (0.94 + 0.10 * flick) * lit), Vector3(0.0, 0.03, 0.0)))
+	(fire.get_node("Light") as OmniLight3D).light_energy = Props.FLARE_LIGHT * flick * lit
+	for i in Props.SPARKS:
+		var life := fposmod(_time * (2.3 + 0.17 * i) + 0.37 * i, 1.0)
+		var seed_a := float(i) * 2.399 + floorf(_time * (2.3 + 0.17 * i) + 0.37 * i) * 1.7
+		var vel := Vector3(cos(seed_a) * 0.34, 0.34 + 0.22 * sin(seed_a * 1.9), sin(seed_a) * 0.34)
+		var p := vel * life * 0.55 + Vector3(0.0, -0.42 * life * life * 0.55, 0.0)
+		var v := vel + Vector3(0.0, -0.84 * life, 0.0)
+		var sp := Props.span(p, p + v.normalized() * 0.016 * (1.0 - life) * lit)
+		_part(fire, "Spark%d" % i, sp)
+
+## Rozwinięty koniec bandaża od `a` do `b`; `wide` — kierunek szerokości taśmy, `sag` — zwis (m).
+func _place_strip(a: Vector3, b: Vector3, wide: Vector3, sag: float) -> void:
+	var prev := a
+	for i in Props.STRIP_SEG:
+		var u := float(i + 1) / Props.STRIP_SEG
+		var p := a.lerp(b, u) + Vector3(0.0, -4.0 * sag * u * (1.0 - u), 0.0)
+		var xf := Props.span(prev, p, wide)
+		xf.basis = Basis(xf.basis.z, xf.basis.y, -xf.basis.x)      # szerokość taśmy (x siatki) wzdłuż `wide`
+		_part(_hand_prop, "Strip%d" % i, xf)
+		prev = p
+
+## Bandaż na udzie stojącego kolegi: zwoje na nogawce, rolka w `roll` i pas między nimi, styczny do uda.
+func _place_limb_wrap(wrap: Node3D, roll: Vector3) -> void:
+	var limb := _care_limb_xf()
+	(wrap as MeshInstance3D).mesh = Props.limb_wrap(care_girth)
+	wrap.transform = limb
+	var axis := limb.basis.y
+	var blood := _limb_side(limb, deg_to_rad(138.0), 0.0085)
+	_part(_hand_prop, "Stain", Transform3D(Basis(axis.cross(blood[1]), axis, blood[1]), blood[0]))
+	var out := roll - limb.origin
+	out = (out - axis * out.dot(axis)).normalized()
+	_part(_hand_prop, "Roll", Transform3D(Basis(axis.cross(out), axis, -out).scaled_local(Vector3(1.18, 1.25, 1.18)), roll + axis * 0.026))
+	var d := out.rotated(axis, deg_to_rad(38.0) * signf(axis.cross(out).dot(Vector3(limb.origin.x - _origin_x, 0.0, limb.origin.z))))
+	var r := 1.0 / sqrt(pow(d.dot(limb.basis.x) / care_girth.x, 2.0) + pow(d.dot(limb.basis.z) / care_girth.y, 2.0))
+	_place_strip(roll + axis * 0.020 + out * 0.027, limb.origin + axis * 0.010 + d * (r + 0.007), axis, 0.0)
+
+const DEFIB_YAW := 0.24                      ## rad: obrót aparatu ku kamerze
+const DEFIB_HALF := Vector2(0.15, 0.07)      ## m: połowa jego szerokości i głębokości
+const CASE_YAW := -0.28                      ## rad: to samo dla otwartej apteczki
+const CASE_HALF := Vector2(0.16, 0.125)
+const LAID_GAP := 0.13                       ## m: od kości do ścianki odłożonej rzeczy — ciało i prześwit
+const LAID_ALONG := [0.30, 0.40, 0.50, 0.60, -0.62, -0.74, -0.86]      ## m: od klatki leżącego ku nogom (− za głowę), od najchętniej branego
+const LAID_DEEP := [0.44, 0.52, 0.60, 0.70, 0.82]               ## m: w głąb (+ ku kamerze)
+const LAID_AHEAD := [0.46, 0.60, 0.76, 0.92]                     ## m: przed ratownikiem, gdy nikt nie leży w zasięgu rąk
+const LAID_DEEP_BACK := [-0.40, -0.52, -0.64, -0.76]             ## m: to samo przy korycie torów, gdzie przed postacią nie ma podłogi
+## m: biodra, kolana i stopy ratownika w klęku (x w przód, z w prawo), wspólne dla obu szkieletów.
+const KNEEL_LEGS := [Vector2(0.0, -0.11), Vector2(0.40, -0.15), Vector2(0.34, -0.19), Vector2(0.49, -0.21), Vector2(0.01, 0.11), Vector2(0.24, -0.08), Vector2(0.30, 0.12),
+	Vector2(-0.11, 0.19), Vector2(-0.24, 0.20)]
+## m: skrzynka, wycior i magazynek przy czyszczeniu broni (przed postacią, w głąb); przy korycie torów wszystko leży na peronie.
+const KIT_SPOTS := [Vector2(0.62, 0.30), Vector2(0.20, 0.52), Vector2(0.26, 0.36)]
+const KIT_SPOTS_BACK := [Vector2(0.70, -0.06), Vector2(0.62, 0.14), Vector2(0.52, 0.02)]
+
+var _laid_at := Vector2.INF                  ## m: gdzie stoi rzecz odłożona na czas czynności (x, z względem stóp ratownika, osie świata)
+
+## O ile (m) ratownik przesuwa się wzdłuż rannego, żeby mieć go pod rękami.
+func _care_step() -> float:
+	return clampf(care_at.x - px_flip * (CARE_AHEAD_UP if care_limb.origin.is_finite() else CARE_AHEAD), -CARE_STEP, CARE_STEP) if care_at.is_finite() else 0.0
+
+## Rzecz odłożona na ziemię: miejsce wybiera się raz, gdy się pojawia, więc stoi, choć ratownik dopiero klęka, a ranny się rusza.
+func _laid_xf(half: Vector2, yaw: float) -> Transform3D:
+	if not _laid_at.is_finite():
+		_laid_at = _laid_spot(half, yaw)
+	var inv := Basis(Vector3.UP, -model_yaw)
+	return Transform3D(inv * Basis(Vector3.UP, yaw), inv * Vector3(_laid_at.x - work_x_m, 0.0, _laid_at.y - work_z_m))
+
+## Wolna podłoga na rzecz o połowie wymiarów `half`: przy biodrze leżącego, obok stojącego, a gdy nikogo nie ma w zasięgu rąk — przed ratownikiem.
+func _laid_spot(half: Vector2, yaw: float) -> Vector2:
+	var from := _care_step()
+	if care_limb.origin.is_finite():
+		return Vector2(from + px_flip * 0.06, 0.66) if ground_front else Vector2(from - px_flip * 0.62, 0.04)
+	var pts := care_solid.duplicate()                              # leżący, kilof i nogi ratownika w klęku, do którego dopiero schodzi
+	var turn := Basis(Vector3.UP, PI * 0.5 * (px_flip - 1.0) - px_flip * CARE_YAW)
+	for p: Vector2 in KNEEL_LEGS:
+		var w := turn * Vector3(p.x, 0.0, p.y)
+		pts.append(Vector2(w.x + from, w.z + CARE_Z))
+	var near := care_at.is_finite()
+	var best := Vector2.ZERO
+	var most := -1.0
+	for d: float in (LAID_ALONG if near else LAID_AHEAD):
+		for z: float in (LAID_DEEP if ground_front else LAID_DEEP_BACK):
+			var at := Vector2(from + px_flip * (CARE_AHEAD + care_legs * d), z) if near else Vector2(px_flip * d, z)
+			var room := INF
+			for p in pts:
+				room = minf(room, ((p - at).rotated(yaw).abs() - half).max(Vector2.ZERO).length())
+			if room >= LAID_GAP:
+				return at
+			if room > most:
+				most = room
+				best = at
+	return best
+
+## Defibrylator: aparat na wolnej podłodze, łyżki w dłoniach, spiralne przewody łukiem do obu.
+func _place_defib() -> void:
+	var near := care_at.is_finite()
+	var unit := _laid_xf(DEFIB_HALF, DEFIB_YAW)
+	var cam := Basis(Vector3.UP, -model_yaw) * Vector3.BACK
+	_part(_hand_prop, "DefibUnit", unit)
+	var i := 0
+	for side in [["R", "Right"], ["L", "Left"]]:
+		# uchwyt w poprzek palców; przy rannym płytki płasko na klatce, inaczej zwrócone ku sobie
+		var hand := _palm_xf(side[1])
+		var ax: Basis = hand[0]
+		var up := Vector3.UP if near else ax.y
+		var along := (ax.z - up * ax.z.dot(up)).normalized()
+		var pad := Transform3D(Basis(along, up, along.cross(up)), (hand[1] as Vector3) - up * 0.012)
+		_part(_hand_prop, "Paddle" + String(side[0]), pad)
+		# tył łyżki to koniec bliższy aparatowi
+		var tail := signf((unit.origin - pad.origin).dot(pad.basis.x))
+		var a := pad * Vector3(0.072 * tail, -0.026, 0.0)
+		var to := signf((pad.origin - unit.origin).dot(unit.basis.x))
+		var b := unit * Vector3(0.146 * to, 0.150 + 0.050 * i, 0.034)
+		var c1 := a + pad.basis.x * 0.08 * tail + cam * (0.30 + 0.05 * i) + Vector3(0.0, 0.08 + 0.05 * i, 0.0)
+		var c2 := b + unit.basis.x * to * (0.20 + 0.03 * i) + Vector3(0.0, 0.14 + 0.05 * i, 0.0)
+		var prev := a
+		for k in Props.CABLE_SEG:
+			var p := a.bezier_interpolate(c1, c2, b, float(k + 1) / Props.CABLE_SEG)
+			_part(_hand_prop, "Cable%s%d" % [side[0], k], Props.span(prev, p))
+			prev = p
+		i += 1
+
+## Sprężyna wtórnego ruchu ekwipunku na plecach (kilof, zapasowa broń, akcesorium): podskok przy lądowaniu / biegu i przechył przy zwrocie.
+func _step_gear_bounce(delta: float) -> void:
+	if not _b.has("Hips") or delta <= 0.0 or delta > 0.1:
+		_gear_y = 0.0
+		_gear_vy = 0.0
+		_gear_sway = 0.0
+		_gear_vsway = 0.0
+		return
+	var hy := _gp(_b["Hips"]).origin.y
+	if is_nan(_gear_hips_y):
+		_gear_hips_y = hy
+		_gear_yaw = model_yaw
+		return
+	var vy_body := clampf((hy - _gear_hips_y) / maxf(delta, 0.001), -4.0, 4.0)
+	_gear_hips_y = hy
+	var dyaw := wrapf(model_yaw - _gear_yaw, -PI, PI) / maxf(delta, 0.001)
+	_gear_yaw = model_yaw
+	var acc_y := -vy_body * 1.4
+	_gear_vy += (acc_y - 165.0 * _gear_y - 14.0 * _gear_vy) * delta
+	_gear_y = clampf(_gear_y + _gear_vy * delta, -0.032, 0.032)
+	var acc_s := clampf(-dyaw * 0.045, -1.8, 1.8)
+	_gear_vsway += (acc_s - 120.0 * _gear_sway - 12.0 * _gear_vsway) * delta
+	_gear_sway = clampf(_gear_sway + _gear_vsway * delta, -0.18, 0.18)
 
 ## Materiały broni z GLB (albedo + normalne + ORM + opcjonalnie emisja): pełna metaliczność z tekstury — stal odbija „niebo odbić" warstwy graczy
 ## (view3d.gd, `_actor_reflection_sky`) i światła sceny; reszta modeli ma metaliczność wyzerowaną w shaderach. Emisja (cewki, kontrolki) wzmocniona
 ## dla bloomu.
-func _tune_gun_materials(root: Node, track_surface := false) -> void:
+func _tune_gun_materials(root: Node, key: String, mats = null) -> void:
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -2126,16 +3848,19 @@ func _tune_gun_materials(root: Node, track_surface := false) -> void:
 		for i in mi.mesh.get_surface_count():
 			var m := mi.mesh.surface_get_material(i)
 			if m is StandardMaterial3D:
-				var sm: StandardMaterial3D = (m as StandardMaterial3D).duplicate() if track_surface else (m as StandardMaterial3D)
-				sm.metallic = 1.0
+				var sm: StandardMaterial3D = (m as StandardMaterial3D).duplicate() if mats != null else (m as StandardMaterial3D)
+				if mats != null and key == "spread12" and sm.metallic <= 0.35:
+					# postarzony ciemny orzech na kolbie i łożu zamiast jasnego drewna z modelu
+					sm.albedo_color = sm.albedo_color * Color(0.64, 0.52, 0.40, 1.0)
+					sm.roughness = clampf(sm.roughness, 0.56, 0.80)
+				# drewno i guma z weapon_parts_pose.gd (bez tekstur) zostają niemetaliczne
+				sm.metallic = 1.0 if sm.metallic > 0.35 or (key != "spread12" and sm.metallic_texture != null) else sm.metallic
 				sm.metallic_specular = 0.5
 				if sm.emission_enabled:
 					sm.emission_energy_multiplier = 1.8
-				if track_surface:
+				if mats != null:
 					mi.set_surface_override_material(i, sm)
-					_gun_mats.append([sm, sm.roughness, sm.albedo_color, sm.metallic])
-	if track_surface:
-		_sync_gun_surface()
+					mats.append([sm, sm.roughness, sm.albedo_color, sm.metallic])
 
 ## Dane broni z `gun_<klucz>.json` w układzie Godota (x wzdłuż lufy, y w górę, z ku prawej stronie postaci), raz na sesję: rear = początek układu modelu,
 ## grip = środek chwytu (dłoń tylna), hold = spód łoża (dłoń przednia; hold_v = chwyt przedni pionowy), fore = stary punkt dłoni przedniej, muzzle = wylot.
@@ -2146,12 +3871,15 @@ static func info_with(key: String, ids: Array) -> Dictionary:
 		return o
 	o = o.duplicate()
 	o["muzzle"] = GunModel.muzzle(o["muzzle"], ids)
+	for id: String in ids:
+		if LONG_GRIP.has(id):                                     # część zmienia łoże pod lewą dłonią
+			o["forend"] = id
 	return o
 
 static func gun_info(key: String) -> Dictionary:
 	if _gun_infos.has(key):
 		return _gun_infos[key]
-	var o := {"rear": Vector3.ZERO, "fore": Vector3(0.4, 0.03, 0.0), "muzzle": Vector3(0.9, 0.08, 0.0), "hands": 2, "length": 1.2, "hold_v": false}
+	var o := {"key": key, "forend": key, "rear": Vector3.ZERO, "fore": Vector3(0.4, 0.03, 0.0), "muzzle": Vector3(0.9, 0.08, 0.0), "hands": 2, "length": 1.2, "hold_v": false}
 	var path := DIR + "gun_%s.json" % key
 	if FileAccess.file_exists(path):
 		var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -2257,13 +3985,16 @@ func _arm_ik(side: String, target: Vector3, pole: Vector3) -> void:
 	if roll:
 		_roll_to(m, (tip - mid).normalized(), hl[1], bend)
 
+## `follow_w` 0..1: bark w pełni idzie za dłonią (pistolet oburącz).
 ## Chwyt wymaga zasięgu barku i łokcia prowadzącego przedramię ku palcom, zamiast wyginać nadgarstek do tyłu.
-func _grip_shoulder(side: String, target: Vector3, pistol: bool) -> Array:
+func _grip_shoulder(side: String, target: Vector3, follow_w: float) -> Array:
 	var reach: float = float(_arm_len[side][0]) + float(_arm_len[side][1])
 	var start := _gp(_b[side + "Arm"]).origin
 	var stretch := target.distance_to(start) / reach
-	var blend := 1.0 if pistol else smoothstep(0.80, 0.97, stretch)
+	var blend := maxf(follow_w, smoothstep(0.80, 0.97, stretch))
 	var follow := lerpf(0.22, PISTOL_CLAVICLE_FOLLOW, blend)
+	if side == "Right":
+		follow *= 1.0 - _seat_w * (1.0 - blend)
 	var max_deg := lerpf(16.0, PISTOL_CLAVICLE_MAX, blend)
 	var clavicle: int = _b[side + "Shoulder"]
 	if clavicle < 0:
@@ -2280,12 +4011,23 @@ func _grip_shoulder(side: String, target: Vector3, pistol: bool) -> Array:
 			start = c + Basis(axis.normalized(), ang) * cur
 	return [start, follow, max_deg]
 
-func _grip_arm(side: String, hand: Transform3D, pole: Vector3, pistol := false) -> void:
-	var shoulder := _grip_shoulder(side, hand.origin, pistol)
+func _grip_arm(side: String, hand: Transform3D, pole: Vector3, follow_w := 0.0) -> void:
+	var shoulder := _grip_shoulder(side, hand.origin, follow_w)
 	_reach_clavicle(side, hand.origin, shoulder[1], shoulder[2])
 	_arm_ik(side, hand.origin, _grip_pole(side, hand, pole))
 
 func _grip_pole(side: String, hand: Transform3D, pole: Vector3) -> Vector3:
+	var out := pole.normalized()
+	if _pole_free < 1.0:
+		out = _wrist_pole(side, hand, pole).normalized().lerp(out, _pole_free)
+	_elbow_dir[side] = out                                        # `_wrist_pole` przejmuje łokieć tam, gdzie zostawiło go dobycie
+	return out
+
+## Kierunek łokcia przy dłoni na broni: jedna ciągła funkcja kosztu po kącie obrotu łokcia wokół linii bark–dłoń. Koszt rośnie, gdy nadgarstek
+## zgina się ponad `limit`, łokieć wchodzi w żebra albo ponad bark i gdy odchodzi od podanego `pole`. Wszystkie składniki są liniowe
+## w (cos, sin) kąta, więc jedna próbka to kilka mnożeń. Poprzednia klatka daje oś pomiaru kąta, a łokieć porusza się najwyżej z ELBOW_SPEED:
+## wcześniejszy dobór z progów potrafił w jednej klatce biegu przerzucić go o 0,45 m (dłoń w poprzek ciała, kierunek „na zewnątrz” z reszty rzutu).
+func _wrist_pole(side: String, hand: Transform3D, pole: Vector3) -> Vector3:
 	var s := _gp(_b[side + "Arm"]).origin
 	var la: float = _arm_len[side][0]
 	var lb: float = _arm_len[side][1]
@@ -2294,86 +4036,93 @@ func _grip_pole(side: String, hand: Transform3D, pole: Vector3) -> Vector3:
 	var dn := d.normalized()
 	var x := (la * la - lb * lb + dist * dist) / (2.0 * dist)
 	var h := sqrt(maxf(la * la - x * x, 0.0))
+	var want := pole.normalized()
+	var fresh := not _elbow_dir.has(side) or _pose_dt <= 0.0 or _pose_dt >= 0.1
+	var u: Vector3 = want if fresh else _elbow_dir[side]
+	u -= dn * u.dot(dn)
+	if u.length() < 0.05:                                         # łokieć z poprzedniej klatki wypada na linii bark–dłoń: bez pamięci
+		fresh = true
+		u = want - dn * want.dot(dn)
+		if u.length() < 0.05:
+			u = Vector3.DOWN - dn * Vector3.DOWN.dot(dn)
+	u = u.normalized()
+	var v := dn.cross(u)
 	var forward := (hand.basis * (_hand[side]["fix"] as Basis).inverse()).x.normalized()
-	var normal := (pole - dn * pole.dot(dn)).normalized()
-	var best := -forward + dn * forward.dot(dn)
-	if best.length() < 0.001:
-		return pole
-	best = best.normalized()
-	var sp2 := _gp(_b["Spine2"]).origin
 	var out_sgn := 1.0 if side == "Right" else -1.0
-	# osłona żeber i kamizelki przy celowaniu poziomym (biegu/postoju) — skalowana do rzeczywistej szerokości barku,
-	# żeby prawy łokieć i przedramię nie wpadały w kamizelkę taktyczną ani szelki (przy celowaniu stromo w górę łokieć idzie swobodnie)
+	var sp2z := _gp(_b["Spine2"]).origin.z
+	# nadgarstek: cosinus kąta między przedramieniem a palcami. Przy celowaniu poziomym do ~54°, stromo do 65° (łokieć nie cofa się za głowę)
+	var cos_lim := cos(deg_to_rad(lerpf(54.0, 65.0, smoothstep(0.10, 0.58, absf(forward.y)))))
+	var w0 := (dist - x) * dn.dot(forward) / lb
+	var wu := -h * u.dot(forward) / lb
+	var wv := -h * v.dot(forward) / lb
+	# żebra i kamizelka: łokieć na zewnątrz od osi tułowia; celując stromo w górę idzie swobodnie
 	var rib_w := 1.0 - smoothstep(0.30, 0.65, forward.y)
-	var sh_out := maxf(0.12, (s.z - sp2.z) * out_sgn)
-	var min_out := (maxf(0.155, sh_out * 0.96) if side == "Right" else 0.072) * rib_w
-	var out_vec := Vector3(0.0, 0.0, out_sgn)
-	var out_plane := out_vec - dn * out_vec.dot(dn)
-	if rib_w > 0.001 and out_plane.length() > 0.01:
-		out_plane = out_plane.normalized()
-		# gdy rzut bazowego kierunku `pole` na płaszczyznę ⊥ dn wpycha łokieć w klatkę (wąskie kobiece barki w biegu z bronią),
-		# odchylamy bazowy wektor płynnie na zewnątrz ściany tułowia
-		var base_clear: float = ((s + dn * x + normal * h).z - sp2.z) * out_sgn
-		if base_clear < min_out:
-			var max_clear: float = ((s + dn * x + out_plane * h).z - sp2.z) * out_sgn
-			if max_clear > base_clear + 0.001:
-				var need := clampf((min_out - base_clear) / (max_clear - base_clear), 0.0, 1.0)
-				normal = normal.slerp(out_plane, need).normalized()
-	var wrist_ang := func(t: float) -> float: return (dn * (dist - x) - normal.slerp(best, t) * h).angle_to(forward)
-	var out_clear := func(t: float) -> float: return ((s + dn * x + normal.slerp(best, t) * h).z - sp2.z) * out_sgn
-	# maks. t, przy którym łokieć zostaje poza żebrami (na wąskich kobiecych barkach w biegu łokieć potrafił wejść w klatkę)
-	var t_wall := 1.0
-	if rib_w > 0.001 and out_clear.call(0.0) >= min_out - 0.001 and out_clear.call(1.0) < min_out:
-		var lo_w := 0.0
-		var hi_w := 1.0
-		for _jw in 8:
-			var mid_w := (lo_w + hi_w) * 0.5
-			if out_clear.call(mid_w) >= min_out:
-				lo_w = mid_w
+	var min_out := maxf(0.155, maxf(0.12, (s.z - sp2z) * out_sgn) * 0.96) if side == "Right" else 0.072
+	var c0 := min_out - (s.z + dn.z * x - sp2z) * out_sgn
+	var cu := -h * u.z * out_sgn
+	var cv := -h * v.z * out_sgn
+	# wysokość: łokieć pod barkiem, chyba że sama dłoń jest wyżej; w przeładowaniu wyraźnie niżej
+	var top := 1.3 * maxf(d.y - 0.06, 0.0) - ((0.075 if side == "Right" else 0.065) if reload_t >= 0.0 else 0.05)
+	var y0 := dn.y * x - top
+	var yu := h * u.y
+	var yv := h * v.y
+	var bu := u.dot(want)
+	var bv := v.dot(want)
+	var keep := 0.0 if fresh else ELBOW_KEEP
+	# 8 próbek po całym okręgu, potem 5 zawężeń po obu stronach najlepszej i parabola przez ostatnią trójkę (jedna pętla: wywołanie lambdy
+	# kosztuje więcej niż sama próbka)
+	var best := 0.0
+	var low := INF
+	var step := TAU / 16.0
+	var mid := 0.0
+	var below := 0.0
+	var side_cost := Vector2.ZERO                                 # koszt po obu stronach (ćwierć obrotu): wybór drogi, gdy cel jest naprzeciwko
+	for i in 20:
+		if i >= 8 and i % 2 == 0:
+			mid = best
+		var a := TAU / 8.0 * i if i < 8 else (mid - step if i % 2 == 0 else mid + step)
+		var c := cos(a)
+		var n := sin(a)
+		var bend := w0 + wu * c + wv * n
+		var wr := maxf(cos_lim - bend, 0.0)
+		var far := maxf(ELBOW_WRIST_HARD - bend, 0.0)
+		var rib := maxf(c0 + cu * c + cv * n, 0.0)
+		var hi := maxf(y0 + yu * c + yv * n, 0.0)
+		var e := 4.0 * wr * wr + 30.0 * far * far + 200.0 * rib_w * rib * rib + 400.0 * hi * hi + 0.7 * (1.0 - bu * c - bv * n) + keep * (1.0 - c)
+		if i < 8:
+			if e < low:
+				low = e
+				best = a
+			if i == 2:
+				side_cost.x = e
+			elif i == 6:
+				side_cost.y = e
+		elif i % 2 == 0:
+			below = e
+		elif i < 18:
+			if below < low and below <= e:
+				low = below
+				best = mid - step
+			elif e < low:
+				low = e
+				best = mid + step
+			if i < 17:
+				step *= 0.5
+		else:
+			var bow := below + e - 2.0 * low
+			if bow > 1e-9:
+				best += clampf(0.5 * (below - e) / bow, -1.0, 1.0) * step
+	best = wrapf(best, -PI, PI)
+	if not fresh:
+		var lim := ELBOW_SPEED * _pose_dt / maxf(h, 0.01)
+		if absf(best) > lim:
+			if absf(best) > 2.0:                                      # prawie naprzeciwko: krótsza strona nie znaczy nic, więc ta tańsza po drodze
+				best = lim if side_cost.x < side_cost.y else -lim
 			else:
-				hi_w = mid_w
-		t_wall = lo_w
-	# przy celowaniu poziomym prostujemy nadgarstek do ~54°; przy stromych kątach (góra/dół) łagodnie wracamy do 65°, żeby łokieć nie cofał się za głowę i nie przeskakiwał
-	var limit := deg_to_rad(lerpf(54.0, 65.0, smoothstep(0.10, 0.58, absf(forward.y))))
-	var w0: float = wrist_ang.call(0.0)
-	if w0 <= limit:
-		return normal
-	# najmniejszy obrót łokcia ku `best`, przy którym przedramię mieści się w `limit` od dłoni (z blokadą ściany tułowia)
-	for i in range(1, 9):
-		var t := minf(float(i) / 8.0, t_wall)
-		if wrist_ang.call(t) <= limit:
-			var lo := maxf(0.0, float(i - 1) / 8.0)
-			for _j in 6:
-				var mid := (lo + t) * 0.5
-				if wrist_ang.call(mid) <= limit:
-					t = mid
-				else:
-					lo = mid
-			return normal.slerp(best, t)
-		if t >= t_wall:
-			break
-	# przy ścianie tułowia: przy celowaniu poziomym prawa ręka nie wchodzi w klatkę/kamizelkę (zgięcie nadgarstka domyka `_set_hand` ≤ 85°);
-	# przejście między ścianą tułowia a otwartym kątem przy celowaniu stromo w górę jest w pełni gładkie (zero skoku `elbow_frame_step_m`)
-	var hard := deg_to_rad(84.0)
-	var wall_ramp := smoothstep(limit, limit + deg_to_rad(18.0), w0)
-	var t_lim := t_wall * wall_ramp
-	if t_wall < 1.0:
-		if wrist_ang.call(t_wall) <= hard:
-			return normal.slerp(best, t_lim)
-		var wall_keep := smoothstep(0.14, 0.62, rib_w) if side == "Right" else 0.0
-		var t_open := wall_ramp
-		if wrist_ang.call(1.0) <= hard:
-			var lo_h := t_wall
-			var hi_h := 1.0
-			for _jh in 7:
-				var mid_h := (lo_h + hi_h) * 0.5
-				if wrist_ang.call(mid_h) <= hard:
-					hi_h = mid_h
-				else:
-					lo_h = mid_h
-			t_open = lerpf(t_lim, hi_h, wall_ramp)
-		return normal.slerp(best, lerpf(t_open, t_lim, wall_keep))
-	return normal.slerp(best, wall_ramp)
+				best = clampf(best, -lim, lim)
+	var out := u * cos(best) + v * sin(best)
+	_elbow_dir[side] = out
+	return out
 
 ## Obraca kość wokół jej osi tak, żeby kierunek `local_ref` (w układzie kości) wskazywał `want` (rzut na płaszczyznę prostopadłą do osi).
 func _roll_to(i: int, axis: Vector3, local_ref: Vector3, want: Vector3, weight := 1.0) -> void:
@@ -2387,7 +4136,8 @@ func _roll_to(i: int, axis: Vector3, local_ref: Vector3, want: Vector3, weight :
 
 ## Ustawia orientację dłoni (w przestrzeni szkieletu) i oddaje część skrętu nadgarstka przedramieniu — model nie ma kości skrętu, więc cały skręt
 ## w jednym stawie zwijał rękaw jak cukierek. w < 1 miesza orientację z tą, którą dłoń ma sama z siebie (przedłużenie przedramienia).
-func _set_hand(side: String, gb: Basis, w := 1.0, share := 0.55) -> void:
+## `span` (°) — zakres skrętu dłoni względem przedramienia szerszy albo przesunięty wobec ±180 (chwyt kuszy BOW_TWIST, broń biała MELEE_TWIST).
+func _set_hand(side: String, gb: Basis, w := 1.0, share := 0.55, span := Vector2.ZERO) -> void:
 	var f: int = _b[side + "ForeArm"]
 	var hnd: int = _b[side + "Hand"]
 	var gf := _gp(f).basis.orthonormalized()
@@ -2405,6 +4155,16 @@ func _set_hand(side: String, gb: Basis, w := 1.0, share := 0.55) -> void:
 		gb = Basis(bend_axis.normalized(), flex - deg_to_rad(WRIST_FLEX_MAX)) * gb
 	var q := (gb * follow.inverse()).get_rotation_quaternion()
 	var tw := wrapf(2.0 * atan2(Vector3(q.x, q.y, q.z).dot(axis), q.w), -PI, PI)
+	if span != Vector2.ZERO:                                      # przy ±180° przedramię przerzucałoby się o 120°: skręt idzie dalej w tę samą stronę co w poprzedniej klatce
+		var mid := deg_to_rad(span.x + span.y) * 0.5
+		var last: float = _hand_twist.get(side, mid)
+		tw = last + wrapf(tw - last, -PI, PI)
+		if tw < deg_to_rad(span.x) or tw > deg_to_rad(span.y):
+			tw = mid + wrapf(tw - mid, -PI, PI)
+		_hand_twist[side] = tw
+		var over := tw - clampf(tw, -PI, PI)                      # trzy odcinki ręki po 60° nie dają więcej: dłoń nie dokręca reszty
+		gb = Basis(axis, -over) * gb
+		tw -= over
 	var elbow := clampf(tw * share, -1.5, 1.5)
 	if _twist_on():                                               # z kośćmi skrętu łokieć bierze tylko nadmiar ponad dwa odcinki — resztę rozkłada `_apply_twist`
 		var seg := deg_to_rad(TWIST_SEG_MAX)
@@ -2598,7 +4358,8 @@ func _measure_fingers() -> void:
 						prev = i
 						continue
 					var axb := (g.basis.orthonormalized().inverse() * ax.normalized()).normalized()
-					list.append([i, _sk.get_bone_rest(i).basis.get_rotation_quaternion(), axb, seg, f == "Thumb", f == "Index", fi])
+					var along := (g.basis.orthonormalized().inverse() * dir.cross(fwd).normalized()).normalized()      # przywodzi człon ku kierunkowi palców
+					list.append([i, _sk.get_bone_rest(i).basis.get_rotation_quaternion(), axb, seg, f == "Thumb", f == "Index", fi, along])
 					prev = i
 		_fing[side] = list
 
@@ -2624,7 +4385,16 @@ func _apply_fingers() -> void:
 				deg = float(TRIGGER_DEG[seg_i])
 			else:
 				deg = (THUMB_CURL if bool(e[4]) else FINGER_CURL)[seg_i] * float(CASCADE[fi][seg_i])
-			_sk.set_bone_pose_rotation(int(e[0]), (e[1] as Quaternion) * Quaternion(e[2] as Vector3, deg_to_rad(deg) * (k * 0.12 if side == "Right" and bool(e[5]) and reload_t >= 0.0 else k)))
+				if _gun_key == "p64" and side == "Right" and not bool(e[4]) and not bool(e[5]) and k > 0.85:
+					deg *= 1.14  # ciasne domknięcie palców środkowego/serdecznego/małego na wąskiej rękojeści P-64
+			var rest: Quaternion = e[1]
+			if side == "Right" and bool(e[4]) and seg_i == 0 and THUMB_ALONG.has(_gun_key):
+				rest *= Quaternion(e[7] as Vector3, deg_to_rad(float(THUMB_ALONG[_gun_key])) * smoothstep(0.7, 1.0, k))
+			if side == "Left" and bool(e[4]):
+				deg *= 1.0 - _thumb_out
+				if seg_i == 0:
+					rest *= Quaternion(e[7] as Vector3, deg_to_rad(-THUMB_OUT * _thumb_out))
+			_sk.set_bone_pose_rotation(int(e[0]), rest * Quaternion(e[2] as Vector3, deg_to_rad(deg) * (k * 0.52 if side == "Right" and bool(e[5]) and reload_t >= 0.0 else k)))
 
 ## Transformacja węzła względem przodka `top` (bez drzewa sceny — model bywa mierzony, zanim do niego trafi).
 static func _xf_under(n: Node, top: Node) -> Transform3D:
@@ -2672,17 +4442,22 @@ static func _wrist_dir(wp: Dictionary) -> Vector3:
 ## Cel dłoni przedniej w chwycie: pod łożem, na chwycie pionowym albo wokół dłoni trzymającej pistolet.
 func _left_hold(gx: Transform3D, info: Dictionary, wp: Dictionary) -> Transform3D:
 	if String(wp.get("reload", "")) == "pistol":
-		# P1-6: Chwyt „thumbs-forward” P-64 wysoko na rękojeści, lewa dłoń ciasno owija palce prawej bez prześwitów powietrza i bez opadania poniżej magazynka!
+		# P-64: lewa dłoń obejmuje palce prawej wysoko na chwycie
 		var point := (info["grip"] as Vector3) + Vector3(0.014, float(wp.get("grip_dy", 0.0)) - 0.002, 0.0)
 		return _hand_target("Left", gx, point, _wrist_dir(wp), Vector3.FORWARD, 0.018)
 	if bool(info.get("hold_v", false)):
 		return _hand_target("Left", gx, info["hold"], _wrist_dir(wp), Vector3.FORWARD, GRIP_HALF)
-	var hold_pt: Vector3 = info["hold"] as Vector3
-	if String(wp.get("reload", "")) == "mag":
-		# R12 P1-3: Lewa dłoń centralnie na drewnianym dolnym łożu AK-74 (x≈0,24 m — 6+ cm za blokiem gazowym i gołą lufą, czysto nad magazynkiem!)
-		hold_pt += Vector3(-0.088, -0.006, 0.0)
-		return _hand_target("Left", gx, hold_pt, Vector3(0.08, 0.48, 0.87).normalized(), Vector3.DOWN, 0.0)
-	return _hand_target("Left", gx, hold_pt, Vector3(0.42, 0.22, 0.88), Vector3.DOWN, 0.0)
+	# łoże: dłoń przed magazynkiem, bębnem i pakietem ogniw. Klucz z danych broni, a nie z broni w dłoniach — `aim_points` pyta też o inne.
+	match String(info.get("key", "")):
+		"widmo1":
+			return _hand_target("Left", gx, Vector3(0.385, 0.092, 0.0), Vector3(0.40, 0.22, 0.89).normalized(), Vector3.DOWN, 0.0)
+		"spread12":
+			return _hand_target("Left", gx, Vector3(0.335, 0.114, 0.0), Vector3(0.30, 0.42, 0.86).normalized(), Vector3.DOWN, 0.0)
+		"srut8":                                                  # tylna połowa pompki
+			return _hand_target("Left", gx, Vector3(0.395, 0.073, 0.0), Vector3(0.58, 0.22, 0.78).normalized(), Vector3.DOWN, 0.0)
+		"m83", "sokol6":
+			return _hand_target("Left", gx, Vector3(0.305, 0.116, 0.0), Vector3(0.12, 0.44, 0.89).normalized(), Vector3.DOWN, 0.0)
+	return _hand_target("Left", gx, info["hold"], Vector3(0.42, 0.22, 0.88), Vector3.DOWN, 0.0)
 
 ## Początek układu broni dla barków sr / sl: na promieniu `radial` od prawego barku wzdłuż kierunku `hd`, opuszczony o `perp`; broń trzymana oburącz jest
 ## wsuwana ku ciału, dopóki dłoń przednia nie sięga swojego chwytu. Wspólne dla pozy (barki z animacji) i punktów celowania rozgrywki (barki nominalne).
@@ -2691,27 +4466,34 @@ func _gun_origin(sr: Vector3, sl: Vector3, hd: float, gun_b: Basis, radial: floa
 	var reach_l: float = (float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])) * 0.97
 	var is_mag := String(wp.get("reload", "")) == "mag"
 	var is_fem := _char_name.begins_with("female")
+	var is_haz := _char_name.ends_with("hazmat")
 	if bool(wp.get("shoulder", false)):
-		# Q6 + R11: w poziomym celowaniu karabinkiem (`mag`) kolba w dołku barkowym; strzelba `srut8` zachowuje bazowe SHOULDER_PERP (0 błędów `srut8 sweep`!)
-		radial = maxf(radial, -float(info.get("butt", (info["muzzle"] as Vector3).x - float(info["length"]))) + SHOULDER_POCKET)
+		# Q6: w poziomym celowaniu karabinkiem (`mag`) kolba leży wyżej w dołku barku, bliżej policzka, ale najwyżej 8 cm od stawu
+		# (test_proportions.gd); przy stromym celowaniu wraca do SHOULDER_PERP / SHOULDER_POCKET
+		var horiz := 1.0 - smoothstep(0.18, 0.58, absf(sin(hd)))
+		var pocket_h := 0.068 if is_haz else (0.044 if is_fem else 0.048)
+		var pocket := lerpf(SHOULDER_POCKET, pocket_h, horiz) if is_mag else SHOULDER_POCKET
+		radial = maxf(radial, -float(info.get("butt", (info["muzzle"] as Vector3).x - float(info["length"]))) + pocket)
 		var perp_steep := SHOULDER_PERP - (0.010 if is_fem else 0.0)
 		if is_mag:
-			var horiz := 1.0 - smoothstep(0.18, 0.58, absf(sin(hd)))
-			perp = lerpf(perp_steep, 0.024, horiz)
+			var perp_h := 0.054 if is_haz else (0.022 if is_fem else 0.042)
+			perp = lerpf(perp_steep, perp_h, horiz)
 		else:
 			perp = perp_steep
 	var side_z := float(wp.get("side", -0.13))
 	if bool(wp.get("shoulder", false)):
-		# R11 P1-5: węższe barki kobiet wymagają mniejszego odsunięcia do środka dla karabinków `mag`, żeby kolba leżała w dołku barkowym zamiast wbijać się w szyję!
-		if is_fem and is_mag:
-			side_z = -0.056
-		# gładkie zejście kolby ku osi ciała przy stromym celowaniu w górę lub w dół (zero skoku `elbow_frame_step_m` w sweepie!)
+		# Węższe kobiece barki: kolba bliżej osi ciała (−0,086 m, mężczyźni −0,116 m)
+		if is_mag:
+			side_z = -0.086 if is_fem else -0.116
+		# gładkie zejście kolby ku osi ciała przy stromym celowaniu w górę lub w dół (bez skoku łokcia między klatkami)
 		side_z = lerpf(side_z, -0.13, smoothstep(0.18, 0.80, absf(sin(hd))))
 	# celowanie w dół: broń wysuwa się ku kamerze, żeby nie chować się za tułowiem (z=+ to bliższa strona)
 	# celowanie w górę: broń odsuwa się od barku, żeby ręce nie zasłaniały twarzy
 	var at := func(rad: float) -> Vector3:
 		return sr + Vector3(cos(hd), sin(hd), 0.0) * (rad + UP_REACH * maxf(0.0, sin(hd))) - Vector3(-sin(hd), cos(hd), 0.0) * perp \
 				+ Vector3(0.0, 0.0, side_z + 0.28 * maxf(0.0, -sin(hd)))
+	# broń z długim łożem: brakujące centymetry daje obojczyk, więc kolba zostaje w dołku barkowym także przy krótszych rękach
+	var far := 1.06 if String(info.get("key", "")) in FAR_HOLD else 1.0
 	var fits := func(rad: float) -> bool:
 		var gx := Transform3D(gun_b, at.call(rad))
 		var reach: Vector3
@@ -2721,7 +4503,7 @@ func _gun_origin(sr: Vector3, sl: Vector3, hd: float, gun_b: Basis, radial: floa
 			reach = _hand_target("Left", gx, (info["grip"] as Vector3) + Vector3(-0.01, -0.105, 0.0), Vector3(0.42, 0.22, 0.88), Vector3.DOWN, 0.0).origin
 		else:
 			reach = _left_hold(gx, info, wp).origin
-		return reach.distance_to(sl) <= reach_l
+		return reach.distance_to(sl) <= reach_l * far
 	if two and not fits.call(radial):
 		# lewa dłoń nie sięga: broń cofa się ku barkowi co 3,5 cm (najwyżej 7 kroków), potem połowienie ostatniego kroku — bez tego broń
 		# i ręce skakały o cały krok, gdy kąt celowania przechodził przez próg (np. kucanie przy 5° i −15°)
@@ -2785,10 +4567,14 @@ func _stance_pts(crouching: bool) -> Dictionary:
 		_stance[crouching] = o
 	return o
 
-## Barki (prawy, lewy) w pozie nominalnej: sama postawa (stoi / kuca), pochylenie od broni i celowanie tułowiem — bez kroku, kołysania, odrzutu,
+## Barki (prawy, lewy) i biodra w pozie nominalnej: sama postawa (stoi / kuca), pochylenie od broni i celowanie tułowiem — bez kroku, kołysania, odrzutu,
 ## trafień i lądowań. Te same obroty co w `_pose_body`, policzone na punktach postawy (`_stance_pts`).
-## cam: znak zwrotu tułowia ku kamerze (`_cam_c`); rozgrywka liczy zawsze z +1.
+## cam: znak zwrotu tułowia ku kamerze (`_cam_c`); rozgrywka liczy zawsze z +1. Wynik jest wspólny (`_nominal`) — nie zmieniaj go w miejscu.
 func _nominal_shoulders(theta: float, crouching: bool, wp: Dictionary, cam := 1.0) -> Array:
+	var key := [theta, crouching, wp.get("lean", 0.0), cam]
+	var known: Variant = _nominal.get(key)
+	if known != null:
+		return known
 	var sp := _stance_pts(crouching)
 	var clip := bool(sp["clip"])
 	var st := "crouch" if crouching else "idle"
@@ -2810,7 +4596,25 @@ func _nominal_shoulders(theta: float, crouching: bool, wp: Dictionary, cam := 1.
 	for j in 3:
 		for i in range(j + 1, 5):
 			p[i] = (p[j] as Vector3) + pitch * ((p[i] as Vector3) - (p[j] as Vector3))
-	return [p[3], p[4]]
+	var out := [p[3], p[4], h - Vector3(0.0, drop, 0.0)]
+	if _stance.has(crouching):
+		if _nominal.size() >= 12:
+			_nominal.clear()
+		_nominal[key] = out
+	return out
+
+## `_nominal_shoulders` w przejściu między postojem (`low` 0) a kucaniem (1).
+func _nominal_mix(theta: float, low: float, wp: Dictionary, cam := 1.0) -> Array:
+	var out := _nominal_shoulders(theta, false, wp, cam).duplicate()
+	if low > 0.001:
+		var kneel := _nominal_shoulders(theta, true, wp, cam)
+		for k in 3:
+			out[k] = (out[k] as Vector3).lerp(kneel[k], low)
+	return out
+
+## Stopka kolby w układzie broni (m wzdłuż lufy).
+func _butt_x() -> float:
+	return float(_gun_info.get("butt", (_gun_info["muzzle"] as Vector3).x - float(_gun_info["length"])))
 
 ## Punkty celowania dla ROZGRYWKI: [chwyt, wylot lufy] w pikselach świata względem stóp, dla kierunku celowania `aim` (y w dół), strony `side` (±1),
 ## postawy i broni `gun_key`. Liczone z pozy nominalnej, więc nie zależą od klatki animacji: bieg, odrzut, trafienie, przeładowanie ani obrót modelu
@@ -2836,8 +4640,42 @@ func aim_points(aim: Vector2, side: float, crouching: bool, gun_key: String, fit
 ## żeby błysk i smuga z widocznej lufy (`muzzle_px`) wyszły tam, skąd leci pocisk (z pozy nominalnej po stronie patrzenia).
 func shot_fired() -> void:
 	_snap_turn = true
+	# strzał od razu kończy nakładki, które odciągają broń od linii celowania: błysk pierwszej klatki wychodzi z wylotu
+	_shot_age = 0.0
+	_fire_hold = 1.0
+	_scan_w = 0.0
+	_scream_w = 0.0
+	place_t = -1.0
+	throw_t = -1.0
+	_throw_w = 0.0
+	_place_w = 0.0
 	_acc_turn_t = -1.0                                            # A4: wybieg tułowia po zwrocie nie odciąga broni od linii strzału
 	_acc_turning = false
+
+## Wagi nakładek akcji na tę klatkę. Przeskok czasu (podgląd, test) ustawia je od razu.
+func _layer_step(delta: float) -> void:
+	var step := delta / LAYER_TIME if delta < 0.1 and _posed else 1.0
+	_shot_age = minf(_shot_age + delta, fire_t if fire_t >= 0.0 else INF)
+	_fire_hold = 1.0 - smoothstep(0.10, 0.40, _shot_age)
+	var still := reload_t < 0.0 and swing_t < 0.0 and throw_t < 0.0 and place_t < 0.0
+	var one_hand := _gun_key == "p64" or _gun_key == "maczeta"
+	var scan := scan_on and still and one_hand and _armed_now and cycle_t < 0.0 and draw_t < 0.0 and _shot_age > SCAN_REST and _clip_arms < 0.2 and _down < 0.01
+	_scan_w = move_toward(_scan_w, 1.0 if scan else 0.0, step * 0.7)
+	_scream_w = move_toward(_scream_w, smoothstep(0.2, 0.5, scream_t) if still and _shot_age > 0.4 else 0.0, step)
+	_scream_body = move_toward(_scream_body, clampf(scream_t, 0.0, 1.0), step)
+	_stun_s = move_toward(_stun_s, clampf(stun_w, 0.0, 1.0), step)
+	_stun_a = move_toward(_stun_a, clampf(stun_w, 0.0, 1.0) if still else 0.0, step)
+	_limp_a = move_toward(_limp_a, _limp_run() if still else 0.0, step)
+	var up := 1.0 - _clip_down
+	var place := smoothstep(0.0, 0.12, place_t) * (1.0 - smoothstep(0.78, 1.0, place_t)) if place_t >= 0.0 else 0.0
+	_place_w = move_toward(_place_w, place * up, step)
+	_place_u = place_t if place_t >= 0.0 else _place_u
+	var throw := smoothstep(0.0, 0.14, throw_t) * (1.0 - smoothstep(0.76, 1.0, throw_t)) if throw_t >= 0.0 and place_t < 0.0 else 0.0
+	_throw_w = move_toward(_throw_w, throw * up, step * 3.0)
+	_throw_u = throw_t if throw_t >= 0.0 else _throw_u
+	if reload_t >= 0.0 and _rl_was >= 0.0 and reload_t > _rl_was and delta > 0.0 and delta < 0.1:
+		_rl_ramp = clampf(0.07 * (reload_t - _rl_was) / delta, 0.04, 0.16)
+	_rl_was = reload_t
 
 ## Zwrot na postoju (ANIM_QUALITY_PLAN.md A3a): model obraca się o 180° w TURN_TIME (`model_yaw`), a stopy w tym czasie stoją w świecie
 ## w miejscu z chwili zwrotu (piętą / palcami obracają się z ciałem) — bez tego sunęły razem z modelem o ok. 8 px. Po obrocie stopy wracają
@@ -2907,8 +4745,11 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	var flip_was := px_flip
 	px_flip = -1.0 if _sprite.flip_h else 1.0
 	# blokada stopy przy zatrzymaniu (`_plant_foot`): droga postaci w osi szkieletu, dostawianie, zwrot kasuje blokadę
+	_land_on = (anim == "idle" or anim == "crouch") and px_flip == flip_was and (_land_on or (_anim_key != anim and (_anim_key == "run" or (land_t >= 0.0 and land_t < 0.35))))
 	_anim_key = anim
-	_v_skel = (-1.0 if back_run else 1.0) * speed / WP_PER_M
+	_pace_k = move_toward(_pace_k, uphill_k, delta * UPHILL_RATE)
+	var pace := speed * _pace_k                    # krok w tempie faktycznego przesuwania; hamowanie i ruszanie z prędkości zadanej
+	_v_skel = (-1.0 if back_run else 1.0) * pace / WP_PER_M
 	_travel += _v_skel * delta
 	# hamowanie: postać jeszcze w stanie kroku, ale zwalnia ku zatrzymaniu (gra hamuje z 95 px/s w ok. 4 klatki) — krok klipu nie nadąża
 	_braking = (anim == "run" or anim == "crouch_walk") and speed < _speed_was - 0.1 and speed < PLANT_BRAKE_V
@@ -2918,6 +4759,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_speed_was = speed
 	for side in _plant_u:
 		if px_flip != flip_was or delta >= 0.1:
+			_toe[side] = {}
+			_latch[side] = {}
 			_plant[side] = NAN
 			_plant_u[side] = -1.0
 		elif float(_plant_u[side]) >= 0.0:
@@ -2930,6 +4773,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if _snap_turn:
 		_snap_turn = false
 		_face = px_flip
+		_grip_turn_t = 0.0                                        # głębokość chwytu też od razu docelowa: z limitem brakujący zasięg zabierałby lufę z linii pocisku
 	_rag_start(anim, delta)
 	var face_to := px_flip * _down_turn
 	_face = move_toward(_face, face_to, delta * 2.0 / (DOWN_TURN_T if anim == "down" else TURN_TIME)) if _posed and delta < 0.1 else face_to
@@ -2937,6 +4781,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if absf(_face - px_flip) > 0.001:
 		_acc_turning = true
 		_acc_turn_t = -1.0
+		_grip_turn_t = 0.25
 	elif _acc_turning:
 		_acc_turning = false
 		_acc_turn_t = 0.0                                         # A4: obrót modelu skończony — tułów biegnie dalej i wraca
@@ -2944,6 +4789,8 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_acc_turn_t += delta
 		if _acc_turn_t >= ACC_TURN_T:
 			_acc_turn_t = -1.0
+	if absf(_face - px_flip) <= 0.001 and _grip_turn_t > 0.0:
+		_grip_turn_t = maxf(0.0, _grip_turn_t - delta)
 	_cam_c = sin(PI * 0.5 * _face)
 	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
@@ -2953,7 +4800,20 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_pump_w = move_toward(_pump_w, pump, delta / PUMP_TIME) if delta < 0.1 else pump
 	var pw := smoothstep(0.0, 1.0, _pump_w)
 	_pump_z_m = move_toward(_pump_z_m, pump_z * pw, delta * 1.2) if delta < 0.1 else pump_z * pw     # drugi pompujący przy rączce: krok w bok
-	work_z_m = work_z * wk + _pump_z_m
+	# opieka nad leżącym: ratownik klęka za nim (w głąb od osi gry) i obraca się półprzodem do kamery, zamiast klękać w ciele kolegi
+	_care_w = move_toward(_care_w, 1.0 if anim == "revive" and work_kind in CARE_KINDS else 0.0, delta / CARE_TIME) if delta < 0.1 else _care_w
+	var ck := smoothstep(0.0, 1.0, _care_w)
+	model_yaw -= px_flip * CARE_YAW * ck
+	var care_up := care_limb.origin.is_finite()                  # opatrywany stoi: ratownik klęka przed nim, a nie za leżącym
+	var up_to := 1.0 if care_up else 0.0
+	_care_up_w = up_to if _care_w < 0.3 or delta >= 0.1 else move_toward(_care_up_w, up_to, delta / CARE_TIME)
+	model_yaw += px_flip * CARE_YAW * ck * 1.12 * _care_up_w
+	_gen_w = move_toward(_gen_w, 1.0 if anim == "work" and work_kind == "generator" else 0.0, delta / CARE_TIME) if delta < 0.1 else _gen_w
+	var gk := smoothstep(0.0, 1.0, _gen_w)
+	work_z_m = work_z * wk + _pump_z_m + lerpf(CARE_Z, 0.10, _care_up_w) * ck + GEN_OUT * gk
+	var care_x := _care_step() * ck
+	work_x_m = move_toward(work_x_m, care_x, delta * 3.2) if delta < 0.1 else care_x
+	model_yaw += px_flip * GEN_YAW * gk
 	if _sprite.material != null:                              # podgląd w karcie nie ma materiału obrysu
 		(_sprite.material as ShaderMaterial).set_shader_parameter("flip_n", _sprite.flip_h)
 	_sprite.modulate = tint
@@ -2962,6 +4822,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_sk.reset_bone_poses()
 	var theta := _aim_theta(aim)
 	_hit_step(minf(delta, 0.1))
+	_layer_step(delta)
 	if land_t >= 0.0:
 		land_t += delta / 0.34
 		if land_t >= 1.0:
@@ -2993,21 +4854,38 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 		_mc = _melee_curve(swing_t, "chop" if _gun_key == "kilof" else "slash")
 	sink_m = 0.45 * smoothstep(0.0, 1.0, dying)
 	_combat_clip = _combat_action() if armed and _down < 0.2 else ""
-	var weld_on := armed and _down < 0.2 and reload_t < 0.0 and swing_t < 0.0 and throw_t < 0.0 \
+	if _gun_key == "ciegno6":
+		bow.step(delta, reload_t, cycle_t, fire_t)
+		if bow.brace > 0.0 or fire_t > 0.0:                       # po strzale ręce sięgają na dwóch głębokościach: bez limitu broń przeskakuje między nimi
+			_grip_turn_t = 0.25 if bow.brace < 0.9 else 0.0       # wracając z biodra broń od razu ma głębokość, przy której ręce sięgną
+	else:
+		bow.brace = 0.0
+	var weld_on := armed and _down < 0.2 and reload_t < 0.0 and bow.brace <= 0.0 and draw_t < 0.0 and swing_t < 0.0 and throw_t < 0.0 and place_t < 0.0 and _stun_s < 0.25 and _scream_w < 0.25 \
 			and bool((WEAPON_POSE.get(_gun_key, {}) as Dictionary).get("shoulder", false))
 	_weld_w = move_toward(_weld_w, 1.0 if weld_on else 0.0, delta / 0.15)
+	_brace_w = move_toward(_brace_w, 1.0 if armed and _gun_key != "maczeta" and _gun_key != "kilof" else 0.0, delta / 0.25)
+	_long_w = move_toward(_long_w, 1.0 if armed and _long_gun(_gun_key) else 0.0, delta / 0.25)
+	# w lewo tułów zwrócony ku kamerze wystawiał prawy bark z kolbą przed twarz; z celem w górę lewa ręka sięga łoża, a trzonek kilofa mija udo
+	# tylko z lewym barkiem z przodu
+	_yaw_c = _cam_c * lerpf(1.0, -smoothstep(0.1, 0.55, sin(theta)), _brace_w) if _cam_c < 0.0 else _cam_c
 	var body_theta := _reload_pose_theta(theta) if armed and _down < 0.2 else theta
 	if not _mc.is_empty():
 		body_theta = lerpf(theta, clampf(theta, deg_to_rad(-40.0), deg_to_rad(45.0)), sin(PI * swing_t))
-	_pose_body(delta, anim, speed, body_theta)
+	_pose_body(delta, anim, pace, body_theta)
 	if not _posed:
 		_posed = true
 		_stance.clear()
+		_nominal.clear()
 		for k in 5:                                               # pomiar kroku klipów od razu (ok. 20 ms raz na model), nie w chwili pierwszego biegu
 			_stride_run(k * JOG_MIX_STEP)
 		_stride_of("run_back")
+		_stride_of("run_limp")
 		_stride_of("crouch_walk")
-	var holding := armed and _down < 0.2 and throw_t < 0.0 and _clip_arms < 0.5
+		_stride_of("crouch_back")
+	var busy := maxf(_clip_arms, _place_w)
+	_gun_away = 0.0 if _act_kind == "cleankit" else smoothstep(0.0, 0.6, busy) * (1.0 - _fire_hold)
+	# przy pracy i podkładaniu ręce wychodzą z chwytu broni z wagą nakładki; sam klip klęczenia bierze ręce w całości
+	var holding := armed and _down < 0.2 and (_clip_arms < 0.5 or _act_kind != "" or _place_w > 0.0)
 	# bezwładność broni: kąt broni modelu goni kąt celowania sprężyną lekko niedotłumioną (obrót o 45° trwa ok. 0,1 s i kończy się drobnym wybiegiem);
 	# strzał dociąga broń na linię celowania od razu, żeby błysk wylotowy nie rozjechał się z torem pocisku
 	if not is_finite(_vis_aim) or not is_finite(_vis_vel) or not holding or recoil_px > _last_recoil + 0.05 or delta > 0.1:
@@ -3022,24 +4900,38 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 			_vis_vel += ((theta - _vis_aim) * AIM_SPRING * AIM_SPRING - _vis_vel * 2.0 * 0.78 * AIM_SPRING) * h
 			_vis_aim += _vis_vel * h
 	_last_recoil = recoil_px
-	if armed and _down < 0.2 and _clip_arms < 0.5:
+	if holding:
 		_rest_clavicles()
+	_curl_was = _curl.duplicate()
 	_curl["Left"] = CURL_RELAX
 	_curl["Right"] = CURL_RELAX
-	if throw_t >= 0.0 and armed and _down < 0.2:
-		_pose_throw(theta)
-	elif holding:
+	_thumb_out = 0.0
+	var free_arms := _down < 0.2 and _clip_down < 0.5
+	if _throw_w > 0.0 and free_arms:
+		_throw_body()
+	if holding:
 		_pose_arms(_vis_aim)
 	else:
-		_pose_arms_relaxed(_clip_down < 0.5 and _clip_arms < 0.5)   # z klipem upadku albo klęczenia ręce zostają z klipu
+		_pose_arms_relaxed(_clip_down < 0.5 and (_clip_arms < 0.5 or _act_kind != "" or _place_w > 0.0))   # z klipem upadku albo klęczenia ręce zostają z klipu
 		if _push_w > 0.01:
 			_pose_push_hands()
 		elif _work_w > 0.01 and work_hand.y > 0.0:
 			_pose_work_hands()
 		elif _pump_w > 0.01:
 			_pose_pump_hands()
+	if free_arms:
+		if _throw_w > 0.0:
+			_throw_arm(theta)
+		if _place_w > 0.0:
+			_place_arms()
+		if _act_w > 0.0:
+			_act_arms()
+	if delta < 0.1:
+		for side in _curl:                                        # palce zaciskają się i puszczają w czasie, a nie w jednej klatce
+			_curl[side] = move_toward(float(_curl_was[side]), float(_curl[side]), delta / 0.08)
 	_arm_swap(holding, anim, delta)
 	_align_knees()
+	_knee_clear(delta)
 	_rag_apply(anim, delta)
 	_align_knees(true)
 	_drag_sit_step(delta)
@@ -3047,25 +4939,38 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_apply_twist()
 	_pose_face(delta, theta)
 	_pose_accessories()
-	if holding and _parts_pose != null:
-		var hand := _gp(_b["LeftHand"])
-		var axes := hand.basis * (_hand["Left"]["fix"] as Basis).inverse()
-		var palm := hand.origin + axes.x * float(_hand["Left"]["len"]) * PALM_AT
+	_step_gear_bounce(delta)
+	var stored := not holding and _gun_away > 0.0                 # na plecach, gdy ręce prowadzi klip (pchanie skrzyni)
+	if (holding or stored) and _parts_pose != null:
+		_gun.transform = _gun_hold_xf
+		var palm: Vector3 = _palm_xf("Left")[1]
 		var kind := String((WEAPON_POSE.get(_gun_key, {}) as Dictionary).get("reload", ""))
-		_parts_pose.pose(hand, palm, kind, reload_t, cycle_t, fire_t, _gun_info, reload_variant)
+		var rl := reload_t if _gun_away <= 0.0 else -1.0          # broń odłożona na plecy albo do kabury: części w spoczynku, a nie przy dłoni
+		var cy := -1.0 if stored else cycle_t
+		var ft := -1.0 if stored else fire_t
+		if stored:
+			bow.rest(0.0 if bow.rounds == 0 else 1.0)
+		bow.hand = _gun.transform.affine_inverse() * (_palm_xf("Right")[1] as Vector3)
+		_parts_pose.pose(_gp(_b["LeftHand"]), palm, kind, rl, cy, ft, _gun_info, reload_variant)
+		if _act_kind == "cleankit" and _act_w > 0.3:
+			_parts_pose.hide_mag()                                # wyjęty magazynek leży obok kolana
 		if _parts_pose_n != null:
-			_parts_pose_n.pose(hand, palm, kind, reload_t, cycle_t, fire_t, _gun_info, reload_variant)
-	if _gun != null:
-		_gun.visible = holding
-		if _gun_n != null:
-			_gun_n.visible = holding
-	_place_back_tool()
+			_parts_pose_n.pose(_gp(_b["LeftHand"]), palm, kind, rl, cy, ft, _gun_info, reload_variant)
+	_sync_skin_space()
+	_place_wounds()
+	_place_stowed_gun()
+	_place_idle_gun(holding)
+	_place_back_tool(delta)                                       # po broni w dłoniach: kilof znika z pleców w tej samej klatce, w której pojawia się w rękach
+	_step_braid(delta)
+	_place_sidearm()
+	_place_hand_prop()
 	_feet_was = _feet_x
 	_feet_x = Vector2(_gp(_b["RightFoot"]).origin.x, _gp(_b["LeftFoot"]).origin.x)     # oś szkieletu: +x = przód (noga prowadząca w skoku)
 	# model przesunięty do linii terenu (`ground_m`): wylot i chwyt dla efektów tam, gdzie widać broń; własny podgląd Char3D schodzi z modelem
-	muzzle_px.y -= ground_m * WP_PER_M
-	grip_px.y -= ground_m * WP_PER_M
-	_sprite.position.y = -(CAM_Y + ground_m) * WP_PER_M
+	var moved := Vector2(ground_x_m, -ground_m) * WP_PER_M
+	muzzle_px += moved
+	grip_px += moved
+	_sprite.position = Vector2(0.0, -CAM_Y * WP_PER_M) + moved
 
 ## Parametry pozy bazowej (przed mieszaniem wagami): pochylenie tułowia (°), zapadnięcie bioder (m), kołysanie (m).
 func _body_state(a: String) -> Dictionary:
@@ -3099,7 +5004,11 @@ func _body_state(a: String) -> Dictionary:
 	if clip > 0.0:
 		lean *= 1.0 - clip
 		bob *= 1.0 - clip
-		drop = lerpf(drop, CharClips.param(a, "drop", 0.0), clip)
+		var clip_drop := CharClips.param(a, "drop", 0.0)
+		if a == "crouch_walk" and _back_w > 0.001 and CharClips.has("crouch_back"):
+			# `crouch_back` ma własny przysiad: nagranie idzie niżej niż `crouch_walk`
+			clip_drop = lerpf(clip_drop, CharClips.param("crouch_back", "drop", 0.0), _back_w)
+		drop = lerpf(drop, clip_drop, clip)
 	return {"lean": lean, "drop": drop, "bob": bob}
 
 ## Długość kroku klipu stanu (m na cykl) i środek toru każdej stopy w osi x szkieletu: prędkość stopy w podporze (najniżej, w pasie 2 cm nad 10. percentylem)
@@ -3155,14 +5064,14 @@ func _stride_of(st: String, jog := -1.0) -> Array:
 					speeds += absf(b.x - a.x) * STRIDE_SAMPLES
 					n += 1
 		_strides[key] = [speeds / n, mid["Left"], mid["Right"]] if n > 0 else []
-		_gait_ev[key] = _contact_events(tr)
+		_gait_ev[key] = _contact_events(tr, speeds / n if name == "run_back" and n > 0 else 0.0)
 	_stride_c[name] = _strides[key]
 	_gait_ev_c[name] = _gait_ev.get(key, {})
 	return _stride_c[name]
 
 ## Podpora każdej stopy w cyklu klipu kroku (tor stopy z `_stride_of`, próbki co 1/STRIDE_SAMPLES fazy): najdłuższy ciągły odcinek,
-## w którym stopa stoi przy podłożu kroku. Strona → [faza początku, faza końca (po podporze), x stopy na początku, x na końcu] albo {}.
-static func _contact_events(tr: Dictionary) -> Dictionary:
+## w którym stopa stoi przy podłożu kroku (`stand` > 0: m na cykl, klip grany wstecz — bez chwil, w których but dojeżdża jeszcze do miejsca). Strona → [faza początku, faza końca (po podporze), x stopy na początku, x na końcu] albo {}.
+static func _contact_events(tr: Dictionary, stand := 0.0) -> Dictionary:
 	var out := {}
 	for side in tr:
 		var pts: Array = tr[side]
@@ -3188,24 +5097,68 @@ static func _contact_events(tr: Dictionary) -> Dictionary:
 				best_a = a
 		if best_a < 0 or best >= n:
 			return {}
+		while best > 3 and stand > 0.0 and absf((pts[(best_a + best - 1) % n] as Vector3).x - (pts[(best_a + best - 2) % n] as Vector3).x) * n < STAND_SPEED * stand:
+			best -= 1
 		var b := (best_a + best) % n
-		out[side] = [float(best_a) / n, float(b) / n, (pts[best_a] as Vector3).x, (pts[(b - 1 + n) % n] as Vector3).x]
+		out[side] = [float(best_a) / n, float(b) / n, (pts[best_a] as Vector3).x, (pts[b if stand > 0.0 else (b - 1 + n) % n] as Vector3).x]      # wstecz stopa ląduje dokładnie w fazie końca
 	return out
 
 ## Zdarzenia podpory obecnej mieszanki kroku (`_contact_events`): przeważający stan kroku, w biegu najbliższy pomiar mieszanki truchtu.
 func _events_now() -> Dictionary:
 	var wr := 0.0
-	for st in ["run", "run_jog", "run_back"]:
+	for st in ["run", "run_jog", "run_back", "run_limp"]:
 		wr += float(_clip_ws.get(st, 0.0))
-	var name := "crouch_walk"
-	if wr >= float(_clip_ws.get("crouch_walk", 0.0)):
-		if _back_w > 0.5 and CharClips.has("run_back"):
+	var wc := float(_clip_ws.get("crouch_walk", 0.0)) + float(_clip_ws.get("crouch_back", 0.0))
+	_ev_back = _back_w > 0.5 and CharClips.has("run_back" if wr >= wc else "crouch_back")
+	return _events_of(wr < wc, _ev_back)
+
+func _events_of(low: bool, back: bool) -> Dictionary:
+	var name := "crouch_back" if back else "crouch_walk"
+	if not low:
+		if back:
 			name = "run_back"
+		elif _limp_w() > 0.5 and CharClips.has("run_limp"):
+			name = "run_limp"
 		elif CharClips.has("run_jog"):
 			name = "run~%.2f" % (roundf(clampf(_jog_w, 0.0, 1.0) / JOG_MIX_STEP) * JOG_MIX_STEP)
 		else:
 			name = "run"
 	return _gait_ev_c.get(name, {})
+
+## Faza kroku, który dopiero wchodzi do mieszanki (lądowanie z lotu, zwrot biegu bez obrotu): noga, która teraz niesie ciało, zaczyna go
+## w podporze — inaczej klip bywa akurat w fazie lotu i postać po dotknięciu ziemi biegnie nad nią. Po lądowaniu niesie noga z przodu ruchu.
+func _step_in(low: bool, back: bool, landed: bool) -> void:
+	var ev := _events_of(low, back)
+	if ev.is_empty():
+		return
+	var side := "Left"
+	if landed:
+		side = "Left" if (float(_foot_tgt["Left"].x) > float(_foot_tgt["Right"].x)) != back else "Right"
+	else:
+		var l := bool((_ft["Left"] as Dictionary).get("c", false))
+		var r := bool((_ft["Right"] as Dictionary).get("c", false))
+		if l == r:
+			side = "Left" if float(_foot_tgt["Left"].y) < float(_foot_tgt["Right"].y) else "Right"
+		elif r:
+			side = "Right"
+	var e: Array = ev.get(side, [])
+	if e.is_empty():
+		return
+	var span := fposmod(float(e[1]) - float(e[0]), 1.0)
+	var k := 0.0
+	if not landed:
+		# zwrot: chwila podpory, w której stopa klipu jest tam, gdzie teraz stoi
+		var mid := 0.0
+		if back:
+			var sd := _stride_of("crouch_back" if low else "run_back")
+			mid = float(sd[1 if side == "Left" else 2]) - _origin_x if sd.size() > 2 and not low else 0.0
+		var a := (float(e[3]) if back else float(e[2])) - mid
+		var b := (float(e[2]) if back else float(e[3])) - mid
+		k = clampf((float(_foot_tgt[side].x) - a) / (b - a), 0.0, 0.6) if absf(b - a) > 0.05 else 0.0
+	if back:
+		_back_ph = fposmod(0.25 - (float(e[1]) - k * span), 1.0)
+	else:
+		_phase = fposmod(float(e[0]) + k * span, 1.0) * TAU
 
 ## Długość kroku i środki torów stóp dla mieszanki sprintu i truchtu (udział truchtu 0..1): liniowo między pomiarami co `JOG_MIX_STEP`.
 func _stride_run(jog: float) -> Array:
@@ -3221,25 +5174,31 @@ func _stride_run(jog: float) -> Array:
 	return _lerp_arr(a, b, t)
 
 ## Tempo kroku (cykle/s) dla stanu kroku i prędkości (px/s) wg `GAIT`; przy okazji ustawia `_stride_k`. Bez klipów — tempo jak dawniej.
-func _step_rate(delta: float, anim: String, speed: float) -> float:
+func _step_rate(delta: float, anim: String, speed: float, eff_back := false) -> float:
 	var old := clampf(speed / 95.0, 0.4, 1.4) * 2.0
 	var g: Array = GAIT.get(anim, [])
 	if g.is_empty():
 		return old
-	# długość kroku stanu: w biegu mieszanka sprintu i truchtu (zmierzona razem) i biegu tyłem z wagami jak w `_split_run`
-	var sd := _gait_stride(anim)
+	# długość kroku stanu: w biegu tyłem od razu długość kroku `run_back`, żeby przy zwrocie nie było 6-krotnego opóźnienia z mieszanki z `run`
+	var sd := _stride_of("run_back") if (anim == "run" and eff_back and CharClips.has("run_back")) else _gait_stride(anim)
 	if sd.is_empty() or float(sd[0]) < 0.05:
 		_stride_k = move_toward(_stride_k, 1.0, delta * STRIDE_RATE)
 		return old
 	var stride := float(sd[0])
 	var v := speed / WP_PER_M
-	var back := GAIT_BACK if back_run else 1.0
+	var back_mocap := 1.0 if (anim == "run" and eff_back) else 0.0
+	var back_low := 1.0 if (anim == "crouch_walk" and eff_back) else 0.0
+	var limp_mocap := _limp_w() if (anim == "run" and not eff_back) else 0.0
+	var back := GAIT_BACK if eff_back else 1.0
 	var steep := 1.0 + STEEP_CADENCE * terrain_steep            # stromy teren (char3d `_terrain_pose`): krótszy krok w szybszym tempie
-	var c := clampf(float(g[0]) + float(g[1]) * v, float(g[2]), float(g[3])) * back * steep
+	var c_hi := float(g[3]) * lerpf(1.0, 1.42, maxf(back_mocap, limp_mocap))
+	var c := clampf(float(g[0]) + float(g[1]) * v, float(g[2]), c_hi) * back * steep
 	var k_min := float(g[4]) * (1.0 - STEEP_STRIDE * terrain_steep)
-	var k := clampf(v / maxf(c * stride, 0.001), k_min, float(g[5]))
-	c = clampf(v / (stride * k), float(g[2]), float(g[3]) * back * steep)
-	_stride_k = lerpf(_stride_k, k, 1.0 - exp(-STRIDE_RATE * delta))
+	var k_max := lerpf(lerpf(lerpf(float(g[5]), 1.72, limp_mocap), 2.65, back_mocap), BACK_LOW_STRIDE, back_low) # utykanie ma krótszy krok niż pełny sprint; bieg tyłem trzyma 100STYLE bez poślizgu
+	var k := clampf(v / maxf(c * stride, 0.001), k_min, k_max)
+	c = clampf(v / (stride * k), float(g[2]), c_hi * back * steep)
+	var rate := STRIDE_RATE * (16.0 if eff_back != (_back_w > 0.5) or (_back_w > 0.01 and _back_w < 0.99) else 1.0)
+	_stride_k = lerpf(_stride_k, k, 1.0 - exp(-rate * delta))
 	return c
 
 ## Środek toru stopy (x szkieletu) w stanach kroku z wagami klipów tej klatki i ich udział w całej wadze klipów — wokół niego `_pose_legs`
@@ -3249,9 +5208,9 @@ func _stride_mid(side: String) -> Array:
 	var w := 0.0
 	var i := 1 if side == "Left" else 2
 	var wr := 0.0
-	for st in ["run", "run_jog", "run_back"]:
+	for st in ["run", "run_jog", "run_back", "run_limp"]:
 		wr += float(_clip_ws.get(st, 0.0))
-	var wc := float(_clip_ws.get("crouch_walk", 0.0))
+	var wc := float(_clip_ws.get("crouch_walk", 0.0)) + float(_clip_ws.get("crouch_back", 0.0))
 	for pw in [["run", wr], ["crouch_walk", wc]]:
 		if float(pw[1]) <= 0.0:
 			continue
@@ -3262,11 +5221,52 @@ func _stride_mid(side: String) -> Array:
 		w += float(pw[1])
 	return [x / w if w > 0.0 else 0.0, w / maxf(_clip_w, 0.0001) if _clip_w > 0.0 else 0.0]
 
-## Długość kroku i środki torów stóp stanu kroku przy obecnych wagach: bieg = mieszanka sprint + trucht (`_jog_w`) i bieg tyłem (`_back_w`).
+## Udział kulejącego biegu przy ciężkich ranach (1 HP / _damage >= 0.55).
+## Udział biegu i marszu w kucaniu w bieżącej pozie.
+func _moving_share() -> float:
+	var s := _run_shares()
+	return s.x + s.y
+
+## Udziały stanów w bieżącej pozie: x bieg, y marsz w kucaniu, z całe kucanie.
+func _run_shares() -> Vector3:
+	var sum := 0.0
+	for n in AW_STATES:
+		sum += float(_aw.get(n, 0.0))
+	var cw := float(_aw.get("crouch_walk", 0.0))
+	return Vector3(float(_aw.get("run", 0.0)), cw, float(_aw.get("crouch", 0.0)) + cw) / maxf(sum, 0.0001)
+
+## Utykanie widoczne w kroku (bieg przodem).
+func _limp_run() -> float:
+	var lw := _limp_w()
+	return lw * _run_shares().x * (1.0 - _back_w) if lw > 0.0 else 0.0
+
+## Szarpnięcie linki rozrusznika: 0 = rączka przy silniku, 1 = ramię odciągnięte.
+func _yank() -> float:
+	var c := fposmod(_time, 1.05) / 1.05
+	return smoothstep(0.24, 0.46, c) * (1.0 - smoothstep(0.62, 0.95, c))
+
+func _limp_w() -> float:
+	if not CharClips.has("run_limp"):
+		return 0.0
+	return smoothstep(0.55, 0.78, _damage)
+
+## Długość kroku i środki torów stóp stanu kroku przy obecnych wagach: bieg = mieszanka sprint + trucht (`_jog_w`), utykanie (`_limp_w`) i bieg tyłem (`_back_w`); kucanie = przód + tył.
 func _gait_stride(st: String) -> Array:
+	if st == "crouch_walk":
+		var cf := _stride_of("crouch_walk")
+		var cb_w := _back_w if CharClips.has("crouch_back") else 0.0
+		if cb_w <= 0.0 or cf.is_empty():
+			return cf
+		var cb := _stride_of("crouch_back")
+		return cf if cb.is_empty() else _lerp_arr(cf, cb, cb_w)
 	if st != "run":
 		return _stride_of(st)
 	var fwd := _stride_run(_jog_w)
+	var lw := _limp_w()
+	if lw > 0.0 and not fwd.is_empty():
+		var lp := _stride_of("run_limp")
+		if not lp.is_empty():
+			fwd = _lerp_arr(fwd, lp, lw)
 	var wb := _back_w if CharClips.has("run_back") else 0.0
 	if wb <= 0.0 or fwd.is_empty():
 		return fwd
@@ -3291,7 +5291,7 @@ func _plant_foot(side: String, target: Vector3, sum: float) -> Vector3:
 	var stepping := _anim_key == "run" or _anim_key == "crouch_walk"
 	var to_plant := _anim_key == "idle" or _anim_key == "crouch" or _braking or (stepping and w_step < PLANT_START_W)
 	if is_nan(float(_plant[side])):
-		if to_plant and w_step > 0.03 and float(_plant_u[side]) < 0.0 and _climb_free() and target.y <= _ankle_y + PLANT_UP:
+		if to_plant and w_step > 0.03 and float(_plant_u[side]) < 0.0 and _climb_free() and target.y <= _ankle_y + PLANT_UP and not _latching():
 			_plant[side] = target.x + _travel                         # stopa właśnie stanęła (albo stała) — od teraz nie sunie do pozy postoju
 			_plant_u[side] = -1.0
 		return target
@@ -3313,11 +5313,21 @@ func _plant_foot(side: String, target: Vector3, sum: float) -> Vector3:
 func _climb_free() -> bool:
 	return _down < 0.01 and _grab_w < 0.01 and not _climbing() and climb_t < 0.0
 
-## Waga klipu biegu rozdzielona na sprint („run”), trucht („run_jog”) i bieg tyłem („run_back”); brak pliku truchtu → cały sprint.
+## Waga klipu biegu rozdzielona na sprint („run”), trucht („run_jog”), utykanie ciężko rannego („run_limp”) i bieg tyłem („run_back”).
 func _split_run(wc: float) -> void:
 	var wb := wc * _back_w if CharClips.has("run_back") else 0.0
-	var wj := (wc - wb) * _jog_w if CharClips.has("run_jog") else 0.0
-	for st in [["run", wc - wb - wj], ["run_jog", wj], ["run_back", wb]]:
+	var rem := wc - wb
+	var wl := rem * _limp_w()
+	var rem2 := rem - wl
+	var wj := rem2 * _jog_w if CharClips.has("run_jog") else 0.0
+	for st in [["run", rem2 - wj], ["run_jog", wj], ["run_limp", wl], ["run_back", wb]]:
+		if float(st[1]) > 0.002:
+			_clip_ws[st[0]] = float(st[1])
+
+## Waga marszu w kucaniu rozdzielona na chód przodem („crouch_walk”) i tyłem („crouch_back”).
+func _split_crouch_walk(wc: float) -> void:
+	var wb := wc * _back_w if CharClips.has("crouch_back") else 0.0
+	for st in [["crouch_walk", wc - wb], ["crouch_back", wb]]:
 		if float(st[1]) > 0.002:
 			_clip_ws[st[0]] = float(st[1])
 
@@ -3341,6 +5351,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_aw_spring = true
 	elif not moving:
 		_aw_spring = false
+	var landed := ((key == "run" or key == "crouch_walk") and (_aw_key == "jump" or _aw_key == "fall") or (key == "crouch_walk" and _aw_key == "crouch")) and _moving_share() < 0.05
 	_aw_key_t = 0.0 if key != _aw_key else _aw_key_t + delta
 	_aw_key = key
 	var spring := _aw_spring and inertia > 0.0 and INERTIA_STATES.has(key) and delta < 0.1
@@ -3369,12 +5380,27 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_aw[n] = w
 		_aw_v[n] = v
 		sum += w
-	_stand_w = float(_aw["idle"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down)) * (1.0 - _grab_w) if not _climbing() else 0.0
+	var pw_pl_w := smoothstep(0.0, 0.14, place_t) * (1.0 - smoothstep(0.86, 1.0, place_t)) if place_t >= 0.0 else 0.0
+	_stand_w = float(_aw["idle"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down)) * (1.0 - _grab_w) * (1.0 - pw_pl_w) if not _climbing() else 0.0
 	var stand_offset := Vector3.ZERO
+	var eff_back := back_run and (_face * px_flip >= 0.05)
+	var rested := is_zero_approx(_cyc_rate)
 	_cyc_rate = 0.0
 	if anim == "run" or anim == "crouch_walk":
-		_cyc_rate = (-1.0 if back_run else 1.0) * _step_rate(delta, anim, speed)
+		if landed:
+			_back_w = 1.0 if eff_back else 0.0
+			_step_in(anim == "crouch_walk", eff_back, true)
+		elif _probe.is_valid() and absf(_face - px_flip) <= 0.001 and ((eff_back and _back_w <= 0.01) or (not eff_back and _back_w >= 0.99)):
+			var fresh := anim == "run" and eff_back and rested and _run_shares().x < 0.5      # z postoju od razu cały klip tyłem: klip przodem ciągnął nogi w przeciwną stronę
+			_step_in(anim == "crouch_walk", eff_back, false)
+			if fresh:
+				_back_w = 1.0
+		_cyc_rate = (-1.0 if eff_back else 1.0) * _step_rate(delta, anim, speed, eff_back)
 		_phase += delta * _cyc_rate * TAU
+		if _back_w <= 0.01 and not eff_back and not landed:
+			_back_ph = fposmod(_phase / TAU - 0.25, 1.0)
+		else:
+			_back_ph = fposmod(_back_ph + delta * absf(_cyc_rate), 1.0)
 	elif anim == "push":
 		# krok w tempie skrzyni; napór bez ruchu dochodzi krokiem (tylko w przód) do rozkroku PUSH_HOLD_PHASE i tam stoi
 		var adv := delta * TAU * PUSH_CYCLES
@@ -3385,9 +5411,11 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			if to_hold < TAU * 0.98:
 				_phase += minf(adv, to_hold)
 	_strain_w = move_toward(_strain_w, 1.0 if (anim == "push" and push_strain) else 0.0, delta / 0.25)
-	_back_w = move_toward(_back_w, 1.0 if back_run else 0.0, delta / RUN_BLEND_TIME)
+	var back_t := 0.04 if absf(_face - px_flip) > 0.001 else RUN_BLEND_TIME
+	_back_w = move_toward(_back_w, 1.0 if eff_back else 0.0, delta / back_t)
 	if anim == "run":
-		_jog_w = move_toward(_jog_w, 1.0 - smoothstep(JOG_SPEED[0], JOG_SPEED[1], speed), delta / RUN_BLEND_TIME)
+		var jog_tgt := 1.0 if wade_depth > 0.05 else (1.0 - smoothstep(JOG_SPEED[0], JOG_SPEED[1], speed))
+		_jog_w = move_toward(_jog_w, jog_tgt, delta / RUN_BLEND_TIME)
 	_push_w = float(_aw["push"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down))
 	# klipy: drzewo ustawia biodra, tułów, głowę i nogi w stanach, które mają klip; zapamiętujemy stopy i kolana z klipu, zanim nakładki ruszą biodra.
 	# Upadek: klip „down" przejmuje całą pozę (postęp = _down, wstawanie gra go wstecz); bez niego udział klipów znika i upadek liczy kod.
@@ -3413,13 +5441,21 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			if wc > 0.002 and CharClips.has(n):
 				if n == "run":
 					_split_run(wc)
+				elif n == "crouch_walk":
+					_split_crouch_walk(wc)
 				else:
 					_clip_ws[n] = wc
 				_clip_w += wc
 				if CharClips.param(n, "arms", 0.0) > 0.0:
 					_clip_arms += wc
+		if work_kind != "":
+			_act_kind = work_kind
+		elif _clip_arms < 0.02:
+			_act_kind = ""
+		_act_w = smoothstep(0.1, 0.9, _clip_arms) if _act_kind != "" else 0.0
 		_clip_prog["revive"] = _kneel_t
 		_clip_prog["work"] = _work_t
+		_clip_prog["_back_ph"] = _back_ph
 		if _clip_down > 0.002:
 			# upadek gra klip „down" postępem _down; wstawanie po reanimacji — klip „getup" (bez niego „down" wstecz)
 			var w_up := _clip_down * _rise_w if CharClips.has("getup") else 0.0
@@ -3430,6 +5466,21 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 				_clip_ws["getup"] = w_up
 				_clip_prog["getup"] = 1.0 - _down
 			_clip_w += _clip_down
+		var pw_pl := _place_w * (1.0 - _moving_share())
+		if pw_pl > 0.002 and CharClips.has("place"):
+			# podkładanie miny / ładunku: przyklęk na jedno kolano i powrót; w ruchu zostają same ręce
+			for st_k in _clip_ws.keys():
+				_clip_ws[st_k] = float(_clip_ws[st_k]) * (1.0 - pw_pl)
+			_clip_ws["place"] = pw_pl
+			_clip_prog["place"] = sin(PI * clampf(_place_u, 0.0, 1.0))
+			_clip_w = maxf(_clip_w, pw_pl)
+		_clip_arms = maxf(_clip_arms, _place_w)
+		if _throw_w > 0.002 and CharClips.has("throw"):
+			# rzut nad głową: część górnej połowy klipu, reszta z `_throw_arm` (pełny klip łamał kręgosłup przy wybiegu)
+			var tw_cl := _throw_w * (1.0 - smoothstep(0.46, 0.72, _throw_u)) * 0.42
+			if tw_cl > 0.002:
+				_clip_ws["throw"] = tw_cl
+				_clip_prog["throw"] = clampf(_throw_u, 0.0, 1.0)
 		if _clip_w > 0.0:
 			CharClips.drive(_clips, _clip_ws, _phase / TAU, _time, _clip_prog)
 			# Biblioteczny postój ma głęboki wykrok i obniżone biodra. Przy krótszym podparciu
@@ -3469,9 +5520,26 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			* (1.0 - (clampf(sin(PI * clampf(_stop_t, 0.0, 1.0)) * _stop_k, 0.0, 1.0) if _stop_t >= 0.0 else 0.0)) \
 			* (1.0 - (clampf(_start_drive() * _start_k, 0.0, 1.0) if _start_t >= 0.0 else 0.0))
 	lean += 6.5 * w_idle * _weld_w * horiz_aim * (1.0 - _clip_down) * steady_aim   # naturalny strzelecki skłon tułowia przy celowaniu z kolby w poziomie (P1-4)
-	lean -= 9.0 * w_run * _back_w                                     # bieg tyłem: tułów odchylony do tyłu
+	lean += 7.5 * w_run * _back_w                                     # bieg tyłem: tułów nad środkiem ciężkości
 	lean += PUSH_STRAIN_LEAN * _strain_w * float(_aw["push"]) / maxf(sum, 0.0001)     # zaparcie się o stojącą skrzynię
 	var lunge := 0.0
+	var throw_still := _throw_w * (1.0 - smoothstep(0.05, 0.35, w_run))
+	if throw_still > 0.001:
+		# rzut z miejsca: wykrok masy w przód i skręt miednicy od zamachu do wypuszczenia
+		var th_lunge := smoothstep(0.24, 0.54, _throw_u) * throw_still
+		lunge += 0.11 * th_lunge
+		lean += 6.0 * th_lunge
+		drop += 0.045 * th_lunge
+		_rot_world(hips, Vector3.UP, deg_to_rad(lerpf(-22.0, 18.0, smoothstep(0.16, 0.56, _throw_u))) * throw_still)
+	if wade_depth > 0.02 and _down < 0.3:
+		# brodzenie: cięższy krok, środek ciężkości niżej
+		drop += 0.042 * clampf(wade_depth / 0.22, 0.0, 1.0)
+	if _act_kind == "generator":                                  # rozruch: wykrok nad maszyną, odchylenie w tył przy szarpnięciu linki
+		drop += lerpf(0.12, 0.07, _yank()) * _act_w
+		lean += lerpf(20.0, 0.0, _yank()) * _act_w
+	elif _act_kind == "barricade":
+		drop += 0.025 * _act_w
+		lean += 4.0 * _act_w
 	if not _mc.is_empty() and _combat_clip.is_empty():             # fallback bez klipów: wypad bioder, pochylenie i ugięcie wg krzywej ruchu
 		lunge = float(_mc["step"]) * 0.45
 		lean += float(_mc["lean"])
@@ -3484,7 +5552,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			lunge -= minf(_recoil_offset().x * 0.25 * bk, 0.025)               # strzał: biodra cofają się, tułów odchyla się
 			lean -= minf(rad_to_deg(_recoil_offset().y) * 0.3 * bk, 3.0)
 		lean -= 5.0 * charge_t                                    # ładowanie szyny: zaparcie się
-	lean += 7.0 * clampf((_damage - 0.55) / 0.45, 0.0, 1.0)         # ciężko ranny: tułów zgarbiony do przodu
+	# Ciężko ranny (1 HP): pochylenie ograniczone przy broni na barku (inaczej maska gazowa wchodzi w kolbę)
+	var hurt_w := clampf((_damage - 0.55) / 0.45, 0.0, 1.0)
+	lean += (3.5 if _armed_now else 7.0) * hurt_w
 	lean += work_lean * smoothstep(0.0, 1.0, _work_w)             # praca przy stole (R2): pochylenie nad blatem
 	var pw := smoothstep(0.0, 1.0, _pump_w)
 	if pw > 0.0:                                                  # pompowanie (E2): w dolnym położeniu drążka pochylenie i ugięcie kolan
@@ -3495,7 +5565,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	drop += _hr_x.z
 	lunge += _hr_x.w
 	if land_t >= 0.0:                                             # lądowanie: amortyzacja kolanami ze sprężynowym odbiciem
-		var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+		var kl := _land_bend()
 		drop += 0.24 * kl
 		lean += 10.0 * kl
 	# przesadzenie póz (A4): osobno, bo ruch barków z niego wybierają w strzale ręce (`_acc_dsr`)
@@ -3510,7 +5580,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			acc_lean += ACC_LAUNCH_LEAN * k0
 			acc_drop += -ACC_LAUNCH_RISE * k0 + 0.03 * float(ap["tuck"]) * w_air
 		if land_t >= 0.0:
-			var kl := (sin(PI * land_t) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+			var kl := _land_bend()
 			var follow := sin(PI * clampf((land_t - 0.12) / 0.55, 0.0, 1.0)) - 0.35 * sin(PI * clampf((land_t - 0.67) / 0.33, 0.0, 1.0))
 			acc_drop += 0.24 * kl * ACC_LAND_DROP
 			acc_lean += 10.0 * kl * ACC_LAND_LEAN + ACC_LAND_FOLLOW * follow * land_str
@@ -3557,9 +5627,94 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		var br: float = _life.breath() - 0.5
 		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still)
 		_rot_world(_b["Spine1"], Vector3.BACK, deg_to_rad(BREATH_CHEST * 0.5) * br * w_still)
+		# IdleLife.shift: subtelne przenoszenie ciężaru w dłuższym postoju (odblokowane w grze; bez wpływu na krótkie przejścia i statyczny podgląd warsztatu)
+		_shift_w = move_toward(_shift_w, 1.0 if (w_idle > 0.95 and stand > 0.95 and pw < 0.05 and absf(ride_lean) < 0.5) else 0.0, delta / 0.25)
+		_still_t = _still_t + delta if _shift_w > 0.0 else 0.0
+		var sh_w := _shift_w * smoothstep(0.8, 1.8, _still_t) * (0.0 if _static_unarmed_idle() else 1.0)
+		if sh_w > 0.001:
+			var sh: float = _life.shift * sh_w
+			_move_global(hips, Vector3(0.0, -0.016 * absf(sh), 0.058 * sh))
+			_rot_world(_b["Spine"], Vector3.RIGHT, deg_to_rad(5.5) * sh)
+			_rot_world(_b["Spine2"], Vector3.RIGHT, -deg_to_rad(4.2) * sh)
+			if _still_t > 1.5 and combat_w < 0.05:
+				var rl_sh := smoothstep(1.5, 2.5, _still_t)
+				_rot_world(_b["Head"], Vector3.UP, deg_to_rad(10.0) * sh * rl_sh)
 		var look: float = _life.tic_k * _life.tic_sign if (_life.tic == "look" and not _armed_now) else 0.0
 		if not _armed_now:
 			_rot_world(_b["Head"], Vector3.UP, deg_to_rad(2.5 * sin(_time * 0.43) + 1.2 * sin(_time * 1.1) + LOOK_YAW * look) * w_still)
+	# Krzyk [G] (scream_t): odchylenie głowy w tył i wyrzut klatki piersiowej
+	if _scream_body > 0.001:
+		var sw := _scream_body * stand
+		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(5.5) * sw)
+		_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(3.0) * sw)
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(4.0) * sw)
+	# ogłuszenie: tułów i głowa odrzucone w tył i w bok, kolana głębiej ugięte
+	if _stun_s > 0.001:
+		var stw := _stun_s * stand
+		lean -= 14.0 * stw
+		drop += 0.11 * stw
+		lunge -= 0.08 * stw
+		_rot_world(_b["Spine1"], Vector3.RIGHT, deg_to_rad(14.0) * stw)
+		_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(18.0) * stw)
+		_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(7.0) * stw)
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(15.0) * stw)
+		_rot_world(_b["Head"], Vector3.UP, deg_to_rad(16.0) * stw)
+		_rot_world(_b["Head"], Vector3.RIGHT, deg_to_rad(14.0) * stw)
+	# utykanie: krok niesie klip `run_limp`, nakładka dodaje przypadanie na chorą nogę
+	var lw_body := _limp_run() * stand
+	if lw_body > 0.001:
+		var limp_hit := pow(maxf(0.0, sin(_phase)), 0.80)
+		drop += 0.040 * limp_hit * lw_body
+		lean += 4.0 * limp_hit * lw_body
+		_rot_world(hips, Vector3.RIGHT, deg_to_rad(4.0) * lw_body * limp_hit)
+		_rot_world(_b["Spine1"], Vector3.RIGHT, deg_to_rad(6.0) * lw_body * limp_hit)
+		_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(-6.0) * lw_body * limp_hit)
+	# bieg i marsz w kucaniu tyłem: niższy środek ciężkości, kołysanie tułowia i kontra barków
+	if w_run > 0.3 and _back_w > 0.3 and stand > 0.5:
+		var bw_t := w_run * _back_w * stand
+		var is_cb := float(_aw.get("crouch_walk", 0.0)) > 0.35
+		if not is_cb:
+			drop += 0.065 * bw_t
+		bob -= (0.058 if not is_cb else 0.038) * absf(sin(_back_ph * TAU)) * bw_t
+		# z bronią przy ramieniu góra ciała zostaje spokojna: pełne kołysanie przesuwało bark o 20 cm w głąb na krok, a z nim broń i łokieć
+		var sway := bw_t * (0.30 if _armed_now else 0.8)
+		_rot_world(_b["Spine1"], Vector3.RIGHT, deg_to_rad(10.0) * cos(_back_ph * TAU) * sway)
+		_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(22.0) * sin(_back_ph * TAU) * sway)
+		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(7.5) * sin(_back_ph * TAU * 2.0) * sway)
+		if is_cb:
+			lunge += 0.065 * bw_t
+			_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(5.0) * bw_t)
+			_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(4.0) * bw_t)
+	# przyklęk przy podkładaniu i przy pracy na ziemi: kręgosłup z klipu wyprostowany (plecak nie leży poziomo), biodra niżej
+	var place_kn := _place_w * (1.0 - _moving_share())
+	var work_kn := _act_w * (1.0 - e) if _act_kind in KNEEL_KINDS else 0.0
+	var straight_kn := maxf(place_kn * 0.88, work_kn * 0.72)
+	if straight_kn > 0.001:
+		for bn in ["Spine", "Spine1", "Spine2"]:
+			var bi: int = _b[bn]
+			if bi >= 0:
+				var rq := _sk.get_bone_rest(bi).basis.get_rotation_quaternion()
+				_sk.set_bone_pose_rotation(bi, _sk.get_bone_pose_rotation(bi).slerp(rq, straight_kn))
+	if place_kn > 0.001:
+		var reach := smoothstep(0.14, 0.36, _place_u) * (1.0 - smoothstep(0.70, 0.90, _place_u)) * place_kn
+		var press := smoothstep(0.46, 0.60, _place_u) * (1.0 - smoothstep(0.66, 0.76, _place_u)) * place_kn
+		drop += 0.12 * reach + 0.02 * press
+		lean += 26.0 * reach + 4.0 * press
+	if work_kn > 0.001:
+		drop += 0.08 * work_kn
+		var stands := care_at.is_finite() and care_at.y > 0.45
+		lean += (20.0 if _act_kind == "cleankit" else (8.0 if stands or (_act_kind == "defib" and not care_at.is_finite()) else 26.0)) * work_kn
+	# dobycie: ciężar przechodzi z nogi na nogę, biodra skręcają się ku odkładanej, a potem ku dobywanej broni
+	if draw_t >= 0.0:
+		var dp := sin(PI * clampf(draw_t, 0.0, 1.0)) * stand
+		drop += 0.058 * dp
+		lean += 5.5 * dp
+		_rot_world(hips, Vector3.UP, deg_to_rad(lerpf(-14.0, 14.0, smoothstep(0.30, 0.60, draw_t))) * dp)
+		_rot_world(_b["Spine1"], Vector3.UP, deg_to_rad(-14.0) * dp)
+		_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(-12.0) * dp)
+	var gait := _run_shares() * _brace_w * stand                  # bieg i marsz w kucki z bronią: biodra bliżej miejsca z postoju, stopy trzyma IK
+	lunge -= lerpf(HIPS_BACK.x, HIPS_BACK.y, _back_w) * gait.y + RUN_BACK * gait.x * (1.0 - _back_w)
+	drop -= HIPS_UP.x * gait.y + lerpf(HIPS_UP.y, HIPS_UP.z, _back_w) * gait.x
 	var fall_rot := -PI * 0.5 * pow(e, 1.3)                       # ciało przewraca się wokół bioder (opóźnione względem opadania bioder)
 	_move_global(hips, Vector3(lunge, -drop + bob + _clip_bounce, 0.0) + jit)                     # kucając biodra cofnięte za stopy
 	_rot_world(hips, Vector3.BACK, -deg_to_rad(lean) + fall_rot)
@@ -3585,7 +5740,7 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_rot_world(_b[side + "UpLeg"], Vector3.BACK, deg_to_rad(10.0) * sin(_time * 29.0 + (0.0 if side == "Left" else 2.3)))
 	# tułów zwraca się ku kamerze (płynnie rozłożony na 3 kręgi — bez ostrego załamania w pasie w biegu; bez broni postawa wyprostowana)
 	var aim_k := stand * (1.0 - _clip_arms)                       # klęczenie przy rannym: tułów nie celuje
-	var yaw_total := deg_to_rad(BODY_YAW) * aim_k * _cam_c * (1.0 - pw) * (1.0 if _armed_now else 0.25)
+	var yaw_total := deg_to_rad(BODY_YAW) * aim_k * _yaw_c * (1.0 - pw) * (1.0 if _armed_now else 0.25)
 	_rot_world(_b["Spine"], Vector3.UP, yaw_total * 0.40)
 	_rot_world(_b["Spine1"], Vector3.UP, yaw_total * 0.35)
 	_rot_world(_b["Spine2"], Vector3.UP, yaw_total * 0.25)
@@ -3608,9 +5763,12 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(1.8) * idle_k)
 		else:
 			_rot_world(_b["Head"], Vector3.BACK, -deg_to_rad(0.8) * idle_k)
+	var spine_k := lerpf(SPINE_AIM_FREE, 1.0, _brace_w) if theta > 0.0 else 1.0
 	for n in ["Spine", "Spine1", "Spine2"]:
 		# przesadzenie (A4) pochyla tylko biodra: z kręgosłupem rósłby ruch barków, który w strzale wybierają ręce
-		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
+		_rot_world(_b[n], Vector3.BACK, (_spine_pitch(theta) * spine_k + deg_to_rad(lean - acc_lean) * 0.12 - gun_extra * 0.06) * aim_k)
+	if _brace_w > 0.001:
+		_brace_back(theta, _brace_w * aim_k * (1.0 - _limp_a), delta)
 	# trafienie (A1): tułów ze sprężyny na Spine1 / Spine2 i barkach; przesunięcie barków od reakcji (z ugięciem i biodrami) zapisane dla `_pose_arms`
 	var sr0 := _gp(_b["RightArm"]).origin
 	var sl0 := _gp(_b["LeftArm"]).origin
@@ -3623,27 +5781,56 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 	var dhip := Vector3(_hr_x.w, -_hr_x.z, 0.0)
 	_hr_dsr = _gp(_b["RightArm"]).origin - sr0 + dhip
 	_hr_dsl = _gp(_b["LeftArm"]).origin - sl0 + dhip
-	# przy stromym celowaniu w górę (>30°..72°), silnym odrzucie po trafieniu (`_hr_x.x`), twardym lądowaniu lub hamowaniu policzek naturalnie odrywa się od kolby (trzyma głowę w strefie trafień!)
+	# przy stromym celowaniu w górę (>30°..72°), silnym odrzucie po trafieniu (`_hr_x.x`), twardym lądowaniu lub hamowaniu policzek naturalnie odrywa się od kolby (głowa zostaje w strefie trafień)
 	var steep_up := smoothstep(deg_to_rad(30.0), deg_to_rad(72.0), theta)
 	var hit_lift := clampf(absf(_hr_x.x) / 12.0, 0.0, 1.0)
 	var land_lift := clampf(0.75 * sin(PI * clampf(land_t, 0.0, 1.0)) * land_str, 0.0, 1.0) if land_t >= 0.0 else 0.0
 	var stop_lift := clampf(0.55 * sin(PI * clampf(_stop_t, 0.0, 1.0)) * _stop_k, 0.0, 1.0) if _stop_t >= 0.0 else 0.0
 	var start_lift := clampf(0.55 * _start_drive() * _start_k, 0.0, 1.0) if _start_t >= 0.0 else 0.0
-	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - maxf(maxf(hit_lift, land_lift), maxf(stop_lift, start_lift)))
-	if cw > 0.001:                                                # Q6: policzek przy kolbie — szyja opuszcza policzek, głowa prostuje wzrok na 0° w oś przyrządów!
-		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK) * cw * aim_k)
-		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD)) * cw * aim_k)
-		_rot_world(_b["Head"], Vector3.RIGHT, -deg_to_rad(CHEEK_ROLL) * cw * aim_k)
+	var cw := _weld_w * (1.0 - 0.88 * steep_up) * (1.0 - maxf(maxf(hit_lift, land_lift), maxf(stop_lift, start_lift))) * (1.0 - _limp_a * (1.0 - _fire_hold))
+	var fem_cw := 1.0 if _char_name.begins_with("female") else 0.0
+	if cw > 0.001:                                                # Q6: policzek przy kolbie
+		_rot_world(_b["Neck"], Vector3.BACK, -deg_to_rad(CHEEK_NECK + 9.0 * fem_cw) * cw * aim_k)
+		_rot_world(_b["Head"], Vector3.BACK, (theta * CHEEK_FOLLOW - deg_to_rad(CHEEK_HEAD - 6.0 * fem_cw)) * cw * aim_k)
+		_rot_world(_b["Head"], Vector3.RIGHT, -deg_to_rad(CHEEK_ROLL + 5.0 * fem_cw) * cw * aim_k)
 	# wzrok za celem: bez kolby (pistolet, broń biała, stromy kąt w górę) głowa idzie mocniej za kątem, z kolbą oddaje odchylenie
 	# kręgosłupa przy celowaniu w górę (`SPINE_AIM_UP` — trzy kości), inaczej oko uciekało ponad lufę.
 	var gaze := HEAD_FOLLOW_FREE * theta * (1.0 - cw) - 3.0 * SPINE_AIM_UP * theta * maxf(0.0, sin(theta)) * cw
-	_rot_world(_b["Head"], Vector3.BACK, (theta * 0.2 + gaze - deg_to_rad(lean) * 0.5) * aim_k + deg_to_rad(head_hit))
+	var lean_comp := lerpf(0.5, 0.25, _limp_run())
+	_rot_world(_b["Head"], Vector3.BACK, (theta * 0.2 + gaze - deg_to_rad(lean) * lean_comp) * aim_k + deg_to_rad(head_hit))
 	if aim_k > 0.01 and _armed_now:
 		# Dokładne wyzerowanie odchylenia YAW głowy po wszystkich obrotach tułowia/klipu → wzrok 0.0° prosto wzdłuż lufy i muszki!
 		var hd_fwd := _gp(_b["Head"]).basis.z
 		var yaw_err := atan2(hd_fwd.z, maxf(hd_fwd.x, 0.1))
 		_rot_world(_b["Neck"], Vector3.UP, yaw_err * 0.42 * aim_k)
 		_rot_world(_b["Head"], Vector3.UP, yaw_err * 0.58 * aim_k)
+	if aim_k > 0.01 and _brace_w > 0.0:
+		_look_at_aim(theta, deg_to_rad(head_hit), deg_to_rad(CHEEK_ROLL + 5.0 * fem_cw) * _weld_w, _brace_w * aim_k * (1.0 - maxf(_scream_body, _stun_s)))
+	# wzrok na tym, co robią dłonie: ekran skanera, opatrunek na przedramieniu, ładunek na ziemi
+	if _scan_w > 0.001:
+		var sc := _scan_w * stand
+		_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(-4.0) * sc)
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(-8.0) * sc)
+		_rot_world(_b["Neck"], Vector3.UP, deg_to_rad(12.0) * sc)
+		_rot_world(_b["Head"], Vector3.UP, deg_to_rad(26.0) * sc)
+	if _act_kind == "self_heal":
+		_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(-10.0) * _act_w * stand)
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(-16.0) * _act_w * stand)
+		_rot_world(_b["Head"], Vector3.UP, deg_to_rad(10.0) * _act_w * stand)
+	if _place_w > 0.001:
+		var arm_look := smoothstep(0.46, 0.58, _place_u) * (1.0 - smoothstep(0.66, 0.78, _place_u))
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(-14.0 - 10.0 * arm_look) * _place_w * stand)
+	# Głowa i szyja śledzą magazynek albo komorę przez całe przeładowanie, zacięcie i cykl po strzale, a po przerwaniu wracają ruchem, nie skokiem
+	var nod := Vector3.ZERO                                       # °: szyja i głowa w dół, głowa w bok
+	if reload_t >= 0.0 and stand > 0.5:
+		nod = Vector3(-11.0, -24.0 if _gun_key in ["gniew4", "ciegno6", "p64"] else -18.0, 7.0) * smoothstep(0.0, 0.12, reload_t) * (1.0 - smoothstep(0.88, 1.0, reload_t))
+	elif cycle_t >= 0.0 and stand > 0.5:
+		nod = Vector3(-7.0, -11.0, 0.0) * (sin(PI * clampf(cycle_t, 0.0, 1.0)) if _gun_key != "ciegno6" else 2.0 * bow.brace)
+	_nod = nod if delta >= 0.1 else _nod.move_toward(nod, delta * NOD_SPEED)
+	if _nod != Vector3.ZERO:
+		_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(_nod.x))
+		_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(_nod.y))
+		_rot_world(_b["Head"], Vector3.UP, deg_to_rad(_nod.z))
 	_terrain_pose(delta)
 	_ground_hips()
 	_pose_legs(e)
@@ -3679,22 +5866,87 @@ func drag_snap() -> void:
 	drag_lift = 0.0
 	drag_sit = 0.0
 
+## Klipy biegu i marszu w kucki niosą barki ok. 13 cm przed miejscem, z którego rozgrywka liczy wylot, i skręcają ich linię, więc głowa trafia
+## na chwyt i komorę. Kręgosłup ustawia linię barków jak w pozie nominalnej i prostuje się; nogi biegną bez zmian.
+func _brace_back(theta: float, w: float, delta: float) -> void:
+	var moving := _run_shares()
+	var low := moving.z
+	# ruszanie i zatrzymanie: pełna korekta, dopóki klip niesie barki do przodu; w locie pochylenie z biegu zostaje
+	var gait := smoothstep(0.0, 0.3, moving.x + moving.y) * clampf(1.0 - float(_aw["jump"]) - float(_aw["fall"]), 0.0, 1.0)
+	_knelt = 0.0
+	if gait + low < 0.001:
+		return
+	var wp: Dictionary = WEAPON_POSE.get(_gun_key, {})
+	var nom := _nominal_mix(theta, low, wp, _yaw_c)
+	var right: Vector3 = nom[0]
+	var left: Vector3 = nom[1]
+	var line := Quaternion((_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized(), (right - left).normalized())
+	line = Quaternion.IDENTITY.slerp(line, gait * w / 3.0 * (1.0 - sin(PI * clampf(draw_t, 0.0, 1.0))))      # skręt tułowia przy dobyciu zostaje
+	for n in ["Spine", "Spine1", "Spine2"]:
+		_set_global_basis(_b[n], Basis(line) * _gp(_b[n]).basis)
+	var mid := (_gp(_b["RightArm"]).origin + _gp(_b["LeftArm"]).origin) * 0.5
+	var over := maxf(mid.x - (right.x + left.x) * 0.5 - (_acc_dsr.x + _acc_dsl.x) * 0.5, 0.0)
+	var back := (over - AIM_LEAD * tanh(over / AIM_LEAD)) * gait + KNEEL_BACK * (low - moving.y) * _long_w
+	if _long_w > 0.0:                                             # tylko tak daleko, żeby prawy bark sięgał stopki kolby, a lewa dłoń łoża
+		var base := _nominal_mix(theta, low, wp)
+		var aim := Basis(Vector3.BACK, theta)
+		var gun := Transform3D(aim, _gun_origin(base[0], base[1], theta, aim, float(wp.get("radial", 0.30)), float(wp.get("perp", 0.11)), _gun_info, wp, true))
+		var gap := (gun.origin - _gp(_b["RightArm"]).origin).dot(aim.x) + _butt_x()
+		var hold := _left_hold(gun, _gun_info, wp).origin - _gp(_b["LeftArm"]).origin
+		var arm := float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
+		var room := lerpf(maxf(SEAT.y - gap, 0.0) / maxf(aim.x.x, 0.5), back, 0.5 * smoothstep(0.8, 1.0, aim.x.y))      # stromo w górę cofnięcie idzie w poprzek kolby
+		room = minf(room, sqrt(maxf(arm * arm - hold.y * hold.y, 0.0)) - hold.x)
+		_room = move_toward(_room, clampf(room, 0.0, 0.25), delta)                # najwyżej 1 m/s: szybki ruch celu i zmiana broni nie szarpią tułowiem
+		back = lerpf(back, minf(back, _room), _long_w)
+	_knelt = minf(back, KNEEL_BACK * (low - moving.y) * _long_w) * w
+	# tułów odchyla się najwyżej tak jak w postoju przy tym samym celu
+	var stand := _nominal_shoulders(theta, false, wp, _yaw_c)
+	var up: Vector3 = ((stand[0] as Vector3) + (stand[1] as Vector3)) * 0.5 - (stand[2] as Vector3)
+	var now := mid - _gp(_b["Hips"]).origin
+	var ang := minf(back / (mid - _gp(_b["Spine1"]).origin).length(), maxf(atan2(now.x, now.y) - atan2(up.x, up.y) - deg_to_rad(RUN_LEAN) * gait * maxf(sin(theta), 0.0), 0.0))
+	for n in ["Spine", "Spine1", "Spine2"]:
+		_rot_world(_b[n], Vector3.BACK, ang * w / 3.0)
+
+## Prawy bark szuka stopki kolby: obojczyk przesuwa staw o `shift` metrów wzdłuż lufy.
+func _seat_shoulder(barrel: Vector3, shift: float) -> void:
+	var arm := _gp(_b["RightArm"]).origin - _gp(_b["RightShoulder"]).origin
+	_rot_world(_b["RightShoulder"], arm.cross(barrel).normalized(), shift / arm.length())
+
+## Głowa patrzy w cel niezależnie od pochylenia tułowia; część kąta oddaje oczom.
+## `roll` — przechył czubka głowy od broni. Szyja bierze stałą część obrotu, więc głowa cofa się znad chwytu, i odchyla się w bok od broni.
+func _look_at_aim(theta: float, nod: float, roll: float, w: float) -> void:
+	var fwd := Vector3.RIGHT.rotated(Vector3.BACK, theta * (0.6 if theta < 0.0 else 0.85) + nod)
+	var up := Vector3.BACK.cross(fwd).rotated(fwd, -roll)
+	var head := _gp(_b["Head"]).basis
+	var turn := Quaternion.IDENTITY.slerp((Basis(up.cross(fwd), up, fwd) * head.orthonormalized().inverse()).get_rotation_quaternion(), w)
+	var lean := Basis(Vector3.RIGHT, -deg_to_rad(NECK_LEAN) * w)
+	_set_global_basis(_b["Neck"], lean * Basis(Quaternion.IDENTITY.slerp(turn, GAZE_NECK)) * _gp(_b["Neck"]).basis)
+	_set_global_basis(_b["Head"], Basis(turn) * head)
+
 ## Ręce przy upadku i wstawaniu (PLAYER_RAGDOLL_PLAN.md G3): przy `_down` 0,2 broń znika, a ręce przechodziły w jednej klatce z chwytu
 ## do pozy klipu (dłonie o ok. 0,45 m, przy wstawaniu do 0,9 m). Teraz ręce przechodzą z ostatniej klatki w ARM_SWAP_T. Z kośćmi skrętu
 ## `_set_hand` oddaje część skrętu dłoni przedramieniu, więc przejście nie może zależeć od tego podziału (test_twist_bones.gd): przedramię
 ## przechodzi osobno kierunkiem i skrętem wokół własnej osi, a dłoń — obrotem względem klatki piersiowej (rodzica obojczyka).
+## Tak samo ręce przechodzą przy zmianie modelu broni bez dobycia (GUN_SNAP_T); strzał kończy to przejście od razu.
 func _arm_swap(holding: bool, anim: String, delta: float) -> void:
 	var near_down := anim == "down" or _down > 0.0
-	if holding != _hold_was and near_down and _posed and delta < 0.1 and not _arm_last.is_empty():
+	var drawn_late := _draw_was < 0.0 and draw_t >= STOW_AT       # dobycie od razu w drugiej fazie: poprzedniej broni już nie ma
+	_draw_was = draw_t
+	var swapped := holding and _hold_was and _gun_key != _arm_gun and draw_t < 0.0
+	_arm_gun = _gun_key
+	if (holding != _hold_was or drawn_late or swapped) and _posed and delta < 0.1 and not _arm_last.is_empty():
 		_arm_snap = _arm_last.duplicate()
 		_arm_snap_t = 0.0
+		_arm_snap_len = ARM_SWAP_T if near_down else (GUN_BACK_T if _hands == 2 else GUN_SNAP_T) if swapped else 0.14
+		_gun_snap = swapped
 	_hold_was = holding
 	if _arm_snap_t >= 0.0:
 		_arm_snap_t += delta
-		var k := smoothstep(0.0, ARM_SWAP_T, _arm_snap_t)
-		if k >= 1.0 or delta >= 0.1 or _arm_snap.is_empty():
+		var k := smoothstep(0.0, _arm_snap_len, _arm_snap_t)
+		if k >= 1.0 or delta >= 0.1 or _arm_snap.is_empty() or (_gun_snap and _fire_hold >= 1.0):
 			_arm_snap_t = -1.0
 		else:
+			var held := _gp(_b["RightHand"]).orthonormalized().affine_inverse() * _gun_hold_xf
 			for side in ["Left", "Right"]:
 				var sh: int = _b[side + "Shoulder"]
 				var f: int = _b[side + "ForeArm"]
@@ -3709,9 +5961,13 @@ func _arm_swap(holding: bool, anim: String, delta: float) -> void:
 				_sk.set_bone_pose_rotation(f, (fa[0] as Quaternion).slerp(fb[0], k) * (fa[1] as Quaternion).slerp(fb[1], k))
 				var up := _arm_hand(side, false)
 				_sk.set_bone_pose_rotation(hnd, (up.inverse() * (_arm_snap[hnd] as Quaternion).slerp(hand_to, k)).normalized())
-	if not near_down:
-		_arm_last.clear()                                           # przejście tylko przy upadku i wstawaniu — poza nimi bez zapisu
-		return
+				if _gun_snap and side == "Left" and _hands == 2:          # powrót na łoże łukiem na zewnątrz: na wprost dłoń szła przez magazynek
+					var h := _gp(hnd)
+					var sl := _gp(_b["LeftArm"]).origin
+					_arm_ik(side, h.origin + Vector3(0.0, 0.0, -SNAP_ARC * sqrt(sin(PI * k))), _gp(f).origin - sl)
+					_sk.set_bone_pose_rotation(hnd, (_gp(f).basis.orthonormalized().inverse() * h.basis.orthonormalized()).get_rotation_quaternion())
+			if _gun_snap:
+				_gun_hold_xf = _gp(_b["RightHand"]).orthonormalized() * held
 	for side in ["Left", "Right"]:
 		for part in ARM_SWAP_BONES:
 			var b: int = _b[side + part]
@@ -3792,6 +6048,11 @@ func _align_knees(rag := false) -> void:
 		_roll_to(kn, (a - k).normalized(), _leg_hinge[side][1], want)
 		var shin_b := _gp(kn).basis.orthonormalized()
 		var foot := _clamp_ankle(side, shin_b, foot_g)
+		if not rag:
+			_ankle_fix[side] = Basis.IDENTITY
+			if _leg_fin.has(side) and _latching():
+				foot = _clamp_ankle(side, shin_b, _leg_fin[side][2])
+				_ankle_fix[side] = foot * (_leg_fin[side][2] as Basis).inverse()
 		if w > 0.0:
 			_set_global_basis(ft, shin_b * (_foot_rel[side] as Basis))
 			if toe >= 0:
@@ -4003,8 +6264,10 @@ func hit(from_side: float, kind: String) -> void:
 	down_hit(from_side, kind)
 	var r: Dictionary = HIT_REACT.get(kind, HIT_REACT["bullet"])
 	var rel := signf(from_side) * px_flip                          # +1 z przodu, −1 z tyłu (oś szkieletu: +x = przód)
-	var dir_t := -rel if rel != 0.0 else 0.3                       # z przodu tułów w tył, z tyłu do przodu; z góry lekko do przodu
-	var dir_h := 1.0 if rel > 0.0 else -1.0                        # z przodu głowa w tył, z tyłu i z góry w dół
+	# z przodu tułów w tył, z tyłu do przodu; z góry lekko do przodu. Cios w plecy słabiej: głowa dochodziła do krawędzi strefy trafień (5 px)
+	# i w niektórych fazach oddechu ją przekraczała
+	var dir_t := -rel * (0.92 if rel < 0.0 else 1.0) if rel != 0.0 else 0.3
+	var dir_h := 1.0 if rel > 0.0 else (-0.92 if rel < 0.0 else -1.0)     # z przodu głowa w tył, z tyłu i z góry w dół
 	var amp := Vector4(float(r.get("torso", 0.0)) * dir_t, float(r.get("head", 0.0)) * dir_h,
 		float(r.get("drop", 0.0)), float(r.get("sway", 0.0)) * -rel)
 	_hr_v += amp * (HIT_OMEGA / _hit_peak_k())
@@ -4202,38 +6465,279 @@ func _foot_x(side: String) -> float:
 	var x := _origin_x + ((_leg_mix(side)[0]) as Vector3).x
 	if _clip_w > 0.0:
 		x += ((_clip_foot[side] as Transform3D).origin.x - rest_x) + _clip_w * (rest_x - _origin_x)
-		x = _stretch_x(side, x)
+		x = _stretch_x(side, x) + float((_toe[side] as Dictionary).get("x", 0.0))
 	if _stand_w > 0.001:
 		x = lerpf(x, (_stand_foot[side] as Transform3D).origin.x, _stand_w)
 	if _clip_w > 0.0 and not is_nan(float(_plant[side])):           # przytrzymana stopa (`_plant_foot`): grunt pod nią, nie pod pozą
 		var lx := float(_plant[side]) - _travel
 		x = lx if float(_plant_u[side]) < 0.0 else lerpf(lx, x, smoothstep(0.0, 1.0, clampf(float(_plant_u[side]), 0.0, 1.0)))
-	return x
+	return x + float(_foot_pull[side]) + float((_latch[side] as Dictionary).get("pre", 0.0))
 
 ## x celu stopy z klipu po rozsunięciu / zsunięciu kroku wokół środka toru stopy (`_stride_k`, `_step_rate`) — ten sam w `_pose_legs`
 ## i w sondzie gruntu (`_foot_x`), żeby stopa stawała tam, gdzie sonda sprawdziła grunt.
 func _stretch_x(side: String, x: float) -> float:
-	if absf(_stride_k - 1.0) <= 0.001:
-		return x
 	var sm := _stride_mid(side)
-	return x + (x - float(sm[0])) * (_stride_k - 1.0) * float(sm[1])
+	var out := x
+	if absf(_stride_k - 1.0) > 0.001:
+		out += (out - float(sm[0])) * (_stride_k - 1.0) * float(sm[1]) * lerpf(1.0, _clip_w, _back_w)      # tyłem razem z klipem: po lądowaniu bez rozkroku w jednej klatce
+	# Bieg tyłem (100STYLE Swat_BR): środek toru stóp leży ~20 cm przed biodrami; wyrównanie do środka `run` eliminuje uskok przy zwrocie.
+	var wb_run := float(_clip_ws.get("run_back", 0.0)) / maxf(_clip_w, 0.0001) if _clip_w > 0.0 else 0.0
+	if wb_run > 0.001:
+		out -= (float(sm[0]) - _origin_x) * wb_run * _clip_w
+	return out
 
 ## Grunt pod stopą o kostce w `x` (oś szkieletu) z sondy: [px w górę względem stóp ciała albo NAN, nachylenie (rad, + czubek w górę)].
-## Stopa opiera się na wyższym z punktów pod piętą i czubkiem.
-## `margin` (m) wydłuża stopę w obie strony — przy lądowaniu tuż za krawędzią stopnia stopa staje na wyższym, czubkiem nad krawędzią.
+## Stopa opiera się na wyższym z punktów pod piętą i czubkiem; na zboczu — nachylona podeszwa, nie sama kostka.
+## `margin` (m) wydłuża stopę w obie strony — przy lądowaniu tuż za krawędzią stopnia stopa staje na wyższym, czubkiem nad krawędzią. Na gładkim
+## zboczu (grunt pod środkiem buta na linii pięta–czubek, trzeci element wyniku) zapas znika: podnosiłby stopę nad zbocze.
 func _ground_at(x: float, z: float, margin := 0.0) -> Array:
-	var heel := float(_probe.call(_to_px(Vector3(x + FOOT_HEEL - margin, 0.0, z)).x))
-	var toe := float(_probe.call(_to_px(Vector3(x + FOOT_TOE + margin, 0.0, z)).x))
+	var shift := ground_x_m * WP_PER_M
+	var heel := float(_probe.call(_to_px(Vector3(x + FOOT_HEEL - margin, 0.0, z)).x + shift))
+	var toe := float(_probe.call(_to_px(Vector3(x + FOOT_TOE + margin, 0.0, z)).x + shift))
 	var g := NAN
 	if not is_nan(heel) or not is_nan(toe):
 		g = maxf(heel if not is_nan(heel) else -INF, toe if not is_nan(toe) else -INF)
 	var tilt := 0.0
+	var smooth := false
+	if not is_nan(heel) and not is_nan(toe) and absf(toe - heel) > 0.5:
+		var mid := float(_probe.call(_to_px(Vector3(x + 0.5 * (FOOT_HEEL + FOOT_TOE), 0.0, z)).x + shift))
+		smooth = not is_nan(mid) and absf(mid - 0.5 * (heel + toe)) < SMOOTH_PX
+		if smooth and margin > 0.0:
+			var cut := (toe - heel) * margin / (FOOT_TOE - FOOT_HEEL + 2.0 * margin)
+			heel += cut
+			toe -= cut
+			margin = 0.0
 	if not is_nan(heel) and not is_nan(toe):
 		# czubek stopy patrzy w stronę `_to_px` dodatniego x szkieletu — nachylenie liczone wzdłuż stopy w jej własnym kierunku
 		var run := absf(_to_px(Vector3(FOOT_TOE - FOOT_HEEL, 0.0, 0.0)).x) / WP_PER_M
-		if run > 0.05:
+		if run > 0.05 and not (_edge_flat and not smooth):
 			tilt = clampf(atan2((toe - heel) / WP_PER_M, run), -deg_to_rad(FOOT_TILT_MAX), deg_to_rad(FOOT_TILT_MAX))
-	return [g, tilt]
+			if absf(toe - heel) > 0.5:
+				# zbocze opada dalej za niższym końcem stopy; na pojedynczej krawędzi stopnia but zostaje płasko i nie wchodzi w jej narożnik
+				var past := x + (FOOT_TOE + margin + run if toe < heel else FOOT_HEEL - margin - run)
+				var next := float(_probe.call(_to_px(Vector3(past, 0.0, z)).x + shift))
+				var even := clampf((minf(heel, toe) - next) / absf(toe - heel), 0.0, 1.0) if not is_nan(next) else 0.0
+				tilt *= even
+				# but obraca się wokół kostki: koniec podeszwy, który idzie w górę, nie potrzebuje kostki na swojej wysokości
+				var rise := (toe - heel) / WP_PER_M / run * even
+				var need := -INF
+				for p: Vector2 in [Vector2(FOOT_HEEL - margin, heel), Vector2(FOOT_TOE + margin, toe)]:
+					need = maxf(need, p.y / WP_PER_M + rise * (p.x * (cos(tilt) - 1.0) + _ankle_y * sin(tilt)) \
+							- _ankle_y * (1.0 - cos(tilt)) - p.x * sin(tilt))
+				g = need * WP_PER_M
+	return [g, tilt, smooth]
+
+## Stopa w kroku: przesunięcie ku ciału (`_foot_pull`), gdy grunt pod nią sięga ponad biodro — za ciałem w dół stromych schodów, przed nim
+## w górę zbocza. Stopa w podporze stoi, zmienia się tylko w locie: do lądowania (za `t_to` s) dochodzi do `to`. Zwraca grunt pod stopą.
+func _pull_step(side: String, x: float, z: float, to: float, t_to: float, delta: float, margin := LAND_MARGIN) -> Array:
+	var pull := float(_foot_pull[side])
+	var near: Array = _ground_at(x, z, margin)
+	var lim := _leg_lim + minf(_line_slope * _to_px(Vector3(_v_skel * FOOT_PULL_AHEAD, 0.0, 0.0)).x, 0.0)
+	if not is_nan(float(near[0])) and float(near[0]) > lim:
+		_foot_pull[side] = clampf(move_toward(x, _under_body(side, x), FOOT_PULL_RATE.x * delta) - (x - pull), -FOOT_PULL_MAX, FOOT_PULL_MAX)
+		near = _ground_at(x - pull + float(_foot_pull[side]), z, margin)
+		near[0] = minf(float(near[0]), _leg_lim + FOOT_OVER_LIM * WP_PER_M) if not is_nan(float(near[0])) else NAN
+		return near
+	if absf(pull - to) > 0.001:
+		var rate := clampf(absf(to - pull) / maxf(t_to, 0.001), FOOT_PULL_RATE.y, FOOT_PULL_RATE.x)
+		var next := move_toward(pull, to, rate * delta)
+		var back: Array = _ground_at(x - pull + next, z, margin)
+		if is_nan(float(back[0])) or float(back[0]) <= lim:
+			_foot_pull[side] = next
+			return back
+	return near
+
+## Przesunięcie stopy (m) w stronę czubka, z którym na stopniu leży co najmniej `TOE_GRIP` buta, a nie sam jego koniec; 0, gdy leży i bez
+## tego albo gdy to nie krawędź stopnia.
+func _toe_grip(x: float, z: float) -> float:
+	var top := float(_ground_at(x, z)[0])
+	if is_nan(top):
+		return 0.0
+	var at := x + FOOT_TOE - TOE_GRIP
+	for i in 9:
+		var g := float(_probe.call(_to_px(Vector3(at + TOE_GRIP * i / 7.0, 0.0, z)).x + ground_x_m * WP_PER_M))
+		if is_nan(g) or (i == 0 and top - g < TOE_EDGE):
+			return 0.0
+		if g >= top - 0.5:
+			return TOE_GRIP * i / 7.0
+	return 0.0
+
+## Najniższa wysokość stopy w kroku (px), z której podnosząc się z prędkością `FOOT_UP_V` zdąży nad grunt, do którego dojdzie za najwyżej
+## `FOOT_UP_AHEAD` s: przed podstopniem wyżej niż grunt pod nią, na gładkim zboczu tuż nad nim.
+func _near_up(x: float, z: float, margin := LAND_MARGIN) -> float:
+	var g := float(_ground_at(x, z, margin)[0])
+	if is_nan(g) or _line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x <= 0.0:
+		return g
+	var need := g
+	for i in range(1, 4):
+		var t := FOOT_UP_AHEAD * i / 3.0
+		var ahead := float(_ground_at(x + _v_skel * t, z, margin)[0])
+		if not is_nan(ahead):
+			need = maxf(need, ahead - FOOT_UP_V * WP_PER_M * t)
+	return need
+
+## Grunt lądowania stopy (px): stopa dosuwa się jeszcze przez klatkę — pod górę może wejść w podstopień i staje wtedy od razu na nim.
+func _land_up(x: float, z: float, delta: float, margin := LAND_MARGIN) -> float:
+	var g := float(_ground_at(x, z, margin)[0])
+	if is_nan(g) or _line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x <= 0.0:
+		return g
+	var ahead := float(_ground_at(x + _v_skel * delta, z, margin)[0])
+	return ahead if not is_nan(ahead) and ahead - g > FOOT_UP_V * WP_PER_M * delta else g
+
+## px: o tyle stopa jest jeszcze nad swoim torem po zejściu z krawędzi stopnia (`rise`), krok dalej. `steady`: stałą prędkością aż do gruntu (podpora biegu tyłem jest za krótka na wolne dochodzenie).
+func _sink_rise(st: Dictionary, delta: float, steady := false) -> float:
+	var r := float(st.get("rise", 0.0))
+	var down := maxf(-_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, _body_vy)
+	if steady:
+		return maxf(r - (FOOT_BACK_V * WP_PER_M + maxf(down, 0.0)) * delta, 0.0)
+	return maxf(r * exp(-delta / FOOT_RISE_T), r - (FOOT_RISE_V * WP_PER_M + maxf(down, 0.0)) * delta)
+
+## Czy między ciałem a miejscem `dx` (px) jest wysoki próg w dół (`BIG_STEP`), a nie zwykłe schody. Grunt poza zasięgiem sondy (NAN)
+## leży co najmniej `PROBE_DOWN` px pod ciałem.
+func _drop_ahead(dx: float) -> bool:
+	var prev := float(_probe.call(0.0))
+	var n := ceili(absf(dx) / 4.0)
+	for i in range(1, n + 1):
+		var g := float(_probe.call(dx * i / n))
+		if is_nan(prev) or prev - (g if not is_nan(g) else -PROBE_DOWN) > BIG_STEP:
+			return true
+		if is_nan(g):
+			return false
+		prev = g
+	return false
+
+## x stopy pod ciałem, do którego dochodzi stopa z `x`: dalszy z punktów pod stawem biodrowym i pod środkiem ciała (w kucaniu biodra są z tyłu).
+func _under_body(side: String, x: float) -> float:
+	var hip_x := _gp(_b[side + "UpLeg"]).origin.x
+	var mid := _origin_x - 0.5 * (FOOT_HEEL + FOOT_TOE)
+	return maxf(hip_x, mid) if x < mid else minf(hip_x, mid)
+
+## Stopa na postoju: gdy pod nią jest stopień wyższy albo niższy niż grunt pod ciałem (`base`, px) o więcej niż `STAND_STEP`, dostawia się
+## bliżej środka ciała, aż stanie na tym samym poziomie. Zwraca x po przesunięciu.
+## `slid` (m, oś szkieletu): o tyle w tej klatce przesunął się cały model (`ground_x_m`) — stopa zostaje w miejscu świata i dostawia się krokiem;
+## naraz tylko jedna (`_foot_turn`).
+func _pull_stand(side: String, x: float, z: float, base: float, limit: float, slid: float, delta: float) -> float:
+	var pull := float(_foot_pull[side])
+	var raw := x - pull
+	var mid := _origin_x - 0.5 * (FOOT_HEEL + FOOT_TOE)
+	var held := clampf(float(_foot_to[side]), minf(mid - raw, 0.0), maxf(mid - raw, 0.0))      # dotychczasowe miejsce, póki leży na drodze pod ciało
+	var to := held
+	var most := limit * WP_PER_M
+	if _foot_off(raw + held, z, base, 0.0) > most:
+		var best := _foot_off(raw + held, z, base, STAND_EDGE) - 1.0      # nigdzie nie pasuje (zsyp żwiru): inne miejsce tylko, gdy wyraźnie lepsze
+		for k in 5:
+			var at := lerpf(raw, mid, k / 4.0)
+			var off := _foot_off(at, z, base, STAND_EDGE)
+			if off < best - 0.01:
+				best = off
+				to = at - raw
+			if off <= most:
+				break
+	elif absf(held) > 0.001:
+		for k in 5:                                                  # z powrotem ku pozie, gdy stopa mieści się tam z zapasem `STAND_EDGE`
+			var back := lerpf(0.0, mid - raw, k / 4.0)
+			if absf(back) > absf(held) - 0.01:
+				break
+			if _foot_off(raw + back, z, base, STAND_EDGE) <= most:
+				to = back
+				break
+	_foot_to[side] = to
+	if delta >= 0.1:
+		_foot_hop[side] = 0.0
+		_foot_pull[side] = to
+		return raw + to
+	var now := clampf(pull - slid, -FOOT_PULL_MAX, FOOT_PULL_MAX)
+	if absf(now - to) > 0.02 and _foot_turn.is_empty():
+		_foot_turn = side
+	if _foot_turn == side or absf(now - to) <= 0.02:
+		now = move_toward(now, to, STEP_RATE * delta)
+	var going := _foot_turn == side and absf(now - to) > 0.02
+	if _foot_turn == side and not going:
+		_foot_turn = ""
+	_foot_hop[side] = move_toward(float(_foot_hop[side]), PLANT_LIFT if going else 0.0, delta * 1.6)
+	_foot_pull[side] = now
+	return raw + now
+
+## Grunt pod stopą na postoju: kołysanie ciała przesuwa but o 1–3 cm — przy krawędzi stopnia zostaje na tym, na którym stanął, zamiast
+## przeskakiwać z niego i z powrotem. Ruch ciała, zwrot i przestawienie stopy liczą grunt od nowa.
+func _stand_ground(side: String, x: float, z: float) -> Array:
+	var now := _ground_at(x, z)
+	var was: Array = _foot_spot[side]                              # [x, grunt i nachylenie, zwrot modelu, wysokość ciała]
+	var still := not was.is_empty() and absf(_v_skel) < 0.01 and absf(model_yaw - float(was[2])) < 0.01 and is_equal_approx(_body_y, float(was[3])) \
+			and absf(x - float(was[0])) <= STAND_EDGE
+	if still and not is_nan(float(now[0])) and absf(float(now[0]) - float((was[1] as Array)[0])) > 0.8 \
+			and absf(float(_ground_at(float(was[0]), z)[0]) - float((was[1] as Array)[0])) < 0.8:      # ten stopień nadal tam jest (kopanie)
+		return (was[1] as Array).duplicate()
+	_foot_spot[side] = [float(was[0]) if still else x, now.duplicate(), model_yaw, _body_y] if not is_nan(float(now[0])) else []
+	return now
+
+## O ile px grunt pod stopą o kostce w `x` różni się od gruntu modelu (`base`); `margin` (m): zapas od krawędzi w obie strony — but dłuższy nie
+## zahacza o wyższy stopień, krótszy nadal na nim stoi.
+func _foot_off(x: float, z: float, base: float, margin: float) -> float:
+	var off := 0.0
+	for m: float in ([0.0] if margin <= 0.0 else [margin, -margin]):
+		var g := float(_ground_at(x, z, m)[0])
+		off = maxf(off, absf(g - base) if not is_nan(g) else 1000.0)
+	return off
+
+## Postój: grunt, na którym stoi model (px względem stóp ciała, ≤ 0), i cofnięcie modelu nad próg (m, świat), gdy środek ciała wisi za jego krawędzią.
+## Biodra cofnięte za środek ciała (kucanie przodem w dół skosu) mają pod sobą wyższy grunt — model staje o tyle wyżej, inaczej kolano wchodzi w ziemię.
+func _stand_base() -> Vector2:
+	var c := float(_probe.call(0.0))
+	if not is_nan(c) and c >= -BIG_STEP:
+		# tuż przed krawędzią w dół przednia stopa stałaby w powietrzu — model cofa się na półkę o tyle samo co zza krawędzi
+		var lip := Vector2.ZERO
+		for near: float in [0.0, 0.5, 1.0, 1.5]:
+			for dir: float in [1.0, -1.0]:
+				var down := float(_probe.call(dir * (near + 0.25)))
+				if lip == Vector2.ZERO and (is_nan(down) or c - down > EDGE_DROP):
+					lip = Vector2(minf(c, 0.0), -dir * (LEDGE_KEEP - near) / WP_PER_M)
+		# tuż przy podstopniu stopa pod środkiem ciała nie mieści się na niższym stopniu — model wchodzi na wyższy
+		for near: float in [0.5, 1.0, 1.5, FOOT_HALF]:
+			for dir: float in [1.0, -1.0]:
+				var up := float(_probe.call(dir * near))
+				if not is_nan(up) and up - c > EDGE_DROP:
+					if _went_down and not is_nan(_root_abs) and c < 0.0 and _root_abs - _body_y > -c * LOWER_KEEP:      # zbiegał i już jest niżej: zostaje na dolnym stopniu, odsunięty od ściany
+						return Vector2(c, -dir * (_feet_reach(dir) - _riser_at(dir, near, c)) / WP_PER_M)
+					return Vector2(minf(up, 0.0), dir * (near + LEDGE_IN) / WP_PER_M)
+		if lip != Vector2.ZERO:
+			return lip
+		for dir: float in [1.0, -1.0]:
+			var up := float(_probe.call(dir * LOWER_FIT))
+			if not is_nan(up) and up - c > EDGE_DROP:
+				return Vector2(minf(c, 0.0), -dir * (LOWER_FIT - _riser_at(dir, LOWER_FIT, c)) / WP_PER_M)
+		var dx := _to_px(Vector3(_gp(_b["Hips"]).origin.x, 0.0, 0.0)).x
+		var h := float(_probe.call(dx))
+		return Vector2(minf(c + (clampf(h - c, 0.0, absf(dx)) if not is_nan(h) else 0.0), 0.0), 0.0)
+	for k in range(1, 8):
+		for dir in [1.0, -1.0]:
+			var g := float(_probe.call(dir * k))
+			if not is_nan(g) and g >= -BIG_STEP:
+				return Vector2(minf(g, 0.0), dir * (k + LEDGE_IN) / WP_PER_M)
+	return Vector2.ZERO
+
+## Odległość (px) do podstopnia, który sonda widzi już w `near` w stronę `dir`; `c`: grunt pod środkiem ciała.
+func _riser_at(dir: float, near: float, c: float) -> float:
+	var free := maxf(near - 0.75, 0.0)
+	var wall := near
+	for i in 4:
+		var mid := 0.5 * (free + wall)
+		var g := float(_probe.call(dir * mid))
+		if not is_nan(g) and g - c > EDGE_DROP:
+			wall = mid
+		else:
+			free = mid
+	return free
+
+## O ile px w stronę `dir` (świat) sięga na postoju dalszy but, z zapasem od podstopnia — tyle miejsca potrzebują obie stopy na dolnym stopniu.
+func _feet_reach(dir: float) -> float:
+	var reach := FOOT_HALF
+	for side: String in ["Left", "Right"]:
+		var x := _foot_x(side) - float(_foot_pull[side])
+		var z := _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z
+		for d: float in [FOOT_HEEL - BOOT_EDGE, FOOT_TOE + BOOT_EDGE]:
+			reach = maxf(reach, dir * _to_px(Vector3(x + d, 0.0, z)).x)
+	return minf(reach, LOWER_REACH)
 
 ## Linia terenu pod biodrami (px świata, y w dół): średni grunt w oknie ±LINE_HALF wokół ciała. Na schodach wypada przez środki stopni,
 ## na skosie leży na nim; nie zależy od wysokości ciała 2D (podskoki przy zejściu z krawędzi), bo sonda mierzy grunt świata.
@@ -4285,8 +6789,8 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	if e.is_empty():
 		_ft[side] = {}
 		return [float(under[0]) if not is_nan(float(under[0])) else 0.0, float(under[1])]
-	var dir := signf(_cyc_rate)
-	var u := fposmod(_phase / TAU, 1.0)
+	var dir := -1.0 if _ev_back else signf(_cyc_rate)
+	var u := fposmod(0.25 - _back_ph if _ev_back else _phase / TAU, 1.0)      # zdarzenia są zmierzone w chwili klipu 0,25 − faza
 	var td := float(e[0]) if dir > 0.0 else float(e[1])           # początek podpory w kierunku biegu fazy
 	var lo := float(e[1]) if dir > 0.0 else float(e[0])
 	var x_td := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3]))
@@ -4294,36 +6798,55 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 	var since := fposmod((u - td) * dir, 1.0)                    # od lądowania
 	var g_abs := NAN
 	var tilt := 0.0
+	var runs_back := _ev_back and _run_shares().x > 0.5
+	var down_back := runs_back and _line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x <= 0.0
+	var margin := 0.0 if runs_back else LAND_MARGIN              # tyłem palce są ostatnie: czubek tuż za krawędzią to jeszcze nie podpora
 	var early := free
 	if not early and _big_w < 0.5 and since < span and bool(st.get("c", false)) and not is_nan(_line_abs) and not is_nan(float(st.get("lock", NAN))):
 		# zbieganie: stopa za biodrami wysoko nad linią terenu odrywa się, zanim klip skończy podporę (dalej leci jak w locie)
 		var behind := (_foot_x(side) - _gp(_b["Hips"]).origin.x) * signf(_v_skel) < 0.0
-		early = behind and (_line_abs - float(st["lock"])) / WP_PER_M > LIFT_ABOVE
+		early = behind and ((_line_abs - float(st["lock"])) / WP_PER_M > LIFT_ABOVE or _body_y - float(st["lock"]) > _leg_lim or float(_knee_hit[side]) > KNEE_HIT)
+	if not early and since < span and not bool(st.get("c", false)) and not bool(st.get("up", false)) and st.has("h"):
+		# pod stopą wysoki próg, z którego ciało już zeszło: ta podpora mija w locie, stopa nie wraca na górę
+		var edge := float(_ground_at(x, z, LAND_MARGIN)[0])
+		early = not is_nan(edge) and edge > _leg_lim + FOOT_OVER_LIM * WP_PER_M
 	if since < span and not early and not bool(st.get("up", false)):
 		if not bool(st.get("c", false)) or is_nan(float(st.get("lock", NAN))):
 			var land := float(st.get("to", NAN))                  # właśnie wylądowała: na przewidzianym gruncie, chyba że pod stopą jest wyżej
-			var near: Array = _ground_at(x, z, LAND_MARGIN)
-			if not is_nan(float(near[0])):
-				under_abs = _body_y - float(near[0])
+			var near := _land_up(x, z, delta, margin)
+			if not is_nan(near):
+				under_abs = _body_y - near
 			if is_nan(land):
 				land = under_abs
 			elif not is_nan(under_abs):
-				land = minf(land, under_abs)
+				land = under_abs if bool(under[2]) or (runs_back and under_abs - land < BIG_STEP) else minf(land, under_abs)
 			st["lock"] = land if not is_nan(land) else _body_y
 			st["c"] = true
 			st["to"] = NAN
+			st["rise"] = maxf(float(st["lock"]) - float(st.get("h", st["lock"])), 0.0)      # stawia stopę z wysokości lotu, nie skokiem
 			st.erase("s0")
-		g_abs = float(st["lock"])
+		elif absf(float(under[1])) > SLOPE_TILT and not is_nan(under_abs) and float(st["lock"]) - under_abs < SLOPE_FOLLOW:
+			# stopa jeszcze dojeżdża po zboczu: idzie po nim, zamiast w nie wchodzić albo odrywać się od niego
+			if under_abs < float(st["lock"]) or bool(under[2]):
+				if under_abs - float(st["lock"]) >= SLOPE_FOLLOW:      # zsunęła się z krawędzi na zbocze (zwrot): opada na nie płynnie
+					st["rise"] = float(st["rise"]) + under_abs - float(st["lock"])
+				st["lock"] = under_abs
+		st["rise"] = _sink_rise(st, delta, runs_back)
+		g_abs = float(st["lock"]) - float(st["rise"])
 		tilt = float(under[1])
 		st["w"] = 1.0
 	else:
 		if since < span:
+			if not bool(st.get("up", false)) and not bool(st.get("c", false)) and st.has("h"):
+				st["from"] = float(st["h"])                          # pominięte lądowanie: nowy lot z bieżącej wysokości
+				st.erase("s0")
 			st["up"] = true                                          # oderwana wcześniej: do końca tej podpory klipu w locie
 		if bool(st.get("c", false)) or not st.has("from"):
 			var from := float(st.get("lock", NAN))
 			st["from"] = from if not is_nan(from) else (under_abs if not is_nan(under_abs) else _body_y)
 			st["c"] = false
 			st["lock"] = NAN
+			st["pull"] = 0.0
 		if free:
 			st["from"] = maxf(float(st["from"]), _body_y)            # zeskok: stopa oderwana od stopnia idzie w dół z ciałem, nie podkurcza się pod nim
 		if since >= span:
@@ -4332,46 +6855,212 @@ func _step_ground(side: String, x: float, z: float, under: Array, ev: Dictionary
 				st["s0"] = since
 		elif not st.has("s0"):
 			st["s0"] = since                                         # początek lotu (wczesne oderwanie — jeszcze w podporze klipu)
+		if since < float(st["s0"]):                                  # zwrot albo zmiana klipu cofnęły fazę: nowy lot z bieżącej wysokości
+			st["s0"] = since
+			st["from"] = float(st.get("h", st["from"]))
 		var s0 := float(st["s0"])
 		var s := clampf(fposmod(since - s0, 1.0) / maxf(fposmod(1.0 - s0, 1.0), 0.01), 0.0, 1.0)
 		var t_to := (1.0 - since) / maxf(absf(_cyc_rate), 0.05)    # s do lądowania
-		var land := _ground_at(x_td + _v_skel * t_to, z, LAND_MARGIN)
-		var land_abs := _body_y - float(land[0]) if not is_nan(float(land[0])) else float(st.get("to", NAN))
-		if is_nan(land_abs):
-			land_abs = float(st["from"])
+		var pull := float(st.get("pull", 0.0))
+		var land := _ground_at(x_td + pull + _v_skel * t_to, z, margin)
+		if not is_nan(float(land[0])) and float(land[0]) > _leg_lim + _line_slope * _to_px(Vector3(_v_skel * t_to, 0.0, 0.0)).x:
+			# lądowałaby nad biodrem (w górę zbocza): krótszy krok
+			pull = clampf(move_toward(x_td + pull, _under_body(side, x_td), FOOT_PULL_RATE.x * delta) - x_td, -FOOT_PULL_MAX, FOOT_PULL_MAX)
+			st["pull"] = pull
+		if runs_back:                                                 # tyłem czubek buta ma leżeć na stopniu, a nie muskać jego krawędź
+			var grip := _toe_grip(x_td + pull + _v_skel * t_to, z)
+			if grip > 0.0:
+				pull += grip
+				land = _ground_at(x_td + pull + _v_skel * t_to, z, margin)
+		var land_dx := _to_px(Vector3(x_td + pull + _v_skel * t_to, 0.0, 0.0)).x
+		# poza zasięgiem sondy (strome schody): dalej po nachyleniu terenu, co najmniej tak nisko, jak sięga sonda
+		var land_abs := _body_y - (float(land[0]) if not is_nan(float(land[0])) else minf(_line_slope * land_dx, -PROBE_DOWN))
+		if not free and land_abs - _body_y > BIG_STEP and (_big_w > 0.5 or _drop_ahead(land_dx)):
+			land_abs = _body_y + EDGE_STEP
 		var to := float(st.get("to", NAN))
 		st["to"] = land_abs if is_nan(to) else lerpf(to, land_abs, 1.0 - exp(-LAND_RATE * delta))
 		var k := smoothstep(0.0, 1.0, s)
 		g_abs = lerpf(float(st["from"]), float(st["to"]), k)
-		var near: Array = _ground_at(x, z, LAND_MARGIN)              # nad gruntem pod sobą (krawędź stopnia pod stopą w locie, z zapasem na narożnik)
-		if not is_nan(float(near[0])):
-			g_abs = minf(g_abs, _body_y - float(near[0]))
+		# gładkie zbocze: tor to grunt pod stopą (uniesienie daje klip) — ruszając albo zawracając w środku wymachu, stopa nie leci od razu
+		# na wysokości lądowania
+		var flat_t := 1.0 if bool(under[2]) and not free else 0.0
+		var flat := move_toward(float(st.get("flat", flat_t)), flat_t, delta / 0.1)
+		st["flat"] = flat
+		if not is_nan(under_abs):
+			g_abs = lerpf(g_abs, under_abs, flat)
+		# nad gruntem pod sobą (krawędź stopnia pod stopą w locie, z zapasem na narożnik); za krawędzią schodzi płynnie na tor lotu
+		var air := BACK_MARGIN if down_back else LAND_MARGIN        # tyłem w dół stopa odchodzi od stopnia, z którego schodzi: jego krawędź jej nie podnosi
+		var near := _pull_step(side, x, z, pull, t_to, delta, air)
+		var ahead := _near_up(x, z, air)
+		if not is_nan(float(near[0])) and not is_nan(ahead):
+			near[0] = maxf(float(near[0]), minf(ahead, _leg_lim))
+		var rise := maxf(g_abs - (_body_y - float(near[0])), 0.0) if not is_nan(float(near[0])) else 0.0
+		st["rise"] = maxf(rise, _sink_rise(st, delta))
+		g_abs -= float(st["rise"])
+		if free and _run_shares().z > 0.5:                          # zeskok w kucki: noga wyciąga się raz, trochę, i czeka tak na grunt
+			var ext := g_abs - _body_y
+			var was := float(st.get("ext", maxf(float(st.get("h", g_abs)) - _body_y, 0.0)))
+			ext = clampf(ext, was, clampf(was + DROP_REACH.y * delta, was, maxf(DROP_REACH.x, was)))
+			st["ext"] = ext
+			g_abs = _body_y + ext
+			for g: float in [float(land[0]), float(under[0])]:            # nie głębiej niż grunt, na który spada
+				if not is_nan(g) and g <= 0.0:
+					g_abs = minf(g_abs, _body_y - g)
+		else:
+			st.erase("ext")
 		tilt = float(land[1]) * k
 		st["w"] = smoothstep(0.7, 1.0, s)                           # tuż przed lądowaniem stopa też musi sięgnąć
+	if st.has("h"):
+		var climb := maxf(_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, 0.0)      # pod górę: tyle szybciej, ile wznosi się ciało
+		g_abs = maxf(g_abs, float(st["h"]) - ((FOOT_UP_BACK_V if down_back else FOOT_UP_V) * WP_PER_M + climb) * delta)
+		var fall := FOOT_BACK_V if runs_back else FOOT_RISE_V
+		if st.has("high") or fall < FOOT_RISE_V:                                           # krok zaczęty ze stopą w górze: w dół też ruchem, aż dogoni swój tor
+			var down := maxf(maxf(-_line_slope * _to_px(Vector3(_v_skel, 0.0, 0.0)).x, _body_vy), 0.0)
+			var low := float(st["h"]) + (fall * WP_PER_M + down) * delta
+			if g_abs > low:
+				g_abs = low
+			else:
+				st.erase("high")
+	st["h"] = g_abs
 	_ft[side] = st
 	return [_body_y - g_abs, tilt]
 
-## Teren pod postacią (sonda player.gd): stopy na gruncie, biodra na linii terenu w ruchu, nad niższą stopą na postoju.
+## Marsz w kucki: klip zabiera tylną stopę do przodu, zanim przednia stanie, a tyłem stawia ją, zanim dojdzie na miejsce — jedno i drugie nisko,
+## więc but jechał po ziemi (ok. 0,1 s, do 9 px). Nosek stoi w miejscu świata od lądowania do chwili, gdy stanie druga stopa; potem dogania
+## krok klipu (`TOE_BACK`), a między miejscami oderwania i lądowania podeszwa idzie nad ziemią (`TOE_CLEAR`).
+func _toe_hold(delta: float) -> void:
+	var ev := _events_now() if _clip_w > 0.0 else {}
+	var on := _run_shares().z > 0.9 and _anim_key == "crouch_walk" and not _braking and absf(_cyc_rate) > 0.05 and ev.size() == 2 \
+			and _down < 0.01 and _grab_w < 0.01 and delta < 0.1
+	var dir := -1.0 if _ev_back else signf(_cyc_rate)
+	var u := fposmod(0.25 - _back_ph if _ev_back else _phase / TAU, 1.0)
+	var since := {}
+	var left := {}                                                    # s do lądowania w klipie
+	var air := {}
+	if on:
+		for side in ["Left", "Right"]:
+			var e: Array = ev[side]
+			var td := float(e[0]) if dir > 0.0 else float(e[1])
+			var lo := float(e[1]) if dir > 0.0 else float(e[0])
+			since[side] = fposmod((u - td) * dir, 1.0)
+			left[side] = (1.0 - float(since[side])) / absf(_cyc_rate)
+			air[side] = (float(since[side]) >= fposmod((lo - td) * dir, 1.0) or bool((_ft[side] as Dictionary).get("up", false))) and float(left[side]) > TOE_LAND.x
+	for side in ["Left", "Right"]:
+		var st: Dictionary = _toe[side]
+		var off := float(st.get("x", 0.0))
+		var stood := bool(st.get("on", false))
+		st["x"] = 0.0
+		st["on"] = false
+		var up := maxf(float(st.get("up", 0.0)) - TOE_DOWN * delta, 0.0)      # opuszczanie po trochu, także gdy krok się urywa
+		st["up"] = up
+		if not on or int(_leg_toe[side]) < 0:
+			off = off * exp(-delta / TOE_BACK.y) if is_nan(float(_plant[side])) else 0.0      # `_plant_foot` trzyma już stopę w miejscu
+			st["x"] = off if absf(off) > 0.001 else 0.0
+			st.erase("was")
+			st.erase("in")
+			continue
+		st["in"] = minf(float(st.get("in", 0.0)) + delta / TOE_START, 1.0)
+		var rest := _sk.get_bone_global_rest(_b[side + "Foot"])
+		var toe_r := _sk.get_bone_global_rest(_leg_toe[side]).origin - rest.origin
+		var turn := (_clip_foot[side] as Transform3D).basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+		var foot := _foot_x(side) - float((_latch[side] as Dictionary).get("pre", 0.0))      # kostka z klipu, bez przytrzymania
+		var tip := foot + (turn * toe_r).x
+		var other := "Right" if side == "Left" else "Left"
+		if not bool(air[side]) or (stood and bool(air[other])):
+			if not stood:
+				st["at"] = float(st.get("was", tip + off + _travel))         # staje tam, gdzie była w poprzedniej klatce
+			off = clampf(float(st["at"]) - _travel - tip, -TOE_HOLD, TOE_HOLD)
+			st.erase("b")
+			st["on"] = not bool(air[side]) or (absf(off) < TOE_HOLD and absf(foot + off - _gp(_b[side + "UpLeg"]).origin.x) < TOE_HOLD_REACH)
+			if not bool(air[side]):
+				st["at"] = tip + off + _travel
+		if not bool(st["on"]):
+			off = float(st.get("b", off)) * exp(-delta / TOE_BACK.x)
+			var e: Array = ev[side]
+			var to := _stretch_x(side, float(e[2]) if dir > 0.0 else float(e[3])) + float(_foot_pull[side]) + _v_skel * float(left[side])
+			var near := (1.0 - smoothstep(TOE_LAND.y, TOE_LAND.z, float(left[side]))) * smoothstep(0.0, 1.0, float(st["in"]))
+			st["b"] = off
+			off = lerpf(off, to - foot, near)
+			st["up"] = maxf(up, TOE_CLEAR.x * smoothstep(0.0, TOE_CLEAR.y, absf(tip + off + _travel - float(st.get("at", INF)))) * smoothstep(0.0, TOE_CLEAR.z, absf(foot + off - to)))
+		st["was"] = tip + off + _travel
+		st["x"] = off if absf(off) > 0.001 else 0.0
+
+## Teren pod postacią (sonda player.gd): stopy na gruncie, biodra na linii terenu w ruchu, nad niższą stopą na postoju. W ruchu cały model
+## schodzi na linię terenu, na postoju na grunt pod środkiem ciała (`ground_m`) — razem z bronią, bo barki nominalne broni są w układzie modelu.
 func _terrain_pose(delta: float) -> void:
+	for side in ["Left", "Right"]:                                # stojąca stopa zostaje w miejscu, gdy ciało jedzie dalej
+		var st: Dictionary = _latch[side]
+		var x := float(st.get("x", 0.0))
+		st["pre"] = x - _v_skel * delta if st.has("at") and float(st["u"]) < 0.0 else move_toward(x, 0.0, absf(float(st.get("v", 0.0))))
+	_toe_hold(delta)
+	if not is_nan(_body_prev) and (absf(_body_y - _body_prev) > TELEPORT_PX \
+			or (_probe.is_valid() and _body_prev - _body_y > (PUSH_UP.x + PUSH_UP.y * delta if terrain_step_w < 0.5 else PUSH_UP_RUN))):
+		# odrodzenie, przejście drzwiami, wypchnięcie z osypiska: stopy zaczynają od nowa
+		_foot_abs.clear()
+		_ft = {"Left": {}, "Right": {}}
+		_hip_abs = NAN
+		_root_abs = NAN
+		_line_abs = NAN
+		_hip_keep = 0.0
+		for side in ["Left", "Right"]:
+			_foot_g[side] = 0.0
+			_foot_tilt[side] = 0.0
+		ground_m = 0.0
+		ground_x_m = 0.0
+	# ziemia podnosi stojące ciało po trochu (osypisko, ok. 3 px na klatkę): model jedzie razem z nim, bez przysiadu
+	if terrain_step_w <= 0.001 and _probe.is_valid() and _body_prev > _body_y:
+		var up := _body_prev - _body_y
+		_hip_abs -= up
+		_root_abs -= up
+		for side: String in _foot_abs:
+			_foot_abs[side] = float(_foot_abs[side]) - up
+			_foot_grd[side] = float(_foot_grd.get(side, _foot_abs[side])) - up      # to samo podniesienie nie liczy się drugi raz na zboczu
 	_dip_step(delta)
 	var sum := 0.0
 	for v in _aw.values():
 		sum += float(v)
-	var air := (float(_aw.get("jump", 0.0)) + float(_aw.get("fall", 0.0))) / maxf(sum, 0.0001)
 	var on := _probe.is_valid() and not is_nan(_body_y) and _down < 0.01 and _grab_w < 0.01 and not _climbing()
-	_terrain_w = move_toward(_terrain_w, (1.0 - air) if on else 0.0, delta / 0.12)
+	if on and _fall_vy >= LAND_FAST and _touching():
+		_terrain_w = 1.0
+	else:
+		_terrain_w = move_toward(_terrain_w, 1.0 if on else 0.0, delta / (LAND_FIT_T if on else 0.12))
+	if not on:
+		_fall_vy = maxf(air_vy, 0.0)
+	elif _terrain_w >= 1.0:                                      # „na ziemi” zaczyna się do 1,5 px nad nią — prędkość czeka na prawdziwe dotknięcie
+		_fall_vy = 0.0
+	_fit_on = on
+	_uneven = false
+	if on:
+		var mid := float(_probe.call(0.0))
+		_flat_g = mid
+		for dx: float in [-10.0, -5.0, 5.0, 10.0]:
+			var g := float(_probe.call(dx))
+			_uneven = _uneven or is_nan(mid) or (not is_nan(g) and absf(g - mid) > 0.6)
 	if not on or _terrain_w <= 0.001:
 		_foot_abs.clear()
-		_hip_abs = _body_y
+		_foot_even = {"Left": 0.0, "Right": 0.0}
+		_hip_abs = _body_y + maxf(air_vy, 0.0) * maxf(delta, BODY_TICK)                # w klatce lądowania biodra opadają dalej z prędkością lotu, zamiast w niej stanąć
+		_root_abs = NAN
+		ground_x_m = move_toward(ground_x_m, 0.0, STAND_RATE * delta)
 		_line_abs = NAN
 		_reach_drop = 0.0
-		terrain_step_w = 0.0
+		_knee_up = 0.0
+		# oderwanie od ziemi: ostatnie ułożenie stóp i bioder wygasa z `_terrain_w`, a nie znika w jednej klatce
+		var gone := _terrain_w <= 0.001
+		if gone:
+			terrain_step_w = 0.0
+			_hip_keep = 0.0
 		for side in ["Left", "Right"]:
-			_foot_g[side] = 0.0
-			_foot_tilt[side] = 0.0
+			if gone:
+				_foot_g[side] = 0.0
+				_foot_tilt[side] = 0.0
+			_foot_pull[side] = move_toward(float(_foot_pull[side]), 0.0, STAND_RATE * delta)
+			_foot_to[side] = 0.0
+			_foot_hop[side] = 0.0
 			_ft[side] = {}
-		hip_terrain = 0.0
-		ground_m = 0.0
+		ground_m = move_toward(ground_m, 0.0, GROUND_FADE * delta) if delta < 0.1 else 0.0
+		hip_terrain = _hip_keep * _terrain_w
+		_move_global(_b["Hips"], Vector3(_knee_sway, hip_terrain, 0.0))
 		_big_w = move_toward(_big_w, 0.0, delta / 0.6)
 		terrain_steep = move_toward(terrain_steep, 0.0, delta * STEEP_RATE)
 		return
@@ -4379,19 +7068,60 @@ func _terrain_pose(delta: float) -> void:
 	var ev := _events_now() if _clip_w > 0.0 else {}
 	var stepping := absf(_cyc_rate) > 0.05 and not ev.is_empty()
 	var w_target := (float(_aw.get("run", 0.0)) + float(_aw.get("crouch_walk", 0.0))) / maxf(sum, 0.0001) if stepping else 0.0
-	terrain_step_w = move_toward(terrain_step_w, w_target, delta / 0.15)
+	# koniec ruchu: postój przejmuje stopy, biodra i model tam, gdzie są, i razem prowadzi je na stopień
+	_no_step_t = 0.0 if stepping else _no_step_t + delta
+	terrain_step_w = move_toward(terrain_step_w, w_target, delta / 0.15) if _no_step_t < STEP_HOLD else 0.0
 	var kf := 1.0 - exp(-FOOT_GROUND_RATE * delta)
-	var lowest := 0.0
+	var low := (float(_aw.get("crouch", 0.0)) + float(_aw.get("crouch_walk", 0.0)) + float(_aw.get("revive", 0.0))) / maxf(sum, 0.0001)
+	var base := _stand_base() if terrain_step_w < 0.999 else Vector2.ZERO
+	var x_was := ground_x_m
+	var x_to := 0.0 if stepping else base.y      # rusza: od razu wraca nad ciało
+	ground_x_m = move_toward(ground_x_m, x_to, STAND_RATE * delta) if delta < 0.1 else x_to
+	var slid := (ground_x_m - x_was) * _to_px(Vector3.RIGHT).x / WP_PER_M
+	var base_abs := _body_y - base.x
+	var touched := is_nan(_root_abs)                              # pierwsza klatka na ziemi
+	var root_was := base_abs if touched else _root_abs
+	_root_abs = base_abs if is_nan(_root_abs) else lerpf(_root_abs, base_abs, 1.0 - exp(-(STAND_UP_RATE.x if base_abs < _root_abs else HIP_TERRAIN_RATE) * delta))
+	_root_abs = clampf(_root_abs, _body_y, maxf(base_abs + ROOT_LAG * WP_PER_M, root_was - ROOT_UP_V * WP_PER_M * delta))       # nie nad stopami ciała (zejście ze stopnia) ani głęboko pod gruntem
+	var root_stand := (_body_y - _root_abs) / WP_PER_M
+	var line_was := (_body_y - _line_abs) / WP_PER_M * (1.0 - _big_w) * terrain_step_w if not is_nan(_line_abs) else 0.0
+	_leg_lim = (_gp(_b["LeftUpLeg"]).origin.y + line_was + _dip - _ankle_y - lerpf(FOOT_UNDER_HIP.x, FOOT_UNDER_HIP.y, low)) * WP_PER_M
+	var lowest := root_stand
+	var limit := lerpf(STAND_STEP.x, STAND_STEP.y, low)
+	_edge_flat = stepping and _ev_back and _run_shares().x > 0.5
 	for side in ["Left", "Right"]:
 		var x := _foot_x(side)
 		var z := _sk.get_bone_global_rest(_b[side + "Foot"]).origin.z
-		var under := _ground_at(x, z)
+		if not (stepping and terrain_step_w > 0.001):
+			x = _pull_stand(side, x, z, base.x, limit, slid, delta)
+		else:
+			_foot_to[side] = 0.0
+			_foot_turn = ""
+			_foot_hop[side] = 0.0
+		var under := _stand_ground(side, x, z) if terrain_step_w <= 0.001 else _ground_at(x, z)
 		var g := float(under[0]) if not is_nan(float(under[0])) else 0.0   # brak gruntu w zasięgu sondy: stopa na wysokości ciała
+		if terrain_step_w < 0.999 and g < base.x - EDGE_DROP:
+			g = base.x                                               # za krawędzią (model cofa się na półkę, obraca, kuca): stopa nie spada na niższy stopień
+			under[1] = 0.0
 		var target_abs := _body_y - g
-		_foot_abs[side] = target_abs if not _foot_abs.has(side) else lerpf(float(_foot_abs[side]), target_abs, kf)
+		_foot_even[side] = move_toward(float(_foot_even[side]), 1.0 if stepping and bool(under[2]) and _terrain_w >= 1.0 else 0.0, delta / 0.1)
+		var tgt_was := float(_foot_grd.get(side, target_abs))
+		_foot_grd[side] = target_abs
+		var seen := float(_foot_abs.get(side, target_abs))
+		if not _foot_abs.has(side):
+			_foot_abs[side] = target_abs
+		else:
+			if bool(under[2]) and absf(target_abs - tgt_was) < SLOPE_FOLLOW:      # gładkie zbocze: stopa sunąca do pozy idzie po nim, nie pod nim ani nad nim
+				_foot_abs[side] = float(_foot_abs[side]) + clampf(target_abs - tgt_was, -FOOT_FOLLOW, FOOT_FOLLOW)
+			var foot_was := float(_foot_abs[side])
+			_foot_abs[side] = maxf(lerpf(foot_was, target_abs, kf if target_abs > foot_was else 1.0 - exp(-STAND_UP_RATE.x * delta)), foot_was - lerpf(STAND_UP_V.x, STAND_UP_V.y, low) * WP_PER_M * maxf(delta, 0.0) if delta < 0.1 else -INF)
+			if delta < 0.1 and float(_foot_abs[side]) > foot_was:      # w dół też ruchem, nie przeskokiem
+				_foot_abs[side] = minf(float(_foot_abs[side]), foot_was + (FOOT_RISE_V * WP_PER_M + maxf(_body_vy, 0.0)) * delta)
 		var g_px := _body_y - float(_foot_abs[side])
 		var tilt := float(under[1])
 		if stepping and terrain_step_w > 0.001:
+			if (_ft[side] as Dictionary).is_empty() and seen < target_abs - 0.5:      # krok zaczyna się, gdy stopa jest jeszcze w górze: schodzi z tej wysokości
+				_ft[side] = {"h": seen, "from": seen, "high": true}
 			var gs := _step_ground(side, x, z, under, ev, delta, _big_w > 0.5 and _body_vy > BIG_FALL_VY)
 			g_px = lerpf(g_px, float(gs[0]), terrain_step_w)
 			tilt = lerpf(tilt, float(gs[1]), terrain_step_w)
@@ -4401,21 +7131,30 @@ func _terrain_pose(delta: float) -> void:
 		_foot_tilt[side] = lerpf(float(_foot_tilt[side]), tilt, kf)
 		lowest = minf(lowest, (_body_y - float(_foot_abs[side])) / WP_PER_M)
 	# postój: biodra schodzą tyle, żeby niższa stopa sięgnęła
-	var want_abs := _body_y - maxf(lowest, -HIP_TERRAIN_MAX) * WP_PER_M
-	_hip_abs = want_abs if is_nan(_hip_abs) else lerpf(_hip_abs, want_abs, 1.0 - exp(-HIP_TERRAIN_RATE * delta))
-	var shift := clampf((_body_y - _hip_abs) / WP_PER_M, -HIP_TERRAIN_MAX, TERRAIN_UP)
-	var root := 0.0
+	var want_abs := _body_y - maxf(lowest, root_stand - HIP_TERRAIN_MAX) * WP_PER_M
+	if touched and _hip_abs > want_abs:                           # opadanie z lotu kończy się tam, gdzie sięgają stopy
+		_hip_abs = want_abs
+	var hip_was := _hip_abs
+	_hip_abs = want_abs if is_nan(_hip_abs) else lerpf(_hip_abs, want_abs, 1.0 - exp(-(STAND_UP_RATE.y if want_abs < _hip_abs else HIP_TERRAIN_RATE) * delta))
+	if not is_nan(hip_was) and not stepping and _no_step_t < 0.4 and land_t < 0.0:
+		_hip_abs = minf(_hip_abs, hip_was + HIP_DOWN_V * WP_PER_M * delta)
+	var shift := clampf((_body_y - _hip_abs) / WP_PER_M, root_stand - HIP_TERRAIN_MAX, TERRAIN_UP)
+	var root := root_stand * (1.0 - terrain_step_w)
 	if terrain_step_w > 0.001:
 		# ruch: biodra na linii terenu (świat), niżej, gdy stopa w podporze nie sięga gruntu
 		# linia nie dalej od gruntu niż ROOT_FEET: przepaść albo ściana w oknie obok równego gruntu (bieg od krawędzi dołu) nie zapada modelu
 		# — względem gruntu pod środkiem ciała: na dużym stopniu (schodki terenu, 1,3 m) model schodzi, dopiero gdy środek ciała minie krawędź,
 		# zamiast kucać przy niej; na drobnych schodach (±0,33 m od linii) ograniczenie prawie nie działa
 		var line := _terrain_line()
+		if stepping:                                                # w klatce zatrzymania prędkość jest zerowa albo (bieg tyłem) ma już odwrotny znak — kierunek zostaje
+			_went_down = _line_slope * _v_skel * px_flip < 0.0          # bez kąta modelu: w połowie obrotu wskazywałby przeciwną stronę niż ruch
 		# duży stopień w oknie (schodki terenu 16 px): linia terenu zjeżdżałaby po skosie przez krawędź, zanim ciało ją minie —
 		# model jedzie wtedy z ciałem 2D (zeskok w biegu), a lądowanie amortyzują biodra (`_dip_step`); szybko wchodzi, wolno gaśnie
 		# (między krawędziami stopni okno ich nie widzi)
 		var big_t := 1.0 if _line_riser > BIG_STEP else 0.0
 		_big_w = move_toward(_big_w, big_t, delta / (0.08 if big_t > _big_w else 0.6))
+		if is_nan(_line_abs) and big_t > 0.0:
+			_big_w = 1.0
 		var under_c := float(_probe.call(0.0))
 		if not is_nan(under_c):
 			line = clampf(line, _body_y - under_c - ROOT_FEET * WP_PER_M, _body_y - under_c + ROOT_FEET * WP_PER_M)
@@ -4427,7 +7166,7 @@ func _terrain_pose(delta: float) -> void:
 			var w := float((_ft[side] as Dictionary).get("w", 0.0))
 			if w <= 0.0:
 				continue
-			var start := _gp(_b[side + "UpLeg"]).origin + Vector3.UP * line_shift
+			var start := _gp(_b[side + "UpLeg"]).origin + Vector3.UP * (line_shift + _knee_up)
 			var fy := ((_clip_foot[side] as Transform3D).origin.y if _clip_w > 0.0 else _ankle_y) + float(_foot_g[side])   # oba względem stóp ciała
 			var reach: float = (float(_leg_len[side][0]) + float(_leg_len[side][1])) * REACH_SLACK
 			var dx := _foot_x(side) - start.x
@@ -4435,36 +7174,563 @@ func _terrain_pose(delta: float) -> void:
 			var h := sqrt(maxf(reach * reach - dx * dx - dz * dz, 0.0))
 			need = maxf(need, (start.y - fy - h) * w)
 		_reach_drop = lerpf(_reach_drop, minf(need, REACH_MAX), 1.0 - exp(-REACH_RATE * delta))
-		root = clampf(line_shift, -HIP_LINE_MAX, TERRAIN_UP) * terrain_step_w
-		shift = lerpf(shift, root / maxf(terrain_step_w, 0.0001) - _reach_drop, terrain_step_w)
+		var on_line := clampf(line_shift, -HIP_LINE_MAX, TERRAIN_UP)
+		root += on_line * terrain_step_w
+		shift = lerpf(shift, on_line - _reach_drop, terrain_step_w)
 	else:
 		_line_abs = NAN
 		_reach_drop = 0.0
 		_big_w = move_toward(_big_w, 0.0, delta / 0.6)
 		terrain_steep = move_toward(terrain_steep, 0.0, delta * STEEP_RATE)
-	# w ruchu cały model schodzi na linię terenu (`ground_m`: aktor w view3d.gd, razem z bronią — barki nominalne broni są w układzie modelu);
-	# grunt stóp i biodra liczone są dalej względem przesuniętego modelu
-	ground_m = root * _terrain_w
+	if terrain_step_w > 0.001:                                   # postój po ruchu, także krótkim, zaczyna się tam, gdzie są teraz stopy, biodra i model
+		_hip_abs = _body_y - shift * WP_PER_M
+		_root_abs = _body_y - root * WP_PER_M
+		if stepping:
+			for side in ["Left", "Right"]:
+				_foot_abs[side] = _body_y - float(_foot_g[side]) * WP_PER_M
+	shift += _knee_up
+	ground_m = root * _terrain_w                                  # grunt stóp i biodra liczone są dalej względem przesuniętego modelu
 	for side in ["Left", "Right"]:
 		_foot_g[side] = float(_foot_g[side]) - ground_m
 	hip_terrain = (shift + _dip) * _terrain_w
-	_move_global(_b["Hips"], Vector3.UP * (hip_terrain - ground_m))
+	_hip_keep = hip_terrain - ground_m
+	_move_global(_b["Hips"], Vector3(_knee_sway, _hip_keep, 0.0))
+
+## Ciało stoi na gruncie pod środkiem albo rogiem (prostokąt 10 px), a nie tylko mija krawędź w locie.
+func _touching() -> bool:
+	for dx: float in [0.0, 4.9, -4.9]:
+		if float(_probe.call(dx)) >= -LAND_TOUCH:                   # NAN (brak gruntu) nie spełnia warunku
+			return true
+	return false
+
+## Ugięcie po lądowaniu (0..`land_str`): kolana uginają się od pierwszej klatki, bez chwili stania na prostych nogach, i wolniej wracają.
+func _land_bend() -> float:
+	return (sin(PI * pow(land_t, LAND_EASE)) - 0.22 * sin(TAU * land_t) * land_t) * land_str
+
+## Gładkie zbocze: stopa, do której noga nie sięga (długi krok w dół), staje bliżej bioder na tym samym zboczu — bez tego noga kończyła się
+## wyprostowana nad ziemią. Tak samo długi krok pod górę: kostka zostaje pod stawem biodrowym. Zwraca cel stopy przesunięty wzdłuż zbocza
+## najmniej, jak trzeba.
+func _reach_slope(side: String, target: Vector3) -> Vector3:
+	var hip := _gp(_b[side + "UpLeg"]).origin
+	var reach: float = (float(_leg_len[side][0]) + float(_leg_len[side][1])) * REACH_SLACK
+	var top := hip.y - SLOPE_TOP
+	if hip.distance_to(target) <= reach and target.y <= top:
+		return target
+	var s := _line_slope * signf(_to_px(Vector3.RIGHT).x)
+	var near := 1.0
+	var far := 0.0
+	for i in 8:
+		var k := 0.5 * (near + far)
+		var dx := (hip.x - target.x) * k
+		var p := target + Vector3(dx, s * dx, 0.0)
+		if hip.distance_to(p) > reach or p.y > top:
+			far = k
+		else:
+			near = k
+	var dx := (hip.x - target.x) * near
+	return target + Vector3(dx, s * dx, 0.0)
+
+## Pod ciałem jest gładkie zbocze (nie krawędź stopnia).
+func _on_slope() -> bool:
+	if not _probe.is_valid():                                       # w locie sondy nie ma
+		return false
+	var l := float(_probe.call(-3.0))
+	var r := float(_probe.call(3.0))
+	return not is_nan(l) and not is_nan(r) and absf(r - l) > 0.6 and absf(float(_probe.call(0.0)) - 0.5 * (l + r)) < SMOOTH_PX
+
+## Kucanie i marsz w kucki na zboczu i stopniach: kolana, uda i pośladki nie wchodzą w ziemię ani w narożnik stopnia. Biodra podnoszą się,
+## gdy czegoś brakuje (`_hip_lift` od razu, po ułożeniu nóg), i wolno opadają; na stopniach idą z góry trochę wyżej i bardziej w stronę ruchu.
+func _knee_clear(delta: float) -> void:
+	var low := _run_shares().z
+	var steps := _low_on_steps(low)
+	var need := _low_need(low, steps)
+	var miss := maxf(need, (KNEE_STEP_UP if steps else 0.0) - _knee_up) if not is_nan(need) else -_knee_up
+	var sway := 0.0
+	if low > 0.3 and _went_down and terrain_step_w > 0.5 and _terrain_w > 0.5 and absf(_line_slope) > 0.1 and not _on_slope():
+		sway = KNEE_SWAY * signf(_v_skel) * low
+	# pośladki przy ścianie stopnia: biodra odsuwają się od niej tyle, ile trzeba z położenia bez przesunięcia
+	if low > 0.3 and _uneven and _terrain_w > 0.5:
+		var wall := 0.0
+		for q: Vector3 in _seat_points():
+			var n := _ground_push(q - Vector3(_knee_sway, 0.0, 0.0), true)
+			if absf(n.x) > absf(wall):
+				wall = n.x
+		wall = clampf(wall * signf(_to_px(Vector3.RIGHT).x), -HIP_SWAY_MAX, HIP_SWAY_MAX)
+		if absf(wall) > absf(sway) or wall * sway < 0.0:
+			sway = wall
+	_knee_sway = lerpf(_knee_sway, sway, 1.0 - exp(-KNEE_SWAY_RATE * delta))
+	_knee_up = clampf(_knee_up + miss * (1.0 - exp(-(KNEE_UP_RATE.x if miss > 0.0 else KNEE_UP_RATE.y) * delta)), 0.0, KNEE_UP_MAX)
+
+func _low_on_steps(low: float) -> bool:
+	return low > 0.3 and terrain_step_w > 0.0 and absf(_line_slope) > 0.1 and not _on_slope()
+
+## O ile (m) biodra powinny być wyżej w tej pozie; ujemne — o tyle mogą opaść, NAN — nie ma czego pilnować. Ustawia `_knee_hit`.
+func _low_need(low: float, steps: bool) -> float:
+	_knee_hit = {"Left": 0.0, "Right": 0.0}
+	if not _probe.is_valid() or _terrain_w <= 0.5:
+		return NAN
+	var slope := _on_slope()
+	var run_up := low <= 0.3 and slope and terrain_step_w > 0.5 and not _went_down and absf(_line_slope) > 0.3
+	var stop := not slope and _uneven and terrain_step_w < 1.0 and (low > 0.3 or _no_step_t < 0.6)
+	if not run_up and not stop and not (low > 0.3 and (slope or terrain_step_w > 0.0)):
+		return NAN
+	var need := -INF
+	for side in ["Left", "Right"]:
+		var kn := _gp(_b[side + "Leg"]).origin
+		var g := float(_probe.call(_to_px(kn).x + ground_x_m * WP_PER_M))
+		if is_nan(g):
+			continue
+		need = maxf(need, g / WP_PER_M + (KNEE_CLEAR_RUN if run_up else KNEE_CLEAR) - kn.y - ground_m)
+		if steps or stop:
+			_knee_hit[side] = maxf(_knee_corner(kn), _knee_corner(kn.lerp(_gp(_b[side + "Foot"]).origin, 0.3)))
+			need = maxf(need, _knee_hit[side])
+	if slope and low > 0.3:
+		for q: Vector3 in _seat_points():
+			var g := float(_probe.call(_to_px(q).x + ground_x_m * WP_PER_M))
+			if not is_nan(g):
+				need = maxf(need, g / WP_PER_M + SEAT_GAP - q.y - ground_m)
+	return need if need > -INF else NAN
+
+## Obrys pośladków i spodu ud w obecnej pozie (układ szkieletu).
+func _seat_points() -> Array:
+	var back: Vector2 = SEAT_BACK["female" if _char_name.begins_with("female") else "male"]
+	var hips: int = _b["Hips"]
+	var joint := _sk.get_bone_global_rest(_b["LeftUpLeg"]).origin
+	var body := _gp(hips) * _sk.get_bone_global_rest(hips).affine_inverse()
+	var out := []
+	for z: float in [-SEAT_SIDE, SEAT_SIDE]:
+		out.append(body * Vector3(joint.x - back.x, joint.y + 0.1, z))
+		out.append(body * Vector3(joint.x - back.x, joint.y - 0.01, z))
+	var between := Vector3.ZERO
+	for side in ["Left", "Right"]:
+		var up_leg: int = _b[side + "UpLeg"]
+		var thigh := _gp(up_leg) * _sk.get_bone_global_rest(up_leg).affine_inverse()
+		between += 0.5 * (thigh * Vector3(joint.x - 0.5 * (back.x + back.y), joint.y - 0.04, 0.0))
+		out.append(thigh * Vector3(joint.x - back.y, joint.y - 0.10, _sk.get_bone_global_rest(up_leg).origin.z))
+		out.append(thigh * Vector3(joint.x - 0.8 * back.y, joint.y - 0.18, _sk.get_bone_global_rest(up_leg).origin.z))
+	out.append(between)
+	return out
+
+## Zaraz po ułożeniu nóg: jeśli kolano albo udo jest w ziemi, biodra idą w górę jeszcze w tej klatce, a nogi układają się od nowa.
+func _hip_lift(delta: float) -> void:
+	if not _fit_on or not _uneven or _down > 0.01 or _grab_w > 0.01 or _leg_fin.size() < 2:
+		return
+	var low := _run_shares().z
+	var need := _low_need(low, _low_on_steps(low))
+	if is_nan(need) or need < 0.004:
+		return
+	var up := minf(minf(need, KNEE_UP_MAX - _knee_up), HIP_LIFT_V * delta)
+	if up <= 0.0:
+		return
+	_knee_up += up
+	_move_global(_b["Hips"], Vector3(0.0, up, 0.0))
+	for side in ["Left", "Right"]:
+		var fin: Array = _leg_fin[side]
+		var foot: int = _b[side + "Foot"]
+		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
+		_set_global_basis(foot, fin[2])
+
+## W kuckach but trzyma się gruntu: nosek, który dotknął ziemi, stoi w miejscu świata, aż klip go oderwie — w marszu, przy ruszaniu,
+## zatrzymaniu i zwrocie, na płaskim, półce i zboczu. Do pozy stopa wraca w powietrzu; na postoju kroczy jedna, gdy druga stoi.
+## Tak samo staje postać, która po skoku zostaje w miejscu (`_land_on`): bliższa gruntu stopa od razu trzyma ciężar, druga dochodzi krokiem.
+func _latching() -> bool:
+	return (_land_on or _run_shares().z > 0.9 and (_anim_key == "crouch" or _anim_key == "crouch_walk")) and _fit_on and _terrain_w >= 1.0 and _climb_free() and not _turn_on \
+			and _act_w < 0.01 and _throw_w < 0.01 and _place_w < 0.01 and _stun_s < 0.01 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
+
+func _foot_latch(delta: float) -> void:
+	_foot_hold(delta)
+	_latch_y = _body_y
+
+func _foot_hold(delta: float) -> void:
+	var on := _latching() and _leg_fin.size() == 2 and delta < 0.1 and int(_leg_toe["Left"]) >= 0 and int(_leg_toe["Right"]) >= 0
+	var drift := _travel + ground_x_m * signf(_to_px(Vector3.RIGHT).x)
+	var tip := {}
+	var far := {}
+	var held := {}
+	var ledge := _uneven and not _on_slope()
+	for side in ["Left", "Right"]:
+		var st: Dictionary = _latch[side]
+		if not on:
+			st.erase("at")
+			st["x"] = float(st.get("pre", 0.0)) * exp(-delta / TOE_BACK.y)
+			st["lift"] = 0.0
+			st["dy"] = 0.0
+			st["tip"] = NAN
+			st.erase("y")
+			if _braking and _leg_fin.size() == 2 and int(_leg_toe[side]) >= 0:      # hamowanie: tu stoi but, gdy zaraz zacznie się postój
+				st["y"] = (_leg_fin[side][0] as Vector3).y + ground_m - _body_y / WP_PER_M
+				st["was"] = _gp(_leg_toe[side]).origin.x + drift if _sole_gap(side).x < LATCH_GAP.y else NAN
+			else:
+				st.erase("was")
+			continue
+		_set_foot(side, Vector3.ZERO)
+		tip[side] = _gp(_leg_toe[side]).origin.x + drift - float(st.get("pre", 0.0))
+		var stood := float(st.get("was", NAN))
+		if _land_on and not st.has("at") and not is_nan(stood) and absf(stood - float(tip[side])) < LATCH_FAR:
+			st["at"] = stood                                             # but stał już w ostatniej klatce biegu: zostaje tam, a nie w pozie po przeskoku
+			st["u"] = -1.0
+		st.erase("was")
+		held[side] = st.has("at") and float(st["u"]) < 0.0
+		far[side] = absf(float(st["at"]) - float(tip[side])) if held[side] else 0.0
+	if not on:
+		return
+	var rest := _land_on or _anim_key == "crouch" and _run_shares().y < 0.3
+	var air := (_big_w > 0.5 and absf(_body_y - _latch_y) > 0.3) or ground_m < LATCH_AIR                    # ciało jeszcze spada ze stopnia
+	var land := ""
+	if not air and (_land_on or _anim_key == "crouch") and not bool(held["Left"]) and not bool(held["Right"]):
+		land = "Left" if _sole_gap("Left").x <= _sole_gap("Right").x else "Right"      # nic nie niesie ciężaru: bliższa gruntu staje od razu
+	for side in ["Left", "Right"]:
+		var other := "Right" if side == "Left" else "Left"
+		var st: Dictionary = _latch[side]
+		var up := float((_toe[side] as Dictionary).get("up", 0.0))      # stopa w locie idzie nad ziemią (`_toe_hold`)
+		var gap := maxf(_sole_gap(side).x, up)
+		if up < 0.001 and bool((_ft[side] as Dictionary).get("c", false)):
+			gap = minf(gap, 0.0)                                         # podpora z butem wystającym za krawędź stopnia
+		var off := 0.0
+		var lift := 0.0
+		if st.has("at"):
+			var d := float(st["at"]) - float(tip[side])
+			var u := float(st["u"])
+			var high := gap                                              # prześwit w miejscu, w którym but stoi: na zboczu grunt jest tam na innej wysokości niż pod pozą
+			if u < 0.0 and _uneven and not ledge:
+				var toe := _gp(_leg_toe[side]).origin
+				high = minf(high, gap + _over_ground(toe + Vector3(d, 0.0, 0.0)) - _over_ground(toe))
+			if u < 0.0 and ((high > LATCH_GAP.y and (bool(held[other]) or high > CARRY_MAX)) or (ledge and (_gp(_b[side + "UpLeg"]).origin.y - _gp(_b[side + "Foot"]).origin.y < LATCH_HIP) \
+					or ((air or bool(held[other])) and (ledge or _anim_key == "crouch_walk") and not bool((_ft[side] as Dictionary).get("c", rest)) and not bool((_toe[side] as Dictionary).get("on", rest)))) or (absf(d) > LATCH_FAR and not rest) or (rest and absf(d) > (LATCH_REST_LAND if _land_on else LATCH_REST) and bool(held[other]) and float(far[side]) >= float(far[other]))):
+				u = 0.0
+				held[side] = false
+				st["t"] = -delta
+				st["amp"] = 0.0
+				st["from"] = Vector2(d, float(st.get("v", 0.0)) / delta)      # dalej prowadzi klip; przesunięcie z chwili oderwania zanika
+			if u >= 0.0:
+				var soft := 0.0                                              # rusza z miejsca, nie od razu z prędkością klipu
+				u += delta / (LATCH_T.x if rest or ledge else (LATCH_T.y if _uneven else LATCH_T.z))
+				var t0: Vector2 = st["from"]
+				st["t"] = float(st["t"]) + delta
+				soft = clampf(float(st["t"]) / LATCH_SOFT, 0.0, 1.0)
+				off = t0.x * (1.0 - smoothstep(0.0, 1.0, u)) + t0.y * LATCH_SOFT * soft * (1.0 - soft) * (1.0 - soft)
+				st["amp"] = clampf(maxf(absf(t0.x) / 0.15, absf(float(tip[side]) - float(st.get("clip", tip[side]))) / delta / LATCH_FAST), float(st["amp"]), 1.0)
+				if rest and _uneven and not ledge and absf(t0.x) > 0.5 * LATCH_REST:
+					st["amp"] = 1.0                                          # na zboczu mały krok na postoju schodzi też w dół: bez pełnego uniesienia but szorowałby po gruncie
+				lift = LATCH_LIFT * float(st["amp"]) * sin(PI * pow(clampf(u, 0.0, 1.0), 0.6))
+				var was := float(st.get("tip", NAN))
+				if not is_nan(was):                                           # poza zmienia się szybciej niż noga: stopa ją dogania
+					off = was + clampf(float(tip[side]) + off - was, -LATCH_RUN * delta, LATCH_RUN * delta) - float(tip[side])
+				# noga nie sięga dalej niż wyprostowana: inaczej but unosiłby się po łuku, zamiast wracać do pozy
+				var ankle := (_leg_fin[side][0] as Vector3).x - float(st.get("pre", 0.0))
+				var hip := _gp(_b[side + "UpLeg"]).origin - (_leg_fin[side][0] as Vector3)
+				var reach := sqrt(maxf(pow(LATCH_REACH * (float(_leg_len[side][0]) + float(_leg_len[side][1])), 2.0) - hip.y * hip.y, 0.0))
+				hip.x += (_leg_fin[side][0] as Vector3).x
+				if (float(st["t"]) > 0.0 or float(st.get("gap", 0.0)) > LATCH_AIR_FOOT) and absf(ankle + off - hip.x) > maxf(reach, absf(ankle - hip.x)):
+					off = hip.x + maxf(reach, absf(ankle - hip.x)) * signf(ankle + off - hip.x) - ankle      # ale nigdy bliżej niż poza
+				if (u >= 1.0 and (absf(off) < 0.02 or gap < LATCH_GAP.x)) or (u > 0.7 and lift < 0.02 and not is_nan(float(st.get("end", NAN)))) or (u > 0.5 and bool((_toe[side] as Dictionary).get("on", false))):
+					st.erase("at")
+			else:
+				off = d
+			st["u"] = u
+		if not st.has("at") and lift < 0.02 and (gap < LATCH_GAP.x or (up < 0.001 and gap < CARRY_MAX and not is_nan(float(st.get("end", NAN))))):
+			st["at"] = float(tip[side]) + off
+			var end := float(st.get("end", NAN))                         # but dotknął gruntu już w poprzedniej klatce (`_foot_carry`)
+			if not is_nan(end) and absf(end - float(tip[side])) < LATCH_JUMP:
+				st["at"] = end
+				off = end - float(tip[side])
+			st["u"] = -1.0
+		if side == land and (not st.has("at") or float(st["u"]) >= 0.0) and gap - lift < CARRY_MAX:
+			st["at"] = float(tip[side]) + off
+			st["u"] = -1.0
+			st["lift"] = 0.0
+			lift = 0.0
+		var stands := st.has("at") and float(st["u"]) < 0.0
+		held[side] = stands
+		lift = maxf(lift, float(st.get("lift", 0.0)) - TOE_DOWN * delta)
+		st["lift"] = lift
+		st["tip"] = float(tip[side]) + off
+		st["clip"] = float(tip[side])
+		st["v"] = off - float(st.get("x", off))
+		st["x"] = off
+		var move := off - float(st.get("pre", 0.0))
+		if absf(move) > 0.0005:
+			_set_foot(side, Vector3(move, 0.0, 0.0))
+		var now := _sole_gap(side)
+		var dy := 0.0
+		if stands:
+			var over := (LATCH_SLOPE.y if rest else LATCH_SLOPE.x) if _uneven and not ledge else 0.0
+			dy = clampf(lift + over - now.x, -maxf(now.y - over, 0.0), CARRY_MAX)
+			_carry[side] = 0.0
+			if now.x > CARRY_MAX or absf(dy) < 0.006:
+				dy = 0.0
+		else:
+			dy = clampf(maxf(lift, up) - now.x, 0.0, maxf(lift, up) + CARRY_MAX)
+		dy = move_toward(float(st.get("dy", 0.0)), dy, (LATCH_V if ledge else LEG_CLEAR_RATE.x) * delta)
+		var y := (_leg_fin[side][0] as Vector3).y + ground_m - _body_y / WP_PER_M      # świat: razem z ruchem pozy stopa nie podskakuje szybciej
+		if ledge or _land_on:
+			dy = minf(dy, maxf(float(st.get("y", y)) + LATCH_V * delta - y, -maxf(now.y, 0.0)))
+		if _uneven and st.has("at") and not stands:
+			dy = maxf(dy, float(st.get("y", y)) - LATCH_RUN * delta - y)
+		st["dy"] = dy
+		st["y"] = y + dy
+		st["gap"] = now.x + dy
+		if absf(dy) > 0.001:
+			_set_foot(side, Vector3(0.0, dy, 0.0))
+
+## W biegu but, który jedzie nad ziemią z prędkością ciała, nie dotyka jej: na zboczu (tyłem w dół czubek szurał nawet 2 m) i tuż przed
+## podporą klip prowadzi go za nisko. Uniesienie znika, gdy but zwalnia do podpory.
+func _swing_clear(delta: float) -> void:
+	var ready := _leg_fin.size() == 2 and delta < 0.1 and _fit_on and int(_leg_toe["Left"]) >= 0 and int(_leg_toe["Right"]) >= 0
+	var on := ready and _anim_key == "run" and _run_shares().x > 0.5 and _terrain_w >= 1.0 and _climb_free() and not _turn_on \
+			and _down < 0.01 and _grab_w < 0.01 and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
+	var drift := _travel + ground_x_m * signf(_to_px(Vector3.RIGHT).x)
+	for side in ["Left", "Right"]:
+		var st: Dictionary = _skim[side]
+		if not ready:
+			st.clear()
+			continue
+		var need := 0.0
+		if on:
+			var x := _gp(_leg_toe[side]).origin.x + drift
+			var v := maxf(absf(x - float(st.get("x", x))) / maxf(delta, 0.001), float(st.get("v", 0.0)) - SWING_DROP * delta)      # nosek zwalnia na chwilę, gdy stopa się obraca: but nie opada
+			var clear := SWING_CLEAR.x if not bool((_ft[side] as Dictionary).get("c", false)) else SWING_CLEAR.y
+			clear = maxf(clear, SWING_REACH * (_reach_off[side] as Vector3).y * float(_foot_even[side]) * _back_w)      # tyłem w dół noga nie sięga tam, gdzie klip: łuk, który opada, gdy zasięg wraca
+			var room := _gp(_b[side + "UpLeg"]).origin.y - FOOT_UNDER_HIP.y - (_leg_fin[side][0] as Vector3).y      # nie pod samo biodro
+			need = clampf(clear * smoothstep(SWING_V.x, SWING_V.y, v) - _sole_gap(side).x, 0.0, maxf(room, 0.0))
+			st["x"] = x
+			st["v"] = v
+		else:
+			st.erase("x")
+			st.erase("v")
+		var was := float(st.get("up", 0.0))
+		var y := (_leg_fin[side][0] as Vector3).y - _gp(_b["Hips"]).origin.y
+		var way := (y - float(st.get("y", y))) * signf(need - was)      # poza sama rusza stopę w tę stronę: uniesienie dokłada mniej, bez szarpnięcia
+		st["y"] = y
+		st["up"] = move_toward(was, need, maxf(SWING_RATE.x * delta - maxf(way, 0.0), SWING_RATE.y * delta))
+		if float(st["up"]) > 0.001:
+			_set_foot(side, Vector3(0.0, float(st["up"]), 0.0))
+
+## But w kuckach stoi na gruncie (`_foot_latch`) albo ma stać według klipu (`_toe_hold`).
+func _stands(side: String) -> bool:
+	var st: Dictionary = _latch[side]
+	return st.has("at") and float(st["u"]) < 0.0 if _latching() else bool((_toe[side] as Dictionary).get("on", false))
+
+## Stopa wraca w powietrzu do pozy (`_foot_latch`).
+func _stepping_back(side: String) -> bool:
+	return float((_latch[side] as Dictionary).get("lift", 0.0)) > 0.0
+
+## Przesuwa gotową stopę (`_leg_fin`) o `by`; obrót zostaje, z ograniczeniem skrętu kostki z poprzedniej klatki (`_align_knees`), więc prześwit liczy się z tej stopy, którą widać.
+func _set_foot(side: String, by: Vector3) -> void:
+	var fin: Array = _leg_fin[side]
+	fin[0] = (fin[0] as Vector3) + by
+	_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], _b[side + "Foot"], _leg_len[side][0], _leg_len[side][1], fin[0], fin[1], _leg_hinge[side], _stand_w)
+	_set_global_basis(_b[side + "Foot"], (_ankle_fix[side] as Basis) * (fin[2] as Basis))
+
+## Marsz w kucki to nie bieg: gdy obie stopy są nad ziemią (zmiana nogi, zatrzymanie), niższa z nich schodzi na grunt.
+func _foot_carry(delta: float) -> void:
+	var on := _fit_on and _terrain_w >= 1.0 and _run_shares().z > 0.3 and _down < 0.01 and _grab_w < 0.01 and _leg_fin.size() == 2 \
+			and (not _uneven or _on_slope() or bool((_toe["Left"] as Dictionary).get("on", false)) or bool((_toe["Right"] as Dictionary).get("on", false))) \
+			and absf(_to_px(Vector3.RIGHT).x) > 0.5 * WP_PER_M
+	var gap := {}
+	var free := {}
+	if on:
+		for side in ["Left", "Right"]:
+			var g := _sole_gap(side)
+			gap[side] = g.x
+			free[side] = maxf(g.y, 0.0)
+	var low := "" if gap.is_empty() else ("Left" if float(gap["Left"]) <= float(gap["Right"]) else "Right")
+	var on_l := _stands("Left")
+	if low != "" and on_l != _stands("Right"):
+		low = "Left" if on_l else "Right"                             # ciężar przejmuje stopa, która staje, a nie ta, która się właśnie odrywa
+	for side in ["Left", "Right"]:
+		var want := 0.0
+		if side == low and not _stepping_back(side) and float(gap[side]) > CARRY_GAP and float(gap[side]) < CARRY_MAX:
+			want = float(gap[side]) - CARRY_GAP
+		var was := float(_carry[side])
+		var now := move_toward(was, want, (CARRY_RATE.x if want > was else CARRY_RATE.y) * delta)
+		if not free.is_empty():
+			now = minf(now, float(free[side]))                       # ani but, ani łydka nie wchodzi przy tym w grunt
+		_carry[side] = now
+		var st: Dictionary = _latch[side]
+		st["end"] = float(st.get("tip", NAN)) if on and float(gap[side]) - now < LATCH_GAP.x else NAN
+		if now < 0.001 or _leg_fin.size() < 2:
+			continue
+		var fin: Array = _leg_fin[side]
+		var foot: int = _b[side + "Foot"]
+		_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], (fin[0] as Vector3) + Vector3.DOWN * now, fin[1], _leg_hinge[side], _stand_w)
+		_set_global_basis(foot, fin[2])
+
+## Prześwit (m, w pionie) nad gruntem w obecnej pozie: x — podeszwy, y — podeszwy z jej zewnętrzną krawędzią i łydki.
+func _sole_gap(side: String) -> Vector2:
+	var foot: int = _b[side + "Foot"]
+	var rest := _sk.get_bone_global_rest(foot)
+	var at := _gp(foot)
+	var turn := at.basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+	var toe: int = _leg_toe[side]
+	var toe_r := _sk.get_bone_global_rest(toe).origin - rest.origin if toe >= 0 else Vector3(0.14, -0.045, 0.0)
+	var tip := _gp(toe).origin if toe >= 0 else at.origin + turn * toe_r
+	var back: Vector2 = LEG_BACK.get(_char_name, Vector2(0.14, 0.13))
+	var edge := turn * Vector3(0.0, 0.0, 0.05 * signf(rest.origin.z))
+	var up := (_gp(_b[side + "Leg"]).origin - at.origin).normalized()
+	var rear := Vector3(-up.y, up.x, 0.0).normalized()
+	var size := float(_leg_len[side][1]) / 0.454
+	var sole := [at.origin + turn * Vector3(0.6 * toe_r.x, 0.004 - rest.origin.y, 0.0), at.origin + turn * Vector3(0.2 * toe_r.x, 0.012 - rest.origin.y, 0.0), at.origin + turn * Vector3(-0.5 * back.x, 0.012 - rest.origin.y, 0.0), tip + turn * Vector3(0.01, 0.005 - rest.origin.y - toe_r.y, 0.0), at.origin + turn * Vector3(-back.x, 0.035 - rest.origin.y, 0.0)]
+	var out := Vector2(INF, INF)
+	for q: Vector3 in sole:
+		out.x = minf(out.x, _over_ground(q))
+	for q: Vector3 in sole:
+		out.y = minf(out.y, _over_ground(q + edge))
+	for h: float in [0.02, 0.07, 0.13, 0.25, 0.36]:
+		out.y = minf(out.y, _over_ground(at.origin + rear * (back.x if h < 0.1 else back.y) + up * h * size) - CARRY_CALF)
+	out.y = minf(out.x, out.y)
+	return out
+
+func _over_ground(p: Vector3) -> float:
+	var g := _flat_g if not _uneven else float(_probe.call(_to_px(p).x + ground_x_m * WP_PER_M))
+	return p.y + ground_m - g / WP_PER_M if not is_nan(g) else INF
+
+## O ile (m) kolano w punkcie `kn` musi się podnieść, żeby jego bryła nie wchodziła w stopień pod sobą ani w narożnik obok.
+func _knee_corner(kn: Vector3, r := KNEE_R) -> float:
+	var x := _to_px(kn).x + ground_x_m * WP_PER_M
+	var y := kn.y + ground_m
+	var g := float(_probe.call(x))
+	if is_nan(g):
+		return 0.0
+	var need := maxf(g / WP_PER_M + r - y, 0.0)
+	for dir: float in [1.0, -1.0]:
+		var top := float(_probe.call(x + dir * r * WP_PER_M))
+		if is_nan(top):
+			continue
+		if top - g > KNEE_EDGE:                                     # stopień obok kolana
+			var free := 0.0
+			var wall := r
+			for i in 4:
+				var mid := 0.5 * (free + wall)
+				if float(_probe.call(x + dir * mid * WP_PER_M)) - g > KNEE_EDGE:
+					wall = mid
+				else:
+					free = mid
+			var deep := top / WP_PER_M - y
+			var w := clampf(1.0 - 1.5 * wall * maxf(deep, 0.0) / (r * r), 0.0, 1.0)      # głęboko obok ściany nie ma czego podnosić
+			need = maxf(need, (deep + sqrt(r * r - wall * wall)) * w)
+	return need
+
+## Schodzenie w kucki po stopniach: stopa w locie opada na niższy stopień dopiero, gdy kolano minie narożnik wyższego. Zwraca uniesienie stopy (m).
+func _knee_lift_step(side: String, target: Vector3, pole: Vector3, delta: float) -> float:
+	var was := float(_knee_lift[side])
+	var low := clampf((_run_shares().z - 0.3) / 0.4, 0.0, 1.0) * terrain_step_w
+	var lift := maxf(was - KNEE_LIFT.y * delta, 0.0)               # od obecnego uniesienia: kolano nad krawędzią nie opada w narożnik
+	_knee_land_t[side] = float(_knee_land_t[side]) + delta if bool((_ft[side] as Dictionary).get("c", false)) else 0.0
+	if low > 0.0 and _probe.is_valid() and absf(_line_slope) > 0.1 and not _on_slope() and float(_knee_land_t[side]) < KNEE_LIFT_T:
+		var la: float = _leg_len[side][0]
+		var lb: float = _leg_len[side][1]
+		var hip := _gp(_b[side + "UpLeg"]).origin
+		for i in 5:
+			var d := target + Vector3.UP * lift - hip
+			var dist := clampf(d.length(), absf(la - lb) + 0.001, (la + lb) * 0.999)
+			var dn := d.normalized()
+			var x := (la * la - lb * lb + dist * dist) / (2.0 * dist)
+			var pv := (pole - dn * pole.dot(dn)).normalized()
+			var need := _knee_corner(hip + dn * x + pv * sqrt(maxf(la * la - x * x, 0.0)), KNEE_R + 0.015)
+			if need < 0.003:
+				break
+			lift = minf(lift + 1.3 * need, KNEE_LIFT.x)
+	lift = minf(lift, was + KNEE_LIFT_V * delta)
+	_knee_lift[side] = lift
+	return lift * low
+
+## But i łydka nie wchodzą w zbocze ani w stopień: po ułożeniu nogi obrys buta (czubek, śródstopie, pięta) i tył goleni porównujemy z gruntem,
+## a stopa odsuwa się najkrótszą drogą — w górę albo od ściany stopnia. Na płaskim nic nie robi.
+func _leg_clear(side: String, target: Vector3, pole: Vector3, kneel: float, delta: float) -> void:
+	var was: Vector3 = _leg_off[side]
+	var off := Vector3.ZERO
+	var on := (_uneven or _run_shares().z > 0.3) and _fit_on and _terrain_w > 0.5 and _down < 0.01 and _grab_w < 0.01 and kneel < 0.01 and not _climbing()
+	var foot: int = _b[side + "Foot"]
+	var fwd := _to_px(Vector3.RIGHT).x / WP_PER_M                 # −1..1: oś szkieletu w poziomie ekranu (w obrocie bliżej zera)
+	if on and absf(fwd) > 0.5:
+		var la: float = _leg_len[side][0]
+		var lb: float = _leg_len[side][1]
+		var hip := _gp(_b[side + "UpLeg"]).origin
+		var foot_t := _gp(foot)
+		var rest := _sk.get_bone_global_rest(foot)
+		var turn := foot_t.basis.orthonormalized() * rest.basis.orthonormalized().inverse()
+		var toe_r := _sk.get_bone_global_rest(_leg_toe[side]).origin - rest.origin if int(_leg_toe[side]) >= 0 else Vector3(0.14, -0.045, 0.0)
+		var size := lb / 0.454
+		var back: Vector2 = LEG_BACK.get(_char_name, Vector2(0.14, 0.13))
+		var ball := turn * Vector3(0.6 * toe_r.x, 0.004 - rest.origin.y, 0.0)
+		var tip := (_gp(_leg_toe[side]).origin - foot_t.origin if int(_leg_toe[side]) >= 0 else turn * toe_r) + turn * Vector3(0.01, 0.005 - rest.origin.y - toe_r.y, 0.0)
+		var edge := turn * Vector3(0.0, 0.0, 0.05 * signf(rest.origin.z) * terrain_step_w)
+		var heel_f := turn * Vector3(-back.x, 0.035 - rest.origin.y, 0.0)
+		for i in 4:
+			var at := target + off
+			var d := at - hip
+			var dist := clampf(d.length(), absf(la - lb) + 0.001, (la + lb) * 0.999)
+			var dn := d.normalized()
+			var ankle := hip + dn * dist
+			var x := (la * la - lb * lb + dist * dist) / (2.0 * dist)
+			var pv := (pole - dn * pole.dot(dn)).normalized()
+			var up := (hip + dn * x + pv * sqrt(maxf(la * la - x * x, 0.0)) - ankle).normalized()      # goleń od kostki do kolana
+			var rear := Vector3(-up.y, up.x, 0.0).normalized()
+			var heel := heel_f.lerp(rear * back.x + up * (0.035 - rest.origin.y), 0.55)
+			var push := Vector2.ZERO
+			for q: Vector3 in [ankle + ball, ankle + ball + edge, ankle + tip, ankle + tip + edge, ankle + heel, ankle + heel + edge, ankle + rear * back.x + up * 0.02, ankle + rear * back.x + up * 0.07 * size,
+					ankle + rear * back.y + up * 0.13 * size, ankle + rear * back.y + up * 0.19 * size, ankle + rear * back.y + up * 0.25 * size, ankle + rear * back.y * 0.85 + up * 0.36 * size]:
+				var n := _ground_push(q)
+				if absf(n.x) > absf(push.x):
+					push.x = n.x
+				push.y = maxf(push.y, n.y)
+			if push.length() < 0.002:
+				break
+			off += Vector3(push.x * signf(fwd), push.y, 0.0) * 1.15
+			off = off.limit_length(LEG_CLEAR_MAX)
+	off = was.move_toward(off, ((LEG_CLEAR_RATE.x if _no_step_t <= 0.0 else LEG_CLEAR_RATE.z) if off.length() > was.length() else LEG_CLEAR_RATE.y) * delta)
+	var seen := float((_latch[side] as Dictionary).get("y", NAN))
+	if _no_step_t > 0.0 and not is_nan(seen) and _latching():      # na postoju razem z gruntem pod stopą nie szybciej niż `LATCH_UP`, po biegu i skoku `LATCH_V`
+		off.y = minf(off.y, maxf(seen + (LATCH_V if _land_on else LATCH_UP) * delta - (target.y + ground_m - _body_y / WP_PER_M), 0.0))
+	_leg_off[side] = off
+	var basis := _gp(foot).basis.orthonormalized()
+	_leg_fin[side] = [target + off, pole, basis]
+	if off.length() < 0.001:
+		return
+	_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target + off, pole, _leg_hinge[side], _stand_w)
+	_set_global_basis(foot, basis)
+
+## Najkrótsze wyjście punktu z gruntu (m, świat): x — w bok od ściany stopnia, y — w górę. `aside` — w bok, jeśli ściana jest blisko.
+func _ground_push(p: Vector3, aside := false) -> Vector2:
+	var x := _to_px(p).x + ground_x_m * WP_PER_M
+	var y := (p.y + ground_m) * WP_PER_M
+	if not _uneven:
+		return Vector2(0.0, maxf(_flat_g - y, 0.0) / WP_PER_M)
+	var g := float(_probe.call(x))
+	if is_nan(g) or g - y <= 0.0:
+		return Vector2.ZERO
+	var deep := g - y
+	for e: float in [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]:
+		if e >= deep and not aside:
+			break
+		for dir: float in [1.0, -1.0]:
+			var s := float(_probe.call(x + dir * e))
+			if not is_nan(s) and s <= y and g - s > KNEE_EDGE:
+				return Vector2(dir * e / WP_PER_M, 0.0)
+	return Vector2(0.0, deep / WP_PER_M)
 
 ## Prędkość ciała 2D w pionie i sprężyste ugięcie bioder po lądowaniu z zeskoku z dużego stopnia (bieg dalej, bez pozy lotu i przysiadu):
 ## lądowanie z prędkością v daje ugięcie z prędkością DIP_K·v, sprężyna DIP_W / DIP_Z wraca w ok. 0,2 s. Teleport (skok y) się nie liczy.
 func _dip_step(delta: float) -> void:
 	var vy := 0.0
-	if delta > 0.0 and not is_nan(_body_y) and not is_nan(_body_prev):
-		vy = (_body_y - _body_prev) / delta
-	_body_prev = _body_y
+	_body_dt += delta
+	if _body_y == _body_prev and _body_dt < BODY_TICK:
+		vy = _body_vy                                               # klatka obrazu między krokami fizyki (ponad 60 kl./s): ciało nie stanęło
+	else:
+		if _body_dt > 0.0 and not is_nan(_body_y) and not is_nan(_body_prev):
+			vy = (_body_y - _body_prev) / _body_dt
+		_body_prev = _body_y
+		_body_dt = 0.0
+	var soft := lerpf(1.0, DIP_CROUCH, _run_shares().z)
 	if _big_w > 0.1 and _body_vy > BIG_FALL_VY * 2.0 and _body_vy < 600.0 and vy < _body_vy * 0.3:
-		_dip_v -= DIP_K * (_body_vy - maxf(vy, 0.0)) / WP_PER_M * _big_w
+		_dip_v -= DIP_K * soft * (_body_vy - maxf(vy, 0.0)) / WP_PER_M * _big_w
 	_body_vy = vy
 	var a := -DIP_W * DIP_W * _dip - 2.0 * DIP_Z * DIP_W * _dip_v
 	_dip_v += a * delta
 	_dip += _dip_v * delta
-	if _dip < -DIP_MAX:
-		_dip = -DIP_MAX
+	if _dip < -DIP_MAX * soft:
+		_dip = -DIP_MAX * soft
 		_dip_v = maxf(_dip_v, 0.0)
 	elif _dip > 0.0:
 		_dip = 0.0
@@ -4476,7 +7742,7 @@ func _ground_hips() -> void:
 	for value in _aw.values():
 		sum += float(value)
 	var planted := (float(_aw.get("idle", 0.0)) + float(_aw.get("crouch", 0.0))) / maxf(sum, 0.0001)
-	if (planted <= 0.995 and _stand_w < 0.001) or _down >= 0.12 or _grab_w >= 0.01 or _climbing():
+	if (planted <= 0.995 and _stand_w < 0.001) or _down >= 0.12 or _grab_w >= 0.01 or _climbing() or place_t >= 0.0:
 		return
 	var unarmed_idle := _static_unarmed_idle()
 	var drop := -INF if unarmed_idle else 0.0
@@ -4487,6 +7753,7 @@ func _ground_hips() -> void:
 		if unarmed_idle:
 			stand_tgt.x = _origin_x + (0.006 if side == "Left" else -0.008)
 		target = target.lerp(stand_tgt, _stand_w)
+		target.x += float(_foot_pull[side])
 		target.y = lerpf(target.y, _ankle_y, planted) + float(_foot_g[side]) * _terrain_w
 		var la: float = _leg_len[side][0]
 		var lb: float = _leg_len[side][1]
@@ -4569,6 +7836,17 @@ func _pose_legs(e: float) -> void:
 	var sum := 0.0
 	for n in AW_STATES:
 		sum += float(_aw.get(n, 0.0))
+	var cb_ground_drop := 0.0
+	if _clip_w > 0.0 and float(_aw.get("crouch_walk", 0.0)) > 0.35 and _back_w > 0.35 and _down < 0.01 and _grab_w < 0.01 and not _climbing():
+		var min_fy := minf((_clip_foot["Left"] as Transform3D).origin.y, (_clip_foot["Right"] as Transform3D).origin.y)
+		if min_fy > _ankle_y:
+			cb_ground_drop = min_fy - _ankle_y
+	var moving := _moving_share()
+	var place_kn := smoothstep(0.10, 0.34, _place_u) * (1.0 - smoothstep(0.72, 0.94, _place_u)) * _place_w * (1.0 - moving)
+	var act_leg := _act_w * (1.0 - _clip_down)
+	var kneel_k := maxf(place_kn, act_leg if _act_kind in KNEEL_KINDS else 0.0)
+	var back_low := smoothstep(0.1, 0.6, _back_w) * smoothstep(0.1, 0.6, float(_aw.get("crouch_walk", 0.0)) / maxf(sum, 0.0001))
+	var back_run_w := smoothstep(0.1, 0.6, _back_w) * smoothstep(0.1, 0.6, float(_aw.get("run", 0.0)) / maxf(sum, 0.0001))
 	for side in ["Left", "Right"]:
 		var mix := _leg_mix(side)
 		var off: Vector3 = mix[0]
@@ -4585,8 +7863,8 @@ func _pose_legs(e: float) -> void:
 			off.y += 0.22 * cw2
 			off.x += (0.10 if side == "Right" else -0.04) * cw2
 		var mlw := _mantle_legs()
-		if mlw > 0.001:                                           # podciąganie na pomost: kolana pod brzuch, noga bliższa kamery wyżej (wejdzie pierwsza)
-			off.y += (0.34 if side == "Right" else 0.24) * mlw
+		if mlw > 0.001:                                           # podciąganie na pomost: kolana wysoko pod klatkę z prześwitem 6 cm przed ładownicami
+			off.y += (0.24 if side == "Right" else 0.16) * mlw
 			off.x += (0.12 if side == "Right" else 0.02) * mlw
 		if not _mc.is_empty() and _combat_clip.is_empty():         # fallback: stopa bliższa kamery wysuwa się do przodu, druga zostaje i dociąża
 			var st := float(_mc["step"])
@@ -4601,7 +7879,7 @@ func _pose_legs(e: float) -> void:
 			# stopa z klipu: jej odchylenie od spoczynku już niesie wagę klipu (drzewo miesza klip z pozą spoczynkową); przy pełnej wadze cel = stopa klipu
 			var cf: Transform3D = _clip_foot[side]
 			target += (cf.origin - rest_foot) + _clip_w * (rest_foot - base)
-			target.x = _stretch_x(side, target.x)                       # krok rozsunięty / zsunięty wokół środka toru stopy (`_step_rate`)
+			target.x = _stretch_x(side, target.x) + float((_toe[side] as Dictionary).get("x", 0.0))      # krok rozsunięty / zsunięty wokół środka toru stopy (`_step_rate`)
 			rest_gb = cf.basis
 			# kolano tam, gdzie w klipie (leżenie na plecach, przyklęk): bez tego IK wyginałoby je zawsze do przodu
 			var ck: Vector3 = _clip_knee[side]
@@ -4610,45 +7888,157 @@ func _pose_legs(e: float) -> void:
 				if pole.length() < 0.05:
 					pole = ck
 		var planted := (float(_aw.get("idle", 0.0)) + float(_aw.get("crouch", 0.0))) / maxf(sum, 0.0001)
-		if planted > 0.995 and _down < 0.01 and _grab_w < 0.01 and not _climbing():
-			target.y = _ankle_y # statyczna postawa: podparcie na ziemi, bez pionowego pływania klipu
+		if planted > PLANTED_FROM and _down < 0.01 and _grab_w < 0.01 and not _climbing():
+			# statyczna postawa: podparcie na ziemi, bez pionowego pływania klipu; opada na nią, gdy klip postoju przejmuje pozę
+			target.y = lerpf(target.y, _ankle_y, smoothstep(PLANTED_FROM, 0.97, planted))
+		elif _down < 0.01 and _grab_w < 0.01 and not _climbing() and (float(_aw.get("run", 0.0)) + float(_aw.get("crouch_walk", 0.0))) / maxf(sum, 0.0001) > 0.5:
+			target.y = maxf(target.y - cb_ground_drop, _ankle_y) # stopa w biegu nie zapada się pod podłoże, a w marszu tyłem w kucaniu jedna stoi
+			# tyłem stopa idzie nisko: w nagraniu unosi się zbyt wysoko przed ciałem
+			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.045), back_low)
+			target.y = lerpf(target.y, minf(target.y, _ankle_y + 0.095), back_run_w)
+			if wade_depth > 0.02:
+				# brodzenie: opór wody, więc stopa unosi się niżej
+				var raw_lift := maxf(target.y - _ankle_y, 0.0)
+				var lift := clampf(raw_lift * 1.25, 0.0, 0.14) if raw_lift > 0.02 else raw_lift
+				target.y = _ankle_y + lift
+			# utykanie: chora lewa stopa sunie nisko nad ziemią; długość kroku zostaje z klipu, inaczej stopy ślizgają się po ziemi
+			var lw_leg := _limp_run()
+			if lw_leg > 0.001:
+				target.y = lerpf(target.y, _ankle_y + clampf(target.y - _ankle_y, 0.0, 0.018 if side == "Left" else 0.11), lw_leg)
 		if _stand_w > 0.001:
 			var support: Transform3D = _stand_foot[side]
 			var sup_pos := support.origin
 			if _static_unarmed_idle():
-				sup_pos.x = _origin_x + (0.006 if side == "Left" else -0.008)  # R11 P2-1: stopy pionowo pod biodrami, proste kolana w profilu bocznym `aaa_02`!
+				sup_pos.x = _origin_x + (0.006 if side == "Left" else -0.008)  # stopy pod biodrami: proste kolana w podglądzie z boku
 			target = target.lerp(sup_pos, _stand_w)
 			rest_gb = rest_gb.orthonormalized().slerp(support.basis, _stand_w)
 			var outward := -1.0 if side == "Left" else 1.0
 			pole = pole.lerp(Basis(Vector3.UP, -outward * deg_to_rad(3.0)) * Vector3.RIGHT, _stand_w)
+		# praca nóg w akcjach: przesunięcia stóp narastają i gasną z wagą nakładki
+		var left: bool = side == "Left"
+		if _throw_w > 0.001:
+			var stay := _throw_w * (1.0 - smoothstep(0.05, 0.35, moving))
+			var step := smoothstep(0.08, 0.52, _throw_u) * stay
+			var wind := smoothstep(0.0, 0.28, _throw_u) * (1.0 - smoothstep(0.32, 0.52, _throw_u)) * stay
+			target.x += 0.35 * step - 0.04 * wind if left else -0.22 * step - 0.14 * wind
+			if not left:
+				tilt -= deg_to_rad(8.0) * step
+			# w biegu: wyrzut na przedniej lewej stopie; krok klipu zostaje widoczny
+			var lunge_w := smoothstep(0.44, 0.54, _throw_u) * (1.0 - smoothstep(0.62, 0.90, _throw_u)) * _throw_w * smoothstep(0.35, 0.8, moving) * 0.5
+			target.x = lerpf(target.x, _origin_x + (0.35 if left else -0.30), lunge_w)
+			target.y = lerpf(target.y, _ankle_y + (0.0 if left else 0.068), lunge_w)
+		if draw_t >= 0.0:
+			var d_sh := sin(PI * clampf(draw_t, 0.0, 1.0)) * _stand_w
+			target += Vector3(0.14 * d_sh, 0.0, 0.0) if left else Vector3(-0.20 * d_sh, 0.0, 0.03 * d_sh)
+		match _act_kind if act_leg > 0.001 else "":
+			"generator":
+				target = target.lerp(Vector3(_origin_x + 0.18, _ankle_y, rest_foot.z - 0.02) if left else Vector3(_origin_x - 0.28, _ankle_y, rest_foot.z + 0.06), act_leg)
+			"barricade":
+				target = target.lerp(Vector3(_origin_x + (0.20 if left else -0.18), _ankle_y, target.z), act_leg)
+			"self_heal":
+				target = target.lerp(Vector3(_origin_x + (0.10 if left else -0.08), _ankle_y, target.z), act_leg)
+		if _stun_s > 0.001 and _down < 0.01:                          # ogłuszenie: chwiejny, szeroki rozkrok
+			target += Vector3(0.16, 0.0, -0.05) * _stun_s if left else Vector3(-0.18, 0.0, 0.08) * _stun_s
+		if kneel_k > 0.001 and _down < 0.01 and _grab_w < 0.01:
+			# przyklęk na prawe kolano: lewa stopa płasko pod kolanem, prawa goleń leży, stopa oparta na czubku buta
+			target = target.lerp(Vector3(_origin_x + 0.34, _ankle_y, rest_foot.z) if left else _kneel_ankle(side, rest_foot.z), kneel_k)
+			pole = pole.normalized().lerp(Vector3(1.0, 0.25, -0.10).normalized() if left else Vector3(0.75, -0.66, 0.05).normalized(), kneel_k)
 		if _clip_w > 0.0:
-			target = _plant_foot(side, target, sum)                     # po pozie postoju: przytrzymana stopa nie sunie do rozkroku postoju
+			target = _plant_foot(side, target, sum) + Vector3(float((_latch[side] as Dictionary).get("pre", 0.0)), 0.0, 0.0)                     # po pozie postoju: przytrzymana stopa nie sunie do rozkroku postoju
 		target = _turn_foot(side, target)                           # zwrot na postoju (A3a): stopy stoją w świecie, potem krok w miejscu
 		_foot_tgt[side] = target
 		target += _hit_step_off(side) * planted                     # krok ratunkowy po ciosie (A1) — tylko w postoju; druga stopa stoi
 		target += _acc_step_off(side) * planted                     # pół kroku tylnej stopy przy strzale z ciężkiej broni (A4)
 		if _terrain_w > 0.001:                                    # stopa na gruncie pod sobą (zbocze, stopień) z nachyleniem do skosu
-			target.y += float(_foot_g[side]) * _terrain_w
+			target.x += float(_foot_pull[side])
+			target.y += float(_foot_g[side]) * _terrain_w + float(_foot_hop[side])
 			tilt += float(_foot_tilt[side]) * _terrain_w
+			if terrain_step_w > 0.001:                                # stroma droga: uniesienie z klipu nie wynosi stopy ponad biodro
+				var top := maxf(_gp(_b[side + "UpLeg"]).origin.y - lerpf(FOOT_UNDER_HIP.y, FOOT_UNDER_HIP.x, _run_shares().x), _ankle_y + float(_foot_g[side]))
+				target.y = lerpf(target.y, minf(target.y, top), terrain_step_w * _terrain_w)
+				if _fit_on:
+					_reach_off[side] = (_reach_slope(side, target) - target) * float(_foot_even[side])
+				target += (_reach_off[side] as Vector3) * _terrain_w
+			else:
+				_reach_off[side] = Vector3.ZERO
+			target.y += _knee_lift_step(side, target, pole, _pose_dt) * _terrain_w
 		if e > 0.001:
 			# upadek: stopy zostają na ziemi, dopóki biodra opadają (kolana się uginają), potem nogi podążają sztywno za ciałem
 			var rigid := _gp(foot).origin
 			target = target.lerp(rigid, smoothstep(0.5, 0.9, e))
-		# R12 P2-1: W statycznym podglądzie bez broni lekko cofamy oś kolana (−pole, bez obrotu `roll_weight`),
-		# co znosi naturalne +4..+7 cm wygięcie spodni w spoczynku Meshy — wszystkie 6 profili bocznych w `aaa_02` stoją prosto i wysoko!
+		# podgląd bez broni: oś kolana cofnięta, co znosi wygięcie nogawek modelu w spoczynku
 		var straight_unarmed := _static_unarmed_idle() and _stand_w > 0.5 and e < 0.001
 		if straight_unarmed:
 			_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, -pole, [], 0.0, 0.99998)
 		else:
 			_two_bone(_b[side + "UpLeg"], _b[side + "Leg"], foot, _leg_len[side][0], _leg_len[side][1], target, pole, _leg_hinge[side], _stand_w)
 		# stopa płasko (z lekkim obrotem czubka); przy upadku obraca się razem z ciałem
-		var flat := Basis(Vector3.BACK, tilt) * rest_gb
+		var flat := (Basis(Vector3.BACK, tilt) * rest_gb).orthonormalized()
+		var stand_b: Basis = (_stand_foot[side] as Transform3D).basis.orthonormalized()
+		if _down < 0.01:
+			var grade := float(_foot_tilt[side]) * _terrain_w
+			if back_low > 0.001:                                  # marsz tyłem w kucaniu: odepchnięcie ze śródstopia, bez zadartych palców
+				var push := lerpf(-4.0, -8.0, smoothstep(-0.05, 0.25, target.x - _origin_x))
+				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(push) + grade) * stand_b).orthonormalized(), back_low)
+			if back_run_w > 0.001:                                # bieg tyłem: tylna stopa ląduje na śródstopiu
+				var land := lerpf(-6.0, -22.0, smoothstep(-0.15, 0.30, _origin_x - target.x))
+				flat = flat.slerp((Basis(Vector3.BACK, deg_to_rad(land) + grade) * stand_b).orthonormalized(), back_run_w)
+			flat = flat.slerp(stand_b, maxf(0.62 * _limp_run(), 0.80 * smoothstep(0.40, 0.54, _throw_u) * (1.0 - smoothstep(0.62, 0.90, _throw_u)) * _throw_w))
+			if _act_kind == "generator":
+				flat = flat.slerp(stand_b, act_leg)
+			if kneel_k > 0.001:
+				flat = flat.slerp(stand_b if side == "Left" else (Basis(Vector3.BACK, KNEEL_FOOT) * stand_b).orthonormalized(), kneel_k)
 		if e > 0.001:
-			flat = _gp(foot).basis.orthonormalized().slerp(flat.orthonormalized(), 1.0 - smoothstep(0.3, 0.8, e))
+			flat = _gp(foot).basis.orthonormalized().slerp(flat, 1.0 - smoothstep(0.3, 0.8, e))
 		_set_global_basis(foot, flat)
 		var toe: int = _leg_toe[side]
-		if toe >= 0 and _stand_w > 0.001:
-			_sk.set_bone_pose_rotation(toe, _sk.get_bone_pose_rotation(toe).slerp(_sk.get_bone_rest(toe).basis.get_rotation_quaternion(), _stand_w))
+		if toe >= 0:
+			var toe_w := maxf(maxf(_stand_w, 0.85 * kneel_k), 0.85 * back_low)
+			if toe_w > 0.001:
+				_sk.set_bone_pose_rotation(toe, _sk.get_bone_pose_rotation(toe).slerp(_sk.get_bone_rest(toe).basis.get_rotation_quaternion(), toe_w))
+			# czubek buta nie wchodzi w ziemię: stopa obraca się wokół kostki w tę stronę, w którą wskazuje but (u klęczącej nogi do tyłu)
+			if _down < 0.01 and _grab_w < 0.01 and not _climbing():
+				var foot_p := _gp(foot).origin
+				var toe_p := _gp(toe).origin
+				# najwyżej wysokość palców w pozie spoczynkowej: na płasko stojąca stopa zostaje płaska
+				var min_toe_y := minf(lerpf(0.042, 0.020, maxf(kneel_k, _back_w)), _sk.get_bone_global_rest(toe).origin.y) + float(_foot_g[side]) * _terrain_w
+				var span_ft := maxf(foot_p.distance_to(toe_p), 0.08)
+				var grade_ft := float(_foot_tilt[side]) * _terrain_w
+				var toe_h := min_toe_y - float(_foot_g[side]) * _terrain_w
+				if toe_p.x >= foot_p.x:                               # na zboczu grunt pod palcami jest niżej albo wyżej niż pod piętą
+					min_toe_y += span_ft * sin(grade_ft)
+				var turn := 0.0
+				if toe_p.y < min_toe_y:
+					turn = asin(clampf((min_toe_y - toe_p.y) / span_ft, 0.0, 0.72)) * (1.0 if toe_p.x >= foot_p.x else -1.0)
+				# stopa na palcach (tylna w kucaniu) pochylona jeszcze o skos: najmniejszy kąt, przy którym palce leżą na linii zbocza, a nie pod nią;
+				# but nie przewraca się poza pion
+				var on_grade := smoothstep(0.05, 0.2, absf(grade_ft)) * (1.0 - kneel_k)
+				if on_grade > 0.0:
+					var g_ft := float(_foot_g[side]) * _terrain_w           # but obraca się wokół kostki, więc linia zbocza pod nią leży niżej
+					var low_at := grade_ft + asin(clampf((maxf(toe_h, _sk.get_bone_global_rest(toe).origin.y) - (foot_p.y - g_ft) * cos(grade_ft) - _ankle_y * (1.0 - cos(grade_ft))) / span_ft, -1.0, 1.0))
+					turn = lerpf(turn, maxf(wrapf(low_at - atan2(toe_p.y - foot_p.y, toe_p.x - foot_p.x), -PI, PI), 0.0), on_grade)
+					# but leży na zboczu: palce prosto, a nie zadarte jak w klipie, w którym noga stoi na czubku
+					var lying := on_grade * (1.0 - smoothstep(0.02, 0.10, foot_p.y - g_ft - _ankle_y))
+					_sk.set_bone_pose_rotation(toe, _sk.get_bone_pose_rotation(toe).slerp(_sk.get_bone_rest(toe).basis.get_rotation_quaternion(), lying))
+				if absf(turn) > 0.0001:
+					_rot_world(foot, Vector3.BACK, turn)
+		_leg_clear(side, target, pole, kneel_k, _pose_dt)
+	_hip_lift(_pose_dt)
+	_swing_clear(_pose_dt)
+	_foot_latch(_pose_dt)
+	_foot_carry(_pose_dt)
+
+const KNEEL_KNEE_Y := 0.075                  ## m: środek kolana nad ziemią w przyklęku
+const KNEEL_ANKLE_Y := 0.150                 ## m: kostka klęczącej nogi (stopa na czubku buta)
+const KNEEL_FOOT := -2.27                    ## rad: obrót tej stopy względem postawy (czubek w dół i do tyłu)
+
+## Kostka klęczącej nogi: kolano leży na ziemi pod biodrem (albo przed nim, gdy biodra są niżej niż długość uda), goleń biegnie od niego do tyłu.
+func _kneel_ankle(side: String, z: float) -> Vector3:
+	var hip := _gp(_b[side + "UpLeg"]).origin
+	var th: float = _leg_len[side][0]
+	var sh: float = _leg_len[side][1]
+	var kx := hip.x + sqrt(maxf(th * th - (hip.y - KNEEL_KNEE_Y) * (hip.y - KNEEL_KNEE_Y), 0.0))
+	return Vector3(kx - sqrt(maxf(sh * sh - (KNEEL_ANKLE_Y - KNEEL_KNEE_Y) * (KNEEL_ANKLE_Y - KNEEL_KNEE_Y), 0.0)), KNEEL_ANKLE_Y, z)
 
 ## Podczas przeładowania tułów i broń schodzą ku dłoniom; skrajne celowanie nie chowa chwytu za plecami.
 func _reload_pose_theta(theta: float) -> float:
@@ -4691,61 +8081,56 @@ func _pickaxe_strike(gx: Transform3D, theta: float) -> Transform3D:
 
 ## Broń wokół barku: dłoń tylna obejmuje chwyt (grzbietem do kamery, palce wzdłuż broni), przednia podchodzi pod łoże (broń dwuręczna), sięga po
 ## magazynek przy przeładowaniu, przy pistolecie dokłada się do chwytu, a przy broni białej zwisa. Gdy łoże jest za daleko, broń jest wsuwana ku ciału.
-## Ustawia też `muzzle_px` / `grip_px` — punkty MODELU dla efektów; rozgrywka liczy swoje z `aim_points`.
+## Najpierw powstaje poza strzelecka dopasowana do obu rąk, potem z wagami wchodzą na nią nakładki, w których broń trzyma jedna ręka
+## (skaner, ogłuszenie, rzut, dobycie, czyszczenie). Ustawia też `muzzle_px` / `grip_px` — punkty MODELU dla efektów; rozgrywka liczy swoje
+## z `aim_points`.
 func _pose_arms(theta: float) -> void:
 	theta = _reload_pose_theta(theta)
 	var sr := _gp(_b["RightArm"]).origin
 	var sl := _gp(_b["LeftArm"]).origin
 	var swinging := not _mc.is_empty()
 	var wp: Dictionary = WEAPON_POSE.get(_gun_key, {})
-	var wpa: Dictionary = {} if swinging else wp
 	var pistol := String(wp.get("reload", "")) == "pistol"
+	var two := (_hands == 2 or pistol) and not swinging
+	var u := clampf(reload_t, 0.0, 1.0)
+	var rl_env := smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.86, 1.0, u))
+	var steady := 1.0 - _fire_hold                             # strzał trzyma broń na linii celowania mimo nakładek
+	var limp := 0.0 if swinging else _limp_a * steady
+	var scream := 0.0 if swinging else _scream_w * steady
+	var stun := 0.0 if swinging else _stun_a * steady
 	# broń biała w spoczynku: garda — ostrze uniesione, dłoń przed piersią; cios wychodzi z gardy i do niej wraca (bez gardy ostrze sterczało poziomo spod brody)
 	var guard := 0.0
 	if _hands == 1 and not pistol:
-		guard = 1.0 - smoothstep(0.0, 0.14, swing_t) + smoothstep(0.8, 1.0, swing_t) if swinging else 1.0
-	var aim_t := theta - (float(_mc["ang"]) if swinging else gun_extra) + MELEE_GUARD * guard
+		guard = 1.0 - smoothstep(0.0, 0.12, swing_t) + smoothstep(0.8, 1.0, swing_t) if swinging else 1.0
+	var aim_t := theta * float(_mc["aim"]) + deg_to_rad(float(_mc["blade"])) if swinging else theta
+	aim_t = lerpf(aim_t, theta * 0.5 + MELEE_GUARD, guard) - (0.0 if swinging else gun_extra)
 	if not swinging:
-		if reload_t >= 0.0 and wpa.has("reload"):
-			var u := clampf(reload_t, 0.0, 1.0)
-			aim_t = theta - _reload_tilt("bolt" if reload_variant == Motion.CLEAR else String(wpa["reload"]), u)   # pochylenie broni wg rodzaju przeładowania (zamiast jednej sinusoidy)
+		if reload_t >= 0.0 and wp.has("reload"):
+			aim_t = theta - _reload_tilt("clear" if reload_variant == Motion.CLEAR else String(wp["reload"]), u)
 		aim_t += _recoil_offset().y       # wznos lufy po strzale
-	var gun_b := Basis(Vector3.BACK, aim_t)
-	var radial := lerpf(float(_mc["rad"]) if swinging else float(wpa.get("radial", 0.30)), 0.25, guard)
-	var perp := lerpf(0.11 if swinging else float(wpa.get("perp", 0.11)), 0.30, guard)
-	var two := (_hands == 2 or pistol) and not swinging
-	var hd := lerpf(aim_t, theta, guard) if swinging else theta    # przy ciosie dłoń wędruje po łuku wokół barku (razem z ostrzem)
+	var wpa: Dictionary = {} if swinging else wp
+	var radial := float(wpa.get("radial", 0.30))
+	var perp := float(wpa.get("perp", 0.11))
+	var wade := 0.0 if swinging else clampf(wade_depth / 0.25, 0.0, 1.0)      # brodzenie: broń wyżej nad lustrem wody
+	perp -= 0.070 * wade
+	var hd := theta
 	if reload_t >= 0.0:
 		hd = aim_t
-		radial = lerpf(radial, 0.45 if pistol else 0.35, sin(PI * clampf(reload_t, 0.0, 1.0)))
+		radial = lerpf(radial, float(RELOAD_RADIAL.get(_gun_key, 0.32)), sin(PI * u))
+	var moving := _run_shares()
 	# broń palna trzyma się pozy nominalnej (tej, z której rozgrywka liczy wylot), a ruch barku z animacji — krok, kołysanie, odrzut ciała, trafienie —
 	# przechodzi na nią tylko w części: ciało pracuje pod bronią, ręce to wybierają, a lufa zostaje przy torze pocisku
 	var anchor := sr
 	var anchor_l := sl
+	var ahead := 0.0                                              # m: o tyle bark wysuwa broń przed wylot z rozgrywki
 	if _hands == 2 or pistol:
-		var wsum := 0.0
-		for n in AW_STATES:
-			wsum += float(_aw.get(n, 0.0))
-		var wc := (float(_aw.get("crouch", 0.0)) + float(_aw.get("crouch_walk", 0.0))) / maxf(wsum, 0.0001)
-		var base: Array = _nominal_shoulders(theta, false, wp)             # barki, z których rozgrywka liczy wylot (zwrot jak w prawo)
-		var now: Array = _nominal_shoulders(theta, false, wp, _cam_c)      # barki nominalne przy obecnym zwrocie tułowia
-		if wc > 0.001:
-			var bc := _nominal_shoulders(theta, true, wp)
-			var nc := _nominal_shoulders(theta, true, wp, _cam_c)
-			for k in 2:
-				base[k] = (base[k] as Vector3).lerp(bc[k], wc)
-				now[k] = (now[k] as Vector3).lerp(nc[k], wc)
+		var wc: float = moving.z
+		var base := _nominal_mix(theta, wc, wp)                           # barki, z których rozgrywka liczy wylot (zwrot jak w prawo)
+		var now := _nominal_mix(theta, wc, wp, _yaw_c)                    # barki nominalne przy obecnym zwrocie tułowia
+		for k in 2:
+			now[k] = (now[k] as Vector3) - Vector3(_knelt, 0.0, 0.0)
 		# stałe przesunięcie barków od zwrotu tułowia wybierają ręce (broń zostaje przy wylocie rozgrywki); z ruchu animacji broń bierze część
 		var fol := float(wp.get("follow", GUN_FOLLOW))
-		# w biegu z karabinkiem w dołku barkowym bark idzie do przodu o ~15 cm — zwiększenie `follow` przy poziomym celowaniu
-		# trzyma kolbę w barku zamiast wbijać zamek pod brodę i łamać prawy nadgarstek do 85°!
-		if not swinging and bool(wpa.get("shoulder", false)):
-			var w_rsum_f := 0.0
-			for n in AW_STATES:
-				w_rsum_f += float(_aw.get(n, 0.0))
-			var wrun_f := float(_aw.get("run", 0.0)) / maxf(w_rsum_f, 0.0001)
-			var w_horiz_f := 1.0 - smoothstep(0.25, 0.65, absf(sin(theta)))
-			fol = lerpf(fol, 0.94, wrun_f * w_horiz_f)
 		# strzał (przegląd animacji 2026-12-08, P5): w klatce strzału i tuż po niej cały ruch barku wybierają ręce — w biegu bark buja się
 		# z krokiem, a połowa tego ruchu na broni dawała w klatce strzału lufę 1,5–2,2 px od wylotu pocisku (P-64 przy wyciągniętych rękach do 3,4 px).
 		# Przy serii broń trzyma tor pocisku, ciało pracuje pod nią; po serii w SHOT_STEADY wraca do zwykłego `follow`.
@@ -4757,62 +8142,418 @@ func _pose_arms(theta: float) -> void:
 		var acc_k := 1.0 - smoothstep(0.35, 0.5, fire_t) if fire_t >= 0.0 else 0.0
 		anchor = (base[0] as Vector3) + (sr - _hr_dsr * keep - _acc_dsr * acc_k - (now[0] as Vector3)) * fol
 		anchor_l = (base[1] as Vector3) + (sl - _hr_dsl * keep - _acc_dsl * acc_k - (now[1] as Vector3)) * fol
-	# W przeładowaniu lewa dłoń opuszcza łoże: nominalny test tego chwytu cofał pistolet w tułów.
+		ahead = maxf((anchor - (base[0] as Vector3)).dot(Vector3.RIGHT.rotated(Vector3.BACK, aim_t)), 0.0)
+	var gun_b := Basis(Vector3.BACK, aim_t)
 	var rear := _gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, two, _cam_c)
 	if reload_t >= 0.0:
-		var free_rear := _gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, false, _cam_c)
-		rear = rear.lerp(free_rear, sin(PI * clampf(reload_t, 0.0, 1.0)))
+		# w przeładowaniu lewa dłoń opuszcza łoże: nominalny test tego chwytu cofał pistolet w tułów
+		rear = rear.lerp(_gun_origin(anchor, anchor_l, hd, gun_b, radial, perp, _gun_info, wpa, false, _cam_c), sin(PI * u))
+	if swinging:                                                  # tor dłoni wokół barku z danych ciosu
+		rear = sr - gun_b * (_gun_info["grip"] as Vector3) + Basis(Vector3.BACK, theta * MELEE_AIM.x * float(_mc["aim"])) * (_mc["hand"] as Vector3)
+	if guard > 0.0:
+		var up_g := sin(theta)                                    # celując w górę tułów odchyla się do tyłu, więc ręka sięga dalej
+		var held := sr - gun_b * (_gun_info["grip"] as Vector3)
+		# łukiem wokół barku: na skróty dłoń mijałaby staw o kilkanaście centymetrów, a łokieć przeskakiwał
+		rear = held + (rear - held).slerp(MELEE_HOLD + Vector3(0.09 * maxf(up_g, 0.0), 0.06 * up_g, 0.0), guard)
+	var low := maxf(limp, scream)
+	if low > 0.001:
+		# kolba zdjęta z barku: utykający niesie broń nisko przy biodrze i kiwa lufą z krokiem, krzyczący opuszcza ją i odsłania twarz
+		var lm := limp / low
+		var sc := scream / low
+		var bob := pow(maxf(0.0, sin(_phase)), 0.80)
+		var aim_f := lerpf(aim_t - deg_to_rad(8.0 + 16.0 * bob) * lm, deg_to_rad(-38.0), sc)
+		var free_b := Basis(Vector3.BACK, aim_f)
+		var free := _gun_origin(anchor, anchor_l, hd, free_b, lerpf(0.30 + 0.055 * lm, 0.32, sc), lerpf(0.11 + (0.155 + 0.042 * bob) * lm, 0.36, sc),
+			_gun_info, {}, two, _cam_c)
+		free += Vector3(0.025, -0.045, 0.048) * lm + Vector3(0.06, -0.14, 0.04) * sc
+		gun_b = Basis(Vector3.BACK, lerpf(aim_t, aim_f, low))
+		rear = rear.lerp(free, low)
 	rear -= gun_b.x * (_recoil_offset().x + minf(gun_kick_px, 0.0) / WP_PER_M * 0.6)
 	if charge_t > 0.0:                                            # ładowanie szyny: drżenie trzymanej broni
 		rear += Vector3(randf() - 0.5, randf() - 0.5, 0.0) * 0.018 * charge_t
 	var gx := Transform3D(gun_b, rear)
-	if not swinging and bool(wpa.get("shoulder", false)):
-		# R11 P1-5: W biegu przy celowaniu poziomym przesuń karabinek lekko w przód, w dół i NA ZEWNĄTRZ do dołka prawego barku — kolba i zamek NIGDY nie wchodzą w szyję ani obojczyk!
-		var w_rsum := 0.0
-		for n in AW_STATES:
-			w_rsum += float(_aw.get(n, 0.0))
-		var wrun := float(_aw.get("run", 0.0)) / maxf(w_rsum, 0.0001)
-		var w_horiz := 1.0 - smoothstep(0.25, 0.65, absf(sin(theta)))
-		if wrun > 0.01 and w_horiz > 0.01 and reload_t < 0.0:
-			var w_clr := wrun * w_horiz
-			var is_fem_r := _char_name.begins_with("female")
-			var is_mag_r := String(wpa.get("reload", "")) == "mag"
-			# R12 P1-5: W biegu karabinek (`mag`) niżej i dalej w przód — komora zamkowa całkowicie mija brodę, a kolba siedzi w dołku barkowym poniżej obojczyka! (`srut8` bez zmian!)
-			var run_fwd := (0.068 if is_fem_r else 0.048) if is_mag_r else 0.038
-			var run_dy := (-0.046 if is_fem_r else -0.028) if is_mag_r else -0.018
-			var run_out := ((0.044 if is_fem_r else 0.024) if is_mag_r else (0.036 if is_fem_r else 0.020)) * _cam_c
-			gx.origin += gun_b.x * (run_fwd * w_clr) + Vector3(0.0, run_dy, run_out) * w_clr
-	if swinging and _gun_key == "kilof":
+	var draw_env := smoothstep(0.0, 0.12, draw_t) * (1.0 - smoothstep(0.80, 0.98, draw_t)) if draw_t >= 0.0 and not swinging else 0.0
+	if not swinging:
+		var carry := 1.0 - rl_env
+		var step := sin(_back_ph * TAU * 2.0) * steady
+		gx.origin += (Vector3(0.020, -0.004 + 0.014 * step, -0.010 * _cam_c) * moving.y + Vector3(0.0, 0.016 * step, 0.0) * moving.x) * _back_w * carry
+		gx.origin.y += 0.095 * wade * carry
+		if pistol and _mantle_hand_w() > 0.0:
+			var m_pw := _mantle_hand_w()
+			gx.basis = Basis(Vector3.BACK, deg_to_rad(4.0) * m_pw) * gx.basis
+			gx.origin += Vector3(-0.04, 0.06, 0.14) * m_pw
+		if reload_t >= 0.0 and RELOAD_SHIFT.has(_gun_key):
+			if _gun_key == "gniew4":                                  # druciana kolba przechodzi pod pachą, zamiast ciąć bark
+				gx.basis = Basis(Vector3.UP, deg_to_rad(-12.0) * rl_env) * gx.basis
+			gx.origin += (RELOAD_SHIFT[_gun_key] as Vector3) * rl_env
+		elif cycle_t >= 0.0 and _gun_key == "srut8":
+			gx.origin += Vector3(-0.010, 0.024, -0.006) * sin(PI * clampf(cycle_t, 0.0, 1.0))
+		if _hands == 2:
+			# stopka w dołku barkowym także w głąb: z nominalnej głębokości broń przechodziła przez twarz
+			gx.origin.z += maxf(sr.z - (POCKET_Z.y if _char_name.ends_with("hazmat") else POCKET_Z.x) - gx.origin.z, 0.0) * carry
+			_seat_w = _long_w * carry * (1.0 - draw_env) * (1.0 - _gun_away)
+			# nad wodą broń unosi się tylko tyle, żeby stopka kolby nie wyszła nad bark
+			gx.origin -= gun_b.y * clampf((gx.origin - sr).dot(gun_b.y) - WADE_SEAT, 0.0, 0.165 * wade) * _seat_w
+			var gap := (gx.origin - sr).dot(gun_b.x) + _butt_x() - SEAT.x
+			gx.origin -= gun_b.x * clampf(gap - SEAT.z, 0.0, ahead + WADE_BACK * wade) * _seat_w
+			# bark nie podchodzi do chwytu bliżej, niż składa się ręka; gdy to nie wystarcza, broń idzie na zewnątrz, a nie w głąb przez twarz
+			var near := _right_weapon_hand(gx, wp).origin - sr
+			var along := near.dot(gun_b.x)
+			var fold := _arm_fold("Right") ** 2
+			_seat_shoulder(gun_b.x, clampf(minf(gap, along - sqrt(maxf(fold - near.length_squared() + along * along, 0.0))), -SEAT.z, SEAT.z) * _seat_w)
+			near += sr - _gp(_b["RightArm"]).origin
+			gx.origin.z += maxf(sqrt(maxf(fold - near.x * near.x - near.y * near.y, 0.0)) - near.z, 0.0) * carry
+	elif _gun_key == "kilof":
 		gx = _pickaxe_strike(gx, theta)
-	gx = _fit_weapon_grips(gx, wp, pistol, two)
+	if bow.brace < 1.0:
+		gx = _fit_weapon_grips(gx, wp, pistol, two)
+	if bow.brace > 0.0:
+		gx = _bow_brace(gx, moving)
+	# broń w jednej ręce
+	var scan := _scan_w if pistol and not swinging else 0.0
+	if not swinging:
+		if scan > 0.0:
+			gx = _mix(gx, Transform3D(Basis(Vector3.UP, deg_to_rad(-10.0)) * Basis(Vector3.BACK, deg_to_rad(-28.0)), sr + Vector3(0.38, -0.26, 0.34)), scan)
+		if stun > 0.0:                                            # broń zwisa w prawej dłoni po zewnętrznej stronie uda
+			gx = _mix(gx, Transform3D(Basis(Vector3.UP, deg_to_rad(-16.0)) * Basis(Vector3.BACK, deg_to_rad(-82.0)), sr + Vector3(0.18, -0.44, 0.34)), stun)
+		var mw := _mantle_hand_w() * steady
+		if _hands == 2 and mw > 0.0:                              # podciąganie: broń długa w prawej dłoni przy boku, lufą w dół, kolba za łokciem
+			gx = _mix(gx, Transform3D(Basis(Vector3.UP, deg_to_rad(-12.0)) * Basis(Vector3.BACK, deg_to_rad(-55.0)), sr + Vector3(0.20, -0.30, 0.24)), mw)
+		if _throw_w > 0.0:                                        # broń zostaje w lewej dłoni
+			var low_b := Basis(Vector3.UP, deg_to_rad(-12.0)) * Basis(Vector3.BACK, deg_to_rad(-38.0))
+			var low_at := Vector3(0.28, -0.28, -0.12)
+			if _hands == 2:                                       # broń długa zwisa na zewnątrz lewego ramienia i idzie za skrętem tułowia, więc kolba mija plecak
+				low_b = _chest_basis() * Basis(Vector3.UP, deg_to_rad(-8.0)) * Basis(Vector3.BACK, deg_to_rad(-66.0))
+				low_at = _chest_basis() * Vector3(0.265, -0.83, -0.32) * (float(_arm_len["Left"][0]) + float(_arm_len["Left"][1]))
+			gx = _mix(gx, Transform3D(low_b, sl + low_at - low_b * (_gun_info["hold" if _hands == 2 else "grip"] as Vector3)), _throw_w)
+		if draw_t >= 0.0:
+			gx = _draw_gun(gx, sl)
+		if _act_kind == "cleankit":
+			gx = _mix(gx, _clean_gun(pistol), _act_w)
+	_gun_hold_xf = gx
 	if _gun != null:
 		_gun.transform = gx
-		if _gun_n != null:
-			_gun_n.transform = gx
-	var rh := _right_weapon_hand(gx, wp)
 	# łokcie pod bronią w jej układzie i do przodu: przy celowaniu w górę kierunek wygięcia obraca się razem z lufą i wychodzi przed tułów —
 	# ze stałym „w dół i do tyłu” łokieć przy stromym kącie przeskakiwał za głowę (prawy od ok. 65°, lewy od ok. 50°); w dół bez zmian
 	var up := maxf(theta, 0.0)
-	var elbow_b := Basis(Vector3.BACK, up)
-	var elbow_fwd := Vector3(ELBOW_AIM_FWD * sin(up), 0.0, 0.0)
-	var pole_r := Vector3(-0.22, -0.90, 0.78).lerp(Vector3(-0.36, -1.0, 0.65), smoothstep(0.55, 0.92, sin(up)))
-	_grip_arm("Right", rh, elbow_b * pole_r + elbow_fwd, pistol)
-	_set_hand("Right", rh.basis)
-	_curl["Right"] = 1.0                                          # dłoń tylna obejmuje chwyt / rękojeść
+	var up_r := up * (1.0 - maxf(guard, draw_env if pistol else 0.0))            # prawy w gardzie i przy sięganiu do kabury nie idzie za celem w górę
+	var pole_r := Vector3(-0.22, -0.90, 0.78).lerp(Vector3(-0.36, -1.0, 0.65), smoothstep(0.55, 0.92, sin(up_r)))
+	pole_r = pole_r.lerp(Vector3(-0.24, -0.78, 0.92), moving.y * _back_w)       # marsz w kucaniu tyłem: przedramię omija prawe kolano
+	pole_r = pole_r.lerp(BOW_POLE, bow.brace)                                    # naciąg kuszy: łokieć szeroko na zewnątrz kolby
+	pole_r = pole_r.lerp(Vector3(-0.42, -0.95, 0.55), maxf(stun, draw_env if draw_t < STOW_AT and not pistol else 0.0))
+	var melee := not pistol and not _long_gun(_gun_key)
+	if draw_t >= 0.0 and melee:
+		pole_r = pole_r.lerp(_chest_basis() * DRAW_POLE_BACK, smoothstep(0.02, 0.24, draw_t) * (1.0 - smoothstep(0.56, DRAW_UP, draw_t)))
+	elif pistol or draw_t >= STOW_AT:
+		pole_r = pole_r.lerp(DRAW_POLE_HIP, smoothstep(0.08, 0.27, draw_t) if draw_t < STOW_AT else 1.0 - smoothstep(STOW_AT, DRAW_UP, draw_t))
+	_pole_free = maxf(stun, draw_env * (1.0 - smoothstep(0.50, 0.70, draw_t)) if melee else draw_env)      # dłoń z bronią białą schodzi do ciała: nadgarstek znów prowadzi łokieć, bo sam biegun leży tam prawie w osi ręki
+	if swinging and _gun_key == "maczeta":
+		pole_r = pole_r.lerp(SLASH_POLE, smoothstep(0.16, 0.34, swing_t) * (1.0 - smoothstep(0.66, 0.90, swing_t)))
+	var clav := (1.0 - rl_env) * (1.0 - draw_env) * (1.0 - scan) if pistol else 0.0      # oburącz z przodu barki idą za dłońmi
+	var rh := _right_weapon_hand(gx, wp)
+	_grip_arm("Right", rh, Basis(Vector3.BACK, up_r) * pole_r + Vector3(ELBOW_AIM_FWD * sin(up_r), 0.0, 0.0), clav)
+	var bow_held := _gun_key == "ciegno6"
+	_set_hand("Right", rh.basis, 1.0, 0.55, BOW_TWIST["Right"] if bow_held else MELEE_TWIST if melee else Vector2.ZERO)
+	_curl["Right"] = 1.0
 	if swinging or _gun_key == "kilof":
-		_pose_left_melee(gx, "chop" if _gun_key == "kilof" else "slash")
+		_pose_left_melee(gx, "chop" if _gun_key == "kilof" else "slash", theta)
 	elif two:
 		var left_pose := _left_weapon_pose(gx, wp, pistol)
 		var lh: Transform3D = left_pose[0]
 		var keep: float = left_pose[1]
 		var pole_l := Vector3(-0.22, -0.95, -0.58) if pistol else Vector3(0.20, -0.88, -0.84)
-		_grip_arm("Left", lh, elbow_b * pole_l + elbow_fwd, pistol)
-		_set_hand("Left", lh.basis, keep)
-		_curl["Left"] = lerpf(0.45, 0.98 if pistol else CURL_HOLD, keep)
+		if reload_t >= 0.0:
+			if reload_variant == Motion.CLEAR or reload_variant == Motion.EMPTY:
+				pole_l = pole_l.lerp(Vector3(-0.18, -0.96, -0.22), rl_env)
+		pole_l = pole_l.lerp(Vector3(0.10, -0.96, -0.26), bow.brace)       # kusza przy biodrze: łokieć pod łożem
+		_grip_arm("Left", lh, Basis(Vector3.BACK, up) * pole_l + Vector3(ELBOW_AIM_FWD * sin(up), 0.0, 0.0), clav)
+		_set_hand("Left", lh.basis, keep, 0.55, BOW_TWIST["Left"] if bow_held else Vector2.ZERO)
+		_curl["Left"] = left_pose[2]
 	else:
 		_pose_left_relaxed()
+		if _throw_w > 0.0:
+			_reach("Left", _hand_target("Left", gx, _gun_info["grip"], _wrist_dir(wp), Vector3.FORWARD, GRIP_HALF), Vector3(-0.22, -0.95, -0.58), _throw_w, 1.0)
+	_pole_free = 0.0
+	_seat_w = 0.0
+	if not swinging:
+		_free_left_hand(sl, two, stun)
+		if draw_t >= 0.0:
+			_draw_hands(sl, draw_env)
 	muzzle_px = _to_px(gx * (_gun_info["muzzle"] as Vector3))
 	grip_px = _to_px(gx.origin)
+
+## Kolba w przeładowaniu: przesunięcie broni (m), które trzyma ją w dołku barkowym i z dala od masek oraz węży; promień od barku.
+const RELOAD_SHIFT := {
+	"m83": Vector3(-0.050, -0.010, -0.022), "sokol6": Vector3(-0.050, -0.010, -0.022), "spread12": Vector3(-0.012, 0.000, -0.010),
+	"hkm9": Vector3(-0.022, -0.016, 0.058), "gniew4": Vector3(-0.015, -0.048, 0.072), "srut8": Vector3(-0.028, 0.008, -0.012),
+	"widmo1": Vector3(0.080, -0.035, 0.075),
+}
+const RELOAD_RADIAL := {"p64": 0.45, "hkm9": 0.38, "gniew4": 0.39}
+
+static func _mix(a: Transform3D, b: Transform3D, w: float) -> Transform3D:
+	return a if w <= 0.0 else (b if w >= 1.0 else a.interpolate_with(b, w))
+
+## Nakładka na rękę: z bieżącej pozy do dłoni `to` z wagą `w`. `hand_w` — ile orientacji `to` dostaje dłoń (reszta idzie za przedramieniem).
+func _reach(side: String, to: Transform3D, pole: Vector3, w: float, curl: float, hand_w := 1.0) -> void:
+	if w <= 0.0 or not _hand.has(side):
+		return
+	_hand_twist.erase(side)                                       # wracając na kuszę dłoń zaczyna od zwykłego zakresu skrętu, jak w tej nakładce
+	var hand := _gp(_b[side + "Hand"])
+	var arm := _gp(_b[side + "Arm"]).origin
+	var elbow := _gp(_b[side + "ForeArm"]).origin - arm
+	var line := (hand.origin - arm).normalized()
+	var bend := elbow - line * elbow.dot(line)
+	var pole_w := pole.normalized()
+	if bend.length() > 0.01:
+		pole_w = bend.normalized().lerp(pole_w, w)
+	var clav: int = _b[side + "Shoulder"]
+	if clav >= 0:
+		_sk.set_bone_pose_rotation(clav, _sk.get_bone_pose_rotation(clav).slerp(_sk.get_bone_rest(clav).basis.get_rotation_quaternion(), w))
+	var pos := hand.origin.lerp(to.origin, w)
+	var shoulder := _grip_shoulder(side, pos, 0.0)
+	_reach_clavicle(side, pos, float(shoulder[1]) * w, shoulder[2])
+	_arm_ik(side, pos, pole_w)
+	_set_hand(side, hand.basis.orthonormalized().slerp(to.basis.orthonormalized(), w), lerpf(1.0, hand_w, w))
+	_curl[side] = lerpf(_curl[side], curl, w)
+
+## Dłoń otwarta albo zaciśnięta w układzie postaci: środek `palm`, palce `fw`, grzbiet `bw`.
+func _palm_at(side: String, palm: Vector3, fw: Vector3, bw: Vector3, off := 0.0) -> Transform3D:
+	return _hand_target(side, Transform3D.IDENTITY, palm, fw, bw.normalized(), off)
+
+## Lewa ręka zdjęta z broni: krawędź pomostu, podciągnięcie, osłona twarzy przy ogłuszeniu, skaner.
+func _free_left_hand(sl: Vector3, two: bool, stun: float) -> void:
+	var reach_l: float = float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
+	if two:                                                       # bez broni oburęcznej krawędzi sięga `_pose_relaxed_arm`
+		var mhw := _mantle_hand_w()
+		if mhw > 0.0:
+			var fw := Vector3(0.15, -0.25, -0.95).normalized()
+			var edge := _palm_at("Left", Vector3.ZERO, fw, Vector3.UP)
+			_reach("Left", Transform3D(edge.basis, _mantle_hand(sl, reach_l)), Vector3(-0.30, -0.90, -0.35), mhw, 0.84, 0.92)
+		elif climb_t >= 0.0:
+			_reach("Left", Transform3D(Basis.IDENTITY, sl + Vector3(0.20, -reach_l * 0.97, 0.08)), Vector3(-0.22, -0.95, -0.58), sin(PI * clampf(climb_t, 0.0, 1.0)), 0.5, 0.0)
+	if stun > 0.0:
+		var brow := _palm_at("Left", Vector3.ZERO, Vector3(0.12, 0.94, 0.32).normalized(), Vector3(0.95, -0.18, -0.25))
+		_reach("Left", Transform3D(brow.basis, _gp(_b["Head"]).origin + Vector3(0.082, 0.052, 0.020)), Vector3(0.55, -0.35, -0.75), stun, 0.42, 0.90)
+	if _scan_w > 0.0:
+		var sway := Vector3(0.0, sin(_time * 1.3) * 0.008, sin(_time * 2.4) * 0.014)
+		_reach("Left", Transform3D(Basis.IDENTITY, sl + Vector3(0.36, 0.02, -0.06) + sway), Vector3(-0.22, -0.94, -0.38), _scan_w, 0.86, 0.05)
+
+# ---------------------------------------------------------------- dobycie w dwóch fazach
+
+const DRAW_UP := 0.80                        ## faza `draw_t`, w której krótka broń jest już w pozycji strzeleckiej
+const DRAW_POLE_HIP := Vector3(-0.90, -0.44, 0.05)       ## łokieć przy sięganiu do kabury: do tyłu, przy żebrach
+const DRAW_POLE_BACK := Vector3(-0.30, -0.60, 0.75)      ## łokieć przy sięganiu za prawy bark (układ klatki): w dół i na zewnątrz
+## Fazy `draw_t` toru broni długiej: [odkładanie od, do, wyjmowanie od, do]; druga czwórka — zamiana dwóch broni długich (jedna ręka, po kolei).
+const LONG_T := [[0.0, 0.68, 0.24, 0.88], [0.0, 0.48, 0.48, 0.97]]
+## Tor broni długiej między pozycją strzelecką (0) a plecami (1): lewa dłoń zdejmuje ją przed lewy bark lufą w górę, niesie w opuszczonej ręce
+## i wystawia za siebie po zewnętrznej stronie ciała; od LONG_LET broń idzie na plecy sama. Lufa mija rękę od strony tułowia, a łokieć zostaje
+## pod barkiem i przy boku wskazuje do tyłu: tak ramię się nie skręca. Układ klatki piersiowej (x przód, y góra, z prawo):
+## [faza, środek chwytu od lewego barku (długości ręki), lufa, przyrządy, łokieć, palce, grzbiet dłoni].
+const LONG_PATH := [
+	[0.00, Vector3(0.86, 0.12, 0.24), Vector3(0.55, 0.83, 0.0), Vector3(-0.83, 0.55, 0.0), Vector3(0.0, -0.80, -0.60), Vector3(0.30, 0.20, 0.90), Vector3(0.40, -0.90, 0.0)],
+	[0.16, Vector3(0.84, 0.06, 0.10), Vector3(0.38, 0.92, 0.02), Vector3(-0.92, 0.38, 0.10), Vector3(-0.05, -0.75, -0.65), Vector3(0.45, 0.20, 0.85), Vector3(0.60, -0.50, -0.45)],
+	[0.26, Vector3(0.66, -0.12, -0.22), Vector3(0.18, 0.98, 0.06), Vector3(-0.88, 0.22, 0.30), Vector3(-0.10, -0.70, -0.70), Vector3(0.60, 0.20, 0.75), Vector3(0.70, -0.10, -0.70)],
+	[0.45, Vector3(0.36, -0.77, -0.32), Vector3(0.78, 0.62, 0.04), Vector3(-0.50, 0.66, 0.55), Vector3(-0.60, -0.05, -0.80), Vector3(0.55, -0.60, 0.37), Vector3(0.10, -0.45, -0.88)],
+	[0.52, Vector3(0.03, -0.96, -0.23), Vector3(0.92, 0.37, 0.15), Vector3(-0.45, 0.60, 0.66), Vector3(-0.75, 0.60, -0.27), Vector3(0.45, -0.86, 0.25), Vector3(0.05, -0.25, -0.96)],
+	[0.68, Vector3(-0.44, -0.85, -0.33), Vector3(0.36, 0.78, 0.51), Vector3(-0.20, -0.10, 0.96), Vector3(-0.53, 0.27, -0.81), Vector3(-0.40, -0.90, 0.10), Vector3(0.26, 0.44, -0.86)],
+	[0.80, Vector3(-0.80, -0.72, -0.36), Vector3(-0.32, 0.94, 0.10), Vector3(0.0, -0.05, 1.00), Vector3(-0.71, 0.42, -0.56), Vector3(-0.85, -0.48, 0.15), Vector3(-0.10, 0.0, -0.99)],
+]
+
+## Chwyt lewej dłoni na broni w drodze między barkiem a plecami: [x przy boku, x na plecach, dół, góra, połowa grubości łoża pod dłonią] —
+## samo łoże, bez przewodów i linek (układ broni, metry, zmierzone na modelach); części, które je zmieniają, mają własne wiersze. Przy boku
+## dłoń leży bliżej lufy, żeby długa broń mijała bark i mieściła się pod pachą; na LR-7 przed zwisającym przewodem, bo przedramię idzie wzdłuż lufy.
+const LONG_GRIP := {
+	"m83": [0.344, 0.324, 0.115, 0.184, 0.020], "spread12": [0.437, 0.302, 0.115, 0.191, 0.020], "srut8": [0.52, 0.35, 0.073, 0.153, 0.028],
+	"sokol6": [0.40, 0.35, 0.097, 0.177, 0.026], "hkm9": [0.46, 0.31, 0.030, 0.183, 0.045], "lr7": [0.50, 0.50, 0.11, 0.18, 0.036],
+	"widmo1": [0.568, 0.35, 0.060, 0.195, 0.043], "ciegno6": [0.60, 0.50, 0.080, 0.154, 0.040],
+	"m83_rpkbar": [0.344, 0.324, 0.081, 0.175, 0.020], "hkm_tank": [0.46, 0.31, 0.016, 0.183, 0.051],
+}
+
+const LONG_CURL := 0.78                                ## zgięcie palców na łożu: opuszki obejmują je z wierzchu, nie przechodzą przez nie
+const LONG_LET := 0.80                                 ## w tej fazie toru dłoń puszcza odkładaną broń i chwyta dobywaną: za plecak ręka sięga tylko ze skręconym ramieniem
+const FREE_HAND := Vector3(-0.10, -1.30, -0.55)        ## przez ten punkt przy udzie pusta lewa ręka idzie na plecy i z powrotem (od barku, długości ręki); leży poza zasięgiem, więc ręka mija bok prawie prosta
+const FREE_POLE := Vector3(-0.3, -0.5, -0.8)           ## łokieć pustej lewej ręki: w dół i do tyłu, przy boku
+
+## Broń biała nad prawym barkiem: ostrze w górę, rękojeść w zasięgu dłoni. Bark w spoczynku, bo ręka na innej broni wysuwa obojczyk do przodu.
+func _over_shoulder(info: Dictionary) -> Transform3D:
+	var c := _chest_basis()
+	var b := c * Basis(Vector3.BACK, deg_to_rad(104.0))
+	var arm := _gp(_b["Spine2"]) * _sk.get_bone_rest(_b["RightShoulder"]) * _sk.get_bone_rest(_b["RightArm"]).origin
+	return Transform3D(b, arm + c * Vector3(0.02, 0.18, 0.12) - b * (info["grip"] as Vector3))
+
+func _chest_basis() -> Basis:
+	return _gp(_b["Spine2"]).basis.orthonormalized() * _acc_back_inv
+
+## Miejsce na broni długiej, które lewa dłoń trzyma w fazie `k`: chwyt pionowy (`hold_v`) albo środek przekroju łoża (LONG_GRIP).
+func _long_grab(info: Dictionary, k: float) -> Vector3:
+	var hold: Vector3 = info["hold"]
+	if info["hold_v"]:                                            # na plecach niżej: ładowarka przy rurze sięga górnej połowy chwytu
+		return hold + Vector3.DOWN * (0.03 * smoothstep(0.25, 0.55, k))
+	var row: Array = LONG_GRIP[info["forend"]]
+	return Vector3(lerpf(lerpf(hold.x, row[0], smoothstep(0.25, 0.55, k)), row[1], smoothstep(0.55, 1.0, k)), (float(row[2]) + float(row[3])) * 0.5, 0.0)
+
+## Układ toru LONG_PATH w fazie `k`: przed ciałem i przy boku pion jest pionem świata (pochylenie tułowia w biegu i kucaniu nie kładzie broni
+## na udach), za plecami — pionem pleców.
+func _long_frame(k: float) -> Basis:
+	var c := _chest_basis()
+	return Basis(Quaternion(c.y, c.y.lerp(Vector3.UP, 1.0 - smoothstep(0.42, 0.92, k)).normalized())) * c
+
+## Broń długa w fazie `k` toru LONG_PATH; `mount` — jej miejsce na plecach. Przed ciałem dłoń unosi ją o tyle, żeby długa kolba przeszła nad udem
+## (w kucaniu wyżej), a przy boku kolba nie schodzi pod ziemię. Broń z chwytem pionowym leży na prawym boku ręki: chwyt w poprzek, w pięści.
+func _long_xf(info: Dictionary, mount: Transform3D, sl: Vector3, k: float) -> Transform3D:
+	var c := _long_frame(k)
+	var low := _run_shares().z
+	var x := _keyed(LONG_PATH, 2, k)
+	x.z += 0.3 * low * smoothstep(0.45, 0.68, k)                  # w kucaniu kolba sięga ziemi: pochylona broń mniej unosi łokieć i mija ramię
+	x = x.normalized()
+	var y := _keyed(LONG_PATH, 3, k)
+	if info["hold_v"]:
+		y = y.lerp(Vector3.BACK, smoothstep(0.0, 0.34, k))
+	y = (y - x * y.dot(x)).normalized()
+	var b := c * Basis(x, y, x.cross(y))
+	var reach: float = float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
+	var butt := float(info["butt"])
+	var lift := 0.8 * maxf((info["hold"] as Vector3).x - butt - 0.60, 0.0) + 0.16 * low
+	var at := sl + c * _keyed(LONG_PATH, 1, k) * reach - b * _long_grab(info, k)
+	at.y += lift * smoothstep(0.0, 0.14, k) * (1.0 - smoothstep(0.28, 0.60, k))
+	at -= c.z * (0.07 * low * smoothstep(0.14, 0.30, k) * (1.0 - smoothstep(0.60, 0.80, k)))
+	if info["hold_v"]:                                            # broń leży między pięścią a udem
+		at += c * Vector3(0.0, 0.10, -0.13) * (smoothstep(0.14, 0.34, k) * (1.0 - smoothstep(0.62, 0.85, k)))
+	at.y += maxf(0.05 - (at + b * Vector3(butt, 0.05, 0.0)).y, 0.0)
+	return _mix(Transform3D(b, at), mount, smoothstep(LONG_LET, 1.0, k))
+
+## Lewa dłoń na broni długiej w fazie `k`: od chwytu strzeleckiego przechodzi na zewnętrzny bok łoża i obraca się na nim razem z ręką —
+## palce w przód, przy boku w dół, za plecami do tyłu. Chwyt pionowy (pół grubości 2,1 cm) zostaje w pięści, a dłoń obraca się wokół jego osi,
+## kciukiem do lufy.
+func _long_hand(xf: Transform3D, info: Dictionary, k: float, wp: Dictionary) -> Transform3D:
+	var c := _long_frame(k)
+	var fingers := (c * _keyed(LONG_PATH, 5, k)).normalized()
+	var back := (c * _keyed(LONG_PATH, 6, k)).normalized()
+	var at := Transform3D(Basis.IDENTITY, xf * _long_grab(info, k))
+	var w := smoothstep(0.0, 0.34 if info["hold_v"] else 0.25, k)
+	if info["hold_v"]:
+		fingers = (xf.basis * _wrist_dir(wp)).slerp(fingers, w)
+		back = xf.basis.y.cross(fingers).normalized()
+		return _hand_target("Left", at, Vector3.ZERO, fingers.lerp(back.cross(xf.basis.y), w), back, lerpf(GRIP_HALF, 0.021, w))
+	var row: Array = LONG_GRIP[info["forend"]]
+	var off := Vector2((float(row[3]) - float(row[2])) * 0.5 * back.dot(xf.basis.y), float(row[4]) * back.dot(xf.basis.z)).length()
+	return _mix(_left_hold(xf, info, wp), _hand_target("Left", at, Vector3.ZERO, fingers, back, off), w)
+
+## Faza toru broni długiej w oknie `draw_t` od `a` (0) do `b` (1): prawie stałe tempo, bo dłoń obraca się na całej drodze, a zamiana dwóch broni trwa 13 klatek.
+func _long_k(a: float, b: float) -> float:
+	var u := clampf(inverse_lerp(a, b, draw_t), 0.0, 1.0)
+	return lerpf(u, smoothstep(0.0, 1.0, u), 0.25)
+
+## Zamiana broni w tej klatce: {from, to — klucze, out, into — fazy toru broni długiej odkładanej i dobywanej (−1 = to nie broń długa),
+## at — okna LONG_T}.
+func _draw_phase() -> Dictionary:
+	var first := draw_t < STOW_AT
+	var from := _gun_key if first else _put_away
+	var to := draw_to if first else _gun_key
+	var out := _long_gun(from) and (first or from == _stowed_key)
+	var into := _long_gun(to)
+	var at: Array = LONG_T[1 if out and into else 0]
+	return {"from": from, "to": to, "out": _long_k(at[0], at[1]) if out else -1.0, "into": _long_k(at[3], at[2]) if into else -1.0, "at": at}
+
+## Miejsce broni długiej na plecach. Odkładana kładzie się na tej, która jeszcze tam wisi, i zajmuje jej miejsce, gdy tamta schodzi.
+func _long_mount(box: AABB, other: AABB, ph: Dictionary) -> Transform3D:
+	var k := smoothstep(0.6, 1.0, float(ph["into"])) if float(ph["out"]) >= 0.0 else 0.0
+	return _mix(_back_mount(box), _back_mount(box, other.size.z + 0.012), k)
+
+## Prawa dłoń na broni krótkiej `key` tam, gdzie postać ją nosi: pistolet w kaburze, biała za prawym barkiem.
+func _carry_grip(key: String) -> Transform3D:
+	var info := gun_info(key)
+	return _grip_target(_holster_xform() if key == "p64" else _over_shoulder(info), info, WEAPON_POSE.get(key, {}), key)
+
+## Broń w dłoniach podczas dobycia: długa idzie w lewej dłoni po LONG_PATH, pistolet między kaburą a pozycją strzelecką, biała łukiem przed prawym
+## barkiem — gdy dłoń mija staw barkowy o kilka centymetrów, łokieć przeskakuje w górę albo w tułów.
+func _draw_gun(gx: Transform3D, sl: Vector3) -> Transform3D:
+	if _long_gun(_gun_key):
+		var ph := _draw_phase()
+		var first := draw_t < STOW_AT
+		var k := float(ph["out"] if first else ph["into"])
+		var w := smoothstep(0.0, 0.20, k)
+		var xf := _mix(gx, _long_xf(_gun_info, _long_mount(_gun_box, _stowed_box, ph) if first else _back_mount(_gun_box), sl, k), w)
+		xf.origin += _chest_basis().x * (0.08 * sin(PI * w))          # kolba schodzi z barku przed ładownicami, nie przez nie
+		return xf
+	var hip := _gun_key == "p64"
+	var back := smoothstep(0.02, 0.27 if hip else 0.30, draw_t) if draw_t < STOW_AT else 1.0 - smoothstep(STOW_AT, DRAW_UP, draw_t)
+	var xf := _mix(gx, _holster_xform() if hip else _over_shoulder(_gun_info), back)
+	# pistolet uniesiony do strzału w górę wraca do kabury szerszym łukiem: na skróty dłoń mijałaby bark o kilka centymetrów
+	xf.origin += (Vector3(0.05, 0.03, 0.08) + Vector3(0.30, 0.0, 0.30) * maxf(gx.basis.x.y, 0.0) if hip else _chest_basis() * Vector3(0.16, 0.04, 0.10)) * sin(PI * back)
+	return xf
+
+## Lewa dłoń na broni długiej odkładanej (`out`) albo dobywanej: [dłoń, kierunek łokcia, odwiedzenie kciuka]. Od LONG_LET broń idzie dalej
+## sama, a dłoń zostaje tam, gdzie ją puściła albo na nią czeka.
+func _long_left(ph: Dictionary, out: bool, sl: Vector3) -> Array:
+	var k := minf(float(ph["out" if out else "into"]), LONG_LET)
+	var key := String(ph["from" if out else "to"])
+	var held := out == (draw_t < STOW_AT)                         # `_gun`; druga broń wisi na plecach albo się tam nie zmieściła (wisi inna)
+	var info := _gun_info if held else gun_info(key) if _swing.is_empty() else _stowed_info
+	var xf := _gun_hold_xf if held and k < LONG_LET else _long_xf(info, Transform3D.IDENTITY, sl, k)
+	return [_long_hand(xf, info, k, WEAPON_POSE.get(key, {})), _long_frame(0.0) * _keyed(LONG_PATH, 4, k), smoothstep(0.0, 0.25, k) if info["hold_v"] else 0.0]
+
+## Pusta lewa dłoń między bronią na plecach (`on` z `_long_left`, s = 0) a bieżącą pozą (s = 1): na zewnątrz plecaka w dół i przy udzie do przodu.
+## W połowie drogi palce wskazują ziemię, a grzbiet jest na zewnątrz, więc obrót idzie zawsze w tę samą stronę.
+func _free_left(sl: Vector3, on: Array, s: float) -> void:
+	var on_gun: Transform3D = on[0]
+	var up := _long_frame(0.0)
+	var side := _palm_at("Left", sl + up * FREE_HAND * (float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])), -up.y, -up.z)
+	var w := smoothstep(0.0, 0.65, s)
+	var at := sl + (on_gun.origin - sl).slerp(side.origin - sl, w)
+	_thumb_out = float(on[2]) * (1.0 - w)
+	_reach("Left", Transform3D(on_gun.basis.slerp(side.basis, w), at), (on[1] as Vector3).lerp(up * FREE_POLE, w), 1.0 - smoothstep(0.35, 1.0, s), lerpf(LONG_CURL, 0.35, smoothstep(0.0, 0.25, s)))
+
+## Ręce podczas dobycia. Lewa prowadzi broń długą między pozycją strzelecką a LONG_LET; prawa odkłada broń krótką i czeka
+## przed piersią, aż chwyt dobywanej broni do niej wróci, albo puszcza chwyt odkładanej i sięga po krótką.
+func _draw_hands(sl: Vector3, env: float) -> void:
+	var ph := _draw_phase()
+	var at: Array = ph["at"]
+	var first := draw_t < STOW_AT
+	var k_out := float(ph["out"])
+	var k_in := float(ph["into"])
+	var c := _chest_basis()
+	_swing = {}
+	if _stowed != null and _stowed_key == String(ph["to"] if first else ph["from"]):
+		var mount := _back_mount(_stowed_box) if first else _long_mount(_stowed_box, _gun_box, ph)
+		var k := k_in if first else k_out
+		_swing = {"k": k, "xf": _long_xf(_stowed_info, mount, sl, k)}
+	# lewa: na broni długiej, która jest w ruchu; zanim ją chwyci i po odłożeniu idzie tą samą drogą sama
+	var put := lerpf(at[0], at[1], LONG_LET)
+	var take := lerpf(at[3], at[2], LONG_LET)
+	if k_out < 0.0 and k_in < 0.0:
+		_reach("Left", _palm_at("Left", sl + Vector3(0.34, -0.36, 0.16), Vector3(0.80, 0.05, 0.60).normalized(), Vector3(0.50, 0.30, -0.80)), Vector3(-0.22, -0.95, -0.50),
+			smoothstep(0.02, 0.24, draw_t) * (1.0 - smoothstep(0.60, 0.88, draw_t)), 0.45)
+	elif k_in < 0.0 and draw_t > put:
+		_free_left(sl, _long_left(ph, true, sl), inverse_lerp(put, 0.98, draw_t))
+	elif k_out < 0.0 and draw_t < take:
+		_free_left(sl, _long_left(ph, false, sl), 1.0 - draw_t / take)
+	else:                                                         # między dwiema broniami długimi dłoń przechodzi z jednej na drugą
+		var m := smoothstep(put, take, draw_t) if k_out >= 0.0 and k_in >= 0.0 else float(k_out < 0.0)
+		var on := _long_left(ph, m < 1.0, sl)
+		if m > 0.0 and m < 1.0:
+			var next := _long_left(ph, false, sl)
+			on = [_mix(on[0], next[0], m), (on[1] as Vector3).lerp(next[1], m), lerpf(on[2], next[2], m)]
+		_thumb_out = on[2]
+		_reach("Left", on[0], on[1], env, lerpf(LONG_CURL, 0.35, sin(PI * m)))
+	# prawa
+	var from := String(ph["from"])
+	var to := String(ph["to"])
+	if k_in >= 0.0:
+		var ready := _palm_at("Right", _gp(_b["RightArm"]).origin + c * Vector3(0.30, -0.22, -0.12), c * Vector3(0.82, 0.30, -0.48).normalized(), c * Vector3(0.45, 0.10, 0.88))
+		var w := smoothstep(0.10, 0.34, draw_t)
+		if not _long_gun(from) and from != "":
+			ready = _mix(_carry_grip(from), ready, smoothstep(0.32, 0.58, draw_t))
+			w = smoothstep(0.26, 0.44, draw_t)
+		_reach("Right", ready, DRAW_POLE_HIP, w * (1.0 - smoothstep(float(at[3]) - 0.30, float(at[3]) - 0.12, draw_t)), 0.55)
+	elif first and to != "":
+		# z kabury na plecy jest na to 3–4 klatki: dłoń rusza równym tempem, zanim pistolet na dobre osiądzie
+		var r := clampf(inverse_lerp(0.20, STOW_AT, draw_t), 0.0, 1.0) if from == "p64" else smoothstep(0.10 if k_out >= 0.0 else 0.26, STOW_AT, draw_t)
+		# przez pozę pośrednią na zewnątrz ciała: dłoń mija staw barkowy i obraca się zawsze tą samą drogą
+		var grip := _carry_grip(to)
+		var mid := _palm_at("Right", Vector3.ZERO, Vector3(0.7, -0.6, -0.3).normalized(), Vector3(0.2, -0.1, 0.97))
+		mid.origin = grip.origin + Vector3(0.20, -0.15, 0.55)
+		_reach("Right", _mix(mid, grip, r), DRAW_POLE_HIP if to == "p64" else c * DRAW_POLE_BACK, r, 0.75)
 
 # ---------------------------------------------------------------- podciąganie na pomost (STEPS_PLAN.md S3)
 
@@ -4863,56 +8604,87 @@ func _mantle_hand(sl: Vector3, reach: float) -> Vector3:
 		return t
 	return sl + d.normalized() * r
 
-## Punkt lewej dłoni dla chwytu, przeładowania i cyklu; pas pozostaje w układzie ciała.
+const RELOAD_HAND := {
+	"m83": [Vector3(0.74, 0.22, 0.64), Vector3(0.0, -0.35, -0.94)], "lr7": [Vector3(0.74, 0.22, 0.64), Vector3(0.0, -0.35, -0.94)],
+	"sokol6": [Vector3(0.68, 0.22, 0.70), Vector3.DOWN], "spread12": [Vector3(0.68, 0.22, 0.70), Vector3.DOWN],
+	"hkm9": [Vector3(0.56, 0.24, 0.79), Vector3(0.0, -0.84, -0.54)], "widmo1": [Vector3(0.56, 0.26, 0.78), Vector3(0.0, -0.82, -0.57)],
+	"gniew4": [Vector3(-0.18, 0.24, 0.95), Vector3(0.0, -0.78, -0.62)], "srut8": [Vector3(0.68, 0.42, 0.60), Vector3(0.0, -0.78, -0.62)],
+	"p64": [Vector3(0.74, 0.22, 0.64), Vector3(0.0, -0.25, -0.97)],
+}
+
+## Punkt lewej dłoni dla chwytu, przeładowania i cyklu: [dłoń, ile orientacji chwytu zostaje dłoni, zacisk palców].
 func _left_weapon_pose(gx: Transform3D, wp: Dictionary, pistol: bool) -> Array:
-	var sl := _gp(_b["LeftArm"]).origin
-	var gun_b := gx.basis
 	var lh := _left_hold(gx, _gun_info, wp)
-	var keep := 1.0                                           # ile orientacji chwytu zostaje dłoni (w drodze po magazynek dłoń idzie za przedramieniem)
-	var reach_l: float = float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
-	var mhw := _mantle_hand_w()
-	if mhw > 0.001 and not pistol:                            # podciąganie na pomost: wolna dłoń na przedniej krawędzi
-		lh.origin = lh.origin.lerp(_mantle_hand(sl, reach_l), mhw)
-		keep = 1.0 - mhw
-	elif climb_t >= 0.0 and not pistol:                         # podciągnięcie: wolna ręka podpiera się o krawędź platformy
-		var cw := sin(PI * climb_t)
-		lh.origin = lh.origin.lerp(sl + Vector3(0.20, -reach_l * 0.97, 0.08), cw)
-		keep = 1.0 - cw
-	elif reload_t >= 0.0:
-		var u := clampf(reload_t, 0.0, 1.0)
-		keep = 1.0 - 0.85 * sin(PI * u)
-		if reload_variant == Motion.CLEAR:
-			lh.origin += gx * _left_path("bolt", u, _gun_info["hold"] as Vector3) - gx * (_gun_info["hold"] as Vector3)
-		elif pistol:
-			# pistolet: lewa dłoń schodzi po magazynek do pasa, wsuwa go od dołu w chwyt i wraca do chwytu oburącz
-			var belt := sl + Vector3(-0.06, -reach_l * 0.95, 0.04)
-			var well := gx * ((_gun_info["grip"] as Vector3) + Vector3(-0.02, -0.14, -0.04))
-			if u < 0.35:
-				lh.origin = lh.origin.lerp(belt, smoothstep(0.0, 0.35, u))
-			elif u < 0.75:
-				lh.origin = belt.lerp(well, smoothstep(0.35, 0.75, u))
-			else:
-				lh.origin = well.lerp(lh.origin, smoothstep(0.75, 1.0, u))
-		else:                                                 # przeładowanie wg rodzaju broni: środek lewej dłoni po torze (magazynek, naboje, ogniwo, zamek)
-			var belt := sl + Vector3(-0.06, -reach_l * 0.88, 0.04)
-			var belt_palm := gx.affine_inverse() * (belt + gx * (_gun_info["hold"] as Vector3) - lh.origin)
-			var palm := _left_path(String(wp.get("reload", "mag")), u, _gun_info["hold"] as Vector3, belt_palm)
-			lh.origin += gx * palm - gx * (_gun_info["hold"] as Vector3)
-	elif cycle_t >= 0.0 and String(wp.get("cycle", "")) != "":   # cykl po strzale: pompka (dłoń po łożu tam i z powrotem) / zamek
-		if String(wp["cycle"]) == "pump":
-			lh.origin += gun_b.x * (-0.17 * sin(clampf((cycle_t - 0.12) / 0.6, 0.0, 1.0) * PI))
-		else:
-			lh.origin += gx * _left_path("bolt", clampf(cycle_t / 0.9, 0.0, 1.0), _gun_info["hold"] as Vector3) - gx * (_gun_info["hold"] as Vector3)
-	return [lh, keep]
+	var hold_curl := 0.98 if pistol else CURL_HOLD
+	# kusza: naciąga prawa dłoń, lewa trzyma łoże od spodu i przesuwa się po nim do przodu dopiero przy biodrze, w zasięgu ręki
+	if _gun_key == "ciegno6":
+		return [_mix(lh, _hand_target("Left", gx, Vector3(0.46, 0.092, -0.015), Vector3(0.24, 0.34, 0.91).normalized(), Vector3.DOWN, 0.004), pow(bow.brace, 3.0)), 1.0, hold_curl]
+	if reload_t < 0.0:
+		if cycle_t >= 0.0 and String(wp.get("cycle", "")) == "pump":
+			lh.origin += gx.basis.x * (-0.17 * sin(clampf((cycle_t - 0.12) / 0.6, 0.0, 1.0) * PI))
+		return [lh, 1.0, hold_curl]
+	var u := clampf(reload_t, 0.0, 1.0)
+	if reload_variant == Motion.CLEAR:
+		return _left_clear(gx, lh, u, hold_curl)
+	var kind := String(wp.get("reload", "mag"))
+	var spent := reload_variant == Motion.EMPTY and kind in ["mag", "cell", "rail"]
+	var empty := spent and kind == "mag"
+	# po wsunięciu magazynka do pustej broni dłoń wraca na łoże od razu: prawa odciąga wtedy zamek
+	var w := smoothstep(0.0, 0.10 if spent else 0.14, u) * (1.0 - (smoothstep(0.76, 0.86, u) if empty else smoothstep(0.78, 0.96, u)))
+	var fit: Array = RELOAD_HAND.get(_gun_key, RELOAD_HAND["m83"])
+	var palm := _left_path("gniew" if _gun_key == "gniew4" else kind, u, _gun_info["hold"] as Vector3, _pouch(gx, kind))
+	var to := _hand_target("Left", gx, palm, (fit[0] as Vector3).normalized(), (fit[1] as Vector3).normalized(), 0.0)
+	var open := smoothstep(0.23, 0.27, u) * (1.0 - smoothstep(0.33, 0.39, u)) if spent else 0.0      # dłoń puszcza pusty magazynek
+	return [_mix(lh, to, w), lerpf(1.0, 0.94, w), lerpf(lerpf(hold_curl, 0.88, w), 0.35, open)]
+
+## Ładownica z zapasowym magazynkiem (nabojami) w układzie broni.
+func _pouch(gx: Transform3D, kind: String) -> Vector3:
+	var at := _gp(_b["Spine2"]).origin + Vector3(0.27, -0.30, 0.08)
+	if kind == "pistol":
+		at = _gp(_b["LeftArm"]).origin + Vector3(0.14, -0.27, 0.06)
+	return gx.affine_inverse() * at
+
+## Zacięcie: karabinki i pistolet dostają uderzenie w stopkę magazynka, potem zamek odciąga prawa dłoń (pistolet — lewa, SRUT-8 — pompka).
+func _left_clear(gx: Transform3D, lh: Transform3D, u: float, hold_curl: float) -> Array:
+	if _gun_key == "srut8":
+		lh.origin += gx.basis.x * (-0.17 * PartsPose.rack(u, Motion.CLEAR))
+		return [lh, 1.0, hold_curl]
+	if not CLEAR_TAP.has(_gun_key):
+		return [lh, 1.0, hold_curl]
+	var k := clampf((u - 0.14) / 0.20, 0.0, 1.0)
+	var away := 0.07 * (1.0 - smoothstep(0.0, 0.45, k)) + 0.05 * smoothstep(0.65, 1.0, k)
+	var tap := _hand_target("Left", gx, (CLEAR_TAP[_gun_key] as Vector3) + Vector3(0.0, 0.014 * sin(PI * k) - away, 0.0),
+		Vector3(0.70, 0.35, 0.62).normalized(), Vector3.DOWN, 0.0)
+	var w := _win(u, 0.03, 0.42)
+	var out := _mix(lh, tap, w)
+	var curl := lerpf(hold_curl, 0.12, w)
+	if _gun_key == "p64":
+		var slide := _hand_target("Left", gx, Vector3(0.004 - 0.056 * PartsPose.rack(u, Motion.CLEAR), 0.180, -0.004), Vector3(0.28, -0.05, 0.96).normalized(), Vector3.UP, 0.0)
+		var s := _win(u, 0.34, 0.90)
+		out = _mix(out, slide, s)
+		curl = lerpf(curl, 0.80, s)
+	return [out, 1.0, curl]
+
+## Stopka magazynka, w którą uderza dłoń przy zacięciu (układ broni).
+const CLEAR_TAP := {"m83": Vector3(0.200, -0.077, 0.0), "sokol6": Vector3(0.188, -0.084, 0.0), "p64": Vector3(-0.002, 0.050, 0.0)}
+
+## Okno ruchu dłoni w przeładowaniu: wejście i zejście trwa ok. 0,07 s przy każdym czasie przeładowania.
+func _win(u: float, from: float, to: float) -> float:
+	return smoothstep(from, from + _rl_ramp, u) * (1.0 - smoothstep(to - _rl_ramp, to, u))
+
+## Najmniejsza odległość dłoni od barku: łokieć zgięty o 145°.
+func _arm_fold(side: String) -> float:
+	var la: float = _arm_len[side][0]
+	var lb: float = _arm_len[side][1]
+	return sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(145.0)))
 
 ## Dopasowanie widocznej broni do obu rąk bez rozciągania kości. Rozgrywka nadal korzysta z nominalnego `_gun_origin`.
 func _grip_shift(side: String, hand: Transform3D, pistol: bool) -> Vector3:
-	var start: Vector3 = _grip_shoulder(side, hand.origin, pistol)[0]
+	var start: Vector3 = _grip_shoulder(side, hand.origin, 1.0 if pistol else 0.0)[0]
 	var la: float = _arm_len[side][0]
 	var lb: float = _arm_len[side][1]
 	var delta := hand.origin - start
-	var minimum := sqrt(la * la + lb * lb + 2.0 * la * lb * cos(deg_to_rad(145.0)))
-	var distance := clampf(delta.length(), minimum, (la + lb) * 0.985)
+	var distance := clampf(delta.length(), _arm_fold(side), (la + lb) * 0.985)
 	var shift := delta.normalized() * distance - delta
 	if _gun_key == "kilof":
 		# Na końcu niskiego rąbnięcia sam zasięg nie wystarcza: rękojeść może odginać nadgarstek do tyłu.
@@ -4926,6 +8698,8 @@ func _grip_shift(side: String, hand: Transform3D, pistol: bool) -> Vector3:
 	return shift
 
 func _weapon_hand(side: String, gx: Transform3D, wp: Dictionary, pistol: bool) -> Transform3D:
+	if _gun_key == "ciegno6":                                     # dopasowanie dotyczy kuszy przy barku: na biodrze położenie daje `_bow_brace`, a ręce idą za nią
+		return _grip_target(gx, _gun_info, wp, _gun_key) if side == "Right" else _left_hold(gx, _gun_info, wp)
 	if side == "Right":
 		return _right_weapon_hand(gx, wp)
 	return _pickaxe_hand(gx) if _gun_key == "kilof" else _left_weapon_pose(gx, wp, pistol)[0]
@@ -4944,7 +8718,11 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 	var original := gx.origin
 	var reference := original.z + _grip_depth_offset * 0.9
 	var best := gx
-	var score := _grip_cost(gx, wp, pistol, sides) + pow(gx.origin.z - reference, 2.0) * 0.001
+	best.origin.z = reference
+	if _grip_cost(best, wp, pistol, sides) < 1e-12:               # poprzednia głębokość nadal pasuje: koszt zerowy, siatka nie znajdzie lepszej
+		return _settle_depth(best, original, wp, pistol, sides)
+	best = gx
+	var score := _grip_cost(gx, wp, pistol, sides) + _depth_cost(gx.origin.z - reference)
 	# siatka zaczyna się od głębokości ciągłości (1.7.738): wyśrodkowana na `original` co 5 cm omijała wąski obszar, w którym ręce sięgają,
 	# blisko `reference` i przerzucała broń na dalsze rozwiązanie (HKM-9 przy przeciąganiu celownika: korekta 0,097 → 0,061 m, łokieć 5,8 cm)
 	var center := reference
@@ -4953,21 +8731,30 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 		for i in 17:
 			var candidate := gx
 			candidate.origin.z = center + span * (float(i) / 8.0 - 1.0)
-			var cost := _grip_cost(candidate, wp, pistol, sides) + pow(candidate.origin.z - reference, 2.0) * 0.001
+			var cost := _grip_cost(candidate, wp, pistol, sides) + _depth_cost(candidate.origin.z - reference)
 			if cost < score:
 				score = cost
 				best = candidate
 		center = best.origin.z
 		span /= 8.0
-	# w trakcie obrotu modelu korekta głębokości zmienia się najwyżej z prędkością GRIP_DEPTH_SPEED (1.7.738): w połowie zwrotu bark
-	# cofał się tak, że dłoni brakowało 1 cm, a tani koszt głębokości (×0,001) przerzucał broń od razu o 6–12 cm w głąb (test_weapon_grips
-	# „turn”); resztę niedosięgu wyrównują przesunięcia rąk poniżej. Poza zwrotem bez limitu — przy przeciąganiu celownika szybka zmiana
-	# głębokości trzyma łokieć przed głową (limit dawał łokieć za głową i skok 0,47 m przy PELLET-8). Przeskok czasu — bez limitu.
+	return _settle_depth(best, original, wp, pistol, sides)
+
+## Koszt odejścia od poprzedniej głębokości. Kilof u niższych postaci mieści się w rękach w dwóch miejscach: przed prawym barkiem albo o 25 cm
+## głębiej, gdzie ręce przecinają tułów; w połowie dobycia oba są tak samo blisko, więc droga w głąb kosztuje więcej.
+func _depth_cost(shift: float) -> float:
+	return shift * shift * (0.02 if shift < 0.0 and _gun_key == "kilof" else 0.001)
+
+func _settle_depth(best: Transform3D, original: Vector3, wp: Dictionary, pistol: bool, sides: Array) -> Transform3D:
+	# w trakcie obrotu modelu (oraz po strzale z kuszy i gdy schodzi ona do ładowania na biodro albo z niego wraca) korekta głębokości zmienia się najwyżej
+	# z prędkością GRIP_DEPTH_SPEED (1.7.738): w połowie zwrotu bark cofał się tak, że dłoni brakowało 1 cm, a tani koszt głębokości (×0,001)
+	# przerzucał broń od razu o 6–12 cm w głąb (test_weapon_grips „turn”); resztę niedosięgu wyrównują przesunięcia rąk poniżej. Poza zwrotem
+	# bez limitu — przy przeciąganiu celownika szybka zmiana głębokości trzyma łokieć przed głową (limit dawał łokieć za głową i skok 0,47 m
+	# przy PELLET-8). Przeskok czasu — bez limitu.
 	var off := best.origin.z - original.z
-	if absf(_face - px_flip) > 0.001 and _pose_dt > 0.0 and _pose_dt < 0.1:
+	if (absf(_face - px_flip) > 0.001 or _grip_turn_t > 0.0) and _pose_dt > 0.0 and _pose_dt < 0.1:
 		var lim := GRIP_DEPTH_SPEED * _pose_dt
 		off = clampf(off, _grip_depth_offset - lim, _grip_depth_offset + lim)
-	gx = best
+	var gx := best
 	gx.origin.z = original.z + off
 	# Pozostałą korektę rozdzielamy między obie ręce; długości kości pozostają stałe.
 	for iteration in 32:
@@ -4982,70 +8769,355 @@ func _fit_weapon_grips(gx: Transform3D, wp: Dictionary, pistol: bool, two: bool)
 	_grip_depth_offset = gx.origin.z - original.z
 	return gx
 
+## Rączka zamka po prawej stronie komory (układ broni): prawa dłoń odciąga ją po wsunięciu magazynka do pustej broni i przy zacięciu,
+## a lewa trzyma wtedy łoże.
+const RACK := {"m83": Vector3(0.186, 0.146, 0.044), "sokol6": Vector3(0.186, 0.146, 0.044), "spread12": Vector3(0.194, 0.156, 0.046)}
+
+func _rack_reach() -> float:
+	if reload_t < 0.0 or not RACK.has(_gun_key) or (reload_variant != Motion.EMPTY and reload_variant != Motion.CLEAR):
+		return 0.0
+	var from := 0.76 if reload_variant == Motion.EMPTY else 0.44
+	var to := 0.94 if reload_variant == Motion.EMPTY else 0.80
+	return smoothstep(from - 0.09, from, reload_t) * (1.0 - smoothstep(to, to + 0.06, reload_t))
+
+## Ładowanie kuszy: stopka stoi na pasie przy prawym biodrze, przed kamizelką, a łoże idzie skosem w górę przed pierś — prawa ręka ściąga gumy
+## ku sobie nad kolbą. W kuckach przed pasem unoszą się kolana, więc stopka idzie na zewnątrz uda od strony kamery. Punkt stopki od kości Spine
+## (m; w postoju z poprawką na oporządzenie modelu) i kąty broni (°): wznos, odchylenie od kamery, przechył. `_L` — postać zwrócona w lewo:
+## lewy bark jest wtedy cofnięty, więc łoże odchyla się ku niemu, a przy lewym udzie szyna przechyla się ku prawej dłoni.
+const BOW_BUTT := Vector3(0.112, -0.060, 0.090)
+const BOW_WEAR := {"female_scav": Vector3(0.008, 0.0, 0.0), "male_hazmat": Vector3(0.016, 0.0, 0.012), "female_hazmat": Vector3(0.045, 0.0, 0.0), "male_medic": Vector3(-0.022, 0.0, 0.0)}
+const BOW_LOW_R := Vector3(0.062, 0.070, 0.300)
+const BOW_LOW_L := Vector3(0.060, -0.060, -0.285)
+const BOW_AIM := Vector3(52.0, 8.0, 10.0)
+const BOW_AIM_L := Vector3(52.0, 20.0, 10.0)
+const BOW_AIM_LOW_L := Vector3(52.0, 8.0, 35.0)
+const BOW_TILT := 60.0                       ## °: przy lewym udzie prawa dłoń obejmuje poprzeczkę i bełt od przodu
+const BOW_LEAN := 0.14                       ## m: w kuckach i w biegu przodem tułów pochyla się nad pasem, więc broń stoi przed nim
+const BOW_TWIST := {"Right": Vector2(-205.0, 205.0), "Left": Vector2(-250.0, 135.0)}      ## °: zakres skrętu dłoni na kuszy (`_set_hand`), bo w kroku i w ładowaniu skręt często mija ±180; lewa pracuje zwykle w -210…-30
+const BOW_ARC := 0.16                        ## m: w drodze z barku na biodro broń omija przód kamizelki
+const BOW_OVER := 0.11                       ## m: przy zwrocie w lewo stopka przechodzi z góry nad lewym udem
+const BOW_OUT := Vector2(0.06, 0.12)         ## m: w biegu w lewo prawy bark wychodzi do przodu, więc broń stoi dalej od tułowia (x) i mija bark bliżej kamery (y)
+const BOW_POLE := Vector3(-0.35, -0.45, 0.95)           ## biegun prawego łokcia
+const BOW_QUIVER := Vector3(0.03, -0.02, 0.24)          ## kołczan przy prawym biodrze, od kości Hips
+const BOW_VIA := Vector3(0.23, -0.29, 0.13)             ## od prawego obojczyka: ku temu punktowi wygina się droga dłoni do kołczana i z powrotem, żeby nie szła przez bark
+
+var _hand_twist := {}                        ## skręt dłoni na kuszy i broni białej z poprzedniej klatki (rad)
+var _bow_phase := Vector2.ZERO               ## (`reload_t`, `cycle_t`) z ostatniej klatki ładowania kuszy: po przerwaniu dłoń wraca na chwyt z miejsca tej fazy
+var _bow_from := 1.0                         ## … i `bow.brace` z tej klatki
+var _bow_left := 0.0                         ## 0..1 kusza przy lewym udzie
+
+## Kusza w drodze z barku (`gx`) na biodro i z powrotem; `low` 0..1 — kucnięcie. Położenie przy biodrze wynika tylko z tułowia i zwrotu:
+## ręce dopasowują się do broni, a nie odwrotnie.
+func _bow_brace(gx: Transform3D, moving: Vector3) -> Transform3D:
+	var low := moving.z
+	var wear: Vector3 = BOW_WEAR.get(_char_name, Vector3.ZERO)
+	var left := 0.5 - 0.5 * _cam_c
+	_bow_left = left * low
+	var a := BOW_AIM.lerp(BOW_AIM_L.lerp(BOW_AIM_LOW_L, low), left)
+	var b := Basis(Vector3.UP, deg_to_rad(a.y)) * Basis(Vector3.BACK, deg_to_rad(a.x)) * Basis(Vector3.RIGHT, deg_to_rad(a.z))
+	var spine := _gp(_b["Spine"]).origin
+	var at := spine + (BOW_BUTT + wear).lerp(BOW_LOW_R.lerp(BOW_LOW_L, left), low)
+	at.x += BOW_LEAN * minf(low + moving.x * (1.0 - _back_w), 1.0) + BOW_OUT.x * left * moving.x
+	var out := _mix(gx, Transform3D(b, at - b * Vector3(float(_gun_info["butt"]), 0.125, 0.0)), bow.brace)
+	out.origin.x += (BOW_ARC + wear.x) * sin(PI * bow.brace)
+	out.origin.y += BOW_OVER * left * sin(PI * low * bow.brace)
+	out.origin.z -= BOW_OUT.y * left * moving.x * sin(PI * bow.brace)
+	out.origin += _grip_shift("Left", _left_weapon_pose(out, {}, false)[0], false)      # lewa ręka nie puszcza łoża: przy krótszym zasięgu łuk jest płytszy
+	return out
+
+## Prawa dłoń przy ładowaniu kuszy: z chwytu na poprzeczkę, z nią do zaczepu, po bełt do kołczana, z bełtem na łoże i z powrotem na chwyt.
+func _bow_hand(gx: Transform3D, grip: Transform3D) -> Transform3D:
+	var fw := Vector3(0.62, -0.10, -0.78).normalized()
+	var bw := Basis(fw, deg_to_rad(BOW_TILT) * _bow_left) * Vector3(0.12, 0.97, 0.05).normalized()
+	var back := 0.0
+	if reload_t >= 0.0 or cycle_t >= 0.0:
+		_bow_phase = Vector2(reload_t, cycle_t)
+		_bow_from = bow.brace
+	else:
+		back = 1.0 - smoothstep(0.0, _bow_from, bow.brace)
+	var u := _bow_phase.x
+	var cyc := _bow_phase.y
+	var bar := _hand_target("Right", gx, Vector3(bow.bar_x(), 0.159, 0.022), fw, bw, 0.012)
+	var over := _hand_target("Right", gx, PartsPose.BOLT_HOLD, fw, bw, 0.0)
+	var under := _hand_target("Right", gx, PartsPose.SPARE_HOLD, Vector3(0.80, 0.10, -0.59).normalized(), Vector3(0.45, 0.45, 0.77).normalized(), 0.0)
+	if u < 0.0:
+		var swap := smoothstep(PartsPose.Bow.SWAP.x, PartsPose.Bow.SWAP.y, cyc)
+		over.origin += gx.basis * Vector3(0.0, 0.02, 0.07) * sin(PI * swap)      # bełt mija łoże z boku
+		var took := _mix(_mix(grip, bar, smoothstep(0.16, 0.34, cyc)), under, smoothstep(0.55, PartsPose.Bow.SWAP.x, cyc))
+		return _mix(_mix(took, over, swap), grip, lerpf(smoothstep(PartsPose.Bow.SWAP.y, 0.95, cyc), 1.0, back))
+	var quiver := _palm_at("Right", _gp(_b["Hips"]).origin + BOW_QUIVER, Vector3(0.45, -0.85, -0.28).normalized(), Vector3(0.15, 0.20, 0.96))
+	var rail := over if bow.empty else under
+	rail.origin += gx.basis * Vector3(0.0, 0.10, 0.05) * sin(PI * clampf(remap(u, PartsPose.Bow.TAKE, PartsPose.Bow.SEAT, 0.0, 1.0), 0.0, 1.0))
+	var away := smoothstep(0.57 if bow.empty else 0.30, PartsPose.Bow.TAKE, u)
+	var lay := smoothstep(PartsPose.Bow.TAKE, PartsPose.Bow.SEAT, u)
+	var from := _mix(grip, bar, smoothstep(0.10, 0.24, u)) if bow.empty else grip
+	var out := _mix(_mix(from, quiver, away), rail, lay)
+	var via := _gp(_b["RightShoulder"]).origin + BOW_VIA
+	out.origin += (2.0 * via - from.origin - quiver.origin) * away * (1.0 - away) + (2.0 * via - quiver.origin - rail.origin) * lay * (1.0 - lay)
+	return _mix(out, grip, lerpf(smoothstep(0.82, 0.96, u), 1.0, back))
+
+## Prawa dłoń na chwycie broni `key` stojącej w `gx`.
+func _grip_target(gx: Transform3D, info: Dictionary, wp: Dictionary, key: String) -> Transform3D:
+	var off := GRIP_HALF if key == "maczeta" or key == "kilof" else 0.009
+	var pt := (info["grip"] as Vector3) + Vector3(float(wp.get("grip_dx", 0.0)), float(wp.get("grip_dy", 0.0)), 0.0)
+	return _haft_target("Right", gx, pt, wp, off)
+
 func _right_weapon_hand(gx: Transform3D, wp: Dictionary) -> Transform3D:
-	var off_r := 0.009 if String(wp.get("reload", "")) == "mag" else GRIP_HALF
-	var pt := (_gun_info["grip"] as Vector3) + Vector3(float(wp.get("grip_dx", 0.0)), float(wp.get("grip_dy", 0.0)), 0.0)
-	return _hand_target("Right", gx, pt, _wrist_dir(wp), Vector3.BACK, off_r)
+	var rh := _grip_target(gx, _gun_info, wp, _gun_key)
+	if _gun_key == "srut8" and (reload_t >= 0.0 or cycle_t >= 0.0):
+		# szyjka kolby strzelby przy pracy pompką: prosty nadgarstek
+		var t := reload_t if reload_t >= 0.0 else cycle_t
+		var neck := _hand_target("Right", gx, (_gun_info["grip"] as Vector3) + Vector3(-0.014, -0.008, 0.0), Vector3(cos(0.21), sin(0.21), 0.0), Vector3.BACK, 0.009)
+		return _mix(rh, neck, smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.86, 1.0, t)))
+	var rack := _rack_reach()
+	if rack > 0.0:
+		var pull := PartsPose.rack(reload_t, reload_variant) * PartsPose.slide_travel(_gun_key, _gun_info)
+		var hook := _hand_target("Right", gx, (RACK[_gun_key] as Vector3) - Vector3(pull, 0.0, 0.0), Vector3(0.12, 0.92, -0.37).normalized(), Vector3(0.10, 0.20, 0.97).normalized(), 0.010)
+		return _mix(rh, hook, rack)
+	if bow.brace > 0.0:
+		rh = _bow_hand(gx, rh)
+		for i in 3:                                               # dłoń zostaje w zasięgu ramienia (bark idzie za nią, stąd powtórki), broń za nią nie idzie
+			rh.origin += _grip_shift("Right", rh, false)
+	return rh
 
 func _pickaxe_hand(gx: Transform3D) -> Transform3D:
-	return _hand_target("Left", gx, (_gun_info["grip"] as Vector3) + Vector3(float(_mc.get("slide", 0.20)), 0.0, 0.0), _wrist_dir(WEAPON_POSE.get(_gun_key, {})), Vector3.FORWARD, GRIP_HALF)
+	return _haft_target("Left", gx, (_gun_info["grip"] as Vector3) + Vector3(float(_mc.get("slide", 0.20)), 0.0, 0.0), WEAPON_POSE[_gun_key], GRIP_HALF)
 
-## Rzut: prawa ręka zamach z tyłu nad głową → wyprost w przód i w dół (zwolnienie ok. 60% czasu), lewa ręka swobodnie.
-func _pose_throw(theta: float) -> void:
-	var t := clampf(throw_t, 0.0, 1.0)
-	var ang := lerpf(deg_to_rad(160.0), deg_to_rad(-15.0) + theta * 0.6, ease(t, 0.7))
+## Dłoń grzbietem na zewnątrz, obrócona wokół osi broni o `roll` (°) palcami ku drugiej ręce: na trzonku kilofa bez tego obrotu przedramię w zamachu
+## skręcało się o 180°, a zgięty do granicy nadgarstek odciągał dłoń od trzonka.
+func _haft_target(side: String, gx: Transform3D, point: Vector3, wp: Dictionary, off: float) -> Transform3D:
+	var out := 1.0 if side == "Right" else -1.0
+	var roll := Basis(Vector3.RIGHT, deg_to_rad(float(wp.get("roll", 0.0))) * out)
+	return _hand_target(side, gx, point, roll * _wrist_dir(wp), roll * Vector3(0.0, 0.0, out), off)
+
+# ---------------------------------------------------------------- rzut, podkładanie, praca
+
+## Prawa ręka w rzucie znad głowy względem barku: [faza, przesunięcie, łokieć, palce, grzbiet dłoni]. Zamach za głowę i na zewnątrz hełmu,
+## wyrzut w fazie HandRelease.THROW, dłoń opada po łuku przed ciało.
+const THROW_KEYS := [
+	[0.00, Vector3(0.10, -0.38, 0.16), Vector3(-0.35, -0.85, 0.40), Vector3(0.45, -0.85, 0.20), Vector3(-0.10, -0.25, 0.96)],
+	[0.16, Vector3(-0.10, -0.15, 0.32), Vector3(-0.55, -0.55, 0.62), Vector3(0.10, 0.55, 0.30), Vector3(-0.60, 0.00, 0.80)],
+	[0.32, Vector3(-0.28, 0.23, 0.37), Vector3(-0.30, 0.10, 0.95), Vector3(-0.30, 0.90, 0.30), Vector3(-0.78, -0.05, 0.62)],
+	[0.50, Vector3(0.32, 0.27, 0.14), Vector3(0.10, -0.15, 0.98), Vector3(0.78, 0.58, -0.22), Vector3(-0.50, 0.84, 0.20)],
+	[0.62, Vector3(0.44, -0.02, 0.02), Vector3(-0.20, -0.35, 0.90), Vector3(0.86, -0.46, -0.22), Vector3(0.40, 0.88, 0.25)],
+	[0.84, Vector3(0.28, -0.26, -0.04), Vector3(-0.28, -0.68, 0.68), Vector3(0.75, -0.64, -0.18), Vector3(0.48, 0.72, 0.50)],
+]
+
+const THROW_CURL := {"flare": 0.94}           ## zacisk palców: flara w pięści, granaty (Ø 5–6 cm) w palcach
+
+## Gładka krzywa przez klucze `keys` ([faza, wartości…]): kolumna `col` w fazie `u`.
+static func _keyed(keys: Array, col: int, u: float) -> Vector3:
+	var n := keys.size()
+	if u <= float(keys[0][0]):
+		return keys[0][col]
+	for i in range(1, n):
+		var b: Array = keys[i]
+		if u <= float(b[0]):
+			var a: Array = keys[i - 1]
+			var pre: Array = keys[maxi(i - 2, 0)]
+			var post: Array = keys[mini(i + 1, n - 1)]
+			var span := float(b[0]) - float(a[0])
+			return (a[col] as Vector3).cubic_interpolate_in_time(b[col], pre[col], post[col], (u - float(a[0])) / span,
+				span, float(pre[0]) - float(a[0]), float(post[0]) - float(a[0]))
+	return keys[n - 1][col]
+
+## Tułów w rzucie: skręt za ręką w zamachu i przeciwny przy wyrzucie. Wołać przed pozą rąk — barki idą z kręgosłupem.
+func _throw_body() -> void:
+	var t := _throw_u
+	for bn in ["Spine", "Spine1", "Spine2"]:
+		var bi: int = _b[bn]
+		if bi >= 0:
+			_sk.set_bone_pose_rotation(bi, _sk.get_bone_pose_rotation(bi).slerp(_sk.get_bone_rest(bi).basis.get_rotation_quaternion(), 0.55 * _throw_w))
+	var rel_k := smoothstep(0.32, 0.54, t)
+	var twist_ang := lerpf(-42.0, 22.0, rel_k) * _throw_w
+	_rot_world(_b["Spine1"], Vector3.UP, deg_to_rad(twist_ang * 0.45))
+	_rot_world(_b["Spine2"], Vector3.UP, deg_to_rad(twist_ang * 0.55))
+	_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(lerpf(8.0, -8.0, rel_k) + 4.0 * _run_shares().x) * _throw_w)
+	_rot_world(_b["Neck"], Vector3.BACK, deg_to_rad(lerpf(2.0, 10.0, rel_k)) * _throw_w)
+	_rot_world(_b["Head"], Vector3.BACK, deg_to_rad(8.0 * rel_k) * _throw_w)
+	_rot_world(_b["Head"], Vector3.UP, deg_to_rad(-twist_ang * 0.68))
+
+func _throw_arm(theta: float) -> void:
+	var at := _gp(_b["RightArm"]).origin + _keyed(THROW_KEYS, 1, _throw_u)
+	at.y += clampf(theta, -0.35, 0.35) * 0.22 * smoothstep(0.38, 0.50, _throw_u)
+	var hand := _palm_at("Right", Vector3.ZERO, _keyed(THROW_KEYS, 3, _throw_u).normalized(), _keyed(THROW_KEYS, 4, _throw_u))
+	_reach("Right", Transform3D(hand.basis, at), _keyed(THROW_KEYS, 2, _throw_u), _throw_w, THROW_CURL.get(throw_prop, 0.62) if _throw_u < HandRelease.THROW else 0.30, 0.90)
+
+var _place_size := Vector3(0.18, 0.10, 0.14)         ## m: wymiary podkładanego przedmiotu
+## Podkładanie: obie dłonie trzymają ładunek z boków przed piersią, kładą go na ziemi, prawa uzbraja go z góry i ręce wracają.
+func _place_arms() -> void:
+	var u := _place_u
+	var hips := _gp(_b["Hips"]).origin
+	var chest := _gp(_b["Spine2"]).origin
+	if _hand_prop != null and place_t >= 0.0:
+		_place_size = Props.bounds(_hand_prop).size
+	var size := _place_size                                       # po odłożeniu dłonie wracają z tego samego rozstawu
+	var half := clampf(size.z * 0.5, 0.03, 0.14)
+	var down := smoothstep(0.14, 0.42, u)
+	var rise := smoothstep(HandRelease.PLACE, 0.86, u)
+	var ground := Vector3(hips.x + 0.42, maxf(size.y * 0.5, 0.045), 0.0)
+	var at := (chest + Vector3(0.30, -0.10, 0.0)).lerp(ground, down)
+	var arm := smoothstep(0.46, 0.54, u) * (1.0 - smoothstep(0.62, 0.70, u))
+	var top := ground + Vector3(-0.01, size.y * 0.5 + 0.004 + 0.02 * (1.0 - arm), 0.02)
+	for side in ["Right", "Left"]:
+		var z := 1.0 if side == "Right" else -1.0
+		var palm := at + Vector3(0.0, 0.0, half * z)
+		var fw := Vector3(0.72, lerpf(-0.10, -0.62, down), -0.10 * z)
+		var bw := Vector3(-0.05, 0.10, z)
+		if side == "Right" and arm > 0.0:
+			palm = palm.lerp(top, arm)
+			fw = fw.lerp(Vector3(0.75, -0.45, -0.48), arm)
+			bw = bw.lerp(Vector3(0.35, 0.90, 0.20), arm)
+		palm += Vector3(-0.14, 0.34, 0.05 * z) * rise
+		_reach(side, _palm_at(side, palm, fw.normalized(), bw), Vector3(-0.25, -0.62, 0.74 * z), _place_w, 0.34 if side == "Right" and arm > 0.4 else 0.62)
+
+## Czyszczenie: długa broń leży na uniesionym kolanie, kolbą przy prawym biodrze; pistolet w lewej dłoni przed piersią.
+## Magazynek jest wyjęty (`PartsPose.hide_mag`), więc komora jest pusta.
+const CLEAN_TILT := 13.0                     ## °: lufa lekko w górę
+
+func _clean_gun(pistol: bool) -> Transform3D:
+	var hips := _gp(_b["Hips"]).origin
+	if pistol:
+		var pb := Basis(Vector3.BACK, deg_to_rad(24.0))
+		return Transform3D(pb, hips + Vector3(0.33, 0.36, -0.02) - pb * (_gun_info["grip"] as Vector3))
+	var b := Basis(Vector3.UP, deg_to_rad(9.0)) * Basis(Vector3.BACK, deg_to_rad(CLEAN_TILT)) * Basis(Vector3.RIGHT, deg_to_rad(-16.0))
+	return Transform3D(b, hips + Vector3(0.17, -0.005, 0.07) - b * (_gun_info["grip"] as Vector3))
+
+## Ręce przy pracy (`work_kind`): każda ma swoją pozę i rekwizyt w dłoni (`_place_hand_prop`). Punkty w układzie postaci; to, co leży przed nią
+## na ziemi, liczy `_ground_xf`.
+func _act_arms() -> void:
+	var w := _act_w * (1.0 - _fire_hold)                          # strzał przerywa pracę: dłonie od razu na broni
+	var hips := _gp(_b["Hips"]).origin
 	var sr := _gp(_b["RightArm"]).origin
-	var reach: float = (_arm_len["Right"][0] + _arm_len["Right"][1]) * 0.92
-	var target := sr + Vector3(cos(ang), sin(ang), 0.0) * reach + Vector3(0.0, 0.0, 0.06)
-	_arm_ik("Right", target, Vector3(-0.3, -0.6, 0.6))
-	_pose_left_relaxed()
-	muzzle_px = _to_px(target)
-	grip_px = muzzle_px
+	var sl := _gp(_b["LeftArm"]).origin
+	var pole_r := Vector3(-0.20, -0.74, 0.64)
+	var pole_l := Vector3(-0.20, -0.74, -0.64)
+	match _act_kind:
+		"self_heal":
+			# lewe przedramię przed piersią, prawa dłoń z rolką obwija je bandażem
+			_reach("Left", _palm_at("Left", sl + Vector3(0.36, -0.20, 0.16), Vector3(0.80, 0.28, 0.53).normalized(), Vector3.DOWN), Vector3(-0.15, -0.90, -0.42), w, 0.55)
+			var fa := _gp(_b["LeftForeArm"]).origin
+			var axis := (_gp(_b["LeftHand"]).origin - fa).normalized()
+			var side := axis.cross(Vector3.UP).normalized()
+			var turn := deg_to_rad(80.0) + deg_to_rad(74.0) * sin(_time * 4.6)
+			var out := side * cos(turn) + side.cross(axis).normalized() * sin(turn)
+			var at := fa + axis * _gp(_b["LeftHand"]).origin.distance_to(fa) * 0.52 + out * 0.088
+			_reach("Right", _palm_at("Right", at, (Vector3(0.45, -0.10, -0.88) - out * out.dot(Vector3(0.45, -0.10, -0.88))).normalized(), out), pole_r, w, 0.80)
+		"heal_ally", "revive":
+			var c := _time * 3.6
+			var spot := _care_point()
+			var along := Basis(Vector3.UP, -model_yaw) * Vector3(px_flip, 0.0, 0.0)
+			if care_limb.origin.is_finite():
+				# stojący kolega: bandaż na udzie, lewa dłoń trzyma koniec, prawa prowadzi rolkę wokół nogi
+				var limb := _care_limb_xf()
+				var hold := _limb_side(limb, deg_to_rad(-12.0), 0.008)
+				_reach("Left", _palm_at("Left", (hold[0] as Vector3) + limb.basis.y * 0.085, ((hold[2] as Vector3) + limb.basis.y * 0.30).normalized(), hold[1]), pole_l, w, 0.36)
+				var turn := _limb_side(limb, deg_to_rad(84.0) + deg_to_rad(18.0) * sin(c * 0.8), 0.060)
+				_reach("Right", _palm_at("Right", (turn[0] as Vector3) + limb.basis.y * 0.012 * cos(c * 0.8), ((turn[2] as Vector3) + limb.basis.y * 0.20).normalized(), turn[1]), pole_r, w, 0.74)
+			else:
+				# rolka krąży nad tułowiem rannego, lewa dłoń przytrzymuje opatrunek
+				_reach("Left", _palm_at("Left", spot - along * 0.075, Vector3(0.80, -0.52, 0.30).normalized(), Vector3(0.45, 0.88, 0.0)), pole_l, w, 0.35)
+				_reach("Right", _palm_at("Right", spot + along * (0.075 + 0.045 * cos(c)) + Vector3(0.0, 0.050 + 0.028 * sin(c), 0.0), Vector3(0.78, -0.50, -0.36).normalized(), Vector3(0.42, 0.90, 0.10)), pole_r, w, 0.80)
+		"defib":
+			if care_at.is_finite():
+				# łyżki dociśnięte płasko do klatki rannego; przy impulsie dłonie odskakują
+				var kick := pow(maxf(0.0, sin(_time * 2.6)), 10.0) * 0.022
+				var spot := _care_point() + Vector3(0.0, 0.045 + kick, 0.0)
+				var along := Basis(Vector3.UP, -model_yaw) * Vector3(px_flip, 0.0, 0.0)
+				_reach("Right", _palm_at("Right", spot - along * 0.085 * care_legs, Vector3(0.62, -0.25, -0.70).normalized(), Vector3(0.10, 0.99, 0.0)), pole_r, w, 0.94)
+				_reach("Left", _palm_at("Left", spot + along * 0.085 * care_legs, Vector3(0.62, -0.25, 0.70).normalized(), Vector3(0.10, 0.99, 0.0)), pole_l, w, 0.94)
+			else:
+				# ranny poza zasięgiem rąk: łyżki przed piersią, pocierane przed wyładowaniem
+				var rub := 0.018 * sin(_time * 9.0)
+				var mid := (sr + sl) * 0.5 + Vector3(0.36, -0.20, 0.0)
+				_reach("Right", _palm_at("Right", mid + Vector3(rub, 0.0, 0.062), Vector3(0.86, 0.42, 0.0).normalized(), Vector3(0.0, 0.0, 1.0)), pole_r, w, 0.94)
+				_reach("Left", _palm_at("Left", mid + Vector3(-rub, 0.0, -0.062), Vector3(0.86, 0.42, 0.0).normalized(), Vector3(0.0, 0.0, -1.0)), pole_l, w, 0.94)
+		"cleankit":
+			# prawa dłoń ze szmatką przeciera wierzch broni od komory po lufę; broń trzyma lewa (`_clean_gun`)
+			var stroke := 0.5 + 0.5 * sin(_time * 5.4)
+			var pistol := _gun_key == "p64"
+			var top := Vector3(lerpf(0.02, 0.10, stroke) if pistol else lerpf(0.10, 0.30, stroke), (_gun_info["muzzle"] as Vector3).y + (0.030 if pistol else 0.046), 0.022)
+			var gb := _gun_hold_xf.basis
+			_reach("Right", _palm_at("Right", _gun_hold_xf * top, (gb * Vector3(0.72, -0.10, -0.68)).normalized(), gb * Vector3(0.05, 0.86, 0.50), 0.010), Vector3(-0.42, -0.62, 0.66), w, 0.42)
+		"barricade":
+			# lewa dłoń dociska deskę do framugi, prawa wbija gwóźdź: uniesienie, uderzenie, krótki odskok
+			_reach("Left", _palm_at("Left", Vector3(hips.x + 0.47, 1.08, -0.10), Vector3(0.10, 0.96, 0.24).normalized(), Vector3.LEFT), Vector3(-0.22, -0.82, -0.54), w, 0.10)
+			var c := fposmod(_time * 1.55, 1.0)
+			var raise := smoothstep(0.10, 0.62, c) * (1.0 - smoothstep(0.66, 0.78, c))
+			var ang := lerpf(deg_to_rad(-6.0), deg_to_rad(52.0), raise)
+			var at := Vector3(hips.x + 0.36, 0.98, 0.17).lerp(Vector3(hips.x + 0.20, 1.03, 0.31), raise)      # młotek nie wchodzi przed twarz
+			_reach("Right", _palm_at("Right", at, Vector3(cos(ang), sin(ang), 0.0), Vector3.BACK), Vector3(-0.35, -0.60, 0.72), w, 0.98)
+		"generator":
+			# lewa dłoń oparta o przód maszyny, prawa szarpie linkę rozrusznika za biodro
+			var out := Basis(Vector3.UP, -model_yaw) * Vector3(0.0, 0.0, 1.0)      # od maszyny ku kamerze
+			var brace := is_finite(work_dx) and work_dx < GEN_HALF + 0.35
+			var lean_on := _world_pt(0.38, 1.12, GEN_FRONT + 0.015) if brace else hips + Vector3(0.20, -0.14, -0.13)
+			_reach("Left", _palm_at("Left", lean_on, Vector3(0.20, 0.95, -0.10).normalized() if brace else Vector3(0.60, -0.76, 0.20).normalized(), out if brace else Vector3(0.70, 0.60, -0.38)),
+				Vector3(-0.25, -0.80, -0.54), w, 0.12)
+			var y := _yank()
+			var from := _gen_anchor()
+			var pull := Vector3(hips.x + 0.18, 1.02, 0.12) - from
+			from += pull * clampf((from - Vector3(sr.x, from.y, sr.z)).length() - 0.46, 0.06, 1.0) / maxf(pull.length(), 0.01)      # dłoń sięga tyle, ile pozwala ramię
+			var to := Vector3(hips.x - 0.14, 1.12, 0.34)
+			_reach("Right", _palm_at("Right", from.lerp(to, y), Vector3(0.62, -0.62, -0.48).lerp(Vector3(0.90, -0.30, -0.30), y).normalized(), Vector3(0.45, 0.70, 0.55)),
+				Vector3(-0.72, -0.62, 0.42), w, 0.98)
+		"safe", "tape", "corpse":
+			var fidget := sin(_time * 6.2) * 0.030
+			_reach("Right", _palm_at("Right", sr + Vector3(0.36, -0.20 + fidget, -0.08), Vector3(0.80, 0.10, -0.58).normalized(), Vector3(0.30, 0.55, 0.78)), pole_r, w, 0.72)
+			_reach("Left", _palm_at("Left", sl + Vector3(0.36, -0.22 - fidget, 0.08), Vector3(0.80, 0.10, 0.58).normalized(), Vector3(0.30, 0.55, -0.78)), pole_l, w, 0.66)
 
 ## Pochylenie broni (rad, + = lufa w dół względem celowania) w trakcie przeładowania: lewa ręka bywa zasłonięta tułowiem, więc rodzaj przeładowania
 ## widać głównie po ruchu samej broni. mag — opuszcza się, szarpnięcie przy wsunięciu magazynka i klepnięcie zamka; shell — nachylona, kołysze się
-## przy każdym naboju; cell / rail — lufa w górę (ogniwo od góry); bolt — lekko w dół, odciągnięcie zamka; pistol — przechylony ku drugiej ręce.
+## przy każdym naboju; cell / rail — poziom / lekko w górę; clear — klepnięcie i rączka; pistol — przechylony ku drugiej ręce.
 func _reload_tilt(kind: String, u: float) -> float:
 	var env := smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.82, 1.0, u))
 	match kind:
 		"shell":
-			return 0.28 * env + 0.04 * sin(TAU * u) * env
+			return 0.24 * env + 0.04 * sin(TAU * u) * env
 		"cell":
-			return -0.30 * env + 0.05 * sin(TAU * 2.0 * u) * env
+			return -0.06 * env + 0.04 * sin(TAU * 2.0 * u) * env
 		"rail":
-			return -0.42 * env + 0.04 * sin(TAU * 7.0 * u) * env
-		"bolt":
-			return 0.22 * env - 0.10 * sin(PI * clampf((u - 0.45) / 0.3, 0.0, 1.0)) * env
+			return -0.28 * env + 0.04 * sin(TAU * 7.0 * u) * env
+		"clear":
+			var tap_k := -0.08 * sin(PI * clampf((u - 0.14) / 0.20, 0.0, 1.0))
+			var rack_k := 0.14 * sin(PI * clampf((u - 0.44) / 0.36, 0.0, 1.0))
+			return 0.18 * env + tap_k + rack_k
+		"bolt":                                                   # kusza: całe położenie broni daje `_bow_brace`
+			return 0.0
 		"pistol":
-			return 0.55 * sin(PI * u)
+			return 0.42 * sin(PI * u)
 		_:
 			var jolt := 0.10 * sin(PI * clampf((u - 0.64) / 0.12, 0.0, 1.0))
 			var slap := -0.09 * sin(PI * clampf((u - 0.84) / 0.08, 0.0, 1.0))
-			return 0.55 * env + jolt + slap
+			return 0.45 * env + jolt + slap
 
-## Tor środka lewej dłoni przy przeładowaniu w układzie broni (względem początku układu modelu); u ∈ 0..1 to postęp przeładowania, fore_l = punkt chwytu łoża.
-## mag — wysuń magazynek, weź nowy z pasa, wsuń, przeładuj zamek; shell — kilka razy: nabój z pasa do gniazda; cell — ogniwo z góry; rail — jak cell, wolniej;
-## bolt — odciągnięcie i dosunięcie zamka. Pozycje zależne od długości broni.
+## Tor środka lewej dłoni przy przeładowaniu w układzie broni (względem początku układu modelu); u ∈ 0..1 to postęp przeładowania, fore_l = punkt
+## chwytu łoża, `belt` — ładownica. Magazynek: dłoń chwyta go w gnieździe (pusty wyciąga i puszcza), wymienia w ładownicy i wsuwa nowy od dołu;
+## chwyt magazynka `PartsPose.mag_palm` jest wspólny z ruchem części, więc magazynek siedzi w dłoni.
 func _left_path(kind: String, u: float, fore_l: Vector3, belt := Vector3(-0.08, -0.50, 0.0)) -> Vector3:
-	var L := _gun_len
-	var P: Array = []
 	match kind:
-		"shell":
-			var v := u                                            # jeden nabój = jeden cykl kontrolera
-			P = [[0.0, fore_l], [0.25, belt], [0.55, Vector3(L * 0.16, -0.02, 0.0)], [0.72, Vector3(L * 0.16, -0.02, 0.0)], [1.0, fore_l]]
-			return _path_eval(P, v)
-		"cell", "rail":
-			P = [[0.0, fore_l], [0.18, Vector3(L * 0.08, 0.14, 0.0)], [0.38, Vector3(L * 0.08, 0.36, 0.0)], [0.55, belt - Vector3(0.0, 0.1, 0.0)],
-				[0.72, Vector3(L * 0.08, 0.32, 0.0)], [0.86, Vector3(L * 0.08, 0.10, 0.0)], [1.0, fore_l]]
-		"bolt":
-			P = [[0.0, fore_l], [0.25, Vector3(L * 0.16, 0.07, 0.0)], [0.45, Vector3(L * 0.16, 0.07, 0.0)], [0.6, Vector3(L * 0.04, 0.07, 0.0)],
-				[0.8, Vector3(L * 0.16, 0.07, 0.0)], [1.0, fore_l]]
-		_:
-			P = [[0.0, fore_l], [0.18, Vector3(L * 0.10, -0.22, 0.0)], [0.34, Vector3(L * 0.10, -0.46, 0.0)], [0.48, belt - Vector3(0.0, 0.1, 0.0)],
-				[0.64, Vector3(L * 0.10, -0.30, 0.0)], [0.74, Vector3(L * 0.10, -0.12, 0.0)], [0.84, fore_l if reload_variant == Motion.TACTICAL else Vector3(L * 0.14, 0.05, 0.0)], [1.0, fore_l]]
-	for i in range(1, P.size() - 1):                              # punkty pośrednie opisywały nadgarstek dłoni sięgającej w górę — środek dłoni leży 0,1 m wyżej
-		P[i][1] = (P[i][1] as Vector3) + Vector3(0.0, 0.1, 0.0)
-	return _path_eval(P, u)
+		"shell":                                                  # SRUT-8: nabój z ładownicy pod okno ładowania i do środka
+			return _path_eval([[0.0, fore_l], [0.20, belt], [0.44, Vector3(0.175, -0.010, 0.0)], [0.60, Vector3(0.180, 0.036, 0.0)], [0.74, Vector3(0.185, 0.020, 0.0)], [1.0, fore_l]], u)
+		"gniew":                                                  # GNIEW-4: granat 40 mm z przodu do otwartej komory
+			return _path_eval([[0.0, fore_l], [0.26, belt], [0.50, Vector3(0.330, 0.160, 0.040)], [0.66, Vector3(0.290, 0.180, 0.044)], [0.80, Vector3(0.36, 0.06, 0.0)], [1.0, fore_l]], u)
+	var seat := _parts_pose.mag_palm() if _parts_pose != null else Vector3(0.19, -0.035, -0.014)
+	if kind == "cell" or kind == "rail":                          # zbiornik i ogniwa: wyjęte pod gniazdo i wsunięte z powrotem
+		var low := seat + Vector3(0.0, -0.11, 0.0)
+		if reload_variant == Motion.EMPTY:                        # pusty zbiornik leci na ziemię: nowy z ładownicy
+			return _path_eval([[0.0, fore_l], [0.10, seat], [0.24, _mag_out(seat)], [0.37, belt], [0.44, belt], [0.60, low], [0.74, seat], [0.94, fore_l]], u)
+		return _path_eval([[0.0, fore_l], [0.15, seat], [0.36, low], [0.52, low], [0.74, seat], [0.94, fore_l]], u)
+	var below := seat + (Vector3(-0.030, -0.095, 0.0) if kind == "pistol" else Vector3(0.012, -0.10, 0.0))
+	if reload_variant == Motion.EMPTY:
+		var out: Array = [[0.0, fore_l], [0.30, belt]] if kind == "pistol" else [[0.0, fore_l], [0.10, seat], [0.24, _mag_out(seat)], [0.37, belt]]      # z chwytu pistoletu magazynek wypada sam
+		return _path_eval(out + [[0.44, belt], [0.62, below], [0.75, seat], [0.90, fore_l]], u)
+	return _path_eval([[0.0, fore_l], [0.14, seat], [0.25, below], [0.38, belt], [0.47, belt], [0.63, below], [0.75, seat], [0.94, fore_l]], u)
+
+## Punkt chwytu `seat` pustego magazynka w chwili wypuszczenia: ten sam obrót i zjazd co w PartsPose (faza 0,10–0,24).
+func _mag_out(seat: Vector3) -> Vector3:
+	if _parts_pose == null or _parts_pose._mag_center.is_empty():
+		return seat
+	var piv: Vector3 = _parts_pose._mag_center[0] + Vector3(0.04, 0.07, 0.0)
+	return piv + Basis(Vector3.BACK, deg_to_rad(-18.0)) * (seat - piv) + Vector3(0.0, -0.082, 0.0)
 
 func _path_eval(P: Array, u: float) -> Vector3:
 	for i in range(P.size() - 1):
@@ -5056,23 +9128,19 @@ func _path_eval(P: Array, u: float) -> Vector3:
 			return (a[1] as Vector3).lerp(b[1], t * t * (3.0 - 2.0 * t))
 	return P[P.size() - 1][1]
 
-## Cios bronią białą: krzywe ruchu (kąt zamachu względem celowania w rad, + = ostrze w dół; promień ręki od barku w m; pochylenie tułowia w °,
-## zapadnięcie bioder w m; krok w m). Trafienie liczy gra w 45% czasu ciosu (`MELEE_HIT_AT`), więc uderzenie jest w u = 0,45.
-## slash (maczeta): zamach do tyłu i w górę, cięcie przez łuk z wyprostem ręki, wybieg; chop (kilof): wzniesienie nad głowę, rąbnięcie, przytrzymanie, powrót.
+## Cios bronią białą: krzywe ruchu. Pochylenie tułowia (°), zapadnięcie bioder i krok (m) działają bez klipów; tor broni i dłoni jest w `CombatMotion`.
+## Trafienie liczy gra w 45% czasu ciosu (`MELEE_HIT_AT`), więc uderzenie jest w u = 0,45.
+## slash (maczeta): zamach obok hełmu, cięcie z wyprostem ręki, wybieg; chop (kilof): wzniesienie przed hełmem, rąbnięcie, przytrzymanie, powrót.
 func _melee_curve(u: float, style: String) -> Dictionary:
 	var K: Dictionary
 	if style == "chop":
 		K = {
-			"ang": [[0.0, 0.0], [0.28, -2.05], [0.45, 1.05], [0.62, 1.25], [1.0, 0.0]],
-			"rad": [[0.0, 0.30], [0.28, 0.15], [0.45, 0.40], [1.0, 0.30]],
 			"lean": [[0.0, 0.0], [0.28, -12.0], [0.45, 12.0], [0.65, 8.0], [1.0, 0.0]],
 			"drop": [[0.0, 0.0], [0.28, -0.04], [0.45, 0.045], [0.7, 0.025], [1.0, 0.0]],
 			"step": [[0.0, 0.0], [0.28, 0.04], [0.45, 0.07], [0.75, 0.04], [1.0, 0.0]],
 		}
 	else:
 		K = {
-			"ang": [[0.0, 0.0], [0.18, -1.15], [0.45, 0.50], [0.62, 0.95], [1.0, 0.0]],
-			"rad": [[0.0, 0.30], [0.18, 0.18], [0.45, 0.42], [0.7, 0.34], [1.0, 0.30]],
 			"lean": [[0.0, 0.0], [0.18, -6.0], [0.45, 20.0], [0.65, 13.0], [1.0, 0.0]],
 			"drop": [[0.0, 0.0], [0.18, -0.01], [0.45, 0.07], [0.7, 0.04], [1.0, 0.0]],
 			"step": [[0.0, 0.0], [0.18, 0.0], [0.45, 0.22], [0.75, 0.14], [1.0, 0.0]],
@@ -5081,7 +9149,7 @@ func _melee_curve(u: float, style: String) -> Dictionary:
 	if _combat_motion.has(style):
 		K.merge(_combat_motion[style], true)
 	for k in K:
-		o[k] = _keyframes(K[k], u)
+		o[k] = _keyed(K[k], 1, u) if K[k][0][1] is Vector3 else _keyframes(K[k], u)
 	return o
 
 ## Interpolacja Hermite’a między kluczami [[u, v], …]: ciągła prędkość, bez przeskoku na klatce trafienia (u = 0,45).
@@ -5110,17 +9178,24 @@ func _motion_tangent(keys: Array, i: int) -> float:
 	return 2.0 * left * right / (left + right) if left * right > 0.0 else 0.0
 
 ## Druga ręka przy ciosie: kilof — na trzonku (chwyt oburącz), maczeta — przeciwwaga: zamach w przeciwną stronę.
-func _pose_left_melee(gx: Transform3D, style: String) -> void:
+func _pose_left_melee(gx: Transform3D, style: String, theta: float) -> void:
 	if style == "chop":
 		var lh := _pickaxe_hand(gx)
-		_grip_arm("Left", lh, Vector3(-0.25, -1.0, -0.4))
-		_set_hand("Left", lh.basis)
+		_grip_arm("Left", lh, Vector3(0.40, -1.0, -1.0))
+		_set_hand("Left", lh.basis, 1.0, 0.55, MELEE_TWIST)
 		_curl["Left"] = 1.0                                       # kilof oburącz: druga dłoń też obejmuje trzonek
 		return
+	# przeciwwaga: z ręki luźnej przed pierś w zamachu, w cięciu przy boku z dala od plecaka i z powrotem
+	_pose_left_relaxed()
 	var sl := _gp(_b["LeftArm"]).origin
-	var reach: float = float(_arm_len["Left"][0]) + float(_arm_len["Left"][1])
-	var counter := float(_mc["ang"])                           # ostrze w dół → lewa ręka odchodzi w tył i w górę
-	_arm_ik("Left", sl + Vector3(-0.10 - 0.16 * clampf(counter, 0.0, 1.0), -reach * 0.78 + 0.20 * clampf(counter, 0.0, 1.0), 0.05), Vector3(-0.25, -1.0, -0.4))
+	var el := _gp(_b["LeftForeArm"]).origin
+	var hand := _gp(_b["LeftHand"])
+	var w := smoothstep(0.0, 0.16, swing_t) * (1.0 - smoothstep(0.78, 1.0, swing_t))
+	var to := (hand.origin - sl).lerp(Basis(Vector3.BACK, theta * MELEE_AIM.y) * (_mc["left"] as Vector3), w)
+	_arm_ik("Left", sl + to, (el - sl).normalized().lerp(Vector3(-0.55, -0.75, -0.55), w))
+	if _hand.has("Left"):                                         # dłoń idzie za kierunkiem przedramienia, nie za jego skrętem (podział skrętu zależy od `twist`)
+		var fore := (_gp(_b["LeftHand"]).origin - _gp(_b["LeftForeArm"]).origin).normalized()
+		_set_hand("Left", Basis(Quaternion((hand.origin - el).normalized(), fore)) * hand.basis)
 
 func _pose_relaxed_arm(side: String) -> void:
 	var sgn := 1.0 if side == "Right" else -1.0
@@ -5134,22 +9209,29 @@ func _pose_relaxed_arm(side: String) -> void:
 	var d_lat := Vector2(want_x - s.x, want_z - s.z).length()
 	var drop_y := sqrt(maxf((reach * 0.955) * (reach * 0.955) - d_lat * d_lat, (reach * 0.75) * (reach * 0.75)))
 	var tgt := Vector3(want_x, s.y - drop_y, want_z)
-	var climbing := false
-	if side == "Left":
-		if climb_t >= 0.0:                                            # podciągnięcie: ręka wyciągnięta w dół i w przód, na krawędź
-			tgt = tgt.lerp(s + Vector3(0.22, -reach * 0.98, 0.08), sin(PI * climb_t))
-			climbing = true
-		var mhw := _mantle_hand_w()
-		if mhw > 0.001:                                               # podciąganie na pomost: dłoń na przedniej krawędzi
-			tgt = tgt.lerp(_mantle_hand(s, reach), mhw)
-			climbing = true
-	_arm_ik(side, tgt, Vector3(-0.42, -0.78, 0.48 * sgn))
-	if not climbing and _hand.has(side):
+	var cw := 0.0                                                 # waga chwytu krawędzi: obrót dłoni i palce wchodzą razem z jej położeniem
+	var mhw := _mantle_hand_w()
+	if mhw > 0.001:
+		# Podciąganie bez broni: obie dłonie chwytają górną krawędź murku, w rozstawie 38 cm
+		var mh := _mantle_hand(s, reach)
+		mh.x += (0.14 if side == "Right" else -0.14)
+		cw = mhw
+		tgt = tgt.lerp(mh, cw)
+	elif side == "Left" and climb_t >= 0.0:
+		cw = sin(PI * clampf(climb_t, 0.0, 1.0))
+		tgt = tgt.lerp(s + Vector3(0.22, -reach * 0.98, 0.08), cw)
+	_arm_ik(side, tgt, Vector3(-0.42, -0.78, 0.48 * sgn).lerp(Vector3(-0.32, -0.86, 0.40 * sgn), cw))
+	if _hand.has(side):
 		var fw := Vector3(0.10, -0.990, 0.04 * sgn).normalized()
 		var bw := Vector3(0.28, 0.04, 0.96 * sgn)
 		bw = (bw - fw * bw.dot(fw)).normalized()
-		_set_hand(side, Basis(fw, bw, fw.cross(bw)) * (_hand[side]["fix"] as Basis), 0.85)
-		_curl[side] = 0.36
+		var hb := Basis(fw, bw, fw.cross(bw)).orthonormalized()
+		if cw > 0.0:
+			var fc := Vector3(0.10, -0.22, -0.96).normalized()
+			var bc := (Vector3.UP - fc * fc.y).normalized()
+			hb = hb.slerp(Basis(fc, bc, fc.cross(bc)).orthonormalized(), minf(cw, 1.0))
+		_set_hand(side, hb * (_hand[side]["fix"] as Basis), lerpf(0.85, 0.92, cw))
+		_curl[side] = lerpf(0.36, 0.85, cw)
 
 func _pose_left_relaxed() -> void:
 	_pose_relaxed_arm("Left")

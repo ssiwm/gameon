@@ -10,6 +10,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const Weapons := preload("res://scripts/weapons.gd")
+const HandRelease := preload("res://scripts/hand_release.gd")
 
 const SHADOW_FLARES := 2            ## tyle flar naraz rzuca cienie (kolejne świecą bez nich)
 const FLARE_LIFE := 25.0
@@ -39,6 +40,8 @@ var _lure_t := 0.0
 ## HD (Sprites.newitem): tuba flary (obraca się w locie, leży po lądowaniu) i nakładka z płomieniem na czubku.
 const HD_SCALE := 0.5
 var _pv: Node2D
+var held := false                 ## rzucający trzyma ją jeszcze w dłoni: tuba i płomień niewidoczne (`hand_release.gd`)
+var _who: Node2D = null
 var _spin := 0.0
 var _lie := 0.0
 
@@ -60,7 +63,19 @@ func _ready() -> void:
 		sp.position = Vector2(0, ItemsHd.body_wp("flare").y * HD_SCALE * 0.5)          # środek tuby w punkcie obrotu
 		_spin = randf_range(-9.0, 9.0)
 		_lie = (1.0 if randf() < 0.5 else -1.0) * randf_range(1.35, 1.75)
+		_who = HandRelease.thrower(self) if not chute else null
+		_sync_held()
 	Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -4.0)
+
+func _process(_delta: float) -> void:
+	if held:                                                   # także gdy rzucający wyszedł z gry: `_who` jest wtedy puste
+		_sync_held()
+
+func _sync_held() -> void:
+	held = HandRelease.held(_who)
+	_pv.visible = not held
+	if not held:
+		_who = null
 
 ## Wylądowała na kaflu wody: dopala się tylko WATER_LIFE s (dym i plusk). Na oleju zapala plamę (serwer, `level.spawn_fire_patch`).
 func _check_water() -> void:
