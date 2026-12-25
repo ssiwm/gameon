@@ -3560,6 +3560,7 @@ func setup(k: String, veiled := false) -> bool:
 	_spec = SPEC.get(k, PROP_SPEC.get(k, {}))
 	if _spec.is_empty():
 		return false
+	Motion.library()                   # 1,7 MB tekstu: wczytywane dopiero przy pierwszym zamachu na mapie zatrzymywało grę na ok. 0,15 s
 	fx_on = _spec.has("steps") or _spec.has("paws") or bool(_spec.get("breath_fx", false)) or bool(_spec.get("ceiling_grip", false))      # Skoczek: pył i krople spod stropu
 	_heals = float((_spec.get("wounds", {}) as Dictionary).get("heal", 0.0)) > 0.0
 	_pins = null
