@@ -18,6 +18,15 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
+## Dedykowane linijki akt Lab 3 (LORE.md §8.4): klucz broni → klucz tłumaczenia (font whisper_font — bez cyrylicy).
+const LAB_FILES := {
+	"lr7": "File LR-7 · recovered from █ — do not point beam at █.",
+	"hkm9": "File HKM-9 · burn trial on █ in sector █ — partial result.",
+	"gniew4": "File WRATH-4 · breach trials in █ — watch roof resonance.",
+	"sokol6": "File FALCON-6 · seeker rig from █ — loses lock in silence.",
+	"widmo1": "File SPECTER-1 · Lab 3 prototype — one shot wakes the whole █.",
+	"ciegno6": "File SINEW-6 · silent launcher for recon in █ — recover bolts.",
+}
 
 ## L3 (LATHE_CLARITY_PLAN.md): etykiety tokarki w świecie — „TOKARKA n / 2” nad uchwytem i nazwa części z terminem odbioru przy każdym wałku
 ## zlecenia (station_state3d.gd `lathe_anchors`). Nakładka pełnego ekranu jak etykiety konserwacji (K5) i zaopatrzenia (Z5).
@@ -92,7 +101,7 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	if lab:
 		for c in ui._d_tiers.get_children():                 # spis części dziennika maszynopisem (E4)
 			(c as Control).add_theme_font_override("font", UiTheme.whisper_font())
-		(ui._redacted as LabArt.Redacted).text = tr("File %s · recovered from █ — do not point at █.") % String(base.name)
+		(ui._redacted as LabArt.Redacted).text = tr(String(LAB_FILES[key])) if LAB_FILES.has(key) else (tr("File %s · recovered from █ — do not point at █.") % String(base.name))
 		ui._redacted.queue_redraw()
 	else:
 		_dress_lathe(w, o, key, part)

@@ -53,7 +53,7 @@ def stains(img, seed, count, col):
 
 
 def patrol():
-    """Zdjęcie grupowe: pięciu w płaszczach i hełmach przed ścianą lasu, jeden z radiostacją na plecach."""
+    """Zdjęcie grupowe: siedmiu żołnierzy Patrolu Siedem w płaszczach i hełmach przed ścianą lasu, kpr. Łaskin z radiostacją na plecach."""
     img = Image.new("RGB", (W, H), (0, 0, 0))
     d = ImageDraw.Draw(img)
     for y in range(H):                                              # niebo prześwietlone u góry, ziemia ciemniejsza
@@ -71,7 +71,7 @@ def patrol():
     for i in range(40):                                             # trawa
         x = rnd.randint(0, W)
         d.line([(x, 168 + rnd.randint(0, 12)), (x + rnd.randint(-3, 3), 160)], fill=(70, 60, 44), width=1)
-    figs = [(62, 0.92), (124, 1.0, "radio"), (192, 1.04), (258, 0.98), (322, 0.9)]
+    figs = [(46, 0.86), (95, 0.90), (144, 0.93, "radio"), (192, 0.97), (240, 0.92), (289, 0.89), (338, 0.85)]
     for f in figs:
         cx, s = f[0], f[1]
         top = int(262 - 172 * s)                                     # czubek hełmu; stopy na 262

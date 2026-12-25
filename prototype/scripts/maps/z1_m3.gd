@@ -14,7 +14,10 @@ const Weapons := preload("res://scripts/weapons.gd")
 
 const ID := "z1_m3"
 const TITLE := "1.3  THE NEST"
-const RADIO := []
+const RADIO := [
+	"The handcar tunnel ends below the timber depot. Something grew up from the old workings beneath the floor.",
+	"Burn out every nest and clear the main shed — the pump hall to the river lies right beyond it.",
+]
 const RACKS := false                      ## true: każde „g" dostaje stojak (zbrojownia)
 const AMBIENT := Color(0, 0, 0, 0)         ## kolor ciemności mapy; alfa 0 = domyślny z lights.gd
 const BRIEF := "Destroy every nest, kill The Vein when she wakes, then get the whole squad to the green flare. Side goal: two hidden stashes off the main route."
