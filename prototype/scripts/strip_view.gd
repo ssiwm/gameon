@@ -190,6 +190,7 @@ var _hold := 0.0
 var _swap_last := -1.0
 var blade: StripBlade                         ## krawędź broni białej (null — broń palna)
 var _soot: ShaderMaterial                     ## nagar i olej na częściach
+var _sws := {}                                ## część → jej układ, gdy naraz zmieniają się dwa miejsca broni (`by`: stopka PELLET-8 i rozłącznik)
 var _sw := {}                                 ## układ trwającej wymiany (`swap` broni palnej albo gniazdo z `swaps`)
 var _dull := 0.0                              ## stępienie na początku ostrzenia
 var _to_honed := false                        ## wymiana krawędzi: na „Honed edge” (false — z powrotem na fabryczną)
@@ -544,7 +545,7 @@ func _show_variant(more: Array) -> void:
 		var on := have.has(n) or _olds.has(n) or _news.has(n)
 		if blade != null and have.has(n) and blade.data.has(n):
 			blade.part = n
-		(p["node"] as Node3D).visible = on and not (_was == "swap" and n.begins_with("cartridge"))      # w imadle broń jest rozładowana
+		(p["node"] as Node3D).visible = on and not (_was == "swap" and n.begins_with("cartridge") and not _olds.has(n) and not _news.has(n))      # w imadle broń jest rozładowana
 		if have.has(n):
 			_moves.merge(p["d"].get("move", {}))
 		if on and p["d"].has("opt") and not p.has("skinned"):
@@ -607,6 +608,12 @@ func begin_look() -> void:
 ## Wymiana części `before` → `after` w gnieździe `slot` (broń palna ma jedno: lufę albo to z SWAP_SLOT); `at` — faza montażu 0..1.
 func begin_swap(before: String, after: String, at := 0.0, slot := "") -> void:
 	_sw = (data.get("swaps", {}) as Dictionary).get(slot, data.get("swap", {}))
+	_sws = {}
+	var by: Dictionary = _sw.get("by", {})
+	var pair := by.has(before) and by.has(after)                 # oba moduły tego gniazda, każdy w swoim miejscu broni: wymiany idą naraz
+	if not by.is_empty():
+		var one: Dictionary = by[after if after != "" else before]
+		_sw = one if not pair else one.merged({"view": _sw["both"]}, true)
 	var view: Array = (_sw.get("view", data.get("swap_view", [])) as Array).duplicate()
 	if String(_sw.get("kind", "")) == "thread":                  # wylot: kadr idzie za końcem krótszej albo dłuższej lufy
 		view[0] = float(view[0]) + _shift(ids)
@@ -614,10 +621,17 @@ func begin_swap(before: String, after: String, at := 0.0, slot := "") -> void:
 	_begin("swap", view)
 	if _part_extra(before) and not parts.has(before):            # zdejmowana część z własnym modelem: broń jest już złożona z nową
 		_add_extra(before, data["extra"][before], _soot)
-	swap_old = _barrel(before)
-	swap_new = _barrel(after)
+	swap_old = _barrel(before, by[before] if pair else _sw)
+	swap_new = _barrel(after, _sw)
 	_olds = _kit_of(before, after)
 	_news = _kit_of(after, before)
+	if pair:
+		var had := _kit_of("", before)
+		var lost := _kit_of("", after)
+		for n in parts:
+			_sws[n] = by[before] if _olds.has(n) or had.has(n) or (by[before].get("out", {}) as Dictionary).has(n) else _sw
+		_olds += lost
+		_news += had
 	swap_t = at
 	_swap_last = at if at > 0.0 else -1.0
 	_show_variant([])
@@ -641,13 +655,18 @@ func following() -> bool:
 	return bool(data.get("follow", false)) and (_was == "clean" and not job.full or _by_tool())
 
 ## Bryła lufy (albo innej części z `part` wymiany) z montażu `id` ("" — fabryczna).
-func _barrel(id: String) -> String:
-	var main := String(_sw.get("part", "barrel"))
+func _barrel(id: String, sw: Dictionary) -> String:
+	var main := String(sw.get("part", "barrel"))
+	var piece := ""                                              # komplet bez jednej głównej bryły (uzwojenia): ta, która zastępuje główną
 	if id != "" and parts.has(id):
 		return id
 	for n in parts:
-		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == main and not bool(parts[n]["d"].get("piece", false)):
-			return n
+		if id != "" and String(parts[n]["d"].get("opt", "")) == id and _base(n) == main:
+			if not bool(parts[n]["d"].get("piece", false)):
+				return n
+			piece = n
+	if piece != "":
+		return piece
 	return main if parts.has(main) and not (parts[main]["d"] as Dictionary).has("opt") else ""                       # gniazdo puste w fabrycznej broni (tłumik P-83, drugi bełt kuszy)
 
 ## Bryły zestawu lufy `id`; fabryczny ("") to te, które zastąpił i zdjął `other`.
@@ -884,8 +903,9 @@ func _pose_swap() -> void:
 	if StripSlot.KINDS.has(String(sw.get("kind", "slide"))):
 		for n in parts:
 			var side := -1 if _olds.has(n) else 1 if _news.has(n) else 0
-			var ps := StripSlot.pose(sw, parts[n]["mm"], side, (sw.get("out", {}) as Dictionary).get(n, [0.0, 0.0]), _olds.is_empty() or _news.is_empty(), ss)
-			_pose_mm[n] = [ps[0], ps[0], ps[1], ps[2]]
+			sw = _sws.get(n, _sw)
+			var ps := StripSlot.pose(sw, parts[n]["mm"], side, (sw.get("out", {}) as Dictionary).get(n, [0.0, 0.0]), (sw.get("row", {}) as Dictionary).get(_base(n), []), _olds.is_empty() or _news.is_empty(), ss)
+			_pose_mm[n] = [ps[0], ps[0], ps[1] if side != 0 or (sw.get("tags", {}) as Dictionary).has(n) else 0.0, ps[2]]
 			if side != 0:
 				(parts[n]["node"] as Node3D).visible = bool(ps[3])
 			elif (sw.get("inside", []) as Array).has(n):
@@ -1293,8 +1313,9 @@ func labels() -> Array:
 			continue
 		var field := _was == "clean" and not job.full
 		var tag: Array = d["ftag"] if field and d.has("ftag") else d["stag"] if _was == "swap" and d.has("stag") else d["tag"]
-		if _was == "swap" and (_sw.get("tags", {}) as Dictionary).has(n):
-			tag = _sw["tags"][n]
+		var tags: Dictionary = _sws.get(n, _sw).get("tags", {})
+		if _was == "swap" and tags.has(n):
+			tag = tags[n]
 		var at: Vector3 = ps[0]
 		if d.has("aim"):                                        # wygięta część (głowica kilofa): kreska dochodzi do ramienia, nie do pustego środka
 			at += Vector3(d["aim"][0], d["aim"][1], 0.0)
@@ -1336,7 +1357,8 @@ func _name_of(n: String, field: bool) -> String:
 		return tr(String(d["slabel"]))
 	if _was == "swap" and StripSlot.KINDS.has(String(_sw.get("kind", ""))) and not d.has("opt") and d.has("flabel"):
 		return tr(String(d["flabel"]))                           # schodzi cały magazynek, nie jego pudełko
-	var id := String("" if d.has("piece") else d.get("opt", n if parts[n].has("extra") else ""))
+	var main := _was == "swap" and (n == swap_old or n == swap_new)      # główna bryła kompletu nosi nazwę modułu
+	var id := String("" if d.has("piece") and not main else d.get("opt", n if parts[n].has("extra") else ""))
 	if id != "":
 		var pt := Parts.get_part(id)
 		return tr(String(pt.get("short", pt.get("name", id)))).to_upper()

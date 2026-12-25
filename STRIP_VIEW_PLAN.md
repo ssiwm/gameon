@@ -192,8 +192,8 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 ### E5 — pozostałe gniazda na ławie (1.7.1057)
 
 - **Zakres:** 17 gniazd w dziewięciu broniach — M-83 i P-83 (magazynek, wylot, kolba), SPREAD-12 (magazynek, wylot), PELLET-8 (magazynek, ładownica), FALCON-6 (magazynek,
-  celownik, dysza), LR-7, HKM-9, SPECTER-1 i SINEW-6 (magazynek). Zwykły widok ławy zostaje, gdy część siedzi w środku broni albo nie ma bryły:
-  `action` PELLET-8, LR-7, HKM-9, SPECTER-1 i SINEW-6 oraz `feed` i `special` WRATH-4.
+  celownik, dysza), LR-7, HKM-9, SPECTER-1 i SINEW-6 (magazynek). Ostatnie dziesięć modułów (`action` PELLET-8, LR-7, HKM-9, SPECTER-1
+  i SINEW-6 oraz `feed` i `special` WRATH-4) dodał etap E5b.
 - **Ruch** (`strip_slot.gd`): jedna funkcja fazy montażu dla wszystkich broni. Broń stoi złożona, stara część luzuje się, wychodzi, kładzie się obok, nowa wjeżdża, obie widać
   przez chwilę razem, potem nowa wchodzi tą samą drogą. Bez drugiej części (tłumik P-83, drugi bełt SINEW-6) biegną czasy `T_ALONE`.
 - **Rodzaje (`kind`):** „drop” — magazynek (`rock`: przedni zaczep i kąt), „thread” — gwint (`turn` obrotów, `axis` osi; kadr idzie za długością lufy), „draw” — wsuwane
@@ -201,6 +201,20 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Pola gniazda w `swaps`:** `view` (kadr), `part` (część fabryczna), `dir` (droga z gniazda), `old` / `new` (miejsca odłożenia), `gone` / `come` (zejście z kadru i wjazd),
   `out` (wkręty i stopka schodzą wcześniej), `tags` (miejsca podpisów), `inside` (to, co siedzi wewnątrz wymienianej części w obu wariantach — znika na czas wymiany).
 - **Pułapka:** część z własnym modelem (`extra`) po wymianie nie jest już w zestawie broni, więc widok doczytuje bryłę zdejmowanej części osobno.
+
+### E5b — ostatnie dziesięć modułów (1.7.1063)
+
+- **Zakres:** PELLET-8 „Slick pump” (stopka kolby) i „Slam-fire” (rozłącznik), LR-7 „Overdrive coil”, HKM-9 „Hot mix”, WRATH-4 „Speed loader”, „Heavy warhead” i „Cluster warheads”,
+  SPECTER-1 „Fast capacitor” (siedem uzwojeń) i „Overcharge capacitor” (opornik), SINEW-6 „Double bands”. Każdy z 51 modułów ma teraz wymianę w tym widoku.
+  Zwykły widok ławy zostaje przy zmianie kilku gniazd naraz (zapisany zestaw) i u kolegów.
+- **„open”** — moduł w środku: to, co go zasłania, odchodzi po kolei (trzecia liczba w `out`, liczba kroków w `steps`) i wraca w odwrotnej kolejności. Czasy `T_OPEN`.
+- **„row”** — komplet sztuk (granaty, uzwojenia): odkładają się w rzędzie (`row`), każda chwilę po poprzedniej (`ROW_STEP`). `clear` — sztuki zjeżdżają z lufy za wylot,
+  `over` — łuk do kamery, żeby sztuka w drodze minęła bęben i sąsiednie sztuki.
+  Czwarta liczba w `out` wysuwa część do kamery, zanim zjedzie na bok: tak wychodzi bęben WRATH-4 z granatami.
+- **`by` i `both`** — dwa moduły jednego gniazda w różnych miejscach broni (PELLET-8: stopka i rozłącznik, SPECTER-1: uzwojenia i opornik). Każdy ma swój układ, a przy zmianie
+  jednego na drugi obie wymiany idą naraz w szerszym kadrze `both`: wraca część fabryczna pierwszego i wchodzi moduł drugiego.
+- **`yaw`, `tilt`** — obrót odłożonej części do kamery (pierścień z boku jest kreską). `tags` działa też dla części, które odchodzą na chwilę (pokrywa, suwadło).
+- **Nazwa:** główna bryła kompletu nosi przy wymianie nazwę modułu, choć w rozbiórce ma nazwę części (`piece`).
 
 ### E6 — dalej
 
@@ -211,7 +225,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 1. Skrypt części `tools/gun_strip_<klucz>.py`: cięcia modelu gry, bryły wnętrza i `LAYOUT`; wspólne narzędzia (`split`, `shed`, `solidify`, `prism`,
    `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`, działania na zamkniętych bryłach (`take`, `carve`, `close`, `unwall`) w `gun_strip_solid.py`,
    a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
-   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka, `forward` — ruch do przodu zamiast do tyłu), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”, a w `swaps` także rodzaje gniazd z E5; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
+   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka, `forward` — ruch do przodu zamiast do tyłu), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”, a w `swaps` także rodzaje gniazd z E5 i E5b; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
    z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno), `twin` — jednakowe części pod jednym podpisem, `tilt` — pochylenie wokół osi lufy.
 2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta|kilof`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
