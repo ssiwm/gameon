@@ -6710,8 +6710,11 @@ func _calm_hands() -> void:
 	_channel_hurt = 0.0
 	_heal_left = 0.0
 	_eye_k = 1.0
+	_lamp_w = 0.0
 	if _hand_light != null:
 		_hand_light.visible = false
+	if _eye_light != null:
+		_eye_light.visible = false
 	if _eye_light != null and _spec.has("gesture_eyes"):
 		_eye_light.light_color = _eye_color(Color(1.0, 0.45, 0.15))
 

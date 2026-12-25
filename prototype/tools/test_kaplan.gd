@@ -67,12 +67,12 @@ func _make() -> Node3D:
 	_ok(e.setup("kaplan"), "model Kapłana")
 	return e
 
-func _step(e: Node3D, anim: String, flip := false, extra := {}) -> void:
+func _step(e: Node3D, anim: String, flip := false, extra := {}, dt := DT) -> void:
 	var info := {"grounded": true, "rest": anim == "sleep", "alive": true, "hit_seq": 0, "hit_at": Vector2.ZERO, "hit_from": 1, "hp_frac": 1.0, "resets": 0}
 	info.merge(extra, true)
 	e.motion_context(info)
 	e.track_hits(info)
-	e.pose(DT, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+	e.pose(dt, anim, flip, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
 
 func _wind(action: String, left: float, dur: float) -> Dictionary:
 	return {"winding": true, "windup_remaining": left, "windup_duration": dur, "motion_action": action}
@@ -192,14 +192,14 @@ func _colours() -> void:
 	e = _make()
 	for i in 20:
 		_step(e, "idle")
-	_step(e, "idle", false, {"heal_left": 0.6})
-	_ok(is_equal_approx(float(e.get("_hand_w")), DT * 9.0), "światło dłoni rośnie krokiem pozy (%.3f)" % float(e.get("_hand_w")))
+	_step(e, "idle", false, {"heal_left": 0.6}, 4.0 * DT)      # krok inny niż klatka silnika (`--fixed-fps 60`)
+	_ok(is_equal_approx(float(e.get("_hand_w")), 4.0 * DT * 9.0), "światło dłoni rośnie krokiem pozy (%.3f)" % float(e.get("_hand_w")))
 	_hold(e, "summon", 1.2, 0.8)
 	var was := float(e.get("_hand_w"))
 	e.die(1.0)
 	e.revive()
-	_ok(was > 0.9 and float(e.get("_hand_w")) == 0.0 and (e.get("hand_glow") as Array).is_empty() and not (e.get("_hand_light") as OmniLight3D).visible and float(e.get("_eye_k")) == 1.0,
-		"nowe życie po śmierci w wezwaniu: bez światła dłoni (%.2f → %.2f)" % [was, float(e.get("_hand_w"))])
+	_ok(was > 0.9 and float(e.get("_hand_w")) == 0.0 and (e.get("hand_glow") as Array).is_empty() and not (e.get("_hand_light") as OmniLight3D).visible and float(e.get("_eye_k")) == 1.0
+		and float(e.get("_lamp_w")) == 0.0 and not (e.get("_eye_light") as OmniLight3D).visible, "nowe życie po śmierci w wezwaniu: bez światła dłoni i oczu (%.2f → %.2f)" % [was, float(e.get("_hand_w"))])
 	e.free()
 
 func _lamp_off() -> void:
@@ -492,7 +492,7 @@ func _heal() -> void:
 	var model: Node3D = (_v.get("_enemies")[k.get_instance_id()] as Array)[1]
 	_ok(t.hp > 5.0 and k.visual_attack_action == "summon_break" and model.get("_motion_name") == "summon_break" and (_v.get("_priest_fx") as PriestFx).bursts.size() == 2,
 		"przerwanie i leczenie w następnym tiku: leczy (%.0f HP), ale obraz przerwania zostaje (%s, odłamki %d)" % [t.hp, k.visual_attack_action, (_v.get("_priest_fx") as PriestFx).bursts.size()])
-	k._beh.broken_t = 0.0
+	k._beh.set("broken_t", 0.0)
 	k._beh.heal_t = 0.0
 	t.hp = 5.0
 	k._beh.tick_phase(DT, null)
@@ -506,7 +506,8 @@ func _heal() -> void:
 	await process_frame
 	var tele: MeshInstance3D = (_v.get("_telefx") as Dictionary).get(k.get_instance_id())
 	var other := Pulse3D.make_wave(false, 1)
-	_ok(tele != null and float((tele.material_override as ShaderMaterial).get_shader_parameter("ground")) == 1.0 and absf(float((tele.material_override as ShaderMaterial).get_shader_parameter("feet")) + k.global_position.y * PX) < 0.01 and (other.material_override as ShaderMaterial).get_shader_parameter("ground") == null,
+	var feet: Variant = (tele.material_override as ShaderMaterial).get_shader_parameter("feet") if tele != null else null
+	_ok(tele != null and float((tele.material_override as ShaderMaterial).get_shader_parameter("ground")) == 1.0 and feet != null and absf(float(feet) + k.global_position.y * PX) < 0.01 and (other.material_override as ShaderMaterial).get_shader_parameter("ground") == null,
 		"fala zapowiedzi tylko na gruncie, skaner bez zmian")
 	other.free()
 	k.queue_free()
