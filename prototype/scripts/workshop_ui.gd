@@ -900,7 +900,9 @@ func _sync_strip(delta: float) -> void:
 	var w := int(LIST[_sel])
 	var key := String(Weapons.def(w).key)
 	var notes := {}
-	if v.swap_new != "":
+	if v.swap_new != "" and v.swap_new == v.swap_old:         # „Honed edge”: ta sama głownia, zmienia się krawędź
+		notes = {v.swap_new: _strip_notes.get("new", [])}
+	elif v.swap_new != "":
 		notes = {v.swap_old: _strip_notes.get("old", []), v.swap_new: _strip_notes.get("new", [])}
 	elif Settings.reliability_mult() > 0.0:
 		notes = _v_service.wear_notes(v, key)
@@ -1050,7 +1052,7 @@ func _process(delta: float) -> void:
 	else:
 		var sv = _strip()
 		var apart: bool = sv != null and sv.mode == "clean"
-		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, "sharpen" if _mode == "lathe" else ("clean" if not apart
+		_work_bar.show_progress(clean_frac() if work_mode() else -1.0, size, _hold_clean, ("sharpen_full" if apart and sv.job.full else "sharpen") if _mode == "lathe" else ("clean" if not apart
 			else ("strip" if sv.job.full else "strip_field")), tr("%s names") % _cap("menu_details", Actions.pad_mode) if apart else "")
 	_sync_strip(delta)
 	_shade.full = not aside or focus_band().y - focus_band().x < StationShot.MIN_BAND
@@ -1281,7 +1283,7 @@ func _input(event: InputEvent) -> void:
 		_v_lab.crack_geode()                                      # geoda z żyły (DIG_LOOT_PLAN.md K4)
 	elif event.is_action_pressed("menu_alt"):
 		_save_preset()
-	elif _mode == "service" and event.is_action_pressed("menu_inspect"):
+	elif (_mode == "service" or _mode == "lathe" and _grind) and event.is_action_pressed("menu_inspect"):
 		_strip_look(true)                                         # STRIP_VIEW_PLAN.md E1: broń rozłożona na części
 	elif accept:
 		var ops2 := _options(int(LIST[_sel]))
