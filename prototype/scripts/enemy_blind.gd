@@ -453,6 +453,9 @@ func present(delta: float) -> void:
 			_hush(["sleep"])
 		_throat = st
 
+func own_throat() -> bool:
+	return true
+
 ## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa: seria z M-83 gasiła skrzek po pierwszej kuli. Śmierć ucisza zawsze: z dwóch
 ## zabitych jednym granatem drugi wrzeszczał dalej ze zwłok.
 func speak(event: String) -> bool:
