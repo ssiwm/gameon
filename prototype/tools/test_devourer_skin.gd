@@ -30,6 +30,9 @@ func _run() -> void:
 	_bullets()
 	_poses()
 	_progress()
+	_burst()
+	_late()
+	_shader()
 	_blood()
 	_cost()
 	var j := _make("skoczek")
@@ -242,11 +245,102 @@ func _progress() -> void:
 			area.append(sum)
 	var up := true
 	for k in range(1, area.size()):
-		up = up and area[k] > area[k - 1] * 1.08
+		up = up and area[k] > area[k - 1] * 1.25
 	check("rany rosną z każdą ćwiartką zdrowia", area.size() == 4 and up, "suma kwadratów promieni %s px²" % [area.map(func(x: float) -> float: return snappedf(x, 0.1))])
 	check("zadyszka dopiero przy niskim zdrowiu", float(e.get("low_hp")) > 0.9)
 	e.call("_set_hp_frac", 0.6)
 	check("przy 60% zdrowia jeszcze bez zadyszki", float(e.get("low_hp")) == 0.0)
+	e.free()
+
+## Setka kul w udo i w tułów na końcu zdrowia: strużka nie rośnie bez końca (przeskakiwała na stopę i drugą nogę), a rana nie obejmuje całej kończyny.
+func _burst() -> void:
+	for at in [Vector2(4, -9), Vector2(4, -17)]:
+		var e := _make()
+		var long := 0.0
+		for i in 100:
+			_seq += 1
+			_step(e, "idle", {"hit_at": at, "hit_from": 1, "hp_frac": maxf(0.04, 1.0 - i * 0.03)})
+			if i in [29, 99]:
+				_go(e, "idle", 2.0, {"hp_frac": 0.04})
+				for k in int(_par(e, "pin_n")):
+					long = maxf(long, (_par(e, "pin_down") as PackedVector4Array)[k].w * (_par(e, "pin_at") as PackedVector4Array)[k].w)
+		var w: Dictionary = (e.get("_pins").call("_all") as Array)[0]
+		var sk: Skeleton3D = e.get("_sk")
+		var name := String(sk.get_bone_name(int(w["bone"])))
+		var limb: bool = e.call("_is_limb", int(w["bone"]))
+		var skin := _skin(e)
+		var spill := 0
+		for v in skin.size():
+			var bone := String(sk.get_bone_name(_main(v)))
+			var far := bone.contains("Foot") or bone.contains("Toe") or limb and bone.contains("Leg") and bone.contains("Left") != name.contains("Left")
+			spill += int(far and _bloody(e, skin[v]))
+		var r: float = (_par(e, "pin_at") as PackedVector4Array)[0].w
+		check("sto kul w %s: krew zostaje przy ranie" % ("udo" if limb else "tułów"), long <= 0.33 and spill == 0 and r < (0.17 if limb else 0.26) and limb == (at.y > -12.0), "%s, strużka %.2f m, promień %.2f m, wierzchołków stopy i drugiej nogi we krwi: %d" % [name, long, r, spill])
+		e.free()
+
+## Kość o największej wadze wierzchołka.
+func _main(v: int) -> int:
+	@warning_ignore("integer_division")
+	var per := _bo.size() / _v.size()
+	var best := 0
+	for j in per:
+		if _we[v * per + j] > _we[v * per + best]:
+			best = j
+	return _bind[_bo[v * per + best]]
+
+## Czy shader (body_wounds.gd) maluje ten punkt: wnętrze rany albo strużka (bez szumu brzegu).
+func _bloody(e: Node3D, p: Vector3) -> bool:
+	for k in int(_par(e, "pin_n")):
+		var a: Vector4 = (_par(e, "pin_at") as PackedVector4Array)[k]
+		var d: Vector4 = (_par(e, "pin_down") as PackedVector4Array)[k]
+		var o: Vector4 = (_par(e, "pin_out") as PackedVector4Array)[k]
+		var q := (p - Vector3(a.x, a.y, a.z)) / a.w
+		var down := Vector3(d.x, d.y, d.z)
+		var out := Vector3(o.x, o.y, o.z)
+		var along := q.dot(down)
+		if q.length() < 0.78 or along > 0.1 and along < d.w and absf(q.dot(down.cross(out).normalized())) < 0.4 and absf(q.dot(out)) < 1.1:
+			return true
+	return false
+
+## Dołączający w trakcie walki: ranny ma rany od pierwszej klatki (bez strumienia świeżej krwi), zdrowy jest czysty; restart zmywa je jak zwykłe.
+func _late() -> void:
+	var e := _join(0.35, 17)
+	var n := int(_par(e, "pin_n"))
+	var down: PackedVector4Array = _par(e, "pin_down")
+	var off := _off_skin(e)
+	check("dołączający widzi rannego z ranami", n == 4 and off <= 1.0 and down[0].w > 1.0 and int(e.get("hit_reacts")) == 0, "%d ran, od skóry %.2f px, strużka %.1f, reakcji %d" % [n, off, down[0].w, int(e.get("hit_reacts"))])
+	_seq = 17
+	_step(e, "idle", {"washes": 1})
+	check("restart zmywa też rany sprzed dołączenia", int(_par(e, "pin_n")) == 0)
+	e.free()
+	e = _join(1.0, 5)
+	check("dołączający widzi zdrowego bez ran (trafienia sprzed restartu)", _par(e, "pin_n") == null or int(_par(e, "pin_n")) == 0)
+	e.free()
+
+func _join(hp: float, hits: int) -> Node3D:
+	var e: Node3D = Enemy.new()
+	root.add_child(e)
+	e.set("life_seed", 11)
+	e.setup("zerca")
+	_seq = hits
+	_step(e, "idle", {"hp_frac": hp})
+	_step(e, "idle", {"hp_frac": hp})
+	return e
+
+## Podmiany w kodzie shadera trafiają: nieaktualny klucz po cichu zostawiał stary wygląd rany.
+func _shader() -> void:
+	var W := preload("res://scripts/body_wounds.gd")
+	var frag := W.FRAG
+	for a: String in W.RAGGED:
+		frag = frag.replace(a, String(W.RAGGED[a]))
+	var lost := []
+	for a: String in W.FLESH:
+		if not frag.contains(a):
+			lost.append(a)
+		frag = frag.replace(a, String(W.FLESH[a]))
+	var e := _make()
+	var code: String = (((e.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
+	check("rana Żercy: każda podmiana w shaderze trafia, krew na pysku trzyma się UV", lost.is_empty() and code.contains(frag.strip_edges().left(400)) and not code.contains("wp.x * 140.0"), str(lost))
 	e.free()
 
 func _blood() -> void:
@@ -306,10 +400,18 @@ func _cost() -> void:
 	e.call("_wound_data")
 	print("[DEVOURER-SKIN] dane skóry (raz, przy budowie modelu): %.0f ms" % ((Time.get_ticks_usec() - t) / 1000.0))
 	var hit := INF
-	for turn in 3:                                 # najlepsza z trzech serii: na zajętym komputerze pojedyncza potrafi wyjść dwa razy dłuższa
+	var more := INF
+	for turn in 5:                                 # najlepsza z serii: na zajętym komputerze pojedyncza potrafi wyjść dwa razy dłuższa
+		e.get("_pins").call("clear", e.get("_mats"))
+		t = Time.get_ticks_usec()
+		for i in 3:
+			e.add_wound(Vector2(5.0, [-9.0, -16.0, -21.0][i]), 0, 1.0, true)
+		hit = minf(hit, (Time.get_ticks_usec() - t) / 3000.0)
+		while int(e.get("_pins").call("count")) < 6:
+			e.add_wound(Vector2(-5.0, -8.0 - randi() % 14), 0, -1.0, true)
 		t = Time.get_ticks_usec()
 		for i in 22:
 			e.add_wound(Vector2(5.0, -8.0 - i % 14), 0, 1.0, true)
-		hit = minf(hit, (Time.get_ticks_usec() - t) / 22000.0)
-	check("koszt kuli w ciało", hit < 8.0, "%.2f ms" % hit)
+		more = minf(more, (Time.get_ticks_usec() - t) / 22000.0)
+	check("koszt kuli: pierwsze szukają skóry, przy komplecie ran już nie", hit < 8.0 and more < 0.3, "%.2f ms, potem %.3f ms" % [hit, more])
 	e.free()

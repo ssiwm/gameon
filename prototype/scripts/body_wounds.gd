@@ -79,18 +79,36 @@ const RAGGED := {
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
 
+## Rana Żercy (SPEC `wounds.flesh`, raport Zerca-AAA etap 4, runda 1 krytyka): na wierzchu `RAGGED`. Krew przepuszcza fakturę skóry i kończy się strzępami, a nie miękkim
+## pasem (wielkie rany wyglądały jak czerwona farba), lej ma jasny, rozdarty brzeg, a strużka nie przechodzi na drugą nogę.
+const FLESH := {
+	"float r = length(q);": "float r = length(q);\n\t\t\tfloat fine = 0.0;",
+	"r += 0.75 * pin_noise(l * 2.1) + 0.45 * pin_noise(l * 5.3);": "r += 0.60 * pin_noise(l * 2.6) + 0.45 * pin_noise(l * 6.5);\n\t\t\t\tfine = pin_noise(l * 15.0);",
+	"pb = max(pb, (1.0 - smoothstep(0.70, 1.15, r)) * k);": "pb = max(pb, (1.0 - smoothstep(0.66, 0.90, r + 0.8 * fine)) * k);",
+	"vec3(0.060, 0.004, 0.005) * pin_lift + ALBEDO * vec3(0.10, 0.03, 0.03), pb * 0.94)": "vec3(0.034, 0.002, 0.002) * pin_lift + ALBEDO * vec3(0.60, 0.10, 0.08), pb * 0.94)",
+	"* k * meat);": "* k * mix(0.55, 1.0, meat));",
+	"ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);": "ALBEDO = mix(ALBEDO, vec3(0.42, 0.17, 0.12), lip * 0.55);\n\t\tALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);",
+	"smoothstep(1.3, 1.9, abs(dot(q, pin_out[i].xyz)))": "smoothstep(0.9, 1.3, abs(dot(q, pin_out[i].xyz)))",
+}
+
 static func code(cfg: Dictionary) -> Array:
 	if not bool(cfg.get("ragged", false)):
 		return [FN, FRAG]
 	var frag := FRAG
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
-	return [FN + RAGGED_FN, frag]
+	if bool(cfg.get("flesh", false)):
+		for a: String in FLESH:
+			frag = frag.replace(a, String(FLESH[a]))
+	return [FN.replace("[3]", "[%d]" % int(cfg.get("max", MAX))) + RAGGED_FN, frag]
 
 
 var added := 0                                ## trafienia z raną (testy)
 var _list: Array = []                         ## {bone, at, down, out — w układzie kości; r, r0 (m), k, run, to (promienie rany)}
 var _next := 0                                ## którą z ran pogłębi kolejne trafienie ponad MAX
+var limit := MAX                              ## SPEC `wounds.max` (razem z `ragged`): najwięcej ran, tyle samo miejsc w shaderze
+var deepen := DEEPEN                          ## SPEC `wounds.deepen`: jak DEEPEN
+var run_max := INF                            ## SPEC `wounds.run_max`: najdłuższa strużka w metrach świata, ile by nie było trafień
 
 
 func count() -> int:
@@ -99,11 +117,11 @@ func count() -> int:
 
 ## Ran w shaderze i najwięcej ran od trafień. Żyła (`vein_skin.gd`) ma ich więcej, bo dokłada rany faz.
 func slots() -> int:
-	return MAX
+	return limit
 
 
 func shots() -> int:
-	return MAX
+	return limit
 
 
 func _all() -> Array:
@@ -127,9 +145,29 @@ func hit(sk: Skeleton3D, bone: int, at: Vector3, out: Vector3, r: float, k: floa
 
 
 func _deepen(w: Dictionary) -> void:
-	w["r"] = minf(float(w["r"]) * DEEPEN.x, float(w["r0"]) * DEEPEN.y)
+	w["r"] = minf(float(w["r"]) * deepen.x, float(w["r0"]) * deepen.y)
 	w["k"] = 1.0
 	w["to"] = float(w["to"]) + RUN_MORE
+
+
+## Kolejna kula przy komplecie ran, bez szukania skóry (SPEC `wounds.near`): pogłębia ranę najbliższą trafienia `at` na ekranie (oś kamery `toward`).
+func deepen_near(sk: Skeleton3D, at: Vector3, toward: Vector3) -> void:
+	var best: Dictionary = _list[0]
+	var least := INF
+	for w: Dictionary in _list:
+		var d := _where(sk, w) - at
+		var off := (d - toward * d.dot(toward)).length()
+		if off < least:
+			least = off
+			best = w
+	added += 1
+	_deepen(best)
+
+
+## Rany, które powstały, zanim ten gracz dołączył: krew już spłynęła.
+func settle() -> void:
+	for w: Dictionary in _list:
+		w["run"] = float(w["to"])
 
 
 func _bone(sk: Skeleton3D, w: Dictionary) -> Transform3D:
@@ -179,8 +217,9 @@ func push(sk: Skeleton3D, mats: Array, grow: float) -> void:
 		var p := _where(sk, w)
 		var d := (xf.basis * (w["down"] as Vector3)).normalized()
 		var o := (xf.basis * (w["out"] as Vector3)).normalized()
-		at.append(Vector4(p.x, p.y, p.z, _size(w) * grow))
-		down.append(Vector4(d.x, d.y, d.z, float(w["run"])))
+		var r := _size(w) * grow
+		at.append(Vector4(p.x, p.y, p.z, r))
+		down.append(Vector4(d.x, d.y, d.z, minf(float(w["run"]), run_max / r)))
 		out.append(Vector4(o.x, o.y, o.z, float(w["k"])))
 	var n := at.size()
 	for a: PackedVector4Array in [at, down, out]:

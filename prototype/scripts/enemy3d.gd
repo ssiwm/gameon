@@ -306,10 +306,11 @@ const SPEC := {
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
 	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
-	# Skóra i rany (etap 4): trzy rany pogłębiane kolejnymi trafieniami i rosnące ze spadkiem zdrowia (300 HP), zadyszka na końcu; krew na łapach (`claw_gore`)
+	# Skóra i rany (etap 4): do sześciu ran, które rosną głównie ze spadkiem zdrowia (300 HP; `steps` — skok wielkości poniżej połowy i ćwiartki, `limb_r` — mniejsze
+	# na rękach i nogach, `run_max` — m strużki), zadyszka na końcu, `late` — ranny ma rany także u dołączającego; krew na łapach (`claw_gore`)
 	# i pysku (`maw`, `maw_at` — [przód, góra] m modelu od kości głowy) ze stanu serwera (enemy_devourer.gd `net_bits`)
-	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03],
-		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "skull": 0.30, "skull_r": 0.8, "r": 0.075, "grow": 0.6, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
+	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03], "claw_tip": 0.9,
+		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "flesh": true, "near": true, "late": true, "skull": 0.30, "skull_r": 0.9, "max": 6, "limb_r": 0.62, "r": 0.075, "deepen": [1.05, 1.15], "grow": 0.5, "steps": [[0.5, 0.2], [0.25, 0.2]], "run_max": 0.32, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
 		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back", "tail": [-0.4, 0.8],
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
@@ -2012,8 +2013,8 @@ func _prepare_blade() -> void:
 		var turn := Basis(Quaternion((hb * axis).normalized(), want))
 		_blade_fix = hb.inverse() * turn * hb
 
-## SPEC `tail` [x, y] (m modelu w spoczynku): skóra dalej za plecami niż x i niżej niż y to wiszący ogon. Jest miękki: zwłoki leżące na grzbiecie nie opierają się
-## na nim jak na kołku (Żerca wisiał 1,5 px nad ziemią), więc traktujemy go jak broń w dłoni zwłok (`_weapon_skin`).
+## SPEC `tail` [x, y] (m modelu w spoczynku): skóra dalej za plecami niż x i niżej niż y to wiszący ogon. Zwłoki leżące na grzbiecie nie opierają się
+## na nim jak na kołku (Żerca wisiał 1,5 px nad ziemią): sztywny ogon wchodzi pod nimi w grunt, jak broń w dłoni zwłok nie podpiera ciała (`_weapon_skin`).
 func _mark_tail() -> void:
 	if not _weapon_cache.has(_hull_key):
 		var marks := PackedByteArray()
@@ -3622,6 +3623,12 @@ func setup(k: String, veiled := false) -> bool:
 	_pins = null
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
 		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else (LeechSkin.new() if kind == "leech" else BodyWounds.new())
+		var cut: Dictionary = _spec["wounds"]
+		_pins.run_max = float(cut.get("run_max", INF))
+		if cut.has("max"):
+			_pins.limit = int(cut["max"])
+		if cut.has("deepen"):
+			_pins.deepen = Vector2(cut["deepen"][0], cut["deepen"][1])
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -3862,6 +3869,8 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
+	if _spec.has("maw_at"):                    # głowa Żercy kołysze się nad ofiarą: brzeg krwi z UV trzyma się skóry, w osiach świata po niej pełzał
+		code = code.replace("0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0)", "0.24 * sin(UV.x * 310.0 + UV.y * 170.0) * sin(UV.y * 260.0 - UV.x * 140.0)")
 	if _spec.has("claw_gore"):
 		code = code.replace("//WOUNDFN", CLAW_FN + "//WOUNDFN").replace("//WOUNDFRAG", CLAW_FRAG + "\t//WOUNDFRAG")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
@@ -4463,7 +4472,10 @@ func _pins_place() -> void:
 		for i in _pin_skin.size():                 # miejsce rany z pełnych wag skóry; kość z body_wounds.gd daje tylko kierunek spływu
 			var w: Dictionary = _pins._list[i]
 			w["at"] = _gp(int(w["bone"])).affine_inverse() * _hull_point(_pin_skin[i], poses)
-	_pins.push(_sk, _wound_mats, 1.0 + float(_spec["wounds"]["grow"]) * (1.0 - _hp_frac))
+	var grow := 1.0 + float(_spec["wounds"]["grow"]) * (1.0 - _hp_frac)
+	for s: Array in _spec["wounds"].get("steps", []):      # [zdrowie, o ile]: próg, przy którym rany wyraźnie się otwierają
+		grow += float(s[1]) * float(_hp_frac < float(s[0]))
+	_pins.push(_sk, _wound_mats, grow)
 
 ## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`). Z tablic zapamiętanych
 ## przy budowie modelu (`_wound_data`): odczyt siatki z karty graficznej przy trafieniu zatrzymywał klatkę.
@@ -4539,6 +4551,8 @@ func claws_world(side: String) -> Vector3:
 		var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
 		if b >= 0:
 			sum += _gp(b).origin
+			if _spec.has("claw_tip"):              # długie pazury Żercy: środek krwi bliżej ich końców, a nie na stawach
+				sum += (_gp(b).origin - _gp(_sk.get_bone_parent(b)).origin) * float(_spec["claw_tip"])
 			n += 1
 	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
 
@@ -4631,6 +4645,8 @@ func track_hits(info: Dictionary) -> int:
 		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
 			var zone := int(info.get("hit_zone", 0))
 			add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
+		elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
+			_late_wounds(seq)
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
@@ -4641,6 +4657,15 @@ func track_hits(info: Dictionary) -> int:
 				trigger("hit")
 	_hit_seen = seq
 	return n
+
+## Ranny, którego ten gracz widzi pierwszy raz (dołączył w trakcie walki; SPEC `wounds.late`): miejsc dawnych trafień nie zna, więc rany siadają w stałych.
+const LATE := [Vector2(4.0, -17.0), Vector2(-3.0, -11.0), Vector2(3.0, -22.0), Vector2(4.0, -8.0), Vector2(-4.0, -19.0), Vector2(4.0, -13.0)]
+func _late_wounds(hits: int) -> void:
+	if _hp_frac >= 1.0:
+		return
+	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())):
+		add_wound(_core_spot(LATE[i], 0), 0, signf(LATE[i].x), true)
+	_pins.settle()
 
 ## Reakcja na trafienie sprężyną (HIT_SPRING_KINDS). `from_side`: −1 / +1 strona świata, z której przyszło trafienie (0 = z miejsca).
 ## `zone`: bity HIT_HEAD / HIT_HEAVY z serwera — tylko z SPEC `hit_zones` (Wołek, raport Wolek-AAA A6): trafienie w głowę szarpie głową
@@ -5292,6 +5317,10 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null and cam.global_position.distance_to(hit_w) > 0.5:
 		toward = (cam.global_position - hit_w).normalized()
+	if _pins != null and bool(cfg.get("near", false)) and _pins.count() >= _pins.shots():      # komplet ran: szukanie skóry (kilka ms na kulę) nic już nie da
+		_pins.deepen_near(_sk, hit_w, toward)
+		wounds_added += 1
+		return true
 	var to_w := me * _transform_under(_sk, self)
 	var soft := _skin_spot(data["soft"], hit_w, toward, to_w, zone & HIT_HEAD != 0) if data.has("soft") else {}
 	var best := -INF
@@ -5423,7 +5452,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		if not hold.is_empty() and soft.is_empty():
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		var had := _pins.count()
-		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else 1.0) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		if skinned and _pins.count() > _pin_skin.size():
 			_pin_skin.append(_skin_sample(best_v, data))
 		if skinned:
@@ -5655,6 +5684,10 @@ func _push_wound_dirs() -> void:
 func _is_forearm(bone: int) -> bool:
 	var n := String(_sk.get_bone_name(bone))
 	return n.contains("ForeArm") or n.contains("Hand") or n.contains("Claw")
+
+func _is_limb(bone: int) -> bool:
+	var n := String(_sk.get_bone_name(bone))
+	return _is_forearm(bone) or n.ends_with("Arm") or n.contains("Leg") or n.contains("Foot") or n.contains("Toe")
 
 ## Punkt trafienia na ciele (SPEC `wounds.core`; wymaga też `flexed` i `step`). Kula daje brzeg prostokąta strefy, czyli tylko wysokość i stronę, a w postawie Ślepca jest tam przed
 ## brzuchem luźna pętla przepaski: rana lądowała na niej i ciało po pierwszych kulach było czyste (runda 2 krytyka etapu 4). Wysokość zostaje,
