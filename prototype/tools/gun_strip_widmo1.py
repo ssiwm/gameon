@@ -382,6 +382,11 @@ LAYOUT = {
     "oil": ["rammer", "recoil_spring", "trigger"],
     "field_work": [["rag", "rammer"], ["brush", "mag_tube"], ["rag", "frame"]], "field_oil": ["rammer", "frame"],
     "swap": {"kind": "coil", "frame": [-50.0, -20.0], "old": [120.0, 190.0], "new": [120.0, 50.0], "gone": 260.0, "out": {}, "clear": 1130.0, "slips": 7},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): skrzynka kondensatorów z pasem
+    "swaps": {
+        "feed": {"kind": "drop", "part": "mag_tube", "view": [20.0, -420.0, 1110.0, 100.0], "dir": [0.0, -124.0], "old": [-316.0, -130.0], "new": [340.0, -84.0],
+                 "tags": {"mag_tube": [0, -82], "mag_big": [0, -108]}},
+    },
     "parts": {
         # --- góra: pokrywa, mechanizm podajnika
         "cover": P((300.0, 304.0), "RECEIVER COVER", (0, -36), 13, soot=0.3, field=[300.0, 262.0], ftag=[0, -38]),

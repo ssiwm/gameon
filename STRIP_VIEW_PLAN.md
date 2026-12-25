@@ -189,18 +189,29 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   więc odmiany trzonka zamieniają się dokładnie wtedy, gdy oko nowej głowicy zakrywa oba końce (`ends` układu).
 - **Pola układu:** `ends` (fazy pełnej rozbiórki, gdy części jest mało), `edge` z `tip` / `tips` / `rows` (obrys szpica od czubka), `aim` (miejsce, do którego dochodzi kreska podpisu).
 
-### E5 — dalej
+### E5 — pozostałe gniazda na ławie (1.7.1057)
 
-1. Wszystkie bronie gry są w tym widoku.
-2. Wymiana pozostałych gniazd w tym samym widoku.
-3. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
+- **Zakres:** 17 gniazd w dziewięciu broniach — M-83 i P-83 (magazynek, wylot, kolba), SPREAD-12 (magazynek, wylot), PELLET-8 (magazynek, ładownica), FALCON-6 (magazynek,
+  celownik, dysza), LR-7, HKM-9, SPECTER-1 i SINEW-6 (magazynek). Zwykły widok ławy zostaje, gdy część siedzi w środku broni albo nie ma bryły:
+  `action` PELLET-8, LR-7, HKM-9, SPECTER-1 i SINEW-6 oraz `feed` i `special` WRATH-4.
+- **Ruch** (`strip_slot.gd`): jedna funkcja fazy montażu dla wszystkich broni. Broń stoi złożona, stara część luzuje się, wychodzi, kładzie się obok, nowa wjeżdża, obie widać
+  przez chwilę razem, potem nowa wchodzi tą samą drogą. Bez drugiej części (tłumik P-83, drugi bełt SINEW-6) biegną czasy `T_ALONE`.
+- **Rodzaje (`kind`):** „drop” — magazynek (`rock`: przedni zaczep i kąt), „thread” — gwint (`turn` obrotów, `axis` osi; kadr idzie za długością lufy), „draw” — wsuwane
+  i wkręcane, „rail” — szyna albo zaciski. Rodzaj wybiera też dźwięki.
+- **Pola gniazda w `swaps`:** `view` (kadr), `part` (część fabryczna), `dir` (droga z gniazda), `old` / `new` (miejsca odłożenia), `gone` / `come` (zejście z kadru i wjazd),
+  `out` (wkręty i stopka schodzą wcześniej), `tags` (miejsca podpisów), `inside` (to, co siedzi wewnątrz wymienianej części w obu wariantach — znika na czas wymiany).
+- **Pułapka:** część z własnym modelem (`extra`) po wymianie nie jest już w zestawie broni, więc widok doczytuje bryłę zdejmowanej części osobno.
+
+### E6 — dalej
+
+1. Wczytanie i kompilacja materiałów widoku przed otwarciem karty (za planszą kryjówki).
 
 ## 4. Dodanie broni
 
 1. Skrypt części `tools/gun_strip_<klucz>.py`: cięcia modelu gry, bryły wnętrza i `LAYOUT`; wspólne narzędzia (`split`, `shed`, `solidify`, `prism`,
    `revolve`, `coil`, `P`, `export`) są w `gun_strip_lib.py`, działania na zamkniętych bryłach (`take`, `carve`, `close`, `unwall`) w `gun_strip_solid.py`,
    a mechanizm rodziny AK (suwadło, sprężyna, spust, okucia) w `gun_strip_ak.py`. Pola układu poza częściami: `view` / `field_view` / `swap_view` (kadry), `bore`, `muzzle`,
-   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka, `forward` — ruch do przodu zamiast do tyłu), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
+   `lips`, `action` (co cofa się przy próbie zamka i o ile, `check` — własne dźwięki tej próby, `spin` — obrót bębna, `cock` — ruch kurka, `forward` — ruch do przodu zamiast do tyłu), `work` / `oil` (czynności), `swap` (`kind` „slide”, „front”, „tube”, „screw” albo „coil”, a w `swaps` także rodzaje gniazd z E5; `gone` — dokąd odjeżdża stara lufa; części z `slip` zjeżdżają z lufy po kolei: `clear` — x za wylotem, `slips` — ile ich jest; `part` — wymieniana część, gdy nie jest to lufa, wtedy też gniazdo w `SWAP_SLOT`), `extra` (części
    z własnym modelem). Część wariantu ma `opt`, `base` i `piece`, a w razie potrzeby `drops`, `dx` (przesunięcie wylotu) i `move`; `tone` przygasza skórę modelu (jasne drewno), `twin` — jednakowe części pod jednym podpisem, `tilt` — pochylenie wokół osi lufy.
 2. `blender -b --factory-startup -P prototype/tools/gun_strip.py -- p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta|kilof`, import headless, `python tools/tex_vram.py --check`.
 3. Nazwy części: angielski klucz w `LAYOUT`, wiersz w `translations/ui.csv`.
