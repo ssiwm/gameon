@@ -179,7 +179,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
 - **Pułapki:** import Godota gubi węzeł z końcówką `_wheel` (koło pojazdu), stąd narzędzie `disc`. Faza odchylona w dół odbija ciemny dół kadru i jest czarna, dlatego normalna
   idzie ku lampie. Płaskie części z otworami potrzebują normalnych ważonych polem (`even`).
 
-### E4 — broń biała: kilof (1.7.1045)
+### E4 — broń biała: kilof (1.7.1052)
 
 - **Części:** 5 — trzonek z czopem i rzazem, głowica, klin drewniany, dwa kliny stalowe; w pliku 15 brył (każda głowica ma własny koniec trzonka i kliny).
   Z modelu gry są trzonek i głowice, czop, oko i kliny z kodu. `gunstrip_kilof.glb`: 120 tys. trójkątów, 3,2 MB.
@@ -189,7 +189,7 @@ widoku 195 → 287, potem przy wczytaniu 1.1 +298 zamiast +220). Z ekranami: 190
   więc odmiany trzonka zamieniają się dokładnie wtedy, gdy oko nowej głowicy zakrywa oba końce (`ends` układu).
 - **Pola układu:** `ends` (fazy pełnej rozbiórki, gdy części jest mało), `edge` z `tip` / `tips` / `rows` (obrys szpica od czubka), `aim` (miejsce, do którego dochodzi kreska podpisu).
 
-### E5 — pozostałe gniazda na ławie (1.7.1046)
+### E5 — pozostałe gniazda na ławie (1.7.1053)
 
 - **Zakres:** 17 gniazd w dziewięciu broniach — M-83 i P-83 (magazynek, wylot, kolba), SPREAD-12 (magazynek, wylot), PELLET-8 (magazynek, ładownica), FALCON-6 (magazynek,
   celownik, dysza), LR-7, HKM-9, SPECTER-1 i SINEW-6 (magazynek). Zwykły widok ławy zostaje, gdy część siedzi w środku broni albo nie ma bryły:
