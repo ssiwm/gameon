@@ -21,7 +21,10 @@ const Weapons := preload("res://scripts/weapons.gd")
 const ID := "z1_m2"
 const TITLE := "1.2  RADIO SILENCE"
 const OBJECTIVE := "generators"
-const RADIO := []
+const RADIO := [
+	"Base to Silent Hour: the relay station went dead two weeks ago — and took the tunnel rail power with it.",
+	"Start all four generators to power the handcar deeper into the zone. Watch the noise — the mast will wake the forest.",
+]
 const RACKS := false                      ## true: każde „g" dostaje stojak (zbrojownia)
 const AMBIENT := Color(0, 0, 0, 0)         ## kolor ciemności mapy; alfa 0 = domyślny z lights.gd
 const BRIEF := "Start all four radio generators spread across the map, then escape through the deep tunnel on the handcar. Bonus: keep Attention under 40 until the last one."

@@ -40,16 +40,16 @@ const SILENT_CAP := 60.0
 const BOSS_WAIT := 40.0               ## s, po których budzi się boss misji „boss", nawet jeśli nikt nie podszedł
 const FINALE_DELAY := 2.5             ## s od ostatniego nieśmiertelnika do zawału rampy
 const FINALE_NOISE := 14.0            ## skok Uwagi przy wstrząsie (budzi to, co śpi w sali)
-## Ostatnia transmisja patrolu w finale: [sekunda od startu finału, linia]; ostatnia wisi do FINALE_RADIO_END.
+## Transmisja centrali w finale 1.1: [sekunda od startu finału, linia]; ostatnia wisi do FINALE_RADIO_END.
 const FINALE_RADIO := [
-	[0.0, "…Seven, last transmission. If you can hear this — you found our tags."],
-	[3.0, "It was never the woods listening. It's the mine. It woke when we dug."],
-	[6.0, "Don't go back up the ramp. There's an old shaft on the west side — climb."],
-	[9.0, "Then back through the woods to where you came in. Everything out there is awake now… run."],
+	[0.0, "Silent Hour, do you copy? Six tags confirmed — Patrol Seven is gone."],
+	[3.0, "Seismics just spiked under the watchtower. Whatever the miners woke down there is moving."],
+	[6.0, "The ramp is going! Don't go back that way — old ventilation shaft on the west side, climb."],
+	[9.0, "Back through the woods to the entry point. The whole sector just woke up… run."],
 ]
-## Linia 6 s dla słuchającego na powierzchni (`radio_line_at` z `above`): kopalnia się zawala, do wykopu nie schodzić.
+## Linia 6 s dla słuchającego na powierzchni (`radio_line_at` z `above`): wyrobisko się zawala, w dół nie schodzić.
 ## Do 1.7.546 radio zawsze kazało szukać szybu „na wschodzie” (od L1 szyb jest na zachodzie) — gracz ze strażnicy schodził do wykopu.
-const FINALE_RADIO_ABOVE := "The mine's caving in behind you. Don't go down there — the way out is west."
+const FINALE_RADIO_ABOVE := "The workings under the tower are caving in. Stay out of the pit — fall back west."
 const FINALE_RADIO_END := 12.5
 const BROADCAST_NOISE := 70.0          ## skok Uwagi po uruchomieniu ostatniego generatora
 
@@ -1343,7 +1343,7 @@ func objective_hint() -> String:
 					return Actions.fmt(tr("Hold {interact} to pump  ·  let go to shoot"))
 				return tr("Reach the exit with your squad")
 			if finale:
-				return "The mine is coming down — the way back is gone. Climb the shaft to the flare!"
+				return "The workings are coming down — the way back is gone. Climb the shaft to the flare!"
 			return "The whole squad, standing, at the flare for 3 s"
 	return ""
 

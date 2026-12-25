@@ -40,10 +40,13 @@ const Weapons := preload("res://scripts/weapons.gd")
 const ID := "z1_m1"
 const TITLE := "1.1  MISSING PATROL"
 const OBJECTIVE := "tags"
-const RADIO := ["Patrol Seven, do you read? ...we went into the trees. Something is listening.", "Find our tags. Shoot only when you must — noise carries. Crouch and the dark can’t hear you."]
+const RADIO := [
+	"[INTERCEPT · 4 OCT] “…Patrol Seven. We went into the trees. Don't call our names — something is listening.”",
+	"Base to Silent Hour: fourteen days since Facility 86 went dark. Find their tags. Crouch and keep your fire short.",
+]
 const RACKS := false                      ## true: każde „g" dostaje stojak (zbrojownia)
 const AMBIENT := Color(0, 0, 0, 0)         ## kolor ciemności mapy; alfa 0 = domyślny z lights.gd
-const BRIEF := "Find the six dog tags of the missing patrol, climb out of the mine and head back through the woods. Side goal: two hidden stashes off the main route."
+const BRIEF := "Find the six dog tags of the missing patrol, climb out of the workings and head back through the woods. Side goal: two hidden stashes off the main route."
 const ENEMY_HP := 1.0                     ## mnożnik HP wrogów tej mapy
 const UNDERGROUND_ROW := 25
 const WEAPONS := []
