@@ -531,6 +531,34 @@ def make_oiler():
 
 
 # --------------------------------------------------------------- zapis
+def tools_grinder():
+    """Narzędzia broni białej: tarcza szlifierki, osełka i pilnik; punkt pracy na obwodzie tarczy. Zwraca promień tarczy [mm]."""
+    RW = 62.0
+    c = (0, 0, -RW)
+    w = [revolve('t', [(-13, 10), (-13, RW - 1.2), (-11.8, RW), (11.8, RW), (13, RW - 1.2), (13, 10)], c, 'stone', seg=120, bev=0.0, axis='Y'),
+         revolve('t', [(-13.6, 21), (-13.6, 40), (-13, 40), (-13, 21)], c, 'paper', seg=64, bev=0.0, axis='Y'),
+         revolve('t', [(-19, 6), (-19, 20), (-17, 23), (-13, 24), (13, 24), (19, 20), (19, 6)], c, 'blued', seg=64, bev=0.3, axis='Y'),
+         revolve('t', [(-27, 5.5), (-27, 7), (27, 7), (27, 5.5)], c, 'bright', seg=40, bev=0.2, axis='Y', close=False),
+         revolve('t', [(-25, 7), (-25, 12.6), (-24, 13.4), (-20, 13.4), (-19, 13.4), (-19, 7)], c, 'steel', seg=6, bev=0.3, axis='Y')]
+    for a in (20, 140, 260):                                         # nadruk etykiety: po nim widać obrót
+        q = prism('t', [(-9, 25), (9, 25), (13, 36), (-13, 36)], -14.0, -13.55, 'hull', bev=0.0)
+        q.data.transform(Matrix.Translation(c) @ Matrix.Rotation(math.radians(a), 4, 'Y'))
+        w.append(q)
+    # „disc”, nie „wheel”: import Godota zamienia węzeł z końcówką „_wheel” na koło pojazdu
+    tool('disc', join('t', *w), (0, 0, 0))
+    st = [prism('t', [(-75, -25), (75, -25), (75, 5), (-75, 5)], -19.0, -11.2, 'stone', bev=0.9), prism('t', [(-75, -25), (75, -25), (75, 5), (-75, 5)], -11.2, -3.4, 'hone', bev=0.9)]
+    tool('stone', join('t', *st), (0, 0, 0))
+    f = [prism('t', [(-128, -13), (-122, -17), (70, -19), (74, -17), (74, 3), (70, 5), (-122, 3), (-128, -1)], -8.6, -3.6, 'steel', bev=0.4),
+         prism('t', [(72, -14), (100, -9.5), (100, -4.5), (72, 0)], -7.6, -4.6, 'steel', bev=0.3),
+         revolve('t', [(86, 5), (88, 8.5), (94, 9.5), (112, 8.6), (140, 11.6), (166, 11.8), (178, 8.6), (182, 3)], (0, -6.1, -7), 'handle', seg=32, bev=0.0, close=False),
+         revolve('t', [(84, 7.2), (84, 9.9), (95, 9.9), (95, 7.2)], (0, -6.1, -7), 'brass', seg=32, bev=0.2)]
+    for i in range(58):                                              # nacięcia pilnika
+        x = -116 + i * 3.2
+        f.append(prism('t', [(x, -16.4), (x + 1.1, -16.4), (x + 7.1, 2.2), (x + 6.0, 2.2)], -8.95, -8.4, 'bright', bev=0.0))
+    tool('file', join('t', *f), (0, 0, 0))
+    return RW
+
+
 def P(at, label, tag, order, yaw=0, **kw):
     """Wpis układu: at — środek części po rozłożeniu, label — nazwa (EN), tag — podpis względem środka, order — kolejność rozbiórki."""
     return dict(at=list(at), yaw=yaw, label=label, tag=list(tag), order=order, **kw)

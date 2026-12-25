@@ -11,6 +11,7 @@ const OUT := 0.86
 const SHORT_FROM := 0.45                      ## najkrótsze ostrzenie (1 s) szlifuje tylko tę część krawędzi od czubka — stępioną najbardziej
 const STROKE := 24.0                          ## mm — ruch osełki i pilnika tam i z powrotem
 const SPARKS := 90
+const AIM_EDGE := -34.0                      ## mm — krawędź w zbliżeniu wypada tyle nad środkiem kadru
 
 const SHADER := """
 shader_type spatial;
@@ -178,12 +179,38 @@ func reach(total: float) -> Vector2:
 	return Vector2(lerpf(lerpf(a, b, SHORT_FROM), a, clampf((total - 1.0) / 4.0, 0.0, 1.0)), b)
 
 ## Droga narzędzia przy postępie czynności `q`: 0 — początek krawędzi, 1 — koniec.
-static func way(q: float) -> float:
+func way(q: float) -> float:
 	return smoothstep(0.0, 1.0, clampf((q - IN) / (OUT - IN), 0.0, 1.0))
 
 ## Czy narzędzie dotyka krawędzi.
-static func touching(q: float) -> bool:
+func touching(q: float) -> bool:
 	return q > IN and q < OUT
+
+## Obrót broni wokół osi trzonka [rad] przy postępie tarczy i osełki (strip_tip.gd); głownia leży nieruchomo.
+func rolled(_q0: float, _q1: float) -> float:
+	return 0.0
+
+## Miejsce, za którym jedzie zbliżenie, przy drodze tarczy `u` i osełki `s` na odcinku `r`.
+func along(u: float, s: float, r: Vector2) -> float:
+	return lerpf(r.x, r.y, u) if s <= 0.0 else lerpf(r.y, r.x, s)
+
+## Skąd zjeżdża tarcza [mm od miejsca pracy].
+func away() -> Vector3:
+	return Vector3(0.0, -170.0, 30.0)
+
+## Skąd wjeżdża osełka i pilnik [mm od miejsca pracy]; ZERO — jak inne narzędzia.
+func hand_from() -> Vector3:
+	return Vector3.ZERO
+
+## Punkt broni [mm] w środku kadru zbliżenia na miejsce `x`.
+func focus(x: float) -> Vector2:
+	return Vector2(x, edge_at(x).y - AIM_EDGE)
+
+## Zbliżenie: [punkt na stali, miejsce podpisu] przy `x`; `tag` — `ftag` głowni.
+func mark(x: float, tag: Array) -> Array:
+	var by := Vector2(x + float(tag[0]), edge_at(x).y + float(tag[1]))      # pod krawędzią, obok narzędzia: na stali napis ginie
+	var on := maxf(by.x + 14.0, float(data[part]["x0"]) + 8.0)
+	return [Vector2(on, edge_at(on).y + 6.0), by]
 
 ## Miejsce narzędzia na krawędzi [mm]: tarcza i pilnik jadą od jelca do czubka, osełka wraca.
 func tool_x(t: String, q: float, total: float) -> float:
@@ -213,6 +240,16 @@ func paint(dull: float, u := 0.0, s := 0.0, r := Vector2(-1.0, -2.0), bevel_new 
 	var b := 1.0 if honed else 0.0
 	var now := {"dull": dull, "rest": u, "ground": Vector2(r.x - 6.0 if r.x > 0.0 else -10.0, lerpf(r.x, r.y + 8.0, u) if u > 0.0 else -20.0),
 		"fine": lerpf(r.y + 8.0, r.x - 8.0, s) if s > 0.0 else 1.0e6, "bevel": b, "bevel_new": b if bevel_new < 0.0 else bevel_new}
+	_apply(now)
+
+## Krawędź jest taka jak przed ostrzeniem / ostra na całej długości (testy).
+func untouched() -> bool:
+	return float(state["rest"]) == 0.0 and float(state["ground"].y) < 0.0
+
+func finished() -> bool:
+	return float(state["rest"]) >= 1.0 and float(state["fine"]) < 1.0e5
+
+func _apply(now: Dictionary) -> void:
 	if now == state:
 		return
 	state = now
@@ -265,12 +302,12 @@ func dress(at: Node3D, layer: int) -> void:
 	spark_light.light_volumetric_fog_energy = 0.0
 	at.add_child(spark_light)
 
-## Klatka iskier: `at` — punkt styku w układzie widoku, `on` — tarcza szlifuje.
-func tick(delta: float, at: Vector3, on: bool, sc: float) -> void:
+## Klatka iskier: `at` — punkt styku w układzie widoku, `on` — tarcza szlifuje, `lean` — jej obrót wokół osi patrzenia (iskry lecą za nią).
+func tick(delta: float, at: Vector3, on: bool, sc: float, lean := 0.0) -> void:
 	if sparks == null:
 		return
 	sparks.emitting = on
-	sparks.scale = Vector3.ONE * sc
+	sparks.basis = Basis(Vector3.BACK, lean).scaled(Vector3.ONE * sc)
 	if on:
 		sparks.position = at + Vector3(0.0, 0.0, 0.004)
 		spark_light.position = at + Vector3(0.006, -0.004, 0.018)

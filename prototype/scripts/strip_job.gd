@@ -75,7 +75,7 @@ func setup(layout: Dictionary, have: Array, secs := 99.0) -> void:
 	data = layout
 	total = secs
 	full = total >= FULL_FROM
-	ends = ENDS_FULL if full else data.get("field_ends", ENDS_FIELD)
+	ends = data.get("ends", ENDS_FULL) if full else data.get("field_ends", ENDS_FIELD)
 	built = 1.0 if not full and bool(data.get("whole", false)) else BUILT
 	core = String(data.get("core", "frame"))
 	info = (data["parts"] as Dictionary).duplicate()
@@ -245,6 +245,10 @@ func through(j: int) -> float:
 ## Szybkie złożenie po przerwaniu: 1 → 0; 0 — nic się nie cofa.
 func undoing() -> float:
 	return _cancel if t < 0.0 else 0.0
+
+## Końce faz ostrzenia z rozbiórką: rozbiórka, tarcza, osełka, olej, składanie (work_bar.gd).
+func sharpen_ends() -> Array:
+	return [ends[0], moment(0, 1.0), moment(1, 1.0), ends[2], 1.0]
 
 ## Czynność narzędzia teraz: {tool, part, q, j, m} albo {}.
 func work() -> Dictionary:
