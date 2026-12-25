@@ -139,6 +139,11 @@ const SPEC := {
 		# i paliło pomarańczową kulę na lesie; obwódka o połowę słabsza (0,6 z bloomem zalewało ciało żółcią); rany przypięte do kości, poza tasakiem
 		# (`_wound_mats`); para z ust, w ryku i przy niskim zdrowiu gęstsza (ROAR_PUFFS, `wounds.low`)
 		"flare": 0.30, "back_faces": true, "eye_light": {"range": 2.6, "energy": 2.4, "atten": 0.9, "fog": 0.0, "at": [0.28, -0.05, 0.30]},
+		# `chain_uv` — kafel stali łańcuchów w atlasie (`rzeznik_chains.py` TILE): ogniwa to ozdoba, więc nie biorą ran
+		"chain_uv": Rect2(187.0 / 2048.0, 1329.0 / 2048.0, 176.0 / 2048.0, 176.0 / 2048.0),
+		# `hull` — otoczka ciała z pliku (`tools/bake_enemy_hull.gd`), a nie z siatki: zwłoki i schylanie liczą się na niej, więc zmiana wyglądu
+		# siatki nie zmienia ruchu. Zapisana z modelu Etapu 5 (ten sam szkielet); ponowny zapis tylko przy nowym szkielecie albo kształcie ciała
+		"hull": "res://art/enemy3d/rzeznik_hull.json",
 		"wounds": {"pinned": true, "skinned": true, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.2, 0.8], "drip": [1.8, 3.4, 1.4]}, "breath_fx": 1.2, "mouth": [0.39, 0.0],
 		"squeeze_arms": true, "squeeze_ease": 40.0,
 		# Etap 2 (raport Rzeznik-AAA A2/L3): proceduralny ciężki chód (`gait: heavy`, cykl 0,40 s pod krótkie nogi 0,39×H przy 60 px/s —
@@ -1882,7 +1887,10 @@ var hull_stride := 2
 func _prepare_hull() -> void:
 	_floor_cand.clear()
 	_hull_key = kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
-	_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
+	var file := String(_spec.get("hull", "")) if model_path == "" and hull_skip.is_empty() else ""
+	_hull = SkinHull.from_file(file, _sk, _hull_key) if file != "" else []
+	if _hull.is_empty():
+		_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
 
 ## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
 func _hull_mains() -> PackedInt32Array:
@@ -3757,6 +3765,10 @@ func _prepare_materials(veiled: bool) -> void:
 		var pinned := BodyWounds.code(_spec["wounds"])
 		wound_fn = String(pinned[0])
 		wound_frag = String(pinned[1])
+	if _spec.has("chain_uv"):                  # rana to kula w świecie, więc bez maski malowała krew także na ogniwach leżących w jej zasięgu
+		var tile: Rect2 = _spec["chain_uv"]
+		wound_frag = wound_frag.replace("if (pin_n > 0) {", "if (pin_n > 0 && (UV.x < %.6f || UV.x > %.6f || UV.y < %.6f || UV.y > %.6f)) {"
+			% [tile.position.x, tile.end.x, tile.position.y, tile.end.y])
 	var weapon := int((_spec.get("death_blade", {}) as Dictionary).get("surface", -1))      # stal nie krwawi: broń dostaje shader bez ran (raport Rzeznik-AAA V3)
 	if _spec.get("phase", false):
 		code = code.replace("//PHASEFN", PHASE_FN).replace("//PHASEFRAG", PHASE_FRAG)
@@ -5571,7 +5583,8 @@ func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
 
 ## Próbki skóry rodzaju (raz na rodzaj): co WOUND_STEP-ty wierzchołek pierwszej powierzchni przy kości o największej wadze, z UV;
 ## środek i promień grupy (odrzucenie dalekich kości jednym testem); UV na metr siatki z pól trójkątów (promień rany w UV); wszystkie
-## wierzchołki w siatce komórek UV z pozycją w spoczynku (`_drip_room`: strużka nie wychodzi za brzeg wyspy UV).
+## wierzchołki w siatce komórek UV z pozycją w spoczynku (`_drip_room`: strużka nie wychodzi za brzeg wyspy UV). Bez wierzchołków z kafla UV
+## `chain_uv` (łańcuchy Rzeźnika): leżą nad skórą, bliżej kamery, więc rana przypinała się do ogniwa zamiast do ciała.
 func _wound_data() -> Dictionary:
 	if _wound_cache.has(kind):
 		return _wound_cache[kind]
@@ -5591,6 +5604,7 @@ func _wound_data() -> Dictionary:
 		return out
 	var nb := bones.size() / verts.size()
 	var groups := {}
+	var steel: Rect2 = _spec.get("chain_uv", Rect2())
 	var flexed := bool((_spec.get("wounds", {}) as Dictionary).get("flexed", false))
 	var dense: bool = (_spec.get("wounds", {}) as Dictionary).has("step")
 	var every := int((_spec.get("wounds", {}) as Dictionary).get("step", WOUND_STEP))
@@ -5599,7 +5613,7 @@ func _wound_data() -> Dictionary:
 		if (skin.get_bind_bone(b) if skin.get_bind_bone(b) >= 0 else _sk.find_bone(skin.get_bind_name(b))) == _b.get("Head", -2):
 			skull = b
 	for i in verts.size():
-		if i % every != 0 and i % WOUND_STEP != 0:
+		if i % every != 0 and i % WOUND_STEP != 0 or steel.has_point(uvs[i]):
 			continue
 		var top := 0
 		for j in range(1, nb):
