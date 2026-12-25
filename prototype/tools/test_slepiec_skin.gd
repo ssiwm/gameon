@@ -201,7 +201,7 @@ func _wounds() -> void:
 		for ph in 3:
 			_go(e, st[1], 0.5 + 0.13 * ph, st[2], {"mind": st[3]})
 			var shape := _shape(e)
-			for y in range(5, 23, 3):
+			for y in range(5, 23, 2):
 				for x in range(-8, 12, 2):
 					var near: Vector2 = _near(shape, Vector2(x, y))
 					if near.x > 0.4:

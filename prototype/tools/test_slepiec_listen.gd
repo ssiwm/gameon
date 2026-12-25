@@ -6,6 +6,7 @@ extends SceneTree
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_slepiec_listen.gd [-- --only=coil|perk|march|hark|turn|wake]     → ostatni wiersz: [SLEPIEC-LISTEN] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
+const Defs := preload("res://scripts/enemy_defs.gd")
 const MOVE_HOLD := 0.1                 ## s: tyle enemy.gd trzyma animację marszu po zatrzymaniu
 const PXM := 1.8 / 22.0
 const DT := 1.0 / 60.0
@@ -148,7 +149,8 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		only = arg.trim_prefix("--only=") if arg.begins_with("--only=") else only
 	if only in ["", "coil"]:
-		_coil("z postoju", "idle", 0.0)
+		for k: float in [1.0, 1.3, 0.8]:       # normalny, łatwy i trudny (difficulty.gd)
+			_coil("z postoju ×%.1f" % k, "idle", 0.0, 0.0, k)
 		for k in 8:                            # kulejąc, sam opuszcza czaszkę o 14 pikseli: zapowiedź ma być widać z każdej fazy kroku
 			_coil("z marszu", "walk", 60.0, 1.0 + 0.05 * k)
 	if only in ["", "perk"]:
@@ -175,7 +177,7 @@ func _run() -> void:
 	print("[SLEPIEC-LISTEN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
-func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
+func _coil(what: String, anim: String, vx: float, secs := 0.0, level := 1.0) -> void:
 	_make()
 	if vx != 0.0:
 		_go(secs, anim, Mind.GO, vx)
@@ -184,14 +186,18 @@ func _coil(what: String, anim: String, vx: float, secs := 0.0) -> void:
 	var h := _bone("Head")
 	var r := _bone("RightHand")
 	var l := _bone("LeftHand")
-	var t := _go(0.3, anim, Mind.COIL)
+	var wind := float(Defs.DEFS["slepiec"]["lunge"]["wind"]) * level
+	var t := _go(wind, anim, Mind.COIL)
 	var a := _at(t, 0.15)
 	_ok((h.y - (a[0] as Vector3).y) * SCR >= 15.0, "zapowiedź %s: czaszka w dół o %.0f pikseli w 0,15 s (≥ 15)" % [what, (h.y - (a[0] as Vector3).y) * SCR])
 	var hands := minf(((a[1] as Vector3) - r).length(), ((a[2] as Vector3) - l).length()) * SCR
 	_ok(hands >= 25.0, "zapowiedź %s: obie dłonie ruszyły o %.0f pikseli w 0,15 s (≥ 25)" % [what, hands])
 	var high := maxf((a[1] as Vector3).y, (a[2] as Vector3).y)
 	_ok(high < (a[0] as Vector3).y, "zapowiedź %s: dłonie niżej niż czaszka (nie zamach)" % what)
-	var end := _at(t, 0.3)
+	var end := _at(t, wind)
+	if vx == 0.0:
+		var sunk := (((_at(t, wind - 0.15)[0] as Vector3).y - (end[0] as Vector3).y)) * SCR
+		_ok(sunk >= 2.0, "zapowiedź %s: nie zastyga, przez ostatnie 0,15 s czaszka schodzi jeszcze o %.1f piksela (≥ 2)" % [what, sunk])
 	_ok((h.y - (end[0] as Vector3).y) * SCR >= 12.0, "zapowiedź %s: czaszka nisko do końca (%.0f pikseli)" % [what, (h.y - (end[0] as Vector3).y) * SCR])
 	_smooth("zapowiedź %s" % what)
 
