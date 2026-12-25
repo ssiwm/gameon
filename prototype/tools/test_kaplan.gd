@@ -268,7 +268,15 @@ func _brood() -> void:
 	root.multiplayer.multiplayer_peer = Guest.new()
 	var client: bool = not root.get_node("NoiseMgr").is_server()
 	k._beh.spawn_minion("PriestSpawn_%s_77" % k.name, at, 5.0)
+	k._sync(at, 60.0, true, true, true, 1, -1, 0.0, 0.5, 0.7, true, -1, -1, 0, 50.0)
+	var told: bool = k.winding and k.active
+	k._behavior_fx("reset:50.000001")
+	k._sync(at, 60.0, true, true, true, 1, -1, 0.0, 0.5, 0.7, true, -1, -1, 0, 50.0)      # ta sama klatka co restart, ale inny kanał sieci: dochodzi po nim
+	var held: bool = not k.winding and not k.active and k._sp == 0
+	k._sync(at, 60.0, true, true, false, 0, -1, 0.0, 0.0, 0.0, true, -1, -1, 0, 50.1)
+	var woke: bool = k.active
 	root.multiplayer.multiplayer_peer = host
+	_ok(told and held and woke, "klient: spóźniony stan sprzed restartu nie przywraca zapowiedzi, następny działa (%s, %s, %s)" % [told, held, woke])
 	var m: Node = _brood_of(k)[0]
 	_ok(client and bool(m.active) and is_equal_approx(m.hp, 5.0), "dołączający: wezwany czuwa od razu, z zastanym zdrowiem (%s, %.0f)" % [m.active, m.hp])
 	m._sync(at, 5.0, true, true, false)

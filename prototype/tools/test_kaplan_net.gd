@@ -84,6 +84,8 @@ func _host(e: Node2D) -> void:
 		return _acked(2)), "host: klient widzi krzyk, wiązki i zapowiedź")
 	_flood(e)                                          # tuż przed restartem: u klienta nie może zagrać po nim
 	e.visual_attack("ritual")
+	e._net_timer = 0.0
+	e._send_state(1.0)                                 # stan z zapowiedzią w tej samej klatce: idzie innym kanałem i dochodzi po restarcie
 	e.reset_enemy()
 	_check(await _until(_acked.bind(3)), "host: klient sprawdził restart")
 	# wędrowiec Dyrektora wzywa Trzoski i znika przy restarcie

@@ -53,13 +53,16 @@ func reset() -> void:
 			e._priest_clear.rpc()
 		else:
 			e._priest_clear()
-		e.behavior_fx("reset")
+		e.behavior_fx("reset:%.6f" % (e._sent_t + 0.000001))
 
 ## Restart misji u każdego gracza, pewnym pakietem: `reset` działa tylko na serwerze, a następna paczka stanu może się zgubić. Gest, fala krzyku i wiązki
-## leczenia gasną od razu; starsze krzyki, leczenia i ciosy idą tym samym kanałem, więc nie dojdą po restarcie.
+## leczenia gasną od razu; starsze krzyki, leczenia i ciosy idą tym samym kanałem, więc nie dojdą po restarcie. Stan (`_sync`) idzie innym i potrafi
+## dojść później, dlatego zdarzenie niesie czas ostatniego wysłanego: nie nowszy od niego jest sprzed restartu i nie wraca (jak po śmierci).
 func fx(event: String) -> void:
-	if event != "reset":
+	if not event.begins_with("reset"):
 		return
+	if not NoiseMgr.is_server():
+		e._dead_t = maxf(e._dead_t, event.get_slice(":", 1).to_float())
 	resets += 1
 	_quiet()
 	e.winding = false
