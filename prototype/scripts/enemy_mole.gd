@@ -1070,7 +1070,7 @@ func fx(event: String) -> void:
 	plates[i] = 0.0
 	var off: Vector2 = PLATE_LIFT[i]
 	var at: Vector2 = e.global_position + Vector2(off.x * e._facing, off.y)
-	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), Color(0.27, 0.29, 0.31), 14, "chip", 140.0, Vector2(1.0, 2.4))
+	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), ROCK_TINT, 14, "chip", 140.0, Vector2(1.0, 2.4))
 	var au := _autoload("Audio")
 	if au == null:
 		return
@@ -1963,7 +1963,7 @@ func _roll_fx(event: String) -> void:
 	var au := _autoload("Audio")
 	var at: Vector2 = e.global_position + Vector2(0.0, -6.0)
 	if event == "rcrash":
-		(load(VFX_PATH) as GDScript).chips(e.get_parent(), at + Vector2(roll_dir_view() * 6.0, 0.0), Vector2(-roll_dir_view(), -0.8).normalized(), Color(0.27, 0.29, 0.31), 10, "chip", 120.0, Vector2(0.8, 2.0))
+		(load(VFX_PATH) as GDScript).chips(e.get_parent(), at + Vector2(roll_dir_view() * 6.0, 0.0), Vector2(-roll_dir_view(), -0.8).normalized(), ROCK_TINT, 10, "chip", 120.0, Vector2(0.8, 2.0))
 	if au == null:
 		return
 	if event == "curl":

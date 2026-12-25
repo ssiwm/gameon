@@ -46,6 +46,7 @@ const Mole := preload("res://scripts/enemy_mole.gd")
 
 const DEFS := {
 	"lupacz": {
+		"join_bits": true,            # dołączający dostaje stan płyt razem z wrogiem (director.gd `send_roamers_to`)
 		"behavior": "mole", "sheet": "trzosek", "frontal": true,
 		# L1 (LUPACZ_PLAN.md): 30 px/s (zryw 70 po wyjściu z kieszeni — Mole.BURST_SPEED); powietrze słyszy tylko do 40 px, resztę czuje
 		# gruntem (drgania, Mole.TREMOR_RANGE); kucającego bez ruchu nie widzi poza Mole.STILL_SEE

@@ -2319,6 +2319,8 @@ func _sync_enemies(delta: float) -> void:
 			st.erase("rested")
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
+		if not alive and _burn.has(id) and String(src.get("kind")) == "lupacz":
+			Vfx.extinguish(src)                                                # płomienie gasną ze śmiercią, więc ich światło też, a nie po najbliższym przeglądzie
 		var flash: bool = body != null and bool(info["flash"])
 		if String(info["kind"]) == "zerca":
 			info["drag_to"] = _drag_to(src)                                # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
@@ -2370,6 +2372,8 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and info["kind"] == "stalker" and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4)
 			e.visible = false
+			if alive and bool(info.get("hidden", false)) and String(info["kind"]) == "lupacz":
+				e.call("burrow_gone")
 			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
@@ -8363,7 +8367,7 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 		_burn[id][3] = _life + seconds
 		return
 	var nest := host.is_in_group("nests")
-	var mole := _enemies.has(id) and String(host.get("kind")) == "lupacz"
+	var mole := String(host.get("kind")) == "lupacz"
 	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(MOLE_FIRE.x, MOLE_FIRE.y, Color(1.0, 0.36, 0.08)) if mole else _make_fire_line(0.6, 0.75)
 	if mole:
 		_lick_fire(f)

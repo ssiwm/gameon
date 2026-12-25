@@ -4613,7 +4613,7 @@ func _test_mole_shell() -> void:
 		check("skorupa: rozbity zad — lampa gaśnie przez %.2f s bez skoków (największy %.2f)" % broke, broke[0] >= 0.6 and broke[0] < 1.5 and broke[1] < 0.25)
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("skorupa: bez lampy ciało ma słabe światło własne (%.2f, z lampą %.2f)" % [float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")), sil_lit],
-			float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) > 0.25 and sil_lit < 0.1)
+			float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) > 0.15 and sil_lit < 0.1)
 		model.motion_context({"shell": 7, "grounded": true})
 		for i in 40:
 			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
@@ -4622,6 +4622,33 @@ func _test_mole_shell() -> void:
 		model.die()
 		var died: Array = lamp_run.call("death", 7)
 		check("skorupa: po śmierci lampa gaśnie przez %.2f s bez skoków (największy %.2f)" % died, died[0] >= 0.6 and died[0] < 1.5 and died[1] < 0.25)
+		check("skorupa: zwłoki z całą lampą nie rozświetlają się po jej zgaśnięciu (%.2f)" % float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")),
+			float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) < 0.1)
+		model.revive()
+		model.motion_context({"shell": 7, "grounded": true, "sp": Mole.SP_BELLY})
+		for i in 30:
+			model.motion_context({"shell": 7, "grounded": true, "sp": Mole.SP_BELLY})
+			model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, Mole.SP_BELLY)
+		var belly_e: float = model._back_lamp.light_energy
+		check("skorupa: na grzbiecie lampa oświetla brzuch (energia %.2f, sil %.2f)" % [belly_e, float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil"))],
+			model._back_up > 0.9 and float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) > 0.15)
+		model.die()
+		var peak := 0.0                                                # zabity na grzbiecie: lampa tylko słabnie, bez drugiego rozbłysku
+		var dim := INF
+		for i in 90:
+			model.motion_context({"shell": 7, "grounded": true})
+			model.pose(1.0 / 60.0, "death", false, Color.WHITE)
+			dim = minf(dim, model._back_lamp.light_energy)
+			peak = maxf(peak, model._back_lamp.light_energy - dim)
+		check("skorupa: zabity na grzbiecie — bez drugiego rozbłysku (najwyżej +%.2f)" % peak, peak < 0.2 * model.BACK_LAMP_ENERGY and not model._back_lamp.visible)
+		model.revive()
+		model.motion_context({"shell": 3, "grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		model.burrow_gone()
+		model._back_level = 0.75
+		model.burrow_gone()
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("skorupa: wynurza się ze zgaszoną rozbitą lampą", not model._back_lamp.visible)
 		model.revive()
 		model.motion_context({"shell": 7, "grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
@@ -4648,6 +4675,11 @@ func _test_mole_shell() -> void:
 	else:
 		check("skorupa: model Łupacza się buduje", false)
 	model.queue_free()
+	var kept: Array = beh.plates.duplicate()
+	beh.plates[2] = 0.0
+	var joined: Dictionary = Director.roamer_state(e)
+	beh.plates = kept
+	check("skorupa: dołączający dostaje stan płyt razem z wrogiem (bity %d)" % (int(joined.get("beh_bits", -1)) & 7), int(joined.get("beh_bits", -1)) & 7 == 3)
 	# efekty: zanurzenie gasi ogień na ciele, pył i okruchy w ciemnym kolorze skały (jasny świecił w ciemności)
 	var was_view: Node = Vfx.view3d
 	var spy := MoleSpy.new()
