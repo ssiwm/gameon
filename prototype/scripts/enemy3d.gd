@@ -3650,6 +3650,7 @@ func setup(k: String, veiled := false) -> bool:
 	if mis.is_empty() or (sks.is_empty() and deform == ""):
 		return false
 	_sk = sks[0] if not sks.is_empty() else null
+	_claw_bones.clear()
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
 		_add_springs()
@@ -4509,6 +4510,7 @@ const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
 		}
 	}
 """
+var _claw_bones := {}                        ## „Right”/„Left” → [[kość końca pazura, jej rodzic], …] (`claws_world`)
 var _claw_hits := [0, 0]                     ## celne ciosy prawą i lewą dłonią, najwyżej tyle, ile promieni w `claw_gore`
 var _restarts := -1                              ## licznik restartów z kontraktu widoku (−1 = jeszcze nic): zmiana u żywego zmywa rany
 
@@ -4545,16 +4547,24 @@ func _claws_update() -> void:
 
 ## Środek końców pazurów dłoni `side` w świecie.
 func claws_world(side: String) -> Vector3:
+	if not _claw_bones.has(side):                  # szukanie po nazwie co klatkę kosztowało więcej niż reszta krwi
+		var found := []
+		for i in range(1, 5):
+			var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
+			if b >= 0:
+				found.append([b, _sk.get_bone_parent(b)])
+		_claw_bones[side] = found
+	var bones: Array = _claw_bones[side]
+	if bones.is_empty():
+		return _sk.global_transform * _gp(_b[side + "Hand"]).origin
 	var sum := Vector3.ZERO
-	var n := 0
-	for i in range(1, 5):
-		var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
-		if b >= 0:
-			sum += _gp(b).origin
-			if _spec.has("claw_tip"):              # długie pazury Żercy: środek krwi bliżej ich końców, a nie na stawach
-				sum += (_gp(b).origin - _gp(_sk.get_bone_parent(b)).origin) * float(_spec["claw_tip"])
-			n += 1
-	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
+	var reach := float(_spec.get("claw_tip", 0.0))      # długie pazury Żercy: środek krwi bliżej ich końców, a nie na stawach
+	for c: Array in bones:
+		var tip := _gp(int(c[0])).origin
+		sum += tip
+		if reach > 0.0:
+			sum += (tip - _gp(int(c[1])).origin) * reach
+	return _sk.global_transform * (sum / float(bones.size()))
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
