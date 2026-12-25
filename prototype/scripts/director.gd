@@ -96,6 +96,11 @@ func reset() -> void:
 		return
 	for n in _roamers.duplicate():
 		_despawn(n)
+	# Zabity Żerca wypada z `_roamers` (`_cleanup`), a restart ożywiał jego węzeł: porywał od początku próby, a dołączający go nie znał. Inni wędrowcy
+	# wracają tak samo; to osobna decyzja (raport Zerca-AAA).
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if String(e.name).begins_with("Roamer") and str(e.get("kind")) == "zerca" and not _roamers.has(String(e.name)):
+			_despawn(e.name)
 	_roamers.clear()
 	_groups.clear()
 	_idle.clear()

@@ -859,6 +859,12 @@ var _grab_w := 0.0                           ## 0..1 waga pozy chwycenia (płynn
 var grab_ground := false                     ## chwyt spod ziemi (Łupacz): nogi w gruncie, ciało zapada się zamiast wisieć
 var drag_lift := 0.0                         ## 0/1: leżący ciągnięty za kostki przez Żercę (player.gd `drag_face`): nogi uniesione do jego łap
 var _drag_lift_w := 0.0
+var _hauled := false                        ## Żerca ciągnął go, odkąd leży (`_rag_start`)
+var drag_turn := NAN                         ## −1…1: zwrot ciągniętego przez Żercę (player.gd `_drag_dir`); obraca się tyłem do kamery, razem z nim
+var _drag_turned := false
+var drag_sit := 0.0                          ## m: podniesienie ciągniętego, żeby skóra leżała na gruncie, a nie 2 px w nim (view3d.gd `_sync_rigs`)
+const DRAG_SIT_MAX := 0.4                      ## m
+const DRAG_SIT_V := 0.8                        ## m/s
 const DRAG_LEG_LIFT := 15.0                  ## stopnie: nogi ciągniętego w górę — kostki z ok. 0,24 na 0,45 m, na wysokości łap Żercy (enemy3d.gd DRAG_HANDS_Y)
 const GROUND_SINK := 0.35                    ## m: o tyle zapada się chwycony spod ziemi przez cały chwyt (enemy_mole.gd GRAB_S)
 const GROUND_SINK_S := 3.0
@@ -1072,6 +1078,7 @@ const RAG_LEG_ZETA := 1.0                    ## tłumienie napędu nóg (enemy_r
                                              ## zamiast 0,66 m) i szarpało tułów, który unosił cel jeszcze wyżej
 const RAG_TETHER := 0.35                     ## m: środek tułowia najdalej tyle w poziomie od środka tułowia klipu (enemy_ragdoll.gd `tether`)
 const RAG_HANG := 0.5                        ## m: tułów najniżej tyle pod tułowiem klipu (wąski słup — zwisa przez krawędź, nie spada)
+const RAG_WARM := 12                         ## kroków bez rozpędu, gdy ragdoll startuje u puszczonego przez Żercę: poza klipu tkwi 2 px w gruncie i ciało wyskakiwało z niego o 5 px
 const RAG_IN := 0.12                         ## s: wejście ragdolla (startuje z pozy klipu, więc bez skoku)
 const RAG_OUT := 0.35                        ## s: przejście z ułożenia ragdolla w klip wstawania albo w pozę ciągniętego przez Żercę
 const RAG_PULL := 0.25                       ## m: przy uskoku skóra ściągana w dół tylko z tej wysokości nad podporą (enemy3d.gd)
@@ -1396,7 +1403,7 @@ static func ss_for_view(zoom: float, win_h: float) -> int:
 	return clampi(int(ceil(zoom * win_h / 360.0)), 3, ss_cap)
 
 static func available() -> bool:
-	return DisplayServer.get_name() != "headless" and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
+	return (DisplayServer.get_name() != "headless" or "--char3dheadless" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
 
 var _ss_now := 0
 
@@ -4774,6 +4781,13 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_rag_start(anim, delta)
 	var face_to := px_flip * _down_turn
 	_face = move_toward(_face, face_to, delta * 2.0 / (DOWN_TURN_T if anim == "down" else TURN_TIME)) if _posed and delta < 0.1 else face_to
+	if is_finite(drag_turn):
+		_face = drag_turn
+		_drag_turned = true
+	elif _drag_turned:                                            # puszczony: leży dalej tak, jak go puścił
+		_drag_turned = false
+		_face = signf(_face)
+		_down_turn = _face * px_flip
 	_turn_step(delta, anim, speed, px_flip != flip_was)
 	if absf(_face - px_flip) > 0.001:
 		_acc_turning = true
@@ -4789,7 +4803,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	if absf(_face - px_flip) <= 0.001 and _grip_turn_t > 0.0:
 		_grip_turn_t = maxf(0.0, _grip_turn_t - delta)
 	_cam_c = sin(PI * 0.5 * _face)
-	model_yaw = -PI * 0.5 + PI * 0.5 * _cam_c
+	model_yaw = (PI * 0.5 - PI * 0.5 * _cam_c) if is_finite(drag_turn) else (-PI * 0.5 + PI * 0.5 * _cam_c)
 	_work_w = move_toward(_work_w, work, delta / WORK_TIME) if delta < 0.1 else work
 	var wk := smoothstep(0.0, 1.0, _work_w)
 	if wk > 0.0:
@@ -4931,6 +4945,7 @@ func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.
 	_knee_clear(delta)
 	_rag_apply(anim, delta)
 	_align_knees(true)
+	_drag_sit_step(delta)
 	_apply_fingers()
 	_apply_twist()
 	_pose_face(delta, theta)
@@ -5838,6 +5853,30 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			if h.length() > 0.05:
 				_rot_world(up_leg, h.normalized().cross(Vector3.UP), deg_to_rad(DRAG_LEG_LIFT) * smoothstep(0.0, 1.0, _drag_lift_w))
 
+## Kostki w świecie 3D (chwyt Żercy, view3d.gd `_drag_feet`): [lewa, prawa].
+func ankles() -> Array:
+	var to := _sk.global_transform
+	return [to * _gp(_b["LeftFoot"]).origin, to * _gp(_b["RightFoot"]).origin]
+
+## Skóra ciągniętego nad podłogą (raport Zerca-AAA etap 2, O4): poza „down” leży w gruncie, a ragdoll, który ją podnosił, przy ciągnięciu nie działa.
+## Najniższy punkt otoczki w układzie aktora — pochylenie ciała (`player.gd` `drag_tilt`) go nie zmienia.
+func _drag_sit_step(delta: float) -> void:
+	var want := 0.0
+	var actor := _rag_actor() if _drag_lift_w > 0.0 else null
+	if actor != null:
+		prepare_rag_hull()
+		if _rag_hull != null:
+			_rag_hull.tick(delta)
+			var low := _rag_hull.lowest_in(_sk, actor.global_transform.affine_inverse() * _sk.global_transform, true)
+			want = clampf(0.003 - low, 0.0, DRAG_SIT_MAX) if is_finite(low) else 0.0
+	drag_sit = move_toward(drag_sit, want, delta * DRAG_SIT_V)
+
+## Odrodzony po porwaniu (`player.gd` `_drag_reset`): bez uniesionych nóg i podniesienia, od razu.
+func drag_snap() -> void:
+	_drag_lift_w = 0.0
+	drag_lift = 0.0
+	drag_sit = 0.0
+
 ## Klipy biegu i marszu w kucki niosą barki ok. 13 cm przed miejscem, z którego rozgrywka liczy wylot, i skręcają ich linię, więc głowa trafia
 ## na chwyt i komorę. Kręgosłup ustawia linię barków jak w pozie nominalnej i prostuje się; nogi biegną bez zmian.
 func _brace_back(theta: float, w: float, delta: float) -> void:
@@ -6079,10 +6118,13 @@ func _rag_start(anim: String, delta: float) -> void:
 		_rag = null
 		var rel := signf(_hit_side) * px_flip if _hit_t < RAG_HIT_T else 0.0
 		_down_turn = -1.0 if rel < 0.0 else 1.0
+	if not down or fresh:
+		_hauled = false
 	if not down:
 		if _down < 0.01:
 			_down_turn = 1.0
 		return
+	_hauled = _hauled or drag_lift > 0.0
 	if _rag != null or not ragdoll_on or drag_lift > 0.0 or _drag_lift_w > 0.0:
 		return
 	var actor := _rag_actor()
@@ -6125,6 +6167,9 @@ func _rag_start(anim: String, delta: float) -> void:
 	_rag.solid = false                       # zwłoki nie leżą na powalonym: po jego wstaniu zostałyby w powietrzu (zastygają)
 	var lying := not fresh and _down > 0.5
 	_rag_t = RAG_CONTACT + RAG_RELAX + RAG_FADE if lying else 0.0
+	if _hauled:
+		_rag.warm = RAG_WARM
+		_rag.alone = true
 	_rag_w = 0.0
 	_rag_land = INF
 	_rag_edge = INF
@@ -6218,7 +6263,9 @@ func _rag_apply(anim: String, delta: float) -> void:
 			want = maxf(want, 0.0)
 		_rag_drop_v = _rag_drop_v + 9.81 * delta if want < _rag_lift else 0.0
 		_rag_lift = maxf(want, _rag_lift - _rag_drop_v * delta)
-	Ragdoll.move_roots(_sk, Transform3D(Basis.IDENTITY, to.basis.inverse() * Vector3(0.0, _rag_lift * w, 0.0)))
+	# puszczony przez Żercę: aktora podnosi jeszcze malejące `drag_sit`, więc otoczka dokłada tylko resztę — oba naraz unosiły ciało dwa razy
+	var up := _rag_lift - drag_sit if _hauled and not leaving else _rag_lift * w
+	Ragdoll.move_roots(_sk, Transform3D(Basis.IDENTITY, to.basis.inverse() * Vector3(0.0, up, 0.0)))
 	if idle:
 		# poza klipu pod uśpionym ciałem stoi (koniec klipu), więc lokalne pozy kości ragdolla wystarczy powtarzać
 		var moved := {}

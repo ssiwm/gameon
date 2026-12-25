@@ -232,6 +232,7 @@ var world_ok := true                     ## kolizje z kaflami mapy (enemy3d.gd w
 var depth := Vector2(-INF, INF)          ## m, z układu gruntu: krawędź przekroju gruntu i tylna ściana dla szerokiego ciała (enemy3d.gd, SPEC
                                          ## `death.back`); domyślnie bez granic
 var solid := true                        ## ciało widoczne: inne zwłoki się o nie opierają
+var alone := false                       ## samo nie opiera się o inne zwłoki: puszczony przez zabitego Żercę leży już między jego nogami i wylatywał spod nich 8 px w górę (char3d.gd)
 ## Cząstki
 var bones := PackedInt32Array()          ## kość, w której początku leży cząstka
 var parent := PackedInt32Array()         ## −1: tułów (dopasowanie kształtu), inaczej poprzednia cząstka łańcucha
@@ -1307,7 +1308,7 @@ func _gather_bodies() -> void:
 	_other_pos.clear()
 	_other_r.clear()
 	_other_share.clear()
-	if space == null or world_pos.is_empty():
+	if space == null or world_pos.is_empty() or alone:
 		return
 	for other in space.near(self, world_box.grow(NEAR_PAD)):
 		var share := 1.0 if other.asleep else 0.5
