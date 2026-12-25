@@ -372,6 +372,15 @@ LAYOUT = {
     "field_work": [["rod", "barrel"], ["brush", "drum"], ["rag", "frame"]],
     "field_oil": ["drum", "frame"],
     "swap": {"kind": "screw", "frame": [-40.0, -40.0], "old": [90.0, 205.0], "new": [90.0, 75.0], "gone": 260.0, "out": {}},
+    # wymiana w pozostałych gniazdach (strip_slot.gd): ładowarka wisi pod lufą; granaty wychodzą z bębna wysuniętego do kamery
+    "swaps": {
+        "feed": {"kind": "drop", "part": "speed_loader", "view": [240.0, -330.0, 860.0, 70.0], "dir": [-14.0, -76.0], "old": [-20.0, -120.0], "new": [-20.0, -120.0],
+                 "gone": [0.0, -300.0], "come": [420.0, 0.0], "tags": {"speed_loader": [-104, 0]}},
+        "special": {"kind": "row", "steps": 1, "over": 120.0, "part": "cartridge", "view": [-20.0, -366.0, 914.0, 114.0], "dir": [-150.0, 0.0], "old": [70.0, -196.0], "new": [690.0, -188.0],
+                    "gone": [-420.0, 0.0], "come": [420.0, 0.0], "row": {"cartridge": [104.0, 0.0, 0], "cartridge_2": [0.0, -44.0, 5], "cartridge_3": [0.0, -88.0, 1], "cartridge_4": [104.0, -88.0, 4], "cartridge_5": [104.0, -44.0, 2], "cartridge_6": [0.0, 0.0, 3]},
+                    "out": {"drum": [0.0, -150.0, 0, 110.0], "ratchet": [0.0, -150.0, 0, 110.0], "drum_spring": [0.0, -150.0, 0, 110.0], "spring_cap": [0.0, -150.0, 0, 110.0], "axle": [0.0, -150.0, 0, 110.0], "cartridge": [0.0, -150.0, 0, 110.0], "cartridge_2": [0.0, -150.0, 0, 110.0], "cartridge_3": [0.0, -150.0, 0, 110.0], "cartridge_4": [0.0, -150.0, 0, 110.0], "cartridge_5": [0.0, -150.0, 0, 110.0], "cartridge_6": [0.0, -150.0, 0, 110.0], "cartridge_heavy": [0.0, -150.0, 0, 110.0], "cartridge_2_heavy": [0.0, -150.0, 0, 110.0], "cartridge_3_heavy": [0.0, -150.0, 0, 110.0], "cartridge_4_heavy": [0.0, -150.0, 0, 110.0], "cartridge_5_heavy": [0.0, -150.0, 0, 110.0], "cartridge_6_heavy": [0.0, -150.0, 0, 110.0], "cartridge_cluster": [0.0, -150.0, 0, 110.0], "cartridge_2_cluster": [0.0, -150.0, 0, 110.0], "cartridge_3_cluster": [0.0, -150.0, 0, 110.0], "cartridge_4_cluster": [0.0, -150.0, 0, 110.0], "cartridge_5_cluster": [0.0, -150.0, 0, 110.0], "cartridge_6_cluster": [0.0, -150.0, 0, 110.0]},
+                    "tags": {"cartridge": [-52, 34], "cartridge_heavy": [14, 64], "cartridge_cluster": [14, 64]}},
+    },
     "parts": {
         # --- oś broni: od stopki do wylotu
         "butt_pad": P((-8.0, 10.0), "RECOIL PAD", (16, -84), 45, **W),
