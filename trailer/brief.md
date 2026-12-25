@@ -3,7 +3,7 @@
 Puste linie do decyzji; wpisz wybór i jedno zdanie powodu.
 
 mode:        launch-story | product  (gra to produkt; trailer = zapowiedź)
-subject:     Dead Air '87 — co-op horror run-and-gun, Syberia 1987, Obiekt 86
+subject:     Dead Air '87 — co-op horror run-and-gun, zachodnia Polska 1987 (Ziemia Lubuska), Obiekt 86
 viewer:      gracze Steama lubiący horror co-op (Lethal Company) i retro run-and-gun (Contra)
 end state:   wishlist na Steamie
 length:      [np. 30 s 16:9 + 15 s 9:16]

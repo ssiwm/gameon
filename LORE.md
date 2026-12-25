@@ -280,17 +280,24 @@ Poniższe teksty rozwiązują wszystkie błędy i luki wykryte w audycie (w tym 
     2. `Flary pokazują cień pod powierzchnią. Oczyśćcie halę, żeby otworzyć przejście do wsi za rzeką.`
   - `BRIEF` PL *(poprawka rodzaju gramatycznego)*:
     - `W zalanej hali pod rzeką siedzi Pijawka. Światło pokazuje jej cień pod wodą, ale pełne obrażenia przyjmuje dopiero po wynurzeniu — zwab ją z zasadzki, potem uderz. Uważaj na przypływ.`
-  - **Epilog po B1 (`result_screen.gd`):**
-    - EN: `The hall is quiet again — only the water drips. Faint carrier on 106.8 MHz from across the river: a church bell in the fog.`
-    - PL: `W hali znów cicho — tylko kapie woda. Zza rzeki przebija się słaba nośna 106,8 MHz: głuchy dzwon we mgle.`
+  - **Epilogi po misjach 1.1–B1 (`result_screen.gd`):**
+    - *1.1:* EN `Patrol Seven is logged. The 3rd Brigade relay mast east of the ridge is still dead — move on it next.` / PL `Patrol Siedem odnotowany. Maszt przekaźnikowy 3. Brygady za grzbietem wciąż milczy — kierujecie się tam.`
+    - *1.2:* EN `Carrier is back on the air, and the handcar rail is live. The tunnel leads straight under the timber depot.` / PL `Nośna wróciła w eter, a tor drezyny ma zasilanie. Tunel prowadzi prosto pod Skład przy tartaku.`
+    - *1.3:* EN `The Vein offshoot is down, and the depot shaft is clear. Beyond the shed lies the flooded pump hall under the river.` / PL `Odnoga Żyły padła, szyb pod Składem czysty. Tuż za halą jest zalana przepompownia pod rzeką.`
+    - *B1:* EN `The hall is quiet again — only the water drips. Faint carrier on 106.8 MHz from across the river: a church bell in the fog.` / PL `W hali znów cicho — tylko kapie woda. Zza rzeki przebija się słaba nośna 106,8 MHz: głuchy dzwon we mgle.`
 
 - **Kryjówka (`z1_hub.gd` — progresywne radio zależne od postępu kampanii):**
-  - *Przed 1.1 / po 1.1:*
+  - *Start (przed 1.1):*
     - EN: `Old Facility 86 listening bunker, edge of the Kęszyca sector. Don't touch door D-7 in the engine room.` / `Restock. Swap guns at the armory. Check the board for the next job.`
     - PL: `Stary schron nasłuchowy Obiektu 86, skraj sektora Kęszyca. Nie ruszajcie drzwi D-7 w maszynowni.` / `Uzupełnijcie zapasy. Wymieńcie broń w zbrojowni. Sprawdźcie tablicę przed wyjściem.`
+  - *Po 1.1:* EN `Patrol Seven is logged. The 3rd Brigade relay mast east of the ridge is still dead — move on it next.` / PL `Patrol Siedem odnotowany. Maszt przekaźnikowy 3. Brygady za grzbietem wciąż milczy — kierujecie się tam.`
   - *Po 1.2 (gdy uruchomiono generatory):*
     - EN: `…the relay mast is still humming. Whatever listens out there heard it too.`
     - PL: `…maszt radiostacji wciąż buczy. Cokolwiek tam nasłuchuje, też to słyszało.`
+  - *Po 1.3:* EN `The Vein offshoot is down, and the depot shaft is clear. Beyond the shed lies the flooded pump hall under the river.` / PL `Odnoga Żyły padła, szyb pod Składem czysty. Tuż za halą jest zalana przepompownia pod rzeką.`
+  - *Notatka ostrzegawcza przy drzwiach D-7 (`hub_prop.gd`, `hud.gd`, `Note.SCRAWL`):*
+    - EN: `DOOR D-7` / `FACILITY 86 · SERVICE DUCT` — `Bolted shut from this side. Old service duct toward the pre-war MRU tunnels. If the knocking speeds up — do not answer, do not unbolt.`
+    - PL: `DRZWI D-7` / `OBIEKT 86 · KANAŁ KABLOWY` — `Zabite deskami od tej strony. Stary kanał kablowy w stronę przedwojennych podziemi MRU. Jeśli stukanie przyspieszy — nie odpowiadać, nie otwierać.`
   - *Po B1 (ukończona Strefa I):*
     - EN: `The river crossing is open. 106.8 MHz carries a bell tolling in the dead village beyond the trees.`
     - PL: `Przejście pod rzeką otwarte. Na 106,8 MHz słychać bicie dzwonu z martwej wsi za lasem.`

@@ -103,8 +103,16 @@ const RADIO := [
 	"Old Facility 86 listening bunker, edge of the Kęszyca sector. Don't touch door D-7 in the engine room.",
 	"Restock. Swap guns at the armory. Check the board for the next job.",
 ]
+const RADIO_AFTER_M1 := [
+	"Patrol Seven is logged. The 3rd Brigade relay mast east of the ridge is still dead — move on it next.",
+	"Restock. Swap guns at the armory. Check the board for the next job.",
+]
 const RADIO_AFTER_M2 := [
 	"…the relay mast is still humming. Whatever listens out there heard it too.",
+	"Restock. Swap guns at the armory. Check the board for the next job.",
+]
+const RADIO_AFTER_M3 := [
+	"The Vein offshoot is down, and the depot shaft is clear. Beyond the shed lies the flooded pump hall under the river.",
 	"Restock. Swap guns at the armory. Check the board for the next job.",
 ]
 const RADIO_AFTER_B1 := [
@@ -115,8 +123,12 @@ const RADIO_AFTER_B1 := [
 static func radio_for(cleared: Dictionary) -> Array:
 	if cleared.has("z1_b1"):
 		return RADIO_AFTER_B1
+	if cleared.has("z1_m3"):
+		return RADIO_AFTER_M3
 	if cleared.has("z1_m2"):
 		return RADIO_AFTER_M2
+	if cleared.has("z1_m1"):
+		return RADIO_AFTER_M1
 	return RADIO
 const RACKS := true                       ## broń z „g" stoi w miejscu (ekspozycja)
 const CABINET_SLOTS := 3                  ## każde „g" to gablota na tyle broni (cabinet.gd); 3 gabloty × 3 = WEAPONS

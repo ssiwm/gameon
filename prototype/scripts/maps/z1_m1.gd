@@ -46,7 +46,7 @@ const RADIO := [
 ]
 const RACKS := false                      ## true: każde „g" dostaje stojak (zbrojownia)
 const AMBIENT := Color(0, 0, 0, 0)         ## kolor ciemności mapy; alfa 0 = domyślny z lights.gd
-const BRIEF := "Find the six dog tags of the missing patrol, climb out of the mine and head back through the woods. Side goal: two hidden stashes off the main route."
+const BRIEF := "Find the six dog tags of the missing patrol, climb out of the workings and head back through the woods. Side goal: two hidden stashes off the main route."
 const ENEMY_HP := 1.0                     ## mnożnik HP wrogów tej mapy
 const UNDERGROUND_ROW := 25
 const WEAPONS := []

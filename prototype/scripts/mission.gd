@@ -1343,7 +1343,7 @@ func objective_hint() -> String:
 					return Actions.fmt(tr("Hold {interact} to pump  ·  let go to shoot"))
 				return tr("Reach the exit with your squad")
 			if finale:
-				return "The mine is coming down — the way back is gone. Climb the shaft to the flare!"
+				return "The workings are coming down — the way back is gone. Climb the shaft to the flare!"
 			return "The whole squad, standing, at the flare for 3 s"
 	return ""
 

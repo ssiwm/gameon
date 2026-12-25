@@ -532,6 +532,8 @@ var _ready_pips: Pips              ## kwadraciki gotowości w pasku misji kryjó
 var _scrap_coin: Coin
 var _brief: Dictionary = {}               ## karta odprawy przy tablicy w kryjówce
 var _radio: Dictionary = {}               ## karta prognozy pogody przy radiostacji w kryjówce
+var _d7: Dictionary = {}                  ## odręczna kartka ostrzegawcza nad drzwiami D-7 w maszynowni kryjówki
+var _d7_loc := ""                         ## język ostatnio wypełnionej kartki D-7
 var _radio_key := ""
 var _brief_id := ""
 
@@ -563,6 +565,7 @@ func _ready() -> void:
 	_brief = _make_info_card(310.0, 4, UiTheme.Note.DOSSIER)         # odprawa: akta sztabu (maszynopis, pieczątka)
 	(_brief["card"] as NotePaper).stamp = tr("CLASSIFIED")
 	_radio = _make_info_card(300.0, 2, UiTheme.Note.PRINTOUT)        # prognoza: wydruk z radia
+	_d7 = _make_info_card(290.0, 1, UiTheme.Note.SCRAWL)             # drzwi D-7: odręczna kartka ostrzegawcza w maszynowni
 	_build_world_notes()
 	var wsp := WorkshopUi.new()
 	wsp.z_index = 11                                           # nad ściemnieniem (_dim, z_index 10)
@@ -2208,6 +2211,7 @@ func _drive_cards() -> void:
 		_inspect.close()
 		(_brief["card"] as Control).visible = false
 		(_radio["card"] as Control).visible = false
+		(_d7["card"] as Control).visible = false
 		return
 	# --- oględziny broni ([H] przy stojaku, gablocie albo broni na ziemi; gablotę otwiera też [E]): ekran z rozmytym tłem, bronią i panelem statystyk; gra się nie zatrzymuje
 	var it: Node2D = null
@@ -2258,6 +2262,7 @@ func _drive_cards() -> void:
 		bc.pivot_offset = Vector2(bc.size.x * 0.5, bc.size.y)
 		bc.position = Vector2(clampf(btop.x / scale.x - bc.size.x * 0.5, 6.0, maxf(6.0, size.x - bc.size.x - 6.0)), maxf(6.0, btop.y / scale.y - bc.size.y - 12.0))
 	_drive_radio(inspecting)
+	_drive_d7(inspecting)
 	_refresh_world_notes()
 
 ## Prognoza z radiostacji (weather.gd): nazwa pogody, jej plusy i minusy, tytuł następnej misji.
@@ -2294,6 +2299,31 @@ func _drive_radio(inspecting := false) -> void:
 	rc.scale = Vector2.ONE * MSG_SCALE
 	rc.pivot_offset = Vector2(rc.size.x * 0.5, rc.size.y)
 	rc.position = Vector2(clampf(rtop.x / scale.x - rc.size.x * 0.5, 6.0, maxf(6.0, size.x - rc.size.x - 6.0)), maxf(6.0, rtop.y / scale.y - rc.size.y - 12.0))
+
+## Odręczna kartka ostrzegawcza nad drzwiami D-7 w maszynowni kryjówki (LORE.md §5.1).
+func _drive_d7(inspecting := false) -> void:
+	var d7: Node2D = null
+	for hp in get_tree().get_nodes_in_group("hub_props"):
+		if String(hp.get("kind")) == "d7" and bool(hp.get("local_in_range")):
+			d7 = hp
+			break
+	var dc: Control = _d7["card"]
+	var wui := get_tree().get_first_node_in_group("workshop_ui")
+	var panel_open: bool = wui != null and bool(wui.call("is_open"))
+	dc.visible = d7 != null and not inspecting and not panel_open and Msg.current(Msg.Ch.ALERT).is_empty()
+	if not dc.visible:
+		return
+	_dress_note(_d7)
+	var loc := TranslationServer.get_locale()
+	if loc != _d7_loc:
+		_d7_loc = loc
+		_fill_info(_d7, tr("DOOR D-7"), tr("FACILITY 86 · SERVICE DUCT"), [],
+			tr("Bolted shut from this side. Old service duct toward the pre-war MRU tunnels. If the knocking speeds up — do not answer, do not unbolt."),
+			UiTheme.DANGER)
+	var dtop: Vector2 = get_viewport().get_canvas_transform() * (d7.global_position + Vector2(0, -44))
+	dc.scale = Vector2.ONE * MSG_SCALE
+	dc.pivot_offset = Vector2(dc.size.x * 0.5, dc.size.y)
+	dc.position = Vector2(clampf(dtop.x / scale.x - dc.size.x * 0.5, 6.0, maxf(6.0, size.x - dc.size.x - 6.0)), maxf(6.0, dtop.y / scale.y - dc.size.y - 12.0))
 
 func _fill_brief(info: Dictionary, c := {}) -> void:
 	if c.is_empty():
