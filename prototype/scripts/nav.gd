@@ -70,6 +70,7 @@ const REBUILD_MARGIN := Vector2i(GAP_SIDE + 1, JUMP_UP + 3)
 func rebuild_region(rect: Rect2i) -> void:
 	if cols == 0 or rect.size.x <= 0 or rect.size.y <= 0:
 		return
+	version += 1
 	_back.clear()
 	var box := rect.grow_individual(REBUILD_MARGIN.x, REBUILD_MARGIN.y, REBUILD_MARGIN.x, REBUILD_MARGIN.y)
 	var band := Rect2i(rect.position.x - 1, 0, rect.size.x + 2, rect.end.y + 1)
@@ -277,6 +278,8 @@ func nearest_id(pos: Vector2) -> int:
 			if _in(c + dc, r - dr) and has_point(_id(c + dc, r - dr)):
 				return _id(c + dc, r - dr)
 	return get_closest_point(pos)
+
+var version := 0             ## rośnie z każdą przebudową okolicy; kto liczy coś przez kilka klatek (Żerca: legowisko), sprawdza, czy graf się nie zmienił
 
 ## Liczniki do pomiarów (main.gd `_perf_run`): ile razy i jak długo liczono A* od ostatniego zerowania.
 static var stat_calls := 0

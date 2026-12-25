@@ -74,11 +74,31 @@ static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, cha
 	if surf != "water":
 		Audio.play_at("land_hard", feet, Audio.BUS_WORLD, db + float(cfg.get("thud", -3.0)), pitch * 1.1 * randf_range(0.95, 1.05))
 	if parent != null and on_screen:
-		_step_dust(parent, feet, surf, (0.7 if hand else 1.0) if charging else 0.55, dir)
+		if cfg.has("smear"):
+			_smear_dust(parent, feet, surf, float(cfg["smear"]), -dir)
+		else:
+			_step_dust(parent, feet, surf, (0.7 if hand else 1.0) if charging else 0.55, dir)
 		if charging and surf == "dirt" and not hand:
 			Vfx.chips(parent, feet, Vector2(-dir, -1.4).normalized(), Color(0.3, 0.23, 0.16), 3, "chip", 70.0, Vector2(0.5, 1.0))
 	if float(cfg.get("shake", 1.0)) > 0.0:                          # człowiek (Mimik) nie trzęsie ziemią
 		_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
+
+## Szurnięcie ciała ciągniętego przez Żercę, co krok (raport Zerca-AAA etap 2): nisko przestrojony krok po tej samej powierzchni i pył po ziemi
+## za ciałem. Własną rodzinę dźwięku dostanie w etapie 5 raportu. `side` — strona ciała względem Żercy.
+static func haul(parent: Node, at: Vector2, surf: String, cfg: Dictionary, side: float, on_screen: bool) -> void:
+	Audio.play_variant_at("step_" + surf, 5, at, Audio.BUS_WORLD, float(cfg.get("haul", -14.0)), 0.5, 0.08)
+	if parent != null and on_screen:
+		_smear_dust(parent, at, surf, 10.0, side)
+
+## Rzadki pył przy samej ziemi na szerokości `half` px w obie strony, rodzący się w czasie — bez chmurki z jednego punktu, która w świetle latarki
+## wyglądała jak jasna kula (Żerca: SPEC `steps.smear`).
+static func _smear_dust(parent: Node, at: Vector2, surf: String, half: float, way: float) -> void:
+	if surf == "water":
+		Vfx.splash(parent, at, 0.35)
+		return
+	var dust: Color = DUST.get(surf, DUST["dirt"])
+	Vfx.burst(parent, at + Vector2(0.0, -1.0), Color(dust, dust.a * 0.16), int(round(3.0 + half * 0.5)), 5.0, 20.0, Vector2(way * 0.8, -0.45).normalized(), 50.0, -4.0,
+		0.9, Vector2(2.0, 5.0), false, true, {"fade": true, "explosiveness": 0.35, "box": Vector2(half, 1.0)})
 
 ## Niski, szeroki obłoczek pyłu spod stopy (`k` 0..1 — siła), w wodzie bryzg. Cieniowany: nocą widać go tylko w świetle; rośnie i rozwiewa się.
 static func _step_dust(parent: Node, feet: Vector2, surf: String, k: float, dir: float) -> void:

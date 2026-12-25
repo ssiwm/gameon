@@ -321,6 +321,14 @@ func on_ready() -> void:
 func is_hidden() -> bool:
 	return false
 
+## Serwer: czy w chwili `at` (zegar LagComp) wroga nie było widać, więc strzał klienta liczony w przeszłość go nie trafia. Żerca przed ujawnieniem.
+func lag_gone(_at: float) -> bool:
+	return false
+
+## Czy ukrycie (`is_hidden`) zdejmuje ciało ruchu z warstwy celów, żeby kule przelatywały. Kret ma od tego `immune` (pod ziemią i tak go nie dosięgną).
+func hides_body() -> bool:
+	return false
+
 ## Serwer: czy widzi gracza `pp` z odległości `d` (po zasięgu wzroku i linii). Łupacz nie widzi kucającego bez ruchu poza 20 px.
 func sees(_pp: Node2D, _d: float) -> bool:
 	return true
