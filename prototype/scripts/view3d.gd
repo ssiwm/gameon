@@ -2319,8 +2319,6 @@ func _sync_enemies(delta: float) -> void:
 			st.erase("rested")
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
-		if not alive and _burn.has(id) and String(src.get("kind")) == "lupacz":
-			Vfx.extinguish(src)                                                # płomienie gasną ze śmiercią, więc ich światło też, a nie po najbliższym przeglądzie
 		var flash: bool = body != null and bool(info["flash"])
 		if String(info["kind"]) == "zerca":
 			info["drag_to"] = _drag_to(src)                                # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
@@ -3312,7 +3310,7 @@ func burst_nodes() -> int:
 ## Wołane z `Vfx.burst_fx`: jednorazowy wybuch cząsteczek w scenie (billboardy, rozrzut w płaszczyźnie gry); opis w `cfg` — patrz vfx.gd.
 ## Poza polami z vfx.gd: `mesh` — "chip" (kanciasta bryłka) / "splinter" (drzazga): cieniowane bryły koziołkujące w płaszczyźnie gry,
 ## `smin`/`smax` to wtedy mnożnik ich rozmiaru; `fade` — kolor gaśnie do przezroczystego przez całe życie (pył); `box` — pół wymiarów
-## prostokąta emisji w px (pył z pasa stropu).
+## prostokąta emisji w px (pył z pasa stropu); `z` — odległość ku kamerze w m (domyślnie 0,2: przed postacią).
 func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	if _world == null or not is_instance_valid(_world):
 		return
@@ -3372,7 +3370,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		p.mesh = _gore_mesh(_leech_floor(pos.x), Vector2(0.10, 0.30))
 	else:
 		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(0.2 + _lane_lift(pos), _leech_front(pos) if gore else -INF))
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(float(cfg.get("z", 0.2)) + _lane_lift(pos), _leech_front(pos) if gore else -INF))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)

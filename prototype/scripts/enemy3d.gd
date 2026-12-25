@@ -6516,7 +6516,7 @@ func _place_back_lamp(delta: float) -> void:
 	_back_up = lerpf(_back_up, up, 1.0 - exp(-14.0 * delta))
 	_back_lamp.omni_range = lerpf(BACK_LAMP_RANGE, BACK_LAMP_BELLY_RANGE, _back_up)
 	_back_lamp.global_position = at + _back_lift
-	if _burrow_clip == "grip" or _grab_miss > 0.0:
+	if (_burrow_clip == "grip" and _burrow_sub_time == 0.0) or _grab_miss > 0.0:      # wraca pod ziemię: światło schodzi z nim
 		_back_lamp.global_position.y = maxf(_back_lamp.global_position.y, global_position.y + BACK_LAMP_GROUND)
 	_back_dark = move_toward(_back_dark, 0.0, delta / BACK_LAMP_FADE) if _dead else 1.0 - _back_level
 	_back_glow.global_position = at

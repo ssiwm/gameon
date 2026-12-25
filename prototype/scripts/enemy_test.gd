@@ -4690,9 +4690,21 @@ func _test_mole_shell() -> void:
 	beh.fx("grab")
 	beh.rock_dust(pos, 1.0)
 	e._crash_fx()
+	var sunk: bool = spy.put_out == [e]
+	var glow: float = spy.brightest
+	var clouds: int = spy.bursts
+	spy.put_out.clear()
+	Vfx.burning(e, 3.0)
+	var burnt: bool = e.has_node("_BurnLight")
+	beh.reset()
+	var reset_out: bool = burnt and not e.has_node("_BurnLight") and spy.put_out == [e]
+	Vfx.burning(e, 3.0)
+	e._die()
+	var died_out: bool = not e.has_node("_BurnLight") and spy.put_out == [e, e]
 	Vfx.view3d = was_view
-	check("skorupa: zanurzenie gasi ogień na ciele", spy.put_out == [e])
-	check("skorupa: pył i okruchy w kolorze skały (najjaśniejszy %.2f z %d)" % [spy.brightest, spy.bursts], spy.bursts >= 4 and spy.brightest < 0.2)
+	check("skorupa: zanurzenie gasi ogień na ciele", sunk)
+	check("skorupa: śmierć i restart od razu gaszą ogień razem ze światłem (także poza kadrem)", reset_out and died_out)
+	check("skorupa: pył i okruchy w kolorze skały (najjaśniejszy %.2f z %d)" % [glow, clouds], clouds >= 4 and glow < 0.2)
 	spy.queue_free()
 	e.queue_free()
 	floor_body.queue_free()
@@ -4704,6 +4716,8 @@ class MoleSpy extends Node:
 	var bursts := 0
 	var brightest := 0.0
 	func mirror_extinguish(host: Node2D) -> void: put_out.append(host)
+	func mirror_burning(_host: Node2D, _seconds: float) -> void: pass
+	func mirror_blood(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null, _e: Variant = null) -> void: pass
 	func spawn_burst(_at: Vector2, cfg: Dictionary) -> void:
 		bursts += 1
 		brightest = maxf(brightest, (cfg["color"] as Color).get_luminance())
