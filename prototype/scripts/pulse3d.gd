@@ -69,8 +69,8 @@ void fragment() {
 		float h = wp.y - feet;
 		float body = smoothstep(0.10, 0.35, h) * (1.0 - smoothstep(1.3, 1.7, distance(wp.xz, center.xz)));      // jego ręce i szata; grunt pod stopami zostaje
 		float deep = abs(wp.z - center.z);
-		// w pasie gry świecą też pomosty nad nim (gracz może na nich stać), a w głębi tylko grunt: bez półek skalnych i belek stropu
-		float high = mix(smoothstep(3.9, 4.4, h), smoothstep(1.2, 1.8, h), smoothstep(0.9, 1.4, deep));
+		// w pasie gry świecą też pomosty nad nim na każdej wysokości (krzyk ogłusza i tam), a w głębi tylko grunt: bez półek skalnych i belek stropu
+		float high = smoothstep(1.2, 1.8, h) * smoothstep(0.9, 1.4, deep);
 		float keep = smoothstep(0.62, 0.86, gn.y) * (1.0 - body) * (1.0 - high) * (1.0 - smoothstep(depth_keep, depth_gone, deep));
 		float o = (d - max_r) / 0.22;
 		float ring = exp(-o * o) + 0.22 * smoothstep(0.55, 1.0, d / max_r) * step(d, max_r);

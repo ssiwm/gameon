@@ -2459,7 +2459,7 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
-		if broke:
+		if broke and on_screen:
 			_priest_fx.shatter(id, info, e)                              # dopiero z pozą tej klatki: dłonie modelu sprzed niej mogły być gdzie indziej
 		if alive and bool(e.get("fx_on")):
 			_enemy_fx(e, src, body.flip_h, on_screen)
