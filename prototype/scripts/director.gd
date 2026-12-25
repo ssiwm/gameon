@@ -509,6 +509,7 @@ func _cleanup(humans: Array, delta := 0.0) -> void:
 			_idle.erase(n)
 			continue
 		if e._beh.wants_out():
+			e._log_elite("leave")
 			_roamers.erase(n)
 			_idle.erase(n)
 			_despawn(n)

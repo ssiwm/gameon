@@ -387,7 +387,10 @@ func _leaves(me: Node) -> void:
 	var smelt: float = z._beh._empty_t
 	me.dead = false
 	me.hp = 3
-	check("czuje krew: odliczanie od nowa", smelt == 0.0 and not z._beh.carrying, "%.1f s" % smelt)
+	for i in 60:
+		await physics_frame
+	check("czuje krew: odliczanie od nowa, a rusza, gdy leżący wstał", smelt == 0.0 and not z._beh.carrying and z._beh._empty_t > 0.6 and z._beh._empty_t < 1.1,
+		"%.1f s, potem %.1f s" % [smelt, z._beh._empty_t])
 	z._beh._empty_t = 200.0
 	z._sp = 0
 	check("ujawniony nie odchodzi", not z._beh.wants_out())
