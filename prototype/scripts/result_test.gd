@@ -108,7 +108,14 @@ func _model_checks() -> void:
 		and String(md["radio"]["text"]) == String(ResultScreen.build_model(_ctx())["radio"]["text"]) and String(md["radio"]["text"]).contains(" · "))
 	check("nieśmiertelnik: portret ze stroju gracza (%s)" % md["squad"][0]["portrait"], String(md["squad"][0]["portrait"]) != ""
 		and ResourceLoader.exists(String(md["squad"][0]["portrait"])))
-	check("podpis: 1.1 bez, B1 z podpisem (D1)", String(md["sub"]) == "" and String(ResultScreen.build_model(_ctx({"kind": "boss", "silent_counts": false}))["sub"]) != "")
+	var ep_m2 := String(ResultScreen.build_model(_ctx({"map_id": "z1_m2", "kind": "generators"}))["epilogue"])
+	var ep_m3 := String(ResultScreen.build_model(_ctx({"map_id": "z1_m3", "kind": "nests"}))["epilogue"])
+	var md_b1 := ResultScreen.build_model(_ctx({"map_id": "z1_b1", "kind": "boss", "silent_counts": false}))
+	var md_unk := ResultScreen.build_model(_ctx({"map_id": "t_mine"}))
+	check("podpis w skrócie (D1): 1.1 bez, B1 z podpisem; epilogi 1.1–B1 różne, mapa testowa bez",
+		String(md["sub"]) == "" and String(md_b1["sub"]) != ""
+		and String(md["epilogue"]) != "" and ep_m2 != "" and ep_m3 != "" and String(md_b1["epilogue"]) != "" and String(md_unk["epilogue"]) == ""
+		and String(md["epilogue"]) != ep_m2 and ep_m2 != ep_m3 and ep_m3 != String(md_b1["epilogue"]))
 	var bonus_of := {}
 	for b in Array(_ctx()["scrap_info"]["bonus"]):
 		bonus_of[String(b[0])] = int(b[1])
