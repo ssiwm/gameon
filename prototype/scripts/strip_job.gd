@@ -39,6 +39,10 @@ const SOUNDS := {"mag_tube": [["mech_mag_release", 2, -10.0], ["mech_mag_in", 3,
 	"tank": [["lever_clamp", 2, -7.0], ["lever_clamp", 2, -7.0]], "tank_cap": [["thread_turn", 2, -7.0], ["thread_turn", 2, -7.0]],
 	"valve": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]], "nozzle": [["thread_turn", 2, -8.0], ["thread_turn", 2, -8.0]],
 	"shroud": [["strip_click", 8, -5.0], ["strip_click", 8, -5.0]], "gas_bottle": [["strip_click", 8, -8.0], ["strip_click", 8, -8.0]],
+	"harpoon": [["strip_click", 8, -6.0], ["mech_bolt_fwd", 3, -10.0]], "tip": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]],
+	"band_lower": [["lever_clamp", 2, -8.0], ["lever_clamp", 2, -8.0]], "head": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]],
+	"housing": [["strip_click", 8, -6.0], ["strip_click", 8, -6.0]], "reel": [["thread_turn", 2, -9.0], ["thread_turn", 2, -9.0]],
+	"crank": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]], "grip": [["strip_click", 8, -7.0], ["strip_click", 8, -7.0]],
 	"pump": [["mech_bolt_back", 2, -9.0], ["mech_bolt_fwd", 3, -9.0]], "magazine": [["thread_turn", 2, -10.0], ["thread_turn", 2, -10.0]]}
 
 var data: Dictionary
