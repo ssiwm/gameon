@@ -226,7 +226,12 @@ const SPEC := {
 	# klęku, `kpole` kierunek kolan w klęku, `start` / `contact` początek przewrotu i przejęcie ciężaru przez tułów (części czasu `dur`).
 	# Raport Kaplan-AAA etap 1: `eye_light` tylko na ciało i graczy, bez mgły — z domyślnej lampy (2,6 m, mgła) w każdej zapowiedzi świeciły na czerwono
 	# słupy, belki i grunt. Zasięg do uniesionych dłoni, `floor` — czytelny od pierwszej chwili zapowiedzi. `corpse_hold`: s leżenia widocznych zwłok (view3d.gd)
-	"kaplan": {"eye_light": {"range": 2.8, "energy": 3.4, "atten": 0.8, "fog": 0.0, "at": [0.24, 0.08, 0.32], "floor": 0.8}, "back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
+	"kaplan": {"eye_light": {"range": 2.8, "energy": 3.4, "atten": 0.8, "fog": 0.0, "at": [0.24, 0.08, 0.32], "floor": 0.8},
+		# etap 2: `gesture_eyes` — oczy w geście [mnożnik, barwa]: krzyk pali na czerwono, przy wezwaniu przygasają na rzecz dłoni; `hand_light` — światło
+		# z dłoni: zimne w wezwaniu, zielone w leczeniu; `no_flare` — klipy bez obwódki ciosu, bo nikogo nie ranią
+		"gesture_eyes": {"ritual": [1.25, Color(1.0, 0.16, 0.05)], "summon": [0.3, Color(1.0, 0.45, 0.15)]}, "no_flare": ["summon", "summon_break", "mend"],
+		"hand_light": {"range": 2.4, "energy": 3.0, "cold": Color(0.60, 0.80, 1.0), "heal": Color(0.34, 1.0, 0.48)},
+		"back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.32,
 		"eye_glow": 0.0, "lamp_glow": 1.4,
@@ -1460,6 +1465,8 @@ func motion_context(info: Dictionary) -> void:
 	_motion_remaining = float(info.get("windup_remaining", NAN)) if bool(info.get("winding", false)) else NAN
 	_motion_duration = float(info.get("windup_duration", 0.0))
 	_shouting = bool(info.get("shield", false))
+	_channel_hurt = float(info.get("channel_hurt", 0.0))
+	_heal_left = float(info.get("heal_left", 0.0))
 	if bool(info.get("winding", false)):
 		_motion_pending = String(info.get("motion_action", Motion.action(kind)))
 	_throw_boulder = bool(info.get("throw_boulder", false)) and bool(info.get("winding", false))
@@ -1485,6 +1492,7 @@ func _drop_shout() -> void:
 	_motion_values.clear()
 	_motion_drawn = ""
 	_xf_from.clear()
+	_hand_w = 0.0
 	_calm_ears()
 
 ## Uszy, oczy i nasłuch od spokoju.
@@ -1524,7 +1532,8 @@ func _advance_motion(delta: float, anim: String) -> void:
 		_motion_values.clear()
 		_motion_drawn = ""
 	if anim == "windup" and not _dead and _clip == "attack" and is_finite(_motion_remaining) and _clip_t > MOTION_HANDOFF \
-			and not _spec.get("burrow_clips", false) and not _spec.has("shout"):
+			and not _spec.get("burrow_clips", false) and not _spec.has("shout") and not (_motion_name == "summon_break" and _motion_pending == "summon"):
+		# (przerwane wezwanie: zdarzenie wyprzedza u klienta stan, który jeszcze mówi o tym samym geście)
 		# (`shout`: przerwa między krzykami jest dłuższa niż klip, więc zapowiedź w jego trakcie to zawsze spóźniona paczka stanu — krzyk trwa)
 		# nowa zapowiedź w trakcie powrotu po geście (E2): powrót ustępuje jej z przejściem — do 1.7.890 zapowiedź pazura po krzyku
 		# chowała się w powrocie klipu krzyku i cios przychodził bez widocznego zamachu
@@ -2451,6 +2460,13 @@ var _disguise_w := 0.0                       ## 0..1 waga przebrania (broń w d�
 var _lit_target := 0.0
 var _lit_w := 0.0                            ## 0..1 snop latarki na przebranym (odwraca twarz, połysk oczu, oddech)
 var _carry_gun: Node3D                       ## SPEC `carry`: broń w dłoniach przebranego; po demaskacji spada na ziemię
+var _hand_light: OmniLight3D                 ## SPEC `hand_light` (Kapłan): światło z dłoni w wezwaniu i leczeniu
+var _hand_w := 0.0                           ## 0..1 siła światła dłoni
+var _hand_cold := false                      ## wezwanie (zimne) albo leczenie (zielone)
+var hand_glow: Array = []                    ## [punkt świata, barwa, siła] świecących dłoni w tej klatce (priest_fx.gd)
+var _channel_hurt := 0.0                     ## kontrakt widoku: 0..1 — ile do przerwania wezwania
+var _heal_left := 0.0                        ## kontrakt widoku: s do końca impulsu leczenia
+var _eye_k := 1.0                            ## mnożnik oczu z `gesture_eyes`
 var _eye_light: OmniLight3D                  ## SPEC `eye_lamp`: ciepłe światło z pyska w zapowiedzi ciosu
 const EYE_LIGHT_RANGE := 2.6                 ## m: pysk, ręce i grunt pod Wołkiem
 const EYE_LIGHT_ENERGY := 2.2
@@ -3706,6 +3722,14 @@ func setup(k: String, veiled := false) -> bool:
 			_eye_light.shadow_enabled = false
 			_eye_light.visible = false
 			add_child(_eye_light)                     # pod węzłem bez skali: zasięg w metrach świata
+		if _spec.has("hand_light"):
+			_hand_light = OmniLight3D.new()
+			_hand_light.omni_range = float((_spec["hand_light"] as Dictionary)["range"])
+			_hand_light.omni_attenuation = 0.8
+			_hand_light.light_volumetric_fog_energy = 0.0
+			_hand_light.shadow_enabled = false
+			_hand_light.visible = false
+			add_child(_hand_light)
 	_veiled = veiled
 	if veiled:
 		for node in _model.find_children("*", "MeshInstance3D", true, false):
@@ -4165,6 +4189,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			if _eye_base == Color.BLACK:
 				_eye_base = ((_eyes[0] as MeshInstance3D).material_override as StandardMaterial3D).emission
 			shine_c = _eye_base.lerp(SHINE_COLOR, _shine_w)
+		if _spec.has("gesture_eyes"):
+			lamp = _gesture_eyes(lamp, anim, delta)
 		for e in _eyes:
 			var em := (e as MeshInstance3D).material_override as StandardMaterial3D
 			em.emission_energy_multiplier = lamp
@@ -4414,7 +4440,7 @@ func claws_world(side: String) -> Vector3:
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
 	var f := 0.0
-	if _motion_name == "bless" or _motion_name in GESTURES:
+	if _motion_name == "bless" or _motion_name in GESTURES or _motion_name in (_spec.get("no_flare", []) as Array):
 		f = 0.0                                                    # gest leczenia, ryk i otrząśnięcie nie są atakiem, więc obwódka ich nie zapowiada
 	elif not _dead and anim == "windup" and (_motion_name != "" or (_spec.get("burrow_clips", false) and is_finite(_motion_remaining) and _motion_duration > 0.0)):
 		var left := _motion_remaining if is_finite(_motion_remaining) else Motion.contact(_motion_name) - _motion_time
@@ -6520,7 +6546,7 @@ func _place_eyes() -> void:
 	if _eye_light != null:
 		var el: Dictionary = _spec.get("eye_light", {})
 		_eye_light.visible = _lamp_w > 0.01
-		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * (0.85 + 0.15 * sin(_t * 24.0))
+		_eye_light.light_energy = float(el.get("energy", EYE_LIGHT_ENERGY)) * _lamp_w * _eye_k * (0.85 + 0.15 * sin(_t * 24.0))
 		if _wolf != null:
 			_eye_light.light_energy *= 1.0 - 0.8 * _wolf.board_w     # L10: kurz z drapanych desek, 20 cm od lampy, palił się jak kula ognia
 		if _eye_light.visible and is_inside_tree():
@@ -6533,6 +6559,63 @@ func _place_eyes() -> void:
 				# głowa schylona ku ofierze (ST4.2) nie zabiera światła spod uniesionych dłoni: oczy liczone jak przy twarzy na wprost
 				eyes_at = _sk.global_transform * hp.origin + (forward * GAZE_LAMP.x + Vector3.UP * GAZE_LAMP.y) * _scale
 			_eye_light.global_position = eyes_at + forward * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
+	if _hand_light != null:
+		_hands_glow()
+
+## Oczy w geście (SPEC `gesture_eyes`, Kapłan): moc i barwa żaru oraz światła oczu przechodzą płynnie; poza gestem jak dotąd.
+func _gesture_eyes(lamp: float, anim: String, delta: float) -> float:
+	var on := not _dead and _motion_weight > 0.05 and (anim == "windup" or _clip == "attack")
+	var g: Array = (_spec["gesture_eyes"] as Dictionary).get(_motion_name, []) if on else []
+	_eye_k = move_toward(_eye_k, float(g[0]) if not g.is_empty() else 1.0, delta * 6.0)
+	if _eye_light != null and not g.is_empty():
+		_eye_light.light_color = g[1]
+	return lamp * _eye_k
+
+## Światło z dłoni (SPEC `hand_light`, Kapłan; raport Kaplan-AAA etap 2): w wezwaniu zimne, narasta przez cały gest i przygasa z każdym trafieniem
+## (`channel_hurt`), w leczeniu zielone, w prawej dłoni. Lampa świeci tylko na ciało i graczy, jak światło oczu; poświatę przy dłoniach i drobiny
+## rysuje priest_fx.gd z `hand_glow`: [punkt świata, barwa, siła 0..1].
+func _hands_glow() -> void:
+	hand_glow.clear()
+	var hl: Dictionary = _spec["hand_light"]
+	var want := 0.0
+	var calling := _prev_anim == "windup" and _motion_name == "summon" and _clip != "attack" and is_finite(_motion_remaining)
+	if _dead:
+		want = 0.0
+	elif calling:
+		var prog := clampf(1.0 - _motion_remaining / maxf(_motion_duration, 0.001), 0.0, 1.0)
+		want = (0.25 + 0.75 * smoothstep(0.0, 0.7, prog)) * (1.0 - 0.8 * _channel_hurt)
+		_hand_cold = true
+	elif _heal_left > 0.0:
+		want = smoothstep(0.0, 0.25, _heal_left)
+		_hand_cold = false
+	var burst := want == 0.0 and _hand_cold and not _dead and _motion_name == "summon_break" and _clip == "attack"
+	if burst:
+		_hand_w = 1.0 - smoothstep(0.0, 0.34, _clip_t)             # światło pękło: błysk na odrzuconym ciele, poświatę zastępują odłamki (priest_fx.gd)
+	else:
+		_hand_w = move_toward(_hand_w, want, get_process_delta_time() * 9.0)
+	_hand_light.visible = _hand_w > 0.01 and is_inside_tree()
+	if not _hand_light.visible:
+		return
+	var col: Color = hl["cold"] if _hand_cold else hl["heal"]
+	var r := palm_world("Right")
+	var at := r
+	if not burst:
+		hand_glow.append([r, col, _hand_w * _hand_dim(r)])
+	if _hand_cold:
+		var l := palm_world("Left")
+		if not burst:
+			hand_glow.append([l, col, _hand_w * _hand_dim(l)])
+		at = (r + l) * 0.5
+	_hand_light.light_color = col
+	_hand_light.light_energy = float(hl["energy"]) * _hand_w * (0.92 + 0.08 * sin(_t * 17.0)) * (0.4 + 0.6 * _hand_dim(at))
+	_hand_light.global_position = at + Vector3(0.0, 0.05, 0.30)
+
+## Dłoń przy twarzy świeci słabiej: na końcu wezwania ręce schodzą obok kaptura i pełna poświata wypalała go na białą plamę.
+func _hand_dim(at: Vector3) -> float:
+	if not _b.has("Head"):
+		return 1.0
+	var head := _sk.global_transform * _gp(_b["Head"]).origin
+	return lerpf(0.3, 1.0, smoothstep(0.35, 0.95, Vector2(at.x - head.x, at.y - head.y).length()))
 
 ## Światło oczu w zapowiedzi tylko na ciało i graczy (SPEC `eye_light`, ST1.5): siatki modelu dostają dodatkową warstwę EYE_LIT_LAYER,
 ## a światło widzą obie kamery widoku. Woła view3d.gd po ustawieniu warstw modelu (`_set_layer` zeruje je też światłu).
@@ -6541,8 +6624,10 @@ func eye_light_layers(world_layer: int, actors_layer: int) -> void:
 		return
 	for mi in _model.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers |= EYE_LIT_LAYER
-	_eye_light.light_cull_mask = EYE_LIT_LAYER | actors_layer
-	_eye_light.layers = world_layer | actors_layer
+	for li: OmniLight3D in [_eye_light, _hand_light]:
+		if li != null:
+			li.light_cull_mask = EYE_LIT_LAYER | actors_layer
+			li.layers = world_layer | actors_layer
 
 ## Wartość z tabeli klatek (liniowo między klatkami; loop: ostatnia łączy się z pierwszą).
 func _tab(a: Array, f: float, loop: bool) -> float:

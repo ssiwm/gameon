@@ -79,6 +79,7 @@ const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
 const WorldBars := preload("res://scripts/world_bars.gd")
+const PriestFx := preload("res://scripts/priest_fx.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
 
 const PX := Level3D.PX
@@ -281,6 +282,7 @@ var _spr_fg: Sprite2D
 var _rigs := {}                          ## Node gracza → {actor, model, gun, root}
 var _corpses := {}                       ## id węzła zwłok 2D (corpse.gd) → [węzeł, Corpse3D, plama] (MIMIC_PLAN.md M3)
 var _downed := {}                        ## id Mimika udającego powalonego kolegę → [węzeł, Corpse3D, model] (MIMIC_PLAN.md M9)
+var _priest_fx := PriestFx.new()         ## światło i drobiny Kapłana (raport Kaplan-AAA etap 2)
 var _enemies := {}                       ## id węzła wroga 2D → [węzeł, Enemy3D] (modele 3D wrogów; null w drugim polu = brak modelu)
 var _enemy_scan := true                  ## trzeba przejrzeć grupy wrogów (`_on_node_added`, model czekający na kolejkę, zapas co ENEMY_RESCAN_EVERY)
 var _no_model := {}                      ## id węzłów z grup wrogów bez modelu (rekwizyty w „enemies”) — przegląd ich pomija
@@ -2354,6 +2356,8 @@ func _sync_enemies(delta: float) -> void:
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
 				elif String(info.get("attack_action", "")) == "cleave":
 					_cleave_fx(e, src)
+				elif String(info.get("attack_action", "")) == "summon_break" and near:
+					_priest_fx.shatter(id, info, e)
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -9522,14 +9526,17 @@ func _sync_nests() -> void:
 ## • pole ochronne Podsłuchacza w trakcie krzyku (`shield_up`) — bańka wokół tułowia, przy opadnięciu pęka na zewnątrz;
 ## • zapowiedź fali Kapłana (`view_info()["tele"]` = promień w px) — sonar o stałym zasięgu: stały brzeg strefy na podłodze i ścianach,
 ##   fale ściągane od brzegu do niego (nabiera powietrza) — gracz widzi, dokąd się cofnąć;
-## • wiązki leczenia Kapłana (`view_info()["beams"]`) — cienkie świecące rurki do leczonych Trzosków.
+## • światło i drobiny Kapłana w leczeniu i wezwaniu (priest_fx.gd).
 ## Do 1.7.566 zapowiedź i wiązki w ogóle się nie rysowały: `view_info` pytano tylko o wrogów z podniesioną tarczą, a ma ją tylko Podsłuchacz.
 func _sync_enemy_rings() -> void:
 	if _ring_mi == null:
-		_ring_mi = _imm(_world, _add_mat())
+		var soft := _add_mat()
+		soft.albedo_texture = PriestFx.glow_texture()
+		_ring_mi = _imm(_world, soft)
 		_ring_mi.name = "EnemyBeams"
 	var im := _ring_mi.mesh as ImmediateMesh
 	im.clear_surfaces()
+	_priest_fx.begin()
 	var dt := get_process_delta_time()
 	var now := Time.get_ticks_msec() * 0.001
 	var calm := Settings.reduce_fx
@@ -9587,13 +9594,12 @@ func _sync_enemy_rings() -> void:
 			var tp := 0.5 + 0.5 * sin(now * 20.0)
 			var pull := fmod(now * TELE_PULL, 1.0)                  # fala ściągana od brzegu do Kapłana
 			Pulse3D.place(tm, Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.5)), tr * (1.0 - pull), tr,
-				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.35 + 0.35 * tp, "fade": 1.0, "lines": 0.0})
-		var beams: PackedVector2Array = info.get("beams", PackedVector2Array())
-		if not beams.is_empty():
-			var from3 := Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.7))
-			var flow := 0.75 + 0.25 * sin(now * 9.0)
-			for bp in beams:
-				_add_tube(im, from3, Level3D.px_to_m(bp + Vector2(0.0, -8.0)), 0.035, Color(0.45, 1.0, 0.55, 0.55 * flow))
+				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.75 + 0.25 * tp, "fade": 1.0, "lines": 0.0, "ground": 1.0})
+		var pair: Array = _enemies.get(id, [])
+		if bk == "priest" and pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
+			_priest_fx.priest(im, pair[1], info, _heal_aim, Level3D.px_to_m(pos).y, now, calm)
+	_priest_fx.shards(im, dt, _priest_resets, calm)
+	_priest_fx.end(im)
 	_fx_sweep(_alarmfx, seen_alarm)
 	_fx_sweep(_telefx, seen_tele)
 	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s, także nad zabitym w polu. Stwór zniknął albo restart misji
@@ -9620,6 +9626,21 @@ func _sync_enemy_rings() -> void:
 		var size2: Vector2 = (dfn2 as Dictionary)["size"] if dfn2 is Dictionary else Vector2(12, 24)
 		_place_shield(sh[0], src as Node2D, size2, 1.0 + 0.22 * u, float(sh[6]) * (1.0 - u), maxf(u, 0.01))      # od jasności, w której pole puściło — bez błysku
 		sh[1] = 1.0                                               # po pęknięciu nie „rośnie” od nowa, gdy krzyk wróci za chwilę
+
+## Środek ciała leczonego Trzoska w świecie: z modelu (pas głębi, skok), a bez niego z symulacji; null, gdy go nie ma.
+func _heal_aim(id: int) -> Variant:
+	var n = instance_from_id(id) if is_instance_id_valid(id) else null
+	if not (n is Node2D):
+		return null
+	var half := ((n.get("_def") as Dictionary)["size"] as Vector2).y * 0.5
+	var pair: Array = _enemies.get(id, [])
+	if pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
+		return (pair[1] as Node3D).global_position + Vector3(0.0, half * PX, 0.0)
+	return Level3D.px_to_m((n as Node2D).global_position + Vector2(0.0, -half))
+
+func _priest_resets(id: int) -> int:
+	var n = instance_from_id(id) if is_instance_id_valid(id) else null
+	return int((n.get("_beh") as Object).get("resets")) if n is Node2D and (n as Node2D).is_inside_tree() else -1
 
 const ALARM_T := 0.7                     ## czas fali alarmu [s] = `enemy.gd: _scream_fx` `_ring` na starcie
 const ALARM_TINT := Color(1.0, 0.42, 0.28)   ## fala alarmu wroga (gracz: ciepła żółć)
@@ -9711,23 +9732,6 @@ func _fx_sweep(pool: Dictionary, seen: Dictionary) -> void:
 			pool.erase(id)
 		else:
 			(mi as Node3D).visible = false
-
-## Rurka (graniastosłup sześciokątny) z `a` do `b` o promieniu `r` — wiązka widoczna z każdej strony, nie płaski pas.
-func _add_tube(im: ImmediateMesh, a: Vector3, b: Vector3, r: float, col: Color) -> void:
-	var d := (b - a).normalized()
-	if d == Vector3.ZERO:
-		return
-	var n1 := d.cross(Vector3.FORWARD if absf(d.z) < 0.9 else Vector3.UP).normalized()
-	var n2 := d.cross(n1).normalized()
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in 7:
-		var ang := TAU * float(i) / 6.0
-		var o := (n1 * cos(ang) + n2 * sin(ang)) * r
-		im.surface_set_color(col)
-		im.surface_add_vertex(a + o)
-		im.surface_set_color(col)
-		im.surface_add_vertex(b + o)
-	im.surface_end()
 
 # ---------------------------------------------------------------- fale: krzyk i skaner „Sowa” (pulse3d.gd)
 

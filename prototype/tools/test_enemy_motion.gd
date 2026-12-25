@@ -1010,7 +1010,7 @@ func priest_gesture_in() -> void:
 	var dt := 1.0 / 60.0
 	var hands := func() -> PackedVector3Array:
 		return PackedVector3Array([(e.call("_gp", b["LeftHand"]) as Transform3D).origin, (e.call("_gp", b["RightHand"]) as Transform3D).origin])
-	for action in ["ritual", "bless"]:
+	for action in ["ritual", "bless", "mend"]:
 		e.revive()
 		for f in 60: e.pose(dt, "idle", false, Color.WHITE)
 		var last: PackedVector3Array = hands.call()

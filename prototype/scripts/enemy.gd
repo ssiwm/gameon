@@ -127,6 +127,7 @@ var _dead_t := -1.0           ## klient: znacznik czasu śmierci z serwera; żyw
 var _live_t := -1.0           ## klient: znacznik ostatniego przyjętego żywego stanu; starsza od niego śmierć jest sprzed restartu misji (`_fell`)
 var _sent_t := -1.0           ## serwer: znacznik ostatniego wysłanego stanu (`_state`), śmierć nigdy nie dostaje wcześniejszego
 var _voiced_winding := false  ## czy zapowiedź ciosu już się odezwała (zbocze `winding`, lokalnie na każdym peerze)
+var _voiced_key := 0          ## …i której zapowiedzi to był głos (`_beh.windup_key`)
 var _voiced_attack := 0       ## ostatni kontakt ciosu, który już zabrzmiał (`visual_attack_seq`, lokalnie na każdym peerze)
 var _was_hidden := false      ## zamaskowany (np. Żerca przed porwaniem): niewidoczny i nietrafialny — stan z zachowania, na każdym peerze
 var burning := false          ## replikowane wizualnie przez RPC (_ignite_fx); logika tylko na serwerze
@@ -210,7 +211,7 @@ var _wake_ms := 0                     ## elita: zegar pierwszego przebudzenia w 
 var _elite_dmg := {}                  ## elita: źródło → obrażenia w tej próbie (dziennik, `elite`)
 var _elite_last := ""                  ## elita: źródło ostatnich obrażeń (dziennik, `elite`)
 var _ring := 0.0              ## efekt fali krzyku (każdy peer)
-var _heal_pts := PackedVector2Array()   ## punkty leczonych Trzosków (wiązki Kapłana, każdy peer; patrz `_heal_fx`)
+var _heal_who := PackedStringArray()   ## nazwy leczonych Trzosków (leczenie Kapłana, każdy peer; patrz `_heal_fx`)
 var _heal_fx_t := 0.0
 var _level_t := 0.0           ## s, przez które cel jest na innym poziomie (histereza: skok gracza to nie zmiana piętra)
 
@@ -905,13 +906,13 @@ func _crash_fx() -> void:
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(3.5)
 
-## Wiązki leczenia Kapłana (RPC musi żyć w węźle wroga): punkty leczonych Trzosków na 0,6 s dla widoku 3D (`view_info["beams"]`).
-## Pewny pakiet: idzie po kolei z restartem misji (`_behavior_fx`), więc spóźnione leczenie nie zapala wiązek w nowej próbie.
+## Leczenie Kapłana (RPC musi żyć w węźle wroga): kogo leczy, na 0,6 s dla widoku 3D (`view_info["beams"]`). Nazwy, nie punkty: światło idzie za
+## biegnącym Trzoskiem. Z potwierdzeniem odbioru, raz na sekundę — gracz widzi każde leczenie, a spóźnione nie zapala się w nowej próbie misji (idzie po kolei z `_behavior_fx`).
 @rpc("authority", "call_local", "reliable")
-func _heal_fx(pts: PackedVector2Array) -> void:
+func _heal_fx(who: PackedStringArray) -> void:
 	if not alive:
 		return
-	_heal_pts = pts
+	_heal_who = who
 	_heal_fx_t = 0.6
 
 ## Odpowiedź na alarm Podsłuchacza (F3.8): ślad z błędem lokalizacji jak przy każdym hałasie (`hear_error` rodzaju), a wrogowie dalej budzą się później —
@@ -2191,9 +2192,11 @@ func _present_tick(delta: float) -> void:
 	_beh.present(delta)
 	_sleep_sound(delta)
 	_heed_t = 0.0 if (active and not _beh.heeds_awake()) or not alive else maxf(0.0, _heed_t - delta)
-	if winding != _voiced_winding:
+	var wind_key: int = 1 + _beh.windup_key() if winding else 0      # Kapłan: krzyk i wezwanie tuż po sobie to dwie zapowiedzi, także gdy przerwa zginęła między paczkami
+	if winding != _voiced_winding or wind_key != _voiced_key:
 		_voiced_winding = winding
-		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
+		_voiced_key = wind_key
+		if winding and alive and (_ring <= 0.0 or wind_key > 1):                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
 			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06)                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
