@@ -448,7 +448,7 @@ func _torso(e: Enemy) -> Vector3:
 func _bare_mole() -> void:
 	if not _picked("lupacz"):
 		return
-	for shell in [7, 0, 3, 5]:
+	for shell in 8:
 		for late in [false, true]:
 			var e := _spawn("lupacz", 0.0, Ragdoll.Space.new())
 			if not late:
