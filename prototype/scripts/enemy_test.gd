@@ -830,7 +830,7 @@ func _test_death_voice() -> void:
 			for p: AudioStreamPlayer2D in Audio._pos_pool:
 				if not p.playing or p.has_meta("fade"):
 					continue
-				if p.get_meta("fam", "") == String(v[0]) and int(p.get_meta("owner", 0)) == e.get_instance_id():
+				if p.get_meta("fam", "") == e._beh.voice_fam(String(v[0])) and int(p.get_meta("owner", 0)) == e.get_instance_id():
 					cries += 1
 				elif int(p.get_meta("owner", 0)) == e.get_instance_id():
 					over.append(p.get_meta("fam", ""))
@@ -5687,7 +5687,7 @@ const GOLDEN := {
 	"trzosek": {"xp": 2, "scrap": 2, "supply": 0.0, "ammo": 0.22, "health": 0.0, "voice": ["trzosek_attack", 3, -6.0, 1.0]},
 	"cma": {"xp": 1, "scrap": 0, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": []},            # rój od 1.7.442 (było 3 / 4); od 1.7.445 12 ćm w gnieździe, złom tylko za gniazdo (`nest_scrap`)
 	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["skoczek_attack", 3, -5.0, 1.0]},     # 1.7.927: własny głos (raport Skoczek-AAA S1), było trzosek_attack o 0,8 niżej
-	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.2]},
+	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["mimik_swing", 3, -4.0, 1.0]},     # etap 5 Mimik-AAA: własny głos, było slepiec_attack
 	"slepiec": {"xp": 6, "scrap": 5, "supply": 0.1, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_swing", 3, -4.0, 1.0]},     # etap 5 Slepiec-AAA: charkot zamachu, było slepiec_attack
 	"podsluchacz": {"xp": 4, "scrap": 4, "supply": 0.15, "ammo": 0.15, "health": 0.0, "voice": []},
 	"wolek": {"xp": 12, "scrap": 6, "supply": 0.35, "ammo": 0.6, "health": 0.75, "voice": ["wolek_attack", 2, -3.0, 1.0]},

@@ -879,17 +879,21 @@ func see_light(pos: Vector2) -> void:
 ## (rozmyty kierunek) i z trzaskiem radia — „kolega woła przez radio” (MIMIC_PLAN.md M2). Głos wg płci udawanego kolegi u tego peera.
 @rpc("authority", "call_local", "unreliable")
 func _mimic_call(at: Vector2) -> void:
-	Audio.play_variant_at(_beh.call_voice(), 2, at, Audio.BUS_WORLD, -2.0, 0.8 * randf_range(0.97, 1.03))
-	Audio.play_at("radio_beep", at, Audio.BUS_WORLD, -14.0, randf_range(0.9, 1.05))
+	if active or not alive:
+		return                                                 # paczka spóźniona za demaskację: kolega już nie woła
+	Audio.play_variant_at(_beh.call_voice(), 2, at, Audio.BUS_WORLD, -2.0, 0.8 * randf_range(0.97, 1.03), 0.06, get_instance_id())
+	Audio.play_at("radio_beep", at, Audio.BUS_WORLD, -14.0, randf_range(0.9, 1.05), true, 0.0, get_instance_id())
 
 ## Echo krzyku gracza z przebranego Mimika (MIMIC_PLAN.md M8): ten sam dźwięk co krzyk [G] (player.gd `_scream_fx`), odrobinę za nisko
 ## (enemy_mimic.gd ECHO_PITCH), z jego miejsca, bez trzasku radia. Leżący — ciszej i stłumiony (szyna z filtrem), ciało drga w widoku.
 ## `female`: krzyczała kobieta — echo jej głosem (VOICE_MOCAP_PLAN.md A2).
 @rpc("authority", "call_local", "reliable")
 func _mimic_echo(lying: bool, female := false) -> void:
+	if active or not alive:
+		return
 	var pitch: float = 0.8 * _beh.ECHO_PITCH
 	Audio.play_variant_at(_beh.echo_voice(female), 2, global_position, Audio.BUS_OCC_LIGHT if lying else Audio.BUS_WORLD,
-			_beh.ECHO_DB_LYING if lying else _beh.ECHO_DB, pitch, 0.02)
+			_beh.ECHO_DB_LYING if lying else _beh.ECHO_DB, pitch, 0.02, get_instance_id())
 	_beh.echo_fx(pitch, lying)
 
 ## Podnoszenie Mimika udającego powalonego kolegę (MIMIC_PLAN.md M9, player.gd `_handle_revive`): lokalny gracz trzyma [E] dłużej niż
@@ -957,11 +961,15 @@ func _priest_clear() -> void:
 func _scream_fx() -> void:
 	if not _beh.on_scream():
 		return
-	_ring = 0.7
+	_scream_wave()
 	if EnemyDefs.voice(kind, "scream").is_empty():
 		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch(), 0.06, get_instance_id())
 	else:
 		_voice("scream")                                       # elity mają własny krzyk (`voice.scream` w enemy_defs.gd)
+
+## Fala i wstrząs krzyku; Mimik woła ją sam, z obrazu przemiany (enemy_mimic.gd `_sound`).
+func _scream_wave() -> void:
+	_ring = 0.7
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(2.2)
 
@@ -2174,7 +2182,7 @@ func feeding() -> bool:
 func _voice(event: String, rate := 1.0, jitter := -1.0, from := 0.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty() and _beh.speak(event):
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id(), from)
+		Audio.play_variant_at(_beh.voice_fam(String(v[0])), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id(), from)
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
