@@ -121,19 +121,34 @@ static func add_overlay(host: Node2D) -> Node2D:
 
 ## Wysokość świateł (px) nad płaszczyzną sprite'ów — używana tylko przez sprite'y z mapą normalnych (arkusze HD „normal”); płaskie sprite'y i kafle jej nie czują.
 
+const DARK := 0.02                        ## ciemniejszego światła widok 3D nie stawia w scenie
+
 ## Źródło światła w symulacji: sam opis — pozycja i obrót z węzła, kolor, energia, zasięg, kula albo stożek. Niczego nie rysuje:
 ## światło w scenie stawia widok 3D (view3d.gd: _scan_lights, grupa „game_lights"), a właściciel steruje nim jak dotąd
 ## (`energy`, `color`, `enabled`, `position`, `rotation`).
 class GameLight extends Node2D:
+	static var lit := false               ## zapaliło się światło, którego nie ma w scenie 3D: widok robi przegląd w tej klatce, a nie dopiero co 0,5 s
+	var shown := false                    ## widok 3D trzyma dla niego światło w scenie (view3d.gd `_scan_lights`)
 	var color := Color.WHITE
-	var energy := 1.0
-	var enabled := true
+	var energy := 1.0:
+		set(v):
+			if v > DARK and energy <= DARK and enabled and not shown:      # tylko w chwili zapalenia: lampy spoza limitu zmieniają jasność co klatkę
+				lit = true
+			energy = v
+	var enabled := true:
+		set(v):
+			if v and not enabled and energy > DARK and not shown:
+				lit = true
+			enabled = v
+	var brief := false                    ## krótki błysk (strzał, wybuch, zapalnik): osobny limit w widoku 3D, więc nie gasi lampy z krawędzi kadru
 	var range_px := 96.0                  ## zasięg [px świata]
 	var is_cone := false                  ## stożek (latarka) zamiast kuli
 	var shadow_enabled := false           ## życzenie właściciela; o cieniach w scenie decyduje widok 3D (najbliższe światła)
 	var no_shadow := false                ## nigdy bez cienia w widoku 3D: światło tuż przy własnym modelu rzucałoby jego powiększony cień na ścianę
 	func _enter_tree() -> void:
 		add_to_group("game_lights")
+		shown = false
+		lit = lit or enabled and energy > DARK
 
 ## Rodzaj światła dla `make_light`: kula albo stożek latarki.
 static func radial() -> String:

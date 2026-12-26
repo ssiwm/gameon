@@ -673,6 +673,22 @@
    "supplier": "SoundMorph",
    "license": "sonniss-gdc-2.0"
   },
+  "ghost_male_whisper": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 1of8/Articulated Sounds - Ghosts Return/CREATURE GHOST Male, Whisper, Breathe, Language, Short, DRY 01.wav",
+   "sha256": "28f40616ccc6eb85ae5bcc96826607f92a557ad0914b0d383159dff52a50beb8",
+   "pack": "Sonniss GDC 2019 — Ghosts Return",
+   "supplier": "Articulated Sounds",
+   "license": "sonniss-gdc-2.0"
+  },
+  "ghostly_male_voice": {
+   "kind": "lib",
+   "file": "sonniss/2020/344 Audio - Supernatural Ghosts/Male Ghostly Voice, Hide, Creepy, Air, Spirit, Ethereal, Wet.wav",
+   "sha256": "fdeba435073a3f1bbbe8d7aaa4a37903f0d9a42f428935ceb4a5f4712e2cf6f0",
+   "pack": "Sonniss GDC 2020 — Supernatural Ghosts",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
   "glass_impact_break": {
    "kind": "lib",
    "file": "sonniss/2023/BluezoneCorp - Broken Glass/Bluezone_BC0274_glass_impact_break_002.wav",
@@ -951,6 +967,22 @@
    "sha256": "ea9339d5fb237db997854c7bbb64a5433757c4c57159d0ee9b0260d29b494be5",
    "pack": "Sonniss GDC 2016 — Screams & Shouts 2 - Humans",
    "supplier": "SoundBits",
+   "license": "sonniss-gdc-2.0"
+  },
+  "male_scream_covered": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 1of8/Airborne Sound - Human/Scream,Male,Mid Thirties,Mouth Covered,Gasps,Fast,Shriek,Panic.wav",
+   "sha256": "96f40f45e0ab8613a7fcfa348493e5e6ffdd04f53124cfcf601a86e9ef14fa73",
+   "pack": "Sonniss GDC 2018 — Human",
+   "supplier": "Airborne Sound",
+   "license": "sonniss-gdc-2.0"
+  },
+  "male_shock_04": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Screaming/VOXScrm_Male in Shock 4_344 Audio_Screaming.wav",
+   "sha256": "976caa6328037cdd9f7304e13f8993a829d283dd70d20d2c1700c4f1d90de48f",
+   "pack": "Sonniss GDC 2023 — Screaming",
+   "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   },
   "male_shout_pain_132": {
@@ -2121,11 +2153,51 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
+  "zombie_b_groan_08": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Glitchedtones - Zombie/Zombie Subject B Groan (8).wav",
+   "sha256": "93f17ac0f06edaae2e4d7fd1f5fa01ad5cc8faa7529ac144ef88539dfc8482f4",
+   "pack": "Sonniss GDC 2019 — Zombie",
+   "supplier": "Glitchedtones",
+   "license": "sonniss-gdc-2.0"
+  },
   "zombie_bite_04": {
    "kind": "lib",
    "file": "sonniss/2023/344 Audio - Flesh, Bones & Gore/Zombie Bite 04.wav",
    "sha256": "382588c040465c31935184789b508839259a257e32b1e7a39a5f9a938c792599",
    "pack": "Sonniss GDC 2023 — Flesh, Bones & Gore",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "zombie_brat_groan_09": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Glitchedtones - Zombie/Zombie Subject C Zombie Brat Groan (9).wav",
+   "sha256": "5f6a513da7a97f5058ac213740ddafa082ab2dcb0d698662bef1783d861521cb",
+   "pack": "Sonniss GDC 2019 — Zombie",
+   "supplier": "Glitchedtones",
+   "license": "sonniss-gdc-2.0"
+  },
+  "zombie_groan_low_06": {
+   "kind": "lib",
+   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Glitchedtones - Zombie/Zombie Groan Pitched Down (6).wav",
+   "sha256": "b412dd3e08cead9b38620e4ea41fd6bf9d2e09bf059f653f23efbba1e047a544",
+   "pack": "Sonniss GDC 2019 — Zombie",
+   "supplier": "Glitchedtones",
+   "license": "sonniss-gdc-2.0"
+  },
+  "zombie_subject3_10": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Zombie Specimens Vol. 2/CREAHmn_Test Subject 3 10_344 Audio_Zombie Specimens Vol 2.wav",
+   "sha256": "26a833fa3883f02f5990a1e17f38073bc66d632673a074dc17c7f5135e4bfa0a",
+   "pack": "Sonniss GDC 2023 — Zombie Specimens Vol. 2",
+   "supplier": "344 Audio",
+   "license": "sonniss-gdc-2.0"
+  },
+  "zombie_subject6_09": {
+   "kind": "lib",
+   "file": "sonniss/2023/344 Audio - Zombie Specimens Vol. 2/CREAHmn_Test Subject 6 09_344 Audio_Zombie Specimens Vol 2.wav",
+   "sha256": "a5390880d3eedb2850ac845c69b4f320a4cbf950a900cf2bc43e1ba4a0305dcb",
+   "pack": "Sonniss GDC 2023 — Zombie Specimens Vol. 2",
    "supplier": "344 Audio",
    "license": "sonniss-gdc-2.0"
   }

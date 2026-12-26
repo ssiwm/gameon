@@ -500,6 +500,26 @@ jobs:
           godot --headless --path prototype -s tools/test_slepiec_sounds.gd 2>&1 | tee slepiec_sounds.log
           grep -a "\[SLEPIEC-SOUNDS\] PASS$" slepiec_sounds.log
           ! grep -a "SCRIPT ERROR" slepiec_sounds.log
+      - name: Kapłan — pobudka bez skoku, światło oczu, restart w trakcie gestu, zwłoki 6 s (test_kaplan.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931 2>&1 | tee kaplan.log
+          grep -a "\[KAPLAN\] PASS$" kaplan.log
+          ! grep -a "SCRIPT ERROR" kaplan.log
+      - name: Skóra Kapłana — rany w ciele i szacie na torze kuli, ozdoby czyste, restart, strefy trafień (test_kaplan_skin.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan_skin.gd 2>&1 | tee kaplan_skin.log
+          grep -a "\[KAPLAN-SKIN\] PASS$" kaplan_skin.log
+          ! grep -a "SCRIPT ERROR" kaplan_skin.log
+      - name: Dźwięki Kapłana — każdy gest u hosta i klienta, przerwany głos, dołączający, kroki (test_kaplan_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_kaplan_sounds.gd 2>&1 | tee kaplan_sounds.log
+          grep -a "\[KAPLAN-SOUNDS\] PASS$" kaplan_sounds.log
+          ! grep -a "SCRIPT ERROR" kaplan_sounds.log
+      - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log
+          grep -a "\[LUPACZ-SOUNDS\] PASS$" lupacz_sounds.log
+          ! grep -a "SCRIPT ERROR" lupacz_sounds.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log
@@ -549,6 +569,11 @@ jobs:
           godot --headless --path prototype -s tools/test_shot_trace.gd 2>&1 | tee shot_trace.log
           grep -a "^\[SHOT-TRACE\] PASS$" shot_trace.log
           ! grep -a "SCRIPT ERROR" shot_trace.log
+      - name: Światło strzału, wybuchu i latarki w scenie od pierwszej klatki (test_flash_light.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927 --autoquit=300 2>&1 | tee flash_light.log
+          grep -a "^\[FLASH-LIGHT\] PASS$" flash_light.log
+          ! grep -a "SCRIPT ERROR" flash_light.log
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log
@@ -616,6 +641,33 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mimic3d.gd 2>&1 | tee mimic3d.log
           grep -a "\[MIMIC-3D\] PASS (0" mimic3d.log
+      - name: Mimik — rany na skórze i mundurze po demaskacji, wstający, restart, dołączający (test_mimic_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_mimic_skin.gd 2>&1 | tee mimic_skin.log
+          grep -a "\[MIMIC-SKIN\] PASS (0" mimic_skin.log
+          if grep -a "SCRIPT ERROR" mimic_skin.log; then exit 1; fi
+      - name: Dźwięki Mimika — przebrany milczy, po demaskacji własny głos każdego zdarzenia u hosta i klienta (test_mimic_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_mimic_sounds.gd 2>&1 | tee mimic_sounds.log
+          grep -a "\[MIMIC-SOUNDS\] PASS$" mimic_sounds.log
+          if grep -a "SCRIPT ERROR" mimic_sounds.log; then exit 1; fi
+      - name: Mimik w widoku 3D — jedno ciało od demaskacji, zwłoki i powalony kolega (test_mimic_view.gd)
+        run: |
+          for extra in "" "--mimicdowned=1" "--who=y"; do
+            godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_view.gd -- --host --nobot --mission=z1_m2 --mimicseed=5 --view3dheadless --port=24925 $extra 2>&1 | tee mimic_view.log
+            grep -a "\[MIMIC-VIEW\] PASS$" mimic_view.log
+            if grep -a "SCRIPT ERROR" mimic_view.log; then exit 1; fi
+          done
+      - name: Mimik przebrany za kolegę — strój, demaskacja bez skoku, nowa sylwetka (test_mimic_decoy.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927 2>&1 | tee mimic_decoy.log
+          grep -a "\[MIMIC-DECOY\] PASS$" mimic_decoy.log
+          if grep -a "SCRIPT ERROR" mimic_decoy.log; then exit 1; fi
+      - name: Mimik przebrany za kolegę — imię, światło, śmierć na ziemi, wyjście kolegi, dwa Mimiki (test_mimic_mate.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 2>&1 | tee mimic_mate.log
+          grep -a "\[MIMIC-MATE\] PASS$" mimic_mate.log
+          if grep -a "SCRIPT ERROR" mimic_mate.log; then exit 1; fi
       - name: Zwłoki — dane map, ułożenie na gruncie, przeszukane (test_corpses.gd)
         run: |
           godot --headless --path prototype -s tools/test_corpses.gd 2>&1 | tee corpses.log

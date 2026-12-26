@@ -19,6 +19,7 @@ func _ready() -> void:
 	z_index = 3
 	material = Lights.unshaded()
 	_light = Lights.make_light(Lights.radial(), 1.5, Color(0.55, 1.0, 0.35), 0.8, false)
+	_light.brief = true
 	add_child(_light)
 
 func _physics_process(delta: float) -> void:

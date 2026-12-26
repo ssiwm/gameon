@@ -37,6 +37,7 @@ const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 var _fails := 0
 var _nest_seen := 0
 var _blind_seen := 0
+var _mimic_seen := 0
 var _moth_seen := 0
 var _listener_seen := 0
 var _devourer_seen := 0
@@ -123,6 +124,8 @@ func run(host: Node) -> int:
 						_nest_entry(loc, page)
 					if page._entries[i].get("beast", "") == "slepiec":
 						_blind_entry(loc, page)
+					if page._entries[i].get("beast", "") == "mimik":
+						_mimic_entry(loc, page)
 					if page._entries[i].get("beast", "") == "cma":
 						_moth_entry(loc, page)
 					if page._entries[i].get("beast", "") == "leech":
@@ -160,6 +163,8 @@ func run(host: Node) -> int:
 		_fail("kodeks: wpis gniazda sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_nest_seen, LOCALES.size()])
 	if _blind_seen != LOCALES.size():
 		_fail("kodeks: wpis Ślepca sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_blind_seen, LOCALES.size()])
+	if _mimic_seen != LOCALES.size():
+		_fail("kodeks: wpis Mimika sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_mimic_seen, LOCALES.size()])
 	if _moth_seen != LOCALES.size():
 		_fail("kodeks: wpis Ćmy sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_moth_seen, LOCALES.size()])
 	if _listener_seen != LOCALES.size():
@@ -771,7 +776,7 @@ func _first_run_checks(host: Node) -> void:
 
 
 ## Plansza wczytywania (START_FLOW_PLAN.md E2): każda mapa kampanii, kryjówka i Nocny Dyżur z dwoma modyfikatorami, EN i PL,
-## 1280×720 / 1280×800 / 1920×1080 — tekst na ekranie, ≥ MENU_MIN_PX na siatce 1280, odprawa ≤ 3 linie, tytuł w szerokości siatki;
+## 1280×720 / 1280×800 / 1920×1080 — tekst na ekranie, ≥ MENU_MIN_PX na siatce 1280, odprawa ≤ 3 linie, prolog 1.1 (nasłuch, cytat, rozkaz Bazy) nad skalą strojenia, tytuł w szerokości siatki;
 ## każda porada z `LOAD_TIPS` ≤ 3 linie i z klawiszami w ramkach (bez `{akcja}`); postęp nie maleje.
 func _load_curtain_checks(host: Node) -> void:
 	var tree := host.get_tree()
@@ -807,6 +812,17 @@ func _load_curtain_checks(host: Node) -> void:
 				var brief: Label = lc._brief
 				if brief.visible and brief.get_line_count() > LoadCurtain.BRIEF_MAX_LINES:
 					_fail("%s: odprawa %d linii (limit %d): %s" % [tag, brief.get_line_count(), LoadCurtain.BRIEF_MAX_LINES, brief.text.left(60)])
+				var story: Array = info.get("story", [])
+				if lc._story.visible != (id == "z1_m1" and not NightShift.active) or (lc._story.visible and brief.visible):
+					_fail("%s: prolog widoczny %s, odprawa %s" % [tag, str(lc._story.visible), str(brief.visible)])
+				if lc._story.visible:
+					var bottom: float = lc._story.position.y + lc._story.size.y
+					if story.size() != 3 or lc._story.get_child_count() != 3 or bottom > LoadCurtain.STORY_BOTTOM + SLACK:
+						_fail("%s: prolog %d wierszy, dół %.0f (limit %.0f)" % [tag, lc._story.get_child_count(), bottom, LoadCurtain.STORY_BOTTOM])
+					var src: Dictionary = (lvl.MAPS[id] as GDScript).get_script_constant_map()
+					for k in story.size():
+						if loc != "en" and String(story[k]) == String(src["PROLOGUE"][k]):
+							_fail("%s: prolog bez tłumaczenia: %s" % [tag, String(story[k])])
 				var name_l: Label = lc._name
 				var nw := name_l.get_theme_font("font").get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_l.get_theme_font_size("font_size")).x
 				if nw > LoadCurtain.REF.x - 2.0 * LoadCurtain.MARGIN + SLACK:
@@ -869,7 +885,7 @@ func _load_curtain_checks(host: Node) -> void:
 	NightShift.stage = int(keep_shift[1])
 	NightShift.mods = keep_shift[2]
 	if _fails == before:
-		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, porada ≤ 3 linie, komunikat pierwszego uruchomienia i nowego sterownika" % [
+		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, prolog 1.1 nad skalą, porada ≤ 3 linie, komunikat pierwszego uruchomienia i nowego sterownika" % [
 			maps.size(), LoadCurtain.LOAD_TIPS.size(), MENU_MIN_PX, LoadCurtain.BRIEF_MAX_LINES])
 
 
@@ -1206,6 +1222,41 @@ func _blind_entry(loc: String, page: Node) -> void:
 		_fail("portret Ślepca nie jest z nasłuchu: %s" % tex.get_size())
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Ślepca (znaki i głosy, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
+
+## Mimik (1.7.1094): opis mówi, jak wygląda po demaskacji, porada — po czym poznać chwyt i cios, i co uwalnia; premia do obrażeń w przemianie
+## pochodzi z `enemy_mimic.gd`. Portret po przemianie (starszy, udawany żołnierz, był węższy) ma mipmapy, a wpis wystaje pod kartę najwyżej o jedną linię, jak u bossów (starszy o dwie).
+func _mimic_entry(loc: String, page: Node) -> void:
+	_mimic_seen += 1
+	var before := _fails
+	var pl := loc == "pl"
+	var text: String = page._text.text
+	var tip: String = page._tip.text
+	for word: String in (["garbi się", "sinieje"] if pl else ["hunches", "skin goes livid"]):
+		if not text.contains(word):
+			_fail("%s: opis Mimika bez „%s”: %s" % [loc, word, text])
+	var mimic: GDScript = load("res://scripts/enemy_mimic.gd")
+	var more := roundi((mimic.MORPH_DMG - 1.0) * 100.0)
+	var free_ := roundi(mimic.GRAB_FREE_DMG)
+	# całe zdania, bo sam fragment przepuszczał zamianę chwytu z ciosem i 125% zamiast 25%
+	for word: String in (["brak serduszek nad głową", "brak krwi pod ciałem", "odliczanie staje na 0; sprawdź kartę drużyny", "w przemianie dostaje o %d%% więcej obrażeń" % more,
+			"Obie dłonie nisko: chwyci. Jedna ręka wysoko: uderzy pazurami.", "Chwyconego uwalnia jego cios bronią białą, PELLET-8, harpun albo %d obrażeń od kolegi" % free_] if pl else
+			["no hearts above its head", "no blood under the body", "timer sticks at 0; check the team panel", "while it changes it takes %d%% more damage" % more,
+			"Both hands low: it will grab. One arm high: it will claw.", "your melee hit, a PELLET-8 or a harpoon frees you, and so does %d damage from a teammate" % free_]):
+		if not tip.contains(word):
+			_fail("%s: porada o Mimiku bez „%s”: %s" % [loc, word, tip])
+	if (text + tip).contains("{"):
+		_fail("%s: wpis Mimika ma niepodstawiony znacznik: %s | %s" % [loc, text, tip])
+	var detail := page._text.get_parent() as Control
+	var over: float = detail.get_combined_minimum_size().y - (detail.get_parent() as Control).size.y
+	if over > 16.0:
+		_fail("%s: wpis Mimika wystaje %.0f px pod kartę" % [loc, over])
+	var tex := load("res://art/portraits/mimik.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Mimika: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	elif tex.get_height() < 480 or tex.get_width() < tex.get_height() * 0.45:
+		_fail("portret Mimika nie jest po przemianie: %s" % tex.get_size())
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Mimika (chwyt, cios, uwolnienie, %d%%, portret %d×%d)" % [loc, more, tex.get_width(), tex.get_height()])
 
 ## Ćma (1.7.1103): zasięg, z którego widzi światło, prosto z `enemy_moth.gd`; porada mówi, czym ginie, co ściąga rój i co wypada z gniazda;
 ## portret ma mipmapy, a wpis mieści się w karcie.
