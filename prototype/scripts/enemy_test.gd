@@ -1798,8 +1798,11 @@ func _test_elite_foundation() -> void:
 	var early_only := [10.0, ["trzosek"], {"downs": [0, 1]}]
 	check("elity: okno `downs` — zestaw dopiero po pierwszym upadku, a okno [0,1] wyłącza się od drugiego",
 		D.entry_weight(after_down, {"downs": 0}) == 0.0 and D.entry_weight(after_down, {"downs": 1}) == 10.0 and D.entry_weight(after_down, {"downs": 4}) == 10.0 and D.entry_weight(early_only, {"downs": 1}) == 10.0 and D.entry_weight(early_only, {"downs": 2}) == 0.0)
+	var squad := [10.0, ["trzosek"], {"team": [2, INF]}]
+	check("elity: okno `team` — zestaw tylko dla drużyny (człowiek z botem albo z ludźmi), nie dla samotnego",
+		D.entry_weight(squad, {"team": 1}) == 0.0 and D.entry_weight(squad, {"team": 2}) == 10.0 and D.entry_weight(squad, {"team": 4}) == 10.0 and D.entry_weight(squad, {}) == 10.0)
 	var ctx: Dictionary = D.build_ctx()
-	check("elity: kontekst Dyrektora ma upadki, liczbę żywych elit i rodzaje elit", ctx.has("downs") and ctx.has("elites") and ctx.has("elite_kinds") and int(ctx["elites"]) == D.count_elites() and int(ctx["elites"]) == 0, str(ctx))
+	check("elity: kontekst Dyrektora ma upadki, wielkość drużyny, liczbę żywych elit i rodzaje elit", ctx.has("downs") and int(ctx.get("team", 0)) == get_tree().get_nodes_in_group("players").size() and ctx.has("elites") and ctx.has("elite_kinds") and int(ctx["elites"]) == D.count_elites() and int(ctx["elites"]) == 0, str(ctx))
 	var gt := ctx.duplicate()
 	gt["time"] = 900.0
 	gt["tension"] = 0.5
@@ -2961,8 +2964,16 @@ func _test_devourer() -> void:
 	player.request_revive()
 	check("zabrany: nie da się go podnieść, dopóki Żerca żyje", player.dead and player.taken)
 	player.apply_take(false, player.global_position)
-	check("zabrany: puszczony (Żerca zabity) znów leży i ma co najmniej 3 s do wykrwawienia, można go podnieść", not player.taken and player.dead and player.bleed_left >= player.TAKEN_MIN_BLEED - 0.001, "bleed=%.1f" % player.bleed_left)
+	check("zabrany: puszczony (Żerca zabity) znów leży z resztą swojego czasu (6 s), można go podnieść", not player.taken and player.dead and is_equal_approx(player.bleed_left, 6.0), "bleed=%.1f" % player.bleed_left)
 	player.bleed_left = 1.0
+	player.apply_take(true, Vector2(x0, y - 4.0), 20.0)
+	player.apply_take(false, player.global_position)
+	var saved_low: float = player.bleed_left
+	player.bleed_left = 9.0
+	player.apply_take(true, Vector2(x0, y - 4.0), 20.0)
+	player.apply_take(false, player.global_position)
+	check("zabrany: porwany z 1 s do wykrwawienia ma po uwolnieniu 6 s (tyle, żeby dobiec i podnieść), porwany z 9 s zachowuje 9 s",
+		is_equal_approx(saved_low, 6.0) and is_equal_approx(player.bleed_left, 9.0), "%.1f / %.1f" % [saved_low, player.bleed_left])
 	player.apply_take(true, Vector2(x0, y - 4.0), 20.0)
 	player.apply_devour()
 	check("kara po 20 s: gracz wraca na start misji (pozycja startu, żyje z 1 HP), nie jest już zabrany", not player.dead and not player.taken and player.hp == 1 and player.global_position.distance_to(player._spawn_point) < 1.0, "dead=%s hp=%d" % [player.dead, player.hp])
@@ -3021,7 +3032,7 @@ func _test_devourer() -> void:
 	check("Żerca/kara: po 20 s ofiara wraca na start (żyje, nie zabrana), a Żerca po posiłku znów się chowa", z._beh.prey == null and not player.taken and not player.dead and player.hp == 1 and z._sp == 2 and not z.visible, "dead=%s sp=%d vis=%s" % [player.dead, z._sp, z.visible])
 	# ratunek: zabity Żerca puszcza ofiarę
 	player.dead = true
-	player.bleed_left = 8.0
+	player.bleed_left = 1.0
 	player.global_position = Vector2(x0 + 50.0, y)
 	z.global_position = Vector2(x0 + 50.0, y)
 	z._beh.cand = null
@@ -3029,7 +3040,7 @@ func _test_devourer() -> void:
 	z._beh.tick_special(0.016)
 	var was_taken: bool = player.taken
 	z._beh.on_death()
-	check("Żerca/ratunek: zabity w trakcie porwania puszcza ofiarę (leży, ≥ 3 s do wykrwawienia)", was_taken and not player.taken and player.dead and player.bleed_left >= 3.0 - 0.001 and z._beh.prey == null, "was=%s taken=%s" % [was_taken, player.taken])
+	check("Żerca/ratunek: zabity w trakcie porwania puszcza ofiarę (leży, miał 1 s do wykrwawienia, ma 6 s)", was_taken and not player.taken and player.dead and is_equal_approx(player.bleed_left, 6.0) and z._beh.prey == null, "was=%s taken=%s bleed=%.1f" % [was_taken, player.taken, player.bleed_left])
 	# prawdziwa fizyka: porwanie i faktyczne ciągnięcie ofiary (Żerca przesuwa się, ofiara razem z nim)
 	var z2 := _spawn("zerca", Vector2(x0 - 300.0, y))
 	await get_tree().physics_frame
@@ -3071,6 +3082,15 @@ func _test_devourer() -> void:
 			entry = g
 	check("Żerca/Dyrektor: zestaw z Żercą dopiero po pierwszym upadku (downs ≥ 1) i po 6 min; marker V w mapach",
 		not entry.is_empty() and Director.entry_weight(entry, {"time": 900.0, "downs": 0}) == 0.0 and Director.entry_weight(entry, {"time": 900.0, "downs": 1}) > 0.0 and Director.entry_weight(entry, {"time": 100.0, "downs": 3}) == 0.0 and level.THREAT_CHARS.get("V") == "zerca")
+
+	var solo_ok := true
+	var n_tab := 0
+	for table in [Director.GROUPS] + Director.GROUPS_BY_MAP.values():
+		for g in table:
+			if "zerca" in g[1]:
+				n_tab += 1
+				solo_ok = solo_ok and Director.entry_weight(g, {"time": 900.0, "downs": 1, "team": 1}) == 0.0 and Director.entry_weight(g, {"time": 900.0, "downs": 1, "team": 2}) > 0.0
+	check("Żerca/Dyrektor: w żadnej tabeli nie przychodzi do gracza bez drużyny (nikt by go nie odbił), do dwojga tak", solo_ok and n_tab == 3, "tabel z Żercą: %d" % n_tab)
 
 	player.dead = keep_dead
 	player.taken = false
