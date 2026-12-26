@@ -271,9 +271,9 @@ Cel: nowe rodzaje (F4) nie dopisują `if kind ==` w rdzeniu. Wynik: `enemy.gd` 1
 **Żerca** (`zerca`, zachowanie `devourer`, 300 HP, skacze, prędkość ≈ 95):
 - **wyczuwa krew:** upadłych graczy (`dead` + `bleed_left`) w 320 px po trasie, nawet bez linii wzroku; upadły jest jego celem priorytetowym (zwykły wróg pomija upadłych);
 - **porwanie:** dojście do upadłego (< 12 px) → gracz zostaje „zabrany" (mechanizm przypięcia jak chwyt Pijawki: serwer → właściciel, `grabbed` + pozycja), wykrwawianie wstrzymane, Żerca ciągnie go ze spowolnieniem ×0,6 w stronę swojego domu; **20 s od porwania** (dane `devour.time`);
-- **uratowanie:** zabić Żercę w tym czasie → gracz zostaje upuszczony jako upadły z resztą czasu wykrwawiania (min. 3 s) i można go podnieść normalnie; podniesienie w trakcie porwania niemożliwe;
+- **uratowanie:** zabić Żercę w tym czasie → gracz zostaje upuszczony jako upadły z resztą czasu wykrwawiania (min. 6 s, do 1.7.1074 3 s) i można go podnieść normalnie; podniesienie w trakcie porwania niemożliwe;
 - **porażka:** po 20 s gracz wraca na start misji z pistoletem (bez wyposażenia z misji) przez istniejące `_respawn`, kodeks / profil / XP zostają — to kara dystansem i czasem, nie śmierć na stałe;
-- pojawia się tylko po pierwszym upadku w misji (okno `downs ≥ 1`) i po ≥ 6 min; boty go nie podnoszą; HUD: „P2 porwany — 17 s" + strzałka ku Żercy.
+- pojawia się tylko po pierwszym upadku w misji (okno `downs ≥ 1`) i po ≥ 6 min, a od 1.7.1074 tylko do drużyny co najmniej dwuosobowej, także z botem (okno `team ≥ 2`); boty go nie podnoszą; HUD: „P2 porwany — 17 s" + strzałka ku Żercy.
 
 **Rozmieszczenie:** wpisy tabel Dyrektora (np. Kapłan + 2 Trzoski od ≈ 9 min i napięcia ≥ 0,1; Rzeźnik solo od ≈ 12 min; Żerca po pierwszym upadku od 6 min, waga zależna od `downs`), dodatkowo nowe litery znaczników w mapach (wolne litery sprawdza `--maptest`; do testów i rzadkich stałych spotkań w 1.1–1.3). Skalowanie HP i obrażeń przez `Difficulty` od razu (lekcja z „zbyt łatwej" Pijawki i Ślepca).
 
@@ -299,7 +299,7 @@ Cel: nowe rodzaje (F4) nie dopisują `if kind ==` w rdzeniu. Wynik: `enemy.gd` 1
 **F4e — modele elit, zrobione w 1.7.257 (poza dźwiękami i kodeksem):** koncepty Flux → TRELLIS 2 (`comfy_gen.py model`) → `tools/rig_trellis.py` (szkielet Mixamo, wagi, `--attach` tasaka do prawej dłoni) → `prep_enemy3d.py` → `art/enemy3d/{kaplan,rzeznik,zerca}.glb`; SPEC bez nadpisań `model`.
 Powtórka: `python tools/comfy_gen.py model art_src/enemies_f4/X.png --out art_src/enemies_f4/X.glb`, potem `blender -b --factory-startup -P tools/rig_trellis.py -- X.glb X_rig.glb --preset=humanoid|brute|crawler [--attach=tasak.glb]`,
 potem `blender -b --factory-startup -P tools/prep_enemy3d.py -- X_rig.glb ../../prototype/art/enemy3d/X.glb --faces=6000 --tex=1024`.
-**Dźwięki elit — zrobione w 1.7.258:** `kaplan_scream`, `rzeznik_roar` (od 1.7.1022 zastąpiony własnymi głosami, raport Rzeznik-AAA etap 5), `zerca_grab` i cichy `zerca_warn` (tropienie leżącego co 3–4,5 s, RPC `_cue_fx`); wersje syntezowane, bez nagrań z bibliotek — do odsłuchu u użytkownika.
+**Dźwięki elit — zrobione w 1.7.258:** `kaplan_scream`, `rzeznik_roar` (od 1.7.1022 zastąpiony własnymi głosami, raport Rzeznik-AAA etap 5), `zerca_grab` (od 1.7.1072 zastąpiony przez `zerca_take`) i cichy `zerca_warn` (tropienie leżącego co 3–4,5 s, RPC `_cue_fx`); wersje syntezowane, bez nagrań z bibliotek — do odsłuchu u użytkownika.
 
 **Kodeks elit — zrobiony w 1.7.259:** wpisy Kapłan / Rzeźnik / Żerca w bestiariuszu z portretami z wycinków konceptów (`art/portraits/`, nowy typ portretu `image`), teksty po polsku w `ui.csv`, asercja w `--enemytest`.
 

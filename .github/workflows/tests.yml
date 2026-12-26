@@ -463,6 +463,11 @@ jobs:
           godot --headless --path prototype -s tools/test_devourer_skin.gd 2>&1 | tee devourer_skin.log
           grep -a "\[DEVOURER-SKIN\] ==== PASS" devourer_skin.log
           ! grep -a "SCRIPT ERROR" devourer_skin.log
+      - name: Dźwięki Żercy — porwanie, wdech nad ofiarą, posiłek, ból, puszczenie ofiary, cisza w ukryciu (test_devourer_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_devourer_sounds.gd 2>&1 | tee devourer_sounds.log
+          grep -a "\[DEVOURER-SOUNDS\] PASS$" devourer_sounds.log
+          ! grep -a "SCRIPT ERROR" devourer_sounds.log
       - name: Żerca — ciągnięcie po schodach w prawdziwym widoku 3D, schowany i dołączający (test_devourer_view.gd)
         run: |
           godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer_view.gd -- --host --nobot --mission=z1_m2 --view3dheadless --char3dheadless --port=24937 2>&1 | tee devourer_view.log
