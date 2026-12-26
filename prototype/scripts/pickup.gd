@@ -142,12 +142,16 @@ func _ready() -> void:
 		_floor_y = global_position.y
 	else:
 		# podskok deterministyczny z nazwy węzła (ta sama u wszystkich peerów) — przedmiot ląduje w tym samym miejscu u każdego
-		var rng := RandomNumberGenerator.new()
-		rng.seed = hash(String(name))
-		_vel = Vector2(rng.randf_range(-40.0, 40.0), -170.0)
+		_vel = toss(String(name))
 		_unstick()
 		_floor_y = _find_floor(global_position)
 	queue_redraw()
+
+## Podskok [px/s] znajdźki o nazwie `n`.
+static func toss(n: String) -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(n)
+	return Vector2(rng.randf_range(-40.0, 40.0), -170.0)
 
 ## Przedmiot nie może zaczynać w bryle (np. wróg zginął przy ścianie): wypychamy go w bok na najbliższe wolne miejsce.
 func _unstick() -> void:

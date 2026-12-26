@@ -2914,12 +2914,16 @@ func spawn_item(kind: String, arg: int, pos: Vector2, rounds := -1) -> void:
 		SessionLog.note_scrap_drop(rounds)              # złom z trupów i bossa (dziennik: ile wypadło, ile drużyna zebrała)
 	elif kind == "battery":
 		SessionLog.note_battery("dropped")              # bateria z wroga, gniazda ćm albo sejfu (leżące na mapie się nie liczą)
+	var n := next_item()
 	_pickup_serial += 1
-	var n := "Item%d" % _pickup_serial
 	if NoiseMgr.has_network():
 		_spawn_item_rpc.rpc(n, kind, arg, rounds, pos)
 	else:
 		_spawn_item_rpc(n, kind, arg, rounds, pos)
+
+## Nazwa następnej znajdźki; z niej wynika kierunek podskoku (`Pickup.toss`).
+func next_item() -> String:
+	return "Item%d" % (_pickup_serial + 1)
 
 @rpc("authority", "call_local", "reliable")
 func _spawn_item_rpc(n: String, kind: String, arg: int, rounds: int, pos: Vector2) -> void:

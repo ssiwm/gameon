@@ -45,6 +45,7 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
 const MothShade := preload("res://scripts/moth_shade.gd")
+const MothFx := preload("res://scripts/moth_fx.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
@@ -100,6 +101,10 @@ const MOTH_TOUCH := 0.25                  ## m do szkła: dopiero tak blisko ćm
 const MOTH_FAR_PX := 14.0                 ## px od środka gniazda: dalej śpiąca jest „odszczepieńcem”
 const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się od swojego punktu w gronie (`_moth_roost`)
 var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
+const MOTH_SCARE := Vector3(1.3, 0.20, 0.42)       ## cios w rój: m od zabitej, w których ocalałe pryskają, i jak daleko (najmniej, najwięcej)
+const MOTH_SCARE_S := 0.6                 ## s: odskok i powrót
+const MOTH_FLING := 0.28                  ## m: tyle cios odrzuca zabitą w bok
+var _moth_scares: Array = []              ## [miejsce [m], chwila] śmierci w roju; ocalałe obok pryskają (`_moth_scare`)
 const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od pięciu ćm)
 const MOTH_GLOW_S := 0.12                 ## s: szkło pod ćmami rozpala się i gaśnie razem z żarówką
 var _moth_shades := {}                    ## id latarki 2D → cienie roju w jej snopie (moth_shade.gd)
@@ -2262,6 +2267,8 @@ func _sync_enemies(delta: float) -> void:
 	_moth_lamps.clear()
 	_moth_seats.clear()
 	_moth_clock += delta
+	while not _moth_scares.is_empty() and _moth_clock - float(_moth_scares[0][1]) > 0.15:
+		_moth_scares.pop_front()
 	_crate_grips.clear()
 	# model wroga kosztuje ok. 10–20 ms (scena GLB, szkielet, materiały): przy budowie mapy wszystkie naraz, w grze (finał 1.1 wypuszcza
 	# 6 wrogów w jednej klatce, gniazda, wędrowcy) najwyżej ENEMY_MODELS_PER_FRAME na klatkę
@@ -2379,14 +2386,21 @@ func _sync_enemies(delta: float) -> void:
 				if e.visible:
 					st["moth_dead"] = e.position
 					died = Vector2(e.position.x, -e.position.y) / PX
+					_moth_scares.append([e.position, _moth_clock])
+					var fling := _moth_fling(src, died, float(info.get("hit_from", 0)), int(info.get("seat", 0)))
+					st["moth_fling"] = fling
+					died.x += fling / PX
 				_moth_layer(e, st, false)
-			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, died), float(st["vy"]))
+			var drop := corpse_drop(src, died)
+			if kd == "cma" and drop > 0.0:
+				drop += minf(Level3D.wade_at(_wade, died + Vector2(0.0, drop / PX)), Level3D.LIQUID_SINK)      # opada na taflę, a nie na krawędź kafla nad nią
+			e.call("die", float(info.get("hit_from", 0)), drop, float(st["vy"]))
 			if bool(info.get("gone", false)):
 				e.set("finished", true)                                    # zniszczone, zanim ten gracz dołączył (nest.gd): bez spóźnionej śmierci
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
-			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead", "moth_glow", "moth_glass"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
+			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead", "moth_fling", "moth_scare", "moth_glow", "moth_glass"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
@@ -3488,7 +3502,14 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	var kind := String(cfg.get("mesh", ""))
 	var solid := kind == "chip" or kind == "splinter"
 	var gore := kind == "gore"               # bryzg krwi: w płaszczyźnie gry, wydłużony wzdłuż lotu
+	var moth := kind in MothFx.KINDS
 	var p := _burst_node()
+	var layer := int(cfg.get("layer", LAYER_ACTORS))
+	if p.layers != layer:
+		p.visible = false                    # zmiana warstwy na widocznym zostawia stare powiązania ze światłami (`_moth_layer`)
+		p.layers = layer
+	p.damping_min = float(cfg.get("damp", 0.0)) * PX
+	p.damping_max = p.damping_min
 	p.explosiveness = float(cfg.get("explosiveness", 0.95))
 	p.amount = maxi(1, int(cfg.get("amount", 8)))
 	p.lifetime = life
@@ -3497,18 +3518,18 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	p.initial_velocity_min = float(cfg.get("vmin", 20.0)) * PX
 	p.initial_velocity_max = float(cfg.get("vmax", 60.0)) * PX
 	p.gravity = Vector3(grav.x * PX, -grav.y * PX, 0.0)
-	var sk := 1.0 if solid or gore else Vfx.BLOB_SCALE
+	var sk := 1.0 if solid or gore or moth else Vfx.BLOB_SCALE
 	p.scale_amount_min = float(cfg.get("smin", 1.0)) * sk
 	p.scale_amount_max = float(cfg.get("smax", 1.0)) * sk
 	p.color = cfg.get("color", Color.WHITE)
 	p.particle_flag_disable_z = solid or gore
 	p.particle_flag_align_y = gore
-	p.anim_offset_max = 1.0 if gore else 0.0
+	p.anim_offset_max = 1.0 if gore or moth else 0.0
 	p.angle_min = 0.0
 	p.angle_max = 360.0 if solid else 0.0
 	p.angular_velocity_min = -900.0 if solid else 0.0
 	p.angular_velocity_max = 900.0 if solid else 0.0
-	p.scale_amount_curve = _chip_scale_curve() if solid else null
+	p.scale_amount_curve = _chip_scale_curve() if solid or kind == "moth_scrap" else null
 	p.color_ramp = _fade_gradient() if bool(cfg.get("fade", false)) else null
 	if cfg.has("box"):
 		var bx: Vector2 = cfg["box"]
@@ -3527,8 +3548,10 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	elif gore:
 		p.mesh = _gore_mesh(_leech_floor(pos.x), Vector2(0.10, 0.30))
 	else:
-		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
+		p.mesh = _burst_mesh(kind if solid or moth else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
 	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(0.2 + _lane_lift(pos), _leech_front(pos) if gore else -INF))
+	if cfg.has("at"):
+		p.position = cfg["at"]               # punkt w scenie [m], gdy widok pokazuje źródło gdzie indziej niż symulacja (Ćma na szkle)
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
@@ -3578,6 +3601,8 @@ func _burst_mesh(kind: String, cfg: Dictionary) -> Mesh:
 			bm.size = Vector3(0.16, 0.025, 0.03)
 			bm.material = mat
 			m = bm
+	elif kind in MothFx.KINDS:
+		m = MothFx.mesh(kind, DROP_BILLBOARD)
 	elif kind == "gore":
 		m = _gore_mesh(-1000.0, Vector2(0.10, 0.30))
 	else:
@@ -7023,6 +7048,20 @@ func _warm_destruction(mat_id: String) -> void:
 			wp.layers = LAYER_ACTORS
 			wp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_destr_warm.add_child(wp)
+		for kind: String in MothFx.KINDS:                                 # łuski i strzępy zabitej Ćmy: w warstwie świata
+			var mp := CPUParticles3D.new()
+			mp.mesh = _burst_mesh(kind, {})
+			mp.amount = 1
+			mp.lifetime = 0.5
+			mp.initial_velocity_min = 0.0
+			mp.initial_velocity_max = 0.0
+			mp.gravity = Vector3.ZERO
+			mp.scale_amount_min = 0.002
+			mp.scale_amount_max = 0.002
+			mp.anim_offset_max = 1.0
+			mp.layers = LAYER_WORLD
+			mp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_destr_warm.add_child(mp)
 		for srf in ["concrete", "dirt", "wood", "metal"]:
 			var dcl := Decal.new()
 			dcl.texture_albedo = _hole_tex_for(srf)
@@ -13105,7 +13144,10 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	if not bool(info["alive"]):
 		for k in ["moth_goal", "moth_rest", "moth_host", "moth_glow", "moth_glass"]: st.erase(k)          # ożywiona po restarcie zaczyna u siebie, bez drogi od miejsca śmierci
 		e.set("moth_lamp", Vector4.ZERO)
-		return (st["moth_dead"] as Vector3) - Vector3(0.0, float(e.call("death_drop")), 0.0) if st.has("moth_dead") else at
+		if not st.has("moth_dead"):
+			return at
+		var flung := float(st.get("moth_fling", 0.0)) * (1.0 - exp(-5.0 * float(e.get("_dead_t"))))
+		return (st["moth_dead"] as Vector3) + Vector3(flung, -float(e.call("death_drop")), 0.0)
 	var no := int(info.get("seat", 0))
 	var own := fposmod(float(no) * 0.618034, 1.0)
 	var p = info.get("glass")
@@ -13142,6 +13184,12 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 		if not st.has("moth_roost"):
 			st["moth_roost"] = _moth_roost(src, own)
 		goal += st["moth_roost"] as Vector3
+	if not asleep and (st.has("moth_scare") or not _moth_scares.is_empty()):
+		var off := _moth_scare(st, e.position, own)
+		var far := clampf(off.length() / MOTH_SCARE.y, 0.0, 1.0)
+		goal += off
+		sit *= 1.0 - far
+		shade.z = maxf(shade.z, far)
 	var rest: Vector3 = st.get("moth_rest", Vector3.ZERO)
 	var step: Vector3 = goal - (st.get("moth_goal", goal) as Vector3)
 	var host: int = p.get_instance_id() if on else 0
@@ -13195,6 +13243,40 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	e.set("moth_up", up if there else Vector3.ZERO)
 	e.set("moth_sit", sit * (1.0 - smoothstep(MOTH_TOUCH * 0.4, MOTH_TOUCH, left)) if there else 0.0)
 	return goal + rest
+
+## Odskok ocalałej od zabitej obok [m]: prysnęła i wraca, każda w swoją stronę i chwilę później. Tylko obraz: w symulacji siedzi albo leci dalej.
+func _moth_scare(st: Dictionary, at: Vector3, own: float) -> Vector3:
+	if not st.has("moth_scare"):
+		for s: Array in _moth_scares:
+			var from: Vector3 = at - (s[0] as Vector3)
+			if from.length() < MOTH_SCARE.x:
+				var a := own * 47.0
+				var way := (from.normalized() + Vector3(cos(a), 0.35 + 0.5 * sin(a), 0.3 * sin(a * 1.7))).normalized()
+				st["moth_scare"] = [_moth_clock + 0.09 * fposmod(own * 5.3, 1.0), way * lerpf(MOTH_SCARE.y, MOTH_SCARE.z, fposmod(own * 3.1, 1.0))]
+				break
+		if not st.has("moth_scare"):
+			return Vector3.ZERO
+	var u := (_moth_clock - float(st["moth_scare"][0])) / MOTH_SCARE_S
+	if u >= 1.0:
+		st.erase("moth_scare")
+		return Vector3.ZERO
+	return (st["moth_scare"][1] as Vector3) * (smoothstep(0.0, 0.3, u) - smoothstep(0.3, 1.0, u))
+
+## m w bok, o które cios odrzuca zabitą w punkcie `at` [px] od strony bijącego; przed ścianą mniej.
+func _moth_fling(src: Node2D, at: Vector2, from: float, no: int) -> float:
+	if from == 0.0:
+		return 0.0
+	var want := -signf(from) * MOTH_FLING * lerpf(0.4, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
+	var hit := src.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), 1))
+	return (want if hit.is_empty() else signf(want) * maxf(absf((hit["position"] as Vector2).x - at.x) - 2.0, 0.0)) * PX
+
+## Gdzie widać Ćmę `src` [m] i w jakiej jest odmianie barwy: skąd sypią się łuski (`Vfx.moth_break`). Pusta, gdy nie ma jej w kadrze.
+func moth_seen(src: Node2D) -> Array:
+	var pair: Array = _enemies.get(src.get_instance_id(), [])
+	if pair.size() < 2 or not is_instance_valid(pair[1]) or not (pair[1] as Node3D).visible:
+		return []
+	var e := pair[1] as Node3D
+	return [e.position + Vector3(0.0, float(e.get("_moth_c")), 0.0), Enemy3D.MOTH_TONES[maxi(int(e.get("pack_no")), 0) % Enemy3D.MOTH_TONES.size()], LAYER_WORLD]
 
 ## Miejsce śpiącej w gronie, liczone raz [m od punktu w symulacji]: rząd co 2 px zbija się w nierówne grono, a dwie skrajne (znaczniki
 ## na mapie, 24 px od środka) przysuwają się do niego. Mnożnik 6 daje najrówniejsze grono: przerwa do 0,3 m w każdym gnieździe. Tylko pod tym

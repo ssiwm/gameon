@@ -1,5 +1,5 @@
 extends SceneTree
-## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etapy 1–4), bez okna:
+## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etapy 1–5), bez okna:
 ##  - wszystkie gniazda śpią od startu mapy (w pierwszym kroku fizyki promień przechodził przez skałę); lampa misji wabi tylko obudzone;
 ##  - obsiadająca ćma trzyma się wylotu prawdziwego reflektora (SpotLight3D), a nie punktu światła 2D: w postoju, w biegu, w kucki i przy celowaniu
 ##    w górę i w dół; po zgaszeniu latarki przestaje świecić;
@@ -8,6 +8,8 @@ extends SceneTree
 ##  - sen w jednym gronie brzuchem do stropu, zryw falą, skrzydła bez wspólnego taktu, lot głową naprzód, podloty przy szkle;
 ##  - siadanie, obrót gracza, odlot, zaśnięcie, powrót w kadr i restart misji bez skoku i bez złej pozy, martwa na gruncie, lampa i flara bez szorowania.
 ##  - model: do 2000 trójkątów z uproszczoną wersją na odległość, tekstury 512 px z kompresją VRAM, trzy odmiany barwy w roju na jednym shaderze.
+##  - cios: łuski i strzępy lecą z miejsca, w którym widać ćmę, w warstwie świata i tylko w świetle; ciało zaczyna upadek od swojej pozy; ocalałe
+##    pryskają i wracają; snop wraca od razu; łup z gniazda ląduje obok gracza.
 ##  `--part=fps` z `--fixed-fps 15 / 30 / 144`: ruch przy innej liczbie klatek; `--part=boot`: start dowolnej mapy; `--part=bot` bez `--nobot`: latarka bota.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_view.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931
 ##   → ostatni wiersz: [MOTH-VIEW] PASS / FAIL (n)
@@ -172,6 +174,7 @@ func _run() -> void:
 		return
 	await _back_in_view()
 	_p.flashlight = true
+	await _cut()
 	await _death()
 	_p.flashlight = false
 	await _revive()
@@ -607,6 +610,70 @@ func _chamber(ms: Array) -> void:
 	_ok(at_once == 1 and wave >= 9 and wave <= 24, "przebita komora zrywa się falą (od razu %d z 8, wszystkie po %.2f s)" % [at_once, wave / 60.0])
 
 ## Połowa ginie na szkle, połowa w locie: bez skoku w chwili śmierci, a na ziemi (jedna na kładce) leżą, zanim znikną.
+## Cios w część roju: rozprysk, poza zabitych, odskok ocalałych i snop.
+func _cut() -> void:
+	for i in 300:
+		await process_frame
+		if _on_glass().size() == 12: break
+	await _frames(20)
+	var sat := _on_glass()
+	var hit := sat.slice(0, 4)
+	var kept := sat.slice(4)
+	var q := {}
+	var wing := {}
+	var at := {}
+	for e in hit:
+		q[e] = _model(e)._moth_q
+		wing[e] = float((_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("wing"))
+		at[e] = _model(e).position
+	var last := {}
+	for e in kept: last[e] = _model(e).position
+	var seq: int = _v.stat_burst_seq
+	for e in hit: e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
+	var puffs: Array = _v._burst_busy.map(func(b) -> Node: return b[0]).filter(func(b) -> bool: return int(b.get_meta("seq", 0)) > seq)
+	var kinds := {}
+	var astray := 0.0
+	for b: CPUParticles3D in puffs:
+		var code: String = ((b.mesh as QuadMesh).material as ShaderMaterial).shader.code
+		var kind := "strzępy" if "rim" in code else ("łuski" if float(((b.mesh as QuadMesh).material as ShaderMaterial).get_shader_parameter("glint")) > 0.0 else "pyłek")
+		kinds[kind] = int(kinds.get(kind, 0)) + 1
+		astray = maxf(astray, hit.map(func(e) -> float: return (at[e] as Vector3).distance_to(b.position)).min())
+	_ok(kinds == {"łuski": 4, "strzępy": 4, "pyłek": 1}, "cios: z każdej zabitej lecą łuski i strzępy skrzydeł, pyłek raz (%s)" % str(kinds))
+	_ok(puffs.all(func(b) -> bool: return b.layers == _v.LAYER_WORLD and not "unshaded" in ((b.mesh as QuadMesh).material as ShaderMaterial).shader.code), "łuski za graczem i widoczne tylko w świetle")
+	_ok(astray < 0.12, "łuski lecą stamtąd, gdzie widać ćmę (najdalej %.2f m)" % astray)
+	var mats := {}
+	for b in puffs: mats[(b.mesh as QuadMesh).material] = true
+	_ok(mats.size() == 3, "cząstki całego roju mają trzy wspólne materiały (%d)" % mats.size())
+	var turn := 0.0
+	var flap := 0.0
+	var away := 0.0
+	var step := 0.0
+	var still := {}
+	for e in kept: still[e] = e.global_position - _p.global_position
+	for i in 60:
+		await process_frame
+		if i == 1: _ok(int(_p.moth_cover) == kept.size(), "snop wraca od razu po ciosie (na szkle %d)" % int(_p.moth_cover))
+		for e in hit:
+			var mo := _model(e)
+			var w := float((mo._mats[0] as ShaderMaterial).get_shader_parameter("wing"))
+			turn = maxf(turn, (q[e] as Quaternion).angle_to(mo._moth_q))
+			if i < 4: flap = maxf(flap, absf(w - float(wing[e])))
+			q[e] = mo._moth_q
+			wing[e] = w
+		for e in kept:
+			var now := _model(e).position
+			step = maxf(step, now.distance_to(last[e]))
+			last[e] = now
+			if i > 5 and i < 20: away = maxf(away, now.distance_to(_spot()))
+	_ok(turn > 0.05 and turn < 0.45, "zabita wiruje bez skoku pozy (najwyżej %.2f rad na klatkę)" % turn)
+	_ok(flap < 26.0, "skrzydła zabitej ruszają od swojego kąta (najwyżej %.0f° na klatkę)" % flap)
+	_ok(away > 0.45 and step < 0.10, "ocalałe pryskają od ciosu (do %.2f m) płynnie (%.3f m na klatkę)" % [away, step])
+	var home := 0.0
+	for e in kept: home = maxf(home, _model(e).position.distance_to(_spot()))
+	_ok(home <= HOP_MAX and kept.all(func(e) -> bool: return int(e._sp) == 3 and (e.global_position - _p.global_position).distance_to(still[e]) < 6.0), "…i wracają na szkło; w symulacji cały czas na nim siedzą (%.2f m)" % home)
+	for e in hit: e.reset_enemy()
+	await _frames(40)
+
 func _death() -> void:
 	for i in 300:
 		await process_frame
@@ -743,11 +810,29 @@ func _swing() -> void:
 	for e in _nest: e.global_position = up
 	_p.weapons._server_melee(_p.global_position + Vector2(0.0, -9.0), Vector2.RIGHT, _p.weapons.melee_id, _p.player_id)
 	var left := _nest.filter(func(e) -> bool: return e.alive).size()
+	await _loot()
 	_ok(sat == 12 and left == 0, "cios zabija cały rój z własnej latarki, choć zamach wyniósł ją za głowę (zostało %d z %d)" % [left, sat])
 	_ok(_nest.all(func(e) -> bool: return e.global_position.is_equal_approx(up)), "zabite na latarce giną tam, gdzie były, więc pył i łup nie wypadają z brzucha gracza")
 	_p.flashlight = false
 	for e in _nest: e.reset_enemy()
 	await _frames(20)
+
+## Łup z rozbitego gniazda: obok gracza, w zasięgu kroku, a nie na jego hełmie.
+func _loot() -> void:
+	var items := get_nodes_in_group("pickups").filter(func(i) -> bool: return not bool(i._landed))
+	var near := INF
+	var far := 0.0
+	var over := INF
+	for i in 70:
+		await process_frame
+		for it in items:
+			if not is_instance_valid(it): continue
+			var dx := absf(it.global_position.x - _p.global_position.x)
+			over = minf(over, dx)
+			if it._landed:
+				near = minf(near, dx)
+				far = maxf(far, dx)
+	_ok(items.size() == 2 and over >= 12.0 and near < INF and far <= 45.0, "łup z gniazda spada obok gracza (znajdźki: %d, w locie co najmniej %.0f px od niego, leżą do %.0f px)" % [items.size(), over, far])
 
 ## Zabita poza kadrem leży tam, gdzie zginęła, a nie tam, gdzie widziano ją ostatnio.
 func _unseen() -> void:
