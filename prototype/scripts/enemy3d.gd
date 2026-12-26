@@ -323,7 +323,7 @@ const SPEC := {
 	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03], "claw_tip": 0.9,
 		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "flesh": true, "near": true, "late": true, "skull": 0.30, "skull_r": 0.9, "max": 7, "limb_r": 0.62, "r": 0.075, "deepen": [1.05, 1.15], "grow": 0.5, "steps": [[0.5, 0.2], [0.25, 0.2]], "run_max": 0.32, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
 		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back", "tail": [-0.4, 0.8],
-		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
+		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "body": ["zerca_haul", 4, -6.0], "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
 	# przegląd 0,24–0,45 s z kotwicami `_quad_support` i domkniętą pętlą klipu, `_fix_quad_clips`) przy każdej prędkości — dawne 0,55 s (48 px na cykl) dawało 59% poślizgu
@@ -8998,7 +8998,7 @@ func _drag_forget() -> void:
 	_edge_ask.clear()
 
 ## Czas do posiłku w ciele (raport Zerca-AAA O8): Żerca co jakiś czas nachyla się nad ofiarą, na początku co ok. 4 s, pod koniec co sekundę, a w ostatnich
-## EAT_LAST s, gdy już stoi, je. Wszystko z czasu, który i tak zna każdy peer (`taken_t`), więc wszędzie wygląda tak samo.
+## `Motion.EAT_LAST` s, gdy już stoi, je. Wszystko z czasu, który i tak zna każdy peer (`taken_t`), więc wszędzie wygląda tak samo.
 const DRAG_GRAB_T := 0.13                  ## s: łapy na kostki po wyłonieniu …
 const DRAG_REACH_T := 0.40                 ## … i gdy był już na widoku (tyle też puszcza)
 const DRAG_REACH_V := 18.6                 ## m/s: najszybciej sięga (3,8 px w klatce 60 kl./s): zamach z biegu i wyłonienie w pół ruchu dokładały się do sięgania
@@ -9010,11 +9010,9 @@ const DRAG_LAMP_AT := Vector3(0.25, -0.15, 0.3)      ## … i przesunięcie (m: 
 const DRAG_LAMP_BEND := 0.45               ## … i więcej w nachyleniu
 const DRAG_FOOT_R := 7.0                   ## px: promień, po którym stopy idą dookoła w obrocie pary
 const VEIL_WAIT := 0.25                    ## s: u klienta wiadomość o ujawnieniu wyprzedza obraz ofiary; tyle czeka w mroku, żeby wyłonić się przy niej
-const BEND_RATE := Vector2(0.25, 1.1)      ## nachyleń na s: tuż po porwaniu i na końcu czasu
 const BEND_LEAN := 18.0                    ## °: tułów niżej nad ofiarą
 const BEND_DROP := 0.07                    ## m szkieletu: biodra niżej
 const BEND_HEAD := 24.0                    ## °: pysk ku ofierze
-const EAT_LAST := 3.2                      ## s przed końcem czasu
 const EAT_HZ := 1.7                        ## szarpnięć pyskiem na s
 const YANK_REACH := 12.0                   ## °: niski wypad na kostki
 const YANK_DROP := 0.10                    ## m szkieletu
@@ -9033,11 +9031,11 @@ func _feast_pose(delta: float, anim: String) -> void:
 		_feast += delta
 		var whole := float((EnemyDefs.DEFS[kind] as Dictionary)["devour"]["time"])
 		var k := clampf(_feast / whole, 0.0, 1.0)
-		var turn := fposmod(BEND_RATE.x * _feast + (BEND_RATE.y - BEND_RATE.x) * k * _feast * 0.5, 1.0)
-		var part := minf(0.8 * lerpf(BEND_RATE.x, BEND_RATE.y, k), 0.6)
+		var turn := fposmod(Motion.feast_turns(_feast, whole), 1.0)
+		var part := minf(0.8 * lerpf(Motion.BEND_RATE.x, Motion.BEND_RATE.y, k), 0.6)
 		if _feast > 1.6 and turn < part:
 			bend = pow(sin(PI * turn / part), 2.0)
-		eat = _feast > whole - EAT_LAST and anim == "idle"
+		eat = _feast > whole - Motion.EAT_LAST and anim == "idle"
 	bend *= 1.0 - _air_w
 	_eat_w = move_toward(_eat_w, 1.0 if eat else 0.0, delta / 0.45)
 	_bend_w = move_toward(_bend_w, bend, delta * 6.0)
