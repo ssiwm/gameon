@@ -111,6 +111,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Rodzaj zapowiedzi (0 = zwykła): zmiana w trakcie `winding` to nowa zapowiedź z własnym głosem (Kapłan: krzyk, wezwanie).
+func windup_key() -> int:
+	return 0
+
 ## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
 func speak(_event: String) -> bool:
 	return true
