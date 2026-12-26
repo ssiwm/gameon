@@ -161,12 +161,15 @@ func _client_side() -> void:
 	var hid := 0.0
 	var loud := 0                                       # klatki z głosem Żercy po schowaniu (0,2 s na wyciszenie)
 	var gone := 0.0
+	var trail: Array = []                               # do opisu błędu: Żerca co 0,1 s
+	var hitch := 0.0
 	var t0 := Time.get_ticks_msec()
 	var now := t0
 	while Time.get_ticks_msec() - t0 < 90000:
 		await process_frame
 		var dt := (Time.get_ticks_msec() - now) / 1000.0
 		now = Time.get_ticks_msec()
+		hitch = maxf(hitch, dt)
 		if not is_instance_valid(v) or not is_instance_valid(z) or not v.is_inside_tree(): break
 		if v.is_multiplayer_authority(): v.bleed_left = 90.0
 		v.view_pos()
@@ -183,6 +186,7 @@ func _client_side() -> void:
 				break
 			continue
 		var x := z.global_position.x
+		if trail.size() < (now - t0) / 100: trail.append(roundi(x))
 		if absf(x - from) > 25.0 and still < 0.1:
 			if signf(x - from) != way: top = 0.0
 			way = signf(x - from)
@@ -194,7 +198,10 @@ func _client_side() -> void:
 			if not late or Time.get_ticks_msec() - t0 > 700:       # dołączający: od razu po wejściu w obraz ciągniętego (DRAG_BLEND)
 				stops += 1
 				if not late: back = maxf(back, top - (x - from) * way)
-				if v.drag_face() != way or side < 9.0: wrong += 1
+				if v.drag_face() != way or side < 9.0:
+					wrong += 1
+					if wrong <= 3: print("[DEVOURER-CLIENT] %s: źle na postoju %d: droga %+.0f, zwrot %+.0f, ofiara %.1f px za nim; Żerca %.1f, poprzedni postój %.1f, najdłuższa klatka %.0f ms, ślad %s" % [
+						_role, stops, way, v.drag_face(), side, x, from, hitch * 1000.0, trail.slice(-24)])
 				from = x
 				top = 0.0
 				if late: from = x - 30.0
