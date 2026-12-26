@@ -79,7 +79,7 @@ bez crossfade'u i bez dziury w energii.
   Wołek — parsknięcie i ryk byka (`wolek_*`), Ślepiec — klekot zapowiedzi szarży, śmierć i sen (`slepiec_attack`, `slepiec_death`, `slepiec_sleep`; pożyczają je
   Mimik, Kapłan, Podsłuchacz i Żerca), a od 1.7.1029 (raport Slepiec-AAA S1–S4) własne rodziny: klik nasłuchu `slepiec_click`, wrzask na starcie szarży `slepiec_rush` i ból `slepiec_hurt` (oba z nagrań,
   bez nich gra synteza), charkot zamachu `slepiec_swing` w tempie trudności, pazury `slepiec_claw` i krok bosej stopy `slepiec_step` (równo z postawieniem stopy, bez hałasu w `NoiseMgr`); ma jedno gardło — nowy głos urywa poprzedni (`enemy_blind.gd` `speak`), Łupacz
-  (1.7.1075, raport Lupacz-AAA etap 3; z nagrań, bez nich synteza `_lupacz` w `bake_sfx.py`; gra `enemy_mole.gd: _present_voice`) — kwik zamachu w tempie trudności (`lupacz_swing`), węszenie po pobudce (`lupacz_sniff`),
+  (1.7.1087, raport Lupacz-AAA etap 3; z nagrań, bez nich synteza `_lupacz` w `bake_sfx.py`; gra `enemy_mole.gd: _present_voice`) — kwik zamachu w tempie trudności (`lupacz_swing`), węszenie po pobudce (`lupacz_sniff`),
   ból tylko po kuli w ciało (`lupacz_hurt`) i krok każdej łapy w chwili postawienia, o co najmniej 6 dB cichszy od ostrzegawczego `claw_scrape` (`lupacz_step`); śmierć i sen pożycza od Wołka, bez hałasu w `NoiseMgr`, Podsłuchacz
   (raport Podsluchacz-AAA, etap 5; sama synteza, `build_listener` w `bake_sfx.py`, gra `enemy_listener.gd: present`) — oddech czuwania słyszalny z bliska (`podsluchacz_listen`),
   urwany trzask, gdy usłyszał albo zobaczył (`podsluchacz_catch`), wdech kończący się razem z zapowiedzią, także spóźniony (`podsluchacz_inhale`, 0,73 s), krzyk długi jak pole ochronne
