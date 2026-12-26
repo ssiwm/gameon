@@ -189,6 +189,7 @@ func _run() -> void:
 	await _swing()
 	await _ledges()
 	await _midfall()
+	await _near_floor()
 	await _unseen()
 	await _wall()
 	await _around(true)
@@ -869,15 +870,19 @@ func _ledges() -> void:
 	var home: Vector2 = e.global_position
 	var at := Vector2(e._home.x, -9000.0)
 	_p.set_physics_process(false)
-	# [nazwa, bryły terenu, od–do: gdzie może leżeć łup, wysokość gracza nad podłogą, czy musi leżeć obok]
+	# [nazwa, bryły terenu, od–do: gdzie może leżeć łup, wysokość gracza nad podłogą, czy musi leżeć obok, warstwa: 1 skała, 16 kładka]
 	for c: Array in [
 			["krawędź 20 px w prawo", [Rect2(-120.0, 0.0, 140.0, 10.0), Rect2(20.0, 90.0, 200.0, 10.0)], -120.0, 20.0, 0.0, true],
 			["krawędź 30 px w lewo", [Rect2(-30.0, 0.0, 150.0, 10.0)], -30.0, 120.0, 0.0, true],
 			["ściana 12 px w prawo", [Rect2(-120.0, 0.0, 200.0, 10.0), Rect2(12.0, -60.0, 10.0, 60.0)], -120.0, 12.0, 0.0, true],
 			["kładka nad ziemią", [Rect2(-18.0, 0.0, 78.0, 4.0), Rect2(-200.0, 40.0, 400.0, 10.0)], -18.0, 60.0, 0.0, true],
 			["gracz w skoku", [Rect2(-120.0, 0.0, 240.0, 10.0)], -120.0, 120.0, 34.0, true],
-			["wąska półka", [Rect2(-26.0, 0.0, 52.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -26.0, 26.0, 0.0, false]]:
-		var body := _solid(c[1], at)
+			["wąska półka", [Rect2(-26.0, 0.0, 52.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -26.0, 26.0, 0.0, false],
+			["kładka 32 px", [Rect2(-16.0, 0.0, 32.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -16.0, 16.0, 0.0, false, 16],
+			["stopy na krawędzi kładki", [Rect2(-36.0, 0.0, 32.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -36.0, -4.0, 0.0, false, 16],
+			["mur za plecami i krawędź", [Rect2(-120.0, 0.0, 134.0, 4.0), Rect2(-44.0, -60.0, 10.0, 60.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -34.0, 14.0, 0.0, false],
+			["próg 16 px w dół", [Rect2(-20.0, 0.0, 40.0, 16.0), Rect2(-200.0, 16.0, 400.0, 10.0)], -44.0, 44.0, 0.0, true]]:
+		var body := _solid(c[1], at, c[6] if c.size() > 6 else 1)
 		_p.global_position = at + Vector2(0.0, -0.5 - float(c[4]))
 		await physics_frame
 		await physics_frame
@@ -915,6 +920,28 @@ func _midfall() -> void:
 		awake += int(not _sleeps_right(_model(e)))
 		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z) + _roost(e)))
 	_ok(air == 12 and off < 0.02 and awake == 0, "restart w trakcie upadku: każda od razu śpi u siebie (w powietrzu było %d, najdalej %.2f m, w złej pozie %d)" % [air, off, awake])
+	await _frames(20)
+
+## Zabita tuż przy ziemi (`up` px nad nią): bez drogi w dół nie sunie po gruncie, a przy krótkiej staje w bok razem z upadkiem.
+func _near_floor() -> void:
+	var e: Node2D = _nest[0]
+	for up: float in [0.8, 2.4]:
+		e.reset_enemy()
+		await _frames(4)
+		e.global_position = _p.global_position + Vector2(24.0, -up)
+		await _frames(8)
+		e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
+		await process_frame
+		var mo := _model(e)
+		var from := mo.position
+		var slid := 0.0
+		var last := from
+		for i in _in(0.8):
+			await process_frame
+			if up < 1.0 or mo.death_drop() >= mo._drop_total: slid += absf(mo.position.x - last.x)
+			last = mo.position
+		_ok(slid < 0.02 and (mo._drop_total == 0.0) == (up < 1.0), "zabita %.1f px nad ziemią nie sunie po gruncie (%.3f m, spadek %.2f m)" % [up, slid, mo._drop_total])
+	e.reset_enemy()
 	await _frames(20)
 
 ## Zabita poza kadrem leży tam, gdzie zginęła, a nie tam, gdzie widziano ją ostatnio.
@@ -989,9 +1016,9 @@ func _wall() -> void:
 	_p.set_physics_process(true)
 
 ## Bryły terenu `rects` [px] wokół punktu `at`.
-func _solid(rects: Array, at: Vector2) -> StaticBody2D:
+func _solid(rects: Array, at: Vector2, layer := 1) -> StaticBody2D:
 	var body := StaticBody2D.new()
-	body.collision_layer = 1
+	body.collision_layer = layer
 	body.collision_mask = 0
 	for r in rects:
 		var cs := CollisionShape2D.new()
