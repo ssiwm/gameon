@@ -1,11 +1,12 @@
 extends SceneTree
-## Dźwięki Ćmy (raport Cma-AAA etap 6). Prawdziwa mapa z1_m1 bez okna; co zagrało, mówi `Audio._last_ms` (rodzina → czas ostatniego głosu):
+## Dźwięki Ćmy (raport Cma-AAA etap 6). Prawdziwa mapa z1_m1 bez okna; co zagrało, mówią odtwarzacze z puli `Audio._pos_pool`:
 ##  - każda rodzina ma w manifeście tyle wariantów, ile podaje kod, i podpis dla niesłyszących po angielsku i po polsku;
 ##  - śpiące gniazdo rzadko szeleści, tylko z bliska i jednym głosem, a gdy ta ćma zginie, bierze go następna;
-##  - pobudka gra zryw raz na gniazdo, także w komorze strefy kopania; po zaśnięciu całego roju następna znowu raz;
+##  - pobudka gra zryw raz na gniazdo, także w komorze strefy kopania i z pauzą w połowie fali; tuż po zaśnięciu całego roju następna znowu raz;
 ##  - rój, którego nie widziano śpiącego (dołączający do gry), zrywu nie gra;
 ##  - lot i szkło latarki to dwie różne pętle, każda jednym głosem gniazda; gdy część siedzi, a część leci, słychać obie, bez dziury przy zmianie głosu;
-##  - nurkowanie gra przy wejściu w zapowiedź; po ciosie słychać trzask i pył, a pętle milkną; restart misji i zniknięcie węzłów zostawiają ciszę.
+##    każda obsiadana latarka ma jedną pętlę szkła, także gdy gniazdo dzieli się na dwie latarki albo dwa gniazda siedzą na jednej;
+##  - nurkowanie gra przy wejściu w zapowiedź; po ciosie w cały rój słychać jeden trzask i pył, a pętle milkną; restart misji i zniknięcie węzłów zostawiają ciszę.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_sound.gd -- --host --nobot --mission=z1_m1 --port=24933
 ##   → ostatni wiersz: [MOTH-SOUND] PASS / FAIL (n)
 const Manifest := preload("res://scripts/audio_manifest.gd")
@@ -18,7 +19,7 @@ var _p: Node2D
 var _audio: Node
 var _nest: Array = []
 var _count := {}                       ## rodzina → ile razy zagrała od `_mute()`
-var _seen := {}                        ## …i czas ostatniego policzonego głosu
+var _seen := {}                        ## odtwarzacz → początek ostatniego policzonego głosu (czas:numer strumienia)
 var _errors := Errors.new()
 
 class Errors extends Logger:
@@ -46,9 +47,10 @@ func _frames(n: int) -> void:
 		_tally()
 
 func _tally() -> void:
-	for fam: String in _audio._last_ms:
-		if (fam.begins_with("moth_") or fam == "tape_crush") and int(_seen.get(fam, -1)) != int(_audio._last_ms[fam]):
-			_seen[fam] = _audio._last_ms[fam]
+	for q: AudioStreamPlayer2D in _audio._pos_pool:
+		var fam := String(q.get_meta("fam", ""))
+		if fam.begins_with("moth_") and int(_seen.get(q, -1)) != int(q.get_meta("t0", 0)):
+			_seen[q] = int(q.get_meta("t0", 0))
 			_count[fam] = int(_count.get(fam, 0)) + 1
 
 func _mute() -> void:
@@ -99,6 +101,7 @@ func _run() -> void:
 	await _sleep()
 	await _swarm()
 	await _again()
+	await _lamps()
 	await _cut()
 	await _restart()
 	await _joined()
@@ -146,10 +149,11 @@ func _sleep() -> void:
 	var who: Array = []
 	for k in 2:                                                  # wszystkim naraz mija przerwa: głos ma tylko pierwsza żywa
 		_audio._last_ms.erase("moth_nest")
+		var since := Time.get_ticks_msec()
 		for e in _nest: e._beh._rustle_t = 0.001
 		await _frames(2)
 		for q: AudioStreamPlayer2D in _audio._pos_pool:
-			if q.playing and q.get_meta("fam", "") == "moth_nest": who.append(q.get_meta("owner", 0))
+			if q.playing and q.get_meta("fam", "") == "moth_nest" and int(q.get_meta("t0", 0)) >= since: who.append(q.get_meta("owner", 0))
 		for q: AudioStreamPlayer2D in _audio._pos_pool:
 			if q.get_meta("fam", "") == "moth_nest": q.stop()
 		order[0].alive = false
@@ -201,12 +205,19 @@ func _again() -> void:
 	for i in 14 * 60:
 		await _frames(1)
 		if _nest.all(func(e) -> bool: return not e.active): break
-	await _frames(15)
+	await _frames(8)
 	_ok(_quiet() and not _count.has("moth_flutter"), "zasnęły: cisza i bez drugiego zrywu (%s)" % str(_loops()))
-	await _frames(90)
 	_p.flashlight = true
+	for i in 30:
+		await _frames(1)
+		if _nest.any(func(e) -> bool: return e.active): break
+	var up := _nest.filter(func(e) -> bool: return e.active).size()
+	paused = true                                               # w połowie fali: licznik kroków fizyki idzie dalej, a ćmy stoją
+	await _frames(120)
+	paused = false
 	await _frames(40)
-	_ok(int(_count.get("moth_flutter", 0)) == 1, "po zaśnięciu następna pobudka znowu gra zryw (%d)" % int(_count.get("moth_flutter", 0)))
+	_ok(up > 0 and up < 12 and _nest.all(func(e) -> bool: return e.active), "pauza wypadła w połowie fali (%d z 12)" % up)
+	_ok(int(_count.get("moth_flutter", 0)) == 1, "tuż po zaśnięciu następna pobudka znowu gra zryw (%d)" % int(_count.get("moth_flutter", 0)))
 	await _land()
 
 func _land() -> void:
@@ -216,11 +227,26 @@ func _land() -> void:
 		if _on_glass() == 12: break
 	await _frames(20)
 
+## Pętla szkła należy do latarki, nie do gniazda. Drugi gracz jest tu tylko numerem w stanie ćmy, takim jak z sieci.
+func _lamps() -> void:
+	var mine: int = _nest[0]._beh.host_id
+	for k in 6: _nest[k]._beh.host_id = mine + 1
+	await _frames(20)
+	var split: int = _loops()[GLASS].size()
+	for k in 6:
+		_nest[k]._beh.host_id = mine
+		_nest[k].set_meta("nest", 2)
+	_nest[0]._beh._voice.clear()                                # głos rozdaje się od nowa, więc wynik nie zależy od tego, kto grał przed chwilą
+	await _frames(20)
+	_ok(split == 2 and _loops()[GLASS].size() == 1, "jedna pętla szkła na latarkę: gniazdo na dwóch latarkach %d, dwa gniazda na jednej %d" % [split, _loops()[GLASS].size()])
+	for k in 6: _nest[k].set_meta("nest", 1)
+	await _frames(20)
+
 func _cut() -> void:
 	_mute()
 	for e in _nest: e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
 	await _frames(12)
-	_ok(_count.has("moth_crack") and _count.has("moth_dust") and not _count.has("moth_flutter") and _quiet(), "cios w cały rój: trzask i pył, pętle milkną (%s)" % str(_count))
+	_ok(int(_count.get("moth_crack", 0)) == 1 and int(_count.get("moth_dust", 0)) == 1 and not _count.has("moth_flutter") and _quiet(), "cios w cały rój: jeden trzask i jeden pył, pętle milkną (%s)" % str(_count))
 
 ## Restart misji z rojem na szkle: cisza bez zrywu.
 func _restart() -> void:
@@ -236,11 +262,10 @@ func _restart() -> void:
 func _joined() -> void:
 	await _frames(90)
 	_mute()
-	for e in _nest: e._beh._slept = 0.0
 	_p.flashlight = true
 	for i in 30:
+		for e in _nest: if not e._beh._was_up: e._beh._saw_sleep = false
 		await _frames(1)
-		for e in _nest: if not e.active: e._beh._slept = 0.0
 	_ok(_nest.all(func(e) -> bool: return e.active) and not _count.has("moth_flutter") and _loops()[FLY].size() >= 1, "rój, którego nie widziano śpiącego, nie gra zrywu, ale słychać go w locie (%s)" % str(_count))
 
 func _gone() -> void:

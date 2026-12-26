@@ -161,8 +161,9 @@ const VOICE := {
 	# w strzelaninie; wdech nad ofiarą zdradza, gdzie jest; ból najwyżej co 0,5 s; szurnięcie ofiary nad krokami
 	"zerca_take": [88, 2, 0], "zerca_death": [86, 2, 0], "zerca_free": [84, 2, 0], "zerca_eat": [82, 2, 0], "zerca_swing": [54, 2, 60],
 	"zerca_skull": [52, 2, 300], "zerca_hurt": [48, 2, 500], "zerca_sniff": [56, 2, 400], "zerca_haul": [34, 2, 120],
-	# Ćma (raport Cma-AAA, etap 6): zryw gniazda to ostrzeżenie; rój nurkuje jedna po drugiej, więc najwyżej dwa głosy i odstęp; szelest snu to tło
-	"moth_flutter": [56, 2, 0], "moth_dive": [48, 2, 220], "moth_nest": [22, 1, 1500],
+	# Ćma (raport Cma-AAA, etap 6): zryw gniazda to ostrzeżenie; rój nurkuje jedna po drugiej, więc najwyżej dwa głosy i odstęp; jeden cios zabija
+	# cały rój w jednej klatce, a w pliku są już cztery trzaski, więc cios to jeden głos, nie sześć naraz; szelest snu to tło
+	"moth_flutter": [56, 2, 0], "moth_dive": [48, 2, 220], "moth_nest": [22, 1, 1500], "moth_crack": [46, 2, 55],
 	# odgłosy snu (IDLE_PLAN.md I3): tło, pierwsze do kradzieży; najwyżej 2 z rodziny i odstęp, żeby śpiąca wataha nie chrapała chórem
 	"wolek_sleep": [22, 2, 700], "rzeznik_sleep": [22, 2, 700], "trzosek_sleep": [22, 2, 700], "trzosek_eat": [24, 2, 500], "slepiec_sleep": [22, 2, 700], "kaplan_sleep": [22, 2, 700],
 }

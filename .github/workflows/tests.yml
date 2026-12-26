@@ -598,6 +598,7 @@ jobs:
           ! grep -a "SCRIPT ERROR" moth_view.log moth_bot.log moth_fps15.log moth_fps144.log
       - name: Dźwięki Ćmy — szelest snu, zryw raz na gniazdo, pętle lotu i szkła, cisza po restarcie (test_moth_sound.gd)
         run: |
+          set -o pipefail
           godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_sound.gd -- --host --nobot --mission=z1_m1 --port=24933 2>&1 | tee moth_sound.log
           grep -a "\[MOTH-SOUND\] PASS$" moth_sound.log
           ! grep -a "SCRIPT ERROR" moth_sound.log

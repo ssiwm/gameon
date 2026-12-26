@@ -55,8 +55,6 @@ const SLEEP_SYNC := 1.0              ## s między wysyłkami stanu śpiącej ćm
 const LOOPS := [["moth_fly_loop", -12.0], ["moth_flutter_loop", -3.0]]       ## [pętla, dB]: rój w locie i na szkle latarki
 const LOOP_FADE := 0.12              ## s narastania i cichnięcia pętli
 const NEST_GAP := Vector2(7.0, 16.0) ## s między szelestami śpiącego gniazda
-const ROUSE_SLEPT := 0.5             ## s snu, po których pobudka gra zryw…
-const ROUSE_QUIET := 60              ## …i kroki fizyki, od których całe gniazdo ma spać
 
 enum Mode { SEEK, WIND, DIVE, CLING }
 
@@ -76,12 +74,14 @@ var _slot := 0.0                     ## kąt miejsca na szkle
 var _slot_r := 1.0                   ## …i odległość od środka szkła (× CLING_SPOT) — 12 ćm nie siada w jednym punkcie
 var _last_pos := Vector2(INF, INF)   ## ostatnie widziane światło
 var _gain: Array[float] = [0.0, 0.0] ## głośność pętli LOOPS (narastanie i cichnięcie)
-var _slept := 0.0                    ## s snu w obrazie (każdy peer): zryw gra tylko gniazdo, które spało
+var _saw_sleep := false              ## widziano ją śpiącą (każdy peer): dołączający nie gra zrywu roju, który już lata
+var _was_up := false                 ## stan z poprzedniej klatki obrazu (każdy peer)
 var _rustle_t := -1.0                ## s do następnego szelestu (<0: rozlosować)
+var _snd_rng := RandomNumberGenerator.new()          ## własne losy szelestu: dźwięk nie przesuwa losów gry
 var _sp_was := 0                     ## `_sp` z poprzedniej klatki obrazu
 static var _dust_ms := -100000       ## czas ostatniego pyłu (serwer, wspólny dla wszystkich ćm)
-static var _voice := {}              ## gniazdo × 2 + na szkle → ćma, która gra pętlę całego roju (każdy peer)
-static var _awake_at := {}           ## gniazdo → krok fizyki, w którym ostatnio któraś jego ćma nie spała (każdy peer)
+static var _voice := {}              ## gniazdo (`_nest_id`) w locie albo `display_id` gracza na jego latarce → ćma, która gra pętlę (każdy peer)
+static var _roused := {}             ## gniazda, które się zerwały i jeszcze nie zasnęły w całości (`_nest_id`, każdy peer)
 var _jink_t := 0.0                   ## s do następnego zrywu
 var _lt := {}                        ## ostatnio znalezione światło (`nearest_light`)
 var _lt_t := 0.0                     ## s do następnego pełnego poszukiwania
@@ -97,6 +97,7 @@ func on_ready() -> void:
 	_lt_t = randf() * LIGHT_EVERY                 # rój nie szuka światła w tej samej klatce
 	for f: Array in [["moth_dust", 2], ["moth_crack", 3], ["moth_flutter", 3], ["moth_dive", 2], ["moth_nest", 3]]:
 		Audio.warm_family(f[0], f[1])             # pierwszy cios, zryw i nurkowanie nie czekają na wczytanie pliku
+	_snd_rng.seed = hash(String(e.name)) ^ 0x51ee9
 	_sleep_sync = randf() * SLEEP_SYNC
 	_seen_from = Engine.get_physics_frames() + BOOT_STEPS
 	# przelatuje przez szpary w kładkach (warstwa 16, level.gd LAYER_PLATFORM): widzi przez nie (`_sees` bada tylko teren), więc musi też przez nie
@@ -109,6 +110,9 @@ func seat_no() -> int:
 
 func reset() -> void:
 	_restarts += 1
+	_saw_sleep = true
+	_was_up = false
+	_roused.erase(_nest_id())
 	_set_mode(Mode.SEEK)
 	host = null
 	_last_pos = Vector2(INF, INF)
@@ -569,16 +573,20 @@ func view_extra(d: Dictionary) -> void:
 ## gniazda, zryw, nurkowanie i dwie pętle: lot i szkło latarki. Każdą pętlę gra jedna ćma gniazda (`_is_voice`), nie każda z dwunastu, więc gdy
 ## część roju siedzi, a część krąży, słychać obie.
 func present(delta: float) -> void:
+	if not e._met and not NoiseMgr.is_server():
+		return                                     # przed pierwszą paczką stan jest domyślny („śpi”), także gdy rój od dawna lata
 	var awake: bool = e.alive and e.active and e.is_inside_tree()
 	if awake:
 		if not NoiseMgr.is_server():
 			t_moth += delta
 			_stick()
 		_awake_sounds()
-	elif e.alive:
-		_asleep_sounds(delta)
 	else:
-		_slept = 0.0
+		if _was_up:
+			_settle()
+		if e.alive:
+			_asleep_sounds(delta)
+	_was_up = awake
 	var sat: bool = awake and int(e._sp) == SP_CLING
 	_loop(0, awake and not sat and _is_voice(false), delta)
 	_loop(1, sat and _is_voice(true), delta)
@@ -599,49 +607,54 @@ func _loop(i: int, on: bool, delta: float) -> void:
 	else:
 		Audio.set_loop_volume(id, db)
 
-## Zryw gra raz, gdy budzi się pierwsza ćma gniazda, w którym od chwili wszystkie śpią; nurkowanie: przy każdym początku zapowiedzi (ile naraz —
-## `audio_director.gd: VOICE`). Dołączający do gry nie słyszy zrywu roju, który już lata: nie widział go śpiącego.
+## Zryw gra raz, gdy budzi się pierwsza ćma gniazda, i znowu dopiero, gdy zaśnie całe (`_settle`); nurkowanie: przy każdym początku zapowiedzi (ile
+## naraz — `audio_director.gd: VOICE`). Dołączający do gry nie słyszy zrywu roju, który już lata: nie widział go śpiącego.
 func _awake_sounds() -> void:
-	var nest := _nest_key()
-	var now := Engine.get_physics_frames()
-	if _slept >= ROUSE_SLEPT and now - int(_awake_at.get(nest, -ROUSE_QUIET)) >= ROUSE_QUIET:
-		Audio.play_variant_at("moth_flutter", 3, e.global_position, Audio.BUS_WORLD, -2.0)
-	_slept = 0.0
-	_awake_at[nest] = now
+	if not _was_up:
+		if _saw_sleep and not _roused.has(_nest_id()):
+			Audio.play_variant_at("moth_flutter", 3, e.global_position, Audio.BUS_WORLD, -2.0)
+		_roused[_nest_id()] = true
 	if int(e._sp) == SP_DIVE and _sp_was != SP_DIVE:
 		Audio.play_variant_at("moth_dive", 2, e.global_position, Audio.BUS_WORLD, -5.0)
 	_sp_was = int(e._sp)
 
+## Zasnęła albo zginęła: gdy nie lata już żadna z gniazda, następna pobudka znowu zagra zryw.
+func _settle() -> void:
+	for m in e.get_tree().get_nodes_in_group("moths"):
+		if m != e and bool(m.alive) and (bool(m.active) or float(m._wake_in) > 0.0) and m._beh._nest_id() == _nest_id():
+			return
+	_roused.erase(_nest_id())
+
 ## Śpiące gniazdo co NEST_GAP cicho szeleści pod stropem: słychać je tylko z bliska, jak sen innych wrogów (`enemy.gd: SLEEP_SOUND_R`), a gra
 ## je jedna śpiąca ćma.
 func _asleep_sounds(delta: float) -> void:
-	_slept += delta
+	_saw_sleep = true
 	_sp_was = 0
 	if _rustle_t < 0.0:
-		_rustle_t = randf_range(1.0, NEST_GAP.y)
+		_rustle_t = _snd_rng.randf_range(1.0, NEST_GAP.y)
 	_rustle_t -= delta
 	if _rustle_t > 0.0:
 		return
-	_rustle_t = randf_range(NEST_GAP.x, NEST_GAP.y)
+	_rustle_t = _snd_rng.randf_range(NEST_GAP.x, NEST_GAP.y)
 	var fade: float = e.sleep_fade_db(e.global_position.distance_to(Audio.listener_pos()))
 	if is_inf(fade) or not e.visible:
 		return
-	var nest := _nest_key()
 	for m in e.get_tree().get_nodes_in_group("moths"):
-		if m != e and bool(m.alive) and not bool(m.active) and m._beh._no < _no and m._beh._nest_key() == nest:
+		if m != e and bool(m.alive) and not bool(m.active) and m._beh._no < _no and m._beh._nest_id() == _nest_id():
 			return
 	Audio.play_variant_at("moth_nest", 3, e.global_position, Audio.BUS_WORLD, fade, 1.0, 0.06, e.get_instance_id())
 
-## Gniazdo ćmy; ćma spoza gniazda (testy, `--perfmobs`) jest sama dla siebie gniazdem.
-func _nest_key() -> int:
-	return int(e.get_meta("nest", -int(e.get_instance_id() % 1000000)))
+## Gniazdo ćmy na tej mapie; ćma spoza gniazda (testy, `--perfmobs`) jest sama dla siebie gniazdem.
+func _nest_id() -> String:
+	return "%d/%d" % [e.get_parent().get_instance_id() if e.get_parent() != null else 0, int(e.get_meta("nest", -int(e.get_instance_id() % 1000000)))]
 
-## Czy ta ćma gra pętlę swojego gniazda (`sat`: siedzących na szkle albo lecących): pierwsza przejmuje głos, a gdy zginie, zaśnie albo zmieni miejsce,
-## bierze go następna.
+## Czy ta ćma gra pętlę: w locie jedna z gniazda, na szkle (`sat`) jedna na latarkę, bo gniazdo może obsiąść dwie, a dwa gniazda jedną. Pierwsza
+## przejmuje głos, a gdy zginie, zaśnie albo zmieni miejsce, bierze go następna.
 func _is_voice(sat: bool) -> bool:
-	var key := _nest_key() * 2 + int(sat)
+	var key: Variant = host_id if sat else _nest_id()
 	var v = _voice.get(key)
-	if v == null or not is_instance_valid(v) or not bool(v.alive) or not bool(v.active) or not (v as Node).is_inside_tree() or (int(v._sp) == SP_CLING) != sat:
+	if v == null or not is_instance_valid(v) or not bool(v.alive) or not bool(v.active) or not (v as Node).is_inside_tree() \
+			or (int(v._sp) == SP_CLING) != sat or (sat and int(v._beh.host_id) != host_id):
 		_voice[key] = e
 		return true
 	return v == e
@@ -652,3 +665,4 @@ func on_exit() -> void:
 		if _gain[i] > 0.0:
 			_gain[i] = 0.0
 			Audio.stop_loop("moth_%d_%d" % [i, e.get_instance_id()])
+	if _was_up: _settle()

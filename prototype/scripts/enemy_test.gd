@@ -442,7 +442,7 @@ func _test_moth_swarm() -> void:
 		nest_ms.append(nm)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var voices := nest_ms.filter(func(m) -> bool: return bool(m._beh._loop_on)).size()
+	var voices := nest_ms.filter(func(m) -> bool: return m.alive and m._beh._gain[0] > 0.0).size()
 	check("ćma: trzepot gra jedna ćma gniazda, nie każda (%d z 3)" % voices, voices == 1)
 	var serial0: int = level._pickup_serial
 	nest_ms[0].take_hit({"amount": 5.0, "dir": Vector2.LEFT, "pos": nest_ms[0].global_position, "shooter": 0, "type": "melee"})
@@ -450,8 +450,7 @@ func _test_moth_swarm() -> void:
 	var mid_drop: int = level._pickup_serial - serial0
 	await get_tree().process_frame
 	await get_tree().process_frame
-	voices = nest_ms.filter(func(m) -> bool: return bool(m._beh._loop_on)).size()
-	check("ćma: głos gniazda przejmuje żywa ćma", voices == 1 and bool(nest_ms[2]._beh._loop_on))
+	check("ćma: głos gniazda przejmuje żywa ćma", nest_ms[2]._beh._gain[0] > 0.0)
 	nest_ms[2].take_hit({"amount": 5.0, "dir": Vector2.LEFT, "pos": nest_ms[2].global_position, "shooter": 0, "type": "melee"})
 	# rozbite gniazdo: złom i bateria 4,5 V (BATTERY_PLAN.md B1) — dwie znajdźki, żadnej przed ostatnią ćmą
 	var nest_kinds: Array = []

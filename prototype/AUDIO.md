@@ -88,7 +88,7 @@ bez crossfade'u i bez dziury w energii.
   przy śmierci; tabela gatunek → rodzina: `enemy_defs.gd` (pole `voice`) (zdemaskowany Mimik mówi głosem Ślepca).
   Ćma nie ma głosu, tylko skrzydła (raport Cma-AAA, etap 6, 1.7.1105; `bake_moth.py`, gra `enemy_moth.gd: present` u każdego gracza z samego stanu ćmy): śpiące gniazdo co 7–16 s cicho szeleści pod stropem
   (`moth_nest`, tylko z bliska, jak sen innych wrogów), zryw przy pobudce raz na gniazdo (`moth_flutter`, także w komorze strefy kopania), rój w locie (`moth_fly_loop`), nurkowanie na latarkę
-  (`moth_dive`, z nagrań: strzepywany parasol i suche liście), rój na szkle (`moth_flutter_loop`), trzask przy ciosie (`moth_crack`) i pył z kaszlem (`moth_dust`). Pętle gra jedna ćma gniazda, przejścia w 0,12 s.
+  (`moth_dive`, z nagrań: strzepywany parasol i suche liście), rój na szkle (`moth_flutter_loop`), trzask przy ciosie (`moth_crack`) i pył z kaszlem (`moth_dust`). Pętlę lotu gra jedna ćma gniazda, pętlę szkła jedna na latarkę, przejścia w 0,12 s; cios w cały rój to jeden trzask.
   Te dźwięki nie są hałasem w grze (`NoiseMgr`). Zmiażdżona kaseta w strefie kopania ma `tape_crush` (dawny trzask ćmy).
 * **Kroki** — pięta + palce, 5 wariantów × 4 powierzchnie (beton/metal modalny/ziemia z chrzęstem/woda z bąblami).
 * **Ambient** — stereo z niezależnych realizacji, okresowe; nowe emitery jednorazowe (podmuch, skrzyp, huk, zew).
