@@ -2033,13 +2033,17 @@ func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring:
 	var k := (0.6 if claw and claw_stage == 1 else 1.0) if pick else 0.55
 	var hard := String(m["hit"]) == "world"
 	var chip: Color = m["chip"]
+	var haze: Color = m["dust"]
+	if claw:                                                   # kolor cząstek jest liniowy: jasny kurz i okruchy spod pazurów świeciły przy nodze chwyconego
+		chip = Color(chip.r * 0.34, chip.g * 0.34, chip.b * 0.34)
+		haze = Color(haze.r * 0.16, haze.g * 0.16, haze.b * 0.16, haze.a)
 	var snd: Array = m["snd"]
 	out = out.normalized() if out.length() > 0.1 else Vector2.UP
 	# uderzenie: okruchy (skała — ostre i szybkie) albo grudki (ziemia, żwir — cięższe, wolniejsze)
 	Vfx.chips(lvl, at, out, chip, maxi(2, roundi(float(m["clods"]) * k)), "chip", 135.0 if hard else 90.0, Vector2(0.7, 1.5) if hard else Vector2(0.9, 2.0))
 	# pył: kilka dużych, rzadkich i powolnych plam zamiast obłoczka trafienia kuli (Vfx.puff) — ten przy postaci, w snopie latarki i aurze,
 	# dawał wyraźne jasne krążki zamiast mgiełki (zrzut 2026-11-14)
-	Vfx.burst(lvl, at + out * 3.0, m["dust"], 3, 2.0, 10.0 * k, out, 90.0, -6.0, 1.8, Vector2(7.0, 11.0) * k, false, true,
+	Vfx.burst(lvl, at + out * 3.0, haze, 3, 2.0, 10.0 * k, out, 90.0, -6.0, 1.8, Vector2(7.0, 11.0) * k, false, true,
 		{"fade": true, "explosiveness": 0.9})
 	# urobek ze stropu: drobne bryłki spadają same z siebie (bez prędkości początkowej). Bryłki, nie plamki-billboardy: te w świetle
 	# aury postaci świeciły jak świetliki (zrzut 2026-11-14)

@@ -908,7 +908,10 @@ func _mimic_revive_rpc() -> void:
 func _crash_fx() -> void:
 	Audio.play_variant_at("impact_hard", 3, global_position, Audio.BUS_WORLD, 0.0, 0.5)
 	_voice("crash")                                            # Rzeźnik: stęk po uderzeniu w ścianę; rodzaj bez `voice.crash` milczy
-	Vfx.dust(get_parent(), global_position, 1.0)
+	if _beh.has_method("rock_dust"):
+		_beh.rock_dust(global_position, 1.0)                   # Łupacz: pył w kolorze skały
+	else:
+		Vfx.dust(get_parent(), global_position, 1.0)
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(3.5)
 
@@ -1943,6 +1946,8 @@ func _die() -> void:
 ## `heard` = false: dołączający dostał go martwego w pierwszej paczce, więc głosu nie ma — zginął, zanim gracz przyszedł.
 func _death_fx(heard := true) -> void:
 	var fx := _def.get("death_fx", {}) as Dictionary        # drobny wróg (Trzosek) pada ciszej: słabszy wstrząs i mniej szczątków (domyślnie ciężki)
+	if bool(fx.get("douse", false)):
+		Vfx.extinguish(self)                                      # tutaj, a nie w zachowaniu ani w widoku: u każdego gracza i także poza kadrem
 	var snd := fx.get("sound", ["impact_flesh", 3, -4.0, 0.8]) as Array
 	Audio.play_variant_at(String(snd[0]), int(snd[1]), global_position, Audio.BUS_WORLD, float(snd[2]), float(snd[3]))
 	if heard and bool(fx.get("voice", true)):
