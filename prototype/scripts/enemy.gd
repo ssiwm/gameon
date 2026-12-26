@@ -321,7 +321,7 @@ func elite_row() -> Dictionary:
 		return {}
 	return {"kind": kind, "src": elite_source(), "pos": SessionLog.xy(global_position), "hp": roundi(maxf(hp, 0.0)), "max_hp": roundi(_max_hp), "woke": _wake_ms != 0}
 
-## Zdarzenie `elite` w dzienniku sesji: spawn / wake / kill; zwykłych wrogów nie dotyczy.
+## Zdarzenie `elite` w dzienniku sesji: spawn / wake / kill / leave (Żerca odszedł, director.gd `_cleanup`); zwykłych wrogów nie dotyczy.
 func _log_elite(what: String, extra := {}) -> void:
 	if not bool(_def.get("elite", false)) or not SessionLog.recording():
 		return
