@@ -188,7 +188,7 @@ func _test_view() -> void:
 	var deck2 := 2.0 * TILE - float(Level3D.DECK_H["-"]) * TILE          # 29,2 px: kładka 2 kafle nad podłogą (wierzch 32 px, niżej niż bark)
 	for g in [["ritual", 0.7], ["summon", 1.2], ["bless", 0.9]]:
 		var free := _gesture(String(g[0]), float(g[1]), INF, DECK_FROM)                # x: całość, y: nad kolumnami od DECK_FROM px w przód
-		if g[0] != "bless":
+		if g[0] == "summon":                         # od etapu 2 (raport Kaplan-AAA) krzyk jest skulony, a ręce nad głowę unosi tylko wezwanie
 			_check("%s bez stropu: dłonie sięgają %.1f px (wyżej niż model 44)" % [g[0], free.x], free.x > 46.0)
 		for room in [deck3, 48.0]:
 			var capped := _gesture(String(g[0]), float(g[1]), room, -INF)

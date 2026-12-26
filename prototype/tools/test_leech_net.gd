@@ -315,7 +315,13 @@ func _stay() -> void:
 	await _until(func() -> bool: return _step() >= 3, 30.0)
 	_me.global_position = Vector2(MID + 20.0, _b.surf_y - 1.0)
 	_me.velocity = Vector2.ZERO
-	var seen := await _until(func() -> bool: return int(_b.mode) == int(_b.Mode.GRAB), 40.0)
+	var audio := root.get_node("Audio")
+	var warn := [0.0]                               # wysokość zapowiedzi od razu, co klatkę: jej głos z puli dostaje potem następny dźwięk i ślad znika (na CI: 0.00)
+	var seen := await _until(func() -> bool:
+		for q in audio._pos_pool:
+			if q.get_meta("fam", "") == "leech_windup":
+				warn[0] = maxf(warn[0], q.pitch_scale)
+		return int(_b.mode) == int(_b.Mode.GRAB), 40.0)
 	var faced := not bool(_b._face_left)            # w pierwszej klatce chwytu: później zwrot i tak poprawia koniec ugryzienia
 	_check(seen and await _until(func() -> bool: return bool(_me.grabbed), 5.0), "schwytany u siebie")
 	var pinned := func() -> bool: return absf(_me.global_position.x - _b.global_position.x - float(_b.GRAB_DX)) < 3.0
@@ -323,13 +329,8 @@ func _stay() -> void:
 	var seq := int(_b.view_info()["hit_seq"])
 	_check(await _until(func() -> bool: return int(_b.view_info()["hit_seq"]) > seq, 20.0) and int(_b.view_info()["hit_push"]) == -1, "trafienie w chwycie: reakcja u klienta, w stronę lotu kuli (%d)" % int(_b.view_info()["hit_push"]))
 	_check((_b.view_info()["hit_at"] as Vector2).distance_to(HIT_AT) < 2.0, "rana u klienta w tym samym miejscu co na serwerze (%s)" % _b.view_info()["hit_at"])
-	var audio := root.get_node("Audio")
 	_check(audio.loop_playing(_b._loop_id("leech_suck_loop")) and not audio.loop_playing(_b._loop_id("leech_swim_loop")) and (audio._last_ms as Dictionary).has("leech_hurt"), "dźwięk chwytu u klienta: pętla ssania i skowyt po trafieniu, bez pętli płynięcia")
-	var pitch := 0.0
-	for q in audio._pos_pool:
-		if q.get_meta("fam", "") == "leech_windup":
-			pitch = maxf(pitch, q.pitch_scale)
-	_check(is_equal_approx(pitch, 1.2), "zapowiedź u klienta w tempie okna z serwera (%.2f)" % pitch)
+	_check(is_equal_approx(warn[0], 1.2), "zapowiedź u klienta w tempie okna z serwera (%.2f)" % warn[0])
 	var gap := await _coil_gap(_me, RAMP + 0.5)      # cały cykl postępu: zawsze trafi na zaciśnięte zwoje
 	_check(gap.x <= COIL, "zwoje przy ofierze na jej własnym obrazie (najdalej %.2f m; puszczające %.2f m)" % [gap.x, gap.y])
 	var late := PackedFloat32Array()

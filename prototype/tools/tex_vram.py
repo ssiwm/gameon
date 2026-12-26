@@ -33,7 +33,8 @@ HQ_DIRS = {"fp", "faces"}
 # jak HQ_DIRS, ale tylko wybrane mapy: normalna w przestrzeni obiektu (`_osn`, skała ścian `rockskin/`) ma trzy równorzędne kanały,
 # więc nie idzie jako mapa RG, a w BC1 fasetki łamały się w kostkę
 # maska blizn Trzoska (`_scars`): trzy niezależne układy w kanałach
-HQ_SUFFIXES = ("_osn", "_scars")
+# ORM Kapłana (`kaplan_Image_1`): B rozstrzyga, czy rana jest w skórze, w szacie, czy na ozdobie (progi 0,03–0,17), a BC1 ma 5 bitów na niebieski
+HQ_SUFFIXES = ("_osn", "_scars", "kaplan_Image_1")
 # roughness/mode w imporcie Godota: 0 wykryj, 1 wyłączone, 2 R, 3 G, 4 B, 5 A, 6 szarość — w ORM chropowatość leży w G
 ROUGHNESS_GREEN = 3
 # katalog z ORM świata (`Level3D.make_pbr`): tylko tu nazwa ORM i normalnej jest stała, w GLB pary wyznacza materiał

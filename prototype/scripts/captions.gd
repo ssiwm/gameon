@@ -9,9 +9,10 @@ const MIN_PRIORITY := 1              ## priorytet 0 (kroki, szelest, łuski) pom
 const NEAR_PX := 24.0                ## bliżej w poziomie: bez strzałki
 const FAR_PX := 420.0                ## dalej: dopisek „far”
 
-var _lines: Array = []               ## {base, text, t}
+var _lines: Array = []               ## {base, text, t, p}
 
-## Dodaje napis (albo odświeża ten sam) z kierunkiem względem słuchacza. Zwraca, czy coś się zmieniło.
+## Dodaje napis (albo odświeża ten sam) z kierunkiem względem słuchacza. Zwraca, czy coś się zmieniło. Gdy linii jest za dużo, wypada najmniej
+## ważna, a z równie ważnych najstarsza: strzały i łuski nie zdejmują z ekranu krzyku ani zapowiedzi ciosu.
 func push(text: String, pos: Vector2, priority: int, listener: Vector2, far_text := "  (far)") -> bool:
 	if priority < MIN_PRIORITY:
 		return false
@@ -27,10 +28,16 @@ func push(text: String, pos: Vector2, priority: int, listener: Vector2, far_text
 		if String(l["base"]) == text:
 			l["text"] = shown
 			l["t"] = LIFE_S
+			l["p"] = maxi(int(l["p"]), priority)
 			return true
-	_lines.append({"base": text, "text": shown, "t": LIFE_S})
-	while _lines.size() > MAX_LINES:
-		_lines.pop_front()
+	_lines.append({"base": text, "text": shown, "t": LIFE_S, "p": priority})
+	if _lines.size() > MAX_LINES:
+		var out := 0
+		for i in range(1, _lines.size()):
+			if int(_lines[i]["p"]) < int(_lines[out]["p"]):
+				out = i
+		_lines.remove_at(out)
+		return out != _lines.size()                       # nowy napis był najmniej ważny: na ekranie nic się nie zmieniło
 	return true
 
 ## Upływ czasu; zwraca, czy lista się zmieniła (wygasły linie).

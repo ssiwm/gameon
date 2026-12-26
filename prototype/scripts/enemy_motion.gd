@@ -5,7 +5,7 @@ const PATH := "res://art/enemy3d/motion.tres"
 const KIND := {"wolek": "smash", "rzeznik": "cleave", "slepiec": "claw", "stalker": "grab", "mimik": "jab",
 	"podsluchacz": "alarm", "kaplan": "ritual", "skoczek": "pounce", "zerca": "snatch", "trzosek": "bite", "cma": "dive"}
 const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.70], "cleave_low": [0.50, 0.70], "cleave_tight": [0.50, 0.70], "claw": [0.35, 0.46], "grab": [0.40, 0.68],
-	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "alarm": [0.90, 1.75], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "bless": [0.05, 0.85], "pounce": [0.30, 0.38],
+	"grab_hold": [0.40, 0.55], "jab": [0.40, 0.40], "morph": [0.90, 0.55], "alarm": [0.90, 1.75], "ritual": [0.70, 0.82], "summon": [1.20, 0.70], "summon_break": [0.05, 0.65], "bless": [0.05, 0.85], "mend": [0.05, 0.60], "pounce": [0.30, 0.38],
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "snap": [0.28, 0.42], "rake": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
 	"roar": [0.05, 0.80], "butcher_roar": [0.05, 0.75], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "charge_butcher": [1.00, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
@@ -98,7 +98,7 @@ const KEYS := {
 		[0.22,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 21.0,"wristL": 21.0,"claw": 1.05,"lean": 13.0,"drop": 0.06,"shift": 0.06,"head": 0.75,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
 		[0.67,{"pelvis_yaw": 0.0,"chest_yaw": 1.0,"wristR": 2.0,"wristL": 2.0,"claw": 0.25,"lean": 5.0,"drop": 0.03,"shift": 0.01,"head": 0.8,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.02,0,0)}]],
 	# Mimik (MIMIC_PLAN.md M6): chwyt z przebrania obiema rękami (pierwszy cios po demaskacji; widok trzyma pozę tuż po kontakcie przez
-	# cały chwyt, enemy3d.gd `hold_sp`) i lżejszy zwykły cios jedną ręką. Zapowiedź obu jest ta sama — klient nie wie, który przyjdzie.
+	# cały chwyt, enemy3d.gd `hold_sp`) i zwykły cios jedną ręką z góry. Klient zna rodzaj z `net_bits`, więc zapowiedzi różnią się sylwetką (etap 3).
 	"grab_hold": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
 		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
 		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
@@ -112,11 +112,14 @@ const KEYS := {
 		[-0.12,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -12.0,"wristL": -6.0,"lean": 20.0,"drop": 0.13,"head": 0.6,"hR": Vector3(0.14,0.58,0.46),"hL": Vector3(0.12,0.56,-0.46),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.16,0,0)}],
 		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 9.0,"wristR": 13.0,"wristL": 16.0,"lean": 14.0,"drop": 0.06,"head": 0.8,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18),"fR": Vector3(0.22,0,0),"fL": Vector3(-0.12,0,0)}],
 		[0.20,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 23.0,"wristL": 26.0,"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
+	# Zwykły cios: jedna ręka uniesiona wysoko nad głowę i za siebie, druga wyciągnięta przed ciałem; potem cięcie z góry na skos przez tułów.
+	# Uniesiona dłoń wystaje ponad hełm gracza, więc widać ją i w zwarciu, a z chwytem (obie ręce szeroko) nie da się jej pomylić.
 	"jab": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
-		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
-		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
-		[0.0,{"pelvis_yaw": -6.0,"chest_yaw": 18.0,"wristR": 19.0,"wristL": -9.0,"lean": 9.0,"drop": 0.03,"hR": Vector3(0.90,1.12,0.20),"hL": Vector3(0.28,1.02,-0.40)}],
-		[0.40,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 5.0,"wristL": 0.0,"lean": 3.0,"drop": 0.01,"hR": Vector3(0.40,0.92,0.32),"hL": Vector3(0.10,0.80,-0.36)}]],
+		[-0.62,{"pelvis_yaw": 6.0,"chest_yaw": -18.0,"wristR": -20.0,"wristL": -6.0,"lean": -6.0,"head": 1.1,"hR": Vector3(-0.10,1.86,0.40),"hL": Vector3(0.40,1.12,-0.34)}],
+		[-0.24,{"pelvis_yaw": 8.0,"chest_yaw": -26.0,"wristR": -30.0,"wristL": -8.0,"lean": -9.0,"head": 1.1,"hR": Vector3(-0.22,2.14,0.32),"hL": Vector3(0.50,1.10,-0.30),"fR": Vector3(-0.06,0,0),"fL": Vector3(0.10,0,0)}],
+		[0.0,{"pelvis_yaw": -8.0,"chest_yaw": 22.0,"wristR": 24.0,"wristL": -9.0,"lean": 13.0,"drop": 0.05,"hR": Vector3(0.92,1.06,0.12),"hL": Vector3(0.12,0.96,-0.44),"fR": Vector3(0.06,0,0),"fL": Vector3(0.02,0,0)}],
+		[0.16,{"pelvis_yaw": -10.0,"chest_yaw": 28.0,"wristR": 14.0,"wristL": -6.0,"lean": 15.0,"drop": 0.07,"hR": Vector3(0.70,0.62,-0.10),"hL": Vector3(0.04,0.92,-0.46),"fR": Vector3(0.08,0,0)}],
+		[0.55,{"pelvis_yaw": -2.0,"chest_yaw": 6.0,"wristR": 5.0,"wristL": 0.0,"lean": 4.0,"drop": 0.02,"hR": Vector3(0.36,0.80,0.26),"hL": Vector3(0.08,0.80,-0.38)}]],
 	# Alarm Podsłuchacza (raport Podsluchacz-AAA, etap 2), trzy czytelne kroki: „usłyszał” (0,09 s: przykurcz, dłonie podrywają się pod pierś,
 	# ciało zamiera do jednej trzeciej zapowiedzi), wdech (klatka w tył, łokcie za plecy, głowa w górę) i krzyk (klatka rzuca się w przód,
 	# twarz w górę, jedna ręka nisko przed ciałem, druga odrzucona za plecy: rozpiętość widać z boku). Dłonie zostają poniżej barków, więc nie zasłaniają twarzy ani uszu i mieszczą się pod niską kładką.
@@ -133,23 +136,37 @@ const KEYS := {
 		[0.52,{"pelvis_yaw": -6.0,"chest_yaw": 11.0,"wristR": 20.0,"wristL": 20.0,"claw": -0.34,"lean": 23.0,"drop": 0.080,"shift": 0.08,"head": 2.45,"hR": Vector3(0.56,0.74,0.62),"hL": Vector3(-0.46,0.96,-0.72),"fR": Vector3(0.16,0,0),"fL": Vector3(-0.12,0,0)}],
 		[0.76,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 8.0,"wristL": 8.0,"claw": -0.18,"lean": 17.0,"drop": 0.070,"shift": 0.06,"head": 2.00,"hR": Vector3(0.44,0.68,0.54),"hL": Vector3(-0.32,0.86,-0.62),"fR": Vector3(0.13,0,0),"fL": Vector3(-0.1,0,0)}],
 		[0.88,{"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": -4.0,"wristL": -4.0,"claw": 0.10,"lean": 14.0,"drop": 0.060,"shift": 0.02,"head": 0.80,"hR": Vector3(0.20,0.66,0.44),"hL": Vector3(-0.08,0.72,-0.46),"fR": Vector3(0.06,0,0),"fL": Vector3(-0.05,0,0)}]],
-	"ritual": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[-0.55,{"pelvis_yaw": 2.0,"chest_yaw": -6.0,"wristR": -18.0,"wristL": -9.0,"claw": -0.12,"lean": -3.0,"hR": Vector3(0.14,1.72,0.30),"hL": Vector3(0.14,1.72,-0.30)}],
-		[-0.18,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -26.0,"wristL": -18.0,"claw": -0.34,"lean": -7.0,"hR": Vector3(0.18,1.84,0.25),"hL": Vector3(0.18,1.84,-0.25)}],
-		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": 16.0,"wristL": 12.0,"claw": -0.22,"lean": -12.0,"hR": Vector3(0.62,1.46,0.60),"hL": Vector3(0.62,1.46,-0.60)}],
-		[0.30,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 8.0,"wristL": 5.0,"claw": 0.1,"lean": -6.0,"hR": Vector3(0.46,1.35,0.50),"hL": Vector3(0.46,1.35,-0.50)}]],
-	# Kapłan wzywa (ELITE_PLACEMENT_PLAN.md K4): ręce szeroko w górę, głowa odchylona, potem zamach ku ziemi, po którym Trzoski idą z ciemności.
+	# Kapłan krzyczy (raport Kaplan-AAA etap 2): zwija się — ugięte nogi, dłonie przy piersi, głowa w dół — i gwałtownie się otwiera, jedna ręka
+	# w przód, druga w tył. Do 1.7.1074 unosił obie dłonie nad głowę jak przy wezwaniu, choć na krzyk trzeba uciekać, a na wezwanie strzelać.
+	"ritual": [[-1.0,{"lean": 1.0,"drop": 0.0,"shift": 0.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
+		[-0.60,{"pelvis_yaw": -2.0,"chest_yaw": 4.0,"wristR": -10.0,"wristL": -10.0,"claw": 0.5,"lean": 21.0,"drop": 0.11,"shift": -0.03,"head": -0.2,"hR": Vector3(0.24,1.20,0.16),"hL": Vector3(0.22,1.18,-0.16)}],
+		[-0.16,{"pelvis_yaw": -4.0,"chest_yaw": 7.0,"wristR": -16.0,"wristL": -16.0,"claw": 0.8,"lean": 28.0,"drop": 0.17,"shift": -0.05,"head": -0.5,"hR": Vector3(0.20,1.14,0.12),"hL": Vector3(0.18,1.12,-0.12)}],
+		[0.0,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": 14.0,"wristL": 14.0,"claw": -0.40,"lean": -15.0,"drop": 0.0,"shift": 0.05,"head": 0.5,"hR": Vector3(0.82,1.40,0.62),"hL": Vector3(-0.64,1.30,-0.66)}],
+		[0.30,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 8.0,"wristL": 8.0,"claw": -0.2,"lean": -8.0,"drop": 0.02,"shift": 0.03,"head": 0.7,"hR": Vector3(0.66,1.24,0.56),"hL": Vector3(-0.48,1.16,-0.60)}]],
+	# Kapłan wzywa (ELITE_PLACEMENT_PLAN.md K4): wyprostowany, ręce wysoko i szeroko, w literę V także z boku; potem zamach ku ziemi, po którym
+	# Trzoski idą z ciemności.
 	"summon": [[-1.0,{"lean": 1.0,"drop": 0.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[-0.72,{"pelvis_yaw": 2.0,"chest_yaw": -5.0,"wristR": -13.0,"wristL": -10.0,"claw": -0.1,"lean": -2.0,"hR": Vector3(0.02,1.30,0.52),"hL": Vector3(0.02,1.30,-0.52)}],
-		[-0.38,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -22.0,"wristL": -17.0,"claw": -0.3,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.02,1.92,0.40),"hL": Vector3(-0.02,1.92,-0.40)}],
-		[-0.12,{"pelvis_yaw": 5.0,"chest_yaw": -12.0,"wristR": -27.0,"wristL": -22.0,"claw": -0.35,"lean": -11.0,"head": 1.3,"hR": Vector3(0.0,2.02,0.34),"hL": Vector3(0.0,2.02,-0.34)}],
+		[-0.72,{"pelvis_yaw": 2.0,"chest_yaw": -5.0,"wristR": -13.0,"wristL": -10.0,"claw": -0.1,"lean": -2.0,"hR": Vector3(0.26,1.42,0.52),"hL": Vector3(-0.22,1.42,-0.52)}],
+		[-0.38,{"pelvis_yaw": 4.0,"chest_yaw": -9.0,"wristR": -22.0,"wristL": -17.0,"claw": -0.3,"lean": -5.0,"head": 1.2,"hR": Vector3(0.36,1.92,0.42),"hL": Vector3(-0.34,1.94,-0.42)}],
+		[-0.12,{"pelvis_yaw": 5.0,"chest_yaw": -12.0,"wristR": -27.0,"wristL": -22.0,"claw": -0.35,"lean": -7.0,"head": 1.3,"hR": Vector3(0.40,1.99,0.38),"hL": Vector3(-0.38,2.01,-0.38)}],
 		[0.0,{"pelvis_yaw": -5.0,"chest_yaw": 13.0,"wristR": 23.0,"wristL": 17.0,"claw": 0.6,"lean": 17.0,"drop": 0.12,"head": 0.7,"hR": Vector3(0.72,0.52,0.50),"hL": Vector3(0.72,0.52,-0.50)}],
 		[0.30,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 8.0,"wristL": 7.0,"claw": 0.28,"lean": 14.0,"drop": 0.10,"hR": Vector3(0.66,0.60,0.50),"hL": Vector3(0.66,0.60,-0.50)}]],
-	# Kapłan leczy: spokojnie unosi prawą rękę ku watasze. Klatka kontaktu to zwykła poza, bo gest startuje od razu z `trigger`, bez zapowiedzi.
-	"bless": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
+	# Przerwane wezwanie (raport Kaplan-AAA etap 2): głowa i barki odrzucone w tył, ręce rozrzucone na boki — odwrotnie niż skłon w przód po udanym.
+	"summon_break": [[-1.0,{"lean": 1.0,"drop": 0.0,"shift": 0.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
+		[0.0,{"pelvis_yaw": 4.0,"chest_yaw": -8.0,"claw": -0.3,"lean": -14.0,"shift": -0.03,"head": 0.0,"hR": Vector3(0.48,1.72,0.62),"hL": Vector3(-0.52,1.74,-0.62)}],
+		[0.16,{"pelvis_yaw": 7.0,"chest_yaw": -15.0,"wristR": 20.0,"wristL": 20.0,"claw": -0.45,"lean": -36.0,"drop": 0.06,"shift": -0.12,"head": -0.3,"hR": Vector3(0.52,1.24,0.86),"hL": Vector3(-0.74,1.30,-0.86)}],
+		[0.44,{"pelvis_yaw": 4.0,"chest_yaw": -8.0,"wristR": 10.0,"wristL": 10.0,"claw": -0.2,"lean": -20.0,"drop": 0.07,"shift": -0.06,"head": -0.2,"hR": Vector3(0.38,0.94,0.70),"hL": Vector3(-0.52,0.96,-0.70)}],
+		[0.76,{"pelvis_yaw": 0.0,"chest_yaw": 0.0,"wristR": 0.0,"wristL": 0.0,"claw": 0.1,"lean": 7.0,"drop": 0.05,"shift": 0.0,"head": 0.3,"hR": Vector3(0.18,0.80,0.44),"hL": Vector3(-0.06,0.80,-0.44)}]],
+	# Kapłan leczy: unosi jedną rękę, od razu i wysoko. Klatka kontaktu to zwykła poza, bo gest startuje od razu z `trigger`, bez zapowiedzi.
+	"bless": [[-1.0,{"lean": 1.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
+		[0.0,{"lean": 1.0,"head": 0.8,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
+		[0.31,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": -16.0,"wristL": 3.0,"claw": -0.24,"lean": -3.0,"head": 1.1,"hR": Vector3(0.62,1.58,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
+		[0.66,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": -9.0,"wristL": 1.0,"claw": -0.15,"lean": -3.0,"head": 1.1,"hR": Vector3(0.66,1.66,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
+	# Leczenie między pełnymi gestami (co 1 s): ta sama ręka, tylko do piersi.
+	"mend": [[-1.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
 		[0.0,{"lean": 1.0,"hR": Vector3(0.05,0.76,0.35),"hL": Vector3(0.05,0.76,-0.35)}],
-		[0.35,{"pelvis_yaw": -4.0,"chest_yaw": 10.0,"wristR": -16.0,"wristL": 3.0,"claw": -0.24,"lean": -2.0,"hR": Vector3(0.85,1.28,0.30),"hL": Vector3(0.06,0.80,-0.36)}],
-		[0.68,{"pelvis_yaw": -3.0,"chest_yaw": 8.0,"wristR": -9.0,"wristL": 1.0,"claw": -0.15,"lean": -2.0,"hR": Vector3(0.88,1.34,0.30),"hL": Vector3(0.06,0.80,-0.36)}]],
+		[0.24,{"chest_yaw": 6.0,"wristR": -12.0,"claw": -0.2,"lean": -1.0,"hR": Vector3(0.52,1.20,0.28),"hL": Vector3(0.06,0.78,-0.35)}],
+		[0.60,{"chest_yaw": 5.0,"wristR": -8.0,"claw": -0.12,"lean": -1.0,"hR": Vector3(0.50,1.18,0.28),"hL": Vector3(0.06,0.78,-0.35)}]],
 	# Pełzacze (enemy3d.gd `_pose_crawler`): `arm` i `leg` to wymach ramion i ud w stopniach, + = w przód (+X szkieletu). Zapowiedź —
 	# ręce cofnięte, uda podciągnięte pod tułów (dłonie i stopy i tak trzyma na gruncie IK podparcia); kontakt — wyrzut rąk w przód
 	# i odbicie udami w tył. Do 1.7.854 znak `arm` był odwrotny: Skoczek i Żerca chwytały rękami za barkami (ENEMY_POLISH_PLAN.md E1).
