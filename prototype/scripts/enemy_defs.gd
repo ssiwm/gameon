@@ -94,6 +94,7 @@ const DEFS := {
 	"mimik": {
 		"hp": 70.0, "speed": 95.0, "damage": 2, "windup": 0.4, "reach": 14.0,
 		"cooldown": 1.2, "leap": true, "hear": 0.0, "wake_near": 46.0, "sight": 220.0,
+		"stop_gap": 10.0,                                     # staje przed graczem, nie w nim (raport Mimik-AAA, zgoda autora 2026-12-26)
 		"behavior": "mimic",
 		"color": Color(0.6, 0.72, 0.6), "size": Vector2(10, 16), "hurt_h": 22.0, "knock": 50.0, "knock_mult": 0.8, "head": 0.28,
 		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3,

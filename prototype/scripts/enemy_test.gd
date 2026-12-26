@@ -3626,6 +3626,16 @@ func _test_mimic() -> void:
 	check("Mimik: 0,6 s ciemności zeruje licznik światła", is_zero_approx(b.lit_s) and not light.call(true), "licznik %.1f s" % b.lit_s)
 	check("Mimik: inni wrogowie budzą się od pierwszego snopu", t._beh.light_wakes(true) and not t._beh.light_wakes(false))
 	check("Mimik: podejście budzi z bliska jak dotąd (mnożnik 1)", is_equal_approx(b.near_mult(), 1.0))
+	# w zwarciu staje przed graczem, nie w nim, a cios dalej sięga (zgoda autora 2026-12-26)
+	var was_at: Vector2 = player.global_position
+	var steps: Array = []
+	for dx in [-12.0, -9.0, 9.0, 12.0]:
+		player.global_position = m.global_position + Vector2(dx, 0.0)
+		m._chase(player, 95.0, 0.016)
+		steps.append(signf(m.velocity.x))
+	m.velocity = Vector2.ZERO
+	player.global_position = was_at
+	check("Mimik/walka: podchodzi na 10 px i staje, w zasięgu ciosu", steps == [-1.0, 0.0, 0.0, 1.0] and b.stop_gap() < float(m._def["reach"]), str(steps))
 	# etykieta i widok
 	var label: String = b.disguise_label()
 	var col: Color = b.disguise_color()
@@ -3976,6 +3986,12 @@ func _test_mimic_downed() -> void:
 	var vi2: Dictionary = m.view_info()
 	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true and vi2.get("rise_down") == true
 			and not m.is_in_group(MIMIC.DOWNED_GROUP) and (m.bar_state()["down"] as Dictionary).is_empty() and player._revive_target() == null)
+	# strefa trafień (zgoda autora 2026-12-26): przez pierwszą połowę wstawania tam, gdzie widać ciało, czyli przy ziemi
+	var low: Array = [hurt.size.y]
+	for dt in [0.36, 0.02]:
+		b.tick_prelude(dt)
+		low.append(hurt.size.y)
+	check("Mimik/powalony: strefa trafień leży do połowy wstawania (0,375 s), potem stoi", low == [MIMIC.LYING.y, MIMIC.LYING.y, b._stand_hurt.y], str(low))
 	var grabbed: bool = b.strike(null)
 	check("Mimik/powalony: przemiana chwyta podnoszącego", grabbed and b.grab_victim == player and bool(player.grabbed))
 	b._release("", false)
@@ -3984,6 +4000,20 @@ func _test_mimic_downed() -> void:
 	# restart: znów leży (wymuszenie), bez wymuszenia wstaje do stojącego
 	m.reset_enemy()
 	check("Mimik/powalony: restart kładzie go z powrotem", not m.active and b.downed and m._sp == MIMIC.SP_DOWNED)
+	# restart w pierwszej połowie wstawania i restart leżącego, gdy już nie ma kogo udawać powalonego: stojący ma strefę stojącego
+	var after: Array = []
+	for woken in [true, false]:
+		MIMIC.set_forced(1)
+		m.reset_enemy()
+		if woken:
+			m.wake("near")
+		after.append(hurt.size.y)
+		MIMIC.set_forced(0)
+		m.reset_enemy()
+		after.append(hurt.size.y)
+	check("Mimik/powalony: restart zmienia go w stojącego razem ze strefą trafień", after == [MIMIC.LYING.y, b._stand_hurt.y, MIMIC.LYING.y, b._stand_hurt.y], str(after))
+	MIMIC.set_forced(1)
+	m.reset_enemy()
 	MIMIC.set_forced(0)
 	b._mode_t = 0.0
 	m.global_position = pos
@@ -4098,7 +4128,21 @@ func _test_mimic_morph() -> void:
 	gap._present_tick(0.016)
 	var gv: Dictionary = gap.view_info()
 	gap.queue_free()
+	# klient: strefa trafień wstaje w tej samej chwili co u serwera, także gdy zgubił początek przemiany; stojący nie kładzie się wcale
+	var rise: Array = []
+	for was in [1, 2, 0]:
+		var up := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+		up.set_physics_process(false)
+		up.set_process(false)
+		for left in [0.0, 0.89, 0.54, 0.51]:            # s do końca przemiany (0,9 s); 0 — jeszcze przebrany
+			up._sync(up.global_position, 50.0, left > 0.0, true, left > 0.0, [0, b.SP_CORPSE, b.SP_DOWNED][was] if left == 0.0 else 0, -1, 1.0, left, 0.9, true, (2 | was << 2) if left > 0.0 else 0, 0)
+			if left < 0.89 and left > 0.0:
+				up._beh._seen_active = 0                    # zgubiona paczka: czas od demaskacji bierze z migawki
+			up._present_tick(0.0)
+			rise.append(up._hit_shape.size.y < 6.0)
+		up.queue_free()
 	NoiseMgr._mp = own
+	check("Mimik/przemiana: klient, strefa trafień zwłok i powalonego leży do połowy wstawania", rise.slice(4) == [true, true, true, false, false, false, false, false] and rise.slice(1, 4) == [true, true, false], str(rise))
 	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
 			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
 	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)
@@ -4113,6 +4157,7 @@ func _test_mimic_morph() -> void:
 	var zone := [back._hit_shape.size.y]
 	back.wake("near")
 	back._present_tick(0.016)
+	back._beh.tick_prelude(0.4)
 	zone.append(back._hit_shape.size.y)
 	back.global_position += Vector2(12.0, -9.0)      # wrócił „do domu” z dopuszczalnym odchyleniem i zasnął
 	back._patrolled = true

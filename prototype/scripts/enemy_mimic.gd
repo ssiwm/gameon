@@ -7,7 +7,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## Mimik-zwłoki (M5, `become_corpse`): leży w gnieździe zwłok z danych mapy (corpse.gd), w tej samej pozie i stroju co prawdziwe ciało —
 ## widok rysuje go jako zwłoki (corpse3d.gd), bez plamy krwi pod ciałem. Nie woła i nie ma etykiety. Demaskuje go: przeszukiwanie
 ## (po corpse.gd MIMIC_GRAB_S), przejście tuż nad nim (OVER_PX, także bot), trafienie, CORPSE_LIGHT_S ciągłego snopu.
-## Leżąc ma niskie ciało i strefę trafień (LYING), po demaskacji wraca do stojących.
+## Leżąc ma niskie ciało i strefę trafień (LYING); po demaskacji wraca do stojących w połowie wstawania (RISE_LOW_S).
 ##
 ## Chwyt z przebrania (M6): pierwszy cios w ciągu GRAB_READY_S po demaskacji to chwyt (`strike`) — przemiana bez celu chwyta tego, kto stoi
 ## przy nim (przeszukujący zwłoki), zwykła zapowiedź swój cel. Chwycony jest przypięty jak u Pijawki (`player.grabbed`: może strzelać i bić),
@@ -63,6 +63,7 @@ const MORPH_S := 0.9                 ## s przemiany po demaskacji (zapowiedź be
 const MORPH_DMG := 1.25              ## mnożnik przyjmowanych obrażeń w czasie przemiany
 const LOPE_S := 1.5                  ## s zrywu po przemianie
 const LOPE_SPEED := 110.0            ## px/s w zrywie (zwykle 95, jak gracz)
+const RISE_LOW_S := 0.375            ## s od demaskacji leżącego, przez które strefa trafień i ciało ruchu dalej leżą: pierwsza połowa wstawania
 const RISE_S := 0.75                 ## s wstawania Mimika-zwłok w widoku (corpse3d.gd `rise`); potem widać model wroga
 const ECHO_DELAY := 0.5              ## s od krzyku gracza do echa (M8)
 const ECHO_JITTER := 0.08            ## s rozrzutu opóźnienia (echo nie brzmi jak automat)
@@ -109,6 +110,7 @@ var _view_morph := false     ## klient: trwa przemiana (`net_bits`) — dołącz
 var _was := 0                ## przebranie w chwili demaskacji: 0 stojący, 1 zwłoki, 2 powalony (klient: z `net_bits`)
 var _view_aim := 0           ## klient: numer gracza, którego Mimik trzyma albo zaraz chwyci (`_number`); 0 = nikt
 var _view_turn := 0          ## klient: numer gracza, do którego Mimik odwraca się w przemianie
+var _low_rise := false       ## serwer: demaskacja leżącego, jeszcze nisko
 var _low_view := false       ## klient: strefa trafień leżącego (serwer przestawia ją sam)
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
@@ -190,6 +192,7 @@ func reset() -> void:
 	morph_t = 0.0
 	lope_t = 0.0
 	_morph_hit = false
+	_low_rise = false
 	if corpse != null:
 		_lie(true)
 	lure_t = 4.0
@@ -203,9 +206,8 @@ func reset() -> void:
 	_echo_view = 0.0
 	if not _nest:
 		downed = false                         # `e._sp` wyzerował reset wroga — przebranie od nowa (gracze po wipe'ie stoją na starcie)
-		if corpse != null:
-			corpse = null
-			_lie(false)
+		corpse = null
+		_lie(false)
 		if NoiseMgr.is_server() and e.is_inside_tree():
 			_set_mode(want_mode(), false)
 	_mode_t = MODE_EVERY
@@ -215,14 +217,13 @@ func on_wake() -> void:
 	echo_t = -1.0                              # obudzony nie odpowiada już echem
 	_log_reveal(String(e.wake_cause))
 	_was = 1 if corpse != null else (2 if downed else 0)
+	_low_rise = _was != 0
 	if corpse != null:
-		_lie(false)
 		e._facing = -1.0 if bool(corpse.flip) else 1.0      # zwłoki leżą głową za plecami: wstaje przodem do stóp (corpse3d.gd `rise`)
 	if e._sp == SP_CORPSE:
 		e._sp = 0                              # ciało `Y` zostaje w `corpse` (wstawanie i strój w widoku), przebranie się skończyło
 	elif downed:
 		downed = false
-		_lie(false)
 		e._sp = 0
 		e._facing = _down_flip                 # widok położył go z tym kierunkiem (view3d `_sync_downed`) — wstaje przodem do stóp
 	NoiseMgr.add_noise(6.0, e.global_position, "enemy")
@@ -460,8 +461,8 @@ func alarm_wakes() -> bool:
 func damage_mult() -> float:
 	return MORPH_DMG if morph_t > 0.0 else 1.0
 
-## Odstęp w zwarciu (px między środkami ciał: tak liczy go `_chase`). Pole `stop_gap` w enemy_defs.gd czeka na decyzję autora: 10 px odsłania ciało, ale uciekający
-## obrywa wtedy rzadziej (raport Mimik-AAA etap 3).
+## Odstęp w zwarciu (px między środkami ciał: tak liczy go `_chase`). Przy 3 px stał w graczu, który zasłaniał mu ręce; przy 10 px widać zamach, a kto odskoczy
+## zaraz po zapowiedzi, obrywa rzadziej (raport Mimik-AAA, etap 7: pomiar na trzech poziomach).
 func stop_gap() -> float:
 	return float(e._def.get("stop_gap", 3.0))
 
@@ -503,9 +504,10 @@ func present(delta: float) -> void:
 		corpse = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
 	_sound(delta)
 	var dn: bool = act == 0 and e.alive and e._sp == SP_DOWNED
-	if not srv and _low_view != (act == 0 and (corpse != null or dn)):
+	var rising: bool = act == 1 and e.alive and _was != 0 and _view_since >= 0.0 and _view_since < RISE_LOW_S
+	if not srv and _low_view != (rising or act == 0 and (corpse != null or dn)):
 		_low_view = not _low_view
-		_lie(_low_view)                        # po demaskacji strefa trafień wstaje także u klienta
+		_lie(_low_view)                        # w połowie wstawania strefa trafień wstaje także u klienta
 	elif srv and act == 0 and corpse != null and e.alive and e._hit_shape.size != LYING:
 		_lie(true)                             # wrócił do domu i znów udaje zwłoki: leży dokładnie tam, gdzie widać ciało (zasypia do 14 px od domu
 		e.global_position = corpse.global_position      # albo tam, gdzie utknął), u hosta i klienta
@@ -854,6 +856,9 @@ func tick_prelude(delta: float) -> void:
 	grab_ready = maxf(0.0, grab_ready - delta)
 	if morph_t > 0.0:
 		morph_t -= delta
+		if _low_rise and morph_t <= MORPH_S - RISE_LOW_S:
+			_low_rise = false
+			_lie(false)
 		if morph_t <= 0.0:
 			lope_t = LOPE_S
 			_loping = true
