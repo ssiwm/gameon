@@ -432,8 +432,8 @@ static func moth_break(who: Node2D, amount: int, from: float) -> void:
 	if seen.is_empty():
 		return
 	var out := Vector2(-signf(from), -0.35).normalized()
-	burst(who.get_parent(), who.global_position, _moth_tint(seen[1], Color(0.80, 0.68, 0.46, 0.85)), amount, 6.0, 48.0, out, 75.0 if from != 0.0 else 180.0, 13.0, 1.7,
-		Vector2(0.010, 0.026), false, true, {"mesh": "moth_scale", "at": seen[0], "layer": seen[2], "damp": 26.0, "fade": true})
+	burst(who.get_parent(), who.global_position, _moth_tint(seen[1], Color(0.80, 0.68, 0.46, 0.85)), amount, 6.0, 42.0, out, 75.0 if from != 0.0 else 180.0, 13.0, 1.7,
+		Vector2(0.010, 0.026), false, true, {"mesh": "moth_scale", "at": seen[0], "layer": seen[2], "damp": 32.0, "fade": true})
 	burst(who.get_parent(), who.global_position, _moth_tint(seen[1], Color(0.52, 0.40, 0.25)), 3, 12.0, 46.0, out, 60.0 if from != 0.0 else 180.0, 26.0, 1.5,
 		Vector2(0.025, 0.055), false, true, {"mesh": "moth_scrap", "at": seen[0], "layer": seen[2], "damp": 14.0})
 

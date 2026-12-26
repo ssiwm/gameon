@@ -103,7 +103,7 @@ const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się
 var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
 const MOTH_SCARE := Vector3(1.3, 0.20, 0.42)       ## cios w rój: m od zabitej, w których ocalałe pryskają, i jak daleko (najmniej, najwięcej)
 const MOTH_SCARE_S := 0.6                 ## s: odskok i powrót
-const MOTH_FLING := 0.28                  ## m: tyle cios odrzuca zabitą w bok
+const MOTH_FLING := 0.45                  ## m: najdalej tyle cios odrzuca zabitą w bok, każdą inaczej
 var _moth_scares: Array = []              ## [miejsce [m], chwila] śmierci w roju; ocalałe obok pryskają (`_moth_scare`)
 const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od pięciu ćm)
 const MOTH_GLOW_S := 0.12                 ## s: szkło pod ćmami rozpala się i gaśnie razem z żarówką
@@ -2392,6 +2392,10 @@ func _sync_enemies(delta: float) -> void:
 					died.x += fling / PX
 				_moth_layer(e, st, false)
 			var drop := corpse_drop(src, died)
+			if drop <= 0.01 and float(st.get("moth_fling", 0.0)) != 0.0:                   # nie ma dokąd spaść (przy ziemi albo odrzut na stopień): bez ślizgu po gruncie
+				died.x -= float(st["moth_fling"]) / PX
+				st["moth_fling"] = 0.0
+				drop = corpse_drop(src, died)
 			if kd == "cma" and drop > 0.0:
 				drop += minf(Level3D.wade_at(_wade, died + Vector2(0.0, drop / PX)), Level3D.LIQUID_SINK)      # opada na taflę, a nie na krawędź kafla nad nią
 			e.call("die", float(info.get("hit_from", 0)), drop, float(st["vy"]))
@@ -13173,7 +13177,8 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 		e.set("moth_lamp", Vector4.ZERO)
 		if not st.has("moth_dead"):
 			return at
-		var flung := float(st.get("moth_fling", 0.0)) * (1.0 - exp(-5.0 * float(e.get("_dead_t"))))
+		var land := float(e.get("_land_t"))                             # odrzut kończy się razem z upadkiem, dokładnie nad policzonym gruntem
+		var flung := float(st.get("moth_fling", 0.0)) * (1.0 - exp(-5.0 * minf(float(e.get("_dead_t")), land))) / maxf(1.0 - exp(-5.0 * land), 0.001)
 		return (st["moth_dead"] as Vector3) + Vector3(flung, -float(e.call("death_drop")), 0.0)
 	var no := int(info.get("seat", 0))
 	var own := fposmod(float(no) * 0.618034, 1.0)
@@ -13293,8 +13298,10 @@ func _moth_scare(st: Dictionary, at: Vector3, own: float) -> Vector3:
 func _moth_fling(src: Node2D, at: Vector2, from: float, no: int) -> float:
 	if from == 0.0:
 		return 0.0
-	var want := -signf(from) * MOTH_FLING * lerpf(0.4, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
-	var hit := src.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), 1))
+	var want := -signf(from) * MOTH_FLING * lerpf(0.15, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
+	var q := PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), 1)
+	q.hit_from_inside = true                                         # szkło w ścianie: żadnego odrzutu, także na drugą stronę cienkiej ściany
+	var hit := src.get_world_2d().direct_space_state.intersect_ray(q)
 	return (want if hit.is_empty() else signf(want) * maxf(absf((hit["position"] as Vector2).x - at.x) - 2.0, 0.0)) * PX
 
 ## Gdzie widać Ćmę `src` [m] i w jakiej jest odmianie barwy: skąd sypią się łuski (`Vfx.moth_break`). Pusta, gdy nie ma jej w kadrze.

@@ -1,5 +1,5 @@
 extends SceneTree
-## Ćma w sieci (raport Cma-AAA etapy 1 i 2): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
+## Ćma w sieci (raport Cma-AAA etapy 1, 2, 4 i 5): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
 ##  - u hosta, u klienta i u dołączającego model każdej ćmy trzyma się w biegu prawdziwego SpotLight3D tej latarki (dawniej u klienta ciągnęły się
 ##    ok. metra za bronią), a pozycja w symulacji jest przy szkle;
 ##  - przesłonięcie szkła (`moth_cover`) jest pełne u hosta i u klienta przez cały bieg;
@@ -8,6 +8,7 @@ extends SceneTree
 ##  - restart misji z żywym rojem na szkle: u klienta każda ćma od razu śpi w gnieździe, bez drogi przez mapę;
 ##  - zwykłe zaśnięcie: u klienta żadna nie przelatuje obok gniazda;
 ##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
+##  - po ciosie klient widzi rozprysk każdej zabitej przy latarce, snop odzyskuje od razu, a łup z gniazda leży obok niego.
 ## Uruchamia `test_net_session.sh`.
 const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
 const HOP_MAX := 0.55          ## …i tej w podlocie
@@ -216,15 +217,41 @@ func _client() -> void:
 	_check(low == 12, "klient: przesłonięcie pełne przez cały bieg (min. %d)" % low)
 	_check(joined > 0, "klient: trzeci gracz dołączył w trakcie biegu")
 	_cutting = true
+	var v := _m.get_node("View3D")
+	var puffs: Array[int] = []
+	var lag := 0
+	var astray := 0.0
+	var loot: Array[int] = []
 	for i in CUTS:
 		p.battery = 180.0
 		await _until(func() -> bool: return int(p.moth_cover) == 12 and nest.all(func(e) -> bool: return e.alive), 12.0)
 		Input.action_press("move_left" if i % 2 == 0 else "move_right")
 		await create_timer(0.45).timeout
+		var seq: int = v.stat_burst_seq
+		var had := get_nodes_in_group("pickups").size()
 		p.weapons.try_melee()
-		await create_timer(0.45).timeout
+		var end := Time.get_ticks_msec() + 450
+		var dead := 0
+		var bright := 0
+		var mine := {}
+		while Time.get_ticks_msec() < end:
+			await process_frame
+			for b: Array in v._burst_busy:
+				var sm := ((b[0] as CPUParticles3D).mesh as QuadMesh).material as ShaderMaterial if (b[0] as CPUParticles3D).mesh is QuadMesh else null
+				if int(b[0].get_meta("seq", 0)) <= seq or sm == null or not float(sm.get_shader_parameter("glint") if sm.get_shader_parameter("glint") != null else 0.0) > 0.0 or mine.has(b[0]): continue
+				mine[b[0]] = true
+				astray = maxf(astray, absf((b[0] as Node3D).position.x - p.view_pos().x * PX))
+			if nest.any(func(e) -> bool: return e.alive): continue
+			dead += 1
+			if bright == 0 and int(p.moth_cover) == 0: bright = dead
+		puffs.append(mine.size())
+		lag = maxi(lag, bright if bright > 0 else 999)
+		loot.append(get_nodes_in_group("pickups").size() - had)
 		for k in ["move_left", "move_right"]: Input.action_release(k)
 		await create_timer(0.6).timeout
+	_check(puffs.min() == 12 and astray < 2.5, "klient: po każdym ciosie widzi łuski każdej zabitej, przy sobie (%s, najdalej %.1f m)" % [str(puffs), astray])
+	_check(lag <= 3, "klient: snop wraca od razu po śmierci roju (po %d klatkach)" % lag)
+	_check(loot.max() >= 1, "klient: widzi łup z rozbitego gniazda (%s)" % str(loot))
 	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
 	await _restart(p, nest)
 	p.flashlight = true
