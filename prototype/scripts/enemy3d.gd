@@ -324,7 +324,12 @@ const SPEC := {
 	# Światło oczu jak u Skoczka: krótkie, tylko na ciało i graczy, bez mgły (raport Zerca-AAA O6; bez `eye_light` paliło 2,6 m podłogi i mgłę)
 	# Porwanie i walka (raport Zerca-AAA etap 3): `veil` — wyłania się z mroku w chwili porwania i rozpływa po posiłku (1/s: w przód, z powrotem; VEIL_FRAG
 	# jak u Stalkera); `limb_jerk`, `hit_zones` — trafienie szarpie łapą i głową, ale go nie zatrzymuje
-	"zerca": {"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back",
+	# Skóra i rany (etap 4): do sześciu ran na ciele i jedna na czaszce, które rosną głównie ze spadkiem zdrowia (300 HP; `steps` — skok wielkości poniżej połowy i ćwiartki, `limb_r` — mniejsze
+	# na rękach i nogach, `run_max` — m strużki), zadyszka na końcu, `late` — ranny ma rany także u dołączającego; krew na łapach (`claw_gore`)
+	# i pysku (`maw`, `maw_at` — [przód, góra] m modelu od kości głowy) ze stanu serwera (enemy_devourer.gd `net_bits`)
+	"zerca": {"wet": [0.9, 0.26, 0.8, 1.4], "sheen": 0.024, "claw_gore": [0.13, 0.17, 0.21], "maw": [0.14, 0.21], "maw_at": [0.40, -0.03], "claw_tip": 0.9,
+		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 1, "ragged": true, "always": true, "flesh": true, "near": true, "late": true, "skull": 0.30, "skull_r": 0.9, "max": 7, "limb_r": 0.62, "r": 0.075, "deepen": [1.05, 1.15], "grow": 0.5, "steps": [[0.5, 0.2], [0.25, 0.2]], "run_max": 0.32, "low": [0.12, 0.40], "breath": [1.4, 0.8], "drip": [1.6, 3.0, 1.5], "lift": 1.5},
+		"veil": [5.0, 3.6], "wall_bands": true, "load_ease": [0.1, 0.035], "rim": 0.05, "hit_zones": {"head": [26.0, 13.0, 0.6], "heavy": [1.5, 0.0, 0.0]}, "limb_jerk": {"back": 0.2, "lift": 0.12, "dur": 0.3, "heavy": 1.5, "deg": 20.0}, "ao_strength": 0.4, "flare": 0.52, "eye_light": {"range": 1.0, "energy": 2.4, "atten": 0.8, "fog": 0.0, "at": [0.24, -0.06, 0.24]}, "fit": ["height", 30.0], "frame_h": 40.0, "cycle": 0.5, "crawler": true, "clips": true, "death_floor": true, "death_fall": "back", "tail": [-0.4, 0.8],
 		"steps": {"db": -11.0, "pitch": 0.74, "thud": -7.0, "haul": -14.0, "smear": 4.0}, "edge_feet": true,
 		"eyes": true, "eye_off": [0.38, 0.12, 0.064, 0.014], "eye_r": 0.010, "eye_lamp": true, "eye_glow": 0.0, "lamp_glow": 1.4},
 	# Galop (ENEMY_POLISH_PLAN.md E4): `cycle` z drogi łapy w podporze klipu `gallop` (88 px/s × 0,33 s = 29 px na cykl, 3 cykle na sekundę;
@@ -1590,7 +1595,7 @@ func motion_context(info: Dictionary) -> void:
 ## Restart misji u Trzoska, Skoczka, Wołka i Rzeźnika: żywy nie przechodzi przez `revive`, więc rany i krew z pyska schodzą tutaj.
 func _wash_info(info: Dictionary) -> void:
 	var n := int(info["washes"])
-	if n != _washes and not _dead:                         # martwego czyści `revive`; dołączający nie ma jeszcze ran, więc zastany licznik nic mu nie zmywa
+	if _washes >= 0 and n != _washes and not _dead:        # martwego czyści `revive`; pierwszy odczyt to licznik zastany przez dołączającego, a nie restart
 		_clear_pins()
 		_clear_wounds()
 		_clean_maw()
@@ -2027,6 +2032,8 @@ func _prepare_hull() -> void:
 	_hull = SkinHull.from_file(file, _sk, _hull_key) if file != "" else []
 	if _hull.is_empty():
 		_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
+	if _spec.has("tail"):
+		_mark_tail()
 
 ## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
 func _hull_mains() -> PackedInt32Array:
@@ -2093,6 +2100,20 @@ func _prepare_blade() -> void:
 		var want := Vector3(float(spec_blade["rest_dir"][0]), float(spec_blade["rest_dir"][1]), float(spec_blade["rest_dir"][2])).normalized()
 		var turn := Basis(Quaternion((hb * axis).normalized(), want))
 		_blade_fix = hb.inverse() * turn * hb
+
+## SPEC `tail` [x, y] (m modelu w spoczynku): skóra dalej za plecami niż x i niżej niż y to wiszący ogon. Zwłoki leżące na grzbiecie nie opierają się
+## na nim jak na kołku (Żerca wisiał 1,5 px nad ziemią): sztywny ogon wchodzi pod nimi w grunt, jak broń w dłoni zwłok nie podpiera ciała (`_weapon_skin`).
+func _mark_tail() -> void:
+	if not _weapon_cache.has(_hull_key):
+		var marks := PackedByteArray()
+		marks.resize(_hull.size())
+		for i in _hull.size():
+			var at := Vector3.ZERO
+			for influence: Array in _hull[i]:
+				at += _sk.get_bone_global_rest(influence[0]) * (influence[1] as Vector3) * float(influence[2])
+			marks[i] = int(at.x < float(_spec["tail"][0]) and at.y < float(_spec["tail"][1]))
+		_weapon_cache[_hull_key] = [marks, {}]
+	_weapon_skin = _weapon_cache[_hull_key][0]
 
 ## Próbki otoczki `_hull`, które są bronią, a nie skórą (`_weapon_skin`): wierzchołki powierzchni broni w przestrzeni kości dłoni.
 func _mark_weapon_skin(to_bone: Transform3D, vertices: PackedVector3Array) -> void:
@@ -2895,7 +2916,7 @@ const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
 const CRAWLER_DEATH_BACK := 108.0          ## stopnie: wyprostowany pełzacz (SPEC `death_fall` „back”, Żerca) pada w tył na plecy…
-const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 34.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
+const CRAWLER_DEATH_NECK := Vector3(12.0, 26.0, 8.0)   ## stopnie w tył: grzbiet, szyja i głowa padającego na plecy — zgarbiony leżał z czaszką sterczącą w górę, jakby siedział
 const CRAWLER_DEATH_TWIST := 18.0          ## …z lekkim skrętem na bok, żeby w kamerze z boku nie leżał płasko w profilu
 const FLOOR_FULL_EVERY := 0.15             ## s: pełny przebieg otoczki skóry w _floor_penetration (między nimi tylko próbki przy gruncie)
 const FLOOR_BAND := 0.15                   ## m: próbki do tylu nad najniższą zostają kandydatami do następnego pełnego przebiegu
@@ -3066,7 +3087,7 @@ var _clip_t := 0.0
 var _shouting := false                       ## krzyk w polu ochronnym (`shield` z kontraktu widoku, Podsłuchacz)
 var _fresh := 0.0                             ## s: tuż po restarcie misji żywy nie dostaje ran (`WOUND_FRESH`)
 var _just_reset := false                     ## restart w tej klatce: krzyk zgłoszony razem z nim jest sprzed restartu i nie zaczyna klipu
-var _washes := 0                             ## ostatni widziany licznik `washes` (Trzosek, Skoczek, Wołek, Rzeźnik)
+var _washes := -1                            ## ostatni widziany licznik `washes` (Trzosek, Skoczek, Wołek, Rzeźnik, Żerca); −1 — jeszcze żaden
 var _resets := -1                            ## ostatni widziany licznik restartów (`resets` z kontraktu widoku); −1 — jeszcze żaden
 var _squeeze_by := Vector3.ZERO              ## przesunięcie dłoni pod niskim stropem z ostatniej klatki (`_squeeze_pose`)
 var _hr_x := Vector4.ZERO                  ## sprężyna reakcji (HIT_SPRING_KINDS): tułów (°, + w tył), ugięcie (m), ręce (m, + w tył), biodra (m, + w tył)
@@ -3178,7 +3199,7 @@ var _blade_was := Vector3.ZERO               ## oś ostrza w poprzedniej klatce 
 var _blade_side := Vector3.ZERO              ## szerokość ostrza w poprzedniej klatce (układ wroga, `_ease_blade`)
 var _blade_late := 0.0                       ## s: jak długo ostrze goni cel dalej niż o krok (`_ease_blade`)
 var _blade_flip := 0.0                       ## strona (znak) trwającego przewrotu na drugi płaz
-var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`)
+var _weapon_skin := PackedByteArray()        ## 1 — próbka `_hull` to broń w dłoni, nie skóra (`_mark_weapon_skin`, tylko z `death_blade.rest_lean`), albo ogon (`_mark_tail`)
 var _weapon_points := {}                     ## te same próbki jako punkty w przestrzeni kości dłoni (`_fist_points`)
 var _rest_points := PackedVector3Array()     ## punkty broni zwłok, które szukają podpory (`_mark_blade_edge`)
 static var _blade_points: Dictionary = {}    ## rodzaj + model → skrajne punkty broni `_blade[3]`
@@ -3694,6 +3715,12 @@ func setup(k: String, veiled := false) -> bool:
 	_pins = null
 	if bool((_spec.get("wounds", {}) as Dictionary).get("pinned", false)):
 		_pins = VeinSkin.new() if String(_spec.get("rig", "")) == "vein" else (LeechSkin.new() if kind == "leech" else BodyWounds.new())
+		var cut: Dictionary = _spec["wounds"]
+		_pins.run_max = float(cut.get("run_max", INF))
+		if cut.has("max"):
+			_pins.limit = int(cut["max"])
+		if cut.has("deepen"):
+			_pins.deepen = Vector2(cut["deepen"][0], cut["deepen"][1])
 	var mp := model_path if model_path != "" else String(_spec.get("model", DIR + k + ".glb"))
 	if not _scene_cache.has(mp):
 		_scene_cache[mp] = load(mp) as PackedScene
@@ -3715,6 +3742,7 @@ func setup(k: String, veiled := false) -> bool:
 	if mis.is_empty() or (sks.is_empty() and deform == ""):
 		return false
 	_sk = sks[0] if not sks.is_empty() else null
+	_claw_bones.clear()
 	if _sk != null:
 		Char3D.pin_stray_roots(_sk)                      # kość bez rodzica (female_scav) idzie z tułowiem — Mimik-powalony w modelu gracza (M9)
 		_add_springs()
@@ -3947,6 +3975,8 @@ func _prepare_materials(veiled: bool) -> void:
 		_mole = MoleSkin.new()
 		code = code.replace("//WOUNDFN", MoleSkin.FN + "//WOUNDFN").replace("//WOUNDFRAG", MoleSkin.FRAG + "\t//WOUNDFRAG").replace("//VARYROUGH", MoleSkin.ROUGH) \
 			.replace("mix(sheen, 0.04, raw)", "max(mix(sheen, 0.04, raw), 0.075 * v_flesh)")
+	if _spec.has("maw_at"):                    # głowa Żercy kołysze się nad ofiarą: brzeg krwi z UV trzyma się skóry, w osiach świata po niej pełzał
+		code = code.replace("0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0)", "0.24 * sin(UV.x * 310.0 + UV.y * 170.0) * sin(UV.y * 260.0 - UV.x * 140.0)")
 	if _spec.has("claw_gore"):
 		code = code.replace("//WOUNDFN", CLAW_FN + "//WOUNDFN").replace("//WOUNDFRAG", CLAW_FRAG + "\t//WOUNDFRAG")
 	code = code.replace("//FRAG", String(DEFORM_FRAG.get(String(_spec.get("deform", "")), "")))
@@ -4538,6 +4568,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 func _pins_update(delta: float) -> void:
 	if _claw_hits != [0, 0]:
 		_claws_update()
+	if _maw > 0 and _spec.has("maw_at"):
+		_maw_update()
 	if _pins == null or _pins.count() == 0:
 		return
 	_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
@@ -4872,7 +4904,10 @@ func _pins_place() -> void:
 		for i in _pin_skin.size():                 # miejsce rany z pełnych wag skóry; kość z body_wounds.gd daje tylko kierunek spływu
 			var w: Dictionary = _pins._list[i]
 			w["at"] = _gp(int(w["bone"])).affine_inverse() * _hull_point(_pin_skin[i], poses)
-	_pins.push(_sk, _wound_mats, 1.0 + float(_spec["wounds"]["grow"]) * (1.0 - _hp_frac))
+	var grow := 1.0 + float(_spec["wounds"]["grow"]) * (1.0 - _hp_frac)
+	for s: Array in _spec["wounds"].get("steps", []):      # [zdrowie, o ile]: próg, przy którym rany wyraźnie się otwierają
+		grow += float(s[1]) * float(_hp_frac < float(s[0]))
+	_pins.push(_sk, _wound_mats, grow)
 	for i in _plate_mats:
 		if _shell & (1 << int(i)):
 			(_plate_mats[i] as ShaderMaterial).set_shader_parameter("pin_n", 0)      # rana to kula w świecie: na całej płycie obok nie ma krwi
@@ -4909,6 +4944,7 @@ const CLAW_FRAG := """for (int i = 0; i < 2; i++) {
 		}
 	}
 """
+var _claw_bones := {}                        ## „Right”/„Left” → [[kość końca pazura, jej rodzic], …] (`claws_world`)
 var _claw_hits := [0, 0]                     ## celne ciosy prawą i lewą dłonią, najwyżej tyle, ile promieni w `claw_gore`
 var _restarts := -1                              ## licznik restartów z kontraktu widoku (−1 = jeszcze nic): zmiana u żywego zmywa rany
 
@@ -4921,6 +4957,12 @@ func _body_state(info: Dictionary) -> void:
 			_pins.clear(_mats)
 			_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # kula sprzed restartu z tej samej paczki nie rani już czystego ciała
 		_restarts = life
+	if info.has("maw"):
+		_maw = mini(int(info["maw"]), (_spec["maw"] as Array).size())
+		if _maw == 0 and _maw_wet:
+			_maw_wet = false
+			for m in _mats:
+				(m as ShaderMaterial).set_shader_parameter("gore", Vector4.ZERO)
 	var now: Array = info.get("claws", _claw_hits)
 	if now[0] != _claw_hits[0] or now[1] != _claw_hits[1]:
 		_claw_hits = [now[0], now[1]]
@@ -4939,14 +4981,24 @@ func _claws_update() -> void:
 
 ## Środek końców pazurów dłoni `side` w świecie.
 func claws_world(side: String) -> Vector3:
+	if not _claw_bones.has(side):                  # szukanie po nazwie co klatkę kosztowało więcej niż reszta krwi
+		var found := []
+		for i in range(1, 5):
+			var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
+			if b >= 0:
+				found.append([b, _sk.get_bone_parent(b)])
+		_claw_bones[side] = found
+	var bones: Array = _claw_bones[side]
+	if bones.is_empty():
+		return _sk.global_transform * _gp(_b[side + "Hand"]).origin
 	var sum := Vector3.ZERO
-	var n := 0
-	for i in range(1, 5):
-		var b := _sk.find_bone("mixamorig_%sClaw%d_2" % [side, i])
-		if b >= 0:
-			sum += _gp(b).origin
-			n += 1
-	return _sk.global_transform * (sum / float(n) if n > 0 else _gp(_b[side + "Hand"]).origin)
+	var reach := float(_spec.get("claw_tip", 0.0))      # długie pazury Żercy: środek krwi bliżej ich końców, a nie na stawach
+	for c: Array in bones:
+		var tip := _gp(int(c[0])).origin
+		sum += tip
+		if reach > 0.0:
+			sum += (tip - _gp(int(c[1])).origin) * reach
+	return _sk.global_transform * (sum / float(bones.size()))
 
 ## Obwódka tuż przed ciosem: rośnie w ostatnich FLARE_LEAD s zapowiedzi (czas z symulacji, a bez niego z zegara klipu) i gaśnie po kontakcie.
 func _update_flare(anim: String) -> void:
@@ -5041,6 +5093,8 @@ func track_hits(info: Dictionary) -> int:
 					_chip_plate(info["hit_at"])
 			else:
 				add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
+		elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
+			_late_wounds(seq)
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
 		n = mini(seq - _hit_seen, HIT_BURST)
 		for i in n:
@@ -5051,6 +5105,15 @@ func track_hits(info: Dictionary) -> int:
 				trigger("hit")
 	_hit_seen = seq
 	return n
+
+## Ranny, którego ten gracz widzi pierwszy raz (dołączył w trakcie walki; SPEC `wounds.late`): miejsc dawnych trafień nie zna, więc rany siadają w stałych.
+const LATE := [Vector2(4.0, -17.0), Vector2(-3.0, -11.0), Vector2(3.0, -22.0), Vector2(4.0, -8.0), Vector2(-4.0, -19.0), Vector2(4.0, -13.0)]
+func _late_wounds(hits: int) -> void:
+	if _hp_frac >= 1.0:
+		return
+	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())):
+		add_wound(_core_spot(LATE[i], 0), 0, signf(LATE[i].x), true)
+	_pins.settle()
 
 ## Reakcja na trafienie sprężyną (HIT_SPRING_KINDS). `from_side`: −1 / +1 strona świata, z której przyszło trafienie (0 = z miejsca).
 ## `zone`: bity HIT_HEAD / HIT_HEAVY z serwera — tylko z SPEC `hit_zones` (Wołek, raport Wolek-AAA A6): trafienie w głowę szarpie głową
@@ -5721,6 +5784,11 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if cam != null and cam.global_position.distance_to(hit_w) > 0.5:
 		toward = (cam.global_position - hit_w).normalized()
+	# Komplet ran: szukanie skóry (kilka ms na kulę) nic już nie da. Ostatnie miejsce czeka na czaszkę, żeby trafienie w głowę zostawiło ślad także pod koniec walki.
+	if _pins != null and bool(cfg.get("near", false)) and _pins.count() >= _pins.shots() - int(only < 0 and not _pins.has_bone(_b["Head"])):
+		_pins.deepen_near(_sk, hit_w, toward)
+		wounds_added += 1
+		return true
 	var to_w := me * _transform_under(_sk, self)
 	var soft := _skin_spot(data["soft"], hit_w, toward, to_w, zone & HIT_HEAD != 0) if data.has("soft") else {}
 	var best := -INF
@@ -5834,7 +5902,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 			best_bone = seen[4]
 			best_at = seen[5]
 	if uv.x < 0.0:
-		return false
+		return core and bool(cfg.get("always", false)) and add_wound(at, zone, from_side)      # wąska talia Żercy bywa obok osi kręgosłupa: najbliższa skóra
 	if skinned:                                    # jedna kość to przybliżenie: przy barku i łokciu skóra leży do 0,5 m dalej, więc wybiera miejsce z pełnych wag
 		best = -INF
 		var poses := {}
@@ -5856,7 +5924,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		if not hold.is_empty() and soft.is_empty():
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		var had := _pins.count()
-		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else 1.0) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
 		if _pins.count() > had:
 			var plate := best_surf - 1 if best_surf > 0 else _plate_over(data, best_v, float(cfg["r"]) * (1.0 + float(cfg.get("grow", 0.0))))
 			if plate >= 0:
@@ -6095,6 +6163,10 @@ func _push_wound_dirs() -> void:
 func _is_forearm(bone: int) -> bool:
 	var n := String(_sk.get_bone_name(bone))
 	return n.contains("ForeArm") or n.contains("Hand") or n.contains("Claw")
+
+func _is_limb(bone: int) -> bool:
+	var n := String(_sk.get_bone_name(bone))
+	return _is_forearm(bone) or n.ends_with("Arm") or n.contains("Leg") or n.contains("Foot") or n.contains("Toe")
 
 ## Punkt trafienia na ciele (SPEC `wounds.core`; wymaga też `flexed` i `step`). Kula daje brzeg prostokąta strefy, czyli tylko wysokość i stronę, a w postawie Ślepca jest tam przed
 ## brzuchem luźna pętla przepaski: rana lądowała na niej i ciało po pierwszych kulach było czyste (runda 2 krytyka etapu 4). Wysokość zostaje,
@@ -8814,6 +8886,19 @@ func _gore_update() -> void:
 	for m in _mats:
 		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, r))
 
+## Krew na pysku Żercy (SPEC `maw_at`): punkt idzie sztywno z kością głowy, jak oczy.
+var _maw_wet := false
+func _maw_update() -> void:
+	var tip := maw_world()
+	_maw_wet = true
+	for m in _mats:
+		(m as ShaderMaterial).set_shader_parameter("gore", Vector4(tip.x, tip.y, tip.z, float((_spec["maw"] as Array)[_maw - 1])))
+
+func maw_world() -> Vector3:
+	var at: Array = _spec["maw_at"]
+	var rest := _sk.get_bone_global_rest(_b["Head"])
+	return _sk.global_transform * (_gp(_b["Head"]) * (rest.affine_inverse() * (rest.origin + _eye_fwd * float(at[0]) + Vector3.UP * float(at[1]))))
+
 ## Koniec pyska w świecie (krew na pysku, testy: pysk nad ciałem). INF, gdy model nie ma siatki ze skórą.
 func muzzle_world() -> Vector3:
 	if _sk == null:
@@ -9035,6 +9120,8 @@ func _pose_crawler(anim: String) -> void:
 		# oddech tylko w spoczynku: w klipie ataku i trafienia łapy nie mają podparcia z IK, a opadanie bioder z fazy oddechu
 		# (od 1.7.584 losowej dla egzemplarza) wbijało Żercę po ciosie do 3,5 cm w podłogę (audit_enemy_assets.gd, recovery)
 		hd = Vector3(0.0, 0.012 * sin(ph), 0.0)
+		if low_hp > 0.0:                           # ciężki oddech przy niskim zdrowiu (Żerca)
+			hd.y *= 1.0 + float(((_spec["wounds"] as Dictionary).get("breath", [0.0, 0.0]) as Array)[0]) * low_hp
 	# ładowanie skoku: biodra w dół i pochylone, dłonie i stopy zostają na gruncie (IK podparcia niżej) — do 1.7.854 ramiona
 	# obracały się swobodnie o 35° i pazury wchodziły w podłogę (Skoczek −16 cm, Żerca −25 cm; ENEMY_POLISH_PLAN.md E1).
 	# SPEC `load_ease` [s, s]: przysiad Żercy narasta i puszcza przez tyle — włączany w jednej klatce rzucał głową o 5,5 px

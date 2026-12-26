@@ -64,6 +64,10 @@ func asleep_free() -> bool:
 func tick_special(_delta: float) -> bool:
 	return false
 
+## Serwer: wędrowiec nie ma tu czego szukać i odchodzi — Dyrektor zdejmuje go z mapy bez śladu, dźwięku i łupu (Żerca, który długo nie czuje krwi).
+func wants_out() -> bool:
+	return false
+
 ## Mnożnik prędkości pościgu (zryw Mimika po przemianie); 1 = bez zmian.
 func speed_mult() -> float:
 	return 1.0
