@@ -237,6 +237,7 @@ var alone := false                       ## samo nie opiera się o inne zwłoki:
 var bones := PackedInt32Array()          ## kość, w której początku leży cząstka
 var parent := PackedInt32Array()         ## −1: tułów (dopasowanie kształtu), inaczej poprzednia cząstka łańcucha
 var radius := PackedFloat32Array()       ## m
+var _rig_radius := PackedFloat32Array()  ## m, z RIGS: ponowne `fit_skin` (Łupacz bez płyt) liczy od nich, a nie od już dopasowanych
 var cone := PackedFloat32Array()         ## rad: odchylenie odcinka od kierunku pozy animowanej (tylko łańcuchy)
 var reach := PackedFloat32Array()        ## m: środek kuli końca łańcucha przesunięty wzdłuż odcinka (głowa, dłoń z pazurami, palce stóp)
 var rigid := PackedInt32Array()          ## cząstki tułowia
@@ -1343,6 +1344,9 @@ func _publish() -> void:
 func fit_skin(sk: Skeleton3D, to: Transform3D, points: PackedVector3Array, mains: PackedInt32Array, skip := PackedByteArray(), light := PackedByteArray()) -> void:
 	if not valid():
 		return
+	if _rig_radius.is_empty():
+		_rig_radius = radius.duplicate()
+	radius = _rig_radius.duplicate()
 	var of_bone := {}
 	for i in bones.size():
 		of_bone[bones[i]] = i
