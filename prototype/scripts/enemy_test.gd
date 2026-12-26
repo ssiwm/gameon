@@ -4259,7 +4259,7 @@ func _test_mimic_morph() -> void:
 	var lagged: Array = []
 	var lag_was: float = LagComp._vt_lag
 	var lb = late._beh
-	for q in [[0.0, 0.4], [0.1, 0.05], [0.1, 0.4], [0.1, 0.475], [0.1, 0.75]]:      # od połowy wstawania odrabia: koniec w RISE_S jak u hosta
+	for q in [[0.0, 0.4], [0.1, 0.05], [0.1, 0.4], [0.1, 0.475], [0.1, 0.64], [0.1, 0.75]]:      # od połowy wstawania odrabia: koniec w RISE_S jak u hosta
 		lb._rise_lag = q[0]
 		lb._view_since = q[1]
 		lagged.append(snappedf(lb._rise_t(), 0.001))
@@ -4284,7 +4284,7 @@ func _test_mimic_morph() -> void:
 			"naprzód %s, leży %d klatek" % [forward, zones.count(true)])
 	NoiseMgr._mp = own
 	check("Mimik/przemiana: klient, strefa trafień zwłok i powalonego leży do połowy wstawania", rise == [true, true, true, false, true, true, true, false, false, false, false, false], str(rise))
-	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s), i odrabia to do końca", lagged == [0.4, 0.0, 0.3, 0.375, 0.75], str(lagged))
+	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s), i odrabia to do końca", lagged == [0.4, 0.0, 0.3, 0.375, 0.6, 0.75], str(lagged))
 	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
 			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
 	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)

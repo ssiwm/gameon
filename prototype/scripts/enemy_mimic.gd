@@ -212,6 +212,7 @@ func reset() -> void:
 	lope_t = 0.0
 	_morph_hit = false
 	_low_rise = false
+	_rise_lag = 0.0
 	if corpse != null:
 		_lie(true)
 	lure_t = 4.0
