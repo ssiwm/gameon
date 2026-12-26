@@ -227,7 +227,7 @@ const GROUPS := [
 	[10.0, ["wolek", "trzosek", "trzosek"], {"time": [600.0, INF], "tension": [0.2, INF]}],
 	[8.0, ["kaplan", "trzosek", "trzosek"], {"time": [540.0, INF], "tension": [0.1, INF]}],                     # elita: Kapłan leczy Trzoski (max jedna elita naraz)
 	[6.0, ["rzeznik"], {"time": [720.0, INF], "tension": [0.1, INF]}],                                           # elita: Rzeźnik solo, ciężka szarża (max jedna elita naraz)
-	[6.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF]}],                                                 # elita: Żerca wyczuwa krew — dopiero po pierwszym upadku w misji
+	[6.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF], "team": [2, INF]}],                                                 # elita: Żerca wyczuwa krew — dopiero po pierwszym upadku w misji i tylko do drużyny (`team` ≥ 2)
 ]
 const GROUPS_BY_MAP := {
 	# 1.1 Missing Patrol (samouczek: 17 T, 3 W, Kapłan w obozie, bez Ślepców — pierwszy raz w 1.2): same Trzoski, Wołek dopiero po 8 min
@@ -247,7 +247,7 @@ const GROUPS_BY_MAP := {
 		[10.0, ["wolek", "trzosek", "trzosek"], {"time": [600.0, INF], "tension": [0.2, INF]}],
 		[8.0, ["kaplan", "trzosek", "trzosek"], {"time": [540.0, INF], "tension": [0.1, INF]}],
 		[6.0, ["rzeznik"], {"time": [780.0, INF], "tension": [0.15, INF]}],
-		[7.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF]}],
+		[7.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF], "team": [2, INF]}],
 	],
 	# 1.3 The Nest (las i tunele, 16 T, 4 W, 3 L): przewaga Trzosków i Wołka, mało Ślepców
 	"z1_m3": [
@@ -259,7 +259,7 @@ const GROUPS_BY_MAP := {
 		[10.0, ["wolek", "trzosek", "trzosek"], {"time": [540.0, INF], "tension": [0.15, INF]}],
 		[10.0, ["kaplan", "trzosek", "trzosek"], {"time": [480.0, INF], "tension": [0.1, INF]}],
 		[8.0, ["rzeznik"], {"time": [660.0, INF], "tension": [0.1, INF]}],
-		[7.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF]}],
+		[7.0, ["zerca"], {"time": [360.0, INF], "downs": [1, INF], "team": [2, INF]}],
 	],
 }                                            ## id mapy → tabela jak GROUPS (brak wpisu = GROUPS)
 const MAX_ELITES := 1                        ## najwyżej tyle żywych elit naraz (F4): zestawy z elitą odpadają z losowania, gdy limit zajęty
@@ -276,12 +276,16 @@ static func groups_for(map_id: String) -> Array:
 	return GROUPS_BY_MAP.get(map_id, GROUPS)
 
 ## Kontekst losowania składu grupy (F3.10, F4): czas od startu w fazie celu × `dread`, napięcie Dyrektora, spokój od ostatniego starcia, liczba upadków w misji
-## (`downs`: Żerca dopiero po pierwszym) oraz żywe elity (`elites`, limit MAX_ELITES) i rodzaje elit z danych (`elite_kinds`).
+## (`downs`: Żerca dopiero po pierwszym), wielkość drużyny (`team`: ludzie i boty, także leżący; samemu nikt nie odbije porwanego) oraz żywe elity (`elites`, limit MAX_ELITES) i rodzaje elit z danych (`elite_kinds`).
 func build_ctx() -> Dictionary:
 	var main := get_tree().current_scene
 	var mission = main.get("mission") if main != null else null
-	return {"time": _run_t * Difficulty.m("dread"), "tension": tension, "quiet": _since_enc, "downs": int(mission.downs) if mission != null else 0,
+	return {"time": _run_t * Difficulty.m("dread"), "tension": tension, "quiet": _since_enc, "downs": int(mission.downs) if mission != null else 0, "team": team_size(),
 		"elites": count_elites(), "elite_kinds": EnemyDefs.elite_kinds()}
+
+## Ilu jest graczy w misji: ludzie i boty, także leżący i porwani.
+func team_size() -> int:
+	return get_tree().get_nodes_in_group("players").filter(func(p: Node) -> bool: return not p.is_queued_for_deletion()).size()
 
 ## Ilu żywych wrogów jest elitami (pole `elite` w danych rodzaju).
 func count_elites() -> int:
@@ -320,6 +324,10 @@ static func entry_weight(entry: Array, ctx: Dictionary) -> float:
 	if win.has("downs") and ctx.has("downs"):
 		var r := win["downs"] as Array                           # okno liczby upadłych w tej misji (całkowite, włącznie na obu końcach); Żerca dopiero po pierwszym upadku
 		if float(ctx["downs"]) < float(r[0]) or float(ctx["downs"]) > float(r[1]):
+			return 0.0
+	if win.has("team") and ctx.has("team"):
+		var t := win["team"] as Array                            # okno wielkości drużyny (jak `downs`); Żerca tylko tam, gdzie ma kto odbić porwanego
+		if float(ctx["team"]) < float(t[0]) or float(ctx["team"]) > float(t[1]):
 			return 0.0
 	return w
 
