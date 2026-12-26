@@ -745,9 +745,12 @@ func eye_lamps(kind: String) -> void:
 	check(kind + " eyes out after death", not (eyes[0] as Node3D).visible and not light.visible)
 	e.free()
 
-## Najniższy punkt skóry po skinningu (co trzeci wierzchołek, wszystkie siatki ze szkieletem) względem gruntu pod stopami.
+## Najniższy punkt skóry po skinningu (co trzeci wierzchołek, wszystkie siatki ze szkieletem) względem gruntu pod stopami. Ogon zwłok (SPEC `tail`)
+## może wejść w grunt pod leżącym ciałem, ale najwyżej o TAIL_IN.
+const TAIL_IN := 0.22
 func lowest_skin(e: Node3D) -> float:
 	var low := INF
+	var tail: Array = (e.get("_spec") as Dictionary).get("tail", []) if bool(e.get("_dead")) else []
 	for node in (e as Node).find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.skin == null or mi.mesh == null or not mi.visible: continue
@@ -765,9 +768,10 @@ func lowest_skin(e: Node3D) -> float:
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var per := bones.size() / vertices.size()
 			for i in range(0, vertices.size(), 3):
+				var give := TAIL_IN if not tail.is_empty() and vertices[i].x < float(tail[0]) and vertices[i].y < float(tail[1]) else 0.0
 				var p := Vector3.ZERO
 				for k in per: p += (transforms[bones[i * per + k]] * vertices[i]) * weights[i * per + k]
-				low = minf(low, p.y)
+				low = minf(low, p.y + give)
 	return low - e.global_position.y
 
 func authored(e: Node3D, kind: String) -> void:
