@@ -96,7 +96,13 @@ const DEFS := {
 		"cooldown": 1.2, "leap": true, "hear": 0.0, "wake_near": 46.0, "sight": 220.0,
 		"behavior": "mimic",
 		"color": Color(0.6, 0.72, 0.6), "size": Vector2(10, 16), "hurt_h": 22.0, "knock": 50.0, "knock_mult": 0.8, "head": 0.28,
-		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3, "voice": {"attack": ["slepiec_attack", 2, -4.0, 1.2], "death": ["slepiec_death", 2, -3.0, 1.2]},
+		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3, 
+		# głosy (raport Mimik-AAA etap 5, wybór autora 2026-12-26), dopiero od demaskacji i w odmianie `_f`, gdy udawał kobietę (enemy_mimic.gd `voice_fam`):
+		# `scream` przemiana, `charge` zryw, `grab` chwyt, `attack` zamach, `claw` cios, `hurt` ból. Przebrany woła i odpowiada głosem gracza
+		"voice": {"scream": ["mimik_reveal", 2, -2.0, 1.0], "charge": ["mimik_lope", 2, -5.0, 1.0], "grab": ["mimik_grab", 2, -4.0, 1.0],
+			"attack": ["mimik_swing", 3, -4.0, 1.0], "claw": ["mimik_claw", 3, -4.0, 1.0], "hurt": ["mimik_hurt", 3, -5.0, 1.0], "death": ["mimik_death", 2, -3.0, 1.0]},
+		"warm": [["mimik_reveal", 2], ["mimik_reveal_f", 2], ["mimik_lope_f", 2], ["mimik_grab", 2], ["mimik_grab_f", 2], ["mimik_swing_f", 3], ["mimik_claw", 3],
+			["mimik_hurt", 3], ["mimik_hurt_f", 3], ["mimik_death_f", 2]],
 		"death_fx": {"gibs": 3},                  # widać, jak pada: jedenaście kawałków zasłaniało całe ciało
 	},
 	# Ślepiec (GDD §7.1): nie widzi, tylko słyszy — idzie do źródła hałasu; kucanie i cisza go mijają.
@@ -108,7 +114,7 @@ const DEFS := {
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
 		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.45, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
 		# głosy (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): zamach charczy i nie myli się z klekotem zapowiedzi szarży (`alert`, bez zmian);
-		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert`, Mimika i Kapłana
+		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert` i Kapłana
 		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
 			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
 			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},

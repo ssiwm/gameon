@@ -12,6 +12,8 @@ Zasady projektowe (te same, co dla broni):
 
 from __future__ import annotations
 
+import zlib
+
 import numpy as np
 
 import audio_dsp as d
@@ -1036,6 +1038,46 @@ def _slepiec() -> None:
         finalize("slepiec_step_%d" % (i + 1), d.filt(x, "hp", 60.0, order=2), lufs=-27.0, fade_out_ms=25)
 
 
+def _mimik_src(sid: str, t0: float, dur: float) -> np.ndarray:
+    """Materiał głosu Mimika z syntezy, gdy nie ma nagrań (bake_hybrid.py `mimik_bake`): okrzyk kolegi tym samym przepisem co `player_hurt`, haust
+    powietrza, trzask stawów, rozdzierana skóra, świst rękawa. `t0` wybiera ziarno, tak jak w nagraniu wybiera miejsce."""
+    r = Rng(0xEC00 + zlib.crc32(("%s@%.3f" % (sid, t0)).encode()) % 0xFFFF)
+    n = sec(dur)
+    if sid.startswith(("male_shout", "male_grunt", "male_death", "female_")):
+        fem, dying = sid.startswith("female_"), sid in ("male_death_low_09", "female_scream_pain_344")
+        f0 = (1.75 if fem else 1.0) * r.uniform(.94, 1.06) * d.env_pts(n, [(0, 190), (.07, 300), (.4 * dur, 250), (dur, 120 if dying else 165)])
+        g = glottal(n, f0, r, jitter=.03, shimmer=.25, breath=.25)
+        w = np.linspace(0.0, 1.0, n)
+        x = vowel(g, "a", bw=6.0, shift=1.17 if fem else 1.0) * (1 - .6 * w) + vowel(g, "o", bw=7.0, shift=1.17 if fem else 1.0) * .6 * w
+        return _norm_std(x) * d.env_pts(n, [(0, 0), (.02, 1), (.55 * dur, .8), (dur, 0)])
+    if sid == "male_breath_gasping":                                 # wdech przez otwarte usta: narasta i urywa się
+        return _norm_std(_whisper(n, r, "a") + .6 * _puff(n, r, 1500.0, .8)) * d.env_pts(n, [(0, 0), (.03, .5), (.6 * dur, 1), (.8 * dur, .3), (dur, 0)])
+    if sid == "stab_punch_hit":
+        return d.mix([(thump(.18, 140.0, 55.0, .02, .05), 1.0), (d.lp(d.colored(n, r, .6), 1800.0) * d.env_perc(n, .002, .035), .9)], n)
+    if sid == "swing_large_03":
+        return _norm_std(d.sweep(d.colored(n, r, .4), "bp", d.env_pts(n, [(0, 500), (.12, 1700), (dur, 420)]), 1.0)) * d.env_pts(n, [(0, .1), (.10, 1), (.2, .4), (dur, 0)])
+    if sid == "gore_squeeze_air":
+        return _norm_std(d.lp(d.colored(n, r, .9), 900.0)) * .4 * d.env_pts(n, [(0, 0), (.2, 1), (dur, 0)]) + _bubbles(n, r, 9, .05, max(.1, dur - .2))
+    x = np.zeros(n)                                                   # kości i skóra: seria suchych pęknięć
+    wet = "rip" in sid
+    t = .004
+    while t < dur - .03:
+        _put(x, tick(r, r.uniform(700.0, 2600.0), 1.8, 14, r.uniform(.002, .005)), t, r.uniform(.3, 1.0) * (1.0 if wet else np.exp(-t / .05)))
+        t += r.uniform(.004, .016) if wet else r.uniform(.006, .03)
+    if wet:
+        x = _norm_std(x) + .5 * _norm_std(d.filt(d.colored(n, r, .4), "bp", 1500.0, .7)) * (.4 + .6 * np.abs(_norm_std(d.lp(d.white(n, r), 30.0))))
+    return x
+
+
+def _mimik() -> None:
+    """Mimik (raport Mimik-AAA etap 5): po demaskacji ma własne gardło, osobne dla udawanego mężczyzny i kobiety (`_f`): przemiana (`reveal`), zryw
+    (`lope`), chwyt (`grab`), zamach (`swing`), ból (`hurt`), śmierć (`death`) i szpony (`mimik_claw`). Przebrany woła i odpowiada dalej głosem gracza."""
+    for sx in ("", "_f"):
+        for ev in bake_hybrid.MIMIK_COUNT:
+            bake_hybrid.mimik_bake(ev, sx, _mimik_src)
+    bake_hybrid.mimik_claw_bake(_mimik_src)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -1070,6 +1112,7 @@ def build_enemies() -> None:
     _trzosek_rake()
     _skoczek()
     _slepiec()
+    _mimik()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):

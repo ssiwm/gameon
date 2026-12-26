@@ -2145,7 +2145,7 @@ func feeding() -> bool:
 func _voice(event: String, rate := 1.0, jitter := -1.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty() and _beh.speak(event):
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
+		Audio.play_variant_at(_beh.voice_fam(String(v[0])), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu

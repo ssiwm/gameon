@@ -735,6 +735,130 @@
   "sfx/weapons/medkit_pickup",
   0
  ],
+ "mimik_claw_1": [
+  "sfx/enemies/mimik_claw_1",
+  0
+ ],
+ "mimik_claw_2": [
+  "sfx/enemies/mimik_claw_2",
+  0
+ ],
+ "mimik_claw_3": [
+  "sfx/enemies/mimik_claw_3",
+  0
+ ],
+ "mimik_death_1": [
+  "sfx/enemies/mimik_death_1",
+  0
+ ],
+ "mimik_death_2": [
+  "sfx/enemies/mimik_death_2",
+  0
+ ],
+ "mimik_death_f_1": [
+  "sfx/enemies/mimik_death_f_1",
+  0
+ ],
+ "mimik_death_f_2": [
+  "sfx/enemies/mimik_death_f_2",
+  0
+ ],
+ "mimik_grab_1": [
+  "sfx/enemies/mimik_grab_1",
+  0
+ ],
+ "mimik_grab_2": [
+  "sfx/enemies/mimik_grab_2",
+  0
+ ],
+ "mimik_grab_f_1": [
+  "sfx/enemies/mimik_grab_f_1",
+  0
+ ],
+ "mimik_grab_f_2": [
+  "sfx/enemies/mimik_grab_f_2",
+  0
+ ],
+ "mimik_hurt_1": [
+  "sfx/enemies/mimik_hurt_1",
+  0
+ ],
+ "mimik_hurt_2": [
+  "sfx/enemies/mimik_hurt_2",
+  0
+ ],
+ "mimik_hurt_3": [
+  "sfx/enemies/mimik_hurt_3",
+  0
+ ],
+ "mimik_hurt_f_1": [
+  "sfx/enemies/mimik_hurt_f_1",
+  0
+ ],
+ "mimik_hurt_f_2": [
+  "sfx/enemies/mimik_hurt_f_2",
+  0
+ ],
+ "mimik_hurt_f_3": [
+  "sfx/enemies/mimik_hurt_f_3",
+  0
+ ],
+ "mimik_lope_1": [
+  "sfx/enemies/mimik_lope_1",
+  0
+ ],
+ "mimik_lope_2": [
+  "sfx/enemies/mimik_lope_2",
+  0
+ ],
+ "mimik_lope_f_1": [
+  "sfx/enemies/mimik_lope_f_1",
+  0
+ ],
+ "mimik_lope_f_2": [
+  "sfx/enemies/mimik_lope_f_2",
+  0
+ ],
+ "mimik_reveal_1": [
+  "sfx/enemies/mimik_reveal_1",
+  0
+ ],
+ "mimik_reveal_2": [
+  "sfx/enemies/mimik_reveal_2",
+  0
+ ],
+ "mimik_reveal_f_1": [
+  "sfx/enemies/mimik_reveal_f_1",
+  0
+ ],
+ "mimik_reveal_f_2": [
+  "sfx/enemies/mimik_reveal_f_2",
+  0
+ ],
+ "mimik_swing_1": [
+  "sfx/enemies/mimik_swing_1",
+  0
+ ],
+ "mimik_swing_2": [
+  "sfx/enemies/mimik_swing_2",
+  0
+ ],
+ "mimik_swing_3": [
+  "sfx/enemies/mimik_swing_3",
+  0
+ ],
+ "mimik_swing_f_1": [
+  "sfx/enemies/mimik_swing_f_1",
+  0
+ ],
+ "mimik_swing_f_2": [
+  "sfx/enemies/mimik_swing_f_2",
+  0
+ ],
+ "mimik_swing_f_3": [
+  "sfx/enemies/mimik_swing_f_3",
+  0
+ ],
  "mine_beep_loop": [
   "sfx/world/mine_beep_loop",
   1

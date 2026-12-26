@@ -598,6 +598,11 @@ jobs:
           godot --headless --path prototype -s tools/test_mimic_skin.gd 2>&1 | tee mimic_skin.log
           grep -a "\[MIMIC-SKIN\] PASS (0" mimic_skin.log
           if grep -a "SCRIPT ERROR" mimic_skin.log; then exit 1; fi
+      - name: Dźwięki Mimika — przebrany milczy, po demaskacji własny głos każdego zdarzenia u hosta i klienta (test_mimic_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_mimic_sounds.gd 2>&1 | tee mimic_sounds.log
+          grep -a "\[MIMIC-SOUNDS\] PASS$" mimic_sounds.log
+          if grep -a "SCRIPT ERROR" mimic_sounds.log; then exit 1; fi
       - name: Mimik w widoku 3D — jedno ciało od demaskacji, zwłoki i powalony kolega (test_mimic_view.gd)
         run: |
           for extra in "" "--mimicdowned=1" "--who=y"; do

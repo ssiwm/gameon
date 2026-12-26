@@ -119,6 +119,10 @@ func speak(_event: String) -> bool:
 func own_throat() -> bool:
 	return false
 
+## Rodzina plików dla głosu z danych rodzaju; Mimik bierze odmianę płci tego, kogo udawał.
+func voice_fam(base: String) -> String:
+	return base
+
 ## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
 func windup_rate() -> float:
 	return 1.0
@@ -181,7 +185,7 @@ func hears_scream(_pos: Vector2, _heard: float) -> bool:
 func on_scream() -> bool:
 	return e.alive
 
-## Rodziny głosów spoza `voice` w enemy_defs.gd, które śmierć też urywa (`enemy.gd` `_death_fx`): krzyk Mimika i Podsłuchacza bez własnego wpisu.
+## Rodziny głosów spoza `voice` w enemy_defs.gd, które śmierć też urywa (`enemy.gd` `_death_fx`): krzyk rodzaju bez własnego wpisu.
 func cries() -> Array:
 	return ["podsluchacz_scream"]
 
@@ -189,7 +193,7 @@ func cries() -> Array:
 func voice_jitter(_event: String) -> float:
 	return 0.06
 
-## Wysokość głosu krzyku demaskacji (Mimik niżej niż Podsłuchacz).
+## Wysokość głosu krzyku `podsluchacz_scream` u rodzaju bez własnego `voice.scream`.
 func scream_pitch() -> float:
 	return 1.0
 

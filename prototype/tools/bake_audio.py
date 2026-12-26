@@ -90,6 +90,8 @@ CAPTIONS = {
     "wolek_death": ["[Dying groan]", 1], "wolek_snort": ["[Snorting]", 2], "wolek_strain": ["[Straining grunt]", 2], "wolek_hurt": ["[Pained bellow]", 2], "slepiec_attack": ["[Rapid clicking]", 2], "slepiec_death": ["[Dying wheeze]", 1],
     "slepiec_click": ["[Slow clicking]", 1], "slepiec_rush": ["[Rasping shriek, it charges]", 3], "slepiec_swing": ["[Guttural rattle]", 2],
     "slepiec_claw": ["[Claws slash the air]", 1], "slepiec_hurt": ["[Cut-off screech]", 1], "slepiec_step": ["[Bare feet]", 0],
+    "mimik_reveal": ["[A scream that stops being human]", 3], "mimik_lope": ["[Rasping gasp, it charges]", 3], "mimik_grab": ["[Ragged breath, it has someone]", 3],
+    "mimik_swing": ["[Sucked-in breath before a blow]", 2], "mimik_claw": ["[Claws slash the air]", 1], "mimik_hurt": ["[Two voices cry out]", 1], "mimik_death": ["[A human groan sinks and dies]", 1],
     "podsluchacz_scream": ["[Alarm scream]", 3],
     "podsluchacz_listen": ["[Breath through teeth]", 1], "podsluchacz_catch": ["[Sharp click]", 3], "podsluchacz_inhale": ["[Sharp breath before a scream]", 3],
     "podsluchacz_alarm": ["[Alarm scream]", 3], "podsluchacz_field": ["[Dull thud on the shield]", 1], "podsluchacz_hurt": ["[Pained yelp]", 1], "podsluchacz_death": ["[Dying wheeze]", 1],

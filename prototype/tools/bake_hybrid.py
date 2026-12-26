@@ -30,7 +30,7 @@ impact_flesh, shell, reload, reload_shell, maczeta, hkm9_flame_loop, foley_gear,
 item_pickup, medkit_pickup, scrap_pickup, tag_pickup;
 stalker_growl, stalker_shriek, stalker_step,
 stalker_whisper_loop (niski oddech),
-amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, podsluchacz_scream, leech_growl,
+amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, mimik_*, podsluchacz_scream, leech_growl,
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
@@ -1063,9 +1063,9 @@ def _glass_bake() -> None:
 # drżący wrzask, Pijawka — bulgot i skrzek morskiego stwora, Żyła — ryk złożony z kilku głosów naraz.
 # Zapowiedź ciosu Ślepca i pomruk Żyły zostały syntetyczne (werdykt odsłuchu). Głośność = zmierzona głośność syntezy.
 
-def _clip(sid: str, t0: float, dur: float, semis: float, end: float, tail: float = 0.12, onset: bool = True) -> np.ndarray:
+def _clip(sid: str, t0: float, dur: float, semis: float, end: float, tail: float = 0.12, onset: bool = True, src=bc.src) -> np.ndarray:
     """Wycinek nagrania (od ataku albo od t0), przestrojony o `semis` półtonów, wygaszony do `end` [s]; szczyt = 1."""
-    x = bc.src(sid, t0, dur)
+    x = src(sid, t0, dur)
     x = d.repitch(d.from_onset(x, 2.0) if onset else x, semis)
     n = min(len(x), d.sec(end))
     end = n / d.SR
@@ -1384,6 +1384,133 @@ def _slepiec_hurt_bake() -> None:
         x = _clip("flutter_death_05", t0, .5, semis, .30 + .02 * i, tail=.14)
         x = d.saturate(_unit(d.filt(x, "hp", 160.0, order=2)), 1.9)
         finalize("slepiec_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.5, fade_out_ms=40)
+
+
+# Mimik (raport Mimik-AAA etap 5, wybór autora 2026-12-26): gardło kolegi, które przestaje być ludzkie. Dwa sposoby, dobrane osobno do zdarzenia i płci
+# udawanego (`_f`): „pęknięty głos” — okrzyk zaczyna się normalnie i w pół słowa opada; „głos od tyłu” — to samo gardło puszczone wstecz, z trzaskiem
+# stawów. Przepis jest jeden, a `src` podaje materiał: nagrania (tu) albo syntezę (bake_sfx.py `_mimik_src`), więc obie wersje mają ten sam kształt i czas.
+MIMIK_CRY = {"": (("male_shout_pain_132", 0.0, .95), ("male_grunt_shout_317", .45, .5)), "_f": (("female_grunt_hit", 43.02, .7), ("female_grunt_hit", 23.55, .6))}
+MIMIK_DIE = {"": "male_death_low_09", "_f": "female_scream_pain_344"}
+MIMIK_BONES = [("bone_breaks_celery_01", .22), ("bone_breaks_celery_01", .46), ("bone_breaks_celery_01", .92), ("bone_breaks_celery_01", 1.22),
+               ("gore_bones_crush", 2.215), ("gore_bones_crush", 4.375), ("gore_bones_crush", 10.946), ("heavy_body_crunch_02", .38)]
+MIMIK_COUNT = {"reveal": 2, "lope": 2, "grab": 2, "death": 2, "swing": 3, "hurt": 3}
+MIMIK_NEEDS = ["male_shout_pain_132", "male_grunt_shout_317", "female_grunt_hit", "male_death_low_09", "female_scream_pain_344", "male_breath_gasping",
+               "bone_breaks_celery_01", "gore_bones_crush", "heavy_body_crunch_02", "gore_flesh_rip", "gore_crunch_rip", "gore_squeeze_air", "stab_punch_hit"]
+MIMIK_CLAW_NEEDS = ["swing_large_03", "gore_flesh_rip"]
+
+
+def _bend(x: np.ndarray, pts) -> np.ndarray:
+    """Taśma ze zmienną prędkością: `pts` [(s na wyjściu, półtony), …]."""
+    n = int(max(p[0] for p in pts) * d.SR)
+    rate = 2.0 ** (np.interp(np.arange(n) / d.SR, [p[0] for p in pts], [p[1] for p in pts]) / 12.0)
+    pos = np.cumsum(rate) - rate[0]
+    m = pos < len(x) - 1
+    return np.interp(pos[m], np.arange(len(x)), x)
+
+
+def _rough(x: np.ndarray, hz: float, depth: float, seed: int) -> np.ndarray:
+    """Nierówne drżenie krtani (nie LFO): obwiednia z przefiltrowanego szumu."""
+    w = d.lp(d.white(len(x), Rng(seed)), hz)
+    w = w / (np.abs(w).max() + 1e-9)
+    return x * (1.0 - depth + depth * np.clip(.5 + 1.4 * w, 0, 1.3))
+
+
+def mimik_bake(ev: str, sx: str, src) -> None:
+    """Jedna rodzina głosu Mimika: `ev` — zdarzenie z MIMIK_COUNT, `sx` — "" albo "_f", `src(id, start, s)` — materiał."""
+    k = 4.0 if sx else 0.0                                            # kobiecy okrzyk schodzi o 4 półtony głębiej, żeby kończył tak samo nisko
+
+    def clip(sid, t0, dur, semis, end, tail=.12, onset=True):
+        return _clip(sid, t0, dur, semis, end, tail, onset, src)
+
+    def cry(i, rev=False):
+        x = d.from_onset(_unit(src(*MIMIK_CRY[sx][i % 2])), 2.0)
+        q = np.abs(x) > .03
+        x = x[:len(x) - int(np.argmax(q[::-1]))]
+        T = len(x) / d.SR
+        x = x * d.env_pts(len(x), [(0, 1), (T - .05, 1), (T, 0)])
+        return x[::-1].copy() if rev else x
+
+    def bones(times, seed, n, semis=0.0):                             # stawy: pojedyncze trzaski, każdy z innego miejsca nagrania
+        r = Rng(seed)
+        parts = []
+        for j, (t, g) in enumerate(times):
+            sid, t0 = MIMIK_BONES[(j * 3 + seed) % len(MIMIK_BONES)]
+            parts += [(clip(sid, t0, .16, semis + r.bipolar(2.5), .13, tail=.08), g, t), (thump(.09, 150.0, 60.0, .02, .025), g * .35, t)]
+        return _unit(d.mix(parts, n))
+
+    def low(x):
+        return _unit(d.lp(d.repitch(x, -12.0)[:len(x)], 260.0))
+
+    def grip(i, n):                                                   # palce zaciskają się na mundurze
+        return d.mix([(clip("stab_punch_hit", .02, .3, -1.0 - 2 * i, .22), 1.0), (clip("gore_bones_crush", (2.215, 4.375)[i], .2, -2.0, .15, tail=.08), .4, .05),
+                      (thump(.2, 120.0, 48.0, .03, .05), .6)], n)
+
+    def out(i, x, lufs, wet, room="room", fade=60, drive=1.8):
+        x = d.saturate(_unit(d.filt(x, "hp", 55.0, order=2)), drive)
+        finalize("mimik_%s%s_%d" % (ev, sx, i + 1), d.reverb(d.limiter(_unit(x), -3.0), ir(room), wet=wet, keep_len=True), lufs=lufs, fade_out_ms=fade)
+
+    for i in range(MIMIK_COUNT[ev]):
+        if ev == "reveal" and sx:                                     # przemiana 0,9 s: krzyk koleżanki łamie się w pół słowa, ręce się wydłużają
+            n, s, v = ms(1250), 0x4D1E + i * 97, cry(i)
+            v = np.concatenate([v, v[len(v) // 3:][::-1], v])
+            a = _bend(v, [(0, 0), (.20, 0), (.34, -5.0 - k * .5), (.75, -11.0 - k), (1.15, -17.0 - k)])
+            b = _bend(v, [(0, 0), (.22, .4), (.40, 3.0), (.70, -4.0 - k), (1.05, -8.0 - k)])
+            x = d.mix([(_rough(d.pad_to(a, n), 34.0, .55, s), 1.0), (d.pad_to(b, n) * d.env_pts(n, [(0, 0), (.2, 0), (.34, .8), (.8, .5), (1.05, 0)]), .55),
+                       (d.pad_to(low(a), n), .5)], n) * d.env_pts(n, [(0, 1), (.30, .9), (.62, 1.0), (.95, .55), (1.24, 0)])
+            c = bones([(.27, .8), (.36, .55), (.47, 1.0), (.55, .5), (.68, .9), (.80, .6)], 5 + i, n)
+            skin = clip("gore_flesh_rip", .05 + .3 * i, .6, -3.0, .5, tail=.25, onset=False)
+            out(i, d.mix([(x, 1.0), (c, .5), (skin, .28, .30)], n), -11.5, .18, drive=2.0, fade=120)
+        elif ev == "reveal":                                          # przemiana, gdy udaje mężczyznę: wdech zamiast krzyku i stawy na wierzchu
+            n, r = ms(1250), cry(i, True)
+            a = _bend(np.concatenate([r, r]), [(0, -7.0), (.45, -2.0), (.62, 2.0), (.95, -8.0), (1.2, -12.0)])
+            hit = _bend(cry(i + 1, True), [(0, 5.0), (.35, 7.0)])
+            g = clip("male_breath_gasping", (.85, 2.25)[i], .45, -3.0, .45, onset=False)
+            x = d.mix([(d.pad_to(a, n) * d.env_pts(n, [(0, .55), (.35, .8), (.62, 1), (.95, .5), (1.2, 0)]), .8), (hit, .35, .30), (g, .7),
+                       (d.pad_to(low(a), n), .35)], n)
+            c = bones([(.0, 1.0), (.09, .7), (.20, .9), (.29, .7), (.41, 1.0), (.50, .6), (.62, 1.0), (.75, .7), (.86, .5)], 3 + i, n, -2.0)
+            out(i, d.mix([(x, .8), (c, 1.0), (clip("gore_crunch_rip", .08 + 1.8 * i, .4, -2.0, .3, onset=False), .5, .02)], n), -11.5, .18, drive=2.0, fade=120)
+        elif ev == "lope":                                            # zryw: haust od tyłu, stawy i pomruk
+            n = ms(620)
+            g = clip("male_breath_gasping", (2.25, .85)[i], .51, -2.0 + k, .36, tail=.05)[::-1]
+            u = _rough(_bend(cry(i, True), [(0, -10.0 - k), (.4, -4.0 - k)]), 60.0, .7, 0x5D10 + i * 97)
+            out(i, d.mix([(g, 1.0), (bones([(.05, .8), (.16, .6), (.30, .9), (.42, .5)], 21 + i, n), .6), (u, .5, .1)], n), -16.0, .12)
+        elif ev == "grab" and sx:                                     # chwyt 1,5 s: palce i głos od tyłu, który nie bierze oddechu
+            n, r = ms(1450), cry(i, True)
+            w = _bend(np.concatenate([r] * 4), [(0, -14.0 - k), (.7, -9.0 - k), (1.35, -14.0 - k)])
+            w = _rough(d.pad_to(w, n), 14.0, .95, 0x5D15 + i * 97) * d.env_pts(n, [(0, 0), (.15, .7), (.7, 1), (1.42, 0)])
+            c = bones([(.22, .5), (.45, .7), (.74, .6), (1.02, .8)], 31 + i, n, -3.0)
+            out(i, d.mix([(grip(i, n), .9), (w, .7, .05), (c, .5)], n), -14.5, .12, fade=150)
+        elif ev == "grab":                                            # chwyt, gdy udaje mężczyznę: długi, rwany wydech prosto w twarz
+            n, v = ms(1450), cry(i + 1)
+            w = _bend(np.concatenate([v, v[::-1], v]), [(0, -10.0), (.5, -13.0), (1.3, -15.0)])
+            w = _rough(d.pad_to(w, n), 18.0, .85, 0x4D15 + i * 97) * d.env_pts(n, [(0, 0), (.10, .8), (.55, .7), (1.0, .8), (1.42, 0)])
+            out(i, d.mix([(grip(i, n), .9), (w, .85, .06), (d.pad_to(low(w), n), .4, .06)], n), -14.5, .12, fade=150)
+        elif ev == "swing":                                           # zamach 0,4 s: wdech od tyłu sam narasta i urywa się z ciosem
+            n, r = ms(420), cry(i, True)
+            u = _bend(r[-min(len(r), ms(400)):], [(0, -3.0 - k + i), (.40, 0.0 - k * .5 + i)])
+            x = d.mix([(u, 1.0), (bones([(.04, .5), (.13, .6), (.21, .7), (.28, .8), (.34, 1.0)], 41 + i, n), .5)], n)
+            out(i, x * d.env_pts(n, [(0, .2), (.38, 1), (.405, .9), (.42, 0)]), -15.0, .10, "close", 12, 1.9)
+        elif ev == "hurt":                                            # ból: okrzyk kolegi z drugim, niższym głosem w środku
+            n, v = ms(360 + 30 * i), cry(i)
+            b = _bend(v, [(0, -8.0 - k), (.36, -13.0 - k)])
+            x = d.mix([(_bend(v, [(0, 1.0 - i), (.12, -1.0), (.36, -9.0 - k)]), 1.0), (_rough(b, 40.0, .5, 0x4E11 + i * 131 + len(sx) * 5), .7)], n)
+            out(i, x * d.env_pts(n, [(0, 1), (.16, .8), (n / d.SR - .01, 0)]), -15.5, .14, "close", 50, 1.6)
+        else:                                                         # śmierć: ostatnie ludzkie jęknięcie zjeżdża na dno, stawy puszczają
+            n, v = ms(1750), _unit(src(MIMIK_DIE[sx], 0.0, 1.0))
+            a = _bend(np.concatenate([v, v[::-1]]), [(0, -1.0 - i), (.3, -2.0 - i), (.9, -9.0 - k), (1.6, -20.0 - k)])
+            x = _rough(d.pad_to(a, n), 22.0, .6, 0x4F + i) * d.env_pts(n, [(0, 1), (.5, .85), (1.1, .6), (1.7, 0)])
+            c = bones([(.62, .5), (.78, .8), (1.02, .5), (1.2, .7)], 11 + i, n, -4.0)
+            gur = _unit(d.lp(clip("gore_squeeze_air", 1.35 + .3 * i, .9, -5.0, .9, tail=.4, onset=False), 1800.0))
+            out(i, d.mix([(x, 1.0), (d.pad_to(low(a), n) * d.env_pts(n, [(0, 0), (.5, 1), (1.7, 0)]), .5), (c, .32), (gur, .22, .7)], n), -13.5, .16, fade=250, drive=1.6)
+
+
+def mimik_claw_bake(src) -> None:
+    """Cios: świst rękawa i szponów, wspólny dla obu płci."""
+    for i in range(3):
+        air = _clip("swing_large_03", .10, .4, 4.0 + 1.5 * i, .24, .14, False, src)
+        tear = d.filt(_clip("gore_flesh_rip", (.08, .33, .58)[i], .3, 5.0, .16, .1, False, src), "hp", 900.0, order=2)
+        x = d.saturate(_unit(d.mix([(air, 1.0), (_unit(tear), .45, .03)], ms(300))), 1.5)
+        finalize("mimik_claw_%d" % (i + 1), d.limiter(x, -4.0), lufs=-17.0, fade_out_ms=60)
 
 
 SCREAM_NEEDS = ["banshee_damage_07", "alien_death_01", "ethereal_pain_4"]
@@ -2477,6 +2604,10 @@ def enemies() -> None:
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
     bc.hybrid(_keys("slepiec_rush", 2), _slepiec_rush_bake, SLEPIEC_RUSH_NEEDS)
     bc.hybrid(_keys("slepiec_hurt", 3), _slepiec_hurt_bake, SLEPIEC_HURT_NEEDS)
+    for sx in ("", "_f"):
+        for ev, cnt in MIMIK_COUNT.items():
+            bc.hybrid(_keys("mimik_%s%s" % (ev, sx), cnt), lambda: mimik_bake(ev, sx, bc.src), MIMIK_NEEDS)
+    bc.hybrid(_keys("mimik_claw", 3), lambda: mimik_claw_bake(bc.src), MIMIK_CLAW_NEEDS)
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)

@@ -34,6 +34,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## tak samo jak Mimik-zwłoki z gniazda: przeszukiwanie, przejście tuż nad nim, snop 2,5 s, trafienie. Serwer wybiera przebranie (`want_mode`)
 ## i przełącza je tylko z dala od ludzi; klienci czytają je z `e._sp` (SP_CORPSE). Alarm Podsłuchacza przebranego nie budzi.
 
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Player := preload("res://scripts/player.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
@@ -130,6 +131,13 @@ var fake_revive := 0.0       ## widok: postęp podnoszenia lokalnego gracza (pas
 var _label_model := ""       ## widok: model postaci udawanego kolegi
 var _pick_id := 0            ## widok: numer wyboru kolegi; rośnie, gdy Mimik zaczyna udawać kogoś innego
 var _label_mate: Node = null ## widok: udawany gracz albo bot (strój, twarz, broń: mimic_decoy.gd); null = nikt z drużyny
+var _snd_hits := -1          ## głosy, każdy peer: licznik trafień z ostatniej klatki (−1: jeszcze nic, dołączający nie słyszy starych zdarzeń)
+var _snd_on := false         ## głosy: zdemaskowany i żywy, w przemianie, w chwycie, w zapowiedzi — w ostatniej klatce
+var _snd_morph := false
+var _snd_hold := false
+var _snd_wind := false
+var _snd_wound := 0          ## licznik ciosów z początku zapowiedzi
+var _snd_keep := 0.0         ## s, przez które ból nie urywa zrywu
 static var _forced := -2     ## --mimicdowned=0/1 (testy, zrzuty): wymusza przebranie bez co-op; -1 = co-op i losowanie
 
 ## Mimik-zwłoki (M5): leży w miejscu zwłok `cp` (level.gd przy budowie mapy, u każdego peera tak samo).
@@ -163,6 +171,8 @@ func _lie(on: bool) -> void:
 			(hn as CollisionShape2D).position = Vector2(0.0, -hs.y * 0.5)
 
 func reset() -> void:
+	_hush(THROAT)
+	_snd_hits = -1
 	if grab_victim != null or e._sp == SP_HOLD:
 		_release("", false)
 	_was = 0
@@ -373,9 +383,6 @@ func down_state() -> Dictionary:
 func set_revive_progress(v: float) -> void:
 	fake_revive = clampf(v, 0.0, 1.0)
 
-func scream_pitch() -> float:
-	return 0.85
-
 ## Krzyk gracza w zasięgu (M8): przebrany nie budzi się i nie rusza do źródła, tylko po ECHO_DELAY odpowiada echem; obudzony słyszy jak każdy.
 func hears_scream(pos: Vector2, heard: float) -> bool:
 	if e.active:
@@ -470,6 +477,7 @@ func present(delta: float) -> void:
 	var srv := NoiseMgr.is_server()
 	if not srv and not e._met:
 		return                                  # klient przed pierwszą paczką nie wie, czy to jeszcze przebranie: dołączający nie odgrywa cudzej demaskacji od nowa
+	_sound(delta)
 	if act == 1 and _seen_active == 0 and srv:
 		_view_since = 0.0
 	elif act == 1 and _seen_active != 1:
@@ -529,6 +537,82 @@ func present(delta: float) -> void:
 	var on: bool = not e.active and e.alive and e.is_inside_tree() \
 			and Lights.flashlight_on(e.global_position + Vector2(0, -6), e.get_tree(), e.get_world_2d().direct_space_state) != null
 	_lit = 1.0 if on else 0.0
+
+## Głosy po demaskacji (raport Mimik-AAA etap 5), u każdego lokalnie, ze stanu i bez hałasu w NoiseMgr. Jedno gardło: nowy głos urywa poprzedni
+## (`speak`), a przerwany zamach, puszczona ofiara, śmierć i restart misji uciszają to, co jeszcze gra. Przemianę (`scream`) woła `_scream_fx`, zamach
+## i cios `enemy.gd: _present_tick`, resztę ta funkcja. Przebrany nie wydaje żadnego z tych głosów.
+const THROAT := ["scream", "charge", "grab", "attack", "hurt", "death"]
+const REVEAL_OUT := 0.3                    ## s: tyle gaśnie krzyk przemiany, gdy Mimik już rusza albo chwyta
+const CHARGE_KEEP := 0.45                  ## s zrywu, których ból nie urywa: to on mówi, żeby uciekać
+func _sound(delta: float) -> void:
+	var srv := NoiseMgr.is_server()
+	var on: bool = e.active and e.alive
+	var morph: bool = on and (_morph_hit if srv else _view_morph)
+	var hold: bool = on and e._sp == SP_HOLD
+	var hits: int = e.hit_seq if srv else e._view_hit_seq
+	_snd_keep = maxf(0.0, _snd_keep - delta)
+	if _snd_hits >= 0 and _snd_on and not on and e.alive:
+		_hush(THROAT)                           # restart misji albo znów udaje; u zabitego robi to `speak("death")`
+	elif _snd_hits >= 0 and on:
+		if _snd_wind and not e.winding and e.visual_attack_seq == _snd_wound:
+			_hush(["attack"])
+		if _snd_hold and not hold:
+			_hush(["grab"])
+		if hold and not _snd_hold:
+			e._voice("grab")
+		elif _snd_morph and not morph and not e.winding:
+			e._voice("charge")
+			_snd_keep = CHARGE_KEEP
+		elif hits != _snd_hits and not hold and not morph and not e.winding and _snd_keep <= 0.0 and e._ring <= 0.0:
+			e._voice("hurt")                     # nie zagłusza przemiany, zrywu, chwytu ani zapowiedzi ciosu
+	if e.winding and not _snd_wind:
+		_snd_wound = e.visual_attack_seq
+	_snd_on = on
+	_snd_morph = morph
+	_snd_hold = hold
+	_snd_wind = e.winding
+	_snd_hits = hits
+
+## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa; śmierć ucisza zawsze.
+func speak(event: String) -> bool:
+	if not THROAT.has(event):
+		return true
+	var plays: bool = Audio.gap_ok(_fam(event))
+	if plays or event == "death":
+		_hush(THROAT, REVEAL_OUT if event in ["charge", "grab"] else 0.08)
+	return plays
+
+func own_throat() -> bool:
+	return true
+
+func on_exit() -> void:
+	_hush(THROAT)
+
+func _hush(events: Array, reveal_out := 0.08) -> void:
+	for ev: String in events:
+		Audio.fade_voices(_fam(ev), reveal_out if ev == "scream" else 0.08, e.get_instance_id())
+
+func _fam(event: String) -> String:
+	return voice_fam(String(EnemyDefs.voice(e.kind, event)[0]))
+
+## Gardło tego, kogo udawał u tego gracza: ciało (strój zwłok) albo kolega; szpony są wspólne.
+func voice_fam(base: String) -> String:
+	if corpse == null:
+		_refresh_label()
+	return Player.voice_key_gender((String(corpse.outfit) if corpse != null else _label_model).get_file().begins_with("female_"), base)
+
+## Przemiana ma swój krzyk (`_scream_fx`), a jej zapowiedź potrafi przyjść przed nim.
+func windup_voice() -> String:
+	return "" if (_morph_hit if NoiseMgr.is_server() else _view_morph) else "attack"
+
+## Wdech narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej.
+func windup_rate() -> float:
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(float(e._def["windup"]) / real, 0.75, 1.35) if real > 0.0 else 1.0
+
+## Szpony tylko w zwykłym ciosie: koniec przemiany nim nie jest, a chwyt ma własny dźwięk.
+func contact_voice() -> String:
+	return "" if e.visual_attack_action in ["morph", "grab_hold"] else "claw"
 
 func view_extra(d: Dictionary) -> void:
 	var morphing: bool = _morph_hit if NoiseMgr.is_server() else _view_morph
