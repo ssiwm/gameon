@@ -20,6 +20,8 @@ const LEECH_UP := {"alive": true, "phase": 1, "hidden": false}
 const HARK := {"alive": true, "mind": 4, "way": 1.0}
 ## Podsłuchacz w chwili, gdy usłyszał gracza: początek zapowiedzi krzyku, tuż po błysku oczu, uszy jeszcze stoją.
 const HEARD := {"winding": true, "windup_duration": 0.9, "windup_remaining": 0.6}
+## Żerca tuż przed ciosem: pochylony, z rozstawionymi łapami; krew na łapach i pysku jak po porwaniu (`enemy_devourer.gd: claws`, `maw`).
+const LUNGE := {"winding": true, "windup_duration": 0.4, "windup_remaining": 0.15, "claws": [2, 2], "maw": 1}
 ## [rodzaj, kierunek kamery (od modelu), animacja, dłuższy bok (domyślnie MAX_SIDE), stan dla `motion_context`, klatek pozy (domyślnie SETTLE), promień tafli w m (0 — bez wody)]
 const JOBS := [
 	["trzosek", Vector3(0.75, 0.22, 1.0), "idle"],
@@ -32,7 +34,7 @@ const JOBS := [
 	["cma", Vector3(0.35, 0.35, 1.0), "idle"],
 	["kaplan", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["rzeznik", Vector3(0.55, 0.12, 1.0), "idle"],
-	["zerca", Vector3(0.55, 0.2, 1.0), "idle"],
+	["zerca", Vector3(1.0, 0.08, 0.5), "windup", MAX_SIDE, LUNGE],          # model patrzy w +X: kamera od przodu, trochę z boku: oba ślepia widać
 	["stalker", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["nest", Vector3(0.45, 0.25, 1.0), "idle"],
 	["vein", Vector3(0.7, 0.2, 1.0), "idle", 640, VEIN_AWAKE],

@@ -2335,12 +2335,96 @@
   "sfx/world/wood_hit_3",
   0
  ],
- "zerca_grab_1": [
-  "sfx/enemies/zerca_grab_1",
+ "zerca_death_1": [
+  "sfx/enemies/zerca_death_1",
   0
  ],
- "zerca_grab_2": [
-  "sfx/enemies/zerca_grab_2",
+ "zerca_death_2": [
+  "sfx/enemies/zerca_death_2",
+  0
+ ],
+ "zerca_eat_1": [
+  "sfx/enemies/zerca_eat_1",
+  0
+ ],
+ "zerca_eat_2": [
+  "sfx/enemies/zerca_eat_2",
+  0
+ ],
+ "zerca_free_1": [
+  "sfx/enemies/zerca_free_1",
+  0
+ ],
+ "zerca_free_2": [
+  "sfx/enemies/zerca_free_2",
+  0
+ ],
+ "zerca_haul_1": [
+  "sfx/enemies/zerca_haul_1",
+  0
+ ],
+ "zerca_haul_2": [
+  "sfx/enemies/zerca_haul_2",
+  0
+ ],
+ "zerca_haul_3": [
+  "sfx/enemies/zerca_haul_3",
+  0
+ ],
+ "zerca_haul_4": [
+  "sfx/enemies/zerca_haul_4",
+  0
+ ],
+ "zerca_hurt_1": [
+  "sfx/enemies/zerca_hurt_1",
+  0
+ ],
+ "zerca_hurt_2": [
+  "sfx/enemies/zerca_hurt_2",
+  0
+ ],
+ "zerca_hurt_3": [
+  "sfx/enemies/zerca_hurt_3",
+  0
+ ],
+ "zerca_skull_1": [
+  "sfx/enemies/zerca_skull_1",
+  0
+ ],
+ "zerca_skull_2": [
+  "sfx/enemies/zerca_skull_2",
+  0
+ ],
+ "zerca_sniff_1": [
+  "sfx/enemies/zerca_sniff_1",
+  0
+ ],
+ "zerca_sniff_2": [
+  "sfx/enemies/zerca_sniff_2",
+  0
+ ],
+ "zerca_sniff_3": [
+  "sfx/enemies/zerca_sniff_3",
+  0
+ ],
+ "zerca_swing_1": [
+  "sfx/enemies/zerca_swing_1",
+  0
+ ],
+ "zerca_swing_2": [
+  "sfx/enemies/zerca_swing_2",
+  0
+ ],
+ "zerca_swing_3": [
+  "sfx/enemies/zerca_swing_3",
+  0
+ ],
+ "zerca_take_1": [
+  "sfx/enemies/zerca_take_1",
+  0
+ ],
+ "zerca_take_2": [
+  "sfx/enemies/zerca_take_2",
   0
  ],
  "zerca_warn_1": [
