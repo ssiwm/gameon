@@ -4879,6 +4879,8 @@ func track_hits(info: Dictionary) -> int:
 
 func _track_wounds(info: Dictionary, seq: int) -> void:
 	_set_hp_frac(float(info.get("hp_frac", 1.0)))
+	if bool(info.get("disguised", false)):
+		return                                       # kula i restart w jednej paczce: Mimik już znów udaje, więc jest czysty
 	if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
 		var zone := int(info.get("hit_zone", 0))
 		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach

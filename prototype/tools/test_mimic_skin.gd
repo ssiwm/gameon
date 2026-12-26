@@ -254,6 +254,11 @@ func _life() -> void:
 	_ok(hurt == 2 and _painted(e) == Vector2i.ZERO, "restart żywego: czysty")
 	_go(e, "idle", 0.2, {"disguised": true, "since_reveal": -1.0})
 	_ok(_painted(e) == Vector2i.ZERO, "przebrany po restarcie: rana nie wraca")
+	_seq += 1
+	_step(e, "idle", {"disguised": true, "since_reveal": -1.0, "hit_at": Vector2(5, -11), "hp_frac": 1.0})
+	_ok(_painted(e) == Vector2i.ZERO, "kula i restart w jednej paczce: przebrany czysty także w tej klatce")
+	_step(e, "idle", {"since_reveal": 0.0, "hp_frac": 1.0})
+	_ok(e._pins.count() == 0, "…a po następnej demaskacji ta kula nie wraca")
 	e.free()
 	# dołączający
 	e = Enemy3D.new()
