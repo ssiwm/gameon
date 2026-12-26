@@ -2790,16 +2790,37 @@ func net_build() -> String:
 ## Uwierzytelnienie SceneMultiplayer = sprawdzenie wersji, zanim peer w ogóle zostanie połączony (przed mapą, postaciami i RPC).
 ## Oba końce wysyłają swój build surowymi bajtami — nie RPC, bo numeracja RPC różni się między buildami — i dopuszczają peera tylko
 ## przy identycznym. Wcześniej klient z innym buildem wchodził do gry, a niezgodne RPC psuły się po cichu.
+## Host przy pełnej drużynie dopisuje do builda SQUAD_FULL i nie dopuszcza peera: klient wraca do lobby z powodem. Do 1.7.1071 port przyjmował
+## `MAX_PLAYERS` klientów, a host liczy się osobno, więc wchodził piąty gracz (P5 w kolorze P1).
 func _on_peer_authenticating(id: int) -> void:
-	(multiplayer as SceneMultiplayer).send_auth(id, net_build().to_utf8_buffer())
+	var note := net_build()
+	if multiplayer.is_server():
+		if _admitted.size() >= MAX_PLAYERS - 1:
+			print("[NET] squad full: peer %d refused" % id)
+			note += SQUAD_FULL
+		else:
+			_admitted[id] = true
+	(multiplayer as SceneMultiplayer).send_auth(id, note.to_utf8_buffer())
+
+const SQUAD_FULL := "\nfull"
+var _admitted := {}                 ## host: klienci w grze i w trakcie sprawdzania wersji
 
 func _on_peer_auth(id: int, data: PackedByteArray) -> void:
 	var theirs := data.get_string_from_utf8()
-	if theirs == net_build():
+	var full := theirs.ends_with(SQUAD_FULL)
+	theirs = theirs.trim_suffix(SQUAD_FULL)
+	if multiplayer.is_server() and not _admitted.has(id):
+		return                  # brak miejsca: bez complete_auth peer odpada, a powód dostał w odpowiedzi
+	if theirs == net_build() and not full:
 		(multiplayer as SceneMultiplayer).complete_auth(id)
+		return
+	if theirs == net_build():
+		print("[NET] squad full: refused by the host")
+		_end_session.call_deferred("full", tr("The squad is full (%d players). If you have just lost the connection, try again in a few seconds.") % MAX_PLAYERS)
 		return
 	print("[NET] version mismatch: peer %d has %s, local %s" % [id, theirs, net_build()])
 	if multiplayer.is_server():
+		_admitted.erase(id)
 		return                  # bez complete_auth peer odpada po auth_timeout; powód pokazuje klient
 	_end_session.call_deferred("version", tr("Version mismatch — the host has %s, you have %s. Everyone needs the same build.") % [theirs, net_build()])
 
@@ -2807,6 +2828,7 @@ func _on_peer_auth(id: int, data: PackedByteArray) -> void:
 ## wersji) albo odrzucił nas po swojej stronie.
 func _on_peer_auth_failed(id: int) -> void:
 	print("[NET] authentication failed: peer %d" % id)
+	_admitted.erase(id)
 	if multiplayer.is_server() or _resetting:
 		return
 	_end_session.call_deferred("auth", tr("The host did not pass the version check — it may be running a different build."))
@@ -6780,6 +6802,9 @@ func _on_peer_connected(id: int) -> void:
 		for vb in get_tree().get_nodes_in_group("boss"):
 			if vb.has_method("send_brood_to"):
 				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali
+		for pr in get_tree().get_nodes_in_group("enemies"):
+			if pr.get("kind") == "kaplan" and not pr.is_queued_for_deletion():
+				pr._beh.send_brood_to(id)            # Trzoski, które wezwał Kapłan
 		level.send_cabinets_to(id)
 		NoiseMgr._flares_rpc.rpc_id(id, NoiseMgr.flares)
 		_spawn_player(id)
@@ -6818,6 +6843,7 @@ func _sync_difficulty(level: int) -> void:
 
 func _on_peer_disconnected(id: int) -> void:
 	print("[NET] peer disconnected: %d" % id)
+	_admitted.erase(id)
 	LagComp.forget(id)
 	level.forget_weapon_kit(id)
 	if not multiplayer.is_server():

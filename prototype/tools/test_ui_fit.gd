@@ -766,7 +766,7 @@ func _first_run_checks(host: Node) -> void:
 
 
 ## Plansza wczytywania (START_FLOW_PLAN.md E2): każda mapa kampanii, kryjówka i Nocny Dyżur z dwoma modyfikatorami, EN i PL,
-## 1280×720 / 1280×800 / 1920×1080 — tekst na ekranie, ≥ MENU_MIN_PX na siatce 1280, odprawa ≤ 3 linie, tytuł w szerokości siatki;
+## 1280×720 / 1280×800 / 1920×1080 — tekst na ekranie, ≥ MENU_MIN_PX na siatce 1280, odprawa ≤ 3 linie, prolog 1.1 (nasłuch, cytat, rozkaz Bazy) nad skalą strojenia, tytuł w szerokości siatki;
 ## każda porada z `LOAD_TIPS` ≤ 3 linie i z klawiszami w ramkach (bez `{akcja}`); postęp nie maleje.
 func _load_curtain_checks(host: Node) -> void:
 	var tree := host.get_tree()
@@ -802,6 +802,17 @@ func _load_curtain_checks(host: Node) -> void:
 				var brief: Label = lc._brief
 				if brief.visible and brief.get_line_count() > LoadCurtain.BRIEF_MAX_LINES:
 					_fail("%s: odprawa %d linii (limit %d): %s" % [tag, brief.get_line_count(), LoadCurtain.BRIEF_MAX_LINES, brief.text.left(60)])
+				var story: Array = info.get("story", [])
+				if lc._story.visible != (id == "z1_m1" and not NightShift.active) or (lc._story.visible and brief.visible):
+					_fail("%s: prolog widoczny %s, odprawa %s" % [tag, str(lc._story.visible), str(brief.visible)])
+				if lc._story.visible:
+					var bottom: float = lc._story.position.y + lc._story.size.y
+					if story.size() != 3 or lc._story.get_child_count() != 3 or bottom > LoadCurtain.STORY_BOTTOM + SLACK:
+						_fail("%s: prolog %d wierszy, dół %.0f (limit %.0f)" % [tag, lc._story.get_child_count(), bottom, LoadCurtain.STORY_BOTTOM])
+					var src: Dictionary = (lvl.MAPS[id] as GDScript).get_script_constant_map()
+					for k in story.size():
+						if loc != "en" and String(story[k]) == String(src["PROLOGUE"][k]):
+							_fail("%s: prolog bez tłumaczenia: %s" % [tag, String(story[k])])
 				var name_l: Label = lc._name
 				var nw := name_l.get_theme_font("font").get_string_size(name_l.text, HORIZONTAL_ALIGNMENT_LEFT, -1, name_l.get_theme_font_size("font_size")).x
 				if nw > LoadCurtain.REF.x - 2.0 * LoadCurtain.MARGIN + SLACK:
@@ -864,7 +875,7 @@ func _load_curtain_checks(host: Node) -> void:
 	NightShift.stage = int(keep_shift[1])
 	NightShift.mods = keep_shift[2]
 	if _fails == before:
-		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, porada ≤ 3 linie, komunikat pierwszego uruchomienia i nowego sterownika" % [
+		print("[UI-FIT] PASS  plansza wczytywania: EN/PL × 1280×720, 1280×800, 1920×1080 — %d map, %d porad: tekst na ekranie, ≥ %d px, odprawa ≤ %d linie, prolog 1.1 nad skalą, porada ≤ 3 linie, komunikat pierwszego uruchomienia i nowego sterownika" % [
 			maps.size(), LoadCurtain.LOAD_TIPS.size(), MENU_MIN_PX, LoadCurtain.BRIEF_MAX_LINES])
 
 
