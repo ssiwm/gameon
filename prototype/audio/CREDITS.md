@@ -283,7 +283,6 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | yeti_sniff_04 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti sniff 04.wav |
 | zipper_smallbag | nagranie | Sonniss GDC 2017 — Open & Close | SoundBits | sonniss-gdc-2.0 | Zipper_SmallBag_01_04.wav |
 | zombie_b_groan_08 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject B Groan (8).wav |
-| zombie_b_hiss_1 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject B Hiss (1).wav |
 | zombie_bite_04 | nagranie | Sonniss GDC 2023 — Flesh, Bones & Gore | 344 Audio | sonniss-gdc-2.0 | Zombie Bite 04.wav |
 | zombie_brat_groan_09 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject C Zombie Brat Groan (9).wav |
 | zombie_groan_low_06 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Groan Pitched Down (6).wav |

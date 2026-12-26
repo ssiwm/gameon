@@ -132,7 +132,7 @@ const VOICE := {
 	# Podsłuchacz (raport Podsluchacz-AAA, etap 5): usłyszał i wdech to ostrzeżenia, więc nie giną w strzelaninie; oddech czuwania to tło
 	"podsluchacz_alarm": [88, 2, 0], "podsluchacz_inhale": [87, 2, 0], "podsluchacz_catch": [87, 2, 0], "podsluchacz_field": [58, 2, 90],
 	"podsluchacz_hurt": [48, 2, 250], "podsluchacz_death": [50, 2, 0], "podsluchacz_listen": [24, 2, 700],
-	"podsluchacz_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	"podsluchacz_scream": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
@@ -161,6 +161,10 @@ const VOICE := {
 	"trzosek_step": [32, 4, 22], "trzosek_pad": [32, 4, 22],
 	# pazury w deskach (L10): barykada puszcza powoli, więc skrobanie ma być słychać zza ściany, ale nie głośniej od kłapnięcia
 	"trzosek_rake": [38, 3, 60],
+	# Żerca (raport Zerca-AAA, etap 5): porwanie i śmierć (ofiara wolna) to wiadomości dla drużyny, posiłek — ostatnie sekundy na ratunek, więc nie giną
+	# w strzelaninie; wdech nad ofiarą zdradza, gdzie jest; ból najwyżej co 0,5 s; szurnięcie ofiary nad krokami
+	"zerca_take": [88, 2, 0], "zerca_death": [86, 2, 0], "zerca_free": [84, 2, 0], "zerca_eat": [82, 2, 0], "zerca_swing": [54, 2, 60],
+	"zerca_skull": [52, 2, 300], "zerca_hurt": [48, 2, 500], "zerca_sniff": [56, 2, 400], "zerca_haul": [34, 2, 120],
 	# odgłosy snu (IDLE_PLAN.md I3): tło, pierwsze do kradzieży; najwyżej 2 z rodziny i odstęp, żeby śpiąca wataha nie chrapała chórem
 	"wolek_sleep": [22, 2, 700], "rzeznik_sleep": [22, 2, 700], "trzosek_sleep": [22, 2, 700], "trzosek_eat": [24, 2, 500], "slepiec_sleep": [22, 2, 700], "kaplan_sleep": [22, 2, 700],
 }

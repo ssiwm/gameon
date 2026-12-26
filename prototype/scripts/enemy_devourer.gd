@@ -5,6 +5,9 @@ extends "res://scripts/enemy_behavior.gd"
 ## początkowym (`Player.deliver_devour`, kara dystansem i czasem, nie śmierć na stałe — GDD §4), a Żerca znów się chowa. Zabity w trakcie puszcza ofiarę (min. 3 s do
 ## wykrwawienia). Trafiony wybuchem w ukryciu — ujawnia się. Stan porwania żyje w graczu (`taken`, `taken_t`); tu są liczniki Żercy. Dane: `devour`.
 
+const EnemyMotion := preload("res://scripts/enemy_motion.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+
 var prey: Node2D = null      ## porwany gracz (leżący)
 var carrying := false        ## porwanie trwa; osobno od `prey`, bo ofiara, która wyszła z gry, jest zwolnionym węzłem i `prey != null` przestaje być prawdą
 var _seen_taken := false     ## serwer zobaczył już `prey.taken` — u klienta wraca ono z opóźnieniem łącza, więc wcześniej jego brak nic nie znaczy
@@ -35,6 +38,9 @@ func cfg() -> Dictionary:
 
 func on_ready() -> void:
 	_hide()
+	for v: Array in (e._def.get("voice", {}) as Dictionary).values():
+		Audio.warm_family(String(v[0]), int(v[1]))
+	Audio.warm_family("zerca_haul", 4)
 
 func reset() -> void:
 	_release()
@@ -139,7 +145,7 @@ const STOP_GAP := 10.5       ## px od środka celu; mniej niż zasięg ciosu (`r
 const MOVE_V := 20.0         ## px/s: cel jest w ruchu
 const LAIR_DY := 20.0
 const GRIP_BLOOD := 1.0      ## s po porwaniu: krew na łapach
-const EAT_BLOOD := 2.4       ## s przed końcem czasu, gdy już stoi i je (enemy3d.gd EAT_LAST): krew na pysku
+const EAT_BLOOD := 2.4       ## s przed końcem czasu, gdy już stoi i je (`EnemyMotion.EAT_LAST`): krew na pysku
 const SEARCH_STEP := 80      ## węzłów nawigacji na tik: całe szukanie naraz to kilka ms w klatce porwania, a tak mija w kilka klatek pod chwytem
 ## Bez postępu przez tyle s (zawalone przejście, kratka) legowisko jest tam, gdzie stoi.
 const STILL_TIME := 2.0
@@ -318,6 +324,117 @@ func _release() -> void:
 	prey = null
 	carrying = false
 	_reveal(0)
+
+## Głosy ze stanu, który zna każdy peer (raport Zerca-AAA etap 5): ból, wdech nad ofiarą w chwili nachylenia, posiłek, puszczenie ofiary. Same
+## dźwięki, bez hałasu w NoiseMgr. Ukryty nie wydaje żadnego poza `warn`, który wysyła serwer. Jedno gardło: nowy głos urywa poprzedni,
+## tylko wdech nad ofiarą gra niezależnie, bo mówi, ile czasu zostało, a pod ciągłym ogniem ból urywałby każdy.
+const THROAT := ["attack", "scream", "warn", "hurt", "skull", "death"]
+const FREE_LATE := 0.5       ## s: u klienta wiadomość o zwolnieniu może wyprzedzić śmierć o tyle
+const STAND_T := 0.25        ## s bez ruchu: stoi (prędkości Żercy klient nie zna)
+var _snd_hits := -1          ## ostatni licznik trafień; -1: przed pierwszą paczką
+var _snd_alive := true
+var _snd_shown := false
+var _snd_wind := false
+var _snd_wound := 0          ## `visual_attack_seq` z początku zapowiedzi: bez zmiany = przerwana
+var _snd_prey_ago := INF     ## s, odkąd ostatnio miał ofiarę
+var _snd_left := -1.0
+var _snd_turns := -1
+var _snd_feast := false
+var _snd_at := Vector2.INF
+var _snd_still := 0.0
+
+func present(delta: float) -> void:
+	var srv: bool = NoiseMgr.is_server()
+	var hits: int = e.hit_seq if srv else e._view_hit_seq
+	var hit: bool = _snd_hits >= 0 and hits > _snd_hits
+	_snd_hits = hits
+	_snd_prey_ago += delta
+	if e.alive != _snd_alive:
+		_snd_alive = e.alive
+		if not _snd_alive and _snd_prey_ago < FREE_LATE:
+			e._voice("free")
+	var shown: bool = e.alive and e._sp != 2
+	if not shown:
+		if _snd_shown:
+			_hush(["sniff"] + (THROAT if e.alive else []))      # resztę u zabitego ucisza `speak("death")`
+		_snd_shown = false
+		_snd_wind = false
+		_snd_prey_ago = INF
+		_feast_sound(-1.0, delta)
+		return
+	_snd_shown = true
+	if _snd_wind and not e.winding and e.visual_attack_seq == _snd_wound:
+		_hush(["attack"])
+	if e.winding and not _snd_wind:
+		_snd_wound = e.visual_attack_seq
+	_snd_wind = e.winding
+	if hit and not e.winding and e._ring <= 0.0:      # ból nie zagłusza porwania ani zapowiedzi ciosu
+		e._voice("skull" if (e.hit_zone if srv else e._view_hit_zone) & e.HIT_HEAD else "hurt")
+	var left := _prey_left()
+	if left >= 0.0:
+		_snd_prey_ago = 0.0
+	_feast_sound(left, delta)
+
+## s do końca porwania; -1 bez ofiary. Serwer zna je od chwili porwania, klient z ofiary (`taken_t`).
+func _prey_left() -> float:
+	if NoiseMgr.is_server():
+		return maxf(float(cfg().get("time", 20.0)) - carry_t, 0.0) if carrying else -1.0
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if p.taken and p.drag_carrier() == e:
+			return maxf(p.taken_t, 0.0)
+	return -1.0
+
+## Wdech z każdym nachyleniem nad ofiarą, coraz częściej, a w ostatnich EAT_LAST s, gdy już stoi, posiłek — jak w obrazie (enemy3d.gd `_feast_pose`).
+func _feast_sound(left: float, delta: float) -> void:
+	if e.global_position.distance_to(_snd_at) > 2.0:
+		_snd_at = e.global_position
+		_snd_still = 0.0
+	_snd_still += delta
+	var eats: bool = left >= 0.0 and left <= EnemyMotion.EAT_LAST + (0.5 if _snd_feast else 0.0) and _snd_still > STAND_T
+	if eats != _snd_feast:                            # raz zaczętego nie przerywa czas cofnięty o paczkę
+		_snd_feast = eats
+		if not eats:
+			_hush(["feast"])
+		elif left > 0.5:                              # spóźniony (dopiero stanął, dołączył) wchodzi w środek, żeby skończyć z czasem
+			var v: Array = EnemyDefs.voice(e.kind, "feast")
+			Audio.play_at(Audio.pick(String(v[0]), int(v[1])), e.global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]), true, EnemyMotion.EAT_LAST - left, e.get_instance_id())
+	if left < 0.0 or left > _snd_left + 1.0:
+		_snd_turns = -1                               # nowe porwanie liczy od nowa
+	_snd_left = left
+	if left < 0.0:
+		return
+	var whole := float(cfg().get("time", 20.0))
+	var turns := int(EnemyMotion.feast_turns(whole - left, whole))
+	if _snd_turns >= 0 and turns > _snd_turns and not eats:
+		e._voice("sniff")
+	_snd_turns = maxi(_snd_turns, turns)              # czas z sieci bywa cofnięty o paczkę
+
+func _hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = EnemyDefs.voice(e.kind, ev)
+		if not v.is_empty():
+			Audio.fade_voices(String(v[0]), 0.08, e.get_instance_id())
+
+func own_throat() -> bool:
+	return true
+
+## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa; śmierć ucisza zawsze (posiłek kończy `present`).
+func speak(event: String) -> bool:
+	if not THROAT.has(event):
+		return true
+	if event == "warn" and (e._sp != 2 or e._ring > 0.0):
+		return false                                  # spóźniona paczka: już porywa, krzyk jest ważniejszy
+	var plays: bool = Audio.gap_ok(String(EnemyDefs.voice(e.kind, event)[0]))
+	if plays or event == "death":
+		_hush(THROAT)
+	return plays
+
+func on_exit() -> void:
+	_hush(THROAT + ["sniff", "feast"])
+
+## Porwanie (`_scream_fx`) też jest zdarzeniem ciosu, ale ma swój krzyk.
+func contact_voice() -> String:
+	return "" if e._sp == 1 or e._ring > 0.0 else "swing"
 
 ## Legowisko, do którego ciągnie ofiarę: punkt siatki nawigacji 250–700 px w poziomie od miejsca porwania (±160 px w pionie), możliwie najdalszy od żywych graczy — porwanie
 ## ma ZABRAĆ ofiarę z kadru, a nie zostawić ją przy dawnym domu Żercy. Tylko punkty, do których dojdzie w LAIR_WALK s: do 1.7.1033 brał najdalszy
