@@ -154,7 +154,7 @@ const VOICE := {
 	# Kapłan (raport Kaplan-AAA etap 4): wdech mówi „uciekaj”, zaśpiew „strzelaj”, zawołanie i złamany zaśpiew, jak to się skończyło — nie giną w strzelaninie;
 	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Ból najwyżej raz na 0,7 s, szept leczenia i kroki to tło
 	"kaplan_scream": [88, 2, 0], "kaplan_inhale": [87, 2, 0, true], "kaplan_chant": [86, 2, 0, true], "kaplan_break": [84, 2, 0], "kaplan_call": [84, 2, 0], "kaplan_death": [84, 2, 0],
-	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [42, 2, 0], "kaplan_step": [31, 3, 60],
+	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [58, 2, 0], "kaplan_step": [31, 3, 60],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem
@@ -770,10 +770,10 @@ func gap_ok(fam: String) -> bool:
 	return int(v[2]) <= 0 or int(v[0]) >= 90 or Time.get_ticks_msec() - int(_last_ms.get(fam, -100000)) >= int(v[2])
 
 
-## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy).
-func owner_plays(fam: String, owner_id: int) -> bool:
+## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy). `within`: po tylu sekundach próbki został już tylko cichy ogon pogłosu.
+func owner_plays(fam: String, owner_id: int, within := INF) -> bool:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade"):
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade") and n.get_playback_position() < within:
 			return true
 	return false
 
@@ -913,11 +913,11 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 
 
 func play_variant_at(base: String, count: int, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0) -> void:
+		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0, from := 0.0) -> void:
 	if variant(base, count) < 0:
 		return
 	play_at(pick(base, count), pos, bus, vol_db + randf_range(-1.0, 1.0),
-		pitch + randf_range(-pitch_jitter, pitch_jitter), true, 0.0, owner_id)
+		pitch + randf_range(-pitch_jitter, pitch_jitter), true, from, owner_id)
 
 
 ## --- powierzchnie pod stopami -------------------------------------------

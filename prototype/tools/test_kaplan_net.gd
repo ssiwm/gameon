@@ -151,6 +151,14 @@ func _hold_brood() -> void:
 		m.hp = HURT
 		m._send_state(1.0 / 60.0)
 
+## Czy ten gracz usłyszał głos z rodziny `fam`.
+func _spoke(fam: String) -> bool:
+	return (root.get_node("Audio")._last_ms as Dictionary).has(fam)
+
+## Czy zaśpiew jeszcze gra i nie cichnie.
+func _chants(e: Node2D) -> bool:
+	return root.get_node("Audio").owner_plays("kaplan_chant", e.get_instance_id())
+
 func _busy(e: Node2D) -> Array:
 	var info: Dictionary = e.view_info()
 	return [(info["beams"] as PackedVector2Array).size() > 0, float(e._ring) > 0.0, bool(info["winding"]), float(info["tele"]) > 0.0]
@@ -173,12 +181,16 @@ func _client(e: Node2D) -> void:
 	_check(await _until(func() -> bool: return _find(ROAMER) != null and _summoned(ROAMER).size() == MINIONS), "klient: widzi wędrowca z wezwanymi (%d)" % _summoned(ROAMER).size())
 	_ack(4)
 	_check(await _until(func() -> bool: return _find(ROAMER) == null and _summoned(ROAMER).is_empty(), 10.0), "klient: po restarcie bez wędrowca i jego wezwanych (%d)" % _summoned(ROAMER).size())
+	var audio := root.get_node("Audio")
+	audio._listener.global_position = e.global_position + Vector2(60, 0)      # gracz stoi przy wejściu, poza zasięgiem słyszenia; sprawdzamy sieć, nie odległość
 	_ack(5)
+	_check(await _until(func() -> bool: return _chants(e)), "klient: słyszy zaśpiew wezwania (%.0f px)" % audio._listener.global_position.distance_to(e.global_position))
 	_check(await _until(func() -> bool:
 		var info: Dictionary = e.view_info()
 		return bool(info["winding"]) and info["motion_action"] == "summon" and float(info["channel_hurt"]) > 0.4), "klient: wezwanie przygasa od trafień (%.2f)" % float(e.view_info()["channel_hurt"]))
 	_ack(6)
 	_check(await _until(func() -> bool: return e.visual_attack_action == "summon_break") and await _until(func() -> bool: return not bool(e.view_info()["winding"])), "klient: dostaje zdarzenie przerwania, a zapowiedź gaśnie")
+	_check(await _until(func() -> bool: return _spoke("kaplan_break") and not _chants(e), 3.0), "klient: słyszy złamany zaśpiew, a wezwanie milknie")
 	_ack(7)
 	_check(await _until(func() -> bool: return _summoned(WHO).size() == MINIONS), "klient: widzi wezwanych (%d)" % _summoned(WHO).size())
 	_ack(8)

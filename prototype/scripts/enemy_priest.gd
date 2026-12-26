@@ -34,9 +34,8 @@ var holding := false         ## stoi na progu dystansu (`chase_hold`); rusza dop
 ## gracz dostawał cios bez widocznego zamachu.
 var gesture_t := 0.0
 var _vx := 0.0               ## px/s po ostatnim ruchu (przyspieszenie `accel`)
-var _told := false           ## klient: przyszła już pierwsza paczka stanu (`apply_net_bits`)
 var _throat := ""            ## „off” (śpi), „on”, „dead”; pusty = jeszcze nic nie wiadomo, więc dołączający nie słyszy starych zdarzeń
-var _winding := false        ## zapowiedź z ostatniej klatki i licznik gestów z jej początku
+var _wind := 0               ## zapowiedź z ostatniej klatki (1 + `windup_key`, 0 = żadna) i licznik gestów z jej początku
 var _wound_seq := 0
 var _cried := 0              ## licznik trafień, dla którego zagrał ból
 var _healed := 0.0           ## `_heal_fx_t` z ostatniej klatki: wzrost = nowe leczenie
@@ -119,24 +118,38 @@ func windup_key() -> int:
 	return e._sp
 
 ## --- głosy (raport Kaplan-AAA etap 4, `voice` w enemy_defs.gd), u każdego gracza z tego, co widać ---------------------------------------
-## Jedno gardło: nowy głos urywa poprzedni (`speak`), a przerwana zapowiedź, sen, śmierć i restart misji uciszają to, co jeszcze gra. Cios (`claw`)
-## to rękaw i kości, więc niczego nie urywa. Krzyk gra `_scream_fx`, resztę `enemy.gd: _present_tick` i `present`.
+## Jedno gardło: nowy głos urywa poprzedni (`speak`; krzyk, zawołanie i złamany zaśpiew wybrzmiewają pod następną zapowiedzią), a przerwana
+## zapowiedź, sen, śmierć i restart misji uciszają to, co jeszcze gra. Cios (`claw`) to rękaw i kości, więc niczego nie urywa. Krzyk gra `_scream_fx`, resztę `enemy.gd: _present_tick` i `present`.
 const THROAT := ["attack", "inhale", "scream", "chant", "call", "break", "heal", "hurt", "wake", "death", "sleep"]
 const WINDUPS := ["attack", "inhale", "chant"]
 const BACKGROUND := ["heal", "sleep"]        ## ból może je urwać; reszty nie, bo mówi graczowi, co się dzieje
 const HUSH := 0.10                           ## s wyciszenia urwanego głosu
+const ENDINGS := ["scream", "call", "break"]      ## mówią, jak się skończyło; następna zapowiedź potrafi ruszyć już tik później
+const RING := 0.9                            ## s ich wybrzmiewania: zaśpiew i wdech są wtedy jeszcze ciche
+const SPOKEN := {"attack": 0.55, "break": 0.7, "wake": 1.1}      ## s, po których w próbce został sam ogon pogłosu: gardło jest wolne
 const HEAL_GAP := 2.5                        ## s między szeptami, gdy leczy co sekundę
 const MUTE := 0.25                           ## s: `_mute`
 const WINDUP_LEN := {"attack": 0.5, "inhale": 0.7, "chant": 1.2}      ## s, po których głos zapowiedzi ma szczyt
 
 func windup_voice() -> String:
-	return {SP_SCREAM: "inhale", SP_SUMMON: "chant"}.get(e._sp, "attack")
+	return _voice_of(e._sp)
+
+func _voice_of(key: int) -> String:
+	return {SP_SCREAM: "inhale", SP_SUMMON: "chant"}.get(key, "attack")
 
 ## Głos zapowiedzi narasta do jej końca, więc idzie w jej tempie (`enemy_windup` 0,8–1,3). Liczy się czas, który został: klient, do którego
 ## pierwsza paczka doszła spóźniona, słyszy go szybciej, a nie za długo.
 func windup_rate() -> float:
-	var left := float(e.view_info().get("windup_remaining", 0.0))
+	var left := _windup_left()
 	return clampf(float(WINDUP_LEN[windup_voice()]) / left, 0.75, 1.35) if left > 0.0 else 1.0
+
+## Reszty, której nie dogoni tempo (dołączający w połowie, kilka zgubionych paczek), nie słychać: głos rusza od środka i kończy się z gestem.
+func windup_from() -> float:
+	var left := _windup_left()
+	return maxf(0.0, float(WINDUP_LEN[windup_voice()]) - left * windup_rate()) if left > 0.0 else 0.0
+
+func _windup_left() -> float:
+	return float(e.view_info().get("windup_remaining", 0.0))
 
 ## Głosy ze zdarzenia gestu (`_visual_attack`, z potwierdzeniem odbioru); do 1.7.1075 klient mógł zgubić koniec wezwania razem z paczką.
 func contact_voice() -> String:
@@ -150,11 +163,14 @@ func speak(event: String) -> bool:
 		return true
 	if event != "death" and not Audio.gap_ok(_fam(event)):
 		return false                             # tego głosu i tak nie będzie, więc niczego nie urywa
+	if WINDUPS.has(event):
+		for ev: String in ENDINGS:
+			Audio.fade_voices(_fam(ev), RING, e.get_instance_id())
 	_hush(THROAT)
 	return true
 
 func present(delta: float) -> void:
-	if not _told and not NoiseMgr.is_server():
+	if not e._met and not NoiseMgr.is_server():       # klient przed pierwszą paczką (`_sync`, u wędrowca Dyrektora jego migawka)
 		return
 	_heal_gap = maxf(0.0, _heal_gap - delta)
 	_mute = MUTE if e.winding else maxf(0.0, _mute - delta)
@@ -170,12 +186,14 @@ func present(delta: float) -> void:
 		elif now == "on" and _throat == "off":
 			e._voice("wake")
 		_throat = now
-	if _winding and not e.winding and e.visual_attack_seq == _wound_seq:
-		_hush(WINDUPS)                           # zapowiedź się skończyła, a gestu nie było
-	if e.winding and not _winding:
+	var wind: int = 1 + windup_key() if e.winding else 0
+	if wind != _wind:
+		var was := _voice_of(_wind - 1)
+		if _wind > 0 and (was != "attack" or e.visual_attack_action != "claw" or e.visual_attack_seq == _wound_seq):
+			_hush([was])                         # zapowiedź się skończyła; sam zamach po ciosie wybrzmiewa
 		_wound_seq = e.visual_attack_seq
-	_winding = e.winding
-	if now == "on" and hits > _cried and _mute <= 0.0 and not _speaks_over(BACKGROUND):
+		_wind = wind
+	if now == "on" and hits > _cried and _cried >= 0 and _mute <= 0.0 and not _speaks_over(BACKGROUND):
 		e._voice("hurt")
 	_cried = hits
 	if now == "on" and e._heal_fx_t > _healed and _heal_gap <= 0.0 and not e.winding and not _speaks_over(["sleep"]):
@@ -192,7 +210,7 @@ func _fam(event: String) -> String:
 
 ## Czy słychać z tego gardła coś poza `quiet`.
 func _speaks_over(quiet: Array) -> bool:
-	return THROAT.any(func(ev: String) -> bool: return not quiet.has(ev) and Audio.owner_plays(_fam(ev), e.get_instance_id()))
+	return THROAT.any(func(ev: String) -> bool: return not quiet.has(ev) and Audio.owner_plays(_fam(ev), e.get_instance_id(), float(SPOKEN.get(ev, INF))))
 
 func _hush(events: Array) -> void:
 	for ev: String in events:
@@ -312,7 +330,6 @@ func net_bits() -> int:
 	return channel_hurt
 
 func apply_net_bits(bits: int) -> void:
-	_told = true
 	channel_hurt = bits & 7
 
 ## Żywi wezwani dla dołączającego w trakcie walki (main.gd `_on_peer_connected`), jak wędrowcy Dyrektora: bez tego gryzły go niewidzialne Trzoski.

@@ -162,13 +162,18 @@ func _run() -> void:
 		_events("klient" if client else "host")
 		_throat("klient" if client else "host")
 	_joined()
+	_lost()
+	await _tails()
 	_client(false)
+	_chained()
+	_full_pool()
 	_host_flow()
 	_tempo()
 	_pain()
 	_crowd()
 	_steps()
 	_contacts()
+	_braking()
 	OS.remove_logger(_errors)
 	_ok(_errors.seen.is_empty(), "bez błędów skryptu %s" % [_errors.seen])
 	print("[KAPLAN-SOUNDS] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -198,6 +203,24 @@ func _data() -> void:
 	var shot := int(A._voice("m83_shot_1")[0])
 	_ok(["inhale", "scream", "chant", "call", "break", "swing"].all(func(f: String) -> bool: return int(A._voice("kaplan_%s_1" % f)[0]) > shot)
 		and ["heal", "step", "hurt"].all(func(f: String) -> bool: return int(A._voice("kaplan_%s_1" % f)[0]) < shot), "dane: zapowiedzi ważniejsze od strzałów, tło mniej ważne")
+	var pack := 0
+	for f in ["bite", "snap", "attack", "death", "hurt", "sleep"]:
+		pack = maxi(pack, int(A._voice("trzosek_%s_1" % f)[0]))
+	_ok(["heal", "break", "call", "chant", "inhale"].all(func(f: String) -> bool: return int(A._voice("kaplan_%s_1" % f)[0]) > pack), "dane: wataha Trzosków (%d) nie wypycha leczenia, przerwania ani zapowiedzi" % pack)
+
+## Pełna pula głosów ważności watahy: szept leczenia i przerwanie i tak wchodzą.
+func _full_pool() -> void:
+	var e := _spawn()
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		p.stream = A.stream("trzosek_bite_1")
+		p.set_meta("prio", A._voice("trzosek_bite_1")[0])
+		p.set_meta("fam", "trzosek_bite")
+		p.play()
+	for ev in ["heal", "break"]:
+		e._voice(ev)
+		_ok(_heard().has("kaplan_" + ev), "pełna pula głosów watahy: %s słychać" % ev)
+	e.free()
+	_quiet()
 
 ## Środek ciężkości widma próbki z repo (Hz), z liczby przejść przez zero: rozróżnia niski charkot od klekotu.
 func _brightness(key: String) -> float:
@@ -368,6 +391,110 @@ func _joined() -> void:
 	_is(["break"], null, "klient, przerwane wezwanie ze spóźnionym zdarzeniem")
 	e.free()
 
+func _new() -> CharacterBody2D:
+	var j: CharacterBody2D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
+	j.kind = "kaplan"
+	world.add_child(j)
+	j.set_physics_process(false)
+	j.set_process(false)
+	_quiet()
+	return j
+
+## Sieć gubi, spóźnia i dubluje paczki: zaśpiew, którego już nie ma, nie gra dalej.
+func _lost() -> void:
+	var e := _spawn()
+	_wind(e, SCREAM, 0.05)
+	_act(e, "ritual")
+	e._scream_fx()
+	_net(e, {"sp": SUMMON, "left": 1.2})                         # paczka z przerwą między gestami zginęła
+	_ok(_heard() == _f(["chant"]) and _heard(true).has("kaplan_scream"), "klient, krzyk i zaraz wezwanie bez paczki pomiędzy: gra %s, wybrzmiewa %s" % [_heard(), _heard(true)])
+	_net(e, {})
+	_ok(not _owner_plays(e, "kaplan_chant"), "klient, wezwanie po krzyku przerwane, zdarzenia jeszcze nie ma: zaśpiew cichnie")
+	_quiet()
+	for late in ["mend", "ritual"]:
+		_net(e, {"sp": SUMMON, "left": 1.2})
+		_act(e, late)                                            # gest sprzed zapowiedzi doszedł po niej
+		e._present_tick(DT)
+		_net(e, {})
+		_ok(not _owner_plays(e, "kaplan_chant"), "klient, spóźnione zdarzenie %s w trakcie wezwania: przerwany zaśpiew cichnie" % late)
+		_quiet()
+	_net(e, {"left": 0.5})
+	_act(e, "mend")
+	_net(e, {})
+	_ok(not _owner_plays(e, "kaplan_swing"), "klient, spóźnione leczenie w trakcie zamachu: przerwany zamach cichnie")
+	_quiet()
+	_net(e, {"sp": SUMMON, "left": 1.2})
+	_net(e, {"sp": SUMMON, "left": 1.2})
+	_ok(_count("kaplan_chant") == 1, "klient, zdublowana paczka: jeden zaśpiew (%d)" % _count("kaplan_chant"))
+	e.free()
+	_quiet()
+	for c in [["przerwane", {}], ["zasnął", {"active": false}], ["zginął", {"alive": false}]]:
+		var r := _new()                                            # wędrowiec Dyrektora: pierwsza migawka bez bitów zachowania i licznika trafień (`director.gd: _spawn_roamer`)
+		r._sync(Vector2.ZERO, r.hp, true, true, true, SUMMON, -1, 1.0, 0.6, 1.2, true)
+		r._present_tick(DT)
+		_ok(_owner_plays(r, "kaplan_chant"), "klient, wędrowiec zastany w wezwaniu: słychać zaśpiew")
+		_net(r, (c[1] as Dictionary).merged({"hits": 5}))
+		_ok(not _owner_plays(r, "kaplan_chant") and not _heard().has("kaplan_hurt") and not _heard().has("kaplan_alert"), "klient, wędrowiec zastany w wezwaniu, potem %s: zaśpiew cichnie, bez starego bólu %s" % [c[0], _heard()])
+		r.free()
+		_quiet()
+	var q := _new()
+	q._sync(Vector2.ZERO, q.hp, true, true, false, 0, -1, 1.0, 0.0, 0.0, true)
+	q._present_tick(DT)
+	_net(q, {"hits": 5})
+	_ok(_heard().is_empty(), "klient, wędrowiec trafiony, zanim ktoś dołączył: bez starego bólu %s" % [_heard()])
+	_hurt(q)
+	_is(["hurt"], [], "klient, ten sam wędrowiec trafiony teraz")
+	q.free()
+	for w in [[0, "swing", 0.5], [SCREAM, "inhale", 0.7], [SUMMON, "chant", 1.2]]:
+		for part: float in [0.75, 0.5, 0.25]:
+			var j := _new()
+			var left: float = w[2] * part
+			j._sync(Vector2.ZERO, j.hp, true, true, true, w[0], -1, 1.0, left, w[2], true, 0, 0)
+			j._present_tick(DT)
+			var ends: float = j._beh.windup_from() + left * _of("kaplan_" + w[1], "pitch")
+			_ok(absf(ends - w[2]) < 0.05, "klient, %s zastany z %.0f%% do końca: szczyt %.2f s próbki wypada na koniec gestu (%.2f)" % [w[1], part * 100.0, w[2], ends])
+			j.free()
+			_quiet()
+
+## Ogon pogłosu nie zajmuje gardła: zaraz po treści głosu ból i szept leczenia znów słychać.
+func _tails() -> void:
+	for c in [["break", 0.85], ["wake", 1.25], ["attack", 0.7]]:
+		var e := _spawn()
+		e._voice(c[0], 1.0, 0.0)
+		var busy: bool = e._beh._speaks_over(["heal", "sleep"])
+		var until := Time.get_ticks_msec() + int(float(c[1]) * 1000.0)      # zegar ścienny: pierwsza klatka po długiej pracy skraca `create_timer`
+		while Time.get_ticks_msec() < until:
+			await process_frame
+		_ok(busy and not e._beh._speaks_over(["heal", "sleep"]), "%s: gardło zajęte na początku, wolne po %.2f s" % [c[0], c[1]])
+		e.free()
+		_quiet()
+
+## Host, prawdziwa symulacja: wezwanie rusza tik po krzyku, a krzyk nie urywa się w pół słowa.
+func _chained() -> void:
+	var e := _spawn()
+	e._sp = SCREAM
+	e.winding = true
+	e._beh.tele_t = 0.01
+	e._beh.tele_duration = 0.7
+	e._present_tick(DT)
+	e._beh.tick_phase(0.05, null)
+	e._present_tick(DT)
+	e._sp = SUMMON
+	e.winding = true
+	e._beh.tele_t = 1.2
+	e._beh.tele_duration = 1.2
+	e._present_tick(DT)
+	var fade := 0.0
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == "kaplan_scream" and p.has_meta("fade"):
+			var tw := p.get_meta("fade") as Tween
+			var db := p.volume_db
+			tw.custom_step(0.3)
+			fade = db - p.volume_db
+	_ok(_heard() == _f(["chant"]) and fade > 5.0 and fade < 20.0, "host, wezwanie tik po krzyku: krzyk wybrzmiewa, a nie gaśnie w 0,1 s (po 0,3 s ciszej o %.0f dB)" % fade)
+	e.free()
+	_quiet()
+
 ## Prawdziwe przejścia symulacji: krzyk, wezwanie dokończone i przerwane strzałami.
 func _host_flow() -> void:
 	var e := _spawn()
@@ -461,7 +588,10 @@ func _steps() -> void:
 
 ## Krok słychać najwyżej dwie klatki po postawieniu stopy: w marszu dwa na cykl, na postoju żadnego; poza kadrem dalej.
 func _contacts() -> void:
-	for speed: float in [42.0, 30.0]:
+	for c: Array in [[42.0, 60], [30.0, 60], [35.7, 60], [48.3, 60], [42.0, 30], [42.0, 120]]:      # tempo marszu z trudności, 30–120 kl./s
+		var speed: float = c[0]
+		var step := 1.0 / float(c[1])
+		var warm := int(c[1])
 		var e: Node3D = load("res://scripts/enemy3d.gd").new()
 		root.add_child(e)
 		e.set("life_seed", 11)
@@ -470,39 +600,56 @@ func _contacts() -> void:
 		var late := 0
 		var ph := 0.0
 		var past: Array = [{}, {}]
-		for i in 300:
-			if i == 60:
+		for i in warm * 5:
+			if i == warm:
 				ph = float(e.get("_phase"))
 			past.append((e.get("_foot_locks") as Dictionary).duplicate())
 			past.pop_front()
-			e.position.x += speed * PX * DT
+			e.position.x += speed * PX * step
 			e.motion_context({"grounded": true, "rest": false, "alive": true})
-			e.pose(DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * DT)
+			e.pose(step, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * step)
 			for ev: Dictionary in e.take_fx():
-				if ev["ev"] != "step" or i < 60:
+				if ev["ev"] != "step" or i < warm:
 					continue
 				steps += 1
 				late += 0 if (e.get("_foot_locks") as Dictionary).keys().any(func(s: String) -> bool: return not past[0].has(s) or not past[1].has(s)) else 1
 		var want := (float(e.get("_phase")) - ph) / PI
-		_ok(want > 5.0 and absf(steps - want) <= 1.0 and late == 0, "marsz %.0f px/s: %d kroków na %.1f półcykli, spóźnionych %d" % [speed, steps, want, late])
+		_ok(want > 5.0 and absf(steps - want) <= 1.0 and late == 0, "marsz %.0f px/s, %d kl./s: %d kroków na %.1f półcykli, spóźnionych %d" % [speed, warm, steps, want, late])
 		for i in 90:
 			e.motion_context({"grounded": true, "rest": false, "alive": true})
-			e.pose(DT, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
+			e.pose(step, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0, 0.0)
 			if i == 30:
 				e.take_fx()
 		_ok(e.take_fx().filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").is_empty(), "%.0f px/s: na postoju cicho" % speed)
 		steps = 0
 		e.set("skip_skeleton", true)
-		for i in 300:
-			if i == 60:
+		for i in warm * 5:
+			if i == warm:
 				ph = float(e.get("_phase"))
 				steps = 0
 			e.motion_context({"grounded": true, "rest": false, "alive": true})
-			e.pose(DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * DT)
+			e.pose(step, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, speed, speed * step)
 			steps += e.take_fx().filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").size()
 		want = (float(e.get("_phase")) - ph) / PI
 		_ok(want > 5.0 and absf(steps - want) <= 1.0, "%.0f px/s poza kadrem: %d kroków na %.1f półcykli" % [speed, steps, want])
 		e.free()
+
+## Stopa postawiona, gdy hamuje do wezwania (`_sp` 2, u Wołka szarża): zwykły krok, bez głośności i pyłu biegu.
+func _braking() -> void:
+	var e: Node3D = load("res://scripts/enemy3d.gd").new()
+	root.add_child(e)
+	e.setup("kaplan")
+	var seen := 0
+	var loud := 0
+	for i in 180:
+		e.motion_context({"grounded": true, "rest": false, "alive": true})
+		e.pose(DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, SUMMON, false, 42.0, 42.0 * DT)
+		for ev: Dictionary in e.take_fx():
+			if ev["ev"] == "step":
+				seen += 1
+				loud += int(bool(ev["charge"]))
+	_ok(seen > 2 and loud == 0, "krok na początku wezwania nie udaje szarży: %d kroków, głośnych %d" % [seen, loud])
+	e.free()
 
 func _owner_plays(e: Node, fam: String) -> bool:
 	for p: AudioStreamPlayer2D in A._pos_pool:
