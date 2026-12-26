@@ -921,6 +921,14 @@
    "supplier": "David Dumais Audio",
    "license": "sonniss-gdc-2.0"
   },
+  "leaves_pile_pick_04": {
+   "kind": "lib",
+   "file": "sonniss/2018/Sonniss.com - GDC 2018 - Game Audio Bundle Part 5of8/Soundrangers - Foley Elements Foliage/leaves_pile_pick_up_04.wav",
+   "sha256": "240f542f865160ba802f52623e6817fddf4d1f45c0b95989f6b0b0209153eda2",
+   "pack": "Sonniss GDC 2018 — Foley Elements Foliage",
+   "supplier": "Soundrangers",
+   "license": "sonniss-gdc-2.0"
+  },
   "liquid_bubble_cavity": {
    "kind": "lib",
    "file": "sonniss/2020/Articulated Sounds - Bubbles Water & Aquariums/LIQUID BUBBLE Continuous, with Low Resonance Cavity, LOOP.wav",
@@ -1799,6 +1807,14 @@
    "sha256": "a08434bf53093e329b2e2d390391f031d12eaa1a08c1db29f135fc49191a2c41",
    "pack": "Sonniss GDC 2018 — 6Monsters",
    "supplier": "Lukas Tvrdon",
+   "license": "sonniss-gdc-2.0"
+  },
+  "umbrella_shake_05": {
+   "kind": "lib",
+   "file": "sonniss/2016/Sergey Eybog - Automatic Umbrellas/Umbrella 2,Compact,Movement,Fabric,Cleaning,Shake Out,05.wav",
+   "sha256": "81cf1c0e7c36f6bb9a27b68a2683ebcb4a43cc6b2c0f8b166bd017192ef6577f",
+   "pack": "Sonniss GDC 2016 — Automatic Umbrellas",
+   "supplier": "Sergey Eybog",
    "license": "sonniss-gdc-2.0"
   },
   "usas12_close_1m": {

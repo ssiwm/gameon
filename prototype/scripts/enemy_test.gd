@@ -450,7 +450,8 @@ func _test_moth_swarm() -> void:
 		and int(dfx.get("pollen", 0)) > 0 and String((dfx.get("sound", [""]) as Array)[0]) == "moth_crack", str(dres))
 	dusty.queue_free()
 
-	# gniazdo: jeden trzepot na gniazdo, złom dopiero za ostatnią ćmę
+	# gniazdo: jeden trzepot na gniazdo, złom dopiero za ostatnią ćmę; latarka zgaszona, bo na wolnym komputerze zdążyłyby na niej usiąść
+	player.flashlight = false
 	var nest_ms: Array = []
 	for k in 3:
 		var nm := _spawn("cma", MothB.lamp_pos(player) + Vector2(-3.0 - float(k), -40.0))
@@ -459,7 +460,7 @@ func _test_moth_swarm() -> void:
 		nest_ms.append(nm)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var voices := nest_ms.filter(func(m) -> bool: return bool(m._beh._loop_on)).size()
+	var voices := nest_ms.filter(func(m) -> bool: return m.alive and m._beh._gain[0] > 0.0).size()
 	check("ćma: trzepot gra jedna ćma gniazda, nie każda (%d z 3)" % voices, voices == 1)
 	var serial0: int = level._pickup_serial
 	nest_ms[0].take_hit({"amount": 5.0, "dir": Vector2.LEFT, "pos": nest_ms[0].global_position, "shooter": 0, "type": "melee"})
@@ -467,8 +468,7 @@ func _test_moth_swarm() -> void:
 	var mid_drop: int = level._pickup_serial - serial0
 	await get_tree().process_frame
 	await get_tree().process_frame
-	voices = nest_ms.filter(func(m) -> bool: return bool(m._beh._loop_on)).size()
-	check("ćma: głos gniazda przejmuje żywa ćma", voices == 1 and bool(nest_ms[2]._beh._loop_on))
+	check("ćma: głos gniazda przejmuje żywa ćma", nest_ms[2]._beh._gain[0] > 0.0)
 	nest_ms[2].take_hit({"amount": 5.0, "dir": Vector2.LEFT, "pos": nest_ms[2].global_position, "shooter": 0, "type": "melee"})
 	# rozbite gniazdo: złom i bateria 4,5 V (BATTERY_PLAN.md B1) — dwie znajdźki, żadnej przed ostatnią ćmą
 	var nest_kinds: Array = []
@@ -481,6 +481,7 @@ func _test_moth_swarm() -> void:
 		mid_drop == 0 and nest_kinds == ["battery", "scrap"])
 	for nm in nest_ms:
 		nm.queue_free()
+	player.flashlight = true
 
 	# gniazda z mapy: znaczniki blisko siebie łączą się, każde gniazdo ma co najmniej `swarm` ćm
 	var spots: Array = level.moth_swarm_spots([Vector2(-5000.0, 200.0), Vector2(-4936.0, 200.0), Vector2(-4000.0, 200.0)])

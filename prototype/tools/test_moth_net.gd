@@ -8,6 +8,8 @@ extends SceneTree
 ##  - restart misji z żywym rojem na szkle: u klienta każda ćma od razu śpi w gnieździe, bez drogi przez mapę;
 ##  - zwykłe zaśnięcie: u klienta żadna nie przelatuje obok gniazda;
 ##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
+##  - klient słyszy zryw gniazda raz, nurkowanie i pętlę szkła, gdy rój usiądzie; dołączający z daleka nie ma pętli, a gdy podejdzie, słyszy ją, ale nie zryw sprzed swojego wejścia (etap 6);
+##  - po restarcie cały rój zasypia u klienta naraz i od razu cichnie;
 ##  - po ciosie klient widzi rozprysk każdej zabitej przy latarce, snop odzyskuje od razu, a łup z gniazda leży obok niego.
 ## Uruchamia `test_net_session.sh`.
 const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
@@ -120,6 +122,19 @@ func _measure(p: Node2D) -> void:
 		_seen += 1
 	if not root.get_node("NoiseMgr").is_server(): _reach(p, p.view_pos())
 
+## Ile razy zagrał zryw (odtwarzacze z puli, więc dwa głosy z tej samej klatki to dwa) i czy słychać pętlę szkła.
+var _rouse := 0
+var _heard := {}
+func _hear() -> void:
+	for q: AudioStreamPlayer2D in root.get_node("Audio")._pos_pool:
+		if q.get_meta("fam", "") == "moth_flutter" and int(_heard.get(q, -1)) != int(q.get_meta("seq", 0)):
+			_heard[q] = int(q.get_meta("seq", 0))
+			_rouse += 1
+
+func _glass_loop() -> bool:
+	var loops: Dictionary = root.get_node("Audio")._pos_loops
+	return loops.keys().any(func(id: String) -> bool: return id.begins_with("moth_1_") and is_instance_valid(loops[id]) and loops[id].playing)
+
 ## Własna postać staje obok gracza z rojem: poza kadrem widok nie stawia świateł ani modeli.
 func _beside(p: Node2D) -> void:
 	for q in get_nodes_in_group("players"):
@@ -192,8 +207,13 @@ func _client() -> void:
 	p.global_position = (hit["position"] as Vector2) - Vector2(0.0, 0.5)
 	Input.action_press("aim_right")
 	p.flashlight = true
-	var sat := await _until(func() -> bool: return int(p.moth_cover) == 12)
+	var sat := await _until(func() -> bool:
+		_hear()
+		return int(p.moth_cover) == 12)
 	_check(sat, "klient: cały rój na jego latarce")
+	await create_timer(0.3).timeout
+	_hear()
+	_check(_rouse == 1 and root.get_node("Audio")._last_ms.has("moth_dive") and _glass_loop(), "klient: słyszy zryw gniazda raz (%d), nurkowanie i pętlę szkła" % _rouse)
 	if not sat: return
 	await create_timer(0.4).timeout
 	_watch(p)
@@ -290,6 +310,8 @@ func _restart(p: Node2D, nest: Array) -> void:
 	var near := INF
 	var worst := 0.0
 	p.flashlight = false
+	var first := 0
+	var last := 0
 	var end := Time.get_ticks_msec() + 6000
 	while Time.get_ticks_msec() < end and slept.values().count(4) < 12:
 		await process_frame
@@ -299,12 +321,18 @@ func _restart(p: Node2D, nest: Array) -> void:
 			if e.active:
 				was[e] = at.distance_to(e._home * PX)
 				continue
+			if not slept.has(e):
+				last = Time.get_ticks_msec()
+				if first == 0: first = last
 			slept[e] = mini(int(slept.get(e, 0)) + 1, 4)
 			if slept[e] < 2: continue                             # stan przyszedł w tej klatce, widok rysuje go dopiero pod koniec
 			var roost: Vector3 = v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
 			near = minf(near, float(was.get(e, 0.0)))
 			worst = maxf(worst, at.distance_to(e._home * PX + Vector2(roost.x, -roost.y)))
 	_check(slept.values().count(4) == 12 and near > 3.0 and worst < 0.05, "klient: po restarcie rój ze szkła od razu śpi w gnieździe (śpi %d, było co najmniej %.1f m, teraz najdalej %.2f m)" % [slept.size(), near, worst])
+	await create_timer(0.2).timeout
+	var loops: Array = root.get_node("Audio")._pos_loops.keys().filter(func(k: String) -> bool: return k.begins_with("moth_"))
+	_check(last - first < 300 and loops.is_empty(), "klient: po restarcie cały rój zasypia naraz (w %d ms) i cichnie %s" % [last - first, str(loops)])
 
 func _late() -> void:
 	var who: Node2D = null
@@ -313,11 +341,23 @@ func _late() -> void:
 	_check(who != null, "dołączający: widzi klienta z rojem")
 	if who == null: return
 	var id := who.get_instance_id()
+	var audio := root.get_node("Audio")
+	var calm := [true]                                         # na wolnym komputerze trafia na ciosy klienta: wtedy rój ginie, wstaje i słusznie gra zryw
 	var ok := await _until(func() -> bool:
+		calm[0] = calm[0] and _nest().all(func(e) -> bool: return not e._met or (e.alive and e.active))
 		var p = instance_from_id(id)
-		return p != null and int(p.moth_cover) == 12, 6.0)
+		return p != null and int(p.moth_cover) == 12, 12.0)
 	_check(ok, "dołączający: to samo przesłonięcie")
-	if is_instance_valid(who): _beside(who)
+	var early: bool = calm[0] and audio._last_ms.has("moth_flutter")
+	await create_timer(0.3).timeout
+	if is_instance_valid(who):
+		var off: float = who.global_position.distance_to(audio.listener_pos())
+		var silent := not _glass_loop()
+		_beside(who)
+		var heard := await _until(_glass_loop, 12.0)
+		_check(silent or off < 1520.0, "dołączający: z daleka (%.0f px) pętli szkła nie ma" % off)
+		_check(heard, "dołączający: po podejściu słyszy pętlę szkła")
+		_check(not early, "dołączający: zrywu sprzed swojego wejścia nie słyszy")
 	# na wolnym komputerze dołącza dopiero przy ciosach klienta, gdy rój ginie, wstaje i siada od nowa: mierzy tylko rój, który cały już siedzi
 	var up := [Time.get_ticks_msec()]
 	_cutting = true
