@@ -23,7 +23,7 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0). Głos `voice.death` gra każdy, kto go ma;
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice, douse}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `douse` gasi ogień na ciele. Głos `voice.death` gra każdy, kto go ma;
 ##             `voice`: false = woła go samo zachowanie (Podsłuchacz, enemy_listener.gd: present).
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile łusek (Vfx.moth_break) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
@@ -46,6 +46,8 @@ const Mole := preload("res://scripts/enemy_mole.gd")
 
 const DEFS := {
 	"lupacz": {
+		"death_fx": {"douse": true},  # płomienie gasną ze śmiercią, więc ich światło też (benzyna z lampy)
+		"join_bits": true,            # dołączający dostaje stan płyt razem z wrogiem (director.gd `send_roamers_to`)
 		"behavior": "mole", "sheet": "trzosek", "frontal": true,
 		# L1 (LUPACZ_PLAN.md): 30 px/s (zryw 70 po wyjściu z kieszeni — Mole.BURST_SPEED); powietrze słyszy tylko do 40 px, resztę czuje
 		# gruntem (drgania, Mole.TREMOR_RANGE); kucającego bez ruchu nie widzi poza Mole.STILL_SEE
