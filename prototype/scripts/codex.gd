@@ -19,6 +19,7 @@ const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Perks := preload("res://scripts/perks.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const Moth := preload("res://scripts/enemy_moth.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const LampTokens := preload("res://scripts/lamp_tokens.gd")
 
@@ -52,7 +53,7 @@ const ENEMIES := [
 		"Standing: no hearts above its head, its weapon never comes up. Lying: no blood under the body. Downed teammate (co-op): check the team panel before you revive — your real teammate is not down, and its timer stops at 0. Its eyes catch your flashlight, and keep the beam on it and its chest starts to rise. Scream and listen: it answers half a second later with your own scream, a little too low. A long look with the flashlight or a shot exposes it. Grabbed: hit it with your melee to break free — a teammate frees you with a shotgun, a harpoon or enough damage. While it changes shape it takes extra damage — that is the moment to shoot."],
 	["cma", "cma", "idle", "MOTH", "Light moth",
 		"Nests in swarms under the ceiling until it sees light, then flies at the source. It does not bite: it smothers your flashlight — a shorter, dimmer beam, a draining battery and loud fluttering that carries.",
-		"Only a machete or a pickaxe kills them — bullets, blasts and fire pass straight through. A flare or fire pulls the whole swarm off you for as long as it burns; switching the flashlight off shakes them loose. Kill them at your face and their dust makes you cough."],
+		"Only a machete or a pickaxe kills them — bullets, beams, blasts and fire pass straight through. A flare or fire pulls the whole swarm off you for as long as it burns; switching the flashlight off shakes them loose. Kill them at your face and their dust makes you cough, and a cough is noise. Wipe out a whole nest and it always drops a battery and scrap."],
 	["kaplan", "", "idle", "THE PRIEST", "Elite — support",
 		"Leads the pack. Walks at you and stands his ground, heals wounded Cutpurses in sight, and when his wail is ready he closes in to unleash it: everyone caught in the wave is stunned — no shooting, jumping or melee. Up close he claws, and while he lives he keeps calling more Cutpurses out of the dark.",
 		"Kill him first: whatever he called falls with him and the rest of the pack loses its nerve. Step out of the ring while the wind-up shows. Enough damage while his arms are raised stops the call. Armored — heavy hits and the head work best.",
@@ -78,6 +79,8 @@ static func bestiary() -> Array:
 			["Hearing", "%d m" % int(float(d["hear"]) / PX_PER_M) if float(d["hear"]) > 0.0 else "—"],
 			["Sight", "%d m" % int(float(d["sight"]) / PX_PER_M) if float(d["sight"]) > 0.0 else "—"],
 		]
+		if e[0] == "cma":
+			stats[4][1] = _t("%d m (light)") % int(Moth.MOTH_SEEK_R / PX_PER_M)      # gracza nie widzi (`sight` 0), ale widzi światło
 		if bool(d.get("fly", false)):
 			stats.append(["Movement", "flies"])
 		if float(d.get("armor", 0.0)) > 0.0:

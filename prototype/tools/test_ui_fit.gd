@@ -37,6 +37,7 @@ const SLACK := 0.5                     ## tolerancja zaokrągleń [px]
 var _fails := 0
 var _nest_seen := 0
 var _blind_seen := 0
+var _moth_seen := 0
 var _listener_seen := 0
 var _devourer_seen := 0
 var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
@@ -122,6 +123,8 @@ func run(host: Node) -> int:
 						_nest_entry(loc, page)
 					if page._entries[i].get("beast", "") == "slepiec":
 						_blind_entry(loc, page)
+					if page._entries[i].get("beast", "") == "cma":
+						_moth_entry(loc, page)
 					if page._entries[i].get("beast", "") == "leech":
 						_leech_entry(loc, page)
 					if page._entries[i].get("beast", "") == "podsluchacz":
@@ -157,6 +160,8 @@ func run(host: Node) -> int:
 		_fail("kodeks: wpis gniazda sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_nest_seen, LOCALES.size()])
 	if _blind_seen != LOCALES.size():
 		_fail("kodeks: wpis Ślepca sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_blind_seen, LOCALES.size()])
+	if _moth_seen != LOCALES.size():
+		_fail("kodeks: wpis Ćmy sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_moth_seen, LOCALES.size()])
 	if _listener_seen != LOCALES.size():
 		_fail("kodeks: wpis Podsłuchacza sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_listener_seen, LOCALES.size()])
 	if _devourer_seen != LOCALES.size():
@@ -1201,6 +1206,38 @@ func _blind_entry(loc: String, page: Node) -> void:
 		_fail("portret Ślepca nie jest z nasłuchu: %s" % tex.get_size())
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Ślepca (znaki i głosy, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
+
+## Ćma (1.7.1103): zasięg, z którego widzi światło, prosto z `enemy_moth.gd`; porada mówi, czym ginie, co ściąga rój i co wypada z gniazda;
+## portret ma mipmapy, a wpis mieści się w karcie.
+func _moth_entry(loc: String, page: Node) -> void:
+	_moth_seen += 1
+	var before := _fails
+	var pl := loc == "pl"
+	var text: String = page._text.text
+	var tip: String = page._tip.text
+	var stats: Array[String] = []
+	for c in page._stats.get_children():
+		stats.append(page.tr((c as Label).text))
+	var want := ("%d m (światło)" if pl else "%d m (light)") % int(float((load("res://scripts/enemy_moth.gd") as Script).get("MOTH_SEEK_R")) / 16.0)
+	if not stats.has(want):
+		_fail("%s: wpis Ćmy bez rubryki „%s”: %s" % [loc, want, stats])
+	for word: String in (["pod sufitem", "Nie gryzie", "obsiada latarkę"] if pl else ["under the ceiling", "does not bite", "smothers your flashlight"]):
+		if not text.contains(word):
+			_fail("%s: opis Ćmy bez „%s”: %s" % [loc, word, text])
+	for word: String in (["maczeta albo kilof", "promienie", "Flara albo ogień", "zgaszona latarka", "kaszel to hałas", "bateria i złom"] if pl else ["machete or a pickaxe", "beams", "flare or fire", "flashlight off", "cough is noise", "battery and scrap"]):
+		if not tip.contains(word):
+			_fail("%s: porada o Ćmie bez „%s”: %s" % [loc, word, tip])
+	if (text + tip).contains("{"):
+		_fail("%s: wpis Ćmy ma niepodstawiony znacznik: %s | %s" % [loc, text, tip])
+	var detail := page._text.get_parent() as Control
+	var over: float = detail.get_combined_minimum_size().y - (detail.get_parent() as Control).size.y
+	if over > 0.0:
+		_fail("%s: wpis Ćmy wystaje %.0f px pod kartę" % [loc, over])
+	var tex := load("res://art/portraits/cma.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Ćmy: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Ćmy (zasięg światła z gry, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _boss_portrait(id: String, page: Node, what: String) -> Texture2D:
 	var tex := load("res://art/portraits/%s.png" % id) as Texture2D
