@@ -72,6 +72,7 @@ const MOTH_LAMP := 2.6                     ## Ćma na szkle: siła światła lat
 ## fit: [„height" | „length", rozmiar w pikselach świata] — jak w wypieku; frame_h: wysokość ramki sprite'a (Skoczek wisi u jej góry);
 ## cycle: okres cyklu kroku (s); prof: profil pozy (jak PROF w wypieku); yaw: obrót modelu (stopnie), by przód patrzył w +X.
 ## no_shadow: model nie rzuca cienia (Ćma — rój małych siatek byłby rysowany w każdym przebiegu cieni).
+## lod: `lod_bias` siatki; 0,5 — Ćma z odległości gry rysuje uproszczoną wersję z importu (944 z 1890 trójkątów), pełną dopiero w zbliżeniu i w 4K.
 ## idle: profil warstwy spoczynku (idle_life.gd, IDLE_PLAN.md warstwa A) — okres oddechu `breath` (s), tiki `tics`, odstępy `rate` [min, max] s.
 ## walk_clip: zestaw klipów chodu z char_clips.gd — „zombie" (powłóczysty krok) albo „human" (zwykły chód: Mimik udaje człowieka);
 ## bez tego klucza rodzaj chodzi pozą z kodu. attack_clip: zapowiedź i cios z klipu (zestaw musi je mieć), ręce wtedy z klipu.
@@ -343,7 +344,7 @@ const SPEC := {
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
-	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true, "sil": 0.02},
+	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true, "sil": 0.02, "eye_glow": 0.0, "lod": 0.5},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
 	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true,
 		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028},      # materiał Żyły (raport Zyla-AAA, Etap 7; `enemy_skin.py: paint_nest`)
@@ -838,6 +839,7 @@ const DEFORM := {
 	"cma": """
 uniform vec4 lamp = vec4(0.0);          // latarka, na której siedzi: xyz środek szkła w świecie, w siła
 uniform vec3 lamp_col : source_color = vec3(1.0);
+uniform vec4 tone = vec4(1.0);          // odmiana barwy (`MOTH_TONES`): xyz mnożnik, w nasycenie
 varying float thin;                     // 0 tułów, 1 błona skrzydła: przepuszcza światło
 uniform float wing = 0.0;               // kąt skrzydeł (°): 0 płasko, + w stronę grzbietu; oś zawiasu wzdłuż tułowia
 // Model: rozpiętość w x, tułów wzdłuż y (głowa w górę), grzbiet w stronę −z. Do 1.7.1081 zawias szedł w poprzek (po z): skrzydła stały, a zgniatał się tułów.
@@ -884,6 +886,11 @@ vec3 deform(vec3 pos) {
 ## Światło Ćmy (raport Cma-AAA etap 3): żadnego własnego. Latarka świeci spod niej, a reflektor sceny stoi pół metra dalej i jej nie sięga, więc to
 ## światło liczy shader: brzuch jasny, z drugiej strony ciemny tułów i prześwitujące skrzydła. Prześwit od świateł sceny liczy `MOTH_WING_LIGHT` w `light()` (własne `light()` pomija wbudowane `BACKLIGHT`):
 ## w snopie ciepła, przy flarze czerwona, po ciemku ciemna.
+## Trzy odmiany barwy z jednej tekstury (raport Cma-AAA etap 4): piaskowa (jak w źródle), brunatna i popielata. Wybiera je numer z nazwy węzła, więc
+## sąsiednie ćmy się różnią, a każdy gracz widzi tę samą. Różnią się barwą, a nie jasnością: ciemne ginęły
+## przy flarze na tle ściany. Ciemne plamy i czerwone oczy zostają.
+const MOTH_TONES: Array[Vector4] = [Vector4(1.0, 1.0, 1.0, 1.0), Vector4(0.95, 0.70, 0.54, 1.0), Vector4(0.94, 0.95, 0.99, 0.35)]
+const MOTH_TONE := """c = mix(vec3(dot(c, vec3(0.333))), c, max(tone.w, step(2.0 * c.g, c.r))) * tone.xyz;"""
 const MOTH_LIGHT := """vec3 to_lamp = lamp.xyz - (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float facing = dot(NORMAL, normalize((VIEW_MATRIX * vec4(to_lamp, 0.0)).xyz + vec3(1.0e-5)));
 	EMISSION += c * lamp_col * lamp.w / (1.0 + 90.0 * dot(to_lamp, to_lamp)) * (max(facing, 0.0) + thin * (0.10 + 0.32 * max(-facing, 0.0)) + 0.03);"""
@@ -3686,6 +3693,7 @@ func setup(k: String, veiled := false) -> bool:
 		if not _is_non_mixamo():                         # „Claw_L” Żyły to szpon jej własnego szkieletu, nie palec dłoni
 			_find_claws()
 	_mesh = mis[0]
+	_mesh.lod_bias = float(_spec.get("lod", 1.0))
 	for mi in mis:
 		_death_meshes.append(mi)
 	var aps := _model.find_children("*", "AnimationPlayer", true, false)
@@ -3897,7 +3905,7 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "leech":
 		code = code.replace(FLARE_EDGE, LEECH_FLARE_EDGE)
 	if kind == "cma":
-		code = code.replace("//LAMPFRAG", MOTH_LIGHT).replace("//WINGLIGHT", MOTH_WING_LIGHT)
+		code = code.replace("//LAMPFRAG", MOTH_LIGHT).replace("//WINGLIGHT", MOTH_WING_LIGHT).replace("//VARYFRAG", MOTH_TONE)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
@@ -3965,6 +3973,8 @@ func _prepare_materials(veiled: bool) -> void:
 			sm.set_shader_parameter("wet_blur", float(w[3]))
 		if _spec.has("variants"):
 			_vary_material(sm)
+		if kind == "cma" and pack_no >= 0:
+			sm.set_shader_parameter("tone", MOTH_TONES[pack_no % MOTH_TONES.size()])
 		if bool((_spec.get("wounds", {}) as Dictionary).get("goo", false)):
 			# Stalker (ST1.1, D1 a): zamiast krwi czarna, gęsta maź — siniak tylko przyciemnia skórę, rdzeń i strużka prawie czarne
 			sm.set_shader_parameter("wound_bruise", GOO_BRUISE)

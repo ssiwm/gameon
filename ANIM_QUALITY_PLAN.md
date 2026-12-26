@@ -539,7 +539,7 @@ zbliżeń i filmu. Dopiero po akceptacji przebudowa pozostałych pięciu i jeden
     `--funtest` sprawdza, że gracz obok jest cały w chwili zniszczenia i traci pół serca po `BURST_AT`.
   - **Ćma** odchudzona (`prep_enemy3d.py`: 1000 trójkątów, 512 px). Pomiar czasu GPU (RTX 3080, 1920 × 1080, ćmy w locie w kadrze,
     ponad pustą scenę): 6000 trójkątów +0,26 ms przy 60 ćmach i +0,72 ms przy 200; 1500 — +0,08 / +0,22; 800 — ok. +0,13 / +0,16.
-    W skali gry różnicy nie widać.
+    W skali gry różnicy nie widać. Od 1.7.1083 (raport Cma-AAA etap 4) 1890 trójkątów w zbliżeniu i 944 z odległości gry (`moth_mesh.py`).
   - Zrzuty `C:\deadair87\reports\cma-gniazdo\` (`nest_v2_states*.png`, `nest_v2_death*.png`, `cma_lod_crop.png`).
 
 ### A7. Twarz: mrugnięcie, ból, krzyk (2 dni) — po playteście

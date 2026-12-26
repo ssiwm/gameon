@@ -32,6 +32,7 @@ UVKEEP = {"kaplan", "rzeznik", "zerca", "slepiec", "podsluchacz", "stalker", "ne
 SECONDARY = {"kaplan", "rzeznik", "stalker", "podsluchacz", "slepiec", "wolek"}   # E7: włosy i przepaska Stalkera, uszy, łachman Ślepca; przepaska Wołka (Wolek-AAA A4)
 SURFACE_WEIGHTS: set = set()                ## (Rzeźnik v1 z TRELLIS-a; v2 ma wagi z `rig_trellis.py`)
 HERO = {"wolek"}
+MOTH = {"cma"}                              ## własny podział trójkątów, nowe UV i wypiek ze źródła (`moth_mesh.py`)
 CHAINS = {"rzeznik"}                        ## po łańcuchach fartucha: siatka bez strzępów i łańcuchy na ciele (`rzeznik_chains.py`, raport Rzeznik-AAA etap 6)
 # stare siatki Tripo (ENEMY_POLISH_PLAN.md E8): zbudowane przed `weld_seams`, więc Decimate rozcinał je na wyspach UV (5–11 tys. otwartych
 # krawędzi, szczeliny w skórze Skoczka). Teraz bez oderwanych fragmentów (`drop_fragments`) i z normalnymi źródła (`transfer_normals`)
@@ -66,9 +67,9 @@ KINDS = {
     # Trzosek: klipy wilka (retarget_quad.py) na rigu z Tripo; 20 tys. trójkątów (było 6 tys.: obrys głowy i łap kanciasty, odchyłka od źródła
     # p99 5,0 → 1,8 mm), tekstury zostają 1024 px — 2048 w kamerze gry i w zbliżeniu 4K nie daje nic (raport trzosek-model-2026-12-20)
     "trzosek": ("trzosek_01_clips.glb", True, None, 20000, 1024),
-    # Ćma: 14 cm rozpiętości, w grze kilka pikseli, a rój to do kilkudziesięciu sztuk — 1000 trójkątów i 512 px (było 6000 i 1024: koszt GPU
-    # roju ok. 3–4× większy przy tym samym obrazie, pomiar w ANIM_QUALITY_PLAN.md A6i)
-    "cma": ("cma_01.glb", False, -90.0, 1000, 512),
+    # Ćma: 14 cm rozpiętości, w grze kilka–kilkanaście pikseli, a rój to do kilkudziesięciu sztuk — najwyżej 2000 trójkątów i 512 px (6000 i 1024
+    # kosztowały GPU roju ok. 3–4× więcej, ANIM_QUALITY_PLAN.md A6i). Podział trójkątów, UV i wypiek: `moth_mesh.py` (raport Cma-AAA etap 4)
+    "cma": ("cma_01.glb", False, -90.0, 2000, 512),
     # Gniazdo v2 (ANIM_QUALITY_PLAN.md A6i): koncept Flux → Meshy image-to-3D (statyczne, bez rigu), pory z bursztynowym żarem
     "nest": ("../meshy/nest_v2.glb", False, 0.0, 16000, 2048),
     "vein": ("vein_01.glb", False, -90.0, 14000, 2048),
@@ -96,6 +97,10 @@ def run_in_blender():
     if "--hero" in argv:
         from enemy_hero_mesh import prepare
         prepare(src, dst, faces, tex)
+        return
+    if "--moth" in argv:
+        from moth_mesh import prepare
+        prepare(src, dst, faces, tex, rot)
         return
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -230,6 +235,8 @@ def main():
             cmd.append("--surface-weights")
         if k in HERO:
             cmd.append("--hero")
+        if k in MOTH:
+            cmd.append("--moth")
         if k in CLEAN:
             cmd.append("--clean")
         if k in SMOOTH:

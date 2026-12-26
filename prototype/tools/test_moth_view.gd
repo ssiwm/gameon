@@ -7,6 +7,7 @@ extends SceneTree
 ##  - komora strefy kopania ma jeden trzepot na gniazdo, a dźwięk zrywu istnieje;
 ##  - sen w jednym gronie brzuchem do stropu, zryw falą, skrzydła bez wspólnego taktu, lot głową naprzód, podloty przy szkle;
 ##  - siadanie, obrót gracza, odlot, zaśnięcie, powrót w kadr i restart misji bez skoku i bez złej pozy, martwa na gruncie, lampa i flara bez szorowania.
+##  - model: do 2000 trójkątów z uproszczoną wersją na odległość, tekstury 512 px z kompresją VRAM, trzy odmiany barwy w roju na jednym shaderze.
 ##  `--part=fps` z `--fixed-fps 15 / 30 / 144`: ruch przy innej liczbie klatek; `--part=boot`: start dowolnej mapy; `--part=bot` bez `--nobot`: latarka bota.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_moth_view.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931
 ##   → ostatni wiersz: [MOTH-VIEW] PASS / FAIL (n)
@@ -100,6 +101,7 @@ func _run() -> void:
 	if part == "fps":
 		await _frames(60)                                   # gniazdo dopiero wjeżdża w kadr
 	elif part != "bot":
+		_looks()
 		await _sleep_pose()
 	_p.flashlight = true
 	if part == "bot":
@@ -228,6 +230,29 @@ func _turn() -> void:
 			loose += int(float(_model(e).moth_sit) < 0.99)
 			worst = maxf(worst, _model(e).position.distance_to(lamp))
 	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
+
+## Model i odmiany barwy (etap 4).
+func _looks() -> void:
+	var mesh: Mesh = _model(_nest[0])._mesh.mesh
+	var s := RenderingServer.mesh_get_surface(mesh.get_rid(), 0)
+	var tris := int(s["index_count"]) / 3
+	var far := tris
+	for l in s.get("lods", []): far = mini(far, (l["index_data"] as PackedByteArray).size() / 6)
+	_ok(mesh.get_surface_count() == 1 and tris > 1500 and tris <= 2000 and far <= 1000 and _model(_nest[0])._mesh.lod_bias < 1.0, "model: %d trójkątów z bliska (do 2000), %d z daleka (do 1000)" % [tris, far])
+	var shaders := {}
+	var tones := {}
+	var bad: Array[String] = []
+	for e in _nest:
+		var sm: ShaderMaterial = _model(e)._mats[0]
+		shaders[sm.shader] = true
+		var tone: Variant = sm.get_shader_parameter("tone")
+		tones[tone] = int(tones.get(tone, 0)) + 1
+		if float(sm.get_shader_parameter("eye_glow")) != 0.0: bad.append("oczy świecą")
+		for k in ["albedo_tex", "normal_tex", "orm_tex"]:
+			var tex: Texture2D = sm.get_shader_parameter(k)
+			if tex == null or tex.get_width() > 512 or not "compress/mode=2" in FileAccess.get_file_as_string(tex.resource_path + ".import"): bad.append(k)
+	_ok(bad.is_empty(), "tekstury 512 px z kompresją VRAM, oczy nie świecą %s" % str(bad))
+	_ok(shaders.size() == 1 and tones.size() == 3 and not tones.has(null) and tones.values().min() >= 3, "trzy odmiany barwy w roju, jeden shader (odmiany: %s, shaderów %d)" % [tones.values(), shaders.size()])
 
 ## Siła światła szkła, którą ma shader ćmy (nie samo pole modelu: ono bywa wyzerowane, zanim trafi do materiału).
 func _glow(e: Node) -> float:
