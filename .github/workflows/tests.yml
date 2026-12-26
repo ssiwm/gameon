@@ -510,6 +510,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan_skin.gd 2>&1 | tee kaplan_skin.log
           grep -a "\[KAPLAN-SKIN\] PASS$" kaplan_skin.log
           ! grep -a "SCRIPT ERROR" kaplan_skin.log
+      - name: Dźwięki Kapłana — każdy gest u hosta i klienta, przerwany głos, dołączający, kroki (test_kaplan_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_kaplan_sounds.gd 2>&1 | tee kaplan_sounds.log
+          grep -a "\[KAPLAN-SOUNDS\] PASS$" kaplan_sounds.log
+          ! grep -a "SCRIPT ERROR" kaplan_sounds.log
       - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
         run: |
           godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log

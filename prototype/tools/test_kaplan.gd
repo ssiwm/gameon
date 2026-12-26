@@ -527,7 +527,7 @@ func _voices() -> void:
 	k._ring = 0.7
 	k._sp = 2
 	var a := root.get_node("Audio")
-	var fam := String((k._def["voice"] as Dictionary)["attack"][0])
+	var fam := String((k._def["voice"] as Dictionary)["chant"][0])
 	for p: AudioStreamPlayer2D in a._pos_pool:
 		p.stop()
 	a._last_ms.clear()
@@ -540,7 +540,7 @@ func _voices() -> void:
 	k.visual_attack_action = "summon"
 	var end: String = k._beh.contact_voice()
 	k.visual_attack_action = "summon_break"
-	_ok(end == "scream" and k._beh.contact_voice() == "", "koniec wezwania ma głos ze zdarzenia z potwierdzeniem odbioru")
+	_ok(end == "call" and k._beh.contact_voice() == "break", "koniec wezwania ma głos ze zdarzenia z potwierdzeniem odbioru")
 	k.queue_free()
 	await process_frame
 

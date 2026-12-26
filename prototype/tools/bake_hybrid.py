@@ -30,12 +30,12 @@ impact_flesh, shell, reload, reload_shell, maczeta, hkm9_flame_loop, foley_gear,
 item_pickup, medkit_pickup, scrap_pickup, tag_pickup;
 stalker_growl, stalker_shriek, stalker_step,
 stalker_whisper_loop (niski oddech),
-amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, podsluchacz_scream, leech_growl,
+amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trzosek_attack, trzosek_death (wilkołak), wolek_attack, wolek_death, wolek_snort, wolek_strain, wolek_hurt, slepiec_death, slepiec_rush, slepiec_hurt, kaplan_* (poza step, claw, call, alert, sleep; od 1.7.1078), podsluchacz_scream, leech_growl,
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
 (braam); zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
-heart_slow_loop, revive; amb_air, amb_drips. Zostały syntetyczne: kaplan_scream, moth_flutter_loop, moth_crack
+heart_slow_loop, revive; amb_air, amb_drips. Zostały syntetyczne: moth_flutter_loop, moth_crack
 (odsłuch), alarm_bell (brak nagrania dzwonu kościelnego), mine_beep, radio_static, sygnały UI, muzyka.
 Odsłuch 2026-11-14, z nagrań: dig_dirt, dig_gravel, dig_rock (cios kilofem w strefie wydobycia).
 Odsłuch 2026-11-15, z nagrań: cała pogoda (WEATHER_PLAN.md W2–W4) — tło deszczu, krople na materiałach, dach, okap, kaptur, wiatr,
@@ -1387,6 +1387,179 @@ def _slepiec_hurt_bake() -> None:
         finalize("slepiec_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-17.5, fade_out_ms=40)
 
 
+# Kapłan z nagrań (raport Kaplan-AAA etap 4, wybór autora 2026-12-26): krzyk i ból to krzyk mężczyzny przez dłoń, wdech to wydech ducha puszczony wstecz, zaśpiew
+# i zawodzenie to jęki zombie, leczenie i modlitwa przez sen szept ducha. Krok, cios, zawołanie i pobudka zostają syntezą w obu wersjach.
+KAPLAN_SWING_NEEDS = ["zombie_subject3_10"]
+KAPLAN_HURT_NEEDS = ["male_scream_covered", "zombie_groan_low_06"]
+KAPLAN_DEATH_NEEDS = ["zombie_brat_groan_09", "zombie_b_groan_08", "evil_exhale", "gore_bones_crush"]
+KAPLAN_SCREAM_NEEDS = ["evil_exhale", "ghostly_male_voice", "male_scream_covered", "male_shock_04", "zombie_brat_groan_09", "zombie_b_groan_08"]
+KAPLAN_CHANT_NEEDS = ["zombie_subject6_09"]
+KAPLAN_BREAK_NEEDS = ["male_scream_covered", "zombie_b_groan_08", "gore_bones_crush"]
+KAPLAN_HEAL_NEEDS = ["ghost_male_whisper"]
+KAPLAN_SLEEP_NEEDS = ["ghost_male_whisper", "evil_exhale"]
+
+
+def _stretch(x: np.ndarray, n: int) -> np.ndarray:
+    """Rozciągnięcie do `n` próbek bez zmiany wysokości: ziarna 90 ms na zakładkę, każde dopasowane fazą do poprzedniego."""
+    g = ms(90)
+    h = g // 4
+    w = np.hanning(g)
+    out = np.zeros(n + g)
+    wt = np.zeros(n + g)
+    k = 0
+    while k * h < n:
+        p = int((len(x) - g - 1) * min(1.0, k * h / n))
+        best = p
+        if k:
+            ref = out[k * h:k * h + g // 2] / np.maximum(wt[k * h:k * h + g // 2], 1e-3)
+            top = -1e18
+            for q in range(max(0, p - 480), min(len(x) - g - 1, p + 480), 12):
+                s = float(np.dot(ref, x[q:q + g // 2]))
+                if s > top:
+                    top, best = s, q
+        out[k * h:k * h + g] += x[best:best + g] * w
+        wt[k * h:k * h + g] += w
+        k += 1
+    return _unit((out / np.maximum(wt, 1e-2))[:n])
+
+
+def _kaplan_swing_bake() -> None:
+    from bake_sfx import _kaplan_bones, _kaplan_robe, _norm_std
+    for i in range(3):                                               # zamach: warkliwy oddech i szata
+        r = Rng(0x6C50 + i * 2039)
+        n = ms(540)
+        T = n / d.SR
+        a = _clip("zombie_subject3_10", .25 + .55 * i, 1.0, -1.0, T, tail=.05, onset=False)
+        rise = d.env_pts(n, [(0, 0), (.08, .25), (.46, 1), (.51, .3), (T, 0)])
+        x = d.mix([(_norm_std(d.pad_to(a, n)) * rise, 1.0), (_kaplan_robe(r, n, 1700.0) * rise ** 2, .4), (_kaplan_bones(r, n, 3, .1, .42), .3)], n)
+        finalize("kaplan_swing_%d" % (i + 1), d.reverb(d.saturate(x * .5, 1.8), ir("close"), wet=.12), lufs=-17.0, fade_out_ms=35)
+
+
+def _kaplan_hurt_bake() -> None:
+    from bake_sfx import _kaplan_bones
+    for i, (t0, semis) in enumerate(((1.17, -9.0), (4.52, -9.5), (1.17, -7.0))):      # ból: urwany krzyk starca przez zaciśnięte zęby
+        r = Rng(0x6C70 + i * 3301)
+        n = ms(400)
+        a = _clip("male_scream_covered", t0, .36, semis, .34, tail=.2)
+        b = _clip("zombie_groan_low_06", .02 + .2 * i, .6, 1.0, .38, tail=.25, onset=False)
+        x = d.saturate(_unit(d.filt(d.mix([(a, 1.0), (b, .55), (_kaplan_bones(r, n, 2, .03, .2), .25)], n), "hp", 80.0, order=2)), 1.8)
+        finalize("kaplan_hurt_%d" % (i + 1), d.reverb(x, ir("close"), wet=.14), lufs=-18.0, fade_out_ms=45)
+
+
+def _kaplan_death_bake() -> None:
+    from bake_sfx import _kaplan_bones
+    for i in range(2):                                               # śmierć: jęk opada, kości na ziemi
+        r = Rng(0x6C80 + i * 4057)
+        n = ms(1950)
+        a = _clip(("zombie_brat_groan_09", "zombie_b_groan_08")[i], 0.0, 1.7, (-5.0, -3.0)[i], 1.5, tail=.8, onset=False)
+        b = _clip("evil_exhale", .9, 1.2, -2.0, 1.0, tail=.6, onset=False)
+        x = d.mix([(a, 1.0), (b, .35, .85), (_clip("gore_bones_crush", (1.7, 3.6)[i], .9, -3.0, .75, tail=.2, onset=False), .35, .95),
+                   (_kaplan_bones(r, n, 6, .9, 1.45), .3)], n)
+        finalize("kaplan_death_%d" % (i + 1), d.reverb(d.saturate(_unit(d.filt(x, "hp", 60.0, order=2)), 1.8), ir("room"), wet=.22), lufs=-16.0, fade_out_ms=160)
+
+
+def _kaplan_scream_bake() -> None:
+    from bake_sfx import _norm_std
+    for i in range(2):                                               # wdech: wydech ducha puszczony wstecz, urwany równo z zapowiedzią
+        n = ms(700)
+        T = n / d.SR
+        a = d.repitch(bc.src("evil_exhale", .25, .95), (2.0, 3.5)[i])[::-1]
+        a = _unit(d.pad_to(a[-n:] if len(a) >= n else a, n))
+        b = _unit(d.repitch(bc.src("ghostly_male_voice", 3.25, .9), (1.0, 2.0)[i])[:n])
+        env = d.env_pts(n, [(0, 0), (.10, .16), (.40, .45), (.64, 1), (.685, .9), (T, 0)])
+        x = d.mix([(_norm_std(a) * env, 1.0), (_norm_std(d.pad_to(b, n)) * env, .7)], n)
+        finalize("kaplan_inhale_%d" % (i + 1), d.filt(x, "hp", 150.0, order=2), lufs=-16.0, fade_in_ms=4, fade_out_ms=8, trim=False)
+    n = ms(1450)
+    T = n / d.SR
+    t = np.arange(n) / d.SR
+    for i in range(2):                                               # krzyk: rozciągnięty męski krzyk nad jękiem, dwa różne przebiegi
+        if i == 0:
+            a = _stretch(d.repitch(bc.src("male_scream_covered", 2.44, 2.76 - 2.44), -2.0), n)
+            b = _stretch(d.repitch(bc.src("male_shock_04", .06, .42), -3.5), n)
+            g = _norm_std(_clip("zombie_brat_groan_09", 0.0, 1.6, -3.0, 1.4, tail=.5, onset=False))
+            env = d.env_pts(n, [(0, 0), (.012, 1), (.6, .92), (1.0, .6), (1.2, .28), (T, 0)])
+            am, lvl = 1.0, (.6, .5, .45)
+        else:                                                        # drugi (wybór autora 2026-12-26): chropowaty, zaczyna wyżej i łamie się w dół
+            a = _stretch(d.repitch(bc.src("male_scream_covered", 5.42, .34), -3.5), n)
+            b = _stretch(d.repitch(bc.src("male_shock_04", .30, .42), -5.0), n)
+            g = _norm_std(d.pad_to(_clip("zombie_b_groan_08", 0.0, 1.6, -1.0, 1.4, tail=.5, onset=False), n))
+            env = d.env_pts(n, [(0, 0), (.012, 1), (.32, .95), (.42, .62), (.52, .95), (.95, .7), (1.2, .3), (T, 0)])
+            am, lvl = 1 + .22 * np.sin(2 * np.pi * 27 * t), (.45, .65, .6)
+        c = d.pad_to(d.repitch(a, -12.0)[:n], n)
+        x = d.mix([(_norm_std(a) * env * am, 1.0), (_norm_std(b) * env, lvl[0]), (_norm_std(c) * env, lvl[1]), (g, lvl[2])], n)
+        x = d.saturate(d.filt(x, "hp", 90.0, order=2) * .5, 2.6) + .6 * d.pad_to(thump(.4, 95, 38, .07, .13), n)
+        finalize("kaplan_scream_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=140)
+
+
+def _kaplan_chant_bake() -> None:
+    from bake_sfx import _kaplan_bones, _kaplan_throat, _norm_std
+    TAU = 2.0 * np.pi
+    for i in range(2):                                               # zaśpiew: gardłowy głos z nagrania na własnym burdonie, skok o ton w połowie
+        r = Rng(0x6CB0 + i * 4483)
+        n = ms(1260)
+        T = n / d.SR
+        t = np.arange(n) / d.SR
+        base = (92.5, 87.3)[i] * d.env_pts(n, [(0, .94), (.10, 1.0), (.55, 1.0), (.62, 1.122), (1.0, 1.122), (1.15, 1.26), (T, 1.26)])
+        m = .5 - .5 * np.cos(TAU * (1.4 * t + 1.1 * t * t))
+        v = np.zeros(n)
+        for k, g in ((1.0, 1.0), (1.498, .62), (2.004, .3), (.5, .35)):
+            v += g * _kaplan_throat(n, base * k, r, "o", "a", m, jitter=.006, shimmer=.1, breath=.035, bw=8.0)
+        z = _norm_std(d.pad_to(_clip("zombie_subject6_09", .12 + .7 * i, 1.5, (-1.0, -2.0)[i], T, tail=.05, onset=False), n))
+        beat = np.cumsum(5.0 + 7.0 * (t / T) ** 1.5) / d.SR
+        env = d.env_pts(n, [(0, 0), (.07, .22), (.55, .42), (1.10, 1), (1.20, .95), (T, 0)])
+        x = d.mix([(_norm_std(v) * (.72 + .28 * np.cos(TAU * beat)) * env, .8), (z * env, .75), (d.osc("sine", base * .5, n) * env, .5),
+                   (_kaplan_bones(r, n, 7, .1, 1.15) * d.env_pts(n, [(0, .4), (T, 1)]), .2)], n)
+        finalize("kaplan_chant_%d" % (i + 1), d.reverb(d.saturate(x * .5, 1.7), ir("room"), wet=.2, keep_len=True), lufs=-15.0, fade_in_ms=5, fade_out_ms=50, trim=False)
+
+
+def _kaplan_break_bake() -> None:
+    from bake_sfx import _kaplan_bones, _put
+    for i in range(2):                                               # przerwanie: zakrztuszenie z nagrania, trzask kości
+        r = Rng(0x6CD0 + i * 2963)
+        n = ms(720)
+        a = _clip("male_scream_covered", (5.42, 2.45)[i], .3, -10.0, .24, tail=.10)
+        b = _clip("zombie_b_groan_08", 0.0, .5, -2.0, .36, tail=.2, onset=False)
+        crack = np.zeros(n)
+        _put(crack, bc.burst(ms(90), r, 5200.0, 700.0, .018), 0, 1.0)
+        _put(crack, ring(r, [1310, 2170, 3480, 5120], [.32, .24, .15, .09], dur=.4), .004, .16)
+        _put(crack, thump(.18, 170, 60, .03, .05), 0, .8)
+        x = d.mix([(a, .9), (b, .7, .33), (crack, .7), (_clip("gore_bones_crush", (2.1, 6.3)[i], .35, -1.0, .3, tail=.1), .6)], n)
+        finalize("kaplan_break_%d" % (i + 1), d.reverb(d.saturate(x, 1.5), ir("room"), wet=.16), lufs=-14.5, fade_out_ms=70)
+
+
+def _kaplan_heal_bake() -> None:
+    from bake_sfx import _norm_std, _put
+    for i in range(3):                                               # leczenie: szept ducha nad jasnym dwudźwiękiem
+        n = ms(1150)
+        root = (293.7, 311.1, 277.2)[i]
+        glow = np.zeros(n)
+        for k, (ratio, t0) in enumerate(((1.0, 0.0), (1.5, .16), (2.0, .34))):
+            m = n - d.sec(t0)
+            g = d.osc("sine", root * ratio, m) + .25 * d.osc("sine", root * ratio * 2.003, m)
+            _put(glow, g * d.env_pts(m, [(0, 0), (.10, 1), (.35, .45), (m / d.SR, 0)]), t0, (1.0, .7, .5)[k])
+        x = np.zeros(n)
+        for k, t0 in enumerate((0.0, .30 + .04 * i, .58)):
+            _put(x, _clip("ghost_male_whisper", (0.0, .05, 0.0)[k], .6, (0.0, 2.0, -2.0)[(k + i) % 3], .42, tail=.25, onset=False), t0, (1.0, .75, .6)[k])
+        finalize("kaplan_heal_%d" % (i + 1), d.reverb(d.mix([(_norm_std(x), .20), (glow, .30)], n), ir("room"), wet=.3), lufs=-20.0, fade_in_ms=4, fade_out_ms=120)
+
+
+def _kaplan_sleep_bake() -> None:
+    from bake_sfx import _put
+    for i in range(3):                                               # sen: szeptana modlitwa, dwa wersy z oddechem
+        r = Rng(0x6CF0 + i * 3889)
+        n = ms(3200 + 200 * i)
+        x = np.zeros(n)
+        t0 = .005
+        for v in range(2):
+            for k in range(3):
+                c = _clip("ghost_male_whisper", (0.0, .05, .1)[(k + i) % 3], .55, (-4.0, -2.5, -5.0)[(k + v + i) % 3], .40, tail=.2, onset=False)
+                _put(x, c, t0, r.uniform(.7, 1.0) * (1 - .1 * k))
+                t0 += .36 + r.uniform(.0, .08)
+            _put(x, _clip("evil_exhale", .9, 1.0, -5.0, .7, tail=.4, onset=False), t0, .35)
+            t0 += .75
+        finalize("kaplan_sleep_%d" % (i + 1), d.reverb(d.filt(x[:n], "hp", 140.0, order=2), ir("room"), wet=.18, keep_len=True), lufs=-22.0, fade_out_ms=150)
+
+
 SCREAM_NEEDS = ["banshee_damage_07", "alien_death_01", "ethereal_pain_4"]
 SCREAM_CEIL = -6.0
 
@@ -2529,6 +2702,14 @@ def enemies() -> None:
     bc.hybrid(_keys("slepiec_death", 2), _slepiec_death_bake, SLEPIEC_DEATH_NEEDS)
     bc.hybrid(_keys("slepiec_rush", 2), _slepiec_rush_bake, SLEPIEC_RUSH_NEEDS)
     bc.hybrid(_keys("slepiec_hurt", 3), _slepiec_hurt_bake, SLEPIEC_HURT_NEEDS)
+    bc.hybrid(_keys("kaplan_swing", 3), _kaplan_swing_bake, KAPLAN_SWING_NEEDS)
+    bc.hybrid(_keys("kaplan_hurt", 3), _kaplan_hurt_bake, KAPLAN_HURT_NEEDS)
+    bc.hybrid(_keys("kaplan_death", 2), _kaplan_death_bake, KAPLAN_DEATH_NEEDS)
+    bc.hybrid(_keys("kaplan_inhale", 2) + _keys("kaplan_scream", 2), _kaplan_scream_bake, KAPLAN_SCREAM_NEEDS)
+    bc.hybrid(_keys("kaplan_chant", 2), _kaplan_chant_bake, KAPLAN_CHANT_NEEDS)
+    bc.hybrid(_keys("kaplan_break", 2), _kaplan_break_bake, KAPLAN_BREAK_NEEDS)
+    bc.hybrid(_keys("kaplan_heal", 3), _kaplan_heal_bake, KAPLAN_HEAL_NEEDS)
+    bc.hybrid(_keys("kaplan_sleep", 3), _kaplan_sleep_bake, KAPLAN_SLEEP_NEEDS)
     bc.hybrid(_keys("podsluchacz_scream", 2), _scream_bake, SCREAM_NEEDS)
     bc.hybrid(_keys("leech_growl", 2), _leech_growl_bake, LEECH_GROWL_NEEDS)
     bc.hybrid(_keys("leech_shriek", 2), _leech_shriek_bake, LEECH_SHRIEK_NEEDS)

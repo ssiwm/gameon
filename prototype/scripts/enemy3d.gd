@@ -253,6 +253,7 @@ const SPEC := {
 		# szacie z mapy `enemy_skin.py: paint_robe`; `hit_zones` jak u Wołka i Rzeźnika, bez zmiany obrażeń i ogłuszenia
 		"wounds": {"pinned": true, "skinned": true, "ragged": true, "cloth": true, "skip": ["skull_", "bone_"], "skip_ball": [Vector3(0.120, 1.3707, -0.0065), 0.0440], "flexed": true, "tight": 30.0, "face": 0.10, "step": 2, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.0, 0.7], "drip": [1.6, 3.0, 1.2]},
 		"hit_zones": {"head": [26.0, 14.0, 0.50], "heavy": [1.5, 0.16, 0.60]}, "wet": [0.55, 0.32, 0.8, 1.2], "sheen": 0.022,
+		"steps": {"claws": "kaplan_step", "calm": true, "contact": true, "even": true, "db": 0.0, "dirt": [-2.0, 0.92], "water": [-8.0, 0.88]},      # etap 4: bosa stopa, szata i kości, bez hałasu w NoiseMgr
 		"back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.32,
@@ -1298,7 +1299,7 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 			stepped = true
 			_step_count += 1
 			var hand := gallop and n % 2 == 0
-			var ev := {"ev": "step", "charge": _sp == 2 or _blind != null and anim == "run", "hand": hand, "light": n & 1 == 1, "tread": _tread}
+			var ev := {"ev": "step", "charge": _sp == 2 and not (_spec["steps"] as Dictionary).get("calm", false) or _blind != null and anim == "run", "hand": hand, "light": n & 1 == 1, "tread": _tread}
 			if gallop:
 				ev["dx"] = _limb_dx(["RightHand", "LeftHand"] if hand else ["RightFoot", "LeftFoot"])
 			elif (_spec["steps"] as Dictionary).has("voice"):
