@@ -243,6 +243,7 @@ func _own_light(l: Lights.GameLight) -> void:
 func _light_fx(at: Vector2, meters: float, col: Color, from: float, to: float, time: float) -> void:
 	var l := Lights.make_light(Lights.radial(), meters, col, from, false)
 	_own_light(l)
+	l.brief = true
 	_fx_light = l
 	get_parent().add_child(l)
 	l.global_position = global_position + at

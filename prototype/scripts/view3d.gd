@@ -79,6 +79,7 @@ const Front3D := preload("res://scripts/front3d.gd")
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const RangeDoor := preload("res://scripts/range3d/range_door.gd")
 const WorldBars := preload("res://scripts/world_bars.gd")
+const PriestFx := preload("res://scripts/priest_fx.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
 
 const PX := Level3D.PX
@@ -92,6 +93,7 @@ const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrog
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
 const ENEMY_CULL_R := 3.5                ## m: promień sfery wroga przy teście kadru (`_sync_enemies`); bossowie ×3
 const MAX_LIGHTS := 14
+const MAX_BRIEF := 6                       ## krótkie błyski (`GameLight.brief`: strzały, wybuchy, zapalniki) ponad MAX_LIGHTS
 const SHADOW_LIGHTS := 5
 const SHADOW_KEEP := 1                     ## histereza cieni: światło z cieniem zachowuje go, dopóki jest wśród SHADOW_LIGHTS + SHADOW_KEEP najbliższych
 const BEAM_FOG_ENERGY := 6.0              ## snop latarki we mgle wolumetrycznej przy gęstości bazowej (bez pogody) — dawny, `--oldtorch`
@@ -281,6 +283,7 @@ var _spr_fg: Sprite2D
 var _rigs := {}                          ## Node gracza → {actor, model, gun, root}
 var _corpses := {}                       ## id węzła zwłok 2D (corpse.gd) → [węzeł, Corpse3D, plama] (MIMIC_PLAN.md M3)
 var _downed := {}                        ## id Mimika udającego powalonego kolegę → [węzeł, Corpse3D, model] (MIMIC_PLAN.md M9)
+var _priest_fx := PriestFx.new()         ## światło i drobiny Kapłana (raport Kaplan-AAA etap 2)
 var _enemies := {}                       ## id węzła wroga 2D → [węzeł, Enemy3D] (modele 3D wrogów; null w drugim polu = brak modelu)
 var _enemy_scan := true                  ## trzeba przejrzeć grupy wrogów (`_on_node_added`, model czekający na kolejkę, zapas co ENEMY_RESCAN_EVERY)
 var _no_model := {}                      ## id węzłów z grup wrogów bez modelu (rekwizyty w „enemies”) — przegląd ich pomija
@@ -877,7 +880,7 @@ func _tick(delta: float) -> void:
 	if _fp_hidden != null and is_instance_valid(_fp_hidden):
 		_fp_hidden.visible = false
 	_scan_t -= delta
-	if _scan_t <= 0.0:
+	if _scan_t <= 0.0 or Lights.GameLight.lit:
 		_scan_t = 0.5
 		_scan_lights()
 		tp = _tp("scan_lights", tp)
@@ -2346,6 +2349,7 @@ func _sync_enemies(delta: float) -> void:
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
 		var near: bool = absf(pos.x - cam_x) < 90.0
+		var broke := false
 		if alive and body != null:
 			if attack_began(info, st, winding, near):
 				e.call("trigger", "attack", String(info.get("attack_action", "")))
@@ -2359,6 +2363,8 @@ func _sync_enemies(delta: float) -> void:
 					EnemyFx.smash(src.get_parent(), at, -1.0 if body.flip_h else 1.0, feet_surface(at))
 				elif String(info.get("attack_action", "")) == "cleave":
 					_cleave_fx(e, src)
+				elif String(info.get("attack_action", "")) == "summon_break":
+					broke = near
 		st["alive"] = alive
 		st["wind"] = winding
 		st["attack_seq"] = int(info.get("attack_seq", 0))
@@ -2471,6 +2477,8 @@ func _sync_enemies(delta: float) -> void:
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		if broke and on_screen:
+			_priest_fx.shatter(id, info, e)                              # dopiero z pozą tej klatki: dłonie modelu sprzed niej mogły być gdzie indziej
 		if alive and bool(e.get("fx_on")):
 			_enemy_fx(e, src, body.flip_h, on_screen)
 		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
@@ -2571,10 +2579,10 @@ func _wood_at(feet: Vector2) -> bool:
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
 ## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
-## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
+## model nie zna zwrotu, a klip czekałby z uderzeniem, aż gracz podejdzie. Tak samo przerwane wezwanie Kapłana (`summon_break`). W klatce, w której kamera wchodzi w zasięg, pozy też jeszcze nie było.
 static func attack_began(info: Dictionary, st: Dictionary, winding: bool, near := true) -> bool:
 	if info.has("attack_seq"):
-		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or String(info.get("attack_action", "")) != "cleave")
+		return int(info["attack_seq"]) > int(st.get("attack_seq", 0)) and (near and bool(st.get("near", true)) and st.has("attack_seq") or not String(info.get("attack_action", "")) in ["cleave", "summon_break"])
 	return bool(st["wind"]) and not winding
 
 ## Cięcie tasakiem Rzeźnika (raport Rzeznik-AAA L6): świst i smuga pyłu po łuku — u hosta i klientów z `attack_seq`; uderzenie w grunt przychodzi
@@ -7483,18 +7491,20 @@ func _span_quad(mi: MeshInstance3D, a: Vector3, b: Vector3, w: float) -> void:
 	mi.basis = Basis(d / len * len, Vector3(-d.y, d.x, 0.0).normalized() * w, Vector3(0, 0, 1))
 
 ## Falowanie powietrza nad gorącą lufą (GUNSMITH_PLAN §5.5): pas nad lufą przesuwa obraz za sobą (tekstura ekranu) drobną, płynącą falą.
-## UV.y = 0 u góry pasa, 1 przy lufie; `k` = siła (0..1) z temperatury lufy.
+## UV.y = 0 u góry pasa, 1 przy lufie; `k` = siła (0..1) z temperatury lufy. Pas jest na warstwie świata: obraz graczy (VpActors) ma puste,
+## przezroczyste tło, więc do 1.7.1071 falowała tam pustka zamiast ściany za lufą.
 const HAZE_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
-uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
 uniform float k = 0.0;
 void fragment() {
 	float fx = smoothstep(0.0, 0.2, UV.x) * smoothstep(1.0, 0.8, UV.x);
 	float fy = smoothstep(0.0, 0.55, UV.y) * smoothstep(1.0, 0.85, UV.y);
 	float a = fx * fy * k;
 	float t = TIME;
-	vec2 off = vec2(sin(UV.y * 40.0 + t * 11.0 + sin(UV.x * 17.0 - t * 2.0) * 2.0), sin(UV.x * 29.0 + UV.y * 21.0 + t * 8.0)) * 0.0035 * a;
+	// fala dłuższa niż kilka pikseli pasa (ok. 30 × 15 px w 1080p): gęstsza daje ziarno zamiast drgania
+	vec2 off = vec2(sin(UV.y * 9.0 + t * 9.0 + sin(UV.x * 5.0 - t * 2.0) * 1.2), 0.7 * sin(UV.x * 8.0 + UV.y * 5.0 + t * 7.0)) * 0.0018 * a;
 	ALBEDO = texture(screen, SCREEN_UV + off).rgb;
 	ALPHA = clamp(a * 4.0, 0.0, 1.0);
 }
@@ -7596,7 +7606,7 @@ func _sync_weapon_fx() -> void:
 			var hzm := ShaderMaterial.new()
 			hzm.shader = hsh
 			haze.material_override = hzm
-			haze.layers = LAYER_ACTORS
+			haze.layers = LAYER_WORLD
 			haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			haze.visible = false
 			root.add_child(haze)
@@ -9653,14 +9663,17 @@ func _sync_nests() -> void:
 ## • pole ochronne Podsłuchacza w trakcie krzyku (`shield_up`) — bańka wokół tułowia, przy opadnięciu pęka na zewnątrz;
 ## • zapowiedź fali Kapłana (`view_info()["tele"]` = promień w px) — sonar o stałym zasięgu: stały brzeg strefy na podłodze i ścianach,
 ##   fale ściągane od brzegu do niego (nabiera powietrza) — gracz widzi, dokąd się cofnąć;
-## • wiązki leczenia Kapłana (`view_info()["beams"]`) — cienkie świecące rurki do leczonych Trzosków.
+## • światło i drobiny Kapłana w leczeniu i wezwaniu (priest_fx.gd).
 ## Do 1.7.566 zapowiedź i wiązki w ogóle się nie rysowały: `view_info` pytano tylko o wrogów z podniesioną tarczą, a ma ją tylko Podsłuchacz.
 func _sync_enemy_rings() -> void:
 	if _ring_mi == null:
-		_ring_mi = _imm(_world, _add_mat())
+		var soft := _add_mat()
+		soft.albedo_texture = PriestFx.glow_texture()
+		_ring_mi = _imm(_world, soft)
 		_ring_mi.name = "EnemyBeams"
 	var im := _ring_mi.mesh as ImmediateMesh
 	im.clear_surfaces()
+	_priest_fx.begin()
 	var dt := get_process_delta_time()
 	var now := Time.get_ticks_msec() * 0.001
 	var calm := Settings.reduce_fx
@@ -9718,13 +9731,12 @@ func _sync_enemy_rings() -> void:
 			var tp := 0.5 + 0.5 * sin(now * 20.0)
 			var pull := fmod(now * TELE_PULL, 1.0)                  # fala ściągana od brzegu do Kapłana
 			Pulse3D.place(tm, Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.5)), tr * (1.0 - pull), tr,
-				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.35 + 0.35 * tp, "fade": 1.0, "lines": 0.0})
-		var beams: PackedVector2Array = info.get("beams", PackedVector2Array())
-		if not beams.is_empty():
-			var from3 := Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.7))
-			var flow := 0.75 + 0.25 * sin(now * 9.0)
-			for bp in beams:
-				_add_tube(im, from3, Level3D.px_to_m(bp + Vector2(0.0, -8.0)), 0.035, Color(0.45, 1.0, 0.55, 0.55 * flow))
+				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.75 + 0.25 * tp, "fade": 1.0, "lines": 0.0, "ground": 1.0, "feet": Level3D.px_to_m(pos).y})
+		var pair: Array = _enemies.get(id, [])
+		if bk == "priest" and pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
+			_priest_fx.priest(im, pair[1], info, _heal_aim, Level3D.px_to_m(pos).y, now, calm)
+	_priest_fx.shards(im, dt, _priest_resets, calm)
+	_priest_fx.end(im)
 	_fx_sweep(_alarmfx, seen_alarm)
 	_fx_sweep(_telefx, seen_tele)
 	# tarcza, która właśnie opadła: pęka — rośnie i gaśnie w SHIELD_OUT s, także nad zabitym w polu. Stwór zniknął albo restart misji
@@ -9751,6 +9763,21 @@ func _sync_enemy_rings() -> void:
 		var size2: Vector2 = (dfn2 as Dictionary)["size"] if dfn2 is Dictionary else Vector2(12, 24)
 		_place_shield(sh[0], src as Node2D, size2, 1.0 + 0.22 * u, float(sh[6]) * (1.0 - u), maxf(u, 0.01))      # od jasności, w której pole puściło — bez błysku
 		sh[1] = 1.0                                               # po pęknięciu nie „rośnie” od nowa, gdy krzyk wróci za chwilę
+
+## Środek ciała leczonego Trzoska w świecie: z modelu (pas głębi, skok), a bez niego z symulacji; null, gdy go nie ma.
+func _heal_aim(id: int) -> Variant:
+	var n = instance_from_id(id) if is_instance_id_valid(id) else null
+	if not (n is Node2D):
+		return null
+	var half := ((n.get("_def") as Dictionary)["size"] as Vector2).y * 0.5
+	var pair: Array = _enemies.get(id, [])
+	if pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
+		return (pair[1] as Node3D).global_position + Vector3(0.0, half * PX, 0.0)
+	return Level3D.px_to_m((n as Node2D).global_position + Vector2(0.0, -half))
+
+func _priest_resets(id: int) -> int:
+	var n = instance_from_id(id) if is_instance_id_valid(id) else null
+	return int((n.get("_beh") as Object).get("resets")) if n is Node2D and (n as Node2D).is_inside_tree() else -1
 
 const ALARM_T := 0.7                     ## czas fali alarmu [s] = `enemy.gd: _scream_fx` `_ring` na starcie
 const ALARM_TINT := Color(1.0, 0.42, 0.28)   ## fala alarmu wroga (gracz: ciepła żółć)
@@ -9842,23 +9869,6 @@ func _fx_sweep(pool: Dictionary, seen: Dictionary) -> void:
 			pool.erase(id)
 		else:
 			(mi as Node3D).visible = false
-
-## Rurka (graniastosłup sześciokątny) z `a` do `b` o promieniu `r` — wiązka widoczna z każdej strony, nie płaski pas.
-func _add_tube(im: ImmediateMesh, a: Vector3, b: Vector3, r: float, col: Color) -> void:
-	var d := (b - a).normalized()
-	if d == Vector3.ZERO:
-		return
-	var n1 := d.cross(Vector3.FORWARD if absf(d.z) < 0.9 else Vector3.UP).normalized()
-	var n2 := d.cross(n1).normalized()
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in 7:
-		var ang := TAU * float(i) / 6.0
-		var o := (n1 * cos(ang) + n2 * sin(ang)) * r
-		im.surface_set_color(col)
-		im.surface_add_vertex(a + o)
-		im.surface_set_color(col)
-		im.surface_add_vertex(b + o)
-	im.surface_end()
 
 # ---------------------------------------------------------------- fale: krzyk i skaner „Sowa” (pulse3d.gd)
 
@@ -12871,17 +12881,26 @@ func _make_barrel() -> Node3D:
 
 # ---------------------------------------------------------------- światła
 
-## Krótki błysk nie doczeka przeglądu co 0,5 s: kto go zapala, prosi o przegląd w następnej klatce (nest.gd; bez tego błysk kwasu spóźniał się do 0,5 s).
+## Przegląd w następnej klatce zamiast po 0,5 s. Zapalane światło prosi o to samo (`Lights.GameLight.lit`); to wywołanie jest dla zmian,
+## których światło nie widzi (np. właściciel pokazany po ukryciu).
 func lights_changed() -> void:
 	_scan_t = 0.0
 
 func _scan_lights() -> void:
+	Lights.GameLight.lit = false
 	var found: Array = []
+	var brief: Array = []
 	for gl in get_tree().get_nodes_in_group("game_lights"):
 		if is_instance_valid(gl) and not (gl as Node).is_queued_for_deletion():
-			found.append(gl)
+			if not (gl as Lights.GameLight).brief:
+				found.append(gl)
+			elif gl.enabled and gl.energy > Lights.DARK:
+				brief.append(gl)
 	var cam_x := _cam_a.global_position.x / PX
-	found.sort_custom(func(a, b): return absf(a.global_position.x - cam_x) < absf(b.global_position.x - cam_x))
+	var nearer := func(a, b): return absf(a.global_position.x - cam_x) < absf(b.global_position.x - cam_x)
+	found.sort_custom(nearer)
+	brief.sort_custom(nearer)
+	found = brief.slice(0, MAX_BRIEF) + found                    # błyski mają własny limit: strzał nie gasi lampy na krawędzi kadru
 	var keep := {}
 	var n := 0
 	for l in found:
@@ -12897,7 +12916,8 @@ func _scan_lights() -> void:
 		var is_pickup: bool = li.get_parent() != null and (li.get_parent() as Node).is_in_group("pickups")
 		var id := li.get_instance_id()
 		keep[id] = true
-		n += 1
+		li.shown = true
+		n += 0 if li.brief else 1
 		if not _lights.has(id):
 			var is_cone := li.is_cone
 			var l3: Light3D
@@ -12957,6 +12977,8 @@ func _scan_lights() -> void:
 	for id in _lights.keys():
 		if not keep.has(id):
 			var pair: Array = _lights[id]
+			if is_instance_valid(pair[0]):
+				(pair[0] as Lights.GameLight).shown = false
 			for k in [1, 2]:
 				if pair[k] != null and is_instance_valid(pair[k]):
 					(pair[k] as Node).queue_free()

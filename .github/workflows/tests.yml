@@ -505,6 +505,16 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931 2>&1 | tee kaplan.log
           grep -a "\[KAPLAN\] PASS$" kaplan.log
           ! grep -a "SCRIPT ERROR" kaplan.log
+      - name: Skóra Kapłana — rany w ciele i szacie na torze kuli, ozdoby czyste, restart, strefy trafień (test_kaplan_skin.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan_skin.gd 2>&1 | tee kaplan_skin.log
+          grep -a "\[KAPLAN-SKIN\] PASS$" kaplan_skin.log
+          ! grep -a "SCRIPT ERROR" kaplan_skin.log
+      - name: Dźwięki Kapłana — każdy gest u hosta i klienta, przerwany głos, dołączający, kroki (test_kaplan_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_kaplan_sounds.gd 2>&1 | tee kaplan_sounds.log
+          grep -a "\[KAPLAN-SOUNDS\] PASS$" kaplan_sounds.log
+          ! grep -a "SCRIPT ERROR" kaplan_sounds.log
       - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
         run: |
           godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log
@@ -559,6 +569,11 @@ jobs:
           godot --headless --path prototype -s tools/test_shot_trace.gd 2>&1 | tee shot_trace.log
           grep -a "^\[SHOT-TRACE\] PASS$" shot_trace.log
           ! grep -a "SCRIPT ERROR" shot_trace.log
+      - name: Światło strzału, wybuchu i latarki w scenie od pierwszej klatki (test_flash_light.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927 --autoquit=300 2>&1 | tee flash_light.log
+          grep -a "^\[FLASH-LIGHT\] PASS$" flash_light.log
+          ! grep -a "SCRIPT ERROR" flash_light.log
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log

@@ -302,6 +302,7 @@ func _explode_fx(pos: Vector2, at: Vector2) -> void:
 			Color(0.55, 0.14, 0.1).darkened(randf() * 0.4), 0.3, 14.0)
 	# błysk światła — oświetla okolicę na moment (w ciemności to sygnał z daleka)
 	var flash := Lights.make_light(Lights.radial(), 7.0, Color(1.0, 0.65, 0.3), 2.2, true)
+	flash.brief = true
 	parent.add_child(flash)
 	flash.global_position = pos
 	var tw := flash.create_tween()

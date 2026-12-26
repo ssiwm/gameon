@@ -80,6 +80,7 @@ func run(m: Node2D) -> void:
 		await _stealth_fire()
 		await _airborne_revive(ground)
 		await _spit_dodge(ground)
+		await _acid_dodge(ground)
 		await _push_crate(ground)
 	if SessionLog.recording():
 		bot.deliver_ff(player.global_position, int(player.player_id))     # CI: zdarzenie „ff” ze strzelcem w dzienniku (--sessionlog)
@@ -216,6 +217,42 @@ func _spit_dodge(ground: Dictionary) -> void:
 		float(st["far"]) >= float(boss.SPIT_HIT_R) + bot.BOT_SPIT_MARGIN - 2.0 and is_zero_approx(float(st["rev"])) and float(after["rev"]) > 0.0)
 	player.dead = false
 	player.revive_progress = 0.0
+
+## 7b. Lecący kwas pod niskim stropem (34 px): podskok uderza w strop, więc bot musi też odejść w bok. Do 1.7.1071 ruch w bok nadpisywało chodzenie
+##     za dowódcą i bot obrywał w ok. połowie prób.
+func _acid_dodge(ground: Dictionary) -> void:
+	var a: Vector2 = ground["a"]
+	var b: Vector2 = ground["b"]
+	var at := (a + b) * 0.5
+	var roof := StaticBody2D.new()
+	roof.collision_layer = 1
+	var cs := CollisionShape2D.new()
+	var box := RectangleShape2D.new()
+	box.size = Vector2(400.0, 8.0)
+	cs.shape = box
+	roof.add_child(cs)
+	level.add_child(roof)
+	roof.global_position = at + Vector2(0.0, -38.0)
+	var hits := 0
+	var shots := 0
+	for dist: float in [45.0, 60.0, 80.0]:
+		for side: float in [-1.0, 1.0]:
+			_lead(Vector2.ZERO, Vector2(1, 0), at)
+			bot.global_position = at
+			bot.velocity = Vector2.ZERO
+			await _frames(0.4)
+			bot.hp = bot.max_hp()
+			bot.last_hit_source = ""
+			var aim: Vector2 = bot.global_position + Vector2(0.0, -9.0)
+			var from := aim + Vector2(side * dist, -5.0)
+			var t := dist / 250.0
+			level.spawn_acid(from, Vector2((aim.x - from.x) / t, (aim.y - from.y - 260.0 * t * t) / t))
+			await _frames(t + 0.35)
+			shots += 1
+			hits += 1 if bot.last_hit_source == "acid" else 0
+	roof.queue_free()
+	bot.hp = bot.max_hp()
+	check("kwas pod niskim stropem: bot schodzi w bok (trafiony %d z %d)" % [hits, shots], hits == 0)
 
 # ---------------------------------------------------------------- 8. pchanie skrzyni
 
