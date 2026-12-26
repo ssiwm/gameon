@@ -124,6 +124,7 @@ func _ready() -> void:
 	rotation = _vel.angle()
 	if not shadow and (float(_def.homing) > 0.0 or float(_def.blast_radius) > 0.0):          # żar rakiety i zapalnik granatu (bełt nie świeci, choć też opada)
 		_light = Lights.make_light(Lights.radial(), 1.8, _def.flash_color, 0.7, false)
+		_light.brief = true
 		add_child(_light)
 	if float(_def.homing) > 0.0:
 		_target = _resolve_target()

@@ -97,6 +97,7 @@ godot --headless --path prototype -s tools/test_pump_pose.gd  # pompowanie drezy
 godot --headless --path prototype -s tools/test_foot_terrain.gd  # stopy postaci 3D na gruncie (char3d.gd `terrain`): schody, próg za środkiem ciała, przejścia na progu, skos 40° i tempo kroku pod górę, krótki ruch, zwrot i skok na skosie bez skoku stopy, przeniesienie; pod kładkami (player.gd `_foot_probe`)
 godot --headless --path prototype -s tools/test_leg_mesh.gd  # siatka buta, łydki, uda i bioder nie wchodzi w stopnie, zbocze ani podłogę (char3d.gd `_leg_clear`, `_hip_lift`)
 godot --headless --path prototype -s tools/test_shot_trace.gd  # smuga pocisku z widocznej lufy modelu na stopniu, kolega obok nic w niej nie zmienia, cień pod zdalnym graczem (view3d.gd)
+godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927  # światło strzału, wybuchu, latarki i zapalnika granatu w scenie 3D od pierwszej klatki, błysk nie gasi lamp w kadrze, w spokoju przegląd świateł co 0,5 s (1.7.1095)
 godot --path prototype --script tools/shot_stairs.gd -- --out=C:/tmp/st […]  # film postaci 3D na schodach i zboczu (char3d.gd… — okno
 godot --headless --path prototype -s tools/test_foot_slip.gd  # poślizg stóp w pętlach kroku…
 godot --headless --path prototype -s tools/test_hit_react.gd  # reakcja postaci 3D na trafienie…

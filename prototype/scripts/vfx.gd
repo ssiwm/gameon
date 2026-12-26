@@ -555,6 +555,7 @@ static func explosion(parent: Node, pos: Vector2, radius: float, frag := true) -
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_explosion", pos, radius)      # kula ognia i kłęby dymu w scenie 3D
 	var flash := Lights.make_light(Lights.radial(), 7.0 * k, Color(1.0, 0.65, 0.3), 2.2, true)
+	flash.brief = true
 	parent.add_child(flash)
 	flash.global_position = pos
 	var tw := flash.create_tween()

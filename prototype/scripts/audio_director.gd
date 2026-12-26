@@ -2016,7 +2016,7 @@ func music_cue(key: String) -> void:
 func _duck_under_stalker() -> void:
 	var top := -1
 	for q in _pos_pool:
-		if q.playing and q.bus == BUS_STALKER:
+		if q.playing and String(q.get_meta("bus", BUS_WORLD)) == BUS_STALKER:      # nie `q.bus`: za ścianą głos gra na szynie zasłonięcia (`_tier_bus`)
 			top = maxi(top, int(q.get_meta("prio", 40)))
 	for q in _pool:
 		if q.playing and q.bus == BUS_STALKER:

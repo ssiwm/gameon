@@ -3055,16 +3055,15 @@ func _bot_car() -> Node2D:
 			return c
 	return null
 
-## Unik przed kwasem Pijawki (acid_spit.gd): nadlatujący pocisk w pobliżu → bot odskakuje w przeciwną stronę i skacze.
-func _bot_dodge_acid() -> void:
+## Unik przed kwasem Pijawki (acid_spit.gd): nadlatujący pocisk w pobliżu → bot odskakuje w przeciwną stronę i skacze. Zwraca kierunek ruchu
+## (±1; 0 = nic nie leci): prędkość nadaje `_bot_brain` na końcu, bo tutaj ustawioną nadpisywał zwykły ruch i do 1.7.1071 bot tylko podskakiwał.
+func _bot_dodge_acid() -> float:
 	for a in get_tree().get_nodes_in_group("acid"):
 		var d := (a as Node2D).global_position - (global_position + Vector2(0, -9))
 		var incoming: bool = d.length() < 80.0 and signf(a.vel.x) == signf(-d.x)
 		if incoming or d.length() < 28.0:
-			velocity.x = -signf(d.x if absf(d.x) > 1.0 else 1.0) * SPEED
-			if is_on_floor():
-				velocity.y = JUMP_VELOCITY
-			return
+			return -signf(d.x if absf(d.x) > 1.0 else 1.0)
+	return 0.0
 
 ## x znacznika plwociny bossa (Żyła: `boss.gd`, Pijawka: `leech.gd`, `spit_mark`), w którego zasięgu stoi bot; INF = bezpiecznie. Opinia testera 2026-10-29:
 ## bot podnosił leżącego pod ostrzałem i padał od plucia — teraz najpierw schodzi ze znacznika, a podnosi po rozbryzgu.
@@ -3160,7 +3159,7 @@ func _bot_brain(delta: float) -> void:
 	var reviving := _handle_revive(delta, near_downed)
 	is_reviving = reviving
 	reviving = _bot_gear(delta, downed) or reviving
-	_bot_dodge_acid()
+	var dodge := _bot_dodge_acid() if not on_deck else 0.0
 	_bot_bait_stalker()
 
 	# ruch w stronę celu (poziomo), skok przy przeszkodzie lub celu wyżej
@@ -3249,6 +3248,10 @@ func _bot_brain(delta: float) -> void:
 		var gx: float = leader.global_position.x - guard * BOT_GUARD_GAP - global_position.x
 		velocity.x = signf(gx) * SPEED * 0.6 if absf(gx) > 4.0 else 0.0
 		aim_dir = Vector2(guard, 0.0)
+	if dodge != 0.0:                                        # po wszystkich innych ruchach: kwas już leci, a pod niskim stropem sam podskok nie wystarcza
+		velocity.x = dodge * SPEED
+		_bot_wants_jump = true
+		crouching = false
 	_bot_check_stuck(delta, done or reviving)
 	# odrzut (np. od pocisku kolegi) działa też na bota
 	_kick = move_toward(_kick, 0.0, KICK_DECAY * delta)

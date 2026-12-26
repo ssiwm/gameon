@@ -544,6 +544,11 @@ jobs:
           godot --headless --path prototype -s tools/test_shot_trace.gd 2>&1 | tee shot_trace.log
           grep -a "^\[SHOT-TRACE\] PASS$" shot_trace.log
           ! grep -a "SCRIPT ERROR" shot_trace.log
+      - name: Światło strzału, wybuchu i latarki w scenie od pierwszej klatki (test_flash_light.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927 --autoquit=300 2>&1 | tee flash_light.log
+          grep -a "^\[FLASH-LIGHT\] PASS$" flash_light.log
+          ! grep -a "SCRIPT ERROR" flash_light.log
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log

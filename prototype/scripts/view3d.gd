@@ -92,6 +92,7 @@ const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrog
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
 const ENEMY_CULL_R := 3.5                ## m: promień sfery wroga przy teście kadru (`_sync_enemies`); bossowie ×3
 const MAX_LIGHTS := 14
+const MAX_BRIEF := 6                       ## krótkie błyski (`GameLight.brief`: strzały, wybuchy, zapalniki) ponad MAX_LIGHTS
 const SHADOW_LIGHTS := 5
 const SHADOW_KEEP := 1                     ## histereza cieni: światło z cieniem zachowuje go, dopóki jest wśród SHADOW_LIGHTS + SHADOW_KEEP najbliższych
 const BEAM_FOG_ENERGY := 6.0              ## snop latarki we mgle wolumetrycznej przy gęstości bazowej (bez pogody) — dawny, `--oldtorch`
@@ -877,7 +878,7 @@ func _tick(delta: float) -> void:
 	if _fp_hidden != null and is_instance_valid(_fp_hidden):
 		_fp_hidden.visible = false
 	_scan_t -= delta
-	if _scan_t <= 0.0:
+	if _scan_t <= 0.0 or Lights.GameLight.lit:
 		_scan_t = 0.5
 		_scan_lights()
 		tp = _tp("scan_lights", tp)
@@ -7462,18 +7463,20 @@ func _span_quad(mi: MeshInstance3D, a: Vector3, b: Vector3, w: float) -> void:
 	mi.basis = Basis(d / len * len, Vector3(-d.y, d.x, 0.0).normalized() * w, Vector3(0, 0, 1))
 
 ## Falowanie powietrza nad gorącą lufą (GUNSMITH_PLAN §5.5): pas nad lufą przesuwa obraz za sobą (tekstura ekranu) drobną, płynącą falą.
-## UV.y = 0 u góry pasa, 1 przy lufie; `k` = siła (0..1) z temperatury lufy.
+## UV.y = 0 u góry pasa, 1 przy lufie; `k` = siła (0..1) z temperatury lufy. Pas jest na warstwie świata: obraz graczy (VpActors) ma puste,
+## przezroczyste tło, więc do 1.7.1071 falowała tam pustka zamiast ściany za lufą.
 const HAZE_SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
-uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear;
 uniform float k = 0.0;
 void fragment() {
 	float fx = smoothstep(0.0, 0.2, UV.x) * smoothstep(1.0, 0.8, UV.x);
 	float fy = smoothstep(0.0, 0.55, UV.y) * smoothstep(1.0, 0.85, UV.y);
 	float a = fx * fy * k;
 	float t = TIME;
-	vec2 off = vec2(sin(UV.y * 40.0 + t * 11.0 + sin(UV.x * 17.0 - t * 2.0) * 2.0), sin(UV.x * 29.0 + UV.y * 21.0 + t * 8.0)) * 0.0035 * a;
+	// fala dłuższa niż kilka pikseli pasa (ok. 30 × 15 px w 1080p): gęstsza daje ziarno zamiast drgania
+	vec2 off = vec2(sin(UV.y * 9.0 + t * 9.0 + sin(UV.x * 5.0 - t * 2.0) * 1.2), 0.7 * sin(UV.x * 8.0 + UV.y * 5.0 + t * 7.0)) * 0.0018 * a;
 	ALBEDO = texture(screen, SCREEN_UV + off).rgb;
 	ALPHA = clamp(a * 4.0, 0.0, 1.0);
 }
@@ -7575,7 +7578,7 @@ func _sync_weapon_fx() -> void:
 			var hzm := ShaderMaterial.new()
 			hzm.shader = hsh
 			haze.material_override = hzm
-			haze.layers = LAYER_ACTORS
+			haze.layers = LAYER_WORLD
 			haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			haze.visible = false
 			root.add_child(haze)
@@ -12825,17 +12828,26 @@ func _make_barrel() -> Node3D:
 
 # ---------------------------------------------------------------- światła
 
-## Krótki błysk nie doczeka przeglądu co 0,5 s: kto go zapala, prosi o przegląd w następnej klatce (nest.gd; bez tego błysk kwasu spóźniał się do 0,5 s).
+## Przegląd w następnej klatce zamiast po 0,5 s. Zapalane światło prosi o to samo (`Lights.GameLight.lit`); to wywołanie jest dla zmian,
+## których światło nie widzi (np. właściciel pokazany po ukryciu).
 func lights_changed() -> void:
 	_scan_t = 0.0
 
 func _scan_lights() -> void:
+	Lights.GameLight.lit = false
 	var found: Array = []
+	var brief: Array = []
 	for gl in get_tree().get_nodes_in_group("game_lights"):
 		if is_instance_valid(gl) and not (gl as Node).is_queued_for_deletion():
-			found.append(gl)
+			if not (gl as Lights.GameLight).brief:
+				found.append(gl)
+			elif gl.enabled and gl.energy > Lights.DARK:
+				brief.append(gl)
 	var cam_x := _cam_a.global_position.x / PX
-	found.sort_custom(func(a, b): return absf(a.global_position.x - cam_x) < absf(b.global_position.x - cam_x))
+	var nearer := func(a, b): return absf(a.global_position.x - cam_x) < absf(b.global_position.x - cam_x)
+	found.sort_custom(nearer)
+	brief.sort_custom(nearer)
+	found = brief.slice(0, MAX_BRIEF) + found                    # błyski mają własny limit: strzał nie gasi lampy na krawędzi kadru
 	var keep := {}
 	var n := 0
 	for l in found:
@@ -12851,7 +12863,8 @@ func _scan_lights() -> void:
 		var is_pickup: bool = li.get_parent() != null and (li.get_parent() as Node).is_in_group("pickups")
 		var id := li.get_instance_id()
 		keep[id] = true
-		n += 1
+		li.shown = true
+		n += 0 if li.brief else 1
 		if not _lights.has(id):
 			var is_cone := li.is_cone
 			var l3: Light3D
@@ -12911,6 +12924,8 @@ func _scan_lights() -> void:
 	for id in _lights.keys():
 		if not keep.has(id):
 			var pair: Array = _lights[id]
+			if is_instance_valid(pair[0]):
+				(pair[0] as Lights.GameLight).shown = false
 			for k in [1, 2]:
 				if pair[k] != null and is_instance_valid(pair[k]):
 					(pair[k] as Node).queue_free()
