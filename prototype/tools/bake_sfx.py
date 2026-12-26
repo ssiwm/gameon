@@ -967,6 +967,71 @@ def _slepiec_swipe(r: Rng, i: int) -> np.ndarray:
     return x
 
 
+def _lupacz() -> None:
+    """Łupacz (raport Lupacz-AAA etap 3): własne głosy zamiast obniżonego Wołka. Jedno gardło — wąskie „i” z `lupacz_squeal` i chrumknięcie przez
+    ryj — oraz kamień: płyty łupka stukają przy każdym większym ruchu. Zamach (`lupacz_swing`) — wdech ryjem i chrapliwy kwik narastający do ciosu
+    po 0,79 s; węszenie (`lupacz_sniff`) — trzy krótkie wdechy i stuk pazura o grunt, bez głosu (prawie nic nie widzi, więc nie ryczy na widok);
+    ból (`lupacz_hurt`) — urwany, ochrypły kwik niższy od pisku po pęknięciu płyty; stopa (`lupacz_step`) — ciężka poduszka i dwa–trzy pazury
+    o skałę. Śmierć i sen zostają przy głosie Wołka (odsłuch autora 2026-12-26)."""
+    def clink(r: Rng, f: float = 1500.0) -> np.ndarray:            # płyta o płytę: suchy, kamienny stuk bez dzwonienia
+        return d.mix([(tick(r, vary(r, f, .15), 1.6, 12, .0024), 1.0), (thump(.05, vary(r, 330, .15), 190, .008, .012), .5)], ms(55))
+
+    def snuff(r: Rng, m: int, f: float) -> np.ndarray:             # wdech przez ryj-gwiazdę: mokry szum nosowy z trzepotem
+        flap = .55 + .45 * np.sin(TAU * vary(r, 41.0, .1) * np.arange(m) / SR)
+        return _norm_std(_puff(m, r, f, 1.1, .4) * flap)
+
+    for i in range(3):                                               # zamach: wdech, uniesienie na tylne łapy, kwik do ciosu
+        r = Rng(0xF700 + i * 2017)
+        n = ms(860)
+        T = n / SR
+        x = np.zeros(n)
+        m = ms(210)
+        _put(x, snuff(r, m, 1500.0 + 130 * i) * d.env_pts(m, [(0, 0), (.12, .7), (.19, 1), (.21, 0)]), 0.0, .16)
+        k = ms(620)
+        f0 = d.env_pts(k, [(0, 210 + 18 * i), (.2, 290 + 20 * i), (.48, 520 + 35 * i), (.56, 610 + 30 * i), (.62, 430)])
+        v = _voice(k, f0, r, (("i", .7), ("e", .8), ("gutt", .35)), jitter=.07, shimmer=.5, breath=.5, rough_hz=36.0 + 4 * i, rough=.7, bw=5.5)
+        _put(x, _norm_std(v) * d.env_pts(k, [(0, 0), (.05, .30), (.45, .8), (.55, 1), (.62, 0)]), .20, .42)
+        for j in range(4):                                           # płyty rozsuwają się przy uniesieniu
+            _put(x, clink(r, 1350.0 + 150 * j), .16 + .085 * j + r.uniform(0.0, .03), .55 + .1 * j)
+        x = d.saturate(x * .9, 2.0)
+        finalize("lupacz_swing_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16), lufs=-17.0, fade_out_ms=60)
+
+    for i in range(3):                                               # węszenie: wdechy i dotknięcie gruntu pazurem
+        r = Rng(0xF740 + i * 1709)
+        n = ms(900)
+        x = np.zeros(n)
+        for j, at in enumerate(((0.0, .17, .31), (0.0, .14, .27, .39), (0.0, .22, .36))[i]):
+            m = ms(vary(r, 105, .12))
+            _put(x, snuff(r, m, 1750.0 + 160 * j) * d.env_pts(m, [(0, 0), (m / SR * .55, 1), (m / SR * .8, .8), (m / SR, 0)]), at, .20 + .03 * j)
+        for j in range(3):
+            _put(x, d.mix([(tick(r, vary(r, 2100.0, .2), 1.9, 10, .0022), 1.0), (thump(.05, 190, 110, .01, .014), .5)]), .60 + .045 * j, .9 - .22 * j)
+        finalize("lupacz_sniff_%d" % (i + 1), d.reverb(x, ir("close"), wet=.18), lufs=-24.0, fade_out_ms=70)
+
+    for i in range(3):                                               # ból: urwany, ochrypły kwik
+        r = Rng(0xF780 + i * 2243)
+        n = ms(330 + 25 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 420 + 30 * i), (.035, 760 - 50 * i), (.13, 560), (T, 330)])
+        v = _voice(n, f0, r, (("e", 1.0), ("i", .5), ("gutt", .3)), jitter=.08, shimmer=.6, breath=.45, rough_hz=52.0 + 5 * i, rough=.65, bw=5.5)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.007, 1), (.12, .75), (.19, .2), (T, 0)])
+        m = ms(110)
+        x = d.mix([(v, .5), (snuff(r, m, 1300.0) * d.env_pts(m, [(0, 0), (.01, 1), (.11, 0)]), .14, .17)], n)
+        finalize("lupacz_hurt_%d" % (i + 1), d.reverb(d.saturate(x, 2.1), ir("room"), wet=.14), lufs=-18.0, fade_out_ms=45)
+
+    for i in range(5):                                               # stopa: poduszka i pazury
+        r = Rng(0xF840 + i * 1423)
+        n = ms(210)
+        x = np.zeros(n)
+        _put(x, thump(.09, vary(r, 118.0, .22), vary(r, 62.0, .2), .014, vary(r, .026, .3)), 0.0, r.uniform(.45, .7))
+        s = ms(70)
+        _put(x, d.lp(d.colored(s, r, .5), vary(r, 1000.0, .15)) * d.env_perc(s, .002, .016) * 3.0, .003, .45)
+        for k in range(int(r.integers(2, 4))):
+            _put(x, tick(r, vary(r, 2350.0, .22), 2.0, 10, .002), .010 + .011 * k + r.uniform(0.0, .004), r.uniform(.35, .65))
+        if i % 2 == 0:
+            _put(x, clink(r, 1250.0), .055 + .01 * i, .14)
+        finalize("lupacz_step_%d" % (i + 1), d.filt(x, "hp", 45.0, order=2), lufs=-27.0, fade_out_ms=35)
+
+
 def _slepiec() -> None:
     """Ślepiec (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): osobny dźwięk na każdy zamiar. Klik (`slepiec_click`) — nasłuch: wolna
     echolokacja, dwa–trzy suche kliknięcia i cisza, w której słucha; pęd (`slepiec_rush`) — start biegu: chrapliwy wrzask na wydechu; zamach
@@ -1078,6 +1143,194 @@ def _mimik() -> None:
     bake_hybrid.mimik_claw_bake(_mimik_src)
 
 
+def _kaplan_bones(r: Rng, n: int, count: int, t0: float, t1: float) -> np.ndarray:
+    """Kości u pasa: kilka pustych, drewnianych stuknięć."""
+    x = np.zeros(n)
+    for _ in range(count):
+        f = r.uniform(820.0, 1250.0)
+        b = ring(r, [f, f * 1.83, f * 2.9], [.050, .032, .018], [1.0, .55, .3], dur=.09, jitter=.03)
+        _put(x, d.mix([(b, 1.0), (tick(r, f * 2.4, 1.6, 6, .0011), .5)], len(b)), r.uniform(t0, t1), r.uniform(.35, 1.0))
+    return x
+
+
+def _kaplan_robe(r: Rng, n: int, f: float) -> np.ndarray:
+    """Szorstka szata: szum tkaniny z drobnymi szarpnięciami (bez obwiedni)."""
+    grain = np.clip(1.0 + .55 * _norm_std(d.lp(d.white(n, r), 55.0)), .1, 2.6)
+    return _norm_std(d.filt(d.colored(n, r, .35), "bp", f, .8) * grain)
+
+
+def _kaplan_throat(n: int, f0, r: Rng, a: str, b: str, morph, **kw) -> np.ndarray:
+    """Stary, niski głos przechodzący z samogłoski `a` w `b` (`morph` 0–1)."""
+    x = _norm_std(_voice(n, f0, r, ((a, 1.0), ("gutt", .35)), **kw))
+    y = _norm_std(_voice(n, f0, r, ((b, 1.0), ("gutt", .25)), **kw))
+    return x * (1.0 - morph) + y * morph
+
+
+def _kaplan() -> None:
+    """Kapłan (raport Kaplan-AAA etap 4, wybór autora 2026-12-26): stary, niski głos i kości u pasa, każdy gest inaczej. Wdech (`kaplan_inhale`) urywa się
+    równo z zapowiedzią, potem krzyk (`kaplan_scream`); zaśpiew wezwania (`kaplan_chant`) przyspiesza do końca gestu i kończy się zawołaniem
+    (`kaplan_call`) albo łamie się po przerwaniu (`kaplan_break`); szept leczenia (`kaplan_heal`); zamach i cios (`kaplan_swing`, `kaplan_claw`), ból, śmierć,
+    pobudka (`kaplan_alert`) i krok bosej stopy (`kaplan_step`). Wersje z nagrań: bake_hybrid.py `_kaplan_*_bake`; krok, cios, zawołanie i pobudka tylko tu."""
+    for i in range(5):                                               # bosa stopa, rąbek szaty, kość u pasa
+        r = Rng(0xEC40 + i * 1613)
+        n = ms(230)
+        x = np.zeros(n)
+        _put(x, thump(.06, vary(r, 105.0, .1), 58.0, .014, .020), 0.0, .5)
+        s = ms(75)
+        _put(x, d.lp(d.colored(s, r, .5), vary(r, 850.0, .15)) * d.env_perc(s, .002, .017) * 3.0, .003, .5)
+        w = ms(190)
+        _put(x, _kaplan_robe(r, w, vary(r, 2300.0, .15)) * d.env_pts(w, [(0, 0), (.05, .8), (.09, 1), (.19, 0)]), .02, .11)
+        x += .16 * _kaplan_bones(r, n, 1 + i % 2, .03, .13)
+        finalize("kaplan_step_%d" % (i + 1), d.filt(x, "hp", 55.0, order=2), lufs=-27.0, fade_out_ms=30)
+
+    for i in range(3):                                               # zamach: charkliwy wydech i szata narastają do ciosu (0,5 s)
+        r = Rng(0xEC50 + i * 2039)
+        n = ms(540)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 88 + 6 * i), (.42, 128 + 8 * i), (T, 118)])
+        v = _kaplan_throat(n, f0, r, "u", "o", np.linspace(0, 1, n), jitter=.03, shimmer=.4, breath=.35, rough_hz=24.0 + 2 * i, rough=.6, bw=5.5)
+        rise = d.env_pts(n, [(0, 0), (.08, .25), (.46, 1), (.51, .3), (T, 0)])
+        x = d.mix([(_norm_std(d.lp(v, 2200.0)) * rise, 1.0), (_kaplan_robe(r, n, 1700.0) * rise ** 2, .45), (_kaplan_bones(r, n, 3, .1, .42), .30)], n)
+        finalize("kaplan_swing_%d" % (i + 1), d.reverb(d.saturate(x * .5, 2.0), ir("close"), wet=.12), lufs=-17.0, fade_out_ms=35)
+
+    for i in range(3):                                               # cios: ciężki rękaw, suche palce, kości za ręką
+        r = Rng(0xEC60 + i * 2777)
+        n = ms(420)
+        x = np.zeros(n)
+        w = ms(190)
+        sw = d.sweep(d.colored(w, r, .5), "bp", d.env_pts(w, [(0, 380), (.07, 1500.0 + 120 * i), (.19, 520)]), .9)
+        _put(x, _norm_std(sw) * d.env_pts(w, [(0, 0), (.06, 1), (.11, .55), (.19, 0)]), 0.0, .34)
+        for k in range(3):
+            m = ms(70)
+            _put(x, d.filt(d.white(m, r), "bp", vary(r, 2100.0, .2), 1.8) * d.env_perc(m, .0015, .020), .060 + .011 * k + r.uniform(0, .004), .30)
+        x += .24 * _kaplan_bones(r, n, 3, .10, .26)
+        finalize("kaplan_claw_%d" % (i + 1), d.filt(d.saturate(x, 1.4), "hp", 90.0, order=2), lufs=-17.5, fade_out_ms=40)
+
+    for i in range(3):                                               # ból: zduszony, starczy stęk
+        r = Rng(0xEC70 + i * 3301)
+        n = ms(360 + 30 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 138 + 12 * i), (.035, 196 - 10 * i), (.14, 150), (T, 86)])
+        v = _kaplan_throat(n, f0, r, "a", "u", d.env_pts(n, [(0, 0), (.08, .3), (T, 1)]), jitter=.025, shimmer=.35, breath=.16, rough_hz=38.0, rough=.45, bw=6.0)
+        v = v * d.env_pts(n, [(0, 0), (.010, 1), (.12, .75), (.2 + .02 * i, .28), (T, 0)])
+        x = d.mix([(v, 1.0), (_kaplan_bones(r, n, 2, .03, .2), .30)], n)
+        finalize("kaplan_hurt_%d" % (i + 1), d.reverb(d.saturate(x * .5, 2.0), ir("close"), wet=.14), lufs=-18.0, fade_out_ms=45)
+
+    for i in range(2):                                               # śmierć: głos opada, urywa się, wypuszcza powietrze; kości spadają na ziemię
+        r = Rng(0xEC80 + i * 4057)
+        n = ms(1900 + 120 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 176 + 10 * i), (.10, 232), (.45, 150), (.95, 88), (T, 46)])
+        v = _kaplan_throat(n, f0, r, "a", "o", d.env_pts(n, [(0, 0), (.5, .4), (1.0, 1), (T, 1)]), jitter=.03, shimmer=.4, breath=.16, rough_hz=19.0, rough=.5, bw=5.5)
+        v = v * d.env_pts(n, [(0, 0), (.03, 1), (.35, .8), (.70, .42), (.80, .12), (.95, .34), (1.25, .10), (T, 0)])
+        air = _norm_std(_whisper(n, r, "u")) * d.env_pts(n, [(0, 0), (.8, .1), (1.15, .5), (1.6, .2), (T, 0)])
+        x = d.mix([(v, 1.0), (air, .35), (_kaplan_bones(r, n, 7, .85, 1.45), .5), (_kaplan_robe(r, n, 1300.0) * d.env_pts(n, [(0, 0), (.8, 0), (1.0, .5), (1.5, 0), (T, 0)]), .22)], n)
+        finalize("kaplan_death_%d" % (i + 1), d.reverb(d.saturate(x * .5, 1.9), ir("room"), wet=.22), lufs=-16.0, fade_out_ms=160)
+
+    for i in range(2):                                               # zapowiedź krzyku: wdech zaciśniętym gardłem, urwany w chwili krzyku (0,7 s)
+        r = Rng(0xEC90 + i * 2549)
+        n = ms(700)
+        T = n / SR
+        f = d.env_pts(n, [(0, 620), (.45, 1500 + 140 * i), (T, 2500 + 160 * i)])
+        a = _norm_std(d.sweep(d.colored(n, r, .3), "bp", f, 1.5)) + .5 * _norm_std(d.sweep(d.white(n, r), "bp", f * 2.1, 2.2))
+        f0 = d.env_pts(n, [(0, 210), (.4, 330), (T, 560 + 40 * i)])
+        w = _norm_std(_voice(n, f0, r, (("i", 1.0), ("e", .6)), jitter=.09, shimmer=.6, breath=1.4, rough_hz=31.0, rough=.5, bw=6.0))
+        env = d.env_pts(n, [(0, 0), (.10, .16), (.40, .45), (.64, 1), (.685, .9), (T, 0)])
+        finalize("kaplan_inhale_%d" % (i + 1), d.mix([(a * env, 1.0), (w * env ** 1.6, .42)], n), lufs=-16.0, fade_in_ms=4, fade_out_ms=8, trim=False)
+
+    for i in range(2):                                               # krzyk: pęka od razu, dwa rozstrojone gardła, na końcu załamanie
+        r = Rng(0xECA0 + i * 3727)
+        n = ms(1450)
+        T = n / SR
+        t = np.arange(n) / SR
+        bend = 1.0 + .03 * np.sin(TAU * (5.4 + .5 * i) * t) * np.clip(t / .4, 0, 1)
+        f0 = d.env_pts(n, [(0, 240), (.045, 520 + 30 * i), (.25, 560), (.85, 505), (1.15, 350), (T, 170)]) * bend
+        hi = _voice(n, f0, r, (("a", 1.0), ("e", .55)), jitter=.016, shimmer=.30, breath=.14, rough_hz=62.0, rough=.45, bw=6.5)
+        lo = _voice(n, f0 * .5 * 1.012, r, (("o", 1.0), ("gutt", .8)), jitter=.02, shimmer=.3, breath=.10, rough_hz=33.0, rough=.6, bw=5.5)
+        fr = _voice(n, f0 * 1.493, r, (("a", 1.0),), jitter=.02, shimmer=.3, breath=.10, bw=7.0)
+        v = _norm_std(hi) + .75 * _norm_std(lo) + .35 * _norm_std(fr)
+        blast = _norm_std(d.filt(d.colored(n, r, .4), "bp", 1900.0, .6)) * d.env_pts(n, [(0, 0), (.02, 1), (.18, .35), (1.0, .18), (T, 0)])
+        env = d.env_pts(n, [(0, 0), (.012, 1), (.6, .92), (1.0, .6), (1.2, .28), (T, 0)])
+        x = d.saturate((v * env + .28 * blast) * .5, 2.8) + .6 * d.pad_to(thump(.4, 95, 38, .07, .13), n)
+        finalize("kaplan_scream_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.24, keep_len=True), lufs=-11.0, fade_out_ms=140)
+
+    for i in range(2):                                               # wezwanie: niski zaśpiew w kwincie, pulsuje coraz szybciej i rośnie do końca gestu (1,2 s)
+        r = Rng(0xECB0 + i * 4483)
+        n = ms(1260)
+        T = n / SR
+        t = np.arange(n) / SR
+        base = (92.5, 87.3)[i] * d.env_pts(n, [(0, .94), (.10, 1.0), (.55, 1.0), (.62, 1.122), (1.0, 1.122), (1.15, 1.26), (T, 1.26)])
+        m = .5 - .5 * np.cos(TAU * (1.4 * t + 1.1 * t * t))              # o–a–o–a: sylaby modlitwy
+        v = np.zeros(n)
+        for k, g in ((1.0, 1.0), (1.498, .62), (2.004, .30), (.5, .35)):
+            v += g * _kaplan_throat(n, base * k, r, "o", "a", m, jitter=.006, shimmer=.10, breath=.035, bw=8.0)
+        beat = np.cumsum(5.0 + 7.0 * (t / T) ** 1.5) / SR
+        v = _norm_std(v) * (.72 + .28 * np.cos(TAU * beat))
+        env = d.env_pts(n, [(0, 0), (.07, .22), (.55, .42), (1.10, 1), (1.20, .95), (T, 0)])
+        drum = _kaplan_bones(r, n, 7, .1, 1.15) * d.env_pts(n, [(0, .4), (T, 1)])
+        x = d.mix([(v * env, 1.0), (d.osc("sine", base * .5, n) * env, .55), (drum, .20)], n)
+        finalize("kaplan_chant_%d" % (i + 1), d.reverb(d.saturate(x * .5, 1.7), ir("room"), wet=.2, keep_len=True), lufs=-15.0, fade_in_ms=5, fade_out_ms=50, trim=False)
+
+    for i in range(2):                                               # wezwanie dokończone: zawołanie w ciemność, jak róg — nisko i czysto, bez ostrości krzyku
+        r = Rng(0xECC0 + i * 3527)
+        n = ms(1500)
+        T = n / SR
+        f0 = (116.5, 110.0)[i] * d.env_pts(n, [(0, .8), (.07, 1.0), (.42, 1.0), (.50, 1.335), (1.05, 1.335), (T, 1.2)])
+        m = d.env_pts(n, [(0, 0), (.45, .2), (.6, 1), (T, .4)])
+        v = np.zeros(n)
+        for k, g in ((1.0, 1.0), (1.498, .5), (.5, .5), (2.003, .35)):
+            v += g * _kaplan_throat(n, f0 * k, r, "u", "o", m, jitter=.005, shimmer=.08, breath=.03, bw=8.0)
+        env = d.env_pts(n, [(0, 0), (.04, 1), (.40, .8), (.50, 1), (1.0, .7), (T, 0)])
+        x = d.mix([(_norm_std(v) * env, 1.0), (d.osc("sine", f0 * .5, n) * env, .6)], n)
+        finalize("kaplan_call_%d" % (i + 1), d.reverb(d.saturate(x * .5, 2.0), ir("hall"), wet=.34, keep_len=True), lufs=-13.0, fade_out_ms=220)
+
+    for i in range(2):                                               # wezwanie przerwane: zaśpiew łamie się w dół, trzask, zakrztuszenie
+        r = Rng(0xECD0 + i * 2963)
+        n = ms(720)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 128 + 8 * i), (.06, 150), (.17, 62), (.30, 58), (.36, 120), (.48, 74), (T, 60)])
+        v = _kaplan_throat(n, f0, r, "a", "u", d.env_pts(n, [(0, 0), (.15, 1), (T, 1)]), jitter=.03, shimmer=.4, breath=.18, rough_hz=29.0, rough=.55, bw=5.5)
+        v = v * d.env_pts(n, [(0, .6), (.02, 1), (.15, .5), (.19, .02), (.33, .02), (.355, .55), (.42, .15), (.45, .38), (.56, .05), (T, 0)])
+        crack = np.zeros(n)
+        _put(crack, burst(ms(90), r, 5200.0, 700.0, .018), 0.0, 1.0)
+        _put(crack, ring(r, [1310, 2170, 3480, 5120], [.32, .24, .15, .09], dur=.4), .004, .16)      # pęka światło w dłoniach
+        _put(crack, thump(.18, 170, 60, .03, .05), 0.0, .8)
+        x = d.mix([(d.saturate(v * .5, 2.0), 1.0), (crack, .9), (_kaplan_bones(r, n, 4, .05, .35), .3)], n)
+        finalize("kaplan_break_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16), lufs=-14.5, fade_out_ms=70)
+
+    vows = ("a", "o", "e", "i", "u")
+    for i in range(3):                                               # leczenie: szept i miękkie, świetliste dwudźwięki w górę — jedyny jasny głos Kapłana
+        r = Rng(0xECE0 + i * 3163)
+        n = ms(1150)
+        T = n / SR
+        x = np.zeros(n)
+        at = .03
+        for k in range(4 + i % 2):
+            c = ms(r.uniform(35.0, 60.0))
+            _put(x, d.filt(d.white(c, r), "bp", r.choice((3400.0, 4700.0)), 1.3) * d.env_pts(c, [(0, 0), (.012, 1), (c / SR, .2)]), at, .28)
+            m = ms(r.uniform(95.0, 150.0))
+            _put(x, _whisper(m, r, r.choice(vows)) * d.env_pts(m, [(0, 0), (.02, 1), (m / SR, 0)]), at + c / SR * .7, .9)
+            at += (c + m) / SR * .92 + .02
+        x = _norm_std(d.hp(x, 260.0))
+        root = (293.7, 311.1, 277.2)[i]
+        glow = np.zeros(n)
+        for k, (ratio, t0) in enumerate(((1.0, 0.0), (1.5, .16), (2.0, .34))):
+            m = n - sec(t0)
+            g = d.osc("sine", root * ratio, m) + .25 * d.osc("sine", root * ratio * 2.003, m)
+            _put(glow, g * d.env_pts(m, [(0, 0), (.10, 1), (.35, .45), (m / SR, 0)]), t0, (1.0, .7, .5)[k])
+        finalize("kaplan_heal_%d" % (i + 1), d.reverb(d.mix([(x, .20), (glow, .30)], n), ir("room"), wet=.3), lufs=-20.0, fade_in_ms=4, fade_out_ms=120)
+
+    for i in range(2):                                               # pobudka: kości, szata i przeciągły pomruk przez zaciśnięte usta, na końcu otwarte
+        r = Rng(0xECF0 + i * 4649)
+        n = ms(1150)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 62), (.45, 78 + 5 * i), (.8, 118 + 8 * i), (T, 84)])
+        v = _kaplan_throat(n, f0, r, "u", "a", d.env_pts(n, [(0, 0), (.5, .1), (.85, 1), (T, .6)]), jitter=.02, shimmer=.35, breath=.14, rough_hz=17.0, rough=.55, bw=5.5)
+        v = v * d.env_pts(n, [(0, 0), (.15, .30), (.55, .5), (.82, 1), (.98, .6), (T, 0)])
+        x = d.mix([(v, 1.0), (_kaplan_bones(r, n, 6, .0, .6), .42), (_kaplan_robe(r, n, 1500.0) * d.env_pts(n, [(0, 0), (.1, 1), (.5, .5), (.8, 0), (T, 0)]), .20)], n)
+        finalize("kaplan_alert_%d" % (i + 1), d.reverb(d.saturate(x * .5, 2.0), ir("room"), wet=.2), lufs=-16.0, fade_out_ms=80)
+
+
 def build_enemies() -> None:
     """Własne głosy gatunków (AUDIO_PLAN.md F5): każdy ma inne źródło i inny gest, żeby dało się je rozróżnić na ślepo.
     Trzosek — niskie, psie warknięcie i skowyt; Wołek — niski ryk byka z parsknięciem; Ślepiec — suche klikanie i świst oddechu;
@@ -1113,6 +1366,8 @@ def build_enemies() -> None:
     _skoczek()
     _slepiec()
     _mimik()
+    _kaplan()
+    _lupacz()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):
@@ -1280,21 +1535,6 @@ def build_enemies() -> None:
     _build_zyla()
     _build_nest()
     # --- Elity (ENEMY_PLAN.md F4). Wersje publiczne, syntezowane; nagrania z bibliotek nie są potrzebne.
-    # Kapłan: zawodzący krzyk rytuału — dwa głosy w kwincie, wolne vibrato, bez ostrości alarmu Podsłuchacza
-    for i in range(2):
-        r = Rng(0xEC00 + i * 3119)
-        n = sec(1.5)
-        T = n / SR
-        t = np.arange(n) / SR
-        f0 = d.env_pts(n, [(0, 190), (.12, 330 + 20 * i), (.8, 350), (T, 210)]) * (1.0 + .025 * np.sin(TAU * (4.6 + .6 * i) * t))
-        a = glottal(n, f0, r, jitter=.02, shimmer=.25, breath=.2)
-        b = glottal(n, f0 * 1.498, r, jitter=.025, shimmer=.25, breath=.2)
-        c = glottal(n, f0 * .5, r, jitter=.03, shimmer=.3, breath=.1)
-        v = vowel(a + .6 * b, "o", bw=7.0) + .7 * vowel(a + .6 * b, "a", bw=8.0) + .5 * vowel(c, "u", bw=6.0)
-        env = d.env_pts(n, [(0, 0), (.05, 1), (.9, .85), (T, 0)]) * (.8 + .2 * np.sin(TAU * 6.0 * t))
-        x = d.saturate(v * env * 1.3, 2.4)
-        finalize("kaplan_scream_%d" % (i + 1), d.reverb(x, ir("hall"), wet=.35, keep_len=True), lufs=-11.0, fade_out_ms=140)
-
     _rzeznik()
 
     # Żerca ukryty: ledwo słyszalny sygnał przy tropieniu — suchy szelest i niski, mokry oddech (jeden wariant, gra cicho)

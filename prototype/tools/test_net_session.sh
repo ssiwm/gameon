@@ -34,8 +34,10 @@
 #     dołączający przeszukuje go i serwer go chwyta — `grabbed` u klienta (M6). Powalony kolega (M9): Mimik `Y` leży jako powalony u klienta,
 #     podnoszenie [E] — chwyt.
 # 16. Ślepiec u klienta (raport Slepiec-AAA L1, tools/test_slepiec_net.gd): poza szarży razem z ruchem, uderzenie i ogłuszenie dopiero przy ścianie.
+# 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia, gestu ani fali krzyku
+#     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
-# 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
+# 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia, piątemu host odmawia i ten wraca do lobby z powodem); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
 # Wymaga `godot` w PATH i zaimportowanego projektu (godot --headless --path . --import).
 set -u
@@ -70,20 +72,26 @@ grep -a -q "\[NET\] po końcu sesji: sieć=false graczy=0 lobby=true powód=host
 [ "$(grep -a -c "\[NET\] connected as peer" "$LOG/drop_client.log")" -eq 1 ] && ok "bez ponownego dołączenia z --join" || fail "klient dołączył ponownie po przeładowaniu"
 
 echo "== czterech ludzi =="
-godot --headless --path . -- --host --port=8962 --autoquit=40 >"$LOG/four_host.log" 2>&1 &
+godot --headless --path . -- --host --port=8962 --autoquit=50 >"$LOG/four_host.log" 2>&1 &
 HOST=$!
 sleep 4
 CLIENTS=()
 for i in 1 2 3; do
 	# start co 2 s, wyjście co 6 s (c1 pierwszy): pozostali widzą odejście kolegi
-	godot --headless --path . -- --join=127.0.0.1 --port=8962 --autoquit=$((10 + 4 * i)) >"$LOG/four_c$i.log" 2>&1 &
+	godot --headless --path . -- --join=127.0.0.1 --port=8962 --autoquit=$((20 + 4 * i)) >"$LOG/four_c$i.log" 2>&1 &
 	CLIENTS+=($!)
 	sleep 2
 done
+# piąty puka, gdy jest komplet: host go nie wpuszcza, a on wraca do lobby z powodem
+for i in $(seq 1 20); do [ "$(grep -a -c "\[NET\] spawned player" "$LOG/four_host.log")" -ge 4 ] && break; sleep 0.5; done
+godot --headless --path . -- --join=127.0.0.1 --port=8962 --autoquit=9 >"$LOG/four_c5.log" 2>&1
 wait "${CLIENTS[@]}" $HOST
 for n in 2 3 4; do
 	grep -a -q "\[NET\] spawned player [0-9]* (display P$n)" "$LOG/four_host.log" && ok "człowiek dostaje P$n" || fail "żaden człowiek nie dostał P$n"
 done
+grep -a -q "\[NET\] squad full: peer [0-9]* refused" "$LOG/four_host.log" && ok "host odmawia piątemu" || fail "host nie odmówił piątemu graczowi"
+grep -a -q "\[NET\] po końcu sesji: sieć=false graczy=0 lobby=true powód=full" "$LOG/four_c5.log" && ok "piąty w lobby z powodem" || fail "piąty nie wrócił do lobby z powodem"
+[ "$(grep -a -c "\[NET\] spawned player" "$LOG/four_host.log")" -eq 4 ] && ok "cztery postacie ludzi" || fail "liczba postaci ludzi: $(grep -a -c "\[NET\] spawned player" "$LOG/four_host.log")"
 grep -a -q "display P[5-9]" "$LOG/four_host.log" && fail "numer ponad P4 przy czterech ludziach" || ok "bez numerów ponad P4"
 grep -a -q "\[BOT\] spawned companion slot 4" "$LOG/four_host.log" && ok "bot zajmuje najwyższy wolny numer (P4)" || fail "bot nie wziął P4"
 [ "$(grep -a -c "\[NET\] peer disconnected" "$LOG/four_c3.log")" -ge 2 ] && ok "ostatni klient widzi odejście dwóch kolegów" || fail "ostatni klient nie widział odejść kolegów"
@@ -585,6 +593,17 @@ wait $HOST
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_host.log" && ok "host: szarża Ślepca kończy się uderzeniem w ścianę" || fail "host: szarża Ślepca ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_host.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_client.log" && ok "klient: poza szarży z ruchem, uderzenie i ogłuszenie przy ścianie" || fail "klient: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_client.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_late.log" && ok "dołączający w trakcie ogłuszenia: widzi je od razu, bez uderzenia" || fail "dołączający: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_late.log" | tr '\n' ';'))"
+
+echo "== Kapłan u klienta =="
+godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=300 >"$LOG/priest_host.log" 2>&1 &
+HOST=$!
+sleep 4
+godot --headless --path . -s tools/test_kaplan_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m1 --port=8978 --autoquit=120 >"$LOG/priest_client.log" 2>&1
+godot --headless --path . -s tools/test_kaplan_net.gd -- --join=127.0.0.1 --nobot --mission=z1_m1 --port=8978 --autoquit=90 --late >"$LOG/priest_late.log" 2>&1
+wait $HOST
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_host.log" && ok "host: Kapłan po restarcie misji zaczyna od nowa" || fail "host: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_host.log" | tr '\n' ';'))"
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_client.log" && ok "klient: po restarcie bez wiązki leczenia i fali krzyku Kapłana" || fail "klient: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_client.log" | tr '\n' ';'))"
+grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_late.log" && ok "dołączający: widzi Trzoski wezwane przed jego wejściem" || fail "dołączający: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_late.log" | tr '\n' ';'))"
 
 # Błąd GDScript może przerwać pojedynczą korutynę bez niezerowego kodu procesu.
 for f in "$LOG"/*.log; do
