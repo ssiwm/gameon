@@ -2371,7 +2371,7 @@ def _lupacz_swing_bake() -> None:
     for i in range(3):                                               # wdech ryjem, chrumknięcie i kwik do ciosu po 0,79 s
         n = ms(860)
         T0 = .30 + .02 * i
-        rise = _clip("pig_squeal_18", (.52, .30, .70)[i], .62, (-4.0, -5.5, -3.0)[i], .50, tail=.07, onset=False)
+        rise = _clip("pig_squeal_18", (.52, .30, .45)[i], .62, (-4.0, -5.5, -3.0)[i], .50, tail=.07, onset=False)
         rise = rise * np.linspace(.25, 1.0, len(rise)) ** 1.3
         rasp = _clip("screech_breath_05", .05, .7, (-1.0, 1.0, 0.0)[i], .50, tail=.08, onset=False)
         rasp = rasp * np.linspace(.2, 1.0, len(rasp))

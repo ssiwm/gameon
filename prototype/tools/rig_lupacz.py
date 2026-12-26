@@ -760,7 +760,7 @@ def build_pose(action,t):
         solve_leg(rig,chain,pts,target,toe,sign*toe_yaw)
     return rig
 
-# ---------------------------------------------------------------- odpadające płyty (raport Lupacz-AAA etap 2b, 1.7.1073)
+# ---------------------------------------------------------------- odpadające płyty (raport Lupacz-AAA etap 2b, 1.7.1074)
 # Siedem kształtów `break1..7` (numer = maska rozbitych płyt: bit 0 kark, 1 środek, 2 zad) na tej samej siatce, bez nowych trójkątów: bryły rozbitych
 # płyt zapadają się do odartego grzbietu, błony rozpiętej na skórze dookoła. Granice płyt idą dolinami między głazami (`BREAK_CREASE`), więc każdy głaz
 # odpada w całości i w całości zostaje. Od krawędzi całej sąsiadki skóra schodzi w dół tyle metrów, ile ma na siatce, więc nic się nie naciąga; drugi
