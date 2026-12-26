@@ -167,17 +167,23 @@ func _run() -> void:
 			worn.append(String(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get_meta("outfit", "?")))
 		_ok(worn == ["res://art/char3d/mpfb/male_scav.glb", String((_e.get("_beh").get("corpse") as Node).get("outfit"))] and worn[1] != "", "zmiana przebrania zmienia strój modelu, który wstanie %s" % str(worn))
 	# restart misji w połowie wstawania: znów leży jedno ciało, bez światła, obwódki i pozy przemiany (uwaga 5 krytyka)
+	var lay_x: float = (_bodies()[0] as Node3D).position.x
 	_e.call("wake", "near")
 	for i in 20:
 		_place()
+		if i == 8:
+			_e.global_position.x += 12.0            # odrzut (śrut, harpun, wybuch) w trakcie wstawania
 		await process_frame
 	var up := _bodies()
+	_ok(up.size() == 1 and absf((up[0] as Node3D).position.x - float(load("res://scripts/level3d.gd").px_to_m(_e.global_position).x)) < 0.02 and absf((up[0] as Node3D).position.x - lay_x) > 0.1,
+			"odrzut wstającego przesuwa też widoczne ciało (%.2f m)" % ((up[0] as Node3D).position.x - lay_x if up.size() == 1 else 0.0))
 	_ok(up.size() == 1 and float(up[0].get("rise_u")) > 0.1 and (up[0].get("_eye_light") as Light3D).visible and _eye_lit(up[0]), "wstaje i świeci")
 	_e.call("reset_enemy")
 	for i in 12:
 		_place()
 		await process_frame
 	var again := _bodies()
+	_ok(again.size() == 1 and absf((again[0] as Node3D).position.x - lay_x) < 0.02, "po restarcie ciało leży tam, gdzie przedtem")
 	_ok(again.size() == 1 and again[0].get("kind") == "corpse" and float(again[0].get("rise_u")) < 0.0 and not (again[0].get("_eye_light") as Light3D).visible
 			and absf((again[0] as Node3D).position.z - (_v.get_script() as Script).get_script_constant_map()["CORPSE_Z"]) < 0.001
 			and is_zero_approx(float(((again[0].get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("flare"))), "restart w połowie wstawania: leży jak przedtem, nic nie świeci")

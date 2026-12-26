@@ -333,6 +333,14 @@ func is_hidden() -> bool:
 func lag_gone(_at: float) -> bool:
 	return false
 
+## Serwer: rozmiar strefy trafień w chwili `at` (zegar LagComp) dla rodzaju, u którego zmienia się skokiem; ZERO — wysokość z historii pozycji.
+func lag_size(_at: float) -> Vector2:
+	return Vector2.ZERO
+
+## Czy trafienie na wysokości głowy (`head_y`) jest też po stronie głowy. Leżący Mimik ma ją na końcu ciała.
+func head_at(_at: Vector2) -> bool:
+	return true
+
 ## Czy ukrycie (`is_hidden`) zdejmuje ciało ruchu z warstwy celów, żeby kule przelatywały. Kret ma od tego `immune` (pod ziemią i tak go nie dosięgną).
 func hides_body() -> bool:
 	return false

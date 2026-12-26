@@ -9,8 +9,8 @@ extends "res://scripts/enemy_behavior.gd"
 ## (po corpse.gd MIMIC_GRAB_S), przejście tuż nad nim (OVER_PX, także bot), trafienie, CORPSE_LIGHT_S ciągłego snopu.
 ## Leżąc ma niskie ciało i strefę trafień (LYING); po demaskacji wraca do stojących w połowie wstawania (RISE_LOW_S).
 ##
-## Chwyt z przebrania (M6): pierwszy cios w ciągu GRAB_READY_S po demaskacji to chwyt (`strike`) — przemiana bez celu chwyta tego, kto stoi
-## przy nim (przeszukujący zwłoki), zwykła zapowiedź swój cel. Chwycony jest przypięty jak u Pijawki (`player.grabbed`: może strzelać i bić),
+## Chwyt z przebrania (M6): koniec przemiany to jedyna próba chwytu (`strike`) — łapie tego, kto stoi wtedy w zasięgu (przeszukujący zwłoki);
+## gdy nikogo nie ma, przepada, a po dobiegnięciu są zwykłe ciosy. Chwycony jest przypięty jak u Pijawki (`player.grabbed`: może strzelać i bić),
 ## dostaje GRAB_DMG na początku i na końcu GRAB_S; Mimik trzyma go w miejscu (`tick_phase`, `_sp` = SP_HOLD dla widoku) i potem odskakuje.
 ## Wcześniej puszcza (`took_hit`): cios wręcz chwyconego, ogłuszenie (strzelba, harpun, kilof), GRAB_FREE_DMG od innych, śmierć.
 ## Kolejne ciosy są zwykłe, lżejszym klipem `jab`. Każdy chwyt to wpis `mimic_grab` w dzienniku sesji.
@@ -49,7 +49,7 @@ const LABEL_EVERY := 2.0             ## s między przeliczeniem etykiety (lista 
 const CORPSE_LIGHT_S := 2.5          ## s ciągłego snopu do demaskacji leżącego (dłużej niż stojący — „wytrzymuje” światło)
 const OVER_PX := 10.0                ## px: przejście tuż nad leżącym (ok. 0,6 m) go budzi
 const LYING := Vector2(26.0, 5.0)    ## px: ciało ruchu i strefa trafień leżącego (zwłoki mają ok. 26 px długości)
-const GRAB_READY_S := 2.5            ## s po demaskacji, w których cios jest chwytem (potem tylko zwykłe ciosy)
+const GRAB_READY_S := 2.5            ## s po demaskacji: zapas na chwyt końca przemiany (0,9 s); ta jedna próba go zeruje (`strike`)
 const MORPH_TURN_S := 0.3            ## s przed końcem przemiany: odwraca się do gracza w zasięgu chwytu (sam obraz)
 const GRAB_S := 1.5                  ## s trzymania chwyconego
 const NO_AIM := Vector2(INF, INF)
@@ -63,7 +63,10 @@ const MORPH_S := 0.9                 ## s przemiany po demaskacji (zapowiedź be
 const MORPH_DMG := 1.25              ## mnożnik przyjmowanych obrażeń w czasie przemiany
 const LOPE_S := 1.5                  ## s zrywu po przemianie
 const LOPE_SPEED := 110.0            ## px/s w zrywie (zwykle 95, jak gracz)
+const LYING_HEAD := Vector2(12.0, 7.0)      ## px: głowa leżącego od środka ciała i jak daleko od niej trafienie jest jeszcze w głowę (jak corpse3d.gd)
+const AWAY_V := 20.0                 ## px/s: szybciej od Mimika = ucieka, więc w zamachu nie hamuje przed nim
 const RISE_LOW_S := 0.375            ## s od demaskacji leżącego, przez które strefa trafień i ciało ruchu dalej leżą: pierwsza połowa wstawania
+const RISE_LAG_MAX := 0.1            ## s: o tyle najwyżej klient spóźnia wstawanie, żeby szło razem z miejscem na obrazie i z cofaniem strzału (`_rise_t`); reszta przemiany czeka
 const RISE_S := 0.75                 ## s wstawania Mimika-zwłok w widoku (corpse3d.gd `rise`); potem widać model wroga
 const ECHO_DELAY := 0.5              ## s od krzyku gracza do echa (M8)
 const ECHO_JITTER := 0.08            ## s rozrzutu opóźnienia (echo nie brzmi jak automat)
@@ -111,6 +114,8 @@ var _was := 0                ## przebranie w chwili demaskacji: 0 stojący, 1 zw
 var _view_aim := 0           ## klient: numer gracza, którego Mimik trzyma albo zaraz chwyci (`_number`); 0 = nikt
 var _view_turn := 0          ## klient: numer gracza, do którego Mimik odwraca się w przemianie
 var _low_rise := false       ## serwer: demaskacja leżącego, jeszcze nisko
+var _zone_was := Vector2.ZERO        ## serwer: strefa trafień przed ostatnim skokiem …
+var _zone_at := -INF                 ## … i jego chwila (zegar LagComp)
 var _low_view := false       ## klient: strefa trafień leżącego (serwer przestawia ją sam)
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
@@ -158,6 +163,9 @@ func as_corpse() -> bool:
 
 ## Niskie ciało i strefa trafień leżącego (kule nad ciałem przelatują jak nad zwłokami); `false` — wymiary stojącego.
 func _lie(on: bool) -> void:
+	if (e._hit_shape.size.y > LYING.y) == on:
+		_zone_was = e._hit_shape.size
+		_zone_at = LagComp.now()
 	var cs := e.get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if cs == null:
 		return
@@ -175,6 +183,15 @@ func _lie(on: bool) -> void:
 		var hn = e.get_meta("hurt_shape") if e.has_meta("hurt_shape") else null
 		if hn is CollisionShape2D:
 			(hn as CollisionShape2D).position = Vector2(0.0, -hs.y * 0.5)
+
+## Strefa trafień skacze (26 × 5 ↔ 10 × 22), więc strzał klienta liczony w przeszłość dostaje całą dawną albo całą nową, bez mieszania.
+func lag_size(at: float) -> Vector2:
+	return _zone_was if at < _zone_at else e._hit_shape.size
+
+## Leżący ma głowę na końcu ciała, za plecami, a strefa głowy liczy się z wysokości: bez tego strzał z góry w stopy wstającego był trafieniem w głowę.
+## Przebranego nie dotyczy: pierwszy strzał w niego działa jak dotąd.
+func head_at(at: Vector2) -> bool:
+	return not _low_rise or absf(at.x - e.global_position.x + e._facing * LYING_HEAD.x) < LYING_HEAD.y
 
 func reset() -> void:
 	_hush(ALL)
@@ -210,6 +227,7 @@ func reset() -> void:
 		_lie(false)
 		if NoiseMgr.is_server() and e.is_inside_tree():
 			_set_mode(want_mode(), false)
+	_zone_at = -INF                            # historia pozycji też zaczyna się od nowa
 	_mode_t = MODE_EVERY
 
 ## Demaskacja: wpis w dzienniku (M0), krzyk, fala i chwila na zmianę postaci (zapowiedź), potem normalny pościg.
@@ -466,6 +484,26 @@ func damage_mult() -> float:
 func stop_gap() -> float:
 	return float(e._def.get("stop_gap", 3.0))
 
+## …także z rozpędu (wzór: Żerca): hamowanie w zapowiedzi (800 px/s², enemy.gd) kończy się przed graczem, nie w nim. Uciekającego goni jak dotąd.
+func begin_attack(target: Node2D) -> void:
+	var dx: float = target.global_position.x - e.global_position.x if target != null else 0.0
+	if target == null or float(target.velocity.x) * signf(dx) > AWAY_V:
+		return
+	var most := sqrt(1600.0 * maxf(absf(dx) - stop_gap(), 0.0))
+	e.velocity.x = clampf(e.velocity.x, -most, most)
+
+## Stoi 10 px od gracza, więc z ruchu nie wie, że ten przeszedł mu za plecy: w zwarciu i w zamachu patrzy na cel.
+func look_at_point() -> Vector2:
+	if e.active and e.alive and e._sp == 0 and not _morph_hit and is_instance_valid(e._target) and not e._target.dead:
+		var d: Vector2 = e._target.global_position - e.global_position
+		if e.winding or absf(d.x) <= stop_gap() + 2.0 and absf(d.y) < 24.0:
+			return e._target.global_position
+	return super()
+
+## Wstający z ziemi trzyma stronę, na którą leży: odrzut (śrut, harpun) nie obraca go w połowie.
+func holds_facing() -> bool:
+	return _morph_hit and _was != 0
+
 ## Zryw po przemianie.
 func speed_mult() -> float:
 	return LOPE_SPEED / maxf(float(e._def["speed"]), 1.0) if lope_t > 0.0 else 1.0
@@ -499,12 +537,14 @@ func present(delta: float) -> void:
 			_view_since = maxf(_view_since, MORPH_S)      # serwer już po przemianie: klient nie wstaje dalej, gdy tamten trzyma ofiarę
 	if act == 0 and _seen_active == 1:
 		_label = ""                            # restart misji: udaje od nowa, więc wolno mu wybrać kogoś innego
+	if not srv and _view_morph and e.winding and e.alive:
+		_view_since = maxf(_view_since, MORPH_S - float(e._view_windup_remaining))      # przycięta klatka klienta nie zatrzymuje wstawania na dłużej niż do następnej paczki
 	_seen_active = act
 	if act == 0 and not _nest and not srv and e.alive:            # zabity po cichu zostaje ciałem, które udawał (serwer zeruje wtedy `_sp`)
 		corpse = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
 	_sound(delta)
 	var dn: bool = act == 0 and e.alive and e._sp == SP_DOWNED
-	var rising: bool = act == 1 and e.alive and _was != 0 and _view_since >= 0.0 and _view_since < RISE_LOW_S
+	var rising: bool = act == 1 and e.alive and _was != 0 and _view_since >= 0.0 and _rise_t() < RISE_LOW_S
 	if not srv and _low_view != (rising or act == 0 and (corpse != null or dn)):
 		_low_view = not _low_view
 		_lie(_low_view)                        # w połowie wstawania strefa trafień wstaje także u klienta
@@ -531,8 +571,8 @@ func present(delta: float) -> void:
 	elif e.is_in_group(DOWNED_GROUP):
 		e.remove_from_group(DOWNED_GROUP)
 		fake_revive = 0.0
-	if e.is_in_group(DOWNED_VIEW) != (_view_downed and _view_since < RISE_S):
-		if _view_downed and _view_since < RISE_S:
+	if e.is_in_group(DOWNED_VIEW) != (_view_downed and _rise_t() < RISE_S):
+		if _view_downed and _rise_t() < RISE_S:
 			e.add_to_group(DOWNED_VIEW)
 		else:
 			e.remove_from_group(DOWNED_VIEW)
@@ -658,6 +698,11 @@ func contact_voice() -> String:
 	var old: bool = not NoiseMgr.is_server() and e.winding and _net_seq >= e.visual_attack_seq
 	return "" if old or not e.active or e.visual_attack_action in ["morph", "grab_hold"] else "claw"
 
+## Czas wstawania z ziemi na obrazie. Miejsce wroga klient widzi ok. 0,1 s po paczce (LagComp `view_t`) i o tyle serwer cofa jego strzał,
+## więc ciało wstaje z tym samym opóźnieniem: strefa, w którą celuje, to ta, którą sprawdza serwer.
+func _rise_t() -> float:
+	return _view_since if NoiseMgr.is_server() or _view_since < 0.0 else maxf(_view_since - clampf(LagComp.view_lag(), 0.0, RISE_LAG_MAX), 0.0)
+
 func view_extra(d: Dictionary) -> void:
 	var morphing: bool = _morph_hit if NoiseMgr.is_server() else _view_morph
 	if e.winding and morphing:
@@ -666,7 +711,7 @@ func view_extra(d: Dictionary) -> void:
 		d["motion_action"] = "grab_hold"            # zapowiedź chwytu; klient zna ją z `net_bits`
 	d["since_reveal"] = _view_since            # także po śmierci: −1 to restart, a zwłoki zostają po przemianie
 	var low := corpse != null or _view_downed
-	d["rise"] = _view_since / RISE_S if low and e.alive and _view_since >= 0.0 and _view_since < RISE_S else -1.0
+	d["rise"] = _rise_t() / RISE_S if low and e.alive and _view_since >= 0.0 and _rise_t() < RISE_S else -1.0
 	d["from_corpse"] = low
 	d["rise_down"] = _view_downed             # wstaje powalony (view3d `_sync_downed`), a nie nieużywane ciało `Y` (`_sync_corpses`)
 	if corpse == null:
@@ -734,9 +779,12 @@ func _nearest() -> Node2D:
 			best = p
 	return best
 
-## W chwycie stoi w miejscu, więc zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab`).
+## W chwycie, w zamachu i stojąc w zwarciu zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab` i `look_at_point`).
 func server_facing() -> bool:
-	return e._sp == SP_HOLD
+	if e._sp == SP_HOLD:
+		return true
+	var morphing: bool = _morph_hit if NoiseMgr.is_server() else _view_morph
+	return e.active and e.alive and e._sp == 0 and not morphing and (e.winding or e._still_t >= e.MOVE_HOLD)
 
 ## Końcówka przemiany (każdy peer, sam obraz): odwraca się do tego, kogo serwer zaraz chwyci, zanim ręce dojdą.
 func view_facing() -> float:

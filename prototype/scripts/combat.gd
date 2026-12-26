@@ -51,7 +51,7 @@ static func apply(target: Node, info: Dictionary) -> Dictionary:
 	var cm: float = info.get("crit_mult", 1.0)
 	var t: String = info.get("type", "bullet")
 	if cm > 1.0 and (t == "bullet" or t == "rail") and target.has_method("head_y"):
-		if (info["pos"] as Vector2).y <= float(target.call("head_y")):
+		if (info["pos"] as Vector2).y <= float(target.call("head_y")) and (not target.has_method("head_at") or bool(target.call("head_at", info["pos"]))):
 			info["amount"] = float(info["amount"]) * cm
 			info["crit"] = true
 	if target.has_method("take_hit"):
