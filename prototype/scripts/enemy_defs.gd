@@ -217,7 +217,7 @@ const DEFS := {
 	},
 	# Żerca (GDD §7.2, F4d): elita-porywacz, ZAMASKOWANY do porwania (niewidoczny i nietrafialny). Wyczuwa krew — leżących graczy (nie ludzi na nogach) w `devour.sense` px po trasie; skrada się, **porywa** (ujawnia się) i ciąga ze spowolnieniem
 	# (`carry_speed`) do swojego domu. Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem początkowym (nie ginie na stałe, GDD §4).
-	# Zabity w tym czasie puszcza ofiarę (min. 3 s do wykrwawienia, można ją podnieść normalnie). Przy żywych graczach bije jak Skoczek.
+	# Zabity w tym czasie puszcza ofiarę (min. 6 s do wykrwawienia, można ją podnieść normalnie). Przy żywych graczach bije jak Skoczek.
 	# Ukryty, który `devour.leave` s nie czuje leżącego, odchodzi z mapy (tylko przysłany przez Dyrektora).
 	"zerca": {
 		"tall": "squeeze",
