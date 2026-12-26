@@ -524,8 +524,9 @@ func _edge() -> void:
 						check(torso.y > -0.5 and past < 0.1, label + " lies on top or below (torso %+.2f m past edge, %+.2f m high)" % [past, torso.y])
 					var poses := {}
 					var tr := e._sk.global_transform
-					for sample in e._hull:
-						var p: Vector3 = tr * e._hull_point(sample, poses)
+					for i in e._hull.size():
+						var give: float = 0.22 if e._spec.has("tail") and e._weapon_skin[i] == 1 else 0.0      # ogon wchodzi w grunt pod leżącym ciałem
+						var p: Vector3 = tr * e._hull_point(e._hull[i], poses)
 						var x: float = (p.x - face) * dir
 						var under := 0.0
 						if x > 0.05:
@@ -538,7 +539,7 @@ func _edge() -> void:
 								under = p.y + slab              # w desce od spodu
 							else:
 								under = ground - p.y            # pod deską: dolny grunt
-						worst = maxf(worst, under)
+						worst = maxf(worst, under - give)
 					check(e._death_rest, label + " rests")
 					if verbose:
 						print("   %s: torso %+.2f m past edge, %+.2f m high, rest %s t=%.2f" % [label, past, torso.y, e._death_rest, e._dead_t])
