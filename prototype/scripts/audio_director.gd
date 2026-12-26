@@ -151,8 +151,9 @@ const VOICE := {
 	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
 	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
-	# Łupacz (raport Lupacz-AAA etap 3): zamach to sygnał do uniku, więc nad łuskami i krokami; ból najwyżej raz na 0,6 s; kroki to tło
-	"lupacz_swing": [58, 2, 0, true], "lupacz_hurt": [47, 1, 600], "lupacz_sniff": [40, 2, 300], "lupacz_step": [31, 4, 20],
+	# Łupacz (raport Lupacz-AAA etap 3): zamach to sygnał do uniku, więc nad łuskami i krokami; ból najwyżej raz na 0,6 s; kroki to tło,
+	# bez odstępu: w kłusie i zrywie dwie łapy stają co 17–21 ms, a odstęp gubił drugą z pary
+	"lupacz_swing": [58, 2, 0, true], "lupacz_hurt": [47, 1, 600], "lupacz_sniff": [40, 2, 300], "lupacz_step": [31, 6, 0],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem
@@ -911,11 +912,11 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 
 
 func play_variant_at(base: String, count: int, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0) -> void:
+		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0, from := 0.0) -> void:
 	if variant(base, count) < 0:
 		return
 	play_at(pick(base, count), pos, bus, vol_db + randf_range(-1.0, 1.0),
-		pitch + randf_range(-pitch_jitter, pitch_jitter), true, 0.0, owner_id)
+		pitch + randf_range(-pitch_jitter, pitch_jitter), true, from, owner_id)
 
 
 ## --- powierzchnie pod stopami -------------------------------------------

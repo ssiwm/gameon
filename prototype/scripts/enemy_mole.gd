@@ -1100,61 +1100,106 @@ func fx(event: String) -> void:
 	_squeal(au, at, -4.0, randf_range(0.95, 1.08))
 
 ## Głosy z tego, co pokazuje obraz (raport Lupacz-AAA etap 3), u każdego lokalnie i bez hałasu w NoiseMgr. Obudzony węszy i dotyka gruntu pazurem:
-## prawie nie widzi, więc nie ryczy na widok gracza. Ból tylko po trafieniu w ciało: płyta odpowiada rykoszetem. Zamach mówi, kiedy uciekać, więc ból
-## go nie zagłusza, a nowy głos urywa poprzedni. Przerwany zamach i zejście pod ziemię uciszają to, co jeszcze gra.
+## prawie nie widzi, więc nie ryczy na widok gracza; tak samo, gdy wyszedł z rozkopanej kieszeni. Ból tylko po trafieniu w ciało: płyta odpowiada
+## rykoszetem. Jedno gardło: zamach mówi, kiedy uciekać, więc nic go nie zagłusza, pisk jest przed bólem i węszeniem, a poza tym nowy głos urywa
+## poprzedni. Przerwany zamach, zejście pod ziemię, restart i zniknięcie uciszają to, co jeszcze gra.
 const THROAT := ["attack", "sniff", "hurt", "sleep"]
+const SWING_TAIL := 0.1                      ## s przed ciosem: koniec zamachu w stanie bywa u klienta wcześniej niż wiadomość o ciosie, więc kwik dogrywa
 var _voiced_on := -1                         ## czy czuwał w poprzedniej klatce (−1: jeszcze nic nie wiadomo, więc bez węszenia)
 var _voiced_hits := -1
 var _voiced_wind := false
+var _voiced_left := 0.0                      ## s do ciosu w poprzedniej klatce zamachu
 var _voiced_strike := 0
 var _voiced_hid := false
+var _voiced_washes := 0
+var _sniff_due := false
 func _present_voice() -> void:
 	var srv: bool = e.is_multiplayer_authority()
+	if washes != _voiced_washes:
+		_voiced_washes = washes
+		_shut(["death"])
+		_voiced_on = -1
+		_voiced_hits = -1
+		_voiced_wind = false
+		_voiced_hid = false
+		_sniff_due = false
+	if _voiced_wind and not e.winding and e.visual_attack_seq == _voiced_strike and (srv or _voiced_left > SWING_TAIL):
+		hush(["attack"])
+	if e.winding and not _voiced_wind:
+		_voiced_strike = e.visual_attack_seq
+	_voiced_wind = e.winding
+	_voiced_left = e._windup if srv else e._view_windup_remaining
 	var hits: int = e.hit_seq if srv else e._view_hit_seq
 	if hits < 0:
 		return                                   # klient przed pierwszą paczką
 	var on := int(e.alive and e.active)
 	var hid := is_hidden()
-	if _voiced_wind and not e.winding and e.visual_attack_seq == _voiced_strike:
-		hush(["attack"])
-	if e.winding and not _voiced_wind:
-		_voiced_strike = e.visual_attack_seq
-	_voiced_wind = e.winding
 	if hid and not _voiced_hid or _voiced_on == 1 and on == 0 and e.alive:
-		hush(THROAT)
+		_shut()
+	if _voiced_on == 0 and on == 1:
+		hush(["sleep"])
+		_sniff_due = e._sp == 0
+	elif on == 1 and e._sp > 0:
+		_sniff_due = true
 	var heard: bool = on == 1 and not hid and not e.winding
 	if _voiced_hits >= 0 and hits != _voiced_hits and heard and (e.hit_zone if srv else e._view_hit_zone) & int(e.HIT_PLATE) == 0:
 		e._voice("hurt")
-	elif _voiced_on == 0 and heard and e._sp == 0:
+		_sniff_due = false
+	elif not heard:
+		_sniff_due = false
+	elif _sniff_due and e._sp == 0:
 		e._voice("sniff")
+		_sniff_due = false
 	_voiced_hits = hits
 	_voiced_on = on
 	_voiced_hid = hid
 
-## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa.
+## Głos, którego i tak nie będzie (odstęp rodziny, trwający pisk), niczego nie urywa.
 func speak(event: String) -> bool:
-	if event == "death":
+	var au := _autoload("Audio")
+	if event == "death" or au == null:
 		return true                              # resztę ucisza `enemy.gd: _death_fx`
 	var v: Array = e.EnemyDefs.voice(String(e.kind), event)
-	var plays: bool = not v.is_empty() and _autoload("Audio").gap_ok(String(v[0]))
+	var plays: bool = not v.is_empty() and au.gap_ok(String(v[0]))
+	if event != "attack":
+		plays = plays and not cries().any(func(fam: String) -> bool: return au.owner_plays(fam, e.get_instance_id()))
 	if plays:
-		hush(THROAT)
+		_shut()
 	return plays
 
 func hush(events: Array) -> void:
 	for ev: String in events:
 		var v: Array = e.EnemyDefs.voice(String(e.kind), ev)
 		if not v.is_empty():
-			_autoload("Audio").fade_voices(String(v[0]), 0.08, e.get_instance_id())
+			_fade(String(v[0]))
+
+func _fade(fam: String) -> void:
+	var au := _autoload("Audio")
+	if au != null:
+		au.fade_voices(fam, 0.08, e.get_instance_id())
+
+## Całe gardło razem z piskiem; `more`: jeszcze te zdarzenia.
+func _shut(more: Array = []) -> void:
+	hush(THROAT + more)
+	for fam: String in cries():
+		_fade(fam)
 
 ## Kwik narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej.
 func windup_rate() -> float:
 	var real := float(e.view_info().get("windup_duration", 0.0))
 	return clampf(CONTACT / real, 0.75, 1.35) if real > 0.0 else 1.0
 
+## Zgubiona paczka z początkiem zamachu albo dołączenie w jego trakcie: głos wchodzi w tym miejscu, żeby skończył się z ciosem.
+func windup_from() -> float:
+	var info: Dictionary = e.view_info()
+	var late := CONTACT - float(info.get("windup_remaining", CONTACT)) * windup_rate()
+	return late if late > 0.05 and float(info.get("windup_duration", 0.0)) > 0.0 else 0.0
+
 ## Pisk przy pęknięciu płyty, wynurzeniu i rozbiciu. Zdarzenie idzie pewnym pakietem, a śmierć zwykłym, więc bywa spóźnione: zabity już nie piszczy.
+## W zamachu też nie: pękniętą płytę słychać w `shell_crack`, a kwik mówi, kiedy uciekać.
 func _squeal(au: Node, at: Vector2, vol: float, pitch: float) -> void:
-	if e.alive:
+	if e.alive and not e.winding:
+		hush(THROAT)
 		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, vol, pitch, 0.06, e.get_instance_id())
 
 ## Kula, która łamie płytę i zabija, nie zostawia pisku pod głosem śmierci.
@@ -2076,6 +2121,7 @@ func _present_roll(delta: float) -> void:
 
 ## Węzeł znika (koniec misji): pętla przypięta do węzła ginie z nim, a wpis w AudioDirector trzeba zwolnić.
 func on_exit() -> void:
+	_shut(["death"])                             # wędrowiec znika po porażce drużyny: jego głos nie gra dalej w pustym miejscu
 	if _roll_loop:
 		_roll_loop = false
 		var au := _autoload("Audio")

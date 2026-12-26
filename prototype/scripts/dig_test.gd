@@ -1021,7 +1021,7 @@ func _grab_l2() -> void:
 	await _frames(0.4)
 	Input.action_release("move_right")
 	var pinned: bool = player.global_position.distance_to(feet) < 1.0
-	mole._burn = 9.0
+	mole._ignite(9.0)
 	t = 0.0
 	while t < Mole.GRAB_S + 0.5 and bool(player.grabbed):
 		await get_tree().physics_frame

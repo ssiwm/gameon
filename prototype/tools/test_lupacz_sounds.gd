@@ -130,14 +130,18 @@ func _run() -> void:
 	root.add_child(world)
 	var noise: Node = root.get_node("NoiseMgr")
 	var serial: int = noise.noise_serial
+	var tremors: int = noise.tremor_serial
 	_data()
 	_client_events()
 	_host_events()
 	_throat()
+	_one_throat()
+	_late()
 	_tempo()
 	_steps()
 	await _contacts()
-	_ok(noise.noise_serial == serial, "głosy i kroki nie robią hałasu w NoiseMgr")
+	await _all_heard()
+	_ok(noise.noise_serial == serial and noise.tremor_serial == tremors, "głosy i kroki nie robią hałasu ani drgań w NoiseMgr")
 	OS.remove_logger(_errors)
 	_ok(_errors.seen.is_empty(), "bez błędów skryptu %s" % [_errors.seen])
 	print("[LUPACZ-SOUNDS] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -146,7 +150,7 @@ func _run() -> void:
 func _data() -> void:
 	var bad: Array = []
 	var voice: Dictionary = Defs.DEFS["lupacz"]["voice"]
-	var want := {"attack": "lupacz_swing", "sniff": "lupacz_sniff", "hurt": "lupacz_hurt", "death": "wolek_death", "sleep": "wolek_sleep"}
+	var want := {"attack": "lupacz_swing", "sniff": "lupacz_sniff", "hurt": "lupacz_hurt", "burst": "lupacz_squeal", "death": "wolek_death", "sleep": "wolek_sleep"}
 	for ev in want:
 		if not voice.has(ev) or String(voice[ev][0]) != want[ev]:
 			bad.append("%s: %s" % [ev, voice.get(ev, [])])
@@ -175,9 +179,9 @@ func _client_events() -> void:
 		j.set_physics_process(false)
 		j.set_process(false)
 		_quiet()
-		_net(j, false, 7, true, true, int(c[2]))
-		_net(j, false, 7, true, true, int(c[2]))
-		_ok(_heard().is_empty(), "klient, dołączył %s: cisza po starych trafieniach %s" % [c[0], _heard()])
+		_net(j, bool(c[1]), 7, true, true, int(c[2]))
+		_net(j, bool(c[1]), 7, true, true, int(c[2]))
+		_ok(_heard() == (["lupacz_swing"] if c[1] else []), "klient, dołączył %s: cisza po starych trafieniach, zamach słychać %s" % [c[0], _heard()])
 		j.free()
 	var e := _spawn()
 	_net(e, false, 0, false)
@@ -268,6 +272,106 @@ func _owner_plays(e: Node, fam: String) -> bool:
 			return true
 	return false
 
+func _enter(e: CharacterBody2D, fam: String) -> void:
+	A.play_variant_at(fam, 2, Vector2.ZERO, A.BUS_WORLD, 0.0, 1.0, 0.0, e.get_instance_id())
+
+## Pisk po pęknięciu płyty należy do tego samego gardła; restart, zniknięcie i pobudka uciszają to, co jeszcze gra.
+func _one_throat() -> void:
+	var e := _spawn()
+	e.hit_seq += 1
+	e.hit_zone = 0
+	e._present_tick(DT)
+	var hurt := _heard()
+	e._beh._squeal(A, Vector2.ZERO, -4.0, 1.0)
+	_ok(hurt == ["lupacz_hurt"] and _heard() == ["lupacz_squeal"], "pisk urywa ból: %s → %s" % [hurt, _heard()])
+	A._last_ms.clear()
+	e.hit_seq += 1
+	e._present_tick(DT)
+	_ok(_heard() == ["lupacz_squeal"], "kula zaraz po pęknięciu płyty: pisk bez drugiego głosu %s" % [_heard()])
+	e.winding = true
+	e._windup = Mole.CONTACT
+	e._windup_duration = Mole.CONTACT
+	e._present_tick(DT)
+	e._beh._squeal(A, Vector2.ZERO, -4.0, 1.0)
+	_ok(_heard() == ["lupacz_swing"], "zamach urywa pisk i nic go nie zagłusza %s" % [_heard()])
+	e.winding = false
+	e.visual_attack_seq += 1
+	e._present_tick(DT)
+	_quiet()
+	_enter(e, "lupacz_squeal")
+	e._sp = Mole.SP_UNDER
+	e._present_tick(DT)
+	_ok(_heard().is_empty(), "pod ziemią pisk cichnie %s" % [_heard()])
+	e._sp = 0
+	e._present_tick(DT)
+	for c in ["restart", "zniknięcie"]:
+		var a := _spawn()
+		for fam in ["lupacz_swing", "lupacz_squeal", "wolek_death"]:
+			_enter(a, fam)
+		var on := _heard().size()
+		if c == "restart":
+			a._beh.reset()
+			a._present_tick(DT)
+		else:
+			world.remove_child(a)
+		_ok(on == 3 and _heard().is_empty(), "%s: cisza (przedtem %d) %s" % [c, on, _heard()])
+		a.free()
+	e.active = false
+	e._present_tick(DT)
+	_quiet()
+	_enter(e, "wolek_sleep")
+	A._last_ms["lupacz_sniff"] = Time.get_ticks_msec()
+	e.active = true
+	e._present_tick(DT)
+	_ok(not _heard().has("wolek_sleep"), "obudzony nie chrapie, także gdy węszenie odpadło (odstęp rodziny) %s" % [_heard()])
+	_quiet()
+	e.free()
+	# z rozkopanej kieszeni: czuwa od pierwszej klatki, węszy po wyjściu ze ściany, raz
+	var p := _spawn()
+	p._beh.reset()
+	p._sp = 30
+	for i in 5:
+		p._present_tick(DT)
+	var inside := _heard()
+	p._sp = 0
+	p._present_tick(DT)
+	_ok(inside.is_empty() and _heard() == ["lupacz_sniff"], "z kieszeni: w ścianie cicho %s, po wyjściu węszy %s" % [inside, _heard()])
+	_quiet()
+	for i in 5:
+		p._present_tick(DT)
+	_ok(_heard().is_empty(), "z kieszeni: węszy raz %s" % [_heard()])
+	p.free()
+	_quiet()
+
+## Klient przy złym łączu: początek zamachu zgubiony, koniec zamachu w stanie wcześniej niż wiadomość o ciosie.
+func _late() -> void:
+	_client(true)
+	for left in [Mole.CONTACT, 0.4]:
+		var e := _spawn()
+		_net(e)
+		_quiet()
+		e._sync(e.global_position, e.hp, true, true, true, 0, -1, 1.0, left, Mole.CONTACT, true, 7, 0, 0, -1.0, 0)
+		e._present_tick(DT)
+		var mid := false
+		for p: AudioStreamPlayer2D in A._pos_pool:
+			mid = mid or p.playing and p.get_meta("fam", "") == "lupacz_swing" and p.has_meta("rise")
+		_ok(_heard() == ["lupacz_swing"] and mid == (left < 0.5) and absf(e._beh.windup_from() - (Mole.CONTACT - left)) < 0.02,
+			"klient, do ciosu %.2f s: kwik od %.2f s próbki" % [left, e._beh.windup_from()])
+		e.free()
+		_quiet()
+	for c in [[0.03, true], [0.4, false]]:
+		var e := _spawn()
+		_net(e)
+		_quiet()
+		_net(e, true)
+		e._view_windup_remaining = float(c[0])
+		e._present_tick(DT)
+		_net(e)
+		_ok((_heard() == ["lupacz_swing"]) == bool(c[1]), "klient, koniec zamachu w stanie na %.2f s przed ciosem: kwik %s" % [c[0], "dogrywa" if c[1] else "cichnie"])
+		e.free()
+		_quiet()
+	_client(false)
+
 ## Kwik kończy narastać w chwili ciosu na każdym poziomie trudności.
 func _tempo() -> void:
 	var keep: int = Diff.level
@@ -280,13 +384,13 @@ func _tempo() -> void:
 		e._windup_duration = Mole.CONTACT * k
 		var rate: float = e._beh.windup_rate()
 		e._present_tick(DT)
-		_ok(absf(rate * k - 1.0) < 0.02 and absf(_of("lupacz_swing", "pitch") - rate) < 0.07, "poziom %d: kwik × %.2f przy zamachu %.2f s" % [lv, rate, Mole.CONTACT * k])
+		_ok(absf(rate * k - 1.0) < 0.02 and absf(_of("lupacz_swing", "pitch") - rate) < 0.016, "poziom %d: kwik × %.2f przy zamachu %.2f s" % [lv, rate, Mole.CONTACT * k])
 		e.free()
 	Diff.level = keep
 
-## Głośność próbki z repo (dB RMS w najgłośniejszych 50 ms).
-func _loud(key: String) -> float:
-	var s := ResourceLoader.load(String(A.Manifest.PATHS[key])) as AudioStreamWAV
+## Głośność próbki (dB RMS w najgłośniejszych 50 ms).
+func _loud(path: String) -> float:
+	var s := ResourceLoader.load(path) as AudioStreamWAV
 	var pb := s.instantiate_playback()
 	pb.start(0.0)
 	var rate := AudioServer.get_mix_rate()
@@ -300,15 +404,21 @@ func _loud(key: String) -> float:
 		top = maxf(top, sum / float(win))
 	return linear_to_db(sqrt(top))
 
+func _file(key: String, real: bool) -> String:
+	return A._path(key) if real else String(A.Manifest.PATHS[key])
+
 ## Kroki: cichsze od drapania pazurów, które ostrzega przed wynurzeniem i chwytem, o co najmniej 6 dB; w zrywie głośniejsze niż w stępie.
 func _steps() -> void:
 	var cfg: Dictionary = (load("res://scripts/enemy3d.gd").SPEC["lupacz"] as Dictionary)["steps"]
-	var step := -INF
-	for i in 5:
-		step = maxf(step, _loud("lupacz_step_%d" % (i + 1)))
-	var scrape := INF
-	for i in 3:
-		scrape = minf(scrape, _loud("claw_scrape_%d" % (i + 1)))
+	var over := -INF                                                 # synteza z repo i to, co naprawdę gra (nagrania, gdy są na dysku)
+	for real in [false, true]:
+		var step := -INF
+		for i in 5:
+			step = maxf(step, _loud(_file("lupacz_step_%d" % (i + 1), real)))
+		var scrape := INF
+		for i in 3:
+			scrape = minf(scrape, _loud(_file("claw_scrape_%d" % (i + 1), real)))
+		over = maxf(over, step - scrape)
 	var db := {}
 	for surf in ["concrete", "metal", "dirt", "water"]:
 		for run in [false, true]:
@@ -318,9 +428,35 @@ func _steps() -> void:
 				Fx.claws(world, Vector2.ZERO, surf, cfg, false, run, 1.0, false)
 				sum += _of("step_water" if surf == "water" else "lupacz_step", "db")
 			db["%s%s" % [surf, "+" if run else ""]] = sum / 24.0
-	var gap: float = scrape - 4.0 - (step + maxf(float(db["metal+"]), maxf(float(db["concrete+"]), float(db["dirt+"]))))      # −4 dB: drapanie przed wynurzeniem (`rise:`), cichsze z dwóch ostrzeżeń
+	var gap: float = -4.0 - over - maxf(float(db["metal+"]), maxf(float(db["concrete+"]), float(db["dirt+"])))      # −4 dB: drapanie przed wynurzeniem (`rise:`), cichsze z dwóch ostrzeżeń
 	_ok(gap >= 6.0, "krok w zrywie cichszy od drapania o %.1f dB (%s)" % [gap, db])
 	_ok(float(db["concrete+"]) - float(db["concrete"]) > 1.2 and float(db["dirt"]) < float(db["concrete"]), "krok: zryw głośniej, w ziemi ciszej %s" % [db])
+	_quiet()
+
+## Każde postawienie łapy słychać: także drugą łapę pary, która w kłusie i zrywie staje w tej samej albo następnej klatce.
+func _all_heard() -> void:
+	var cfg: Dictionary = (load("res://scripts/enemy3d.gd").SPEC["lupacz"] as Dictionary)["steps"]
+	for c in [["trot", 34.5], ["bound", 80.5]]:
+		for hz in [30.0, 60.0, 144.0]:
+			var e: Node3D = load("res://scripts/enemy3d.gd").new()
+			root.add_child(e)
+			e.setup("lupacz")
+			await process_frame
+			_quiet()
+			var falls := 0
+			var heard := 0
+			for i in int(hz * 4.0):
+				e.motion_context({"grounded": true, "alive": true, "shell": 7})
+				e.pose(1.0 / hz, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, float(c[1]), float(c[1]) / hz)
+				for ev: Dictionary in e.take_fx():
+					if ev["ev"] == "step":
+						for p: AudioStreamPlayer2D in A._pos_pool:
+							p.stop()                                 # bez `_quiet`: zegar odstępu rodziny ma zostać
+						falls += 1
+						Fx.claws(world, Vector2.ZERO, "concrete", cfg, bool(ev["light"]), bool(ev["charge"]), 1.0, false)
+						heard += _count("lupacz_step")
+			_ok(falls > 12 and heard == falls, "%s przy %d kl./s: słychać %d z %d postawień" % [c[0], int(hz), heard, falls])
+			e.free()
 	_quiet()
 
 ## Każda łapa odzywa się raz na cykl, w klatce, w której staje na ziemi (±2 klatki); w kopaniu, kuli, chwycie, zamachu i na postoju cisza.

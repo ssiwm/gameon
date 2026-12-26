@@ -119,6 +119,10 @@ func own_throat() -> bool:
 func windup_rate() -> float:
 	return 1.0
 
+## Od której sekundy próbki zacząć głos zapowiedzi: klient, który dowiedział się o zamachu w trakcie, nie gra go od początku.
+func windup_from() -> float:
+	return 0.0
+
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:
 	return ""

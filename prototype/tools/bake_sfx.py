@@ -1020,7 +1020,7 @@ def _lupacz() -> None:
         r = Rng(0xF840 + i * 1423)
         n = ms(210)
         x = np.zeros(n)
-        _put(x, thump(.09, vary(r, 118.0, .1), 62.0, .014, .026), 0.0, .75)
+        _put(x, thump(.09, vary(r, 118.0, .22), vary(r, 62.0, .2), .014, vary(r, .026, .3)), 0.0, r.uniform(.45, .7))
         s = ms(70)
         _put(x, d.lp(d.colored(s, r, .5), vary(r, 1000.0, .15)) * d.env_perc(s, .002, .016) * 3.0, .003, .45)
         for k in range(int(r.integers(2, 4))):

@@ -1926,7 +1926,9 @@ func _wake_rpc(key: String, stage: int, at: Vector2, kind: String) -> void:
 	elif stage == 3:
 		var chip: Color = Mats.MATS[material_at_px(at)]["chip"] if rect_px().has_point(at) else Color(0.4, 0.35, 0.3)
 		Audio.play_at("collapse", at, Audio.BUS_WORLD, -4.0, 1.35)
-		var callout := EnemyDefs.voice(kind, "attack")
+		var callout := EnemyDefs.voice(kind, "burst")                 # Łupacz: pisk jak przy wynurzeniu; kwik zamachu znaczy u niego tylko cios
+		if callout.is_empty():
+			callout = EnemyDefs.voice(kind, "attack")
 		if not callout.is_empty():
 			Audio.play_variant_at(callout[0], callout[1], at, Audio.BUS_WORLD, -2.0, 0.95 * float(callout[3]))
 		Vfx.chips(lvl, at, Vector2.UP, chip, 12, "chip", 120.0, Vector2(1.0, 2.2))

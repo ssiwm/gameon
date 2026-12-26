@@ -103,7 +103,7 @@ const SPEC := {
 		"wounds": {"pinned": true, "ragged": true, "lip": true, "lift": 3.0, "plates": true, "r": 0.10, "grow": 0.45, "low": [0.15, 0.40], "breath": [1.0, 0.8], "drip": [0.8, 1.5, 1.4], "belly": 9.0, "bare": 6.0},
 		"breath_fx": 0.6, "mouth": [0.20, -0.04],
 		# `steps` (raport Lupacz-AAA etap 3): każda łapa osobno, w chwili postawienia z klipu (PAW_FALLS)
-		"steps": {"claws": "lupacz_step", "paws": true, "db": -8.5, "run": 2.2, "dirt": [-2.5, 0.88], "water": [-9.0, 0.85]},
+		"steps": {"claws": "lupacz_step", "paws": true, "db": -10.0, "run": 2.2, "dirt": [-2.5, 0.88], "water": [-9.0, 0.85]},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
@@ -1329,7 +1329,7 @@ const PAW_FALLS := {
 }
 var _paw_at := -1.0                           ## ułamek cyklu z poprzedniej klatki; −1: nie szedł
 func _paw_falls(anim: String, moving: bool) -> void:
-	var walks := moving and (anim == "walk" or anim == "run") and _sp == 0 and not _dead and not _airborne and not _grab_hold and _burrow_time < 0.0 \
+	var walks := moving and (anim == "walk" or anim == "run") and _sp == 0 and not _dead and not (_airborne and _surf == Vector2.ZERO) and not _grab_hold and _burrow_time < 0.0 \
 			and _clip != "attack" and _swipe_recovery <= 0.0 and not is_finite(_motion_remaining) and _landing_t >= 0.16
 	var now := fposmod(_phase / TAU, 1.0)
 	var was := _paw_at
@@ -6938,6 +6938,7 @@ func _fit_ragdoll() -> void:
 
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
+	_paw_at = -1.0
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
 	if _blind != null:
@@ -7119,6 +7120,7 @@ func _back_sil() -> float:
 
 ## Pod ziemią nic nie widać, więc nic się nie dopala: wychodzi z lampą zgodną ze stanem płyty i od razu w swoją stronę (view3d.gd).
 func burrow_gone() -> void:
+	_paw_at = -1.0
 	_break_snap = true
 	_burrow_clip = ""
 	_back_level = -1.0

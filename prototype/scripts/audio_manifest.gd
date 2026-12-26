@@ -869,7 +869,7 @@ const CAPTIONS := {
 	"shell_ricochet": ["[Stone ricochet]", 1],
 	"shell_crack": ["[Stone plate cracks]", 2],
 	"lupacz_squeal": ["[Squeal]", 2],
-	"lupacz_swing": ["[Snort, rising squeal]", 1],
+	"lupacz_swing": ["[Snort, rising squeal]", 2],
 	"lupacz_sniff": ["[Sniffing the ground]", 1],
 	"lupacz_hurt": ["[Hoarse squeal]", 1],
 	"lupacz_step": ["[Heavy claws]", 0],
