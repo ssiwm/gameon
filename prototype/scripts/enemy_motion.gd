@@ -98,7 +98,7 @@ const KEYS := {
 		[0.22,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 21.0,"wristL": 21.0,"claw": 1.05,"lean": 13.0,"drop": 0.06,"shift": 0.06,"head": 0.75,"hR": Vector3(0.88,1.24,0.13),"hL": Vector3(0.88,1.24,-0.13)}],
 		[0.67,{"pelvis_yaw": 0.0,"chest_yaw": 1.0,"wristR": 2.0,"wristL": 2.0,"claw": 0.25,"lean": 5.0,"drop": 0.03,"shift": 0.01,"head": 0.8,"hR": Vector3(0.38,1.02,0.32),"hL": Vector3(0.38,1.02,-0.32),"fR": Vector3(0.04,0,0),"fL": Vector3(-0.02,0,0)}]],
 	# Mimik (MIMIC_PLAN.md M6): chwyt z przebrania obiema rękami (pierwszy cios po demaskacji; widok trzyma pozę tuż po kontakcie przez
-	# cały chwyt, enemy3d.gd `hold_sp`) i lżejszy zwykły cios jedną ręką. Zapowiedź obu jest ta sama — klient nie wie, który przyjdzie.
+	# cały chwyt, enemy3d.gd `hold_sp`) i zwykły cios jedną ręką z góry. Klient zna rodzaj z `net_bits`, więc zapowiedzi różnią się sylwetką (etap 3).
 	"grab_hold": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
 		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
 		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
@@ -112,11 +112,14 @@ const KEYS := {
 		[-0.12,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -12.0,"wristL": -6.0,"lean": 20.0,"drop": 0.13,"head": 0.6,"hR": Vector3(0.14,0.58,0.46),"hL": Vector3(0.12,0.56,-0.46),"fR": Vector3(0.18,0,0),"fL": Vector3(-0.16,0,0)}],
 		[0.0,{"pelvis_yaw": -4.0,"chest_yaw": 9.0,"wristR": 13.0,"wristL": 16.0,"lean": 14.0,"drop": 0.06,"head": 0.8,"hR": Vector3(0.95,1.18,0.18),"hL": Vector3(0.95,1.18,-0.18),"fR": Vector3(0.22,0,0),"fL": Vector3(-0.12,0,0)}],
 		[0.20,{"pelvis_yaw": -2.0,"chest_yaw": 5.0,"wristR": 23.0,"wristL": 26.0,"lean": 12.0,"hR": Vector3(0.80,1.12,0.10),"hL": Vector3(0.80,1.12,-0.10)}]],
+	# Zwykły cios: jedna ręka uniesiona wysoko nad głowę i za siebie, druga wyciągnięta przed ciałem; potem cięcie z góry na skos przez tułów.
+	# Uniesiona dłoń wystaje ponad hełm gracza, więc widać ją i w zwarciu, a z chwytem (obie ręce szeroko) nie da się jej pomylić.
 	"jab": [[-1.0,{"lean": 0.0,"drop": 0.0,"hR": Vector3(0.05,0.75,0.35),"hL": Vector3(0.05,0.75,-0.35)}],
-		[-0.50,{"pelvis_yaw": 4.0,"chest_yaw": -10.0,"wristR": -14.0,"wristL": -9.0,"lean": -5.0,"head": 1.3,"hR": Vector3(0.22,1.32,0.42),"hL": Vector3(0.22,1.32,-0.42)}],
-		[-0.24,{"pelvis_yaw": 6.0,"chest_yaw": -15.0,"wristR": -22.0,"wristL": -14.0,"lean": -8.0,"head": 1.2,"hR": Vector3(-0.09,1.52,0.54),"hL": Vector3(0.13,1.46,-0.50)}],
-		[0.0,{"pelvis_yaw": -6.0,"chest_yaw": 18.0,"wristR": 19.0,"wristL": -9.0,"lean": 9.0,"drop": 0.03,"hR": Vector3(0.90,1.12,0.20),"hL": Vector3(0.28,1.02,-0.40)}],
-		[0.40,{"pelvis_yaw": -1.0,"chest_yaw": 4.0,"wristR": 5.0,"wristL": 0.0,"lean": 3.0,"drop": 0.01,"hR": Vector3(0.40,0.92,0.32),"hL": Vector3(0.10,0.80,-0.36)}]],
+		[-0.62,{"pelvis_yaw": 6.0,"chest_yaw": -18.0,"wristR": -20.0,"wristL": -6.0,"lean": -6.0,"head": 1.1,"hR": Vector3(-0.10,1.86,0.40),"hL": Vector3(0.40,1.12,-0.34)}],
+		[-0.24,{"pelvis_yaw": 8.0,"chest_yaw": -26.0,"wristR": -30.0,"wristL": -8.0,"lean": -9.0,"head": 1.1,"hR": Vector3(-0.22,2.14,0.32),"hL": Vector3(0.50,1.10,-0.30),"fR": Vector3(-0.06,0,0),"fL": Vector3(0.10,0,0)}],
+		[0.0,{"pelvis_yaw": -8.0,"chest_yaw": 22.0,"wristR": 24.0,"wristL": -9.0,"lean": 13.0,"drop": 0.05,"hR": Vector3(0.92,1.06,0.12),"hL": Vector3(0.12,0.96,-0.44),"fR": Vector3(0.06,0,0),"fL": Vector3(0.02,0,0)}],
+		[0.16,{"pelvis_yaw": -10.0,"chest_yaw": 28.0,"wristR": 14.0,"wristL": -6.0,"lean": 15.0,"drop": 0.07,"hR": Vector3(0.70,0.62,-0.10),"hL": Vector3(0.04,0.92,-0.46),"fR": Vector3(0.08,0,0)}],
+		[0.55,{"pelvis_yaw": -2.0,"chest_yaw": 6.0,"wristR": 5.0,"wristL": 0.0,"lean": 4.0,"drop": 0.02,"hR": Vector3(0.36,0.80,0.26),"hL": Vector3(0.08,0.80,-0.38)}]],
 	# Alarm Podsłuchacza (raport Podsluchacz-AAA, etap 2), trzy czytelne kroki: „usłyszał” (0,09 s: przykurcz, dłonie podrywają się pod pierś,
 	# ciało zamiera do jednej trzeciej zapowiedzi), wdech (klatka w tył, łokcie za plecy, głowa w górę) i krzyk (klatka rzuca się w przód,
 	# twarz w górę, jedna ręka nisko przed ciałem, druga odrzucona za plecy: rozpiętość widać z boku). Dłonie zostają poniżej barków, więc nie zasłaniają twarzy ani uszu i mieszczą się pod niską kładką.

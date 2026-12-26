@@ -105,6 +105,7 @@ const DEFS := {
 		"behavior": "mimic",
 		"color": Color(0.6, 0.72, 0.6), "size": Vector2(10, 16), "hurt_h": 22.0, "knock": 50.0, "knock_mult": 0.8, "head": 0.28,
 		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3, "voice": {"attack": ["slepiec_attack", 2, -4.0, 1.2], "death": ["slepiec_death", 2, -3.0, 1.2]},
+		"death_fx": {"gibs": 3},                  # widać, jak pada: jedenaście kawałków zasłaniało całe ciało
 	},
 	# Ślepiec (GDD §7.1): nie widzi, tylko słyszy — idzie do źródła hałasu; kucanie i cisza go mijają.
 	"slepiec": {
