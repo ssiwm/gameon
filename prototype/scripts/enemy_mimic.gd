@@ -127,6 +127,7 @@ var _view_downed := false    ## widok (każdy peer): leży albo wstaje jako powa
 var down_timer := 0.0        ## widok: fałszywe odliczanie wykrwawiania — rusza, gdy lokalny gracz podejdzie, i staje na 0 s (prawdziwy by się odrodził)
 var fake_revive := 0.0       ## widok: postęp podnoszenia lokalnego gracza (pasek nad nim)
 var _label_model := ""       ## widok: model postaci udawanego kolegi
+var _label_mate: Node = null ## widok: udawany gracz albo bot (strój, twarz, broń: mimic_decoy.gd); null = nikt z drużyny
 static var _forced := -2     ## --mimicdowned=0/1 (testy, zrzuty): wymusza przebranie bez co-op; -1 = co-op i losowanie
 
 ## Mimik-zwłoki (M5): leży w miejscu zwłok `cp` (level.gd przy budowie mapy, u każdego peera tak samo).
@@ -531,9 +532,10 @@ func view_extra(d: Dictionary) -> void:
 	d["rise"] = _view_since / RISE_S if low and e.alive and _view_since >= 0.0 and _view_since < RISE_S else -1.0
 	d["from_corpse"] = low
 	d["rise_down"] = _view_downed             # wstaje powalony (view3d `_sync_downed`), a nie nieużywane ciało `Y` (`_sync_corpses`)
-	if _view_downed and _label_model == "":
+	if corpse == null:
 		_refresh_label()
-	d["outfit_model"] = String(corpse.outfit) if corpse != null else (_label_model if _view_downed else "")
+	d["outfit_model"] = String(corpse.outfit) if corpse != null else _label_model
+	d["mate"] = _label_mate if corpse == null and is_instance_valid(_label_mate) else null      # kogo udaje (mimic_decoy.gd)
 	d["as_downed"] = downed_view()            # widok rysuje go jako powalonego kolegę (view3d `_sync_downed`), nie jako wroga (M9)
 	d["disguised"] = not e.active
 	var v := _aim_view() if e.active else null
@@ -574,6 +576,13 @@ func _aim_view() -> Node2D:
 				return n
 	return null
 
+func _nearest() -> Node2D:
+	var best: Node2D = null
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if not p.dead and not p.is_queued_for_deletion() and (best == null or p.global_position.distance_squared_to(e.global_position) < best.global_position.distance_squared_to(e.global_position)):
+			best = p
+	return best
+
 ## W chwycie stoi w miejscu, więc zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab`).
 func server_facing() -> bool:
 	return e._sp == SP_HOLD
@@ -581,6 +590,8 @@ func server_facing() -> bool:
 ## Końcówka przemiany (każdy peer, sam obraz): odwraca się do tego, kogo serwer zaraz chwyci, zanim ręce dojdą.
 func view_facing() -> float:
 	var v := _aim_view() if e.active and e._sp != SP_HOLD else null
+	if v == null and e.active and e.alive and e.winding and _view_since >= (RISE_S if _was != 0 else MORPH_S - MORPH_TURN_S) and _view_since < MORPH_S:
+		v = e._target if NoiseMgr.is_server() and is_instance_valid(e._target) else _nearest()      # poza zasięgiem chwytu: inaczej ruszał do gracza tyłem i obracał się dopiero w biegu
 	var dx: float = v.global_position.x - e.global_position.x if v != null else 0.0
 	return signf(dx) if absf(dx) > 0.1 else 0.0
 
@@ -598,12 +609,13 @@ func disguise_color() -> Color:
 ## Kolor jak imię udawanego gracza (MIMIC_PLAN.md M1).
 func _refresh_label() -> void:
 	var now := float(Time.get_ticks_msec()) / 1000.0
-	if _label != "" and now < _label_t:
+	if _label != "" and (now < _label_t or e.active):          # po demaskacji strój i imię już się nie zmieniają
 		return
 	_label_t = now + LABEL_EVERY
 	var pick := int(e.get_instance_id() & 0x7fffffff)
 	var mates: Array = []
 	var bot: Node = null
+	_label_mate = null
 	for p in e.get_tree().get_nodes_in_group("players"):
 		if p.is_queued_for_deletion():
 			continue
@@ -617,6 +629,7 @@ func _refresh_label() -> void:
 		_label = String(m.label())
 		_label_col = m._body_color()
 		_label_model = _model_of(m)
+		_label_mate = m
 		return
 	var others: Array = []
 	if Characters.persist:
@@ -633,6 +646,7 @@ func _refresh_label() -> void:
 		_label = String(bot.label())
 		_label_col = Player.BOT_COLOR
 		_label_model = _model_of(bot)
+		_label_mate = bot
 		return
 	else:
 		_label = String(FALLBACK_NAMES[pick % FALLBACK_NAMES.size()])

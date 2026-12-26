@@ -65,9 +65,12 @@ var _rise_since := 0.0                       ## s od demaskacji w ostatnim `rise
 const RISE_ARCH := 24.0                          ## °: łuk pleców w połowie wstawania
 const RISE_VARIANT := 0.45                       ## ułamek wstawania, w którym gaśnie ułożenie (przetoczenie, nogi)
 var _lie_rot := {}                               ## kość → obrót w wypieczonej pozie (początek wstawania)
-var _rise_arc := PackedFloat32Array()            ## droga głowy i bioder od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
+var _rise_arc := PackedFloat32Array()            ## droga najszybszej części ciała od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
 const RISE_SAMPLES := 48
+static var _arc_of := {}                         ## model → `_rise_arc`
 var _lie_pos := {}
+var bare := []                                   ## kość → [obrót, miejsce, skala] w `rise` przed przemianą (enemy3d.gd `adopt`)
+var liked := false                               ## poza i strój z udawanego powalonego (`lie_like`)
 var _lie_braid := -1                             ## kość nasady warkocza ułożonego z DOWNED_BRAID (−1 = brak)
 var lit_w := 0.0                                 ## wygładzone `lit` (połysk oczu)
 var breath_w := 0.0                              ## 0..1 waga oddechu (rośnie po BREATH_AFTER s światła)
@@ -132,9 +135,6 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 		var ec: Array = cfg["eye_color"]
 		_eye_light = make_eye_light(cfg["eye_light"], Color(float(ec[0]), float(ec[1]), float(ec[2])))
 		add_child(_eye_light)
-	if mimic:
-		_prepare_rise()
-		_bake()
 	set_process(mimic)
 	return true
 
@@ -314,9 +314,12 @@ func _down_at(t: float) -> void:
 				_sk.set_bone_pose_position(bone, anim.position_track_interpolate(k, t))
 
 ## Klip upadku ma szybkie odcinki (sam upadek), więc wstawanie w równym czasie klipu szarpało: postęp `rise` idzie po drodze, jaką
-## w klipie od końca przebywają głowa i biodra (po oparciu na gruncie), a nie po czasie.
+## w klipie od końca przebywa najszybsza część ciała (głowa, biodra, dłonie, stopy; po oparciu na gruncie), a nie po czasie.
 func _prepare_rise() -> void:
-	_rise_arc.clear()
+	if _arc_of.has(model_path):
+		_rise_arc = _arc_of[model_path]
+		return
+	_rise_arc = PackedFloat32Array()
 	var prev: Array = []
 	var acc := 0.0
 	for i in RISE_SAMPLES + 1:
@@ -324,14 +327,18 @@ func _prepare_rise() -> void:
 		_down_at(DOWN_T * (1.0 - float(i) / RISE_SAMPLES))
 		_settle()
 		_sk.force_update_all_bone_transforms()
-		var pts := [_node_pt(_b["Head"]), _node_pt(_b["Hips"])]
+		var pts := ["Head", "Hips", "LeftHand", "RightHand", "LeftFoot", "RightFoot"].map(func(b: String) -> Vector3: return _node_pt(_b[b]))
 		if not prev.is_empty():
-			acc += (pts[0] as Vector3).distance_to(prev[0]) + (pts[1] as Vector3).distance_to(prev[1])
+			var step := 0.0
+			for j in pts.size():
+				step = maxf(step, (pts[j] as Vector3).distance_to(prev[j]))
+			acc += step
 		prev = pts
 		_rise_arc.append(acc)
 	if acc > 0.0:
 		for i in _rise_arc.size():
 			_rise_arc[i] /= acc
+		_arc_of[model_path] = _rise_arc
 
 ## Czas klipu upadku dla postępu drogi `k` (0 = koniec klipu, leży; 1 = początek, stoi).
 func _rise_time(k: float) -> float:
@@ -351,6 +358,8 @@ func rise(u: float, since: float) -> void:
 		return
 	if rise_u < 0.0:
 		_eye_layer(true)
+	if _rise_arc.is_empty() and is_inside_tree():
+		_prepare_rise()
 	rise_u = clampf(u, 0.0, 1.0)
 	_rise_since = since
 	var k := smoothstep(0.0, 1.0, rise_u)
@@ -365,20 +374,37 @@ func rise(u: float, since: float) -> void:
 			_sk.set_bone_pose_scale(_lie_braid, Vector3.ONE * lerpf(1.0, Char3D.BRAID_SIZE, lw))
 	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()
 	var arch := deg_to_rad(RISE_ARCH) * sin(PI * rise_u)
-	_rot_world(_b["Spine1"], lr, -arch * 0.5)                # pierś wypchnięta, głowa w tył — ciało ciągnie się w górę od mostka
-	_rot_world(_b["Spine2"], lr, -arch * 0.5)
-	_rot_world(_b["Head"], lr, -arch * 0.6)
+	_rot_world(_b["Spine1"], lr, arch * 0.5)                # pierś wypchnięta, głowa w tył — ciało ciągnie się w górę od mostka
+	_rot_world(_b["Spine2"], lr, arch * 0.5)
+	_rot_world(_b["Head"], lr, arch * 0.6)
+	bare.clear()
+	for i in _sk.get_bone_count():
+		bare.append([_sk.get_bone_pose_rotation(i), _sk.get_bone_pose_position(i), _sk.get_bone_pose_scale(i)])
 	var w := morph_weight(since)
 	_morph_bones(w)
 	morph_overlay(w)
 	_settle()
+	if liked:
+		_tilt.position.y *= smoothstep(0.0, RISE_VARIANT, rise_u)      # ragdoll leży już na gruncie: oparcie otoczki dochodzi w trakcie wstawania
 	_sk.force_update_all_bone_transforms()
+	_place_worn()
 	for e in _mimic_eyes:
 		(e.material_override as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w))
 		e.scale = Vector3.ONE * (1.0 + MORPH_EYE * w)
 		e.visible = true
 	_place_mimic_eyes(false)
 	_rise_glow(since)
+
+## Wstaje z miejsca, w którym leżał udawany powalony (mimic_decoy.gd): jego poza, strój i sprzęt.
+func lie_like(c3: Node2D) -> void:
+	liked = true
+	_tilt.position = Vector3.ZERO
+	take_look(c3._char_node)
+	adopt(c3._sk)
+	for i in _sk.get_bone_count():
+		_lie_rot[i] = _sk.get_bone_pose_rotation(i)
+		_lie_pos[i] = _sk.get_bone_pose_position(i)
+	take_gear(c3)
 
 ## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
 func _rise_glow(since: float) -> void:
@@ -413,6 +439,8 @@ func _ready() -> void:
 
 func _rebake() -> void:
 	var u := rise_u
+	if mimic:
+		_prepare_rise()                        # dopiero w drzewie: poza nim kości nie przeliczają się po zmianie pozy i droga wychodziła zerowa (wstawał w 0,2 s)
 	_bake()
 	if u >= 0.0:
 		rise(u, _rise_since)                   # zbudowane w połowie wstawania (dołączający): wypiek nie kładzie go z powrotem

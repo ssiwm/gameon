@@ -48,6 +48,8 @@ func _bodies() -> Array:
 		var n := _shown(pair[0], pair[1])
 		if n != null and not n in out:
 			out.append(n)
+	if _v.call("_decoy_shown", _e.get_instance_id()):                   # udawany gracz (mimic_decoy.gd, `--char3dheadless`)
+		out.append(_v._decoys[_e.get_instance_id()].c3d)
 	return out
 
 func _eye_lit(body: Node3D) -> bool:
@@ -79,6 +81,7 @@ func _late(downed: bool) -> void:
 		noise.set("_mp", api)
 		var got := []
 		var low := []
+		var way := 0.0
 		for i in 70:
 			var left := 0.9 - from - i / 60.0
 			_e.call("_sync", _e.global_position, 50.0, true, true, left > 0.0, 0, -1, 1.0, maxf(left, 0.0), 0.9, true, (2 if left > 0.0 else 0) | (2 if downed else 1) << 2, 0)
@@ -87,9 +90,12 @@ func _late(downed: bool) -> void:
 			if i > 1:                              # pierwsze dwie klatki: paczka i budowa modelu
 				got.append(_bodies().size())
 			var up: Variant = (_v.get("_downed") as Dictionary).get(_e.get_instance_id())
+			if from + i / 60.0 > 0.87 and from + i / 60.0 < 0.9:
+				way = float(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get("_face"))
 			if up is Array and up[1] != null and is_instance_valid(up[1]) and from + i / 60.0 < 0.7 and float(up[1].get("rise_u")) < from / 0.75 - 0.05:
 				low.append(i)                      # od pierwszej klatki w fazie z serwera, nie znów na ziemi (runda 3, P1)
 		_ok(low.is_empty(), "dołączający w %.1f s: ciało od razu w połowie wstawania %s" % [from, str(low.slice(0, 5))])
+		_ok(way < 0.0, "dołączający w %.1f s: Mimik odwraca się do gracza, zanim ruszy (%.2f)" % [from, way])
 		noise.set("_mp", own)
 		rows.append([from, got.count(0), got.count(1), got.size()])
 	_ok(rows.all(func(r: Array) -> bool: return r[2] == r[3]), "dołączający w 0,1 / 0,4 / 0,7 s przemiany: w każdej klatce jedno ciało [od, bez ciała, jedno, klatek] %s" % str(rows))
@@ -151,7 +157,7 @@ func _run() -> void:
 				_place()
 				await process_frame
 			worn.append(String(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get_meta("outfit", "?")))
-		_ok(worn == ["", String((_e.get("_beh").get("corpse") as Node).get("outfit"))] and worn[1] != "", "zmiana przebrania zmienia strój modelu, który wstanie %s" % str(worn))
+		_ok(worn == ["res://art/char3d/mpfb/male_scav.glb", String((_e.get("_beh").get("corpse") as Node).get("outfit"))] and worn[1] != "", "zmiana przebrania zmienia strój modelu, który wstanie %s" % str(worn))
 	# restart misji w połowie wstawania: znów leży jedno ciało, bez światła, obwódki i pozy przemiany (uwaga 5 krytyka)
 	_e.call("wake", "near")
 	for i in 20:

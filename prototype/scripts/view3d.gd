@@ -38,6 +38,7 @@ const StalkerWet := preload("res://scripts/stalker_wet.gd")
 const VeinFx := preload("res://scripts/vein_fx.gd")                  ## Żyła: zapowiedzi, fala, wynurzenie i żar paszczy
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
+const MimicDecoy := preload("res://scripts/mimic_decoy.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const HubProp := preload("res://scripts/hub_prop.gd")
@@ -279,6 +280,8 @@ var _old_torch := false                       ## dev `--oldtorch`: dawna latarka
 var _spr_bg: Sprite2D
 var _spr_fg: Sprite2D
 var _rigs := {}                          ## Node gracza → {actor, model, gun, root}
+var _mimics := {}                        ## id → Mimik z modelem wroga
+var _decoys := {}                        ## id Mimika → udawany gracz (mimic_decoy.gd), póki się nie zdemaskuje
 var _corpses := {}                       ## id węzła zwłok 2D (corpse.gd) → [węzeł, Corpse3D, plama] (MIMIC_PLAN.md M3)
 var _downed := {}                        ## id Mimika udającego powalonego kolegę → [węzeł, Corpse3D, model] (MIMIC_PLAN.md M9)
 var _enemies := {}                       ## id węzła wroga 2D → [węzeł, Enemy3D] (modele 3D wrogów; null w drugim polu = brak modelu)
@@ -767,12 +770,14 @@ func _tick(delta: float) -> void:
 		_warm_stage = warm + 1 if warm < WARM_LAST else -1
 		if curtain_up():
 			_curtain.set_progress(lerpf(PROG_BUILD.y, PROG_WARM, float(warm + 1) / float(WARM_LAST + 1)))
+	_sync_decoys(delta)
 	_sync_rigs()
 	tp = _tp("rigs", tp)
 	_sync_enemies(delta)
 	_sync_lurker(delta)
 	_sync_corpses()
 	_sync_downed()
+	_sweep_decoys()
 	tp = _tp("enemies", tp)
 	if warm == 0:
 		return
@@ -1851,9 +1856,74 @@ func _apply_geo_state(st: Dictionary) -> void:
 
 # ---------------------------------------------------------------- gracze (modele 3D)
 
+## Mimik przed demaskacją jako gracz: model, światło i cień z `_sync_rigs`. Demaskację przejmuje `_sync_enemies` (stojący)
+## albo `_sync_downed` (powalony); niczyj udawany gracz znika na końcu klatki (`_sweep_decoys`).
+func _sync_decoys(delta: float) -> void:
+	if _mimics.is_empty() or not Char3D.available():
+		return
+	var me := Vector2.INF
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot and p.is_multiplayer_authority():
+			me = (p as Node2D).global_position
+	var cam_x := _cam_a.global_position.x
+	for id in _mimics.keys():
+		var n = _mimics[id]
+		if not is_instance_valid(n) or (n as Node).is_queued_for_deletion():
+			_mimics.erase(id)
+			_drop_decoy(id)
+			continue
+		var vi: Dictionary = n.view_info()
+		if not bool(vi["alive"]) or not bool(vi.get("disguised", false)):
+			continue
+		var lie := bool(vi.get("as_downed", false))
+		var d = _decoys.get(id)
+		if d != null and (d.dead != lie or bool(vi.get("as_corpse", false)) or bool(vi.get("hidden", false))):
+			_drop_decoy(id)
+			d = null
+		if bool(vi.get("as_corpse", false)) or bool(vi.get("hidden", false)):
+			continue
+		if d == null:
+			d = MimicDecoy.new()
+			add_child(d)
+			if not d.setup(n, lie, vi.get("mate")):
+				d.queue_free()
+				_mimics.erase(id)
+				continue
+			_decoys[id] = d
+		d.step(vi, delta, _rigs.has(d), absf((n as Node2D).global_position.x * PX - cam_x) < DECOY_NEAR_M, me.distance_to((n as Node2D).global_position))
+
+const DECOY_NEAR_M := 40.0                   ## m od środka kadru: dalej udawany gracz nie liczy pozy
+
+func _decoy_shown(id: int) -> bool:
+	return _decoys.has(id) and _rigs.has(_decoys[id]) and _decoys[id].ready_to_show()
+
+func _drop_decoy(id: int) -> void:
+	if not _decoys.has(id):
+		return
+	var d: Node = _decoys[id]
+	_decoys.erase(id)
+	_release_rig(d)
+	_rigs.erase(d)
+	d.queue_free()
+
+func _sweep_decoys() -> void:
+	for id in _decoys.keys():
+		if not is_instance_valid(_mimics.get(id)) or bool(_mimics[id].get("active")) or not bool(_mimics[id].get("alive")):
+			_drop_decoy(id)
+
+## Kopie cienia i sprzęt udawanego gracza przechodzą do jego następcy, więc widok przestaje je prowadzić.
+func _free_gear(d: Node) -> Node2D:
+	var rig: Dictionary = _rigs[d]
+	ShadowCasts.clear(rig.get("casts", []))
+	rig["casts"] = []
+	for slot: String in Char3D.RIG_SLOTS:
+		rig.erase(slot)
+	rig["gun"] = null
+	return d.c3d
+
 func _sync_rigs() -> void:
 	var alive := {}
-	for p in _players.get_children():
+	for p in _players.get_children() + _decoys.values():
 		if p.is_queued_for_deletion():
 			continue
 		alive[p] = true
@@ -1915,6 +1985,9 @@ func _sync_rigs() -> void:
 		_splash_update(actor, vis, absf(float(p.get("velocity").x)) if p.get("velocity") != null else 0.0, LAYER_ACTORS, float(rig["wade"]))
 		rig["casts"] = ShadowCasts.sync(rig["casts"])
 		_actor_contact(rig, p, actor)
+		if p is MimicDecoy:
+			actor.visible = p.ready_to_show()
+			(rig["contact"] as Node3D).visible = actor.visible and not p.dead
 		actor.basis = laid * Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
 		# pusty magazynek: licznik jest własnością modelu broni (nowa broń, część albo nacięcie = nowy licznik od zera)
 		var pose = c3._parts_pose
@@ -2260,6 +2333,8 @@ func _sync_enemies(delta: float) -> void:
 			e.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(e)
 			_enemies[id] = [n, e]
+			if k == "mimik":
+				_mimics[id] = n
 	var cam_x := _cam_a.global_position.x
 	var planes := _cam_a.get_frustum()
 	var frame_no := Engine.get_process_frames()
@@ -2291,7 +2366,7 @@ func _sync_enemies(delta: float) -> void:
 		var src: Node2D = src_v
 		# Śpiący daleko za kadrem nie potrzebuje kolejnego opisu pozy. Zachowaj
 		# sprawdzenia śmierci, pobudki i powrotu kamery. AI nadal pracuje w 2D.
-		if st_skip.get("off", false) and not e.visible and absf(src.global_position.x * PX - cam_x) > 95.0 \
+		if st_skip.get("off", false) and not _mimics.has(id) and not e.visible and absf(src.global_position.x * PX - cam_x) > 95.0 \
 				and st_skip.get("alive", false) and src.get("alive") == true and src.get("active") == false:
 			st_skip["off_dt"] = 0.0
 			continue
@@ -2310,6 +2385,8 @@ func _sync_enemies(delta: float) -> void:
 			continue
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
+		if _mimics.has(id):
+			_take_disguise(id, e, src, info, st, pos)
 		if bool(st["alive"]) and not alive:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
@@ -2360,7 +2437,7 @@ func _sync_enemies(delta: float) -> void:
 		st["attack_seq"] = int(info.get("attack_seq", 0))
 		st["near"] = near
 		_estate[id] = st
-		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and not bool(info.get("hidden", false)) and float(info.get("rise", -1.0)) < 0.0     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
+		var show: bool = (src.is_visible_in_tree() or dying) and body != null and not bool(info.get("as_corpse", false)) 				and not bool(info.get("as_downed", false)) and not bool(info.get("hidden", false)) and float(info.get("rise", -1.0)) < 0.0 and not _decoys.has(id)     # Mimik-zwłoki i powalony (także wstający, M7, M9): `_sync_corpses`, `_sync_downed`
 		if dying and not near:
 			_resting_ids.erase(id)
 			e.set("finished", true)
@@ -2371,7 +2448,7 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and e.call("fades") and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4; Żerca po posiłku: raport Zerca-AAA O8)
 			e.visible = false
-			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
+			st["off"] = not dying and not _decoys.has(id) and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
 		# biegną tylko zegary klipów i prędkości, więc po wejściu w kadr poza toczy się dalej. W walce na z1_m2 pozowano 46 wrogów
@@ -2492,6 +2569,39 @@ func _sync_enemies(delta: float) -> void:
 						_enemies[old][1].call("shorten_corpse")
 		if crate_grip_id != 0 and on_screen:
 			_crate_grips[crate_grip_id] = [e, crate_grip_prog, id]
+
+## Demaskacja: model wroga staje w pozie, stroju i ze sprzętem udawanego gracza (stojący) albo ciała, które właśnie wstało.
+func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dictionary, pos: Vector3) -> void:
+	if bool(info.get("disguised", false)):
+		st.erase("taken")
+		return
+	if st.has("taken"):
+		return
+	var from: Node3D = null
+	if not _decoy_shown(id):
+		if not bool(info.get("from_corpse", false)) or float(info.get("rise", -1.0)) >= 0.0:
+			return
+		for pr in [_downed.get(id), _corpses.get(src.get("_beh").corpse.get_instance_id()) if src.get("_beh").corpse != null else null]:
+			if pr is Array and pr[1] != null and is_instance_valid(pr[1]) and float(pr[1].get("rise_u")) >= 0.0:
+				from = pr[1]
+	elif bool(info.get("rise_down", false)):
+		return                                                     # powalony najpierw wstaje (`_sync_downed`)
+	st["taken"] = true
+	if from == null and not _decoy_shown(id):
+		_drop_decoy(id)
+		return
+	st["cz"] = 0.0                                                 # gracz stoi w płaszczyźnie gry, wróg przed nią: przechodzi tam płynnie
+	st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position)
+	e.position = pos + Vector3(0.0, -float(st["wade"]), 0.0)
+	if from != null:
+		e.call("take_corpse", from, 1.0 if absf(from.rotation.y) < 1.0 else -1.0)
+		return
+	var d: Node = _decoys[id]
+	e.set("_lit_w", float(d.get("_lit")))
+	st["wade"] = float(_rigs[d].get("wade", 0.0))
+	e.position.y = pos.y - float(st["wade"])
+	e.call("take_over", _free_gear(d), signf(float(d.c3d.px_flip)))
+	_drop_decoy(id)
 
 ## Wspólna przestrzeń zwłok widoku (enemy_ragdoll.gd `Space`): zajętość kafli z poziomu (`cell_shape`: lite kafle, pomosty) i lista
 ## ciał, które opierają się o siebie. Świat 3D widoku leży w początku układu, płaszczyzna gry: x = px · PX, y = −px · PX.
@@ -10721,7 +10831,7 @@ func _sync_wet(id: String, k: float, clock: float, delta: float) -> void:
 			Level3D.set_wet_props(get_tree(), w > 0.0)
 		RenderingServer.global_shader_parameter_set("weather_wet", w)
 	var raining := RAIN_3D.has(id) and k > 0.3
-	for p in get_tree().get_nodes_in_group("players"):
+	for p in get_tree().get_nodes_in_group("players") + _decoys.values():
 		var c3d = p.get("c3d")
 		if c3d == null or not (c3d as Object).has_method("set_rain_wet"):
 			continue
@@ -10857,6 +10967,9 @@ func _sync_downed() -> void:
 			_downed.erase(id)                                   # wstał albo wrócił do przebrania stojącego (koniec co-op)
 			continue
 		var c: Node3D = pr[1] if pr[1] != null and is_instance_valid(pr[1]) else null
+		if c != null and lying and bool(c.get("liked")):
+			c.queue_free()                                      # restart misji: ciało po wstaniu jest już bez sprzętu
+			c = null
 		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
 			if c != null:
 				c.queue_free()
@@ -10876,12 +10989,17 @@ func _sync_downed() -> void:
 			pr[2] = model
 		if c == null:
 			continue
-		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M
+		if rise >= 0.0 and _decoy_shown(id):
+			var d: Node = _decoys[id]
+			c.position = Level3D.px_to_m(n.global_position)
+			c.call("lie_like", _free_gear(d))                   # wstaje z pozy, w której leżał udawany kolega, w jego stroju
+			_drop_decoy(id)
+		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and not _decoy_shown(id)
 		c.set("mimic_lit", float(vi.get("lit", 0.0)) if c.visible else 0.0)
 		c.set("mimic_echo", float(vi.get("echo", 0.0)) if c.visible else 0.0)
 		if rise >= 0.0 and c.visible:
 			c.call("rise", rise, float(vi.get("since_reveal", 0.0)))
-			c.position.z = lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
+			c.position.z = 0.0 if bool(c.get("liked")) else lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
 		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
 			c.position.z = CORPSE_Z
