@@ -109,6 +109,7 @@ func _run() -> void:
 	await _wake()
 	_ok(_on_glass().size() == 12, "cały rój siedzi na latarce (%d z 12)" % _on_glass().size())
 	await _frames(20)
+	await _light()
 	for pose in [["postój", ["aim_right"], 20], ["bieg", ["aim_right", "move_right"], 40], ["w kucki", ["aim_right", "crouch"], 40],
 			["celowanie w górę", ["aim_right", "aim_up"], 40], ["celowanie w dół", ["aim_right", "aim_down"], 40]]:
 		_hold(pose[1])
@@ -151,8 +152,9 @@ func _run() -> void:
 	_ok(absf(angle_difference(_p._beam.global_rotation, a)) < 0.01 and astray > 0.0 and astray <= HOP_MAX, "zgaszona latarka z rojem dalej idzie za bronią (najdalej %.2f m)" % astray)
 	_hold(["aim_right"])
 	var glow := 0.0
-	for e in _on_glass(): glow = maxf(glow, float(e._beh._lit))
+	for e in _on_glass(): glow = maxf(glow, _glow(e))
 	_ok(_on_glass().size() == 12 and glow < 0.02, "zgaszona latarka: ćmy jeszcze na szkle, ale już nie świecą (%.2f)" % glow)
+	_ok(_shade() == null or not _shade().visible, "zgaszona latarka: cienie i poświata szkła znikają razem z żarówką")
 	await _home()
 	_place(80.0)                                          # …i z drugiej strony gniazda: miejsce w gronie bywa wtedy dalej niż punkt w symulacji
 	_hold(["aim_left"])
@@ -226,6 +228,53 @@ func _turn() -> void:
 			loose += int(float(_model(e).moth_sit) < 0.99)
 			worst = maxf(worst, _model(e).position.distance_to(lamp))
 	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
+
+## Siła światła szkła, którą ma shader ćmy (nie samo pole modelu: ono bywa wyzerowane, zanim trafi do materiału).
+func _glow(e: Node) -> float:
+	var v: Variant = (_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("lamp")
+	return maxf(float(_model(e).moth_lamp.w), v.w if v != null else 0.0)
+
+func _shade() -> MultiMeshInstance3D:
+	return _v._moth_shades.get((_p._beam as Node).get_instance_id())
+
+## Rój na szkle rzuca cienie: sylwetki stoją w stożku reflektora, ruszają się i trafiają do jego mapy cieni; latarka przygasa bez mrugania.
+func _light() -> void:
+	var spot: SpotLight3D = null
+	for id in _v._lights:
+		if _v._lights[id][0] == _p._beam: spot = _v._lights[id][1]
+	var s := _shade()
+	if s == null or spot == null or s.spots.is_empty():
+		_ok(false, "rój na szkle ma cienie w snopie")
+		return
+	var out := 0
+	var moved := 0.0
+	var dim := INF
+	var most := 0.0
+	var was: Vector3 = s.spots[0]
+	for i in int(1.2 / root.get_process_delta_time()):
+		await process_frame
+		for k in s.multimesh.visible_instance_count:
+			var at: Vector3 = s.spots[k]
+			out += int(at.angle_to(-spot.basis.z) > deg_to_rad(spot.spot_angle) or at.length() < spot.shadow_bias + 0.2)
+		moved = maxf(moved, (s.spots[0] as Vector3).distance_to(was))
+		dim = minf(dim, _p._beam.energy)
+		most = maxf(most, _p._beam.energy)
+	_ok(s.visible and s.multimesh.visible_instance_count >= 6 and out == 0 and moved > 0.01, "rój na szkle ma ruchome cienie w snopie (%d sylwetek, %d prób poza stożkiem, ruch %.2f m)" % [s.multimesh.visible_instance_count, out, moved])
+	# silnik nie wpuszcza do mapy cieni tego, czego warstwy nie widzi kamera, choćby `shadow_caster_mask` światła ją brał
+	_ok(spot.shadow_enabled and (spot.shadow_caster_mask & s.layers) != 0 and (_v._cam_a.cull_mask & s.layers) != 0, "sylwetki trafiają do mapy cieni latarki")
+	_ok(dim > most * 0.6, "latarka z rojem nie mruga (najciemniej %.0f%% najjaśniejszego)" % (100.0 * dim / most))
+	# po zgaszeniu nic nie rozjaśnia jej na szaro: kontra, aura i rozlew latarki świecą na postacie, a nie na nią
+	var stray := 0
+	for l: Light3D in _v._world.find_children("*", "Light3D", true, false):
+		var for_actors: bool = _v._actor_dl.any(func(a) -> bool: return a[0] == l) or _v._lights.values().any(func(a) -> bool: return a[2] == l and (a[3] or a[1] is SpotLight3D))
+		stray += int(for_actors and l.light_cull_mask & _v.LAYER_MOTH != 0)
+	_ok(stray == 0 and _v._cam_b.cull_mask & _v.LAYER_MOTH != 0 and _on_glass().any(func(e) -> bool: return (_model(e)._mesh as VisualInstance3D).layers == _v.LAYER_MOTH), "światła postaci nie rozjaśniają ćmy na szkle (%d)" % stray)
+	var code: String = ((_model(_nest[0])._mats[0] as ShaderMaterial).shader as Shader).code
+	_ok(code.get_slice("void light()", 1).contains("* thin;"), "skrzydła przepuszczają światło sceny od tyłu")
+	spot.shadow_enabled = false                          # latarka poza pulą świateł z cieniem
+	await process_frame
+	_ok(s.visible and s.multimesh.visible_instance_count == 0, "latarka bez cienia: sama poświata szkła, bez sylwetek")
+	_v._pick_shadows()
 
 ## Miejsce w gronie [m od punktu w symulacji], bez głębi.
 func _roost(e: Node) -> Vector3:
@@ -549,7 +598,7 @@ func _death() -> void:
 			jump = maxf(jump, mo.position.distance_to(last[e]))
 			last[e] = mo.position
 			low[e] = mo.position.y - (-(shelf.y - 2.0) * PX if e == _nest[5] else floor_y)
-			front += int(i > 0 and (mo._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
+			front += int(i > 0 and (mo._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
 			if not sunk.has(e) and mo._dead_t >= mo._settle_t() and mo._sink_y == 0.0: sunk[e] = _under(mo)
 	_ok(sunk.size() == 12 and sunk.values().all(func(h) -> bool: return absf(float(h)) < 0.012), "tułów martwej leży na gruncie, nie w nim (%s)" % str(sunk.values().map(func(h) -> String: return "%.3f" % float(h))))
 	_ok(jump < 0.08, "zabita ćma nie skacze (najwyżej %.3f m na klatkę)" % jump)
@@ -565,6 +614,7 @@ func _death() -> void:
 	_ok(laid == 12 and back >= 2 and back <= 10, "martwe leżą płasko, skrzydłami nad ziemią (%d z 12, na grzbiecie %d)" % [laid, back])
 	_ok(low.size() == 12 and high.is_empty(), "wszystkie zabite opadły na grunt, a jedna na kładkę, przez którą żywa przelatuje (najdalej %.2f m)" % float(low.values().reduce(func(a, b): return maxf(a, absf(b)), 0.0)))
 	_ok(front == 0, "zabita na szkle wraca do warstwy świata")
+	_ok(_nest.all(func(e) -> bool: return _glow(e) == 0.0), "zabitej na zapalonej latarce nie oświetla szkło, z którego spadła")
 	_ok(_nest.all(func(e) -> bool: return bool(_model(e).get("finished"))), "ciała znikają po upadku")
 	body.free()
 
@@ -610,7 +660,7 @@ func _revive() -> void:
 				awake += int(not _sleeps_right(_model(e)))
 			off = maxf(off, _model(e).position.distance_to(seen[e]))
 			off = maxf(off, _model(e).position.distance_to(_to3(e.global_position, _model(e).position.z) + _roost(e)))
-			front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
+			front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
 	_ok(seen.size() == 12 and off < 0.02 and front == 0 and awake == 0, "po restarcie misji każda od pierwszej klatki w obrazie śpi na swoim miejscu (%d z 12, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [seen.size(), off, front, awake])
 
 func _to3(at: Vector2, z: float) -> Vector3:
@@ -633,10 +683,13 @@ func _alive_again() -> void:
 	var off := 0.0
 	var front := 0
 	var awake := 0
+	var glow := 0.0
 	for e in _nest:
+		glow = maxf(glow, _glow(e))
 		awake += int(not _sleeps_right(_model(e)))
 		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z) + _roost(e)))
-		front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS != 0)
+		front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
+	_ok(glow == 0.0, "restart z rojem na szkle gasi na nich światło szkła (%.2f)" % glow)
 	_ok(sat == 12 and told and off < 0.02 and front == 0 and awake == 0, "restart z rojem na szkle: każda śpi u siebie, w warstwie świata (na szkle było %d, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [sat, off, front, awake])
 
 ## Cios zabija cały rój z własnej latarki także wtedy, gdy zamach wyniósł ją z rojem za głowę.
@@ -743,11 +796,33 @@ func _bot() -> void:
 	bot.flashlight = true
 	await _frames(30)
 	_ok(int(_p.moth_cover) == 12 and int(bot.moth_cover) == 0 and is_equal_approx(bot.beam_mult, 1.0), "rój na latarce hosta nie przesłania latarki bota obok (%d / %d)" % [_p.moth_cover, bot.moth_cover])
+	var own := 0
+	var other := 0
+	for id in _v._lights:
+		var l3: Light3D = _v._lights[id][1]
+		if not l3 is SpotLight3D or _shade() == null: continue
+		if _v._lights[id][0] == _p._beam: own += int(l3.shadow_caster_mask & _shade().layers != 0)
+		else: other += int(l3.shadow_caster_mask & _shade().layers != 0)
+	_ok(own == 1 and other == 0, "cienie roju rysuje tylko latarka, na której siedzi (%d, cudze %d)" % [own, other])
 	_p.flashlight = false
 	for i in 420:
 		await process_frame
 		if int(bot.moth_cover) == 12: break
 	_ok(int(bot.moth_cover) == 12 and int(_p.moth_cover) == 0 and _on_glass().all(func(e) -> bool: return e._beh.host_player() == bot), "po zgaszeniu przesiada się na latarkę bota (%d)" % bot.moth_cover)
+	await _frames(40)
+	var at := _p.global_position
+	_p.set_physics_process(false)
+	_p.global_position += Vector2(500.0, 0.0)            # bot z rojem poza kadrem, jego snop może w kadr sięgać
+	await _frames(30)
+	var gone := _on_glass().filter(func(e) -> bool: return not _model(e).visible).size()
+	var least := 99
+	for i in 12:
+		await process_frame
+		least = mini(least, (_v._moth_seats.get(bot, []) as Array).size())
+	_p.global_position = at
+	_p.set_physics_process(true)
+	_ok(gone == 12 and least >= 11, "rój na latarce spoza kadru ma cień w każdej klatce (poza kadrem %d, najmniej %d)" % [gone, least])
+	await _frames(30)
 	bot.weapons._server_melee(bot.global_position + Vector2(0.0, -9.0), bot.aim_dir, bot.weapons.melee_id, bot.player_id)
 	_ok(_nest.all(func(e) -> bool: return not e.alive), "cios bota zabija cały rój z jego latarki")
 	for e in _nest: e.reset_enemy()
@@ -758,7 +833,7 @@ func _bot() -> void:
 	bot._go_down()
 	await _frames(20)
 	_ok(sat == 12 and int(bot.moth_cover) == 0 and is_equal_approx(bot.beam_mult, 1.0) and _on_glass().is_empty()
-		and _nest.all(func(e) -> bool: return e.alive and (_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_ACTORS == 0), "z powalonego gracza rój odlatuje (przesłonięcie %d → %d)" % [sat, bot.moth_cover])
+		and _nest.all(func(e) -> bool: return e.alive and (_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_MOTH == 0), "z powalonego gracza rój odlatuje (przesłonięcie %d → %d)" % [sat, bot.moth_cover])
 	bot.dead = false
 	bot.hp = 100
 	for i in 420:

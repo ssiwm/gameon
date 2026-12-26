@@ -609,10 +609,10 @@ grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_late.log" && ok "dołączający: 
 
 echo "== Ćma na latarce klienta =="
 MOTH="godot --headless --path . -s tools/test_moth_net.gd --"
-$MOTH --host --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=190 >"$LOG/moth_host.log" 2>&1 &
+$MOTH --host --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=290 >"$LOG/moth_host.log" 2>&1 &
 HOST=$!
 for _ in $(seq 120); do grep -a -q "MOTH-NET\] MAPA GOTOWA" "$LOG/moth_host.log" && break; sleep 0.5; done
-$MOTH --join=127.0.0.1 --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=170 >"$LOG/moth_client.log" 2>&1 &
+$MOTH --join=127.0.0.1 --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=260 >"$LOG/moth_client.log" 2>&1 &
 CLIENT=$!
 for _ in $(seq 160); do grep -a -q "MOTH-NET\] SIEDZI" "$LOG/moth_client.log" && break; sleep 0.5; done      # trzeci wchodzi, gdy rój już siedzi, a klient biega
 $MOTH --join=127.0.0.1 --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=60 --late >"$LOG/moth_late.log" 2>&1
