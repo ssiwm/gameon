@@ -513,13 +513,11 @@ func _loot_at(lv: Node) -> Vector2:
 		var q := PhysicsRayQueryParameters2D.create(a, b, mask)
 		q.hit_from_inside = true
 		return space.intersect_ray(q).is_empty()
-	var feet := near.global_position + Vector2(0.0, 200.0)            # w skoku: grunt pod nim, także gdy środkiem ciała wystaje za krawędź
+	var ground := INF                                                 # w skoku: grunt pod nim, także gdy środkiem ciała wystaje za krawędź
 	for dx: float in [0.0, -4.0, 4.0]:
 		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(dx, -6.0), near.global_position + Vector2(dx, 200.0), 1 | 16))
-		if not hit.is_empty(): feet.y = minf(feet.y, (hit["position"] as Vector2).y)
-	if feet.y == near.global_position.y + 200.0:
-		feet.y = near.global_position.y
-	var chest := feet + Vector2(0.0, -10.0)
+		if not hit.is_empty(): ground = minf(ground, (hit["position"] as Vector2).y)
+	var chest := Vector2(near.global_position.x, ground if is_finite(ground) else near.global_position.y) + Vector2(0.0, -10.0)
 	var walls := func(x: float) -> bool: return clear.call(chest, chest + Vector2(x, 0.0), 1) and clear.call(chest + Vector2(0.0, -6.0), chest + Vector2(x, -6.0), 1)          # druga wysokość jak w `pickup.gd: _unstick`
 	var floor_at := func(x: float) -> bool: return not clear.call(chest + Vector2(x, 0.0), chest + Vector2(x, 11.0 + LOOT_STEP), 1 | 16)
 	var toss: float = Pickup.toss(lv.next_item()).x * LOOT_AIR

@@ -881,7 +881,9 @@ func _ledges() -> void:
 			["kładka 32 px", [Rect2(-16.0, 0.0, 32.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -16.0, 16.0, 0.0, false, 16],
 			["stopy na krawędzi kładki", [Rect2(-36.0, 0.0, 32.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -36.0, -4.0, 0.0, false, 16],
 			["mur za plecami i krawędź", [Rect2(-120.0, 0.0, 134.0, 4.0), Rect2(-44.0, -60.0, 10.0, 60.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -34.0, 14.0, 0.0, false],
-			["próg 16 px w dół", [Rect2(-20.0, 0.0, 40.0, 16.0), Rect2(-200.0, 16.0, 400.0, 10.0)], -44.0, 44.0, 0.0, true]]:
+			["próg 16 px w dół", [Rect2(-20.0, 0.0, 40.0, 16.0), Rect2(-200.0, 16.0, 400.0, 10.0)], -44.0, 44.0, 0.0, true],
+			["w skoku nad przepaścią", [], -30.0, 30.0, 0.8003, false]]:
+		if (c[1] as Array).is_empty(): at.y = 8100.0          # tu suma z 200 px zaokrągla się w Vector2 inaczej niż w zwykłej liczbie
 		var body := _solid(c[1], at, c[6] if c.size() > 6 else 1)
 		_p.global_position = at + Vector2(0.0, -0.5 - float(c[4]))
 		await physics_frame
@@ -933,13 +935,14 @@ func _near_floor() -> void:
 		e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
 		await process_frame
 		var mo := _model(e)
-		var from := mo.position
 		var slid := 0.0
-		var last := from
+		var last := Vector3.INF
 		for i in _in(0.8):
 			await process_frame
-			if up < 1.0 or mo.death_drop() >= mo._drop_total: slid += absf(mo.position.x - last.x)
-			last = mo.position
+			if up >= 1.0 and mo.death_drop() < mo._drop_total: continue
+			var now: Vector3 = mo._tilt.global_position * Vector3(1.0, 0.0, 1.0)          # z kołysaniem w locie, nie samo miejsce modelu
+			if last.is_finite(): slid += now.distance_to(last)
+			last = now
 		_ok(slid < 0.02 and (mo._drop_total == 0.0) == (up < 1.0), "zabita %.1f px nad ziemią nie sunie po gruncie (%.3f m, spadek %.2f m)" % [up, slid, mo._drop_total])
 	e.reset_enemy()
 	await _frames(20)
