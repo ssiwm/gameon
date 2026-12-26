@@ -150,7 +150,7 @@ func _host() -> void:
 	who = null
 	await create_timer(0.4).timeout
 	_watch(instance_from_id(who_id))
-	await _until(func() -> bool:
+	var left := await _until(func() -> bool:
 		var p := instance_from_id(who_id) as Node2D
 		if p == null or p.is_queued_for_deletion(): return true
 		if not nest.all(func(e) -> bool: return e.alive):
@@ -165,7 +165,8 @@ func _host() -> void:
 			for e in nest: e.reset_enemy()
 		if bool(p.flashlight) and not _cutting:
 			low[0] = mini(low[0], int(p.moth_cover))
-		return false, 90.0)
+		return false, 240.0)
+	_check(left, "host: klient skończył swoje kroki i wyszedł")
 	_glass("host")
 	_check(low[0] == 12, "host: przesłonięcie pełne przez cały bieg klienta (min. %d)" % low[0])
 	_check(cuts.size() == CUTS and cuts.min() == 12, "host: każdy cios klienta w biegu zabija cały rój (%s)" % str(cuts))

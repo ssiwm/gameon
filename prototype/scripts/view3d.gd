@@ -100,7 +100,7 @@ const MOTH_TOUCH := 0.25                  ## m do szkła: dopiero tak blisko ćm
 const MOTH_FAR_PX := 14.0                 ## px od środka gniazda: dalej śpiąca jest „odszczepieńcem”
 const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się od swojego punktu w gronie (`_moth_roost`)
 var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
-const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od czterech ćm)
+const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od pięciu ćm)
 const MOTH_GLOW_S := 0.12                 ## s: szkło pod ćmami rozpala się i gaśnie razem z żarówką
 var _moth_shades := {}                    ## id latarki 2D → cienie roju w jej snopie (moth_shade.gd)
 var _moth_seats := {}                     ## gracz → siedzące na jego latarce w tej klatce (`MothShade.fit`)
@@ -2386,7 +2386,7 @@ func _sync_enemies(delta: float) -> void:
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
-			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
+			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead", "moth_glow", "moth_glass"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])

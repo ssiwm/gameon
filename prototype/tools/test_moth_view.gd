@@ -152,7 +152,7 @@ func _run() -> void:
 	_ok(absf(angle_difference(_p._beam.global_rotation, a)) < 0.01 and astray > 0.0 and astray <= HOP_MAX, "zgaszona latarka z rojem dalej idzie za bronią (najdalej %.2f m)" % astray)
 	_hold(["aim_right"])
 	var glow := 0.0
-	for e in _on_glass(): glow = maxf(glow, float(_model(e).moth_lamp.w))
+	for e in _on_glass(): glow = maxf(glow, _glow(e))
 	_ok(_on_glass().size() == 12 and glow < 0.02, "zgaszona latarka: ćmy jeszcze na szkle, ale już nie świecą (%.2f)" % glow)
 	_ok(_shade() == null or not _shade().visible, "zgaszona latarka: cienie i poświata szkła znikają razem z żarówką")
 	await _home()
@@ -228,6 +228,11 @@ func _turn() -> void:
 			loose += int(float(_model(e).moth_sit) < 0.99)
 			worst = maxf(worst, _model(e).position.distance_to(lamp))
 	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
+
+## Siła światła szkła, którą ma shader ćmy (nie samo pole modelu: ono bywa wyzerowane, zanim trafi do materiału).
+func _glow(e: Node) -> float:
+	var v: Variant = (_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("lamp")
+	return maxf(float(_model(e).moth_lamp.w), v.w if v != null else 0.0)
 
 func _shade() -> MultiMeshInstance3D:
 	return _v._moth_shades.get((_p._beam as Node).get_instance_id())
@@ -609,7 +614,7 @@ func _death() -> void:
 	_ok(laid == 12 and back >= 2 and back <= 10, "martwe leżą płasko, skrzydłami nad ziemią (%d z 12, na grzbiecie %d)" % [laid, back])
 	_ok(low.size() == 12 and high.is_empty(), "wszystkie zabite opadły na grunt, a jedna na kładkę, przez którą żywa przelatuje (najdalej %.2f m)" % float(low.values().reduce(func(a, b): return maxf(a, absf(b)), 0.0)))
 	_ok(front == 0, "zabita na szkle wraca do warstwy świata")
-	_ok(_nest.all(func(e) -> bool: return _model(e).moth_lamp == Vector4.ZERO), "zabitej na zapalonej latarce nie oświetla szkło, z którego spadła")
+	_ok(_nest.all(func(e) -> bool: return _glow(e) == 0.0), "zabitej na zapalonej latarce nie oświetla szkło, z którego spadła")
 	_ok(_nest.all(func(e) -> bool: return bool(_model(e).get("finished"))), "ciała znikają po upadku")
 	body.free()
 
@@ -678,10 +683,13 @@ func _alive_again() -> void:
 	var off := 0.0
 	var front := 0
 	var awake := 0
+	var glow := 0.0
 	for e in _nest:
+		glow = maxf(glow, _glow(e))
 		awake += int(not _sleeps_right(_model(e)))
 		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z) + _roost(e)))
 		front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
+	_ok(glow == 0.0, "restart z rojem na szkle gasi na nich światło szkła (%.2f)" % glow)
 	_ok(sat == 12 and told and off < 0.02 and front == 0 and awake == 0, "restart z rojem na szkle: każda śpi u siebie, w warstwie świata (na szkle było %d, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [sat, off, front, awake])
 
 ## Cios zabija cały rój z własnej latarki także wtedy, gdy zamach wyniósł ją z rojem za głowę.
@@ -801,6 +809,20 @@ func _bot() -> void:
 		await process_frame
 		if int(bot.moth_cover) == 12: break
 	_ok(int(bot.moth_cover) == 12 and int(_p.moth_cover) == 0 and _on_glass().all(func(e) -> bool: return e._beh.host_player() == bot), "po zgaszeniu przesiada się na latarkę bota (%d)" % bot.moth_cover)
+	await _frames(40)
+	var at := _p.global_position
+	_p.set_physics_process(false)
+	_p.global_position += Vector2(500.0, 0.0)            # bot z rojem poza kadrem, jego snop może w kadr sięgać
+	await _frames(30)
+	var gone := _on_glass().filter(func(e) -> bool: return not _model(e).visible).size()
+	var least := 99
+	for i in 12:
+		await process_frame
+		least = mini(least, (_v._moth_seats.get(bot, []) as Array).size())
+	_p.global_position = at
+	_p.set_physics_process(true)
+	_ok(gone == 12 and least >= 11, "rój na latarce spoza kadru ma cień w każdej klatce (poza kadrem %d, najmniej %d)" % [gone, least])
+	await _frames(30)
 	bot.weapons._server_melee(bot.global_position + Vector2(0.0, -9.0), bot.aim_dir, bot.weapons.melee_id, bot.player_id)
 	_ok(_nest.all(func(e) -> bool: return not e.alive), "cios bota zabija cały rój z jego latarki")
 	for e in _nest: e.reset_enemy()
