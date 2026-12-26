@@ -600,6 +600,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927 2>&1 | tee mimic_decoy.log
           grep -a "\[MIMIC-DECOY\] PASS$" mimic_decoy.log
           if grep -a "SCRIPT ERROR" mimic_decoy.log; then exit 1; fi
+      - name: Mimik przebrany za kolegę — imię, światło, śmierć na ziemi, wyjście kolegi, dwa Mimiki (test_mimic_mate.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 2>&1 | tee mimic_mate.log
+          grep -a "\[MIMIC-MATE\] PASS$" mimic_mate.log
+          if grep -a "SCRIPT ERROR" mimic_mate.log; then exit 1; fi
       - name: Zwłoki — dane map, ułożenie na gruncie, przeszukane (test_corpses.gd)
         run: |
           godot --headless --path prototype -s tools/test_corpses.gd 2>&1 | tee corpses.log

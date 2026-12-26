@@ -2796,6 +2796,7 @@ var _morph_mats: Array = []                  ## żyły na skórze (next_pass)
 var _cloth_mats: Array[ShaderMaterial] = []   ## barwa stroju w materiale palety
 var _gear_drop: Node3D                       ## plecak leżący na ziemi po przemianie
 var _gear_dropped := false
+var _gun_drop: Node3D                        ## broń, która wypadła z rąk
 
 ## Klipy jednorazowe i śmierć (modele z `"clips": true` w SPEC): trafienie, atak, śmierć; poza bazowa przechodzi płynnie (wagi), klip leży na wierzchu.
 const CLIP_DUR := {"hit": 0.32, "attack": 0.42}
@@ -9947,6 +9948,7 @@ func _drop_carry() -> void:
 	g.get_parent().remove_child(g)
 	parent.add_child(g)
 	g.global_transform = gt
+	_gun_drop = g
 	var xh := Vector3(gt.basis.x.x, 0.0, gt.basis.x.z)
 	xh = xh.normalized() if xh.length() > 0.01 else Vector3.RIGHT
 	var yh := Vector3.UP.cross(xh).normalized()                 # broń leży na boku: „góra” modelu poziomo
@@ -10004,8 +10006,9 @@ func _morph_post() -> void:
 		_gear_dropped = true
 		_drop_gear()
 
-## Przedramiona dłuższe o MORPH_ARM × `w` (skala kości wzdłuż osi Y — do dłoni); dłoń bez rozciągnięcia.
-func _morph_bones(w: float) -> void:
+## Przedramiona dłuższe o MORPH_ARM × `w` (skala kości wzdłuż osi Y — do dłoni); dłoń bez rozciągnięcia. `bend`: ile z garbu (martwy na ziemi
+## leży płasko, corpse3d.gd `fall_back`).
+func _morph_bones(w: float, bend := 1.0) -> void:
 	if w < 0.001 or _sk == null:
 		return
 	var s := 1.0 + MORPH_ARM * w
@@ -10015,12 +10018,12 @@ func _morph_bones(w: float) -> void:
 	# sylwetka, której nie ma żaden gracz (raport Mimik-AAA etap 2): garb, głowa wysunięta na długiej szyi, twarz przed siebie, długie palce.
 	# Szyja i palce rosną przesunięciem następnej kości, nie skalą, więc skóra się rozciąga, a głowa i paznokcie nie
 	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()      # oś barków: ciało może właśnie leżeć albo się skręcać
-	_rot_world(_b["Spine1"], lr, -deg_to_rad(MORPH_HUNCH.x) * w)
-	_rot_world(_b["Spine2"], lr, -deg_to_rad(MORPH_HUNCH.y) * w)
-	_rot_world(_b["Neck"], lr, -deg_to_rad(MORPH_HUNCH.z) * w)
-	_rot_world(_b["Head"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y + MORPH_HUNCH.z) * w)
+	_rot_world(_b["Spine1"], lr, -deg_to_rad(MORPH_HUNCH.x) * w * bend)
+	_rot_world(_b["Spine2"], lr, -deg_to_rad(MORPH_HUNCH.y) * w * bend)
+	_rot_world(_b["Neck"], lr, -deg_to_rad(MORPH_HUNCH.z) * w * bend)
+	_rot_world(_b["Head"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y + MORPH_HUNCH.z) * w * bend)
 	for side in ["Left", "Right"]:
-		_rot_world(_b[side + "Arm"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y) * w)      # ręce wiszą dalej tak, jak je ustawiła poza
+		_rot_world(_b[side + "Arm"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y) * w * bend)      # ręce wiszą dalej tak, jak je ustawiła poza
 	_sk.set_bone_pose_position(_b["Head"], _sk.get_bone_rest(_b["Head"]).origin * (1.0 + MORPH_NECK * w))
 	if _fingers.is_empty():
 		for i in _sk.get_bone_count():
@@ -10087,13 +10090,11 @@ func _drop_gear() -> void:
 			var mat := mi.get_active_material(i)
 			if mat != null and mat in _mats:
 				mat = mat.duplicate() as Material          # leżący plecak to rzecz, nie Mimik: bez błysku trafień i sylwetki
-				(mat as ShaderMaterial).set_shader_parameter("sil", 0.0)
-				(mat as ShaderMaterial).set_shader_parameter("flare", 0.0)
-				(mat as ShaderMaterial).set_shader_parameter("mod", Vector4.ONE)
+				(mat as ShaderMaterial).set_shader_parameter("mod", _mod_k)
 				own_mats.append(mat)
 			if mat != null:
 				copy.set_surface_override_material(i, mat)
-		copy.layers = mi.layers & ~EYE_LIT_LAYER      # światło oczu Mimika (`eye_light`) go nie oświetla
+		copy.layers = mi.layers
 		var xf := _sk.global_transform * carry * mi.transform
 		parts.append([copy, xf])
 		var wb: AABB = xf * copy.mesh.get_aabb()
@@ -10117,7 +10118,6 @@ func _drop_gear() -> void:
 		copy.global_transform = pr[1]
 	for w in hung:
 		(w[0] as Node3D).reparent(_gear_drop, true)
-		_own_layers(w[0], _mesh.layers & ~EYE_LIT_LAYER)
 		_worn.erase(w)
 	var back := -signf(_face) if absf(_face) > 0.01 else -1.0         # za plecami
 	var lying := Basis(Vector3.BACK, deg_to_rad(80.0) * -back)
@@ -10140,8 +10140,26 @@ func _drop_gear() -> void:
 	tw.set_parallel(true)
 	tw.tween_property(_gear_drop, "global_position", floor_at, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(_gear_drop, "global_basis", lying, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	# obwódka i światło oczu schodzą z plecaka w trakcie upadku: zdjęte od razu gasiły go w mroku w jednej klatce
+	for m: ShaderMaterial in own_mats:
+		for u: String in ["sil", "flare"]:
+			var v0 = m.get_shader_parameter(u)
+			if v0 != null and float(v0) > 0.0:
+				tw.tween_method(func(v: float) -> void: m.set_shader_parameter(u, v), float(v0), 0.0, 0.45)
+	tw.chain().tween_callback(_own_layers.bind(_gear_drop, _mesh.layers & ~EYE_LIT_LAYER))
 	tw.chain().tween_interval(GEAR_DROP_S)
 	tw.chain().tween_callback(_gear_drop.queue_free)
+
+## Broń i plecak leżą w świecie widoku, a nie pod modelem, więc znikają razem z nim (zmiana mapy) i przy restarcie.
+func _free_drops() -> void:
+	for n in [_gear_drop, _gun_drop]:
+		if n != null and is_instance_valid(n):
+			(n as Node).queue_free()
+	_gear_drop = null
+	_gun_drop = null
+
+func _exit_tree() -> void:
+	_free_drops()
 
 ## Restart misji: Mimik znów udaje — sprzęt na plecach, bez nakładki; leżący plecak znika.
 func _morph_reset() -> void:
@@ -10152,9 +10170,7 @@ func _morph_reset() -> void:
 	_worn.clear()
 	_morph_w = 0.0
 	morph_overlay(0.0)
-	if _gear_drop != null and is_instance_valid(_gear_drop):
-		_gear_drop.queue_free()
-	_gear_drop = null
+	_free_drops()
 	_gear_dropped = false
 	if _model != null:
 		for m in _model.find_children("*", "MeshInstance3D", true, false):

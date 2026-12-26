@@ -1885,23 +1885,28 @@ func _sync_decoys(delta: float) -> void:
 		if d == null:
 			d = MimicDecoy.new()
 			add_child(d)
-			if not d.setup(n, lie, vi.get("mate")):
+			if not d.setup(n, lie, vi.get("mate"), int(vi.get("mate_id", 0))):
 				d.queue_free()
 				_mimics.erase(id)
 				continue
 			_decoys[id] = d
-		d.step(vi, delta, _rigs.has(d), absf((n as Node2D).global_position.x * PX - cam_x) < DECOY_NEAR_M, me.distance_to((n as Node2D).global_position))
+		d.step(vi, delta, _rigs.has(d), absf((n as Node2D).global_position.x * PX - cam_x) < DECOY_NEAR_M, me.distance_to((n as Node2D).global_position), _life < _spawn_burst_until)
 
 const DECOY_NEAR_M := 40.0                   ## m od środka kadru: dalej udawany gracz nie liczy pozy
 
 func _decoy_shown(id: int) -> bool:
 	return _decoys.has(id) and _rigs.has(_decoys[id]) and _decoys[id].ready_to_show()
 
+## Model gracza, którym rysuje się przebrany Mimik `id` (world_bars.gd: imię nad jego głową), albo null.
+func decoy_model(id: int) -> Node:
+	return _decoys[id].c3d if _decoy_shown(id) and not _decoys[id].dead else null
+
 func _drop_decoy(id: int) -> void:
 	if not _decoys.has(id):
 		return
 	var d: Node = _decoys[id]
 	_decoys.erase(id)
+	_char_wet.erase(d.get_instance_id())
 	_release_rig(d)
 	_rigs.erase(d)
 	d.queue_free()
@@ -1987,7 +1992,8 @@ func _sync_rigs() -> void:
 		_actor_contact(rig, p, actor)
 		if p is MimicDecoy:
 			actor.visible = p.ready_to_show()
-			(rig["contact"] as Node3D).visible = actor.visible and not p.dead
+			if not actor.visible:
+				(rig["contact"] as Node3D).visible = false
 		actor.basis = laid * Basis(Vector3.UP, float(c3.model_yaw))         # zwrot postaci: obrót z animacją (Char3D.TURN_TIME), nie odbicie lustrzane
 		# pusty magazynek: licznik jest własnością modelu broni (nowa broń, część albo nacięcie = nowy licznik od zera)
 		var pose = c3._parts_pose
@@ -2390,11 +2396,12 @@ func _sync_enemies(delta: float) -> void:
 		if bool(st["alive"]) and not alive:
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
-			if bool(info.get("gone", false)):
+			if bool(info.get("gone", false)) or st.has("lay"):              # `lay`: zginął, leżąc (`_lay_down`)
 				e.set("finished", true)                                    # zniszczone, zanim ten gracz dołączył (nest.gd): bez spóźnionej śmierci
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
+			st.erase("lay")
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
@@ -2448,7 +2455,7 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and e.call("fades") and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4; Żerca po posiłku: raport Zerca-AAA O8)
 			e.visible = false
-			st["off"] = not dying and not _decoys.has(id) and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
+			st["off"] = not dying and not (near and _mimics.has(id)) and not _decoys.has(id) and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
 		# biegną tylko zegary klipów i prędkości, więc po wejściu w kadr poza toczy się dalej. W walce na z1_m2 pozowano 46 wrogów
@@ -2572,23 +2579,27 @@ func _sync_enemies(delta: float) -> void:
 
 ## Demaskacja: model wroga staje w pozie, stroju i ze sprzętem udawanego gracza (stojący) albo ciała, które właśnie wstało.
 func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dictionary, pos: Vector3) -> void:
-	if bool(info.get("disguised", false)):
+	var alive := bool(info["alive"])
+	if bool(info.get("disguised", false)) and alive:
 		st.erase("taken")
 		return
 	if st.has("taken"):
 		return
+	if not alive and _lay_down(id, src, info, st):
+		return
 	var from: Node3D = null
 	if not _decoy_shown(id):
-		if not bool(info.get("from_corpse", false)) or float(info.get("rise", -1.0)) >= 0.0:
+		if alive and float(info.get("rise", -1.0)) >= 0.0:
 			return
-		for pr in [_downed.get(id), _corpses.get(src.get("_beh").corpse.get_instance_id()) if src.get("_beh").corpse != null else null]:
-			if pr is Array and pr[1] != null and is_instance_valid(pr[1]) and float(pr[1].get("rise_u")) >= 0.0:
-				from = pr[1]
+		from = _mimic_body(id, src)
+		if from != null and float(from.get("rise_u")) < 0.0:
+			from = null
 	elif bool(info.get("rise_down", false)):
 		return                                                     # powalony najpierw wstaje (`_sync_downed`)
 	st["taken"] = true
 	if from == null and not _decoy_shown(id):
 		_drop_decoy(id)
+		_wear_mate(e, info)                                        # dołączający po demaskacji: nie widział przebrania, ale strój ma ten sam co u reszty
 		return
 	st["cz"] = 0.0                                                 # gracz stoi w płaszczyźnie gry, wróg przed nią: przechodzi tam płynnie
 	st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position)
@@ -2601,7 +2612,40 @@ func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dicti
 	st["wade"] = float(_rigs[d].get("wade", 0.0))
 	e.position.y = pos.y - float(st["wade"])
 	e.call("take_over", _free_gear(d), signf(float(d.c3d.px_flip)))
+	d.call("hand_aura")
 	_drop_decoy(id)
+
+## Leżące ciało Mimika `id` (powalony kolega albo zwłoki), które widok ma zbudowane; null = brak.
+func _mimic_body(id: int, src: Node2D) -> Node3D:
+	var cp = src.get("_beh").corpse
+	for pr in [_downed.get(id), _corpses.get(cp.get_instance_id()) if cp != null and is_instance_valid(cp) else null]:
+		if pr is Array and pr[1] != null and is_instance_valid(pr[1]):
+			return pr[1]
+	return null
+
+const LAY_RISE := 0.8                        ## zabity przed tą częścią wstawania opada z powrotem; później stoi i pada jak każdy wróg
+
+## Mimik zginął, leżąc albo wstając: zostaje to samo ciało (corpse3d.gd `fall_back`), a model wroga się nie pokazuje. Bez tego trup z ziemi
+## w jednej klatce stawał na nogi i padał drugi raz.
+func _lay_down(id: int, src: Node2D, info: Dictionary, st: Dictionary) -> bool:
+	var c := _mimic_body(id, src)
+	if c == null or bool(info.get("gone", false)) or float(c.get("rise_u")) >= LAY_RISE or _decoys.has(id) and not _decoys[id].dead:
+		return false
+	if _decoy_shown(id):
+		c.position = Level3D.px_to_m(src.global_position)
+		c.call("lie_like", _free_gear(_decoys[id]))
+	_drop_decoy(id)
+	c.call("fall_back", float(info.get("since_reveal", -1.0)))
+	st["taken"] = true
+	st["lay"] = true
+	return true
+
+## Strój kolegi, którego Mimik udaje, na modelu `m` tej samej postaci (corpse3d.gd, enemy3d.gd).
+func _wear_mate(m: Node3D, info: Dictionary) -> void:
+	var mate = info.get("mate")
+	var c3 = mate.get("c3d") if mate != null and is_instance_valid(mate) else null
+	if c3 != null and is_instance_valid(c3) and c3.ready_ok and String(info.get("outfit_model", "")).get_file().get_basename() == String(c3._char_name):
+		m.call("take_look", c3._char_node)
 
 ## Wspólna przestrzeń zwłok widoku (enemy_ragdoll.gd `Space`): zajętość kafli z poziomu (`cell_shape`: lite kafle, pomosty) i lista
 ## ciał, które opierają się o siebie. Świat 3D widoku leży w początku układu, płaszczyzna gry: x = px · PX, y = −px · PX.
@@ -10927,6 +10971,12 @@ func _sync_corpses() -> void:
 		var c: Node3D = pr[1]
 		var mm = pr[0].get("mimic")
 		var vi: Dictionary = mm.view_info() if mm != null and is_instance_valid(mm) else {}
+		if bool(c.get("fallen")):
+			if not vi.is_empty() and not bool(vi["alive"]):
+				c.visible = bool(c.call("lie_dead", get_process_delta_time())) and absf(c.position.x - cam_x) < CORPSE_CULL_M
+				continue
+			c.call("end_rise")                                                  # restart misji
+			c.position = Vector3(c.position.x, Level3D.px_to_m(pr[0].global_position).y, CORPSE_Z)
 		var rise := float(vi.get("rise", -1.0)) if not bool(vi.get("rise_down", false)) else -1.0      # powalony kolega wstaje w `_sync_downed`; ciało `Y` obok zostaje ukryte
 		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and (bool(pr[0].present()) or rise >= 0.0)
 		if c.visible and bool(pr[0].searched) != bool(c.searched):
@@ -10961,13 +11011,16 @@ func _sync_downed() -> void:
 		var rise := float(vi.get("rise", -1.0)) if bool(vi.get("rise_down", false)) else -1.0      # zwłoki wstają w `_sync_corpses`
 		var lying := bool(vi.get("as_downed", false))
 		var model := String(vi.get("outfit_model", ""))
+		if not bool(vi["alive"]) and pr[1] != null and is_instance_valid(pr[1]) and bool(pr[1].get("fallen")):
+			pr[1].visible = bool(pr[1].call("lie_dead", get_process_delta_time())) and absf(pr[1].position.x - cam_x) < CORPSE_CULL_M
+			continue
 		if not lying and rise < 0.0:
 			if pr[1] != null and is_instance_valid(pr[1]):
 				(pr[1] as Node).queue_free()
 			_downed.erase(id)                                   # wstał albo wrócił do przebrania stojącego (koniec co-op)
 			continue
 		var c: Node3D = pr[1] if pr[1] != null and is_instance_valid(pr[1]) else null
-		if c != null and lying and bool(c.get("liked")):
+		if c != null and lying and (bool(c.get("liked")) or bool(c.get("fallen"))):
 			c.queue_free()                                      # restart misji: ciało po wstaniu jest już bez sprzętu
 			c = null
 		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
@@ -10985,6 +11038,7 @@ func _sync_downed() -> void:
 			_set_layer(c, LAYER_WORLD)
 			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(c)
+			_wear_mate(c, vi)
 			pr[1] = c
 			pr[2] = model
 		if c == null:
@@ -12970,7 +13024,7 @@ func _scan_lights() -> void:
 		# aura gracza (ciepła poświata 6 m): w 3D słabsza niż zwykłe światło omni i bez cieni — ta sama plama widoczności wokół gracza co w 2D
 		if li.get_parent() != null and li.get_parent().get("static_display") == true and _item_scene("lamp") != null:
 			continue                                      # broń na stojaku: oświetla ją lampa nad stojakiem, nie kolorowa poświata pickupu
-		var is_aura: bool = li.get_parent() is CharacterBody2D and not li.is_cone and (li.get_parent() as Node).is_in_group("players")
+		var is_aura: bool = li.has_meta("aura") or li.get_parent() is CharacterBody2D and not li.is_cone and (li.get_parent() as Node).is_in_group("players")      # `aura`: udawany gracz (mimic_decoy.gd)
 		var is_pickup: bool = li.get_parent() != null and (li.get_parent() as Node).is_in_group("pickups")
 		var id := li.get_instance_id()
 		keep[id] = true

@@ -4,11 +4,13 @@ extends "res://tools/test_mimic_view.gd"
 ## przejmuje kości, strój i sprzęt, bez skoku kości przez całą przemianę. Potem ma inną sylwetkę, stoi przodem do gracza, zanim ruszy
 ## (także do gracza za plecami), a kilof i plecak spadają. Restart i śmierć od jednego strzału w przebraniu nie zostawiają drugiego ciała.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927
-const JUMP := 3.2            ## px na klatkę: najwięcej, o ile kość rusza się w przemianie względem ciała
+const JUMP := 3.0            ## px na klatkę: najwięcej, o ile kość rusza się w przemianie względem ciała
+const SWING := 0.75          ## dłonie w ostatniej 0,1 s przemiany sięgają już do chwytu (zamach narasta przez 3 klatki): próg 4 px
 const BONES := ["Head", "Spine2", "Hips", "LeftHand", "RightHand", "LeftFoot", "RightFoot"]
 var _bot: Node2D
 var _side := -1.0
 var _gap := 90.0
+var _mate_at := -400.0        ## px bota od Mimika, licząc od strony gracza
 
 func _initialize() -> void:
 	(load("res://scripts/sprites.gd") as Script).set("char3d", true)
@@ -18,7 +20,7 @@ func _place() -> void:
 	super()
 	_p.global_position = _e.global_position + Vector2(_gap * _side, -0.5)
 	if _bot != null:
-		_bot.global_position = _e.global_position + Vector2(-400.0 * _side, -0.5)
+		_bot.global_position = _e.global_position + Vector2(_mate_at * _side, -0.5)
 		_bot.velocity = Vector2.ZERO
 
 func _frames(n: int) -> void:
@@ -59,6 +61,7 @@ func _reveal(n: int, pos := true) -> Array:
 		x = _e.global_position.x
 		for k in BONES:
 			var d: float = (now[k] - was[k] - Vector3(dx, 0.0, 0.0)).length()
+			if k.ends_with("Hand") and float(_e._beh._view_since) > 0.8: d *= SWING
 			if d > top[0]: top = [snappedf(d, 0.01), k, i]
 		was = now
 	return [bad, top, last]
@@ -86,7 +89,8 @@ func _mode(m: String) -> void:
 	_gap = 90.0
 	await _frames(20)
 
-func _run() -> void:
+## Misja z graczem, botem i jednym Mimikiem `Y`; `false`, gdy czegoś brakuje.
+func _ready_map() -> bool:
 	for i in 1500:
 		await process_frame
 		_v = _m.get_node_or_null("View3D")
@@ -100,12 +104,21 @@ func _run() -> void:
 	if _e == null or _v == null or _p == null or _bot == null:
 		_ok(false, "Mimik, bot i widok 3D na mapie")
 		quit(1)
-		return
+		return false
 	root.get_node("Director").set_process(false)
 	for n in get_nodes_in_group("enemies"):
 		if n != _e: n.queue_free()
 	_p.set_physics_process(false)
 	_bot.set_physics_process(false)
+	return true
+
+func _done(tag: String) -> void:
+	_ok(_errors.list.is_empty(), "bez błędów skryptów %s" % str(_errors.list.slice(0, 3)))
+	print("[%s] %s" % [tag, "PASS" if _fails == 0 else "FAIL (%d)" % _fails])
+	root.get_node("Audio").quit_game(0 if _fails == 0 else 1)
+
+func _run() -> void:
+	if not await _ready_map(): return
 	await _mode("stand")
 	# stojący
 	var d := _dec()
@@ -177,7 +190,6 @@ func _run() -> void:
 	await _frames(40)
 	_ok(_bodies().size() == 1, "restart powalonego: jedno ciało")
 	_side = -1.0
+	_mate_at = -45.0                          # bot bliżej, po drugiej stronie: klient obraca Mimika do celu z serwera, nie do najbliższego
 	await _late(true)
-	_ok(_errors.list.is_empty(), "bez błędów skryptów %s" % str(_errors.list.slice(0, 3)))
-	print("[MIMIC-DECOY] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
-	root.get_node("Audio").quit_game(0 if _fails == 0 else 1)
+	_done("MIMIC-DECOY")

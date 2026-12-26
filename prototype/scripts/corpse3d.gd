@@ -70,6 +70,12 @@ const RISE_SAMPLES := 48
 static var _arc_of := {}                         ## model → `_rise_arc`
 var _lie_pos := {}
 var bare := []                                   ## kość → [obrót, miejsce, skala] w `rise` przed przemianą (enemy3d.gd `adopt`)
+var fallen := false                              ## zabity, leżąc albo wstając: opada i zostaje na ziemi (`fall_back`)
+var _fallen_t := 0.0
+var _fall_from := 1.0                            ## `rise_u` w chwili śmierci
+const FALL_BACK := 0.45                          ## s opadania z pełnego wstania
+const FALL_SINK_M := 0.6                         ## m zapadania
+const FALL_LIE := 4.0                            ## s leżenia, zanim ciało zapadnie się w ziemię jak u innych wrogów
 var liked := false                               ## poza i strój z udawanego powalonego (`lie_like`)
 var _lie_braid := -1                             ## kość nasady warkocza ułożonego z DOWNED_BRAID (−1 = brak)
 var lit_w := 0.0                                 ## wygładzone `lit` (połysk oczu)
@@ -381,7 +387,7 @@ func rise(u: float, since: float) -> void:
 	for i in _sk.get_bone_count():
 		bare.append([_sk.get_bone_pose_rotation(i), _sk.get_bone_pose_position(i), _sk.get_bone_pose_scale(i)])
 	var w := morph_weight(since)
-	_morph_bones(w)
+	_morph_bones(w, rise_u / _fall_from if fallen else 1.0)
 	morph_overlay(w)
 	_settle()
 	if liked:
@@ -406,10 +412,33 @@ func lie_like(c3: Node2D) -> void:
 		_lie_pos[i] = _sk.get_bone_pose_position(i)
 	take_gear(c3)
 
+## Mimik zginął, zanim wstał: ciało opada tą samą drogą, a obwódka i oczy gasną. `since` — chwila przemiany, w której zginął.
+func fall_back(since: float) -> void:
+	fallen = true
+	_fallen_t = 0.0
+	_fall_from = maxf(rise_u, 0.001)
+	rise(maxf(rise_u, 0.0), since)
+	for e in _mimic_eyes:
+		e.visible = false
+
+## Klatka zabitego; `false`, gdy ciało już się zapadło.
+func lie_dead(delta: float) -> bool:
+	_fallen_t += delta
+	var sink := smoothstep(FALL_LIE, FALL_LIE + CORPSE_SINK, _fallen_t)
+	if sink >= 1.0:
+		return false
+	if _fallen_t <= FALL_BACK + 0.1:
+		rise(move_toward(rise_u, 0.0, delta / FALL_BACK), _rise_since)
+		for e in _mimic_eyes:
+			e.visible = false
+	elif sink > 0.0:
+		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
+	return true
+
 ## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
 func _rise_glow(since: float) -> void:
 	var cfg: Dictionary = SPEC["mimik"]
-	var k := HOLD_GLOW * morph_glow(since)
+	var k := HOLD_GLOW * morph_glow(since) * (1.0 - smoothstep(0.0, FALL_BACK, _fallen_t) if fallen else 1.0)
 	for sm in _mats:
 		(sm as ShaderMaterial).set_shader_parameter("flare", k * float(cfg["flare"]))
 	if _eye_light == null:
@@ -425,6 +454,7 @@ func _rise_glow(since: float) -> void:
 
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
+	fallen = false
 	_rise_glow(-1.0)
 	_eye_layer(pose_id == "downed")
 	morph_overlay(0.0)

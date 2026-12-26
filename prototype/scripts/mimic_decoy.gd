@@ -10,11 +10,14 @@ extends Node2D
 const Char3D := preload("res://scripts/char3d.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
+const Lights := preload("res://scripts/lights.gd")
+const Player := preload("res://scripts/player.gd")
 
 const AIM_DOWN := 55.0          ## °: lufa pod poziomem — żaden gracz tak nie stoi z bronią (GDD §7.1)
 const LIT_BREATH := 2.4         ## oddech w snopie względem gracza w spoczynku
 const FALL_STEPS := 150         ## kroków po 1/60 s, w których powalony dochodzi do leżenia, zanim go widać
-const FALL_PER_FRAME := 5       ## najwyżej tyle z nich na klatkę (krok ragdolla to ok. 1 ms)
+const FALL_PER_FRAME := 5       ## najwyżej tyle z nich na klatkę (krok ragdolla to ok. 1 ms); pod planszą mapy wszystkie naraz
+const AURA_OUT := 0.3           ## s gaśnięcia światła pod nogami po demaskacji
 const DRESS_EVERY := 0.5        ## s między porównaniami stroju z kolegą
 const KEEP_PX := 300.0          ## px: bliżej lokalnego gracza strój się nie zmienia (jak enemy_mimic.gd DOWNED_CLEAR_PX)
 
@@ -34,9 +37,10 @@ var _lit := 0.0
 var _lit_s := 0.0
 var _breath := 0.0
 var _breath_t := 0.0
-var _mate_was: Object = null
+var aura: Lights.GameLight      ## to samo światło pod nogami co u gracza (player.gd `_aura`)
+var _pick := -1                 ## wybór kolegi, w którego jest ubrany (enemy_mimic.gd `mate_id`)
 var _dress_t := 0.0
-var _probe_q := PhysicsRayQueryParameters2D.create(Vector2.ZERO, Vector2.ZERO, 1 | 16)
+var _probe_q := PhysicsRayQueryParameters2D.create(Vector2.ZERO, Vector2.ZERO)
 
 func max_hp() -> int:
 	return hp
@@ -47,19 +51,25 @@ func deck_dx(_car: Node) -> float:
 func _anim_grounded() -> bool:
 	return true
 
-func setup(mimic: Node2D, lie: bool, mate: Node) -> bool:
+func setup(mimic: Node2D, lie: bool, mate: Node, pick: int) -> bool:
 	src = mimic
 	dead = lie
 	name = "Decoy_" + String(mimic.name)
 	global_position = mimic.global_position
-	visible = false
 	c3d = Char3D.new()
+	c3d.visible = false                                        # rysuje go widok 3D
 	c3d.life_seed = hash(String(mimic.name)) & 0x7fffffff
 	add_child(c3d)
 	var o: Node2D = _char_of(mate)
 	if not c3d.setup(String(o._char_name) if o != null else "male_scav"):
 		return false
 	dress(mate)
+	_pick = pick if o != null or mate == null else -1
+	aura = Lights.make_light(Lights.radial(), Lights.BASE_M, Player.AURA_COL, Lights.AURA_ENERGY, true)
+	aura.position = Player.AURA_AT
+	aura.set_meta("aura", true)
+	aura.enabled = not lie                                    # powalony gracz nie świeci
+	add_child(aura)
 	return true
 
 static func _char_of(mate: Node) -> Node2D:
@@ -67,7 +77,6 @@ static func _char_of(mate: Node) -> Node2D:
 	return c if c != null and is_instance_valid(c) and c.ready_ok else null
 
 func dress(mate: Node) -> void:
-	_mate_was = mate
 	display_id = int(mate.get("display_id")) if mate != null and is_instance_valid(mate) else 1
 	c3d.dress_like(_char_of(mate))
 	if dead:
@@ -86,12 +95,17 @@ func ready_to_show() -> bool:
 
 ## Klatka przebrania. `vi` — `view_info` Mimika, `rigged` — model stoi już w świecie widoku, `near` — może być w kadrze, `far_px` — odległość
 ## lokalnego gracza.
-func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float) -> void:
+func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float, burst := false) -> void:
 	global_position = src.global_position
+	aura.energy = Lights.AURA_ENERGY * Lights.flicker_mult()
+	# strój idzie za imieniem (`mate_id`), więc zmieniają się razem. Kolega, który wyszedł z gry, nie zabiera go: przebranie zostaje
 	var mate = vi.get("mate")
+	var ready := _char_of(mate) != null
+	var pick := int(vi.get("mate_id", 0))
 	_dress_t -= delta
-	if far_px > KEEP_PX and _dress_t <= 0.0 and (mate != _mate_was or _char_of(mate) != null):
+	if pick != _pick and (ready or mate == null) or far_px > KEEP_PX and _dress_t <= 0.0 and ready:
 		_dress_t = DRESS_EVERY
+		_pick = pick
 		dress(mate)
 	if not near and ready_to_show():
 		return
@@ -104,7 +118,7 @@ func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float)
 	var lit_to := float(vi.get("lit", 0.0))
 	_lit = move_toward(_lit, lit_to, delta / (0.3 if lit_to > _lit else 0.6))
 	if dead:
-		_step_down(vi, delta, rigged, side)
+		_step_down(vi, delta, rigged, side, FALL_STEPS if burst else FALL_PER_FRAME)
 	else:
 		c3d.chest_k = LIT_BREATH * _lit
 		var a := deg_to_rad(AIM_DOWN)
@@ -113,22 +127,39 @@ func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float)
 		_avert(_lit)
 	_place_glints()
 
-## Grunt pod stopą (px nad stopami ciała) — jak player.gd `_foot_probe`, dla Mimika na stopniu i zboczu.
+## Grunt pod stopą (px nad stopami ciała): te same zasięgi co player.gd `_foot_probe`, a kładka dopiero od wysokości stóp, więc ta nad głową
+## nie podnosi stopy.
 func _ground(dx: float) -> float:
-	_probe_q.from = global_position + Vector2(dx, -12.0)
-	_probe_q.to = global_position + Vector2(dx, 14.0)
+	var solid := _ray(dx, Player.FOOT_PROBE_UP, 1)
+	var deck := _ray(dx, 1.0, Player.PLATFORM_MASK)
+	return deck if is_nan(solid) or deck > solid else solid
+
+func _ray(dx: float, up: float, mask: int) -> float:
+	_probe_q.from = global_position + Vector2(dx, -up)
+	_probe_q.to = global_position + Vector2(dx, Player.FOOT_PROBE_DOWN)
+	_probe_q.collision_mask = mask
 	var h := src.get_world_2d().direct_space_state.intersect_ray(_probe_q)
 	return NAN if h.is_empty() else global_position.y - (h["position"] as Vector2).y
 
-func _step_down(vi: Dictionary, delta: float, rigged: bool, side: float) -> void:
+## Demaskacja: światło pod nogami zostaje przy Mimiku i gaśnie, zamiast zniknąć w jednej klatce.
+func hand_aura() -> void:
+	if not aura.enabled:
+		return
+	aura.reparent(src)
+	var tw := aura.create_tween()
+	tw.tween_property(aura, "energy", 0.0, AURA_OUT)
+	tw.tween_callback(aura.queue_free)
+	aura = null
+
+func _step_down(vi: Dictionary, delta: float, rigged: bool, side: float, steps: int) -> void:
 	c3d.terrain(global_position.y, Callable())
 	if not rigged:                                            # ragdoll liczy się w układzie aktora, więc upadek dopiero w świecie widoku
 		c3d.update(delta, "idle", side, Vector2(side, 0.0))
 		return
 	if settled < FALL_STEPS:
-		for i in FALL_PER_FRAME:
+		for i in steps:
 			c3d.update(1.0 / 60.0, "down", side, Vector2(side, 0.0))
-		settled += FALL_PER_FRAME
+		settled += steps
 		return
 	c3d.update(delta, "down", side, Vector2(side, 0.0))
 	_lit_s = _lit_s + delta if _lit > 0.5 else 0.0
