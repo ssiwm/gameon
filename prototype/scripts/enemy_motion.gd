@@ -9,6 +9,10 @@ const TIMING := {"smash": [0.60, 0.76], "cleave": [0.50, 0.70], "cleave_low": [0
 	"snatch": [0.40, 0.56], "bite": [0.28, 0.42], "snap": [0.28, 0.42], "rake": [0.28, 0.42], "dive": [0.20, 0.40], "charge": [0.70, 0.25], "throw": [0.80, 0.52], "throw_boulder": [0.60, 0.52], "landing": [0.0, 0.24],
 	"roar": [0.05, 0.80], "butcher_roar": [0.05, 0.75], "shake": [0.05, 0.55], "charge_paw": [0.70, 0.25], "charge_butcher": [1.00, 0.25], "cower": [0.05, 1.75], "bait": [0.05, 0.42],
 	"rend": [0.05, 1.0], "rend_both": [0.05, 1.0], "ram": [0.05, 1.0]}
+## Żerca nad ofiarą: nachyleń na s tuż po porwaniu i na końcu czasu oraz s przed końcem, w których je. Wspólne dla obrazu (enemy3d.gd) i dźwięku
+## (enemy_devourer.gd), żeby wdech szedł w parze z nachyleniem.
+const BEND_RATE := Vector2(0.25, 1.1)
+const EAT_LAST := 3.2
 ## Klipy z odbicia lewo–prawo innego klipu (`keys_of`): te same klucze i czasy, strony ciała zamienione.
 const MIRRORS := {"rend_l": "rend", "ram_l": "ram", "cower_l": "cower", "claw_l": "claw"}
 ## Poprawki kanałów w odbiciu (mnożnik), gdy model nie jest symetryczny: lewa goleń Stalkera jest o 3% dłuższa od prawej i przy nodze złożonej
@@ -310,6 +314,10 @@ const KEYS := {
 ## Kanały z osobną prawą i lewą stroną.
 const SIDED := ["hR", "hL", "fR", "fL", "wristR", "wristL", "toeR", "toeL", "elbowR", "elbowL"]
 static var _library: AnimationLibrary
+
+## Ile nachyleń Żerca zaczął do `t` s od porwania z całych `whole` s (ułamek = faza trwającego).
+static func feast_turns(t: float, whole: float) -> float:
+	return BEND_RATE.x * t + (BEND_RATE.y - BEND_RATE.x) * clampf(t / whole, 0.0, 1.0) * t * 0.5
 
 static func action(kind: String) -> String:
 	return String(KIND.get(kind, ""))
