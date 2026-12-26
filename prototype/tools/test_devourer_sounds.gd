@@ -4,7 +4,7 @@ extends SceneTree
 ## nachylenia i coraz częściej, posiłek w ostatnich sekundach tylko na stojąco, cios, ból, puszczenie ofiary i śmierć. W ukryciu tylko ostrzeżenie.
 ##   godot --headless --path prototype -s tools/test_devourer_sounds.gd     → ostatni wiersz: [DEVOURER-SOUNDS] PASS / FAIL
 const DT := 1.0 / 60.0
-const FAMS := {"take": 2, "warn": 1, "windup": 3, "swing": 3, "hurt": 3, "skull": 2, "sniff": 3, "eat": 2, "haul": 4, "free": 2, "death": 2}
+const FAMS := {"take": 2, "warn": 1, "swing": 3, "hurt": 3, "skull": 2, "sniff": 3, "eat": 2, "haul": 4, "free": 2, "death": 2}
 const WHOLE := 20.0
 const Motion := preload("res://scripts/enemy_motion.gd")
 class Errors extends Logger:
@@ -174,7 +174,9 @@ func _data() -> void:
 				bad.append(key + ": brak pliku")
 		if not A.Manifest.CAPTIONS.has(fam) or not pl.contains("\"%s\",\"[" % A.Manifest.CAPTIONS[fam][0]):
 			bad.append("%s: brak napisu albo tłumaczenia" % fam)
-	_ok(bad.is_empty() and used.size() == FAMS.size(), "dane: własne rodziny, warianty, napisy z tłumaczeniem %s" % [bad])
+	if Defs.voice("zerca", "attack") != ["trzosek_attack", 3, -4.0, 0.7] or used.size() != FAMS.size() + 1:      # zapowiedź: jedyny pożyczony głos (wybór autora)
+		bad.append("głosy: %s" % [used])
+	_ok(bad.is_empty(), "dane: własne rodziny, warianty, napisy z tłumaczeniem %s" % [bad])
 	var rifle: int = A._voice("m83_shot_1")[0]
 	_ok(int(A._voice("zerca_take_1")[0]) > rifle and int(A._voice("zerca_death_1")[0]) > rifle and int(A._voice("zerca_free_1")[0]) > rifle and int(A._voice("zerca_eat_1")[0]) > rifle
 		and int(A._voice("zerca_sniff_1")[0]) > int(A._voice("zerca_hurt_1")[0]), "dane: porwanie, śmierć, puszczenie i posiłek nie giną w strzelaninie")
@@ -293,16 +295,16 @@ func _fight(client: bool) -> void:
 			e.hit_zone = zone
 			e._present_tick(DT)
 	tick.call(true, 0)
-	_ok(_heard() == ["zerca_windup"], "%s, zapowiedź ciosu: %s" % [who, _heard()])
+	_ok(_heard() == ["trzosek_attack"], "%s, zapowiedź ciosu: %s" % [who, _heard()])
 	tick.call(true, 1)
-	_ok(_heard() == ["zerca_windup"], "%s, trafiony w zapowiedzi: słychać dalej zapowiedź %s" % [who, _heard()])
+	_ok(_heard() == ["trzosek_attack"], "%s, trafiony w zapowiedzi: słychać dalej zapowiedź %s" % [who, _heard()])
 	e.visual_attack_seq += 1
 	tick.call(false, 1)
 	_ok(_heard().has("zerca_swing") and _heard(true).is_empty(), "%s, cios: %s" % [who, _heard()])
 	_quiet()
 	tick.call(true, 1)
 	tick.call(false, 1)
-	_ok(_heard().is_empty() and _heard(true) == ["zerca_windup"], "%s, przerwana zapowiedź cichnie: %s" % [who, _heard(true)])
+	_ok(_heard().is_empty() and _heard(true) == ["trzosek_attack"], "%s, przerwana zapowiedź cichnie: %s" % [who, _heard(true)])
 	_quiet()
 	tick.call(false, 2)
 	_ok(_heard() == ["zerca_hurt"], "%s, trafiony w ciało: %s" % [who, _heard()])
@@ -474,6 +476,7 @@ func _release(client: bool) -> void:
 		_quiet()
 	_client(false)
 
+## Zapowiedź to dawny głos z wyboru autora (Trzosek niżej): na każdym poziomie trudności brzmi tak samo.
 func _tempo() -> void:
 	var keep: int = Diff.level
 	for lv in [0, 1, 2]:
@@ -484,7 +487,7 @@ func _tempo() -> void:
 		e._windup = 0.4 * k
 		e._windup_duration = 0.4 * k
 		e._present_tick(DT)
-		_ok(absf(_of("zerca_windup", "pitch") * k - 1.0) < 0.08, "poziom %d: wdech × %.2f przy zamachu %.2f s" % [lv, _of("zerca_windup", "pitch"), 0.4 * k])
+		_ok(absf(_of("trzosek_attack", "pitch") - 0.7) < 0.06, "poziom %d: zapowiedź × %.2f" % [lv, _of("trzosek_attack", "pitch")])
 		e.free()
 		_quiet()
 	Diff.level = keep
@@ -502,11 +505,11 @@ func _order() -> void:
 	a.hit_seq += 1
 	a._beh.carry_t = 3.3                                        # w tej samej klatce zaczyna nachylenie
 	a._present_tick(DT)
-	_ok(_heard() == ["zerca_hurt", "zerca_sniff", "zerca_windup"] and _heard(true).is_empty(), "trafiony w chwili nachylenia: słychać ból i wdech, sąsiad gra dalej %s" % [_heard()])
+	_ok(_heard() == ["trzosek_attack", "zerca_hurt", "zerca_sniff"] and _heard(true).is_empty(), "trafiony w chwili nachylenia: słychać ból i wdech, sąsiad gra dalej %s" % [_heard()])
 	a._beh.carrying = false
 	a._die()
 	a._present_tick(DT)
-	_ok(_heard().has("zerca_windup") and not _heard().has("zerca_hurt") and not _heard().has("zerca_sniff"), "zabity ucisza tylko siebie %s" % [_heard()])
+	_ok(_heard().has("trzosek_attack") and not _heard().has("zerca_hurt") and not _heard().has("zerca_sniff"), "zabity ucisza tylko siebie %s" % [_heard()])
 	a.free()
 	b.free()
 	_quiet()

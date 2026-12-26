@@ -4837,7 +4837,7 @@ const GOLDEN := {
 	"wolek": {"xp": 12, "scrap": 6, "supply": 0.35, "ammo": 0.6, "health": 0.75, "voice": ["wolek_attack", 2, -3.0, 1.0]},
 	"kaplan": {"xp": 40, "scrap": 15, "supply": 0.5, "ammo": 0.5, "health": 1.0, "voice": ["slepiec_attack", 2, -3.0, 0.8]},
 	"rzeznik": {"xp": 40, "scrap": 25, "supply": 0.6, "ammo": 0.7, "health": 1.0, "voice": ["rzeznik_heave", 2, -0.5, 1.0]},     # etap 5 Rzeznik-AAA: stęk zamachu, było rzeznik_roar
-	"zerca": {"xp": 30, "scrap": 20, "supply": 0.3, "ammo": 0.3, "health": 0.5, "voice": ["zerca_windup", 3, -3.0, 1.0]},     # etap 5 Zerca-AAA: własny wdech, było trzosek_attack
+	"zerca": {"xp": 30, "scrap": 20, "supply": 0.3, "ammo": 0.3, "health": 0.5, "voice": ["trzosek_attack", 3, -4.0, 0.7]},     # zapowiedź: dawny głos z wyboru autora (Zerca-AAA etap 5)
 }
 
 ## Jedno źródło danych rodzaju: komplet pól, wartości jak przed przeniesieniem, głosy istnieją w manifeście dźwięku, każdy rodzaj ma model 3D.

@@ -83,6 +83,10 @@ func _host_side() -> void:
 	z._beh.carry_t = 19.95
 	_check(await _until(func() -> bool: return z._sp == 2, 2.0), "po posiłku Żerca się chowa")
 	await create_timer(3.0).timeout
+	z._beh._empty_t = 90.0                              # długo nie czuł krwi: odchodzi i u klientów (1.7.1069)
+	root.get_node("Director")._cleanup(_humans(false))
+	await create_timer(3.0).timeout
+	_check(_devourer() == null, "Żerca odszedł")
 
 func _hold(z: Node2D, to: Vector2) -> void:
 	z._beh._way_queue = []
@@ -94,19 +98,25 @@ func _hold(z: Node2D, to: Vector2) -> void:
 func _snatch(v: Node2D, z: Node2D, lay: Vector2, heard: Dictionary) -> void:
 	var held := 0.0
 	var top := 0.0
+	var calm := 0.0                                      # s od ostatniej przyciętej klatki
+	var seen := 0
 	var was: Vector2 = lay
 	var last := Time.get_ticks_usec()
 	var t0 := Time.get_ticks_usec()
 	while Time.get_ticks_usec() - t0 < 1200000 and is_instance_valid(z):
 		var at: Vector2 = v.view_pos()
 		var now := Time.get_ticks_usec()
-		top = maxf(top, at.distance_to(was) / maxf((now - last) / 1e6 * 60.0, 1.0))      # na klatkę 60 kl./s: trzy procesy naraz gubią klatki
+		var dt := (now - last) / 1e6
+		calm = 0.0 if maxf(dt, root.get_process_delta_time()) > 0.05 else calm + dt
+		if calm > 0.15:                                     # po przycięciu (trzy procesy naraz) obraz nadrabia ok. 20 px w jednej krótkiej klatce: to nie przeskok
+			top = maxf(top, at.distance_to(was) / maxf(dt * 60.0, 1.0))
+			seen += int(at != was)
 		last = now
 		if at.distance_to(lay) < 1.5: held = (Time.get_ticks_usec() - t0) / 1e6
 		was = at
 		for f: String in _voices(): heard[f] = true          # krzyk porwania trwa tyle, co ta próba
 		await process_frame
-	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s" % [held, top])
+	_check(held > 0.1 and top < 5.0, "chwyt: ofiara leży na miejscu %.2f s, potem najwyżej %.1f px na klatkę 60 kl./s (klatek w ruchu %d)" % [held, top, seen])
 
 ## Głosy Żercy, które słychać (etap 5).
 func _voices() -> Array:
@@ -157,7 +167,7 @@ func _client_side() -> void:
 		await process_frame
 		var dt := (Time.get_ticks_msec() - now) / 1000.0
 		now = Time.get_ticks_msec()
-		if not is_instance_valid(v) or not is_instance_valid(z): break
+		if not is_instance_valid(v) or not is_instance_valid(z) or not v.is_inside_tree(): break
 		if v.is_multiplayer_authority(): v.bleed_left = 90.0
 		v.view_pos()
 		for f: String in _voices():
@@ -198,4 +208,5 @@ func _client_side() -> void:
 	_check(loud == 0, "schowany milknie (klatek z głosem %d)" % loud)
 	if bled == 0: print("[DEVOURER-CLIENT] %s: schowania przed zwolnieniem nie sprawdzono, obie wiadomości przyszły razem" % _role)
 	else: print("[DEVOURER-CLIENT] %s: schowany przed zwolnieniem przez %d klatek" % [_role, bled])
-	_check(z._sp == 2 and leak == 0, "schowany po posiłku: nic nie pokazuje, gdzie jest (klatek z przeciekiem %d)" % leak)
+	_check(is_instance_valid(z) and z._sp == 2 and leak == 0, "schowany po posiłku: nic nie pokazuje, gdzie jest (klatek z przeciekiem %d)" % leak)
+	_check(await _until(func() -> bool: return _devourer() == null, 8.0), "Żerca odszedł: nie ma go też u klienta")

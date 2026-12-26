@@ -1254,20 +1254,6 @@ def build_enemies() -> None:
 
     _rzeznik()
 
-    # Żerca: chwyt — mokre łapnięcie, chrzęst i gardłowy skrzek ujawnienia
-    for i in range(2):
-        r = Rng(0xEE00 + i * 5303)
-        n = sec(1.1)
-        T = n / SR
-        f0 = d.env_pts(n, [(0, 240), (.06, 520 + 40 * i), (.4, 400), (T, 180)])
-        v = _voice(n, f0, r, (("e", 1.0), ("gutt", .7)), jitter=.06, shimmer=.45, breath=.6, rough_hz=36.0 + 4 * i, rough=.7, bw=7.0)
-        env = d.env_pts(n, [(0, 0), (.02, 1), (.4, .7), (T, 0)])
-        grab = d.sweep(d.colored(ms(200), r, .8), "bp", d.glide_exp(1500, 450, ms(200), .05), 2.2) * d.env_perc(ms(200), .003, .05)
-        crunch = tick(r, vary(r, 2400, .15), 1.0, 40, .008) * .6
-        x = d.mix([(v * env, .9), (grab, .9), (crunch, .6, .02), (thump(.35, 90, 40, .06, .1), .6)], n)
-        x = d.saturate(x * 1.4, 2.6)
-        finalize("zerca_grab_%d" % (i + 1), d.reverb(x, ir("close"), wet=.2, keep_len=True), lufs=-11.0, fade_out_ms=100)
-
     # Żerca ukryty: ledwo słyszalny sygnał przy tropieniu — suchy szelest i niski, mokry oddech (jeden wariant, gra cicho)
     r = Rng(0xEF00)
     n = sec(1.6)
@@ -2026,23 +2012,25 @@ def _build_sleep() -> None:
         finalize("kaplan_sleep_%d" % (i + 1), d.reverb(x, ir("room"), wet=.18, keep_len=True), lufs=-22.0, fade_out_ms=150)
 
 
-def _zerca(wet: int = 0) -> None:
-    """Żerca (raport Zerca-AAA, etap 5): sucha powłoka z czaszką, która wciąga powietrze. Każdy głos ma ten sam rezonans pustej czaszki i terkot
-    szczęki. `wet` = 1: druga propozycja do odsłuchu, mokra gardziel z niższym warkotem. Czasy z obrazu (enemy3d.gd): w porwaniu łapy są na kostkach
-    po 0,13 s, a szarpnięcie po 0,4 s; zapowiedź ciosu trwa 0,4 s; je w ostatnich 3,2 s. Suchy sygnał, pogłos daje szyna świata."""
-    skull = ((410.0, 3.2, 1.0), (1040.0, 4.0, .75), (2380.0, 4.5, .40)) if not wet else ((330.0, 2.4, 1.0), (760.0, 3.0, .85), (1650.0, 3.5, .30))
-    down = 1.0 if not wet else .58
+def _zerca() -> None:
+    """Żerca (raport Zerca-AAA, etap 5): mokra gardziel z niskim warkotem i pustą czaszką w środku. Autor wybrał ją w odsłuchu 2026-12-26 dla
+    wszystkich głosów poza węszeniem i ciągnięciem (`dry`: sucha czaszka, terkot jak trzcina) oraz zapowiedzią ciosu, która zostaje dawna (Trzosek
+    niżej, enemy_defs.gd). Czasy z obrazu (enemy3d.gd): w porwaniu łapy są na kostkach po 0,13 s, a szarpnięcie po 0,4 s; je w ostatnich 3,2 s.
+    Suchy sygnał, pogłos daje szyna świata."""
+    wet_skull = ((330.0, 2.4, 1.0), (760.0, 3.0, .85), (1650.0, 3.5, .30))
+    dry_skull = ((410.0, 3.2, 1.0), (1040.0, 4.0, .75), (2380.0, 4.5, .40))
+    down = .58
 
-    def hollow(n, r, k=1.0):
-        """Powietrze przez pustą czaszkę: trzy rezonanse kości, drżące jak trzcina."""
+    def hollow(n, r, k=1.0, dry=False):
+        """Powietrze przez pustą czaszkę: trzy rezonanse kości."""
         src = d.pink(n, r)
-        flut = np.clip(1 + .30 * _norm_std(d.lp(d.white(n, r), 26 if not wet else 15)), .15, 2.0)
-        return _norm_std(sum(g * _norm_std(d.bp(src, f * k, q)) for f, q, g in skull) * flut)
+        flut = np.clip(1 + .30 * _norm_std(d.lp(d.white(n, r), 26 if dry else 15)), .15, 2.0)
+        return _norm_std(sum(g * _norm_std(d.bp(src, f * k, q)) for f, q, g in (dry_skull if dry else wet_skull)) * flut)
 
-    def growl(n, r, pts, rough=.7):
-        v = _voice(n, down * d.env_pts(n, pts), r, (("gutt", 1.0), ("u", .5), ("e", .30)) if not wet else (("gutt", 1.0), ("o", .8)),
-                   jitter=.07, shimmer=.5, breath=.5 if not wet else .12, rough_hz=27.0 if not wet else 13.0, rough=rough, bw=6.0)
-        if wet:                                               # bulgot: gardło zalane śliną otwiera się i zatyka
+    def growl(n, r, pts, rough=.7, dry=False):
+        v = _voice(n, (1.0 if dry else down) * d.env_pts(n, pts), r, (("gutt", 1.0), ("u", .5), ("e", .30)) if dry else (("gutt", 1.0), ("o", .8)),
+                   jitter=.07, shimmer=.5, breath=.5 if dry else .12, rough_hz=27.0 if dry else 13.0, rough=rough, bw=6.0)
+        if not dry:                                           # bulgot: gardło zalane śliną otwiera się i zatyka
             v = _norm_std(v) * np.clip(.25 + .9 * np.abs(_norm_std(d.lp(d.white(n, r), 13.0))), 0, 2.0)
         return _norm_std(v)
 
@@ -2051,10 +2039,10 @@ def _zerca(wet: int = 0) -> None:
         f = vary(r, f, .12)
         return g * (ring(r, (f, f * 2.31, f * 3.9), (.035, .022, .012), (1.0, .55, .3), dur=.09, jitter=.03) + .5 * np.pad(tick(r, f * 2.6, 2.0, 12, .002), (0, max(0, ms(90) - ms(12))))[:ms(90)])
 
-    def chatter(buf, r, t0, t1, gap, f, g):
+    def chatter(buf, r, t0, t1, gap, g):
         t = t0
         while t < t1:
-            _put(buf, bone(r, f) if not wet else 1.6 * _chew(r), t, g * r.uniform(.5, 1.0))
+            _put(buf, 1.6 * _chew(r), t, g * r.uniform(.5, 1.0))
             t += gap * r.uniform(.75, 1.3)
 
     def slime(n, r, t0, t1, dens):
@@ -2071,13 +2059,13 @@ def _zerca(wet: int = 0) -> None:
         grain = np.clip(.35 + .65 * np.abs(_norm_std(d.lp(d.white(n, r), 45.0))), 0, 2.4)
         return (_norm_std(d.bp(d.colored(n, r, .6), f, .7)) * grain + .8 * _norm_std(d.lp(d.colored(n, r, 1.1), 330.0))) * d.env_pts(n, env)
 
-    def save(key, i, dry, target, fade):
-        x = d.hp(dry, 45)
-        x = d.saturate(.32 * _norm_std(x), 1.5 if not wet else 1.9)
+    def save(key, i, x, target, fade, drive=1.9):
+        x = d.hp(x, 45)
+        x = d.saturate(.32 * _norm_std(x), drive)
         finalize("zerca_%s_%d" % (key, i + 1), d.lp(x, 9500.0), lufs=target, fade_in_ms=1.0, fade_out_ms=fade, trim=False)
 
     for i in range(2):                                        # porwanie: skrzek od pierwszej chwili, pazury w tkaninę, szarpnięcie ciała
-        r = Rng(0xEE40 + i * 5303 + wet * 977)
+        r = Rng(0xF211 + i * 5303)
         n = ms(1250)
         cry = growl(n, r, [(0, 150), (.05, 455 + 35 * i), (.16, 520), (.42, 395), (.60, 430), (1.0, 210), (1.25, 90)], .75)
         low = growl(n, r, [(0, 80), (.1, 118), (.6, 96), (1.25, 55)], .8)
@@ -2085,19 +2073,11 @@ def _zerca(wet: int = 0) -> None:
         _put(x, cloth(ms(210), r, [(0, 0), (.008, 1), (.06, .5), (.21, 0)], 2100.0), .13, 1.2)
         _put(x, thump(.30, 105, 42, .05, .09), .40, 5.0)
         _put(x, cloth(ms(380), r, [(0, 0), (.03, 1), (.16, .6), (.38, 0)]), .40, 1.1)
-        chatter(x, r, .66, 1.05, .055, 820.0 * down, 1.5)
+        chatter(x, r, .66, 1.05, .055, 1.5)
         save("take", i, x, -11.5, 90)
 
-    for i in range(3):                                        # zapowiedź ciosu: krótki wdech z terkotem szczęki, narasta do uderzenia
-        r = Rng(0xEE50 + i * 1871 + wet * 977)
-        n = ms(410)
-        x = (.9 * hollow(n, r, 1.0 + .05 * i) + .8 * growl(n, r, [(0, 88 + 6 * i), (.25, 150 + 12 * i), (.40, 205 + 10 * i)])) \
-            * d.env_pts(n, [(0, 0), (.05, .35), (.20, .5), (.36, 1.0), (.395, .7), (.41, 0)])
-        chatter(x, r, .03, .30, .048, 980.0 * down, .9)
-        save("windup", i, x, -17.0, 14)
-
     for i in range(3):                                        # cios: świst długich pazurów i kłapnięcie
-        r = Rng(0xEE60 + i * 1733 + wet * 977)
+        r = Rng(0xF231 + i * 1733)
         n = ms(290)
         x = np.zeros(n)
         for k in range(4):                                    # cztery pazury, jeden za drugim
@@ -2109,57 +2089,56 @@ def _zerca(wet: int = 0) -> None:
         save("swing", i, x, -17.0, 40)
 
     for i in range(3):                                        # ból: urwany skrzek na wydechu
-        r = Rng(0xEE70 + i * 1499 + wet * 977)
+        r = Rng(0xF241 + i * 1499)
         n = ms(360)
         x = (growl(n, r, [(0, 205), (.03, 330 + 30 * i), (.10, 235), (.36, 88)], .6) + .55 * hollow(n, r, 1.1)) * d.env_pts(n, [(0, 0), (.012, 1), (.09, .7), (.20, .22), (.36, 0)])
         save("hurt", i, x, -18.5, 60)
 
     for i in range(2):                                        # kula w czaszkę: głuchy stuk pustej kości i kłapnięcie żuchwy
-        r = Rng(0xEE80 + i * 1361 + wet * 977)
+        r = Rng(0xF251 + i * 1361)
         n = ms(420)
         x = .55 * growl(n, r, [(0, 260), (.05, 360 + 25 * i), (.16, 180), (.42, 80)], .6) * d.env_pts(n, [(0, 0), (.03, .8), (.12, .5), (.42, 0)])
         f = (610.0 + 40 * i) * down
         _put(x, ring(r, (f, f * 1.83, f * 3.1, f * 4.7), (.11, .07, .04, .02), (1.0, .7, .45, .3), dur=.26, jitter=.02), 0.0, 5.0)
         _put(x, burst(ms(30), r, 6500, 900, .006), 0.0, 2.2)
-        chatter(x, r, .11, .27, .06, 900.0 * down, 1.6)
+        chatter(x, r, .11, .27, .06, 1.6)
         save("skull", i, x, -16.5, 60)
 
     for i in range(3):                                        # nachylenie nad ofiarą: dwa łakome wdechy, drugi dłuższy
-        r = Rng(0xEE90 + i * 1277 + wet * 977)
+        r = Rng(0xEE90 + i * 1277)
         n = ms(820)
-        x = 1.0 * hollow(n, r, 1.05 + .06 * i) * d.env_pts(n, [(0, 0), (.10, .55), (.19, .05), (.27, .2), (.52, 1.0), (.60, .12), (.82, 0)])
-        x += .55 * growl(n, r, [(0, 64), (.3, 72), (.55, 104 + 8 * i), (.82, 58)], .85) * d.env_pts(n, [(0, 0), (.25, .2), (.5, .7), (.62, .8), (.82, 0)])
-        x += (4.0 if wet else .6) * slime(n, r, .12 if wet else .5, .78, 60.0 if wet else 40.0)
-        save("sniff", i, x, -22.0, 90)
+        x = 1.0 * hollow(n, r, 1.05 + .06 * i, dry=True) * d.env_pts(n, [(0, 0), (.10, .55), (.19, .05), (.27, .2), (.52, 1.0), (.60, .12), (.82, 0)])
+        x += .55 * growl(n, r, [(0, 64), (.3, 72), (.55, 104 + 8 * i), (.82, 58)], .85, dry=True) * d.env_pts(n, [(0, 0), (.25, .2), (.5, .7), (.62, .8), (.82, 0)])
+        x += .6 * slime(n, r, .5, .78, 40.0)
+        save("sniff", i, x, -22.0, 90, 1.5)
 
     for i in range(2):                                        # posiłek: szarpnięcia 1,7 razy na sekundę, chrupnięcia i warkot, na końcu przełknięcie
-        r = Rng(0xEEA0 + i * 1193 + wet * 977)
+        r = Rng(0xF271 + i * 1193)
         n = ms(3150)
         x = np.zeros(n)
         for k in range(5):
             t = .12 + k / 1.7
             dur = r.uniform(.30, .40)
             _put(x, _tear(r, dur), t, 2.6)
-            _put(x, _chew(r), t + dur + .02, 2.0 if not wet else 3.2)
+            _put(x, _chew(r), t + dur + .02, 3.2)
             if (k + i) % 2 == 0:
-                _put(x, _crunch(r), t + dur * .8, 2.2 if not wet else .8)
+                _put(x, _crunch(r), t + dur * .8, .8)
             m = ms(480)
             _put(x, growl(m, r, [(0, 58), (.3, 84 + 5 * k), (.48, 60)], .85) * d.env_pts(m, [(0, 0), (.12, .6), (.34, 1), (.48, 0)]), t - .05, .16)
         x += .025 * hollow(n, r, .9) * d.env_pts(n, [(0, 0), (.4, .7), (2.6, 1), (3.15, 0)])
-        if wet:
-            x += .8 * slime(n, r, .2, 2.9, 30.0)
+        x += .8 * slime(n, r, .2, 2.9, 30.0)
         save("eat", i, x, -20.0, 120)
 
     for i in range(4):                                        # szurnięcie ciągniętego ciała co krok; pod nim zostaje odgłos podłoża
-        r = Rng(0xEEB0 + i * 1109 + wet * 977)
+        r = Rng(0xEEB0 + i * 1109)
         n = ms(460)
         x = cloth(n, r, [(0, 0), (.06, .7), (.15 + .02 * i, 1.0), (.30, .4), (.46, 0)], 1150.0 + 120 * i)
         for _ in range(4):
             _put(x, tick(r, r.uniform(1100.0, 2900.0), 1.6, 12, .003), r.uniform(.05, .36), r.uniform(.4, 1.2))
-        save("haul", i, x, -25.0, 90)
+        save("haul", i, x, -25.0, 90, 1.5)
 
     for i in range(2):                                        # puszcza ofiarę: pazury schodzą z tkaniny, ciało opada
-        r = Rng(0xEEC0 + i * 1051 + wet * 977)
+        r = Rng(0xF291 + i * 1051)
         n = ms(560)
         x = 1.0 * cloth(n, r, [(0, 0), (.01, 1), (.09, .5), (.16, .1), (.21, .7), (.40, .2), (.56, 0)], 1900.0)
         _put(x, thump(.30, 120, 48, .04, .08), .20, 6.0)
@@ -2168,13 +2147,13 @@ def _zerca(wet: int = 0) -> None:
         save("free", i, x, -18.0, 90)
 
     for i in range(2):                                        # śmierć: skrzek opada, z czaszki schodzi powietrze, kości o ziemię
-        r = Rng(0xEED0 + i * 997 + wet * 977)
+        r = Rng(0xF2A1 + i * 997)
         n = ms(1900)
         x = (growl(n, r, [(0, 300), (.06, 440 + 30 * i), (.30, 250), (.70, 118), (1.3, 62), (1.9, 44)], .75)) * d.env_pts(n, [(0, 0), (.02, 1), (.28, .8), (.62, .35), (1.0, .18), (1.5, .08), (1.9, 0)])
         x += .8 * hollow(n, r, .9) * d.env_pts(n, [(0, 0), (.05, .6), (.5, .4), (.85, .55), (1.3, .25), (1.9, 0)])
         _put(x, thump(.34, 92, 38, .05, .1), .78, 4.0)
-        chatter(x, r, .80, 1.12, .05, 700.0 * down, 2.2)
-        chatter(x, r, 1.15, 1.6, .13, 620.0 * down, 1.1)
+        chatter(x, r, .80, 1.12, .05, 2.2)
+        chatter(x, r, 1.15, 1.6, .13, 1.1)
         save("death", i, x, -17.0, 160)
 
 
