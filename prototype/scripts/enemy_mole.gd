@@ -112,7 +112,11 @@ const BREACH_KEEP := 6.0
 ## Wylot tunelu (§4b): przy każdym ciosie pył (bliżej niż EXIT_CRUMBLE px także grudki) tam, gdzie oś tunelu wyjdzie ze skały, do EXIT_NEAR px.
 const EXIT_NEAR := 56.0
 const EXIT_CRUMBLE := 28.0
-const ROCK_TINT := Color(0.36, 0.32, 0.27)
+const ROCK_TINT := Color(0.13, 0.115, 0.095)      ## okruchy skały: do 1.7.1063 (0,36) przy lampie wyglądały jak strzępy papieru
+## Pył spod pazurów w kolorze skały tunelu. Shader bierze kolor cząstek za liniowy, więc jasny kurz z `Vfx.dust` świecił przy lampie na zadzie
+## i w latarce jak ogień (raport Lupacz-AAA W6).
+const ROCK_DUST := Color(0.120, 0.103, 0.082, 0.5)
+const DUST_Z := -0.18      ## m: pył za nogą gracza, szerszy od niej (`rock_dust`); przed nią i przy niej wpadał w światło jego aury i świecił na bucie jaśniej niż podłoga
 
 ## Skorupa z urobku (1.7.681, `reports/lupacz-pancerz-2026-11-25`): trzy płyty łupka na grzbiecie — 0 kark (hełm górnika), 1 środek
 ## (nakładka szyny), 2 zad (lampa). Płyta wybierana z punktu trafienia wzdłuż ciała, więc ogień od przodu bije w kark, od tyłu w zad.
@@ -347,6 +351,7 @@ func begin_entry(face: float, elapsed: float) -> void:
 	e._view_facing = entry_face
 
 func reset() -> void:
+	(load(VFX_PATH) as GDScript).extinguish(e)               # nowa próba albo koniec misji: nie płonie dalej
 	entry_time = 0.0
 	entry_stamp = 0
 	recovery_left = 0.0
@@ -949,7 +954,8 @@ func _burrow_fx(event: String) -> void:
 	var vfx: GDScript = load(VFX_PATH)
 	var at: Vector2 = e.global_position
 	if event == "under":
-		vfx.chips(e.get_parent(), at, Vector2.UP, Color(0.36, 0.32, 0.27), 12, "chip", 90.0, Vector2(0.8, 1.8))
+		vfx.extinguish(e)                                    # skała dusi ogień (`_go_under`): bez tego płomienie i światło dopalały się nad dołkiem
+		vfx.chips(e.get_parent(), at, Vector2.UP, ROCK_TINT, 12, "chip", 90.0, Vector2(0.8, 1.8))
 		au.play_variant_at("dig_gravel", 3, at, au.BUS_WORLD, -3.0, 0.62)
 		au.play_variant_at("claw_scrape", 3, at, au.BUS_WORLD, -8.0, 0.9)
 	elif event.begins_with("rise:"):
@@ -959,7 +965,7 @@ func _burrow_fx(event: String) -> void:
 	elif event == "emerge":
 		au.play_at("collapse", at, au.BUS_WORLD, -5.0, 1.35)
 		_squeal(au, at, -3.0, randf_range(0.9, 1.0))
-		vfx.chips(e.get_parent(), at + Vector2(0.0, -8.0), Vector2.UP, Color(0.36, 0.32, 0.27), 12, "chip", 120.0, Vector2(1.0, 2.2))
+		vfx.chips(e.get_parent(), at + Vector2(0.0, -8.0), Vector2.UP, ROCK_TINT, 12, "chip", 120.0, Vector2(1.0, 2.2))
 	else:
 		au.play_variant_at("dig_gravel", 3, at, au.BUS_WORLD, -6.0, 0.5)
 
@@ -968,12 +974,11 @@ func _burrow_fx(event: String) -> void:
 func _grab_fx(event: String) -> void:
 	var vfx: GDScript = load(VFX_PATH)
 	var au := _autoload("Audio")
-	var rock := Color(0.36, 0.32, 0.27)
 	if event.begins_with("gwarn:"):
 		var xy := event.split(":")
 		var spot := Vector2(float(xy[1]), float(xy[2]))
-		vfx.chips(e.get_parent(), spot + Vector2(0.0, -1.0), Vector2.UP, rock, 10, "chip", 70.0, Vector2(0.6, 1.4))
-		vfx.dust(e.get_parent(), spot, 0.6)
+		vfx.chips(e.get_parent(), spot + Vector2(0.0, -1.0), Vector2.UP, ROCK_TINT, 10, "chip", 70.0, Vector2(0.6, 1.4))
+		rock_dust(spot, 0.8)
 		if au != null:
 			au.play_variant_at("claw_scrape", 3, spot, au.BUS_WORLD, -1.0, randf_range(1.05, 1.15))     # bliżej niż przy wynurzeniu: tuż pod butami
 		for p in e.get_tree().get_nodes_in_group("players"):
@@ -986,7 +991,7 @@ func _grab_fx(event: String) -> void:
 					msg.post("mole.gwarn", msg.Ch.ALERT, tr_ui("[Ground cracks under your feet]"), {"style": msg.Style.DANGER, "ttl": 1.4, "prio": 60, "log": false})
 		return
 	var at: Vector2 = e.global_position
-	vfx.chips(e.get_parent(), at + Vector2(0.0, -4.0), Vector2.UP, rock, 12, "chip", 110.0, Vector2(0.8, 2.0))
+	vfx.chips(e.get_parent(), at + Vector2(0.0, -4.0), Vector2.UP, ROCK_TINT, 12, "chip", 110.0, Vector2(0.8, 2.0))
 	if au == null:
 		return
 	if event == "grab":
@@ -994,6 +999,11 @@ func _grab_fx(event: String) -> void:
 	else:
 		au.play_variant_at("dig_gravel", 3, at, au.BUS_WORLD, -4.0, 0.6)
 		_squeal(au, at, -3.0, randf_range(0.9, 1.0))
+
+## Ciemny, cieniowany pył z pękającej skały: niski, szeroki obłok, który opada. `k` 0..1 — ile go jest.
+func rock_dust(at: Vector2, k: float) -> void:
+	(load(VFX_PATH) as GDScript).burst(e.get_parent(), at + Vector2(0.0, -1.0), ROCK_DUST, int(9 + 14 * k), 8.0, 12.0 + 30.0 * k, Vector2.UP, 80.0, 35.0, 0.75,
+		Vector2(1.6, 3.4), false, true, {"fade": true, "explosiveness": 0.85, "box": Vector2(13.0, 1.5), "z": DUST_Z})
 
 ## Tłumaczenie tekstu UI (zachowanie to RefCounted bez `tr`).
 func tr_ui(text: String) -> String:
@@ -1062,7 +1072,7 @@ func fx(event: String) -> void:
 	plates[i] = 0.0
 	var off: Vector2 = PLATE_LIFT[i]
 	var at: Vector2 = e.global_position + Vector2(off.x * e._facing, off.y)
-	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), Color(0.27, 0.29, 0.31), 14, "chip", 140.0, Vector2(1.0, 2.4))
+	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), ROCK_TINT, 14, "chip", 140.0, Vector2(1.0, 2.4))
 	var au := _autoload("Audio")
 	if au == null:
 		return
@@ -1146,7 +1156,7 @@ func _present_dig(delta: float) -> void:
 		return
 	var k := 1.0 - c.distance_to(ex) / EXIT_NEAR
 	var vfx: GDScript = load(VFX_PATH)
-	vfx.dust(e.get_parent(), ex, 0.2 + 0.6 * k)
+	rock_dust(ex, 0.2 + 0.6 * k)
 	if c.distance_to(ex) < EXIT_CRUMBLE:
 		vfx.chips(e.get_parent(), ex, -v.normalized() if v.y > 0.3 else v, ROCK_TINT, 2 + roundi(5.0 * k), "chip", 40.0 + 40.0 * k, Vector2(0.4, 1.1))
 
@@ -1955,7 +1965,7 @@ func _roll_fx(event: String) -> void:
 	var au := _autoload("Audio")
 	var at: Vector2 = e.global_position + Vector2(0.0, -6.0)
 	if event == "rcrash":
-		(load(VFX_PATH) as GDScript).chips(e.get_parent(), at + Vector2(roll_dir_view() * 6.0, 0.0), Vector2(-roll_dir_view(), -0.8).normalized(), Color(0.27, 0.29, 0.31), 10, "chip", 120.0, Vector2(0.8, 2.0))
+		(load(VFX_PATH) as GDScript).chips(e.get_parent(), at + Vector2(roll_dir_view() * 6.0, 0.0), Vector2(-roll_dir_view(), -0.8).normalized(), ROCK_TINT, 10, "chip", 120.0, Vector2(0.8, 2.0))
 	if au == null:
 		return
 	if event == "curl":

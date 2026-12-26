@@ -52,6 +52,14 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
+		if arg == "--enemyonly=lupacz":               # same testy Łupacza (cios, zderzenie ciał, skorupa i lampa, pancerna kula)
+			await _test_mole_swipe()
+			await _test_mole_strike()
+			await _test_mole_clash()
+			await _test_mole_shell()
+			await _test_mole_roll()
+			_finish()
+			return
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
 			if arg.ends_with("death"):
 				await _test_death_voice()
@@ -4648,15 +4656,142 @@ func _test_mole_shell() -> void:
 		check("skorupa: lampa na zadzie świeci przy całej płycie zadu", model._back_lamp != null and model._back_lamp.visible)
 		model.motion_context({"shell": 3, "grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
-		check("skorupa: rozbity zad — lampa zgasła", model._back_lamp != null and not model._back_lamp.visible)
+		check("skorupa: rozbity zad — lampa dogasa, nie znika w jednej klatce", model._back_lamp != null and model._back_lamp.visible)
+		var lamp_run := func(anim: String, shell: int) -> Array:      # [s do zgaśnięcia, największy skok energii na klatkę 60 Hz jako część pełnej]
+			var last: float = model._back_lamp.light_energy
+			var jump := 0.0
+			var steps := 0
+			while model._back_lamp.visible and steps < 180:
+				model.motion_context({"shell": shell, "grounded": true})
+				model.pose(1.0 / 60.0, anim, false, Color.WHITE)
+				jump = maxf(jump, absf(model._back_lamp.light_energy - last))
+				last = model._back_lamp.light_energy
+				steps += 1
+			return [steps / 60.0, jump / model.BACK_LAMP_ENERGY]
+		var sil_lit := float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil"))
+		var broke: Array = lamp_run.call("idle", 3)
+		check("skorupa: rozbity zad — lampa gaśnie przez %.2f s bez skoków (największy %.2f)" % broke, broke[0] >= 0.6 and broke[0] < 1.5 and broke[1] < 0.25)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("skorupa: bez lampy ciało ma słabe światło własne (%.2f, z lampą %.2f)" % [float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")), sil_lit],
+			float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) > 0.15 and sil_lit < 0.1)
+		model.motion_context({"shell": 7, "grounded": true})
+		for i in 40:
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("skorupa: odrośnięty zad — lampa znów świeci, ciało bez światła własnego", model._back_level == 1.0
+			and float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) < 0.1)
+		model.die()
+		var died: Array = lamp_run.call("death", 7)
+		check("skorupa: po śmierci lampa gaśnie przez %.2f s bez skoków (największy %.2f)" % died, died[0] >= 0.6 and died[0] < 1.5 and died[1] < 0.25)
+		check("skorupa: zwłoki z całą lampą nie rozświetlają się po jej zgaśnięciu (%.2f)" % float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")),
+			float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) < 0.1)
+		model.revive()
+		model.motion_context({"shell": 7, "grounded": true, "sp": Mole.SP_BELLY})
+		for i in 30:
+			model.motion_context({"shell": 7, "grounded": true, "sp": Mole.SP_BELLY})
+			model.pose(1.0 / 60.0, "special", false, Color.WHITE, 0.0, 1, true, 0.0, Mole.SP_BELLY)
+		var belly_e: float = model._back_lamp.light_energy
+		check("skorupa: na grzbiecie lampa oświetla brzuch (energia %.2f, sil %.2f)" % [belly_e, float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil"))],
+			model._back_up > 0.9 and float((model._mats[0] as ShaderMaterial).get_shader_parameter("sil")) > 0.15)
+		model.die()
+		var peak := 0.0                                                # zabity na grzbiecie: lampa tylko słabnie, bez drugiego rozbłysku
+		var dim := INF
+		for i in 90:
+			model.motion_context({"shell": 7, "grounded": true})
+			model.pose(1.0 / 60.0, "death", false, Color.WHITE)
+			dim = minf(dim, model._back_lamp.light_energy)
+			peak = maxf(peak, model._back_lamp.light_energy - dim)
+		check("skorupa: zabity na grzbiecie — bez drugiego rozbłysku (najwyżej +%.2f)" % peak, peak < 0.2 * model.BACK_LAMP_ENERGY and not model._back_lamp.visible)
+		model.revive()
+		model.motion_context({"shell": 3, "grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		model.burrow_gone()
+		model._back_level = 0.75
+		model.burrow_gone()
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("skorupa: wynurza się ze zgaszoną rozbitą lampą", not model._back_lamp.visible)
+		model.revive()
+		model.motion_context({"shell": 7, "grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		check("skorupa: restart misji — lampa świeci od pierwszej klatki", model._back_level == 1.0)
+		var turned: Array = []                                        # spod ziemi (chwyt, wynurzenie) wychodzi od razu przodem, także gdy zanurzał się tyłem do ofiary
+		for flip in [true, false]:
+			for i in 40:
+				model.pose(1.0 / 60.0, "idle", not flip, Color.WHITE)
+			while model.burrow_sink(1.0 / 60.0):
+				pass
+			model.motion_context({"shell": 7, "grounded": true})
+			model.pose(1.0 / 60.0, "idle", flip, Color.WHITE)
+			turned.append(model._face)
+		check("skorupa: spod ziemi od pierwszej klatki przodem do ofiary (%s)" % str(turned), turned == [-1.0, 1.0])
+		var late := preload("res://scripts/enemy3d.gd").new()          # dołączający: rozbita płyta przyszła z pierwszym stanem
+		level.add_child(late)
+		if late.setup("lupacz"):
+			late.motion_context({"shell": 3, "grounded": true})
+			late.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			check("skorupa: dołączający widzi rozbitą lampę zgaszoną od razu", not late._back_lamp.visible)
+		late.queue_free()
 		model.motion_context({"shell": 7, "grounded": true})
 		check("skorupa: restart — wszystkie płyty znów z łupka", float((model._plate_mats[1] as ShaderMaterial).get_shader_parameter("raw")) == 0.0)
 	else:
 		check("skorupa: model Łupacza się buduje", false)
 	model.queue_free()
+	var kept: Array = beh.plates.duplicate()
+	beh.plates[2] = 0.0
+	var joined: Dictionary = Director.roamer_state(e)
+	beh.plates = kept
+	check("skorupa: dołączający dostaje stan płyt razem z wrogiem (bity %d)" % (int(joined.get("beh_bits", -1)) & 7), int(joined.get("beh_bits", -1)) & 7 == 3)
+	# efekty: zanurzenie gasi ogień na ciele, pył i okruchy w ciemnym kolorze skały (jasny świecił w ciemności)
+	var was_view: Node = Vfx.view3d
+	var spy := MoleSpy.new()
+	add_child(spy)
+	Vfx.view3d = spy
+	beh.fx("under")
+	beh.fx("gwarn:%d:%d:0" % [roundi(pos.x), roundi(pos.y)])
+	beh.fx("grab")
+	beh.rock_dust(pos, 1.0)
+	e._crash_fx()
+	var sunk: bool = spy.put_out == [e]
+	var glow: float = spy.brightest
+	var clouds: int = spy.bursts
+	spy.put_out.clear()
+	Vfx.burning(e, 3.0)
+	var burnt: bool = e.has_node("_BurnLight")
+	beh.reset()
+	var reset_out: bool = burnt and not e.has_node("_BurnLight") and spy.put_out == [e]
+	Vfx.burning(e, 3.0)
+	e._die()
+	var died_out: bool = not e.has_node("_BurnLight") and spy.put_out == [e, e]
+	var far := _spawn("lupacz", pos + Vector2(40.0, 0.0))            # u klienta: śmierć przychodzi stanem z serwera, bez `_die`
+	far.set_physics_process(false)
+	far._sync(far.global_position, 72.0, true, true, false)
+	Vfx.burning(far, 3.0)
+	var far_burnt: bool = far.has_node("_BurnLight")
+	far._sync(far.global_position, 0.0, true, false, false)
+	check("skorupa: u klienta śmierć też od razu gasi ogień i jego światło", far_burnt and not far.alive and not far.has_node("_BurnLight") and spy.put_out == [e, e, far])
+	far.queue_free()
+	Vfx.view3d = was_view
+	check("skorupa: zanurzenie gasi ogień na ciele", sunk)
+	check("skorupa: śmierć i restart od razu gaszą ogień razem ze światłem (także poza kadrem)", reset_out and died_out)
+	check("skorupa: pył i okruchy w kolorze skały (najjaśniejszy %.2f z %d)" % [glow, clouds], clouds >= 4 and glow < 0.2)
+	spy.queue_free()
 	e.queue_free()
 	floor_body.queue_free()
 	await get_tree().physics_frame
+
+## Zamiast widoku 3D: kogo zgaszono i jak jasne były obłoki pyłu i okruchów (kolor cząstek jest liniowy).
+class MoleSpy extends Node:
+	var put_out: Array = []
+	var bursts := 0
+	var brightest := 0.0
+	func mirror_extinguish(host: Node2D) -> void: put_out.append(host)
+	func mirror_burning(_host: Node2D, _seconds: float) -> void: pass
+	func mirror_blood(_a: Variant = null, _b: Variant = null, _c: Variant = null, _d: Variant = null, _e: Variant = null) -> void: pass
+	func spawn_burst(_at: Vector2, cfg: Dictionary) -> void:
+		bursts += 1
+		brightest = maxf(brightest, (cfg["color"] as Color).get_luminance())
+	func mirror_debris(_b: Node, _sz: Variant, col: Variant) -> void:
+		brightest = maxf(brightest, (col as Color).get_luminance())
+	func mirror_chunk(_b: Node, _mat: Variant, _sz: Variant, _seed: Variant) -> void: pass
 
 ## Pancerna kula Łupacza (LUPACZ_PLAN.md L4): warunki (poziom, odległość, rozbieg, płyty, przerwa), zwinięcie 0,6 s, toczenie 180 px/s, trafienie
 ## gracza (1 serce, odrzut, ogłuszenie, raz na toczenie), przeskok to unik, kula w toczeniu trafia płytę (×0,15), deski rozbija, próg 6 px przetacza,
