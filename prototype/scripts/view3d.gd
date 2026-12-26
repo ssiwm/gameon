@@ -2044,6 +2044,8 @@ func _care_patient(p: Node2D, c3: Node) -> Node:
 	for q in _rigs:
 		if q == p or not is_instance_valid(q) or bool(q.dead) != lying or absf(q.global_position.y - p.global_position.y) > 30.0:
 			continue
+		if q is MimicDecoy and (c3.work_kind != "revive" or bool(p.get("is_bot"))):
+			continue                                               # defibrylator, apteczka i bot wybierają tylko prawdziwych graczy (player.gd `_defib_target`)
 		if not lying and int(q.hp) >= int(q.max_hp()):         # zdrowego nikt nie opatruje (player.gd `_medkit_target`)
 			continue
 		var d := absf(q.global_position.x - p.global_position.x)
@@ -2623,13 +2625,15 @@ func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dicti
 	var late: bool = from == null and float(info.get("since_reveal", -1.0)) >= LATE_S
 	if from == null and not _decoy_shown(id):
 		# dołączający po demaskacji: nie widział przebrania, ale strój ma ten sam co u reszty, a sprzęt już dawno leży gdzie indziej
-		if late and not e.get("_gear_dropped"):
-			e.call("gear_gone")
 		var c := _mimic_body(id, src)
-		if _was_corpse(info) and c != null:
+		var worn: bool = _was_corpse(info) and c != null
+		if worn:
 			e.call("take_look", c._model)
 		else:
 			_wear_mate(e, info)
+		if late:
+			e.call("gear_gone")                                        # po stroju: `take_look` kopiuje też widoczność plecaka
+		if not worn:
 			if late and alive and info.get("mate") != null:
 				return                                                 # model kolegi jeszcze się nie zbudował: strój i dodatki w następnej klatce (`_came_late`)
 		st["taken"] = true

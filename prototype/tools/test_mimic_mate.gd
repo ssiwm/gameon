@@ -23,7 +23,7 @@ func _skull(b: Node) -> Vector2:
 	var i: int = b._b["Head"]
 	var rest: Transform3D = b._sk.get_bone_global_rest(i)
 	var at: Vector3 = b._sk.global_transform * (b._sk.get_bone_global_pose(i) * (rest.affine_inverse() * (rest.origin + Vector3(0.02, 0.10, 0.0)))) / (1.8 / 22.0)
-	var wade := float((_v._estate.get(_e.get_instance_id(), {}) as Dictionary).get("wade", 0.0)) if "_model" in b else 0.0      # w wodzie model stoi niżej, jak gracz
+	var wade := float((_v._estate.get(_e.get_instance_id(), {}) as Dictionary).get("wade", 0.0)) if "_model" in b else 0.0      # mierzy pozę: w wodzie obraz każdej postaci (gracza i wroga) schodzi do 5,6 px, a strefa trafień zostaje
 	return Vector2(at.x - _e.global_position.x, at.y + _e.global_position.y + wade / (1.8 / 22.0))
 
 ## Zabija Mimika i przez 60 klatek liczy ciała: [klatki bez jednego ciała, największa wysokość głowy, największy ruch kości]
@@ -111,7 +111,7 @@ func _part_name() -> void:
 		if absf(sk.x) > 4.0 or sk.y < 15.84 or sk.y > _e._hit_shape.size.y: out.append("%d:%s" % [53 + i, sk.snappedf(0.1)])
 		worst = Vector2(maxf(worst.x, absf(sk.x)), minf(worst.y, sk.y))
 		if i < 60 and (b._flare < 0.1 or not (b._eye_light as Light3D).visible): dim += 1
-	_ok(out.is_empty(), "czaszka w strefie trafień 10 × 22 px (z zapasem 1 px w bok) i powyżej progu krytyka przez przemianę i zryw (w zrywie do %.1f px w bok, od %.1f px w górę) %s" % [worst.x, worst.y, str(out.slice(0, 8))])
+	_ok(out.is_empty(), "czaszka w strefie trafień 10 × 22 px (z zapasem 1 px w bok) i powyżej progu krytyka (na suchym) przez przemianę i zryw (w zrywie do %.1f px w bok, od %.1f px w górę) %s" % [worst.x, worst.y, str(out.slice(0, 8))])
 	_ok(dim == 0, "zryw świeci obwódką i światłem oczu (%d kl. bez)" % dim)
 	_ok(low > 0.0 and high < _e._hit_shape.size.y, "głowa %.1f–%.1f px nad ziemią, strefa trafień do %.0f px" % [low, high, _e._hit_shape.size.y])
 	_ok(glow.size() > 8 and glow.size() < 25 and glow[0] > glow[-1], "światło pod nogami gaśnie po demaskacji (%d kl.)" % glow.size())
@@ -271,6 +271,46 @@ func _part_late() -> void:
 		var same := _look(_mat(e3))
 		_ok(bad.is_empty() and want.keys().all(func(k): return k == "blood_seed" or same.get(k) == want[k]) and e3._worn.any(func(w): return is_instance_valid(w[0])) and e3._worn.all(func(w): return not w[3]), "…jedno ciało %s w stroju kolegi, z jego kaburą (%d)" % [str(bad), e3._worn.size()])
 		noise.set("_mp", own)
+	# dołączający po przemianie Mimika-zwłok: sprzęt ze stroju ciała też już spadł
+	await _mode("corpse")
+	_e.call("wake", "near")
+	await _frames(70)
+	_e.set("_met", false)
+	(_v._enemies[id][1] as Node).queue_free()
+	_v._enemies.erase(id)
+	_v._estate.erase(id)
+	_v._enemy_scan = true
+	noise.set("_mp", api)
+	var back := []
+	var worst := 0
+	for i in 40:
+		await _client_frame(true, true, 0, 1 << 2)
+		worst = maxi(worst, absi(_bodies().size() - 1) if i > 2 else 0)
+		if _v._enemies.has(id):
+			var m: Node = _v._enemies[id][1]
+			for g in m._model.find_children("*", "MeshInstance3D", true, false):
+				if String(g.name) in m.DROP_GEAR and g.visible: back.append("%d:%s" % [i, g.name])
+	_ok(back.is_empty() and worst == 0, "dołączający po przemianie zwłok: jedno ciało bez sprzętu na plecach %s" % str(back.slice(0, 4)))
+	noise.set("_mp", own)
+	# ratownik: prawdziwy powalony dalej niż przebrany Mimik
+	await _mode("downed")
+	var real := {"dead": _bot.dead, "at": _mate_at}
+	_mate_at = -60.0
+	_bot.dead = true
+	var hands: Node = _p.c3d
+	var was_kind: String = hands.work_kind
+	await _frames(2)
+	for it: Array in [["defib", false, _bot.c3d], ["revive", true, _bot.c3d], ["revive", false, _dec().c3d]]:
+		hands.work_kind = it[0]
+		_p.global_position = _e.global_position + Vector2(20.0, -0.5)
+		_bot.global_position = _e.global_position + Vector2(-30.0, -0.5)
+		_p.is_bot = it[1]
+		var got: Node = _v.call("_care_patient", _p, hands)
+		_p.is_bot = false
+		_ok(got == it[2], "%s (bot: %s): ręce %s" % [it[0], it[1], "przy prawdziwym powalonym" if it[2] == _bot.c3d else "przy bliższym, choć to Mimik"])
+	hands.work_kind = was_kind
+	_bot.dead = real["dead"]
+	_mate_at = real["at"]
 	# ciche zabicie Mimika-zwłok `Y` u klienta: serwer zeruje `_sp` przed wysłaniem śmierci
 	await _mode("corpse")
 	noise.set("_mp", api)

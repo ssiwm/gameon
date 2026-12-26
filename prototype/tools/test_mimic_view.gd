@@ -32,9 +32,17 @@ func _initialize() -> void:
 
 func _shown(table: String, id: int) -> Node3D:
 	var pr: Variant = (_v.get(table) as Dictionary).get(id)
-	if pr is Array and pr.size() > 1 and pr[1] != null and is_instance_valid(pr[1]) and (pr[1] as Node3D).visible:
+	if pr is Array and pr.size() > 1 and pr[1] != null and is_instance_valid(pr[1]) and _seen(pr[1]):
 		return pr[1]
 	return null
+
+## Ciało naprawdę widać: model i jego siatka `body` (albo jakakolwiek, gdy strój jej nie ma) w drzewie sceny.
+func _seen(n: Node3D) -> bool:
+	if not n.is_visible_in_tree():
+		return false
+	var all := n.find_children("*", "MeshInstance3D", true, false)
+	var body := all.filter(func(m: Node) -> bool: return m.name == "body")
+	return (all if body.is_empty() else body).any(func(m: MeshInstance3D) -> bool: return m.is_visible_in_tree())
 
 ## Widoczne ciała Mimika w tej klatce.
 func _bodies() -> Array:
@@ -48,7 +56,7 @@ func _bodies() -> Array:
 		var n := _shown(pair[0], pair[1])
 		if n != null and not n in out:
 			out.append(n)
-	if _v.call("_decoy_shown", _e.get_instance_id()) and (_v._rigs[_v._decoys[_e.get_instance_id()]]["actor"] as Node3D).is_visible_in_tree():                   # udawany gracz (mimic_decoy.gd, `--char3dheadless`)
+	if _v.call("_decoy_shown", _e.get_instance_id()) and _seen(_v._rigs[_v._decoys[_e.get_instance_id()]]["actor"]):                   # udawany gracz (mimic_decoy.gd, `--char3dheadless`)
 		out.append(_v._decoys[_e.get_instance_id()].c3d)
 	return out
 
