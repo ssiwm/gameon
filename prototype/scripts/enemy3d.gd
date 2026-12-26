@@ -840,7 +840,7 @@ uniform vec4 lamp = vec4(0.0);          // latarka, na której siedzi: xyz środ
 uniform vec3 lamp_col : source_color = vec3(1.0);
 varying float thin;                     // 0 tułów, 1 błona skrzydła: przepuszcza światło
 uniform float wing = 0.0;               // kąt skrzydeł (°): 0 płasko, + w stronę grzbietu; oś zawiasu wzdłuż tułowia
-// Model: rozpiętość w x, tułów wzdłuż y (głowa w górę), grzbiet w stronę −z. Do 1.7.1081 zawias szedł w poprzek (po z): skrzydła stały, a zgniatał się tułów.
+// Model: rozpiętość w x, tułów wzdłuż y (głowa w górę), grzbiet w stronę −z. Do 1.7.1098 zawias szedł w poprzek (po z): skrzydła stały, a zgniatał się tułów.
 vec3 flap(vec3 v, float c, float s) {
 	return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
 }
