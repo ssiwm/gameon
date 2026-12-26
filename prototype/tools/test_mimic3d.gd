@@ -401,8 +401,17 @@ func _seize(px: float, free: float, t: float) -> Dictionary:
 		s["hold_to"] = Vector2(px, 0)
 	return s
 
+## Nowy model zdemaskowanego, bez żadnej wcześniejszej klatki (dołączający).
+func _fresh() -> void:
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.setup("mimik")
+	_e.call("gear_gone")
+
 func _limit(fps: int) -> float:
-	return maxf(4.0 * 60.0 / fps, 2.5)
+	return 4.0 * 60.0 / fps
 
 func _tip(side: String) -> Vector3:
 	var sk: Skeleton3D = _e.get("_sk")
@@ -414,32 +423,66 @@ func _tip(side: String) -> Vector3:
 ## Przejścia chwytu klatka po klatce (runda 1 krytyka etapu 3): dłonie i łokcie bez skoku, palce na ofierze, zapowiedź jak w grze (przemiana 0,9 s).
 func _transitions() -> void:
 	var bad := []
-	var top := [0.0]
+	var most := {}                                # scenariusz → największy ruch w px na 1/60 s
 	var note := func(name: String, fps: int, r: Array, k := 1.0) -> void:
-		top[0] = maxf(top[0], float(r[0]) * fps / 60.0 / k)
+		if not name in most or float(most[name][0]) < float(r[0]) * fps / 60.0:
+			most[name] = [float(r[0]) * fps / 60.0, "%d kl./s" % fps]
 		if float(r[0]) > _limit(fps) * k:
 			bad.append("%s %d kl./s: %.1f px, %s" % [name, fps, r[0], r[1]])
 	for fps: int in [30, 60, 120]:
-		for px: float in [0.5, 3.0, 12.0, 26.0, -12.0, -26.0]:
+		for px: float in [0.0, 3.0, 12.0, 26.0, -12.0, -26.0]:
 			_run_since(0.3, 5.0)
 			note.call("chwyt i puszczenie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary: return _seize(px, 0.5, t)))
 		for px: float in [12.0, 26.0]:
 			_run_since(0.3, 5.0)
 			# ofiara przeskakuje na drugą stronę w jednej chwili, a dłonie mają do niej do 52 px: tu wolno szybciej
 			note.call("zmiana strony z %d px" % int(px), fps, _steps(fps, -0.9, 1.4, 0.4, func(t: float) -> Dictionary: return _seize(px if t < 0.5 else -px, 9.0, t)), 1.8)
-			_run_since(0.3, 5.0)
-			note.call("dołączający z %d px" % int(px), fps, _steps(fps, 0.0, 0.8, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "hold_to": Vector2(px, 0)}))
+			_fresh()                               # nowy model: na tym samym zostawał klip poprzedniego chwytu
+			_steps(fps, 0.0, 1.0 / fps, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "since_reveal": 99.0, "hold_to": Vector2(px, 0)})
+			_ok(absf(_tip("Right").x - px * PX_M) < 0.25 and absf(_tip("Left").x - px * PX_M) < 0.25 and String(_e.get("_clip")) == "attack",
+					"dołączający, %d px, %d kl./s: trzyma ofiarę od pierwszej klatki" % [int(px), fps])
+			_fresh()
+			note.call("dołączający z %d px" % int(px), fps, _steps(fps, 0.0, 0.8, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "since_reveal": 99.0, "hold_to": Vector2(px, 0)}))
+			_ok(absf(_tip("Right").x - px * PX_M) < 0.25 and absf(_tip("Left").x - px * PX_M) < 0.25, "dołączający, %d px, %d kl./s: trzyma ofiarę" % [int(px), fps])
 			_run_since(0.3, 5.0)
 			note.call("ogłuszony w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "stun"}))
 			_run_since(0.3, 5.0)
 			note.call("śmierć w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "death"}))
 			_e.call("revive")
+		# ofiara stopień wyżej albo niżej
+		for y: float in [-16.0, -8.0, 8.0, 16.0]:
+			for dir: float in [1.0, -1.0]:
+				_run_since(0.3, 5.0)
+				note.call("chwyt z 26 px, różnica wysokości %d px" % int(y), fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary:
+					var s := _seize(26.0 * dir, 0.5, t)
+					if s.has("hold_to"):
+						s["hold_to"] = Vector2(26.0 * dir, y)
+					return s))
+		# tuż przed kontaktem chwyta kogoś innego (dwóch graczy)
+		for other: Vector2 in [Vector2(24, 16), Vector2(12, 0), Vector2(20, -16), Vector2(-25, 0)]:
+			_run_since(0.3, 5.0)
+			note.call("inna ofiara tuż przed kontaktem %s" % other, fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary:
+				var s := _seize(26.0 if t < -0.034 else other.x, 9.0, t)
+				s["hold_to"] = Vector2(26, 0) if t < -0.034 else other
+				return s), 1.8 if other.x < 0.0 else 1.0)
 		_run_since(0.3, 5.0)
 		note.call("cios i bieg", fps, _steps(fps, -0.4, 0.8, 0.0, func(t: float) -> Dictionary:
 			return {"anim": "windup", "winding": true, "windup_remaining": -t, "windup_duration": 0.4, "motion_action": "jab"} if t < -0.001 else {"anim": "run", "v": 95.0, "strike": "jab"}))
-	_ok(bad.is_empty(), "przejścia chwytu i ciosu, 30–120 kl./s: dłonie i łokcie bez skoku (najszybciej %.1f px na 1/60 s) %s" % [top[0], str(bad.slice(0, 4))])
+	_ok(bad.is_empty(), "przejścia chwytu i ciosu, 30–120 kl./s: dłonie i łokcie bez skoku %s" % str(bad.slice(0, 4)))
+	for name: String in most:
+		print("[MIMIC-3D]       %s: do %.1f px na 1/60 s (%s)" % [name, most[name][0], most[name][1]])
 	# palce na ofierze od kontaktu: tułów gracza sięga ok. 0,15 m od osi
 	var off := []
+	for px: float in [0.0, 0.05, -0.05, 3.0]:      # ofiara stoi w nim: ręce obejmują ją z przodu, a nie wiszą
+		for left in [false, true]:
+			if left and px > 1.0:
+				continue                           # serwer odwraca go ku ofierze dalszej niż 0,1 px
+			_run_since(0.3, 5.0)
+			_steps(60, -0.9, 0.4, 9.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t).merged({"flip": left}, true))
+			for side in ["RightHand", "LeftHand"]:
+				var p := _at(side)
+				if absf(p.x) > 0.5 or p.x * (-1.0 if left else 1.0) < 0.0 or p.y < 0.8 or p.y > 1.65:
+					off.append("%.2f px, %s: dłoń %.2f m od osi, wysokość %.2f" % [px, side, p.x, p.y])
 	for px: float in [12.0, -12.0, 20.0, 26.0, -26.0]:
 		_run_since(0.3, 5.0)
 		_steps(60, -0.9, 0.0, 0.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
@@ -450,7 +493,7 @@ func _transitions() -> void:
 				var gap := (px * PX_M - p.x) * signf(px)
 				if gap < -0.1 or gap > 0.22 or absf(p.z) > 0.2 or p.y < 0.8 or p.y > 1.65:
 					off.append("%d px, %s, klatka %d: %.2f m od osi, wysokość %.2f, bok %.2f" % [int(px), side, i, gap, p.y, p.z])
-	_ok(off.is_empty(), "chwyt: palce obu dłoni na tułowiu ofiary, 12–26 px, oba zwroty %s" % str(off.slice(0, 4)))
+	_ok(off.is_empty(), "chwyt: dłonie na tułowiu ofiary, 0–26 px, oba zwroty %s" % str(off.slice(0, 4)))
 	# zapowiedź chwytu (przemiana) z ofiarą tuż przy nim i daleko: obie dłonie nisko, żadna nie wchodzi nad hełm jak w zwykłym ciosie
 	var high := 0.0
 	var reach := {}
