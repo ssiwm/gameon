@@ -8878,6 +8878,8 @@ func _test_restart_clean() -> void:
 			NoiseMgr._mp = own
 			for key in ["hit_seq", "hit_at", "hit_from", "hit_zone", "hp_frac", "alive"]:
 				far_info[key] = info[key]
+			if k == "mimik":
+				far_info["disguised"] = info["disguised"]            # `active` idzie w tej samej paczce `_sync` co `hit_seq`
 			if k == "podsluchacz":
 				far_info["resets"] = info["resets"]                  # jego licznik idzie osobnym zdarzeniem (`_test_listener`)
 			var out := []
