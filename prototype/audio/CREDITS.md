@@ -99,6 +99,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | g36c_mag_foley | nagranie | Sonniss GDC 2016 — Various Gun Foley & Handling | Pole Position Production | sonniss-gdc-2.0 | Heckler_&_Koch_G36C_5.56mm_foley_close_up_MKH60_mag_in_&_out.wav |
 | gas_burner_4 | nagranie | Sonniss GDC 2017 — Driving Forces | Digital Rain Lab | sonniss-gdc-2.0 | Gas Burner Stereo 4.wav |
 | gear_running_10 | nagranie | Sonniss GDC 2016 — INTERVENTION | SoundMorph | sonniss-gdc-2.0 | Gear - movements_running_10.wav |
+| ghost_male_whisper | nagranie | Sonniss GDC 2019 — Ghosts Return | Articulated Sounds | sonniss-gdc-2.0 | CREATURE GHOST Male, Whisper, Breathe, Language, Short, DRY 01.wav |
+| ghostly_male_voice | nagranie | Sonniss GDC 2020 — Supernatural Ghosts | 344 Audio | sonniss-gdc-2.0 | Male Ghostly Voice, Hide, Creepy, Air, Spirit, Ethereal, Wet.wav |
 | glass_impact_break | nagranie | Sonniss GDC 2023 — Broken Glass | BluezoneCorp | sonniss-gdc-2.0 | Bluezone_BC0274_glass_impact_break_002.wav |
 | glass_shards_smash | nagranie | Sonniss GDC 2017 — Shards Broken Glass | Chris Skyes | sonniss-gdc-2.0 | Glass,Shards,Smash,Medium Impact,Lots of Large Shards.wav |
 | glass_window_break | nagranie | Sonniss GDC 2017 — Shards Broken Glass | Chris Skyes | sonniss-gdc-2.0 | Window,Small,Break,Medium Impact,Large Amount of Clinking Pieces.wav |
@@ -133,6 +135,8 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | male_breath_gasping | nagranie | Sonniss GDC 2023 — The Grunts Library | Pole Position Production | sonniss-gdc-2.0 | Male 1 - Breathing - Gasping - Ehrlund M1.wav |
 | male_death_low_09 | nagranie | Sonniss GDC 2017 — Human Vocalizations | Gamemaster Audio | sonniss-gdc-2.0 | voice_male_b_death_low_09.wav |
 | male_grunt_shout_317 | nagranie | Sonniss GDC 2016 — Screams & Shouts 2 - Humans | SoundBits | sonniss-gdc-2.0 | Male_Grunt-Shout_317.wav |
+| male_scream_covered | nagranie | Sonniss GDC 2018 — Human | Airborne Sound | sonniss-gdc-2.0 | Scream,Male,Mid Thirties,Mouth Covered,Gasps,Fast,Shriek,Panic.wav |
+| male_shock_04 | nagranie | Sonniss GDC 2023 — Screaming | 344 Audio | sonniss-gdc-2.0 | VOXScrm_Male in Shock 4_344 Audio_Screaming.wav |
 | male_shout_pain_132 | nagranie | Sonniss GDC 2016 — Screams & Shouts 2 - Humans | SoundBits | sonniss-gdc-2.0 | Male_Shout-of-Pain_132.wav |
 | metal_creak_13 | nagranie | Sonniss GDC 2017 — Unsettling Creaks and Squeaks | SoundBits | sonniss-gdc-2.0 | Metal_Creak_13.wav |
 | metal_drop_scrap_06 | nagranie | Sonniss GDC 2024 — Torturing Metal | Mechanical Wave | sonniss-gdc-2.0 | METLCrsh_Drop Fall Metal Rattle Scrap Debris_06_MWSFX_TM.wav |
@@ -278,4 +282,9 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | yeti_grumble_02 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti grumble 02.wav |
 | yeti_sniff_04 | nagranie | Sonniss GDC 2018 — Yeti Monster | Articulated Sounds | sonniss-gdc-2.0 | MONSTER Yeti sniff 04.wav |
 | zipper_smallbag | nagranie | Sonniss GDC 2017 — Open & Close | SoundBits | sonniss-gdc-2.0 | Zipper_SmallBag_01_04.wav |
+| zombie_b_groan_08 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject B Groan (8).wav |
 | zombie_bite_04 | nagranie | Sonniss GDC 2023 — Flesh, Bones & Gore | 344 Audio | sonniss-gdc-2.0 | Zombie Bite 04.wav |
+| zombie_brat_groan_09 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Subject C Zombie Brat Groan (9).wav |
+| zombie_groan_low_06 | nagranie | Sonniss GDC 2019 — Zombie | Glitchedtones | sonniss-gdc-2.0 | Zombie Groan Pitched Down (6).wav |
+| zombie_subject3_10 | nagranie | Sonniss GDC 2023 — Zombie Specimens Vol. 2 | 344 Audio | sonniss-gdc-2.0 | CREAHmn_Test Subject 3 10_344 Audio_Zombie Specimens Vol 2.wav |
+| zombie_subject6_09 | nagranie | Sonniss GDC 2023 — Zombie Specimens Vol. 2 | 344 Audio | sonniss-gdc-2.0 | CREAHmn_Test Subject 6 09_344 Audio_Zombie Specimens Vol 2.wav |
