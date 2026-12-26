@@ -111,6 +111,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Rodzaj zapowiedzi (0 = zwykła): zmiana w trakcie `winding` to nowa zapowiedź z własnym głosem (Kapłan: krzyk, wezwanie).
+func windup_key() -> int:
+	return 0
+
 ## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
 func speak(_event: String) -> bool:
 	return true
@@ -119,9 +123,17 @@ func speak(_event: String) -> bool:
 func own_throat() -> bool:
 	return false
 
+## Rodzina plików dla głosu z danych rodzaju; Mimik bierze odmianę płci tego, kogo udawał.
+func voice_fam(base: String) -> String:
+	return base
+
 ## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
 func windup_rate() -> float:
 	return 1.0
+
+## Od której sekundy próbki zacząć głos zapowiedzi: klient, który dowiedział się o zamachu w trakcie, nie gra go od początku.
+func windup_from() -> float:
+	return 0.0
 
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:
@@ -185,7 +197,7 @@ func deaf() -> bool:
 func on_scream() -> bool:
 	return e.alive
 
-## Rodziny głosów spoza `voice` w enemy_defs.gd, które śmierć też urywa (`enemy.gd` `_death_fx`): krzyk Mimika i Podsłuchacza bez własnego wpisu.
+## Rodziny głosów spoza `voice` w enemy_defs.gd, które śmierć też urywa (`enemy.gd` `_death_fx`): krzyk rodzaju bez własnego wpisu.
 func cries() -> Array:
 	return ["podsluchacz_scream"]
 
@@ -193,7 +205,7 @@ func cries() -> Array:
 func voice_jitter(_event: String) -> float:
 	return 0.06
 
-## Wysokość głosu krzyku demaskacji (Mimik niżej niż Podsłuchacz).
+## Wysokość głosu krzyku `podsluchacz_scream` u rodzaju bez własnego `voice.scream`.
 func scream_pitch() -> float:
 	return 1.0
 
@@ -332,6 +344,14 @@ func is_hidden() -> bool:
 ## Serwer: czy w chwili `at` (zegar LagComp) wroga nie było widać, więc strzał klienta liczony w przeszłość go nie trafia. Żerca przed ujawnieniem.
 func lag_gone(_at: float) -> bool:
 	return false
+
+## Serwer: rozmiar strefy trafień w chwili `at` (zegar LagComp) dla rodzaju, u którego zmienia się skokiem; ZERO — wysokość z historii pozycji.
+func lag_size(_at: float) -> Vector2:
+	return Vector2.ZERO
+
+## Czy trafienie na wysokości głowy (`head_y`) jest też po stronie głowy. Leżący Mimik ma ją na końcu ciała.
+func head_at(_at: Vector2) -> bool:
+	return true
 
 ## Czy ukrycie (`is_hidden`) zdejmuje ciało ruchu z warstwy celów, żeby kule przelatywały. Kret ma od tego `immune` (pod ziemią i tak go nie dosięgną).
 func hides_body() -> bool:

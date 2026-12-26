@@ -20,6 +20,9 @@ const LEECH_UP := {"alive": true, "phase": 1, "hidden": false}
 const HARK := {"alive": true, "mind": 4, "way": 1.0}
 ## Podsłuchacz w chwili, gdy usłyszał gracza: początek zapowiedzi krzyku, tuż po błysku oczu, uszy jeszcze stoją.
 const HEARD := {"winding": true, "windup_duration": 0.9, "windup_remaining": 0.6}
+## Mimik po przemianie, w mundurze gracza, w którym widać twarz: sina skóra z żyłami, a czarny strój medyka ginął na ciemnej karcie.
+const EXPOSED := {"alive": true, "disguised": false, "since_reveal": 5.0, "lit": 0.0, "hold_to": Vector2(INF, INF)}
+const OUTFITS := {"mimik": "res://art/char3d/mpfb/female_scav.glb"}      ## strój portretu, gdy inny niż w SPEC
 ## Żerca tuż przed ciosem: pochylony, z rozstawionymi łapami; krew na łapach i pysku jak po porwaniu (`enemy_devourer.gd: claws`, `maw`).
 const LUNGE := {"winding": true, "windup_duration": 0.4, "windup_remaining": 0.15, "claws": [2, 2], "maw": 1}
 ## [rodzaj, kierunek kamery (od modelu), animacja, dłuższy bok (domyślnie MAX_SIDE), stan dla `motion_context`, klatek pozy (domyślnie SETTLE), promień tafli w m (0 — bez wody)]
@@ -30,7 +33,7 @@ const JOBS := [
 	["skoczek", Vector3(0.55, 0.25, 1.0), "idle"],
 	["slepiec", Vector3(1.0, 0.12, 0.6), "idle", MAX_SIDE, HARK, 33],          # nasłuchuje; zrzut wypada w środku bezruchu głowy zwróconej w bok
 	["podsluchacz", Vector3(1.0, 0.12, 0.6), "windup", MAX_SIDE, HEARD],          # usłyszał: uszy stoją, oczy się żarzą
-	["mimik", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
+	["mimik", Vector3(0.8, 0.1, 0.9), "idle", MAX_SIDE, EXPOSED],
 	["cma", Vector3(0.35, 0.35, 1.0), "idle"],
 	["kaplan", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["rzeznik", Vector3(0.55, 0.12, 1.0), "idle"],
@@ -144,12 +147,16 @@ func _next() -> void:
 	var j: Array = _jobs[_i]
 	var e := Enemy3D.new()
 	_vp.add_child(e)
+	if OUTFITS.has(j[0]):
+		e.model_path = OUTFITS[j[0]]
 	if not e.setup(String(j[0])):
 		push_warning("bez modelu: %s" % j[0])
 		e.queue_free()
 		call_deferred("_next")
 		return
 	_cur = e
+	if e.has_method("gear_gone") and j.size() > 4 and (j[4] as Dictionary).has("since_reveal"):
+		e.gear_gone()                                        # broń i plecak spadły już po demaskacji
 	if j.size() > 6:
 		_water(float(j[6]))
 

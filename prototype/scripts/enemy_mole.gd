@@ -350,7 +350,11 @@ func begin_entry(face: float, elapsed: float) -> void:
 	e._net_face = entry_face
 	e._view_facing = entry_face
 
+## Ile razy restart misji postawił go na nowo (2 bity): widok zmywa wtedy rany i odpryski także żywemu (jak `washes` Skoczka).
+var washes := 0
+
 func reset() -> void:
+	washes = (washes + 1) & 3
 	(load(VFX_PATH) as GDScript).extinguish(e)               # nowa próba albo koniec misji: nie płonie dalej
 	entry_time = 0.0
 	entry_stamp = 0
@@ -428,6 +432,7 @@ func absorb(info: Dictionary, dmg: float) -> float:
 		info["shell"] = true
 		return 0.0
 	if e._sp == SP_BELLY:
+		info["soft"] = true
 		info["crit"] = true                                  # na grzbiecie: brzuch do góry, płyty pod spodem (L4)
 		return dmg * BELLY_UP_MULT
 	if t == "blast":
@@ -442,11 +447,13 @@ func absorb(info: Dictionary, dmg: float) -> float:
 	if e._sp == SP_GRAB:
 		return dmg                                           # chwyt: nad gruntem sam łeb, płyty w ziemi
 	if exposed_t > 0.0:
+		info["soft"] = true
 		info["crit"] = true                                  # po uniku albo uwolnieniu: wychylony łeb
 		return dmg * EXPOSED_MULT
 	var pos: Vector2 = info.get("pos", e.global_position)
 	var ball := rolling()
 	if e._windup > 0.0 and not ball and pos.y < e.global_position.y - BELLY_Y:
+		info["soft"] = true
 		info["crit"] = true                                  # brzuch podniesiony do ciosu
 		return dmg * BELLY_MULT
 	var i := _ball_plate() if ball else plate_at(pos, e.global_position, e._facing)
@@ -728,6 +735,7 @@ func _end_grab(how: String) -> void:
 	elif how == "time" or how == "down":
 		e._sp = SP_UNDER
 		sub_t = 0.0
+		e._burn = 0.0                                          # skała dusi ogień tak samo jak przy zanurzeniu (`_go_under`; decyzja autora 2026-12-26)
 		e.behavior_fx("under")
 
 ## Serwer: wychodzi z dołka w miejscu chwytu na powierzchnię strefy i chwieje się `stagger` s z odsłoniętym łbem.
@@ -1021,13 +1029,23 @@ func net_bits() -> int:
 		m |= 1 << 3                                          # poza tunelem te same bity niosą kierunek ciosu
 		m |= (posmod(roundi(strike_dir.angle() / TAU * 256.0), 256)) << 4
 	m |= (strokes & 15) << 12                                # licznik ciosów: rytm łap i efekt ciosu u klientów
+	m |= washes << 16
 	return m
 
+const LOST_FRAMES := 18                                   ## klatek fizyki: tak długo po pęknięciu klient nie wierzy starszemu stanowi, że płyta jest cała
+var _lost_at := [-999, -999, -999]
+
 func apply_net_bits(bits: int) -> void:
+	var fresh: bool = washes == (bits >> 16) & 3 and not is_hidden()      # pod ziemią i po restarcie płyty naprawdę odrastają
 	for i in PLATES:
+		if fresh and bits & (1 << i) and Engine.get_physics_frames() - _lost_at[i] < LOST_FRAMES:
+			continue                                         # stan wysłany, zanim płyta pękła: przyszedł po pewnej wiadomości `plate*`
 		plates[i] = PLATE_HP if bits & (1 << i) else 0.0
 	view_dir = Vector2.from_angle(float((bits >> 4) & 255) / 256.0 * TAU) if bits & (1 << 3) else Vector2.ZERO
 	_net_strokes = (bits >> 12) & 15
+	if washes != (bits >> 16) & 3:
+		washes = (bits >> 16) & 3
+		(load(VFX_PATH) as GDScript).extinguish(e)            # restart: u klienta też gasną płomienie z poprzedniej próby
 
 ## Każdy peer: oś kopanego tunelu albo tunelu, w którym trzyma się ściany (ZERO — ani jedno, ani drugie).
 func dig_view() -> Vector2:
@@ -1070,18 +1088,132 @@ func fx(event: String) -> void:
 		return
 	var i := clampi(int(event.substr(5)), 0, PLATES - 1)
 	plates[i] = 0.0
+	_lost_at[i] = Engine.get_physics_frames()
 	var off: Vector2 = PLATE_LIFT[i]
 	var at: Vector2 = e.global_position + Vector2(off.x * e._facing, off.y)
 	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), ROCK_TINT, 14, "chip", 140.0, Vector2(1.0, 2.4))
+	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.5, -1.0).normalized(), ROCK_TINT * Color(0.6, 0.6, 0.6), 7, "chip", 70.0, Vector2(2.2, 4.0))      # bryła odpada w kawałkach
 	var au := _autoload("Audio")
 	if au == null:
 		return
 	au.play_variant_at("shell_crack", 2, at, au.BUS_WORLD, -2.0, randf_range(0.94, 1.06))      # łupek pęka wzdłuż warstw (bake_sfx.py `_build_shell`)
 	_squeal(au, at, -4.0, randf_range(0.95, 1.08))
 
+## Głosy z tego, co pokazuje obraz (raport Lupacz-AAA etap 3), u każdego lokalnie i bez hałasu w NoiseMgr. Obudzony węszy i dotyka gruntu pazurem:
+## prawie nie widzi, więc nie ryczy na widok gracza; tak samo, gdy wyszedł z rozkopanej kieszeni. Ból tylko po trafieniu w ciało: płyta odpowiada
+## rykoszetem. Jedno gardło: zamach mówi, kiedy uciekać, więc nic go nie zagłusza, pisk jest przed bólem i węszeniem, a poza tym nowy głos urywa
+## poprzedni. Przerwany zamach, zejście pod ziemię, restart i zniknięcie uciszają to, co jeszcze gra.
+const THROAT := ["attack", "sniff", "hurt", "sleep"]
+const SWING_TAIL := 0.1                      ## s przed ciosem: koniec zamachu w stanie bywa u klienta wcześniej niż wiadomość o ciosie, więc kwik dogrywa
+var _voiced_on := -1                         ## czy czuwał w poprzedniej klatce (−1: jeszcze nic nie wiadomo, więc bez węszenia)
+var _voiced_hits := -1
+var _voiced_wind := false
+var _voiced_left := 0.0                      ## s do ciosu w poprzedniej klatce zamachu
+var _voiced_strike := 0
+var _voiced_hid := false
+var _voiced_washes := 0
+var _voiced_entry := false                   ## wychodził ze ściany w poprzedniej klatce
+var _sniff_due := false
+var _held_cry: Array = []                    ## [miejsce, głośność, wysokość, ile jeszcze s]: płyta pękła w zamachu; pisk tylko, gdy cios to przerwał
+func _present_voice(delta: float) -> void:
+	var srv: bool = e.is_multiplayer_authority()
+	if washes != _voiced_washes:
+		_voiced_washes = washes
+		_shut(["death"])
+		_voiced_on = -1
+		_voiced_hits = -1
+		_voiced_wind = false
+		_voiced_hid = false
+		_voiced_entry = false
+		_sniff_due = false
+		_held_cry = []
+	if _voiced_wind and not e.winding and e.visual_attack_seq == _voiced_strike and (srv or _voiced_left > SWING_TAIL):
+		hush(["attack"])
+		if not _held_cry.is_empty():
+			_squeal(_autoload("Audio"), _held_cry[0], _held_cry[1], _held_cry[2])
+	if not _held_cry.is_empty():
+		_held_cry[3] -= delta
+		if _held_cry[3] <= 0.0 or not e.winding:
+			_held_cry = []
+	if e.winding and not _voiced_wind:
+		_voiced_strike = e.visual_attack_seq
+	_voiced_wind = e.winding
+	_voiced_left = e._windup if srv else e._view_windup_remaining
+	var hits: int = e.hit_seq if srv else e._view_hit_seq
+	if hits < 0:
+		return                                   # klient przed pierwszą paczką
+	var on := int(e.alive and e.active)
+	var hid := is_hidden()
+	if hid and not _voiced_hid or _voiced_on == 1 and on == 0 and e.alive:
+		_shut()
+	if _voiced_on == 0 and on == 1:
+		hush(["sleep"])
+		_sniff_due = e._sp == 0
+	elif on == 1 and e._sp > 0 and not _voiced_entry:
+		_sniff_due = true                        # raz: trafiony w drodze kwiczy i węszenie przepada
+	_voiced_entry = e._sp > 0
+	var heard: bool = on == 1 and not hid and not e.winding
+	if _voiced_hits >= 0 and hits != _voiced_hits and heard and (e.hit_zone if srv else e._view_hit_zone) & int(e.HIT_PLATE) == 0:
+		e._voice("hurt")
+		_sniff_due = false
+	elif not heard:
+		_sniff_due = false
+	elif _sniff_due and e._sp == 0:
+		e._voice("sniff")
+		_sniff_due = false
+	_voiced_hits = hits
+	_voiced_on = on
+	_voiced_hid = hid
+
+## Głos, którego i tak nie będzie (odstęp rodziny, trwający pisk), niczego nie urywa.
+func speak(event: String) -> bool:
+	var au := _autoload("Audio")
+	if event == "death" or au == null:
+		return true                              # resztę ucisza `enemy.gd: _death_fx`
+	var v: Array = e.EnemyDefs.voice(String(e.kind), event)
+	var plays: bool = not v.is_empty() and au.gap_ok(String(v[0]))
+	if event != "attack":
+		plays = plays and not cries().any(func(fam: String) -> bool: return au.owner_plays(fam, e.get_instance_id()))
+	if plays:
+		_shut()
+	return plays
+
+func hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = e.EnemyDefs.voice(String(e.kind), ev)
+		if not v.is_empty():
+			_fade(String(v[0]))
+
+func _fade(fam: String) -> void:
+	var au := _autoload("Audio")
+	if au != null:
+		au.fade_voices(fam, 0.08, e.get_instance_id())
+
+## Całe gardło razem z piskiem; `more`: jeszcze te zdarzenia.
+func _shut(more: Array = []) -> void:
+	hush(THROAT + more)
+	for fam: String in cries():
+		_fade(fam)
+
+## Kwik narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej.
+func windup_rate() -> float:
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(CONTACT / real, 0.75, 1.35) if real > 0.0 else 1.0
+
+## Zgubiona paczka z początkiem zamachu albo dołączenie w jego trakcie: głos wchodzi w tym miejscu, żeby skończył się z ciosem.
+func windup_from() -> float:
+	var info: Dictionary = e.view_info()
+	var late := CONTACT - float(info.get("windup_remaining", CONTACT)) * windup_rate()
+	return late if late > 0.05 and float(info.get("windup_duration", 0.0)) > 0.0 else 0.0
+
 ## Pisk przy pęknięciu płyty, wynurzeniu i rozbiciu. Zdarzenie idzie pewnym pakietem, a śmierć zwykłym, więc bywa spóźnione: zabity już nie piszczy.
+## W zamachu czeka chwilę, czy cios go przerwał (u serwera ta sama klatka, u klienta następna paczka): kwik zamachu, który trwa, mówi, kiedy uciekać.
+const CRY_WAIT := 0.2
 func _squeal(au: Node, at: Vector2, vol: float, pitch: float) -> void:
-	if e.alive:
+	if e.alive and e.winding:
+		_held_cry = [at, vol, pitch, CRY_WAIT]
+	elif e.alive and au != null:
+		hush(THROAT)
 		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, vol, pitch, 0.06, e.get_instance_id())
 
 ## Kula, która łamie płytę i zabija, nie zostawia pisku pod głosem śmierci.
@@ -1120,6 +1252,7 @@ func tick_special(delta: float) -> bool:
 	return true
 
 func present(delta: float) -> void:
+	_present_voice(delta)
 	_present_roll(delta)
 	_present_dig(delta)
 	_feel_surface()
@@ -1188,6 +1321,7 @@ func view_extra(d: Dictionary) -> void:
 		d["burrow_time"] = entry_time
 	if recovery_left > 0.0:
 		d["swipe_recovery"] = recovery_left
+	d["washes"] = washes
 	d["shell"] = net_bits() & 7                              # maska całych płyt — dla modelu ze skorupą
 	if e._sp == SP_GRAB:
 		d["grab_hold"] = true                                # chwyt spod ziemi: łeb i barki nad gruntem
@@ -1997,10 +2131,11 @@ func _present_roll(delta: float) -> void:
 	_spark_t -= delta
 	if _spark_t <= 0.0:
 		_spark_t = 0.15
-		(load(VFX_PATH) as GDScript).sparks(e.get_parent(), e.global_position + Vector2(-e._facing * 3.0, -1.0), Vector2(-e._facing, -0.6).normalized())
+		(load(VFX_PATH) as GDScript).slate_sparks(e.get_parent(), e.global_position + Vector2(-e._facing * 3.0, -1.0), Vector2(-e._facing, -0.6).normalized(), 5)
 
 ## Węzeł znika (koniec misji): pętla przypięta do węzła ginie z nim, a wpis w AudioDirector trzeba zwolnić.
 func on_exit() -> void:
+	_shut(["death"])                             # wędrowiec znika po porażce drużyny: jego głos nie gra dalej w pustym miejscu
 	if _roll_loop:
 		_roll_loop = false
 		var au := _autoload("Audio")

@@ -41,6 +41,7 @@ const MATE := Color("d8d2c4")
 const BOT := Color("8d8a7c")
 ## Plakietka gracza (w px świata przed skalą PLATE_SCALE): font NAME_SIZE.
 const NAME_SIZE := 4.0
+const NAME_UP := 2.0                ## imię bez kresek życia tyle nad dolną krawędzią plakietki; tak samo u udającego Mimika
 const PLATE_SCALE := 0.5
 const FONT_BASE := 16               ## rozmiar, w jakim rasteryzujemy tekst przed skalowaniem do rozmiaru docelowego
 
@@ -75,9 +76,10 @@ func _process(delta: float) -> void:
 			continue
 		var id: int = (src as Node).get_instance_id()
 		live[id] = true
-		if pair[1] != null and is_instance_valid(pair[1]) and not (pair[1] as Node3D).visible:
+		var as_mate: Node = view.call("decoy_model", id)          # Mimik przed demaskacją rysuje się modelem gracza (mimic_decoy.gd), a model wroga czeka ukryty
+		if pair[1] != null and is_instance_valid(pair[1]) and not (pair[1] as Node3D).visible and as_mate == null and not (src as Node).is_in_group("downed_mimics"):
 			continue                                  # poza kadrem paska i tak nie widać: trafienie stamtąd pokaże się po wejściu w kadr (stan `frac` jest starszy)
-		_enemy(src, pair[1], id, delta, cx, zoom)
+		_enemy(src, pair[1], id, delta, cx, zoom, as_mate)
 	for id in _st.keys():
 		if not live.has(id):
 			_st.erase(id)
@@ -89,7 +91,7 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- stan
 
-func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: float) -> void:
+func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: float, as_mate: Node = null) -> void:
 	var bs: Dictionary = src.call("bar_state")
 	var f: float = bs["frac"]
 	var s: Dictionary = _st.get(id, {})
@@ -107,7 +109,7 @@ func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: fl
 		s["ghost"] = move_toward(float(s["ghost"]), f, GHOST_RATE * delta)
 	s["ghost"] = maxf(float(s["ghost"]), f)                          # leczenie (Kapłan): wypełnienie od razu, bez śladu
 	var e: Node3D = model as Node3D if model != null and is_instance_valid(model) else null
-	var on_screen := e.visible if e != null else src.is_visible_in_tree()
+	var on_screen := e.visible or as_mate != null if e != null else src.is_visible_in_tree()
 	var alive: bool = bs["alive"]
 	var dn: Dictionary = bs.get("down", {})
 	if not dn.is_empty() and alive and not Settings.dev_nohud:
@@ -126,7 +128,7 @@ func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: fl
 	var label: String = bs["label"]
 	if float(s["a"]) <= 0.005 and (label == "" or not alive or not on_screen):
 		return
-	var top := _anchor(e, src, float(bs["h"]), cx)
+	var top := _anchor(e, src, float(bs["h"]), cx) if as_mate == null else _head_top(as_mate)
 	if is_nan(top.x):
 		return
 	if label != "":
@@ -157,14 +159,19 @@ func _player(p: Node2D, cx: Transform2D, zoom: float) -> void:
 	var c3 = view.call("player_model", p)
 	var top := Vector2(NAN, NAN)
 	if c3 != null:
-		var sk = c3.get("_sk")
-		var b: Dictionary = c3.get("_b")
-		var m = c3.get("_char_node")
-		if sk != null and is_instance_valid(sk) and b.has("Head") and m != null and is_instance_valid(m):
-			top = _model_top(m, sk, [b["Head"]])
+		top = _head_top(c3)
 	if is_nan(top.x):
 		top = cx * (p.global_position + Vector2(0.0, float(ps["top"])))
 	_plates.append({"pos": top, "u": u, "st": ps})
+
+## Ekranowy punkt nad głową modelu gracza (Char3D); NAN, gdy model niegotowy.
+func _head_top(c3: Node) -> Vector2:
+	var sk = c3.get("_sk")
+	var b: Dictionary = c3.get("_b")
+	var m = c3.get("_char_node")
+	if sk != null and is_instance_valid(sk) and b.has("Head") and m != null and is_instance_valid(m):
+		return _model_top(m, sk, [b["Head"]])
+	return Vector2(NAN, NAN)
 
 ## Ekranowy punkt nad czubkiem modelu wroga; bez modelu — z wysokości sprite'a 2D.
 func _anchor(e: Node3D, src: Node2D, h_px: float, cx: Transform2D) -> Vector2:
@@ -243,7 +250,7 @@ func _draw() -> void:
 	for p in _plates:
 		if p.has("label"):
 			# jak imię gracza przy pełnym życiu (plakietka bez kresek): kolor udawanego gracza, alfa jak `_draw_plate` przy a = 0 (MIMIC_PLAN.md M1)
-			_text(p["pos"] - Vector2(0.0, GAP), String(p["label"]), NAME_SIZE * float(p["u"]), Color(p["col"] as Color, 0.45), true)
+			_text(p["pos"] - Vector2(0.0, GAP + NAME_UP * float(p["u"])), String(p["label"]), NAME_SIZE * float(p["u"]), Color(p["col"] as Color, 0.45), true)
 		elif bool(p["st"]["dead"]):
 			_draw_down(p["pos"], float(p["zoom"]), p["st"], bool(p["mine"]))
 		else:
@@ -331,7 +338,7 @@ func _draw_plate(o: Vector2, u: float, ps: Dictionary) -> void:
 	var label_col := Color(col.r, col.g, col.b, lerpf(0.45, 1.0, a))
 	var fs := NAME_SIZE * u
 	if a < 0.02:
-		_text(o + Vector2(0.0, -2.0 * u), name_txt, fs, label_col, true)
+		_text(o + Vector2(0.0, -NAME_UP * u), name_txt, fs, label_col, true)
 		return
 	_text(o + Vector2(0.0, -4.2 * u), name_txt, fs, label_col, true)
 	var on: Color = UiTheme.DANGER if bool(ps["self"]) else (BOT if bool(ps["bot"]) else MATE)

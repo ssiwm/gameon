@@ -144,6 +144,7 @@ const WAKE_KINDS := {"z1_m3": ["slepiec"]}   ## mapa → kto wychodzi (1.3: Śle
 const WAKE_DEFAULT := ["lupacz"]
 const WAKE_POCKET := Vector2(13.0, 10.0)     ## px: połowy boków kieszeni wyjściowej, wspólnej dla Łupacza i Ślepca
 const WAKE_FACE := 48.0               ## px: najdalsze czoło wykopu od kopiącego, za którym szukamy kieszeni
+const BURST_NEAR := 60.0              ## px od czoła: tak blisko stoi ten, który właśnie wypadł z kieszeni
 const WAKE_TOAST_R := 220.0           ## px od strefy: tak blisko człowiek dostaje napis zapowiedzi
 ## K5b, komora (DIG_LOOT_PLAN.md): pusta kieszeń w głębi strefy z gniazdem ćm pod stropem i główną znajdźką w dnie. Wkopanie się do niej
 ## budzi rój (ćmy lecą do światła — latarka, flara), a ostatnia ćma gniazda zostawia złom i baterię (enemy_moth.gd `_nest_cleared`).
@@ -1926,9 +1927,16 @@ func _wake_rpc(key: String, stage: int, at: Vector2, kind: String) -> void:
 	elif stage == 3:
 		var chip: Color = Mats.MATS[material_at_px(at)]["chip"] if rect_px().has_point(at) else Color(0.4, 0.35, 0.3)
 		Audio.play_at("collapse", at, Audio.BUS_WORLD, -4.0, 1.35)
-		var callout := EnemyDefs.voice(kind, "attack")
+		var callout := EnemyDefs.voice(kind, "burst")                 # Łupacz: pisk jak przy wynurzeniu; kwik zamachu znaczy u niego tylko cios
+		var owner_id := 0
+		if callout.is_empty():
+			callout = EnemyDefs.voice(kind, "attack")
+		else:                                                          # z jego gardła: ból, śmierć i zejście pod ziemię ten pisk urywają
+			for e in tree.get_nodes_in_group("enemies"):
+				if String(e.get("kind")) == kind and bool(e.get("alive")) and at.distance_to((e as Node2D).global_position) < BURST_NEAR:
+					owner_id = e.get_instance_id()
 		if not callout.is_empty():
-			Audio.play_variant_at(callout[0], callout[1], at, Audio.BUS_WORLD, -2.0, 0.95 * float(callout[3]))
+			Audio.play_variant_at(callout[0], callout[1], at, Audio.BUS_WORLD, -2.0, 0.95 * float(callout[3]), 0.06, owner_id)
 		Vfx.chips(lvl, at, Vector2.UP, chip, 12, "chip", 120.0, Vector2(1.0, 2.2))
 	var me := _local_human()
 	if me == null or not rect_px().grow(WAKE_TOAST_R).has_point(me.global_position):
