@@ -188,7 +188,13 @@ const DEFS := {
 			# count Trzosków na wezwanie, late od wezwania numer late_from + 1, retry s, gdy nie ma miejsca albo celu, noise hałas
 			"summon": {"first": 6.0, "every": 14.0, "channel": 1.2, "break": 60.0, "break_cd": 6.0, "cap": 4, "count": 2, "late": 3, "late_from": 2, "retry": 3.0, "noise": 6.0}},
 		"color": Color(0.55, 0.5, 0.42), "size": Vector2(12, 32), "hurt_h": 44.0, "knock": 20.0, "knock_mult": 0.05, "head": 0.22,
-		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, "voice": {"attack": ["slepiec_attack", 2, -3.0, 0.8], "scream": ["kaplan_scream", 2, -3.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.8], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
+		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, 
+		# etap 4 raportu Kaplan-AAA: każdy gest ma własny głos (enemy_priest.gd `present`, `windup_voice`, `contact_voice`); `voice_breath` — zapowiedź w tempie
+		# trudności, bez losowej wysokości
+		"voice_breath": true, "warm": [["kaplan_inhale", 2], ["kaplan_scream", 2], ["kaplan_chant", 2], ["kaplan_call", 2], ["kaplan_break", 2], ["kaplan_heal", 3], ["kaplan_claw", 3], ["kaplan_hurt", 3], ["kaplan_alert", 2], ["kaplan_step", 5]],
+		"voice": {"attack": ["kaplan_swing", 3, -4.0, 1.0], "claw": ["kaplan_claw", 3, -4.0, 1.0], "inhale": ["kaplan_inhale", 2, -2.0, 1.0], "scream": ["kaplan_scream", 2, -3.0, 1.0],
+			"chant": ["kaplan_chant", 2, -2.0, 1.0], "call": ["kaplan_call", 2, -2.0, 1.0], "break": ["kaplan_break", 2, -1.0, 1.0], "heal": ["kaplan_heal", 3, -3.0, 1.0],
+			"hurt": ["kaplan_hurt", 3, -5.0, 1.0], "wake": ["kaplan_alert", 2, -5.0, 1.0], "death": ["kaplan_death", 2, -3.0, 1.0], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
 	},
 	# Rzeźnik (GDD §7.2, F4c; raport Rzeznik-AAA 2026-12-21): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi:
 	# ciężka szarża z rozpędem, poślizgiem, odrzutem i otrząśnięciem (`charge`), przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje),

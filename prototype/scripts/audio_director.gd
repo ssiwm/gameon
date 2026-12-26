@@ -132,7 +132,7 @@ const VOICE := {
 	# Podsłuchacz (raport Podsluchacz-AAA, etap 5): usłyszał i wdech to ostrzeżenia, więc nie giną w strzelaninie; oddech czuwania to tło
 	"podsluchacz_alarm": [88, 2, 0], "podsluchacz_inhale": [87, 2, 0], "podsluchacz_catch": [87, 2, 0], "podsluchacz_field": [58, 2, 90],
 	"podsluchacz_hurt": [48, 2, 250], "podsluchacz_death": [50, 2, 0], "podsluchacz_listen": [24, 2, 700],
-	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	"podsluchacz_scream": [88, 2, 0], "zerca_grab": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
@@ -148,9 +148,13 @@ const VOICE := {
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
 	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
-	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
+	# Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
 	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
+	# Kapłan (raport Kaplan-AAA etap 4): wdech mówi „uciekaj”, zaśpiew „strzelaj”, zawołanie i złamany zaśpiew, jak to się skończyło — nie giną w strzelaninie;
+	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Ból najwyżej raz na 0,7 s, szept leczenia i kroki to tło
+	"kaplan_scream": [88, 2, 0], "kaplan_inhale": [87, 2, 0, true], "kaplan_chant": [86, 2, 0, true], "kaplan_break": [84, 2, 0], "kaplan_call": [84, 2, 0], "kaplan_death": [84, 2, 0],
+	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [42, 2, 0], "kaplan_step": [31, 3, 60],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem

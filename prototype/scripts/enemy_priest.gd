@@ -8,6 +8,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## zabity przestaje leczyć, wezwani padają razem z nim, a Trzoski z mapy w pobliżu tracą morale. Dane w `enemy_defs.gd`: `priest`.
 
 const EnemyMotion := preload("res://scripts/enemy_motion.gd")
+const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const SP_SCREAM := 1
 const SP_SUMMON := 2
 
@@ -33,6 +34,14 @@ var holding := false         ## stoi na progu dystansu (`chase_hold`); rusza dop
 ## gracz dostawał cios bez widocznego zamachu.
 var gesture_t := 0.0
 var _vx := 0.0               ## px/s po ostatnim ruchu (przyspieszenie `accel`)
+var _told := false           ## klient: przyszła już pierwsza paczka stanu (`apply_net_bits`)
+var _throat := ""            ## „off” (śpi), „on”, „dead”; pusty = jeszcze nic nie wiadomo, więc dołączający nie słyszy starych zdarzeń
+var _winding := false        ## zapowiedź z ostatniej klatki i licznik gestów z jej początku
+var _wound_seq := 0
+var _cried := 0              ## licznik trafień, dla którego zagrał ból
+var _healed := 0.0           ## `_heal_fx_t` z ostatniej klatki: wzrost = nowe leczenie
+var _heal_gap := 0.0         ## s do następnego szeptu leczenia
+var _mute := 0.0             ## s bez głosu bólu po końcu zapowiedzi: u klienta gest dochodzi chwilę po paczce stanu
 
 func cfg() -> Dictionary:
 	return e._def.get("priest", {}) as Dictionary
@@ -71,6 +80,8 @@ func fx(event: String) -> void:
 		e._dead_t = maxf(e._dead_t, event.get_slice(":", 1).to_float())
 	resets += 1
 	_quiet()
+	_hush(THROAT)
+	_throat = "off"
 	e.winding = false
 	e._sp = 0
 	e._view_windup_remaining = 0.0
@@ -107,12 +118,85 @@ func attack_action() -> String:
 func windup_key() -> int:
 	return e._sp
 
-## Koniec wezwania ma głos ze zdarzenia kontaktu (`_visual_attack`, z potwierdzeniem odbioru); do 1.7.1075 klient mógł go zgubić razem z paczką.
-func contact_voice() -> String:
-	return "scream" if e.visual_attack_action == "summon" else ""
+## --- głosy (raport Kaplan-AAA etap 4, `voice` w enemy_defs.gd), u każdego gracza z tego, co widać ---------------------------------------
+## Jedno gardło: nowy głos urywa poprzedni (`speak`), a przerwana zapowiedź, sen, śmierć i restart misji uciszają to, co jeszcze gra. Cios (`claw`)
+## to rękaw i kości, więc niczego nie urywa. Krzyk gra `_scream_fx`, resztę `enemy.gd: _present_tick` i `present`.
+const THROAT := ["attack", "inhale", "scream", "chant", "call", "break", "heal", "hurt", "wake", "death", "sleep"]
+const WINDUPS := ["attack", "inhale", "chant"]
+const BACKGROUND := ["heal", "sleep"]        ## ból może je urwać; reszty nie, bo mówi graczowi, co się dzieje
+const HUSH := 0.10                           ## s wyciszenia urwanego głosu
+const HEAL_GAP := 2.5                        ## s między szeptami, gdy leczy co sekundę
+const MUTE := 0.25                           ## s: `_mute`
+const WINDUP_LEN := {"attack": 0.5, "inhale": 0.7, "chant": 1.2}      ## s, po których głos zapowiedzi ma szczyt
 
-func scream_pitch() -> float:
-	return 0.75
+func windup_voice() -> String:
+	return {SP_SCREAM: "inhale", SP_SUMMON: "chant"}.get(e._sp, "attack")
+
+## Głos zapowiedzi narasta do jej końca, więc idzie w jej tempie (`enemy_windup` 0,8–1,3). Liczy się czas, który został: klient, do którego
+## pierwsza paczka doszła spóźniona, słyszy go szybciej, a nie za długo.
+func windup_rate() -> float:
+	var left := float(e.view_info().get("windup_remaining", 0.0))
+	return clampf(float(WINDUP_LEN[windup_voice()]) / left, 0.75, 1.35) if left > 0.0 else 1.0
+
+## Głosy ze zdarzenia gestu (`_visual_attack`, z potwierdzeniem odbioru); do 1.7.1075 klient mógł zgubić koniec wezwania razem z paczką.
+func contact_voice() -> String:
+	return {"claw": "claw", "summon": "call", "summon_break": "break"}.get(e.visual_attack_action, "")
+
+func own_throat() -> bool:
+	return true
+
+func speak(event: String) -> bool:
+	if not THROAT.has(event):
+		return true
+	if event != "death" and not Audio.gap_ok(_fam(event)):
+		return false                             # tego głosu i tak nie będzie, więc niczego nie urywa
+	_hush(THROAT)
+	return true
+
+func present(delta: float) -> void:
+	if not _told and not NoiseMgr.is_server():
+		return
+	_heal_gap = maxf(0.0, _heal_gap - delta)
+	_mute = MUTE if e.winding else maxf(0.0, _mute - delta)
+	var hits: int = e.hit_seq if NoiseMgr.is_server() else e._view_hit_seq
+	var now := "dead" if not e.alive else ("on" if e.active else "off")
+	if _throat == "":
+		_throat = now
+		_cried = hits
+		_healed = e._heal_fx_t
+	elif now != _throat:
+		if now == "off":
+			_hush(THROAT)
+		elif now == "on" and _throat == "off":
+			e._voice("wake")
+		_throat = now
+	if _winding and not e.winding and e.visual_attack_seq == _wound_seq:
+		_hush(WINDUPS)                           # zapowiedź się skończyła, a gestu nie było
+	if e.winding and not _winding:
+		_wound_seq = e.visual_attack_seq
+	_winding = e.winding
+	if now == "on" and hits > _cried and _mute <= 0.0 and not _speaks_over(BACKGROUND):
+		e._voice("hurt")
+	_cried = hits
+	if now == "on" and e._heal_fx_t > _healed and _heal_gap <= 0.0 and not e.winding and not _speaks_over(["sleep"]):
+		_heal_gap = HEAL_GAP
+		e._voice("heal")
+	_healed = e._heal_fx_t
+
+func on_exit() -> void:
+	_hush(THROAT)
+
+func _fam(event: String) -> String:
+	var v: Array = EnemyDefs.voice(String(e.kind), event)
+	return String(v[0]) if not v.is_empty() else ""
+
+## Czy słychać z tego gardła coś poza `quiet`.
+func _speaks_over(quiet: Array) -> bool:
+	return THROAT.any(func(ev: String) -> bool: return not quiet.has(ev) and Audio.owner_plays(_fam(ev), e.get_instance_id()))
+
+func _hush(events: Array) -> void:
+	for ev: String in events:
+		Audio.fade_voices(_fam(ev), HUSH, e.get_instance_id())
 
 ## Zapowiedź krzyku i leczenie w tiku aktywnego Kapłana; true = zapowiedź przejęła ruch (stoi w miejscu).
 func tick_phase(delta: float, _target: Node2D) -> bool:
@@ -228,6 +312,7 @@ func net_bits() -> int:
 	return channel_hurt
 
 func apply_net_bits(bits: int) -> void:
+	_told = true
 	channel_hurt = bits & 7
 
 ## Żywi wezwani dla dołączającego w trakcie walki (main.gd `_on_peer_connected`), jak wędrowcy Dyrektora: bez tego gryzły go niewidzialne Trzoski.
