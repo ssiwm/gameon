@@ -7104,6 +7104,7 @@ func _moth_aim(delta: float) -> void:
 			var spin := (Vector3(0.0, MOTH_SPIN.x * _death_side, 0.0) + Vector3(cos(own * TAU), 0.0, sin(own * TAU)) * MOTH_SPIN.y) * smoothstep(0.0, 0.15, _dead_t) * lerpf(0.7, 1.2, _moth_own[1])
 			if spin.length() * delta > 0.0001:
 				_moth_q = (Quaternion(spin.normalized(), spin.length() * delta) * _moth_q).normalized()
+			moth_snap = false                                          # weszła w kadr w locie: położy się płynnie, a nie w jednej klatce
 			return
 		if _moth_lay == Vector3.ZERO:
 			# kładzie się tak, jak akurat leciała: krótszą drogą na brzuch albo na grzbiet

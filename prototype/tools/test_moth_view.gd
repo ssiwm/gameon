@@ -41,6 +41,10 @@ func _initialize() -> void:
 	current_scene = _m
 	_run()
 
+## Klatki w `s` sekundach przy liczbie klatek tego przebiegu.
+func _in(s: float) -> int:
+	return maxi(1, roundi(s / root.get_process_delta_time()))
+
 func _frames(n: int) -> void:
 	for i in n:
 		await process_frame
@@ -170,6 +174,9 @@ func _run() -> void:
 	_hold(["aim_right"])
 	await _frames(int(0.5 / root.get_process_delta_time()))
 	if part == "fps":
+		_p.flashlight = true
+		await _cut()
+		await _death()
 		_finish()
 		return
 	await _back_in_view()
@@ -180,6 +187,8 @@ func _run() -> void:
 	await _revive()
 	await _alive_again()
 	await _swing()
+	await _ledges()
+	await _midfall()
 	await _unseen()
 	await _wall()
 	await _around(true)
@@ -612,18 +621,21 @@ func _chamber(ms: Array) -> void:
 ## Połowa ginie na szkle, połowa w locie: bez skoku w chwili śmierci, a na ziemi (jedna na kładce) leżą, zanim znikną.
 ## Cios w część roju: rozprysk, poza zabitych, odskok ocalałych i snop.
 func _cut() -> void:
-	for i in 300:
+	var fr := root.get_process_delta_time() * 60.0                # progi „na klatkę” są dla 60 kl./s
+	for i in _in(6.0):
 		await process_frame
 		if _on_glass().size() == 12: break
-	await _frames(20)
+	await _frames(_in(0.33))
 	var sat := _on_glass()
 	var hit := sat.slice(0, 4)
 	var kept := sat.slice(4)
 	var q := {}
+	var spun := {}
 	var wing := {}
 	var at := {}
 	for e in hit:
 		q[e] = _model(e)._moth_q
+		spun[e] = 0.0
 		wing[e] = float((_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("wing"))
 		at[e] = _model(e).position
 	var last := {}
@@ -650,34 +662,37 @@ func _cut() -> void:
 	var step := 0.0
 	var still := {}
 	for e in kept: still[e] = e.global_position - _p.global_position
-	for i in 60:
+	for i in _in(1.0):
 		await process_frame
 		if i == 1: _ok(int(_p.moth_cover) == kept.size(), "snop wraca od razu po ciosie (na szkle %d)" % int(_p.moth_cover))
 		for e in hit:
 			var mo := _model(e)
 			var w := float((mo._mats[0] as ShaderMaterial).get_shader_parameter("wing"))
-			turn = maxf(turn, (q[e] as Quaternion).angle_to(mo._moth_q))
-			if i < 4: flap = maxf(flap, absf(w - float(wing[e])))
+			var by := (q[e] as Quaternion).angle_to(mo._moth_q)
+			turn = maxf(turn, by)
+			spun[e] += by
+			if i < _in(0.066): flap = maxf(flap, absf(w - float(wing[e])))
 			q[e] = mo._moth_q
 			wing[e] = w
 		for e in kept:
 			var now := _model(e).position
 			step = maxf(step, now.distance_to(last[e]))
 			last[e] = now
-			if i > 5 and i < 20: away = maxf(away, now.distance_to(_spot()))
-	_ok(turn > 0.05 and turn < 0.45, "zabita wiruje bez skoku pozy (najwyżej %.2f rad na klatkę)" % turn)
+			if i > _in(0.08) and i < _in(0.33): away = maxf(away, now.distance_to(_spot()))
+	_ok(spun.values().min() > 4.5, "zabita wiruje przez cały upadek (obrót razem co najmniej %.1f rad)" % spun.values().min())
+	_ok(turn < 0.42 * fr, "…bez skoku pozy (najwyżej %.2f rad na klatkę)" % turn)
 	var pace: Array = hit.map(func(e) -> float: return float(_model(e)._moth_fall))
 	_ok(pace.max() - pace.min() > 0.15, "zabite opadają każda swoim tempem, nie jedną grudą (%.2f–%.2f m/s)" % [pace.min(), pace.max()])
-	_ok(flap < 26.0, "skrzydła zabitej ruszają od swojego kąta (najwyżej %.0f° na klatkę)" % flap)
-	_ok(away > 0.45 and step < 0.10, "ocalałe pryskają od ciosu (do %.2f m) płynnie (%.3f m na klatkę)" % [away, step])
+	_ok(flap < 26.0 * maxf(fr, 1.0), "skrzydła zabitej ruszają od swojego kąta (najwyżej %.0f° na klatkę)" % flap)
+	_ok(away > 0.45 and step < 0.10 * maxf(fr, 1.0), "ocalałe pryskają od ciosu (do %.2f m) płynnie (%.3f m na klatkę)" % [away, step])
 	var home := 0.0
 	for e in kept: home = maxf(home, _model(e).position.distance_to(_spot()))
 	_ok(home <= HOP_MAX and kept.all(func(e) -> bool: return int(e._sp) == 3 and (e.global_position - _p.global_position).distance_to(still[e]) < 6.0), "…i wracają na szkło; w symulacji cały czas na nim siedzą (%.2f m)" % home)
 	for e in hit: e.reset_enemy()
-	await _frames(40)
+	await _frames(_in(0.66))
 
 func _death() -> void:
-	for i in 300:
+	for i in _in(6.0):
 		await process_frame
 		if _on_glass().size() == 12: break
 	for k in 6:
@@ -685,7 +700,7 @@ func _death() -> void:
 		_nest[k]._beh._detach()
 	var shelf: Vector2 = _nest[5].global_position + Vector2(0.0, 20.0)
 	var body := _shelf(shelf)
-	await _frames(12)
+	await _frames(_in(0.2))
 	var floor_y: float = -(_p.global_position.y) * PX
 	var last := {}
 	for e in _nest:
@@ -697,7 +712,7 @@ func _death() -> void:
 	var low := {}
 	var sunk := {}
 	var front := 0
-	for i in 420:
+	for i in _in(7.0):
 		await process_frame
 		for e in _nest:
 			var mo := _model(e)
@@ -708,7 +723,7 @@ func _death() -> void:
 			front += int(i > 0 and (mo._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
 			if not sunk.has(e) and mo._dead_t >= mo._settle_t() and mo._sink_y == 0.0: sunk[e] = _under(mo)
 	_ok(sunk.size() == 12 and sunk.values().all(func(h) -> bool: return absf(float(h)) < 0.012), "tułów martwej leży na gruncie, nie w nim (%s)" % str(sunk.values().map(func(h) -> String: return "%.3f" % float(h))))
-	_ok(jump < 0.08, "zabita ćma nie skacze (najwyżej %.3f m na klatkę)" % jump)
+	_ok(jump < 0.08 * maxf(root.get_process_delta_time() * 60.0, 1.0), "zabita ćma nie skacze (najwyżej %.3f m na klatkę)" % jump)
 	var high := low.values().filter(func(h) -> bool: return absf(float(h)) > 0.17)
 	var back := 0
 	var laid := 0
@@ -836,6 +851,62 @@ func _loot() -> void:
 				far = maxf(far, dx)
 	_ok(items.size() == 2 and over >= 12.0 and near < INF and far <= 45.0, "łup z gniazda spada obok gracza (znajdźki: %d, w locie co najmniej %.0f px od niego, leżą do %.0f px)" % [items.size(), over, far])
 
+## Skąd wypada łup (`enemy_moth.gd: _loot_at`) w trudnym terenie: nigdy za krawędź, przez ścianę ani z kładki na dół, przy każdym podskoku znajdźki.
+func _ledges() -> void:
+	var e: Node2D = _nest[0]
+	var lv := get_first_node_in_group("level")
+	var serial: int = lv._pickup_serial
+	var home: Vector2 = e.global_position
+	var at := Vector2(e._home.x, -9000.0)
+	_p.set_physics_process(false)
+	# [nazwa, bryły terenu, od–do: gdzie może leżeć łup, wysokość gracza nad podłogą, czy musi leżeć obok]
+	for c: Array in [
+			["krawędź 20 px w prawo", [Rect2(-120.0, 0.0, 140.0, 10.0), Rect2(20.0, 90.0, 200.0, 10.0)], -120.0, 20.0, 0.0, true],
+			["krawędź 30 px w lewo", [Rect2(-30.0, 0.0, 150.0, 10.0)], -30.0, 120.0, 0.0, true],
+			["ściana 12 px w prawo", [Rect2(-120.0, 0.0, 200.0, 10.0), Rect2(12.0, -60.0, 10.0, 60.0)], -120.0, 12.0, 0.0, true],
+			["kładka nad ziemią", [Rect2(-18.0, 0.0, 78.0, 4.0), Rect2(-200.0, 40.0, 400.0, 10.0)], -18.0, 60.0, 0.0, true],
+			["gracz w skoku", [Rect2(-120.0, 0.0, 240.0, 10.0)], -120.0, 120.0, 34.0, true],
+			["wąska półka", [Rect2(-26.0, 0.0, 52.0, 4.0), Rect2(-200.0, 60.0, 400.0, 10.0)], -26.0, 26.0, 0.0, false]]:
+		var body := _solid(c[1], at)
+		_p.global_position = at + Vector2(0.0, -0.5 - float(c[4]))
+		await physics_frame
+		await physics_frame
+		e.global_position = _p.global_position + Vector2(9.0, -16.0)
+		var bad: Array[String] = []
+		for k in 24:
+			lv._pickup_serial = serial + k
+			var from: Vector2 = e._beh._loot_at(lv) - at
+			var land: float = from.x + e._beh.Pickup.toss(lv.next_item()).x * e._beh.LOOT_AIR
+			if land < float(c[2]) or land > float(c[3]) or absf(from.y + 10.0) > 1.5 or (bool(c[5]) and minf(absf(land), absf(from.x)) < 12.0): bad.append("%.0f→%.0f" % [from.x, land])
+		_ok(bad.is_empty(), "łup zostaje na poziomie gracza: %s %s" % [c[0], str(bad)])
+		body.free()
+	lv._pickup_serial = serial
+	e.global_position = home
+	_p.set_physics_process(true)
+
+## Restart misji, gdy zabite są jeszcze w powietrzu: każda od razu śpi u siebie, bez reszty odrzutu.
+func _midfall() -> void:
+	_place(-70.0)
+	_hold(["aim_right"])
+	_p.flashlight = true
+	for i in _in(7.0):
+		await process_frame
+		if _on_glass().size() == 12: break
+	await _frames(20)
+	for e in _nest: e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
+	await _frames(12)
+	var air := _nest.filter(func(e) -> bool: return _model(e)._dead_t > 0.0 and _model(e)._dead_t < _model(e)._land_t).size()
+	_p.flashlight = false
+	for e in _nest: e.reset_enemy()
+	await _frames(3)
+	var off := 0.0
+	var awake := 0
+	for e in _nest:
+		awake += int(not _sleeps_right(_model(e)))
+		off = maxf(off, _model(e).position.distance_to(_to3(e._home, _model(e).position.z) + _roost(e)))
+	_ok(air == 12 and off < 0.02 and awake == 0, "restart w trakcie upadku: każda od razu śpi u siebie (w powietrzu było %d, najdalej %.2f m, w złej pozie %d)" % [air, off, awake])
+	await _frames(20)
+
 ## Zabita poza kadrem leży tam, gdzie zginęła, a nie tam, gdzie widziano ją ostatnio.
 func _unseen() -> void:
 	var e: Node2D = _nest[0]
@@ -848,6 +919,27 @@ func _unseen() -> void:
 	await _frames(6)                                           # model poza kadrem odświeża się co 4 klatki
 	var off := absf(_model(e).position.x - e.global_position.x * PX)
 	_ok(hidden and not e.alive and off < 0.05, "zabita poza kadrem spada tam, gdzie zginęła (obok o %.2f m)" % off)
+	# wraca w kadr, zanim spadnie: kładzie się płynnie, choć poza kadrem poza stała
+	e.reset_enemy()
+	await _frames(8)
+	e.global_position = _p.global_position + Vector2(-700.0 + 20.0, -60.0)
+	await _frames(8)
+	e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
+	await _frames(8)
+	var away: bool = not _model(e).visible
+	_p.global_position -= Vector2(700.0, 0.0)
+	_p._camera.reset_smoothing()
+	var was: Quaternion = _model(e)._moth_q
+	var turn := 0.0
+	var seen := 0
+	for i in 400:
+		await process_frame
+		if _model(e)._dead_t > _model(e)._land_t + 0.3: break
+		if not _model(e).visible: continue
+		seen += int(_model(e)._dead_t < _model(e)._land_t)
+		if seen > 1: turn = maxf(turn, was.angle_to(_model(e)._moth_q))
+		was = _model(e)._moth_q
+	_ok(away and seen > 5 and _model(e)._dead_t > _model(e)._land_t and turn < 0.42, "zabita wchodzi w kadr w locie i kładzie się bez skoku pozy (najwyżej %.2f rad na klatkę, w locie %d klatek)" % [turn, seen])
 	_p.set_physics_process(true)
 
 ## Szkło wsunięte w ścianę: grunt pod nią liczy się obok ściany, więc ciało nie zastyga w powietrzu.
@@ -858,6 +950,10 @@ func _wall() -> void:
 	await physics_frame
 	var drop: float = _v.corpse_drop(e, body.global_position + Vector2(6.0, 0.0))
 	_ok(absf(drop / PX - 30.0) < 1.5, "zabita przy lufie w ścianie spada na grunt przed nią (%.1f px)" % (drop / PX))
+	var into: float = _v._moth_fling(e, body.global_position + Vector2(6.0, 0.0), -1.0, 13)
+	var close: float = _v._moth_fling(e, body.global_position + Vector2(-4.0, 0.0), -1.0, 13)
+	var free: float = _v._moth_fling(e, body.global_position + Vector2(-4.0, 0.0), 1.0, 13)
+	_ok(into == 0.0 and close >= 0.0 and close < 4.0 * PX and free < -0.3, "odrzut nie wpycha zabitej w ścianę ani przez nią (w murze %.2f, przed nim %.2f, od niego %.2f m)" % [into, close, free])
 	body.free()
 	# cienka ściana (8 px), gracz z lewej, a bliższy brzeg i niższy grunt z prawej; nad lewą stroną strop tuż nad ćmą
 	body = _solid([Rect2(0.0, -60.0, 8.0, 120.0), Rect2(-80.0, 30.0, 80.0, 10.0), Rect2(8.0, 50.0, 80.0, 10.0), Rect2(-80.0, -70.0, 80.0, 40.0)], Vector2(e._home.x, -9000.0))

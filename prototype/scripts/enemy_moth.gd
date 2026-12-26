@@ -35,6 +35,7 @@ const FLUTTER_CAP := 4.0             ## …ale od tylu ćm na latarce więcej ju
 const DUST_R := 40.0                 ## ćma zabita tak blisko gracza wybucha pyłem…
 const DUST_NOISE := 6.0              ## …a kaszel słychać jak okrzyk bólu (NoiseMgr.N_HURT)
 const LOOT_SIDE := 16.0               ## px od gracza: tu wypada łup z gniazda
+const LOOT_STEP := 16.0               ## px: tyle niżej niż stopy gracza może leżeć grunt, na który spada łup
 const LOOT_AIR := 0.55               ## s lotu znajdźki z wysokości piersi na podłogę
 const DUST_ONCE_MS := 400            ## jeden pył na cios, choć cios zabija kilka ćm
 const SP_DIVE := 1                   ## `_sp` (replikowany): zapowiedź i nurkowanie
@@ -492,28 +493,34 @@ func _nest_cleared() -> void:
 		lv.spawn_item("scrap", 0, _loot_at(lv), amount)
 
 ## Skąd wypada łup: rój ginie na latarce, więc z miejsca śmierci spadał bijącemu na hełm. Zaczyna LOOT_SIDE px obok niego, po stronie, w którą
-## znajdźka sama podskoczy, a gdy tam ściana albo przepaść — po drugiej, dalej o ten podskok.
+## znajdźka sama podskoczy, a gdy tam ściana albo krawędź — po drugiej, dalej o ten podskok. Musi mieć na całej drodze grunt na wysokości stóp
+## (LOOT_STEP px w dół), więc nie spada z kładki ani w przepaść; gdy nie ma miejsca po żadnej stronie, wypada spod nóg gracza.
 func _loot_at(lv: Node) -> Vector2:
 	var near: Node2D = null
+	var gap := DUST_R
 	for p in e.get_tree().get_nodes_in_group("players"):
-		var pp := p as Node2D
-		if not bool(p.dead) and pp.global_position.distance_to(e.global_position) < DUST_R and (near == null or pp.global_position.distance_to(e.global_position) < near.global_position.distance_to(e.global_position)):
-			near = pp
-	var at: Vector2 = e.global_position + Vector2(0.0, -4.0)
+		var d := minf(lamp_pos(p).distance_to(e.global_position), (p as Node2D).global_position.distance_to(e.global_position))
+		if not bool(p.dead) and d < gap:
+			gap = d
+			near = p
 	if near == null:
-		return at + Vector2(randf_range(-6.0, 6.0), -10.0)
+		return e.global_position + Vector2(randf_range(-6.0, 6.0), -14.0)
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var clear := func(a: Vector2, b: Vector2, mask: int) -> bool: return space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, mask)).is_empty()
+	var ground := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(0.0, -6.0), near.global_position + Vector2(0.0, 200.0), 1 | 16))          # w skoku: grunt pod nim
+	var chest: Vector2 = (ground["position"] if not ground.is_empty() else near.global_position) + Vector2(0.0, -10.0)
 	var toss: float = Pickup.toss(lv.next_item()).x * LOOT_AIR
 	var side := signf(toss) if toss != 0.0 else 1.0
-	var chest := near.global_position + Vector2(0.0, -10.0)
-	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var reach := LOOT_SIDE + absf(toss)
 	for s: float in [side, -side]:
-		var from := LOOT_SIDE + (0.0 if s == side else absf(toss))
-		var spot := chest + Vector2(s * from, 0.0)
-		var end := chest + Vector2(s * (from + 6.0) + (toss if s == side else 0.0), 0.0)
-		if space.intersect_ray(PhysicsRayQueryParameters2D.create(chest, end, 1)).is_empty() \
-				and not space.intersect_ray(PhysicsRayQueryParameters2D.create(spot, spot + Vector2(0.0, 60.0), 1 | 16)).is_empty():
-			return spot
-	return at + Vector2(0.0, -10.0)
+		var fits := true
+		for y: float in [0.0, -6.0]:                                   # druga wysokość jak w `pickup.gd: _unstick`
+			fits = fits and clear.call(chest + Vector2(0.0, y), chest + Vector2(s * (reach + 6.0), y), 1)
+		for x: float in [LOOT_SIDE, (LOOT_SIDE + reach) * 0.5, reach]:
+			fits = fits and not clear.call(chest + Vector2(s * x, 0.0), chest + Vector2(s * x, 10.0 + LOOT_STEP), 1 | 16)
+		if fits:
+			return chest + Vector2(s * (LOOT_SIDE if s == side else reach), 0.0)
+	return chest
 
 ## Każdy peer: ćma zginęła. Snop wraca od razu, a nie przy następnym liczeniu (`player.gd` MOTH_COVER_EVERY).
 func on_fall() -> void:

@@ -13,7 +13,7 @@ void vertex() {
 	//BILLBOARD
 	id = INSTANCE_CUSTOM.z;
 	VERTEX *= mix(0.35 + 0.65 * sqrt(INSTANCE_CUSTOM.y), 1.0, glint);      // obłok pyłku rośnie, łuska nie
-	shine = mix(1.0, 0.35 + 1.3 * pow(abs(sin(INSTANCE_CUSTOM.y * (16.0 + 14.0 * id) + id * 40.0)), 5.0), glint);
+	shine = mix(1.0, 0.35 + 0.95 * pow(abs(sin(INSTANCE_CUSTOM.y * (16.0 + 14.0 * id) + id * 40.0)), 5.0), glint);
 }
 void fragment() {
 	ALBEDO = COLOR.rgb;

@@ -2508,7 +2508,9 @@ func corpse_fall() -> void:
 				lying = minf(lying, lowest_skin(e))
 		check("%s: drops %.2f m (expected %.2f)" % [label, last, expected], absf(last - expected) < 0.001 and monotonic)
 		if expected > 0.0:
-			var fall_t := expected / Enemy.MOTH_FALL + Enemy.MOTH_FALL_TAU if kind == "cma" else sqrt(2.0 * expected / Enemy.CORPSE_G)
+			var pace := float(e.get("_moth_fall")) / Enemy.MOTH_FALL                  # każda Ćma opada swoim tempem
+			if kind == "cma": check("%s: own falling pace %.2f within %s" % [label, pace, Enemy.MOTH_FALL_VARY], pace >= Enemy.MOTH_FALL_VARY.x and pace <= Enemy.MOTH_FALL_VARY.y)
+			var fall_t := expected / (Enemy.MOTH_FALL * pace) + Enemy.MOTH_FALL_TAU if kind == "cma" else sqrt(2.0 * expected / Enemy.CORPSE_G)
 			check("%s: lands by free fall time %.2f s (landed %.2f s)" % [label, fall_t, landed], landed > 0.0 and landed <= fall_t + 0.05)
 		check("%s: no sinking before landing and CORPSE_HOLD" % label, not early_sink)
 		if is_finite(lying):
