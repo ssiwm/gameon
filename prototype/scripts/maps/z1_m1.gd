@@ -44,6 +44,13 @@ const RADIO := [
 	"[INTERCEPT · 4 OCT] “…Patrol Seven. We went into the trees. Don't call our names — something is listening.”",
 	"Base to Silent Hour: fourteen days since Facility 86 went dark. Find their tags. Crouch and keep your fire short.",
 ]
+## Prolog kampanii na planszy wczytywania (load_curtain.gd): [nagłówek, ostatni sygnał Obiektu 86, rozkaz Bazy]. Gracz, który nie zna strony
+## ani notatek z menu, właśnie stąd wie, po co idzie w las i czemu ma być cicho. Rozkaz jest pełniejszy niż w `RADIO`: mówi, kim jest patrol.
+const PROLOGUE := [
+	"INTERCEPT #14/87 · 87.1 MHz · 2 OCT 1987 · 40 SECONDS OF BREATHING",
+	"“Don't shoot. He can't see. He hears.”",
+	"Base to Silent Hour: fourteen days since Facility 86 went dark. Patrol Seven went in to find out why and never came back. Find their tags. Crouch and keep your fire short.",
+]
 const RACKS := false                      ## true: każde „g" dostaje stojak (zbrojownia)
 const AMBIENT := Color(0, 0, 0, 0)         ## kolor ciemności mapy; alfa 0 = domyślny z lights.gd
 const BRIEF := "Find the six dog tags of the missing patrol, climb out of the workings and head back through the woods. Side goal: two hidden stashes off the main route."
