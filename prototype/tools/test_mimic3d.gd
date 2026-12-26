@@ -141,7 +141,7 @@ func _audit_disguise() -> void:
 	_polish(lit_sil == 0, "przebrany: bez sylwetki sil (świeci %d powierzchni)" % lit_sil)
 
 ## Zdemaskowany po przemianie (E2): błysk trafienia, `mod`, zanik i `flare` działają na całej postaci — materiał każdej powierzchni należy
-## do `_mats` (nakładka przemiany idzie w `next_pass`, nie na kopii materiału) i ma sylwetkę `sil > 0` jak inni wrogowie.
+## do `_mats` (przemianę prowadzą te same materiały) i ma sylwetkę `sil > 0` jak inni wrogowie.
 func _audit_revealed() -> void:
 	var surfaces := _body_surfaces()
 	var mats: Array = _e.get("_mats")
@@ -729,8 +729,8 @@ func _go() -> void:
 	var amount := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else 0.0
 	var skin := false
 	for m in mats:
-		skin = skin or float((m as ShaderMaterial).get_shader_parameter("skin")) > 0.5
-	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: nakładka na skórze (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
+		skin = skin or int((m as ShaderMaterial).get_shader_parameter("mat_role")) == 1
+	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: sina skóra z żyłami w materiale skóry (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
 	var eye_s := ((_e.get("_eyes") as Array)[0] as Node3D).scale.x
 	_ok(eye_s > 1.7, "przemiana: oczy większe (×%.2f)" % eye_s)
 	_audit_revealed()

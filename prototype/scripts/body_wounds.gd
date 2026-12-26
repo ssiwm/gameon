@@ -168,6 +168,13 @@ func has_bone(bone: int) -> bool:
 	return _list.any(func(w: Dictionary) -> bool: return int(w["bone"]) == bone)
 
 
+## Rany z innego modelu tej samej postaci (Mimik: ciało, które wstało, zastępuje model wroga): te same kości, więc zostają tam, gdzie były.
+func take(o: RefCounted) -> void:
+	_list = (o._list as Array).duplicate(true)
+	_next = o._next
+	added = o.added
+
+
 ## Rany, które powstały, zanim ten gracz dołączył: krew już spłynęła.
 func settle() -> void:
 	for w: Dictionary in _list:

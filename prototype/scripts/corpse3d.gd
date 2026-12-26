@@ -132,6 +132,10 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 			(sm as ShaderMaterial).set_shader_parameter("mod", Vector4(MOD.r, MOD.g, MOD.b, 1.0))
 	_bake()
 	if mimic:
+		_spec = _spec.duplicate()
+		_spec["wounds"] = SPEC["mimik"]["wounds"]
+		_open_pins()
+		_wound_data()                                         # przy budowie, a nie przy pierwszej kuli
 		for sd in [-1.0, 1.0]:
 			var mi := make_glint(sd)
 			mi.visible = false
@@ -217,6 +221,8 @@ static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
 ## Mimik-zwłoki: połysk oczu w snopie i oddech po BREATH_AFTER s ciągłego światła; w ciemności wstrzymuje oddech i gasi połysk.
 func _process(delta: float) -> void:
 	step_mimic(delta)
+	if _pins != null and _pins.count() > 0:
+		_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
 
 func step_mimic(delta: float) -> void:
 	if not mimic or _sk == null or rise_u >= 0.0:
@@ -400,6 +406,7 @@ func rise(u: float, since: float) -> void:
 		e.visible = true
 	_place_mimic_eyes(false)
 	_rise_glow(since)
+	_pins_place()
 
 ## Wstaje z miejsca, w którym leżał udawany powalony (mimic_decoy.gd): jego poza, strój i sprzęt.
 func lie_like(c3: Node2D) -> void:
@@ -434,7 +441,35 @@ func lie_dead(delta: float) -> bool:
 	elif sink > 0.0:
 		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
 		_place_worn()                                    # sprzęt przy kościach zapada się razem z ciałem
+		_pins_place()
 	return true
+
+## Trafienia Mimika, który wstaje albo zginął na ziemi (widok, co klatkę): rana na ciele, które właśnie widać. Model wroga przejmuje je
+## razem z pozą (enemy3d.gd `take_corpse`).
+func track_rise(info: Dictionary) -> void:
+	var seq := int(info.get("hit_seq", -1))
+	if _pins == null or seq < 0:
+		return
+	_track_wounds(info, seq)
+	_hit_seen = seq
+
+## Leży albo wstaje: punkt trafienia schodzi na najbliższą oś ciała, a nie na oś na tej samej wysokości.
+func _core_spot(at: Vector2, zone: int) -> Vector2:
+	if zone & HIT_HEAD or _sk == null:
+		return at
+	var to_px := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
+	var me := (global_transform if is_inside_tree() else transform).origin
+	var from := Vector2(at.x * WOUND_IN, -at.y)
+	var best := INF
+	var out := from
+	for c in CORE:
+		var a := (to_px * _gp(_b[c[0]]).origin - me) / PX
+		var b := (to_px * _gp(_b[c[1]]).origin - me) / PX
+		var p := Geometry2D.get_closest_point_to_segment(from, Vector2(a.x, a.y), Vector2(b.x, b.y))
+		if p.distance_squared_to(from) < best:
+			best = p.distance_squared_to(from)
+			out = p
+	return Vector2(out.x / WOUND_IN, -out.y)
 
 ## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
 func _rise_glow(since: float) -> void:
@@ -456,6 +491,7 @@ func _rise_glow(since: float) -> void:
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
 	fallen = false
+	_clear_pins()
 	_rise_glow(-1.0)
 	_eye_layer(pose_id == "downed")
 	morph_overlay(0.0)

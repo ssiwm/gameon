@@ -593,6 +593,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mimic3d.gd 2>&1 | tee mimic3d.log
           grep -a "\[MIMIC-3D\] PASS (0" mimic3d.log
+      - name: Mimik — rany na skórze i mundurze po demaskacji, wstający, restart, dołączający (test_mimic_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_mimic_skin.gd 2>&1 | tee mimic_skin.log
+          grep -a "\[MIMIC-SKIN\] PASS (0" mimic_skin.log
+          if grep -a "SCRIPT ERROR" mimic_skin.log; then exit 1; fi
       - name: Mimik w widoku 3D — jedno ciało od demaskacji, zwłoki i powalony kolega (test_mimic_view.gd)
         run: |
           for extra in "" "--mimicdowned=1" "--who=y"; do
