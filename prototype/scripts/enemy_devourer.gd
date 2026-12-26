@@ -24,7 +24,11 @@ var scan_t := 0.0
 var sync_t := 0.0
 var cand: Node2D = null      ## najbliższy leżący, ostatnio wypatrzony
 var lair := Vector2.ZERO     ## dokąd ciągnie ofiarę (wybierane przy porwaniu: daleko od żywych graczy)
+var claws := 0               ## krew na łapach w obrazie (0–3, enemy3d.gd `claw_gore`): celny cios i ciągnięcie, po posiłku najwięcej
+var maw := 0                 ## krew na pysku (0–2): 1, gdy je, 2 po posiłku
+var washes := 0              ## licznik restartów misji (0–3): żywy model nie przechodzi przez `revive`, więc po tym zmywa rany (enemy3d.gd `_wash_info`)
 var warn_t := 0.0            ## s do następnego cichego sygnału tropienia (`voice.warn`)
+var _empty_t := 0.0          ## s w ukryciu bez leżącego w zasięgu węchu (`wants_out`)
 
 func cfg() -> Dictionary:
 	return e._def.get("devour", {}) as Dictionary
@@ -34,10 +38,17 @@ func on_ready() -> void:
 
 func reset() -> void:
 	_release()
+	washes = (washes + 1) & 3
+	claws = 0
+	maw = 0
 	warn_t = 0.0
 	cand = null
 	scan_t = 0.0
 	_hide()
+
+## Ukryty, który przez `devour.leave` s nie czuje krwi, odchodzi: inaczej do końca misji zajmował miejsce elity i grupy wędrowców, choć nikt go nie widział.
+func wants_out() -> bool:
+	return e._sp == 2 and _empty_t >= float(cfg().get("leave", INF))
 
 ## Zamaskowany: niewidoczny i nietrafialny (replikowane przez `_sp`).
 func is_hidden() -> bool:
@@ -89,6 +100,7 @@ func tick_special(delta: float) -> bool:
 		scan_t = 0.25
 		cand = _find_prey(float(c.get("sense", 520.0)))
 	if cand != null and is_instance_valid(cand) and _free_prey(cand):
+		_empty_t = 0.0
 		var d: Vector2 = cand.global_position - e.global_position
 		if absf(d.x) <= float(c.get("grab_r", 14.0)) and absf(d.y) <= 26.0:
 			_take(cand, c)
@@ -99,6 +111,7 @@ func tick_special(delta: float) -> bool:
 			_warn(delta)
 	else:
 		cand = null
+		_empty_t += delta
 		e.velocity.x = move_toward(e.velocity.x, 0.0, 400.0 * delta)
 	e._apply_gravity(delta)
 	e._slide()
@@ -125,6 +138,8 @@ const LAIR_WALK := 16.0
 const STOP_GAP := 10.5       ## px od środka celu; mniej niż zasięg ciosu (`reach` 13)
 const MOVE_V := 20.0         ## px/s: cel jest w ruchu
 const LAIR_DY := 20.0
+const GRIP_BLOOD := 1.0      ## s po porwaniu: krew na łapach
+const EAT_BLOOD := 2.4       ## s przed końcem czasu, gdy już stoi i je (enemy3d.gd EAT_LAST): krew na pysku
 const SEARCH_STEP := 80      ## węzłów nawigacji na tik: całe szukanie naraz to kilka ms w klatce porwania, a tak mija w kilka klatek pod chwytem
 ## Bez postępu przez tyle s (zawalone przejście, kratka) legowisko jest tam, gdzie stoi.
 const STILL_TIME := 2.0
@@ -159,6 +174,9 @@ func on_hit(_silent: bool) -> void:
 func view_extra(d: Dictionary) -> void:
 	d["carrying"] = carrying
 	d["hidden"] = e._sp == 2
+	d["claws"] = [claws, claws]
+	d["maw"] = maw
+	d["washes"] = washes
 	d["tread"] = 0.0 if e._sp == 2 else 1.0           # w ukryciu bez kroków (enemy3d.gd SPEC `steps`)
 
 ## Śmierć Żercy uwalnia ofiarę.
@@ -174,10 +192,34 @@ func _reveal(sp: int) -> void:
 
 func _hide() -> void:
 	e._sp = 2
+	_empty_t = 0.0
 	_hid_at = LagComp.now()
 	e.apply_hidden()
 	e.winding = false
 	e.velocity.x = 0.0
+
+## Cios jak w rdzeniu, a gdy zabrał zdrowie, obie łapy zostają we krwi (jak u Ślepca: rozstrzyga serwer, a zdrowie gracza z innego komputera zna jego
+## właściciel, więc tam liczy się trafienie).
+func strike(pp: Node2D) -> bool:
+	if pp == null or not e.hit_lands(pp):
+		return false
+	var had: int = pp.hp
+	pp.deliver_hit(e._scaled_damage(int(e._def["damage"])), e.global_position, e.kind)
+	if pp.hp < had or not pp.is_multiplayer_authority():
+		claws = mini(claws + 1, 3)
+	return true
+
+## Stan dla klientów i dołączających: bity 0–1 — krew na łapach, 2–3 — krew na pysku, 4–5 — `washes`. Restart liczy się od razu z licznikiem trafień
+## z tej samej paczki, a krew dopiero w chwili, którą pokazuje obraz, żeby nie wyprzedzała ciosu.
+func net_bits() -> int:
+	return claws | maw << 2 | washes << 4
+
+func apply_net_bits(bits: int) -> void:
+	washes = (bits >> 4) & 3
+
+func apply_pose_bits(bits: int) -> void:
+	claws = bits & 3
+	maw = (bits >> 2) & 3
 
 ## Leżący, którego można porwać: nikt go nie niesie i serwer nie zaliczył mu właśnie podniesienia (u klienta wstanie dopiero, gdy dojdzie wiadomość).
 func _free_prey(p) -> bool:
@@ -234,8 +276,15 @@ func _carry(delta: float, c: Dictionary) -> bool:
 		prey.deliver_devour(_take_id)                         # „zjedzony": kara, gracz wraca na start
 		prey = null
 		carrying = false
+		claws = 3
+		maw = 2
 		_hide()                                       # po posiłku znów znika
 		return false
+	if carry_t > GRIP_BLOOD:
+		claws = maxi(claws, 1)                        # trzyma krwawiącego za kostki
+	if remaining < EAT_BLOOD and absf(e.velocity.x) < 1.0:
+		claws = maxi(claws, 2)
+		maw = maxi(maw, 1)
 	var speed: float = float(e._def["speed"]) * Difficulty.m("enemy_speed") * float(c.get("carry_speed", 0.6))
 	if _way_nav != _nav_key():
 		lair = e.global_position
