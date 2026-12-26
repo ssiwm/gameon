@@ -37,6 +37,7 @@ var _vx := 0.0               ## px/s po ostatnim ruchu (przyspieszenie `accel`)
 var _throat := ""            ## „off” (śpi), „on”, „dead”; pusty = jeszcze nic nie wiadomo, więc dołączający nie słyszy starych zdarzeń
 var _wind := 0               ## zapowiedź z ostatniej klatki (1 + `windup_key`, 0 = żadna) i licznik gestów z jej początku
 var _wound_seq := 0
+var _ending := ""            ## ostatnie zakończenie gestu (`ENDINGS`), które jeszcze nie cichnie pod następną zapowiedzią
 var _claw_t := 0.0           ## s czekania na zdarzenie ciosu po końcu zamachu (`CLAW_WAIT`)
 var _cried := 0              ## licznik trafień, dla którego zagrał ból
 var _healed := 0.0           ## `_heal_fx_t` z ostatniej klatki: wzrost = nowe leczenie
@@ -117,7 +118,7 @@ func attack_action() -> String:
 
 ## Krzyk i wezwanie to osobne zapowiedzi, każda ze swoim głosem (E5: wezwanie do 0,7 s po krzyku było nieme).
 func windup_key() -> int:
-	return e._sp
+	return e._sp if e._sp > 0 else CLAW_KEY
 
 ## --- głosy (raport Kaplan-AAA etap 4, `voice` w enemy_defs.gd), u każdego gracza z tego, co widać ---------------------------------------
 ## Jedno gardło: nowy głos urywa poprzedni (`speak`; krzyk, zawołanie i złamany zaśpiew wybrzmiewają pod następną zapowiedzią), a przerwana
@@ -128,6 +129,7 @@ const BACKGROUND := ["heal", "sleep"]        ## ból może je urwać; reszty nie
 const HUSH := 0.10                           ## s wyciszenia urwanego głosu
 const ENDINGS := {"scream": "inhale", "call": "chant", "break": "chant"}      ## zakończenie → jego zapowiedź; następna zapowiedź potrafi ruszyć już tik później
 const RING := 0.9                            ## s ich wybrzmiewania: zaśpiew i wdech są wtedy jeszcze ciche
+const CLAW_KEY := 3                          ## nie 0: `enemy.gd` pomija głos zapowiedzi 0, dopóki leci fala krzyku, a ta u klienta potrafi się spóźnić
 const CLAW_WAIT := 0.15                      ## s: u klienta koniec zamachu z paczki stanu potrafi wyprzedzić pewne zdarzenie ciosu
 const SPOKEN := {"attack": 0.55, "break": 0.7, "wake": 1.1}      ## s, po których w próbce został sam ogon pogłosu: gardło jest wolne
 const HEAL_GAP := 2.5                        ## s między szeptami, gdy leczy co sekundę
@@ -138,7 +140,12 @@ func windup_voice() -> String:
 	return _voice_of(e._sp)
 
 func _voice_of(key: int) -> String:
-	return {SP_SCREAM: "inhale", SP_SUMMON: "chant"}.get(key, "attack")
+	match key:
+		SP_SCREAM:
+			return "inhale"
+		SP_SUMMON:
+			return "chant"
+	return "attack"
 
 ## Głos zapowiedzi narasta do jej końca, więc idzie w jej tempie (`enemy_windup` 0,8–1,3). Liczy się czas, który został: klient, do którego
 ## pierwsza paczka doszła spóźniona, słyszy go szybciej, a nie za długo.
@@ -171,14 +178,16 @@ func speak(event: String) -> bool:
 		keep = ENDINGS.keys()                    # wybrzmiewają (`_ring_out`)
 	elif ENDINGS.has(event) and e.winding and windup_voice() != ENDINGS[event]:
 		keep = [windup_voice()]                  # spóźnione zdarzenie poprzedniego gestu nie urywa zapowiedzi, która już trwa
+	if ENDINGS.has(event):
+		_ending = event
 	_hush(THROAT.filter(func(ev: String) -> bool: return not keep.has(ev)))
 	return true
 
 ## Zakończenie poprzedniego gestu cichnie pod zapowiedzią następnego.
 func _ring_out() -> void:
-	for ev: String in ENDINGS:
-		if ENDINGS[ev] != windup_voice():
-			Audio.fade_voices(_fam(ev), RING, e.get_instance_id())
+	if ENDINGS[_ending] != windup_voice():
+		Audio.fade_voices(_fam(_ending), RING, e.get_instance_id())
+		_ending = ""
 
 func present(delta: float) -> void:
 	if not e._met and not NoiseMgr.is_server():       # klient przed pierwszą paczką (`_sync`, u wędrowca Dyrektora jego migawka)
@@ -217,7 +226,7 @@ func present(delta: float) -> void:
 			_claw_t = 0.0                        # był cios: zamach wybrzmiewa
 		elif _claw_t <= 0.0:
 			_hush(["attack"])
-	if e.winding:
+	if e.winding and _ending != "":
 		_ring_out()
 	if now == "on" and hits > _cried and _cried >= 0 and _mute <= 0.0 and not _speaks_over(BACKGROUND):
 		e._voice("hurt")

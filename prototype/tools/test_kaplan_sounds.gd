@@ -169,6 +169,7 @@ func _run() -> void:
 	await _tails()
 	_client(false)
 	_chained()
+	_heal_after_reset()
 	_full_pool()
 	_host_flow()
 	_tempo()
@@ -475,15 +476,29 @@ func _late_events() -> void:
 	for i in 20:
 		_net(k, {})
 	_is(["claw", "swing"], [], "klient, cios doszedł po paczce z końcem zamachu: zamach nieucięty")
+	k._scream_fx()                                             # spóźniona fala krzyku leci jeszcze w chwili zamachu
+	_net(k, {"left": 0.5})
+	_ok(k._ring > 0.0 and _owner_plays(k, "kaplan_swing"), "klient, zamach pod spóźnioną falą krzyku: słychać go")
+	_net(k, {})
+	_quiet()
+	_net(k, {"left": 0.1})                                      # głos rusza od środka, z 20 ms narastania
+	_net(k, {"alive": false})
+	var rises := 0
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		rises += int(p.playing and p.get_meta("fam", "") == "kaplan_swing" and p.has_meta("rise"))
+	_ok(_heard(true).has("kaplan_swing") and rises == 0, "klient, śmierć w pierwszych 20 ms głosu od środka: narastanie nie walczy z wyciszeniem (%d)" % rises)
 	k.free()
 
 ## Krzyk wybrzmiewa pod zaśpiewem, ale śmierć, sen, restart, usunięcie i przerwanie uciszają go od razu.
 func _ringing(who: String) -> void:
 	for c in ["śmierć", "sen", "restart misji", "usunięty", "przerwane wezwanie"]:
 		var e := _spawn()
-		e._voice("scream")
+		var other := _spawn()                    # drugi Kapłan krzyczy dalej
+		for x in [other, e]:
+			A._last_ms.clear()
+			x._voice("scream")
 		_wind(e, SUMMON, 1.2)
-		var before := _fade_left("kaplan_scream")
+		var before := _fade_left("kaplan_scream", e)
 		match c:
 			"śmierć":
 				if Net.is_server():
@@ -503,16 +518,17 @@ func _ringing(who: String) -> void:
 			"przerwane wezwanie":
 				_act(e, "summon_break")
 				_wind(e, 0, 0.0)
-		var after := _fade_left("kaplan_scream")
-		_ok(before > 0.7 and after <= 0.11, "%s, %s w trakcie wybrzmiewania krzyku: zamiast %.2f s cichnie w %.2f s" % [who, c, before, after])
+		var after := _fade_left("kaplan_scream", e)
+		_ok(before > 0.7 and before < 1.0 and after <= 0.11 and _owner_plays(other, "kaplan_scream"), "%s, %s w trakcie wybrzmiewania krzyku: zamiast %.2f s cichnie w %.2f s" % [who, c, before, after])
 		e.free()
+		other.free()
 		_quiet()
 
 ## s do końca wyciszania rodziny (0 = nie gra, INF = gra i nie cichnie).
-func _fade_left(fam: String) -> float:
+func _fade_left(fam: String, e: Node) -> float:
 	var out := 0.0
 	for p: AudioStreamPlayer2D in A._pos_pool:
-		if p.playing and p.get_meta("fam", "") == fam:
+		if p.playing and p.get_meta("fam", "") == fam and int(p.get_meta("owner", 0)) == e.get_instance_id():
 			out = maxf(out, (int(p.get_meta("fade_end")) - Time.get_ticks_msec()) / 1000.0 if p.has_meta("fade") else INF)
 	return out
 
@@ -549,6 +565,21 @@ func _tails() -> void:
 		_ok(busy and not e._beh._speaks_over(["heal", "sleep"]), "%s: gardło zajęte na początku, wolne po %.2f s" % [c[0], c[1]])
 		e.free()
 		_quiet()
+
+## Restart misji zeruje przerwę między szeptami: pierwsze leczenie nowej próby słychać.
+func _heal_after_reset() -> void:
+	var e := _spawn()
+	for part in ["przed restartem", "po restarcie"]:
+		e._heal_fx(PackedStringArray(["x"]))
+		e._present_tick(DT)
+		_is(["heal"], [], "leczenie %s" % part)
+		e.reset_enemy()
+		e.active = true
+		e._beh._throat = "on"
+		e._heal_fx_t = 0.0
+		e._present_tick(DT)
+		_quiet()
+	e.free()
 
 ## Host, prawdziwa symulacja: wezwanie rusza tik po krzyku, a krzyk nie urywa się w pół słowa.
 func _chained() -> void:
