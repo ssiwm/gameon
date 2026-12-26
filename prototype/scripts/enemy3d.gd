@@ -1329,7 +1329,9 @@ const PAW_FALLS := {
 }
 var _paw_at := -1.0                           ## ułamek cyklu z poprzedniej klatki; −1: nie szedł
 func _paw_falls(anim: String, moving: bool) -> void:
-	var walks := moving and (anim == "walk" or anim == "run") and _sp == 0 and not _dead and not (_airborne and _surf == Vector2.ZERO) and not _grab_hold and _burrow_time < 0.0 \
+	# na stromym zboczu wykopu trzyma się pazurami, choć fizyka mówi „w powietrzu” (enemy_mole.gd `_claws`); w locie i spadku skały pod nim nie ma
+	var clings := absf(_surf.y) >= EnemyDefs.Mole.CLING_DIR and _dig_floor >= 0.0 and _dig_floor <= EnemyDefs.Mole.TUN_R + EnemyDefs.Mole.FLOOR_PROBE
+	var walks := moving and (anim == "walk" or anim == "run") and _sp == 0 and not _dead and not (_airborne and (_roll_drop or not clings)) and not _grab_hold and _burrow_time < 0.0 \
 			and _clip != "attack" and _swipe_recovery <= 0.0 and not is_finite(_motion_remaining) and _landing_t >= 0.16
 	var now := fposmod(_phase / TAU, 1.0)
 	var was := _paw_at

@@ -340,6 +340,32 @@ func _one_throat() -> void:
 	for i in 5:
 		p._present_tick(DT)
 	_ok(_heard().is_empty(), "z kieszeni: węszy raz %s" % [_heard()])
+	p._beh.reset()
+	for i in 9:
+		p._sp = 100 + i
+		if i == 4:
+			p.hit_seq += 1
+			p.hit_zone = 0
+		p._present_tick(DT)
+	p._sp = 0
+	p._present_tick(DT)
+	_ok(_heard() == ["lupacz_hurt"], "z kieszeni, trafiony w drodze: węszenie nie urywa bólu %s" % [_heard()])
+	_quiet()
+	# płyta pęka w zamachu: pisk tylko, gdy ten cios przerwał zamach
+	for cut in [true, false]:
+		p._windup = Mole.CONTACT
+		p._windup_duration = Mole.CONTACT
+		p.winding = true
+		p._present_tick(DT)
+		p._beh._squeal(A, Vector2.ZERO, -4.0, 1.0)
+		p.winding = not cut
+		for i in 30:
+			p._present_tick(DT)
+		p.winding = false
+		p.visual_attack_seq += 1 if not cut else 0
+		p._present_tick(DT)
+		_ok(_heard() == (["lupacz_squeal"] if cut else ["lupacz_swing"]), "płyta pęka w zamachu, %s: %s" % ["przerwany" if cut else "cios idzie dalej", _heard()])
+		_quiet()
 	p.free()
 	_quiet()
 
@@ -508,6 +534,20 @@ func _contacts() -> void:
 				var evs: Array = e.take_fx()
 				if i > 0:
 					mute += evs.filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").size()
+		var air := {"lot": [false, Vector2.RIGHT, -1.0], "zbocze": [false, Vector2(0.7, 0.7), 6.0]}
+		for a: String in air:
+			var n := 0
+			for i in 30:                                             # ląduje po poprzednim przypadku
+				e.motion_context({"grounded": true, "alive": true, "shell": 7})
+				e.pose(DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, float(c[1]), float(c[1]) * DT)
+				e.take_fx()
+			for i in 160:
+				e.motion_context({"grounded": air[a][0], "alive": true, "shell": 7, "surf": air[a][1], "dig_floor": air[a][2]})
+				e.pose(DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, Mole.SP_ROLL if a == "lot" and i < 40 else 0, false, float(c[1]), float(c[1]) * DT)
+				var evs: Array = e.take_fx()
+				if i > 2:
+					n += evs.filter(func(ev: Dictionary) -> bool: return ev["ev"] == "step").size()
+			_ok((n == 0) == (a == "lot"), "%s w wykopie, %s: %d kroków" % [c[0], "spada (najpierw kulą)" if a == "lot" else "strome zbocze", n])
 		_ok(mute == 0, "%s: w kuli, na grzbiecie, w chwycie, w kopaniu i na postoju cicho (%d)" % [c[0], mute])
 		e.set("skip_skeleton", true)
 		var far := 0

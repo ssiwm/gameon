@@ -1112,8 +1112,10 @@ var _voiced_left := 0.0                      ## s do ciosu w poprzedniej klatce 
 var _voiced_strike := 0
 var _voiced_hid := false
 var _voiced_washes := 0
+var _voiced_entry := false                   ## wychodził ze ściany w poprzedniej klatce
 var _sniff_due := false
-func _present_voice() -> void:
+var _held_cry: Array = []                    ## [miejsce, głośność, wysokość, ile jeszcze s]: płyta pękła w zamachu; pisk tylko, gdy cios to przerwał
+func _present_voice(delta: float) -> void:
 	var srv: bool = e.is_multiplayer_authority()
 	if washes != _voiced_washes:
 		_voiced_washes = washes
@@ -1122,9 +1124,17 @@ func _present_voice() -> void:
 		_voiced_hits = -1
 		_voiced_wind = false
 		_voiced_hid = false
+		_voiced_entry = false
 		_sniff_due = false
+		_held_cry = []
 	if _voiced_wind and not e.winding and e.visual_attack_seq == _voiced_strike and (srv or _voiced_left > SWING_TAIL):
 		hush(["attack"])
+		if not _held_cry.is_empty():
+			_squeal(_autoload("Audio"), _held_cry[0], _held_cry[1], _held_cry[2])
+	if not _held_cry.is_empty():
+		_held_cry[3] -= delta
+		if _held_cry[3] <= 0.0 or not e.winding:
+			_held_cry = []
 	if e.winding and not _voiced_wind:
 		_voiced_strike = e.visual_attack_seq
 	_voiced_wind = e.winding
@@ -1139,8 +1149,9 @@ func _present_voice() -> void:
 	if _voiced_on == 0 and on == 1:
 		hush(["sleep"])
 		_sniff_due = e._sp == 0
-	elif on == 1 and e._sp > 0:
-		_sniff_due = true
+	elif on == 1 and e._sp > 0 and not _voiced_entry:
+		_sniff_due = true                        # raz: trafiony w drodze kwiczy i węszenie przepada
+	_voiced_entry = e._sp > 0
 	var heard: bool = on == 1 and not hid and not e.winding
 	if _voiced_hits >= 0 and hits != _voiced_hits and heard and (e.hit_zone if srv else e._view_hit_zone) & int(e.HIT_PLATE) == 0:
 		e._voice("hurt")
@@ -1196,9 +1207,12 @@ func windup_from() -> float:
 	return late if late > 0.05 and float(info.get("windup_duration", 0.0)) > 0.0 else 0.0
 
 ## Pisk przy pęknięciu płyty, wynurzeniu i rozbiciu. Zdarzenie idzie pewnym pakietem, a śmierć zwykłym, więc bywa spóźnione: zabity już nie piszczy.
-## W zamachu też nie: pękniętą płytę słychać w `shell_crack`, a kwik mówi, kiedy uciekać.
+## W zamachu czeka chwilę, czy cios go przerwał (u serwera ta sama klatka, u klienta następna paczka): kwik zamachu, który trwa, mówi, kiedy uciekać.
+const CRY_WAIT := 0.2
 func _squeal(au: Node, at: Vector2, vol: float, pitch: float) -> void:
-	if e.alive and not e.winding:
+	if e.alive and e.winding:
+		_held_cry = [at, vol, pitch, CRY_WAIT]
+	elif e.alive and au != null:
 		hush(THROAT)
 		au.play_variant_at("lupacz_squeal", 2, at, au.BUS_WORLD, vol, pitch, 0.06, e.get_instance_id())
 
@@ -1238,7 +1252,7 @@ func tick_special(delta: float) -> bool:
 	return true
 
 func present(delta: float) -> void:
-	_present_voice()
+	_present_voice(delta)
 	_present_roll(delta)
 	_present_dig(delta)
 	_feel_surface()
