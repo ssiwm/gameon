@@ -2313,6 +2313,8 @@ func _sync_enemies(delta: float) -> void:
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
+			if info.has("shell"):
+				e.call("plates_now", info)                                 # Łupacz: wybuch rozbija płyty i zabija w tej samej chwili
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
 			if bool(info.get("gone", false)):

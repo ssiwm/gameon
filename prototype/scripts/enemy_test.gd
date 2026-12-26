@@ -58,6 +58,7 @@ func run(m: Node2D) -> void:
 			await _test_mole_clash()
 			await _test_mole_shell()
 			await _test_mole_wounds()
+			await _test_mole_break()
 			await _test_mole_roll()
 			_finish()
 			return
@@ -98,6 +99,7 @@ func run(m: Node2D) -> void:
 	await _test_mole_clash()
 	await _test_mole_shell()
 	await _test_mole_wounds()
+	await _test_mole_break()
 	await _test_mole_roll()
 	await _test_director()
 	await _test_pincer()
@@ -4589,6 +4591,7 @@ func _test_mole_shell() -> void:
 	check("skorupa: ogień przechodzi przez płytę zadu", e.hp < hp2 and beh.plates[2] > 0.0)
 	# migawka
 	check("skorupa: maska płyt w migawce (%d)" % beh.net_bits(), beh.net_bits() == 4)
+	beh._lost_at = [-999, -999, -999]                      # płyty pękły dawno, a nie przed chwilą (`LOST_FRAMES`)
 	beh.apply_net_bits(7)
 	check("skorupa: klient odtwarza płyty z migawki", beh.intact() == 3)
 	beh.apply_net_bits(4)
@@ -4609,9 +4612,10 @@ func _test_mole_shell() -> void:
 	level.add_child(model)
 	if model.setup("lupacz"):
 		model.motion_context({"shell": 5, "grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		var raws: Array = []
 		for i in 3:
-			raws.append(float((model._plate_mats.get(i, ShaderMaterial.new()) as ShaderMaterial).get_shader_parameter("raw")))
+			raws.append(float((model._plate_mats.get(i, ShaderMaterial.new()) as ShaderMaterial).get_shader_parameter("raw_amt")))
 		check("skorupa: model ma trzy powierzchnie płyt, rozbita środkowa jako surowe ciało (%s)" % str(raws),
 			model._plate_mats.size() == 3 and raws == [0.0, 1.0, 0.0])
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
@@ -4619,6 +4623,7 @@ func _test_mole_shell() -> void:
 		model.motion_context({"shell": 3, "grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("skorupa: rozbity zad — lampa dogasa, nie znika w jednej klatce", model._back_lamp != null and model._back_lamp.visible)
+		check("skorupa: klosz znika razem z odpadłą bryłą, nie wisi w powietrzu", not model._back_glow.visible)
 		var lamp_run := func(anim: String, shell: int) -> Array:      # [s do zgaśnięcia, największy skok energii na klatkę 60 Hz jako część pełnej]
 			var last: float = model._back_lamp.light_energy
 			var jump := 0.0
@@ -4693,7 +4698,7 @@ func _test_mole_shell() -> void:
 			check("skorupa: dołączający widzi rozbitą lampę zgaszoną od razu", not late._back_lamp.visible)
 		late.queue_free()
 		model.motion_context({"shell": 7, "grounded": true})
-		check("skorupa: restart — wszystkie płyty znów z łupka", float((model._plate_mats[1] as ShaderMaterial).get_shader_parameter("raw")) == 0.0)
+		check("skorupa: restart — wszystkie płyty znów z łupka", float((model._plate_mats[1] as ShaderMaterial).get_shader_parameter("raw_amt")) == 0.0)
 	else:
 		check("skorupa: model Łupacza się buduje", false)
 	model.queue_free()
@@ -4738,6 +4743,206 @@ func _test_mole_shell() -> void:
 	spy.queue_free()
 	e.queue_free()
 	floor_body.queue_free()
+	await get_tree().physics_frame
+
+## Rozbite płyty naprawdę odpadają (raport Lupacz-AAA etap 2b): bryła znika w kilku klatkach, zostaje odarty grzbiet, odrasta powoli, a pierwszy stan
+## (dołączający), wyjście spod ziemi i restart pokazują od razu właściwy kształt. Reszta ciała i kształt przy całych płytach bez zmian.
+func _test_mole_break() -> void:
+	var model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(model)
+	if not model.setup("lupacz") or model._breaks.size() != 8:
+		check("odpadanie: model ma siedem kształtów grzbietu", false)
+		model.queue_free()
+		return
+	var mesh: MeshInstance3D = model._mesh
+	var shown := func() -> Dictionary:                              # maska → udział kształtu
+		var out := {}
+		for m in range(1, 8):
+			var w: float = mesh.get_blend_shape_value(model._breaks[m])
+			if w > 0.001:
+				out[m] = snappedf(w, 0.01)
+		return out
+	var st := {"shell": 7, "grounded": true, "washes": 0, "hit_seq": 0, "hit_zone": 0, "hit_at": Vector2.ZERO, "hp_frac": 1.0, "alive": true}
+	var run := func(shell: int, frames: int) -> Dictionary:
+		st["shell"] = shell
+		for i in frames:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "special" if st.has("sp") and int(st["sp"]) != 0 else "idle", false, Color.WHITE, 0.0, 1, true, 0.0, int(st.get("sp", 0)))
+		return shown.call()
+	var whole: Dictionary = run.call(7, 2)
+	var one: Dictionary = run.call(5, 8)                             # środek odpada: 0,07 s, z zapasem 8 klatek
+	var sum_max := 0.0
+	st["shell"] = 1                                                  # i zad: jeden kształt przechodzi w drugi, nigdy suma ponad 1
+	for i in 8:
+		model.motion_context(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var sum := 0.0
+		for w: float in (shown.call() as Dictionary).values():
+			sum += w
+		sum_max = maxf(sum_max, sum)
+	var two: Dictionary = shown.call()
+	check("odpadanie: przy całych płytach żadnego kształtu, po rozbiciu od razu właściwy (%s, %s, %s)" % [whole, one, two],
+		whole.is_empty() and one == {2: 1.0} and two == {6: 1.0} and sum_max < 1.02)
+	var early: Dictionary = run.call(7, 6)
+	var late: Dictionary = run.call(7, 40)
+	check("odpadanie: płyta odrasta powoli, na koniec grzbiet cały (%s → %s)" % [early, late], early.has(6) and float(early[6]) > 0.6 and late.is_empty())
+	model.burrow_gone()
+	var out: Dictionary = run.call(3, 1)
+	model.burrow_gone()
+	check("odpadanie: wynurza się od razu z właściwym grzbietem (%s)" % out, out == {4: 1.0})
+	# próbki ran i otoczka zwłok idą za kształtem: odarty grzbiet jest niższy, a przy całych płytach nic się nie zmienia
+	run.call(7, 1)
+	var data: Dictionary = model._wound_data()
+	var top := func() -> float:
+		var y := -INF
+		for bind: Array in model._skin_binds(data):
+			for p: Vector3 in bind[2]:
+				y = maxf(y, (model._sk.get_bone_global_rest(int(bind[0])) * p).y)
+		return y
+	var y_full: float = top.call()
+	# szwy: bliźniaki z tego samego miejsca (szew UV, granica płyty i ciała) idą razem w każdym kształcie, więc przy całej sąsiadce nie ma szpary
+	var ats: Array = data["ats"]
+	var first := {}
+	var gap := 0.0
+	var twins := 0
+	for v in (ats[0] as PackedVector3Array).size():
+		var key := Vector3i((ats[0][v] as Vector3) * 100000.0)
+		if not first.has(key):
+			first[key] = v
+			continue
+		twins += 1
+		for m in range(1, 8):
+			gap = maxf(gap, (ats[m][v] as Vector3).distance_to(ats[m][first[key]]))
+	check("odpadanie: brak szpar między bryłą a grzbietem w siedmiu kształtach (%.2f mm, %d par)" % [gap * 1000.0, twins], twins > 1000 and gap <= 0.001)
+	# sąsiadka cała zostaje w całości, a skóra przy niej nie zwisa płachtą
+	var moved := 0.0
+	var sheet := 0.0
+	var arrays := []
+	var from := 0
+	for s in mesh.mesh.get_surface_count():
+		var arr: Array = mesh.mesh.surface_get_arrays(s)
+		var plate := String(mesh.mesh.surface_get_material(s).resource_name).trim_prefix("Plate") if mesh.mesh.surface_get_material(s) != null else ""
+		var size: int = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		arrays.append([from, arr[Mesh.ARRAY_INDEX], int(plate) if plate.is_valid_int() else -1, size])
+		from += size
+	for m in range(1, 8):
+		for part: Array in arrays:
+			if int(part[2]) >= 0 and m & (1 << int(part[2])) == 0:
+				for v in range(int(part[0]), int(part[0]) + int(part[3]), 3):
+					moved = maxf(moved, (ats[m][v] as Vector3).distance_to(ats[0][v]))
+			var idx: PackedInt32Array = part[1]
+			for t in range(0, idx.size(), 3):
+				for k in 3:
+					var a: int = int(part[0]) + idx[t + k]
+					var b: int = int(part[0]) + idx[t + (k + 1) % 3]
+					var now := (ats[m][a] as Vector3).distance_to(ats[m][b])
+					if now > sheet and now > 2.0 * (ats[0][a] as Vector3).distance_to(ats[0][b]):
+						sheet = now
+	check("odpadanie: cała sąsiadka się nie rusza, a najdłuższa naciągnięta krawędź jest krótka (%.1f mm, %.2f m)" % [moved * 1000.0, sheet],
+		arrays.size() == 4 and moved < 0.001 and sheet > 0.0 and sheet < 0.21)
+	run.call(0, 1)
+	var y_bare: float = top.call()
+	check("odpadanie: kula w odarty grzbiet trafia w mięso, nie w powietrze po płycie (%.2f → %.2f)" % [y_full, y_bare], y_bare < y_full - 0.2)
+	# mięso widać dopiero, gdy bryła się zapadła, a ściana całej sąsiadki zostaje kamieniem
+	var raw := func(i: int) -> float: return float((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("raw_amt"))
+	model.burrow_gone()
+	run.call(7, 1)
+	run.call(3, 1)
+	var raw_early: float = raw.call(2)
+	run.call(3, 6)
+	var side: Vector2 = (model._plate_mats[2] as ShaderMaterial).get_shader_parameter("raw_side")
+	check("odpadanie: kamień nie robi się czerwony, zanim odpadnie (%.2f → %.2f, ściana %s)" % [raw_early, raw.call(2), side], raw_early < 0.05 and raw.call(2) == 1.0 and side == Vector2(1.0, 0.0))
+	# ogień po lampie pali się na odartym zadzie
+	var fire: float = model.to_local(model.back_point()).y
+	model.burrow_gone()
+	run.call(7, 1)
+	var lamp: float = model.to_local(model.back_point()).y
+	check("odpadanie: ogień schodzi na odarty zad (%.2f → %.2f m)" % [lamp, fire], fire < lamp - 0.12 * model._scale and fire > 0.35 * model._scale)
+	# restart misji: żywy ma cały pancerz od pierwszej klatki, martwy też
+	run.call(0, 8)
+	st["washes"] = 1
+	var alive_again: Dictionary = run.call(7, 1)
+	check("odpadanie: restart — żywy od razu z całym pancerzem i kamieniem (%s)" % alive_again, alive_again.is_empty() and raw.call(0) == 0.0 and raw.call(2) == 0.0 and model._back_glow.visible)
+	run.call(0, 8)
+	# rana na mięsie idzie za skórą, gdy odpadnie sąsiadka
+	model.burrow_gone()
+	run.call(6, 1)
+	model._clear_pins()
+	var v_wall := -1
+	for v in range(0, (ats[0] as PackedVector3Array).size(), 5):
+		if (ats[1][v] as Vector3).distance_to(ats[3][v]) > 0.12 and (ats[1][v] as Vector3).distance_to(ats[0][v]) > 0.05:
+			v_wall = v
+			break
+	var bone := -1
+	for bind: Array in data["binds"]:
+		if (bind[7] as PackedInt32Array).has(v_wall):
+			bone = int(bind[0])
+	if bone < 0:
+		for bind: Array in data["binds"]:
+			if model._sk.get_bone_name(int(bind[0])) == "Chest":
+				bone = int(bind[0])
+	var bind_tr: Transform3D = data["bind_of"][bone]
+	model._pins._list.append({"bone": bone, "at": bind_tr * (ats[1][v_wall] as Vector3), "down": Vector3.DOWN, "out": Vector3.BACK, "r": 0.1, "r0": 0.1, "k": 1.0, "run": 0.0, "to": 0.0, "v": v_wall, "bind": bind_tr.basis})
+	run.call(4, 8)
+	var slid: float = ((model._pins._list[0] as Dictionary)["at"] as Vector3).distance_to(bind_tr * (ats[3][v_wall] as Vector3)) if model._pins.count() == 1 else INF
+	check("odpadanie: rana przy sąsiadce schodzi ze skórą, gdy i ona odpadnie (%.3f m od skóry)" % slid, v_wall >= 0 and slid < 0.001)
+	run.call(6, 1)
+	check("odpadanie: rana znika, gdy w jej miejscu odrośnie kamień (ran: %d), a ściana sąsiadki nie krwawi" % model._pins.count(),
+		model._pins.count() == 0 and (model._plate_mats[1] as ShaderMaterial).shader.code.contains("raw / raw_amt"))
+	model._clear_pins()
+	# otoczka: odarty na grzbiecie i zwłoki leżą na sobie, a nie na płytach, których już nie ma
+	var lowest := func() -> float:                                  # najniższy z wierzchołków skóry (co 5.) nad podłogą
+		var y := INF
+		var to: Transform3D = model.global_transform.affine_inverse() * model._sk.global_transform
+		for row: Array in model._skin_binds(data):
+			for p: Vector3 in to * model._sk.get_bone_global_pose(int(row[0])) * (row[2] as PackedVector3Array):
+				y = minf(y, p.y)
+		return y
+	st["sp"] = EnemyDefs.Mole.SP_BELLY
+	run.call(0, 40)
+	var on_back: float = lowest.call()
+	var flipped: bool = model._tilt.basis.y.y < -0.8
+	st["sp"] = 0
+	run.call(0, 20)
+	var burst := st.duplicate()                                     # wybuch: płyty pękają w tej samej chwili co śmierć
+	model.burrow_gone()
+	run.call(7, 1)
+	burst["shell"] = 0
+	burst["alive"] = false
+	model.plates_now(burst)
+	model.die(1.0)
+	var fitted: int = model._hull_mask
+	for i in 200:
+		model.motion_context(burst)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var corpse: float = lowest.call()
+	check("odpadanie: bez płyt leży na grzbiecie i na zwłokach skóra dotyka podłogi (%.3f, %.3f m)" % [on_back, corpse], fitted == 7 and flipped and absf(on_back) < 0.05 and absf(corpse) < 0.05)
+	model.revive()
+	st["shell"] = 7
+	check("odpadanie: wskrzeszony od razu cały (%s, otoczka %d)" % [run.call(7, 1), model._hull_mask], (shown.call() as Dictionary).is_empty() and model._hull_mask == 0)
+	model.queue_free()
+	# klient: starszy stan nie przywraca płyty, która właśnie pękła
+	var c := _spawn("lupacz", Vector2(FAR_X + 29000.0, -7200.0))
+	c.set_physics_process(false)
+	await get_tree().physics_frame
+	var bits: int = c._beh.net_bits()
+	c._beh.fx("plate1")
+	c._beh.apply_net_bits(bits)
+	var held: bool = c._beh.plates[1] <= 0.0 and c._beh.plates[0] > 0.0
+	for i in 20:
+		await get_tree().physics_frame
+	c._beh.apply_net_bits(bits)
+	check("odpadanie: spóźniony stan z sieci nie wskrzesza na chwilę pękniętej płyty", held and c._beh.plates[1] > 0.0)
+	c.queue_free()
+	st["sp"] = 0
+	st["shell"] = 0
+	var late_model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(late_model)
+	late_model.setup("lupacz")
+	late_model.motion_context(st)
+	late_model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("odpadanie: dołączający od razu widzi odarty grzbiet", late_model._mesh.get_blend_shape_value(late_model._breaks[7]) == 1.0)
+	late_model.queue_free()
 	await get_tree().physics_frame
 
 ## Trafienia i rany Łupacza (raport Lupacz-AAA etap 2): płyta, ciało i miękkie miejsce dają trzy różne materiały i strefy; rana tylko w ciele albo na mięsie
@@ -4979,7 +5184,7 @@ func _test_mole_wounds() -> void:
 	late.track_hits(join_st)
 	late.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 	check("rany Łupacza: dołączający widzi rannego z rozbitą płytą, bez rany, odprysku i szarpnięcia z niczego",
-		late._pins.count() == 0 and late._mole.chips.is_empty() and late.hit_reacts == 0 and late.low_hp > 0.5 and float((late._plate_mats[0] as ShaderMaterial).get_shader_parameter("raw")) == 1.0)
+		late._pins.count() == 0 and late._mole.chips.is_empty() and late.hit_reacts == 0 and late.low_hp > 0.5 and float((late._plate_mats[0] as ShaderMaterial).get_shader_parameter("raw_amt")) == 1.0)
 	late.queue_free()
 	model.queue_free()
 	# klient: trafienie w ciało błyska raz, spadek zdrowia od ognia i kula w płytę — wcale

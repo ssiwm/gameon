@@ -97,10 +97,10 @@ const SPEC := {
 	# `back_lamp.sil` i `raw`: bez lampy ciało i odsłonięte mięso mają słabe światło własne (jak `sil` Ślepca), bo zwierzę znikało w mroku,
 	# gdy gracz rozbił płytę zadu.
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true, "death_floor": true, "death_dur": 1.3,
-		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0), "sil": 0.20, "raw": 0.13, "tint": Vector3(0.80, 0.80, 0.86)},
+		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0), "bare": Vector3(-0.26, 0.49, 0.0), "sil": 0.20, "raw": 0.13, "tint": Vector3(0.80, 0.80, 0.86)},
 		# `wounds` (raport Lupacz-AAA etap 2): rany tylko w ciele i na mięsie po rozbitych płytach (`plates`), całe płyty dostają odprysk (mole_skin.gd).
 		# `low`: poniżej 40% zdrowia zwiesza łeb, ciężko dyszy i paruje; `mouth`: koniec pyska (m modelu od kości głowy)
-		"wounds": {"pinned": true, "ragged": true, "lip": true, "lift": 3.0, "plates": true, "r": 0.10, "grow": 0.45, "low": [0.15, 0.40], "breath": [1.0, 0.8], "drip": [0.8, 1.5, 1.4], "belly": 9.0},
+		"wounds": {"pinned": true, "ragged": true, "lip": true, "lift": 3.0, "plates": true, "r": 0.10, "grow": 0.45, "low": [0.15, 0.40], "breath": [1.0, 0.8], "drip": [0.8, 1.5, 1.4], "belly": 9.0, "bare": 6.0},
 		"breath_fx": 0.6, "mouth": [0.20, -0.04],
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
@@ -409,12 +409,17 @@ uniform float sil = 0.06;              // słaba, chłodna sylwetka widoczna w c
 uniform vec3 sil_tint = vec3(0.55, 0.70, 1.0);   // barwa tej sylwetki; SPEC `back_lamp.tint`: mocniejsza chłodna robiła z czerwonego mięsa fioletowe
 uniform float flare = 0.0;             // 0..1: ciepła obwódka ciała tuż przed ciosem (SPEC `flare`), czytelna także w ciemności
 uniform float lit = 0.0;               // ciało świeci własnym kolorem (Ćma w snopie latarki — pył na skrzydłach)
-uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
+uniform float raw_amt = 0.0;           // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
+uniform vec2 raw_side = vec2(0.0);     // 1: przednia | tylna sąsiadka tej płyty jest cała; jej ściana (UV2: odległość od krawędzi, rig_lupacz.py) zostaje kamieniem
 uniform float raw_sil = 0.0;           // słabe światło własne surowego ciała (SPEC `back_lamp.raw`), gdy lampa na grzbiecie nie świeci
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
 uniform float sheen = 0.015;           // SPEC `sheen`: odbicie na wprost (F0); mokry mięsień Trzoska ma je wyższe niż sucha skóra
+float raw_at(vec2 uv2) {
+	vec2 wall = raw_side * (1.0 - smoothstep(vec2(0.38), vec2(0.52), uv2));
+	return raw_amt * (1.0 - max(wall.x, wall.y));
+}
 //WOUNDFN
 //SKINFN
 //PHASEFN
@@ -436,6 +441,7 @@ void fragment() {
 		TANGENT = -TANGENT;
 		BINORMAL = -BINORMAL;
 	}
+	float raw = raw_at(UV2);
 	vec3 c = texture(albedo_tex, UV).rgb;
 	//VARYFRAG
 	vec3 h = rgb2hsv(c);
@@ -444,7 +450,7 @@ void fragment() {
 	EMISSION = c * eye * eye_glow + max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * sil_tint * sil * (1.0 - raw);
 	EMISSION += vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
 	EMISSION += c * lit;
-	ALBEDO = mix(ALBEDO, vec3(0.34, 0.038, 0.026) * (0.10 + 3.4 * dot(c, vec3(0.333))), raw);
+	ALBEDO = mix(ALBEDO, vec3(0.34, 0.038, 0.026) * (0.30 + 2.4 * dot(c, vec3(0.333))), raw);
 	EMISSION += ALBEDO * raw * raw_sil;
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
 	float gore_k = 0.0;
@@ -525,6 +531,7 @@ void light() {
 			float vis_v = ndotl * sqrt(ndotv * ndotv * (1.0 - a2) + a2);
 			float vis_l = ndotv * sqrt(ndotl * ndotl * (1.0 - a2) + a2);
 			float v_ggx = 0.5 / max(vis_v + vis_l, 1.0e-5);
+			float raw = raw_at(UV2);
 			vec3 f0 = mix(vec3(mix(sheen, 0.04, raw)), ALBEDO, METALLIC);
 			vec3 fresnel = f0 + (vec3(1.0) - f0) * pow(1.0 - ldoth, 5.0);
 			vec3 spec_add = light_irrad * (d_ggx * v_ggx) * fresnel * SPECULAR_AMOUNT;
@@ -916,6 +923,9 @@ var _mole: MoleSkin                         ## odpryski na płytach Łupacza (SP
 var _shell := 7                             ## maska całych płyt z ostatniego stanu
 var _shell_lost := false                    ## w tej klatce pękła płyta: kula, która ją rozbiła, nie rysuje żadnej innej
 var _mole_sp := 0                           ## stan Łupacza (`sp`) z tej klatki; `_ball_sp` i `_burrow_clip` ustawia dopiero poza, już po trafieniach
+var _breaks := PackedInt32Array()           ## numery kształtów siatki `break1..7` (rig_lupacz.py `break_shapes`); puste — model bez nich
+var _break_w := PackedFloat32Array()        ## udział każdego kształtu teraz; indeks = maska rozbitych płyt, 0 — pancerz cały
+var _break_snap := true                     ## pierwszy stan i wyjście spod ziemi: kształt od razu, bez przejścia
 var _back_lamp: OmniLight3D                  ## SPEC `back_lamp`: lampa górnicza na skorupie Łupacza (pod węzłem bez skali — zasięg w metrach)
 var _back_glow: MeshInstance3D               ## żarzący się klosz w miejscu lampy
 var _back_bone := -1
@@ -1473,14 +1483,8 @@ func motion_context(info: Dictionary) -> void:
 		_hop_on = bool(info.get("hop", false))
 		_shine_target = float(info.get("shine", 0.0))
 	if not _plate_mats.is_empty():
-		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
-		_shell_lost = _shell & ~mask != 0
-		for i in _plate_mats:
-			(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw", 0.0 if mask & (1 << int(i)) else 1.0)
-			if (mask ^ _shell) & (1 << int(i)):
-				_plate_flip(int(i), mask & (1 << int(i)) != 0)
-		_shell = mask
-		_back_on = (mask & 4) != 0
+		_shell_lost = _shell & ~int(info.get("shell", 7)) != 0
+		plates_now(info)
 	if _spec.get("burrow_clips", false):
 		_burrow_time = float(info.get("burrow_time", -1.0))
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
@@ -1568,7 +1572,8 @@ func _wash_info(info: Dictionary) -> void:
 		_clear_wounds()
 		_clean_maw()
 		_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # trafienia sprzed restartu nie ranią już czystego ciała
-		_back_level = -1.0                                 # Łupacz: lampa od razu zgodna z całą skorupą
+		_back_level = -1.0                                 # Łupacz: lampa i grzbiet od razu zgodne z całą skorupą
+		_break_snap = true
 		_back_lift = Vector3.ZERO
 	_washes = n
 
@@ -3900,6 +3905,13 @@ func setup(k: String, veiled := false) -> bool:
 			_back_glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			add_child(_back_glow)
 	_build_carry()
+	for m in 8:
+		var shape := _mesh.find_blend_shape_by_name("break%d" % m) if m > 0 and _mesh.get_blend_shape_count() > 0 else -1
+		if m > 0 and shape < 0:
+			break
+		_breaks.append(shape)
+	if _breaks.size() < 8:
+		_breaks.clear()
 	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
 		_wound_data()
 		if _pins is VeinSkin:
@@ -3948,6 +3960,8 @@ func _prepare_materials(veiled: bool) -> void:
 		var pinned := BodyWounds.code(_spec["wounds"])
 		wound_fn = String(pinned[0])
 		wound_frag = String(pinned[1])
+		if _mole != null:                      # kamienna ściana całej sąsiadki (`raw_side`) nie krwawi
+			wound_frag = wound_frag.replace("float k = pin_out[i].w;", "float k = pin_out[i].w * (raw_amt > 0.0 ? raw / raw_amt : 1.0);")
 	if _spec.has("chain_uv"):                  # rana to kula w świecie, więc bez maski malowała krew także na ogniwach leżących w jej zasięgu
 		var tile: Rect2 = _spec["chain_uv"]
 		wound_frag = wound_frag.replace("if (pin_n > 0) {", "if (pin_n > 0 && (UV.x < %.6f || UV.x > %.6f || UV.y < %.6f || UV.y > %.6f)) {"
@@ -4459,6 +4473,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if fx_on and not _dead:
 		_fx_step(delta, anim, moving)
 	if _spec.get("burrow_clips", false):
+		_break_step(delta)
 		if _spec.has("flare"):
 			_update_flare(anim)
 		if not skip_skeleton:
@@ -4537,6 +4552,264 @@ func _pins_sprung() -> void:
 	_pins_late = Engine.get_process_frames()
 	_pins_place()
 
+## Łupacz: bryła rozbitej płyty odpada, a zostaje odarty grzbiet (raport Lupacz-AAA etap 2b). Zawsze jeden kształt z siedmiu: przy dwóch rozbitych
+## płytach suma dwóch pojedynczych rozrywała skórę między nimi.
+const BREAK_FALL := 0.07                     ## s: bryła znika pod chmurą odłamków
+const BREAK_GROW := 0.6                      ## s: odrosła na oczach gracza
+func _break_step(delta: float) -> void:
+	if _breaks.is_empty():
+		if _break_snap:
+			_break_snap = false
+			_break_look()
+		return
+	var want := 7 & ~_shell
+	if _break_snap or _break_w.is_empty():
+		_break_snap = false
+		_break_w.resize(8)
+		_break_w.fill(0.0)
+		_break_w[want] = 1.0
+	elif _break_w[want] >= 1.0:
+		return
+	else:
+		var more := true                             # przybyło rozbitych płyt (każda z dotychczasowych nadal rozbita)
+		for m in 8:
+			more = more and (m == want or _break_w[m] <= 0.0 or m & ~want == 0)
+		var left := (1.0 - _break_w[want]) - delta / (BREAK_FALL if more else BREAK_GROW)
+		var k := maxf(left, 0.0) / (1.0 - _break_w[want])
+		for m in 8:
+			_break_w[m] = 1.0 - maxf(left, 0.0) if m == want else _break_w[m] * k
+	for m in range(1, 8):
+		_mesh.set_blend_shape_value(_breaks[m], _break_w[m])
+	_break_look()
+
+## Ile płyty `i` już odpadło (0..1). Model bez kształtów: od razu cała albo nic.
+func _broken(i: int) -> float:
+	if _breaks.is_empty() or _break_w.is_empty():
+		return 0.0 if _shell & (1 << i) else 1.0
+	var w := 0.0
+	for m in range(1, 8):
+		if m & (1 << i):
+			w += _break_w[m]
+	return w
+
+## Mięso widać dopiero, gdy bryła się zapadnie: wcześniej kurczyła się na zadzie jaskrawoczerwona piramida. Ściana całej sąsiadki zostaje kamieniem.
+func _break_look() -> void:
+	for i: int in _plate_mats:
+		var m := _plate_mats[i] as ShaderMaterial
+		m.set_shader_parameter("raw_amt", smoothstep(0.35, 0.85, _broken(i)))
+		m.set_shader_parameter("raw_side", Vector2(1.0 - _broken(i - 1) if i > 0 else 0.0, 1.0 - _broken(i + 1) if i < 2 else 0.0))
+
+## Stan płyt z symulacji. Osobno od `motion_context`, bo widok woła `die` wcześniej, a zwłoki mają leżeć na grzbiecie z chwili śmierci (view3d.gd).
+func plates_now(info: Dictionary) -> void:
+	var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
+	if mask == _shell or _plate_mats.is_empty():
+		_back_on = (mask & 4) != 0
+		return
+	var was := _shell
+	_shell = mask
+	_back_on = (mask & 4) != 0
+	for i: int in _plate_mats:
+		if (mask ^ was) & (1 << i):
+			_plate_flip(i, mask & (1 << i) != 0)
+	_wounds_follow(7 & ~was, 7 & ~mask)
+	if _breaks.is_empty():
+		_break_look()
+
+## Rana na mięsie idzie za skórą, gdy sąsiednia płyta odpadnie i ściana po niej opadnie. Bez tego kula rany zostawała w powietrzu.
+func _wounds_follow(from: int, to: int) -> void:
+	if _breaks.is_empty() or _pins == null or _pins.count() == 0:
+		return
+	var ats: Array = _wound_data().get("ats", [])
+	if ats.is_empty():
+		return
+	var kept := []
+	for w: Dictionary in _pins._list:
+		var v: int = w.get("v", -1)
+		if v >= 0:
+			var step := (ats[to] as PackedVector3Array)[v] - (ats[from] as PackedVector3Array)[v]
+			if from & ~to and step.length() > BREAK_MOVED:
+				continue                               # płyta odrosła: to miejsce jest teraz jej kamienną ścianą
+			w["at"] = (w["at"] as Vector3) + (w["bind"] as Basis) * step
+		kept.append(w)
+	if kept.size() < _pins._list.size():
+		_pins._list = kept
+		if kept.is_empty():
+			_pins.clear(_wound_mats)
+
+## Próbki skóry na ranę dla obecnego kształtu grzbietu: po rozbiciu płyty kula trafia w mięso, a nie w powietrze nad nim. Liczone przy pierwszym
+## rozbiciu danego układu płyt (raz na grę), bo wszystkie siedem naraz przy budowie modelu to kilka razy więcej niż sama skóra.
+func _skin_binds(data: Dictionary) -> Array:
+	var mask := 7 & ~_shell
+	if mask == 0 or not data.has("ats"):
+		return data["binds"]
+	var cache: Array = data["broken"]
+	if (cache[mask] as Array).is_empty():
+		var verts: PackedVector3Array = data["ats"][0]
+		var at: PackedVector3Array = data["ats"][mask]
+		var rows := []
+		for bind: Array in data["binds"]:
+			var pts := PackedVector3Array()
+			var still := true
+			for i: int in bind[7]:
+				still = still and verts[i] == at[i]
+				pts.append(at[i])
+			if still:                                   # kość daleko od grzbietu
+				rows.append(bind)
+				continue
+			var row := bind.duplicate()
+			var local: PackedVector3Array = (bind[6] as Transform3D) * pts
+			var c := Vector3.ZERO
+			for p in local:
+				c += p
+			c /= float(maxi(local.size(), 1))
+			var rad := 0.0
+			for p in local:
+				rad = maxf(rad, p.distance_to(c))
+			row[2] = local
+			row[4] = c
+			row[5] = rad
+			rows.append(row)
+		cache[mask] = rows
+	return cache[mask]
+
+## Rozbita płyta, która po odrośnięciu sięgnie rany o promieniu `r` (jednostki szkieletu) wokół wierzchołka `v`, albo −1. Taka rana znika
+## razem z jej powrotem: inaczej krew wychodziłaby na świeży kamień.
+func _plate_over(data: Dictionary, v: int, r: float) -> int:
+	var mask := 7 & ~_shell
+	if mask == 0 or v < 0 or not data.has("ats"):
+		return -1
+	var cache: Array = data["regrow"]
+	if (cache[mask] as Array).is_empty():
+		var now: PackedVector3Array = data["ats"][mask]
+		for i in 3:
+			var pts := PackedVector3Array()
+			var box := AABB()
+			if mask & (1 << i):
+				var back: PackedVector3Array = data["ats"][mask & ~(1 << i)]
+				for k in range(0, now.size(), 7):
+					if now[k].distance_squared_to(back[k]) > BREAK_MOVED * BREAK_MOVED:
+						if pts.is_empty():
+							box.position = now[k]
+						box = box.expand(now[k]).expand(back[k])
+						pts.append(now[k])                 # skóra, która zniknie pod kamieniem
+						pts.append(back[k])                # i kamień, który tu wyrośnie
+			(cache[mask] as Array).append([pts, box])
+	var at: Vector3 = (data["ats"][mask] as PackedVector3Array)[v]
+	var near := pow(r / maxf((data["xf"] as Transform3D).basis.x.length(), 0.0001), 2.0)
+	var out := -1
+	for i in 3:
+		if not (cache[mask][i][1] as AABB).grow(sqrt(near)).has_point(at):
+			continue                                       # łapa, brzuch, łeb: daleko od tej płyty
+		for p in cache[mask][i][0] as PackedVector3Array:
+			var d := p.distance_squared_to(at)
+			if d < near:
+				near = d
+				out = i
+	return out
+
+## Otoczka skóry dla obecnych płyt: próbki, które odpadły razem z bryłą, zastępuje odarty grzbiet (co BREAK_HULL_STEP-ta próbka skóry). Bez tego trup
+## i leżący na grzbiecie opierali się na niewidocznych płytach. Zawsze od otoczki całego pancerza.
+func _break_hull() -> void:
+	var mask := 7 & ~_shell
+	if _hull.is_empty() or _hull_mask != 0:
+		_prepare_hull()
+	_hull_mask = mask
+	_floor_cand.clear()
+	_rag_cand.clear()
+	var data := _wound_data()
+	if mask == 0 or not data.has("ats"):
+		return
+	var cache: Array = data["hulls"]
+	if (cache[mask] as Array).is_empty():
+		var verts: PackedVector3Array = data["ats"][0]
+		var bare: PackedVector3Array = data["ats"][mask]
+		var from: PackedInt32Array = data["hull_v"]
+		var hull := []
+		for i in _hull.size():
+			var v := from[i] if i < from.size() else -1
+			if v < 0 or verts[v].distance_to(bare[v]) <= BREAK_MOVED:
+				hull.append(_hull[i])
+		for bind: Array in _skin_binds(data):
+			for j in range(0, bind[7].size(), BREAK_HULL_STEP):
+				var v: int = bind[7][j]
+				if verts[v].distance_to(bare[v]) > BREAK_MOVED:
+					hull.append([[int(bind[0]), (bind[2] as PackedVector3Array)[j], 1.0]])
+		cache[mask] = hull
+	_hull = cache[mask]
+	_hull_key += "/break%d" % mask
+
+const BREAK_HULL_STEP := 11
+const BREAK_LEAN := 0.60                    ## rad: najwięcej
+const BREAK_MID := 0.06                      ## m modelu: x środka ciężkości, nad którym musi leżeć podparty grzbiet
+
+## Przechył na odartym grzbiecie (rad, wokół osi do kamery); przy całym pancerzu 0.
+func _bare_lean() -> float:
+	return 0.0 if _shell == 7 or _breaks.is_empty() else float((_wound_data().get("lean", [0.0]) as Array)[7 & ~_shell])
+var _hull_mask := 0                          ## maska rozbitych płyt, dla której jest `_hull`
+const BREAK_CELL := 0.004                    ## m modelu: tak dokładnie próbka otoczki odnajduje swój wierzchołek
+const BREAK_MOVED := 0.01                    ## m modelu: o tyle przesunięty wierzchołek odpadł razem z bryłą
+## Miejsca wszystkich wierzchołków w każdym z siedmiu kształtów (0 — pancerz cały). Raz na model.
+func _break_data(out: Dictionary, verts: PackedVector3Array) -> void:
+	var mesh := _mesh.mesh as ArrayMesh
+	var names := []
+	for i in mesh.get_blend_shape_count():
+		names.append(String(mesh.get_blend_shape_name(i)))
+	if range(1, 8).any(func(m: int) -> bool: return not names.has("break%d" % m)):
+		return
+	var ats := [verts]
+	var shapes := []
+	for s in mesh.get_surface_count():
+		shapes.append(mesh.surface_get_blend_shape_arrays(s))
+	for m in range(1, 8):
+		var at := PackedVector3Array()
+		for s in shapes.size():
+			at.append_array((shapes[s] as Array)[names.find("break%d" % m)][Mesh.ARRAY_VERTEX])
+		ats.append(at)
+	out["ats"] = ats
+	out["xf"] = _transform_under(_sk, _model).affine_inverse() * _transform_under(_mesh, _model)
+	out["broken"] = [[], [], [], [], [], [], [], []]
+	out["hulls"] = [[], [], [], [], [], [], [], []]
+	out["regrow"] = [[], [], [], [], [], [], [], []]
+	# wierzchołek każdej próbki otoczki: przy śmierci wiadomo od razu, które odpadły z bryłą
+	if _hull.is_empty():
+		_prepare_hull()
+	var spot := {}
+	for i in _hull.size():
+		var at := Vector3.ZERO
+		for inf: Array in _hull[i]:
+			at += _sk.get_bone_global_rest(int(inf[0])) * (inf[1] as Vector3) * float(inf[2])
+		var c := at / BREAK_CELL
+		for n in 8:                              # na granicy oczka siatki zaokrąglenie bywa różne
+			spot[Vector3i((c + Vector3(n & 1, n >> 1 & 1, n >> 2) * 0.2 - Vector3.ONE * 0.1).round())] = i
+	var from := PackedInt32Array()
+	from.resize(_hull.size())
+	from.fill(-1)
+	var xf: Transform3D = out["xf"]
+	var grid: PackedVector3Array = xf.scaled(Vector3.ONE / BREAK_CELL) * verts
+	for v in grid.size():
+		var i: int = spot.get(Vector3i(grid[v].round()), -1)
+		if i >= 0:
+			from[i] = v
+	out["hull_v"] = from
+	# jak przechyla się na grzbiecie bez płyt: odcinek górnego obrysu (z boku) nad środkiem ciała ma leżeć płasko; bez tego opierał się samym
+	# garbem barków, a zad wisiał nad ziemią
+	out["lean"] = [0.0]
+	for m in range(1, 8):
+		var side := PackedVector2Array()
+		for v in range(0, verts.size(), 9):
+			var p := xf * (ats[m] as PackedVector3Array)[v]
+			side.append(Vector2(p.x, p.y))
+		var ring := Geometry2D.convex_hull(side)
+		var lean := 0.0
+		var high := -INF
+		for i in ring.size() - 1:
+			var a := ring[i] if ring[i].x < ring[i + 1].x else ring[i + 1]
+			var b := ring[i + 1] if ring[i].x < ring[i + 1].x else ring[i]
+			if a.x <= BREAK_MID and b.x > BREAK_MID and a.lerp(b, (BREAK_MID - a.x) / (b.x - a.x)).y > high:
+				high = a.lerp(b, (BREAK_MID - a.x) / (b.x - a.x)).y
+				lean = (b - a).angle()
+		(out["lean"] as Array).append(clampf(lean, -BREAK_LEAN, BREAK_LEAN))
+
 ## Łupacz: płyta pękła albo odrosła. Znikają jej odpryski, a z odrośniętą płytą także rany mięsa, które zakryła.
 func _plate_flip(i: int, whole: bool) -> void:
 	if _mole == null:
@@ -4564,7 +4837,7 @@ func _chip_plate(at: Vector2) -> int:
 	var skin := []                                 # [kość, punkty w świecie]
 	var mid := Vector3.ZERO
 	var n := 0
-	for bind in _wound_data().get("binds", []):
+	for bind in _skin_binds(_wound_data()):
 		if int(bind[10]) - 1 != plate:
 			continue
 		var pts: PackedVector3Array = _sk.global_transform * _gp(int(bind[0])) * (bind[1] as Transform3D) * (bind[2] as PackedVector3Array)
@@ -5470,6 +5743,8 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		at.y = maxf(at.y, -float(cfg["belly"]))
 	elif cfg.has("belly") and zone & HIT_BELLY and not on_back:
 		part = ["Head", "Neck"]                    # po uniku: wychylony łeb sięga przed strefę trafień, na której kula się zatrzymała
+	if cfg.has("bare") and _shell != 7 and not zone & (HIT_HEAD | HIT_BELLY) and -at.y > float(cfg["bare"]):
+		at.y = -float(cfg["bare"])                   # kula doszła do bryły, której już nie ma: rana na odartym boku, a nie na samej krawędzi grzbietu, której kamera nie widzi
 	var hit_w := me.origin + Vector3(at.x * WOUND_IN * PX, -at.y * PX, 0.0)
 	if part.has("Head"):
 		hit_w = me * _transform_under(_sk, self) * _gp(_sk.find_bone("Head")).origin
@@ -5514,7 +5789,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		uv = soft["uv"]
 		best_bone = int((soft["skin"] as Array)[0][0])
 		best_at = soft["at"]
-	for bind in data["binds"] if soft.is_empty() else []:
+	for bind in _skin_binds(data) if soft.is_empty() else []:
 		bn += 1
 		if int(bind[10]) > 0 and _shell & (1 << (int(bind[10]) - 1)):
 			continue                                 # cała płyta Łupacza: rana idzie w ciało obok, nigdy w kamień
@@ -5622,8 +5897,13 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		var had := _pins.count()
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
-		if best_surf > 0 and _pins.count() > had:
-			(_pins._list[-1] as Dictionary)["plate"] = best_surf - 1      # odrośnięta płyta zabiera ją ze sobą
+		if _pins.count() > had:
+			var plate := best_surf - 1 if best_surf > 0 else _plate_over(data, best_v, float(cfg["r"]) * (1.0 + float(cfg.get("grow", 0.0))))
+			if plate >= 0:
+				(_pins._list[-1] as Dictionary)["plate"] = plate      # odrośnięta płyta zabiera ją ze sobą
+			if best_v >= 0 and data.has("ats"):
+				(_pins._list[-1] as Dictionary)["v"] = best_v
+				(_pins._list[-1] as Dictionary)["bind"] = (data["bind_of"][best_bone] as Transform3D).basis
 		if skinned and _pins.count() > _pin_skin.size():
 			_pin_skin.append(_skin_sample(best_v, data))
 		if skinned:
@@ -6089,6 +6369,12 @@ func _wound_data() -> Dictionary:
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
+	var bind_of := {}                                  # kość → pozycja wiązania
+	for bind: Array in binds:
+		bind_of[int(bind[0])] = bind[6]
+	out["bind_of"] = bind_of
+	if bool((_spec.get("wounds", {}) as Dictionary).get("plates", false)) and _mesh.get_blend_shape_count() > 0:
+		_break_data(out, verts)
 	if flexed:
 		var slots := []
 		for b in skin.get_bind_count():
@@ -6384,6 +6670,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_dead = true
 	_dead_t = 0.0
 	_clip = ""
+	if _hull_mask != 7 & ~_shell and not _breaks.is_empty():
+		_break_hull()                                  # przed ragdollem: jego kule i punkty podparcia biorą się z tej otoczki
 	if kind != "corpse":
 		_rag_land = INF
 		_rag_edge = INF
@@ -6592,6 +6880,10 @@ func _burrow_death_start(in_tunnel: bool) -> void:
 ## Śmierć Łupacza (zob. BURROW_DEATH_TIP): szarpnięcie od kuli, przewrót na kopułę skorupy (oś SPEC `belly_y` jak w SP_BELLY), łapy młócą
 ## (`belly_up`) coraz wolniej i zamierają; zwinięty kłębek zostaje kłębkiem. Najniższy punkt skóry leży na gruncie układu z chwili śmierci.
 func _pose_burrow_death() -> void:
+	if _hull_mask != 7 & ~_shell:                    # u klienta wiadomość o pękniętej płycie bywa o klatkę później niż śmierć
+		_break_hull()
+		if _ragdoll != null and is_inside_tree():
+			_fit_ragdoll()
 	var dd := _death_dur()
 	var u := clampf(_dead_t / dd, 0.0, 1.0)
 	_pivot.basis = Basis.from_scale(Vector3.ONE * _scale)
@@ -6610,7 +6902,7 @@ func _pose_burrow_death() -> void:
 		var on_side := _bdeath_mode == "stand" and _drop_total == 0.0 and absf(_fwd_speed) < 20.0 and _bdeath_frame == Transform3D.IDENTITY
 		var arc := deg_to_rad(112.0) if on_side else PI
 		var rebound := sin(PI * smoothstep(0.37, 0.63, u)) - 0.32 * sin(PI * smoothstep(0.63, 0.88, u))
-		var b := Basis(Vector3.BACK, BELLY_WOBBLE * sin(_dead_t * 9.0) * tip * flail) * Basis(Vector3.RIGHT, _death_side * (arc * tip + 0.17 * rebound))
+		var b := Basis(Vector3.BACK, BELLY_WOBBLE * sin(_dead_t * 9.0) * tip * flail) * Basis(Vector3.BACK, _bare_lean() * tip) * Basis(Vector3.RIGHT, _death_side * (arc * tip + 0.17 * rebound))
 		body = Transform3D(b, c - b * c)
 		_bdeath_clip_t += _pose_dt * flail
 	_tilt.transform = _bdeath_frame * body
@@ -6702,11 +6994,15 @@ func revive() -> void:
 	_clear_pins()
 	_shell = 7                                     # model z puli: skorupa cała, dopóki stan nie powie inaczej
 	for i in _plate_mats:
-		(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw", 0.0)
+		(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw_amt", 0.0)
 	_clean_maw()
 	_let_go = 0.0
 	if _spec.has("edge_feet"):
 		_drag_forget()
+	_break_snap = true
+	if _hull_mask != 0:
+		_shell = 7
+		_break_hull()
 	if _claw_hits != [0, 0]:
 		_claw_hits = [0, 0]
 		for m in _mats:
@@ -6827,14 +7123,17 @@ func _place_back_lamp(delta: float) -> void:
 	_back_t += delta
 	var rest := _sk.get_bone_global_rest(_back_bone)
 	var pose := _sk.get_bone_global_pose(_back_bone)
-	var at: Vector3 = _sk.global_transform * (pose * (rest.affine_inverse() * (_spec["back_lamp"]["at"] as Vector3)))
+	var spot: Vector3 = _spec["back_lamp"]["at"]
+	if not _breaks.is_empty():
+		spot = spot.lerp(_spec["back_lamp"]["bare"], _broken(2))      # zad odpadł: resztka benzyny pali się na odartym grzbiecie, a nie w powietrzu nad nim
+	var at: Vector3 = _sk.global_transform * (pose * (rest.affine_inverse() * spot))
 	var lit := _back_on and not _dead
 	if _back_level < 0.0:
 		_back_level = 1.0 if lit else 0.0
 	else:
 		_back_level = move_toward(_back_level, 1.0 if lit else 0.0, delta / (BACK_LAMP_RISE if lit else BACK_LAMP_FADE))
 	_back_lamp.visible = _back_level > 0.0
-	_back_glow.visible = _back_level > 0.0
+	_back_glow.visible = _back_level > 0.0 and (_breaks.is_empty() or _shell & 4 != 0)      # klosz odpadł z bryłą: dogasa samo światło
 	var up := clampf(-_tilt.basis.y.y, 0.0, 1.0) if _ball_sp == EnemyDefs.Mole.SP_BELLY and not _dead else 0.0      # zabity: bez podniesienia, inaczej gasnąca lampa rozbłyskiwała w upadku
 	var hip := _sk.get_bone_global_pose(_back_bone).origin
 	var chest := _sk.get_bone_global_pose(_back_chest).origin
@@ -6866,6 +7165,7 @@ func _back_sil() -> float:
 
 ## Pod ziemią nic nie widać, więc nic się nie dopala: wychodzi z lampą zgodną ze stanem płyty i od razu w swoją stronę (view3d.gd).
 func burrow_gone() -> void:
+	_break_snap = true
 	_burrow_clip = ""
 	_back_level = -1.0
 	_back_lift = Vector3.ZERO
@@ -7675,9 +7975,15 @@ func _pose_ball() -> bool:
 		var rise := smoothstep(Mole.BELLY_S - 0.26, Mole.BELLY_S, age)
 		tip *= 1.0 - rise
 		var c := Vector3(0.0, float(_spec.get("belly_y", 0.4)) * _scale, 0.0)
-		_tilt.basis = Basis(Vector3.BACK, BELLY_WOBBLE * sin((_t - _ball_t0) * 7.0) * tip) * Basis(Vector3.RIGHT, PI * tip)
+		_tilt.basis = Basis(Vector3.BACK, BELLY_WOBBLE * sin((_t - _ball_t0) * 7.0) * tip) * Basis(Vector3.BACK, _bare_lean() * tip) * Basis(Vector3.RIGHT, PI * tip)
 		_tilt.position = c - _tilt.basis * c
 		_burrow_sample("belly_up", fmod(maxf(0.0, age - 0.045), _qlen("belly_up")))
+		if _shell != 7 and not _breaks.is_empty() and is_inside_tree():      # bez płyt grzbiet jest niżej: leży na nim, a nie wisi na osi całego pancerza
+			if _hull_mask != 7 & ~_shell:
+				_break_hull()
+			var low := _hull_lowest_in(Transform3D.IDENTITY)
+			if is_finite(low):
+				_tilt.position.y -= maxf(low, 0.0) * tip
 		var flinch := BELLY_FLINCH * clampf(absf(_hr_x.y) / (HIT_REACT.y * HIT_BELLY_K), 0.0, 1.0)
 		if flinch > 0.001:                                         # kula w odsłonięty brzuch: na chwilę zwija się wokół rany
 			var open := _quad_snapshot()
