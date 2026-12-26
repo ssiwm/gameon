@@ -84,7 +84,8 @@ var _snd_rng := RandomNumberGenerator.new()          ## własne losy szelestu: d
 var _sp_was := 0                     ## `_sp` z poprzedniej klatki obrazu
 static var _dust_ms := -100000       ## czas ostatniego pyłu (serwer, wspólny dla wszystkich ćm)
 static var _voice := {}              ## gniazdo (`_nest_id`) w locie albo `display_id` gracza na jego latarce → ćma, która gra pętlę (każdy peer)
-static var _roused := {}             ## gniazdo (`_nest_id`) → `Audio._clock` ostatniego zrywu (każdy peer)
+static var _roused := {}             ## gniazdo (`_nest_id`) → odliczanie ROUSE_S od ostatniego zrywu, w pauzie stoi (każdy peer)
+var _synced := false                 ## klient: jest już pierwsza paczka od serwera
 var _jink_t := 0.0                   ## s do następnego zrywu
 var _lt := {}                        ## ostatnio znalezione światło (`nearest_light`)
 var _lt_t := 0.0                     ## s do następnego pełnego poszukiwania
@@ -217,6 +218,11 @@ func net_bits() -> int:
 
 func apply_net_bits(bits: int) -> void:
 	host_id = bits
+	if not _synced:                                # zanim się połączył, był sam dla siebie serwerem i widział własne śpiące ćmy
+		_synced = true
+		_saw_sleep = false
+		_was_up = false
+		e._asleep_far = false                      # u klienta nikt go już nie zdejmie, a rój szedłby za latarką co czwartą klatkę
 
 ## Klient: trzyma ją na latarce, którą widać w tej klatce. Pozycja z paczek jest o drogę przez sieć w tyle, więc rój biegnącego gracza ciągnął się
 ## metr za jego bronią, a przy większym opóźnieniu wypadał poza szkło.
@@ -346,6 +352,7 @@ func _moth_tick(delta: float) -> void:
 		_sleep_sync -= delta
 		if e.active or _sleep_sync <= 0.0:
 			_sleep_sync = SLEEP_SYNC
+			e._net_timer = 0.0                                       # ten zegar tyka tylko przy wysyłce, więc śpiąca nadawałaby co 3 s
 			e._send_state(delta)
 		return
 	if mode == Mode.CLING:
@@ -580,9 +587,9 @@ func view_extra(d: Dictionary) -> void:
 ## gniazda, zryw, nurkowanie i dwie pętle: lot i szkło latarki. Każdą pętlę gra jedna ćma gniazda (`_is_voice`), nie każda z dwunastu, więc gdy
 ## część roju siedzi, a część krąży, słychać obie.
 func present(delta: float) -> void:
-	if not e._met and not NoiseMgr.is_server():
-		_saw_sleep = false                         # zanim się połączył, był sam dla siebie serwerem i widział własne śpiące ćmy
-		_was_up = false
+	if NoiseMgr.is_server():
+		_synced = false
+	elif not _synced:
 		return                                     # przed pierwszą paczką stan jest domyślny („śpi”), także gdy rój od dawna lata
 	var awake: bool = e.alive and e.active and e.is_inside_tree()
 	if awake:
@@ -636,10 +643,11 @@ func _rouse() -> void:
 		if m != e and m._beh._nest_id() == nid:
 			if bool(m.alive) and m._beh._was_up:
 				return
-			slept = slept or (home and m._beh._saw_sleep)
-	if slept and Audio._clock - float(_roused.get(nid, -INF)) > ROUSE_S:
+			slept = slept or (home and m._beh._saw_sleep and (m._beh._synced or NoiseMgr.is_server()))
+	var wave: SceneTreeTimer = _roused.get(nid)
+	if slept and (wave == null or wave.time_left <= 0.0):
 		Audio.play_variant_at("moth_flutter", 3, e.global_position, Audio.BUS_WORLD, -2.0)
-	_roused[nid] = Audio._clock
+	_roused[nid] = e.get_tree().create_timer(ROUSE_S, false)
 
 ## Śpiące gniazdo co NEST_GAP cicho szeleści pod stropem: słychać je tylko z bliska, jak sen innych wrogów (`enemy.gd: SLEEP_SOUND_R`), a gra
 ## je jedna śpiąca ćma.
@@ -664,7 +672,7 @@ func _asleep_sounds(delta: float) -> void:
 ## Gniazdo ćmy na tej mapie; ćma spoza gniazda (testy, `--perfmobs`) jest sama dla siebie gniazdem. Ujemne, więc nie myli się z `host_id` w `_voice`.
 func _nest_id() -> int:
 	var n: int = e.get_meta("nest", 0)
-	return -(((e.get_parent().get_instance_id() & 0xffffffff) << 12) | n) if n > 0 and e.get_parent() != null else -e.get_instance_id()
+	return -(((e.get_parent().get_instance_id() & 0xffffffff) << 16) | n) if n > 0 and e.get_parent() != null else -e.get_instance_id()
 
 ## Czy ta ćma gra pętlę: w locie jedna z gniazda, na szkle (`sat`) jedna na latarkę, bo gniazdo może obsiąść dwie, a dwa gniazda jedną. Pierwsza
 ## przejmuje głos, a gdy zginie, zaśnie albo zmieni miejsce, bierze go następna.

@@ -143,10 +143,13 @@ func _sleep() -> void:
 	_place(_middle(_nest), -70.0)
 	await _frames(30)
 	_mute()
+	var missed := 0
 	for i in 17 * 60:
 		_audio._last_ms.erase("moth_nest")                          # odstęp rodziny liczy się w czasie zegara, a test biegnie szybciej
 		await _frames(1)
+		if i > 90: missed += _nest.filter(func(e) -> bool: return float(e._net_timer) < 0.049).size()      # wysłana zostawia 0,05 s
 	_ok(int(_count.get("moth_nest", 0)) in [1, 2, 3] and _count.size() == 1 and _quiet(), "śpiące gniazdo: sam szelest, najwyżej 3 razy na 17 s, bez pętli (%s)" % str(_count))
+	_ok(missed == 0, "śpiąca nadaje swój stan co sekundę, żadna wysyłka nie przepada (%d)" % missed)
 	var order := _nest.duplicate()
 	order.sort_custom(func(a, b) -> bool: return a._beh._no < b._beh._no)
 	var who: Array = []
@@ -285,7 +288,7 @@ func _joined() -> void:
 	_nest[0]._beh._roused.clear()
 	for e in _nest:
 		e._beh._was_up = false
-		e._beh._saw_sleep = false
+		e._beh.apply_net_bits(e._beh.net_bits())                # pierwsza paczka: przed połączeniem widział tu własne śpiące ćmy
 	await _frames(30)
 	_ok(_nest.all(func(e) -> bool: return e.active) and not _count.has("moth_flutter") and _loops()[FLY].size() + _loops()[GLASS].size() >= 1, "rój, którego nie widziano śpiącego, nie gra zrywu, ale go słychać (%s, %s)" % [str(_count), str(_loops())])
 	await _wake_again()
@@ -301,7 +304,10 @@ func _joined() -> void:
 		if cut == 0 and not up.is_empty():
 			cut = up.size()
 			for e in up: e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
-	_ok(cut > 0 and cut < 12 and int(_count.get("moth_flutter", 0)) == 1, "zabita na początku fali nie zaczyna drugiego zrywu (zabite %d, zrywów %d)" % [cut, int(_count.get("moth_flutter", 0))])
+			paused = true                                       # pauza dłuższa niż cała fala
+			await _frames(60)
+			paused = false
+	_ok(cut > 0 and cut < 12 and int(_count.get("moth_flutter", 0)) == 1, "zabita na początku fali i pauza zaraz potem: bez drugiego zrywu (zabite %d, zrywów %d)" % [cut, int(_count.get("moth_flutter", 0))])
 
 ## Gniazdo znowu śpi, a latarka właśnie się zapala.
 func _wake_again() -> void:
