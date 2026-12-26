@@ -49,8 +49,8 @@ const ENEMIES := [
 		"Stands motionless and listens; a few of them doze, hunched and snoring with their eyes almost out, until light or noise wakes them. If it sees or hears you, it draws a breath and screams, and enemies nearby converge on the scream. Repeat screams carry less far, and after a few it goes silent until things calm down.",
 		"Watch its eyes and ears. Both ears prick up and the head holds still on a sound: freeze. Eyes flare up: it noticed you. Ears fold back: the scream is a blink away. Kill it before that. While it screams, a shield stops {shield}% of the damage; only a melee hit gets through in full. A machete in the back kills it without a sound, asleep or not. It sees in every direction and turns to face you, so go for a dozing one, or strike while it is staring at a teammate. Crouch: it notices you later."],
 	["mimik", "mimik", "idle", "MIMIC", "Mimic",
-		"Stands like a teammate and calls for help, or lies among the dead. Whoever comes close is grabbed. Exposed, it hunches, its neck and fingers stretch and its skin goes livid.",
-		"Standing: no hearts above its head, weapon never raised. Lying: no blood under the body. Downed (co-op): check the team panel, your real teammate is up. In your flashlight its eyes gleam, then its chest rises. Scream: it answers with your own scream, a little too low. A long beam or a shot exposes it; while it changes it takes {extra}% more damage. Both hands low: it will grab. One arm high: it will claw. Grabbed: only your melee frees you, or a teammate's shotgun, harpoon or steady fire."],
+		"Poses as a teammate calling for help, or as a body to search. Grabs at whoever comes close. Exposed, it hunches, its neck and fingers stretch and its skin goes livid.",
+		"Standing: no hearts above its head, weapon never raised. Lying: no blood under the body. Downed (co-op): its timer sticks at 0; check the team panel. In your flashlight its eyes gleam, then its chest rises. Scream: it answers with your own scream, a little too low. A long beam or a shot exposes it; while it changes it takes {extra}% more damage. Both hands low: it will grab. One arm high: it will claw. Grabbed: a melee hit, shotgun or harpoon frees you, and so does {free} damage from a teammate."],
 	["cma", "cma", "idle", "MOTH", "Light moth",
 		"Nests in swarms under the ceiling until it sees light, then flies at the source. It does not bite: it smothers your flashlight — a shorter, dimmer beam, a draining battery and loud fluttering that carries.",
 		"Only a machete or a pickaxe kills them — bullets, blasts and fire pass straight through. A flare or fire pulls the whole swarm off you for as long as it burns; switching the flashlight off shakes them loose. Kill them at your face and their dust makes you cough."],
@@ -90,7 +90,7 @@ static func bestiary() -> Array:
 		out.append({"title": e[3], "tag": e[4], "accent": col, "portrait": portrait, "beast": String(e[0]),
 			"group": "ELITES" if EnemyDefs.is_elite(String(e[0])) else "COMMON", "stats": stats, "text": e[5], "tip": e[6]})
 		if e[0] == "mimik":
-			out.back()["tip_values"] = {"extra": _pc(Mimic.MORPH_DMG - 1.0)}
+			out.back()["tip_values"] = {"extra": _pc(Mimic.MORPH_DMG - 1.0), "free": roundi(Mimic.GRAB_FREE_DMG)}
 		if d.has("shield"):
 			out.back()["tip_values"] = {"shield": _pc(float((d["shield"] as Dictionary)["reduce"]))}      # Podsłuchacz: pole ochronne w krzyku
 	out.append({"title": "STALKER", "tag": "Cannot be killed", "accent": Color(0.55, 0.75, 1.0), "beast": "stalker", "group": "SPECIAL",

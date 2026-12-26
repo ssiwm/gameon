@@ -1213,8 +1213,14 @@ func _mimic_entry(loc: String, page: Node) -> void:
 	for word: String in (["garbi się", "sinieje"] if pl else ["hunches", "skin goes livid"]):
 		if not text.contains(word):
 			_fail("%s: opis Mimika bez „%s”: %s" % [loc, word, text])
-	var more := "%d%%" % roundi((load("res://scripts/enemy_mimic.gd").MORPH_DMG - 1.0) * 100.0)
-	for word: String in [more] + (["Obie dłonie nisko", "Jedna ręka wysoko", "cios bronią białą", "kartę drużyny"] if pl else ["Both hands low", "One arm high", "only your melee frees you", "team panel"]):
+	var mimic: GDScript = load("res://scripts/enemy_mimic.gd")
+	var more := roundi((mimic.MORPH_DMG - 1.0) * 100.0)
+	var free_ := roundi(mimic.GRAB_FREE_DMG)
+	# całe zdania, bo sam fragment przepuszczał zamianę chwytu z ciosem i 125% zamiast 25%
+	for word: String in (["brak serduszek nad głową", "brak krwi pod ciałem", "odliczanie staje na 0; sprawdź kartę drużyny", "w przemianie dostaje o %d%% więcej obrażeń" % more,
+			"Obie dłonie nisko: chwyci. Jedna ręka wysoko: uderzy pazurami.", "Chwyconego uwalnia jego cios bronią białą, strzelba, harpun albo %d obrażeń od kolegi" % free_] if pl else
+			["no hearts above its head", "no blood under the body", "timer sticks at 0; check the team panel", "while it changes it takes %d%% more damage" % more,
+			"Both hands low: it will grab. One arm high: it will claw.", "a melee hit, shotgun or harpoon frees you, and so does %d damage from a teammate" % free_]):
 		if not tip.contains(word):
 			_fail("%s: porada o Mimiku bez „%s”: %s" % [loc, word, tip])
 	if (text + tip).contains("{"):
@@ -1226,10 +1232,10 @@ func _mimic_entry(loc: String, page: Node) -> void:
 	var tex := load("res://art/portraits/mimik.png") as Texture2D
 	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
 		_fail("portret Mimika: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
-	elif tex.get_width() < tex.get_height() * 0.45:
+	elif tex.get_height() < 480 or tex.get_width() < tex.get_height() * 0.45:
 		_fail("portret Mimika nie jest po przemianie: %s" % tex.get_size())
 	if _fails == before:
-		print("[UI-FIT] PASS  %s: wpis Mimika (chwyt, cios, uwolnienie, %s, portret %d×%d)" % [loc, more, tex.get_width(), tex.get_height()])
+		print("[UI-FIT] PASS  %s: wpis Mimika (chwyt, cios, uwolnienie, %d%%, portret %d×%d)" % [loc, more, tex.get_width(), tex.get_height()])
 
 func _boss_portrait(id: String, page: Node, what: String) -> Texture2D:
 	var tex := load("res://art/portraits/%s.png" % id) as Texture2D
