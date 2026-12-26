@@ -131,6 +131,7 @@ var fake_revive := 0.0       ## widok: postęp podnoszenia lokalnego gracza (pas
 var _label_model := ""       ## widok: model postaci udawanego kolegi
 var _pick_id := 0            ## widok: numer wyboru kolegi; rośnie, gdy Mimik zaczyna udawać kogoś innego
 var _label_mate: Node = null ## widok: udawany gracz albo bot (strój, twarz, broń: mimic_decoy.gd); null = nikt z drużyny
+var _net_seq := 0            ## klient: ile ciosów rozstrzygnął serwer w chwili migawki
 var _loping := false         ## serwer: zryw po przemianie, która nie skończyła się chwytem (klient: z `net_bits`)
 var _snd_hits := -1          ## głosy, każdy peer: licznik trafień z ostatniej klatki (−1: jeszcze nic, dołączający nie słyszy starych zdarzeń)
 var _snd_alive := true
@@ -174,7 +175,11 @@ func _lie(on: bool) -> void:
 
 func reset() -> void:
 	_hush(ALL)
+	e._ring = 0.0
 	_snd_hits = -1
+	_snd_on = false
+	_snd_hold = false
+	_snd_wind = false
 	_loping = false
 	if grab_victim != null or e._sp == SP_HOLD:
 		_release("", false)
@@ -538,10 +543,12 @@ func present(delta: float) -> void:
 	_lit = 1.0 if on else 0.0
 
 ## Głosy po demaskacji (raport Mimik-AAA etap 5), u każdego lokalnie, ze stanu i bez hałasu w NoiseMgr. Także krzyk przemiany: osobny pakiet potrafi
-## wyprzedzić stan i zdradzić przebranego albo przyjść po chwycie. Zgubiona paczka opóźnia głos, a zdarzenie, które już minęło, milczy.
+## wyprzedzić stan i zdradzić przebranego albo przyjść po chwycie. Zgubiona paczka opóźnia głos, a zdarzenie, które już minęło, milczy
+## (zamach z migawki starszej niż jego cios: `_net_seq`).
 ## Jedno gardło: nowy głos urywa poprzedni (`speak`), a koniec zamachu, puszczona ofiara, śmierć i restart misji uciszają to, co jeszcze gra.
 const THROAT := ["scream", "charge", "grab", "attack", "hurt", "death"]
 const ALL := ["scream", "charge", "grab", "attack", "hurt", "death", "claw"]
+const MATE := ["player_hurt", "radio_beep"]      ## wołanie i echo przebranego (enemy.gd `_mimic_call`, `_mimic_echo`): kończą się z demaskacją
 const REVEAL_OUT := 0.3                    ## s: tyle gaśnie krzyk przemiany, gdy Mimik już rusza albo chwyta
 const CHARGE_KEEP := 0.45                  ## s zrywu, których ból nie urywa: to on mówi, żeby uciekać
 func _sound(delta: float) -> void:
@@ -549,25 +556,28 @@ func _sound(delta: float) -> void:
 	var on: bool = e.active and e.alive
 	var morph: bool = on and (_morph_hit if srv else _view_morph)
 	var hold: bool = on and e._sp == SP_HOLD
-	var wind: bool = on and e.winding and not morph
+	var wind: bool = on and e.winding and not morph and (srv or _net_seq >= e.visual_attack_seq)
 	var lope: bool = on and _loping
 	var hits: int = e.hit_seq if srv else e._view_hit_seq
 	_snd_keep = maxf(0.0, _snd_keep - delta)
 	if on and not _snd_on:
 		_snd_female = _female()
+		_hush([], 0.0, true)
+	if srv and _snd_hits < 0:
+		_snd_hits = hits                        # serwer widzi zdarzenia od początku, także demaskację zaraz po restarcie
+	if e.alive and not _snd_alive or not on and e.alive and _snd_on:
+		_hush(ALL)                              # restart misji albo znów udaje; u zabitego robi to `speak("death")`
+		e._ring = 0.0
 	if _snd_hits < 0:
 		_snd_loped = lope                       # pierwsza znana klatka: nic się właśnie nie zaczęło
-	elif not on:
-		if e.alive and (_snd_on or not _snd_alive):
-			_hush(ALL)                             # restart misji albo znów udaje; u zabitego robi to `speak("death")`
-	else:
+	elif on:
 		if _snd_wind and not wind:
 			_hush(["attack"])                      # przerwany albo właśnie uderzył: wdech kończy się z ciosem
 		if _snd_hold and not hold:
 			_hush(["grab"])
 		if not _snd_on and morph:
 			e._scream_wave()
-			_say("scream", 1.0, _view_since)
+			_say("scream", 1.0, 0.0 if srv else _view_since)
 		elif hold and not _snd_hold:
 			_say("grab")
 		elif wind and not _snd_wind:
@@ -576,13 +586,13 @@ func _sound(delta: float) -> void:
 			var real := maxf(float(info["windup_duration"]), 0.01)
 			var rate := clampf(float(e._def["windup"]) / real, 0.75, 1.35)
 			_say("attack", rate, (real - float(info["windup_remaining"])) * rate)
-		elif lope and not _snd_loped and not morph and not hold and not wind:
+		elif lope and not _snd_loped and not morph and not hold and not e.winding:
 			_say("charge")
 			_snd_loped = true
 			_snd_keep = CHARGE_KEEP
 		elif hits != _snd_hits and not morph and not hold and not wind and _snd_keep <= 0.0:
 			_say("hurt")                          # nie zagłusza przemiany, zrywu, chwytu ani zapowiedzi ciosu
-	_snd_loped = lope and (_snd_loped or hold or wind)
+	_snd_loped = lope and (_snd_loped or hold or e.winding)
 	_snd_alive = e.alive
 	_snd_on = on
 	_snd_hold = hold
@@ -602,18 +612,23 @@ func _say(event: String, rate := 1.0, from := 0.0) -> void:
 func speak(event: String) -> bool:
 	if not THROAT.has(event):
 		return true
+	if event == "death":
+		_snd_alive = false                      # klient potrafi dostać śmierć i restart między dwiema klatkami obrazu
 	var plays: bool = Audio.gap_ok(voice_fam(String(EnemyDefs.voice(e.kind, event)[0])))
 	if plays or event == "death":
-		_hush(ALL if event == "death" else THROAT, REVEAL_OUT if event in ["charge", "grab"] else 0.08)
+		_hush(ALL if event == "death" else THROAT, REVEAL_OUT if event in ["charge", "grab"] else 0.08, event == "death")
 	return plays
 
 func own_throat() -> bool:
 	return true
 
 func on_exit() -> void:
-	_hush(ALL)
+	_hush(ALL, 0.08, true)
 
-func _hush(events: Array, reveal_out := 0.08) -> void:
+func _hush(events: Array, reveal_out := 0.08, mate := false) -> void:
+	for fam: String in (MATE if mate else []):
+		for sex in ["", "_f"]:
+			Audio.fade_voices(fam + sex, 0.08, e.get_instance_id())
 	for ev: String in events:
 		var secs := reveal_out if ev == "scream" else (0.04 if ev == "attack" else 0.08)
 		for sex in ["", "_f"]:
@@ -663,9 +678,9 @@ func view_extra(d: Dictionary) -> void:
 	d["as_corpse"] = corpse != null and not e.active and e.alive          # widok rysuje go jako zwłoki (view3d `_sync_corpses`), nie jako wroga
 
 ## Serwer → klienci: bit 0 — następny cios będzie chwytem, bit 1 — trwa przemiana, bity 2–3 — przebranie sprzed demaskacji, 4–7 — kogo trzyma
-## albo zaraz chwyci, 8–11 — do kogo ruszy po przemianie, 12 — zryw. Stan, nie zdarzenie: dołączający w połowie wstawania albo chwytu widzi to samo co reszta.
+## albo zaraz chwyci, 8–11 — do kogo ruszy po przemianie, 12 — zryw, od 13 — licznik rozstrzygniętych ciosów. Stan, nie zdarzenie: dołączający w połowie wstawania albo chwytu widzi to samo co reszta.
 func net_bits() -> int:
-	return int(grab_ready > 0.0) | int(_morph_hit) << 1 | _was << 2 | _number(_aim()) << 4 | _number(_turn_to()) << 8 | int(_loping) << 12
+	return int(grab_ready > 0.0) | int(_morph_hit) << 1 | _was << 2 | _number(_aim()) << 4 | _number(_turn_to()) << 8 | int(_loping) << 12 | e.visual_attack_seq << 13
 
 func apply_net_bits(bits: int) -> void:
 	_view_grab = bits & 1 != 0
@@ -674,6 +689,7 @@ func apply_net_bits(bits: int) -> void:
 	_view_aim = (bits >> 4) & 15
 	_view_turn = (bits >> 8) & 15
 	_loping = bits & 4096 != 0
+	_net_seq = bits >> 13
 
 static func _number(p: Node2D) -> int:
 	return 0 if p == null else (15 if p.is_bot else clampi(int(p.display_id), 1, 14))

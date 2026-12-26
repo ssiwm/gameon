@@ -876,17 +876,21 @@ func see_light(pos: Vector2) -> void:
 ## (rozmyty kierunek) i z trzaskiem radia — „kolega woła przez radio” (MIMIC_PLAN.md M2). Głos wg płci udawanego kolegi u tego peera.
 @rpc("authority", "call_local", "unreliable")
 func _mimic_call(at: Vector2) -> void:
-	Audio.play_variant_at(_beh.call_voice(), 2, at, Audio.BUS_WORLD, -2.0, 0.8 * randf_range(0.97, 1.03))
-	Audio.play_at("radio_beep", at, Audio.BUS_WORLD, -14.0, randf_range(0.9, 1.05))
+	if active or not alive:
+		return                                                 # paczka spóźniona za demaskację: kolega już nie woła
+	Audio.play_variant_at(_beh.call_voice(), 2, at, Audio.BUS_WORLD, -2.0, 0.8 * randf_range(0.97, 1.03), 0.06, get_instance_id())
+	Audio.play_at("radio_beep", at, Audio.BUS_WORLD, -14.0, randf_range(0.9, 1.05), true, 0.0, get_instance_id())
 
 ## Echo krzyku gracza z przebranego Mimika (MIMIC_PLAN.md M8): ten sam dźwięk co krzyk [G] (player.gd `_scream_fx`), odrobinę za nisko
 ## (enemy_mimic.gd ECHO_PITCH), z jego miejsca, bez trzasku radia. Leżący — ciszej i stłumiony (szyna z filtrem), ciało drga w widoku.
 ## `female`: krzyczała kobieta — echo jej głosem (VOICE_MOCAP_PLAN.md A2).
 @rpc("authority", "call_local", "reliable")
 func _mimic_echo(lying: bool, female := false) -> void:
+	if active or not alive:
+		return
 	var pitch: float = 0.8 * _beh.ECHO_PITCH
 	Audio.play_variant_at(_beh.echo_voice(female), 2, global_position, Audio.BUS_OCC_LIGHT if lying else Audio.BUS_WORLD,
-			_beh.ECHO_DB_LYING if lying else _beh.ECHO_DB, pitch, 0.02)
+			_beh.ECHO_DB_LYING if lying else _beh.ECHO_DB, pitch, 0.02, get_instance_id())
 	_beh.echo_fx(pitch, lying)
 
 ## Podnoszenie Mimika udającego powalonego kolegę (MIMIC_PLAN.md M9, player.gd `_handle_revive`): lokalny gracz trzyma [E] dłużej niż

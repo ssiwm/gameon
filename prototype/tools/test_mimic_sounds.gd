@@ -71,7 +71,7 @@ func _heard(fading := false) -> Array:
 func _of(fam: String, what: String) -> float:
 	for p: AudioStreamPlayer2D in A._pos_pool:
 		if p.playing and p.get_meta("fam", "") == fam:
-			return p.volume_db if what == "db" else (p.global_position.x if what == "x" else p.pitch_scale)
+			return p.get_playback_position() if what == "at" else p.volume_db if what == "db" else (p.global_position.x if what == "x" else p.pitch_scale)
 	return NAN
 
 func _bus(fam: String) -> String:
@@ -117,10 +117,13 @@ func _client(on: bool) -> void:
 
 const MORPH := 3                             ## `net_bits`: gotowy do chwytu i w przemianie
 const LOPE := 4097                           ## w zrywie, jeszcze gotowy do chwytu
-## Migawka z serwera i klatka obrazu.
-func _net(e: CharacterBody2D, bits := 0, wind := false, hits := 0, sp := 0, active := true, alive := true) -> void:
-	e._sync(e.global_position, e.hp if alive else 0.0, active, alive, wind, sp, -1, 1.0, 0.4 if wind else 0.0, 0.4 if wind else 0.0, true, bits, hits)
+## Migawka z serwera i klatka obrazu. `seq`: ile ciosów rozstrzygnął serwer, gdy ją wysyłał (−1: tyle, o ilu klient już wie).
+func _net(e: CharacterBody2D, bits := 0, wind := false, hits := 0, sp := 0, active := true, alive := true, seq := -1) -> void:
+	_snap(e, bits | (e.visual_attack_seq if seq < 0 else seq) << 13, wind, hits, sp, active, alive)
 	e._present_tick(DT)
+
+func _snap(e: CharacterBody2D, bits: int, wind: bool, hits: int, sp: int, active: bool, alive: bool) -> void:
+	e._sync(e.global_position, e.hp if alive else 0.0, active, alive, wind, sp, -1, 1.0, 0.4 if wind else 0.0, 0.4 if wind else 0.0, true, bits, hits)
 
 func _owner_plays(e: Node, fam: String) -> bool:
 	return A.owner_plays(fam, e.get_instance_id())
@@ -148,6 +151,10 @@ func _run() -> void:
 	_lost()
 	_stale()
 	_two_claws()
+	_real_bits()
+	_reordered()
+	_mate_voice()
+	_restarts()
 	_order()
 	await _fades()
 	_pain()
@@ -426,6 +433,146 @@ func _stale() -> void:
 	_ok(_heard() == ["mimik_lope_f"] and _heard(true) == ["mimik_reveal_f"], "etykieta zmieniona po demaskacji: gra %s, cichnie %s" % [_heard(), _heard(true)])
 	f.free()
 	_quiet()
+
+## Klient dostaje to, co serwer naprawdę wysyła (`net_bits`), od demaskacji do ciosu.
+func _real_bits() -> void:
+	var s := _spawn("", false)
+	var c := _spawn("", false)
+	var step := func() -> Array:
+		s._present_tick(DT)
+		_quiet()
+		var bits: int = s._beh.net_bits()
+		_client(true)
+		if s.visual_attack_seq > c.visual_attack_seq:
+			c._visual_attack(s.visual_attack_seq, s.visual_attack_action)
+		_snap(c, bits, s.winding, s.hit_seq, s._sp, s.active, s.alive)
+		c._present_tick(DT)
+		_client(false)
+		return _heard()
+	step.call()
+	s.wake("near")
+	var reveal: Array = step.call()
+	s._beh.tick_prelude(2.0)
+	s._resolve_attack()
+	var lope: Array = step.call()
+	s._beh.grab_ready = 0.0
+	s.winding = true
+	s._windup = 0.4
+	s._windup_duration = 0.4
+	var swing: Array = step.call()
+	s._resolve_attack()
+	var claw: Array = step.call()
+	s._beh.tick_prelude(3.0)
+	_ok(reveal == ["mimik_reveal"] and lope == ["mimik_lope"] and swing == ["mimik_swing"] and claw == ["mimik_claw"] and step.call().is_empty() and c._beh._net_seq == s.visual_attack_seq,
+		"klient z prawdziwych bitów serwera: %s" % [[reveal, lope, swing, claw]])
+	s.free()
+	c.free()
+	_quiet()
+
+## Wiadomość o ciosie i migawka idą osobno: w każdej kolejności wdech kończy się z ciosem i nie zaczyna się po nim.
+func _reordered() -> void:
+	_client(true)
+	var e := _spawn()
+	_net(e)
+	_net(e, 0, true)
+	e._visual_attack(1, "jab")
+	e._present_tick(DT)
+	_ok(_heard() == ["mimik_claw"] and _heard(true) == ["mimik_swing"], "klient, cios przed migawką: gra %s, cichnie %s" % [_heard(), _heard(true)])
+	_quiet()
+	_net(e, 0, true, 0, 0, true, true, 0)
+	_ok(_heard().is_empty(), "klient, dalej stara migawka: cisza %s" % [_heard()])
+	_net(e)
+	e._visual_attack(2, "jab")
+	e._present_tick(DT)
+	_quiet()
+	_net(e, LOPE, true, 0, 0, true, true, 1)
+	_ok(_heard().is_empty(), "klient, początek zamachu spóźniony za cios: cisza %s" % [_heard()])
+	_net(e)
+	_net(e, 0, true)
+	_ok(_heard() == ["mimik_swing"], "klient, następny zamach: %s" % [_heard()])
+	e.free()
+	_client(false)
+	_quiet()
+
+## Wołanie i echo głosem gracza kończą się z demaskacją, a spóźnione milczą. Echo ma głos tego, kto krzyknął, więc bywa innej płci.
+func _mate_voice() -> void:
+	for client in [false, true]:
+		var who := "klient" if client else "host"
+		_client(client)
+		var e := _spawn("", false)
+		var other := _spawn("", false)
+		if client:
+			_net(e, 0, false, 0, 0, false)
+			_net(other, 0, false, 0, 0, false)
+		e._mimic_echo(false, true)
+		e._mimic_call(Vector2(20, 0))
+		var before := _heard()
+		if client:
+			_net(e, MORPH, true)
+		else:
+			e.wake("near")
+			e._present_tick(DT)
+		_ok(before == ["player_hurt", "player_hurt_f", "radio_beep"] and _owner_plays(e, "mimik_reveal") and not _owner_plays(e, "player_hurt")
+			and not _owner_plays(e, "player_hurt_f") and not _owner_plays(e, "radio_beep"), "%s, demaskacja urywa wołanie i echo: %s" % [who, _heard()])
+		_quiet()
+		e._mimic_echo(false, true)
+		e._mimic_call(Vector2.ZERO)
+		_ok(_heard().is_empty(), "%s, wołanie i echo spóźnione za demaskację: cisza %s" % [who, _heard()])
+		other._mimic_call(Vector2(30, 0))
+		e._beh._hush(e._beh.ALL, 0.08, true)
+		_ok(_owner_plays(other, "player_hurt") and _owner_plays(other, "radio_beep"), "%s, drugi przebrany woła dalej" % who)
+		e.free()
+		other.free()
+		_quiet()
+	_client(false)
+
+func _restarts() -> void:
+	_client(true)
+	for sp in [0, 2, 3]:                                    # śmierć i restart między dwiema klatkami obrazu
+		var e := _spawn("", false)
+		_net(e, 0, false, 0, sp, false)
+		_snap(e, 0, false, 0, 0, true, false)
+		var died := _mine()
+		_net(e, 0, false, 0, sp, false)
+		_ok(died == ["mimik_death"] and _mine().is_empty(), "klient, śmierć i restart w jednej klatce (%d): %s cichnie, gra %s" % [sp, died, _mine()])
+		e.free()
+		_quiet()
+	var c := _spawn("", false)
+	_net(c, 0, false, 0, 0, false)
+	_net(c, MORPH, true)
+	_net(c, 0, false, 0, 0, false)
+	_ok(c._ring == 0.0 and _heard().is_empty(), "klient, restart w przemianie: bez fali i krzyku")
+	c.free()
+	_client(false)
+	_quiet()
+	var h := _spawn("", false)
+	h.wake("near")
+	h._present_tick(DT)
+	h.reset_enemy()
+	_ok(h._ring == 0.0 and _heard().is_empty(), "host, restart w przemianie: bez fali i krzyku")
+	_quiet()
+	h.wake("near")
+	for i in 90:
+		h._present_tick(DT)
+	h.reset_enemy()
+	_quiet()
+	h.wake("near")
+	h._present_tick(DT)
+	_ok(_heard() == ["mimik_reveal"] and _of("mimik_reveal", "at") < 0.1 and h._ring > 0.0, "host, demaskacja zaraz po restarcie: %s" % [_heard()])
+	h.free()
+	_quiet()
+	for ev in ["scream", "grab", "death"]:                  # trzech naraz: najbliższy nie traci głosu
+		var three: Array = []
+		for x in [12.0, 391.0, 401.0]:
+			var m := _spawn()
+			m.global_position.x = x
+			three.append(m)
+		for m in three:
+			m._voice(ev)
+		_ok(_owner_plays(three[0], String(Defs.voice("mimik", ev)[0])), "trzech naraz, %s: najbliższego słychać" % ev)
+		for m in three:
+			m.free()
+		_quiet()
 
 ## Dwa Mimiki biją w tej samej chwili: słychać oba ciosy.
 func _two_claws() -> void:
