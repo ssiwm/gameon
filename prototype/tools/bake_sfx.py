@@ -965,6 +965,71 @@ def _slepiec_swipe(r: Rng, i: int) -> np.ndarray:
     return x
 
 
+def _lupacz() -> None:
+    """Łupacz (raport Lupacz-AAA etap 3): własne głosy zamiast obniżonego Wołka. Jedno gardło — wąskie „i” z `lupacz_squeal` i chrumknięcie przez
+    ryj — oraz kamień: płyty łupka stukają przy każdym większym ruchu. Zamach (`lupacz_swing`) — wdech ryjem i chrapliwy kwik narastający do ciosu
+    po 0,79 s; węszenie (`lupacz_sniff`) — trzy krótkie wdechy i stuk pazura o grunt, bez głosu (prawie nic nie widzi, więc nie ryczy na widok);
+    ból (`lupacz_hurt`) — urwany, ochrypły kwik niższy od pisku po pęknięciu płyty; stopa (`lupacz_step`) — ciężka poduszka i dwa–trzy pazury
+    o skałę. Śmierć i sen zostają przy głosie Wołka (odsłuch autora 2026-12-26)."""
+    def clink(r: Rng, f: float = 1500.0) -> np.ndarray:            # płyta o płytę: suchy, kamienny stuk bez dzwonienia
+        return d.mix([(tick(r, vary(r, f, .15), 1.6, 12, .0024), 1.0), (thump(.05, vary(r, 330, .15), 190, .008, .012), .5)], ms(55))
+
+    def snuff(r: Rng, m: int, f: float) -> np.ndarray:             # wdech przez ryj-gwiazdę: mokry szum nosowy z trzepotem
+        flap = .55 + .45 * np.sin(TAU * vary(r, 41.0, .1) * np.arange(m) / SR)
+        return _norm_std(_puff(m, r, f, 1.1, .4) * flap)
+
+    for i in range(3):                                               # zamach: wdech, uniesienie na tylne łapy, kwik do ciosu
+        r = Rng(0xF700 + i * 2017)
+        n = ms(860)
+        T = n / SR
+        x = np.zeros(n)
+        m = ms(210)
+        _put(x, snuff(r, m, 1500.0 + 130 * i) * d.env_pts(m, [(0, 0), (.12, .7), (.19, 1), (.21, 0)]), 0.0, .16)
+        k = ms(620)
+        f0 = d.env_pts(k, [(0, 210 + 18 * i), (.2, 290 + 20 * i), (.48, 520 + 35 * i), (.56, 610 + 30 * i), (.62, 430)])
+        v = _voice(k, f0, r, (("i", .7), ("e", .8), ("gutt", .35)), jitter=.07, shimmer=.5, breath=.5, rough_hz=36.0 + 4 * i, rough=.7, bw=5.5)
+        _put(x, _norm_std(v) * d.env_pts(k, [(0, 0), (.05, .30), (.45, .8), (.55, 1), (.62, 0)]), .20, .42)
+        for j in range(4):                                           # płyty rozsuwają się przy uniesieniu
+            _put(x, clink(r, 1350.0 + 150 * j), .16 + .085 * j + r.uniform(0.0, .03), .55 + .1 * j)
+        x = d.saturate(x * .9, 2.0)
+        finalize("lupacz_swing_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16), lufs=-17.0, fade_out_ms=60)
+
+    for i in range(3):                                               # węszenie: wdechy i dotknięcie gruntu pazurem
+        r = Rng(0xF740 + i * 1709)
+        n = ms(900)
+        x = np.zeros(n)
+        for j, at in enumerate(((0.0, .17, .31), (0.0, .14, .27, .39), (0.0, .22, .36))[i]):
+            m = ms(vary(r, 105, .12))
+            _put(x, snuff(r, m, 1750.0 + 160 * j) * d.env_pts(m, [(0, 0), (m / SR * .55, 1), (m / SR * .8, .8), (m / SR, 0)]), at, .20 + .03 * j)
+        for j in range(3):
+            _put(x, d.mix([(tick(r, vary(r, 2100.0, .2), 1.9, 10, .0022), 1.0), (thump(.05, 190, 110, .01, .014), .5)]), .60 + .045 * j, .9 - .22 * j)
+        finalize("lupacz_sniff_%d" % (i + 1), d.reverb(x, ir("close"), wet=.18), lufs=-24.0, fade_out_ms=70)
+
+    for i in range(3):                                               # ból: urwany, ochrypły kwik
+        r = Rng(0xF780 + i * 2243)
+        n = ms(330 + 25 * i)
+        T = n / SR
+        f0 = d.env_pts(n, [(0, 420 + 30 * i), (.035, 760 - 50 * i), (.13, 560), (T, 330)])
+        v = _voice(n, f0, r, (("e", 1.0), ("i", .5), ("gutt", .3)), jitter=.08, shimmer=.6, breath=.45, rough_hz=52.0 + 5 * i, rough=.65, bw=5.5)
+        v = _norm_std(v) * d.env_pts(n, [(0, 0), (.007, 1), (.12, .75), (.19, .2), (T, 0)])
+        m = ms(110)
+        x = d.mix([(v, .5), (snuff(r, m, 1300.0) * d.env_pts(m, [(0, 0), (.01, 1), (.11, 0)]), .14, .17)], n)
+        finalize("lupacz_hurt_%d" % (i + 1), d.reverb(d.saturate(x, 2.1), ir("room"), wet=.14), lufs=-18.0, fade_out_ms=45)
+
+    for i in range(5):                                               # stopa: poduszka i pazury
+        r = Rng(0xF840 + i * 1423)
+        n = ms(210)
+        x = np.zeros(n)
+        _put(x, thump(.09, vary(r, 118.0, .22), vary(r, 62.0, .2), .014, vary(r, .026, .3)), 0.0, r.uniform(.45, .7))
+        s = ms(70)
+        _put(x, d.lp(d.colored(s, r, .5), vary(r, 1000.0, .15)) * d.env_perc(s, .002, .016) * 3.0, .003, .45)
+        for k in range(int(r.integers(2, 4))):
+            _put(x, tick(r, vary(r, 2350.0, .22), 2.0, 10, .002), .010 + .011 * k + r.uniform(0.0, .004), r.uniform(.35, .65))
+        if i % 2 == 0:
+            _put(x, clink(r, 1250.0), .055 + .01 * i, .14)
+        finalize("lupacz_step_%d" % (i + 1), d.filt(x, "hp", 45.0, order=2), lufs=-27.0, fade_out_ms=35)
+
+
 def _slepiec() -> None:
     """Ślepiec (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): osobny dźwięk na każdy zamiar. Klik (`slepiec_click`) — nasłuch: wolna
     echolokacja, dwa–trzy suche kliknięcia i cisza, w której słucha; pęd (`slepiec_rush`) — start biegu: chrapliwy wrzask na wydechu; zamach
@@ -1070,6 +1135,7 @@ def build_enemies() -> None:
     _trzosek_rake()
     _skoczek()
     _slepiec()
+    _lupacz()
 
     # --- Wołek: zapowiedź szarży / ciosu (parsknięcie + ryk) i śmierć (długi, opadający jęk + upadek cielska)
     for i in range(2):
