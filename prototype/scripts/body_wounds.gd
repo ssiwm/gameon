@@ -46,11 +46,6 @@ const FRAG := """
 	}
 """
 
-## Jasny brzeg rany Ślepca na odsłoniętym mięsie (SPEC `wounds.meat_lip`, opis niżej). Osobno od `RAGGED`, bo pozostałe postrzępione rany mają własny brzeg
-## albo żaden. Klucz musi pasować do `FRAG` co do znaku: od dodania `pin_lift` nie pasował i brzeg znikł aż do 1.7.1071.
-const MEAT_LIP := ["ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);",
-	"ALBEDO = mix(ALBEDO, vec3(0.50, 0.24, 0.17), lip * 0.55);\n\t\tALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);"]
-
 ## Rana Ślepca (SPEC `wounds.ragged`, raport Slepiec-AAA etap 4, runda 1 krytyka): brzeg z szumu w układzie rany zamiast z UV, bo na gładkiej czaszce
 ## o rzadkim atlasie iloczyn sinusów dawał regularną gwiazdę; lej jest matowy i czarny, a krew barwi własne światło kości na czerwono, zamiast je gasić, bo na nim po ciemku
 ## opiera się czytelność głowy. Na odsłoniętym mięsie (czerwone kilka razy mocniejsze od zielonego) sama krew ginęła jak cień między żebrami, więc lej jest tam
@@ -79,6 +74,7 @@ const RAGGED := {
 			}""",
 	"float pb = 0.0;": "float pb = 0.0;\n\t\tfloat meat = smoothstep(1.7, 2.6, ALBEDO.r / max(ALBEDO.g, 0.01));\n\t\tfloat lip = 0.0;",
 	"pk = max(pk, (1.0 - smoothstep(0.42, 0.60, r)) * k);": "pk = max(pk, (1.0 - smoothstep(0.22 + 0.20 * meat, 0.42 + 0.20 * meat, r)) * k);\n\t\t\tlip = max(lip, smoothstep(0.62, 0.78, r) * (1.0 - smoothstep(0.92, 1.12, r)) * k * meat);",
+	"ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);": "ALBEDO = mix(ALBEDO, vec3(0.50, 0.24, 0.17), lip * 0.55);\n\t\tALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004), pd * 0.95);",
 	"EMISSION *= 1.0 - 0.8 * max(pb, pd);": "EMISSION *= mix(vec3(1.0), vec3(0.80, 0.36, 0.30), max(pb, pd)) * (1.0 - 0.9 * pk);",
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
@@ -99,8 +95,6 @@ static func code(cfg: Dictionary) -> Array:
 	if not bool(cfg.get("ragged", false)):
 		return [FN, FRAG]
 	var frag := FRAG
-	if bool(cfg.get("meat_lip", false)):
-		frag = frag.replace(MEAT_LIP[0], MEAT_LIP[1])
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
 	if bool(cfg.get("flesh", false)):

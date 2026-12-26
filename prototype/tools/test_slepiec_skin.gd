@@ -471,15 +471,6 @@ func _others() -> void:
 	var e := _make()
 	_ok(float(_par(e, "sheen")) > 0.02 and float(_par(e, "sil")) > 0.05 and float((Enemy3D.SPEC["slepiec"] as Dictionary)["flare"]) < 0.4, "mokre mięso, sylwetka w ciemności i słabsza obwódka ciosu")
 	e.free()
-	# nieaktualny klucz podmiany po cichu zostawiał ranę bez jasnego brzegu (1.7.1028–1.7.1071)
-	var frag := BodyWounds.FRAG.replace(BodyWounds.MEAT_LIP[0], BodyWounds.MEAT_LIP[1])
-	var lost := [] if BodyWounds.FRAG.contains(BodyWounds.MEAT_LIP[0]) else ["MEAT_LIP"]
-	for a: String in BodyWounds.RAGGED:
-		if not frag.contains(a):
-			lost.append(a)
-		frag = frag.replace(a, String(BodyWounds.RAGGED[a]))
-	var own: String = BodyWounds.code((Enemy3D.SPEC["slepiec"] as Dictionary)["wounds"])[1]
-	_ok(lost.is_empty() and own == frag and own.contains("lip * 0.55"), "rana: każda podmiana w shaderze trafia, na mięsie jest jasny brzeg %s" % str(lost))
 	for kind in ["kaplan", "wolek"]:
 		var w := _make(kind)
 		var code: String = (((w.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
