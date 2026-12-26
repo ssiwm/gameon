@@ -52,12 +52,26 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
+		if arg == "--enemyonly=mimik":                # sam Mimik (ok. 10 s)
+			for one: Callable in [_test_mimic, _test_mimic_grab, _test_mimic_morph, _test_mimic_run_up, _test_mimic_echo, _test_mimic_downed]:
+				await one.call()
+			_finish()
+			return
 		if arg == "--enemyonly=lupacz":               # same testy Łupacza (cios, zderzenie ciał, skorupa i lampa, pancerna kula)
 			await _test_mole_swipe()
 			await _test_mole_strike()
 			await _test_mole_clash()
 			await _test_mole_shell()
+			await _test_mole_wounds()
+			await _test_mole_break()
 			await _test_mole_roll()
+			_finish()
+			return
+		if arg == "--enemyonly=kaplan":               # same testy Kapłana (krzyk, dystans, wezwania, niski strop)
+			await _test_priest()
+			await _test_priest_stance()
+			await _test_priest_summon()
+			await _test_priest_headroom()
 			_finish()
 			return
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
@@ -96,6 +110,8 @@ func run(m: Node2D) -> void:
 	await _test_mole_strike()
 	await _test_mole_clash()
 	await _test_mole_shell()
+	await _test_mole_wounds()
+	await _test_mole_break()
 	await _test_mole_roll()
 	await _test_director()
 	await _test_pincer()
@@ -119,6 +135,7 @@ func run(m: Node2D) -> void:
 	await _test_mimic()
 	await _test_mimic_grab()
 	await _test_mimic_morph()
+	await _test_mimic_run_up()
 	await _test_mimic_echo()
 	await _test_mimic_downed()
 	await _test_devourer()
@@ -853,7 +870,7 @@ func _test_death_voice() -> void:
 			for p: AudioStreamPlayer2D in Audio._pos_pool:
 				if not p.playing or p.has_meta("fade"):
 					continue
-				if p.get_meta("fam", "") == String(v[0]) and int(p.get_meta("owner", 0)) == e.get_instance_id():
+				if p.get_meta("fam", "") == e._beh.voice_fam(String(v[0])) and int(p.get_meta("owner", 0)) == e.get_instance_id():
 					cries += 1
 				elif int(p.get_meta("owner", 0)) == e.get_instance_id():
 					over.append(p.get_meta("fam", ""))
@@ -1881,6 +1898,7 @@ func _test_priest() -> void:
 	k._beh.tele_t = 0.0
 	k._beh.tick_phase(0.016, player)
 	check("Kapłan/krzyk: gracz w fali (60 px) dostaje stun 0,8 s", player.is_stunned() and is_equal_approx(player.stun_t, 0.8), "%.2f" % player.stun_t)
+	await _priest_wail_floors(k, x0, y)
 	player.stun_t = 0.0
 	player._stun_immune = 0.0
 	k._beh.scream_cd = 5.0
@@ -2027,6 +2045,53 @@ func _test_priest() -> void:
 	await get_tree().physics_frame
 
 ## Kapłan stoi przodem do gracza, nie ucieka, a seria trafień nie zagłusza krzyku (ELITE_PLACEMENT_PLAN.md K2).
+## Krzyk Kapłana a podłoga i strop (decyzja autora 2026-12-26): przez grunt nie ogłusza i nie zaczyna zapowiedzi, przez otwartą przestrzeń,
+## z półki, ze stopnia i przez kładkę z desek — jak dotąd.
+func _priest_wail_floors(k: Node2D, x0: float, y: float) -> void:
+	var wail := func(at: Vector2) -> Array:
+		player.global_position = at
+		player.stun_t = 0.0
+		player._stun_immune = 0.0
+		k._sp = 0
+		k.winding = false
+		k._beh.gesture_t = 0.0
+		var starts: bool = k._beh._player_in_trigger()
+		k._beh._scream()
+		var hit: bool = player.is_stunned()
+		player.stun_t = 0.0
+		player._stun_immune = 0.0
+		return [starts, hit]
+	var deck := _block(Vector2(x0 + 30.0, y - 60.0), Vector2(160.0, 16.0))      # strop nad Kapłanem, nad nim gracz
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var over: Array = wail.call(Vector2(x0 + 20.0, y - 68.0))
+	var level_with: Array = wail.call(Vector2(x0 + 60.0, y))
+	deck.global_position = Vector2(x0 + 100.0, y - 60.0)                      # półka zaczyna się 20 px dalej, gracz stoi na jej brzegu
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var ledge: Array = wail.call(Vector2(x0 + 24.0, y - 68.0))
+	deck.global_position = Vector2(x0 + 80.0, y - 8.0)                        # stopień 16 px
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var step: Array = wail.call(Vector2(x0 + 60.0, y - 16.0))
+	deck.global_position = Vector2(x0 + 30.0, y - 60.0)
+	deck.collision_layer = 16                                                  # kładka z desek
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var planks: Array = wail.call(Vector2(x0 + 20.0, y - 68.0))
+	deck.queue_free()
+	var curb := _block(Vector2(x0 + 30.0, y - 13.0), Vector2(4.0, 26.0))      # niski murek przed graczem na stopniu: krzyk idzie z ust ponad nim
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var over_curb: Array = wail.call(Vector2(x0 + 60.0, y - 10.0))
+	curb.queue_free()
+	var under: Array = wail.call(Vector2(x0 + 20.0, y + 40.0))                # piętro niżej, pod podłogą Kapłana
+	await get_tree().physics_frame
+	check("Kapłan/krzyk: przez strop i podłogę nie ogłusza ani nie zaczyna zapowiedzi", over == [false, false] and under == [false, false], "%s %s" % [over, under])
+	check("Kapłan/krzyk: na tym samym poziomie, na brzegu półki, na stopniu, przez deski i nad niskim murkiem ogłusza jak dotąd",
+		level_with == [true, true] and ledge == [true, true] and step == [true, true] and planks == [true, true] and over_curb == [true, true], "%s %s %s %s %s" % [level_with, ledge, step, planks, over_curb])
+	player.global_position = Vector2(x0 + 60.0, y)
+
 func _test_priest_stance() -> void:
 	var y := -15000.0
 	var x0 := FAR_X + 29300.0
@@ -3688,6 +3753,51 @@ func _test_mimic() -> void:
 	check("Mimik: 0,6 s ciemności zeruje licznik światła", is_zero_approx(b.lit_s) and not light.call(true), "licznik %.1f s" % b.lit_s)
 	check("Mimik: inni wrogowie budzą się od pierwszego snopu", t._beh.light_wakes(true) and not t._beh.light_wakes(false))
 	check("Mimik: podejście budzi z bliska jak dotąd (mnożnik 1)", is_equal_approx(b.near_mult(), 1.0))
+	# w zwarciu staje przed graczem, nie w nim, a cios dalej sięga (zgoda autora 2026-12-26)
+	var was_at: Vector2 = player.global_position
+	var steps: Array = []
+	for dx in [-12.0, -9.0, 9.0, 12.0]:
+		player.global_position = m.global_position + Vector2(dx, 0.0)
+		m._chase(player, 95.0, 0.016)
+		steps.append(signf(m.velocity.x))
+	m.velocity = Vector2.ZERO
+	var turn: Array = []
+	for q in [[-8.0, false], [8.0, false], [-13.0, false], [-13.0, true]]:      # gracz za plecami w zwarciu; dalej zwrot bierze z ruchu, w zamachu zawsze z celu
+		player.global_position = m.global_position + Vector2(q[0], 0.0)
+		m.active = true
+		m._target = player
+		m.winding = q[1]
+		m._windup_target = player if q[1] else null
+		m._phys_x = m.global_position.x
+		m._update_facing()
+		turn.append(m._facing)
+	# w zamachu patrzy na tego, kogo uderzy, także gdy kolega podszedł bliżej z drugiej strony (runda 2 krytyka, etap 7)
+	var mate := SecondPlayer.new()
+	level.add_child(mate)
+	mate.global_position = m.global_position + Vector2(-7.0, 0.0)
+	player.global_position = m.global_position + Vector2(11.0, 0.0)
+	m._windup_target = player
+	m._target = mate
+	m._update_facing()
+	turn.append(m._facing)
+	m._windup_target = null
+	m._target = null
+	mate.queue_free()
+	check("Mimik/walka: stojąc w zwarciu i w zamachu patrzy na gracza, także za plecami", turn == [-1.0, 1.0, 1.0, -1.0, 1.0], str(turn))
+	var brake: Array = []
+	var pv: Vector2 = player.velocity
+	for q in [[11.0, 0.0], [-11.0, 0.0], [9.0, 0.0], [11.0, 90.0], [11.0, -90.0]]:      # stoi, stoi po lewej, już w zwarciu, ucieka, biegnie na niego
+		player.global_position = m.global_position + Vector2(q[0], 0.0)
+		player.velocity = Vector2(q[1], 0.0)
+		m.velocity = Vector2(110.0 * signf(q[0]), 0.0)
+		b.begin_attack(player)
+		brake.append(roundi(m.velocity.x))
+	check("Mimik/walka: pierwszy zamach z biegu nie wjeżdża w gracza, a uciekającego goni", brake == [40, -40, 0, 110, 40], str(brake))
+	m.velocity = Vector2.ZERO
+	player.velocity = pv
+	m.reset_enemy()
+	player.global_position = was_at
+	check("Mimik/walka: podchodzi na 10 px i staje, w zasięgu ciosu", steps == [-1.0, 0.0, 0.0, 1.0] and b.stop_gap() < float(m._def["reach"]), str(steps))
 	# etykieta i widok
 	var label: String = b.disguise_label()
 	var col: Color = b.disguise_color()
@@ -3773,6 +3883,12 @@ func _test_mimic_grab() -> void:
 			player.grabbed and b.grab_victim == player and b.grabs == 1 and player.hp == 5 - dmg and ready_clip == "morph"
 			and ready_view == "morph" and m.visual_attack_action == "morph" and int(m.view_info()["sp"]) == b.SP_HOLD,
 			"grabbed %s hp %d klip %s/%s/%s sp %d" % [player.grabbed, player.hp, ready_clip, ready_view, m.visual_attack_action, int(m.view_info()["sp"])])
+	# zwrot w chwycie (raport Mimik-AAA B1): obraz patrzy na ofiarę, choćby wcześniej szedł w drugą stronę; klient bierze go z `_sync`
+	m._view_facing = 1.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("Mimik/chwyt: przez cały chwyt patrzy na ofiarę (zwrot serwera w obrazie)", b.server_facing() and m._facing < 0.0 and m._view_facing < 0.0,
+			"serwer %+.0f, obraz %+.0f" % [m._facing, m._view_facing])
 	b.morph_t = 0.0                                  # przemiana minęła (tik serwera wyłączony) — obrażenia bez mnożnika M7
 	var ticks := 0
 	while b.grab_victim != null and ticks < 40:
@@ -3783,7 +3899,14 @@ func _test_mimic_grab() -> void:
 	m._cd = 0.0
 	b.grab_ready = 1.0
 	var hold_clip: String = b.attack_action()
+	var bits_on: int = b.net_bits()
 	b.grab_ready = 0.0
+	var bits_off: int = b.net_bits()
+	b.apply_net_bits(bits_on)
+	var told: bool = b._view_grab
+	b.apply_net_bits(bits_off)
+	b._was = 0
+	check("Mimik/chwyt: klient wie z migawki, czy następny cios będzie chwytem", bits_on & 1 == 1 and bits_off & 1 == 0 and told and not b._view_grab)
 	check("Mimik/chwyt: chwyt po przemianie klipem `grab_hold`", hold_clip == "grab_hold", hold_clip)
 	check("Mimik/chwyt: tylko pierwszy cios — kolejny zwykły (klip `jab`)", not b.strike(player) and b.attack_action() == ""
 			and EnemyMotion.action("mimik") == "jab" and not player.grabbed)
@@ -3819,6 +3942,7 @@ func _test_mimic_grab() -> void:
 	hit.call(999.0, helper, "bullet")
 	check("Mimik/chwyt: śmierć Mimika puszcza chwyconego", not m.alive and not player.grabbed and b.grab_victim == null)
 	await get_tree().process_frame
+	check("Mimik/śmierć: widok zostawia go po przemianie (`since_reveal` ≥ 0; −1 to restart)", float(m.view_info().get("since_reveal", -1.0)) >= 0.0, str(m.view_info().get("since_reveal")))
 	var rows: Array = []
 	for line in FileAccess.get_file_as_string(SessionLog.path).split("\n"):
 		if line != "":
@@ -3832,6 +3956,60 @@ func _test_mimic_grab() -> void:
 	for f in DirAccess.get_files_at(LOG_DIR):
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
+	# chwyt z pełnego zasięgu (raport Mimik-AAA etap 1): ciało stoi w miejscu — dosunięte zabierało ratującemu zasięg maczety; sięgają ręce modelu
+	var fy := -5200.0
+	var floor_a := _floor(FAR_X + 36000.0, FAR_X + 36200.0, fy)
+	var wall_a := _block(Vector2(FAR_X + 36040.0, fy - 30.0), Vector2(4.0, 60.0))
+	var moved := 0.0
+	var aims: Array = []
+	for at: Array in [[100.0, 24.0], [100.0, -24.0], [100.0, 10.0], [196.0, 24.0]]:      # pole, pole, z bliska, krawędź
+		var g := _spawn("mimik", Vector2(FAR_X + 36000.0 + float(at[0]), fy - 1.0))
+		g.wake("search")
+		g._windup = 0.0
+		g._windup_target = null
+		player.hp = 5
+		player._invuln = 0.0
+		player.grabbed = false
+		g._beh._morph_hit = false
+		g._beh.morph_t = 0.0
+		for _i in 4:
+			await get_tree().physics_frame
+		g.velocity = Vector2.ZERO
+		g.global_position.x = FAR_X + 36000.0 + float(at[0])      # zdążył podejść do gracza
+		player.global_position = g.global_position + Vector2(float(at[1]), 0.0)
+		g._beh._begin_grab(player)
+		var x0: float = g.global_position.x
+		for _i in 24:
+			await get_tree().physics_frame
+		moved = maxf(moved, absf(g.global_position.x - x0))
+		aims.append(absf((g.view_info()["hold_to"] as Vector2).x - float(at[1])) < 1.0)
+		g.queue_free()
+		await get_tree().process_frame
+	check("Mimik/chwyt: w chwycie ciało nie zmienia miejsca, obraz dostaje rzeczywiste miejsce ofiary",
+			moved < 0.5 and not false in aims, "ruch %.2f px, %s" % [moved, aims])
+	wall_a.queue_free()
+	# wyjście ofiary z gry w trakcie chwytu: puszcza bez błędu skryptu
+	var log := ScriptErrors.new()
+	OS.add_logger(log)
+	var lost := _spawn("mimik", Vector2(FAR_X + 36100.0, fy - 1.0))
+	lost.set_physics_process(false)
+	var stuck := 0
+	for how in 3:
+		var ghost := Node2D.new()
+		main.add_child(ghost)
+		lost._beh.grab_victim = ghost
+		lost._sp = lost._beh.SP_HOLD
+		ghost.free()
+		match how:
+			0: lost._beh.tick_phase(1.0 / 60.0, null)
+			1: lost._beh.reset()
+			2: lost._beh.on_death()
+		lost.view_info()
+		stuck += int(lost._sp == lost._beh.SP_HOLD)
+	OS.remove_logger(log)
+	check("Mimik/chwyt: ofiara wychodzi z gry w trakcie — puszcza, bez błędu skryptu", log.n == 0 and stuck == 0, "błędów %d, trzyma dalej %d" % [log.n, stuck])
+	lost.queue_free()
+	floor_a.queue_free()
 	m.queue_free()
 	player.global_position = saved_pos
 	player.hp = saved_hp
@@ -3968,8 +4146,37 @@ func _test_mimic_downed() -> void:
 			and m._sp == 0 and not b.downed and not b.lying(), "%s %s" % [m.active, m.wake_cause])
 	b.present(0.1)
 	var vi2: Dictionary = m.view_info()
-	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true
+	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true and vi2.get("rise_down") == true
 			and not m.is_in_group(MIMIC.DOWNED_GROUP) and (m.bar_state()["down"] as Dictionary).is_empty() and player._revive_target() == null)
+	# strefa trafień (zgoda autora 2026-12-26): przez pierwszą połowę wstawania tam, gdzie widać ciało, czyli przy ziemi
+	var low: Array = [hurt.size.y]
+	var side: float = m._facing
+	var heads: Array = []
+	for dx in [-12.0, 0.0, 9.0]:                    # głowa leży za plecami; strzał z góry w środek ciała i w stopy to nie trafienie w głowę
+		var zone: int = m._hit_zone_of({"type": "bullet", "pos": m.global_position + Vector2(dx * side, -5.0)})
+		heads.append(zone & Enemy.HIT_HEAD != 0)
+	var crit: Array = []
+	for dx in [-12.0, 9.0]:
+		crit.append(Combat.apply(m, {"amount": 0.1, "crit_mult": 2.0, "type": "bullet", "dir": Vector2.DOWN, "pos": m.global_position + Vector2(dx * side, -5.0), "shooter": 1})["crit"])
+	m._phys_x = m.global_position.x + 5.0 * side    # odrzut w tył
+	m._update_facing()
+	var held: bool = m._facing == side
+	b.tick_prelude(0.36)
+	low.append(hurt.size.y)
+	var rose := LagComp.now()
+	b.tick_prelude(0.02)
+	low.append(hurt.size.y)
+	b._zone_at = rose                               # test idzie szybciej niż zegar: strzały liczone 0,1 s przed zmianą strefy i tuż po niej
+	m._hist.clear()
+	m._hist.append(Vector4(rose - 0.2, m.global_position.x, m.global_position.y, MIMIC.LYING.y))
+	m._hist.append(Vector4(rose - 0.01, m.global_position.x, m.global_position.y, MIMIC.LYING.y))
+	m._hist.append(Vector4(rose + 0.01, m.global_position.x, m.global_position.y, b._stand_hurt.y))
+	var back: Array = [m.lag_rect(rose - 0.1).size, m.lag_rect(rose - 0.001).size, m.lag_rect(rose + 0.005).size]
+	m._hist.clear()
+	check("Mimik/powalony: strzał klienta liczony w przeszłość trafia w całe leżące ciało, a po wstaniu w całe stojące",
+			back == [MIMIC.LYING + Vector2(2.0, 2.0), MIMIC.LYING + Vector2(2.0, 2.0), b._stand_hurt + Vector2(2.0, 2.0)], str(back))
+	check("Mimik/powalony: wstający ma głowę na końcu ciała, nie w stopach; odrzut go nie obraca", heads == [true, false, false] and crit == [true, false] and held, "%s %s %s" % [heads, crit, held])
+	check("Mimik/powalony: strefa trafień leży do połowy wstawania (0,375 s), potem stoi", low == [MIMIC.LYING.y, MIMIC.LYING.y, b._stand_hurt.y], str(low))
 	var grabbed: bool = b.strike(null)
 	check("Mimik/powalony: przemiana chwyta podnoszącego", grabbed and b.grab_victim == player and bool(player.grabbed))
 	b._release("", false)
@@ -3978,6 +4185,20 @@ func _test_mimic_downed() -> void:
 	# restart: znów leży (wymuszenie), bez wymuszenia wstaje do stojącego
 	m.reset_enemy()
 	check("Mimik/powalony: restart kładzie go z powrotem", not m.active and b.downed and m._sp == MIMIC.SP_DOWNED)
+	# restart w pierwszej połowie wstawania i restart leżącego, gdy już nie ma kogo udawać powalonego: stojący ma strefę stojącego
+	var after: Array = []
+	for woken in [true, false]:
+		MIMIC.set_forced(1)
+		m.reset_enemy()
+		if woken:
+			m.wake("near")
+		after.append(hurt.size.y)
+		MIMIC.set_forced(0)
+		m.reset_enemy()
+		after.append(hurt.size.y)
+	check("Mimik/powalony: restart zmienia go w stojącego razem ze strefą trafień", after == [MIMIC.LYING.y, b._stand_hurt.y, MIMIC.LYING.y, b._stand_hurt.y], str(after))
+	MIMIC.set_forced(1)
+	m.reset_enemy()
 	MIMIC.set_forced(0)
 	b._mode_t = 0.0
 	m.global_position = pos
@@ -4001,6 +4222,39 @@ func _test_mimic_downed() -> void:
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
 	m.queue_free()
+	await get_tree().process_frame
+
+## Cały dobieg zrywem z fizyką: przy pierwszym zamachu i po nim Mimik stoi przed graczem, nie w nim.
+func _test_mimic_run_up() -> void:
+	var y := -4200.0
+	var strip := _floor(FAR_X, FAR_X + 400.0, y)
+	var keep := player.global_position
+	player.set_physics_process(false)
+	var rows: Array = []
+	for start: float in [70.0, 76.0, 83.0]:
+		player.global_position = Vector2(FAR_X + 60.0 + start, y)
+		player.velocity = Vector2.ZERO
+		player._invuln = 0.0
+		var m := _spawn("mimik", Vector2(FAR_X + 60.0, y))
+		m.active = true
+		m.omniscient = true
+		m._target = player
+		m._beh.lope_t = 1.5
+		var least := INF
+		var swung := false
+		for i in 120:
+			await get_tree().physics_frame
+			least = minf(least, absf(player.global_position.x - m.global_position.x))
+			swung = swung or m.winding
+			if swung and not m.winding:
+				break
+		rows.append([swung, snappedf(least, 0.1)])
+		m.queue_free()
+		player.full_reset(true, true)
+	player.global_position = keep
+	player.set_physics_process(true)
+	strip.queue_free()
+	check("Mimik/walka: dobiega zrywem i staje przed graczem (≥ 8 px), nie w nim", rows.all(func(r: Array) -> bool: return r[0] and r[1] >= 8.0 and r[1] < 14.0), str(rows))
 	await get_tree().process_frame
 
 func _test_mimic_morph() -> void:
@@ -4027,7 +4281,149 @@ func _test_mimic_morph() -> void:
 	check("Mimik/przemiana: obrażenia ×1,25 w czasie przemiany", plain > 0.0 and is_equal_approx(morphing, plain * b.MORPH_DMG), "%.2f / %.2f" % [morphing, plain])
 	check("Mimik/przemiana: widok dostaje czas od demaskacji, stojący nie wstaje ze zwłok", float(vi.get("since_reveal", -1.0)) >= 0.0
 			and float(vi.get("since_reveal", 9.0)) < 0.2 and float(vi.get("rise", 0.0)) < 0.0 and vi.get("from_corpse") == false, str(vi.get("since_reveal")))
+	# koniec przemiany (raport Mimik-AAA B1): obraz odwraca się do gracza w zasięgu chwytu, dalszego ignoruje; symulacja bez zmian
+	var keep := player.global_position
+	player.set_physics_process(false)
+	var turned: Array = []
+	for dx in [-20.0, 20.0, -60.0]:
+		player.global_position = m.global_position + Vector2(dx, 0.0)
+		b.morph_t = 0.1
+		turned.append(b.view_facing())
+	b.morph_t = 0.8
+	player.global_position = m.global_position + Vector2(-20.0, 0.0)
+	turned.append(b.view_facing())
+	# obok stoi ktoś za ścianą: obraz patrzy na tego, kogo serwer chwyci, nie na bliższego
+	var mur := _block(m.global_position + Vector2(-6.0, -20.0), Vector2(2.0, 60.0))
+	player.global_position = m.global_position + Vector2(-10.0, 0.0)
+	b.morph_t = 0.1
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	b.morph_t = 0.1
+	turned.append(b.view_facing())
+	mur.queue_free()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	b.morph_t = 0.1
+	player.global_position = m.global_position + Vector2(-20.0, 0.0)
+	var mid_bits: int = b.net_bits()
+	b.morph_t = b.MORPH_S
+	player.global_position = keep
+	player.set_physics_process(true)
+	check("Mimik/przemiana: pod koniec odwraca się do gracza w zasięgu chwytu", turned == [-1.0, 1.0, 0.0, 0.0, 0.0], str(turned))
 	check("Mimik/przemiana: dołączający widzi go już po przemianie", float(joiner.view_info().get("since_reveal", -1.0)) > 10.0)
+	# klient dołącza w połowie przemiany powalonego: faza, przebranie, zapowiedź i ten, kogo zaraz chwyci, jak na serwerze (uwagi 2 i 9 krytyka)
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var late := _spawn("mimik", pos + Vector2(900.0, 0.0))
+	late.set_physics_process(false)
+	late.set_process(false)
+	NoiseMgr._mp = api
+	late._present_tick(0.016)
+	var before: float = late.view_info()["since_reveal"]
+	late._sync(late.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.5, 0.9, true, (mid_bits & ~12) | 2 << 2, 0)
+	late._present_tick(0.0)
+	var lv: Dictionary = late.view_info()
+	late._sync(late.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.4, 0.9, true, 2 | 2 << 2, 0)
+	late._present_tick(0.1)
+	var lv2: Dictionary = late.view_info()
+	var done := _spawn("mimik", pos + Vector2(1200.0, 0.0))
+	done.set_physics_process(false)
+	done.set_process(false)
+	done._present_tick(0.016)
+	done._sync(done.global_position, 50.0, true, true, false, 0, -1, 1.0, 0.0, 0.0, true, 0, 0)
+	done._present_tick(0.016)
+	var dv: Dictionary = done.view_info()
+	# klient znał leżącego, zgubił paczki i widzi go dopiero w chwycie: bez wstawania od nowa (runda 2 krytyka, P2)
+	var gap := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	gap.set_physics_process(false)
+	gap.set_process(false)
+	var unmet: bool = gap.view_info()["hidden"]
+	gap._sync(gap.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.0, true, 0, 0)
+	gap._present_tick(0.016)
+	var lay: bool = gap.view_info()["as_downed"]
+	gap._sync(gap.global_position, 50.0, true, true, false, b.SP_HOLD, -1, 1.0, 0.0, 0.0, true, 2 << 2, 0)
+	gap._present_tick(0.016)
+	var gv: Dictionary = gap.view_info()
+	gap.queue_free()
+	# klient: strefa trafień wstaje w tej samej chwili co u serwera, także gdy zgubił początek przemiany; stojący nie kładzie się wcale
+	var rise: Array = []
+	var ybody: Node2D = load("res://scripts/corpse.gd").new()
+	ybody.outfit = "patrol"
+	for was in [1, 2, 0]:
+		var up := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+		up.set_physics_process(false)
+		up.set_process(false)
+		for left in [0.0, 0.89, 0.54, 0.51]:            # s do końca przemiany (0,9 s); 0 — jeszcze przebrany
+			up._sync(up.global_position, 50.0, left > 0.0, true, left > 0.0, [0, b.SP_CORPSE, b.SP_DOWNED][was] if left == 0.0 else 0, -1, 1.0, left, 0.9, true, (2 | was << 2) if left > 0.0 else 0, 0)
+			if was == 1 and left == 0.0:
+				up._beh.y_body = ybody                  # klient zna ciało `Y` z mapy
+			up._present_tick(0.0)                       # klatka klienta stoi (przycięcie): czas od demaskacji bierze z kolejnych paczek
+			rise.append(up._hit_shape.size.y < 6.0)
+		up.queue_free()
+	ybody.free()
+	var lagged: Array = []
+	var lag_was: float = LagComp._vt_lag
+	var lb = late._beh
+	for q in [[0.0, 0.4], [0.1, 0.05], [0.1, 0.4], [0.1, 0.475], [0.1, 0.64], [0.1, 0.75]]:      # od połowy wstawania odrabia: koniec w RISE_S jak u hosta
+		lb._rise_lag = q[0]
+		lb._view_since = q[1]
+		lagged.append(snappedf(lb._rise_t(), 0.001))
+	# opóźnienie obrazu rośnie w trakcie wstawania: czas ani strefa trafień się nie cofają (runda 2 krytyka, etap 7)
+	var jit := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	jit.set_physics_process(false)
+	jit.set_process(false)
+	jit._sync(jit.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.9, true, 0, 0)
+	jit._present_tick(0.0)
+	var goes: Array = []
+	var zones: Array = []
+	for i in 54:
+		LagComp._vt_lag = 0.055 if i < 26 else (0.25 if i < 44 else 0.02)
+		jit._sync(jit.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.9 - i / 60.0, 0.9, true, 2 | 2 << 2, 0)
+		jit._present_tick(0.0)
+		goes.append(jit._beh._rise_t())
+		zones.append(jit._hit_shape.size.y < 6.0)
+	jit.queue_free()
+	LagComp._vt_lag = lag_was
+	var forward: bool = range(1, goes.size()).all(func(i: int) -> bool: return goes[i] >= goes[i - 1])
+	check("Mimik/przemiana: skok opóźnienia łącza nie cofa wstawania ani strefy trafień", forward and zones.count(true) in [26, 27] and zones.rfind(true) == zones.count(true) - 1,
+			"naprzód %s, leży %d klatek" % [forward, zones.count(true)])
+	NoiseMgr._mp = own
+	check("Mimik/przemiana: klient, strefa trafień zwłok i powalonego leży do połowy wstawania", rise == [true, true, true, false, true, true, true, false, false, false, false, false], str(rise))
+	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s), i odrabia to do końca", lagged == [0.4, 0.0, 0.3, 0.375, 0.6, 0.75], str(lagged))
+	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
+			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
+	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)
+	var back := _spawn("mimik", pos + Vector2(1800.0, 0.0))
+	back.set_physics_process(false)
+	back.set_process(false)
+	var cp: Node2D = load("res://scripts/corpse.gd").new()
+	cp.outfit = "patrol"
+	main.add_child(cp)
+	cp.global_position = back.global_position
+	back._beh.become_corpse(cp)
+	var zone := [back._hit_shape.size.y]
+	back.wake("near")
+	back._present_tick(0.016)
+	back._beh.tick_prelude(0.4)
+	zone.append(back._hit_shape.size.y)
+	back.global_position += Vector2(12.0, -9.0)      # wrócił „do domu” z dopuszczalnym odchyleniem i zasnął
+	back._patrolled = true
+	back._home_t = 99.0
+	back._return_home(60.0, 0.016)
+	back._present_tick(0.016)
+	zone.append(back._hit_shape.size.y)
+	var off: float = back.global_position.distance_to(cp.global_position)
+	var asleep: bool = not back.active
+	back.queue_free()
+	cp.queue_free()
+	check("Mimik/zwłoki: po powrocie do przebrania strefa trafień znów leży, dokładnie pod widocznym ciałem", asleep and zone[0] < 6.0 and zone[1] > 16.0 and zone[2] < 6.0 and off < 0.1, "%s, %.1f px" % [zone, off])
+	check("Mimik/przemiana: dołączający w jej trakcie widzi tę samą fazę, wstającego powalonego i klip przemiany; po niej — gotowego Mimika",
+			before < 0.0 and absf(float(lv["since_reveal"]) - 0.4) < 0.02 and float(lv["rise"]) > 0.4 and lv["rise_down"] == true and lv["motion_action"] == "morph"
+			and absf(float(lv2["since_reveal"]) - 0.5) < 0.02 and float(dv["since_reveal"]) > 10.0 and mid_bits >> 4 != 0 and (lv["hold_to"] as Vector2).is_finite(),
+			"%s / %.2f rise %.2f %s %s / %.2f / %.1f, bity %d" % [before, lv["since_reveal"], lv["rise"], lv["rise_down"], lv["motion_action"], lv2["since_reveal"], dv["since_reveal"], mid_bits])
+	late.queue_free()
+	done.queue_free()
 	var slow: float = b.speed_mult()
 	b.tick_prelude(b.MORPH_S + 0.05)
 	var lope: float = b.speed_mult()
@@ -4626,6 +5022,7 @@ func _test_mole_shell() -> void:
 	check("skorupa: ogień przechodzi przez płytę zadu", e.hp < hp2 and beh.plates[2] > 0.0)
 	# migawka
 	check("skorupa: maska płyt w migawce (%d)" % beh.net_bits(), beh.net_bits() == 4)
+	beh._lost_at = [-999, -999, -999]                      # płyty pękły dawno, a nie przed chwilą (`LOST_FRAMES`)
 	beh.apply_net_bits(7)
 	check("skorupa: klient odtwarza płyty z migawki", beh.intact() == 3)
 	beh.apply_net_bits(4)
@@ -4640,15 +5037,16 @@ func _test_mole_shell() -> void:
 	var r5: Dictionary = shot.call(pos + Vector2(0.0, -6.0), 10.0, "blast")
 	check("skorupa: bez płyt wybuch w pełni", is_equal_approx(float(r5.get("dealt", 0.0)), 10.0))
 	beh.reset()
-	check("skorupa: restart przywraca trzy płyty", beh.intact() == 3 and beh.net_bits() == 7)
+	check("skorupa: restart przywraca trzy płyty", beh.intact() == 3 and beh.net_bits() & 0xFFFF == 7)
 	# model 3D ze skorupą (1.7.682): trzy powierzchnie płyt; rozbita płyta (bit maski zgaszony) — surowe ciało (`raw`)
 	var model := preload("res://scripts/enemy3d.gd").new()
 	level.add_child(model)
 	if model.setup("lupacz"):
 		model.motion_context({"shell": 5, "grounded": true})
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		var raws: Array = []
 		for i in 3:
-			raws.append(float((model._plate_mats.get(i, ShaderMaterial.new()) as ShaderMaterial).get_shader_parameter("raw")))
+			raws.append(float((model._plate_mats.get(i, ShaderMaterial.new()) as ShaderMaterial).get_shader_parameter("raw_amt")))
 		check("skorupa: model ma trzy powierzchnie płyt, rozbita środkowa jako surowe ciało (%s)" % str(raws),
 			model._plate_mats.size() == 3 and raws == [0.0, 1.0, 0.0])
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
@@ -4656,6 +5054,7 @@ func _test_mole_shell() -> void:
 		model.motion_context({"shell": 3, "grounded": true})
 		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
 		check("skorupa: rozbity zad — lampa dogasa, nie znika w jednej klatce", model._back_lamp != null and model._back_lamp.visible)
+		check("skorupa: klosz znika razem z odpadłą bryłą, nie wisi w powietrzu", not model._back_glow.visible)
 		var lamp_run := func(anim: String, shell: int) -> Array:      # [s do zgaśnięcia, największy skok energii na klatkę 60 Hz jako część pełnej]
 			var last: float = model._back_lamp.light_energy
 			var jump := 0.0
@@ -4730,7 +5129,7 @@ func _test_mole_shell() -> void:
 			check("skorupa: dołączający widzi rozbitą lampę zgaszoną od razu", not late._back_lamp.visible)
 		late.queue_free()
 		model.motion_context({"shell": 7, "grounded": true})
-		check("skorupa: restart — wszystkie płyty znów z łupka", float((model._plate_mats[1] as ShaderMaterial).get_shader_parameter("raw")) == 0.0)
+		check("skorupa: restart — wszystkie płyty znów z łupka", float((model._plate_mats[1] as ShaderMaterial).get_shader_parameter("raw_amt")) == 0.0)
 	else:
 		check("skorupa: model Łupacza się buduje", false)
 	model.queue_free()
@@ -4773,6 +5172,475 @@ func _test_mole_shell() -> void:
 	check("skorupa: śmierć i restart od razu gaszą ogień razem ze światłem (także poza kadrem)", reset_out and died_out)
 	check("skorupa: pył i okruchy w kolorze skały (najjaśniejszy %.2f z %d)" % [glow, clouds], clouds >= 4 and glow < 0.2)
 	spy.queue_free()
+	e.queue_free()
+	floor_body.queue_free()
+	await get_tree().physics_frame
+
+## Rozbite płyty naprawdę odpadają (raport Lupacz-AAA etap 2b): bryła znika w kilku klatkach, zostaje odarty grzbiet, odrasta powoli, a pierwszy stan
+## (dołączający), wyjście spod ziemi i restart pokazują od razu właściwy kształt. Reszta ciała i kształt przy całych płytach bez zmian.
+func _test_mole_break() -> void:
+	var model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(model)
+	if not model.setup("lupacz") or model._breaks.size() != 8:
+		check("odpadanie: model ma siedem kształtów grzbietu", false)
+		model.queue_free()
+		return
+	var mesh: MeshInstance3D = model._mesh
+	var shown := func() -> Dictionary:                              # maska → udział kształtu
+		var out := {}
+		for m in range(1, 8):
+			var w: float = mesh.get_blend_shape_value(model._breaks[m])
+			if w > 0.001:
+				out[m] = snappedf(w, 0.01)
+		return out
+	var st := {"shell": 7, "grounded": true, "washes": 0, "hit_seq": 0, "hit_zone": 0, "hit_at": Vector2.ZERO, "hp_frac": 1.0, "alive": true}
+	var run := func(shell: int, frames: int) -> Dictionary:
+		st["shell"] = shell
+		for i in frames:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "special" if st.has("sp") and int(st["sp"]) != 0 else "idle", false, Color.WHITE, 0.0, 1, true, 0.0, int(st.get("sp", 0)))
+		return shown.call()
+	var whole: Dictionary = run.call(7, 2)
+	var one: Dictionary = run.call(5, 8)                             # środek odpada: 0,07 s, z zapasem 8 klatek
+	var sum_max := 0.0
+	st["shell"] = 1                                                  # i zad: jeden kształt przechodzi w drugi, nigdy suma ponad 1
+	for i in 8:
+		model.motion_context(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+		var sum := 0.0
+		for w: float in (shown.call() as Dictionary).values():
+			sum += w
+		sum_max = maxf(sum_max, sum)
+	var two: Dictionary = shown.call()
+	check("odpadanie: przy całych płytach żadnego kształtu, po rozbiciu od razu właściwy (%s, %s, %s)" % [whole, one, two],
+		whole.is_empty() and one == {2: 1.0} and two == {6: 1.0} and sum_max < 1.02)
+	var early: Dictionary = run.call(7, 6)
+	var late: Dictionary = run.call(7, 40)
+	check("odpadanie: płyta odrasta powoli, na koniec grzbiet cały (%s → %s)" % [early, late], early.has(6) and float(early[6]) > 0.6 and late.is_empty())
+	model.burrow_gone()
+	var out: Dictionary = run.call(3, 1)
+	model.burrow_gone()
+	check("odpadanie: wynurza się od razu z właściwym grzbietem (%s)" % out, out == {4: 1.0})
+	# próbki ran i otoczka zwłok idą za kształtem: odarty grzbiet jest niższy, a przy całych płytach nic się nie zmienia
+	run.call(7, 1)
+	var data: Dictionary = model._wound_data()
+	var top := func() -> float:
+		var y := -INF
+		for bind: Array in model._skin_binds(data):
+			for p: Vector3 in bind[2]:
+				y = maxf(y, (model._sk.get_bone_global_rest(int(bind[0])) * p).y)
+		return y
+	var y_full: float = top.call()
+	# szwy: bliźniaki z tego samego miejsca (szew UV, granica płyty i ciała) idą razem w każdym kształcie, więc przy całej sąsiadce nie ma szpary
+	var ats: Array = data["ats"]
+	var first := {}
+	var gap := 0.0
+	var twins := 0
+	for v in (ats[0] as PackedVector3Array).size():
+		var key := Vector3i((ats[0][v] as Vector3) * 100000.0)
+		if not first.has(key):
+			first[key] = v
+			continue
+		twins += 1
+		for m in range(1, 8):
+			gap = maxf(gap, (ats[m][v] as Vector3).distance_to(ats[m][first[key]]))
+	check("odpadanie: brak szpar między bryłą a grzbietem w siedmiu kształtach (%.2f mm, %d par)" % [gap * 1000.0, twins], twins > 1000 and gap <= 0.001)
+	# sąsiadka cała zostaje w całości, a skóra przy niej nie zwisa płachtą
+	var moved := 0.0
+	var sheet := 0.0
+	var arrays := []
+	var from := 0
+	for s in mesh.mesh.get_surface_count():
+		var arr: Array = mesh.mesh.surface_get_arrays(s)
+		var plate := String(mesh.mesh.surface_get_material(s).resource_name).trim_prefix("Plate") if mesh.mesh.surface_get_material(s) != null else ""
+		var size: int = (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		arrays.append([from, arr[Mesh.ARRAY_INDEX], int(plate) if plate.is_valid_int() else -1, size])
+		from += size
+	for m in range(1, 8):
+		for part: Array in arrays:
+			if int(part[2]) >= 0 and m & (1 << int(part[2])) == 0:
+				for v in range(int(part[0]), int(part[0]) + int(part[3]), 3):
+					moved = maxf(moved, (ats[m][v] as Vector3).distance_to(ats[0][v]))
+			var idx: PackedInt32Array = part[1]
+			for t in range(0, idx.size(), 3):
+				for k in 3:
+					var a: int = int(part[0]) + idx[t + k]
+					var b: int = int(part[0]) + idx[t + (k + 1) % 3]
+					var now := (ats[m][a] as Vector3).distance_to(ats[m][b])
+					if now > sheet and now > 2.0 * (ats[0][a] as Vector3).distance_to(ats[0][b]):
+						sheet = now
+	check("odpadanie: cała sąsiadka się nie rusza, a najdłuższa naciągnięta krawędź jest krótka (%.1f mm, %.2f m)" % [moved * 1000.0, sheet],
+		arrays.size() == 4 and moved < 0.001 and sheet > 0.0 and sheet < 0.21)
+	run.call(0, 1)
+	var y_bare: float = top.call()
+	check("odpadanie: kula w odarty grzbiet trafia w mięso, nie w powietrze po płycie (%.2f → %.2f)" % [y_full, y_bare], y_bare < y_full - 0.2)
+	# mięso widać dopiero, gdy bryła się zapadła, a ściana całej sąsiadki zostaje kamieniem
+	var raw := func(i: int) -> float: return float((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("raw_amt"))
+	model.burrow_gone()
+	run.call(7, 1)
+	run.call(3, 1)
+	var raw_early: float = raw.call(2)
+	run.call(3, 6)
+	var side: Vector2 = (model._plate_mats[2] as ShaderMaterial).get_shader_parameter("raw_side")
+	check("odpadanie: kamień nie robi się czerwony, zanim odpadnie (%.2f → %.2f, ściana %s)" % [raw_early, raw.call(2), side], raw_early < 0.05 and raw.call(2) == 1.0 and side == Vector2(1.0, 0.0))
+	# ogień po lampie pali się na odartym zadzie
+	var fire: float = model.to_local(model.back_point()).y
+	model.burrow_gone()
+	run.call(7, 1)
+	var lamp: float = model.to_local(model.back_point()).y
+	check("odpadanie: ogień schodzi na odarty zad (%.2f → %.2f m)" % [lamp, fire], fire < lamp - 0.12 * model._scale and fire > 0.35 * model._scale)
+	# restart misji: żywy ma cały pancerz od pierwszej klatki, martwy też
+	run.call(0, 8)
+	st["washes"] = 1
+	var alive_again: Dictionary = run.call(7, 1)
+	check("odpadanie: restart — żywy od razu z całym pancerzem i kamieniem (%s)" % alive_again, alive_again.is_empty() and raw.call(0) == 0.0 and raw.call(2) == 0.0 and model._back_glow.visible)
+	run.call(0, 8)
+	# rana na mięsie idzie za skórą, gdy odpadnie sąsiadka
+	model.burrow_gone()
+	run.call(6, 1)
+	model._clear_pins()
+	var v_wall := -1
+	for v in range(0, (ats[0] as PackedVector3Array).size(), 5):
+		if (ats[1][v] as Vector3).distance_to(ats[3][v]) > 0.12 and (ats[1][v] as Vector3).distance_to(ats[0][v]) > 0.05:
+			v_wall = v
+			break
+	var bone := -1
+	for bind: Array in data["binds"]:
+		if (bind[7] as PackedInt32Array).has(v_wall):
+			bone = int(bind[0])
+	if bone < 0:
+		for bind: Array in data["binds"]:
+			if model._sk.get_bone_name(int(bind[0])) == "Chest":
+				bone = int(bind[0])
+	var bind_tr: Transform3D = data["bind_of"][bone]
+	model._pins._list.append({"bone": bone, "at": bind_tr * (ats[1][v_wall] as Vector3), "down": Vector3.DOWN, "out": Vector3.BACK, "r": 0.1, "r0": 0.1, "k": 1.0, "run": 0.0, "to": 0.0, "v": v_wall, "bind": bind_tr.basis})
+	run.call(4, 8)
+	var slid: float = ((model._pins._list[0] as Dictionary)["at"] as Vector3).distance_to(bind_tr * (ats[3][v_wall] as Vector3)) if model._pins.count() == 1 else INF
+	check("odpadanie: rana przy sąsiadce schodzi ze skórą, gdy i ona odpadnie (%.3f m od skóry)" % slid, v_wall >= 0 and slid < 0.001)
+	run.call(6, 1)
+	check("odpadanie: rana znika, gdy w jej miejscu odrośnie kamień (ran: %d), a ściana sąsiadki nie krwawi" % model._pins.count(),
+		model._pins.count() == 0 and (model._plate_mats[1] as ShaderMaterial).shader.code.contains("raw / raw_amt"))
+	model._clear_pins()
+	# otoczka: odarty na grzbiecie i zwłoki leżą na sobie, a nie na płytach, których już nie ma
+	var lowest := func() -> float:                                  # najniższy z wierzchołków skóry (co 5.) nad podłogą
+		var y := INF
+		var to: Transform3D = model.global_transform.affine_inverse() * model._sk.global_transform
+		for row: Array in model._skin_binds(data):
+			for p: Vector3 in to * model._sk.get_bone_global_pose(int(row[0])) * (row[2] as PackedVector3Array):
+				y = minf(y, p.y)
+		return y
+	st["sp"] = EnemyDefs.Mole.SP_BELLY
+	run.call(0, 40)
+	var on_back: float = lowest.call()
+	var flipped: bool = model._tilt.basis.y.y < -0.8
+	st["sp"] = 0
+	run.call(0, 20)
+	var burst := st.duplicate()                                     # wybuch: płyty pękają w tej samej chwili co śmierć
+	model.burrow_gone()
+	run.call(7, 1)
+	burst["shell"] = 0
+	burst["alive"] = false
+	model.plates_now(burst)
+	model.die(1.0)
+	var fitted: int = model._hull_mask
+	for i in 200:
+		model.motion_context(burst)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var corpse: float = lowest.call()
+	check("odpadanie: bez płyt leży na grzbiecie i na zwłokach skóra dotyka podłogi (%.3f, %.3f m)" % [on_back, corpse], fitted == 7 and flipped and absf(on_back) < 0.05 and absf(corpse) < 0.05)
+	model.revive()
+	st["shell"] = 7
+	check("odpadanie: wskrzeszony od razu cały (%s, otoczka %d)" % [run.call(7, 1), model._hull_mask], (shown.call() as Dictionary).is_empty() and model._hull_mask == 0)
+	model.queue_free()
+	# klient: starszy stan nie przywraca płyty, która właśnie pękła
+	var c := _spawn("lupacz", Vector2(FAR_X + 29000.0, -7200.0))
+	c.set_physics_process(false)
+	await get_tree().physics_frame
+	var bits: int = c._beh.net_bits()
+	c._beh.fx("plate1")
+	c._beh.apply_net_bits(bits)
+	var held: bool = c._beh.plates[1] <= 0.0 and c._beh.plates[0] > 0.0
+	for i in 20:
+		await get_tree().physics_frame
+	c._beh.apply_net_bits(bits)
+	check("odpadanie: spóźniony stan z sieci nie wskrzesza na chwilę pękniętej płyty", held and c._beh.plates[1] > 0.0)
+	c.queue_free()
+	st["sp"] = 0
+	st["shell"] = 0
+	var late_model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(late_model)
+	late_model.setup("lupacz")
+	late_model.motion_context(st)
+	late_model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("odpadanie: dołączający od razu widzi odarty grzbiet", late_model._mesh.get_blend_shape_value(late_model._breaks[7]) == 1.0)
+	late_model.queue_free()
+	await get_tree().physics_frame
+
+## Trafienia i rany Łupacza (raport Lupacz-AAA etap 2): płyta, ciało i miękkie miejsce dają trzy różne materiały i strefy; rana tylko w ciele albo na mięsie
+## po rozbitej płycie, na całej płycie odprysk; odrośnięta płyta zabiera swoje rany, restart zmywa wszystko także żywemu; klient krwawi raz na trafienie.
+func _test_mole_wounds() -> void:
+	var pos := Vector2(FAR_X + 30000.0, -7200.0)
+	var floor_body := _floor(pos.x - 60.0, pos.x + 60.0, pos.y)
+	var e := _spawn("lupacz", pos)
+	e.set_physics_process(false)
+	e.active = true
+	e._facing = 1.0
+	var beh = e._beh
+	var shooter := int(player.player_id)
+	var shot := func(at: Vector2, amount: float, type := "bullet") -> int:
+		return int(Combat.apply(e, Combat.make_info(Weapons.M83, amount, at, Vector2.LEFT, shooter, type)).get("mat", -1))
+	var front := pos + Vector2(8.0, -7.0)
+	e._flash = 0.0
+	var m_plate: int = shot.call(front, 5.0)
+	var z_plate: int = e.hit_zone
+	var f_plate: float = e._flash
+	await get_tree().physics_frame
+	beh.plates = PackedFloat32Array([0.0, 60.0, 60.0])
+	var m_body: int = shot.call(front, 5.0)
+	var z_body: int = e.hit_zone
+	await get_tree().physics_frame
+	e._windup = 0.1
+	e.winding = true
+	var m_soft: int = shot.call(pos + Vector2(4.0, -15.0), 5.0)
+	var z_soft: int = e.hit_zone
+	e._windup = 0.0
+	e.winding = false
+	check("rany Łupacza: płyta, ciało i miękkie miejsce mają osobny materiał i strefę (%s, %s)" % [[m_plate, m_body, m_soft], [z_plate, z_body, z_soft]],
+		m_plate == Arsenal.Mat.SLATE and m_body == Arsenal.Mat.FLESH and m_soft == Arsenal.Mat.SOFT
+		and z_plate & 24 == e.HIT_PLATE and z_body & 24 == 0 and z_soft & 24 == e.HIT_BELLY)
+	check("rany Łupacza: kula w płytę nie daje błysku ran", f_plate == 0.0)
+	await get_tree().physics_frame
+	# śrut: ta sama klatka, płyta i ciało — liczy się ciało, w obu kolejnościach
+	beh.plates = PackedFloat32Array([0.0, 60.0, 60.0])
+	var mixed: Array = []
+	for order in [[front, pos + Vector2(-8.0, -7.0)], [pos + Vector2(-8.0, -7.0), front]]:
+		for at: Vector2 in order:
+			shot.call(at, 1.0)
+		mixed.append([e.hit_zone & 24, e.hit_at.x > 0.0])
+		await get_tree().physics_frame
+	check("rany Łupacza: śrut w płytę i w ciało naraz to rana w ciele (%s)" % str(mixed), mixed == [[0, true], [0, true]])
+	# model
+	var model := preload("res://scripts/enemy3d.gd").new()
+	level.add_child(model)
+	model.global_position = Vector3(0.0, 0.0, 0.0)
+	if not model.setup("lupacz"):
+		check("rany Łupacza: model się buduje", false)
+		return
+	var seq := [0]
+	var st := {"shell": 7, "grounded": true, "washes": 0, "hit_seq": 0, "hit_zone": 0, "hit_at": Vector2.ZERO, "hp_frac": 1.0, "alive": true}
+	var feed := func(at: Vector2, zone: int) -> void:
+		seq[0] += 1
+		st.merge({"hit_seq": seq[0], "hit_zone": zone, "hit_at": at}, true)
+		model.motion_context(st)
+		model.track_hits(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	for i in 30:
+		model.motion_context(st)
+		model.track_hits(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var back := [Vector2(6.0, -9.0), Vector2(0.0, -10.0), Vector2(-5.0, -9.0)]
+	for at: Vector2 in back:
+		feed.call(at, 8)
+	var chip_n: int = model._mole.chips.size()
+	var hit_plates: Array = model._mole.chips.map(func(c: Dictionary) -> int: return int(c["plate"]))
+	var want: Array = back.map(func(at: Vector2) -> int: return EnemyDefs.Mole.plate_at(at, Vector2.ZERO, model._face))
+	check("rany Łupacza: kule w całe płyty — odprysk na tej płycie, którą trafiono (%s, ma być %s), zero ran" % [str(hit_plates), str(want)], hit_plates == want and chip_n == 3 and model._pins.count() == 0)
+	var on := {}
+	for c: Dictionary in model._mole.chips:
+		on[int(c["plate"])] = true
+	st["shell"] = 7 & ~(1 << int(on.keys()[0]))
+	model.motion_context(st)
+	check("rany Łupacza: pęknięta płyta traci swoje odpryski", model._mole.chips.all(func(c: Dictionary) -> bool: return int(c["plate"]) != int(on.keys()[0])))
+	# rana przy całych płytach idzie w ciało (powierzchnia 0), a w odsłonięte mięso — na płytę
+	st["shell"] = 7
+	model.motion_context(st)
+	for at: Vector2 in back:
+		feed.call(at, 0)
+	var stone: int = model._pins._list.filter(func(w: Dictionary) -> bool: return w.has("plate")).size()
+	var dry := true
+	for i in model._plate_mats:
+		dry = dry and int((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("pin_n")) == 0
+	check("rany Łupacza: przy całych płytach rany są w ciele (%d), żadna na kamieniu, płyty bez krwi" % model._pins.count(), model._pins.count() >= 1 and stone == 0 and dry)
+	st["shell"] = 3
+	for i in 90:
+		model.motion_context(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var dark: bool = not model._back_lamp.visible
+	st["shell"] = 7
+	st["washes"] = 1
+	model.motion_context(st)
+	model.track_hits(st)
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("rany Łupacza: restart misji od razu zapala lampę żywemu", dark and model._back_level == 1.0)
+	check("rany Łupacza: restart misji zmywa rany i odpryski żywemu", model._pins.count() == 0 and model._mole.chips.is_empty())
+	st["shell"] = 0
+	model.motion_context(st)
+	for at: Vector2 in back:
+		feed.call(at, 0)
+	var flesh: Array = model._pins._list.filter(func(w: Dictionary) -> bool: return w.has("plate"))
+	var all_n: int = model._pins.count()
+	var r_full := float(((model._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_at") as Array)[0].w) if model._wound_mats.size() > 0 else 0.0
+	st["hp_frac"] = 0.1
+	model.track_hits(st)
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var r_low := float(((model._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_at") as Array)[0].w)
+	check("rany Łupacza: mięso po rozbitych płytach ma rany (%d z %d), przy małym zdrowiu większe (%.3f → %.3f m)" % [flesh.size(), all_n, r_full, r_low], flesh.size() >= 1 and r_low > r_full * 1.2)
+	check("rany Łupacza: ranny dyszy i zwiesza łeb", model.low_hp > 0.9)
+	st["shell"] = 7
+	model.motion_context(st)
+	check("rany Łupacza: odrośnięte płyty zabierają swoje rany (%d → %d)" % [all_n, model._pins.count()], model._pins.count() == all_n - flesh.size())
+	model._clear_pins()
+	st["hp_frac"] = 1.0
+	var bones := func() -> Array: return model._pins._list.map(func(w: Dictionary) -> String: return model._sk.get_bone_name(int(w["bone"])))
+	feed.call(Vector2(9.0, -10.0), 16)               # po uniku: wychylony łeb, bez zamachu
+	var face: Array = bones.call()
+	check("rany Łupacza: strzał w wychylony łeb zostawia ranę na łbie %s" % str(face), face.size() == 1 and face[0] in ["Head", "Neck"])
+	model._clear_pins()
+	model._burrow_clip = "attack"
+	feed.call(Vector2(4.0, -15.0), 16)               # zamach: kula na wysokości łba
+	var gut: Array = bones.call()
+	check("rany Łupacza: strzał w miękkie miejsce w zamachu zostawia ranę w tułowiu, nie na łbie ani łapie %s" % str(gut), gut.size() == 1 and gut[0] in ["Hips", "Spine", "Chest"])
+	# jedyna porysowana płyta pęka: ślad znika też z materiału, a cios, który ją rozbił, nie rysuje sąsiedniej
+	model._clear_pins()
+	feed.call(Vector2(6.0, -9.0), 8)
+	var marked := int((model._mole.chips[0] as Dictionary)["plate"]) if model._mole.chips.size() == 1 else -1
+	var on_mat := int((model._plate_mats[marked] as ShaderMaterial).get_shader_parameter("chip_n")) if marked >= 0 else 0
+	st["shell"] = 7 & ~(1 << maxi(marked, 0))
+	feed.call(Vector2(6.0, -9.0), 8)
+	var left_n := 0
+	for i in model._plate_mats:
+		left_n += int((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_n"))
+	check("rany Łupacza: rozbita płyta gubi odprysk także na obrazie, sąsiednia go nie dostaje (%d, %d → %d)" % [marked, on_mat, left_n], marked >= 0 and on_mat == 1 and left_n == 0 and model._mole.chips.is_empty())
+	model._mole_sp = EnemyDefs.Mole.SP_ROLL            # w kuli serwer liczy trafienie na całą płytę, choć pod kulą jest rozbita
+	var in_ball: int = model._chip_plate(Vector2(6.0, -9.0))
+	model._mole_sp = 0
+	check("rany Łupacza: w kuli odprysk dostaje cała płyta, poza kulą rozbita go nie ma (%d)" % in_ball, in_ball >= 0 and in_ball != marked and model._chip_plate(Vector2(6.0, -9.0)) == -1)
+	model._mole.chips.clear()
+	st["shell"] = 7
+	model.motion_context(st)
+	# kula w połowie obrotu, w pierwszej klatce zamachu i leżenia: liczy się stan z tej klatki, a nie poza z poprzedniej
+	model._face = -0.6 * model._face_goal
+	var turning := [model._chip_plate(Vector2(6.0 * model._face_goal, -9.0)), model._chip_plate(Vector2(-6.0 * model._face_goal, -9.0))]
+	model._face = model._face_goal
+	check("rany Łupacza: w połowie obrotu odprysk na tej płycie, którą liczy serwer %s" % str(turning), turning == [0, 2])
+	var first := []
+	for now: Dictionary in [{"sp": EnemyDefs.Mole.SP_BELLY}, {"winding": true, "windup_duration": 0.79, "windup_remaining": 0.7}, {}]:
+		model._clear_pins()
+		model._burrow_clip = "idle"
+		var hit_st := st.duplicate()
+		hit_st.merge(now)
+		seq[0] += 1
+		hit_st.merge({"hit_seq": seq[0], "hit_zone": 16, "hit_at": Vector2(4.0, -8.0 if now.has("sp") else -15.0)}, true)
+		model.motion_context(hit_st)
+		model.track_hits(hit_st)
+		first.append(bones.call())
+	st["hit_seq"] = seq[0]
+	model.motion_context(st)
+	check("rany Łupacza: pierwsza klatka na grzbiecie i w zamachu — rana nie wędruje na łeb, po uniku tak %s" % str(first),
+		first[0].size() == 1 and not first[0][0] in ["Head", "Neck"] and first[1].size() == 1 and first[1][0] in ["Hips", "Spine", "Chest"] and first[2].size() == 1 and first[2][0] in ["Head", "Neck"])
+	# zanurzenie: rana i odprysk schodzą z ciałem pod grunt
+	model._chip_plate(Vector2(6.0, -9.0))
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var marks := func() -> Array:
+		var chip_y := INF
+		for i in model._plate_mats:
+			if int((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_n")) > 0:
+				chip_y = ((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_at") as PackedVector4Array)[0].y
+		return [float(((model._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_at") as Array)[0].y), chip_y]
+	var above: Array = marks.call()
+	for i in 6:
+		model.burrow_sink(1.0 / 60.0)
+	var under: Array = marks.call()
+	model.revive()
+	model._clear_pins()
+	for i in 30:
+		model.motion_context(st)
+		model.track_hits(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("rany Łupacza: przy zanurzeniu rana i odprysk schodzą z ciałem (%s → %s)" % [str(above), str(under)], under[0] < above[0] - 0.3 and under[1] < above[1] - 0.3)
+	# śrut: płyta i brzuch w jednej klatce — pełny rozbryzg i plaśnięcie mimo rykoszetu, raz na strzał
+	Vfx._soft_snd_ms = -100000
+	Vfx.hit(level, pos, Vector2.LEFT, Arsenal.Mat.SLATE, false, true)
+	Vfx.hit(level, pos, Vector2.LEFT, Arsenal.Mat.SOFT, false, true)
+	check("rany Łupacza: śrucina w płytę nie zabiera rozbryzgu tej w brzuchu", Time.get_ticks_msec() - Vfx._soft_snd_ms < 500)
+	# siła reakcji: płyta < ciało < brzuch, także na grzbiecie, gdzie zwija się wokół rany
+	var swing := func(zone: int, at: Vector2, sp: int) -> float:
+		for i in 60:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, sp)
+		seq[0] += 1
+		st.merge({"hit_seq": seq[0], "hit_zone": zone, "hit_at": at}, true)
+		model.track_hits(st)
+		var top := 0.0
+		for i in 20:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, sp)
+			top = maxf(top, absf(model._hr_x.y))
+		return top
+	var kicks := [swing.call(8, Vector2(0.0, -10.0), 0), swing.call(0, Vector2(6.0, -7.0), 0), swing.call(16, Vector2(6.0, -7.0), 0), swing.call(16, Vector2(0.0, -8.0), EnemyDefs.Mole.SP_BELLY)]
+	check("rany Łupacza: płyta ledwie nim rusza, brzuch kuli go mocniej niż ciało, na grzbiecie też %s" % str(kicks), kicks[0] > 0.0 and kicks[0] < 0.5 * kicks[1] and kicks[2] > 1.4 * kicks[1] and kicks[3] > 1.4 * kicks[1])
+	# para z pyska: tylko ranny, w marszu i na postoju; we śnie i zwinięty nie
+	var puffs := func(hp: float, anim: String, sp: int) -> int:
+		st["hp_frac"] = hp
+		model.track_hits(st)
+		model.take_fx()
+		var n := 0
+		for i in 300:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, anim, false, Color.WHITE, 0.0, 1, true, 0.0, sp)
+			for ev: Dictionary in model.take_fx():
+				n += int(String(ev["ev"]) == "breath")
+		return n
+	var steam := [puffs.call(1.0, "idle", 0), puffs.call(1.0, "walk", 0), puffs.call(0.3, "idle", 0), puffs.call(0.3, "walk", 0), puffs.call(0.15, "walk", 0), puffs.call(0.15, "sleep", 0), puffs.call(0.15, "idle", EnemyDefs.Mole.SP_CURL)]
+	check("rany Łupacza: paruje tylko ranny, także w marszu, im słabszy, tym częściej; we śnie i w kuli nie %s" % str(steam),
+		steam[0] == 0 and steam[1] == 0 and steam[2] >= 2 and steam[3] >= 2 and steam[4] > steam[3] and steam[5] == 0 and steam[6] == 0)
+	var nose := func(hp: float) -> float:
+		st["hp_frac"] = hp
+		model.track_hits(st)
+		var y := 0.0
+		for i in 120:
+			model.motion_context(st)
+			model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+			if i >= 60:
+				y += model.mouth_world().y / 60.0
+		return y
+	var high: float = nose.call(1.0)
+	var droop: float = high - nose.call(0.1)
+	check("rany Łupacza: ranny trzyma pysk niżej (o %.3f m)" % droop, droop > 0.02)
+	var late := preload("res://scripts/enemy3d.gd").new()             # dołącza w środku walki: stan bez śladów po dawnych kulach
+	level.add_child(late)
+	late.setup("lupacz")
+	var join_st := {"shell": 6, "grounded": true, "washes": 2, "hit_seq": 9, "hit_zone": 0, "hit_at": Vector2(6.0, -7.0), "hp_frac": 0.2, "alive": true}
+	late.motion_context(join_st)
+	late.track_hits(join_st)
+	late.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("rany Łupacza: dołączający widzi rannego z rozbitą płytą, bez rany, odprysku i szarpnięcia z niczego",
+		late._pins.count() == 0 and late._mole.chips.is_empty() and late.hit_reacts == 0 and late.low_hp > 0.5 and float((late._plate_mats[0] as ShaderMaterial).get_shader_parameter("raw_amt")) == 1.0)
+	late.queue_free()
+	model.queue_free()
+	# klient: trafienie w ciało błyska raz, spadek zdrowia od ognia i kula w płytę — wcale
+	var c := _spawn("lupacz", pos + Vector2(30.0, 0.0))
+	c.set_physics_process(false)
+	var was_view: Node = Vfx.view3d
+	var spy := MoleSpy.new()
+	add_child(spy)
+	Vfx.view3d = spy
+	var sync := func(hp: float, n: int, zone: int) -> Array:       # [błysk, obłoki krwi u klienta]
+		c._flash = 0.0
+		var b0 := spy.bursts
+		c._sync(c.global_position, hp, true, true, false, 0, -1, 1.0, 0.0, 0.0, true, 7, n, 1, -1.0, zone, Vector2(4.0, -8.0))
+		return [c._flash > 0.0, spy.bursts - b0]
+	sync.call(72.0, 0, 0)
+	var seen := [sync.call(66.0, 1, 0), sync.call(60.0, 1, 0), sync.call(60.0, 2, 8), sync.call(50.0, 3, 16)]
+	check("rany Łupacza: klient błyska raz na trafienie w ciało, nie od ognia ani od kuli w płytę, i nie dubluje krwi (%s)" % str(seen), seen == [[true, 0], [false, 0], [false, 0], [true, 0]])
+	spy.put_out.clear()
+	c._beh.apply_net_bits(c._beh.net_bits())
+	var same := spy.put_out.size()
+	c._beh.apply_net_bits(c._beh.net_bits() ^ (1 << 16))
+	check("rany Łupacza: restart misji gasi ogień także u klienta", same == 0 and spy.put_out == [c])
+	Vfx.view3d = was_view
+	spy.queue_free()
+	c.queue_free()
 	e.queue_free()
 	floor_body.queue_free()
 	await get_tree().physics_frame
@@ -5021,15 +5889,15 @@ func _test_mole_roll() -> void:
 
 ## Wartości sprzed przeniesienia do `enemy_defs.gd` (SUPPLY_DROP, AMMO_DROP, HEALTH_DROP, KILL_XP, Scrap.DROP, VOICES): przeniesienie nie zmienia balansu.
 const GOLDEN := {
-	"lupacz": {"xp": 4, "scrap": 4, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": ["wolek_attack", 2, -5.0, 0.86]},     # 1.7.682: bez nabojów — łup z płyt skorupy
+	"lupacz": {"xp": 4, "scrap": 4, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": ["lupacz_swing", 3, -3.0, 1.0]},     # 1.7.682: bez nabojów — łup z płyt skorupy
 	"trzosek": {"xp": 2, "scrap": 2, "supply": 0.0, "ammo": 0.22, "health": 0.0, "voice": ["trzosek_attack", 3, -6.0, 1.0]},
 	"cma": {"xp": 1, "scrap": 0, "supply": 0.0, "ammo": 0.0, "health": 0.0, "voice": []},            # rój od 1.7.442 (było 3 / 4); od 1.7.445 12 ćm w gnieździe, złom tylko za gniazdo (`nest_scrap`)
 	"skoczek": {"xp": 5, "scrap": 5, "supply": 0.08, "ammo": 0.25, "health": 0.0, "voice": ["skoczek_attack", 3, -5.0, 1.0]},     # 1.7.927: własny głos (raport Skoczek-AAA S1), było trzosek_attack o 0,8 niżej
-	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_attack", 2, -4.0, 1.2]},
+	"mimik": {"xp": 10, "scrap": 10, "supply": 0.4, "ammo": 0.3, "health": 0.0, "voice": ["mimik_swing", 3, -4.0, 1.0]},     # etap 5 Mimik-AAA: własny głos, było slepiec_attack
 	"slepiec": {"xp": 6, "scrap": 5, "supply": 0.1, "ammo": 0.3, "health": 0.0, "voice": ["slepiec_swing", 3, -4.0, 1.0]},     # etap 5 Slepiec-AAA: charkot zamachu, było slepiec_attack
 	"podsluchacz": {"xp": 4, "scrap": 4, "supply": 0.15, "ammo": 0.15, "health": 0.0, "voice": []},
 	"wolek": {"xp": 12, "scrap": 6, "supply": 0.35, "ammo": 0.6, "health": 0.75, "voice": ["wolek_attack", 2, -3.0, 1.0]},
-	"kaplan": {"xp": 40, "scrap": 15, "supply": 0.5, "ammo": 0.5, "health": 1.0, "voice": ["slepiec_attack", 2, -3.0, 0.8]},
+	"kaplan": {"xp": 40, "scrap": 15, "supply": 0.5, "ammo": 0.5, "health": 1.0, "voice": ["kaplan_swing", 3, -4.0, 1.0]},     # etap 4 Kaplan-AAA: własny zamach, było slepiec_attack
 	"rzeznik": {"xp": 40, "scrap": 25, "supply": 0.6, "ammo": 0.7, "health": 1.0, "voice": ["rzeznik_heave", 2, -0.5, 1.0]},     # etap 5 Rzeznik-AAA: stęk zamachu, było rzeznik_roar
 	"zerca": {"xp": 30, "scrap": 20, "supply": 0.3, "ammo": 0.3, "health": 0.5, "voice": ["trzosek_attack", 3, -4.0, 0.7]},     # zapowiedź: dawny głos z wyboru autora (Zerca-AAA etap 5)
 }
@@ -8902,8 +9770,10 @@ func _test_restart_clean() -> void:
 			NoiseMgr._mp = own
 			for key in ["hit_seq", "hit_at", "hit_from", "hit_zone", "hp_frac", "alive"]:
 				far_info[key] = info[key]
-			if k == "podsluchacz":
-				far_info["resets"] = info["resets"]                  # jego licznik idzie osobnym zdarzeniem (`_test_listener`)
+			if k == "mimik":
+				far_info["disguised"] = info["disguised"]            # `active` idzie w tej samej paczce `_sync` co `hit_seq`
+			if k in ["podsluchacz", "kaplan"]:
+				far_info["resets"] = info["resets"]                  # ich licznik idzie osobnym zdarzeniem (`_test_listener`, `test_kaplan_net.gd`)
 			var out := []
 			for pair in [[m, info], [mc, far_info]]:
 				(pair[0] as Node3D).motion_context(pair[1])
@@ -8914,6 +9784,8 @@ func _test_restart_clean() -> void:
 				out.append(snappedf(float(grow), 0.01) if pins == null and grow != null else 1.0)
 			return out
 		var shoot := func(share: float) -> void:
+			if k == "lupacz":
+				e._beh.plates = PackedFloat32Array([0.0, 0.0, 0.0])      # w całą płytę kula nie rani, więc strzał idzie w odsłonięte ciało
 			e._hit_frame = -1
 			e.hp = e._max_hp
 			e.take_hit({"amount": e._max_hp * share, "dir": Vector2(-1.0, 0.0), "pos": e.global_position + Vector2(4.0, -float(e._hurt_h()) * 0.6), "shooter": 1, "type": "bullet"})

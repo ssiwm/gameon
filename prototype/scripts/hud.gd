@@ -30,6 +30,7 @@ const Ammo := preload("res://scripts/ammo.gd")
 const Hints := preload("res://scripts/hints.gd")
 const EquippedGunIcon := preload("res://scripts/equipped_gun_icon.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
+const TitleClock := preload("res://scripts/title_clock.gd")
 const NotePaper := preload("res://scripts/note_paper.gd")
 const MessageView := preload("res://scripts/message_view.gd")
 const MiniMap := preload("res://scripts/hud_minimap.gd")
@@ -525,6 +526,7 @@ var _controls_range := false
 var _controls_locale := ""
 var _f1: Label
 var _hints := Hints.new()
+var _title_clock := TitleClock.new()     ## jak długo stoi karta tytułowa z radiem (od zejścia planszy wczytywania)
 var _inspect: Control                   ## oględziny broni ([H], gablota też [E]): rozmyte tło, model 3D i statystyki — weapon_inspect.gd
 var _noise_card: PanelContainer      ## karta hałasu (w kryjówce zastępuje ją znacznik SAFE)
 var _safe_chip: Control
@@ -1474,6 +1476,7 @@ func _process(delta: float) -> void:
 		_session_t = 0.0
 		_last_hp = -1
 		_hints.reset()
+		_title_clock.reset()
 		return
 	_session_t += delta
 	_blink += delta
@@ -2616,10 +2619,20 @@ func _style_of(col: Color) -> int:
 		return Msg.Style.ACTION
 	return Msg.Style.INFO
 
-## Karta tytułowa startu misji (kanał TITLE, dolna trzecia): tytuł, linie radia i jedna linia pogody; w Nocnym Dyżurze zasady serii.
-## Cel misji zostaje w karcie celu (bez powtórzeń).
-func _post_title(m: Node) -> void:
+## Karta tytułowa: stoi przez czas czytania od zejścia planszy wczytywania (title_clock.gd). `covered` — oględziny broni albo stanowisko
+## zasłaniają kartę: zegar biegnie dalej, żeby karta nie wracała w środku akcji.
+func _drive_title_card(delta: float, m: Node, covered: bool) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
+	var v3d: Node = get_tree().current_scene.get_node_or_null("View3D")
+	var curtain: bool = v3d != null and v3d.curtain_up()
+	var secs := func() -> float: return TitleClock.read_time("\n".join(_title_card(lvl)["lines"]), NightShift.active)
+	var show_card := _title_clock.tick(0.0 if get_tree().paused else delta, String(lvl.get("map_id")) if lvl != null else "", curtain, m.banner_visible(), secs)
+	if show_card and not covered and m.phase == Mission.Phase.OBJECTIVE:
+		_post_title(lvl)
+
+## Treść karty tytułowej startu misji: tytuł, linie radia i jedna linia pogody; w Nocnym Dyżurze zasady serii.
+## Cel misji zostaje w karcie celu (bez powtórzeń).
+func _title_card(lvl: Node) -> Dictionary:
 	var lines: Array = []
 	var head := ""
 	var kicker := ""
@@ -2645,8 +2658,13 @@ func _post_title(m: Node) -> void:
 		lines.append(tr("WEATHER — %s: %s") % [tr(Weather.name_of(Weather.active_id())), tr(Weather.text_of(Weather.active_id()))])     # złożony wiersz: etykieta sama go nie przetłumaczy
 	if Profile.target != "" and Scrap.enabled():
 		lines.append(Upgrades.briefing_line(Profile.target))     # E4: odprawa — cel ulepszeń i czego mu brakuje
+	return {"head": head, "kicker": kicker, "lines": lines}
+
+## Karta tytułowa w kanale TITLE (dolna trzecia), dzierżawiona co klatkę.
+func _post_title(lvl: Node) -> void:
+	var card := _title_card(lvl)
 	var code := map_code(String(lvl.get("map_id")) if lvl != null else "")
-	Msg.hold("hud.title", Msg.Ch.TITLE, head, {"sub": "\n".join(lines), "kicker": kicker, "style": Msg.Style.DANGER, "prio": 50, "log": true,
+	Msg.hold("hud.title", Msg.Ch.TITLE, String(card["head"]), {"sub": "\n".join(card["lines"]), "kicker": card["kicker"], "style": Msg.Style.DANGER, "prio": 50, "log": true,
 		"icon": ("code:" + code) if code != "" else "glyph:radio"})
 
 func _drive_prompt() -> void:
@@ -2676,8 +2694,8 @@ func _drive_prompt() -> void:
 		text = String(cur["text"])
 		prog = float(cur["progress"])
 		col = cur.get("color", UiTheme.TEXT)
-	if wipe_left <= 0.0 and m != null and m.banner_visible() and not _inspect.visible and not in_range:
-		_post_title(m)
+	if m != null:
+		_drive_title_card(get_process_delta_time(), m, wipe_left > 0.0 or _inspect.visible or in_range)
 	# transmisja centrali w finale misji 1.1 (zamiast baneru tytułu)
 	if wipe_left <= 0.0 and m != null and m.finale_radio_line() != "":
 		Msg.hold("hud.finale", Msg.Ch.TITLE, tr("BASE — RADIO"), {"sub": tr(m.finale_radio_line()), "kicker": tr("RADIO"), "style": Msg.Style.DANGER, "prio": 80, "log": true, "icon": "glyph:radio"})

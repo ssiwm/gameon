@@ -1,10 +1,12 @@
 extends SceneTree
 ## Test arbitra komunikatów (scripts/messages.gd), bez gry i bez autoloadów: priorytet, deduplikacja, czas życia, dzierżawa stanów, stos toastów,
-## sumowanie XP w jednym toaście, dziennik i wydatki kolegi (STATION_UX_PLAN.md S2).
+## sumowanie XP w jednym toaście, dziennik, wydatki kolegi (STATION_UX_PLAN.md S2) i zegar karty z radiem (title_clock.gd).
 ##   godot --headless --path prototype -s tools/test_messages.gd     → ostatni wiersz: PASS / FAIL
 
 const Messages := preload("res://scripts/messages.gd")
 const Keys := preload("res://scripts/notify_keys.gd")
+const TitleClock := preload("res://scripts/title_clock.gd")
+const RADIO_MAPS := ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]
 
 var _fails := 0
 
@@ -13,6 +15,47 @@ func _check(name: String, ok: bool) -> void:
 	print("[MESSAGES] %s  %s" % ["PASS" if ok else "FAIL", name])
 	if not ok:
 		_fails += 1
+
+
+## Ile sekund karta stoi od zejścia planszy (`curtain_s` pod planszą, zegar misji rusza razem z nią); krok 0,1 s.
+func _title_seconds(clock: TitleClock, map_id: String, curtain_s: float, secs: float, elapsed0 := 0.0) -> float:
+	var shown := 0.0
+	var t := 0.0
+	while t < curtain_s + 30.0:
+		var up := t < curtain_s
+		if clock.tick(0.1, map_id, up, elapsed0 + t < 6.0, func() -> float: return secs):
+			if up:
+				return -1.0                                   # karta pod planszą: nikt jej nie widzi
+			shown += 0.1
+		t += 0.1
+	return shown
+
+
+## Karta tytułowa z radiem (title_clock.gd): stoi przez czas czytania od zejścia planszy, nie od startu misji.
+func _title_clock_checks() -> void:
+	var c := TitleClock.new()
+	_check("karta radia: po 4 s planszy stoi pełne 13 s", absf(_title_seconds(c, "z1_m1", 4.0, 13.0) - 13.0) < 0.25)
+	_check("karta radia: plansza 30 s (pierwsze uruchomienie) — nadal 13 s", absf(_title_seconds(c, "z1_m2", 30.0, 13.0) - 13.0) < 0.25)
+	_check("karta radia: dołączenie w 300. s misji — też 13 s", absf(_title_seconds(TitleClock.new(), "z1_m1", 4.0, 13.0, 300.0) - 13.0) < 0.25)
+	_check("karta radia: plansza w środku misji na tej samej mapie jej nie przywraca", is_zero_approx(_title_seconds(c, "z1_m2", 2.0, 13.0, 300.0)))
+	_check("karta radia: bez planszy dawna zasada (pierwsze 6 s)", absf(_title_seconds(TitleClock.new(), "z1_m1", 0.0, 13.0) - 6.0) < 0.25)
+	c.reset()
+	_check("karta radia: po wyjściu do menu ta sama mapa znów ją pokazuje", absf(_title_seconds(c, "z1_m2", 4.0, 13.0, 300.0) - 13.0) < 0.25)
+	_check("czas czytania: krótki tekst 6 s, Nocny Dyżur 9 s, długi najwyżej 14 s",
+		is_equal_approx(TitleClock.read_time("x"), 6.0) and is_equal_approx(TitleClock.read_time("x", true), 9.0) and is_equal_approx(TitleClock.read_time("x".repeat(999)), 14.0))
+	var hub: GDScript = load("res://scripts/maps/z1_hub.gd")
+	for loc in ["en", "pl"]:
+		TranslationServer.set_locale(loc)
+		var radios := {}
+		for id in RADIO_MAPS:
+			radios[id] = (load("res://scripts/maps/%s.gd" % id) as GDScript).get_script_constant_map()["RADIO"]
+		for n in RADIO_MAPS.size() + 1:
+			radios["z1_hub po %d" % n] = hub.radio_for({RADIO_MAPS[n - 1]: 1} if n > 0 else {})
+		for id in radios:
+			var text := "\n".join((radios[id] as Array).map(func(l: Variant) -> String: return String(TranslationServer.translate(String(l)))))
+			var need := float(text.length()) / TitleClock.CPS
+			_check("%s radio %s: %.1f s czytania mieści się w %.0f s" % [loc, id, need, TitleClock.MAX_S], text != "" and need <= TitleClock.MAX_S)
+	TranslationServer.set_locale("en")
 
 
 ## Statyczny przegląd `scripts/`: każde `Msg.post(` / `Msg.hold(` (poza kanałami ACTION i TIP) ma `"icon"` albo id z przedrostkiem
@@ -188,6 +231,7 @@ func _init() -> void:
 		var r: Dictionary = Keys.resolve(key)
 		_check("przedrostek → %s istnieje" % key, not r.has("missing") and (r["kind"] != "glyph" or String(r["glyph"]) in Keys.GLYPHS))
 	_spent_checks()
+	_title_clock_checks()
 	_check_sources()
 
 	m.free()

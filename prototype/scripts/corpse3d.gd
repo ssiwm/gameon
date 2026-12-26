@@ -44,8 +44,7 @@ const DOWNED_BRAID := {
 		[Vector3(0.0248, 0.0591, -0.1804), Quaternion(-0.2700, 0.1745, -0.2322, 0.9180), Quaternion(0.3408, -0.0054, -0.3920, 0.8545), Quaternion(0.0384, -0.1378, 0.0861, 0.9860)]],
 }
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
-const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku (jak SPEC `mimik` „eye_off”)
-const EYE_R := 0.012
+const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku, gdy model nie ma siatki oczu (`human_eyes`)
 const SHINE := Color(0.78, 1.0, 0.82)            ## połysk oczu w snopie (blady, zielonkawy — jak u stojącego Mimika)
 const BREATH_AFTER := 1.0                        ## s ciągłego snopu, po których „przyłapany” zaczyna oddychać
 const BREATH_DEG := 8.0                          ## °: wychylenie klatki piersiowej
@@ -62,12 +61,22 @@ var mimic := false                               ## Mimik-zwłoki (M5)
 var mimic_lit := 0.0                             ## 0..1 snop latarki na nim (view3d z `view_info` Mimika)
 var mimic_echo := 0.0                            ## 1 → 0 drgnięcie przy echu krzyku (view3d z `view_info` Mimika, M8)
 var rise_u := -1.0                               ## 0..1 postęp wstawania (M7); < 0 = leży
+var _rise_since := 0.0                       ## s od demaskacji w ostatnim `rise`
 const RISE_ARCH := 24.0                          ## °: łuk pleców w połowie wstawania
 const RISE_VARIANT := 0.45                       ## ułamek wstawania, w którym gaśnie ułożenie (przetoczenie, nogi)
 var _lie_rot := {}                               ## kość → obrót w wypieczonej pozie (początek wstawania)
-var _rise_arc := PackedFloat32Array()            ## droga głowy i bioder od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
+var _rise_arc := PackedFloat32Array()            ## droga najszybszej części ciała od końca klipu upadku (0..1) w RISE_SAMPLES krokach — równe tempo wstawania
 const RISE_SAMPLES := 48
+static var _arc_of := {}                         ## model → `_rise_arc`
 var _lie_pos := {}
+var bare := []                                   ## kość → [obrót, miejsce, skala] w `rise` przed przemianą (enemy3d.gd `adopt`)
+var fallen := false                              ## zabity, leżąc albo wstając: opada i zostaje na ziemi (`fall_back`)
+var _fallen_t := 0.0
+var _fall_from := 1.0                            ## `rise_u` w chwili śmierci
+const FALL_BACK := 0.45                          ## s opadania z pełnego wstania
+const FALL_SINK_M := 0.6                         ## m zapadania
+const FALL_LIE := 4.0                            ## s leżenia, zanim ciało zapadnie się w ziemię jak u innych wrogów
+var liked := false                               ## poza i strój z udawanego powalonego (`lie_like`)
 var _lie_braid := -1                             ## kość nasady warkocza ułożonego z DOWNED_BRAID (−1 = brak)
 var lit_w := 0.0                                 ## wygładzone `lit` (połysk oczu)
 var breath_w := 0.0                              ## 0..1 waga oddechu (rośnie po BREATH_AFTER s światła)
@@ -123,27 +132,19 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 			(sm as ShaderMaterial).set_shader_parameter("mod", Vector4(MOD.r, MOD.g, MOD.b, 1.0))
 	_bake()
 	if mimic:
+		_spec = _spec.duplicate()
+		_spec["wounds"] = SPEC["mimik"]["wounds"]
+		_open_pins()
+		_wound_data()                                         # przy budowie, a nie przy pierwszej kuli
 		for sd in [-1.0, 1.0]:
-			var mi := MeshInstance3D.new()
-			var sph := SphereMesh.new()
-			sph.radius = EYE_R
-			sph.height = EYE_R * 2.0
-			sph.radial_segments = 8
-			sph.rings = 4
-			mi.mesh = sph
-			var em := StandardMaterial3D.new()
-			em.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			em.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			em.albedo_color = Color(SHINE, 0.0)
-			mi.material_override = em
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var mi := make_glint(sd)
 			mi.visible = false
-			mi.set_meta("side", sd)
 			_model.add_child(mi)
 			_mimic_eyes.append(mi)
-	if mimic:
-		_prepare_rise()
-		_bake()
+		var cfg: Dictionary = SPEC["mimik"]
+		var ec: Array = cfg["eye_color"]
+		_eye_light = make_eye_light(cfg["eye_light"], Color(float(ec[0]), float(ec[1]), float(ec[2])))
+		add_child(_eye_light)
 	set_process(mimic)
 	return true
 
@@ -220,6 +221,8 @@ static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
 ## Mimik-zwłoki: połysk oczu w snopie i oddech po BREATH_AFTER s ciągłego światła; w ciemności wstrzymuje oddech i gasi połysk.
 func _process(delta: float) -> void:
 	step_mimic(delta)
+	if _pins != null and _pins.count() > 0:
+		_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
 
 func step_mimic(delta: float) -> void:
 	if not mimic or _sk == null or rise_u >= 0.0:
@@ -245,6 +248,19 @@ func step_mimic(delta: float) -> void:
 static func echo_jerk(w: float) -> float:
 	return w * w * sin((1.0 - w) * TAU * ECHO_JERKS)
 
+## Światło oczu wrogów (EYE_LIT_LAYER) nie pada na prawdziwe zwłoki, więc udawane dostają tę warstwę dopiero, gdy wstają. Powalony kolega leży
+## na warstwie aktorów, którą to światło oświetla — jego udawacz ma ją od początku.
+func eye_light_layers(world_layer: int, actors_layer: int) -> void:
+	super(world_layer, actors_layer)
+	_eye_layer(pose_id == "downed")
+
+func _eye_layer(on: bool) -> void:
+	if _eye_light == null:
+		return
+	for n in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		mi.layers = mi.layers | EYE_LIT_LAYER if on else mi.layers & ~EYE_LIT_LAYER
+
 ## Oczy przy kości głowy (przestrzeń szkieletu → węzeł modelu), widoczne tylko z połyskiem.
 func _place_mimic_eyes(shine := true) -> void:
 	var hp := _gp(_b["Head"])
@@ -252,10 +268,11 @@ func _place_mimic_eyes(shine := true) -> void:
 	var rel := _transform_under(_sk, _model)
 	for e in _mimic_eyes:
 		var mi := e as MeshInstance3D
-		var p := rest.origin + Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * float(mi.get_meta("side")))
+		var sd := float(mi.get_meta("side"))
+		var p := rest.origin + (_human_eyes[1 if sd > 0.0 else 0] as Vector3 if _human_eyes.size() == 2 else Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * sd))
 		mi.position = rel * (hp * (rest.affine_inverse() * p))
 		if shine:
-			(mi.material_override as StandardMaterial3D).albedo_color = Color(SHINE, lit_w)
+			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(SHINE, lit_w))
 			mi.visible = lit_w > 0.02
 
 ## Przeszukane (M4): ułożenie zmienia się o szczegół, który widać z kamery gry.
@@ -309,9 +326,12 @@ func _down_at(t: float) -> void:
 				_sk.set_bone_pose_position(bone, anim.position_track_interpolate(k, t))
 
 ## Klip upadku ma szybkie odcinki (sam upadek), więc wstawanie w równym czasie klipu szarpało: postęp `rise` idzie po drodze, jaką
-## w klipie od końca przebywają głowa i biodra (po oparciu na gruncie), a nie po czasie.
+## w klipie od końca przebywa najszybsza część ciała (głowa, biodra, dłonie, stopy; po oparciu na gruncie), a nie po czasie.
 func _prepare_rise() -> void:
-	_rise_arc.clear()
+	if _arc_of.has(model_path):
+		_rise_arc = _arc_of[model_path]
+		return
+	_rise_arc = PackedFloat32Array()
 	var prev: Array = []
 	var acc := 0.0
 	for i in RISE_SAMPLES + 1:
@@ -319,14 +339,18 @@ func _prepare_rise() -> void:
 		_down_at(DOWN_T * (1.0 - float(i) / RISE_SAMPLES))
 		_settle()
 		_sk.force_update_all_bone_transforms()
-		var pts := [_node_pt(_b["Head"]), _node_pt(_b["Hips"])]
+		var pts := ["Head", "Hips", "LeftHand", "RightHand", "LeftFoot", "RightFoot"].map(func(b: String) -> Vector3: return _node_pt(_b[b]))
 		if not prev.is_empty():
-			acc += (pts[0] as Vector3).distance_to(prev[0]) + (pts[1] as Vector3).distance_to(prev[1])
+			var step := 0.0
+			for j in pts.size():
+				step = maxf(step, (pts[j] as Vector3).distance_to(prev[j]))
+			acc += step
 		prev = pts
 		_rise_arc.append(acc)
 	if acc > 0.0:
 		for i in _rise_arc.size():
 			_rise_arc[i] /= acc
+		_arc_of[model_path] = _rise_arc
 
 ## Czas klipu upadku dla postępu drogi `k` (0 = koniec klipu, leży; 1 = początek, stoi).
 func _rise_time(k: float) -> float:
@@ -344,7 +368,12 @@ func _rise_time(k: float) -> float:
 func rise(u: float, since: float) -> void:
 	if _sk == null:
 		return
+	if rise_u < 0.0:
+		_eye_layer(true)
+	if _rise_arc.is_empty() and is_inside_tree():
+		_prepare_rise()
 	rise_u = clampf(u, 0.0, 1.0)
+	_rise_since = since
 	var k := smoothstep(0.0, 1.0, rise_u)
 	_sk.reset_bone_poses()
 	_down_at(_rise_time(k))
@@ -357,22 +386,133 @@ func rise(u: float, since: float) -> void:
 			_sk.set_bone_pose_scale(_lie_braid, Vector3.ONE * lerpf(1.0, Char3D.BRAID_SIZE, lw))
 	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()
 	var arch := deg_to_rad(RISE_ARCH) * sin(PI * rise_u)
-	_rot_world(_b["Spine1"], lr, -arch * 0.5)                # pierś wypchnięta, głowa w tył — ciało ciągnie się w górę od mostka
-	_rot_world(_b["Spine2"], lr, -arch * 0.5)
-	_rot_world(_b["Head"], lr, -arch * 0.6)
+	_rot_world(_b["Spine1"], lr, arch * 0.5)                # pierś wypchnięta, głowa w tył — ciało ciągnie się w górę od mostka
+	_rot_world(_b["Spine2"], lr, arch * 0.5)
+	_rot_world(_b["Head"], lr, arch * 0.6)
+	bare.clear()
+	for i in _sk.get_bone_count():
+		bare.append([_sk.get_bone_pose_rotation(i), _sk.get_bone_pose_position(i), _sk.get_bone_pose_scale(i)])
 	var w := morph_weight(since)
-	_morph_bones(w)
+	_morph_bones(w, rise_u / _fall_from if fallen else 1.0)
 	morph_overlay(w)
 	_settle()
+	if liked:
+		_tilt.position.y *= smoothstep(0.0, RISE_VARIANT, rise_u)      # ragdoll leży już na gruncie: oparcie otoczki dochodzi w trakcie wstawania
 	_sk.force_update_all_bone_transforms()
+	_place_worn()
 	for e in _mimic_eyes:
-		(e.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w)
+		(e.material_override as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w))
 		e.scale = Vector3.ONE * (1.0 + MORPH_EYE * w)
 		e.visible = true
 	_place_mimic_eyes(false)
+	_rise_glow(since)
+
+## Wstaje z miejsca, w którym leżał udawany powalony (mimic_decoy.gd): jego poza, strój i sprzęt.
+func lie_like(c3: Node2D) -> void:
+	liked = true
+	_tilt.position = Vector3.ZERO
+	take_look(c3._char_node)
+	adopt(c3._sk)
+	for i in _sk.get_bone_count():
+		_lie_rot[i] = _sk.get_bone_pose_rotation(i)
+		_lie_pos[i] = _sk.get_bone_pose_position(i)
+	take_gear(c3)
+
+## Mimik zginął, zanim wstał: ciało opada tą samą drogą, a obwódka i oczy gasną. `since` — chwila przemiany, w której zginął.
+func fall_back(since: float) -> void:
+	fallen = true
+	_fallen_t = 0.0
+	_fall_from = maxf(rise_u, 0.001)
+	rise(maxf(rise_u, 0.0), since)
+	for e in _mimic_eyes:
+		e.visible = false
+
+## Klatka zabitego; `false`, gdy ciało już się zapadło.
+func lie_dead(delta: float) -> bool:
+	_fallen_t += delta
+	var sink := smoothstep(FALL_LIE, FALL_LIE + CORPSE_SINK, _fallen_t)
+	if sink >= 1.0:
+		return false
+	if _fallen_t <= FALL_BACK + 0.1:
+		rise(move_toward(rise_u, 0.0, delta / FALL_BACK), _rise_since)
+		for e in _mimic_eyes:
+			e.visible = false
+	elif sink > 0.0:
+		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
+		_place_worn()                                    # sprzęt przy kościach zapada się razem z ciałem
+	_pins_place()                                        # co klatkę: strużka rośnie także na nieruchomym ciele
+	return true
+
+## Trafienia Mimika, który wstaje albo zginął na ziemi (widok, co klatkę): rana na ciele, które właśnie widać. Model wroga przejmuje je
+## razem z pozą (enemy3d.gd `take_corpse`).
+## `on`: to ciało widać jako wstające albo zabite. Potem trafienia bierze model wroga, a leżący przebrany ran nie ma. Na końcu, bo miejsca ran
+## idą do shadera w świecie, a widok ustawia głębię ciała dopiero po `rise`.
+func track_rise(info: Dictionary, on := true) -> void:
+	var seq := int(info.get("hit_seq", -1))
+	if _pins == null or seq < 0:
+		return
+	if on:
+		_track_wounds(info, seq)
+	elif _pins.count() > 0:
+		_clear_pins()
+	_hit_seen = seq
+	_pins_place()
+
+## Leżący ma głowę na końcu, a serwer daje strefę głowy z samej wysokości: kula w stopy, na samej górze niskiej strefy trafień, malowała ranę
+## na twarzy, 20 px dalej. Obrażenia i reakcja zostają z serwera. Trafiony w głowę po demaskacji ma `at` na wysokości stojącego.
+const LYING_HEAD := Vector2(12.0, 7.0)       ## px: głowa leżącego od środka ciała (we wszystkich ułożeniach) i jak daleko od niej trafienie jest jeszcze raną głowy
+const LYING_TOP := 6.0                       ## px: wyżej to już strefa stojącego (enemy_mimic.gd `LYING` ma 5 px)
+func _wound_zone(at: Vector2, zone: int) -> int:
+	if zone & HIT_HEAD == 0 or at.y < -LYING_TOP:
+		return zone
+	var head := -LYING_HEAD.x if absf(rotation.y) < 1.0 else LYING_HEAD.x      # tam leżała, gdy padła kula: dołączający widzi go już w połowie wstawania
+	return zone if absf(at.x - head) < LYING_HEAD.y else zone & ~HIT_HEAD
+
+## Ciało z ziemi stoi w pozie, zanim `track_rise` policzy rany, więc na nic nie czekają.
+func _late_waits() -> bool:
+	return false
+
+## Leży albo wstaje: punkt trafienia schodzi na najbliższą oś ciała, a nie na oś na tej samej wysokości.
+func _core_spot(at: Vector2, zone: int) -> Vector2:
+	if zone & HIT_HEAD or _sk == null:
+		return at
+	var to_px := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
+	var me := (global_transform if is_inside_tree() else transform).origin
+	var from := Vector2(at.x * WOUND_IN, -at.y)
+	var best := INF
+	var out := from
+	for c in CORE:
+		var a := (to_px * _gp(_b[c[0]]).origin - me) / PX
+		var b := (to_px * _gp(_b[c[1]]).origin - me) / PX
+		var p := Geometry2D.get_closest_point_to_segment(from, Vector2(a.x, a.y), Vector2(b.x, b.y))
+		if p.distance_squared_to(from) < best:
+			best = p.distance_squared_to(from)
+			out = p
+	return Vector2(out.x / WOUND_IN, -out.y)
+
+## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
+func _rise_glow(since: float) -> void:
+	var cfg: Dictionary = SPEC["mimik"]
+	var k := HOLD_GLOW * morph_glow(since) * (1.0 - smoothstep(0.0, FALL_BACK, _fallen_t) if fallen else 1.0)
+	for sm in _mats:
+		(sm as ShaderMaterial).set_shader_parameter("flare", k * float(cfg["flare"]))
+	if _eye_light == null:
+		return
+	var lc: Dictionary = cfg["eye_light"]
+	_eye_light.visible = k > 0.01
+	_eye_light.light_energy = float(lc["energy"]) * k
+	if _eye_light.visible and is_inside_tree() and _mimic_eyes.size() == 2:
+		var at: Array = lc["at"]
+		var mid := ((_mimic_eyes[0] as Node3D).global_position + (_mimic_eyes[1] as Node3D).global_position) * 0.5
+		var ahead := (_sk.global_transform.basis * (_gp(_b["Head"]).basis * (_sk.get_bone_global_rest(_b["Head"]).basis.inverse() * Vector3.RIGHT))).normalized()
+		_eye_light.global_position = mid + ahead * float(at[0]) + Vector3.UP * float(at[1]) + Vector3.BACK * float(at[2])
 
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
+	fallen = false
+	_clear_pins()
+	_rise_glow(-1.0)
+	_eye_layer(pose_id == "downed")
 	morph_overlay(0.0)
 	for e in _mimic_eyes:
 		e.scale = Vector3.ONE
@@ -381,7 +521,15 @@ func end_rise() -> void:
 ## Zbudowane przed wejściem do drzewa: skóra nie dostała zmiany pozy (szkielet odświeża ją dopiero w drzewie) — wypiekamy jeszcze raz.
 func _ready() -> void:
 	if _sk != null:
-		_bake.call_deferred()
+		_rebake.call_deferred()
+
+func _rebake() -> void:
+	var u := rise_u
+	if mimic:
+		_prepare_rise()                        # dopiero w drzewie: poza nim kości nie przeliczają się po zmianie pozy i droga wychodziła zerowa (wstawał w 0,2 s)
+	_bake()
+	if u >= 0.0:
+		rise(u, _rise_since)                   # zbudowane w połowie wstawania (dołączający): wypiek nie kładzie go z powrotem
 
 ## Ułożenie wg `pose_id` i ziarna. Kierunki liczone w przestrzeni węzła (ciało wzdłuż osi x, głowa w stronę −x, kamera gry od +z) i przeliczane
 ## do przestrzeni szkieletu (`_to_sk`) — dziś różnią się tylko skalą, ale poza nie zależy od tego, jak armatura siedzi w pliku GLB. Klip upadku kończy się w różnym przetoczeniu,

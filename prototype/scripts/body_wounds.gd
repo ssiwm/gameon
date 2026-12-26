@@ -80,6 +80,55 @@ const RAGGED := {
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
 
+## Rana Kapłana (SPEC `wounds.cloth`, raport Kaplan-AAA etap 3; razem z `ragged`): ORM.B mówi, w co trafiła kula (`enemy_skin.py` ROBE). Skóra (od 0,2)
+## krwawi jak u Ślepca. Tkanina (0) pęka w pionowe, postrzępione rozdarcie, a wokół nasiąka krwią: plama rośnie razem ze strużką (`pin_down.w`), splot
+## i fałdy zostają widoczne, nic się nie świeci jak mokre mięso. Ozdoby (0,09: kości u pasa, kula na piersi) zostają czyste.
+const CLOTH := {
+	"\t\tfloat pk = 0.0;": """		float pin_b = texture(orm_tex, UV).b;
+		float robe = 1.0 - smoothstep(0.025, 0.055, pin_b);
+		float flesh = smoothstep(0.12, 0.17, pin_b);
+		float tear = 0.0;
+		float fray = 0.0;
+		float soak = 0.0;
+		float pk = 0.0;""",
+	"\t\t\tfloat run_to = pin_down[i].w;": """			float run_to = pin_down[i].w;
+			if (robe > 0.0 && length(q) < 4.0) {
+				vec3 across = normalize(cross(pin_down[i].xyz, pin_out[i].xyz));
+				float ta = dot(q, pin_down[i].xyz);
+				float tc = dot(q, across);
+				float thread = pin_noise(vec3(tc * 9.0, ta * 1.6, float(i) * 5.1)) + 0.5 * pin_noise(vec3(tc * 21.0, ta * 3.0, float(i) * 3.7));      // nitki osnowy biegną w dół
+				float slit = length(vec2(tc * 2.3, ta * 0.95)) + 0.42 * thread;
+				float near = 1.0 - smoothstep(1.6, 2.4, abs(dot(q, pin_out[i].xyz)));                              // tylko po tej stronie ciała, jak plama
+				tear = max(tear, (1.0 - smoothstep(0.52, 0.60, slit)) * k * near);
+				fray = max(fray, smoothstep(0.52, 0.62, slit) * (1.0 - smoothstep(0.70, 0.95, slit)) * k * near);
+				float wide = 0.95 + 0.34 * min(run_to, 3.0);                                                   // krew schodzi w dół szybciej niż na boki
+				float wick = length(vec2(tc * 1.15, ta > 0.0 ? ta * 0.62 : ta * 1.1)) + 0.55 * pin_noise(vec3(tc * 2.4, ta * 1.5, float(i) * 9.0)) + 0.25 * thread;
+				soak = max(soak, (1.0 - smoothstep(wide * 0.72, wide, wick)) * k * near);
+			}""",
+	"\t\t// Trzosek jest odarty": """		pk *= flesh;
+		pb *= flesh;
+		pd *= flesh;
+		lip *= flesh;
+		tear *= robe;
+		fray *= robe * (1.0 - tear);
+		soak *= robe * (1.0 - tear);
+		ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.40, 0.085, 0.075) + vec3(0.020, 0.0012, 0.0012), soak * 0.92);
+		ALBEDO = mix(ALBEDO, ALBEDO * 1.5 + vec3(0.012, 0.007, 0.005), fray * 0.45);      // postrzępiony brzeg łapie światło
+		ALBEDO = mix(ALBEDO, vec3(0.008, 0.002, 0.002), tear * 0.97);
+		EMISSION *= mix(vec3(1.0), vec3(0.75, 0.30, 0.26), soak) * (1.0 - 0.95 * tear);
+		// Trzosek jest odarty""",
+	"gore_k = max(gore_k, max(pd, pb * 0.6) * (1.0 - pk));": "gore_k = max(gore_k, max(max(pd, pb * 0.6) * (1.0 - pk), soak * 0.22));      // nasiąknięta tkanina tylko lekko lśni",
+}
+## Jasny, poszarpany brzeg rany na mięsie (SPEC `wounds.lip`, Łupacz): bez niego czarny lej ginie na ciemnym ciele jak cień między mięśniami.
+const LIP_SKIN := ["* k * meat);", "* k * max(meat, 0.6));"]      ## brzeg także na ciemnej skórze, nie tylko na czerwonym mięsie
+const LIP_AT := "ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);"
+## Na mięsie po rozbitej płycie (`raw`) wszystko dookoła jest czerwone i mokre, więc rana odcina się tam nie kolorem krwi, tylko jasnością: ciemny
+## skrzep, wokół leja blady, tłuszczowy brzeg i strużka ciemniejsza od mięsa.
+const LIP := """ALBEDO *= 1.0 - 0.75 * raw * pb;
+		EMISSION *= 1.0 - 0.75 * raw * pb;
+		ALBEDO = mix(ALBEDO, mix(vec3(0.36, 0.11, 0.085), vec3(0.44, 0.245, 0.17), raw), lip * mix(0.6, 0.8, raw));
+		"""
+
 ## Rana Żercy (SPEC `wounds.flesh`, raport Zerca-AAA etap 4, runda 1 krytyka): na wierzchu `RAGGED`. Krew przepuszcza fakturę skóry i kończy się strzępami, a nie miękkim
 ## pasem (wielkie rany wyglądały jak czerwona farba), lej ma jasny, rozdarty brzeg, a strużka nie przechodzi na drugą nogę.
 const FLESH := {
@@ -98,6 +147,11 @@ static func code(cfg: Dictionary) -> Array:
 	var frag := FRAG
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
+	if bool(cfg.get("cloth", false)):
+		for a: String in CLOTH:
+			frag = frag.replace(a, String(CLOTH[a]))
+	if bool(cfg.get("lip", false)):
+		frag = frag.replace(LIP_SKIN[0], LIP_SKIN[1]).replace(LIP_AT, LIP + LIP_AT.replace("pin_lift", "mix(pin_lift, 0.5, raw)"))
 	if bool(cfg.get("flesh", false)):
 		for a: String in FLESH:
 			frag = frag.replace(a, String(FLESH[a]))
@@ -171,9 +225,16 @@ func has_bone(bone: int) -> bool:
 	return _list.any(func(w: Dictionary) -> bool: return int(w["bone"]) == bone)
 
 
-## Rany, które powstały, zanim ten gracz dołączył: krew już spłynęła.
-func settle() -> void:
-	for w: Dictionary in _list:
+## Rany z innego modelu tej samej postaci (Mimik: ciało, które wstało, zastępuje model wroga): te same kości, więc zostają tam, gdzie były.
+func take(o: RefCounted) -> void:
+	_list = (o._list as Array).duplicate(true)
+	_next = o._next
+	added = o.added
+
+
+## Rany, które powstały, zanim ten gracz dołączył (od `from` w kolejności): krew już spłynęła.
+func settle(from := 0) -> void:
+	for w: Dictionary in _list.slice(from):
 		w["run"] = float(w["to"])
 
 

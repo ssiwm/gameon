@@ -50,7 +50,7 @@ arbiter; każdy kanał ma jedno, stałe miejsce i jeden styl.
 | **A · Notatka** | informacja związana z miejscem: odprawa, prognoza, cena, plakietki, oględziny | papier z pinezką i ogonkiem, kotwica nad obiektem, jedna naraz (bliższa na wierzch), stopka z klawiszami, rozmiary S, M, L | 2, 3, część paska i oględzin |
 | **B · Alert** | zagrożenie i stan drużyny: hałas, SQUAD DOWN, chwyt Pijawki, przypływ, odliczanie wyjścia | pod kartą celu, duży krój i ikona, jeden naraz wg wagi, trwa tak długo jak powód, ten sam komunikat aktualizowany w miejscu (3, 2, 1) | 6, 7, część paska |
 | **C · Toasty** | zdarzenia: XP, awans, perk, złom, zmiana pogody, dołączenie gracza, błędy sieci | stos do trzech pod kartą RUN, 3 do 5 s, łączenie duplikatów (+XP sumuje się), wspólne dla HUD-u i sieci | 8, 10 (XP), 11 |
-| **D · Karta tytułowa** | start misji: tytuł, linie radia, krótka reguła, pogoda jako jedna linia | dolna trzecia po lewej nad kartą drużyny, 6 s, nigdy w środku akcji; cel tylko w karcie celu | 5 |
+| **D · Karta tytułowa** | start misji: tytuł, linie radia, krótka reguła, pogoda jako jedna linia | dolna trzecia po lewej nad kartą drużyny, 6 s (od 1.7.1102 czas czytania od zejścia planszy, 6–14 s), nigdy w środku akcji; cel tylko w karcie celu | 5 |
 | **E · Porada** | wskazówki dla nowych graczy | tylko w spokojnych chwilach, nad kartą drużyny, każda trafia do dziennika | 9 |
 | **F · Pasek akcji** | co mogę zrobić teraz: [E], [F], przytrzymaj, postęp | rejestr dostawców zamiast łańcucha `elif`, priorytety w danych, klawisze jako klawisze (`actions.gd`), akcja główna i drugorzędna | 4 |
 

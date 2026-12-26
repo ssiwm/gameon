@@ -1353,6 +1353,7 @@ var muzzle_px := Vector2.ZERO
 var px_flip := 1.0                           ## +1 postać patrzy w prawo, −1 w lewo (znak, z jakim policzono muzzle_px / grip_px)
 var grip_px := Vector2.ZERO
 var ready_ok := false
+var chest_k := 1.0                           ## mnożnik oddechu w postoju; 0 = wstrzymany (udawany gracz, mimic_decoy.gd)
 
 ## Plik modelu dla kodu wyglądu: np. "male_scav", "female_hazmat" (Look.gender_id + Look.outfit_id; „scavenger” → „scav”).
 static func char_name_for(gender: String, outfit: String) -> String:
@@ -3353,6 +3354,37 @@ func set_stowed_gun(key: String, fit := 0, notch := 0) -> void:
 	_stowed_box = Props.bounds(_stowed)
 	_add_lash(_stowed, key)
 	_sync_gun_surface()
+
+## Ubiera postać tak jak `o` (Char3D kolegi): model, paleta, twarz, dodatki, broń w dłoniach, na plecach i w kaburze, kilof, zużycie
+## i urobek (udawany gracz, mimic_decoy.gd). Cios bronią białą trwa chwilę, więc zamiast niej w dłoniach jest broń z pleców albo
+## pistolet. `null` — żołnierz patrolu z PPSz.
+func dress_like(o: Node2D) -> void:
+	if o == null:
+		set_look("male_scav")
+		set_gun("m83")
+		set_back_tool("kilof")
+		set_sidearm()
+		return
+	set_look(o._char_name)
+	set_palette(o._palette)
+	set_face(o._face_id)
+	set_accessories(o._head_acc, o._back_acc)
+	bow.rounds = o.bow.rounds
+	var melee: bool = o._gun_key in ["kilof", "maczeta"]
+	if melee and o._stowed_key != "":
+		set_gun(o._stowed_key, o._stowed_fit, o._stowed_notch)
+		set_gun_wear(o._stowed_wear)
+	elif melee:
+		set_gun("p64", o._sidearm_fit, o._sidearm_notch)
+		set_gun_wear(o._sidearm_wear)
+	else:
+		set_gun(o._gun_key, o._gun_fit, o._gun_notch)
+		set_gun_wear(o._gun_wear)
+	set_back_tool("kilof")
+	set_sidearm(o._sidearm_fit, o._sidearm_notch)
+	set_stowed_gun("" if melee else o._stowed_key, o._stowed_fit, o._stowed_notch)
+	set_carried_wear(o._stowed_wear, o._sidearm_wear)
+	set_soil(o._soil, o._soil_col)
 
 ## Zużycie broni na plecach i w kaburze (0..1), osobne od broni w dłoniach (`set_gun_wear`).
 func set_carried_wear(stowed: float, sidearm: float) -> void:
@@ -5636,8 +5668,8 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 			_life = IdleLife.new(life_seed if life_seed >= 0 else (_life_count * 7919) & 0x7fffffff, LIFE_PROFILE)
 		_life.step(delta, false, w_idle > 0.5 and not hit_active())
 		var br: float = _life.breath() - 0.5
-		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still)
-		_rot_world(_b["Spine1"], Vector3.BACK, deg_to_rad(BREATH_CHEST * 0.5) * br * w_still)
+		_rot_world(_b["Spine2"], Vector3.BACK, deg_to_rad(BREATH_CHEST) * br * w_still * chest_k)
+		_rot_world(_b["Spine1"], Vector3.BACK, deg_to_rad(BREATH_CHEST * 0.5) * br * w_still * chest_k)
 		# IdleLife.shift: subtelne przenoszenie ciężaru w dłuższym postoju (odblokowane w grze; bez wpływu na krótkie przejścia i statyczny podgląd warsztatu)
 		_shift_w = move_toward(_shift_w, 1.0 if (w_idle > 0.95 and stand > 0.95 and pw < 0.05 and absf(ride_lean) < 0.5) else 0.0, delta / 0.25)
 		_still_t = _still_t + delta if _shift_w > 0.0 else 0.0
