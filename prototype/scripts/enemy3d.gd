@@ -909,6 +909,8 @@ var _mats: Array = []
 var _plate_mats: Dictionary = {}
 var _mole: MoleSkin                         ## odpryski na płytach Łupacza (SPEC `wounds.plates`)
 var _shell := 7                             ## maska całych płyt z ostatniego stanu
+var _shell_lost := false                    ## w tej klatce pękła płyta: kula, która ją rozbiła, nie rysuje żadnej innej
+var _mole_sp := 0                           ## stan Łupacza (`sp`) z tej klatki; `_ball_sp` i `_burrow_clip` ustawia dopiero poza, już po trafieniach
 var _back_lamp: OmniLight3D                  ## SPEC `back_lamp`: lampa górnicza na skorupie Łupacza (pod węzłem bez skali — zasięg w metrach)
 var _back_glow: MeshInstance3D               ## żarzący się klosz w miejscu lampy
 var _back_bone := -1
@@ -1467,6 +1469,7 @@ func motion_context(info: Dictionary) -> void:
 		_shine_target = float(info.get("shine", 0.0))
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
+		_shell_lost = _shell & ~mask != 0
 		for i in _plate_mats:
 			(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw", 0.0 if mask & (1 << int(i)) else 1.0)
 			if (mask ^ _shell) & (1 << int(i)):
@@ -1478,6 +1481,7 @@ func motion_context(info: Dictionary) -> void:
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
 		var state := int(info.get("sp", 0))
+		_mole_sp = state
 		if _grab_warned and state == 0:
 			_grab_miss = 0.16
 		_grab_warned = state == EnemyDefs.Mole.SP_GWARN
@@ -4518,8 +4522,8 @@ func _plate_flip(i: int, whole: bool) -> void:
 func _chip_plate(at: Vector2) -> int:
 	if _mole == null or _sk == null:
 		return -1
-	var plate := EnemyDefs.Mole.plate_at(at, Vector2.ZERO, _face)
-	if _shell & (1 << plate) == 0 and (_ball_sp == EnemyDefs.Mole.SP_CURL or _ball_sp == EnemyDefs.Mole.SP_ROLL):
+	var plate := EnemyDefs.Mole.plate_at(at, Vector2.ZERO, signf(_face_goal))      # jak serwer: strona, a nie `_face` w połowie obrotu
+	if _shell & (1 << plate) == 0 and (_mole_sp == EnemyDefs.Mole.SP_CURL or _mole_sp == EnemyDefs.Mole.SP_ROLL):
 		for i in EnemyDefs.Mole.PLATES:            # zwinięty przyjmuje każdą kulę na którąś z całych płyt
 			if _shell & (1 << i):
 				plate = i
@@ -4732,7 +4736,8 @@ func track_hits(info: Dictionary) -> int:
 		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
 			var zone := int(info.get("hit_zone", 0))
 			if zone & HIT_PLATE:
-				_chip_plate(info["hit_at"])
+				if not _shell_lost:
+					_chip_plate(info["hit_at"])
 			else:
 				add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
@@ -5396,10 +5401,11 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		return false
 	var me := global_transform if is_inside_tree() else transform      # poza drzewem (narzędzia) — układ rodzica
 	var part: Array = []                           # miękkie miejsce Łupacza: rana tylko na tych kościach, bo łapy i bark wiszą bliżej kamery
-	if cfg.has("belly") and zone & HIT_BELLY and _burrow_clip == "attack":
+	var on_back := _mole_sp == EnemyDefs.Mole.SP_BELLY       # stan z tej klatki: klip bywa o klatkę spóźniony, a poza kadrem stary
+	if cfg.has("belly") and zone & HIT_BELLY and not on_back and (is_finite(_motion_remaining) or _burrow_clip == "attack"):
 		part = ["Hips", "Spine", "Chest"]          # zamach: lufa jest na wysokości łba, a odsłonięty i widoczny także na zwłokach jest brzuch pod nim
 		at.y = maxf(at.y, -float(cfg["belly"]))
-	elif cfg.has("belly") and zone & HIT_BELLY and _burrow_clip != "belly_up":
+	elif cfg.has("belly") and zone & HIT_BELLY and not on_back:
 		part = ["Head", "Neck"]                    # po uniku: wychylony łeb sięga przed strefę trafień, na której kula się zatrzymała
 	var hit_w := me.origin + Vector3(at.x * WOUND_IN * PX, -at.y * PX, 0.0)
 	if part.has("Head"):
@@ -7307,6 +7313,9 @@ func burrow_sink(delta: float) -> bool:
 	_tilt.position = _burrow_sub_pose.origin + Vector3(0.12 * u, -1.6 * smoothstep(0.0, 1.0, u), 0.0)
 	if _back_lamp != null:
 		_place_back_lamp(delta)
+	_pins_place()                                  # rany i odpryski schodzą z ciałem
+	if _mole != null and not _mole.chips.is_empty():
+		_mole.push(_sk, _plate_mats)
 	if u < 1.0:
 		return true
 	_burrow_clip = ""

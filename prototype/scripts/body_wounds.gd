@@ -86,7 +86,7 @@ const LIP_AT := "ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd *
 ## skrzep, wokół leja blady, tłuszczowy brzeg i strużka ciemniejsza od mięsa.
 const LIP := """ALBEDO *= 1.0 - 0.75 * raw * pb;
 		EMISSION *= 1.0 - 0.75 * raw * pb;
-		ALBEDO = mix(ALBEDO, mix(vec3(0.42, 0.13, 0.10), vec3(0.52, 0.29, 0.20), raw), lip * mix(0.6, 0.8, raw));
+		ALBEDO = mix(ALBEDO, mix(vec3(0.36, 0.11, 0.085), vec3(0.44, 0.245, 0.17), raw), lip * mix(0.6, 0.8, raw));
 		"""
 
 static func code(cfg: Dictionary) -> Array:

@@ -365,6 +365,7 @@ static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:
 # ---------------------------------------------------------------- walka (1.6 — overhaul broni)
 
 static var _hit_snd_ms := -100000
+static var _soft_snd_ms := -100000          ## osobno: śrucina, która w tej samej klatce trafiła w płytę, nie zabiera rozbryzgu tej w brzuchu
 static var _impact_snd_ms := -100000
 const HEAVY_SND_MS := 12            ## ms: próg dźwięku ciężkiego trafienia — śruciny z tej samej klatki dają jeden dźwięk
 
@@ -405,13 +406,16 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			# Same wydłużone bryzgi, ciemniejsze od zwykłej krwi: tuż przy lampie na jego grzbiecie okrągłe krople świeciły jak czerwone kulki.
 			# Śrut woła to raz na śrucinę: pełny rozbryzg daje pierwsza, kolejne z tej samej chwili tylko dokładają.
 			var wet := Color(0.090, 0.0055, 0.0065, 0.95)
-			var full := snd or not heavy
+			var wet_snd := now - _soft_snd_ms > (HEAVY_SND_MS if heavy else 40)
+			if wet_snd:
+				_soft_snd_ms = now
+			var full := wet_snd or not heavy
 			burst(parent, pos, wet, 14 + (6 if heavy else 0) if full else 4, 30.0, 120.0, dir, 46.0, 500.0, 0.6, Vector2(0.6, 1.8), false, true, {"mesh": "gore", "box": Vector2(2.0, 2.5)})
 			if full:
 				burst(parent, pos, wet, 16 + (6 if heavy else 0), 60.0, 200.0, -dir, 40.0, 460.0, 0.7, Vector2(1.2, 3.0), false, true, {"mesh": "gore", "box": Vector2(2.0, 2.5)})
 				burst(parent, pos, Color(0.10, 0.006, 0.007, 0.5), 6, 6.0, 26.0, -dir, 70.0, 60.0, 0.45, Vector2(1.6, 3.2), false, true,
 					{"fade": true, "explosiveness": 1.0, "box": Vector2(3.0, 3.0)})
-			if snd:
+			if wet_snd:
 				Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -4.5 + (2.0 if heavy else 0.0), 0.74)
 				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -15.0, 0.80, 0.1)
 		Arsenal.Mat.SLATE:

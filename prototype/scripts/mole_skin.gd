@@ -13,7 +13,7 @@ varying float v_flesh;            // mokre mięso: odbicie w `light()` jak u wod
 ## Odprysk wydłużony w poziomie (kula ślizga się po płycie), z poszarpanym brzegiem z UV: trzyma się kamienia, a nie świata.
 const FRAG := """
 	float chip_k = 0.0;
-	if (chip_n > 0) {
+	if (chip_n > 0 && raw < 0.5) {
 		vec3 hw = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 		float jag = 0.26 * sin(UV.x * 410.0 + 1.9 * sin(UV.y * 270.0)) * sin(UV.y * 350.0 + 1.4 * sin(UV.x * 230.0));
 		for (int i = 0; i < chip_n; i++) {

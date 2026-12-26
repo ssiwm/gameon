@@ -4855,13 +4855,58 @@ func _test_mole_wounds() -> void:
 	for i in model._plate_mats:
 		left_n += int((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_n"))
 	check("rany Łupacza: rozbita płyta gubi odprysk także na obrazie, sąsiednia go nie dostaje (%d, %d → %d)" % [marked, on_mat, left_n], marked >= 0 and on_mat == 1 and left_n == 0 and model._mole.chips.is_empty())
-	model._ball_sp = EnemyDefs.Mole.SP_ROLL            # w kuli serwer liczy trafienie na całą płytę, choć pod kulą jest rozbita
+	model._mole_sp = EnemyDefs.Mole.SP_ROLL            # w kuli serwer liczy trafienie na całą płytę, choć pod kulą jest rozbita
 	var in_ball: int = model._chip_plate(Vector2(6.0, -9.0))
-	model._ball_sp = 0
+	model._mole_sp = 0
 	check("rany Łupacza: w kuli odprysk dostaje cała płyta, poza kulą rozbita go nie ma (%d)" % in_ball, in_ball >= 0 and in_ball != marked and model._chip_plate(Vector2(6.0, -9.0)) == -1)
 	model._mole.chips.clear()
 	st["shell"] = 7
 	model.motion_context(st)
+	# kula w połowie obrotu, w pierwszej klatce zamachu i leżenia: liczy się stan z tej klatki, a nie poza z poprzedniej
+	model._face = -0.6 * model._face_goal
+	var turning := [model._chip_plate(Vector2(6.0 * model._face_goal, -9.0)), model._chip_plate(Vector2(-6.0 * model._face_goal, -9.0))]
+	model._face = model._face_goal
+	check("rany Łupacza: w połowie obrotu odprysk na tej płycie, którą liczy serwer %s" % str(turning), turning == [0, 2])
+	var first := []
+	for now: Dictionary in [{"sp": EnemyDefs.Mole.SP_BELLY}, {"winding": true, "windup_duration": 0.79, "windup_remaining": 0.7}, {}]:
+		model._clear_pins()
+		model._burrow_clip = "idle"
+		var hit_st := st.duplicate()
+		hit_st.merge(now)
+		seq[0] += 1
+		hit_st.merge({"hit_seq": seq[0], "hit_zone": 16, "hit_at": Vector2(4.0, -8.0 if now.has("sp") else -15.0)}, true)
+		model.motion_context(hit_st)
+		model.track_hits(hit_st)
+		first.append(bones.call())
+	st["hit_seq"] = seq[0]
+	model.motion_context(st)
+	check("rany Łupacza: pierwsza klatka na grzbiecie i w zamachu — rana nie wędruje na łeb, po uniku tak %s" % str(first),
+		first[0].size() == 1 and not first[0][0] in ["Head", "Neck"] and first[1].size() == 1 and first[1][0] in ["Hips", "Spine", "Chest"] and first[2].size() == 1 and first[2][0] in ["Head", "Neck"])
+	# zanurzenie: rana i odprysk schodzą z ciałem pod grunt
+	model._chip_plate(Vector2(6.0, -9.0))
+	model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	var marks := func() -> Array:
+		var chip_y := INF
+		for i in model._plate_mats:
+			if int((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_n")) > 0:
+				chip_y = ((model._plate_mats[i] as ShaderMaterial).get_shader_parameter("chip_at") as PackedVector4Array)[0].y
+		return [float(((model._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_at") as Array)[0].y), chip_y]
+	var above: Array = marks.call()
+	for i in 6:
+		model.burrow_sink(1.0 / 60.0)
+	var under: Array = marks.call()
+	model.revive()
+	model._clear_pins()
+	for i in 30:
+		model.motion_context(st)
+		model.track_hits(st)
+		model.pose(1.0 / 60.0, "idle", false, Color.WHITE)
+	check("rany Łupacza: przy zanurzeniu rana i odprysk schodzą z ciałem (%s → %s)" % [str(above), str(under)], under[0] < above[0] - 0.3 and under[1] < above[1] - 0.3)
+	# śrut: płyta i brzuch w jednej klatce — pełny rozbryzg i plaśnięcie mimo rykoszetu, raz na strzał
+	Vfx._soft_snd_ms = -100000
+	Vfx.hit(level, pos, Vector2.LEFT, Arsenal.Mat.SLATE, false, true)
+	Vfx.hit(level, pos, Vector2.LEFT, Arsenal.Mat.SOFT, false, true)
+	check("rany Łupacza: śrucina w płytę nie zabiera rozbryzgu tej w brzuchu", Time.get_ticks_msec() - Vfx._soft_snd_ms < 500)
 	# siła reakcji: płyta < ciało < brzuch, także na grzbiecie, gdzie zwija się wokół rany
 	var swing := func(zone: int, at: Vector2, sp: int) -> float:
 		for i in 60:
