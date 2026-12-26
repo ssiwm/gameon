@@ -482,7 +482,7 @@ func present(delta: float) -> void:
 	if act == 0 and _seen_active == 1:
 		_label = ""                            # restart misji: udaje od nowa, więc wolno mu wybrać kogoś innego
 	_seen_active = act
-	if act == 0 and not _nest and not srv:
+	if act == 0 and not _nest and not srv and e.alive:            # zabity po cichu zostaje ciałem, które udawał (serwer zeruje wtedy `_sp`)
 		corpse = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
 	var dn: bool = act == 0 and e.alive and e._sp == SP_DOWNED
 	if not srv and _low_view != (act == 0 and (corpse != null or dn)):

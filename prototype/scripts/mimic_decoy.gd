@@ -19,6 +19,7 @@ const FALL_STEPS := 150         ## kroków po 1/60 s, w których powalony dochod
 const FALL_PER_FRAME := 5       ## najwyżej tyle z nich na klatkę (krok ragdolla to ok. 1 ms); pod planszą mapy wszystkie naraz
 const AURA_OUT := 0.3           ## s gaśnięcia światła pod nogami po demaskacji
 const DRESS_EVERY := 0.5        ## s między porównaniami stroju z kolegą
+const SOLID := 1 | 32 | 128    ## warstwy, na których stoi gracz (scenes/player.tscn collision_mask) bez kładek
 const KEEP_PX := 300.0          ## px: bliżej lokalnego gracza strój się nie zmienia (jak enemy_mimic.gd DOWNED_CLEAR_PX)
 
 var c3d: Node2D
@@ -33,6 +34,7 @@ var view = null
 var src: Node2D                 ## Mimik
 var settled := 0                ## kroki upadku policzone
 var glints: Array = []
+var _grounded := true
 var _lit := 0.0
 var _lit_s := 0.0
 var _breath := 0.0
@@ -49,7 +51,7 @@ func deck_dx(_car: Node) -> float:
 	return NAN
 
 func _anim_grounded() -> bool:
-	return true
+	return _grounded
 
 func setup(mimic: Node2D, lie: bool, mate: Node, pick: int) -> bool:
 	src = mimic
@@ -99,6 +101,7 @@ func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float,
 	global_position = src.global_position
 	aura.energy = Lights.AURA_ENERGY * Lights.flicker_mult()
 	# strój idzie za imieniem (`mate_id`), więc zmieniają się razem. Kolega, który wyszedł z gry, nie zabiera go: przebranie zostaje
+	_grounded = bool(vi.get("grounded", true))
 	var mate = vi.get("mate")
 	var ready := _char_of(mate) != null
 	var pick := int(vi.get("mate_id", 0))
@@ -130,7 +133,7 @@ func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float,
 ## Grunt pod stopą (px nad stopami ciała): te same zasięgi co player.gd `_foot_probe`, a kładka dopiero od wysokości stóp, więc ta nad głową
 ## nie podnosi stopy.
 func _ground(dx: float) -> float:
-	var solid := _ray(dx, Player.FOOT_PROBE_UP, 1)
+	var solid := _ray(dx, Player.FOOT_PROBE_UP, SOLID)
 	var deck := _ray(dx, 1.0, Player.PLATFORM_MASK)
 	return deck if is_nan(solid) or deck > solid else solid
 

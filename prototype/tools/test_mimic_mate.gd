@@ -1,7 +1,7 @@
 extends "res://tools/test_mimic_decoy.gd"
 ## Druga część sprawdzeń przebranego Mimika (uwagi krytyka etapu 2): imię i plakietka nad nim, światło pod nogami, śmierć na ziemi i w trakcie
 ## wstawania, głowa w wysokości strefy trafień, resztki sprzętu po restarcie, imię i strój po wyjściu kolegi z gry, inne modele kolegi, dwa Mimiki.
-##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 [--part=name|death|leave|looks]
+##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 [--part=name|death|leave|looks|late]
 const FALL_JUMP := 6.0       ## px na klatkę: opadające ciało porusza się szybciej niż wstające
 
 func _plates() -> Array:
@@ -17,6 +17,14 @@ func _aura_of(owner: Node) -> Variant:
 
 func _screen(b: Node) -> Vector2:
 	return _v.call("screen_point", _at(b, "Head") * (1.8 / 22.0))
+
+## Środek czaszki względem stóp Mimika [px]: x w bok, y w górę.
+func _skull(b: Node) -> Vector2:
+	var i: int = b._b["Head"]
+	var rest: Transform3D = b._sk.get_bone_global_rest(i)
+	var at: Vector3 = b._sk.global_transform * (b._sk.get_bone_global_pose(i) * (rest.affine_inverse() * (rest.origin + Vector3(0.02, 0.10, 0.0)))) / (1.8 / 22.0)
+	var wade := float((_v._estate.get(_e.get_instance_id(), {}) as Dictionary).get("wade", 0.0)) if "_model" in b else 0.0      # w wodzie model stoi niżej, jak gracz
+	return Vector2(at.x - _e.global_position.x, at.y + _e.global_position.y + wade / (1.8 / 22.0))
 
 ## Zabija Mimika i przez 60 klatek liczy ciała: [klatki bez jednego ciała, największa wysokość głowy, największy ruch kości]
 func _kill(silent: bool) -> Array:
@@ -43,7 +51,7 @@ func _kill(silent: bool) -> Array:
 
 func _run() -> void:
 	if not await _ready_map(): return
-	for k: String in ["name", "death", "leave", "looks"]:
+	for k: String in ["name", "death", "leave", "looks", "late"]:
 		if not Array(OS.get_cmdline_user_args()).any(func(x): return x.begins_with("--part=") and x != "--part=" + k):
 			_gap = 90.0
 			_mate_at = -400.0
@@ -78,18 +86,33 @@ func _part_name() -> void:
 	var high := -INF
 	_e.call("wake", "near")
 	var glow := []
+	var out := []                                # klatki, w których czaszka wychodzi poza strefę trafień albo pod próg krytyka (72% wysokości)
 	for i in 53:
 		_place()
 		await process_frame
 		var h: float = _at(_bodies()[0], "Head").y + _e.global_position.y
 		low = minf(low, h)
 		high = maxf(high, h)
+		var sk := _skull(_bodies()[0])
+		if absf(sk.x) > 4.0 or sk.y < 15.84 or sk.y > _e._hit_shape.size.y: out.append("%d:%s" % [i, sk.snappedf(0.1)])
 		for c in _e.get_children():
 			if c.has_meta("aura"): glow.append(c.energy)
 		if i == 12:
 			var g: Node3D = (_v._enemies[_e.get_instance_id()][1])._gear_drop
 			var mats: Array = g.get_meta("mats") if g != null else []
 			_ok(g != null and mats.all(func(m): return float(m.get_shader_parameter("flare")) > 0.0), "plecak odpada jeszcze z obwódką, nie gaśnie w jednej klatce")
+	var dim := 0
+	var worst := Vector2(0.0, 99.0)              # najdalej w bok, najniżej
+	for i in 100:                                # zryw do gracza i pogoń
+		_place()
+		await process_frame
+		var b: Node = _bodies()[0]
+		var sk := _skull(b)
+		if absf(sk.x) > 4.0 or sk.y < 15.84 or sk.y > _e._hit_shape.size.y: out.append("%d:%s" % [53 + i, sk.snappedf(0.1)])
+		worst = Vector2(maxf(worst.x, absf(sk.x)), minf(worst.y, sk.y))
+		if i < 60 and (b._flare < 0.1 or not (b._eye_light as Light3D).visible): dim += 1
+	_ok(out.is_empty(), "czaszka w strefie trafień 10 × 22 px (z zapasem 1 px w bok) i powyżej progu krytyka przez przemianę i zryw (w zrywie do %.1f px w bok, od %.1f px w górę) %s" % [worst.x, worst.y, str(out.slice(0, 8))])
+	_ok(dim == 0, "zryw świeci obwódką i światłem oczu (%d kl. bez)" % dim)
 	_ok(low > 0.0 and high < _e._hit_shape.size.y, "głowa %.1f–%.1f px nad ziemią, strefa trafień do %.0f px" % [low, high, _e._hit_shape.size.y])
 	_ok(glow.size() > 8 and glow.size() < 25 and glow[0] > glow[-1], "światło pod nogami gaśnie po demaskacji (%d kl.)" % glow.size())
 	var en: Node = _v._enemies[_e.get_instance_id()][1]
@@ -115,7 +138,18 @@ func _part_death() -> void:
 		_ok(_at(_bodies()[0], "Head").y + _e.global_position.y < 7.0, "leży do końca (głowa %.1f px)" % (_at(_bodies()[0], "Head").y + _e.global_position.y))
 		if it[1] == 20:
 			_ok(not (_bodies()[0].get("_eye_light") as Light3D).visible, "martwy nie świeci")
-			await _frames(240)
+			var body: Node = _bodies()[0]
+			var off := 0.0
+			var sunk := 0.0
+			for i in 240:
+				_place()
+				await process_frame
+				if body._worn.is_empty() or _bodies().is_empty(): continue
+				var w0: Array = body._worn[0]
+				var want: Vector3 = (body._sk.global_transform * body._gp(w0[1]) * (w0[2] as Transform3D)).origin
+				off = maxf(off, want.distance_to((w0[0] as Node3D).global_position))
+				sunk = minf(sunk, body._tilt.position.y)
+			_ok(it[0] == "corpse" or off < 0.02 and sunk < -0.2, "sprzęt zapada się razem z ciałem (%.3f m, ciało %.2f m)" % [off, sunk])
 			_ok(_bodies().is_empty(), "potem ciało znika (%d)" % _bodies().size())
 	await _mode("stand")
 	_ok(_bodies().size() == 1 and _bodies()[0] == _dec().c3d, "restart: znów stoi jako kolega")
@@ -166,7 +200,7 @@ func _part_looks() -> void:
 		_ok(d.c3d._char_name == look[0] and d.c3d._palette == look[1] and d.c3d._face_id == look[1] and d.c3d._back_acc == look[2], "%s: strój, paleta, twarz i dodatki kolegi" % look[0])
 		var r: Array = await _reveal(53)
 		var same := _look(_mat(r[2]))
-		_ok(r[0].is_empty() and r[1][0] <= JUMP and want.keys().all(func(k): return same.get(k) == want[k]), "%s: przemiana w jednym ciele i w tym samym stroju %s" % [look[0], r[1]])
+		_ok(r[0].is_empty() and r[1][0] <= JUMP and r[3] <= SWING and want.keys().all(func(k): return same.get(k) == want[k]), "%s: przemiana w jednym ciele i w tym samym stroju %s" % [look[0], r[1]])
 		_e.call("reset_enemy")
 		await _frames(4)
 	# drugi Mimik obok: każdy ma swoje przebranie, a demaskacja jednego nie rusza drugiego
@@ -180,6 +214,73 @@ func _part_looks() -> void:
 	_ok(_v._decoys.size() == 2 and _v.call("_decoy_shown", two.get_instance_id()), "dwa Mimiki: dwa przebrania (%d)" % _v._decoys.size())
 	var rr: Array = await _reveal(40)
 	_ok(rr[0].is_empty() and _v._decoys.size() == 1 and _v.call("_decoy_shown", two.get_instance_id()), "demaskacja jednego: drugi dalej udaje")
+	var two_id := two.get_instance_id()
 	two.queue_free()
 	await _frames(4)
-	_ok(not _v._decoys.has(two), "usunięty Mimik nie zostawia przebrania (%d)" % _v._decoys.size())
+	_ok(not _v._decoys.has(two_id), "usunięty Mimik nie zostawia przebrania (%d)" % _v._decoys.size())
+
+## Klatka klienta: stan z serwera przez `_sync`.
+func _client_frame(active: bool, alive: bool, sp: int, bits: int) -> void:
+	_e.call("_sync", _e.global_position, 50.0 if alive else 0.0, active, alive, false, sp, -1, 1.0, 0.0, 0.9, true, bits, 0)
+	_place()
+	await process_frame
+
+func _part_late() -> void:
+	var noise := root.get_node("NoiseMgr")
+	var own: Variant = noise.call("_api")
+	var beh: Object = _e._beh
+	var id := _e.get_instance_id()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	# światło pod nogami od pierwszych klatek przebrania
+	await _mode("stand")
+	_v.call("_drop_decoy", id)
+	_v._scan_t = 0.45
+	await _frames(3)
+	_ok(_aura_of(_dec()) != null, "światło pod nogami w 3 klatkach od powstania przebrania")
+	# snop: błysk oczu nie wyprzedza światła latarki
+	_v._scan_t = 0.45
+	beh._lit_t = 99.0
+	beh._lit = 1.0
+	await _frames(2)
+	_ok(_v._scan_t > 0.45, "snop na Mimiku od razu odświeża światła widoku")
+	# dołączający po przemianie, z modelem kolegi gotowym od razu i po 10 klatkach
+	for wait: int in [0, 10]:
+		await _mode("stand")
+		_e.set("_met", false)
+		beh.set("_seen_active", -1)
+		beh.set("_label", "")
+		(_v._enemies[id][1] as Node).queue_free()
+		_v._enemies.erase(id)
+		_v._estate.erase(id)
+		_v._enemy_scan = true
+		_v.call("_drop_decoy", id)
+		noise.set("_mp", api)
+		_bot.c3d.ready_ok = wait == 0
+		var drops := 0
+		var bad := []
+		for i in 40:
+			if i == wait: _bot.c3d.ready_ok = true
+			await _client_frame(true, true, 0, 0)
+			var en: Node = _v._enemies[id][1] if _v._enemies.has(id) else null
+			if en != null and (en._gear_drop != null or en._gun_drop != null): drops += 1
+			if _bodies().size() != 1 and i > 2: bad.append("%d:%d" % [i, _bodies().size()])
+		var e3: Node = _v._enemies[id][1]
+		_ok(drops == 0 and e3._gear_dropped and not e3._model.find_children("*", "MeshInstance3D", true, false).any(func(m): return String(m.name) in e3.DROP_GEAR and m.visible), "dołączający po przemianie (kolega po %d kl.): plecak nie spada drugi raz" % wait)
+		var want := _look(_mat(_bot.c3d))
+		var same := _look(_mat(e3))
+		_ok(bad.is_empty() and want.keys().all(func(k): return k == "blood_seed" or same.get(k) == want[k]) and e3._worn.any(func(w): return is_instance_valid(w[0])) and e3._worn.all(func(w): return not w[3]), "…jedno ciało %s w stroju kolegi, z jego kaburą (%d)" % [str(bad), e3._worn.size()])
+		noise.set("_mp", own)
+	# ciche zabicie Mimika-zwłok `Y` u klienta: serwer zeruje `_sp` przed wysłaniem śmierci
+	await _mode("corpse")
+	noise.set("_mp", api)
+	for i in 20: await _client_frame(false, true, 3, 1 << 2)
+	var one := _bodies().size()
+	var rows := []
+	for i in 40:
+		await _client_frame(false, false, 0, 0)
+		var got := _bodies()
+		if got.size() != 1 or _at(got[0], "Head").y + _e.global_position.y > 7.0: rows.append("%d:%d" % [i, got.size()])
+	_ok(one == 1 and rows.is_empty(), "zwłoki `Y` zabite po cichu u klienta zostają na ziemi %s" % str(rows.slice(0, 6)))
+	noise.set("_mp", own)
+	await _mode("stand")

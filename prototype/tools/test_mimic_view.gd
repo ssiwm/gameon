@@ -48,7 +48,7 @@ func _bodies() -> Array:
 		var n := _shown(pair[0], pair[1])
 		if n != null and not n in out:
 			out.append(n)
-	if _v.call("_decoy_shown", _e.get_instance_id()):                   # udawany gracz (mimic_decoy.gd, `--char3dheadless`)
+	if _v.call("_decoy_shown", _e.get_instance_id()) and (_v._rigs[_v._decoys[_e.get_instance_id()]]["actor"] as Node3D).is_visible_in_tree():                   # udawany gracz (mimic_decoy.gd, `--char3dheadless`)
 		out.append(_v._decoys[_e.get_instance_id()].c3d)
 	return out
 

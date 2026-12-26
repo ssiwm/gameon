@@ -281,6 +281,7 @@ var _spr_bg: Sprite2D
 var _spr_fg: Sprite2D
 var _rigs := {}                          ## Node gracza → {actor, model, gun, root}
 var _mimics := {}                        ## id → Mimik z modelem wroga
+var _mimic_lit := {}                     ## id Mimików, które są teraz w snopie
 var _decoys := {}                        ## id Mimika → udawany gracz (mimic_decoy.gd), póki się nie zdemaskuje
 var _corpses := {}                       ## id węzła zwłok 2D (corpse.gd) → [węzeł, Corpse3D, plama] (MIMIC_PLAN.md M3)
 var _downed := {}                        ## id Mimika udającego powalonego kolegę → [węzeł, Corpse3D, model] (MIMIC_PLAN.md M9)
@@ -1873,8 +1874,16 @@ func _sync_decoys(delta: float) -> void:
 			_drop_decoy(id)
 			continue
 		var vi: Dictionary = n.view_info()
-		if not bool(vi["alive"]) or not bool(vi.get("disguised", false)):
+		var late := _came_late(id, vi)
+		if not bool(vi["alive"]) or not bool(vi.get("disguised", false)) and not late:
 			continue
+		var lit := float(vi.get("lit", 0.0)) > 0.0
+		if lit and not _mimic_lit.has(id):
+			lights_changed()                       # oczy błyszczą dopiero w snopie, który już widać, a nie do 0,5 s przed nim
+		if lit:
+			_mimic_lit[id] = true
+		else:
+			_mimic_lit.erase(id)
 		var lie := bool(vi.get("as_downed", false))
 		var d = _decoys.get(id)
 		if d != null and (d.dead != lie or bool(vi.get("as_corpse", false)) or bool(vi.get("hidden", false))):
@@ -1890,8 +1899,23 @@ func _sync_decoys(delta: float) -> void:
 				_mimics.erase(id)
 				continue
 			_decoys[id] = d
+			lights_changed()                       # światło pod nogami od razu, nie po przeglądzie co 0,5 s
 		d.step(vi, delta, _rigs.has(d), absf((n as Node2D).global_position.x * PX - cam_x) < DECOY_NEAR_M, me.distance_to((n as Node2D).global_position), _life < _spawn_burst_until)
 
+## Mimik zdemaskowany, zanim ten gracz dołączył: przebranie powstaje na jedną klatkę, tylko po to, żeby oddać modelowi wroga strój i dodatki kolegi.
+func _came_late(id: int, vi: Dictionary) -> bool:
+	if not bool(vi["alive"]) or float(vi.get("since_reveal", -1.0)) < LATE_S or _was_corpse(vi) or not _enemies.has(id) or (_estate.get(id, {}) as Dictionary).has("taken"):
+		return false
+	var c := _mimic_body(id, _mimics[id])
+	if c != null and float(c.get("rise_u")) >= 0.0:
+		return false                                                  # wstał przed chwilą na oczach tego gracza
+	var mate = vi.get("mate")
+	return mate == null or MimicDecoy._char_of(mate) != null
+
+func _was_corpse(vi: Dictionary) -> bool:
+	return bool(vi.get("from_corpse", false)) and not bool(vi.get("rise_down", false))
+
+const LATE_S := 0.9                          ## s od demaskacji: dalej to dołączający (reszta przejęła przebranie w pierwszej klatce)
 const DECOY_NEAR_M := 40.0                   ## m od środka kadru: dalej udawany gracz nie liczy pozy
 
 func _decoy_shown(id: int) -> bool:
@@ -2594,13 +2618,24 @@ func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dicti
 		from = _mimic_body(id, src)
 		if from != null and float(from.get("rise_u")) < 0.0:
 			from = null
-	elif bool(info.get("rise_down", false)):
+	elif bool(info.get("rise_down", false)) and float(info.get("rise", -1.0)) >= 0.0:
 		return                                                     # powalony najpierw wstaje (`_sync_downed`)
-	st["taken"] = true
+	var late: bool = from == null and float(info.get("since_reveal", -1.0)) >= LATE_S
 	if from == null and not _decoy_shown(id):
+		# dołączający po demaskacji: nie widział przebrania, ale strój ma ten sam co u reszty, a sprzęt już dawno leży gdzie indziej
+		if late and not e.get("_gear_dropped"):
+			e.call("gear_gone")
+		var c := _mimic_body(id, src)
+		if _was_corpse(info) and c != null:
+			e.call("take_look", c._model)
+		else:
+			_wear_mate(e, info)
+			if late and alive and info.get("mate") != null:
+				return                                                 # model kolegi jeszcze się nie zbudował: strój i dodatki w następnej klatce (`_came_late`)
+		st["taken"] = true
 		_drop_decoy(id)
-		_wear_mate(e, info)                                        # dołączający po demaskacji: nie widział przebrania, ale strój ma ten sam co u reszty
 		return
+	st["taken"] = true
 	st["cz"] = 0.0                                                 # gracz stoi w płaszczyźnie gry, wróg przed nią: przechodzi tam płynnie
 	st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position)
 	e.position = pos + Vector3(0.0, -float(st["wade"]), 0.0)
@@ -2612,7 +2647,10 @@ func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dicti
 	st["wade"] = float(_rigs[d].get("wade", 0.0))
 	e.position.y = pos.y - float(st["wade"])
 	e.call("take_over", _free_gear(d), signf(float(d.c3d.px_flip)))
-	d.call("hand_aura")
+	if late:
+		e.call("gear_gone")
+	else:
+		d.call("hand_aura")
 	_drop_decoy(id)
 
 ## Leżące ciało Mimika `id` (powalony kolega albo zwłoki), które widok ma zbudowane; null = brak.

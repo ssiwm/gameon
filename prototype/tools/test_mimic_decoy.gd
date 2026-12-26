@@ -5,7 +5,7 @@ extends "res://tools/test_mimic_view.gd"
 ## (także do gracza za plecami), a kilof i plecak spadają. Restart i śmierć od jednego strzału w przebraniu nie zostawiają drugiego ciała.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927
 const JUMP := 3.0            ## px na klatkę: najwięcej, o ile kość rusza się w przemianie względem ciała
-const SWING := 0.75          ## dłonie w ostatniej 0,1 s przemiany sięgają już do chwytu (zamach narasta przez 3 klatki): próg 4 px
+const SWING := 4.0           ## px na klatkę: dłonie w ostatniej 0,1 s przemiany, gdy sięgają już do chwytu (zamach narasta przez 3 klatki)
 const BONES := ["Head", "Spine2", "Hips", "LeftHand", "RightHand", "LeftFoot", "RightFoot"]
 var _bot: Node2D
 var _side := -1.0
@@ -44,6 +44,7 @@ func _pose_of(b: Node) -> Dictionary:
 func _reveal(n: int, pos := true) -> Array:
 	var bad := []
 	var top := [0.0, "", -1]
+	var swing := 0.0
 	var was := _pose_of(_bodies()[0])
 	var x := _e.global_position.x
 	var last: Node = null
@@ -61,10 +62,12 @@ func _reveal(n: int, pos := true) -> Array:
 		x = _e.global_position.x
 		for k in BONES:
 			var d: float = (now[k] - was[k] - Vector3(dx, 0.0, 0.0)).length()
-			if k.ends_with("Hand") and float(_e._beh._view_since) > 0.8: d *= SWING
+			if k.ends_with("Hand") and float(_e._beh._view_since) > 0.8:
+				swing = maxf(swing, d)
+				continue
 			if d > top[0]: top = [snappedf(d, 0.01), k, i]
 		was = now
-	return [bad, top, last]
+	return [bad, top, last, snappedf(swing, 0.01)]
 
 func _mat(b: Node) -> ShaderMaterial:
 	var node: Node = b._model if "_model" in b and b._model != null else b._char_node
@@ -160,7 +163,7 @@ func _run() -> void:
 		_ok(en._worn.size() >= 2 and not en._gear_dropped, "sprzęt przechodzi na model wroga (%d)" % en._worn.size())
 		var r2: Array = await _reveal(52, false)
 		_ok(r[0].is_empty() and r2[0].is_empty(), "gracz %s: w każdej klatce jedno ciało %s" % ["z lewej" if sd < 0 else "z prawej", str(r[0] + r2[0])])
-		_ok(r[1][0] <= JUMP and r2[1][0] <= JUMP, "bez skoku kości: pierwsza klatka %s, dalej %s" % [r[1], r2[1]])
+		_ok(r[1][0] <= JUMP and r2[1][0] <= JUMP and r2[3] <= SWING, "bez skoku kości: pierwsza klatka %s, dalej %s, zamach dłoni %.2f px" % [r[1], r2[1], r2[3]])
 		en = r2[2]
 		_ok(en._gear_dropped and en._worn.all(func(w): return not w[3]) and en._gear_drop != null, "kilof i plecak spadły")
 		_ok(signf(en._face) == sd, "stoi przodem do gracza, zanim ruszy (%.2f)" % en._face)
@@ -184,7 +187,7 @@ func _run() -> void:
 		got = _bodies()
 		_ok(got.size() == 1 and d != null and got[0] == d.c3d and _at(d.c3d, "Head").y - _e.global_position.y * -1.0 < 7.0, "powalony: jedno ciało, model gracza, leży")
 		var w: Array = await _reveal(53)
-		_ok(w[0].is_empty() and w[1][0] <= JUMP, "wstaje w jednym ciele %s bez skoku kości %s" % [str(w[0]), w[1]])
+		_ok(w[0].is_empty() and w[1][0] <= JUMP and w[3] <= SWING, "wstaje w jednym ciele %s bez skoku kości %s" % [str(w[0]), w[1]])
 		_ok(w[2].get("kind") == "mimik" and w[2]._dressed and signf(w[2]._face) == sd, "po wstaniu: strój kolegi, przodem do gracza")
 	_e.call("reset_enemy")
 	await _frames(40)

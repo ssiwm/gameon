@@ -433,6 +433,7 @@ func lie_dead(delta: float) -> bool:
 			e.visible = false
 	elif sink > 0.0:
 		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
+		_place_worn()                                    # sprzęt przy kościach zapada się razem z ciałem
 	return true
 
 ## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).

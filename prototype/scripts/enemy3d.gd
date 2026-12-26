@@ -2569,6 +2569,9 @@ void fragment() {
 static var _glint_shader: Shader
 const EYE_SET := 0.006                       ## m: środek połysku Mimika tyle pod powierzchnią gałki (`human_eyes`)
 const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
+const RUN_GLOW := 0.35                       ## …i w pogoni: w ciemności widać dłonie i nogi, nie same oczy; zamach świeci mocniej (HOLD_GLOW)
+const LOPE_GLOW_S := 2.4                     ## s od demaskacji: do tej chwili zryw świeci jak przemiana
+var _run_glow := 0.0
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _alert_w := 0.0
@@ -2736,6 +2739,10 @@ var _flare := 0.0                            ## bieżąca siła obwódki (testy,
 const MORPH_AT := Vector2(0.10, 0.85)        ## s od demaskacji: początek i koniec przemiany wyglądu
 const MORPH_ARM := 0.42                      ## przyrost długości przedramion (×1,42)
 const MORPH_HUNCH := Vector3(16.0, 20.0, 18.0) ## °: garb — zgięcie Spine1, Spine2 i szyi w przód; głowa odgięta o ich sumę
+const MORPH_BACK := 0.13                     ## m: biodra cofnięte pod garbem, więc wysunięta głowa zostaje nad stopami, w strefie trafień
+const SKULL_MIN := 16.3                      ## px nad stopami: najniżej środek czaszki po przemianie (krytyk od 15,84)
+const SKULL_TOP := 1.2                       ## px od kości głowy do środka czaszki
+const SKULL_TURN := 40.0                     ## °: najwięcej, ile prostuje się grzbiet
 const MORPH_NECK := 0.7                      ## przyrost długości szyi
 const MORPH_FINGER := 0.55                   ## przyrost długości palców
 var _fingers: Array[int] = []
@@ -4119,6 +4126,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if _since_reveal < 0.0 and _gear_dropped:
 			_morph_reset()                         # restart misji bez śmierci: znów udaje
 		_morph_w = morph_weight(_since_reveal)
+		var chase: bool = _since_reveal > 0.6 and not _dead and not _disguised and anim in ["run", "walk", "windup"]
+		_run_glow = move_toward(_run_glow, (HOLD_GLOW if _since_reveal < LOPE_GLOW_S else RUN_GLOW) if chase else 0.0, delta / 0.4)
 	var dragging := _drag_to != 0.0 and not _dead
 	if dragging:
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
@@ -4623,10 +4632,10 @@ func _human_glow(anim: String) -> float:
 	if _sp == int(_spec.get("hold_sp", -1)):
 		return HOLD_GLOW
 	if anim != "windup":
-		return 0.0
-	var jab := 0.0
+		return _run_glow
+	var jab := _run_glow
 	if _since_reveal > 0.95 and is_finite(_motion_remaining) and _motion_duration > 0.0:
-		jab = HOLD_GLOW * smoothstep(0.0, 0.25, 1.0 - _motion_remaining / _motion_duration)      # zwykły zamach (0,4 s) świeci od początku, nie w ostatniej ćwiartce sekundy
+		jab = maxf(jab, HOLD_GLOW * smoothstep(0.0, 0.25, 1.0 - _motion_remaining / _motion_duration))      # zwykły zamach (0,4 s) świeci od początku, nie w ostatniej ćwiartce sekundy
 	return maxf(HOLD_GLOW * morph_glow(_since_reveal), jab)
 
 static func morph_glow(since: float) -> float:
@@ -9441,8 +9450,8 @@ func _biped_params(anim: String) -> Dictionary:
 ## przedramionami (`_morph_bones`) dłonie wiszą przy kolanach i kołyszą się szerzej niż u człowieka.
 func _lope(p: Dictionary, moving: bool, ph: float) -> void:
 	var w := _morph_w
-	p["lean"] = float(p["lean"]) + (20.0 if moving else 13.0) * w
-	p["drop"] = float(p["drop"]) + (0.08 if moving else 0.05) * w
+	p["lean"] = float(p["lean"]) + (10.0 if moving else 13.0) * w         # w biegu nie niżej: głowa ma zostać powyżej progu krytyka (72% wysokości)
+	p["drop"] = float(p["drop"]) + (0.02 if moving else 0.05) * w
 	p["hk"] = lerpf(float(p["hk"]), 1.25, w)                          # głowa wysunięta do przodu
 	var sw := (0.12 * sin(ph)) if moving else 0.0
 	for k in ["hR", "hL"]:
@@ -9991,6 +10000,7 @@ static func morph_weight(since: float) -> float:
 ## Po IK: przedramiona, skręt głowy w szarpnięciu, nakładka materiału, plecak (MIMIC_PLAN.md M7).
 func _morph_post() -> void:
 	_morph_bones(_morph_w)
+	_skull_up()
 	if _hold_w > 0.001:
 		_hold_arms()
 	else:
@@ -10005,6 +10015,25 @@ func _morph_post() -> void:
 	if _since_reveal >= GEAR_DROP_AT and not _gear_dropped and not _dead and is_inside_tree():
 		_gear_dropped = true
 		_drop_gear()
+
+## Po przemianie głowa stojącego i biegnącego nie schodzi pod próg krytyka (72% wysokości strefy trafień, enemy.gd): grzbiet prostuje się tylko
+## o tyle, ile brakuje. W chwycie i po trafieniu rządzi tamta poza.
+func _skull_up() -> void:
+	var w := _morph_w * (1.0 - _hold_w)
+	if w < 0.001 or not _b.has("Head"):
+		return
+	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()
+	var turned := 0.0
+	for i in 3:
+		var arm := _gp(_b["Head"]).origin - _gp(_b["Spine1"]).origin
+		var miss := (SKULL_MIN - SKULL_TOP) * PX / _scale - _gp(_b["Head"]).origin.y
+		var ahead := Vector2(arm.x, arm.z).length()
+		if miss <= 0.0 or ahead < 0.05:
+			break
+		var th := minf(miss / ahead, deg_to_rad(SKULL_TURN) - turned) * w
+		_rot_world(_b["Spine1"], lr, th)
+		_rot_world(_b["Head"], lr, -th)
+		turned += th
 
 ## Przedramiona dłuższe o MORPH_ARM × `w` (skala kości wzdłuż osi Y — do dłoni); dłoń bez rozciągnięcia. `bend`: ile z garbu (martwy na ziemi
 ## leży płasko, corpse3d.gd `fall_back`).
@@ -10160,6 +10189,25 @@ func _free_drops() -> void:
 
 func _exit_tree() -> void:
 	_free_drops()
+
+## Dołączający po przemianie: sprzęt spadł dawno temu i gdzie indziej, więc tu od razu go nie ma.
+func gear_gone() -> void:
+	_gear_dropped = true
+	_disguise_w = 0.0
+	_adopt_pose.clear()
+	_free_drops()
+	for w in _worn.duplicate():
+		if w[3]:
+			if is_instance_valid(w[0]):
+				(w[0] as Node).queue_free()
+			_worn.erase(w)
+	if _carry_gun != null and is_instance_valid(_carry_gun):
+		_carry_gun.queue_free()
+	_carry_gun = null
+	_dressed = true
+	for m in _model.find_children("*", "MeshInstance3D", true, false):
+		if String(m.name) in DROP_GEAR:
+			(m as MeshInstance3D).visible = false
 
 ## Restart misji: Mimik znów udaje — sprzęt na plecach, bez nakładki; leżący plecak znika.
 func _morph_reset() -> void:
@@ -11374,6 +11422,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["hL"] = (p["hL"] as Vector3).lerp(Vector3(_x0 + CARRY_L.x, CARRY_L.y, CARRY_L.z), cw)
 	if _hold_w > 0.001 and not _dead:
 		_hold_pose(p)
+	if _morph_w > 0.0 and not _dead:
+		p["shift"] = float(p["shift"]) - MORPH_BACK / _scale * _morph_w
 	_squeeze_pose(p)
 	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
 			float(_w["sleep"]) / maxf(sum, 0.0001))
