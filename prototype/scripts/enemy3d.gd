@@ -342,7 +342,7 @@ const SPEC := {
 		# raport Mimik-AAA etap 1: zapowiedź widać w ciemności, kroki słychać — jedno i drugie dopiero po demaskacji
 		"flare": 0.32, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 0.7, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
 		"steps": {"db": -9.0, "pitch": 0.86, "thud": -9.0, "shake": 0.0},
-		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.8, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
+		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.4, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
@@ -2815,6 +2815,8 @@ var _human := false
 var _hold_to := Vector2(INF, INF)            ## px od Mimika do tego, kogo trzyma albo zaraz chwyci (view_info `hold_to`); INF = nikt
 var _hold_at := Vector2.ZERO                 ## ostatni skończony `_hold_to` — dłonie wracają stamtąd płynnie
 var _hold_w := 0.0                           ## 0..1 waga sięgania do ofiary
+var _hold_face := 0.0                        ## 0..1: ile z tego sięga, zanim się ku niej odwróci
+var _hold_goal: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]      ## miejsce prawej i lewej dłoni na ofierze (układ szkieletu)
 var _hold_k := {}                            ## strona → ile razy dłuższe ramię i przedramię w tej chwili chwytu (`_hold_arms`)
 var _hold_idle := 0.0                        ## s trzymania bez klipu ciosu (dołączający nie dostał jego zdarzenia)
 var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
@@ -2877,14 +2879,14 @@ const DRAG_HANDS_Y := 0.45                 ## m nad gruntem: kostki uniesionych 
 const DRAG_LEAN := 35.0                    ## stopnie: tułów pochylony nad ofiarą
 const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nogach
 const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co krok
-const HOLD_LEAD := 0.15                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
-const HOLD_BODY := 0.36                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
+const HOLD_LEAD := 0.22                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
+const HOLD_BODY := 0.24                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
 const HOLD_DIE := 0.3                      ## s po śmierci w chwycie: wydłużone ręce wracają do długości po przemianie
 const HOLD_SKEW := 0.17                      ## m: o tyle prawa dłoń trzyma wyżej, a lewa niżej
 const HOLD_FORE := 1.8                       ## najwięcej razy wydłuża się samo przedramię (ponad MORPH_ARM), zanim zacznie się ramię
 const HOLD_SLACK := 0.13                     ## o tyle dłuższe niż droga do ofiary, żeby łokieć został zgięty
 const HOLD_ELBOW := [Vector3(-0.2, 0.6, 0.8), Vector3(-0.2, -0.8, -0.5)]      ## łokcie w chwycie: prawy w górę i na bok, lewy w dół
-var _hold_goal := {}                         ## strona → miejsce dłoni na ofierze (układ szkieletu)
+const HOLD_SIDES := ["Right", "Left"]
 const HOLD_ARM := 3.0                      ## najwięcej razy wydłużają się ręce sięgające dalekiej ofiary (`_hold_arms`)
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
@@ -4652,7 +4654,9 @@ func _hold_step(delta: float, anim: String) -> void:
 			goal = 1.0
 		elif anim == "windup" and is_finite(_motion_remaining):
 			goal = 1.0 - smoothstep(0.0, HOLD_LEAD, _motion_remaining)
-	_hold_w = move_toward(_hold_w, goal, delta * (14.0 if goal > _hold_w else 8.0))
+	var facing := smoothstep(0.2, 0.8, _sk.global_basis.x.normalized().x * signf(_hold_at.x)) if _sk != null else 0.0
+	_hold_face = move_toward(_hold_face, facing, delta * (14.0 if facing < _hold_face else 5.0)) if _hold_w > 0.0 else facing
+	_hold_w = move_toward(_hold_w, goal, delta * 7.0)
 
 func _hold_pose(p: Dictionary) -> void:
 	var gap := (absf(_hold_at.x) * PX - HOLD_BODY) / _scale
@@ -4668,33 +4672,39 @@ func _hold_pose(p: Dictionary) -> void:
 	p["lean"] = float(p["lean"]) + 3.5 * tug
 	p["chest_yaw"] = float(p["chest_yaw"]) + 5.0 * tug
 	var skew := HOLD_SKEW * smoothstep(0.45, 1.0, y)                         # jedna dłoń przy szyi, druga przy pasie
-	for hand in ["hR", "hL"]:
-		var sg := 1.0 if hand == "hR" else -1.0
-		var to := Vector3(_x0 + clampf(gap, 0.35, 1.7), minf(y + skew * sg, 1.85), 0.13 * sg)
-		_hold_goal["Right" if hand == "hR" else "Left"] = to
-		p[hand] = (p[hand] as Vector3).lerp(to, _hold_w)
+	for s in 2:
+		var sg := 1.0 - 2.0 * s
+		_hold_goal[s] = Vector3(_x0 + clampf(gap, 0.35, 1.9), minf(y + skew * sg, 1.85), 0.13 * sg)
 
 ## Ręce na ofierze (po IK i `_morph_bones`): łokcie zgięte, prawy w górę, lewy w dół. Dalszą ofiarę dosięgają ręce wydłużone: najpierw
 ## przedramiona, a gdy to nie wystarcza, całe i proste.
 func _hold_arms() -> void:
-	_hold_k.clear()
-	var dir := signf(_hold_at.x)
-	var xf := _sk.global_transform
-	for side in ["Left", "Right"]:
-		var bones := [_b[side + "Arm"], _b[side + "ForeArm"], _b[side + "Hand"]]
-		var at := bones.map(func(i: int) -> Vector3: return _gp(i).origin)
-		var la: float = (at[0] as Vector3).distance_to(at[1])
-		var lb: float = (at[1] as Vector3).distance_to(at[2])
-		if (xf * (at[2] as Vector3) - xf * (at[0] as Vector3)).x * dir < 0.25:
-			continue                               # jeszcze się odwraca: ręce nie wskazują ofiary
-		var goal: Vector3 = (at[2] as Vector3).lerp(_hold_goal[side], _hold_w)
-		var far := goal.distance_to(at[0])
+	var w := _hold_w * _hold_face
+	for s in 2:
+		var side: String = HOLD_SIDES[s]
+		var a: int = _b[side + "Arm"]
+		var m: int = _b[side + "ForeArm"]
+		var h: int = _b[side + "Hand"]
+		var from := _gp(a).origin
+		var elbow := _gp(m).origin
+		var la := from.distance_to(elbow)
+		var lb := elbow.distance_to(_gp(h).origin)
+		var goal: Vector3 = _hold_goal[s]
+		var far := goal.distance_to(from)
 		# najpierw samo przedramię, z zapasem na zgięty łokieć; ramię dopiero, gdy ręka jest już prosta (skala ramienia ścinałaby zgięte przedramię)
 		var fore := clampf((far * (1.0 + HOLD_SLACK) - la) / lb, 1.0, HOLD_FORE)
 		var arm := clampf(far / (la + lb * fore), 1.0, HOLD_ARM)
-		_hold_k[side] = Vector2(arm, fore)
+		var qa := _sk.get_bone_pose_rotation(a)
+		var qm := _sk.get_bone_pose_rotation(m)
 		_stretch_arm(side, arm, fore)
-		_two_bone(bones[0], bones[1], bones[2], la * arm, lb * fore * arm, goal, HOLD_ELBOW[int(side == "Left")])
+		_two_bone(a, m, h, la * arm, lb * fore * arm, goal, HOLD_ELBOW[s])
+		if w < 1.0:                                # wejście i wyjście: obrót i długość ręki przechodzą razem, więc dłoń nie przeskakuje
+			_sk.set_bone_pose_rotation(a, qa.slerp(_sk.get_bone_pose_rotation(a), w))
+			_sk.set_bone_pose_rotation(m, qm.slerp(_sk.get_bone_pose_rotation(m), w))
+			arm = lerpf(1.0, arm, w)
+			fore = lerpf(1.0, fore, w)
+			_stretch_arm(side, arm, fore)
+		_hold_k[side] = Vector2(arm, fore)
 
 func _stretch_arm(side: String, arm: float, fore: float) -> void:
 	var grown := 1.0 + MORPH_ARM * _morph_w
@@ -10343,6 +10353,11 @@ func _morph_reset() -> void:
 	morph_overlay(0.0)
 	_free_drops()
 	_gear_dropped = false
+	_hold_w = 0.0                              # restart w chwycie: następny zaczyna się od zera
+	_hold_face = 0.0
+	_hold_idle = 0.0
+	_hold_at = Vector2.ZERO
+	_hold_k.clear()
 	if _model != null:
 		for m in _model.find_children("*", "MeshInstance3D", true, false):
 			if String(m.name) in DROP_GEAR:

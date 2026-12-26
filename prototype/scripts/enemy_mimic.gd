@@ -448,7 +448,7 @@ func alarm_wakes() -> bool:
 func damage_mult() -> float:
 	return MORPH_DMG if morph_t > 0.0 else 1.0
 
-## Odstęp w zwarciu (px między brzegami ciał). Pole `stop_gap` w enemy_defs.gd czeka na decyzję autora: 10 px odsłania ciało, ale uciekający
+## Odstęp w zwarciu (px między środkami ciał: tak liczy go `_chase`). Pole `stop_gap` w enemy_defs.gd czeka na decyzję autora: 10 px odsłania ciało, ale uciekający
 ## obrywa wtedy rzadziej (raport Mimik-AAA etap 3).
 func stop_gap() -> float:
 	return float(e._def.get("stop_gap", 3.0))

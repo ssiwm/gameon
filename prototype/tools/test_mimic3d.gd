@@ -258,7 +258,7 @@ func _hold() -> void:
 				for hand in ["LeftHand", "RightHand"]:
 					var p := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position
 					var feet := -to.y * PX_M
-					var gap := maxf(absf(p.x - to.x * PX_M) - 0.36, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
+					var gap := maxf(absf(p.x - to.x * PX_M) - 0.26, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
 					if gap > worst:
 						worst = gap
 						where = "%s klatka %d, dłoń %s" % [to, i - 24, p]
@@ -360,18 +360,131 @@ func _struck(zone: int) -> Array:
 		out[3] = maxf(out[3], absf(_at("Head").x) / PX_M)
 	return out
 
+const LIMBS := ["LeftHand", "RightHand", "LeftForeArm", "RightForeArm"]
+
+## Odtwarza ciąg stanów klatka po klatce od `from` do `to` s względem kontaktu i zwraca największy skok dłoni i łokci od `watch` s
+## (px na klatkę ciała, które stoi w miejscu). `state(t)` daje: anim, sp, hold_to i pola zapowiedzi.
+func _steps(fps: int, from: float, to: float, watch: float, state: Callable) -> Array:
+	var dt := 1.0 / fps
+	var last := {}
+	var worst := 0.0
+	var where := ""
+	var struck := false
+	for i in int(round((to - from) * fps)):
+		var t := from + (i + 1) * dt
+		var s: Dictionary = state.call(t)
+		if s.has("strike") and not struck and t > -0.001:
+			struck = true
+			_e.call("trigger", "attack", s["strike"])
+		if s["anim"] == "death" and not bool(_e.get("_dead")):
+			_e.call("die")
+		var ctx := {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "hold_to": Vector2(INF, INF)}
+		ctx.merge(s, true)
+		_e.call("motion_context", ctx)
+		_e.call("pose", dt, s["anim"], s.get("flip", false), Color.WHITE, 0.0, 1, true, 0.0, s.get("sp", 0), false, s.get("v", 0.0), float(s.get("v", 0.0)) * dt)
+		for b in LIMBS:
+			var p := _at(b)
+			if last.has(b) and t > watch and p.distance_to(last[b]) / PX_M > worst:
+				worst = p.distance_to(last[b]) / PX_M
+				where = "%s w %.2f s" % [b, t]
+			last[b] = p
+	return [worst, where]
+
+## Prawdziwy chwyt: przemiana 0,9 s z ofiarą `px` przed nim, kontakt, trzymanie i puszczenie po `free` s.
+func _seize(px: float, free: float, t: float) -> Dictionary:
+	var s := {"anim": "idle", "flip": px < 0.0, "since_reveal": 0.9 + t, "strike": "morph"}
+	if t < -0.001:
+		s.merge({"anim": "windup", "winding": true, "windup_remaining": -t, "windup_duration": 0.9, "motion_action": "morph"}, true)
+	elif t < free:
+		s["sp"] = 1
+	if t < free:
+		s["hold_to"] = Vector2(px, 0)
+	return s
+
+func _limit(fps: int) -> float:
+	return maxf(4.0 * 60.0 / fps, 2.5)
+
+func _tip(side: String) -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	var out := Vector3.ZERO
+	for f in ["Index3", "Middle3", "Ring3"]:
+		out += sk.global_transform * sk.get_bone_global_pose(sk.find_bone(sk.get_bone_name((_e.get("_b") as Dictionary)[side + "Hand"]) + f)).origin - _e.global_position
+	return out / 3.0
+
+## Przejścia chwytu klatka po klatce (runda 1 krytyka etapu 3): dłonie i łokcie bez skoku, palce na ofierze, zapowiedź jak w grze (przemiana 0,9 s).
+func _transitions() -> void:
+	var bad := []
+	var top := [0.0]
+	var note := func(name: String, fps: int, r: Array, k := 1.0) -> void:
+		top[0] = maxf(top[0], float(r[0]) * fps / 60.0 / k)
+		if float(r[0]) > _limit(fps) * k:
+			bad.append("%s %d kl./s: %.1f px, %s" % [name, fps, r[0], r[1]])
+	for fps: int in [30, 60, 120]:
+		for px: float in [0.5, 3.0, 12.0, 26.0, -12.0, -26.0]:
+			_run_since(0.3, 5.0)
+			note.call("chwyt i puszczenie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary: return _seize(px, 0.5, t)))
+		for px: float in [12.0, 26.0]:
+			_run_since(0.3, 5.0)
+			# ofiara przeskakuje na drugą stronę w jednej chwili, a dłonie mają do niej do 52 px: tu wolno szybciej
+			note.call("zmiana strony z %d px" % int(px), fps, _steps(fps, -0.9, 1.4, 0.4, func(t: float) -> Dictionary: return _seize(px if t < 0.5 else -px, 9.0, t)), 1.8)
+			_run_since(0.3, 5.0)
+			note.call("dołączający z %d px" % int(px), fps, _steps(fps, 0.0, 0.8, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "hold_to": Vector2(px, 0)}))
+			_run_since(0.3, 5.0)
+			note.call("ogłuszony w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "stun"}))
+			_run_since(0.3, 5.0)
+			note.call("śmierć w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "death"}))
+			_e.call("revive")
+		_run_since(0.3, 5.0)
+		note.call("cios i bieg", fps, _steps(fps, -0.4, 0.8, 0.0, func(t: float) -> Dictionary:
+			return {"anim": "windup", "winding": true, "windup_remaining": -t, "windup_duration": 0.4, "motion_action": "jab"} if t < -0.001 else {"anim": "run", "v": 95.0, "strike": "jab"}))
+	_ok(bad.is_empty(), "przejścia chwytu i ciosu, 30–120 kl./s: dłonie i łokcie bez skoku (najszybciej %.1f px na 1/60 s) %s" % [top[0], str(bad.slice(0, 4))])
+	# palce na ofierze od kontaktu: tułów gracza sięga ok. 0,15 m od osi
+	var off := []
+	for px: float in [12.0, -12.0, 20.0, 26.0, -26.0]:
+		_run_since(0.3, 5.0)
+		_steps(60, -0.9, 0.0, 0.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
+		for i in 30:
+			_steps(60, i * DT, (i + 1) * DT, 9.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
+			for side in ["Right", "Left"]:
+				var p := _tip(side)
+				var gap := (px * PX_M - p.x) * signf(px)
+				if gap < -0.1 or gap > 0.22 or absf(p.z) > 0.2 or p.y < 0.8 or p.y > 1.65:
+					off.append("%d px, %s, klatka %d: %.2f m od osi, wysokość %.2f, bok %.2f" % [int(px), side, i, gap, p.y, p.z])
+	_ok(off.is_empty(), "chwyt: palce obu dłoni na tułowiu ofiary, 12–26 px, oba zwroty %s" % str(off.slice(0, 4)))
+	# zapowiedź chwytu (przemiana) z ofiarą tuż przy nim i daleko: obie dłonie nisko, żadna nie wchodzi nad hełm jak w zwykłym ciosie
+	var high := 0.0
+	var reach := {}
+	for px: float in [0.5, 3.0, 12.0, 26.0, INF]:
+		for dir: float in [1.0, -1.0]:
+			_run_since(0.3, 5.0)
+			var state := func(t: float) -> Dictionary: return _seize(px * dir, 9.0, t) if is_finite(px) else _seize(dir, 9.0, t).merged({"hold_to": Vector2(INF, INF), "sp": 0}, true)
+			_steps(60, -0.9, -0.5, 9.0, state)
+			for i in 30:
+				_steps(60, -0.5 + i * DT, -0.5 + (i + 1) * DT, 9.0, state)
+				high = maxf(high, maxf(_at("RightHand").y, _at("LeftHand").y))
+			reach["%s%s" % ["pudło" if is_inf(px) else str(int(px)), "" if dir > 0.0 else " w lewo"]] = minf(_at("RightHand").x * dir, _at("LeftHand").x * dir)
+	_ok(high < 22.0 * PX_M - 0.2, "zapowiedź chwytu w grze (przemiana): dłonie nigdy nad hełmem gracza (najwyżej %.2f m)" % high)
+	_ok(reach["26"] > reach["pudło"] + 0.8 and reach["26 w lewo"] > reach["pudło w lewo"] + 0.8, "chwyt z daleka i pudło: dłonie sięgają ofiary tylko wtedy, gdy ją łapie %s" % str(reach))
+	# restart misji w trakcie chwytu: nic z niego nie zostaje
+	_run_since(0.3, 5.0)
+	_steps(60, -0.9, 0.4, 9.0, func(t: float) -> Dictionary: return _seize(26.0, 9.0, t))
+	_ctx(true, 0.0)
+	_e.call("pose", DT, "idle", false, Color.WHITE)
+	var sk: Skeleton3D = _e.get("_sk")
+	var clean := true
+	for side in ["LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"]:
+		clean = clean and sk.get_bone_pose_scale((_e.get("_b") as Dictionary)[side]).is_equal_approx(Vector3.ONE)
+	_ok(clean and is_zero_approx(float(_e.get("_hold_w"))) and (_e.get("_hold_k") as Dictionary).is_empty(), "restart w chwycie: ręce od razu zwykłej długości, chwyt wyzerowany")
+
 func _bend(a: String, m: String, e: String) -> float:
 	return rad_to_deg((_at(m) - _at(a)).angle_to(_at(e) - _at(m)))
 
 ## Walka (raport Mimik-AAA etap 3).
 func _fight() -> void:
 	var jab := _wind("jab")
-	var grab := _wind("grab_hold")
 	var tall := 22.0 * PX_M
 	# gracz rysuje się zawsze nad wrogiem, więc zapowiedź zwykłego ciosu ma wystawać ponad jego hełm
 	_ok(jab[0][0].y > tall + 0.1 and jab[0][1].y < 1.5, "zwykły cios: jedna dłoń ponad hełmem gracza (%.2f m), druga niżej (%.2f m)" % [jab[0][0].y, jab[0][1].y])
-	_ok(maxf(grab[0][0].y, grab[0][1].y) < tall - 0.05 and absf(grab[0][0].y - grab[0][1].y) < 0.4,
-			"chwyt: obie dłonie poniżej czubka głowy i razem (%.2f i %.2f m)" % [grab[0][0].y, grab[0][1].y])
 	_ok(jab[1][0].x > 0.6 and jab[1][0].y < 1.6, "zwykły cios: w kontakcie dłoń przed ciałem na tułowiu ofiary (%.2f m, wysokość %.2f m)" % [jab[1][0].x, jab[1][0].y])
 	# palce: po przemianie szpony
 	_run_since(0.6, 5.0)
@@ -579,6 +692,7 @@ func _go() -> void:
 	_glow()
 	_hold()
 	_fight()
+	_transitions()
 	_death()
 	_from_ground()
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
