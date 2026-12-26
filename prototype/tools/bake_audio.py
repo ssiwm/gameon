@@ -113,6 +113,7 @@ CAPTIONS = {
     "rzeznik_recover": ["[Snorts, shakes it off]", 1], "rzeznik_death": ["[Long dying roar]", 3], "rzeznik_fall": ["[Massive body drops, steel clatters]", 2], "rzeznik_skid": ["[Boots plough the ground]", 1], "rzeznik_leap": ["[Grunt, heavy leap]", 2],
     "zerca_grab": ["[Rasping screech]", 3], "zerca_warn": ["[Something breathes nearby]", 1], "moth_flutter": ["[Fluttering wings]", 1], "moth_dust": ["[Coughing]", 2], "moth_crack": ["[Wings crackle]", 0],
     "shell_ricochet": ["[Stone ricochet]", 1], "shell_crack": ["[Stone plate cracks]", 2], "lupacz_squeal": ["[Squeal]", 2],
+    "lupacz_swing": ["[Snort, rising squeal]", 1], "lupacz_sniff": ["[Sniffing the ground]", 1], "lupacz_hurt": ["[Hoarse squeal]", 1], "lupacz_step": ["[Heavy claws]", 0],
     "claw_scrape": ["[Claws scraping rock]", 3], "mole_grab": ["[Ground bursts, something grabs]", 3],
     "shell_curl": ["[Stone plates grind shut]", 3], "shell_roll_loop": ["[Stone shell rumbling closer]", 3],
     "wolek_sleep": ["[Snoring]", 0], "rzeznik_sleep": ["[Snoring, smacking lips]", 0], "trzosek_sleep": ["[Whimpering in sleep]", 0], "trzosek_eat": ["[Tearing flesh, chewing]", 0],

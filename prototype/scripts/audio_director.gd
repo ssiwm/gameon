@@ -151,6 +151,8 @@ const VOICE := {
 	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
 	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
+	# Łupacz (raport Lupacz-AAA etap 3): zamach to sygnał do uniku, więc nad łuskami i krokami; ból najwyżej raz na 0,6 s; kroki to tło
+	"lupacz_swing": [58, 2, 0, true], "lupacz_hurt": [47, 1, 600], "lupacz_sniff": [40, 2, 300], "lupacz_step": [31, 4, 20],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem

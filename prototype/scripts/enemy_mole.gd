@@ -735,6 +735,7 @@ func _end_grab(how: String) -> void:
 	elif how == "time" or how == "down":
 		e._sp = SP_UNDER
 		sub_t = 0.0
+		e._burn = 0.0                                          # skała dusi ogień tak samo jak przy zanurzeniu (`_go_under`; decyzja autora 2026-12-26)
 		e.behavior_fx("under")
 
 ## Serwer: wychodzi z dołka w miejscu chwytu na powierzchnię strefy i chwieje się `stagger` s z odsłoniętym łbem.
@@ -1098,6 +1099,59 @@ func fx(event: String) -> void:
 	au.play_variant_at("shell_crack", 2, at, au.BUS_WORLD, -2.0, randf_range(0.94, 1.06))      # łupek pęka wzdłuż warstw (bake_sfx.py `_build_shell`)
 	_squeal(au, at, -4.0, randf_range(0.95, 1.08))
 
+## Głosy z tego, co pokazuje obraz (raport Lupacz-AAA etap 3), u każdego lokalnie i bez hałasu w NoiseMgr. Obudzony węszy i dotyka gruntu pazurem:
+## prawie nie widzi, więc nie ryczy na widok gracza. Ból tylko po trafieniu w ciało: płyta odpowiada rykoszetem. Zamach mówi, kiedy uciekać, więc ból
+## go nie zagłusza, a nowy głos urywa poprzedni. Przerwany zamach i zejście pod ziemię uciszają to, co jeszcze gra.
+const THROAT := ["attack", "sniff", "hurt", "sleep"]
+var _voiced_on := -1                         ## czy czuwał w poprzedniej klatce (−1: jeszcze nic nie wiadomo, więc bez węszenia)
+var _voiced_hits := -1
+var _voiced_wind := false
+var _voiced_strike := 0
+var _voiced_hid := false
+func _present_voice() -> void:
+	var srv: bool = e.is_multiplayer_authority()
+	var hits: int = e.hit_seq if srv else e._view_hit_seq
+	if hits < 0:
+		return                                   # klient przed pierwszą paczką
+	var on := int(e.alive and e.active)
+	var hid := is_hidden()
+	if _voiced_wind and not e.winding and e.visual_attack_seq == _voiced_strike:
+		hush(["attack"])
+	if e.winding and not _voiced_wind:
+		_voiced_strike = e.visual_attack_seq
+	_voiced_wind = e.winding
+	if hid and not _voiced_hid or _voiced_on == 1 and on == 0 and e.alive:
+		hush(THROAT)
+	var heard: bool = on == 1 and not hid and not e.winding
+	if _voiced_hits >= 0 and hits != _voiced_hits and heard and (e.hit_zone if srv else e._view_hit_zone) & int(e.HIT_PLATE) == 0:
+		e._voice("hurt")
+	elif _voiced_on == 0 and heard and e._sp == 0:
+		e._voice("sniff")
+	_voiced_hits = hits
+	_voiced_on = on
+	_voiced_hid = hid
+
+## Głos, którego i tak nie będzie (odstęp rodziny), niczego nie urywa.
+func speak(event: String) -> bool:
+	if event == "death":
+		return true                              # resztę ucisza `enemy.gd: _death_fx`
+	var v: Array = e.EnemyDefs.voice(String(e.kind), event)
+	var plays: bool = not v.is_empty() and _autoload("Audio").gap_ok(String(v[0]))
+	if plays:
+		hush(THROAT)
+	return plays
+
+func hush(events: Array) -> void:
+	for ev: String in events:
+		var v: Array = e.EnemyDefs.voice(String(e.kind), ev)
+		if not v.is_empty():
+			_autoload("Audio").fade_voices(String(v[0]), 0.08, e.get_instance_id())
+
+## Kwik narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej.
+func windup_rate() -> float:
+	var real := float(e.view_info().get("windup_duration", 0.0))
+	return clampf(CONTACT / real, 0.75, 1.35) if real > 0.0 else 1.0
+
 ## Pisk przy pęknięciu płyty, wynurzeniu i rozbiciu. Zdarzenie idzie pewnym pakietem, a śmierć zwykłym, więc bywa spóźnione: zabity już nie piszczy.
 func _squeal(au: Node, at: Vector2, vol: float, pitch: float) -> void:
 	if e.alive:
@@ -1139,6 +1193,7 @@ func tick_special(delta: float) -> bool:
 	return true
 
 func present(delta: float) -> void:
+	_present_voice()
 	_present_roll(delta)
 	_present_dig(delta)
 	_feel_surface()

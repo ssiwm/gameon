@@ -102,6 +102,8 @@ const SPEC := {
 		# `low`: poniżej 40% zdrowia zwiesza łeb, ciężko dyszy i paruje; `mouth`: koniec pyska (m modelu od kości głowy)
 		"wounds": {"pinned": true, "ragged": true, "lip": true, "lift": 3.0, "plates": true, "r": 0.10, "grow": 0.45, "low": [0.15, 0.40], "breath": [1.0, 0.8], "drip": [0.8, 1.5, 1.4], "belly": 9.0, "bare": 6.0},
 		"breath_fx": 0.6, "mouth": [0.20, -0.04],
+		# `steps` (raport Lupacz-AAA etap 3): każda łapa osobno, w chwili postawienia z klipu (PAW_FALLS)
+		"steps": {"claws": "lupacz_step", "paws": true, "db": -8.5, "run": 2.2, "dirt": [-2.5, 0.88], "water": [-9.0, 0.85]},
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
@@ -1257,7 +1259,9 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_cower_cues()
 		_sniff_cues()
 		_rub_cue(delta, moving)
-	if _spec.has("steps"):
+	if _spec.get("burrow_clips", false):
+		_paw_falls(anim, moving)
+	elif _spec.has("steps"):
 		_drag_cue(anim, moving)
 		# galop (A1): dwa zdarzenia na cykl — para dłoni i para stóp (GALLOP_CONTACTS); chód i trucht — postawienie stopy co pół cyklu
 		var gallop := _spec.has("gallop") and _sp == 2
@@ -1315,6 +1319,28 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 				_push_fx({"ev": "breath", "k": 1.3 * k})
 		elif exhale:
 			_push_fx({"ev": "breath", "k": (0.45 if anim == "sleep" else 0.65) * k})
+
+## Kroki Łupacza: chwile postawienia łap w klipach chodu (ułamek cyklu, pomiar z `lupacz.glb`). Tylko na powierzchni: w kopaniu, kuli, chwycie,
+## wynurzeniu, zamachu i locie cisza. Fazę liczy przebyta droga, więc krok idzie z łapą także poza kadrem i u obserwatora sieciowego.
+const PAW_FALLS := {
+	"walk": [[0.25, "Forepaw.R"], [0.475, "Hindpaw.L"], [0.75, "Forepaw.L"], [0.975, "Hindpaw.R"]],
+	"trot": [[0.025, "Forepaw.R"], [0.475, "Hindpaw.R"], [0.525, "Forepaw.L"], [0.975, "Hindpaw.L"]],
+	"bound": [[0.0, "Hindpaw.R"], [0.075, "Hindpaw.L"], [0.40, "Forepaw.R"], [0.50, "Forepaw.L"]],
+}
+var _paw_at := -1.0                           ## ułamek cyklu z poprzedniej klatki; −1: nie szedł
+func _paw_falls(anim: String, moving: bool) -> void:
+	var walks := moving and (anim == "walk" or anim == "run") and _sp == 0 and not _dead and not _airborne and not _grab_hold and _burrow_time < 0.0 \
+			and _clip != "attack" and _swipe_recovery <= 0.0 and not is_finite(_motion_remaining) and _landing_t >= 0.16
+	var now := fposmod(_phase / TAU, 1.0)
+	var was := _paw_at
+	_paw_at = now if walks else -1.0
+	if not walks or was < 0.0 or was == now or fposmod(now - was, 1.0) > 0.5:
+		return
+	for fall: Array in PAW_FALLS[_burrow_gait]:
+		if fposmod(float(fall[0]) - was, 1.0) <= fposmod(now - was, 1.0) and float(fall[0]) != was:
+			var paw := _sk.find_bone(String(fall[1]))
+			var dx := ((_sk.global_transform * _gp(paw)).origin.x - global_position.x) / PX if is_inside_tree() else 0.0
+			_push_fx({"ev": "step", "charge": _burrow_gait == "bound", "light": String(fall[1]).begins_with("Hind"), "tread": 1.0, "dx": dx, "paw": String(fall[1])})
 
 ## Para z pyska Łupacza: tylko rannego (`low_hp`), w marszu i na postoju tak samo, im słabszy, tym częściej. Zwinięty, pod ziemią, w skale,
 ## w chwycie i we śnie nie paruje.
