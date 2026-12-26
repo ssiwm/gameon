@@ -111,6 +111,10 @@ func anim(a: String, _moving: bool) -> String:
 func windup_voice() -> String:
 	return "attack"
 
+## Rodzaj zapowiedzi (0 = zwykła): zmiana w trakcie `winding` to nowa zapowiedź z własnym głosem (Kapłan: krzyk, wezwanie).
+func windup_key() -> int:
+	return 0
+
 ## Rodzaj zaraz odezwie się głosem `event` (`enemy.gd: _voice`, każdy peer); false = milczy. Rzeźnik urywa tu swój poprzedni głos.
 func speak(_event: String) -> bool:
 	return true
@@ -126,6 +130,10 @@ func voice_fam(base: String) -> String:
 ## Tempo głosu zapowiedzi (mnożnik wysokości): 1 = jak w danych; Rzeźnik dopasowuje je do długości zamachu.
 func windup_rate() -> float:
 	return 1.0
+
+## Od której sekundy próbki zacząć głos zapowiedzi: klient, który dowiedział się o zamachu w trakcie, nie gra go od początku.
+func windup_from() -> float:
+	return 0.0
 
 ## Głos kontaktu ciosu (zdarzenie z `visual_attack_seq`, na każdym peerze); pusty = cios bez własnego dźwięku.
 func contact_voice() -> String:

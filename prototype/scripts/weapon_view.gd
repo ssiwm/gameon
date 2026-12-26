@@ -23,6 +23,7 @@ const StationState := preload("res://scripts/station_state3d.gd")
 
 const HAND := Vector2(13, 14)         ## dłoń w klatce broni 72×28 w pikselach arkusza (obrót wokół niej; y = środek klatki, więc flip_v nie przesuwa); zgodne z tools/gun_icons_hd.py
 const FLASH_TIME := 0.055
+const CALM_FLASH := 0.3                    ## światło strzału z „Ogranicz efekty”: bez migania całego kadru w serii
 const HIT_TIME := 0.2
 const CROSS_DIST := 72.0              ## px od wylotu, gdy celujesz klawiaturą
 ## Rozmiar celownika (promień, ramiona, łuki, hitmarker i grubość linii) względem wersji 1.6: −30%.
@@ -203,10 +204,12 @@ func setup(p: CharacterBody2D, c: Node) -> void:
 	add_child(_fx)
 	_flash_light = Lights.make_light(Lights.radial(), 4.0, Color(1.0, 0.8, 0.45), 1.4, false)
 	_flash_light.enabled = false
+	_flash_light.brief = true
 	_flash_light.no_shadow = true                         # lufa tuż przy modelu (np. latarnia drezyny) rzucała jego wielki cień na całą ścianę
 	add_child(_flash_light)
 	_beam_light = Lights.make_light(Lights.radial(), 2.2, Color(0.55, 0.9, 1.0), 0.9, false)
 	_beam_light.enabled = false
+	_beam_light.brief = true
 	_beam_light.no_shadow = true
 	add_child(_beam_light)
 	ctrl.shot.connect(_on_shot)
@@ -500,6 +503,8 @@ func _update_flash_light(d: WeaponDef) -> void:
 			_flash_light.energy = d.flash_light * randf_range(0.45, 0.65)
 		else:
 			_flash_light.energy = d.flash_light * (_flash_t / (FLASH_TIME * (1.0 + d.flash_size / 12.0)))
+		if Settings.reduce_fx:
+			_flash_light.energy *= CALM_FLASH                   # seria oświetla otoczenie ok. 10 razy na sekundę
 
 # ---------------------------------------------------------------- promień, płomień, pętle
 
