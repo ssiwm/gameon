@@ -146,7 +146,7 @@ func _shots(model: String) -> void:
 	var masked := 0
 	var bag := Vector2i.ZERO
 	var blind := 0
-	var all := 0
+	var body := 0
 	var cost := 0
 	for flip: bool in [false, true]:
 		for pose: Array in POSES:
@@ -160,7 +160,7 @@ func _shots(model: String) -> void:
 					var t := Time.get_ticks_usec()
 					var hit: bool = e.add_wound(e._core_spot(Vector2(x, y), 0), 0, signf(x), true)
 					cost = maxi(cost, Time.get_ticks_usec() - t)
-					all += 1
+					body += 1
 					if not hit:
 						bad.append("%s, %s: kula (%d, %.1f) bez rany" % [pose[0], "w lewo" if flip else "w prawo", int(x), y])
 						continue
@@ -200,12 +200,11 @@ func _shots(model: String) -> void:
 				var head: Vector3 = (e._sk as Skeleton3D).global_transform * (e._gp(e._b["Head"]) as Transform3D).origin
 				if p.distance_to(head) > 0.27 or p.y < head.y - 0.12 or _near(skin, p) > 0.012:
 					bad.append("%s: rana głowy %.2f m od niej, %.2f m niżej" % [pose[0], p.distance_to(head), head.y - p.y])
-				all += 1
 				var under: bool = _hidden(gear, p) or _hidden(skin, p, 0.025)
 				blind += int(under)
 	_ok(bad.is_empty(), "%s: każda kula zostawia ranę na skórze na swojej wysokości, w głowę — na głowie %s" % [model, str(bad.slice(0, 5))])
 	_ok(blind == 0, "%s: ranę głowy widać z kamery w każdej pozie (bez %d z 12)" % [model, blind])
-	_ok(masked <= all / 40 and hidden <= all / 20, "%s: rany nie zasłania sprzęt (%d z %d) ani ręka (%d)" % [model, masked, all, hidden])
+	_ok(masked == 0 and hidden <= body / 18, "%s: rany nie zasłania sprzęt (%d z %d) ani ręka (%d)" % [model, masked, body, hidden])
 	_ok(bag.y == 0 and (sewn.is_empty() or bag.x > 0), "%s: krew nie wchodzi na torbę na maskę (%d wierzchołków torby w zasięgu krwi, pomalowanych %d)" % [model, bag.x, bag.y])
 	_ok(cost < 9000, "%s: najdroższa kula %.1f ms (cały test %.1f s)" % [model, cost / 1000.0, (Time.get_ticks_usec() - t0) / 1.0e6])
 	e.free()
@@ -286,22 +285,58 @@ func _life() -> void:
 	root.add_child(e)
 	e.setup("mimik")
 	_seq = 4
-	_step(e, "idle", {"hp_frac": 0.4})
+	_go(e, "idle", 0.2, {"hp_frac": 0.4})
 	_ok(e._pins.count() >= 2 and _painted(e) == Vector2i(2, 0), "dołączający widzi rannego z ranami (%d)" % e._pins.count())
 	e.free()
 	e = Enemy3D.new()
 	root.add_child(e)
 	e.setup("mimik")
 	_seq = 1
-	_step(e, "idle", {"hp_frac": 0.65, "hit_at": Vector2(5, -19), "hit_zone": Enemy3D.HIT_HEAD})
+	_go(e, "idle", 0.2, {"hp_frac": 0.65, "hit_at": Vector2(5, -19), "hit_zone": Enemy3D.HIT_HEAD})
 	_ok(e._pins.count() == 1 and e._pins.has_bone(e._b["Head"]), "dołączający, jedna kula w głowę: rana na głowie, a nie w stałym miejscu")
 	e.free()
+	# …po stronie, którą widzi kamera: przy pierwszej paczce model nie ma jeszcze pozy ani zwrotu
+	var lost := []
+	for m: String in MODELS:
+		for flip: bool in [false, true]:
+			for hit: Array in [[Vector2(5, -8), 0], [Vector2(-5, -13), 0], [Vector2(5, -19), Enemy3D.HIT_HEAD]]:
+				e = Enemy3D.new()
+				root.add_child(e)
+				e.set("life_seed", 11)
+				e.set("model_path", "res://art/char3d/mpfb/%s.glb" % m)
+				e.setup("mimik")
+				_seq = 1
+				_go(e, "idle", 0.35, {"hp_frac": 0.8, "hit_at": hit[0], "hit_zone": hit[1]}, flip)
+				if e._pins.count() != 1 or _hidden(_skin(e, _bodies), _where(e, 0), 0.04):
+					lost.append("%s %s %s" % [m, "w lewo" if flip else "w prawo", hit[0]])
+				e.free()
+	_ok(lost.is_empty(), "dołączający: ranę widać z kamery w sześciu modelach i obu zwrotach (bez %d z 36) %s" % [lost.size(), str(lost.slice(0, 4))])
 	e = Enemy3D.new()
 	root.add_child(e)
 	e.setup("mimik")
 	_step(e, "idle", {"disguised": true, "since_reveal": -1.0})
 	_ok(_painted(e) == Vector2i.ZERO, "dołączający do przebranego, który kiedyś dostał: czysty")
 	e.free()
+
+## Leżący trafiony w głowę według serwera (sama wysokość): rana na głowie tylko od jej strony, a od strony stóp tam, gdzie padła kula.
+func _lying_head() -> void:
+	for kind: Array in [["tech", "side"], ["miner", "curl"], ["res://art/char3d/mpfb/male_scav.glb", "downed"]]:
+		for flip: float in [1.0, -1.0]:
+			var c: Node3D = Corpse3D.new()
+			root.add_child(c)
+			c.build(kind[0], kind[1], 11, flip, true)
+			c.set_process(false)
+			c.rise(0.0, 0.0)
+			var head := signf(((c._sk as Skeleton3D).global_transform * (c._gp(c._b["Head"]) as Transform3D).origin).x - c.global_position.x)
+			var got := []
+			for side: float in [head, -head]:
+				c._clear_pins()
+				c._hit_seen = -1
+				c.track_rise({"hit_seq": 2, "alive": true, "hp_frac": 1.0})
+				c.track_rise({"hit_seq": 3, "alive": true, "hp_frac": 0.8, "hit_at": Vector2(side * 7.5, -4.0), "hit_from": side, "hit_zone": Enemy3D.HIT_HEAD})
+				got.append([c._pins.has_bone(c._b["Head"]), absf((_where(c, 0).x - c.global_position.x) / PX - side * 7.5) if c._pins.count() == 1 else INF])
+			_ok(got[0][0] and not got[1][0] and got[1][1] < 9.0, "%s %s: kula od strony stóp nie rani głowy leżącego (rana %.1f px od trafienia), od strony głowy tak" % [String(kind[0]).get_file(), kind[1], got[1][1]])
+			c.free()
 
 ## Trafiony na ziemi i w trakcie wstawania (corpse3d.gd): rana na widocznym ciele, potem w tym samym miejscu na modelu wroga.
 func _rise() -> void:
@@ -399,6 +434,7 @@ func _run() -> void:
 		_life()
 	if only in ["", "rise"]:
 		_rise()
+		_lying_head()
 	if only in ["", "shots"]:
 		for m: String in MODELS:
 			_shots(m)

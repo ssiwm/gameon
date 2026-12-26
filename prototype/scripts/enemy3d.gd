@@ -4544,6 +4544,8 @@ func _pins_update(delta: float) -> void:
 		_claws_update()
 	if _maw > 0 and _spec.has("maw_at"):
 		_maw_update()
+	if not _late_due.is_empty():
+		_late_step(delta)
 	if _pins == null or _pins.count() == 0:
 		return
 	_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
@@ -4884,10 +4886,36 @@ func _track_wounds(info: Dictionary, seq: int) -> void:
 	if bool(info.get("disguised", false)):
 		return                                       # kula i restart w jednej paczce: Mimik już znów udaje, więc jest czysty
 	if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
-		var zone := int(info.get("hit_zone", 0))
+		var zone := _wound_zone(info["hit_at"], int(info.get("hit_zone", 0)))
 		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
 	elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
-		_late_wounds(seq, info)
+		if _late_waits():
+			_late_due = {"n": seq, "t": 0.0}
+			_late_due.merge(info)
+		else:
+			_late_wounds(seq, info)
+
+## Strefa trafienia, z której wybiera się miejsce rany: leżące ciało (corpse3d.gd) nie ma głowy na całej długości.
+func _wound_zone(_at: Vector2, zone: int) -> int:
+	return zone
+
+## Ranny widziany pierwszy raz stoi jeszcze bez pozy i zwrotu, a Mimik zaraz przejmie strój i pozę udawanego gracza: z `wounds.last` rany czekają,
+## aż ciało stanie po swojemu na ekranie. Wybrane wcześniej wypadały po stronie, której nie widać z kamery.
+const LATE_WAIT := 0.1                       ## s na ekranie, zanim wiadomo, że nie będzie przejęcia stroju (view3d.gd `_take_disguise`)
+var _late_due := {}                          ## paczka, która czeka na swoje rany
+func _late_waits() -> bool:
+	return bool(_spec["wounds"].get("last", false))
+
+func _late_step(delta: float) -> void:
+	if _dead or _disguised:
+		_late_due = {}
+		return
+	_late_due["t"] += delta
+	if float(_late_due["t"]) < LATE_WAIT or _adopt_t < ADOPT_S or absf(_face) < 0.95:
+		return
+	var due := _late_due
+	_late_due = {}
+	_late_wounds(int(due["n"]), due)
 
 ## Ranny, którego ten gracz widzi pierwszy raz (dołączył w trakcie walki; SPEC `wounds.late`): miejsc dawnych trafień nie zna, więc rany siadają w stałych.
 const LATE := [Vector2(4.0, -17.0), Vector2(-3.0, -11.0), Vector2(3.0, -22.0), Vector2(4.0, -8.0), Vector2(-4.0, -19.0), Vector2(4.0, -13.0)]
@@ -4897,7 +4925,7 @@ func _late_wounds(hits: int, info: Dictionary) -> void:
 		return
 	var known := int(bool(_spec["wounds"].get("last", false)) and info.has("hit_at") and int(info.get("hit_zone", 0)) & HIT_FIELD == 0)
 	if known > 0:
-		var zone := int(info.get("hit_zone", 0))
+		var zone := _wound_zone(info["hit_at"], int(info.get("hit_zone", 0)))
 		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)
 	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())) - known:
 		add_wound(_core_spot(LATE[i], 0), 0, signf(LATE[i].x), true)
@@ -5529,6 +5557,7 @@ func _clear_pins() -> void:
 	if _pins != null:
 		_pins.clear(_wound_mats)
 		_pin_skin.clear()
+	_late_due = {}
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
 ## `zone` i `from_side` jak w `hit`; `from_side` liczy się tylko z SPEC `wounds.skull`.
@@ -9947,7 +9976,7 @@ var _neck_mats: Array[ShaderMaterial] = []   ## materiały z poprawką szyi (cha
 
 ## Udawany gracz `c3` (Char3D) z `rig` widoku: poza, wygląd, sprzęt. Broń z dłoni od razu spada.
 func take_over(c3: Node2D, side: float) -> void:
-	_morph_reset()
+	_morph_reset(false)                          # przebrany ran nie ma, więc te, które już są, dostał po demaskacji
 	_start_as(side)
 	take_look(c3._char_node)
 	adopt(c3._sk)
@@ -10469,7 +10498,7 @@ func gear_gone() -> void:
 			(m as MeshInstance3D).visible = false
 
 ## Restart misji: Mimik znów udaje — sprzęt na plecach, bez nakładki; leżący plecak znika.
-func _morph_reset() -> void:
+func _morph_reset(wounds := true) -> void:
 	_dressed = false
 	for w in _worn:
 		if is_instance_valid(w[0]):
@@ -10484,7 +10513,8 @@ func _morph_reset() -> void:
 	_hold_idle = 0.0
 	_hold_at = Vector2.ZERO
 	_hold_k.clear()
-	_clear_pins()
+	if wounds:
+		_clear_pins()
 	if _model != null:
 		for m in _model.find_children("*", "MeshInstance3D", true, false):
 			if String(m.name) in DROP_GEAR:
