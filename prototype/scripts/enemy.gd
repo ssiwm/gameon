@@ -523,7 +523,8 @@ func _slide() -> void:
 func _phys_tick(delta: float) -> void:
 	_flash = maxf(0.0, _flash - delta)
 	if not NoiseMgr.is_server():
-		global_position = _snaps.pos(_remote_pos, NAN, alive)   # droga z bufora stanów (net_snaps.gd); przyciąganie 0,35 na tik szło zrywami
+		# zasypiająca Ćma staje w gnieździe: przewidywanie ruchu niosło ją obok niego aż do następnej paczki (śpiąca wysyła co 1 s)
+		global_position = _snaps.pos(_remote_pos, NAN, alive and (active or not _def.has("moth")))   # droga z bufora stanów (net_snaps.gd); przyciąganie 0,35 na tik szło zrywami
 		while not _poses.is_empty() and not LagComp.view_t() < float(_poses[0][0]):
 			_pose_bits(_poses.pop_front())
 		_view_windup_remaining = maxf(0.0, _view_windup_remaining - delta)

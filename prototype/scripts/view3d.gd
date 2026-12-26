@@ -93,8 +93,15 @@ const ENEMY_MODELS_PER_FRAME := 1        ## nowe modele wrogów na klatkę poza 
 const ENEMY_RESCAN_EVERY := 30           ## klatki: zapasowy przegląd grup wrogów (`_sync_enemies`), poza tym tylko po dodaniu węzła z `view_info`
 const OFFSCREEN_ENEMY_EVERY := 4          ## wróg poza kadrem: pełna synchronizacja co tyle klatek (rozłożona po wrogach), z zebraną deltą
 const MOTH_CLEAR_PX := [4.0, 8.0, 14.0, 20.0]      ## px w dół i w bok: gdzie szukać wolnego miejsca nad gruntem (`_moth_free`)
-const MOTH_SEAT_S := 0.12                 ## s: ćma przechodzi z lotu na szkło latarki i z powrotem (`_moth_offset`)
-const MOTH_GLASS_R := 0.15                ## m: promień miejsc na szkle
+const MOTH_CATCH_S := 0.07                ## s: w tyle model ćmy nadrabia skok celu (`_moth_place`)
+const MOTH_JUMP_PX := 3.0                 ## px na klatkę 1/60 s: większy ruch celu niż ten i niż sam lot to skok; model nie nadrabia go szybciej
+const MOTH_HOP := Vector2(3.4, 0.62)      ## s cyklu na szkle i jego część w siadzie; reszta to podlot
+const MOTH_GLASS_R := Vector2(0.05, 0.11)       ## m od osi latarki: najbliższe i najdalsze miejsce na szkle, oprawie i broni za nią
+const MOTH_TOUCH := 0.25                  ## m do szkła: dopiero tak blisko ćma siada (poza i warstwa graczy)
+const MOTH_FAR_PX := 14.0                 ## px od środka gniazda: dalej śpiąca jest „odszczepieńcem”
+const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się od swojego punktu w gronie (`_moth_roost`)
+var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
+var _moth_lamps := {}                     ## gracz → jego latarka w tej klatce (`_moth_lamp`)
 const ENEMY_CULL_R := 3.5                ## m: promień sfery wroga przy teście kadru (`_sync_enemies`); bossowie ×3
 const MAX_LIGHTS := 14
 const MAX_BRIEF := 6                       ## krótkie błyski (`GameLight.brief`: strzały, wybuchy, zapalniki) ponad MAX_LIGHTS
@@ -2351,6 +2358,8 @@ static func clash_z(gap: float) -> float:
 
 ## Wrogowie z modelem 3D: model stoi na pozycji węzła 2D, poza z nazwy animacji sprite'a (`Body`), sprite'y 2D są przezroczyste.
 func _sync_enemies(delta: float) -> void:
+	_moth_lamps.clear()
+	_moth_clock += delta
 	_crate_grips.clear()
 	# model wroga kosztuje ok. 10–20 ms (scena GLB, szkielet, materiały): przy budowie mapy wszystkie naraz, w grze (finał 1.1 wypuszcza
 	# 6 wrogów w jednej klatce, gniazda, wędrowcy) najwyżej ENEMY_MODELS_PER_FRAME na klatkę
@@ -2446,11 +2455,11 @@ func _sync_enemies(delta: float) -> void:
 			st_skip["off_dt"] = 0.0
 			continue
 		var body := src.get_node_or_null("Body") as AnimatedSprite2D
-		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)
 		# zdarzenia z symulacji 2D → klipy modelu: śmierć (alive = false; węzeł jest tylko chowany), trafienie (błysk), atak (koniec zapowiedzi)
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
+		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)      # po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
 		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
 			e.queue_free()                                                     # Mimik zmienił przebranie (co-op ↔ solo, M9; dołączający przed pierwszą paczką): model od nowa w tym stroju
 			_enemies.erase(id)
@@ -2458,6 +2467,7 @@ func _sync_enemies(delta: float) -> void:
 			_resting_ids.erase(id)
 			_enemy_scan = true
 			continue
+		var kd := String(info["kind"])
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if _mimics.has(id):
@@ -2467,7 +2477,7 @@ func _sync_enemies(delta: float) -> void:
 				e.call("plates_now", info)                                 # Łupacz: wybuch rozbija płyty i zabija w tej samej chwili
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			var died := body.global_position if body != null else src.global_position
-			if st.has("moth_w"):
+			if st.has("moth_goal"):
 				# Ćma spada stamtąd, gdzie ją widać: w chwili ciosu symulacja jest już o krok zamachu dalej, a u klienta wraca do spóźnionej pozycji z sieci.
 				# Poza kadrem model stoi tam, gdzie widziano go ostatnio, więc tam liczy się symulacja
 				if e.visible:
@@ -2481,18 +2491,15 @@ func _sync_enemies(delta: float) -> void:
 			_resting_ids.erase(id)
 			st.erase("rested")
 			st.erase("lay")
-			if st.has("moth_w"):
-				_moth_layer(e, st, false)
-				for k in ["moth_w", "moth_seat", "moth_dead"]:
-					st.erase(k)
+			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
-		if String(info["kind"]) == "zerca":
+		if kd == "zerca":
 			_drag_info(src, info, st, enemy_dt)                            # ciągnie porwanego: przodem do niego, idzie tyłem (enemy3d.gd `_drag_to`)
 		var crate_grip_id := 0
 		var crate_grip_prog := 0.0
-		if alive and winding and int(info.get("sp", 0)) == 3 and String(info["kind"]) == "wolek":
+		if alive and winding and int(info.get("sp", 0)) == 3 and kd == "wolek":
 			var cname := String(info.get("throw_crate", ""))
 			if cname != "":
 				var target_prop := _find_prop_by_name(cname)
@@ -2504,7 +2511,7 @@ func _sync_enemies(delta: float) -> void:
 						crate_grip_prog = clampf(1.0 - float(info.get("windup_remaining", 0.0)) / wdur, 0.0, 1.0)
 					else:
 						info["throw_crate_rel"] = rel
-		if String(info["kind"]) == "stalker":
+		if kd == "stalker":
 			e.set("climb_sink", float(st.get("wade", 0.0)))                    # podpory na krawędzi schodzą pod taflę razem z ciałem (ST2.5)
 		e.call("motion_context", info)
 		e.call("track_hits", info)                                         # reakcja na każde trafienie (`hit_seq`, A6); bez licznika — na początek błysku
@@ -2535,15 +2542,15 @@ func _sync_enemies(delta: float) -> void:
 			_resting_ids.erase(id)
 			e.set("finished", true)
 		if not (show and near and not (not alive and bool(e.get("finished")))):
-			if alive and near and not show and e.visible and info["kind"] == "lupacz" and int(info["sp"]) == EnemyDefs.Mole.SP_UNDER:
+			if alive and near and not show and e.visible and kd == "lupacz" and int(info["sp"]) == EnemyDefs.Mole.SP_UNDER:
 				if e.call("burrow_sink", enemy_dt):
 					continue
 			if alive and near and not show and e.visible and e.call("fades") and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4; Żerca po posiłku: raport Zerca-AAA O8)
 			e.visible = false
-			if alive and bool(info.get("hidden", false)) and String(info["kind"]) == "lupacz":
+			if alive and bool(info.get("hidden", false)) and kd == "lupacz":
 				e.call("burrow_gone")
-			st["off"] = not dying and not (near and _mimics.has(id)) and not _decoys.has(id) and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
+			st["off"] = not dying and not (near and _mimics.has(id)) and not _decoys.has(id) and not src.is_in_group("boss") and kd != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
 		# biegną tylko zegary klipów i prędkości, więc po wejściu w kadr poza toczy się dalej. W walce na z1_m2 pozowano 46 wrogów
@@ -2551,23 +2558,26 @@ func _sync_enemies(delta: float) -> void:
 		var on_screen := _in_frustum(pos + Vector3(0.0, 1.2, 0.0), ENEMY_CULL_R * (3.0 if src.is_in_group("boss") else 1.0), planes)
 		e.visible = on_screen
 		e.set("skip_skeleton", not on_screen)
-		st["off"] = not on_screen and not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
+		st["off"] = not on_screen and not dying and not src.is_in_group("boss") and kd != "stalker"
 		stat_near += 1
 		stat_screen += 1 if on_screen else 0
 		SessionLog.screen_enemies += 1 if on_screen else 0
 		var sp_v2 = float(st.get("vx", 0.0))
-		var wades: bool = not ["cma", "nest", "vein", "leech"].has(String(e.get("kind")))
+		var moth := kd == "cma"                                        # rój to dziesiątki modeli: bez brodzenia, kroków i podpór stóp, których nie ma
+		var wades: bool = not moth and kd != "nest" and kd != "vein" and kd != "leech"
 		st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position) if wades else 0.0
-		if String(info["kind"]) == "stalker":
+		if kd == "stalker":
 			e.set("climb_sink", float(st["wade"]))
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
 		# Twardy wróg wchodzi w jego płaszczyznę, a gdy gracz przeciska się obok — ustępuje w głąb (gracz rysuje się zawsze przed wrogami)
-		if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("lanes"):
+		if moth:
+			st["cz"] = ENEMY_Z
+		elif (Enemy3D.SPEC.get(kd, {}) as Dictionary).has("lanes"):
 			var run := signf(pos.x - e.position.x)
 			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
 			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
 				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
-		elif String(info["kind"]) == "nest":
+		elif kd == "nest":
 			if not st.has("cz"):
 				st["cz"] = nest_z(src, get_tree().get_nodes_in_group("boss"))
 			if float(st["cz"]) > ENEMY_Z and (alive or float(e.get("_dead_t")) < NEST_FRONT_S):
@@ -2575,14 +2585,14 @@ func _sync_enemies(delta: float) -> void:
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
-		if String(info["kind"]) == "cma":
-			desired += _moth_offset(e, st, info, desired, enemy_dt)
+		if moth:
+			desired = _moth_place(e, src, st, info, desired, enemy_dt)
 		# Serwer po trafieniu natychmiast odsuwa Stalkera. Model najpierw pokazuje kontakt,
 		# potem płynnie odtwarza cofnięcie; klienci już interpolują pozycję symulacji.
 		# Tylko chwyt: gesty (odrzut, wabik, cios w barykadę) też są klipem „attack”, a model wlókłby się za ciałem i skakał na końcu gestu.
 		if st.has("ds"):
 			desired += Vector3((st["ds"] as Vector3).x * PX, -(st["ds"] as Vector3).y * PX, (st["ds"] as Vector3).z)      # chwyt i obrót pary (`_drag_info`)
-		if String(info["kind"]) == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "grab" \
+		if kd == "stalker" and NoiseMgr.is_server() and String(e.get("_clip")) == "attack" and String(e.get("_motion_name")) == "grab" \
 				and e.position.distance_to(desired) < 4.0:
 			var retreat_weight := 0.0 if bool(e.get("_contact_frame")) else 1.0 - exp(-14.0 * delta)
 			e.position = e.position.lerp(desired, retreat_weight)
@@ -2608,12 +2618,12 @@ func _sync_enemies(delta: float) -> void:
 			vy_now = (ypx - float(st["py"])) / enemy_dt
 		st["py"] = ypx
 		var xpx := body.global_position.x if body != null else src.global_position.x
-		var vx_now := GaitSpeed.update(st, xpx, enemy_dt)      # z drogi między krokami symulacji, nie z jednej klatki obrazu (gait_speed.gd)
+		var vx_now := 0.0 if moth else GaitSpeed.update(st, xpx, enemy_dt)      # z drogi między krokami symulacji, nie z jednej klatki obrazu (gait_speed.gd)
 		st["vx"] = lerpf(float(st.get("vx", 0.0)), vx_now, 0.5)
 		st["vy"] = lerpf(float(st["vy"]), vy_now, 0.45)
 		_estate[id] = st
 		var ground := {}
-		if alive and on_screen and absf(float(st["vy"])) < 55.0:
+		if alive and on_screen and not moth and absf(float(st["vy"])) < 55.0:
 			var probes: Dictionary = e.call("ground_probes")
 			var space := src.get_world_2d().direct_space_state
 			var reach: bool = e.call("edge_feet")
@@ -2638,29 +2648,29 @@ func _sync_enemies(delta: float) -> void:
 		e.set("ground_profile", ground)
 		e.set("lit", float(info.get("lit", 0.0)))                        # Ćma w snopie latarki świeci (enemy_moth.gd: view_extra)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
-		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st["gd"]))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
+		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st.get("gd", 0.0)))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
 		if broke and on_screen:
 			_priest_fx.shatter(id, info, e)                              # dopiero z pozą tej klatki: dłonie modelu sprzed niej mogły być gdzie indziej
 		if alive and bool(e.get("fx_on")):
 			_enemy_fx(e, src, body.flip_h, on_screen)
-		if alive and on_screen and not Settings.reduce_fx and String(info["kind"]) == "stalker":
+		if alive and on_screen and not Settings.reduce_fx and kd == "stalker":
 			_damp_node().follow(e, _damp_cfg(), enemy_dt, winding)
-		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("spit_fx"):
-			_damp_node().spit(e, (Enemy3D.SPEC[String(info["kind"])] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
+		elif alive and on_screen and not Settings.reduce_fx and (Enemy3D.SPEC.get(kd, {}) as Dictionary).has("spit_fx"):
+			_damp_node().spit(e, (Enemy3D.SPEC[kd] as Dictionary)["spit_fx"], enemy_dt, bool(e.call("drools")))      # Trzosek: ślina w postawie bojowej
 		if dying:
-			if e.call("take_death_contact") and (corpse_heard(String(info["kind"]), on_screen) or String(info["kind"]) == "leech"):
+			if e.call("take_death_contact") and (corpse_heard(kd, on_screen) or kd == "leech"):
 				var feet := body.global_position + Vector2.DOWN * float(e.call("death_drop")) / Level3D.PX
-				if String(info["kind"]) == "leech":
+				if kd == "leech":
 					_leech_fall(e, src, on_screen)
 				else:
-					_corpse_sound(String(info["kind"]), feet)
+					_corpse_sound(kd, feet)
 			if not on_screen or bool(e.get("finished")):
 				if _resting_ids.has(id):
 					e.call("shorten_corpse")
 					_resting_ids.erase(id)
 			elif bool(e.get("_death_rest")) and not bool(st.get("rested", false)):
 				st["rested"] = true
-				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz", "zerca"] else 4.0)
+				e.set("corpse_hold", 6.0 if kd in ["wolek", "rzeznik", "lupacz", "zerca"] else 4.0)
 				_resting_ids.append(id)
 				if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("corpse_hold"):
 					e.set("corpse_hold", float(Enemy3D.SPEC[String(info["kind"])]["corpse_hold"]))      # czas z danych modelu (Kapłan: 6 s jak inne duże ciała)
@@ -13366,26 +13376,126 @@ func _torch_at(p: Node2D, d: Vector3) -> Vector3:
 	var up_px := FLASH_UP_PX * (0.62 if bool(p.get("crouching")) else 1.0)
 	return Level3D.px_to_m(_vis_pos(p) + Vector2(0.0, -up_px)) + d * 0.35 - Vector3(0.0, 0.0, 0.2)
 
-## Przesunięcie modelu Ćmy względem symulacji [m]: siedząca trzyma się szkła prawdziwego reflektora (`_torch_at`), a nie punktu światła 2D, który
-## nie zna brodzenia (`wade`): u gracza stojącego w wodzie rój wisiał pół metra nad bronią. Rysuje ją wtedy warstwa graczy, inaczej broń zasłaniałaby rój. Zabita
-## opada z miejsca, w którym było ją widać (`moth_dead`).
-func _moth_offset(e: Node3D, st: Dictionary, info: Dictionary, at: Vector3, dt: float) -> Vector3:
+## Miejsce modelu Ćmy [m] dla celu `at` z symulacji: siedząca trzyma się szkła prawdziwego reflektora (`_torch_at`), a nie punktu światła 2D, który
+## nie zna brodzenia (`wade`): u gracza stojącego w wodzie rój wisiał pół metra nad bronią. Rysuje ją wtedy warstwa graczy, inaczej broń
+## zasłaniałaby rój. Część siedzi i chodzi po szkle, reszta podlatuje tuż przed nim (`MOTH_HOP`). Jedzie sztywno z latarką, więc obrót i zamach
+## gracza nie ciągną roju przez jego ciało. Skok celu (siadanie, odlot, zaśnięcie) model nadrabia w ułamku sekundy i do końca dolotu leci w warstwie
+## świata: u klienta stan „siedzi” wyprzedza pozycję o drogę przez sieć. Zabita opada z miejsca, w którym było ją widać (`moth_dead`).
+func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: Vector3, dt: float) -> Vector3:
 	if not bool(info["alive"]):
-		return (st["moth_dead"] as Vector3) - Vector3(0.0, float(e.call("death_drop")), 0.0) - at if st.has("moth_dead") else Vector3.ZERO
+		for k in ["moth_goal", "moth_rest", "moth_host"]: st.erase(k)          # ożywiona po restarcie zaczyna u siebie, bez drogi od miejsca śmierci
+		return (st["moth_dead"] as Vector3) - Vector3(0.0, float(e.call("death_drop")), 0.0) if st.has("moth_dead") else at
+	var no := int(info.get("seat", 0))
+	var own := fposmod(float(no) * 0.618034, 1.0)
 	var p = info.get("glass")
 	var on: bool = p != null and is_instance_valid(p)
-	_moth_layer(e, st, on)
-	var w := move_toward(float(st.get("moth_w", 0.0)), 1.0 if on else 0.0, dt / MOTH_SEAT_S)
-	if not on and not bool(info.get("awake", true)):
-		w = 0.0                                                      # restart misji: wisi od razu u siebie, a nie dojeżdża ze szkła
-	st["moth_w"] = w
+	var asleep := not on and not bool(info.get("awake", true))
+	var t := float(st.get("moth_t", 0.0)) + dt
+	st["moth_t"] = t
+	var goal := at
+	var sit := 0.0
+	var up := Vector3.ZERO
+	var base := Vector3.ZERO
+	var d := Vector3.RIGHT
 	if on:
-		var a := float((p.get("_beam") as Node2D).global_rotation) if p.get("_beam") != null else 0.0
+		var lamp := _moth_lamp(p)
+		d = lamp[0]
+		var side := Vector3(-d.y, d.x, 0.0)
+		base = lamp[1]
+		var u := fposmod(_moth_clock / MOTH_HOP.x + float(no % 12) / 12.0, 1.0)
+		var hop := sin(PI * (u - MOTH_HOP.y) / (1.0 - MOTH_HOP.y)) if u > MOTH_HOP.y else 0.0      # rozłożone po numerze: zawsze kilka w powietrzu
+		st["moth_hop"] = hop
+		sit = 1.0 - smoothstep(0.0, 0.25, hop)
+		var turn := own * TAU + 0.5 * sin(t * lerpf(0.5, 1.1, own) + own * 7.0)
+		var out := side * sin(turn) + Vector3(0.0, 0.0, absf(cos(turn)))      # od strony kamery: za bronią nie byłoby jej widać
+		var back := fposmod(own * 3.37, 1.0)                            # od szkła po oprawę i broń: na samym szkle dwanaście ćm to jedna plama
+		up = (d * (1.0 - back) + out * back).normalized()
+		goal = base + out * lerpf(MOTH_GLASS_R.x, MOTH_GLASS_R.y, fposmod(own * 7.13, 1.0)) + d * lerpf(0.03, -0.32, back) + Vector3(0.0, 0.0, 0.05)
+		goal += (d * lerpf(0.10, 0.24, own) + out * 0.10 + side * 0.09 * sin(t * 9.0 + own * 20.0) + Vector3(0.0, 0.0, 0.07 * sin(t * 7.0 + own * 11.0))) * hop
+		var walk := turn + own * 5.0 + 0.8 * sin(t * 0.7 + own * 13.0)
+		var along := side * sin(walk) + Vector3(0.0, 0.0, 1.0) * cos(walk) + d * back * cos(walk * 1.3)
+		e.set("moth_fwd", along - up * along.dot(up))
+	elif asleep:
+		if not st.has("moth_roost"):
+			st["moth_roost"] = _moth_roost(src, own)
+		goal += st["moth_roost"] as Vector3
+	var rest: Vector3 = st.get("moth_rest", Vector3.ZERO)
+	var step: Vector3 = goal - (st.get("moth_goal", goal) as Vector3)
+	var host: int = p.get_instance_id() if on else 0
+	var rode: bool = on and int(st.get("moth_host", 0)) == host and bool(st.get("moth_on", false))          # siedziała już na tej samej latarce; dolatująca leci sama
+	if rode:
+		# przesunięcie i obrót latarki niosą siedzącą sztywno; własnym ruchem jest tylko reszta
+		var spin := (st["moth_d"] as Vector3).signed_angle_to(d, Vector3.BACK)
+		step = goal - base - ((st["moth_goal"] as Vector3) - (st["moth_base"] as Vector3)).rotated(Vector3.BACK, spin)
+		rest = rest.rotated(Vector3.BACK, spin)
+		if absf(spin) > 0.001:
+			e.call("moth_turn", spin)
+	st["moth_host"] = host
+	st["moth_goal"] = goal
+	st["moth_base"] = base
+	st["moth_d"] = d
+	var reset := int(info.get("reset", 0))
+	var fresh := reset != int(st.get("moth_reset", reset))
+	st["moth_reset"] = reset
+	# symulacja rusza ćmę co krok fizyki, więc przy szybszym obrazie jej ruch przychodzi całym krokiem w jednej klatce
+	var frames := maxf(dt * 60.0, 1.0)
+	var fly := float(info.get("fly", 0.0)) * maxf(dt, 1.0 / 60.0) + 1.0
+	var moved := step.length()
+	if fresh:
+		rest = Vector3.ZERO                                          # restart misji: od razu u siebie
+		e.set("moth_snap", true)
+	elif moved > maxf(MOTH_JUMP_PX * minf(frames, 1.5), fly) * PX:
+		rest = rest - step if moved < 4.0 else Vector3.ZERO
+		moved = 0.0
+	if rest != Vector3.ZERO:
+		# własny ruch i nadrabianie razem mieszczą się w tym, co wolno
+		rest = rest.move_toward(rest * exp(-dt / MOTH_CATCH_S), maxf(maxf(MOTH_JUMP_PX * frames, fly) * PX * 0.95 - moved, 0.3 * frames * PX))
+	st["moth_rest"] = rest
+	var left := rest.length()
+	var there := on and (rode or left < MOTH_TOUCH)
+	_moth_layer(e, st, there)
+	e.set("moth_up", up if there else Vector3.ZERO)
+	e.set("moth_sit", sit * (1.0 - smoothstep(MOTH_TOUCH * 0.4, MOTH_TOUCH, left)) if there else 0.0)
+	return goal + rest
+
+## Miejsce śpiącej w gronie, liczone raz [m od punktu w symulacji]: rząd co 2 px zbija się w nierówne grono, a dwie skrajne (znaczniki
+## na mapie, 24 px od środka) przysuwają się do niego. Mnożnik 6 daje najrówniejsze grono: przerwa do 0,3 m w każdym gnieździe. Tylko pod tym
+## samym stropem: nad krawędzią szybu albo przy uskoku zostaje bliżej swojego punktu. W komorze strefy kopania punkty są na zmianę 3 i 6 px pod
+## stropem, a brzeg skały od strony kamery zachodzi na niego: wszystkie wiszą tuż pod tym brzegiem, ani w powietrzu, ani za skałą.
+func _moth_roost(src: Node2D, own: float) -> Vector3:
+	var space := src.get_world_2d().direct_space_state
+	var x := (fposmod(own * 6.0, 1.0) - 0.5) * 2.0 * MOTH_ROOST_PX
+	var home: Vector2 = src.get("_home")
+	var nest := int(src.get_meta("nest", 0))
+	if nest > 0 and not src.has_meta("chamber"):
+		var mid := 0.0
+		var n := 0
+		for m in get_tree().get_nodes_in_group("moths"):
+			if int(m.get_meta("nest", 0)) == nest:
+				mid += (m.get("_home") as Vector2).x
+				n += 1
+		var far := mid / maxf(n, 1.0) - home.x
+		if absf(far) > MOTH_FAR_PX:
+			x += clampf(far * 0.6, -15.0, 15.0)
+	var ys: Array[float] = []
+	for k in [0.0, 0.25, 0.5, 0.75, 1.0]:
+		var from := home + Vector2(x * k, 2.0)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), 1))
+		ys.append(float((hit["position"] as Vector2).y) if not hit.is_empty() else INF)
+	var same := 0
+	while same < 4 and is_equal_approx(ys[same + 1], ys[0]): same += 1
+	x *= same * 0.25
+	var up := clampf(home.y - ys[0] - 3.5, -3.0, 6.0) if src.has_meta("chamber") and ys[0] != INF else 0.0
+	return Vector3(x * PX, up * PX - 0.012 * fposmod(own * 9.7, 1.0), (fposmod(own * 5.7, 1.0) - 0.5) * 0.42)
+
+## Latarka gracza `p`, wspólna dla całego roju i liczona raz na klatkę: kierunek snopa i wylot (`_torch_at`) [m].
+func _moth_lamp(p: Node2D) -> PackedVector3Array:
+	if not _moth_lamps.has(p):
+		var beam = p.get("_beam")
+		var a := float((beam as Node2D).global_rotation) if beam != null else 0.0
 		var d := Vector3(cos(a), -sin(a), 0.0)
-		var slot: Vector2 = info.get("slot", Vector2.ZERO)
-		st["moth_seat"] = _torch_at(p, d) + Vector3(-d.y, d.x, 0.0) * slot.y * MOTH_GLASS_R + Vector3(0.0, 0.0, slot.x * MOTH_GLASS_R + 0.05) \
-				+ d * 0.06 * sin(slot.angle() * 3.0) - at                  # szkło widać z boku: bez rozstawu wzdłuż snopa rój był pionową kreską
-	return (st.get("moth_seat", Vector3.ZERO) as Vector3) * smoothstep(0.0, 1.0, w)
+		_moth_lamps[p] = PackedVector3Array([d, _torch_at(p, d)])
+	return _moth_lamps[p]
 
 ## Warstwa rysowania Ćmy: na szkle razem z graczami, w locie i po śmierci ze światem.
 func _moth_layer(e: Node3D, st: Dictionary, on: bool) -> void:

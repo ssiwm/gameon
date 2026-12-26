@@ -3515,7 +3515,7 @@ func _wake_chamber(at: Vector2) -> void:
 	var n := 0
 	for m in get_tree().get_nodes_in_group("moths"):
 		if m.get_parent() == get_parent() and String(m.get_meta("chamber", "")) == String(name) and bool(m.alive):
-			m.wake("dig")
+			m._beh.stir("dig", at)                                # falą jak gniazdo z mapy (enemy_moth.gd)
 			n += 1
 	SessionLog.note_dig(String(name), "chamber")
 	SessionLog.event("dig_chamber", {"zone": String(name), "moths": n, "kind": chamber_kind, "map": map_key})

@@ -1,13 +1,17 @@
 extends SceneTree
-## Ćma w sieci (raport Cma-AAA etap 1): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
+## Ćma w sieci (raport Cma-AAA etapy 1 i 2): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
 ##  - u hosta, u klienta i u dołączającego model każdej ćmy trzyma się w biegu prawdziwego SpotLight3D tej latarki (dawniej u klienta ciągnęły się
 ##    ok. metra za bronią), a pozycja w symulacji jest przy szkle;
 ##  - przesłonięcie szkła (`moth_cover`) jest pełne u hosta i u klienta przez cały bieg;
 ##  - trzeci proces (`--late`) dołącza, gdy rój już siedzi: widzi go na tej samej latarce i to samo przesłonięcie;
 ##  - klient tnie w biegu od roju: serwer rozlicza cios od ciała, więc jeden cios zabija cały rój; po restarcie rój siada znowu;
+##  - restart misji z żywym rojem na szkle: u klienta każda ćma od razu śpi w gnieździe, bez drogi przez mapę;
+##  - zwykłe zaśnięcie: u klienta żadna nie przelatuje obok gniazda;
 ##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
 ## Uruchamia `test_net_session.sh`.
-const GLASS_MAX := 0.30        ## m od wylotu do środka ćmy
+const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
+const HOP_MAX := 0.55          ## …i tej w podlocie
+const PX := 1.8 / 22.0
 const CUTS := 8                ## ciosy klienta w biegu, na przemian od roju i na rój
 const PX_MAX := 4.0            ## px w symulacji (szkło ma promień 2 px)
 var _failed := false
@@ -94,6 +98,7 @@ func _reach(p: Node2D, feet: Vector2) -> void:
 ## Jedna klatka: jak daleko od wylotu prawdziwego reflektora gracza `p` są modele i od jego latarki w symulacji pozycje ćm.
 var _cutting := false                                       ## ciosy klienta: rój ginie, wstaje i siada od nowa, więc bez pomiaru
 var _worst := 0.0
+var _hop := 0.0
 var _far := 0.0
 var _seen := 0
 func _measure(p: Node2D) -> void:
@@ -108,7 +113,9 @@ func _measure(p: Node2D) -> void:
 		if int(e._sp) != 3: continue
 		var pair: Array = v._enemies.get(e.get_instance_id(), [])
 		if pair.size() < 2 or not is_instance_valid(pair[1]) or not (pair[1] as Node3D).visible: continue
-		_worst = maxf(_worst, (pair[1] as Node3D).position.distance_to(lamp))
+		var far := (pair[1] as Node3D).position.distance_to(lamp)
+		if float(pair[1].moth_sit) > 0.99: _worst = maxf(_worst, far)
+		else: _hop = maxf(_hop, far)
 		_seen += 1
 	if not root.get_node("NoiseMgr").is_server(): _reach(p, p.view_pos())
 
@@ -120,7 +127,7 @@ func _beside(p: Node2D) -> void:
 			q.velocity = Vector2.ZERO
 
 func _glass(who: String) -> void:
-	_check(_seen > 300 and _worst <= GLASS_MAX, "%s: w biegu modele trzymają się wylotu reflektora (najdalej %.2f m, %d próbek)" % [who, _worst, _seen])
+	_check(_seen > 300 and _worst > 0.0 and _worst <= GLASS_MAX and _hop <= HOP_MAX, "%s: w biegu modele trzymają się wylotu reflektora (siedzące najdalej %.2f m, w podlocie %.2f m, %d próbek)" % [who, _worst, _hop, _seen])
 	_check(_far <= PX_MAX, "%s: w biegu pozycje przy szkle (najdalej %.1f px)" % [who, _far])
 
 func _host() -> void:
@@ -138,6 +145,7 @@ func _host() -> void:
 	var low := [12]
 	var cuts: Array[int] = []
 	var cut_ms := [0]
+	var again := [false]
 	_beside(who)
 	who = null
 	await create_timer(0.4).timeout
@@ -152,6 +160,9 @@ func _host() -> void:
 				cuts.append(nest.filter(func(e) -> bool: return not e.alive).size())
 				for e in nest: e.reset_enemy()
 				cut_ms[0] = 0
+		if cuts.size() == CUTS and not bool(p.flashlight) and not again[0]:          # klient zgasił latarkę po ostatnim ciosie: restart, póki rój siedzi
+			again[0] = true
+			for e in nest: e.reset_enemy()
 		if bool(p.flashlight) and not _cutting:
 			low[0] = mini(low[0], int(p.moth_cover))
 		return false, 90.0)
@@ -181,7 +192,7 @@ func _client() -> void:
 	var x := Vector2(INF, -INF)
 	var t0 := Time.get_ticks_msec()
 	var joined := 0
-	while Time.get_ticks_msec() - t0 < 5000 or (Time.get_ticks_msec() - t0 < 50000 and (joined == 0 or Time.get_ticks_msec() - joined < 9000)):
+	while Time.get_ticks_msec() - t0 < 5000 or (Time.get_ticks_msec() - t0 < 80000 and (joined == 0 or Time.get_ticks_msec() - joined < 9000)):
 		if joined == 0 and get_nodes_in_group("players").size() >= 3: joined = Time.get_ticks_msec()
 		var right := (Time.get_ticks_msec() - t0) % 2000 < 1000
 		if right: Input.action_press("move_right"); Input.action_release("move_left")
@@ -206,6 +217,52 @@ func _client() -> void:
 		for k in ["move_left", "move_right"]: Input.action_release(k)
 		await create_timer(0.6).timeout
 	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
+	await _restart(p, nest)
+	p.flashlight = true
+	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
+	await _doze(p, nest)
+	p.flashlight = true
+	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
+
+## Zwykłe zaśnięcie po zgaszeniu latarki: u klienta ćma dolatuje do gniazda i zostaje, a nie przelatuje obok i wisi tam do następnej paczki.
+func _doze(p: Node2D, nest: Array) -> void:
+	var at := {}
+	var past := 0.0
+	p.flashlight = false
+	var end := Time.get_ticks_msec() + 16000
+	var done := 0
+	while Time.get_ticks_msec() < end and (done == 0 or Time.get_ticks_msec() - done < 1200):
+		await process_frame
+		for e in nest:
+			if e.active: continue
+			if not at.has(e): at[e] = Time.get_ticks_msec()
+			if Time.get_ticks_msec() - int(at[e]) > 400: past = maxf(past, e.global_position.distance_to(e._home))          # obraz jest spóźniony o ok. 0,1 s
+		if done == 0 and at.size() == 12: done = Time.get_ticks_msec()
+	_check(done > 0 and past < 1.0, "klient: 0,4 s po zaśnięciu każda wisi w gnieździe (śpi %d, najdalej %.1f px)" % [at.size(), past])
+
+## Host cofa żywy rój do gniazda: model każdej ćmy od pierwszej narysowanej klatki snu wisi u siebie.
+func _restart(p: Node2D, nest: Array) -> void:
+	var v := _m.get_node("View3D")
+	var was := {}
+	var slept := {}
+	var near := INF
+	var worst := 0.0
+	p.flashlight = false
+	var end := Time.get_ticks_msec() + 6000
+	while Time.get_ticks_msec() < end and slept.values().count(4) < 12:
+		await process_frame
+		for e in nest:
+			var mo: Node3D = v._enemies[e.get_instance_id()][1]
+			var at := Vector2(mo.position.x, -mo.position.y)
+			if e.active:
+				was[e] = at.distance_to(e._home * PX)
+				continue
+			slept[e] = mini(int(slept.get(e, 0)) + 1, 4)
+			if slept[e] < 2: continue                             # stan przyszedł w tej klatce, widok rysuje go dopiero pod koniec
+			var roost: Vector3 = v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
+			near = minf(near, float(was.get(e, 0.0)))
+			worst = maxf(worst, at.distance_to(e._home * PX + Vector2(roost.x, -roost.y)))
+	_check(slept.values().count(4) == 12 and near > 3.0 and worst < 0.05, "klient: po restarcie rój ze szkła od razu śpi w gnieździe (śpi %d, było co najmniej %.1f m, teraz najdalej %.2f m)" % [slept.size(), near, worst])
 
 func _late() -> void:
 	var who: Node2D = null

@@ -882,26 +882,21 @@ const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## ob
 const LEECH_FLARE_EDGE := "abs(dot(normalize(v_out + vec3(0.0, 0.0, 1.0e-4)), VIEW)), 6.0) * (1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0)) * smoothstep(0.0, 0.4, dot(NORMAL, normalize(v_out + vec3(0.0, 0.0, 1.0e-4)))) * texture(orm_tex, UV).r * (1.0 - tail)"      ## …liczoną od osi ciała (`leech_skin.gd rim`): świeci obrys, a nie krawędzie płyt, fałdy ani gardło (tam skóra patrzy ku osi)
 const DEFORM := {
 	"cma": """
-uniform float wing = 0.0;               // kąt machnięcia (°): skrzydła po obu stronach wychylają się w przeciwne strony wokół pionu
+uniform float wing = 0.0;               // kąt skrzydeł (°): 0 płasko, + w stronę grzbietu; oś zawiasu wzdłuż tułowia
+// Model: rozpiętość w x, tułów wzdłuż y (głowa w górę), grzbiet w stronę −z. Do 1.7.1098 zawias szedł w poprzek (po z): skrzydła stały, a zgniatał się tułów.
+vec3 flap(vec3 v, float c, float s) {
+	return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s);
+}
 void vertex() {
-	vec3 b = vec3(VERTEX.x, -VERTEX.z, VERTEX.y);
-	float w = smoothstep(0.012, 0.045, abs(b.y));
-	float a = radians(wing) * w * (b.y > 0.0 ? 1.0 : -1.0);
+	float side = VERTEX.x >= 0.0 ? 1.0 : -1.0;
+	float a = radians(wing) * side * smoothstep(0.018, 0.045, abs(VERTEX.x));
 	float c = cos(a);
 	float s = sin(a);
-	float hinge = 0.025 * sign(b.y);
-	float span = b.y - hinge;
-	b = vec3(b.x, hinge + span * c - b.z * s, span * s + b.z * c);
-	VERTEX = vec3(b.x, b.z, -b.y) + rag_offset(VERTEX);
-	vec3 n = vec3(NORMAL.x, -NORMAL.z, NORMAL.y);
-	n = vec3(n.x, n.y * c - n.z * s, n.y * s + n.z * c);
-	NORMAL = normalize(vec3(n.x, n.z, -n.y));
-	vec3 t = vec3(TANGENT.x, -TANGENT.z, TANGENT.y);
-	t = vec3(t.x, t.y * c - t.z * s, t.y * s + t.z * c);
-	TANGENT = normalize(vec3(t.x, t.z, -t.y));
-	vec3 bn = vec3(BINORMAL.x, -BINORMAL.z, BINORMAL.y);
-	bn = vec3(bn.x, bn.y * c - bn.z * s, bn.y * s + bn.z * c);
-	BINORMAL = normalize(vec3(bn.x, bn.z, -bn.y));
+	vec3 hinge = vec3(0.022 * side, 0.0, -0.008);
+	VERTEX = hinge + flap(VERTEX - hinge, c, s) + rag_offset(VERTEX);
+	NORMAL = normalize(flap(NORMAL, c, s));
+	TANGENT = normalize(flap(TANGENT, c, s));
+	BINORMAL = normalize(flap(BINORMAL, c, s));
 }
 """,
 	"nest": """
@@ -1120,7 +1115,22 @@ const HEED_PITCH := 35.0                   ## ° najwyżej w górę / w dół
 var _heed_w := 0.0
 var _heed_rel := Vector2.ZERO
 var _heed_bones := []                      ## [szyja, głowa] (−1 = brak); liczone raz
-var _wing_ph := 0.0                        ## faza machania skrzydeł Ćmy [cykle]
+var _wing_ph := -1.0                       ## faza machania skrzydeł Ćmy [cykle]; < 0 — jeszcze bez fazy z ziarna osobnika
+## Ćma na szkle latarki (view3d.gd `_moth_place`): `moth_sit` 0..1 — siedzi (skrzydła przygaszone) albo podlatuje, `moth_up` — od szkła, `moth_fwd` — dokąd idzie.
+var moth_sit := 0.0
+var moth_up := Vector3.ZERO
+var moth_fwd := Vector3.ZERO
+var _moth_q := Quaternion.IDENTITY         ## ułożenie ciała w świecie
+var _moth_v := Vector3.ZERO                ## wygładzona prędkość modelu [m/s]
+var _moth_at := Vector3.INF
+var moth_snap := false:                    ## pierwsza poza po przerwie (spoza kadru, po restarcie): od razu właściwa, bez obracania się na oczach gracza
+	set(v):
+		if v:                                  # prędkość sprzed przerwy ustawiłaby lecącą tyłem do kierunku lotu
+			_moth_at = Vector3.INF
+			_moth_v = Vector3.ZERO
+		moth_snap = v
+var _moth_c := 0.0                         ## wysokość środka ciała w ramce [m]
+var _moth_own := PackedFloat32Array()      ## cechy osobnika 0..1 (faza i tempo skrzydeł, poza, drgnięcia); stałe, więc liczone raz
 var _motion_name := ""
 var _motion_pending := ""
 var _motion_weight := 0.0
@@ -4412,7 +4422,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			_leech.face(flip)                              # obraca się sama wokół pionu, przodem do kamery
 		# gniazdo nie ma przodu i ma materiał dwustronny: w odbiciu lustrzanym silnik brał przód za tył, więc trzy z czterech gniazd na 1.3 były
 		# oświetlone od środka, a ich pory nie świeciły
-		scale.x = -1.0 if flip and not _spec.has("rig") and _leech == null and kind != "nest" else 1.0
+		scale.x = -1.0 if flip and not _spec.has("rig") and _leech == null and kind != "nest" and kind != "cma" else 1.0      # Ćma obraca się w stronę lotu (`_moth_aim`)
 	_sp = sp
 	if _spec.get("crash", false):
 		_crash_step(delta)
@@ -4426,7 +4436,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	# podparciu IK — do 1.7.854 każdy pełzacz w `sleep` odwracał się w powietrzu (ENEMY_POLISH_PLAN.md E1)
 	var hangs: bool = bool(_spec.get("crawler", false)) and bool((EnemyDefs.DEFS.get(kind, {}) as Dictionary).get("hang", false))
 	var hang: bool = (anim == "sleep" or (_climb_on and hangs)) and not _dead and (hangs or String(_spec.get("deform", "")) == "cma")
-	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, delta / 0.30)
+	_inv_w = move_toward(_inv_w, 1.0 if hang else 0.0, INF if moth_snap or (kind == "cma" and _t <= delta) else delta / 0.30)
 	var released := hangs and _hang_seen and not hang and not _dead
 	_hang_seen = hang
 	if released:
@@ -4659,6 +4669,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_skipped = true
 		if _dead:                                     # zwłoki wracają w kadr: broń od razu leży, nie dochodzi z pozy sprzed przerwy
 			_rest_anew()
+		moth_snap = kind == "cma"
 		_prev_anim = anim
 		return
 	if _spec.has("flare"):
@@ -7292,9 +7303,9 @@ func _capture_death_pose() -> void:
 		_death_pos.append(_sk.get_bone_pose_position(i))
 
 ## Ragdoll od tej chwili śmierci (`_rag_t0`): pchnięcie `kick` w układzie wroga, promienie ze skóry bieżącej pozy (`_fit_ragdoll`).
-## Pijawka go nie ma: osuwa się do wody pozami kręgosłupa.
+## Pijawka go nie ma: osuwa się do wody pozami kręgosłupa. Ćma też nie: ugięcie miękkiej bryły jest stałe (ok. 3 cm), czyli pół jej tułowia, i wbijało głowę w grunt.
 func _start_ragdoll(kick: Vector3) -> void:
-	if _leech != null:
+	if _leech != null or kind == "cma":
 		return
 	var soft: bool = _spec.has("deform")
 	_ragdoll = Ragdoll.new(kind, null if soft else _sk, kick, _model_h * _scale, null if soft else rag_space)
@@ -7541,6 +7552,10 @@ func _fit_ragdoll() -> void:
 ## Powrót do życia (respawn / reset wroga).
 func revive() -> void:
 	_paw_at = -1.0
+	moth_snap = kind == "cma"
+	moth_sit = 0.0
+	moth_up = Vector3.ZERO
+	moth_fwd = Vector3.ZERO
 	if _wolf != null:
 		_wolf = WolfMotion.new(self)
 	if _blind != null:
@@ -7992,14 +8007,16 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 		"cma":
 			# machanie z własnego zegara (klatki sprite'a „idle” dawały kilka machnięć na sekundę — ćma wyglądała na ociężałą); szybki
 			# ruch w dół, wolniejszy powrót; śpiąca składa skrzydła
-			_wing_ph = fmod(_wing_ph + delta * (WING_HZ_FAST if _sp != 0 else WING_HZ), 1.0)
-			var stroke := sin(_wing_ph * TAU + 0.6 * sin(_wing_ph * TAU))
-			prm["wing"] = 6.0 + 34.0 * stroke if anim == "idle" else 70.0
+			if _wing_ph < 0.0:
+				_moth_own.clear()
+				for k in 7: _moth_own.append(_vary_pick(31 + k))
+				_wing_ph = _moth_own[0]                                 # każda ćma ma własną fazę i tempo, rój nie macha równo
+			_wing_ph = fmod(_wing_ph + delta * (WING_HZ_FAST if _sp != 0 else WING_HZ) * lerpf(0.86, 1.14, _moth_own[1]), 1.0)
+			prm["wing"] = _moth_wing(anim)
 			prm["lit"] = lit * LIT_GLOW
-			# wisi do góry nogami pod górną krawędzią ramki (sleep) albo leci wyśrodkowana w pionie; przy budzeniu płynny obrót wokół osi ciała
-			var iw := smoothstep(0.0, 1.0, _inv_w)
-			_pivot.rotation = Vector3(PI * iw, 0.0, 0.0)
-			_pivot.position.y = lerpf(fh * 0.5 - _model_h * _scale * 0.5, fh, iw)
+			# wisi brzuchem do stropu pod górną krawędzią ramki (sleep) albo leci pośrodku ramki; obrót przy pobudce prowadzi `_moth_aim`
+			_moth_c = lerpf(fh * 0.5, fh - MOTH_BELLY * _scale, smoothstep(0.0, 1.0, _inv_w))
+			_moth_aim(delta)
 		"nest":
 			_pivot.rotation.y = deg_to_rad(float(NEST_YAW[posmod(int(global_position.x / PX / 16.0), NEST_YAW.size())])) - rotation.y
 			# faza poświaty z nest.gd, nie klatki arkusza: `pulse` to jedyna animacja gniazda, więc jest ustawiona od razu, a `Sprites.play`
@@ -8067,10 +8084,10 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 			"cma":
 				# drogę do gruntu ma `death_drop` (view3d.gd przesuwa cały model); tu kołysanie w locie i zejście ze środka ramki na ziemię
 				var flutter := clampf(_dead_t / maxf(_land_t, 0.25), 0.0, 1.0)
-				off.y = -float(_pivot.position.y) * flutter * flutter
-				roll = _death_side * (1.35 * flutter * (2.0 - flutter) + 0.5 * sin(_dead_t * 9.0) * (1.0 - flutter))
+				_moth_c = lerpf(_moth_c, MOTH_BELLY * _scale, flutter * flutter)
+				roll = _death_side * 1.1 * sin(_dead_t * 9.0) * (1.0 - flutter)
 				off.x = _death_side * 0.07 * sin(_dead_t * 6.0) * (1.0 - flutter)
-				prm["wing"] = 70.0 + 45.0 * sin(_dead_t * 32.0) * (1.0 - flutter)
+				prm["wing"] = lerpf(20.0 + 40.0 * sin(_dead_t * 32.0), (8.0 + 30.0 * _moth_own[2]) * (1.0 if _moth_own[6] < 0.5 else -0.5), flutter)      # na grzbiecie skrzydła w drugą stronę, inaczej wbijałyby się w ziemię
 			"nest":
 				# napięcie: nabrzmiewa, drży coraz mocniej, kwas przebija spod skóry i pory rozżarzają się; w NEST_BURST_AT pęka — góra
 				# rozchyla się płatami i rozpada w strzępy (shader `burst`), bryła odskakuje do zwykłej wielkości, kikut dymi kwasem i gaśnie
@@ -8094,9 +8111,9 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 		var k := sin(PI * minf(u * 1.35, 1.0)) * (1.0 - u)
 		match d:
 			"cma":
-				prm["wing"] = float(prm.get("wing", 0.0)) + 50.0 * sin(_clip_t * 75.0) * k
-				off.x = -0.12 * ms * k
-				roll = deg_to_rad(18.0) * k
+				prm["wing"] = float(prm.get("wing", 0.0)) + 35.0 * sin(_clip_t * 75.0) * k
+				off.x = -0.12 * ms * k * (-1.0 if _last_flip else 1.0)
+				roll = deg_to_rad(18.0) * k * (-1.0 if _last_flip else 1.0)
 			"nest":
 				# wstrząs: spłaszcza się i rozlewa, pory rozbłyskują, a całość drży
 				prm["pulse"] = lerpf(float(prm["pulse"]), 0.9, k)            # od bieżącego pulsu i z powrotem, bez skoku wielkości
@@ -8106,18 +8123,105 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 	elif _clip == "attack" and d == "cma" and _motion_weight < 0.001:
 		var u := _clip_t / clip_duration("attack")
 		var snap := smoothstep(0.0, 0.35, u) * (1.0 - smoothstep(0.55, 1.0, u))
-		roll = -deg_to_rad(40.0) * snap
-		off.x = 0.22 * ms * snap
+		roll = -deg_to_rad(40.0) * snap * (-1.0 if _last_flip else 1.0)
+		off.x = 0.22 * ms * snap * (-1.0 if _last_flip else 1.0)
 		off.y = -0.14 * ms * snap
 	if not _dead and d == "cma" and not _motion_values.is_empty():
-		roll = lerpf(roll, deg_to_rad(float(_motion_values.get("roll", 0.0))), _motion_weight)
-		off.x = lerpf(off.x, float(_motion_values.get("shift", 0.0)) * ms, _motion_weight)
+		var dir := -1.0 if _last_flip else 1.0                                 # model Ćmy nie jest odbijany lustrem, więc klipy odbijają się tutaj
+		roll = lerpf(roll, deg_to_rad(float(_motion_values.get("roll", 0.0))) * dir, _motion_weight)
+		off.x = lerpf(off.x, float(_motion_values.get("shift", 0.0)) * ms * dir, _motion_weight)
 		off.y = lerpf(off.y, float(_motion_values.get("lift", 0.0)) * ms, _motion_weight)
 		prm["wing"] = lerpf(float(prm.get("wing", 0.0)), float(_motion_values.get("wing", 0.0)), _motion_weight * 0.5)     # trzepot nie zamiera przy nurkowaniu
 	_tilt.position = Vector3(off.x, off.y + _sink_y, off.z)
+	if d == "cma":
+		_moth_seat(roll * (1.0 - _inv_w))                                     # (śpiąca pod stropem nie przechyla się)
+		return
 	_pivot.scale = Vector3(_scale * sc.x, _scale * sc.y, _scale * sc.z)
-	if roll != 0.0 and _pivot.rotation.x == 0.0:                            # (Ćma śpiąca do góry nogami nie przechyla się)
+	if roll != 0.0:
 		_pivot.rotation = Vector3(0.0, 0.0, roll)
+
+# ---------------------------------------------------------------- Ćma (raport Cma-AAA etap 2)
+
+const MOTH_BELLY := 0.045                  ## od osi ciała do brzucha [jednostki siatki]: tyle dzieli środek śpiącej od stropu i martwej od ziemi
+const MOTH_TURN := 13.0                    ## 1/s: ciało dogania kierunek lotu
+const MOTH_TWITCH := Vector2(3.5, 6.0)     ## s: co tyle śpiąca drgnie (rozrzut osobnika)
+
+## Kąt skrzydeł: w locie szeroki, szybki ruch; na szkle półotwarte, z krótkimi dreszczami; we śnie złożone nad grzbietem, z rzadkim drgnięciem.
+func _moth_wing(anim: String) -> float:
+	var stroke := sin(_wing_ph * TAU + 0.6 * sin(_wing_ph * TAU))
+	var fly := 12.0 + 50.0 * stroke
+	if anim == "idle" and _inv_w <= 0.0 and moth_sit <= 0.0:
+		return fly
+	var own := _moth_own[2]
+	var rest := lerpf(58.0, 80.0, own) - 26.0 * _moth_twitch() * (0.6 + 0.4 * stroke)
+	var shiver := maxf(sin(_t * lerpf(2.1, 3.3, own) + own * TAU), 0.0)
+	var seat := lerpf(16.0, 44.0, own) + 16.0 * stroke * shiver
+	var awake := lerpf(fly, seat, moth_sit)
+	return lerpf(awake, rest, smoothstep(0.0, 1.0, _inv_w)) if anim == "idle" or _inv_w > 0.0 else rest
+
+## 0..1: drgnięcie śpiącej — co kilka sekund, każda w swojej chwili.
+func _moth_twitch() -> float:
+	var every := lerpf(MOTH_TWITCH.x, MOTH_TWITCH.y, _moth_own[3])
+	var u := fposmod(_t / every + _moth_own[4], 1.0) * every
+	return sin(PI * u / 0.45) if u < 0.45 else 0.0
+
+## Ułożenie ciała: w locie w stronę ruchu z własnym przechyłem, na szkle brzuchem do niego, we śnie brzuchem do stropu i każda w inną stronę,
+## martwa opada na brzuch albo na grzbiet.
+func _moth_aim(delta: float) -> void:
+	if _moth_at.is_finite() and delta > 0.0:
+		var now := ((global_position - _moth_at) / delta).limit_length(12.0)
+		_moth_v = now if moth_snap else _moth_v.lerp(now, 1.0 - exp(-delta * 9.0))
+	_moth_at = global_position
+	var own := _moth_own[5]
+	var fwd := Vector3.ZERO
+	var up := Vector3.UP
+	var quick := MOTH_TURN
+	if _dead:
+		var yaw := own * TAU
+		fwd = Vector3(cos(yaw), 0.0, sin(yaw))
+		up = Vector3.UP if _moth_own[6] < 0.5 else Vector3.DOWN
+		quick = 3.0
+	elif _inv_w > 0.5:
+		# po drgnięciu ustawia się trochę inaczej
+		var n := floorf(_t / lerpf(MOTH_TWITCH.x, MOTH_TWITCH.y, _moth_own[3]) + _moth_own[4])
+		var yaw := own * TAU + 0.5 * sin(n * 2.4)
+		fwd = Vector3(cos(yaw), 0.0, sin(yaw))
+		up = Vector3.DOWN
+	elif moth_up != Vector3.ZERO and moth_sit > 0.5:
+		fwd = moth_fwd
+		up = moth_up
+	else:
+		if _moth_v.length() < 0.25 and _moth_q == Quaternion.IDENTITY:
+			moth_snap = false
+			return                                                     # nieruchomy podgląd (kodeks, portret): przodem do kamery
+		if _moth_v.length() < 0.25 and moth_snap:
+			return                                                     # kierunek lotu znany dopiero z drugiej klatki
+		fwd = _moth_v.normalized()
+		fwd.y = clampf(fwd.y, -0.75, 0.6) + 0.25                       # w zawisie nosem lekko w górę
+		fwd += Vector3(0.15, 0.0, 0.0) + Vector3(0.0, 0.0, 0.8 * sin(_t * lerpf(1.7, 2.9, own) + own * TAU))
+		var bank := 0.75 * sin(_t * lerpf(2.3, 3.7, own) + own * 9.0)
+		up = Vector3(0.0, cos(bank), sin(bank))
+	var q := moth_basis(fwd, up).get_rotation_quaternion()
+	_moth_q = q if moth_snap or _moth_q == Quaternion.IDENTITY else _moth_q.slerp(q, 1.0 - exp(-delta * quick))
+	moth_snap = false
+
+## Obrót razem z latarką o `a` rad wokół osi kamery (view3d.gd `_moth_place`): siedząca nie kręci się na broni.
+func moth_turn(a: float) -> void:
+	if _moth_q != Quaternion.IDENTITY:
+		_moth_q = (Quaternion(Vector3.BACK, a) * _moth_q).normalized()
+
+## Baza modelu Ćmy: głowa w `fwd`, grzbiet w `up`.
+static func moth_basis(fwd: Vector3, up: Vector3) -> Basis:
+	var y := fwd.normalized() if fwd.length() > 0.001 else Vector3.RIGHT
+	var z := -(up - y * up.dot(y))
+	z = z.normalized() if z.length() > 0.001 else (Vector3.BACK if absf(y.z) < 0.9 else Vector3.UP).cross(y).normalized()
+	return Basis(y.cross(z), y, z)
+
+## Stawia ciało środkiem w `_moth_c`; `roll` — nakładka klipów wokół osi kamery.
+func _moth_seat(roll: float) -> void:
+	var b := Basis(Quaternion(Vector3.BACK, roll) * _moth_q)
+	_pivot.basis = b.scaled_local(Vector3.ONE * _scale)
+	_pivot.position = Vector3(0.0, _moth_c, 0.0) - _pivot.basis * Vector3(0.0, _model_h * 0.5, 0.0)
 
 ## Próbka animacji chodu z pliku (rotacje i pozycje kości lokalne) w chwili t.
 ## Klipy czworonoga w modelu: ruch wilka Quaterniusa (CC0) przeniesiony na rig Trzoska przez `tools/retarget_quad.py`

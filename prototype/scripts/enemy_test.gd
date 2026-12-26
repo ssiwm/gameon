@@ -332,9 +332,10 @@ func _test_moth_swarm() -> void:
 	player.aim_dir = (Vector2(sx, y - 60.0) - player.global_position).normalized()
 	player.flashlight = true
 	player.battery = Player.BATTERY_MAX
-	for i in 4:
+	var MB: GDScript = MothB
+	for i in 4 + ceili(float(MB.STIR_S) * 60.0):
 		await get_tree().physics_frame
-	check("ćma: rój budzi się razem od latarki", swarm.all(func(m) -> bool: return m.active))
+	check("ćma: cały rój budzi się od latarki, falą do %.1f s" % float(MB.STIR_S), swarm.all(func(m) -> bool: return m.active))
 	check("ćma: obudzony rój nie budzi Trzoska pod gniazdem", not pack.active)
 	pack.queue_free()
 
