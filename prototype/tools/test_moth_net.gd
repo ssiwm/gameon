@@ -1,5 +1,5 @@
 extends SceneTree
-## Ćma w sieci (raport Cma-AAA etapy 1 i 2): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
+## Ćma w sieci (raport Cma-AAA etapy 1, 2 i 4): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
 ##  - u hosta, u klienta i u dołączającego model każdej ćmy trzyma się w biegu prawdziwego SpotLight3D tej latarki (dawniej u klienta ciągnęły się
 ##    ok. metra za bronią), a pozycja w symulacji jest przy szkle;
 ##  - przesłonięcie szkła (`moth_cover`) jest pełne u hosta i u klienta przez cały bieg;
