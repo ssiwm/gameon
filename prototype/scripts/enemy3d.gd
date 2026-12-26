@@ -249,6 +249,10 @@ const SPEC := {
 		# z dłoni: zimne w wezwaniu, zielone w leczeniu; `no_flare` — klipy bez obwódki ciosu, bo nikogo nie ranią
 		"gesture_eyes": {"ritual": [1.25, Color(1.0, 0.16, 0.05)], "summon": [0.3, Color(1.0, 0.45, 0.15)]}, "no_flare": ["summon", "summon_break", "mend"],
 		"hand_light": {"range": 2.4, "energy": 3.0, "cold": Color(0.60, 0.80, 1.0), "heal": Color(0.34, 1.0, 0.48)},
+		# etap 3: rany w ciele i w szacie (`cloth`, `body_wounds.gd`), nigdy na ozdobach (`skip`: kości z wagami tych kości, `skip_ball`: kula na piersi, środek i promień, `face`: tak daleko, m modelu, szuka trójkąta na torze kuli — `_face_spot`); wilgotna skóra przy matowej
+		# szacie z mapy `enemy_skin.py: paint_robe`; `hit_zones` jak u Wołka i Rzeźnika, bez zmiany obrażeń i ogłuszenia
+		"wounds": {"pinned": true, "skinned": true, "ragged": true, "cloth": true, "skip": ["skull_", "bone_"], "skip_ball": [Vector3(0.120, 1.3707, -0.0065), 0.0440], "flexed": true, "tight": 30.0, "face": 0.10, "step": 2, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.0, 0.7], "drip": [1.6, 3.0, 1.2]},
+		"hit_zones": {"head": [26.0, 14.0, 0.50], "heavy": [1.5, 0.16, 0.60]}, "wet": [0.55, 0.32, 0.8, 1.2], "sheen": 0.022,
 		"back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
 		"fit": ["height", 44.0], "frame_h": 52.0, "cycle": 0.75, "eyes": true, "eye_off": [0.182, 0.132, 0.04], "eye_r": 0.013, "eye_lamp": true, "flare": 0.32,
@@ -4015,6 +4019,8 @@ func _prepare_materials(veiled: bool) -> void:
 		var pinned := BodyWounds.code(_spec["wounds"])
 		wound_fn = String(pinned[0])
 		wound_frag = String(pinned[1])
+		if bool((_spec["wounds"] as Dictionary).get("cloth", false)):      # kula na piersi (ORM.B jak ozdoby, gładka): lustrzana jak w źródle, choć B jest tu maską wody
+			code = code.replace("METALLIC = o.b * metallic_factor;", "METALLIC = 0.94 * smoothstep(0.05, 0.08, o.b) * (1.0 - smoothstep(0.11, 0.14, o.b)) * (1.0 - smoothstep(0.30, 0.38, o.g));")
 		if _mole != null:                      # kamienna ściana całej sąsiadki (`raw_side`) nie krwawi
 			wound_frag = wound_frag.replace("float k = pin_out[i].w;", "float k = pin_out[i].w * (raw_amt > 0.0 ? raw / raw_amt : 1.0);")
 	if _spec.has("chain_uv"):                  # rana to kula w świecie, więc bez maski malowała krew także na ogniwach leżących w jej zasięgu
@@ -5742,7 +5748,7 @@ func _set_hp_frac(f: float) -> void:
 	if absf(f - _hp_frac) < 0.0001:
 		return
 	var cfg: Dictionary = _spec.get("wounds", {})
-	if f >= 1.0 and not _dead and cfg.get("skinned", false):
+	if f >= 1.0 and not _dead and cfg.get("skinned", false) and _resets < 0:      # kto ma licznik restartów (Kapłan), tego czyści `motion_context`
 		_clear_pins()                         # żywy z pełnym zdrowiem to restart misji (enemy.gd `reset_enemy`): zaczyna bez ran
 	_hp_frac = f
 	var low: Array = cfg.get("low", [0.0, 0.0])
@@ -5841,6 +5847,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	var bn := -1
 	var best_rest := Transform3D.IDENTITY          # siatka w spoczynku → świat dla kości wybranej próbki (kierunek „w dół” dla spływu)
 	var skinned: bool = cfg.get("skinned", false)
+	var exact := []                                # `face`: skóra trójkąta w miejscu, w które weszła kula (jak `_skin_sample`), a nie najbliższy wierzchołek
 	var picks := []                                # `skinned`: najlepsza próbka każdej kości [kość, wierzchołek]
 	if not soft.is_empty():
 		uv = soft["uv"]
@@ -5935,16 +5942,26 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	if skinned:                                    # jedna kość to przybliżenie: przy barku i łokciu skóra leży do 0,5 m dalej, więc wybiera miejsce z pełnych wag
 		best = -INF
 		var poses := {}
+		var spots := []
 		for pick: Array in picks:
-			var p := to_w * _hull_point(_skin_sample(pick[1], data), poses)
+			var p := _slot_point(int(pick[1]), data, slots) if cfg.has("face") else to_w * _hull_point(_skin_sample(pick[1], data), poses)
+			spots.append(p)
 			var d := p - hit_w
 			var along := d.dot(toward)
-			var score := along - 4.0 * (d - toward * along).length()
+			var score := along - tight * (d - toward * along).length()
 			if score > best:
 				best = score
 				best_bone = pick[0]
 				best_v = pick[1]
 				best_at = p
+		var spot := _face_spot(data, picks, spots, hit_w, toward, slots, float(cfg["face"]) * _scale) if cfg.has("face") else {}
+		if spot.is_empty() and cfg.has("face"):    # tor mija siatkę o włos: przez najbliższą próbkę, bo sama bywa z tyłu uda albo na dalekiej nodze
+			spot = _face_spot(data, picks, spots, best_at, toward, slots, float(cfg["face"]) * _scale)
+		if not spot.is_empty():
+			best_v = spot["v"]
+			best_bone = spot["bone"]
+			best_at = spot["at"]
+			exact = spot["by"]
 		uv = (data["uv"] as PackedVector2Array)[best_v]
 	if _pins != null:
 		var spill: Array = cfg["drip"]
@@ -5962,7 +5979,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 				(_pins._list[-1] as Dictionary)["v"] = best_v
 				(_pins._list[-1] as Dictionary)["bind"] = (data["bind_of"][best_bone] as Transform3D).basis
 		if skinned and _pins.count() > _pin_skin.size():
-			_pin_skin.append(_skin_sample(best_v, data))
+			_pin_skin.append(_skin_sample(best_v, data) if exact.is_empty() else exact)
 		if skinned:
 			for w: Dictionary in _pins._list:      # setka kul w te same trzy rany: strużka nie dłuższa niż DRIP_MAX najdłuższej świeżej
 				w["to"] = minf(float(w["to"]), float(spill[1]) * DRIP_MAX * float(w["r0"]) / float(w["r"]))
@@ -6271,6 +6288,90 @@ func _skull_spot(data: Dictionary, hit_w: Vector3, from_side: float, part: float
 	c /= n
 	return Vector3(c.x + signf(from_side) * far, clampf(hit_w.y, c.y - far, c.y + far), hit_w.z)
 
+## Wierzchołek skóry w świecie z pełnych wag i gotowych przekształceń kości (`slots` z `add_wound`).
+func _slot_point(v: int, data: Dictionary, slots: Array[Transform3D]) -> Vector3:
+	var bones: PackedInt32Array = data["bones"]
+	var weights: PackedFloat32Array = data["weights"]
+	var rest: PackedVector3Array = data["rest"]
+	var at := rest[v]
+	@warning_ignore("integer_division")
+	var per := bones.size() / rest.size()
+	var p := Vector3.ZERO
+	for i in range(v * per, v * per + per):
+		if weights[i] > 0.0:
+			p += (slots[bones[i]] * at) * weights[i]
+	return p
+
+## Miejsce, w którym tor kuli od strony kamery wchodzi w skórę: trójkąty przy najlepszych próbkach, liczone z pełnych wag. Pusty słownik, gdy tor mija
+## siatkę (brzeg strefy trafień) — wtedy zostaje najbliższa próbka. Trójkąty ozdób nie wchodzą do spisu (`_wound_data`).
+func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, toward: Vector3, slots: Array[Transform3D], wide: float) -> Dictionary:
+	var first: PackedInt32Array = data["tri_first"]
+	var of: PackedInt32Array = data["tri_of"]
+	var idx: PackedInt32Array = data["tri_idx"]
+	var weld: PackedInt32Array = data["weld"]
+	var from := hit_w + toward * 8.0
+	var seen := PackedByteArray()
+	@warning_ignore("integer_division")
+	seen.resize(idx.size() / 3)
+	var at := {}
+	var out := {}
+	var best := -INF
+	var todo := []                                 # [miejsce siatki (`weld`), głębia ku kamerze]: od najlepszych próbek po siatce wokół toru
+	var asked := PackedByteArray()
+	asked.resize(weld.size())
+	for i in picks.size():
+		var d: Vector3 = spots[i] - hit_w
+		var lat := (d - toward * d.dot(toward)).length()
+		var place := weld[int(picks[i][1])]
+		if lat < wide and not asked[place]:
+			todo.append([place, d.dot(toward)])
+			asked[place] = 1
+	todo.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))      # od strony kamery: po pierwszym trafieniu dalsze ścianki odpadają
+	var n := -1
+	while n + 1 < todo.size():
+		n += 1
+		if float(todo[n][1]) < best - wide:
+			continue
+		for k in range(first[todo[n][0]], first[todo[n][0] + 1]):
+			var t := of[k]
+			if seen[t / 3]:                        # ten sam trójkąt widać z trzech rogów
+				continue
+			seen[t / 3] = 1
+			for c in 3:
+				if not at.has(idx[t + c]):
+					at[idx[t + c]] = _slot_point(idx[t + c], data, slots)
+				var place := weld[idx[t + c]]
+				if not asked[place]:
+					var side: Vector3 = at[idx[t + c]] - hit_w
+					var lat := (side - toward * side.dot(toward)).length()
+					if lat < wide:
+						asked[place] = 1
+						todo.append([place, side.dot(toward)])
+			var hit: Variant = Geometry3D.ray_intersects_triangle(from, -toward, at[idx[t]], at[idx[t + 1]], at[idx[t + 2]])
+			if hit == null or (hit as Vector3 - hit_w).dot(toward) <= best:
+				continue
+			best = (hit as Vector3 - hit_w).dot(toward)
+			var v := idx[t]
+			for c in [1, 2]:
+				if (at[idx[t + c]] as Vector3).distance_squared_to(hit) < (at[v] as Vector3).distance_squared_to(hit):
+					v = idx[t + c]
+			out = {"at": hit, "v": v, "t": t}
+	if not out.is_empty():                         # wagi trzech rogów według położenia w trójkącie: rana zostaje na siatce w każdej pozie
+		var t: int = out["t"]
+		var part := Geometry3D.get_triangle_barycentric_coords(out["at"], at[idx[t]], at[idx[t + 1]], at[idx[t + 2]])
+		part = part.clamp(Vector3.ZERO, Vector3.ONE)      # bardzo wąski trójkąt liczy się niedokładnie: punkt i tak zostaje na nim
+		part = part / (part.x + part.y + part.z) if part.x + part.y + part.z > 0.5 else Vector3(1.0, 0.0, 0.0)
+		out["at"] = at[idx[t]] * part.x + at[idx[t + 1]] * part.y + at[idx[t + 2]] * part.z
+		var by := []
+		var sum := {}
+		for c in 3:
+			for h: Array in _skin_sample(idx[t + c], data):
+				by.append([h[0], h[1], float(h[2]) * part[c]])
+				sum[h[0]] = float(sum.get(h[0], 0.0)) + float(h[2]) * part[c]
+		out["by"] = by
+		out["bone"] = sum.keys().reduce(func(a: int, b: int) -> int: return b if float(sum[b]) > float(sum[a]) else a)      # oś rozdarcia i spływu obraca kość, która niesie to miejsce
+	return out
+
 ## Kości, które niosą wierzchołek skóry o tym UV: [[kość, waga, punkt w układzie kości], …] (SPEC `wounds.flexed`; Rzeźnik ma własne `wounds.skinned` z `_pin_skin`).
 func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
 	var v := _uv_vertex(data, uv, 0.001)
@@ -6328,14 +6429,29 @@ func _wound_data() -> Dictionary:
 	var steel: Rect2 = _spec.get("chain_uv", Rect2())
 	var flexed := bool((_spec.get("wounds", {}) as Dictionary).get("flexed", false))
 	var dense: bool = (_spec.get("wounds", {}) as Dictionary).has("step")
+	var skip := {}                                 # wiązania ozdób (SPEC `wounds.skip`, Kapłan): kula w kości u pasa zostawia ranę na szacie pod nimi
+	for b in skin.get_bind_count():
+		var bone_name := String(skin.get_bind_name(b)) if skin.get_bind_bone(b) < 0 else _sk.get_bone_name(skin.get_bind_bone(b))
+		for prefix: String in (_spec.get("wounds", {}) as Dictionary).get("skip", []):
+			if bone_name.begins_with(prefix):
+				skip[b] = true
 	var every := int((_spec.get("wounds", {}) as Dictionary).get("step", WOUND_STEP))
+	var ball: Array = (_spec.get("wounds", {}) as Dictionary).get("skip_ball", [Vector3.ZERO, 0.0])      # ozdoba bez własnej kości (kula na piersi, [środek, promień] w m modelu): rana na ciele za nią
 	var skull := []                                # czaszka i żuchwa zostają w jednym kawałku: ich środek i promień mierzy `_skull_spot`
 	for b in skin.get_bind_count():
 		var bone := skin.get_bind_bone(b) if skin.get_bind_bone(b) >= 0 else _sk.find_bone(skin.get_bind_name(b))
 		if bone >= 0 and (bone == _b.get("Head", -2) or bone == _chin):
 			skull.append(b)
+	var trinket := PackedByteArray()               # wierzchołki ozdób
+	trinket.resize(verts.size())
+	for i in verts.size() if not skip.is_empty() or float(ball[1]) > 0.0 else 0:
+		var heavy := i * nb
+		for j in range(i * nb + 1, i * nb + nb):
+			if weights[j] > weights[heavy]:
+				heavy = j
+		trinket[i] = 1 if skip.has(bones[heavy]) else 2 * int(verts[i].distance_to(ball[0]) < float(ball[1]))
 	for i in verts.size():
-		if i % every != 0 or steel.has_point(uvs[i]):
+		if i % every != 0 or steel.has_point(uvs[i]) or trinket[i] > 0:
 			continue
 		var top := 0
 		for j in range(1, nb):
@@ -6439,6 +6555,35 @@ func _wound_data() -> Dictionary:
 			slots.append([bone if bone >= 0 else _sk.find_bone(skin.get_bind_name(b)), skin.get_bind_pose(b)])
 		out["flex"] = flex
 		out["slots"] = slots
+	if (_spec["wounds"] as Dictionary).has("face"):       # trójkąty przy każdym miejscu siatki, bez ozdób (`_face_spot`)
+		# szew UV dzieli wierzchołek na kilka w tym samym punkcie: bez sklejenia droga po siatce kończyła się na szwie i rana lądowała na tylnej ściance
+		var weld := PackedInt32Array()
+		weld.resize(verts.size())
+		var spot := {}
+		for i in verts.size():
+			weld[i] = spot.get_or_add(verts[i], i)
+		var first := PackedInt32Array()
+		first.resize(verts.size() + 1)
+		var plain := PackedInt32Array()
+		for t in range(0, idx.size() - 2, 3):
+			var kinds := [trinket[idx[t]], trinket[idx[t + 1]], trinket[idx[t + 2]]]
+			if not kinds.has(1) and kinds.count(2) < 3:      # brzeg kuli (część rogów na piersi) zostaje: bez niego wokół kuli byłaby dziura na wylot
+				plain.append(t)
+				for k in 3:
+					first[weld[idx[t + k]] + 1] += 1
+		for i in verts.size():
+			first[i + 1] += first[i]
+		var fill := first.duplicate()
+		var of := PackedInt32Array()
+		of.resize(plain.size() * 3)
+		for t in plain:
+			for k in 3:
+				of[fill[weld[idx[t + k]]]] = t
+				fill[weld[idx[t + k]]] += 1
+		out["tri_first"] = first
+		out["tri_of"] = of
+		out["tri_idx"] = idx
+		out["weld"] = weld
 	if skinned or flexed:
 		out["bones"] = bones
 		out["weights"] = weights
