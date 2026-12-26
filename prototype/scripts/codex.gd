@@ -19,6 +19,7 @@ const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Perks := preload("res://scripts/perks.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const Mimic := preload("res://scripts/enemy_mimic.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const LampTokens := preload("res://scripts/lamp_tokens.gd")
 
@@ -48,8 +49,8 @@ const ENEMIES := [
 		"Stands motionless and listens; a few of them doze, hunched and snoring with their eyes almost out, until light or noise wakes them. If it sees or hears you, it draws a breath and screams, and enemies nearby converge on the scream. Repeat screams carry less far, and after a few it goes silent until things calm down.",
 		"Watch its eyes and ears. Both ears prick up and the head holds still on a sound: freeze. Eyes flare up: it noticed you. Ears fold back: the scream is a blink away. Kill it before that. While it screams, a shield stops {shield}% of the damage; only a melee hit gets through in full. A machete in the back kills it without a sound, asleep or not. It sees in every direction and turns to face you, so go for a dozing one, or strike while it is staring at a teammate. Crouch: it notices you later."],
 	["mimik", "mimik", "idle", "MIMIC", "Mimic",
-		"Stands like a teammate and calls for help over the radio — or lies among the dead, waiting for someone to search it. Whoever comes close is grabbed and held.",
-		"Standing: no hearts above its head, its weapon never comes up. Lying: no blood under the body. Downed teammate (co-op): check the team panel before you revive — your real teammate is not down, and its timer stops at 0. Its eyes catch your flashlight, and keep the beam on it and its chest starts to rise. Scream and listen: it answers half a second later with your own scream, a little too low. A long look with the flashlight or a shot exposes it. Grabbed: hit it with your melee to break free — a teammate frees you with a shotgun, a harpoon or enough damage. While it changes shape it takes extra damage — that is the moment to shoot."],
+		"Poses as a teammate calling for help, or as a body to search. Grabs at whoever comes close. Exposed, it hunches, its neck and fingers stretch and its skin goes livid.",
+		"Standing: no hearts above its head, weapon never raised. Lying: no blood under the body. Downed (co-op): its timer sticks at 0; check the team panel. In your flashlight its eyes gleam, then its chest rises. Scream: it answers with your own scream, a little too low. Hold the beam on it or shoot to expose it; while it changes it takes {extra}% more damage. Both hands low: it will grab. One arm high: it will claw. Grabbed: your melee hit, a PELLET-8 or a harpoon frees you, and so does {free} damage from a teammate."],
 	["cma", "cma", "idle", "MOTH", "Light moth",
 		"Nests in swarms under the ceiling until it sees light, then flies at the source. It does not bite: it smothers your flashlight — a shorter, dimmer beam, a draining battery and loud fluttering that carries.",
 		"Only a machete or a pickaxe kills them — bullets, blasts and fire pass straight through. A flare or fire pulls the whole swarm off you for as long as it burns; switching the flashlight off shakes them loose. Kill them at your face and their dust makes you cough."],
@@ -88,6 +89,8 @@ static func bestiary() -> Array:
 		var portrait := _portrait_of(String(e[0]), {"type": "image", "path": e[7]} if e.size() > 7 else {"type": "sprite", "sheet": e[1], "anim": e[2]})
 		out.append({"title": e[3], "tag": e[4], "accent": col, "portrait": portrait, "beast": String(e[0]),
 			"group": "ELITES" if EnemyDefs.is_elite(String(e[0])) else "COMMON", "stats": stats, "text": e[5], "tip": e[6]})
+		if e[0] == "mimik":
+			out.back()["tip_values"] = {"extra": _pc(Mimic.MORPH_DMG - 1.0), "free": roundi(Mimic.GRAB_FREE_DMG)}
 		if d.has("shield"):
 			out.back()["tip_values"] = {"shield": _pc(float((d["shield"] as Dictionary)["reduce"]))}      # Podsłuchacz: pole ochronne w krzyku
 		if d.has("devour"):
@@ -128,8 +131,8 @@ static func _portrait_of(id: String, fallback: Dictionary) -> Dictionary:
 	var path := PORTRAITS + id + ".png"
 	return {"type": "image", "path": path, "shadow": SHADOWS.get(id, Vector2(0.5, 0.9))} if ResourceLoader.exists(path) else fallback
 
-## Cień pod stopami: środek i szerokość w ułamkach szerokości portretu. Ślepiec wyciąga dłoń daleko przed siebie, więc stoi z lewej.
-const SHADOWS := {"slepiec": Vector2(0.33, 0.59)}
+## Cień pod stopami: środek i szerokość w ułamkach szerokości portretu. Ślepiec i Mimik wyciągają ręce przed siebie, więc stoją z lewej.
+const SHADOWS := {"slepiec": Vector2(0.33, 0.59), "mimik": Vector2(0.4, 0.62)}
 
 ## Nazwa wpisu bestiariusza (klucz tłumaczenia) — komunikat o nowym wpisie.
 static func beast_name(id: String) -> String:
