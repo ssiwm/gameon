@@ -67,7 +67,7 @@ const PHASE_ROWS := 7
 const PHASE_BAND := 0.15                   ## m: szerokość krawędzi przenikania (ciemnieje i rozpływa się w szumie)
 const WING_HZ := 12.6                      ## Ćma: machnięcia skrzydeł na sekundę w locie (duże ćmy 8–20 Hz; 1.7.446: 14 → 12,6, tempo −10%)
 const WING_HZ_FAST := 18.9                 ## …przy zapowiedzi, nurkowaniu i na szkle latarki (`_sp` ≠ 0)
-const LIT_GLOW := 1.6                      ## Ćma: emisja ciała w snopie latarki (×`lit`) — 14 cm skrzydeł czytelne w świetle jak pył w promieniu
+const MOTH_LAMP := 2.6                     ## Ćma na szkle: siła światła latarki tuż przy szkle (`moth_lamp`); sama nie świeci
 
 ## fit: [„height" | „length", rozmiar w pikselach świata] — jak w wypieku; frame_h: wysokość ramki sprite'a (Skoczek wisi u jej góry);
 ## cycle: okres cyklu kroku (s); prof: profil pozy (jak PROF w wypieku); yaw: obrót modelu (stopnie), by przód patrzył w +X.
@@ -391,7 +391,6 @@ uniform vec4 mod = vec4(1.0);
 uniform float eye_glow = 1.4;
 uniform float sil = 0.06;              // słaba, chłodna sylwetka widoczna w całkowitej ciemności (jak warstwa `Silhouette` arkuszy HD w 2D)
 uniform float flare = 0.0;             // 0..1: ciepła obwódka ciała tuż przed ciosem (SPEC `flare`), czytelna także w ciemności
-uniform float lit = 0.0;               // ciało świeci własnym kolorem (Ćma w snopie latarki — pył na skrzydłach)
 uniform float raw = 0.0;               // 0..1: powierzchnia jako surowe, mokre ciało (rozbita płyta skorupy Łupacza, `_plate_mats`)
 uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, nest.gd `char`)
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
@@ -425,7 +424,7 @@ void fragment() {
 	ALBEDO = c * clamp(mod.rgb, 0.0, 1.0);
 	EMISSION = c * eye * eye_glow + max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * vec3(0.55, 0.70, 1.0) * sil;
 	EMISSION += vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);
-	EMISSION += c * lit;
+	//LAMPFRAG
 	ALBEDO = mix(ALBEDO, vec3(0.34, 0.038, 0.026) * (0.10 + 3.4 * dot(c, vec3(0.333))), raw);
 	ALBEDO = mix(ALBEDO, ALBEDO * vec3(0.20, 0.15, 0.12), char_amt);
 	float gore_k = 0.0;
@@ -836,6 +835,9 @@ const FLARE_EDGE := "clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5)"             ## ob
 const LEECH_FLARE_EDGE := "abs(dot(normalize(v_out + vec3(0.0, 0.0, 1.0e-4)), VIEW)), 6.0) * (1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0)) * smoothstep(0.0, 0.4, dot(NORMAL, normalize(v_out + vec3(0.0, 0.0, 1.0e-4)))) * texture(orm_tex, UV).r * (1.0 - tail)"      ## …liczoną od osi ciała (`leech_skin.gd rim`): świeci obrys, a nie krawędzie płyt, fałdy ani gardło (tam skóra patrzy ku osi)
 const DEFORM := {
 	"cma": """
+uniform vec4 lamp = vec4(0.0);          // latarka, na której siedzi: xyz środek szkła w świecie, w siła
+uniform vec3 lamp_col : source_color = vec3(1.0);
+varying float thin;                     // 0 tułów, 1 błona skrzydła: przepuszcza światło
 uniform float wing = 0.0;               // kąt skrzydeł (°): 0 płasko, + w stronę grzbietu; oś zawiasu wzdłuż tułowia
 // Model: rozpiętość w x, tułów wzdłuż y (głowa w górę), grzbiet w stronę −z. Do 1.7.1081 zawias szedł w poprzek (po z): skrzydła stały, a zgniatał się tułów.
 vec3 flap(vec3 v, float c, float s) {
@@ -843,6 +845,7 @@ vec3 flap(vec3 v, float c, float s) {
 }
 void vertex() {
 	float side = VERTEX.x >= 0.0 ? 1.0 : -1.0;
+	thin = smoothstep(0.025, 0.055, abs(VERTEX.x));
 	float a = radians(wing) * side * smoothstep(0.018, 0.045, abs(VERTEX.x));
 	float c = cos(a);
 	float s = sin(a);
@@ -876,6 +879,14 @@ vec3 deform(vec3 pos) {
 }
 """ + DEFORM_FRAME,
 }
+
+## Światło Ćmy (raport Cma-AAA etap 3): żadnego własnego. Latarka świeci spod niej, a reflektor sceny stoi pół metra dalej i jej nie sięga, więc to
+## światło liczy shader: brzuch jasny, z drugiej strony ciemny tułów i prześwitujące skrzydła. W locie to samo robi `BACKLIGHT` ze światłami sceny:
+## w snopie ciepła, przy flarze czerwona, po ciemku ciemna.
+const MOTH_LIGHT := """vec3 to_lamp = lamp.xyz - (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float facing = dot(NORMAL, normalize((VIEW_MATRIX * vec4(to_lamp, 0.0)).xyz + vec3(1.0e-5)));
+	EMISSION += c * lamp_col * lamp.w / (1.0 + 90.0 * dot(to_lamp, to_lamp)) * (max(facing, 0.0) + thin * (0.10 + 0.32 * max(-facing, 0.0)) + 0.03);
+	BACKLIGHT = c * thin * 0.5;"""
 
 var kind := ""
 var ok := false
@@ -1014,7 +1025,9 @@ const STILL_IDLE := 0.05                     ## s: po tylu bez ruchu poza przech
 var _last_position := Vector3.ZERO
 var _last_flip := false
 var ground_profile: Dictionary = {}
-var lit := 0.0                             ## 0..1: model w snopie latarki (enemy_moth.gd `view_extra` → view3d.gd); Ćma świeci wtedy własnym kolorem
+var moth_lamp := Vector4.ZERO              ## latarka, na której Ćma siedzi: środek szkła w świecie i siła 0..1 (view3d.gd `_moth_place`)
+var moth_lamp_col := Color.WHITE
+var wing_deg := 0.0                        ## kąt skrzydeł Ćmy w tej klatce (cień w snopie, moth_shade.gd)
 var heed := Vector3.ZERO                   ## z view3d (enemy.gd `view_info["heed"]`): (dx, dy) px do „prawie usłyszanego" hałasu, z = 1 póki śpiący nasłuchuje
 ## Śledzenie celu głową w walce (przegląd Kapłana 2026-12-18, E5; SPEC `track`: [oczy px nad stopami, cel px nad stopami celu, ° w bok,
 ## ° w pionie]). `look` z `view_info["look"]` (enemy_priest.gd: `look_at_point` − pozycja, z = 1). Głowa i szyja idą za celem
@@ -3880,6 +3893,8 @@ func _prepare_materials(veiled: bool) -> void:
 	code = code.replace("//VERTEX", SOFT_RIG + deform_code if not deform_code.is_empty() else "")
 	if kind == "leech":
 		code = code.replace(FLARE_EDGE, LEECH_FLARE_EDGE)
+	if kind == "cma":
+		code = code.replace("//LAMPFRAG", MOTH_LIGHT)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
@@ -6810,8 +6825,10 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 				for k in 7: _moth_own.append(_vary_pick(31 + k))
 				_wing_ph = _moth_own[0]                                 # każda ćma ma własną fazę i tempo, rój nie macha równo
 			_wing_ph = fmod(_wing_ph + delta * (WING_HZ_FAST if _sp != 0 else WING_HZ) * lerpf(0.86, 1.14, _moth_own[1]), 1.0)
-			prm["wing"] = _moth_wing(anim)
-			prm["lit"] = lit * LIT_GLOW
+			wing_deg = _moth_wing(anim)
+			prm["wing"] = wing_deg
+			prm["lamp"] = Vector4(moth_lamp.x, moth_lamp.y, moth_lamp.z, moth_lamp.w * MOTH_LAMP)
+			prm["lamp_col"] = moth_lamp_col
 			# wisi brzuchem do stropu pod górną krawędzią ramki (sleep) albo leci pośrodku ramki; obrót przy pobudce prowadzi `_moth_aim`
 			_moth_c = lerpf(fh * 0.5, fh - MOTH_BELLY * _scale, smoothstep(0.0, 1.0, _inv_w))
 			_moth_aim(delta)

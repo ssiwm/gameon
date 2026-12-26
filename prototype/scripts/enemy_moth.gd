@@ -5,7 +5,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## drenuje baterię i trzepocze głośno (hałas przy latarce ściąga Ślepców). Zgaszona latarka strząsa rój po CLING_LINGER s; ćma zabita
 ## tuż przy graczu wybucha pyłem, a kaszel to hałas. Bez światła wraca pod sufit i znów zasypia. Cały tik ćmy to `tick_special`.
 ## Od 1.7.443 ćma ma naturalną wielkość (ok. 14 cm rozpiętości) i lata jak ćma: szarpanym lotem z dwóch częstotliwości wahań i nagłymi zrywami
-## w bok (JINK_*), z szybkim skrętem (STEER); w snopie latarki świeci (`view_extra` → `lit`, każdy peer).
+## w bok (JINK_*), z szybkim skrętem (STEER); sama nie świeci, odbija światło, które na nią pada (`enemy3d.gd: MOTH_LIGHT`).
 ## Od 1.7.444 zabija ją tylko cios wręcz (`enemy_defs.gd: melee_only`) — maczeta albo kilof, jednym ciosem każdą w łuku. Flara i ogień już nie
 ## spalają: rój krąży przy płomieniu, dopóki ten płonie, a potem wraca do latarki.
 ## Od 1.7.445 gniazdo to 12 ćm (`swarm`, meta „nest” z level.gd): trzepot gra jedna ćma na gniazdo (głośniej), hałas trzepotu na latarce ma
@@ -43,7 +43,6 @@ const JINK_MIN := 0.13               ## s między zrywami (losowo JINK_MIN..JINK
 const JINK_MAX := 0.44
 const JINK_SPEED := 1.1              ## …zryw: nagły skok prędkości w losową stronę (× prędkość)
 const STEER := 0.29                  ## wygładzanie skrętu na klatkę (było 0.18 — ćma skręcała jak szybowiec; 1.7.446: 0.32 → 0.29, tempo −10%)
-const LIT_EVERY := 0.1               ## s między sprawdzeniami, czy ćma jest w snopie (raycast, każdy peer)
 const LIGHT_EVERY := 0.1             ## s między pełnymi poszukiwaniami światła (raycasty) obudzonej ćmy; pomiędzy — to samo źródło, pozycja na bieżąco
 const BOOT_STEPS := 3                 ## kroki fizyki, zanim śpiąca zacznie patrzeć: w pierwszym promień wzroku nie trafia jeszcze w kafle nowej mapy i lampa świeciła przez skałę
 const STIR_S := 0.3                  ## s: gniazdo zrywa się falą, a nie w jednej klatce; pierwsza ćma od razu
@@ -74,9 +73,6 @@ var _jink_t := 0.0                   ## s do następnego zrywu
 var _lt := {}                        ## ostatnio znalezione światło (`nearest_light`)
 var _lt_t := 0.0                     ## s do następnego pełnego poszukiwania
 var _sleep_sync := 0.0
-var _lit := 0.0                      ## 0..1 poświaty w snopie latarki (tylko widok)
-var _lit_want := 0.0
-var _lit_t := 0.0
 
 func on_ready() -> void:
 	e.add_to_group("moths")
@@ -107,8 +103,6 @@ func reset() -> void:
 	_jink_t = 0.0
 	_lt = {}
 	_lt_t = randf() * LIGHT_EVERY
-	_lit = 0.0
-	_lit_want = 0.0
 	_sleep_sync = 0.0                             # klienci dostają stan po restarcie od razu, a nie po SLEEP_SYNC
 
 ## Ćmę budzi tylko światło, które widzi: krzyk gracza i alarm Podsłuchacza jej nie ruszają (`hear` 0 nie obejmuje tych dwóch dróg).
@@ -493,13 +487,11 @@ func fx(event: String) -> void:
 		Vfx.burst(e.get_parent(), e.global_position, Color(0.78, 0.74, 0.6, 0.55), 22, 8.0, 38.0, Vector2.UP, 180.0, 12.0, 1.4, Vector2(2.0, 4.0))
 		Audio.play_variant_at("moth_dust", 2, e.global_position, Audio.BUS_WORLD, -4.0, 1.0)
 
-## Poświata w widoku 3D (enemy3d.gd: `lit`).
 ## `glass`: gracz, na którego latarce siedzi — widok trzyma ją na szkle prawdziwego reflektora (view3d.gd `_moth_place`), `seat` to jej numer (miejsce i rytm).
 func view_extra(d: Dictionary) -> void:
 	if not NoiseMgr.is_server():
 		_restart_seen()
 	d["reset"] = _restarts
-	d["lit"] = _lit
 	d["glass"] = host_player() if e.alive else null
 	d["seat"] = seat_no()
 	d["awake"] = not asleep()
@@ -507,8 +499,7 @@ func view_extra(d: Dictionary) -> void:
 	d["fly"] = 0.0 if int(e._sp) == SP_CLING or asleep() else maxf(e.velocity.length(), float(e._def["speed"]) * Difficulty.m("enemy_speed") * (DIVE_MULT if int(e._sp) == SP_DIVE else 1.4))
 
 ## Trzepot skrzydeł (pętla pozycyjna na każdym peerze): cichy w locie, głośny przy nurkowaniu i na latarce — gra go jedna obudzona ćma gniazda
-## (`_is_voice`), nie każda z dwunastu. Do tego poświata: ćma na szkle świeci w pełni, w snopie (Lights.flashlight_on — zasięg, kąt, ściana)
-## słabiej; sprawdzane co LIT_EVERY s i wygładzane.
+## (`_is_voice`), nie każda z dwunastu.
 func present(delta: float) -> void:
 	var awake: bool = e.alive and e.active and e.is_inside_tree()
 	if awake:
@@ -516,16 +507,6 @@ func present(delta: float) -> void:
 			t_moth += delta
 			_stick()
 	var on: bool = awake and _is_voice()
-	_lit_t -= delta
-	if _lit_t <= 0.0:
-		_lit_t = LIT_EVERY
-		_lit_want = 0.0
-		if awake:
-			if int(e._sp) == SP_CLING:
-				_lit_want = 1.0 if lamp_lit(host_player()) else 0.0          # zgaszona latarka: ćma na niej nie świeci
-			elif Lights.flashlight_on(e.global_position + Vector2(0, -1), e.get_tree(), e.get_world_2d().direct_space_state) != null:
-				_lit_want = 0.7
-	_lit = move_toward(_lit, _lit_want, delta * 6.0)
 	var id := "moth_%d" % e.get_instance_id()
 	if on != _loop_on:
 		_loop_on = on

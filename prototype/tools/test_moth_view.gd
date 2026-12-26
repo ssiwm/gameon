@@ -109,6 +109,7 @@ func _run() -> void:
 	await _wake()
 	_ok(_on_glass().size() == 12, "cały rój siedzi na latarce (%d z 12)" % _on_glass().size())
 	await _frames(20)
+	await _light()
 	for pose in [["postój", ["aim_right"], 20], ["bieg", ["aim_right", "move_right"], 40], ["w kucki", ["aim_right", "crouch"], 40],
 			["celowanie w górę", ["aim_right", "aim_up"], 40], ["celowanie w dół", ["aim_right", "aim_down"], 40]]:
 		_hold(pose[1])
@@ -151,8 +152,9 @@ func _run() -> void:
 	_ok(absf(angle_difference(_p._beam.global_rotation, a)) < 0.01 and astray > 0.0 and astray <= HOP_MAX, "zgaszona latarka z rojem dalej idzie za bronią (najdalej %.2f m)" % astray)
 	_hold(["aim_right"])
 	var glow := 0.0
-	for e in _on_glass(): glow = maxf(glow, float(e._beh._lit))
+	for e in _on_glass(): glow = maxf(glow, float(_model(e).moth_lamp.w))
 	_ok(_on_glass().size() == 12 and glow < 0.02, "zgaszona latarka: ćmy jeszcze na szkle, ale już nie świecą (%.2f)" % glow)
+	_ok(_shade() == null or not _shade().visible, "zgaszona latarka: cienie i poświata szkła znikają razem z żarówką")
 	await _home()
 	_place(80.0)                                          # …i z drugiej strony gniazda: miejsce w gronie bywa wtedy dalej niż punkt w symulacji
 	_hold(["aim_left"])
@@ -228,6 +230,36 @@ func _turn() -> void:
 	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
 
 ## Miejsce w gronie [m od punktu w symulacji], bez głębi.
+func _shade() -> MultiMeshInstance3D:
+	return _v._moth_shades.get((_p._beam as Node).get_instance_id())
+
+## Rój na szkle rzuca cienie: sylwetki stoją w stożku reflektora, ruszają się i trafiają do jego mapy cieni; latarka przygasa bez mrugania.
+func _light() -> void:
+	var spot: SpotLight3D = null
+	for id in _v._lights:
+		if _v._lights[id][0] == _p._beam: spot = _v._lights[id][1]
+	var s := _shade()
+	if s == null or spot == null:
+		_ok(false, "rój na szkle ma cienie w snopie")
+		return
+	var out := 0
+	var moved := 0.0
+	var dim := INF
+	var most := 0.0
+	var was: Vector3 = s.spots[0]
+	for i in int(1.2 / root.get_process_delta_time()):
+		await process_frame
+		for k in s.multimesh.visible_instance_count:
+			var at: Vector3 = s.spots[k]
+			out += int(at.angle_to(-spot.basis.z) > deg_to_rad(spot.spot_angle + 4.0) or at.length() < spot.shadow_bias + 0.2)
+		moved = maxf(moved, (s.spots[0] as Vector3).distance_to(was))
+		dim = minf(dim, _p._beam.energy)
+		most = maxf(most, _p._beam.energy)
+	_ok(s.visible and s.multimesh.visible_instance_count >= 6 and out == 0 and moved > 0.01, "rój na szkle ma ruchome cienie w snopie (%d sylwetek, %d prób poza stożkiem, ruch %.2f m)" % [s.multimesh.visible_instance_count, out, moved])
+	# silnik nie wpuszcza do mapy cieni tego, czego warstwy nie widzi kamera, choćby `shadow_caster_mask` światła ją brał
+	_ok(spot.shadow_enabled and (spot.shadow_caster_mask & s.layers) != 0 and (_v._cam_a.cull_mask & s.layers) != 0, "sylwetki trafiają do mapy cieni latarki")
+	_ok(dim > most * 0.6, "latarka z rojem nie mruga (najciemniej %.0f%% najjaśniejszego)" % (100.0 * dim / most))
+
 func _roost(e: Node) -> Vector3:
 	var r: Vector3 = _v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
 	return Vector3(r.x, r.y, 0.0)

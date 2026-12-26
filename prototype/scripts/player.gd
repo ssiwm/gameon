@@ -1829,9 +1829,10 @@ func _update_lights() -> void:
 		else:
 			_beam.position = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0 + view_offset
 	if _beam.enabled:
-		# lekkie drżenie snopu — latarka w ręku, nie reflektor; ćmy na szkle przygaszają i skracają snop i rzucają drgające cienie
+		# lekkie drżenie snopu — latarka w ręku, nie reflektor; ćmy na szkle przygaszają i skracają snop; ruch dają ich cienie (moth_shade.gd),
+		# a jasność faluje powoli (do 1.7.1082 mrugała 14 razy na sekundę, do zera)
 		_update_moth_cover()
-		var flick := 0.04 * sin(Time.get_ticks_msec() * 0.023) + (0.07 * float(moth_cover) * sin(Time.get_ticks_msec() * 0.09) if moth_cover > 0 else 0.0)
+		var flick := 0.04 * sin(Time.get_ticks_msec() * 0.023) + 0.012 * float(moth_cover) * sin(Time.get_ticks_msec() * 0.009)
 		var sag := 0.0 if _old_torch else bulb_sag(battery_level())
 		_beam.color = (BULB_COL_OLD if _old_torch else BULB_COL.lerp(BULB_COL_LOW, sag))
 		_beam.energy = maxf(0.85 + flick, 0.0) * fl * beam_mult * low_battery_dim(float(Time.get_ticks_msec()) * 0.001) * lerpf(1.0, BULB_SAG_DIM, sag)
