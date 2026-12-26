@@ -100,7 +100,7 @@ def run_in_blender():
         return
     if "--moth" in argv:
         from moth_mesh import prepare
-        prepare(src, dst, faces, tex, rot)
+        prepare(src, dst, faces, tex, -90.0 if rot is None else rot)
         return
 
     bpy.ops.wm.read_factory_settings(use_empty=True)

@@ -887,10 +887,10 @@ vec3 deform(vec3 pos) {
 ## światło liczy shader: brzuch jasny, z drugiej strony ciemny tułów i prześwitujące skrzydła. Prześwit od świateł sceny liczy `MOTH_WING_LIGHT` w `light()` (własne `light()` pomija wbudowane `BACKLIGHT`):
 ## w snopie ciepła, przy flarze czerwona, po ciemku ciemna.
 ## Trzy odmiany barwy z jednej tekstury (raport Cma-AAA etap 4): piaskowa (jak w źródle), brunatna i popielata. Wybiera je numer z nazwy węzła, więc
-## sąsiednie ćmy się różnią, a każdy gracz widzi tę samą. Różnią się barwą, a nie jasnością: ciemne ginęły
+## sąsiednie ćmy się różnią, a każdy gracz widzi tę samą. Mają zbliżoną jasność: ciemne ginęły
 ## przy flarze na tle ściany. Ciemne plamy i czerwone oczy zostają.
-const MOTH_TONES: Array[Vector4] = [Vector4(1.0, 1.0, 1.0, 1.0), Vector4(0.95, 0.70, 0.54, 1.0), Vector4(0.94, 0.95, 0.99, 0.35)]
-const MOTH_TONE := """c = mix(vec3(dot(c, vec3(0.333))), c, max(tone.w, step(2.0 * c.g, c.r))) * tone.xyz;"""
+const MOTH_TONES: Array[Vector4] = [Vector4(1.0, 1.0, 1.0, 1.0), Vector4(1.05, 0.78, 0.61, 1.0), Vector4(1.0, 1.01, 1.05, 0.35)]
+const MOTH_TONE := """c = mix(vec3(dot(c, vec3(0.333))), c, max(tone.w, smoothstep(1.8, 2.4, c.r / max(c.g, 0.001)) * smoothstep(0.02, 0.06, c.r))) * tone.xyz;"""
 const MOTH_LIGHT := """vec3 to_lamp = lamp.xyz - (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float facing = dot(NORMAL, normalize((VIEW_MATRIX * vec4(to_lamp, 0.0)).xyz + vec3(1.0e-5)));
 	EMISSION += c * lamp_col * lamp.w / (1.0 + 90.0 * dot(to_lamp, to_lamp)) * (max(facing, 0.0) + thin * (0.10 + 0.32 * max(-facing, 0.0)) + 0.03);"""

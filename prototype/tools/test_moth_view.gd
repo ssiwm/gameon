@@ -1,5 +1,5 @@
 extends SceneTree
-## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etapy 1 i 2), bez okna:
+## Ćma w widoku 3D na prawdziwej mapie 1.1 (raport Cma-AAA etapy 1–4), bez okna:
 ##  - wszystkie gniazda śpią od startu mapy (w pierwszym kroku fizyki promień przechodził przez skałę); lampa misji wabi tylko obudzone;
 ##  - obsiadająca ćma trzyma się wylotu prawdziwego reflektora (SpotLight3D), a nie punktu światła 2D: w postoju, w biegu, w kucki i przy celowaniu
 ##    w górę i w dół; po zgaszeniu latarki przestaje świecić;
@@ -231,6 +231,17 @@ func _turn() -> void:
 			worst = maxf(worst, _model(e).position.distance_to(lamp))
 	_ok(_on_glass().size() == 12 and swept > 1.0 and worst > 0.0 and worst <= GLASS_MAX and loose == 0, "obrót w lewo i z powrotem: siedzące jadą z latarką i nie odrywają się (najdalej %.2f m, oderwań %d, droga lufy %.1f m)" % [worst, loose, swept])
 
+## Ile ćm ma którą odmianę barwy.
+func _tones(ms: Array) -> Dictionary:
+	var n := {}
+	for e in ms:
+		var tone: Variant = _tone(e)
+		n[tone] = int(n.get(tone, 0)) + 1
+	return n
+
+func _tone(e: Node) -> Variant:
+	return (_model(e)._mats[0] as ShaderMaterial).get_shader_parameter("tone")
+
 ## Model i odmiany barwy (etap 4).
 func _looks() -> void:
 	var mesh: Mesh = _model(_nest[0])._mesh.mesh
@@ -240,17 +251,17 @@ func _looks() -> void:
 	for l in s.get("lods", []): far = mini(far, (l["index_data"] as PackedByteArray).size() / 6)
 	_ok(mesh.get_surface_count() == 1 and tris > 1500 and tris <= 2000 and far <= 1000 and _model(_nest[0])._mesh.lod_bias < 1.0, "model: %d trójkątów z bliska (do 2000), %d z daleka (do 1000)" % [tris, far])
 	var shaders := {}
-	var tones := {}
+	var tones := _tones(_nest)
 	var bad: Array[String] = []
 	for e in _nest:
 		var sm: ShaderMaterial = _model(e)._mats[0]
 		shaders[sm.shader] = true
-		var tone: Variant = sm.get_shader_parameter("tone")
-		tones[tone] = int(tones.get(tone, 0)) + 1
 		if float(sm.get_shader_parameter("eye_glow")) != 0.0: bad.append("oczy świecą")
 		for k in ["albedo_tex", "normal_tex", "orm_tex"]:
 			var tex: Texture2D = sm.get_shader_parameter(k)
-			if tex == null or tex.get_width() > 512 or not "compress/mode=2" in FileAccess.get_file_as_string(tex.resource_path + ".import"): bad.append(k)
+			var how := FileAccess.get_file_as_string(tex.resource_path + ".import") if tex != null else ""
+			if tex == null or maxi(tex.get_width(), tex.get_height()) > 512 or not "compress/mode=2" in how or (k == "normal_tex") != ("compress/normal_map=1" in how): bad.append(k)
+		if not bool(sm.get_shader_parameter("has_normal")) or not bool(sm.get_shader_parameter("has_orm")): bad.append("bez normalnych albo ORM")
 	_ok(bad.is_empty(), "tekstury 512 px z kompresją VRAM, oczy nie świecą %s" % str(bad))
 	_ok(shaders.size() == 1 and tones.size() == 3 and not tones.has(null) and tones.values().min() >= 3, "trzy odmiany barwy w roju, jeden shader (odmiany: %s, shaderów %d)" % [tones.values(), shaders.size()])
 
@@ -581,6 +592,8 @@ func _chamber(ms: Array) -> void:
 		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), 1))
 		gaps.append(-mo.position.y / PX - float((hit["position"] as Vector2).y) if not hit.is_empty() else INF)
 	_ok(gaps.size() == 8 and gaps.all(func(g) -> bool: return float(g) > 2.8 and float(g) < 4.6), "komora: śpiące wiszą na widocznym stropie, nie w powietrzu i nie za skałą (px pod nim: %s)" % str(gaps.map(func(g) -> String: return "%.1f" % float(g))))
+	var tones := _tones(ms.filter(func(e) -> bool: return _model(e) != null))
+	_ok(tones.size() == 3 and not tones.has(null) and tones.values().min() >= 2, "komora: trzy odmiany barwy (%s)" % str(tones.values()))
 	_ok([1, 2, 3].all(func(i: int) -> bool: return paths.has("moth_flutter_%d" % i) and ResourceLoader.exists(String(paths["moth_flutter_%d" % i]))), "dźwięk zrywu gniazda istnieje w 3 wariantach")
 	# przebita komora woła pobudkę dla każdej swojej ćmy: ma wyjść jedna fala, a nie osiem naraz
 	for z in _m.find_children("*", "", true, false):
@@ -671,6 +684,7 @@ func _shelf(at: Vector2) -> StaticBody2D:
 
 ## Restart misji zaraz po śmierci na szkle: żywa wisi od razu w swoim miejscu, w warstwie świata.
 func _revive() -> void:
+	var was := _nest.map(_tone)
 	for e in _nest: e.reset_enemy()
 	var off := 0.0
 	var front := 0
@@ -687,6 +701,7 @@ func _revive() -> void:
 			off = maxf(off, _model(e).position.distance_to(_to3(e.global_position, _model(e).position.z) + _roost(e)))
 			front += int((_model(e)._mesh as VisualInstance3D).layers & _v.LAYER_MOTH != 0)
 	_ok(seen.size() == 12 and off < 0.02 and front == 0 and awake == 0, "po restarcie misji każda od pierwszej klatki w obrazie śpi na swoim miejscu (%d z 12, najdalej %.2f m, w warstwie graczy %d, w złej pozie %d)" % [seen.size(), off, front, awake])
+	_ok(not null in was and _nest.map(_tone) == was, "po restarcie misji każda ma tę samą odmianę barwy")
 
 func _to3(at: Vector2, z: float) -> Vector3:
 	return Vector3(at.x * PX, -at.y * PX, z)

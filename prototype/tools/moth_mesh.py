@@ -1,6 +1,6 @@
 """Siatka Ćmy (raport Cma-AAA etap 4): ten sam model co dotąd (`art_src/enemies/tripo/cma_01.glb`), ale trójkąty idą tam, gdzie widać kształt.
 
-Wywołuje `prep_enemy3d.py` (`--moth`); samodzielnie: blender -b --factory-startup -P prototype/tools/moth_mesh.py -- SRC.glb DST.glb [--faces=2000] [--tex=512]
+Wywołuje `prep_enemy3d.py` (`--moth`); samodzielnie: blender -b --factory-startup -P prototype/tools/moth_mesh.py -- SRC.glb DST.glb [--faces=2000] [--tex=512] [--rot=-90]
 Zwykła decymacja (1000 trójkątów z 57 tys.) gubiła łuk skrzydeł, czułki i głowę, a atlas Tripo z setkami wysp rozmazywał się w ostre smugi, bo krawędzie
 szły w poprzek wysp. Tutaj tułów, głowa i czułki dostają osobny budżet, siatka nowe UV z kilkunastoma dużymi wyspami, a kolor, normalne i ORM są
 wypieczone z pełnego źródła. Układ osi, wielkość i środek jak w `prep_enemy3d.py` (rozpiętość w x, stoi na z = 0): od nich zależy zawias skrzydeł.
@@ -116,10 +116,11 @@ def prepare(src, dst, faces=2000, tex=512, rot=-90.0):
     sc.render.engine = "CYCLES"
     sc.cycles.device = "CPU"
     sc.cycles.samples = 8
+    sc.cycles.seed = 0
     sc.render.bake.use_selected_to_active = True
     sc.render.bake.cage_extrusion = CAGE
     sc.render.bake.max_ray_distance = CAGE * 2.5
-    sc.render.bake.margin = 8 * BAKE
+    sc.render.bake.margin_type = "EXTEND"
 
     mat = bpy.data.materials.new("cma")
     mat.use_nodes = True
@@ -136,6 +137,9 @@ def prepare(src, dst, faces=2000, tex=512, rot=-90.0):
         node = tree.nodes.new("ShaderNodeTexImage")
         node.image = out
         tree.nodes.active = node
+        # Z odległości gry ćma ma kilkanaście pikseli i czyta mipmapy 8–16 px: puste tło atlasu przyciemniało i nabłyszczało wtedy skrzydła. Kolor i ORM
+        # rozciągnięte na cały atlas; normalne mają pod spodem neutralne tło
+        sc.render.bake.margin = 8 * BAKE if source is None else tex * BAKE
         bpy.ops.object.select_all(action="DESELECT")
         high.select_set(True)
         low.select_set(True)
@@ -164,7 +168,6 @@ def prepare(src, dst, faces=2000, tex=512, rot=-90.0):
     sep = tree.nodes.new("ShaderNodeSeparateColor")
     tree.links.new(orm.outputs["Color"], sep.inputs["Color"])
     tree.links.new(sep.outputs["Green"], bsdf.inputs["Roughness"])
-    tree.links.new(sep.outputs["Blue"], bsdf.inputs["Metallic"])
     nm = tree.nodes.new("ShaderNodeNormalMap")
     tree.links.new(normal.outputs["Color"], nm.inputs["Color"])
     tree.links.new(nm.outputs["Normal"], bsdf.inputs["Normal"])
@@ -187,4 +190,4 @@ def prepare(src, dst, faces=2000, tex=512, rot=-90.0):
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:]
     opt = dict(x[2:].split("=") for x in a if x.startswith("--"))
-    prepare(a[0], a[1], int(opt.get("faces", 2000)), int(opt.get("tex", 512)))
+    prepare(a[0], a[1], int(opt.get("faces", 2000)), int(opt.get("tex", 512)), float(opt.get("rot", -90.0)))
