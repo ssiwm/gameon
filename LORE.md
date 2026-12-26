@@ -230,13 +230,23 @@ Poniższe teksty rozwiązują wszystkie błędy i luki wykryte w audycie (w tym 
 
 ### 8.2. Radio na start misji i w Kryjówce (`z1_m1`, `z1_m2`, `z1_m3`, `z1_b1`, `z1_hub`)
 
+- **1.1 Prolog na planszy wczytywania (`z1_m1.gd` `PROLOGUE`, `load_curtain.gd`):**
+  - EN:
+    1. `INTERCEPT #14/87 · 87.1 MHz · 2 OCT 1987 · 40 SECONDS OF BREATHING`
+    2. `“Don't shoot. He can't see. He hears.”`
+    3. `Base to Silent Hour: fourteen days since Facility 86 went dark. Patrol Seven went in to find out why and never came back. Find their tags. Crouch and keep your fire short.`
+  - PL:
+    1. `NASŁUCH NR 14/87 · 87,1 MHz · 2 X 1987 · 40 SEKUND ODDECHU`
+    2. `„Nie strzelajcie. On nie widzi. On słyszy.”`
+    3. `Baza do Cichej Godziny: czternaście dni, odkąd Obiekt 86 zamilkł. Patrol Siedem poszedł sprawdzić, dlaczego, i nie wrócił. Znajdźcie ich nieśmiertelniki. Kucajcie i strzelajcie krótko.`
+
 - **1.1 Zaginiony Patrol (`z1_m1.gd` `RADIO`):**
   - EN:
     1. `[INTERCEPT · 4 OCT] “…Patrol Seven. We went into the trees. Don't call our names — something is listening.”`
     2. `Base to Silent Hour: fourteen days since Facility 86 went dark. Find their tags. Crouch and keep your fire short.`
   - PL:
     1. `[NASŁUCH · 4 X] „…Patrol Siedem. Weszliśmy między drzewa. Nie wołajcie nas po imieniu — coś nasłuchuje.”`
-    2. `Baza do Cichej Godziny: czternaście dni odkąd Obiekt 86 zamilkł. Znajdźcie ich nieśmiertelniki. Kucajcie i strzelajcie krótko.`
+    2. `Baza do Cichej Godziny: czternaście dni, odkąd Obiekt 86 zamilkł. Znajdźcie ich nieśmiertelniki. Kucajcie i strzelajcie krótko.`
 
 - **1.1 Finał po 6. nieśmiertelniku (`mission.gd` `FINALE_RADIO` + `FINALE_RADIO_ABOVE` — nagłówek `BASE — RADIO` / `BAZA — RADIO`):**
   - `0.0 s`:

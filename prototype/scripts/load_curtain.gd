@@ -6,8 +6,9 @@ extends CanvasLayer
 ## `_tick_curtain`, `pre_curtain`): przekazuje cel (`open` / `set_info`), postęp budowy świata (`set_progress`) i zejście (`close`).
 ##
 ## Układ w pikselach makiety 1280×720 (`menu_design/start_flow/plansza.html`), skalowany do ekranu jak menu:
-##   nagłówek (strefa, misja n / 4 albo Nocny Dyżur n / 5) · numer i tytuł misji · jedno zdanie odprawy (≤ 3 linie) albo modyfikatory
-##   Nocnego Dyżuru · skala strojenia radia 86,0–88,0 MHz jako wskaźnik postępu · porada z puli `LOAD_TIPS` (klawisze z rejestru akcji).
+##   nagłówek (strefa, misja n / 4 albo Nocny Dyżur n / 5) · numer i tytuł misji · jedno zdanie odprawy (≤ 3 linie), modyfikatory
+##   Nocnego Dyżuru albo prolog (mapa z `PROLOGUE`, dziś 1.1: ostatni sygnał Obiektu 86 i rozkaz Bazy) · skala strojenia radia
+##   86,0–88,0 MHz jako wskaźnik postępu · porada z puli `LOAD_TIPS` (klawisze z rejestru akcji).
 ## Wejście twarde z krótkim sygnałem radia (`ui_radio_rx`), pod planszą cichy szum (`radio_static_loop`), wyjście przenikaniem FADE_S
 ## nad już rysowanym światem; przy „Ogranicz efekty” bez przenikania i bez płynnego ruchu wskazówki.
 
@@ -24,11 +25,14 @@ const STATIC_DB := -26.0              ## szum radia pod planszą: tło, nie komu
 const MHZ_LO := 86.0
 const MHZ_HI := 88.0
 ## Kanał radia, na który „stroi się” plansza danej mapy (cel wskazówki); inne mapy — DEFAULT_MHZ.
-const CHANNEL := {"z1_m1": 86.7, "z1_m2": 87.3, "z1_m3": 87.6, "z1_b1": 87.9, "z1_hub": 86.9}
+## 1.1 stroi się na 87,1 MHz: to kanał nasłuchu #14/87 z prologu nad skalą.
+const CHANNEL := {"z1_m1": 87.1, "z1_m2": 87.3, "z1_m3": 87.6, "z1_b1": 87.9, "z1_hub": 86.9}
 const DEFAULT_MHZ := 87.0
 const TITLE_COLOR := Color("f1ecdc")
 const BRIEF_COLOR := Color("bdb8a6")
 const BRIEF_MAX_LINES := 3
+const STORY_W := 860.0
+const STORY_BOTTOM := 524.0           ## prolog kończy się nad nagłówkiem skali strojenia (siatka 1280×720)
 const NAME_SIZE := 104
 const NAME_MIN_SIZE := 64
 
@@ -74,6 +78,7 @@ var _num: Label
 var _name: Label
 var _brief: Label
 var _mods: VBoxContainer
+var _story: VBoxContainer             ## prolog: nagłówek nasłuchu, cytat, rozkaz Bazy
 var _dial: Dial
 var _status: Label
 var _status_dot: W.Dot
@@ -176,6 +181,12 @@ func _build() -> void:
 	_mods.add_theme_constant_override("separation", 10)
 	_mods.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(_mods)
+	_story = VBoxContainer.new()
+	_story.position = Vector2(MARGIN, 370.0)
+	_story.custom_minimum_size = Vector2(STORY_W, 0.0)
+	_story.add_theme_constant_override("separation", 10)
+	_story.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(_story)
 	# skala strojenia: nagłówek (stan, odczyt) i podziałka
 	_status_dot = W.Dot.new()
 	_status_dot.position = Vector2(MARGIN, 553.0)
@@ -302,7 +313,9 @@ func set_info(info: Dictionary) -> void:
 	_name.text = String(info.get("name", "")).to_upper()
 	_fit_name()
 	var mods: Array = info.get("mods", [])
-	_brief.visible = mods.is_empty()
+	var story: Array = info.get("story", [])
+	_brief.visible = mods.is_empty() and story.is_empty()
+	_fill_story(story)
 	_brief.text = String(info.get("brief", ""))
 	_mods.visible = not mods.is_empty()
 	for c in _mods.get_children():
@@ -328,6 +341,23 @@ func set_info(info: Dictionary) -> void:
 		_tip.text = tip
 	_dial.target = float(info.get("mhz", DEFAULT_MHZ))
 	_set_dial()
+
+## Prolog [nagłówek, cytat, rozkaz]; pusty chowa blok.
+func _fill_story(story: Array) -> void:
+	_story.visible = not story.is_empty()
+	for c in _story.get_children():
+		_story.remove_child(c)
+		c.queue_free()
+	if story.is_empty():
+		return
+	var rows := [W.mono(String(story[0]), 13, UiTheme.ACCENT, 0.12), W.whisper(String(story[1]), 28, TITLE_COLOR), W.whisper(String(story[2]), 20, BRIEF_COLOR)]
+	for l: Label in rows:
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size = Vector2(STORY_W, 0.0)
+		l.add_theme_constant_override("line_spacing", 5)
+		_story.add_child(l)
+	_story.reset_size()
 
 ## Długi tytuł (np. po polsku) zmniejsza krój, żeby zmieścić się w szerokości siatki.
 func _fit_name() -> void:
@@ -397,8 +427,8 @@ func _set_dial() -> void:
 
 # ---------------------------------------------------------------- treść
 
-## Treść planszy dla mapy `map_id`: nagłówek, numer i tytuł, jedno zdanie odprawy (kryjówka: „dalej: …”), modyfikatory Nocnego Dyżuru,
-## porada i kanał radia. `lvl` — level.gd (MAPS, CAMPAIGN), `main` — main.gd (after_hub), może być null.
+## Treść planszy dla mapy `map_id`: nagłówek, numer i tytuł, jedno zdanie odprawy (kryjówka: „dalej: …”; 1.1: prolog), modyfikatory Nocnego
+## Dyżuru, porada i kanał radia. `lvl` — level.gd (MAPS, CAMPAIGN), `main` — main.gd (after_hub), może być null.
 static func info_for(map_id: String, lvl: Node, main: Node = null) -> Dictionary:
 	var maps: Dictionary = lvl.get("MAPS") if lvl != null and lvl.get("MAPS") != null else {}
 	var camp: Array = lvl.get("CAMPAIGN") if lvl != null and lvl.get("CAMPAIGN") != null else []
@@ -425,7 +455,11 @@ static func info_for(map_id: String, lvl: Node, main: Node = null) -> Dictionary
 			info["brief"] = first_sentence(_t(String(maps[map_id].BRIEF))) if maps.has(map_id) else ""
 	elif camp.has(map_id):
 		info["top"] = _t("ZONE I · MISSION %d / %d") % [camp.find(map_id) + 1, camp.size()]
-		info["brief"] = first_sentence(_t(String(maps[map_id].BRIEF)))
+		var prologue: Array = (maps[map_id] as GDScript).get_script_constant_map().get("PROLOGUE", [])
+		if prologue.is_empty():
+			info["brief"] = first_sentence(_t(String(maps[map_id].BRIEF)))
+		else:
+			info["story"] = prologue.map(func(l: Variant) -> String: return _t(String(l)))
 	else:
 		info["top"] = _t("LOADING…")
 		info["brief"] = first_sentence(_t(String(maps[map_id].BRIEF))) if maps.has(map_id) else ""

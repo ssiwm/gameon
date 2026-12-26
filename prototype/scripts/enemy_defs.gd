@@ -23,7 +23,7 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0). Głos `voice.death` gra każdy, kto go ma;
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice, douse}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `douse` gasi ogień na ciele. Głos `voice.death` gra każdy, kto go ma;
 ##             `voice`: false = woła go samo zachowanie (Podsłuchacz, enemy_listener.gd: present).
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
@@ -46,6 +46,8 @@ const Mole := preload("res://scripts/enemy_mole.gd")
 
 const DEFS := {
 	"lupacz": {
+		"death_fx": {"douse": true},  # płomienie gasną ze śmiercią, więc ich światło też (benzyna z lampy)
+		"join_bits": true,            # dołączający dostaje stan płyt razem z wrogiem (director.gd `send_roamers_to`)
 		"behavior": "mole", "sheet": "trzosek", "frontal": true,
 		# L1 (LUPACZ_PLAN.md): 30 px/s (zryw 70 po wyjściu z kieszeni — Mole.BURST_SPEED); powietrze słyszy tylko do 40 px, resztę czuje
 		# gruntem (drgania, Mole.TREMOR_RANGE); kucającego bez ruchu nie widzi poza Mole.STILL_SEE
@@ -56,7 +58,13 @@ const DEFS := {
 		"knock": 40.0, "knock_mult": 0.65, "head": 0.0,
 		"xp": 4, "scrap": 4,          # bez nabojów i baterii z trupa (1.7.682): łupem jest urobek z płyt skorupy (enemy_mole.gd PLATE_ORE)
 		"charge_breaks": ["planks"],  # pancerna kula (L4) rozbija deski jak szarża Wołka
-		"voice": {"attack": ["wolek_attack", 2, -5.0, 0.86], "sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"hit_once": true,             # klient bierze krew i błysk ze zdarzenia trafienia, a nie z każdego spadku zdrowia (enemy.gd `_sync`)
+		# raport Lupacz-AAA etap 3: własny zamach, węszenie i ból; sen i śmierć zostają przy głosie Wołka (odsłuch autora 2026-12-26)
+		# (`voice_breath`: kwik kończy się z ciosem, więc bez losowego tempa; „burst” — wypada z rozkopanej kieszeni, dig_zone.gd)
+		"voice_breath": true,
+		"voice": {"attack": ["lupacz_swing", 3, -3.0, 1.0], "burst": ["lupacz_squeal", 2, -2.0, 1.0], "sniff": ["lupacz_sniff", 3, -4.0, 1.0], "hurt": ["lupacz_hurt", 3, -5.0, 1.0],
+			"sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"warm": [["lupacz_sniff", 3], ["lupacz_hurt", 3], ["lupacz_step", 5]],
 	},
 	"trzosek": {
 		"hp": 30.0, "speed": 88.0, "damage": 1, "windup": 0.28, "reach": 13.0,
@@ -107,7 +115,7 @@ const DEFS := {
 		"xp": 6, "scrap": 5, "supply": 0.1, "battery": 0.2, "ammo": 0.3, "hear_error": 36.0, "sweep": 70.0, "search": 6.0,
 		"lunge": {"noise": 1.0, "range": 300.0, "wind": 0.45, "mult": 2.4, "time": 1.4, "cd": 6.0, "crash": 0.9, "overrun": 22.0},
 		# głosy (raport Slepiec-AAA S1–S4, wybór autora 2026-12-24): zamach charczy i nie myli się z klekotem zapowiedzi szarży (`alert`, bez zmian);
-		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert`, Mimika i Kapłana
+		# `click` nasłuch, `charge` start biegu, `claw` cios, `hurt` ból (enemy_blind.gd `present`). `slepiec_attack` zostaje dla `alert` i Mimika
 		"voice": {"attack": ["slepiec_swing", 3, -4.0, 1.0], "claw": ["slepiec_claw", 3, -4.0, 1.0], "alert": ["slepiec_attack", 2, -9.0, 1.25],
 			"charge": ["slepiec_rush", 2, -5.0, 1.0], "click": ["slepiec_click", 4, -6.0, 1.0], "hurt": ["slepiec_hurt", 3, -5.0, 1.0],
 			"death": ["slepiec_death", 2, -3.0, 1.0], "sleep": ["slepiec_sleep", 3, -4.0, 1.0]},
@@ -188,7 +196,13 @@ const DEFS := {
 			# count Trzosków na wezwanie, late od wezwania numer late_from + 1, retry s, gdy nie ma miejsca albo celu, noise hałas
 			"summon": {"first": 6.0, "every": 14.0, "channel": 1.2, "break": 60.0, "break_cd": 6.0, "cap": 4, "count": 2, "late": 3, "late_from": 2, "retry": 3.0, "noise": 6.0}},
 		"color": Color(0.55, 0.5, 0.42), "size": Vector2(12, 32), "hurt_h": 44.0, "knock": 20.0, "knock_mult": 0.05, "head": 0.22,
-		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, "voice": {"attack": ["slepiec_attack", 2, -3.0, 0.8], "scream": ["kaplan_scream", 2, -3.0, 1.0], "death": ["slepiec_death", 2, -2.0, 0.8], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
+		"xp": 40, "scrap": 15, "supply": 0.5, "battery": 0.3, "ammo": 0.5, "health": 1.0, "hear_error": 64.0, 
+		# etap 4 raportu Kaplan-AAA: każdy gest ma własny głos (enemy_priest.gd `present`, `windup_voice`, `contact_voice`); `voice_breath` — zapowiedź w tempie
+		# trudności, bez losowej wysokości
+		"voice_breath": true, "warm": [["kaplan_inhale", 2], ["kaplan_scream", 2], ["kaplan_chant", 2], ["kaplan_call", 2], ["kaplan_break", 2], ["kaplan_heal", 3], ["kaplan_claw", 3], ["kaplan_hurt", 3], ["kaplan_alert", 2], ["kaplan_step", 5]],
+		"voice": {"attack": ["kaplan_swing", 3, -4.0, 1.0], "claw": ["kaplan_claw", 3, -4.0, 1.0], "inhale": ["kaplan_inhale", 2, -2.0, 1.0], "scream": ["kaplan_scream", 2, -3.0, 1.0],
+			"chant": ["kaplan_chant", 2, -2.0, 1.0], "call": ["kaplan_call", 2, -2.0, 1.0], "break": ["kaplan_break", 2, -1.0, 1.0], "heal": ["kaplan_heal", 3, -3.0, 1.0],
+			"hurt": ["kaplan_hurt", 3, -5.0, 1.0], "wake": ["kaplan_alert", 2, -5.0, 1.0], "death": ["kaplan_death", 2, -3.0, 1.0], "sleep": ["kaplan_sleep", 3, -4.0, 1.0]},
 	},
 	# Rzeźnik (GDD §7.2, F4c; raport Rzeznik-AAA 2026-12-21): miniboss — ten sam kod co Wołek (zachowanie bruiser) z innymi danymi:
 	# ciężka szarża z rozpędem, poślizgiem, odrzutem i otrząśnięciem (`charge`), przebija zamurowania i deski (`breaks_barricades`; kratka go zatrzymuje),

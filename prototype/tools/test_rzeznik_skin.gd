@@ -204,7 +204,7 @@ func _run() -> void:
 	print("[RZEZNIK-SKIN] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
-## Kod shadera: rany tylko na ciele Rzeźnika, podwójne odwrócenie normalnej tylko u niego usunięte.
+## Kod shadera: rany tylko na ciele Rzeźnika, podwójne odwrócenie normalnej usunięte tylko u niego i u Kapłana (`test_kaplan.gd`).
 func _shaders() -> void:
 	var e := _make()
 	var body := _mat(e, 0).shader.code
@@ -216,9 +216,9 @@ func _shaders() -> void:
 	e.free()
 	var other := []
 	for kind: String in Enemy3D.SPEC:
-		if kind != "rzeznik" and (Enemy3D.SPEC[kind] as Dictionary).has("back_faces"):
+		if not kind in ["rzeznik", "kaplan"] and (Enemy3D.SPEC[kind] as Dictionary).has("back_faces"):
 			other.append(kind)
-	for kind in ["wolek", "skoczek", "trzosek", "kaplan"]:
+	for kind in ["wolek", "skoczek", "trzosek", "slepiec"]:
 		var o := _make(kind)
 		for m: ShaderMaterial in o.get("_mats"):
 			if not Enemy3D.BACK_FLIP in m.shader.code:
