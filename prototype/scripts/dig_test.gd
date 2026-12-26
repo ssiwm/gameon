@@ -1021,12 +1021,14 @@ func _grab_l2() -> void:
 	await _frames(0.4)
 	Input.action_release("move_right")
 	var pinned: bool = player.global_position.distance_to(feet) < 1.0
+	mole._ignite(9.0)
 	t = 0.0
 	while t < Mole.GRAB_S + 0.5 and bool(player.grabbed):
 		await get_tree().physics_frame
 		t += dt
 	check("L2: nie odejdzie (%s); po %.2f s drugie serce (HP %d) i puszcza, Łupacz wraca pod ziemię (_sp %d)" % [str(pinned), t + 0.4, player.hp, int(mole._sp)],
 		pinned and absf(t + 0.4 - Mole.GRAB_S) < 0.15 and player.hp == player.MAX_HP - 2 and not bool(player.grabbed) and not bool(player.grab_ground) and int(mole._sp) == Mole.SP_UNDER)
+	check("L2: podpalony w chwycie gaśnie, gdy wraca pod ziemię (płonie %.1f s, HP %.1f)" % [float(mole._burn), mole.hp], float(mole._burn) <= 0.0 and bool(mole.alive))
 	player.hp = player.MAX_HP
 	_place_player(feet + Vector2(40.0, 0.0))
 	await _frames(0.2)

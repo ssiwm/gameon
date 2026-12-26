@@ -29,6 +29,8 @@ Znacznik `asset.extras.enemy_ao` chroni przed drugim przebiegiem (ponowne JPEG p
 - Pijawka (raport Pijawka-AAA, Etap 4): `enemy_skin.py` `LEECH` — śluz, płyty, dziąsła i zęby osobno w G, warstwa wody w B, zmarszczki w normalnych
   i spokojniejszy kolor z ciemnym grzbietem. Kolor JPEG 95, normalne bezstratnie w WebP jak u Żyły. Na końcu drugie UV (`flow_uv`): kąt wokół
   kręgosłupa i odległość wzdłuż niego dla wody ściekającej po wynurzeniu; samo UV bez wypieku: `--only=leech --flow-uv`.
+- Kapłan (raport Kaplan-AAA, Etap 3): `enemy_skin.py` `ROBE` — matowa szata, wilgotna skóra, rzemienie, kości i kula osobno w G, a B jest też mapą dla
+  ran (`body_wounds.gd` `CLOTH`). ORM w JPEG 95, bo B tnie rany na brzegu szaty. Kolor i normalne bez zmian.
 - Wypisuje proponowaną siłę AO (`ao_strength` w SPEC `enemy3d.gd`): albedo z generatorów ma już część cienia we wnękach, więc AO dokłada
   tylko brakującą część ściemnienia (`_strength`).
 - Łupacz ma AO ze źródła od modelu v3 (Meshy, `prep_lupacz_v3.py`, 1.7.864): bez wypieku, tylko w `--check`; Mimik nie ma własnego
@@ -67,6 +69,8 @@ NEST_OK = {"nest": {"rough": (0.24, 0.34), "share": (0.50, 0.75), "chitin": (0.5
 ## …i z `enemy_skin.GHOUL`: mięso pod wodą i czaszka ze szmatą na sucho (jak wyżej), nachylenie normalnych (źródło 6,0°) i najjaśniejsza kość
 ## (95. percentyl jasności tekseli czaszki, liniowo; model z Meshy miał 0,59 i w latarce przepalał się do bieli)
 GHOUL_OK = {"slepiec": {"rough": (0.24, 0.35), "share": (0.30, 0.50), "chitin": (0.75, 0.92), "dry": (0.33, 0.53), "tilt": (7.5, 12.5), "bone": (0.12, 0.32)}}
+## …i z `enemy_skin.ROBE` (Kapłan): skóra (B > 0,15) i tkanina (B < 0,045): mediana chropowatości i udział w obrazie, udział ozdób (B 0,07–0,11)
+ROBE_OK = {"kaplan": {"rough": (0.36, 0.52), "share": (0.15, 0.40), "cloth": (0.84, 0.95), "dry": (0.50, 0.80), "charm": (0.008, 0.05)}}
 ## …i z `enemy_skin.HUSK`: chropowatość skóry (B < 0,3 i całość), nachylenie normalnych (źródło 8,3°) i udział żółtych tekseli (O12; z Meshy 1,4%)
 HUSK_OK = {"zerca": {"rough": (0.34, 0.50), "tilt": (8.6, 13.0), "gold": (0.0, 0.001)}}
 ## …i z `enemy_skin.LEECH`: mediana chropowatości pod wodą (B > 0,5) i na sucho (B < 0,3), udział obu w obrazie, nachylenie normalnych (°; źródło 1,5)
@@ -398,6 +402,24 @@ def _ghoul(kind, doc, bin_data, orm):
     return orm, np.round(np.clip(normal, 0.0, 1.0) * 127.5) * 2.0 / 255.0, alb      # parzyste kroki 8 bitów jak w gnieździe: mniejszy WebP
 
 
+def _robe(kind, doc, bin_data, orm):
+    """Kapłan z `enemy_skin.py`: tkanina, skóra i ozdoby w ORM (G i B; B jest też mapą dla ran). Kolor i normalne bez zmian."""
+    import numpy as np
+    import enemy_skin
+    base, base_bin = read_glb(os.path.join(ROOT, "art_src", enemy_skin.ROBE[kind]["source"]))
+    _mi, _name, _t, orm_i, alb_i = orm_materials(base)[0]
+
+    def source(i):
+        return np.asarray(_decode(image_bytes(base, base_bin, i)).convert("RGB")).astype(np.float32) / 255.0
+    rough, wet, masks, covered = enemy_skin.paint_robe(kind, doc, bin_data, orm[:, :, 0], source(orm_i)[:, :, 1], source(alb_i))
+    orm[:, :, 1] = _fill(rough.astype(np.float32), covered)
+    orm[:, :, 2] = _fill(wet.astype(np.float32), covered)
+    for name, m in masks.items():
+        sel = covered & (m > 0.8)
+        print("SKÓRA", kind, "%-6s %4.1f%% wysp, chropowatość %.3f, woda %.2f" % (name, 100.0 * sel.sum() / covered.sum(), float(np.median(rough[sel])), float(np.median(wet[sel]))))
+    return orm
+
+
 def _husk(kind, doc, bin_data, orm):
     """Żerca z `enemy_skin.py`: sucha skóra i czaszka w ORM (G, B), relief w normalnych i albedo bez żółtych łat."""
     import numpy as np
@@ -549,6 +571,8 @@ def bake_kind(kind, samples, force):
                 orm, skin_alb = _skin(kind, doc, bin_data, orm)
                 replace[doc["images"][alb_i]["bufferView"]] = _jpeg(Image.fromarray(np.round(np.clip(skin_alb, 0.0, 1.0) * 255.0).astype(np.uint8)))
                 doc["images"][alb_i]["mimeType"] = "image/jpeg"
+            if kind in ROBE_OK:
+                orm = _robe(kind, doc, bin_data, orm)
             if kind in MUSCLE_OK or kind in HIDE_OK or kind in NEST_OK or kind in GHOUL_OK or kind in LEECH_OK or kind in HUSK_OK:
                 if kind in NEST_OK or kind in GHOUL_OK or kind in HUSK_OK:
                     orm, normal, skin_alb = (_nest if kind in NEST_OK else (_husk if kind in HUSK_OK else _ghoul))(kind, doc, bin_data, orm)
@@ -567,7 +591,7 @@ def bake_kind(kind, samples, force):
                 if alb_png.mode == "RGB" or (alb_png.mode == "RGBA" and alb_png.getextrema()[3][0] == 255):      # przezroczystość zostaje w PNG
                     replace[doc["images"][alb_i]["bufferView"]] = _jpeg(alb_png.convert("RGB"), 95)
                     doc["images"][alb_i]["mimeType"] = "image/jpeg"
-            raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)))
+            raw = _jpeg(Image.fromarray(np.round(orm * 255.0).astype(np.uint8)), 95 if kind in ROBE_OK else JPEG_Q)      # Kapłan: B bez podpróbkowania, bo tnie rany na brzegu szaty
             replace[doc["images"][img_i]["bufferView"]] = raw
             doc["images"][img_i]["mimeType"] = "image/jpeg"
             doc["materials"][mi]["occlusionTexture"] = {"index": t}
@@ -661,6 +685,16 @@ def check():
                 line += " śluz G %.3f (%.0f%% obrazu), płyty G %.3f (%.0f%%), normalne %.1f°" % (v["rough"], 100.0 * v["share"], v["plate"],
                                                                                              100.0 * v["dry"], v["tilt"])
                 ok = LEECH_OK[kind]
+                if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
+                    bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
+            if kind in ROBE_OK:
+                b = orm[:, :, 2]
+                flesh, cloth, charm = b > 0.15, b < 0.045, (b > 0.07) & (b < 0.11)
+                v = {"rough": float(np.median(orm[:, :, 1][flesh])) if flesh.any() else 1.0, "share": float(flesh.mean()),
+                     "cloth": float(np.median(orm[:, :, 1][cloth])) if cloth.any() else 0.0, "dry": float(cloth.mean()), "charm": float(charm.mean())}
+                line += " skóra G %.3f (%.0f%% obrazu), tkanina G %.3f (%.0f%%), ozdoby %.1f%%" % (v["rough"], 100.0 * v["share"], v["cloth"],
+                                                                                              100.0 * v["dry"], 100.0 * v["charm"])
+                ok = ROBE_OK[kind]
                 if not all(ok[k][0] <= v[k] <= ok[k][1] for k in ok):
                     bad.append(line + " — poza %s; brak `enemy_skin.py` po wypieku?" % ok)
             if kind in HUSK_OK:
