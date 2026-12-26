@@ -132,12 +132,13 @@ var _label_model := ""       ## widok: model postaci udawanego kolegi
 var _pick_id := 0            ## widok: numer wyboru kolegi; rośnie, gdy Mimik zaczyna udawać kogoś innego
 var _label_mate: Node = null ## widok: udawany gracz albo bot (strój, twarz, broń: mimic_decoy.gd); null = nikt z drużyny
 var _net_seq := 0            ## klient: ile ciosów rozstrzygnął serwer w chwili migawki
+var _net_seen := false       ## klient: była już jakaś migawka
 var _loping := false         ## serwer: zryw po przemianie, która nie skończyła się chwytem (klient: z `net_bits`)
 var _snd_hits := -1          ## głosy, każdy peer: licznik trafień z ostatniej klatki (−1: jeszcze nic, dołączający nie słyszy starych zdarzeń)
 var _snd_alive := true
 var _snd_on := false         ## głosy, stan z ostatniej klatki: zdemaskowany i żywy, w chwycie, w zapowiedzi ciosu
 var _snd_hold := false
-var _snd_wind := false
+var _snd_wind := -1          ## numer zamachu, którego wdech już ruszył (−1: nie ma zamachu)
 var _snd_loped := false      ## haust tego zrywu już zagrał albo przepadł
 var _snd_keep := 0.0         ## s, przez które ból nie urywa zrywu
 var _snd_female := false     ## gardło wybrane przy demaskacji: późniejsza zmiana etykiety go nie zmienia
@@ -179,7 +180,7 @@ func reset() -> void:
 	_snd_hits = -1
 	_snd_on = false
 	_snd_hold = false
-	_snd_wind = false
+	_snd_wind = -1
 	_loping = false
 	if grab_victim != null or e._sp == SP_HOLD:
 		_release("", false)
@@ -557,6 +558,7 @@ func _sound(delta: float) -> void:
 	var morph: bool = on and (_morph_hit if srv else _view_morph)
 	var hold: bool = on and e._sp == SP_HOLD
 	var wind: bool = on and e.winding and not morph and (srv or _net_seq >= e.visual_attack_seq)
+	var wound: int = -1 if not wind else (e.visual_attack_seq if srv else _net_seq)
 	var lope: bool = on and _loping
 	var hits: int = e.hit_seq if srv else e._view_hit_seq
 	_snd_keep = maxf(0.0, _snd_keep - delta)
@@ -571,7 +573,7 @@ func _sound(delta: float) -> void:
 	if _snd_hits < 0:
 		_snd_loped = lope                       # pierwsza znana klatka: nic się właśnie nie zaczęło
 	elif on:
-		if _snd_wind and not wind:
+		if _snd_wind >= 0 and wound != _snd_wind:
 			_hush(["attack"])                      # przerwany albo właśnie uderzył: wdech kończy się z ciosem
 		if _snd_hold and not hold:
 			_hush(["grab"])
@@ -580,7 +582,7 @@ func _sound(delta: float) -> void:
 			_say("scream", 1.0, 0.0 if srv else _view_since)
 		elif hold and not _snd_hold:
 			_say("grab")
-		elif wind and not _snd_wind:
+		elif wind and wound != _snd_wind:         # także następny zamach, gdy koniec poprzedniego zginął w sieci
 			# wdech narasta do chwili ciosu, więc idzie w tempie zamachu, który na każdym poziomie trudności trwa inaczej, i od miejsca, w którym zamach jest
 			var info: Dictionary = e.view_info()
 			var real := maxf(float(info["windup_duration"]), 0.01)
@@ -596,7 +598,7 @@ func _sound(delta: float) -> void:
 	_snd_alive = e.alive
 	_snd_on = on
 	_snd_hold = hold
-	_snd_wind = wind
+	_snd_wind = wound
 	_snd_hits = hits
 
 ## Głos zdarzenia, od `from` s próbki, gdy klient dowiedział się o nim później.
@@ -649,8 +651,10 @@ func windup_voice() -> String:
 	return ""
 
 ## Szpony tylko w zwykłym ciosie: koniec przemiany nim nie jest, a chwyt ma własny dźwięk. Cios spóźniony za restart misji milczy.
+## Milczy też cios, po którym klient widzi już następny zamach.
 func contact_voice() -> String:
-	return "" if not e.active or e.visual_attack_action in ["morph", "grab_hold"] else "claw"
+	var old: bool = not NoiseMgr.is_server() and e.winding and _net_seq >= e.visual_attack_seq
+	return "" if old or not e.active or e.visual_attack_action in ["morph", "grab_hold"] else "claw"
 
 func view_extra(d: Dictionary) -> void:
 	var morphing: bool = _morph_hit if NoiseMgr.is_server() else _view_morph
@@ -683,6 +687,9 @@ func net_bits() -> int:
 	return int(grab_ready > 0.0) | int(_morph_hit) << 1 | _was << 2 | _number(_aim()) << 4 | _number(_turn_to()) << 8 | int(_loping) << 12 | e.visual_attack_seq << 13
 
 func apply_net_bits(bits: int) -> void:
+	if _net_seen and _snd_hits < 0:
+		_sound(0.0)                             # dwie pierwsze migawki przed pierwszą klatką obrazu: stan sprzed tej drugiej, żeby demaskacja nie przepadła
+	_net_seen = true
 	_view_grab = bits & 1 != 0
 	_view_morph = bits & 2 != 0
 	_was = (bits >> 2) & 3

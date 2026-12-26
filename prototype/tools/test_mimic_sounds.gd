@@ -112,6 +112,15 @@ func _spawn(sex := "", awake := true) -> CharacterBody2D:
 	_quiet()
 	return e
 
+## Klient przed pierwszą migawką.
+func _fresh() -> CharacterBody2D:
+	var e := _spawn("", false)
+	e._met = false
+	e._beh._net_seen = false
+	e._beh._snd_hits = -1
+	e._beh._seen_active = -1
+	return e
+
 func _client(on: bool) -> void:
 	root.multiplayer.multiplayer_peer = ClientPeer.new() if on else OfflineMultiplayerPeer.new()
 
@@ -507,13 +516,13 @@ func _mate_voice() -> void:
 		e._mimic_echo(false, true)
 		e._mimic_call(Vector2(20, 0))
 		var before := _heard()
+		var owned: bool = _owner_plays(e, "player_hurt") and _owner_plays(e, "player_hurt_f") and _owner_plays(e, "radio_beep")
 		if client:
 			_net(e, MORPH, true)
 		else:
 			e.wake("near")
 			e._present_tick(DT)
-		_ok(before == ["player_hurt", "player_hurt_f", "radio_beep"] and _owner_plays(e, "mimik_reveal") and not _owner_plays(e, "player_hurt")
-			and not _owner_plays(e, "player_hurt_f") and not _owner_plays(e, "radio_beep"), "%s, demaskacja urywa wołanie i echo: %s" % [who, _heard()])
+		_ok(before == ["player_hurt", "player_hurt_f", "radio_beep"] and owned and _heard() == ["mimik_reveal"], "%s, demaskacja urywa wołanie i echo: %s" % [who, _heard()])
 		_quiet()
 		e._mimic_echo(false, true)
 		e._mimic_call(Vector2.ZERO)
@@ -521,6 +530,11 @@ func _mate_voice() -> void:
 		other._mimic_call(Vector2(30, 0))
 		e._beh._hush(e._beh.ALL, 0.08, true)
 		_ok(_owner_plays(other, "player_hurt") and _owner_plays(other, "radio_beep"), "%s, drugi przebrany woła dalej" % who)
+		_quiet()
+		other.alive = false                                   # zabity po cichu: nieaktywny, ale już nie udaje
+		other._mimic_echo(false, true)
+		other._mimic_call(Vector2.ZERO)
+		_ok(_heard().is_empty(), "%s, martwy nie woła i nie odpowiada %s" % [who, _heard()])
 		e.free()
 		other.free()
 		_quiet()
@@ -528,6 +542,26 @@ func _mate_voice() -> void:
 
 func _restarts() -> void:
 	_client(true)
+	for sp in [0, 2, 3]:                                    # dwie pierwsze migawki w jednej klatce: demaskacja po dołączeniu gra, a trwająca od wcześniej milczy
+		for joined in [false, true]:
+			var j := _fresh()
+			_snap(j, MORPH if joined else 0, joined, 0, sp, joined, true)
+			_net(j, MORPH, true)
+			_ok(_heard() == ([] if joined else ["mimik_reveal"]) and (j._ring > 0.0) == not joined, "dołączający, dwie migawki naraz (%d, %s): %s" % [sp, "w przemianie" if joined else "przebrany", _heard()])
+			j.free()
+			_quiet()
+	var late := _fresh()                                    # serwer ma już za sobą ciosy, o których dołączający nie wie
+	_net(late, 0, false, 0, 0, true, true, 7)
+	_net(late, 0, true, 0, 0, true, true, 7)
+	_ok(_heard() == ["mimik_swing"], "dołączający po siedmiu ciosach słyszy następny zamach: %s" % [_heard()])
+	_quiet()
+	_net(late, 0, true, 0, 0, true, true, 8)                # koniec zamachu zginął: od razu widać następny
+	_ok(_heard() == ["mimik_swing"], "klient, następny zamach po przerwie w sieci: %s" % [_heard()])
+	late._visual_attack(8, "jab")
+	late._present_tick(DT)
+	_ok(_heard() == ["mimik_swing"], "klient, zaległy cios w następnym zamachu milczy: %s" % [_heard()])
+	late.free()
+	_quiet()
 	for sp in [0, 2, 3]:                                    # śmierć i restart między dwiema klatkami obrazu
 		var e := _spawn("", false)
 		_net(e, 0, false, 0, sp, false)
