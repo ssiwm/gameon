@@ -20,6 +20,9 @@ var channel_hp := 0.0        ## HP na początku gestu wezwania (`summon.break`)
 var serial := 0              ## numer w nazwach wezwanych
 var bless_t := 0.0           ## s do następnego gestu leczenia
 var minions: Array = []      ## wezwani (serwer)
+var channel_hurt := 0        ## 0–7: ile z progu przerwania zabrały już trafienia w tym wezwaniu (w migawce; światło w dłoniach przygasa)
+var broken_t := 0.0          ## s odrzutu po przerwanym wezwaniu: leczenie dalej leczy, ale nie zmienia pozy (samo zdarzenie, bez wpływu na ruch i ciosy)
+var swing_t := 0.0           ## s do końca powrotu po pazurze: leczenie w tym czasie nie zmienia pozy
 ## Który restart misji (`fx("reset")`, u każdego gracza osobno): żywy model nie przechodzi przez `revive`, więc po tym porzuca gest i rany z poprzedniej próby (enemy3d.gd).
 var resets := 0
 
@@ -42,6 +45,9 @@ func reset() -> void:
 	scream_cd = 3.0
 	holding = false
 	gesture_t = 0.0
+	swing_t = 0.0
+	broken_t = 0.0
+	channel_hurt = 0
 	_vx = 0.0
 	heal_t = 0.0
 	tele_t = 0.0
@@ -76,7 +82,7 @@ func fx(event: String) -> void:
 func _quiet() -> void:
 	e._ring = 0.0
 	e._heal_fx_t = 0.0
-	e._heal_pts = PackedVector2Array()
+	e._heal_who = PackedStringArray()
 
 ## Przebudzenie: pierwsze wezwanie po `summon.first` s, także po ponownym zaśnięciu przed pierwszym wezwaniem.
 func on_wake() -> void:
@@ -94,7 +100,16 @@ func _gesture(action: String) -> void:
 
 ## Cios łapą: bez tego kontakt grałby klip krzyku (`EnemyMotion.KIND`).
 func attack_action() -> String:
+	swing_t = EnemyMotion.recovery("claw")
 	return "claw"
+
+## Krzyk i wezwanie to osobne zapowiedzi, każda ze swoim głosem (E5: wezwanie do 0,7 s po krzyku było nieme).
+func windup_key() -> int:
+	return e._sp
+
+## Koniec wezwania ma głos ze zdarzenia kontaktu (`_visual_attack`, z potwierdzeniem odbioru); do 1.7.1075 klient mógł go zgubić razem z paczką.
+func contact_voice() -> String:
+	return "scream" if e.visual_attack_action == "summon" else ""
 
 func scream_pitch() -> float:
 	return 0.75
@@ -105,8 +120,11 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 	summon_t = maxf(0.0, summon_t - delta)
 	bless_t = maxf(0.0, bless_t - delta)
 	gesture_t = maxf(0.0, gesture_t - delta)
+	swing_t = maxf(0.0, swing_t - delta)
+	broken_t = maxf(0.0, broken_t - delta)
 	if e._sp == SP_SUMMON:
 		e.velocity.x = move_toward(e.velocity.x, 0.0, 800.0 * delta)
+		channel_hurt = clampi(floori(7.0 * (channel_hp - e.hp) / float(summon_cfg().get("break", 60.0))), 0, 7)
 		if channel_hp - e.hp >= float(summon_cfg().get("break", 60.0)):
 			_break_summon()
 			return true
@@ -135,6 +153,7 @@ func tick_phase(delta: float, _target: Node2D) -> bool:
 			tele_t = float(summon_cfg().get("channel", 1.2)) * Difficulty.m("enemy_windup")
 			tele_duration = tele_t
 			channel_hp = e.hp
+			channel_hurt = 0
 		else:
 			summon_t = float(summon_cfg().get("retry", 3.0))
 	return false
@@ -152,8 +171,11 @@ func alive_minions() -> Array:
 func _can_summon() -> bool:
 	return not NoiseMgr.safe_zone and not Director._humans().is_empty() and (e._target != null or e._has_lead) and alive_minions().size() < summon_cap()
 
-## Zbyt mocny ostrzał w trakcie gestu: wezwanie przepada, następne po `summon.break_cd` s.
+## Zbyt mocny ostrzał w trakcie gestu: wezwanie przepada, następne po `summon.break_cd` s. Klip `summon_break` to sam obraz (zdarzenie z potwierdzeniem
+## odbioru): bez `gesture_t`, więc nie wstrzymuje ani ruchu, ani następnego ciosu.
 func _break_summon() -> void:
+	e.visual_attack("summon_break")
+	broken_t = EnemyMotion.recovery("summon_break")
 	e._log_elite("summon_break", {"dmg": roundi(channel_hp - e.hp)})
 	e._sp = 0
 	e.winding = false
@@ -167,10 +189,6 @@ func _finish_summon() -> void:
 	e.winding = false
 	summon_t = float(sc.get("every", 14.0)) * Difficulty.m("enemy_cd")
 	NoiseMgr.add_noise(float(sc.get("noise", 6.0)), e.global_position, "enemy")
-	if NoiseMgr.has_network():
-		e._cue_fx.rpc("scream")
-	else:
-		e._cue_fx("scream")
 	var lvl: Node = e.get_tree().get_first_node_in_group("level")
 	var humans: Array = Director._humans()
 	if lvl == null or lvl.get("nav") == null or humans.is_empty():            # gracz upadł w trakcie gestu: wezwanie przepada i nie liczy się do `waves`
@@ -204,6 +222,13 @@ func spawn_wave(spot: Vector2) -> void:
 
 func _minion_prefix() -> String:
 	return "PriestSpawn_%s_" % String(e.name)
+
+## Stan dla klientów: `channel_hurt`.
+func net_bits() -> int:
+	return channel_hurt
+
+func apply_net_bits(bits: int) -> void:
+	channel_hurt = bits & 7
 
 ## Żywi wezwani dla dołączającego w trakcie walki (main.gd `_on_peer_connected`), jak wędrowcy Dyrektora: bez tego gryzły go niewidzialne Trzoski.
 func send_brood_to(peer_id: int) -> void:
@@ -308,7 +333,19 @@ func view_extra(d: Dictionary) -> void:
 		d["motion_action"] = {SP_SCREAM: "ritual", SP_SUMMON: "summon"}.get(e._sp, "claw")      # `_sp` zna też klient, `_windup` nie
 	d["alert"] = bool(d["alert"]) or e._sp != 0                                      # w zapowiedzi oczy żarzą się
 	d["tele"] = float(cfg().get("radius", 96.0)) if (e._sp == SP_SCREAM and e.winding) else 0.0   # promień (px) pierścienia zapowiedzi fali
-	d["beams"] = e._heal_pts if e.alive and e._heal_fx_t > 0.0 else PackedVector2Array()         # punkty leczonych Trzosków (zielone wiązki)
+	d["channel_hurt"] = channel_hurt / 7.0 if e._sp == SP_SUMMON else 0.0
+	# leczeni (priest_fx.gd): kto (`heal_ids`) i gdzie jest teraz (`beams`, środek ciała)
+	var pts := PackedVector2Array()
+	var ids := PackedInt64Array()
+	if e.alive and e._heal_fx_t > 0.0 and e.is_inside_tree():
+		for n: String in e._heal_who:
+			var o: Node2D = e.get_parent().get_node_or_null(n)
+			if o != null and o.alive:
+				pts.append(o.global_position + Vector2(0.0, -(o._def["size"] as Vector2).y * 0.5))
+				ids.append(o.get_instance_id())
+	d["beams"] = pts
+	d["heal_ids"] = ids
+	d["heal_left"] = e._heal_fx_t if not ids.is_empty() else 0.0
 	# głowa śledzi cel (przegląd ruchu E5, enemy3d.gd SPEC `track`): także w marszu, bo `look_at_point` ślepnie tylko na kierunek ciała
 	var lp := _look_target()
 	d["look"] = Vector3(lp.x - e.global_position.x, lp.y - e.global_position.y, 1.0) if is_finite(lp.x) else Vector3.ZERO
@@ -369,7 +406,7 @@ func _scream() -> void:
 	else:
 		e._scream_fx()
 
-## Leczenie rannych Trzosków w zasięgu z czystą linią; wiązki widzą wszyscy peerzy (`_heal_fx`).
+## Leczenie rannych Trzosków w zasięgu z czystą linią; światło od dłoni do nich widzą wszyscy peerzy (`_heal_fx`).
 func _tick_heal(delta: float) -> void:
 	heal_t -= delta
 	if heal_t > 0.0:
@@ -377,7 +414,7 @@ func _tick_heal(delta: float) -> void:
 	var c := cfg()
 	heal_t = float(c.get("heal_every", 1.0))
 	var r := float(c.get("heal_r", 112.0))
-	var pts := PackedVector2Array()
+	var who := PackedStringArray()
 	for o in e._near(e.global_position, r):
 		if not is_instance_valid(o) or o == e or o.get_script() != e.get_script() or not o.alive:
 			continue
@@ -386,17 +423,21 @@ func _tick_heal(delta: float) -> void:
 		if o.global_position.distance_to(e.global_position) > r or not _line_clear(o):
 			continue
 		o.hp = minf(o._max_hp, o.hp + o._max_hp * float(c.get("heal_pct", 0.10)))
-		pts.append(o.global_position + Vector2(0.0, -6.0))
-	if not pts.is_empty():
+		who.append(String(o.name))
+	if not who.is_empty():
 		if NoiseMgr.has_network():
-			e._heal_fx.rpc(pts)
+			e._heal_fx.rpc(who)
 		else:
-			e._heal_fx(pts)
+			e._heal_fx(who)
 		# Gest raz na `bless_every` s, tylko gdy nie zasłoni zapowiedzi (klip kontaktu wstrzymuje klip zapowiedzi, `enemy3d.gd: _advance_motion`)
 		# i nie przerwie powrotu po innym geście (E2: dłonie skakały o 1 m).
-		if bless_t <= 0.0 and gesture_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
+		if broken_t > 0.0:
+			pass                                                  # leczenie w następnym tiku kasowało odrzut i odłamki: u klienta oba zdarzenia mieściły się w jednej klatce
+		elif bless_t <= 0.0 and gesture_t <= 0.0 and not e.winding and scream_cd > 1.0 and summon_t > 1.0 and not _player_in_trigger():
 			bless_t = float(c.get("bless_every", 3.0))
 			_gesture("bless")
+		elif gesture_t <= 0.0 and swing_t <= 0.0 and not e.winding:
+			e.visual_attack("mend")                              # między pełnymi gestami sama dłoń; bez `gesture_t`, więc pazur i krzyk nie czekają
 
 func _line_clear(o: Node2D) -> bool:
 	var from: Vector2 = e.global_position + Vector2(0.0, -20.0)
