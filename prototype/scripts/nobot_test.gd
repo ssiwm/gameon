@@ -76,6 +76,11 @@ func _hub_toggle() -> void:
 	await _frames(10)
 	check("włączenie w kryjówce dodaje bota (botów: %d)" % _bots(), main.companion_on and _bots() == 1)
 	check("z botem Żerca może przyjść (szansa %.1f%%)" % _odds("zerca"), _odds("zerca") > 0.0)
+	var bot: Node = _team().filter(func(p: Node) -> bool: return p.is_bot)[0] if _bots() == 1 else null
+	if bot != null:
+		bot.dead = true
+		check("leżący bot dalej się liczy: Żerca może przyjść", _odds("zerca") > 0.0)
+		bot.dead = false
 	Settings.ai_companion = false
 	Settings.changed.emit()
 	await _frames(10)

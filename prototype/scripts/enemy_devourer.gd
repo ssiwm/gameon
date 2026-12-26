@@ -2,7 +2,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## Żerca (GDD §7.2, F4d): elita-porywacz, **zamaskowany do chwili porwania**. Dopóki nikt nie leży, jest niewidoczny i nietrafialny (stan `_sp` = 2, wszystkie peery chowają go
 ## i jego hurtbox), nie atakuje i nie reaguje na żywych graczy. Wyczuwa krew — LEŻĄCYCH w `devour.sense` px po trasie — skrada się do nich, a w chwili porwania **ujawnia się**
 ## (krzyk, ring, `_sp` = 1) i ciągnie ofiarę do swojego domu ze spowolnieniem (`carry_speed`). Po `devour.time` s od porwania „zjada": gracz wraca na start misji z wyposażeniem
-## początkowym (`Player.deliver_devour`, kara dystansem i czasem, nie śmierć na stałe — GDD §4), a Żerca znów się chowa. Zabity w trakcie puszcza ofiarę (min. 3 s do
+## początkowym (`Player.deliver_devour`, kara dystansem i czasem, nie śmierć na stałe — GDD §4), a Żerca znów się chowa. Zabity w trakcie puszcza ofiarę (min. 6 s do
 ## wykrwawienia). Trafiony wybuchem w ukryciu — ujawnia się. Stan porwania żyje w graczu (`taken`, `taken_t`); tu są liczniki Żercy. Dane: `devour`.
 
 var prey: Node2D = null      ## porwany gracz (leżący)

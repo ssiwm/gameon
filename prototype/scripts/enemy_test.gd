@@ -3020,7 +3020,7 @@ func _test_devourer() -> void:
 	check("Żerca/kara: po 20 s ofiara wraca na start (żyje, nie zabrana), a Żerca po posiłku znów się chowa", z._beh.prey == null and not player.taken and not player.dead and player.hp == 1 and z._sp == 2 and not z.visible, "dead=%s sp=%d vis=%s" % [player.dead, z._sp, z.visible])
 	# ratunek: zabity Żerca puszcza ofiarę
 	player.dead = true
-	player.bleed_left = 8.0
+	player.bleed_left = 1.0
 	player.global_position = Vector2(x0 + 50.0, y)
 	z.global_position = Vector2(x0 + 50.0, y)
 	z._beh.cand = null
@@ -3028,7 +3028,7 @@ func _test_devourer() -> void:
 	z._beh.tick_special(0.016)
 	var was_taken: bool = player.taken
 	z._beh.on_death()
-	check("Żerca/ratunek: zabity w trakcie porwania puszcza ofiarę (leży, ≥ 6 s do wykrwawienia)", was_taken and not player.taken and player.dead and player.bleed_left >= 6.0 - 0.001 and z._beh.prey == null, "was=%s taken=%s" % [was_taken, player.taken])
+	check("Żerca/ratunek: zabity w trakcie porwania puszcza ofiarę (leży, miał 1 s do wykrwawienia, ma 6 s)", was_taken and not player.taken and player.dead and is_equal_approx(player.bleed_left, 6.0) and z._beh.prey == null, "was=%s taken=%s bleed=%.1f" % [was_taken, player.taken, player.bleed_left])
 	# prawdziwa fizyka: porwanie i faktyczne ciągnięcie ofiary (Żerca przesuwa się, ofiara razem z nim)
 	var z2 := _spawn("zerca", Vector2(x0 - 300.0, y))
 	await get_tree().physics_frame
