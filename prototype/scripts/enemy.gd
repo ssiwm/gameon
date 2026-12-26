@@ -948,11 +948,15 @@ func _priest_clear() -> void:
 func _scream_fx() -> void:
 	if not _beh.on_scream():
 		return
-	_ring = 0.7
+	_scream_wave()
 	if EnemyDefs.voice(kind, "scream").is_empty():
 		Audio.play_variant_at("podsluchacz_scream", 2, global_position, Audio.BUS_WORLD, -3.0, _beh.scream_pitch(), 0.06, get_instance_id())
 	else:
 		_voice("scream")                                       # elity mają własny krzyk (`voice.scream` w enemy_defs.gd)
+
+## Fala i wstrząs krzyku; Mimik woła ją sam, z obrazu przemiany (enemy_mimic.gd `_sound`).
+func _scream_wave() -> void:
+	_ring = 0.7
 	if _local_player_pos().distance_to(global_position) < 300.0:
 		Feel.shake(2.2)
 

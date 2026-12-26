@@ -153,7 +153,7 @@ const VOICE := {
 	"slepiec_step": [31, 4, 40],
 	# Mimik (raport Mimik-AAA etap 5): przemiana, zryw i chwyt mówią, kogo i kiedy ratować, więc nie giną w strzelaninie; ból jak u Ślepca. Prefiks
 	# obejmuje odmianę `_f`, ale limit każda rodzina ma swój
-	"mimik_reveal": [88, 2, 0], "mimik_grab": [88, 2, 0], "mimik_lope": [86, 2, 0, true], "mimik_swing": [58, 3, 0, true], "mimik_claw": [52, 2, 60],
+	"mimik_reveal": [88, 2, 0], "mimik_grab": [88, 2, 0], "mimik_lope": [86, 2, 0, true], "mimik_swing": [58, 3, 0, true], "mimik_claw": [52, 3, 0, true],
 	"mimik_hurt": [47, 1, 600], "mimik_death": [50, 2, 0],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],

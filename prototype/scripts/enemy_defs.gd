@@ -96,7 +96,7 @@ const DEFS := {
 		"cooldown": 1.2, "leap": true, "hear": 0.0, "wake_near": 46.0, "sight": 220.0,
 		"behavior": "mimic",
 		"color": Color(0.6, 0.72, 0.6), "size": Vector2(10, 16), "hurt_h": 22.0, "knock": 50.0, "knock_mult": 0.8, "head": 0.28,
-		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3, 
+		"xp": 10, "scrap": 10, "supply": 0.4, "battery": 0.15, "ammo": 0.3,
 		# głosy (raport Mimik-AAA etap 5, wybór autora 2026-12-26), dopiero od demaskacji i w odmianie `_f`, gdy udawał kobietę (enemy_mimic.gd `voice_fam`):
 		# `scream` przemiana, `charge` zryw, `grab` chwyt, `attack` zamach, `claw` cios, `hurt` ból. Przebrany woła i odpowiada głosem gracza
 		"voice": {"scream": ["mimik_reveal", 2, -2.0, 1.0], "charge": ["mimik_lope", 2, -5.0, 1.0], "grab": ["mimik_grab", 2, -4.0, 1.0],
