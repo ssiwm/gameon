@@ -1,7 +1,8 @@
 extends SceneTree
 ## Skóra i szata Kapłana w widoku 3D (raport Kaplan-AAA etap 3):
 ##  - mapa materiałów (`tools/enemy_skin.py: paint_robe`): szata, skóra i ozdoby osobno, matowa szata przy wilgotnej skórze;
-##  - rana w miejscu trafienia i na skórze albo szacie w spoczynku, marszu, krzyku, wezwaniu, leczeniu i na zwłokach, także na fałdzie, którą niosą sprężyny;
+##  - rana w miejscu trafienia i na skórze albo szacie w spoczynku, marszu, krzyku, wezwaniu, leczeniu i na zwłokach, w obu zwrotach,
+##    także na dole szaty, który niosą sprężyny;
 ##    nigdy na kościach u pasa ani na kuli;
 ##  - w tkaninie rozdarcie z nasiąkającą plamą, w ciele krew (kod shadera), nic nie świeci, inni wrogowie bez zmian;
 ##  - żywy i martwy czysty po restarcie misji;
@@ -9,13 +10,13 @@ extends SceneTree
 ## Uruchomienie (z prototype/): godot --headless --fixed-fps 60 --path . -s tools/test_kaplan_skin.gd
 
 const Enemy3D := preload("res://scripts/enemy3d.gd")
+const Char3D := preload("res://scripts/char3d.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const EDGE := 7.0                           ## px: brzeg hitboxa — tam widok podaje punkt trafienia
 const NEAR := 0.03                          ## m modelu: najwyżej tyle rana w bok od toru kuli, jeśli tor przechodzi przez ciało
 const DEEP := 0.12                          ## m modelu: najwyżej tyle rana za pierwszą ścianką na torze kuli (grubość fałdy, bok ręki); plecy leżą dalej
-const THROUGH := 0.010                      ## m modelu: tor kuli przechodzi przez ciało, gdy tak blisko niego leży wierzchołek siatki
 const ORB := AABB(Vector3(0.10, 1.30, -0.06), Vector3(0.3, 0.14, 0.12))      ## m modelu: kula na piersi
 const TRINKET := ["skull_1", "skull_2", "bone_1", "bone_2"]
 
@@ -186,7 +187,10 @@ func _run() -> void:
 	_shader()
 	for flip in [false, true]:
 		_moves(flip)
-	_places()
+	for flip in [false, true]:
+		_places(flip)
+	_axis()
+	await _springs()
 	_zones()
 	_cost()
 	_ok(_errors.seen.is_empty(), "bez błędów skryptu %s" % [_errors.seen.slice(0, 3)])
@@ -238,7 +242,7 @@ func _shader() -> void:
 	_ok(code.contains("METALLIC = 0.94 * smoothstep") and not code.contains("o.b * metallic_factor"), "kula na piersi zostaje lustrzana, mimo że B jest maską wody")
 	_ok(not own.contains("EMISSION +=") and not own.contains("EMISSION ="), "rana tylko gasi własne światło, nic nie dodaje")
 	e.free()
-	for kind in ["slepiec", "rzeznik", "trzosek", "podsluchacz"]:
+	for kind in ["slepiec", "rzeznik", "trzosek", "podsluchacz", "skoczek"]:
 		var o := _make(kind)
 		var other := (_mat(o).shader as Shader).code
 		_ok(other.contains("pin_n") and not other.contains("robe"), "%s: rany bez zmian" % kind)
@@ -292,86 +296,159 @@ func _moves(flip: bool) -> void:
 	_ok(had == 1 and _pin_n(e) == 0, "%s: żywy po restarcie bez ran (%d → %d)" % [tag, had, _pin_n(e)])
 	e.free()
 
-## Gęsta siatka kul w czterech pozach: rana na torze kuli, nigdy na kościach u pasa ani na kuli, i dokładnie na skórze.
-func _places() -> void:
+## Gęsta siatka kul w czterech pozach i obu zwrotach: rana po widocznej stronie i na torze kuli; co ósma kula także: dokładnie na skórze, nigdy na
+## kościach u pasa ani na kuli.
+func _places(flip: bool) -> void:
+	var sgn := -1.0 if flip else 1.0
 	for pose: String in ["idle", "walk", "summon", "death"]:
+		var tag := "%s %s" % [pose, "w lewo" if flip else "w prawo"]
 		var e := _make()
-		_go(e, "idle", 0.5)
+		_go(e, "idle", 0.5, flip)
 		match pose:
 			"walk":
-				_go(e, "walk", 0.8, false, 42.0)
+				_go(e, "walk", 0.8, flip, 42.0 * sgn)
 			"summon":
 				for f in 60:
-					_step(e, "windup", false, 0.0, {"winding": true, "windup_duration": 1.2, "windup_remaining": 1.2 - f * DT, "motion_action": "summon", "sp": 2})
+					_step(e, "windup", flip, 0.0, {"winding": true, "windup_duration": 1.2, "windup_remaining": 1.2 - f * DT, "motion_action": "summon", "sp": 2})
 			"death":
-				e.die(1.0)
+				e.die(sgn)
 				e.corpse_hold = 60.0
 				for f in 170:
-					_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
+					_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
 		var skin := _skin(e)
 		var scale: float = e.get("_scale")
-		var body := PackedVector2Array()                 # sylwetka bez ozdób u pasa: przez nie kula leci dalej, w szatę
+		var charm := PackedByteArray()
 		for v in skin.size():
-			if not _on_trinket(e, v):
-				body.append(Vector2(skin[v].x, skin[v].y))
+			charm.append(int(_on_trinket(e, v)))
 		var faces := PackedVector3Array()                # sama siatka bez ozdób: pierwsza ścianka od kamery na torze kuli
-		for v in _tris(e):
-			faces.append(skin[v])
-		for t in range(faces.size() - 3, -1, -3):
-			if _on_trinket(e, _idx[t]):
-				for k in 3:
-					faces[t + k] = Vector3(0.0, -999.0, 0.0)
+		for t in range(0, _tris(e).size(), 3):
+			if charm[_idx[t]] + charm[_idx[t + 1]] + charm[_idx[t + 2]] == 0:
+				faces.append_array([skin[_idx[t]], skin[_idx[t + 1]], skin[_idx[t + 2]]])
 		var shell := TriangleMesh.new()
 		shell.create_from_faces(faces)
 		var deep := 0.0
+		var hidden := 0
 		var me := e.global_position
 		var made := 0
 		var on := 0
+		var full := 0
 		var lat := []
 		var off := 0.0
 		var charms := 0
 		var blank := 0                                   # rana na teksturze ozdoby: shader nic tam nie rysuje
-		var span := range(-24, 25, 3) if pose == "death" else range(-7, 8, 2)
-		for x in span:
-			for y in (range(1, 12, 2) if pose == "death" else range(2, 44, 2)):
-				var hit := Vector3(me.x + x * float(e.WOUND_IN) * PX, me.y + y * PX, 0.0)
-				var near := INF
-				for p in body:
-					near = minf(near, p.distance_squared_to(Vector2(hit.x, hit.y)))
-				if sqrt(near) > THROUGH * scale:
-					continue
-				on += 1
-				e.call("_clear_pins")
-				if not e.add_wound(Vector2(x, -y)):
-					continue
-				e.call("_pins_update", 0.0)
-				made += 1
-				var p := _pin(e, 0)
-				lat.append(Vector2(p.x - hit.x, p.y - hit.y).length() / scale)
-				var front := shell.intersect_ray(Vector3(hit.x, hit.y, 5.0), Vector3.FORWARD)
-				if not front.is_empty():
-					deep = maxf(deep, ((front["position"] as Vector3).z - p.z) / scale)
-				var own := _under(e, skin, p)
-				off = maxf(off, own[2])
-				var at := Vector2.ZERO
-				var charm := true
-				for k in 3:
-					at += _uv(e, own[0][k]) * float(own[1][k])
-					charm = charm and _on_trinket(e, own[0][k])
-				var b := _b_at(at)
-				charms += int(charm)
-				if b >= 0.045 and b <= 0.15:                    # brzeg barw: widać ją, gdy w jej promieniu jest skóra albo tkanina
-					var clear := 0
-					for n in skin.size():
-						if skin[n].distance_to(p) < 0.03 * scale and (_b(e, n) < 0.045 or _b(e, n) > 0.15):
-							clear += 1
-					blank += int(clear == 0)
+		var span := range(-48, 49, 2) if pose == "death" else range(-15, 16)
+		for n in span.size() * (12 if pose == "death" else 44):
+			@warning_ignore("integer_division")
+			var x: float = span[n % span.size()] * 0.5
+			@warning_ignore("integer_division")
+			var y := n / span.size() + 1
+			var hit := Vector3(me.x + x * float(e.WOUND_IN) * PX, me.y + y * PX, 0.0)
+			var front := shell.intersect_ray(Vector3(hit.x, hit.y, 5.0), Vector3.FORWARD)
+			if front.is_empty():
+				continue
+			on += 1
+			e.call("_clear_pins")
+			if not e.add_wound(Vector2(x, -y)):
+				continue
+			e.call("_pins_update", 0.0)
+			made += 1
+			var p := _pin(e, 0)
+			lat.append(Vector2(p.x - hit.x, p.y - hit.y).length() / scale)
+			var behind := ((front["position"] as Vector3).z - p.z) / scale
+			deep = maxf(deep, behind)
+			hidden += int(behind > DEEP)
+			if on % 8 != 0:
+				continue
+			full += 1
+			var own := _under(e, skin, p)
+			off = maxf(off, own[2])
+			var at := Vector2.ZERO
+			for k in 3:
+				at += _uv(e, own[0][k]) * float(own[1][k])
+			var b := _b_at(at)
+			charms += int(charm[own[0][0]] + charm[own[0][1]] + charm[own[0][2]] == 3)
+			if b >= 0.045 and b <= 0.15:                    # brzeg barw: widać ją, gdy w jej promieniu jest skóra albo tkanina
+				var clear := 0
+				for v in skin.size():
+					if skin[v].distance_to(p) < 0.03 * scale and (_b(e, v) < 0.045 or _b(e, v) > 0.15):
+						clear += 1
+				blank += int(clear == 0)
 		lat.sort()
-		_ok(made == on and on > 20 and off < 0.01, "%s: %d kul w ciało, %d ran, najdalej od skóry %.3f m" % [pose, on, made, off])
-		_ok(float(lat[-1]) <= NEAR, "%s: rana najwyżej %.3f m modelu od toru kuli (środkowa %.3f)" % [pose, lat[-1], lat[lat.size() / 2]])
-		_ok(deep < DEEP, "%s: rana po stronie widocznej, najwyżej %.3f m modelu za pierwszą ścianką" % [pose, deep])
-		_ok(charms == 0 and blank == 0, "%s: żadnej rany na kościach u pasa ani na kuli (%d), niewidocznych %d z %d" % [pose, charms, blank, made])
+		_ok(made == on and on > 150 and full > 15 and off < 0.01, "%s: %d kul w ciało, %d ran, najdalej od skóry %.3f m (%d kul)" % [tag, on, made, off, full])
+		_ok(float(lat[-1]) <= NEAR, "%s: rana najwyżej %.3f m modelu od toru kuli (środkowa %.3f)" % [tag, lat[-1], lat[lat.size() / 2]])
+		_ok(hidden == 0, "%s: rana po stronie widocznej, najwyżej %.3f m modelu za pierwszą ścianką (za ciałem %d)" % [tag, deep, hidden])
+		_ok(charms == 0 and blank == 0, "%s: żadnej rany na kościach u pasa ani na kuli (%d), niewidocznych %d z %d" % [tag, charms, blank, full])
 		e.free()
+
+## Kość rany (oś rozdarcia i spływu) to ta, która naprawdę niesie to miejsce.
+func _axis() -> void:
+	var e := _make()
+	_go(e, "idle", 0.5)
+	var sk: Skeleton3D = e.get("_sk")
+	var bad := []
+	for y in range(3, 43):
+		for x in [-3.0, 0.0, 3.0]:
+			e.call("_clear_pins")
+			if not e.add_wound(Vector2(x, -y)):
+				continue
+			var sum := {}
+			for q: Array in (e.get("_pin_skin") as Array)[0]:
+				sum[q[0]] = float(sum.get(q[0], 0.0)) + float(q[2])
+			var bone := int(e.get("_pins")._list[0]["bone"])
+			if float(sum.get(bone, 0.0)) < float(sum.values().max()) - 0.001:
+				bad.append("%s %.0f,%d" % [sk.get_bone_name(bone), x, y])
+	_ok(bad.is_empty(), "oś rany obraca kość, która niesie to miejsce (obce: %d %s)" % [bad.size(), bad.slice(0, 4)])
+	e.free()
+
+## Dół szaty prowadzą sprężyny po pozie z kodu: rana idzie za tkaniną, a nie za kośćmi sprzed sprężyn — w marszu i na zwłokach.
+func _springs() -> void:
+	var was: bool = Char3D.braid_spring
+	Char3D.braid_spring = true
+	var e := _make()
+	Char3D.braid_spring = was
+	var sk: Skeleton3D = e.get("_sk")
+	var m := {"own": [], "tick": 0}
+	var at := func() -> Vector3:
+		var part: Vector3 = m["own"][1]
+		var skin := _skin(e, m["own"][0])
+		return skin[0] * part.x + skin[1] * part.y + skin[2] * part.z
+	var seen := {}
+	sk.skeleton_updated.connect(func() -> void:
+		m["tick"] += 1
+		if not (m["own"] as Array).is_empty():
+			seen["at"] = at.call()
+			seen["pin"] = _pin(e, 0))
+	var hem := 0.0
+	var off := 0.0
+	var sway := 0.0
+	for f in 150:
+		_step(e, "walk", false, 60.0)
+		if f >= 30 and (m["own"] as Array).is_empty():          # strzela w dół szaty, aż rana siedzi na tkaninie niesionej przez sprężyny
+			e.call("_clear_pins")
+			if e.add_wound(Vector2(-3.0 + f % 7, -5.0 - f % 5)):
+				hem = 0.0
+				for q: Array in (e.get("_pin_skin") as Array)[0]:
+					hem += float(q[2]) if sk.get_bone_name(q[0]).begins_with("hem_") else 0.0
+				if hem > 0.5:
+					e.call("_pins_place")
+					m["own"] = _under(e, _skin(e), _pin(e, 0))
+		var still: Vector3 = at.call() if not (m["own"] as Array).is_empty() else Vector3.ZERO
+		seen.clear()
+		await process_frame
+		if still != Vector3.ZERO and not seen.is_empty():
+			off = maxf(off, (seen["at"] as Vector3).distance_to(seen["pin"]))
+			sway = maxf(sway, (seen["at"] as Vector3).distance_to(still))
+	_ok(hem > 0.5 and int(m["tick"]) > 100 and sway > 0.02 and off < 0.01, "rana na dole szaty w marszu: sprężyny niosą %.2f wagi, odchylają tkaninę o %.2f m, rana od niej o %.3f m" % [hem, sway, off])
+	if not (m["own"] as Array).is_empty():
+		e.die(1.0)
+		e.corpse_hold = 60.0
+		off = 0.0
+		for f in 200:
+			_step(e, "death", false, 0.0, {"alive": false, "hp_frac": 0.0})
+			await process_frame
+			off = maxf(off, (seen["at"] as Vector3).distance_to(seen["pin"]))      # z `skeleton_updated`: potem szkielet wraca do pozy sprzed sprężyn
+		_ok(bool(e.get("_death_rest")) and off < 0.01, "rana na dole szaty zwłok, także zastygłych: %.3f m od tkaniny" % off)
+	e.free()
 
 ## Strefy trafień: największe odchylenie głowy od pozy bez trafienia.
 func _zones() -> void:

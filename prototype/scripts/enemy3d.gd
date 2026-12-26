@@ -5661,39 +5661,46 @@ func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, to
 	var first: PackedInt32Array = data["tri_first"]
 	var of: PackedInt32Array = data["tri_of"]
 	var idx: PackedInt32Array = data["tri_idx"]
+	var weld: PackedInt32Array = data["weld"]
 	var from := hit_w + toward * 8.0
 	var seen := {}
 	var at := {}
 	var out := {}
 	var best := -INF
-	var todo := []                                 # [wierzchołek, kość, głębia ku kamerze]: od najlepszych próbek po siatce wokół toru
+	var todo := []                                 # [miejsce siatki (`weld`), głębia ku kamerze]: od najlepszych próbek po siatce wokół toru
 	var asked := {}
+	var tried := {}
 	for i in picks.size():
 		var d: Vector3 = spots[i] - hit_w
 		var lat := (d - toward * d.dot(toward)).length()
-		if lat < wide:
-			todo.append([int(picks[i][1]), picks[i][0], d.dot(toward)])
-			asked[int(picks[i][1])] = true
-	todo.sort_custom(func(a: Array, b: Array) -> bool: return float(a[2]) > float(b[2]))      # od strony kamery: po pierwszym trafieniu dalsze ścianki odpadają
+		var place := weld[int(picks[i][1])]
+		if lat < wide and not asked.has(place):
+			todo.append([place, d.dot(toward)])
+			asked[place] = true
+	todo.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))      # od strony kamery: po pierwszym trafieniu dalsze ścianki odpadają
 	var n := -1
 	while n + 1 < todo.size():
 		n += 1
-		if float(todo[n][2]) < best - wide:
+		if float(todo[n][1]) < best - wide:
 			continue
 		for k in range(first[todo[n][0]], first[todo[n][0] + 1]):
 			var t := of[k]
+			if tried.has(t):                       # ten sam trójkąt widać z trzech rogów
+				continue
+			tried[t] = true
 			if seen.has(t):
 				continue
 			seen[t] = true
 			for c in 3:
 				if not at.has(idx[t + c]):
 					at[idx[t + c]] = _slot_point(idx[t + c], data, slots)
-				if not asked.has(idx[t + c]):
+				var place := weld[idx[t + c]]
+				if not asked.has(place):
 					var side: Vector3 = at[idx[t + c]] - hit_w
 					var lat := (side - toward * side.dot(toward)).length()
 					if lat < wide:
-						asked[idx[t + c]] = true
-						todo.append([idx[t + c], todo[n][1], side.dot(toward)])
+						asked[place] = true
+						todo.append([place, side.dot(toward)])
 			var hit: Variant = Geometry3D.ray_intersects_triangle(from, -toward, at[idx[t]], at[idx[t + 1]], at[idx[t + 2]])
 			if hit == null or (hit as Vector3 - hit_w).dot(toward) <= best:
 				continue
@@ -5702,7 +5709,7 @@ func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, to
 			for c in [1, 2]:
 				if (at[idx[t + c]] as Vector3).distance_squared_to(hit) < (at[v] as Vector3).distance_squared_to(hit):
 					v = idx[t + c]
-			out = {"at": hit, "v": v, "bone": todo[n][1], "t": t}
+			out = {"at": hit, "v": v, "t": t}
 	if not out.is_empty():                         # wagi trzech rogów według położenia w trójkącie: rana zostaje na siatce w każdej pozie
 		var t: int = out["t"]
 		var part := Geometry3D.get_triangle_barycentric_coords(out["at"], at[idx[t]], at[idx[t + 1]], at[idx[t + 2]])
@@ -5710,10 +5717,13 @@ func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, to
 		part = part / (part.x + part.y + part.z) if part.x + part.y + part.z > 0.5 else Vector3(1.0, 0.0, 0.0)
 		out["at"] = at[idx[t]] * part.x + at[idx[t + 1]] * part.y + at[idx[t + 2]] * part.z
 		var by := []
+		var sum := {}
 		for c in 3:
 			for h: Array in _skin_sample(idx[t + c], data):
 				by.append([h[0], h[1], float(h[2]) * part[c]])
+				sum[h[0]] = float(sum.get(h[0], 0.0)) + float(h[2]) * part[c]
 		out["by"] = by
+		out["bone"] = sum.keys().reduce(func(a: int, b: int) -> int: return b if float(sum[b]) > float(sum[a]) else a)      # oś rozdarcia i spływu obraca kość, która niesie to miejsce
 	return out
 
 ## Kości, które niosą wierzchołek skóry o tym UV: [[kość, waga, punkt w układzie kości], …] (SPEC `wounds.flexed`; Rzeźnik ma własne `wounds.skinned` z `_pin_skin`).
@@ -5775,7 +5785,7 @@ func _wound_data() -> Dictionary:
 			skull.append(b)
 	var trinket := PackedByteArray()               # wierzchołki ozdób
 	trinket.resize(verts.size())
-	for i in verts.size() if not skip.is_empty() else 0:
+	for i in verts.size() if not skip.is_empty() or skip_box.has_volume() else 0:
 		var heavy := i * nb
 		for j in range(i * nb + 1, i * nb + nb):
 			if weights[j] > weights[heavy]:
@@ -5880,7 +5890,13 @@ func _wound_data() -> Dictionary:
 			slots.append([bone if bone >= 0 else _sk.find_bone(skin.get_bind_name(b)), skin.get_bind_pose(b)])
 		out["flex"] = flex
 		out["slots"] = slots
-	if (_spec["wounds"] as Dictionary).has("face"):       # trójkąty przy każdym wierzchołku, bez ozdób (`_face_spot`)
+	if (_spec["wounds"] as Dictionary).has("face"):       # trójkąty przy każdym miejscu siatki, bez ozdób (`_face_spot`)
+		# szew UV dzieli wierzchołek na kilka w tym samym punkcie: bez sklejenia droga po siatce kończyła się na szwie i rana lądowała na tylnej ściance
+		var weld := PackedInt32Array()
+		weld.resize(verts.size())
+		var spot := {}
+		for i in verts.size():
+			weld[i] = spot.get_or_add(verts[i], i)
 		var first := PackedInt32Array()
 		first.resize(verts.size() + 1)
 		var plain := PackedInt32Array()
@@ -5888,7 +5904,7 @@ func _wound_data() -> Dictionary:
 			if not (trinket[idx[t]] or trinket[idx[t + 1]] or trinket[idx[t + 2]]):
 				plain.append(t)
 				for k in 3:
-					first[idx[t + k] + 1] += 1
+					first[weld[idx[t + k]] + 1] += 1
 		for i in verts.size():
 			first[i + 1] += first[i]
 		var fill := first.duplicate()
@@ -5896,11 +5912,12 @@ func _wound_data() -> Dictionary:
 		of.resize(plain.size() * 3)
 		for t in plain:
 			for k in 3:
-				of[fill[idx[t + k]]] = t
-				fill[idx[t + k]] += 1
+				of[fill[weld[idx[t + k]]]] = t
+				fill[weld[idx[t + k]]] += 1
 		out["tri_first"] = first
 		out["tri_of"] = of
 		out["tri_idx"] = idx
+		out["weld"] = weld
 	if skinned or flexed:
 		out["bones"] = bones
 		out["weights"] = weights
