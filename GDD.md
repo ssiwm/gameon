@@ -820,9 +820,9 @@ Prototyp w `dead-air-87/prototype/` jest vertical slice'em, nie grą. Poniższe 
 | 20 | Pocisk = `Area2D` przesuwany dyskretnie | `bullet.gd` | Szybka broń tunelowałaby przez wąskich wrogów i cienkie ściany | **P1 — naprawione (1.6)**: przeciąganie promienia; test: 9000 px/s trafia wroga 10 px |
 | 21 | Serwer ufał żądaniu strzału (tempo, wylot) | `player.gd` | Zmodyfikowany klient: strzał bez limitu | **P1 — naprawione (1.6)**: token bucket, korekta wylotu, walidacja nadawcy; test sieciowy |
 | 22 | Efekty trafień (krew, dźwięk uderzenia) tylko u serwera | `bullet.gd`, `enemy.gd` | Klient widział pocisk znikający w wrogu bez śladu | **P2 — naprawione (1.6)**: `Arsenal` rozsyła efekt trafienia do wszystkich peerów |
-| 23 | Przedmioty z mapy (broń, skrzynie) mają stałe nazwy tworzone lokalnie | `level.gd` | Dołączający w trakcie misji widzi przedmioty, które inni już zabrali | P2 — znane, jak potomstwo Żyły |
+| 23 | Przedmioty z mapy (broń, skrzynie) mają stałe nazwy tworzone lokalnie | `level.gd` | Dołączający w trakcie misji widzi przedmioty, które inni już zabrali | **P2 — naprawione (1.7.1106)**: serwer wysyła dołączającemu spis znajdziek (`send_ground_to`), a także stan generatorów, sejfów, ładowarki i drezyny (`send_devices_to`); test `tools/test_late_net.gd` |
 
-**Pozostałe znane ograniczenia:** zwykli wrogowie (Trzosek, Wołek) jeszcze bez A* — gonią prosto i doskakują; dołączający w trakcie walki nie widzi już istniejącego potomstwa Żyły; brak WebSocket/relay fallback; wipe odbiera łup misji (złom zebrany w tej próbie) i postęp próby.
+**Pozostałe znane ograniczenia:** zwykli wrogowie (Trzosek, Wołek) jeszcze bez A* — gonią prosto i doskakują; brak WebSocket/relay fallback; wipe odbiera łup misji (złom zebrany w tej próbie) i postęp próby.
 
 **Testy regresji (headless):** `--stealthtest=25` (sama pętla ciszy ze stalkerem — zwykli wrogowie są w tym teście usuwani; PASS = zasnął, 0 HP straty; wynik 1.3.1: zasnął po 20,5 s), `--wipetest` (wipe + restart, także z klientem), `--missiontest` (gniazda → ekstrakcja → sukces → nowa misja). `--port=N` pozwala je puścić przy otwartym oknie gry.
 

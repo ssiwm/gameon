@@ -185,6 +185,11 @@ func reset_generator() -> void:
 		_sync_state.rpc(false)
 		_sync.rpc(0.0)
 
+## Dołączający gracz: generator uruchomiony przed jego wejściem (level.gd `send_devices_to`). Postęp rozruchu idzie i tak co 0,1 s.
+func send_state_to(peer_id: int) -> void:
+	if NoiseMgr.is_server() and running:
+		_sync_state.rpc_id(peer_id, true, true)
+
 # ---------------------------------------------------------------- klienci
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -192,12 +197,13 @@ func _sync(p: float) -> void:
 	progress = p
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(is_running: bool) -> void:
-	_set_running(is_running)
+func _sync_state(is_running: bool, late := false) -> void:
+	_set_running(is_running, late)
 	if is_running:
 		progress = 1.0
 
-func _set_running(on: bool) -> void:
+## `late` — zastany stan u dołączającego: silnik już pracuje, więc bez sygnału rozruchu.
+func _set_running(on: bool, late := false) -> void:
 	if on == running:
 		return
 	running = on
@@ -205,7 +211,8 @@ func _set_running(on: bool) -> void:
 		Interact.complete(self, Interact.P_WORK)
 	_light.energy = 0.85 if on else 0.0
 	if on:
-		Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -4.0)
+		if not late:
+			Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -4.0)
 		Audio.start_loop_at("generator_loop", self, Audio.BUS_WORLD, -6.0, true, name)
 	else:
 		Audio.stop_loop(name)

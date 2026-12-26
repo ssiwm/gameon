@@ -30,6 +30,7 @@ const BURY_SMOTHER := 0.6        ## s: przysypana bez powietrza nad sobą dogasa
 
 var vel := Vector2.ZERO
 var life := FLARE_LIFE
+var quiet := false                ## zastana u dołączającego (level.gd `send_ground_to`): bez dźwięku odpalenia
 var chute := false                ## ustawiane przed dodaniem do drzewa (level.spawn_flare)
 
 var _landed := false
@@ -65,7 +66,8 @@ func _ready() -> void:
 		_lie = (1.0 if randf() < 0.5 else -1.0) * randf_range(1.35, 1.75)
 		_who = HandRelease.thrower(self) if not chute else null
 		_sync_held()
-	Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -4.0)
+	if not quiet:
+		Audio.play_at("flare_ignite", global_position, Audio.BUS_WORLD, -4.0)
 
 func _process(_delta: float) -> void:
 	if held:                                                   # także gdy rzucający wyszedł z gry: `_who` jest wtedy puste

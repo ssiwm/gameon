@@ -1668,7 +1668,7 @@ func spawn_flare(pos: Vector2, vel: Vector2, chute := false) -> void:
 		_spawn_flare_rpc(n, pos, vel, chute)
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_flare_rpc(n: String, pos: Vector2, vel: Vector2, chute: bool) -> void:
+func _spawn_flare_rpc(n: String, pos: Vector2, vel: Vector2, chute: bool, left := -1.0) -> void:
 	if has_node(n):
 		return
 	var f: Node2D = FLARE.new()
@@ -1676,7 +1676,10 @@ func _spawn_flare_rpc(n: String, pos: Vector2, vel: Vector2, chute: bool) -> voi
 	f.position = pos
 	f.vel = vel
 	f.chute = chute
+	f.quiet = left >= 0.0
 	add_child(f)
+	if left >= 0.0:
+		f.life = left                                        # zastana u dołączającego: pali się tyle, ile jeszcze zostało
 
 # ---------------------------------------------------------------- przegrody: zamurowania, deski, kratki
 
@@ -2227,6 +2230,58 @@ func send_walls_to(peer_id: int) -> void:
 				fallen[String(e.name)] = e.fallen_state()    # martwy nie wysyła stanu, więc dołączający widział go żywego (enemy.gd `_fell`)
 		if not fallen.is_empty():
 			_fallen_rpc.rpc_id(peer_id, map_id, fallen)
+
+## Dołączający gracz: urządzenia mapy zmienione przed jego wejściem — uruchomione generatory, wyważone sejfy, zajęta ładowarka, zasilona drezyna.
+func send_devices_to(peer_id: int) -> void:
+	if not NoiseMgr.is_server() or not NoiseMgr.has_network():
+		return
+	for g in ["generators", "strongboxes", "chargers", "handcar"]:
+		for d in get_tree().get_nodes_in_group(g):
+			if d.get_parent() == self and not d.is_queued_for_deletion():
+				d.send_state_to(peer_id)
+
+## Dołączający gracz: wszystko, co leży na ziemi. Znajdźki idą pełnym spisem, bo różnią się w obie strony: zabrane z mapy były u niego duchami
+## (świeciły i nie dały się podnieść), a upuszczonych nie widział wcale. Pociski w locie i granaty pomijamy (gasną w 2–3 s).
+func send_ground_to(peer_id: int) -> void:
+	if not NoiseMgr.is_server() or not NoiseMgr.has_network():
+		return
+	var here := func(group: String) -> Array:
+		return get_tree().get_nodes_in_group(group).filter(func(x: Node) -> bool: return x.get_parent() == self and not x.is_queued_for_deletion())
+	_ground_rpc.rpc_id(peer_id, map_id, (here.call("pickups") as Array).map(func(h: Node) -> Array: return h.net_state()), _stashes_taken.keys())
+	for p in here.call("placed"):
+		_spawn_placed_rpc.rpc_id(peer_id, String(p.name), p.kind, p.position, p.dir, p.shooter_id, p.age)
+	for f in here.call("fire_patches"):
+		_spawn_fire_rpc.rpc_id(peer_id, String(f.name), f.position, f.weapon, f.shooter_id, f.life)
+	for s in here.call("smoke_clouds"):
+		_spawn_smoke_rpc.rpc_id(peer_id, String(s.name), s.position, s.life, s.age)
+	for f in here.call("flares"):
+		_spawn_flare_rpc.rpc_id(peer_id, String(f.name), f.position, f.vel, f.chute, f.life)
+
+## Spis znajdziek serwera (`Pickup.net_state`): czego w nim nie ma, znika, czego brakuje, powstaje, a reszta staje tam, gdzie leży u hosta.
+@rpc("authority", "call_remote", "reliable")
+func _ground_rpc(id: String, items: Array, stashes: Array) -> void:
+	if id != map_id:
+		return
+	_stashes_taken.clear()                                   # restart od punktu kontrolnego nie oddaje znalezionych skrytek także u dołączającego
+	for s in stashes:
+		_stashes_taken[String(s)] = true
+	var want := {}
+	for it: Array in items:
+		want[String(it[0])] = it
+	for h in get_tree().get_nodes_in_group("pickups"):
+		if h.get_parent() != self or h.is_queued_for_deletion():
+			continue
+		var n := String(h.name)
+		if want.has(n):
+			h.apply_net_state(want[n])
+			want.erase(n)
+		else:
+			h.name = "Old_%s" % n                               # nazwa zwalnia się dopiero po klatce (jak w `_clear_pickups_rpc`)
+			h.queue_free()
+	for n: String in want:
+		var it: Array = want[n]
+		_spawn_item_rpc(n, String(it[1]), int(it[2]), int(it[3]), it[4])
+		get_node(n).apply_net_state(it)
 
 ## Wrogowie zabici, zanim gracz dołączył: nazwa → stan. Wędrowców i przywołanych, których dołączający nie dostał, pomija.
 @rpc("authority", "call_remote", "reliable")
@@ -2793,7 +2848,7 @@ func spawn_placed(kind: String, pos: Vector2, dir: Vector2, shooter: int) -> voi
 		_spawn_placed_rpc(n, kind, at, dir, shooter)
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_placed_rpc(n: String, kind: String, pos: Vector2, dir: Vector2, shooter: int) -> void:
+func _spawn_placed_rpc(n: String, kind: String, pos: Vector2, dir: Vector2, shooter: int, age := 0.0) -> void:
 	if has_node(n):
 		return
 	var p: Node2D = PLACED.new()
@@ -2802,6 +2857,7 @@ func _spawn_placed_rpc(n: String, kind: String, pos: Vector2, dir: Vector2, shoo
 	p.position = pos
 	p.dir = dir
 	p.shooter_id = shooter
+	p.age = age
 	add_child(p)
 
 ## Serwer: chmura dymu w punkcie (granat dymny po zapalniku).
@@ -2816,13 +2872,14 @@ func spawn_smoke(pos: Vector2, life: float) -> void:
 		_spawn_smoke_rpc(n, pos, life)
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_smoke_rpc(n: String, pos: Vector2, life: float) -> void:
+func _spawn_smoke_rpc(n: String, pos: Vector2, life: float, age := 0.0) -> void:
 	if has_node(n):
 		return
 	var s: Node2D = SMOKE_CLOUD.new()
 	s.name = n
 	s.position = pos
 	s.life = life
+	s.age = age
 	add_child(s)
 
 var _acid_serial := 0

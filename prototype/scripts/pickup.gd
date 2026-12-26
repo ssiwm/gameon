@@ -166,6 +166,18 @@ func _unstick() -> void:
 				global_position.x += sgn * float(step) * 2.0
 				return
 
+## Stan znajdźki dla dołączającego (level.gd `send_ground_to`): [nazwa, rodzaj, arg, rounds, miejsce, prędkość, czy leży].
+func net_state() -> Array:
+	return [String(name), kind, arg, rounds, global_position, _vel, _landed]
+
+## Dołączający: znajdźka leży (albo jeszcze spada) tam, gdzie u serwera — także wtedy, gdy podłoga zmieniła się od startu misji.
+func apply_net_state(s: Array) -> void:
+	if static_display:
+		return
+	global_position = s[4]
+	_vel = s[5]
+	_landed = bool(s[6])
+
 func _find_floor(from: Vector2) -> float:
 	var q := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), from + Vector2(0, 200), 1 | 16)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)

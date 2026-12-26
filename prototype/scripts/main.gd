@@ -6797,16 +6797,19 @@ func _on_peer_connected(id: int) -> void:
 		_load_map_rpc.rpc_id(id, level.map_id, level.mimic_seed)       # mapa zanim pojawi się postać (i gniazdo Mimika-zwłok)
 		level.send_collapse_to(id)                   # zawały, które już się wydarzyły w tej misji
 		level.send_walls_to(id)                      # rozbite zamurowane przejścia
+		level.send_devices_to(id)                    # generatory, sejfy, ładowarka, drezyna
+		level.send_ground_to(id)                     # znajdźki, miny, ogień, dym i flary
 		Director.send_roamers_to(id)
 		level.send_vein_gate_to(id)                  # brama z korzeni hali Żyły (VEIN_PLAN.md §6.3)
 		for vb in get_tree().get_nodes_in_group("boss"):
 			if vb.has_method("send_brood_to"):
-				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali
+				vb.send_brood_to(id)                 # potomstwo Żyły, które już chodzi po hali, i Trzoski Pijawki
 		for pr in get_tree().get_nodes_in_group("enemies"):
 			if pr.get("kind") == "kaplan" and not pr.is_queued_for_deletion():
 				pr._beh.send_brood_to(id)            # Trzoski, które wezwał Kapłan
 		level.send_cabinets_to(id)
 		NoiseMgr._flares_rpc.rpc_id(id, NoiseMgr.flares)
+		mission.send_state_to(id)                    # punkt kontrolny bossa i raport, jeśli wchodzi po misji
 		_spawn_player(id)
 
 ## AI towarzysz w tej sesji (NOBOT_PLAN.md): serwer bierze go z ustawień hosta (`Settings.ai_companion`), klient dostaje od serwera

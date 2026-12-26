@@ -450,11 +450,17 @@ func _sync(x: float, spd: float, pw: float) -> void:
 	power = pw
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_state(is_enabled: bool, is_arrived: bool) -> void:
-	_apply_state(is_enabled, is_arrived)
+func _sync_state(is_enabled: bool, is_arrived: bool, late := false) -> void:
+	_apply_state(is_enabled, is_arrived, late)
 
-func _apply_state(is_enabled: bool, is_arrived: bool) -> void:
-	if is_enabled and not enabled:
+## Dołączający gracz: drezyna już zasilona albo u celu (level.gd `send_devices_to`). Do 1.7.1105 nie dostawał tego wcale, więc na 1.2 stał na pokładzie
+## i nie mógł pompować. Położenie idzie i tak w każdym `_sync`.
+func send_state_to(peer_id: int) -> void:
+	if NoiseMgr.is_server() and enabled:
+		_sync_state.rpc_id(peer_id, enabled, arrived, true)
+
+func _apply_state(is_enabled: bool, is_arrived: bool, late := false) -> void:
+	if is_enabled and not enabled and not late:
 		Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -4.0)
 	enabled = is_enabled
 	arrived = is_arrived

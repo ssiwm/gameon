@@ -19,7 +19,7 @@ var dir := Vector2.RIGHT
 var shooter_id := 0
 
 var _data: Dictionary
-var _t := 0.0
+var age := 0.0              ## s od postawienia (uzbrojenie miny, zapalnik ładunku); dołączający dostaje je z serwera
 var _scan_t := 0.0
 var _done := false
 var _hd: ItemsHd.ItemMark
@@ -55,7 +55,7 @@ func _sync_held() -> void:
 		_who = null
 
 func is_armed() -> bool:
-	return kind == "mine" and _t >= float(_data["arm"])
+	return kind == "mine" and age >= float(_data["arm"])
 
 func _exit_tree() -> void:
 	if _beeping:
@@ -65,7 +65,7 @@ func _beep_id() -> String:
 	return "mine_%d" % get_instance_id()
 
 func _physics_process(delta: float) -> void:
-	_t += delta
+	age += delta
 	queue_redraw()
 	if not _beeping and is_armed():
 		# cichy sygnał uzbrojenia: słychać z kilku metrów, wrogów nie budzi (to nie hałas w NoiseMgr)
@@ -74,7 +74,7 @@ func _physics_process(delta: float) -> void:
 	if _done or not NoiseMgr.is_server():
 		return
 	if kind == "charge":
-		if _t >= float(_data["fuse"]):
+		if age >= float(_data["fuse"]):
 			_detonate_charge()
 		return
 	if not is_armed():
