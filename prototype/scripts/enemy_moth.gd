@@ -494,32 +494,44 @@ func _nest_cleared() -> void:
 
 ## Skąd wypada łup: rój ginie na latarce, więc z miejsca śmierci spadał bijącemu na hełm. Zaczyna LOOT_SIDE px obok niego, po stronie, w którą
 ## znajdźka sama podskoczy, a gdy tam ściana albo krawędź — po drugiej, dalej o ten podskok. Musi mieć na całej drodze grunt na wysokości stóp
-## (LOOT_STEP px w dół), więc nie spada z kładki ani w przepaść; gdy nie ma miejsca po żadnej stronie, wypada spod nóg gracza.
+## (LOOT_STEP px w dół), więc nie spada z kładki ani w przepaść. Na wąskiej kładce zaczyna tak, żeby wylądować pod stopami gracza.
 func _loot_at(lv: Node) -> Vector2:
 	var near: Node2D = null
-	var gap := DUST_R
+	var gap := INF
 	for p in e.get_tree().get_nodes_in_group("players"):
-		var d := minf(lamp_pos(p).distance_to(e.global_position), (p as Node2D).global_position.distance_to(e.global_position))
-		if not bool(p.dead) and d < gap:
+		var at: Vector2 = (p as Node2D).global_position
+		var d := minf(lamp_pos(p).distance_to(e.global_position), at.distance_to(e.global_position))
+		if bool(p.dead) or d >= DUST_R: continue
+		if not _sees(at + Vector2(0.0, -10.0)): d += DUST_R          # za ścianą: tylko gdy bliżej nie ma nikogo innego
+		if d < gap:
 			gap = d
 			near = p
 	if near == null:
 		return e.global_position + Vector2(randf_range(-6.0, 6.0), -14.0)
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
-	var clear := func(a: Vector2, b: Vector2, mask: int) -> bool: return space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, mask)).is_empty()
-	var ground := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(0.0, -6.0), near.global_position + Vector2(0.0, 200.0), 1 | 16))          # w skoku: grunt pod nim
-	var chest: Vector2 = (ground["position"] if not ground.is_empty() else near.global_position) + Vector2(0.0, -10.0)
+	var clear := func(a: Vector2, b: Vector2, mask: int) -> bool:
+		var q := PhysicsRayQueryParameters2D.create(a, b, mask)
+		q.hit_from_inside = true
+		return space.intersect_ray(q).is_empty()
+	var feet := near.global_position + Vector2(0.0, 200.0)            # w skoku: grunt pod nim, także gdy środkiem ciała wystaje za krawędź
+	for dx: float in [0.0, -4.0, 4.0]:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(dx, -6.0), near.global_position + Vector2(dx, 200.0), 1 | 16))
+		if not hit.is_empty(): feet.y = minf(feet.y, (hit["position"] as Vector2).y)
+	if feet.y == near.global_position.y + 200.0:
+		feet.y = near.global_position.y
+	var chest := feet + Vector2(0.0, -10.0)
+	var walls := func(x: float) -> bool: return clear.call(chest, chest + Vector2(x, 0.0), 1) and clear.call(chest + Vector2(0.0, -6.0), chest + Vector2(x, -6.0), 1)          # druga wysokość jak w `pickup.gd: _unstick`
+	var floor_at := func(x: float) -> bool: return not clear.call(chest + Vector2(x, 0.0), chest + Vector2(x, 11.0 + LOOT_STEP), 1 | 16)
 	var toss: float = Pickup.toss(lv.next_item()).x * LOOT_AIR
 	var side := signf(toss) if toss != 0.0 else 1.0
 	var reach := LOOT_SIDE + absf(toss)
 	for s: float in [side, -side]:
-		var fits := true
-		for y: float in [0.0, -6.0]:                                   # druga wysokość jak w `pickup.gd: _unstick`
-			fits = fits and clear.call(chest + Vector2(0.0, y), chest + Vector2(s * (reach + 6.0), y), 1)
-		for x: float in [LOOT_SIDE, (LOOT_SIDE + reach) * 0.5, reach]:
-			fits = fits and not clear.call(chest + Vector2(s * x, 0.0), chest + Vector2(s * x, 10.0 + LOOT_STEP), 1 | 16)
-		if fits:
+		if walls.call(s * (reach + 6.0)) and [LOOT_SIDE, (LOOT_SIDE + reach) * 0.5, reach + 3.0].all(func(x: float) -> bool: return floor_at.call(s * x)):
 			return chest + Vector2(s * (LOOT_SIDE if s == side else reach), 0.0)
+	for n in 15:
+		var land := ceilf(n * 0.5) * 2.0 * (side if n % 2 == 1 else -side)          # pod stopami, a potem coraz dalej od nich
+		if floor_at.call(land - 3.0) and floor_at.call(land + 3.0) and walls.call(land + signf(land) * 6.0) and walls.call(land - toss - side * 6.0):
+			return chest + Vector2(land - toss, 0.0)
 	return chest
 
 ## Każdy peer: ćma zginęła. Snop wraca od razu, a nie przy następnym liczeniu (`player.gd` MOTH_COVER_EVERY).

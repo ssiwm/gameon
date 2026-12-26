@@ -222,13 +222,15 @@ func _client() -> void:
 	var lag := 0
 	var astray := 0.0
 	var loot: Array[int] = []
+	var loot_off := 0.0
 	for i in CUTS:
 		p.battery = 180.0
 		await _until(func() -> bool: return int(p.moth_cover) == 12 and nest.all(func(e) -> bool: return e.alive), 12.0)
 		Input.action_press("move_left" if i % 2 == 0 else "move_right")
 		await create_timer(0.45).timeout
 		var seq: int = v.stat_burst_seq
-		var had := get_nodes_in_group("pickups").size()
+		var had := get_nodes_in_group("pickups")
+		var fresh := {}
 		p.weapons.try_melee()
 		var end := Time.get_ticks_msec() + 450
 		var dead := 0
@@ -236,6 +238,10 @@ func _client() -> void:
 		var mine := {}
 		while Time.get_ticks_msec() < end:
 			await process_frame
+			for k in get_nodes_in_group("pickups"):
+				if had.has(k) or fresh.has(k): continue
+				fresh[k] = true
+				loot_off = maxf(loot_off, absf((k as Node2D).global_position.x - p.global_position.x))
 			for b: Array in v._burst_busy:
 				var sm := ((b[0] as CPUParticles3D).mesh as QuadMesh).material as ShaderMaterial if (b[0] as CPUParticles3D).mesh is QuadMesh else null
 				if int(b[0].get_meta("seq", 0)) <= seq or sm == null or not float(sm.get_shader_parameter("glint") if sm.get_shader_parameter("glint") != null else 0.0) > 0.0 or mine.has(b[0]): continue
@@ -246,12 +252,12 @@ func _client() -> void:
 			if bright == 0 and int(p.moth_cover) == 0: bright = dead
 		puffs.append(mine.size())
 		lag = maxi(lag, bright if bright > 0 else 999)
-		loot.append(get_nodes_in_group("pickups").size() - had)
+		loot.append(fresh.size())
 		for k in ["move_left", "move_right"]: Input.action_release(k)
 		await create_timer(0.6).timeout
 	_check(puffs.min() == 12 and astray < 2.5, "klient: po każdym ciosie widzi łuski każdej zabitej, przy sobie (%s, najdalej %.1f m)" % [str(puffs), astray])
 	_check(lag <= 3, "klient: snop wraca od razu po śmierci roju (po %d klatkach)" % lag)
-	_check(loot.max() >= 1, "klient: widzi łup z rozbitego gniazda (%s)" % str(loot))
+	_check(loot.min() == 2 and loot_off < 60.0, "klient: po każdym ciosie widzi obie znajdźki z gniazda, przy sobie (%s, najdalej %.0f px)" % [str(loot), loot_off])
 	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
 	await _restart(p, nest)
 	p.flashlight = true

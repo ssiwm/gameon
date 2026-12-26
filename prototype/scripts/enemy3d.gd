@@ -6270,6 +6270,9 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		if falls:
 			_moth_fall = MOTH_FALL * lerpf(MOTH_FALL_VARY.x, MOTH_FALL_VARY.y, _vary_pick(34))
 			_land_t = _drop_total / _moth_fall + MOTH_FALL_TAU
+			for i in 4:                                                    # `death_drop` == _drop_total także przy krótkim upadku, w którym nie zdąży się rozpędzić
+				var left := exp(-_land_t / MOTH_FALL_TAU)
+				_land_t -= (_land_t - MOTH_FALL_TAU * (1.0 - left) - _drop_total / _moth_fall) / maxf(1.0 - left, 0.01)
 	if in_tunnel or _is_non_mixamo():
 		_death_slide = 0.0
 	elif wall.is_valid() and absf(_death_slide) > 0.001:
@@ -6996,7 +6999,7 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				# drogę do gruntu ma `death_drop` (view3d.gd przesuwa cały model); tu kołysanie w locie i zejście ze środka ramki na ziemię
 				var flutter := clampf(_dead_t / maxf(_land_t, 0.25), 0.0, 1.0)
 				_moth_c = lerpf(_moth_c, MOTH_BELLY * _scale, flutter * flutter)
-				var ring := MOTH_SPIRAL * sin(PI * flutter)
+				var ring := MOTH_SPIRAL * sin(PI * flutter) * minf(_drop_total * 2.0, 1.0)          # przy samej ziemi nie krąży
 				off.x = _death_side * ring * sin(_dead_t * MOTH_SPIN.x + _moth_own[5] * TAU)
 				off.z = ring * cos(_dead_t * MOTH_SPIN.x + _moth_own[5] * TAU)
 				# skrzydła dobijają coraz słabiej i zostają uniesione od ziemi (na grzbiecie w drugą stronę, inaczej wbijałyby się w nią)
