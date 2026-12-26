@@ -29,7 +29,7 @@ func _process(delta: float) -> void:
 	var c := size * 0.5
 	var half := c - Vector2(EDGE, EDGE)
 	for p in get_tree().get_nodes_in_group("players"):
-		if not p.taken or p == me or p.is_queued_for_deletion():
+		if not p.taken or p == me or p.is_queued_for_deletion() or p.taken_hidden():
 			continue
 		var s: Vector2 = (ct * (p.global_position as Vector2)) / sc
 		if Rect2(Vector2.ZERO, size).grow(-EDGE).has_point(s):
