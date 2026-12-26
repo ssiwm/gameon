@@ -297,7 +297,8 @@ func _pal(me: Node) -> Node:
 func _zercas() -> Array:
 	return get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return str(e.get("kind")) == "zerca" and not e.is_queued_for_deletion())
 
-## Kula przez ukrytego przelatuje (ciało ruchu nie jest celem), ujawnionego trafia; wybuch w ukryciu ujawnia.
+## Kula przez ukrytego przelatuje (ciało ruchu nie jest celem), ujawnionego trafia; wybuch w ukryciu ujawnia, a ogień zagradza drogę do leżącego
+## (tak mówi porada w kodeksie).
 func _bullets(me: Node2D) -> void:
 	var combat: GDScript = load("res://scripts/combat.gd")        # nie preload: skrypt `-s` kompiluje się przed autoloadami
 	var at := me.global_position
@@ -316,6 +317,33 @@ func _bullets(me: Node2D) -> void:
 	check("wybuch ujawnia ukrytego, a kula go trafia", z._sp != 2 and z.visible and hits.call(), "sp=%d" % z._sp)
 	z._beh._hide()
 	check("schował się: warstwa celów znika od razu, bez czekania na klatkę obrazu", (int(z.collision_layer) & 4) == 0 and not z.visible)
+	var fire := Node2D.new()
+	fire.set_script(load("res://scripts/fire_patch.gd"))
+	fire.position = at + Vector2(45.0, 0.0)
+	z.get_parent().add_child(fire)
+	fire.life = 60.0
+	z.global_position = at + Vector2(110.0, 0.0)
+	z.velocity = Vector2.ZERO
+	var pal := _pal(me)
+	pal.dead = false
+	pal.set_physics_process(false)
+	pal.global_position = at + Vector2(400.0, 0.0)
+	me._go_down()
+	var nearest := INF
+	for i in 180:
+		await physics_frame
+		nearest = minf(nearest, z.global_position.x - me.global_position.x)
+	check("ogień na drodze do leżącego zatrzymuje ukrytego", z._sp == 2 and not z._beh.carrying and nearest > 45.0 and nearest < 80.0, "sp=%d, najbliżej %.0f px" % [z._sp, nearest])
+	fire.queue_free()
+	for i in 180:
+		await physics_frame
+		if z._beh.carrying:
+			break
+	check("…a gdy zgaśnie, porywa go", z._beh.carrying)
+	z._beh._release()
+	me._do_revive()
+	me.global_position = at                           # porwany wisiał przy Żercy
+	z._beh._hide()
 	z.reset_enemy()
 	check("ożywiony przez restart jest ukryty od razu", z._sp == 2 and (int(z.collision_layer) & 4) == 0 and not z.visible)
 
