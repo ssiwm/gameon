@@ -31,7 +31,7 @@ const JOBS := [
 	["slepiec", Vector3(1.0, 0.12, 0.6), "idle", MAX_SIDE, HARK, 33],          # nasłuchuje; zrzut wypada w środku bezruchu głowy zwróconej w bok
 	["podsluchacz", Vector3(1.0, 0.12, 0.6), "windup", MAX_SIDE, HEARD],          # usłyszał: uszy stoją, oczy się żarzą
 	["mimik", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
-	["cma", Vector3(0.35, 0.35, 1.0), "idle"],
+	["cma", Vector3(0.35, 0.35, 1.0), "idle", MAX_SIDE, {}, 25],          # klatka uderzenia skrzydeł, w której są rozłożone
 	["kaplan", Vector3(1.0, 0.12, 0.6), "idle"],          # model patrzy w +X (widok z boku): kamera bardziej od przodu
 	["rzeznik", Vector3(0.55, 0.12, 1.0), "idle"],
 	["zerca", Vector3(1.0, 0.08, 0.5), "windup", MAX_SIDE, LUNGE],          # model patrzy w +X: kamera od przodu, trochę z boku: oba ślepia widać
