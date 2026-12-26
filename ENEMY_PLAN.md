@@ -271,9 +271,9 @@ Cel: nowe rodzaje (F4) nie dopisują `if kind ==` w rdzeniu. Wynik: `enemy.gd` 1
 **Żerca** (`zerca`, zachowanie `devourer`, 300 HP, skacze, prędkość ≈ 95):
 - **wyczuwa krew:** upadłych graczy (`dead` + `bleed_left`) w 320 px po trasie, nawet bez linii wzroku; upadły jest jego celem priorytetowym (zwykły wróg pomija upadłych);
 - **porwanie:** dojście do upadłego (< 12 px) → gracz zostaje „zabrany" (mechanizm przypięcia jak chwyt Pijawki: serwer → właściciel, `grabbed` + pozycja), wykrwawianie wstrzymane, Żerca ciągnie go ze spowolnieniem ×0,6 w stronę swojego domu; **20 s od porwania** (dane `devour.time`);
-- **uratowanie:** zabić Żercę w tym czasie → gracz zostaje upuszczony jako upadły z resztą czasu wykrwawiania (min. 3 s) i można go podnieść normalnie; podniesienie w trakcie porwania niemożliwe;
+- **uratowanie:** zabić Żercę w tym czasie → gracz zostaje upuszczony jako upadły z resztą czasu wykrwawiania (min. 6 s, do 1.7.1074 3 s) i można go podnieść normalnie; podniesienie w trakcie porwania niemożliwe;
 - **porażka:** po 20 s gracz wraca na start misji z pistoletem (bez wyposażenia z misji) przez istniejące `_respawn`, kodeks / profil / XP zostają — to kara dystansem i czasem, nie śmierć na stałe;
-- pojawia się tylko po pierwszym upadku w misji (okno `downs ≥ 1`) i po ≥ 6 min; boty go nie podnoszą; HUD: „P2 porwany — 17 s" + strzałka ku Żercy.
+- pojawia się tylko po pierwszym upadku w misji (okno `downs ≥ 1`) i po ≥ 6 min, a od 1.7.1074 tylko do drużyny co najmniej dwuosobowej, także z botem (okno `team ≥ 2`); boty go nie podnoszą; HUD: „P2 porwany — 17 s" + strzałka ku Żercy.
 
 **Rozmieszczenie:** wpisy tabel Dyrektora (np. Kapłan + 2 Trzoski od ≈ 9 min i napięcia ≥ 0,1; Rzeźnik solo od ≈ 12 min; Żerca po pierwszym upadku od 6 min, waga zależna od `downs`), dodatkowo nowe litery znaczników w mapach (wolne litery sprawdza `--maptest`; do testów i rzadkich stałych spotkań w 1.1–1.3). Skalowanie HP i obrażeń przez `Difficulty` od razu (lekcja z „zbyt łatwej" Pijawki i Ślepca).
 

@@ -127,7 +127,7 @@ func own_throat() -> bool:
 func windup_rate() -> float:
 	return 1.0
 
-## Od której sekundy próbki zagrać głos zapowiedzi (klient, który zastał ją w połowie).
+## Od której sekundy próbki zacząć głos zapowiedzi: klient, który dowiedział się o zamachu w trakcie, nie gra go od początku.
 func windup_from() -> float:
 	return 0.0
 

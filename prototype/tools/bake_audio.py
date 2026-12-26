@@ -119,6 +119,7 @@ CAPTIONS = {
     "zerca_sniff": ["[Greedy sniffing]", 2], "zerca_eat": ["[Tearing flesh, chewing]", 3], "zerca_haul": ["[A body drags]", 0], "zerca_free": ["[A body drops free]", 2], "zerca_death": ["[Dying screech, bones rattle]", 2],
     "moth_flutter": ["[Fluttering wings]", 1], "moth_dust": ["[Coughing]", 2], "moth_crack": ["[Wings crackle]", 0],
     "shell_ricochet": ["[Stone ricochet]", 1], "shell_crack": ["[Stone plate cracks]", 2], "lupacz_squeal": ["[Squeal]", 2],
+    "lupacz_swing": ["[Snort, rising squeal]", 2], "lupacz_sniff": ["[Sniffing the ground]", 1], "lupacz_hurt": ["[Hoarse squeal]", 1], "lupacz_step": ["[Heavy claws]", 0],
     "claw_scrape": ["[Claws scraping rock]", 3], "mole_grab": ["[Ground bursts, something grabs]", 3],
     "shell_curl": ["[Stone plates grind shut]", 3], "shell_roll_loop": ["[Stone shell rumbling closer]", 3],
     "wolek_sleep": ["[Snoring]", 0], "rzeznik_sleep": ["[Snoring, smacking lips]", 0], "trzosek_sleep": ["[Whimpering in sleep]", 0], "trzosek_eat": ["[Tearing flesh, chewing]", 0],

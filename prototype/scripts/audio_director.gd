@@ -155,6 +155,9 @@ const VOICE := {
 	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Szept leczenia nad głosami watahy, pod strzałami; ból najwyżej raz na 0,7 s, kroki to tło
 	"kaplan_scream": [88, 2, 0], "kaplan_inhale": [87, 2, 0, true], "kaplan_chant": [86, 2, 0, true], "kaplan_break": [84, 2, 0], "kaplan_call": [84, 2, 0], "kaplan_death": [84, 2, 0],
 	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [58, 2, 0], "kaplan_step": [31, 3, 60],
+	# Łupacz (raport Lupacz-AAA etap 3): zamach to sygnał do uniku, więc nad łuskami i krokami; ból najwyżej raz na 0,6 s; kroki to tło,
+	# bez odstępu: w kłusie i zrywie dwie łapy stają co 17–21 ms, a odstęp gubił drugą z pary
+	"lupacz_swing": [58, 2, 0, true], "lupacz_hurt": [47, 1, 600], "lupacz_sniff": [40, 2, 300], "lupacz_step": [31, 6, 0],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem

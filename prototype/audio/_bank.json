@@ -731,12 +731,68 @@
   "sfx/weapons/lr7_start",
   0
  ],
+ "lupacz_hurt_1": [
+  "sfx/enemies/lupacz_hurt_1",
+  0
+ ],
+ "lupacz_hurt_2": [
+  "sfx/enemies/lupacz_hurt_2",
+  0
+ ],
+ "lupacz_hurt_3": [
+  "sfx/enemies/lupacz_hurt_3",
+  0
+ ],
+ "lupacz_sniff_1": [
+  "sfx/enemies/lupacz_sniff_1",
+  0
+ ],
+ "lupacz_sniff_2": [
+  "sfx/enemies/lupacz_sniff_2",
+  0
+ ],
+ "lupacz_sniff_3": [
+  "sfx/enemies/lupacz_sniff_3",
+  0
+ ],
  "lupacz_squeal_1": [
   "sfx/enemies/lupacz_squeal_1",
   0
  ],
  "lupacz_squeal_2": [
   "sfx/enemies/lupacz_squeal_2",
+  0
+ ],
+ "lupacz_step_1": [
+  "sfx/enemies/lupacz_step_1",
+  0
+ ],
+ "lupacz_step_2": [
+  "sfx/enemies/lupacz_step_2",
+  0
+ ],
+ "lupacz_step_3": [
+  "sfx/enemies/lupacz_step_3",
+  0
+ ],
+ "lupacz_step_4": [
+  "sfx/enemies/lupacz_step_4",
+  0
+ ],
+ "lupacz_step_5": [
+  "sfx/enemies/lupacz_step_5",
+  0
+ ],
+ "lupacz_swing_1": [
+  "sfx/enemies/lupacz_swing_1",
+  0
+ ],
+ "lupacz_swing_2": [
+  "sfx/enemies/lupacz_swing_2",
+  0
+ ],
+ "lupacz_swing_3": [
+  "sfx/enemies/lupacz_swing_3",
   0
  ],
  "m83_far_1": [

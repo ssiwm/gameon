@@ -48,6 +48,7 @@ Od 2026-12-20, z nagrań: głosy watahy (raport Trzosek-AAA S4) — trzosek_yap,
 pazury w deskach (L10) — trzosek_rake.
 Odsłuch 2026-12-22, z nagrań: wszystkie głosy Żyły (raport Zyla-AAA, Etap 5) — 16 nowych rodzin zyla_* i druga wersja zyla_growl.
 Odsłuch 2026-12-23, z nagrań: gniazda Żyły (raport Zyla-AAA, Etap 7) — nest_pulse, nest_hit, nest_swell, nest_burst.
+Odsłuch 2026-12-26, z nagrań: głosy i kroki Łupacza (raport Lupacz-AAA, etap 3) — lupacz_swing, lupacz_sniff, lupacz_hurt, lupacz_step; śmierć i sen zostały przy Wołku.
 Odsłuch 2026-12-23, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzeznik_alert, _heave, _charge, _hurt, _recover, _death (ork, yeti, potwór), _swing, _chop,
 _clang, _cut, _fall (topór, stal, upadki ciała), _skid, _leap (buty, łańcuch, żwir); zastąpiły rzeznik_roar.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
@@ -2487,6 +2488,64 @@ def _lupacz_squeal_bake() -> None:
         finalize("lupacz_squeal_%d" % (i + 1), d.reverb(x, ir("room"), wet=.2), lufs=-18.0, fade_out_ms=80)
 
 
+# --- Głosy Łupacza (raport Lupacz-AAA etap 3): świnia jak w zatwierdzonym `lupacz_squeal`, żeby każdy głos wychodził z tego samego gardła, i kamień
+# jego płyt. Węszenie bez głosu: sam nos (nagranie węszenia w paśmie małego ryja). Głośność = zmierzona głośność syntezy.
+LUPACZ_VOICE_NEEDS = ["pig_squeal_18", "pig_breath_02", "yeti_sniff_04", "screech_breath_05", "seabeast_pain_04", "stone_impact_041", "stone_impact_015",
+                      "claws_anf003", "paws_anf024"]
+
+
+def _lu_sniff(t0: float, semis: float, end: float = .13) -> np.ndarray:
+    return _unit(d.filt(_clip("yeti_sniff_04", t0, .2, semis, end, tail=.07, onset=False), "hp", 420.0, order=2))
+
+
+def _lu_clink(i: int, semis: float = 5.0) -> np.ndarray:
+    """Płyta o płytę: czoło uderzenia kamienia, krótkie i wyższe."""
+    return _unit(d.filt(_clip(("stone_impact_041", "stone_impact_015")[i % 2], 0.0, .2, semis, .07, tail=.05), "hp", 260.0, order=2))
+
+
+def _lupacz_swing_bake() -> None:
+    for i in range(3):                                               # wdech ryjem, chrumknięcie i kwik do ciosu po 0,79 s
+        n = ms(860)
+        T0 = .30 + .02 * i
+        rise = _clip("pig_squeal_18", (.52, .30, .45)[i], .62, (-4.0, -5.5, -3.0)[i], .50, tail=.07, onset=False)
+        rise = rise * np.linspace(.25, 1.0, len(rise)) ** 1.3
+        rasp = _clip("screech_breath_05", .05, .7, (-1.0, 1.0, 0.0)[i], .50, tail=.08, onset=False)
+        rasp = rasp * np.linspace(.2, 1.0, len(rasp))
+        grunt = _clip("pig_breath_02", 0.0, .3, -2.0 - i, .26, tail=.12)
+        parts = [(_lu_sniff(1.88, -3.0 + i, .17), .30, .0), (grunt, .75, .14), (_unit(rise), 1.0, T0), (_unit(rasp), .34, T0)]
+        parts += [(_lu_clink(i + j, 3.0 + 1.5 * j), .16 + .03 * j, .17 + .10 * j) for j in range(4)]
+        x = d.saturate(_unit(d.filt(d.mix(parts, n), "hp", 150.0, order=2)), 1.7)
+        finalize("lupacz_swing_%d" % (i + 1), d.reverb(x, ir("room"), wet=.16), lufs=-17.0, fade_out_ms=60)
+
+
+def _lupacz_sniff_bake() -> None:
+    for i in range(3):
+        n = ms(900)
+        at = ((0.0, .17, .31), (0.0, .14, .27, .39), (0.0, .22, .36))[i]
+        parts = [(_lu_sniff((3.55, 2.75, 3.16, 1.86)[(i + j) % 4], 2.0 + .6 * j), .55 + .08 * j, t) for j, t in enumerate(at)]
+        claw = d.filt(_clip("claws_anf003", (.65, 1.55, 2.45)[i], .3, -1.0, .24, tail=.12), "hp", 500.0, order=2)
+        parts.append((_unit(claw), .8, .60))
+        x = d.limiter(d.saturate(_unit(d.mix(parts, n)), 1.3), -8.0)
+        finalize("lupacz_sniff_%d" % (i + 1), d.reverb(x, ir("close"), wet=.18), lufs=-24.0, fade_out_ms=70)
+
+
+def _lupacz_hurt_bake() -> None:
+    for i, (t0, semis) in enumerate(((.30, -2.0), (.55, -3.5), (.78, -1.0))):
+        a = _clip("pig_squeal_18", t0, .4, semis, .27 + .02 * i, tail=.10, onset=False)
+        b = _clip("seabeast_pain_04", .30 + .35 * i, .4, 2.0, .24, tail=.12, onset=False)
+        g = _clip("pig_breath_02", 0.0, .25, -1.0, .18, tail=.1)
+        x = d.saturate(_unit(d.filt(d.mix([(a, 1.0), (b, .30), (g, .45, .17)], ms(400)), "hp", 190.0, order=2)), 1.8)
+        finalize("lupacz_hurt_%d" % (i + 1), d.reverb(x, ir("room"), wet=.14), lufs=-18.0, fade_out_ms=45)
+
+
+def _lupacz_step_bake() -> None:
+    for i, t0 in enumerate((.98, 1.18, 2.58, 3.28, 4.88)):               # poduszka z łapy bez pazurów, pazury z drugiego nagrania
+        pad = d.lp(_clip("paws_anf024", t0, .25, -7.0, .16, tail=.10), 900.0)
+        claw = d.filt(_clip("claws_anf003", _CLAW_CLICKS[(2 * i + 1) % len(_CLAW_CLICKS)], .15, -2.0, .09, tail=.06), "hp", 900.0, order=2)
+        x = d.mix([(_unit(pad), 1.0), (_unit(claw), .42, .008), (thump(.10, 112, 60, .014, .028), .45), (_lu_clink(i, 4.0), .07, .06)], ms(210))
+        finalize("lupacz_step_%d" % (i + 1), d.filt(d.limiter(_unit(x), -7.0), "hp", 45.0, order=2), lufs=-27.0, fade_out_ms=35)
+
+
 # pociągnięcia kamienia po kamieniu (start, długość) i zaczepienia pazurów w claws_anf003 (górne pasmo, bez tąpnięcia łapy)
 _DRAGS = (("rock_drag_003", 0.55, 0.28), ("rock_drag_029", 0.75, 0.30), ("rock_drag_003", 1.15, 0.30))
 _CLAW_CLICKS = (0.15, 0.65, 1.10, 1.55, 2.00, 2.45, 2.90, 3.35)
@@ -2592,6 +2651,10 @@ def enemies() -> None:
     bc.hybrid(_keys("shell_ricochet", 3), _shell_ricochet_bake, SHELL_RICOCHET_NEEDS)
     bc.hybrid(_keys("shell_crack", 2), _shell_crack_bake, SHELL_CRACK_NEEDS)
     bc.hybrid(_keys("lupacz_squeal", 2), _lupacz_squeal_bake, LUPACZ_SQUEAL_NEEDS)
+    bc.hybrid(_keys("lupacz_swing", 3), _lupacz_swing_bake, LUPACZ_VOICE_NEEDS)
+    bc.hybrid(_keys("lupacz_sniff", 3), _lupacz_sniff_bake, LUPACZ_VOICE_NEEDS)
+    bc.hybrid(_keys("lupacz_hurt", 3), _lupacz_hurt_bake, LUPACZ_VOICE_NEEDS)
+    bc.hybrid(_keys("lupacz_step", 5), _lupacz_step_bake, LUPACZ_VOICE_NEEDS)
     bc.hybrid(_keys("claw_scrape", 3), _claw_scrape_bake, CLAW_SCRAPE_NEEDS)
     bc.hybrid(_keys("trzosek_attack", 3), _trzosek_attack_bake, TRZOSEK_NEEDS)
     bc.hybrid(_keys("trzosek_death", 2), _trzosek_death_bake, TRZOSEK_NEEDS)
