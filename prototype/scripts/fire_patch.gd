@@ -1,7 +1,7 @@
 extends Node2D
 ## Ogień na podłodze (HKM-9, faza 3 przeglądu broni): płomień zostawia w punkcie lądowania żar, który pali się FIRE_LIFE s.
 ## Kto w nim stoi (wróg, skrzynia), dostaje podpalenie — płonący Trzosek panikuje i ucieka. Dla wrogów z flagą `fire_shy`
-## (Trzosek, Ślepiec, Skoczek) ogień jest też fizycznym murem (ciało na warstwie FIRE_LAYER, 40 px) — zamyka przejście i
+## (Trzosek, Ślepiec, Skoczek, Żerca) ogień jest też fizycznym murem (ciało na warstwie FIRE_LAYER, 40 px) — zamyka przejście i
 ## zatrzymuje hordę; Wołek i Mimik przechodzą przez płomienie, paląc się. Nie rani drużyny i nie blokuje graczy. Świeci: ćmy lecą na ogień i się w nim spalają (enemy.gd `_nearest_light`).
 ##
 ## Powstaje u wszystkich peerów (level.gd `spawn_fire_patch`), a obrażenia liczy tylko serwer. Czas życia liczy każdy peer sam.
@@ -39,7 +39,7 @@ func _ready() -> void:
 	_light = Lights.make_light(Lights.radial(), 3.5, Color(1.0, 0.5, 0.18), 0.46, false)
 	_light.position = Vector2(0, -6)
 	add_child(_light)
-	# mur ognia: ciało statyczne tylko na warstwie FIRE_LAYER — blokuje tchórzliwych wrogów (Trzosek, Ślepiec, Skoczek), nie graczy
+	# mur ognia: ciało statyczne tylko na warstwie FIRE_LAYER — blokuje tchórzliwych wrogów (Trzosek, Ślepiec, Skoczek, Żerca), nie graczy
 	var body := StaticBody2D.new()
 	body.collision_layer = FIRE_LAYER
 	body.collision_mask = 0
