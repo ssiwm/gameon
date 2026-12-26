@@ -16,6 +16,7 @@ import numpy as np
 
 import audio_dsp as d
 import bake_hybrid
+import bake_moth
 from audio_dsp import SR, Rng, ms, sec
 from bake_common import (asset, burst, finalize, glottal, group, ir, ring, thump, tick, vary, vowel)
 
@@ -1264,7 +1265,7 @@ def build_enemies() -> None:
     x = d.mix([(breath, 1.0), (rustle, .35), (low * d.env_pts(n, [(0, 0), (.6, .8), (T, 0)]), .5)], n)
     finalize("zerca_warn_1", d.reverb(x, ir("close"), wet=.25, keep_len=True), lufs=-24.0, fade_out_ms=300)
 
-    # Ćma (rój, 1.7.442): trzepot skrzydeł — pętla. Każde uderzenie to papierowy szelest (szum 2–5 kHz) i miękkie „fuk" powietrza (60–110 Hz);
+    # Ćma (rój, 1.7.442): trzepot skrzydeł na szkle latarki — pętla (do 1.7.1103 także w locie). Każde uderzenie to papierowy szelest (szum 2–5 kHz) i miękkie „fuk" powietrza (60–110 Hz);
     # kilka ćm w roju = kilka uderzeń o różnym tempie na pętlę (całkowite liczby okresów), więc brzmi jak chmara, a nie silniczek. Grą sterowana głośność.
     asset("moth_flutter_loop", "sfx/enemies/moth_flutter_loop", loop=True)
     r = Rng(0xF100)
@@ -1283,26 +1284,13 @@ def build_enemies() -> None:
     y = paper / (d.peak(paper) + 1e-9) * x * .6 + puff / (d.peak(puff) + 1e-9) * x * 1.0
     finalize("moth_flutter_loop", y, loop=True, lufs=-20.0)
 
-    # Rój zrywa się spod stropu (komora strefy kopania, dig_zone.gd `_chamber_rpc`): te same uderzenia skrzydeł co w pętli, ale każda ćma rusza
-    # w swojej chwili i zwalnia tempo po starcie, więc słychać narastającą falę, a nie jeden strzał
-    for i in range(3):
-        r = Rng(0xF180 + i * 1709)
-        n = ms(760 + 60 * i)
-        T = n / SR
-        t = np.arange(n) / SR
-        x = np.zeros(n)
-        for k in range(9):
-            at = .26 * (k / 9.0) ** 1.3 + .02 * float(r.uniform())
-            rate = 17.0 + 11.0 * float(r.uniform())
-            ph = np.maximum(t - at, 0.0) * rate * (1.0 + .35 * np.exp(-np.maximum(t - at, 0.0) / .12))
-            f = ph % 1.0
-            stroke = (np.exp(-f / .09) * (f < .5) + .45 * np.exp(-((f - .5) % 1.0) / .07) * (f >= .5)) * (t >= at)
-            x += (.5 + .5 * float(r.uniform())) * stroke * np.exp(-np.maximum(t - at, 0.0) / .3)
-        x /= d.peak(x) + 1e-9
-        paper = d.filt(d.filt(d.white(n, r), "hp", 1800.0, .7), "lp", 5200.0, .7)
-        puff = d.filt(d.colored(n, r, 1.0), "bp", 85.0, .9)
-        y = paper / (d.peak(paper) + 1e-9) * x * .6 + puff / (d.peak(puff) + 1e-9) * x
-        finalize("moth_flutter_%d" % (i + 1), d.reverb(y, ir("close"), wet=.12, keep_len=True), lufs=-20.0, fade_out_ms=160)
+    # Szelest śpiącego gniazda, zryw, lot, nurkowanie i cios: bake_moth.py
+    bake_moth.nest()
+    bake_moth.rouse()
+    asset("moth_fly_loop", "sfx/enemies/moth_fly_loop", loop=True)
+    bake_moth.flight()
+    bake_moth.dive()
+    bake_moth.crack()
 
     # Ćma zabita tuż przy twarzy: suchy obłok pyłu (miękki wydmuch) i stłumiony, dwukrotny kaszel gracza
     for i in range(2):
@@ -1320,9 +1308,10 @@ def build_enemies() -> None:
         x = d.mix([(puff, .9), (d.lp(cough, 2600.0), .8)], n)
         finalize("moth_dust_%d" % (i + 1), d.reverb(x, ir("close"), wet=.15, keep_len=True), lufs=-15.0, fade_out_ms=120)
 
-    # Ćma zabita (1.7.446): suchy, papierowy trzask skrzydełek zamiast mlaśnięcia mięsa — kilka coraz słabszych trzasków szumu 3–7,5 kHz
-    # i ledwie słyszalne „puk" ciałka (160 Hz)
+    # Zmiażdżona kaseta (dig_zone.gd `_tape_gone_rpc`): kilka coraz słabszych trzasków szumu 3–7,5 kHz i głuche „puk” (160 Hz). Do 1.7.1103 ten sam
+    # plik grał przy zabitej ćmie; ćma ma od 1.7.1105 własny trzask (bake_moth.py), a kaseta została przy dawnym
     for i in range(3):
+        asset("tape_crush_%d" % (i + 1), "sfx/world/tape_crush_%d" % (i + 1))
         r = Rng(0xF300 + i * 2711)
         n = ms(220)
         x = np.zeros(n)
@@ -1332,7 +1321,7 @@ def build_enemies() -> None:
             a0 = int(at * SR)
             x[a0:a0 + m] += a * c[: max(0, min(m, n - a0))]
         thud = d.filt(d.colored(n, r, 1.0), "bp", 160.0, .9) * d.env_pts(n, [(0, 0), (.003, 1), (.04, 0), (n / SR, 0)])
-        finalize("moth_crack_%d" % (i + 1), d.mix([(x, 1.0), (thud, .35)], n), lufs=-22.0, fade_out_ms=40)
+        finalize("tape_crush_%d" % (i + 1), d.mix([(x, 1.0), (thud, .35)], n), lufs=-22.0, fade_out_ms=40)
 
     _build_shell()
     _build_sleep()

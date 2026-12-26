@@ -52,6 +52,8 @@ Odsłuch 2026-12-23, z nagrań: Rzeźnik (raport Rzeznik-AAA, etap 5) — rzezni
 _clang, _cut, _fall (topór, stal, upadki ciała), _skid, _leap (buty, łańcuch, żwir); zastąpiły rzeznik_roar.
 Odsłuch 2026-12-04 (szlifierka, LATHE_CLARITY_PLAN.md L4): grind_start / grind_loop / grind_stop jako hybryda — styk z nagrania, silnik
 i iskry z syntezy; odrzucone: same nagrania (trzy rodzaje zgrzytu, hala), sama synteza i surowe wersje ze Stable Audio.
+Odsłuch 2026-12-26 (raport Cma-AAA, etap 6): moth_dive z nagrań (strzepywany parasol, suche liście; bake_moth.py); moth_nest, moth_flutter,
+moth_fly_loop i moth_crack z syntezy, moth_flutter_loop i moth_dust bez zmian.
 Odrzucone na rzecz syntezy (przepisy usunięte, zostają w historii repo): p64_shot, sokol6_shot, whizz,
 dry_fire, hkm9_ignite, kilof_swing, slepiec_attack. Po odsłuchu w grze
 wymienione: Trzosek (owadzi terkot był za wysoki → pies z warkotem ogara), lądowanie (upadek ciała → buty na obie stopy).
@@ -66,6 +68,7 @@ import numpy as np
 import audio_dsp as d
 from audio_dsp import Rng, ms
 import bake_common as bc
+import bake_moth
 from bake_common import finalize, ir, ring, thump, vary
 
 
@@ -2272,7 +2275,7 @@ def _zerca_warn_bake() -> None:
 
 
 # --- Ćma zabita przy twarzy: miękki wydmuch pyłu z syntezy, szczypta gniecionego papieru i nagrany, stłumiony dwukrotny kaszel.
-# Trzepot i trzask skrzydełek zostały syntetyczne (werdykt odsłuchu 2026-11-02).
+# Reszta dźwięków Ćmy: bake_moth.py (werdykt odsłuchu 2026-12-26: z nagrań tylko nurkowanie).
 MOTH_DUST_NEEDS = ["paper_crumple_02", "cop_cough_11"]
 
 
@@ -2517,6 +2520,7 @@ def enemies() -> None:
     bc.hybrid(_keys("rzeznik_leap", 2), _rzeznik_leap_bake, RZEZNIK_LEAP_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)
     bc.hybrid(_keys("moth_dust", 2), _moth_dust_bake, MOTH_DUST_NEEDS)
+    bc.hybrid(_keys("moth_dive", 2), lambda: bake_moth.dive(rec=True), bake_moth.NEEDS)
 
 
 # --- Finał misji: wstrząs górotworu, zawał stropu i sygnał radia „cel wykonany” (dawniej: dzwon alarmowy, zatrzymanie

@@ -128,6 +128,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | lake_rock_splashes_06 | nagranie | Sonniss GDC 2016 — Rocks Momentum | Mattia Cellotto | sonniss-gdc-2.0 | Glacial Lake - Large Size Rock Splashes - 5 Meters. Water,Splash,Large,Rock,Impact,Various_06.wav |
 | large_beast_taunt_03 | nagranie | Sonniss GDC 2018 — Monster Within | SoundMorph | sonniss-gdc-2.0 | Monster Within - Large Beast - Taunt2Stun03.wav |
 | large_monster11_roar03 | nagranie | Sonniss GDC 2023 — Monster Sound FX Pack 2 | David Dumais Audio | sonniss-gdc-2.0 | MonsterPack2_LargeMonster11_Roar03.wav |
+| leaves_pile_pick_04 | nagranie | Sonniss GDC 2018 — Foley Elements Foliage | Soundrangers | sonniss-gdc-2.0 | leaves_pile_pick_up_04.wav |
 | liquid_bubble_cavity | nagranie | Sonniss GDC 2020 — Bubbles Water & Aquariums | Articulated Sounds | sonniss-gdc-2.0 | LIQUID BUBBLE Continuous, with Low Resonance Cavity, LOOP.wav |
 | m1911_handling | nagranie | Sonniss GDC 2020 — Colt M1911A1 semi-automatic pistol | Pole Position | sonniss-gdc-2.0 | M1911A1, Handling, Dry Fire, MKH416.wav |
 | male_breath_gasping | nagranie | Sonniss GDC 2023 — The Grunts Library | Pole Position Production | sonniss-gdc-2.0 | Male 1 - Breathing - Gasping - Ehrlund M1.wav |
@@ -236,6 +237,7 @@ zamiast syntezy, jeśli tam są. Nagrania pobiera `tools/audio_lib_fetch.py sync
 | troll_hurt_01 | nagranie | Sonniss GDC 2017 — Troll Monster Vocalizations | Gamemaster Audio | sonniss-gdc-2.0 | troll_monster_hurt_pain_01.wav |
 | troll_taunt_03 | nagranie | Sonniss GDC 2017 — Troll Monster Vocalizations | Gamemaster Audio | sonniss-gdc-2.0 | troll_monster_taunt_03.wav |
 | twinhead_death_03 | nagranie | Sonniss GDC 2018 — 6Monsters | Lukas Tvrdon | sonniss-gdc-2.0 | 6Monsters_TwinHead_Death_03.wav |
+| umbrella_shake_05 | nagranie | Sonniss GDC 2016 — Automatic Umbrellas | Sergey Eybog | sonniss-gdc-2.0 | Umbrella 2,Compact,Movement,Fabric,Cleaning,Shake Out,05.wav |
 | usas12_close_1m | nagranie | Sonniss GDC 2016 — USAS-12 12g solid slug | Pole Position Production | sonniss-gdc-2.0 | USAS-12_12g_solid_slug_1m_right_CS3_clean_Double_shots_x_1.wav |
 | uw_move_deep_15 | nagranie | Sonniss GDC 2018 — Hydrology Underwater | Soundrangers | sonniss-gdc-2.0 | underwater_object_movement_quick_deep_15.wav |
 | uw_splash_large_06 | nagranie | Sonniss GDC 2018 — Hydrology Underwater | Soundrangers | sonniss-gdc-2.0 | underwater_splash_large_06.wav |

@@ -8,7 +8,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## w bok (JINK_*), z szybkim skrętem (STEER); sama nie świeci, odbija światło, które na nią pada (`enemy3d.gd: MOTH_LIGHT`).
 ## Od 1.7.444 zabija ją tylko cios wręcz (`enemy_defs.gd: melee_only`) — maczeta albo kilof, jednym ciosem każdą w łuku. Flara i ogień już nie
 ## spalają: rój krąży przy płomieniu, dopóki ten płonie, a potem wraca do latarki.
-## Od 1.7.445 gniazdo to 12 ćm (`swarm`, meta „nest” z level.gd): trzepot gra jedna ćma na gniazdo (głośniej), hałas trzepotu na latarce ma
+## Od 1.7.445 gniazdo to 12 ćm (`swarm`, meta „nest” z level.gd): pętlę trzepotu gra jedna ćma na gniazdo (głośniej), hałas trzepotu na latarce ma
 ## sufit niezależny od liczby ćm (FLUTTER_CAP), a ostatnia ćma gniazda zabita ciosem zostawia złom (`nest_scrap`).
 
 const Lights := preload("res://scripts/lights.gd")
@@ -52,6 +52,11 @@ const BOOT_STEPS := 3                 ## kroki fizyki, zanim śpiąca zacznie pa
 const STIR_S := 0.3                  ## s: gniazdo zrywa się falą, a nie w jednej klatce; pierwsza ćma od razu
 const RESTART_PX := 32.0              ## px od gniazda: serwer usypia ćmę do 8 px od niego, a ostatni stan w locie jest sprzed 0,05 s (z dwiema zgubionymi paczkami do ok. 30 px)
 const SLEEP_SYNC := 1.0              ## s między wysyłkami stanu śpiącej ćmy (wisi bez ruchu; budzi się — od razu zwykłe 20 Hz)
+const LOOPS := [["moth_fly_loop", -12.0], ["moth_flutter_loop", -3.0]]       ## [pętla, dB]: rój w locie i na szkle latarki
+const LOOP_FADE := 0.12              ## s narastania i cichnięcia pętli
+const NEST_GAP := Vector2(7.0, 16.0) ## s między szelestami śpiącego gniazda
+const ROUSE_SLEPT := 0.5             ## s snu, po których pobudka gra zryw…
+const ROUSE_QUIET := 60              ## …i kroki fizyki, od których całe gniazdo ma spać
 
 enum Mode { SEEK, WIND, DIVE, CLING }
 
@@ -70,9 +75,13 @@ var _no := 0                         ## numer z nazwy węzła (`seat_no`)
 var _slot := 0.0                     ## kąt miejsca na szkle
 var _slot_r := 1.0                   ## …i odległość od środka szkła (× CLING_SPOT) — 12 ćm nie siada w jednym punkcie
 var _last_pos := Vector2(INF, INF)   ## ostatnie widziane światło
-var _loop_on := false
+var _gain: Array[float] = [0.0, 0.0] ## głośność pętli LOOPS (narastanie i cichnięcie)
+var _slept := 0.0                    ## s snu w obrazie (każdy peer): zryw gra tylko gniazdo, które spało
+var _rustle_t := -1.0                ## s do następnego szelestu (<0: rozlosować)
+var _sp_was := 0                     ## `_sp` z poprzedniej klatki obrazu
 static var _dust_ms := -100000       ## czas ostatniego pyłu (serwer, wspólny dla wszystkich ćm)
-static var _voice := {}              ## gniazdo → ćma, która gra trzepot całego roju (każdy peer)
+static var _voice := {}              ## gniazdo × 2 + na szkle → ćma, która gra pętlę całego roju (każdy peer)
+static var _awake_at := {}           ## gniazdo → krok fizyki, w którym ostatnio któraś jego ćma nie spała (każdy peer)
 var _jink_t := 0.0                   ## s do następnego zrywu
 var _lt := {}                        ## ostatnio znalezione światło (`nearest_light`)
 var _lt_t := 0.0                     ## s do następnego pełnego poszukiwania
@@ -86,7 +95,8 @@ func on_ready() -> void:
 	_slot = fmod(float(no) * 2.39996, TAU)        # złoty kąt: kolejne ćmy rozkładają się równo wokół szkła
 	_slot_r = 0.45 + 0.55 * fmod(float(no) * 0.618034, 1.0)
 	_lt_t = randf() * LIGHT_EVERY                 # rój nie szuka światła w tej samej klatce
-	Audio.warm_family("moth_dust", 2)             # pył z kaszlem przy pierwszym ciosie w rój nie czeka na wczytanie pliku
+	for f: Array in [["moth_dust", 2], ["moth_crack", 3], ["moth_flutter", 3], ["moth_dive", 2], ["moth_nest", 3]]:
+		Audio.warm_family(f[0], f[1])             # pierwszy cios, zryw i nurkowanie nie czekają na wczytanie pliku
 	_sleep_sync = randf() * SLEEP_SYNC
 	_seen_from = Engine.get_physics_frames() + BOOT_STEPS
 	# przelatuje przez szpary w kładkach (warstwa 16, level.gd LAYER_PLATFORM): widzi przez nie (`_sees` bada tylko teren), więc musi też przez nie
@@ -555,37 +565,90 @@ func view_extra(d: Dictionary) -> void:
 	# px/s: największa prędkość stanu (klient ma tylko pozycje, a w długiej klatce prędkość z ostatniego kroku nie opisuje całej drogi)
 	d["fly"] = 0.0 if int(e._sp) == SP_CLING or asleep() else maxf(e.velocity.length(), float(e._def["speed"]) * Difficulty.m("enemy_speed") * (DIVE_MULT if int(e._sp) == SP_DIVE else 1.4))
 
-## Trzepot skrzydeł (pętla pozycyjna na każdym peerze): cichy w locie, głośny przy nurkowaniu i na latarce — gra go jedna obudzona ćma gniazda
-## (`_is_voice`), nie każda z dwunastu.
+## Dźwięki roju (raport Cma-AAA etap 6), na każdym peerze z samego stanu ćmy, bez wiadomości w sieci i bez hałasu w symulacji: szelest śpiącego
+## gniazda, zryw, nurkowanie i dwie pętle: lot i szkło latarki. Każdą pętlę gra jedna ćma gniazda (`_is_voice`), nie każda z dwunastu, więc gdy
+## część roju siedzi, a część krąży, słychać obie.
 func present(delta: float) -> void:
 	var awake: bool = e.alive and e.active and e.is_inside_tree()
 	if awake:
 		if not NoiseMgr.is_server():
 			t_moth += delta
 			_stick()
-	var on: bool = awake and _is_voice()
-	var id := "moth_%d" % e.get_instance_id()
-	if on != _loop_on:
-		_loop_on = on
-		if on:
-			Audio.start_loop_at("moth_flutter_loop", e, Audio.BUS_WORLD, -16.0, true, id)
-		else:
-			Audio.stop_loop(id)
-	if on:
-		Audio.set_loop_volume(id, -3.0 if int(e._sp) == SP_CLING else (-6.0 if int(e._sp) == SP_DIVE else -12.0))       # głos całego gniazda — głośniej niż jedna ćma
+		_awake_sounds()
+	elif e.alive:
+		_asleep_sounds(delta)
+	else:
+		_slept = 0.0
+	var sat: bool = awake and int(e._sp) == SP_CLING
+	_loop(0, awake and not sat and _is_voice(false), delta)
+	_loop(1, sat and _is_voice(true), delta)
 
-## Czy ta ćma gra trzepot swojego gniazda: pierwsza obudzona przejmuje głos, a gdy zginie albo zaśnie — następna. Ćma spoza gniazda
-## (testy, `--perfmobs`) gra sama.
-func _is_voice() -> bool:
-	var nest := int(e.get_meta("nest", -int(e.get_instance_id() % 1000000)))
-	var v = _voice.get(nest)
-	if v == null or not is_instance_valid(v) or not bool(v.alive) or not bool(v.active) or not (v as Node).is_inside_tree():
-		_voice[nest] = e
+## Pętla `i` (LOOPS) narasta i cichnie w LOOP_FADE: głos roju przechodzi z ćmy na ćmę bez trzasku i bez dziury.
+func _loop(i: int, on: bool, delta: float) -> void:
+	var was: float = _gain[i]
+	_gain[i] = move_toward(was, 1.0 if on else 0.0, delta / LOOP_FADE)
+	if _gain[i] == was:
+		return
+	var id := "moth_%d_%d" % [i, e.get_instance_id()]
+	if _gain[i] <= 0.0:
+		Audio.stop_loop(id)
+		return
+	var db: float = LOOPS[i][1] + linear_to_db(maxf(_gain[i], 0.01))
+	if was <= 0.0:
+		Audio.start_loop_at(LOOPS[i][0], e, Audio.BUS_WORLD, db, true, id)
+	else:
+		Audio.set_loop_volume(id, db)
+
+## Zryw gra raz, gdy budzi się pierwsza ćma gniazda, w którym od chwili wszystkie śpią; nurkowanie: przy każdym początku zapowiedzi (ile naraz —
+## `audio_director.gd: VOICE`). Dołączający do gry nie słyszy zrywu roju, który już lata: nie widział go śpiącego.
+func _awake_sounds() -> void:
+	var nest := _nest_key()
+	var now := Engine.get_physics_frames()
+	if _slept >= ROUSE_SLEPT and now - int(_awake_at.get(nest, -ROUSE_QUIET)) >= ROUSE_QUIET:
+		Audio.play_variant_at("moth_flutter", 3, e.global_position, Audio.BUS_WORLD, -2.0)
+	_slept = 0.0
+	_awake_at[nest] = now
+	if int(e._sp) == SP_DIVE and _sp_was != SP_DIVE:
+		Audio.play_variant_at("moth_dive", 2, e.global_position, Audio.BUS_WORLD, -5.0)
+	_sp_was = int(e._sp)
+
+## Śpiące gniazdo co NEST_GAP cicho szeleści pod stropem: słychać je tylko z bliska, jak sen innych wrogów (`enemy.gd: SLEEP_SOUND_R`), a gra
+## je jedna śpiąca ćma.
+func _asleep_sounds(delta: float) -> void:
+	_slept += delta
+	_sp_was = 0
+	if _rustle_t < 0.0:
+		_rustle_t = randf_range(1.0, NEST_GAP.y)
+	_rustle_t -= delta
+	if _rustle_t > 0.0:
+		return
+	_rustle_t = randf_range(NEST_GAP.x, NEST_GAP.y)
+	var fade: float = e.sleep_fade_db(e.global_position.distance_to(Audio.listener_pos()))
+	if is_inf(fade) or not e.visible:
+		return
+	var nest := _nest_key()
+	for m in e.get_tree().get_nodes_in_group("moths"):
+		if m != e and bool(m.alive) and not bool(m.active) and m._beh._no < _no and m._beh._nest_key() == nest:
+			return
+	Audio.play_variant_at("moth_nest", 3, e.global_position, Audio.BUS_WORLD, fade, 1.0, 0.06, e.get_instance_id())
+
+## Gniazdo ćmy; ćma spoza gniazda (testy, `--perfmobs`) jest sama dla siebie gniazdem.
+func _nest_key() -> int:
+	return int(e.get_meta("nest", -int(e.get_instance_id() % 1000000)))
+
+## Czy ta ćma gra pętlę swojego gniazda (`sat`: siedzących na szkle albo lecących): pierwsza przejmuje głos, a gdy zginie, zaśnie albo zmieni miejsce,
+## bierze go następna.
+func _is_voice(sat: bool) -> bool:
+	var key := _nest_key() * 2 + int(sat)
+	var v = _voice.get(key)
+	if v == null or not is_instance_valid(v) or not bool(v.alive) or not bool(v.active) or not (v as Node).is_inside_tree() or (int(v._sp) == SP_CLING) != sat:
+		_voice[key] = e
 		return true
 	return v == e
 
 ## Węzeł znika (koniec misji): pętla przypięta do węzła ginie z nim, a wpis w AudioDirector trzeba zwolnić.
 func on_exit() -> void:
-	if _loop_on:
-		_loop_on = false
-		Audio.stop_loop("moth_%d" % e.get_instance_id())
+	for i in LOOPS.size():
+		if _gain[i] > 0.0:
+			_gain[i] = 0.0
+			Audio.stop_loop("moth_%d_%d" % [i, e.get_instance_id()])

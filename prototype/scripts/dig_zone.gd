@@ -1541,7 +1541,7 @@ func _tape_gone_rpc(key: String, k: int, how: int) -> void:
 		return
 	tapes_broken += 1
 	var at: Vector2 = finds[k]["pos"]
-	Audio.play_variant_at("moth_crack", 3, at, Audio.BUS_WORLD, 2.0, 0.7)
+	Audio.play_variant_at("tape_crush", 3, at, Audio.BUS_WORLD, 2.0, 0.7)
 	var sub := tr("The blast shredded the cassette") if how == 2 else tr("The pick crushed the cassette")
 	Msg.post("dig.tape_broken.%s" % name, Msg.Ch.TOAST, tr("Tape destroyed"),
 		{"sub": sub + "  ·  " + Actions.fmt(tr("next time take it out by hand: hold [{interact}]")), "style": Msg.Style.DANGER, "ttl": 5.0, "prio": 40,
@@ -3500,7 +3500,7 @@ func chamber_breached() -> bool:
 				return true
 	return false
 
-## K5b, serwer: wykop otworzył komorę — ćmy gniazda budzą się (raz do wipe'u), dziennik, napis i trzepot u wszystkich. G2: w komorze ze
+## K5b, serwer: wykop otworzył komorę — ćmy gniazda budzą się (raz do wipe'u), dziennik, napis i osypka u wszystkich (zryw słychać od samego roju: enemy_moth.gd `_awake_sounds`). G2: w komorze ze
 ## skrzynią cisza — sama skrzynia po górnikach (level.gd `_spawn_dig_zones`).
 func _wake_chamber(at: Vector2) -> void:
 	chamber_woke = true
@@ -3533,8 +3533,6 @@ func _chamber_rpc(key: String, c: Vector2, at: Vector2) -> void:
 			Msg.post("dig.chamber.%s" % name, Msg.Ch.TOAST, tr("An old miners' cache"),
 				{"sub": tr("Quiet in here. Smash the crate for supplies"), "style": Msg.Style.SUCCESS, "ttl": 3.5, "prio": 60, "icon": "hud:scrap"})
 		return
-	Audio.play_variant_at("moth_flutter", 3, c, Audio.BUS_WORLD, -2.0, 0.85)       # rój zrywa się spod stropu
-	get_tree().create_timer(0.25).timeout.connect(func() -> void: Audio.play_variant_at("moth_flutter", 3, c, Audio.BUS_WORLD, -4.0, 1.0))
 	var chip: Color = Mats.MATS[material_at_px(at)]["chip"] if rect_px().has_point(at) else Color(0.4, 0.35, 0.3)
 	Vfx.chips(lvl, at, Vector2.UP, chip, 8, "chip", 90.0, Vector2(1.0, 2.0))
 	var me := _local_human()

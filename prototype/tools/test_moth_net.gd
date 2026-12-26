@@ -8,6 +8,7 @@ extends SceneTree
 ##  - restart misji z żywym rojem na szkle: u klienta każda ćma od razu śpi w gnieździe, bez drogi przez mapę;
 ##  - zwykłe zaśnięcie: u klienta żadna nie przelatuje obok gniazda;
 ##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
+##  - klient słyszy zryw gniazda raz, nurkowanie i pętlę szkła, gdy rój usiądzie; dołączający słyszy pętlę, ale nie zryw sprzed swojego wejścia (etap 6);
 ##  - po ciosie klient widzi rozprysk każdej zabitej przy latarce, snop odzyskuje od razu, a łup z gniazda leży obok niego.
 ## Uruchamia `test_net_session.sh`.
 const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
@@ -120,6 +121,16 @@ func _measure(p: Node2D) -> void:
 		_seen += 1
 	if not root.get_node("NoiseMgr").is_server(): _reach(p, p.view_pos())
 
+## Ile razy zagrał zryw (każda zmiana czasu ostatniego głosu to jeden) i czy słychać pętlę szkła.
+var _rouse := [0, -1]
+func _hear() -> void:
+	var at := int(root.get_node("Audio")._last_ms.get("moth_flutter", -1))
+	_rouse = [int(_rouse[0]) + int(at != int(_rouse[1])), at]
+
+func _glass_loop() -> bool:
+	var loops: Dictionary = root.get_node("Audio")._pos_loops
+	return loops.keys().any(func(id: String) -> bool: return id.begins_with("moth_1_") and is_instance_valid(loops[id]) and loops[id].playing)
+
 ## Własna postać staje obok gracza z rojem: poza kadrem widok nie stawia świateł ani modeli.
 func _beside(p: Node2D) -> void:
 	for q in get_nodes_in_group("players"):
@@ -192,8 +203,13 @@ func _client() -> void:
 	p.global_position = (hit["position"] as Vector2) - Vector2(0.0, 0.5)
 	Input.action_press("aim_right")
 	p.flashlight = true
-	var sat := await _until(func() -> bool: return int(p.moth_cover) == 12)
+	var sat := await _until(func() -> bool:
+		_hear()
+		return int(p.moth_cover) == 12)
 	_check(sat, "klient: cały rój na jego latarce")
+	await create_timer(0.3).timeout
+	_hear()
+	_check(int(_rouse[0]) == 1 and root.get_node("Audio")._last_ms.has("moth_dive") and _glass_loop(), "klient: słyszy zryw gniazda raz (%d), nurkowanie i pętlę szkła" % int(_rouse[0]))
 	if not sat: return
 	await create_timer(0.4).timeout
 	_watch(p)
@@ -317,6 +333,7 @@ func _late() -> void:
 		var p = instance_from_id(id)
 		return p != null and int(p.moth_cover) == 12, 6.0)
 	_check(ok, "dołączający: to samo przesłonięcie")
+	_check(not root.get_node("Audio")._last_ms.has("moth_flutter"), "dołączający: nie słyszy zrywu roju, który już siedzi")
 	if is_instance_valid(who): _beside(who)
 	# na wolnym komputerze dołącza dopiero przy ciosach klienta, gdy rój ginie, wstaje i siada od nowa: mierzy tylko rój, który cały już siedzi
 	var up := [Time.get_ticks_msec()]
