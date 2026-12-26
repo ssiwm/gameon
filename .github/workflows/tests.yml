@@ -500,6 +500,11 @@ jobs:
           godot --headless --path prototype -s tools/test_slepiec_sounds.gd 2>&1 | tee slepiec_sounds.log
           grep -a "\[SLEPIEC-SOUNDS\] PASS$" slepiec_sounds.log
           ! grep -a "SCRIPT ERROR" slepiec_sounds.log
+      - name: Kapłan — pobudka bez skoku, światło oczu, restart w trakcie gestu, zwłoki 6 s (test_kaplan.gd)
+        run: |
+          godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931 2>&1 | tee kaplan.log
+          grep -a "\[KAPLAN\] PASS$" kaplan.log
+          ! grep -a "SCRIPT ERROR" kaplan.log
       - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
         run: |
           godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log

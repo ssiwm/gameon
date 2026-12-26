@@ -917,8 +917,11 @@ func _crash_fx() -> void:
 		Feel.shake(3.5)
 
 ## Wiązki leczenia Kapłana (RPC musi żyć w węźle wroga): punkty leczonych Trzosków na 0,6 s dla widoku 3D (`view_info["beams"]`).
-@rpc("authority", "call_local", "unreliable")
+## Pewny pakiet: idzie po kolei z restartem misji (`_behavior_fx`), więc spóźnione leczenie nie zapala wiązek w nowej próbie.
+@rpc("authority", "call_local", "reliable")
 func _heal_fx(pts: PackedVector2Array) -> void:
+	if not alive:
+		return
 	_heal_pts = pts
 	_heal_fx_t = 0.6
 
@@ -940,8 +943,8 @@ func _hear_alarm(lead: Vector2) -> void:
 
 ## Wezwany Kapłana na każdym peerze (RPC musi żyć w węźle wroga); listę wezwanych prowadzi zachowanie na serwerze.
 @rpc("authority", "call_local", "reliable")
-func _priest_spawn(n: String, pos: Vector2) -> void:
-	_beh.spawn_minion(n, pos)
+func _priest_spawn(n: String, pos: Vector2, minion_hp := -1.0) -> void:
+	_beh.spawn_minion(n, pos, minion_hp)
 
 ## Restart misji: wezwani Kapłana znikają na każdym peerze.
 @rpc("authority", "call_local", "reliable")
