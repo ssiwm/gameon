@@ -83,6 +83,7 @@ const SNAP_GAP := 0.05             ## s — odstęp paczek stanu wrogów i Stalk
 const VIEW_DELAY := Vector2(0.05, 0.25)  ## s — granice opóźnienia obrazu: odstęp paczek + 2 × rozrzut + 10 ms (jak u graczy, player.gd)
 const OFF_WINDOW := 1.0            ## s — przesunięcie zegarów to najszybsza paczka z ostatnich 1–2 takich okien
 const JIT_T := 0.5                 ## s — stała czasowa średniego rozrzutu
+const JIT_ONE := 0.25              ## najwyższa waga jednej paczki: w spoczynku (net_rest.gd) przychodzą rzadko i jedna spóźniona nie opóźnia obrazu
 const VIEW_ADJ := 0.1              ## zegar obrazu dogania cel najwyżej o 10% szybciej albo wolniej niż czas rzeczywisty
 const VIEW_GAIN := 0.03            ## część rozjazdu z celem odrabiana na tik: czas tiku mierzony zegarem rzeczywistym skacze o klatkę,
                                    ## a pełna korekta (do VIEW_ADJ) dawała ±10% prędkości w co drugiej klatce
@@ -122,7 +123,7 @@ func note_snap(t: float) -> void:
 	_off_cur = minf(_off_cur, off)
 	_off = minf(_off_cur, _off_prev)
 	if not is_nan(_note_at):                       # średnia w czasie, nie na paczkę: 30 wrogów w jednej klatce to jedna próbka
-		_jit += (minf(off - _off, 0.25) - _jit) * clampf((now_l - _note_at) / JIT_T, 0.0, 1.0)
+		_jit += (minf(off - _off, 0.25) - _jit) * clampf((now_l - _note_at) / JIT_T, 0.0, JIT_ONE)
 	_note_at = now_l
 
 ## Opóźnienie obrazu obiektów serwera ponad najszybszą drogę paczki (s): tyle, żeby następny stan prawie zawsze był już w buforze.
