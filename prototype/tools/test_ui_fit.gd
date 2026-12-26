@@ -1218,9 +1218,9 @@ func _mimic_entry(loc: String, page: Node) -> void:
 	var free_ := roundi(mimic.GRAB_FREE_DMG)
 	# całe zdania, bo sam fragment przepuszczał zamianę chwytu z ciosem i 125% zamiast 25%
 	for word: String in (["brak serduszek nad głową", "brak krwi pod ciałem", "odliczanie staje na 0; sprawdź kartę drużyny", "w przemianie dostaje o %d%% więcej obrażeń" % more,
-			"Obie dłonie nisko: chwyci. Jedna ręka wysoko: uderzy pazurami.", "Chwyconego uwalnia jego cios bronią białą, strzelba, harpun albo %d obrażeń od kolegi" % free_] if pl else
+			"Obie dłonie nisko: chwyci. Jedna ręka wysoko: uderzy pazurami.", "Chwyconego uwalnia jego cios bronią białą, PELLET-8, harpun albo %d obrażeń od kolegi" % free_] if pl else
 			["no hearts above its head", "no blood under the body", "timer sticks at 0; check the team panel", "while it changes it takes %d%% more damage" % more,
-			"Both hands low: it will grab. One arm high: it will claw.", "a melee hit, shotgun or harpoon frees you, and so does %d damage from a teammate" % free_]):
+			"Both hands low: it will grab. One arm high: it will claw.", "your melee hit, a PELLET-8 or a harpoon frees you, and so does %d damage from a teammate" % free_]):
 		if not tip.contains(word):
 			_fail("%s: porada o Mimiku bez „%s”: %s" % [loc, word, tip])
 	if (text + tip).contains("{"):
