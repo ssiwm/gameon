@@ -175,6 +175,33 @@ GHOUL = {
     },
 }
 
+## Żerca (raport Zerca-AAA, Etap 4): sucha, naciągnięta skóra trupa, lepka we wnękach, i jaśniejsza czaszka. Model z Meshy miał jedną chropowatość (0,44–0,64),
+## a sznur przy udzie (osobny kawałek siatki) i dziąsła wypalone na żółto, więc w latarce wyglądały jak lampka między nogami (O12).
+HUSK = {
+    "zerca": {
+        "source": "enemies_f4/zerca_rig.glb",
+        "gold_s": (0.50, 0.72),              # nasycenie (liniowo) i jasność żółtych łat…
+        "gold_y": (0.03, 0.09),
+        "cord": (0.046, 0.021, 0.016),       # …sznur: zaschnięte ścięgno
+        "gum": (0.115, 0.070, 0.040),        # …przy pysku: brudny ząb i dziąsło
+        "skull_y": (0.10, 0.24),
+        "skin": (0.37, 0.24),                # chropowatość: podstawa i przyrost we wnękach
+        "skull": (0.46, 0.22),
+        "noise": 0.10,
+        "wet": (0.42, -0.26, 0.60),          # lepka warstwa: we wnęce, zmiana na odsłoniętym, o tyle słabsza między strużkami
+        "wet_skull": 0.08,
+        "fibre": (1.2, 6.0),
+        "relief": 0.7,
+        "relief_skull": 0.35,
+        "even": (0.06, 0.14),
+        "hollow": 0.45,                      # wnęki ciemniejsze…
+        "flush": (1.10, 0.86, 0.82),         # …i czerwieńsze
+        "blot": 0.26,                        # plamy opadowe
+        "skull_top": 0.30,                   # najjaśniejsza kość (liniowo): biel przepalała się w latarce
+        "limb": (0.35, 0.42),                # dłonie i stopy ciemnieją ku końcom
+    },
+}
+
 _COMPONENT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 _WIDTH = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 
@@ -634,6 +661,83 @@ def paint_ghoul(kind, doc, bin_data, ao, normal_src, rough_src, albedo_src):
     rag = rag * (1.0 - blood) + np.asarray(r["dried"], np.float32) * (0.5 + 6.0 * lum)[:, :, None] * blood
     c = c * (1.0 - cloth[:, :, None]) + rag * cloth[:, :, None]
     return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(c), m, covered
+
+
+# ---------------------------------------------------------------- sucha skóra (Żerca)
+
+def paint_husk(kind, doc, bin_data, ao, normal_src, albedo_src):
+    """(chropowatość, lepka warstwa, mapa normalnych 0..1, albedo sRGB, maski, pokrycie) w rozmiarze `ao`; źródła 4096 px."""
+    r = HUSK[kind]
+    size = ao.shape[0]
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+
+    def share(test):
+        return weights[:, [i for i, n in enumerate(names) if test(n.split(":")[-1])]].sum(1)
+    values = np.column_stack([pos, share(lambda n: n == "Head"), share(lambda n: "Claw" in n or n.endswith("Hand")), share(lambda n: "Toe" in n or n.endswith("Foot"))])
+    img, covered = raster(uv, tris, values.astype(np.float32), size)
+    p = img[:, :, :3]
+    lin4 = to_linear(albedo_src)
+    lin = shrink(lin4, size)
+    lum = np.maximum(lin @ LUM, 1e-5)
+    soft = gaussian_filter(lum, 1.5)
+    head = step(0.4, 0.7, img[:, :, 3])
+    mx = lin.max(2)
+    sat = (mx - lin.min(2)) / np.maximum(mx, 1e-4)
+    warm = step(0.02, 0.06, lin[:, :, 1] - lin[:, :, 2])                       # żółć i pomarańcz, nie czerwień pyska
+    gold = gaussian_filter(step(*r["gold_s"], sat) * step(*r["gold_y"], lum) * warm, 2.0)
+    gold = step(0.12, 0.40, gold)
+    skull = head * step(*r["skull_y"], soft) * (1.0 - gold)
+    skin = np.clip(1.0 - gold - skull, 0.0, 1.0)
+    pts = p[covered]
+
+    def field(*octaves):
+        out = np.zeros_like(ao)
+        out[covered] = sum(k * noise3(pts, f, seed) for k, f, seed in octaves)
+        return out
+    grain = field((0.6, 55.0, 1), (0.4, 160.0, 2)) - 0.5
+    run = field((0.65, (50.0, 6.0, 50.0), 3), (0.35, (110.0, 14.0, 110.0), 4))
+    blot = field((0.6, 9.0, 5), (0.4, 24.0, 6))
+    deep = 1.0 - ao
+
+    # relief: ścięgna i zmarszczki z jasności koloru źródła
+    band, gx, gy = fibres(lin4, r)
+    inside = np.repeat(np.repeat(covered, 2, 0), 2, 1)
+    for axis in (0, 1):
+        inside = inside & np.roll(inside, 2, axis) & np.roll(inside, -2, axis)
+    normal = engrave(normal_src, gx * inside, gy * inside, r["relief"] * (skin + gold + r["relief_skull"] * skull), size)
+    fine = np.clip(shrink(band, size), -1.0, 1.0)
+
+    g = (r["skin"][0] + r["skin"][1] * deep + r["noise"] * grain + 0.12 * (blot - 0.5) - 0.04 * fine) * (1.0 - skull)
+    g += (r["skull"][0] + r["skull"][1] * deep + 1.4 * r["noise"] * grain) * skull
+    lo, rise, streak = r["wet"]
+    wet = (lo + rise * step(0.25, 0.8, ao)) * (1.0 - streak * step(0.35, 0.62, run)) * (1.0 - skull) + r["wet_skull"] * skull
+    ends = np.maximum(step(0.3, 0.9, img[:, :, 4]), step(0.3, 0.9, img[:, :, 5]))
+    wet *= 1.0 - 0.5 * step(0.3, 0.9, img[:, :, 5])                              # stopy w pyle
+
+    # kolor
+    detail = np.clip(lum / np.maximum(blur(lum, covered, 9.0), 1e-4), 0.45, 1.7)
+    c = lin.copy()
+    k = skin[:, :, None]
+    flesh = c * (1.0 - r["hollow"] * step(0.2, 0.85, deep) - r["blot"] * step(0.50, 0.72, blot))[:, :, None]
+    red = (step(0.25, 0.9, deep) + 0.6 * step(0.54, 0.76, blot)).clip(0.0, 1.0)[:, :, None]
+    flesh = flesh * (1.0 + (np.asarray(r["flush"], np.float32) - 1.0) * red)
+    flesh = flesh * (1.0 - r["limb"][0] * ends * (0.6 + r["limb"][1] * 2.0 * blot))[:, :, None]
+    c = c * (1.0 - k) + flesh * k
+    # czaszka: ściśnięta jasność i brud we wnękach
+    top = r["skull_top"]
+    tone = c * (np.minimum(top * (1.0 - np.exp(-lum / top)), top) / lum)[:, :, None]
+    tone = tone * (np.clip(1.0 - 0.6 * step(0.05, 0.55, deep) - 0.30 * step(0.50, 0.74, blot), 0.2, 1.0)[:, :, None] ** np.asarray((0.85, 1.0, 1.2), np.float32))
+    c = c * (1.0 - skull[:, :, None]) + tone * skull[:, :, None]
+    paintc = np.asarray(r["gum"], np.float32) * head[:, :, None] + np.asarray(r["cord"], np.float32) * (1.0 - head[:, :, None])
+    c = c * (1.0 - gold[:, :, None]) + paintc * (detail * (0.7 + 0.6 * blot))[:, :, None] * gold[:, :, None]
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), normal * 0.5 + 0.5, to_srgb(np.clip(c, 0.0, 1.0)), {"skin": skin, "skull": skull, "gold": gold}, covered
+
+
+def gold_share(image):
+    """Udział żółtych, jasnych tekseli w kolorze modelu (O12) — `bake_enemy_ao.py --check`."""
+    c = to_linear(np.asarray(image.convert("RGB")).astype(np.float32) / 255.0)
+    mx = c.max(2)
+    return float((((mx - c.min(2)) / np.maximum(mx, 1e-4) > 0.72) & (c[:, :, 1] > 0.12) & (c[:, :, 1] - c[:, :, 2] > 0.05)).mean())
 
 
 def bone_peak(doc, bin_data, image):

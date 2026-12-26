@@ -458,6 +458,11 @@ jobs:
           godot --headless --path prototype -s tools/test_devourer_motion.gd 2>&1 | tee devourer_motion.log
           grep -a "\[DEVOURER-MOTION\] ==== PASS" devourer_motion.log
           ! grep -a "SCRIPT ERROR" devourer_motion.log
+      - name: Żerca — rany na skórze w każdej pozie, czaszka na kości głowy, krew na łapach i pysku, restart (test_devourer_skin.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_devourer_skin.gd 2>&1 | tee devourer_skin.log
+          grep -a "\[DEVOURER-SKIN\] ==== PASS" devourer_skin.log
+          ! grep -a "SCRIPT ERROR" devourer_skin.log
       - name: Żerca — ciągnięcie po schodach w prawdziwym widoku 3D, schowany i dołączający (test_devourer_view.gd)
         run: |
           godot --headless --fixed-fps 60 --path prototype -s tools/test_devourer_view.gd -- --host --nobot --mission=z1_m2 --view3dheadless --char3dheadless --port=24937 2>&1 | tee devourer_view.log
