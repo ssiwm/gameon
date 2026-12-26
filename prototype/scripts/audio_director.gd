@@ -202,6 +202,7 @@ var _pos_loops: Dictionary = {}      # String -> AudioStreamPlayer2D
 var _reported: Dictionary = {}       # klucze zgłoszone jako brakujące (raz)
 var _voice_cache: Dictionary = {}    # klucz -> [prio, max, gap]
 var _last_ms: Dictionary = {}        # rodzina -> czas ostatniego startu (ms)
+var _play_seq := 0                   # numer kolejnego głosu z puli
 var _last_variant: Dictionary = {}   # baza -> ostatnio wylosowany wariant
 var _last_caption: Dictionary = {}   # tekst -> czas (ms)
 var _listener: AudioListener2D
@@ -762,6 +763,8 @@ func _acquire(pool: Array, key: String, at := Vector2.INF) -> Node:
 	chosen.set_meta("prio", prio)
 	chosen.set_meta("fam", fam)
 	chosen.set_meta("t0", now)
+	_play_seq += 1
+	chosen.set_meta("seq", _play_seq)             # dwa głosy z tej samej milisekundy to dwa (testy)
 	_kill_fade(chosen)                            # głos wzięty w trakcie wyciszania (`fade_voices`): nowy dźwięk nie może zgasnąć razem ze starym
 	_last_ms[fam] = now
 	return chosen

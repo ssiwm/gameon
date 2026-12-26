@@ -89,7 +89,7 @@ bez crossfade'u i bez dziury w energii.
   Ćma nie ma głosu, tylko skrzydła (raport Cma-AAA, etap 6, 1.7.1105; `bake_moth.py`, gra `enemy_moth.gd: present` u każdego gracza z samego stanu ćmy): śpiące gniazdo co 7–16 s cicho szeleści pod stropem
   (`moth_nest`, tylko z bliska, jak sen innych wrogów), zryw przy pobudce raz na gniazdo (`moth_flutter`, także w komorze strefy kopania), rój w locie (`moth_fly_loop`), nurkowanie na latarkę
   (`moth_dive`, z nagrań: strzepywany parasol i suche liście), rój na szkle (`moth_flutter_loop`), trzask przy ciosie (`moth_crack`) i pył z kaszlem (`moth_dust`). Pętlę lotu gra jedna ćma gniazda, pętlę szkła jedna na latarkę, przejścia w 0,12 s; cios w cały rój to jeden trzask.
-  Te dźwięki nie są hałasem w grze (`NoiseMgr`). Zmiażdżona kaseta w strefie kopania ma `tape_crush` (dawny trzask ćmy).
+  Pętle milkną 1520 px od słuchawki i wracają po podejściu. Hałasem w grze (`NoiseMgr`) są jak dawniej tylko trzepot na szkle i kaszel od pyłu; szelest, zryw, lot, nurkowanie i trzask nim nie są. Zmiażdżona kaseta w strefie kopania ma `tape_crush` (dawny trzask ćmy).
 * **Kroki** — pięta + palce, 5 wariantów × 4 powierzchnie (beton/metal modalny/ziemia z chrzęstem/woda z bąblami).
 * **Ambient** — stereo z niezależnych realizacji, okresowe; nowe emitery jednorazowe (podmuch, skrzyp, huk, zew).
 * **Pogoda** (`weather_fx.gd`, faza C): `amb_rain` (deszcz na gruncie i listowiu: szum pasmowy 2–9 kHz + trzask kropel + plinki w kałużach), `amb_rain_roof` (deszcz na dachu / blasze: tupot kropel na rezonującej płycie), `thunder_1..3` (blisko: trzask + ostry rumor, daleko: sam turlający się pomruk); wiatr burzy i mgły to istniejący `amb_wind`, mokre kroki to istniejący `step_water`. 157 assetów, audyt 0 uwag.

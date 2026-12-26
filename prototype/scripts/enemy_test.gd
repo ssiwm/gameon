@@ -433,7 +433,8 @@ func _test_moth_swarm() -> void:
 		and int(dfx.get("pollen", 0)) > 0 and String((dfx.get("sound", [""]) as Array)[0]) == "moth_crack", str(dres))
 	dusty.queue_free()
 
-	# gniazdo: jeden trzepot na gniazdo, złom dopiero za ostatnią ćmę
+	# gniazdo: jeden trzepot na gniazdo, złom dopiero za ostatnią ćmę; latarka zgaszona, bo na wolnym komputerze zdążyłyby na niej usiąść
+	player.flashlight = false
 	var nest_ms: Array = []
 	for k in 3:
 		var nm := _spawn("cma", MothB.lamp_pos(player) + Vector2(-3.0 - float(k), -40.0))
@@ -463,6 +464,7 @@ func _test_moth_swarm() -> void:
 		mid_drop == 0 and nest_kinds == ["battery", "scrap"])
 	for nm in nest_ms:
 		nm.queue_free()
+	player.flashlight = true
 
 	# gniazda z mapy: znaczniki blisko siebie łączą się, każde gniazdo ma co najmniej `swarm` ćm
 	var spots: Array = level.moth_swarm_spots([Vector2(-5000.0, 200.0), Vector2(-4936.0, 200.0), Vector2(-4000.0, 200.0)])

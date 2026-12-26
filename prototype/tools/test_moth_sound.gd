@@ -19,7 +19,7 @@ var _p: Node2D
 var _audio: Node
 var _nest: Array = []
 var _count := {}                       ## rodzina → ile razy zagrała od `_mute()`
-var _seen := {}                        ## odtwarzacz → początek ostatniego policzonego głosu (czas:numer strumienia)
+var _seen := {}                        ## odtwarzacz → numer ostatniego policzonego głosu (`seq`)
 var _errors := Errors.new()
 
 class Errors extends Logger:
@@ -49,8 +49,8 @@ func _frames(n: int) -> void:
 func _tally() -> void:
 	for q: AudioStreamPlayer2D in _audio._pos_pool:
 		var fam := String(q.get_meta("fam", ""))
-		if fam.begins_with("moth_") and int(_seen.get(q, -1)) != int(q.get_meta("t0", 0)):
-			_seen[q] = int(q.get_meta("t0", 0))
+		if fam.begins_with("moth_") and int(_seen.get(q, -1)) != int(q.get_meta("seq", 0)):
+			_seen[q] = int(q.get_meta("seq", 0))
 			_count[fam] = int(_count.get(fam, 0)) + 1
 
 func _mute() -> void:
@@ -65,6 +65,9 @@ func _loops() -> Dictionary:
 		if id.begins_with("moth_") and is_instance_valid(q) and not q.is_queued_for_deletion():
 			out[FLY if String(q.stream.resource_path).contains(FLY) else GLASS].append(q.volume_db)
 	return out
+
+func _playing(key: String) -> bool:
+	return _audio._pos_loops.values().any(func(q) -> bool: return is_instance_valid(q) and q.playing and String(q.stream.resource_path).contains(key))
 
 func _quiet() -> bool:
 	return _loops()[FLY].is_empty() and _loops()[GLASS].is_empty()
@@ -149,11 +152,11 @@ func _sleep() -> void:
 	var who: Array = []
 	for k in 2:                                                  # wszystkim naraz mija przerwa: głos ma tylko pierwsza żywa
 		_audio._last_ms.erase("moth_nest")
-		var since := Time.get_ticks_msec()
+		var since: int = _audio._play_seq
 		for e in _nest: e._beh._rustle_t = 0.001
 		await _frames(2)
 		for q: AudioStreamPlayer2D in _audio._pos_pool:
-			if q.playing and q.get_meta("fam", "") == "moth_nest" and int(q.get_meta("t0", 0)) >= since: who.append(q.get_meta("owner", 0))
+			if q.playing and q.get_meta("fam", "") == "moth_nest" and int(q.get_meta("seq", 0)) > since: who.append(q.get_meta("owner", 0))
 		for q: AudioStreamPlayer2D in _audio._pos_pool:
 			if q.get_meta("fam", "") == "moth_nest": q.stop()
 		order[0].alive = false
@@ -202,6 +205,21 @@ func _again() -> void:
 	_p.flashlight = false
 	await _frames(100)
 	_ok(_loops()[GLASS].is_empty() and _loops()[FLY].size() == 1, "zgaszona latarka: gra tylko pętla lotu (%s)" % str(_loops()))
+	var here := _p.global_position                              # poza zasięgiem odtwarzacz w Godocie staje i sam nie wraca
+	_p.global_position.x -= 2200.0
+	for i in 90:
+		await _frames(1)
+		if _quiet(): break
+	var off: float = _middle(_nest).distance_to(_audio.listener_pos())
+	var far_quiet := _quiet()
+	await _frames(20)
+	_p.global_position = here
+	_p.velocity = Vector2.ZERO
+	for i in 90:
+		await _frames(1)
+		if _loops()[FLY].size() == 1: break
+	await _frames(10)
+	_ok(off > 1500.0 and far_quiet and _loops()[FLY].size() == 1 and _playing(FLY), "odejście na %.0f px ucisza pętlę lotu, a powrót ją wznawia (%s)" % [off, str(_loops())])
 	for i in 14 * 60:
 		await _frames(1)
 		if _nest.all(func(e) -> bool: return not e.active): break
@@ -261,15 +279,48 @@ func _restart() -> void:
 ## Dołączający dostaje rój już w locie, zanim zobaczył go śpiącego.
 func _joined() -> void:
 	await _frames(90)
+	_p.flashlight = true
+	await _frames(40)
+	_mute()
+	_nest[0]._beh._roused.clear()
+	for e in _nest:
+		e._beh._was_up = false
+		e._beh._saw_sleep = false
+	await _frames(30)
+	_ok(_nest.all(func(e) -> bool: return e.active) and not _count.has("moth_flutter") and _loops()[FLY].size() + _loops()[GLASS].size() >= 1, "rój, którego nie widziano śpiącego, nie gra zrywu, ale go słychać (%s, %s)" % [str(_count), str(_loops())])
+	await _wake_again()
+	for i in 40:                                                # zgubiona paczka snu każdej, która właśnie się budzi
+		for e in _nest: if e.active and not e._beh._was_up: e._beh._saw_sleep = false
+		await _frames(1)
+	_ok(_nest.all(func(e) -> bool: return e.active) and int(_count.get("moth_flutter", 0)) == 1, "zryw słychać raz, choć samej budzącej się nie widziano śpiącej (%d)" % int(_count.get("moth_flutter", 0)))
+	await _wake_again()
+	var cut := 0
+	for i in 40:                                                # pierwsza ginie w połowie fali, zanim ruszy druga
+		await _frames(1)
+		var up := _nest.filter(func(e) -> bool: return e._beh._was_up)
+		if cut == 0 and not up.is_empty():
+			cut = up.size()
+			for e in up: e.take_hit({"amount": 5.0, "dir": Vector2.RIGHT, "pos": e.global_position, "shooter": 0, "type": "melee"})
+	_ok(cut > 0 and cut < 12 and int(_count.get("moth_flutter", 0)) == 1, "zabita na początku fali nie zaczyna drugiego zrywu (zabite %d, zrywów %d)" % [cut, int(_count.get("moth_flutter", 0))])
+
+## Gniazdo znowu śpi, a latarka właśnie się zapala.
+func _wake_again() -> void:
+	_p.flashlight = false
+	for e in _nest: e.reset_enemy()
+	await _frames(90)
 	_mute()
 	_p.flashlight = true
-	for i in 30:
-		for e in _nest: if not e._beh._was_up: e._beh._saw_sleep = false
-		await _frames(1)
-	_ok(_nest.all(func(e) -> bool: return e.active) and not _count.has("moth_flutter") and _loops()[FLY].size() >= 1, "rój, którego nie widziano śpiącego, nie gra zrywu, ale słychać go w locie (%s)" % str(_count))
 
 func _gone() -> void:
+	await _wake_again()
+	for i in 40:
+		await _frames(1)
+		if _nest.any(func(e) -> bool: return e._beh._was_up): break
+	var roused: Dictionary = _nest[0]._beh._roused
+	var had := roused.size()
+	var waiting := _nest.filter(func(e) -> bool: return not e.active).size()
 	for e in _nest: e.queue_free()
 	await _frames(5)
+	_ok(had > 0 and waiting > 0 and roused.is_empty(), "zmiana mapy w połowie fali (%d czeka): następna mapa zaczyna bez zapamiętanego zrywu" % waiting)
 	var left: Array = _audio._pos_loops.keys().filter(func(id: String) -> bool: return id.begins_with("moth_"))
 	_ok(left.is_empty(), "po zniknięciu roju nie zostaje żadna pętla %s" % str(left))
