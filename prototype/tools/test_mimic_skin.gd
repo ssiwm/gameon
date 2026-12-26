@@ -67,47 +67,43 @@ func _skin(e: Node3D, names: Callable) -> PackedVector3Array:
 			out.append(p)
 	return out
 
-## Duże kawałki stroju, które nie łączą się z resztą (ładownica na biodrze): numery wierzchołków w kolejności `_skin`.
-func _sewn(e: Node3D) -> Dictionary:
-	var out := {}
+## Wierzchołki torby na maskę (kość `gear_mask` w siatce stroju): numery w kolejności `_skin`.
+func _sewn(e: Node3D) -> PackedInt32Array:
+	var out := PackedInt32Array()
 	var base := 0
 	for mi: MeshInstance3D in (e.get("_model") as Node).find_children("*", "MeshInstance3D", true, false):
 		if not _bodies(String(mi.name)) or mi.skin == null or not mi.visible:
 			continue
 		var a := mi.mesh.surface_get_arrays(0)
-		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
-		if String(mi.name) == "outfit":
-			var up := range(v.size())
-			var by := {}
-			for i in v.size():
-				var k := Vector3i((v[i] * 10000.0).round())
-				up[i] = by.get(k, i)
-				if up[i] == i:
-					by[k] = i
-			var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-			for t in range(0, idx.size(), 3):
-				var r := _root_of(up, idx[t])
-				up[_root_of(up, idx[t + 1])] = r
-				up[_root_of(up, idx[t + 2])] = r
-			var parts := {}
-			for i in v.size():
-				var r := _root_of(up, i)
-				if not parts.has(r):
-					parts[r] = []
-				(parts[r] as Array).append(i)
-			for r: int in parts:
-				var n := (parts[r] as Array).size()
-				if n > 1000 and n * 2 < v.size():
-					for i: int in parts[r]:
-						out[base + i] = v[i]
-		base += v.size()
+		var n := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+		var bo: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		var we: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		@warning_ignore("integer_division")
+		var nb := bo.size() / n
+		for i in n:
+			for k in range(i * nb, i * nb + nb):
+				if we[k] > 0.5 and String(mi.skin.get_bind_name(bo[k])).begins_with("gear_"):
+					out.append(base + i)
+		base += n
 	return out
 
-func _root_of(up: Array, i: int) -> int:
-	while up[i] != i:
-		up[i] = up[up[i]]
-		i = up[i]
-	return i
+## Ile z punktów `pts` shader pomaluje krwią (jak w body_wounds.gd: plama i strużka, bez wyjątku na torbę).
+func _bloody(m: ShaderMaterial, pts: PackedVector3Array) -> Vector2i:
+	var at: PackedVector4Array = m.get_shader_parameter("pin_at")
+	var bag: Transform3D = m.get_shader_parameter("pin_bag") if bool(m.get_shader_parameter("pin_bag_on")) else Transform3D(Basis(), Vector3.ONE * 99.0)
+	var down: PackedVector4Array = m.get_shader_parameter("pin_down")
+	var out := Vector2i.ZERO                       # [w zasięgu krwi, z tego poza pudełkiem torby]
+	for p in pts:
+		for i in int(m.get_shader_parameter("pin_n")):
+			var q := (p - Vector3(at[i].x, at[i].y, at[i].z)) / at[i].w
+			var d := Vector3(down[i].x, down[i].y, down[i].z)
+			var a := q.dot(d)
+			if q.length() < 0.9 or a > 0.0 and a < down[i].w and (q - d * a).length() < 0.6:
+				var b := (bag * p).abs()
+				out.x += 1
+				out.y += int(maxf(b.x, maxf(b.y, b.z)) > 1.0)
+				break
+	return out
 
 func _bodies(n: String) -> bool:
 	return n in ["body", "outfit"]
@@ -137,10 +133,10 @@ func _shots(model: String) -> void:
 	var t0 := Time.get_ticks_usec()
 	var e := _make(model)
 	var sewn := _sewn(e)
-	var box: AABB = Enemy3D.HUMAN_SEWN.get(model, AABB())
-	_ok(sewn.values().all(func(v: Vector3) -> bool: return box.grow(0.001).has_point(v)) and sewn.is_empty() != box.has_volume(), "%s: ładownica doszyta do stroju (%d wierzchołków) jest w tabeli sprzętu" % [model, sewn.size()])
 	var bad := []
 	var hidden := 0
+	var masked := 0
+	var bag := Vector2i.ZERO
 	var blind := 0
 	var all := 0
 	var cost := 0
@@ -165,11 +161,28 @@ func _shots(model: String) -> void:
 					var up := absf((p.y - e.global_position.y) / PX + y)
 					if off > 0.012 or up > 2.0:
 						bad.append("%s, (%d, %.1f): %.3f m od skóry, %.1f px obok wysokości" % [pose[0], int(x), y, off, up])
-					hidden += int(_hidden(gear, p) or _hidden(skin, p, 0.04))
+					hidden += int(_hidden(skin, p, 0.04))
+					masked += int(_hidden(gear, p))
 					for i: int in sewn:
 						if skin[i].distance_squared_to(p) < 0.0004:
-							bad.append("%s, (%d, %.1f): rana na ładownicy" % [pose[0], int(x), y])
+							bad.append("%s, (%d, %.1f): rana na torbie" % [pose[0], int(x), y])
 							break
+			if not sewn.is_empty():                  # komplet ran przy niskim zdrowiu, strużki do końca: torba czysta
+				var pts := PackedVector3Array()
+				for i in sewn:
+					pts.append(skin[i])
+				for seed_: int in [11, 48, 7]:
+					e.set("life_seed", seed_)
+					for x: float in [-5.0, 5.0]:
+						e._clear_pins()
+						e._set_hp_frac(0.2)
+						for y: float in [-14.0, -12.0, -10.0, -8.0]:
+							e.add_wound(e._core_spot(Vector2(x, y), 0), 0, signf(x), true)
+						e._pins.settle()
+						e._pins_place()
+						bag += _bloody(e._wound_mats[0], pts)
+				e.set("life_seed", 11)
+				e._set_hp_frac(1.0)
 			for from: float in [-1.0, 1.0]:
 				e._clear_pins()
 				if not e.add_wound(Vector2(from * 5.0, -19.0), Enemy3D.HIT_HEAD, from, true):
@@ -181,11 +194,11 @@ func _shots(model: String) -> void:
 					bad.append("%s: rana głowy %.2f m od niej, %.2f m niżej" % [pose[0], p.distance_to(head), head.y - p.y])
 				all += 1
 				var under: bool = _hidden(gear, p) or _hidden(skin, p, 0.025)
-				hidden += int(under)
 				blind += int(under)
 	_ok(bad.is_empty(), "%s: każda kula zostawia ranę na skórze na swojej wysokości, w głowę — na głowie %s" % [model, str(bad.slice(0, 5))])
 	_ok(blind == 0, "%s: ranę głowy widać z kamery w każdej pozie (bez %d z 12)" % [model, blind])
-	_ok(hidden <= all / 20, "%s: ran nie zasłania sprzęt ani ręka (%d z %d)" % [model, hidden, all])
+	_ok(masked <= all / 40 and hidden <= all / 20, "%s: rany nie zasłania sprzęt (%d z %d) ani ręka (%d)" % [model, masked, all, hidden])
+	_ok(bag.y == 0 and (sewn.is_empty() or bag.x > 0), "%s: krew nie wchodzi na torbę na maskę (%d wierzchołków torby w zasięgu krwi, pomalowanych %d)" % [model, bag.x, bag.y])
 	_ok(cost < 9000, "%s: najdroższa kula %.1f ms (cały test %.1f s)" % [model, cost / 1000.0, (Time.get_ticks_usec() - t0) / 1.0e6])
 	e.free()
 
@@ -271,6 +284,13 @@ func _life() -> void:
 	e = Enemy3D.new()
 	root.add_child(e)
 	e.setup("mimik")
+	_seq = 1
+	_step(e, "idle", {"hp_frac": 0.65, "hit_at": Vector2(5, -19), "hit_zone": Enemy3D.HIT_HEAD})
+	_ok(e._pins.count() == 1 and e._pins.has_bone(e._b["Head"]), "dołączający, jedna kula w głowę: rana na głowie, a nie w stałym miejscu")
+	e.free()
+	e = Enemy3D.new()
+	root.add_child(e)
+	e.setup("mimik")
 	_step(e, "idle", {"disguised": true, "since_reveal": -1.0})
 	_ok(_painted(e) == Vector2i.ZERO, "dołączający do przebranego, który kiedyś dostał: czysty")
 	e.free()
@@ -294,16 +314,21 @@ func _rise() -> void:
 			for i in steps:
 				var u := float(i) / steps
 				c.rise(u, u * 0.75)
+				c.position.z = lerpf(-0.5, 0.0, u)      # jak w widoku: głębia dopiero po pozie
 				if u >= at_u and int(info["hit_seq"]) == 2:
 					info.merge({"hit_seq": 3, "hit_at": Vector2(5, -6 if u < 0.5 else -11), "hit_from": 1, "hit_zone": 0, "hp_frac": 0.8}, true)
 				c.track_rise(info)
-				c._pins_place()
 				if int(info["hit_seq"]) == 3:
 					if c._pins.count() != 1:
 						ok = false
 						why = "bez rany przy %.2f" % u
 						break
 					var p := _where(c, 0)
+					var pin: Vector4 = (c._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_at")[0]
+					if _painted(c) != Vector2i(2, 0) or p.distance_to(Vector3(pin.x, pin.y, pin.z)) > 0.001:
+						ok = false
+						why = "materiał spóźniony przy %.2f" % u
+						break
 					if last != Vector3.INF:
 						leap = maxf(leap, p.distance_to(last) / PX)
 					last = p
@@ -321,6 +346,35 @@ func _rise() -> void:
 					String(kind[0]).get_file(), kind[1], at_u, off, leap, move, why])
 			c.end_rise()
 			_ok(c._pins.count() == 0 and _painted(c) == Vector2i.ZERO, "%s: ciało po restarcie czyste" % String(kind[0]).get_file()) if at_u == 0.0 else null
+			if at_u == 0.0:                          # stojący dostaje dalej, restart, demaskacja światłem: na ciele nie ma starych ran
+				info.merge({"hit_seq": 4}, true)
+				c.track_rise(info, false)
+				var stood := _painted(c)
+				info.merge({"disguised": true, "hp_frac": 1.0}, true)
+				c.track_rise(info, false)
+				info.merge({"disguised": false}, true)
+				c.rise(0.0, 0.0)
+				c.track_rise(info, true)
+				_ok(stood == Vector2i.ZERO and c._pins.count() == 0 and _painted(c) == Vector2i.ZERO, "%s %s: rana stojącego nie wraca na ciało przy następnej demaskacji" % [String(kind[0]).get_file(), kind[1]])
+				# dołączający w połowie wstawania
+				var d: Node3D = Corpse3D.new()
+				root.add_child(d)
+				d.build(kind[0], kind[1], 11, kind[2], true)
+				d.set_process(false)
+				d.rise(0.55, 0.41)
+				d.track_rise({"hit_seq": 1, "alive": true, "hp_frac": 0.65, "hit_at": Vector2(5, -19), "hit_zone": Enemy3D.HIT_HEAD, "hit_from": 1})
+				_ok(d._pins.count() == 1 and d._pins.has_bone(d._b["Head"]) and _painted(d) == Vector2i(2, 0), "%s %s: dołączający w połowie wstawania widzi ranę na głowie" % [String(kind[0]).get_file(), kind[1]])
+				# zabity w połowie wstawania: strużka rośnie na oczach, choć ciało już leży nieruchomo
+				d.fall_back(0.41)
+				for i in 80:
+					d.lie_dead(1.0 / 60.0)
+				var run0: float = (d._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_down")[0].w
+				d._pins._list[0]["to"] = float(d._pins._list[0]["run"]) + 1.0
+				d._pins.step(0.2, 1.5)
+				d.lie_dead(1.0 / 60.0)
+				var run1: float = (d._wound_mats[0] as ShaderMaterial).get_shader_parameter("pin_down")[0].w
+				_ok(run1 > run0 + 0.1, "%s %s: na leżącym zabitym krew dalej spływa (%.2f → %.2f)" % [String(kind[0]).get_file(), kind[1], run0, run1])
+				d.free()
 			c.free()
 			e.free()
 

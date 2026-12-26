@@ -345,7 +345,7 @@ const SPEC := {
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.4, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
 		# etap 4: rany na skórze i stroju (nigdy na sprzęcie), dopiero gdy się zdemaskuje; na wstającym ciele te same (corpse3d.gd `track_rise`)
 		"wounds": {"pinned": true, "flexed": true, "tight": 12.0, "arms": 1.0, "core": true, "step": 3, "ragged": true, "flesh": true, "always": true, "near": true, "late": true,
-			"skull": 0.5, "skull_seen": true, "level": 0.35, "skull_r": 0.62, "max": 6, "limb_r": 0.72, "r": 0.058, "deepen": [1.05, 1.15], "grow": 0.45, "run_max": 0.3, "drip": [1.6, 3.0, 1.5], "lift": 2.0},
+			"skull": 0.5, "skull_seen": true, "level": 0.35, "skull_r": 0.62, "max": 6, "limb_r": 0.72, "r": 0.058, "deepen": [1.05, 1.15], "grow": 0.45, "run_max": 0.3, "drip": [0.8, 3.4, 1.5], "lift": 2.0, "vary": 0.7, "last": true},
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
@@ -2800,16 +2800,11 @@ const HUMAN_ROT := """	float rot = amount * (is_skin ? 1.0 : neck_mask);
 		wet = max(wet, 0.45 * rot);
 	}
 """
-const HUMAN_UNIFORMS := "uniform float decay = 0.0;\nuniform vec4 mod = vec4(1.0);\nuniform float sil = 0.0;\nuniform float flare = 0.0;\nuniform float amount = 0.0;\nvarying float wy;"
+const HUMAN_UNIFORMS := "uniform float decay = 0.0;\nuniform vec4 mod = vec4(1.0);\nuniform float sil = 0.0;\nuniform float flare = 0.0;\nuniform float amount = 0.0;\nuniform bool pin_bag_on = false;\nuniform mat4 pin_bag;\nvarying float wy;"
 const HUMAN_FRAG := HUMAN_ROT + "\tc = mix(c, vec3(dot(c, vec3(0.21, 0.72, 0.07))) * 0.48, decay * 0.82 * (1.0 - neck_mask));\n\tALBEDO = c;\n\tALBEDO *= clamp(mod.rgb, 0.0, 1.0);\n\tEMISSION = max(mod.rgb - vec3(1.0), vec3(0.0)) * 0.28 + c * vec3(0.55, 0.70, 1.0) * sil" \
 		+ "\n\t\t\t+ vec3(1.0, 0.42, 0.12) * flare * pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.5);"
 const HUMAN_SKIN := ["body", "outfit"]       ## siatki modelu gracza, na których są rany; reszta to sprzęt, włosy i szkło
 const HUMAN_FACE := ["low-poly", "eyebrow001", "eyebrow006", "eyelashes01", "eyelashes02", "mouth", "visor_glass", "helmet_strap", "braid", "punkduck_stethoscope"]      ## cienkie albo na twarzy: rana siada też obok nich
-## Sprzęt w tej samej siatce co strój (ładownica na biodrze): pudełko w układzie siatki. Zgodność z modelem sprawdza `test_mimic_skin.gd`.
-const HUMAN_SEWN := {
-	"male_scav": AABB(Vector3(-0.12, 0.87, -0.27), Vector3(0.14, 0.18, 0.08)),
-	"female_scav": AABB(Vector3(-0.10, 0.77, -0.25), Vector3(0.14, 0.19, 0.08)),
-}
 const HUMAN_COVER := 0.03                    ## m modelu: skóra i strój bliżej sprzętu niż 1–2 takie kratki są pod nim, więc rana tam nie siada
 const HUMAN_SIL := 0.06                      ## `sil` zdemaskowanego Mimika (jak domyślne `sil` w SHADER)
 static var _human_shaders: Array = []        ## [strój i skóra, karty brwi i rzęs] — wspólne dla wszystkich modeli `human`
@@ -4053,6 +4048,8 @@ func _prepare_human_materials() -> void:
 		var fn := HUMAN_UNIFORMS + "\n" + String(pin[0]).replace("pin_lift = 1.0", "pin_lift = %.2f" % float(cut["lift"]))
 		# na mundurze krew wsiąka: plama ciemna także w mocnym snopie, a jasny brzeg ciała ma tylko skóra
 		var soak := String(pin[1]).replace("lip * 0.55", "lip * (is_cloth ? 0.10 : 0.55)").replace("ALBEDO * vec3(0.60, 0.10, 0.08)", "ALBEDO * (is_cloth ? vec3(0.26, 0.035, 0.03) : vec3(0.60, 0.10, 0.08))")
+		# torba na maskę należy do siatki stroju, ale krwi na niej nie ma, tak jak na reszcie sprzętu
+		soak = "\n\tvec3 bag_at = pin_bag_on ? abs((pin_bag * (INV_VIEW_MATRIX * vec4(VERTEX, 1.0))).xyz) : vec3(2.0);" + soak.replace("if (pin_n > 0) {", "if (pin_n > 0 && max(bag_at.x, max(bag_at.y, bag_at.z)) > 1.0) {")
 		var frag := HUMAN_FRAG + "\n\tfloat gore_k = 0.0;" + soak + "\twet = max(wet, gore_k * 0.7);"
 		_human_shaders = Char3D.palette_shaders(Char3D.PALETTE_SHADER.replace("varying float wy;", fn).replace("\tALBEDO = c;", frag))
 	_human = true
@@ -4571,6 +4568,11 @@ func _pins_place() -> void:
 	for s: Array in _spec["wounds"].get("steps", []):      # [zdrowie, o ile]: próg, przy którym rany wyraźnie się otwierają
 		grow += float(s[1]) * float(_hp_frac < float(s[0]))
 	_pins.push(_sk, _wound_mats, grow)
+	var bag: Array = _wound_data().get("bag", []) if _human else []
+	for m in _wound_mats if _human else []:
+		(m as ShaderMaterial).set_shader_parameter("pin_bag_on", not bag.is_empty())
+		if not bag.is_empty():
+			(m as ShaderMaterial).set_shader_parameter("pin_bag", (bag[1] as Transform3D) * (_sk.global_transform * _gp(int(bag[0]))).affine_inverse())
 
 ## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`). Z tablic zapamiętanych
 ## przy budowie modelu (`_wound_data`): odczyt siatki z karty graficznej przy trafieniu zatrzymywał klatkę.
@@ -4885,14 +4887,19 @@ func _track_wounds(info: Dictionary, seq: int) -> void:
 		var zone := int(info.get("hit_zone", 0))
 		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
 	elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
-		_late_wounds(seq)
+		_late_wounds(seq, info)
 
 ## Ranny, którego ten gracz widzi pierwszy raz (dołączył w trakcie walki; SPEC `wounds.late`): miejsc dawnych trafień nie zna, więc rany siadają w stałych.
 const LATE := [Vector2(4.0, -17.0), Vector2(-3.0, -11.0), Vector2(3.0, -22.0), Vector2(4.0, -8.0), Vector2(-4.0, -19.0), Vector2(4.0, -13.0)]
-func _late_wounds(hits: int) -> void:
+## Ostatnie trafienie przychodzi z serwera razem ze strefą, więc z `wounds.last` (Mimik) ta rana jest tam, gdzie u innych.
+func _late_wounds(hits: int, info: Dictionary) -> void:
 	if _hp_frac >= 1.0:
 		return
-	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())):
+	var known := int(bool(_spec["wounds"].get("last", false)) and info.has("hit_at") and int(info.get("hit_zone", 0)) & HIT_FIELD == 0)
+	if known > 0:
+		var zone := int(info.get("hit_zone", 0))
+		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)
+	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())) - known:
 		add_wound(_core_spot(LATE[i], 0), 0, signf(LATE[i].x), true)
 	_pins.settle()
 
@@ -5678,11 +5685,12 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	if _pins != null:
 		var spill: Array = cfg["drip"]
 		var pick := float(hash([life_seed, kind, _pins.added]) % 1000) / 1000.0
+		var run := float(hash([_pins.added, life_seed, "run"]) % 1000) / 1000.0 if cfg.has("vary") else pick      # wielkość i długość strużki osobno: rany nie wyglądają jak stemple
 		var hold := _skin_hold(data, uv) if bool(cfg.get("flexed", false)) else (soft["skin"] as Array if not soft.is_empty() else [])
 		if not hold.is_empty() and soft.is_empty():
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		var had := _pins.count()
-		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (1.0 + float(cfg.get("vary", 0.3)) * (pick - 0.5)), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), run))
 		if skinned and _pins.count() > _pin_skin.size():
 			_pin_skin.append(_skin_sample(best_v, data))
 		if skinned:
@@ -6030,7 +6038,17 @@ func _wound_data() -> Dictionary:
 	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
-	var under := _human_gear() if _human else {}
+	var sewn := _human_sewn(arr) if _human else PackedInt32Array()
+	var under := _human_gear(arr, sewn) if _human else {}
+	var bag := []
+	if not sewn.is_empty():
+		var box := AABB(verts[sewn[0]], Vector3.ZERO)
+		for i in sewn:
+			box = box.expand(verts[i])
+		var half := box.size * 0.5 + Vector3.ONE * 0.002
+		for b in skin.get_bind_count():
+			if skin.get_bind_name(b) == "gear_mask":      # [kość, siatka w spoczynku → pudełko torby −1..1]: krwi na niej nie ma (`pin_bag`)
+				bag = [_sk.find_bone("gear_mask"), Transform3D(Basis.from_scale(Vector3.ONE / half), -box.get_center() / half) * skin.get_bind_pose(b).affine_inverse()]
 	if verts.is_empty() or uvs.size() != verts.size() or bones.is_empty():
 		_wound_cache[of] = out
 		return out
@@ -6139,6 +6157,8 @@ func _wound_data() -> Dictionary:
 			grid[key] = []
 		(grid[key] as Array).append(i)
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
+	if not bag.is_empty():
+		out["bag"] = bag
 	if flexed:
 		var slots := []
 		for b in skin.get_bind_count():
@@ -6182,23 +6202,38 @@ func _human_arrays() -> Array:
 	out[Mesh.ARRAY_WEIGHTS] = w
 	return out
 
+## Sprzęt w siatce stroju: torba na maskę na biodrze scava wisi na własnej kości sprężyny `gear_mask` (tools/glb_gear_springs.py).
+func _human_sewn(arr: Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var skin := _mesh.skin
+	var own := -1
+	for b in skin.get_bind_count():
+		if skin.get_bind_name(b) == "gear_mask":
+			own = b
+	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
+	if own < 0 or not own in bones:
+		return out
+	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	@warning_ignore("integer_division")
+	var nb := bones.size() / (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	for i in range(0, bones.size(), nb):
+		if bones[i] == own and weights[i] > 0.5:
+			@warning_ignore("integer_division")
+			out.append(i / nb)
+	return out
+
 ## Kratki HUMAN_COVER zajęte przez sprzęt, który zostaje na nim po demaskacji (kamizelka, ładownice, manierka, hełm, szkło), z sąsiednimi.
-func _human_gear() -> Dictionary:
+## `arr`: skóra i strój (`_human_arrays`), `sewn`: wierzchołki sprzętu z tej samej siatki co strój (`_human_sewn`).
+func _human_gear(arr: Array, sewn: PackedInt32Array) -> Dictionary:
 	var own := {}
+	for i in sewn:
+		own[Vector3i(((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)[i] / HUMAN_COVER).floor())] = true
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null or String(mi.name) in HUMAN_SKIN or String(mi.name) in DROP_GEAR or String(mi.name) in HUMAN_FACE:
 			continue
 		for p: Vector3 in mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 			own[Vector3i((p / HUMAN_COVER).floor())] = true
-	var sewn: AABB = HUMAN_SEWN.get(_model.scene_file_path.get_file().get_basename(), AABB())
-	if sewn.has_volume():
-		var from := Vector3i((sewn.position / HUMAN_COVER).floor())
-		var to := Vector3i((sewn.end / HUMAN_COVER).floor())
-		for x in range(from.x, to.x + 1):
-			for y in range(from.y, to.y + 1):
-				for z in range(from.z, to.z + 1):
-					own[Vector3i(x, y, z)] = true
 	var out := {}
 	for c: Vector3i in own:
 		for x in range(-1, 2):
@@ -9901,7 +9936,7 @@ func _idle_post(w: float) -> void:
 ## stroju: w klatce, w której znikają, ten dostaje ich pozę co do kości, wygląd materiałów i oporządzenie, a potem w ADOPT_S przechodzi
 ## w swoją pozę. Bez tego żołnierz z latarnią i strzelbą zmieniał się w jednej klatce w golasa z PPSz w innej pozie.
 const ADOPT_S := 0.35
-const OWN_UNIFORMS := ["mod", "sil", "flare", "decay", "amount", "pin_at", "pin_down", "pin_out", "pin_n", "pin_lift"]      ## uniformy, które prowadzi wróg, nie strój
+const OWN_UNIFORMS := ["mod", "sil", "flare", "decay", "amount", "pin_at", "pin_down", "pin_out", "pin_n", "pin_lift", "pin_bag", "pin_bag_on"]      ## uniformy, które prowadzi wróg, nie strój
 var _dressed := false                        ## strój i sprzęt po udawanym graczu albo ciele: bez broni z SPEC `carry`
 var _worn: Array = []                        ## [węzeł, kość, przekształcenie względem kości, czy spada z plecakiem]
 var _adopt_t := INF

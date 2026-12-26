@@ -406,7 +406,6 @@ func rise(u: float, since: float) -> void:
 		e.visible = true
 	_place_mimic_eyes(false)
 	_rise_glow(since)
-	_pins_place()
 
 ## Wstaje z miejsca, w którym leżał udawany powalony (mimic_decoy.gd): jego poza, strój i sprzęt.
 func lie_like(c3: Node2D) -> void:
@@ -441,17 +440,23 @@ func lie_dead(delta: float) -> bool:
 	elif sink > 0.0:
 		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
 		_place_worn()                                    # sprzęt przy kościach zapada się razem z ciałem
-		_pins_place()
+	_pins_place()                                        # co klatkę: strużka rośnie także na nieruchomym ciele
 	return true
 
 ## Trafienia Mimika, który wstaje albo zginął na ziemi (widok, co klatkę): rana na ciele, które właśnie widać. Model wroga przejmuje je
 ## razem z pozą (enemy3d.gd `take_corpse`).
-func track_rise(info: Dictionary) -> void:
+## `on`: to ciało widać jako wstające albo zabite. Potem trafienia bierze model wroga, a leżący przebrany ran nie ma. Na końcu, bo miejsca ran
+## idą do shadera w świecie, a widok ustawia głębię ciała dopiero po `rise`.
+func track_rise(info: Dictionary, on := true) -> void:
 	var seq := int(info.get("hit_seq", -1))
 	if _pins == null or seq < 0:
 		return
-	_track_wounds(info, seq)
+	if on:
+		_track_wounds(info, seq)
+	elif _pins.count() > 0:
+		_clear_pins()
 	_hit_seen = seq
+	_pins_place()
 
 ## Leży albo wstaje: punkt trafienia schodzi na najbliższą oś ciała, a nie na oś na tej samej wysokości.
 func _core_spot(at: Vector2, zone: int) -> Vector2:
