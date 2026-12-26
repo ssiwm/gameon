@@ -423,6 +423,90 @@
   "sfx/weapons/item_pickup",
   0
  ],
+ "kaplan_alert_1": [
+  "sfx/enemies/kaplan_alert_1",
+  0
+ ],
+ "kaplan_alert_2": [
+  "sfx/enemies/kaplan_alert_2",
+  0
+ ],
+ "kaplan_break_1": [
+  "sfx/enemies/kaplan_break_1",
+  0
+ ],
+ "kaplan_break_2": [
+  "sfx/enemies/kaplan_break_2",
+  0
+ ],
+ "kaplan_call_1": [
+  "sfx/enemies/kaplan_call_1",
+  0
+ ],
+ "kaplan_call_2": [
+  "sfx/enemies/kaplan_call_2",
+  0
+ ],
+ "kaplan_chant_1": [
+  "sfx/enemies/kaplan_chant_1",
+  0
+ ],
+ "kaplan_chant_2": [
+  "sfx/enemies/kaplan_chant_2",
+  0
+ ],
+ "kaplan_claw_1": [
+  "sfx/enemies/kaplan_claw_1",
+  0
+ ],
+ "kaplan_claw_2": [
+  "sfx/enemies/kaplan_claw_2",
+  0
+ ],
+ "kaplan_claw_3": [
+  "sfx/enemies/kaplan_claw_3",
+  0
+ ],
+ "kaplan_death_1": [
+  "sfx/enemies/kaplan_death_1",
+  0
+ ],
+ "kaplan_death_2": [
+  "sfx/enemies/kaplan_death_2",
+  0
+ ],
+ "kaplan_heal_1": [
+  "sfx/enemies/kaplan_heal_1",
+  0
+ ],
+ "kaplan_heal_2": [
+  "sfx/enemies/kaplan_heal_2",
+  0
+ ],
+ "kaplan_heal_3": [
+  "sfx/enemies/kaplan_heal_3",
+  0
+ ],
+ "kaplan_hurt_1": [
+  "sfx/enemies/kaplan_hurt_1",
+  0
+ ],
+ "kaplan_hurt_2": [
+  "sfx/enemies/kaplan_hurt_2",
+  0
+ ],
+ "kaplan_hurt_3": [
+  "sfx/enemies/kaplan_hurt_3",
+  0
+ ],
+ "kaplan_inhale_1": [
+  "sfx/enemies/kaplan_inhale_1",
+  0
+ ],
+ "kaplan_inhale_2": [
+  "sfx/enemies/kaplan_inhale_2",
+  0
+ ],
  "kaplan_scream_1": [
   "sfx/enemies/kaplan_scream_1",
   0
@@ -441,6 +525,38 @@
  ],
  "kaplan_sleep_3": [
   "sfx/enemies/kaplan_sleep_3",
+  0
+ ],
+ "kaplan_step_1": [
+  "sfx/enemies/kaplan_step_1",
+  0
+ ],
+ "kaplan_step_2": [
+  "sfx/enemies/kaplan_step_2",
+  0
+ ],
+ "kaplan_step_3": [
+  "sfx/enemies/kaplan_step_3",
+  0
+ ],
+ "kaplan_step_4": [
+  "sfx/enemies/kaplan_step_4",
+  0
+ ],
+ "kaplan_step_5": [
+  "sfx/enemies/kaplan_step_5",
+  0
+ ],
+ "kaplan_swing_1": [
+  "sfx/enemies/kaplan_swing_1",
+  0
+ ],
+ "kaplan_swing_2": [
+  "sfx/enemies/kaplan_swing_2",
+  0
+ ],
+ "kaplan_swing_3": [
+  "sfx/enemies/kaplan_swing_3",
   0
  ],
  "killmark": [
@@ -615,12 +731,68 @@
   "sfx/weapons/lr7_start",
   0
  ],
+ "lupacz_hurt_1": [
+  "sfx/enemies/lupacz_hurt_1",
+  0
+ ],
+ "lupacz_hurt_2": [
+  "sfx/enemies/lupacz_hurt_2",
+  0
+ ],
+ "lupacz_hurt_3": [
+  "sfx/enemies/lupacz_hurt_3",
+  0
+ ],
+ "lupacz_sniff_1": [
+  "sfx/enemies/lupacz_sniff_1",
+  0
+ ],
+ "lupacz_sniff_2": [
+  "sfx/enemies/lupacz_sniff_2",
+  0
+ ],
+ "lupacz_sniff_3": [
+  "sfx/enemies/lupacz_sniff_3",
+  0
+ ],
  "lupacz_squeal_1": [
   "sfx/enemies/lupacz_squeal_1",
   0
  ],
  "lupacz_squeal_2": [
   "sfx/enemies/lupacz_squeal_2",
+  0
+ ],
+ "lupacz_step_1": [
+  "sfx/enemies/lupacz_step_1",
+  0
+ ],
+ "lupacz_step_2": [
+  "sfx/enemies/lupacz_step_2",
+  0
+ ],
+ "lupacz_step_3": [
+  "sfx/enemies/lupacz_step_3",
+  0
+ ],
+ "lupacz_step_4": [
+  "sfx/enemies/lupacz_step_4",
+  0
+ ],
+ "lupacz_step_5": [
+  "sfx/enemies/lupacz_step_5",
+  0
+ ],
+ "lupacz_swing_1": [
+  "sfx/enemies/lupacz_swing_1",
+  0
+ ],
+ "lupacz_swing_2": [
+  "sfx/enemies/lupacz_swing_2",
+  0
+ ],
+ "lupacz_swing_3": [
+  "sfx/enemies/lupacz_swing_3",
   0
  ],
  "m83_far_1": [
@@ -733,6 +905,130 @@
  ],
  "medkit_pickup": [
   "sfx/weapons/medkit_pickup",
+  0
+ ],
+ "mimik_claw_1": [
+  "sfx/enemies/mimik_claw_1",
+  0
+ ],
+ "mimik_claw_2": [
+  "sfx/enemies/mimik_claw_2",
+  0
+ ],
+ "mimik_claw_3": [
+  "sfx/enemies/mimik_claw_3",
+  0
+ ],
+ "mimik_death_1": [
+  "sfx/enemies/mimik_death_1",
+  0
+ ],
+ "mimik_death_2": [
+  "sfx/enemies/mimik_death_2",
+  0
+ ],
+ "mimik_death_f_1": [
+  "sfx/enemies/mimik_death_f_1",
+  0
+ ],
+ "mimik_death_f_2": [
+  "sfx/enemies/mimik_death_f_2",
+  0
+ ],
+ "mimik_grab_1": [
+  "sfx/enemies/mimik_grab_1",
+  0
+ ],
+ "mimik_grab_2": [
+  "sfx/enemies/mimik_grab_2",
+  0
+ ],
+ "mimik_grab_f_1": [
+  "sfx/enemies/mimik_grab_f_1",
+  0
+ ],
+ "mimik_grab_f_2": [
+  "sfx/enemies/mimik_grab_f_2",
+  0
+ ],
+ "mimik_hurt_1": [
+  "sfx/enemies/mimik_hurt_1",
+  0
+ ],
+ "mimik_hurt_2": [
+  "sfx/enemies/mimik_hurt_2",
+  0
+ ],
+ "mimik_hurt_3": [
+  "sfx/enemies/mimik_hurt_3",
+  0
+ ],
+ "mimik_hurt_f_1": [
+  "sfx/enemies/mimik_hurt_f_1",
+  0
+ ],
+ "mimik_hurt_f_2": [
+  "sfx/enemies/mimik_hurt_f_2",
+  0
+ ],
+ "mimik_hurt_f_3": [
+  "sfx/enemies/mimik_hurt_f_3",
+  0
+ ],
+ "mimik_lope_1": [
+  "sfx/enemies/mimik_lope_1",
+  0
+ ],
+ "mimik_lope_2": [
+  "sfx/enemies/mimik_lope_2",
+  0
+ ],
+ "mimik_lope_f_1": [
+  "sfx/enemies/mimik_lope_f_1",
+  0
+ ],
+ "mimik_lope_f_2": [
+  "sfx/enemies/mimik_lope_f_2",
+  0
+ ],
+ "mimik_reveal_1": [
+  "sfx/enemies/mimik_reveal_1",
+  0
+ ],
+ "mimik_reveal_2": [
+  "sfx/enemies/mimik_reveal_2",
+  0
+ ],
+ "mimik_reveal_f_1": [
+  "sfx/enemies/mimik_reveal_f_1",
+  0
+ ],
+ "mimik_reveal_f_2": [
+  "sfx/enemies/mimik_reveal_f_2",
+  0
+ ],
+ "mimik_swing_1": [
+  "sfx/enemies/mimik_swing_1",
+  0
+ ],
+ "mimik_swing_2": [
+  "sfx/enemies/mimik_swing_2",
+  0
+ ],
+ "mimik_swing_3": [
+  "sfx/enemies/mimik_swing_3",
+  0
+ ],
+ "mimik_swing_f_1": [
+  "sfx/enemies/mimik_swing_f_1",
+  0
+ ],
+ "mimik_swing_f_2": [
+  "sfx/enemies/mimik_swing_f_2",
+  0
+ ],
+ "mimik_swing_f_3": [
+  "sfx/enemies/mimik_swing_f_3",
   0
  ],
  "mine_beep_loop": [

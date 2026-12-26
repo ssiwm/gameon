@@ -4,6 +4,8 @@ extends SceneTree
 ## a twarz odwraca się od kamery; po demaskacji broń wypada z rąk i ląduje na ziemi, oczy świecą stale; przy ponownym przebraniu (restart)
 ## broń wraca do dłoni. Przemiana (M7): przedramiona dłuższe o ~42%, nakładka materiału (skóra z żyłami, szary mundur), większe oczy,
 ## plecak spada i leży na ziemi, głowa skręca się za daleko w szarpnięciu, chód pochylony z rękami niżej; restart wraca do przebrania.
+## Naprawy (raport Mimik-AAA etap 1): połysk siedzi w gałkach ocznych, zapowiedź przemiany i chwytu świeci (obwódka
+## i małe światło oczu), w przebraniu i po śmierci nic nie świeci, zwłoki zostają po przemianie, wstający z ziemi nie ma broni.
 ## Koszt (ENEMY_POLISH_PLAN.md E8): przebrany Mimik ma tyle siatek, powierzchni i trójkątów co gracz w tym samym stroju (male_scav + m83),
 ## w snopie dochodzą tylko dwie kulki oczu.
 ##   godot --headless --path prototype -s tools/test_mimic3d.gd
@@ -12,7 +14,15 @@ const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 
 var _fails := 0
+var _errors := Errors.new()
 var _e: Node3D
+
+## Błąd skryptu urywa część testu, więc bez tego test drukował PASS mimo pominiętych sprawdzeń.
+class Errors extends Logger:
+	var list: Array[String] = []
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _trace: Array[ScriptBacktrace]) -> void:
+		if type == ErrorType.ERROR_TYPE_SCRIPT:
+			list.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
 
 func _ok(cond: bool, msg: String) -> void:
 	print("[MIMIC-3D] %s  %s" % ["PASS" if cond else "FAIL", msg])
@@ -20,6 +30,7 @@ func _ok(cond: bool, msg: String) -> void:
 		_fails += 1
 
 func _initialize() -> void:
+	OS.add_logger(_errors)
 	_e = Enemy3D.new()
 	root.add_child(_e)
 	_e.set("life_seed", 11)
@@ -89,6 +100,7 @@ func _face_dir() -> Vector3:
 
 ## Przed E2 audyt materiałów tylko raportował (`[MIMIC-3D] TODO`, bez FAIL); od E2 (1.7.856) to zwykłe asercje.
 const POLISH_E2 := true
+const PX_M := 1.8 / 22.0                      ## m na piksel symulacji
 
 func _polish(cond: bool, msg: String) -> void:
 	if POLISH_E2: _ok(cond, msg)
@@ -138,7 +150,7 @@ func _audit_disguise() -> void:
 	_polish(lit_sil == 0, "przebrany: bez sylwetki sil (świeci %d powierzchni)" % lit_sil)
 
 ## Zdemaskowany po przemianie (E2): błysk trafienia, `mod`, zanik i `flare` działają na całej postaci — materiał każdej powierzchni należy
-## do `_mats` (nakładka przemiany idzie w `next_pass`, nie na kopii materiału) i ma sylwetkę `sil > 0` jak inni wrogowie.
+## do `_mats` (przemianę prowadzą te same materiały) i ma sylwetkę `sil > 0` jak inni wrogowie.
 func _audit_revealed() -> void:
 	var surfaces := _body_surfaces()
 	var mats: Array = _e.get("_mats")
@@ -188,6 +200,482 @@ func _cost_vs_player(dark: Vector3i, lit: Vector3i) -> void:
 			"koszt: w snopie dochodzą tylko oczy (powierzchnie %d ≤ %d + %d, trójkąty %d)" % [lit.y, player.y, eyes, lit.z])
 	c.free()
 
+## Najdalsze oko od siatki gałek (`low-poly`, sztywno na kości głowy), w metrach świata.
+func _eye_gap() -> float:
+	var sk: Skeleton3D = _e.get("_sk")
+	var head: int = (_e.get("_b") as Dictionary)["Head"]
+	var mi := _gear_mesh("low-poly")
+	var to_world := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse() * mi.transform
+	var worst := 0.0
+	for eye in _e.get("_eyes"):
+		var at := to_world.affine_inverse() * (eye as Node3D).global_position
+		var best := INF
+		for s in mi.mesh.get_surface_count():
+			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				best = minf(best, v.distance_to(at))
+		worst = maxf(worst, best * to_world.basis.get_scale().x)
+	return worst
+
+func _light_on() -> bool:
+	var l: OmniLight3D = _e.get("_eye_light")
+	return l != null and l.visible and l.light_energy > 0.05
+
+## Zapowiedź widać w ciemności, a przebranie i zwłoki nie świecą.
+func _glow() -> void:
+	_run(0.5, true, 1.0)
+	_e.call("motion_context", {"disguised": true, "lit": 1.0, "grounded": true, "winding": true, "windup_remaining": 0.05, "windup_duration": 0.9})
+	_e.call("pose", DT, "windup", false, Color.WHITE)
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "przebrany: bez obwódki i światła oczu, także w snopie i w stanie zapowiedzi")
+	_run_since(0.4, 0.0, "windup")
+	_ok(float(_e.get("_flare")) > 0.12 and _light_on(), "przemiana: obwódka i światło oczu od początku (%.2f)" % float(_e.get("_flare")))
+	_run_since(1.0, 1.2)
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "po przemianie: spokojny nie świeci")
+	for i in 20:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 2.5 + i * DT})
+		_e.call("pose", DT, "attack", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
+	_ok(float(_e.get("_flare")) > 0.12 and _light_on(), "chwyt: obwódka i światło oczu przez cały chwyt")
+
+## Dłonie w chwycie sięgają ofiary od chwili kontaktu, z obu stron i na innej wysokości, a dołączający widzi pozę trzymania bez zdarzenia ciosu.
+func _hold() -> void:
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var worst := 0.0
+	var where := ""
+	var late := INF
+	var out := 0.0
+	var out_at := ""
+	for side: float in [1.0, -1.0]:
+		for at: Vector2 in [Vector2(12, 0), Vector2(20, 0), Vector2(26, 0), Vector2(26, 6), Vector2(26, 8), Vector2(26, -8), Vector2(20, 18), Vector2(20, -18)]:
+			var to := Vector2(at.x * side, at.y)
+			for i in 30:
+				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(INF, INF)})
+				_e.call("pose", DT, "idle", side < 0.0, Color.WHITE)
+			for i in 34:
+				var hit := i >= 24
+				if i == 24:
+					_e.call("trigger", "attack", "grab_hold")
+				_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0 + i * DT, "winding": not hit, "windup_remaining": (24 - i) * DT,
+						"windup_duration": 0.4, "motion_action": "grab_hold", "hold_to": to})
+				_e.call("pose", DT, "idle" if hit else "windup", side < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1 if hit else 0)
+				for part in ["Head", "Spine2", "Hips"]:      # to, co widać, leży w strefie trafień (10 px + 1 px tolerancji serwera, enemy.gd `lag_rect`)
+					var bx := (sk.global_transform * sk.get_bone_global_pose(b[part]).origin - _e.global_position).x / PX_M
+					if absf(bx) > absf(out):
+						out = bx
+						out_at = "%s %s klatka %d" % [part, to, i - 24]
+				if i < 24:
+					continue
+				for hand in ["LeftHand", "RightHand"]:
+					var p := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position
+					var feet := -to.y * PX_M
+					var gap := maxf(absf(p.x - to.x * PX_M) - 0.26, 0.0) + maxf(feet - p.y, 0.0) + maxf(p.y - feet - 1.75, 0.0) - (0.14 if at.y > 10.0 else 0.0)      # ofiara 1,5 m niżej: dłonie nie przechodzą przez podłogę pod Mimikiem
+					if gap > worst:
+						worst = gap
+						where = "%s klatka %d, dłoń %s" % [to, i - 24, p]
+	_ok(worst < 0.20, "chwyt: obie dłonie na tułowiu ofiary od kontaktu, 12–26 px, różnica wysokości do 18 px (najdalej %.2f m: %s)" % [worst, where])
+	_ok(absf(out) <= 6.0, "chwyt: głowa, tułów i biodra w strefie trafień przez cały chwyt (najdalej %.1f px: %s)" % [out, out_at])
+	var jump := 0.0                               # puszczenie: ręce wracają płynnie, tułów nie skacze (runda 2 krytyka, P1)
+	var last := {}
+	for i in 40:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(-26, 0) if i < 20 else Vector2(INF, INF)})
+		_e.call("pose", DT, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 1 if i < 20 else 0)
+		for part in ["Head", "Hips"]:
+			var at2 := sk.global_transform * sk.get_bone_global_pose(b[part]).origin
+			if i >= 20:
+				jump = maxf(jump, at2.distance_to(last[part]) / PX_M)
+			last[part] = at2
+	_ok(jump < 1.0, "puszczenie: głowa i biodra bez skoku (najwięcej %.2f px na klatkę)" % jump)
+	_run_since(0.6, 5.0)
+	_ok(sk.get_bone_pose_scale(b["LeftArm"]).is_equal_approx(Vector3.ONE), "po chwycie ręce wracają do długości po przemianie")
+	# ofiara po drugiej stronie dopiero w chwili kontaktu albo potem, także bez zdarzenia ciosu: odwraca się i sięga (runda 3 krytyka, B1)
+	var wrong := []
+	for fps: int in [30, 60, 120]:
+		for at_t: float in [0.0, 0.1, 0.5]:
+			for joined in [false, true]:
+				_run_since(0.5, 5.0)
+				var dt := 1.0 / fps
+				if not joined:
+					_e.call("trigger", "attack", "morph")
+				for i in int(1.2 * fps):
+					var s := 1.0 if i * dt < at_t else -1.0
+					_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 3.0, "hold_to": Vector2(22.0 * s, 0)})
+					_e.call("pose", dt, "idle", s < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1)
+				for hand in ["LeftHand", "RightHand"]:
+					var hx := (sk.global_transform * sk.get_bone_global_pose(b[hand]).origin - _e.global_position).x
+					if absf(hx + 22.0 * PX_M) > 0.6:
+						wrong.append("%d kl./s, %.1f s, %s: %.2f m" % [fps, at_t, joined, hx])
+	_ok(wrong.is_empty(), "chwyt: ofiara zmienia stronę przy kontakcie i po nim, ręce idą za nią %s" % str(wrong.slice(0, 4)))
+	# kroki słychać dopiero po demaskacji (raport Mimik-AAA etap 1): model nie wysyła ich, póki udaje, i po restarcie
+	var heard := []
+	for hidden in [true, false, true]:
+		_e.call("take_fx")
+		var n := 0
+		for i in 120:
+			_e.call("motion_context", {"disguised": hidden, "lit": 0.0, "grounded": true, "since_reveal": -1.0 if hidden else 6.0})
+			_e.call("pose", DT, "walk", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 95.0)
+			for ev in _e.call("take_fx"):
+				n += int(String(ev["ev"]) == "step")
+		heard.append(n)
+	_ok(heard[0] == 0 and heard[1] >= 3 and heard[2] == 0, "kroki: przebrany i po restarcie milczy, zdemaskowany stąpa %s" % str(heard))
+	_run_since(0.6, 5.0)
+	for i in 30:                                  # bez `trigger`: dołączył w trakcie
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 99.0, "hold_to": Vector2(12, 0)})
+		_e.call("pose", DT, "idle", false, Color.WHITE, 0.0, 1, true, 0.0, 1)
+	late = _hand_y()
+	_ok(late > 0.9 and String(_e.get("_clip")) == "attack", "dołączający w trakcie chwytu: ręce trzymają ofiarę (dłoń %.2f m)" % late)
+	_run_since(0.8, 5.0)
+	var lit_at := INF
+	for i in 24:                                  # zwykły zamach 0,4 s
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "winding": true, "windup_remaining": 0.4 - i * DT, "windup_duration": 0.4,
+				"motion_action": "jab", "hold_to": Vector2(INF, INF)})
+		_e.call("pose", DT, "windup", false, Color.WHITE)
+		if float(_e.get("_flare")) > 0.12:
+			lit_at = minf(lit_at, i * DT)
+	_ok(lit_at < 0.12, "zwykły cios: obwódka od początku zamachu (po %.2f s)" % lit_at)
+
+func _at(bone: String) -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	return sk.global_transform * sk.get_bone_global_pose((_e.get("_b") as Dictionary)[bone]).origin - _e.global_position
+
+## Poza zapowiedzi `action` tuż przed ciosem (0,08 s) i w klatce kontaktu: [dłonie przed ciosem, dłonie w kontakcie], prawa i lewa.
+func _wind(action: String) -> Array:
+	_run_since(1.0, 5.0)
+	var out := []
+	for i in 25:
+		if i == 24:
+			_e.call("trigger", "attack", action)
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0 + i * DT, "winding": i < 24, "windup_remaining": (24 - i) * DT,
+				"windup_duration": 0.4, "motion_action": action, "hold_to": Vector2(INF, INF)})
+		_e.call("pose", DT, "windup" if i < 24 else "idle", false, Color.WHITE)
+		if i in [19, 24]:
+			out.append([_at("RightHand"), _at("LeftHand")])
+	return out
+
+## Odchylenie po trafieniu `zone`: [największy obrót głowy °, największe przesunięcie karku m, największe przestawienie stopy m, środek czaszki najdalej od osi px].
+func _struck(zone: int) -> Array:
+	_run_since(1.2, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var rot0 := sk.get_bone_global_pose(b["Head"]).basis.get_rotation_quaternion()
+	var neck0 := _at("Neck")
+	var feet0 := [_at("LeftFoot"), _at("RightFoot")]
+	_e.call("hit", 1.0, zone)
+	var out := [0.0, 0.0, 0.0, 0.0]
+	for i in 36:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0})
+		_e.call("pose", DT, "idle", false, Color.WHITE)
+		out[0] = maxf(out[0], rad_to_deg(rot0.angle_to(sk.get_bone_global_pose(b["Head"]).basis.get_rotation_quaternion())))
+		out[1] = maxf(out[1], neck0.distance_to(_at("Neck")))
+		out[2] = maxf(out[2], maxf(feet0[0].distance_to(_at("LeftFoot")), feet0[1].distance_to(_at("RightFoot"))))
+		out[3] = maxf(out[3], absf(_at("Head").x) / PX_M)
+	return out
+
+const LIMBS := ["LeftHand", "RightHand", "LeftForeArm", "RightForeArm"]
+
+## Odtwarza ciąg stanów klatka po klatce od `from` do `to` s względem kontaktu i zwraca największy skok dłoni i łokci od `watch` s
+## (px na klatkę ciała, które stoi w miejscu). `state(t)` daje: anim, sp, hold_to i pola zapowiedzi.
+func _steps(fps: int, from: float, to: float, watch: float, state: Callable) -> Array:
+	var dt := 1.0 / fps
+	var last := {}
+	var worst := 0.0
+	var where := ""
+	var struck := false
+	for i in int(round((to - from) * fps)):
+		var t := from + (i + 1) * dt
+		var s: Dictionary = state.call(t)
+		if s.has("strike") and not struck and t > -0.001:
+			struck = true
+			_e.call("trigger", "attack", s["strike"])
+		if s["anim"] == "death" and not bool(_e.get("_dead")):
+			_e.call("die")
+		var ctx := {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "hold_to": Vector2(INF, INF)}
+		ctx.merge(s, true)
+		_e.call("motion_context", ctx)
+		_e.call("pose", dt, s["anim"], s.get("flip", false), Color.WHITE, 0.0, 1, true, 0.0, s.get("sp", 0), false, s.get("v", 0.0), float(s.get("v", 0.0)) * dt)
+		for b in LIMBS:
+			var p := _at(b)
+			if last.has(b) and t > watch and p.distance_to(last[b]) / PX_M > worst:
+				worst = p.distance_to(last[b]) / PX_M
+				where = "%s w %.2f s" % [b, t]
+			last[b] = p
+	return [worst, where]
+
+## Prawdziwy chwyt: przemiana 0,9 s z ofiarą `px` przed nim, kontakt, trzymanie i puszczenie po `free` s.
+func _seize(px: float, free: float, t: float) -> Dictionary:
+	var s := {"anim": "idle", "flip": px < 0.0, "since_reveal": 0.9 + t, "strike": "morph"}
+	if t < -0.001:
+		s.merge({"anim": "windup", "winding": true, "windup_remaining": -t, "windup_duration": 0.9, "motion_action": "morph"}, true)
+	elif t < free:
+		s["sp"] = 1
+	if t < free:
+		s["hold_to"] = Vector2(px, 0)
+	return s
+
+## Nowy model zdemaskowanego, bez żadnej wcześniejszej klatki (dołączający).
+func _fresh() -> void:
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.setup("mimik")
+	_e.call("gear_gone")
+
+func _limit(fps: int) -> float:
+	return 4.0 * 60.0 / fps
+
+func _tip(side: String) -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	var out := Vector3.ZERO
+	for f in ["Index3", "Middle3", "Ring3"]:
+		out += sk.global_transform * sk.get_bone_global_pose(sk.find_bone(sk.get_bone_name((_e.get("_b") as Dictionary)[side + "Hand"]) + f)).origin - _e.global_position
+	return out / 3.0
+
+## Trzymanie przez 0,5 s od klatki obrażeń (t = 0, już policzona): czy palce obu rąk są na tułowiu ofiary. Cios zaczął się wcześniej, więc bez `strike`.
+func _held_on(fps: int, px: float) -> Array:
+	var off := []
+	for i in fps / 2:
+		if i > 0:
+			_steps(fps, float(i - 1) / fps, float(i) / fps, 9.0, func(t: float) -> Dictionary:
+				var s := _seize(px, 9.0, t)
+				s.erase("strike")
+				return s)
+		for side in ["Right", "Left"]:
+			var p := _tip(side)
+			var gap := (px * PX_M - p.x) * signf(px)
+			if gap < -0.1 or gap > (0.25 if i < 3 else 0.22) or absf(p.z) > 0.2 or p.y < 0.8 or p.y > 1.65:      # ciało kończy jeszcze wypad: 0,3 px w pierwszych klatkach
+				off.append("%d px, %s, %d kl./s, klatka %d: %.2f m od osi, wysokość %.2f, bok %.2f" % [int(px), side, fps, i, gap, p.y, p.z])
+	return off
+
+## Nowy model, który przejął pozę ciała kończącego wstawanie (view3d.gd: `Corpse3D.rise`, `take_corpse`), przodem w prawo.
+func _risen(dt: float) -> Node3D:
+	var c: Node3D = preload("res://scripts/corpse3d.gd").new()
+	root.add_child(c)
+	c.build("tech", "side", 11, 1.0, true)
+	c.set_process(false)
+	c.rise(1.0 - dt / 0.75, 0.75 - dt)
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.set("model_path", c.model_path)
+	_e.setup("mimik")
+	_e.take_corpse(c, 1.0)
+	return c
+
+## Przejścia chwytu klatka po klatce (runda 1 krytyka etapu 3): dłonie i łokcie bez skoku, palce na ofierze, zapowiedź jak w grze (przemiana 0,9 s).
+func _transitions() -> void:
+	var bad := []
+	var most := {}                                # scenariusz → największy ruch w px na 1/60 s
+	var note := func(name: String, fps: int, r: Array, k := 1.0) -> void:
+		if not name in most or float(most[name][0]) < float(r[0]) * fps / 60.0:
+			most[name] = [float(r[0]) * fps / 60.0, "%d kl./s" % fps]
+		if float(r[0]) > _limit(fps) * k:
+			bad.append("%s %d kl./s: %.1f px, %s" % [name, fps, r[0], r[1]])
+	for fps: int in [30, 60, 120]:
+		for px: float in [0.0, 3.0, 12.0, 26.0, -12.0, -26.0]:
+			_run_since(0.3, 5.0)
+			note.call("chwyt i puszczenie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary: return _seize(px, 0.5, t)))
+		for px: float in [12.0, 26.0]:
+			_run_since(0.3, 5.0)
+			# ofiara przeskakuje na drugą stronę w jednej chwili, a dłonie mają do niej do 52 px: tu wolno szybciej
+			note.call("zmiana strony z %d px" % int(px), fps, _steps(fps, -0.9, 1.4, 0.4, func(t: float) -> Dictionary: return _seize(px if t < 0.5 else -px, 9.0, t)), 1.8)
+			_fresh()                               # nowy model: na tym samym zostawał klip poprzedniego chwytu
+			_steps(fps, 0.0, 1.0 / fps, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "since_reveal": 99.0, "hold_to": Vector2(px, 0)})
+			_ok(absf(_tip("Right").x - px * PX_M) < 0.25 and absf(_tip("Left").x - px * PX_M) < 0.25 and String(_e.get("_clip")) == "attack",
+					"dołączający, %d px, %d kl./s: trzyma ofiarę od pierwszej klatki" % [int(px), fps])
+			_fresh()
+			note.call("dołączający z %d px" % int(px), fps, _steps(fps, 0.0, 0.8, 0.0, func(_t: float) -> Dictionary: return {"anim": "idle", "sp": 1, "since_reveal": 99.0, "hold_to": Vector2(px, 0)}))
+			_ok(absf(_tip("Right").x - px * PX_M) < 0.25 and absf(_tip("Left").x - px * PX_M) < 0.25, "dołączający, %d px, %d kl./s: trzyma ofiarę" % [int(px), fps])
+			_run_since(0.3, 5.0)
+			note.call("ogłuszony w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "stun"}))
+			_run_since(0.3, 5.0)
+			note.call("śmierć w chwycie z %d px" % int(px), fps, _steps(fps, -0.9, 1.0, 0.3, func(t: float) -> Dictionary: return _seize(px, 9.0, t) if t < 0.4 else {"anim": "death"}))
+			_e.call("revive")
+		# ofiara stopień wyżej albo niżej
+		for y: float in [-16.0, -8.0, 8.0, 16.0]:
+			for dir: float in [1.0, -1.0]:
+				_run_since(0.3, 5.0)
+				note.call("chwyt z 26 px, różnica wysokości %d px" % int(y), fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary:
+					var s := _seize(26.0 * dir, 0.5, t)
+					if s.has("hold_to"):
+						s["hold_to"] = Vector2(26.0 * dir, y)
+					return s))
+		# tuż przed kontaktem chwyta kogoś innego (dwóch graczy)
+		for other: Vector2 in [Vector2(24, 16), Vector2(12, 0), Vector2(20, -16), Vector2(-25, 0)]:
+			_run_since(0.3, 5.0)
+			note.call("inna ofiara tuż przed kontaktem %s" % other, fps, _steps(fps, -0.9, 1.0, -0.5, func(t: float) -> Dictionary:
+				var s := _seize(26.0 if t < -0.034 else other.x, 9.0, t)
+				s["hold_to"] = Vector2(26, 0) if t < -0.034 else other
+				return s), 1.8 if other.x < 0.0 else 1.0)
+		_run_since(0.3, 5.0)
+		note.call("cios i bieg", fps, _steps(fps, -0.4, 0.8, 0.0, func(t: float) -> Dictionary:
+			return {"anim": "windup", "winding": true, "windup_remaining": -t, "windup_duration": 0.4, "motion_action": "jab"} if t < -0.001 else {"anim": "run", "v": 95.0, "strike": "jab"}))
+	_ok(bad.is_empty(), "przejścia chwytu i ciosu, 30–120 kl./s: dłonie i łokcie bez skoku %s" % str(bad.slice(0, 4)))
+	for name: String in most:
+		print("[MIMIC-3D]       %s: do %.1f px na 1/60 s (%s)" % [name, most[name][0], most[name][1]])
+	# palce na ofierze od kontaktu: tułów gracza sięga ok. 0,15 m od osi
+	var off := []
+	for px: float in [0.0, 0.05, -0.05, 3.0]:      # ofiara stoi w nim: ręce obejmują ją z przodu, a nie wiszą
+		for left in [false, true]:
+			if left and px > 1.0:
+				continue                           # serwer odwraca go ku ofierze dalszej niż 0,1 px
+			_run_since(0.3, 5.0)
+			_steps(60, -0.9, 0.4, 9.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t).merged({"flip": left}, true))
+			for side in ["RightHand", "LeftHand"]:
+				var p := _at(side)
+				if absf(p.x) > 0.5 or p.x * (-1.0 if left else 1.0) < 0.0 or p.y < 0.8 or p.y > 1.65:
+					off.append("%.2f px, %s: dłoń %.2f m od osi, wysokość %.2f" % [px, side, p.x, p.y])
+	for px: float in [12.0, -12.0, 20.0, 26.0, -26.0]:
+		_run_since(0.3, 5.0)
+		_steps(60, -0.9, 0.0, 0.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
+		off.append_array(_held_on(60, px))
+	_ok(off.is_empty(), "chwyt: dłonie na tułowiu ofiary od klatki obrażeń, 0–26 px, oba zwroty %s" % str(off.slice(0, 4)))
+	# wstał ze zwłok: ofiarę zna dopiero 0,15 s przed kontaktem, a bywa za jego plecami (runda 3 krytyka etapu 3)
+	off = []
+	bad = []
+	for fps: int in [30, 60, 120]:
+		for px: float in [12.0, -12.0, 26.0, -26.0]:
+			var c := _risen(1.0 / fps)
+			var r := _steps(fps, -float(floori(0.15 * fps + 0.001) + 1) / fps, 0.0, -1.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t).merged({"from_corpse": true}, true))
+			off.append_array(_held_on(fps, px))
+			c.free()
+			print("[MIMIC-3D]       po wstaniu ze zwłok, %d px, %d kl./s: do %.1f px na 1/60 s" % [int(px), fps, float(r[0]) * fps / 60.0])
+			if float(r[0]) > _limit(fps) * (1.8 if px < 0.0 else 1.0):      # za plecami: razem z obrotem całego ciała
+				bad.append("%d px, %d kl./s: %.1f px, %s" % [int(px), fps, r[0], r[1]])
+	_fresh()
+	_ok(off.is_empty(), "wstał ze zwłok: dłonie na ofierze od klatki obrażeń, z przodu i za plecami %s" % str(off.slice(0, 4)))
+	_ok(bad.is_empty(), "wstał ze zwłok: dłonie i łokcie bez skoku %s" % str(bad.slice(0, 4)))
+	# zapowiedź chwytu (przemiana) z ofiarą tuż przy nim i daleko: obie dłonie nisko, żadna nie wchodzi nad hełm jak w zwykłym ciosie
+	var high := 0.0
+	var reach := {}
+	for px: float in [0.5, 3.0, 12.0, 26.0, INF]:
+		for dir: float in [1.0, -1.0]:
+			_run_since(0.3, 5.0)
+			var state := func(t: float) -> Dictionary: return _seize(px * dir, 9.0, t) if is_finite(px) else _seize(dir, 9.0, t).merged({"hold_to": Vector2(INF, INF), "sp": 0}, true)
+			_steps(60, -0.9, -0.5, 9.0, state)
+			for i in 30:
+				_steps(60, -0.5 + i * DT, -0.5 + (i + 1) * DT, 9.0, state)
+				high = maxf(high, maxf(_at("RightHand").y, _at("LeftHand").y))
+			reach["%s%s" % ["pudło" if is_inf(px) else str(int(px)), "" if dir > 0.0 else " w lewo"]] = minf(_at("RightHand").x * dir, _at("LeftHand").x * dir)
+	_ok(high < 22.0 * PX_M - 0.2, "zapowiedź chwytu w grze (przemiana): dłonie nigdy nad hełmem gracza (najwyżej %.2f m)" % high)
+	_ok(reach["26"] > reach["pudło"] + 0.8 and reach["26 w lewo"] > reach["pudło w lewo"] + 0.8, "chwyt z daleka i pudło: dłonie sięgają ofiary tylko wtedy, gdy ją łapie %s" % str(reach))
+	# restart misji w trakcie chwytu: nic z niego nie zostaje
+	_run_since(0.3, 5.0)
+	_steps(60, -0.9, 0.4, 9.0, func(t: float) -> Dictionary: return _seize(26.0, 9.0, t))
+	_ctx(true, 0.0)
+	_e.call("pose", DT, "idle", false, Color.WHITE)
+	var sk: Skeleton3D = _e.get("_sk")
+	var clean := true
+	for side in ["LeftArm", "RightArm", "LeftForeArm", "RightForeArm", "LeftHand", "RightHand"]:
+		clean = clean and sk.get_bone_pose_scale((_e.get("_b") as Dictionary)[side]).is_equal_approx(Vector3.ONE)
+	_ok(clean and is_zero_approx(float(_e.get("_hold_w"))) and (_e.get("_hold_k") as Dictionary).is_empty(), "restart w chwycie: ręce od razu zwykłej długości, chwyt wyzerowany")
+
+func _bend(a: String, m: String, e: String) -> float:
+	return rad_to_deg((_at(m) - _at(a)).angle_to(_at(e) - _at(m)))
+
+## Walka (raport Mimik-AAA etap 3).
+func _fight() -> void:
+	var jab := _wind("jab")
+	var tall := 22.0 * PX_M
+	# gracz rysuje się zawsze nad wrogiem, więc zapowiedź zwykłego ciosu ma wystawać ponad jego hełm
+	_ok(jab[0][0].y > tall + 0.1 and jab[0][1].y < 1.5, "zwykły cios: jedna dłoń ponad hełmem gracza (%.2f m), druga niżej (%.2f m)" % [jab[0][0].y, jab[0][1].y])
+	_ok(jab[1][0].x > 0.6 and jab[1][0].y < 1.6, "zwykły cios: w kontakcie dłoń przed ciałem na tułowiu ofiary (%.2f m, wysokość %.2f m)" % [jab[1][0].x, jab[1][0].y])
+	# palce: po przemianie szpony
+	_run_since(0.6, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var fold := func(side: String) -> float:
+		var pt := []
+		for s in ["1", "2", "3"]:
+			pt.append(sk.get_bone_global_pose(sk.find_bone(sk.get_bone_name((_e.get("_b") as Dictionary)[side + "Hand"]) + "Middle" + s)).origin)
+		return rad_to_deg((pt[1] - pt[0]).angle_to(pt[2] - pt[1]))
+	_ok(fold.call("Right") > 30.0 and fold.call("Left") > 30.0, "po przemianie palce zgięte w szpony (%.0f° i %.0f°)" % [fold.call("Right"), fold.call("Left")])
+	# chwyt: z bliska łokcie zgięte, dłonie na różnych wysokościach
+	for px: float in [12.0, -12.0, 26.0, -26.0]:
+		for i in 40:
+			_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "hold_to": Vector2(px, 0)})
+			_e.call("pose", DT, "idle", px < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1)
+		var bend := minf(_bend("LeftArm", "LeftForeArm", "LeftHand"), _bend("RightArm", "RightForeArm", "RightHand"))
+		_ok((bend > 25.0 or absf(px) > 20.0) and _at("RightHand").y - _at("LeftHand").y > 0.2, "chwyt z %d px: łokcie zgięte (%.0f°), dłonie na różnej wysokości (%.2f m)" % [
+				int(px), bend, _at("RightHand").y - _at("LeftHand").y])
+	# zryw zaraz po przemianie: nogi robią kroki, gdy ręce kończą jeszcze gest
+	for fps: int in [30, 60, 120]:
+		var dt := 1.0 / fps
+		_run_since(0.5, 5.0)
+		_e.call("trigger", "attack", "morph")
+		var span := {"LeftFoot": Vector2(INF, -INF), "RightFoot": Vector2(INF, -INF)}
+		for i in int(0.5 * fps):
+			_e.global_position.x += 110.0 * PX_M * dt
+			_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 0.9 + i * dt, "hold_to": Vector2(INF, INF)})
+			_e.call("pose", dt, "run", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 110.0, 110.0 * dt)
+			for f in span:
+				var x := _at(f).x - _at("Hips").x
+				span[f] = Vector2(minf(span[f].x, x), maxf(span[f].y, x))
+		_ok(span.values().all(func(v: Vector2) -> bool: return v.x < -0.2 and v.y > 0.2) and absf(span["LeftFoot"].y - span["RightFoot"].y) < 0.09,
+				"zryw po przemianie, %d kl./s: obie nogi stawiają równe kroki przed ciałem i za nim %s" % [fps, span.values()])
+	_e.global_position.x = 0.0
+	# trafienia
+	var body := _struck(0)
+	var head := _struck(1)
+	var heavy := _struck(2)
+	_ok(head[0] > body[0] + 8.0 and body[1] > head[1] * 1.3, "trafienie w głowę szarpie głową (%.0f° i %.0f°), w tułów — tułowiem (%.2f i %.2f m)" % [head[0], body[0], body[1], head[1]])
+	_ok(heavy[1] > body[1] * 1.2 and heavy[2] > 0.08 and body[2] < 0.03, "mocne trafienie odrzuca dalej (%.2f m) i cofa stopę (%.2f m)" % [heavy[1], heavy[2]])
+	_ok(maxf(maxf(body[3], head[3]), heavy[3]) <= 6.0, "trafiony: głowa zostaje w strefie trafień (najdalej %.1f px od środka)" % maxf(maxf(body[3], head[3]), heavy[3]))
+	_ok(int((preload("res://scripts/enemy_defs.gd").DEFS["mimik"]["death_fx"] as Dictionary)["gibs"]) <= 4, "śmierć: szczątki nie zasłaniają padającego ciała")
+
+## Zabity po przemianie: przedramiona, nakładka i leżący plecak zostają (do etapu 1 śmierć cofała przemianę w jednej klatce).
+func _death() -> void:
+	_run_since(1.5, 0.0)
+	var arm := _forearm()
+	_e.call("die")
+	for i in 30:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 1.5})
+		_e.call("pose", DT, "death", false, Color.WHITE)
+	var mats: Array = _e.get("_morph_mats")
+	_ok(absf(_forearm() / arm - 1.0) < 0.03 and is_equal_approx(float((mats[0] as ShaderMaterial).get_shader_parameter("amount")), 1.0) and not _gear_mesh("backpack").visible,
+			"śmierć: zwłoki zostają po przemianie (przedramię ×%.2f)" % (_forearm() / arm))
+	_ok(is_zero_approx(float(_e.get("_flare"))) and not _light_on(), "śmierć: obwódka i światło gasną")
+	# zabity w chwycie z 26 px: wydłużone ręce kurczą się płynnie, nie w jednej klatce (runda 3 krytyka, P2)
+	_e.call("revive")
+	_run_since(0.6, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var last := {}
+	var jump := 0.0
+	var reach := 0.0
+	for i in 70:
+		if i == 30:
+			_e.call("die")
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 5.0, "hold_to": Vector2(26, 0) if i < 30 else Vector2(INF, INF)})
+		_e.call("pose", DT, "idle" if i < 30 else "death", false, Color.WHITE, 0.0, 1, true, 0.0, 1 if i < 30 else 0)
+		for hand in ["LeftHand", "RightHand"]:
+			var at := sk.global_transform * sk.get_bone_global_pose(b[hand]).origin
+			if i >= 30:
+				jump = maxf(jump, at.distance_to(last[hand]))
+			else:
+				reach = at.x - _e.global_position.x
+			last[hand] = at
+	_ok(reach > 1.5 and jump < 0.2 and sk.get_bone_pose_scale(b["LeftArm"]).is_equal_approx(Vector3.ONE), "śmierć w chwycie: ręce wracają płynnie (z %.2f m, najwięcej %.2f m na klatkę)" % [reach, jump])
+
+## Wstał z ziemi (zwłoki, powalony): od pierwszej klatki bez broni, a stojący wciąż ją upuszcza.
+func _from_ground() -> void:
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.setup("mimik")
+	var seen := false
+	for i in 5:                                   # model stoi ukryty, póki leżące ciało udaje zwłoki
+		_e.call("motion_context", {"disguised": true, "from_corpse": true, "lit": 0.0, "grounded": true})
+		_e.call("pose", DT, "idle", false, Color.WHITE)
+	var before := root.get_children()             # broń upuszczona wcześniej w tym teście jeszcze leży
+	for i in 40:
+		_e.call("motion_context", {"disguised": false, "from_corpse": true, "lit": 0.0, "grounded": true, "since_reveal": 0.6 + i * DT})
+		_e.call("pose", DT, "windup", false, Color.WHITE)
+		var g: Node3D = _e.get("_carry_gun")
+		seen = seen or (g != null and is_instance_valid(g) and g.visible)
+	for n in root.get_children():
+		seen = seen or (not n in before and n != _e and n != _e.get("_gear_drop"))              # broń upuszczona do świata
+	_ok(not seen, "wstał z ziemi: broń nie pojawia się w dłoniach")
+
 func _go() -> void:
 	await process_frame
 	# przebrany, ciemno
@@ -217,6 +705,7 @@ func _go() -> void:
 	var lit := _run(4.0, true, 1.0)
 	_ok(lit > 0.8, "w snopie oddycha głęboko (klatka %.2f°)" % lit)
 	_ok(_eyes_visible(), "w snopie: połysk oczu")
+	_ok(_eye_gap() < 0.015, "w snopie: połysk siedzi w gałkach ocznych (%.0f mm od siatki)" % (_eye_gap() * 1000.0))
 	_cost_vs_player(dark_cost, _mesh_cost(_e))
 	var face_lit := _face_dir()
 	_ok(face_lit.z < face_dark.z - 0.3 and face_lit.y < face_dark.y, "w snopie: twarz odwrócona od kamery i opuszczona (z %.2f → %.2f, y %.2f → %.2f)" % [face_dark.z, face_lit.z, face_dark.y, face_lit.y])
@@ -249,8 +738,8 @@ func _go() -> void:
 	var amount := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else 0.0
 	var skin := false
 	for m in mats:
-		skin = skin or float((m as ShaderMaterial).get_shader_parameter("skin")) > 0.5
-	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: nakładka na skórze (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
+		skin = skin or int((m as ShaderMaterial).get_shader_parameter("mat_role")) == 1
+	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: sina skóra z żyłami w materiale skóry (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
 	var eye_s := ((_e.get("_eyes") as Array)[0] as Node3D).scale.x
 	_ok(eye_s > 1.7, "przemiana: oczy większe (×%.2f)" % eye_s)
 	_audit_revealed()
@@ -293,5 +782,12 @@ func _go() -> void:
 			"restart: przedramiona i plecak wracają, leżący plecak znika")
 	var amount2 := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else -1.0
 	_ok(is_zero_approx(amount2), "restart: bez nakładki przemiany")
+	_glow()
+	_hold()
+	_fight()
+	_transitions()
+	_death()
+	_from_ground()
+	_ok(_errors.list.is_empty(), "bez błędów skryptu %s" % [_errors.list.slice(0, 3)])
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
