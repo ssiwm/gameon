@@ -701,6 +701,10 @@ func _death() -> void:
 	var shelf: Vector2 = _nest[5].global_position + Vector2(0.0, 20.0)
 	var body := _shelf(shelf)
 	await _frames(_in(0.2))
+	shelf = _nest[5].global_position + Vector2(0.0, 20.0)          # lata, jak chce: kładka znów dokładnie pod nią
+	body.global_position = shelf
+	await physics_frame
+	await physics_frame
 	var floor_y: float = -(_p.global_position.y) * PX
 	var last := {}
 	for e in _nest:
