@@ -25,6 +25,7 @@ var sync_t := 0.0
 var cand: Node2D = null      ## najbliższy leżący, ostatnio wypatrzony
 var lair := Vector2.ZERO     ## dokąd ciągnie ofiarę (wybierane przy porwaniu: daleko od żywych graczy)
 var warn_t := 0.0            ## s do następnego cichego sygnału tropienia (`voice.warn`)
+var _empty_t := 0.0          ## s w ukryciu bez leżącego w zasięgu węchu (`wants_out`)
 
 func cfg() -> Dictionary:
 	return e._def.get("devour", {}) as Dictionary
@@ -38,6 +39,10 @@ func reset() -> void:
 	cand = null
 	scan_t = 0.0
 	_hide()
+
+## Ukryty, który przez `devour.leave` s nie czuje krwi, odchodzi: inaczej do końca misji zajmował miejsce elity i grupy wędrowców, choć nikt go nie widział.
+func wants_out() -> bool:
+	return e._sp == 2 and _empty_t >= float(cfg().get("leave", INF))
 
 ## Zamaskowany: niewidoczny i nietrafialny (replikowane przez `_sp`).
 func is_hidden() -> bool:
@@ -89,6 +94,7 @@ func tick_special(delta: float) -> bool:
 		scan_t = 0.25
 		cand = _find_prey(float(c.get("sense", 520.0)))
 	if cand != null and is_instance_valid(cand) and _free_prey(cand):
+		_empty_t = 0.0
 		var d: Vector2 = cand.global_position - e.global_position
 		if absf(d.x) <= float(c.get("grab_r", 14.0)) and absf(d.y) <= 26.0:
 			_take(cand, c)
@@ -99,6 +105,7 @@ func tick_special(delta: float) -> bool:
 			_warn(delta)
 	else:
 		cand = null
+		_empty_t += delta
 		e.velocity.x = move_toward(e.velocity.x, 0.0, 400.0 * delta)
 	e._apply_gravity(delta)
 	e._slide()
@@ -174,6 +181,7 @@ func _reveal(sp: int) -> void:
 
 func _hide() -> void:
 	e._sp = 2
+	_empty_t = 0.0
 	_hid_at = LagComp.now()
 	e.apply_hidden()
 	e.winding = false

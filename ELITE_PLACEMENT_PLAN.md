@@ -29,7 +29,7 @@ Kontynuacja `ENEMY_PLAN.md` F4. Elity są w kodzie od 1.7.253–1.7.261, ale gra
 ## Etapy
 
 ### E0 — pomiar
-- Zdarzenie `elite`: `what` = `spawn` / `wake` / `kill`, `kind`, `src` (`map`, `director`, `finale`, `dev`), `pos`, `hp`, `max_hp`. Przy `kill` także `by`, `weapon`, `after` (s od przebudzenia) i `dmg` (źródło → obrażenia).
+- Zdarzenie `elite`: `what` = `spawn` / `wake` / `kill` / `leave` (ukryty Żerca odszedł po 90 s, od 1.7.1069), `kind`, `src` (`map`, `director`, `finale`, `dev`), `pos`, `hp`, `max_hp`. Przy `kill` także `by`, `weapon`, `after` (s od przebudzenia) i `dmg` (źródło → obrażenia).
 - `mission_start.elites` i `mission_end.elites`: stan elit na mapie (także przeżyłych, z HP).
 - `mission_end.director`: sekundy fazy celu, w których odliczanie blokował każdy warunek (`relax`, `breath`, `stress`, `groups`; warunki mogą się nakładać), `open` (odliczanie szło), `no_spot`, `spawns`.
 
