@@ -7113,7 +7113,7 @@ func _moth_aim(delta: float) -> void:
 			_moth_lay = _moth_lay.normalized() if _moth_lay.length() > 0.1 else Vector3(cos(own * TAU), 0.0, sin(own * TAU))
 		fwd = _moth_lay
 		up = Vector3.UP * _moth_back
-		quick = 18.0
+		quick = 22.0 * smoothstep(-0.01, 0.08, _dead_t - _moth_settle())          # bez szarpnięcia przy przejściu z wirowania
 	elif _inv_w > 0.5:
 		# po drgnięciu ustawia się trochę inaczej
 		var n := floorf(_t / lerpf(MOTH_TWITCH.x, MOTH_TWITCH.y, _moth_own[3]) + _moth_own[4])
