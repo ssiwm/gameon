@@ -663,7 +663,7 @@ ROBE = {
         "leg_y": (0.42, 0.50),
         "strap_red": (0.085, 0.115),
         "strap_warm": (0.13, 0.17),          # siniaki na łokciach są czerwone, ale chłodniejsze od rzemieni
-        "orb": (0.108, 1.315, 1.425, 0.050),         # kula na piersi: od tego x, dół, góra, pół szerokości z
+        "orb": (0.120, 1.3707, -0.0065, 0.0440),     # kula na piersi: środek i promień (siatka odchyla się od sfery < 1 mm); to samo w SPEC `wounds.skip_ball`
         "skin": (0.40, 0.22),                # chropowatość: podstawa i przyrost we wnękach
         "cloth": 0.90,
         "strap": 0.60,
@@ -700,7 +700,7 @@ def robe_masks(kind, img, covered, lin):
     foot = 1.0 - step(0.085, 0.105, y)
     low = low * (1.0 - np.maximum(leg, foot))
     strap = step(*r["strap_red"], red) * step(*r["strap_warm"], warm) * (1.0 - low) * (1.0 - hood) * (1.0 - foot) * (1.0 - face)
-    glass = ((x > r["orb"][0]) & (y > r["orb"][1]) & (y < r["orb"][2]) & (np.abs(z) < r["orb"][3]) & (warm < 0.035)).astype(np.float32)
+    glass = ((x - r["orb"][0]) ** 2 + (y - r["orb"][1]) ** 2 + (z - r["orb"][2]) ** 2 < r["orb"][3] ** 2).astype(np.float32)
     charm = step(0.4, 0.6, trinket)
     mouth = face * pink
 

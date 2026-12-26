@@ -3,19 +3,19 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ch6waki8rqaxm"
-path.s3tc="res://.godot/imported/kaplan_Image_1.jpg-8fac0d3f0b4db1bab71c1c26e2935b2f.s3tc.ctex"
+path.bptc="res://.godot/imported/kaplan_Image_1.jpg-8fac0d3f0b4db1bab71c1c26e2935b2f.bptc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "6787dd6b336f35a6f6c086edeb13fce2"
+"md5": "41077b2bb697b90c9b5eb7b4a7b581ca"
 }
 
 [deps]
 
 source_file="res://art/enemy3d/kaplan_Image_1.jpg"
-dest_files=["res://.godot/imported/kaplan_Image_1.jpg-8fac0d3f0b4db1bab71c1c26e2935b2f.s3tc.ctex"]
+dest_files=["res://.godot/imported/kaplan_Image_1.jpg-8fac0d3f0b4db1bab71c1c26e2935b2f.bptc.ctex"]
 
 [params]
 

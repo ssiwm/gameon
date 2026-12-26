@@ -1,6 +1,6 @@
 extends SceneTree
 ## Skóra i szata Kapłana w widoku 3D (raport Kaplan-AAA etap 3):
-##  - mapa materiałów (`tools/enemy_skin.py: paint_robe`): szata, skóra i ozdoby osobno, matowa szata przy wilgotnej skórze;
+##  - mapa materiałów (`tools/enemy_skin.py: paint_robe`): szata, skóra i ozdoby osobno (połysk sprawdza `bake_enemy_ao.py --check`);
 ##  - rana w miejscu trafienia i na skórze albo szacie w spoczynku, marszu, krzyku, wezwaniu, leczeniu i na zwłokach, w obu zwrotach,
 ##    także na dole szaty, który niosą sprężyny;
 ##    nigdy na kościach u pasa ani na kuli;
@@ -17,7 +17,8 @@ const DT := 1.0 / 60.0
 const EDGE := 7.0                           ## px: brzeg hitboxa — tam widok podaje punkt trafienia
 const NEAR := 0.03                          ## m modelu: najwyżej tyle rana w bok od toru kuli, jeśli tor przechodzi przez ciało
 const DEEP := 0.12                          ## m modelu: najwyżej tyle rana za pierwszą ścianką na torze kuli (grubość fałdy, bok ręki); plecy leżą dalej
-const ORB := AABB(Vector3(0.10, 1.30, -0.06), Vector3(0.3, 0.14, 0.12))      ## m modelu: kula na piersi
+const ORB := Vector3(0.120, 1.3707, -0.0065)      ## m modelu: środek kuli na piersi
+const ORB_R := 0.0440                       ## m modelu: jej promień z zapasem 1 mm
 const TRINKET := ["skull_1", "skull_2", "bone_1", "bone_2"]
 
 class Errors extends Logger:
@@ -157,11 +158,11 @@ func _tris(e: Node3D) -> PackedInt32Array:
 		_idx = (e.get("_mesh") as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
 	return _idx
 
-## Czy wierzchołek należy do ozdoby: niosą go głównie kości ozdób u pasa albo leży na kuli na piersi.
-func _on_trinket(e: Node3D, v: int) -> bool:
+## Ozdoba pod wierzchołkiem: 3 = niosą go głównie kości ozdób u pasa, 1 = leży na kuli na piersi, 0 = ciało albo szata. Ścianka należy do ozdoby od sumy 3.
+func _on_trinket(e: Node3D, v: int) -> int:
 	var data: Dictionary = e.call("_wound_data")
-	if ORB.has_point((data["rest"] as PackedVector3Array)[v]) and _b(e, v) > 0.055 and _b(e, v) < 0.125:
-		return true
+	if (data["rest"] as PackedVector3Array)[v].distance_to(ORB) < ORB_R:
+		return 1
 	var bones: PackedInt32Array = data["bones"]
 	var weights: PackedFloat32Array = data["weights"]
 	@warning_ignore("integer_division")
@@ -172,7 +173,7 @@ func _on_trinket(e: Node3D, v: int) -> bool:
 		var k := bones[j]
 		var bone := String(skin.get_bind_name(k)) if skin.get_bind_bone(k) < 0 else (e.get("_sk") as Skeleton3D).get_bone_name(skin.get_bind_bone(k))
 		sum += weights[j] if bone in TRINKET else 0.0
-	return sum > 0.5
+	return 3 if sum > 0.5 else 0
 
 func _process(_delta: float) -> bool:
 	_frames += 1
@@ -227,10 +228,19 @@ func _material() -> void:
 			parts["brzuch"].append(_b(e, v))
 		elif bone.begins_with("hem_") and p.y > 0.3:
 			parts["szata"].append(_b(e, v))
+	var ball := []
+	var idx := _tris(e)
+	for t in range(0, idx.size(), 3):
+		var mid := (_uv(e, idx[t]) + _uv(e, idx[t + 1]) + _uv(e, idx[t + 2])) / 3.0
+		var far := [rest[idx[t]].distance_to(ORB), rest[idx[t + 1]].distance_to(ORB), rest[idx[t + 2]].distance_to(ORB)]
+		if float(far.max()) < ORB_R:
+			ball.append(_b_at(mid))
 	var share := func(list: Array, lo: float, hi: float) -> float:
 		return list.filter(func(b: float) -> bool: return b >= lo and b <= hi).size() / maxf(list.size(), 1.0)
 	var got := [share.call(parts["kaptur"], 0.0, 0.045), share.call(parts["szata"], 0.0, 0.045), share.call(parts["brzuch"], 0.15, 1.0), share.call(parts["ramiona"], 0.15, 1.0), share.call(parts["ozdoby"], 0.055, 0.125)]
 	_ok(got.min() > 0.85, "materiał: kaptur %.2f i szata %.2f to tkanina, brzuch %.2f i ręce %.2f skóra, kości u pasa %.2f bez ran" % got)
+	var glass: float = share.call(ball, 0.055, 0.125)
+	_ok(ball.size() > 80 and glass > 0.95, "materiał: cała kula na piersi to szkło (%.2f z %d ścianek)" % [glass, ball.size()])
 	e.free()
 
 func _shader() -> void:
@@ -300,7 +310,7 @@ func _moves(flip: bool) -> void:
 ## kościach u pasa ani na kuli.
 func _places(flip: bool) -> void:
 	var sgn := -1.0 if flip else 1.0
-	for pose: String in ["idle", "walk", "summon", "death"]:
+	for pose: String in ["idle", "walk", "summon", "ritual", "bless", "death"]:
 		var tag := "%s %s" % [pose, "w lewo" if flip else "w prawo"]
 		var e := _make()
 		_go(e, "idle", 0.5, flip)
@@ -310,6 +320,15 @@ func _places(flip: bool) -> void:
 			"summon":
 				for f in 60:
 					_step(e, "windup", flip, 0.0, {"winding": true, "windup_duration": 1.2, "windup_remaining": 1.2 - f * DT, "motion_action": "summon", "sp": 2})
+			"ritual":                                    # krzyk i leczenie odsłaniają pierś przy kuli
+				for f in 42:
+					_step(e, "windup", flip, 0.0, {"winding": true, "windup_duration": 0.7, "windup_remaining": 0.7 - f * DT, "motion_action": "ritual", "sp": 1})
+				e.trigger("attack", "ritual")
+				_go(e, "idle", 0.2, flip)
+			"bless":
+				e.trigger("attack", "bless")
+				for f in 24:
+					_step(e, "idle", flip, 0.0, {"heal_left": 0.6 - f * DT})
 			"death":
 				e.die(sgn)
 				e.corpse_hold = 60.0
@@ -319,10 +338,10 @@ func _places(flip: bool) -> void:
 		var scale: float = e.get("_scale")
 		var charm := PackedByteArray()
 		for v in skin.size():
-			charm.append(int(_on_trinket(e, v)))
+			charm.append(_on_trinket(e, v))
 		var faces := PackedVector3Array()                # sama siatka bez ozdób: pierwsza ścianka od kamery na torze kuli
 		for t in range(0, _tris(e).size(), 3):
-			if charm[_idx[t]] + charm[_idx[t + 1]] + charm[_idx[t + 2]] == 0:
+			if charm[_idx[t]] + charm[_idx[t + 1]] + charm[_idx[t + 2]] < 3:
 				faces.append_array([skin[_idx[t]], skin[_idx[t + 1]], skin[_idx[t + 2]]])
 		var shell := TriangleMesh.new()
 		shell.create_from_faces(faces)
@@ -366,7 +385,7 @@ func _places(flip: bool) -> void:
 			for k in 3:
 				at += _uv(e, own[0][k]) * float(own[1][k])
 			var b := _b_at(at)
-			charms += int(charm[own[0][0]] + charm[own[0][1]] + charm[own[0][2]] == 3)
+			charms += int(charm[own[0][0]] > 0 and charm[own[0][1]] > 0 and charm[own[0][2]] > 0)
 			if b >= 0.045 and b <= 0.15:                    # brzeg barw: widać ją, gdy w jej promieniu jest skóra albo tkanina
 				var clear := 0
 				for v in skin.size():

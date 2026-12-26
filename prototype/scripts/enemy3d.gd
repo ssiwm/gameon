@@ -231,9 +231,9 @@ const SPEC := {
 		# z dłoni: zimne w wezwaniu, zielone w leczeniu; `no_flare` — klipy bez obwódki ciosu, bo nikogo nie ranią
 		"gesture_eyes": {"ritual": [1.25, Color(1.0, 0.16, 0.05)], "summon": [0.3, Color(1.0, 0.45, 0.15)]}, "no_flare": ["summon", "summon_break", "mend"],
 		"hand_light": {"range": 2.4, "energy": 3.0, "cold": Color(0.60, 0.80, 1.0), "heal": Color(0.34, 1.0, 0.48)},
-		# etap 3: rany w ciele i w szacie (`cloth`, `body_wounds.gd`), nigdy na ozdobach (`skip`: kości z wagami tych kości, `skip_box`: kula na piersi, `face`: tak daleko, m modelu, szuka trójkąta na torze kuli — `_face_spot`); wilgotna skóra przy matowej
+		# etap 3: rany w ciele i w szacie (`cloth`, `body_wounds.gd`), nigdy na ozdobach (`skip`: kości z wagami tych kości, `skip_ball`: kula na piersi, środek i promień, `face`: tak daleko, m modelu, szuka trójkąta na torze kuli — `_face_spot`); wilgotna skóra przy matowej
 		# szacie z mapy `enemy_skin.py: paint_robe`; `hit_zones` jak u Wołka i Rzeźnika, bez zmiany obrażeń i ogłuszenia
-		"wounds": {"pinned": true, "skinned": true, "ragged": true, "cloth": true, "skip": ["skull_", "bone_"], "skip_box": AABB(Vector3(0.105, 1.31, -0.055), Vector3(0.3, 0.12, 0.11)), "flexed": true, "tight": 30.0, "face": 0.10, "step": 2, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.0, 0.7], "drip": [1.6, 3.0, 1.2]},
+		"wounds": {"pinned": true, "skinned": true, "ragged": true, "cloth": true, "skip": ["skull_", "bone_"], "skip_ball": [Vector3(0.120, 1.3707, -0.0065), 0.0440], "flexed": true, "tight": 30.0, "face": 0.10, "step": 2, "r": 0.05, "grow": 0.35, "low": [0.15, 0.40], "breath": [1.0, 0.7], "drip": [1.6, 3.0, 1.2]},
 		"hit_zones": {"head": [26.0, 14.0, 0.50], "heavy": [1.5, 0.16, 0.60]}, "wet": [0.55, 0.32, 0.8, 1.2], "sheen": 0.022,
 		"back_faces": true, "corpse_hold": 6.0, "ao_strength": 0.45, "heft": 0.6, "body_motion": true, "springs": [["skull_1", "skull_2", 1.0, 0.2, 1.0, 0.095], ["bone_1", "bone_2", 1.0, 0.2, 1.0, 0.12]],
 		"skirt": {"name": "hem", "count": 8, "spring": [3.0, 0.1, 0.5, 0.23], "legs": [0.05, 0.045]},
@@ -5663,20 +5663,22 @@ func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, to
 	var idx: PackedInt32Array = data["tri_idx"]
 	var weld: PackedInt32Array = data["weld"]
 	var from := hit_w + toward * 8.0
-	var seen := {}
+	var seen := PackedByteArray()
+	@warning_ignore("integer_division")
+	seen.resize(idx.size() / 3)
 	var at := {}
 	var out := {}
 	var best := -INF
 	var todo := []                                 # [miejsce siatki (`weld`), głębia ku kamerze]: od najlepszych próbek po siatce wokół toru
-	var asked := {}
-	var tried := {}
+	var asked := PackedByteArray()
+	asked.resize(weld.size())
 	for i in picks.size():
 		var d: Vector3 = spots[i] - hit_w
 		var lat := (d - toward * d.dot(toward)).length()
 		var place := weld[int(picks[i][1])]
-		if lat < wide and not asked.has(place):
+		if lat < wide and not asked[place]:
 			todo.append([place, d.dot(toward)])
-			asked[place] = true
+			asked[place] = 1
 	todo.sort_custom(func(a: Array, b: Array) -> bool: return float(a[1]) > float(b[1]))      # od strony kamery: po pierwszym trafieniu dalsze ścianki odpadają
 	var n := -1
 	while n + 1 < todo.size():
@@ -5685,21 +5687,18 @@ func _face_spot(data: Dictionary, picks: Array, spots: Array, hit_w: Vector3, to
 			continue
 		for k in range(first[todo[n][0]], first[todo[n][0] + 1]):
 			var t := of[k]
-			if tried.has(t):                       # ten sam trójkąt widać z trzech rogów
+			if seen[t / 3]:                        # ten sam trójkąt widać z trzech rogów
 				continue
-			tried[t] = true
-			if seen.has(t):
-				continue
-			seen[t] = true
+			seen[t / 3] = 1
 			for c in 3:
 				if not at.has(idx[t + c]):
 					at[idx[t + c]] = _slot_point(idx[t + c], data, slots)
 				var place := weld[idx[t + c]]
-				if not asked.has(place):
+				if not asked[place]:
 					var side: Vector3 = at[idx[t + c]] - hit_w
 					var lat := (side - toward * side.dot(toward)).length()
 					if lat < wide:
-						asked[place] = true
+						asked[place] = 1
 						todo.append([place, side.dot(toward)])
 			var hit: Variant = Geometry3D.ray_intersects_triangle(from, -toward, at[idx[t]], at[idx[t + 1]], at[idx[t + 2]])
 			if hit == null or (hit as Vector3 - hit_w).dot(toward) <= best:
@@ -5777,7 +5776,7 @@ func _wound_data() -> Dictionary:
 			if bone_name.begins_with(prefix):
 				skip[b] = true
 	var every := int((_spec.get("wounds", {}) as Dictionary).get("step", WOUND_STEP))
-	var skip_box: AABB = (_spec.get("wounds", {}) as Dictionary).get("skip_box", AABB())      # ozdoba bez własnej kości (kula na piersi): rana na ciele za nią
+	var ball: Array = (_spec.get("wounds", {}) as Dictionary).get("skip_ball", [Vector3.ZERO, 0.0])      # ozdoba bez własnej kości (kula na piersi, [środek, promień] w m modelu): rana na ciele za nią
 	var skull := []                                # czaszka i żuchwa zostają w jednym kawałku: ich środek i promień mierzy `_skull_spot`
 	for b in skin.get_bind_count():
 		var bone := skin.get_bind_bone(b) if skin.get_bind_bone(b) >= 0 else _sk.find_bone(skin.get_bind_name(b))
@@ -5785,14 +5784,14 @@ func _wound_data() -> Dictionary:
 			skull.append(b)
 	var trinket := PackedByteArray()               # wierzchołki ozdób
 	trinket.resize(verts.size())
-	for i in verts.size() if not skip.is_empty() or skip_box.has_volume() else 0:
+	for i in verts.size() if not skip.is_empty() or float(ball[1]) > 0.0 else 0:
 		var heavy := i * nb
 		for j in range(i * nb + 1, i * nb + nb):
 			if weights[j] > weights[heavy]:
 				heavy = j
-		trinket[i] = int(skip.has(bones[heavy]) or skip_box.has_point(verts[i]))
+		trinket[i] = 1 if skip.has(bones[heavy]) else 2 * int(verts[i].distance_to(ball[0]) < float(ball[1]))
 	for i in verts.size():
-		if i % every != 0 or steel.has_point(uvs[i]) or trinket[i] == 1:
+		if i % every != 0 or steel.has_point(uvs[i]) or trinket[i] > 0:
 			continue
 		var top := 0
 		for j in range(1, nb):
@@ -5901,7 +5900,8 @@ func _wound_data() -> Dictionary:
 		first.resize(verts.size() + 1)
 		var plain := PackedInt32Array()
 		for t in range(0, idx.size() - 2, 3):
-			if not (trinket[idx[t]] or trinket[idx[t + 1]] or trinket[idx[t + 2]]):
+			var kinds := [trinket[idx[t]], trinket[idx[t + 1]], trinket[idx[t + 2]]]
+			if not kinds.has(1) and kinds.count(2) < 3:      # brzeg kuli (część rogów na piersi) zostaje: bez niego wokół kuli byłaby dziura na wylot
 				plain.append(t)
 				for k in 3:
 					first[weld[idx[t + k]] + 1] += 1
