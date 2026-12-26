@@ -884,6 +884,16 @@ func _t_captions() -> void:
 	var capped: bool = c.lines().size() == Captions.MAX_LINES
 	c.tick(Captions.LIFE_S + 0.1)
 	var expired: bool = c.lines().is_empty()
+	# strzały nie zdejmują z ekranu ważniejszego napisu; ważny wypycha najmniej ważny, a strzał przy samych ważnych nie wchodzi
+	c.push("[Shriek]", Vector2.ZERO, 3, Vector2.ZERO)
+	for i in 5:
+		c.push("[Gunfire %d]" % i, Vector2.ZERO, 1, Vector2.ZERO)
+	var texts := func() -> Array: return c.lines().map(func(x: Dictionary) -> String: return String(x["text"]))
+	var kept: bool = texts.call() == ["[Shriek]", "[Gunfire 2]", "[Gunfire 3]", "[Gunfire 4]"]
+	for i in 3:
+		c.push("[Roar %d]" % i, Vector2.ZERO, 3, Vector2.ZERO)
+	kept = kept and not c.push("[Gunfire 9]", Vector2.ZERO, 1, Vector2.ZERO) and texts.call() == ["[Shriek]", "[Roar 0]", "[Roar 1]", "[Roar 2]"]
+	check("napisy dźwięków: strzały nie wypychają krzyku (%s)" % str(texts.call()), kept)
 	check("napisy dźwięków: kierunek i „far” (%s), odświeżenie (%s), limit %d linii (%s), wygasanie (%s)" % [str(dir_ok), str(refreshed), Captions.MAX_LINES, str(capped), str(expired)],
 		dir_ok and refreshed and capped and expired)
 
