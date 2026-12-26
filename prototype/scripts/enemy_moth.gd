@@ -16,6 +16,7 @@ const Sight := preload("res://scripts/sight.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
+const Pickup := preload("res://scripts/pickup.gd")
 
 const MOTH_SEEK_R := 420.0           ## z tej odległości ćma widzi światło
 const BURN_R := 8.0                  ## krąży przy płomieniu (flara, ogień) tak blisko — bez obrażeń, zabija tylko cios wręcz
@@ -33,6 +34,9 @@ const FLUTTER_NOISE := 0.7           ## hałas trzepotu jednej ćmy na latarce [
 const FLUTTER_CAP := 4.0             ## …ale od tylu ćm na latarce więcej już nie hałasuje (cały rój: 2,8 zdarzenia na s, nie 8,4)
 const DUST_R := 40.0                 ## ćma zabita tak blisko gracza wybucha pyłem…
 const DUST_NOISE := 6.0              ## …a kaszel słychać jak okrzyk bólu (NoiseMgr.N_HURT)
+const LOOT_SIDE := 16.0               ## px od gracza: tu wypada łup z gniazda
+const LOOT_STEP := 16.0               ## px: tyle niżej niż stopy gracza może leżeć grunt, na który spada łup
+const LOOT_AIR := 0.55               ## s lotu znajdźki z wysokości piersi na podłogę
 const DUST_ONCE_MS := 400            ## jeden pył na cios, choć cios zabija kilka ćm
 const SP_DIVE := 1                   ## `_sp` (replikowany): zapowiedź i nurkowanie
 const PLATFORM_LAYER_BIT := 5         ## kładki jednokierunkowe (player.gd PLATFORM_LAYER_BIT)
@@ -483,15 +487,61 @@ func _nest_cleared() -> void:
 	var lv: Node = e.get_tree().get_first_node_in_group("level")
 	if lv == null:
 		return
-	lv.spawn_item("battery", 0, e.global_position + Vector2(randf_range(-6.0, 6.0), -14))
+	lv.spawn_item("battery", 0, _loot_at(lv))
 	var amount := int(EnemyDefs.value("cma", "nest_scrap"))
 	if amount > 0 and Scrap.enabled():
-		lv.spawn_item("scrap", 0, e.global_position + Vector2(randf_range(-6.0, 6.0), -14), amount)
+		lv.spawn_item("scrap", 0, _loot_at(lv), amount)
+
+## Skąd wypada łup: rój ginie na latarce, więc z miejsca śmierci spadał bijącemu na hełm. Zaczyna LOOT_SIDE px obok niego, po stronie, w którą
+## znajdźka sama podskoczy, a gdy tam ściana albo krawędź — po drugiej, dalej o ten podskok. Musi mieć na całej drodze grunt na wysokości stóp
+## (LOOT_STEP px w dół), więc nie spada z kładki ani w przepaść. Na wąskiej kładce zaczyna tak, żeby wylądować pod stopami gracza.
+func _loot_at(lv: Node) -> Vector2:
+	var near: Node2D = null
+	var gap := INF
+	for p in e.get_tree().get_nodes_in_group("players"):
+		var at: Vector2 = (p as Node2D).global_position
+		var d := minf(lamp_pos(p).distance_to(e.global_position), at.distance_to(e.global_position))
+		if bool(p.dead) or d >= DUST_R: continue
+		if not _sees(at + Vector2(0.0, -10.0)): d += DUST_R          # za ścianą: tylko gdy bliżej nie ma nikogo innego
+		if d < gap:
+			gap = d
+			near = p
+	if near == null:
+		return e.global_position + Vector2(randf_range(-6.0, 6.0), -14.0)
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var clear := func(a: Vector2, b: Vector2, mask: int) -> bool:
+		var q := PhysicsRayQueryParameters2D.create(a, b, mask)
+		q.hit_from_inside = true
+		return space.intersect_ray(q).is_empty()
+	var ground := INF                                                 # w skoku: grunt pod nim, także gdy środkiem ciała wystaje za krawędź
+	for dx: float in [0.0, -4.0, 4.0]:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(dx, -6.0), near.global_position + Vector2(dx, 200.0), 1 | 16))
+		if not hit.is_empty(): ground = minf(ground, (hit["position"] as Vector2).y)
+	var chest := Vector2(near.global_position.x, ground if is_finite(ground) else near.global_position.y) + Vector2(0.0, -10.0)
+	var walls := func(x: float) -> bool: return clear.call(chest, chest + Vector2(x, 0.0), 1) and clear.call(chest + Vector2(0.0, -6.0), chest + Vector2(x, -6.0), 1)          # druga wysokość jak w `pickup.gd: _unstick`
+	var floor_at := func(x: float) -> bool: return not clear.call(chest + Vector2(x, 0.0), chest + Vector2(x, 11.0 + LOOT_STEP), 1 | 16)
+	var toss: float = Pickup.toss(lv.next_item()).x * LOOT_AIR
+	var side := signf(toss) if toss != 0.0 else 1.0
+	var reach := LOOT_SIDE + absf(toss)
+	for s: float in [side, -side]:
+		if walls.call(s * (reach + 6.0)) and [LOOT_SIDE, (LOOT_SIDE + reach) * 0.5, reach + 3.0].all(func(x: float) -> bool: return floor_at.call(s * x)):
+			return chest + Vector2(s * (LOOT_SIDE if s == side else reach), 0.0)
+	for n in 15:
+		var land := ceilf(n * 0.5) * 2.0 * (side if n % 2 == 1 else -side)          # pod stopami, a potem coraz dalej od nich
+		if floor_at.call(land - 3.0) and floor_at.call(land + 3.0) and walls.call(land + signf(land) * 6.0) and walls.call(land - toss - side * 6.0):
+			return chest + Vector2(land - toss, 0.0)
+	return chest
+
+## Każdy peer: ćma zginęła. Snop wraca od razu, a nie przy następnym liczeniu (`player.gd` MOTH_COVER_EVERY).
+func on_fall() -> void:
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if int(p.moth_cover) > 0:
+			p._moth_cover_t = 0.0
 
 ## Efekt na każdym peerze (`enemy.gd: _behavior_fx`).
 func fx(event: String) -> void:
 	if event == "dust":
-		Vfx.burst(e.get_parent(), e.global_position, Color(0.78, 0.74, 0.6, 0.55), 22, 8.0, 38.0, Vector2.UP, 180.0, 12.0, 1.4, Vector2(2.0, 4.0))
+		Vfx.moth_haze(e)
 		Audio.play_variant_at("moth_dust", 2, e.global_position, Audio.BUS_WORLD, -4.0, 1.0)
 
 ## `glass`: gracz, na którego latarce siedzi — widok trzyma ją na szkle prawdziwego reflektora (view3d.gd `_moth_place`), `seat` to jej numer (miejsce i rytm).

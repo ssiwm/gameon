@@ -2002,8 +2002,9 @@ func _death_fx(heard := true) -> void:
 	if int(fx.get("gibs", 11)) > 0:
 		Vfx.gibs(get_parent(), global_position + Vector2(0, -6), (_def["color"] as Color).lightened(DEATH_FX_COLOR_VAR),
 			int(fx.get("gibs", 11)), Vector2(signf(velocity.x) * 60.0, 0))
-	if int(fx.get("pollen", 0)) > 0:
-		Vfx.pollen(get_parent(), global_position + Vector2(0, -1), int(fx.get("pollen", 0)))       # Ćma: pyłek ze skrzydeł zamiast mięsa
+	if heard and int(fx.get("pollen", 0)) > 0:
+		Vfx.moth_break(self, int(fx.get("pollen", 0)), float(hit_from if NoiseMgr.is_server() else _view_hit_from))       # Ćma: łuski i strzępy skrzydeł zamiast mięsa
+	_beh.on_fall()
 
 func _local_player_pos() -> Vector2:
 	for p in get_tree().get_nodes_in_group("players"):

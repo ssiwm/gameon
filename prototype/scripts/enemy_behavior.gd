@@ -312,6 +312,10 @@ func on_ignite() -> void:
 func on_death() -> void:
 	pass
 
+## Każdy peer: wróg właśnie padł (`enemy.gd: _death_fx`).
+func on_fall() -> void:
+	pass
+
 ## Wróg dostał obrażenia (też nieśmiertelne trafienie): przerywa zapowiedź rzutu Ślepca.
 func on_damaged() -> void:
 	pass

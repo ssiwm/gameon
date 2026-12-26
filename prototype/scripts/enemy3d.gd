@@ -1153,6 +1153,10 @@ var moth_snap := false:                    ## pierwsza poza po przerwie (spoza k
 			_moth_v = Vector3.ZERO
 		moth_snap = v
 var _moth_c := 0.0                         ## wysokość środka ciała w ramce [m]
+var _moth_w0 := 0.0                         ## kąt skrzydeł w chwili śmierci
+var _moth_fall := MOTH_FALL                ## m/s: prędkość opadania tej zabitej
+var _moth_lay := Vector3.ZERO              ## zabita: dokąd głową się kładzie (od `_moth_settle`); dotąd wiruje
+var _moth_back := 1.0                      ## …i czy na brzuchu (1), czy na grzbiecie (−1)
 var _moth_own := PackedFloat32Array()      ## cechy osobnika 0..1 (faza i tempo skrzydeł, poza, drgnięcia); stałe, więc liczone raz
 var _motion_name := ""
 var _motion_pending := ""
@@ -3041,6 +3045,7 @@ const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga
 ## Ćma nie spada jak kamień: lekkie ciało z rozłożonymi skrzydłami prawie od razu łapie stałą prędkość (m/s, s dochodzenia do niej).
 const MOTH_FALL := 1.7
 const MOTH_FALL_TAU := 0.22
+const MOTH_FALL_VARY := Vector2(0.75, 1.3)   ## …razy tyle u każdej: zabity rój rozsypuje się w dół, nie spada jedną grudą
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
@@ -7237,8 +7242,15 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_drop_total = drop if falls else 0.0
 	_drop_v0 = maxf(fall_vy, 0.0) * PX if falls else 0.0
 	_land_t = (sqrt(_drop_v0 * _drop_v0 + 2.0 * CORPSE_G * _drop_total) - _drop_v0) / CORPSE_G if falls else 0.0
-	if moth and falls:
-		_land_t = _drop_total / MOTH_FALL + MOTH_FALL_TAU
+	if moth:
+		_moth_w0 = wing_deg
+		_moth_lay = Vector3.ZERO
+		if falls:
+			_moth_fall = MOTH_FALL * lerpf(MOTH_FALL_VARY.x, MOTH_FALL_VARY.y, _vary_pick(34))
+			_land_t = _drop_total / _moth_fall + MOTH_FALL_TAU
+			for i in 4:                                                    # `death_drop` == _drop_total także przy krótkim upadku, w którym nie zdąży się rozpędzić
+				var left := exp(-_land_t / MOTH_FALL_TAU)
+				_land_t -= (_land_t - MOTH_FALL_TAU * (1.0 - left) - _drop_total / _moth_fall) / maxf(1.0 - left, 0.01)
 	if in_tunnel or _is_non_mixamo():
 		_death_slide = 0.0
 	elif wall.is_valid() and absf(_death_slide) > 0.001:
@@ -7448,7 +7460,7 @@ func death_drop() -> float:
 	if not _dead or _drop_total <= 0.0:
 		return 0.0
 	if kind == "cma":
-		return minf(MOTH_FALL * (_dead_t - MOTH_FALL_TAU * (1.0 - exp(-_dead_t / MOTH_FALL_TAU))), _drop_total)
+		return minf(_moth_fall * (_dead_t - MOTH_FALL_TAU * (1.0 - exp(-_dead_t / MOTH_FALL_TAU))), _drop_total)
 	return minf(_drop_v0 * _dead_t + 0.5 * CORPSE_G * _dead_t * _dead_t, _drop_total)
 
 ## Łupacz: jak pada (z kłębka, z grzbietu czy na nogach) i w jakim układzie gruntu leży.
@@ -8118,9 +8130,13 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 				# drogę do gruntu ma `death_drop` (view3d.gd przesuwa cały model); tu kołysanie w locie i zejście ze środka ramki na ziemię
 				var flutter := clampf(_dead_t / maxf(_land_t, 0.25), 0.0, 1.0)
 				_moth_c = lerpf(_moth_c, MOTH_BELLY * _scale, flutter * flutter)
-				roll = _death_side * 1.1 * sin(_dead_t * 9.0) * (1.0 - flutter)
-				off.x = _death_side * 0.07 * sin(_dead_t * 6.0) * (1.0 - flutter)
-				prm["wing"] = lerpf(20.0 + 40.0 * sin(_dead_t * 32.0), (8.0 + 30.0 * _moth_own[2]) * (1.0 if _moth_own[6] < 0.5 else -0.5), flutter)      # na grzbiecie skrzydła w drugą stronę, inaczej wbijałyby się w ziemię
+				var ring := MOTH_SPIRAL * sin(PI * flutter) * minf(_drop_total * 2.0, 1.0)          # przy samej ziemi nie krąży
+				off.x = _death_side * ring * sin(_dead_t * MOTH_SPIN.x + _moth_own[5] * TAU)
+				off.z = ring * cos(_dead_t * MOTH_SPIN.x + _moth_own[5] * TAU)
+				# skrzydła dobijają coraz słabiej i zostają uniesione od ziemi (na grzbiecie w drugą stronę, inaczej wbijałyby się w nią)
+				var beat := lerpf(_moth_w0, 18.0 + 40.0 * sin(_dead_t * 27.0) * (1.0 - 0.7 * flutter), smoothstep(0.0, 0.1, _dead_t))
+				var laid := 0.0 if _moth_lay == Vector3.ZERO else smoothstep(_moth_settle(), maxf(_land_t, 0.25), _dead_t)
+				prm["wing"] = lerpf(beat, (8.0 + 30.0 * _moth_own[2]) * (1.0 if _moth_back > 0.0 else -0.5), laid)
 			"nest":
 				# napięcie: nabrzmiewa, drży coraz mocniej, kwas przebija spod skóry i pory rozżarzają się; w NEST_BURST_AT pęka — góra
 				# rozchyla się płatami i rozpada w strzępy (shader `burst`), bryła odskakuje do zwykłej wielkości, kikut dymi kwasem i gaśnie
@@ -8179,6 +8195,13 @@ const MOTH_BELLY := 0.045                  ## od osi ciała do brzucha [jednostk
 const MOTH_TURN := 13.0                    ## 1/s: ciało dogania kierunek lotu
 const MOTH_TWITCH := Vector2(3.5, 6.0)     ## s: co tyle śpiąca drgnie (rozrzut osobnika)
 
+const MOTH_SPIN := Vector2(11.0, 6.0)      ## rad/s: zabita wiruje wokół pionu i koziołkuje
+const MOTH_SPIRAL := 0.10                  ## m: promień spirali, po której spada
+
+## s od śmierci, w której zabita przestaje wirować i układa się na ziemię, żeby leżeć w chwili zetknięcia z gruntem.
+func _moth_settle() -> float:
+	return maxf(_land_t - 0.24, 0.0)
+
 ## Kąt skrzydeł: w locie szeroki, szybki ruch; na szkle półotwarte, z krótkimi dreszczami; we śnie złożone nad grzbietem, z rzadkim drgnięciem.
 func _moth_wing(anim: String) -> float:
 	var stroke := sin(_wing_ph * TAU + 0.6 * sin(_wing_ph * TAU))
@@ -8210,10 +8233,22 @@ func _moth_aim(delta: float) -> void:
 	var up := Vector3.UP
 	var quick := MOTH_TURN
 	if _dead:
-		var yaw := own * TAU
-		fwd = Vector3(cos(yaw), 0.0, sin(yaw))
-		up = Vector3.UP if _moth_own[6] < 0.5 else Vector3.DOWN
-		quick = 3.0
+		if _dead_t < _moth_settle():
+			# wiruje jak nasiono klonu i koziołkuje; rozpędza się od pozy z chwili śmierci, więc nic nie przeskakuje
+			var spin := (Vector3(0.0, MOTH_SPIN.x * _death_side, 0.0) + Vector3(cos(own * TAU), 0.0, sin(own * TAU)) * MOTH_SPIN.y) * smoothstep(0.0, 0.15, _dead_t) * lerpf(0.7, 1.2, _moth_own[1])
+			if spin.length() * delta > 0.0001:
+				_moth_q = (Quaternion(spin.normalized(), spin.length() * delta) * _moth_q).normalized()
+			moth_snap = false                                          # weszła w kadr w locie: położy się płynnie, a nie w jednej klatce
+			return
+		if _moth_lay == Vector3.ZERO:
+			# kładzie się tak, jak akurat leciała: krótszą drogą na brzuch albo na grzbiet
+			var now := Basis(_moth_q)
+			_moth_back = 1.0 if now.z.y <= 0.0 else -1.0
+			_moth_lay = Vector3(now.y.x, 0.0, now.y.z)
+			_moth_lay = _moth_lay.normalized() if _moth_lay.length() > 0.1 else Vector3(cos(own * TAU), 0.0, sin(own * TAU))
+		fwd = _moth_lay
+		up = Vector3.UP * _moth_back
+		quick = 22.0 * smoothstep(-0.01, 0.08, _dead_t - _moth_settle())          # bez szarpnięcia przy przejściu z wirowania
 	elif _inv_w > 0.5:
 		# po drgnięciu ustawia się trochę inaczej
 		var n := floorf(_t / lerpf(MOTH_TWITCH.x, MOTH_TWITCH.y, _moth_own[3]) + _moth_own[4])
@@ -9807,7 +9842,7 @@ func _sink(t: float) -> void:
 		_sink_y = 0.0
 		return
 	var k := clampf((t - CORPSE_HOLD) / float(_spec.get("sink_dur", CORPSE_SINK)), 0.0, 1.0)
-	var depth := clampf(_model_h * _scale * float(_spec.get("sink_frac", 0.5)), 0.5, 4.0 if _vein_rig != null else 2.5)         # duży model zapada się głębiej, żeby zniknąć w terenie
+	var depth := clampf(_model_h * _scale * float(_spec.get("sink_frac", 0.5)), 0.12 if kind == "cma" else 0.5, 4.0 if _vein_rig != null else 2.5)         # duży model zapada się głębiej, żeby zniknąć w terenie
 	_sink_y = -depth * k * k
 
 ## Czas animacji śmierci (s): profil modelu albo domyślny dla klasy.

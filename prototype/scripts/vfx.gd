@@ -435,7 +435,7 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			if snd:
 				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -11.0, 1.45, 0.12)
 		Arsenal.Mat.DUST:
-			pollen(parent, pos, 2)                                  # Ćma: bez krwi — dźwięk i główny obłok daje śmierć (enemy.gd: _death_fx)
+			pass                                                    # Ćma: bez krwi — łuski, strzępy i dźwięk daje śmierć (enemy.gd: _death_fx)
 
 ## Kanciaste odpryski materiału (DESTRUCTION_PLAN.md D4): bryłki (`chip`) albo drzazgi (`splinter`) jako cieniowane bryły 3D, które
 ## koziołkują w płaszczyźnie gry, spadają i maleją pod koniec życia — bez ciał fizyki 2D (te są dla brył z pre-fraktury przy rozbiciu).
@@ -450,10 +450,31 @@ static func puff(parent: Node, pos: Vector2, out: Vector2, color: Color, strengt
 	burst(parent, pos + out * 2.0, color, int(round(3.0 + 3.0 * strength)), 4.0, 22.0 * strength, out, 75.0, -10.0, 1.0 + 0.5 * strength,
 		Vector2(2.5, 4.5) * (0.8 + 0.3 * strength), false, true, {"fade": true, "explosiveness": 0.85})
 
-## Pyłek ze skrzydeł Ćmy: blady, ochrowy obłoczek, który wolno opada i mieni się tylko w świetle (cząstki cieniowane — w snopie latarki
-## jak kurz w promieniu, w ciemności niewidoczne).
-static func pollen(parent: Node, pos: Vector2, amount: int) -> void:
-	burst(parent, pos, Color(0.86, 0.8, 0.62, 0.75), amount, 4.0, 18.0, Vector2.UP, 180.0, 16.0, 1.6, Vector2(0.5, 1.1), false, true)
+## Zabita Ćma `who`: garść łusek i strzępy skrzydeł w jej barwie, od strony ciosu (`from` −1 / +1, 0 — na boki). Lecą stamtąd, gdzie ją widać,
+## w warstwie świata, więc nie zasłaniają gracza, i widać je tylko w świetle (moth_fx.gd). Poza kadrem nic.
+static func moth_break(who: Node2D, amount: int, from: float) -> void:
+	var seen := _moth_seen(who)
+	if seen.is_empty():
+		return
+	var out := Vector2(-signf(from), -0.35).normalized()
+	burst(who.get_parent(), who.global_position, _moth_tint(seen[1], Color(0.80, 0.68, 0.46, 0.85)), amount, 6.0, 42.0, out, 75.0 if from != 0.0 else 180.0, 13.0, 1.7,
+		Vector2(0.010, 0.026), false, true, {"mesh": "moth_scale", "at": seen[0], "layer": seen[2], "damp": 32.0, "fade": true})
+	burst(who.get_parent(), who.global_position, _moth_tint(seen[1], Color(0.52, 0.40, 0.25)), 3, 12.0, 46.0, out, 60.0 if from != 0.0 else 180.0, 26.0, 1.5,
+		Vector2(0.025, 0.055), false, true, {"mesh": "moth_scrap", "at": seen[0], "layer": seen[2], "damp": 14.0})
+
+## Pyłek roju zabitego przy twarzy (`enemy_moth.gd` „dust”): rzadka mgiełka, która rozchodzi się i gaśnie.
+static func moth_haze(who: Node2D) -> void:
+	var seen := _moth_seen(who)
+	if not seen.is_empty():
+		burst(who.get_parent(), who.global_position, Color(0.62, 0.52, 0.36, 0.07), 16, 2.0, 18.0, Vector2.UP, 180.0, 3.0, 2.0,
+			Vector2(0.35, 0.80), false, true, {"mesh": "moth_haze", "at": seen[0], "layer": seen[2], "damp": 9.0, "fade": true})
+
+static func _moth_seen(who: Node2D) -> Array:
+	return view3d.call("moth_seen", who) if view3d != null and is_instance_valid(view3d) else []
+
+static func _moth_tint(tone: Vector4, c: Color) -> Color:
+	var g := (c.r + c.g + c.b) / 3.0
+	return Color(lerpf(g, c.r, tone.w) * tone.x, lerpf(g, c.g, tone.w) * tone.y, lerpf(g, c.b, tone.w) * tone.z, c.a)
 
 ## Pocisk w ścianę: efekt wg powierzchni (kafel mapy), z krótkim progiem na dźwięk. Od D4 (DESTRUCTION_PLAN.md) pył i okruchy są
 ## cieniowane — nocą widać je w latarce, a nie świecą same jak iskry; świecą tylko iskry (beton, blacha).
