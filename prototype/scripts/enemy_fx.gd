@@ -83,9 +83,12 @@ static func step(parent: Node, feet: Vector2, surf: String, cfg: Dictionary, cha
 	_shake(parent.get_tree() if parent != null else null, feet, CHARGE_SHAKE if charging else STEP_SHAKE)
 
 ## Szurnięcie ciała ciągniętego przez Żercę, co krok (raport Zerca-AAA etap 2): nisko przestrojony krok po tej samej powierzchni i pył po ziemi
-## za ciałem. Własną rodzinę dźwięku dostanie w etapie 5 raportu. `side` — strona ciała względem Żercy.
+## za ciałem, a na wierzchu tkanina i kamyki (`body`, etap 5). `side` — strona ciała względem Żercy.
 static func haul(parent: Node, at: Vector2, surf: String, cfg: Dictionary, side: float, on_screen: bool) -> void:
 	Audio.play_variant_at("step_" + surf, 5, at, Audio.BUS_WORLD, float(cfg.get("haul", -14.0)), 0.5, 0.08)
+	var body: Array = cfg.get("body", [])
+	if not body.is_empty():
+		Audio.play_variant_at(String(body[0]), int(body[1]), at, Audio.BUS_WORLD, float(body[2]))
 	if parent != null and on_screen:
 		_smear_dust(parent, at, surf, 10.0, side)
 
