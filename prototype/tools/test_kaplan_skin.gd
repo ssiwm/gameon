@@ -229,18 +229,23 @@ func _material() -> void:
 		elif bone.begins_with("hem_") and p.y > 0.3:
 			parts["szata"].append(_b(e, v))
 	var ball := []
+	var chest := []
 	var idx := _tris(e)
 	for t in range(0, idx.size(), 3):
 		var mid := (_uv(e, idx[t]) + _uv(e, idx[t + 1]) + _uv(e, idx[t + 2])) / 3.0
 		var far := [rest[idx[t]].distance_to(ORB), rest[idx[t + 1]].distance_to(ORB), rest[idx[t + 2]].distance_to(ORB)]
 		if float(far.max()) < ORB_R:
 			ball.append(_b_at(mid))
+		elif float(far.min()) >= ORB_R and float(far.max()) < ORB_R * 1.6:
+			chest.append(_b_at(mid))
 	var share := func(list: Array, lo: float, hi: float) -> float:
 		return list.filter(func(b: float) -> bool: return b >= lo and b <= hi).size() / maxf(list.size(), 1.0)
 	var got := [share.call(parts["kaptur"], 0.0, 0.045), share.call(parts["szata"], 0.0, 0.045), share.call(parts["brzuch"], 0.15, 1.0), share.call(parts["ramiona"], 0.15, 1.0), share.call(parts["ozdoby"], 0.055, 0.125)]
 	_ok(got.min() > 0.85, "materiał: kaptur %.2f i szata %.2f to tkanina, brzuch %.2f i ręce %.2f skóra, kości u pasa %.2f bez ran" % got)
 	var glass: float = share.call(ball, 0.055, 0.125)
+	var spill: float = share.call(chest, 0.055, 0.125)                 # przejście skóry w kaptur ma po drodze te same wartości
 	_ok(ball.size() > 80 and glass > 0.95, "materiał: cała kula na piersi to szkło (%.2f z %d ścianek)" % [glass, ball.size()])
+	_ok(chest.size() > 40 and spill < 0.2, "materiał: pierś wokół kuli to nie szkło (%.2f z %d ścianek)" % [spill, chest.size()])
 	e.free()
 
 func _shader() -> void:
@@ -347,6 +352,9 @@ func _places(flip: bool) -> void:
 		shell.create_from_faces(faces)
 		var deep := 0.0
 		var hidden := 0
+		var edge := 0
+		var edge_back := 0
+		var edge_far := 0.0
 		var me := e.global_position
 		var made := 0
 		var on := 0
@@ -363,7 +371,15 @@ func _places(flip: bool) -> void:
 			var y := n / span.size() + 1
 			var hit := Vector3(me.x + x * float(e.WOUND_IN) * PX, me.y + y * PX, 0.0)
 			var front := shell.intersect_ray(Vector3(hit.x, hit.y, 5.0), Vector3.FORWARD)
-			if front.is_empty():
+			if front.is_empty():                             # tor mija sylwetkę o włos: rana na jej widocznym boku
+				e.call("_clear_pins")
+				if e.add_wound(Vector2(x, -y)):
+					e.call("_pins_update", 0.0)
+					var q := _pin(e, 0)
+					var seen := shell.intersect_ray(Vector3(q.x, q.y, 5.0), Vector3.FORWARD)
+					edge += 1
+					edge_far = maxf(edge_far, Vector2(q.x - hit.x, q.y - hit.y).length() / scale)
+					edge_back += int(not seen.is_empty() and ((seen["position"] as Vector3).z - q.z) / scale > DEEP)
 				continue
 			on += 1
 			e.call("_clear_pins")
@@ -385,7 +401,7 @@ func _places(flip: bool) -> void:
 			for k in 3:
 				at += _uv(e, own[0][k]) * float(own[1][k])
 			var b := _b_at(at)
-			charms += int(charm[own[0][0]] > 0 and charm[own[0][1]] > 0 and charm[own[0][2]] > 0)
+			charms += int(charm[own[0][0]] + charm[own[0][1]] + charm[own[0][2]] >= 3)
 			if b >= 0.045 and b <= 0.15:                    # brzeg barw: widać ją, gdy w jej promieniu jest skóra albo tkanina
 				var clear := 0
 				for v in skin.size():
@@ -396,6 +412,7 @@ func _places(flip: bool) -> void:
 		_ok(made == on and on > 150 and full > 15 and off < 0.01, "%s: %d kul w ciało, %d ran, najdalej od skóry %.3f m (%d kul)" % [tag, on, made, off, full])
 		_ok(float(lat[-1]) <= NEAR, "%s: rana najwyżej %.3f m modelu od toru kuli (środkowa %.3f)" % [tag, lat[-1], lat[lat.size() / 2]])
 		_ok(hidden == 0, "%s: rana po stronie widocznej, najwyżej %.3f m modelu za pierwszą ścianką (za ciałem %d)" % [tag, deep, hidden])
+		_ok(edge > 200 and edge_back <= edge * 0.005, "%s: tor obok sylwetki — rana po widocznej stronie, najwyżej %.3f m modelu od toru (z tyłu %d z %d)" % [tag, edge_far, edge_back, edge])
 		_ok(charms == 0 and blank == 0, "%s: żadnej rany na kościach u pasa ani na kuli (%d), niewidocznych %d z %d" % [tag, charms, blank, full])
 		e.free()
 
@@ -506,9 +523,14 @@ func _cost() -> void:
 		var t := Time.get_ticks_usec()
 		e.add_wound(Vector2(2.0, -h))
 		hit = minf(hit, (Time.get_ticks_usec() - t) / 1000.0)
+	var miss := INF                                      # kula tuż obok sylwetki szuka drugi raz
+	for h in [38.0, 26.0, 13.0]:
+		var s := Time.get_ticks_usec()
+		e.add_wound(Vector2(7.5, -h))
+		miss = minf(miss, (Time.get_ticks_usec() - s) / 1000.0)
 	var t := Time.get_ticks_usec()
 	for i in 200:
 		e.call("_pins_update", 0.0)
 	var each := (Time.get_ticks_usec() - t) / 200000.0
-	_ok(_pin_n(e) == BodyWounds.MAX and hit < 8.0 and each < 0.4, "koszt: trafienie %.2f ms, trzy rany w klatce %.3f ms" % [hit, each])
+	_ok(_pin_n(e) == BodyWounds.MAX and hit < 8.0 and miss < 8.0 and each < 0.4, "koszt: trafienie %.2f ms, obok sylwetki %.2f ms, trzy rany w klatce %.3f ms" % [hit, miss, each])
 	e.free()

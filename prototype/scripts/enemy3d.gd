@@ -5426,6 +5426,8 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 				best_v = pick[1]
 				best_at = p
 		var spot := _face_spot(data, picks, spots, hit_w, toward, slots, float(cfg["face"]) * _scale) if cfg.has("face") else {}
+		if spot.is_empty() and cfg.has("face"):    # tor mija siatkę o włos: przez najbliższą próbkę, bo sama bywa z tyłu uda albo na dalekiej nodze
+			spot = _face_spot(data, picks, spots, best_at, toward, slots, float(cfg["face"]) * _scale)
 		if not spot.is_empty():
 			best_v = spot["v"]
 			best_bone = spot["bone"]
