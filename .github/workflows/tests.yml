@@ -1,6 +1,8 @@
 name: tests
 
-# Testy z CLAUDE.md w trzech równoległych zadaniach: testy headless (godot), bronie + sieć (weapons) i zrzuty 3D pod xvfb (shots).
+# Testy z CLAUDE.md w czterech równoległych zadaniach: rozgrywka headless (godot), modele, animacje, świat i interfejs headless (modele),
+# bronie + sieć (weapons) i zrzuty 3D pod xvfb (shots). Zadania „godot” i „modele” to dawne jedno zadanie, podzielone 2026-12-26 mniej więcej
+# po równo czasu; nowy test headless dopisz do krótszego z nich. Każde zadanie ma własną maszynę, więc krok nie może liczyć na pliki innego.
 # Odpalane na każdym PR i na pushu do main. Wspólne przygotowanie (pliki LFS i import z cache): .github/actions/godot-setup.
 on:
   pull_request:
@@ -13,7 +15,7 @@ env:
 jobs:
   godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 125                   # 2026-12-26: #1210 na wolnym runnerze przerwany przy 95 min po zielonych testach (te same kroki ok. 25% dłużej niż w #1208: 80 min), a doszły testy Mimika; 2026-12-24: na wolnym runnerze 71–73 min jeszcze przed dłuższym testem ruchu (main ba5bfff3, #1153, #1160), więc 75 nie zostawiało zapasu; wcześniej: ok. 25–29 min z cache importu, bez niego do ok. 57 (2026-12-08: import od zera 20–35 min przy ośmiu przebiegach naraz, gdy cache main wypadł z limitu; 2026-11-30: #876 zmieścił się o włos, #877 przerwany przy 30 min po zielonych testach; wcześniej #681, #682 przy 20 min)
+    timeout-minutes: 95                    # po podziale (2026-12-26) ok. 40 min z cache importu; zapas na wolny runner (+25%) i import od zera (20–35 min). Przed podziałem: 2026-12-26: #1210 na wolnym runnerze przerwany przy 95 min po zielonych testach (te same kroki ok. 25% dłużej niż w #1208: 80 min), a doszły testy Mimika; 2026-12-24: na wolnym runnerze 71–73 min jeszcze przed dłuższym testem ruchu (main ba5bfff3, #1153, #1160), więc 75 nie zostawiało zapasu; wcześniej: ok. 25–29 min z cache importu, bez niego do ok. 57 (2026-12-08: import od zera 20–35 min przy ośmiu przebiegach naraz, gdy cache main wypadł z limitu; 2026-11-30: #876 zmieścił się o włos, #877 przerwany przy 30 min po zielonych testach; wcześniej #681, #682 przy 20 min)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,7 +23,7 @@ jobs:
       - uses: ./.github/actions/godot-setup
         with:
           godot-version: ${{ env.GODOT_VERSION }}
-          checks: "true"                   # tex_vram i wagi rękawic: tylko w jednym zadaniu
+          checks: "true"                   # tex_vram i wagi rękawic: tylko w tym zadaniu
       - name: Mapy (--maptest)
         run: |
           godot --headless --path prototype -- --maptest --autoquit=4 2>&1 | tee maptest.log
@@ -207,6 +209,24 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_weapon_grips.gd 2>&1 | tee grips.log
           grep -a "^PASS weapon grips" grips.log
+      - name: Logi testów
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logi-testow
+          path: "*.log"
+          if-no-files-found: ignore
+
+  modele:
+    runs-on: ubuntu-latest
+    timeout-minutes: 95                    # jak w „godot”: ok. 40 min z cache importu, zapas na wolny runner i import od zera
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: ./.github/actions/godot-setup
+        with:
+          godot-version: ${{ env.GODOT_VERSION }}
       - name: Ciągłość powierzchni Wołka i Rzeźnika, wagi podbrzusza i dłoni Łupacza (test_enemy_surface.gd)
         run: |
           set -o pipefail
@@ -703,7 +723,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: logi-testow
+          name: logi-testow-modeli
           path: "*.log"
           if-no-files-found: ignore
 
