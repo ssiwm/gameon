@@ -342,7 +342,7 @@ const SPEC := {
 		# raport Mimik-AAA etap 1: zapowiedź widać w ciemności, kroki słychać — jedno i drugie dopiero po demaskacji
 		"flare": 0.32, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 0.7, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
 		"steps": {"db": -9.0, "pitch": 0.86, "thud": -9.0, "shake": 0.0},
-		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "hold_sp": 1, "morph": true,
+		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.9, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
@@ -1688,7 +1688,7 @@ func _authored_biped(p: Dictionary) -> Dictionary:
 		if key in ["hR", "hL"]: value = Vector3(_x0, 0, 0) + (value as Vector3) * height
 		elif key in ["drop", "fR", "fL", "shift", "sway"]: value *= height
 		# Rzeźnik po ciosie od razu rusza za graczem: w marszu stopy oddają wykrok krokom chodu, inaczej sunąłby na nieruchomych nogach
-		var w := _motion_weight * (1.0 - _gait_w) if _motion_name == "cleave" and key in ["fR", "fL"] else _motion_weight
+		var w := _motion_weight * (1.0 - _gait_w) if (_motion_name == "cleave" or _spec.has("run_through")) and key in ["fR", "fL"] else _motion_weight
 		out[key] = lerp(out[key], value, w)
 	if kind == "stalker" and _motion_name == "grab":
 		var progress := _motion_time / maxf(Motion.contact("grab"), 0.001)
@@ -2766,7 +2766,10 @@ const SKULL_TOP := 1.2                       ## px od kości głowy do środka c
 const SKULL_TURN := 40.0                     ## °: najwięcej, ile prostuje się grzbiet
 const MORPH_NECK := 0.7                      ## przyrost długości szyi
 const MORPH_FINGER := 0.55                   ## przyrost długości palców
-var _fingers: Array[int] = []
+const MORPH_TALON := Vector3(-8.0, 46.0, 38.0)      ## °: zgięcie kolejnych członów palca — szpony, a nie otwarta dłoń człowieka (uniesiona wyglądała jak powitanie)
+const TALON_HOLD := 1.35                     ## … mocniej na ofierze
+const TALON_THUMB := 0.45                    ## … kciuk słabiej
+var _fingers: Array = []                     ## [kość, oś zgięcia do wnętrza dłoni w układzie kości, człon 1–3, siła]
 const MORPH_HEAD := Vector3(0.04, 0.62, 78.0) ## s: początek i koniec skrętu głowy, ° skrętu w szczycie
 const MORPH_EYE := 0.8                       ## przyrost średnicy oczu
 const GEAR_DROP_AT := 0.18                   ## s od demaskacji: plecak spada z pleców
@@ -2812,7 +2815,7 @@ var _human := false
 var _hold_to := Vector2(INF, INF)            ## px od Mimika do tego, kogo trzyma albo zaraz chwyci (view_info `hold_to`); INF = nikt
 var _hold_at := Vector2.ZERO                 ## ostatni skończony `_hold_to` — dłonie wracają stamtąd płynnie
 var _hold_w := 0.0                           ## 0..1 waga sięgania do ofiary
-var _hold_k := {}                            ## strona → ile razy dłuższa ręka w tej chwili chwytu (`_hold_arms`)
+var _hold_k := {}                            ## strona → ile razy dłuższe ramię i przedramię w tej chwili chwytu (`_hold_arms`)
 var _hold_idle := 0.0                        ## s trzymania bez klipu ciosu (dołączający nie dostał jego zdarzenia)
 var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
 var _human_eyes: Array = []                  ## [lewe, prawe] przód gałki względem kości głowy w spoczynku (`human_eyes`)
@@ -2877,6 +2880,11 @@ const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co k
 const HOLD_LEAD := 0.15                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
 const HOLD_BODY := 0.36                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
 const HOLD_DIE := 0.3                      ## s po śmierci w chwycie: wydłużone ręce wracają do długości po przemianie
+const HOLD_SKEW := 0.17                      ## m: o tyle prawa dłoń trzyma wyżej, a lewa niżej
+const HOLD_FORE := 1.8                       ## najwięcej razy wydłuża się samo przedramię (ponad MORPH_ARM), zanim zacznie się ramię
+const HOLD_SLACK := 0.13                     ## o tyle dłuższe niż droga do ofiary, żeby łokieć został zgięty
+const HOLD_ELBOW := [Vector3(-0.2, 0.6, 0.8), Vector3(-0.2, -0.8, -0.5)]      ## łokcie w chwycie: prawy w górę i na bok, lewy w dół
+var _hold_goal := {}                         ## strona → miejsce dłoni na ofierze (układ szkieletu)
 const HOLD_ARM := 3.0                      ## najwięcej razy wydłużają się ręce sięgające dalekiej ofiary (`_hold_arms`)
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
@@ -4656,26 +4664,43 @@ func _hold_pose(p: Dictionary) -> void:
 	var low := smoothstep(1.0, 0.45, y) * _hold_w                            # ofiara niżej: przyklęka i schyla się do niej
 	p["lean"] = float(p["lean"]) + 24.0 * low
 	p["drop"] = float(p["drop"]) + 0.46 * low
+	var tug := sin(_t * 9.0) * sin(_t * 3.7) * _hold_w                       # szarpie ofiarę: tułów pracuje, dłonie trzymają
+	p["lean"] = float(p["lean"]) + 3.5 * tug
+	p["chest_yaw"] = float(p["chest_yaw"]) + 5.0 * tug
+	var skew := HOLD_SKEW * smoothstep(0.45, 1.0, y)                         # jedna dłoń przy szyi, druga przy pasie
 	for hand in ["hR", "hL"]:
-		p[hand] = (p[hand] as Vector3).lerp(Vector3(_x0 + clampf(gap, 0.35, 1.7), y, 0.13 if hand == "hR" else -0.13), _hold_w)
+		var sg := 1.0 if hand == "hR" else -1.0
+		var to := Vector3(_x0 + clampf(gap, 0.35, 1.7), minf(y + skew * sg, 1.85), 0.13 * sg)
+		_hold_goal["Right" if hand == "hR" else "Left"] = to
+		p[hand] = (p[hand] as Vector3).lerp(to, _hold_w)
 
-## Ręce wydłużone od barku dokładnie do ofiary (po IK i `_morph_bones`): ramię i przedramię tyle samo razy, więc dłoń zostaje na linii bark–ofiara.
+## Ręce na ofierze (po IK i `_morph_bones`): łokcie zgięte, prawy w górę, lewy w dół. Dalszą ofiarę dosięgają ręce wydłużone: najpierw
+## przedramiona, a gdy to nie wystarcza, całe i proste.
 func _hold_arms() -> void:
 	_hold_k.clear()
 	var dir := signf(_hold_at.x)
 	var xf := _sk.global_transform
 	for side in ["Left", "Right"]:
-		var from := (xf * _gp(_b[side + "Arm"]).origin).x
-		var reach := ((xf * _gp(_b[side + "Hand"]).origin).x - from) * dir
-		if reach < 0.25:
+		var bones := [_b[side + "Arm"], _b[side + "ForeArm"], _b[side + "Hand"]]
+		var at := bones.map(func(i: int) -> Vector3: return _gp(i).origin)
+		var la: float = (at[0] as Vector3).distance_to(at[1])
+		var lb: float = (at[1] as Vector3).distance_to(at[2])
+		if (xf * (at[2] as Vector3) - xf * (at[0] as Vector3)).x * dir < 0.25:
 			continue                               # jeszcze się odwraca: ręce nie wskazują ofiary
-		var k := lerpf(1.0, clampf((absf(_hold_at.x) * PX - HOLD_BODY - (from - global_position.x) * dir) / reach, 1.0, HOLD_ARM), smoothstep(0.0, 1.0, _hold_w))
-		_hold_k[side] = k
-		_stretch_arm(side, k)
+		var goal: Vector3 = (at[2] as Vector3).lerp(_hold_goal[side], _hold_w)
+		var far := goal.distance_to(at[0])
+		# najpierw samo przedramię, z zapasem na zgięty łokieć; ramię dopiero, gdy ręka jest już prosta (skala ramienia ścinałaby zgięte przedramię)
+		var fore := clampf((far * (1.0 + HOLD_SLACK) - la) / lb, 1.0, HOLD_FORE)
+		var arm := clampf(far / (la + lb * fore), 1.0, HOLD_ARM)
+		_hold_k[side] = Vector2(arm, fore)
+		_stretch_arm(side, arm, fore)
+		_two_bone(bones[0], bones[1], bones[2], la * arm, lb * fore * arm, goal, HOLD_ELBOW[int(side == "Left")])
 
-func _stretch_arm(side: String, k: float) -> void:
-	_sk.set_bone_pose_scale(_b[side + "Arm"], Vector3(1.0, k, 1.0))
-	_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / (k * (1.0 + MORPH_ARM * _morph_w)), 1.0))
+func _stretch_arm(side: String, arm: float, fore: float) -> void:
+	var grown := 1.0 + MORPH_ARM * _morph_w
+	_sk.set_bone_pose_scale(_b[side + "Arm"], Vector3(1.0, arm, 1.0))
+	_sk.set_bone_pose_scale(_b[side + "ForeArm"], Vector3(1.0, grown * fore, 1.0))
+	_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / (arm * grown * fore), 1.0))
 
 ## Mimik po demaskacji: przemiana i chwyt świecą od pierwszej chwili do końca, nie tylko tuż przed kontaktem.
 func _human_glow(anim: String) -> float:
@@ -10144,10 +10169,21 @@ func _morph_bones(w: float, bend := 1.0) -> void:
 	if _fingers.is_empty():
 		for i in _sk.get_bone_count():
 			var n := String(_sk.get_bone_name(i))
-			if n.contains("Hand") and (n.ends_with("2") or n.ends_with("3") or n.ends_with("4")):
-				_fingers.append(i)
-	for i in _fingers:
-		_sk.set_bone_pose_position(i, _sk.get_bone_rest(i).origin * (1.0 + MORPH_FINGER * w))
+			var seg := n.right(1).to_int()
+			if not n.contains("Hand") or seg < 1:
+				continue
+			var hand := n.substr(0, n.find("Hand") + 4)
+			var at := func(b: String) -> Vector3: return _sk.get_bone_global_rest(_sk.find_bone(hand + b)).origin
+			var ahead: Vector3 = (at.call("Middle1") - at.call("")).normalized()
+			var back: Vector3 = ahead.cross(at.call("Index1") - at.call("Pinky1")).normalized()
+			back *= signf(back.y)                  # w spoczynku dłonie są zwrócone do dołu
+			_fingers.append([i, (_sk.get_bone_global_rest(i).basis.orthonormalized().inverse() * back.cross(ahead)).normalized(), seg, TALON_THUMB if n.contains("Thumb") else 1.0])
+	var talon := w * lerpf(1.0, TALON_HOLD, _hold_w)
+	for f: Array in _fingers:
+		var i: int = f[0]
+		if int(f[2]) > 1:
+			_sk.set_bone_pose_position(i, _sk.get_bone_rest(i).origin * (1.0 + MORPH_FINGER * w))
+		_sk.set_bone_pose_rotation(i, _sk.get_bone_pose_rotation(i) * Quaternion(f[1] as Vector3, deg_to_rad(MORPH_TALON[int(f[2]) - 1]) * float(f[3]) * talon))
 
 ## Przemiana w palecie stroju i na skórze (next_pass): mundur szarzeje, skóra blednie, na skórze żyły. Budowana przy pierwszym użyciu.
 func morph_overlay(w: float) -> void:
@@ -11298,6 +11334,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		var mk := _motion_weight
 		if not (_motion_values.has("fR") or _motion_values.has("fL")) and _cwalk_raw > 0.0:
 			mk *= 1.0 - clampf(w_walk / _cwalk_raw, 0.0, 1.0)
+		elif _spec.has("run_through"):
+			mk *= 1.0 - _gait_w                    # Mimik po przemianie od razu biegnie: nogi robią kroki, gdy ręce kończą jeszcze chwyt
 		_cwalk *= 1.0 - mk
 		_cfoot_k = 1.0 - mk
 		_chand_k = 1.0 - _motion_weight
@@ -11550,7 +11588,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 	elif _spec.get("morph", false):
 		_morph_bones(_morph_w)                 # zwłoki po przemianie: przedramiona nie skracają się w chwili śmierci
 		for side in _hold_k:
-			_stretch_arm(side, lerpf(float(_hold_k[side]), 1.0, smoothstep(0.0, HOLD_DIE, _dead_t)))      # zabity w chwycie: ręce kurczą się płynnie
+			var k: Vector2 = (_hold_k[side] as Vector2).lerp(Vector2.ONE, smoothstep(0.0, HOLD_DIE, _dead_t))
+			_stretch_arm(side, k.x, k.y)      # zabity w chwycie: ręce kurczą się płynnie
 	if _blind != null:
 		_blind.jaw()
 	_place_carry()

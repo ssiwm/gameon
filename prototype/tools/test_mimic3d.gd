@@ -323,6 +323,98 @@ func _hold() -> void:
 			lit_at = minf(lit_at, i * DT)
 	_ok(lit_at < 0.12, "zwykły cios: obwódka od początku zamachu (po %.2f s)" % lit_at)
 
+func _at(bone: String) -> Vector3:
+	var sk: Skeleton3D = _e.get("_sk")
+	return sk.global_transform * sk.get_bone_global_pose((_e.get("_b") as Dictionary)[bone]).origin - _e.global_position
+
+## Poza zapowiedzi `action` tuż przed ciosem (0,08 s) i w klatce kontaktu: [dłonie przed ciosem, dłonie w kontakcie], prawa i lewa.
+func _wind(action: String) -> Array:
+	_run_since(1.0, 5.0)
+	var out := []
+	for i in 25:
+		if i == 24:
+			_e.call("trigger", "attack", action)
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0 + i * DT, "winding": i < 24, "windup_remaining": (24 - i) * DT,
+				"windup_duration": 0.4, "motion_action": action, "hold_to": Vector2(INF, INF)})
+		_e.call("pose", DT, "windup" if i < 24 else "idle", false, Color.WHITE)
+		if i in [19, 24]:
+			out.append([_at("RightHand"), _at("LeftHand")])
+	return out
+
+## Odchylenie po trafieniu `zone`: [największy obrót głowy °, największe przesunięcie karku m, największe przestawienie stopy m, środek czaszki najdalej od osi px].
+func _struck(zone: int) -> Array:
+	_run_since(1.2, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var b: Dictionary = _e.get("_b")
+	var rot0 := sk.get_bone_global_pose(b["Head"]).basis.get_rotation_quaternion()
+	var neck0 := _at("Neck")
+	var feet0 := [_at("LeftFoot"), _at("RightFoot")]
+	_e.call("hit", 1.0, zone)
+	var out := [0.0, 0.0, 0.0, 0.0]
+	for i in 36:
+		_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0})
+		_e.call("pose", DT, "idle", false, Color.WHITE)
+		out[0] = maxf(out[0], rad_to_deg(rot0.angle_to(sk.get_bone_global_pose(b["Head"]).basis.get_rotation_quaternion())))
+		out[1] = maxf(out[1], neck0.distance_to(_at("Neck")))
+		out[2] = maxf(out[2], maxf(feet0[0].distance_to(_at("LeftFoot")), feet0[1].distance_to(_at("RightFoot"))))
+		out[3] = maxf(out[3], absf(_at("Head").x) / PX_M)
+	return out
+
+func _bend(a: String, m: String, e: String) -> float:
+	return rad_to_deg((_at(m) - _at(a)).angle_to(_at(e) - _at(m)))
+
+## Walka (raport Mimik-AAA etap 3).
+func _fight() -> void:
+	var jab := _wind("jab")
+	var grab := _wind("grab_hold")
+	var tall := 22.0 * PX_M
+	# gracz rysuje się zawsze nad wrogiem, więc zapowiedź zwykłego ciosu ma wystawać ponad jego hełm
+	_ok(jab[0][0].y > tall + 0.1 and jab[0][1].y < 1.5, "zwykły cios: jedna dłoń ponad hełmem gracza (%.2f m), druga niżej (%.2f m)" % [jab[0][0].y, jab[0][1].y])
+	_ok(maxf(grab[0][0].y, grab[0][1].y) < tall - 0.05 and absf(grab[0][0].y - grab[0][1].y) < 0.4,
+			"chwyt: obie dłonie poniżej czubka głowy i razem (%.2f i %.2f m)" % [grab[0][0].y, grab[0][1].y])
+	_ok(jab[1][0].x > 0.6 and jab[1][0].y < 1.6, "zwykły cios: w kontakcie dłoń przed ciałem na tułowiu ofiary (%.2f m, wysokość %.2f m)" % [jab[1][0].x, jab[1][0].y])
+	# palce: po przemianie szpony
+	_run_since(0.6, 5.0)
+	var sk: Skeleton3D = _e.get("_sk")
+	var fold := func(side: String) -> float:
+		var pt := []
+		for s in ["1", "2", "3"]:
+			pt.append(sk.get_bone_global_pose(sk.find_bone(sk.get_bone_name((_e.get("_b") as Dictionary)[side + "Hand"]) + "Middle" + s)).origin)
+		return rad_to_deg((pt[1] - pt[0]).angle_to(pt[2] - pt[1]))
+	_ok(fold.call("Right") > 30.0 and fold.call("Left") > 30.0, "po przemianie palce zgięte w szpony (%.0f° i %.0f°)" % [fold.call("Right"), fold.call("Left")])
+	# chwyt: z bliska łokcie zgięte, dłonie na różnych wysokościach
+	for px: float in [12.0, -12.0, 26.0, -26.0]:
+		for i in 40:
+			_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 6.0, "hold_to": Vector2(px, 0)})
+			_e.call("pose", DT, "idle", px < 0.0, Color.WHITE, 0.0, 1, true, 0.0, 1)
+		var bend := minf(_bend("LeftArm", "LeftForeArm", "LeftHand"), _bend("RightArm", "RightForeArm", "RightHand"))
+		_ok((bend > 25.0 or absf(px) > 20.0) and _at("RightHand").y - _at("LeftHand").y > 0.2, "chwyt z %d px: łokcie zgięte (%.0f°), dłonie na różnej wysokości (%.2f m)" % [
+				int(px), bend, _at("RightHand").y - _at("LeftHand").y])
+	# zryw zaraz po przemianie: nogi robią kroki, gdy ręce kończą jeszcze gest
+	for fps: int in [30, 60, 120]:
+		var dt := 1.0 / fps
+		_run_since(0.5, 5.0)
+		_e.call("trigger", "attack", "morph")
+		var span := {"LeftFoot": Vector2(INF, -INF), "RightFoot": Vector2(INF, -INF)}
+		for i in int(0.5 * fps):
+			_e.global_position.x += 110.0 * PX_M * dt
+			_e.call("motion_context", {"disguised": false, "lit": 0.0, "grounded": true, "since_reveal": 0.9 + i * dt, "hold_to": Vector2(INF, INF)})
+			_e.call("pose", dt, "run", false, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 110.0, 110.0 * dt)
+			for f in span:
+				var x := _at(f).x - _at("Hips").x
+				span[f] = Vector2(minf(span[f].x, x), maxf(span[f].y, x))
+		_ok(span.values().all(func(v: Vector2) -> bool: return v.x < -0.2 and v.y > 0.2) and absf(span["LeftFoot"].y - span["RightFoot"].y) < 0.09,
+				"zryw po przemianie, %d kl./s: obie nogi stawiają równe kroki przed ciałem i za nim %s" % [fps, span.values()])
+	_e.global_position.x = 0.0
+	# trafienia
+	var body := _struck(0)
+	var head := _struck(1)
+	var heavy := _struck(2)
+	_ok(head[0] > body[0] + 8.0 and body[1] > head[1] * 1.3, "trafienie w głowę szarpie głową (%.0f° i %.0f°), w tułów — tułowiem (%.2f i %.2f m)" % [head[0], body[0], body[1], head[1]])
+	_ok(heavy[1] > body[1] * 1.2 and heavy[2] > 0.08 and body[2] < 0.03, "mocne trafienie odrzuca dalej (%.2f m) i cofa stopę (%.2f m)" % [heavy[1], heavy[2]])
+	_ok(maxf(maxf(body[3], head[3]), heavy[3]) <= 6.0, "trafiony: głowa zostaje w strefie trafień (najdalej %.1f px od środka)" % maxf(maxf(body[3], head[3]), heavy[3]))
+	_ok(int((preload("res://scripts/enemy_defs.gd").DEFS["mimik"]["death_fx"] as Dictionary)["gibs"]) <= 4, "śmierć: szczątki nie zasłaniają padającego ciała")
+
 ## Zabity po przemianie: przedramiona, nakładka i leżący plecak zostają (do etapu 1 śmierć cofała przemianę w jednej klatce).
 func _death() -> void:
 	_run_since(1.5, 0.0)
@@ -486,6 +578,7 @@ func _go() -> void:
 	_ok(is_zero_approx(amount2), "restart: bez nakładki przemiany")
 	_glow()
 	_hold()
+	_fight()
 	_death()
 	_from_ground()
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
