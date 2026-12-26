@@ -62,8 +62,8 @@ const ENEMIES := [
 		"Leave the charge line and let him run past, then shoot his back. A wall stuns him for a long moment. Armor −4 per bullet: bring heavy weapons.",
 		"res://art/portraits/rzeznik.png"],
 	["zerca", "", "idle", "THE DEVOURER", "Elite — abductor",
-		"Invisible until he grabs someone, and until then bullets pass right through him. Smells a downed player from afar, sneaks up and drags them to his lair. After {seconds} s the victim is devoured: back to the mission start with starting gear, and he vanishes again. Shots wound him but do not slow him.",
-		"Never leave a downed teammate alone. A faint breath nearby means he is coming: an explosion forces him out of hiding, fire bars his way. Follow the scraping and his glowing eyes; the more often he sniffs, the less time is left. Kill him and the victim is free but still down: pick them up.",
+		"Invisible and immune to bullets until he grabs someone or an explosion exposes him. Smells a downed player from afar and drags them to his lair. {seconds} s after the grab the victim is devoured: back to the mission start with starting gear, and he hides again. Shots do not slow him.",
+		"Never leave a downed teammate alone. A faint breath nearby means he is coming: use explosives, or bar his way with fire. Follow the blood trail and his glowing eyes; he sniffs faster as time runs out, and feeding means the last seconds. Kill him and pick the victim up at once: they are bleeding out.",
 		"res://art/portraits/zerca.png"],
 ]
 

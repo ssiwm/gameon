@@ -1283,11 +1283,11 @@ func _devourer_entry(loc: String, page: Node) -> void:
 	var pl := loc == "pl"
 	var text: String = page._text.text
 	var tip: String = page._tip.text
-	var secs := " %d s " % roundi(float(EnemyDefs.DEFS["zerca"]["devour"]["time"]))
-	for word: String in [secs] + (["kule przez niego przelatują", "znów znika"] if pl else ["bullets pass right through", "vanishes again"]):
+	var secs := "%d s " % roundi(float(EnemyDefs.DEFS["zerca"]["devour"]["time"]))
+	for word: String in [secs + ("po porwaniu" if pl else "after the grab")] + (["odsłoni go wybuch", "odporny na kule", "znów znika"] if pl else ["explosion exposes him", "immune to bullets", "hides again"]):
 		if not text.contains(word):
 			_fail("%s: opis Żercy bez „%s”: %s" % [loc, word, text])
-	for word: String in (["oddech", "wybuch wyrwie", "ogień zagrodzi", "ślepiami", "częściej węszy", "nadal leży"] if pl else ["breath", "explosion forces him out", "fire bars", "glowing eyes", "more often he sniffs", "still down"]):
+	for word: String in (["oddech", "użyj wybuchu", "drogę ogniem", "smugą krwi", "blaskiem ślepi", "częściej węszy", "gdy żre", "natychmiast"] if pl else ["breath", "explosives", "with fire", "blood trail", "glowing eyes", "sniffs faster", "feeding", "at once"]):
 		if not tip.contains(word):
 			_fail("%s: porada o Żercy bez „%s”: %s" % [loc, word, tip])
 	if (text + tip).contains("{"):
@@ -1295,7 +1295,7 @@ func _devourer_entry(loc: String, page: Node) -> void:
 	var detail := page._text.get_parent() as Control
 	var over: float = detail.get_combined_minimum_size().y - (detail.get_parent() as Control).size.y
 	if over > 0.0:
-		_fail("%s: wpis Żercy wystaje %.0f px pod kartę" % [loc, over])
+		_fail("%s: wpis Żercy wystaje %.0f px pod kartę (opis %d linii, porada %d)" % [loc, over, page._text.get_line_count(), page._tip.get_line_count()])
 	var tex := load("res://art/portraits/zerca.png") as Texture2D
 	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
 		_fail("portret Żercy: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])

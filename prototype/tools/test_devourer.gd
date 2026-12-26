@@ -341,6 +341,7 @@ func _bullets(me: Node2D) -> void:
 	check("…a gdy zgaśnie, porywa go", z._beh.carrying)
 	z._beh._release()
 	me._do_revive()
+	me.global_position = at                           # porwany wisiał przy Żercy
 	z._beh._hide()
 	z.reset_enemy()
 	check("ożywiony przez restart jest ukryty od razu", z._sp == 2 and (int(z.collision_layer) & 4) == 0 and not z.visible)
