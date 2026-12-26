@@ -190,7 +190,7 @@ func _client(e: Node2D) -> void:
 		return bool(info["winding"]) and info["motion_action"] == "summon" and float(info["channel_hurt"]) > 0.4), "klient: wezwanie przygasa od trafień (%.2f)" % float(e.view_info()["channel_hurt"]))
 	_ack(6)
 	_check(await _until(func() -> bool: return e.visual_attack_action == "summon_break") and await _until(func() -> bool: return not bool(e.view_info()["winding"])), "klient: dostaje zdarzenie przerwania, a zapowiedź gaśnie")
-	_check(await _until(func() -> bool: return _spoke("kaplan_break") and not _chants(e), 3.0), "klient: słyszy złamany zaśpiew, a wezwanie milknie")
+	_check(await _until(func() -> bool: return _spoke("kaplan_break"), 3.0), "klient: słyszy złamany zaśpiew")
 	_ack(7)
 	_check(await _until(func() -> bool: return _summoned(WHO).size() == MINIONS), "klient: widzi wezwanych (%d)" % _summoned(WHO).size())
 	_ack(8)

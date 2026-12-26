@@ -161,8 +161,11 @@ func _run() -> void:
 		_client(client)
 		_events("klient" if client else "host")
 		_throat("klient" if client else "host")
+		_ringing("klient" if client else "host")
 	_joined()
 	_lost()
+	_late_events()
+	await _midway()
 	await _tails()
 	_client(false)
 	_chained()
@@ -340,7 +343,9 @@ func _throat(who: String) -> void:
 				_wind(e, w[0], w[1])
 			var on := _owner_plays(a, fam) and _owner_plays(b, fam)
 			match c:
-				"przerwana zapowiedź": _wind(a, 0, 0.0)
+				"przerwana zapowiedź":
+					for i in 12:                              # klient czeka chwilę, czy zamach nie skończył się ciosem
+						_wind(a, 0, 0.0)
 				"śmierć":
 					if Net.is_server():
 						a._die()
@@ -420,7 +425,8 @@ func _lost() -> void:
 		_quiet()
 	_net(e, {"left": 0.5})
 	_act(e, "mend")
-	_net(e, {})
+	for i in 12:
+		_net(e, {})
 	_ok(not _owner_plays(e, "kaplan_swing"), "klient, spóźnione leczenie w trakcie zamachu: przerwany zamach cichnie")
 	_quiet()
 	_net(e, {"sp": SUMMON, "left": 1.2})
@@ -445,6 +451,73 @@ func _lost() -> void:
 	_hurt(q)
 	_is(["hurt"], [], "klient, ten sam wędrowiec trafiony teraz")
 	q.free()
+
+## Pewne zdarzenie końca gestu dochodzi po paczce stanu: zapowiedź, która już trwa, gra dalej, a zamach po ciosie wybrzmiewa.
+func _late_events() -> void:
+	for c in [[SCREAM, 0.7, "inhale", "summon_break", "break"], [SCREAM, 0.7, "inhale", "summon", "call"], [SUMMON, 1.2, "chant", "", "scream"], [0, 0.5, "swing", "summon_break", "break"]]:
+		var e := _spawn()
+		_net(e, {"sp": c[0], "left": c[1]})
+		if c[3] == "":
+			e._scream_fx()
+		else:
+			_act(e, c[3])
+			e._present_tick(DT)
+		var both := _heard() == _f([c[2], c[4]])
+		_net(e, {"sp": c[0], "left": float(c[1]) - 0.05})
+		_ok(both and _heard() == _f([c[2]]) and _heard(true) == _f([c[4]]), "klient, spóźnione %s w trakcie %s: zapowiedź gra dalej, zakończenie wybrzmiewa pod nią (gra %s, cichnie %s)" % [c[4], c[2], _heard(), _heard(true)])
+		e.free()
+		_quiet()
+	var k := _spawn()
+	_net(k, {"left": 0.5})
+	_net(k, {})
+	_net(k, {})
+	_act(k, "claw")
+	for i in 20:
+		_net(k, {})
+	_is(["claw", "swing"], [], "klient, cios doszedł po paczce z końcem zamachu: zamach nieucięty")
+	k.free()
+
+## Krzyk wybrzmiewa pod zaśpiewem, ale śmierć, sen, restart, usunięcie i przerwanie uciszają go od razu.
+func _ringing(who: String) -> void:
+	for c in ["śmierć", "sen", "restart misji", "usunięty", "przerwane wezwanie"]:
+		var e := _spawn()
+		e._voice("scream")
+		_wind(e, SUMMON, 1.2)
+		var before := _fade_left("kaplan_scream")
+		match c:
+			"śmierć":
+				if Net.is_server():
+					e._die()
+				else:
+					_net(e, {"alive": false})
+			"sen":
+				e.winding = false
+				e.active = false
+				e._present_tick(DT)
+			"restart misji":
+				if Net.is_server():
+					e.reset_enemy()
+				else:
+					e._beh.fx("reset:0")
+			"usunięty": e._beh.on_exit()
+			"przerwane wezwanie":
+				_act(e, "summon_break")
+				_wind(e, 0, 0.0)
+		var after := _fade_left("kaplan_scream")
+		_ok(before > 0.7 and after <= 0.11, "%s, %s w trakcie wybrzmiewania krzyku: zamiast %.2f s cichnie w %.2f s" % [who, c, before, after])
+		e.free()
+		_quiet()
+
+## s do końca wyciszania rodziny (0 = nie gra, INF = gra i nie cichnie).
+func _fade_left(fam: String) -> float:
+	var out := 0.0
+	for p: AudioStreamPlayer2D in A._pos_pool:
+		if p.playing and p.get_meta("fam", "") == fam:
+			out = maxf(out, (int(p.get_meta("fade_end")) - Time.get_ticks_msec()) / 1000.0 if p.has_meta("fade") else INF)
+	return out
+
+## Dołączający w połowie zapowiedzi: odtwarzacz naprawdę rusza od środka i kończy narastać razem z gestem.
+func _midway() -> void:
 	for w in [[0, "swing", 0.5], [SCREAM, "inhale", 0.7], [SUMMON, "chant", 1.2]]:
 		for part: float in [0.75, 0.5, 0.25]:
 			var j := _new()
@@ -452,7 +525,15 @@ func _lost() -> void:
 			j._sync(Vector2.ZERO, j.hp, true, true, true, w[0], -1, 1.0, left, w[2], true, 0, 0)
 			j._present_tick(DT)
 			var ends: float = j._beh.windup_from() + left * _of("kaplan_" + w[1], "pitch")
-			_ok(absf(ends - w[2]) < 0.05, "klient, %s zastany z %.0f%% do końca: szczyt %.2f s próbki wypada na koniec gestu (%.2f)" % [w[1], part * 100.0, w[2], ends])
+			var from: float = j._beh.windup_from()
+			var at := 0.0
+			var t0 := Time.get_ticks_msec()
+			while at <= 0.0 and Time.get_ticks_msec() - t0 < 1000:      # pozycję widać dopiero po pierwszym zmiksowanym kawałku
+				await process_frame
+				for p: AudioStreamPlayer2D in A._pos_pool:
+					at = maxf(at, p.get_playback_position() if p.playing and p.get_meta("fam", "") == "kaplan_" + w[1] else 0.0)
+			var most := from + (Time.get_ticks_msec() - t0) / 1000.0 * 1.4 + 0.1
+			_ok(absf(ends - w[2]) < 0.05 and at >= from - 0.02 and at <= most, "klient, %s zastany z %.0f%% do końca: szczyt %.2f s próbki wypada na koniec gestu (%.2f), odtwarzacz od %.2f s jest na %.2f s" % [w[1], part * 100.0, w[2], ends, from, at])
 			j.free()
 			_quiet()
 

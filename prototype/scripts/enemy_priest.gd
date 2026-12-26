@@ -37,6 +37,7 @@ var _vx := 0.0               ## px/s po ostatnim ruchu (przyspieszenie `accel`)
 var _throat := ""            ## „off” (śpi), „on”, „dead”; pusty = jeszcze nic nie wiadomo, więc dołączający nie słyszy starych zdarzeń
 var _wind := 0               ## zapowiedź z ostatniej klatki (1 + `windup_key`, 0 = żadna) i licznik gestów z jej początku
 var _wound_seq := 0
+var _claw_t := 0.0           ## s czekania na zdarzenie ciosu po końcu zamachu (`CLAW_WAIT`)
 var _cried := 0              ## licznik trafień, dla którego zagrał ból
 var _healed := 0.0           ## `_heal_fx_t` z ostatniej klatki: wzrost = nowe leczenie
 var _heal_gap := 0.0         ## s do następnego szeptu leczenia
@@ -81,6 +82,7 @@ func fx(event: String) -> void:
 	_quiet()
 	_hush(THROAT)
 	_throat = "off"
+	_heal_gap = 0.0
 	e.winding = false
 	e._sp = 0
 	e._view_windup_remaining = 0.0
@@ -124,8 +126,9 @@ const THROAT := ["attack", "inhale", "scream", "chant", "call", "break", "heal",
 const WINDUPS := ["attack", "inhale", "chant"]
 const BACKGROUND := ["heal", "sleep"]        ## ból może je urwać; reszty nie, bo mówi graczowi, co się dzieje
 const HUSH := 0.10                           ## s wyciszenia urwanego głosu
-const ENDINGS := ["scream", "call", "break"]      ## mówią, jak się skończyło; następna zapowiedź potrafi ruszyć już tik później
+const ENDINGS := {"scream": "inhale", "call": "chant", "break": "chant"}      ## zakończenie → jego zapowiedź; następna zapowiedź potrafi ruszyć już tik później
 const RING := 0.9                            ## s ich wybrzmiewania: zaśpiew i wdech są wtedy jeszcze ciche
+const CLAW_WAIT := 0.15                      ## s: u klienta koniec zamachu z paczki stanu potrafi wyprzedzić pewne zdarzenie ciosu
 const SPOKEN := {"attack": 0.55, "break": 0.7, "wake": 1.1}      ## s, po których w próbce został sam ogon pogłosu: gardło jest wolne
 const HEAL_GAP := 2.5                        ## s między szeptami, gdy leczy co sekundę
 const MUTE := 0.25                           ## s: `_mute`
@@ -163,11 +166,19 @@ func speak(event: String) -> bool:
 		return true
 	if event != "death" and not Audio.gap_ok(_fam(event)):
 		return false                             # tego głosu i tak nie będzie, więc niczego nie urywa
+	var keep: Array = []
 	if WINDUPS.has(event):
-		for ev: String in ENDINGS:
-			Audio.fade_voices(_fam(ev), RING, e.get_instance_id())
-	_hush(THROAT)
+		keep = ENDINGS.keys()                    # wybrzmiewają (`_ring_out`)
+	elif ENDINGS.has(event) and e.winding and windup_voice() != ENDINGS[event]:
+		keep = [windup_voice()]                  # spóźnione zdarzenie poprzedniego gestu nie urywa zapowiedzi, która już trwa
+	_hush(THROAT.filter(func(ev: String) -> bool: return not keep.has(ev)))
 	return true
+
+## Zakończenie poprzedniego gestu cichnie pod zapowiedzią następnego.
+func _ring_out() -> void:
+	for ev: String in ENDINGS:
+		if ENDINGS[ev] != windup_voice():
+			Audio.fade_voices(_fam(ev), RING, e.get_instance_id())
 
 func present(delta: float) -> void:
 	if not e._met and not NoiseMgr.is_server():       # klient przed pierwszą paczką (`_sync`, u wędrowca Dyrektora jego migawka)
@@ -189,10 +200,25 @@ func present(delta: float) -> void:
 	var wind: int = 1 + windup_key() if e.winding else 0
 	if wind != _wind:
 		var was := _voice_of(_wind - 1)
-		if _wind > 0 and (was != "attack" or e.visual_attack_action != "claw" or e.visual_attack_seq == _wound_seq):
-			_hush([was])                         # zapowiedź się skończyła; sam zamach po ciosie wybrzmiewa
-		_wound_seq = e.visual_attack_seq
+		_claw_t = 0.0
+		if _wind > 0 and was != "attack":
+			_hush([was])                         # zapowiedź się skończyła
+		elif _wind > 0 and not _clawed():
+			if NoiseMgr.is_server() or wind > 0:
+				_hush([was])
+			else:
+				_claw_t = CLAW_WAIT
+		if wind > 0:
+			_wound_seq = e.visual_attack_seq
 		_wind = wind
+	elif _claw_t > 0.0:
+		_claw_t -= delta
+		if _clawed():
+			_claw_t = 0.0                        # był cios: zamach wybrzmiewa
+		elif _claw_t <= 0.0:
+			_hush(["attack"])
+	if e.winding:
+		_ring_out()
 	if now == "on" and hits > _cried and _cried >= 0 and _mute <= 0.0 and not _speaks_over(BACKGROUND):
 		e._voice("hurt")
 	_cried = hits
@@ -203,6 +229,10 @@ func present(delta: float) -> void:
 
 func on_exit() -> void:
 	_hush(THROAT)
+
+## Czy zamach, który zaczął się przy `_wound_seq`, skończył się ciosem.
+func _clawed() -> bool:
+	return e.visual_attack_action == "claw" and e.visual_attack_seq != _wound_seq
 
 func _fam(event: String) -> String:
 	var v: Array = EnemyDefs.voice(String(e.kind), event)

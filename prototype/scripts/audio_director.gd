@@ -152,7 +152,7 @@ const VOICE := {
 	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
 	# Kapłan (raport Kaplan-AAA etap 4): wdech mówi „uciekaj”, zaśpiew „strzelaj”, zawołanie i złamany zaśpiew, jak to się skończyło — nie giną w strzelaninie;
-	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Ból najwyżej raz na 0,7 s, szept leczenia i kroki to tło
+	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Szept leczenia nad głosami watahy, pod strzałami; ból najwyżej raz na 0,7 s, kroki to tło
 	"kaplan_scream": [88, 2, 0], "kaplan_inhale": [87, 2, 0, true], "kaplan_chant": [86, 2, 0, true], "kaplan_break": [84, 2, 0], "kaplan_call": [84, 2, 0], "kaplan_death": [84, 2, 0],
 	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [58, 2, 0], "kaplan_step": [31, 3, 60],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
@@ -794,10 +794,16 @@ func hand_over(fam: String, from_id: int, to_id: int, pos: Vector2) -> void:
 
 ## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
 ## `owner_id` (id wroga z `play_variant_at`): tylko jego głosy, drugi osobnik tego rodzaju gra dalej; 0 — cała rodzina.
+## Głos, który już gaśnie wolniej, przechodzi na szybsze wyciszenie.
 func fade_voices(fam: String, secs := 0.08, owner_id := 0) -> void:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade") or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
+		if not n.playing or n.get_meta("fam", "") != fam or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
 			continue
+		var end := Time.get_ticks_msec() + int(secs * 1000.0)
+		if n.has_meta("fade") and end >= int(n.get_meta("fade_end", 0)):
+			continue                              # już gaśnie co najmniej tak szybko
+		_kill_fade(n)
+		n.set_meta("fade_end", end)
 		var tw := create_tween()
 		n.set_meta("fade", tw)
 		tw.tween_property(n, "volume_db", n.volume_db - 40.0, secs)
