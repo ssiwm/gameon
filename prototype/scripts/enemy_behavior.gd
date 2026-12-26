@@ -64,6 +64,10 @@ func asleep_free() -> bool:
 func tick_special(_delta: float) -> bool:
 	return false
 
+## Serwer: wędrowiec nie ma tu czego szukać i odchodzi — Dyrektor zdejmuje go z mapy bez śladu, dźwięku i łupu (Żerca, który długo nie czuje krwi).
+func wants_out() -> bool:
+	return false
+
 ## Mnożnik prędkości pościgu (zryw Mimika po przemianie); 1 = bez zmian.
 func speed_mult() -> float:
 	return 1.0
@@ -323,6 +327,14 @@ func on_ready() -> void:
 
 ## Czy wróg jest zamaskowany: niewidoczny i nietrafialny na każdym peerze (stan musi wynikać ze stanu replikowanego, np. `_sp`). Żerca do chwili porwania.
 func is_hidden() -> bool:
+	return false
+
+## Serwer: czy w chwili `at` (zegar LagComp) wroga nie było widać, więc strzał klienta liczony w przeszłość go nie trafia. Żerca przed ujawnieniem.
+func lag_gone(_at: float) -> bool:
+	return false
+
+## Czy ukrycie (`is_hidden`) zdejmuje ciało ruchu z warstwy celów, żeby kule przelatywały. Kret ma od tego `immune` (pod ziemią i tak go nie dosięgną).
+func hides_body() -> bool:
 	return false
 
 ## Serwer: czy widzi gracza `pp` z odległości `d` (po zasięgu wzroku i linii). Łupacz nie widzi kucającego bez ruchu poza 20 px.

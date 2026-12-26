@@ -100,6 +100,11 @@ func reset() -> void:
 	for m in get_tree().get_nodes_in_group("enemies"):
 		if String(m.name).begins_with("PriestSpawn_") and not m.is_queued_for_deletion():
 			_despawn(String(m.name))
+	# Zabity Żerca wypada z `_roamers` (`_cleanup`), a restart ożywiał jego węzeł: porywał od początku próby, a dołączający go nie znał. Inni wędrowcy
+	# wracają tak samo; to osobna decyzja (raport Zerca-AAA).
+	for e in get_tree().get_nodes_in_group("enemies"):
+		if String(e.name).begins_with("Roamer") and str(e.get("kind")) == "zerca" and not _roamers.has(String(e.name)):
+			_despawn(e.name)
 	_roamers.clear()
 	_groups.clear()
 	_idle.clear()
@@ -496,6 +501,7 @@ func _despawn(n: String) -> void:
 
 ## Martwi znikają z listy; uśpieni znikają ze świata, gdy są bardzo daleko od drużyny (DESPAWN_DIST) albo gdy śpią ≥ ROAMER_IDLE_DESPAWN s poza polem widzenia
 ## (bliżej niż SPAWN_DIST_MIN albo w linii wzroku człowieka nie znikają — gracz nie może zobaczyć, jak wróg rozpływa się w powietrzu).
+## Ukryty Żerca, który długo nie czuje krwi, odchodzi sam (`wants_out`), gdziekolwiek stoi: i tak nikt go nie widzi.
 func _cleanup(humans: Array, delta := 0.0) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
 	if lvl == null:
@@ -505,6 +511,12 @@ func _cleanup(humans: Array, delta := 0.0) -> void:
 		if e == null or not is_instance_valid(e) or e.is_queued_for_deletion() or not e.alive:
 			_roamers.erase(n)
 			_idle.erase(n)
+			continue
+		if e._beh.wants_out():
+			e._log_elite("leave")
+			_roamers.erase(n)
+			_idle.erase(n)
+			_despawn(n)
 			continue
 		if e.active:
 			_idle[n] = 0.0
