@@ -107,6 +107,7 @@ var _view_grab := false      ## klient: następny cios będzie chwytem (`net_bit
 var _view_morph := false     ## klient: trwa przemiana (`net_bits`) — dołączający w jej trakcie liczy czas od końca zapowiedzi
 var _was := 0                ## przebranie w chwili demaskacji: 0 stojący, 1 zwłoki, 2 powalony (klient: z `net_bits`)
 var _view_aim := 0           ## klient: numer gracza, którego Mimik trzyma albo zaraz chwyci (`_number`); 0 = nikt
+var _view_turn := 0          ## klient: numer gracza, do którego Mimik odwraca się w przemianie
 var _low_view := false       ## klient: strefa trafień leżącego (serwer przestawia ją sam)
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
@@ -127,6 +128,8 @@ var _view_downed := false    ## widok (każdy peer): leży albo wstaje jako powa
 var down_timer := 0.0        ## widok: fałszywe odliczanie wykrwawiania — rusza, gdy lokalny gracz podejdzie, i staje na 0 s (prawdziwy by się odrodził)
 var fake_revive := 0.0       ## widok: postęp podnoszenia lokalnego gracza (pasek nad nim)
 var _label_model := ""       ## widok: model postaci udawanego kolegi
+var _pick_id := 0            ## widok: numer wyboru kolegi; rośnie, gdy Mimik zaczyna udawać kogoś innego
+var _label_mate: Node = null ## widok: udawany gracz albo bot (strój, twarz, broń: mimic_decoy.gd); null = nikt z drużyny
 static var _forced := -2     ## --mimicdowned=0/1 (testy, zrzuty): wymusza przebranie bez co-op; -1 = co-op i losowanie
 
 ## Mimik-zwłoki (M5): leży w miejscu zwłok `cp` (level.gd przy budowie mapy, u każdego peera tak samo).
@@ -476,8 +479,10 @@ func present(delta: float) -> void:
 		_view_since += delta                   # zabity w przemianie zostaje w połowie drogi
 		if not srv and not _view_morph:
 			_view_since = maxf(_view_since, MORPH_S)      # serwer już po przemianie: klient nie wstaje dalej, gdy tamten trzyma ofiarę
+	if act == 0 and _seen_active == 1:
+		_label = ""                            # restart misji: udaje od nowa, więc wolno mu wybrać kogoś innego
 	_seen_active = act
-	if act == 0 and not _nest and not srv:
+	if act == 0 and not _nest and not srv and e.alive:            # zabity po cichu zostaje ciałem, które udawał (serwer zeruje wtedy `_sp`)
 		corpse = y_body if e._sp == SP_CORPSE else null      # klient: ciało `Y` z replikowanego `_sp` (solo)
 	var dn: bool = act == 0 and e.alive and e._sp == SP_DOWNED
 	if not srv and _low_view != (act == 0 and (corpse != null or dn)):
@@ -531,9 +536,11 @@ func view_extra(d: Dictionary) -> void:
 	d["rise"] = _view_since / RISE_S if low and e.alive and _view_since >= 0.0 and _view_since < RISE_S else -1.0
 	d["from_corpse"] = low
 	d["rise_down"] = _view_downed             # wstaje powalony (view3d `_sync_downed`), a nie nieużywane ciało `Y` (`_sync_corpses`)
-	if _view_downed and _label_model == "":
+	if corpse == null:
 		_refresh_label()
-	d["outfit_model"] = String(corpse.outfit) if corpse != null else (_label_model if _view_downed else "")
+	d["outfit_model"] = String(corpse.outfit) if corpse != null else _label_model
+	d["mate"] = _label_mate if corpse == null and is_instance_valid(_label_mate) else null      # kogo udaje (mimic_decoy.gd)
+	d["mate_id"] = _pick_id
 	d["as_downed"] = downed_view()            # widok rysuje go jako powalonego kolegę (view3d `_sync_downed`), nie jako wroga (M9)
 	d["disguised"] = not e.active
 	var v := _aim_view() if e.active else null
@@ -544,15 +551,16 @@ func view_extra(d: Dictionary) -> void:
 	d["as_corpse"] = corpse != null and not e.active and e.alive          # widok rysuje go jako zwłoki (view3d `_sync_corpses`), nie jako wroga
 
 ## Serwer → klienci: bit 0 — następny cios będzie chwytem, bit 1 — trwa przemiana, bity 2–3 — przebranie sprzed demaskacji, 4–7 — kogo trzyma
-## albo zaraz chwyci. Stan, nie zdarzenie: dołączający w połowie wstawania albo chwytu widzi to samo co reszta.
+## albo zaraz chwyci, 8–11 — do kogo ruszy po przemianie. Stan, nie zdarzenie: dołączający w połowie wstawania albo chwytu widzi to samo co reszta.
 func net_bits() -> int:
-	return int(grab_ready > 0.0) | int(_morph_hit) << 1 | _was << 2 | _number(_aim()) << 4
+	return int(grab_ready > 0.0) | int(_morph_hit) << 1 | _was << 2 | _number(_aim()) << 4 | _number(_turn_to()) << 8
 
 func apply_net_bits(bits: int) -> void:
 	_view_grab = bits & 1 != 0
 	_view_morph = bits & 2 != 0
 	_was = (bits >> 2) & 3
 	_view_aim = (bits >> 4) & 15
+	_view_turn = (bits >> 8) & 15
 
 static func _number(p: Node2D) -> int:
 	return 0 if p == null else (15 if p.is_bot else clampi(int(p.display_id), 1, 14))
@@ -566,13 +574,27 @@ func _aim() -> Node2D:
 	return null
 
 func _aim_view() -> Node2D:
-	if NoiseMgr.is_server():
-		return _aim()
-	if _view_aim != 0 and e.alive:
+	return _aim() if NoiseMgr.is_server() else _by_number(_view_aim)
+
+func _by_number(k: int) -> Node2D:
+	if k != 0 and e.alive:
 		for n in e.get_tree().get_nodes_in_group("players"):
-			if not n.is_queued_for_deletion() and _number(n) == _view_aim:
+			if not n.is_queued_for_deletion() and _number(n) == k:
 				return n
 	return null
+
+## Do kogo Mimik ruszy po przemianie (serwer); null poza przemianą. Klient nie zna celu, a najbliższy gracz bywa po drugiej stronie.
+func _turn_to() -> Node2D:
+	if not e.active or not e.alive or not _morph_hit:
+		return null
+	return e._target if is_instance_valid(e._target) else _nearest()
+
+func _nearest() -> Node2D:
+	var best: Node2D = null
+	for p in e.get_tree().get_nodes_in_group("players"):
+		if not p.dead and not p.is_queued_for_deletion() and (best == null or p.global_position.distance_squared_to(e.global_position) < best.global_position.distance_squared_to(e.global_position)):
+			best = p
+	return best
 
 ## W chwycie stoi w miejscu, więc zwrotu nie da się wziąć z ruchu: patrzy na ofiarę (`_facing` z `_begin_grab`).
 func server_facing() -> bool:
@@ -581,6 +603,8 @@ func server_facing() -> bool:
 ## Końcówka przemiany (każdy peer, sam obraz): odwraca się do tego, kogo serwer zaraz chwyci, zanim ręce dojdą.
 func view_facing() -> float:
 	var v := _aim_view() if e.active and e._sp != SP_HOLD else null
+	if v == null and e.active and e.alive and e.winding and _view_since >= (RISE_S if _was != 0 else MORPH_S - MORPH_TURN_S) and _view_since < MORPH_S:
+		v = _turn_to() if NoiseMgr.is_server() else _by_number(_view_turn)      # poza zasięgiem chwytu: inaczej ruszał do gracza tyłem i obracał się dopiero w biegu
 	var dx: float = v.global_position.x - e.global_position.x if v != null else 0.0
 	return signf(dx) if absf(dx) > 0.1 else 0.0
 
@@ -595,15 +619,23 @@ func disguise_color() -> Color:
 
 ## Imię jak u gracza, ale bez plakietki życia (zdradza go). W co-opie kryptonim innego człowieka z drużyny (PROFILES_PLAN.md D2) —
 ## każdy widzi imię kolegi, nie swoje; sam — inna postać z ekranu OPERATORZY, a bez niej bot albo kryptonim spoza drużyny.
-## Kolor jak imię udawanego gracza (MIMIC_PLAN.md M1).
+## Kolor jak imię udawanego gracza (MIMIC_PLAN.md M1). Z bliska (DOWNED_CLEAR_PX) nie zmienia się nic, także gdy kolega wyjdzie z gry:
+## żaden człowiek nie zmienia imienia i twarzy na oczach drugiego.
 func _refresh_label() -> void:
 	var now := float(Time.get_ticks_msec()) / 1000.0
-	if _label != "" and now < _label_t:
+	if _label != "" and (now < _label_t or e.active or e._local_player_pos().distance_to(e.global_position) < DOWNED_CLEAR_PX):
 		return
 	_label_t = now + LABEL_EVERY
+	var was := [_label, _label_mate]
+	_pick_label()
+	if was != [_label, _label_mate]:
+		_pick_id += 1
+
+func _pick_label() -> void:
 	var pick := int(e.get_instance_id() & 0x7fffffff)
 	var mates: Array = []
 	var bot: Node = null
+	_label_mate = null
 	for p in e.get_tree().get_nodes_in_group("players"):
 		if p.is_queued_for_deletion():
 			continue
@@ -617,6 +649,7 @@ func _refresh_label() -> void:
 		_label = String(m.label())
 		_label_col = m._body_color()
 		_label_model = _model_of(m)
+		_label_mate = m
 		return
 	var others: Array = []
 	if Characters.persist:
@@ -633,6 +666,7 @@ func _refresh_label() -> void:
 		_label = String(bot.label())
 		_label_col = Player.BOT_COLOR
 		_label_model = _model_of(bot)
+		_label_mate = bot
 		return
 	else:
 		_label = String(FALLBACK_NAMES[pick % FALLBACK_NAMES.size()])

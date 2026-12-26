@@ -1580,6 +1580,8 @@ func motion_context(info: Dictionary) -> void:
 		_disguise_w = 1.0
 	_disguise_seen = true
 	_since_reveal = float(info.get("since_reveal", -1.0))
+	if _disguised and (_gear_dropped or not _worn.is_empty()):
+		_morph_reset()                         # restart misji: znów udaje, a ukryty model nie liczy pozy, w której by posprzątał
 	if info.has("hold_to"):
 		_hold_to = info["hold_to"]
 	_unarmed = bool(info.get("from_corpse", false))
@@ -2700,6 +2702,9 @@ void fragment() {
 static var _glint_shader: Shader
 const EYE_SET := 0.006                       ## m: środek połysku Mimika tyle pod powierzchnią gałki (`human_eyes`)
 const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
+const RUN_GLOW := 0.35                       ## …i w pogoni: w ciemności widać dłonie i nogi, nie same oczy; zamach świeci mocniej (HOLD_GLOW)
+const LOPE_GLOW_S := 2.4                     ## s od demaskacji: do tej chwili zryw świeci jak przemiana
+var _run_glow := 0.0
 const FLARE_LEAD := 0.25                     ## s przed ciosem: narasta obwódka (SPEC `flare`)
 var _lamp_w := 0.0                           ## 0..1 waga światła z pyska (tylko zapowiedź, nie „zauważył")
 var _alert_w := 0.0
@@ -2866,6 +2871,14 @@ var _flare := 0.0                            ## bieżąca siła obwódki (testy,
 ## skóra blednie z żyłami (nakładka `MORPH_SHADER` na siatkach stroju i ciała), oczy rosną i jaśnieją; chód `lope` — pochylony, ręce nisko.
 const MORPH_AT := Vector2(0.10, 0.85)        ## s od demaskacji: początek i koniec przemiany wyglądu
 const MORPH_ARM := 0.42                      ## przyrost długości przedramion (×1,42)
+const MORPH_HUNCH := Vector3(16.0, 20.0, 18.0) ## °: garb — zgięcie Spine1, Spine2 i szyi w przód; głowa odgięta o ich sumę
+const MORPH_BACK := 0.13                     ## m: biodra cofnięte pod garbem, więc wysunięta głowa zostaje nad stopami, w strefie trafień
+const SKULL_MIN := 16.3                      ## px nad stopami: najniżej środek czaszki po przemianie (krytyk od 15,84)
+const SKULL_TOP := 1.2                       ## px od kości głowy do środka czaszki
+const SKULL_TURN := 40.0                     ## °: najwięcej, ile prostuje się grzbiet
+const MORPH_NECK := 0.7                      ## przyrost długości szyi
+const MORPH_FINGER := 0.55                   ## przyrost długości palców
+var _fingers: Array[int] = []
 const MORPH_HEAD := Vector3(0.04, 0.62, 78.0) ## s: początek i koniec skrętu głowy, ° skrętu w szczycie
 const MORPH_EYE := 0.8                       ## przyrost średnicy oczu
 const GEAR_DROP_AT := 0.18                   ## s od demaskacji: plecak spada z pleców
@@ -2923,6 +2936,7 @@ var _morph_mats: Array = []                  ## żyły na skórze (next_pass)
 var _cloth_mats: Array[ShaderMaterial] = []   ## barwa stroju w materiale palety
 var _gear_drop: Node3D                       ## plecak leżący na ziemi po przemianie
 var _gear_dropped := false
+var _gun_drop: Node3D                        ## broń, która wypadła z rąk
 
 ## Klipy jednorazowe i śmierć (modele z `"clips": true` w SPEC): trafienie, atak, śmierć; poza bazowa przechodzi płynnie (wagi), klip leży na wierzchu.
 const CLIP_DUR := {"hit": 0.32, "attack": 0.42}
@@ -4285,6 +4299,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		if _since_reveal < 0.0 and _gear_dropped:
 			_morph_reset()                         # restart misji bez śmierci: znów udaje
 		_morph_w = morph_weight(_since_reveal)
+		var chase: bool = _since_reveal > 0.6 and not _dead and not _disguised and anim in ["run", "walk", "windup"]
+		_run_glow = move_toward(_run_glow, (HOLD_GLOW if _since_reveal < LOPE_GLOW_S else RUN_GLOW) if chase else 0.0, delta / 0.4)
 	var dragging := _drag_to != 0.0 and not _dead
 	if dragging:
 		flip = _drag_to < 0.0                  # przodem do ofiary, którą ciągnie za sobą — idzie tyłem
@@ -4448,14 +4464,14 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_veil_wait += delta if wait else 0.0
 		_veil_step(delta, 0.0 if wait else mod.a)
 	if not skip_skeleton:
-		var sil := HUMAN_SIL * (1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
+		var sil := HUMAN_SIL * (1.0 if _dressed and not _disguised else 1.0 - _disguise_w) if _human and _spec.get("morph", false) else -1.0      # zwłoki (bez przebrania) — bez sylwetki
 		if _spec.has("sil"):
 			sil = float(_spec["sil"]) * (1.0 - smoothstep(0.0, 0.35, _dead_t) if _dead else 1.0)
 		if _back_lamp != null:
 			sil = _back_sil()
 		for m in _mats:
 			var sm := m as ShaderMaterial
-			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a))
+			sm.set_shader_parameter("mod", Vector4(mod.r, mod.g, mod.b, mod.a) * _mod_k)
 			sm.set_shader_parameter("eye_glow", eye)
 			if sil >= 0.0:
 				sm.set_shader_parameter("sil", sil)
@@ -4637,6 +4653,8 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 		_pose_biped(anim, delta)
 		_blend_death_entry()
 		_pins_update(delta)
+		if _dressed:
+			_place_worn()
 		if _spec.get("phase", false):
 			_phase_update()                               # przed oczami: one też znikają w murze
 		if not _eyes.is_empty():
@@ -5136,10 +5154,10 @@ func _human_glow(anim: String) -> float:
 	if _sp == int(_spec.get("hold_sp", -1)):
 		return HOLD_GLOW
 	if anim != "windup":
-		return 0.0
-	var jab := 0.0
+		return _run_glow
+	var jab := _run_glow
 	if _since_reveal > 0.95 and is_finite(_motion_remaining) and _motion_duration > 0.0:
-		jab = HOLD_GLOW * smoothstep(0.0, 0.25, 1.0 - _motion_remaining / _motion_duration)      # zwykły zamach (0,4 s) świeci od początku, nie w ostatniej ćwiartce sekundy
+		jab = maxf(jab, HOLD_GLOW * smoothstep(0.0, 0.25, 1.0 - _motion_remaining / _motion_duration))      # zwykły zamach (0,4 s) świeci od początku, nie w ostatniej ćwiartce sekundy
 	return maxf(HOLD_GLOW * morph_glow(_since_reveal), jab)
 
 static func morph_glow(since: float) -> float:
@@ -10355,8 +10373,8 @@ func _biped_params(anim: String) -> Dictionary:
 ## przedramionami (`_morph_bones`) dłonie wiszą przy kolanach i kołyszą się szerzej niż u człowieka.
 func _lope(p: Dictionary, moving: bool, ph: float) -> void:
 	var w := _morph_w
-	p["lean"] = float(p["lean"]) + (20.0 if moving else 13.0) * w
-	p["drop"] = float(p["drop"]) + (0.08 if moving else 0.05) * w
+	p["lean"] = float(p["lean"]) + (10.0 if moving else 13.0) * w         # w biegu nie niżej: głowa ma zostać powyżej progu krytyka (72% wysokości)
+	p["drop"] = float(p["drop"]) + (0.02 if moving else 0.05) * w
 	p["hk"] = lerpf(float(p["hk"]), 1.25, w)                          # głowa wysunięta do przodu
 	var sw := (0.12 * sin(ph)) if moving else 0.0
 	for k in ["hR", "hL"]:
@@ -10577,6 +10595,156 @@ func _idle_post(w: float) -> void:
 		"tilt":                                       # przechył głowy ku barkowi — przygląda się celowi (E5)
 			_rot_world(head, Vector3.RIGHT, deg_to_rad(13.0) * sg * tk)
 
+## Przejęcie przebrania (raport Mimik-AAA etap 2). Udawany gracz (mimic_decoy.gd) i wstające ciało (corpse3d.gd) to osobne modele tego samego
+## stroju: w klatce, w której znikają, ten dostaje ich pozę co do kości, wygląd materiałów i oporządzenie, a potem w ADOPT_S przechodzi
+## w swoją pozę. Bez tego żołnierz z latarnią i strzelbą zmieniał się w jednej klatce w golasa z PPSz w innej pozie.
+const ADOPT_S := 0.35
+const OWN_UNIFORMS := ["mod", "sil", "flare", "decay"]      ## uniformy, które prowadzi wróg, nie strój
+var _dressed := false                        ## strój i sprzęt po udawanym graczu albo ciele: bez broni z SPEC `carry`
+var _worn: Array = []                        ## [węzeł, kość, przekształcenie względem kości, czy spada z plecakiem]
+var _adopt_t := INF
+var _adopt_pose: Array = []                  ## kość → [obrót, miejsce, skala] przejętej pozy
+var _adopt_roots := {}                       ## kość bez rodzica → przekształcenie względem tego węzła
+var _mod_k := Vector4.ONE                    ## wyblakły strój ciała zostaje wyblakły po wstaniu
+var _neck_mats: Array[ShaderMaterial] = []   ## materiały z poprawką szyi (char3d.gd `_sync_skin_space`)
+
+## Udawany gracz `c3` (Char3D) z `rig` widoku: poza, wygląd, sprzęt. Broń z dłoni od razu spada.
+func take_over(c3: Node2D, side: float) -> void:
+	_morph_reset()
+	_start_as(side)
+	take_look(c3._char_node)
+	adopt(c3._sk)
+	take_gear(c3)
+
+func _start_as(side: float) -> void:
+	_dressed = true
+	_t = maxf(_t, 1.0)                           # model liczy pozę od tej klatki, a „pierwsza klatka” staje od razu w docelowym zwrocie
+	_face = side
+	_face_head = side
+	_face_chest = side
+	_last_flip = side < 0.0
+	_cam_c = side
+	rotation.y = -PI * 0.5 + PI * 0.5 * side - atan(_lane_b)      # przed `adopt`: korzeń szkieletu liczy się względem tego węzła, a po dawnym zwrocie stał tyłem
+	_foot_locks.clear()
+	_steps.clear()
+	if _carry_gun != null:
+		_carry_gun.queue_free()
+		_carry_gun = null
+
+func take_gear(c3: Node2D) -> void:
+	var belt: bool = c3._back_acc == 3           # latarnia wisi na pasie biodrowym, nie na plecaku
+	for it: Array in [["_tool", "Spine2", true], ["_stowed", "Spine2", true], ["_acc_back_node", "Hips" if belt else "Spine2", not belt],
+			["_holster", "RightUpLeg", false], ["_sidearm", "RightUpLeg", false], ["_acc_head_node", "Head", false]]:
+		var n: Node3D = c3.get(it[0])
+		if n == null or not is_instance_valid(n) or not n.visible:
+			continue
+		c3.set(it[0], null)
+		n.reparent(self, true)
+		_own_layers(n, _mesh.layers)
+		var at := _sk.global_transform * _gp(_b[it[1]])
+		_worn.append([n, _b[it[1]], at.affine_inverse() * n.global_transform, it[2]])
+	var gun: Node3D = c3._gun
+	if gun != null and is_instance_valid(gun) and gun.visible and get_parent() != null:
+		c3.set("_gun", null)
+		gun.reparent(get_parent(), true)
+		_own_layers(gun, _mesh.layers & ~EYE_LIT_LAYER)
+		_carry_gun = gun
+		_drop_carry()
+
+func _own_layers(n: Node, layers: int) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false) + ([n] if n is MeshInstance3D else []):
+		(mi as MeshInstance3D).layers = layers
+
+## Wygląd materiałów i widoczność siatek z drugiego egzemplarza tego samego modelu.
+func take_look(model: Node) -> void:
+	_neck_mats.clear()
+	_mod_k = Vector4.ONE
+	for node in _model.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		var from := model.find_child(String(mi.name), true, false) as MeshInstance3D
+		if from == null or mi.mesh == null or from.mesh == null:
+			continue
+		mi.visible = from.visible
+		for i in mini(mi.mesh.get_surface_count(), from.mesh.get_surface_count()):
+			var a := from.get_active_material(i) as ShaderMaterial
+			var b := mi.get_active_material(i) as ShaderMaterial
+			if a == null or b == null or not b in _mats:
+				continue
+			for u in b.shader.get_shader_uniform_list():
+				var v: Variant = a.get_shader_parameter(u["name"])
+				if v != null and not String(u["name"]) in OWN_UNIFORMS:
+					b.set_shader_parameter(u["name"], v)
+			var faded: Variant = a.get_shader_parameter("mod")
+			if faded is Vector4:
+				_mod_k = faded
+			var fix: Variant = a.get_shader_parameter("neck_fix")
+			if fix is Vector4 and fix != Vector4.ZERO:
+				_neck_mats.append(b)
+
+## `bare`: ta sama poza bez zmian przemiany (`_morph_bones` dołoży je sam). Poza `sk` co do kości, od razu na szkielecie (potrzebuje jej sprzęt i śmierć w tej samej klatce) i jako początek przejścia.
+func adopt(sk: Skeleton3D, bare := []) -> void:
+	_adopt_t = 0.0
+	_adopt_pose.clear()
+	_adopt_roots.clear()
+	for i in _sk.get_bone_count():
+		var j := sk.find_bone(_sk.get_bone_name(i))
+		if j < 0:
+			_adopt_pose.append([_sk.get_bone_pose_rotation(i), _sk.get_bone_pose_position(i), Vector3.ONE])
+			continue
+		var a: Array = bare[j] if j < bare.size() else [sk.get_bone_pose_rotation(j), sk.get_bone_pose_position(j), sk.get_bone_pose_scale(j)]
+		_adopt_pose.append(a)
+		if _sk.get_bone_parent(i) < 0:
+			_adopt_roots[i] = global_transform.affine_inverse() * sk.global_transform * Transform3D(Basis(a[0] as Quaternion), a[1])
+	_adopt_mix(1.0)
+	_sk.force_update_all_bone_transforms()
+
+func _adopt_step() -> void:
+	if _adopt_pose.is_empty():
+		return
+	_adopt_mix(1.0 - smoothstep(0.0, ADOPT_S, _adopt_t))
+	_adopt_t += _pose_dt
+
+func _adopt_mix(w: float) -> void:
+	var to_sk := _sk.global_transform.affine_inverse() * global_transform
+	for i in _adopt_pose.size():
+		var a: Array = _adopt_pose[i]
+		if a[2] != Vector3.ONE:
+			_sk.set_bone_pose_scale(i, a[2])           # warkocz ma skalę ustawioną przez Char3D na stałe
+		if w <= 0.0:
+			continue
+		var r: Quaternion = a[0]
+		var p: Vector3 = a[1]
+		if _adopt_roots.has(i):
+			var x: Transform3D = to_sk * (_adopt_roots[i] as Transform3D)
+			r = x.basis.get_rotation_quaternion()
+			p = x.origin
+		_sk.set_bone_pose_rotation(i, _sk.get_bone_pose_rotation(i).slerp(r, w))
+		_sk.set_bone_pose_position(i, _sk.get_bone_pose_position(i).lerp(p, w))
+
+## Oporządzenie przy kościach po gotowej pozie (także na zwłokach) i szyja munduru (jak char3d.gd `_sync_skin_space`).
+func _place_worn() -> void:
+	for w in _worn:
+		if is_instance_valid(w[0]):
+			(w[0] as Node3D).global_transform = _sk.global_transform * _gp(w[1]) * (w[2] as Transform3D)
+	if _neck_mats.is_empty():
+		return
+	var head := Projection(_sk.get_bone_global_rest(_b["Head"]) * _gp(_b["Head"]).affine_inverse())
+	var neck := Projection(_sk.get_bone_global_rest(_b["Neck"]) * _gp(_b["Neck"]).affine_inverse())
+	for m in _neck_mats:
+		m.set_shader_parameter(&"head_rest", head)
+		m.set_shader_parameter(&"neck_rest", neck)
+
+## Ciało, które właśnie wstało (corpse3d.gd): ten sam strój, poza i sprzęt.
+func take_corpse(c: Node3D, side: float) -> void:
+	_start_as(side)
+	take_look(c._model)
+	adopt(c._sk, c.bare)
+	for w in c._worn:
+		if is_instance_valid(w[0]):
+			(w[0] as Node3D).reparent(self, true)
+			_worn.append(w)
+	c._worn = []
+
 ## Broń przebranego Mimika (SPEC `carry`, MIMIC_PLAN.md M1): model broni gracza, widoczny od pierwszej pozy.
 func _build_carry() -> void:
 	if not _spec.has("carry") or _sk == null or _carry_gun != null:
@@ -10665,7 +10833,7 @@ func _place_throw_rock() -> void:
 
 ## Broń w dłoniach przebranego (po IK rąk): chwyt w prawej dłoni, lufa ku lewej. Po demaskacji wypada z rąk (`_drop_carry`).
 func _place_carry() -> void:
-	if _unarmed:
+	if _unarmed or _dressed:
 		if _carry_gun != null:
 			_carry_gun.visible = false
 		return
@@ -10712,6 +10880,7 @@ func _drop_carry() -> void:
 	g.get_parent().remove_child(g)
 	parent.add_child(g)
 	g.global_transform = gt
+	_gun_drop = g
 	var xh := Vector3(gt.basis.x.x, 0.0, gt.basis.x.z)
 	xh = xh.normalized() if xh.length() > 0.01 else Vector3.RIGHT
 	var yh := Vector3.UP.cross(xh).normalized()                 # broń leży na boku: „góra” modelu poziomo
@@ -10754,6 +10923,7 @@ static func morph_weight(since: float) -> float:
 ## Po IK: przedramiona, skręt głowy w szarpnięciu, nakładka materiału, plecak (MIMIC_PLAN.md M7).
 func _morph_post() -> void:
 	_morph_bones(_morph_w)
+	_skull_up()
 	if _hold_w > 0.001:
 		_hold_arms()
 	else:
@@ -10769,14 +10939,51 @@ func _morph_post() -> void:
 		_gear_dropped = true
 		_drop_gear()
 
-## Przedramiona dłuższe o MORPH_ARM × `w` (skala kości wzdłuż osi Y — do dłoni); dłoń bez rozciągnięcia.
-func _morph_bones(w: float) -> void:
+## Po przemianie głowa stojącego i biegnącego nie schodzi pod próg krytyka (72% wysokości strefy trafień, enemy.gd): grzbiet prostuje się tylko
+## o tyle, ile brakuje. W chwycie i po trafieniu rządzi tamta poza.
+func _skull_up() -> void:
+	var w := _morph_w * (1.0 - _hold_w)
+	if w < 0.001 or not _b.has("Head"):
+		return
+	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()
+	var turned := 0.0
+	for i in 3:
+		var arm := _gp(_b["Head"]).origin - _gp(_b["Spine1"]).origin
+		var miss := (SKULL_MIN - SKULL_TOP) * PX / _scale - _gp(_b["Head"]).origin.y
+		var ahead := Vector2(arm.x, arm.z).length()
+		if miss <= 0.0 or ahead < 0.05:
+			break
+		var th := minf(miss / ahead, deg_to_rad(SKULL_TURN) - turned) * w
+		_rot_world(_b["Spine1"], lr, th)
+		_rot_world(_b["Head"], lr, -th)
+		turned += th
+
+## Przedramiona dłuższe o MORPH_ARM × `w` (skala kości wzdłuż osi Y — do dłoni); dłoń bez rozciągnięcia. `bend`: ile z garbu (martwy na ziemi
+## leży płasko, corpse3d.gd `fall_back`).
+func _morph_bones(w: float, bend := 1.0) -> void:
 	if w < 0.001 or _sk == null:
 		return
 	var s := 1.0 + MORPH_ARM * w
 	for side in ["Left", "Right"]:
 		_sk.set_bone_pose_scale(_b[side + "ForeArm"], Vector3(1.0, s, 1.0))
 		_sk.set_bone_pose_scale(_b[side + "Hand"], Vector3(1.0, 1.0 / s, 1.0))
+	# sylwetka, której nie ma żaden gracz (raport Mimik-AAA etap 2): garb, głowa wysunięta na długiej szyi, twarz przed siebie, długie palce.
+	# Szyja i palce rosną przesunięciem następnej kości, nie skalą, więc skóra się rozciąga, a głowa i paznokcie nie
+	var lr := (_gp(_b["RightArm"]).origin - _gp(_b["LeftArm"]).origin).normalized()      # oś barków: ciało może właśnie leżeć albo się skręcać
+	_rot_world(_b["Spine1"], lr, -deg_to_rad(MORPH_HUNCH.x) * w * bend)
+	_rot_world(_b["Spine2"], lr, -deg_to_rad(MORPH_HUNCH.y) * w * bend)
+	_rot_world(_b["Neck"], lr, -deg_to_rad(MORPH_HUNCH.z) * w * bend)
+	_rot_world(_b["Head"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y + MORPH_HUNCH.z) * w * bend)
+	for side in ["Left", "Right"]:
+		_rot_world(_b[side + "Arm"], lr, deg_to_rad(MORPH_HUNCH.x + MORPH_HUNCH.y) * w * bend)      # ręce wiszą dalej tak, jak je ustawiła poza
+	_sk.set_bone_pose_position(_b["Head"], _sk.get_bone_rest(_b["Head"]).origin * (1.0 + MORPH_NECK * w))
+	if _fingers.is_empty():
+		for i in _sk.get_bone_count():
+			var n := String(_sk.get_bone_name(i))
+			if n.contains("Hand") and (n.ends_with("2") or n.ends_with("3") or n.ends_with("4")):
+				_fingers.append(i)
+	for i in _fingers:
+		_sk.set_bone_pose_position(i, _sk.get_bone_rest(i).origin * (1.0 + MORPH_FINGER * w))
 
 ## Przemiana w palecie stroju i na skórze (next_pass): mundur szarzeje, skóra blednie, na skórze żyły. Budowana przy pierwszym użyciu.
 func morph_overlay(w: float) -> void:
@@ -10835,20 +11042,21 @@ func _drop_gear() -> void:
 			var mat := mi.get_active_material(i)
 			if mat != null and mat in _mats:
 				mat = mat.duplicate() as Material          # leżący plecak to rzecz, nie Mimik: bez błysku trafień i sylwetki
-				(mat as ShaderMaterial).set_shader_parameter("sil", 0.0)
-				(mat as ShaderMaterial).set_shader_parameter("flare", 0.0)
-				(mat as ShaderMaterial).set_shader_parameter("mod", Vector4.ONE)
+				(mat as ShaderMaterial).set_shader_parameter("mod", _mod_k)
 				own_mats.append(mat)
 			if mat != null:
 				copy.set_surface_override_material(i, mat)
-		copy.layers = mi.layers & ~EYE_LIT_LAYER      # światło oczu Mimika (`eye_light`) go nie oświetla
+		copy.layers = mi.layers
 		var xf := _sk.global_transform * carry * mi.transform
 		parts.append([copy, xf])
 		var wb: AABB = xf * copy.mesh.get_aabb()
 		bb = wb if parts.size() == 1 else bb.merge(wb)
 		mi.visible = false
-	if parts.is_empty():
+	var hung := _worn.filter(func(w: Array) -> bool: return w[3] and is_instance_valid(w[0]))      # kilof, broń z pleców i dodatek spadają razem z plecakiem
+	if parts.is_empty() and hung.is_empty():
 		return
+	if parts.is_empty():
+		bb.position = (hung[0][0] as Node3D).global_position
 	_gear_drop = Node3D.new()
 	# kopie materiałów trzyma węzeł plecaka, nie tylko siatki: inaczej przy zwolnieniu materiał ginie przed instancją siatki w serwerze
 	# renderowania i tryb headless loguje `material_get_instance_shader_parameters: Parameter "material" is null`
@@ -10860,6 +11068,9 @@ func _drop_gear() -> void:
 		var copy: MeshInstance3D = pr[0]
 		_gear_drop.add_child(copy)
 		copy.global_transform = pr[1]
+	for w in hung:
+		(w[0] as Node3D).reparent(_gear_drop, true)
+		_worn.erase(w)
 	var back := -signf(_face) if absf(_face) > 0.01 else -1.0         # za plecami
 	var lying := Basis(Vector3.BACK, deg_to_rad(80.0) * -back)
 	var low := INF                                                       # najniższy wierzchołek po obrocie (względem środka) — leży na gruncie
@@ -10869,6 +11080,11 @@ func _drop_gear() -> void:
 		for si in mesh.get_surface_count():
 			for v in mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX]:
 				low = minf(low, (lying * (xf * (v as Vector3) - c)).y)
+	for w in hung:
+		for mi: MeshInstance3D in (w[0] as Node3D).find_children("*", "MeshInstance3D", true, false):
+			if mi.is_visible_in_tree():
+				for i in 8:
+					low = minf(low, (lying * (mi.global_transform * mi.get_aabb().get_endpoint(i) - c)).y + 0.04)      # róg pudełka leży dalej niż broń
 	if not is_finite(low):
 		low = -minf(bb.size.x, bb.size.y) * 0.45
 	var floor_at := Vector3(c.x + back * 0.30, global_position.y + 0.01 - low, c.z)
@@ -10876,16 +11092,56 @@ func _drop_gear() -> void:
 	tw.set_parallel(true)
 	tw.tween_property(_gear_drop, "global_position", floor_at, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(_gear_drop, "global_basis", lying, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	# obwódka i światło oczu schodzą z plecaka w trakcie upadku: zdjęte od razu gasiły go w mroku w jednej klatce
+	for m: ShaderMaterial in own_mats:
+		for u: String in ["sil", "flare"]:
+			var v0 = m.get_shader_parameter(u)
+			if v0 != null and float(v0) > 0.0:
+				tw.tween_method(func(v: float) -> void: m.set_shader_parameter(u, v), float(v0), 0.0, 0.45)
+	tw.chain().tween_callback(_own_layers.bind(_gear_drop, _mesh.layers & ~EYE_LIT_LAYER))
 	tw.chain().tween_interval(GEAR_DROP_S)
 	tw.chain().tween_callback(_gear_drop.queue_free)
 
+## Broń i plecak leżą w świecie widoku, a nie pod modelem, więc znikają razem z nim (zmiana mapy) i przy restarcie.
+func _free_drops() -> void:
+	for n in [_gear_drop, _gun_drop]:
+		if n != null and is_instance_valid(n):
+			(n as Node).queue_free()
+	_gear_drop = null
+	_gun_drop = null
+
+func _exit_tree() -> void:
+	_free_drops()
+
+## Dołączający po przemianie: sprzęt spadł dawno temu i gdzie indziej, więc tu od razu go nie ma.
+func gear_gone() -> void:
+	_gear_dropped = true
+	_disguise_w = 0.0
+	_adopt_pose.clear()
+	_free_drops()
+	for w in _worn.duplicate():
+		if w[3]:
+			if is_instance_valid(w[0]):
+				(w[0] as Node).queue_free()
+			_worn.erase(w)
+	if _carry_gun != null and is_instance_valid(_carry_gun):
+		_carry_gun.queue_free()
+	_carry_gun = null
+	_dressed = true
+	for m in _model.find_children("*", "MeshInstance3D", true, false):
+		if String(m.name) in DROP_GEAR:
+			(m as MeshInstance3D).visible = false
+
 ## Restart misji: Mimik znów udaje — sprzęt na plecach, bez nakładki; leżący plecak znika.
 func _morph_reset() -> void:
+	_dressed = false
+	for w in _worn:
+		if is_instance_valid(w[0]):
+			(w[0] as Node).queue_free()
+	_worn.clear()
 	_morph_w = 0.0
 	morph_overlay(0.0)
-	if _gear_drop != null and is_instance_valid(_gear_drop):
-		_gear_drop.queue_free()
-	_gear_drop = null
+	_free_drops()
 	_gear_dropped = false
 	if _model != null:
 		for m in _model.find_children("*", "MeshInstance3D", true, false):
@@ -12089,6 +12345,8 @@ func _pose_biped(anim: String, delta: float) -> void:
 		p["hL"] = (p["hL"] as Vector3).lerp(Vector3(_x0 + CARRY_L.x, CARRY_L.y, CARRY_L.z), cw)
 	if _hold_w > 0.001 and not _dead:
 		_hold_pose(p)
+	if _morph_w > 0.0 and not _dead:
+		p["shift"] = float(p["shift"]) - MORPH_BACK / _scale * _morph_w
 	_squeeze_pose(p)
 	_curl_claws(delta, float(_w["walk"]) / maxf(sum, 0.0001), float(_w["windup"]) / maxf(sum, 0.0001), 1.0 if _clip == "attack" else 0.0,
 			float(_w["sleep"]) / maxf(sum, 0.0001))
@@ -12122,6 +12380,7 @@ func _pose_biped(anim: String, delta: float) -> void:
 		_avert(_lit_w * _disguise_w * rest_w)
 		if _spec.has("ears"):
 			_hark_pose(rest_w * (1.0 - w_att) * (1.0 - _air_w) * (1.0 - _motion_weight) * calm)
+		_adopt_step()
 		if _spec.get("morph", false):
 			_morph_post()
 	elif _spec.get("morph", false):

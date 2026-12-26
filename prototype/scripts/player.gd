@@ -372,10 +372,11 @@ func _ready() -> void:
 
 ## Światła postaci (każdy peer): aura 6 m, snop latarki 8 m, rozbłysk lufy.
 ## Etykiety i paski idą na nakładkę „unshaded" — w ciemności mają być czytelne.
+const AURA_COL := Color(1.0, 0.9, 0.78)
 const AURA_AT := Vector2(0, -9)        ## px: aura postaci na wysokości piersi (u zdalnej + `view_offset`)
 
 func _setup_lights() -> void:
-	_aura = Lights.make_light(Lights.radial(), Lights.BASE_M, Color(1.0, 0.9, 0.78), Lights.AURA_ENERGY, true)
+	_aura = Lights.make_light(Lights.radial(), Lights.BASE_M, AURA_COL, Lights.AURA_ENERGY, true)
 	_aura.position = AURA_AT
 	add_child(_aura)
 	_beam = Lights.make_light(Lights.cone(), Lights.FLASHLIGHT_M, BULB_COL_OLD if _old_torch else BULB_COL, 0.85, true)
