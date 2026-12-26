@@ -500,6 +500,11 @@ jobs:
           godot --headless --path prototype -s tools/test_slepiec_sounds.gd 2>&1 | tee slepiec_sounds.log
           grep -a "\[SLEPIEC-SOUNDS\] PASS$" slepiec_sounds.log
           ! grep -a "SCRIPT ERROR" slepiec_sounds.log
+      - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log
+          grep -a "\[LUPACZ-SOUNDS\] PASS$" lupacz_sounds.log
+          ! grep -a "SCRIPT ERROR" lupacz_sounds.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log
