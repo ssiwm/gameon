@@ -17,6 +17,7 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_corpses.gd
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const Glint := preload("res://tools/glint_check.gd")
 const MAPS := ["z1_m1", "z1_m2", "z1_m3"]
 const FLOOR := "#CM-="
 const AIR := ".bwF"
@@ -173,6 +174,7 @@ func _go() -> void:
 	var head: int = a._b["Head"]
 	var diff := (a._gp(head).basis.get_euler() - b._gp(head).basis.get_euler()).length()
 	_ok(diff > deg_to_rad(5.0), "dwa ciała w tym samym ułożeniu różnią się głową (%.1f°)" % rad_to_deg(diff))
+	_nest_eyes()
 	await _mimic_view()
 	await _downed_view()
 	print("[CORPSES] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
@@ -198,10 +200,10 @@ func _downed_view() -> void:
 			if not _glint_seen(c):
 				bad.append("%s_%s: połysk zasłonięty" % [g, o])
 			if float(gaps[-1]) > 0.015:
-				bad.append("%s_%s oczy %.0f mm od gałek" % [g, o, float(gaps[-1]) * 1000.0])
+				bad.append("%s_%s połysk %.0f mm od twarzy" % [g, o, float(gaps[-1]) * 1000.0])
 			c.queue_free()
 	await _downed_braid()
-	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z oczami Mimika w gałkach (≤ %.0f mm) %s" % [float(gaps.max()) * 1000.0, str(bad)])
+	_ok(bad.is_empty(), "powalony kolega (M9): 6 modeli graczy leży na gruncie w pozie upadku, z połyskiem na twarzy (≤ %.0f mm) %s" % [float(gaps.max()) * 1000.0, str(bad)])
 	var x := Corpse3D.new()
 	root.add_child(x)
 	var fb: bool = x.build("res://art/char3d/mpfb/nie_ma.glb", "downed", 7, 1.0, true, false)
@@ -251,49 +253,43 @@ func _downed_braid() -> void:
 			print('\t"%s": [%s,\n\t\t%s],' % [look, rows[0], rows[1]])
 	_ok(bad.is_empty(), "powalona koleżanka (M9): warkocz Mimika leży jak u gracza %s" % str(bad))
 
-## Najdalszy połysk Mimika od siatki gałek ocznych (`low-poly`, sztywno na kości głowy), w metrach (raport Mimik-AAA etap 1).
+## Najgorsze oko Mimika: jak daleko połysk jest od widocznej twarzy albo szkła maski, w metrach.
 func _eye_gap(c: Node3D) -> float:
-	var sk: Skeleton3D = c._sk
-	var head: int = c._b["Head"]
-	var mi := c._model.find_child("low-poly", true, false) as MeshInstance3D
-	var to_world := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse() * mi.transform
-	var worst := 0.0
-	for eye in c._mimic_eyes:
-		var at := to_world.affine_inverse() * (eye as Node3D).global_position
-		var best := INF
-		for s in mi.mesh.get_surface_count():
-			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
-				best = minf(best, v.distance_to(at))
-		worst = maxf(worst, best * to_world.basis.get_scale().x)
-	return worst
+	return Glint.gap(c._model, c._sk, c._b["Head"], c._mimic_eyes)
 
-## Połysk widać z kamery (patrzy wzdłuż −z): od co najmniej jednego oka, przysuniętego o `bias` materiału, nic z głowy, hełmu ani maski go nie zasłania.
-## Trójkąty liczone jak sztywne z kością głowy — tyle wystarcza w zasięgu 0,25 m od oczu.
+## Połysk widać z kamery gry (lekko z góry): co najmniej jedno oko patrzy w jej stronę i nic z głowy, hełmu ani maski go nie zasłania.
 func _glint_seen(c: Node3D) -> bool:
-	var sk: Skeleton3D = c._sk
-	var head: int = c._b["Head"]
-	var pose := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse()
-	var clear := [true, true]
-	for node in c._model.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		if mi.mesh == null or not mi.visible or mi in c._mimic_eyes or String(mi.name) == "visor_glass":
-			continue
-		var xf := pose * mi.transform
-		for s in mi.mesh.get_surface_count():
-			var arr := mi.mesh.surface_get_arrays(s)
-			var v: PackedVector3Array = xf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)
-			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-			for k in 2:
-				var eye := c._mimic_eyes[k] as MeshInstance3D
-				var from := eye.global_position + Vector3(0.0, 0.0, float((eye.material_override as ShaderMaterial).get_shader_parameter("bias")))
-				for i in range(0, idx.size(), 3):
-					if not clear[k]:
-						break
-					var a := v[idx[i]]
-					if absf(a.x - from.x) < 0.06 and absf(a.y - from.y) < 0.06 and a.distance_to(from) < 0.25 \
-							and Geometry3D.segment_intersects_triangle(from, from + Vector3(0.0, 0.0, 0.4), a, v[idx[i + 1]], v[idx[i + 2]]) != null:
-						clear[k] = false
-	return clear[0] or clear[1]
+	return Glint.seen(c._model, c._sk, c._b["Head"], c._mimic_eyes, Vector3(0.0, 0.12, 1.0)) > 0.6
+
+## Każde ułożenie, w którym Mimik może leżeć na mapie: gniazda `mimic` z CORPSES i ciało `Y` w solo (level.gd `y_lie`; głową w drugą stronę tylko
+## na plecach). Z kamery w snopie widać oko, a połysk jest na twarzy.
+func _nest_eyes() -> void:
+	var bad: Array = []
+	var worst := 0.0
+	var spots := {}
+	for m in ["z1_m1", "z1_m2", "z1_m3"]:
+		for d: Array in (load("res://scripts/maps/%s.gd" % m) as GDScript).get_script_constant_map().get("CORPSES", []):
+			if bool((d[4] as Dictionary).get("mimic", false)):
+				spots["%s %s %s" % [d[3], d[2], bool((d[4] as Dictionary).get("flip", false))]] = [d[3], d[2], bool((d[4] as Dictionary).get("flip", false))]
+	_ok(spots.size() >= 3, "gniazda Mimika w danych map (%d różnych ułożeń)" % spots.size())
+	for o in Corpse3D.OUTFITS:
+		for pose in ["back", "side", "curl"]:
+			spots["%s %s false" % [o, pose]] = [o, pose, false]
+		spots["%s back true" % o] = [o, "back", true]
+	for k in spots:
+		var c := Corpse3D.new()
+		root.add_child(c)
+		c.build(spots[k][0], spots[k][1], 11, -1.0 if spots[k][2] else 1.0, true)
+		c.set_process(false)
+		c.mimic_lit = 1.0
+		for i in 20:
+			c.step_mimic(0.05)
+		var g := _eye_gap(c)
+		worst = maxf(worst, g)
+		if g > 0.015 or not _glint_seen(c):
+			bad.append("%s: %.0f mm od twarzy, widać %s" % [k, g * 1000.0, _glint_seen(c)])
+		c.queue_free()
+	_ok(bad.is_empty(), "leżący w snopie: w %d ułożeniach z map widać oko i połysk jest na twarzy (≤ %.0f mm) %s" % [spots.size(), worst * 1000.0, str(bad)])
 
 ## Mimik-zwłoki w widoku (M5): poza jak prawdziwe ciało, oczy i oddech tylko w snopie.
 func _mimic_view() -> void:

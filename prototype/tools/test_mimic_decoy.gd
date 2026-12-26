@@ -4,6 +4,7 @@ extends "res://tools/test_mimic_view.gd"
 ## przejmuje kości, strój i sprzęt, bez skoku kości przez całą przemianę. Potem ma inną sylwetkę, stoi przodem do gracza, zanim ruszy
 ## (także do gracza za plecami), a kilof i plecak spadają. Restart i śmierć od jednego strzału w przebraniu nie zostawiają drugiego ciała.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_decoy.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24927
+const Glint := preload("res://tools/glint_check.gd")
 const JUMP := 3.0            ## px na klatkę: najwięcej, o ile kość rusza się w przemianie względem ciała
 const SWING := 4.0           ## px na klatkę: dłonie w ostatniej 0,1 s przemiany, gdy sięgają już do chwytu (zamach narasta przez 3 klatki)
 const BONES := ["Head", "Spine2", "Hips", "LeftHand", "RightHand", "LeftFoot", "RightFoot"]
@@ -83,6 +84,16 @@ func _look(m: ShaderMaterial) -> Dictionary:
 			out[u["name"]] = v
 	return out
 
+## Połysk oczu przebranego: ile dociera do kamery (0..1) i jak daleko jest od widocznej twarzy [m].
+func _glint_seen(d: Node) -> float:
+	return Glint.seen(d.c3d._char_node, d.c3d._sk, d.c3d._b["Head"], d.glints, Vector3(0.0, 0.12, 1.0))
+
+func _glint_spill(d: Node) -> float:
+	return Glint.spill(d.c3d._char_node, d.c3d._sk, d.c3d._b["Head"], d.glints, Vector3(0.0, 0.12, 1.0))
+
+func _glint_gap(d: Node) -> float:
+	return Glint.gap(d.c3d._char_node, d.c3d._sk, d.c3d._b["Head"], d.glints)
+
 func _mode(m: String) -> void:
 	_e.call("reset_enemy")
 	_gap = 900.0
@@ -138,14 +149,27 @@ func _run() -> void:
 	_ok(tip.y < -0.3 * tip.length(), "lufa w dół (%.0f°)" % rad_to_deg(asin(tip.normalized().y)))
 	var glint := func() -> bool: return d.glints.any(func(g): return g.visible)
 	var dark: bool = not glint.call()
-	var fwd: Vector3 = _at(d.c3d, "Head")
-	_e._beh.set("_lit_t", 99.0)
-	_e._beh.set("_lit", 1.0)
-	await _frames(40)
-	var turned: float = d.c3d._sk.get_bone_pose_rotation(d.c3d._b["Head"]).angle_to(d.c3d._sk.get_bone_rest(d.c3d._b["Head"]).basis.get_rotation_quaternion())
-	_ok(dark and glint.call() and _at(d.c3d, "Head").distance_to(fwd) > 0.05, "w snopie błyszczą oczy i odwraca głowę (%.0f°), w mroku nic" % rad_to_deg(turned))
-	_e._beh.set("_lit", 0.0)
-	await _frames(60)
+	_ok(dark, "w mroku oczy nie świecą")
+	var ways := {}
+	for from: float in [_side, -_side]:       # światło z obu stron: raz z przodu, raz zza pleców
+		_e._beh.set("_lit_t", 99.0)
+		_e._beh.set("_lit_dx", from * 60.0)
+		_e._beh.set("_lit", 1.0)
+		var top := 0.0
+		var worst := 0.0
+		var out := 0.0
+		for i in 12:
+			await _frames(4)
+			top = maxf(top, _glint_seen(d))
+			worst = maxf(worst, _glint_gap(d))
+			out = maxf(out, _glint_spill(d))
+		_ok(glint.call() and top > 0.6 and worst < 0.015 and out <= 0.1, "światło %s: najpierw patrzy w nie i błyska oczami (widać %.2f, połysk %.0f mm od twarzy, poza głową %.0f%% brzegu)" % ["zza pleców" if d._lit_back else "z przodu", top, worst * 1000.0, out * 100.0])
+		ways[d._lit_back] = true
+		await _frames(40)
+		_ok(_glint_seen(d) < 0.05, "potem odwraca twarz i oczu nie widać (%.2f)" % _glint_seen(d))
+		_e._beh.set("_lit", 0.0)
+		await _frames(60)
+	_ok(ways.size() == 2, "sprawdzone światło z przodu i zza pleców")
 	# demaskacja: po obu stronach
 	for sd: float in [-1.0, 1.0]:
 		_side = sd
@@ -186,6 +210,12 @@ func _run() -> void:
 		d = _dec()
 		got = _bodies()
 		_ok(got.size() == 1 and d != null and got[0] == d.c3d and _at(d.c3d, "Head").y - _e.global_position.y * -1.0 < 7.0, "powalony: jedno ciało, model gracza, leży")
+		_e._beh.set("_lit_t", 99.0)
+		_e._beh.set("_lit", 1.0)
+		await _frames(40)
+		_ok(_glint_seen(d) > 0.6 and _glint_gap(d) < 0.015, "powalony w snopie: widać oko (%.2f), połysk %.0f mm od twarzy" % [_glint_seen(d), _glint_gap(d) * 1000.0])
+		_e._beh.set("_lit", 0.0)
+		await _frames(40)
 		var w: Array = await _reveal(53)
 		_ok(w[0].is_empty() and w[1][0] <= JUMP and w[3] <= SWING, "wstaje w jednym ciele %s bez skoku kości %s" % [str(w[0]), w[1]])
 		_ok(w[2].get("kind") == "mimik" and w[2]._dressed and signf(w[2]._face) == sd, "po wstaniu: strój kolegi, przodem do gracza")

@@ -44,8 +44,7 @@ const DOWNED_BRAID := {
 		[Vector3(0.0248, 0.0591, -0.1804), Quaternion(-0.2700, 0.1745, -0.2322, 0.9180), Quaternion(0.3408, -0.0054, -0.3920, 0.8545), Quaternion(0.0384, -0.1378, 0.0861, 0.9860)]],
 }
 const FLOOR_GAP := 0.004                          ## m: najniższy punkt skóry nad gruntem
-const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku, gdy model nie ma siatki oczu (`human_eyes`)
-const SHINE := Color(0.78, 1.0, 0.82)            ## połysk oczu w snopie (blady, zielonkawy — jak u stojącego Mimika)
+const EYE_OFF := Vector3(0.12, 0.095, 0.033)     ## m: oczy względem kości głowy w spoczynku, gdy model nie ma siatki oczu (`glint_points`)
 const BREATH_AFTER := 1.0                        ## s ciągłego snopu, po których „przyłapany” zaczyna oddychać
 const BREATH_DEG := 8.0                          ## °: wychylenie klatki piersiowej
 const BREATH_HZ := 0.3                           ## oddechy na sekundę (płytki, szybszy niż śpiący — wstrzymywał oddech)
@@ -269,10 +268,11 @@ func _place_mimic_eyes(shine := true) -> void:
 	for e in _mimic_eyes:
 		var mi := e as MeshInstance3D
 		var sd := float(mi.get_meta("side"))
-		var p := rest.origin + (_human_eyes[1 if sd > 0.0 else 0] as Vector3 if _human_eyes.size() == 2 else Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * sd))
-		mi.position = rel * (hp * (rest.affine_inverse() * p))
+		var p := rest.origin + (_glint_at[1 if sd > 0.0 else 0] as Vector3 if _glint_at.size() == 2 else Vector3(EYE_OFF.x, EYE_OFF.y, EYE_OFF.z * sd))
+		put_glint(mi, rel * hp * rest.affine_inverse(), p, 1.0 + MORPH_EYE * morph_weight(_rise_since) if rise_u >= 0.0 else 1.0)
 		if shine:
 			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(SHINE, lit_w))
+			(mi.material_override as ShaderMaterial).set_shader_parameter("gain", GLINT_LIT)
 			mi.visible = lit_w > 0.02
 
 ## Przeszukane (M4): ułożenie zmienia się o szczegół, który widać z kamery gry.
@@ -402,7 +402,7 @@ func rise(u: float, since: float) -> void:
 	_place_worn()
 	for e in _mimic_eyes:
 		(e.material_override as ShaderMaterial).set_shader_parameter("col", Color(1.0, 0.8, 0.25).lerp(Color(1.0, 0.96, 0.62), w))
-		e.scale = Vector3.ONE * (1.0 + MORPH_EYE * w)
+		(e.material_override as ShaderMaterial).set_shader_parameter("gain", GLINT_BARE)
 		e.visible = true
 	_place_mimic_eyes(false)
 	_rise_glow(since)

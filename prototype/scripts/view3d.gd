@@ -2755,6 +2755,8 @@ func _take_disguise(id: int, e: Node3D, src: Node2D, info: Dictionary, st: Dicti
 		return
 	var d: Node = _decoys[id]
 	e.set("_lit_w", float(d.get("_lit")))
+	e.set("_beam_t", float(d.get("_lit_t")))
+	e.set("_beam_back", bool(d.get("_lit_back")))
 	st["wade"] = float(_rigs[d].get("wade", 0.0))
 	e.position.y = pos.y - float(st["wade"])
 	e.call("take_over", _free_gear(d), signf(float(d.c3d.px_flip)))
