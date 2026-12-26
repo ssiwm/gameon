@@ -2,20 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://5fs6ibqer7v7"
-path.s3tc="res://.godot/imported/cma_Color_6a55f564-d3c4-40e0-9019-18febffec292.jpg-c357759056c1ca0e35828b161308c4ef.s3tc.ctex"
+uid="uid://j32ey0x5yued"
+path.s3tc="res://.godot/imported/cma_ORM.jpg-840ae950f7e9e757da1528eb81c5d2a3.s3tc.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "3537a023c920e1bdb1819c989bbcd99f"
+"md5": "4b93e857cb044baaf1d42d5adf193adc"
 }
 
 [deps]
 
-source_file="res://art/enemy3d/cma_Color_6a55f564-d3c4-40e0-9019-18febffec292.jpg"
-dest_files=["res://.godot/imported/cma_Color_6a55f564-d3c4-40e0-9019-18febffec292.jpg-c357759056c1ca0e35828b161308c4ef.s3tc.ctex"]
+source_file="res://art/enemy3d/cma_ORM.jpg"
+dest_files=["res://.godot/imported/cma_ORM.jpg-840ae950f7e9e757da1528eb81c5d2a3.s3tc.ctex"]
 
 [params]
 

@@ -129,6 +129,14 @@ func _beside(p: Node2D) -> void:
 func _glass(who: String) -> void:
 	_check(_seen > 300 and _worst > 0.0 and _worst <= GLASS_MAX and _hop <= HOP_MAX, "%s: w biegu modele trzymają się wylotu reflektora (siedzące najdalej %.2f m, w podlocie %.2f m, %d próbek)" % [who, _worst, _hop, _seen])
 	_check(_far <= PX_MAX, "%s: w biegu pozycje przy szkle (najdalej %.1f px)" % [who, _far])
+	# barwa z numeru w nazwie węzła, więc u każdego gracza ta sama: Cma1 brunatna, Cma2 popielata, Cma3 piaskowa…
+	var same := 0
+	for e in _nest():
+		var pair: Variant = _m.get_node("View3D")._enemies.get(e.get_instance_id())
+		if pair is Array and is_instance_valid(pair[1]):
+			var kinds: Array = pair[1].MOTH_TONES
+			same += int((pair[1]._mats[0] as ShaderMaterial).get_shader_parameter("tone") == kinds[int(String(e.name).trim_prefix("Cma")) % kinds.size()])
+	_check(same == 12, "%s: odmiana barwy każdej ćmy wynika z jej numeru (%d z 12)" % [who, same])
 
 func _host() -> void:
 	root.get_node("Director").set_process(false)
