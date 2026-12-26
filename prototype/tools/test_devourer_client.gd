@@ -72,7 +72,7 @@ func _host_side() -> void:
 		if not await _until(func() -> bool: _hold(z, to); return absf(z.global_position.x - to.x) <= 10.0, 4.0):
 			_check(false, "odcinek %d" % i)
 			return
-		await _until(func() -> bool: _hold(z, to); return false, 1.0)
+		await _until(func() -> bool: _hold(z, to); return false, 1.6)       # zapas na klatkę przyciętą u klienta
 	FileAccess.open(_sig, FileAccess.WRITE).close()
 	var stay := z.global_position
 	var n := [0]
@@ -150,7 +150,8 @@ func _client_side() -> void:
 	if not late: await _snatch(v, z, lay[0], heard)
 	var from := z.global_position.x                     # miejsce poprzedniego postoju
 	var last := from
-	var still := 0.0
+	var still := 0.0                                    # s gry: przycięta klatka to dla obrazu najwyżej 0,13 s, choć zegar pokazuje więcej
+	var run := 0.0                                      # s gry od ruszenia z poprzedniego postoju: obrót trwa DRAG_TURN
 	var stops := 0
 	var wrong := 0
 	var back := 0.0                                     # najdłuższe cofnięcie obrazu Żercy przy zatrzymaniu (px)
@@ -170,6 +171,7 @@ func _client_side() -> void:
 		var dt := (Time.get_ticks_msec() - now) / 1000.0
 		now = Time.get_ticks_msec()
 		hitch = maxf(hitch, dt)
+		var game := root.get_process_delta_time()
 		if not is_instance_valid(v) or not is_instance_valid(z) or not v.is_inside_tree(): break
 		if v.is_multiplayer_authority(): v.bleed_left = 90.0
 		v.view_pos()
@@ -180,7 +182,7 @@ func _client_side() -> void:
 		if z._sp == 2:
 			if v.taken:
 				bled += 1
-				hid += dt
+				hid += game
 				leak += int(v.drag_carrier() != null or not v.taken_hidden() or (hid > 0.35 and v.drag_face() != 0.0))      # poza ciągniętego gaśnie przez DRAG_BLEND
 			elif bled > 0 or Time.get_ticks_msec() - t0 > 3000:
 				break
@@ -191,17 +193,19 @@ func _client_side() -> void:
 			if signf(x - from) != way: top = 0.0
 			way = signf(x - from)
 			top = maxf(top, (x - from) * way)
-		still = still + dt if absf(x - last) < 0.01 else 0.0
+		still = still + game if absf(x - last) < 0.01 else 0.0
+		run = run + game if absf(x - from) > 1.0 else 0.0
 		last = x
 		if still > 0.6 and way != 0.0 and (late or absf(x - from) > 25.0):
+			if not late and run < v.DRAG_TURN + 0.1: continue       # jeszcze zawraca
 			var side: float = (v.view_pos().x - x) * -way
 			if not late or Time.get_ticks_msec() - t0 > 700:       # dołączający: od razu po wejściu w obraz ciągniętego (DRAG_BLEND)
 				stops += 1
 				if not late: back = maxf(back, top - (x - from) * way)
 				if v.drag_face() != way or side < 9.0:
 					wrong += 1
-					if wrong <= 3: print("[DEVOURER-CLIENT] %s: źle na postoju %d: droga %+.0f, zwrot %+.0f, ofiara %.1f px za nim; Żerca %.1f, poprzedni postój %.1f, najdłuższa klatka %.0f ms, ślad %s" % [
-						_role, stops, way, v.drag_face(), side, x, from, hitch * 1000.0, trail.slice(-24)])
+					if wrong <= 3: print("[DEVOURER-CLIENT] %s: źle na postoju %d: droga %+.0f, zwrot %+.0f, ofiara %.1f px za nim; Żerca %.1f, poprzedni postój %.1f, obrót %.2f s, najdłuższa klatka %.0f ms, ślad %s" % [
+						_role, stops, way, v.drag_face(), side, x, from, run, hitch * 1000.0, trail.slice(-24)])
 				from = x
 				top = 0.0
 				if late: from = x - 30.0
