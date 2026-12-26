@@ -254,7 +254,7 @@ const WEAPON_TEXT := {
 	"gniew4": ["Grenade launcher: lobbed shell that explodes on contact or after a fuse, with a wide blast.",
 		"Counts as a lure (+15 noise) and hurts the squad too. Do not fire at your own feet."],
 	"sokol6": ["Seeker rifle: bullets bend toward a target inside a cone in front of you. Sloppy aim, steady hits.",
-		"Good when you cannot line up the shot: it prefers Moths, Leapers and Eavesdroppers. The bullets are slow — lead moving targets."],
+		"Good when you cannot line up the shot: it prefers Leapers and Eavesdroppers. The bullets are slow — lead moving targets."],
 	"widmo1": ["Rail rifle: hold to charge, release for a hit that pierces everything in line. Enormous damage, enormous noise.",
 		"Release before the charge completes and the shot is cancelled. The loudest weapon — plan the escape first."],
 	"ciegno6": ["Silent bolt gun: one bolt per magazine, huge damage, almost no noise. The bolt sticks in the target and can be picked up.",

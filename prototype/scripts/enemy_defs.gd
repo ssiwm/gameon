@@ -74,7 +74,7 @@ const DEFS := {
 		"xp": 2, "scrap": 2, "ammo": 0.22, "battery": 0.04, "alert": 0.4, "voice": {"attack": ["trzosek_attack", 3, -6.0, 1.0], "alert": ["trzosek_growl", 3, -7.0, 1.0], "guard": ["trzosek_growl", 3, -10.0, 1.0], "bite": ["trzosek_bite", 3, -5.0, 1.0], "snap": ["trzosek_snap", 3, -6.0, 1.0], "yap": ["trzosek_yap", 3, -6.0, 1.0], "yelp": ["trzosek_yelp", 2, -4.0, 1.0], "death": ["trzosek_death", 2, -4.0, 1.0], "sleep": ["trzosek_sleep", 3, -6.0, 1.0], "eat": ["trzosek_eat", 3, -6.0, 1.0]},
 	},
 	# Ćma (1.7.5, rój od 1.7.442): światłolubna — wisi w gnieździe pod sufitem (`swarm` ćm na znacznik), budzi ją widoczne światło i leci na nie.
-	# Nie gryzie: obsiada latarkę (krótszy, ciemniejszy snop, bateria, trzepot = hałas). Flara i ogień spalają cały rój — enemy_moth.gd.
+	# Nie gryzie: obsiada latarkę (krótszy, ciemniejszy snop, bateria, trzepot = hałas). Flara i ogień ściągają cały rój i trzymają go przy sobie — enemy_moth.gd.
 	# Od 1.7.443 naturalnej wielkości (ok. 14 cm rozpiętości — enemy3d.gd SPEC) i szybsza: ciało i strefa trafień to 2–3 px.
 	# Od 1.7.444 zabija ją tylko cios wręcz (`melee_only`): kula, śrut, wybuch i ogień przez nią przelatują, flara tylko wabi; 1 HP — cios
 	# maczetą albo kilofem zdejmuje każdą ćmę w łuku. Od 1.7.445 gniazdo to 12 ćm; złom nie z każdej ćmy, tylko `nest_scrap` za rozbite gniazdo.

@@ -395,7 +395,7 @@ func reset_enemy() -> void:
 	_home_t = 0.0
 	_path.clear()
 	_drop_t = 0.0
-	set_collision_mask_value(PLATFORM_BIT, true)
+	set_collision_mask_value(PLATFORM_BIT, not bool(_def.get("moth", false)))      # Ćma przelatuje przez kładki także po restarcie misji
 	velocity = Vector2.ZERO
 	if feed_corpse != null:
 		_home = _feed_spot                     # dom mógł się przenieść (`_return_home`: utknięcie) — jedzący wraca do ciała
@@ -808,7 +808,7 @@ func _interrupt_windup() -> void:
 ## Krzyk gracza (mikrofon albo G): wróg w promieniu 25 m rusza do źródła; śpiącego budzi. Zachowanie może go przejąć (`hears_scream`:
 ## Mimik w przebraniu odpowiada echem zamiast się demaskować, MIMIC_PLAN.md M8).
 func hear_scream(pos: Vector2) -> void:
-	if not NoiseMgr.is_server() or not alive:
+	if not NoiseMgr.is_server() or not alive or _beh.deaf():
 		return
 	var lim := SCREAM_LURE_R * Difficulty.m("enemy_hear")
 	var heard := _sound_distance(pos, lim)
@@ -935,6 +935,8 @@ func _heal_fx(who: PackedStringArray) -> void:
 ## Odpowiedź na alarm Podsłuchacza (F3.8): ślad z błędem lokalizacji jak przy każdym hałasie (`hear_error` rodzaju), a wrogowie dalej budzą się później —
 ## głos niesie `wave` px/s plus rozrzut do ALARM_JITTER, więc horda nie rusza w jednej klatce, tylko falą od krzykacza.
 func answer_alarm(pos: Vector2, heard: float, radius: float, wave: float) -> void:
+	if _beh.deaf():
+		return
 	var lead := _heard_pos(pos, heard, radius, NoiseMgr.N_SCREAM)
 	var delay := (heard / wave + randf_range(0.0, ALARM_JITTER)) if wave > 0.0 else 0.0
 	if delay < 0.02:

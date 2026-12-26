@@ -126,11 +126,10 @@ const BULB_SAG_DIM := 0.65
 const BULB_COL_OLD := Color(1.0, 0.96, 0.84)    ## dev `--oldtorch`: dawna kremowa biel
 const LIGHT_NOISE_EVERY := 10.0   ## +1 Uwagi co tyle sekund świecenia
 ## Ćmy na szkle latarki (enemy_moth.gd, rój od 1.7.442): każda skraca i przyciemnia snop i szybciej drenuje baterię. Liczone na każdym peerze
-## z replikowanych pozycji ćm i ich `_sp`, bez osobnego RPC — właściciel liczy z tego baterię, wszyscy widzą przygaszony snop.
+## z replikowanego stanu ćm (`_sp` i `host_id`: na czyjej latarce siedzi), bez osobnego RPC — właściciel liczy z tego baterię, wszyscy widzą przygaszony snop.
 const MOTH_COVER_MAX := 12        ## od tylu ćm (cały rój z gniazda, 1.7.445) efekt już nie rośnie
 const MOTH_BEAM_CUT := 0.075      ## −7,5% zasięgu i jasności snopu za każdą ćmę (cały rój: −90%, zostaje słaba poświata przy szkle)
 const MOTH_DRAIN := 0.25          ## +25% zużycia baterii za każdą ćmę (cały rój: +300%)
-const MOTH_COVER_R := 16.0        ## ćma tak blisko szkła (i w stanie „na latarce") przesłania snop
 const MOTH_COVER_EVERY := 0.15
 const MOTH_SP_CLING := 3          ## enemy_moth.gd: SP_CLING
 
@@ -1822,7 +1821,7 @@ func _update_lights() -> void:
 	_aura.enabled = not dead
 	_aura.energy = Lights.AURA_ENERGY * (1.0 if not crouching else 0.75) * fl
 	_beam.enabled = flashlight and not dead
-	if _beam.enabled:
+	if not dead:                                               # także zgaszona: rój trzyma się szkła jeszcze chwilę (enemy_moth.gd CLING_LINGER) i siada na wiązce LR-7
 		_beam.rotation = aim_dir.angle()
 		# latarka jest na broni: snop wychodzi z wylotu lufy modelu (postać 3D), inaczej z wysokości barku. Sam środek ciała (9 px nad stopami)
 		# dawał stożek z wysokości kolan — widać to we mgle i w widoku 3D. Tylko obraz: budzenie oświetlonych wrogów liczy się osobno.
@@ -1830,27 +1829,27 @@ func _update_lights() -> void:
 			_beam.position = c3d.muzzle_px + view_offset
 		else:
 			_beam.position = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0 + view_offset
+	if _beam.enabled:
 		# lekkie drżenie snopu — latarka w ręku, nie reflektor; ćmy na szkle przygaszają i skracają snop i rzucają drgające cienie
 		_update_moth_cover()
 		var flick := 0.04 * sin(Time.get_ticks_msec() * 0.023) + (0.07 * float(moth_cover) * sin(Time.get_ticks_msec() * 0.09) if moth_cover > 0 else 0.0)
 		var sag := 0.0 if _old_torch else bulb_sag(battery_level())
 		_beam.color = (BULB_COL_OLD if _old_torch else BULB_COL.lerp(BULB_COL_LOW, sag))
-		_beam.energy = (0.85 + flick) * fl * beam_mult * low_battery_dim(float(Time.get_ticks_msec()) * 0.001) * lerpf(1.0, BULB_SAG_DIM, sag)
+		_beam.energy = maxf(0.85 + flick, 0.0) * fl * beam_mult * low_battery_dim(float(Time.get_ticks_msec()) * 0.001) * lerpf(1.0, BULB_SAG_DIM, sag)
 		_beam.range_px = Lights.FLASHLIGHT_M * Lights.PX_PER_M * beam_mult
 	elif moth_cover > 0:
 		moth_cover = 0
 		beam_mult = 1.0
 
-## Ćmy siedzące na szkle latarki (`enemy_moth.gd`: `_sp` == SP_CLING tuż przy lampie); co MOTH_COVER_EVERY s.
+## Ćmy siedzące na szkle tej latarki (`enemy_moth.gd`: `_sp` == SP_CLING i `host_id` tego gracza, nie odległość — u klienta zależała od opóźnienia sieci); co MOTH_COVER_EVERY s.
 func _update_moth_cover() -> void:
 	_moth_cover_t -= get_process_delta_time()
 	if _moth_cover_t > 0.0:
 		return
 	_moth_cover_t = MOTH_COVER_EVERY
-	var lamp := _beam.global_position
 	var n := 0
 	for m in get_tree().get_nodes_in_group("moths"):
-		if bool(m.alive) and int(m._sp) == MOTH_SP_CLING and (m as Node2D).global_position.distance_to(lamp) < MOTH_COVER_R:
+		if bool(m.alive) and int(m._sp) == MOTH_SP_CLING and int(m._beh.host_id) == display_id:
 			n += 1
 	moth_cover = mini(n, MOTH_COVER_MAX)
 	beam_mult = 1.0 - MOTH_BEAM_CUT * float(moth_cover)

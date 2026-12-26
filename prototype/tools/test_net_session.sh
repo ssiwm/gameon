@@ -36,6 +36,8 @@
 # 16. Ślepiec u klienta (raport Slepiec-AAA L1, tools/test_slepiec_net.gd): poza szarży razem z ruchem, uderzenie i ogłuszenie dopiero przy ścianie.
 # 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia, gestu ani fali krzyku
 #     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
+# 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
+#     klienta i dołączającego, a po wyjściu klienta ćmy odlatują.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
 # 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia, piątemu host odmawia i ten wraca do lobby z powodem); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
@@ -604,6 +606,20 @@ wait $HOST
 grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_host.log" && ok "host: Kapłan po restarcie misji zaczyna od nowa" || fail "host: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_host.log" | tr '\n' ';'))"
 grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_client.log" && ok "klient: po restarcie bez wiązki leczenia i fali krzyku Kapłana" || fail "klient: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_client.log" | tr '\n' ';'))"
 grep -a -q "\[KAPLAN-NET\] PASS$" "$LOG/priest_late.log" && ok "dołączający: widzi Trzoski wezwane przed jego wejściem" || fail "dołączający: Kapłan ($(grep -a "\[KAPLAN-NET\] FAIL" "$LOG/priest_late.log" | tr '\n' ';'))"
+
+echo "== Ćma na latarce klienta =="
+MOTH="godot --headless --path . -s tools/test_moth_net.gd --"
+$MOTH --host --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=190 >"$LOG/moth_host.log" 2>&1 &
+HOST=$!
+for _ in $(seq 120); do grep -a -q "MOTH-NET\] MAPA GOTOWA" "$LOG/moth_host.log" && break; sleep 0.5; done
+$MOTH --join=127.0.0.1 --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=170 >"$LOG/moth_client.log" 2>&1 &
+CLIENT=$!
+for _ in $(seq 160); do grep -a -q "MOTH-NET\] SIEDZI" "$LOG/moth_client.log" && break; sleep 0.5; done      # trzeci wchodzi, gdy rój już siedzi, a klient biega
+$MOTH --join=127.0.0.1 --nobot --mission=z1_m1 --view3dheadless --port=8979 --autoquit=60 --late >"$LOG/moth_late.log" 2>&1
+wait $CLIENT $HOST
+grep -a -q "\[MOTH-NET\] PASS$" "$LOG/moth_host.log" && ok "host: rój na latarce klienta i po jego wyjściu" || fail "host: Ćma ($(grep -a "\[MOTH-NET\] FAIL" "$LOG/moth_host.log" | tr '\n' ';'))"
+grep -a -q "\[MOTH-NET\] PASS$" "$LOG/moth_client.log" && ok "klient: rój trzyma się szkła w biegu" || fail "klient: Ćma ($(grep -a "\[MOTH-NET\] FAIL" "$LOG/moth_client.log" | tr '\n' ';'))"
+grep -a -q "\[MOTH-NET\] PASS$" "$LOG/moth_late.log" && ok "dołączający widzi rój na latarce" || fail "dołączający: Ćma ($(grep -a "\[MOTH-NET\] FAIL" "$LOG/moth_late.log" | tr '\n' ';'))"
 
 # Błąd GDScript może przerwać pojedynczą korutynę bez niezerowego kodu procesu.
 for f in "$LOG"/*.log; do

@@ -3005,6 +3005,9 @@ const HOLD_ELBOW := [Vector3(-0.2, 0.6, 0.8), Vector3(-0.2, -0.8, -0.5)]      ##
 const HOLD_SIDES := ["Right", "Left"]
 const HOLD_ARM := 3.0                      ## najwięcej razy wydłużają się ręce sięgające dalekiej ofiary (`_hold_arms`)
 const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga poza trzymania (`hold_sp`: chwyt Mimika)
+## Ćma nie spada jak kamień: lekkie ciało z rozłożonymi skrzydłami prawie od razu łapie stałą prędkość (m/s, s dochodzenia do niej).
+const MOTH_FALL := 1.7
+const MOTH_FALL_TAU := 0.22
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
@@ -7168,7 +7171,7 @@ func _apply_hit_spring(p: Dictionary, x: Vector4) -> void:
 ## z profilu SPEC. Szarpnięcie idzie od strony trafienia, kierunek upadku wybiera `_death_flips` / DEATH_RUN_PX; do tego rozrzut osobnika
 ## z ziarna `life_seed` (ten sam wróg u każdego gracza pada tak samo).
 ## `drop`: m do gruntu pod stopami (view3d.gd, promień w świecie 2D), `fall_vy`: px/s w dół w chwili śmierci — zwłoki spadają (CORPSE_G).
-## Modele deformowane (Ćma ma własne spadanie) i Łupacz w tunelu (leży w nim) nie spadają.
+## Modele deformowane (poza Ćmą, która opada wolno: MOTH_FALL) i Łupacz w tunelu (leży w nim) nie spadają.
 func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	if _dead or _spec.get("immortal", false):
 		return
@@ -7190,10 +7193,13 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 	_rest_at = INF
 	_lie_from = 0.0
 	var in_tunnel: bool = _spec.get("burrow_clips", false) and (_dig_dir != Vector2.ZERO or _cling)
-	var falls: bool = drop > 0.01 and not _is_non_mixamo() and not in_tunnel
+	var moth := kind == "cma"
+	var falls: bool = drop > 0.01 and (moth or not _is_non_mixamo()) and not in_tunnel
 	_drop_total = drop if falls else 0.0
 	_drop_v0 = maxf(fall_vy, 0.0) * PX if falls else 0.0
 	_land_t = (sqrt(_drop_v0 * _drop_v0 + 2.0 * CORPSE_G * _drop_total) - _drop_v0) / CORPSE_G if falls else 0.0
+	if moth and falls:
+		_land_t = _drop_total / MOTH_FALL + MOTH_FALL_TAU
 	if in_tunnel or _is_non_mixamo():
 		_death_slide = 0.0
 	elif wall.is_valid() and absf(_death_slide) > 0.001:
@@ -7402,6 +7408,8 @@ func _lie_t() -> float:
 func death_drop() -> float:
 	if not _dead or _drop_total <= 0.0:
 		return 0.0
+	if kind == "cma":
+		return minf(MOTH_FALL * (_dead_t - MOTH_FALL_TAU * (1.0 - exp(-_dead_t / MOTH_FALL_TAU))), _drop_total)
 	return minf(_drop_v0 * _dead_t + 0.5 * CORPSE_G * _dead_t * _dead_t, _drop_total)
 
 ## Łupacz: jak pada (z kłębka, z grzbietu czy na nogach) i w jakim układzie gruntu leży.
@@ -8057,11 +8065,11 @@ func _deform_overlay(d: String, prm: Dictionary, fh: float) -> void:
 		var u := clampf(_dead_t / dd, 0.0, 1.0)
 		match d:
 			"cma":
-				var ground := float(_pivot.position.y)                    # wysokość lotu nad podłożem
-				off.y = -minf(4.5 * _dead_t * _dead_t, ground)
-				var flutter := clampf(_dead_t / maxf(sqrt(maxf(ground, 0.0) / 4.5), 0.08), 0.0, 1.0)
-				roll = _death_side * (1.35 * flutter * (2.0 - flutter) + 0.28 * sin(TAU * flutter) * (1.0 - flutter))
-				off.x = _death_side * 0.09 * sin(flutter * PI * 0.65)
+				# drogę do gruntu ma `death_drop` (view3d.gd przesuwa cały model); tu kołysanie w locie i zejście ze środka ramki na ziemię
+				var flutter := clampf(_dead_t / maxf(_land_t, 0.25), 0.0, 1.0)
+				off.y = -float(_pivot.position.y) * flutter * flutter
+				roll = _death_side * (1.35 * flutter * (2.0 - flutter) + 0.5 * sin(_dead_t * 9.0) * (1.0 - flutter))
+				off.x = _death_side * 0.07 * sin(_dead_t * 6.0) * (1.0 - flutter)
 				prm["wing"] = 70.0 + 45.0 * sin(_dead_t * 32.0) * (1.0 - flutter)
 			"nest":
 				# napięcie: nabrzmiewa, drży coraz mocniej, kwas przebija spod skóry i pory rozżarzają się; w NEST_BURST_AT pęka — góra

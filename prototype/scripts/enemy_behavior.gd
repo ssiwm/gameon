@@ -188,6 +188,10 @@ func returns_home() -> bool:
 func hears_scream(_pos: Vector2, _heard: float) -> bool:
 	return false
 
+## Głuchy na krzyk gracza i alarm Podsłuchacza (Ćma): wróg nie liczy nawet drogi dźwięku.
+func deaf() -> bool:
+	return false
+
 ## Krzyk (`_scream_fx`) dotarł do tego gracza; false — już nie na czasie, bez dźwięku i fali. Idzie pewnym pakietem, a śmierć zwykłym, więc bywa
 ## spóźniony: zabity już nie krzyczy.
 func on_scream() -> bool:

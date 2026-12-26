@@ -2475,7 +2475,7 @@ func burrow_death() -> void:
 		e.free()
 
 ## Zwłoki spadają na grunt (CORPSE_G): zabity w powietrzu Wołek i wiszący pod sufitem Skoczek (śpi do góry nogami) spadają o `drop`
-## i leżą na gruncie — zapadanie zaczyna się dopiero po lądowaniu i CORPSE_HOLD. Ćma (własne spadanie) i Trzosek na ziemi nie spadają.
+## i leżą na gruncie — zapadanie zaczyna się dopiero po lądowaniu i CORPSE_HOLD. Ćma opada wolno (MOTH_FALL), Trzosek na ziemi nie spada.
 func corpse_fall() -> void:
 	for c in [["wolek", "idle", 2.0, 0.0], ["skoczek", "sleep", 10.0, 40.0], ["cma", "idle", 3.0, 0.0], ["trzosek", "idle", 0.0, 0.0]]:
 		var kind: String = c[0]
@@ -2486,7 +2486,7 @@ func corpse_fall() -> void:
 		var drop: float = c[2]
 		e.die(1.0, drop, float(c[3]))
 		var label := "%s corpse fall %.0f m" % [kind, drop]
-		var expected := 0.0 if Enemy.is_non_mixamo(kind) else drop
+		var expected := 0.0 if Enemy.is_non_mixamo(kind) and kind != "cma" else drop
 		var last := 0.0
 		var monotonic := true
 		var early_sink := false
@@ -2508,7 +2508,7 @@ func corpse_fall() -> void:
 				lying = minf(lying, lowest_skin(e))
 		check("%s: drops %.2f m (expected %.2f)" % [label, last, expected], absf(last - expected) < 0.001 and monotonic)
 		if expected > 0.0:
-			var fall_t := sqrt(2.0 * expected / Enemy.CORPSE_G)
+			var fall_t := expected / Enemy.MOTH_FALL + Enemy.MOTH_FALL_TAU if kind == "cma" else sqrt(2.0 * expected / Enemy.CORPSE_G)
 			check("%s: lands by free fall time %.2f s (landed %.2f s)" % [label, fall_t, landed], landed > 0.0 and landed <= fall_t + 0.05)
 		check("%s: no sinking before landing and CORPSE_HOLD" % label, not early_sink)
 		if is_finite(lying):

@@ -1753,7 +1753,7 @@ func try_melee(w := -1) -> void:
 ## a broń biała zestawu się od niego odbija (mur, kratka, gruz, stempel), i nie ma tam wroga; inaczej bronią białą. Liczy właściciel
 ## (człowiek u siebie, bot na serwerze); serwer przyjmuje kilof od każdego (`_kit_has`).
 func melee_for_target() -> int:
-	if player == null or melee_id == Weapons.TOOL:
+	if player == null or melee_id == Weapons.TOOL or player.moth_cover > 0:      # rój na własnej latarce: szybka broń biała, choćby lufa tkwiła w ścianie
 		return melee_id
 	var td := Weapons.def(Weapons.TOOL)
 	var have := "pick" if Weapons.def(melee_id).breaks_walls else "blade"
@@ -1814,7 +1814,11 @@ func _server_melee(origin: Vector2, dir: Vector2, w: int, shooter: int, e: float
 	var space := player.get_world_2d().direct_space_state
 	var hit_any := false
 	var loud_at := Vector2.INF                                  # pierwsze głośne trafienie w ciało (hit_noise, E2 M2)
-	for t in Combat.in_cone(get_tree(), space, origin, dir, d.reach, d.arc_deg):
+	var targets := Combat.in_cone(get_tree(), space, origin, dir, d.reach, d.arc_deg)
+	for m in get_tree().get_nodes_in_group("moths"):            # rój na latarce bijącego jest zawsze w łuku (enemy_moth.gd `on_lamp_of`)
+		if m._beh.on_lamp_of(player) and not m in targets:
+			targets.append(m)
+	for t in targets:
 		var c := Combat.center_of(t)
 		var info := Combat.make_info(w, dmg if t.is_in_group("enemies") else dmg_world, c, dir, shooter, "melee", d.build)
 		info["backstab"] = d.key == "maczeta"
