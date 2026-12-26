@@ -4,6 +4,7 @@ extends Node
 ##   godot --headless --path . -- --host --nobot --mission=z1_m2 --nobottest --autoquit=60   # misja z drezyną
 ##   godot --headless --path . -- --host --nobot --mission=z1_hub --nobottest --autoquit=30  # kryjówka: przełącznik hosta
 ##
+## Dyrektor: do gracza bez drużyny nie przychodzi Żerca, z botem może (1.7.1074).
 ## Misja: bez bota w drużynie; przełącznik zablokowany (zmiana tylko w lobby i kryjówce); samotny człowiek pompuje drezynę z mocą 1,5;
 ## stojący na jadącej drezynie nie tupie (idący po pokładzie tak); przy wysokiej Uwadze nie bije serce;
 ## pierwszy upadek nie kończy próby — wykrwawienie i powrót na start z 1 HP; drugi upadek w tej samej próbie = wipe.
@@ -34,6 +35,7 @@ func run(m: Node2D) -> void:
 		await _hub_toggle()
 	else:
 		check("w misji przełącznik zablokowany (zmiana tylko w lobby i kryjówce)", not m.companion_editable())
+		check("Dyrektor: do gracza bez drużyny Żerca nie przychodzi nawet po upadku, inne elity tak", _odds("zerca") == 0.0 and _odds("rzeznik") > 0.0)
 		await _handcar()
 		await _heart()
 		await _ladder()
@@ -46,6 +48,18 @@ func _finish() -> void:
 
 func _team() -> Array:
 	return get_tree().get_nodes_in_group("players").filter(func(p: Node) -> bool: return not p.is_queued_for_deletion())
+
+## Szansa (%) na zestaw z rodzajem `kind` w 1.2 po kwadransie i jednym upadku, przy drużynie takiej jak teraz.
+func _odds(kind: String) -> float:
+	var ctx: Dictionary = Director.build_ctx()
+	ctx.merge({"time": 900.0, "downs": 1, "tension": 0.5}, true)
+	var table: Array = Director.groups_for("z1_m2")
+	var odds: Array = Director.group_odds(table, ctx)
+	var sum := 0.0
+	for i in table.size():
+		if kind in table[i][1]:
+			sum += float(odds[i])
+	return sum
 
 func _bots() -> int:
 	return _team().filter(func(p: Node) -> bool: return p.is_bot).size()
@@ -61,10 +75,12 @@ func _hub_toggle() -> void:
 	Settings.changed.emit()
 	await _frames(10)
 	check("włączenie w kryjówce dodaje bota (botów: %d)" % _bots(), main.companion_on and _bots() == 1)
+	check("z botem Żerca może przyjść (szansa %.1f%%)" % _odds("zerca"), _odds("zerca") > 0.0)
 	Settings.ai_companion = false
 	Settings.changed.emit()
 	await _frames(10)
 	check("wyłączenie w kryjówce usuwa bota (botów: %d)" % _bots(), not main.companion_on and _bots() == 0)
+	check("po wyłączeniu bota Żerca już nie przychodzi", _odds("zerca") == 0.0)
 
 ## Drezyna (mapa 1.2): samotny człowiek na pokładzie, pompuje — moc jak człowiek z botem.
 func _handcar() -> void:
