@@ -4051,7 +4051,8 @@ func _prepare_human_materials() -> void:
 		var cut: Dictionary = SPEC["mimik"]["wounds"]
 		var pin := BodyWounds.code(cut)
 		var fn := HUMAN_UNIFORMS + "\n" + String(pin[0]).replace("pin_lift = 1.0", "pin_lift = %.2f" % float(cut["lift"]))
-		var soak := String(pin[1]).replace("lip * 0.55", "lip * (is_cloth ? 0.10 : 0.55)")      # na stroju krew wsiąka, jasny brzeg ciała ma tylko skóra
+		# na mundurze krew wsiąka: plama ciemna także w mocnym snopie, a jasny brzeg ciała ma tylko skóra
+		var soak := String(pin[1]).replace("lip * 0.55", "lip * (is_cloth ? 0.10 : 0.55)").replace("ALBEDO * vec3(0.60, 0.10, 0.08)", "ALBEDO * (is_cloth ? vec3(0.26, 0.035, 0.03) : vec3(0.60, 0.10, 0.08))")
 		var frag := HUMAN_FRAG + "\n\tfloat gore_k = 0.0;" + soak + "\twet = max(wet, gore_k * 0.7);"
 		_human_shaders = Char3D.palette_shaders(Char3D.PALETTE_SHADER.replace("varying float wy;", fn).replace("\tALBEDO = c;", frag))
 	_human = true
