@@ -96,6 +96,10 @@ func reset() -> void:
 		return
 	for n in _roamers.duplicate():
 		_despawn(n)
+	# Trzoski Kapłana-wędrowca znikają razem z nim: usunięty nie dostaje już restartu, więc jego `_priest_clear` nie dochodzi do klientów
+	for m in get_tree().get_nodes_in_group("enemies"):
+		if String(m.name).begins_with("PriestSpawn_") and not m.is_queued_for_deletion():
+			_despawn(String(m.name))
 	# Zabity Żerca wypada z `_roamers` (`_cleanup`), a restart ożywiał jego węzeł: porywał od początku próby, a dołączający go nie znał. Inni wędrowcy
 	# wracają tak samo; to osobna decyzja (raport Zerca-AAA).
 	for e in get_tree().get_nodes_in_group("enemies"):

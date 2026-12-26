@@ -33,7 +33,7 @@ const VAULT_LOOT := {170: [[167, 34, "scrap", 60], [168, 34, "supply", "frag"], 
 const VAULT_SIGN := {170: "SAPPERS"}
 ## Zwłoki (MIMIC_PLAN.md M3–M4, corpse.gd): [kolumna, rząd, ułożenie, strój, flagi] — górnicy (`miner`) w osadzie i w chodnikach,
 ## jeden z patrolu przy wejściu. Przeszukanie trzymanym [E] daje drobny łup (D3).
-const CORPSES := [[11, 25, "side", "patrol", {}], [86, 25, "back", "miner", {}], [137, 17, "curl", "miner", {"flip": true, "mimic": true}],
+const CORPSES := [[11, 25, "side", "patrol", {}], [86, 25, "back", "miner", {}], [137, 17, "curl", "miner", {"mimic": true}],
 	[52, 39, "back", "miner", {"flip": true, "mimic": true}], [132, 39, "side", "miner", {}], [161, 39, "curl", "miner", {"mimic": true}]]
 ## Ile gniazd `mimic` z CORPSES zajmuje Mimik-zwłoki (MIMIC_PLAN.md M5, D4): 1, nie 2 — przy 6 ciałach na mapie 2 łamałyby D2 (≥ 4 prawdziwe na jednego).
 const MIMIC_CORPSES := 1

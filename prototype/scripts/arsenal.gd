@@ -25,7 +25,7 @@ const Parts := preload("res://scripts/parts.gd")
 ## SLATE (1.7.685): płyta skorupy Łupacza — iskry, okruchy łupka, rykoszet o kamień. GOO (STALKER_PLAN.md ST1): Stalker — czarna maź zamiast krwi
 ## i własny mokry dźwięk; dla wprawy i hałasu ciosu liczy się jak ciało (combat.gd `report`, weapon_controller.gd).
 ## WATER: kula w taflę nad zanurzoną, nieoświetloną Pijawką — plusk jak w pustą wodę.
-enum Mat { FLESH, ARMOR, WOOD, METAL, WORLD, DUST, SLATE, GOO, WATER }
+enum Mat { FLESH, ARMOR, WOOD, METAL, WORLD, DUST, SLATE, GOO, WATER, SOFT }      ## SOFT: miękkie miejsce Łupacza ×1,5 (enemy_mole.gd `absorb`)
 ## Co strzelec widzi po trafieniu (hitmarker).
 enum Confirm { HIT, CRIT, KILL, ARMOR }
 

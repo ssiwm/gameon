@@ -124,6 +124,10 @@ static func dust(parent: Node, pos: Vector2, strength := 1.0, cloud := false) ->
 static func sparks(parent: Node, pos: Vector2, dir: Vector2) -> void:
 	burst(parent, pos, Color(1.0, 0.85, 0.45), 8, 40.0, 130.0, -dir, 55.0, 380.0, 0.25, Vector2(0.8, 1.4), true)
 
+## Zimne, krótkie iskry w kreskach wzdłuż lotu: kula o płytę łupka i pancerna kula Łupacza na skale (kulki `sparks` wyglądały tam jak żarówki).
+static func slate_sparks(parent: Node, pos: Vector2, fly: Vector2, amount := 9) -> void:
+	burst(parent, pos, Color(0.70, 0.82, 1.0), amount, 110.0, 300.0, fly, 46.0, 380.0, 0.13, Vector2(0.5, 1.2), true, false, {"mesh": "streak"})
+
 ## Rozbryzg wody: mętne krople, cieniowane (w ciemności nie świecą). `water = false`: inna ciecz (kwas) — jasne krople widoczne zawsze.
 ## Krople wody nikną na tafli w `pos` (`floor_px`); kwas trafia też w ściany, więc spada swobodnie.
 ## Do 1.7.943 krople wody miały do 15 cm średnicy, jasny kolor (kolor cząstek shader bierze za liniowy, więc 0,3 to jasna szarość) i wspólny
@@ -361,6 +365,7 @@ static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:
 # ---------------------------------------------------------------- walka (1.6 — overhaul broni)
 
 static var _hit_snd_ms := -100000
+static var _soft_snd_ms := -100000          ## osobno: śrucina, która w tej samej klatce trafiła w płytę, nie zabiera rozbryzgu tej w brzuchu
 static var _impact_snd_ms := -100000
 const HEAVY_SND_MS := 12            ## ms: próg dźwięku ciężkiego trafienia — śruciny z tej samej klatki dają jeden dźwięk
 
@@ -395,9 +400,29 @@ static func hit(parent: Node, pos: Vector2, dir: Vector2, mat: int, crit: bool, 
 			if snd:
 				Audio.play_variant_at("impact_hard", 3, pos, Audio.BUS_WORLD, -12.0, 1.25)
 				Audio.play_variant_at("ricochet", 2, pos, Audio.BUS_WORLD, -17.0, 1.1, 0.12)
+		Arsenal.Mat.SOFT:
+			# brzuch albo wychylony łeb Łupacza (raport Lupacz-AAA W2): gęsty, mokry rozbryzg w obie strony i głębokie plaśnięcie. Bez złotego błysku:
+			# żółte kulki wyglądały jak iskry z płyty, więc najlepszy strzał przypominał najgorszy.
+			# Same wydłużone bryzgi, ciemniejsze od zwykłej krwi: tuż przy lampie na jego grzbiecie okrągłe krople świeciły jak czerwone kulki.
+			# Śrut woła to raz na śrucinę: pełny rozbryzg daje pierwsza, kolejne z tej samej chwili tylko dokładają.
+			var wet := Color(0.090, 0.0055, 0.0065, 0.95)
+			var wet_snd := now - _soft_snd_ms > (HEAVY_SND_MS if heavy else 40)
+			if wet_snd:
+				_soft_snd_ms = now
+			var full := wet_snd or not heavy
+			burst(parent, pos, wet, 14 + (6 if heavy else 0) if full else 4, 30.0, 120.0, dir, 46.0, 500.0, 0.6, Vector2(0.6, 1.8), false, true, {"mesh": "gore", "box": Vector2(2.0, 2.5)})
+			if full:
+				burst(parent, pos, wet, 16 + (6 if heavy else 0), 60.0, 200.0, -dir, 40.0, 460.0, 0.7, Vector2(1.2, 3.0), false, true, {"mesh": "gore", "box": Vector2(2.0, 2.5)})
+				burst(parent, pos, Color(0.10, 0.006, 0.007, 0.5), 6, 6.0, 26.0, -dir, 70.0, 60.0, 0.45, Vector2(1.6, 3.2), false, true,
+					{"fade": true, "explosiveness": 1.0, "box": Vector2(3.0, 3.0)})
+			if wet_snd:
+				Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -4.5 + (2.0 if heavy else 0.0), 0.74)
+				Audio.play_variant_at("step_water", 5, pos, Audio.BUS_WORLD, -15.0, 0.80, 0.1)
 		Arsenal.Mat.SLATE:
-			sparks(parent, pos, dir)
-			chips(parent, pos, -dir, Color(0.3, 0.32, 0.35), 3 + (2 if heavy else 0), "chip", 120.0, Vector2(0.6, 1.3))
+			# zimne, krótkie iskry i pył kamienny: ma się czytać jako „odbiło się”, inaczej niż ciepłe iskry blachy i krew ciała obok
+			slate_sparks(parent, pos, -dir, 9 + (3 if heavy else 0))
+			puff(parent, pos, -dir, Color(0.075, 0.080, 0.088, 0.55), 0.9 + (0.4 if heavy else 0.0))
+			chips(parent, pos, -dir, Color(0.3, 0.32, 0.35), 4 + (3 if heavy else 0), "chip", 130.0, Vector2(0.6, 1.4))
 			if snd:
 				Audio.play_variant_at("shell_ricochet", 3, pos, Audio.BUS_WORLD, -11.0 + (2.0 if heavy else 0.0), 1.0, 0.08)
 		Arsenal.Mat.WOOD:
@@ -576,6 +601,7 @@ static func explosion(parent: Node, pos: Vector2, radius: float, frag := true) -
 	if view3d != null and is_instance_valid(view3d):
 		view3d.call("mirror_explosion", pos, radius)      # kula ognia i kłęby dymu w scenie 3D
 	var flash := Lights.make_light(Lights.radial(), 7.0 * k, Color(1.0, 0.65, 0.3), 2.2, true)
+	flash.brief = true
 	parent.add_child(flash)
 	flash.global_position = pos
 	var tw := flash.create_tween()

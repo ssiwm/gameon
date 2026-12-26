@@ -130,8 +130,10 @@ func _y_body() -> void:
 	await _frames(0.2)
 	body.set_worker(1, true)
 	await _frames(0.45)
-	check("przeszukanie ciała `Y` po 0,3 s demaskuje (%s), ciała już nie ma, wymiary stojącego" % y.wake_cause,
-		y.active and y.wake_cause == "search" and not body.present() and y._sp != MIMIC.SP_CORPSE and is_equal_approx((y._hit_shape as RectangleShape2D).size.y, 22.0))
+	check("przeszukanie ciała `Y` po 0,3 s demaskuje (%s), ciała już nie ma, a wstający jest jeszcze nisko" % y.wake_cause,
+		y.active and y.wake_cause == "search" and not body.present() and y._sp != MIMIC.SP_CORPSE and is_equal_approx((y._hit_shape as RectangleShape2D).size.y, MIMIC.LYING.y))
+	await _frames(0.4)
+	check("w połowie wstawania ma wymiary stojącego", is_equal_approx((y._hit_shape as RectangleShape2D).size.y, 22.0))
 	b._release("", false)
 	_place_player(body.global_position + Vector2(-400.0, 0.0))
 	y.reset_enemy()
@@ -211,7 +213,7 @@ func _light() -> void:
 	b.reset()
 	mim.set_physics_process(true)
 	mim.wake("light")
-	check("demaskacja: wymiary stojącego, zwłok już nie ma", is_equal_approx((mim._hit_shape as RectangleShape2D).size.y, 22.0)
+	check("demaskacja: zwłok już nie ma, strefa trafień jeszcze leży", is_equal_approx((mim._hit_shape as RectangleShape2D).size.y, MIMIC.LYING.y)
 		and not cp_fake.present() and mim.view_info().get("as_corpse") == false)
 	_rewind()
 	await _frames(0.1)

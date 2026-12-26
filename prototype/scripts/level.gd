@@ -1400,18 +1400,24 @@ func _add_y_bodies(ys: Array) -> void:
 		var mm: Node2D = get_node_or_null("Mimik%d" % (i + 1))
 		if mm == null:
 			continue
-		var h := hash([map_id, i]) & 0x7fffffff
+		var lie := y_lie(map_id, i)
 		var cp: Node2D = CORPSE.new()
 		cp.name = "MimikBody%d" % (i + 1)
 		cp.index = 100 + i
 		cp.y_body = true
 		cp.outfit = outfit
-		cp.pose = ["back", "side", "curl"][h % 3]
-		cp.flip = (h / 3) % 2 == 1
+		cp.pose = lie[0]
+		cp.flip = lie[1]
 		cp.position = ys[i]
 		add_child(cp)
 		cp.mimic = mm
 		mm._beh.y_body = cp
+
+## Ułożenie ciała Mimika `Y` nr `i`: [poza, odbicie]. Na boku i zwinięty nie leży odbity: miałby twarz od kamery i w snopie nie widać połysku oczu (sygnał GDD).
+static func y_lie(id: String, i: int) -> Array:
+	var h := hash([id, i]) & 0x7fffffff
+	var pose: String = ["back", "side", "curl"][h % 3]
+	return [pose, (h / 3) % 2 == 1 and pose == "back"]
 
 const THREAT_CHARS := {"T": "trzosek", "A": "kaplan", "U": "rzeznik", "V": "zerca", "W": "wolek", "L": "slepiec", "P": "podsluchacz", "Y": "mimik", "J": "skoczek", "Z": "cma"}
 
