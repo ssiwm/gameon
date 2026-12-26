@@ -226,7 +226,7 @@ const DEFS := {
 		"color": Color(0.5, 0.52, 0.42), "size": Vector2(14, 22), "hurt_h": 30.0, "knock": 40.0, "knock_mult": 0.05, "head": 0.2,
 		"xp": 30, "scrap": 20, "supply": 0.3, "battery": 0.3, "ammo": 0.3, "health": 0.5, "hear_error": 64.0, 
 		# raport Zerca-AAA etap 5, enemy_devourer.gd `present`: osobny głos każdego zdarzenia, w ukryciu tylko `warn`
-		"voice": {"attack": ["zerca_windup", 3, -3.0, 1.0], "swing": ["zerca_swing", 3, -3.0, 1.0], "scream": ["zerca_take", 2, -2.0, 1.0], "warn": ["zerca_warn", 1, -4.0, 1.0],
+		"voice": {"attack": ["trzosek_attack", 3, -4.0, 0.7], "swing": ["zerca_swing", 3, -3.0, 1.0], "scream": ["zerca_take", 2, -2.0, 1.0], "warn": ["zerca_warn", 1, -4.0, 1.0],
 			"hurt": ["zerca_hurt", 3, -3.0, 1.0], "skull": ["zerca_skull", 2, -2.0, 1.0], "sniff": ["zerca_sniff", 3, -3.0, 1.0], "feast": ["zerca_eat", 2, -2.0, 1.0],
 			"free": ["zerca_free", 2, -2.0, 1.0], "death": ["zerca_death", 2, -2.0, 1.0]},
 	},

@@ -2347,14 +2347,6 @@
   "sfx/enemies/zerca_free_2",
   0
  ],
- "zerca_grab_1": [
-  "sfx/enemies/zerca_grab_1",
-  0
- ],
- "zerca_grab_2": [
-  "sfx/enemies/zerca_grab_2",
-  0
- ],
  "zerca_haul_1": [
   "sfx/enemies/zerca_haul_1",
   0
@@ -2425,18 +2417,6 @@
  ],
  "zerca_warn_1": [
   "sfx/enemies/zerca_warn_1",
-  0
- ],
- "zerca_windup_1": [
-  "sfx/enemies/zerca_windup_1",
-  0
- ],
- "zerca_windup_2": [
-  "sfx/enemies/zerca_windup_2",
-  0
- ],
- "zerca_windup_3": [
-  "sfx/enemies/zerca_windup_3",
   0
  ],
  "zyla_death_1": [

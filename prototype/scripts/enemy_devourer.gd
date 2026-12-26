@@ -436,11 +436,6 @@ func on_exit() -> void:
 func contact_voice() -> String:
 	return "" if e._sp == 1 or e._ring > 0.0 else "swing"
 
-## Wdech narasta do chwili ciosu, a zamach na każdym poziomie trudności trwa inaczej.
-func windup_rate() -> float:
-	var real := float(e.view_info().get("windup_duration", 0.0))
-	return clampf(float(e._def["windup"]) / real, 0.75, 1.35) if real > 0.0 else 1.0
-
 ## Legowisko, do którego ciągnie ofiarę: punkt siatki nawigacji 250–700 px w poziomie od miejsca porwania (±160 px w pionie), możliwie najdalszy od żywych graczy — porwanie
 ## ma ZABRAĆ ofiarę z kadru, a nie zostawić ją przy dawnym domu Żercy. Tylko punkty, do których dojdzie w LAIR_WALK s: do 1.7.1033 brał najdalszy
 ## w linii prostej i w co trzecim miejscu 1.2 i 1.3 stawał z ofiarą przy ścianie. Bez siatki (testy) i bez żywych: 400 px w stronę, w którą patrzy;
