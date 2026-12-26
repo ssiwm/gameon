@@ -167,6 +167,13 @@ func _relief(audio: Node, man: GDScript) -> void:
 	var d_wind: float = duck.call("stalker_windup_1")
 	_check("muzyka ustępuje krokom %.1f dB, węszeniu %.1f dB, zapowiedzi %.1f dB" % [d_step, d_sniff, d_wind],
 		is_equal_approx(d_step, audio.STALKER_DUCK_DB) and d_sniff < d_step - 1.0 and d_wind < d_sniff - 1.0)
+	# za ścianą głos gra na szynie zasłonięcia, a muzyka ma ustąpić tak samo (do 1.7.1071 nie ustępowała)
+	for q in audio._pool + audio._pos_pool:
+		q.stop()
+	audio._duck_db = 0.0
+	audio._emit_at("stalker_windup_1", [Vector2.ZERO, 2], audio.BUS_STALKER, -30.0, 1.0)
+	audio._duck_under_stalker()
+	_check("Stalker za ścianą: muzyka ustępuje zapowiedzi tak samo (%.1f dB)" % audio._duck_db, is_equal_approx(audio._duck_db, d_wind))
 	_check("węszenie i „pojawienie się” nie giną w strzelaninie, przeciskanie najwyżej jedno naraz",
 		[audio._voice("stalker_sniff_1"), audio._voice("stalker_sniff_air_1"), audio._voice("stalker_appear")].all(func(v: Array) -> bool: return int(v[0]) >= 80)
 		and int(audio._voice("stalker_squeeze_1")[1]) == 1)

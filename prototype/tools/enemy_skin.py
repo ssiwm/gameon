@@ -750,6 +750,113 @@ def bone_peak(doc, bin_data, image):
     sel = covered & (img[:, :, 3] > 0.7)
     return float(np.percentile((alb @ LUM)[sel], 95))
 
+## Kapłan (raport Kaplan-AAA, Etap 3): szata, skóra i ozdoby. Model z Meshy miał jedną chropowatość (mediana 0,71), a w ORM.B nic, więc kaptur, żebra
+## i czaszka u pasa odbijały światło tak samo. Kolor, siatka i normalne zostają; zmienia się tylko G i B. B jest zarazem mapą dla ran
+## (`body_wounds.gd` CLOTH): 0 = tkanina i rzemienie (rozdarcie), 0,09 = ozdoby (bez rany), od 0,2 = skóra (krew).
+ROBE = {
+    "kaplan": {
+        "source": "enemies_f4/kaplan_base.glb",
+        "hood_y": (1.22, 1.27),              # m modelu: niżej kaptura już nie ma
+        "hood_red": (0.019, 0.026),          # (R − G) / suma: skóra 0,006–0,018, kaptur 0,025–0,045
+        "hood_warm": (0.056, 0.066),
+        "hood_lum": (0.21, 0.27, 1.38, 1.43),        # cień między żebrami ma barwę kaptura, ale jest ciemniejszy: próg jasności tylko poniżej barków
+        "face": (0.045, 0.078, 1.455, 1.700),        # od tego x, pół szerokości z, dół i góra otworu kaptura (u góry zwęża się w łuk)
+        "waist_y": (0.985, 1.000),
+        "leg_red": (0.030, 0.042),           # łydki między owijkami: szare i jasne
+        "leg_lum": (0.23, 0.28),
+        "leg_y": (0.42, 0.50),
+        "strap_red": (0.085, 0.115),
+        "strap_warm": (0.13, 0.17),          # siniaki na łokciach są czerwone, ale chłodniejsze od rzemieni
+        "orb": (0.120, 1.3707, -0.0065, 0.0440),     # kula na piersi: środek i promień (siatka odchyla się od sfery < 1 mm); to samo w SPEC `wounds.skip_ball`
+        "skin": (0.40, 0.22),                # chropowatość: podstawa i przyrost we wnękach
+        "cloth": 0.90,
+        "strap": 0.60,
+        "bone": 0.50,
+        "glass": 0.24,
+        "claw": 0.34,
+        "mouth": 0.26,
+        "dust": 0.68,
+        "dust_y": (0.05, 0.12),
+        "noise": 0.07,
+        "wet": (0.24, 0.30, 0.45),           # wilgoć skóry: we wnęce, przyrost na odsłoniętym, o tyle słabsza między strużkami
+        "wet_min": 0.20,                     # najmniej tyle na skórze: niżej zaczynają się ozdoby i tkanina
+        "trinket_b": 0.09,
+    },
+}
+
+
+def robe_masks(kind, img, covered, lin):
+    """Tkanina, rzemienie, ozdoby, usta, pazury i skóra (0..1, razem 1) z położenia, wag i barwy źródła. `img`: xyz, ręka, głowa, ozdoby, pazury."""
+    r = ROBE[kind]
+    x, y, z, arm, head, trinket, claw = (img[:, :, i] for i in range(7))
+    c = np.stack([blur(lin[:, :, i] ** (1.0 / 2.2), covered, 2.0) for i in range(3)], 2)
+    total = np.maximum(c.sum(2), 1e-4)
+    red, warm, lum = (c[:, :, 0] - c[:, :, 1]) / total, (c[:, :, 0] - c[:, :, 2]) / total, total / 3.0
+    pink = step(0.075, 0.12, red) * step(0.17, 0.24, lum)
+
+    face = (x > r["face"][0]) & (np.abs(z) < r["face"][1] * np.sqrt(np.clip(1.0 - (np.maximum(y - 1.50, 0.0) / 0.22) ** 2, 0.0, 1.0))) & (y > r["face"][2]) & (y < r["face"][3]) & (head > 0.5)
+    hood = step(*r["hood_y"], y) * step(*r["hood_red"], red) * step(*r["hood_warm"], warm) * (1.0 - step(0.5, 0.8, arm))
+    hood *= np.maximum(step(*r["hood_lum"][:2], lum), step(*r["hood_lum"][2:], y))
+    hood = np.maximum(hood, step(1.45, 1.50, y))                      # w cieniu kaptura barwa zawodzi; nad brodą poza twarzą jest tylko on
+    hood = np.where(face, 0.0, hood)
+    low = (1.0 - step(*r["waist_y"], y)) * (1.0 - step(0.3, 0.6, arm))
+    leg = (1.0 - step(*r["leg_red"], red)) * step(*r["leg_lum"], lum) * (1.0 - step(*r["leg_y"], y))
+    foot = 1.0 - step(0.085, 0.105, y)
+    low = low * (1.0 - np.maximum(leg, foot))
+    strap = step(*r["strap_red"], red) * step(*r["strap_warm"], warm) * (1.0 - low) * (1.0 - hood) * (1.0 - foot) * (1.0 - face)
+    glass = ((x - r["orb"][0]) ** 2 + (y - r["orb"][1]) ** 2 + (z - r["orb"][2]) ** 2 < r["orb"][3] ** 2).astype(np.float32)
+    charm = step(0.4, 0.6, trinket)
+    mouth = face * pink
+
+    def soft(m):
+        return np.clip(blur(m.astype(np.float32), covered, 2.0), 0.0, 1.0)
+    out, left = {}, np.ones_like(x)
+    for name, m in (("glass", glass), ("charm", charm), ("cloth", np.maximum(hood, low)), ("strap", strap), ("mouth", mouth), ("claw", step(0.5, 0.9, claw))):
+        out[name] = soft(m) * left
+        left = left * (1.0 - soft(m))
+    out["skin"] = left
+    return out
+
+
+def paint_robe(kind, doc, bin_data, ao, rough_src, albedo_src):
+    """(chropowatość, maska mokrej warstwy, maski, pokrycie) w rozmiarze `ao`."""
+    r = ROBE[kind]
+    size = ao.shape[0]
+    pos, uv, tris, names, weights = mesh(doc, bin_data)
+    short = [n.split(":")[-1] for n in names]
+
+    def share(test):
+        return weights[:, [i for i, n in enumerate(short) if test(n)]].sum(1)
+    arm = share(lambda n: "Arm" in n or "Hand" in n or "Claw" in n)
+    values = np.column_stack([pos, arm, share(lambda n: n in ("Head", "Neck")), share(lambda n: n.startswith(("skull_", "bone_"))), share(lambda n: "Claw" in n and n.endswith("_2"))])
+    img, covered = raster(uv, tris, values.astype(np.float32), size)
+    m = robe_masks(kind, img, covered, to_linear(shrink(albedo_src, size)))
+    p = img[:, :, :3]
+    pts = p[covered]
+
+    def field(*octaves):
+        out = np.zeros_like(ao)
+        out[covered] = sum(k * noise3(pts, f, seed) for k, f, seed in octaves)
+        return out
+    grain = field((0.6, 70.0, 1), (0.4, 190.0, 2)) - 0.5
+    run = field((0.65, (60.0, 8.0, 60.0), 3), (0.35, (130.0, 17.0, 130.0), 4))      # strużki potu wyciągnięte w dół
+    blot = field((0.6, 13.0, 5), (0.4, 31.0, 6))
+    deep = 1.0 - ao
+    rough = shrink(rough_src, size)
+    weave = np.clip(rough - blur(rough, covered, 6.0), -0.06, 0.06)
+
+    skin = r["skin"][0] + r["skin"][1] * deep + r["noise"] * grain + 0.10 * (blot - 0.5)
+    dust = (1.0 - step(*r["dust_y"], p[:, :, 1] + 0.03 * (blot - 0.5))) * m["skin"]
+    skin = skin * (1.0 - dust) + (r["dust"] + 2.0 * r["noise"] * grain) * dust
+    g = skin * m["skin"] + (r["cloth"] + weave) * m["cloth"] + (r["strap"] + r["noise"] * grain) * m["strap"]
+    g += (r["bone"] + 1.5 * r["noise"] * grain) * m["charm"] + r["glass"] * m["glass"] + r["claw"] * m["claw"] + r["mouth"] * m["mouth"]
+    lo, rise, streak = r["wet"]
+    wet = (lo + rise * step(0.15, 0.6, ao)) * (1.0 - streak * step(0.35, 0.62, run)) * (1.0 - 0.9 * dust)
+    body = m["skin"] + m["mouth"] + m["claw"]
+    wet = np.maximum(wet, r["wet_min"]) * (m["skin"] + m["claw"]) + 0.70 * m["mouth"]
+    wet = np.where(body > 0.5, np.maximum(wet, r["wet_min"]), wet) + r["trinket_b"] * (m["charm"] + m["glass"])
+    return np.clip(g, 0.08, 1.0), np.clip(wet, 0.0, 1.0), m, covered
+
 
 # ---------------------------------------------------------------- śluz, płyty, dziąsła i zęby (Pijawka)
 

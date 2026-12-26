@@ -50,6 +50,7 @@ func _ready() -> void:
 	z_index = 2
 	material = Lights.unshaded()
 	_light = Lights.make_light(Lights.radial(), 1.6, _data["color"], 0.0, false)
+	_light.brief = true
 	add_child(_light)
 	if Sprites.newitem and ItemsHd.has(kind):
 		_hd = true
