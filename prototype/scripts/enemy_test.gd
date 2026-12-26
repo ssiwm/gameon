@@ -53,7 +53,7 @@ func run(m: Node2D) -> void:
 			_finish()
 			return
 		if arg == "--enemyonly=mimik":                # sam Mimik (ok. 10 s)
-			for one: Callable in [_test_mimic, _test_mimic_grab, _test_mimic_morph, _test_mimic_echo, _test_mimic_downed]:
+			for one: Callable in [_test_mimic, _test_mimic_grab, _test_mimic_morph, _test_mimic_run_up, _test_mimic_echo, _test_mimic_downed]:
 				await one.call()
 			_finish()
 			return
@@ -135,6 +135,7 @@ func run(m: Node2D) -> void:
 	await _test_mimic()
 	await _test_mimic_grab()
 	await _test_mimic_morph()
+	await _test_mimic_run_up()
 	await _test_mimic_echo()
 	await _test_mimic_downed()
 	await _test_devourer()
@@ -3713,6 +3714,51 @@ func _test_mimic() -> void:
 	check("Mimik: 0,6 s ciemności zeruje licznik światła", is_zero_approx(b.lit_s) and not light.call(true), "licznik %.1f s" % b.lit_s)
 	check("Mimik: inni wrogowie budzą się od pierwszego snopu", t._beh.light_wakes(true) and not t._beh.light_wakes(false))
 	check("Mimik: podejście budzi z bliska jak dotąd (mnożnik 1)", is_equal_approx(b.near_mult(), 1.0))
+	# w zwarciu staje przed graczem, nie w nim, a cios dalej sięga (zgoda autora 2026-12-26)
+	var was_at: Vector2 = player.global_position
+	var steps: Array = []
+	for dx in [-12.0, -9.0, 9.0, 12.0]:
+		player.global_position = m.global_position + Vector2(dx, 0.0)
+		m._chase(player, 95.0, 0.016)
+		steps.append(signf(m.velocity.x))
+	m.velocity = Vector2.ZERO
+	var turn: Array = []
+	for q in [[-8.0, false], [8.0, false], [-13.0, false], [-13.0, true]]:      # gracz za plecami w zwarciu; dalej zwrot bierze z ruchu, w zamachu zawsze z celu
+		player.global_position = m.global_position + Vector2(q[0], 0.0)
+		m.active = true
+		m._target = player
+		m.winding = q[1]
+		m._windup_target = player if q[1] else null
+		m._phys_x = m.global_position.x
+		m._update_facing()
+		turn.append(m._facing)
+	# w zamachu patrzy na tego, kogo uderzy, także gdy kolega podszedł bliżej z drugiej strony (runda 2 krytyka, etap 7)
+	var mate := SecondPlayer.new()
+	level.add_child(mate)
+	mate.global_position = m.global_position + Vector2(-7.0, 0.0)
+	player.global_position = m.global_position + Vector2(11.0, 0.0)
+	m._windup_target = player
+	m._target = mate
+	m._update_facing()
+	turn.append(m._facing)
+	m._windup_target = null
+	m._target = null
+	mate.queue_free()
+	check("Mimik/walka: stojąc w zwarciu i w zamachu patrzy na gracza, także za plecami", turn == [-1.0, 1.0, 1.0, -1.0, 1.0], str(turn))
+	var brake: Array = []
+	var pv: Vector2 = player.velocity
+	for q in [[11.0, 0.0], [-11.0, 0.0], [9.0, 0.0], [11.0, 90.0], [11.0, -90.0]]:      # stoi, stoi po lewej, już w zwarciu, ucieka, biegnie na niego
+		player.global_position = m.global_position + Vector2(q[0], 0.0)
+		player.velocity = Vector2(q[1], 0.0)
+		m.velocity = Vector2(110.0 * signf(q[0]), 0.0)
+		b.begin_attack(player)
+		brake.append(roundi(m.velocity.x))
+	check("Mimik/walka: pierwszy zamach z biegu nie wjeżdża w gracza, a uciekającego goni", brake == [40, -40, 0, 110, 40], str(brake))
+	m.velocity = Vector2.ZERO
+	player.velocity = pv
+	m.reset_enemy()
+	player.global_position = was_at
+	check("Mimik/walka: podchodzi na 10 px i staje, w zasięgu ciosu", steps == [-1.0, 0.0, 0.0, 1.0] and b.stop_gap() < float(m._def["reach"]), str(steps))
 	# etykieta i widok
 	var label: String = b.disguise_label()
 	var col: Color = b.disguise_color()
@@ -4063,6 +4109,35 @@ func _test_mimic_downed() -> void:
 	var vi2: Dictionary = m.view_info()
 	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true and vi2.get("rise_down") == true
 			and not m.is_in_group(MIMIC.DOWNED_GROUP) and (m.bar_state()["down"] as Dictionary).is_empty() and player._revive_target() == null)
+	# strefa trafień (zgoda autora 2026-12-26): przez pierwszą połowę wstawania tam, gdzie widać ciało, czyli przy ziemi
+	var low: Array = [hurt.size.y]
+	var side: float = m._facing
+	var heads: Array = []
+	for dx in [-12.0, 0.0, 9.0]:                    # głowa leży za plecami; strzał z góry w środek ciała i w stopy to nie trafienie w głowę
+		var zone: int = m._hit_zone_of({"type": "bullet", "pos": m.global_position + Vector2(dx * side, -5.0)})
+		heads.append(zone & Enemy.HIT_HEAD != 0)
+	var crit: Array = []
+	for dx in [-12.0, 9.0]:
+		crit.append(Combat.apply(m, {"amount": 0.1, "crit_mult": 2.0, "type": "bullet", "dir": Vector2.DOWN, "pos": m.global_position + Vector2(dx * side, -5.0), "shooter": 1})["crit"])
+	m._phys_x = m.global_position.x + 5.0 * side    # odrzut w tył
+	m._update_facing()
+	var held: bool = m._facing == side
+	b.tick_prelude(0.36)
+	low.append(hurt.size.y)
+	var rose := LagComp.now()
+	b.tick_prelude(0.02)
+	low.append(hurt.size.y)
+	b._zone_at = rose                               # test idzie szybciej niż zegar: strzały liczone 0,1 s przed zmianą strefy i tuż po niej
+	m._hist.clear()
+	m._hist.append(Vector4(rose - 0.2, m.global_position.x, m.global_position.y, MIMIC.LYING.y))
+	m._hist.append(Vector4(rose - 0.01, m.global_position.x, m.global_position.y, MIMIC.LYING.y))
+	m._hist.append(Vector4(rose + 0.01, m.global_position.x, m.global_position.y, b._stand_hurt.y))
+	var back: Array = [m.lag_rect(rose - 0.1).size, m.lag_rect(rose - 0.001).size, m.lag_rect(rose + 0.005).size]
+	m._hist.clear()
+	check("Mimik/powalony: strzał klienta liczony w przeszłość trafia w całe leżące ciało, a po wstaniu w całe stojące",
+			back == [MIMIC.LYING + Vector2(2.0, 2.0), MIMIC.LYING + Vector2(2.0, 2.0), b._stand_hurt + Vector2(2.0, 2.0)], str(back))
+	check("Mimik/powalony: wstający ma głowę na końcu ciała, nie w stopach; odrzut go nie obraca", heads == [true, false, false] and crit == [true, false] and held, "%s %s %s" % [heads, crit, held])
+	check("Mimik/powalony: strefa trafień leży do połowy wstawania (0,375 s), potem stoi", low == [MIMIC.LYING.y, MIMIC.LYING.y, b._stand_hurt.y], str(low))
 	var grabbed: bool = b.strike(null)
 	check("Mimik/powalony: przemiana chwyta podnoszącego", grabbed and b.grab_victim == player and bool(player.grabbed))
 	b._release("", false)
@@ -4071,6 +4146,20 @@ func _test_mimic_downed() -> void:
 	# restart: znów leży (wymuszenie), bez wymuszenia wstaje do stojącego
 	m.reset_enemy()
 	check("Mimik/powalony: restart kładzie go z powrotem", not m.active and b.downed and m._sp == MIMIC.SP_DOWNED)
+	# restart w pierwszej połowie wstawania i restart leżącego, gdy już nie ma kogo udawać powalonego: stojący ma strefę stojącego
+	var after: Array = []
+	for woken in [true, false]:
+		MIMIC.set_forced(1)
+		m.reset_enemy()
+		if woken:
+			m.wake("near")
+		after.append(hurt.size.y)
+		MIMIC.set_forced(0)
+		m.reset_enemy()
+		after.append(hurt.size.y)
+	check("Mimik/powalony: restart zmienia go w stojącego razem ze strefą trafień", after == [MIMIC.LYING.y, b._stand_hurt.y, MIMIC.LYING.y, b._stand_hurt.y], str(after))
+	MIMIC.set_forced(1)
+	m.reset_enemy()
 	MIMIC.set_forced(0)
 	b._mode_t = 0.0
 	m.global_position = pos
@@ -4094,6 +4183,39 @@ func _test_mimic_downed() -> void:
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
 	m.queue_free()
+	await get_tree().process_frame
+
+## Cały dobieg zrywem z fizyką: przy pierwszym zamachu i po nim Mimik stoi przed graczem, nie w nim.
+func _test_mimic_run_up() -> void:
+	var y := -4200.0
+	var strip := _floor(FAR_X, FAR_X + 400.0, y)
+	var keep := player.global_position
+	player.set_physics_process(false)
+	var rows: Array = []
+	for start: float in [70.0, 76.0, 83.0]:
+		player.global_position = Vector2(FAR_X + 60.0 + start, y)
+		player.velocity = Vector2.ZERO
+		player._invuln = 0.0
+		var m := _spawn("mimik", Vector2(FAR_X + 60.0, y))
+		m.active = true
+		m.omniscient = true
+		m._target = player
+		m._beh.lope_t = 1.5
+		var least := INF
+		var swung := false
+		for i in 120:
+			await get_tree().physics_frame
+			least = minf(least, absf(player.global_position.x - m.global_position.x))
+			swung = swung or m.winding
+			if swung and not m.winding:
+				break
+		rows.append([swung, snappedf(least, 0.1)])
+		m.queue_free()
+		player.full_reset(true, true)
+	player.global_position = keep
+	player.set_physics_process(true)
+	strip.queue_free()
+	check("Mimik/walka: dobiega zrywem i staje przed graczem (≥ 8 px), nie w nim", rows.all(func(r: Array) -> bool: return r[0] and r[1] >= 8.0 and r[1] < 14.0), str(rows))
 	await get_tree().process_frame
 
 func _test_mimic_morph() -> void:
@@ -4185,7 +4307,51 @@ func _test_mimic_morph() -> void:
 	gap._present_tick(0.016)
 	var gv: Dictionary = gap.view_info()
 	gap.queue_free()
+	# klient: strefa trafień wstaje w tej samej chwili co u serwera, także gdy zgubił początek przemiany; stojący nie kładzie się wcale
+	var rise: Array = []
+	var ybody: Node2D = load("res://scripts/corpse.gd").new()
+	ybody.outfit = "patrol"
+	for was in [1, 2, 0]:
+		var up := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+		up.set_physics_process(false)
+		up.set_process(false)
+		for left in [0.0, 0.89, 0.54, 0.51]:            # s do końca przemiany (0,9 s); 0 — jeszcze przebrany
+			up._sync(up.global_position, 50.0, left > 0.0, true, left > 0.0, [0, b.SP_CORPSE, b.SP_DOWNED][was] if left == 0.0 else 0, -1, 1.0, left, 0.9, true, (2 | was << 2) if left > 0.0 else 0, 0)
+			if was == 1 and left == 0.0:
+				up._beh.y_body = ybody                  # klient zna ciało `Y` z mapy
+			up._present_tick(0.0)                       # klatka klienta stoi (przycięcie): czas od demaskacji bierze z kolejnych paczek
+			rise.append(up._hit_shape.size.y < 6.0)
+		up.queue_free()
+	ybody.free()
+	var lagged: Array = []
+	var lag_was: float = LagComp._vt_lag
+	var lb = late._beh
+	for q in [[0.0, 0.4], [0.1, 0.05], [0.1, 0.4], [0.1, 0.475], [0.1, 0.64], [0.1, 0.75]]:      # od połowy wstawania odrabia: koniec w RISE_S jak u hosta
+		lb._rise_lag = q[0]
+		lb._view_since = q[1]
+		lagged.append(snappedf(lb._rise_t(), 0.001))
+	# opóźnienie obrazu rośnie w trakcie wstawania: czas ani strefa trafień się nie cofają (runda 2 krytyka, etap 7)
+	var jit := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	jit.set_physics_process(false)
+	jit.set_process(false)
+	jit._sync(jit.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.9, true, 0, 0)
+	jit._present_tick(0.0)
+	var goes: Array = []
+	var zones: Array = []
+	for i in 54:
+		LagComp._vt_lag = 0.055 if i < 26 else (0.25 if i < 44 else 0.02)
+		jit._sync(jit.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.9 - i / 60.0, 0.9, true, 2 | 2 << 2, 0)
+		jit._present_tick(0.0)
+		goes.append(jit._beh._rise_t())
+		zones.append(jit._hit_shape.size.y < 6.0)
+	jit.queue_free()
+	LagComp._vt_lag = lag_was
+	var forward: bool = range(1, goes.size()).all(func(i: int) -> bool: return goes[i] >= goes[i - 1])
+	check("Mimik/przemiana: skok opóźnienia łącza nie cofa wstawania ani strefy trafień", forward and zones.count(true) in [26, 27] and zones.rfind(true) == zones.count(true) - 1,
+			"naprzód %s, leży %d klatek" % [forward, zones.count(true)])
 	NoiseMgr._mp = own
+	check("Mimik/przemiana: klient, strefa trafień zwłok i powalonego leży do połowy wstawania", rise == [true, true, true, false, true, true, true, false, false, false, false, false], str(rise))
+	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s), i odrabia to do końca", lagged == [0.4, 0.0, 0.3, 0.375, 0.6, 0.75], str(lagged))
 	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
 			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
 	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)
@@ -4200,6 +4366,7 @@ func _test_mimic_morph() -> void:
 	var zone := [back._hit_shape.size.y]
 	back.wake("near")
 	back._present_tick(0.016)
+	back._beh.tick_prelude(0.4)
 	zone.append(back._hit_shape.size.y)
 	back.global_position += Vector2(12.0, -9.0)      # wrócił „do domu” z dopuszczalnym odchyleniem i zasnął
 	back._patrolled = true

@@ -848,7 +848,9 @@ func lag_rect(at_time: float) -> Rect2:
 					p = Vector2(lerpf(a.y, b.y, k), lerpf(a.z, b.z, k))
 					height = lerpf(a.w, b.w, k)
 					break
-	var size := Vector2(_hit_shape.size.x, height)
+	var size: Vector2 = _beh.lag_size(at_time)
+	if size == Vector2.ZERO:
+		size = Vector2(_hit_shape.size.x, height)
 	return Rect2(p.x - size.x * 0.5 - 1.0, p.y - size.y - 1.0, size.x + 2.0, size.y + 2.0)
 
 ## Mnożnik prędkości wynikający z powierzchni pod stopami (surfaces.gd).
@@ -1696,6 +1698,9 @@ func head_y() -> float:
 		return -INF
 	return global_position.y - _hurt_h() * (1.0 - frac)
 
+func head_at(at: Vector2) -> bool:
+	return _beh.head_at(at)
+
 ## Wysokość strefy trafień (px): wysokość modelu 3D (`hurt_h` w KINDS = SPEC „fit" z enemy3d.gd), a bez niej — ciało ruchu.
 ## Ćma (model dopasowany szerokością) wisi w środku ramki 2 px i rozpościera skrzydła na ok. 1,7 × 1,5 px — `hurt_h` / `hurt_w` (3 px) obejmują je całe.
 func _hurt_h() -> float:
@@ -1895,7 +1900,7 @@ func _note_hit(from_side: float, zone := 0, at := Vector2.ZERO) -> void:
 func _hit_zone_of(info: Dictionary) -> int:
 	var zone := 0
 	var ty := String(info.get("type", "bullet"))
-	if ty != "blast" and info.has("pos") and (info["pos"] as Vector2).y <= head_y():
+	if ty != "blast" and info.has("pos") and (info["pos"] as Vector2).y <= head_y() and head_at(info["pos"]):
 		zone |= HIT_HEAD
 	if ty == "blast" or bool(info.get("heavy", false)) or int(info.get("pellets", 1)) >= 5 or float(info.get("stun", 0.0)) >= WINDUP_INTERRUPT_STUN:
 		zone |= HIT_HEAVY

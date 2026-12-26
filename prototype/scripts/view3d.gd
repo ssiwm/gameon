@@ -11075,7 +11075,8 @@ func _sync_corpses() -> void:
 				c.visible = bool(c.call("lie_dead", get_process_delta_time())) and absf(c.position.x - cam_x) < CORPSE_CULL_M
 				continue
 			c.call("end_rise")                                                  # restart misji
-			c.position = Vector3(c.position.x, Level3D.px_to_m(pr[0].global_position).y, CORPSE_Z)
+			var home := Level3D.px_to_m(pr[0].global_position)
+			c.position = Vector3(home.x, home.y, CORPSE_Z)
 		var rise := float(vi.get("rise", -1.0)) if not bool(vi.get("rise_down", false)) else -1.0      # powalony kolega wstaje w `_sync_downed`; ciało `Y` obok zostaje ukryte
 		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and (bool(pr[0].present()) or rise >= 0.0)
 		if c.visible and bool(pr[0].searched) != bool(c.searched):
@@ -11085,10 +11086,12 @@ func _sync_corpses() -> void:
 			c.set("mimic_echo", float(vi.get("echo", 0.0)) if c.visible else 0.0)    # echo krzyku (M8): ciało drga
 			if rise >= 0.0 and c.visible:
 				c.call("rise", rise, float(vi.get("since_reveal", 0.0)))           # wstaje „wstecz” (M7), potem widać model wroga
-				c.position.z = lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
+				var to := Level3D.px_to_m((mm as Node2D).global_position)      # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
+				c.position = Vector3(to.x, to.y, lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise)))
 			elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 				c.call("end_rise")
-				c.position.z = CORPSE_Z
+				var home := Level3D.px_to_m(pr[0].global_position)
+				c.position = Vector3(home.x, home.y, CORPSE_Z)
 			c.call("track_rise", vi, rise >= 0.0)
 
 ## Mimik jako powalony kolega (MIMIC_PLAN.md M9): leży w modelu postaci kolegi (corpse3d.gd poza „downed”, świeży strój, bez plamy krwi),
@@ -11154,10 +11157,13 @@ func _sync_downed() -> void:
 		c.set("mimic_echo", float(vi.get("echo", 0.0)) if c.visible else 0.0)
 		if rise >= 0.0 and c.visible:
 			c.call("rise", rise, float(vi.get("since_reveal", 0.0)))
-			c.position.z = 0.0 if bool(c.get("liked")) else lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
+			var to := Level3D.px_to_m(n.global_position)        # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
+			c.position = Vector3(to.x, to.y, 0.0 if bool(c.get("liked")) else lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise)))
 		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
-			c.position.z = CORPSE_Z
+		if rise < 0.0:
+			var home := Level3D.px_to_m(n.global_position)      # co klatkę: klient po restarcie wraca do domu płynnie, nie w jednej klatce
+			c.position = Vector3(home.x, home.y, CORPSE_Z)
 		c.call("track_rise", vi, rise >= 0.0)
 
 ## Zaschnięta krew pod tułowiem (shader kałuży, `wet` = 0: matowa i ciemna). W geometrii mapy, jak kałuże — znika z mapą.
