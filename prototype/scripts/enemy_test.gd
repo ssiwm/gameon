@@ -62,6 +62,13 @@ func run(m: Node2D) -> void:
 			await _test_mole_roll()
 			_finish()
 			return
+		if arg == "--enemyonly=kaplan":               # same testy Kapłana (krzyk, dystans, wezwania, niski strop)
+			await _test_priest()
+			await _test_priest_stance()
+			await _test_priest_summon()
+			await _test_priest_headroom()
+			_finish()
+			return
 		if arg in ["--enemyonly=death", "--enemyonly=restart"]:
 			if arg.ends_with("death"):
 				await _test_death_voice()
@@ -1846,6 +1853,7 @@ func _test_priest() -> void:
 	k._beh.tele_t = 0.0
 	k._beh.tick_phase(0.016, player)
 	check("Kapłan/krzyk: gracz w fali (60 px) dostaje stun 0,8 s", player.is_stunned() and is_equal_approx(player.stun_t, 0.8), "%.2f" % player.stun_t)
+	await _priest_wail_floors(k, x0, y)
 	player.stun_t = 0.0
 	player._stun_immune = 0.0
 	k._beh.scream_cd = 5.0
@@ -1992,6 +2000,53 @@ func _test_priest() -> void:
 	await get_tree().physics_frame
 
 ## Kapłan stoi przodem do gracza, nie ucieka, a seria trafień nie zagłusza krzyku (ELITE_PLACEMENT_PLAN.md K2).
+## Krzyk Kapłana a podłoga i strop (decyzja autora 2026-12-26): przez grunt nie ogłusza i nie zaczyna zapowiedzi, przez otwartą przestrzeń,
+## z półki, ze stopnia i przez kładkę z desek — jak dotąd.
+func _priest_wail_floors(k: Node2D, x0: float, y: float) -> void:
+	var wail := func(at: Vector2) -> Array:
+		player.global_position = at
+		player.stun_t = 0.0
+		player._stun_immune = 0.0
+		k._sp = 0
+		k.winding = false
+		k._beh.gesture_t = 0.0
+		var starts: bool = k._beh._player_in_trigger()
+		k._beh._scream()
+		var hit: bool = player.is_stunned()
+		player.stun_t = 0.0
+		player._stun_immune = 0.0
+		return [starts, hit]
+	var deck := _block(Vector2(x0 + 30.0, y - 60.0), Vector2(160.0, 16.0))      # strop nad Kapłanem, nad nim gracz
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var over: Array = wail.call(Vector2(x0 + 20.0, y - 68.0))
+	var level_with: Array = wail.call(Vector2(x0 + 60.0, y))
+	deck.global_position = Vector2(x0 + 100.0, y - 60.0)                      # półka zaczyna się 20 px dalej, gracz stoi na jej brzegu
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var ledge: Array = wail.call(Vector2(x0 + 24.0, y - 68.0))
+	deck.global_position = Vector2(x0 + 80.0, y - 8.0)                        # stopień 16 px
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var step: Array = wail.call(Vector2(x0 + 60.0, y - 16.0))
+	deck.global_position = Vector2(x0 + 30.0, y - 60.0)
+	deck.collision_layer = 16                                                  # kładka z desek
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var planks: Array = wail.call(Vector2(x0 + 20.0, y - 68.0))
+	deck.queue_free()
+	var curb := _block(Vector2(x0 + 30.0, y - 13.0), Vector2(4.0, 26.0))      # niski murek przed graczem na stopniu: krzyk idzie z ust ponad nim
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var over_curb: Array = wail.call(Vector2(x0 + 60.0, y - 10.0))
+	curb.queue_free()
+	var under: Array = wail.call(Vector2(x0 + 20.0, y + 40.0))                # piętro niżej, pod podłogą Kapłana
+	await get_tree().physics_frame
+	check("Kapłan/krzyk: przez strop i podłogę nie ogłusza ani nie zaczyna zapowiedzi", over == [false, false] and under == [false, false], "%s %s" % [over, under])
+	check("Kapłan/krzyk: na tym samym poziomie, na brzegu półki, na stopniu, przez deski i nad niskim murkiem ogłusza jak dotąd",
+		level_with == [true, true] and ledge == [true, true] and step == [true, true] and planks == [true, true] and over_curb == [true, true], "%s %s %s %s %s" % [level_with, ledge, step, planks, over_curb])
+	player.global_position = Vector2(x0 + 60.0, y)
+
 func _test_priest_stance() -> void:
 	var y := -15000.0
 	var x0 := FAR_X + 29300.0

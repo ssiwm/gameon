@@ -520,8 +520,22 @@ func _player_in_trigger() -> bool:
 	for p in e.get_tree().get_nodes_in_group("players"):
 		if p.dead or p.is_queued_for_deletion():
 			continue
-		if p.hurt_point(c).distance_to(c) <= trig and not e._wall_between(p):
+		if p.hurt_point(c).distance_to(c) <= trig and _in_wail(p, c):
 			return true
+	return false
+
+## Czy krzyk dojdzie do gracza: na tym samym poziomie jak cios (ściana po drodze zatrzymuje), a wyżej albo niżej potrzebna jest wolna linia
+## od piersi albo z ust do tułowia albo głowy gracza. Podłoga i strop go zatrzymują (decyzja autora 2026-12-26), stopień, zbocze i brzeg półki
+## nie; kładka z desek też nie, tak jak przy wybuchu.
+func _in_wail(p: Node2D, from: Vector2) -> bool:
+	if absf(p.global_position.y - e.global_position.y) <= 6.0:
+		return not e._wall_between(p)
+	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
+	var mouth := Vector2(from.x, e.global_position.y - (e._def["size"] as Vector2).y + 3.0)
+	for a: Vector2 in [from, mouth]:
+		for b: Vector2 in [p.hurt_point(from), p.hurt_point(from - Vector2(0.0, 1000.0))]:
+			if space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, 1 | 128)).is_empty():
+				return true
 	return false
 
 ## Koniec zapowiedzi: fala krzyku — hałas, ogłuszenie graczy w zasięgu, dźwięk i pierścień na wszystkich peerach.
@@ -538,7 +552,7 @@ func _scream() -> void:
 	for p in e.get_tree().get_nodes_in_group("players"):
 		if p.dead or p.is_queued_for_deletion():
 			continue
-		if p.hurt_point(origin).distance_to(origin) <= r and not e._wall_between(p):
+		if p.hurt_point(origin).distance_to(origin) <= r and _in_wail(p, origin):
 			p.deliver_stun(float(c.get("stun", 0.8)), "kaplan")
 			stunned += 1
 	e._log_elite("scream", {"stunned": stunned})
