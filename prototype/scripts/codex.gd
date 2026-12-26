@@ -62,8 +62,8 @@ const ENEMIES := [
 		"Leave the charge line and let him run past, then shoot his back. A wall stuns him for a long moment. Armor −4 per bullet: bring heavy weapons.",
 		"res://art/portraits/rzeznik.png"],
 	["zerca", "", "idle", "THE DEVOURER", "Elite — abductor",
-		"Invisible and untouchable until he strikes. Smells a downed player from afar, sneaks up and grabs them, then drags the victim to his lair. If the victim is not freed in time, they are devoured: back to the mission start with starting gear. Shots do not slow him.",
-		"Never leave a downed teammate alone — pick them up fast. A faint breath nearby means he is already coming. Kill him while he drags and the victim is released.",
+		"Invisible and immune to bullets until he grabs someone or an explosion exposes him. Smells a downed player from afar and drags them to his lair. {seconds} s after the grab the victim is devoured: back to the mission start with starting gear, and he hides again. Shots do not slow him.",
+		"Never leave a downed teammate alone. A faint breath nearby means he is coming: use explosives, or bar his way with fire. Follow the blood trail and his glowing eyes; he sniffs faster as time runs out, and feeding means the last seconds. Kill him and pick the victim up at once: they are bleeding out.",
 		"res://art/portraits/zerca.png"],
 ]
 
@@ -90,6 +90,8 @@ static func bestiary() -> Array:
 			"group": "ELITES" if EnemyDefs.is_elite(String(e[0])) else "COMMON", "stats": stats, "text": e[5], "tip": e[6]})
 		if d.has("shield"):
 			out.back()["tip_values"] = {"shield": _pc(float((d["shield"] as Dictionary)["reduce"]))}      # Podsłuchacz: pole ochronne w krzyku
+		if d.has("devour"):
+			out.back()["text_values"] = {"seconds": roundi(float((d["devour"] as Dictionary)["time"]))}      # Żerca: czas od porwania do posiłku
 	out.append({"title": "STALKER", "tag": "Cannot be killed", "accent": Color(0.55, 0.75, 1.0), "beast": "stalker", "group": "SPECIAL",
 		"portrait": _portrait_of("stalker", {"type": "sprite", "sheet": "stalker", "anim": "idle"}),
 		"stats": [["HP", "∞"], ["Hunting", "5.5 m/s"], ["Lurking", "3.4 m/s"], ["Wakes at", "60% noise"], ["Sleeps at", "30% noise"], ["Reach", "0.9 m (0.5 m crouched)"]],

@@ -38,6 +38,7 @@ var _fails := 0
 var _nest_seen := 0
 var _blind_seen := 0
 var _listener_seen := 0
+var _devourer_seen := 0
 var _vein_seen := 0               ## ile razy sprawdzono wpis Żyły: brak wpisu to błąd, a nie cisza
 var _leech_seen := 0              ## …i Pijawki
 var _skip_w_en := {}                    ## klucz tabliczki → szerokość pasa bez dekali po angielsku (`_hub_signs_checks`)
@@ -125,6 +126,8 @@ func run(host: Node) -> int:
 						_leech_entry(loc, page)
 					if page._entries[i].get("beast", "") == "podsluchacz":
 						_listener_entry(loc, page)
+					if page._entries[i].get("beast", "") == "zerca":
+						_devourer_entry(loc, page)
 		if loc == "en":
 			# zmiana języka przy otwartym menu (ustawienia → Język): karta przebudowuje się w nowym języku
 			TranslationServer.set_locale("pl")
@@ -156,6 +159,8 @@ func run(host: Node) -> int:
 		_fail("kodeks: wpis Ślepca sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_blind_seen, LOCALES.size()])
 	if _listener_seen != LOCALES.size():
 		_fail("kodeks: wpis Podsłuchacza sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_listener_seen, LOCALES.size()])
+	if _devourer_seen != LOCALES.size():
+		_fail("kodeks: wpis Żercy sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_devourer_seen, LOCALES.size()])
 	if _vein_seen != LOCALES.size() + 1:
 		_fail("kodeks: wpis Żyły sprawdzony %d razy zamiast %d (zniknął z bestiariusza?)" % [_vein_seen, LOCALES.size() + 1])
 	if _leech_seen != LOCALES.size() + 1:
@@ -1269,6 +1274,35 @@ func _listener_entry(loc: String, page: Node) -> void:
 		_fail("portret Podsłuchacza: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
 	if _fails == before:
 		print("[UI-FIT] PASS  %s: wpis Podsłuchacza (pole z danych, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
+
+## Żerca (1.7.1073): czas do posiłku pochodzi z `EnemyDefs`, porada wymienia znaki, po których go widać i słychać; portret z zapowiedzi ciosu
+## (starszy, stojący bokiem, był węższy) ma mipmapy, a wpis mieści się w karcie.
+func _devourer_entry(loc: String, page: Node) -> void:
+	_devourer_seen += 1
+	var before := _fails
+	var pl := loc == "pl"
+	var text: String = page._text.text
+	var tip: String = page._tip.text
+	var secs := "%d s " % roundi(float(EnemyDefs.DEFS["zerca"]["devour"]["time"]))
+	for word: String in [secs + ("po porwaniu" if pl else "after the grab")] + (["odsłoni go wybuch", "odporny na kule", "znów znika"] if pl else ["explosion exposes him", "immune to bullets", "hides again"]):
+		if not text.contains(word):
+			_fail("%s: opis Żercy bez „%s”: %s" % [loc, word, text])
+	for word: String in (["oddech", "użyj wybuchu", "drogę ogniem", "smugą krwi", "blaskiem ślepi", "częściej węszy", "gdy żre", "natychmiast"] if pl else ["breath", "explosives", "with fire", "blood trail", "glowing eyes", "sniffs faster", "feeding", "at once"]):
+		if not tip.contains(word):
+			_fail("%s: porada o Żercy bez „%s”: %s" % [loc, word, tip])
+	if (text + tip).contains("{"):
+		_fail("%s: wpis Żercy ma niepodstawiony znacznik: %s | %s" % [loc, text, tip])
+	var detail := page._text.get_parent() as Control
+	var over: float = detail.get_combined_minimum_size().y - (detail.get_parent() as Control).size.y
+	if over > 0.0:
+		_fail("%s: wpis Żercy wystaje %.0f px pod kartę (opis %d linii, porada %d)" % [loc, over, page._text.get_line_count(), page._tip.get_line_count()])
+	var tex := load("res://art/portraits/zerca.png") as Texture2D
+	if tex == null or not tex.get_image().has_mipmaps() or page._portrait._tex != tex:
+		_fail("portret Żercy: mipmapy %s, na karcie %s" % [tex != null and tex.get_image().has_mipmaps(), page._portrait.spec])
+	elif tex.get_width() < tex.get_height() * 0.8:
+		_fail("portret Żercy nie jest z zapowiedzi ciosu: %s" % tex.get_size())
+	if _fails == before:
+		print("[UI-FIT] PASS  %s: wpis Żercy (czas z danych, znaki, portret %d×%d)" % [loc, tex.get_width(), tex.get_height()])
 
 func _check_tab(pm: Control, loc: String, t: int, what := "") -> void:
 	var card: Control = pm._card
