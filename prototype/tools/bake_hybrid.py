@@ -34,7 +34,7 @@ amb_far_cry; quake, collapse, radio_beep (sam szum), tape_stop (magnetofon); trz
 leech_shriek, zyla_roar; door, glass_break, thunder, amb_creak, amb_gust, amb_thud; step_concrete, step_metal, step_dirt,
 step_water, land_hard (buty), player_hurt, player_down; ui_confirm, mission_start; amb_forest, amb_rain, amb_rain_roof, amb_wind.
 Odsłuch 2026-11-02 (rodziny dotąd tylko syntetyczne), z nagrań: mech_* (strzelnica FPP), plate_ring, plate_fall; stalker_appear
-(braam); zerca_grab, zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
+(braam); zerca_warn, moth_dust; flare_ignite, flare_loop, generator_loop; breath_loop, heart_fast_loop,
 heart_slow_loop, revive; amb_air, amb_drips. Zostały syntetyczne: kaplan_scream, moth_flutter_loop, moth_crack
 (odsłuch), alarm_bell (brak nagrania dzwonu kościelnego), mine_beep, radio_static, sygnały UI, muzyka.
 Odsłuch 2026-11-14, z nagrań: dig_dirt, dig_gravel, dig_rock (cios kilofem w strefie wydobycia).
@@ -2260,19 +2260,8 @@ def _rzeznik_skid_bake() -> None:
         finalize("rzeznik_skid_%d" % (i + 1), d.limiter(d.saturate(_unit(d.filt(x, "hp", 36.0, order=2)), 1.6), -4.0), lufs=-15.0, fade_out_ms=150)
 
 
-# --- Żerca: chrapliwy skrzek z syczeniem i mokrym chwytem; ukryty Żerca — dwa niskie, mokre oddechy i suchy szelest.
-ZERCA_GRAB_NEEDS = ["screech_breath_05", "zombie_b_hiss_1", "stab_punch_hit"]
+# --- Ukryty Żerca — dwa niskie, mokre oddechy i suchy szelest.
 ZERCA_WARN_NEEDS = ["monster1_breathing3", "paper_rustle_50"]
-
-
-def _zerca_grab_bake() -> None:
-    for i in range(2):
-        scr = _clip("screech_breath_05", 0.0, 0.95, -1.0 - 2.0 * i, 0.9, tail=.3)
-        hiss = _clip("zombie_b_hiss_1", 0.5 * i, 1.2, -2.0, 1.05, tail=.4, onset=(i == 0))
-        grab = _clip("stab_punch_hit", 0.03, 0.35, -2.0 * i, 0.3, tail=.12)
-        x = d.mix([(scr, 1.0, .03), (hiss, .5, .05), (grab, .9), (thump(.35, 90, 40, .06, .1), .5)], d.sec(1.1))
-        x = d.saturate(_unit(d.filt(x, "hp", 60.0, order=2)), 2.0)
-        finalize("zerca_grab_%d" % (i + 1), d.reverb(x, ir("close"), wet=.2, keep_len=True), lufs=-12.0, fade_out_ms=100)
 
 
 def _zerca_warn_bake() -> None:
@@ -2589,7 +2578,6 @@ def enemies() -> None:
     bc.hybrid(_keys("rzeznik_fall", 2), _rzeznik_fall_bake, RZEZNIK_FALL_NEEDS)
     bc.hybrid(_keys("rzeznik_skid", 2), _rzeznik_skid_bake, RZEZNIK_SKID_NEEDS)
     bc.hybrid(_keys("rzeznik_leap", 2), _rzeznik_leap_bake, RZEZNIK_LEAP_NEEDS)
-    bc.hybrid(_keys("zerca_grab", 2), _zerca_grab_bake, ZERCA_GRAB_NEEDS)
     bc.hybrid(["zerca_warn_1"], _zerca_warn_bake, ZERCA_WARN_NEEDS)
     bc.hybrid(_keys("moth_dust", 2), _moth_dust_bake, MOTH_DUST_NEEDS)
 
