@@ -20,6 +20,8 @@ var channel_hp := 0.0        ## HP na początku gestu wezwania (`summon.break`)
 var serial := 0              ## numer w nazwach wezwanych
 var bless_t := 0.0           ## s do następnego gestu leczenia
 var minions: Array = []      ## wezwani (serwer)
+## Który restart misji (`fx("reset")`, u każdego gracza osobno): żywy model nie przechodzi przez `revive`, więc po tym porzuca gest i rany z poprzedniej próby (enemy3d.gd).
+var resets := 0
 
 var tele_duration := 0.0
 var holding := false         ## stoi na progu dystansu (`chase_hold`); rusza dopiero, gdy cel odejdzie o `slack` px dalej
@@ -46,11 +48,35 @@ func reset() -> void:
 	summon_t = float(summon_cfg().get("first", 6.0))
 	waves = 0
 	minions.clear()
-	if e.is_inside_tree() and NoiseMgr.is_server():
+	if e.is_inside_tree() and NoiseMgr.is_server() and not e.is_queued_for_deletion():      # wędrowca Dyrektor już usunął razem z wezwanymi (`Director.reset`)
 		if NoiseMgr.has_network():
 			e._priest_clear.rpc()
 		else:
 			e._priest_clear()
+		e.behavior_fx("reset:%.6f" % (e._sent_t + 0.000001))
+
+## Restart misji u każdego gracza, pewnym pakietem: `reset` działa tylko na serwerze, a następna paczka stanu może się zgubić. Gest, fala krzyku i wiązki
+## leczenia gasną od razu; starsze krzyki, leczenia i ciosy idą tym samym kanałem, więc nie dojdą po restarcie. Stan (`_sync`) idzie innym i potrafi
+## dojść później, dlatego zdarzenie niesie czas ostatniego wysłanego: nie nowszy od niego jest sprzed restartu i nie wraca (jak po śmierci).
+func fx(event: String) -> void:
+	if not event.begins_with("reset"):
+		return
+	if not NoiseMgr.is_server():
+		e._dead_t = maxf(e._dead_t, event.get_slice(":", 1).to_float())
+	resets += 1
+	_quiet()
+	e.winding = false
+	e._sp = 0
+	e._view_windup_remaining = 0.0
+	if e.alive:
+		e.active = false
+		e._set_ai_state(e.Ai.SLEEP)
+
+## Gasi falę krzyku i wiązki leczenia.
+func _quiet() -> void:
+	e._ring = 0.0
+	e._heal_fx_t = 0.0
+	e._heal_pts = PackedVector2Array()
 
 ## Przebudzenie: pierwsze wezwanie po `summon.first` s, także po ponownym zaśnięciu przed pierwszym wezwaniem.
 func on_wake() -> void:
@@ -179,8 +205,15 @@ func spawn_wave(spot: Vector2) -> void:
 func _minion_prefix() -> String:
 	return "PriestSpawn_%s_" % String(e.name)
 
+## Żywi wezwani dla dołączającego w trakcie walki (main.gd `_on_peer_connected`), jak wędrowcy Dyrektora: bez tego gryzły go niewidzialne Trzoski.
+func send_brood_to(peer_id: int) -> void:
+	for m in alive_minions():
+		if not m.is_queued_for_deletion():
+			e._priest_spawn.rpc_id(peer_id, String(m.name), m.global_position, m.hp)
+
 ## Wezwany na każdym peerze (`enemy.gd: _priest_spawn`): jak Trzoski bossa (`boss_base.gd: _summon`) — wie, gdzie są gracze, bez XP i łupu.
-func spawn_minion(n: String, pos: Vector2) -> void:
+## `hp` ≥ 0 — zastany stan dla dołączającego: pierwsza paczka nie udaje wtedy trafienia, a Trzosek nie śpi do jej przyjścia.
+func spawn_minion(n: String, pos: Vector2, hp := -1.0) -> void:
 	var lvl: Node = e.get_parent()
 	if lvl.has_node(n):
 		return
@@ -191,11 +224,14 @@ func spawn_minion(n: String, pos: Vector2) -> void:
 	m.summoned = true
 	m.position = pos
 	lvl.add_child(m)
+	if hp >= 0.0:
+		m.hp = hp
+		m.active = true
 	if NoiseMgr.is_server():
 		m.wake()
 		minions.append(m)
 
-## Usuwa wezwanych tego Kapłana (restart misji; `enemy.gd: _priest_clear`).
+## Restart misji na każdym peerze (`enemy.gd: _priest_clear`): usuwa wezwanych tego Kapłana.
 func clear_minions() -> void:
 	for n in e.get_parent().get_children():
 		if String(n.name).begins_with(_minion_prefix()):
@@ -264,6 +300,7 @@ func server_facing() -> bool:
 	return true
 
 func view_extra(d: Dictionary) -> void:
+	d["resets"] = resets
 	if e._sp != 0:
 		d["windup_remaining"] = maxf(tele_t, 0.0)
 		d["windup_duration"] = tele_duration
@@ -271,7 +308,7 @@ func view_extra(d: Dictionary) -> void:
 		d["motion_action"] = {SP_SCREAM: "ritual", SP_SUMMON: "summon"}.get(e._sp, "claw")      # `_sp` zna też klient, `_windup` nie
 	d["alert"] = bool(d["alert"]) or e._sp != 0                                      # w zapowiedzi oczy żarzą się
 	d["tele"] = float(cfg().get("radius", 96.0)) if (e._sp == SP_SCREAM and e.winding) else 0.0   # promień (px) pierścienia zapowiedzi fali
-	d["beams"] = e._heal_pts if e._heal_fx_t > 0.0 else PackedVector2Array()         # punkty leczonych Trzosków (zielone wiązki)
+	d["beams"] = e._heal_pts if e.alive and e._heal_fx_t > 0.0 else PackedVector2Array()         # punkty leczonych Trzosków (zielone wiązki)
 	# głowa śledzi cel (przegląd ruchu E5, enemy3d.gd SPEC `track`): także w marszu, bo `look_at_point` ślepnie tylko na kierunek ciała
 	var lp := _look_target()
 	d["look"] = Vector3(lp.x - e.global_position.x, lp.y - e.global_position.y, 1.0) if is_finite(lp.x) else Vector3.ZERO
@@ -280,6 +317,7 @@ func view_extra(d: Dictionary) -> void:
 ## Wezwani padają po kolei (przegląd ruchu E7): najbliższy po `minion_death` [0] s, najdalszy po [1] s, pozostali równo pomiędzy, z rozrzutem
 ## ±0,03 s — do 1.7.890 padali w tej samej klatce co on.
 func on_death() -> void:
+	_quiet()
 	var at: Vector2 = e.global_position
 	var spread: Array = cfg().get("minion_death", [0.1, 0.5])
 	var left: Array = alive_minions().duplicate()

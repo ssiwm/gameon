@@ -277,14 +277,14 @@ użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trz
 
 **Plansza wczytywania 2.0 (od 1.7.825, `load_curtain.gd`, START_FLOW_PLAN.md E2):** zamiast „LOADING…” — kanał radiowy misji: nagłówek
 („STREFA I · MISJA 2 / 4”, w kryjówce „STREFA I · BAZA”, w Nocnym dyżurze numer misji i modyfikatory), numer i nazwa mapy, pierwsze zdanie
-odprawy (1.1 od 1.7.1097: prolog z `PROLOGUE` mapy — nasłuch #14/87, jego cytat i rozkaz Bazy; skala stroi się na 87,1 MHz z nasłuchu),
+odprawy (1.1 od 1.7.1102: prolog z `PROLOGUE` mapy — nasłuch #14/87, jego cytat i rozkaz Bazy; skala stroi się na 87,1 MHz z nasłuchu),
 porada o zasadach świata (ukryta przy wyłączonych podpowiedziach) i skala strojenia 86,0–88,0 MHz jako postęp: kroki budowy mają
 wagi z pomiaru (`STEP_W`), do 60% budowa, do 97% rozgrzewka modeli, 100% = „SYGNAŁ” i pik. Wejście twardym cięciem z trzaskiem radia
 (`ui_radio_rx` + szum `radio_static_loop`), zejście 0,35 s (bez animacji przy „Reduce effects”). Menu nie buduje już ukrytego świata 1.1
 (`view3d._hold`): pierwsza mapa powstaje dopiero po START, klient czeka na `_load_map_rpc`. Każde wczytanie trafia do dziennika sesji
 (zdarzenie `load`: mapa, skąd, sekundy, 3 najdłuższe kroki, `after_ms` — wersja „po zawale”, od 1.7.845 `pipes` — potoki skompilowane pod planszą i `frame_ms` — najdłuższa klatka, od 1.7.846 `first` — karta dopiero przygotowywała obraz; to samo w wierszu `[LOAD]` na wyjściu), a pierwsza klatka menu — jako `boot.menu_s`; `tools/session_perf.py` pokazuje je
 w sekcji „Wczytywanie”. Karta tytułowa z radiem stoi od zejścia planszy tyle, ile trwa jej czytanie (`title_clock.gd`: 17 znaków/s, 6–14 s,
-Nocny Dyżur od 9 s), u każdego gracza osobno; do 1.7.1096 liczyła 6 s od startu misji, z czego ok. 4 s mijały pod planszą. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
+Nocny Dyżur od 9 s), u każdego gracza osobno; do 1.7.1101 liczyła 6 s od startu misji, z czego ok. 4 s mijały pod planszą. Dev: `--curtainshot=PLIK` — zrzut planszy, gdy postęp przekroczy 50%, i koniec (CI obok `--loadshot`).
 
 **Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `docs/plans/FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
 kompiluje shadery od zera, więc plansza w miejscu porady mówi „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY” (`LoadCurtain.PREP`, także

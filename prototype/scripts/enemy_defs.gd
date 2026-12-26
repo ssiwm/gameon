@@ -58,7 +58,13 @@ const DEFS := {
 		"knock": 40.0, "knock_mult": 0.65, "head": 0.0,
 		"xp": 4, "scrap": 4,          # bez nabojów i baterii z trupa (1.7.682): łupem jest urobek z płyt skorupy (enemy_mole.gd PLATE_ORE)
 		"charge_breaks": ["planks"],  # pancerna kula (L4) rozbija deski jak szarża Wołka
-		"voice": {"attack": ["wolek_attack", 2, -5.0, 0.86], "sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"hit_once": true,             # klient bierze krew i błysk ze zdarzenia trafienia, a nie z każdego spadku zdrowia (enemy.gd `_sync`)
+		# raport Lupacz-AAA etap 3: własny zamach, węszenie i ból; sen i śmierć zostają przy głosie Wołka (odsłuch autora 2026-12-26)
+		# (`voice_breath`: kwik kończy się z ciosem, więc bez losowego tempa; „burst” — wypada z rozkopanej kieszeni, dig_zone.gd)
+		"voice_breath": true,
+		"voice": {"attack": ["lupacz_swing", 3, -3.0, 1.0], "burst": ["lupacz_squeal", 2, -2.0, 1.0], "sniff": ["lupacz_sniff", 3, -4.0, 1.0], "hurt": ["lupacz_hurt", 3, -5.0, 1.0],
+			"sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"warm": [["lupacz_sniff", 3], ["lupacz_hurt", 3], ["lupacz_step", 5]],
 	},
 	"trzosek": {
 		"hp": 30.0, "speed": 88.0, "damage": 1, "windup": 0.28, "reach": 13.0,

@@ -1516,6 +1516,8 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	# (9–18 ms), a wspólny materiał (`_burst_material`) trzyma go do końca sesji — pierwszy pyłek przy ciosie w rój ćm nie zacina klatki
 	for sh in [false, true]:
 		spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "shaded": sh})
+	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "streak"})      # iskry z płyty Łupacza
+	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "gore", "shaded": true})      # bryzgi z jego brzucha
 	if spread:
 		_warm_stage = 0
 		_warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
@@ -2311,6 +2313,8 @@ func _sync_enemies(delta: float) -> void:
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
+			if info.has("shell"):
+				e.call("plates_now", info)                                 # Łupacz: wybuch rozbija płyty i zabija w tej samej chwili
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
 			if bool(info.get("gone", false)):
@@ -2488,6 +2492,8 @@ func _sync_enemies(delta: float) -> void:
 				st["rested"] = true
 				e.set("corpse_hold", 6.0 if String(info["kind"]) in ["wolek", "rzeznik", "lupacz", "zerca"] else 4.0)
 				_resting_ids.append(id)
+				if (Enemy3D.SPEC.get(String(info["kind"]), {}) as Dictionary).has("corpse_hold"):
+					e.set("corpse_hold", float(Enemy3D.SPEC[String(info["kind"])]["corpse_hold"]))      # czas z danych modelu (Kapłan: 6 s jak inne duże ciała)
 				if _resting_ids.size() > MAX_RESTING_BODIES:
 					var old: Variant = _resting_ids.pop_front()
 					if _enemies.has(old) and is_instance_valid(_enemies[old][1]):
@@ -3395,7 +3401,7 @@ func burst_nodes() -> int:
 	return _burst_busy.size() + _burst_free.size()
 
 ## Wołane z `Vfx.burst_fx`: jednorazowy wybuch cząsteczek w scenie (billboardy, rozrzut w płaszczyźnie gry); opis w `cfg` — patrz vfx.gd.
-## Poza polami z vfx.gd: `mesh` — "chip" (kanciasta bryłka) / "splinter" (drzazga): cieniowane bryły koziołkujące w płaszczyźnie gry,
+## Poza polami z vfx.gd: `mesh` — "chip" (kanciasta bryłka) / "splinter" (drzazga): cieniowane bryły koziołkujące w płaszczyźnie gry, "streak" — iskra w kresce,
 ## `smin`/`smax` to wtedy mnożnik ich rozmiaru; `fade` — kolor gaśnie do przezroczystego przez całe życie (pył); `box` — pół wymiarów
 ## prostokąta emisji w px (pył z pasa stropu); `z` — odległość ku kamerze w m (domyślnie 0,2: przed postacią).
 func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
@@ -3417,6 +3423,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	var kind := String(cfg.get("mesh", ""))
 	var solid := kind == "chip" or kind == "splinter"
 	var gore := kind == "gore"               # bryzg krwi: w płaszczyźnie gry, wydłużony wzdłuż lotu
+	var streak := kind == "streak"           # iskra: świecąca kreska wzdłuż lotu
 	var p := _burst_node()
 	p.explosiveness = float(cfg.get("explosiveness", 0.95))
 	p.amount = maxi(1, int(cfg.get("amount", 8)))
@@ -3426,12 +3433,12 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	p.initial_velocity_min = float(cfg.get("vmin", 20.0)) * PX
 	p.initial_velocity_max = float(cfg.get("vmax", 60.0)) * PX
 	p.gravity = Vector3(grav.x * PX, -grav.y * PX, 0.0)
-	var sk := 1.0 if solid or gore else Vfx.BLOB_SCALE
+	var sk := 1.0 if solid or gore or streak else Vfx.BLOB_SCALE
 	p.scale_amount_min = float(cfg.get("smin", 1.0)) * sk
 	p.scale_amount_max = float(cfg.get("smax", 1.0)) * sk
 	p.color = cfg.get("color", Color.WHITE)
-	p.particle_flag_disable_z = solid or gore
-	p.particle_flag_align_y = gore
+	p.particle_flag_disable_z = solid or gore or streak
+	p.particle_flag_align_y = gore or streak
 	p.anim_offset_max = 1.0 if gore else 0.0
 	p.angle_min = 0.0
 	p.angle_max = 360.0 if solid else 0.0
@@ -3454,9 +3461,10 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		q.material = fm
 		p.mesh = q
 	elif gore:
-		p.mesh = _gore_mesh(_leech_floor(pos.x), Vector2(0.10, 0.30))
+		var pool_y := _leech_floor(pos.x)
+		p.mesh = _gore_mesh(pool_y, Vector2(0.10, 0.30)) if pool_y > -1000.0 else _burst_mesh("gore", cfg)
 	else:
-		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
+		p.mesh = _burst_mesh(kind if solid or streak else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
 	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(float(cfg.get("z", 0.2)) + _lane_lift(pos), _leech_front(pos) if gore else -INF))
 	p.visible = true
 	stat_burst_seq += 1
@@ -3509,6 +3517,17 @@ func _burst_mesh(kind: String, cfg: Dictionary) -> Mesh:
 			m = bm
 	elif kind == "gore":
 		m = _gore_mesh(-1000.0, Vector2(0.10, 0.30))
+	elif kind == "streak":
+		var sq := QuadMesh.new()
+		sq.size = Vector2(0.016, 0.20)
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.vertex_color_use_as_albedo = true
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sm.albedo_texture = Vfx.blob_texture()
+		sq.material = sm
+		m = sq
 	else:
 		var q := QuadMesh.new()
 		q.size = Vector2(8.0, 8.0) * PX
