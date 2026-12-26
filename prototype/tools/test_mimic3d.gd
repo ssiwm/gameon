@@ -14,7 +14,15 @@ const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 
 var _fails := 0
+var _errors := Errors.new()
 var _e: Node3D
+
+## Błąd skryptu urywa część testu, więc bez tego test drukował PASS mimo pominiętych sprawdzeń.
+class Errors extends Logger:
+	var list: Array[String] = []
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _trace: Array[ScriptBacktrace]) -> void:
+		if type == ErrorType.ERROR_TYPE_SCRIPT:
+			list.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
 
 func _ok(cond: bool, msg: String) -> void:
 	print("[MIMIC-3D] %s  %s" % ["PASS" if cond else "FAIL", msg])
@@ -22,6 +30,7 @@ func _ok(cond: bool, msg: String) -> void:
 		_fails += 1
 
 func _initialize() -> void:
+	OS.add_logger(_errors)
 	_e = Enemy3D.new()
 	root.add_child(_e)
 	_e.set("life_seed", 11)
@@ -779,5 +788,6 @@ func _go() -> void:
 	_transitions()
 	_death()
 	_from_ground()
+	_ok(_errors.list.is_empty(), "bez błędów skryptu %s" % [_errors.list.slice(0, 3)])
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
