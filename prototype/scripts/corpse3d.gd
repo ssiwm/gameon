@@ -460,14 +460,13 @@ func track_rise(info: Dictionary, on := true) -> void:
 
 ## Leżący ma głowę na końcu, a serwer daje strefę głowy z samej wysokości: kula w stopy, na samej górze niskiej strefy trafień, malowała ranę
 ## na twarzy, 20 px dalej. Obrażenia i reakcja zostają z serwera. Trafiony w głowę po demaskacji ma `at` na wysokości stojącego.
-const LYING_HEAD := 7.0                      ## px od głowy, do których trafienie leżącego jest raną głowy
+const LYING_HEAD := Vector2(12.0, 7.0)       ## px: głowa leżącego od środka ciała (we wszystkich ułożeniach) i jak daleko od niej trafienie jest jeszcze raną głowy
 const LYING_TOP := 6.0                       ## px: wyżej to już strefa stojącego (enemy_mimic.gd `LYING` ma 5 px)
 func _wound_zone(at: Vector2, zone: int) -> int:
-	if zone & HIT_HEAD == 0 or _sk == null or at.y < -LYING_TOP:
+	if zone & HIT_HEAD == 0 or at.y < -LYING_TOP:
 		return zone
-	var to_px := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
-	var head := (to_px * _gp(_b["Head"]).origin).x - (global_transform if is_inside_tree() else transform).origin.x
-	return zone if absf(at.x - head / PX) < LYING_HEAD else zone & ~HIT_HEAD
+	var head := -LYING_HEAD.x if absf(rotation.y) < 1.0 else LYING_HEAD.x      # tam leżała, gdy padła kula: dołączający widzi go już w połowie wstawania
+	return zone if absf(at.x - head) < LYING_HEAD.y else zone & ~HIT_HEAD
 
 ## Ciało z ziemi stoi w pozie, zanim `track_rise` policzy rany, więc na nic nie czekają.
 func _late_waits() -> bool:

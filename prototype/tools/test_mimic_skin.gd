@@ -318,6 +318,79 @@ func _life() -> void:
 	_ok(_painted(e) == Vector2i.ZERO, "dołączający do przebranego, który kiedyś dostał: czysty")
 	e.free()
 
+func _join(info: Dictionary, gear := true) -> Node3D:
+	var e: Node3D = Enemy3D.new()
+	root.add_child(e)
+	e.set("life_seed", 11)
+	e.setup("mimik")
+	if gear:
+		e.gear_gone()
+	_go(e, "idle", 0.05, info)
+	return e
+
+## Rany dołączającego czekają LATE_WAIT; co się dzieje, gdy w tym czasie padnie kula, śmierć albo restart (raport etap 4, runda 3 krytyka).
+func _late() -> void:
+	var a := {"hit_seq": 1, "hit_at": Vector2(5, -19), "hit_zone": Enemy3D.HIT_HEAD, "hp_frac": 0.65}
+	var b := {"hit_seq": 2, "hit_at": Vector2(-5, -8), "hit_from": -1, "hp_frac": 0.4}
+	var e := _join(a)
+	var waits: bool = e._pins.count() == 0 and not e._late_due.is_empty()
+	_go(e, "idle", 0.1, b)
+	var fresh: Dictionary = e._pins._list[0]
+	var old: Dictionary = e._pins._list[-1]
+	_ok(waits and e._pins.count() == 2 and float(fresh["run"]) < 0.3 and float(old["run"]) == float(old["to"]), "dołączający, kula w trakcie czekania: z nowej rany krew dopiero płynie (%.2f z %.2f), z dawnej już spłynęła" % [fresh["run"], fresh["to"]])
+	e.free()
+	e = _join(a)
+	e.die(-1)
+	var dead := b.duplicate()
+	dead.merge({"alive": false, "hp_frac": 0.0}, true)
+	_go(e, "death", 0.4, dead)
+	_ok(e._pins.count() == 2 and e._pins.has_bone(e._b["Head"]) and _painted(e) == Vector2i(2, 0), "dołączający, zabity w trakcie czekania: na zwłokach obie rany (%d)" % e._pins.count())
+	e.free()
+	var before := a.duplicate()
+	before["since_reveal"] = 0.05                 # sprzęt jeszcze nie odpadł
+	e = _join(before, false)
+	waits = not e._late_due.is_empty()
+	var clean := {"disguised": true, "since_reveal": -1.0, "hit_seq": 1, "hp_frac": 1.0, "alive": true}
+	e.motion_context(clean)                       # ukryty model: bez pozy
+	e.track_hits(clean)
+	_go(e, "idle", 0.4, b)
+	_ok(waits and e._pins.count() == 1 and not e._pins.has_bone(e._b["Head"]), "restart w trakcie czekania: dawna rana nie wraca po następnej demaskacji (%d)" % e._pins.count())
+	e.free()
+	var fit := a.duplicate()
+	fit["hp_frac"] = 1.0
+	e = _join(fit)
+	_go(e, "idle", 0.3, b)
+	_ok(e._pins.count() == 1 and not e._pins.has_bone(e._b["Head"]), "dołączający do zdrowego z dawnym licznikiem trafień: tylko nowa rana (%d)" % e._pins.count())
+	e.free()
+	# dołączył w połowie wstawania: rany ma ciało z ziemi, a model wroga je przejmuje i nie dokłada drugich
+	for kind: Array in [["tech", "side"], ["res://art/char3d/mpfb/male_scav.glb", "downed"]]:
+		for flip: float in [1.0, -1.0]:
+			var c: Node3D = Corpse3D.new()
+			root.add_child(c)
+			c.build(kind[0], kind[1], 11, flip, true)
+			c.set_process(false)
+			e = Enemy3D.new()
+			root.add_child(e)
+			e.set("life_seed", 11)
+			e.set("model_path", c.model_path)
+			e.setup("mimik")
+			var info := {"grounded": true, "alive": true, "disguised": false, "from_corpse": true, "motion_action": "morph", "windup_duration": 0.9, "lit": 0.0,
+					"hold_to": Vector2(INF, INF), "hit_seq": 1, "hit_at": Vector2(7.5 * flip, -4), "hit_from": flip, "hit_zone": Enemy3D.HIT_HEAD, "hp_frac": 0.65}
+			for i in range(24, 80):
+				info.merge({"since_reveal": i * DT, "rise": i / 45.0 if i < 45 else -1.0, "winding": i < 54, "windup_remaining": maxf(0.0, 0.9 - i * DT)}, true)
+				if i < 45:
+					e.motion_context(info)
+					e.track_hits(info)
+					c.rise(info["rise"], info["since_reveal"])
+					c.track_rise(info)
+					continue
+				if i == 45:
+					e.take_corpse(c, flip)
+				_step(e, "windup" if i < 54 else "idle", info, flip < 0.0)
+			_ok(e._pins.count() == 1 and e._pins.added == 1 and not e._pins.has_bone(e._b["Head"]), "%s %d: jedna kula sprzed dołączenia to jedna rana także po wstaniu (%d)" % [kind[1], int(flip), e._pins.count()])
+			e.free()
+			c.free()
+
 ## Leżący trafiony w głowę według serwera (sama wysokość): rana na głowie tylko od jej strony, a od strony stóp tam, gdzie padła kula.
 func _lying_head() -> void:
 	for kind: Array in [["tech", "side"], ["miner", "curl"], ["res://art/char3d/mpfb/male_scav.glb", "downed"]]:
@@ -335,6 +408,16 @@ func _lying_head() -> void:
 				c.track_rise({"hit_seq": 2, "alive": true, "hp_frac": 1.0})
 				c.track_rise({"hit_seq": 3, "alive": true, "hp_frac": 0.8, "hit_at": Vector2(side * 7.5, -4.0), "hit_from": side, "hit_zone": Enemy3D.HIT_HEAD})
 				got.append([c._pins.has_bone(c._b["Head"]), absf((_where(c, 0).x - c.global_position.x) / PX - side * 7.5) if c._pins.count() == 1 else INF])
+			var late := []                           # ta sama kula u dołączającego, który widzi go w połowie wstawania
+			for u: float in [0.2, 0.55, 0.8, 0.9, 0.99]:
+				c.rise(u, u * 0.75)
+				for side: float in [head, -head]:
+					c._clear_pins()
+					c._hit_seen = -1
+					c.track_rise({"hit_seq": 1, "alive": true, "hp_frac": 0.8, "hit_at": Vector2(side * 7.5, -4.0), "hit_from": side, "hit_zone": Enemy3D.HIT_HEAD})
+					if c._pins.count() != 1 or c._pins.has_bone(c._b["Head"]) != (side == head):
+						late.append([u, side])
+			_ok(late.is_empty(), "%s %s: dołączający w połowie wstawania widzi tę ranę na tej samej części ciała %s" % [String(kind[0]).get_file(), kind[1], late])
 			_ok(got[0][0] and not got[1][0] and got[1][1] < 9.0, "%s %s: kula od strony stóp nie rani głowy leżącego (rana %.1f px od trafienia), od strony głowy tak" % [String(kind[0]).get_file(), kind[1], got[1][1]])
 			c.free()
 
@@ -432,6 +515,7 @@ func _run() -> void:
 			only = a.trim_prefix("--only=")
 	if only in ["", "life"]:
 		_life()
+		_late()
 	if only in ["", "rise"]:
 		_rise()
 		_lying_head()

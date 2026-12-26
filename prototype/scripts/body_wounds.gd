@@ -175,9 +175,9 @@ func take(o: RefCounted) -> void:
 	added = o.added
 
 
-## Rany, które powstały, zanim ten gracz dołączył: krew już spłynęła.
-func settle() -> void:
-	for w: Dictionary in _list:
+## Rany, które powstały, zanim ten gracz dołączył (od `from` w kolejności): krew już spłynęła.
+func settle(from := 0) -> void:
+	for w: Dictionary in _list.slice(from):
 		w["run"] = float(w["to"])
 
 

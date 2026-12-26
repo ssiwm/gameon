@@ -1486,6 +1486,8 @@ func motion_context(info: Dictionary) -> void:
 		_disguise_w = 1.0
 	_disguise_seen = true
 	_since_reveal = float(info.get("since_reveal", -1.0))
+	if _disguised:
+		_late_due = {}                         # restart, zanim dołączający zobaczył dawne rany: już ich nie ma
 	if _disguised and (_gear_dropped or not _worn.is_empty() or _human and _pins != null and _pins.count() > 0 and bool(info.get("alive", true))):
 		_morph_reset()                         # restart misji: znów udaje, a ukryty model nie liczy pozy, w której by posprzątał
 	if info.has("hold_to"):
@@ -4906,12 +4908,13 @@ var _late_due := {}                          ## paczka, która czeka na swoje ra
 func _late_waits() -> bool:
 	return bool(_spec["wounds"].get("last", false))
 
+## Zabity w trakcie czekania dostaje je od razu: zostają na zwłokach.
 func _late_step(delta: float) -> void:
-	if _dead or _disguised:
+	if _disguised:
 		_late_due = {}
 		return
 	_late_due["t"] += delta
-	if float(_late_due["t"]) < LATE_WAIT or not _adopt_pose.is_empty() and _adopt_t < ADOPT_S or absf(_face) < 0.95:
+	if not _dead and (float(_late_due["t"]) < LATE_WAIT or not _adopt_pose.is_empty() and _adopt_t < ADOPT_S or absf(_face) < 0.95):
 		return
 	var due := _late_due
 	_late_due = {}
@@ -4920,16 +4923,19 @@ func _late_step(delta: float) -> void:
 ## Ranny, którego ten gracz widzi pierwszy raz (dołączył w trakcie walki; SPEC `wounds.late`): miejsc dawnych trafień nie zna, więc rany siadają w stałych.
 const LATE := [Vector2(4.0, -17.0), Vector2(-3.0, -11.0), Vector2(3.0, -22.0), Vector2(4.0, -8.0), Vector2(-4.0, -19.0), Vector2(4.0, -13.0)]
 ## Ostatnie trafienie przychodzi z serwera razem ze strefą, więc z `wounds.last` (Mimik) ta rana jest tam, gdzie u innych.
+## Zdrowie z tamtej paczki, a nie bieżące: `hit_seq` przeżywa restart misji, więc zdrowy z dawnym licznikiem ran nie ma, choćby zaraz oberwał.
 func _late_wounds(hits: int, info: Dictionary) -> void:
-	if _hp_frac >= 1.0:
+	var hp := clampf(float(info.get("hp_frac", 1.0)), 0.0, 1.0)
+	if hp >= 1.0:
 		return
+	var had := _pins.count()                   # kule, które trafiły, gdy tamte czekały: z nich krew dopiero płynie
 	var known := int(bool(_spec["wounds"].get("last", false)) and info.has("hit_at") and int(info.get("hit_zone", 0)) & HIT_FIELD == 0)
 	if known > 0:
 		var zone := _wound_zone(info["hit_at"], int(info.get("hit_zone", 0)))
 		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)
-	for i in mini(hits, ceili((1.0 - _hp_frac) * LATE.size())) - known:
+	for i in mini(hits, ceili((1.0 - hp) * LATE.size())) - known:
 		add_wound(_core_spot(LATE[i], 0), 0, signf(LATE[i].x), true)
-	_pins.settle()
+	_pins.settle(had)
 
 ## Reakcja na trafienie sprężyną (HIT_SPRING_KINDS). `from_side`: −1 / +1 strona świata, z której przyszło trafienie (0 = z miejsca).
 ## `zone`: bity HIT_HEAD / HIT_HEAVY z serwera — tylko z SPEC `hit_zones` (Wołek, raport Wolek-AAA A6): trafienie w głowę szarpie głową
@@ -10107,6 +10113,7 @@ func take_corpse(c: Node3D, side: float) -> void:
 	adopt(c._sk, c.bare)
 	if _pins != null and c._pins != null:       # trafiony, gdy wstawał: te same rany
 		_pins.take(c._pins)
+		_late_due = {}                         # dawne trafienie dostało już ciało, które wstawało
 		if c._hit_seen >= 0:
 			_hit_seen = c._hit_seen
 	for w in c._worn:
