@@ -71,6 +71,8 @@ const SOUND_MUFFLE := 3.0
 const WINDUP_INTERRUPT_STUN := 0.4   ## s ogłuszenia z trafienia, od którego przerywa się zapowiedź ciosu (strzelba, szyna, harpun, maczeta; F3.6)
 const HIT_HEAD := 1                  ## `hit_zone`: punkt trafienia w strefie głowy (`head_y`, pocisk lub cios — nie wybuch)
 const HIT_FIELD := 4                 ## `hit_zone`: trafienie stłumiło pole ochronne (cios wręcz przez nie przechodzi, więc go nie ustawia)
+const HIT_PLATE := 8                 ## `hit_zone`: kula stanęła na całej płycie Łupacza (tylko odprysk, bez rany)
+const HIT_BELLY := 16                ## `hit_zone`: miękkie miejsce Łupacza ×1,5 (brzuch, wychylony łeb)
 const HIT_HEAVY := 2                 ## `hit_zone`: wybuch, śrut (≥ 5 śrucin), szyna albo ogłuszenie ≥ WINDUP_INTERRUPT_STUN
 const WINDUP_INTERRUPT_CD := 0.6     ## s przerwy po przerwanym ciosie (× enemy_cd trudności)
 const LIGHT_LURE_R := 360.0          ## ciekawość Trzosków: flara w tym promieniu (po trasie) daje im ślad
@@ -915,8 +917,11 @@ func _crash_fx() -> void:
 		Feel.shake(3.5)
 
 ## Wiązki leczenia Kapłana (RPC musi żyć w węźle wroga): punkty leczonych Trzosków na 0,6 s dla widoku 3D (`view_info["beams"]`).
-@rpc("authority", "call_local", "unreliable")
+## Pewny pakiet: idzie po kolei z restartem misji (`_behavior_fx`), więc spóźnione leczenie nie zapala wiązek w nowej próbie.
+@rpc("authority", "call_local", "reliable")
 func _heal_fx(pts: PackedVector2Array) -> void:
+	if not alive:
+		return
 	_heal_pts = pts
 	_heal_fx_t = 0.6
 
@@ -938,8 +943,8 @@ func _hear_alarm(lead: Vector2) -> void:
 
 ## Wezwany Kapłana na każdym peerze (RPC musi żyć w węźle wroga); listę wezwanych prowadzi zachowanie na serwerze.
 @rpc("authority", "call_local", "reliable")
-func _priest_spawn(n: String, pos: Vector2) -> void:
-	_beh.spawn_minion(n, pos)
+func _priest_spawn(n: String, pos: Vector2, minion_hp := -1.0) -> void:
+	_beh.spawn_minion(n, pos, minion_hp)
 
 ## Restart misji: wezwani Kapłana znikają na każdym peerze.
 @rpc("authority", "call_local", "reliable")
@@ -1731,6 +1736,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 	dmg = _beh.absorb(info, dmg)                                       # skorupa Łupacza: płyta zjada kulę, brzuch przy ciosie ×1,5
 	if bool(info.get("shell", false)):
 		mat = Arsenal.Mat.SLATE                                         # płyta łupka: iskry, okruchy, rykoszet o kamień i szary hitmarker
+	elif bool(info.get("soft", false)):
+		mat = Arsenal.Mat.SOFT                                          # brzuch Łupacza: mokry rozbryzg zamiast złotego błysku
 	var armor: float = _def.get("armor", 0.0)
 	if armor > 0.0 and (info.get("type", "bullet") == "bullet" or info.get("type", "") == "beam"):
 		# pancerz: stała redukcja na trafienie (min. 40% obrażeń) — rozrzut i seria słabną, ciężkie trafienia nie
@@ -1754,7 +1761,8 @@ func take_hit(info: Dictionary) -> Dictionary:
 		if src_key == "":
 			src_key = String(Weapons.base_def(w_hit).key) if Weapons.is_valid(w_hit) else String(info.get("type", "other"))
 		_note_elite_dmg(dmg, src_key)
-	_flash = 0.1
+	if mat != Arsenal.Mat.SLATE:
+		_flash = 0.1                                                    # płyta zjadła kulę: ciało bez obrażeń nie błyska
 	var hdir: Vector2 = info.get("dir", Vector2.ZERO)
 	var fielded := HIT_FIELD if shield_mult < 1.0 and info.get("type", "") != "melee" else 0
 	_note_hit(-signf(hdir.x) if absf(hdir.x) > 0.2 else 0.0, _hit_zone_of(info) | fielded, _hit_point(info))        # `dir` biegnie od strzelca do wroga
@@ -1843,7 +1851,10 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 		_stagger = 0.12
 	if hp > 0.0:
 		_add_poise(dmg)                                                # wybuch beczki podcina równowagę także Rzeźnikowi (`poise` mimo `stun_resist`)
-	Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
+	if bool(_def.get("hit_once", false)):
+		Arsenal.broadcast_hit(global_position + Vector2(0, -8), (global_position - from_pos).normalized(), Arsenal.Mat.FLESH, false, false)      # klient nie krwawi z samego spadku zdrowia
+	else:
+		Vfx.blood(get_parent(), global_position + Vector2(0, -8), (global_position - from_pos).normalized(), 5)
 	var knock: float = _def["knock"] * (float(_def["knock_mult"]) if bool(_def.get("stun_resist", false)) else 1.0)        # elita odporna na zatrzymywanie (Rzeźnik, Żerca) prawie nie jest odrzucana
 	velocity.x += signf(global_position.x - from_pos.x) * knock
 	if not active:
@@ -1856,13 +1867,17 @@ func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 ## Serwer przyjął trafienie: następny krok `hit_seq` dla widoku (A6), najwyżej jeden na klatkę fizyki (śrut, wybuch z odłamkami).
 ## `zone` (bity HIT_HEAD / HIT_HEAVY) sumuje się w obrębie klatki — jedna śrucina w głowę wystarczy; `at` — punkt ostatniego trafienia.
 func _note_hit(from_side: float, zone := 0, at := Vector2.ZERO) -> void:
+	var f := Engine.get_physics_frames()
+	if f == _hit_frame and zone & HIT_PLATE != 0 and hit_zone & HIT_PLATE == 0:
+		return                                                          # śrut: w tej klatce coś już weszło w ciało, więc liczy się rana, a nie odprysk
 	hit_from = int(from_side)
 	hit_at = at
-	var f := Engine.get_physics_frames()
 	if f != _hit_frame:
 		_hit_frame = f
 		hit_seq += 1
 		hit_zone = zone
+	elif hit_zone & HIT_PLATE != 0 and zone & HIT_PLATE == 0:
+		hit_zone = (hit_zone & ~HIT_PLATE) | zone
 	else:
 		hit_zone |= zone
 
@@ -1875,6 +1890,10 @@ func _hit_zone_of(info: Dictionary) -> int:
 		zone |= HIT_HEAD
 	if ty == "blast" or bool(info.get("heavy", false)) or int(info.get("pellets", 1)) >= 5 or float(info.get("stun", 0.0)) >= WINDUP_INTERRUPT_STUN:
 		zone |= HIT_HEAVY
+	if bool(info.get("shell", false)):
+		zone |= HIT_PLATE
+	elif bool(info.get("soft", false)):
+		zone |= HIT_BELLY
 	return zone
 
 ## Punkt trafienia względem stóp (px świata) w obrębie strefy trafień: kula i cios — tam, gdzie trafiły; wybuch — bok od strony wybuchu
@@ -2026,6 +2045,7 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 	_met = true
 	_remote_pos = pos
 	_snaps.push(t, pos)                   # `t` < 0: stan wstawiony lokalnie (pierwsza migawka wędrowca) — obraz staje od razu
+	var hit_now := new_hit_seq > _view_hit_seq and _view_hit_seq >= 0 and new_hit_zone & HIT_PLATE == 0
 	if new_hit_seq >= 0:
 		_view_hit_seq = new_hit_seq       # licznik, nie zdarzenie: zgubiona paczka nie gubi trafienia, kolejna niesie sumę
 		_view_hit_from = new_hit_from
@@ -2038,7 +2058,10 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		_pose_bits([t, grounded, beh_bits])
 	else:
 		_poses.append([t, grounded, beh_bits])
-	if new_hp < hp - 0.01:
+	if bool(_def.get("hit_once", false)):
+		if hit_now:
+			_flash = 0.1                      # krew przyszła już z `Arsenal.broadcast_hit`; ogień i odłamki czasu nie krwawią
+	elif new_hp < hp - 0.01:
 		_flash = 0.1
 		if String(_def.get("hit_mat", "")) != "dust":                   # Ćma nie krwawi (pyłek daje _death_fx)
 			Vfx.blood(get_parent(), global_position + Vector2(0, -8), Vector2.UP, 5)
@@ -2147,10 +2170,10 @@ func feeding() -> bool:
 	return feed_corpse != null and alive and not active and absf(global_position.x - _feed_spot.x) < 3.0 and absf(global_position.y - _feed_spot.y) < 6.0
 
 ## Głos gatunku dla zdarzenia (`enemy_defs.gd`: voice); gatunek bez wpisu milczy.
-func _voice(event: String, rate := 1.0, jitter := -1.0) -> void:
+func _voice(event: String, rate := 1.0, jitter := -1.0, from := 0.0) -> void:
 	var v: Array = EnemyDefs.voice(kind, event)
 	if not v.is_empty() and _beh.speak(event):
-		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id())
+		Audio.play_variant_at(String(v[0]), int(v[1]), global_position, Audio.BUS_WORLD, float(v[2]), float(v[3]) * rate, jitter if jitter >= 0.0 else _beh.voice_jitter(event), get_instance_id(), from)
 
 ## Odgłos snu (IDLE_PLAN.md I3): chrapanie, mlaskanie, skomlenie, świst, szept — po kilka sekund, przestrzennie, tylko w małym promieniu
 ## od słuchacza (latarka budzi, więc w ciemności to główny sposób, żeby namierzyć śpiącego). Lokalnie u każdego (bez sieci i bez hałasu
@@ -2204,7 +2227,7 @@ func _present_tick(delta: float) -> void:
 	if winding != _voiced_winding:
 		_voiced_winding = winding
 		if winding and alive and _ring <= 0.0:                  # krzyk demaskacji / alarmu (_scream_fx) zastępuje zapowiedź
-			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06)                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
+			_voice(_beh.windup_voice(), _beh.windup_rate(), 0.015 if bool(_def.get("voice_breath", false)) else 0.06, _beh.windup_from())                         # Wołek: osobny głos szarży, rzutu i ciosu (A3)
 	if visual_attack_seq != _voiced_attack:
 		_voiced_attack = visual_attack_seq
 		if alive:
