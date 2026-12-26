@@ -342,7 +342,7 @@ const SPEC := {
 		# raport Mimik-AAA etap 1: zapowiedź widać w ciemności, kroki słychać — jedno i drugie dopiero po demaskacji
 		"flare": 0.32, "eye_color": [1.0, 0.78, 0.36], "eye_light": {"range": 1.3, "energy": 0.7, "atten": 0.8, "fog": 0.0, "at": [0.28, -0.08, 0.30], "floor": 0.4},
 		"steps": {"db": -9.0, "pitch": 0.86, "thud": -9.0, "shake": 0.0},
-		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.9, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
+		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "windup": "reach", "sleep_lean": 3.0}, "clips": true, "attack_kind": "grab", "walk_clip": "mimic", "run_through": true, "hit_amp": 1.8, "hit_zones": {"head": [40.0, 26.0, 0.45], "heavy": [1.5, 0.24, 0.7]}, "hold_sp": 1, "morph": true,
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
@@ -2763,7 +2763,7 @@ const MORPH_HUNCH := Vector3(16.0, 20.0, 18.0) ## °: garb — zgięcie Spine1, 
 const MORPH_BACK := 0.13                     ## m: biodra cofnięte pod garbem, więc wysunięta głowa zostaje nad stopami, w strefie trafień
 const SKULL_MIN := 16.3                      ## px nad stopami: najniżej środek czaszki po przemianie (krytyk od 15,84)
 const SKULL_TOP := 1.2                       ## px od kości głowy do środka czaszki
-const SKULL_TURN := 40.0                     ## °: najwięcej, ile prostuje się grzbiet
+const SKULL_TURN := 50.0                     ## °: najwięcej, ile prostuje się grzbiet
 const MORPH_NECK := 0.7                      ## przyrost długości szyi
 const MORPH_FINGER := 0.55                   ## przyrost długości palców
 const MORPH_TALON := Vector3(-8.0, 46.0, 38.0)      ## °: zgięcie kolejnych członów palca — szpony, a nie otwarta dłoń człowieka (uniesiona wyglądała jak powitanie)
