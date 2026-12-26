@@ -157,9 +157,7 @@ func _run() -> void:
 	_place(80.0)                                          # …i z drugiej strony gniazda: miejsce w gronie bywa wtedy dalej niż punkt w symulacji
 	_hold(["aim_left"])
 	_p.flashlight = true
-	for i in int(7.0 / root.get_process_delta_time()):
-		await process_frame
-		if _on_glass().size() == 12: break
+	await _turn_early()
 	_p.flashlight = false
 	await _home()
 	_place(-70.0)
@@ -234,6 +232,38 @@ func _roost(e: Node) -> Vector3:
 	var r: Vector3 = _v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
 	return Vector3(r.x, r.y, 0.0)
 
+## Obrót broni, gdy część roju dopiero dolatuje: model już przypisany do latarki leci dalej sam, zamiast przeskoczyć przez gracza na jej drugą stronę.
+func _turn_early() -> void:
+	var fps := 1.0 / root.get_process_delta_time()
+	var left := true
+	var turns := 0
+	var wait := 0.0
+	var was := {}
+	var worst := 0.0
+	for i in int(14.0 * fps):
+		await process_frame
+		wait -= 1.0 / fps
+		var due := false
+		for e in _on_glass():
+			var mo := _model(e)
+			if mo == null or bool(_v._estate[e.get_instance_id()].get("moth_on", false)) or not mo.visible:
+				was.erase(e)
+				continue
+			if was.has(e): worst = maxf(worst, mo.position.distance_to(was[e]) / PX / maxf(60.0 / fps, 1.0))
+			was[e] = mo.position
+			due = true
+		for e in _nest:
+			if int(e._sp) != 3: was.erase(e)
+		if due and wait <= 0.0 and turns < 8:
+			left = not left
+			turns += 1
+			wait = 0.25
+			_hold(["aim_left" if left else "aim_right"])
+		if turns >= 2 and _on_glass().size() == 12 and not due: break
+	_hold(["aim_left"])
+	await _frames(int(0.4 * fps) + 1)                       # ostatni obrót kończy się tutaj, a nie w pomiarze odlotu
+	_ok(turns >= 2 and _on_glass().size() == 12 and worst <= 6.0, "obrót w trakcie siadania nie przerzuca dolatujących (najwyżej %.1f px na 1/60 s, %d obrotów, na szkle %d)" % [worst, turns, _on_glass().size()])
+
 ## Faza podlotu według widoku: 0 = ma siedzieć.
 func _hop(e: Node) -> float:
 	return float(_v._estate[e.get_instance_id()].get("moth_hop", 0.0))
@@ -275,7 +305,7 @@ func _back_in_view() -> void:
 	_v.add_child(mo)
 	mo.setup("cma")
 	for i in 70:
-		mo.skip_skeleton = i >= 40 and i < 60
+		mo.skip_skeleton = i >= 40 and i < 60 and i != 45                 # w klatce 45 mignęła na skraju kadru
 		mo.position.x += 0.05 if i < 58 else -0.05
 		mo.pose(1.0 / 60.0, "idle", true, Color.WHITE)
 		if i == 61: break

@@ -2343,11 +2343,11 @@ func _sync_enemies(delta: float) -> void:
 			st_skip["off_dt"] = 0.0
 			continue
 		var body := src.get_node_or_null("Body") as AnimatedSprite2D
-		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)
 		# zdarzenia z symulacji 2D → klipy modelu: śmierć (alive = false; węzeł jest tylko chowany), trafienie (błysk), atak (koniec zapowiedzi)
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
+		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)      # po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
 		if bool(info.get("as_downed", false)) and String(info.get("outfit_model", "")) != String(e.get_meta("outfit", "")):
 			e.queue_free()                                                     # Mimik położył się jako powalony kolega (M9): model wroga od nowa w jego stroju
 			_enemies.erase(id)
@@ -2374,7 +2374,7 @@ func _sync_enemies(delta: float) -> void:
 		elif not bool(st["alive"]) and alive:
 			_resting_ids.erase(id)
 			st.erase("rested")
-			st.erase("moth_dead")                                              # Ćma: następna śmierć liczy się od nowego miejsca
+			for k in ["moth_goal", "moth_rest", "moth_host", "moth_dead"]: st.erase(k)          # Ćma zaczyna u siebie, także zabita tam, gdzie widok jej już nie prowadził
 			e.call("revive")
 		var dying: bool = not alive and not bool(e.get("finished"))
 		var flash: bool = body != null and bool(info["flash"])
@@ -13125,7 +13125,7 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	var rest: Vector3 = st.get("moth_rest", Vector3.ZERO)
 	var step: Vector3 = goal - (st.get("moth_goal", goal) as Vector3)
 	var host: int = p.get_instance_id() if on else 0
-	var rode: bool = on and int(st.get("moth_host", 0)) == host           # siedziała już na tej samej latarce
+	var rode: bool = on and int(st.get("moth_host", 0)) == host and bool(st.get("moth_on", false))          # siedziała już na tej samej latarce; dolatująca leci sama
 	if rode:
 		# przesunięcie i obrót latarki niosą siedzącą sztywno; własnym ruchem jest tylko reszta
 		var spin := (st["moth_d"] as Vector3).signed_angle_to(d, Vector3.BACK)
@@ -13155,7 +13155,7 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 		rest = rest.move_toward(rest * exp(-dt / MOTH_CATCH_S), maxf(maxf(MOTH_JUMP_PX * frames, fly) * PX * 0.95 - moved, 0.3 * frames * PX))
 	st["moth_rest"] = rest
 	var left := rest.length()
-	var there := on and ((rode and bool(st.get("moth_on", false))) or left < MOTH_TOUCH)
+	var there := on and (rode or left < MOTH_TOUCH)
 	_moth_layer(e, st, there)
 	e.set("moth_up", up if there else Vector3.ZERO)
 	e.set("moth_sit", sit * (1.0 - smoothstep(MOTH_TOUCH * 0.4, MOTH_TOUCH, left)) if there else 0.0)
@@ -13168,25 +13168,27 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 func _moth_roost(src: Node2D, own: float) -> Vector3:
 	var space := src.get_world_2d().direct_space_state
 	var x := (fposmod(own * 6.0, 1.0) - 0.5) * 2.0 * MOTH_ROOST_PX
-	if not src.has_meta("chamber"):
+	var home: Vector2 = src.get("_home")
+	var nest := int(src.get_meta("nest", 0))
+	if nest > 0 and not src.has_meta("chamber"):
 		var mid := 0.0
 		var n := 0
 		for m in get_tree().get_nodes_in_group("moths"):
-			if m.get_meta("nest", 0) == src.get_meta("nest", 0):
+			if int(m.get_meta("nest", 0)) == nest:
 				mid += (m.get("_home") as Vector2).x
 				n += 1
-		var far := mid / maxf(n, 1.0) - src.global_position.x
+		var far := mid / maxf(n, 1.0) - home.x
 		if absf(far) > MOTH_FAR_PX:
 			x += clampf(far * 0.6, -15.0, 15.0)
 	var ys: Array[float] = []
 	for k in [0.0, 0.25, 0.5, 0.75, 1.0]:
-		var from := src.global_position + Vector2(x * k, 2.0)
+		var from := home + Vector2(x * k, 2.0)
 		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), 1))
 		ys.append(float((hit["position"] as Vector2).y) if not hit.is_empty() else INF)
 	var same := 0
 	while same < 4 and is_equal_approx(ys[same + 1], ys[0]): same += 1
 	x *= same * 0.25
-	var up := clampf(src.global_position.y - ys[0] - 3.5, -3.0, 6.0) if src.has_meta("chamber") and ys[0] != INF else 0.0
+	var up := clampf(home.y - ys[0] - 3.5, -3.0, 6.0) if src.has_meta("chamber") and ys[0] != INF else 0.0
 	return Vector3(x * PX, up * PX - 0.012 * fposmod(own * 9.7, 1.0), (fposmod(own * 5.7, 1.0) - 0.5) * 0.42)
 
 ## Latarka gracza `p`, wspólna dla całego roju i liczona raz na klatkę: kierunek snopa i wylot (`_torch_at`) [m].

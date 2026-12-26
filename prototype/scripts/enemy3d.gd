@@ -1066,7 +1066,7 @@ var _moth_v := Vector3.ZERO                ## wygładzona prędkość modelu [m/
 var _moth_at := Vector3.INF
 var moth_snap := false:                    ## pierwsza poza po przerwie (spoza kadru, po restarcie): od razu właściwa, bez obracania się na oczach gracza
 	set(v):
-		if v and not moth_snap:                # prędkość sprzed przerwy ustawiłaby lecącą tyłem do kierunku lotu
+		if v:                                  # prędkość sprzed przerwy ustawiłaby lecącą tyłem do kierunku lotu
 			_moth_at = Vector3.INF
 			_moth_v = Vector3.ZERO
 		moth_snap = v

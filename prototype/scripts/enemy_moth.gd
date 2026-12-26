@@ -47,7 +47,7 @@ const LIT_EVERY := 0.1               ## s między sprawdzeniami, czy ćma jest w
 const LIGHT_EVERY := 0.1             ## s między pełnymi poszukiwaniami światła (raycasty) obudzonej ćmy; pomiędzy — to samo źródło, pozycja na bieżąco
 const BOOT_STEPS := 3                 ## kroki fizyki, zanim śpiąca zacznie patrzeć: w pierwszym promień wzroku nie trafia jeszcze w kafle nowej mapy i lampa świeciła przez skałę
 const STIR_S := 0.3                  ## s: gniazdo zrywa się falą, a nie w jednej klatce; pierwsza ćma od razu
-const RESTART_PX := 48.0              ## px od gniazda: serwer usypia ćmę do 8 px od niego, a obraz klienta jest spóźniony o ok. 0,1 s lotu
+const RESTART_PX := 32.0              ## px od gniazda: serwer usypia ćmę do 8 px od niego, a ostatni stan w locie jest sprzed 0,05 s (z dwiema zgubionymi paczkami do ok. 30 px)
 const SLEEP_SYNC := 1.0              ## s między wysyłkami stanu śpiącej ćmy (wisi bez ruchu; budzi się — od razu zwykłe 20 Hz)
 
 enum Mode { SEEK, WIND, DIVE, CLING }
@@ -61,7 +61,8 @@ var _mode_t := 0.0
 var _dark_t := 0.0                   ## s od zgaszenia latarki gospodarza
 var _noise_acc := 0.0
 var _restarts := 0                   ## restarty misji: widok stawia wtedy model od razu w gnieździe (`view_extra`: `reset`)
-var _was_active := false             ## klient: stan z poprzedniej klatki (`_restart_seen`)
+var _was_active := false             ## klient: stan z poprzedniej klatki (`_restart_seen`)…
+var _flew := Vector2.ZERO            ## …i ostatnia pozycja obudzonej z serwera (obraz jest spóźniony)
 var _no := 0                         ## numer z nazwy węzła (`seat_no`)
 var _slot := 0.0                     ## kąt miejsca na szkle
 var _slot_r := 1.0                   ## …i odległość od środka szkła (× CLING_SPOT) — 12 ćm nie siada w jednym punkcie
@@ -122,11 +123,12 @@ func anim(a: String, _moving: bool) -> String:
 
 ## Klient: do gniazda wraca się lotem, więc ćma, która zasnęła daleko od niego, to restart misji: bez drogi przez pół mapy.
 func _restart_seen() -> void:
-	if _was_active and not e.active and e.global_position.distance_to(e._home) > RESTART_PX:
+	if _was_active and not e.active and _flew.distance_to(e._home) > RESTART_PX:
 		_restarts += 1
 		e._snaps.clear()
 		e.global_position = e._home
 	_was_active = e.active
+	if e.active: _flew = e._remote_pos
 
 ## Śpi w obrazie. U klienta stan „śpi” wyprzedza pozycję z sieci: ostatni kawałek drogi do gniazda jeszcze leci.
 func asleep() -> bool:

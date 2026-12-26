@@ -1,11 +1,12 @@
 extends SceneTree
-## Ćma w sieci (raport Cma-AAA etap 1): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
+## Ćma w sieci (raport Cma-AAA etapy 1 i 2): procesy ENet na z1_m1 bez bota. Rój siada na latarce klienta, który biega w obie strony:
 ##  - u hosta, u klienta i u dołączającego model każdej ćmy trzyma się w biegu prawdziwego SpotLight3D tej latarki (dawniej u klienta ciągnęły się
 ##    ok. metra za bronią), a pozycja w symulacji jest przy szkle;
 ##  - przesłonięcie szkła (`moth_cover`) jest pełne u hosta i u klienta przez cały bieg;
 ##  - trzeci proces (`--late`) dołącza, gdy rój już siedzi: widzi go na tej samej latarce i to samo przesłonięcie;
 ##  - klient tnie w biegu od roju: serwer rozlicza cios od ciała, więc jeden cios zabija cały rój; po restarcie rój siada znowu;
 ##  - restart misji z żywym rojem na szkle: u klienta każda ćma od razu śpi w gnieździe, bez drogi przez mapę;
+##  - zwykłe zaśnięcie: u klienta żadna nie przelatuje obok gniazda;
 ##  - klient wychodzi z rojem na latarce: u hosta ćmy odlatują, bez błędów skryptu.
 ## Uruchamia `test_net_session.sh`.
 const GLASS_MAX := 0.42        ## m od wylotu do środka siedzącej ćmy (szkło, oprawa i broń tuż za nią)
@@ -219,8 +220,27 @@ func _client() -> void:
 	await _restart(p, nest)
 	p.flashlight = true
 	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
+	await _doze(p, nest)
+	p.flashlight = true
+	await _until(func() -> bool: return int(p.moth_cover) == 12, 12.0)
 
-## Host cofa żywy rój do gniazda: model każdej ćmy najpóźniej dwie klatki po zaśnięciu wisi u siebie.
+## Zwykłe zaśnięcie po zgaszeniu latarki: u klienta ćma dolatuje do gniazda i zostaje, a nie przelatuje obok i wisi tam do następnej paczki.
+func _doze(p: Node2D, nest: Array) -> void:
+	var at := {}
+	var past := 0.0
+	p.flashlight = false
+	var end := Time.get_ticks_msec() + 16000
+	var done := 0
+	while Time.get_ticks_msec() < end and (done == 0 or Time.get_ticks_msec() - done < 1200):
+		await process_frame
+		for e in nest:
+			if e.active: continue
+			if not at.has(e): at[e] = Time.get_ticks_msec()
+			if Time.get_ticks_msec() - int(at[e]) > 400: past = maxf(past, e.global_position.distance_to(e._home))          # obraz jest spóźniony o ok. 0,1 s
+		if done == 0 and at.size() == 12: done = Time.get_ticks_msec()
+	_check(done > 0 and past < 1.0, "klient: 0,4 s po zaśnięciu każda wisi w gnieździe (śpi %d, najdalej %.1f px)" % [at.size(), past])
+
+## Host cofa żywy rój do gniazda: model każdej ćmy od pierwszej narysowanej klatki snu wisi u siebie.
 func _restart(p: Node2D, nest: Array) -> void:
 	var v := _m.get_node("View3D")
 	var was := {}
@@ -229,7 +249,7 @@ func _restart(p: Node2D, nest: Array) -> void:
 	var worst := 0.0
 	p.flashlight = false
 	var end := Time.get_ticks_msec() + 6000
-	while Time.get_ticks_msec() < end and slept.values().count(3) < 12:
+	while Time.get_ticks_msec() < end and slept.values().count(4) < 12:
 		await process_frame
 		for e in nest:
 			var mo: Node3D = v._enemies[e.get_instance_id()][1]
@@ -237,12 +257,12 @@ func _restart(p: Node2D, nest: Array) -> void:
 			if e.active:
 				was[e] = at.distance_to(e._home * PX)
 				continue
-			slept[e] = mini(int(slept.get(e, 0)) + 1, 3)
-			if slept[e] != 3: continue
+			slept[e] = mini(int(slept.get(e, 0)) + 1, 4)
+			if slept[e] < 2: continue                             # stan przyszedł w tej klatce, widok rysuje go dopiero pod koniec
 			var roost: Vector3 = v._estate[e.get_instance_id()].get("moth_roost", Vector3.ZERO)
 			near = minf(near, float(was.get(e, 0.0)))
 			worst = maxf(worst, at.distance_to(e._home * PX + Vector2(roost.x, -roost.y)))
-	_check(slept.values().count(3) == 12 and near > 3.0 and worst < 0.05, "klient: po restarcie rój ze szkła od razu śpi w gnieździe (śpi %d, było co najmniej %.1f m, teraz najdalej %.2f m)" % [slept.size(), near, worst])
+	_check(slept.values().count(4) == 12 and near > 3.0 and worst < 0.05, "klient: po restarcie rój ze szkła od razu śpi w gnieździe (śpi %d, było co najmniej %.1f m, teraz najdalej %.2f m)" % [slept.size(), near, worst])
 
 func _late() -> void:
 	var who: Node2D = null
