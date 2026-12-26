@@ -100,7 +100,7 @@ const MOTH_TOUCH := 0.25                  ## m do szkła: dopiero tak blisko ćm
 const MOTH_FAR_PX := 14.0                 ## px od środka gniazda: dalej śpiąca jest „odszczepieńcem”
 const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się od swojego punktu w gronie (`_moth_roost`)
 var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
-const MOTH_GLASS_A := 0.42                ## krycie poświaty szkła pod rojem (od czterech ćm)
+const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od czterech ćm)
 const MOTH_GLOW_S := 0.12                 ## s: szkło pod ćmami rozpala się i gaśnie razem z żarówką
 var _moth_shades := {}                    ## id latarki 2D → cienie roju w jej snopie (moth_shade.gd)
 var _moth_seats := {}                     ## gracz → siedzące na jego latarce w tej klatce (`MothShade.fit`)
@@ -124,6 +124,7 @@ const TORCH_FOG_DENSE := 1.15             ## jak wyżej, w kryjówce i przy pogo
 const OMNI_SPECULAR := 0.22               ## połysk dynamicznych świateł omni (ogień, lampy, flary): ciepły odbłysk w kałużach bez olśnień na wrogach i skrzyniach
 const FOG_LIGHT_EXP := 0.8                ## światła gry w gęstszej mgle (pogoda MGŁA do ok. 10× gęstości): energia we mgle × gęstość^−wykładnik — snop dalej widać, ale się nie przepala
 const LAYER_WORLD := 1                     ## warstwa wizualna terenu, lasu, wrogów
+const LAYER_MOTH := 1 << 13                ## Ćma na szkle: w obrazie graczy, ale bez ich kontry, aury i rozlewu latarki, które w ciemności rozjaśniały ją na szaro
 const LAYER_ACTORS := 2                    ## warstwa wizualna graczy (modele 3D)
 const ACTOR_AMBIENT := 0.09                ## światło otoczenia dla modeli graczy (tylko warstwa 2)
 const ACTOR_HDRI_MISSION := "res://art/world3d/hdri/kloppenheim_07.hdr"          ## Poly Haven „Kloppenheim 07": noc, pole, zachmurzenie
@@ -480,7 +481,7 @@ func setup(level: Node2D, players: Node2D) -> void:
 	_cam_a.near = 0.3
 	_cam_a.far = 160.0
 	# las ma dodatkową warstwę (światło `MoonRim` tylko na nim); cienie roju: do mapy cieni trafia tylko to, czego warstwę widzi kamera
-	_cam_a.cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST | MothShade.LAYER
+	_cam_a.cull_mask = LAYER_WORLD | Level3D.LAYER_FOREST | MothShade.LAYERS
 	_cam_a.current = true
 	_vp_bg.add_child(_cam_a)
 	# Mgła wolumetryczna Godota (fog.cpp) wiąże atlas cieni świateł w zestawie uniformów raz, przy tworzeniu swoich buforów, i odtwarza go
@@ -501,12 +502,12 @@ func setup(level: Node2D, players: Node2D) -> void:
 	# sylwetka i poświata szkła roju (`_moth_shade`) rysują się w tych klatkach raz, żeby ich shadery nie powstawały przy pierwszej ćmie na latarce
 	var ms := _moth_shade_make(_atlas_warm)
 	ms.position = Vector3(0.0, 0.0, 0.2)
-	ms.fit(ms.position, Vector3.RIGHT, [PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 1.0])])
+	ms.fit(ms.position, Vector3.RIGHT, TORCH_ANGLE, [PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 1.0])])
 	_cam_b = Camera3D.new()
 	_cam_b.fov = FOV
 	_cam_b.near = 0.3
 	_cam_b.far = 160.0
-	_cam_b.cull_mask = LAYER_ACTORS | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE   # pierwszy plan (front3d.gd) w obrazie graczy: przed nimi z testem głębi
+	_cam_b.cull_mask = LAYER_ACTORS | LAYER_MOTH | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE   # pierwszy plan (front3d.gd) w obrazie graczy: przed nimi z testem głębi
 	_cam_b.current = true
 	_vp_fg.add_child(_cam_b)
 	_new_geo()
@@ -2341,7 +2342,7 @@ func _sync_enemies(delta: float) -> void:
 		# poza kadrem nie widać ani pozy, ani pozycji modelu: reszta tej pętli (view_info, klipy, zegary) wystarczy co kilka klatek, po kolei. Wejście w kadr
 		# spóźnia się najwyżej o 3 klatki, a promień testu kadru (ENEMY_CULL_R) ma zapas większy niż droga wroga w tym czasie.
 		var st_skip: Dictionary = _estate.get(id, {})
-		if bool(st_skip.get("off", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0 and not (src_v.has_method("just_shown") and src_v.just_shown()):
+		if bool(st_skip.get("off", false)) and not bool(st_skip.get("moth_on", false)) and (frame_no + enemy_i) % OFFSCREEN_ENEMY_EVERY != 0 and not (src_v.has_method("just_shown") and src_v.just_shown()):
 			st_skip["off_dt"] = float(st_skip.get("off_dt", 0.0)) + delta
 			continue
 		var enemy_dt: float = delta + float(st_skip.get("off_dt", 0.0))
@@ -12914,8 +12915,8 @@ func _scan_lights() -> void:
 		if n >= MAX_LIGHTS:
 			break
 		var li := l as Lights.GameLight
-		# latarka gracza zostaje także w dołku migotania: pełny rój ćm schodzi z jej jasnością do zera kilkanaście razy na sekundę, a przegląd,
-		# który na to trafił, gasił ją w scenie do następnego (0,5 s)
+		# latarka gracza zostaje także w dołku migotania (słaba bateria, dawniej też rój): przegląd, który na to trafił, gasił ją w scenie do
+		# następnego (0,5 s)
 		var torch: bool = li.is_cone and li.get_parent() != null and (li.get_parent() as Node).is_in_group("players")
 		if not li.enabled or (li.energy <= 0.02 and not torch) or not li.is_visible_in_tree():
 			continue
@@ -12939,6 +12940,7 @@ func _scan_lights() -> void:
 					sp.spot_attenuation = TORCH_DECAY
 					sp.spot_angle_attenuation = TORCH_CONE_EXP
 				sp.light_specular = TORCH_SPECULAR
+				sp.shadow_caster_mask &= ~MothShade.LAYERS          # swój rój dokłada `_moth_shade`
 				l3 = sp
 			else:
 				l3 = OmniLight3D.new()
@@ -12972,6 +12974,8 @@ func _scan_lights() -> void:
 				l3a = OmniLight3D.new()
 				l3a.light_color = li.color
 				l3a.light_cull_mask = LAYER_ACTORS | Front3D.LAYER_FRONT | Front3D.LAYER_WALL | Front3D.LAYER_TREE   # lampy oświetlają też pierwszy plan (front3d.gd)
+				if not is_aura:
+					l3a.light_cull_mask |= LAYER_MOTH
 				if is_pickup:
 					# poświata znajdźki bez ścian przekroju: światło bez cienia oświetlało przez skałę bok ściany końca sali nad wykopem 1.3
 					# (uwaga z gry 2026-11-19, niebieska plama nad tunelem); ściany z ciemnym `ambient_k` i tak nie potrzebują tej plamki
@@ -13099,7 +13103,8 @@ func _torch_at(p: Node2D, d: Vector3) -> Vector3:
 ## świata: u klienta stan „siedzi” wyprzedza pozycję o drogę przez sieć. Zabita opada z miejsca, w którym było ją widać (`moth_dead`).
 func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: Vector3, dt: float) -> Vector3:
 	if not bool(info["alive"]):
-		for k in ["moth_goal", "moth_rest", "moth_host"]: st.erase(k)          # ożywiona po restarcie zaczyna u siebie, bez drogi od miejsca śmierci
+		for k in ["moth_goal", "moth_rest", "moth_host", "moth_glow", "moth_glass"]: st.erase(k)          # ożywiona po restarcie zaczyna u siebie, bez drogi od miejsca śmierci
+		e.set("moth_lamp", Vector4.ZERO)
 		return (st["moth_dead"] as Vector3) - Vector3(0.0, float(e.call("death_drop")), 0.0) if st.has("moth_dead") else at
 	var no := int(info.get("seat", 0))
 	var own := fposmod(float(no) * 0.618034, 1.0)
@@ -13161,6 +13166,7 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	var moved := step.length()
 	if fresh:
 		rest = Vector3.ZERO                                          # restart misji: od razu u siebie
+		for k in ["moth_glow", "moth_glass"]: st.erase(k)
 		e.set("moth_snap", true)
 	elif moved > maxf(MOTH_JUMP_PX * minf(frames, 1.5), fly) * PX:
 		rest = rest - step if moved < 4.0 else Vector3.ZERO
@@ -13177,7 +13183,7 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	st["moth_glow"] = glow
 	if on:
 		st["moth_glass"] = base
-		e.set("moth_lamp_col", p.get("_beam").color)
+		e.set("moth_lamp_col", src._beh.lamp_color(p))
 		if there:
 			if not _moth_seats.has(p): _moth_seats[p] = []
 			(_moth_seats[p] as Array).append(PackedFloat32Array([shade.x, shade.y, shade.z, float(e.get("wing_deg")), own]))
@@ -13226,7 +13232,7 @@ func _moth_lamp(p: Node2D) -> PackedVector3Array:
 		_moth_lamps[p] = PackedVector3Array([d, _torch_at(p, d)])
 	return _moth_lamps[p]
 
-## Warstwa rysowania Ćmy: na szkle razem z graczami, w locie i po śmierci ze światem.
+## Warstwa rysowania Ćmy: na szkle w obrazie graczy, w locie i po śmierci ze światem.
 func _moth_layer(e: Node3D, st: Dictionary, on: bool) -> void:
 	if on == bool(st.get("moth_on", false)):
 		return
@@ -13235,22 +13241,22 @@ func _moth_layer(e: Node3D, st: Dictionary, on: bool) -> void:
 	# („BUG, indexing did not unpair geometries from light”)
 	var shown := e.visible
 	e.visible = false
-	_set_layer(e, LAYER_ACTORS if on else LAYER_WORLD)
+	_set_layer(e, LAYER_MOTH if on else LAYER_WORLD)
 	e.visible = shown
 
 ## Sylwetki roju z poświatą szkła: w ciemności rój ma za sobą jasną plamkę lampy, więc z jednej klatki widać, co obsiadł.
-func _moth_shade_make(to: Node3D) -> MultiMeshInstance3D:
-	var s := MothShade.make()
+func _moth_shade_make(to: Node3D, slot := 0) -> MultiMeshInstance3D:
+	var s := MothShade.make(slot)
 	var glow := _glow_quad(Color(0.0, 0.0, 0.0, 0.0))
 	glow.name = "Glass"
 	(glow.material_override as StandardMaterial3D).albedo_texture = _halo()
 	glow.layers = LAYER_WORLD                                     # za graczem, bronią i siedzącymi ćmami
-	glow.scale = Vector3.ONE * 0.46
+	glow.scale = Vector3.ONE * 0.28
 	s.add_child(glow)
 	to.add_child(s)
 	return s
 
-## Latarka bez ćmy na szkle albo zgaszona: bez sylwetek i bez poświaty (następna zapala ją od zera).
+## Latarka zgaszona: bez sylwetek i bez poświaty (następna zapala ją od zera).
 func _moth_shade_off(id: int) -> void:
 	var s = _moth_shades.get(id)
 	if s == null or not is_instance_valid(s) or not (s as Node3D).visible:
@@ -13262,20 +13268,29 @@ func _moth_shade_off(id: int) -> void:
 func _moth_shade(id: int, p: Node2D, l3: Light3D, d: Vector3) -> void:
 	var seats: Array = _moth_seats.get(p, [])
 	var s = _moth_shades.get(id)
-	if seats.is_empty():
-		_moth_shade_off(id)
-		return
 	if s == null or not is_instance_valid(s):
-		s = _moth_shade_make(_world)
+		if seats.is_empty():
+			return
+		var taken := 0
+		for o in _moth_shades.values():
+			if is_instance_valid(o): taken |= (o as VisualInstance3D).layers
+		var slot := 0
+		while slot < 3 and (taken & ((1 << 14) << slot)) != 0:
+			slot += 1
+		s = _moth_shade_make(_world, slot)
 		_moth_shades[id] = s
+		l3.shadow_caster_mask |= (s as VisualInstance3D).layers
+	elif seats.is_empty() and not (s as Node3D).visible:
+		return
 	(s as Node3D).visible = true
 	# latarka poza pulą świateł z cieniem (`_pick_shadows`) ma samą poświatę
-	s.fit(l3.position, d, seats if l3.shadow_enabled else [])
+	s.fit(l3.position, d, (l3 as SpotLight3D).spot_angle, seats if l3.shadow_enabled else [])
 	var glow := s.get_child(0) as MeshInstance3D
 	glow.global_position = _moth_lamp(p)[1] + Vector3(0.0, 0.0, -0.05)
 	var gm := glow.material_override as StandardMaterial3D
-	gm.albedo_color = Color(l3.light_color, move_toward(gm.albedo_color.a, minf(float(seats.size()) * 0.1, MOTH_GLASS_A), get_process_delta_time() * MOTH_GLASS_A / 0.4))
-	l3.light_energy *= 1.0 + MothShade.GAIN * s.multimesh.visible_instance_count
+	gm.albedo_color = Color(l3.light_color, move_toward(gm.albedo_color.a, minf(float(seats.size()) * 0.12, MOTH_GLASS_A), get_process_delta_time() * MOTH_GLASS_A / 0.4))
+	if seats.is_empty() and gm.albedo_color.a <= 0.0:                  # ostatnia odleciała: poświata przygasa razem z odlotem
+		(s as Node3D).visible = false
 
 ## Energia światła omni we mgle wolumetrycznej, zanim osłabi ją gęstość mgły (`FOG_LIGHT_EXP`).
 static func omni_fog_energy(aura: bool, pickup: bool) -> float:

@@ -157,6 +157,13 @@ static func lamp_pos(p: Node2D) -> Vector2:
 func lamp_lit(p: Node) -> bool:
 	return p != null and is_instance_valid(p) and not p.dead and (p.flashlight or beam_lit(p))
 
+## Barwa światła, na którym siedzi: żarówka albo, przy zgaszonej latarce, wiązka LR-7.
+func lamp_color(p: Node) -> Color:
+	if not p.flashlight and beam_lit(p):
+		return Weapons.def(int(p.weapon)).tracer_color
+	var b = p.get("_beam")
+	return b.color if b != null and is_instance_valid(b) else Color.WHITE
+
 ## Gracz, na którego latarce siedzi, z `host_id` (każdy peer); null — nie siedzi albo gracz wyszedł.
 func host_player() -> Node2D:
 	if host_id == 0 or int(e._sp) != SP_CLING:

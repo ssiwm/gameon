@@ -1,20 +1,20 @@
 extends MultiMeshInstance3D
 ## Cienie roju w snopie latarki (raport Cma-AAA etap 3). Reflektor stoi pół metra przed bronią, ku kamerze (view3d.gd `_sync_lights`), więc ćmy na szkle
 ## nie rzucają w nim cienia. Zastępują je sylwetki ustawione przed reflektorem tak, jak ćmy siedzą na szkle: chodzą, podlatują i biją skrzydłami
-## razem z nimi. Widzi je tylko mapa cieni latarek (`LAYER`, `SHADOWS_ONLY`), więc cały rój to jedno wywołanie rysowania na latarkę.
+## razem z nimi. Widzi je tylko mapa cieni tej latarki (`LAYERS`, `SHADOWS_ONLY`), więc cały rój to jedno wywołanie rysowania na latarkę.
 
-const LAYER := 1 << 11                    ## warstwa samych cieni: lampy omni świata mają `shadow_caster_mask` = świat, więc ich nie widzą
+const LAYERS := 0b1111 << 14              ## warstwy samych cieni, po jednej na latarkę: cudzy snop nie rysuje cienia roju, którego na nim nie ma
+const SIZE := 0.90                        ## skala sylwetki: na ścianie parę metrów dalej zostają osobne skrzydła, a nie jedna plama
 const MAX := 9                            ## więcej sylwetek zlewa się we mgle w równy półmrok
-const AHEAD := Vector2(0.60, 0.95)        ## m przed reflektorem: najbliższa i najdalsza sylwetka
-const DEEP := 1.2                         ## rozciągnięcie w głąb sceny: smuga cienia we mgle obejmuje większą część grubości snopa
-const GAIN := 0.017                       ## o tyle na sylwetkę jaśniej świeci reflektor: cienie nie zabierają światła, średnia jasność snopa zostaje
-const BACK := Vector2(-0.48, -0.10)       ## odchylenie w głąb sceny (tangens): kamera widzi ścianę i podłogę za snopem, nie przed nim
+const AHEAD := Vector2(0.70, 1.00)        ## m przed reflektorem: najbliższa i najdalsza sylwetka
+const RIM := 4.0                          ## ° od brzegu stożka: dalej od osi sylwetka nie wychodzi
+const BACK := Vector2(-0.44, -0.24)       ## odchylenie w głąb sceny (tangens): kamera widzi ścianę i podłogę za snopem, nie przed nim
 const SPREAD := Vector2(0.04, 0.26)       ## odchylenie od osi snopa w górę i w dół (tangens kąta), najbliżej i najdalej siedzącej
 
 static var _shape: ArrayMesh
 var spots := PackedVector3Array()         ## m od reflektora: środki sylwetek w tej klatce
 
-static func make() -> MultiMeshInstance3D:
+static func make(slot := 0) -> MultiMeshInstance3D:
 	var s: MultiMeshInstance3D = (load("res://scripts/moth_shade.gd") as GDScript).new()
 	s.name = "MothShade"
 	var mm := MultiMesh.new()
@@ -23,7 +23,7 @@ static func make() -> MultiMeshInstance3D:
 	mm.instance_count = MAX
 	mm.visible_instance_count = 0
 	s.multimesh = mm
-	s.layers = LAYER
+	s.layers = (1 << 14) << slot
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 	s.custom_aabb = AABB(Vector3(-1.5, -1.5, -1.5), Vector3(3.0, 3.0, 3.0))
 	return s
@@ -49,10 +49,11 @@ static func shape() -> ArrayMesh:
 	_shape.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return _shape
 
-## Ustawia sylwetki przed reflektorem `at` świecącym w `d`. `seats`: dla każdej siedzącej [kąt wokół osi, odległość od osi 0..1, podlot 0..1,
+## Ustawia sylwetki przed reflektorem `at` świecącym w `d` stożkiem ±`half`°. `seats`: dla każdej siedzącej [kąt wokół osi, odległość od osi 0..1, podlot 0..1,
 ## kąt skrzydeł °, stały ułamek 0..1 tej ćmy] (ułamek, nie kolejność: po odlocie jednej reszta cieni zostaje na swoich miejscach).
-func fit(at: Vector3, d: Vector3, seats: Array) -> void:
+func fit(at: Vector3, d: Vector3, half: float, seats: Array) -> void:
 	position = at
+	var rim := tan(deg_to_rad(half - RIM))
 	var side := Vector3(-d.y, d.x, 0.0)
 	var n := mini(seats.size(), MAX)
 	multimesh.visible_instance_count = n
@@ -62,9 +63,7 @@ func fit(at: Vector3, d: Vector3, seats: Array) -> void:
 		var out := side * sin(s[0]) + Vector3(0.0, 0.0, cos(s[0]))
 		var open := maxf(absf(cos(deg_to_rad(s[3]))), 0.15)                    # skrzydła w górze: sylwetka wąska
 		var x := out.rotated(d, s[0] * 0.7 + s[4] * TAU)
-		var b := Basis(x * open, d.cross(x), d)
-		b.x.z *= DEEP
-		b.y.z *= DEEP
+		var b := Basis(x * open * SIZE, d.cross(x) * SIZE, d)
 		var off := side * sin(s[0]) * (lerpf(SPREAD.x, SPREAD.y, s[1]) + 0.1 * s[2]) + Vector3(0.0, 0.0, lerpf(BACK.x, BACK.y, s[4]) + 0.06 * cos(s[0]))
-		spots[i] = (d + off) * lerpf(AHEAD.x, AHEAD.y, fposmod(s[4] * 3.37, 1.0))
+		spots[i] = (d + off.limit_length(rim)) * lerpf(AHEAD.x, AHEAD.y, fposmod(s[4] * 3.37, 1.0))
 		multimesh.set_instance_transform(i, Transform3D(b, spots[i]))

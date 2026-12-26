@@ -343,7 +343,7 @@ const SPEC := {
 		"idle": {"tics": ["look"], "rate": [3.0, 7.0]},
 		"death": {"dir": 1.0, "lean": 8.0, "dur": 1.2, "tilt": 84.0}, "death_floor": true},
 	# Ćma: naturalna rozpiętość ok. 14 cm (1,7 px; było 18 px = 1,5 m); skrzydła machają z własnego zegara (WING_HZ), nie w tempie klatek sprite'a
-	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true},
+	"cma": {"ao_strength": 0.4, "fit": ["width", 1.7], "frame_h": 2.0, "deform": "cma", "float": true, "clips": true, "death_dur": 0.9, "no_shadow": true, "sil": 0.02},
 	# gniazdo: śmierć to wybuch kwasu (NEST_BURST_AT) — kikut z korzeniami dymi do końca `death_dur`, potem zapada się jak zwłoki
 	"nest": {"ao_strength": 0.45, "fit": ["height", 30.0], "frame_h": 34.0, "deform": "nest", "clips": true, "death_dur": 1.6, "two_sided": true,
 		"wet": [1.0, 0.24, 0.8, 1.4], "sheen": 0.028},      # materiał Żyły (raport Zyla-AAA, Etap 7; `enemy_skin.py: paint_nest`)
@@ -513,6 +513,7 @@ void light() {
 	}
 	//WETLIGHT
 	//VEILLIGHT
+	//WINGLIGHT
 }
 """
 
@@ -881,12 +882,13 @@ vec3 deform(vec3 pos) {
 }
 
 ## Światło Ćmy (raport Cma-AAA etap 3): żadnego własnego. Latarka świeci spod niej, a reflektor sceny stoi pół metra dalej i jej nie sięga, więc to
-## światło liczy shader: brzuch jasny, z drugiej strony ciemny tułów i prześwitujące skrzydła. W locie to samo robi `BACKLIGHT` ze światłami sceny:
+## światło liczy shader: brzuch jasny, z drugiej strony ciemny tułów i prześwitujące skrzydła. Prześwit od świateł sceny liczy `MOTH_WING_LIGHT` w `light()` (własne `light()` pomija wbudowane `BACKLIGHT`):
 ## w snopie ciepła, przy flarze czerwona, po ciemku ciemna.
 const MOTH_LIGHT := """vec3 to_lamp = lamp.xyz - (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float facing = dot(NORMAL, normalize((VIEW_MATRIX * vec4(to_lamp, 0.0)).xyz + vec3(1.0e-5)));
-	EMISSION += c * lamp_col * lamp.w / (1.0 + 90.0 * dot(to_lamp, to_lamp)) * (max(facing, 0.0) + thin * (0.10 + 0.32 * max(-facing, 0.0)) + 0.03);
-	BACKLIGHT = c * thin * 0.5;"""
+	EMISSION += c * lamp_col * lamp.w / (1.0 + 90.0 * dot(to_lamp, to_lamp)) * (max(facing, 0.0) + thin * (0.10 + 0.32 * max(-facing, 0.0)) + 0.03);"""
+const MOTH_WING_LIGHT := """float back = max(-dot(NORMAL, LIGHT), 0.0) * thin;
+	if (back > 0.0) DIFFUSE_LIGHT = _soft_add(DIFFUSE_LIGHT, LIGHT_COLOR * ATTENUATION * (back * 0.55 / PI), 1.0, 0.95);"""
 
 var kind := ""
 var ok := false
@@ -3894,7 +3896,7 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "leech":
 		code = code.replace(FLARE_EDGE, LEECH_FLARE_EDGE)
 	if kind == "cma":
-		code = code.replace("//LAMPFRAG", MOTH_LIGHT)
+		code = code.replace("//LAMPFRAG", MOTH_LIGHT).replace("//WINGLIGHT", MOTH_WING_LIGHT)
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
@@ -6555,6 +6557,7 @@ func _fit_ragdoll() -> void:
 func revive() -> void:
 	moth_snap = kind == "cma"
 	moth_sit = 0.0
+	moth_lamp = Vector4.ZERO
 	moth_up = Vector3.ZERO
 	moth_fwd = Vector3.ZERO
 	if _wolf != null:
