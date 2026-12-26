@@ -69,7 +69,10 @@ func _late(downed: bool) -> void:
 	var own: Variant = noise.call("_api")
 	var beh: Object = _e.get("_beh")
 	var rows := []
-	for from: float in [0.1, 0.4, 0.7]:
+	var lag_was: float = root.get_node("LagComp").get("_vt_lag")
+	for q: Vector2 in [Vector2(0.1, 0.0), Vector2(0.4, 0.0), Vector2(0.7, 0.0), Vector2(0.1, 0.1), Vector2(0.4, 0.1)]:      # od kiedy widzi i jak spóźniony jest jego obraz
+		var from := q.x
+		root.get_node("LagComp").set("_vt_lag", q.y)
 		_e.call("reset_enemy")
 		_place()
 		await process_frame
@@ -100,12 +103,13 @@ func _late(downed: bool) -> void:
 			var up: Variant = (_v.get("_downed") as Dictionary).get(_e.get_instance_id())
 			if from + i / 60.0 > 0.87 and from + i / 60.0 < 0.9:
 				way = float(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get("_face"))
-			if up is Array and up[1] != null and is_instance_valid(up[1]) and from + i / 60.0 < 0.7 and float(up[1].get("rise_u")) < from / 0.75 - 0.05:
+			if up is Array and up[1] != null and is_instance_valid(up[1]) and from + i / 60.0 < 0.7 and float(up[1].get("rise_u")) < (from - q.y) / 0.75 - 0.05:
 				low.append(i)                      # od pierwszej klatki w fazie z serwera, nie znów na ziemi (runda 3, P1)
-		_ok(low.is_empty(), "dołączający w %.1f s: ciało od razu w połowie wstawania %s" % [from, str(low.slice(0, 5))])
-		_ok(way < 0.0, "klient, który dołączył w %.1f s: Mimik odwraca się do gracza, zanim ruszy (%.2f)" % [from, way])
+		_ok(low.is_empty(), "dołączający w %.1f s (obraz spóźniony o %.1f s): ciało od razu w połowie wstawania %s" % [from, q.y, str(low.slice(0, 5))])
+		_ok(way < 0.0, "klient, który dołączył w %.1f s (obraz spóźniony o %.1f s): Mimik odwraca się do gracza, zanim ruszy (%.2f)" % [from, q.y, way])
 		noise.set("_mp", own)
 		rows.append([from, got.count(0), got.count(1), got.size()])
+	root.get_node("LagComp").set("_vt_lag", lag_was)
 	_ok(rows.all(func(r: Array) -> bool: return r[2] == r[3]), "dołączający w 0,1 / 0,4 / 0,7 s przemiany: w każdej klatce jedno ciało [od, bez ciała, jedno, klatek] %s" % str(rows))
 
 class ClientPeer extends MultiplayerPeerExtension:
@@ -187,6 +191,12 @@ func _run() -> void:
 	_ok(again.size() == 1 and again[0].get("kind") == "corpse" and float(again[0].get("rise_u")) < 0.0 and not (again[0].get("_eye_light") as Light3D).visible
 			and absf((again[0] as Node3D).position.z - (_v.get_script() as Script).get_script_constant_map()["CORPSE_Z"]) < 0.001
 			and is_zero_approx(float(((again[0].get("_mats") as Array)[0] as ShaderMaterial).get_shader_parameter("flare"))), "restart w połowie wstawania: leży jak przedtem, nic nie świeci")
+	if "--mimicdowned=1" in OS.get_cmdline_user_args() and again.size() == 1:
+		_e.global_position.x += 6.0                 # klient po restarcie dochodzi do domu płynnie: ciało leży tam, gdzie strefa trafień (runda 2 krytyka, etap 7)
+		await process_frame
+		await process_frame
+		_ok(absf((again[0] as Node3D).position.x - lay_x) > 0.05, "leżący powalony idzie za swoim miejscem w symulacji")
+		_e.global_position.x -= 6.0
 	var counts := {}
 	var bad := []
 	var gun := false

@@ -66,7 +66,7 @@ const LOPE_SPEED := 110.0            ## px/s w zrywie (zwykle 95, jak gracz)
 const LYING_HEAD := Vector2(12.0, 7.0)      ## px: głowa leżącego od środka ciała i jak daleko od niej trafienie jest jeszcze w głowę (jak corpse3d.gd)
 const AWAY_V := 20.0                 ## px/s: szybciej od Mimika = ucieka, więc w zamachu nie hamuje przed nim
 const RISE_LOW_S := 0.375            ## s od demaskacji leżącego, przez które strefa trafień i ciało ruchu dalej leżą: pierwsza połowa wstawania
-const RISE_LAG_MAX := 0.1            ## s: o tyle najwyżej klient spóźnia wstawanie, żeby szło razem z miejscem na obrazie i z cofaniem strzału (`_rise_t`); reszta przemiany czeka
+const RISE_LAG_MAX := 0.1            ## s: o tyle najwyżej klient spóźnia wstawanie, żeby szło razem z miejscem na obrazie i z cofaniem strzału (`_rise_t`)
 const RISE_S := 0.75                 ## s wstawania Mimika-zwłok w widoku (corpse3d.gd `rise`); potem widać model wroga
 const ECHO_DELAY := 0.5              ## s od krzyku gracza do echa (M8)
 const ECHO_JITTER := 0.08            ## s rozrzutu opóźnienia (echo nie brzmi jak automat)
@@ -116,6 +116,7 @@ var _view_turn := 0          ## klient: numer gracza, do którego Mimik odwraca 
 var _low_rise := false       ## serwer: demaskacja leżącego, jeszcze nisko
 var _zone_was := Vector2.ZERO        ## serwer: strefa trafień przed ostatnim skokiem …
 var _zone_at := -INF                 ## … i jego chwila (zegar LagComp)
+var _rise_lag := 0.0         ## klient: opóźnienie obrazu w chwili demaskacji (`_rise_t`); stałe przez całe wstawanie, bo LagComp zmienia je z paczki na paczkę
 var _low_view := false       ## klient: strefa trafień leżącego (serwer przestawia ją sam)
 var _seen_active := -1       ## ostatni widziany stan `active` (-1: jeszcze nie widziany — dołączający nie odgrywa cudzej demaskacji)
 var morph_t := 0.0           ## s do końca przemiany (serwer)
@@ -157,6 +158,7 @@ func become_corpse(cp: Node2D) -> void:
 	_nest = true
 	_low_view = true
 	_lie(true)
+	_zone_at = -INF                            # leży od początku mapy: nie było dawnej strefy
 
 func as_corpse() -> bool:
 	return corpse != null
@@ -494,10 +496,11 @@ func begin_attack(target: Node2D) -> void:
 
 ## Stoi 10 px od gracza, więc z ruchu nie wie, że ten przeszedł mu za plecy: w zwarciu i w zamachu patrzy na cel.
 func look_at_point() -> Vector2:
-	if e.active and e.alive and e._sp == 0 and not _morph_hit and is_instance_valid(e._target) and not e._target.dead:
-		var d: Vector2 = e._target.global_position - e.global_position
+	var t: Variant = e._windup_target if e.winding else e._target      # w zamachu ten, kogo uderzy, także gdy ktoś inny podszedł bliżej
+	if e.active and e.alive and e._sp == 0 and not _morph_hit and is_instance_valid(t) and not t.dead:
+		var d: Vector2 = t.global_position - e.global_position
 		if e.winding or absf(d.x) <= stop_gap() + 2.0 and absf(d.y) < 24.0:
-			return e._target.global_position
+			return t.global_position
 	return super()
 
 ## Wstający z ziemi trzyma stronę, na którą leży: odrzut (śrut, harpun) nie obraca go w połowie.
@@ -526,6 +529,7 @@ func present(delta: float) -> void:
 	elif act == 1 and _seen_active != 1:
 		# klient: przemiana od miejsca, w którym jest na serwerze (dołączył w połowie, zgubił paczki), a po niej gotowy Mimik — w stroju, który miał
 		_view_since = clampf(MORPH_S - float(e._view_windup_remaining), 0.0, MORPH_S) if _view_morph and e.winding else 99.0
+		_rise_lag = 0.0 if srv else clampf(LagComp.view_lag(), 0.0, RISE_LAG_MAX)
 		if not srv and not _nest:
 			corpse = y_body if _was == 1 else null
 			_view_downed = _was == 2
@@ -699,9 +703,14 @@ func contact_voice() -> String:
 	return "" if old or not e.active or e.visual_attack_action in ["morph", "grab_hold"] else "claw"
 
 ## Czas wstawania z ziemi na obrazie. Miejsce wroga klient widzi ok. 0,1 s po paczce (LagComp `view_t`) i o tyle serwer cofa jego strzał,
-## więc ciało wstaje z tym samym opóźnieniem: strefa, w którą celuje, to ta, którą sprawdza serwer.
+## więc pierwsza połowa wstawania (ze strefą leżącego) idzie z tym samym opóźnieniem: strefa, w którą celuje, to ta, którą sprawdza serwer.
+## Druga połowa je odrabia i kończy się w RISE_S jak u hosta: model wroga potrzebuje reszty przemiany na obrót i sięgnięcie do ofiary.
 func _rise_t() -> float:
-	return _view_since if NoiseMgr.is_server() or _view_since < 0.0 else maxf(_view_since - clampf(LagComp.view_lag(), 0.0, RISE_LAG_MAX), 0.0)
+	if _rise_lag <= 0.0 or _view_since < 0.0 or _view_since >= RISE_S:
+		return _view_since
+	if _view_since <= RISE_LOW_S + _rise_lag:
+		return maxf(_view_since - _rise_lag, 0.0)
+	return remap(_view_since, RISE_LOW_S + _rise_lag, RISE_S, RISE_LOW_S, RISE_S)
 
 func view_extra(d: Dictionary) -> void:
 	var morphing: bool = _morph_hit if NoiseMgr.is_server() else _view_morph

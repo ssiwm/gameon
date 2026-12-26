@@ -3661,10 +3661,23 @@ func _test_mimic() -> void:
 		m.active = true
 		m._target = player
 		m.winding = q[1]
+		m._windup_target = player if q[1] else null
 		m._phys_x = m.global_position.x
 		m._update_facing()
 		turn.append(m._facing)
-	check("Mimik/walka: stojąc w zwarciu i w zamachu patrzy na gracza, także za plecami", turn == [-1.0, 1.0, 1.0, -1.0], str(turn))
+	# w zamachu patrzy na tego, kogo uderzy, także gdy kolega podszedł bliżej z drugiej strony (runda 2 krytyka, etap 7)
+	var mate := SecondPlayer.new()
+	level.add_child(mate)
+	mate.global_position = m.global_position + Vector2(-7.0, 0.0)
+	player.global_position = m.global_position + Vector2(11.0, 0.0)
+	m._windup_target = player
+	m._target = mate
+	m._update_facing()
+	turn.append(m._facing)
+	m._windup_target = null
+	m._target = null
+	mate.queue_free()
+	check("Mimik/walka: stojąc w zwarciu i w zamachu patrzy na gracza, także za plecami", turn == [-1.0, 1.0, 1.0, -1.0, 1.0], str(turn))
 	var brake: Array = []
 	var pv: Vector2 = player.velocity
 	for q in [[11.0, 0.0], [-11.0, 0.0], [9.0, 0.0], [11.0, 90.0], [11.0, -90.0]]:      # stoi, stoi po lewej, już w zwarciu, ucieka, biegnie na niego
@@ -4245,14 +4258,33 @@ func _test_mimic_morph() -> void:
 	ybody.free()
 	var lagged: Array = []
 	var lag_was: float = LagComp._vt_lag
-	for q in [[0.0, 0.4], [0.25, 0.4], [0.06, 0.05]]:
-		LagComp._vt_lag = q[0]
-		late._beh._view_since = q[1]
-		lagged.append(snappedf(late._beh._rise_t(), 0.001))
+	var lb = late._beh
+	for q in [[0.0, 0.4], [0.1, 0.05], [0.1, 0.4], [0.1, 0.475], [0.1, 0.75]]:      # od połowy wstawania odrabia: koniec w RISE_S jak u hosta
+		lb._rise_lag = q[0]
+		lb._view_since = q[1]
+		lagged.append(snappedf(lb._rise_t(), 0.001))
+	# opóźnienie obrazu rośnie w trakcie wstawania: czas ani strefa trafień się nie cofają (runda 2 krytyka, etap 7)
+	var jit := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	jit.set_physics_process(false)
+	jit.set_process(false)
+	jit._sync(jit.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.9, true, 0, 0)
+	jit._present_tick(0.0)
+	var goes: Array = []
+	var zones: Array = []
+	for i in 54:
+		LagComp._vt_lag = 0.055 if i < 26 else (0.25 if i < 44 else 0.02)
+		jit._sync(jit.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.9 - i / 60.0, 0.9, true, 2 | 2 << 2, 0)
+		jit._present_tick(0.0)
+		goes.append(jit._beh._rise_t())
+		zones.append(jit._hit_shape.size.y < 6.0)
+	jit.queue_free()
 	LagComp._vt_lag = lag_was
+	var forward: bool = range(1, goes.size()).all(func(i: int) -> bool: return goes[i] >= goes[i - 1])
+	check("Mimik/przemiana: skok opóźnienia łącza nie cofa wstawania ani strefy trafień", forward and zones.count(true) in [26, 27] and zones.rfind(true) == zones.count(true) - 1,
+			"naprzód %s, leży %d klatek" % [forward, zones.count(true)])
 	NoiseMgr._mp = own
 	check("Mimik/przemiana: klient, strefa trafień zwłok i powalonego leży do połowy wstawania", rise == [true, true, true, false, true, true, true, false, false, false, false, false], str(rise))
-	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s)", lagged == [0.4, 0.3, 0.0] , str(lagged))
+	check("Mimik/przemiana: klient spóźnia wstawanie z ziemi o tyle, o ile miejsce na obrazie (najwyżej 0,1 s), i odrabia to do końca", lagged == [0.4, 0.0, 0.3, 0.375, 0.75], str(lagged))
 	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
 			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
 	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)

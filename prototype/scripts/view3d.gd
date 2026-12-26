@@ -11105,7 +11105,8 @@ func _sync_downed() -> void:
 			c.position = Vector3(to.x, to.y, 0.0 if bool(c.get("liked")) else lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise)))
 		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
-			var home := Level3D.px_to_m(n.global_position)
+		if rise < 0.0:
+			var home := Level3D.px_to_m(n.global_position)      # co klatkę: klient po restarcie wraca do domu płynnie, nie w jednej klatce
 			c.position = Vector3(home.x, home.y, CORPSE_Z)
 		c.call("track_rise", vi, rise >= 0.0)
 
