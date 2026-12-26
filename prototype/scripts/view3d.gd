@@ -11071,6 +11071,7 @@ func _sync_corpses() -> void:
 		var vi: Dictionary = mm.view_info() if mm != null and is_instance_valid(mm) else {}
 		if bool(c.get("fallen")):
 			if not vi.is_empty() and not bool(vi["alive"]):
+				c.call("track_rise", vi)
 				c.visible = bool(c.call("lie_dead", get_process_delta_time())) and absf(c.position.x - cam_x) < CORPSE_CULL_M
 				continue
 			c.call("end_rise")                                                  # restart misji
@@ -11088,6 +11089,7 @@ func _sync_corpses() -> void:
 			elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 				c.call("end_rise")
 				c.position.z = CORPSE_Z
+			c.call("track_rise", vi, rise >= 0.0)
 
 ## Mimik jako powalony kolega (MIMIC_PLAN.md M9): leży w modelu postaci kolegi (corpse3d.gd poza „downed”, świeży strój, bez plamy krwi),
 ## z sygnałami Mimika-zwłok (oczy i oddech w snopie, drgnięcie przy echu) i wstaje „wstecz”; potem widać model wroga w tym samym stroju.
@@ -11110,6 +11112,7 @@ func _sync_downed() -> void:
 		var lying := bool(vi.get("as_downed", false))
 		var model := String(vi.get("outfit_model", ""))
 		if not bool(vi["alive"]) and pr[1] != null and is_instance_valid(pr[1]) and bool(pr[1].get("fallen")):
+			pr[1].call("track_rise", vi)
 			pr[1].visible = bool(pr[1].call("lie_dead", get_process_delta_time())) and absf(pr[1].position.x - cam_x) < CORPSE_CULL_M
 			continue
 		if not lying and rise < 0.0:
@@ -11155,6 +11158,7 @@ func _sync_downed() -> void:
 		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
 			c.position.z = CORPSE_Z
+		c.call("track_rise", vi, rise >= 0.0)
 
 ## Zaschnięta krew pod tułowiem (shader kałuży, `wet` = 0: matowa i ciemna). W geometrii mapy, jak kałuże — znika z mapą.
 ## `fed` (TRZOSEK_REST_PLAN.md T2): ciało je Trzosek — kałuża świeża (lśni), większa, pod brzuchem i bliżej płaszczyzny gry, w której stoi jedzący.

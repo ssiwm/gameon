@@ -132,6 +132,10 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 			(sm as ShaderMaterial).set_shader_parameter("mod", Vector4(MOD.r, MOD.g, MOD.b, 1.0))
 	_bake()
 	if mimic:
+		_spec = _spec.duplicate()
+		_spec["wounds"] = SPEC["mimik"]["wounds"]
+		_open_pins()
+		_wound_data()                                         # przy budowie, a nie przy pierwszej kuli
 		for sd in [-1.0, 1.0]:
 			var mi := make_glint(sd)
 			mi.visible = false
@@ -217,6 +221,8 @@ static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
 ## Mimik-zwłoki: połysk oczu w snopie i oddech po BREATH_AFTER s ciągłego światła; w ciemności wstrzymuje oddech i gasi połysk.
 func _process(delta: float) -> void:
 	step_mimic(delta)
+	if _pins != null and _pins.count() > 0:
+		_pins.step(delta, float((_spec["wounds"]["drip"] as Array)[2]))
 
 func step_mimic(delta: float) -> void:
 	if not mimic or _sk == null or rise_u >= 0.0:
@@ -434,7 +440,55 @@ func lie_dead(delta: float) -> bool:
 	elif sink > 0.0:
 		_tilt.position.y -= delta * FALL_SINK_M / CORPSE_SINK
 		_place_worn()                                    # sprzęt przy kościach zapada się razem z ciałem
+	_pins_place()                                        # co klatkę: strużka rośnie także na nieruchomym ciele
 	return true
+
+## Trafienia Mimika, który wstaje albo zginął na ziemi (widok, co klatkę): rana na ciele, które właśnie widać. Model wroga przejmuje je
+## razem z pozą (enemy3d.gd `take_corpse`).
+## `on`: to ciało widać jako wstające albo zabite. Potem trafienia bierze model wroga, a leżący przebrany ran nie ma. Na końcu, bo miejsca ran
+## idą do shadera w świecie, a widok ustawia głębię ciała dopiero po `rise`.
+func track_rise(info: Dictionary, on := true) -> void:
+	var seq := int(info.get("hit_seq", -1))
+	if _pins == null or seq < 0:
+		return
+	if on:
+		_track_wounds(info, seq)
+	elif _pins.count() > 0:
+		_clear_pins()
+	_hit_seen = seq
+	_pins_place()
+
+## Leżący ma głowę na końcu, a serwer daje strefę głowy z samej wysokości: kula w stopy, na samej górze niskiej strefy trafień, malowała ranę
+## na twarzy, 20 px dalej. Obrażenia i reakcja zostają z serwera. Trafiony w głowę po demaskacji ma `at` na wysokości stojącego.
+const LYING_HEAD := Vector2(12.0, 7.0)       ## px: głowa leżącego od środka ciała (we wszystkich ułożeniach) i jak daleko od niej trafienie jest jeszcze raną głowy
+const LYING_TOP := 6.0                       ## px: wyżej to już strefa stojącego (enemy_mimic.gd `LYING` ma 5 px)
+func _wound_zone(at: Vector2, zone: int) -> int:
+	if zone & HIT_HEAD == 0 or at.y < -LYING_TOP:
+		return zone
+	var head := -LYING_HEAD.x if absf(rotation.y) < 1.0 else LYING_HEAD.x      # tam leżała, gdy padła kula: dołączający widzi go już w połowie wstawania
+	return zone if absf(at.x - head) < LYING_HEAD.y else zone & ~HIT_HEAD
+
+## Ciało z ziemi stoi w pozie, zanim `track_rise` policzy rany, więc na nic nie czekają.
+func _late_waits() -> bool:
+	return false
+
+## Leży albo wstaje: punkt trafienia schodzi na najbliższą oś ciała, a nie na oś na tej samej wysokości.
+func _core_spot(at: Vector2, zone: int) -> Vector2:
+	if zone & HIT_HEAD or _sk == null:
+		return at
+	var to_px := (global_transform if is_inside_tree() else transform) * _transform_under(_sk, self)
+	var me := (global_transform if is_inside_tree() else transform).origin
+	var from := Vector2(at.x * WOUND_IN, -at.y)
+	var best := INF
+	var out := from
+	for c in CORE:
+		var a := (to_px * _gp(_b[c[0]]).origin - me) / PX
+		var b := (to_px * _gp(_b[c[1]]).origin - me) / PX
+		var p := Geometry2D.get_closest_point_to_segment(from, Vector2(a.x, a.y), Vector2(b.x, b.y))
+		if p.distance_squared_to(from) < best:
+			best = p.distance_squared_to(from)
+			out = p
+	return Vector2(out.x / WOUND_IN, -out.y)
 
 ## Obwódka i światło oczu wstającego — te same co u modelu wroga, który go zastąpi (enemy3d.gd `_human_glow`).
 func _rise_glow(since: float) -> void:
@@ -456,6 +510,7 @@ func _rise_glow(since: float) -> void:
 ## Koniec wstawania (widok przeszedł na model wroga) albo restart: znów leży bez przemiany.
 func end_rise() -> void:
 	fallen = false
+	_clear_pins()
 	_rise_glow(-1.0)
 	_eye_layer(pose_id == "downed")
 	morph_overlay(0.0)

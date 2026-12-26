@@ -14,7 +14,15 @@ const Char3D := preload("res://scripts/char3d.gd")
 const DT := 1.0 / 60.0
 
 var _fails := 0
+var _errors := Errors.new()
 var _e: Node3D
+
+## Błąd skryptu urywa część testu, więc bez tego test drukował PASS mimo pominiętych sprawdzeń.
+class Errors extends Logger:
+	var list: Array[String] = []
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor: bool, type: int, _trace: Array[ScriptBacktrace]) -> void:
+		if type == ErrorType.ERROR_TYPE_SCRIPT:
+			list.append("%s:%d %s %s %s" % [file, line, function, code, rationale])
 
 func _ok(cond: bool, msg: String) -> void:
 	print("[MIMIC-3D] %s  %s" % ["PASS" if cond else "FAIL", msg])
@@ -22,6 +30,7 @@ func _ok(cond: bool, msg: String) -> void:
 		_fails += 1
 
 func _initialize() -> void:
+	OS.add_logger(_errors)
 	_e = Enemy3D.new()
 	root.add_child(_e)
 	_e.set("life_seed", 11)
@@ -141,7 +150,7 @@ func _audit_disguise() -> void:
 	_polish(lit_sil == 0, "przebrany: bez sylwetki sil (świeci %d powierzchni)" % lit_sil)
 
 ## Zdemaskowany po przemianie (E2): błysk trafienia, `mod`, zanik i `flare` działają na całej postaci — materiał każdej powierzchni należy
-## do `_mats` (nakładka przemiany idzie w `next_pass`, nie na kopii materiału) i ma sylwetkę `sil > 0` jak inni wrogowie.
+## do `_mats` (przemianę prowadzą te same materiały) i ma sylwetkę `sil > 0` jak inni wrogowie.
 func _audit_revealed() -> void:
 	var surfaces := _body_surfaces()
 	var mats: Array = _e.get("_mats")
@@ -729,8 +738,8 @@ func _go() -> void:
 	var amount := float((mats[0] as ShaderMaterial).get_shader_parameter("amount")) if not mats.is_empty() else 0.0
 	var skin := false
 	for m in mats:
-		skin = skin or float((m as ShaderMaterial).get_shader_parameter("skin")) > 0.5
-	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: nakładka na skórze (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
+		skin = skin or int((m as ShaderMaterial).get_shader_parameter("mat_role")) == 1
+	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: sina skóra z żyłami w materiale skóry (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
 	var eye_s := ((_e.get("_eyes") as Array)[0] as Node3D).scale.x
 	_ok(eye_s > 1.7, "przemiana: oczy większe (×%.2f)" % eye_s)
 	_audit_revealed()
@@ -779,5 +788,6 @@ func _go() -> void:
 	_transitions()
 	_death()
 	_from_ground()
+	_ok(_errors.list.is_empty(), "bez błędów skryptu %s" % [_errors.list.slice(0, 3)])
 	print("[MIMIC-3D] %s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
