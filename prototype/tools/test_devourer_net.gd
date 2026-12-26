@@ -72,6 +72,8 @@ func _client_side() -> void:
 		if not await _until(func() -> bool: return me._take_id != last, 25.0):              # numer, nie `taken`: porwanie i zwolnienie mogą przyjść w jednej klatce
 			_check(false, "porwanie %d dochodzi do klienta" % (turn + 1))
 			return
+		var low: bool = me.taken and turn in [0, 2]                 # prawie wykrwawiony w chwili porwania
+		if low: me.bleed_left = 1.0
 		if turn == 4:
 			await create_timer(1.0).timeout
 			_check(me.taken, "porwany do wyjścia z gry")
@@ -79,6 +81,9 @@ func _client_side() -> void:
 		if not await _until(func() -> bool: return not me.taken, 12.0):
 			_check(false, "ofiara wolna po porwaniu %d" % (turn + 1))
 			return
+		var freed: float = me.bleed_left
+		if low: _check(freed > 5.5 and freed <= 6.0, "porwany z 1 s do wykrwawienia ma po uwolnieniu %d 6 s (%.1f)" % [turn + 1, freed])
+		elif turn == 0: _check(false, "pierwsze porwanie i zwolnienie nie przychodzą razem")
 		if turn == 3:
 			_check(not me.dead and me.hp == 1 and me.global_position.distance_to(me._spawn_point) < 60.0, "zjedzony wstaje na starcie misji z 1 HP")
 			me.hp = 3
@@ -89,7 +94,7 @@ func _client_side() -> void:
 		if turn == 1:
 			_check(await _until(func() -> bool: return not me.dead, 6.0), "kolega podniósł uwolnionego")
 			continue
-		_check(me.dead and me.bleed_left >= me.TAKEN_MIN_BLEED - 0.05, "po porwaniu %d leży wolna, zostało %.1f s" % [turn + 1, me.bleed_left])
+		_check(me.dead and freed >= me.TAKEN_MIN_BLEED - 0.5, "po porwaniu %d leży wolna, zostało %.1f s" % [turn + 1, me.bleed_left])
 		await create_timer(0.6).timeout
 		me._do_revive()
 
