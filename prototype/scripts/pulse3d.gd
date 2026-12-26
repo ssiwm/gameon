@@ -29,6 +29,8 @@ uniform float fade = 1.0;              // wygaszanie całości (koniec działani
 uniform float edge = 0.12;             // jasność stałego brzegu zasięgu
 uniform float depth_keep = 3.0;        // do tylu m od płaszczyzny gry (w głąb i ku kamerze) fala pełna,
 uniform float depth_gone = 9.0;        // od tylu — nic: las w głębi i grunt tuż przed kamerą nie mogą przyćmić pasa gry
+uniform float ground = 0.0;            // 1 — zapowiedź krzyku Kapłana: tylko powierzchnie, na których się stoi, z wyraźnym brzegiem (0: skaner i reszta bez zmian)
+uniform float feet = 0.0;              // z `ground`: wysokość stóp Kapłana (m, świat)
 uniform float lines = 0.0;             // linie „ekranu” w smudze za czołem (0 — bez; 1 dawało na przekroju skały wzór jak płyta winylowa)
 // Płaszczyzny zwrócone prosto do kamery (ściana tła, lico skały) dają okrąg jak w 2D — tam fala tylko przygasa; pełna zostaje na
 // podłodze, stropie, bokach i bryłach, gdzie łamie się w przestrzeni. Normalna z pochodnych odtworzonej pozycji.
@@ -42,6 +44,8 @@ void fragment() {
 	vec3 wp = (INV_VIEW_MATRIX * vec4(v.xyz / v.w, 1.0)).xyz;
 	float d = distance(wp, center);
 	float facing = facing_keep(wp);        // pochodne przed `discard` (po nim są niezdefiniowane)
+	vec3 gn = normalize(cross(dFdx(wp), dFdy(wp)));
+	gn *= sign(dot(gn, CAMERA_POSITION_WORLD - wp));
 	if (d > max_r + width * 2.0) {
 		discard;
 	}
@@ -59,7 +63,20 @@ void fragment() {
 	float e = (d - max_r) / 0.12;
 	float rim = edge * exp(-e * e);
 	ALBEDO = tint.rgb;
-	ALPHA = clamp((front * travel + 0.12 * tail * travel * ln + rim) * plane * tint.a * fade, 0.0, 1.0);
+	float glow = (front * travel + 0.12 * tail * travel * ln + rim) * plane;
+	if (ground > 0.0) {
+		// na ścianach fala robiła żółte zacieki, a samego Kapłana malowała na żółto; zostaje grunt poza nim: szeroki brzeg pola i słaby żar w środku
+		float h = wp.y - feet;
+		float body = smoothstep(0.10, 0.35, h) * (1.0 - smoothstep(1.3, 1.7, distance(wp.xz, center.xz)));      // jego ręce i szata; grunt pod stopami zostaje
+		float deep = abs(wp.z - center.z);
+		// w pasie gry świecą też pomosty nad nim na każdej wysokości (krzyk ogłusza i tam), a w głębi tylko grunt: bez półek skalnych i belek stropu
+		float high = smoothstep(1.2, 1.8, h) * smoothstep(0.9, 1.4, deep);
+		float keep = smoothstep(0.62, 0.86, gn.y) * (1.0 - body) * (1.0 - high) * (1.0 - smoothstep(depth_keep, depth_gone, deep));
+		float o = (d - max_r) / 0.22;
+		float ring = exp(-o * o) + 0.22 * smoothstep(0.55, 1.0, d / max_r) * step(d, max_r);
+		glow = mix(glow, (0.30 * front + ring * edge) * keep, ground);
+	}
+	ALPHA = clamp(glow * tint.a * fade, 0.0, 1.0);
 }
 """
 

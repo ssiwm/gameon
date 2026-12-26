@@ -132,7 +132,7 @@ const VOICE := {
 	# Podsłuchacz (raport Podsluchacz-AAA, etap 5): usłyszał i wdech to ostrzeżenia, więc nie giną w strzelaninie; oddech czuwania to tło
 	"podsluchacz_alarm": [88, 2, 0], "podsluchacz_inhale": [87, 2, 0], "podsluchacz_catch": [87, 2, 0], "podsluchacz_field": [58, 2, 90],
 	"podsluchacz_hurt": [48, 2, 250], "podsluchacz_death": [50, 2, 0], "podsluchacz_listen": [24, 2, 700],
-	"podsluchacz_scream": [88, 2, 0], "kaplan_scream": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
+	"podsluchacz_scream": [88, 2, 0], "zerca_warn": [44, 1, 2500], "zyla_": [86, 2, 0], "leech_": [86, 2, 0],
 	# Żyła (Etap 5, Zyla-AAA.md): fazy, śmierć, oślepienie i zapowiedzi ataków nigdy nie giną w strzelaninie ani pod rozbryzgiem kwasu; ból z odstępem
 	"zyla_phase3": [98, 1, 0], "zyla_death": [96, 1, 0], "zyla_phase2": [92, 1, 0], "zyla_stun": [92, 1, 0],
 	"zyla_emerge": [90, 1, 0], "zyla_emerge_warn": [90, 1, 0], "zyla_lash_windup": [90, 1, 0], "zyla_sweep_windup": [90, 1, 0], "zyla_spit_windup": [88, 1, 0],
@@ -147,10 +147,21 @@ const VOICE := {
 	"rzeznik_fall": [62, 2, 0], "rzeznik_skid": [60, 2, 0], "rzeznik_leap": [60, 2, 0], "rzeznik_recover": [52, 2, 0],
 	"wolek_": [50, 2, 100], "slepiec_": [46, 2, 100], "trzosek_death": [44, 3, 60], "trzosek_attack": [42, 3, 80],
 	# Ślepiec (raport Slepiec-AAA S1–S4): start szarży to sygnał do zejścia z drogi, więc nie ginie w strzelaninie; zamach nad krokami i łuskami; ból
-	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu Mimikowi,
-	# Kapłanowi, Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
+	# najwyżej raz na 0,6 s (M-83 trafia 10 razy na sekundę); wrzask i zamach ponad limit zostają u najbliższych; klik nasłuchu to tło. Osobne rodziny mają osobne limity: nie zabierają głosu
+	# Podsłuchaczowi ani Żercy, którzy używają `slepiec_attack`, `slepiec_death` i `slepiec_sleep`
 	"slepiec_rush": [86, 3, 0, true], "slepiec_swing": [58, 3, 0, true], "slepiec_claw": [52, 2, 60], "slepiec_hurt": [47, 1, 600], "slepiec_click": [34, 2, 250],
 	"slepiec_step": [31, 4, 40],
+	# Mimik (raport Mimik-AAA etap 5): przemiana, zryw i chwyt mówią, kogo i kiedy ratować, więc nie giną w strzelaninie; ból jak u Ślepca. Prefiks
+	# obejmuje odmianę `_f`, ale limit każda rodzina ma swój
+	"mimik_reveal": [88, 3, 0, true], "mimik_grab": [88, 3, 0, true], "mimik_lope": [86, 2, 0, true], "mimik_swing": [58, 3, 0, true], "mimik_claw": [52, 3, 0, true],
+	"mimik_hurt": [47, 1, 600], "mimik_death": [50, 3, 0, true],
+	# Kapłan (raport Kaplan-AAA etap 4): wdech mówi „uciekaj”, zaśpiew „strzelaj”, zawołanie i złamany zaśpiew, jak to się skończyło — nie giną w strzelaninie;
+	# przy dwóch Kapłanach zapowiedzi zostają u bliższego. Szept leczenia nad głosami watahy, pod strzałami; ból najwyżej raz na 0,7 s, kroki to tło
+	"kaplan_scream": [88, 2, 0], "kaplan_inhale": [87, 2, 0, true], "kaplan_chant": [86, 2, 0, true], "kaplan_break": [84, 2, 0], "kaplan_call": [84, 2, 0], "kaplan_death": [84, 2, 0],
+	"kaplan_swing": [66, 2, 0, true], "kaplan_alert": [58, 2, 0], "kaplan_claw": [56, 2, 60], "kaplan_hurt": [48, 1, 700], "kaplan_heal": [58, 2, 0], "kaplan_step": [31, 3, 60],
+	# Łupacz (raport Lupacz-AAA etap 3): zamach to sygnał do uniku, więc nad łuskami i krokami; ból najwyżej raz na 0,6 s; kroki to tło,
+	# bez odstępu: w kłusie i zrywie dwie łapy stają co 17–21 ms, a odstęp gubił drugą z pary
+	"lupacz_swing": [58, 2, 0, true], "lupacz_hurt": [47, 1, 600], "lupacz_sniff": [40, 2, 300], "lupacz_step": [31, 6, 0],
 	# kłapnięcie (raport Trzosek-AAA S2–S3): zęby w ciele mówią, że to gracz oberwał — nad krokami i łuskami; warkot grupy najwyżej dwoma głosami
 	"trzosek_bite": [56, 2, 60], "trzosek_snap": [43, 2, 60], "trzosek_growl": [41, 2, 400],
 	# łapy w biegu (S1): para wilków to ok. 12 uderzeń na sekundę, więc najwyżej 4 głosy i odstęp; nad krokami graczy, pod kłapnięciem
@@ -770,10 +781,10 @@ func gap_ok(fam: String) -> bool:
 	return int(v[2]) <= 0 or int(v[0]) >= 90 or Time.get_ticks_msec() - int(_last_ms.get(fam, -100000)) >= int(v[2])
 
 
-## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy).
-func owner_plays(fam: String, owner_id: int) -> bool:
+## Czy z rodziny `fam` słychać głos tego wroga (gasnący się nie liczy). `within`: po tylu sekundach próbki został już tylko cichy ogon pogłosu.
+func owner_plays(fam: String, owner_id: int, within := INF) -> bool:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade"):
+		if n.playing and n.get_meta("fam", "") == fam and int(n.get_meta("owner", 0)) == owner_id and not n.has_meta("fade") and n.get_playback_position() < within:
 			return true
 	return false
 
@@ -790,10 +801,16 @@ func hand_over(fam: String, from_id: int, to_id: int, pos: Vector2) -> void:
 
 ## Wycisza grające głosy pozycyjne rodziny `fam` (przerwana zapowiedź bossa): krótko, bez trzasku uciętej próbki.
 ## `owner_id` (id wroga z `play_variant_at`): tylko jego głosy, drugi osobnik tego rodzaju gra dalej; 0 — cała rodzina.
+## Głos, który już gaśnie wolniej, przechodzi na szybsze wyciszenie.
 func fade_voices(fam: String, secs := 0.08, owner_id := 0) -> void:
 	for n: AudioStreamPlayer2D in _pos_pool:
-		if not n.playing or n.get_meta("fam", "") != fam or n.has_meta("fade") or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
+		if not n.playing or n.get_meta("fam", "") != fam or (owner_id != 0 and int(n.get_meta("owner", 0)) != owner_id):
 			continue
+		var end := Time.get_ticks_msec() + int(secs * 1000.0)
+		if n.has_meta("fade") and end >= int(n.get_meta("fade_end", 0)):
+			continue                              # już gaśnie co najmniej tak szybko
+		_kill_fade(n)
+		n.set_meta("fade_end", end)
 		var tw := create_tween()
 		n.set_meta("fade", tw)
 		tw.tween_property(n, "volume_db", n.volume_db - 40.0, secs)
@@ -913,11 +930,11 @@ func _emit_at(key: String, place: Array, bus: String, vol_db: float, pitch: floa
 
 
 func play_variant_at(base: String, count: int, pos: Vector2, bus: String = BUS_WORLD,
-		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0) -> void:
+		vol_db := 0.0, pitch := 1.0, pitch_jitter := 0.06, owner_id := 0, from := 0.0) -> void:
 	if variant(base, count) < 0:
 		return
 	play_at(pick(base, count), pos, bus, vol_db + randf_range(-1.0, 1.0),
-		pitch + randf_range(-pitch_jitter, pitch_jitter), true, 0.0, owner_id)
+		pitch + randf_range(-pitch_jitter, pitch_jitter), true, from, owner_id)
 
 
 ## --- powierzchnie pod stopami -------------------------------------------
@@ -2020,7 +2037,7 @@ func music_cue(key: String) -> void:
 func _duck_under_stalker() -> void:
 	var top := -1
 	for q in _pos_pool:
-		if q.playing and q.bus == BUS_STALKER:
+		if q.playing and String(q.get_meta("bus", BUS_WORLD)) == BUS_STALKER:      # nie `q.bus`: za ścianą głos gra na szynie zasłonięcia (`_tier_bus`)
 			top = maxi(top, int(q.get_meta("prio", 40)))
 	for q in _pool:
 		if q.playing and q.bus == BUS_STALKER:

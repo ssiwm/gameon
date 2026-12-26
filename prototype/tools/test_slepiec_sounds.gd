@@ -1,7 +1,7 @@
 extends SceneTree
 ## Ślepiec: własny dźwięk każdego zamiaru (raport Slepiec-AAA etap 5, S1–S4; enemy_defs.gd `voice`, enemy_blind.gd `present` i `speak`, enemy_fx.gd `claws`).
 ## Dane: warianty, napisy z tłumaczeniem i priorytety, zamach innym głosem niż zapowiedź szarży i innym widmem. Zdarzenia: nasłuch, zapowiedź, start szarży,
-## zamach w tempie trudności, pazury w chwili ciosu, ból, krok — u hosta i u klienta z samych migawek. Jedno gardło: przerwany głos cichnie. Mimik, Kapłan,
+## zamach w tempie trudności, pazury w chwili ciosu, ból, krok — u hosta i u klienta z samych migawek. Jedno gardło: przerwany głos cichnie.
 ## Podsłuchacz, Żerca i Skoczek: rodziny i limity bez zmian.
 ##   godot --headless --path prototype -s tools/test_slepiec_sounds.gd     → ostatni wiersz: [SLEPIEC-SOUNDS] PASS / FAIL
 const DT := 1.0 / 60.0
@@ -173,7 +173,7 @@ func _data() -> void:
 		if not A.Manifest.CAPTIONS.has(fam) or not pl.contains("\"%s\",\"[" % A.Manifest.CAPTIONS[fam][0]):
 			bad.append("%s: brak napisu albo tłumaczenia" % fam)
 		if A._voice(fam + "_1") == A._voice("slepiec_attack_1"):
-			bad.append("%s: wspólny limit z Mimikiem i Kapłanem" % fam)
+			bad.append("%s: wspólny limit z zapowiedzią szarży" % fam)
 	_ok(bad.is_empty(), "dane: głosy, warianty, napisy z tłumaczeniem i własne limity %s" % [bad])
 	_ok(int(A._voice("slepiec_rush_1")[0]) > int(A._voice("m83_shot_1")[0]) and int(A._voice("slepiec_swing_1")[0]) > int(A._voice("slepiec_step_1")[0]),
 		"dane: start szarży ważniejszy od strzałów, zamach od kroków")
@@ -675,7 +675,7 @@ func _owner_plays(e: Node, fam: String) -> bool:
 
 ## Wrogowie, którzy pożyczają głosy Ślepca: te same rodziny, wysokości i limity, a jego klik i kroki nie zabierają im głosu.
 func _others() -> void:
-	var want := {"mimik": {"attack": ["slepiec_attack", 2, -4.0, 1.2], "death": ["slepiec_death", 2, -3.0, 1.2]}, "kaplan": {"attack": ["slepiec_attack", 2, -3.0, 0.8]},
+	var want := {
 		"podsluchacz": {"sleep": ["slepiec_sleep", 3, -6.0, 1.25]}}
 	var bad: Array = []
 	for k in want:
@@ -692,5 +692,5 @@ func _others() -> void:
 	A._last_ms.clear()
 	A.play_variant_at("slepiec_attack", 2, Vector2.ZERO)
 	A.play_variant_at("slepiec_death", 2, Vector2.ZERO)
-	_ok(_heard().has("slepiec_attack") and _heard().has("slepiec_death"), "komplet głosów Ślepca nie wycina głosu Mimika i Kapłana: %s" % [_heard()])
+	_ok(_heard().has("slepiec_attack") and _heard().has("slepiec_death"), "komplet głosów Ślepca nie wycina pożyczonych głosów: %s" % [_heard()])
 	_quiet()
