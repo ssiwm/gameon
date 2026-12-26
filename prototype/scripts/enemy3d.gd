@@ -2882,6 +2882,9 @@ const DRAG_DROP := 0.28                    ## m: biodra niżej, na ugiętych nog
 const DRAG_TUG := 0.035                    ## m: szarpnięcie bioder w tył co krok
 const HOLD_FOLLOW := 130.0                 ## px/s: najszybsze przejście dłoni do innego miejsca w trakcie chwytu
 const HOLD_LEAD := 0.34                    ## s przed kontaktem, w których dłonie idą ku ofierze (`_hold_step`)
+const HOLD_RUSH := 12.0                     ## 1/s: najszybsze sięganie, gdy do kontaktu zostało mało czasu (`_hold_pace`)
+const HOLD_TURNED := 0.04                   ## s przed kontaktem, w których Mimik stoi już przodem do ofiary
+const HOLD_TURN_MAX := 34.0                 ## 1/s: najszybszy obrót ku niej (pół obrotu w 0,06 s)
 const HOLD_BODY := 0.24                    ## m od środka ofiary, w których kończą się nadgarstki (palce na jej tułowiu)
 const HOLD_DIE := 0.3                      ## s po śmierci w chwycie: wydłużone ręce wracają do długości po przemianie
 const HOLD_SKEW := 0.17                      ## m: o tyle prawa dłoń trzyma wyżej, a lewa niżej
@@ -4218,6 +4221,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				tt = TURN_TIME                         # w walce nie szuka już uchem: cios ma iść tam, gdzie patrzy (enemy_blind.gd AIM_LOCK)
 			elif _blind != null and _blind.mind == BlindMotion.Mind.COIL:
 				tt = BlindMotion.COIL_TURN             # zdąży stanąć przodem, zanim ruszy
+			elif _spec.has("hold_sp") and anim == "windup" and _hold_to.is_finite():
+				# wstał tyłem do ofiary: przodem do niej, zanim padną obrażenia
+				tt = 2.0 / _hold_pace(absf((-1.0 if flip else 1.0) - _face), _motion_remaining - HOLD_TURNED, delta, 2.0 / TURN_TIME, HOLD_TURN_MAX)
 			if _dead and _let_go != 0.0:
 				tt = LET_GO_TURN
 			var goal := -1.0 if flip else 1.0
@@ -4663,12 +4669,19 @@ func _hold_step(delta: float, anim: String) -> void:
 	if absf(side) <= 0.1:                          # ofiara dokładnie w nim: serwer zostawia zwrot (enemy_mimic.gd `_begin_grab`)
 		side = 1.0 if _face >= 0.0 else -1.0
 	var facing := smoothstep(0.2, 0.8, _sk.global_basis.x.normalized().x * signf(side)) if _sk != null else 0.0
-	_hold_face = move_toward(_hold_face, facing, delta * (14.0 if facing < _hold_face else 5.0)) if _hold_w > 0.0 else facing
-	_hold_w = move_toward(_hold_w, goal, delta * 4.5)
+	var left := _motion_remaining if anim == "windup" and _hold_to.is_finite() else INF      # wstał z ziemi: ofiarę zna dopiero 0,15 s przed kontaktem
+	_hold_face = move_toward(_hold_face, facing, delta * (14.0 if facing < _hold_face else _hold_pace(1.0 - _hold_face, left, delta, 5.0))) if _hold_w > 0.0 else facing
+	_hold_w = move_toward(_hold_w, goal, delta * _hold_pace(1.0 - _hold_w, left, delta, 4.5))
 	if _hold_new and held:                         # model powstał w trakcie chwytu (dołączający): od pierwszej klatki trzyma
 		_hold_w = goal
 		_hold_face = 1.0
 	_hold_new = false
+
+## Tempo (1/s) sięgania i obrotu: zwykle `base`, a gdy do kontaktu zostało mniej czasu — takie, żeby dłonie były na ofierze razem z obrażeniami.
+## Gdy trzeba by szybciej niż `most` (ofiara zmieniona tuż przed kontaktem), zostaje `base`: lepiej spóźnić się o 0,1 s niż przeskoczyć.
+static func _hold_pace(rest: float, left: float, delta: float, base: float, most := HOLD_RUSH) -> float:
+	var need := rest / maxf(left, delta)
+	return maxf(need, base) if need <= most else base
 
 func _hold_pose(p: Dictionary) -> void:
 	var gap := (absf(_hold_at.x) * PX - HOLD_BODY) / _scale

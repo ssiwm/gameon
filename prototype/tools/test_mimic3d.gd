@@ -420,6 +420,38 @@ func _tip(side: String) -> Vector3:
 		out += sk.global_transform * sk.get_bone_global_pose(sk.find_bone(sk.get_bone_name((_e.get("_b") as Dictionary)[side + "Hand"]) + f)).origin - _e.global_position
 	return out / 3.0
 
+## Trzymanie przez 0,5 s od klatki obrażeń (t = 0, już policzona): czy palce obu rąk są na tułowiu ofiary. Cios zaczął się wcześniej, więc bez `strike`.
+func _held_on(fps: int, px: float) -> Array:
+	var off := []
+	for i in fps / 2:
+		if i > 0:
+			_steps(fps, float(i - 1) / fps, float(i) / fps, 9.0, func(t: float) -> Dictionary:
+				var s := _seize(px, 9.0, t)
+				s.erase("strike")
+				return s)
+		for side in ["Right", "Left"]:
+			var p := _tip(side)
+			var gap := (px * PX_M - p.x) * signf(px)
+			if gap < -0.1 or gap > (0.25 if i < 3 else 0.22) or absf(p.z) > 0.2 or p.y < 0.8 or p.y > 1.65:      # ciało kończy jeszcze wypad: 0,3 px w pierwszych klatkach
+				off.append("%d px, %s, %d kl./s, klatka %d: %.2f m od osi, wysokość %.2f, bok %.2f" % [int(px), side, fps, i, gap, p.y, p.z])
+	return off
+
+## Nowy model, który przejął pozę ciała kończącego wstawanie (view3d.gd: `Corpse3D.rise`, `take_corpse`), przodem w prawo.
+func _risen(dt: float) -> Node3D:
+	var c: Node3D = preload("res://scripts/corpse3d.gd").new()
+	root.add_child(c)
+	c.build("tech", "side", 11, 1.0, true)
+	c.set_process(false)
+	c.rise(1.0 - dt / 0.75, 0.75 - dt)
+	_e.free()
+	_e = Enemy3D.new()
+	root.add_child(_e)
+	_e.set("life_seed", 11)
+	_e.set("model_path", c.model_path)
+	_e.setup("mimik")
+	_e.take_corpse(c, 1.0)
+	return c
+
 ## Przejścia chwytu klatka po klatce (runda 1 krytyka etapu 3): dłonie i łokcie bez skoku, palce na ofierze, zapowiedź jak w grze (przemiana 0,9 s).
 func _transitions() -> void:
 	var bad := []
@@ -486,14 +518,23 @@ func _transitions() -> void:
 	for px: float in [12.0, -12.0, 20.0, 26.0, -26.0]:
 		_run_since(0.3, 5.0)
 		_steps(60, -0.9, 0.0, 0.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
-		for i in 30:
-			_steps(60, i * DT, (i + 1) * DT, 9.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t))
-			for side in ["Right", "Left"]:
-				var p := _tip(side)
-				var gap := (px * PX_M - p.x) * signf(px)
-				if gap < -0.1 or gap > 0.22 or absf(p.z) > 0.2 or p.y < 0.8 or p.y > 1.65:
-					off.append("%d px, %s, klatka %d: %.2f m od osi, wysokość %.2f, bok %.2f" % [int(px), side, i, gap, p.y, p.z])
-	_ok(off.is_empty(), "chwyt: dłonie na tułowiu ofiary, 0–26 px, oba zwroty %s" % str(off.slice(0, 4)))
+		off.append_array(_held_on(60, px))
+	_ok(off.is_empty(), "chwyt: dłonie na tułowiu ofiary od klatki obrażeń, 0–26 px, oba zwroty %s" % str(off.slice(0, 4)))
+	# wstał ze zwłok: ofiarę zna dopiero 0,15 s przed kontaktem, a bywa za jego plecami (runda 3 krytyka etapu 3)
+	off = []
+	bad = []
+	for fps: int in [30, 60, 120]:
+		for px: float in [12.0, -12.0, 26.0, -26.0]:
+			var c := _risen(1.0 / fps)
+			var r := _steps(fps, -float(floori(0.15 * fps + 0.001) + 1) / fps, 0.0, -1.0, func(t: float) -> Dictionary: return _seize(px, 9.0, t).merged({"from_corpse": true}, true))
+			off.append_array(_held_on(fps, px))
+			c.free()
+			print("[MIMIC-3D]       po wstaniu ze zwłok, %d px, %d kl./s: do %.1f px na 1/60 s" % [int(px), fps, float(r[0]) * fps / 60.0])
+			if float(r[0]) > _limit(fps) * (1.8 if px < 0.0 else 1.0):      # za plecami: razem z obrotem całego ciała
+				bad.append("%d px, %d kl./s: %.1f px, %s" % [int(px), fps, r[0], r[1]])
+	_fresh()
+	_ok(off.is_empty(), "wstał ze zwłok: dłonie na ofierze od klatki obrażeń, z przodu i za plecami %s" % str(off.slice(0, 4)))
+	_ok(bad.is_empty(), "wstał ze zwłok: dłonie i łokcie bez skoku %s" % str(bad.slice(0, 4)))
 	# zapowiedź chwytu (przemiana) z ofiarą tuż przy nim i daleko: obie dłonie nisko, żadna nie wchodzi nad hełm jak w zwykłym ciosie
 	var high := 0.0
 	var reach := {}
