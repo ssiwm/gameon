@@ -49,10 +49,10 @@ func _finish() -> void:
 func _team() -> Array:
 	return get_tree().get_nodes_in_group("players").filter(func(p: Node) -> bool: return not p.is_queued_for_deletion())
 
-## Szansa (%) na zestaw z rodzajem `kind` w 1.2 po kwadransie i jednym upadku, przy drużynie takiej jak teraz.
+## Szansa (%) na zestaw z rodzajem `kind` w 1.2 po kwadransie i jednym upadku, przy drużynie takiej jak teraz i bez innej elity na mapie.
 func _odds(kind: String) -> float:
 	var ctx: Dictionary = Director.build_ctx()
-	ctx.merge({"time": 900.0, "downs": 1, "tension": 0.5}, true)
+	ctx.merge({"time": 900.0, "downs": 1, "tension": 0.5, "elites": 0}, true)      # bez elit z mapy: zajmują jedyne miejsce
 	var table: Array = Director.groups_for("z1_m2")
 	var odds: Array = Director.group_odds(table, ctx)
 	var sum := 0.0
