@@ -13166,7 +13166,8 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	var moved := step.length()
 	if fresh:
 		rest = Vector3.ZERO                                          # restart misji: od razu u siebie
-		for k in ["moth_glow", "moth_glass"]: st.erase(k)
+		st.erase("moth_glow")
+		e.set("moth_lamp", Vector4.ZERO)
 		e.set("moth_snap", true)
 	elif moved > maxf(MOTH_JUMP_PX * minf(frames, 1.5), fly) * PX:
 		rest = rest - step if moved < 4.0 else Vector3.ZERO
@@ -13179,16 +13180,18 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	var there := on and (rode or left < MOTH_TOUCH)
 	_moth_layer(e, st, there)
 	# światło szkła, na którym siedzi: gaśnie z żarówką, a z odległością w shaderze
-	var glow := move_toward(float(st.get("moth_glow", 0.0)), 1.0 if on and bool(src._beh.lamp_lit(p)) else 0.0, dt / MOTH_GLOW_S)
-	st["moth_glow"] = glow
+	if on or st.has("moth_glow"):
+		var glow := move_toward(float(st.get("moth_glow", 0.0)), 1.0 if on and bool(src._beh.lamp_lit(p)) else 0.0, dt / MOTH_GLOW_S)
+		var glass: Vector3 = base if on else st["moth_glass"]
+		e.set("moth_lamp", Vector4(glass.x, glass.y, glass.z, glow))
+		if on or glow > 0.0: st["moth_glow"] = glow
+		else: st.erase("moth_glow")
 	if on:
 		st["moth_glass"] = base
 		e.set("moth_lamp_col", src._beh.lamp_color(p))
 		if there:
 			if not _moth_seats.has(p): _moth_seats[p] = []
 			(_moth_seats[p] as Array).append(PackedFloat32Array([shade.x, shade.y, shade.z, float(e.get("wing_deg")), own]))
-	var glass: Vector3 = st.get("moth_glass", Vector3.ZERO)
-	e.set("moth_lamp", Vector4(glass.x, glass.y, glass.z, glow))
 	e.set("moth_up", up if there else Vector3.ZERO)
 	e.set("moth_sit", sit * (1.0 - smoothstep(MOTH_TOUCH * 0.4, MOTH_TOUCH, left)) if there else 0.0)
 	return goal + rest

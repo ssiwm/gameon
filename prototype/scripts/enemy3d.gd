@@ -1029,6 +1029,7 @@ var _last_flip := false
 var ground_profile: Dictionary = {}
 var moth_lamp := Vector4.ZERO              ## latarka, na której Ćma siedzi: środek szkła w świecie i siła 0..1 (view3d.gd `_moth_place`)
 var moth_lamp_col := Color.WHITE
+var _lamp_on := false                      ## shader ma jeszcze zapalone szkło
 var wing_deg := 0.0                        ## kąt skrzydeł Ćmy w tej klatce (cień w snopie, moth_shade.gd)
 var heed := Vector3.ZERO                   ## z view3d (enemy.gd `view_info["heed"]`): (dx, dy) px do „prawie usłyszanego" hałasu, z = 1 póki śpiący nasłuchuje
 ## Śledzenie celu głową w walce (przegląd Kapłana 2026-12-18, E5; SPEC `track`: [oczy px nad stopami, cel px nad stopami celu, ° w bok,
@@ -6830,8 +6831,10 @@ func _pose_deform(delta: float, anim: String, fr: float, nfr: int, loop: bool) -
 			_wing_ph = fmod(_wing_ph + delta * (WING_HZ_FAST if _sp != 0 else WING_HZ) * lerpf(0.86, 1.14, _moth_own[1]), 1.0)
 			wing_deg = _moth_wing(anim)
 			prm["wing"] = wing_deg
-			prm["lamp"] = Vector4(moth_lamp.x, moth_lamp.y, moth_lamp.z, moth_lamp.w * MOTH_LAMP)
-			prm["lamp_col"] = moth_lamp_col
+			if moth_lamp.w > 0.0 or _lamp_on:
+				_lamp_on = moth_lamp.w > 0.0
+				prm["lamp"] = Vector4(moth_lamp.x, moth_lamp.y, moth_lamp.z, moth_lamp.w * MOTH_LAMP)
+				prm["lamp_col"] = moth_lamp_col
 			# wisi brzuchem do stropu pod górną krawędzią ramki (sleep) albo leci pośrodku ramki; obrót przy pobudce prowadzi `_moth_aim`
 			_moth_c = lerpf(fh * 0.5, fh - MOTH_BELLY * _scale, smoothstep(0.0, 1.0, _inv_w))
 			_moth_aim(delta)
