@@ -476,9 +476,17 @@ func _spawn_roamer(n: String, kind: String, pos: Vector2, hunt_at: Vector2, entr
 	elif not state.is_empty():
 		e.hp = state.hp             # pierwsza migawka wędrowca: istniejąca rana nie odtwarza trafienia
 		e._sync(pos, state.hp, state.active, true, state.winding, state.sp, state.ai, state.face,
-			state.windup_remaining, state.windup_duration, state.grounded)
+			state.windup_remaining, state.windup_duration, state.grounded, int(state.get("beh_bits", -1)))
 		if state.has("swipe_recovery"):
 			e._beh.recovery_left = float(state.swipe_recovery)
+
+## Stan wędrowca dla dołączającego. DEFS `join_bits`: także bity zachowania (płyty Łupacza od pierwszej klatki, inaczej rozbita lampa zapalała się i gasła).
+static func roamer_state(e: Node2D) -> Dictionary:
+	var state: Dictionary = e.view_info()
+	state.merge({"hp": e.hp, "active": e.active, "face": e._facing}, true)
+	if bool(e._def.get("join_bits", false)):
+		state["beh_bits"] = e._beh.net_bits()
+	return state
 
 ## Dołączający dostaje żywych wędrowców po wczytaniu mapy i wykopu, także w połowie wychodzenia ze skały.
 func send_roamers_to(peer_id: int) -> void:
@@ -489,8 +497,7 @@ func send_roamers_to(peer_id: int) -> void:
 		var e = lvl.get_node_or_null(n)
 		if e == null or e.is_queued_for_deletion() or not e.alive:
 			continue
-		var state: Dictionary = e.view_info()
-		state.merge({"hp": e.hp, "active": e.active, "face": e._facing}, true)
+		var state := roamer_state(e)
 		_spawn_roamer.rpc_id(peer_id, n, e.kind, e.global_position, e._last_known,
 			e._facing if state.has("burrow_time") else 0.0, state, bool(state.get("leader", false)))
 

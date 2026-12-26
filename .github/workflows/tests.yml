@@ -505,6 +505,11 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_kaplan.gd -- --host --nobot --mission=z1_m1 --view3dheadless --port=24931 2>&1 | tee kaplan.log
           grep -a "\[KAPLAN\] PASS$" kaplan.log
           ! grep -a "SCRIPT ERROR" kaplan.log
+      - name: Dźwięki Łupacza — zamach, węszenie, ból i kroki u hosta i klienta (test_lupacz_sounds.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_lupacz_sounds.gd 2>&1 | tee lupacz_sounds.log
+          grep -a "\[LUPACZ-SOUNDS\] PASS$" lupacz_sounds.log
+          ! grep -a "SCRIPT ERROR" lupacz_sounds.log
       - name: Skóra Żyły — rany faz na skórze, dołączający, puls, oczy (test_vein_skin.gd)
         run: |
           godot --headless --path prototype -s tools/test_vein_skin.gd 2>&1 | tee vein_skin.log

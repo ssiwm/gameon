@@ -1516,6 +1516,8 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	# (9–18 ms), a wspólny materiał (`_burst_material`) trzyma go do końca sesji — pierwszy pyłek przy ciosie w rój ćm nie zacina klatki
 	for sh in [false, true]:
 		spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "shaded": sh})
+	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "streak"})      # iskry z płyty Łupacza
+	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "gore", "shaded": true})      # bryzgi z jego brzucha
 	if spread:
 		_warm_stage = 0
 		_warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
@@ -2311,6 +2313,8 @@ func _sync_enemies(delta: float) -> void:
 		var alive: bool = bool(info["alive"])
 		var winding: bool = bool(info["winding"])
 		if bool(st["alive"]) and not alive:
+			if info.has("shell"):
+				e.call("plates_now", info)                                 # Łupacz: wybuch rozbija płyty i zabija w tej samej chwili
 			# upadek od strony zabójczego trafienia; zabity w powietrzu albo pod sufitem spada na grunt (enemy3d.gd `die`)
 			e.call("die", float(info.get("hit_from", 0)), corpse_drop(src, body.global_position if body != null else src.global_position), float(st["vy"]))
 			if bool(info.get("gone", false)):
@@ -2371,6 +2375,8 @@ func _sync_enemies(delta: float) -> void:
 			if alive and near and not show and e.visible and e.call("fades") and e.call("ghost_fade", enemy_dt):
 				continue                                                       # rozpływa się w mroku tam, gdzie go widziano (ST2.4; Żerca po posiłku: raport Zerca-AAA O8)
 			e.visible = false
+			if alive and bool(info.get("hidden", false)) and String(info["kind"]) == "lupacz":
+				e.call("burrow_gone")
 			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
@@ -3395,9 +3401,9 @@ func burst_nodes() -> int:
 	return _burst_busy.size() + _burst_free.size()
 
 ## Wołane z `Vfx.burst_fx`: jednorazowy wybuch cząsteczek w scenie (billboardy, rozrzut w płaszczyźnie gry); opis w `cfg` — patrz vfx.gd.
-## Poza polami z vfx.gd: `mesh` — "chip" (kanciasta bryłka) / "splinter" (drzazga): cieniowane bryły koziołkujące w płaszczyźnie gry,
+## Poza polami z vfx.gd: `mesh` — "chip" (kanciasta bryłka) / "splinter" (drzazga): cieniowane bryły koziołkujące w płaszczyźnie gry, "streak" — iskra w kresce,
 ## `smin`/`smax` to wtedy mnożnik ich rozmiaru; `fade` — kolor gaśnie do przezroczystego przez całe życie (pył); `box` — pół wymiarów
-## prostokąta emisji w px (pył z pasa stropu).
+## prostokąta emisji w px (pył z pasa stropu); `z` — odległość ku kamerze w m (domyślnie 0,2: przed postacią).
 func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	if _world == null or not is_instance_valid(_world):
 		return
@@ -3417,6 +3423,7 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	var kind := String(cfg.get("mesh", ""))
 	var solid := kind == "chip" or kind == "splinter"
 	var gore := kind == "gore"               # bryzg krwi: w płaszczyźnie gry, wydłużony wzdłuż lotu
+	var streak := kind == "streak"           # iskra: świecąca kreska wzdłuż lotu
 	var p := _burst_node()
 	p.explosiveness = float(cfg.get("explosiveness", 0.95))
 	p.amount = maxi(1, int(cfg.get("amount", 8)))
@@ -3426,12 +3433,12 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 	p.initial_velocity_min = float(cfg.get("vmin", 20.0)) * PX
 	p.initial_velocity_max = float(cfg.get("vmax", 60.0)) * PX
 	p.gravity = Vector3(grav.x * PX, -grav.y * PX, 0.0)
-	var sk := 1.0 if solid or gore else Vfx.BLOB_SCALE
+	var sk := 1.0 if solid or gore or streak else Vfx.BLOB_SCALE
 	p.scale_amount_min = float(cfg.get("smin", 1.0)) * sk
 	p.scale_amount_max = float(cfg.get("smax", 1.0)) * sk
 	p.color = cfg.get("color", Color.WHITE)
-	p.particle_flag_disable_z = solid or gore
-	p.particle_flag_align_y = gore
+	p.particle_flag_disable_z = solid or gore or streak
+	p.particle_flag_align_y = gore or streak
 	p.anim_offset_max = 1.0 if gore else 0.0
 	p.angle_min = 0.0
 	p.angle_max = 360.0 if solid else 0.0
@@ -3454,10 +3461,11 @@ func spawn_burst(pos: Vector2, cfg: Dictionary) -> void:
 		q.material = fm
 		p.mesh = q
 	elif gore:
-		p.mesh = _gore_mesh(_leech_floor(pos.x), Vector2(0.10, 0.30))
+		var pool_y := _leech_floor(pos.x)
+		p.mesh = _gore_mesh(pool_y, Vector2(0.10, 0.30)) if pool_y > -1000.0 else _burst_mesh("gore", cfg)
 	else:
-		p.mesh = _burst_mesh(kind if solid else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
-	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(0.2 + _lane_lift(pos), _leech_front(pos) if gore else -INF))
+		p.mesh = _burst_mesh(kind if solid or streak else ("shaded" if bool(cfg.get("shaded", false)) else "flat"), cfg)
+	p.position = Level3D.px_to_m(pos) + Vector3(0.0, lift, maxf(float(cfg.get("z", 0.2)) + _lane_lift(pos), _leech_front(pos) if gore else -INF))
 	p.visible = true
 	stat_burst_seq += 1
 	p.set_meta("seq", stat_burst_seq)
@@ -3509,6 +3517,17 @@ func _burst_mesh(kind: String, cfg: Dictionary) -> Mesh:
 			m = bm
 	elif kind == "gore":
 		m = _gore_mesh(-1000.0, Vector2(0.10, 0.30))
+	elif kind == "streak":
+		var sq := QuadMesh.new()
+		sq.size = Vector2(0.016, 0.20)
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		sm.vertex_color_use_as_albedo = true
+		sm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		sm.albedo_texture = Vfx.blob_texture()
+		sq.material = sm
+		m = sq
 	else:
 		var q := QuadMesh.new()
 		q.size = Vector2(8.0, 8.0) * PX
@@ -8427,6 +8446,10 @@ func _sync_burning() -> void:
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
 			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
+			if node.has_meta("lick"):
+				var body = (_enemies[id] as Array)[1] if _enemies.has(id) else null
+				if is_instance_valid(body):
+					node.position = _world.to_local((body as Enemy3D).back_point()) + Vector3(MOLE_FIRE_AT.x * signf((body as Enemy3D)._face), MOLE_FIRE_AT.y, MOLE_FIRE_AT.z)      # benzyna z lampy: płonie grzbiet
 		else:
 			var r := maxf(float(src.get("radius")), 1.0) * PX
 			var fade2 := clampf(float(src.get("life")) / 2.0, 0.0, 1.0)
@@ -8448,11 +8471,32 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 		_burn[id][3] = _life + seconds
 		return
 	var nest := host.is_in_group("nests")
-	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(0.6, 0.75)
+	var mole := String(host.get("kind")) == "lupacz"
+	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(MOLE_FIRE.x, MOLE_FIRE.y, Color(1.0, 0.36, 0.08)) if mole else _make_fire_line(0.6, 0.75)
+	if mole:
+		_lick_fire(f)
+		lights_changed()                       # blask ognia razem z płomieniem, a nie po najbliższym przeglądzie świateł (do 0,5 s)
 	if nest:
 		_ring_fire(f)
 	_world.add_child(f)
 	_burn[id] = [host, f, "host", _life + seconds]
+
+const MOLE_FIRE := Vector2(0.34, 0.42)   ## m: szerokość i wysokość płomienia na zadzie Łupacza
+const MOLE_FIRE_AT := Vector3(0.24, 0.02, 0.36)   ## m od lampy ku pyskowi, w górę i do kamery: bliżej osi płomienie chowały się w ciele i widać było tylko te za zadem
+## Rozbita lampa Łupacza: kilka wąskich języków na grzbiecie. Miękkie kółka `_make_fire_line` nakładały się na boku w białą kulę większą niż płyta.
+func _lick_fire(root: Node3D) -> void:
+	root.set_meta("lick", true)
+	var p := root.get_node("Flame") as CPUParticles3D
+	var q := p.mesh as QuadMesh
+	q.size = Vector2(0.13, 0.34)
+	(q.material as StandardMaterial3D).albedo_texture = _tongue()
+	p.amount = maxi(6, roundi(11.0 * Settings.vfx_mult()))
+	p.lifetime = 0.5
+	p.emission_box_extents = Vector3(MOLE_FIRE.x * 0.5, 0.05, 0.05)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.15
+	p.color_ramp.set_color(1, Color(1.0, 0.50, 0.14, 0.30))      # addytywne: kremowy środek dawał białą plamę
+	p.color_ramp.set_color(2, Color(1.0, 0.30, 0.05, 0.26))
 
 ## Wołane z `Vfx.extinguish`: płomienie na ciele gasną w następnej klatce.
 func mirror_extinguish(host: Node2D) -> void:

@@ -23,7 +23,7 @@ extends RefCounted
 ##   elite     true = elita (GDD §7.2): pasek HP nad głową od początku spotkania, Dyrektor wypuszcza najwyżej jedną naraz (F4)
 ##   tall    model wyższy niż prześwit pod niską kładką (CLEARANCE_PLAN.md): „avoid” omija niższe miejsca, „squeeze” schyla się w nich
 ##           (strefa trafień = prześwit, szarża w nie ogłusza); potrzebna wysokość = `hurt_h` (`tall_need`)
-##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0). Głos `voice.death` gra każdy, kto go ma;
+##   death_fx  efekty śmierci {shake, hitstop, gibs, sound, pollen, voice, douse}; domyślnie ciężki wróg (3,0 / 0,09 / 11, „impact_flesh”, 0); `douse` gasi ogień na ciele. Głos `voice.death` gra każdy, kto go ma;
 ##             `voice`: false = woła go samo zachowanie (Podsłuchacz, enemy_listener.gd: present).
 ##             sound = [rodzina, warianty, dB, wysokość]; pollen = ile cząstek pyłku (Vfx.pollen) zamiast szczątków
 ##   hit_mat  „dust” = trafienie bez krwi, z pyłkiem (Arsenal.Mat.DUST; nie liczy się do wprawy w broni); brak = ciało (FLESH)
@@ -46,6 +46,8 @@ const Mole := preload("res://scripts/enemy_mole.gd")
 
 const DEFS := {
 	"lupacz": {
+		"death_fx": {"douse": true},  # płomienie gasną ze śmiercią, więc ich światło też (benzyna z lampy)
+		"join_bits": true,            # dołączający dostaje stan płyt razem z wrogiem (director.gd `send_roamers_to`)
 		"behavior": "mole", "sheet": "trzosek", "frontal": true,
 		# L1 (LUPACZ_PLAN.md): 30 px/s (zryw 70 po wyjściu z kieszeni — Mole.BURST_SPEED); powietrze słyszy tylko do 40 px, resztę czuje
 		# gruntem (drgania, Mole.TREMOR_RANGE); kucającego bez ruchu nie widzi poza Mole.STILL_SEE
@@ -56,7 +58,13 @@ const DEFS := {
 		"knock": 40.0, "knock_mult": 0.65, "head": 0.0,
 		"xp": 4, "scrap": 4,          # bez nabojów i baterii z trupa (1.7.682): łupem jest urobek z płyt skorupy (enemy_mole.gd PLATE_ORE)
 		"charge_breaks": ["planks"],  # pancerna kula (L4) rozbija deski jak szarża Wołka
-		"voice": {"attack": ["wolek_attack", 2, -5.0, 0.86], "sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"hit_once": true,             # klient bierze krew i błysk ze zdarzenia trafienia, a nie z każdego spadku zdrowia (enemy.gd `_sync`)
+		# raport Lupacz-AAA etap 3: własny zamach, węszenie i ból; sen i śmierć zostają przy głosie Wołka (odsłuch autora 2026-12-26)
+		# (`voice_breath`: kwik kończy się z ciosem, więc bez losowego tempa; „burst” — wypada z rozkopanej kieszeni, dig_zone.gd)
+		"voice_breath": true,
+		"voice": {"attack": ["lupacz_swing", 3, -3.0, 1.0], "burst": ["lupacz_squeal", 2, -2.0, 1.0], "sniff": ["lupacz_sniff", 3, -4.0, 1.0], "hurt": ["lupacz_hurt", 3, -5.0, 1.0],
+			"sleep": ["wolek_sleep", 3, -7.0, 0.84], "death": ["wolek_death", 2, -5.0, 0.92]},
+		"warm": [["lupacz_sniff", 3], ["lupacz_hurt", 3], ["lupacz_step", 5]],
 	},
 	"trzosek": {
 		"hp": 30.0, "speed": 88.0, "damage": 1, "windup": 0.28, "reach": 13.0,
