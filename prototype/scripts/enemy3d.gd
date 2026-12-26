@@ -1115,6 +1115,7 @@ var moth_snap := false:                    ## pierwsza poza po przerwie (spoza k
 		moth_snap = v
 var _moth_c := 0.0                         ## wysokość środka ciała w ramce [m]
 var _moth_w0 := 0.0                         ## kąt skrzydeł w chwili śmierci
+var _moth_fall := MOTH_FALL                ## m/s: prędkość opadania tej zabitej
 var _moth_lay := Vector3.ZERO              ## zabita: dokąd głową się kładzie (od `_moth_settle`); dotąd wiruje
 var _moth_back := 1.0                      ## …i czy na brzuchu (1), czy na grzbiecie (−1)
 var _moth_own := PackedFloat32Array()      ## cechy osobnika 0..1 (faza i tempo skrzydeł, poza, drgnięcia); stałe, więc liczone raz
@@ -2884,6 +2885,7 @@ const HOLD_AT := 0.12                      ## s po kontakcie, w których zastyga
 ## Ćma nie spada jak kamień: lekkie ciało z rozłożonymi skrzydłami prawie od razu łapie stałą prędkość (m/s, s dochodzenia do niej).
 const MOTH_FALL := 1.7
 const MOTH_FALL_TAU := 0.22
+const MOTH_FALL_VARY := Vector2(0.75, 1.3)   ## …razy tyle u każdej: zabity rój rozsypuje się w dół, nie spada jedną grudą
 const CORPSE_HOLD := 0.35                  ## s leżenia po upadku
 const CORPSE_SINK := 0.45                  ## s zapadania się w ziemię, potem model znika
 const CRAWLER_DEATH_ROLL := 170.0          ## stopnie: martwy pełzacz z poziomym tułowiem (Skoczek) przewraca się przez bok na grzbiet
@@ -6266,7 +6268,8 @@ func die(from_side := 0.0, drop := 0.0, fall_vy := 0.0) -> void:
 		_moth_w0 = wing_deg
 		_moth_lay = Vector3.ZERO
 		if falls:
-			_land_t = _drop_total / MOTH_FALL + MOTH_FALL_TAU
+			_moth_fall = MOTH_FALL * lerpf(MOTH_FALL_VARY.x, MOTH_FALL_VARY.y, _vary_pick(34))
+			_land_t = _drop_total / _moth_fall + MOTH_FALL_TAU
 	if in_tunnel or _is_non_mixamo():
 		_death_slide = 0.0
 	elif wall.is_valid() and absf(_death_slide) > 0.001:
@@ -6474,7 +6477,7 @@ func death_drop() -> float:
 	if not _dead or _drop_total <= 0.0:
 		return 0.0
 	if kind == "cma":
-		return minf(MOTH_FALL * (_dead_t - MOTH_FALL_TAU * (1.0 - exp(-_dead_t / MOTH_FALL_TAU))), _drop_total)
+		return minf(_moth_fall * (_dead_t - MOTH_FALL_TAU * (1.0 - exp(-_dead_t / MOTH_FALL_TAU))), _drop_total)
 	return minf(_drop_v0 * _dead_t + 0.5 * CORPSE_G * _dead_t * _dead_t, _drop_total)
 
 ## Łupacz: jak pada (z kłębka, z grzbietu czy na nogach) i w jakim układzie gruntu leży.

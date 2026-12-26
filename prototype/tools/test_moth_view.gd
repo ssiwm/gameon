@@ -666,6 +666,8 @@ func _cut() -> void:
 			last[e] = now
 			if i > 5 and i < 20: away = maxf(away, now.distance_to(_spot()))
 	_ok(turn > 0.05 and turn < 0.45, "zabita wiruje bez skoku pozy (najwyżej %.2f rad na klatkę)" % turn)
+	var pace: Array = hit.map(func(e) -> float: return float(_model(e)._moth_fall))
+	_ok(pace.max() - pace.min() > 0.15, "zabite opadają każda swoim tempem, nie jedną grudą (%.2f–%.2f m/s)" % [pace.min(), pace.max()])
 	_ok(flap < 26.0, "skrzydła zabitej ruszają od swojego kąta (najwyżej %.0f° na klatkę)" % flap)
 	_ok(away > 0.45 and step < 0.10, "ocalałe pryskają od ciosu (do %.2f m) płynnie (%.3f m na klatkę)" % [away, step])
 	var home := 0.0

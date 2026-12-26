@@ -103,7 +103,7 @@ const MOTH_ROOST_PX := 4.0                ## px w bok: tyle śpiąca odsuwa się
 var _moth_clock := 0.0                     ## s: wspólny zegar podlotów przy szkle; własny czas ćmy staje poza kadrem i fazy by się zbiły
 const MOTH_SCARE := Vector3(1.3, 0.20, 0.42)       ## cios w rój: m od zabitej, w których ocalałe pryskają, i jak daleko (najmniej, najwięcej)
 const MOTH_SCARE_S := 0.6                 ## s: odskok i powrót
-const MOTH_FLING := 0.28                  ## m: tyle cios odrzuca zabitą w bok
+const MOTH_FLING := 0.45                  ## m: najdalej tyle cios odrzuca zabitą w bok, każdą inaczej
 var _moth_scares: Array = []              ## [miejsce [m], chwila] śmierci w roju; ocalałe obok pryskają (`_moth_scare`)
 const MOTH_GLASS_A := 0.50                ## krycie poświaty szkła pod rojem (od pięciu ćm)
 const MOTH_GLOW_S := 0.12                 ## s: szkło pod ćmami rozpala się i gaśnie razem z żarówką
@@ -13293,7 +13293,7 @@ func _moth_scare(st: Dictionary, at: Vector3, own: float) -> Vector3:
 func _moth_fling(src: Node2D, at: Vector2, from: float, no: int) -> float:
 	if from == 0.0:
 		return 0.0
-	var want := -signf(from) * MOTH_FLING * lerpf(0.4, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
+	var want := -signf(from) * MOTH_FLING * lerpf(0.15, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
 	var hit := src.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), 1))
 	return (want if hit.is_empty() else signf(want) * maxf(absf((hit["position"] as Vector2).x - at.x) - 2.0, 0.0)) * PX
 
