@@ -319,8 +319,10 @@ func _light() -> void:
 	_ok(stray == 0 and _v._cam_b.cull_mask & _v.LAYER_MOTH != 0 and _on_glass().any(func(e) -> bool: return (_model(e)._mesh as VisualInstance3D).layers == _v.LAYER_MOTH), "światła postaci nie rozjaśniają ćmy na szkle (%d)" % stray)
 	var code: String = ((_model(_nest[0])._mats[0] as ShaderMaterial).shader as Shader).code
 	_ok(code.get_slice("void light()", 1).contains("* thin;"), "skrzydła przepuszczają światło sceny od tyłu")
-	spot.shadow_enabled = false                          # latarka poza pulą świateł z cieniem
-	await process_frame
+	for i in 5:
+		spot.shadow_enabled = false                          # latarka poza pulą świateł z cieniem (widok rozdaje ją co chwilę od nowa)
+		await process_frame
+		if s.multimesh.visible_instance_count == 0: break
 	_ok(s.visible and s.multimesh.visible_instance_count == 0, "latarka bez cienia: sama poświata szkła, bez sylwetek")
 	_v._pick_shadows()
 
@@ -716,11 +718,13 @@ func _death() -> void:
 	var low := {}
 	var sunk := {}
 	var front := 0
+	var spun := {}
 	for i in _in(7.0):
 		await process_frame
 		for e in _nest:
 			var mo := _model(e)
 			if mo == null or bool(mo.get("finished")): continue
+			if mo._dead_t < mo._moth_settle(): spun[e] = Basis(mo._moth_q).z.y <= 0.0          # którą stroną leciała tuż przed ułożeniem
 			jump = maxf(jump, mo.position.distance_to(last[e]))
 			last[e] = mo.position
 			low[e] = mo.position.y - (-(shelf.y - 2.0) * PX if e == _nest[5] else floor_y)
@@ -731,13 +735,15 @@ func _death() -> void:
 	var high := low.values().filter(func(h) -> bool: return absf(float(h)) > 0.17)
 	var back := 0
 	var laid := 0
+	var flips := 0
 	for e in _nest:
 		var mo := _model(e)
 		var w: float = (mo._mats[0] as ShaderMaterial).get_shader_parameter("wing")
 		var up: float = (-Basis(mo._moth_q).z).y                    # grzbiet w górę albo w dół
 		back += int(up < 0.0)
+		flips += int(spun.get(e, up < 0.0) != (up > 0.0))
 		laid += int(absf(up) > 0.95 and w * up > 0.0)              # skrzydła uniesione od ziemi, a nie wbite w nią
-	_ok(laid == 12 and back >= 2 and back <= 10, "martwe leżą płasko, skrzydłami nad ziemią (%d z 12, na grzbiecie %d)" % [laid, back])
+	_ok(laid == 12 and flips == 0, "martwe leżą płasko, skrzydłami nad ziemią, tą stroną, którą leciały (%d z 12, na grzbiecie %d, przewróconych %d)" % [laid, back, flips])
 	_ok(low.size() == 12 and high.is_empty(), "wszystkie zabite opadły na grunt, a jedna na kładkę, przez którą żywa przelatuje (najdalej %.2f m)" % float(low.values().reduce(func(a, b): return maxf(a, absf(b)), 0.0)))
 	_ok(front == 0, "zabita na szkle wraca do warstwy świata")
 	_ok(_nest.all(func(e) -> bool: return _glow(e) == 0.0), "zabitej na zapalonej latarce nie oświetla szkło, z którego spadła")
