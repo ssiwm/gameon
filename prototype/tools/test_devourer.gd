@@ -48,6 +48,7 @@ func _run() -> void:
 	await _bullets(me)
 	await _strike(me)
 	await _restart(m, me)
+	await _leaves(me)
 	print("[DEVOURER] ==== %s (%d/%d) ====" % ["PASS" if _fail == 0 else "FAIL", _n - _fail, _n])
 	root.get_node("Audio").quit_game(1 if _fail > 0 else 0)
 
@@ -344,6 +345,27 @@ func _strike(me: Node2D) -> void:
 			near = minf(near, absf(z.global_position.x - me.global_position.x))
 		check("cios z %s: staje na długość łap, nie w graczu, i trafia" % ("prawej" if side > 0.0 else "lewej"), near > 9.0 and near < 13.5 and z.visual_attack_seq > was and hits > 0,
 			"%.1f px, ciosów %d, trafień %d" % [near, z.visual_attack_seq - was, hits])
+	var blood := {}
+	var seen: Dictionary = z.view_info()
+	blood["po trafieniach"] = [z._beh.claws, z._beh.maw, seen["claws"], seen["maw"]]
+	z._beh.claws = 0
+	me._invuln = 99.0
+	z.global_position = me.global_position + Vector2(10.0, 0.0)
+	z._facing = -1.0
+	z._beh.strike(me)
+	blood["nietykalny"] = z._beh.claws
+	me._invuln = 0.0
+	me.hp = 3
+	z._beh.strike(me)
+	blood["trafiony"] = z._beh.claws
+	me.hp = 3
+	z._beh.maw = 2
+	var was: int = z._beh.washes
+	z._beh.reset()
+	blood["po restarcie"] = [z._beh.claws, z._beh.maw, (z._beh.washes - was + 4) % 4]
+	z._sp = 0
+	z.apply_hidden()
+	check("krew na łapach tylko po ciosie, który zabrał zdrowie; restart ją zmywa", blood == {"po trafieniach": [3, 0, [3, 3], 0], "nietykalny": 0, "trafiony": 1, "po restarcie": [0, 0, 1]}, str(blood))
 	var gaps := []
 	for v in [-60.0, 0.0, 60.0]:
 		me.velocity.x = v
@@ -360,6 +382,52 @@ func _restart(m: Node, me: Node) -> void:
 	for i in 5:
 		await process_frame
 	check("po restarcie próby zabitego Żercy nie ma", _zercas().is_empty())
+
+## Ukryty bez leżącego w zasięgu odchodzi po 90 s, bez śladu, i zwalnia miejsce elity oraz grupy; krew w zasięgu albo ujawnienie go zatrzymuje.
+func _leaves(me: Node) -> void:
+	var dir: Node = root.get_node("Director")
+	for e in get_nodes_in_group("enemies"):
+		e.queue_free()
+	await process_frame
+	dir._cleanup([me])
+	me.dead = false
+	me.taken = false
+	me.hp = 3
+	me.set_physics_process(false)
+	me.velocity = Vector2.ZERO
+	var names: Array = dir.spawn_at(["zerca"], me.global_position + Vector2(40.0, 0.0), Vector2.ZERO)
+	await process_frame
+	var z: Node2D = _zercas()[0]
+	check("czeka: zajmuje miejsce grupy i elity", dir.live_groups() == 1 and dir.count_elites() == 1 and names == [String(z.name)], "%d, %d" % [dir.live_groups(), dir.count_elites()])
+	# leżący w zasięgu (dalej niż chwyt) zeruje licznik, wstał — liczy od nowa
+	z._beh._empty_t = 89.0
+	z.global_position = me.global_position + Vector2(200.0, 0.0)
+	me._go_down()
+	for i in 30:
+		await physics_frame
+	var smelt: float = z._beh._empty_t
+	me.dead = false
+	me.hp = 3
+	for i in 60:
+		await physics_frame
+	check("czuje krew: odliczanie od nowa, a rusza, gdy leżący wstał", smelt == 0.0 and not z._beh.carrying and z._beh._empty_t > 0.6 and z._beh._empty_t < 1.1,
+		"%.1f s, potem %.1f s" % [smelt, z._beh._empty_t])
+	z._beh._empty_t = 200.0
+	z._sp = 0
+	check("ujawniony nie odchodzi", not z._beh.wants_out())
+	z._beh._hide()
+	var pick := get_nodes_in_group("pickups").size()
+	var t := 0.0
+	while is_instance_valid(z) and not z.is_queued_for_deletion() and t < 100.0:
+		await physics_frame
+		t += 1.0 / 60.0
+		me.hp = 3
+		dir._cleanup([me], 1.0 / 60.0)
+	check("ukryty obok gracza na nogach odchodzi po 90 s", t > 89.5 and t < 90.5, "%.1f s" % t)
+	await process_frame
+	await process_frame
+	check("po odejściu: nie ma go, miejsce grupy i elity wolne, bez łupu", _zercas().is_empty() and dir.live_groups() == 0 and dir.count_elites() == 0
+		and get_nodes_in_group("pickups").size() == pick, "%d, %d, łup %d→%d" % [dir.live_groups(), dir.count_elites(), pick, get_nodes_in_group("pickups").size()])
 
 func _spec() -> void:
 	var el: Dictionary = Enemy3D.SPEC["zerca"].get("eye_light", {})

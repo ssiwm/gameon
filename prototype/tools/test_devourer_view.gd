@@ -468,8 +468,8 @@ func _killed(tag: String, far := 0.0) -> void:
 	var head := _bone(e, "Head").y - low
 	var chest := _bone(e, "Spine2").y - low
 	var skull: float = (e._sk.global_transform * e._gp(e._b["Head"])).basis.y.normalized().y
-	# pierś 5,1–6,3 px zależnie od tego, jak ułożą się ręce pod tułowiem; w półsiadzie sprzed poprawki głowa była na 7,8 px
-	check("zabity %s: leży z głową i piersią przy ziemi" % tag, head < 5.5 and chest < 6.6 and skull < 0.0, "głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head, chest, skull])
+	# pierś 4,4–5,4 px zależnie od tego, jak ułożą się ręce pod tułowiem; oparty na ogonie jak na kołku miał ją na 6,9 px (SPEC `tail`), a w półsiadzie głowę na 7,8 px
+	check("zabity %s: leży z głową i piersią przy ziemi" % tag, head < 4.5 and chest < 6.0 and skull < 0.0, "głowa %.1f px, pierś %.1f px, czaszka %.2f" % [head, chest, skull])
 
 ## Skrzynia na drodze: ofiara i stopy Żercy mają na niej grunt.
 func _crate() -> void:
