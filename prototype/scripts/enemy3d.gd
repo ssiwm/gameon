@@ -20,6 +20,7 @@ const BlindMotion := preload("res://scripts/blind_motion.gd")
 const VeinMotion := preload("res://scripts/vein_motion.gd")
 const LeechMotion := preload("res://scripts/leech_motion.gd")
 const BodyWounds := preload("res://scripts/body_wounds.gd")
+const MoleSkin := preload("res://scripts/mole_skin.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
 const LeechSkin := preload("res://scripts/leech_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
@@ -97,6 +98,10 @@ const SPEC := {
 	# gdy gracz rozbił płytę zadu.
 	"lupacz": {"fit": ["length", EnemyDefs.Mole.LENGTH_PX], "quad": true, "clips": true, "burrow_clips": true, "death_floor": true, "death_dur": 1.3,
 		"cycle": 0.4, "eye_glow": 0.0, "flare": 0.55, "back_lamp": {"bone": "Hips", "at": Vector3(-0.26, 0.68, 0.0), "sil": 0.20, "raw": 0.13, "tint": Vector3(0.80, 0.80, 0.86)},
+		# `wounds` (raport Lupacz-AAA etap 2): rany tylko w ciele i na mięsie po rozbitych płytach (`plates`), całe płyty dostają odprysk (mole_skin.gd).
+		# `low`: poniżej 40% zdrowia zwiesza łeb, ciężko dyszy i paruje; `mouth`: koniec pyska (m modelu od kości głowy)
+		"wounds": {"pinned": true, "ragged": true, "lip": true, "lift": 3.0, "plates": true, "r": 0.10, "grow": 0.45, "low": [0.15, 0.40], "breath": [1.0, 0.8], "drip": [0.8, 1.5, 1.4], "belly": 9.0},
+		"breath_fx": 0.6, "mouth": [0.20, -0.04],
 		"ball": Vector3(0.063, 0.555, 0.560), "belly_y": 0.49},
 	# Chód z kodu (`gait: heavy`, `_heavy_gait`): ciężki, kołyszący krok goryli z wymachem długich rąk. Klip `zombie` dawał drobny
 	# krok na palcach z głową opuszczoną pod barki (krótkie nogi Wołka). Cykl 0.62 s: podpora przesuwa stopę z prędkością ciała z DEFS.
@@ -907,6 +912,10 @@ var _ap: AnimationPlayer
 var _ap_name := ""
 var _mats: Array = []
 var _plate_mats: Dictionary = {}
+var _mole: MoleSkin                         ## odpryski na płytach Łupacza (SPEC `wounds.plates`)
+var _shell := 7                             ## maska całych płyt z ostatniego stanu
+var _shell_lost := false                    ## w tej klatce pękła płyta: kula, która ją rozbiła, nie rysuje żadnej innej
+var _mole_sp := 0                           ## stan Łupacza (`sp`) z tej klatki; `_ball_sp` i `_burrow_clip` ustawia dopiero poza, już po trafieniach
 var _back_lamp: OmniLight3D                  ## SPEC `back_lamp`: lampa górnicza na skorupie Łupacza (pod węzłem bez skali — zasięg w metrach)
 var _back_glow: MeshInstance3D               ## żarzący się klosz w miejscu lampy
 var _back_bone := -1
@@ -1282,6 +1291,9 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 		_chop_cue()
 	if not breath or _life == null or _qeat > 0.5:
 		return
+	if _spec.get("burrow_clips", false):
+		_burrow_breath(delta, anim)
+		return
 	var k := float(_spec["breath_fx"])
 	_roar_puffs(k)
 	var bp := _life.breath_phase()
@@ -1298,6 +1310,18 @@ func _fx_step(delta: float, anim: String, moving: bool) -> void:
 				_push_fx({"ev": "breath", "k": 1.3 * k})
 		elif exhale:
 			_push_fx({"ev": "breath", "k": (0.45 if anim == "sleep" else 0.65) * k})
+
+## Para z pyska Łupacza: tylko rannego (`low_hp`), w marszu i na postoju tak samo, im słabszy, tym częściej. Zwinięty, pod ziemią, w skale,
+## w chwycie i we śnie nie paruje.
+const BURROW_PUFF := Vector2(1.6, 0.6)            ## s między obłoczkami: tuż pod progiem i przy najmniejszym zdrowiu
+func _burrow_breath(delta: float, anim: String) -> void:
+	if low_hp <= 0.0 or anim == "sleep" or _burrow_time >= 0.0 or (_sp != 0 and _sp != EnemyDefs.Mole.SP_BELLY):
+		_pant_puff_t = 0.3
+		return
+	_pant_puff_t -= delta
+	if _pant_puff_t <= 0.0:
+		_pant_puff_t = lerpf(BURROW_PUFF.x, BURROW_PUFF.y, low_hp)
+		_push_fx({"ev": "breath", "k": lerpf(0.9, 1.5, low_hp) * float(_spec["breath_fx"])})
 
 ## Szurnięcie ciągniętej stopy (Stalker, ST2.2): raz na cykl, gdy faza mija `steps.drag` — tylko w marszu z głośnością `tread`.
 func _drag_cue(anim: String, moving: bool) -> void:
@@ -1383,6 +1407,9 @@ func mouth_world() -> Vector3:
 	var fwd := 1.0 if _face >= 0.0 else -1.0
 	if _spec.has("mouth") and _sk != null and is_inside_tree():
 		var m: Array = _spec["mouth"]
+		if _spec.get("burrow_clips", false):
+			var head := _sk.find_bone("Head")
+			return _sk.global_transform * (_gp(head) * (_sk.get_bone_global_rest(head).affine_inverse() * (_sk.get_bone_global_rest(head).origin + Vector3(float(m[0]), float(m[1]), 0.0))))
 		var rest := _sk.get_bone_global_rest(_eye_bone)
 		return _sk.global_transform * (_gp(_eye_bone) * (rest.affine_inverse() * (rest.origin + _eye_fwd * float(m[0]) + Vector3.UP * float(m[1]))))
 	if _eyes.size() >= 2 and is_inside_tree():
@@ -1447,14 +1474,19 @@ func motion_context(info: Dictionary) -> void:
 		_shine_target = float(info.get("shine", 0.0))
 	if not _plate_mats.is_empty():
 		var mask := int(info.get("shell", 7))                             # enemy_mole.gd `view_extra`: bit = płyta cała
+		_shell_lost = _shell & ~mask != 0
 		for i in _plate_mats:
 			(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw", 0.0 if mask & (1 << int(i)) else 1.0)
+			if (mask ^ _shell) & (1 << int(i)):
+				_plate_flip(int(i), mask & (1 << int(i)) != 0)
+		_shell = mask
 		_back_on = (mask & 4) != 0
 	if _spec.get("burrow_clips", false):
 		_burrow_time = float(info.get("burrow_time", -1.0))
 		_swipe_recovery = float(info.get("swipe_recovery", 0.0))
 		_grab_hold = bool(info.get("grab_hold", false))
 		var state := int(info.get("sp", 0))
+		_mole_sp = state
 		if _grab_warned and state == 0:
 			_grab_miss = 0.16
 		_grab_warned = state == EnemyDefs.Mole.SP_GWARN
@@ -1536,6 +1568,8 @@ func _wash_info(info: Dictionary) -> void:
 		_clear_wounds()
 		_clean_maw()
 		_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # trafienia sprzed restartu nie ranią już czystego ciała
+		_back_level = -1.0                                 # Łupacz: lampa od razu zgodna z całą skorupą
+		_back_lift = Vector3.ZERO
 	_washes = n
 
 ## Restart misji w środku zapowiedzi albo krzyku: żywy model nie dogrywa ich, tylko od razu czuwa.
@@ -2923,6 +2957,10 @@ var _pose_dt := 1.0 / 60.0
 const HIT_WINDUP_K := 0.5                  ## w zapowiedzi i w ciosie najwyżej połowa siły: reakcja nie zasłania zapowiedzi
 const HIT_HEAD := 1                        ## bity `hit_zone` (enemy.gd HIT_HEAD / HIT_HEAVY / HIT_FIELD)
 const HIT_HEAVY := 2
+const HIT_PLATE := 8                       ## Łupacz (enemy.gd): cała płyta i miękkie miejsce ×1,5
+const HIT_BELLY := 16
+const HIT_PLATE_K := 0.35                  ## kula w płytę ledwie nim rusza, w brzuch kuli go mocniej
+const HIT_BELLY_K := 1.7
 const HIT_FIELD := 4
 const HEAD_OMEGA := 19.0                   ## 1/s: sprężyna głowy szybsza od tułowia (to samo tłumienie Char3D.HIT_ZETA) — szarpnięcie, nie skłon
 const HEAD_MAX := Vector2(0.75, 0.4)       ## rad: limity serii trafień w głowę (odchylenie, skręt)
@@ -3893,6 +3931,10 @@ func _prepare_materials(veiled: bool) -> void:
 	if kind == "nest":
 		code = code.replace("//REST", "vb = vec3(VERTEX.x, -VERTEX.z, VERTEX.y) * vec3(1.0 + 0.04 * pulse, 1.0 + 0.04 * pulse, 1.0 + 0.06 * pulse) / H;")
 		code = code.replace("//VARYROUGH", NEST_LIFE)
+	if bool((_spec.get("wounds", {}) as Dictionary).get("plates", false)):
+		_mole = MoleSkin.new()
+		code = code.replace("//WOUNDFN", MoleSkin.FN + "//WOUNDFN").replace("//WOUNDFRAG", MoleSkin.FRAG + "\t//WOUNDFRAG").replace("//VARYROUGH", MoleSkin.ROUGH) \
+			.replace("mix(sheen, 0.04, raw)", "max(mix(sheen, 0.04, raw), 0.075 * v_flesh)")
 	if _spec.has("maw_at"):                    # głowa Żercy kołysze się nad ofiarą: brzeg krwi z UV trzyma się skóry, w osiach świata po niej pełzał
 		code = code.replace("0.18 * sin(wp.x * 140.0 + wp.y * 97.0) * sin(wp.z * 121.0 - wp.y * 63.0)", "0.24 * sin(UV.x * 310.0 + UV.y * 170.0) * sin(UV.y * 260.0 - UV.x * 140.0)")
 	if _spec.has("claw_gore"):
@@ -4425,6 +4467,9 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 				_blend_death_entry()
 			else:
 				_pose_burrower(anim)
+			_pins_update(delta)
+			if _mole != null and not _mole.chips.is_empty():
+				_mole.push(_sk, _plate_mats)
 		if _back_lamp != null:
 			_place_back_lamp(delta)
 		_prev_anim = anim
@@ -4492,6 +4537,62 @@ func _pins_sprung() -> void:
 	_pins_late = Engine.get_process_frames()
 	_pins_place()
 
+## Łupacz: płyta pękła albo odrosła. Znikają jej odpryski, a z odrośniętą płytą także rany mięsa, które zakryła.
+func _plate_flip(i: int, whole: bool) -> void:
+	if _mole == null:
+		return
+	_mole.drop(i)
+	(_plate_mats[i] as ShaderMaterial).set_shader_parameter("chip_n", 0)      # bez odprysków `pose` nic już do materiałów nie wysyła
+	if whole and _pins != null:
+		var kept: Array = _pins._list.filter(func(w: Dictionary) -> bool: return int(w.get("plate", -1)) != i)
+		_pins._list = kept
+		if kept.is_empty():
+			_pins.clear(_wound_mats)
+
+## Odprysk po kuli w punkcie `at` (px od stóp, `hit_at`) na tej płycie, którą wybrał serwer (`Mole.plate_at`). Kula idzie nisko, a płyty są wyżej,
+## więc ślad trafia w środek widocznego boku płyty, a nie w cień pod jej krawędzią. Zwraca numer płyty albo −1 (właśnie pękła: nie ma czego rysować).
+func _chip_plate(at: Vector2) -> int:
+	if _mole == null or _sk == null:
+		return -1
+	var plate := EnemyDefs.Mole.plate_at(at, Vector2.ZERO, signf(_face_goal))      # jak serwer: strona, a nie `_face` w połowie obrotu
+	if _shell & (1 << plate) == 0 and (_mole_sp == EnemyDefs.Mole.SP_CURL or _mole_sp == EnemyDefs.Mole.SP_ROLL):
+		for i in EnemyDefs.Mole.PLATES:            # zwinięty przyjmuje każdą kulę na którąś z całych płyt
+			if _shell & (1 << i):
+				plate = i
+	if _shell & (1 << plate) == 0:
+		return -1
+	var skin := []                                 # [kość, punkty w świecie]
+	var mid := Vector3.ZERO
+	var n := 0
+	for bind in _wound_data().get("binds", []):
+		if int(bind[10]) - 1 != plate:
+			continue
+		var pts: PackedVector3Array = _sk.global_transform * _gp(int(bind[0])) * (bind[1] as Transform3D) * (bind[2] as PackedVector3Array)
+		skin.append([int(bind[0]), pts])
+		for p in pts:
+			mid += p
+		n += pts.size()
+	if n == 0:
+		return -1
+	mid /= float(n)
+	var pick := hash(Vector2i((at * 4.0).round()))      # kolejne kule rozsiewają się po płycie, u każdego gracza tak samo
+	var hit_w := Vector3(lerpf(mid.x, global_position.x + at.x * WOUND_IN * PX, 0.35), mid.y, mid.z) \
+			+ Vector3(float(pick % 7) / 6.0 - 0.5, float(pick / 7 % 7) / 6.0 - 0.5, 0.0) * 0.12 * _scale
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var toward := (cam.global_position - hit_w).normalized() if cam != null else Vector3.BACK
+	var best := -INF
+	var spot := []
+	for part: Array in skin:
+		for p in part[1] as PackedVector3Array:
+			var d := p - hit_w
+			var along := d.dot(toward)
+			var score := along - 4.0 * (d - toward * along).length()
+			if score > best:
+				best = score
+				spot = [int(part[0]), p]
+	_mole.hit(_sk, spot[0], spot[1], MoleSkin.CHIP_R * _scale, plate)
+	return plate
+
 ## Miejsca ran do materiałów z bieżącej pozy kości. Fartuch prowadzą sprężyny, które działają dopiero po pozie z kodu, więc przy
 ## `wounds.skinned` woła to `skeleton_updated` (`_pins_sprung`) — również na zastygłych zwłokach.
 func _pins_place() -> void:
@@ -4506,6 +4607,9 @@ func _pins_place() -> void:
 	for s: Array in _spec["wounds"].get("steps", []):      # [zdrowie, o ile]: próg, przy którym rany wyraźnie się otwierają
 		grow += float(s[1]) * float(_hp_frac < float(s[0]))
 	_pins.push(_sk, _wound_mats, grow)
+	for i in _plate_mats:
+		if _shell & (1 << int(i)):
+			(_plate_mats[i] as ShaderMaterial).set_shader_parameter("pin_n", 0)      # rana to kula w świecie: na całej płycie obok nie ma krwi
 
 ## Wierzchołek skóry ciała jako próbka skinningu [[kość, punkt w jej przestrzeni, waga], …] (jak w otoczce, `_hull_point`). Z tablic zapamiętanych
 ## przy budowie modelu (`_wound_data`): odczyt siatki z karty graficznej przy trafieniu zatrzymywał klatkę.
@@ -4683,7 +4787,11 @@ func track_hits(info: Dictionary) -> int:
 		_set_hp_frac(float(info.get("hp_frac", 1.0)))
 		if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
 			var zone := int(info.get("hit_zone", 0))
-			add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
+			if zone & HIT_PLATE:
+				if not _shell_lost:
+					_chip_plate(info["hit_at"])
+			else:
+				add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
 		elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
 			_late_wounds(seq)
 	if _hit_seen >= 0 and seq > _hit_seen and not _dead and bool(info.get("alive", true)):
@@ -4739,6 +4847,11 @@ func hit(from_side: float, zone := 0) -> void:
 		_hd_twist = (-1.0 if (hash([life_seed, kind]) & 2) == 0 else 1.0) if _hd_twist == 0.0 else -_hd_twist
 		var hk := HIT_WINDUP_K if busy else 1.0
 		_hd_v += Vector2(deg_to_rad(float(hd[0])) * (1.0 if rel >= 0.0 else -1.0), deg_to_rad(float(hd[1])) * _hd_twist) * hk * (HEAD_OMEGA / Char3D._hit_peak_k())
+	if zone & HIT_PLATE:
+		k *= HIT_PLATE_K
+	elif zone & HIT_BELLY:
+		k *= HIT_BELLY_K
+		_hr_cap = maxf(_hr_cap, HIT_BELLY_K)
 	if zone & HIT_HEAVY and zones.has("heavy"):
 		var hv: Array = zones["heavy"]
 		heavy_hits += 1
@@ -5332,6 +5445,9 @@ func _clear_pins() -> void:
 	if _pins != null:
 		_pins.clear(_wound_mats)
 		_pin_skin.clear()
+	if _mole != null:
+		_mole.chips.clear()
+		_mole.push(_sk, _plate_mats)
 
 ## Rana w punkcie trafienia `at` (px świata względem stóp, `hit_at` z serwera). Zwraca, czy znalazła skórę.
 ## `zone` i `from_side` jak w `hit`; `from_side` liczy się tylko z SPEC `wounds.skull`.
@@ -5347,7 +5463,16 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	if data.is_empty():
 		return false
 	var me := global_transform if is_inside_tree() else transform      # poza drzewem (narzędzia) — układ rodzica
+	var part: Array = []                           # miękkie miejsce Łupacza: rana tylko na tych kościach, bo łapy i bark wiszą bliżej kamery
+	var on_back := _mole_sp == EnemyDefs.Mole.SP_BELLY       # stan z tej klatki: klip bywa o klatkę spóźniony, a poza kadrem stary
+	if cfg.has("belly") and zone & HIT_BELLY and not on_back and (is_finite(_motion_remaining) or _burrow_clip == "attack"):
+		part = ["Hips", "Spine", "Chest"]          # zamach: lufa jest na wysokości łba, a odsłonięty i widoczny także na zwłokach jest brzuch pod nim
+		at.y = maxf(at.y, -float(cfg["belly"]))
+	elif cfg.has("belly") and zone & HIT_BELLY and not on_back:
+		part = ["Head", "Neck"]                    # po uniku: wychylony łeb sięga przed strefę trafień, na której kula się zatrzymała
 	var hit_w := me.origin + Vector3(at.x * WOUND_IN * PX, -at.y * PX, 0.0)
+	if part.has("Head"):
+		hit_w = me * _transform_under(_sk, self) * _gp(_sk.find_bone("Head")).origin
 	var only := -1                                 # sama kość głowy: obok czaszki bliżej kamery bywa kark i ręka
 	if zone & HIT_HEAD and cfg.has("skull"):
 		only = _b["Head"]
@@ -5366,6 +5491,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 	var best := -INF
 	var uv := Vector2(-1.0, -1.0)
 	var best_bone := -1
+	var best_surf := 0                             # powierzchnia wybranej próbki: 0 ciało, 1–3 mięso po płycie Łupacza
 	var best_v := -1                               # numer wierzchołka: UV się powtarza (rzeznik.glb: 10 próbek ma bliźniaka do 2,3 m dalej)
 	var best_at := Vector3.ZERO
 	var tight := float(cfg.get("tight", 4.0))      # kara za odległość od promienia: Ślepiec ma ręce daleko przed tułowiem, przy 4 rana z brzucha uciekała na przedramię
@@ -5390,9 +5516,11 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 		best_at = soft["at"]
 	for bind in data["binds"] if soft.is_empty() else []:
 		bn += 1
+		if int(bind[10]) > 0 and _shell & (1 << (int(bind[10]) - 1)):
+			continue                                 # cała płyta Łupacza: rana idzie w ciało obok, nigdy w kamień
 		var bi := int(bind[0])
-		if only >= 0 and bi != only and bi != _chin:
-			continue
+		if only >= 0 and bi != only and bi != _chin or not part.is_empty() and not _sk.get_bone_name(bi) in part:
+			continue                                 # obok łeb, łapa albo bark
 		if bi != last:
 			last = bi
 			bone_w = to_w * _gp(bi)
@@ -5458,6 +5586,7 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 				uv = uvs[j]
 				best_rest = xf * (bind[6] as Transform3D)
 				best_bone = bi
+				best_surf = int(bind[10])
 				best_v = bind[7][j]
 				best_at = pts[j]
 		if best_v >= 0 and skinned:
@@ -5493,6 +5622,8 @@ func add_wound(at: Vector2, zone := 0, from_side := 0.0, shot := false) -> bool:
 			best_at = _sk.global_transform * BodyWounds.held(_sk, hold)
 		var had := _pins.count()
 		_pins.hit(_sk, best_bone, best_at, toward, float(cfg["r"]) * (float(cfg.get("skull_r", 1.0)) if only >= 0 else (float(cfg["limb_r"]) if cfg.has("limb_r") and _is_limb(best_bone) else 1.0)) * _scale * (0.85 + 0.3 * pick), 0.85 + 0.15 * pick, lerpf(float(spill[0]), float(spill[1]), pick))
+		if best_surf > 0 and _pins.count() > had:
+			(_pins._list[-1] as Dictionary)["plate"] = best_surf - 1      # odrośnięta płyta zabiera ją ze sobą
 		if skinned and _pins.count() > _pin_skin.size():
 			_pin_skin.append(_skin_sample(best_v, data))
 		if skinned:
@@ -5843,6 +5974,19 @@ func _wound_data() -> Dictionary:
 		_wound_cache[kind] = out
 		return out
 	var nb := bones.size() / verts.size()
+	var surf := PackedInt32Array()                 # powierzchnia wierzchołka: Łupacz (`wounds.plates`) ma płyty osobno, reszta tylko pierwszą
+	surf.resize(verts.size())
+	if bool((_spec.get("wounds", {}) as Dictionary).get("plates", false)):
+		for s in range(1, mesh.get_surface_count()):
+			var more := mesh.surface_get_arrays(s)
+			var from := surf.size()
+			verts.append_array(more[Mesh.ARRAY_VERTEX])
+			uvs.append_array(more[Mesh.ARRAY_TEX_UV])
+			bones.append_array(more[Mesh.ARRAY_BONES])
+			weights.append_array(more[Mesh.ARRAY_WEIGHTS])
+			surf.resize(verts.size())
+			for i in range(from, verts.size()):
+				surf[i] = s
 	var groups := {}
 	var steel: Rect2 = _spec.get("chain_uv", Rect2())
 	var flexed := bool((_spec.get("wounds", {}) as Dictionary).get("flexed", false))
@@ -5862,7 +6006,7 @@ func _wound_data() -> Dictionary:
 				top = j
 		if flexed and weights[i * nb + top] < WOUND_FIRM and i % (2 * every) != 0:
 			continue                                 # co druga: miejsce tej próbki liczy się z kilku kości, czyli kilka razy drożej
-		var b := Vector4i(bones[i * nb + top], 0, 0, 0)
+		var b := Vector4i(bones[i * nb + top], surf[i], 0, 0)
 		if dense and not b.x in skull:                    # gęste próbki w kostkach: trafienie odrzuca naraz wszystkie dalekie
 			var at := Vector3i((verts[i] / CORE_BOX).floor())
 			b = Vector4i(b.x, at.x, at.y, at.z)
@@ -5922,7 +6066,7 @@ func _wound_data() -> Dictionary:
 		for k in local.size():
 			if local[k].distance_squared_to(c) < local[mid].distance_squared_to(c):
 				mid = k
-		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp, PackedInt32Array(groups[g]), mid, out_n])
+		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp, PackedInt32Array(groups[g]), mid, out_n, 0 if dense else g.y])
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 	var a3 := 0.0
 	var a2 := 0.0
@@ -6556,6 +6700,9 @@ func revive() -> void:
 		_vein_rig.reset()
 	_run_t = 0.0
 	_clear_pins()
+	_shell = 7                                     # model z puli: skorupa cała, dopóki stan nie powie inaczej
+	for i in _plate_mats:
+		(_plate_mats[i] as ShaderMaterial).set_shader_parameter("raw", 0.0)
 	_clean_maw()
 	_let_go = 0.0
 	if _spec.has("edge_feet"):
@@ -7238,6 +7385,9 @@ func burrow_sink(delta: float) -> bool:
 	_tilt.position = _burrow_sub_pose.origin + Vector3(0.12 * u, -1.6 * smoothstep(0.0, 1.0, u), 0.0)
 	if _back_lamp != null:
 		_place_back_lamp(delta)
+	_pins_place()                                  # rany i odpryski schodzą z ciałem
+	if _mole != null and not _mole.chips.is_empty():
+		_mole.push(_sk, _plate_mats)
 	if u < 1.0:
 		return true
 	_burrow_clip = ""
@@ -7265,8 +7415,9 @@ func _pose_burrower(anim: String) -> void:
 	_pivot.basis = Basis.from_scale(Vector3.ONE * _scale)
 	if _pose_ball():
 		_blend_roll_exit()
-		_hr_x = Vector4.ZERO                                     # kula: płyty przyjmują kulę bez wzdrygnięcia (×0,15), po rozwinięciu bez zaległej reakcji
-		_hr_v = Vector4.ZERO
+		if _ball_sp != EnemyDefs.Mole.SP_BELLY:
+			_hr_x = Vector4.ZERO                                 # kula: płyty przyjmują kulę bez wzdrygnięcia (×0,15), po rozwinięciu bez zaległej reakcji
+			_hr_v = Vector4.ZERO
 		return
 	if _grab_hold:
 		clip = "grip"
@@ -7335,6 +7486,8 @@ func _pose_burrower(anim: String) -> void:
 	elif clip == "attack":
 		_strike_tail()
 	_blend_roll_exit()
+	if low_hp > 0.0 and clip in ["idle", "walk", "trot", "turn", "land"]:
+		_burrow_weak()
 	_burrow_hit()
 
 ## Chwyt spod ziemi: zad z lampą zostaje w dołku, a nad grunt wychodzą łeb i łapy (`k` 0..1 — tyle tej pozy). Płasko opuszczony model
@@ -7458,6 +7611,16 @@ func _dig_support(phase: float) -> void:
 			_two_bone(leg[0], leg[1], leg[2], leg[3], leg[4], paw.origin + Vector3.RIGHT * dx, pole)
 			_set_global_basis(leg[2], paw.basis)
 
+## Ranny Łupacz (zdrowie poniżej `wounds.low`): łeb zwisa ku ziemi, a tułów ciężko faluje przy oddechu. Sam obraz: tempo i zapowiedź ciosu bez zmian.
+const BURROW_WEAK := Vector3(17.0, 5.0, 1.1)       ## ° zwieszenia łba, ° falowania klatki, oddechów na sekundę
+func _burrow_weak() -> void:
+	_burrow_rig()
+	var puff := sin(_t * TAU * BURROW_WEAK.z)
+	if _burrow_bones[1] >= 0:
+		_rot_world(_burrow_bones[1], Vector3.BACK, deg_to_rad(BURROW_WEAK.y * puff) * low_hp)
+	if _burrow_bones[2] >= 0:
+		_rot_world(_burrow_bones[2], Vector3.BACK, -deg_to_rad(BURROW_WEAK.x + 0.8 * BURROW_WEAK.y * puff) * low_hp)
+
 ## Reakcja Łupacza na trafienie (ANIM_QUALITY_PLAN.md A6h): sprężyna `_hr_x` (jak u dwunożnych, `hit`) na pozie z klipu. Ciało przechyla się
 ## od źródła wokół łap po drugiej stronie (z przodu — przód w górę wokół tylnych łap, z tyłu — zad w górę wokół przednich) i odsuwa się od
 ## źródła, grzbiet garbi się jak na początku zwijania w kulę, łeb szarpie się od źródła. W zapowiedzi i w ciosie połowa siły (`hit`).
@@ -7484,6 +7647,8 @@ func _burrow_hit() -> void:
 		_rot_world(_burrow_bones[1], Vector3.BACK, -1.6 * hunch)      # i w dół ku barkom: garb, przednie łapy zostają przy ziemi
 	if _burrow_bones[2] >= 0:
 		_rot_world(_burrow_bones[2], Vector3.BACK, _hr_x.z * BURROW_HIT.z)
+
+const BELLY_FLINCH := 0.6                         ## najwyżej tyle pozy zwiniętej, gdy leżąc na grzbiecie dostanie w brzuch
 
 ## Pancerna kula Łupacza (LUPACZ_PLAN.md L4): zwijanie — klip `curl` od zmiany fazy; toczenie — ostatnia klatka `curl` i obrót całego modelu
 ## wokół środka kłębka (SPEC `ball`) o drogę / promień (bez fizyki 3D); po zderzeniu przewraca się na grzbiet (oś SPEC `belly_y`) i młóci
@@ -7513,6 +7678,12 @@ func _pose_ball() -> bool:
 		_tilt.basis = Basis(Vector3.BACK, BELLY_WOBBLE * sin((_t - _ball_t0) * 7.0) * tip) * Basis(Vector3.RIGHT, PI * tip)
 		_tilt.position = c - _tilt.basis * c
 		_burrow_sample("belly_up", fmod(maxf(0.0, age - 0.045), _qlen("belly_up")))
+		var flinch := BELLY_FLINCH * clampf(absf(_hr_x.y) / (HIT_REACT.y * HIT_BELLY_K), 0.0, 1.0)
+		if flinch > 0.001:                                         # kula w odsłonięty brzuch: na chwilę zwija się wokół rany
+			var open := _quad_snapshot()
+			_ap.assigned_animation = "curl"
+			_ap.seek(_qlen("curl"), true)
+			_mix_quad(open, 1.0 - flinch)
 		if rise > 0.0:
 			var back := _quad_snapshot()
 			_ap.assigned_animation = "land"

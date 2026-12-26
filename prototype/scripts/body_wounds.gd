@@ -80,6 +80,16 @@ const RAGGED := {
 	"max(max(pk, pd), pb * 0.6)": "max(pd, pb * 0.6) * (1.0 - pk)",
 }
 
+## Jasny, poszarpany brzeg rany na mięsie (SPEC `wounds.lip`, Łupacz): bez niego czarny lej ginie na ciemnym ciele jak cień między mięśniami.
+const LIP_SKIN := ["* k * meat);", "* k * max(meat, 0.6));"]      ## brzeg także na ciemnej skórze, nie tylko na czerwonym mięsie
+const LIP_AT := "ALBEDO = mix(ALBEDO, vec3(0.055, 0.003, 0.004) * pin_lift, pd * 0.95);"
+## Na mięsie po rozbitej płycie (`raw`) wszystko dookoła jest czerwone i mokre, więc rana odcina się tam nie kolorem krwi, tylko jasnością: ciemny
+## skrzep, wokół leja blady, tłuszczowy brzeg i strużka ciemniejsza od mięsa.
+const LIP := """ALBEDO *= 1.0 - 0.75 * raw * pb;
+		EMISSION *= 1.0 - 0.75 * raw * pb;
+		ALBEDO = mix(ALBEDO, mix(vec3(0.36, 0.11, 0.085), vec3(0.44, 0.245, 0.17), raw), lip * mix(0.6, 0.8, raw));
+		"""
+
 ## Rana Żercy (SPEC `wounds.flesh`, raport Zerca-AAA etap 4, runda 1 krytyka): na wierzchu `RAGGED`. Krew przepuszcza fakturę skóry i kończy się strzępami, a nie miękkim
 ## pasem (wielkie rany wyglądały jak czerwona farba), lej ma jasny, rozdarty brzeg, a strużka nie przechodzi na drugą nogę.
 const FLESH := {
@@ -98,6 +108,8 @@ static func code(cfg: Dictionary) -> Array:
 	var frag := FRAG
 	for a: String in RAGGED:
 		frag = frag.replace(a, String(RAGGED[a]))
+	if bool(cfg.get("lip", false)):
+		frag = frag.replace(LIP_SKIN[0], LIP_SKIN[1]).replace(LIP_AT, LIP + LIP_AT.replace("pin_lift", "mix(pin_lift, 0.5, raw)"))
 	if bool(cfg.get("flesh", false)):
 		for a: String in FLESH:
 			frag = frag.replace(a, String(FLESH[a]))
