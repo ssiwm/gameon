@@ -34,6 +34,7 @@ extends CharacterBody2D
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const NetRest := preload("res://scripts/net_rest.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
@@ -176,6 +177,7 @@ var _hesitate := 0.0
 var _slow := 0.0
 var _retreat_timer := 0.0
 var _net_timer := 0.0
+var _net_rest := NetRest.new()         ## serwer: śpiący w ciemności nadaje co kilka sekund
 var _remote_pos := Vector2.ZERO
 var _snaps := NetSnaps.new()          ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _home := Vector2.ZERO
@@ -1753,8 +1755,11 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
-	_sync.rpc(global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, LagComp.snap_t(), pass_state,
-		state_bits(), seq_bits(), st_t, hit_at, Vector2(look.x, look.y), edge_pack())
+	var state := [global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, 0.0, pass_state,
+		state_bits(), seq_bits(), st_t if awake else 0.0, hit_at, Vector2(look.x, look.y), edge_pack()]      # czas snu nikogo nie obchodzi: rósł, więc śpiący nadawałby ciągle
+	if _net_rest.due(state):
+		state[6] = LagComp.snap_t()
+		callv("rpc", [&"_sync"] + state)
 
 ## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1),
 ## 10–13 — klatki 1/60 s od `smash_seq` (do 15), 14–15 — `smash_move` (ST2.6), 16 — odchodzi (`leaving`, ST2.4), 17 — odpoczywa (`resting`, ST3.1),

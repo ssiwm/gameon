@@ -21,6 +21,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const Interact := preload("res://scripts/interact.gd")
 const WorkState := preload("res://scripts/work_state.gd")
+const NetRest := preload("res://scripts/net_rest.gd")
 
 const HALF_W := 44.0                 ## połowa długości pokładu
 const LANTERN := Vector2(-HALF_W + 4.7, -28.0)   ## środek szkła latarni modelu 3D (słupek na lewym końcu pokładu) względem węzła
@@ -73,6 +74,7 @@ var _x_srv := 0.0
 var _have_srv := false
 var _since_srv := 0.0                ## klient: s od ostatniego stanu z serwera (`_sync`)
 var _sync_t := 0.0
+var _net_rest := NetRest.new()         ## serwer: stojąca nadaje co kilka sekund
 var _noise_t := NOISE_EVERY
 var _t := 0.0
 var _wheel_a := 0.0                  ## rad: kąt kół (toczenie z drogi, z górnym limitem obrotów WHEEL_W_MAX)
@@ -422,7 +424,8 @@ func _server_tick(delta: float) -> void:
 	_sync_t -= delta
 	if _sync_t <= 0.0 and NoiseMgr.has_network():
 		_sync_t = SYNC_INTERVAL
-		_sync.rpc(position.x, speed, power)
+		if _net_rest.due([position.x, speed, power]):
+			_sync.rpc(position.x, speed, power)
 
 ## Klient jedzie „na teraz” z ostatniej prędkości i dociąga do położenia z serwera (8/s, skok przy SNAP_PX). Po przestoju hosta
 ## (HANDCAR_RIDE_PLAN.md E5) drezyna wyprzedzała serwerową o prędkość × przestój i korekta cofała ją wyraźnie wstecz, a z nią dźwignię
@@ -454,7 +457,7 @@ func _sync_state(is_enabled: bool, is_arrived: bool, late := false) -> void:
 	_apply_state(is_enabled, is_arrived, late)
 
 ## Dołączający gracz: drezyna już zasilona albo u celu (level.gd `send_devices_to`). Do 1.7.1105 nie dostawał tego wcale, więc na 1.2 stał na pokładzie
-## i nie mógł pompować. Położenie idzie i tak w każdym `_sync`.
+## i nie mógł pompować. Położenie dostaje w `_sync`, gdy tylko wczyta mapę (net_rest.gd).
 func send_state_to(peer_id: int) -> void:
 	if NoiseMgr.is_server() and enabled:
 		_sync_state.rpc_id(peer_id, enabled, arrived, true)

@@ -881,14 +881,16 @@ func _setup_sync() -> void:
 	sync.replication_interval = 0.05
 	sync.delta_interval = 0.05
 	var cfg := SceneReplicationConfig.new()
-	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":display_id", ":is_bot", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":notches", ":kit", ":perks", ":fits", ":target", ":look", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t", ":ride_dx"]:
+	for path in [":position", ":velocity", ":aim_dir", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":bleed_left", ":weapon", ":flashlight", ":w_state", ":w_action", ":w_action_clock", ":w_charge", ":w_firing", ":w_hot", ":target", ":grabbed", ":grab_ground", ":taken", ":taken_t", ":is_reviving", ":push_state", ":in_range", ":range_pose", ":range_shots", ":hit_seq", ":hit_from", ":hit_kind", ":net_t", ":ride_dx"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ALWAYS)
-	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":is_bot", ":display_id"]:
-		cfg.property_set_spawn(path, true)
-	for path in [":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir", ":work_kind", ":scan_on"]:
+	# Tylko przy zmianie, z potwierdzeniem odbioru: to, co gracz ustala przed misją albo zmienia raz na kilka minut. Do 1.7.1106 szło w każdej
+	# paczce (ok. 95 z 286 B, 20 razy na sekundę od każdego gracza do każdego). Nowy peer dostaje wszystkie od razu.
+	for path in [":display_id", ":is_bot", ":notches", ":kit", ":perks", ":fits", ":look", ":prof_xp", ":callsign", ":bat_pct", ":station", ":station_act", ":work_pose", ":work_dir", ":work_kind", ":scan_on"]:
 		cfg.add_property(path)
 		cfg.property_set_replication_mode(path, SceneReplicationConfig.REPLICATION_MODE_ON_CHANGE)
+	for path in [":position", ":velocity", ":hp", ":chip", ":stun_t", ":crouching", ":dead", ":_down_seq", ":is_bot", ":display_id"]:
+		cfg.property_set_spawn(path, true)
 	sync.replication_config = cfg
 	sync.synchronized.connect(_on_synced)
 	add_child(sync)
