@@ -1031,8 +1031,14 @@ func net_bits() -> int:
 	m |= washes << 16
 	return m
 
+const LOST_FRAMES := 18                                   ## klatek fizyki: tak długo po pęknięciu klient nie wierzy starszemu stanowi, że płyta jest cała
+var _lost_at := [-999, -999, -999]
+
 func apply_net_bits(bits: int) -> void:
+	var fresh: bool = washes == (bits >> 16) & 3 and e._sp > SP_UNDER      # pod ziemią i po restarcie płyty naprawdę odrastają
 	for i in PLATES:
+		if fresh and bits & (1 << i) and Engine.get_physics_frames() - _lost_at[i] < LOST_FRAMES:
+			continue                                         # stan wysłany, zanim płyta pękła: przyszedł po pewnej wiadomości `plate*`
 		plates[i] = PLATE_HP if bits & (1 << i) else 0.0
 	view_dir = Vector2.from_angle(float((bits >> 4) & 255) / 256.0 * TAU) if bits & (1 << 3) else Vector2.ZERO
 	_net_strokes = (bits >> 12) & 15
@@ -1081,10 +1087,11 @@ func fx(event: String) -> void:
 		return
 	var i := clampi(int(event.substr(5)), 0, PLATES - 1)
 	plates[i] = 0.0
+	_lost_at[i] = Engine.get_physics_frames()
 	var off: Vector2 = PLATE_LIFT[i]
 	var at: Vector2 = e.global_position + Vector2(off.x * e._facing, off.y)
 	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.4, -1.0).normalized(), ROCK_TINT, 14, "chip", 140.0, Vector2(1.0, 2.4))
-	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.5, -1.0).normalized(), ROCK_TINT, 4, "chip", 95.0, Vector2(4.0, 7.5))      # bryła odpada w kawałkach
+	(load(VFX_PATH) as GDScript).chips(e.get_parent(), at, Vector2(-e._facing * 0.5, -1.0).normalized(), ROCK_TINT * Color(0.6, 0.6, 0.6), 7, "chip", 70.0, Vector2(2.2, 4.0))      # bryła odpada w kawałkach
 	var au := _autoload("Audio")
 	if au == null:
 		return

@@ -202,6 +202,7 @@ func _run() -> void:
 		check(e._ragdoll == null, kind + " reset")
 		e.free()
 	_walls()
+	_bare_mole()
 	if not kinds.is_empty():
 		_edge()
 		print("PASS ragdoll" if failures == 0 else "FAIL ragdoll %d" % failures)
@@ -442,6 +443,32 @@ func _torso(e: Enemy) -> Vector3:
 	return c
 
 ## Pomost na wysokości tułowia za plecami: ciało opada na niego od góry (podparcie).
+## Łupacz bez płyt (raport Lupacz-AAA etap 2b): zwłoki leżą na odartym grzbiecie, a nie na głazach, których już nie ma. `plates_now` przed `die`
+## jak w widoku (wybuch zrywa płyty i zabija naraz) i o klatkę później (spóźniona wiadomość u klienta).
+func _bare_mole() -> void:
+	if not _picked("lupacz"):
+		return
+	for shell in [7, 0, 3, 5]:
+		for late in [false, true]:
+			var e := _spawn("lupacz", 0.0, Ragdoll.Space.new())
+			if not late:
+				e.plates_now({"shell": shell})
+			e.die(1.0)
+			for f in 300:
+				if late and f == 1:
+					e.plates_now({"shell": shell})
+				e.pose(DT, "death", false, Color.WHITE)
+			var low := {}                       # kość tułowia → najniższa skóra nad podłogą
+			for row: Array in e._skin_binds(e._wound_data()):
+				var bone := String(e._sk.get_bone_name(int(row[0])))
+				if bone in ["Hips", "Spine", "Chest"]:
+					for p: Vector3 in e._sk.global_transform * e._sk.get_bone_global_pose(int(row[0])) * (row[2] as PackedVector3Array):
+						low[bone] = minf(float(low.get(bone, INF)), p.y)
+			print("lupacz shell %d late %s: hips %.2f spine %.2f chest %.2f m over ground" % [shell, late, low["Hips"], low["Spine"], low["Chest"]])
+			check(e._ragdoll != null and low.values().max() < 0.16 and low.values().min() > -0.03 and low.values().min() < 0.06,
+				"lupacz without plates lies on its back (shell %d, late %s, %s)" % [shell, late, low])
+			e.free()
+
 func _deck() -> void:
 	var grid := Grid.new()
 	var space := Ragdoll.Space.new()

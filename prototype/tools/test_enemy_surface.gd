@@ -189,16 +189,43 @@ func _lupacz_seams() -> void:
 		for group in groups.values():
 			if group.size() > 1: seams.append([arrays, group])
 	check("lupacz Body UV seams present", seams.size() > 100)
+	# ten sam pomiar na siedmiu kształtach z odpadłymi płytami (raport Lupacz-AAA etap 2b): kolejna poza — kolejna maska
+	var broken_sets: Array = []
+	for m in range(1, 8):
+		var shape: int = mi.find_blend_shape_by_name("break%d" % m)
+		check("lupacz break%d present" % m, shape >= 0)
+		var twins: Dictionary = {}
+		for surface in mi.mesh.get_surface_count():
+			var bare: Array = mi.mesh.surface_get_arrays(surface).duplicate()
+			var rest: PackedVector3Array = bare[Mesh.ARRAY_VERTEX]
+			bare[Mesh.ARRAY_VERTEX] = (mi.mesh as ArrayMesh).surface_get_blend_shape_arrays(surface)[shape][Mesh.ARRAY_VERTEX]
+			var same: Dictionary = {}
+			for i in rest.size():
+				var key := Vector3i((rest[i] * 100000.0).round())
+				if not same.has(key): same[key] = []
+				same[key].append(i)
+			for group in same.values():
+				if group.size() > 1: twins[[surface, group[0]]] = [bare, group]
+		broken_sets.append(twins.values())
+	var turn := {"n": 0, "worst": 0.0, "pose": ""}
 	var poses := {}
 	# lambda w GDScript przechwytuje zmienne lokalne przez wartość — wyniki zbiera słownik
 	var stats := {"worst": 0.0, "pose": "", "broken": 0}
 	_pose_stages(e, func(name: String) -> void:
 		var gap := _skin_gap(mi, seams)
 		poses[name] = gap
+		var over := broken_seams
+		var bare_gap := _skin_gap(mi, broken_sets[int(turn.n) % 7])
+		broken_seams = over
+		if bare_gap >= float(turn.worst):
+			turn.worst = bare_gap
+			turn.pose = "break%d %s" % [int(turn.n) % 7 + 1, name]
+		turn.n = int(turn.n) + 1
 		if not is_finite(gap) or gap >= float(stats.worst):
 			stats.worst = gap
 			stats.pose = name
 		stats.broken = maxi(int(stats.broken), broken_seams))
+	check("lupacz seams without plates <= 1 mm in %d poses (worst %.2f mm at %s)" % [int(turn.n), float(turn.worst) * 1000.0, turn.pose], int(turn.n) >= 14 and float(turn.worst) <= 0.001)
 	var worst: float = stats.worst
 	var worst_pose: String = stats.pose
 	var broken: int = stats.broken
