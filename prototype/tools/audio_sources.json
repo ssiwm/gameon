@@ -2105,14 +2105,6 @@
    "supplier": "SoundBits",
    "license": "sonniss-gdc-2.0"
   },
-  "zombie_b_hiss_1": {
-   "kind": "lib",
-   "file": "sonniss/2019/Sonniss.com - GDC 2019 - Game Audio Bundle Part 2of8/Glitchedtones - Zombie/Zombie Subject B Hiss (1).wav",
-   "sha256": "14d282072c76428b6cd5c6998b69c9f251ab9f61f8bf125ccc6247d338813305",
-   "pack": "Sonniss GDC 2019 — Zombie",
-   "supplier": "Glitchedtones",
-   "license": "sonniss-gdc-2.0"
-  },
   "zombie_bite_04": {
    "kind": "lib",
    "file": "sonniss/2023/344 Audio - Flesh, Bones & Gore/Zombie Bite 04.wav",
