@@ -449,6 +449,7 @@ func _bare_mole() -> void:
 	if not _picked("lupacz"):
 		return
 	for shell in 8:
+		var on_time := {}
 		for late in [false, true]:
 			var e := _spawn("lupacz", 0.0, Ragdoll.Space.new())
 			if not late:
@@ -467,6 +468,9 @@ func _bare_mole() -> void:
 			print("lupacz shell %d late %s: hips %.2f spine %.2f chest %.2f m over ground" % [shell, late, low["Hips"], low["Spine"], low["Chest"]])
 			check(e._ragdoll != null and low.values().max() < 0.16 and low.values().min() > -0.03 and low.values().min() < 0.06,
 				"lupacz without plates lies on its back (shell %d, late %s, %s)" % [shell, late, low])
+			for bone: String in low:                # spóźniona wiadomość daje to samo leżenie co ta na czas
+				check(not late or absf(float(low[bone]) - float(on_time[bone])) <= 0.03, "lupacz late plates: %s %.2f vs %.2f m (shell %d)" % [bone, low[bone], on_time.get(bone, 0.0), shell])
+			on_time = low
 			e.free()
 
 func _deck() -> void:

@@ -3930,6 +3930,8 @@ func _prepare_materials(veiled: bool) -> void:
 		var pinned := BodyWounds.code(_spec["wounds"])
 		wound_fn = String(pinned[0])
 		wound_frag = String(pinned[1])
+		if _mole != null:                      # kamienna ściana całej sąsiadki (`raw_side`) nie krwawi
+			wound_frag = wound_frag.replace("float k = pin_out[i].w;", "float k = pin_out[i].w * (raw_amt > 0.0 ? raw / raw_amt : 1.0);")
 	if _spec.has("chain_uv"):                  # rana to kula w świecie, więc bez maski malowała krew także na ogniwach leżących w jej zasięgu
 		var tile: Rect2 = _spec["chain_uv"]
 		wound_frag = wound_frag.replace("if (pin_n > 0) {", "if (pin_n > 0 && (UV.x < %.6f || UV.x > %.6f || UV.y < %.6f || UV.y > %.6f)) {"
@@ -4588,10 +4590,19 @@ func _wounds_follow(from: int, to: int) -> void:
 	var ats: Array = _wound_data().get("ats", [])
 	if ats.is_empty():
 		return
+	var kept := []
 	for w: Dictionary in _pins._list:
 		var v: int = w.get("v", -1)
 		if v >= 0:
-			w["at"] = (w["at"] as Vector3) + (w["bind"] as Basis) * ((ats[to] as PackedVector3Array)[v] - (ats[from] as PackedVector3Array)[v])
+			var step := (ats[to] as PackedVector3Array)[v] - (ats[from] as PackedVector3Array)[v]
+			if from & ~to and step.length() > BREAK_MOVED:
+				continue                               # płyta odrosła: to miejsce jest teraz jej kamienną ścianą
+			w["at"] = (w["at"] as Vector3) + (w["bind"] as Basis) * step
+		kept.append(w)
+	if kept.size() < _pins._list.size():
+		_pins._list = kept
+		if kept.is_empty():
+			_pins.clear(_wound_mats)
 
 ## Próbki skóry na ranę dla obecnego kształtu grzbietu: po rozbiciu płyty kula trafia w mięso, a nie w powietrze nad nim. Liczone przy pierwszym
 ## rozbiciu danego układu płyt (raz na grę), bo wszystkie siedem naraz przy budowie modelu to kilka razy więcej niż sama skóra.

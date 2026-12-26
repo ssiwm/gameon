@@ -1035,7 +1035,7 @@ const LOST_FRAMES := 18                                   ## klatek fizyki: tak 
 var _lost_at := [-999, -999, -999]
 
 func apply_net_bits(bits: int) -> void:
-	var fresh: bool = washes == (bits >> 16) & 3 and e._sp > SP_UNDER      # pod ziemią i po restarcie płyty naprawdę odrastają
+	var fresh: bool = washes == (bits >> 16) & 3 and not is_hidden()      # pod ziemią i po restarcie płyty naprawdę odrastają
 	for i in PLATES:
 		if fresh and bits & (1 << i) and Engine.get_physics_frames() - _lost_at[i] < LOST_FRAMES:
 			continue                                         # stan wysłany, zanim płyta pękła: przyszedł po pewnej wiadomości `plate*`

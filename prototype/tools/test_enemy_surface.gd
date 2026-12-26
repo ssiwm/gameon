@@ -189,6 +189,29 @@ func _lupacz_seams() -> void:
 		for group in groups.values():
 			if group.size() > 1: seams.append([arrays, group])
 	check("lupacz Body UV seams present", seams.size() > 100)
+	# granice materiałów (ciało i płyty): bliźniacze wierzchołki mają te same wagi, więc szew nie otworzy się w żadnej pozie
+	var owners: Dictionary = {}
+	var cross := {"n": 0, "worst": 0.0}
+	for surface in mi.mesh.get_surface_count():
+		var part: Array = mi.mesh.surface_get_arrays(surface)
+		var spots: PackedVector3Array = part[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = part[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = part[Mesh.ARRAY_WEIGHTS]
+		@warning_ignore("integer_division")
+		var per: int = weights.size() / spots.size()
+		for i in spots.size():
+			var pull: Dictionary = {}
+			for j in range(i * per, (i + 1) * per):
+				if weights[j] > 0.0: pull[bones[j]] = float(pull.get(bones[j], 0.0)) + weights[j]
+			var key := Vector3i((spots[i] * 100000.0).round())
+			if owners.has(key) and int(owners[key][0]) != surface:
+				cross.n = int(cross.n) + 1
+				var other: Dictionary = owners[key][1]
+				for b: int in pull.keys() + other.keys():
+					cross.worst = maxf(float(cross.worst), absf(float(pull.get(b, 0.0)) - float(other.get(b, 0.0))))
+			else:
+				owners[key] = [surface, pull]
+	check("lupacz weights equal across materials (%d twins, worst %.4f)" % [int(cross.n), float(cross.worst)], int(cross.n) > 300 and float(cross.worst) < 0.001)
 	# ten sam pomiar na siedmiu kształtach z odpadłymi płytami (raport Lupacz-AAA etap 2b): kolejna poza — kolejna maska
 	var broken_sets: Array = []
 	for m in range(1, 8):

@@ -4812,9 +4812,9 @@ func _test_mole_break() -> void:
 					moved = maxf(moved, (ats[m][v] as Vector3).distance_to(ats[0][v]))
 			var idx: PackedInt32Array = part[1]
 			for t in range(0, idx.size(), 3):
-				for k in 2:
+				for k in 3:
 					var a: int = int(part[0]) + idx[t + k]
-					var b: int = int(part[0]) + idx[t + k + 1]
+					var b: int = int(part[0]) + idx[t + (k + 1) % 3]
 					var now := (ats[m][a] as Vector3).distance_to(ats[m][b])
 					if now > sheet and now > 2.0 * (ats[0][a] as Vector3).distance_to(ats[0][b]):
 						sheet = now
@@ -4866,6 +4866,9 @@ func _test_mole_break() -> void:
 	run.call(4, 8)
 	var slid: float = ((model._pins._list[0] as Dictionary)["at"] as Vector3).distance_to(bind_tr * (ats[3][v_wall] as Vector3)) if model._pins.count() == 1 else INF
 	check("odpadanie: rana przy sąsiadce schodzi ze skórą, gdy i ona odpadnie (%.3f m od skóry)" % slid, v_wall >= 0 and slid < 0.001)
+	run.call(6, 1)
+	check("odpadanie: rana znika, gdy w jej miejscu odrośnie kamień (ran: %d), a ściana sąsiadki nie krwawi" % model._pins.count(),
+		model._pins.count() == 0 and (model._plate_mats[1] as ShaderMaterial).shader.code.contains("raw / raw_amt"))
 	model._clear_pins()
 	# otoczka: odarty na grzbiecie i zwłoki leżą na sobie, a nie na płytach, których już nie ma
 	var lowest := func() -> float:                                  # najniższy z wierzchołków skóry (co 5.) nad podłogą
