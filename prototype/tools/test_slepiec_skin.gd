@@ -470,6 +470,15 @@ func _stretch() -> void:
 func _others() -> void:
 	var e := _make()
 	_ok(float(_par(e, "sheen")) > 0.02 and float(_par(e, "sil")) > 0.05 and float((Enemy3D.SPEC["slepiec"] as Dictionary)["flare"]) < 0.4, "mokre mięso, sylwetka w ciemności i słabsza obwódka ciosu")
+	# klucz, który nie pasuje do FRAG, po cichu zostawia starą ranę: tak po 1.7.1020 (`pin_lift`) zniknął jasny brzeg rany na mięsie
+	var frag := BodyWounds.FRAG
+	var lost := []
+	for a: String in BodyWounds.RAGGED:
+		if not frag.contains(a):
+			lost.append(a)
+		frag = frag.replace(a, String(BodyWounds.RAGGED[a]))
+	var own: String = (((e.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
+	_ok(lost.is_empty() and own.contains("lip * 0.55") and own.count("lip * 0.55") == 1, "rana Ślepca: każda podmiana w shaderze trafia, na mięsie jasny brzeg %s" % str(lost))
 	e.free()
 	for kind in ["kaplan", "wolek"]:
 		var w := _make(kind)
