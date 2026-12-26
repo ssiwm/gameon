@@ -477,8 +477,10 @@ func _others() -> void:
 		if not frag.contains(a):
 			lost.append(a)
 		frag = frag.replace(a, String(BodyWounds.RAGGED[a]))
+	if not frag.contains(BodyWounds.PALE[0]):
+		lost.append(BodyWounds.PALE[0])
 	var own: String = (((e.get("_mats") as Array)[0] as ShaderMaterial).shader as Shader).code
-	_ok(lost.is_empty() and own.contains("lip * 0.55") and own.count("lip * 0.55") == 1, "rana Ślepca: każda podmiana w shaderze trafia, na mięsie jasny brzeg %s" % str(lost))
+	_ok(lost.is_empty() and own.count("lip * 0.55") == 1, "rana Ślepca: każda podmiana w shaderze trafia, na mięsie jasny brzeg %s" % str(lost))
 	e.free()
 	for kind in ["kaplan", "wolek"]:
 		var w := _make(kind)
