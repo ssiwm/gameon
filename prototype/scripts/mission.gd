@@ -89,6 +89,7 @@ var stalker_woke := false      ## Stalker obudził się w tej próbie (serwer; r
 ##  "timeline": [[s, rodzaj, gracz]], "jobs": Scrap.last_jobs}. Pusty = raport jeszcze nie dostał danych.
 var result_info := {}
 var result_ready := {}         ## peer id → true: gracz przeczytał raport i czeka (informacja dla hosta — decyduje i tak host)
+var joined_late := false       ## klient: wszedł dopiero po misji (raport na ekranie) — nie grał w niej, więc bez wpisu w dzienniku i bez wiersza XP
 var result_levels := {}        ## peer id → [poziom przed, poziom po] z misji — awans kolegi na jego karcie w raporcie
 ## Przebieg próby (serwer): [[czas misji, rodzaj, gracz (display_id, 0 = brak)]] — taśma w raporcie. Rodzaje: result_screen.MARKS.
 var timeline: Array = []
@@ -1019,6 +1020,25 @@ func _recv_stats(stats: Dictionary, woke := true, info := {}) -> void:
 	stalker_woke = woke
 	result_info = info
 
+## Dołączający gracz (main.gd `_on_peer_connected`): czy wipe wraca do punktu kontrolnego i — gdy misja się skończyła — dane raportu, które inni
+## dostali w chwili wyniku. Bez nich widział pusty raport, a jego dziennik zapisywał misję, w której nie grał.
+func send_state_to(peer_id: int) -> void:
+	if not NoiseMgr.is_server() or not NoiseMgr.has_network():
+		return
+	var over := phase == Phase.SUCCESS or phase == Phase.FAILED
+	if over or has_checkpoint():
+		_late_rpc.rpc_id(peer_id, over, has_checkpoint())
+	if over:
+		_recv_stats.rpc_id(peer_id, player_stats, stalker_woke, result_info)
+		_recv_ready.rpc_id(peer_id, result_ready)
+		_recv_levels.rpc_id(peer_id, result_levels)
+
+@rpc("authority", "call_remote", "reliable")
+func _late_rpc(over: bool, checkpoint: bool) -> void:
+	joined_late = over
+	if checkpoint:
+		_checkpoint = {"remote": Vector2.INF}                 # jak w `_event`: klient wie tylko, że punkt jest
+
 # ---------------------------------------------------------------- raport po akcji (RESULTS_PLAN.md)
 
 ## Serwer: zdarzenie na taśmie przebiegu (tylko w trakcie próby, najwyżej TIMELINE_MAX).
@@ -1203,7 +1223,9 @@ func _sync(p: int, left: int, total: int, ex: Vector2, prog: float, el: float, d
 	elapsed = el
 	downs = d
 	attempts = att
-	if phase == Phase.SUCCESS and not was_success:
+	if phase != Phase.SUCCESS and phase != Phase.FAILED:
+		joined_late = false
+	if phase == Phase.SUCCESS and not was_success and not joined_late:
 		_record_result()
 
 ## Jednorazowe sygnały dźwiękowe na każdym peerze.

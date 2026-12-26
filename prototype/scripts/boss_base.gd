@@ -45,7 +45,8 @@ func _shake_near(amount: float) -> void:
 
 ## Tworzy na KAŻDYM peerze Trzoska o nazwie `n` w `pos` (przywołany: wie, gdzie są gracze, nie daje XP ani dropów); na serwerze go budzi.
 ## Zwraca węzeł (podklasa dopisuje go do swojej listy) albo null, gdy taki już istnieje. `pitch`: wysokość dźwięku pojawienia się.
-func _summon(n: String, pos: Vector2, pitch: float) -> Node:
+## `left_hp` ≥ 0 — zastany stan dla dołączającego (jak `enemy_priest.gd: spawn_minion`): czuwa z zastanym zdrowiem, bez dźwięku i udawanego trafienia.
+func _summon(n: String, pos: Vector2, pitch: float, left_hp := -1.0) -> Node:
 	var lvl := get_parent()
 	if lvl.has_node(n):
 		return null
@@ -56,10 +57,21 @@ func _summon(n: String, pos: Vector2, pitch: float) -> Node:
 	e.summoned = true                           # bez XP i dropów (enemy.gd: _die)
 	e.position = pos
 	lvl.add_child(e)
-	Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -6.0, pitch)
+	if left_hp >= 0.0:
+		e.hp = left_hp
+		e.active = true
+	else:
+		Audio.play_variant_at("impact_flesh", 3, pos, Audio.BUS_WORLD, -6.0, pitch)
 	if NoiseMgr.is_server():
 		e.wake()
 	return e
+
+## Serwer: dołączający w trakcie walki dostaje żywych z listy `list` przez RPC pojawienia się `spawn` podklasy (bez tego ich RPC-e trafiały
+## u niego w próżnię, a gryzły go niewidzialne Trzoski).
+func _send_summoned(list: Array, spawn: Callable, peer_id: int) -> void:
+	for b in list:
+		if is_instance_valid(b) and b.alive and not b.is_queued_for_deletion():
+			spawn.rpc_id(peer_id, String(b.name), b.global_position, b.hp)
 
 ## Usuwa przywołanych o nazwach zaczynających się od `prefix` (restart misji).
 func _clear_summoned(prefix: String) -> void:

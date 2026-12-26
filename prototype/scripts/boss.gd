@@ -1062,16 +1062,14 @@ func _spawn_one() -> void:
 	_spawn_brood.rpc("Brood%d" % _brood_serial, global_position + Vector2(side * 34.0, 0))
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_brood(n: String, pos: Vector2) -> void:
-	var e := _summon(n, pos, 0.55)
+func _spawn_brood(n: String, pos: Vector2, left_hp := -1.0) -> void:
+	var e := _summon(n, pos, 0.55, left_hp)
 	if e != null and NoiseMgr.is_server():
 		_brood.append(e)                  # listę czyści tylko serwer (_tick_brood) — u klientów rosłaby bez końca
 
-## Serwer: dołączający w trakcie walki dostaje żywe potomstwo (bez tego RPC-e Trzosków `BroodN` trafiały u niego w próżnię).
+## Serwer: dołączający w trakcie walki dostaje żywe potomstwo.
 func send_brood_to(peer_id: int) -> void:
-	for b in _brood:
-		if is_instance_valid(b) and b.alive:
-			_spawn_brood.rpc_id(peer_id, String(b.name), b.global_position)
+	_send_summoned(_brood, _spawn_brood, peer_id)
 
 @rpc("authority", "call_local", "reliable")
 func _clear_brood() -> void:

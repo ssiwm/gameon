@@ -624,9 +624,9 @@ func collect(m: Node) -> Dictionary:
 			"time": float(m.shift_time), "downs": int(m.shift_downs), "record": bool(m.shift_record), "complete": bool(m.shift_complete()),
 			"best_c": int(Settings.shift_best_cleared), "best_t": float(Settings.shift_best_time)},
 		"scrap_enabled": Scrap.enabled() and not NightShift.active, "scrap_info": (m.result_info as Dictionary).duplicate(true),
-		"xp": {"ready": xp_ready, "mission": Profile.last_mission_xp, "run": Profile.last_run_xp, "rows": Profile.last_mission_rows.duplicate(true),
+		"xp": {"show": success and not bool(m.joined_late), "ready": xp_ready, "mission": Profile.last_mission_xp, "run": Profile.last_run_xp, "rows": Profile.last_mission_rows.duplicate(true),
 			"end": Profile.xp},
-		"record": Profile.last_record.duplicate() if success else {}, "gains": Profile.mission_gains() if success else {},
+		"record": Profile.last_record.duplicate() if success and not bool(m.joined_late) else {}, "gains": Profile.mission_gains() if success else {},
 		"players": players, "awards": Mission.awards(m.player_stats, bool(m.stalker_woke) or m.kind == "boss"), "levels": (m.result_levels as Dictionary).duplicate(),
 		"timeline": (m.result_info as Dictionary).get("timeline", []),
 		"companion": main == null or main.get("companion_on") != false, "server": not multiplayer.has_multiplayer_peer() or multiplayer.is_server(),
@@ -767,7 +767,7 @@ static func build_model(ctx: Dictionary) -> Dictionary:
 	#     skrót: chipy tylko za to, czego nie ma na kafelkach (pierwsze przejście, walka, Nocny Dyżur)
 	var xd: Dictionary = ctx["xp"]
 	var earned: int = int(xd["mission"]) + int(xd["run"])
-	var xp := {"show": success, "ready": bool(xd["ready"]), "earned": earned, "end": int(xd["end"]), "start": maxi(0, int(xd["end"]) - earned),
+	var xp := {"show": bool(xd.get("show", success)), "ready": bool(xd["ready"]), "earned": earned, "end": int(xd["end"]), "start": maxi(0, int(xd["end"]) - earned),
 		"rows": [], "levels": [], "chips": []}
 	if success and bool(xd["ready"]):
 		var rows: Array = []

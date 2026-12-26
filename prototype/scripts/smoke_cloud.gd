@@ -13,7 +13,7 @@ const FADE_TIME := 2.0
 var life := 12.0
 var radius := 0.0
 
-var _age := 0.0
+var age := 0.0                    ## s od powstania; dołączający dostaje je z serwera (chmura od razu pełna)
 var _seed := 0.0
 
 func _ready() -> void:
@@ -23,12 +23,12 @@ func _ready() -> void:
 	_seed = float(absi(String(name).hash()) % 628) / 100.0
 
 func _process(delta: float) -> void:
-	_age += delta
+	age += delta
 	life -= delta
 	if life <= 0.0:
 		queue_free()
 		return
-	var k := clampf(_age / EXPAND_TIME, 0.0, 1.0)
+	var k := clampf(age / EXPAND_TIME, 0.0, 1.0)
 	radius = FULL_RADIUS * (1.0 - (1.0 - k) * (1.0 - k))
 	queue_redraw()
 

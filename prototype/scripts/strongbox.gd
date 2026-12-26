@@ -188,6 +188,11 @@ func reset_strongbox() -> void:
 		_sync.rpc(0.0)
 	_set_open(false, value)
 
+## Dołączający gracz: sejf wyważony przed jego wejściem (level.gd `send_devices_to`).
+func send_state_to(peer_id: int) -> void:
+	if NoiseMgr.is_server() and opened:
+		_sync_open.rpc_id(peer_id, true, value, true)
+
 # ---------------------------------------------------------------- klienci
 
 @rpc("authority", "call_remote", "unreliable_ordered")
@@ -195,15 +200,16 @@ func _sync(p: float) -> void:
 	progress = p
 
 @rpc("authority", "call_remote", "reliable")
-func _sync_open(is_open: bool, v: int) -> void:
-	_set_open(is_open, v)
+func _sync_open(is_open: bool, v: int, late := false) -> void:
+	_set_open(is_open, v, late)
 
-func _set_open(on: bool, v: int) -> void:
+## `late` — zastany stan u dołączającego: bez łoskotu, wstrząsu i napisu o łupie sprzed jego wejścia.
+func _set_open(on: bool, v: int, late := false) -> void:
 	var was := opened
 	opened = on
 	if on:
 		progress = 1.0
-	if on and not was:
+	if on and not was and not late:
 		Interact.complete(self, Interact.P_WORK)
 		Audio.play_variant_at("door", 2, global_position, Audio.BUS_WORLD, 0.0, 0.7)
 		Audio.play_at("scrap_pickup", global_position, Audio.BUS_WORLD, -2.0)

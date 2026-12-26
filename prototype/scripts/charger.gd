@@ -98,18 +98,24 @@ func reset_charger() -> void:
 		if NoiseMgr.has_network():
 			_sync_active.rpc(false)
 
-@rpc("authority", "call_remote", "reliable")
-func _sync_active(on: bool) -> void:
-	_set_active(on)
+## Dołączający gracz: ładowarka, przy której ktoś już stoi (level.gd `send_devices_to`).
+func send_state_to(peer_id: int) -> void:
+	if NoiseMgr.is_server() and active:
+		_sync_active.rpc_id(peer_id, true, true)
 
-func _set_active(on: bool) -> void:
+@rpc("authority", "call_remote", "reliable")
+func _sync_active(on: bool, late := false) -> void:
+	_set_active(on, late)
+
+func _set_active(on: bool, late := false) -> void:
 	if on == active:
 		return
 	active = on
 	_light.color = LAMP_ON if on else LAMP_IDLE
 	_light.energy = 0.7 if on else 0.25
 	if on:
-		Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -10.0)
+		if not late:
+			Audio.play_at("radio_beep", global_position, Audio.BUS_WORLD, -10.0)
 		Audio.start_loop_at("generator_loop", self, Audio.BUS_WORLD, -18.0, true, name)
 	else:
 		Audio.stop_loop(name)

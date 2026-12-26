@@ -644,10 +644,14 @@ func _spawn_minions(n: int) -> void:
 			_spawn_minion(mn_name, Vector2(x, surf_y))
 
 @rpc("authority", "call_local", "reliable")
-func _spawn_minion(n: String, pos: Vector2) -> void:
-	var e := _summon(n, pos, 0.6)
+func _spawn_minion(n: String, pos: Vector2, left_hp := -1.0) -> void:
+	var e := _summon(n, pos, 0.6, left_hp)
 	if e != null and NoiseMgr.is_server():
 		_minions.append(e)
+
+## Serwer: dołączający w trakcie walki dostaje żywe Trzoski z brzegów (main.gd `_on_peer_connected`).
+func send_brood_to(peer_id: int) -> void:
+	_send_summoned(_minions, _spawn_minion, peer_id)
 
 @rpc("authority", "call_local", "reliable")
 func _clear_minions() -> void:

@@ -36,6 +36,8 @@
 # 16. Ślepiec u klienta (raport Slepiec-AAA L1, tools/test_slepiec_net.gd): poza szarży razem z ruchem, uderzenie i ogłuszenie dopiero przy ścianie.
 # 17. Kapłan u klienta (raport Kaplan-AAA etap 1, tools/test_kaplan_net.gd): po restarcie misji nie ma wiązki leczenia, gestu ani fali krzyku
 #     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
+# 19. Dołączanie w trakcie misji (tools/test_late_net.gd, audyt 2026-12-25): generator, sejf, drezyna, znajdźki, mina, ogień, dym i flara jak u hosta,
+#     Trzoski Pijawki, a kto wszedł po misji, widzi raport, ale nie ma jej w swoim dzienniku.
 # 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
 #     klienta i dołączającego, a po wyjściu klienta ćmy odlatują.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
@@ -595,6 +597,30 @@ wait $HOST
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_host.log" && ok "host: szarża Ślepca kończy się uderzeniem w ścianę" || fail "host: szarża Ślepca ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_host.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_client.log" && ok "klient: poza szarży z ruchem, uderzenie i ogłuszenie przy ścianie" || fail "klient: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_client.log" | tr '\n' ';'))"
 grep -a -q "\[SLEPIEC-NET\] PASS$" "$LOG/blind_late.log" && ok "dołączający w trakcie ogłuszenia: widzi je od razu, bez uderzenia" || fail "dołączający: Ślepiec ($(grep -a "\[SLEPIEC-NET\] FAIL" "$LOG/blind_late.log" | tr '\n' ';'))"
+
+echo "== dołączanie w trakcie misji =="
+# Host układa stan mapy i zapisuje go do pliku (`--latesig`), a skrypt dopiero wtedy uruchamia dołączającego.
+rm -f "$LOG"/late_*
+LATE="godot --headless --path . -s tools/test_late_net.gd --"
+late_told() { for _ in $(seq 480); do grep -q -s "$2" "$LOG/$1_state.json" && return; kill -0 "$HOST" 2>/dev/null || return; sleep 0.25; done; }
+$LATE --host --nobot --mission=z1_m2 --port=8980 --latesig="$LOG/late_a" --autoquit=300 >"$LOG/late_host.log" 2>&1 &
+HOST=$!
+late_told late_a items
+$LATE --join=127.0.0.1 --port=8980 --laterole=late --latesig="$LOG/late_a" --autoquit=240 >"$LOG/late_c.log" 2>&1 &
+CLIENT=$!
+late_told late_a report
+$LATE --join=127.0.0.1 --port=8980 --laterole=report --latesig="$LOG/late_a" --autoquit=90 >"$LOG/late_r.log" 2>&1
+wait $HOST $CLIENT
+$LATE --host --nobot --nightshift --mission=z1_b1 --port=8981 --latesig="$LOG/late_b" --autoquit=180 >"$LOG/late_bhost.log" 2>&1 &
+HOST=$!
+late_told late_b brood
+$LATE --join=127.0.0.1 --port=8981 --laterole=brood --latesig="$LOG/late_b" --autoquit=90 >"$LOG/late_brood.log" 2>&1
+wait $HOST
+for r in host:late_host:"host: stan 1.2 ułożony, raport wysłany" late:late_c:"dołączający na 1.2: generator, sejf, drezyna, znajdźki, mina, ogień, dym i flara jak u hosta" \
+	report:late_r:"dołączający po misji: raport drużyny bez cudzej misji w dzienniku" brood:late_brood:"dołączający na B1: Trzoski Pijawki z ich zdrowiem"; do
+	IFS=: read -r role file label <<< "$r"
+	grep -a -q "^\[LATE-NET\] $role PASS\s*$" "$LOG/$file.log" && ok "$label" || fail "$role: $(grep -a "\[LATE-NET\].*FAIL" "$LOG/$file.log" | head -4)"
+done
 
 echo "== Kapłan u klienta =="
 godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=300 >"$LOG/priest_host.log" 2>&1 &
