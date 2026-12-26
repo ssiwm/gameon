@@ -220,8 +220,9 @@ func _part_looks() -> void:
 	_ok(not _v._decoys.has(two_id), "usunięty Mimik nie zostawia przebrania (%d)" % _v._decoys.size())
 
 ## Klatka klienta: stan z serwera przez `_sync`.
+var _shot := 0                                              ## paczka niesie jedną kulę w głowę (`hit_zone` 1 = HIT_HEAD)
 func _client_frame(active: bool, alive: bool, sp: int, bits: int) -> void:
-	_e.call("_sync", _e.global_position, 50.0 if alive else 0.0, active, alive, false, sp, -1, 1.0, 0.0, 0.9, true, bits, 0)
+	_e.call("_sync", _e.global_position, 50.0 if alive else 0.0, active, alive, false, sp, -1, 1.0, 0.0, 0.9, true, bits, _shot, 1, -1.0, _shot, Vector2(5, -19))
 	_place()
 	await process_frame
 
@@ -257,10 +258,7 @@ func _part_late() -> void:
 		_v.call("_drop_decoy", id)
 		noise.set("_mp", api)
 		_bot.c3d.ready_ok = wait == 0
-		var hit := [_e._view_hit_seq, _e._view_hit_zone, _e._view_hit_at]
-		_e._view_hit_seq = 1                                  # ranny: jedna kula w głowę, zanim dołączył
-		_e._view_hit_zone = 1
-		_e._view_hit_at = Vector2(5, -19)
+		_shot = 1                                             # ranny: jedna kula w głowę, zanim ten klient dołączył
 		var drops := 0
 		var bad := []
 		for i in 40:
@@ -272,9 +270,7 @@ func _part_late() -> void:
 		var e3: Node = _v._enemies[id][1]
 		_ok(drops == 0 and e3._gear_dropped and not e3._model.find_children("*", "MeshInstance3D", true, false).any(func(m): return String(m.name) in e3.DROP_GEAR and m.visible), "dołączający po przemianie (kolega po %d kl.): plecak nie spada drugi raz" % wait)
 		_ok(e3._pins.count() == 1 and e3._pins.has_bone(e3._b["Head"]), "…ranny z raną na głowie także po przejęciu stroju (%d)" % e3._pins.count())
-		_e._view_hit_seq = hit[0]
-		_e._view_hit_zone = hit[1]
-		_e._view_hit_at = hit[2]
+		_shot = 0
 		var want := _look(_mat(_bot.c3d))
 		var same := _look(_mat(e3))
 		_ok(bad.is_empty() and want.keys().all(func(k): return k == "blood_seed" or same.get(k) == want[k]) and e3._worn.any(func(w): return is_instance_valid(w[0])) and e3._worn.all(func(w): return not w[3]), "…jedno ciało %s w stroju kolegi, z jego kaburą (%d)" % [str(bad), e3._worn.size()])

@@ -4911,7 +4911,7 @@ func _late_step(delta: float) -> void:
 		_late_due = {}
 		return
 	_late_due["t"] += delta
-	if float(_late_due["t"]) < LATE_WAIT or _adopt_t < ADOPT_S or absf(_face) < 0.95:
+	if float(_late_due["t"]) < LATE_WAIT or not _adopt_pose.is_empty() and _adopt_t < ADOPT_S or absf(_face) < 0.95:
 		return
 	var due := _late_due
 	_late_due = {}
