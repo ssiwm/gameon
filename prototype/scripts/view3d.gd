@@ -2306,8 +2306,8 @@ func _sync_enemies(delta: float) -> void:
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
-		if bool(info.get("as_downed", false)) and String(info.get("outfit_model", "")) != String(e.get_meta("outfit", "")):
-			e.queue_free()                                                     # Mimik położył się jako powalony kolega (M9): model wroga od nowa w jego stroju
+		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
+			e.queue_free()                                                     # Mimik zmienił przebranie (co-op ↔ solo, M9; dołączający przed pierwszą paczką): model od nowa w tym stroju
 			_enemies.erase(id)
 			_estate.erase(id)
 			_resting_ids.erase(id)
@@ -2383,7 +2383,7 @@ func _sync_enemies(delta: float) -> void:
 			e.visible = false
 			if alive and bool(info.get("hidden", false)) and String(info["kind"]) == "lupacz":
 				e.call("burrow_gone")
-			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker"
+			st["off"] = not dying and not src.is_in_group("boss") and String(info["kind"]) != "stalker" and float(info.get("rise", -1.0)) < 0.0      # wstający Mimik: model wroga gotowy w klatce, w której ciało znika
 			continue
 		# poza kadrem kamery świata model jest ukryty, a szkielet nie jest liczony (klipy, IK, podparcie stóp: ok. 0,3 ms na wroga) —
 		# biegną tylko zegary klipów i prędkości, więc po wejściu w kadr poza toczy się dalej. W walce na z1_m2 pozowano 46 wrogów
@@ -10856,6 +10856,7 @@ func _sync_corpses() -> void:
 			c.position = Vector3(at.x, at.y, CORPSE_Z)
 			c.set_searched(bool(n.searched))
 			_set_layer(c, LAYER_WORLD)
+			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(c)
 			_corpses[n.get_instance_id()] = [n, c, null if fake else _corpse_stain(at, fl, bool(n.get("fed")))]       # Mimik-zwłoki bez plamy krwi (M5, sygnał 1)
 	var cam_x := _cam_a.global_position.x
@@ -10872,7 +10873,7 @@ func _sync_corpses() -> void:
 		var c: Node3D = pr[1]
 		var mm = pr[0].get("mimic")
 		var vi: Dictionary = mm.view_info() if mm != null and is_instance_valid(mm) else {}
-		var rise := float(vi.get("rise", -1.0))
+		var rise := float(vi.get("rise", -1.0)) if not bool(vi.get("rise_down", false)) else -1.0      # powalony kolega wstaje w `_sync_downed`; ciało `Y` obok zostaje ukryte
 		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and (bool(pr[0].present()) or rise >= 0.0)
 		if c.visible and bool(pr[0].searched) != bool(c.searched):
 			c.set_searched(bool(pr[0].searched))
@@ -10889,7 +10890,7 @@ func _sync_corpses() -> void:
 ## Mimik jako powalony kolega (MIMIC_PLAN.md M9): leży w modelu postaci kolegi (corpse3d.gd poza „downed”, świeży strój, bez plamy krwi),
 ## z sygnałami Mimika-zwłok (oczy i oddech w snopie, drgnięcie przy echu) i wstaje „wstecz”; potem widać model wroga w tym samym stroju.
 func _sync_downed() -> void:
-	for n in get_tree().get_nodes_in_group("downed_mimics"):
+	for n in get_tree().get_nodes_in_group("mimic_downs"):
 		var nid: int = n.get_instance_id()
 		if not _downed.has(nid) and not n.is_queued_for_deletion():
 			_downed[nid] = [n, null, ""]
@@ -10903,7 +10904,7 @@ func _sync_downed() -> void:
 			_downed.erase(id)
 			continue
 		var vi: Dictionary = n.view_info()
-		var rise := float(vi.get("rise", -1.0))
+		var rise := float(vi.get("rise", -1.0)) if bool(vi.get("rise_down", false)) else -1.0      # zwłoki wstają w `_sync_corpses`
 		var lying := bool(vi.get("as_downed", false))
 		var model := String(vi.get("outfit_model", ""))
 		if not lying and rise < 0.0:
@@ -10912,7 +10913,7 @@ func _sync_downed() -> void:
 			_downed.erase(id)                                   # wstał albo wrócił do przebrania stojącego (koniec co-op)
 			continue
 		var c: Node3D = pr[1] if pr[1] != null and is_instance_valid(pr[1]) else null
-		if lying and (c == null or model != String(pr[2])) and String(pr[2]) != "!" + model:
+		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
 			if c != null:
 				c.queue_free()
 			c = Corpse3D.new()
@@ -10925,6 +10926,7 @@ func _sync_downed() -> void:
 			var at := Level3D.px_to_m(n.global_position)
 			c.position = Vector3(at.x, at.y, CORPSE_Z)
 			_set_layer(c, LAYER_WORLD)
+			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(c)
 			pr[1] = c
 			pr[2] = model
@@ -10936,6 +10938,9 @@ func _sync_downed() -> void:
 		if rise >= 0.0 and c.visible:
 			c.call("rise", rise, float(vi.get("since_reveal", 0.0)))
 			c.position.z = lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise))
+		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
+			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
+			c.position.z = CORPSE_Z
 
 ## Zaschnięta krew pod tułowiem (shader kałuży, `wet` = 0: matowa i ciemna). W geometrii mapy, jak kałuże — znika z mapą.
 ## `fed` (TRZOSEK_REST_PLAN.md T2): ciało je Trzosek — kałuża świeża (lśni), większa, pod brzuchem i bliżej płaszczyzny gry, w której stoi jedzący.

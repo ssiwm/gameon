@@ -623,6 +623,13 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_mimic3d.gd 2>&1 | tee mimic3d.log
           grep -a "\[MIMIC-3D\] PASS (0" mimic3d.log
+      - name: Mimik w widoku 3D — jedno ciało od demaskacji, zwłoki i powalony kolega (test_mimic_view.gd)
+        run: |
+          for extra in "" "--mimicdowned=1" "--who=y"; do
+            godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_view.gd -- --host --nobot --mission=z1_m2 --mimicseed=5 --view3dheadless --port=24925 $extra 2>&1 | tee mimic_view.log
+            grep -a "\[MIMIC-VIEW\] PASS$" mimic_view.log
+            if grep -a "SCRIPT ERROR" mimic_view.log; then exit 1; fi
+          done
       - name: Zwłoki — dane map, ułożenie na gruncie, przeszukane (test_corpses.gd)
         run: |
           godot --headless --path prototype -s tools/test_corpses.gd 2>&1 | tee corpses.log

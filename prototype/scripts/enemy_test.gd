@@ -52,6 +52,11 @@ func run(m: Node2D) -> void:
 			await _slepiec_all(arg.get_slice(":", 1) if ":" in arg else "")
 			_finish()
 			return
+		if arg == "--enemyonly=mimik":                # sam Mimik (ok. 10 s)
+			for one: Callable in [_test_mimic, _test_mimic_grab, _test_mimic_morph, _test_mimic_echo, _test_mimic_downed]:
+				await one.call()
+			_finish()
+			return
 		if arg == "--enemyonly=lupacz":               # same testy Łupacza (cios, zderzenie ciał, skorupa i lampa, pancerna kula)
 			await _test_mole_swipe()
 			await _test_mole_strike()
@@ -3793,6 +3798,12 @@ func _test_mimic_grab() -> void:
 			player.grabbed and b.grab_victim == player and b.grabs == 1 and player.hp == 5 - dmg and ready_clip == "morph"
 			and ready_view == "morph" and m.visual_attack_action == "morph" and int(m.view_info()["sp"]) == b.SP_HOLD,
 			"grabbed %s hp %d klip %s/%s/%s sp %d" % [player.grabbed, player.hp, ready_clip, ready_view, m.visual_attack_action, int(m.view_info()["sp"])])
+	# zwrot w chwycie (raport Mimik-AAA B1): obraz patrzy na ofiarę, choćby wcześniej szedł w drugą stronę; klient bierze go z `_sync`
+	m._view_facing = 1.0
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check("Mimik/chwyt: przez cały chwyt patrzy na ofiarę (zwrot serwera w obrazie)", b.server_facing() and m._facing < 0.0 and m._view_facing < 0.0,
+			"serwer %+.0f, obraz %+.0f" % [m._facing, m._view_facing])
 	b.morph_t = 0.0                                  # przemiana minęła (tik serwera wyłączony) — obrażenia bez mnożnika M7
 	var ticks := 0
 	while b.grab_victim != null and ticks < 40:
@@ -3803,7 +3814,14 @@ func _test_mimic_grab() -> void:
 	m._cd = 0.0
 	b.grab_ready = 1.0
 	var hold_clip: String = b.attack_action()
+	var bits_on: int = b.net_bits()
 	b.grab_ready = 0.0
+	var bits_off: int = b.net_bits()
+	b.apply_net_bits(bits_on)
+	var told: bool = b._view_grab
+	b.apply_net_bits(bits_off)
+	b._was = 0
+	check("Mimik/chwyt: klient wie z migawki, czy następny cios będzie chwytem", bits_on & 1 == 1 and bits_off & 1 == 0 and told and not b._view_grab)
 	check("Mimik/chwyt: chwyt po przemianie klipem `grab_hold`", hold_clip == "grab_hold", hold_clip)
 	check("Mimik/chwyt: tylko pierwszy cios — kolejny zwykły (klip `jab`)", not b.strike(player) and b.attack_action() == ""
 			and EnemyMotion.action("mimik") == "jab" and not player.grabbed)
@@ -3839,6 +3857,7 @@ func _test_mimic_grab() -> void:
 	hit.call(999.0, helper, "bullet")
 	check("Mimik/chwyt: śmierć Mimika puszcza chwyconego", not m.alive and not player.grabbed and b.grab_victim == null)
 	await get_tree().process_frame
+	check("Mimik/śmierć: widok zostawia go po przemianie (`since_reveal` ≥ 0; −1 to restart)", float(m.view_info().get("since_reveal", -1.0)) >= 0.0, str(m.view_info().get("since_reveal")))
 	var rows: Array = []
 	for line in FileAccess.get_file_as_string(SessionLog.path).split("\n"):
 		if line != "":
@@ -3852,6 +3871,60 @@ func _test_mimic_grab() -> void:
 	for f in DirAccess.get_files_at(LOG_DIR):
 		DirAccess.remove_absolute("%s/%s" % [LOG_DIR, f])
 	DirAccess.remove_absolute(LOG_DIR)
+	# chwyt z pełnego zasięgu (raport Mimik-AAA etap 1): ciało stoi w miejscu — dosunięte zabierało ratującemu zasięg maczety; sięgają ręce modelu
+	var fy := -5200.0
+	var floor_a := _floor(FAR_X + 36000.0, FAR_X + 36200.0, fy)
+	var wall_a := _block(Vector2(FAR_X + 36040.0, fy - 30.0), Vector2(4.0, 60.0))
+	var moved := 0.0
+	var aims: Array = []
+	for at: Array in [[100.0, 24.0], [100.0, -24.0], [100.0, 10.0], [196.0, 24.0]]:      # pole, pole, z bliska, krawędź
+		var g := _spawn("mimik", Vector2(FAR_X + 36000.0 + float(at[0]), fy - 1.0))
+		g.wake("search")
+		g._windup = 0.0
+		g._windup_target = null
+		player.hp = 5
+		player._invuln = 0.0
+		player.grabbed = false
+		g._beh._morph_hit = false
+		g._beh.morph_t = 0.0
+		for _i in 4:
+			await get_tree().physics_frame
+		g.velocity = Vector2.ZERO
+		g.global_position.x = FAR_X + 36000.0 + float(at[0])      # zdążył podejść do gracza
+		player.global_position = g.global_position + Vector2(float(at[1]), 0.0)
+		g._beh._begin_grab(player)
+		var x0: float = g.global_position.x
+		for _i in 24:
+			await get_tree().physics_frame
+		moved = maxf(moved, absf(g.global_position.x - x0))
+		aims.append(absf((g.view_info()["hold_to"] as Vector2).x - float(at[1])) < 1.0)
+		g.queue_free()
+		await get_tree().process_frame
+	check("Mimik/chwyt: w chwycie ciało nie zmienia miejsca, obraz dostaje rzeczywiste miejsce ofiary",
+			moved < 0.5 and not false in aims, "ruch %.2f px, %s" % [moved, aims])
+	wall_a.queue_free()
+	# wyjście ofiary z gry w trakcie chwytu: puszcza bez błędu skryptu
+	var log := ScriptErrors.new()
+	OS.add_logger(log)
+	var lost := _spawn("mimik", Vector2(FAR_X + 36100.0, fy - 1.0))
+	lost.set_physics_process(false)
+	var stuck := 0
+	for how in 3:
+		var ghost := Node2D.new()
+		main.add_child(ghost)
+		lost._beh.grab_victim = ghost
+		lost._sp = lost._beh.SP_HOLD
+		ghost.free()
+		match how:
+			0: lost._beh.tick_phase(1.0 / 60.0, null)
+			1: lost._beh.reset()
+			2: lost._beh.on_death()
+		lost.view_info()
+		stuck += int(lost._sp == lost._beh.SP_HOLD)
+	OS.remove_logger(log)
+	check("Mimik/chwyt: ofiara wychodzi z gry w trakcie — puszcza, bez błędu skryptu", log.n == 0 and stuck == 0, "błędów %d, trzyma dalej %d" % [log.n, stuck])
+	lost.queue_free()
+	floor_a.queue_free()
 	m.queue_free()
 	player.global_position = saved_pos
 	player.hp = saved_hp
@@ -3988,7 +4061,7 @@ func _test_mimic_downed() -> void:
 			and m._sp == 0 and not b.downed and not b.lying(), "%s %s" % [m.active, m.wake_cause])
 	b.present(0.1)
 	var vi2: Dictionary = m.view_info()
-	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true
+	check("Mimik/powalony: wstaje z pozy powalonego (`rise`), poza grupą, bez plakietki", float(vi2.get("rise", -1.0)) >= 0.0 and vi2.get("from_corpse") == true and vi2.get("rise_down") == true
 			and not m.is_in_group(MIMIC.DOWNED_GROUP) and (m.bar_state()["down"] as Dictionary).is_empty() and player._revive_target() == null)
 	var grabbed: bool = b.strike(null)
 	check("Mimik/powalony: przemiana chwyta podnoszącego", grabbed and b.grab_victim == player and bool(player.grabbed))
@@ -4047,7 +4120,104 @@ func _test_mimic_morph() -> void:
 	check("Mimik/przemiana: obrażenia ×1,25 w czasie przemiany", plain > 0.0 and is_equal_approx(morphing, plain * b.MORPH_DMG), "%.2f / %.2f" % [morphing, plain])
 	check("Mimik/przemiana: widok dostaje czas od demaskacji, stojący nie wstaje ze zwłok", float(vi.get("since_reveal", -1.0)) >= 0.0
 			and float(vi.get("since_reveal", 9.0)) < 0.2 and float(vi.get("rise", 0.0)) < 0.0 and vi.get("from_corpse") == false, str(vi.get("since_reveal")))
+	# koniec przemiany (raport Mimik-AAA B1): obraz odwraca się do gracza w zasięgu chwytu, dalszego ignoruje; symulacja bez zmian
+	var keep := player.global_position
+	player.set_physics_process(false)
+	var turned: Array = []
+	for dx in [-20.0, 20.0, -60.0]:
+		player.global_position = m.global_position + Vector2(dx, 0.0)
+		b.morph_t = 0.1
+		turned.append(b.view_facing())
+	b.morph_t = 0.8
+	player.global_position = m.global_position + Vector2(-20.0, 0.0)
+	turned.append(b.view_facing())
+	# obok stoi ktoś za ścianą: obraz patrzy na tego, kogo serwer chwyci, nie na bliższego
+	var mur := _block(m.global_position + Vector2(-6.0, -20.0), Vector2(2.0, 60.0))
+	player.global_position = m.global_position + Vector2(-10.0, 0.0)
+	b.morph_t = 0.1
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	b.morph_t = 0.1
+	turned.append(b.view_facing())
+	mur.queue_free()
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	b.morph_t = 0.1
+	player.global_position = m.global_position + Vector2(-20.0, 0.0)
+	var mid_bits: int = b.net_bits()
+	b.morph_t = b.MORPH_S
+	player.global_position = keep
+	player.set_physics_process(true)
+	check("Mimik/przemiana: pod koniec odwraca się do gracza w zasięgu chwytu", turned == [-1.0, 1.0, 0.0, 0.0, 0.0], str(turned))
 	check("Mimik/przemiana: dołączający widzi go już po przemianie", float(joiner.view_info().get("since_reveal", -1.0)) > 10.0)
+	# klient dołącza w połowie przemiany powalonego: faza, przebranie, zapowiedź i ten, kogo zaraz chwyci, jak na serwerze (uwagi 2 i 9 krytyka)
+	var own: MultiplayerAPI = NoiseMgr._api()
+	var api := SceneMultiplayer.new()
+	api.multiplayer_peer = ClientPeer.new()
+	var late := _spawn("mimik", pos + Vector2(900.0, 0.0))
+	late.set_physics_process(false)
+	late.set_process(false)
+	NoiseMgr._mp = api
+	late._present_tick(0.016)
+	var before: float = late.view_info()["since_reveal"]
+	late._sync(late.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.5, 0.9, true, (mid_bits & ~12) | 2 << 2, 0)
+	late._present_tick(0.0)
+	var lv: Dictionary = late.view_info()
+	late._sync(late.global_position, 50.0, true, true, true, 0, -1, 1.0, 0.4, 0.9, true, 2 | 2 << 2, 0)
+	late._present_tick(0.1)
+	var lv2: Dictionary = late.view_info()
+	var done := _spawn("mimik", pos + Vector2(1200.0, 0.0))
+	done.set_physics_process(false)
+	done.set_process(false)
+	done._present_tick(0.016)
+	done._sync(done.global_position, 50.0, true, true, false, 0, -1, 1.0, 0.0, 0.0, true, 0, 0)
+	done._present_tick(0.016)
+	var dv: Dictionary = done.view_info()
+	# klient znał leżącego, zgubił paczki i widzi go dopiero w chwycie: bez wstawania od nowa (runda 2 krytyka, P2)
+	var gap := _spawn("mimik", pos + Vector2(1500.0, 0.0))
+	gap.set_physics_process(false)
+	gap.set_process(false)
+	var unmet: bool = gap.view_info()["hidden"]
+	gap._sync(gap.global_position, 50.0, false, true, false, b.SP_DOWNED, -1, 1.0, 0.0, 0.0, true, 0, 0)
+	gap._present_tick(0.016)
+	var lay: bool = gap.view_info()["as_downed"]
+	gap._sync(gap.global_position, 50.0, true, true, false, b.SP_HOLD, -1, 1.0, 0.0, 0.0, true, 2 << 2, 0)
+	gap._present_tick(0.016)
+	var gv: Dictionary = gap.view_info()
+	gap.queue_free()
+	NoiseMgr._mp = own
+	check("Mimik/przemiana: klient, który zgubił jej początek, widzi od razu gotowego Mimika w chwycie; przed pierwszą paczką nie widzi nic",
+			unmet and lay and not gv["hidden"] and float(gv["rise"]) < 0.0 and float(gv["since_reveal"]) > b.MORPH_S, "%s %s %s %s" % [unmet, lay, gv["rise"], gv["since_reveal"]])
+	# gniazdo → demaskacja → powrót do domu → znów udaje zwłoki: strefa trafień leży tam, gdzie widać ciało (runda 2 krytyka, P4)
+	var back := _spawn("mimik", pos + Vector2(1800.0, 0.0))
+	back.set_physics_process(false)
+	back.set_process(false)
+	var cp: Node2D = load("res://scripts/corpse.gd").new()
+	cp.outfit = "patrol"
+	main.add_child(cp)
+	cp.global_position = back.global_position
+	back._beh.become_corpse(cp)
+	var zone := [back._hit_shape.size.y]
+	back.wake("near")
+	back._present_tick(0.016)
+	zone.append(back._hit_shape.size.y)
+	back.global_position += Vector2(12.0, -9.0)      # wrócił „do domu” z dopuszczalnym odchyleniem i zasnął
+	back._patrolled = true
+	back._home_t = 99.0
+	back._return_home(60.0, 0.016)
+	back._present_tick(0.016)
+	zone.append(back._hit_shape.size.y)
+	var off: float = back.global_position.distance_to(cp.global_position)
+	var asleep: bool = not back.active
+	back.queue_free()
+	cp.queue_free()
+	check("Mimik/zwłoki: po powrocie do przebrania strefa trafień znów leży, dokładnie pod widocznym ciałem", asleep and zone[0] < 6.0 and zone[1] > 16.0 and zone[2] < 6.0 and off < 0.1, "%s, %.1f px" % [zone, off])
+	check("Mimik/przemiana: dołączający w jej trakcie widzi tę samą fazę, wstającego powalonego i klip przemiany; po niej — gotowego Mimika",
+			before < 0.0 and absf(float(lv["since_reveal"]) - 0.4) < 0.02 and float(lv["rise"]) > 0.4 and lv["rise_down"] == true and lv["motion_action"] == "morph"
+			and absf(float(lv2["since_reveal"]) - 0.5) < 0.02 and float(dv["since_reveal"]) > 10.0 and mid_bits >> 4 != 0 and (lv["hold_to"] as Vector2).is_finite(),
+			"%s / %.2f rise %.2f %s %s / %.2f / %.1f, bity %d" % [before, lv["since_reveal"], lv["rise"], lv["rise_down"], lv["motion_action"], lv2["since_reveal"], dv["since_reveal"], mid_bits])
+	late.queue_free()
+	done.queue_free()
 	var slow: float = b.speed_mult()
 	b.tick_prelude(b.MORPH_S + 0.05)
 	var lope: float = b.speed_mult()
