@@ -345,7 +345,7 @@ gest i długość syntezy, głośność = zmierzona głośność syntezy); 23 wy
 | `plate_ring` ×4, `plate_fall` ×2 | z nagrań | uderzenie kuli w ciężki metal + dzwonienie kowadła; stuk o ogranicznik — to samo uderzenie obniżone, z niskim stukiem syntezy |
 | `stalker_appear` | z nagrań, **braam** | ciemny „braam” wygrał ze stingerem horroru i z syntezą |
 | `rzeznik_roar` ×2 (do 1.7.1021) | z nagrań | ryk trolla / potwora o 3 półtony niżej, warkot wilkołaka pod spodem, oktawa w dół, dudnienie; od 1.7.1022 zastąpiony 13 rodzinami `rzeznik_*` (raport Rzeznik-AAA etap 5) |
-| `zerca_grab` ×2, `zerca_warn_1` | z nagrań | chrapliwy skrzek z syczeniem i mokrym chwytem; ukryty Żerca — dwa niskie, mokre oddechy i szelest papieru |
+| `zerca_warn_1` | z nagrań | ukryty Żerca — dwa niskie, mokre oddechy i szelest papieru; od 1.7.1072 krzyk porwania to `zerca_take` z syntezy (raport Zerca-AAA etap 5) |
 | `moth_dust` ×2 | z nagrań | wydmuch pyłu z syntezy + gnieciony papier + nagrany, stłumiony kaszel |
 | `kaplan_scream` ×2 | **synteza** | odrzucone: zawodzenie upiora w dwóch głosach w kwincie |
 | `moth_flutter_loop`, `moth_crack` ×3 | **synteza** | odrzucone: szelest papieru w obwiedni trzepotu; gnieciony papier |
