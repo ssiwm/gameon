@@ -59,6 +59,7 @@ const RIG_SLOTS := ["gun", "tool", "stowed", "holster", "sidearm", "hand_prop"]
 const CombatMotion := preload("res://art/char3d/anim/combat_motion.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 static var _combat_motion: Dictionary = CombatMotion.CURVES
 
 ## Materiał modelu z paletą kolorów (look.gd, PALETTES): kolor + normalne + ORM (AO z AO_LIGHT_AFFECT, szorstkość, metaliczność),
@@ -1665,16 +1666,10 @@ static func palette_shaders(code: String = PALETTE_SHADER) -> Array:
 		cut_code = code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
 	return [shader_of(code), shader_of(cut_code.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;"))]
 
-static var _shaders := {}                    ## kod → Shader, wspólny dla wszystkich postaci
-
 ## Shader o tym kodzie: jeden na całą grę. Każda postać z własnym kompilowała wszystkie od nowa — w oknie ok. 130 ms w jednej klatce,
 ## gdy w środku misji dołączał gracz albo Mimik przybierał postać kolegi. Różnice między postaciami są w parametrach materiałów.
 static func shader_of(code: String) -> Shader:
-	if not _shaders.has(code):
-		var sh := Shader.new()
-		sh.code = code
-		_shaders[code] = sh
-	return _shaders[code]
+	return PipeWarm.shader(code)
 
 ## Rola powierzchni modelu gracza (0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera, 5 = wnętrze ust).
 static func material_role(mat_name: String, mesh_name: String = "") -> int:

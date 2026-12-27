@@ -8,6 +8,7 @@ extends Node3D
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const CASINGS_MAX := 60
 const MAGS_MAX := 10
@@ -237,10 +238,8 @@ static func _flame_mesh() -> ArrayMesh:
 			st.set_color(Color(q[0], 0.0, 0.0))
 			st.set_uv(Vector2(0.5 + 0.5 * s[0], 0.5 + 0.5 * s[1]))
 			st.add_vertex(c + u * float(s[0]) + v * float(s[1]))
-	var sh := Shader.new()
-	sh.code = FLAME_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = PipeWarm.shader(FLAME_SHADER)
 	st.set_material(m)
 	_flame_m = st.commit()
 	return _flame_m
@@ -356,10 +355,8 @@ static func _puff_mesh() -> ArrayMesh:
 			st.set_color(Color(float(i) / 16.0, 0.0, 0.0))
 			st.set_uv(Vector2(s[0], s[1]))
 			st.add_vertex(Vector3.ZERO)
-	var sh := Shader.new()
-	sh.code = PUFF_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = PipeWarm.shader(PUFF_SHADER)
 	m.set_shader_parameter("cloud", _cloud())
 	m.set_shader_parameter("life", PUFF_S)
 	st.set_material(m)
@@ -451,10 +448,8 @@ static var _smoke_m: ShaderMaterial
 
 static func smoke_mat() -> ShaderMaterial:
 	if _smoke_m == null:
-		var sh := Shader.new()
-		sh.code = SMOKE_SHADER
 		_smoke_m = ShaderMaterial.new()
-		_smoke_m.shader = sh
+		_smoke_m.shader = PipeWarm.shader(SMOKE_SHADER)
 		_smoke_m.set_shader_parameter("cloud", _cloud())
 	return _smoke_m
 

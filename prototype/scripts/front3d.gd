@@ -25,6 +25,7 @@ const Shell3D := preload("res://scripts/shell3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
 const Wetland3D := preload("res://scripts/wetland3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const LAYER_FRONT := 256                   ## warstwa wizualna pierwszego planu (bit 9); kamera świata jej nie widzi
 const LAYER_WALL := 512                    ## ściany przekroju (`build_walls`): widzi je kamera graczy, oświetlają lampy i latarka, ale nie kontra postaci (jasny pas boku ściany w ciemności)
@@ -1927,6 +1928,11 @@ static func add_ground(n: Node3D, gc: Vector2i) -> void:
 	n.set_meta("gc", gc)
 	_ground_nodes.append(n)
 
+## Węzły podłoża, które gasną przezroczystością (`_apply_ground_vis`): płyta, kamienie, kłody i ziemia po zawale. Reszta znika maską albo cała.
+static func ground_fading() -> Array:
+	return _ground_nodes.filter(func(n: Variant) -> bool:
+		return is_instance_valid(n) and n is MeshInstance3D and not (n as Node).has_meta("gmask"))
+
 
 static func _in_foot(x: float, z: float, k := 1.0) -> bool:
 	_feet_index()
@@ -2718,10 +2724,8 @@ static var _contact_mat: ShaderMaterial = null
 ## F2b: plama okluzji pod kołnierzem na wierzchu płyty (warstwa świata — pierwszy plan nie rzuca cienia) i płytka mocująca pod stropem.
 static func _contact(mi: MeshInstance3D, y_floor: float, y_ceil: float) -> void:
 	if _contact_mat == null:
-		var sh := Shader.new()
-		sh.code = CONTACT_SHADER
 		_contact_mat = ShaderMaterial.new()
-		_contact_mat.shader = sh
+		_contact_mat.shader = PipeWarm.shader(CONTACT_SHADER)
 	var q := PlaneMesh.new()
 	q.size = Vector2(1.9, 1.5)
 	var blob := MeshInstance3D.new()

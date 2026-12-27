@@ -20,6 +20,7 @@ const StripJob := preload("res://scripts/strip_job.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const StripBlade := preload("res://scripts/strip_blade.gd")
 const StripTip := preload("res://scripts/strip_tip.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const DIR := "res://art/char3d/strip/gunstrip_%s"
 const MM := 0.001
 const FOV := 14.0                             ## wąski kąt: części leżą w jednej płaszczyźnie i prawie nie mają skrótu (jak zdjęcie z instrukcji)
@@ -251,9 +252,7 @@ static func near_path(gun_key: String) -> String:
 static func _mat(name: String) -> ShaderMaterial:
 	if not _mats.has(name):
 		if not _mats.has("_steel"):
-			var sh := Shader.new()
-			sh.code = STEEL_SHADER
-			_mats["_steel"] = sh
+			_mats["_steel"] = PipeWarm.shader(STEEL_SHADER)
 		var m := ShaderMaterial.new()
 		m.shader = _mats["_steel"]
 		var d: Array = MATS.get(name, MATS["steel"])
@@ -305,11 +304,7 @@ func setup(gun_key: String, part_ids: Array, aim: Vector3) -> void:
 	var ext := _skin(GunModel.DIR + "gun_%s.glb" % gun_key)
 	var soot := ShaderMaterial.new()
 	_soot = soot
-	if not _mats.has("_soot"):
-		var sh := Shader.new()
-		sh.code = SOOT_SHADER
-		_mats["_soot"] = sh
-	soot.shader = _mats["_soot"]
+	soot.shader = PipeWarm.shader(SOOT_SHADER)
 	var bore: Array = data["bore"]
 	soot.set_shader_parameter("bore", Vector2(bore[0], float(bore[1]) + _shift(ids)))
 	soot.set_shader_parameter("lips", Vector2(data["lips"][0], data["lips"][1]))
@@ -458,10 +453,8 @@ func _stage_set() -> void:
 	var dq := QuadMesh.new()
 	dq.size = Vector2(3.2, 1.9)
 	dark.mesh = dq
-	var ds := Shader.new()
-	ds.code = SHEET_SHADER
 	_sheet = ShaderMaterial.new()
-	_sheet.shader = ds
+	_sheet.shader = PipeWarm.shader(SHEET_SHADER)
 	_sheet.render_priority = -10
 	dark.material_override = _sheet
 	dark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

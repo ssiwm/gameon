@@ -10,6 +10,7 @@ const Parts := preload("res://scripts/parts.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 signal slot_clicked(slot: String)
 ## Dźwięk przedmiotu przy stole (zdjęcie podzespołu, zamek, suchy strzał): panel kieruje go do `_station_sound` — w świecie, słyszy drużyna.
@@ -120,14 +121,10 @@ func _ready() -> void:
 	_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_view)
-	var sh := Shader.new()
-	sh.code = GLOW_SHADER
 	_glow = ShaderMaterial.new()                             # nakładka na część pod kursorem (material_overlay)
-	_glow.shader = sh
-	var dsh := Shader.new()
-	dsh.code = CleanJob.DIRT_SHADER
+	_glow.shader = PipeWarm.shader(GLOW_SHADER)
 	_dirt = ShaderMaterial.new()                             # brud: nakładka na resztę broni
-	_dirt.shader = dsh
+	_dirt.shader = PipeWarm.shader(CleanJob.DIRT_SHADER)
 
 ## Brud na broni: 0 — czysta, 1 — zaniedbana (stan 0 %).
 func set_dirt(x: float) -> void:

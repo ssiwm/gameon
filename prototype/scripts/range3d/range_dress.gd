@@ -13,6 +13,7 @@ const Track3D := preload("res://scripts/track3d.gd")
 const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const DIR := "res://art/world3d/range/"
 const KIT := DIR + "range_kit.glb"
@@ -210,16 +211,11 @@ void fragment() {
 }
 """
 
-static var _shell: Shader
-
 static func shell_material(key: String, ground: bool) -> ShaderMaterial:
 	var id := "shell_" + key
 	if not _mats.has(id):
-		if _shell == null:
-			_shell = Shader.new()
-			_shell.code = SHELL
 		var m := ShaderMaterial.new()
-		m.shader = _shell
+		m.shader = PipeWarm.shader(SHELL)
 		m.set_shader_parameter("alb_tex", res(Rockskin3D.DIR + "rs_%s_albedo.jpg" % key))
 		m.set_shader_parameter("osn_tex", res(Rockskin3D.DIR + "rs_%s_osn.png" % key))
 		m.set_shader_parameter("orm_tex", res(Rockskin3D.DIR + "rs_%s_orm.jpg" % key))
@@ -357,10 +353,8 @@ void fragment() {
 
 static func strip(root: Node3D, pos: Vector3, size: Vector2) -> void:
 	if not _mats.has("strip"):
-		var sh := Shader.new()
-		sh.code = STRIP_SHADER
 		var m := ShaderMaterial.new()
-		m.shader = sh
+		m.shader = PipeWarm.shader(STRIP_SHADER)
 		m.set_shader_parameter("det_tex", res(DIR + "rk_detail.png"))
 		m.set_shader_parameter("wear_tex", res(DIR + "rk_concrete_albedo.jpg"))
 		_mats["strip"] = m

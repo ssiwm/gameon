@@ -3845,6 +3845,10 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 static func has_model(k: String) -> bool:
 	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
 
+## Rodzaj, który wyłania się z mroku (`setup` z `veiled`): ma własny shader, więc gra i rozgrzewka pod planszą pytają o to tutaj.
+static func veiled_kind(k: String) -> bool:
+	return k == "stalker" or (SPEC.get(k, {}) as Dictionary).has("veil")
+
 ## Buduje model. veiled: ciało wyłania się z mroku z `mod.a` (Stalker, VEIL_FRAG) — bez tego `mod.a` nic nie zmienia.
 func setup(k: String, veiled := false) -> bool:
 	kind = k

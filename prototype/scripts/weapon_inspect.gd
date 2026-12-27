@@ -15,6 +15,7 @@ const Ammo := preload("res://scripts/ammo.gd")
 const Actions := preload("res://scripts/actions.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const GUN_DIR := "res://art/char3d/"
 const VIEW_PX := Vector2i(1280, 800)          ## rozdzielczość warstwy z bronią
@@ -62,10 +63,8 @@ func _ready() -> void:
 	# --- tło: rozmycie i przyciemnienie wszystkiego, co pod spodem (świat i HUD)
 	_blur = ColorRect.new()
 	_blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sh := Shader.new()
-	sh.code = BLUR_SHADER
 	_blur_mat = ShaderMaterial.new()
-	_blur_mat.shader = sh
+	_blur_mat.shader = PipeWarm.shader(BLUR_SHADER)
 	_blur.material = _blur_mat
 	add_child(_blur)
 	# --- broń: własny świat 3D na przezroczystym tle, jedna lampa z góry i chłodna kontra

@@ -38,6 +38,7 @@ const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const PerkIcon := preload("res://scripts/perk_icon.gd")
 const Look := preload("res://scripts/look.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const PX := Level3D.PX
 const ITEMS := "res://art/items3d/%s.glb"
@@ -1651,7 +1652,6 @@ func _patch(kit: Node3D, id: String, at: Vector3) -> Node3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = _patch_texture(id)
 	m.roughness = 0.95
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	var face := _mesh(q, m, Vector3(0.0, 0.0, -0.0016), n)
 	face.rotation.y = PI                                 # QuadMesh patrzy w +z; wnętrze drzwi patrzy w −z
 	return n
@@ -1710,10 +1710,8 @@ func _dogtag(kit: Node3D, callsign: String) -> void:
 ## Poświata wybranego (shader gniazd ARMS, GunStage.GLOW_SHADER) — wspólna dla przedmiotów na blacie i szafki.
 func _glow_mat() -> ShaderMaterial:
 	if _item_glow == null:
-		var sh := Shader.new()
-		sh.code = preload("res://scripts/gun_stage.gd").GLOW_SHADER
 		_item_glow = ShaderMaterial.new()
-		_item_glow.shader = sh
+		_item_glow.shader = PipeWarm.shader(preload("res://scripts/gun_stage.gd").GLOW_SHADER)
 		_item_glow.set_shader_parameter("strength", 0.2)
 	return _item_glow
 

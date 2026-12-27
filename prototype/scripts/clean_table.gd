@@ -8,6 +8,7 @@ const CleanJob := preload("res://scripts/clean_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## Miejsca na modelu clean_bench w metrach od jego początku (generator: płótno 1,02 × 0,52 m, kołyska `GX`, wierzch `TOP` + płótno 4 mm).
 const CANVAS_X := Vector2(-0.6, 0.42)
@@ -69,13 +70,9 @@ func build(holder: Node3D, origin: Vector3, gun_key: String, part_ids: Array, mo
 	_lay_body()
 	holder.add_child(gun)
 	var dirt := ShaderMaterial.new()
-	var ds := Shader.new()
-	ds.code = CleanJob.DIRT_SHADER
-	dirt.shader = ds
+	dirt.shader = PipeWarm.shader(CleanJob.DIRT_SHADER)
 	var oil := ShaderMaterial.new()
-	var os := Shader.new()
-	os.code = CleanJob.OIL_SHADER
-	oil.shader = os
+	oil.shader = PipeWarm.shader(CleanJob.OIL_SHADER)
 	dirt.next_pass = oil
 	for mi in _meshes:
 		(mi as MeshInstance3D).material_overlay = dirt

@@ -21,6 +21,7 @@ const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const InteractMark := preload("res://scripts/interact_mark.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const POS := Vector3(-2.78, 0.0, -1.55)       ## środek podstawy szafy (przy lewej ścianie, przed ławą — widać ją po obrocie w lewo)
 const SIZE := Vector3(0.42, 2.0, 1.5)         ## głębokość (x), wysokość, szerokość (wzdłuż tunelu)
@@ -135,10 +136,8 @@ func _build_sign(b: Vector3) -> void:
 	_key.position = face + Vector3(0.02, 0.0, 0.0)
 	_key.rotation.y = PI * 0.5
 	add_child(_key)
-	var sh := Shader.new()
-	sh.code = KEY_SHADER
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = PipeWarm.shader(KEY_SHADER)
 	m.set_shader_parameter("tint", Color(InteractMark.DISC, InteractMark.DISC_A))
 	_key_disc = MeshInstance3D.new()
 	_key_disc.mesh = QuadMesh.new()

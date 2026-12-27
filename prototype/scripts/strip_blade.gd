@@ -4,6 +4,7 @@ extends RefCounted
 ## punktu od krawędzi z tablicy `edge` układu (wysokość krawędzi wzdłuż głowni, generator) i w miejscu szczerby nie rysuje nic — ubytek jest
 ## prawdziwą dziurą w sylwetce. Wszystko jest funkcją postępu czynności, więc przerwanie i dołączenie w połowie nie mają stanu.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const MM := 0.001
 const N := 64                                  ## próbek krawędzi (gun_strip_maczeta.py EDGE_N)
 const IN := 0.16                              ## część czynności, w której narzędzie wjeżdża (jak w strip_view.gd `_tick_tools`)
@@ -124,7 +125,6 @@ void fragment() {
 	EMISSION = vec3(1.0, 0.55, 0.18) * glow * 0.5 * (0.02 + 0.35 * fres) + vec3(0.55, 0.42, 0.15) * oil * (0.004 + 0.05 * fres);
 }
 """
-static var _shader: Shader
 
 var data := {}                                ## `edge` układu: bryła głowni → {x0, x1, from, to, y}
 var radius := 62.0                            ## mm — promień tarczy
@@ -145,13 +145,10 @@ func material(n: String, src: Material) -> Material:
 	var b := src as BaseMaterial3D
 	if b == null or not data.has(n):
 		return src
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
 	var m: ShaderMaterial = mats.get(n)
 	if m == null:
 		m = ShaderMaterial.new()
-		m.shader = _shader
+		m.shader = PipeWarm.shader(SHADER)
 		var e: Dictionary = data[n]
 		m.set_shader_parameter("edge_y", PackedFloat32Array(e["y"]))
 		m.set_shader_parameter("span", Vector2(e["x0"], e["x1"]))

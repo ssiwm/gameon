@@ -126,6 +126,7 @@ const StripLabels := preload("res://scripts/stations/strip_labels.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 var _title: Label
 var _sup_sel := 0
 var _arms_body: HBoxContainer
@@ -1581,10 +1582,8 @@ func _world_glow(on: bool) -> void:
 	if want.is_empty():
 		return
 	if _glow_mat == null:
-		var sh := Shader.new()
-		sh.code = GunStage.GLOW_SHADER
 		_glow_mat = ShaderMaterial.new()
-		_glow_mat.shader = sh
+		_glow_mat.shader = PipeWarm.shader(GunStage.GLOW_SHADER)
 		_glow_mat.set_shader_parameter("strength", 0.3)        # pod ciepłą lampą ławy duża część (bęben) świeciła na biało
 	for node in want:
 		for mi in ([node] if node is MeshInstance3D else []) + (node as Node).find_children("*", "MeshInstance3D", true, false):
