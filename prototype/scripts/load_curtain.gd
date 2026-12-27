@@ -23,7 +23,6 @@ const MARGIN := 61.0
 const FADE_S := 0.35
 const STATIC_DB := -26.0              ## szum radia pod planszą: tło, nie komunikat
 const MHZ_LO := 86.0
-const MHZ_HI := 88.0
 ## Kanał radia, na który „stroi się” plansza danej mapy (cel wskazówki); inne mapy — DEFAULT_MHZ.
 ## 1.1 stroi się na 87,1 MHz: to kanał nasłuchu #14/87 z prologu nad skalą.
 const CHANNEL := {"z1_m1": 87.1, "z1_m2": 87.3, "z1_m3": 87.6, "z1_b1": 87.9, "z1_hub": 86.9}

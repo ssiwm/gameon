@@ -32,7 +32,6 @@ const DECAY_LOUD := 1.5
 # (model rozgrzania), tu zostają tylko zdarzenia niezwiązane z bronią.
 # Te same liczby obowiązują w trybie solo i sieciowym — żadnego „połowienia\".
 const N_RUN_PER_SEC := 0.5
-const N_SHOOT_SILENT := 1.0
 const N_GRENADE := 15.0
 const N_SCREAM := 20.0
 const N_HURT := 6.0

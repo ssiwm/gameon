@@ -497,6 +497,3 @@ static func smallest_text(root: Control, win: Vector2i) -> Array:
 			best = px
 			who = "%s «%s» (%d pt × %.3f)" % [c.get_class(), txt.left(24), pt, k]
 	return [best, who]
-
-static func min_screen_px(root: Control, win: Vector2i) -> float:
-	return float(smallest_text(root, win)[0])

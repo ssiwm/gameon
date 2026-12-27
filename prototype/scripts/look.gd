@@ -10,11 +10,6 @@ extends RefCounted
 const GENDERS := ["male", "female"]
 const OUTFITS := ["scavenger", "hazmat", "medic"]
 const OUTFIT_NAMES := {"scavenger": "SCAVENGER '87", "hazmat": "HAZMAT TECH", "medic": "FIELD MEDIC"}
-const OUTFIT_TEXT := {
-	"scavenger": "Olive field jacket, cargo trousers, a canvas pack with a bedroll, a gas mask round the neck. What the patrol wore when it went into the trees.",
-	"hazmat": "Yellow coverall with reflective strips, a hooded respirator and goggles, a small air tank and a geiger counter on the belt. Built for the stations nobody cleaned up.",
-	"medic": "Navy field uniform, a white helmet with a red cross, a stethoscope and a heavy medical pack. The one you look for when the lights go out.",
-}
 ## Poziom profilu potrzebny do stroju (Scavenger od początku).
 const UNLOCK_LEVEL := {"scavenger": 1, "hazmat": 3, "medic": 5}
 
@@ -76,18 +71,8 @@ static func palette_of(c: int) -> int:
 static func face_of(c: int) -> int:
 	return (c >> 14) & 7
 
-## Ten sam wygląd z inną paletą / twarzą / głową / plecami.
-static func with_palette(c: int, p: int) -> int:
-	return (c & ~(7 << 11)) | (p << 11)
-
 static func with_face(c: int, f: int) -> int:
 	return (c & ~(7 << 14)) | ((f & 7) << 14)
-
-static func with_head(c: int, h: int) -> int:
-	return (c & ~(15 << 4)) | (h << 4)
-
-static func with_back(c: int, b: int) -> int:
-	return (c & ~(7 << 8)) | (b << 8)
 
 ## Sama płeć i strój (bez dodatków, palety i twarzy): to, co ma arkusz 2D i kafelek w warsztacie.
 static func base(c: int) -> int:
@@ -106,15 +91,6 @@ static func gender_id(c: int) -> String:
 
 static func face_id(c: int) -> String:
 	return String(FACES[face_of(c)]["id"]) if is_valid(c) else "fair"
-
-static func face_name(f: int) -> String:
-	return String(FACES[clampi(f, 0, FACES.size() - 1)]["name"])
-
-static func head_id(c: int) -> String:
-	return String(HEADS[head_of(c)]) if is_valid(c) else "none"
-
-static func back_id(c: int) -> String:
-	return String(BACKS[back_of(c)]) if is_valid(c) else "none"
 
 static func head_name(h: int) -> String:
 	var id := String(HEADS[clampi(h, 0, HEADS.size() - 1)])
@@ -159,9 +135,6 @@ static func sheet(c: int) -> String:
 
 static func display_name(c: int) -> String:
 	return String(OUTFIT_NAMES[outfit_id(c)])
-
-static func palette_name(p: int) -> String:
-	return String(PALETTES[clampi(p, 0, PALETTES.size() - 1)]["name"])
 
 static func unlock_level(c: int) -> int:
 	var pal_lv := int(PALETTES[palette_of(c)]["level"]) if palette_of(c) < PALETTES.size() else 1

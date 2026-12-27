@@ -274,10 +274,6 @@ static func mission_end(data: Dictionary) -> void:
 	_write("mission_end", row)
 	_in_mission = false
 
-## Koniec misji bez wyniku (wyjście do kryjówki, zmiana mapy) — zdarzenia przestają się zapisywać.
-static func leave_mission() -> void:
-	_in_mission = false
-
 # ---------------------------------------------------------------- kryjówka (plan układu kryjówki E0)
 
 ## Drużyna weszła do kryjówki (mission.log_start przy kind == "hub"): koniec próby misji i początek zegara `s` wierszy kryjówki.

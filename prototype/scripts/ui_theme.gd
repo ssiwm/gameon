@@ -20,9 +20,7 @@ const BONE_DIM := Color("9c9988")
 const WARM := Color("e8e2c4")
 const BLOOD_LINE := Color("6e1410")
 const LAMP_LINE := Color("4a3414")
-const PANEL_BG := Color(0.043, 0.047, 0.043, 0.9)        ## #0B0C0B „deck” — panele należą do świata, nie do arkusza kalkulacyjnego
 const PANEL_EDGE := Color(0.33, 0.31, 0.25, 0.9)         ## przygaszona kość (dawniej mosiądz)
-const PANEL_EDGE_LOW := Color(0.22, 0.20, 0.16, 1.0)     ## dolna, grubsza krawędź (fałd materiału)
 ## Notatki przy obiektach (MESSAGES_PLAN.md §4): trzy materiały zależne od źródła informacji i ciemna paleta po zmroku (gra toczy się w nocy,
 ## jasny papier świeciłby jak ekran). Luminancja tła notatki <= 0,3, tekst >= 4,5:1, duże pismo >= 3:1 — pilnuje tego tools/test_note_contrast.gd.
 const NotePalette := preload("res://scripts/note_palette.gd")
@@ -92,16 +90,6 @@ const T_DISPLAY := 24                          ## duży alert, cyfra odliczania 
 const T_TITLE := 16                            ## tytuł notatki, tytuł karty tytułowej
 const T_BODY := 10                             ## treść komunikatów
 const T_CAPTION := 8                           ## podpisy, stopki, znaczniki
-
-## Kolor semantyczny stylu komunikatu (Messages.Style): informacja, akcja, sukces, ostrzeżenie, groźba, lore.
-static func msg_color(style: int) -> Color:
-	match style:
-		1: return ACCENT
-		2: return OK
-		3: return WARM
-		4: return DANGER
-		5: return Color("c8664f")
-	return TEXT
 
 const HEADING_FONT := "res://art/fonts/Silkscreen-Regular.ttf"   ## pikselowa czcionka nagłówków (SIL OFL, art/fonts/OFL.txt)
 

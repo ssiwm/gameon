@@ -38,11 +38,6 @@ static func ppw(name: String) -> float:
 static func cx(name: String) -> float:
 	return float(manifest().get(name, {}).get("cx", 0.0))
 
-## Rozmiar całej ramki (z zapasem) w pikselach świata.
-static func frame_wp(name: String) -> Vector2:
-	var m: Dictionary = manifest().get(name, {})
-	return Vector2(float(m.get("w", 16)), float(m.get("h", 16))) / ppw(name)
-
 ## Rozmiar samej bryły (bez zapasu na obrys) w pikselach świata.
 static func body_wp(name: String) -> Vector2:
 	var m: Dictionary = manifest().get(name, {})

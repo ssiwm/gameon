@@ -85,7 +85,6 @@ const XP_SEGS := 24
 const UNLOCKS_SHORT := 2              ## odblokowania awansu w skrócie (reszta jako „+N”, pełna lista w Szczegółach)                   ## segmenty „diodowego” paska XP (jak miernik hałasu, §15 pomysł 6)
 const PART_ICON := "res://art/hud/parts/%s.png"    ## ikony części z modeli (tools/bake_hud_icons.gd --parts)
 const HUD_ICON := "res://art/hud/%s.png"
-const LOOK_PORTRAIT := "res://art/portraits/look_%s_%s.png"   ## render stroju (tools/bake_look_portraits.gd) — portret na nieśmiertelniku
 const STEEL := Color(0.56, 0.58, 0.59)          ## blacha nieśmiertelnika
 const EMBOSS := Color(0.13, 0.14, 0.15)         ## wytłoczenie na blasze (z jasnym cieniem pod spodem)
 

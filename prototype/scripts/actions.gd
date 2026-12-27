@@ -158,11 +158,6 @@ static func _settings() -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
 	return tree.root.get_node_or_null("Settings") if tree != null else null
 
-static func _save_settings() -> void:
-	var st := _settings()
-	if st != null:
-		st.save_bindings()
-
 ## Domyślne wiązania akcji z `DEFS` (na macOS `keys_macos` zamiast `keys`).
 static func _default_list(id: String) -> Array:
 	var d: Dictionary = DEFS[id]
@@ -414,10 +409,6 @@ static func menu_trigger(event: InputEvent, state: Dictionary) -> String:
 		if String(id).begins_with("menu_") and InputMap.has_action(id) and m.is_action(id):
 			return String(id)
 	return ""
-
-## Czy podłączony jest pad.
-static func pad_connected() -> bool:
-	return not Input.get_connected_joypads().is_empty()
 
 # ---------------------------------------------------------------- ściągi
 

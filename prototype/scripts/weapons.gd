@@ -278,10 +278,6 @@ static func index_of(key: String) -> int:
 static func is_valid(id: int) -> bool:
 	return id >= 0 and id < COUNT
 
-## Hałas strzału dla danego rozgrzania (0–1).
-static func shot_noise(id: int, heat: float) -> float:
-	return def(id).noise(heat)
-
 ## Broń główna? (podnoszenie zastępuje slot głównej; sidearm i broń biała mają własne sloty)
 static func is_primary(id: int) -> bool:
 	return def(id).slot == Slot.PRIMARY

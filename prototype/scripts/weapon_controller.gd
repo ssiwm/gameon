@@ -591,9 +591,6 @@ func _heat_barrel(d: WeaponDef) -> void:
 func carries(w: int) -> bool:
 	return loadout.has(w) or w == melee_id or w == Weapons.TOOL
 
-func primaries() -> Array:
-	return [loadout[0], loadout[1]]
-
 func is_owner() -> bool:
 	if player == null:
 		return false

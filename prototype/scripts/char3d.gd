@@ -43,7 +43,6 @@ const FRAME_WP := Vector2(44.0, 44.0)       ## ramka w pikselach świata (zapas 
 const CAM_Y := 1.25                         ## wysokość środka ramki (m)
 const PRE := "mixamorig_"
 const DIR := "res://art/char3d/"
-const BACK_TOOL_DEPTH := 0.27                  ## m: kilof na plecach tyle za kręgosłupem (szyja) — przypięty na zewnątrz plecaka, obuch widać nad nim (pod plecakiem znikał)
 const DEFAULT_CHAR := "male_scav"
 const DEFAULT_GUN := "m83"
 
@@ -3010,9 +3009,6 @@ const PACK_FIT := {
 
 func _pack_fit() -> Dictionary:
 	return PACK_FIT.get(_char_name, PACK_FIT["male_scav"])
-
-func _pack_depth() -> float:
-	return float(_pack_fit()["depth"])
 
 ## Jednolity układ mocowań plecaka: na medykach podpięty na sztywno pod `gear_bag` (idzie razem z białym plecakiem), na pozostałych `Spine2`.
 func _pack_frame() -> Array:

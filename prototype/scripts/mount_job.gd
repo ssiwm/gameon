@@ -29,7 +29,6 @@ const HANG_OFF := 0.15
 const HANG_LAND := 0.25
 const HANG_LIFT := 0.75
 const HANG_ON := 0.86
-const MOUNT_TIME := 1.2                       ## s — sam ruch montażu (zdjęcie, wymiana, założenie)
 ## Ława w świecie (E5): najpierw kamera dojeżdża do imadła (LEAD), potem ten sam przebieg co w podglądzie, wolniej (SPAN) — z odległości
 ## ujęcia pracy 1,2 s było nieczytelne; na końcu krótka chwila na nową część w gnieździe, zanim karta wróci (HOLD).
 const WORLD_LEAD := 0.45
