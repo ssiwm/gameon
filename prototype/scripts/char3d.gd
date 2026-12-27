@@ -1410,6 +1410,7 @@ static func available() -> bool:
 	return _available == 1
 
 static var _available := -1
+static var stat_usec := 0                 ## dev (--perf): łączny czas modeli graczy w µs (player.gd `_update_char3d`)
 
 static func _can_show() -> bool:
 	return (DisplayServer.get_name() != "headless" or "--char3dheadless" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")

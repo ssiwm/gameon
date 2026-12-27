@@ -13,6 +13,7 @@ static var _cache: Dictionary = {}
 static var _mains: Dictionary = {}          ## klucz otoczki z `build` → główne kości próbek (`mains_for`)
 
 var samples: Array = []                     ## próbki otoczki: [[kość, punkt w przestrzeni kości, waga], …] na próbkę
+var _skin: Flat                             ## te same próbki w zwartych tablicach
 var _sample_mains := PackedInt32Array()     ## główne kości `samples` (`points_in`) — liczone raz na otoczkę
 var _cand := PackedInt32Array()             ## indeksy próbek przy gruncie z ostatniego pełnego przebiegu
 var _full_t := 0.0                          ## s do następnego pełnego przebiegu
@@ -20,6 +21,7 @@ var _full_t := 0.0                          ## s do następnego pełnego przebie
 
 func _init(hull: Array = []) -> void:
 	samples = hull
+	_skin = flat(hull)
 
 
 ## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
@@ -60,6 +62,116 @@ static func mains_for(cache_key: String, hull: Array, sk: Skeleton3D) -> PackedI
 		out[i] = main_of(hull[i], owners)
 	_mains[cache_key] = out
 	return out
+
+
+## Próbki otoczki w zwartych tablicach (`flat`). Najniższego punktu skóry szuka każde padające ciało, w tłumie po wybuchu ok. 20 tys. próbek na
+## klatkę: osobne wywołanie i słownik póz na próbkę (`point`) to była większość kosztu upadku. Tu pozy kości liczy się raz na przebieg (`aim`),
+## a wysokość to iloczyn wiersza macierzy kości i punktu z wagą — wynik ten sam co z `point`.
+class Flat extends RefCounted:
+	var hull: Array                             ## próbki, z których powstał (`is_same`)
+	var _first := PackedInt32Array()            ## próbka → jej pierwszy wpływ kości; na końcu liczba wpływów
+	var _slot := PackedInt32Array()             ## wpływ → miejsce kości w `_bones`
+	var _at := PackedVector4Array()             ## wpływ → (punkt w przestrzeni kości · waga, waga)
+	var _bones := PackedInt32Array()
+	var _pose: Array[Transform3D] = []          ## `aim`: kość → układ, w którym liczymy, bez jego początku (`_base`)
+	var _up := PackedVector4Array()             ## …i sam jej wiersz wysokości
+	var _base := Vector3.ZERO                   ## początek układu, dodawany w całości: wagi próbki sumują się do 0,9999, nie do 1
+
+	func _init(samples: Array) -> void:
+		hull = samples
+		var place := {}
+		for sample: Array in samples:
+			_first.append(_slot.size())
+			for influence: Array in sample:
+				var bone: int = influence[0]
+				if not place.has(bone):
+					place[bone] = _bones.size()
+					_bones.append(bone)
+				var w: float = influence[2]
+				var p: Vector3 = influence[1]
+				_slot.append(place[bone])
+				_at.append(Vector4(p.x * w, p.y * w, p.z * w, w))
+		_first.append(_slot.size())
+		_pose.resize(_bones.size())
+		_up.resize(_bones.size())
+
+	## Pozy kości w układzie `to` (szkielet → układ, w którym liczymy) — raz przed `lowest`, `heights`, `lowest_of` i `at`.
+	func aim(sk: Skeleton3D, to: Transform3D) -> Flat:
+		_base = to.origin
+		var turn := Transform3D(to.basis, Vector3.ZERO)
+		for k in _bones.size():
+			var t := turn * sk.get_bone_global_pose(_bones[k])
+			_pose[k] = t
+			_up[k] = Vector4(t.basis.x.y, t.basis.y.y, t.basis.z.y, t.origin.y)
+		return self
+
+	## Najniższy punkt; `skip`: próbki z 1 pomija (broń, która leży sama).
+	func lowest(skip := PackedByteArray()) -> float:
+		var low := INF
+		var all := skip.is_empty()
+		var j := 0
+		for i in _first.size() - 1:
+			var end := _first[i + 1]
+			if not all and skip[i] == 1:
+				j = end
+				continue
+			var y := _base.y
+			while j < end:
+				y += _up[_slot[j]].dot(_at[j])
+				j += 1
+			if y < low:
+				low = y
+		return low
+
+	## Wysokość każdej próbki (INF dla pominiętych).
+	func heights(skip := PackedByteArray()) -> PackedFloat32Array:
+		var out := PackedFloat32Array()
+		out.resize(_first.size() - 1)
+		var all := skip.is_empty()
+		var j := 0
+		for i in out.size():
+			var end := _first[i + 1]
+			if not all and skip[i] == 1:
+				out[i] = INF
+				j = end
+				continue
+			var y := _base.y
+			while j < end:
+				y += _up[_slot[j]].dot(_at[j])
+				j += 1
+			out[i] = y
+		return out
+
+	## Najniższy z wybranych próbek.
+	func lowest_of(which: PackedInt32Array) -> float:
+		var low := INF
+		for i in which:
+			var y := _base.y
+			for j in range(_first[i], _first[i + 1]):
+				y += _up[_slot[j]].dot(_at[j])
+			if y < low:
+				low = y
+		return low
+
+	## Cały punkt próbki `i`.
+	func at(i: int) -> Vector3:
+		var p := _base
+		for j in range(_first[i], _first[i + 1]):
+			var t := _pose[_slot[j]]
+			var q := _at[j]
+			p += t.basis * Vector3(q.x, q.y, q.z) + t.origin * q.w
+		return p
+
+
+static var _flats: Array[Flat] = []
+
+## Zwarta postać otoczki `samples` — jedna na model w sesji (tablice próbek są wspólne dla wszystkich ciał z tego modelu).
+static func flat(samples: Array) -> Flat:
+	for f in _flats:
+		if is_same(f.hull, samples):
+			return f
+	_flats.append(Flat.new(samples))
+	return _flats.back()
 
 
 ## Punkt otoczki w bieżącej pozie (przestrzeń szkieletu); poses: pamięć póz kości na jeden przebieg.
@@ -220,20 +332,24 @@ static func parse(data: Dictionary, sk: Skeleton3D) -> Array:
 ## ponad STALE — ciało obróciło się szybciej — od razu pełny przebieg. ground: ragdoll przy uskoku — wysokość punktu nad podporą pod nim
 ## (`ground_y`), nie nad y = 0.
 func lowest_in(sk: Skeleton3D, to: Transform3D, fast := false, ground: RefCounted = null) -> float:
-	var poses := {}
+	var skin := _skin.aim(sk, to)
 	var lowest := INF
 	if fast and not _cand.is_empty() and _full_t > 0.0:
-		for i in _cand:
-			var q := to * point(samples[i], sk, poses)
-			lowest = minf(lowest, q.y - (float(ground.ground_y(q)) if ground != null else 0.0))
+		if ground == null:
+			lowest = skin.lowest_of(_cand)
+		else:
+			for i in _cand:
+				var q := skin.at(i)
+				lowest = minf(lowest, q.y - float(ground.ground_y(q)))
 		if lowest < STALE:
 			return lowest
 		lowest = INF
-	var ys := PackedFloat32Array()
-	ys.resize(samples.size())
-	for i in samples.size():
-		var q := to * point(samples[i], sk, poses)
-		ys[i] = q.y - (float(ground.ground_y(q)) if ground != null else 0.0)
+	if not fast and ground == null:
+		return skin.lowest()
+	var ys := skin.heights()
+	for i in ys.size():
+		if ground != null:
+			ys[i] -= float(ground.ground_y(skin.at(i)))
 		lowest = minf(lowest, ys[i])
 	if fast:
 		_full_t = FULL_EVERY
@@ -273,8 +389,9 @@ func mains(sk: Skeleton3D) -> PackedInt32Array:
 
 ## Punkty otoczki w układzie `to` i główna kość każdej próbki (enemy_ragdoll.gd `fit_skin`).
 func points_in(sk: Skeleton3D, to: Transform3D) -> Array:
-	var poses := {}
+	var skin := _skin.aim(sk, to)
 	var pts := PackedVector3Array()
-	for sample in samples:
-		pts.append(to * point(sample, sk, poses))
+	pts.resize(samples.size())
+	for i in samples.size():
+		pts[i] = skin.at(i)
 	return [pts, mains(sk)]

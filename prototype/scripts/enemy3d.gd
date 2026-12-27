@@ -1280,6 +1280,7 @@ static var _sole_cache: Dictionary = {}
 ## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
 static var _sole_flat_cache: Dictionary = {}
 var _hull: Array = []                        ## próbki otoczki skóry (śmierć: ciało nie wchodzi w podłogę)
+var _skin_flat: SkinHull.Flat                ## `_hull` w zwartych tablicach (`_skin_in`)
 var _hull_key := ""                          ## klucz pamięci otoczki (`_prepare_hull`): rodzaj, model, pominięte siatki, krok
 var _floor_cand := PackedInt32Array()         ## indeksy próbek `_hull` przy gruncie z ostatniego pełnego przebiegu (_floor_penetration)
 var _floor_t := 0.0                           ## s do następnego pełnego przebiegu otoczki w _floor_penetration
@@ -1581,6 +1582,7 @@ func motion_context(info: Dictionary) -> void:
 		if int(info.get("state", 0)) == 0 and int(_vein_info.get("state", 0)) == 1:
 			_vein_rig.reset()                      # restart misji: żywa wraca do snu bez `revive`
 			_pins.clear(_mats)
+			_wound_due = {}
 		_vein_info = info
 	if _leech != null:
 		_leech.info(info)
@@ -2134,8 +2136,16 @@ func _prepare_hull() -> void:
 	_hull = SkinHull.from_file(file, _sk, _hull_key) if file != "" else []
 	if _hull.is_empty():
 		_hull = SkinHull.build(_model, _sk, hull_skip, hull_stride, _hull_key)
+	_skin_flat = SkinHull.flat(_hull)
+	SkinHull.mains_for(_hull_key, _hull, _sk)
 	if _spec.has("tail"):
 		_mark_tail()
+
+## Otoczka w zwartych tablicach (skin_hull.gd `Flat`) z pozami kości w układzie `to` (szkielet → układ, w którym liczymy).
+func _skin_in(to: Transform3D) -> SkinHull.Flat:
+	if _skin_flat == null or not is_same(_skin_flat.hull, _hull):      # Łupacz po pęknięciu płyty ma inną otoczkę (`_break_hull`)
+		_skin_flat = SkinHull.flat(_hull)
+	return _skin_flat.aim(_sk, to)
 
 ## Główne kości próbek `_hull` z pamięci na model (skin_hull.gd `mains_for`) — nie liczone od nowa w klatce śmierci.
 func _hull_mains() -> PackedInt32Array:
@@ -2627,26 +2637,18 @@ func _floor_penetration(tick: bool, full := false) -> float:
 		if _t - _floor_seen > _pose_dt * 1.5:
 			full = true
 		_floor_seen = _t
-	var transform := _sk.global_transform
-	var poses := {}
+	var skin := _skin_in(_sk.global_transform)
 	var lowest := INF
 	if full or _floor_cand.is_empty() or _floor_t <= 0.0:
 		_floor_t = FLOOR_FULL_EVERY
-		var ys := PackedFloat32Array()
-		ys.resize(_hull.size())
-		var steel := _loose_weapon()
-		for i in _hull.size():
-			if steel and _weapon_skin[i] == 1:
-				ys[i] = INF
-				continue
-			ys[i] = (transform * _hull_point(_hull[i], poses)).y
-			lowest = minf(lowest, ys[i])
+		var ys := skin.heights(_weapon_skin if _loose_weapon() else PackedByteArray())
+		for y in ys:
+			lowest = minf(lowest, y)
 		_floor_cand.clear()
 		for i in ys.size():
 			if ys[i] < lowest + FLOOR_BAND: _floor_cand.append(i)
 	else:
-		for i in _floor_cand:
-			lowest = minf(lowest, (transform * _hull_point(_hull[i], poses)).y)
+		lowest = skin.lowest_of(_floor_cand)
 	if not is_finite(lowest): return 0.0
 	return maxf(global_position.y + 0.004 - lowest, 0.0)
 
@@ -2663,14 +2665,7 @@ func _hull_point(sample: Array, poses: Dictionary) -> Vector3:
 func _hull_lowest() -> float:
 	if _hull.is_empty():
 		_prepare_hull()
-	var lowest := INF
-	var poses := {}
-	var transform := _sk.global_transform
-	var steel := _loose_weapon()
-	for i in _hull.size():
-		if not steel or _weapon_skin[i] == 0:
-			lowest = minf(lowest, (transform * _hull_point(_hull[i], poses)).y)
-	return lowest
+	return _skin_in(_sk.global_transform).lowest(_weapon_skin if _loose_weapon() else PackedByteArray())
 
 ## Działa również podczas setup() przed wejściem modelu do drzewa.
 static func _transform_under(node: Node3D, ancestor: Node3D) -> Transform3D:
@@ -4132,8 +4127,9 @@ func setup(k: String, veiled := false) -> bool:
 		_breaks.append(shape)
 	if _breaks.size() < 8:
 		_breaks.clear()
-	if _pins != null:                          # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
+	if _spec.has("wounds"):                    # dane skóry raz na rodzaj przy budowie modelu (ok. 30 ms), a nie przy pierwszej kuli albo ugryzieniu
 		_wound_data()
+	if _pins != null:
 		if _pins is VeinSkin:
 			(_pins as VeinSkin).fit(_sk, _mesh, _scale)
 		elif _pins is LeechSkin:
@@ -5204,6 +5200,7 @@ func _body_state(info: Dictionary) -> void:
 	if life >= 0:
 		if _restarts >= 0 and life != _restarts and _pins != null:
 			_pins.clear(_mats)
+			_wound_due = {}
 			_hit_seen = maxi(_hit_seen, int(info.get("hit_seq", -1)))      # kula sprzed restartu z tej samej paczki nie rani już czystego ciała
 		_restarts = life
 	if info.has("maw"):
@@ -5466,23 +5463,50 @@ func track_hits(info: Dictionary) -> int:
 	_hit_seen = seq
 	return n
 
+## Szukanie miejsca rany na skórze trwa 1–7 ms na kulę, a wybuch w tłumie trafia wielu naraz: było to większość klatki wybuchu. Widok gry daje na to
+## czas w klatce (view3d.gd); gdy już go w niej wydano, rana czeka na następną. Pierwsza w klatce jest zawsze od razu. 0 — bez limitu (narzędzia, testy).
+static var wound_budget := 0                 ## µs na klatkę
+static var _wound_frame := -1
+static var _wound_usec := 0                  ## wydane w klatce `_wound_frame`
+var _wound_due := {}                         ## paczka z trafieniem, którego rana czeka na swoją klatkę
+
+static func _wound_waits() -> bool:
+	var frame := Engine.get_process_frames()
+	if frame != _wound_frame:
+		_wound_frame = frame
+		_wound_usec = 0
+	return wound_budget > 0 and _wound_usec >= wound_budget
+
 func _track_wounds(info: Dictionary, seq: int) -> void:
 	_set_hp_frac(float(info.get("hp_frac", 1.0)))
 	if bool(info.get("disguised", false)):
+		_wound_due = {}
 		return                                       # kula i restart w jednej paczce: Mimik już znów udaje, więc jest czysty
+	if not _wound_due.is_empty() and not _wound_waits():
+		var due := _wound_due
+		_wound_due = {}
+		_place_wound(due)
 	if _hit_seen >= 0 and seq > _hit_seen and info.has("hit_at") and _fresh <= 0.0 and int(info.get("hit_zone", 0)) & HIT_FIELD == 0:      # stłumione polem: bez rany
-		var zone := _wound_zone(info["hit_at"], int(info.get("hit_zone", 0)))
-		if zone & HIT_PLATE:
-			if not _shell_lost:
-				_chip_plate(info["hit_at"])
+		if _wound_waits():
+			_wound_due = info
 		else:
-			add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
+			_place_wound(info)
 	elif _hit_seen < 0 and seq > 0 and bool(_spec["wounds"].get("late", false)) and _pins != null and _pins.count() == 0 and bool(info.get("alive", true)):
 		if _late_waits():
 			_late_due = {"n": seq, "t": 0.0}
 			_late_due.merge(info)
 		else:
 			_late_wounds(seq, info)
+
+func _place_wound(info: Dictionary) -> void:
+	var t0 := Time.get_ticks_usec()
+	var zone := _wound_zone(info["hit_at"], int(info.get("hit_zone", 0)))
+	if zone & HIT_PLATE:
+		if not _shell_lost:
+			_chip_plate(info["hit_at"])
+	else:
+		add_wound(_core_spot(info["hit_at"], zone), zone, float(info.get("hit_from", 0)), true)                   # także zabójcze trafienie: rana zostaje na zwłokach
+	_wound_usec += Time.get_ticks_usec() - t0
 
 ## Strefa trafienia, z której wybiera się miejsce rany: leżące ciało (corpse3d.gd) nie ma głowy na całej długości.
 func _wound_zone(_at: Vector2, zone: int) -> int:
@@ -6156,6 +6180,7 @@ func _clear_pins() -> void:
 		_pins.clear(_wound_mats)
 		_pin_skin.clear()
 	_late_due = {}
+	_wound_due = {}
 	if _mole != null:
 		_mole.chips.clear()
 		_mole.push(_sk, _plate_mats)
@@ -7614,24 +7639,24 @@ func _pose_burrow_death() -> void:
 func _hull_lowest_in(frame: Transform3D, fast := false, ground: Ragdoll = null) -> float:
 	if _hull.is_empty():
 		_prepare_hull()
-	var to := frame.affine_inverse() * global_transform.affine_inverse() * _sk.global_transform
-	var poses := {}
+	var skin := _skin_in(frame.affine_inverse() * global_transform.affine_inverse() * _sk.global_transform)
 	var lowest := INF
 	if fast and not _rag_cand.is_empty() and _rag_full_t > 0.0:
-		for i in _rag_cand:
-			var q := to * _hull_point(_hull[i], poses)
-			lowest = minf(lowest, q.y - (ground.ground_y(q) if ground != null else 0.0))
+		if ground == null:
+			lowest = skin.lowest_of(_rag_cand)
+		else:
+			for i in _rag_cand:
+				var q := skin.at(i)
+				lowest = minf(lowest, q.y - ground.ground_y(q))
 		if lowest < RAG_STALE:
 			return lowest
 		lowest = INF
-	var ys := PackedFloat32Array()
-	ys.resize(_hull.size())
-	for i in _hull.size():
-		if i < _weapon_skin.size() and _weapon_skin[i] == 1:      # broń zwłok leży sama (`_rest_blade`), nie podpiera ciała
-			ys[i] = INF
-			continue
-		var q := to * _hull_point(_hull[i], poses)
-		ys[i] = q.y - (ground.ground_y(q) if ground != null else 0.0)
+	if not fast and ground == null:
+		return skin.lowest(_weapon_skin)
+	var ys := skin.heights(_weapon_skin)             # broń zwłok leży sama (`_rest_blade`), nie podpiera ciała
+	for i in ys.size():
+		if ground != null and ys[i] != INF:
+			ys[i] -= ground.ground_y(skin.at(i))
 		lowest = minf(lowest, ys[i])
 	if fast:
 		_rag_full_t = RAG_FULL_EVERY
@@ -7653,10 +7678,11 @@ func _fit_ragdoll() -> void:
 		_prepare_hull()
 	var frame := _bdeath_frame if kind == "lupacz" else Transform3D.IDENTITY
 	var to := frame.affine_inverse() * global_transform.affine_inverse() * _sk.global_transform
-	var poses := {}
+	var skin := _skin_in(to)
 	var points := PackedVector3Array()
-	for sample in _hull:
-		points.append(to * _hull_point(sample, poses))
+	points.resize(_hull.size())
+	for i in _hull.size():
+		points[i] = skin.at(i)
 	var mains := _hull_mains()
 	# metrowe ostrze liczone jak skóra dłoni podpierało rękę: prawa leżała na plecach zwłok, a tasak sterczał w górę (`_weapon_skin`)
 	_ragdoll.fit_skin(_sk, to, points, mains, _death_skip, _weapon_skin)
@@ -11268,6 +11294,7 @@ func take_corpse(c: Node3D, side: float) -> void:
 	if _pins != null and c._pins != null:       # trafiony, gdy wstawał: te same rany
 		_pins.take(c._pins)
 		_late_due = {}                         # dawne trafienie dostało już ciało, które wstawało
+		_wound_due = c._wound_due
 		if c._hit_seen >= 0:
 			_hit_seen = c._hit_seen
 	for w in c._worn:

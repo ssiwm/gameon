@@ -3093,6 +3093,7 @@ func _perf_run(secs: float, col: int) -> void:
 	VIEW3D.stat_near = 0
 	VIEW3D.stat_screen = 0
 	VIEW3D.stat_parts.clear()
+	Char3D.stat_usec = 0
 	VIEW3D.perf_live = true                       # od teraz łup i inne nowe przedmioty wczytują się w tle, jak w grze (view3d.gd `_load_now`)
 	var t_end := Time.get_ticks_msec() + int(secs * 1000.0)
 	var last := Time.get_ticks_usec()
@@ -3119,6 +3120,8 @@ func _perf_run(secs: float, col: int) -> void:
 	var killed := Vector2i.ZERO            # zabici, wszyscy z --perfmobs
 	var kill_frames: Array[float] = []
 	var kill_cost: Array[Dictionary] = []  # `_perf_cost` na starcie, przy wybuchu i na końcu okna po nim
+	var blast_cost := {}                   # …i tuż po klatce wybuchu
+	var kill_usec := 0                     # sama śmierć w symulacji (`_perf_kill`)
 	var kill_rag := -1                     # najwięcej ciał w ruchu naraz (enemy_ragdoll.gd `Space.active`; −1 — build bez licznika)
 	kill_cost.append(_perf_cost(perf_pass))
 	while Time.get_ticks_msec() < t_end:
@@ -3131,9 +3134,13 @@ func _perf_run(secs: float, col: int) -> void:
 			kill_t0 = Time.get_ticks_msec()
 			kill_idx = times.size()
 			kill_cost.append(_perf_cost(perf_pass))
+			var t0 := Time.get_ticks_usec()
 			killed = _perf_kill()
+			kill_usec = Time.get_ticks_usec() - t0
 		elif kill_t0 >= 0 and Time.get_ticks_msec() - kill_t0 <= int(PERF_KILL_WINDOW * 1000.0):
 			kill_frames.append(times[times.size() - 1])
+			if blast_cost.is_empty():
+				blast_cost = _perf_cost(perf_pass)
 			var space: Variant = v3d.get("_rag_space") if v3d != null else null
 			if space != null and (space as Object).has_method("active"):
 				kill_rag = maxi(kill_rag, int(space.call("active")))
@@ -3193,6 +3200,7 @@ func _perf_run(secs: float, col: int) -> void:
 			b_avg, 1000.0 / maxf(b_avg, 0.001), str(kill_rag) if kill_rag >= 0 else "—"])
 		if kill_cost.size() == 3:
 			print("[PERF-KILL-COST] ms na klatkę przed → po: ", _perf_cost_diff(kill_cost))
+			print("[PERF-KILL-COST] klatka wybuchu: śmierć w symulacji %.1f  " % (float(kill_usec) / 1000.0), _perf_cost_diff([kill_cost[0], kill_cost[1], blast_cost]))
 	times.sort()
 	var n := times.size()
 	var sum := 0.0
@@ -3212,7 +3220,7 @@ func _perf_run(secs: float, col: int) -> void:
 	var parts: Dictionary = VIEW3D.stat_parts
 	var pk := parts.keys()
 	pk.sort_custom(func(a, b) -> bool: return int(parts[a]) > int(parts[b]))
-	print("[PERF-V3D] ", "  ".join(pk.slice(0, 24).map(func(k) -> String: return "%s=%.2f" % [k, float(parts[k]) / 1000.0 / float(maxi(n, 1))])))
+	print("[PERF-V3D] gracze=%.2f  " % (float(Char3D.stat_usec) / 1000.0 / float(maxi(n, 1))), "  ".join(pk.slice(0, 24).map(func(k) -> String: return "%s=%.2f" % [k, float(parts[k]) / 1000.0 / float(maxi(n, 1))])))
 	print("[PERF-PASS] ", perf_pass.call("report"), "  enemy._process %.2f ms" % (float(ENEMY.stat_proc_usec) / 1000.0 / float(maxi(n, 1))), "  wrogowie: blisko %.1f, w kadrze %.1f na klatkę, węzłów enemies %d" % [float(VIEW3D.stat_near) / float(maxi(n, 1)), float(VIEW3D.stat_screen) / float(maxi(n, 1)), get_tree().get_nodes_in_group("enemies").size()])
 	var by_kind: Dictionary = ENEMY.stat_by_kind
 	var kinds := by_kind.keys()
@@ -3231,6 +3239,7 @@ func _perf_cost(perf_pass: Node) -> Dictionary:
 	d["_process"] = perf_pass.proc_usec
 	d["_physics"] = perf_pass.phys_usec
 	d["ragdolls"] = VIEW3D.Enemy3D.stat_rag_usec
+	d["gracze"] = Char3D.stat_usec
 	d["frames"] = perf_pass.frames
 	return d
 
