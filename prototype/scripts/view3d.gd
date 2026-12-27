@@ -114,6 +114,7 @@ var _moth_seats := {}                     ## gracz → siedzące na jego latarce
 var _moth_lamps := {}                     ## gracz → jego latarka w tej klatce (`_moth_lamp`)
 const ENEMY_CULL_R := 3.5                ## m: promień sfery wroga przy teście kadru (`_sync_enemies`); bossowie ×3
 const MAX_LIGHTS := 14
+const LOOT_LIGHT_BACK := 200.0             ## px (pół kadru): o tyle dalsza liczy się znajdźka przy wyborze MAX_LIGHTS — łup nie zabiera miejsca lampie ani latarce kolegi w kadrze
 const MAX_BRIEF := 6                       ## krótkie błyski (`GameLight.brief`: strzały, wybuchy, zapalniki) ponad MAX_LIGHTS
 const SHADOW_LIGHTS := 5
 const SHADOW_KEEP := 1                     ## histereza cieni: światło z cieniem zachowuje go, dopóki jest wśród SHADOW_LIGHTS + SHADOW_KEEP najbliższych
@@ -13296,14 +13297,17 @@ func _scan_lights() -> void:
 	Lights.GameLight.lit = false
 	var found: Array = []
 	var brief: Array = []
+	var loot := {}                                              # poświata znajdźki → LOOT_LIGHT_BACK
 	for gl in get_tree().get_nodes_in_group("game_lights"):
 		if is_instance_valid(gl) and not (gl as Node).is_queued_for_deletion():
 			if not (gl as Lights.GameLight).brief:
+				if gl.get_parent() != null and (gl.get_parent() as Node).is_in_group("pickups"):
+					loot[gl] = LOOT_LIGHT_BACK
 				found.append(gl)
 			elif gl.enabled and gl.energy > Lights.DARK:
 				brief.append(gl)
 	var cam_x := _cam_a.global_position.x / PX
-	var nearer := func(a, b): return absf(a.global_position.x - cam_x) < absf(b.global_position.x - cam_x)
+	var nearer := func(a, b): return absf(a.global_position.x - cam_x) + float(loot.get(a, 0.0)) < absf(b.global_position.x - cam_x) + float(loot.get(b, 0.0))
 	found.sort_custom(nearer)
 	brief.sort_custom(nearer)
 	found = brief.slice(0, MAX_BRIEF) + found                    # błyski mają własny limit: strzał nie gasi lampy na krawędzi kadru
