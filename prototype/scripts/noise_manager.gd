@@ -146,8 +146,11 @@ func has_network() -> bool:
 		return false
 	return peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
 
+## To samo co `not has_network() or _api().is_server()`, rozpisane bez trzech wywołań w środku: na mapie ze stu wrogami pada ok. 300 razy na krok.
 func is_server() -> bool:
-	return not has_network() or _api().is_server()
+	var api := _mp if _mp != null else _api()
+	var peer := api.multiplayer_peer
+	return peer == null or peer is OfflineMultiplayerPeer or peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED or api.is_server()
 
 ## Czy serwer ma choć jednego podłączonego klienta (gra solo też jest hostem ENet).
 func has_remote_peers() -> bool:

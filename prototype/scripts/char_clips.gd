@@ -455,14 +455,26 @@ static func bounce_fix(tree: AnimationTree, weights: Dictionary, hips_up: float)
 ## time = zegar postaci (s) dla pętli bez kroku, progress = {stan → postęp 0..1} dla klipów jednorazowych.
 static func drive(tree: AnimationTree, weights: Dictionary, phase: float, time: float, progress: Dictionary) -> void:
 	var acc := 1.0
-	var tab: Dictionary = SETS[tree.get_meta("set", "player")]
+	var set_name: String = tree.get_meta("set", "player")
+	var tab: Dictionary = SETS[set_name]
 	for st in weights:
 		var c: Dictionary = tab[st]
 		if not bool(c.get("additive", false)) and not bool(c.get("upper_only", false)):
 			acc -= float(weights[st])
 	acc = maxf(acc, 0.0)
-	for o in (_orders[tree.get_meta("set", "player")] as Array):
+	var order: Array = _orders[set_name]
+	if not tree.has_meta("on"):                                   # klip → czy ma wagę w grafie; na starcie nie wiadomo, więc wszystkie na tak
+		var all := []
+		all.resize(order.size())
+		all.fill(true)
+		tree.set_meta("on", all)
+	var on: Array = tree.get_meta("on")
+	for i in order.size():
+		var o: Array = order[i]
 		var w := float(weights.get(o[0], 0.0))
+		if w == 0.0 and not on[i]:                                # większość klipów stoi z wagą 0: drzewo już to wie
+			continue
+		on[i] = w != 0.0
 		if not bool(o[8]):
 			acc += w
 		tree.set(o[1], w if bool(o[8]) else (w / acc if acc > 0.0001 else 0.0))

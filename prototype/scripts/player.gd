@@ -606,10 +606,15 @@ func _stepping_down() -> bool:
 
 ## Wysokość gruntu pod punktem `dx` px w bok od stóp ciała, w px w górę względem stóp (− = niżej); NAN — brak gruntu w zasięgu
 ## [−down, +up]. Dla jednokierunkowych kładek można osobno ograniczyć zasięg w górę.
+var _ground_q: PhysicsRayQueryParameters2D      ## jedno zapytanie na postać: stopy pytają o grunt ok. 35 razy na klatkę
 func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> float:
 	var space := get_world_2d().direct_space_state
-	var o := global_position + Vector2(dx, -up)
-	var q := PhysicsRayQueryParameters2D.create(o, global_position + Vector2(dx, down), collision_mask & ~2, [get_rid()])
+	if _ground_q == null:
+		_ground_q = PhysicsRayQueryParameters2D.create(Vector2.ZERO, Vector2.ZERO, 0, [get_rid()])
+	var q := _ground_q
+	q.from = global_position + Vector2(dx, -up)
+	q.to = global_position + Vector2(dx, down)
+	q.collision_mask = collision_mask & ~2
 	var h := space.intersect_ray(q)
 	if h.is_empty():
 		return NAN

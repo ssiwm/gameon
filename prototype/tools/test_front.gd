@@ -600,6 +600,24 @@ func _check_reeds(map_id: String, rows: Array) -> void:
 		var c := floori(p.x / Level3D.T)
 		# wiersz brzegu: kępa stoi na jego wierzchu albo do pół kafla niżej, na dnie niecki
 		_check(not Level3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
+	# Kto stoi w trzcinie (view3d.gd `in_reeds`, kępy w przedziałach po metrze) — jak przegląd wszystkich kęp mapy.
+	var view: GDScript = load("res://scripts/view3d.gd")
+	var spots := Level3D.reed_spots
+	var cells: Dictionary = view.reed_cells(spots)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = map_id.hash()
+	var wrong := 0
+	var hits := 0
+	for i in 4000 if not spots.is_empty() else 0:
+		var sp := spots[rng.randi() % spots.size()]
+		var feet := Vector3(sp.x + rng.randf_range(-1.4, 1.4), sp.y + rng.randf_range(-1.0, 1.2), 0.0)
+		var fz := 0.0 if i % 2 == 0 else 0.3
+		var plain := false
+		for q in spots:
+			plain = plain or absf(q.x - feet.x) < view.REED_NEAR_X and absf(q.z - fz) < view.REED_NEAR_Z and feet.y > q.y - 0.5 and feet.y < q.y + 0.8
+		hits += int(plain)
+		wrong += int(view.in_reeds(cells, feet, fz) != plain)
+	_check(wrong == 0 and (spots.is_empty() or hits > 0), "%s: postać w trzcinie inaczej niż z przeglądu wszystkich kęp (%d z 4000, w trzcinie %d)" % [map_id, wrong, hits])
 	root.free()
 
 ## Krawędzie mapy w widoku 3D (`Level3D.sky_edges`): nad gruntem sąsiedniej kolumny dwie skrajne kolumny to powietrze (bez słupa ziemi

@@ -358,6 +358,47 @@ func _flat_skin(e: Enemy, kind: String) -> void:
 				low_picked = minf(low_picked, p.y)
 		worst = maxf(worst, maxf(absf(low - skin.lowest(e._weapon_skin)), absf(low_picked - skin.lowest_of(picked))))
 	check(e._hull.size() > 100 and worst < 0.00002, "%s flat hull equals the sampled one (%.6f m)" % [kind, worst])
+	_flat_sets(e, kind)
+
+## Zestawy dłoni, głowy i tułowia (enemy3d.gd `_clip_flat`), z których co klatkę liczy się prześwit i ściana: obrys z boku i najwyższy punkt jak
+## próbka po próbce, także z obróconą dłonią (`held`), a zasięg od dłoni (`farthest`, szybkie wyjście `_arm_under_ceiling`) nigdy za mały.
+func _flat_sets(e: Enemy, kind: String) -> void:
+	if e._clip_flat.is_empty():
+		return                                                      # organizmy i czworonogi: bez zestawów dłoni
+	var worst := 0.0
+	var reach := INF                                                ## m: najmniejszy zapas `farthest` nad prawdziwą odległością próbki od dłoni
+	var by := Transform3D(Basis(Vector3(0.3, 1.0, -0.4).normalized(), 0.8), Vector3(0.05, -0.02, 0.1))
+	for key: String in e._clip_flat:
+		var skin: Enemy.SkinHull.Flat = e._clip_flat[key]
+		var side := key.trim_prefix("palm")
+		var palm: Array = e._hand_hull[side] if key.begins_with("palm") else e._clip_sets[key]
+		for turned in [false, true]:
+			var held := {}
+			if turned:
+				for bone in e._sk.get_bone_count():
+					if e._b.has(side + "Hand") and (bone == int(e._b[side + "Hand"]) or e._sk.get_bone_parent(bone) == int(e._b[side + "Hand"])):
+						held[bone] = true
+			var to := e._sk.global_transform
+			var rim := skin.aim(e._sk, to, held, by if turned else Transform3D.IDENTITY).outline()
+			var top := -INF
+			for i in palm.size():
+				var p := Vector3.ZERO
+				var grip := 0.0
+				for inf: Array in palm[i]:
+					var q: Vector3 = e._sk.get_bone_global_pose(inf[0]) * (inf[1] as Vector3)
+					p += (by * q if held.has(inf[0]) else q) * float(inf[2])
+					if e._b.has(side + "Hand"):
+						grip += q.distance_to(e._sk.get_bone_global_pose(e._b[side + "Hand"]).origin) * float(inf[2])
+				p = to * p
+				worst = maxf(worst, Vector2(p.x, p.y).distance_to(rim[i]))
+				top = maxf(top, p.y)
+				if e._clip_far.has(key) and not turned:
+					reach = minf(reach, float(e._clip_far[key]) - grip)
+			if not palm.is_empty():
+				worst = maxf(worst, absf(top - skin.highest()))
+	print("%s flat sets: %d, off by %.6f m, reach to spare %.3f m" % [kind, e._clip_flat.size(), worst, reach])
+	check(worst < 0.00002, "%s flat sets equal the sampled ones (%.6f m)" % [kind, worst])
+	check(reach > -0.00002, "%s no sample leaves the hand farther than its reach (%.4f m)" % [kind, reach])
 
 ## Rany po wybuchu w tłumie (`wound_budget`): w jednej klatce tylko pierwsza, reszta po kolei w następnych; restart w trakcie czekania zostawia ciało czyste.
 func _wound_turns() -> void:

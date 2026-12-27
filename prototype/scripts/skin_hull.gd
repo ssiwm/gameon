@@ -95,12 +95,15 @@ class Flat extends RefCounted:
 		_pose.resize(_bones.size())
 		_up.resize(_bones.size())
 
-	## Pozy kości w układzie `to` (szkielet → układ, w którym liczymy) — raz przed `lowest`, `heights`, `lowest_of` i `at`.
-	func aim(sk: Skeleton3D, to: Transform3D) -> Flat:
+	## Pozy kości w układzie `to` (szkielet → układ, w którym liczymy) — raz przed `lowest`, `heights`, `outline`, `lowest_of` i `at`.
+	## `held`: kości, które dostają jeszcze obrót `by` w przestrzeni szkieletu (dłoń z tasakiem przed `_aim_blade`).
+	func aim(sk: Skeleton3D, to: Transform3D, held := {}, by := Transform3D.IDENTITY) -> Flat:
 		_base = to.origin
 		var turn := Transform3D(to.basis, Vector3.ZERO)
+		var none := held.is_empty()
 		for k in _bones.size():
-			var t := turn * sk.get_bone_global_pose(_bones[k])
+			var bone := _bones[k]
+			var t := turn * sk.get_bone_global_pose(bone) if none or not held.has(bone) else turn * by * sk.get_bone_global_pose(bone)
 			_pose[k] = t
 			_up[k] = Vector4(t.basis.x.y, t.basis.y.y, t.basis.z.y, t.origin.y)
 		return self
@@ -122,6 +125,66 @@ class Flat extends RefCounted:
 			if y < low:
 				low = y
 		return low
+
+	## Najwyższy punkt.
+	func highest() -> float:
+		var top := -INF
+		var j := 0
+		for i in _first.size() - 1:
+			var end := _first[i + 1]
+			var y := _base.y
+			while j < end:
+				y += _up[_slot[j]].dot(_at[j])
+				j += 1
+			if y > top:
+				top = y
+		return top
+
+	## Każda próbka z boku: x i wysokość (płaszczyzna gry).
+	func outline() -> PackedVector2Array:
+		var across := PackedVector4Array()
+		across.resize(_bones.size())
+		for k in _bones.size():
+			var t := _pose[k]
+			across[k] = Vector4(t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x)
+		var out := PackedVector2Array()
+		out.resize(_first.size() - 1)
+		var j := 0
+		for i in out.size():
+			var end := _first[i + 1]
+			var x := _base.x
+			var y := _base.y
+			while j < end:
+				var k := _slot[j]
+				var a := _at[j]
+				x += across[k].dot(a)
+				y += _up[k].dot(a)
+				j += 1
+			out[i] = Vector2(x, y)
+		return out
+
+	## m: dalej od kości `bone` żadna próbka nie sięgnie w żadnej pozie — droga po kościach (nie zmieniają długości) i odległość punktu od jego kości.
+	func farthest(sk: Skeleton3D, bone: int) -> float:
+		var way := {}                               ## kość → długość drogi od `bone`
+		var up := bone
+		var gone := 0.0
+		while up >= 0:                              # w górę szkieletu…
+			way[up] = gone
+			gone += sk.get_bone_rest(up).origin.length()
+			up = sk.get_bone_parent(up)
+		var far := 0.0
+		for i in _first.size() - 1:
+			var d := 0.0
+			for j in range(_first[i], _first[i + 1]):
+				var k: int = _bones[_slot[j]]
+				var down := 0.0
+				while not way.has(k):                # …i w dół do kości próbki
+					down += sk.get_bone_rest(k).origin.length()
+					k = sk.get_bone_parent(k)
+				var q := _at[j]
+				d += Vector3(q.x, q.y, q.z).length() + (down + float(way[k])) * q.w
+			far = maxf(far, d)
+		return far
 
 	## Wysokość każdej próbki (INF dla pominiętych).
 	func heights(skip := PackedByteArray()) -> PackedFloat32Array:

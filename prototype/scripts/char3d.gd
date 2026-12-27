@@ -4407,6 +4407,7 @@ func _measure_fingers() -> void:
 					list.append([i, _sk.get_bone_rest(i).basis.get_rotation_quaternion(), axb, seg, f == "Thumb", f == "Index", fi, along])
 					prev = i
 		_fing[side] = list
+		_fing_held.erase(side)
 
 ## Zgięcie palców wg `_curl`: 4 palce zginają się harmonijnie razem (bez rozrywania sąsiednich krawędzi rękawic), kciuk w przeciwstawieniu;
 ## przy chwycie broni palnej prawy palec wskazujący sięga głębiej do kabłąka spustu (Index1 ≈ 53° > 50°, Index2/3 otwarte na język spustowy).
@@ -4422,6 +4423,15 @@ func _apply_fingers() -> void:
 	var firearm := _armed_now and _gun_key != "maczeta" and _gun_key != "kilof" and reload_t < 0.0
 	for side in _fing:
 		var k: float = clampf(float(_curl.get(side, CURL_RELAX)), 0.0, 1.0)
+		var grip := [k, firearm, _gun_key, _thumb_out, reload_t >= 0.0]
+		var held: Dictionary = _fing_held.get(side, {})
+		if not held.is_empty() and held["grip"] == grip:             # ten sam chwyt co klatkę temu: te same obroty
+			var turns: Array = held["turns"]
+			for i in turns.size():
+				_sk.set_bone_pose_rotation(int(_fing[side][i][0]), turns[i])
+			continue
+		var fresh := []
+		_fing_held[side] = {"grip": grip, "turns": fresh}
 		for e in _fing[side]:
 			var seg_i: int = int(e[3]) - 1
 			var fi: int = int(e[6])
@@ -4439,7 +4449,11 @@ func _apply_fingers() -> void:
 				deg *= 1.0 - _thumb_out
 				if seg_i == 0:
 					rest *= Quaternion(e[7] as Vector3, deg_to_rad(-THUMB_OUT * _thumb_out))
-			_sk.set_bone_pose_rotation(int(e[0]), rest * Quaternion(e[2] as Vector3, deg_to_rad(deg) * (k * 0.52 if side == "Right" and bool(e[5]) and reload_t >= 0.0 else k)))
+			var turn := rest * Quaternion(e[2] as Vector3, deg_to_rad(deg) * (k * 0.52 if side == "Right" and bool(e[5]) and reload_t >= 0.0 else k))
+			fresh.append(turn)
+			_sk.set_bone_pose_rotation(int(e[0]), turn)
+
+var _fing_held := {}                      ## strona → {grip: od czego zależy zgięcie, turns: obroty kości palców}
 
 ## Transformacja węzła względem przodka `top` (bez drzewa sceny — model bywa mierzony, zanim do niego trafi).
 static func _xf_under(n: Node, top: Node) -> Transform3D:
@@ -4666,6 +4680,9 @@ func _butt_x() -> float:
 ## nie przesuwają toru pocisków, a każdy peer dostaje ten sam wynik dla tego samego stanu. Strona jest od razu docelowa — obrót modelu
 ## (TURN_TIME) jest samym widokiem. Do efektów (błysk, wiązka) służą `muzzle_px` / `grip_px`.
 func aim_points(aim: Vector2, side: float, crouching: bool, gun_key: String, fit := 0) -> Array:
+	var asked := [aim, side, crouching, gun_key, fit]
+	if not _aim_asked.is_empty() and _aim_asked == asked:
+		return _aim_known
 	if not ResourceLoader.exists(DIR + "gun_%s.glb" % gun_key):
 		gun_key = DEFAULT_GUN
 		fit = 0
@@ -4677,7 +4694,14 @@ func aim_points(aim: Vector2, side: float, crouching: bool, gun_key: String, fit
 	var two := int(info["hands"]) == 2 or String(wp.get("reload", "")) == "pistol"
 	var rear := _gun_origin(sh[0], sh[1], theta, gun_b, float(wp.get("radial", 0.30)), float(wp.get("perp", 0.11)), info, wp, two, -1.0 if side < 0.0 else 1.0)
 	var fl := -1.0 if side < 0.0 else 1.0
-	return [_to_px_side(rear, fl), _to_px_side(Transform3D(gun_b, rear) * (info["muzzle"] as Vector3), fl)]
+	var out := [_to_px_side(rear, fl), _to_px_side(Transform3D(gun_b, rear) * (info["muzzle"] as Vector3), fl)]
+	if _stance.has(crouching):                                    # jak `_nominal`: dopóki postawa nie jest zmierzona, wynik jest tymczasowy
+		_aim_asked = asked
+		_aim_known = out
+	return out
+
+var _aim_asked := []                      ## ostatnie pytanie do `aim_points` i odpowiedź: celownik i lufa pytają o to samo w każdej klatce
+var _aim_known := []
 
 # ---------------------------------------------------------------- klatka
 
@@ -4783,6 +4807,7 @@ func _turn_foot(side: String, target: Vector3) -> Vector3:
 func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.0, armed := true, tint := Color.WHITE) -> void:
 	if not ready_ok:
 		return
+	_shares_set = false                                           # wagi póz zmieni dopiero `_pose_body`
 	_time += delta
 	_pose_dt = delta
 	_armed_now = armed
@@ -5281,11 +5306,16 @@ func _moving_share() -> float:
 
 ## Udziały stanów w bieżącej pozie: x bieg, y marsz w kucaniu, z całe kucanie.
 func _run_shares() -> Vector3:
+	if _shares_set:
+		return _shares
 	var sum := 0.0
 	for n in AW_STATES:
 		sum += float(_aw.get(n, 0.0))
 	var cw := float(_aw.get("crouch_walk", 0.0))
 	return Vector3(float(_aw.get("run", 0.0)), cw, float(_aw.get("crouch", 0.0)) + cw) / maxf(sum, 0.0001)
+
+var _shares := Vector3.ZERO               ## `_run_shares` po ustaleniu wag tej klatki: poza pyta o nie ok. 20 razy
+var _shares_set := false
 
 ## Utykanie widoczne w kroku (bieg przodem).
 func _limp_run() -> float:
@@ -5432,6 +5462,9 @@ func _pose_body(delta: float, anim: String, speed: float, theta: float) -> void:
 		_aw[n] = w
 		_aw_v[n] = v
 		sum += w
+	_shares_set = false
+	_shares = _run_shares()
+	_shares_set = true
 	var pw_pl_w := smoothstep(0.0, 0.14, place_t) * (1.0 - smoothstep(0.86, 1.0, place_t)) if place_t >= 0.0 else 0.0
 	_stand_w = float(_aw["idle"]) / maxf(sum, 0.0001) * (1.0 - smoothstep(0.0, 0.12, _down)) * (1.0 - _grab_w) * (1.0 - pw_pl_w) if not _climbing() else 0.0
 	var stand_offset := Vector3.ZERO
