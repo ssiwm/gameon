@@ -96,6 +96,7 @@ func _ready() -> void:
 	steam.hosting.connect(_on_steam_hosting)
 	steam.joining.connect(_on_steam_joining)
 	steam.invite_join.connect(func(id: int) -> void: steam.join_lobby(id))
+	steam.overlay_toggled.connect(pause_menu.away.on_overlay)
 	steam.status.connect(func(t: String) -> void: _lobby.set_status(t))
 	steam.failed.connect(func(t: String) -> void: _lobby.set_status(t, true))
 	_lobby.join_requested.connect(join_game)

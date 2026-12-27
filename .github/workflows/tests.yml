@@ -208,6 +208,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_input_bindings.gd 2>&1 | tee input-bindings.log
           grep -a "PASS input bindings" input-bindings.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL input bindings" input-bindings.log
+      - name: Pauza, gdy gracz odszedł od gry (test_away_pause.gd)
+        run: |
+          set -o pipefail
+          timeout 180 godot --headless --path prototype -s tools/test_away_pause.gd 2>&1 | tee away_pause.log
+          grep -a "\[AWAY-PAUSE\] PASS$" away_pause.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" away_pause.log
       - name: HUD wyposażonej broni i zestaw czyszczący (test_equipped_ui.gd)
         run: |
           set -o pipefail

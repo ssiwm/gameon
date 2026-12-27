@@ -1319,6 +1319,11 @@ func _open_chat() -> void:
 	Settings.block_game_input(true)
 	_chat_edit.grab_focus()
 
+## Menu pauzy, które otwiera się samo (away_pause.gd), zamyka pole czatu: oba trzymają jedną blokadę akcji gry.
+func drop_chat() -> void:
+	if _chat_edit.visible:
+		_close_chat()
+
 func _close_chat() -> void:
 	_chat_edit.release_focus()
 	_chat_edit.visible = false

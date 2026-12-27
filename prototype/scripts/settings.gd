@@ -90,6 +90,7 @@ var last_join_ip := ""                 ## DOŁĄCZ PO IP: ostatni adres, z któr
 var res_idx := 0                       ## rozmiar okna z RES_LIST (tylko tryb okienkowy)
 var vsync_idx := 0
 var fps_idx := 0
+var focus_pause := true                ## „Pauza po utracie okna”: gra solo otwiera menu pauzy, gdy okno przestaje być aktywne (away_pause.gd)
 var cpu_awake := true                  ## „Full CPU speed”: wątek pomocniczy trzyma pełne taktowanie procesora podczas gry (cpu_awake.gd)
 var fp_fov_idx := FP_FOV_DEFAULT       ## widok z oczu: indeks FP_FOV_LIST
 var fp_sens_idx := FP_SENS_DEFAULT     ## widok z oczu: indeks FP_SENS_LIST
@@ -305,6 +306,10 @@ func toggle_mono_audio() -> void:
 
 func toggle_cpu_awake() -> void:
 	cpu_awake = not cpu_awake
+	_commit()
+
+func toggle_focus_pause() -> void:
+	focus_pause = not focus_pause
 	_commit()
 
 func toggle_show_fps() -> void:
@@ -666,6 +671,7 @@ func _load_global() -> void:
 	_res_dirty = cf.has_section_key("game", "res")
 	vsync_idx = clampi(int(cf.get_value("game", "vsync", 0)), 0, VSYNC_NAMES.size() - 1)
 	fps_idx = clampi(int(cf.get_value("game", "fps", 0)), 0, FPS_LIST.size() - 1)
+	focus_pause = bool(cf.get_value("game", "focus_pause", true))
 	cpu_awake = bool(cf.get_value("game", "cpu_awake", first_run_cpu_awake(OS.get_processor_count())))
 	fp_fov_idx = clampi(int(cf.get_value("fp", "fov", FP_FOV_DEFAULT)), 0, FP_FOV_LIST.size() - 1)
 	fp_sens_idx = clampi(int(cf.get_value("fp", "sens", FP_SENS_DEFAULT)), 0, FP_SENS_LIST.size() - 1)
@@ -713,6 +719,7 @@ func _save() -> void:
 		cf.set_value("game", "res", res_idx)
 	cf.set_value("game", "vsync", vsync_idx)
 	cf.set_value("game", "fps", fps_idx)
+	cf.set_value("game", "focus_pause", focus_pause)
 	cf.set_value("game", "cpu_awake", cpu_awake)
 	cf.set_value("fp", "fov", fp_fov_idx)
 	cf.set_value("fp", "sens", fp_sens_idx)
