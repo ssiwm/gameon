@@ -94,6 +94,7 @@ var _lit_ms := 0             ## zegar ostatniego sprawdzenia światła (serwer)
 var _dark_s := 0.0           ## s ciemności od ostatniego światła (serwer)
 var _lit := 0.0              ## 0..1: snop na nim w widoku (każdy peer)
 var _lit_t := 0.0
+var _lit_dx := 0.0           ## px: z której strony padł snop (przebrany patrzy w światło, enemy3d.gd `light_turn`)
 var _label := ""
 var _label_col := Color.WHITE
 var _label_t := 0.0
@@ -586,9 +587,11 @@ func present(delta: float) -> void:
 	if _lit_t > 0.0:
 		return
 	_lit_t = LIT_EVERY
-	var on: bool = not e.active and e.alive and e.is_inside_tree() \
-			and Lights.flashlight_on(e.global_position + Vector2(0, -6), e.get_tree(), e.get_world_2d().direct_space_state) != null
-	_lit = 1.0 if on else 0.0
+	var by: Node2D = Lights.flashlight_on(e.global_position + Vector2(0, -6), e.get_tree(), e.get_world_2d().direct_space_state) \
+			if not e.active and e.alive and e.is_inside_tree() else null
+	if by != null and _lit <= 0.0:
+		_lit_dx = by.global_position.x - e.global_position.x
+	_lit = 1.0 if by != null else 0.0
 
 ## Głosy po demaskacji (raport Mimik-AAA etap 5), u każdego lokalnie, ze stanu i bez hałasu w NoiseMgr. Także krzyk przemiany: osobny pakiet potrafi
 ## wyprzedzić stan i zdradzić przebranego albo przyjść po chwycie. Zgubiona paczka opóźnia głos, a zdarzenie, które już minęło, milczy
@@ -735,6 +738,7 @@ func view_extra(d: Dictionary) -> void:
 	d["hold_to"] = v.global_position - e.global_position if v != null else NO_AIM      # dokąd sięgają dłonie w chwycie (enemy3d.gd `_hold_pose`)
 	d["hidden"] = not _nest and not NoiseMgr.is_server() and not e._met      # klient przed pierwszą paczką (≤ 50 ms) nie wie, czy stoi, czy leży
 	d["lit"] = _lit
+	d["lit_dx"] = _lit_dx
 	d["echo"] = _echo_view / ECHO_VIEW_S if not e.active else 0.0      # 1 → 0: drgnięcie leżącego przy echu (M8)
 	d["as_corpse"] = corpse != null and not e.active and e.alive          # widok rysuje go jako zwłoki (view3d `_sync_corpses`), nie jako wroga
 

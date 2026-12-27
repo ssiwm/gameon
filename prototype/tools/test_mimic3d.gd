@@ -11,6 +11,7 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_mimic3d.gd
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const Glint := preload("res://tools/glint_check.gd")
 const DT := 1.0 / 60.0
 
 var _fails := 0
@@ -200,21 +201,17 @@ func _cost_vs_player(dark: Vector3i, lit: Vector3i) -> void:
 			"koszt: w snopie dochodzą tylko oczy (powierzchnie %d ≤ %d + %d, trójkąty %d)" % [lit.y, player.y, eyes, lit.z])
 	c.free()
 
-## Najdalsze oko od siatki gałek (`low-poly`, sztywno na kości głowy), w metrach świata.
+## Najgorsze oko: jak daleko połysk jest od widocznej twarzy albo szkła maski, w metrach.
 func _eye_gap() -> float:
-	var sk: Skeleton3D = _e.get("_sk")
-	var head: int = (_e.get("_b") as Dictionary)["Head"]
-	var mi := _gear_mesh("low-poly")
-	var to_world := sk.global_transform * sk.get_bone_global_pose(head) * sk.get_bone_global_rest(head).affine_inverse() * mi.transform
-	var worst := 0.0
-	for eye in _e.get("_eyes"):
-		var at := to_world.affine_inverse() * (eye as Node3D).global_position
-		var best := INF
-		for s in mi.mesh.get_surface_count():
-			for v: Vector3 in mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
-				best = minf(best, v.distance_to(at))
-		worst = maxf(worst, best * to_world.basis.get_scale().x)
-	return worst
+	return Glint.gap(_e.get("_model"), _e.get("_sk"), (_e.get("_b") as Dictionary)["Head"], _e.get("_eyes"))
+
+## Ile połysku dociera do kamery (0..1).
+func _eyes_seen() -> float:
+	return Glint.seen(_e.get("_model"), _e.get("_sk"), (_e.get("_b") as Dictionary)["Head"], _e.get("_eyes"), Vector3(0.0, 0.08, 1.0))
+
+## Ile jasnego środka połysku wystaje w kadrze poza głowę (0..1).
+func _eyes_spill() -> float:
+	return Glint.spill(_e.get("_model"), _e.get("_sk"), (_e.get("_b") as Dictionary)["Head"], _e.get("_eyes"), Vector3(0.0, 0.08, 1.0))
 
 func _light_on() -> bool:
 	var l: OmniLight3D = _e.get("_eye_light")
@@ -702,10 +699,16 @@ func _go() -> void:
 	var dark_cost := _mesh_cost(_e)
 	var face_dark := _face_dir()
 	# snop latarki
+	_run(0.5, true, 1.0)
+	var glance := _face_dir()
+	var yaw := deg_to_rad(Enemy3D.LOOK_YAW)
+	var want := Vector3(cos(yaw) * signf(glance.x), 0.0, sin(yaw))       # w stronę światła, z twarzą lekko do kamery
+	_ok(_eyes_visible() and _eyes_seen() > 0.6 and glance.distance_to(want) < 0.15, "w snopie: najpierw patrzy w światło, z głową prosto, i błyska oczami (widać %.2f, twarz %s, miało być %s)" % [_eyes_seen(), glance.snappedf(0.01), want.snappedf(0.01)])
+	_ok(_eyes_spill() <= 0.1, "w snopie: połysk nie wystaje poza głowę (%.0f%% brzegu)" % (_eyes_spill() * 100.0))
 	var lit := _run(4.0, true, 1.0)
 	_ok(lit > 0.8, "w snopie oddycha głęboko (klatka %.2f°)" % lit)
-	_ok(_eyes_visible(), "w snopie: połysk oczu")
-	_ok(_eye_gap() < 0.015, "w snopie: połysk siedzi w gałkach ocznych (%.0f mm od siatki)" % (_eye_gap() * 1000.0))
+	_ok(_eye_gap() < 0.015, "w snopie: połysk jest na twarzy (%.0f mm od niej)" % (_eye_gap() * 1000.0))
+	_ok(_eyes_seen() < 0.05, "w snopie: potem odwraca twarz i połysk nie prześwieca przez głowę (%.2f)" % _eyes_seen())
 	_cost_vs_player(dark_cost, _mesh_cost(_e))
 	var face_lit := _face_dir()
 	_ok(face_lit.z < face_dark.z - 0.3 and face_lit.y < face_dark.y, "w snopie: twarz odwrócona od kamery i opuszczona (z %.2f → %.2f, y %.2f → %.2f)" % [face_dark.z, face_lit.z, face_dark.y, face_lit.y])
@@ -741,7 +744,9 @@ func _go() -> void:
 		skin = skin or int((m as ShaderMaterial).get_shader_parameter("mat_role")) == 1
 	_ok(not mats.is_empty() and skin and is_equal_approx(amount, 1.0), "przemiana: sina skóra z żyłami w materiale skóry (%d, skóra %s, %.2f)" % [mats.size(), skin, amount])
 	var eye_s := ((_e.get("_eyes") as Array)[0] as Node3D).scale.x
-	_ok(eye_s > 1.7, "przemiana: oczy większe (×%.2f)" % eye_s)
+	_ok(eye_s > 1.2 and eye_s < 1.4, "przemiana: oczy większe, ale nie na pół twarzy (×%.2f)" % eye_s)
+	_ok(_eye_gap() < 0.015 and _eyes_seen() > 0.6, "po przemianie: żar jest na twarzy (%.0f mm od niej) i widać go z kamery (%.2f)" % [_eye_gap() * 1000.0, _eyes_seen()])
+	_ok(_eyes_spill() <= 0.1, "po przemianie: żar nie wystaje poza głowę (%.0f%% brzegu)" % (_eyes_spill() * 100.0))
 	_audit_revealed()
 	var pack := _gear_mesh("backpack")
 	var lying: Node3D = _e.get("_gear_drop")

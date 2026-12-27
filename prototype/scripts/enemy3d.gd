@@ -1630,6 +1630,7 @@ func motion_context(info: Dictionary) -> void:
 	if _unarmed and not _disguised:
 		_disguise_w = 0.0                      # przebranie skończyło się na ciele, które wstało (corpse3d.gd `rise`)
 	_lit_target = float(info.get("lit", 0.0)) if _disguised else 0.0
+	_beam_back = float(info.get("lit_dx", 0.0)) * _face < 0.0
 	_grounded_hint = int(bool(info["grounded"])) if info.has("grounded") else -1
 	if _spec.get("climbs", false):
 		_climb_info(info)
@@ -2668,9 +2669,18 @@ const CARRY_L := Vector3(0.30, 1.00, 0.00)   ## m: dłoń na łożu, przed biodr
 const PALM := 0.075                          ## m: od nadgarstka (początek kości dłoni) do środka dłoni
 const AVERT_YAW := 55.0                      ## °: w świetle twarz odwrócona od kamery
 const AVERT_PITCH := 18.0                    ## °: …i opuszczona
+## Zanim odwróci twarz, przebrany patrzy w światło i oczy błyskają: po odwróceniu nie widać ich z kamery, a to sygnał z kodeksu (GDD §7.1).
+## Całość mieści się przed demaskacją (enemy_mimic.gd LIGHT_REVEAL_S 1,5 s).
+const LOOK_IN := 0.2                         ## s: głowa zwraca się do światła
+const LOOK_END := 0.8                        ## s: do tej chwili w nie patrzy
+const LOOK_OUT := 0.35                       ## s: odwraca twarz
+const LOOK_YAW := 30.0                       ## °: ku kamerze, gdy światło jest przed nim
+const LOOK_BACK_YAW := 78.0                  ## °: ku kamerze, przez bark, gdy świeci zza pleców
 var _disguised := false
 var _disguise_w := 0.0                       ## 0..1 waga przebrania (broń w dłoniach, bez oddechu, oczy tylko w świetle)
 var _lit_target := 0.0
+var _beam_t := 0.0                           ## s od chwili, gdy snop na niego padł (`light_turn`)
+var _beam_back := false                      ## światło zza pleców
 var _lit_w := 0.0                            ## 0..1 snop latarki na przebranym (odwraca twarz, połysk oczu, oddech)
 var _carry_gun: Node3D                       ## SPEC `carry`: broń w dłoniach przebranego; po demaskacji spada na ziemię
 var _hand_light: OmniLight3D                 ## SPEC `hand_light` (Kapłan): światło z dłoni w wezwaniu i leczeniu
@@ -2723,26 +2733,37 @@ var _eye_base := Color.BLACK
 const EYE_LIT_LAYER := 2048                  ## dodatkowa warstwa siatek Stalkera: świeci na nie tylko światło jego oczu (`eye_light_layers`)
 const EYE_FADE_POWER := 6.0                ## moc emisji oczu Stalkera przy `eye_a` = 1 (zapowiedź); dalej 0,18 / 0,06 tej mocy
 const BODY_HIDE_A := 0.004                 ## odsłonięcie, poniżej którego ciało Stalkera (albo jego cień) nie jest w ogóle rysowane
-## Połysk oka Mimika: płaska plamka na gałce, zawsze przodem do kamery i rysowana GLINT_BIAS m bliżej niej na tej samej linii wzroku (ten sam punkt
-## ekranu). Kulka w oczodole ginęła za policzkiem i daszkiem hełmu, a to jedyny znak, po którym w snopie poznaje się leżącego.
-const GLINT_BIAS := 0.14
+## Połysk oka Mimika: płaska plamka na widocznym oku, zawsze przodem do kamery i rysowana GLINT_BIAS m bliżej niej na tej samej linii wzroku (ten sam
+## punkt ekranu), żeby nie wcinała się w powiekę. Oko patrzy wzdłuż osi Z węzła (`put_glint`): odwrócone od kamery gaśnie, więc nie prześwieca przez
+## skroń ani hełm (do 1.7.1105 plamka była 14 cm bliżej kamery i świeciła z tyłu głowy).
+const GLINT_BIAS := 0.03
 const GLINT_HALF := 0.036                    ## m: pół boku plamki; jasny środek ok. 1,2 cm jak dawna kulka
+const GLINT_OUT := 0.002                     ## m: tyle przed skórą albo szkłem maski
+const GLINT_SIDE := 0.5                      ## oko patrzy trochę w bok: składowa boczna kierunku (z profilu widać bliższe, dalszego nie)
+const SHINE := Color(0.5, 1.0, 0.66)        ## odblask w snopie, zielonkawy jak u zwierzęcia; bledszy (0,78, 1, 0,82) był na oświetlonej twarzy biały
+const GLINT_LIT := 4.0                       ## × jasności środka w snopie: odblask musi być jaśniejszy od oświetlonej twarzy
+const GLINT_BARE := 1.4                      ## …i po demaskacji
+const GLINT_FACE := Vector2(0.1, 0.4)       ## cosinus kąta oko–kamera: przy pierwszym połysk znika, od drugiego jest pełny
 const GLINT_SHADER := "shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, shadows_disabled;
 uniform vec4 col : source_color = vec4(0.0);
-uniform float bias = 0.14;
+uniform float bias = 0.03;
+uniform float gain = 1.0;
+uniform vec2 facing = vec2(0.1, 0.4);
+varying float face;
 void vertex() {
 	vec3 c = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	face = smoothstep(facing.x, facing.y, dot(normalize((MODELVIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz), normalize(-c)));
 	vec3 p = c + vec3(VERTEX.xy * length(MODEL_MATRIX[0].xyz), 0.0);
 	POSITION = PROJECTION_MATRIX * vec4(p * (1.0 - bias / max(length(c), 0.3)), 1.0);
 }
 void fragment() {
 	float d = length(UV - 0.5) * 2.0;
-	ALBEDO = col.rgb;
-	ALPHA = col.a * clamp(smoothstep(0.46, 0.22, d) + 0.35 * pow(max(1.0 - d, 0.0), 2.0), 0.0, 1.0);
+	ALBEDO = col.rgb * (smoothstep(0.46, 0.22, d) * gain + 0.35 * pow(max(1.0 - d, 0.0), 2.0));
+	ALPHA = col.a * face;
 }"
 static var _glint_shader: Shader
-const EYE_SET := 0.006                       ## m: środek połysku Mimika tyle pod powierzchnią gałki (`human_eyes`)
+const EYE_SET := 0.006                       ## m: punkt oka tyle pod powierzchnią gałki (`human_eyes`)
 const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
 const RUN_GLOW := 0.35                       ## …i w pogoni: w ciemności widać dłonie i nogi, nie same oczy; zamach świeci mocniej (HOLD_GLOW)
 const LOPE_GLOW_S := 2.4                     ## s od demaskacji: do tej chwili zryw świeci jak przemiana
@@ -2925,7 +2946,7 @@ const TALON_HOLD := 1.35                     ## … mocniej na ofierze
 const TALON_THUMB := 0.45                    ## … kciuk słabiej
 var _fingers: Array = []                     ## [kość, oś zgięcia do wnętrza dłoni w układzie kości, człon 1–3, siła]
 const MORPH_HEAD := Vector3(0.04, 0.62, 78.0) ## s: początek i koniec skrętu głowy, ° skrętu w szczycie
-const MORPH_EYE := 0.8                       ## przyrost średnicy oczu
+const MORPH_EYE := 0.25                      ## przyrost średnicy oczu (0,8 zlewało oba w jedną plamę 8 × 7 cm na pół twarzy)
 const GEAR_DROP_AT := 0.18                   ## s od demaskacji: plecak spada z pleców
 const GEAR_DROP_S := 60.0                    ## s leżenia plecaka na ziemi
 const DROP_GEAR := ["backpack", "gear", "medbag", "airtank", "harness"]   ## sprzęt na plecach, który spada (plecak, tobół i stelaż albo butla kombinezonu, torba górnika)
@@ -2971,6 +2992,8 @@ var _hold_idle := 0.0                        ## s trzymania bez klipu ciosu (do�
 var _unarmed := false                        ## leżał (zwłoki, powalony): wstaje bez broni (view_info `from_corpse`)
 var _human_eyes: Array = []                  ## [lewe, prawe] przód gałki względem kości głowy w spoczynku (`human_eyes`)
 static var _eyes_of := {}                    ## model → pomiar `human_eyes`
+var _glint_at: Array = []                    ## [lewe, prawe] widoczne oko względem kości głowy w spoczynku (`glint_points`)
+static var _glints_of := {}                  ## model → pomiar `glint_points`
 var _disguise_seen := false                  ## pierwszy kontekst z `disguised` — przebranie od razu pełne (bez sylwetki i pustych dłoni przy pojawieniu się)
 var _since_reveal := -1.0                    ## s od demaskacji (view_info `since_reveal`); < 0 = udaje
 var _morph_w := 0.0                          ## 0..1 waga przemiany (wygląd i chód)
@@ -3993,6 +4016,7 @@ func setup(k: String, veiled := false) -> bool:
 	_eye_side = to_sk * Vector3.BACK
 	if _human and _eye_bone >= 0:
 		_human_eyes = human_eyes(_model, _sk, _eye_bone, mp)
+		_glint_at = glint_points(_model, _human_eyes, _sk.get_bone_global_rest(_eye_bone).origin, mp)
 	if _spec.get("eyes", false) and _eye_bone >= 0:
 		var radius := float(_spec.get("eye_r", 0.012))
 		var lamp := bool(_spec.get("eye_lamp", false))
@@ -4370,6 +4394,7 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 	if _spec.get("eye_shine", false) or _spec.has("carry"):
 		_disguise_w = move_toward(_disguise_w, 1.0 if _disguised and not _dead else 0.0, delta / 0.25)
 		_lit_w = move_toward(_lit_w, _lit_target, delta / (0.3 if _lit_target > _lit_w else 0.6))
+		_beam_t = _beam_t + delta if _lit_w > 0.0 else 0.0
 	if _spec.get("morph", false):
 		if _since_reveal < 0.0 and _gear_dropped:
 			_morph_reset()                         # restart misji bez śmierci: znów udaje
@@ -7802,6 +7827,8 @@ static func make_glint(side: float) -> MeshInstance3D:
 	var sm := ShaderMaterial.new()
 	sm.shader = _glint_shader
 	sm.set_shader_parameter("bias", GLINT_BIAS)
+	sm.set_shader_parameter("facing", GLINT_FACE)
+	sm.set_shader_parameter("gain", GLINT_LIT)
 	mi.material_override = sm
 	mi.extra_cull_margin = 0.2
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -7820,8 +7847,68 @@ static func make_eye_light(cfg: Dictionary, col: Color) -> OmniLight3D:
 	l.visible = false
 	return l
 
-## Przód gałek ocznych modelu postaci gracza (siatka `low-poly`): [strona −1, strona +1] względem kości głowy w spoczynku. Każdy strój ma
-## oczy gdzie indziej (scav 14 cm bliżej niż dawne stałe `eye_off`), więc połysk Mimika bierze miejsce z siatki. Bez siatki oczu: [].
+## Stawia połysk w punkcie `at` widocznego oka (układ szkieletu w spoczynku). `to`: ten układ w pozie → rodzic plamki; `size` — skala.
+static func put_glint(g: Node3D, to: Transform3D, at: Vector3, size := 1.0) -> void:
+	var sight := Basis.looking_at(Vector3(-1.0, 0.0, -GLINT_SIDE * float(g.get_meta("side"))))      # +Z węzła = kierunek, w którym patrzy oko
+	g.transform = Transform3D((to.basis.orthonormalized() * sight).scaled(Vector3.ONE * size), to * at)
+
+## Ile połysku widać z kierunku `to_cam` (od oka do kamery): 0 — oko odwrócone, 1 — pełny. Ta sama reguła co w GLINT_SHADER, dla testów.
+static func glint_face(g: Node3D, to_cam: Vector3) -> float:
+	return smoothstep(GLINT_FACE.x, GLINT_FACE.y, g.global_basis.z.normalized().dot(to_cam.normalized()))
+
+## Oczy, które widać na modelu postaci gracza: [strona −1, strona +1] względem kości głowy w spoczynku (`origin`). Twarz Meshy (od 1.7.939) ma oczy
+## na skórze (`body`), 2 cm przed schowanymi w głowie gałkami `low-poly` (`eyes`), a maska hazmatu — szkła (`visor_glass`). Bez nich: `eyes`.
+static func glint_points(model: Node3D, eyes: Array, origin: Vector3, key: String) -> Array:
+	if _glints_of.has(key) or eyes.size() != 2:
+		return _glints_of.get(key, eyes)
+	var out := eyes.duplicate()
+	var glass := model.find_child("visor_glass", true, false) as MeshInstance3D
+	var skin := model.find_child("body", true, false) as MeshInstance3D
+	if glass != null and glass.mesh != null:
+		var box := [AABB(), AABB()]
+		var seen := [false, false]
+		for s in glass.mesh.get_surface_count():
+			for v: Vector3 in glass.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var p := glass.transform * v - origin
+				var i := 1 if p.z > 0.0 else 0
+				box[i] = (box[i] as AABB).expand(p) if seen[i] else AABB(p, Vector3.ZERO)
+				seen[i] = true
+		for i in 2:
+			if seen[i]:
+				out[i] = (box[i] as AABB).get_center() + Vector3.RIGHT * GLINT_OUT
+	elif skin != null and skin.mesh != null:
+		var tri := skin.mesh.generate_triangle_mesh()
+		var inv := skin.transform.affine_inverse()
+		for i in 2:
+			var e: Vector3 = eyes[i]
+			var hit := tri.intersect_ray(inv * (origin + Vector3(0.5, e.y, e.z)), inv.basis * Vector3.LEFT) if tri != null else {}
+			if not hit.is_empty():
+				out[i] = Vector3((skin.transform * (hit["position"] as Vector3)).x - origin.x + GLINT_OUT, e.y, e.z)
+	_glints_of[key] = out
+	return out
+
+## Obrót głowy przebranego (świat) `t` s od chwili, gdy padł na niego snop: najpierw patrzy w światło, potem odwraca twarz. `f` — przód ciała
+## (poziomo), `face` — dokąd patrzy twarz w tej pozie; w światło patrzy na wprost, choć nad opuszczoną bronią głowa jest schylona.
+static func light_turn(t: float, back: bool, f: Vector3, face: Vector3) -> Quaternion:
+	var to := _aside(f, LOOK_BACK_YAW if back else LOOK_YAW, 0.0)
+	var yaw := Quaternion(f, to)                  # osobno wokół pionu, osobno w górę: jeden obrót schylonej twarzy przechylał głowę na bark
+	var look := Quaternion((yaw * face).normalized(), to) * yaw
+	var away := Quaternion(f, _aside(f, -AVERT_YAW, -AVERT_PITCH))
+	var q := Quaternion.IDENTITY.slerp(look, smoothstep(0.0, LOOK_IN, t)).slerp(away, smoothstep(LOOK_END, LOOK_END + LOOK_OUT, t))
+	return q if q.w >= 0.0 else -q                # kąt zawsze poniżej 180°
+
+## Błysk oczu przebranego, 0..1: dopiero gdy głowa zwróci się do światła. Od pierwszej klatki, z twarzą jeszcze bokiem, plamka wystawała za nos.
+static func light_flash(t: float) -> float:
+	return smoothstep(LOOK_IN * 0.5, LOOK_IN, t)
+
+## `f` obrócone o `yaw`° ku kamerze i `pitch`° w górę.
+static func _aside(f: Vector3, yaw: float, pitch: float) -> Vector3:
+	var a := deg_to_rad(yaw)
+	var b := deg_to_rad(pitch)
+	return ((f * cos(a) + Vector3.BACK * sin(a)).normalized() * cos(b) + Vector3.UP * sin(b)).normalized()
+
+## Przód gałek ocznych modelu postaci gracza (siatka `low-poly`, schowana w głowie): [strona −1, strona +1] względem kości głowy w spoczynku.
+## Każdy strój ma je gdzie indziej. Od nich liczą się skronie dla ran (`_on_temple`) i widoczne oczy (`glint_points`). Bez siatki oczu: [].
 static func human_eyes(model: Node3D, sk: Skeleton3D, head: int, key: String) -> Array:
 	if _eyes_of.has(key):
 		return _eyes_of[key]
@@ -7871,8 +7958,12 @@ func _place_eyes() -> void:
 	var cam := get_viewport().get_camera_3d() if through > 0.0 and is_inside_tree() else null
 	for e in _eyes:
 		var mi := e as MeshInstance3D
-		var p := _eye_rest(float(mi.get_meta("side")))
-		mi.position = rel * (hp * (rest.affine_inverse() * p))
+		var sd := float(mi.get_meta("side"))
+		if _human and _glint_at.size() == 2:
+			put_glint(mi, rel * hp * rest.affine_inverse(), rest.origin + (_glint_at[1 if sd > 0.0 else 0] as Vector3),
+					1.0 + MORPH_EYE * _morph_w)          # po przemianie oczy większe i jaśniejsze (M7)
+		else:
+			mi.position = rel * (hp * (rest.affine_inverse() * _eye_rest(sd)))
 		# kulki oczu nie mają progu krawędzi przenikania: w murze i za stropem chowa je ta sama głębokość co głowę (ST2.3)
 		var sunk := phase_on and is_inside_tree() and phase_depth_px(Vector2(mi.global_position.x, -mi.global_position.y) / PX) > 0.0
 		if cam != null:
@@ -7880,9 +7971,9 @@ func _place_eyes() -> void:
 		mi.visible = (not _dead or _dead_t < 0.35) and not sunk and (maxf(_eye_a, _eye_flash()) > 0.003 or not _spec.get("eye_fade", false))     # zgaszone oczy nie sterczą z ciała
 		if _spec.get("eye_shine", false):
 			# przebrany: tylko połysk w snopie latarki (blady, zielonkawy — jak oczy zwierzęcia); zdemaskowany: stały żółty żar
-			var shine := maxf(_lit_w, 1.0 - _disguise_w)
-			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(Color(0.78, 1.0, 0.82).lerp(Color(1.0, 0.8, 0.25), 1.0 - _disguise_w).lerp(Color(1.0, 0.96, 0.62), _morph_w), shine))
-			mi.scale = Vector3.ONE * (1.0 + MORPH_EYE * _morph_w)          # po przemianie oczy większe i jaśniejsze (M7)
+			var shine := maxf(_lit_w * light_flash(_beam_t), 1.0 - _disguise_w)
+			(mi.material_override as ShaderMaterial).set_shader_parameter("col", Color(SHINE.lerp(Color(1.0, 0.8, 0.25), 1.0 - _disguise_w).lerp(Color(1.0, 0.96, 0.62), _morph_w), shine))
+			(mi.material_override as ShaderMaterial).set_shader_parameter("gain", lerpf(GLINT_BARE, GLINT_LIT, _disguise_w))
 			mi.visible = mi.visible and shine > 0.02
 	if _eye_light != null:
 		var el: Dictionary = _spec.get("eye_light", {})
@@ -11286,7 +11377,7 @@ func _drop_carry() -> void:
 	tw.chain().tween_interval(CARRY_DROP_S)
 	tw.chain().tween_callback(g.queue_free)
 
-## W świetle latarki przebrany Mimik odwraca twarz od kamery i opuszcza głowę (MIMIC_PLAN.md M2) — „kolega” nie patrzy w snop.
+## W świetle latarki przebrany Mimik na chwilę patrzy w snop, a potem odwraca twarz od kamery i opuszcza głowę (MIMIC_PLAN.md M2, `light_turn`).
 func _avert(w: float) -> void:
 	if w < 0.001 or not _b.has("Head"):
 		return
@@ -11295,19 +11386,15 @@ func _avert(w: float) -> void:
 	if f.length() < 0.01:
 		return
 	f = f.normalized()
-	var a := deg_to_rad(AVERT_YAW)
-	var pt := deg_to_rad(AVERT_PITCH)
-	var want := (f * cos(a) - Vector3.BACK * sin(a)).normalized() * cos(pt) - Vector3.UP * sin(pt)
-	var inv := _sk.global_transform.basis.inverse()
-	var f_sk := (inv * f).normalized()
-	var d_sk := (inv * want).normalized()
-	var axis := f_sk.cross(d_sk)
-	if axis.length() < 0.0001:
+	var head: int = _b["Head"]
+	var world := _sk.global_transform.basis.orthonormalized()
+	var face := world * (_gp(head).basis * (_sk.get_bone_global_rest(head).basis.inverse() * _eye_fwd))
+	var turn := light_turn(_beam_t, _beam_back, f, face.normalized())
+	if turn.get_angle() < 0.0001:
 		return
-	axis = axis.normalized()
-	var ang := f_sk.angle_to(d_sk) * w
-	_rot_world(_b["Neck"], axis, ang * 0.4)
-	_rot_world(_b["Head"], axis, ang * 0.6)
+	var axis := (world.inverse() * turn.get_axis()).normalized()
+	_rot_world(_b["Neck"], axis, turn.get_angle() * w * 0.4)
+	_rot_world(head, axis, turn.get_angle() * w * 0.6)
 
 ## Waga przemiany z czasu od demaskacji: 0 przed MORPH_AT.x, 1 od MORPH_AT.y (wygląd zostaje do restartu).
 static func morph_weight(since: float) -> float:

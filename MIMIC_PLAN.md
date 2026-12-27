@@ -182,12 +182,13 @@ Dziś w grze nie ma ani jednych zwłok. Mimik leżący jako jedyne ciało na map
 - **Etykieta jak gracza**: ten sam krój i kolor co imiona graczy; w solo kryptonim innej postaci z ekranu OPERATORZY
   (`user://characters`), a bez innych postaci — imię bota. Sygnałem zostaje brak serduszek.
 - **Oczy**: bez stałego świecenia; połysk jak u zwierzęcia tylko w snopie latarki albo przy flarze (emisja wg światła padającego).
+  Od 1.7.1108 na widocznym oku albo szkle maski, nie na gałce schowanej w głowie, i gaśnie, gdy twarz jest odwrócona od kamery.
 - **Bez oddechu** (`idle.breath` = 0 albo osobna flaga), tiki tylko `look`; „twitch” dopiero po demaskacji.
 - Test: `tools/test_idle_life.gd` (Mimik w przebraniu: zerowy oddech), zrzut przebranie / gracz obok siebie (`--shotmon=b --shotlive --shotsleep`).
 
 ### M2 — latarka nie rozstrzyga od razu (symulacja)
 
-- Snop na przebranym Mimiku **nie demaskuje** natychmiast: Mimik odwraca twarz od światła (widok) i demaskuje się po
+- Snop na przebranym Mimiku **nie demaskuje** natychmiast: Mimik najpierw patrzy w światło i błyska oczami (0,8 s, od 1.7.1108), potem odwraca od niego twarz (widok) i demaskuje się po
   ok. 1,5 s ciągłego światła na nim (licznik na serwerze, zeruje się po 0,5 s ciemności) albo przy `wake_near`.
 - Wabienie zostaje dla przebrania stojącego, ale zamiast stęknięcia — wezwanie pomocy (krótka kwestia, z trzaskiem radia, kierunek
   rozmyty); w co-op głos z puli kryptonimu naśladowanego.

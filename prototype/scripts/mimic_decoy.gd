@@ -37,6 +37,8 @@ var glints: Array = []
 var _grounded := true
 var _lit := 0.0
 var _lit_s := 0.0
+var _lit_t := 0.0               ## s od chwili, gdy snop na niego padł (enemy3d.gd `light_turn`)
+var _lit_back := false          ## światło zza pleców
 var _breath := 0.0
 var _breath_t := 0.0
 var aura: Lights.GameLight      ## to samo światło pod nogami co u gracza (player.gd `_aura`)
@@ -120,6 +122,8 @@ func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float,
 		side = -1.0 if body != null and body.flip_h else 1.0
 	var lit_to := float(vi.get("lit", 0.0))
 	_lit = move_toward(_lit, lit_to, delta / (0.3 if lit_to > _lit else 0.6))
+	_lit_t = _lit_t + delta if _lit > 0.0 else 0.0
+	_lit_back = float(vi.get("lit_dx", 0.0)) * side < 0.0
 	if dead:
 		_step_down(vi, delta, rigged, side, FALL_STEPS if burst else FALL_PER_FRAME)
 	else:
@@ -182,35 +186,33 @@ func _step_down(vi: Dictionary, delta: float, rigged: bool, side: float, steps: 
 		c3d._rot_world(b["Head"], axis, deg_to_rad(Corpse3D.ECHO_HEAD_DEG) * jerk)
 	c3d._pose_accessories()
 
-## „Kolega” nie patrzy w snop: twarz od kamery i w dół (MIMIC_PLAN.md M2, jak enemy3d.gd `_avert`).
+## „Kolega” zerka w snop, błyska oczami i odwraca twarz: od kamery i w dół (MIMIC_PLAN.md M2, jak enemy3d.gd `_avert`).
 func _avert(w: float) -> void:
 	if w < 0.001:
 		return
 	var yaw := Basis(Vector3.UP, float(c3d.model_yaw))
 	var f := yaw * Vector3.RIGHT
 	f = Vector3(f.x, 0.0, f.z).normalized()
-	var a := deg_to_rad(Enemy3D.AVERT_YAW)
-	var pt := deg_to_rad(Enemy3D.AVERT_PITCH)
-	var want := (f * cos(a) - Vector3.BACK * sin(a)).normalized() * cos(pt) - Vector3.UP * sin(pt)
-	var axis := (yaw.inverse() * f).cross(yaw.inverse() * want)
-	if axis.length() < 0.0001:
+	var head: int = c3d._b["Head"]
+	var face: Vector3 = yaw * (c3d._gp(head).basis * (c3d._sk.get_bone_global_rest(head).basis.inverse() * Vector3.RIGHT))
+	var turn := Enemy3D.light_turn(_lit_t, _lit_back, f, face.normalized())
+	if turn.get_angle() < 0.0001:
 		return
-	axis = axis.normalized()
-	var ang := f.angle_to(want) * w
-	c3d._rot_world(c3d._b["Neck"], axis, ang * 0.4)
-	c3d._rot_world(c3d._b["Head"], axis, ang * 0.6)
+	var axis := (yaw.inverse() * turn.get_axis()).normalized()
+	c3d._rot_world(c3d._b["Neck"], axis, turn.get_angle() * w * 0.4)
+	c3d._rot_world(head, axis, turn.get_angle() * w * 0.6)
 	c3d._pose_accessories()
 	c3d._sync_skin_space()
 
 func _place_glints() -> void:
 	var head: int = c3d._b["Head"]
-	var eyes := Enemy3D.human_eyes(c3d._char_node, c3d._sk, head, "decoy:" + String(c3d._char_name))
 	var rest: Transform3D = c3d._sk.get_bone_global_rest(head)
+	var key := "decoy:" + String(c3d._char_name)
+	var eyes := Enemy3D.glint_points(c3d._char_node, Enemy3D.human_eyes(c3d._char_node, c3d._sk, head, key), rest.origin, key)
 	for g: MeshInstance3D in glints:
 		if not is_instance_valid(g):
 			continue
 		g.visible = _lit > 0.02 and eyes.size() == 2
 		if g.visible:
-			var p: Vector3 = rest.origin + (eyes[1 if float(g.get_meta("side")) > 0.0 else 0] as Vector3)
-			g.position = c3d._gp(head) * (rest.affine_inverse() * p)
-			(g.material_override as ShaderMaterial).set_shader_parameter("col", Color(Corpse3D.SHINE, _lit))
+			Enemy3D.put_glint(g, c3d._gp(head) * rest.affine_inverse(), rest.origin + (eyes[1 if float(g.get_meta("side")) > 0.0 else 0] as Vector3))
+			(g.material_override as ShaderMaterial).set_shader_parameter("col", Color(Enemy3D.SHINE, _lit * Enemy3D.light_flash(_lit_t)))
