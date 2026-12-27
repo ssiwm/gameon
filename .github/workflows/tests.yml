@@ -718,6 +718,12 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
           grep -a "\[SAVE-TEST\] PASS (0" save-file.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" save-file.log
+      - name: Dziennik widzi przestoje, awarie i błędy; paczka zgłoszenia (test_session_watch.gd)
+        run: |
+          timeout 300 godot --headless --path prototype -s tools/test_session_watch.gd 2>&1 | tee session-watch.log
+          grep -a "\[WATCH-TEST\] PASS (0" session-watch.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" session-watch.log
+          python3 prototype/tools/test_session_perf.py
       - name: Menu pauzy mieści się po angielsku i po polsku (--uifittest)
         run: |
           timeout 300 godot --headless --path prototype -- --uifittest 2>&1 | tee uifit.log
