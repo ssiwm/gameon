@@ -41,7 +41,7 @@ const ALLOW := {
 		"res://scripts/gun_stage.gd": "broń na stanowisku 4X",
 		"res://scripts/weapon_inspect.gd": "oględziny broni 4X",
 		"res://scripts/range3d/range_view.gd": "strzelnica FPP 4X: przyrządy celownicze z bliska",
-		"res://scripts/main.gd": "pomiar kosztu GPU (`--perf`), tylko dev",
+		"res://scripts/dev/dev_perf.gd": "pomiar kosztu GPU (`--perf`), tylko dev",
 	},
 }
 const WORLD_MSAA := ["_vp_bg", "_vp_fg"]     ## viewporty widoku świata (view3d.gd): różne MSAA = dwa zestawy potoków całej mapy

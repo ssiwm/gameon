@@ -177,6 +177,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_audio_loops.gd 2>&1 | tee audioloops.log
           grep -a "\[AUDIOLOOPS\] PASS" audioloops.log
+      - name: Start gry bez testów w pamięci (test_boot_scripts.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_boot_scripts.gd 2>&1 | tee boot-scripts.log
+          grep -a "\[BOOT-SCRIPTS\] ==== PASS" boot-scripts.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" boot-scripts.log
       - name: Zamykanie gry — własność węzłów i aktywne audio
         run: |
           set -o pipefail

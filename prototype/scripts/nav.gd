@@ -281,7 +281,7 @@ func nearest_id(pos: Vector2) -> int:
 
 var version := 0             ## rośnie z każdą przebudową okolicy; kto liczy coś przez kilka klatek (Żerca: legowisko), sprawdza, czy graf się nie zmienił
 
-## Liczniki do pomiarów (main.gd `_perf_run`): ile razy i jak długo liczono A* od ostatniego zerowania.
+## Liczniki do pomiarów (dev/dev_perf.gd `_perf_run`): ile razy i jak długo liczono A* od ostatniego zerowania.
 static var stat_calls := 0
 static var stat_usec := 0
 

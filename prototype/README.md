@@ -541,7 +541,9 @@ scripts/
   projectile.gd     # pocisk z przeciąganiem promienia (przebicie, naprowadzanie, łuk, bełt)
   arsenal.gd        # autoload: wspólny zapas amunicji + zdarzenia walki przez sieć
   weapon_test.gd    # testy headless broni
-  main.gd           # lobby, host/join, spawn (spawn_function), boty, wipe, testy
+  main.gd           # lobby, host/join, spawn (spawn_function), boty, wipe
+  dev/              # tryb deweloperski, wczytywany tylko z flagą: dev_cmdline.gd (spis flag), dev_net.gd (testy sieci), dev_play.gd (testy rozgrywki),
+                    #   dev_maps.gd (--maptest, --gentest), dev_perf.gd (--perf), dev_shots.gd (--shot)
   mission.gd        # pętla misji: cel → ekstrakcja → wynik (serwer + sync)
   level.gd          # mapa: siatka ASCII → TileSet/TileMapLayer, znaczniki postaci
   lights.gd         # światło: tekstury, materiał unshaded, „kogo oświetla latarka"

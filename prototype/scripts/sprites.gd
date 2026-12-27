@@ -26,7 +26,7 @@ static var newmon := false
 static var newitem := false
 
 ## Ustawienie „Graphics: HD" (domyślne) włącza wszystkie warianty HD — wołane przed zbudowaniem PIERWSZEJ mapy (level.gd `_ready`),
-## bo przedmioty, lampy i rekwizyty decydują o grafice w `_ready`. Flagi dev w main.gd mogą to nadpisać.
+## bo przedmioty, lampy i rekwizyty decydują o grafice w `_ready`. Flagi dev (dev/dev_cmdline.gd) mogą to nadpisać.
 static func apply_hd_defaults() -> void:
 	if Settings.hd_active():
 		newchar = "tripo-hd-look"
