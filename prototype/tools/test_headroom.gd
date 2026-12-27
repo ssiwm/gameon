@@ -50,6 +50,7 @@ func _process(_d: float) -> bool:
 	_test_defs()
 	_test_room_above()
 	_test_wall_scan()
+	_test_forms()
 	_test_markers()
 	_test_view()
 	_test_caps()
@@ -132,6 +133,46 @@ func _test_wall_scan() -> void:
 		Level.wall_scan(x1, feet, 2.0, 14.0, 1.0, 80.0, solid, deck), Level.wall_scan(x1, feet, 20.0, 28.0, 1.0, 50.0, solid, deck)]
 	_check("wall_scan z kładkami: krawędź `-` w pasie 20–30 px 8 px w prawo, pod kładką jej ciąg dalej (`=`) to strop (limit 50), pas 2–14 ściana 56 px, pas 20–28 pod płytą (spód 29,2) — limit — %s" % str(got_d),
 		got_d == [8.0, 50.0, 56.0, 50.0])
+
+## Pamięć kafli (level.gd `_forms_now`): `headroom` i `wall_dist` na prawdziwych mapach dają co do joty to samo co `room_above` i `wall_scan`
+## liczone wprost, także zaraz po zmianie w tej samej klatce — zamurowany kafel, wykopana skała, nowe wiersze mapy.
+func _test_forms() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var asked := 0
+	var wrong := []
+	for id: String in ["z1_m1", "z1_m2", "z1_m3", "z1_b1", "z1_hub"]:
+		var lv: Node2D = Level.new()
+		var rows: Array = (Level.MAPS[id] as GDScript).get_script_constant_map()["MAP"]
+		lv._map = rows.duplicate()
+		var wide := (rows[0] as String).length()
+		var spot := Vector2i(rng.randi_range(4, wide - 5), rng.randi_range(4, rows.size() - 5))
+		for stage in 5:
+			match stage:
+				1: lv._wall_cells[spot] = "Test"
+				2: lv._wall_cells.erase(spot)
+				3: lv._dig_cells[spot] = true
+				4:
+					lv._dig_cells.clear()
+					var turned: Array = rows.duplicate()
+					turned.reverse()
+					lv._map = turned
+			for i in 400:
+				var near := i % 2 == 0
+				var x := (float(spot.x) + rng.randf_range(-4.0, 5.0)) * TILE if near else rng.randf_range(-40.0, wide * TILE + 40.0)
+				var y := float(spot.y + rng.randi_range(0, 5)) * TILE if near else float(rng.randi_range(0, rows.size() + 1)) * TILE
+				y += [0.0, 0.0, rng.randf_range(-8.0, 8.0)][i % 3]
+				var lim := rng.randf_range(8.0, 100.0)
+				var h0 := rng.randf_range(-20.0, 40.0)
+				var h1 := h0 + rng.randf_range(0.5, 40.0)
+				var dir := 1.0 if rng.randf() < 0.5 else -1.0
+				asked += 2
+				if lv.headroom(x, y, lim) != Level.room_above(int(floor(x / TILE)), y, lim, lv._is_solid, lv._deck_thickness):
+					wrong.append("strop %s/%d (%.1f, %.1f)" % [id, stage, x, y])
+				if lv.wall_dist(x, y, h0, h1, dir, lim) != Level.wall_scan(x, y, h0, h1, dir, lim, lv._is_solid, lv._deck_thickness):
+					wrong.append("ściana %s/%d (%.1f, %.1f)" % [id, stage, x, y])
+		lv.free()
+	_check("pamięć kafli: %d pytań o strop i ściany na 5 mapach, także zaraz po zmianie mapy — jak bez pamięci %s" % [asked, str(wrong.slice(0, 3))], wrong.is_empty() and asked == 20000)
 
 ## Znaczniki omijających niskie miejsca (`tall: "avoid"`, Level.THREAT_CHARS) na wszystkich mapach: nad stopami tyle miejsca, ile model.
 func _test_markers() -> void:

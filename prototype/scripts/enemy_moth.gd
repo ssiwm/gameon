@@ -242,22 +242,25 @@ func glass_px(p: Node2D) -> Vector2:
 
 ## Najbliższe widoczne źródło światła w promieniu `max_r` (bez ściany po drodze): {pos, kind ("flare" / "player"), node}. Flara i ogień na podłodze
 ## mają pierwszeństwo przed graczem, nawet dalej — jaśniejsze, więc rzucona flara ściąga cały rój, także z latarki. Śpiąca nie widzi lamp misji.
-func nearest_light(max_r: float) -> Dictionary:
+## `lit`: spis świateł z `_lights_now` (bez niego — świeży).
+func nearest_light(max_r: float, lit := {}) -> Dictionary:
+	if lit.is_empty():
+		lit = _find_lights()
 	var best := {}
 	var best_d := max_r
-	for f in e.get_tree().get_nodes_in_group("flares"):
+	for f in lit["flares"]:
 		var d: float = e.global_position.distance_to(f.global_position)
 		if d < best_d and _sees(f.global_position + Vector2(0, -4)):
 			best_d = d
 			best = {"pos": f.global_position, "kind": "flare", "node": f}
-	for fp in e.get_tree().get_nodes_in_group("fire_patches"):
+	for fp in lit["fires"]:
 		var df: float = e.global_position.distance_to(fp.global_position)
 		if df < best_d and _sees(fp.global_position + Vector2(0, -4)):
 			best_d = df
 			best = {"pos": fp.global_position + Vector2(0, -4), "kind": "flare", "node": fp}       # ogień na podłodze wabi ćmę jak flara
 	if not best.is_empty():
 		return best
-	for f in Lights.active_flashes():
+	for f in lit["flashes"]:
 		var shooter = f["node"]                      # bez typu: strzelec mógł właśnie wyjść z gry
 		if shooter == null or not is_instance_valid(shooter):
 			continue
@@ -266,7 +269,7 @@ func nearest_light(max_r: float) -> Dictionary:
 			best_d = d3
 			best = {"pos": f["pos"], "kind": "player", "node": shooter}                             # błysk z lufy: ćma leci na strzelca
 	# lampa misji wabi tylko obudzone (decyzja autora 2026-12-25): śpiące gniazdo jest zasadzką na światło gracza
-	for ml in (e.get_tree().get_nodes_in_group("mission_lamps") if e.active else []):
+	for ml in (lit["lamps"] if e.active else []):
 		if not ml.lit:
 			continue
 		var bp: Vector2 = ml.bulb_pos()
@@ -274,15 +277,34 @@ func nearest_light(max_r: float) -> Dictionary:
 		if dl < best_d and _sees(bp):
 			best_d = dl
 			best = {"pos": bp, "kind": "flare", "node": ml}                                        # zapalona lampa misji: krąży przy niej jak przy płomieniu
-	for p in e.get_tree().get_nodes_in_group("players"):
-		if not lamp_lit(p):
-			continue
-		var lp := lamp_pos(p)
+	for hand: Array in lit["torches"]:
+		var p: Node2D = hand[0]
+		var lp: Vector2 = hand[1]
 		var d2: float = e.global_position.distance_to(lp)
 		if d2 < best_d and (p == host or _sees(lp)):
 			best_d = d2
 			best = {"pos": lp, "kind": "player", "node": p}
 	return best
+
+## Światła, które mogą zwabić ćmę: flary, ogień, błyski z luf, lampy misji i zapalone latarki [gracz, szkło].
+func _find_lights() -> Dictionary:
+	var tree: SceneTree = e.get_tree()
+	var torches := []
+	for p in tree.get_nodes_in_group("players"):
+		if lamp_lit(p):
+			torches.append([p, lamp_pos(p)])
+	return {"flares": tree.get_nodes_in_group("flares"), "fires": tree.get_nodes_in_group("fire_patches"), "flashes": Lights.active_flashes(),
+			"lamps": tree.get_nodes_in_group("mission_lamps"), "torches": torches}
+
+static var _lights := {}                 ## spis z tego kroku fizyki: wspólny dla wszystkich ciem (na mapie bywa ich ponad 70)
+static var _lights_step := -1
+
+func _lights_now() -> Dictionary:
+	var step := Engine.get_physics_frames()
+	if step != _lights_step or _lights.is_empty():
+		_lights_step = step
+		_lights = _find_lights()
+	return _lights
 
 ## Światło do lotu: śpiąca ćma szuka co klatkę (daleko od świateł bez raycastów — `nearest_light` odsiewa odległością), obudzona co LIGHT_EVERY s
 ## (rój przy flarze albo latarce to dziesiątki raycastów na klatkę). Między poszukiwaniami leci na to samo źródło, z pozycją liczoną na bieżąco;
@@ -291,7 +313,7 @@ func _light(delta: float) -> Dictionary:
 	_lt_t -= delta
 	if not e.active or _lt_t <= 0.0:
 		_lt_t = LIGHT_EVERY
-		_lt = nearest_light(MOTH_SEEK_R)
+		_lt = nearest_light(MOTH_SEEK_R, _lights_now())
 		return _lt
 	if _lt.is_empty():
 		return _lt

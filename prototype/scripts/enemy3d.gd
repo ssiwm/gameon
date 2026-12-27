@@ -1276,8 +1276,7 @@ var _ground_cache: Dictionary = {}
 var _ceil_cache: Dictionary = {}        ## kesz sond `ceiling` na klatkę `pose()` (półkolumny 8 px, zawsze z limitem ≥ CEIL_PROBE)
 var _wall_cache: Dictionary = {}        ## kesz sond `wall` na klatkę `pose()` (dokładne pasy, zawsze z limitem ≥ 64 px)
 static var _sole_cache: Dictionary = {}
-## `_sole_samples` spłaszczone na rodzaj i łapę („rodzaj/klucz”): [kości bez powtórzeń, numer kości wpływu, punkt w przestrzeni kości, waga,
-## koniec próbki] — `_sole_penetration` w klatce liczy po jednym iloczynie skalarnym na wpływ zamiast tablic tablic i słownika póz.
+## `_sole_samples` w zwartych tablicach (skin_hull.gd `Flat`), „rodzaj/łapa” → raz na sesję (`_sole_depth`).
 static var _sole_flat_cache: Dictionary = {}
 var _hull: Array = []                        ## próbki otoczki skóry (śmierć: ciało nie wchodzi w podłogę)
 var _skin_flat: SkinHull.Flat                ## `_hull` w zwartych tablicach (`_skin_in`)
@@ -2061,57 +2060,14 @@ func _sole_penetration(key: String) -> float:
 
 ## m w świecie, ze znakiem: dodatnie — podeszwa pod gruntem, ujemne — nad nim.
 func _sole_depth(key: String) -> float:
-	var flat := _sole_flat(key)
-	var bones: PackedInt32Array = flat[0]
-	var ends: PackedInt32Array = flat[4]
-	if ends.is_empty(): return 0.0
-	# wysokość punktu skóry w świecie: (T · Σ wᵢ·Pᵢ·lᵢ).y = Σ wᵢ·(wiersz Y macierzy T.basis·Pᵢ.basis · lᵢ + (T.basis·Pᵢ.origin).y) + T.origin.y
-	var transform := _sk.global_transform
-	var rows := PackedVector3Array()
-	var offs := PackedFloat32Array()
-	rows.resize(bones.size())
-	offs.resize(bones.size())
-	for i in bones.size():
-		var pose := _gp(bones[i])
-		var b := transform.basis * pose.basis
-		rows[i] = Vector3(b.x.y, b.y.y, b.z.y)
-		offs[i] = (transform.basis * pose.origin).y
-	var slot: PackedInt32Array = flat[1]
-	var local: PackedVector3Array = flat[2]
-	var weight: PackedFloat32Array = flat[3]
-	var lowest := INF
-	var j := 0
-	for e in ends:
-		var y := 0.0
-		while j < e:
-			var k := slot[j]
-			y += (rows[k].dot(local[j]) + offs[k]) * weight[j]
-			j += 1
-		lowest = minf(lowest, y)
-	lowest += transform.origin.y
-	return global_position.y + float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) + 0.003 - lowest
-
-func _sole_flat(key: String) -> Array:
+	if (_sole_samples.get(key, []) as Array).is_empty(): return 0.0
 	var ck := kind + "/" + key
-	if _sole_flat_cache.has(ck): return _sole_flat_cache[ck]
-	var bones := PackedInt32Array()
-	var slot := PackedInt32Array()
-	var local := PackedVector3Array()
-	var weight := PackedFloat32Array()
-	var ends := PackedInt32Array()
-	for sample in _sole_samples.get(key, []):
-		for influence in sample:
-			var bone: int = influence[0]
-			var k := bones.find(bone)
-			if k < 0:
-				k = bones.size()
-				bones.append(bone)
-			slot.append(k)
-			local.append(influence[1] as Vector3)
-			weight.append(float(influence[2]))
-		ends.append(slot.size())
-	_sole_flat_cache[ck] = [bones, slot, local, weight, ends]
-	return _sole_flat_cache[ck]
+	var skin: SkinHull.Flat = _sole_flat_cache.get(ck)
+	if skin == null:
+		skin = SkinHull.Flat.new(_sole_samples[key])
+		_sole_flat_cache[ck] = skin
+	var lowest := skin.aim(_sk, _sk.global_transform).lowest()
+	return global_position.y + float((ground_profile.get(key, {}) as Dictionary).get("height", 0.0)) + 0.003 - lowest
 
 ## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
 ## do rodzica jak przed podziałem wag, więc główna kość próbki i zestaw skrajnych punktów są te same co bez nich (zwłoki leżą jak dawniej).
@@ -13147,6 +13103,8 @@ static var _clip_cache: Dictionary = {}
 var _clip_sets: Dictionary = {}
 var _clip_reach: Dictionary = {}             ## klucz zestawu → m modelu od jego kości bazowej (dłoń, głowa) do najdalszej próbki
 var _hand_hull: Dictionary = {}              ## „Right” / „Left” → skrajne punkty skóry dłoni i palców (podparcie nad podłogą W2)
+var _clip_flat: Dictionary = {}              ## te same zestawy w zwartych tablicach (skin_hull.gd `Flat`); dłonie z `_hand_hull` jako „palmRight” / „palmLeft”
+var _clip_far: Dictionary = {}               ## „Right”, „palmRight”… → m modelu od kości dłoni, dalej próbka nie sięgnie w żadnej pozie (`farthest`)
 
 func _prepare_clip_sets() -> void:
 	var key := kind + model_path + ",".join(hull_skip) + "/%d" % hull_stride
@@ -13154,6 +13112,8 @@ func _prepare_clip_sets() -> void:
 		_clip_sets = _clip_cache[key][0]
 		_clip_reach = _clip_cache[key][1]
 		_hand_hull = _clip_cache[key][2]
+		_clip_flat = _clip_cache[key][3]
+		_clip_far = _clip_cache[key][4]
 		return
 	if _hull.is_empty():
 		_prepare_hull()
@@ -13237,7 +13197,19 @@ func _prepare_clip_sets() -> void:
 		if hs_side != "":
 			(hand_hull[hs_side] as Array).append(sample)
 	_hand_hull = hand_hull
-	_clip_cache[key] = [sets, reach, hand_hull]
+	var flats := {}
+	var far := {}
+	for g in sets:
+		flats[g] = SkinHull.Flat.new(sets[g])
+	for side in ["Right", "Left"]:
+		flats["palm" + side] = SkinHull.Flat.new(hand_hull[side])
+		if _b.has(side + "Hand"):
+			for g in [side, "palm" + side]:
+				if flats.has(g):
+					far[g] = (flats[g] as SkinHull.Flat).farthest(_sk, _b[side + "Hand"])
+	_clip_flat = flats
+	_clip_far = far
+	_clip_cache[key] = [sets, reach, hand_hull, flats, far]
 
 ## O ile (px, ze znakiem: przesunięcie w x świata) zestaw `key` wchodzi w ścianę (`wall`): punkty otoczki po bieżącej pozie, ściana w pasie
 ## ich wysokości w stronę, w którą wystają od osi ciała; 0 — przed ścianą. Najpierw tanie sprawdzenie kością bazową `base` i promieniem zestawu.
@@ -13259,23 +13231,20 @@ func _wall_shift(key: String, base: int, face_at := Callable()) -> float:
 	if not near:
 		return 0.0
 	_shift_far = Vector2.ZERO
-	var poses := {}
 	var aimed: bool = _spec.has("squeeze_ease") and not _blade.is_empty() and base == int(_blade[0])
-	var aim := _blade_aim() if aimed else Transform3D.IDENTITY
+	var skin: SkinHull.Flat = _clip_flat[key]
+	if aimed:
+		skin.aim(_sk, g, _held_bones, _blade_aim())
+	else:
+		skin.aim(_sk, g)
+	var at := global_position
 	var sliced := _spec.has("squeeze_ease") or (_spec.has("wall_bands") and _drag_w <= 0.0)      # `wall_bands`: samo liczenie pasami (Żerca: stopień za piętą to nie mur za plecami), nie w ciągnięciu
 	var pts := PackedVector2Array()              ## SPEC `squeeze_ease`, `wall_bands`: obrys zestawu (x px od osi ciała, wysokość px) do `_wall_into`
 	var hi := Vector3(-INF, INF, -INF)           ## x: najdalej w prawo, y/z: pas wysokości prawej strony
 	var lo := Vector3(INF, INF, -INF)            ## x: najdalej w lewo, y/z: pas wysokości lewej strony
-	for sample in _clip_sets[key]:
-		var point := Vector3.ZERO
-		for inf in sample:
-			var bone: int = inf[0]
-			if not poses.has(bone):
-				poses[bone] = aim * _gp(bone) if aimed and _held_bones.has(bone) else _gp(bone)
-			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
-		var q := g * point
-		var dx := (q.x - global_position.x) / PX
-		var h := (q.y - global_position.y) / PX
+	for q in skin.outline():
+		var dx := (q.x - at.x) / PX
+		var h := (q.y - at.y) / PX
 		if sliced:
 			pts.append(Vector2(dx, h))
 		if dx > 0.0:
@@ -13431,40 +13400,52 @@ func _arm_under_ceiling(side: String, target: Vector3) -> Vector3:
 	# Wczesne wyjście pod otwartym niebem (raport Rzeznik-AAA P1): jeśli w całym poziomym zasięgu ramienia nie ma stropu < CEIL_PROBE,
 	# pomijamy kosztowną pętlę po ~150–180 próbkach `_hand_hull` (redukuje 389 wywołań/klatkę do ~4).
 	var reach_px := (float(_arm_len[side][0]) + float(_arm_len[side][1]) + float(_clip_reach.get(side, 0.4))) * _scale / PX + 4.0
-	var any_ceil := false
+	var tightest := CEIL_PROBE
 	var cx := sx - reach_px
 	while true:
-		if _ceil_at(cx, CEIL_PROBE) < CEIL_PROBE:
-			any_ceil = true
-			break
+		tightest = minf(tightest, _ceil_at(cx, CEIL_PROBE))
 		if cx >= sx + reach_px:
 			break
 		cx = minf(cx + 8.0, sx + reach_px)
-	if not any_ceil:
+	if tightest >= CEIL_PROBE:
 		return target
 	var s_col := floorf((x0 + sx) / 16.0)
-	var poses := {}
 	var over := 0.0                                  ## px: o ile niżej (strop od dołu)
 	var back := 0.0                                  ## px: o ile w poziomie od kraty przed nim (od góry), ze znakiem w x świata
 	var sq_gap := _squeeze_gap() if (is_finite(_sq_room) and _sq_room < _fit_px() + 1.0) else 0.0
+	# Strop wyżej, niż ręka w tej pozie w ogóle sięga (opuszczone ręce w tunelu): próbki niczego nie zmienią. Dłoń z tasakiem obraca się jeszcze po IK
+	# (`_blade_aim`) wokół tego samego stawu, więc zasięg się nie zmienia.
+	var hand: int = _b[side + "Hand"]
+	var hand_h := ((g * _gp(hand).origin).y - global_position.y) / PX
+	var free := tightest - sq_gap if tightest >= shh else -INF
+	var sets := []
+	for key in [side, "palm" + side]:
+		if hand_h + float(_clip_far.get(key, INF)) * _scale / PX >= free:
+			sets.append(key)
+	if sets.is_empty():
+		return target
 	# Dłoń z tasakiem dostaje po IK stały obrót (`_aim_blade`): strop mierzy broń i palce tam, gdzie będą narysowane, a nie ok. 30° obok —
 	# inaczej pod kładką 44 px ręka uciekała w dół w złej fazie zamachu i łokieć przeskakiwał o 28° w jednej klatce (raport Rzeznik-AAA A3).
 	var aim := Transform3D.IDENTITY
-	var aimed: bool = not _blade.is_empty() and int(_blade[0]) == int(_b[side + "Hand"])
+	var aimed: bool = not _blade.is_empty() and int(_blade[0]) == hand
 	if aimed:
 		aim = _blade_aim()
-	for group_samples in [_clip_sets[side], _hand_hull.get(side, [])]:
-		for sample in group_samples:
-			var point := Vector3.ZERO
-			for inf in sample:
-				var bone: int = inf[0]
-				if not poses.has(bone):
-					poses[bone] = aim * _gp(bone) if aimed and _held_bones.has(bone) else _gp(bone)
-				point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
-			var q := g * point
-			var dx := (q.x - global_position.x) / PX
-			var h := (q.y - global_position.y) / PX
-			var room := _ceil_at(dx, CEIL_PROBE)
+	var at := global_position
+	var room_k := 0x7fffffffffff                    ## półkolumna `_ceil_at` poprzedniej próbki: sąsiednie leżą zwykle w tej samej
+	var room := CEIL_PROBE
+	for key: String in sets:
+		var skin: SkinHull.Flat = _clip_flat[key]
+		if aimed:
+			skin.aim(_sk, g, _held_bones, aim)
+		else:
+			skin.aim(_sk, g)
+		for q in skin.outline():
+			var dx := (q.x - at.x) / PX
+			var h := (q.y - at.y) / PX
+			var k := int(floor((at.x / PX + dx) / 8.0))
+			if k != room_k:
+				room_k = k
+				room = _ceil_at(dx, CEIL_PROBE)
 			if room >= CEIL_PROBE:
 				continue
 			var col := floorf((x0 + dx) / 16.0)
@@ -13497,19 +13478,10 @@ func _arm_above_floor(side: String, target: Vector3) -> Vector3:
 		return target
 	var g := _sk.global_transform
 	var floor_y := global_position.y + float((ground_profile.get(side, {}) as Dictionary).get("height", 0.0))
-	var samples: Array = _hand_hull.get(side, [])
-	if samples.is_empty():
-		samples = _clip_sets[side]
-	var poses := {}
-	var lowest := INF
-	for sample in samples:
-		var point := Vector3.ZERO
-		for inf in sample:
-			var bone: int = inf[0]
-			if not poses.has(bone):
-				poses[bone] = _gp(bone)
-			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
-		lowest = minf(lowest, (g * point).y)
+	var key := side if (_hand_hull.get(side, []) as Array).is_empty() else "palm" + side
+	if (g * _gp(_b[side + "Hand"]).origin).y - float(_clip_far.get(key, INF)) * _scale > floor_y + 0.004:
+		return target                                              # dłoń wyżej, niż sięga jej skóra: nie ma czego liczyć
+	var lowest := (_clip_flat[key] as SkinHull.Flat).aim(_sk, g).lowest()
 	var pen := floor_y + 0.004 - lowest
 	if pen <= 0.001:
 		return target
@@ -13808,17 +13780,9 @@ func _duck_feedback() -> void:
 		_duck_top = NAN
 		squeeze_top = NAN
 		return
-	var g := _sk.global_transform
-	var poses := {}
 	var top := -INF
-	for sample in _clip_sets["head"]:
-		var point := Vector3.ZERO
-		for inf in sample:
-			var bone: int = inf[0]
-			if not poses.has(bone):
-				poses[bone] = _gp(bone)
-			point += (poses[bone] as Transform3D) * (inf[1] as Vector3) * float(inf[2])
-		top = maxf(top, (g * point).y)
+	if _clip_flat.has("head"):
+		top = (_clip_flat["head"] as SkinHull.Flat).aim(_sk, _sk.global_transform).highest()
 	squeeze_top = (top - global_position.y) / PX
 	var free := squeeze_top + maxf(duck_px, 0.0)
 	_duck_top = free if not is_finite(_duck_top) else lerpf(_duck_top, free, 1.0 - exp(-10.0 * _pose_dt))
@@ -13943,17 +13907,7 @@ func _squeeze_feedback() -> void:
 func _hull_top() -> float:
 	if _hull.is_empty():
 		_prepare_hull()
-	var top := -INF
-	var poses := {}
-	var transform := _sk.global_transform
-	for sample in _hull:
-		var point := Vector3.ZERO
-		for influence in sample:
-			var bone: int = influence[0]
-			if not poses.has(bone): poses[bone] = _gp(bone)
-			point += (poses[bone] as Transform3D) * (influence[1] as Vector3) * float(influence[2])
-		top = maxf(top, (transform * point).y)
-	return top
+	return _skin_in(_sk.global_transform).highest()
 
 ## Krawędź przenikania Stalkera (SPEC `phase`, CLEARANCE_PLAN.md E5, D3): okno PHASE_COLS × PHASE_ROWS kafli wokół stóp (zajętość z `cells`)
 ## do tekstury shadera (`PHASE_FN`) i rdzeń ciała (biodra). Kafle zaczynające się na wysokości stóp i niżej (podłoga) się nie liczą. Bez

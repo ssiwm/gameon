@@ -723,7 +723,10 @@ func _process(delta: float) -> void:
 	var t0 := Time.get_ticks_usec()
 	var before: Dictionary = stat_parts.duplicate() if OS.is_stdout_verbose() else {}
 	var warm_before := _warm_stage
+	_crowd_kept = false
+	_crowd_keep = true
 	_tick(delta)
+	_crowd_keep = false
 	var us := Time.get_ticks_usec() - t0
 	if warm_before >= 0 and _load_t0 != 0:
 		var wk := "warm%d" % warm_before
@@ -738,6 +741,24 @@ func _process(delta: float) -> void:
 		var keys := d.keys()
 		keys.sort_custom(func(a, b) -> bool: return d[a] > d[b])
 		print("[V3D-SLOW] %.0f ms: " % (us / 1000.0), ", ".join(keys.slice(0, 4).map(func(k) -> String: return "%s %.0f" % [k, d[k] / 1000.0])))
+
+## Widoczne węzły grupy „enemies” (wrogowie, skrzynie, beczki), jeden przegląd na klatkę: pierwszy plan, trzcina, ślady, kręgi i krzyki robiły go
+## każde osobno, a na mapie jest ponad 120 takich węzłów. Poza `_tick` (testy) lista jest zawsze świeża.
+func _crowd() -> Array:
+	if _crowd_kept:
+		return _crowd_seen
+	var out := []
+	for n in get_tree().get_nodes_in_group("enemies"):
+		var b := n as Node2D
+		if b != null and b.is_visible_in_tree():
+			out.append(b)
+	_crowd_seen = out
+	_crowd_kept = _crowd_keep
+	return out
+
+var _crowd_seen := []
+var _crowd_kept := false
+var _crowd_keep := false                 ## trwa `_tick`: przegląd wystarczy na całą klatkę
 
 ## Dev (--perf): czas części `_tick` w µs (klucz = nazwa `_sync_*` bez przedrostka); main.gd drukuje najdroższe w wierszu [PERF-V3D].
 static var stat_parts := {}
@@ -1644,12 +1665,11 @@ func _front_tick(delta: float) -> void:
 				var g := _vis_pos(p as Node2D)                        # stopy (widoczne); sylwetka 22 px nad nimi
 				now[p.get_instance_id()] = Vector4(g.x * PX, -(g.y - 11.0) * PX, Front3D.PLAYER_HALF.x, Front3D.PLAYER_HALF.y)
 	var en := []
-	for n in get_tree().get_nodes_in_group("enemies"):
-		if n is Node2D and (n as Node2D).is_visible_in_tree():
-			var g2 := (n as Node2D).global_position
-			if absf(g2.x - ctr.x) > half.x + 48.0 or absf(g2.y - ctr.y) > half.y + 48.0:
-				continue                                             # poza kadrem: pierwszy plan go nie zasłania
-			en.append([g2.distance_squared_to(ctr), n])
+	for n: Node2D in _crowd():
+		var g2 := n.global_position
+		if absf(g2.x - ctr.x) > half.x + 48.0 or absf(g2.y - ctr.y) > half.y + 48.0:
+			continue                                                 # poza kadrem: pierwszy plan go nie zasłania
+		en.append([g2.distance_squared_to(ctr), n])
 	en.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for e in en:
 		if now.size() >= Front3D.MAX_PTS:
@@ -3135,25 +3155,25 @@ const REED_NEAR_Z := 0.75                ## m: …i tyle w głąb (kępy daleko 
 func _sync_reeds(delta: float) -> void:
 	if _reeds_mat == null or Level3D.reed_spots.is_empty():
 		return
-	var spots := Level3D.reed_spots
+	if _reed_cells_of != Level3D.reed_spots:
+		_reed_cells_of = Level3D.reed_spots
+		_reed_cells = reed_cells(_reed_cells_of)
 	var cam_x := _cam_a.global_position.x
 	var cand: Array = []                                   # [odległość od kamery, Vector4 dla shadera]
 	var seen := {}
 	for grp in ["players", "enemies"]:
-		for n in get_tree().get_nodes_in_group(grp):
+		for n in (get_tree().get_nodes_in_group("players") if grp == "players" else _crowd()):
 			var b := n as Node2D
-			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree() or b.get("dead") == true:
+			if b == null or grp == "players" and not b.is_visible_in_tree() or absf(b.global_position.x * PX - cam_x) > 34.0 or b.get("dead") == true:
 				continue
 			var feet := Level3D.px_to_m(_vis_pos(b))
 			if absf(feet.x - cam_x) > 30.0:
 				continue
 			var fz := 0.0 if grp == "players" else 0.3
-			var inside := false
-			for sp in spots:
-				if absf(sp.x - feet.x) < REED_NEAR_X and absf(sp.z - fz) < REED_NEAR_Z and feet.y > sp.y - 0.5 and feet.y < sp.y + 0.8:
-					inside = true
-					break
+			var inside := in_reeds(_reed_cells, feet, fz)
 			var id := b.get_instance_id()
+			if not inside and not _reed_push.has(id):
+				continue                                     # nie dotyka trzciny i nie dotykał: nic do wygaszenia
 			seen[id] = true
 			var v = b.get("velocity")
 			var vx: float = absf((v as Vector2).x) if v is Vector2 else 0.0
@@ -3170,6 +3190,8 @@ func _sync_reeds(delta: float) -> void:
 				Audio.play_variant_at("foley_gear", 3, b.global_position, Audio.BUS_PLAYER if grp == "players" else Audio.BUS_WORLD,
 					(-19.0 if crouch else -11.0), randf_range(0.62, 0.8), 0.15)
 			_rustle_t[id] = maxf(rt, 0.0)
+			if not inside and cur <= 0.0 and rt <= 0.0:
+				seen.erase(id)                               # trzcina wróciła na miejsce: wpis znika niżej
 	for id in _reed_push.keys():
 		if not seen.has(id):
 			_reed_push.erase(id)
@@ -3180,6 +3202,26 @@ func _sync_reeds(delta: float) -> void:
 	for i in mini(cand.size(), REED_PUSHERS):
 		arr[i] = cand[i][1]
 	_reeds_mat.set_shader_parameter("pushers", arr)
+
+var _reed_cells := {}                    ## m w poziomie → kępy, których środek leży w tym metrze (`reed_cells`)
+var _reed_cells_of := PackedVector3Array()
+
+static func reed_cells(spots: PackedVector3Array) -> Dictionary:
+	var out := {}
+	for sp in spots:
+		var c := floori(sp.x)
+		if not out.has(c):
+			out[c] = []
+		(out[c] as Array).append(sp)
+	return out
+
+## Czy stopy `feet` (m) postaci w pasie głębi `fz` stoją w którejś kępie.
+static func in_reeds(cells: Dictionary, feet: Vector3, fz: float) -> bool:
+	for c in range(floori(feet.x - REED_NEAR_X), floori(feet.x + REED_NEAR_X) + 1):
+		for sp: Vector3 in cells.get(c, []):
+			if absf(sp.x - feet.x) < REED_NEAR_X and absf(sp.z - fz) < REED_NEAR_Z and feet.y > sp.y - 0.5 and feet.y < sp.y + 0.8:
+				return true
+	return false
 
 const MUD_PRINTS := 48                   ## tyle odcisków naraz (tablica w shaderze LIQUID_TOP); najstarszy znika pierwszy
 const MUD_STRIDE := 0.42                 ## m między kolejnymi odciskami jednej postaci
@@ -3192,15 +3234,16 @@ func _sync_mud_prints() -> void:
 		return
 	var added := false
 	for grp in ["players", "enemies"]:
-		for n in get_tree().get_nodes_in_group(grp):
+		for n in (get_tree().get_nodes_in_group("players") if grp == "players" else _crowd()):
 			var b := n as Node2D
-			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree() or b.get("dead") == true:
-				continue
-			if not _leaves_tracks(b) or b.is_in_group("props"):
+			if b == null or grp == "players" and not b.is_visible_in_tree():
 				continue
 			var id := b.get_instance_id()
-			if _liquid_kind(b.global_position) != 0:
-				_print_last.erase(id)
+			if _liquid_kind(b.global_position) != 0:         # najtańsze i prawie zawsze rozstrzyga
+				if b.get("dead") != true:
+					_print_last.erase(id)
+				continue
+			if b.get("dead") == true or not _leaves_tracks(b) or b.is_in_group("props"):
 				continue
 			var v = b.get("velocity")
 			var vel: Vector2 = v if v is Vector2 else Vector2.ZERO
@@ -3250,9 +3293,9 @@ func _sync_wakes() -> void:
 	var gap := maxf(WAKE_GAP, float(_waders) * Level3D.WAKE_LIFE / float(Level3D.WAKES))
 	_waders = 0
 	for grp in ["players", "enemies"]:
-		for n in get_tree().get_nodes_in_group(grp):
+		for n in (get_tree().get_nodes_in_group("players") if grp == "players" else _crowd()):
 			var b := n as Node2D
-			if b == null or not is_instance_valid(b) or not b.is_visible_in_tree():
+			if b == null or grp == "players" and not b.is_visible_in_tree() or absf(b.global_position.x * PX - cam_x) > WAKE_NEAR + 4.0:
 				continue
 			var feet := _vis_pos(b)
 			var x := Level3D.px_to_m(feet).x
@@ -10000,9 +10043,7 @@ func _sync_enemy_rings() -> void:
 	var seen_alarm := {}
 	var seen_shield := {}
 	var seen_tele := {}
-	for n in get_tree().get_nodes_in_group("enemies"):
-		if not (n is Node2D) or not is_instance_valid(n) or not (n as Node2D).is_visible_in_tree():
-			continue
+	for n: Node2D in _crowd():
 		var dfn = n.get("_def")
 		if not (dfn is Dictionary):
 			continue                                               # Stalker, Żyła, Pijawka, gniazda — nie krzyczą jak zwykli wrogowie
