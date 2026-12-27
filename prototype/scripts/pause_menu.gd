@@ -41,6 +41,7 @@ var _sub: Label
 var _title: Label
 var _chip_holder: HBoxContainer
 var _prev_mouse := Input.MOUSE_MODE_VISIBLE
+var _focus_before: Control           ## co miało fokus przed otwarciem (menu główne, odprawa)
 var _open := false
 var _resume: Button
 var _card: PanelContainer
@@ -589,9 +590,10 @@ func _build_footer() -> Control:
 	W.style_button(_quit, "danger", 22)
 	_quit.pressed.connect(_on_quit)
 	f.add_child(_quit)
+	W.focus_row([_resume, _copy_id, _leave, _quit])
 	return m
 
-## Zakładka CONTROLS: lista akcji z przyciskami klawisza i pada. Klik → „press a key…" → następny klawisz (Esc anuluje)
+## Zakładka CONTROLS: lista akcji z przyciskami klawisza i pada. Klik → „press a key…" → następny klawisz (Esc anuluje, na padzie B)
 ## tworzy plan z walidacją kontekstów i listą zmienianych akcji. Zatwierdzenie zapisuje settings.cfg; profile są opt-in.
 ## (Strona powstała dla skali 0,8 — osadza ją `_wrap_scaled`.)
 func _build_controls(page: VBoxContainer) -> void:
@@ -628,6 +630,7 @@ func _fill_rebind() -> void:
 	if not _cap.is_empty():
 		return # zmiana urządzenia podczas oczekiwania nie anuluje przechwytywania
 	_rebind_family = Actions.pad_family
+	var owner_cell := _focused_cell()
 	for c in _rebind_list.get_children():
 		_rebind_list.remove_child(c)
 		c.queue_free()
@@ -648,12 +651,63 @@ func _fill_rebind() -> void:
 		label.custom_minimum_size.x = 100.0
 		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(label)
-		row.add_child(_binding_cell(id, Actions.DEV_KEY, 114.0))
-		row.add_child(_binding_cell(id, Actions.DEV_PAD, 96.0))
+		var keys := _binding_cell(id, Actions.DEV_KEY, 114.0)
+		var pad := _binding_cell(id, Actions.DEV_PAD, 96.0)
+		row.add_child(keys)
+		row.add_child(pad)
 		_rebind_list.add_child(row)
+		_link_cells(keys, pad)
+	if owner_cell != "":
+		_focus_cell.call_deferred(owner_cell)
 	_profile_label.text = tr("Control profile: %s") % tr(Actions.preset_name())
 	if not Actions.load_repairs.is_empty():
 		_rebind_msg.text = tr("Conflicting saved controls restored: %s") % _changed_names(Actions.load_repairs)
+
+## Lewo i prawo na padzie zostają przy tej samej akcji: przycisk, „×”, „+”, potem kolumna pada. Kolumny mają różne szerokości, więc Godot
+## skakał do sąsiednich akcji, a „+” ciosu w ogóle omijał.
+func _link_cells(keys: Control, pad: Control) -> void:
+	var k := _cell_rows(keys)
+	var p := _cell_rows(pad)
+	for r: Array in k + p:
+		W.focus_row(r)
+	if k.is_empty() or p.is_empty():
+		return
+	for i in k.size():
+		var last: Control = k[i].back()
+		last.focus_neighbor_right = last.get_path_to(p[mini(i, p.size() - 1)][0])
+	for i in p.size():
+		var first: Control = p[i][0]
+		first.focus_neighbor_left = first.get_path_to(k[mini(i, k.size() - 1)].back())
+
+## Przyciski komórki wiersz po wierszu (samo „+” stoi bez wiersza).
+func _cell_rows(cell: Control) -> Array:
+	var rows: Array = []
+	for c in cell.get_children():
+		if c is Button:
+			rows.append([c])
+		elif c is HBoxContainer:
+			rows.append(c.get_children())
+	return rows
+
+## Lista powstaje od nowa po każdej zmianie przypisania. Komórka pamięta się jako „akcja|urządzenie|przycisk”, żeby fokus pada i klawiatury
+## wrócił w to samo miejsce; po usuniętym przypisaniu — na „+” tej samej akcji.
+func _focused_cell() -> String:
+	var fo := get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	return String(fo.get_meta("cell", "")) if fo != null and _rebind_list.is_ancestor_of(fo) else ""
+
+func _focus_cell(cell: String) -> void:
+	if not _rebind_list.is_visible_in_tree() or _center.focus_behavior_recursive == Control.FOCUS_BEHAVIOR_DISABLED:
+		return                                      # zanim odłożone wywołanie doszło, gracz zmienił zakładkę albo otworzył kalibrację
+	var spare: Control = null
+	for n in _rebind_list.find_children("*", "Button", true, false):
+		var c := String(n.get_meta("cell", ""))
+		if c == cell:
+			(n as Control).grab_focus()
+			return
+		if c == "%s|%s|+" % [cell.get_slice("|", 0), cell.get_slice("|", 1)]:
+			spare = n
+	if spare != null:
+		spare.grab_focus()
 
 func _binding_cell(id: String, dev: int, width: float) -> Control:
 	var col := VBoxContainer.new()
@@ -672,6 +726,7 @@ func _binding_cell(id: String, dev: int, width: float) -> Control:
 	add.text = "+"
 	add.custom_minimum_size.x = 18.0
 	add.pressed.connect(_start_capture.bind(id, dev, add, -1))
+	add.set_meta("cell", "%s|%d|+" % [id, dev])
 	for slot in slots:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 2)
@@ -681,11 +736,14 @@ func _binding_cell(id: String, dev: int, width: float) -> Control:
 		remove.text = "×"
 		remove.custom_minimum_size.x = 18.0
 		remove.pressed.connect(_request_remove.bind(id, slot))
+		remove.set_meta("cell", "%s|%d|x%d" % [id, dev, slot])
 		row.add_child(remove)
 		if slot == slots[0]:
 			row.add_child(add)
 		col.add_child(row)
 	if slots.is_empty():
+		if dev == Actions.DEV_PAD and Actions.hold_base(id) != "":
+			col.add_child(UiTheme.label(Actions.text(id, true, dev), 7, UiTheme.MUTED))      # działa bez przypisania; „+” daje własny przycisk
 		col.add_child(add)
 	return col
 
@@ -696,13 +754,20 @@ func _rebind_button(id: String, dev: int, width: float, slot := -2) -> Button:
 	button.clip_text = true
 	button.text = Actions.binding_name(id, slot) if slot >= 0 else Actions.text(id, false, dev)
 	button.pressed.connect(_start_capture.bind(id, dev, button, slot))
+	button.set_meta("cell", "%s|%d|%d" % [id, dev, slot])
 	return button
 
 func _start_capture(id: String, dev: int, button: Button, slot := -2) -> void:
 	_cancel_capture()
 	_cap = {"id": id, "dev": dev, "btn": button, "text": button.text, "slot": slot}
 	button.text = tr("press a key…") if dev == Actions.DEV_KEY else tr("press a button…")
-	_rebind_msg.text = tr("%s: press a key or button  (Esc cancels)") % tr(Actions.label_of(id))
+	var what := tr(Actions.label_of(id))
+	if not Actions.pad_mode:
+		_rebind_msg.text = tr("%s: press a key or button  (Esc cancels)") % what
+	elif dev == Actions.DEV_KEY:
+		_rebind_msg.text = tr("%s: press a key or mouse button  (%s or Esc cancels)") % [what, Actions.text("menu_back", true, Actions.DEV_PAD)]
+	else:
+		_rebind_msg.text = tr("%s: press a button  (you confirm the change next)") % what
 	Audio.play("ui_click", Audio.BUS_UI, -10.0)
 
 func _cancel_capture() -> void:
@@ -713,7 +778,12 @@ func _cancel_capture() -> void:
 func _capture_event(event: InputEvent) -> bool:
 	if _cap.is_empty():
 		return false
-	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+	var cancel: bool = event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE
+	if event is InputEventJoypadButton and _cap.dev == Actions.DEV_KEY:
+		# Pad otwiera też kolumnę klawiatury, a żaden jego przycisk do niej nie pasuje: bez wyjścia gracz z samym padem zostałby tu na zawsze.
+		# W kolumnie pada B i Start da się przypisać, a wyjściem jest dowolny przycisk: wchodzi po nim okno potwierdzenia albo odmowa.
+		cancel = event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause")
+	if cancel:
 		_cancel_capture()
 		_rebind_msg.text = tr("Cancelled.")
 		_fill_rebind()
@@ -723,8 +793,9 @@ func _capture_event(event: InputEvent) -> bool:
 		var binding := Actions.binding_from_event(event, _cap.dev)
 		if not binding.is_empty():
 			return _finish_capture(event)
-	# Niewłaściwe urządzenie i ruch drążka nie przenoszą fokusu ani nie zamykają panelu.
-	return event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventJoypadMotion
+	# Niewłaściwe urządzenie i ruch drążka (kroki przychodzą jako akcje z input_setup.gd) nie przenoszą fokusu ani nie zamykają panelu.
+	return event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton or event is InputEventJoypadMotion \
+			or event is InputEventAction
 
 func _finish_capture(event: InputEvent) -> bool:
 	var plan := Actions.plan_binding(_cap.id, _cap.dev, event, _cap.slot)
@@ -803,13 +874,16 @@ func _steam_net() -> Node:
 	var cs := get_tree().current_scene
 	return cs.get_node_or_null("SteamNet") if cs != null else null
 
-## Ekran kalibracji jasności (brightness_screen.gd) nad menu; po zamknięciu fokus wraca do przycisku RESUME.
+## Ekran kalibracji jasności (brightness_screen.gd) nad menu; po zamknięciu fokus wraca do wiersza, z którego gracz wszedł.
 func open_brightness() -> void:
+	var from := get_viewport().gui_get_focus_owner()
 	var bs := BrightnessScreen.new()
 	get_parent().add_child(bs)                      # rodzeństwo za menu: dostaje wejście pierwsze (Esc zamyka kalibrację, nie pauzę)
+	_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	bs.closed.connect(func() -> void:
+		_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 		if _open:
-			_resume.grab_focus())
+			(from if is_instance_valid(from) and from.is_visible_in_tree() else _resume).grab_focus())
 
 ## Menu główne / lobby: otwiera menu w trybie ustawień (bez sesji).
 func open_settings() -> void:
@@ -869,6 +943,12 @@ func _fill_header() -> void:
 func is_open() -> bool:
 	return _open
 
+## Ekrany pod menu (główne, odprawa) nie biorą fokusu, póki ono stoi: D-pad schodził z karty na ich przyciski.
+func _yield_focus(on: bool) -> void:
+	for n in get_parent().get_children():
+		if n is Control and n != self:
+			(n as Control).focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
+
 func open() -> void:
 	if _open:
 		return
@@ -879,6 +959,8 @@ func open() -> void:
 	_quit_t = 0.0
 	get_tree().paused = online and _solo()
 	Settings.block_game_input(true)
+	_focus_before = get_viewport().gui_get_focus_owner()
+	_yield_focus(true)
 	_prev_mouse = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_show_tab(_tab)
@@ -895,6 +977,10 @@ func close() -> void:
 	_pending_plan = {}
 	_confirm_controls.hide()
 	visible = false
+	_yield_focus(false)
+	if is_instance_valid(_focus_before) and _focus_before.is_inside_tree() and _focus_before.is_visible_in_tree():
+		_focus_before.grab_focus()                    # ustawienia z menu głównego i odprawy: bez tego pad zostawał tam bez zaznaczenia
+	_focus_before = null
 	get_tree().paused = false
 	Settings.block_game_input(false)
 	Input.mouse_mode = _prev_mouse
@@ -912,7 +998,8 @@ func _process(delta: float) -> void:
 
 func _input(event: InputEvent) -> void:
 	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle
-	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion
+			or event is InputEventAction):                    # kroki drążka wysyła input_setup.gd jako akcje
 		get_viewport().set_input_as_handled()
 		return
 	if _confirm_controls.visible:
@@ -933,6 +1020,7 @@ func _input(event: InputEvent) -> void:
 		var dir := 1 if event.is_action_pressed("menu_tab") else (-1 if event.is_action_pressed("menu_tab_prev") else 0)
 		if dir != 0:
 			_show_tab((_tab + dir + TABS.size()) % TABS.size())
+			_nav[_tab].grab_focus()                  # kontrolka z fokusem mogła zniknąć razem z poprzednią zakładką
 			Audio.play("ui_click", Audio.BUS_UI, -10.0)
 			get_viewport().set_input_as_handled()
 			return

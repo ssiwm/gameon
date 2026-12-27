@@ -159,6 +159,17 @@ func _menu() -> void:
 	_press(JOY_BUTTON_A)
 	await process_frame
 	_check("A wciska kontrolkę z fokusem (zakładka %d)" % pm._tab, pm._tab == 2)
+	pm._show_tab(6)
+	await process_frame
+	pm._focus_cell("journal|1|+")
+	_press(JOY_BUTTON_A)
+	await process_frame
+	var cell := root.gui_get_focus_owner()
+	_tilt(0.0, 1.0)
+	_check("menu czeka na przycisk: drążek nie przenosi zaznaczenia", pm._cap.get("id", "") == "journal" and _drive() == ["ui_down"] and root.gui_get_focus_owner() == cell and not pm._cap.is_empty())
+	_tilt(0.0, 0.0)
+	_drive()
+	pm._cancel_capture()
 	_press(JOY_BUTTON_B)
 	await process_frame
 	_check("B zamyka menu", not pm.is_open())

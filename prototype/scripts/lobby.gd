@@ -370,6 +370,7 @@ func _field_row(field: LineEdit, btn: Button) -> HBoxContainer:
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(field)
 	row.add_child(btn)
+	W.focus_row([field, btn])
 	return row
 
 func _refresh_adv() -> void:
@@ -445,6 +446,8 @@ func _focus_view() -> void:
 		_ip.select_all()
 	elif not _go.disabled:
 		_go.grab_focus()
+	else:
+		(_backs[0] if _backs[0].visible else _settings_btns[0]).grab_focus()      # START zablokowany (klient): pad nie zostaje bez zaznaczenia
 
 ## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
 func _unhandled_input(event: InputEvent) -> void:
