@@ -453,13 +453,13 @@ func _leech_test() -> void:
 	var dodge_mark: Vector2 = lc.spit_mark
 	p.global_position += Vector2(48.0, 0.0)
 	p.velocity = Vector2.ZERO
-	var dodge_danger: float = p._spit_danger_x()
+	var dodge_danger: float = p.brain._spit_danger_x()
 	await get_tree().create_timer(2.0).timeout
 	check.call("znacznik plucia: zejście 48 px ze znacznika ratuje przed kwasem (HP %d)" % p.hp, p.hp == 3 and dodge_mark != Vector2.INF and dodge_danger == INF)
 	p.global_position -= Vector2(48.0, 0.0)
 	lc.mode = lc.Mode.SUB
 	lc._begin_spit(p, 5.0)
-	check.call("znacznik plucia: bot widzi zagrożenie na znaczniku Pijawki", p._spit_danger_x() == lc.spit_mark.x)
+	check.call("znacznik plucia: bot widzi zagrożenie na znaczniku Pijawki", p.brain._spit_danger_x() == lc.spit_mark.x)
 	var sent: Vector2 = lc.spit_mark
 	lc._sync(lc.state, lc.hp, lc.max_hp, lc.mode, lc.revealed, lc.phase, lc.global_position.x, -1, 0.0, 0.0, -1.0, Vector2(12.0, 34.0))
 	check.call("znacznik plucia: stan przychodzi do klienta w _sync", lc.spit_mark == Vector2(12.0, 34.0))

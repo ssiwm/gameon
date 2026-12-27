@@ -146,7 +146,7 @@ var _cd := 0.0
 var _spit_pending := false                ## zapowiedź (WIND) kończy się pluciem zamiast ugryzieniem
 var _fury_on := false
 var _spat := false                        ## ostatnie wynurzenie było pluciem (inna przerwa po nim)
-var spit_mark := Vector2.INF              ## gdzie spadnie kwas: od zapowiedzi do rozbryzgu, też u klientów (view3d.gd, bot: player.gd `_spit_danger_x`); INF = brak
+var spit_mark := Vector2.INF              ## gdzie spadnie kwas: od zapowiedzi do rozbryzgu, też u klientów (view3d.gd, bot: bot_brain.gd `_spit_danger_x`); INF = brak
 var _spit_aim := Vector2.ZERO             ## serwer: cel kwasu ustalony na początku zapowiedzi — kto zejdzie ze znacznika, ten unika
 var _spit_mark_t := 0.0                   ## serwer: s do zgaszenia znacznika po wypluciu (lot + chwila na rozbryzg)
 var surge_state := "idle"                  ## idle / warn / on / fall — serwer liczy, klienci dostają zdarzenia (surge_*)

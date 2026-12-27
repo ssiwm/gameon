@@ -544,7 +544,7 @@ func _measure_bot_bait(ground: Dictionary) -> void:
 	await _frames(0.2)
 	player.hp = player.max_hp()
 	player._invuln = 0.0
-	bot.global_position = s0 + Vector2(10.0 + player.BOT_BAIT_PX * 0.5, 0)
+	bot.global_position = s0 + Vector2(10.0 + player.brain.BOT_BAIT_PX * 0.5, 0)
 	bot.velocity = Vector2.ZERO
 	bot.set_physics_process(true)
 	bot.set_process(true)
@@ -627,7 +627,7 @@ func _measure_bot_dodge(ground: Dictionary) -> void:
 	bot.set_physics_process(true)
 	bot.set_process(true)
 	await _frames(0.5)                                 # bot wybiera miejsce przy dowódcy — stawiamy go tam, żeby stał (bez marszu po grafie)
-	bot.global_position = Vector2(bot._bot_target_pos.x, p0.y)
+	bot.global_position = Vector2(bot.brain._bot_target_pos.x, p0.y)
 	bot.velocity = Vector2.ZERO
 	await _frames(0.5)
 	var side := signf(bot.global_position.x - player.global_position.x)

@@ -1136,7 +1136,7 @@ func _t_economy() -> void:
 		bot2.global_position = player.global_position + Vector2(24.0, 0.0)
 		var busy := false
 		for i in 330:
-			busy = bot2._bot_gear(1.0 / 60.0, null) or busy
+			busy = bot2.brain._bot_gear(1.0 / 60.0, null) or busy
 			await get_tree().physics_frame
 		check("bot leczy rannego człowieka apteczką po ~5 s (HP %d, zostało %d, był zajęty %s)" % [player.hp, Arsenal.get_throwable("medkit"), str(busy)], player.hp == 2 and Arsenal.get_throwable("medkit") == 1 and busy)
 		player.hp = 3
