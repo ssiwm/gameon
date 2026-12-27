@@ -1,7 +1,7 @@
 name: tests
 
 # Testy z CLAUDE.md w czterech równoległych zadaniach: rozgrywka headless (godot), modele, animacje, świat i interfejs headless (modele),
-# bronie + sieć (weapons) i zrzuty 3D pod xvfb (shots). Zadania „godot” i „modele” to dawne jedno zadanie, podzielone 2026-12-26 mniej więcej
+# bronie + sieć (weapons) i zrzuty 3D pod xvfb z testem pierwszego kontaktu (shots). Zadania „godot” i „modele” to dawne jedno zadanie, podzielone 2026-12-26 mniej więcej
 # po równo czasu; nowy test headless dopisz do krótszego z nich. Każde zadanie ma własną maszynę, więc krok nie może liczyć na pliki innego.
 # Odpalane na każdym PR i na pushu do main. Wspólne przygotowanie (pliki LFS i import z cache): .github/actions/godot-setup.
 on:
@@ -782,7 +782,7 @@ jobs:
 
   shots:
     runs-on: ubuntu-latest
-    timeout-minutes: 60                    # ok. 14–17 min z cache importu, bez niego do ok. 50 (2026-12-08: #972 i #977 przerwane przy 45 po 35 min importu); #964 przerwany przy 20 min (przygotowanie 7 min przy nowych plikach LFS, zrzuty 12,5 min)
+    timeout-minutes: 80                    # od 1.7.1118 z testem pierwszego kontaktu; bez niego ok. 14–17 min z cache importu, bez niego do ok. 50 (2026-12-08: #972 i #977 przerwane przy 45 po 35 min importu); #964 przerwany przy 20 min (przygotowanie 7 min przy nowych plikach LFS, zrzuty 12,5 min)
     steps:
       - uses: actions/checkout@v4
         with:
@@ -790,6 +790,26 @@ jobs:
       - uses: ./.github/actions/godot-setup
         with:
           godot-version: ${{ env.GODOT_VERSION }}
+      - name: Pierwszy kontakt bez zacięcia — każda karta, broń, wróg i efekt ma shader spod planszy albo z kolejki w tle (--contacttest)
+        run: |                             # bez okna: test liczy wyglądy materiałów, a nie potoki karty; dwie mapy naraz
+          mkdir -p shots
+          contact() {
+            timeout 1500 godot --headless --fixed-fps 60 --path prototype -- --host --nobot --mission=$1 --view3dheadless --char3dheadless --contacttest --port=$2 --autoquit=3000 > "shots/contact-$1.log" 2>&1
+            grep -a -E "CONTACT-TEST|PIPE-GUARD|SCRIPT ERROR|Parse Error" "shots/contact-$1.log" | sed "s/^/$1: /"
+          }
+          ( contact z1_hub 24971; contact z1_b1 24972 ) & ( contact z1_m1 24973 ) & wait
+          ( contact z1_m2 24974 ) & ( contact z1_m3 24975 ) & wait
+          rc=0
+          for m in z1_hub z1_m1 z1_m2 z1_m3 z1_b1; do
+            grep -a -q "\[CONTACT-TEST\] ==== PASS" "shots/contact-$m.log" || { echo "$m: brak PASS"; rc=1; }
+            if grep -a -q -E "SCRIPT ERROR|Parse Error" "shots/contact-$m.log"; then echo "$m: błąd skryptu"; rc=1; fi
+          done
+          exit $rc
+      - name: Kolejka shaderów w tle (test_pipe_queue.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_pipe_queue.gd 2>&1 | tee shots/pipe-queue.log
+          grep -a "\[PIPE-QUEUE-TEST\] PASS$" shots/pipe-queue.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" shots/pipe-queue.log
       - name: Obraz 3D pod xvfb (zrzut z każdej mapy)
         # Jedyny krok, który wykonuje kod widoku 3D (view3d.gd, level3d.gd, enemy3d.gd, char3d.gd) — testy headless nic nie rysują.
         # Na razie nie blokuje PR-ów: krok nie był jeszcze uruchomiony na runnerze (REVIEW_PLAN.md R7).

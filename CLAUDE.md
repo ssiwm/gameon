@@ -20,6 +20,9 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
 - Grafikę i audio generują skrypty Pythona w `prototype/tools/` — edytuj generatory, nie wynikowe pliki.
 - Autoloady i `static var` przeżywają koniec sesji (scena ładuje się od nowa, one nie). Stan, który dochodzi z sieci albo zmienia się w misji, zeruj
   w `reset_session()` autoloadu; woła go `main.gd` `_reset_autoloads`, a pilnuje `test_session_reset.gd`.
+- Co pokazuje się dopiero po zejściu planszy wczytywania (karta stanowiska, efekt, przedmiot), potrzebuje wiersza w `prototype/scripts/pipe_looks.gd`,
+  a shader z treścią w skrypcie bierz z `PipeWarm.shader(TREŚĆ)`, nie z `Shader.new()`. Inaczej na nowym komputerze obraz staje przy pierwszym
+  pokazaniu na 1–4 s (sterownik kompiluje każdy obiekt Shader osobno). Pilnuje tego `--contacttest`.
 - Maski i warstwy fizyki bierz z `prototype/scripts/layers.gd` (`Layers.FLOOR`, `Layers.WALL`…), nie z liczb.
 - Gameplay w sieci rozstrzyga serwer (pociski, obrażenia); klient robi predykcję i rysuje. Nie dodawaj logiki bez walidacji serwera.
 - Zmieniasz mechanikę → zaktualizuj `README.md` / `GDD.md` / `WEAPONS.md`, jeśli ją opisują. PR, który zmienia grę, podbija `config/version`
@@ -92,6 +95,8 @@ prototype/tools/shot_dig_entrances.sh KATALOG [przedrostek] [flagi...]  # zrzuty
 godot --headless --path prototype -s tools/test_shadow_casts.gd  # cienie widoku 3D, cień Stalkera z tym samym progiem szumu co ciało (STALKER_PLAN.md ST2.1)
 godot --headless --path prototype -s tools/test_pipeline_features.gd  # funkcje, które podwajają wczytywanie map…
 godot --headless --path prototype -s tools/test_gfx_ready.gd  # komunikat pierwszego uruchomienia na planszy…
+godot --headless --path prototype -s tools/test_pipe_queue.gd  # kolejka shaderów w tle (pipe_queue.gd, pipe_warm.gd, 1.7.1118): wiersze pipe_looks.gd, jeden obiekt na treść shadera, tempo, postój pod planszą, zamknięcie gry
+godot --headless --fixed-fps 60 --path prototype -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --contacttest --autoquit=3000  # pierwszy kontakt bez zacięcia (1.7.1118, ok. 2 min): karty wszystkich stanowisk z każdą bronią i częścią, gabloty; na `z1_m1`, `z1_m2`, `z1_m3`, `z1_b1` strzał z każdej broni, trafienia, wybuch, granaty, znajdźki, walka i śmierć każdego wroga, cała mapa — każdy shader jest gotowy spod planszy albo zamówiony w kolejce (pipe_looks.gd). `--pipeguard[=PLIK]` z dowolnym innym testem i tymi samymi flagami widoku wypisuje wyglądy spoza rozgrzewki
 godot --headless --path prototype -s tools/test_menu_forest.gd  # las w menu (menu_forest.gd, 1.7.963): te same miejsca drzew, ścieżka do drzwi, nic nie zasłania budki, rośliny w skali i na gruncie, słupy, sosny z pełnym igliwiem, liczba siatek
 godot --headless --path prototype -s tools/test_weather_clock.gd  # zegar pogody (WEATHER_PLAN.md W1)
 godot --headless --path prototype -s tools/test_weather_sound.gd  # dźwięk pogody (WEATHER_PLAN.md W2–W4)
