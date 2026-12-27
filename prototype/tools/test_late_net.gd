@@ -258,8 +258,10 @@ func _brood() -> void:
 	_check(await _until(func() -> bool: return _level.map_id == "z1_m2"), "zmiana mapy")
 	_check(not slow[0], "klient wczytywał ją o 4 s dłużej niż serwer")
 	var all := get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return e.get("_live_t") != null and e.get("alive") != false)
-	# Zwykłe paczki są wyciszone (`_mute`), więc stan może przyjść tylko pakietem z potwierdzeniem. Zwykle trwa to ułamek sekundy, ale gdy klient
-	# wczytywał mapę tak długo, że bufor jego gniazda się przepełnił (Linux: ok. 280 paczek), ENet ponawia zgubione po kolei — do ok. 4 s.
+	# Zwykłe paczki są wyciszone (`_mute`), więc stan może przyjść tylko pakietem z potwierdzeniem. Trwa to ułamek sekundy także wtedy, gdy klient
+	# wczytywał mapę tak długo, że bufor jego gniazda się przepełnił (Linux: ok. 280 paczek): stan ma własny kanał, więc nie czeka, aż ENet ponowi
+	# zgubione (do 1.7.1116 — do 4 s). Czas tylko w logu, bo na zajętym CI bywa różny; kanału pilnuje osobna kontrola.
+	_check(int(_level.get_script().get_rpc_config()["_rest_rpc"]["channel"]) > 0, "stan po wczytaniu mapy idzie własnym kanałem, nie za innymi paczkami")
 	var t0 := Time.get_ticks_msec()
 	var stale := func() -> Array: return all.filter(func(e: Node) -> bool: return e._live_t < 0.0).map(func(e: Node) -> String: return String(e.name))
 	await _until(func() -> bool: return stale.call().is_empty(), 10.0)
