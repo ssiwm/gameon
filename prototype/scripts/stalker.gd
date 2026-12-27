@@ -142,7 +142,7 @@ const PASS_GONE_R := 420.0            ## px: wycofujący się znika, gdy jest da
 const PASS_RETRY := 1.0               ## s do kolejnej próby, gdy nie ma gdzie wyjść
 enum Pass { IDLE, HUNT, LEAVE }
 
-## Nieśmiertelny — boty nie marnują na niego amunicji (patrz player._nearest_enemy).
+## Nieśmiertelny — boty nie marnują na niego amunicji (patrz bot_brain._nearest_enemy).
 var immortal := true
 ## Tryb przechodzący (ustawia level.gd przed dodaniem do sceny) i jego parametry.
 var pass_mode := false
@@ -1459,7 +1459,7 @@ func _tick_windup(delta: float) -> void:
 				and global_position.distance_to(pp.global_position) <= _reach_for(pp) + REACH_SLACK + CLOSE_CALL_R:
 			_close_call(pp)
 
-## Cel trwającej zapowiedzi ciosu (serwer; null bez zapowiedzi) — bot z Q (player._bot_bait_stalker, E1 S6).
+## Cel trwającej zapowiedzi ciosu (serwer; null bez zapowiedzi) — bot z Q (bot_brain._bot_bait_stalker, E1 S6).
 func windup_target() -> Node2D:
 	return _windup_target if _windup > 0.0 and _windup_target != null and is_instance_valid(_windup_target) else null
 

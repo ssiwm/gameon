@@ -1,7 +1,7 @@
 extends Node2D
 ## Kwas Pijawki (faza 2+): pocisk po łuku, który boss pluje w gracza poza zasięgiem zasadzki (brzeg, kładka). Lot deterministyczny
 ## z parametrów startu (jak granat), więc nie jest synchronizowany; trafienie (1 HP) rozstrzyga serwer. Znika przy ścianie albo po trafieniu.
-## Grupa „acid" — boty widzą go i robią unik (player.gd `_bot_dodge_acid`).
+## Grupa „acid" — boty widzą go i robią unik (bot_brain.gd `_bot_dodge_acid`).
 
 const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")

@@ -2807,7 +2807,7 @@ func _wake_k3() -> void:
 		quiet_ok and zone.wake_stage == 1 and zone.wake_fx == fx0 + 1 and zone.wake_fx_last == 1)
 	player.global_position = feet
 	check("K3: kopiący blisko strefy dostaje napis „coś drapie”", Msg.has("dig.wake.%s" % zone.name))
-	var guard1: float = player.dig_guard_side(player)
+	var guard1: float = player.brain.dig_guard_side(player)
 	# cisza: licznik spada, zapowiedź gaśnie WAKE_DROP ciosów pod progiem, następna seria zapowiada od nowa. G2: przerwa ok. 14 s wystarcza
 	var calm_s := 0.0
 	while zone.wake_stage > 0 and calm_s < 30.0:
@@ -2818,7 +2818,7 @@ func _wake_k3() -> void:
 	var ab: Dictionary = SessionLog.dig_summary().get(String(zone.name), {})
 	check("G2: drapanie gaśnie po %.1f s ciszy (do 16 s; do 1.7.827 — 36 s), dziennik `aborted` %s" % [calm_s, str(ab.get("aborted", "-"))],
 		calm_stage == 0 and calm_s <= 16.0 and calm_s >= DigZone.WAKE_CALM and int(ab.get("aborted", 0)) == 1)
-	var guard0: float = player.dig_guard_side(player)
+	var guard0: float = player.brain.dig_guard_side(player)
 	fx0 = zone.wake_fx
 	while zone.wake_stage == 0:
 		zone._wake_hit(feet, Vector2.RIGHT)
@@ -3528,7 +3528,7 @@ func _bore_plug(z: Node2D, dir: float, x_stop: float, limit := 90) -> Vector2i:
 			_release_all()
 	return Vector2i(n, tries)
 
-## Marsz w stronę `dir` przez `secs` s jak bot (`player.gd` `_bot_check_stuck`): stoi w miejscu na ziemi ponad 0,5 s — podskok.
+## Marsz w stronę `dir` przez `secs` s jak bot (`bot_brain.gd` `_bot_check_stuck`): stoi w miejscu na ziemi ponad 0,5 s — podskok.
 func _walk_like_bot(dir: float, secs: float) -> void:
 	var act := "move_right" if dir > 0.0 else "move_left"
 	var t := 0.0

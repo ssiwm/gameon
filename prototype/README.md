@@ -557,7 +557,8 @@ scripts/
   nest.gd           # gniazdo — cel misji (odnóże Żyły)
   boss.gd           # Żyła — matka gniazd (boss misji)
   nav.gd            # A* platformówki: węzły = kafle do stania, skok/spadek/zeskok
-  player.gd         # ruch, broń, HP, down/revive, synchronizer, AI (is_bot)
+  player.gd         # ruch, broń, HP, down/revive, synchronizer
+  bot_brain.gd      # towarzysz AI: steruje postacią gracza u serwera (`player.brain`, gdy `is_bot`)
   enemy.gd          # Trzosek / Wołek (symulacja na serwerze)
   stalker.gd        # AI stalkera (symulacja na serwerze)
   hud.gd            # HUD (EN, skala 0,7): hałas z progami, serca, ładunki Q, broń, latarka, cel, boss, podpowiedzi, winieta, wynik

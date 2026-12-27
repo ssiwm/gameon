@@ -91,11 +91,14 @@ func dummy(x_off: float, hp := 100000.0, kind := "trzosek", y_off := 0.0) -> Nod
 	e.set_physics_process(false)
 	# przez te dwie klatki żywy stwór zdążył ruszyć (krok w bok, a skaczący — odbić się od podłogi); zamrożony w powietrzu wychodził z linii
 	# promienia i test przebicia LR-7 losowo liczył nie te cele. Manekin wraca dokładnie na swoje miejsce.
+	var moved: bool = e.global_position != at
 	e.global_position = at
 	e.set("_last_x", at.x)                 # zwrot stwora liczy się z przesunięcia — sam powrót na miejsce nie może go odwrócić
 	e.hp = hp
 	e._max_hp = maxf(hp, 1.0)
 	e.velocity = Vector2.ZERO
+	if moved:
+		await frames(1)                       # fizyka przestawia ciało dopiero w następnym kroku: strzał od razu trafiał w stare miejsce
 	return e
 
 func dealt(e: Node) -> float:
@@ -1136,7 +1139,7 @@ func _t_economy() -> void:
 		bot2.global_position = player.global_position + Vector2(24.0, 0.0)
 		var busy := false
 		for i in 330:
-			busy = bot2._bot_gear(1.0 / 60.0, null) or busy
+			busy = bot2.brain._bot_gear(1.0 / 60.0, null) or busy
 			await get_tree().physics_frame
 		check("bot leczy rannego człowieka apteczką po ~5 s (HP %d, zostało %d, był zajęty %s)" % [player.hp, Arsenal.get_throwable("medkit"), str(busy)], player.hp == 2 and Arsenal.get_throwable("medkit") == 1 and busy)
 		player.hp = 3

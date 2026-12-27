@@ -832,15 +832,15 @@ func _barriers() -> void:
 	bot.global_position = base + Vector2(-40.0, 0.0)
 	bot.velocity = Vector2.ZERO
 	player.w_state = WeaponController.State.MELEE
-	var chop: Variant = bot._bot_chop_wall(player)
+	var chop: Variant = bot.brain._bot_chop_wall(player)
 	player.w_state = WeaponController.State.READY
-	var idle: Variant = bot._bot_chop_wall(player)
+	var idle: Variant = bot.brain._bot_chop_wall(player)
 	check("bot: przegroda do rąbania, gdy dowódca rąbie (%s), bez ciosu dowódcy — nic" % str(chop.name if chop else null), chop == pl and idle == null)
 	pl.queue_free()
 	var g2 := _barrier("DGrate1", base, "grate")
 	await _frames(0.1)
 	player.w_state = WeaponController.State.MELEE
-	var chop_g: Variant = bot._bot_chop_wall(player)
+	var chop_g: Variant = bot.brain._bot_chop_wall(player)
 	player.w_state = WeaponController.State.READY
 	check("bot: kratkę rąbie kilofem, który ma każdy (B1; broń biała %s)" % Weapons.def(bot.weapons.melee_id).name, chop_g == g2)
 	g2.queue_free()
@@ -2472,7 +2472,7 @@ func _s3_enemies() -> void:
 	var e0 := float(te.hp)
 	var p0 := float(pb.hp)
 	await _frames(3.0)
-	var los := int(bot._los_state(te, Vector2.RIGHT))
+	var los := int(bot.brain._los_state(te, Vector2.RIGHT))
 	var b2 := (pb.bands as PackedFloat32Array).duplicate()
 	b2[0] = 0.0
 	pb.set_bands(b2)
@@ -2480,7 +2480,7 @@ func _s3_enemies() -> void:
 	await _frames(2.0)
 	var blocked_shots := int(shots[0])
 	check("S3: bot nie strzela we wroga za deskami (strzałów %d, linia ognia %d = ściana; deski %.0f → %.0f, z odpadłym górnym pasem %.0f → %.0f)" % [blocked_shots, los, p0, p1 + 10.0, p1, float(pb.hp)],
-		blocked_shots == 0 and los == bot.Los.WALL and float(pb.hp) == p1 and p1 == p0 - 10.0)
+		blocked_shots == 0 and los == bot.brain.Los.WALL and float(pb.hp) == p1 and p1 == p0 - 10.0)
 	pb.queue_free()
 	level._opened_walls.erase("S3Planks2")
 	await _frames(3.0)

@@ -1,5 +1,5 @@
 extends "res://scripts/stalker_test.gd"
-## Test headless ustawienia bota przy dowódcy (`player._behind_side`):
+## Test headless ustawienia bota przy dowódcy (`bot_brain._behind_side`):
 ##
 ##   godot --headless --path . -- --host --bottest --autoquit=40
 ##
@@ -7,7 +7,7 @@ extends "res://scripts/stalker_test.gd"
 ##    człowiekiem w 33% próbek, a friendly fire dawał 9% hałasu).
 ## 2. Stojący dowódca odwrócony na dłużej: bot przechodzi mu za plecy.
 ## 3. Krótki obrót (strzał do tyłu): bot zostaje po swojej stronie.
-## 4. Linia ognia (`player._los_state`): bot za dowódcą, wróg kilkanaście stopni wyżej — kierunek strzału przycięty do 8 stron
+## 4. Linia ognia (`bot_brain._los_state`): bot za dowódcą, wróg kilkanaście stopni wyżej — kierunek strzału przycięty do 8 stron
 ##    jest poziomy, więc kula trafia dowódcę w plecy, choć promień prosto do wroga mija mu głowę. Bot ma uznać, że kolega stoi
 ##    na linii (dziennik 1.7.399: 61 trafień bota w człowieka w jednej sesji).
 ## 5. Skradanie (opinia testera 2026-10-29): dowódca kuca, bot w skoku nie kuca — mimo to nie strzela do wroga dalej niż na
@@ -133,7 +133,7 @@ func _line_of_fire(ground: Dictionary) -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	var d := target.global_position - bot.global_position
-	var dir: Vector2 = bot._snap8(d)
+	var dir: Vector2 = bot.brain._snap8(d)
 	check("cel %.0f° wyżej: kierunek strzału bota przycięty do poziomu" % rad_to_deg(-d.angle()), dir.is_equal_approx(Vector2(1, 0)))
 	var q := PhysicsRayQueryParameters2D.create(bot.global_position + Vector2(0, -9), target.global_position + Vector2(0, -6), 1 | 2)
 	q.exclude = [bot.get_rid()]
@@ -149,11 +149,11 @@ func _line_of_fire(ground: Dictionary) -> void:
 			hits += 1
 	player.set("_kick", 0.0)
 	check("kula bota po przyciętym kierunku trafia dowódcę (%d/3)" % hits, hits > 0)
-	check("bot widzi kolegę na torze strzału", bot._los_state(target, dir) == bot.Los.TEAMMATE)
+	check("bot widzi kolegę na torze strzału", bot.brain._los_state(target, dir) == bot.brain.Los.TEAMMATE)
 	_lead(Vector2.ZERO, Vector2(1, 0), a + Vector2(10, 0))
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	check("dowódca za botem: tor strzału czysty", bot._los_state(target, dir) == bot.Los.CLEAR)
+	check("dowódca za botem: tor strzału czysty", bot.brain._los_state(target, dir) == bot.brain.Los.CLEAR)
 	target.queue_free()
 	bot.set_physics_process(true)
 
@@ -161,8 +161,8 @@ func _line_of_fire(ground: Dictionary) -> void:
 func _stealth_fire() -> void:
 	player.crouching = true
 	bot.crouching = false
-	var far_ok: bool = not bot._bot_may_fire(Vector2(60.0, 0.0))
-	var near_ok: bool = bot._bot_may_fire(Vector2(30.0, 0.0))
+	var far_ok: bool = not bot.brain._bot_may_fire(Vector2(60.0, 0.0))
+	var near_ok: bool = bot.brain._bot_may_fire(Vector2(30.0, 0.0))
 	player.crouching = false
 	check("dowódca kuca, bot w skoku: wróg 60 px — bez strzału, 30 px — obrona własna", far_ok and near_ok)
 	await get_tree().physics_frame
@@ -214,7 +214,7 @@ func _spit_dodge(ground: Dictionary) -> void:
 	await _frames(1.5, func(_t: float, _dt: float) -> void:
 		after["rev"] = maxf(float(after["rev"]), player.revive_progress))
 	check("znacznik plucia: bot schodzi (%.0f px od środka), nie podnosi pod nim (postęp %.2f), po rozbryzgu podnosi (%.2f)" % [st["far"], st["rev"], after["rev"]],
-		float(st["far"]) >= float(boss.SPIT_HIT_R) + bot.BOT_SPIT_MARGIN - 2.0 and is_zero_approx(float(st["rev"])) and float(after["rev"]) > 0.0)
+		float(st["far"]) >= float(boss.SPIT_HIT_R) + bot.brain.BOT_SPIT_MARGIN - 2.0 and is_zero_approx(float(st["rev"])) and float(after["rev"]) > 0.0)
 	player.dead = false
 	player.revive_progress = 0.0
 
