@@ -1147,10 +1147,6 @@ func fail_shift() -> void:
 func shift_complete() -> bool:
 	return NightShift.active and phase == Phase.SUCCESS and NightShift.stage >= NightShift.MISSIONS
 
-## Plansza z zasadami misji (HUD, pierwsze sekundy misji w Nocnym Dyżurze).
-func shift_banner_visible() -> bool:
-	return NightShift.active and phase == Phase.OBJECTIVE and elapsed < 9.0
-
 ## Tytuł misji w pierwszych sekundach (kampania; w Nocnym Dyżurze HUD dokłada zasady serii).
 func banner_visible() -> bool:
 	return phase == Phase.OBJECTIVE and elapsed < (9.0 if NightShift.active else 6.0)

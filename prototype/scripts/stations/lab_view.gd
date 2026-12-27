@@ -167,10 +167,6 @@ func crack_geode() -> void:
 		return
 	Scrap.request_open_geode()
 
-func _wrap(l: Label) -> void:
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = ui.COLS * ui.TILE_W - 24.0
-
 ## Tokarka: rysunek części tuszem na karcie zlecenia (szablon wg gniazda, tabliczka rysunkowa; LATHE_CLARITY_PLAN.md D3). Pieczątkę PRZYJĘTO
 ## stawia `service_view.gd` `_present_lathe` w wierszu nazwy broni.
 func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:

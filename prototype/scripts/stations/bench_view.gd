@@ -979,14 +979,6 @@ const DELTA_FIELDS := Upgrades.DELTA_FIELDS
 func _field_changes(key: String, before: RefCounted, after: RefCounted) -> Array:
 	return Upgrades.changes(key, before, after)
 
-## Wartość pola `f` definicji `d` (Upgrades.field_value).
-func _field_value(d: RefCounted, f: String) -> float:
-	return Upgrades.field_value(d, f)
-
-## Różnica z `a` do `b` jako tekst karty (Upgrades.delta_text).
-func _delta_text(how: String, a: float, b: float) -> String:
-	return Upgrades.delta_text(how, a, b)
-
 ## Główne zmiany po zamontowaniu części `id` w gnieździe `slot` broni `w` (karteczka przy części na filcu): do dwóch wierszy
 ## [parametr, różnica, ocena −1 / 0 / 1] — największy zysk i największy koszt względem obecnego montażu; [] — bez zmian w liczbach.
 func _part_delta(w: int, cur: RefCounted, slot: String, id: String) -> Array:

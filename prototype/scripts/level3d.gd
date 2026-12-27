@@ -581,7 +581,7 @@ static func _is_marker(ch: String) -> bool:
 	return not (ch == "" or ch == "." or ch == "b" or ch == "w" or ch == "i" or ch == "s" or is_solid_ch(ch) or is_platform_ch(ch))
 
 ## Czy komórka należy do słupa w widoku 3D. Poza kaflami `w` także:
-##  - znacznik z `w` nad albo pod sobą (ta sama reguła co `level.gd: _marker_back_char` w 2D) — wróg u podstawy słupa nie skraca go o kafel,
+##  - znacznik z `w` nad albo pod sobą — wróg u podstawy słupa nie skraca go o kafel,
 ##    więc słup nie wisi nad ziemią;
 ##  - kafel kładki z `w` pod sobą — słup przechodzi przez pomost (bez dziury o wysokości kafla pod deskami) albo kończy się równo z jego pokładem.
 static func is_post_cell(rows: Array, c: int, r: int) -> bool:

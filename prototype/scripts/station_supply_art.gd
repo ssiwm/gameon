@@ -28,8 +28,6 @@ const TIPS := {
 const LABEL_PAPER := Color("8f7d5a")         ## etykieta na pudełku (nocna, jak papier stanowisk)
 const WOOD := Color("3a2c1c")
 const WOOD_HI := Color("5a4630")
-const WOOD_LO := Color("1e160d")
-
 ## Pudełko amunicji na półce prasy: ciało w kolorze partii, etykieta z nazwą (krój nagłówków), pasek oznaczenia, w dolnym okienku
 ## widać naboje (ile pudełek drużyna ma przy sobie). Zastępuje miniaturę ItemIcon na kafelku, ta sama metoda `set_item`.
 class BoxFace extends ItemIcon:

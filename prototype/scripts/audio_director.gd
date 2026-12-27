@@ -70,8 +70,6 @@ const WEATHER_DUCK_PRIO := 42
 const WEATHER_DUCK_DB := -5.0
 const WEATHER_DUCK_HOLD := 0.7
 const WEATHER_UNDER_HZ := 400.0       ## pod ziemią pogoda słychać jak przez warstwę ziemi (filtr zamiast samego ściszenia)
-## Zgodność wsteczna: dawny pojedynczy bus okluzji.
-const BUS_OCCLUDED := BUS_OCC_HEAVY
 const OCC_BUSES := [BUS_OCC_LIGHT, BUS_OCC_HEAVY, BUS_OCC_BLOCKED]
 
 ## Warstwa kolizji ścian (World w main.tscn ustawia collision_layer = 1) i cała szyba okna (layers.gd SOUND).
@@ -1134,11 +1132,6 @@ func occlusion_tier(from: Vector2) -> int:
 	return tier
 
 
-## Zgodność wsteczna: czy źródło jest w ogóle zasłonięte.
-func is_occluded(from: Vector2) -> bool:
-	return occlusion_tier(from) >= 2
-
-
 ## Gdzie i przez jaki filtr zagrać źródło z `pos`: [położenie odtwarzacza: Vector2, próg okluzji: int].
 ## Źródło widoczne albo lekko zasłonięte gra ze swojego miejsca. Zasłonięte (próg ≥ 2) dostaje drogę po mapie:
 ## jeśli „dookoła” wychodzi głośniej niż „przez ścianę”, gra z pozornego położenia przy ostatnim rogu drogi.
@@ -2062,10 +2055,6 @@ static func _fade_gain(x: float) -> float:
 	if x <= 0.0:
 		return 0.0
 	return db_to_linear(MUSIC_FADE_FLOOR_DB * (1.0 - minf(x, 1.0)))
-
-
-func music_layer() -> int:
-	return _music_layer
 
 
 ## Chwilowe przyciszenie muzyki (stingery, krzyk) — wraca po `hold` sekundach.

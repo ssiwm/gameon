@@ -34,19 +34,6 @@ static var view3d: Node = null
 
 const BLOB_SCALE := 0.2
 
-## Pasek HD (zaokrąglony): tło i wypełnienie `frac` (0..1).
-static func draw_bar(ci: CanvasItem, r: Rect2, frac: float, back: Color, fill: Color) -> void:
-	var cap := r.size.y * 0.5
-	var y := r.position.y + cap
-	ci.draw_line(Vector2(r.position.x + cap, y), Vector2(r.end.x - cap, y), back, r.size.y, true)
-	ci.draw_circle(Vector2(r.position.x + cap, y), cap, back)
-	ci.draw_circle(Vector2(r.end.x - cap, y), cap, back)
-	var fw := (r.size.x - r.size.y) * clampf(frac, 0.0, 1.0)
-	if frac > 0.0:
-		ci.draw_line(Vector2(r.position.x + cap, y), Vector2(r.position.x + cap + fw, y), fill, r.size.y, true)
-		ci.draw_circle(Vector2(r.position.x + cap, y), cap, fill)
-		ci.draw_circle(Vector2(r.position.x + cap + fw, y), cap, fill)
-
 ## Miękka okrągła cząsteczka 8×8 (krew, kurz, dym, iskry w grafice HD).
 static func blob_texture() -> Texture2D:
 	if _blob == null:
@@ -336,21 +323,17 @@ static func dud(parent: Node, pos: Vector2, dir: Vector2) -> void:
 
 # ---------------------------------------------------------------- plamy
 
-## Plama krwi na najbliższej powierzchni pod punktem (rysuje Decals w level.gd).
+## Kałuża krwi w scenie 3D na najbliższej powierzchni pod punktem.
 static func splat(parent: Node, pos: Vector2, radius: float) -> void:
-	if parent == null or not parent.is_inside_tree():
+	if parent == null or not parent.is_inside_tree() or view3d == null or not is_instance_valid(view3d):
 		return
-	var lvl := parent.get_tree().get_first_node_in_group("level")
-	if lvl == null or not lvl.has_method("add_decal"):
+	var lvl := parent.get_tree().get_first_node_in_group("level") as Node2D
+	if lvl == null:
 		return
-	var space := (lvl as Node2D).get_world_2d().direct_space_state
 	var q := PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), Layers.FLOOR)
-	var hit := space.intersect_ray(q)
-	if hit.is_empty():
-		return
-	lvl.add_decal(hit["position"], radius)
-	if view3d != null and is_instance_valid(view3d):
-		view3d.call("mirror_blood", hit["position"], radius)       # kałuża krwi w scenie 3D
+	var hit := lvl.get_world_2d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		view3d.call("mirror_blood", hit["position"], radius)
 
 ## Kałuża kwasu (wybuch gniazda, nest.gd): jak `splat`, ale tylko w scenie 3D — zielona, świeci i bąbluje, szybko paruje (view3d.gd `mirror_blood` z `acid`).
 static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:

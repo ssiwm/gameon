@@ -116,7 +116,6 @@ var _guide: Control                   ## E7 (UPGRADES_CLARITY_PLAN.md P7): karta
 var fonts_raised := 0                ## STATION_UX_PLAN.md S0: ile rozmiarów fontu podniósł filtr od otwarcia (test wypisuje — nowe karty nie z 8 pt)
 var _first_act_ms := -1              ## R5: chwila pierwszej akcji (zakup, montaż, zamówienie, czyszczenie, perk, wygląd); -1 — jeszcze żadnej
 var _reach_check := false            ## pierwsza klatka po otwarciu: sprawdzić, czy gracz w ogóle stoi w zasięgu stanowiska
-const SERVICE_IDS := ["clean", "barrel", "springs"]
 const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem zajmuje najwyżej tyle szerokości ekranu (reszta — stół)
 const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
 const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed skalą): ta sama dla każdej broni, treść się w niej mieści
@@ -145,7 +144,6 @@ var _dies_list: VBoxContainer
 var _s_main: VBoxContainer            ## karta zaopatrzenia: kolumna główna
 var _s_side: VBoxContainer            ## karta zaopatrzenia: druga kolumna (prasa — porównanie i hałas)
 var _s_blast: Control                 ## pirotechnika: schemat działania w skali
-var _s_cord: Control                  ## pirotechnika: lont o długości czasu zapalnika
 var _s_icon: ItemIcon
 var _s_title: Label
 var _s_tag: Label
@@ -1323,10 +1321,6 @@ func _on_part_result(id: String, ok: bool, reason: String) -> void:
 	_v_bench._on_part_result(id, ok, reason)
 func _service_advice(w: int) -> Dictionary:
 	return StationKit.service_advice(w)
-
-## Kolor zalecenia na papierze: pilne — koszt, warto — cena, drobiazg — atrament, nic — zysk.
-static func _advice_ink(level: int) -> Color:
-	return [UiTheme.INK_GAIN, UiTheme.INK, UiTheme.INK_PRICE, UiTheme.INK_COST][clampi(level + 1, 0, 3)]
 
 func _wear_ink(wear: float) -> Color:
 	return _v_service._wear_ink(wear)

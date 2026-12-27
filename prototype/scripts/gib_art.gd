@@ -141,43 +141,6 @@ static func shard(variant: int) -> Texture2D:
 				img.set_pixel(x, y, Color(s, s, s, a))
 		return img)
 
-## Kałuża krwi na podłodze (64×20, wariant 0–3): miękki brzeg, ciemniejszy środek, wilgotny połysk i kropelki obok. Jedna tekstura na plamę zamiast ~30 kółek rysowanych
-## osobno (każdy nowy rozbryzg przerysowuje wszystkie plamy — przy walce to były tysiące wywołań rysowania na klatkę).
-static func blood_pool(variant: int) -> Texture2D:
-	return _tex("pool%d" % (variant % 4), func() -> Image:
-		var w := 64
-		var h := 20
-		var img := _img(w, h)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 1000 + variant
-		var blobs: Array = []
-		for k in 5:
-			blobs.append([rng.randf_range(-0.55, 0.55), rng.randf_range(-0.2, 0.2), rng.randf_range(0.3, 0.55)])
-		var drops: Array = []
-		for k in 4:
-			drops.append([rng.randf_range(-0.95, 0.95), rng.randf_range(-0.5, 0.4), rng.randf_range(0.04, 0.09)])
-		for y in h:
-			for x in w:
-				var px := (float(x) + 0.5) / float(w) * 2.0 - 1.0
-				var py := ((float(y) + 0.5) / float(h) * 2.0 - 1.0) * 2.4
-				var cover := 0.0
-				var depth := 0.0
-				for b in blobs:
-					var d := Vector2((px - b[0]) / b[2], (py - b[1] * 2.4) / (b[2] * 2.2)).length()
-					cover = maxf(cover, clampf((1.0 - d) / 0.35, 0.0, 1.0))
-					depth = maxf(depth, clampf(1.0 - d, 0.0, 1.0))
-				for dr in drops:
-					var dd := Vector2((px - dr[0]) / dr[2], (py - dr[1] * 2.4) / (dr[2] * 2.0)).length()
-					cover = maxf(cover, clampf((1.0 - dd) / 0.4, 0.0, 1.0))
-				if cover <= 0.0:
-					continue
-				var col := Color(0.34, 0.03, 0.05).lerp(Color(0.16, 0.01, 0.02), depth)
-				var hl := clampf(1.0 - Vector2(px + 0.18, py + 0.45).length() / 0.22, 0.0, 1.0)
-				col = col.lerp(Color(0.8, 0.28, 0.28), hl * 0.35)
-				col.a = cover * lerpf(0.55, 0.85, depth)
-				img.set_pixel(x, y, col)
-		return img)
-
 ## Sprite jednego kawałka: tekstura o szerokości `w_wp` pikseli świata (wysokość z proporcji), z tintem `tint`.
 static func sprite(tex: Texture2D, w_wp: float, tint := Color.WHITE) -> Sprite2D:
 	var sp := Sprite2D.new()

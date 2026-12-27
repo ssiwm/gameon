@@ -354,7 +354,6 @@ var _atlas_warm: OmniLight3D             ## światło z cieniem tuż przed kamer
 var _atlas_warm_frames := 0
 var _fog_top := 0                        ## pierwszy wiersz kadru gry w obrazie świata (wycinek sprite'a świata)
 var _lights := {}                        ## id światła gry (Lights.GameLight) → [światło, Light3D]
-var _frames_cache := {}
 var _proj := {}                          ## id pocisku 2D → [Node2D, Node3D proxy]
 var _props := {}                         ## id obiektu fizycznego 2D (prop.gd) → [Node2D, Node3D bryła, czy widoczny, gdzie zniknął (drzazgi do sprzątnięcia),
 var _crate_grips := {}                   ## id skrzyni 2D → [Enemy3D Wołka, postęp zapowiedzi 0..1, id wroga 2D] (WOLEK_PLAN.md W5: wizualne podniesienie bez duplikatu)
@@ -4514,7 +4513,6 @@ const GUN_DIR := "res://art/char3d/"
 
 const RACK_SCALE := 0.42                    ## stojak w 3D względem sprite'a 2D (48 × 36 px to prawie 4 m szerokości): deska ok. 1,6 m — pod broń w naturalnej długości
 const RACK_UP_PX := 9.0                     ## dół stojaka nad podłogą [px świata]
-const RACK_Z := -1.80                       ## oś stojaka: plecy deski przy ścianie tła
 const RACK_SHELF_PX := 5.3                  ## góra półki w jednostkach modelu stojaka
 const LOOT_MIN_M := 0.35                    ## m: najkrótsza broń leżąca na ziemi (P-83 ma 0,19 m — w naturalnej skali ginąłby pod stopami)
 const MAG_LOOT_K := 1.6                     ## upuszczony magazynek (pickup „mag”, podzespół `__mag` modelu broni): ×1,6 naturalnej — czytelny przy stopach
@@ -6827,18 +6825,6 @@ func _draw_leech_spit_mark(mark: ImmediateMesh, sm: Vector2, base: Vector3, hit_
 			mark.surface_set_color(Color(acid, 0.16))
 			mark.surface_add_vertex(head + radial * hit_r * 0.16 + Vector3.UP * 0.13)
 	mark.surface_end()
-
-## Pierścień na wodzie w płaszczyźnie XZ, spłaszczony w głąb.
-func _water_ring(im: ImmediateMesh, c: Vector3, r: float, w: float, col: Color) -> void:
-	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in 33:
-		var a := TAU * float(i) / 32.0
-		var d := Vector3(cos(a), 0.0, sin(a) * 0.55)
-		im.surface_set_color(col)
-		im.surface_add_vertex(c + d * (r - w))
-		im.surface_set_color(col)
-		im.surface_add_vertex(c + d * (r + w))
-	im.surface_end()
 
 ## Efekty Pijawki w scenie 3D: znacznik lądowania kwasu tutaj, a cała woda (kręgi, sylwetka, pluski, fala, mokry ślad) w `leech_water.gd`
 ## ze stanu `leech.gd: fx_state`.

@@ -22,12 +22,6 @@ static func total_time() -> float:
 		t += float(e["time"])
 	return t
 
-static func total_scrap() -> int:
-	var n := 0
-	for e in entries:
-		n += int(e.get("scrap", 0))
-	return n
-
 static func total_downs() -> int:
 	var n := 0
 	for e in entries:

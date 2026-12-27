@@ -266,15 +266,6 @@ static func attach(host: Node2D, sheet: String) -> Array:
 	host.add_child(body)
 	return [body, null, null]
 
-static var _sil_mat: CanvasItemMaterial
-
-static func silhouette_material() -> CanvasItemMaterial:
-	if _sil_mat == null:
-		_sil_mat = CanvasItemMaterial.new()
-		_sil_mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
-		_sil_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	return _sil_mat
-
 ## Animacja, która istnieje w arkuszu: brakującą „walk"/„run" zastępuje druga (np. Skoczek ma tylko „run"), resztę „idle" — zamiast błędu
 ## „There is no animation with name" co klatkę.
 static func _resolve_anim(body: AnimatedSprite2D, anim: String) -> String:

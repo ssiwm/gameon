@@ -39,7 +39,6 @@ var press_tall := 0.0                    ## największa wysokość treści karty
 const PRESS_BARS := 3                    ## D4: najwyżej tyle słupków „zwykły → ten nabój”
 # PYRO_CLARITY_PLAN.md P1: stół pirotechniczny jak prasa — zakładki grup nad tą samą kartką, wiersz na przedmiot, zapalnik jednym wierszem
 var pyro_tabs: HFlowContainer            ## zakładki teczki: granaty, ładunki, 40 mm (D1–D2)
-var pyro_fuse: HBoxContainer             ## D4: „ZAPALNIK (DRUŻYNA)” i trzy czasy
 ## Grupy stołu pirotechnicznego w kolejności zakładek: [id, napis zakładki]; rodzaj trafia do grupy wg `pyro_group`
 const PYRO_GROUPS := [["grenades", "GRENADES"], ["charges", "CHARGES"], ["40mm", "40 MM"]]
 

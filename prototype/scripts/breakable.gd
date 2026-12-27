@@ -653,11 +653,6 @@ func reset_damage(data: PackedFloat32Array, frac: float, hl: Variant = null, b :
 		_holes_changed()
 	queue_redraw()
 
-## Nowa wytrzymałość (ułamek), plamy zostają — przegroda bez pasów (barykada z desek idzie przez `set_bands`).
-func set_hp_frac(frac: float) -> void:
-	hp = max_hp() * clampf(frac, 0.0, 1.0)
-	queue_redraw()
-
 ## Ile z `n` desek stoi (widok 3D barykady): nadłamana deska dalej wisi.
 func boards(n: int) -> int:
 	if uses_bands() and bands.size() == rows:

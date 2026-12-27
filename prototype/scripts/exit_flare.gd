@@ -15,7 +15,6 @@ const ItemsHd := preload("res://scripts/items_hd.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 
 const STAKE_X := [-34.0, -24.0, -13.0, 13.0, 24.0, 34.0]      ## położenia kołków na granicy strefy (px od flary; EXIT_RADIUS_X = 34)
-const SHAFT_H := 112.0
 const LOOP_ID := "exit_flare"
 
 var _m: Node2D                       ## misja

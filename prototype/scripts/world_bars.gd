@@ -302,9 +302,6 @@ func _text(pos: Vector2, txt: String, size: float, col: Color, center: bool) -> 
 	draw_string(_font, Vector2(x, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER if center else HORIZONTAL_ALIGNMENT_LEFT, 800.0 if center else -1.0, FONT_BASE, col)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
-func _text_w(txt: String, size: float) -> float:
-	return _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_BASE).x * size / float(FONT_BASE)
-
 ## Powalony gracz: imię, odliczanie (wykrwawianie / porwanie) i pasek podnoszenia — nad punktem stóp, miary w px świata. Wszystko stoi nad
 ## znacznikiem [E] (interact_mark.gd: krążek z paskiem sięga 17 px nad stopy). Kto sam podnosi (`mine`), widzi postęp na znaczniku, więc paska
 ## tu nie ma; tak samo przy Mimiku, który udaje powalonego.

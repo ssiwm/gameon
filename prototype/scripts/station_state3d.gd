@@ -225,10 +225,6 @@ func worker() -> Node2D:
 			return p as Node2D
 	return null
 
-## Klucz broni i jej części w rękach gracza `p` (replikowane `weapon` i `fits`) — [klucz, ids] albo [] dla broni białej i bez modelu.
-static func worker_gun(p: Node2D) -> Array:
-	return gun_of(p, int(p.get("weapon")))
-
 ## Klucz broni `w` gracza `p` i jej części — [klucz, ids] albo []. `melee` — także broń biała (ława ARMS, BENCH_WORLD_PLAN.md B1).
 static func gun_of(p: Node2D, w: int, melee := false) -> Array:
 	if not Weapons.is_valid(w) or (Weapons.def(w).is_melee() and not melee):

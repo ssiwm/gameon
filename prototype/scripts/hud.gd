@@ -60,19 +60,13 @@ const WORKSHOP_PROMPT := "hud.action.workshop"
 const TOOL_PRIO := 30             ## waga opisu wybranego narzędzia w pasku akcji: poniżej komunikatu ładowarki (charger.gd, 40)
 const TOAST_S := 9.0               ## s, przez które opis celu jest widoczny po zmianie celu / fazy (potem gaśnie; F1 przywołuje)
 const TOAST_LEVEL_MAX := 2           ## pasek sterowania pokazuje się sam tylko początkującym (poziom profilu do tego)
-const NOISE_COL_CALM := Color(0.62, 0.72, 0.78)
 const OBJ_W := 405.0             ## szerokość treści karty celu (zawijanie)
 const SESSION_W := 152.0         ## szerokość bloku „sesja + zegar" w prawym górnym rogu
-const WARN_Y := 0.255            ## wysokość ostrzeżenia nad środkiem ekranu (ułamek wysokości; 92/360)
-const CENTER_Y := 0.39           ## napis „SQUAD DOWN" (140/360)
 const BRIEF_ROWS := 5             ## ile wierszy zagrożeń pokazuje odprawa (reszta: „+N more")
-const PROMPT_Y := 0.76           ## pasek kontekstowy — nad paskiem broni (dół, środek)
 ## Układ wzorowany na koop-strzelankach (Left 4 Dead, Deep Rock Galactic, Helldivers): drużyna i zdrowie w lewym dolnym
 ## rogu (własny wiersz na górze, koledzy pod nim), broń i zasoby w płaskim pasku na środku dołu, a w lewym górnym tylko miernik hałasu.
 const BOTTOM_PAD := 27.0         ## odstęp kart dolnych od krawędzi (nad paskiem sterowania)
-const SQUAD_W := 150.0
 const ROW_H := 68.0              ## dolny rząd: karty drużyny i ekwipunku (jednostki logiczne); pasek broni jest niższy (własna wysokość)
-const TOP_H := 55.0              ## górny rząd: hałas, cel i RUN mają wspólną wysokość (dolne krawędzie się pokrywają)
 ## Kolory slotów = kolory kurtek sprite'ów graczy (bake_sprites.PLAYER_VARIANTS).
 const SLOT_COLORS := [Color(0.91, 0.62, 0.22), Color(0.25, 0.72, 0.85), Color(0.86, 0.28, 0.36), Color(0.45, 0.80, 0.30)]
 const DIG_SEEN_R := 220.0          ## px: tak blisko wejścia strefy wydobycia (i bez ściany na linii wzroku) lokalny gracz „zauważa” jej znak (K5)

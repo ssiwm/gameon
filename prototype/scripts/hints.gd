@@ -63,7 +63,6 @@ var _gap := 1.5                      ## odliczanie do następnej
 var _dark_idle := 0.0
 var _collect_left := 0.0
 var _session := 0.0
-var _noise_seen := 0.0
 var _queued := {}                    ## id → true (warunek spełniony, czeka na swoją kolej)
 
 func reset() -> void:

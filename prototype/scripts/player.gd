@@ -273,7 +273,6 @@ var _run_vx := 0.0              ## składowa ruchu z wejścia (bez odrzutu)
 ## wylicza ją z replikowanej prędkości — działa też dla zdalnych i bota).
 var squash := Vector2.ONE
 var _prev_vy := 0.0
-var _prev_floor_y := 0.0
 var _splash_t := 0.0
 var _spr: Array = []            ## [ciało, glow] — AnimatedSprite2D (sprites.gd)
 var c3d: Node2D                 ## postać 3D (char3d.gd) zamiast _spr, gdy Sprites.char3d (dev)

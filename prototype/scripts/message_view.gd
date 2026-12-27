@@ -20,8 +20,6 @@ const HEAD_FS := 11                    ## nagłówek toastu (krój nagłówków,
 const GAP := 7.0
 const POP_S := 0.18                    ## wejście kafelka „stamp” (skala 1,25 → 1)
 const BG_A := 0.95
-const XP_LEDS := 10
-
 var obj_bottom := 70.0                 ## dolna krawędź karty celu [jednostki logiczne HUD]
 var run_bottom := 70.0                 ## dolna krawędź karty RUN (prawy górny róg)
 var noise_bottom := 60.0               ## dolna krawędź karty hałasu (lewy górny róg)
