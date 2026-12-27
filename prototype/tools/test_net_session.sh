@@ -39,7 +39,7 @@
 # 19. Dołączanie w trakcie misji (tools/test_late_net.gd, audyt 2026-12-25): generator, sejf, drezyna, znajdźki, mina, ogień, dym i flara jak u hosta,
 #     Trzoski Pijawki, a kto wszedł po misji, widzi raport, ale nie ma jej w swoim dzienniku.
 # 20. Ruch sieci hosta (tools/net_traffic.sh, audyt 2026-12-25): kb/s do klienta na 1.2 w spokoju i w walce poniżej limitu, zasada odstępów
-#     net_rest.gd — zmiana od razu, 3 powtórzenia, potem coraz rzadziej, a nowy gracz dostaje stan bez czekania.
+#     net_rest.gd — zmiana od razu, 3 powtórzenia, potem coraz rzadziej.
 # 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
 #     klienta i dołączającego, a po wyjściu klienta ćmy odlatują.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.

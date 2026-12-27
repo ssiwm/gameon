@@ -2050,6 +2050,20 @@ func _fell(state: Array) -> void:
 	_dead_t = float(state[STATE_T])
 	callv("_sync", state)
 
+## Serwer: stan żywego dla gracza, który właśnie wczytał mapę (level.gd `send_rest_to`); martwi idą osobno (`fallen_state`).
+func rest_state() -> Array:
+	return _state() if alive else []
+
+## Klient: ten stan. Nowszy niż to, co już doszło, stawia wroga od razu na miejscu — bez drogi z bufora i bez wpływu na zegar obrazu, bo pakiet
+## z potwierdzeniem mógł dojść z opóźnieniem.
+func take_rest(state: Array) -> void:
+	var t := float(state[STATE_T])
+	if t <= maxf(_live_t, _dead_t):
+		return
+	_live_t = t
+	state[STATE_T] = -1.0
+	callv("_sync", state)
+
 ## Serwer: stan martwego dla dołączającego (level.gd `send_walls_to`).
 func fallen_state() -> Array:
 	return _state()

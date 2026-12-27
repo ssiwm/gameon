@@ -219,7 +219,7 @@ func _host() -> void:
 	root.multiplayer.multiplayer_peer.close()
 	quit(0 if ok else 1)
 
-## Zasada net_rest.gd: zmiana od razu, 3 powtórzenia, potem coraz rzadziej; NAN w stanie nie jest zmianą, a nowy gracz dostaje stan bez czekania.
+## Zasada net_rest.gd: zmiana od razu, 3 powtórzenia, potem coraz rzadziej; NAN w stanie nie jest zmianą.
 func _rest_rules() -> void:
 	var r := NetRest.new()
 	var sent: Array[int] = []
@@ -230,8 +230,6 @@ func _rest_rules() -> void:
 	_check(str(sent.slice(0, 4)) == str([0, 1, 2, 3]), "stan i 3 powtórzenia: %s" % str(sent))
 	_check(sent.size() in [5, 6] and sent[4] - 3 >= 41 and sent[4] - 3 <= 61, "w spoczynku pierwsza paczka po 0,7–1 s, następna później: %s" % str(sent))
 	_check(sent.size() < 6 or sent[5] - sent[4] >= 83, "drugi odstęp dwa razy dłuższy: %s" % str(sent))
-	NetRest.refresh()
-	_check(r.due([Vector2(5, 5), NAN]) and not r.due([Vector2(5, 5), NAN]), "nowy gracz: stan od razu, raz")
 	_check(r.due([Vector2(6, 5), NAN]) and r.due([Vector2(6, 5), NAN]), "zmiana wychodzi od razu i się powtarza")
 
 func _check(ok: bool, label: String) -> void:
