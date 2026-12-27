@@ -545,6 +545,8 @@ scripts/
   dev/              # tryb deweloperski, wczytywany tylko z flagą: dev_cmdline.gd (spis flag), dev_net.gd (testy sieci), dev_play.gd (testy rozgrywki),
                     #   dev_maps.gd (--maptest, --gentest), dev_perf.gd (--perf), dev_shots.gd (--shot)
   view3d.gd         # widok 3D świata: dwa viewporty, kamera, postacie, światła i wszystko, co odzwierciedla symulację 2D
+  view3d_*.gd       # części widoku jako węzły-dzieci, wspólny stan czytają przez `_view`: dig (wydobycie), marks (ślady i łuski), weather (pogoda),
+                    #   hub (kryjówka), rubble (przegrody i gruz); z zewnątrz np. `Vfx.view3d.marks3d.mark_hit(…)`
   level3d.gd        # bryła mapy z siatki kafli; materiały i części obok: rockmat3d.gd (skała, beton, grunt), timber3d.gd (dachy, wiaty, belki),
                     #   deck3d.gd (kładki i ich podparcie), shell3d.gd (przekrój przed graczem, bryły budynków), liquid3d.gd (woda, olej, błoto),
                     #   wetland3d.gd (plamy, bagno, trzcina), forest3d.gd (las), decal3d.gd (napisy, zacieki), atmos3d.gd (mgła, niebo, środowisko)

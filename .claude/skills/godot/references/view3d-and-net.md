@@ -7,6 +7,7 @@ Referencja dla skilla `godot`. Czytaj przy zmianach w `view3d.gd`, `level3d.gd`,
 - **Dwa SubViewporty współdzielące jeden `World3D`**:
   - `_vp_bg` (warstwa renderu 1, `z_index = -60`): teren z `level3d.gd` (materiały i części w osobnych plikach: `rockmat3d.gd`, `timber3d.gd`, `deck3d.gd`, `shell3d.gd`, `liquid3d.gd`, `wetland3d.gd`, `forest3d.gd`, `decal3d.gd`, `atmos3d.gd`), budynki (`building3d.gd`), las i pierwszy plan (`front3d.gd`), niebo, mgła, światła, wrogowie (`enemy3d.gd`), zwłoki (`corpse3d.gd`), strefy wydobycia (`dig_entrance3d.gd`).
   - `_vp_fg` (warstwa renderu 2, `z_index = +1`): modele graczy (`char3d.gd`) i ich broń, przy wspólnym oświetleniu i cieniach ze światem (kopie „tylko cień” w warstwie świata — test `tools/test_shadow_casts.gd`).
+- Części widoku w osobnych plikach (`view3d_dig.gd`, `view3d_marks.gd`, `view3d_weather.gd`, `view3d_hub.gd`, `view3d_rubble.gd`) to węzły-dzieci: wspólny stan czytają przez `_view`, a woła się je przez pola `dig3d`, `marks3d`, `weather3d`, `hub3d`, `rubble3d`.
 - Kamera 3D jest dopasowana do `Camera2D` tak, by płaszczyzna `z = 0` odpowiadała współrzędnym 2D (celowanie myszą i kolizje zostają 2D).
 - **Ważne przy usuwaniu podglądów 3D** (np. `char3d.gd` w trybie preview): przy `NOTIFICATION_PREDELETE` odepnij tekstury SubViewportów od sprite'a / `CanvasTexture` zanim Godot zwolni SubViewport — inaczej RenderingDevice wypisuje wycieki RID przy wyjściu (kontrola: `tools/shutdown_render_qa.gd`).
 
