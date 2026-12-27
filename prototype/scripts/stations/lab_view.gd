@@ -15,9 +15,10 @@ const StationShot := preload("res://scripts/station_shot.gd")
 const StripView := preload("res://scripts/strip_view.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
-const LATHE_STATS := 3                   ## tokarka: tyle wierszy „teraz → po” na karcie zlecenia
+const LATHE_STATS := 3                   ## tokarka i pracownia: tyle wierszy tabeli przy części bez podglądu (bench_view.gd `_refresh_detail`)
 ## Dedykowane linijki akt Lab 3 (LORE.md §8.4): klucz broni → klucz tłumaczenia (font whisper_font — bez cyrylicy).
 const LAB_FILES := {
 	"lr7": "File LR-7 · recovered from █ — do not point beam at █.",
@@ -32,6 +33,7 @@ const LAB_FILES := {
 ## zlecenia (station_state3d.gd `lathe_anchors`). Nakładka pełnego ekranu jak etykiety konserwacji (K5) i zaopatrzenia (Z5).
 var lathe_labels: Control
 var lathe_btns: Array = []               ## [Button, klucz punktu: "chuck" albo indeks wałka]
+var _label_rows: RowPool
 var _lathe_sig := ""
 var _lathe_lines: Array = []
 
@@ -99,19 +101,10 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	if not (lab or lathe):
 		return
 	if lab:
-		for c in ui._d_tiers.get_children():                 # spis części dziennika maszynopisem (E4)
-			(c as Control).add_theme_font_override("font", UiTheme.whisper_font())
 		(ui._redacted as LabArt.Redacted).text = tr(String(LAB_FILES[key])) if LAB_FILES.has(key) else (tr("File %s · recovered from █ — do not point at █.") % String(base.name))
 		ui._redacted.queue_redraw()
 	else:
 		_dress_lathe(w, o, key, part)
-	# L2 / D4: „teraz → po” to słupki (bench_view.gd `_lathe_bars`); bez podglądu (część już zamontowana) tabela — trzy pierwsze wiersze,
-	# żeby karta mieściła się bez przewijania; pełne porównanie zostaje na ławie
-	if ui._d_stats.columns > 1:
-		var cells: Array = ui._d_stats.get_children()
-		for i in range(ui._d_stats.columns * LATHE_STATS, cells.size()):
-			ui._d_stats.remove_child(cells[i])
-			cells[i].free()
 
 ## Kolejność karty zlecenia tokarki (LATHE_CLARITY_PLAN.md L2): nazwa broni, wiersze części, rysunek wybranej, droga i zdanie, „teraz → po”,
 ## opis, przycisk. Pracownia (LAB_CLARITY_PLAN.md P1): nazwa broni, linijka akt, wiersze części, droga na korku, zdanie, słupki, opis, geody.
@@ -236,31 +229,51 @@ func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 		ck.step = step
 		ck.busy = busy
 		ck.queue_redraw()
-		var nl = Widgets.Pen.hand(note, 10)                      # dziennik: wniosek odręcznie (E4)
-		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		nl.custom_minimum_size.x = ui.DETAIL_W
-		ui._d_panel.add_child(nl)
-		return
-	var row = HBoxContainer.new()
+	else:
+		_fill_steps(step, busy)
+	(ui._v_bench.panel_rows.take(&"note", _new_note) as Label).text = note      # wniosek odręcznie (E4, L2): jedno zdanie, co teraz
+
+func _new_note() -> Label:
+	var l := Widgets.Pen.hand("", 10)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = ui.DETAIL_W
+	return l
+
+static var _step_boxes := {}                                 ## bieżący krok → tło, wspólne dla wszystkich kroków drogi
+
+## Droga części jednym wierszem (tokarka): kroki zrobione zielone, bieżący na pasku lampy.
+func _fill_steps(step: int, busy: bool) -> void:
+	var row: Control = ui._v_bench.panel_rows.take(&"steps", _new_steps)
+	var cells: Array = row.get_meta("cells")
+	for i in cells.size():
+		var here := i == step
+		if not _step_boxes.has(here):
+			var box := StyleBoxFlat.new()
+			box.bg_color = UiTheme.PAPER_SEL if here else Color(0, 0, 0, 0)
+			box.set_content_margin_all(1)
+			box.content_margin_left = 3
+			box.content_margin_right = 3
+			_step_boxes[here] = box
+		var cell: PanelContainer = cells[i]
+		if cell.get_theme_stylebox("panel") != _step_boxes[here]:
+			cell.add_theme_stylebox_override("panel", _step_boxes[here])
+		var l: Label = cell.get_child(0)
+		l.text = tr(ui.LAB_STEPS[i]) + ("…" if busy and here else "")
+		Widgets.Pen.tint(l, UiTheme.INK_GAIN if i < step else (UiTheme.INK if here else UiTheme.INK_MUTED))
+
+func _new_steps() -> HBoxContainer:
+	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 3)
+	var cells: Array = []
 	for i in ui.LAB_STEPS.size():
 		if i > 0:
 			row.add_child(UiTheme.ink("›", 8, UiTheme.INK_MUTED))
-		var done = i < step
-		var cell = PanelContainer.new()
-		var box = StyleBoxFlat.new()
-		box.bg_color = UiTheme.PAPER_SEL if i == step else Color(0, 0, 0, 0)
-		box.set_content_margin_all(1)
-		box.content_margin_left = 3
-		box.content_margin_right = 3
-		cell.add_theme_stylebox_override("panel", box)
-		cell.add_child(UiTheme.ink(tr(ui.LAB_STEPS[i]) + ("…" if busy and i == step else ""), 8, UiTheme.INK_GAIN if done else (UiTheme.INK if i == step else UiTheme.INK_MUTED)))
+		var cell := PanelContainer.new()
+		cell.add_child(UiTheme.ink("", 8))
 		row.add_child(cell)
-	ui._d_panel.add_child(row)
-	var l = Widgets.Pen.hand(note, 10) if ui._mode == "lathe" else UiTheme.ink(note, 8)      # L2: tokarka — jedno zdanie odręcznie, co teraz
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = ui.DETAIL_W
-	ui._d_panel.add_child(l)
+		cells.append(cell)
+	row.set_meta("cells", cells)
+	return row
 
 ## „1 próbka” / „3 próbki” (badania kosztują 1–2 próbki).
 func _samples_text(n: int) -> String:
@@ -368,6 +381,7 @@ func build_lathe_labels() -> void:
 		for l: Array in _lathe_lines:
 			Widgets.draw_label_line(lathe_labels, l[0], l[1]))
 	ui.add_child(lathe_labels)
+	_label_rows = RowPool.new(lathe_labels)
 
 ## Część pod kursorem karty tokarki ("" — szlifierka albo brak).
 func _lathe_pick() -> String:
@@ -402,16 +416,20 @@ func sync_lathe_labels() -> void:
 		str(Scrap.deliveries) if press else ""]
 	if sig != _lathe_sig:
 		_lathe_sig = sig
-		for e in lathe_btns:
-			(e[0] as Node).queue_free()
 		lathe_btns.clear()
+		_label_rows.begin()
 		if lab:
 			_lab_build()
 		elif press:
 			_press_build()
 		else:
 			_lathe_build(gk)
+		_label_rows.end()
 	_lathe_place(anchors)
+
+## Etykieta nad punktem `at` (nazwa punktu albo numer części, pudełka — `anchors` stanu stanowiska).
+func _label(at: Variant, text: String, lit := false, pick := Callable(), alert := false) -> void:
+	lathe_btns.append([Widgets.put_label(_label_rows, text, lit, pick, alert), at])
 
 ## Część spod kursora karty pracowni, której jeszcze nie ma (bez badania, schematu, zlecenia i wykonania) — "" inaczej.
 func _lab_pick() -> String:
@@ -436,13 +454,7 @@ func _press_pick() -> String:
 ## `press_items` w station_state3d.gd); wybrana na karcie w kolorze lampy, klik wybiera wiersz.
 func _press_build() -> void:
 	var sel := _press_sel()
-	var head := Button.new()
-	head.focus_mode = Control.FOCUS_NONE
-	head.text = tr("PRESS %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS]
-	Widgets.world_label(head, false)
-	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-	lathe_labels.add_child(head)
-	lathe_btns.append([head, "press"])
+	_label("press", tr("PRESS %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS])
 	var items: Array = []                                   # [rodzaj, liczba naboi do odbioru; 0 — partia w prasie]
 	for k in Scrap.orders:
 		items.append([String(k), 0])
@@ -455,73 +467,28 @@ func _press_build() -> void:
 	for i in items.size():
 		var k := String(items[i][0])
 		var nm := String(Throwables.KINDS[k]["name"])
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.text = tr("%s · collect %d rounds") % [nm, int(items[i][1])] if int(items[i][1]) > 0 else tr("%s · after the mission") % nm
-		Widgets.world_label(b, k == sel)
-		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-		b.pressed.connect(ui._select_supply.bind(all.find(k)))
-		lathe_labels.add_child(b)
-		lathe_btns.append([b, i])
+		_label(i, tr("%s · collect %d rounds") % [nm, int(items[i][1])] if int(items[i][1]) > 0 else tr("%s · after the mission") % nm,
+			k == sel, ui._select_supply.bind(all.find(k)))
 
 ## P3–P4: etykiety pracowni — próbki nad słojami, zajęte stanowiska nad tacą, każda badana część z terminem.
 func _lab_build() -> void:
 	var pick := _lathe_pick()
-	var sb := Button.new()
-	sb.focus_mode = Control.FOCUS_NONE
-	sb.text = tr("SAMPLES %d") % Scrap.samples
-	Widgets.world_label(sb, false)
-	sb.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-	lathe_labels.add_child(sb)
-	lathe_btns.append([sb, "jars"])
-	var head := Button.new()
-	head.focus_mode = Control.FOCUS_NONE
-	head.text = tr("LAB %d / %d") % [Scrap.research.size(), Scrap.LAB_SLOTS]
-	Widgets.world_label(head, false)
-	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-	lathe_labels.add_child(head)
-	lathe_btns.append([head, "tray"])
+	_label("jars", tr("SAMPLES %d") % Scrap.samples)
+	_label("tray", tr("LAB %d / %d") % [Scrap.research.size(), Scrap.LAB_SLOTS])
 	for i in Scrap.research.size():
 		var id := String(Scrap.research[i])
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.text = tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id)))
-		Widgets.world_label(b, id == pick)
-		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-		b.pressed.connect(_pick_lathe_job.bind(id))
-		lathe_labels.add_child(b)
-		lathe_btns.append([b, i])
+		_label(i, tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id))), id == pick, _pick_lathe_job.bind(id))
 
 ## L3–L4: etykiety — szlifierka: ostrze wybranej broni nad tarczą (czerwona kropka, gdy tępe); tokarka: zajęte pozycje i zlecenia.
 func _lathe_build(gk: String) -> void:
 	var pick := _lathe_pick()
 	if gk != "":
-		var eb := Button.new()
-		eb.focus_mode = Control.FOCUS_NONE
-		eb.text = "%s  %d%%" % [tr("EDGE"), int(Profile.edge_of(gk))]
-		Widgets.world_label(eb, true)
-		eb.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-		Widgets.label_dot(eb, Profile.sharpen_time(gk) > 0.0)
-		lathe_labels.add_child(eb)
-		lathe_btns.append([eb, "wheel"])
+		_label("wheel", "%s  %d%%" % [tr("EDGE"), int(Profile.edge_of(gk))], true, Callable(), Profile.sharpen_time(gk) > 0.0)
 		return
-	var head := Button.new()
-	head.focus_mode = Control.FOCUS_NONE
-	head.text = tr("LATHE %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS]
-	Widgets.world_label(head, false)
-	head.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-	lathe_labels.add_child(head)
-	lathe_btns.append([head, "chuck"])
+	_label("chuck", tr("LATHE %d / %d") % [Scrap.lathe.size(), Scrap.LATHE_SLOTS])
 	for i in Scrap.lathe.size():
 		var id := String(Scrap.lathe[i])
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.text = tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id)))
-		Widgets.world_label(b, id == pick)
-		b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-		b.pressed.connect(_pick_lathe_job.bind(id))
-		lathe_labels.add_child(b)
-		lathe_btns.append([b, i])
+		_label(i, tr("%s · after the mission") % tr(String(Parts.get_part(id).get("name", id))), id == pick, _pick_lathe_job.bind(id))
 
 ## Rząd etykiet nad punktami w świecie (jak etykiety konserwacji K5): bez nachodzenia, w pasie obok karty, linie do punktów.
 func _lathe_place(anchors: Dictionary) -> void:
@@ -550,8 +517,7 @@ func _lathe_place(anchors: Dictionary) -> void:
 	for it in items:
 		var b: Button = it["b"]
 		b.size = b.get_combined_minimum_size()
-		if b.has_node("AlertDot"):
-			Widgets.label_dot(b, b.get_node("AlertDot").visible)     # kropka na prawym górnym rogu po zmianie rozmiaru
+		Widgets.label_dot(b, Widgets.has_dot(b))                 # kropka na prawym górnym rogu po zmianie rozmiaru
 		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), 8.0, maxf(8.0, right - b.size.x))
 		b.position = Vector2(x, y)
 		prev = x + b.size.x

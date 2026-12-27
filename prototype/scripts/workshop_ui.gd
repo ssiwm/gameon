@@ -85,7 +85,6 @@ const PaperBar := Widgets.PaperBar
 const NewDot := Widgets.NewDot
 const CardTile := Widgets.CardTile
 const Tile := Widgets.Tile
-const ServiceMarks := Widgets.ServiceMarks
 const StockBar := Widgets.StockBar
 const LevelBar := Widgets.LevelBar
 const LookView := Widgets.LookView
@@ -140,20 +139,16 @@ var _crate: PanelContainer            ## stół pirotechniczny: skrzynia z przeg
 var _crate_grid: GridContainer
 var _lid: PanelContainer              ## ramka karty zaopatrzenia (wieko skrzyni przy pirotechnice)
 var _sup_paper: PanelContainer
-var _dies: PanelContainer             ## prasa: matryce — miejsca na partie
-var _dies_list: VBoxContainer
 var _s_main: VBoxContainer            ## karta zaopatrzenia: kolumna główna
 var _s_side: VBoxContainer            ## karta zaopatrzenia: druga kolumna (prasa — porównanie i hałas)
 var _s_blast: Control                 ## pirotechnika: schemat działania w skali
 var _s_icon: ItemIcon
 var _s_title: Label
 var _s_tag: Label
-var _s_stats: GridContainer
 var _s_text: Label
 var _sup_note: Label                  ## podpowiedź pod siatką zaopatrzenia ławy: gdzie kupić granaty, miny i amunicję
 var _s_fuse: VBoxContainer            ## stół pirotechniczny: przełącznik krótki / średni / długi zapalnik (ustawienie drużyny)
 var _s_cmp: VBoxContainer             ## prasa: porównanie naboju z nabojem zwykłym
-var _s_queue: VBoxContainer           ## prasa: miejsca na partie (Scrap.PRESS_SLOTS)
 var _page_btns: Array[Button] = []
 var _look_body: HBoxContainer
 var _look_sel := 0
@@ -515,14 +510,8 @@ func _set_fuse(k: String, ni: int) -> void:
 	_v_supply._set_fuse(k, ni)
 func _fill_fuse(k: String) -> void:
 	_v_supply._fill_fuse(k)
-func _fill_ammo_cmp(k: String) -> void:
-	_v_supply._fill_ammo_cmp(k)
 func _ammo_rows(k: String) -> Array:
 	return _v_supply._ammo_rows(k)
-func _fill_press_queue() -> void:
-	_v_supply._fill_press_queue()
-func _fill_dies() -> void:
-	_v_supply._fill_dies()
 
 # ---------------------------------------------------------------- przekazane do stations/card_fx.gd
 
@@ -544,11 +533,12 @@ func _sup_price(k: String) -> int:
 
 ## Rodzaje do kupienia (z ceną) w kolejności karuzeli: przedmioty, potem amunicja specjalna.
 func _supply_kinds() -> Array:
-	var out: Array = []
-	for k in Throwables.SHOP_ORDER:
-		if Throwables.price_of(String(k)) > 0:
-			out.append(k)
-	return out
+	if _for_sale.is_empty():
+		_for_sale.assign(Throwables.SHOP_ORDER.filter(func(k: String) -> bool: return Throwables.price_of(k) > 0))
+		_for_sale.make_read_only()
+	return _for_sale
+
+static var _for_sale: Array = []             ## wynik `_supply_kinds`: dane stałe, a karta prasy pytała o nie setki razy na krok
 
 func _set_page(p: int) -> void:
 	if _mode == "lathe" and p != 4:
@@ -691,8 +681,6 @@ func _first_part_opt() -> int:
 	return _v_bench._first_part_opt()
 func _save_preset() -> void:
 	_v_bench._save_preset()
-func _refresh_tile(t: Tile, selected: bool) -> void:
-	_v_bench._refresh_tile(t, selected)
 func _refresh_detail(w: int) -> void:
 	_v_bench._refresh_detail(w)
 func _pick_slot(slot: String) -> void:
@@ -1485,7 +1473,9 @@ func _refresh_body() -> void:
 	_hint.custom_minimum_size.x = 460.0 if _head2.visible or (_mode in ["service", "lab"] and _page == 0) or _mode in ["press", "pyro", "locker"] or _page == 4 else 606.0
 	_workbench.stage.set_rendering(immersive and not _workbench.world)
 	_hint.text = StationKit.tape_text(_controls_hint())
-	_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
+	if _card.get_meta(&"clipboard", not _clipboard()) != _clipboard():      # nowe tło przelicza całą kartę, także takie samo
+		_card.set_meta(&"clipboard", _clipboard())
+		_card.add_theme_stylebox_override("panel", Widgets.clipboard_box() if _clipboard() else UiTheme.station_box())
 	if _drum_plate.plated != _clipboard():
 		_drum_plate.plated = _clipboard()
 	_drum_plate.visible = _scrap_shown()                      # S3.2: zakładka SZLIFIERKA zmienia się bez ponownego otwarcia
@@ -1518,10 +1508,9 @@ func _refresh_body() -> void:
 	var arms := _arms_list()
 	if not arms.is_empty() and not arms.has(_sel):
 		_sel = _initial_selection()
-	if not immersive:                                        # ława ma własny stojak w `_workbench`, siatka kafli jest wtedy schowana
+	if not immersive:                                        # ława ma własny stojak w `_workbench`
 		for i in _tiles.size():
 			(_tiles[i] as Tile).visible = arms.has(i)
-			_refresh_tile(_tiles[i] as Tile, i == _sel)
 	_refresh_detail(int(LIST[_sel]))
 
 func _refresh_supplies() -> void:

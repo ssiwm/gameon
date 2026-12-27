@@ -1588,7 +1588,7 @@ func _ui() -> void:
 	var sv = ui._v_supply
 	check("prasa (P1, D1): karta stałej szerokości z boku, kartka zamiast regału, matryc i wskaźnika hałasu",
 		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and sv.press_col.is_visible_in_tree()
-		and not ui._shelves.is_visible_in_tree() and not ui._dies.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree() and not ui._s_side.is_visible_in_tree())
+		and not ui._shelves.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree() and not ui._s_side.is_visible_in_tree())
 	var seen: Array = []
 	for n in ui._card.find_children("*", "Control", true, false):
 		if (n is Label or n is Button) and (n as Control).is_visible_in_tree():
@@ -1699,7 +1699,7 @@ func _ui() -> void:
 	check("pirotechnika (P1, D1): karta stałej szerokości z boku, zakładki grup nad kartką, bez skrzyni, VU, „nazwa · rodzaj” i tabeli zapasu",
 		is_equal_approx(ui._card.custom_minimum_size.x, ui.BENCH_CARD_W) and ui.focus_band().y < 0.75 and pv.pyro_tabs.is_visible_in_tree()
 		and not pv.press_tabs.is_visible_in_tree() and not ui._crate.is_visible_in_tree() and not ui._s_vu.is_visible_in_tree()
-		and not ui._s_stats.is_visible_in_tree() and not ui._s_tag.is_visible_in_tree() and not ui._s_icon.visible)
+		and not ui._s_tag.is_visible_in_tree() and not ui._s_icon.visible)
 	var prows: Array = pv.press_rows.get_children()
 	var row_end := func(k: String, tail: String) -> bool: return prows.any(func(b: Button) -> bool: return String(b.get_meta("kind")) == k and b.text.ends_with(tail))
 	check("pirotechnika (D1, D3): nagłówek KARTA WYDANIA, wiersz na granat (%d) z jednym stanem — kup / komplet" % prows.size(),
@@ -2311,6 +2311,16 @@ func _service_layout(bad: Array) -> void:
 	if rects.any(func(v: Vector2) -> bool: return v != rects[0]):
 		bad.append("ekran logiczny zależy od okna: %s" % str(rects))
 
+## Broń `key` w imadle ławy. Model, którego nikt nie nosi, wczytuje się w tle, a do tego czasu w imadle stoi poprzednia; null — nie weszła.
+func _vise_gun(st: RefCounted, key: String) -> Node3D:
+	for i in 900:
+		st.sync(0.0)
+		var gun: Node3D = st.bench_gun_node()
+		if gun != null and gun.find_child("gun_" + key, false, false) != null:
+			return gun
+		await get_tree().process_frame
+	return null
+
 ## Kilka klatek układu panelu (w teście `_process` panelu wołamy sami): karta dochodzi do stałej szerokości i wysokości.
 func _settle(ui: Control, n := 4) -> void:
 	for f in n:
@@ -2419,7 +2429,7 @@ func _supply_form() -> void:
 		return l.is_visible_in_tree() and String(l.text).to_lower().contains(name_l)).map(func(l: Label) -> String: return l.text)
 	check("Z2: nazwa przedmiotu na karcie raz (tytuł) %s, bez dużej miniatury, bez „nazwa · rodzaj” i bez długiego opisu" % str(named),
 		named.size() == 1 and named[0] == ui._s_title.text and not ui._s_icon.is_visible_in_tree() and not ui._s_tag.is_visible_in_tree()
-		and not ui._s_text.is_visible_in_tree() and not ui._s_stats.is_visible_in_tree())
+		and not ui._s_text.is_visible_in_tree())
 	check("Z2: pod tytułem rola jednym zdaniem: „%s”" % ui._v_supply.role.text, ui._v_supply.role.is_visible_in_tree()
 		and ui._v_supply.role.text == tr(String(Throwables.KINDS["medkit"]["role"])))
 	var stock = _form_row(ui, "stock")
@@ -2446,7 +2456,7 @@ func _supply_form() -> void:
 	ui.open("pyro")
 	await frames(2)
 	check("Z2 (PYRO_CLARITY_PLAN.md D5): pirotechnika — NA MISJĘ i HAŁAS wierszami, bez podtytułu i tabeli", not ui._s_tag.is_visible_in_tree()
-		and not ui._s_stats.is_visible_in_tree() and ui._v_supply.form.visible and _form_row(ui, "issue") != null and _form_row(ui, "noise") != null)
+		and ui._v_supply.form.visible and _form_row(ui, "issue") != null and _form_row(ui, "noise") != null)
 	ui.close()
 	Arsenal.stock = keep_stock
 	Arsenal.stock_changed.emit()
@@ -3824,9 +3834,8 @@ func _bench_world() -> void:
 		ui._select(idx)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		st.sync(0.0)
-		var gun: Node3D = st.bench_gun_node()
-		if gun == null or gun.find_child("gun_" + key, false, false) == null:
+		var gun: Node3D = await _vise_gun(st, key)
+		if gun == null:
 			fails.append("%s: w imadle nie ta broń" % key)
 			continue
 		runs += 1
@@ -3957,8 +3966,7 @@ func _bench_world() -> void:
 	Profile.set_fit("kilof", kslot, "")
 	var kparts: Dictionary = StripView.layout("kilof")
 	StripView._data["kilof"] = {}                                    # bez widoku rozłożonego: zwykły montaż (dwie zmiany naraz, brak pliku części)
-	st.sync(0.0)
-	var kg: Node3D = st.bench_gun_node()
+	var kg: Node3D = await _vise_gun(st, "kilof")
 	if kg == null or SS._bounds_in(kg, st.holder).position.y < top_y:
 		fails.append("kilof w imadle wchodzi w blat")
 	ui._pick_slot(kslot)
@@ -4957,7 +4965,7 @@ func _service_clarity() -> void:
 		sv.labels.visible and sv.label_btns.size() == 3 and bad.is_empty() and not overlap)
 	check("K5: wybrana czynność świeci, czerwona kropka przy pilnej (czyszczenie 35%, sprężyny 75%), lufa bez",
 		bool(sv.label_btns["barrel"].get_meta("lit")) and not bool(sv.label_btns["clean"].get_meta("lit"))
-		and sv.label_btns["clean"].has_node("UrgentDot") and sv.label_btns["springs"].has_node("UrgentDot") and not sv.label_btns["barrel"].has_node("UrgentDot")
+		and ui.Widgets.has_dot(sv.label_btns["clean"]) and ui.Widgets.has_dot(sv.label_btns["springs"]) and not ui.Widgets.has_dot(sv.label_btns["barrel"])
 		and sv.label_btns["clean"].text.ends_with("35%"))
 	check("K5: kolejność na broni — sprężyny, czyszczenie, lufa od kolby do wylotu",
 		sv.anchor("springs").x < sv.anchor("clean").x and sv.anchor("clean").x < sv.anchor("barrel").x)
@@ -5058,8 +5066,6 @@ func _service_card() -> void:
 	var top: Label = ui._d_panel.get_children().filter(func(c: Node) -> bool: return c.has_meta("advice"))[0] as Label
 	check("zalecenie: zmęczone sprężyny (czyszczenie do 67%%) są pilne, kursor na ich wierszu: %s" % str(adv),
 		int(adv.get("level", -9)) == 2 and String(adv.get("id", "")) == "springs" and String(ops[ui._opt]["id"]) == "springs" and top != null and top.text == String(adv["text"]))
-	var tile = ui._tiles[ui._sel]
-	check("kafel M-83: ikonka sprężyn zapalona, lufy nie", tile.marks != null and tile.marks.visible and tile.marks.springs == 1 and tile.marks.barrel == 0)
 	check("K3: wymiana sprężyn — skutek w wierszu (%s), przycisk z ceną: %s" % [ui._jobs["springs"].effect.text, ui._action.text], not ui._action.disabled
 		and ui._jobs["springs"].effect.text.ends_with("→ 100%") and ui._action.text.begins_with(tr("Replace springs  ·  %d scrap") % int(Scrap.SERVICE_COST["springs"])))
 	ui._pick_opt(ops.find({"slot": "service", "id": "barrel"}))

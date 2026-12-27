@@ -22,10 +22,14 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 const LATHE_BARS := 3                    ## tokarka (L2): tyle słupków „teraz → po” na karcie zlecenia
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
+var panel_rows: RowPool                  ## wiersze `ui._d_panel`: czynności konserwacji albo droga części (pracownia, tokarka)
+var stat_rows: RowPool                   ## wiersze `ui._d_stats`: tabela albo słupki „teraz → po”
+var tier_rows: RowPool                   ## wiersze `ui._d_tiers`: części tokarki i pracowni
 
 func _init(panel: Control) -> void:
 	ui = panel
@@ -104,15 +108,18 @@ func _build_detail() -> Control:
 	ui._d_panel = VBoxContainer.new()
 	ui._d_panel.add_theme_constant_override("separation", 3)
 	v.add_child(ui._d_panel)
+	panel_rows = RowPool.new(ui._d_panel)
 	ui._d_stats = GridContainer.new()
 	ui._d_stats.columns = 4                                  # parametr | teraz | → po zmianie | korzyść / koszt
 	ui._d_stats.add_theme_constant_override("h_separation", 10)
 	ui._d_stats.add_theme_constant_override("v_separation", 1)
 	v.add_child(ui._d_stats)
+	stat_rows = RowPool.new(ui._d_stats)
 	v.add_child(_paper_rule())
 	ui._d_tiers = VBoxContainer.new()
 	ui._d_tiers.add_theme_constant_override("separation", 1)
 	v.add_child(ui._d_tiers)
+	tier_rows = RowPool.new(ui._d_tiers)
 	ui._d_text = UiTheme.ink("", 8)
 	ui._d_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui._d_text.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
@@ -234,22 +241,51 @@ func _lathe_ops(w: int, grind: bool) -> Array:
 ## LATHE_CLARITY_PLAN.md L2: „teraz → po” na karcie zlecenia jako słupki C3 ławy (`gunsmith_panel.gd` `_present_bars`) — najwyżej
 ## LATHE_BARS największych zmian, „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) wpisem. Pełne porównanie zostaje na ławie.
 func _lathe_bars(bars: Array) -> void:
-	for ch in ui._d_stats.get_children():
-		ui._d_stats.remove_child(ch)
-		ch.free()
-	ui._d_stats.columns = 1
 	if bars.is_empty():
 		return
-	var legend := Widgets.Pen.typed("│ %s   ▬ %s   · %s" % [tr("now"), tr("after the swap"), tr("longer = better")], 7, UiTheme.INK_MUTED)
-	legend.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	ui._d_stats.add_child(legend)
+	(stat_rows.take(&"legend", _new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [tr("now"), tr("after the swap"), tr("longer = better")]
 	for c: Dictionary in bars.slice(0, LATHE_BARS):
 		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
-		if bool(c.get("bool", false)):
-			ui._d_stats.add_child(Widgets.FormRow.new(String(c["label"]), String(c["text"]), col))
-			continue
-		var fr: Vector2 = ui._workbench.bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-		ui._d_stats.add_child(Widgets.CompareRow.new(String(c["label"]), fr.x, fr.y, String(c["text"]), col))
+		put_change(stat_rows, c, col)
+
+static func _new_legend() -> Label:
+	var l := Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	return l
+
+## Wiersz zmiany `c` ({label, text, a, b, lower, bool}) na liście `rows`: słupek „teraz → po” albo sam wpis, gdy zmiana nie ma skali
+## (tokarka, pracownia, prasa).
+func put_change(rows: RowPool, c: Dictionary, col: Color) -> void:
+	if bool(c.get("bool", false)):
+		(rows.take(&"entry", _new_entry) as Widgets.FormRow).put(String(c["label"]), String(c["text"]), col)
+		return
+	var fr: Vector2 = ui._workbench.bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
+	(rows.take(&"bar", _new_bar) as Widgets.CompareRow).put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
+
+static func _new_entry() -> Widgets.FormRow:
+	return Widgets.FormRow.new("", "")
+
+static func _new_bar() -> Widgets.CompareRow:
+	return Widgets.CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)
+
+## Wiersz tabeli karty: parametr, teraz, po zmianie, ocena. Podgląd części pokazuje tylko to, co się zmienia.
+func _stat_row(now: Array, next: Array, cur: RefCounted, preview: RefCounted) -> void:
+	var changed := String(next[1]) != String(now[1])
+	if preview != null and not changed:
+		return
+	# zmiana: nowa wartość i słowna ocena („korzyść” / „koszt” — od 1.7.460; kompromisem jest cała część, nie jeden parametr) — kolor tylko ją
+	# wzmacnia. Strzałka „→” nie ocenia: więcej nie zawsze znaczy lepiej (masa, grzanie), więc ↑ / ↓ myliłyby kierunek liczby z oceną.
+	var kind := _change_kind(String(now[0]), cur, preview) if preview != null else 0
+	var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
+	_stat_cell(&"stat", 9, String(now[0]), UiTheme.INK_MUTED)
+	_stat_cell(&"stat", 9, UiTheme.num_text(String(now[1])), UiTheme.INK)
+	_stat_cell(&"stat", 9, UiTheme.num_text("→ %s" % String(next[1])) if changed else "", col)
+	_stat_cell(&"verdict", 7, (tr("Gain") if kind > 0 else (tr("Cost") if kind < 0 else "")).to_lower(), col)
+
+func _stat_cell(kind: StringName, size: int, text: String, col: Color) -> void:
+	var l: Label = stat_rows.take(kind, UiTheme.ink.bind("", size))
+	l.text = text
+	Widgets.Pen.tint(l, col)
 
 ## D2: „+2 w późniejszej strefie · +1 do kupienia przy ławie” — bronie specjalne bez zakładki na tokarce; "" — wszystkie mają zakładkę.
 func _lathe_more() -> String:
@@ -280,7 +316,7 @@ func _queue_summary(skip_batches := false) -> String:
 	for id in Scrap.schematics:
 		if not Scrap.lathe.has(id):                               # E2/E3: schemat ręczny albo w kolejce tokarki — etap ze słownika
 			lines.append("%s: %s" % [tr(String(Parts.get_part(String(id)).get("name", id))), Upgrades.stage_line(String(id), Upgrades.stage(String(id)))])
-	for kind in ([] if skip_batches else Scrap.orders):          # prasa pokazuje partie w swoich miejscach (_fill_press_queue)
+	for kind in ([] if skip_batches else Scrap.orders):          # prasa pokazuje partie w świecie
 		lines.append(tr("Batch: %s — after a successful mission") % tr(String(Throwables.KINDS[String(kind)]["name"])))
 	for kind in Scrap.deliveries:
 		var station := tr("PYROTECHNICS") if Scrap.supply_station(String(kind)) == "pyro_bench" else tr("RELOADING PRESS")
@@ -406,73 +442,6 @@ func _save_preset() -> void:
 	ui._refresh()
 
 ## Krótki opis zestawu: nazwy części (bez fabrycznych), „factory", gdy same fabryczne, „—" dla pustego.
-func _preset_summary(key: String, i: int) -> String:
-	var p := Profile.preset(key, i)
-	if p.is_empty():
-		return "—"
-	var names: Array = []
-	for s in Parts.slots_of(key):
-		var id := String(p.get(s, ""))
-		if id != "":
-			names.append(tr(String(Parts.get_part(id)["name"])))
-	var txt := ", ".join(names) if not names.is_empty() else tr("factory")
-	return txt if txt.length() <= 30 else txt.substr(0, 29) + "…"
-
-func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
-	var w := t.weapon
-	var paper: bool = ui._mode == "lab"                      # pracownia: fiszki kartoteki na papierze (E4)
-	t.set_paper(paper)
-	(t.icon_node as GunIcon).plate = not paper
-	t.bar.set("inked", paper)
-	t.set_lit(selected)
-	var unlocked := Scrap.is_unlocked(w)
-	var later := Scrap.is_later(w)
-	(t.icon_node as GunIcon).set_gun(int(Weapons.base_def(w).gun_row), Weapons.base_def(w).tracer_color, Color.WHITE if unlocked else Color(0.45, 0.5, 0.55))
-	t.name_label.add_theme_color_override("font_color", (UiTheme.INK if unlocked else UiTheme.INK_MUTED) if paper
-		else (UiTheme.ACCENT if selected else (UiTheme.TEXT if unlocked else UiTheme.MUTED)))
-	t.bar.visible = false
-	if t.marks != null:
-		t.marks.visible = false                       # ikonki wymian tylko na stole konserwacji (włącza je gałąź „service” niżej)
-	t.state_label.add_theme_color_override("font_color", UiTheme.INK_MUTED if paper else UiTheme.MUTED)
-	# Kafle są tylko na stanowiskach pomocniczych (ława ma własny stojak): broń kupuje się wyłącznie przy ławie, więc bez ceny.
-	# Linia stanu mówi to, co liczy się PRZY TYM stanowisku: stół konserwacji — stan, szlifierka — ostrze, reszta — odblokowane części.
-	if unlocked:
-		var key := String(Weapons.def(w).key)
-		var melee: bool = Weapons.base_def(w).is_melee()
-		var total := Parts.of(key).size()
-		var owned := Scrap.parts_owned(w)
-		if ui._mode == "service" and not melee:
-			var cond := Profile.condition(key)
-			t.state_label.text = (tr("Condition %d%%") % int(cond)).to_upper()
-			t.state_label.add_theme_color_override("font_color", UiTheme.DANGER if cond < 70.0 else (ui.GOLD if cond < 95.0 else UiTheme.OK))
-			# ikonki części do wymiany (lufa, sprężyny) w miejscu kropek części — na stole konserwacji kropek nie ma
-			var tile := t as Widgets.Tile
-			if tile != null:
-				if tile.marks == null:
-					tile.marks = Widgets.ServiceMarks.new()
-					tile.marks.position = Vector2(ui.TILE_W - 6.0 - tile.marks.size.x, ui.TILE_H - 19.0)
-					tile.add_child(tile.marks)
-				for pid in Profile.WEAR_PARTS:
-					var pw := Profile.part_wear(key, String(pid))
-					var st := 0 if not (Weapons.def(w).can_jam() and Profile.service_due(key, String(pid))) else (2 if pw >= Profile.SERVICE_URGENT else 1)
-					tile.marks.set(String(pid), st)
-				tile.marks.visible = true
-				tile.marks.queue_redraw()
-		elif ui._mode == "lathe" and melee:
-			t.state_label.text = (tr("Edge %d%%") % int(Profile.edge_of(key))).to_upper()
-		else:
-			t.state_label.text = tr("PARTS") if total > 0 else ""
-			t.bar.visible = total > 0
-			t.bar.set("level", owned)
-			t.bar.set("total", total)
-			t.bar.set("maxed", owned >= total)
-			t.place_bar()
-			t.bar.queue_redraw()
-	elif later:
-		t.state_label.text = tr("BOSS REWARD") if Scrap.is_gated(w) else tr("LATER ZONE")
-	else:
-		t.state_label.text = tr("BUY AT THE BENCH")
-
 func _refresh_detail(w: int) -> void:
 	# ława pokazuje broń na karcie `_workbench`, a karta pozostałych stanowisk jest wtedy schowana: jej wiersze powstawały co krok kursora
 	# dla nikogo (ok. 16 ms na każdą zmianę części)
@@ -547,15 +516,19 @@ func _refresh_detail(w: int) -> void:
 	ui._d_tag.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui._d_tag.custom_minimum_size.x = ui.DETAIL_W
 	ui._d_tag.text = tag
-	var jobs := _queue_summary()
-	if jobs != "":
-		ui._d_tag.text += "\n" + jobs
+	var queue := _queue_summary()
+	if queue != "":
+		ui._d_tag.text += "\n" + queue
 	# statystyki: broń, jaką masz teraz, i ta sama z częścią spod kursora (złote wartości — zmiany względem bieżącego montażu)
-	var now_rows: Array = _comparison_rows(cur)
-	var next_rows: Array = _comparison_rows(preview) if preview != null else []
+	# (karta pomocnicza zamiast tabeli ma słupki „teraz → po” — tokarka i pracownia — albo wiersze czynności: konserwacja i szlifierka)
+	var jobs: bool = unlocked and (ui._mode == "service" or (ui._mode == "lathe" and base.is_melee()))
+	var bars: bool = ui._mode in ["lathe", "lab"] and preview != null and not base.is_melee()
+	var table: bool = not listed or not (jobs or bars)
+	var now_rows: Array = _comparison_rows(cur) if table else []
+	var next_rows: Array = _comparison_rows(preview) if table and preview != null else []
 	if next_rows.is_empty():
 		next_rows = now_rows.duplicate(true)
-	if controller != null and controller.carries(w):
+	if table and controller != null and controller.carries(w):
 		var km: float = controller.kit_mass()
 		var next_mass: float = km + (preview.mass - cur.mass if preview != null else 0.0)
 		now_rows.append([tr("Kit mass"), tr("%.2f kg") % km])
@@ -564,89 +537,37 @@ func _refresh_detail(w: int) -> void:
 		var noise: float = clampf(1.0 + Controller.MASS_NOISE * (next_mass - Controller.mass_ref()), Controller.MASS_NOISE_RANGE.x, Controller.MASS_NOISE_RANGE.y) if Settings.realistic_handling else 1.0
 		now_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(controller.mass_speed_mult() - 1.0) * 100.0, (controller.mass_noise_mult() - 1.0) * 100.0]])
 		next_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(speed - 1.0) * 100.0, (noise - 1.0) * 100.0]])
-	for ch in ui._d_stats.get_children():
-		ui._d_stats.remove_child(ch)
-		ch.free()
-	for i in (now_rows.size() if listed else 0):
-		var r: Array = now_rows[i]
-		# Podgląd części/zestawu zaczyna od rzeczywistych zmian. Pełna karta jest widoczna bez zmiany montażu.
-		if preview != null and i < next_rows.size() and String(next_rows[i][1]) == String(r[1]):
-			continue
-		ui._d_stats.add_child(UiTheme.ink(String(r[0]), 9, UiTheme.INK_MUTED))
-		ui._d_stats.add_child(UiTheme.ink(UiTheme.num_text(String(r[1])), 9))
-		# zmiana: nowa wartość i słowna ocena („korzyść” / „koszt” — od 1.7.460; kompromisem jest cała część, nie jeden parametr) — kolor tylko ją wzmacnia. Strzałka „→” nie ocenia: więcej
-		# nie zawsze znaczy lepiej (masa, grzanie), więc ↑ / ↓ myliłyby kierunek liczby z oceną.
-		var nv := ""
-		var verdict := ""
-		var kind := 0
-		if i < next_rows.size() and String(next_rows[i][1]) != String(r[1]):
-			kind = _change_kind(String(r[0]), cur, preview) if preview != null else 0
-			nv = "→ %s" % String(next_rows[i][1])
-			verdict = tr("Gain") if kind > 0 else (tr("Cost") if kind < 0 else "")
-		var col := UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
-		ui._d_stats.add_child(UiTheme.ink(UiTheme.num_text(nv), 9, col))
-		ui._d_stats.add_child(UiTheme.ink(verdict.to_lower(), 7, col))
-	ui._d_stats.columns = 4
-	if ui._mode in ["lathe", "lab"] and preview != null and not base.is_melee():          # pracownia (LAB_CLARITY_PLAN.md D4) jak tokarka
+	stat_rows.begin()
+	ui._d_stats.columns = 1 if bars else 4
+	if bars:                                                 # pracownia (LAB_CLARITY_PLAN.md D4) jak tokarka
 		_lathe_bars(_field_changes(key, cur, preview))
-	ui._clear_children(ui._d_panel)
-	if unlocked and (ui._mode == "service" or (ui._mode == "lathe" and base.is_melee())):          # szlifierka: pasek ostrza
-		ui._clear_children(ui._d_stats)                         # przy czyszczeniu liczy się stan i zużycie, nie 22 parametry balistyczne
+	elif table and listed:
+		# L2 / D4: przy części już zamontowanej tokarka i pracownia pokazują trzy pierwsze wiersze, żeby karta mieściła się bez przewijania;
+		# pełne porównanie zostaje na ławie
+		var most: int = ui._v_lab.LATHE_STATS if ui._mode in ["lathe", "lab"] else now_rows.size()
+		for i in mini(most, now_rows.size()):
+			_stat_row(now_rows[i], next_rows[i] if i < next_rows.size() else now_rows[i], cur, preview)
+	stat_rows.end()
+	panel_rows.begin()
+	if jobs:
 		ui._fill_service_panel(base, cur)
 	elif (ui._mode == "lab" or ui._mode == "lathe") and not o.is_empty() and String(o["slot"]) != "service":
 		ui._fill_lab_chain(key, String(o["slot"]), String(o["id"]))
-	# części w gniazdach: nagłówek gniazda, element fabryczny i części (zamontowana — zielona, odblokowana — atrament, do kupienia — z ceną)
-	for ch in ui._d_tiers.get_children():
-		ui._d_tiers.remove_child(ch)
-		ch.queue_free()                  # wiersz może właśnie obsługiwać swoje kliknięcie (_pick_opt) — natychmiastowe free() jest wtedy błędem
-	var last_slot := ""
-	for i in (ops.size() if listed else 0):
-		var op: Dictionary = ops[i]
-		var slot := String(op["slot"])
-		if slot != last_slot and ui._mode not in ["lathe", "lab"]:         # L2: tokarka i pracownia — gniazdo w wierszu części (karta krótsza o nagłówki)
-			last_slot = slot
-			var head_txt := tr("Service") if slot == "service" else (tr("Sets") if slot == "preset" else _slot_label(String(Weapons.def(int(ui.LIST[ui._sel])).key), slot))
-			ui._d_tiers.add_child(UiTheme.ink(head_txt.to_upper(), 7, UiTheme.INK_MUTED))
-		if build_index(op) >= 0:
-			var brow := _build_row(key, build_index(op))
-			_tier_row(i, String(brow[0]), String(brow[1]), brow[2])
-			continue
-		if slot == "preset":
-			var pi := int(op["id"])
-			var pfit := Profile.is_preset_fitted(key, pi)
-			_tier_row(i, tr("Set %d  ·  %s") % [pi + 1, _preset_summary(key, pi)],
-				tr("empty") if Profile.preset(key, pi).is_empty() else (tr("fitted") if pfit else tr("saved")), UiTheme.INK_GAIN if pfit else UiTheme.INK)
-			continue
-		if slot == "service":
-			var cc := Profile.clean_time(key)
-			var sid := String(op["id"])
-			var pw := Profile.part_wear(key, sid) if sid != "clean" else 0.0
-			var due := (cc > 0.0) if sid == "clean" else Profile.service_due(key, sid)
-			var cap := Profile.clean_cap(key)
-			if sid == "sharpen":
-				var st := Profile.sharpen_time(key)
-				_tier_row(i, tr("Sharpen  ·  edge %d%%") % int(Profile.edge_of(key)), tr("%d s") % ceili(st) if st > 0.0 else tr("sharp"), UiTheme.INK_COST if st > 0.0 else UiTheme.INK_GAIN)
-			elif sid == "clean":
-				var ctxt := (tr("Clean  ·  condition %d%%") % int(Profile.condition(key))) if cap >= 99.5 else (tr("Clean  ·  condition %d%% (max %d%%)") % [int(Profile.condition(key)), int(cap)])
-				_tier_row(i, ctxt, tr("%d s") % ceili(cc) if cc > 0.0 else tr("clean"), UiTheme.INK_COST if due else UiTheme.INK_GAIN)
-			else:
-				var pname := tr("Barrel") if sid == "barrel" else tr("Springs")
-				# poniżej progu bez ceny (nie da się wymienić), od progu cena, od SERVICE_URGENT cena w kolorze kosztu
-				var ptail := tr("%d scrap") % int(Scrap.SERVICE_COST[sid]) if due else (tr("like new") if pw < 0.5 else tr("from %d%%") % int(Profile.SERVICE_DUE))
-				var pcol := (UiTheme.INK_COST if pw >= Profile.SERVICE_URGENT else UiTheme.INK_PRICE) if due else (UiTheme.INK_GAIN if pw < 0.5 else UiTheme.INK_MUTED)
-				_tier_row(i, tr("%s  ·  worn %d%%") % [pname, int(pw)], ptail, pcol)
-			continue
-		var id := String(op["id"])
-		var nm := tr("Factory") if id == "" else tr(String(Parts.get_part(id)["name"]))
-		# E2 (UPGRADES_CLARITY_PLAN.md P2): jeden stan na wiersz z `Upgrades` — ten sam napis etapu na ławie, w pracowni, przy tokarce,
-		# w teczce ROZWÓJ i w szafie strzelnicy (dawniej każde stanowisko miało własne słowa: „researched · on the lathe”, „lab”, „known”)
-		var tl := _stage_tail(key, slot, id)
-		if ui._mode in ["lathe", "lab"]:
-			_tier_row(i, "%s: %s" % [_slot_label(key, slot), nm], String(tl[0]), tl[1])
-			continue
-		_tier_row(i, nm, String(tl[0]), tl[1])
-	if (ui._mode == "lab" or (ui._mode == "lathe" and not ui._grind)) and _lathe_more() != "":
-		ui._d_tiers.add_child(UiTheme.ink(_lathe_more(), 7, UiTheme.INK_MUTED))
+	panel_rows.end()
+	# wiersze części tokarki i pracowni (L2): gniazdo stoi w wierszu, stan jednym słowem etapu. Lista innych stanowisk jest schowana.
+	tier_rows.begin()
+	if listed and ui._d_tiers.visible:
+		for i in ops.size():
+			var slot := String(ops[i]["slot"])
+			var id := String(ops[i]["id"])
+			# E2 (UPGRADES_CLARITY_PLAN.md P2): jeden stan na wiersz z `Upgrades` — ten sam napis etapu na ławie, w pracowni, przy tokarce,
+			# w teczce ROZWÓJ i w szafie strzelnicy (dawniej każde stanowisko miało własne słowa: „researched · on the lathe”, „lab”, „known”)
+			var tl := _stage_tail(key, slot, id)
+			_tier_row(i, "%s: %s" % [_slot_label(key, slot), tr(String(Parts.get_part(id)["name"]))], String(tl[0]), tl[1])
+		var more := _lathe_more()
+		if more != "":
+			(tier_rows.take(&"more_" + ui._mode, _new_more) as Label).text = more
+	tier_rows.end()
 	var notes: Array = Codex.WEAPON_TEXT.get(key, ["", ""])
 	var desc := Actions.fmt(tr(String(notes[0])))
 	if unlocked and not o.is_empty() and build_index(o) >= 0:
@@ -1188,27 +1109,33 @@ func _stage_tail(key: String, slot: String, id: String) -> Array:
 		return [Upgrades.stage_word(Upgrades.Stage.FITTED), UiTheme.INK_GAIN] if Profile.fitted(key, slot) == "" else ["", UiTheme.INK_MUTED]
 	return [Upgrades.tag(id), Upgrades.ink_of(Upgrades.stage(id))]
 
-## Wiersz listy części / czynności na papierze. Zaznaczony ma ciemniejszy pasek i znacznik „»” (nie tylko inny kolor), stan w nawiasie.
+## Wiersz części tokarki i pracowni na papierze (L2): większy druk, zakreślony wybrany (jak w konserwacji), stan po myślniku.
 func _tier_row(i: int, text: String, tail: String, col: Color) -> void:
-	var sel = i == ui._opt
+	var sel: bool = i == ui._opt
+	var b: Button = tier_rows.take(&"part_" + ui._mode, _new_tier)
+	b.set_meta("opt", i)
+	b.text = ("%s   —   %s" % [text, tail]) if tail != "" else text
+	# STATION_UX_PLAN.md S0 (U3): ten sam kursor co szafka i gabloty — sama plama lampy miała z papierem 1,12 : 1
+	Widgets.Cursor.dress(b, Widgets.Cursor.row(sel), Widgets.row_ink(col, sel))      # bez marginesów przycisku — lista mieści się w karcie
+
+func _new_tier() -> Button:
 	var b := Button.new()
 	b.flat = false                                           # S0 (U3): płaski przycisk nie rysuje stylu — kursor (i dawna plama) były niewidoczne
 	b.focus_mode = Control.FOCUS_NONE
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override("font_size", 8)
+	b.add_theme_font_size_override("font_size", 9)
 	b.add_theme_constant_override("outline_size", 0)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, Widgets.row_ink(col, sel))
-	b.text = ("%s %s   [%s]" % ["»" if sel else " ", text, tail]) if tail != "" else ("%s %s" % ["»" if sel else " ", text])
+	if ui._mode == "lab":                                    # spis części dziennika maszynopisem (E4)
+		b.add_theme_font_override("font", UiTheme.whisper_font())
 	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
-	if ui._mode in ["lathe", "lab"]:                         # L2: wiersz części tokarki (i pracowni) — większy druk, zakreślony wybrany (jak w konserwacji)
-		b.add_theme_font_size_override("font_size", 9)
-		b.text = ("%s   —   %s" % [text, tail]) if tail != "" else text
-	for st in ["normal", "hover", "pressed", "focus"]:
-		# STATION_UX_PLAN.md S0 (U3): ten sam kursor co szafka i gabloty — sama plama lampy miała z papierem 1,12 : 1
-		b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover"))      # bez marginesów przycisku — lista mieści się w karcie
-	b.pressed.connect(ui._pick_opt.bind(i))
-	ui._d_tiers.add_child(b)
+	b.pressed.connect(_pick_tier.bind(b))
+	return b
+
+func _pick_tier(b: Button) -> void:
+	ui._pick_opt(int(b.get_meta("opt")))
+
+func _new_more() -> Label:
+	return Widgets.Pen.typed("", 7, UiTheme.INK_MUTED) if ui._mode == "lab" else UiTheme.ink("", 7, UiTheme.INK_MUTED)
 
 func _rule() -> ColorRect:
 	var r := ColorRect.new()
