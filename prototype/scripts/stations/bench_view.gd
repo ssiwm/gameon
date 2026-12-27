@@ -895,8 +895,9 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 			"status": status, "carried": carried, "selected": i == ui._sel, "new": fresh})
 	var rows: Array = []
 	for i in now_rows.size():
-		rows.append([now_rows[i][0], now_rows[i][1], next_rows[i][1] if i < next_rows.size() else now_rows[i][1],
-			_change_kind(String(now_rows[i][0]), cur, preview) if preview != null else 0])
+		var next_text: String = next_rows[i][1] if i < next_rows.size() else now_rows[i][1]
+		rows.append([now_rows[i][0], now_rows[i][1], next_text,
+			_change_kind(String(now_rows[i][0]), cur, preview) if preview != null and next_text != String(now_rows[i][1]) else 0])
 	var part_name := ""
 	var id := String(selected.get("id", ""))
 	if not selected.is_empty():

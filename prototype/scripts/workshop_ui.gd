@@ -1560,6 +1560,8 @@ func _world_slot_nodes(slot: String) -> Array:
 	if gun == null or not Weapons.is_valid(w):
 		return [null, []]
 	var key := String(Weapons.def(w).key)
+	if String(gun.get_meta("key")) != key:                 # wybrana broń jeszcze się wczytuje, w imadle leży poprzednia (`_vise_waits`)
+		return [null, []]
 	var ids := Parts.decode(key, Profile.fit_code(w))
 	return [gun, MountJob.slot_targets(gun, key, MountJob.slot_id(ids, slot), slot)]
 

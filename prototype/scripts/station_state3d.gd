@@ -335,7 +335,7 @@ func sync(delta: float) -> void:
 	var s := signature(mode) + "#" + _worker_sig()
 	if s == sig:
 		_swap = 0.0
-	elif not _lift_old(delta):
+	elif not _vise_waits() and not _lift_old(delta):
 		sig = s
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
@@ -366,9 +366,20 @@ func _near_textures() -> void:
 	var gun := bench_gun_node()
 	if gun == null or gun.has_meta(NearGun.DONE):
 		return
-	var g := bench_gun(worker())
-	if not g.is_empty():
-		NearGun.sync(gun, String(g[0]))
+	NearGun.sync(gun, String(gun.get_meta("key")))
+
+## Ława: broń wybrana na karcie, której nikt nie ma przy sobie, wczytuje się w tle, a w imadle zostaje przez ten czas poprzednia. Wczytanie
+## na miejscu zatrzymywało grę w klatce wyboru: model 15–20 ms, w oknie z teksturami do 110 ms. Montaż rusza od razu, bo jego chwilę
+## liczy zegar czynności, a obie części leżały przed nim na filcu.
+func _vise_waits() -> bool:
+	var p := worker() if mode == "bench" else null
+	if p == null or not MountJob.parse_act(String(p.get("station_act"))).is_empty():
+		return false
+	var g := bench_gun(p)
+	if g.is_empty():
+		return false
+	var key := String(g[0])
+	return not GunModel.prepare(key, g[1], func(gun: Node3D) -> void: PartsPose.new().bind(gun, key))
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:
@@ -1044,6 +1055,7 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)
 	gun.name = "WorkerGun"
+	gun.set_meta("key", String(g[0]))
 	holder.add_child(gun)
 	_start_mount(p, gun, String(g[0]))
 	_place_preview()

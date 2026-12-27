@@ -910,14 +910,17 @@ class OrderRow extends Button:
 		l.size_flags_vertical = Control.SIZE_FILL
 		_line.add_child(l)
 		return l
+	static var _boxes := {}                                 ## zaznaczony → [zwykła, pod kursorem]; ramki wspólne dla wszystkich wierszy
 	func _light(on: bool) -> void:
 		lit = on
+		if _boxes.is_empty():
+			var picked := Cursor.box(true, false, 0.0, 0.0, 0.0)      # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
+			var plain: Array = [0.0, 0.55].map(func(a: float) -> StyleBoxFlat:
+				var b := StyleBoxFlat.new()
+				b.bg_color = Color(UiTheme.PAPER_SEL, a)
+				b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
+				b.border_width_bottom = 1
+				return b)
+			_boxes = {true: [picked, picked], false: plain}
 		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-			if on:                                              # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
-				add_theme_stylebox_override(st, Cursor.box(true, false, 0.0, 0.0, 0.0))
-				continue
-			var b := StyleBoxFlat.new()
-			b.bg_color = Color(UiTheme.PAPER_SEL, 0.55 if st == "hover" else 0.0)
-			b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
-			b.border_width_bottom = 1
-			add_theme_stylebox_override(st, b)
+			add_theme_stylebox_override(st, _boxes[on][1 if st == "hover" else 0])

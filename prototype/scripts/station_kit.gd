@@ -344,6 +344,8 @@ static func tape_box() -> StyleBoxFlat:
 ## Stany dźwigni akcji (§5): „ready” — lampa (jedyny element w kolorze lampy), „broke” — brak złomu (szary, napis krwią),
 ## „wait” — w toku albo nic do zrobienia (ciemny), „collect” — do odbioru (mech).
 static func action_boxes(state: String) -> Dictionary:
+	if _action_boxes.has(state):
+		return _action_boxes[state]
 	var bg: Color
 	var fg: Color
 	var edge: Color
@@ -377,7 +379,10 @@ static func action_boxes(state: String) -> Dictionary:
 		b.content_margin_left = 10
 		b.content_margin_right = 10
 		out[st] = b
+	_action_boxes[state] = out
 	return out
+
+static var _action_boxes := {}               ## stan → ramki, wspólne dla wszystkich przycisków; nikt ich po zbudowaniu nie zmienia
 
 ## Następny kafel w kierunku kroku `step` (±1 poziomo, ±COLS pionowo) wg położenia na ekranie: regał prasy ma półki różnej długości,
 ## skrzynia 4 przegrody w rzędzie, siatka ławy 2 kolumny — światło idzie za fokusem tak, jak kafle stoją. -1, gdy w tę stronę nic nie ma.
