@@ -341,6 +341,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	_old_torch = "--oldtorch" in OS.get_cmdline_user_args()
 	add_to_group("players")
+	InputSetup.pad_missing_changed.connect(_on_pad_missing)
 	_spawn_point = position
 	_setup_lights()
 	call_deferred("_setup_local")
@@ -3393,6 +3394,11 @@ func _input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_throw_armed = false
+
+## Rozłączony pad zwalnia wszystko, co trzymał (input_setup.gd): puszczenie [throw] nie jest wtedy rzutem.
+func _on_pad_missing(missing: bool) -> void:
+	if missing:
 		_throw_armed = false
 
 func _body_color() -> Color:
