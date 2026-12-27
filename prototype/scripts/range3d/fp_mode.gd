@@ -73,6 +73,7 @@ static func enter(p: CharacterBody2D) -> Node:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS                    # pauza zwalnia mysz, a powrót znowu ją łapie
+	add_to_group("stick_menu")
 	sim = RangeSim.new()
 	x = float(RangeSim.STATIONS[station])
 	_enter_frame = Engine.get_physics_frames()
@@ -181,6 +182,13 @@ func _paused() -> bool:
 		return true
 	var pm := get_tree().current_scene.get_node_or_null("UI/PauseMenu")
 	return pm != null and bool(pm.get("_open"))
+
+## Lewy drążek pada prowadzi otwartą szafę (input_setup.gd): wiersze z powtarzaniem, w bok (części broni) po jednym kroku na wychylenie.
+func stick_open() -> bool:
+	return locker_open and not _paused()
+
+func stick_repeats(dir: Vector2i) -> bool:
+	return dir.y != 0
 
 ## Bronie w szafie: każda broń palna gry (bez broni białej — na strzelnicy PPM to przyrządy), w kolejności rejestru broni.
 static func locker_weapons() -> Array:

@@ -251,6 +251,7 @@ func _sync_motion() -> void:
 
 func _ready() -> void:
 	player = get_parent() as CharacterBody2D
+	add_to_group("stick_menu")
 	Arsenal.rounds_granted.connect(_on_rounds_granted)
 	Arsenal.weapon_hit.connect(_on_weapon_hit)
 	reset()
@@ -1902,13 +1903,13 @@ func _tick_inspect() -> void:
 	if it == null or it.is_queued_for_deletion() or not it.in_reach(player):
 		return
 	if inspect_item != null and inspect_item.has_meta("cabinet"):
-		if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("menu_up"):
+		if _menu_step("up"):
 			_cycle_cabinet(-1)
-		elif Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("menu_down"):
+		elif _menu_step("down"):
 			_cycle_cabinet(1)
-		elif Input.is_action_just_pressed("move_left"):
+		elif _menu_step("left"):
 			_switch_cabinet(-1)
-		elif Input.is_action_just_pressed("move_right"):
+		elif _menu_step("right"):
 			_switch_cabinet(1)
 	if inspect_item != null:
 		# [1] / [2] na karcie zbrojowni (ARMORY_CLARITY_PLAN.md D5): „[1] Weź za M-83” — broń do wzięcia trafia od razu do tego slotu;
@@ -1937,6 +1938,18 @@ func _tick_inspect() -> void:
 		_pad_look_t = 0.0
 	elif use:
 		_try_pickup(it)
+
+## Krok po gablotach w kierunku `way`: klawisze ruchu albo menu. Na padzie samo menu — D-pad i kroki lewego drążka (input_setup.gd), bo oś
+## ruchu wciska się już przy 0,3 wychylenia i nie zna powtórzeń.
+func _menu_step(way: String) -> bool:
+	return Input.is_action_just_pressed("menu_" + way) or (not Actions.pad_mode and Input.is_action_just_pressed("move_" + way))
+
+## Lewy drążek pada prowadzi oględziny gabloty: bronie z powtarzaniem, sąsiednia gablota po jednym kroku na wychylenie.
+func stick_open() -> bool:
+	return inspect_item != null and is_instance_valid(inspect_item) and inspect_item.has_meta("cabinet") and not Settings.blocked
+
+func stick_repeats(dir: Vector2i) -> bool:
+	return dir.y != 0
 
 ## Czy [1] / [2] w oględzinach od razu bierze `it` (D5): broń główna, odblokowana, której gracz jeszcze nie ma.
 func _slot_key_takes(it: Node2D) -> bool:

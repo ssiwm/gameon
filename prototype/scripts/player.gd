@@ -2129,11 +2129,15 @@ func _local_brain(delta: float) -> void:
 	# oględziny (gablota, broń z ziemi): lewy spust to „1” wyboru slotu (STATION_UX_PLAN.md S1, D6a), nie krzyk — ręce i tak zajęte
 	if Input.is_action_just_pressed("scream") and (weapons == null or weapons.inspect_item == null):
 		Voice.try_scream(self)
-	if Input.is_action_just_pressed("flare"):
+	if Input.is_action_just_pressed("flare") and not _dpad_in_cabinet():
 		_throw_flare()
 
-	if Input.is_action_just_pressed("flashlight"):
+	if Input.is_action_just_pressed("flashlight") and not _dpad_in_cabinet():
 		_toggle_flashlight()
+
+## Gracz na padzie przegląda gablotę: D-pad prowadzi wtedy zaznaczenie (weapon_controller.gd `_tick_inspect`), a nie flarę, latarkę i przedmiot.
+func _dpad_in_cabinet() -> bool:
+	return Actions.pad_mode and weapons != null and weapons.stick_open()
 
 ## Zeskok z kładki: dół + skok, stojąc na kładce. Na chwilę wyłączamy
 ## kolizję z warstwą kładek; skok jest wtedy „zjedzony".
@@ -2205,7 +2209,7 @@ func _gear_tick(delta: float) -> bool:
 	if dead or is_bot:
 		_gear_cancel()
 		return false
-	if Input.is_action_just_pressed("throw_next"):
+	if Input.is_action_just_pressed("throw_next") and not _dpad_in_cabinet():
 		_gear_cancel()                                    # przerwane trzymanie apteczki albo zestawu nie zostawia pozy pracy
 		Arsenal.cycle_throwable()
 		Audio.play("ui_click", Audio.BUS_UI, -12.0, 1.1)

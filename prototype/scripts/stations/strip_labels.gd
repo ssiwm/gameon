@@ -7,6 +7,7 @@ extends Control
 const StripView := preload("res://scripts/strip_view.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const Actions := preload("res://scripts/actions.gd")
 
 const SIZE := 7.0                             ## px na 360 linii ekranu — 14 px w 720p, 21 px w 1080p
 const SIZE_NOW := 8.0
@@ -188,6 +189,6 @@ func mouse(event: InputEventMouse) -> void:
 
 ## Prawa gałka pada obraca wybraną część.
 func pad_turn(delta: float) -> void:
-	var g := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	var g := Actions.pad_look()
 	if view != null and g.length() > 0.25:
 		view.rotate_sel(Vector2(g.x * 2.2, g.y * 1.6) * delta)
