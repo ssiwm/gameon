@@ -251,10 +251,8 @@ static func near_path(gun_key: String) -> String:
 
 static func _mat(name: String) -> ShaderMaterial:
 	if not _mats.has(name):
-		if not _mats.has("_steel"):
-			_mats["_steel"] = PipeWarm.shader(STEEL_SHADER)
 		var m := ShaderMaterial.new()
-		m.shader = _mats["_steel"]
+		m.shader = PipeWarm.shader(STEEL_SHADER)
 		var d: Array = MATS.get(name, MATS["steel"])
 		m.set_shader_parameter("base", d[0])
 		m.set_shader_parameter("edge", d[1])

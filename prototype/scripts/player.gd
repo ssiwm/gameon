@@ -23,6 +23,7 @@ const WeaponView := preload("res://scripts/weapon_view.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Station := preload("res://scripts/station.gd")
 const Look := preload("res://scripts/look.gd")
+const LookPrep := preload("res://scripts/look_prep.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Sprites := preload("res://scripts/sprites.gd")
@@ -752,11 +753,7 @@ func _update_char3d() -> void:
 	c3d.breath_w = clampf(maxf(winded, 0.65 if (absf(vx) > 25.0 and grounded and not crouching) else (0.35 if crouching else 0.0)), 0.0, 1.0)
 	c3d.combat_w = 1.0 if (w_firing or (c3d.fire_t >= 0.0 and c3d.fire_t < 0.6) or c3d.swing_t >= 0.0 or grabbed or _dmg > 0.35) else 0.0
 	if not is_bot:
-		c3d.set_look(_char3d_name())                   # wymiana modelu przy zmianie wyglądu (replikowane `look`); porównanie nazw jest tanie
-		var lc := _look_code()
-		c3d.set_palette(Look.palette_of(lc))
-		c3d.set_face(Look.face_of(lc))
-		c3d.set_accessories(Look.head_of(lc), Look.back_of(lc))
+		LookPrep.dress(c3d, _look_code())              # zmiana wyglądu (replikowane `look`) w środku gry; porównanie jest tanie
 	if c3d.throw_t >= 0.0:
 		c3d.throw_t = HandRelease.throw_step(c3d.throw_t, get_process_delta_time())
 	if c3d.place_t >= 0.0:

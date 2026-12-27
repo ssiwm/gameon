@@ -59,6 +59,7 @@ const GunModel := preload("res://scripts/gun_model.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CharProps := preload("res://scripts/char_props.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const LookPrep := preload("res://scripts/look_prep.gd")
 const Parts := preload("res://scripts/parts.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -657,6 +658,7 @@ func _exit_tree() -> void:
 	PipeQueue.let_go()                                 # sesja skończyła się pod planszą: menu nie dokańcza jej mapy na pełnych obrotach
 	LoadSlice.stop()
 	_free_bars()
+	LookPrep.drain()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
 	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	Front3D.stop()                                     # … i dla pierwszego planu, gdy gracz wychodzi w połowie wczytywania

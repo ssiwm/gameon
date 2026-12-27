@@ -1527,6 +1527,8 @@ func _fill_lockers() -> void:
 		var grp := hung.get_node_or_null("L%d" % i) as Node3D
 		if grp != null and sig == String(_locker_sigs[i]) and (_kits[i] == null or is_instance_valid(_kits[i])):
 			continue
+		if grp != null and not _jackets(d).all(func(g: String) -> bool: return GunModel.is_ready(ITEMS % ("hung_" + g))):
+			continue                                       # kurtka drugiej sylwetki wczytuje się w tle, do tego czasu wiszą poprzednie
 		_locker_sigs[i] = sig
 		var vis := grp.visible if grp != null else false
 		if grp != null:
@@ -1562,17 +1564,16 @@ func _locker_data(i: int) -> Dictionary:
 func _fill_locker(i: int, grp: Node3D, d: Dictionary) -> void:
 	var c := int(d["look"])
 	var outfit := Look.outfit_id(c)
-	var gender := Look.gender_id(c)
 	var pick := bool(d["pick"])
 	var sel: Node3D = null
 	var others: Array = []
 	var rod := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, ROD.x, ROD.y))
 	# kurtki: noszony / wybrany strój z przodu (HUNG_SLOTS[1]), drugi z tyłu; przy hazmacie obie kurtki z tyłu
 	var order: Array = ["medic", "scavenger"] if outfit == "scavenger" else ["scavenger", "medic"]
+	var jackets := _jackets(d)
 	for s in order.size():
 		var o := String(order[s])
-		var g := String(HUNG_JACKET[o]) % gender if o == "medic" else String(HUNG_JACKET[o])
-		var j := _hung(g)
+		var j := _hung(jackets[0 if o == "scavenger" else 1])
 		if j == null:
 			continue
 		var bb := _mesh_box(j)
@@ -1609,11 +1610,14 @@ func _fill_locker(i: int, grp: Node3D, d: Dictionary) -> void:
 	_overlay(sel, null)                                  # wybrany strój bez poświaty: rim na kapturze i dole kurtki bielał w plamy (QA K3)
 	_door_kit(i, d)
 
+## Kurtki w szafce o danych `d` (`_locker_data`): scavengera i medyka tej sylwetki.
+static func _jackets(d: Dictionary) -> Array:
+	return [String(HUNG_JACKET["scavenger"]), String(HUNG_JACKET["medic"]) % Look.gender_id(int(d["look"]))]
+
 ## Kurtka `g` z art/items3d/hung_<g>.glb (null — brak modelu).
 func _hung(g: String) -> Node3D:
 	var path := ITEMS % ("hung_" + g)
-	var ps := load(path) as PackedScene if ResourceLoader.exists(path) else null
-	return ps.instantiate() as Node3D if ps != null else null
+	return GunModel.scene(path).instantiate() as Node3D if ResourceLoader.exists(path) else null
 
 static func _overlay(n: Node3D, m: Material) -> void:
 	if n == null:

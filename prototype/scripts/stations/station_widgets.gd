@@ -7,6 +7,7 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Look := preload("res://scripts/look.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const LookPrep := preload("res://scripts/look_prep.gd")
 const GOLD := Color(0.95, 0.8, 0.4)
 
 ## Moneta złomu (8×8).
@@ -319,7 +320,7 @@ class Look3DView extends Control:
 	var _c3d: Node2D
 	var _holder: Node2D
 	var _t := 0.0
-	var _name := ""
+	var _worn := -1                                   ## kod założonego wyglądu; różny od `code`, póki nowy się wczytuje
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -347,26 +348,31 @@ class Look3DView extends Control:
 
 	func set_code(c: int) -> void:
 		code = c
-		var nm := Char3D.char_name_for(Look.gender_id(c), Look.outfit_id(c))
+		_dress()
+
+	## Zakłada wybrany wygląd, gdy jest w pamięci (look_prep.gd); do tego czasu na stole obrotowym stoi poprzedni.
+	func _dress() -> void:
 		if _c3d == null:
+			if not LookPrep.is_ready(code):
+				return
 			_c3d = Char3D.new()
 			_c3d.preview = true
 			_c3d.preview_ss = _want_ss()
 			_holder.add_child(_c3d)
-			if not _c3d.setup(nm):
+			if not _c3d.setup(Char3D.char_name_for(Look.gender_id(code), Look.outfit_id(code))):
 				_c3d.queue_free()
 				_c3d = null
+				_worn = code                                    # bez modelu: nie próbować co klatkę
 				return
-			_name = nm
-		elif nm != _name:
-			_c3d.set_look(nm)
-			_name = nm
-		_c3d.set_palette(Look.palette_of(c))
-		_c3d.set_face(Look.face_of(c))
-		_c3d.set_accessories(Look.head_of(c), Look.back_of(c))
+		if LookPrep.dress(_c3d, code):
+			_worn = code
 
 	func _process(delta: float) -> void:
-		if _c3d == null or not is_visible_in_tree():
+		if not is_visible_in_tree():
+			return
+		if _worn != code:
+			_dress()
+		if _c3d == null:
 			return
 		_t += delta
 		_c3d.set_view_yaw(fmod(_t * 28.0, 360.0))
