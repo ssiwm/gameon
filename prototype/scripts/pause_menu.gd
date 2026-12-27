@@ -14,6 +14,7 @@ const Actions := preload("res://scripts/actions.gd")
 const Codex := preload("res://scripts/codex.gd")
 const CodexPage := preload("res://scripts/codex_page.gd")
 const BrightnessScreen := preload("res://scripts/brightness_screen.gd")
+const ReportButton := preload("res://scripts/report_button.gd")
 
 signal leave_requested               ## „LEAVE SESSION": main.gd kończy sesję i wraca do ekranu startowego
 
@@ -198,6 +199,14 @@ func _build_nav() -> Control:
 			Audio.play("ui_click", Audio.BUS_UI, -10.0))
 		nav.add_child(it)
 		_nav.append(it)
+	var gap := Control.new()                          # „ZGŁOŚ PROBLEM” na samym dole: widać go z każdej karty, a nie wchodzi między zakładki
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	nav.add_child(gap)
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", 14)
+	pad.add_theme_constant_override("margin_right", 14)
+	pad.add_child(ReportButton.new())
+	nav.add_child(pad)
 	return m
 
 func _build_pages(holder: Control) -> void:

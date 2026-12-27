@@ -50,9 +50,17 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
 4. PO TEŚCIE — CO ODESŁAĆ
 -------------------------
 - Numer wersji: {VERSION}
-- Każdy gracz (najważniejszy jest dziennik hosta): folder z dziennikiem sesji
-  %APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\
-  (wklej tę ścieżkę w pasek adresu Eksploratora; pliki nigdzie nie są wysyłane same).
+- Plik ze zgłoszeniem — od KAŻDEGO gracza (najważniejszy jest plik hosta). Gra zrobi go sama:
+  1. W menu głównym otwórz USTAWIENIA, a w trakcie gry naciśnij Esc.
+  2. Na dole po lewej kliknij ZGŁOŚ PROBLEM i poczekaj kilka sekund.
+  3. Otworzy się folder z zaznaczonym plikiem DeadAir87_report_….zip. Dołącz ten plik do wiadomości.
+  Gra niczego sama nie wysyła. W pliku nie ma adresów IP, kont Steam ani nazwy użytkownika Windows.
+  Są w nim nazwy podzespołów komputera, ustawienia gry i przebieg misji.
+- Gra zawiesiła się albo sama się zamknęła? Uruchom ją jeszcze raz i zrób plik tak samo. Będzie w nim ślad
+  po tej awarii.
+- Gra w ogóle się nie uruchamia? Wyślij foldery „sessions" i „logs" z miejsca
+  %APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\
+  (wklej tę ścieżkę w pasek adresu Eksploratora). W tych plikach może być nazwa użytkownika Windows.
 - Plan albo tryb zasilania Windows, na którym grałeś, i czy laptop był podłączony do zasilacza.
 - Opis błędu: co robiłeś, co się stało, ilu było graczy i kto był hostem.
   Zrzut ekranu albo nagranie bardzo pomagają.
