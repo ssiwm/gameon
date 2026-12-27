@@ -20,7 +20,7 @@ enum Tool { PICK, BLADE, BLAST, CLAW }
 ## Efekt ciosu (dig_zone.gd `_hit_rpc`): snd: dźwięk uderzenia [klucz, głośność dB, wysokość], chip: kolor okruchów (cieniowane — nocą widać
 ## je tylko w świetle), dust: kolor obłoczka pyłu (alfa = gęstość; niska, bo pył powstaje tuż przy postaci i jej aurze), clods: grudki i okruchy na cios kilofem, sparks: szansa iskry stali o kamień.
 ## Akustyka i kapanie (kopanie P2c): echo: twardość ścian dla pogłosu w wykopie (audio_director.gd `_probe_environment`; 0 — ziemia
-## pochłania, krótko i głucho, 1 — skała odbija, jasno i dłużej), drip: ze stropu w tym materiale kapie woda (view3d.gd `_tick_dig_drips`).
+## pochłania, krótko i głucho, 1 — skała odbija, jasno i dłużej), drip: ze stropu w tym materiale kapie woda (view3d_dig.gd `_tick_dig_drips`).
 ## Zawał (kopanie P2d, dig_zone.gd `unstable_spans`): span — px, najszerszy strop z tego materiału bez podparcia (ściana albo stempel);
 ## szerszy siada po `warn` s trzeszczenia i sypania okruchów. Żwir (span 0) się nie liczy — luźny i tak osypuje się sam. Do 1.7.827 ziemia 96,
 ## skała i żyła 192 px — szerzej niż każda strefa kampanii, więc zawał z kopania był niemożliwy (DIG_FUN_PLAN.md B2, G1b): teraz galeria przez

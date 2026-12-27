@@ -72,7 +72,7 @@ func focus_target() -> Vector3:
 	return StationShot.target(global_position, models, GRIND_SHOT if _grinder_open() else LATHE_SHOT)
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): tokarka bez schematu i bez zużycia — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
-## i przygasza tabliczkę (view3d.gd `_sync_dormant`).
+## i przygasza tabliczkę (view3d_hub.gd `_sync_dormant`).
 func dormant() -> bool:
 	return not Scrap.lathe_open()
 

@@ -146,7 +146,7 @@ var launch_zone := Rect2()                ## strefa startu kryjówki w pikselach
 var hint_zones: Dictionary = {}
 var _range_door: Array = []               ## RANGE_DOOR z danych mapy: [kolumna, wiersz podłogi] drzwi strzelnicy FPP (range_door.gd); puste poza kryjówką
 var rooms: Array = []                      ## ROOMS z danych mapy: [c0, c1, wiersz podłogi, barwa światła] (kryjówka, HUB_LAYOUT_PLAN.md E4)
-var no_decals: Array = []                  ## NO_DECALS z danych mapy: [c0, c1, r0, r1] — ściana tła bez grafiti i plam (view3d.gd `_decal_skip`)
+var no_decals: Array = []                  ## NO_DECALS z danych mapy: [c0, c1, r0, r1] — ściana tła bez grafiti i plam (view3d_hub.gd `_decal_skip`)
 var signs: Array = []                      ## SIGNS z danych mapy: [kolumna, wiersz podłogi, tekst, strzałka] — tabliczki w świecie (view3d.gd)
 var _hub_props: Array = []                ## HUB_PROPS z danych mapy: [rodzaj, kolumna, wiersz podłogi, parametry] (hub_prop.gd)
 const DUD_VOL := -13.0                ## dB brzęku niewypału 40 mm (`door_metal_hit` to cios kilofem w blachę — tu ciszej i wyżej)
@@ -160,7 +160,7 @@ var depth_mult := 1.0                                    ## mnożnik ambientu od
 var underground_y := 0.0         ## od tej wysokości (px) postać jest w podziemiach
 var bounds := Rect2()
 var cam_lock := Vector2i(-1, -1)          ## CAM_LOCK z danych mapy: [wiersz stropu, wiersz podłogi] pasa, który kamera trzyma w pionie (kryjówka „dwa pokłady”); -1 = kamera jak na misjach
-var moonlight := true                      ## MOONLIGHT z danych mapy: false = światło księżyca zgaszone (zakopana hala B1; view3d.gd `moon_depth_k`)
+var moonlight := true                      ## MOONLIGHT z danych mapy: false = światło księżyca zgaszone (zakopana hala B1; view3d_weather.gd `moon_depth_k`)
 var eye_up := -1.0                         ## EYE_UP z danych mapy: wysokość oka kamery 3D nad środkiem kadru [m] (view3d.gd); -1 = View3D.EYE_UP_M jak na misjach
 var spawns: Array[Vector2] = []
 var exits: Array[Vector2] = []
@@ -402,7 +402,7 @@ func _build_map() -> void:
 	_place_deco()
 	_build_reed_cells()
 
-## Mnożnik głębi podziemi (dread.gd) — sam stan: światło otoczenia sceny mnoży nim widok 3D (view3d.gd: `_sync_weather`),
+## Mnożnik głębi podziemi (dread.gd) — sam stan: światło otoczenia sceny mnoży nim widok 3D (view3d_weather.gd: `_sync_weather`),
 ## tam też pogoda i błysk burzy zmieniają światło (księżyc, niebo, mgła).
 func apply_depth_darkness(m: float) -> void:
 	depth_mult = m
@@ -646,7 +646,7 @@ func send_collapse_to(peer_id: int) -> void:
 		_finale_spawn_rpc.rpc_id(peer_id, map_id)
 
 ## Rodzaje wrogów, które mogą dojść w trakcie gry na tej mapie: wędrowcy Dyrektora, finał i pościg, strefy wydobycia, przywołane Trzoski
-## i Stalker pod raportem. Widok wczytuje ich modele pod planszą (view3d.gd `_warm_kinds`), nie przy pierwszym pojawieniu.
+## i Stalker pod raportem. Widok wczytuje ich modele pod planszą (view3d_rubble.gd `_warm_kinds`), nie przy pierwszym pojawieniu.
 func late_kinds() -> Array:
 	if objective == "hub":
 		return []

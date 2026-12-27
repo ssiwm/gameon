@@ -15,6 +15,7 @@ var Enemy: GDScript
 var Enemy3D: GDScript
 var Stalker: GDScript
 var View3D: GDScript
+var Hub3D: GDScript
 var _frames := 0
 ## przedmiot → [wymiar: "h" wysokość / "max" najdłuższy bok, górna granica w m]
 const LIMITS := {
@@ -88,6 +89,7 @@ func _process(_d: float) -> bool:
 		Enemy3D = load("res://scripts/enemy3d.gd")
 		Stalker = load("res://scripts/stalker.gd")
 		View3D = load("res://scripts/view3d.gd")
+		Hub3D = load("res://scripts/view3d_hub.gd")
 		_run()
 		# wróg na próbę: Ślepiec (ciało ruchu 17 px, model i strefa trafień 27 px) daleko od reszty świata
 		_dummy = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()
@@ -489,7 +491,7 @@ func _run() -> void:
 	_check(float(View3D.get("CAB_H")) <= 2.3, "gablota: wysokość %.2f m (postać 1,8 m)" % float(View3D.get("CAB_H")))
 	var fence := _size("res://art/items3d/fence.glb").y * PX * float(View3D.DECO_MODELS[6][1])
 	_check(fence <= 2.5, "płot (dekoracja): wysokość %.2f m (granica 2,50)" % fence)
-	# plandeka uśpionego stanowiska (view3d.gd `tarp_top`): żaden mebel nie wystaje ponad brezent — także z zagięciami w dół
+	# plandeka uśpionego stanowiska (view3d_hub.gd `tarp_top`): żaden mebel nie wystaje ponad brezent — także z zagięciami w dół
 	for sp in ["service_bench", "lab_bench", "lathe_bench"]:
 		var models: Array = load("res://scripts/%s.gd" % sp).get("MODELS")
 		var spans := []
@@ -501,7 +503,7 @@ func _run() -> void:
 		for i in models.size():
 			for k in 13:
 				var x := lerpf(float(spans[i][0]), float(spans[i][1]), float(k) / 12.0)
-				var over := float(View3D.tarp_top(spans, x)) - float(View3D.TARP_WRINKLE) - float(spans[i][2])
+				var over := float(Hub3D.tarp_top(spans, x)) - float(Hub3D.TARP_WRINKLE) - float(spans[i][2])
 				if over < worst:
 					worst = over
 					worst_at = String(models[i][0])

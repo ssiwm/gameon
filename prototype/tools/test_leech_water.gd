@@ -466,7 +466,7 @@ func _test_things() -> void:
 	# bryła pre-fraktury: na brzegu przechodzi do gruzu, w basenie nie wraca na taflę
 	var rubble := func() -> int:
 		var n := 0
-		for r: Array in (_v.get("_rubble") as Dictionary).values():
+		for r: Array in (_v.rubble3d._rubble as Dictionary).values():
 			n += int(r[1])
 		return n
 	var laid: Array = [rubble.call()]
@@ -476,7 +476,7 @@ func _test_things() -> void:
 		var id := b.get_instance_id()
 		b = null
 		await _frames(300)
-		if is_instance_id_valid(id):                              # jeszcze się kołysze: view3d.gd `CHUNK_SETTLE_S` liczy zegar komputera, a 300 klatek bez okna trwa krócej
+		if is_instance_id_valid(id):                              # jeszcze się kołysze: view3d_rubble.gd `CHUNK_SETTLE_S` liczy zegar komputera, a 300 klatek bez okna trwa krócej
 			OS.delay_msec(4200)
 			await _frames(4)
 		laid.append(rubble.call())

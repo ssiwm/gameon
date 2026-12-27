@@ -47,7 +47,7 @@ const HUB_PROPS := [
 	["stove", 1, 14, [-1, -1.3]], ["bunk", 3, 14, [4, -1.3]], ["bunk", 5, 14, [-3, -1.3]],
 	["table", 7, 14, [0, -0.95]], ["stool", 6, 14, [-2, -0.7]], ["stool", 8, 14, [2, -0.7]],
 	# zestawy taśm (DIG_LOOT_PLAN.md K4): pamiątki map nad pryczami [mapa, przesunięcie px, wysokość m] i magnetofon na stole kwater
-	# [przesunięcie px, blat m, głębia m] — widoczne tylko przy komplecie taśm w archiwum lokalnego gracza (view3d.gd `_sync_hub_props`)
+	# [przesunięcie px, blat m, głębia m] — widoczne tylko przy komplecie taśm w archiwum lokalnego gracza (view3d_hub.gd `_sync_hub_props`)
 	["memento", 3, 14, ["z1_m1", -2, 2.45]], ["memento", 4, 14, ["z1_m2", 0, 2.38]], ["memento", 5, 14, ["z1_m3", 2, 2.45]],
 	["recorder", 7, 14, [2, 0.78, -0.82]],
 	["shelf_b", 1, 9, [-3, -1.5]],                           # śluza: regał na sprzęt przy wejściu
@@ -88,7 +88,7 @@ const SIGNS := [
 	[23, 9, "BASEMENT", "down"], [25, 14, "GROUND FLOOR", "up"],
 ]
 ## Ściana tła bez dekali (grafiti, plamy): [c0, c1, r0, r1] — drabinka do włazu w pionie i tablica wyników w kwaterach; za tabliczkami z SIGNS
-## widok czyści pas sam (view3d.gd `_decal_skip`).
+## widok czyści pas sam (view3d_hub.gd `_decal_skip`).
 const NO_DECALS := [[24, 26, 5, 8], [5, 9, 10, 13]]
 ## Pierwszy plan z przekrojem (`front3d.gd`) i bryły bunkra (`building3d.gd`, typ „vault”): dwie kondygnacje jedna nad drugą; słupy tylko
 ## na granicach pomieszczeń (klucz "bays": śluza | warsztat | pion | zbrojownia | radiostacja i odprawa), nie co 5 m.

@@ -9,7 +9,7 @@ const Timber3D := preload("res://scripts/timber3d.gd")
 ## Wnęki w tylnej ścianie (`niches3d.gd`, NICHES z danych mapy): kafle otworów (bez płyt ściany tła, pilastrów i dekali) i prostokąty x–z,
 ## w których las nie stawia drzew. Ustawia widok przed budową (`set_niches`, krok „level”); pusta lista = mapa bez wnęk.
 static var niche_cells := {}
-static var decal_skip := {}                ## kafle ściany tła bez dekali (view3d.gd `_decal_skip`: tabliczki i NO_DECALS kryjówki); ustawiane przed `build_decals`
+static var decal_skip := {}                ## kafle ściany tła bez dekali (view3d_hub.gd `_decal_skip`: tabliczki i NO_DECALS kryjówki); ustawiane przed `build_decals`
 static var niche_holes: Array = []
 ## Płyty skały nawisów (`cave3d.gd`, CAVES z danych mapy): [c0, r0, c1, r1] — kafle `#` w tych prostokątach w materiale skały wychodni.
 static var rock_rects: Array = []

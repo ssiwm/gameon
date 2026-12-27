@@ -5,7 +5,7 @@ extends RefCounted
 ## Wagi idą w wierzchołkach siatki (dig_zone.gd `_mat_weights`): UV2.x = żwir, UV2.y = skała (reszta = ziemia; żyła to skała z odcieniem),
 ## COLOR.a = udział materiału strefy względem gruntu mapy (ściółka `terrain` na wierzchu, ziemia `dig_dirt` w przekroju) — przód skały przy brzegu strefy przechodzi w grunt mapy, więc
 ## nietknięta strefa wygląda jak zwykła mapa, a materiał widać w wykopie. COLOR.rgb = odcień materiału i ściemnienie w głąb (jak dotąd).
-## Urobek (view3d.gd `_draw_spoil`, MultiMesh) bierze wagi z INSTANCE_CUSTOM (`spoil = true`).
+## Urobek (view3d_dig.gd `_draw_spoil`, MultiMesh) bierze wagi z INSTANCE_CUSTOM (`spoil = true`).
 
 const Level3D := preload("res://scripts/level3d.gd")
 

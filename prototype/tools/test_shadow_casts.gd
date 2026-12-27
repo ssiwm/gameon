@@ -131,7 +131,7 @@ func _test_light_stop() -> void:
 	var heap := MeshInstance3D.new()
 	heap.position = Vector3(12.0, 2.0, -1.1)
 	root.add_child(heap)
-	load("res://scripts/view3d.gd").light_stop(heap, 3.9)
+	load("res://scripts/view3d_rubble.gd").light_stop(heap, 3.9)
 	var b := heap.get_node_or_null("LightStop") as MeshInstance3D
 	_check(b != null, "zawał: przegroda światła")
 	if b != null:

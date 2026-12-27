@@ -180,7 +180,7 @@ func _part_leave() -> void:
 	await _frames(60)
 	_ok(beh._label == name0 and _dec().c3d._char_name == look0[0], "kolega wrócił: znów jego imię i strój")
 
-## Rozgrzewka pod planszą (view3d.gd `_warm_next_kind`, `_warm_destruction`): przebranie, które Mimik przybierze dopiero w trakcie misji,
+## Rozgrzewka pod planszą (view3d_rubble.gd `_warm_next_kind`, `_warm_destruction`): przebranie, które Mimik przybierze dopiero w trakcie misji,
 ## nie buduje w tej klatce niczego od zera, a fale krzyku mają już shadery.
 func _warm_looks() -> void:
 	var decoy := load("res://scripts/mimic_decoy.gd")
@@ -189,7 +189,7 @@ func _warm_looks() -> void:
 	var hulls := load("res://scripts/skin_hull.gd")
 	_ok(pulse._scream_sh != null and pulse._shield_sh != null and pulse._xray_sh != null, "fala krzyku, bańka i prześwietlenie gotowe razem z mapą")
 	var n := 0
-	while _v._warm_next_kind() and n < 20:
+	while _v.rubble3d._warm_next_kind() and n < 20:
 		n += 1
 		await _frames(1)
 	var want := ["male_scav", String(_bot.c3d._char_name)]

@@ -64,7 +64,7 @@ static func where(id: String) -> String:
 
 # ---------------------------------------------------------------- zestawy (K4): komplet taśm mapy → pamiątka w kwaterach kryjówki
 
-## Mapy z taśmami w kolejności archiwum; pamiątka mapy wisi na ścianie kwater (z1_hub.gd HUB_PROPS „memento”, view3d.gd `_build_memento`),
+## Mapy z taśmami w kolejności archiwum; pamiątka mapy wisi na ścianie kwater (z1_hub.gd HUB_PROPS „memento”, view3d_hub.gd `_build_memento`),
 ## a komplet wszystkich sześciu stawia na stole kwater magnetofon szpulowy („recorder”). Czysto kosmetyczne i lokalne: liczy się archiwum
 ## profilu gracza (Profile.tapes), więc każdy w co-opie widzi w kryjówce własne pamiątki.
 const SET_MAPS := ["z1_m1", "z1_m2", "z1_m3"]
