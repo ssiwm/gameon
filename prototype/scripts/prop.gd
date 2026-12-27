@@ -16,6 +16,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const NetRest := preload("res://scripts/net_rest.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -48,6 +49,7 @@ var wreck := false
 var _home := Vector2.ZERO
 var _prev_speed := 0.0
 var _net_t := 0.0
+var _net_rest := NetRest.new()         ## serwer: leżąca bez ruchu nadaje co kilka sekund
 var _remote_pos := Vector2.ZERO
 var _remote_rot := 0.0
 var _snaps := NetSnaps.new()           ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
@@ -163,7 +165,8 @@ func _physics_process(delta: float) -> void:
 	_net_t -= delta
 	if _net_t <= 0.0 and NoiseMgr.has_network() and not exploded:
 		_net_t = SYNC_DT
-		_sync.rpc(global_position, rotation, LagComp.snap_t())
+		if _net_rest.due([global_position, rotation]):
+			_sync.rpc(global_position, rotation, LagComp.snap_t())
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, rot: float, t := -1.0) -> void:

@@ -15,6 +15,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const NetRest := preload("res://scripts/net_rest.gd")
 const SmokeCloud := preload("res://scripts/smoke_cloud.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -156,6 +157,7 @@ var _panic := 0.0             ## s paniki po podpaleniu (Trzosek ucieka zamiast 
 var _flash := 0.0
 var _seen_serial := 0
 var _net_timer := 0.0
+var _net_rest := NetRest.new()         ## serwer: śpiący i stojący bez zmian nadaje co kilka sekund
 var _remote_pos := Vector2.ZERO
 var _snaps := NetSnaps.new()  ## klient: stany z serwera do płynnego obrazu (`_phys_tick`)
 var _max_hp := 30.0
@@ -2023,7 +2025,12 @@ func _send_state(delta: float) -> void:
 	_net_timer = 0.05
 	if not NoiseMgr.is_server() or not NoiseMgr.has_remote_peers():
 		return
-	callv("rpc", [&"_sync"] + _state())
+	var state := _state()
+	var t: float = state[STATE_T]
+	state[STATE_T] = 0.0
+	if _net_rest.due(state):
+		state[STATE_T] = t
+		callv("rpc", [&"_sync"] + state)
 
 const STATE_HP := 1
 const STATE_T := 14

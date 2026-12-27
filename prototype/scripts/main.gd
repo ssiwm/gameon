@@ -57,6 +57,7 @@ const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
 const FIRST_RUN := preload("res://scripts/first_run.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
+const NetRest := preload("res://scripts/net_rest.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const HORROR_FX := preload("res://scripts/horror_fx.gd")
 const MAIN_MENU := preload("res://scripts/main_menu.gd")
@@ -617,6 +618,28 @@ func _load_map_rpc(id: String, mimic_seed: int) -> void:
 		Weather.forecast = Weather.roll()            # start w kryjówce (lobby / nowa kampania): prognoza od razu; klienci dostają ją z mission._sync
 		Weather.current = ""
 	print("[MISSION] map: %s (%s)" % [level.map_id, level.title])
+	if NoiseMgr.is_server():
+		_map_shown.clear()
+	else:
+		_tell_map_shown()
+
+## Klient ma mapę i znów odbiera paczki: serwer wysyła mu stan wszystkiego, co stoi (net_rest.gd). Paczki z czasu wczytywania mogły przepaść,
+## a śpiący wróg i leżąca skrzynia powtórzyłyby swój dopiero po kilku sekundach. Kilka klatek zwłoki: świat 3D powstaje tuż po mapie.
+func _tell_map_shown() -> void:
+	for i in 3:
+		await get_tree().process_frame
+	if NoiseMgr.has_network() and not multiplayer.is_server():
+		_map_shown_rpc.rpc_id(1)
+
+var _map_shown := {}                   ## serwer: kto zgłosił wczytanie bieżącej mapy (raz na mapę)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _map_shown_rpc() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	if not multiplayer.is_server() or _map_shown.has(id):
+		return
+	_map_shown[id] = true
+	NetRest.refresh()
 
 func _print_squad() -> void:
 	var rows: Array = []
@@ -6847,6 +6870,7 @@ func _sync_difficulty(level: int) -> void:
 func _on_peer_disconnected(id: int) -> void:
 	print("[NET] peer disconnected: %d" % id)
 	_admitted.erase(id)
+	_map_shown.erase(id)
 	LagComp.forget(id)
 	level.forget_weapon_kit(id)
 	if not multiplayer.is_server():

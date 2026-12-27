@@ -2,11 +2,13 @@ extends SceneTree
 ## Dołączanie w trakcie misji (audyt 2026-12-25, punkt 2; część „dołączanie w trakcie misji” w test_net_session.sh). Host układa stan mapy, a gracz,
 ## który wchodzi później, ma zobaczyć to samo:
 ##  - 1.2 (`late`): uruchomiony generator, wyważony sejf, zasilona drezyna, która już odjechała od stacji, brak zabranych znajdziek, broń i łup
-##    upuszczone na ziemię, mina, ogień, dym i flara — bez napisów o tym, co stało się przed jego wejściem;
+##    upuszczone na ziemię, mina, ogień, dym i flara — bez napisów o tym, co stało się przed jego wejściem; przesunięte skrzynie i beczki od razu
+##    na nowym miejscu, choć leżą i nadają rzadko (net_rest.gd);
 ##  - ekran wyniku (`report`): kto wszedł po sukcesie, widzi raport drużyny, ale nie dostaje cudzej misji w swoim dzienniku ani wiersza XP,
 ##    a kto był w misji (`late`), ma ją zapisaną raz;
 ##  - B1 w Nocnym Dyżurze (`brood`): żywe Trzoski Pijawki z ich zdrowiem i mapa bez złomu — o trybie dowiaduje się już po jej wczytaniu, więc
-##    do 1.7.1105 widział złom, którego w tym trybie nie ma.
+##    do 1.7.1105 widział złom, którego w tym trybie nie ma; potem host zmienia mapę, a klient wczytuje ją dłużej niż on i zaraz po tym ma znać
+##    stan wszystkich wrogów, choć śpiący nadają co kilka sekund (main.gd `_tell_map_shown`).
 ## Host zapisuje oczekiwany stan do pliku PREFIKS_state.json i dopiero wtedy skrypt uruchamia klienta (log procesu jest buforowany). Klient potwierdza
 ## krok kryptonimem „ackN”, jak w test_leech_net.gd.
 ##   godot --headless --path prototype -s tools/test_late_net.gd -- --host --nobot --mission=z1_m2 --port=N --latesig=PREFIKS --autoquit=240
@@ -91,6 +93,14 @@ func _names(group: String) -> Array:
 	out.sort()
 	return out
 
+## Skrzynie i beczki: nazwa → [x, y].
+func _props() -> Dictionary:
+	var out := {}
+	for p in get_nodes_in_group("props"):
+		if not p.exploded:
+			out[String(p.name)] = [p.global_position.x, p.global_position.y]
+	return out
+
 func _tell(state: Dictionary) -> void:
 	var f := FileAccess.open(_sig + "_state.tmp", FileAccess.WRITE)
 	f.store_string(JSON.stringify(state))
@@ -129,8 +139,14 @@ func _host() -> void:
 	_level.spawn_fire_patch(at + Vector2(90, 0), 0, 1, FAR)
 	for fl in get_nodes_in_group("flares"):
 		fl.life = FAR
-	await create_timer(3.0).timeout                      # znajdźki wylądowały, mina uzbrojona
-	_tell({"items": _items(), "car": car.position.x, "fires": _names("fire_patches"), "smoke": _names("smoke_clouds"), "flares": _names("flares"),
+	var before := _props()
+	for p in get_nodes_in_group("props"):
+		p.throw_to(p.global_position + Vector2(10, -6), Vector2.ZERO)
+	await create_timer(5.0).timeout                      # znajdźki wylądowały, mina uzbrojona, skrzynie leżą i nadają już co kilka sekund
+	var after := _props()
+	var moved := after.keys().filter(func(n: String) -> bool: return absf(after[n][0] - before[n][0]) > 4.0).size()      # stojące przy ścianie wracają
+	_check(moved >= 5, "skrzynie i beczki przesunięte (%d z %d)" % [moved, after.size()])
+	_tell({"props": after, "items": _items(), "car": car.position.x, "fires": _names("fire_patches"), "smoke": _names("smoke_clouds"), "flares": _names("flares"),
 		"placed": _names("placed")})
 	_check(await _until(_acked.bind(1), 120.0), "dołączający sprawdził mapę")
 	_mission._success()
@@ -151,6 +167,10 @@ func _late() -> void:
 	_check(car.enabled and not car.arrived, "drezyna pod prądem")
 	_check(absf(car.position.x - float(want["car"])) < 2.0, "drezyna stoi tam, gdzie u hosta (%.0f, host %.0f)" % [car.position.x, float(want["car"])])
 	_same_items(want["items"])
+	var here := _props()
+	var strays := Dictionary(want["props"]).keys().filter(func(n: String) -> bool:
+		return not here.has(n) or Vector2(here[n][0], here[n][1]).distance_to(Vector2(want["props"][n][0], want["props"][n][1])) > 2.0)
+	_check(strays.is_empty(), "przesunięte skrzynie i beczki na miejscu od wejścia: %s" % str(strays.map(func(n: String) -> Array: return [n, here.get(n), want["props"][n]])))
 	for g in [["fire_patches", "fires", "ogień"], ["smoke_clouds", "smoke", "dym"], ["flares", "flares", "flara"], ["placed", "placed", "mina"]]:
 		_check(_names(g[0]) == Array(want[g[1]]) and not Array(want[g[1]]).is_empty(), "%s jak u hosta: %s, host %s" % [g[2], str(_names(g[0])), str(want[g[1]])])
 	_check(get_nodes_in_group("placed").all(func(p: Node) -> bool: return p.is_armed()), "mina uzbrojona od wejścia")
@@ -200,6 +220,8 @@ func _host_brood() -> void:
 	await create_timer(2.0).timeout
 	_tell({"brood": got, "items": _items()})
 	_check(await _until(_acked.bind(1), 120.0), "dołączający sprawdził Trzoski")
+	current_scene._set_map("z1_m2")
+	_check(await _until(_acked.bind(2), 60.0), "klient sprawdził nową mapę")
 
 func _brood() -> void:
 	var told := _told()
@@ -210,5 +232,24 @@ func _brood() -> void:
 	for n in want:
 		var e := _level.get_node_or_null(String(n))
 		_check(e != null and e.alive and absf(float(e.hp) - float(want[n])) < 0.1 and e.active, "%s: żywy, czuwa, zdrowie %s (host %s)" % [n, str(e.hp) if e != null else "brak", str(want[n])])
+	# Zmiana mapy: serwer nadaje stan nowych wrogów, gdy klient na wolniejszym komputerze jeszcze ją wczytuje, a śpiący potem milczą
+	# kilka sekund (net_rest.gd).
+	var slow := [true]
+	_level.child_entered_tree.connect(func(_n: Node) -> void:
+		if slow[0] and _level.map_id == "z1_m2":
+			slow[0] = false
+			OS.delay_msec(4000))
 	_me.callsign = "ack1"
+	_check(await _until(func() -> bool: return _level.map_id == "z1_m2"), "zmiana mapy")
+	_check(not slow[0], "klient wczytywał ją o 4 s dłużej niż serwer")
+	# Paczki z czasu wczytywania tu czekały w buforze, a w prawdziwej sieci część przepada. Liczy się więc stan nadany PO zgłoszeniu mapy:
+	# znacznik czasu serwera nowszy niż najświeższy, jaki klient miał, gdy ją zgłaszał.
+	for i in 5:
+		await process_frame
+	var all := get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return e.get("_live_t") != null and e.alive)
+	var newest: float = all.map(func(e: Node) -> float: return e._live_t).max()
+	await create_timer(0.6).timeout
+	var old := all.filter(func(e: Node) -> bool: return e._live_t < newest - 0.1).map(func(e: Node) -> String: return String(e.name))
+	_check(all.size() > 50 and old.is_empty(), "zaraz po wczytaniu mapy klient dostaje świeży stan wszystkich wrogów (%d), bez %d: %s" % [all.size(), old.size(), str(old.slice(0, 6))])
+	_me.callsign = "ack2"
 	await create_timer(1.0).timeout

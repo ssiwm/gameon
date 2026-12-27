@@ -38,6 +38,8 @@
 #     z poprzedniej próby, Kapłan-wędrowiec znika z wezwanymi, dołączający dostaje wezwane Trzoski z ich zdrowiem, a następna fala ich nie powiela.
 # 19. Dołączanie w trakcie misji (tools/test_late_net.gd, audyt 2026-12-25): generator, sejf, drezyna, znajdźki, mina, ogień, dym i flara jak u hosta,
 #     Trzoski Pijawki, a kto wszedł po misji, widzi raport, ale nie ma jej w swoim dzienniku.
+# 20. Ruch sieci hosta (tools/net_traffic.sh, audyt 2026-12-25): kb/s do klienta na 1.2 w spokoju i w walce poniżej limitu, zasada odstępów
+#     net_rest.gd — zmiana od razu, 3 powtórzenia, potem coraz rzadziej, a nowy gracz dostaje stan bez czekania.
 # 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
 #     klienta i dołączającego, a po wyjściu klienta ćmy odlatują.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
@@ -621,6 +623,15 @@ for r in host:late_host:"host: stan 1.2 ułożony, raport wysłany" late:late_c:
 	IFS=: read -r role file label <<< "$r"
 	grep -a -q "^\[LATE-NET\] $role PASS\s*$" "$LOG/$file.log" && ok "$label" || fail "$role: $(grep -a "\[LATE-NET\].*FAIL" "$LOG/$file.log" | head -4)"
 done
+
+echo "== ruch sieci hosta =="
+bash tools/net_traffic.sh "$LOG/traffic" z1_m2 1 8982 idle --max=130 >"$LOG/traffic_idle.log" 2>&1 & IDLE=$!
+bash tools/net_traffic.sh "$LOG/traffic" z1_m2 1 8983 fight --max=300 >"$LOG/traffic_fight.log" 2>&1 & FIGHT=$!
+for p in "$IDLE:traffic_idle:postój na 1.2: śpiący wrogowie, leżące skrzynie i stojąca drezyna nie zajmują łącza" "$FIGHT:traffic_fight:walka na 1.2 mieści się w budżecie łącza"; do
+	IFS=: read -r pid file label <<< "$p"
+	wait "$pid" && ok "$label ($(grep -a -o "[0-9]* kb/s na klienta (limit.*" "$LOG/$file.log"))" || fail "$label: $(grep -a "FAIL" "$LOG/$file.log" "$LOG/traffic/"*.log | head -4; head -8 "$LOG/$file.log")"
+done
+cp "$LOG/traffic/"*.log "$LOG/" 2>/dev/null                 # błędów skryptów szuka pętla na końcu
 
 echo "== Kapłan u klienta =="
 godot --headless --path . -s tools/test_kaplan_net.gd -- --host --nobot --mission=z1_m1 --port=8978 --autoquit=300 >"$LOG/priest_host.log" 2>&1 &
