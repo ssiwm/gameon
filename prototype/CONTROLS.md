@@ -11,7 +11,8 @@ zamianie ADS z RT jest odrzucane, ponieważ strzał i krzyk działałyby równoc
 - `apply_plan` ponownie sprawdza kompletną mapę i rewizję; zatwierdzenie nieaktualnego planu jest odrzucane.
 - Klawisz ANY nakłada się na LEFT i RIGHT. Nowy prawy Alt jest zapisywany jako RIGHT, stary `left` migruje.
 - Menu pokazuje wszystkie zmieniane akcje, przyjmuje klawiaturę, mysz i spusty, pozwala dodać/usunąć wiązanie.
-  Przechwytywanie trwa podczas zmiany urządzenia i ignoruje ruch drążka. Esc anuluje bez zapisu.
+  Przechwytywanie trwa podczas zmiany urządzenia i ignoruje ruch drążka. Esc anuluje bez zapisu. Pad, który otworzył kolumnę klawiatury,
+  wychodzi z niej przyciskiem B albo Start; w kolumnie pada oba da się przypisać, więc cofa dopiero okno potwierdzenia (B).
 - Esc pozostaje stały dla pauzy. Osie ruchu/celowania są stałe. Menu zachowuje nawigację także po zmianach akcji gry.
 - Pusta tablica w konfiguracji oznacza świadome wyłączenie. Niepusta tablica z wadliwymi danymi pozostawia domyślne
   wiązania. Jeżeli starszy, poprawny zapis używa już H, zachowuje H, a nowa akcja oględzin pozostaje nieprzypisana.
@@ -22,6 +23,24 @@ zamianie ADS z RT jest odrzucane, ponieważ strzał i krzyk działałyby równoc
 - H otwiera oględziny przy łupie/gablocie. F rzuca flarę także w pobliżu broni. Obrót oględzin korzysta z akcji
   celowania, a nie surowego odczytu kontrolera nr 0.
 - Podparcie na strzelnicy ma osobne HOLD/TOGGLE, niezależne od skradania. Zmiana stanowiska/nakładka zeruje Toggle.
+
+## Pad: przytrzymania, drążek w menu, wibracje
+
+- **Dwie akcje na jednym przycisku** (`Actions.PAD_HOLDS`): D-pad ↓ krótko — tryb ognia, przytrzymany 0,4 s — rodzaj amunicji; View (Back)
+  krótko — gotowość / dalej, przytrzymany — dziennik. Krótkie naciśnięcie działa przy puszczeniu, dlatego trafiły tu tylko akcje, które znoszą
+  zwłokę. Akcja główna nie ma wtedy tego przycisku w `InputMap`; rozdziela je `input_setup.gd` (`_track_hold`, `_drive_holds`) na zegarze
+  rzeczywistym. Przytrzymanie idzie za przyciskiem, który gracz przypisał akcji głównej, i znika, gdy druga akcja dostanie własny przycisk.
+  Przy otwartym menu, karcie stanowiska, szafie i gablocie milczy. Raz wciśnięty przycisk działa do puszczenia, także gdy w tym czasie ruszy mysz.
+- **Bez przycisku na padzie** zostają: ściąga F1 (Start → STEROWANIE pokazuje wszystkie przypisania), czat, poprzednia broń (trzy sloty: Y dwa
+  razy), kilof (cios przy ścianie sam go bierze) i zaproszenie Steam (z nakładki). Wszystkie poza F1 i czatem można przypisać.
+- **`ui_accept` / `ui_cancel`** Godota nie mają domyślnie przycisków pada — `Actions.register` dokłada A i B, a z `ui_*` zdejmuje osie lewego
+  drążka: kroki z powtarzaniem wysyła `input_setup.gd` (`menu_stick.gd`: próg 0,55, puszczenie 0,35, powtórzenia 0,4 s i 0,12 s).
+  Panel z własnym zaznaczeniem dołącza do grupy `stick_menu` i ma `stick_open()` oraz `stick_repeats(kierunek)`.
+- **Jeden pad przy panelu**: dopóki panel z grupy `stick_menu` jest otwarty, zdarzenia pada w `InputMap` mają numer pada gracza zamiast „każdy”
+  (`input_setup.gd _bind_panel`). Panel może więc pytać `Input.is_action_just_pressed` — drugi podłączony pad niczego w nim nie wciśnie.
+- **Szafka → WYGLĄD**: twarz C / X, głowa R / Y, plecy V / View (kolejna w kółko); strój, kolor i sylwetka jak dotąd na kierunkach i 1 / 2.
+- **Wibracje**: tabela zdarzeń i mikser w `rumble.gd`; nowe zdarzenie to wiersz w `EVENTS` i `Feel.rumble("nazwa")` tam, gdzie kod już wie, że
+  chodzi o gracza tego komputera.
 
 ## Cel interakcji [E] (1.7.844)
 
@@ -79,6 +98,8 @@ Nazwy PlayStation/Nintendo wynikają z nazwy kontrolera zwracanej przez Godota; 
 
 `tools/test_interact.gd` sprawdza wybór i utratę celu, sąsiednie obiekty, odstępy stanowisk, ratowanie, gesty pada Classic
 i potwierdzenia znacznika. Test sieciowy `--revivenet` opisano w [TESTS.md](TESTS.md).
+`tools/test_menu_stick.gd` (drążek, przytrzymania, drugi pad), `tools/test_pad_focus.gd` (każdy ekran samym padem) i `tools/test_rumble.gd`
+(wibracje z podstawionym odbiornikiem) pilnują pada.
 `tools/test_input_bindings.gd` wykonuje regresje mapy zdarzeń, zapisów, rzeczywistego menu/HUD-u, oględzin i flary.
 `tools/test_controls_render.gd` sprawdza układ polskiego panelu, widoczność przycisków, fokus i działanie przycisków
 edycji; zapisuje zrzut viewportu. Oba testy blokują CI. Testy strzelnicy i broni pozostają w dotychczasowym CI.

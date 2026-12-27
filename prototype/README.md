@@ -64,7 +64,7 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   --script tools/shot_ui.gd -- --screen=main [--hover=campaign|night|operators|player|join|settings|quit] [--lang=en|pl] [--size=SZERxWYS]
   --out=PLIK.png`. Pomijany w headless i przy starcie z `--host` / `--join` / `--steam-*`. **Esc / Start** otwiera menu ustawień także
   przed grą; w sesji **LEAVE SESSION** wraca do ekranu startowego (`Main.leave_session`).
-- **Esc / P / Start** — menu pauzy: głośność (suwaki: ogólna, muzyka, otoczenie, pogoda, efekty), wstrząsy kamery (FULL / HALF / OFF), klawisz
+- **Esc / P / Start** — menu pauzy: głośność (suwaki: ogólna, muzyka, otoczenie, pogoda, efekty), wstrząsy kamery (FULL / HALF / OFF), wibracje pada (FULL / WEAK / OFF), klawisz
   skradania (HOLD / TOGGLE), obsługa broni (REALISTIC — podrzut przy myszy, oparcie, gorąca lufa i dwa przeładowania, CLASSIC — dawny rozrzut serii i dopełnianie magazynka; `WEAPONS.md` §20–22), niezawodność broni (OFF / STANDARD / VETERAN — zużycie i zacięcia, `WEAPONS.md` §24), podpowiedzi, mikrofon (krzyk), **obraz bez restartu** (rozmiar okna, V-Sync, limit klatek, jakość efektów
   LOW / MEDIUM / HIGH, efekty pogody, **jasność** ±1 EV z ekranem kalibracji), pełny ekran (też F11), **dostępność** („Reduce effects” — bez wstrząsów, aberracji, pulsu
   tętna i migotania, kropel i mokrych śladów Stalkera; napisy dźwięków; filtr widzenia barw: protanopia / deuteranopia / tritanopia) i **język** (ENGLISH / POLSKI; zmiana przebudowuje
@@ -77,7 +77,19 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   SETTINGS. Opisy to ostatni argument `_slider` / `_toggle` / `_seg` / `_drop` w `pause_menu.gd` (EN + wiersz PL w `ui.csv`); `--uifittest`
   sprawdza, że każdy wiersz ma opis i mieści się w 2 liniach po angielsku i po polsku. Zrzut: `tools/shot_ui.gd --screen=pause --descrow=N`.
   Ustawienia zapisują się w `user://settings.cfg`. W trybie solo gra jest zatrzymana; w kooperacji świat idzie dalej (menu to mówi)
-  i klawisze gry są wyłączone na czas menu. Nawigacja: mysz, strzałki / D-pad + A, B zamyka, LB / RB przełączają zakładki.
+  i klawisze gry są wyłączone na czas menu. Nawigacja: mysz, strzałki / D-pad albo lewy drążek + A, B zamyka, LB / RB przełączają zakładki,
+  prawy drążek przewija szczegóły kodeksu.
+- **Pad w menu i na stanowiskach.** Lewy drążek działa jak D-pad: jedno wychylenie to jeden krok, przytrzymany powtarza po 0,4 s co 0,12 s
+  (`menu_stick.gd`, wysyła `input_setup.gd`). Na kartach stanowisk wiersze się powtarzają, a gniazda i zakładki idą po jednym na wychylenie
+  (`stick_repeats` panelu); na misji drążek tylko chodzi. A zatwierdza, B wraca na każdym ekranie — także w menu głównym, w odprawie,
+  w oknach operatorów i w PRZYGOTOWANIU (tam B to krok wstecz, a nie POMIŃ jak Esc). Zaznaczenie nie schodzi na ekran pod spodem i wraca tam,
+  skąd gracz wszedł w ustawienia; pilnuje tego `tools/test_pad_focus.gd`. Grę prowadzi jeden pad (`Actions.pad_device`): drugi podłączony
+  przejmuje ją dopiero naciśnięciem przycisku, a przy otwartej karcie stanowiska, gablocie i szafie strzelnicy wcale.
+- **Wibracje pada** (`rumble.gd`, wołane przez `Feel.rumble` / `Feel.rumble_shot`): własny strzał wg siły broni (seria stuka i słabnie, nie buczy),
+  otrzymany cios, powalenie, wybuch wg odległości, trafiony cios, kilof w skale, lądowanie z wysoka, zamach Stalkera tuż obok, szarpnięcia
+  w chwycie, zawał i dźwignia drezyny. Słaby silnik — drobiazgi, mocny — uderzenia; nakładające się zdarzenia dają większą wartość, nie sumę.
+  Czas jest rzeczywisty (hitstop go nie wydłuża). Milkną w menu, na pauzie, pod nakładką Steam, bez fokusu okna, przy powaleniu, zmianie mapy,
+  rozłączeniu pada i gdy gracz przejdzie na klawiaturę. „Reduce effects” ich nie dotyczy — mają własne ustawienie.
 - **Gra solo sama staje, gdy gracza nie ma** (`away_pause.gd`; bot towarzysz się nie liczy): utrata okna (ustawienie „Pause when the window
   loses focus” / „Pauza po utracie okna”, SYSTEM, domyślnie włączone), rozłączenie pada, którym gracz właśnie grał, i nakładka Steam
   otwierają zwykłe menu pauzy. Powrót niczego sam nie wznawia. Pod planszą wczytywania, na raporcie z misji i przy otwartym stanowisku
@@ -99,7 +111,7 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   więc nie rozjeżdżają się z grą) · GEAR · PERKS · **CONTROLS** (edytor przypisań: klik w klawisz lub przycisk pada, potem nowy;
   obsługuje także mysz, kółko, przyciski M4/M5, dodawanie (+), usuwanie (×) i akcje bez początkowego przycisku pada.
   Plan pokazuje wszystkie zmieniane akcje przed zatwierdzeniem; zamiana jest atomowa i sprawdzana w kontekstach misji,
-  strzelnicy i menu. Niebezpieczny konflikt jest odrzucany. Esc zawsze anuluje/zamyka/pauzuje; osie ruchu są stałe.
+  strzelnicy i menu. Niebezpieczny konflikt jest odrzucany. Esc zawsze anuluje/zamyka/pauzuje (na padzie B, gdy menu czeka na klawisz); osie ruchu są stałe.
   APPLY CLASSIC / APPLY MODERN wymagają świadomego zatwierdzenia. Zapis w sekcji `keys` pliku ustawień). Dane i teksty: `codex.gd`, widok: `codex_page.gd`.
   Arsenał zaczyna się od poradnika „Jak ulepszać broń” (`Codex.guide_entry`, od 1.7.799): dwie drogi części i słownik etapów z
   `Upgrades.guide_paths` / `guide_stages` — ten sam, który ława i pracownia pokazują raz na postać jako kartę
@@ -333,17 +345,18 @@ wiersza w `pipe_looks.gd`: pilnuje tego `--contacttest`, a `--pipeguard[=PLIK]` 
 | Cios (maczeta; przy murze, kratce, gruzie i stemplu sam bierze kilof, od 1.7.495) | V lub PPM | X |
 | Kilof w każdej chwili (układ „nowoczesny”: 4) | C | — (z kontekstu ciosu) |
 | Użycie przedmiotu / zmiana przedmiotu | lewy Alt (macOS: lewy Cmd; rzut przy puszczeniu, Alt+Tab nie rzuca) / X | RB / D-pad ↑ |
-| Tryb ognia | B | D-pad ↓ |
-| Rodzaj amunicji (następny magazynek; od 1.7.317) | Z | — (do przypisania) |
+| Tryb ognia | B | D-pad ↓ (krótko) |
+| Rodzaj amunicji (następny magazynek; od 1.7.317) | Z | D-pad ↓ przytrzymany 0,4 s |
 | Latarka | L | D-pad ← |
 | Flara (rzut łukiem w stronę celowania) | F | D-pad → |
 | Oględziny broni przy łupie / gablocie (nie blokują klawisza flary) | H | — (do przypisania) |
 | **Krzyk** (także mikrofon, jeśli włączony w ustawieniach) | G | LT |
 | Zeskok z kładki | dół + SPACJA | lewy drążek ↓ + A |
-| Pokaż / ukryj sterowanie | F1 | – |
+| Pokaż / ukryj sterowanie | F1 | – (Start → STEROWANIE) |
+| Dziennik komunikatów i porad | N | Back przytrzymany 0,4 s |
 | Czat drużyny | T | – |
 | Zaproszenie przez Steam (host) | F2 | – |
-| Nowa misja (host, po ekstrakcji) / gotowość w kryjówce | Enter | Back |
+| Nowa misja (host, po ekstrakcji) / gotowość w kryjówce | Enter | Back (krótko) |
 | Menu pauzy / ustawienia | Esc lub P | Start |
 | Pełny ekran | F11 | – |
 
@@ -352,7 +365,7 @@ Podpowiedzi w grze i ściąga sterowania pokazują klawisze albo przyciski pada 
 Tabela powyżej opisuje profil **Classic**. Opcjonalny **Modern** zmienia latarkę na C (L pozostaje drugim klawiszem),
 przedmiot na M4 (lewy Alt/Cmd pozostaje), dodaje M5 i Share/Create do oględzin H oraz zamienia na padzie przeładowanie
 na X i cios na R3. Bieżące własne przypisania pozostają przy starcie gry. HUD, sloty broni i ściągi korzystają z aktualnej
-mapy; brak przypisania na padzie pokazują jako —. Oznaczenia Xbox / PlayStation / Nintendo wynikają z nazwy zgłaszanej
+mapy; brak przypisania na padzie pokazują jako —, a akcje na przytrzymaniu (`Actions.PAD_HOLDS`) jako „Hold D-Pad ↓”. Oznaczenia Xbox / PlayStation / Nintendo wynikają z nazwy zgłaszanej
 przez sterownik (Steam Input może zgłaszać wirtualny Xbox). Na strzelnicy osobne **Range brace key: HOLD / TOGGLE**
 steruje podparciem broni; zmiana stanowiska lub otwarcie nakładki wyłącza przełączone podparcie.
 

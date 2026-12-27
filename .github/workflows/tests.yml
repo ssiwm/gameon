@@ -214,6 +214,24 @@ jobs:
           timeout 180 godot --headless --path prototype -s tools/test_away_pause.gd 2>&1 | tee away_pause.log
           grep -a "\[AWAY-PAUSE\] PASS$" away_pause.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" away_pause.log
+      - name: Pad — drążek w menu i na stanowiskach, przytrzymania (test_menu_stick.gd)
+        run: |
+          set -o pipefail
+          timeout 180 godot --headless --path prototype -s tools/test_menu_stick.gd 2>&1 | tee menu_stick.log
+          grep -a "\[MENU-STICK\] PASS$" menu_stick.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" menu_stick.log
+      - name: Pad — każdy ekran samym padem (test_pad_focus.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_pad_focus.gd 2>&1 | tee pad_focus.log
+          grep -a "\[PAD-FOCUS\] PASS$" pad_focus.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" pad_focus.log
+      - name: Pad — wibracje (test_rumble.gd)
+        run: |
+          set -o pipefail
+          timeout 180 godot --headless --path prototype -s tools/test_rumble.gd 2>&1 | tee rumble.log
+          grep -a "\[RUMBLE\] PASS$" rumble.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" rumble.log
       - name: HUD wyposażonej broni i zestaw czyszczący (test_equipped_ui.gd)
         run: |
           set -o pipefail
