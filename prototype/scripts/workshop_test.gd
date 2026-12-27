@@ -1106,6 +1106,7 @@ func _jobs_deliveries() -> void:
 	var stock: Dictionary = Arsenal.stock.duplicate()
 	Scrap._sync(Scrap.bank, Scrap.loot, Scrap.last_gain, Scrap.unlocked.keys(), Scrap.parts.keys(), Scrap.trophies.keys(), [], [], {}, Scrap.samples, 0, [], Scrap.schematics.keys(), [], {"ammo_slug": 5})
 	check("snapshot dla ponownie dołączającego zawiera dostawy", int(Scrap.deliveries.get("ammo_slug", 0)) == 5 and Arsenal.stock == stock)
+	Scrap._foreign = false                            # to był własny stan, nie hosta: dalsze testy zapisu mają pisać
 
 ## E3 (UPGRADES_CLARITY_PLAN.md P3, D3): zlecenie łączone — płatność raz (badanie + toczenie), po pierwszej udanej misji schemat sam na
 ## tokarkę, po drugiej część; wipe nie rusza; pełna tokarka → CZEKA NA TOKARKĘ; znaleziony schemat w trakcie zwraca badanie; zapis i stary zapis.

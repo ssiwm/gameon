@@ -182,6 +182,11 @@ jobs:
           godot --headless --path prototype -s tools/test_boot_scripts.gd 2>&1 | tee boot-scripts.log
           grep -a "\[BOOT-SCRIPTS\] ==== PASS" boot-scripts.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" boot-scripts.log
+      - name: Koniec sesji sprząta stan z cudzej gry (test_session_reset.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935 2>&1 | tee session-reset.log
+          grep -a "\[SESSION-RESET\] ==== PASS" session-reset.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" session-reset.log
       - name: Zamykanie gry — własność węzłów i aktywne audio
         run: |
           set -o pipefail

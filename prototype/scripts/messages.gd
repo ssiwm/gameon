@@ -55,6 +55,12 @@ func hold(id: String, ch: int, text: String, o := {}) -> void:
 func withdraw(id: String) -> void:
 	_live.erase(id)
 
+## Koniec sesji (main.gd `_reset_autoloads`): komunikaty i dziennik poprzedniej gry znikają, zegar dziennika rusza od zera.
+func reset_session() -> void:
+	clear()
+	journal.clear()
+	_clock = 0.0
+
 func clear(ch := -1) -> void:
 	for id in _live.keys():
 		if ch < 0 or int(_live[id]["ch"]) == ch:

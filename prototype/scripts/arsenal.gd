@@ -113,6 +113,13 @@ func load_gear(saved: Dictionary) -> void:
 	_snapshot = stock.duplicate()
 	stock_changed.emit()
 
+## Koniec sesji (main.gd `_reset_autoloads`): zestaw startowy i pełna pula, bez zapasu z cudzej gry. Własny zapas dokłada potem Scrap (`load_gear`).
+func reset_session() -> void:
+	stock = {}
+	_snapshot = {}
+	throw_sel = 0
+	_reset_local()
+
 ## Serwer: początek misji / nowa próba. Klienci dostają nowy stan przez sync.
 func reset_mission() -> void:
 	if NoiseMgr.has_network() and not NoiseMgr.is_server():

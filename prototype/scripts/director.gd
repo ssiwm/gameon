@@ -105,6 +105,15 @@ func reset() -> void:
 	for e in get_tree().get_nodes_in_group("enemies"):
 		if String(e.name).begins_with("Roamer") and str(e.get("kind")) == "zerca" and not _roamers.has(String(e.name)):
 			_despawn(e.name)
+	_clear_state()
+
+## Koniec sesji (main.gd `_reset_autoloads`): wędrowcy zniknęli razem ze sceną, zostaje sam stan.
+func reset_session() -> void:
+	_clear_state()
+	_serial = 0
+	_sync_t = 0.0
+
+func _clear_state() -> void:
 	_roamers.clear()
 	_groups.clear()
 	_idle.clear()

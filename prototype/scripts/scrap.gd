@@ -104,6 +104,7 @@ var cleared: Dictionary = {}          ## id misji kampanii → true: ukończona 
                                       ## i co można wybrać przy tablicy odpraw (PROGRESSION_PLAN.md P1.1, od 1.7.392)
 var last_gain := 0                    ## ile trafiło do banku po ostatniej misji (karta wyniku, ściana wyników)
 var persist := DisplayServer.get_name() != "headless"      ## testy headless nie czytają ani nie nadpisują prawdziwego zapisu
+var _foreign := false                 ## w pamięci jest postęp drużyny hosta (przyszedł z `_sync`), nie własny: nie wolno go zapisać na dysk
 var legacy_fits := false              ## stary postęp bez osobnego profilu także korzystał z automatycznego montażu
 var _delivery_snapshot: Dictionary = {}
 var _delivery_checkpointed := false
@@ -1270,6 +1271,7 @@ func _push() -> void:
 @rpc("authority", "call_remote", "reliable")
 func _sync(b: int, l: int, g: int, unl: Array, pts: Array, tro: Array, fnd: Array = [], ord: Array = [], fz: Dictionary = {},
 		smp: int = 0, smp_l: int = 0, res: Array = [], sch: Array = [], lth: Array = [], rdy: Dictionary = {}, clr: Array = [], dig: Dictionary = {}, geo: int = 0, geo_l: int = 0, chn: Array = []) -> void:
+	_foreign = true
 	dig_pools = _clean_pools(dig)
 	chain.clear()
 	for id in chn:
@@ -1398,7 +1400,12 @@ func _claim_server(kind: String, peer_id: int) -> void:
 
 # ---------------------------------------------------------------- zapis (host)
 
+## Koniec sesji (main.gd `_reset_autoloads`): portfel, części i kampania znowu z własnego zapisu, nie z cudzej gry ani z przerwanej misji.
+func reset_session() -> void:
+	load_progress()
+
 func load_progress(path := "") -> void:
+	_foreign = false
 	if path == "":
 		path = Characters.file(SAVE_FILE)
 	var cfg := ConfigFile.new()
@@ -1492,7 +1499,8 @@ func migrate_levels(old_levels: Dictionary) -> void:
 				parts[String(id)] = true
 
 func save_progress(path := "") -> void:
-	if not persist or not NoiseMgr.is_server():
+	# klient, któremu zniknął host, jest już „serwerem” bez sieci, a w pamięci ma jeszcze postęp hosta (`_foreign`)
+	if not persist or _foreign or not NoiseMgr.is_server():
 		return
 	if path == "":
 		path = Characters.file(SAVE_FILE)
