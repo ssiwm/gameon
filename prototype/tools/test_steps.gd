@@ -6,10 +6,12 @@ extends SceneTree
 ## (3) wierzch: nad każdym kaflem pomostu wpisu jest element w pasie gry z wierzchem na wysokości pokładu (−6 cm … +TOP_TOL);
 ##     w 1.2 czoło pokładu pokrywa się z punktem chwytu dłoni;
 ## (4) Level3D: pomosty wpisów bez nóg (`deck_supports`) i bez modelu desek, ukryte słupy i sosny w miejscu słupów konarów;
-## (5) głazy ze skanów odbite lustrzanie mają własną siatkę (`Level3D.flipped_mesh`), więc pokazują lico, a nie wnętrze;
+## (5) głazy ze skanów odbite lustrzanie mają własną siatkę (`Forest3D.flipped_mesh`), więc pokazują lico, a nie wnętrze;
 ## (6) żaden element nie schodzi do szybu obok pomostu: podpora ciepłociągu i korzenie narośli sięgały jego dna, a w tunelu stał słup i wisiały pręty.
 ## godot --headless --path prototype -s tools/test_steps.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Deck3D := preload("res://scripts/deck3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const T := Level3D.T
@@ -138,7 +140,7 @@ func _process(_dt: float) -> bool:
 		# (4) Level3D
 		var cells := Step3D.cells(rows, steps)
 		Level3D.set_steps(cells, Step3D.hidden_posts(rows, steps), Step3D.trunk_cells(rows, steps))
-		for d in Level3D.deck_supports(rows):
+		for d in Deck3D.deck_supports(rows):
 			_check(not cells.has(Vector2i(int(d["c0"]), int(d["r"]))), "%s: pomost %d,%d wpisu ma nogi" % [map, int(d["r"]), int(d["c0"])])
 		for e in steps:
 			if not (e.get("posts", []) as Array).is_empty():
@@ -181,14 +183,14 @@ func _check_flipped_rocks() -> void:
 		var odb := Transform3D(Basis.from_scale(Vector3(-1.0, 1.0, 1.0)), Vector3(1.0, 0.0, 0.0))
 		_check(absf(vol) > 0.0 and is_equal_approx(_volume(mesh, odb * local), -vol), "%s: odbita zwykła siatka ma być wywrócona (założenie testu)" % key)
 		var root := Node3D.new()
-		Level3D._forest_chunks(root, mesh, null, [[Transform3D.IDENTITY, Color.WHITE], [odb, Color.WHITE]], true, local)
+		Forest3D._forest_chunks(root, mesh, null, [[Transform3D.IDENTITY, Color.WHITE], [odb, Color.WHITE]], true, local)
 		_check(root.get_child_count() == 2, "%s: %d MultiMesh zamiast dwóch (zwykła i odbita)" % [key, root.get_child_count()])
 		var meshes: Array = []
 		for n in root.get_children():
 			meshes.append((n as MultiMeshInstance3D).multimesh.mesh)
 			_check((n as MultiMeshInstance3D).multimesh.instance_count == 1, "%s: zwykły i odbity głaz w jednej MultiMesh" % key)
-		_check(meshes.has(mesh) and meshes.has(Level3D.flipped_mesh(mesh)), "%s: brak siatki zwykłej albo odwróconej" % key)
-		var flip := Level3D.flipped_mesh(mesh)
+		_check(meshes.has(mesh) and meshes.has(Forest3D.flipped_mesh(mesh)), "%s: brak siatki zwykłej albo odwróconej" % key)
+		var flip := Forest3D.flipped_mesh(mesh)
 		_check(is_equal_approx(_volume(flip, odb * local), vol), "%s: odbity głaz nadal na lewą stronę" % key)
 		_check(flip.get_surface_count() == mesh.get_surface_count() and flip.surface_get_material(0) == mesh.surface_get_material(0), "%s: kopia bez powierzchni albo materiału" % key)
 		root.free()

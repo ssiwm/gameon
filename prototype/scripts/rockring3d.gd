@@ -17,6 +17,8 @@ extends RefCounted
 ## w siatki po CHUNK m: jedna na całą mapę rysowała się cała w każdym kadrze i w każdym cieniu (1.2: do 0,3 ms, z pięcioma flarami 0,56 ms).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const T := Level3D.T
 const DIR := Rockskin3D.DIR
@@ -79,15 +81,15 @@ static func solid_of(e: Vector3i) -> Vector2i:
 ## Materiał kafla, który może dostać pas: "R" skała przekroju i płyty nawisu, "C" beton, "T" beton peronu nad torem, "" — zostaje płaski
 ## (grunt, ciecz, budynek 3D).
 static func _mat(rows: Array, k: Vector2i) -> String:
-	if Level3D.bld_cells.has(k):
+	if Shell3D.bld_cells.has(k):
 		return ""
 	var ch := Level3D._ch(rows, k.x, k.y)
 	var m := ""
-	if ch == "#" and Level3D.rock_at(k.x, k.y):
+	if ch == "#" and Shell3D.rock_at(k.x, k.y):
 		m = "R"
 	elif ch == "C" and not Level3D.is_roof_cell(rows, k.x, k.y):
 		m = "C"
-	if Level3D.in_trench(k.x, k.y):
+	if Shell3D.in_trench(k.x, k.y):
 		m = "T" if m == "C" else ""
 	if m != "" and not _made.has(m):
 		_made[m] = ResourceLoader.exists(DIR + "rs_%s_a.glb" % STRIPS[m][1])
@@ -147,7 +149,7 @@ static func segments(rows: Array, front: Array) -> Array[Dictionary]:
 						lead[e] = true
 		for floor_only: bool in [false, true]:
 			_chains(rows, crates, mats, floor_only, float(int(a["ph"])) * MOD, out, all, lead)
-	for q: Array in Level3D.rock_rects:                          # płyta nawisu (`cave3d.gd`): spód, wnęka i oba końce; po wierzchu się chodzi — zostaje płaski
+	for q: Array in Shell3D.rock_rects:                          # płyta nawisu (`cave3d.gd`): spód, wnęka i oba końce; po wierzchu się chodzi — zostaje płaski
 		var mats := {}
 		var above := {}                                            # końce płyty kończą się RIM pod jej wierzchem, jak bok szybu przy podłodze (`_lip`)
 		for c in range(int(q[0]), int(q[2]) + 1):
@@ -174,7 +176,7 @@ static func shaft_cells(rows: Array, crates: Dictionary, a: Dictionary, all: Dic
 	for c: int in tops:
 		var k := Vector2i(c, int(tops[c]) - 1)
 		while k.y >= 0 and _open(rows, crates, k.x, k.y) and not all.has(k) and not Rockskin3D.in_zone(k.x, k.y) \
-				and Level3D.back_wall_at(rows, k.x, k.y) and not Level3D.back_rock(k.x, k.y) and not Level3D.bld_cells.has(k) and not Level3D.bld_back.has(k):
+				and Shell3D.back_wall_at(rows, k.x, k.y) and not Shell3D.back_rock(k.x, k.y) and not Shell3D.bld_cells.has(k) and not Shell3D.bld_back.has(k):
 			out.append(k)
 			k.y -= 1
 	return out
@@ -208,7 +210,7 @@ static func plates(rows: Array, front: Array) -> Dictionary:
 	for g: Dictionary in segments(rows, front):
 		for e: Vector3i in g["edges"]:
 			var k := Vector2i(e.x, e.y)
-			if (e.z != Side.LEFT and e.z != Side.RIGHT) or skin.has(k) or Level3D.cave_cells.has(k) or not Level3D.back_wall_at(rows, k.x, k.y):
+			if (e.z != Side.LEFT and e.z != Side.RIGHT) or skin.has(k) or Shell3D.cave_cells.has(k) or not Shell3D.back_wall_at(rows, k.x, k.y):
 				continue
 			out[k] = (out.get(k, Vector2.ZERO) as Vector2) + (Vector2(PLATE_IN, 0.0) if e.z == Side.LEFT else Vector2(0.0, PLATE_IN))
 	return out
@@ -218,17 +220,17 @@ static func plates(rows: Array, front: Array) -> Dictionary:
 ## jaśniejszym od skały wokół. Do tego krawędzie tuż przy zawale, które były bryłą, ale pasa przed zawałem nie dostały: ich narożnik
 ## zewnętrzny wychodził na otwarty jeszcze zawał (1.2: strop (66, 41) i (71, 41)); po zawale leżą w linii albo w narożniku
 ## wewnętrznym między pasem sprzed zawału a nową ścianą. Puste bez skóry albo przy tych samych wierszach. Ustawia warstwy skały
-## (`Level3D.set_strata`) dla `after`.
+## (`Shell3D.set_strata`) dla `after`.
 static func fall_segments(before: Array, after: Array, front: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if not on() or is_same(before, after) or before.is_empty():
 		return out
 	var striped := {}                                                # krawędzie pasów sprzed zawału (wspólne dla obu wersji)
-	Level3D.set_strata(before)
+	Shell3D.set_strata(before)
 	for g: Dictionary in segments(before, front):
 		for e: Vector3i in g["edges"]:
 			striped[e] = true
-	Level3D.set_strata(after)
+	Shell3D.set_strata(after)
 	var was := Rockskin3D._crates(before)
 	var crates := Rockskin3D._crates(after)
 	for a: Dictionary in Rockskin3D.plan(front, before):
@@ -488,7 +490,7 @@ static func build(root: Node3D, rows: Array, front: Array) -> void:
 static func build_segs(root: Node3D, segs: Array[Dictionary]) -> void:
 	var mats := {}
 	var caps := {}                                                 # Vector3i(pole x, pole y, 1 — beton) → [wierzchołki, normalne, indeksy]
-	var tile := {"R": Level3D.rock_material(), "C": Level3D.concrete_material(), "T": Level3D.concrete_material()}
+	var tile := {"R": RockMat3D.rock_material(), "C": RockMat3D.concrete_material(), "T": RockMat3D.concrete_material()}
 	for j in segs.size():
 		var g := segs[j]
 		var strip: String = g["strip"]

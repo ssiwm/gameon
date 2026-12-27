@@ -11,7 +11,7 @@ const T := Level3D.T
 const DIR := "res://art/world3d/crag/"
 const COLS := ["a", "b", "c", "d"]
 const ROWS := 4                            ## najwięcej rzędów modułów w układzie
-const TONE := Vector3(1.22, 1.38, 1.55)    ## mnożnik albedo: ton płaskiej skały obok (`Level3D.rock_material`); wypiek ma średnio 0,086 / 0,073 / 0,057
+const TONE := Vector3(1.22, 1.38, 1.55)    ## mnożnik albedo: ton płaskiej skały obok (`RockMat3D.rock_material`); wypiek ma średnio 0,086 / 0,073 / 0,057
 const LOD := 0.2                           ## `lod_bias` modułów (siatki są gęste, sylwetka na tle nieba ma zostać ostra)
 const PINE := Vector3(-0.9, 0.35, -3.3)    ## m: stopa sosny na szczycie ostańca od prawego górnego rogu najwyższej półki (`Tor.PINE`)
 

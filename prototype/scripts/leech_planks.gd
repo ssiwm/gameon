@@ -6,6 +6,8 @@ extends Node3D
 ## widać (słoje biegną przez cięcie, a drzazgi siedzą w sąsiedniej połówce). Kładka bez ruchu nic nie kosztuje: kości stoją.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Deck3D := preload("res://scripts/deck3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const GROUP := "leech_planks"
 
 const CUT_Z := Vector2(-0.10, 0.06)           ## m: miejsce pęknięcia deski w głąb (losowe)
@@ -83,7 +85,7 @@ static func runs(rows: Array, pool: Array) -> Array:
 				out.append(Vector3i(c0, c, r))
 	return out
 
-## Kładki `list` (z `runs`) pod `parent`; `Level3D.loose_decks` musi je już znać, żeby `build_level` nie postawił ich drugi raz.
+## Kładki `list` (z `runs`) pod `parent`; `Timber3D.loose_decks` musi je już znać, żeby `build_level` nie postawił ich drugi raz.
 static func build(parent: Node3D, rows: Array, list: Array) -> Node3D:
 	if list.is_empty():
 		return null
@@ -91,7 +93,7 @@ static func build(parent: Node3D, rows: Array, list: Array) -> Node3D:
 	me.name = "LeechPlanks"
 	me.add_to_group(GROUP)
 	parent.add_child(me)
-	var arms: Array = Level3D.deck_bracket_parts(rows, true)["list"]
+	var arms: Array = Deck3D.deck_bracket_parts(rows, true)["list"]
 	for q: Vector3i in list:
 		me._build_deck(q, arms)
 	return me
@@ -109,7 +111,7 @@ func _build_deck(q: Vector3i, arms: Array) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_weights(PackedFloat32Array([1.0, 0.0, 0.0, 0.0]))
 	var base := 0
-	var pd := Level3D.plank_deck_parts(q.z, q.x, q.y)
+	var pd := Deck3D.plank_deck_parts(q.z, q.x, q.y)
 	d.step = (d.x1 - d.x0) / float((pd["planks"] as Array).size())
 	for xf: Transform3D in pd["planks"]:
 		var half := xf.basis.get_scale() * 0.5
@@ -127,7 +129,7 @@ func _build_deck(q: Vector3i, arms: Array) -> void:
 			pt.z = cut
 			d.planks.append(pt)
 			st.set_bones(PackedInt32Array([pt.bone, 0, 0, 0]))
-			base = Level3D._timber_beam(st, base, Level3D._span_box(pa, pb), Level3D.TIMBER_EDGE, [seed, 0.0 if front else b.z - cut])
+			base = Timber3D._timber_beam(st, base, Timber3D._span_box(pa, pb), Timber3D.TIMBER_EDGE, [seed, 0.0 if front else b.z - cut])
 			base = _spikes(st, base, a, b, cut, -1.0 if front else 1.0, rng)
 	for xf: Transform3D in pd["joists"]:
 		var half := xf.basis.get_scale() * 0.5
@@ -142,23 +144,23 @@ func _build_deck(q: Vector3i, arms: Array) -> void:
 			pt.r.z = 1.0 if i % 2 == 0 else -1.0
 			d.rest.append(pt)
 			st.set_bones(PackedInt32Array([pt.bone, 0, 0, 0]))
-			base = Level3D._timber_beam(st, base, Transform3D(Basis.from_scale(Vector3(len, half.y * 2.0, half.z * 2.0)), c), Level3D.TIMBER_EDGE, [seed, len * float(i)])
+			base = Timber3D._timber_beam(st, base, Transform3D(Basis.from_scale(Vector3(len, half.y * 2.0, half.z * 2.0)), c), Timber3D.TIMBER_EDGE, [seed, len * float(i)])
 	for e: Array in arms:
 		var info: Dictionary = e[2]
 		var x: float = info["x"]
 		if int(info["r"]) != q.z or x < d.x0 or x > d.x1:
 			continue
 		var beam: Transform3D = e[0]
-		var pt := _part(d, ARM, Vector3(x, beam.origin.y, Level3D.BRACKET_FACE_Z), rng)
+		var pt := _part(d, ARM, Vector3(x, beam.origin.y, Deck3D.BRACKET_FACE_Z), rng)
 		pt.size = beam.origin.z + beam.basis.z.length() * 0.5 - pt.p.z
 		d.rest.append(pt)
 		st.set_bones(PackedInt32Array([pt.bone, 0, 0, 0]))
 		for xf: Transform3D in [e[0], e[1], e[3]]:
-			base = Level3D._timber_beam(st, base, xf, Level3D.TIMBER_EDGE)
+			base = Timber3D._timber_beam(st, base, xf, Timber3D.TIMBER_EDGE)
 	var mi := MeshInstance3D.new()
 	mi.name = "Mesh%d" % q.x
 	mi.mesh = st.commit()
-	mi.material_override = Level3D.timber_material(Level3D.TIMBER_DECK)
+	mi.material_override = Timber3D.timber_material(Timber3D.TIMBER_DECK)
 	mi.custom_aabb = mi.mesh.get_aabb().grow(1.2)
 	add_child(mi)
 	mi.skin = d.sk.create_skin_from_rest_transforms()
@@ -195,7 +197,7 @@ static func _spikes(st: SurfaceTool, base: int, a: Vector3, b: Vector3, cut: flo
 			if n.dot((p0 + p1) * 0.5 - Vector3(cx, cy, cut)) < 0.0:
 				n = -n
 			var u := (p1 - p0).normalized()
-			base = Level3D._timber_quad(st, base, [p0, p1, tip, tip], [n, n, n, n],
+			base = Timber3D._timber_quad(st, base, [p0, p1, tip, tip], [n, n, n, n],
 				[Vector2(0.0, 0.0), Vector2(p0.distance_to(p1), 0.0), Vector2(0.01, 0.12), Vector2(0.0, 0.12)], u, Vector3(0.0, 0.0, dir), Color(shade, shade * 0.97, shade * 0.9))
 	return base
 

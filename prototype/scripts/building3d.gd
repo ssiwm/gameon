@@ -1,11 +1,13 @@
 extends RefCounted
-## Budynki 3D z mapy (wariant C: posterunek, Skład i hala Żyły 1.3, hala stacji i pompownia 1.2, kryjówka, hala Pijawki B1; typ w `KINDS`: „bunker” — cały żelbet, „hall” — szkielet z cegłą, „vault” — bunkier w skale, „shed” — hala z blachy; stropy pięter z klucza "floors"). Wpis FRONT z przekrojem i kluczem "build" (`Level3D.buildings`) dostaje bryłę
+## Budynki 3D z mapy (wariant C: posterunek, Skład i hala Żyły 1.3, hala stacji i pompownia 1.2, kryjówka, hala Pijawki B1; typ w `KINDS`: „bunker” — cały żelbet, „hall” — szkielet z cegłą, „vault” — bunkier w skale, „shed” — hala z blachy; stropy pięter z klucza "floors"). Wpis FRONT z przekrojem i kluczem "build" (`Shell3D.buildings`) dostaje bryłę
 ## w prawdziwych wymiarach zamiast pudeł kafli 1,31 m: płaski stropodach żelbetowy 0,25 m na górze kafla dachu z żebrami i podciągami
 ## do dolnej krawędzi kafla (Skoczek dalej wisi „pod sufitem”), attyka, ściany szczytowe 0,4 m z pilastrami, cokołem, okapem i oknami
 ## w głębi, drzwi w ościeżnicach w pasie gry (skrzydła otwarte na lico zewnętrzne, brama — skrzydło przesuwne na szynie), słupy co 4–6 m (albo w kolumnach z klucza "bays" wpisu) przy ścianie tylnej i w płaszczyźnie przekroju (nie w pasie gry), żelbetowa
 ## ściana tylna. Wszystko, co przecina płaszczyzna przekroju z = SHELL_Z, ma tam jednolity materiał przekroju (`cut`).
 ## Tylko widok: kolizja, zniszczenia i pierwszy plan zostają na kaflach mapy. Budowane w warstwie świata, w jednym węźle na budynek.
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const DigEntrance3D := preload("res://scripts/dig_entrance3d.gd")
 const DoorHint3D := preload("res://scripts/door_hint3d.gd")
 
@@ -81,18 +83,18 @@ static func _tinted(spec: Array) -> StandardMaterial3D:
 	m.albedo_color = Color(k, k, k)
 	return m
 
-## Wszystkie budynki z ostatniego `Level3D.set_shells`. Zwraca liczbę skrzynek (test).
+## Wszystkie budynki z ostatniego `Shell3D.set_shells`. Zwraca liczbę skrzynek (test).
 static func build(parent: Node3D, rows: Array) -> int:
 	var n := 0
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		var node := Node3D.new()
 		node.name = "Building3D_%d_%d" % [int(b["c0"]), int(b["r0"])]
 		parent.add_child(node)
 		n += build_one(node, b, rows)
 		mark_col_spans(b, rows)
-	var walls := {}                                              # ściany tła w materiale budynku poza obrysem (`Level3D.bld_walls`, piwniczka 1.3)
-	for k: Vector2i in Level3D.bld_walls:
-		var kind := String(Level3D.bld_walls[k])
+	var walls := {}                                              # ściany tła w materiale budynku poza obrysem (`Shell3D.bld_walls`, piwniczka 1.3)
+	for k: Vector2i in Shell3D.bld_walls:
+		var kind := String(Shell3D.bld_walls[k])
 		if not walls.has(kind):
 			walls[kind] = []
 		(walls[kind] as Array).append(Transform3D(Basis.from_scale(Vector3(Level3D.T, Level3D.T, 0.3)), Level3D.cell_pos(k.x, k.y) + Vector3(0.0, 0.0, -Level3D.DEPTH_BACK + 0.15)))
@@ -100,18 +102,18 @@ static func build(parent: Node3D, rows: Array) -> int:
 		var spec: Dictionary = KINDS.get(kind, KINDS["bunker"])
 		Level3D._multimesh(parent, BoxMesh.new(), walls[kind], _tinted(spec.get("back", spec["wall"])), false)
 		n += (walls[kind] as Array).size()
-	Level3D.set_rail_occluders(parent, rail_occluders(rows))
+	Shell3D.set_rail_occluders(parent, rail_occluders(rows))
 	return n
 
-## Bryły świata, które mogą stać między balustradą antresoli a kamerą (`Level3D.set_rail_occluders`): słupy i ściany budynków sięgające przed
-## płaszczyznę balustrady (pilastry, ściany szczytowe) i płyty stropu i podłogi wpisów z przekrojem (`Level3D.shell_bands`). Słupów przekroju
+## Bryły świata, które mogą stać między balustradą antresoli a kamerą (`Shell3D.set_rail_occluders`): słupy i ściany budynków sięgające przed
+## płaszczyznę balustrady (pilastry, ściany szczytowe) i płyty stropu i podłogi wpisów z przekrojem (`Shell3D.shell_bands`). Słupów przekroju
 ## tu nie ma: rysuje je ta sama kamera graczy co balustradę (`Front3D.build_cut_cols`), więc zasłania ją zwykły test głębi — a tam, gdzie słup
 ## gaśnie na sylwetce, poręcz za nim ma być widać.
 ## Balustradę rysuje kamera graczy nad obrazem świata — bez testu tych brył poręcz wypadała przed słupem przekroju.
 static func rail_occluders(rows: Array) -> Array:
 	var T := Level3D.T
 	var out: Array = []
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		var p := parts(b, rows)
 		for k in ["col", "wall"]:
 			for xf: Transform3D in (p[k] as Array):
@@ -119,16 +121,16 @@ static func rail_occluders(rows: Array) -> Array:
 				var bx := AABB(xf.origin - sz * 0.5, sz)
 				if bx.end.z > RAIL_OCC_Z:
 					out.append(bx)
-	for e: Dictionary in Level3D.shell_bands:
+	for e: Dictionary in Shell3D.shell_bands:
 		if bool(e.get("near", false)):
 			continue
 		for r: int in [int(e["r0"]), int(e["r1"])]:
 			out.append(AABB(Vector3(float(int(e["c0"])) * T, -float(r + 1) * T, Level3D.DEPTH_FRONT),
-					Vector3(float(int(e["c1"]) - int(e["c0"]) + 1) * T, T, Level3D.SHELL_Z - Level3D.DEPTH_FRONT)))
+					Vector3(float(int(e["c1"]) - int(e["c0"]) + 1) * T, T, Shell3D.SHELL_Z - Level3D.DEPTH_FRONT)))
 	return out
 
 ## Słupy budynku `b` przy ścianie tylnej (wysokie skrzynki "col" wewnątrz obrysu, bez pilastrów na licu zewnętrznym i słupów przekroju)
-## → `Level3D.bld_col_spans` [x0, x1 (m), r0, r1 (wiersze tła, r1 wyłącznie)]: dekal, w którego środek wchodzi słup, nie jest rysowany.
+## → `Shell3D.bld_col_spans` [x0, x1 (m), r0, r1 (wiersze tła, r1 wyłącznie)]: dekal, w którego środek wchodzi słup, nie jest rysowany.
 static func mark_col_spans(b: Dictionary, rows: Array) -> void:
 	var T := Level3D.T
 	var xa := float(int(b["c0"]) + 1) * T
@@ -139,7 +141,7 @@ static func mark_col_spans(b: Dictionary, rows: Array) -> void:
 		var x1 := xf.origin.x + sz.x * 0.5
 		if sz.y < T or x1 <= xa or x0 >= xb or xf.origin.z > 0.0:
 			continue
-		Level3D.bld_col_spans.append(Vector4(x0, x1, float(int(b["r0"]) + 1), float(int(b["r1"]))))
+		Shell3D.bld_col_spans.append(Vector4(x0, x1, float(int(b["r0"]) + 1), float(int(b["r1"]))))
 
 ## Skrzynki budynku `b` jako {materiał: [Transform3D pudła 1×1×1]} — osobno od budowy węzłów, żeby test sprawdził wymiary bez renderu.
 static func parts(b: Dictionary, rows: Array) -> Dictionary:
@@ -153,13 +155,13 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 	var yc := -float(int(b["r0"]) + 1) * T                  # spód kafla dachu: spód żeber i podciągów
 	var ys := yr - SLAB                                     # spód płyty
 	var zb := -Level3D.DEPTH_BACK
-	var zc := Level3D.DEPTH_FRONT if b.get("near", false) else Level3D.SHELL_Z
+	var zc := Level3D.DEPTH_FRONT if b.get("near", false) else Shell3D.SHELL_Z
 	var r0 := int(b["r0"])
 	var r1 := int(b["r1"])
 	var spec: Dictionary = KINDS.get(String(b["kind"]), KINDS["bunker"])
 	var buried := bool(spec.get("buried", false))
 	var parapet := not buried and bool(spec.get("parapet", true))
-	var solid := func(c: int, r: int) -> bool: return Level3D._ch(rows, c, r) in Level3D.BLD_CH
+	var solid := func(c: int, r: int) -> bool: return Level3D._ch(rows, c, r) in Shell3D.BLD_CH
 	var gaps: Array = []                                    # otwory w stropie (szyby, pomosty w wierszu dachu): [x0, x1]
 	for c in range(c0, c1 + 1):
 		if not solid.call(c, r0):
@@ -187,10 +189,10 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 	var box := func(key: String, a: Vector3, b2: Vector3) -> void:
 		if absf(b2.x - a.x) < 0.001 or absf(b2.y - a.y) < 0.001 or absf(b2.z - a.z) < 0.001:
 			return
-		(out[key] as Array).append(Level3D._span_box(a, b2))
+		(out[key] as Array).append(Timber3D._span_box(a, b2))
 		if maxf(a.z, b2.z) >= zc - 0.001 and key != "cut" and key != "cutcol":   # przecięte płaszczyzną przekroju: nakładka z materiałem przekroju
 			# (słup przekroju ma ją w `Front3D.build_cut_cols`)
-			(out["cut"] as Array).append(Level3D._span_box(Vector3(a.x, a.y, zc), Vector3(b2.x, b2.y, zc + CUT)))
+			(out["cut"] as Array).append(Timber3D._span_box(Vector3(a.x, a.y, zc), Vector3(b2.x, b2.y, zc + CUT)))
 	# stropodach: płyta z okapem, czoło okapu, attyka (z przerwą w bokach nad pasem gry); w skale sama płyta między ścianami, z otworami
 	if buried:
 		for sp: Array in spans.call(x0, x1):
@@ -222,7 +224,7 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 			var g: int = kk + dk
 			var free := g > 1 and g < ncols - 1
 			for r in range(int(b["r0"]) + 1, int(b["r1"])):
-				free = free and not Level3D.niche_cells.has(Vector2i(c0 + g - 1, r)) and not Level3D.niche_cells.has(Vector2i(c0 + g, r))
+				free = free and not Shell3D.niche_cells.has(Vector2i(c0 + g - 1, r)) and not Shell3D.niche_cells.has(Vector2i(c0 + g, r))
 			if buried:                                         # w skale: słup nie pod otworem stropu ani nad otworem podłogi (szyb)
 				for rr in [r0, r1]:
 					free = free and solid.call(c0 + g - 1, rr) and solid.call(c0 + g, rr)
@@ -281,14 +283,14 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 			near = near or absf(lx - x) < 0.5
 		if not near and not in_gap.call(x - RIB, x + RIB):
 			box.call("beam", Vector3(x - float(rib[0]) * 0.5, ys - float(rib[1]), zin + 0.35), Vector3(x + float(rib[0]) * 0.5, ys, zc - float(rib[2])))
-	# ściana tylna: w wierszach pasa ciągi kafli ze ścianą tła (`Level3D.back_wall_at` — bez otworów wnęk), nad nimi pełny pas pod płytę
+	# ściana tylna: w wierszach pasa ciągi kafli ze ścianą tła (`Shell3D.back_wall_at` — bez otworów wnęk), nad nimi pełny pas pod płytę
 	var xl := x0 + WALL
 	var xr := x1 - WALL
 	var closed := bool(b.get("closed", false))               # hala zamknięta: ściana tylna wszędzie (wnętrze w mapie bez tła `b`)
 	for r in range(int(b["r0"]) + 1, int(b["r1"])):
 		var y_hi := ys if r == int(b["r0"]) + 1 else -float(r) * T
 		var at := func(cc: int) -> bool:                     # tło albo kafel ściany szczytowej (za nim lico ściany tylnej dochodzi do ściany 0,4 m)
-			return closed or Level3D.back_wall_at(rows, cc, r) or Level3D.bld_cells.has(Vector2i(cc, r))
+			return closed or Shell3D.back_wall_at(rows, cc, r) or Shell3D.bld_cells.has(Vector2i(cc, r))
 		var k := c0
 		while k <= c1:
 			if not at.call(k):
@@ -381,13 +383,13 @@ static func parts(b: Dictionary, rows: Array) -> Dictionary:
 			box.call("col", Vector3(xo, yf + PLINTH[0], z - PILASTER[0] * 0.5), Vector3(xout.call(PILASTER[1]), ys, z + PILASTER[0] * 0.5))
 	return out
 
-## Odcinki [x0, x1] litych kafli (`Level3D.BLD_CH`) stropu pośredniego w wierszu `fr` między ścianami szczytowymi budynku `b`;
+## Odcinki [x0, x1] litych kafli (`Shell3D.BLD_CH`) stropu pośredniego w wierszu `fr` między ścianami szczytowymi budynku `b`;
 ## lity kafel przy ścianie szczytowej — odcinek od lica zewnętrznego (przycina go grubość ściany).
 static func _floor_spans(b: Dictionary, rows: Array, fr: int) -> Array:
 	var T := Level3D.T
 	var out: Array = []
 	for c in range(int(b["c0"]) + 1, int(b["c1"])):
-		if not Level3D._ch(rows, c, fr) in Level3D.BLD_CH:
+		if not Level3D._ch(rows, c, fr) in Shell3D.BLD_CH:
 			continue
 		if not out.is_empty() and is_equal_approx(float(out[-1][1]), float(c) * T):
 			out[-1][1] = float(c + 1) * T
@@ -445,7 +447,7 @@ const DOOR_KEY := {"wood": "dwood", "metal": "dmetal", "steel": "dsteel"}
 static var _door_mats := {}
 
 ## Materiały drzwi: drewno, blacha w kolorze minii, ciemna stal zbrojona, pasy ostrzegawcze. Wspólne dla ościeżnic (MultiMesh budynku)
-## i skrzydeł (`door_leaf`). Deski skrzydła i barykady (`dleaf`, `dplank`) mają drewno na UV siatki z `Level3D.timber_piece`: w rzucie świata
+## i skrzydeł (`door_leaf`). Deski skrzydła i barykady (`dleaf`, `dplank`) mają drewno na UV siatki z `Timber3D.timber_piece`: w rzucie świata
 ## wzór wracał co 0,83 m, czyli na co trzeciej desce, i sęki stały w bramie w równych rzędach.
 static func door_mats() -> Dictionary:
 	if _door_mats.is_empty() or not is_instance_valid(_door_mats.get("dmetal")):
@@ -454,8 +456,8 @@ static func door_mats() -> Dictionary:
 			"dwood": _door_mat(Level3D.make_pbr("post", 1.2, Color(0.52, 0.40, 0.28), 0.9), Color(0.92, 0.80, 0.66)),
 			"dmetal": _door_mat(Level3D.make_pbr("metal", 0.40, Color(0.36, 0.38, 0.40), 0.55, 1.0, 0.7, false, "rust"), Color(0.95, 0.42, 0.30)),   # minia
 			"dsteel": _door_mat(Level3D.make_pbr("metal", 0.40, Color(0.16, 0.17, 0.18), 0.45, 1.0, 0.9, false, ""), Color(0.42, 0.43, 0.45)),
-			"dleaf": Level3D.timber_material(Color(0.92, 0.80, 0.66)),
-			"dplank": Level3D.timber_material(Color(1.12, 0.98, 0.80)),   # świeże deski barykady (W4)
+			"dleaf": Timber3D.timber_material(Color(0.92, 0.80, 0.66)),
+			"dplank": Timber3D.timber_material(Color(1.12, 0.98, 0.80)),   # świeże deski barykady (W4)
 			"dyel": Level3D.make_mat(Color(0.78, 0.58, 0.08), 0.7, 0.06, 0.2),
 			"dblk": Level3D.make_mat(Color(0.05, 0.05, 0.05), 0.7, 0.06, 0.2),
 		}
@@ -517,11 +519,11 @@ static func _door_frame(box: Callable, side: int, xo: float, xi: float, h: Array
 				box.call("dyel" if i % 2 == 0 else "dblk", Vector3(xa + float(i) * 0.1, y0 + hd, z1 + DOOR_JW),
 					Vector3(minf(xa + float(i + 1) * 0.1, xb), y0 + hd + DOOR_HH, z1 + DOOR_JW + 0.012))
 
-## Wejście budynku 3D w kolumnie `col` z dolnym wierszem otworu `rb` (`Level3D.buildings`, po `set_shells`): {side, xo, xi, hw, y0, y1, kind};
+## Wejście budynku 3D w kolumnie `col` z dolnym wierszem otworu `rb` (`Shell3D.buildings`, po `set_shells`): {side, xo, xi, hw, y0, y1, kind};
 ## {} — nie ma takiego.
 static func door_at(col: int, rb: int) -> Dictionary:
 	var T := Level3D.T
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		for o: Dictionary in b["open"]:
 			var side := int(o["side"])
 			if int(o["rb"]) != rb or (int(b["c0"]) if side < 0 else int(b["c1"])) != col or not String(o["kind"]) in ["door", "gate"]:
@@ -578,7 +580,7 @@ static func door_leaf(mat: String, at: Dictionary, how := "", dir := 0) -> Node3
 	# deska skrzydła albo jej kawałek: `id` — ta sama deska (też po rozbiciu), `along` — ile metrów deski jest nad kawałkiem
 	var plank := func(parent: Node3D, k: String, a: Vector3, b: Vector3, id: int, along := 0.0) -> MeshInstance3D:
 		var mi: MeshInstance3D = add.call(parent, k, a, b)
-		mi.mesh = Level3D.timber_piece((b - a).abs(), hash([roundi(xo * 100.0), roundi(y0 * 100.0), id]), along)
+		mi.mesh = Timber3D.timber_piece((b - a).abs(), hash([roundi(xo * 100.0), roundi(y0 * 100.0), id]), along)
 		return mi
 	var xa := minf(xo - s * 0.09, xo - s * 0.02)            # skrzydło w grubości muru, 2 cm za licem
 	var xb := maxf(xo - s * 0.09, xo - s * 0.02)
@@ -728,7 +730,7 @@ static func door_boards(at: Dictionary) -> Node3D:
 		for k in 2:
 			var yy := lo + (hi - lo) * (0.3 if k == 0 else 0.72) + rng.randf_range(-0.06, 0.06)
 			var mi := MeshInstance3D.new()
-			mi.mesh = Level3D.timber_piece(Vector3(xb - xa, BOARD_H, ln + rng.randf_range(-0.05, 0.12)), hash([rng.seed, i, k]))
+			mi.mesh = Timber3D.timber_piece(Vector3(xb - xa, BOARD_H, ln + rng.randf_range(-0.05, 0.12)), hash([rng.seed, i, k]))
 			mi.material_override = mats["dplank"]
 			mi.position = Vector3((xa + xb) * 0.5 + s * 0.012 * float(k), yy, rng.randf_range(-0.06, 0.06))
 			mi.basis = Basis(Vector3.RIGHT, rng.randf_range(0.07, 0.2) * (1.0 if (i + k) % 2 == 0 else -1.0))

@@ -16,6 +16,9 @@ extends SceneTree
 ##     beton — bez odprysków w świetle otworu, w sztolni ciężkie odrzwia przy wylocie bez drugich tuż za nimi.
 ## godot --headless --path prototype -s tools/test_niches.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Caveskin3D := preload("res://scripts/caveskin3d.gd")
@@ -59,8 +62,8 @@ func _process(_dt: float) -> bool:
 	for f in names:                                            # (7) osobno: `setup` ustawia skałę z modeli całej mapy
 		_check_frames(f.get_basename())
 	Level3D.set_skin({})
-	Level3D.set_niches({}, [])
-	Level3D.set_shells([], [])
+	Shell3D.set_niches({}, [])
+	Shell3D.set_shells([], [])
 	Rockskin3D.set_zones([], [])
 	print("wnęk: %d" % total)
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
@@ -124,19 +127,19 @@ func _check_map(id: String, rows: Array, entries: Array, dig: Array) -> void:
 	# (4) płyty ściany tła z wnęką i bez niej (ta sama funkcja, której używa `build_level`)
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
-	Level3D.set_niches({}, [])
+	Shell3D.set_niches({}, [])
 	var plain := {}
 	for r in nrows:
 		for c in cols:
-			if Level3D.back_wall_at(rows, c, r):
+			if Shell3D.back_wall_at(rows, c, r):
 				plain[Vector2i(c, r)] = true
-	Level3D.set_niches(cells, holes)
+	Shell3D.set_niches(cells, holes)
 	var cut := 0
 	var missing := 0
 	for r in nrows:
 		for c in cols:
 			var k := Vector2i(c, r)
-			var has := Level3D.back_wall_at(rows, c, r)
+			var has := Shell3D.back_wall_at(rows, c, r)
 			if has:
 				cut += 1
 			if cells.has(k):
@@ -146,30 +149,30 @@ func _check_map(id: String, rows: Array, entries: Array, dig: Array) -> void:
 				missing += 1
 	_check(missing == 0, "%s: poza otworem zmieniło się %d płyt ściany" % [id, missing])
 	# (5) las bez drzew w korytarzu (podstawy drzew z `forest_probe`; bez wnęki ile drzew stałoby w środku — dla porządku)
-	Level3D.forest_probe = true
-	Level3D.set_niches({}, [])
+	Forest3D.forest_probe = true
+	Shell3D.set_niches({}, [])
 	var fr := Node3D.new()
-	Level3D.build_forest(fr, rows)
+	Forest3D.build_forest(fr, rows)
 	fr.free()
 	var before := 0                                  # każde drzewo raz — korytarze sąsiednich wnęk z zapasem `TREE_MARGIN` nachodzą na siebie
-	for o in Level3D.forest_origins:
+	for o in Forest3D.forest_origins:
 		for h in holes:
 			if o.x >= float(h[0]) and o.x <= float(h[1]) and o.z <= float(h[2]) and o.z >= float(h[3]):
 				before += 1
 				break
-	var all_before := Level3D.forest_origins.size()
-	Level3D.set_niches(cells, holes)
+	var all_before := Forest3D.forest_origins.size()
+	Shell3D.set_niches(cells, holes)
 	fr = Node3D.new()
-	Level3D.build_forest(fr, rows)
+	Forest3D.build_forest(fr, rows)
 	fr.free()
 	var inside := 0
-	for o in Level3D.forest_origins:
-		if Level3D.in_niche_hole(o.x, o.z):
+	for o in Forest3D.forest_origins:
+		if Forest3D.in_niche_hole(o.x, o.z):
 			inside += 1
 	_check(inside == 0, "%s: %d drzew w korytarzu wnęki" % [id, inside])
-	_check(Level3D.forest_origins.size() == all_before - before, "%s: filtr wnęk zmienił las poza korytarzem (%d → %d, w korytarzu %d)" % [id, all_before, Level3D.forest_origins.size(), before])
-	Level3D.forest_probe = false
-	Level3D.set_niches({}, [])
+	_check(Forest3D.forest_origins.size() == all_before - before, "%s: filtr wnęk zmienił las poza korytarzem (%d → %d, w korytarzu %d)" % [id, all_before, Forest3D.forest_origins.size(), before])
+	Forest3D.forest_probe = false
+	Shell3D.set_niches({}, [])
 	print("%s: wnęk %d, kafli otworów %d, płyt ściany %d → %d, drzew w korytarzu bez filtra %d (las %d)" % [id, entries.size(), cells.size(), plain.size(), cut, before, all_before])
 
 ## Jaskinia: bryła z `Cave3D.build` w warstwie świata, rzuca cień, cała za tłem gry (z ≤ −DEPTH_BACK), w poziomie w obrysie lasu,
@@ -177,7 +180,7 @@ func _check_map(id: String, rows: Array, entries: Array, dig: Array) -> void:
 func _check_caves(id: String, rows: Array, caves: Array) -> int:
 	if caves.is_empty():
 		return 0
-	var rm := Level3D.rock_material() as ShaderMaterial          # kafel 2,5 m na nawisie 57 m robił kratkę plam: druga skala tekstury w shaderze
+	var rm := RockMat3D.rock_material() as ShaderMaterial          # kafel 2,5 m na nawisie 57 m robił kratkę plam: druga skala tekstury w shaderze
 	_check(rm != null and rm.get_shader_parameter("alb") != null and rm.shader != null and "scale_b" in rm.shader.code, "%s: materiał skały bez drugiej skali tekstury" % id)
 	var root := Node3D.new()
 	_check(Cave3D.build(root, caves, rows) == caves.size(), "%s: zbudowano inną liczbę jaskiń niż w CAVES" % id)
@@ -193,7 +196,7 @@ func _check_caves(id: String, rows: Array, caves: Array) -> int:
 			var pn := String(part.name)
 			_check(part.layers == 1, "%s: %s na warstwach %d (ma być sam świat)" % [id, pn, part.layers])
 			_check(part.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s: %s nie rzuca cienia" % [id, pn])
-			_check(part.material_override == Level3D.rock_material(), "%s: %s ma inny materiał niż płyta skały" % [id, pn])
+			_check(part.material_override == RockMat3D.rock_material(), "%s: %s ma inny materiał niż płyta skały" % [id, pn])
 			var bb := part.mesh.get_aabb()
 			_check(bb.end.z <= -Level3D.DEPTH_BACK + 0.001, "%s: %s wychodzi przed tło gry (z = %.2f)" % [id, pn, bb.end.z])
 			var h: Array = holes[i]
@@ -484,7 +487,7 @@ func _check_frames(id: String) -> void:
 	Plaster3D.prepare(rows)
 	var areas := Rockskin3D.areas(m["FRONT"], rows)
 	var conc: Material = Niches3D._mats()["conc"]
-	var rock := Level3D.rock_back_material()
+	var rock := RockMat3D.rock_back_material()
 	var band_n := 0
 	var chip_n := 0
 	for i in niches.size():

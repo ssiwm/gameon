@@ -1,6 +1,6 @@
 extends RefCounted
 ## Strażnica 1.1 jako jedna konstrukcja 3D (TOWER_PLAN.md) zamiast ogólnych nóg wieży (`Backdrop3D.build_frames`), dachu i podłogi z wiązarów
-## (`Level3D._build_roofs`, `tower_slabs`) i nóg pod podestami (`deck_supports`) — te pomijają kafle wpisu (`Level3D.tower_skip`). Tylko widok:
+## (`Timber3D._build_roofs`, `tower_slabs`) i nóg pod podestami (`deck_supports`) — te pomijają kafle wpisu (`Timber3D.tower_skip`). Tylko widok:
 ## kafle, kolizja i trasa bez zmian. Dane z `WATCHTOWER` mapy: {"c0", "c1" — kolumny nóg, "roof" — wiersz dachu, "floor" — wiersz podłogi kabiny,
 ## "ground" — wiersz gruntu}. Podesty zygzaka to kładki `-` między nogami pod kabiną (szukane w mapie). Dev `--oldtower`: stara strażnica
 ## z ogólnych reguł (porównania), `--towerlit`: światło podglądowe do zrzutów akceptacji.
@@ -11,6 +11,7 @@ extends RefCounted
 ## i oczep; dach czterospadowy z papy z okapem, belki stropu pod nim (tam wiszą Ćmy i Skoczek).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const T := Level3D.T
 
 const LEG := 0.32                     ## m: przekrój nogi
@@ -138,9 +139,9 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 		for fr in [false, true]:
 			var a := leg_at(d, side, fr, y_g - 0.3)
 			var b := leg_at(d, side, fr, y_fb)
-			p["legs"].append(Level3D._strut(a, b, LEG))
-			p["legs"].append(Level3D._strut(b, Vector3(b.x, y_c + BEAM_H, b.z), LEG))
-			p["footings"].append(Level3D._span_box(Vector3(a.x - 0.45, y_g - 0.2, a.z - 0.45), Vector3(a.x + 0.45, y_g + 0.28, a.z + 0.45)))
+			p["legs"].append(Timber3D._strut(a, b, LEG))
+			p["legs"].append(Timber3D._strut(b, Vector3(b.x, y_c + BEAM_H, b.z), LEG))
+			p["footings"].append(Timber3D._span_box(Vector3(a.x - 0.45, y_g - 0.2, a.z - 0.45), Vector3(a.x + 0.45, y_g + 0.28, a.z + 0.45)))
 	# poziomy oczepów: przy gruncie, pod każdym podestem, pod podłogą kabiny
 	var lands := landings(rows, d)
 	var levels: Array = [y_g + 0.45]
@@ -155,12 +156,12 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 		var br := leg_at(d, 1.0, false, y)
 		var fl := leg_at(d, -1.0, true, y)
 		var frr := leg_at(d, 1.0, true, y)
-		p["girts"].append(Level3D._strut(bl, br, GIRT))                  # tył
-		p["girts"].append(Level3D._strut(bl, fl, GIRT))                  # boki
-		p["girts"].append(Level3D._strut(br, frr, GIRT))
+		p["girts"].append(Timber3D._strut(bl, br, GIRT))                  # tył
+		p["girts"].append(Timber3D._strut(bl, fl, GIRT))                  # boki
+		p["girts"].append(Timber3D._strut(br, frr, GIRT))
 	# podwalina z przodu tuż pod deskami podłogi kabiny (niżej, na spodzie kafla podłogi, przecinała głowę postaci na najwyższym podeście);
 	# przy gruncie i pod podestami przodu brak — przecinałby postacie
-	p["front"].append(Level3D._strut(leg_at(d, -1.0, true, y_f - 0.3), leg_at(d, 1.0, true, y_f - 0.3), GIRT))
+	p["front"].append(Timber3D._strut(leg_at(d, -1.0, true, y_f - 0.3), leg_at(d, 1.0, true, y_f - 0.3), GIRT))
 	# krzyże stężeń: co dwa poziomy, tył w dwóch przęsłach, boki w jednym
 	var cross_lv: Array = [levels[0]]
 	for i in range(2, levels.size() - 1, 2):
@@ -177,11 +178,11 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 			var p1 := leg_at(d, -1.0, false, ya).lerp(leg_at(d, 1.0, false, ya), u1)
 			var q0 := leg_at(d, -1.0, false, yb).lerp(leg_at(d, 1.0, false, yb), u0)
 			var q1 := leg_at(d, -1.0, false, yb).lerp(leg_at(d, 1.0, false, yb), u1)
-			p["braces"].append(Level3D._strut(p0, q1, BRACE))
-			p["braces"].append(Level3D._strut(p1, q0, BRACE))
+			p["braces"].append(Timber3D._strut(p0, q1, BRACE))
+			p["braces"].append(Timber3D._strut(p1, q0, BRACE))
 		for side in [-1.0, 1.0]:
-			p["braces"].append(Level3D._strut(leg_at(d, side, false, ya), leg_at(d, side, true, yb), BRACE))
-			p["braces"].append(Level3D._strut(leg_at(d, side, true, ya), leg_at(d, side, false, yb), BRACE))
+			p["braces"].append(Timber3D._strut(leg_at(d, side, false, ya), leg_at(d, side, true, yb), BRACE))
+			p["braces"].append(Timber3D._strut(leg_at(d, side, true, ya), leg_at(d, side, false, yb), BRACE))
 	# Tylne deski podestów łączą oba tory schodów. Poręcz biegnie po zewnętrznej krawędzi desek.
 	var rail_z := LANDING_BACK + 0.07
 	for l in lands:
@@ -194,17 +195,17 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 		var back_x1 := _landing_edge(l, d, true, LANDING_BACK).x
 		var zb := leg_at(d, -1.0, false, y_un - GIRT * 0.5).z
 		for x in [back_x0 + 0.15, (back_x0 + back_x1) * 0.5, back_x1 - 0.15]:
-			p["joists"].append(Level3D._span_box(Vector3(float(x) - 0.07, y_un - 0.2, zb), Vector3(float(x) + 0.07, y_un, dh + 0.02)))
-		p["joists"].append(Level3D._span_box(Vector3(x0, y_un - 0.18, dh - 0.02), Vector3(x1, y_un, dh + 0.06)))     # obrzeże z przodu, pod deskami
-		p["floor"].append(Level3D._span_box(Vector3(x0, y_un, LANDING_SPLIT_Z), Vector3(x1, y_top, -dh + 0.02)))
+			p["joists"].append(Timber3D._span_box(Vector3(float(x) - 0.07, y_un - 0.2, zb), Vector3(float(x) + 0.07, y_un, dh + 0.02)))
+		p["joists"].append(Timber3D._span_box(Vector3(x0, y_un - 0.18, dh - 0.02), Vector3(x1, y_un, dh + 0.06)))     # obrzeże z przodu, pod deskami
+		p["floor"].append(Timber3D._span_box(Vector3(x0, y_un, LANDING_SPLIT_Z), Vector3(x1, y_top, -dh + 0.02)))
 		for i in 4:
 			var z0 := lerpf(LANDING_BACK, LANDING_SPLIT_Z, float(i) / 4.0)
 			var z1 := lerpf(LANDING_BACK, LANDING_SPLIT_Z, float(i + 1) / 4.0)
-			p["floor"].append(Level3D._span_box(Vector3(back_x0, y_un, z0), Vector3(back_x1, y_top, z1 - 0.006)))
+			p["floor"].append(Timber3D._span_box(Vector3(back_x0, y_un, z0), Vector3(back_x1, y_top, z1 - 0.006)))
 		for x in [back_x0 + 0.08, back_x1 - 0.08]:
-			p["rails"].append(Level3D._span_box(Vector3(float(x) - 0.05, y_top, rail_z - 0.05), Vector3(float(x) + 0.05, y_top + 1.05, rail_z + 0.05)))
-		p["rails"].append(Level3D._span_box(Vector3(back_x0, y_top + 0.95, rail_z - 0.06), Vector3(back_x1, y_top + 1.05, rail_z + 0.06)))
-		p["rails"].append(Level3D._span_box(Vector3(back_x0, y_top + 0.5, rail_z - 0.04), Vector3(back_x1, y_top + 0.57, rail_z + 0.04)))
+			p["rails"].append(Timber3D._span_box(Vector3(float(x) - 0.05, y_top, rail_z - 0.05), Vector3(float(x) + 0.05, y_top + 1.05, rail_z + 0.05)))
+		p["rails"].append(Timber3D._span_box(Vector3(back_x0, y_top + 0.95, rail_z - 0.06), Vector3(back_x1, y_top + 1.05, rail_z + 0.06)))
+		p["rails"].append(Timber3D._span_box(Vector3(back_x0, y_top + 0.5, rail_z - 0.04), Vector3(back_x1, y_top + 0.57, rail_z + 0.04)))
 	var flights := stair_flights(lands, d, dh)
 	for flight in flights:
 		var foot := flight[0]
@@ -226,50 +227,50 @@ static func parts(rows: Array, d: Dictionary) -> Dictionary:
 		_floor_box(p["floor"], Vector3(x + 0.05, y_f - 0.42, Z_BACK), Vector3(x + 0.25, y_f - 0.12, Z_FRONT + 0.1), hatch)
 		if _ch(rows, c, int(d["floor"])) == "-":
 			_floor_box(p["floor"], Vector3(x, y_f - 0.1, Z_BACK - 0.1), Vector3(x + T, y_f, -dh - 0.02), hatch)
-			p["floor"].append(Level3D._span_box(Vector3(x, y_f - 0.1, dh + 0.02), Vector3(x + T, y_f, Z_FRONT + 0.15)))
+			p["floor"].append(Timber3D._span_box(Vector3(x, y_f - 0.1, dh + 0.02), Vector3(x + T, y_f, Z_FRONT + 0.15)))
 		else:
 			_floor_box(p["floor"], Vector3(x, y_f - 0.1, Z_BACK - 0.1), Vector3(x + T, y_f, Z_FRONT + 0.15), hatch)
-	p["floor"].append(Level3D._span_box(Vector3(xl - 0.4, y_f - 0.1, Z_BACK - 0.1), Vector3(float(int(d["c0"])) * T, y_f, Z_FRONT + 0.15)))
-	p["floor"].append(Level3D._span_box(Vector3(float(int(d["c1"]) + 1) * T, y_f - 0.1, Z_BACK - 0.1), Vector3(xr + 0.4, y_f, Z_FRONT + 0.15)))
+	p["floor"].append(Timber3D._span_box(Vector3(xl - 0.4, y_f - 0.1, Z_BACK - 0.1), Vector3(float(int(d["c0"])) * T, y_f, Z_FRONT + 0.15)))
+	p["floor"].append(Timber3D._span_box(Vector3(float(int(d["c1"]) + 1) * T, y_f - 0.1, Z_BACK - 0.1), Vector3(xr + 0.4, y_f, Z_FRONT + 0.15)))
 	# kabina: ściana tylna i boczne z desek z pasem okien, słupki okienne, okiennice; przód otwarty (przekrój)
 	var wz := Z_BACK + 0.2
 	var wx0 := xl - 0.2
 	var wx1 := xr + 0.2
 	var y_sill := y_f + SILL
 	var y_win := minf(y_f + WIN_TOP, y_c - 0.3)
-	p["walls"].append(Level3D._span_box(Vector3(wx0, y_f, wz - 0.06), Vector3(wx1, y_sill, wz)))
-	p["walls"].append(Level3D._span_box(Vector3(wx0, y_win, wz - 0.06), Vector3(wx1, y_c, wz)))
-	p["walls"].append(Level3D._span_box(Vector3(wx0, y_sill - 0.06, wz - 0.06), Vector3(wx1, y_sill + 0.04, wz + 0.18)))    # parapet
+	p["walls"].append(Timber3D._span_box(Vector3(wx0, y_f, wz - 0.06), Vector3(wx1, y_sill, wz)))
+	p["walls"].append(Timber3D._span_box(Vector3(wx0, y_win, wz - 0.06), Vector3(wx1, y_c, wz)))
+	p["walls"].append(Timber3D._span_box(Vector3(wx0, y_sill - 0.06, wz - 0.06), Vector3(wx1, y_sill + 0.04, wz + 0.18)))    # parapet
 	var nwin := maxi(int(round((wx1 - wx0) / 1.6)), 2)
 	for i in nwin + 1:
 		var x := lerpf(wx0, wx1, float(i) / float(nwin))
-		p["walls"].append(Level3D._span_box(Vector3(x - 0.06, y_sill, wz - 0.07), Vector3(x + 0.06, y_win, wz + 0.01)))
+		p["walls"].append(Timber3D._span_box(Vector3(x - 0.06, y_sill, wz - 0.07), Vector3(x + 0.06, y_win, wz + 0.01)))
 	for i in nwin:                                                  # okiennice: część zamknięta, część wisi krzywo (z ziarna kolumny)
 		var xa := lerpf(wx0, wx1, float(i) / float(nwin)) + 0.07
 		var xb := lerpf(wx0, wx1, float(i + 1) / float(nwin)) - 0.07
 		var hsh := hash(Vector2i(int(d["c0"]), i)) % 5
 		if hsh == 0:
-			p["walls"].append(Level3D._span_box(Vector3(xa, y_sill, wz - 0.05), Vector3(xb, y_win, wz - 0.01)))
+			p["walls"].append(Timber3D._span_box(Vector3(xa, y_sill, wz - 0.05), Vector3(xb, y_win, wz - 0.01)))
 		elif hsh == 1:
-			p["walls"].append(Level3D._strut(Vector3(xa + 0.3, y_sill + 0.05, wz - 0.03), Vector3(xa + 0.15, y_win - 0.05, wz - 0.03), (xb - xa) * 0.45))
+			p["walls"].append(Timber3D._strut(Vector3(xa + 0.3, y_sill + 0.05, wz - 0.03), Vector3(xa + 0.15, y_win - 0.05, wz - 0.03), (xb - xa) * 0.45))
 	for side in [-1.0, 1.0]:
 		var x: float = wx0 if side < 0.0 else wx1
 		var x_in: float = x - side * 0.06
-		p["walls"].append(Level3D._span_box(Vector3(minf(x, x_in), y_f, wz), Vector3(maxf(x, x_in), y_sill, Z_FRONT)))
-		p["walls"].append(Level3D._span_box(Vector3(minf(x, x_in), y_win, wz), Vector3(maxf(x, x_in), y_c, Z_FRONT)))
-		p["walls"].append(Level3D._span_box(Vector3(x - 0.06, y_sill, (wz + Z_FRONT) * 0.5 - 0.06), Vector3(x + 0.06, y_win, (wz + Z_FRONT) * 0.5 + 0.06)))
-	p["front"].append(Level3D._span_box(Vector3(wx0, y_c - 0.28, Z_FRONT - 0.12), Vector3(wx1, y_c, Z_FRONT + 0.12)))     # oczep z przodu
+		p["walls"].append(Timber3D._span_box(Vector3(minf(x, x_in), y_f, wz), Vector3(maxf(x, x_in), y_sill, Z_FRONT)))
+		p["walls"].append(Timber3D._span_box(Vector3(minf(x, x_in), y_win, wz), Vector3(maxf(x, x_in), y_c, Z_FRONT)))
+		p["walls"].append(Timber3D._span_box(Vector3(x - 0.06, y_sill, (wz + Z_FRONT) * 0.5 - 0.06), Vector3(x + 0.06, y_win, (wz + Z_FRONT) * 0.5 + 0.06)))
+	p["front"].append(Timber3D._span_box(Vector3(wx0, y_c - 0.28, Z_FRONT - 0.12), Vector3(wx1, y_c, Z_FRONT + 0.12)))     # oczep z przodu
 	# belki stropu (w poprzek) górą na spodzie kafla dachu
 	var nb := int((xr - xl) / 1.3)
 	for i in nb + 1:
 		var x := lerpf(xl, xr, float(i) / float(nb))
-		p["beams"].append(Level3D._span_box(Vector3(x - 0.08, y_c - BEAM_H, Z_BACK), Vector3(x + 0.08, y_c, Z_FRONT)))
+		p["beams"].append(Timber3D._span_box(Vector3(x - 0.08, y_c - BEAM_H, Z_BACK), Vector3(x + 0.08, y_c, Z_FRONT)))
 	var lo := Vector3(xl - EAVE, y_c, Z_BACK - EAVE)
 	var hi := Vector3(xr + EAVE, y_c, Z_FRONT + EAVE)
 	p["roof"] = [lo, hi, y_c + RIDGE_H]
 	var ea := [Vector3(lo.x, lo.y, hi.z), Vector3(hi.x, lo.y, hi.z), Vector3(hi.x, lo.y, lo.z), Vector3(lo.x, lo.y, lo.z)]
 	for i in 4:                                                     # deska okapowa dookoła
-		p["fascia"].append(Level3D._strut(ea[i] + Vector3(0, -0.1, 0), ea[(i + 1) % 4] + Vector3(0, -0.1, 0), 0.2))
+		p["fascia"].append(Timber3D._strut(ea[i] + Vector3(0, -0.1, 0), ea[(i + 1) % 4] + Vector3(0, -0.1, 0), 0.2))
 	return p
 
 ## Listwa czy powierzchnia z desek: listwa ma dwa wymiary nie większe niż STICK_W.
@@ -293,8 +294,8 @@ static func build(parent: Node3D, rows: Array, d: Dictionary) -> void:
 		for x: Transform3D in p[k]:
 			(sticks if is_stick(x) else boards).append(x)
 	var box := BoxMesh.new()
-	Level3D.build_timber(root, "TowerTimber", wood, Color(0.5, 0.44, 0.38))
-	Level3D.build_timber(root, "TowerSticks", sticks)
+	Timber3D.build_timber(root, "TowerTimber", wood, Color(0.5, 0.44, 0.38))
+	Timber3D.build_timber(root, "TowerSticks", sticks)
 	Level3D._multimesh(root, box, boards, Level3D.make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"))
 	Level3D._multimesh(root, box, p["footings"], Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"))
 	var rf: Array = p["roof"]
@@ -317,33 +318,33 @@ static func _stair(out: Array, a: Vector3, b: Vector3, width: float) -> void:
 	var half_width := width * 0.5
 	for dz in [-half_width, half_width]:
 		var side := Vector3(0, 0, dz)
-		out.append(Level3D._strut(a + side, b + side, STRINGER_W))
+		out.append(Timber3D._strut(a + side, b + side, STRINGER_W))
 	var rises := maxi(2, ceili((b.y - a.y) / 0.28))
 	var half_tread := minf(0.125, absf(b.x - a.x) * 0.88 / float(rises))
 	for i in range(1, rises):
 		var q := a.lerp(b, float(i) / float(rises))
-		out.append(Level3D._span_box(q - Vector3(half_tread, 0.05, half_width), q + Vector3(half_tread, 0, half_width)))
+		out.append(Timber3D._span_box(q - Vector3(half_tread, 0.05, half_width), q + Vector3(half_tread, 0, half_width)))
 
 ## Rygiel zachodzi na oba końce policzków przy krawędzi podestu i wiąże je z pokładem.
 static func _stair_seat(at: Vector3, inward: float, deck_h: float) -> Transform3D:
 	var half_width := (FRONT_STAIR_W + STRINGER_W) * 0.5 + 0.01
-	return Level3D._span_box(at + Vector3(-inward * 0.1, -deck_h - 0.03, -half_width),
+	return Timber3D._span_box(at + Vector3(-inward * 0.1, -deck_h - 0.03, -half_width),
 		at + Vector3(inward * 0.2, -0.006, half_width))
 
 ## Wytnij prostokąt włazu w rzucie x/z, zachowując deskę lub belkę poza otworem.
 static func _floor_box(out: Array, lo: Vector3, hi: Vector3, hatch: Rect2) -> void:
 	var cut := hatch.intersection(Rect2(lo.x, lo.z, hi.x - lo.x, hi.z - lo.z))
 	if not cut.has_area():
-		out.append(Level3D._span_box(lo, hi))
+		out.append(Timber3D._span_box(lo, hi))
 		return
 	if lo.x < cut.position.x:
-		out.append(Level3D._span_box(lo, Vector3(cut.position.x, hi.y, hi.z)))
+		out.append(Timber3D._span_box(lo, Vector3(cut.position.x, hi.y, hi.z)))
 	if cut.end.x < hi.x:
-		out.append(Level3D._span_box(Vector3(cut.end.x, lo.y, lo.z), hi))
+		out.append(Timber3D._span_box(Vector3(cut.end.x, lo.y, lo.z), hi))
 	if lo.z < cut.position.y:
-		out.append(Level3D._span_box(Vector3(cut.position.x, lo.y, lo.z), Vector3(cut.end.x, hi.y, cut.position.y)))
+		out.append(Timber3D._span_box(Vector3(cut.position.x, lo.y, lo.z), Vector3(cut.end.x, hi.y, cut.position.y)))
 	if cut.end.y < hi.z:
-		out.append(Level3D._span_box(Vector3(cut.position.x, lo.y, cut.end.y), Vector3(cut.end.x, hi.y, hi.z)))
+		out.append(Timber3D._span_box(Vector3(cut.position.x, lo.y, cut.end.y), Vector3(cut.end.x, hi.y, hi.z)))
 
 ## Dach czterospadowy: okap prostokąt (lo.x..hi.x, lo.z..hi.z) na wysokości lo.y, kalenica wzdłuż x na `ridge_y`; papa na deskowaniu,
 ## obie strony widoczne (bez odrzucania tylnych ścian).

@@ -10,6 +10,7 @@ extends RefCounted
 ## Układ: x od środka drzwi, y od podłogi, z jak w świecie (0 = płaszczyzna gry), bo korzeń drzwi stoi w z = 0.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 
 const KINDS := ["launch", "range", "d7"]
@@ -203,7 +204,7 @@ static func meshes(kind: String) -> Array:
 		var mk := ("paint_" + kind) if key == "paint" else key
 		out.append([names[key], Building3D._box_mesh(xfs, false, float(flat[key])), mk, key in ["steel", "paint"]])
 	if not (pr["boards"] as Array).is_empty():
-		out.append(["DoorWood", Level3D.timber_mesh(pr["boards"]), "wood", true])
+		out.append(["DoorWood", Timber3D.timber_mesh(pr["boards"]), "wood", true])
 	var hinge := CylinderMesh.new()
 	var hr: Vector2 = SPEC[kind]["hinge"]
 	hinge.top_radius = hr.x

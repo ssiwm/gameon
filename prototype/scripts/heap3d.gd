@@ -1,11 +1,12 @@
 extends RefCounted
 ## Zawał w sztolni ze skały z modeli (1.1, kol. 146; `level.gd` strefa „^”): zator w kaflu przegrody i osypisko za pasem gry, a po odkopaniu samo
 ## osypisko. Bryły `cr_heap_*` i `cr_heapdug_*` powstają w `tools/rockskin/` (układ `Heap` w `crag_layout.py`), tym samym generatorem i z tych samych
-## skanów co ściany sztolni, więc materiał pasuje do skały obok. Połamane drewno obudowy dokłada kod (`Level3D.timber_broken`).
+## skanów co ściany sztolni, więc materiał pasuje do skały obok. Połamane drewno obudowy dokłada kod (`Timber3D.timber_broken`).
 ## Do 1.7.960 zawał w kopalni był jedną płaską płytą z kilkoma bryłkami u stóp (`rubble_pile_mine_r3_*`); budynki i przejścia innej wysokości
 ## dalej biorą `rubble_pile_*`. Tylko widok: kolizja i odkopywanie idą z siatki mapy.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const T := Level3D.T
 
@@ -72,6 +73,6 @@ static func wood(set_name: String) -> Mesh:
 		var k := 0
 		for w: Array in WOOD[set_name]:
 			k += 1
-			st.append_from(Level3D.timber_broken(w[0], 41 * k + set_name.length(), w[3]), 0, Transform3D(Basis.from_euler(w[2]), w[1]))
+			st.append_from(Timber3D.timber_broken(w[0], 41 * k + set_name.length(), w[3]), 0, Transform3D(Basis.from_euler(w[2]), w[1]))
 		_wood[set_name] = st.commit()
 	return _wood[set_name]

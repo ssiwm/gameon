@@ -9,6 +9,7 @@ extends SceneTree
 
 var DigZone: GDScript                  ## load w _run: dig_zone.gd potrzebuje autoloadów (Scrap)
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const DigMats := preload("res://scripts/dig_materials.gd")
 
 const C0 := 10
@@ -322,7 +323,7 @@ func _maps(px: float) -> void:
 		if digs.is_empty() or rows.is_empty() or f.begins_with("t_"):
 			continue
 		var map_id := f.get_basename()
-		Level3D.set_shells(consts.get("FRONT", []), rows, digs)
+		Shell3D.set_shells(consts.get("FRONT", []), rows, digs)
 		for d in digs:
 			n += 1
 			var tag := "%s %s" % [map_id, [d[0], d[1], d[2], d[3], d[4]]]
@@ -345,7 +346,7 @@ func _maps(px: float) -> void:
 			for e: Dictionary in sides:                          # zawał w chodniku (G5): czoło, osypisko i kilof z obu stron
 				var stag := tag if sides.size() == 1 else "%s %s" % [tag, "czoło z prawej" if int(e["dir"]) == -1 else "czoło z lewej"]
 				var out := float(-int(e["dir"]))
-				var front := Level3D.zone_front_z(int(d[0]), int(d[1]), int(d[2]), int(d[3]))
+				var front := Shell3D.zone_front_z(int(d[0]), int(d[1]), int(d[2]), int(d[3]))
 				var wall := float(e["wall_x"]) * px
 				var floor_m := -float(e["floor_y"]) * px
 				var bulge := func(y_up: float, zz: float) -> float:
@@ -402,7 +403,7 @@ func _maps(px: float) -> void:
 					_check("%s: kilof wbity %.3f m, trzonek nad podłogą (%.2f m) i od ściany" % [stag, embed, end.y - floor_m],
 						embed > 0.06 and embed < 0.1 and end.y - floor_m > 0.15 and (end.x - wall) * out > 0.3)
 				# odrzwia
-				var lined := func(c: int, r: int) -> bool: return Level3D.back_wall_at(rows, c, r)
+				var lined := func(c: int, r: int) -> bool: return Shell3D.back_wall_at(rows, c, r)
 				var fr: Array = DE.frame(z, px, back, bulge, lined, e)
 				if not fr.is_empty():
 					framed.append(map_id)

@@ -22,6 +22,8 @@ extends Node
 ## trakcie — plansza schodzi, a powrót nadal nic nie buduje; inna zmiana mapy (nie z jej danych) przebudowuje świat pod planszą.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const LogStep3D := preload("res://scripts/logstep3d.gd")
 const Falls3D := preload("res://scripts/falls3d.gd")
@@ -165,13 +167,13 @@ func _decals() -> Vector2i:
 			mat = (n as MeshInstance3D).mesh.surface_get_material(0) as StandardMaterial3D
 		if mat == null and n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null and (n as MultiMeshInstance3D).multimesh.mesh != null:
 			mat = (n as MultiMeshInstance3D).multimesh.mesh.surface_get_material(0) as StandardMaterial3D
-		if mat == null or mat.albedo_texture == null or not mat.albedo_texture.resource_path.begins_with(Level3D.DECAL_DIR):
+		if mat == null or mat.albedo_texture == null or not mat.albedo_texture.resource_path.begins_with(Decal3D.DECAL_DIR):
 			continue
 		var nm := mat.albedo_texture.resource_path.get_file().get_basename().trim_suffix("_pl")
-		if not ResourceLoader.exists(Level3D.DECAL_DIR + nm + "_pl.png"):
+		if not ResourceLoader.exists(Decal3D.DECAL_DIR + nm + "_pl.png"):
 			continue
 		out.y += 1
-		if mat.albedo_texture.resource_path == Level3D.decal_path(nm):
+		if mat.albedo_texture.resource_path == Decal3D.decal_path(nm):
 			out.x += 1
 	for n in _world().find_children("RockSkinDecal_*", "Decal", true, false):   # napisy rzutowane na skałę (`Rockskin3D.build_graffiti`)
 		var tex := (n as Decal).texture_albedo
@@ -179,10 +181,10 @@ func _decals() -> Vector2i:
 			continue
 		var file := tex.resource_path.get_file() if tex.resource_path != "" else tex.resource_name
 		var nm := file.get_basename().trim_suffix("_pl")
-		if not ResourceLoader.exists(Level3D.DECAL_DIR + nm + "_pl.png"):
+		if not ResourceLoader.exists(Decal3D.DECAL_DIR + nm + "_pl.png"):
 			continue
 		out.y += 1
-		if file == Level3D.decal_path(nm).get_file():
+		if file == Decal3D.decal_path(nm).get_file():
 			out.x += 1
 	return out
 
@@ -319,7 +321,7 @@ func _falls_checks(id: String, shared: Node3D, ra: Node) -> void:
 			continue
 		for p in ["Undergrowth_", "FrontGround_"]:
 			if String(n.name).begins_with(p):
-				for x: Transform3D in Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
+				for x: Transform3D in Forest3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
 					if Falls3D.is_bare(x.origin.x, x.origin.z):
 						grass.append("%s (%.1f, %.1f)" % [n.name, x.origin.x, x.origin.z])
 					else:
@@ -343,7 +345,7 @@ func _logs_of(v: Node, prefix: String) -> int:
 ## wysokość (`Front3D.patch_cols`; nad pochylnią 1.1 grunt zostaje, choć kafle pod nim się zmieniają). Egzemplarze `MultiMesh` z `buffer`,
 ## siatki — środek (bez dużych: dno lasu, mgła).
 func _hanging(shared: Node3D, skip: Array) -> PackedStringArray:
-	var win := Level3D.patch_window(level.rows_before(), level.rows_after(level.collapse_rects))
+	var win := Forest3D.patch_window(level.rows_before(), level.rows_after(level.collapse_rects))
 	LogStep3D.widen(win, Level3D.sky_edges(level.rows_before()), Level3D.sky_edges(level.rows_after(level.collapse_rects)))
 	var fwin: Dictionary = Front3D.patch_cols
 	var hit := func(p: Vector3, ground: bool) -> bool:
@@ -361,7 +363,7 @@ func _hanging(shared: Node3D, skip: Array) -> PackedStringArray:
 		var gi := n as GeometryInstance3D
 		var ground := String(n.name).begins_with("FrontGround_")
 		if n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null:
-			for x: Transform3D in Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
+			for x: Transform3D in Forest3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh):
 				if hit.call(gi.global_transform * x.origin, ground):
 					out.append("%s (%.1f, %.1f, %.2f)" % [n.name, (gi.global_transform * x.origin).x, (gi.global_transform * x.origin).y, (gi.global_transform * x.origin).z])
 					break

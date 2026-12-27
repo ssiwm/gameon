@@ -9,6 +9,8 @@ extends RefCounted
 ## "step" (odstęp słupów linii [m]), "lit" (wieża: okno się tli). Brakujące pola biorą wartości domyślne z `DEFAULTS`.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const T := Level3D.T
 
 const DEFAULTS := {
@@ -62,7 +64,7 @@ static func set_fog(on: bool) -> void:
 static func build(parent: Node3D, rows: Array, entries: Array) -> void:
 	if entries.is_empty():
 		return
-	var ft := Level3D.forest_terrain(rows)
+	var ft := Forest3D.forest_terrain(rows)
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color(0.07, 0.075, 0.08)
 	metal.roughness = 0.8
@@ -107,7 +109,7 @@ static func build_frames(parent: Node3D, rows: Array) -> void:
 			"mast":
 				masts[int(run["c"])] = run
 			"tower":
-				if not Level3D.tower_skip.has_point(Vector2i(int(run["c"]), int(run["r0"]))):
+				if not Timber3D.tower_skip.has_point(Vector2i(int(run["c"]), int(run["r0"]))):
 					legs.append(run)
 	var wv := PackedVector3Array()
 	var wn := PackedVector3Array()
@@ -198,7 +200,7 @@ static func _add_frame(parent: Node3D, name: String, v: PackedVector3Array, n: P
 static func _ground(ft: Dictionary, x: float, z: float) -> float:
 	if ft.is_empty():
 		return 0.0
-	return Level3D.forest_ground_y(ft, x, -z)
+	return Forest3D.forest_ground_y(ft, x, -z)
 
 # ---------------------------------------------------------------- siatki
 

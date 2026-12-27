@@ -36,6 +36,10 @@ extends SceneTree
 ##     więc w zakładzie nie migocze; kod shadera z `material` z podstawionymi stałymi, kompiluje się.
 ## godot --headless --path prototype -s tools/test_rockring.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
+const Wetland3D := preload("res://scripts/wetland3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
@@ -97,10 +101,10 @@ func _process(_dt: float) -> bool:
 		_check_shafts(maps)
 		_check_flap_shader()
 	Level3D.set_skin({})
-	Level3D.set_niches({}, [])
-	Level3D.set_shells([], [])
-	Level3D.rock_rects = []
-	Level3D.cave_cells = {}
+	Shell3D.set_niches({}, [])
+	Shell3D.set_shells([], [])
+	Shell3D.rock_rects = []
+	Shell3D.cave_cells = {}
 	Rockskin3D.set_zones([], [])
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
@@ -168,19 +172,19 @@ func _check_files(strip: String, concrete: bool) -> void:
 ## (8) ta sama mapa z korytem toru, jak w grze (`view3d.gd` liczy je z położenia drezyny).
 func _check_platform(consts: Dictionary) -> void:
 	var trench := {"row": 51, "c0": 14, "c1": 277}
-	Level3D.rail_trench = trench
+	Shell3D.rail_trench = trench
 	_check_map("z1_m2 z torem", consts)
-	Level3D.rail_trench = trench                                   # `_check_marks` buduje mapę bez koryta
+	Shell3D.rail_trench = trench                                   # `_check_marks` buduje mapę bez koryta
 	var cells := {}
 	for g: Dictionary in Rockring3D.segments(consts["MAP"], consts["FRONT"]):
 		for e: Vector3i in g["edges"]:
 			var k := Rockring3D.solid_of(e)
-			_check((g["mat"] == "T") == Level3D.in_trench(k.x, k.y), "peron: kafel %s w pasie %s" % [k, g["mat"]])
+			_check((g["mat"] == "T") == Shell3D.in_trench(k.x, k.y), "peron: kafel %s w pasie %s" % [k, g["mat"]])
 			if g["mat"] == "T":
 				cells[k] = true
 				_check(int(g["side"]) == Rockring3D.Side.FLOOR, "peron: pas %d na kaflu %s" % [g["side"], k])
 	_check(cells.size() == 264, "peron: pas na %d kaflach z 264" % cells.size())
-	Level3D.rail_trench = {}
+	Shell3D.rail_trench = {}
 	var deep := 0.0
 	for col: String in Rockring3D.COLS:
 		var best := {}                                             # co 13 cm wzdłuż peronu najwyższy punkt pod stopą na linii gry (z = 0)
@@ -303,7 +307,7 @@ func _check_fall(id: String, consts: Dictionary) -> void:
 	bare.sort()
 	_check(bare == WANT_BARE.get(id.get_slice(" ", 0), []), "%s: przy zawale krawędzie bez pasa %s" % [id, bare])
 	_crates = before_crates
-	Level3D.set_strata(rows)                                   # `fall_segments` ustawia warstwy wierszy po zawale
+	Shell3D.set_strata(rows)                                   # `fall_segments` ustawia warstwy wierszy po zawale
 
 func _open(rows: Array, k: Vector2i) -> bool:
 	return Rockring3D._open(rows, _crates, k.x, k.y)
@@ -533,13 +537,13 @@ func _cover(a: Vector3, b: Vector3, c: Vector3, grid: Dictionary, cover: Diction
 				if l1 >= -0.001 and l2 >= -0.001 and l1 + l2 <= 1.001:
 					cover[q] = true
 
-## (6) ślady na przekroju; kafle z pasem bez nadgryzionej krawędzi starego typu (`Level3D._erode_bits`).
+## (6) ślady na przekroju; kafle z pasem bez nadgryzionej krawędzi starego typu (`RockMat3D._erode_bits`).
 func _check_marks(id: String, rows: Array, boxes: Dictionary) -> void:
 	Level3D.set_skin({}, boxes)
 	var root := Node3D.new()
 	Level3D.build_level(root, rows)
-	Level3D.build_decals(root, rows)
-	Level3D.build_liquid_props(root, rows)
+	Decal3D.build_decals(root, rows)
+	Wetland3D.build_liquid_props(root, rows)
 	var over := 0
 	for n in root.find_children("*", "MultiMeshInstance3D", true, false):
 		var mi := n as MultiMeshInstance3D
@@ -549,7 +553,7 @@ func _check_marks(id: String, rows: Array, boxes: Dictionary) -> void:
 				over += 1 if boxes.has(Vector2i(floori(o.x / T), floori(-o.y / T))) else 0
 	_check(over == 0, "%s: %d śladów na odłupanej krawędzi przekroju" % [id, over])
 	for k: Vector2i in boxes:
-		_check(Level3D._erode_bits(rows, k.x, k.y, {}) == 0, "%s: kafel %s przycięty i nadgryziony naraz" % [id, k])
+		_check(RockMat3D._erode_bits(rows, k.x, k.y, {}) == 0, "%s: kafel %s przycięty i nadgryziony naraz" % [id, k])
 	root.free()
 	Level3D.set_skin({})
 
@@ -668,7 +672,7 @@ func _check_shafts(maps: Dictionary) -> void:
 				if fresh.has(e):
 					var k := Vector2i(e.x, e.y)
 					_check(not skin.has(k), "%s: komórka szybu %s w skórze skały (mur w tle zniknie)" % [id, k])
-					_check(Level3D.back_wall_at(rows, k.x, k.y), "%s: komórka szybu %s bez muru w tle" % [id, k])
+					_check(Shell3D.back_wall_at(rows, k.x, k.y), "%s: komórka szybu %s bez muru w tle" % [id, k])
 					want_pl[k] = Vector2(Rockring3D.PLATE_IN, 0.0) if e.z == Rockring3D.Side.LEFT else Vector2(0.0, Rockring3D.PLATE_IN)
 			var s0 := float(g["s"])                                    # beton przy ścianie tła płytszy niż zakład płyty muru
 			var s1 := s0 + float(g["len"])
@@ -686,7 +690,7 @@ func _check_shafts(maps: Dictionary) -> void:
 		_check(pl == want_pl, "%s: płyty muru %s zamiast %s" % [id, pl, want_pl])
 		if id == "z1_m3":
 			for k: Vector2i in [Vector2i(97, 30), Vector2i(154, 30), Vector2i(40, 27)]:
-				_check(not skin.has(k) and Level3D.back_wall_at(rows, k.x, k.y), "%s: w środku szybu %s nie ma muru w tle" % [id, k])
+				_check(not skin.has(k) and Shell3D.back_wall_at(rows, k.x, k.y), "%s: w środku szybu %s nie ma muru w tle" % [id, k])
 		print("%s: szyby — krawędzi %d, odcinków %d, płyt muru %d" % [id, fresh.size(), got.size(), pl.size()])
 
 ## (13) wolne końce dwóch odcinków przy sobie (ta sama strona, sąsiednie krawędzie): brzeg za końcem nad zejściem sąsiada.

@@ -8,6 +8,7 @@ extends RefCounted
 ## Bez cienia: posadzka nie ma czego zasłonić, a w kryjówce świeci na nią 13 lamp.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Rockring3D := preload("res://scripts/rockring3d.gd")
@@ -24,11 +25,11 @@ const MIN := 1.5                           ## m: krótszy odcinek zostaje płask
 static func on() -> bool:
 	return not "--noslabs" in OS.get_cmdline_user_args() and ResourceLoader.exists(Rockskin3D.DIR + "rs_%s_a.glb" % STRIP)
 
-## Odcinki posadzki z ostatniego `Level3D.set_shells`: [{r (wiersz podłogi), x0, x1 (m), z0 (m, od tej głębokości ku kamerze), open0, open1 (koniec
+## Odcinki posadzki z ostatniego `Shell3D.set_shells`: [{r (wiersz podłogi), x0, x1 (m), z0 (m, od tej głębokości ku kamerze), open0, open1 (koniec
 ## przy otworze albo niecce)}]. Przed niecką z cieczą (kafle `O~m`) posadzka leży tylko od DEPTH_FRONT — tam przekrój ma litą płytę.
 static func runs(rows: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e: Dictionary in Level3D.shell_bands:
+	for e: Dictionary in Shell3D.shell_bands:
 		if not (e.has("build") or e.has("wall")) or bool(e.get("near", false)) or String(e.get("build", "")) == "shed":
 			continue                                            # skład saperów bez przekroju i hala Żyły (podłoga z wody) zostają
 		var inset := Building3D.WALL if e.has("build") else 0.0
@@ -37,9 +38,9 @@ static func runs(rows: Array) -> Array[Dictionary]:
 		for r: int in [int(e["r1"])] + (e.get("floors", []) as Array):
 			var kind := func(c: int) -> int:                     # 1 — lita podłoga, 2 — niecka z płytą przed nią, 0 — otwór
 				var ch := Level3D._ch(rows, c, r)
-				if ch in Level3D.WALL_CH:
+				if ch in Shell3D.WALL_CH:
 					return 1
-				return 2 if r == int(e["r1"]) and ch in "O~m" and Level3D.in_shell(c, r) else 0
+				return 2 if r == int(e["r1"]) and ch in "O~m" and Shell3D.in_shell(c, r) else 0
 			var c := int(e["c0"])
 			while c <= int(e["c1"]):
 				var k: int = kind.call(c)

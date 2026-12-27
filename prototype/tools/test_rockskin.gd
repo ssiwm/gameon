@@ -20,6 +20,10 @@ extends SceneTree
 ## (7) łaty gruntu przy skale też są skałą, a większe połacie gruntu zostają; dno lasu za szybami nie prześwituje przez szczeliny skały.
 ## godot --headless --path prototype -s tools/test_rockskin.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Cave3D := preload("res://scripts/cave3d.gd")
 const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
@@ -63,8 +67,8 @@ func _process(_dt: float) -> bool:
 		_check(_open > 0, "na żadnej mapie nie ma szybu pod gołym niebem — test linii gruntu nic nie sprawdza")
 		_check(_turned > 0, "na żadnej mapie nie ma odbitego napisu na skale — test odbicia nic nie sprawdza")
 	Level3D.set_skin({})
-	Level3D.set_niches({}, [])
-	Level3D.set_shells([], [])
+	Shell3D.set_niches({}, [])
+	Shell3D.set_shells([], [])
 	Rockskin3D.set_zones([], [])
 	print("PASS" if _fail == 0 else "FAIL (%d)" % _fail)
 	quit(0 if _fail == 0 else 1)
@@ -168,8 +172,8 @@ func _check_paint() -> void:
 	var loc := TranslationServer.get_locale()
 	for l: String in ["pl", "en"]:
 		TranslationServer.set_locale(l)
-		for nm: String in Level3D.DECALS:
-			if not nm.begins_with("g_") or not String(Level3D.DECALS[nm][2]).contains("b"):
+		for nm: String in Decal3D.DECALS:
+			if not nm.begins_with("g_") or not String(Decal3D.DECALS[nm][2]).contains("b"):
 				continue
 			var img := Rockskin3D.graffiti_tex(nm).get_image()
 			var sum := Vector3.ZERO
@@ -190,11 +194,11 @@ func _level(rows: Array, under: int, skin: Dictionary) -> Dictionary:
 	Level3D.set_skin(skin)
 	var root := Node3D.new()
 	Level3D.build_level(root, rows)
-	Level3D.build_decals(root, rows, under)
+	Decal3D.build_decals(root, rows, under)
 	var out := {"plates": 0, "decals": 0, "brick": 0, "graffiti": Level3D.skin_decals.duplicate()}
 	for n in root.find_children("*", "MultiMeshInstance3D", true, false):
 		var mi := n as MultiMeshInstance3D
-		if mi.material_override == Level3D.rock_back_material():
+		if mi.material_override == RockMat3D.rock_back_material():
 			out["plates"] += mi.multimesh.instance_count
 		elif String(mi.name).begins_with("Decals_"):
 			out["decals"] += mi.multimesh.instance_count
@@ -219,7 +223,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 	var behind := 0
 	for a: Dictionary in areas:
 		for k: Vector2i in a["cells"]:
-			var wall := Level3D.back_wall_at(rows, k.x, k.y)
+			var wall := Shell3D.back_wall_at(rows, k.x, k.y)
 			_check(skin.has(k) == (wall or crates.has(k)), "%s: kafel %s — skała %s, ściana tła %s" % [id, k, skin.has(k), wall])
 			plates += 1 if wall else 0
 			behind += 1 if crates.has(k) else 0
@@ -266,7 +270,7 @@ func _check_map(id: String, consts: Dictionary) -> void:
 		for d: Array in gr:
 			var tex := (d[2] as Decal).texture_albedo
 			_check(tex.get_width() <= Rockskin3D.DECAL_PX, "%s: napis %s ma %d px, za dużo do atlasu dekali" % [id, d[0], tex.get_width()])
-			_check(tex.resource_name == Level3D.decal_path(String(d[0]), l).get_file(), "%s: napis %s po zmianie języka na %s: %s" % [id, d[0], l, tex.resource_name])
+			_check(tex.resource_name == Decal3D.decal_path(String(d[0]), l).get_file(), "%s: napis %s po zmianie języka na %s: %s" % [id, d[0], l, tex.resource_name])
 	TranslationServer.set_locale(loc)
 	print("%s: pasów %d, kafli skały %d, modułów %d (%d tys. trójkątów), napisów %d" % [id, areas.size(), skin.size(), fields.size(), tris / 1000, gr.size()])
 	root.free()
@@ -280,11 +284,11 @@ func _check_map(id: String, consts: Dictionary) -> void:
 
 ## Statyczny stan widoku dla mapy `m` (jak `view3d.gd` przed budową kafli).
 static func setup(m: Dictionary) -> void:
-	Level3D.set_niches(Niches3D.cells(m.get("NICHES", [])), Niches3D.forest_holes(m.get("NICHES", [])))
-	Level3D.set_strata(m["MAP"])
-	Level3D.set_shells(m["FRONT"], m["MAP"])
-	Level3D.rock_rects = Cave3D.rock_rects(m.get("CAVES", []))
-	Level3D.cave_cells = Caveskin3D.cells(m["MAP"], m.get("CAVES", []))
+	Shell3D.set_niches(Niches3D.cells(m.get("NICHES", [])), Niches3D.forest_holes(m.get("NICHES", [])))
+	Shell3D.set_strata(m["MAP"])
+	Shell3D.set_shells(m["FRONT"], m["MAP"])
+	Shell3D.rock_rects = Cave3D.rock_rects(m.get("CAVES", []))
+	Shell3D.cave_cells = Caveskin3D.cells(m["MAP"], m.get("CAVES", []))
 	Rockskin3D.prepare(m["MAP"], m["FRONT"], m.get("DIG_ZONES", []), m.get("COLLAPSE", []))
 
 ## Pole modułu w świecie (m): kolumna i rząd (`Rockskin3D.tier`) z nazwy węzła.
@@ -311,7 +315,7 @@ func _check_reach(id: String, rows: Array, front: Array, areas: Array) -> void:
 	for k: Vector2i in all:
 		for d: Vector2i in [Vector2i.UP, Vector2i.DOWN, Vector2i.LEFT, Vector2i.RIGHT]:
 			var n := k + d
-			if all.has(n) or not Level3D.back_wall_at(rows, n.x, n.y) or not Level3D.back_rock(n.x, n.y):
+			if all.has(n) or not Shell3D.back_wall_at(rows, n.x, n.y) or not Shell3D.back_rock(n.x, n.y):
 				continue
 			var row := not all.has(n + Vector2i.UP) and not all.has(n + Vector2i.DOWN)      # jeden wiersz skały pod murem zostaje płaski
 			_check(row, "%s: płaska skała %s obok skały z modeli" % [id, n])
@@ -322,7 +326,7 @@ func _check_reach(id: String, rows: Array, front: Array, areas: Array) -> void:
 			for r in range(z.position.y, z.end.y):
 				if not Level3D.is_solid_ch(Level3D._ch(rows, c, r)):
 					open.append(Vector2i(c, r))
-		var rock := open.all(func(k: Vector2i) -> bool: return Level3D.back_rock(k.x, k.y))
+		var rock := open.all(func(k: Vector2i) -> bool: return Shell3D.back_rock(k.x, k.y))
 		var near := open.any(func(k: Vector2i) -> bool: return Rockskin3D.NEAR4.any(func(d: Vector2i) -> bool: return all.has(k + d) and not z.has_point(k + d)))
 		var want := rock and near
 		backed += 1 if want else 0
@@ -354,7 +358,7 @@ func _check_plan(id: String, consts: Dictionary, areas: Array) -> void:
 ## (7) grunt obok skały i dno lasu za nią.
 func _check_ground(id: String, rows: Array, areas: Array, skin: Dictionary) -> void:
 	for k: Vector2i in Level3D.skin_rock:
-		_check(Level3D._ch(rows, k.x, k.y) == "#" and Level3D.rock_at(k.x, k.y), "%s: łata skały %s nie jest kaflem gruntu" % [id, k])
+		_check(Level3D._ch(rows, k.x, k.y) == "#" and Shell3D.rock_at(k.x, k.y), "%s: łata skały %s nie jest kaflem gruntu" % [id, k])
 	var alone := {}                                        # kafle gruntu, które dotykają skały: ich grupa musi być większa niż PATCH_MAX
 	for a: Dictionary in areas:
 		for k: Vector2i in a["cells"]:
@@ -373,7 +377,7 @@ func _check_ground(id: String, rows: Array, areas: Array, skin: Dictionary) -> v
 		_check(group.size() > Rockskin3D.PATCH_MAX, "%s: łata gruntu %s (%d kafli) obok skały z modeli" % [id, k, group.size()])
 	Level3D.set_skin(skin)
 	var root := Node3D.new()
-	Level3D.build_forest_floor(root, rows)
+	Forest3D.build_forest_floor(root, rows)
 	var floor_mi := root.get_node_or_null("ForestFloor") as MeshInstance3D
 	_check(floor_mi != null, "%s: brak dna lasu" % id)
 	var bad := 0
@@ -512,12 +516,12 @@ func _check_area(id: String, rows: Array, areas: Array, j: int, crates: Dictiona
 			for q in cut:
 				if Rockskin3D._dist(at, q) < 0.05 and kind == 0 and (p.r > PLATE_FACE - 0.1 or p.r < PLATE_BACK or p.g > 0.35):
 					_count(bad, "przy ramie wnęki skała przed licem ramy albo za jej tyłem", what)
-	var floor_tops := Level3D._skin_tops(rows)
+	var floor_tops := Forest3D._skin_tops(rows)
 	for c: int in a["tops"]:                               # górny brzeg skały w każdej kolumnie (kanał A)
 		var top := int(a["tops"][c])
 		var k := Vector2i(c, top - 1)
-		var sky := not Level3D.is_solid_ch(Level3D._ch(rows, c, top - 1)) and not Level3D.back_wall_at(rows, c, top - 1) and not crates.has(k) \
-			and not rock.has(k) and not Level3D.niche_cells.has(k) and not Rockskin3D.in_zone(c, top - 1)
+		var sky := not Level3D.is_solid_ch(Level3D._ch(rows, c, top - 1)) and not Shell3D.back_wall_at(rows, c, top - 1) and not crates.has(k) \
+			and not rock.has(k) and not Shell3D.niche_cells.has(k) and not Rockskin3D.in_zone(c, top - 1)
 		var lim := img.get_pixel((c - c0) * res, 0).a
 		var line := float(r0 - top) * T
 		if sky:

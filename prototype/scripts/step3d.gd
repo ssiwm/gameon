@@ -9,6 +9,9 @@ extends RefCounted
 ## "worn_landings" oznacza pomosty z przetartą korą na podejściu.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const T := Level3D.T
@@ -82,7 +85,7 @@ void fragment() {
 }
 """
 
-## Wstawka do `Level3D.ROCK_SHADER` w miejsce przypisania albedo: mech w plamach na wierzchach (n.y > 0,45), ciemniejsze spody (zacieki, cień ziemi).
+## Wstawka do `RockMat3D.ROCK_SHADER` w miejsce przypisania albedo: mech w plamach na wierzchach (n.y > 0,45), ciemniejsze spody (zacieki, cień ziemi).
 ## Porosty na licach z szumu wartości dawały kwadratowe plamy („moro”) — odrzucone.
 const OUTDOOR_ROCK := """
 	float up = smoothstep(0.45, 0.85, n.y);
@@ -96,7 +99,7 @@ static var parts: Array = []               ## [AABB, opis] — każdy element os
 static var _mats := {}
 static var _tint := Color.WHITE            ## kolor wierzchołków następnych trójkątów (odcień bloku granitu; shader skały mnoży nim albedo)
 static var _colored := {}                  ## SurfaceTool → true: siatki z kolorem wierzchołków (tylko skała; kora ma też wierzchołki `Front3D._cone`)
-static var _wood := {}                     ## SurfaceTool → true: drewno „plank”, UV ze słojami wzdłuż belki (`_wood_uv`, materiał `Level3D.timber_material`)
+static var _wood := {}                     ## SurfaceTool → true: drewno „plank”, UV ze słojami wzdłuż belki (`_wood_uv`, materiał `Timber3D.timber_material`)
 static var _grain := [Vector3.RIGHT, Vector2.ZERO, 1.0]     ## bieżąca belka: kierunek słojów, przesunięcie tekstury, odcień (ustawia `_box`)
 
 ## Ciąg pomostu zaczynający się w (r, c0): {"r", "c0", "c1" (włącznie), "ch", "x0", "x1", "top" (y wierzchu pokładu)} albo {} bez takiego ciągu.
@@ -284,19 +287,19 @@ static func _mat(key: String) -> Material:
 			cm.shader = csh
 			m = cm
 		"soil":
-			m = Level3D.terrain_cut_material()
+			m = RockMat3D.terrain_cut_material()
 		"turf":
 			m = Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")
 		"rock":
-			m = Level3D.rock_material()
+			m = RockMat3D.rock_material()
 			if m is ShaderMaterial:                     # granit pod gołym niebem: mech na wierzchach, spody ciemniejsze
 				var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
 				var sh := Shader.new()
-				sh.code = Level3D.with_grime(Level3D.rock_shader_code()).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
+				sh.code = Level3D.with_grime(RockMat3D.rock_shader_code()).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
 				sm.shader = sh
 				m = sm
 		"plank":                                   # deski i belki pomostów: UV ze słojami wzdłuż każdej z nich (`_wood_uv`)
-			m = Level3D.timber_material()
+			m = Timber3D.timber_material()
 		"rope":
 			m = Level3D.make_mat(Color(0.40, 0.34, 0.22), 0.9)
 		"metal":
@@ -386,7 +389,7 @@ static func _tri(st: SurfaceTool, p: Array, n: Array, out: Vector3) -> void:
 			st.set_uv(Vector2(v.x + v.z, v.y))
 		st.add_vertex(v)
 
-## UV drewna w metrach: słoje (V) wzdłuż belki z `_grain`, w poprzek niej U; czoło belki ciemniejsze. Jak w `Level3D.timber_mesh` (do 1.7.907
+## UV drewna w metrach: słoje (V) wzdłuż belki z `_grain`, w poprzek niej U; czoło belki ciemniejsze. Jak w `Timber3D.timber_mesh` (do 1.7.907
 ## tekstura desek z rzutu świata: na słupach i stojakach poziome rzędy jak cegły).
 static func _wood_uv(st: SurfaceTool, v: Vector3, n: Vector3) -> void:
 	var g: Vector3 = _grain[0]
@@ -411,7 +414,7 @@ static func _box(st: SurfaceTool, a: Vector3, b: Vector3, what: String, basis :=
 	var ax := [basis.x.normalized(), basis.y.normalized(), basis.z.normalized()]
 	if _wood.has(st):                                       # słoje wzdłuż najdłuższego boku, każda belka z innego kawałka tekstury
 		var hs := absi(hash([Vector3i((c * 64.0).round()), Vector3i((h * 64.0).round())]))
-		_grain = [ax[h.max_axis_index()], Vector2(float(hs % 251) / 251.0, float((hs / 251) % 241) / 241.0) / Level3D.TIMBER_PER_M, 0.84 + 0.24 * float((hs / 7919) % 101) / 100.0]
+		_grain = [ax[h.max_axis_index()], Vector2(float(hs % 251) / 251.0, float((hs / 251) % 241) / 241.0) / Timber3D.TIMBER_PER_M, 0.84 + 0.24 * float((hs / 7919) % 101) / 100.0]
 	var corner := func(sx: float, sy: float, sz: float) -> Vector3: return c + ax[0] * h.x * sx + ax[1] * h.y * sy + ax[2] * h.z * sz
 	for i in 3:
 		for s: float in [-1.0, 1.0]:
@@ -1948,5 +1951,5 @@ static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 		var mm := Level3D.model_mesh(mk)
 		if mm.is_empty():
 			continue
-		Level3D._forest_chunks(root, mm[0], null, models[mk], true, mm[1])
+		Forest3D._forest_chunks(root, mm[0], null, models[mk], true, mm[1])
 	return root

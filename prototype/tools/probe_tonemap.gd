@@ -1,6 +1,6 @@
 extends SceneTree
 ## Krzywa obrazu widoku 3D i symbole kalibracji jasności (nie headless — potrzebny render).
-## Płaskie, nieoświetlone pola o zadanej jasności liniowej renderowane przez gradację gry (`Level3D.apply_grade`) przy ekspozycjach z
+## Płaskie, nieoświetlone pola o zadanej jasności liniowej renderowane przez gradację gry (`Atmos3D.apply_grade`) przy ekspozycjach z
 ## `Settings.BRIGHTNESS_EV`; wypisuje wynik 0–255 (po tonemappingu, sRGB i kontraście). Na końcu sprawdza symbole ekranu kalibracji
 ## (`BrightnessScreen.LEVELS`): przy 0 EV lewy w czerni, środkowy ledwo nad nią, prawy wyraźny; pełny zakres ±1 EV musi przesuwać
 ## środkowy między „znika” a „widoczny”. Wypisuje PASS / FAIL.
@@ -8,7 +8,7 @@ extends SceneTree
 ## Tylko Forward+ (renderer gry): tryb zgodności (`--rendering-driver opengl3`, CI) ma inną krzywą — karta kalibracji idzie wtedy jego
 ## potokiem i dalej pokazuje prawdę o obrazie, ale progi testu go nie dotyczą.
 
-const Level3D := preload("res://scripts/level3d.gd")
+const Atmos3D := preload("res://scripts/atmos3d.gd")
 const SettingsScript := preload("res://scripts/settings.gd")
 const RAMP := [0.001, 0.002, 0.003, 0.004, 0.005, 0.006, 0.008, 0.012, 0.016, 0.024, 0.032, 0.048, 0.064, 0.1, 0.2]
 const CELL := 8
@@ -38,7 +38,7 @@ func _initialize() -> void:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
 	_env.background_color = Color.BLACK
-	Level3D.apply_grade(_env, pow(2.0, float(_evs[0])))
+	Atmos3D.apply_grade(_env, pow(2.0, float(_evs[0])))
 	cam.environment = _env
 	_vp.add_child(cam)
 	for i in _values.size():
