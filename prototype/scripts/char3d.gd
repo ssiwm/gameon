@@ -1509,10 +1509,8 @@ func setup(char_name := DEFAULT_CHAR, gun_key := DEFAULT_GUN) -> bool:
 	_sprite.scale = Vector2.ONE / float(_ss_now)
 	_sprite.position = Vector2(0.0, -CAM_Y * WP_PER_M)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var sh := Shader.new()
-	sh.code = OUTLINE_SHADER
 	var mat := ShaderMaterial.new()
-	mat.shader = sh
+	mat.shader = shader_of(OUTLINE_SHADER)
 	mat.set_shader_parameter("width", 0.5 * _ss_now)      # obrys 0,5 piksela świata niezależnie od ss
 	if not preview:
 		_sprite.material = mat                             # podgląd w karcie (szafka) bez obrysu — w powiększeniu był grubą obwódką
@@ -1597,8 +1595,8 @@ func _build_normal_pass() -> void:
 	_camn.far = _cam.far
 	_camn.cull_mask = 2
 	_vpn.add_child(_camn)
-	var sh := Shader.new()
-	sh.code = "shader_type spatial;
+	_normal_mat = ShaderMaterial.new()
+	_normal_mat.shader = shader_of("shader_type spatial;
 render_mode unshaded, cull_back;
 uniform sampler2D nm : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform bool has_nm = false;
@@ -1613,9 +1611,7 @@ void fragment() {
 	vec3 e = n * 0.5 + vec3(0.5);
 	ALBEDO = to_linear ? mix(e / 12.92, pow((e + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), e)) : e;
 }
-"
-	_normal_mat = ShaderMaterial.new()
-	_normal_mat.shader = sh
+")
 	_normal_mat.set_shader_parameter("to_linear", RenderingServer.get_current_rendering_method() != "gl_compatibility")
 
 ## Materiał normalnych dla siatki: wspólny, a gdy model ma mapę normalnych — kopia ze wskazaną teksturą.
@@ -1665,14 +1661,21 @@ func _prepare_materials(root: Node) -> void:
 ## przezroczystych tekseli i obie strony karty. `code` — kod shadera palety: Enemy3D dokleja do niego sygnały wroga przebranego Mimika
 ## (ENEMY_POLISH_PLAN.md E2), więc przebrany rysuje się tą samą drogą co postać gracza.
 static func palette_shaders(code: String = PALETTE_SHADER) -> Array:
-	var sh := Shader.new()
-	sh.code = code
-	var sh_cut := Shader.new()
 	var cut_code := code.replace("render_mode diffuse_burley, specular_schlick_ggx;", "render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;")
 	if cut_code == code:
 		cut_code = code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
-	sh_cut.code = cut_code.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;")
-	return [sh, sh_cut]
+	return [shader_of(code), shader_of(cut_code.replace("\tALBEDO = c;", "\tALBEDO = c;\n\tALPHA = texture(albedo_tex, UV).a;\n\tALPHA_SCISSOR_THRESHOLD = 0.5;"))]
+
+static var _shaders := {}                    ## kod → Shader, wspólny dla wszystkich postaci
+
+## Shader o tym kodzie: jeden na całą grę. Każda postać z własnym kompilowała wszystkie od nowa — w oknie ok. 130 ms w jednej klatce,
+## gdy w środku misji dołączał gracz albo Mimik przybierał postać kolegi. Różnice między postaciami są w parametrach materiałów.
+static func shader_of(code: String) -> Shader:
+	if not _shaders.has(code):
+		var sh := Shader.new()
+		sh.code = code
+		_shaders[code] = sh
+	return _shaders[code]
 
 ## Rola powierzchni modelu gracza (0 = strój/ekwipunek, 1 = skóra, 2 = oczy, 3 = włosy/warkocz, 4 = szkło wizjera, 5 = wnętrze ust).
 static func material_role(mat_name: String, mesh_name: String = "") -> int:

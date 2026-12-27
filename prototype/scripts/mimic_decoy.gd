@@ -20,6 +20,7 @@ const FALL_PER_FRAME := 5       ## najwyżej tyle z nich na klatkę (krok ragdol
 const AURA_OUT := 0.3           ## s gaśnięcia światła pod nogami po demaskacji
 const DRESS_EVERY := 0.5        ## s między porównaniami stroju z kolegą
 const SOLID := 1 | 32 | 128    ## warstwy, na których stoi gracz (scenes/player.tscn collision_mask) bez kładek
+const LONER := "male_scav"      ## wygląd, gdy nie ma kolegi do udawania (gra solo)
 const KEEP_PX := 300.0          ## px: bliżej lokalnego gracza strój się nie zmienia (jak enemy_mimic.gd DOWNED_CLEAR_PX)
 
 var c3d: Node2D
@@ -65,7 +66,7 @@ func setup(mimic: Node2D, lie: bool, mate: Node, pick: int) -> bool:
 	c3d.life_seed = hash(String(mimic.name)) & 0x7fffffff
 	add_child(c3d)
 	var o: Node2D = _char_of(mate)
-	if not c3d.setup(String(o._char_name) if o != null else "male_scav"):
+	if not c3d.setup(String(o._char_name) if o != null else LONER):
 		return false
 	dress(mate)
 	_pick = pick if o != null or mate == null else -1
@@ -75,6 +76,42 @@ func setup(mimic: Node2D, lie: bool, mate: Node, pick: int) -> bool:
 	aura.enabled = not lie                                    # powalony gracz nie świeci
 	add_child(aura)
 	return true
+
+static var _warmed := {}         ## wygląd → scena modelu; zostaje w pamięci do końca gry, także bez żywego Mimika
+
+## Pod planszą mapy z Mimikiem: przebrania, które może przybrać (kolegów z drużyny i `LONER`), po jednym na klatkę. W co-opie
+## przybiera je też w środku misji (ktoś dołączył albo wyszedł), a pierwszy model nowego wyglądu (pomiary dłoni i twarzy, klipy, otoczka
+## skóry, miejsca oczu) zatrzymywał wtedy obraz na ok. 0,25 s. `view` — węzeł w drzewie na czas budowy. True: model powstał w tej klatce.
+static func warm(view: Node) -> bool:
+	if not Char3D.available():
+		return false
+	var looks := {LONER: null}                             # wygląd → model kolegi, który go nosi
+	for p in view.get_tree().get_nodes_in_group("players"):
+		var o := _char_of(p)
+		if o != null and not p.is_queued_for_deletion() and (p.is_bot or not p.is_multiplayer_authority()):
+			looks[String(o._char_name)] = o
+	for look: String in looks:
+		if _warmed.has(look):
+			continue
+		var c := Char3D.new()
+		c.visible = false
+		view.add_child(c)
+		_warmed[look] = null
+		if c.setup(look):
+			c.dress_like(looks[look])
+			c.update(1.0 / 60.0, "idle", 1.0, Vector2.RIGHT.rotated(deg_to_rad(AIM_DOWN)))      # pierwsza poza mierzy mundur i plecak
+			c.prepare_rag_hull()
+			_eyes_of(c)
+			_warmed[look] = load((c._char_node as Node).scene_file_path)
+		c.queue_free()
+		return true
+	return false
+
+## Miejsca połysku oczu na twarzy modelu (raz na wygląd).
+static func _eyes_of(c: Node2D) -> Array:
+	var head: int = c._b["Head"]
+	var key := "decoy:" + String(c._char_name)
+	return Enemy3D.glint_points(c._char_node, Enemy3D.human_eyes(c._char_node, c._sk, head, key), c._sk.get_bone_global_rest(head).origin, key)
 
 static func _char_of(mate: Node) -> Node2D:
 	var c = mate.get("c3d") if mate != null and is_instance_valid(mate) else null
@@ -207,8 +244,7 @@ func _avert(w: float) -> void:
 func _place_glints() -> void:
 	var head: int = c3d._b["Head"]
 	var rest: Transform3D = c3d._sk.get_bone_global_rest(head)
-	var key := "decoy:" + String(c3d._char_name)
-	var eyes := Enemy3D.glint_points(c3d._char_node, Enemy3D.human_eyes(c3d._char_node, c3d._sk, head, key), rest.origin, key)
+	var eyes := _eyes_of(c3d)
 	for g: MeshInstance3D in glints:
 		if not is_instance_valid(g):
 			continue

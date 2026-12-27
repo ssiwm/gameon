@@ -180,8 +180,37 @@ func _part_leave() -> void:
 	await _frames(60)
 	_ok(beh._label == name0 and _dec().c3d._char_name == look0[0], "kolega wrócił: znów jego imię i strój")
 
+## Rozgrzewka pod planszą (view3d.gd `_warm_next_kind`, `_warm_destruction`): przebranie, które Mimik przybierze dopiero w trakcie misji,
+## nie buduje w tej klatce niczego od zera, a fale krzyku mają już shadery.
+func _warm_looks() -> void:
+	var decoy := load("res://scripts/mimic_decoy.gd")
+	var chars := load("res://scripts/char3d.gd")
+	var pulse := load("res://scripts/pulse3d.gd")
+	var hulls := load("res://scripts/skin_hull.gd")
+	_ok(pulse._scream_sh != null and pulse._shield_sh != null and pulse._xray_sh != null, "fala krzyku, bańka i prześwietlenie gotowe razem z mapą")
+	var n := 0
+	while _v._warm_next_kind() and n < 20:
+		n += 1
+		await _frames(1)
+	var want := ["male_scav", String(_bot.c3d._char_name)]
+	_ok(n < 20 and want.all(func(k: String) -> bool: return decoy._warmed.get(k) is PackedScene), "rozgrzane przebrania: solo i kolegi %s" % [decoy._warmed.keys()])
+	var shaders: int = chars._shaders.size()
+	var skins: Array = hulls._cache.keys()
+	await _mode("downed")
+	_ok(_dec().c3d._rag_hull != null, "leżące przebranie z otoczką ragdolla")
+	await _mode("stand")
+	_ok(_dec().c3d._rag_hull == null, "stojące przebranie bez otoczki ragdolla (nie upada)")
+	var spare: Node2D = chars.new()
+	root.add_child(spare)
+	spare.setup("male_scav")
+	_ok(chars._shaders.size() == shaders and shaders > 0, "nowa postać bez nowych shaderów (%d)" % shaders)
+	var more: Array = hulls._cache.keys().filter(func(k: Variant) -> bool: return String(k).begins_with("char3d:") and not k in skins)
+	_ok(more.is_empty(), "przebranie bez liczenia otoczki od nowa %s" % [more])
+	spare.queue_free()
+
 func _part_looks() -> void:
 	var beh: Object = _e._beh
+	await _warm_looks()
 	await _mode("stand")
 	# inne postacie kolegi
 	for look: Array in [["male_medic", 2, 3], ["female_hazmat", 1, 1]]:
