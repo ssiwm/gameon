@@ -7,6 +7,7 @@ config/name="Dead Air '87 Prototype"
 config/version="1.7.1118"
 config/description="Co-op horror run-and-gun prototype: 8-dir movement, 2-player online, noise-driven stalker."
 run/main_scene="res://scenes/main.tscn"
+run/flush_stdout_on_print=true
 config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/bg_color=Color(0.0196, 0.0235, 0.0196, 1)
 boot_splash/image="res://art/brand/boot_splash.png"
@@ -36,6 +37,10 @@ CpuAwake="*res://scripts/cpu_awake.gd"
 
 driver/mix_rate=48000
 driver/enable_input=true
+
+[debug]
+
+file_logging/max_log_files=20
 
 [display]
 

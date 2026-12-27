@@ -642,6 +642,7 @@ func _handle_cmdline() -> void:
 			port = a.substr("--port=".length()).to_int()
 		elif a.begins_with("--mission="):
 			_start_map = a.substr("--mission=".length())
+	SessionLog.start()                                # po `--sessionlog=`, przed sesją z `--host`: awaria poprzedniej gry, przestoje, błędy
 	var dev: Node = null
 	if not args.is_empty():
 		dev = load("res://scripts/dev/dev_cmdline.gd").new()

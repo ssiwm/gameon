@@ -5,7 +5,7 @@ extends RefCounted
 ## serwer (host widzi całą symulację), plik zostaje na jego dysku i nigdzie nie jest wysyłany. Tryb headless nie pisze
 ## (jak profil i zapis złomu), chyba że test poda katalog flagą `--sessionlog=KATALOG`.
 ##
-## Zdarzenia (`ev`), każde z `t` = sekundy od startu misji:
+## Zdarzenia (`ev`), każde z `t` = sekundy od startu misji (przed pierwszą misją: od startu gry):
 ##   mission_start  build, audio, map, kind, difficulty, mode, attempt, humans, bots, weather, equipment (ludzie: who, kit, fits, mass, a od 1.7.391
 ##                  także xp, level, perks, look — profil właściciela replikowany przez player.prof_xp), workshop (stan zapisu hosta), hub_seconds,
 ##                  mic (od 1.7.812, GATE0_PLAN.md E0: OFF / LOW / MED / HIGH / NO MIC — mikrofon hosta; ten sam klucz ma wiersz `system`)
@@ -79,8 +79,29 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
 ##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
-##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system i perf,
-##                  bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
+##                  Od 2026-12-27 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
+##                  brak w menu, przed wejściem postaci i gdy w tej klatce zmieniła się mapa). Od tej samej wersji `max` i `spikes` nie liczą
+##                  pauzy jako jednej długiej klatki
+##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system, boot,
+##                  load, perf, freeze, error i crash_prev, bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
+##   freeze         (od 2026-12-27) obraz stał co najmniej FREEZE_MS poza planszą wczytywania; wiersz powstaje od razu, `t` i `up` (s od startu gry)
+##                  to koniec przestoju. ms, n (który w sesji, najwyżej FREEZE_LIMIT), map, from (poprzednia mapa, gdy zmieniła się w tej klatce — obraz stał
+##                  między mapami, więc bez phase i pos), phase (jak w `phase`, w kryjówce HUB), pos (lokalny gracz),
+##                  panel (otwarte stanowisko, `pause`, a poza sesją ekran menu), pipes (potoki GPU skompilowane w tej klatce: canvas / mesh /
+##                  surface / draw / spec — `draw` to kompilacja dopiero przy rysowaniu, czyli materiał, którego rozgrzewka nie objęła), vram (MB przyrostu),
+##                  nodes (przyrost węzłów), v3d (ms skryptu widoku 3D), render (ms rysowania z oczekiwaniem na potoki). Zerowych pól nie ma.
+##                  `cause` mają wiersze, których nie wolno liczyć jako zacięcia gry: focus (okno straciło albo odzyskało fokus chwilę wcześniej), bg (gra
+##                  w tle), size (zmiana rozmiaru okna), window (system trzymał okno: pasek tytułu, przyciski okna), sleep (powyżej SLEEP_MS: uśpiony
+##                  komputer), boot (pierwszy obraz po starcie), scene (powrót z sesji do menu); mają osobny limit FREEZE_ODD_LIMIT.
+##                  `during` (focus / bg / size) zamiast `cause`: okno zmieniło się w trakcie, ale co najmniej pół klatki zjadła zmierzona praca gry
+##                  (v3d albo rysowanie z kompilacją potoków) — to zacięcie, a Alt+Tab bywa tylko reakcją gracza na nie
+##   error          (od 2026-12-27) kind (script / shader / engine / more — wspólny wpis ponad limit różnych błędów), text, file, line, func, n (ile razy
+##                  dotąd), map (przy tym powtórzeniu), engine (miejsce w silniku, gdy file i line wskazują skrypt, który go wywołał) — jeden wiersz
+##                  na różny błąd, kolejne przy 10., 100.… powtórce i przy wyjściu (error_tap.gd)
+##   crash_prev     (od 2026-12-27) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą), up (s gry, z dokładnością
+##                  do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok dzienników), shared (true: dalsza część tej kopii jest wspólna
+##                  z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik wypisał ślad, przy `shared` może być drugiej gry / cut — log
+##                  się urywa: proces zabity, brak prądu albo awaria w wersji release) (run_mark.gd)
 ##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
 ##                  autoload_s — do wejścia autoloadów (start silnika, wczytanie i kompilacja skryptów autoloadów z ich preloadami),
 ##                  main_s — do `main._ready` (reszta skryptów i scena główna); raz na proces, każdy peer (od 1.7.825, START_FLOW_PLAN.md E0/E3)
@@ -113,6 +134,13 @@ const POS_EVERY := 3.0                 ## s między próbkami pozycji graczy (zd
 const HUB_POS_EVERY := 1.0             ## s między próbkami pozycji w kryjówce (`hub_pos`): ok. 40 B na gracza, pobyt 100 s w duecie ≈ 8 KB
 const PERF_EVERY := 10.0               ## s między próbkami wydajności (zdarzenie `perf`): ok. 130 B, godzina gry ≈ 47 KB
 const PERF_SPIKE_MS := 50.0            ## klatka dłuższa niż tyle ms to przestój (zacięcie widoczne przy 60 kl./s)
+const FREEZE_MS := 200.0               ## od tylu ms klatka dostaje własny wiersz `freeze`
+const FREEZE_LIMIT := 200              ## wierszy `freeze` w sesji; dalsze widać już tylko w `perf` (max, spikes)
+const FREEZE_ODD_LIMIT := 50           ## osobno wierszy z `cause`: Alt+Tab nie może zjeść miejsca na prawdziwe zacięcia
+const SLEEP_MS := 30000.0              ## dłuższa przerwa to uśpiony komputer, nie klatka
+const FOCUS_NEAR_US := 2000000         ## zmiana fokusu albo rozmiaru okna do 2 s przed klatką tłumaczy jej długość
+const RunMark := preload("res://scripts/run_mark.gd")
+const ErrorTap := preload("res://scripts/error_tap.gd")
 
 static var enabled := DisplayServer.get_name() != "headless"
 static var dir := DIR                  ## katalog plików; testy podmieniają go flagą --sessionlog=
@@ -143,7 +171,30 @@ static var _perf_t := 0.0
 static var _load_t := 0.0                ## s pod planszą wczytywania od ostatniej próbki `perf` (klatki budowy mapy nie są przycięciami gry)
 static var _boot_logged := false         ## zdarzenie `boot` już zapisane w tym procesie (przeładowanie sceny po sesji go nie powtarza)
 static var _marks := {}                  ## etap startu → s od startu procesu (mark), dopisywane do zdarzenia `boot`
-static var _frame_us := 0              ## Time.get_ticks_usec() poprzedniej klatki (frame): czas klatki z zegara, nie z `delta`
+static var _started := false           ## start() już był: znacznik pracy, przestoje i błędy działają (raz na proces, scena się przeładowuje)
+static var _tap: ErrorTap
+static var _tick_us := 0               ## zegar przy poprzednim sygnale process_frame (tick)
+static var _gap_ms := 0.0              ## dokładny czas od poprzedniego process_frame; 0 — nieznany
+static var _drawn_us := 0              ## koniec rysowania w tej klatce (0 — nie było)
+static var _drawing_us := 0            ## początek rysowania
+static var _awake_us := 0              ## pierwszy znak życia po rysowaniu: zdarzenie wejścia albo krok fizyki
+static var _focus_us := -FOCUS_NEAR_US ## ostatnia zmiana fokusu okna
+static var _size_us := -FOCUS_NEAR_US  ## ostatnia zmiana rozmiaru okna
+static var _map := ""                  ## mapa z ostatniego frame(); "" — żaden widok jeszcze nie działa
+static var _loading := false           ## plansza wczytywania w ostatnim frame()
+static var _first_view := false        ## ostatni frame() był pierwszy w procesie
+static var _scene_id := -1             ## bieżąca scena (przeładowanie po sesji) i ile klatek po jej zmianie jeszcze ją tłumaczy
+static var _scene_ticks := 0
+static var _base := PackedInt64Array() ## liczniki silnika z poprzedniej klatki (_counters)
+static var _v3d_base := 0              ## v3d_us przy poprzednim tick()
+static var _freezes := 0
+static var _freezes_odd := 0
+static var _state_ms := 0              ## kiedy znów zajrzeć, czy mapa albo faza się zmieniły (znacznik pracy)
+static var _state_loading := false
+static var _max_ms := 0.0              ## najdłuższa klatka próbki `perf`: ms, chwila (zegar silnika) i miejsce
+static var _max_at := 0
+static var _max_pos := []
+static var fake_counters := Callable() ## testy: liczniki zamiast silnika (bez karty graficznej potoki i pamięć to same zera)
 static var _gpu_vps: Array = []        ## viewporty widoku 3D z pomiarem czasu GPU (watch_viewports)
 static var _rcpu := 0.0                ## suma ms CPU renderu od ostatniej próbki
 static var _proc := 0.0                ## suma Performance.TIME_PROCESS (s) po klatkach od ostatniej próbki
@@ -183,13 +234,19 @@ static func xy(v: Vector2) -> Array:
 
 static func _open() -> bool:
 	DirAccess.make_dir_recursive_absolute(dir)
-	path = "%s/%s.jsonl" % [dir, Time.get_datetime_string_from_system().replace("T", "_").replace(":", "-")]
+	var base := "%s/%s" % [dir, Time.get_datetime_string_from_system().replace("T", "_").replace(":", "-")]
+	path = base + ".jsonl"
+	var nr := 2
+	while FileAccess.file_exists(path):              # host i klient uruchomione w tej samej sekundzie: każdy ma własny plik
+		path = "%s_%d.jsonl" % [base, nr]
+		nr += 1
 	_file = FileAccess.open(path, FileAccess.WRITE)
 	if _file == null:
 		_open_failed = true
 		push_warning("Session log: cannot write %s" % path)
 		return false
 	print("[SESSION] log: %s" % ProjectSettings.globalize_path(path))
+	RunMark.note({"log": path.get_file()})
 	var mem := OS.get_memory_info()
 	var row := {"t": 0.0, "ev": "system", "build": build(), "gpu": RenderingServer.get_video_adapter_name(), "gpu_vendor": RenderingServer.get_video_adapter_vendor(),
 		"cpu": OS.get_processor_name(), "threads": OS.get_processor_count(), "ram_gb": snappedf(float(mem.get("physical", 0)) / 1073741824.0, 0.1),
@@ -431,6 +488,247 @@ static func note_item(kind: String, p: Node2D) -> void:
 		row["pos"] = xy(p.global_position)
 	_write("item", row)
 
+# ---------------------------------------------------------------- start i koniec procesu (host i klient)
+
+## Raz na proces, z main._ready po odczytaniu flag: awaria poprzedniego uruchomienia, znacznik tego, błędy i przestoje. Bez dziennika
+## (tryb headless bez `--sessionlog=`) nic nie robi.
+static func start() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if _started or not enabled or tree == null:
+		return
+	_started = true
+	var up := float(Time.get_ticks_msec()) / 1000.0
+	var prev := RunMark.begin(dir, {"pid": OS.get_process_id(), "build": build(), "start": Time.get_datetime_string_from_system(),
+		"unix": roundi(Time.get_unix_time_from_system() - up), "map": "menu", "phase": ""})
+	_tap = ErrorTap.new()
+	OS.add_logger(_tap)
+	tree.process_frame.connect(tick)
+	tree.physics_frame.connect(_awake)
+	tree.root.window_input.connect(_on_input)
+	tree.root.focus_entered.connect(_on_focus)
+	tree.root.focus_exited.connect(_on_focus)
+	tree.root.size_changed.connect(_on_resize)
+	tree.root.tree_exiting.connect(finish)
+	RenderingServer.frame_pre_draw.connect(_on_draw)
+	RenderingServer.frame_post_draw.connect(_on_drawn)
+	for row in prev:
+		_write_own("crash_prev", row)
+
+## Koniec procesu: korzeń drzewa wychodzi przy każdym czystym zamknięciu (menu, okno, `--autoquit`, goły `quit()`), więc brak tego wywołania
+## znaczy awarię. Funkcja podpięta do RenderingServer dłużej niż do tej chwili wywracała silnik przy zamykaniu.
+static func finish() -> void:
+	if not _started:
+		return
+	_started = false
+	_write_errors(_map if _map != "" else "menu", true)
+	OS.remove_logger(_tap)
+	_tap = null
+	RenderingServer.frame_pre_draw.disconnect(_on_draw)
+	RenderingServer.frame_post_draw.disconnect(_on_drawn)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.process_frame.disconnect(tick)
+	tree.physics_frame.disconnect(_awake)
+	tree.root.window_input.disconnect(_on_input)
+	tree.root.focus_entered.disconnect(_on_focus)
+	tree.root.focus_exited.disconnect(_on_focus)
+	tree.root.size_changed.disconnect(_on_resize)
+	tree.root.tree_exiting.disconnect(finish)
+	RunMark.finish()
+
+static func _write_errors(map: String, all := false) -> void:
+	for row in _tap.drain(map, all):
+		_write_own("error", row)
+
+## Zdarzenie własnego procesu, nie symulacji: pisze je także klient (jak `perf`).
+static func _write_own(ev: String, data: Dictionary) -> void:
+	if enabled and not _open_failed:
+		_write(ev, data)
+
+# ---------------------------------------------------------------- przestoje obrazu (host i klient)
+
+## Raz na klatkę silnika, przed `_process` węzłów, także na pauzie (SceneTree.process_frame). Odcinek między dwoma wywołaniami to jedna klatka:
+## skrypty, rysowanie, kolejka okna, fizyka następnej. Potoki silnik liczy w chwili zlecenia, a na te z `draw` czeka w tej samej klatce, więc
+## różnica liczników trafia do klatki, która przez nie stała. Czasów z karty (`gpu`, `rcpu`) tu nie ma: przychodzą kilka klatek później.
+static func tick() -> void:
+	var now := Time.get_ticks_usec()
+	_gap_ms = float(now - _tick_us) / 1000.0 if _tick_us != 0 else 0.0
+	_tick_us = now
+	var c := _counters()
+	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	var id := scene.get_instance_id() if scene != null else 0
+	_scene_ticks = 3 if id != _scene_id else maxi(0, _scene_ticks - 1)      # przeładowanie, wejście widoku 3D i pierwszy obraz
+	_scene_id = id
+	if _gap_ms >= FREEZE_MS and _map != "" and not _loading and _base.size() == c.size():
+		_freeze(now, c)
+	_base = c
+	_v3d_base = v3d_us
+	_first_view = false
+	_drawing_us = 0
+	_drawn_us = 0
+	_awake_us = 0
+	if _tap.waiting():
+		_write_errors(_where())
+	if Time.get_ticks_msec() >= _state_ms or _loading != _state_loading:
+		_state_ms = Time.get_ticks_msec() + 1000
+		_state_loading = _loading
+		RunMark.note({"map": _where(), "phase": "LOADING" if _loading else _phase()})
+
+const _PIPES := ["canvas", "mesh", "surface", "draw", "spec"]      ## kolejność jak w _counters
+
+## Liczniki rosnące od startu gry: potoki po rodzajach (_PIPES), zajęta pamięć karty i węzły drzewa. Silnik trzyma je w zmiennych, odczyt to
+## ok. 1 µs na klatkę — taniej niż rozstrzygać, kiedy są potrzebne, a potrzebna jest zawsze wartość sprzed długiej klatki.
+static func _counters() -> PackedInt64Array:
+	if fake_counters.is_valid():
+		return fake_counters.call()
+	return PackedInt64Array([
+		int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_CANVAS)), int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_MESH)),
+		int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE)), int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW)),
+		int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SPECIALIZATION)),
+		int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)), int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))])
+
+static func _freeze(now: int, c: PackedInt64Array) -> void:
+	var pipes := {}
+	for i in _PIPES.size():
+		if c[i] > _base[i]:
+			pipes[_PIPES[i]] = c[i] - _base[i]
+	var v3d := roundi(float(v3d_us - _v3d_base) / 1000.0)
+	var render := roundi(float(_drawn_us - _drawing_us) / 1000.0) if _drawing_us != 0 and _drawn_us != 0 else 0
+	var cause := _freeze_cause(now)
+	# Zniecierpliwiony gracz robi Alt+Tab właśnie w trakcie zacięcia, a zdarzenie powrotu przychodzi zaraz po tej klatce. Rysowanie samo nie jest
+	# dowodem pracy gry (przełączanie pełnego ekranu też je wstrzymuje), dopiero razem z potokami.
+	var during := ""
+	if cause in ["focus", "bg", "size"] and float(v3d + (render if not pipes.is_empty() else 0)) >= _gap_ms * 0.5:
+		during = cause
+		cause = ""
+	if cause == "":
+		_freezes += 1
+		if _freezes > FREEZE_LIMIT:
+			return
+	else:
+		_freezes_odd += 1
+		if _freezes_odd > FREEZE_ODD_LIMIT:
+			return
+	# `_map` jest z początku klatki, faza i gracz z jej końca. Gdy mapa zmieniła się w środku (dołączający dostaje ją od serwera przed planszą),
+	# obraz nie stał w żadnym miejscu misji: zostaje samo „skąd → dokąd”.
+	var here := _where()
+	var row := {"ms": roundi(_gap_ms), "n": _freezes if cause == "" else _freezes_odd, "map": here, "up": snappedf(float(now) / 1000000.0, 0.1)}
+	if cause != "":
+		row["cause"] = cause
+	if during != "":
+		row["during"] = during
+	if here != _map:
+		row["from"] = _map
+	else:
+		var phase := _phase()
+		if phase != "":
+			row["phase"] = phase
+		var me := _me()
+		if me != null:
+			row["pos"] = xy(me.global_position)
+	var panel := _panel()
+	if panel != "":
+		row["panel"] = panel
+	if not pipes.is_empty():
+		row["pipes"] = pipes
+	var extra := {"vram": roundi(float(c[5] - _base[5]) / 1048576.0), "nodes": c[6] - _base[6], "v3d": v3d, "render": render}
+	for k in extra:
+		if extra[k] != 0:
+			row[k] = extra[k]
+	_write_own("freeze", row)
+
+## Dlaczego klatka nie jest zacięciem gry ("" — jest). Nazwy opisane w nagłówku pliku przy `freeze`.
+static func _freeze_cause(now: int) -> String:
+	var from := now - int(_gap_ms * 1000.0)
+	if _gap_ms >= SLEEP_MS:
+		return "sleep"
+	if _first_view:
+		return "boot"
+	if _scene_ticks > 0:
+		return "scene"
+	if _focus_us > from - FOCUS_NEAR_US:
+		return "focus"
+	if DisplayServer.get_name() == "headless":
+		return ""
+	if not DisplayServer.window_is_focused():
+		return "bg"
+	if _size_us > from - FOCUS_NEAR_US:
+		return "size"
+	# Wciśnięty pasek tytułu albo przycisk okna zatrzymuje pętlę gry w systemie. Sam czas poza klatką nie wystarczy za dowód: w tym samym
+	# miejscu silnik odbiera pakiety sieci, a mapa od serwera buduje się właśnie wtedy. Dlatego kursor musi stać poza obrazem gry.
+	if _drawn_us != 0 and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_WINDOWED:
+		var idle := (_awake_us if _awake_us != 0 else now) - _drawn_us
+		var client := Rect2i(DisplayServer.window_get_position(), DisplayServer.window_get_size())
+		if float(idle) / 1000.0 >= _gap_ms * 0.5 and not client.has_point(DisplayServer.mouse_get_position()):
+			return "window"
+	return ""
+
+static func _awake() -> void:
+	if _awake_us == 0:
+		_awake_us = Time.get_ticks_usec()
+
+static func _on_input(_e: InputEvent) -> void:
+	_awake()
+
+static func _on_draw() -> void:
+	_drawing_us = Time.get_ticks_usec()
+
+static func _on_drawn() -> void:
+	_drawn_us = Time.get_ticks_usec()
+	_awake_us = 0
+
+static func _on_focus() -> void:
+	_focus_us = Time.get_ticks_usec()
+
+static func _on_resize() -> void:
+	_size_us = Time.get_ticks_usec()
+
+## Postać gracza, który siedzi przy tym komputerze (null — menu, wczytywanie).
+static func _me() -> Node2D:
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return null
+	var id := NoiseMgr.local_id()
+	for p in tree.get_nodes_in_group("players"):
+		if p is Node2D and not bool(p.get("is_bot")) and p.get_multiplayer_authority() == id:
+			return p
+	return null
+
+## Mapa w tej chwili: z widoku 3D (view3d.gd `shown_map`), a bez niego (tryb headless) ze sceny. `_map` nie wystarcza, bo pochodzi z poprzedniej klatki.
+static func _where() -> String:
+	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	var view := scene.get_node_or_null("View3D") if scene != null else null
+	if view != null:
+		return str(view.call("shown_map"))
+	var level: Variant = scene.get("level") if scene != null else null
+	return str(level.get("map_id")) if level is Node and NoiseMgr.has_network() else "menu"
+
+static func _phase() -> String:
+	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	var m: Variant = scene.get("mission") if scene != null and _where() != "menu" else null
+	if not m is Node:
+		return ""
+	if str(m.get("kind")) == "hub":
+		return "HUB"
+	var i := int(m.get("phase"))
+	return PHASES[i] if i >= 0 and i < PHASES.size() else ""
+
+## Co było otwarte na ekranie: stanowisko kryjówki, menu pauzy albo — poza sesją — ekran menu. "" — sama gra.
+static func _panel() -> String:
+	var tree := Engine.get_main_loop() as SceneTree
+	var ws := tree.get_first_node_in_group("workshop_ui")
+	if ws != null and ws.has_method("is_open") and bool(ws.call("is_open")):
+		return str(ws.get("_mode"))
+	var ui := tree.current_scene.get_node_or_null("UI") if tree.current_scene != null else null
+	if ui == null:
+		return ""
+	var screens := {"PauseMenu": "pause" if NoiseMgr.has_network() else "settings", "FirstRun": "first_run", "OperatorsScreen": "operators", "Lobby": "lobby",
+		"MainMenu": "main_menu"}
+	for n in screens:
+		var c := ui.get_node_or_null(n) as CanvasItem
+		if c != null and c.is_visible_in_tree():
+			return screens[n]
+	return ""
+
 # ---------------------------------------------------------------- wydajność (host i klient)
 
 ## Viewporty, których czas GPU trafia do próbek `perf` (view3d.setup: świat i warstwa graczy); zastępuje poprzednią listę.
@@ -456,13 +754,15 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	if not enabled or _open_failed:
 		return
 	# `delta` silnik przycina do max_physics_steps_per_frame (8 kroków fizyki ≈ 133 ms przy 60 Hz), więc przestój 0,5 s zapisywał się jako
-	# ok. 133–150 ms (dziennik do 1.7.389). Przy przyciętej delcie liczy zegar od poprzedniej klatki; krótsza delta jest dokładna, a zegar
-	# po pauzie (węzeł nie dostawał klatek) dałby fałszywy przestój.
-	var now := Time.get_ticks_usec()
+	# ok. 133–150 ms (dziennik do 1.7.389). Długą klatkę liczy zegar z tick(), krótszą delta. Do 2026-12-27 zegar chodził od poprzedniego
+	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta.
 	var ms := delta * 1000.0
-	if ms >= 120.0 and _frame_us != 0:
-		ms = maxf(ms, float(now - _frame_us) / 1000.0)
-	_frame_us = now
+	if _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
+		ms = _gap_ms
+	_first_view = _map == ""
+	var moved := _map != map_id
+	_map = map_id
+	_loading = loading
 	if not loading and not _boot_logged and map_id == "menu":
 		_boot_logged = true
 		var b := _marks.duplicate()
@@ -472,6 +772,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		_load_t += ms / 1000.0
 		_perf_t += ms / 1000.0
 		v3d_us = 0
+		_v3d_base = 0
 		mouse_events = 0
 		awake_ticks = 0
 		screen_enemies = 0
@@ -481,6 +782,11 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	if _phys_frame0 < 0:
 		_phys_frame0 = Engine.get_physics_frames()
 	_ft.append(ms)
+	if ms > _max_ms:
+		_max_ms = ms
+		_max_at = Time.get_ticks_msec()
+		var me := _me()
+		_max_pos = xy(me.global_position) if me != null and not moved else []
 	if ms > PERF_SPIKE_MS and OS.is_stdout_verbose():
 		print("[SPIKE-MARK] %.0f ms (%s)" % [ms, map_id])       # z --verbose: wiersze tuż nad znacznikiem mówią, co się wczytywało w tej klatce
 	if _gpu_each.size() != _gpu_vps.size():
@@ -514,7 +820,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 			spikes += 1
 	var row := {"map": map_id, "fps": roundi(float(n) / maxf(_perf_t - _load_t, 0.001)), "avg": snappedf(sum / float(n), 0.01), "p50": snappedf(s[n / 2], 0.01),
 		"p95": snappedf(s[mini(n - 1, int(float(n) * 0.95))], 0.01), "p99": snappedf(s[mini(n - 1, int(float(n) * 0.99))], 0.01),
-		"max": snappedf(s[n - 1], 0.1), "spikes": spikes,
+		"max": snappedf(s[n - 1], 0.1), "max_t": snappedf(float(_max_at - _t0) / 1000.0, 0.1), "spikes": spikes,
 		"gpu": snappedf(_gpu / float(n), 0.01), "up": snappedf(float(Time.get_ticks_msec()) / 1000.0, 1.0)}
 	var phys_frame := Engine.get_physics_frames()
 	var steps := phys_frame - _phys_frame0
@@ -527,8 +833,11 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		"draws": roundi(_draws / float(n)), "prims": roundi(_prims / float(n) / 1000.0),
 		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
 		"spin": snappedf(minf(float(spin_frames) / float(n), 1.0), 0.01)})
+	if not _max_pos.is_empty():
+		row["max_pos"] = _max_pos
 	if _load_t > 0.0:
 		row["load_s"] = snappedf(_load_t, 0.1)
+	_max_ms = 0.0
 	_load_t = 0.0
 	_ft.clear()
 	_gpu = 0.0
@@ -541,6 +850,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	_phys = 0.0
 	_phys_frame0 = phys_frame
 	v3d_us = 0
+	_v3d_base = 0
 	mouse_events = 0
 	awake_ticks = 0
 	screen_enemies = 0
@@ -574,6 +884,19 @@ static func load_done(map_id: String, from: String, s: float, top: Dictionary, a
 
 ## Testy: stan jak po starcie gry (nowy plik przy następnym zdarzeniu).
 static func reset_for_test() -> void:
+	finish()
+	_tick_us = 0
+	_gap_ms = 0.0
+	_map = ""
+	_loading = false
+	_first_view = false
+	_scene_id = -1
+	_scene_ticks = 0
+	_base = PackedInt64Array()
+	_freezes = 0
+	_freezes_odd = 0
+	_state_ms = 0
+	_max_ms = 0.0
 	_file = null
 	path = ""
 	_open_failed = false
