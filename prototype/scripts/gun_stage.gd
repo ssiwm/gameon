@@ -131,6 +131,15 @@ func set_dirt(x: float) -> void:
 	_dirt_amount = clampf(x, 0.0, 1.0)
 	_apply_dirt()
 
+## Zdejmuje broń: scena zamkniętej karty nie trzyma jej tekstur. Następne `show_gun` buduje model od nowa.
+func clear() -> void:
+	if is_instance_valid(_model):
+		_model.queue_free()
+	_model = null
+	_hl.clear()
+	_sig = ""
+	_model_sig = ""
+
 ## Pokazuje broń `w` z częściami `ids` (Parts.decode). `hl_part` = id części do podświetlenia, `hl_slot` = gniazdo (gdy kursor stoi na elemencie
 ## fabrycznym — świecą fabryczne podzespoły tego gniazda). `locked` = broń niekupiona (półmrok, czerwona kontra).
 func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool) -> void:

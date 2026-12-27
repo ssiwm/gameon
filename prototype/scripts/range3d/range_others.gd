@@ -25,7 +25,7 @@ const FLASH_K := 0.3                  ## energia błysku kolegi względem własn
 var view: Node                        ## range_view.gd (dźwięk 3D)
 var fp: Node                          ## fp_mode.gd lokalnego gracza
 var _lamp: OmniLight3D                ## światło stanowisk, tylko dla postaci kolegów: lampy toru świecą na nich od tyłu i z góry
-static var _hulls := {}               ## siatka magazynka → punkty dolnej połowy jej otoczki (`_room`)
+static var _hulls := {}               ## id siatki magazynka → punkty dolnej połowy jej otoczki (`_room`); sama siatka jako klucz trzymałaby tekstury broni
 var _others := {}                     ## gracz → {c3, actor, shots, flash, flash_t, flash_e, shot_t, cycle_t, motion, draw, bolts, low (m, o ile zszedł do ławy), probe}
 
 func setup(v: Node, f: Node) -> void:
@@ -219,10 +219,11 @@ func _room(o: Dictionary) -> float:
 		for mi: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false) + ([node] if node is MeshInstance3D else []):
 			if mi.mesh is PrimitiveMesh:                              # osprzęt zbiornika HKM-9 z kodu: nowy przy każdej zmianie broni i nigdy nie najniższy
 				continue
-			if not _hulls.has(mi.mesh):
+			var id := mi.mesh.get_instance_id()
+			if not _hulls.has(id):
 				var mid := mi.mesh.get_aabb().get_center().y
-				_hulls[mi.mesh] = Array(mi.mesh.create_convex_shape().points).filter(func(v: Vector3) -> bool: return v.y < mid)
-			for v: Vector3 in _hulls[mi.mesh]:
+				_hulls[id] = Array(mi.mesh.create_convex_shape().points).filter(func(v: Vector3) -> bool: return v.y < mid)
+			for v: Vector3 in _hulls[id]:
 				var at := mi.global_transform * v
 				if at.z < 0.0 and at.z > RangeSim.BENCH_Z:
 					lowest = minf(lowest, at.y)
