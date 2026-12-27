@@ -57,6 +57,7 @@ const TABLE := [
 const FIRST_RUN := Level.EASY
 
 var level: int = Level.NORMAL
+var _own := -1                                ## własny poziom na czas cudzej gry (`follow_host`); -1 = gracz gra na swoim
 
 func _ready() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -91,6 +92,18 @@ func choose(new_level: int) -> void:
 	SaveFile.read(cf, path)
 	cf.set_value("game", "difficulty", level)
 	SaveFile.write(cf, path)
+
+## Poziom narzucony przez hosta (main.gd `_sync_difficulty`): własny wraca po wyjściu z jego gry (`reset_session`).
+func follow_host(host_level: int) -> void:
+	if _own < 0:
+		_own = level
+	set_level(host_level)
+
+## Koniec sesji (main.gd `_reset_autoloads`).
+func reset_session() -> void:
+	if _own >= 0:
+		set_level(_own)
+	_own = -1
 
 func set_level(new_level: int) -> void:
 	new_level = clampi(new_level, 0, TABLE.size() - 1)

@@ -51,6 +51,16 @@ func _has_arg_prefix(p: String) -> bool:
 			return true
 	return false
 
+## Autoloady przeżywają przeładowanie sceny (`_reset_session`), więc stan z poprzedniej sesji znika tu, zanim poziom, HUD i lobby się zbudują.
+func _enter_tree() -> void:
+	if _session_ended:
+		_reset_autoloads()
+
+## Kolejność ma znaczenie: Arsenal kładzie zestaw startowy, a Scrap dokłada do niego zapas z własnego zapisu gracza.
+func _reset_autoloads() -> void:
+	for a: Node in [NoiseMgr, Director, LagComp, Msg, Difficulty, Arsenal, Scrap]:
+		a.call("reset_session")
+
 func _ready() -> void:
 	SessionLog.mark("main_s")                      # skrypty sceny głównej wczytane (zdarzenie `boot`, START_FLOW_PLAN.md E3)
 	# Własna funkcja spawnu: dane startowe (pozycja, display_id) dostaje KAŻDY
@@ -997,7 +1007,7 @@ func _sync_companion(on: bool) -> void:
 ## Trudność ustala host; klient dostaje ją przy dołączeniu (HP wrogów, paski, czasy).
 @rpc("authority", "call_remote", "reliable")
 func _sync_difficulty(level: int) -> void:
-	Difficulty.set_level(level)
+	Difficulty.follow_host(level)
 	_lobby.lock_difficulty()
 
 func _on_peer_disconnected(id: int) -> void:

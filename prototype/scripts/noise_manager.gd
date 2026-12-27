@@ -346,6 +346,13 @@ func _push_now() -> void:
 func seconds_since_overcharge() -> float:
 	return Time.get_ticks_msec() / 1000.0 - _last_overcharge
 
+## Koniec sesji (main.gd `_reset_autoloads`): cisza i brak strefy bezpiecznej, jak po uruchomieniu gry. Nowy poziom ustawi strefę ze swojej mapy.
+func reset_session() -> void:
+	reset_mission()
+	safe_zone = false
+	level = 0.0
+	stalker_awake = false
+
 func reset_mission() -> void:
 	last_q_actor = ""
 	lure_taken = false

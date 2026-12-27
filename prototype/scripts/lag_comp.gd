@@ -69,6 +69,22 @@ func _pong(t: float, lag := -1.0) -> void:
 		var l := clampf(lag, 0.0, VIEW_DELAY.y)
 		_view_lag[peer] = lerpf(float(_view_lag.get(peer, l)), l, RTT_SMOOTH)
 
+## Koniec sesji (main.gd `_reset_autoloads`): zegar poprzedniego serwera nie pasuje do następnego.
+func reset_session() -> void:
+	_rtt.clear()
+	_view_lag.clear()
+	_t_ping = 0.0
+	_off = NAN
+	_off_cur = INF
+	_off_prev = INF
+	_off_win_at = NAN
+	_jit = 0.0
+	_note_at = NAN
+	_vt = NAN
+	_vt_frame = -1
+	_vt_lag = -1.0
+	_sim_off = NAN
+
 func forget(peer_id: int) -> void:
 	_rtt.erase(peer_id)
 	_view_lag.erase(peer_id)
