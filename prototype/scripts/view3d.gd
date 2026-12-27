@@ -2028,7 +2028,7 @@ func _sync_rigs() -> void:
 					m.layers = LAYER_ACTORS
 			rig["model"] = model_now
 			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
-			c3.prepare_rag_hull()                         # nowy wygląd: otoczka powalonego od razu, razem z budową modelu
+			_ready_to_fall(p, c3)                         # nowy wygląd: otoczka powalonego od razu, razem z budową modelu
 		# Części, które Char3D buduje we własnym świecie i wymienia w grze: broń w dłoniach, kilof (B1), broń na plecaku, kabura i pistolet,
 		# rekwizyt w dłoni, pas nośny (pola `_<nazwa>`, dla broni i kilofa też kopia do normalnych `_<nazwa>_n`) — przepinane do aktora z kopiami cienia
 		for slot: String in Char3D.RIG_SLOTS:
@@ -2131,7 +2131,12 @@ func _make_rig(p: Node, c3: Node) -> void:
 	c3._sprite.visible = false
 	# cień gracza w świecie: kopie siatek „tylko cień” w warstwie świata (lampy z cieniem świecą tylko na nią) — `shadow_casts.gd`
 	_rigs[p] = {"actor": actor, "model": model, "gun": gun, "root": root, "casts": ShadowCasts.add(actor, LAYER_ACTORS, LAYER_WORLD)}
-	c3.prepare_rag_hull()                         # otoczka skóry ragdolla powalonego teraz (zwykle pod planszą), nie przy pierwszym upadku w walce
+	_ready_to_fall(p, c3)                         # otoczka skóry ragdolla powalonego teraz (zwykle pod planszą), nie przy pierwszym upadku w walce
+
+## Otoczka ragdolla modelu gracza (`prepare_rag_hull`). Stojący udawany gracz nie upada: po demaskacji ciało przejmuje model wroga.
+func _ready_to_fall(p: Node, c3: Node) -> void:
+	if not (p is MimicDecoy) or p.dead:
+		c3.prepare_rag_hull()
 
 func _release_rig(p) -> void:
 	if not _rigs.has(p):
@@ -7364,6 +7369,13 @@ func _warm_destruction(mat_id: String) -> void:
 		wet.multimesh.visible_instance_count = 1
 		wet.layers = LAYER_WORLD
 		_destr_warm.add_child(wet)
+		# fala krzyku i alarmu, sonar, bańka Podsłuchacza, prześwietlenie skanera: pierwszy krzyk wroga w grze kosztował 20–30 ms klatki
+		var xray := _cab_box(_destr_warm, Vector3.ONE, Vector3.ZERO, Pulse3D.make_xray(SCAN_CALM))
+		for pm: MeshInstance3D in [Pulse3D.make_wave(true, LAYER_WORLD), Pulse3D.make_wave(false, LAYER_WORLD), Pulse3D.make_shield(LAYER_WORLD), xray]:
+			if pm != xray:
+				_destr_warm.add_child(pm)
+			pm.transform.basis = tiny
+			pm.visible = true
 		return
 	if mat_id == "rubble" and Heap3D.on("mine", Heap3D.ROWS * Level3D.T):      # zawał z modelu: siatki i tekstury w pamięci karty przed pierwszym zawałem
 		for hm: Array in Heap3D.warm():
@@ -7438,7 +7450,7 @@ static var _kinds_done := {}                ## rodzaje już rozgrzane w tym uruc
 
 ## Wróg rodzaju, którego nie było na mapie od startu, zatrzymywał obraz na 0,05–0,4 s: wczytanie modelu, dane skóry i shader w jednej klatce.
 ## Pod planszą powstaje po jednym modelu na klatkę, kilkumilimetrowy przed kamerą świata, i znika razem z nią (`_destr_warm_drop`).
-## True: ta klatka zbudowała model, plansza czeka.
+## Na końcu, gdy na mapie jest Mimik, także jego przebranie (`MimicDecoy.warm`). True: ta klatka zbudowała model, plansza czeka.
 func _warm_next_kind() -> bool:
 	while not _warm_kinds.is_empty():
 		var k := String(_warm_kinds.pop_front())
@@ -7455,7 +7467,7 @@ func _warm_next_kind() -> bool:
 		e.call("pose", 0.016, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)      # reszta danych powstaje dopiero przy pierwszej pozie
 		e.transform.basis = Basis.from_scale(Vector3.ONE * 0.004)
 		return true
-	return false
+	return not _mimics.is_empty() and MimicDecoy.warm(self)
 
 func _destr_warm_root() -> Node3D:
 	if _destr_warm == null:
