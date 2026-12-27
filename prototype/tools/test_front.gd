@@ -2287,9 +2287,11 @@ func _check_terrain_cut() -> void:
 	var rd := Wetland3D.REED_SHADER
 	_check(rd.contains("diffuse_burley") and rd.contains("up_k") and rd.contains("BACKLIGHT") and rd.substr(rd.find("void fragment()")).contains("NORMAL = "), "trzcina: bez normalnej ku górze, Burleya albo prześwitu — nocą czarna")
 	# skała, strefy kopania i ciecze z plamami: Burley jak StandardMaterial3D świata obok (Lambertem pod kątem do światła o 12–20% ciemniejsze)
-	var lv: Dictionary = (Level3D as Script).get_script_constant_map()
+	var lv := {}
+	for mod: Script in [Level3D, RockMat3D, Liquid3D, Wetland3D]:
+		lv.merge(mod.get_script_constant_map())
 	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
-		_check(_render_mode(str(lv[nm])).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
+		_check(_render_mode(str(lv.get(nm, ""))).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
 	var dg: Dictionary = (load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()
 	_check(_render_mode(str(dg["SHADER"])).contains("diffuse_burley"), "Burley: dig_ground SHADER liczy rozproszenie Lambertem — szew na brzegu strefy")
 	var v3 := FileAccess.get_file_as_string("res://scripts/view3d.gd")
