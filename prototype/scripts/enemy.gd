@@ -6,6 +6,7 @@ extends CharacterBody2D
 ## w swoim promieniu słyszenia albo gracz nie podejdzie za blisko. Dzięki temu
 ## cisza i skradanie mają realną wartość także wobec zwykłych wrogów (filar 2).
 
+const Layers := preload("res://scripts/layers.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const EnemyMotion := preload("res://scripts/enemy_motion.gd")
 ## Dane rodzajów (statystyki, zmysły, dropy, XP, głos) żyją w `enemy_defs.gd`; `Enemy.KINDS` zostaje jako ta sama tabela dla kodeksu, HUD-u i testów.
@@ -61,8 +62,6 @@ const JUMP_V := -275.0           ## skok po grafie A* (42 px, tyle co gracz)
 const STEP_HOP_V := -200.0           ## przeskok na stopień o 1 kafel, każdy rodzaj (Trzosek od 1.7.912, raport Trzosek-AAA L4): szczyt ≈ 22 px nad podłogą
 const OVER_HOP_V := -240.0           ## skok przez skrzynkę albo przerwę szeroką na 1 kafel (`jump_v`): szczyt 32 px, stopy 16 px nad przeszkodą wysoką na kafel
 const STEP_MAX_RISE := 16.5          ## px: najwyższy stopień (1 kafel)
-const PLATFORM_BIT := 5          ## warstwa kładek w masce (zeskok)
-const FIRE_BIT := 10             ## warstwa „muru ognia” (fire_patch.gd FIRE_LAYER = 512): blokuje wrogów z flagą fire_shy, drużyny nie rusza
 const DROP_TIME := 0.25
 const LEDGE_CLEAR := 6.0          ## px spadku przy zejściu z krawędzi (FALL), do którego szeroki wróg idzie dalej od krawędzi, zanim zacznie celować w środek węzła
 const LAND_OVERLAP := 4.0         ## px: tyle ciała musi zachodzić na kafel celu przy zejściu z rozbiegu (`walk_off_ok`), żeby wylądował, a nie zsunął się w przerwę
@@ -256,7 +255,7 @@ func _ready() -> void:
 	cs.shape = shape
 	cs.position = Vector2(0, -size.y * 0.5)
 	if bool(_def.get("melee_only", false)):
-		set_collision_layer_value(3, false)          # warstwa celów (4): pociski i promienie (Combat.LAYER_TARGET) przelatują — dosięga go tylko cios (grupa „enemies”)
+		set_collision_layer_value(Layers.ENEMY_BIT, false)          # warstwa celów (4): pociski i promienie (Layers.SHOT_TARGET) przelatują — dosięga go tylko cios (grupa „enemies”)
 	Hurtbox.add(self, float(_def.get("hurt_w", size.x)), maxf(float(_def.get("hurt_h", 0.0)), size.y))
 	_hit_shape = (get_meta("hurt_shape") as CollisionShape2D).shape as RectangleShape2D if has_meta("hurt_shape") else shape
 	# oczy i pasek HP świecą w ciemności — śpiącego wroga widać jako
@@ -266,7 +265,7 @@ func _ready() -> void:
 	_last_x = global_position.x
 	_phys_x = global_position.x
 	if _def.get("fire_shy", false):
-		set_collision_mask_value(FIRE_BIT, true)         # ogień na podłodze jest dla nich murem
+		set_collision_mask_value(Layers.FIRE_BIT, true)         # ogień na podłodze jest dla nich murem
 	_hanging = bool(_def.get("hang", false)) or bool(_def.get("moth", false))
 	if _def.get("fly", false):
 		motion_mode = CharacterBody2D.MOTION_MODE_FLOATING     # ćma lata — bez „podłogi" i grawitacji
@@ -397,7 +396,7 @@ func reset_enemy() -> void:
 	_home_t = 0.0
 	_path.clear()
 	_drop_t = 0.0
-	set_collision_mask_value(PLATFORM_BIT, not bool(_def.get("moth", false)))      # Ćma przelatuje przez kładki także po restarcie misji
+	set_collision_mask_value(Layers.PLATFORM_BIT, not bool(_def.get("moth", false)))      # Ćma przelatuje przez kładki także po restarcie misji
 	velocity = Vector2.ZERO
 	if feed_corpse != null:
 		_home = _feed_spot                     # dom mógł się przenieść (`_return_home`: utknięcie) — jedzący wraca do ciała
@@ -416,7 +415,7 @@ func _set_alive(a: bool) -> void:
 	Hurtbox.set_enabled(self, a)
 	_was_hidden = false                       # ukrycie liczy się od nowa (np. wstający Żerca)
 	if _beh != null and _beh.hides_body():
-		set_collision_layer_value(3, true)
+		set_collision_layer_value(Layers.ENEMY_BIT, true)
 		apply_hidden()
 	if not a:
 		_set_ai_state(Ai.DEAD)
@@ -1466,7 +1465,7 @@ func _start_drop() -> void:
 	if _drop_t > 0.0:
 		return
 	_drop_t = DROP_TIME
-	set_collision_mask_value(PLATFORM_BIT, false)
+	set_collision_mask_value(Layers.PLATFORM_BIT, false)
 	position.y += 1.0
 
 func _tick_drop(delta: float) -> void:
@@ -1474,7 +1473,7 @@ func _tick_drop(delta: float) -> void:
 		return
 	_drop_t -= delta
 	if _drop_t <= 0.0:
-		set_collision_mask_value(PLATFORM_BIT, true)
+		set_collision_mask_value(Layers.PLATFORM_BIT, true)
 
 func _apply_gravity(delta: float) -> void:
 	if not is_on_floor():
@@ -1578,7 +1577,7 @@ func _wall_between(pp: Node2D) -> bool:
 	if absf(pp.global_position.y - global_position.y) > 6.0:
 		return false
 	var a := global_position + Vector2(0, -(_def["size"] as Vector2).y * 0.6)
-	var q := PhysicsRayQueryParameters2D.create(a, Vector2(pp.global_position.x, a.y), 1 | 128)
+	var q := PhysicsRayQueryParameters2D.create(a, Vector2(pp.global_position.x, a.y), Layers.WALL)
 	return not get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 ## Czy zwykły cios dosięga teraz `pp`: zasięg z zapasem 6 px i bez ściany po drodze; `frontal` i `front_only` — tylko przed sobą, od `front_gap`
@@ -2291,7 +2290,7 @@ func apply_hidden() -> void:
 		_shown_frame = Engine.get_physics_frames()
 	visible = alive and not hid
 	if _beh.hides_body():
-		set_collision_layer_value(3, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone
+		set_collision_layer_value(Layers.ENEMY_BIT, not hid)          # strefa trafień to za mało: kula trafiała w ciało ruchu, które zostaje włączone
 	if has_meta("hurt_shape") and is_instance_valid(get_meta("hurt_shape")):
 		(get_meta("hurt_shape") as CollisionShape2D).set_deferred("disabled", hid)        # tylko strefa trafień — ciało ruchu zostaje (ukryty Żerca chodzi po podłodze)
 

@@ -6,6 +6,7 @@ extends CharacterBody2D
 ## (delta + interpolacja zamiast „snajp z ręki"), a pociski są SERWEROWE
 ## (spawn i kolizje rozstrzyga serwer, klienci tylko rysują).
 
+const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Actions := preload("res://scripts/actions.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -66,8 +67,6 @@ const HELD_FRAMES := 30          ## klatek fizyki od ostatniego przypięcia, prz
 const TAKEN_LOST := 3.0          ## s bez wieści od Żercy (serwer przypina co 0,05 s): porywacza już nie ma, więc porwany jest wolny
 const KICK_DECAY := 600.0
 const DROP_TIME := 0.25         ## tyle trwa zeskok przez kładkę (dół + skok)
-const PLATFORM_LAYER_BIT := 5   ## warstwa kładek = 16 (level.gd LAYER_PLATFORM)
-const PLATFORM_MASK := 1 << (PLATFORM_LAYER_BIT - 1)
 const FF_KICK := 70.0          ## odrzut od pocisku kolegi (px/s, wygasa KICK_DECAY)
 const FF_COOLDOWN := 0.6       ## krzyk/hałas od FF najwyżej raz na tyle sekund
 
@@ -614,19 +613,19 @@ func _ground_below(dx: float, up: float, down: float, platform_up := INF) -> flo
 	var q := _ground_q
 	q.from = global_position + Vector2(dx, -up)
 	q.to = global_position + Vector2(dx, down)
-	q.collision_mask = collision_mask & ~2
+	q.collision_mask = collision_mask & ~Layers.PLAYER
 	var h := space.intersect_ray(q)
 	if h.is_empty():
 		return NAN
 	var height := global_position.y - (h["position"] as Vector2).y
-	if height <= platform_up or (PhysicsServer2D.body_get_collision_layer(h["rid"]) & PLATFORM_MASK) == 0:
+	if height <= platform_up or (PhysicsServer2D.body_get_collision_layer(h["rid"]) & Layers.PLATFORM) == 0:
 		return height
 	# Promień widzi także kładkę nad graczem. Tylko po takim trafieniu sprawdź osobno
 	# pełny zakres schodów i skosów oraz kładki od wysokości widocznych stóp w dół.
-	q.collision_mask &= ~PLATFORM_MASK
+	q.collision_mask &= ~Layers.PLATFORM
 	var solid := space.intersect_ray(q)
 	q.from = global_position + Vector2(dx, -platform_up)
-	q.collision_mask = PLATFORM_MASK
+	q.collision_mask = Layers.PLATFORM
 	var deck := space.intersect_ray(q)
 	if not deck.is_empty() and (solid.is_empty() or (deck["position"] as Vector2).y < (solid["position"] as Vector2).y):
 		return global_position.y - (deck["position"] as Vector2).y
@@ -646,7 +645,7 @@ func _ground_normal() -> Vector2:
 	if not _is_remote:
 		return get_floor_normal() if is_on_floor() else Vector2.UP
 	var o := global_position + view_offset
-	var q := PhysicsRayQueryParameters2D.create(o + Vector2(0.0, -8.0), o + Vector2(0.0, 12.0), collision_mask & ~2, [get_rid()])
+	var q := PhysicsRayQueryParameters2D.create(o + Vector2(0.0, -8.0), o + Vector2(0.0, 12.0), collision_mask & ~Layers.PLAYER, [get_rid()])
 	var h := get_world_2d().direct_space_state.intersect_ray(q)
 	return Vector2.UP if h.is_empty() else h["normal"] as Vector2
 
@@ -1207,7 +1206,7 @@ func _drag_begin(car: Node2D, cp: Vector2, face: float) -> bool:
 	if not _drag_seen.is_finite() or _drag_seen.distance_to(cp) > DRAG_FAR * 2.0:
 		return true
 	var spot := _drag_seen + Vector2(_drag_want * DRAG_GAP_PX, 0.0)
-	var q := PhysicsRayQueryParameters2D.create(_drag_seen + Vector2(0.0, -DRAG_UP), spot + Vector2(_drag_want * DRAG_CAR_W, -DRAG_UP), 1)
+	var q := PhysicsRayQueryParameters2D.create(_drag_seen + Vector2(0.0, -DRAG_UP), spot + Vector2(_drag_want * DRAG_CAR_W, -DRAG_UP), Layers.WORLD)
 	spot.y = _drag_floor(spot, NAN)
 	if absf(spot.x - cp.x) > DRAG_FAR or is_nan(spot.y) or not get_world_2d().direct_space_state.intersect_ray(q).is_empty():
 		_drag_from = _drag_seen                       # przy kostkach ściana albo przepaść: ofiara dosuwa się do Żercy
@@ -1224,7 +1223,7 @@ func _drag_begin(car: Node2D, cp: Vector2, face: float) -> bool:
 
 ## Grunt pod punktem (px świata, y) w zasięgu stopnia albo `other`.
 func _drag_floor(at: Vector2, other: float) -> float:
-	var q := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -DRAG_UP), at + Vector2(0.0, DRAG_UP), collision_mask & ~2, [get_rid()])
+	var q := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -DRAG_UP), at + Vector2(0.0, DRAG_UP), collision_mask & ~Layers.PLAYER, [get_rid()])
 	var h := get_world_2d().direct_space_state.intersect_ray(q)
 	return other if h.is_empty() else (h["position"] as Vector2).y
 
@@ -1268,7 +1267,7 @@ func _drag_lay(car_y: float, dt: float) -> void:
 func _drag_profile(car_y: float, side: float) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
 	var space := get_world_2d().direct_space_state
-	var q := PhysicsRayQueryParameters2D.create(Vector2.ZERO, Vector2.ZERO, collision_mask & ~2, [get_rid()])
+	var q := PhysicsRayQueryParameters2D.create(Vector2.ZERO, Vector2.ZERO, collision_mask & ~Layers.PLAYER, [get_rid()])
 	q.hit_from_inside = true
 	var mask := q.collision_mask
 	var last := 0.0
@@ -1278,10 +1277,10 @@ func _drag_profile(car_y: float, side: float) -> PackedFloat32Array:
 		q.to = Vector2(x, car_y + DRAG_DOWN)
 		q.collision_mask = mask
 		var h := space.intersect_ray(q)
-		if not h.is_empty() and (PhysicsServer2D.body_get_collision_layer(h["rid"]) & PLATFORM_MASK) != 0 and car_y - (h["position"] as Vector2).y > last + DRAG_DECK_UP:
-			q.collision_mask = mask & ~PLATFORM_MASK                  # kładka nad ciałem: przechodzi się pod nią
+		if not h.is_empty() and (PhysicsServer2D.body_get_collision_layer(h["rid"]) & Layers.PLATFORM) != 0 and car_y - (h["position"] as Vector2).y > last + DRAG_DECK_UP:
+			q.collision_mask = mask & ~Layers.PLATFORM                  # kładka nad ciałem: przechodzi się pod nią
 			h = space.intersect_ray(q)
-			q.collision_mask = PLATFORM_MASK
+			q.collision_mask = Layers.PLATFORM
 			q.from.y = car_y - last - DRAG_DECK_UP
 			var deck := space.intersect_ray(q)
 			if not deck.is_empty() and (h.is_empty() or (deck["position"] as Vector2).y < (h["position"] as Vector2).y):
@@ -2173,7 +2172,7 @@ func _start_drop() -> void:
 	if _drop_t > 0.0:
 		return
 	_drop_t = DROP_TIME
-	set_collision_mask_value(PLATFORM_LAYER_BIT, false)
+	set_collision_mask_value(Layers.PLATFORM_BIT, false)
 	position.y += 1.0
 
 ## Zwraca true, dopóki trwa zeskok.
@@ -2182,7 +2181,7 @@ func _tick_drop(delta: float) -> bool:
 		return false
 	_drop_t -= delta
 	if _drop_t <= 0.0:
-		set_collision_mask_value(PLATFORM_LAYER_BIT, true)
+		set_collision_mask_value(Layers.PLATFORM_BIT, true)
 	return true
 
 ## Flara (F): rzut łukiem w stronę celowania; pulę i spawn rozstrzyga serwer (NoiseMgr.request_flare). Pusta pula = suchy klik.
@@ -2440,7 +2439,7 @@ func _defib_target() -> Node2D:
 		var d := pp.global_position.distance_to(global_position)
 		if d >= best_d:
 			continue
-		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), pp.global_position + Vector2(0, -6), 1)
+		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), pp.global_position + Vector2(0, -6), Layers.WORLD)
 		if not space.intersect_ray(ray).is_empty():
 			continue
 		best_d = d
@@ -3107,7 +3106,7 @@ func _bot_gear(delta: float, downed: Node2D) -> bool:
 	var space := get_world_2d().direct_space_state
 	if downed != null and not downed.is_bot and not downed.is_held() and Arsenal.get_throwable("defib") > 0:
 		var dd := downed.global_position.distance_to(global_position)
-		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), downed.global_position + Vector2(0, -6), 1)
+		var ray := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, -9), downed.global_position + Vector2(0, -6), Layers.WORLD)
 		if dd <= float(Throwables.KINDS["defib"]["range"]) and space.intersect_ray(ray).is_empty():
 			kind = "defib"
 			target = downed
@@ -3368,7 +3367,7 @@ enum Los { CLEAR, WALL, TEAMMATE }
 func _los_state(target: Node2D, dir: Vector2) -> int:
 	var from: Vector2 = weapons.muzzle_pos(dir, Weapons.def(Weapons.M83))
 	var reach := from.distance_to(target.global_position + Vector2(0, -6)) + BOT_FIRE_PAST
-	var state := _ray_state(from, from + dir * reach, 1 | 2)
+	var state := _ray_state(from, from + dir * reach, Layers.WORLD | Layers.PLAYER)
 	if state != Los.CLEAR:
 		return state
 	var side := dir.orthogonal() * (BOT_FIRE_HALF + reach * tan(deg_to_rad(BOT_FIRE_CONE)))

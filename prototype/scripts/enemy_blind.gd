@@ -31,6 +31,7 @@ const PACE_BRAKE := 800.0    ## px/s²: staje po zgubieniu śladu (dalej tak sam
 const SLOW := 8.0            ## px/s: odwraca się, dopiero gdy prawie stoi
 const COIL_BRAKE := 1000.0   ## px/s²: zapowiedź szarży zaczęta w marszu hamuje o tyle mocniej, żeby zdążył się odwrócić do źródła
 const LOST := 1.3            ## s: skończył szukać na niczym — stoi z opadającą głową, zanim wróci do domu
+const Layers := preload("res://scripts/layers.gd")
 const Mind := preload("res://scripts/blind_motion.gd").Mind
 const AIM_LOCK := 0.16       ## s przed kontaktem zwrot już stoi (tyle trwa obrót modelu, enemy3d.gd TURN_TIME): kto przebiegnie za plecy, nie obrywa tyłem
 const PRESS := 0.21          ## s zamachu po szarży, przez które jeszcze pędzi za graczem (`before_slide`)…
@@ -333,7 +334,7 @@ func _hit_wall() -> bool:
 func _wall_within(px: float) -> bool:
 	var from: Vector2 = e.global_position + Vector2(0.0, -CRASH_H)
 	var to := from + Vector2(lunge_dir * ((e._def["size"] as Vector2).x * 0.5 + px), 0.0)
-	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, 1 | 128)).is_empty()
+	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, Layers.WALL)).is_empty()
 
 ## Uderzenie: bez hałasu w NoiseMgr — nie ściąga reszty hordy ani nie uruchamia jego własnej szarży.
 func _crash() -> void:
@@ -579,7 +580,7 @@ func before_slide(delta: float) -> void:
 
 func _floor_behind(way: float) -> bool:
 	var top: Vector2 = e.global_position + Vector2(way * 8.0, -4.0)
-	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(top, top + Vector2(0.0, 12.0), 1 | (1 << (e.PLATFORM_BIT - 1)))).is_empty()
+	return not e.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(top, top + Vector2(0.0, 12.0), Layers.FLOOR)).is_empty()
 
 ## Szarża ma własną pozę w modelu 3D (enemy3d.gd `lunge_pose`), a arkusz 2D, z którego widok bierze animację, nie ma klatek `run`.
 func view_extra(d: Dictionary) -> void:

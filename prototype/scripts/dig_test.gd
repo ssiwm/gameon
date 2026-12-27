@@ -42,6 +42,7 @@ extends "res://scripts/stalker_test.gd"
 ##    pierścień nietknięty, nigdy w skale, w 9 s oddaje pościg nawigacji.
 ## Wynik: linie [DIG-TEST] (PASS / FAIL / INFO) i kod wyjścia.
 
+const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
 const Level3D := preload("res://scripts/level3d.gd")
@@ -3419,7 +3420,7 @@ func _prop_knock_g4(cx: float) -> void:
 	await _frames(0.5)
 	var bodies: Array = get_tree().get_nodes_in_group("dig_props")
 	check("G4: stempel (%s) ma ciało celu na warstwie stempli (%d), strop podparty (%d ostrzeżeń)" % [placed, bodies.size(), zone.warns.size()],
-		placed == "ok" and bodies.size() == 1 and (int(bodies[0].collision_layer) & Combat.LAYER_SUPPORT) != 0 and zone.warns.is_empty())
+		placed == "ok" and bodies.size() == 1 and (int(bodies[0].collision_layer) & Layers.SUPPORT) != 0 and zone.warns.is_empty())
 	var kn0: int = zone.props_knocked
 	player.weapons._server_melee(player.global_position + Vector2(0, -9), Vector2.RIGHT, pick, player.player_id)
 	await _frames(0.2)

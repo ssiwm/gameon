@@ -7,6 +7,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## go przerywa), po czym idą z ciemności poza kadrem. Wezwani są jak Trzoski bossa: wiedzą, gdzie są gracze, bez XP i łupu. Kontra: cofnąć się z pierścienia i zabić go pierwszego —
 ## zabity przestaje leczyć, wezwani padają razem z nim, a Trzoski z mapy w pobliżu tracą morale. Dane w `enemy_defs.gd`: `priest`.
 
+const Layers := preload("res://scripts/layers.gd")
 const EnemyMotion := preload("res://scripts/enemy_motion.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const SP_SCREAM := 1
@@ -534,7 +535,7 @@ func _in_wail(p: Node2D, from: Vector2) -> bool:
 	var mouth := Vector2(from.x, e.global_position.y - (e._def["size"] as Vector2).y + 3.0)
 	for a: Vector2 in [from, mouth]:
 		for b: Vector2 in [p.hurt_point(from), p.hurt_point(from - Vector2(0.0, 1000.0))]:
-			if space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, 1 | 128)).is_empty():
+			if space.intersect_ray(PhysicsRayQueryParameters2D.create(a, b, Layers.WALL)).is_empty():
 				return true
 	return false
 
@@ -596,5 +597,5 @@ func _tick_heal(delta: float) -> void:
 
 func _line_clear(o: Node2D) -> bool:
 	var from: Vector2 = e.global_position + Vector2(0.0, -20.0)
-	var q := PhysicsRayQueryParameters2D.create(from, o.global_position + Vector2(0.0, -6.0), 1)
+	var q := PhysicsRayQueryParameters2D.create(from, o.global_position + Vector2(0.0, -6.0), Layers.WORLD)
 	return e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()

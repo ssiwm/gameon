@@ -6,6 +6,7 @@ extends Node2D
 ## doleci do flary, spala się przy niej — flara chroni przed ćmami, jeśli rzucisz ją daleko od siebie.
 ## Pozycja i lot są deterministyczne z parametrów startu, więc nie trzeba jej synchronizować.
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
@@ -106,7 +107,7 @@ func _physics_process(delta: float) -> void:
 	if not _landed:
 		var from := global_position
 		var to := from + vel * delta
-		var q := PhysicsRayQueryParameters2D.create(from, to, 1 | 16)
+		var q := PhysicsRayQueryParameters2D.create(from, to, Layers.FLOOR)
 		var hit := get_world_2d().direct_space_state.intersect_ray(q)
 		if hit.is_empty():
 			global_position = to

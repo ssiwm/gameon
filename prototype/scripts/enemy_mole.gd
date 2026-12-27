@@ -118,6 +118,7 @@ const ROCK_TINT := Color(0.13, 0.115, 0.095)      ## okruchy skały: do 1.7.1063
 const ROCK_DUST := Color(0.120, 0.103, 0.082, 0.5)
 const DUST_Z := -0.18      ## m: pył za nogą gracza, szerszy od niej (`rock_dust`); przed nią i przy niej wpadał w światło jego aury i świecił na bucie jaśniej niż podłoga
 
+const Layers := preload("res://scripts/layers.gd")
 ## Skorupa z urobku (1.7.681, `reports/lupacz-pancerz-2026-11-25`): trzy płyty łupka na grzbiecie — 0 kark (hełm górnika), 1 środek
 ## (nakładka szyny), 2 zad (lampa). Płyta wybierana z punktu trafienia wzdłuż ciała, więc ogień od przodu bije w kark, od tyłu w zad.
 ## Kula w całą płytę: płyta bierze SHELL_BULLET obrażeń (amunicja przeciwpancerna więcej), ciało nic, rykoszet hałasuje. Rozbita płyta
@@ -886,7 +887,7 @@ func _paw_hits(pp: Node2D, dir: Vector2, reach: float) -> bool:
 	var c := _body_mid()
 	if BodyClash.contact(c + dir * STRIKE_BACK, c + dir * (reach - STRIKE_R), STRIKE_R, BodyClash.player_rect(pp.global_position))[0] > 0.0:
 		return false
-	var q := PhysicsRayQueryParameters2D.create(c, _strike_aim(pp, c), 1 | 128 | (1 << (e.PLATFORM_BIT - 1)), [e.get_rid()])
+	var q := PhysicsRayQueryParameters2D.create(c, _strike_aim(pp, c), Layers.WALL | Layers.PLATFORM, [e.get_rid()])
 	return e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 func took_hit(info: Dictionary, dmg: float) -> void:
@@ -1307,7 +1308,7 @@ func exit_point(zone, c: Vector2, v: Vector2) -> Vector2:
 		else:
 			var q := PhysicsPointQueryParameters2D.new()
 			q.position = p
-			q.collision_mask = 1
+			q.collision_mask = Layers.WORLD
 			solid = not e.get_world_2d().direct_space_state.intersect_point(q, 1).is_empty()
 		if solid:
 			in_rock = true
@@ -1355,7 +1356,7 @@ func _belly(v: Vector2) -> Vector2:
 ## Promień ze środka ciała: skała strefy, mapa i kładki (kolizje ma każdy peer).
 func _rock_ray(dir: Vector2, reach: float) -> Dictionary:
 	var c: Vector2 = e.global_position + BODY_MID
-	var q := PhysicsRayQueryParameters2D.create(c, c + dir * reach, 1 | (1 << (e.PLATFORM_BIT - 1)), [e.get_rid()])
+	var q := PhysicsRayQueryParameters2D.create(c, c + dir * reach, Layers.FLOOR, [e.get_rid()])
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
 	return space.intersect_ray(q)
 
@@ -1993,7 +1994,7 @@ func _roll_ready(target: Node2D) -> bool:
 func roll_clear(dir: float, dist: float) -> bool:
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
 	var from: Vector2 = e.global_position + Vector2(0.0, ROLL_RAY_Y)
-	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from + Vector2(dir * dist, 0.0), 1 | 128))
+	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from + Vector2(dir * dist, 0.0), Layers.WALL))
 	if not hit.is_empty():
 		var col := hit["collider"] as Node
 		if col == null or not rolls_through(col.get_parent()):
@@ -2001,7 +2002,7 @@ func roll_clear(dir: float, dist: float) -> bool:
 	var x := ROLL_FLOOR_STEP
 	while x <= dist:
 		var top: Vector2 = e.global_position + Vector2(dir * x, -4.0)
-		if space.intersect_ray(PhysicsRayQueryParameters2D.create(top, top + Vector2(0.0, ROLL_FLOOR_DEPTH), 1 | (1 << (e.PLATFORM_BIT - 1)))).is_empty():
+		if space.intersect_ray(PhysicsRayQueryParameters2D.create(top, top + Vector2(0.0, ROLL_FLOOR_DEPTH), Layers.FLOOR)).is_empty():
 			return false
 		x += ROLL_FLOOR_STEP
 	return true

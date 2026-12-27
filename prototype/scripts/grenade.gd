@@ -3,6 +3,7 @@ extends Node2D
 ## (parametry startu), więc nie trzeba go synchronizować; wybuch rozstrzyga serwer (Combat.explode / pole ognia),
 ## efekt widzą wszyscy przez Arsenal/Vfx. Odłamkowy rani też drużynę (Combat.explode), fosforowy zostawia pole ognia.
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -90,7 +91,7 @@ func _physics_process(delta: float) -> void:
 	var space := get_world_2d().direct_space_state
 	if _rest:
 		# leżący granat spada dalej, gdy podłoga zniknie — do 1.7.877 wisiał w powietrzu do wybuchu
-		if not space.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0.0, FLOOR_PROBE), 1 | 16)).is_empty():
+		if not space.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0.0, FLOOR_PROBE), Layers.FLOOR)).is_empty():
 			_angle = rotate_toward(_angle, _rest_angle(), SETTLE_RATE * delta)
 			_apply_pivot()
 			return
@@ -98,7 +99,7 @@ func _physics_process(delta: float) -> void:
 	vel.y += GRAVITY * delta
 	var from := global_position
 	var to := from + vel * delta
-	var q := PhysicsRayQueryParameters2D.create(from, to, 1 | 16)
+	var q := PhysicsRayQueryParameters2D.create(from, to, Layers.FLOOR)
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		global_position = to
@@ -173,7 +174,7 @@ func _detonate() -> void:
 			if lvl == null:
 				return
 			var space := get_world_2d().direct_space_state
-			var floor_hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0, 64.0), 1 | 16))
+			var floor_hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(global_position, global_position + Vector2(0, 64.0), Layers.FLOOR))
 			if floor_hit.is_empty():
 				return
 			var base: Vector2 = (floor_hit["position"] as Vector2) + Vector2(0, -1)

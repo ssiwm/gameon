@@ -1,18 +1,16 @@
 extends Node2D
 ## Okno ze szkłem w ścianie budynku (znacznik „|", DESTRUCTION_PLAN.md D1): pionowy ciąg kafli `rows`, pozycja = stopy (dół okna).
 ## Rama (warstwa RAMA_LAYER) zatrzymuje tylko ruch — graczy, bota i wrogów; kule, wzrok i światło przez okno przechodzą zawsze.
-## Szyba (`Pane`, warstwa obiektów 32 i SOUND_LAYER, grupa „shootables”): kula, śrut, promień, wybuch albo cios ją tłucze (serwer) — sypie
+## Szyba (`Pane`, warstwa obiektów 32 i Layers.SOUND, grupa „shootables”): kula, śrut, promień, wybuch albo cios ją tłucze (serwer) — sypie
 ## szkłem, brzęk, mały hałas, a pocisk leci dalej. Cała szyba tłumi dźwięk dla graczy (okluzja `audio_director.gd`, siatka dźwięku
 ## `level._is_sound_solid`), stłuczona już nie. Wipe i punkt kontrolny wstawiają szybę z powrotem, dołączający dostaje stłuczoną.
 
+const Layers := preload("res://scripts/layers.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 
 const TILE := 16
-const FRAME_LAYER := 128            ## rama okna: tylko ruch (maska graczy, bota i wrogów)
-const SOUND_LAYER := 256            ## cała szyba: okluzja dźwięku (audio_director.gd OCCLUSION_MASK)
-const PANE_LAYER := 32              ## szyba jako cel pocisków (Combat.LAYER_TARGET)
 const N_BREAK := 3.0                ## hałas stłuczenia (jak `glass` w breakable.gd)
 const SHARDS := 14                  ## odłamków szkła
 
@@ -31,7 +29,7 @@ func _ready() -> void:
 	var size := Vector2(TILE, TILE * float(rows))
 	var frame := StaticBody2D.new()
 	frame.name = "Frame"
-	frame.collision_layer = FRAME_LAYER
+	frame.collision_layer = Layers.MOVE_ONLY
 	frame.collision_mask = 0
 	frame.add_child(_rect_shape(size))
 	add_child(frame)
@@ -54,7 +52,7 @@ func _rect_shape(size: Vector2) -> CollisionShape2D:
 
 func _set_pane(on: bool) -> void:
 	intact = on
-	_pane.collision_layer = (PANE_LAYER | SOUND_LAYER) if on else 0
+	_pane.collision_layer = (Layers.OBJECT | Layers.SOUND) if on else 0
 
 ## Prostokąt okna w świecie (cios, wybuch).
 func hit_rect() -> Rect2:

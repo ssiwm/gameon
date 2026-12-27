@@ -9,6 +9,7 @@ extends "res://scripts/boss_base.gd"
 ## Trzosków i podwójna zasadzka (faza C) dołożone później. Interfejs jak u Żyły (boss.gd): hp / max_hp / phase / died / is_alive(),
 ## więc pasek bossa w HUD-zie i mission.gd działają bez zmian. Symulacja TYLKO na serwerze; klienci dostają stan przez _sync i _event.
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
@@ -196,7 +197,7 @@ func _init() -> void:
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("boss")
-	collision_layer = 4
+	collision_layer = Layers.ENEMY
 	collision_mask = 0
 	_shape = CollisionShape2D.new()
 	_shape.shape = _rect

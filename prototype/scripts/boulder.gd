@@ -3,6 +3,7 @@ extends Node2D
 ## (jak kwas Pijawki i granat), więc nie jest synchronizowany; trafienie rozstrzyga serwer: 0,5 HP przez `Player.deliver_chip` (dwa głazy = jedno serce).
 ## Znika przy ścianie, po trafieniu albo po LIFE s. Grupa „boulders" — widok 3D rysuje obracający się kamień (`view3d.gd: _sync_boulders`).
 
+const Layers := preload("res://scripts/layers.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 
 const GRAVITY := 980.0           ## jak ciała fizyczne — łuk rzutu liczy `enemy.gd: _throw_boulder` z tą samą grawitacją co rzut skrzynią
@@ -25,7 +26,7 @@ func _physics_process(delta: float) -> void:
 	vel.y += GRAVITY * delta
 	var from := global_position
 	var to := from + vel * delta
-	var hit := get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, 1))
+	var hit := get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, Layers.WORLD))
 	if not hit.is_empty():
 		global_position = hit["position"]
 		_crash()

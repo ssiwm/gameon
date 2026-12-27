@@ -10,6 +10,7 @@ extends Node
 ## reszty gry (Stalker, boss, gniazda) wyłącza. Wynik: linie [WTEST] PASS/FAIL i kod wyjścia
 ## (0 = wszystko OK, 1 = były błędy) — nadaje się do CI.
 
+const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -1234,10 +1235,10 @@ func _t_phase4() -> void:
 	var shy_ok := true
 	for k in ["trzosek", "slepiec", "skoczek"]:
 		var dm := await dummy(200.0, 100000.0, k)
-		shy_ok = shy_ok and dm.get_collision_mask_value(Enemy.FIRE_BIT) and not dm.get_collision_mask_value(7)     # bit 7 to odłamki (Vfx.DEBRIS_LAYER)
+		shy_ok = shy_ok and dm.get_collision_mask_value(Layers.FIRE_BIT) and not dm.get_collision_mask_value(7)     # bit 7 to odłamki (Layers.DEBRIS)
 	var tank2 := await dummy(220.0, 100000.0, "wolek")
-	check("mur ognia: maska FIRE_BIT tylko u Trzoska, Ślepca i Skoczka (nie u Wołka %s ani gracza %s), odłamki ich nie zatrzymują" % [str(tank2.get_collision_mask_value(Enemy.FIRE_BIT)), str(player.get_collision_mask_value(Enemy.FIRE_BIT))],
-		shy_ok and not tank2.get_collision_mask_value(Enemy.FIRE_BIT) and not player.get_collision_mask_value(Enemy.FIRE_BIT))
+	check("mur ognia: maska FIRE_BIT tylko u Trzoska, Ślepca i Skoczka (nie u Wołka %s ani gracza %s), odłamki ich nie zatrzymują" % [str(tank2.get_collision_mask_value(Layers.FIRE_BIT)), str(player.get_collision_mask_value(Layers.FIRE_BIT))],
+		shy_ok and not tank2.get_collision_mask_value(Layers.FIRE_BIT) and not player.get_collision_mask_value(Layers.FIRE_BIT))
 	free_dummies()
 	await frames(2)
 	var runner := await dummy(110.0)
@@ -1483,7 +1484,7 @@ func _t_upgrades() -> void:
 	wr.size = Vector2(10, 60)
 	ws.shape = wr
 	wall.add_child(ws)
-	wall.collision_layer = Combat.LAYER_WORLD
+	wall.collision_layer = Layers.WORLD
 	wall.global_position = player.global_position + Vector2(80, -10)
 	get_tree().current_scene.add_child(wall)
 	var behind := await dummy(120.0)
@@ -1516,11 +1517,11 @@ func _t_upgrades() -> void:
 	free_dummies()
 	await frames(2)
 
-## Prostokątna ściana testowa na warstwie świata (Combat.LAYER_WORLD) o środku `at` i rozmiarze `size` (px).
+## Prostokątna ściana testowa na warstwie świata (Layers.WORLD) o środku `at` i rozmiarze `size` (px).
 func test_wall(at: Vector2, size: Vector2) -> StaticBody2D:
 	var b := StaticBody2D.new()
 	b.name = "TestWall%d" % randi()
-	b.collision_layer = Combat.LAYER_WORLD
+	b.collision_layer = Layers.WORLD
 	b.collision_mask = 0
 	var cs := CollisionShape2D.new()
 	var r := RectangleShape2D.new()

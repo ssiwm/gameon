@@ -11,6 +11,7 @@ extends "res://scripts/enemy_behavior.gd"
 ## Od 1.7.445 gniazdo to 12 ćm (`swarm`, meta „nest” z level.gd): pętlę trzepotu gra jedna ćma na gniazdo (głośniej), hałas trzepotu na latarce ma
 ## sufit niezależny od liczby ćm (FLUTTER_CAP), a ostatnia ćma gniazda zabita ciosem zostawia złom (`nest_scrap`).
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -39,7 +40,6 @@ const LOOT_STEP := 16.0               ## px: tyle niżej niż stopy gracza może
 const LOOT_AIR := 0.55               ## s lotu znajdźki z wysokości piersi na podłogę
 const DUST_ONCE_MS := 400            ## jeden pył na cios, choć cios zabija kilka ćm
 const SP_DIVE := 1                   ## `_sp` (replikowany): zapowiedź i nurkowanie
-const PLATFORM_LAYER_BIT := 5         ## kładki jednokierunkowe (player.gd PLATFORM_LAYER_BIT)
 const SP_CLING := 3                  ## `_sp`: siedzi na latarce — `player.gd` liczy z tego `moth_cover` na każdym peerze
 const WAVE_A := 20.7                 ## rad/s: dwie częstotliwości wahań w bok (lot ćmy jest nieregularny, nie sinusoidą)
 const WAVE_B := 33.3
@@ -104,9 +104,9 @@ func on_ready() -> void:
 	_snd_rng.seed = hash(String(e.name)) ^ 0x51ee9
 	_sleep_sync = randf() * SLEEP_SYNC
 	_seen_from = Engine.get_physics_frames() + BOOT_STEPS
-	# przelatuje przez szpary w kładkach (warstwa 16, level.gd LAYER_PLATFORM): widzi przez nie (`_sees` bada tylko teren), więc musi też przez nie
+	# przelatuje przez szpary w kładkach (warstwa 16, layers.gd PLATFORM): widzi przez nie (`_sees` bada tylko teren), więc musi też przez nie
 	# dolecieć — inaczej rój z dachu strażnicy utykał na podeście nad graczem
-	e.set_collision_mask_value(PLATFORM_LAYER_BIT, false)
+	e.set_collision_mask_value(Layers.PLATFORM_BIT, false)
 
 ## Numer miejsca na szkle z nazwy węzła (level.gd numeruje ćmy po kolei): ten sam u każdego gracza.
 func seat_no() -> int:
@@ -565,11 +565,11 @@ func _loot_at(lv: Node) -> Vector2:
 		return space.intersect_ray(q).is_empty()
 	var ground := INF                                                 # w skoku: grunt pod nim, także gdy środkiem ciała wystaje za krawędź
 	for dx: float in [0.0, -4.0, 4.0]:
-		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(dx, -6.0), near.global_position + Vector2(dx, 200.0), 1 | 16))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(near.global_position + Vector2(dx, -6.0), near.global_position + Vector2(dx, 200.0), Layers.FLOOR))
 		if not hit.is_empty(): ground = minf(ground, (hit["position"] as Vector2).y)
 	var chest := Vector2(near.global_position.x, ground if is_finite(ground) else near.global_position.y) + Vector2(0.0, -10.0)
 	var walls := func(x: float) -> bool: return clear.call(chest, chest + Vector2(x, 0.0), 1) and clear.call(chest + Vector2(0.0, -6.0), chest + Vector2(x, -6.0), 1)          # druga wysokość jak w `pickup.gd: _unstick`
-	var floor_at := func(x: float) -> bool: return not clear.call(chest + Vector2(x, 0.0), chest + Vector2(x, 11.0 + LOOT_STEP), 1 | 16)
+	var floor_at := func(x: float) -> bool: return not clear.call(chest + Vector2(x, 0.0), chest + Vector2(x, 11.0 + LOOT_STEP), Layers.FLOOR)
 	var toss: float = Pickup.toss(lv.next_item()).x * LOOT_AIR
 	var side := signf(toss) if toss != 0.0 else 1.0
 	var reach := LOOT_SIDE + absf(toss)

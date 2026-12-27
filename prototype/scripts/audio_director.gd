@@ -42,6 +42,7 @@ signal caption(text: String, pos: Vector2, priority: int)
 ## Początek wyjścia z gry (przycisk Quit, zamknięcie okna, koniec testu) — main.gd domyka wtedy dziennik misji w toku.
 signal quitting
 
+const Layers := preload("res://scripts/layers.gd")
 const Surfaces := preload("res://scripts/surfaces.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Manifest := preload("res://scripts/audio_manifest.gd")
@@ -73,8 +74,7 @@ const WEATHER_UNDER_HZ := 400.0       ## pod ziemią pogoda słychać jak przez 
 const BUS_OCCLUDED := BUS_OCC_HEAVY
 const OCC_BUSES := [BUS_OCC_LIGHT, BUS_OCC_HEAVY, BUS_OCC_BLOCKED]
 
-## Warstwa kolizji ścian (World w main.tscn ustawia collision_layer = 1) i cała szyba okna (window_glass.gd SOUND_LAYER = 256).
-const OCCLUSION_MASK := 1 | 256
+## Warstwa kolizji ścian (World w main.tscn ustawia collision_layer = 1) i cała szyba okna (layers.gd SOUND).
 ## Siatka kwantowania pozycji w cache'u przeszkód (jeden raz na klatkę na komórkę).
 const OCCL_CELL := 24.0
 ## Rozstaw bocznych promieni okluzji (px) — „szerokość" ściany, którą dźwięk omija.
@@ -1126,7 +1126,7 @@ func occlusion_tier(from: Vector2) -> int:
 			var space := world.direct_space_state
 			for off in [Vector2.ZERO, side, -side]:
 				var q := PhysicsRayQueryParameters2D.create(from + off, to)
-				q.collision_mask = OCCLUSION_MASK
+				q.collision_mask = Layers.OCCLUSION
 				q.hit_from_inside = false
 				if not Sight.first_hit(space, q).is_empty():             # przez dziurę w deskach słychać jak przez stłuczone okno
 					tier += 1
@@ -1312,7 +1312,7 @@ func _probe_environment() -> void:
 		var a := TAU * float(i) / float(n)
 		var q := PhysicsRayQueryParameters2D.create(_listener_pos,
 			_listener_pos + Vector2.from_angle(a) * reach)
-		q.collision_mask = OCCLUSION_MASK
+		q.collision_mask = Layers.OCCLUSION
 		var r := space.intersect_ray(q)
 		if r.is_empty():
 			dsum += reach

@@ -20,6 +20,7 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
 - Grafikę i audio generują skrypty Pythona w `prototype/tools/` — edytuj generatory, nie wynikowe pliki.
 - Autoloady i `static var` przeżywają koniec sesji (scena ładuje się od nowa, one nie). Stan, który dochodzi z sieci albo zmienia się w misji, zeruj
   w `reset_session()` autoloadu; woła go `main.gd` `_reset_autoloads`, a pilnuje `test_session_reset.gd`.
+- Maski i warstwy fizyki bierz z `prototype/scripts/layers.gd` (`Layers.FLOOR`, `Layers.WALL`…), nie z liczb.
 - Gameplay w sieci rozstrzyga serwer (pociski, obrażenia); klient robi predykcję i rysuje. Nie dodawaj logiki bez walidacji serwera.
 - Zmieniasz mechanikę → zaktualizuj `README.md` / `GDD.md` / `WEAPONS.md`, jeśli ją opisują. PR, który zmienia grę, podbija `config/version`
   w `prototype/project.godot` i dopisuje wiersz do `CHANGELOG.md` (tytuł = tytuł PR-a).
@@ -67,6 +68,7 @@ godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogow
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_boot_scripts.gd  # zwykły start nie wczytuje testów ani scripts/dev/ (1.7.1115)
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
+godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
 godot --headless --path prototype -s tools/test_proportions.gd  # hitboxy kontra modele, meble i znajdźki w…

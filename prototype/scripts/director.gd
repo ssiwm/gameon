@@ -12,6 +12,7 @@ extends Node
 ##   • wysyła napięcie klientom — dread.gd skaluje nim straszaki (fałszywe odgłosy, migotanie).
 ## Częstość skaluje Difficulty „dread" (łatwo ×0,6, trudno ×1,5). Wszystko serwerowe; klienci tylko czytają `tension`.
 
+const Layers := preload("res://scripts/layers.gd")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const Pack := preload("res://scripts/enemy_pack.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -410,7 +411,7 @@ func _pick_spot(lvl: Node, near: Vector2, humans: Array, kinds: Array = []) -> V
 			continue
 		var visible := false
 		for p in humans:
-			var q := PhysicsRayQueryParameters2D.create(p.global_position + Vector2(0, -9), pt + Vector2(0, -8), 1)
+			var q := PhysicsRayQueryParameters2D.create(p.global_position + Vector2(0, -9), pt + Vector2(0, -8), Layers.WORLD)
 			if space.intersect_ray(q).is_empty() and p.global_position.distance_to(pt) < 460.0:
 				visible = true
 				break
@@ -563,7 +564,7 @@ func _seen_or_close(e: Node2D, humans: Array) -> bool:
 		if d < SPAWN_DIST_MIN:
 			return true
 		if d < 460.0:
-			var q := PhysicsRayQueryParameters2D.create(p.global_position + Vector2(0, -9), e.global_position + Vector2(0, -8), 1)
+			var q := PhysicsRayQueryParameters2D.create(p.global_position + Vector2(0, -9), e.global_position + Vector2(0, -8), Layers.WORLD)
 			if space.intersect_ray(q).is_empty():
 				return true
 	return false

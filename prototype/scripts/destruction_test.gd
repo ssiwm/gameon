@@ -56,6 +56,7 @@ extends "res://scripts/stalker_test.gd"
 ##     pazury), wyważone na starcie (wolne, bez desek), reset i punkt kontrolny bossa; szarże Wołka i Rzeźnika, Stalker na jedynej drodze.
 ## Mapa 1.2 (ma zamurowane przejście), reszta świata wyciszona jak w stalker_test.gd. Wynik: linie [DESTRUCTION-TEST] i kod wyjścia.
 
+const Layers := preload("res://scripts/layers.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 const DamageMask := preload("res://scripts/damage_mask.gd")
 const Level3D := preload("res://scripts/level3d.gd")
@@ -483,7 +484,7 @@ func _crates() -> void:
 	c.reset_enemy()
 	await _frames(0.1)
 	check("skrzynia po wipe'ie: wraca cała (%.0f HP, widoczna, kolizja)" % float(c.hp),
-		not c.exploded and c.visible and c.collision_layer == Prop.LAYER and float(c.hp) == Prop.CRATE_HP)
+		not c.exploded and c.visible and c.collision_layer == Layers.OBJECT and float(c.hp) == Prop.CRATE_HP)
 	c.queue_free()
 	# łup: 40 skrzyń z ustalonym ziarnem losowania
 	seed(87)
@@ -532,7 +533,7 @@ func _crates() -> void:
 	barrel.reset_enemy()
 	await _frames(0.1)
 	check("wrak beczki po wipe'ie: cała beczka wraca (bez wraku, widoczna, kolizja)",
-		not barrel.exploded and not barrel.wreck and barrel.visible and barrel.collision_layer == Prop.LAYER)
+		not barrel.exploded and not barrel.wreck and barrel.visible and barrel.collision_layer == Layers.OBJECT)
 	for x in [barrel, near, far]:
 		x.queue_free()
 	# wrak na podłożu: beczka 40 px nad graczem (bez wybuchu — `_gone` jak u dołączającego bez punktu); gracz nie jest w masce podłoża
@@ -1423,7 +1424,7 @@ func _body_blocked(feet: Vector2, size: Vector2) -> bool:
 	var q := PhysicsShapeQueryParameters2D.new()
 	q.shape = sh
 	q.transform = Transform2D(0.0, feet + Vector2(0.0, -size.y * 0.5 - 0.5))
-	q.collision_mask = level.LAYER_SOLID
+	q.collision_mask = Layers.WORLD
 	return not level.get_world_2d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 func _doors() -> void:

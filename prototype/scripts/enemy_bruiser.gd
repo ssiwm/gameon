@@ -27,6 +27,7 @@ const CHARGE_START := 0.35           ## ułamek prędkości szarży na starcie r
 const SKID_FLOOR := 28.0             ## px w dół od stóp: dalej przepaść — poślizg staje na krawędzi zamiast z niej zjechać
 const GRAB_ARRIVE := 0.5             ## px: tak blisko miejsca chwytu podejście (stan 6) się kończy — dłonie trafiają w środek skrzyni
 const CHARGE_DUCK := 0.8             ## szarża wchodzi pod strop najwyżej tak niski względem modelu (`tall_need`); niżej — uderza w belkę (CLEARANCE_PLAN.md D2)
+const Layers := preload("res://scripts/layers.gd")
 const Nav := preload("res://scripts/nav.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const EnemyFx := preload("res://scripts/enemy_fx.gd")
@@ -386,7 +387,7 @@ func _floor_ahead(dir: float) -> bool:
 	if dir == 0.0:
 		return true
 	var top: Vector2 = e.global_position + Vector2(dir * ((e._def["size"] as Vector2).x * 0.5 + 4.0), -4.0)
-	var q := PhysicsRayQueryParameters2D.create(top, top + Vector2(0, SKID_FLOOR), 1 | (1 << (e.PLATFORM_BIT - 1)))
+	var q := PhysicsRayQueryParameters2D.create(top, top + Vector2(0, SKID_FLOOR), Layers.FLOOR)
 	return not e.get_world_2d().direct_space_state.intersect_ray(q).is_empty()
 
 ## Ogłuszenie albo zachwianie (stan 4) na `t` s; ostatnie `charge.recover` s to otrząśnięcie.
@@ -515,7 +516,7 @@ func _run_clear(dir: float, dist: float) -> bool:
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
 	var run := minf(dist, _c("max", RUN_CHECK_MAX))
 	var from: Vector2 = e.global_position + Vector2(0, -10)
-	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from + Vector2(dir * run, 0), 1 | 128))
+	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from + Vector2(dir * run, 0), Layers.WALL))
 	if not hit.is_empty():
 		var col := hit["collider"] as Node
 		if col == null or not charge_through(col.get_parent()):
@@ -529,7 +530,7 @@ func _run_clear(dir: float, dist: float) -> bool:
 	var x := RUN_FLOOR_STEP
 	while x <= run:
 		var top: Vector2 = e.global_position + Vector2(dir * x, -4.0)
-		var fq := PhysicsRayQueryParameters2D.create(top, top + Vector2(0, RUN_FLOOR_DEPTH), 1 | (1 << (e.PLATFORM_BIT - 1)))
+		var fq := PhysicsRayQueryParameters2D.create(top, top + Vector2(0, RUN_FLOOR_DEPTH), Layers.FLOOR)
 		if space.intersect_ray(fq).is_empty():
 			return false
 		x += RUN_FLOOR_STEP
@@ -822,7 +823,7 @@ func server_facing() -> bool:
 func _throw_clear(target: Node2D, boulder: bool) -> bool:
 	var space: PhysicsDirectSpaceState2D = e.get_world_2d().direct_space_state
 	var aim: Vector2 = target.global_position + Vector2(0, -10.0)
-	if space.intersect_ray(PhysicsRayQueryParameters2D.create(e.global_position + Vector2(0, -26.0), aim, 1)).is_empty():
+	if space.intersect_ray(PhysicsRayQueryParameters2D.create(e.global_position + Vector2(0, -26.0), aim, Layers.WORLD)).is_empty():
 		return true
 	var dx: float = target.global_position.x - e.global_position.x
 	var from := _throw_from(signf(dx) if absf(dx) > 1.0 else e._facing, boulder)
@@ -838,7 +839,7 @@ func _throw_from(dir: float, boulder := false) -> Vector2:
 	var off: Vector2 = (g.get("rock" if boulder else "crate", Vector2(10.0, -26.0)) as Vector2) if not g.is_empty() else Vector2(10.0, -26.0)
 	var hand: Vector2 = e.global_position + Vector2(dir * off.x, off.y)
 	var axis: Vector2 = e.global_position + Vector2(0.0, off.y)
-	var q := PhysicsRayQueryParameters2D.create(axis, hand + Vector2(dir * 2.0, 0.0), 1)
+	var q := PhysicsRayQueryParameters2D.create(axis, hand + Vector2(dir * 2.0, 0.0), Layers.WORLD)
 	return hand if e.get_world_2d().direct_space_state.intersect_ray(q).is_empty() else mid
 
 ## Łuk z `from` w `aim`: [prędkość początkowa, czas lotu]. Głaz leci szybciej i płaściej niż skrzynia; rzut pionowy dostaje więcej czasu lotu
@@ -855,7 +856,7 @@ func _arc_clear(from: Vector2, vel: Vector2, t: float) -> bool:
 	for i in range(1, ARC_STEPS + 1):
 		var s := t * float(i) / float(ARC_STEPS)
 		var p: Vector2 = from + vel * s + Vector2(0.0, 0.5 * THROW_GRAV * s * s)
-		if not space.intersect_ray(PhysicsRayQueryParameters2D.create(prev, p, 1)).is_empty():
+		if not space.intersect_ray(PhysicsRayQueryParameters2D.create(prev, p, Layers.WORLD)).is_empty():
 			return false
 		prev = p
 	return true

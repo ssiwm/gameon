@@ -12,6 +12,7 @@ extends Node2D
 ## przesuwany obszar: szybki bełt czy szyna nie przeskoczą cienkiej ściany ani
 ## wąskiego wroga niezależnie od klatkażu.
 
+const Layers := preload("res://scripts/layers.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -22,8 +23,8 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 
-const MASK_AUTH := Combat.LAYER_WORLD | Combat.LAYER_PLAYER | Combat.LAYER_TARGET
-const MASK_COSMETIC := Combat.LAYER_WORLD | Combat.LAYER_TARGET
+const MASK_AUTH := Layers.WORLD | Layers.PLAYER | Layers.SHOT_TARGET
+const MASK_COSMETIC := Layers.WORLD | Layers.SHOT_TARGET
 const HOMING_DELAY := 0.12          ## s lotu prosto, zanim rakieta zacznie skręcać
 const EVASIVE_KINDS := ["skoczek", "podsluchacz"]    ## cele „trudne do trafienia" — naprowadzanie (FALCON-6) wybiera je w pierwszej kolejności (Ćma od 1.7.444 nie jest celem pocisków)
 const EVASIVE_BONUS := 40.0
@@ -449,7 +450,7 @@ func _check_origin() -> void:
 	var space := get_world_2d().direct_space_state
 	var pq := PhysicsPointQueryParameters2D.new()
 	pq.position = global_position
-	pq.collision_mask = Combat.LAYER_WORLD | Combat.LAYER_TARGET
+	pq.collision_mask = Layers.WORLD | Layers.SHOT_TARGET
 	pq.collide_with_areas = true
 	var ex: Array[RID] = _skip.duplicate()
 	if grip != Vector2.INF and authoritative and lag > 0.0:
@@ -486,7 +487,7 @@ func _check_grip() -> bool:
 		rewound = LagComp.rewound_rids()
 	var cur := grip
 	for _i in MAX_SEGMENTS:
-		var q := PhysicsRayQueryParameters2D.create(cur, to, Combat.LAYER_TARGET)
+		var q := PhysicsRayQueryParameters2D.create(cur, to, Layers.SHOT_TARGET)
 		q.collide_with_areas = true
 		q.hit_from_inside = true
 		var ex: Array[RID] = _skip.duplicate()

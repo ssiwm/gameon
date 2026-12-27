@@ -16,16 +16,13 @@ extends RefCounted
 ##   pull     linka (ulepszenie SINEW-6): px/s, z jaką trafiony wróg leci ku strzelcowi
 ##   execute  ułamek HP, poniżej którego cios białą bronią zabija na miejscu (ulepszenie maczety)
 
+const Layers := preload("res://scripts/layers.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Sight := preload("res://scripts/sight.gd")
-const LAYER_WORLD := 1
-const LAYER_PLAYER := 2
-const LAYER_SUPPORT := 1 << 10    ## stemple: cele pocisków poza maskami ruchu postaci
-const LAYER_TARGET := 4 | 32 | LAYER_SUPPORT      ## wrogowie, gniazda, boss, Stalker (4), obiekty (32) i stemple
 
 ## Obrażenia wybuchu rosną do środka: na brzegu zostaje ta część.
 const BLAST_EDGE := 0.5
@@ -138,7 +135,7 @@ static func trace(space: PhysicsDirectSpaceState2D, from: Vector2, dir: Vector2,
 		comp_rids = LagComp.rewound_rids()
 	while left > 0.5 and guard < 64:
 		guard += 1
-		var q := PhysicsRayQueryParameters2D.create(cur, cur + dir * left, LAYER_WORLD | LAYER_TARGET)
+		var q := PhysicsRayQueryParameters2D.create(cur, cur + dir * left, Layers.WORLD | Layers.SHOT_TARGET)
 		q.collide_with_areas = true                               # strefy trafień wrogów (hurtbox.gd) — wyższe niż ciała ruchu
 		if comp:
 			var all_ex: Array[RID] = ex.duplicate()
@@ -205,7 +202,7 @@ static func _wall_depth(space: PhysicsDirectSpaceState2D, enter: Vector2, dir: V
 	var step := 2.0
 	var d := step
 	while d <= limit:
-		var q := PhysicsRayQueryParameters2D.create(enter + dir * d, enter + dir * (d + step), LAYER_WORLD)
+		var q := PhysicsRayQueryParameters2D.create(enter + dir * d, enter + dir * (d + step), Layers.WORLD)
 		q.hit_from_inside = true
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
@@ -221,7 +218,7 @@ static func center_of(n: Node2D) -> Vector2:
 
 ## Czy między dwoma punktami nie ma ściany (ciosy i płomień nie sięgają przez mur).
 static func clear_line(space: PhysicsDirectSpaceState2D, a: Vector2, b: Vector2) -> bool:
-	var q := PhysicsRayQueryParameters2D.create(a, b, LAYER_WORLD)
+	var q := PhysicsRayQueryParameters2D.create(a, b, Layers.WORLD)
 	return space.intersect_ray(q).is_empty()
 
 ## Cele w stożku (cios, płomień): w zasięgu `reach`, w kącie ±half_deg od `dir`, w linii wzroku.

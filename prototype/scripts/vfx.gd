@@ -7,12 +7,11 @@ extends RefCounted
 ## zderzają się ze sobą ani z postaciami; liczba jest ograniczona, najstarsze
 ## znikają pierwsze.
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const GibArt := preload("res://scripts/gib_art.gd")
 
-const DEBRIS_LAYER := 64
-const DEBRIS_MASK := 1 | 16
 const MAX_DEBRIS := 140
 const DEBRIS_LIFE := 9.0
 const MAX_DECALS := 260
@@ -196,8 +195,8 @@ static func debris(parent: Node, pos: Vector2, vel: Vector2, size: Vector2, colo
 	if parent == null or not parent.is_inside_tree():
 		return null
 	var b := RigidBody2D.new()
-	b.collision_layer = DEBRIS_LAYER
-	b.collision_mask = DEBRIS_MASK
+	b.collision_layer = Layers.DEBRIS
+	b.collision_mask = Layers.FLOOR
 	b.gravity_scale = 1.0
 	b.linear_velocity = vel
 	b.angular_velocity = randf_range(-spin, spin)
@@ -345,7 +344,7 @@ static func splat(parent: Node, pos: Vector2, radius: float) -> void:
 	if lvl == null or not lvl.has_method("add_decal"):
 		return
 	var space := (lvl as Node2D).get_world_2d().direct_space_state
-	var q := PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), 1 | 16)
+	var q := PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), Layers.FLOOR)
 	var hit := space.intersect_ray(q)
 	if hit.is_empty():
 		return
@@ -358,7 +357,7 @@ static func acid_pool(parent: Node, pos: Vector2, radius: float) -> void:
 	if parent == null or not parent.is_inside_tree() or view3d == null or not is_instance_valid(view3d):
 		return
 	var space := (parent as Node2D).get_world_2d().direct_space_state
-	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), 1 | 16))
+	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 40), Layers.FLOOR))
 	if not hit.is_empty():
 		view3d.call("mirror_blood", hit["position"], radius, true)
 

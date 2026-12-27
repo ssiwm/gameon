@@ -32,6 +32,7 @@ extends CharacterBody2D
 ## się z tym, co Stalker robi w tej klatce. Przejście woła `_enter_state`. Klient dostaje stan, czas w stanie i rosnące liczniki
 ## zdarzeń (`hit_seq`, `lit_seq`, `bait_seq`, `smash_seq`) w `_sync` — kontrakt widoku i sieci z ST0.2.
 
+const Layers := preload("res://scripts/layers.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
@@ -75,7 +76,6 @@ const CLOSE_CALL_GAP := 5.0    ## s: seria pudeł w jednego gracza to jedna ucie
 const LUNGE := 16.0
 const LUNGE_DY := 20.0          ## px: wypad tylko do celu na tym samym poziomie
 const LUNGE_GAP := 4.0          ## px: zatrzymuje się tyle przed celem
-const WALL_MASK := 1            ## Combat.LAYER_WORLD — wypad nie przechodzi przez ścianę ani deski
 ## Cios przerwany przez Q (GATE0_PLAN.md E1 S2): tyle s cofa się i nie zaczyna nowej zapowiedzi.
 const BAIT_RETREAT := 1.0
 ## Cel ucieka (ST3.2): w dziennikach gracz odbiegał w zapowiedzi ok. 52 px przy zasięgu 36 px, więc większość zamachów nie miała szans i tylko
@@ -1479,7 +1479,7 @@ func _lunge(pp: Node2D) -> void:
 	var dir := signf(d.x)
 	var to_x := global_position.x + dir * minf(reach, absf(d.x) - LUNGE_GAP)
 	var eye := Vector2(0.0, -15.0)
-	var q := PhysicsRayQueryParameters2D.create(global_position + eye, Vector2(to_x, global_position.y) + eye, WALL_MASK)
+	var q := PhysicsRayQueryParameters2D.create(global_position + eye, Vector2(to_x, global_position.y) + eye, Layers.WORLD)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		to_x = float((hit["position"] as Vector2).x) - dir * 8.0

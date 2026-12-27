@@ -11,6 +11,7 @@ extends RigidBody2D
 ## W grupie „enemies": pociski (projectile.gd), reset po wipe i po misji obejmują
 ## obiekty bez osobnego kodu; is_threat = false, więc boty do nich nie strzelają.
 
+const Layers := preload("res://scripts/layers.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
@@ -22,7 +23,6 @@ const SessionLog := preload("res://scripts/session_log.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 
-const LAYER := 32
 const IMPACT_SPEED := 150.0       ## px/s — szybciej = łoskot (hałas)
 const N_IMPACT := 4.0
 const BARREL_HP := 30.0
@@ -66,8 +66,8 @@ var _throw_vel := Vector2.ZERO
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("props")
-	collision_layer = LAYER
-	collision_mask = 1 | 16 | LAYER
+	collision_layer = Layers.OBJECT
+	collision_mask = Layers.FLOOR | Layers.OBJECT
 	mass = 4.0 if kind == "crate" else 3.0
 	hp = max_hp()
 	var mat := PhysicsMaterial.new()
@@ -111,7 +111,7 @@ func reset_enemy() -> void:
 	freeze = not NoiseMgr.is_server()
 	_remote_pos = _home
 	_remote_rot = 0.0
-	set_deferred("collision_layer", LAYER)
+	set_deferred("collision_layer", Layers.OBJECT)
 	if NoiseMgr.is_server() and NoiseMgr.has_network():
 		_reset_rpc.rpc()
 
@@ -124,7 +124,7 @@ func _reset_rpc() -> void:
 	rotation = 0.0
 	_remote_pos = _home
 	_remote_rot = 0.0
-	collision_layer = LAYER
+	collision_layer = Layers.OBJECT
 
 ## Serwer: ciało zostaje przeniesione do `pos` i wystrzelone z prędkością `vel` (przez _integrate_forces).
 func throw_to(pos: Vector2, vel: Vector2) -> void:
@@ -406,7 +406,7 @@ func _gone(at := Vector2.INF) -> void:
 
 ## Podłoże (grunt albo kładka) pod punktem `p`, do 20 kafli niżej; bez podłoża — sam punkt.
 func _floor_below(p: Vector2) -> Vector2:
-	var q := PhysicsRayQueryParameters2D.create(p + Vector2(0, -4), p + Vector2(0, 320), 1 | 16)
+	var q := PhysicsRayQueryParameters2D.create(p + Vector2(0, -4), p + Vector2(0, 320), Layers.FLOOR)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)
 	return hit["position"] if not hit.is_empty() else p
 

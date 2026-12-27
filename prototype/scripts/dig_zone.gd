@@ -35,6 +35,7 @@ extends Node2D
 ## stron. Bez znajdziek, budzenia i taśmy: nagrodą jest krótsza droga, a objazd bez kopania zostaje (--maptest). Przebity, gdy ktoś przejdzie
 ## przez prostokąt strefy na drugą stronę (`_tick_plug`): napis u wszystkich, znak ZAWAŁ na rzucie mapy gaśnie, dziennik `dig_plug`.
 
+const Layers := preload("res://scripts/layers.gd")
 const Mats := preload("res://scripts/dig_materials.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -54,7 +55,6 @@ const CELL := 4.0                     ## px komórki
 const PER_TILE := 4                   ## komórek na bok kafla
 const ISO := 128                      ## próg bryły (gęstość >= ISO = skała)
 const CHUNK := 16                     ## komórek na bok fragmentu kolizji i siatki
-const LAYER_WORLD := 1
 const SOFT := 4.0                     ## px: pasmo gęstości wokół brzegu wyrwy (= komórka, więc interpolacja konturu trafia dokładnie w kształt)
 ## Wyrwy ciosu: prostokąty liczone od postaci (nie od punktu trafienia) i wyrównane do siatki komórek — brzegi leżą na liniach siatki,
 ## więc kontur ma ostre rogi bez faz, a dno tunelu nie wędruje w górę ani w dół od ciosu do ciosu. Kształt idzie za kierunkiem ciosu, tak
@@ -387,7 +387,7 @@ func setup(def: Array, solid_at: Callable, zone_solid: Callable) -> void:
 	for ci in _ccx * _ccy:
 		var body := StaticBody2D.new()
 		body.name = "Chunk%d" % ci
-		body.collision_layer = LAYER_WORLD
+		body.collision_layer = Layers.WORLD
 		body.collision_mask = 0
 		var cs := CollisionShape2D.new()
 		var sh := ConcavePolygonShape2D.new()
@@ -603,7 +603,7 @@ const PROP_NOISE_PER_S := 0.8          ## Uwaga na sekundę klinowania (młotek)
 const PROP_REACH_X := 14.0             ## px: serwer przyjmuje pracę, póki gracz stoi tak blisko miejsca stempla
 const PROP_DUO := 1.6                  ## G4: dwie osoby przy tym samym stemplu klinują go tyle razy szybciej (co-op pod trzeszczącym stropem)
 ## G4: stempel gracza da się wybić — kula, śrut, kilof albo wybuch (materiał PROP_MAT z breakable.gd, jak stempel mapy, support_beam.gd).
-## Ciało stempla (`PropBody`: warstwa Combat.LAYER_SUPPORT, grupy „shootables” i „dig_props”) ma tylko serwer; postacie przechodzą przed
+## Ciało stempla (`PropBody`: warstwa Layers.SUPPORT, grupy „shootables” i „dig_props”) ma tylko serwer; postacie przechodzą przed
 ## nim. Przęsło, które wybity stempel trzymał, siada po KNOCK_WARN s (jak level.gd CAVE_DELAY), nie po pełnym `warn` materiału — plan na
 ## budzenie K3: „podeprzyj galerię, odejdź, a gdy coś wyjdzie, wybij stempel”, a w ucieczce: zasyp wykop za sobą (DIG_FUN_PLAN.md G4).
 const PROP_MAT := "support"
@@ -894,7 +894,7 @@ func _sync_prop_bodies() -> void:
 		b.zone = self
 		b.at = pr
 		b.name = "Prop%d" % _prop_bodies.size()
-		b.collision_layer = Combat.LAYER_SUPPORT
+		b.collision_layer = Layers.SUPPORT
 		b.collision_mask = 0
 		b.add_to_group("shootables")
 		b.add_to_group("dig_props")
@@ -1657,7 +1657,7 @@ func bite_preview(space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector
 	if _rock_in(full, tool) < 0:
 		return []
 	var aim := _face_point(full, origin, dir, reach)
-	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(origin, origin + dir * reach, LAYER_WORLD))
+	var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(origin, origin + dir * reach, Layers.WORLD))
 	if not hit.is_empty() and hit["collider"] is Node and (hit["collider"] as Node).get_parent() == self:
 		aim = hit["position"]
 	return [full, aim, bite_rect(full, dir, aim, tool)]

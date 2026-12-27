@@ -14,6 +14,7 @@ extends Node
 ## Promień i płomień nie mają RPC na tyknięcie: serwer czyta zreplikowane `w_firing`,
 ## `aim_dir` i pozycję gracza (50 ms) i sam liczy obrażenia.
 
+const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Combat := preload("res://scripts/combat.gd")
@@ -54,7 +55,7 @@ const BRACE_CLIMB := 0.4
 const BRACE_SPREAD := 0.6
 const BRACE_PROBE := [0.45, 0.75, 1.0, 1.4]   ## gdzie wzdłuż broni szukamy krawędzi podparcia (0 = chwyt, 1 = wylot; łoże, wylot i tuż za nim)
 const BRACE_DEPTH := [1.5, 3.0, 4.5, 6.0]   ## px pod linią lufy, w których krawędź jeszcze podpiera broń
-const BRACE_MASK := 1 | 16 | 32             ## bryły, kładki, skrzynie i beczki (prop.gd)
+const BRACE_MASK := Layers.FLOOR | Layers.OBJECT             ## bryły, kładki, skrzynie i beczki (prop.gd)
 ## Gorąca lufa (§5.5, etap 3b, od 1.7.325; też tylko w obsłudze realistycznej): temperatura z WeaponDef.barrel_heat, stygnie z pełnej w 45 s.
 const BARREL_COOL := 1.0 / 45.0
 const HOT_SPREAD := 0.4           ## rozrzut (bazowy + dodatkowy) × (1 + 0,4·t²) — czuć dopiero przy długim ogniu
@@ -727,7 +728,7 @@ func muzzle_pos(dir: Vector2, d: WeaponDef) -> Vector2:
 	var tip: Vector2 = ht[1]
 	if not player.is_inside_tree():
 		return tip
-	var q := PhysicsRayQueryParameters2D.create(hand, tip, Combat.LAYER_WORLD)
+	var q := PhysicsRayQueryParameters2D.create(hand, tip, Layers.WORLD)
 	var hit := player.get_world_2d().direct_space_state.intersect_ray(q)
 	if not hit.is_empty():
 		return hit["position"] - dir * 1.0
@@ -1441,10 +1442,10 @@ func _drop_fire_patch(d: WeaponDef, space: PhysicsDirectSpaceState2D, origin: Ve
 	if lvl == null or not lvl.has_method("spawn_fire_patch"):
 		return
 	var tip := origin + dir * d.range_px * 0.9
-	var wall := space.intersect_ray(PhysicsRayQueryParameters2D.create(origin, tip, 1))
+	var wall := space.intersect_ray(PhysicsRayQueryParameters2D.create(origin, tip, Layers.WORLD))
 	if not wall.is_empty():
 		tip = (wall["position"] as Vector2) - dir * 4.0
-	var floor_hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(tip, tip + Vector2(0.0, FIRE_DROP_MAX), 1 | 16))
+	var floor_hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(tip, tip + Vector2(0.0, FIRE_DROP_MAX), Layers.FLOOR))
 	if floor_hit.is_empty():
 		return
 	lvl.spawn_fire_patch((floor_hit["position"] as Vector2) + Vector2(0.0, -1.0), d.id, player.player_id, d.patch_life)
@@ -1841,7 +1842,7 @@ func _server_melee(origin: Vector2, dir: Vector2, w: int, shooter: int, e: float
 				hit_any = true
 				break
 	if not hit_any:
-		var q := PhysicsRayQueryParameters2D.create(origin, origin + dir * d.reach, Combat.LAYER_WORLD)
+		var q := PhysicsRayQueryParameters2D.create(origin, origin + dir * d.reach, Layers.WORLD)
 		var wall := space.intersect_ray(q)
 		if not wall.is_empty():
 			Arsenal.broadcast_hit(wall["position"], -dir, Arsenal.Mat.METAL, false, dmg >= 50.0)

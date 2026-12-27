@@ -46,6 +46,19 @@ window/size/window_height_override=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="keep"
 
+[layer_names]
+
+2d_physics/layer_1="WORLD"
+2d_physics/layer_2="PLAYER"
+2d_physics/layer_3="ENEMY"
+2d_physics/layer_5="PLATFORM"
+2d_physics/layer_6="OBJECT"
+2d_physics/layer_7="DEBRIS"
+2d_physics/layer_8="MOVE_ONLY"
+2d_physics/layer_9="SOUND"
+2d_physics/layer_10="FIRE"
+2d_physics/layer_11="SUPPORT"
+
 [rendering]
 
 renderer/rendering_method="forward_plus"
