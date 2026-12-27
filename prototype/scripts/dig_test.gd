@@ -1561,7 +1561,7 @@ func _tunnel() -> void:
 	info("  dno tunelu względem wejścia (x:dy): %s" % " ".join(prof))
 	var v3: Node = Vfx.view3d
 	if v3 != null and is_instance_valid(v3):                  # pył w wykopie (P2a): seria ciosów zostawia gęstą bryłę mgły
-		var dust: Array = v3.get("_dig_dust")
+		var dust: Array = v3.dig3d._dig_dust
 		var dmax := 0.0
 		for e in dust:
 			dmax = maxf(dmax, float(e["d"]))
@@ -1833,30 +1833,30 @@ func _acoustics() -> void:
 		info("%s: strop %s, na wierzchu %s, kapanie %s (%s), pogłos wet %.2f room %.2f damp %.2f" % [z.name, res[z]["roof"], res[z]["open"],
 			str(sp), mat_top, res[z]["rev"][0], res[z]["rev"][1], res[z]["rev"][2]])
 		var v3: Node = Vfx.view3d
-		if z == rock and v3 != null and is_instance_valid(v3):    # w oknie: krople ze stropu tunelu spadają i pluskają (view3d.gd `_tick_dig_drips`)
+		if z == rock and v3 != null and is_instance_valid(v3):    # w oknie: krople ze stropu tunelu spadają i pluskają (view3d_dig.gd `_tick_dig_drips`)
 			var fl: bool = player.flashlight
 			var ma: bool = player.mouse_aim
 			player.flashlight = true
 			player.mouse_aim = false
 			_place_player(feet - Vector2(30.0, 1.0))
-			var n0: int = v3.drip_splashes
+			var n0: int = v3.dig3d.drip_splashes
 			var seen := false
 			for _i in 500:                                      # do 10 s
 				player.aim_dir = Vector2.RIGHT
 				await _frames(0.02)
 				var grow: Node3D = null                         # zrzut, gdy kropla przelatuje przez snop
-				for d in v3.get("_drips"):
+				for d in v3.dig3d._drips:
 					if is_instance_valid(d["mi"]) and (d["mi"] as Node3D).visible:
 						seen = true
 						grow = d["mi"] if float(d["y"]) > 0.7 and float(d["y"]) < 1.5 else grow   # w locie przez snop na wysokości głowy
-				if grow != null and int(v3.drip_splashes) > n0:
+				if grow != null and int(v3.dig3d.drip_splashes) > n0:
 					var cam := v3.get("_cam_a") as Camera3D
 					if cam != null:
 						info("kropla na ekranie: %s" % str(cam.unproject_position(grow.global_position)))
 					break
 			await _shot("d5_14_drip", func(_t: float, _dt: float) -> void: player.aim_dir = Vector2.RIGHT, 0.0)
-			check("w oknie kapie ze stropu tunelu w skale: %d miejsc, kropli na dnie %d" % [(v3.get("_drips") as Array).size(), int(v3.drip_splashes) - n0],
-				seen and int(v3.drip_splashes) > n0)
+			check("w oknie kapie ze stropu tunelu w skale: %d miejsc, kropli na dnie %d" % [(v3.dig3d._drips as Array).size(), int(v3.dig3d.drip_splashes) - n0],
+				seen and int(v3.dig3d.drip_splashes) > n0)
 			player.flashlight = fl
 			player.mouse_aim = ma
 		z.reset_to(s0)
@@ -2024,7 +2024,7 @@ func _finds() -> void:
 	info("szyb obok znajdźki %s: stan %d, ściana przy (%.0f, %.0f)" % [f["kind"], int(f["state"]), face.x, face.y])
 	check("szyb obok: znajdźka odkopana do połowy, skaner ją widzi, nic nie wypadło", int(f["state"]) == DigZone.Find.NEAR
 		and face != Vector2.INF and zone.buried_finds(fp, 4.0).has(f) and _items().size() == items0 and zone.finds_out == 0)
-	# błysk w latarce: latarka z szybu na ścianę przy znajdźce — błyska; odwrócona — nie (ta sama droga co view3d.gd `_sync_dig_glints`);
+	# błysk w latarce: latarka z szybu na ścianę przy znajdźce — błyska; odwrócona — nie (ta sama droga co view3d_dig.gd `_sync_dig_glints`);
 	# gracz w szybie 40 px nad ścianą (snop sięga 8 m = 128 px), bez klatki fizyki — nie zdąży spaść
 	var pp0: Vector2 = player.global_position
 	_place_player(Vector2(sx, face.y - 31.0))

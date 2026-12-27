@@ -91,7 +91,7 @@ uniform vec4 wound_3 = vec4(0.0);
 uniform float grime = 0.0;                // 0..1: zużycie stroju — barwna tkanina traci nasycenie i jasność, błoto od butów w górę (GRIME)
 uniform float soil = 0.0;                 // 0..1: urobek na stroju po kopaniu (player.gd `soil`, kopanie P2e) — kurz i grudy na całej postaci
 uniform vec3 soil_col = vec3(0.36, 0.29, 0.21);   // kolor pyłu ostatnio kopanego materiału (dig_materials.gd `dust`)
-uniform float rain_wet = 0.0;             // 0..1: strój przemoczony deszczem (view3d.gd `_sync_wet`, WEATHER_PLAN.md W6) — ciemniejszy i błyszczący
+uniform float rain_wet = 0.0;             // 0..1: strój przemoczony deszczem (view3d_weather.gd `_sync_wet`, WEATHER_PLAN.md W6) — ciemniejszy i błyszczący
 uniform float wade_wet = 0.0;             // 0..1: zamoczenie butów i nogawek od brodzenia w wodzie / bagnie (view3d.gd `_sync_rigs`)
 uniform mat4 head_rest = mat4(1.0);       // układ szkieletu w pozie → poza spoczynkowa głowy (VERTEX jest już po skinningu)
 uniform mat4 neck_rest = mat4(1.0);       // to samo dla szyi
@@ -1772,7 +1772,7 @@ func set_soil(s: float, col: Color) -> void:
 			sm.set_shader_parameter("soil_col", Vector3(col.r, col.g, col.b))
 	_sync_gun_surface()
 
-## Przemoczenie stroju deszczem (view3d.gd `_sync_wet`, WEATHER_PLAN.md W6): 0..1, lokalnie — pod niebem moknie, pod dachem schnie.
+## Przemoczenie stroju deszczem (view3d_weather.gd `_sync_wet`, WEATHER_PLAN.md W6): 0..1, lokalnie — pod niebem moknie, pod dachem schnie.
 func set_rain_wet(w: float) -> void:
 	_rain_wet = clampf(w, 0.0, 1.0)
 	for m in _all_shader_mats():

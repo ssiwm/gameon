@@ -118,7 +118,7 @@ func _late_kinds() -> void:
 	var cold: Array = want.keys().filter(func(k: String) -> bool: return not Enemy3D._scene_cache.has(Enemy3D.DIR + k + ".glb"))
 	var fresh: Array = want.keys().filter(func(k: String) -> bool: return not here.has(k))
 	check("wrogowie, którzy mogą dojść później, wczytani pod planszą (spoza mapy: %s; brak: %s), rozgrzewka posprzątana" % [fresh, cold],
-		cold.is_empty() and fresh.size() >= 2 and view.get("_destr_warm") == null)
+		cold.is_empty() and fresh.size() >= 2 and view.rubble3d._destr_warm == null)
 
 # ---------------------------------------------------------------- stan widoku
 

@@ -472,7 +472,7 @@ func _sets() -> void:
 		ok_sets = ok_sets and st.size() == 2 and Tapes.MEMENTO.has(map_id) and String(Tapes.data(String(st[0]))["map"]) == String(map_id)
 	check("zestawy: 3 mapy po 2 taśmy, każda z nazwą pamiątki", ok_sets and Tapes.SET_MAPS.size() * 2 == Tapes.ORDER.size())
 	var hub: Array = (load("res://scripts/maps/z1_hub.gd") as GDScript).get_script_constant_map().get("HUB_PROPS", [])
-	var art: Dictionary = (load("res://scripts/view3d.gd") as GDScript).get_script_constant_map().get("MEMENTO_ART", {})
+	var art: Dictionary = (load("res://scripts/view3d_hub.gd") as GDScript).get_script_constant_map().get("MEMENTO_ART", {})
 	var maps_on_wall := {}
 	var recorders := 0
 	for hp in hub:

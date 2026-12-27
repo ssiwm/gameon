@@ -186,7 +186,7 @@ static func smoke(parent: Node, pos: Vector2, dir: Vector2) -> void:
 static func chip(parent: Node, pos: Vector2, vel: Vector2, sz: float, color: Color, mat_id: String, bounce := 0.25, spin := 8.0) -> RigidBody2D:
 	var b := debris(parent, pos, vel, Vector2(sz, sz * 0.75), color, bounce, spin)
 	if b != null and view3d != null and is_instance_valid(view3d):
-		view3d.call("mirror_chunk", b, mat_id, sz, randi())
+		view3d.rubble3d.mirror_chunk(b, mat_id, sz, randi())
 	return b
 
 ## Kawałek ciała / łuska: małe RigidBody2D z kolorowym wielokątem.
@@ -320,7 +320,7 @@ static func casing(parent: Node, pos: Vector2, aim: Vector2, big := false) -> vo
 			Audio.play_variant_at("shell", 3, b.global_position, Audio.BUS_WORLD, -24.0 if not big else -20.0),
 		_casing_visual(big) if Sprites.newitem else null)
 	if body != null and view3d != null and is_instance_valid(view3d):
-		view3d.call("mirror_casing", body, big)           # łuska jako walec 3D podążający za ciałem fizycznym
+		view3d.marks3d.mirror_casing(body, big)           # łuska jako walec 3D podążający za ciałem fizycznym
 
 ## Niewypał 40 mm (WRATH-4 przed uzbrojeniem zapalnika, level.gd `_dud_fx_rpc`): granat odbija się od celu do tyłu i w górę, stuka
 ## o podłoże i leży, aż zgaśnie jak inne szczątki (DEBRIS_LIFE). Widok 3D: oliwkowy granat (`mirror_dud`).
@@ -332,7 +332,7 @@ static func dud(parent: Node, pos: Vector2, dir: Vector2) -> void:
 			Audio.play_variant_at("shell", 3, b.global_position, Audio.BUS_WORLD, -14.0, 0.55),
 		_casing_visual(true) if Sprites.newitem else null)
 	if body != null and view3d != null and is_instance_valid(view3d):
-		view3d.call("mirror_dud", body)
+		view3d.marks3d.mirror_dud(body)
 
 # ---------------------------------------------------------------- plamy
 
@@ -486,7 +486,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 		return
 	var out := normal if normal.length() > 0.1 else Vector2.UP
 	if mark and view3d != null and is_instance_valid(view3d) and not (surface in ["water", "mud", "oil"]):
-		view3d.call("mark_hit", pos, out, surface, dir, size)      # ślad po kuli w scenie 3D (ciecze go nie trzymają)
+		view3d.marks3d.mark_hit(pos, out, surface, dir, size)      # ślad po kuli w scenie 3D (ciecze go nie trzymają)
 	var hk := 2 if heavy else 0                                   # śrut i ciężkie pociski: więcej odprysków
 	var now := Time.get_ticks_msec()
 	var snd := now - _impact_snd_ms > (HEAVY_SND_MS if heavy else 45)
@@ -543,7 +543,7 @@ static func impact(parent: Node, pos: Vector2, normal: Vector2, surface: String,
 ## Rykoszet: rysa w miejscu odbicia (beton, skała, blacha; IMPACT_MARKS_PLAN.md E1). Tylko obraz 3D.
 static func graze(pos: Vector2, normal: Vector2, dir: Vector2, surface: String) -> void:
 	if view3d != null and is_instance_valid(view3d) and not (surface in ["water", "mud", "oil"]):
-		view3d.call("mark_hit", pos, normal, surface, dir, 1.0)
+		view3d.marks3d.mark_hit(pos, normal, surface, dir, 1.0)
 
 ## Smuga o zanikającej jasności (tor szyny, promień, trasa kuli). Rysowana bez cieniowania.
 static func streak(parent: Node, a: Vector2, b: Vector2, color: Color, width := 2.0, life := 0.12) -> void:
@@ -588,7 +588,7 @@ static func explosion(parent: Node, pos: Vector2, radius: float, frag := true) -
 		return
 	if view3d != null and is_instance_valid(view3d) and parent is Node2D:
 		# osmalenie na gruncie, ścianach i stropie w zasięgu fali, dziobaki odłamków dalej, żar (IMPACT_MARKS_PLAN.md E2)
-		view3d.call("mark_blast", pos, radius, frag)
+		view3d.marks3d.mark_blast(pos, radius, frag)
 	var k := clampf(radius / 64.0, 0.4, 2.0)
 	Audio.play_variant_at("explosion", 2, pos, Audio.BUS_WORLD, 2.0, 1.0 / maxf(k * 0.5 + 0.55, 0.7))
 	burst(parent, pos, Color(1.0, 0.6, 0.2), int(30.0 * k), 60.0, 220.0 * k, Vector2.UP, 180.0, 200.0, 0.5, Vector2(1.5, 3.0), true)

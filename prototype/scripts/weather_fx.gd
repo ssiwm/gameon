@@ -1,6 +1,6 @@
 extends CanvasLayer
 ## Stan efektów pogody (weather.gd, GDD §10.3 „Radiostacja") i jej dźwięk. Obraz (deszcz, mgła, niebo, księżyc, błysk) składa widok 3D
-## z tego stanu (view3d.gd: `_sync_weather` czyta `_id`, `_k`, `_sky` i `_flash`) — sam węzeł nic nie rysuje.
+## z tego stanu (view3d_weather.gd: `_sync_weather` czyta `_id`, `_k`, `_sky` i `_flash`) — sam węzeł nic nie rysuje.
 ##
 ## Czysta kosmetyka, lokalna: nic tu nie rozstrzyga gameplayu. Otwartość nieba nad lokalnym graczem (nad nim nie ma bryły aż do górnej
 ## krawędzi mapy) i podziemia sterują pętlami deszczu na zewnątrz / pod dachem i tłem miejsca. Burza ma błyskawice: harmonogram wynika z ziarna misji (`Weather.seed`, replikowane razem z pogodą) i zegara misji

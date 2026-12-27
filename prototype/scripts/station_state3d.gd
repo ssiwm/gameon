@@ -1,7 +1,7 @@
 extends RefCounted
 ## Kryjówka pokazuje stan stanowisk bez otwierania kart (WORKSHOP_IMMERSION_PLAN.md R4). Tylko odczyt istniejących danych — `Scrap`
 ## (drużyna, zapis u hosta, replikowany) i `Profile` (lokalny gracz); nic tu nie zmienia gry. Rzeczy stoją na meblach stanowiska
-## (`station_props`, view3d.gd `_sync_station_props`) w miejscach zmierzonych na modelach (wierzch blatu, półka, uchwyt tokarki):
+## (`station_props`, view3d_hub.gd `_sync_station_props`) w miejscach zmierzonych na modelach (wierzch blatu, półka, uchwyt tokarki):
 ## - prasa: pudełka zamówionych partii na blacie (`Scrap.orders`), partie gotowe do odbioru na dolnej półce (`Scrap.deliveries`);
 ## - tokarka: przedmiot w uchwycie kręci się, gdy jest zlecenie (`Scrap.lathe`); każde następne zlecenie to wałek czekający na łożu
 ##   przed konikiem (LATHE_CLARITY_PLAN.md L3, D4) — zajęte pozycje tokarki widać w świecie, także u kolegów;

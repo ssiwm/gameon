@@ -32,7 +32,7 @@ var _seed := 0.0
 func _ready() -> void:
 	add_to_group("fire_patches")
 	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):
-		Vfx.view3d.call("mark_soot", global_position, HALF_W * 2.0)     # sadza na podłodze pod ogniem (IMPACT_MARKS_PLAN.md E3)
+		Vfx.view3d.marks3d.mark_soot(global_position, HALF_W * 2.0)     # sadza na podłodze pod ogniem (IMPACT_MARKS_PLAN.md E3)
 	z_index = 2
 	material = Lights.unshaded()
 	_seed = float(absi(String(name).hash()) % 628) / 100.0

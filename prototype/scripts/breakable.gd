@@ -697,7 +697,7 @@ func crumble() -> void:
 		var sz: float = ch[2]
 		var b := Vfx.debris(parent, ch[0], ch[1], Vector2(sz, sz * 0.75), m["debris"], 0.1, 3.0)
 		if b != null and Vfx.view3d != null and is_instance_valid(Vfx.view3d):
-			Vfx.view3d.call("mirror_chunk", b, mat_id, sz, int(ch[3]))
+			Vfx.view3d.rubble3d.mirror_chunk(b, mat_id, sz, int(ch[3]))
 	for i in int(m["chips"]):
 		var p := Vector2(rc.position.x + randf() * rc.size.x, rc.position.y + randf() * rc.size.y)
 		Vfx.chip(parent, p, Vector2(randf_range(-60.0, 60.0), randf_range(-90.0, -20.0)), 3.0, m["debris"], mat_id)

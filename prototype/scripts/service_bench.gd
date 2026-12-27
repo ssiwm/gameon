@@ -90,7 +90,7 @@ func shot_exposure() -> float:
 	return lerpf(EXPOSURE, STRIP_EXPOSURE, strip_k())
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): zużycie broni wyłączone — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
-## i przygasza tabliczkę (view3d.gd `_sync_dormant`).
+## i przygasza tabliczkę (view3d_hub.gd `_sync_dormant`).
 func dormant() -> bool:
 	return Settings.reliability_mult() <= 0.0
 

@@ -58,7 +58,7 @@ static var _mat: StandardMaterial3D
 static var _under_sh: Shader
 
 ## Wierzch plandeki w punkcie x (m względem węzła stanowiska): co najmniej H, nad wyższym meblem jego wierzch z zapasem,
-## obok niego brezent opada (SAG, zaokrąglony na krawędzi). `spans` — [x0, x1, wysokość, …] mebli w m (`view3d.gd` `_tarp_spans`).
+## obok niego brezent opada (SAG, zaokrąglony na krawędzi). `spans` — [x0, x1, wysokość, …] mebli w m (`view3d_hub.gd` `_tarp_spans`).
 static func top(spans: Array, x: float) -> float:
 	var h := H
 	for s in spans:

@@ -5650,6 +5650,7 @@ func _test_mole_wounds() -> void:
 
 ## Zamiast widoku 3D: kogo zgaszono i jak jasne były obłoki pyłu i okruchów (kolor cząstek jest liniowy).
 class MoleSpy extends Node:
+	var rubble3d: Node = self                       # część widoku od brył (`mirror_chunk`)
 	var put_out: Array = []
 	var bursts := 0
 	var brightest := 0.0

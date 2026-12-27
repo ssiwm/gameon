@@ -605,7 +605,7 @@ func _work_pose() -> void:
 ## Stan stanowisk w świecie (WORKSHOP_IMMERSION_PLAN.md R4, station_state3d.gd): rzeczy na meblach idą za `Scrap` i `Profile` — pudełka
 ## zamówień na prasie, po misji gotowe na półce, po odbiorze nic; przedmiot w tokarce przy zleceniu (i się kręci); słoje wg próbek do 6
 ## i geoda; broń w imadle przy nowej części, po obejrzeniu nic; kartka na szafce przy wolnym slocie. Wszystko za płaszczyzną gry.
-## Bez widoku 3D: stany budowane na pustym korzeniu jak w view3d.gd `_sync_station_props`.
+## Bez widoku 3D: stany budowane na pustym korzeniu jak w view3d_hub.gd `_sync_station_props`.
 func _station_state() -> void:
 	var SS := preload("res://scripts/station_state3d.gd")
 	var st := {}

@@ -738,7 +738,7 @@ func _check_fog() -> void:
 			and em.albedo_texture == (fl.material_override as StandardMaterial3D).albedo_texture and ed.layers == fl.layers, "pas mgły na skraju dna: inny materiał albo inne światła niż dno")
 	root.free()
 	_check(Atmos3D.FOG_VOLUME_SHADER.contains("uniform float open"), "shader mgły bez gęstości pod niebem")
-	var v := (load("res://scripts/view3d.gd") as GDScript).get_script_constant_map()      # dopiero tu: skrypt korzysta z autoloadów
+	var v := (load("res://scripts/view3d_weather.gd") as GDScript).get_script_constant_map()      # dopiero tu: skrypt korzysta z autoloadów
 	for id: String in v["HAZE_K"]:
 		var k := float((v["FOG_OPEN"] as Dictionary).get(id, -1.0))
 		_check(k > 0.0 and k <= 1.0, "pogoda %s: gęstość mgły pod niebem %.2f" % [id, k])
@@ -1387,7 +1387,7 @@ func _coplanar(boxes: Dictionary) -> Array[String]:
 						out.append("%s %s / %s %s oś %d" % [all[i][0], a, all[j][0], b, ax])
 	return out
 
-## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.938) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d.gd` `_tarp_spans`).
+## (12) Plandeki kryjówki (`tarp3d.gd`, 1.7.938) na trzech uśpionych stanowiskach, z obrysem mebli jak w grze (`view3d_hub.gd` `_tarp_spans`).
 func _check_tarps() -> void:
 	var V3: GDScript = load("res://scripts/view3d.gd")
 	var v: Node = V3.new()
@@ -1398,7 +1398,7 @@ func _check_tarps() -> void:
 		var n: Node2D = (load("res://scripts/%s.gd" % st) as GDScript).new()
 		root.add_child(n)
 		var props: Array = n.get("station_props")
-		var spans: Array = v.call("_tarp_spans", props)
+		var spans: Array = v.hub3d._tarp_spans(props)
 		var bx := Tarp3D.box(spans, props)
 		var seed := Tarp3D.seed_of(foot[st])
 		tints[posmod(seed, Tarp3D.TINTS.size())] = true

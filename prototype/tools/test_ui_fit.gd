@@ -253,7 +253,7 @@ func _hub_signs_checks() -> void:
 				if tr_pl == null or String(tr_pl.get_message(StringName(String(sg[2])))) == "":     # „RADIO” zostaje „RADIO” — liczy się wiersz w ui.csv
 					_fail("tabliczka „%s” bez tłumaczenia" % sg[2])
 					bad.append(sg[2])
-		# pas bez dekali za tabliczką (view3d.gd `_decal_skip`) nie zależy od języka i obejmuje płytę w każdym języku
+		# pas bez dekali za tabliczką (view3d_hub.gd `_decal_skip`) nie zależy od języka i obejmuje płytę w każdym języku
 		var font := UiTheme.heading_font()
 		for sg in signs:
 			var arrow := String(sg[3]) != ""

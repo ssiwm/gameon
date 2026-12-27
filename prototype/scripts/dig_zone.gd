@@ -2,7 +2,7 @@ extends Node2D
 ## Strefa wydobycia (DESTRUCTION_PLAN.md D5): prostokąt gruntu z danych mapy (`DIG_ZONES`), rozkopywany kilofem, bronią białą i wybuchem
 ## w drobnej siatce 4 × 4 komórki na kafel (komórka 4 px = 0,33 m). Gęstość 0–255 leży w narożnikach komórek; kontur z marching squares
 ## daje naraz kolizję (odcinki `ConcavePolygonShape2D` na `StaticBody2D` warstwy świata — co widać, w to się uderza; puste kieszenie
-## i wyspy działają same, bo to tylko odcinki) i siatkę 3D (`chunk_mesh`, rysuje ją view3d.gd: `_sync_dig_zones`).
+## i wyspy działają same, bo to tylko odcinki) i siatkę 3D (`chunk_mesh`, rysuje ją view3d_dig.gd: `_sync_dig_zones`).
 ##
 ## Narożniki: pierścień tuż za strefą (stały, z kafli mapy: bryła 255, powietrze 0) + narożniki strefy. Narożnik na brzegu strefy, przy którym
 ## leży powietrze mapy, ma gęstość dokładnie ISO — kontur wypada wtedy równo z krawędzią kafla, więc wierzch strefy jest na tej samej wysokości
@@ -1249,7 +1249,7 @@ func _collapse_fx(at: Vector2, width: float) -> void:
 	Vfx.dust(lvl, at + Vector2(0, 12), clampf(width / 40.0, 1.0, 3.0))
 	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):
 		for _n in 3:
-			Vfx.view3d.call("dig_dust", self, at + Vector2(randf_range(-width, width) * 0.4, 16.0), Mats.code("gravel"), 1.6)
+			Vfx.view3d.dig3d.dig_dust(self, at + Vector2(randf_range(-width, width) * 0.4, 16.0), Mats.code("gravel"), 1.6)
 	Vfx.quake(at, clampf(width * 1.5, 64.0, 200.0), 1.6)
 
 # ---------------------------------------------------------------- stawianie stempla: peer zgłasza „trzymam”, serwer sprawdza i liczy
@@ -2057,8 +2057,8 @@ func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring:
 	# aury postaci świeciły jak świetliki (zrzut 2026-11-14)
 	Vfx.burst(lvl, top, chip, roundi(5.0 * k), 0.0, 14.0, Vector2.DOWN, 70.0, 520.0, 0.7, Vector2(0.35, 0.75), false, false, {"mesh": "chip"})
 	if Vfx.view3d != null and is_instance_valid(Vfx.view3d):    # urobek zostaje na dnie wykopu (widok 3D, kopanie P1)
-		Vfx.view3d.call("dig_spoil", self, at, out, mat, 2 if tool == Mats.Tool.PICK else 1)   # kęs to 1/3 wyrwy (P1a) — mniej bryłek
-		Vfx.view3d.call("dig_dust", self, at, mat, k)            # pył wisi w wykopie i gęstnieje z serią (P2a)
+		Vfx.view3d.dig3d.dig_spoil(self, at, out, mat, 2 if tool == Mats.Tool.PICK else 1)   # kęs to 1/3 wyrwy (P1a) — mniej bryłek
+		Vfx.view3d.dig3d.dig_dust(self, at, mat, k)            # pył wisi w wykopie i gęstnieje z serią (P2a)
 	if pick and not claw and randf() < float(m["sparks"]):
 		Vfx.burst(lvl, at, Color(1.0, 0.82, 0.45), randi_range(2, 4), 60.0, 170.0, out, 45.0, 380.0, 0.16, Vector2(0.5, 0.9), true)
 	Audio.play_variant_at(String(snd[0]), 3, at, Audio.BUS_WORLD, float(snd[1]) - (3.0 if not pick or claw else 0.0) - (2.0 if claw_stage == 1 else 0.0),
@@ -3394,7 +3394,7 @@ func find_face(f: Dictionary) -> Vector2:
 					best = global_position + _corner_px(i, j)
 	return best
 
-## Wejście do strefy (znak w 3D, view3d.gd `_build_dig_sign`): najniższy kafel powietrza z gruntem pod spodem tuż obok skały strefy
+## Wejście do strefy (znak w 3D, view3d_dig.gd `_build_dig_sign`): najniższy kafel powietrza z gruntem pod spodem tuż obok skały strefy
 ## z danych mapy — z boku (lewa albo prawa kolumna za strefą) albo na wierzchu. Zwraca {"wall_x": krawędź skały [px], "floor_y": grunt [px],
 ## "dir": +1 skała w prawo, −1 w lewo, 0 skała pod stopami} albo pusty słownik. Liczone z danych mapy, więc stałe przez całą misję.
 func entrance() -> Dictionary:
@@ -3425,7 +3425,7 @@ func _side_entrance(side: int) -> Dictionary:
 			best = {"wall_x": float(c0 if side < 0 else c0 + tiles.x) * TILE, "floor_y": float(r + 1) * TILE, "dir": -side}
 	return best
 
-## Wejścia strefy, przy których stoi znak w 3D (view3d.gd `_build_dig_sign`): zwykła strefa — jedno (`entrance`); zawał (G5) — po jednym
+## Wejścia strefy, przy których stoi znak w 3D (view3d_dig.gd `_build_dig_sign`): zwykła strefa — jedno (`entrance`); zawał (G5) — po jednym
 ## z każdego boku z powietrzem mapy, a bez nich wierzch (zasypany szyb, właz). Do zawału w chodniku podchodzi się z obu stron, więc kilof
 ## i urobek stoją przy obu czołach.
 func entrances() -> Array:

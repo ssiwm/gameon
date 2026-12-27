@@ -22,6 +22,7 @@ extends "res://scripts/stalker_test.gd"
 
 const Level3D := preload("res://scripts/level3d.gd")
 const View3D := preload("res://scripts/view3d.gd")
+const View3DMarks := preload("res://scripts/view3d_marks.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
@@ -242,7 +243,7 @@ func _decals() -> void:
 	var texs := {}
 	var imgs := {}
 	for s in SURFACES:
-		var t: Texture2D = View3D._hole_tex_for(s)
+		var t: Texture2D = View3DMarks._hole_tex_for(s)
 		texs[s] = t
 		imgs[s] = t.get_image().get_data()
 	var distinct := true
@@ -251,9 +252,9 @@ func _decals() -> void:
 			if imgs[SURFACES[i]] == imgs[SURFACES[j]]:
 				distinct = false
 	check("ślady po kulach: cztery różne tekstury (beton, ziemia, drewno, blacha)", distinct)
-	check("nieznana powierzchnia i beton — ten sam krater", View3D._hole_tex_for("ice") == texs["concrete"])
-	check("ziemia większy ślad, blacha mniejszy", float(View3D.HOLE_SIZE["dirt"]) > 1.0 and float(View3D.HOLE_SIZE["metal"]) < 1.0)
-	var holes: Array = v3d.get("_holes")
+	check("nieznana powierzchnia i beton — ten sam krater", View3DMarks._hole_tex_for("ice") == texs["concrete"])
+	check("ziemia większy ślad, blacha mniejszy", float(View3DMarks.HOLE_SIZE["dirt"]) > 1.0 and float(View3DMarks.HOLE_SIZE["metal"]) < 1.0)
+	var holes: Array = v3d.marks3d._holes
 	var before := holes.size()
 	# Materiał kafla ma pierwszeństwo przed argumentem. Pod lampą bywa beton.
 	var rows: Array = v3d.get("_rows")
@@ -266,10 +267,10 @@ func _decals() -> void:
 	if metal == Vector2.INF:
 		check("brak metalowego pomostu na mapie 1.2", false)
 		return
-	v3d.call("mark_hit", metal, Vector2.UP, "metal")
-	var d := (v3d.get("_holes") as Array).back() as Decal
+	v3d.marks3d.mark_hit(metal, Vector2.UP, "metal")
+	var d := (v3d.marks3d._holes as Array).back() as Decal
 	var tp := String(d.texture_albedo.resource_path) if d != null and d.texture_albedo != null else ""
-	check("mark_hit kładzie ślad blachy (%d → %d, %s)" % [before, (v3d.get("_holes") as Array).size(), tp.get_file()],
+	check("mark_hit kładzie ślad blachy (%d → %d, %s)" % [before, (v3d.marks3d._holes as Array).size(), tp.get_file()],
 		d != null and (tp.contains("hole_metal") or d.texture_albedo == texs["metal"]))
 
 # ---------------------------------------------------------------- 4. pył ze stropu
@@ -434,10 +435,10 @@ func _shot(name: String) -> void:
 # ---------------------------------------------------------------- 6. cykl życia śladów (IMPACT_MARKS_PLAN.md E0)
 
 func _marks() -> Vector2i:
-	return v3d.call("marks_count")
+	return v3d.marks3d.marks_count()
 
 func _marks_life() -> void:
-	v3d.call("clear_marks")
+	v3d.marks3d.clear_marks()
 	# przegroda: odpryski bez dekala
 	var bw: Node2D = null
 	for n in get_tree().get_nodes_in_group("breakables"):
@@ -475,8 +476,8 @@ func _marks_life() -> void:
 			zone = z
 			break
 	if zone != null:
-		v3d.call("mark_hit", rock - Vector2(0.0, 2.0), Vector2.UP, "dirt")
-		var d: Decal = (v3d.get("_holes") as Array).back()
+		v3d.marks3d.mark_hit(rock - Vector2(0.0, 2.0), Vector2.UP, "dirt")
+		var d: Decal = (v3d.marks3d._holes as Array).back()
 		zone.call("blast_dig", rock, 20.0)
 		var t := 0.0
 		while is_instance_valid(d) and not d.is_queued_for_deletion() and t < 3.0:
@@ -540,35 +541,35 @@ func _marks_budget() -> void:
 	info("elementy klastrowane w kadrze bez śladów: światła %d, dekale %d (limit %d); GPU świata %.2f ms" % [c0.x, c0.y, lim, base])
 	var at := player.global_position
 	var placed := 0
-	v3d.set("max_holes", 600)
+	v3d.marks3d.max_holes = 600
 	for target in [160, 300, 500]:
 		while placed < target:
 			var p := at + Vector2(randf_range(-260.0, 260.0), randf_range(-120.0, 10.0))
 			var q := PhysicsRayQueryParameters2D.create(p, p + Vector2(0, 200), 1 | 16)
 			var hit := (level as Node2D).get_world_2d().direct_space_state.intersect_ray(q)
 			if not hit.is_empty():
-				v3d.call("mark_hit", hit["position"], hit["normal"], "concrete")
+				v3d.marks3d.mark_hit(hit["position"], hit["normal"], "concrete")
 			placed += 1
-		var saved: int = v3d.get("max_holes")
+		var saved: int = v3d.marks3d.max_holes
 		await _frames(0.3)
 		var c := _clustered()
 		var g := await _gpu_ms(rid, 1.0)
 		info("%d trafień (limit na czas pomiaru %d): w kadrze światła %d + dekale %d = %d z %d; GPU świata %.2f ms (+%.2f)" % [
 			target, saved, c.x, c.y, c.x + c.y, lim, g, g - base])
 	await _shot("e0_marks_grid")
-	v3d.set("max_holes", -1)
-	v3d.call("mark_hit", at, Vector2.UP, "concrete")          # przycięcie do limitu
+	v3d.marks3d.max_holes = -1
+	v3d.marks3d.mark_hit(at, Vector2.UP, "concrete")          # przycięcie do limitu
 	# bryła w warstwie świata (jak model wroga, enemy3d.gd bez własnej warstwy) na osmaleniu: czy dekal ją maluje (zrzut, błąd 3)
 	var fp := at + Vector2(60.0, -10.0)
 	var foot := fp + _floor_below(fp)
-	v3d.call("mark_scorch", foot, 48.0)
+	v3d.marks3d.mark_scorch(foot, 48.0)
 	var box := MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.4, 1.6, 0.4)
 	box.mesh = bm
 	box.layers = View3D.LAYER_WORLD
 	(v3d.get("_world") as Node3D).add_child(box)
-	box.global_position = Level3D.px_to_m(foot) + Vector3(0.0, 0.8, View3D.MARK_Z)
+	box.global_position = Level3D.px_to_m(foot) + Vector3(0.0, 0.8, View3DMarks.MARK_Z)
 	await _frames(0.3)
 	await _shot("e0_marks_scorch")
 	box.queue_free()
@@ -597,14 +598,14 @@ func _ground(x: float) -> Vector2:
 	return hit["position"] if not hit.is_empty() else p + Vector2(0, 200)
 
 func _last_hole() -> Decal:
-	var h: Array = v3d.get("_holes")
+	var h: Array = v3d.marks3d._holes
 	return h.back() as Decal if not h.is_empty() else null
 
 func _tex_name(d: Decal) -> String:
 	return String(d.texture_albedo.resource_path).get_file() if d != null and d.texture_albedo != null else ""
 
 func _marks_look(lamp: Node2D) -> void:
-	v3d.call("clear_marks")
+	v3d.marks3d.clear_marks()
 	_place_player(lamp.global_position + Vector2(-60.0, 0.0) + _floor_below(lamp.global_position))   # sztuczna zmiana mapy (sekcja 6) wraca gracza na start
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--fxat="):                      # inne miejsce zrzutów śladów, np. tunel przy ścianie: --fxat=4456,815
@@ -614,32 +615,32 @@ func _marks_look(lamp: Node2D) -> void:
 	var chest := player.global_position + Vector2(0.0, -12.0)
 	var floor_at := _ground(player.global_position.x + 24.0)
 	info("ślady przy graczu %s: kafel '%s', pod ziemią %s, rodzaj %s" % [player.global_position.round(), level.tile_char_at(floor_at, Vector2.UP),
-		level.is_underground(floor_at), v3d.call("_mark_kind", floor_at, Vector2.UP, "concrete")])
+		level.is_underground(floor_at), v3d.marks3d._mark_kind(floor_at, Vector2.UP, "concrete")])
 	# kula prostopadle w podłogę: tekstura generatora z normalną i ORM
-	v3d.call("mark_hit", floor_at, Vector2.UP, "concrete", Vector2.DOWN, 1.0)
+	v3d.marks3d.mark_hit(floor_at, Vector2.UP, "concrete", Vector2.DOWN, 1.0)
 	var d := _last_hole()
 	check("ślad kuli z generatora z normalną i ORM (%s)" % _tex_name(d), d != null and _tex_name(d).begins_with("hole_")
 		and d.texture_normal != null and d.texture_orm != null)
 	# 45°: owal
-	v3d.call("mark_hit", floor_at + Vector2(30.0, 0.0), Vector2.UP, "concrete", Vector2(1, 1).normalized(), 1.0)
+	v3d.marks3d.mark_hit(floor_at + Vector2(30.0, 0.0), Vector2.UP, "concrete", Vector2(1, 1).normalized(), 1.0)
 	d = _last_hole()
 	check("kula pod 45°: owal wzdłuż toru (%.2f × %.2f m)" % [d.size.x, d.size.z], d != null and d.size.x > d.size.z * 1.3)
 	# płasko w blachę: rysa
-	v3d.call("mark_hit", floor_at + Vector2(60.0, 0.0), Vector2.UP, "metal", Vector2(1, 0.12).normalized(), 1.0)
+	v3d.marks3d.mark_hit(floor_at + Vector2(60.0, 0.0), Vector2.UP, "metal", Vector2(1, 0.12).normalized(), 1.0)
 	d = _last_hole()
-	var fk := String(v3d.call("_mark_kind", floor_at, Vector2.UP, "metal"))
+	var fk := String(v3d.marks3d._mark_kind(floor_at, Vector2.UP, "metal"))
 	check("płasko (ok. 7°) w podłogę (%s): %s (%s, %.2f × %.2f m)" % [fk, "rysa" if fk in ImpactMarks.GRAZE_KINDS else "długi owal", _tex_name(d),
 		d.size.x if d else 0.0, d.size.z if d else 0.0], d != null and (_tex_name(d).begins_with("graze_") if fk in ImpactMarks.GRAZE_KINDS
 		else d.size.x > d.size.z * 2.0))
 	# seria w jeden punkt: jeden ślad, większy
-	var n0: int = (v3d.get("_holes") as Array).size()
+	var n0: int = (v3d.marks3d._holes as Array).size()
 	var spot := floor_at + Vector2(-40.0, 0.0)
-	v3d.call("mark_hit", spot, Vector2.UP, "concrete", Vector2.DOWN, 1.0)
+	v3d.marks3d.mark_hit(spot, Vector2.UP, "concrete", Vector2.DOWN, 1.0)
 	var first := _last_hole()
 	var s0 := first.size.z if first != null else 0.0
 	for i in 12:
-		v3d.call("mark_hit", spot + Vector2(randf_range(-0.2, 0.2), 0.0), Vector2.UP, "concrete", Vector2.DOWN, 1.0)
-	var n1: int = (v3d.get("_holes") as Array).size()
+		v3d.marks3d.mark_hit(spot + Vector2(randf_range(-0.2, 0.2), 0.0), Vector2.UP, "concrete", Vector2.DOWN, 1.0)
+	var n1: int = (v3d.marks3d._holes as Array).size()
 	check("seria 13 kul w jeden punkt: 1 ślad (%d → %d), większy (%.3f → %.3f m, ≤ ×%.1f)" % [n0, n1, s0, first.size.z if first else 0.0, ImpactMarks.MERGE_MAX],
 		n1 == n0 + 1 and first != null and first.size.z > s0 * 1.2 and first.size.z <= s0 * ImpactMarks.MERGE_MAX + 0.001)
 	# śrut w jeden kafel: gniazdo
@@ -647,12 +648,12 @@ func _marks_look(lamp: Node2D) -> void:
 	if not w.is_empty():
 		var wp: Vector2 = w[0]
 		var wn: Vector2 = w[1]
-		var c0: int = (v3d.get("_holes") as Array).size()
+		var c0: int = (v3d.marks3d._holes as Array).size()
 		for i in 8:
-			v3d.call("mark_hit", wp + Vector2(0.0, -2.0 + float(i % 4) * 1.5), wn, "concrete", -wn, ImpactMarks.PELLET_SIZE)
-		var c1: int = (v3d.get("_holes") as Array).size()
+			v3d.marks3d.mark_hit(wp + Vector2(0.0, -2.0 + float(i % 4) * 1.5), wn, "concrete", -wn, ImpactMarks.PELLET_SIZE)
+		var c1: int = (v3d.marks3d._holes as Array).size()
 		var cl := false
-		for h in v3d.get("_holes"):
+		for h in v3d.marks3d._holes:
 			if is_instance_valid(h) and _tex_name(h).begins_with("cluster_"):
 				cl = true
 		check("8 śrucin w jeden kafel ściany: gniazdo zamiast 8 dziurek (%d → %d dekali)" % [c0, c1], cl and c1 - c0 <= 2)
@@ -667,7 +668,7 @@ func _marks_look(lamp: Node2D) -> void:
 	await _frames(0.3)
 	await _shot("e1_floor")
 	# wybuch przy ścianie: osmalenie na podłodze i ścianie, żar, dziobaki
-	v3d.call("clear_marks")
+	v3d.marks3d.clear_marks()
 	if not w.is_empty():
 		var wp2: Vector2 = w[0]
 		var wn2: Vector2 = w[1]
@@ -677,7 +678,7 @@ func _marks_look(lamp: Node2D) -> void:
 		if floor_near:
 			bp.y = gy - 10.0
 		Vfx.explosion(level, bp, 48.0, true)
-		var sc: Array = v3d.get("_scorches")
+		var sc: Array = v3d.marks3d._scorches
 		var on_floor := false
 		var on_wall := false
 		var glow := 0.0
@@ -694,40 +695,40 @@ func _marks_look(lamp: Node2D) -> void:
 			on_wall and (on_floor or not floor_near))
 		check("żar tuż po wybuchu (emisja %.2f)" % glow, glow > 1.0)
 		var pocks := 0
-		for h in v3d.get("_holes"):
+		for h in v3d.marks3d._holes:
 			if is_instance_valid(h) and _tex_name(h).begins_with("pock_"):
 				pocks += 1
 		info("dziobaki odłamków: %d" % pocks)
 		await _frames(0.6)
 		await _shot("e2_blast")
-		await _frames(View3D.SCORCH_GLOW_S + 0.5)
+		await _frames(View3DMarks.SCORCH_GLOW_S + 0.5)
 		var glow2 := 0.0
-		for s in v3d.get("_scorches"):
+		for s in v3d.marks3d._scorches:
 			if is_instance_valid(s):
 				glow2 = maxf(glow2, (s as Decal).emission_energy)
-		check("żar gaśnie po %.1f s (%.2f)" % [View3D.SCORCH_GLOW_S, glow2], glow2 < 0.05)
+		check("żar gaśnie po %.1f s (%.2f)" % [View3DMarks.SCORCH_GLOW_S, glow2], glow2 < 0.05)
 		await _shot("e2_blast_cold")
-		v3d.call("clear_marks")
+		v3d.marks3d.clear_marks()
 		Vfx.explosion(level, bp, 48.0, false)
 		var pk2 := 0
-		for h in v3d.get("_holes"):
+		for h in v3d.marks3d._holes:
 			if is_instance_valid(h) and _tex_name(h).begins_with("pock_"):
 				pk2 += 1
 		check("ładunek burzący (bez odłamków): bez dziobaków (%d)" % pk2, pk2 == 0)
 	else:
 		info("brak ściany obok gracza — wybuch przy ścianie pominięty")
 	# wybuch daleko od wszystkiego (w powietrzu): bez osmalenia
-	v3d.call("clear_marks")
+	v3d.marks3d.clear_marks()
 	Vfx.explosion(level, Vector2(player.global_position.x, -600.0), 48.0, true)        # nad mapą (w tunelu 400 px w górę to strop)
-	var air: int = (v3d.get("_scorches") as Array).size()
+	var air: int = (v3d.marks3d._scorches as Array).size()
 	check("wybuch wysoko w powietrzu: bez osmalenia (%d)" % air, air == 0)
 	# sadza pod plamą ognia: jedna na miejsce
-	v3d.call("clear_marks")
-	v3d.call("mark_soot", floor_at + Vector2(0.0, -4.0), 28.0)
-	v3d.call("mark_soot", floor_at + Vector2(3.0, -4.0), 28.0)
-	var so: Array = v3d.get("_scorches")
+	v3d.marks3d.clear_marks()
+	v3d.marks3d.mark_soot(floor_at + Vector2(0.0, -4.0), 28.0)
+	v3d.marks3d.mark_soot(floor_at + Vector2(3.0, -4.0), 28.0)
+	var so: Array = v3d.marks3d._scorches
 	check("sadza pod plamą ognia, druga w tym samym miejscu nic nie dokłada (%d)" % so.size(), so.size() == 1
 		and is_instance_valid(so[0]) and (so[0] as Decal).modulate.a < 0.9 and (so[0] as Decal).texture_emission == null)
 	await _frames(0.3)
 	await _shot("e3_soot")
-	v3d.call("clear_marks")
+	v3d.marks3d.clear_marks()

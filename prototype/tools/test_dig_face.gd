@@ -212,7 +212,7 @@ func _talus(z: Node2D, px: float, front: float, back: float, wall: float, floor_
 
 func _pick(z: Node2D, px: float, wall: float, floor_m: float, bulge: Callable) -> void:
 	var DE: GDScript = load("res://scripts/dig_entrance3d.gd")
-	var V3: GDScript = load("res://scripts/view3d.gd")
+	var V3: GDScript = load("res://scripts/view3d_dig.gd")
 	var ps := load(V3.DIG_SIGN_PICK) as PackedScene
 	_check("model kilofa znaku się wczytuje", ps != null)
 	if ps == null:
@@ -305,7 +305,7 @@ func _pick_ghost(z: Node2D, model: Node3D, xf: Transform3D, parts: Dictionary, w
 ## E5: wejścia stref na mapach gry.
 func _maps(px: float) -> void:
 	var DE: GDScript = load("res://scripts/dig_entrance3d.gd")
-	var V3: GDScript = load("res://scripts/view3d.gd")
+	var V3: GDScript = load("res://scripts/view3d_dig.gd")
 	var pick_ps := load(V3.DIG_SIGN_PICK) as PackedScene
 	var model := pick_ps.instantiate() as Node3D
 	var parts: Dictionary = DE.pick_parts(model)

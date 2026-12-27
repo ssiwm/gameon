@@ -79,7 +79,7 @@ static func water(n: int) -> MultiMeshInstance3D:
 	ball.height = 2.0
 	ball.radial_segments = 8
 	ball.rings = 4
-	var m := StandardMaterial3D.new()            # jak krople ze stropu wykopu (view3d.gd `_add_drip`): połysk ze światła sceny, bez emisji
+	var m := StandardMaterial3D.new()            # jak krople ze stropu wykopu (view3d_dig.gd `_add_drip`): połysk ze światła sceny, bez emisji
 	m.vertex_color_use_as_albedo = true
 	m.vertex_color_is_srgb = true
 	m.roughness = 0.04
@@ -387,7 +387,7 @@ func _dry(delta: float) -> void:
 	for i in range(_prints.size() - 1, -1, -1):
 		var pr: Array = _prints[i]
 		pr[1] = float(pr[1]) + delta
-		if not is_instance_valid(pr[0]):                   # sprzątnięty razem z innymi śladami (view3d.gd `clear_marks`) albo wykopany
+		if not is_instance_valid(pr[0]):                   # sprzątnięty razem z innymi śladami (view3d_marks.gd `clear_marks`) albo wykopany
 			_prints.remove_at(i)
 		elif float(pr[1]) >= PRINT_LIFE:
 			(pr[0] as Node).queue_free()

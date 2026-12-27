@@ -38,7 +38,7 @@ func shot_exposure() -> float:
 	return EXPOSURE
 
 ## Uśpione stanowisko (HUB_LAYOUT_PLAN.md E4): pracownia bez próbek, badań i części — [E] nic nie robi, a widok 3D gasi lampę nad nim, nakrywa je plandeką
-## i przygasza tabliczkę (view3d.gd `_sync_dormant`).
+## i przygasza tabliczkę (view3d_hub.gd `_sync_dormant`).
 func dormant() -> bool:
 	return not Scrap.lab_open()
 

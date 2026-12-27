@@ -68,7 +68,7 @@ func _build_props(has_models: bool) -> void:
 		ItemsHd.make(String(pr[0]), h)
 
 ## Stanowisko czynne. Uśpione (`dormant()` w podklasie, HUB_LAYOUT_PLAN.md E4) nie reaguje na [E]; widok 3D gasi nad nim lampę
-## i nakrywa je plandeką (view3d.gd `_sync_dormant` — dlatego `dormant()` mają tylko stanowiska, które potrafią zasnąć).
+## i nakrywa je plandeką (view3d_hub.gd `_sync_dormant` — dlatego `dormant()` mają tylko stanowiska, które potrafią zasnąć).
 func is_awake() -> bool:
 	return not (has_method("dormant") and call("dormant"))
 
