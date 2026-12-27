@@ -412,6 +412,36 @@ const BACK_FLIP := """	if (!FRONT_FACING) {
 		BINORMAL = -BINORMAL;
 	}
 """
+## Znikanie zwłok (`_fade_corpse`): ciało ciemnieje i rozpada się w nieregularne plamki (szum w świecie: płaty ok. 4 cm i ziarno 1 cm, zwłoki już
+## wtedy leżą), tak samo w kolorze, głębi i cieniu. Wszystko w tym samym shaderze co żywy wróg. Do 1.7.1108 zwłoki gasiło `transparency` siatki:
+## silnik budował wtedy osobny, przezroczysty wariant shadera, gdy znikały pierwsze zwłoki gatunku, i obraz stał ok. 1 s w środku walki.
+const FADE_FN := """
+uniform float gone = 0.0;              // 0..1: jaka część zwłok już zniknęła
+float fade_cell(ivec3 c) {
+	uvec3 q = uvec3(c + ivec3(65536)) * uvec3(1597334673u, 3812015801u, 2798796415u);
+	uint n = (q.x ^ q.y ^ q.z) * 1597334673u;
+	return float(n >> 8u) / 16777216.0;
+}
+float fade_noise(vec3 p) {
+	vec3 b = p / 0.045;
+	ivec3 i = ivec3(floor(b));
+	vec3 f = fract(b);
+	f = f * f * (3.0 - 2.0 * f);
+	float lo = mix(mix(fade_cell(i), fade_cell(i + ivec3(1, 0, 0)), f.x), mix(fade_cell(i + ivec3(0, 1, 0)), fade_cell(i + ivec3(1, 1, 0)), f.x), f.y);
+	float hi = mix(mix(fade_cell(i + ivec3(0, 0, 1)), fade_cell(i + ivec3(1, 0, 1)), f.x), mix(fade_cell(i + ivec3(0, 1, 1)), fade_cell(i + ivec3(1, 1, 1)), f.x), f.y);
+	return min(0.6 * smoothstep(0.2, 0.8, mix(lo, hi, f.z)) + 0.4 * fade_cell(ivec3(floor(p / 0.012))), 0.9999);
+}
+"""
+const FADE_FRAG := """
+	if (gone > 0.0 && fade_noise((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz) < gone) {
+		discard;
+	}
+"""
+const FADE_TONE := """
+	ALBEDO *= 1.0 - 0.85 * smoothstep(0.0, 0.8, gone);
+	EMISSION *= 1.0 - gone;
+"""
+
 const SHADER := """
 shader_type spatial;
 //RENDER
@@ -436,6 +466,7 @@ uniform float char_amt = 0.0;          // 0..1: zwęglenie (płonące gniazdo, n
 uniform float ember = 0.0;             // żar w ciemnych szczelinach (płonące gniazdo; po zgaśnięciu słabo tli się w zwęglonym)
 uniform vec4 gore = vec4(0.0);         // xyz: koniec pyska w świecie, w: promień (m) — krew na pysku jedzącego Trzoska (TRZOSEK_REST_PLAN.md T2); 0 = bez
 uniform float sheen = 0.015;           // SPEC `sheen`: odbicie na wprost (F0); mokry mięsień Trzoska ma je wyższe niż sucha skóra
+//FADEFN
 float raw_at(vec2 uv2) {
 	vec2 wall = raw_side * (1.0 - smoothstep(vec2(0.38), vec2(0.52), uv2));
 	return raw_amt * (1.0 - max(wall.x, wall.y));
@@ -456,6 +487,7 @@ vec3 rgb2hsv(vec3 c) {
 	return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + e)), d / (q.x + e), q.x);
 }
 void fragment() {
+	//FADEFRAG
 	if (!FRONT_FACING) {
 		NORMAL = -NORMAL;
 		TANGENT = -TANGENT;
@@ -491,6 +523,7 @@ void fragment() {
 	}
 	//FRAG
 	float shown = 1.0;                     // ile połysku wody widać (przenikanie, wyłanianie z mroku)
+	//FADETONE
 	//PHASEFRAG
 	//VEILFRAG
 	if (has_normal) {
@@ -3331,6 +3364,7 @@ var _rest_at := INF                        ## s od śmierci: zwłoki zastygły (
 var corpse_hold := CORPSE_HOLD  ## Widok przedłuża leżenie tylko dla widocznych zwłok.
 
 var _death_meshes: Array[GeometryInstance3D] = []
+var _gone := 0.0                           ## 0..1: ile zwłok już zniknęło (`_fade_corpse`)
 var _death_dir := 0.0                      ## kierunek tego upadku (die): −1 twarzą w przód, +1 na plecy; 0 = z profilu SPEC
 var _death_rel := 0.0                      ## strona trafienia, które zabiło: +1 z przodu, −1 z tyłu, 0 nieznana (szarpnięcie jak z przodu)
 var _death_var := Vector3(0.0, 0.0, 1.0)   ## rozrzut osobnika (DEATH_JITTER): Δ pochylenia °, Δ przewrotu °, mnożnik czasu upadku
@@ -4128,6 +4162,8 @@ func _prepare_materials(veiled: bool) -> void:
 		_prepare_human_materials()
 		return
 	var code := SHADER
+	if not _is_non_mixamo():                             # Ćma, gniazdo i bossowie nie zanikają
+		code = code.replace("//FADEFN", FADE_FN).replace("//FADEFRAG", FADE_FRAG).replace("//FADETONE", FADE_TONE)
 	var deform_code := String(DEFORM.get(String(_spec.get("deform", "")), ""))
 	if String(_spec.get("rig", "")) == "vein":           # przed pustymi podmianami niżej: puls i oczy zajmują wolne miejsca kodu
 		code = code.replace("//WOUNDFN", VeinSkin.fn()).replace("//WOUNDFRAG", VeinSkin.WOUND_FRAG)
@@ -4253,6 +4289,14 @@ func _prepare_materials(veiled: bool) -> void:
 		if src != null and String(src.resource_name).begins_with("Plate"):
 			_plate_mats[int(String(src.resource_name).substr(5))] = sm      # skorupa Łupacza: Plate0 kark, Plate1 środek, Plate2 zad (rig_lupacz.py)
 
+## Zwłoki znikają w miejscu (FADE_FRAG); 0 — widać je w całości.
+func _fade_corpse(k: float) -> void:
+	if k == _gone:
+		return
+	_gone = k
+	for m: ShaderMaterial in _mats:
+		m.set_shader_parameter("gone", k)
+
 ## Model gracza (SPEC `human`): każda powierzchnia każdej siatki (strój, skóra, oczy MPFB, plecak, karty brwi i rzęs) dostaje materiał palety
 ## postaci gracza z sygnałami wroga (HUMAN_UNIFORMS) i trafia do `_mats` — błysk, `mod` i `flare` działają na całej postaci, nie tylko na
 ## pierwszej siatce (do 1.7.856 materiał wroga miał tylko plecak, reszta zostawała z surowym StandardMaterial3D z GLB).
@@ -4260,13 +4304,13 @@ func _prepare_human_materials() -> void:
 	if _human_shaders.is_empty():
 		var cut: Dictionary = SPEC["mimik"]["wounds"]
 		var pin := BodyWounds.code(cut)
-		var fn := HUMAN_UNIFORMS + "\n" + String(pin[0]).replace("pin_lift = 1.0", "pin_lift = %.2f" % float(cut["lift"]))
+		var fn := HUMAN_UNIFORMS + FADE_FN + String(pin[0]).replace("pin_lift = 1.0", "pin_lift = %.2f" % float(cut["lift"]))
 		# na mundurze krew wsiąka: plama ciemna także w mocnym snopie, a jasny brzeg ciała ma tylko skóra
 		var soak := String(pin[1]).replace("lip * 0.55", "lip * (is_cloth ? 0.10 : 0.55)").replace("ALBEDO * vec3(0.60, 0.10, 0.08)", "ALBEDO * (is_cloth ? vec3(0.26, 0.035, 0.03) : vec3(0.60, 0.10, 0.08))")
 		# torba na maskę należy do siatki stroju, ale krwi na niej nie ma, tak jak na reszcie sprzętu
 		soak = "\n\tvec3 bag_at = pin_bag_on ? abs((pin_bag * (INV_VIEW_MATRIX * vec4(VERTEX, 1.0))).xyz) : vec3(2.0);" + soak.replace("if (pin_n > 0) {", "if (pin_n > 0 && max(bag_at.x, max(bag_at.y, bag_at.z)) > 1.0) {")
-		var frag := HUMAN_FRAG + "\n\tfloat gore_k = 0.0;" + soak + "\twet = max(wet, gore_k * 0.7);"
-		_human_shaders = Char3D.palette_shaders(Char3D.PALETTE_SHADER.replace("varying float wy;", fn).replace("\tALBEDO = c;", frag))
+		var frag := HUMAN_FRAG + "\n\tfloat gore_k = 0.0;" + soak + "\twet = max(wet, gore_k * 0.7);" + FADE_TONE
+		_human_shaders = Char3D.palette_shaders(Char3D.PALETTE_SHADER.replace("varying float wy;", fn).replace("\tALBEDO = c;", frag).replace("void fragment() {", "void fragment() {" + FADE_FRAG))
 	_human = true
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -4531,13 +4575,10 @@ func pose(delta: float, anim: String, flip: bool, mod: Color, fr := 0.0, nfr := 
 			if not fell and _ragdoll != null and _dead_t - _left_t > RAG_GONE and _dead_t > _settle_t() and rag_space != null and rag_space.has_room():
 				_ragdoll = null                  # fizyka stanęła w połowie upadku, a klip już leży: zaczyna z jego pozy, jak u zabitego poza kadrem
 				_rag_wait = true
-			for mi in _death_meshes:
-				mi.transparency = 0.0
+			_fade_corpse(0.0)
 		var total: float = _lie_t() + corpse_hold + float(_spec.get("sink_dur", CORPSE_SINK))
 		if not _is_non_mixamo() and _dead_t > total - CORPSE_SINK:
-			var fade := smoothstep(total - CORPSE_SINK, total, _dead_t)
-			for mi in _death_meshes:
-				mi.transparency = fade
+			_fade_corpse(smoothstep(total - CORPSE_SINK, total, _dead_t))
 		if _dead_t >= total:
 			finished = true
 		if _death_rest:
@@ -7385,6 +7426,13 @@ func _start_ragdoll(kick: Vector3) -> void:
 ## układu — na innych zwłokach albo pomoście tylko w górę. Napęd tułowia słabnie po kontakcie z gruntem (RAG_TORSO_K); Łupacz
 ## w kłębku trzyma pozę (kula jest sztywna).
 func _apply_ragdoll() -> void:
+	var t0 := Time.get_ticks_usec()
+	_ragdoll_step()
+	stat_rag_usec += Time.get_ticks_usec() - t0
+
+static var stat_rag_usec := 0              ## dev (--perfkill): łączny czas ragdolli zwłok w µs
+
+func _ragdoll_step() -> void:
 	if _rag_wait and _sk != null and is_inside_tree() and rag_space != null and rag_space.has_room():
 		_rag_wait = false
 		# dołącza w locie: po klatce czy dwóch (limit startów) z pchnięciem trafienia, później ruch niesie już poza upadku
@@ -7681,8 +7729,7 @@ func revive() -> void:
 	_rest_at = INF
 	_lie_from = 0.0
 	_death_slide = 0.0
-	for mi in _death_meshes:
-		mi.transparency = 0.0
+	_fade_corpse(0.0)
 	_death_rel = 0.0
 	_death_var = Vector3(0.0, 0.0, 1.0)
 	_death_rot.clear()

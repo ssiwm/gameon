@@ -563,7 +563,7 @@ func _edge() -> void:
 		e.pose(DT, "death", false, Color.WHITE)
 		if e._death_rest:
 			rested_at = minf(rested_at, e._dead_t)
-		if e._mesh.transparency > 0.01:
+		if e._gone > 0.01:
 			fade_high = maxf(fade_high, _torso(e).y)
 		if e.finished:
 			break

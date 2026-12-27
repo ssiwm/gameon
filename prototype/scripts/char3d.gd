@@ -1403,7 +1403,15 @@ static var ss_auto := true
 static func ss_for_view(zoom: float, win_h: float) -> int:
 	return clampi(int(ceil(zoom * win_h / 360.0)), 3, ss_cap)
 
+## Czy ten proces pokazuje postacie 3D. Wynik się nie zmienia, a `ResourceLoader.exists` kosztuje ok. 0,3 ms (view3d.gd pyta co klatkę).
 static func available() -> bool:
+	if _available < 0:
+		_available = 1 if _can_show() else 0
+	return _available == 1
+
+static var _available := -1
+
+static func _can_show() -> bool:
 	return (DisplayServer.get_name() != "headless" or "--char3dheadless" in OS.get_cmdline_user_args()) and ResourceLoader.exists(DIR + DEFAULT_CHAR + ".glb")
 
 var _ss_now := 0

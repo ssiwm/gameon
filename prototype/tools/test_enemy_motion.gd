@@ -2196,10 +2196,25 @@ func death_weight() -> void:
 				check(kind + " relaxed heel %.3f" % low, low < (0.46 if kind == "kaplan" else 0.37))
 			e.shorten_corpse()
 			for f in 32: e.pose(dt, "death", false, Color.WHITE)
-			check(kind + " fades in place", e.finished and e._mesh.transparency > 0.99)
+			check(kind + " fades in place", e.finished and e._gone > 0.99)
+			check(kind + " fades in its own shader (no new pipeline)", _fades_whole(e))
 			e.revive()
-			check(kind + " revive opaque", not e._death_rest and e._mesh.transparency == 0.0)
+			check(kind + " revive opaque", not e._death_rest and e._gone == 0.0)
 			e.free()
+
+## Każda powierzchnia zwłok znika we własnym shaderze (FADE_FRAG, `gone`): `transparency` siatki kazałoby silnikowi zbudować w tej chwili
+## osobny wariant (zacięcie ok. 1 s przy pierwszych zwłokach gatunku, do 1.7.1108), a powierzchnia bez `gone` zostałaby na ziemi.
+func _fades_whole(e: Node3D) -> bool:
+	for n in e.find_children("*", "GeometryInstance3D", true, false):
+		if (n as GeometryInstance3D).transparency != 0.0:
+			return false
+	for mi: MeshInstance3D in e._death_meshes:
+		for i in mi.mesh.get_surface_count() if mi.mesh != null else 0:
+			var sm := mi.get_active_material(i) as ShaderMaterial
+			if sm == null or not sm.shader.code.contains(Enemy.FADE_FRAG) or float(sm.get_shader_parameter("gone")) < 0.99:
+				print("  %s surface %d: %s" % [mi.name, i, sm])
+				return false
+	return true
 
 
 ## Śmierć od strony trafienia (przegląd animacji 2026-12-08, P2): szarpnięcie od kuli; rodzaje padające z profilu na plecy z tyłu i w biegu

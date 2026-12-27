@@ -876,8 +876,7 @@ func _corpse_late_view() -> void:
 			if bool(e.get("_death_rest")) and rest == INF:      # view3d.gd: od zastygnięcia zwłoki leżą 6 s
 				rest = float(e.get("_dead_t"))
 				e.corpse_hold = 6.0
-			for mi: GeometryInstance3D in e.get("_death_meshes"):
-				ghost = maxf(ghost, mi.transparency)
+			ghost = maxf(ghost, float(e.get("_gone")))
 			if kick < 0.0:
 				kick = ((e.get("_ragdoll") as RefCounted).get("impulse") as Vector3).length()
 				for v: Vector3 in (e.get("_ragdoll") as RefCounted).get("vel"):
@@ -908,7 +907,7 @@ func _corpse_back_whole() -> void:
 				space.join(body)
 			e.set("skip_skeleton", f * DT >= float(c[1]))
 			_step(e, "death", flip, 0.0, {"alive": false, "hp_frac": 0.0})
-			faded = maxf(faded, (e.get("_death_meshes") as Array)[0].transparency)
+			faded = maxf(faded, float(e.get("_gone")))
 		e.set("skip_skeleton", false)
 		e.set("_rest_moves", true)
 		var ghost := 0.0
@@ -920,8 +919,7 @@ func _corpse_back_whole() -> void:
 			if bool(e.get("_death_rest")) and rest == INF:      # view3d.gd: od zastygnięcia zwłoki leżą 6 s
 				rest = float(e.get("_dead_t"))
 				e.corpse_hold = 6.0
-			for mi: GeometryInstance3D in e.get("_death_meshes"):
-				ghost = maxf(ghost, mi.transparency)
+			ghost = maxf(ghost, float(e.get("_gone")))
 		_ok(faded > 0.0 and ghost == 0.0 and not bool(e.get("finished")) and rest < float(c[2]) + 2.5, "zwłoki %s%s, %.1f s upadku w kadrze i znów od %.2f s: widoczne w całości (przezroczystość do %.2f, poza kadrem %.2f), zastygły po %.2f s" % ["w lewo" if flip else "w prawo", " (tłum)" if c[3] else "", c[1], c[2], ghost, faded, rest - float(c[2])])
 		e.free()
 	var e := _make()
