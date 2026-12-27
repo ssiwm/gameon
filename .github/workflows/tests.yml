@@ -474,6 +474,11 @@ jobs:
           godot --headless --path prototype -s tools/test_gun_memory.gd -- --host --mission=z1_hub --view3dheadless --char3dheadless --port=24946 2>&1 | tee gun_memory.log
           grep -a "\[GUN-MEMORY\] PASS$" gun_memory.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" gun_memory.log
+      - name: Praca przy kroku na ławie i stanowiskach — wiersze używane ponownie, broń i strój w tle (test_bench_work.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --port=24947 2>&1 | tee bench_work.log
+          grep -a "\[BENCH-WORK\] PASS$" bench_work.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" bench_work.log
       - name: Licznik FPS i próbki płynności w dzienniku (test_fps.gd)
         run: |
           godot --headless --path prototype -s tools/test_fps.gd 2>&1 | tee fps.log
