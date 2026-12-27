@@ -309,6 +309,11 @@ func _build_settings(scroll: ScrollContainer) -> void:
 	_seg(left, tr("Screen shake"), Settings.SHAKE_NAMES, func() -> int: return Settings.shake_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.shake_idx, Settings.cycle_shake, i, 3),
 		"Camera shake on shots, hits and explosions.")
+	_seg(left, tr("Controller vibration"), Settings.RUMBLE_NAMES, func() -> int: return Settings.rumble_idx,
+		func(i: int) -> void:
+			_to_idx(func() -> int: return Settings.rumble_idx, Settings.cycle_rumble, i, 3)
+			Feel.rumble_sample(),
+		"The controller shakes on your shots, on hits you take and give, and on explosions nearby.")
 	_seg(left, tr("Weather effects"), Settings.WEATHER_FX_NAMES, func() -> int: return Settings.weather_fx_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.weather_fx_idx, Settings.cycle_weather_fx, i, 3),
 		"Lightning flashes, rain and fog on screen. A lower setting gives a soft glow instead of a flash and fewer particles. Impact on performance: low.")

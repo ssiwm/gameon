@@ -267,6 +267,10 @@ var _was_on_floor := true
 var _air_top_y := INF                    ## najwyższy punkt stóp w locie (lądowanie z wysoka = drganie gruntu, LUPACZ_PLAN.md L1)
 ## Lądowanie po spadku od LAND_TREMOR_PX daje drganie gruntu (`NoiseMgr.tremor`, „land”) — czuje je Łupacz, Uwaga bez zmian.
 const LAND_TREMOR_PX := 24.0
+const LAND_RUMBLE_PX := Vector2(48.0, 128.0)   ## spadek, od którego lądowanie czuć w padzie (wyżej niż własny skok: 42 px) i od którego najmocniej
+const CLINCH_PULSE := 0.45               ## s między szarpnięciami w padzie, gdy coś trzyma gracza …
+const TAKEN_PULSE := 0.9                 ## … i gdy Żerca wlecze leżącego
+var _clinch_t := 0.0
 var _spawn_point := Vector2.ZERO
 var _base_spawn := Vector2.ZERO        ## start mapy, gdy `_spawn_point` wskazuje punkt kontrolny bossa (FUN_PLAN.md P0.3)
 var _at_checkpoint := false
@@ -1932,6 +1936,7 @@ func _physics_process(delta: float) -> void:
 		_down_physics(delta)
 		return
 	if grabbed:
+		_clinch_rumble(delta, CLINCH_PULSE)
 		global_position = grab_pos          # trzyma go Pijawka: pozycja jest narzucona (gracz mógłby się uwolnić tylko przez obrażenia bossa)
 		velocity = Vector2.ZERO
 		_run_vx = 0.0
@@ -2101,6 +2106,8 @@ func _local_brain(delta: float) -> void:
 				lerpf(-24.0, -8.0, clampf(drop / 1.2, 0.0, 1.0)))
 			Feel.shake(clampf(drop * 2.0, 0.0, 2.0))
 		var fall_px := global_position.y - _air_top_y
+		if fall_px >= LAND_RUMBLE_PX.x:
+			Feel.rumble("land", clampf(remap(fall_px, LAND_RUMBLE_PX.x, LAND_RUMBLE_PX.y, 0.5, 1.0), 0.5, 1.0))
 		if fall_px >= LAND_TREMOR_PX:
 			NoiseMgr.tremor(minf(fall_px / 32.0, 3.0), global_position, "land")
 		_air_time_accum = 0.0
@@ -2533,6 +2540,7 @@ func _noise_manager_request() -> void:
 func _down_physics(delta: float) -> void:
 	if taken:
 		# porwany przez Żercę: pozycję narzuca Żerca (`apply_take`), wykrwawianie stoi, podnieść go nie można
+		_clinch_rumble(delta, TAKEN_PULSE)
 		global_position = grab_pos
 		velocity = Vector2.ZERO
 		_revive_hold = 0.0
@@ -2580,6 +2588,9 @@ func _go_down() -> void:
 	velocity = Vector2.ZERO
 	crouching = false
 	weapons.on_down()
+	if not is_bot:
+		Feel.rumble_stop()                 # wszystko, co jeszcze drżało, ustaje; zostaje samo powalenie
+		Feel.rumble("down")
 	Audio.play(voice_key("player_down"), Audio.BUS_PLAYER, -5.0)
 	if _breath_on:
 		_breath_on = false
@@ -3096,6 +3107,7 @@ func apply_chip(amount: float, from_pos: Vector2) -> void:
 	Audio.play_variant(voice_key("player_hurt"), 2, Audio.BUS_PLAYER, -12.0)
 	if not is_bot:
 		Feel.shake(2.0)
+		Feel.rumble("chip")
 
 ## Ogłuszenie (Kapłan, F4): `seconds` bez strzału, przeładowania, bicia, zmiany broni i skoku; ruch zostaje. Po nim STUN_IMMUNITY s niewrażliwości na kolejny stun.
 ## Rozstrzyga właściciel postaci na polecenie serwera (jak `apply_hit`).
@@ -3116,6 +3128,7 @@ func apply_stun(seconds: float) -> void:
 	Audio.play_variant(voice_key("player_hurt"), 2, Audio.BUS_PLAYER, -10.0)
 	if not is_bot:
 		Feel.shake(3.0)
+		Feel.rumble("hurt")
 
 func is_stunned() -> bool:
 	return stun_t > 0.0
@@ -3151,6 +3164,7 @@ func apply_ff(from_pos: Vector2) -> void:
 	NoiseMgr.add_noise(NoiseMgr.N_FF, global_position, "ff")
 	if not is_bot:
 		Feel.shake(1.5)
+		Feel.rumble("chip")
 
 ## Leczenie (apteczka): rozstrzyga właściciel postaci — jak obrażenia.
 func deliver_heal(amount: int) -> void:
@@ -3228,6 +3242,7 @@ func apply_hit(amount: int, _from_pos: Vector2, force := false, kind := "melee")
 	NoiseMgr.add_noise(NoiseMgr.N_HURT, global_position, "hurt")
 	if not is_bot:
 		Feel.shake(4.0)
+		Feel.rumble("hurt")
 		Feel.hitstop(0.07)
 		Audio.on_player_hurt(hp <= 1)
 	if hp <= 0:
@@ -3258,6 +3273,7 @@ func apply_close_call() -> void:
 	if not is_multiplayer_authority() or not _from_server() or is_bot or dead:
 		return
 	Feel.close_call_pulse()
+	Feel.rumble("close")
 	Audio.on_close_call()
 	Msg.post("hud.close_call", Msg.Ch.TOAST, tr("CLOSE CALL"), {"ttl": 1.6, "style": Msg.Style.WARN, "prio": 40, "log": false, "icon": "glyph:heart"})
 
@@ -3277,6 +3293,14 @@ func apply_grab(on: bool, pos: Vector2, ground := false) -> void:
 	grab_pos = pos
 	if grabbed:
 		velocity = Vector2.ZERO
+		_clinch_t = 0.0
+
+## Zwarcie (Mimik, Pijawka, Łupacz) i Żerca wlokący leżącego: szarpnięcia w padzie co `every` s, dopóki trzyma.
+func _clinch_rumble(delta: float, every: float) -> void:
+	_clinch_t -= delta
+	if _clinch_t <= 0.0 and not is_bot:
+		_clinch_t = every
+		Feel.rumble("clinch", randf_range(0.75, 1.0))
 
 ## Porwanie przez Żercę (F4d): serwer co tik (`deliver_take(true, pos, pozostało_s)`) przypina LEŻĄCEGO gracza do pozycji Żercy i podaje czas do „zjedzenia";
 ## `deliver_take(false, …)` go puszcza (Żerca zabity) z co najmniej TAKEN_MIN_BLEED s do wykrwawienia. Rozstrzyga właściciel postaci, jak chwyt Pijawki.
@@ -3301,6 +3325,8 @@ func apply_take(on: bool, pos: Vector2, remaining := 0.0, epoch := -1, take_id :
 		if not dead or (take_id > 0 and take_id == _take_done):
 			return
 		_take_id = take_id
+		if not taken:
+			_clinch_t = 0.0
 		taken = true
 		_taken_quiet = 0.0
 		taken_t = remaining

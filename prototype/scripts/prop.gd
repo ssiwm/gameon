@@ -326,6 +326,7 @@ func _explode_fx(pos: Vector2, at: Vector2) -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_bot and p.is_multiplayer_authority() and p.global_position.distance_to(pos) < 300.0:
 			Feel.shake(5.0)
+			Feel.rumble("blast", 1.0 - p.global_position.distance_to(pos) / 300.0)
 			Feel.hitstop(0.06)
 
 # ---------------------------------------------------------------- pęknięcie skrzyni (DESTRUCTION_PLAN.md D1)

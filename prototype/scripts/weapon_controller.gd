@@ -254,6 +254,7 @@ func _ready() -> void:
 	add_to_group("stick_menu")
 	Arsenal.rounds_granted.connect(_on_rounds_granted)
 	Arsenal.weapon_hit.connect(_on_weapon_hit)
+	Arsenal.hit_confirmed.connect(_on_hit_confirmed)
 	reset()
 
 ## Stopień wprawy gracza z bronią `w` (0..5; bot — 0).
@@ -289,6 +290,12 @@ func _on_weapon_hit(kind: int, w: int, rank := 0) -> void:
 	if lvl > 0:
 		Msg.post("mastery.%s" % key, Msg.Ch.TOAST, tr("%s  ·  MASTERY %s") % [String(Weapons.def(w).name), ROMAN[lvl]],
 			{"sub": tr("Reload, draw and recoil −%d%%") % int(round(MASTERY_STEP * 100.0 * float(lvl))), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75, "icon": "hud:%s" % key})
+
+## Własny cios trafił w cokolwiek (wróg, skrzynia, deski): impuls w padzie. Potwierdzenie przychodzi z serwera w trakcie zamachu, a w zamachu
+## nie da się strzelić, więc stan MELEE wystarcza za rodzaj trafienia.
+func _on_hit_confirmed(_kind: int, _pos: Vector2) -> void:
+	if state == State.MELEE and player != null and not player.is_bot and is_owner():
+		Feel.rumble("hit")
 
 # ---------------------------------------------------------------- dostęp
 
@@ -1049,6 +1056,7 @@ func _handle_continuous(d: WeaponDef, held: bool) -> void:
 			_start_fault(d, "overheat", OVERHEAT_PAUSE)       # zużyte ogniwo przegrzewa się: wiązka gaśnie na chwilę
 		recoil = maxf(recoil, 0.25)
 		Feel.shake(d.shake)
+		Feel.rumble_shot(d.shake)
 		if range_sink != null:                                   # strzelnica: krok promienia / płomienia w tunelu 3D (range_sim.gd)
 			range_sink.range_shot(d, randi(), 0.0)
 		shot.emit(d.id)
@@ -1123,9 +1131,10 @@ func _fire_shot(d: WeaponDef) -> void:
 		charge = 0.0
 		state = State.READY
 	if range_sink != null:
-		# strzelnica: dźwięk i odrzut modelu jak zwykle, kula leci w tunelu 3D (bez pocisku 2D, efektów w kryjówce i pchnięcia postaci)
+		# strzelnica: dźwięk, wibracja pada i odrzut modelu jak zwykle, kula leci w tunelu 3D (bez pocisku 2D, efektów w kryjówce i pchnięcia postaci)
 		recoil = 1.0
 		Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
+		Feel.rumble_shot(d.shake)
 		range_sink.range_shot(d, seed, extra)
 		shot.emit(d.id)
 		if d.sfx_cycle != "":
@@ -1167,6 +1176,7 @@ func _own_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 	recoil = 1.0
 	Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
 	Feel.shake(d.shake)
+	Feel.rumble_shot(d.shake)
 	if d.cam_kick > 0.0:
 		Feel.kick(-dir * d.cam_kick)
 	if d.kick > 0.0:

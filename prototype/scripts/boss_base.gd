@@ -35,11 +35,15 @@ func _humans() -> int:
 static func scaled_hp(base: float, per_extra_human: float, humans: int) -> float:
 	return (base + per_extra_human * float(maxi(0, humans - 1))) * Difficulty.m("boss_hp") * NightShift.hp_mult()
 
+const SLAM_SHAKE := 4.0                  ## wstrząs od tej siły (uderzenie w grunt, upadek) czuć też w padzie
+
 ## Wstrząs kamery lokalnego człowieka, jeśli jest w 400 px od bossa.
 func _shake_near(amount: float) -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_bot and p.is_multiplayer_authority() and p.global_position.distance_to(global_position) < 400.0:
 			Feel.shake(amount)
+			if amount >= SLAM_SHAKE:
+				Feel.rumble("quake", amount / 7.0)
 
 # ---------------------------------------------------------------- przywołani (Trzoski bossa)
 

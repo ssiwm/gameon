@@ -21,6 +21,9 @@ const STORE_URL := ""
 ## szyna „Weather” płynie do „Ambience”, więc suwak otoczenia ścisza też pogodę, a suwak pogody tylko ją.
 const VOLUME_BUSES := {"master": ["Master"], "music": ["Music"], "ambience": ["Ambience"], "weather": ["Weather"], "sfx": ["SFX", "UI"]}
 const SHAKE_NAMES := ["FULL", "HALF", "OFF"]
+## Wibracje pada (feel.gd, rumble.gd). Osobno od „Ogranicz efekty”: tamto dotyczy obrazu, a kto nie widzi błysku, może chcieć poczuć cios.
+const RUMBLE_NAMES := ["FULL", "WEAK", "OFF"]
+const RUMBLE_MULT := [1.0, 0.45, 0.0]
 ## Efekty pogody (weather_fx.gd): FULL — pełny błysk błyskawic; REDUCED — miękka poświata zamiast błysku i mniej cząsteczek (fotowrażliwość); OFF — bez efektów.
 const WEATHER_FX_NAMES := ["FULL", "REDUCED", "OFF"]
 ## Pierwszy plan przed płaszczyzną gry (front3d.gd, FOREGROUND_PLAN.md): ON; REDUCED — bez elementów w pasie wokół środka kadru; OFF — bez pierwszego planu.
@@ -76,6 +79,7 @@ const SaveFile := preload("res://scripts/save_file.gd")
 
 var volume := {"master": 1.0, "music": 1.0, "ambience": 1.0, "weather": 1.0, "sfx": 1.0}
 var shake_idx := 0
+var rumble_idx := 0
 var weather_fx_idx := WEATHER_FX_REDUCED
 var front_idx := 0                         ## indeks FRONT_NAMES (domyślnie ON)
 var ui_idx := 1
@@ -158,6 +162,9 @@ func _exit_tree() -> void:
 func shake_mult() -> float:
 	return SHAKE_MULT[shake_idx] * fx_mult()
 
+func rumble_mult() -> float:
+	return RUMBLE_MULT[rumble_idx]
+
 ## 0 przy „Reduce Effects", inaczej 1: mnożnik wszystkiego, co drży, błyska albo pulsuje.
 func fx_mult() -> float:
 	return 0.0 if reduce_fx else 1.0
@@ -204,6 +211,10 @@ func set_volume(kind: String, v: float) -> void:
 
 func cycle_shake() -> void:
 	shake_idx = (shake_idx + 1) % SHAKE_NAMES.size()
+	_commit()
+
+func cycle_rumble() -> void:
+	rumble_idx = (rumble_idx + 1) % RUMBLE_NAMES.size()
 	_commit()
 
 func cycle_front() -> void:
@@ -655,6 +666,7 @@ func _load_global() -> void:
 		var fallback: float = float(cf.get_value("game", "vol_music", 1.0)) if kind == "ambience" else 1.0
 		volume[kind] = clampf(float(cf.get_value("game", "vol_" + kind, fallback)), 0.0, 1.0)
 	shake_idx = clampi(int(cf.get_value("game", "shake", 0)), 0, SHAKE_NAMES.size() - 1)
+	rumble_idx = clampi(int(cf.get_value("game", "rumble", 0)), 0, RUMBLE_NAMES.size() - 1)
 	weather_fx_idx = clampi(int(cf.get_value("game", "weather_fx", WEATHER_FX_REDUCED)), 0, WEATHER_FX_NAMES.size() - 1)
 	front_idx = clampi(int(cf.get_value("game", "foreground", 0)), 0, FRONT_NAMES.size() - 1)
 	ui_idx = first_run_ui(_screen_h(), int(cf.get_value("game", "ui", -1)))     # stary plik bez klucza: jak pierwszy start
@@ -706,6 +718,7 @@ func _save() -> void:
 	for kind in volume:
 		cf.set_value("game", "vol_" + kind, volume[kind])
 	cf.set_value("game", "shake", shake_idx)
+	cf.set_value("game", "rumble", rumble_idx)
 	cf.set_value("game", "weather_fx", weather_fx_idx)
 	cf.set_value("game", "foreground", front_idx)
 	cf.set_value("game", "ui", ui_idx)

@@ -81,6 +81,7 @@ var _t := 0.0
 var _wheel_a := 0.0                  ## rad: kąt kół (toczenie z drogi, z górnym limitem obrotów WHEEL_W_MAX)
 var accel := 0.0                     ## px/s²: przyspieszenie na zachód, wygładzone (ACC_TAU) — każdy peer liczy je z `speed` (pochylenie pasażerów, E4)
 var jolt := 0                        ## licznik szarpnięć (nagłe zatrzymanie: dojazd) — pasażerowie robią krok wyrównujący
+var _jolt_felt := 0                  ## szarpnięcie, które pad już oddał
 var jolt_dv := 0.0                   ## px/s: spadek prędkości przy ostatnim szarpnięciu
 var _speed_was := 0.0
 var _ride_was := 0.0                 ## `ride_x()` z poprzedniej klatki (krok kół)
@@ -141,6 +142,18 @@ func _update_hd(delta: float) -> void:
 	for i in _hd_wheels.size():
 		(_hd_wheels[i] as Node2D).rotation = -_wheel_a + float((_hd_wheels[i] as Node2D).get_meta("phase", 0.0))
 	_hd_lever.rotation = lever_angle()
+
+## Wibracje pada: pompujący czuje dźwignię na końcu każdego skoku (dwa razy na suw), a kto stoi na pokładzie — szarpnięcie przy dojeździe.
+func _rumble(moved: float) -> void:
+	if jolt != _jolt_felt:
+		_jolt_felt = jolt
+		var me := _local_human()
+		if me != null and not me.dead and aboard(me):
+			Feel.rumble("quake", clampf(jolt_dv / 100.0, 0.4, 1.0))
+	if _holding and moved > 0.0:
+		var half := STROKE_PX * 0.5
+		if floori(ride_x() / half - 0.5) != floori((ride_x() - moved) / half - 0.5):
+			Feel.rumble("pump")
 
 ## px drogi od stacji na zachód (u klienta z położenia, które rysujemy: wygładzone ku serwerowi).
 ## Przyspieszenie i szarpnięcia z `speed` (u klienta: prędkość z paczek). Filtr pierwszego rzędu ACC_TAU; krok prędkości w jednej klatce
@@ -382,6 +395,7 @@ func _physics_process(delta: float) -> void:
 		_client_tick(delta)
 	_carry_riders(position.x - x_before)
 	_update_accel(delta)
+	_rumble(ride_x() - (start_x - x_before))
 	_update_hd(delta)
 	_update_audio()
 

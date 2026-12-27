@@ -594,6 +594,7 @@ static func explosion(parent: Node, pos: Vector2, radius: float, frag := true) -
 			var d: float = p.global_position.distance_to(pos)
 			if d < 300.0:
 				Feel.shake(5.0 * k * (1.0 - d / 400.0))
+				Feel.rumble("blast", minf(k, 1.0) * (1.0 - d / 300.0))
 				Feel.kick(((p.global_position - pos).normalized()) * 3.0 * k)
 				Feel.hitstop(0.06)
 
