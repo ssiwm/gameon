@@ -544,6 +544,10 @@ scripts/
   main.gd           # lobby, host/join, spawn (spawn_function), boty, wipe
   dev/              # tryb deweloperski, wczytywany tylko z flagą: dev_cmdline.gd (spis flag), dev_net.gd (testy sieci), dev_play.gd (testy rozgrywki),
                     #   dev_maps.gd (--maptest, --gentest), dev_perf.gd (--perf), dev_shots.gd (--shot)
+  view3d.gd         # widok 3D świata: dwa viewporty, kamera, postacie, światła i wszystko, co odzwierciedla symulację 2D
+  level3d.gd        # bryła mapy z siatki kafli; materiały i części obok: rockmat3d.gd (skała, beton, grunt), timber3d.gd (dachy, wiaty, belki),
+                    #   deck3d.gd (kładki i ich podparcie), shell3d.gd (przekrój przed graczem, bryły budynków), liquid3d.gd (woda, olej, błoto),
+                    #   wetland3d.gd (plamy, bagno, trzcina), forest3d.gd (las), decal3d.gd (napisy, zacieki), atmos3d.gd (mgła, niebo, środowisko)
   mission.gd        # pętla misji: cel → ekstrakcja → wynik (serwer + sync)
   level.gd          # mapa: siatka ASCII → TileSet/TileMapLayer, znaczniki postaci
   lights.gd         # światło: tekstury, materiał unshaded, „kogo oświetla latarka"
