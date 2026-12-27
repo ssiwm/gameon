@@ -16,6 +16,7 @@ extends SubViewport
 signal ready_to_show
 
 const L3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")   ## materiały stali, drewna i lakieru (`material`)
 const W3D := "res://art/world3d/"
 const TREES := ["tree_pine_a", "tree_pine_b", "tree_pine_c", "tree_spruce_a", "tree_spruce_b", "tree_spruce_c"]
@@ -778,7 +779,7 @@ func _menu_mesh(mesh: Mesh, model: String) -> Mesh:
 		if pine and m is BaseMaterial3D:
 			var b := m as BaseMaterial3D
 			if b.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED and b.albedo_texture != null:
-				m = L3D._wind_mat(b.albedo_texture, b.albedo_color, 100.0, 1.0, 0.4)
+				m = Forest3D._wind_mat(b.albedo_texture, b.albedo_color, 100.0, 1.0, 0.4)
 		if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
 			var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
 			if _dark_sh == null:

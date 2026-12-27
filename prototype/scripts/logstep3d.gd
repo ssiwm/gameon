@@ -9,6 +9,9 @@ extends RefCounted
 ## dzielą siatki wałów.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 
 const T := Level3D.T
@@ -48,7 +51,7 @@ static func _lit(rows: Array, c: int, r: int) -> bool:
 	return Level3D.is_solid_ch(Level3D._ch(rows, c, r))
 
 ## Stopnie: [{c, r, s}] — kafel gruntu (c, r) z wolnym miejscem nad sobą i litym pod sobą, otwarty z boku `s` (−1 lewy, 1 prawy), a pod tym bokiem
-## lity grunt (stopień niżej albo ziemia), z drugiego boku lity. Pomija skałę jaskiń i budynki (po `Level3D.set_shells`). 1.1: 21, 1.2: 4.
+## lity grunt (stopień niżej albo ziemia), z drugiego boku lity. Pomija skałę jaskiń i budynki (po `Shell3D.set_shells`). 1.1: 21, 1.2: 4.
 static func steps(rows: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var cols: int = (rows[0] as String).length() if not rows.is_empty() else 0
@@ -56,7 +59,7 @@ static func steps(rows: Array) -> Array[Dictionary]:
 		for c in range(1, cols - 1):
 			if Level3D._ch(rows, c, r) != "#" or _lit(rows, c, r - 1) or not _lit(rows, c, r + 1):
 				continue
-			if Level3D.in_rock_rect(c, r) or Level3D.bld_cells.has(Vector2i(c, r)):
+			if Shell3D.in_rock_rect(c, r) or Shell3D.bld_cells.has(Vector2i(c, r)):
 				continue
 			for s: int in [-1, 1]:
 				if not _lit(rows, c + s, r) and Level3D._ch(rows, c + s, r + 1) == "#" and _lit(rows, c - s, r):
@@ -92,24 +95,24 @@ static func top_of(st: Dictionary) -> float:
 static func _sig(run: Array) -> String:
 	return "%d,%d,%d,%d" % [int(run[0]["c"]), int(run[0]["r"]), int(run[0]["s"]), run.size()]
 
-## Skarpa tylko na biegu bez pagórka za bryłą (`Level3D.hills`; na wałach pagórek już jest skarpą) i z co najmniej dwoma stopniami.
+## Skarpa tylko na biegu bez pagórka za bryłą (`Forest3D.hills`; na wałach pagórek już jest skarpą) i z co najmniej dwoma stopniami.
 static func sloped(run: Array) -> bool:
 	if run.size() < 2:
 		return false
 	for st: Dictionary in run:
-		for hl: Dictionary in Level3D.hills:
+		for hl: Dictionary in Forest3D.hills:
 			if int(st["c"]) >= int(hl["c0"]) - 1 and int(st["c"]) <= int(hl["c1"]) + 1:
 				return false
 	return true
 
 ## Kafle stopni bez pasa CUT przy licu, a kafel pod każdym stopniem w pełnej skrzynce → `boxes` (`Level3D.set_skin`). Przed `build_level`.
-## Ustawia też `Level3D.ground_lift` dla runa (`lift`). Pagórki (`Level3D.set_hills`) liczy z tych samych wierszy.
+## Ustawia też `Level3D.ground_lift` dla runa (`lift`). Pagórki (`Forest3D.set_hills`) liczy z tych samych wierszy.
 static func prepare(rows: Array, boxes: Dictionary) -> void:
 	flights_now = []
 	Level3D.ground_lift = Callable()
 	if not on() or rows.is_empty():
 		return
-	Level3D.set_hills(rows)
+	Forest3D.set_hills(rows)
 	flights_now = flights(rows)
 	var full: Array[Rect2] = [Rect2(0.0, 0.0, T, T)]
 	for run: Array in flights_now:
@@ -128,7 +131,7 @@ static func prepare(rows: Array, boxes: Dictionary) -> void:
 	if not flights_now.is_empty():
 		Level3D.ground_lift = Callable(load("res://scripts/logstep3d.gd"), "lift")
 
-## Okno łatki zawału (`Level3D.patch_window`, kolumna → pierwszy wiersz) poszerzone o kafle stopni, które są tylko w jednej wersji (1.1: górny
+## Okno łatki zawału (`Forest3D.patch_window`, kolumna → pierwszy wiersz) poszerzone o kafle stopni, które są tylko w jednej wersji (1.1: górny
 ## stopień rampy (254, 23) zależy od kafla (253, 23), który zasypuje zawał). Runo przy stopniu zależy od `lift` wersji, więc takie kafle
 ## muszą mieć runo w każdej wersji osobno, nie we wspólnej części.
 static func widen(cols: Dictionary, before: Array, after: Array) -> void:
@@ -143,7 +146,7 @@ static func widen(cols: Dictionary, before: Array, after: Array) -> void:
 		if int(seen[k]) == 1 and (not cols.has(k.x) or int(cols[k.x]) > k.y):
 			cols[k.x] = k.y
 
-## Runo (`Level3D.build_undergrowth`, `build_front_edge`): o ile podnieść kępę w (x, y, z) nad wierzch kafla (skarpa), a −1 — pominąć: nad kłodami
+## Runo (`Forest3D.build_undergrowth`, `build_front_edge`): o ile podnieść kępę w (x, y, z) nad wierzch kafla (skarpa), a −1 — pominąć: nad kłodami
 ## i do `margin` od lica w głąb stopnia kafel jest cofnięty. `y` — wierzch kafla kępy: inne piętro mapy w tych samych kolumnach zostaje bez zmian.
 static func lift(x: float, y: float, z: float, margin := 0.0) -> float:
 	for run: Array in flights_now:
@@ -191,7 +194,7 @@ static func build(root: Node3D, _rows: Array) -> void:
 		var sm := MeshInstance3D.new()
 		sm.name = "Slope_%d" % i
 		sm.mesh = _slope_meshes[key]
-		sm.material_override = Level3D.dry_ground_material()
+		sm.material_override = RockMat3D.dry_ground_material()
 		top.add_child(sm)
 
 ## Materiały: kora wzdłuż kłody, przekrój piłą (słoje, `Step3D` "log_cut"), palik (kora w rzucie świata). Kopie z mokrym przebiegiem

@@ -4,6 +4,7 @@ extends SceneTree
 ## Każdy asset to osobny PNG `<nr>_<nazwa>.png` (1024×1024).
 const Front3D := preload("res://scripts/front3d.gd")
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 var _out := "user://front_assets"
 var _vp: SubViewport
 var _cam: Camera3D
@@ -112,14 +113,14 @@ func _model(name: String) -> Node3D:
 
 func _facade(gate: bool) -> Node3D:
 	var n := Node3D.new()
-	Level3D.shell_entry_cells = {}
+	Shell3D.shell_entry_cells = {}
 	for r in range(-6, 0):
-		Level3D.shell_entry_cells[Vector2i(0, r)] = true
+		Shell3D.shell_entry_cells[Vector2i(0, r)] = true
 	# kafel r: y od −(r+1)·T do −r·T → wiersze −6..−1 to wysokość 0..7,85 m nad y=0
 	if gate:
-		Level3D.shell_facades = [{"c": 0, "out": -1, "kind": "gate", "rt": -4, "rb": -1}]
+		Shell3D.shell_facades = [{"c": 0, "out": -1, "kind": "gate", "rt": -4, "rb": -1}]
 	else:
-		Level3D.shell_facades = [{"c": 0, "out": -1, "kind": "door", "rt": -2, "rb": -1}, {"c": 0, "out": -1, "kind": "window", "rt": -5, "rb": -4}]
+		Shell3D.shell_facades = [{"c": 0, "out": -1, "kind": "door", "rt": -2, "rb": -1}, {"c": 0, "out": -1, "kind": "window", "rt": -5, "rb": -4}]
 	var box := BoxMesh.new()
 	box.size = Vector3(Level3D.T, Level3D.T, Level3D.DEPTH_FRONT + Level3D.DEPTH_BACK)
 	var mats := {

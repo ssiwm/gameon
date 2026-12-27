@@ -7,6 +7,8 @@ extends SceneTree
 ##  - trzask jest jeden na przebicie; po zanurzeniu wszystko wraca dokładnie na miejsce i przestaje kosztować.
 ##   godot --headless --path prototype -s tools/test_leech_planks.gd   → ostatni wiersz: [LEECH-PLANKS] PASS / FAIL (n)
 const Level3D := preload("res://scripts/level3d.gd")
+const Deck3D := preload("res://scripts/deck3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const LeechPlanks := preload("res://scripts/leech_planks.gd")
 const LeechMotion := preload("res://scripts/leech_motion.gd")
 const B1 := preload("res://scripts/maps/z1_b1.gd")
@@ -37,12 +39,12 @@ func _run() -> void:
 	_ok(LeechPlanks.runs(rows, []).is_empty(), "mapa bez basenu Pijawki nie ma ruchomych kładek")
 	var whole := Node3D.new()
 	root.add_child(whole)
-	Level3D.loose_decks = {}
+	Timber3D.loose_decks = {}
 	Level3D.build_level(whole, rows)
 	var loose := Node3D.new()
 	root.add_child(loose)
 	for q: Vector3i in runs:
-		Level3D.loose_decks[Vector2i(q.x, q.z)] = true
+		Timber3D.loose_decks[Vector2i(q.x, q.z)] = true
 	Level3D.build_level(loose, rows)
 	_planks = LeechPlanks.build(loose, rows, runs)
 	_test_built(whole, loose, rows, runs)
@@ -50,7 +52,7 @@ func _run() -> void:
 	_planks.cracked.connect(func(_at: Vector3, _w: float) -> void: _cracks += 1)
 	_planks.landed.connect(func(_at: Vector3) -> void: _lands += 1)
 	_test_motion()
-	Level3D.loose_decks = {}
+	Timber3D.loose_decks = {}
 	print("[LEECH-PLANKS] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
 
@@ -60,16 +62,16 @@ func _tris(n: Node) -> int:
 func _test_built(whole: Node3D, loose: Node3D, rows: Array, runs: Array) -> void:
 	var all := 0
 	for q: Vector3i in runs:
-		var p := Level3D.plank_deck_parts(q.z, q.x, q.y)
+		var p := Deck3D.plank_deck_parts(q.z, q.x, q.y)
 		all += (p["planks"] as Array).size() + (p["joists"] as Array).size()
 	var per := _tris(whole.get_node("PlankDecks")) / maxi(all, 1)
 	_ok(per > 20 and _tris(loose.get_node_or_null("PlankDecks")) == 0, "desek kładek nad basenem nie ma drugi raz w zwykłej siatce (%d belek, %d trójkątów na belkę)" % [all, per])
-	Level3D.loose_decks = {}
-	var arms_all: Array = Level3D.deck_bracket_parts(rows)["list"]
+	Timber3D.loose_decks = {}
+	var arms_all: Array = Deck3D.deck_bracket_parts(rows)["list"]
 	for q: Vector3i in runs:
-		Level3D.loose_decks[Vector2i(q.x, q.z)] = true
-	var arms: Array = Level3D.deck_bracket_parts(rows, true)["list"]
-	var left: Array = Level3D.deck_bracket_parts(rows)["list"]
+		Timber3D.loose_decks[Vector2i(q.x, q.z)] = true
+	var arms: Array = Deck3D.deck_bracket_parts(rows, true)["list"]
+	var left: Array = Deck3D.deck_bracket_parts(rows)["list"]
 	_ok(arms.size() == 12 and arms.size() + left.size() == arms_all.size(), "konsole: %d ruchomych i %d stałych z %d" % [arms.size(), left.size(), arms_all.size()])
 
 ## Skrajne punkty części w bieżącej pozie: [część, środek, Array[Vector3] wierzchołków].
@@ -103,7 +105,7 @@ func _test_rest(rows: Array, runs: Array) -> void:
 		var q: Vector3i = runs[i]
 		var d := _planks._decks[i]
 		var parts := _verts(_mesh_of(d), d.sk)
-		var p := Level3D.plank_deck_parts(q.z, q.x, q.y)
+		var p := Deck3D.plank_deck_parts(q.z, q.x, q.y)
 		for k in (p["planks"] as Array).size():
 			var xf: Transform3D = p["planks"][k]
 			var want := AABB(xf.origin - xf.basis.get_scale() * 0.5, xf.basis.get_scale())

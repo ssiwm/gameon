@@ -7,7 +7,7 @@ extends SceneTree
 ## (5) poza biegami schodów przed płaszczyzną gry nic szerokiego (> 0,5 m w x) nie wchodzi w pas postaci (0,3–1,85 m nad pokładem),
 ## (6) belki stropu górą na spodzie kafla dachu (tam wiszą Ćmy i Skoczek), dach od tej wysokości w górę, kalenica wyżej,
 ## (7) stara geometria wieży (`tower_slabs`, nogi `frame_role` „tower”, nogi podestów `deck_supports`) leży cała w prostokącie `rect`,
-##     który `Level3D.tower_skip` pomija — bez podwójnych dachów i nóg.
+##     który `Timber3D.tower_skip` pomija — bez podwójnych dachów i nóg.
 ## godot --headless --path prototype -s tools/test_watchtower.gd      → ma wypisać [WATCHTOWER] PASS
 var _frames := 0
 var _fail := 0
@@ -203,14 +203,14 @@ func _process(_dt: float) -> bool:
 		var rect: Rect2i = W3.rect(d)
 		var old_ok := true
 		var n_old := 0
-		for s in L3.tower_slabs(rows):
+		for s in load("res://scripts/timber3d.gd").tower_slabs(rows):
 			n_old += 1
 			old_ok = old_ok and rect.has_point(Vector2i(int(s["c0"]), int(s["r"]))) and rect.has_point(Vector2i(int(s["c1"]), int(s["r"])))
 		for run in L3.post_runs(rows):
 			if L3.frame_role(rows, run) == "tower":
 				n_old += 1
 				old_ok = old_ok and rect.has_point(Vector2i(int(run["c"]), int(run["r0"])))
-		for ds in L3.deck_supports(rows):
+		for ds in load("res://scripts/deck3d.gd").deck_supports(rows):
 			if int(ds["c0"]) >= c0 and int(ds["c1"]) <= c1 and int(ds["r"]) > rr and int(ds["r"]) < rg:
 				n_old += 1
 				old_ok = old_ok and rect.has_point(Vector2i(int(ds["c0"]), int(ds["r"])))

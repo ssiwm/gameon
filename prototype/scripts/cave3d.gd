@@ -1,7 +1,7 @@
 extends RefCounted
 ## Skalne nawisy widoku 3D (przegląd budynków 2026-11-19): płyta litej skały wisząca nad ścieżką w lesie (1.1 „jaskinia pod skalnym
 ## sufitem”) w 3D była blokiem gruntu lasu w powietrzu, z lasem za i pod nim. Wychodnia skalna z wydrążeniem: kafle płyty w materiale
-## skały (`Level3D.rock_rects`), za płaszczyzną gry strop jaskini w głąb, tylna ściana, boki i zbocza wychodni schodzące do gruntu po obu
+## skały (`Shell3D.rock_rects`), za płaszczyzną gry strop jaskini w głąb, tylna ściana, boki i zbocza wychodni schodzące do gruntu po obu
 ## końcach płyty. Czysta oprawa: bez kolizji, wpływu na wzrok wrogów, hałas i Uwagę; mapa ASCII, ścieżka i nawigacja bez zmian.
 ## Wszystko ze skały z modeli: zbocza z ościeżami wylotu to układy `Crag3D` z „crag” wpisu (do 1.7.944 siatki liczone tu w kodzie — płaskie
 ## fasetki wyglądały jak składany papier), wnętrze, dno i wnęka `b` w płycie to moduły z tuneli (`caveskin3d.gd`), krawędzie płyty to pasy
@@ -12,6 +12,7 @@ extends RefCounted
 ## "d" (m: głębokość jaskini za ścianą tła; brak = DEPTH), "slope" (m: szerokość zbocza; brak = SLOPE)}.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Caveskin3D := preload("res://scripts/caveskin3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const T := Level3D.T
@@ -47,14 +48,14 @@ static var _cache_skin: Array[Array] = []  ## pasy wnętrza każdej jaskini (`Ca
 static var _cache_n := 0                   ## liczba jaskiń ostatniej budowy
 static var _task := -1                     ## zadanie WorkerThreadPool liczące siatki w tle (`start`), −1: żadne nie trwa
 
-## Prostokąty kafli płyt [c0, r0, c1, r1] do materiału skały (`Level3D.rock_rects`).
+## Prostokąty kafli płyt [c0, r0, c1, r1] do materiału skały (`Shell3D.rock_rects`).
 static func rock_rects(caves: Array) -> Array:
 	var out: Array = []
 	for e: Dictionary in caves:
 		out.append([int(e["c0"]), int(e["r0"]), int(e["c1"]), int(e["r1"])])
 	return out
 
-## Obrys wychodni w rzucie x–z do `Level3D.niche_holes` ([x0, x1, z bliżej, z dalej]): las tła nie stawia tam drzew (pnie w skale).
+## Obrys wychodni w rzucie x–z do `Shell3D.niche_holes` ([x0, x1, z bliżej, z dalej]): las tła nie stawia tam drzew (pnie w skale).
 static func forest_holes(caves: Array) -> Array:
 	var out: Array = []
 	for e: Dictionary in caves:
@@ -120,7 +121,7 @@ static func _init_res() -> void:
 		_noise_col.fractal_octaves = 2
 		_noise_col.seed = 23
 	if _mat == null:
-		_mat = Level3D.rock_material()                    # ten sam co płyta i wnęka: dwie skale tekstury, odcień z koloru wierzchołków
+		_mat = RockMat3D.rock_material()                    # ten sam co płyta i wnęka: dwie skale tekstury, odcień z koloru wierzchołków
 
 ## Siatki wszystkich jaskiń do pamięci (`_cache`: nazwa węzła, ArrayMesh) bez węzłów — w głównym wątku z `build` albo w tle z `start`.
 ## `skin` — wnętrze ze skały z modeli (`Caveskin3D`): bez płacht stropu, tylnej ściany, boków i wargi; `holes` — wnęki `b` w płytach.

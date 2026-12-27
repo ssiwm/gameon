@@ -219,6 +219,9 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_weapon_grips.gd 2>&1 | tee grips.log
           grep -a "^PASS weapon grips" grips.log
+      - name: Żaden test nie zgłosił błędu skryptu
+        run: |                             # błąd przerywa funkcję testu, a test i tak kończy się PASS (tak było w test_front.gd)
+          if grep -a -A4 -E "SCRIPT ERROR|SHADER ERROR" ./*.log; then exit 1; fi
       - name: Logi testów
         if: failure()
         uses: actions/upload-artifact@v4
@@ -729,6 +732,9 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_brightness.gd 2>&1 | tee brightness.log
           grep -a "^PASS$" brightness.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" brightness.log
+      - name: Żaden test nie zgłosił błędu skryptu
+        run: |                             # błąd przerywa funkcję testu, a test i tak kończy się PASS (tak było w test_front.gd)
+          if grep -a -A4 -E "SCRIPT ERROR|SHADER ERROR" ./*.log; then exit 1; fi
       - name: Logi testów
         if: failure()
         uses: actions/upload-artifact@v4

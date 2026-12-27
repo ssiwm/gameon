@@ -20,7 +20,7 @@ const LEVELS := {                       ## [słabszy front min, słabszy max, mo
 }
 const FRONT_S := Vector2(100.0, 260.0)  ## długość frontu [s]
 const TRANS_S := Vector2(25.0, 45.0)    ## przejście między frontami [s]
-const WIND_BASE := {"clear": 0.3, "rain": 0.85, "storm": 1.9, "fog": 0.12}      ## siła wiatru wg pogody (amplituda roślin, `Level3D.set_wind`)
+const WIND_BASE := {"clear": 0.3, "rain": 0.85, "storm": 1.9, "fog": 0.12}      ## siła wiatru wg pogody (amplituda roślin, `Forest3D.set_wind`)
 const WIND_LEAD_S := 25.0               ## wiatr wyprzedza zmianę siły pogody
 const GUST_GAP := {"clear": Vector2(14.0, 40.0), "rain": Vector2(8.0, 24.0), "storm": Vector2(4.0, 12.0), "fog": Vector2(30.0, 70.0)}
 const GUST_AMP := {"clear": 0.35, "rain": 0.45, "storm": 0.6, "fog": 0.2}         ## o ile podmuch podnosi siłę wiatru (× baza)

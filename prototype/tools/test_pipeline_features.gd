@@ -28,7 +28,7 @@ const ALLOW := {
 		"res://scripts/view3d.gd": "odbicia na broni w stojakach kryjówki, renderowana raz",
 	},
 	"SSAO / SSIL / SSR (bufor normalnych)": {
-		"res://scripts/level3d.gd": "SSAO wszędzie, SSIL na HIGH — wygląd świata, koszt zmierzony",
+		"res://scripts/atmos3d.gd": "SSAO wszędzie, SSIL na HIGH — wygląd świata, koszt zmierzony",
 		"res://scripts/menu_forest.gd": "tło menu: odbicia na mokrej ścieżce i SSAO",
 		"res://scripts/range3d/range_view.gd": "SSAO w tunelu strzelnicy",
 	},

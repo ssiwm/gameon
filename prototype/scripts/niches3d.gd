@@ -7,6 +7,9 @@ extends RefCounted
 ## włącznie; podłoga wnęki = spód wiersza r1), "d" (m w głąb za ścianą tła; brak = domyślna rodzaju), "lit" (światło z listy rodzaju, "" — bez światła)}.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const T := Level3D.T
 
@@ -72,7 +75,7 @@ const PORTAL_CAP := 0.30                     ## m: wysokość stropnicy u wylotu
 const PORTAL_X := 0.02                       ## m: stojak od brzegu otworu x0 (skała kończy się na x0 + 0,12, pod stojakiem)
 const PORTAL_OUT := 0.04                     ## m: stropnica wystaje za x0 / x1 (w prostokącie wnęki + 0,1, który `test_rockskin.gd` pomija)
 const PORTAL_SINK := 0.09                    ## m: stopa stojaka pod linią kafla (pas podłogi pod nim sięga 0,063 m w głąb)
-static var _in_rock := false                 ## wnęka w ścianie tła ze skały (`_wall_mat` = `Level3D.rock_back_material`): kratka w betonowej oprawie; ustawia `build`
+static var _in_rock := false                 ## wnęka w ścianie tła ze skały (`_wall_mat` = `RockMat3D.rock_back_material`): kratka w betonowej oprawie; ustawia `build`
 
 ## Głębokość wpisu (m): podana albo domyślna dla rodzaju.
 static func depth_of(d: Dictionary) -> float:
@@ -163,7 +166,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 		var d := entries[i] as Dictionary
 		_wall_mat = _building_wall(d)
 		_rec = Level3D.plaster_cut if plastered(d) else 0.0
-		_in_rock = _wall_mat != null and _wall_mat == Level3D.rock_back_material()
+		_in_rock = _wall_mat != null and _wall_mat == RockMat3D.rock_back_material()
 		var root := Node3D.new()
 		root.name = "Niche%d" % i
 		parent.add_child(root)
@@ -248,8 +251,8 @@ static func room_rect(d: Dictionary) -> Rect2:
 	var y0: float = g.y_floor - ROOM_DROP - SKIN
 	return Rect2(g.x0 - out, y0, g.x1 - g.x0 + 2.0 * out, g.y_top + ROOM_RISE + SKIN - y0)
 
-## Materiał muru wnęki w budynku 3D (`Level3D.buildings`): ściana tylna typu budynku — w żelbetowym posterunku 1.3 beton zamiast cegły
-## (przegląd budynków 2026-11-17: ceglane ościeża i boki wnęk w betonowej ścianie); w ścianie tła ze skały (`Level3D.back_rock`, od 1.7.630)
+## Materiał muru wnęki w budynku 3D (`Shell3D.buildings`): ściana tylna typu budynku — w żelbetowym posterunku 1.3 beton zamiast cegły
+## (przegląd budynków 2026-11-17: ceglane ościeża i boki wnęk w betonowej ścianie); w ścianie tła ze skały (`Shell3D.back_rock`, od 1.7.630)
 ## skała — kratka w tunelu 1.3 miała ceglany kwadrat w skale; poza tym null (cegła). Ustawia `build` na czas wnęki.
 static var _wall_mat: Material = null
 static var _rec := 0.0                       ## m: o tyle cofnięte czoło muru wokół otworu za tynkiem z modeli (`plaster3d.gd`); ustawia `build`
@@ -281,17 +284,17 @@ static func _vent_rect(g: Dictionary, rng: RandomNumberGenerator) -> Rect2:
 	return Rect2(cx - gw * 0.5, cy - gh * 0.5, gw, gh)
 
 static func _building_wall(d: Dictionary) -> Material:
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		if int(d["c0"]) >= int(b["c0"]) and int(d["c1"]) <= int(b["c1"]) and int(d["r0"]) > int(b["r0"]) and int(d["r1"]) < int(b["r1"]):
 			var spec: Dictionary = Building3D.KINDS.get(String(b["kind"]), Building3D.KINDS["bunker"])
 			return Building3D._tinted(spec.get("back", spec["wall"]))     # z przyciemnieniem jak ściana tylna budynku, w rzucie świata
-	for c in range(int(d["c0"]), int(d["c1"]) + 1):              # ściana tła w materiale budynku poza obrysem (`Level3D.bld_walls`, piwniczka 1.3)
+	for c in range(int(d["c0"]), int(d["c1"]) + 1):              # ściana tła w materiale budynku poza obrysem (`Shell3D.bld_walls`, piwniczka 1.3)
 		for r in range(int(d["r0"]), int(d["r1"]) + 1):
-			if Level3D.bld_walls.has(Vector2i(c, r)):
-				var spec2: Dictionary = Building3D.KINDS.get(String(Level3D.bld_walls[Vector2i(c, r)]), Building3D.KINDS["bunker"])
+			if Shell3D.bld_walls.has(Vector2i(c, r)):
+				var spec2: Dictionary = Building3D.KINDS.get(String(Shell3D.bld_walls[Vector2i(c, r)]), Building3D.KINDS["bunker"])
 				return Building3D._tinted(spec2.get("back", spec2["wall"]))
-	if Level3D.back_rock((int(d["c0"]) + int(d["c1"])) >> 1, int(d["r1"])):
-		return Level3D.rock_back_material()                         # ton ściany tła ze skały wokół wnęki
+	if Shell3D.back_rock((int(d["c0"]) + int(d["c1"])) >> 1, int(d["r1"])):
+		return RockMat3D.rock_back_material()                         # ton ściany tła ze skały wokół wnęki
 	return null
 
 static func _mats() -> Dictionary:
@@ -299,9 +302,9 @@ static func _mats() -> Dictionary:
 		"wall": _wall_mat if _wall_mat != null else Level3D.make_pbr("wall", Level3D.BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"),
 		"conc": Level3D.make_pbr("concrete", 0.33, Color(0.30, 0.31, 0.33), 0.9, 1.0, 1.0, false, "stone"),
 		"metal": Level3D.make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
-		# skała sztolni `drift` jak ściana tła podziemi (UNDERGROUND_PLAN.md D2, `Level3D.rock_back_material`); do 1.7.838 grunt `terrain`
+		# skała sztolni `drift` jak ściana tła podziemi (UNDERGROUND_PLAN.md D2, `RockMat3D.rock_back_material`); do 1.7.838 grunt `terrain`
 		# z rastrem kamyków i brudem ściółki — ściany sztolni wyglądały jak dno lasu (przegląd podziemi 2026-12-11)
-		"rock": Level3D.rock_back_material(),
+		"rock": RockMat3D.rock_back_material(),
 		"void": Level3D.make_mat(Color(0.01, 0.01, 0.012), 1.0),
 	}
 
@@ -310,9 +313,9 @@ static func _mats() -> Dictionary:
 ## z modeli czytały się jak klocki (raport materiałów 2026-12-20, rys. 6). Sztolnia ma zamiast ramy odrzwia (`_build_drift`).
 ## `burn` = false (okno): bez losowań dawnych odprysków — okno ich nie miało.
 static func _frame(root: Node3D, g: Dictionary, rng: RandomNumberGenerator, mat: Material, burn := true) -> void:
-	var xfs := [Level3D._span_box(Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front - _rec)),
-			Level3D._span_box(Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front - _rec)),
-			Level3D._span_box(Vector3(g.ix0, g.iy1, WALL_Z - 0.05), Vector3(g.ix1, g.y_top, g.front + 0.04))]
+	var xfs := [Timber3D._span_box(Vector3(g.x0, g.y_floor, WALL_Z), Vector3(g.ix0, g.y_top, g.front - _rec)),
+			Timber3D._span_box(Vector3(g.ix1, g.y_floor, WALL_Z), Vector3(g.x1, g.y_top, g.front - _rec)),
+			Timber3D._span_box(Vector3(g.ix0, g.iy1, WALL_Z - 0.05), Vector3(g.ix1, g.y_top, g.front + 0.04))]
 	var mi := MeshInstance3D.new()
 	mi.name = "Frame"
 	mi.mesh = Building3D._box_mesh(xfs, false, Building3D.CHAMFER)
@@ -542,17 +545,17 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 	var pz0: float = WALL_Z - 0.02
 	var pz1: float = pz0 + PORTAL_POST.y
 	var top: float = g.iy1 - 0.02
-	sets.append(Level3D._span_box(Vector3(g.x0 + PORTAL_X, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x0 + PORTAL_X + PORTAL_POST.x, top, pz1)))
-	sets.append(Level3D._span_box(Vector3(g.x1 - PORTAL_X - PORTAL_POST.x, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x1 - PORTAL_X, top, pz1)))
-	sets.append(Level3D._span_box(Vector3(g.x0 - PORTAL_OUT, top, pz0 - 0.01), Vector3(g.x1 + PORTAL_OUT, top + PORTAL_CAP, pz1 + 0.02)))
+	sets.append(Timber3D._span_box(Vector3(g.x0 + PORTAL_X, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x0 + PORTAL_X + PORTAL_POST.x, top, pz1)))
+	sets.append(Timber3D._span_box(Vector3(g.x1 - PORTAL_X - PORTAL_POST.x, g.y_floor - PORTAL_SINK, pz0), Vector3(g.x1 - PORTAL_X, top, pz1)))
+	sets.append(Timber3D._span_box(Vector3(g.x0 - PORTAL_OUT, top, pz0 - 0.01), Vector3(g.x1 + PORTAL_OUT, top + PORTAL_CAP, pz1 + 0.02)))
 	while zs > g.z_back + 0.5:
 		var lx: float = g.ix0 + 0.28
 		var rx: float = g.ix1 - 0.28
-		sets.append(Level3D._span_box(Vector3(lx - 0.11, g.y_floor, zs - 0.11), Vector3(lx + 0.11, g.y_floor + post_h, zs + 0.11)))
-		sets.append(Level3D._span_box(Vector3(rx - 0.11, g.y_floor, zs - 0.11), Vector3(rx + 0.11, g.y_floor + post_h, zs + 0.11)))
-		sets.append(Level3D._span_box(Vector3(lx - 0.22, g.y_floor + post_h, zs - 0.12), Vector3(rx + 0.22, g.y_floor + post_h + 0.24, zs + 0.12)))
+		sets.append(Timber3D._span_box(Vector3(lx - 0.11, g.y_floor, zs - 0.11), Vector3(lx + 0.11, g.y_floor + post_h, zs + 0.11)))
+		sets.append(Timber3D._span_box(Vector3(rx - 0.11, g.y_floor, zs - 0.11), Vector3(rx + 0.11, g.y_floor + post_h, zs + 0.11)))
+		sets.append(Timber3D._span_box(Vector3(lx - 0.22, g.y_floor + post_h, zs - 0.12), Vector3(rx + 0.22, g.y_floor + post_h + 0.24, zs + 0.12)))
 		zs -= SET_STEP
-	Level3D.build_timber(root, "Sets", sets, Color.WHITE)
+	Timber3D.build_timber(root, "Sets", sets, Color.WHITE)
 	# tory na podkładach do czoła
 	var cx: float = (g.ix0 + g.ix1) * 0.5
 	for side in [-1.0, 1.0]:
@@ -560,7 +563,7 @@ static func _build_drift(root: Node3D, d: Dictionary, g: Dictionary, rng: Random
 	var sleepers: Array = []
 	for i in int(floor((WALL_Z - g.z_back) / 0.6)):
 		sleepers.append(Transform3D(Basis(Vector3.UP, rng.randf_range(-0.06, 0.06)) * Basis.from_scale(Vector3(1.05, 0.08, 0.16)), Vector3(cx, g.y_floor + 0.04, WALL_Z - 0.3 - float(i) * 0.6)))
-	Level3D.build_timber(root, "Sleepers", sleepers)
+	Timber3D.build_timber(root, "Sleepers", sleepers)
 	_prop(root, "logs", Vector3(g.ix1 - 0.6, g.y_floor, WALL_Z - g.depth * 0.45), 0.45, rng.randf_range(-0.3, 0.3))
 	if String(d.get("lit", "")) != "mine":
 		return

@@ -11,6 +11,9 @@ extends RefCounted
 ## niż runo (`FRONT_RISE`), więc nic nie zasłania postaci.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
@@ -127,7 +130,7 @@ static func _timber(parent: Node3D, set_name: String, at: Vector3, mat: Material
 		var k := 0
 		for w: Array in WOOD[set_name]:
 			k += 1
-			st.append_from(Level3D.timber_broken(w[0], 53 * k + set_name.hash() % 97, w[3]), 0, Transform3D(Basis.from_euler(w[2]), w[1]))
+			st.append_from(Timber3D.timber_broken(w[0], 53 * k + set_name.hash() % 97, w[3]), 0, Transform3D(Basis.from_euler(w[2]), w[1]))
 		_wood[set_name] = st.commit()
 	var mi := MeshInstance3D.new()
 	mi.name = "Wood_" + set_name
@@ -175,7 +178,7 @@ static func _stones(parent: Node3D, prefix: String, spots: Array, rng: RandomNum
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = kinds[k]
-		Level3D.fill_multimesh(mm, per[k])
+		Forest3D.fill_multimesh(mm, per[k])
 		var mi := MultiMeshInstance3D.new()
 		mi.name = "%s_%d" % [prefix, k]
 		mi.multimesh = mm
@@ -287,7 +290,7 @@ static func build_scar(parent: Node3D, defs: Dictionary, rows: Array, wood: Mate
 
 ## Siatka ziemi: tył i pas gry jednym węzłem pod `top`, przód w kawałkach po CHUNK kolumn pod `parent`.
 static func _soil(parent: Node3D, top: Node3D, y0: float, rows: Array) -> void:
-	var ft := Level3D.forest_terrain(rows)
+	var ft := Forest3D.forest_terrain(rows)
 	var xa := _x0 - SCAR_PAD
 	var nx := ceili((_x1 + SCAR_PAD - xa) / GRID) + 1
 	# rząd siatki dokładnie na przekroju bryły: tam kończy się część tylna, a zaczyna przednia
@@ -305,7 +308,7 @@ static func _soil(parent: Node3D, top: Node3D, y0: float, rows: Array) -> void:
 			var h := soil(x, z)
 			var g := y0
 			if z < -Level3D.DEPTH_BACK:
-				g = lerpf(y0, Level3D.forest_ground_y(ft, x, -z, false), smoothstep(Level3D.DEPTH_BACK, Level3D.DEPTH_BACK + 0.5, -z))
+				g = lerpf(y0, Forest3D.forest_ground_y(ft, x, -z, false), smoothstep(Level3D.DEPTH_BACK, Level3D.DEPTH_BACK + 0.5, -z))
 			elif j > nb:
 				g = Front3D.ground_y(x, z)
 				if g == -INF or g < y0 - 0.5:              # poza płytą podłoża i nad dołkiem: bez ziemi
@@ -313,7 +316,7 @@ static func _soil(parent: Node3D, top: Node3D, y0: float, rows: Array) -> void:
 					h = -1.0
 			hs[j * nx + i] = h
 			ys[j * nx + i] = g + h
-	var mat := Level3D.dry_ground_material()
+	var mat := RockMat3D.dry_ground_material()
 	var back := _patch(hs, ys, xa, dz, nx, 0, nx - 1, 0, nb)
 	if back != null:
 		var mi := MeshInstance3D.new()

@@ -6,7 +6,7 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_impact_marks.gd     → ostatni wiersz: [IMPACT-MARKS] PASS / FAIL
 
 const IM := preload("res://scripts/impact_marks.gd")
-const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
 const PX := 1.8 / 22.0
 
 var _fails := 0
@@ -35,7 +35,7 @@ func _box(parent: Node, rect: Rect2) -> void:
 
 
 ## Skrypty, w których dekal dostaje zanikanie 0: na brzegu rzutu silnik liczy pow(0, 0) i jeden piksel świeci bez końca — poświata robi
-## z niego wielką białą kulę (1.7.949, `Level3D.DECAL_FADE`).
+## z niego wielką białą kulę (1.7.949, `Decal3D.DECAL_FADE`).
 func _zero_fades() -> Array[String]:
 	var re := RegEx.create_from_string("(upper|lower)_fade\\s*=\\s*0(\\.0*)?\\s*(#|$)")
 	var bad: Array[String] = []
@@ -50,7 +50,7 @@ func _zero_fades() -> Array[String]:
 func _run() -> void:
 	# dekale bez białych kul na brzegu rzutu
 	var zero := _zero_fades()
-	_check("żaden dekal nie ma zanikania 0 %s" % [zero], zero.is_empty() and Level3D.DECAL_FADE > 0.0)
+	_check("żaden dekal nie ma zanikania 0 %s" % [zero], zero.is_empty() and Decal3D.DECAL_FADE > 0.0)
 	# rodzaj śladu z wyglądu kafla
 	_check("bryła # pod ziemią → skała", IM.kind_for("#", "dirt", true) == "rock")
 	_check("bryła # na powierzchni → ziemia", IM.kind_for("#", "dirt", false) == "dirt")

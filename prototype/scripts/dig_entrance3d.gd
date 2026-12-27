@@ -131,7 +131,7 @@ static func _profile(u: float, h: float) -> float:
 	return h * pow(1.0 - u, 1.5)
 
 ## Odrzwia na końcu obudowy korytarza: [{"size", "pos", "rot"}] belek (m, świat) — stojak przy tylnej ścianie, stropnica pod stropem
-## korytarza w głąb do przodu obudowy i klin. Tylko gdy kafel korytarza przy czole ma ścianę tła (`lined`: Level3D.back_wall_at)
+## korytarza w głąb do przodu obudowy i klin. Tylko gdy kafel korytarza przy czole ma ścianę tła (`lined`: Shell3D.back_wall_at)
 ## i korytarz jest niski (≤ FRAME_MAX_H — sztolnia, nie sala): z map gry tylko 1.2. Przedniego stojaka nie ma (przód obudowy jest w przekroju) — stałby między
 ## kamerą a postacią przy czole.
 static func frame(z: Node2D, px: float, back: float, bulge: Callable, lined: Callable, ent := {}) -> Array:

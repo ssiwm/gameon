@@ -1,7 +1,7 @@
 extends Control
 ## Ekran kalibracji jasności (ustawienie `Settings.brightness_idx`, ±1 EV). Trzy symbole oka na czystej czerni mają stałe jasności
 ## liniowe tuż przy progu, poniżej którego obraz nocy zapada się w czerń, i są renderowane przez tę samą gradację co świat gry
-## (`Level3D.apply_grade`: tonemapping, kontrast, ekspozycja) — więc to, co gracz widzi na karcie, odpowiada nocy w grze na jego
+## (`Atmos3D.apply_grade`: tonemapping, kontrast, ekspozycja) — więc to, co gracz widzi na karcie, odpowiada nocy w grze na jego
 ## monitorze. Gracz zmienia jasność, aż środkowe oko jest ledwo widoczne, a lewe znika.
 ##
 ## Otwiera go wiersz „Brightness” w ustawieniach (CONFIRM zapisuje, CANCEL / Esc przywraca wartość sprzed otwarcia), a przy pierwszym
@@ -10,7 +10,7 @@ extends Control
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
-const Level3D := preload("res://scripts/level3d.gd")
+const Atmos3D := preload("res://scripts/atmos3d.gd")
 
 signal closed
 
@@ -169,7 +169,7 @@ func _build_card() -> SubViewport:
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_COLOR
 	_env.background_color = Color.BLACK
-	Level3D.apply_grade(_env, Settings.exposure_mult())
+	Atmos3D.apply_grade(_env, Settings.exposure_mult())
 	cam.environment = _env
 	vp.add_child(cam)
 	var sh := Shader.new()

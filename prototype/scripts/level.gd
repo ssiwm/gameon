@@ -50,6 +50,7 @@ const ART_TILES := "res://art/tiles.png"     ## 8×4: rzędy 0/2 wierzch, 1/3 wy
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Level3D := preload("res://scripts/level3d.gd")
+const Wetland3D := preload("res://scripts/wetland3d.gd")
 const NEST_SCENE := preload("res://scenes/nest.tscn")
 const STALKER_SCENE := preload("res://scenes/stalker.tscn")
 const BOSS_SCENE := preload("res://scenes/boss.tscn")
@@ -214,7 +215,7 @@ var scrap_piles: Array = []                 ## SCRAP_PILES mapy: [kolumna, rząd
 var vault_sign := {}                       ## VAULT_SIGN z danych mapy: kolumna drzwi zbrojonych → napis szablonem na tylnej ścianie pomieszczenia (tr)
 var _vaults_opened := {}                   ## serwer: kolumny drzwi zbrojonych, których łup „part” już wypadł w tej próbie
 const VAULT_PART_SCRAP := 20
-var streams: Array = []                   ## STREAMS z danych mapy: [kolumna od, kolumna do] — strumień z lasu przez ciąg wody (`Level3D.build_streams`); kosmetyka
+var streams: Array = []                   ## STREAMS z danych mapy: [kolumna od, kolumna do] — strumień z lasu przez ciąg wody (`Liquid3D.build_streams`); kosmetyka
 var _finale_on := false
 var exits_alt: Array[Vector2] = []
 var _orig_map: Array = []
@@ -891,7 +892,7 @@ func _row(c: int, r: int, top: bool) -> int:
 
 ## Dekoracje z art/props.png na wierzchach brył — deterministycznie z pozycji.
 ## Indeksy jak w bake_sprites.PROPS: grass_a, grass_b, fern, rock, bones, reeds, fence, logs. Trzciny (5) nie są już losowane: przy cieczach
-## stawia je widok 3D (`Level3D.build_liquid_props`).
+## stawia je widok 3D (`Wetland3D.build_liquid_props`).
 func _place_deco() -> void:
 	for r in _map.size():
 		var row: String = _map[r]
@@ -944,7 +945,7 @@ const HD_CHUNK := 16                    ## kafli na bok fragmentu (16×16 kafli 
 
 ## Trzcina przy cieczach jako kryjówka (od 1.7.306): komórki [kolumna, wiersz kafla pod stopami], w których rośnie trzcina brzegowa — kafel brzegu
 ## i pierwszy kafel cieczy przy każdym brzegu ciągu wody albo błota, który graniczy z bryłą (przy oleju trzcina nie rośnie, od 1.7.473). To te same
-## miejsca, w których widok stawia kępy (`Level3D.build_liquid_props`), więc tylko pod gołym niebem (od 1.7.931; pod dachem i pod ziemią trzciny nie ma).
+## miejsca, w których widok stawia kępy (`Wetland3D.build_liquid_props`), więc tylko pod gołym niebem (od 1.7.931; pod dachem i pod ziemią trzciny nie ma).
 ## Kucającego w nich wrogowie widzą z mniejszej odległości (`enemy.gd` REED_SIGHT); rozstrzyga serwer.
 var _reed_cells := {}
 
@@ -966,7 +967,7 @@ func _build_reed_cells() -> void:
 				if not _is_solid(int(pair[0]), r):
 					continue
 				for k: int in pair:
-					if not Level3D._roofed(_map, k, r, roof):
+					if not Wetland3D._roofed(_map, k, r, roof):
 						_reed_cells[Vector2i(k, r)] = true
 			c = c1
 
@@ -1820,10 +1821,10 @@ func _register_doors() -> void:
 		_wall_defs.append({"name": n, "pos": Vector2(int(dw["col"]) * TILE + TILE * 0.5, (int(dw["rb"]) + 1) * TILE), "rows": cells.size(), "cells": cells,
 			"material": "door_" + String((d as Dictionary).get("mat", "metal")), "start_open": open, "door": true, "side": int(dw["side"])})
 
-const BLD_SOLID := "#CM"           ## znaki muru budynku 3D (jak Level3D.BLD_CH)
+const BLD_SOLID := "#CM"           ## znaki muru budynku 3D (jak Shell3D.BLD_CH)
 
 ## Wejścia budynków 3D (wpisy FRONT z kluczem "build"): w kolumnach ścian szczytowych c0 i c1 ciąg wierszy bez muru i bez okna `|`, który
-## schodzi do podłogi (r1) — drzwi (do 2 wierszy) albo brama. Ta sama reguła co otwory widoku 3D (Level3D._plan_building).
+## schodzi do podłogi (r1) — drzwi (do 2 wierszy) albo brama. Ta sama reguła co otwory widoku 3D (Shell3D._plan_building).
 ## [{col, side (−1 zachód / 1 wschód), rt, rb, kind, c0, c1}] od lewej.
 static func building_doorways(fr: Array, rows: Array) -> Array:
 	var out: Array = []

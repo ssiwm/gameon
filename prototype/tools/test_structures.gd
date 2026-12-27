@@ -93,7 +93,7 @@ func _check_map(id: String, rows: Array, radius: float) -> void:
 	for mc in roles["mast"]:
 		_check((roles["mast"] as Array).has(int(mc) - 1) or (roles["mast"] as Array).has(int(mc) + 1), "%s kol. %d: maszt bez drugiej kolumny" % [id, mc])
 	print("ok    %s: %d słupów, %d przy kładkach (%d cieńszych), %d pni drzew, maszt %s, nogi wieży %s" % [id, runs.size(), touching, thin, trees, str(roles["mast"]), str(roles["tower"])])
-	var slabs: Array = Level3D.tower_slabs(rows)
+	var slabs: Array = load("res://scripts/timber3d.gd").tower_slabs(rows)
 	for s in slabs:
 		for k in range(int(s["c0"]), int(s["c1"]) + 1):
 			_check(Level3D._ch(rows, k, int(s["r"])) == "M", "%s kol. %d rząd %d: płyta wieży poza skrzynią M" % [id, k, int(s["r"])])
@@ -107,7 +107,7 @@ func _check_map(id: String, rows: Array, radius: float) -> void:
 	_check_wall_behind(id, rows)
 
 func _check_roofs(id: String, rows: Array) -> void:
-	var roofs: Array = Level3D.roof_runs(rows)
+	var roofs: Array = load("res://scripts/timber3d.gd").roof_runs(rows)
 	var sheds := 0
 	for run in roofs:
 		var r: int = run["r"]
@@ -124,16 +124,16 @@ func _check_roofs(id: String, rows: Array) -> void:
 		_check(not posts.is_empty(), "%s: szopa bez podpór" % where)
 		if posts.is_empty():
 			continue
-		_check(int(posts[0]) - c0 < Level3D.ROOF_SPAN and c1 - int(posts[-1]) < Level3D.ROOF_SPAN, "%s: koniec szopy dalej niż %d kafli od podpory" % [where, Level3D.ROOF_SPAN])
+		_check(int(posts[0]) - c0 < load("res://scripts/timber3d.gd").ROOF_SPAN and c1 - int(posts[-1]) < load("res://scripts/timber3d.gd").ROOF_SPAN, "%s: koniec szopy dalej niż %d kafli od podpory" % [where, load("res://scripts/timber3d.gd").ROOF_SPAN])
 		for i in range(1, posts.size()):
-			_check(int(posts[i]) - int(posts[i - 1]) <= Level3D.ROOF_SPAN, "%s: %d kafli między podporami %d i %d" % [where, int(posts[i]) - int(posts[i - 1]), posts[i - 1], posts[i]])
-	var feet: Array = Level3D.wall_feet(rows)
+			_check(int(posts[i]) - int(posts[i - 1]) <= load("res://scripts/timber3d.gd").ROOF_SPAN, "%s: %d kafli między podporami %d i %d" % [where, int(posts[i]) - int(posts[i - 1]), posts[i - 1], posts[i]])
+	var feet: Array = load("res://scripts/timber3d.gd").wall_feet(rows)
 	for f in feet:
 		_check(Level3D.is_solid_ch(Level3D._ch(rows, int(f["c"]), int(f["g"]))), "%s kol. %d: filar ściany nie stoi na gruncie" % [id, int(f["c"])])
 	print("ok    %s: %d dachów z blachy (%d szop), %d filarów pod ścianami" % [id, roofs.size(), sheds, feet.size()])
 
 func _check_decks(id: String, rows: Array) -> void:
-	var list: Array = Level3D.deck_supports(rows)
+	var list: Array = load("res://scripts/deck3d.gd").deck_supports(rows)
 	var stilts := 0
 	var hangs := 0
 	for d in list:
@@ -150,7 +150,7 @@ func _check_decks(id: String, rows: Array) -> void:
 
 func _check_crates(id: String, rows: Array) -> void:
 	var tower := {}
-	for s in Level3D.tower_slabs(rows):
+	for s in load("res://scripts/timber3d.gd").tower_slabs(rows):
 		for k in range(int(s["c0"]), int(s["c1"]) + 1):
 			tower[Vector2i(k, int(s["r"]))] = true
 	var blocks: Array = Level3D.crate_blocks(rows)

@@ -9,6 +9,7 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_trzosek_pack.gd     → ostatni wiersz: [TRZOSEK-PACK] PASS / FAIL
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const PX := 1.8 / 22.0
 const DT := 1.0 / 60.0
 const PAWS := ["tripo__0_Left", "tripo__0_Right", "tripo__1_Left", "tripo__1_Right"]
@@ -216,14 +217,14 @@ func _ground() -> void:
 	var y := 32.0                                                    # stopy na wierzchu wiersza 2
 	var S: int = Enemy3D.Ground.SOLID
 	var N: int = Enemy3D.Ground.NARROW
-	var trench_was: Dictionary = Level3D.rail_trench
-	Level3D.rail_trench = {}
+	var trench_was: Dictionary = Shell3D.rail_trench
+	Shell3D.rail_trench = {}
 	var at := func(x: float, run: float) -> int: return int(v.call("_lane_ground", Vector2(x, y), run))
 	var kinds := [at.call(80.0, 1.0), at.call(140.0, 1.0), at.call(140.0, -1.0), at.call(190.0, 1.0), at.call(230.0, 1.0), at.call(300.0, 1.0)]
 	_ok(kinds == [S, N, S, N, N, N], "grunt: lity, pomost 24 px przed nim w biegu ku niemu, pomost pod nim i tuż za nim, krawędź — wąsko: %s" % str(kinds))
-	Level3D.rail_trench = {"row": 2, "c0": 4, "c1": 6}
+	Shell3D.rail_trench = {"row": 2, "c0": 4, "c1": 6}
 	_ok(at.call(80.0, 1.0) == Enemy3D.Ground.TRENCH and at.call(30.0, -1.0) == S, "grunt: peron przy torowisku")
-	Level3D.rail_trench = trench_was
+	Shell3D.rail_trench = trench_was
 	(v.get("_front_lane") as Array).append(Vector3(100.0, 320.0, 0.3))
 	_ok(is_equal_approx(float(v.call("_lane_lift", Vector2(106.0, 312.0))), 0.3) and float(v.call("_lane_lift", Vector2(130.0, 312.0))) == 0.0 and float(v.call("_lane_lift", Vector2(100.0, 280.0))) == 0.0,
 			"krew z trafionego wilka na przednim pasie wychodzi przed niego, obok i wyżej bez zmian")

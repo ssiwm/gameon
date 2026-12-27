@@ -7,7 +7,7 @@ extends RefCounted
 ## Ślady po kulach to te same dekale co na misji (`impact_marks.gd`).
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
-const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
 const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
@@ -382,8 +382,8 @@ static func mark(parent: Node3D, pos: Vector3, n: Vector3, kind: String, size: f
 	var d := Decal.new()
 	d.name = "Mark"
 	d.cull_mask = 1
-	d.upper_fade = Level3D.DECAL_FADE
-	d.lower_fade = Level3D.DECAL_FADE
+	d.upper_fade = Decal3D.DECAL_FADE
+	d.lower_fade = Decal3D.DECAL_FADE
 	d.normal_fade = 0.3
 	parent.add_child(d, true)
 	set_mark(d, pos, n, kind, size, variant, dir, spin, depth)

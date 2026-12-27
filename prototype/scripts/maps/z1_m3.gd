@@ -81,7 +81,7 @@ const NICHES := [
 ]
 
 ## Pierwszy plan przed płaszczyzną gry (`front3d.gd`, `FOREGROUND_PLAN.md` F3): wszystkie wnętrza z przekrojem (F2b). Posterunek
-## i Skład — zestaw stacji (Skład z plamą oleju i beczkami przy niecce w podłodze, `Level3D.oil_spills`); piwniczka pod posterunkiem
+## i Skład — zestaw stacji (Skład z plamą oleju i beczkami przy niecce w podłodze, `Wetland3D.oil_spills`); piwniczka pod posterunkiem
 ## tylko przekrój (za wąska na element). Podziemia osobno dla sal (strop w wierszu 30) i niskich tuneli między nimi (strop w wierszu 35,
 ## razem z szybami — pod otworem szybu element nie staje): jeden wpis na cały poziom wysunąłby strop sal nad skałą tuneli jak balkon.
 ## "skin": ściana tła i obrys ze skały z modeli (`rockskin3d.gd`, `rockring3d.gd`).

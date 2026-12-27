@@ -12,6 +12,10 @@ extends RefCounted
 ## w sztolni drewniane odrzwia — `niches3d.gd`) i kończy się pod nią; otwór wycina `_cut` (bez `discard` w shaderze). Grafiti ze ściany tła rzutują na relief węzły `Decal`.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
+const Liquid3D := preload("res://scripts/liquid3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const T := Level3D.T
 
@@ -51,7 +55,7 @@ const DECAL_Z := -2.6                      ## m: środek rzutu grafiti na skał�
 const DECAL_PX := 446                      ## szerokość napisu w atlasie dekali silnika (`graffiti_tex`)
 const PAINT_GAIN := {"g_patrol7": 3.8}     ## rozjaśnienie farby: czarny szablon ginął między cieniami spękań, więc na skale jest jasny jak żółte napisy
 const DECAL_DEPTH := 1.5                   ## m: głębokość rzutu (−3,35…−1,85) — bez rekwizytów przy ścianie (plecy na −1,8)
-const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `Level3D._back_seams`)
+const SEAM := 0.55                         ## m: pas ściemnienia przy stropie i bokach (jak `RockMat3D._back_seams`)
 const RES := 5                             ## tekseli mapy pasa na kafel
 const PAD := 2                             ## kolumn mapy pasa poza jego końcami
 const NO_SKY := 100.0                      ## m: kanał A mapy obszaru, gdy nad skałą nie ma nieba (`sky_rows`)
@@ -90,9 +94,9 @@ static func _rect(z: Array) -> Rect2i:
 
 ## Stan statyczny widoku dla siatki `rows`, od którego zależy wszystko poniżej i `Rockring3D`: miejsca zmienne w czasie gry (`set_zones`),
 ## warstwy skały (`build_level` ustawia je dopiero dla siebie), obszary, łaty gruntu (`patches`) i strefy ze skałą w tle. Po
-## `Level3D.set_niches` i `set_shells`. Drugi raz dla tych samych danych (wersja „po zawale”, powrót na mapę) zostaje gotowy plan.
+## `Shell3D.set_niches` i `set_shells`. Drugi raz dla tych samych danych (wersja „po zawale”, powrót na mapę) zostaje gotowy plan.
 static func prepare(rows: Array, front: Array, dig: Array, fall: Array) -> void:
-	var key := hash([on(), rows, front, dig, fall, Level3D.niche_cells, Level3D.rock_rects, Level3D.rail_trench, Level3D.tower_skip])
+	var key := hash([on(), rows, front, dig, fall, Shell3D.niche_cells, Shell3D.rock_rects, Shell3D.rail_trench, Timber3D.tower_skip])
 	if _plan.get("key") == key:
 		_plan["rows"] = rows
 		_plan["front"] = front
@@ -102,7 +106,7 @@ static func prepare(rows: Array, front: Array, dig: Array, fall: Array) -> void:
 	set_zones(dig, fall)
 	if not on():
 		return
-	Level3D.set_strata(rows)
+	Shell3D.set_strata(rows)
 	_plan = {"key": key, "rows": rows, "front": front, "crates": _crates(rows)}
 	var list := areas(front, rows)
 	_plan["areas"] = list
@@ -134,7 +138,7 @@ static func behind_zone(z: Rect2i) -> bool:
 ## otwory w stropie: szyby i pomieszczenia wyżej, dopóki ich ściana tła jest skałą — na murze skała się kończy — i strefy wydobycia obok
 ## (`_join`). Obszar nie schodzi pod podłogę pasa (stopa skały jest w najniższym rzędzie modułów) ani nie wchodzi w sąsiedni pas.
 ## `tops` — najwyższa komórka każdej kolumny. `ph` — o tyle modułów przesunięty wzór: dwa pasy jeden nad drugim w tym samym kadrze nie mają
-## tych samych brył w tych samych kolumnach. Wynik zależy od `Level3D.set_strata`, `set_niches` i `set_shells` tej samej siatki.
+## tych samych brył w tych samych kolumnach. Wynik zależy od `Shell3D.set_strata`, `set_niches` i `set_shells` tej samej siatki.
 static func areas(front: Array, rows: Array) -> Array:
 	var list: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("skin", false)))
 	list.sort_custom(func(p: Dictionary, q: Dictionary) -> bool:
@@ -184,7 +188,7 @@ static func _spread(rows: Array, a: Dictionary, taken: Dictionary) -> void:
 			var n := k + d
 			if taken.has(n) or n.y >= int(a["r1"]):
 				continue
-			if Level3D.niche_cells.has(n) or (Level3D.back_wall_at(rows, n.x, n.y) and Level3D.back_rock(n.x, n.y)):
+			if Shell3D.niche_cells.has(n) or (Shell3D.back_wall_at(rows, n.x, n.y) and Shell3D.back_rock(n.x, n.y)):
 				more[n] = true
 				taken[n] = a
 				todo.append(n)
@@ -206,7 +210,7 @@ static func _join(rows: Array, out: Array, taken: Dictionary, z: Rect2i) -> void
 			var k := Vector2i(c, r)
 			if taken.has(k) or Level3D.is_solid_ch(Level3D._ch(rows, c, r)):
 				continue
-			if not Level3D.back_rock(c, r):
+			if not Shell3D.back_rock(c, r):
 				return
 			more.append(k)
 			for d: Vector2i in NEAR4:
@@ -240,7 +244,7 @@ static func tier_span(n: int) -> Vector2:
 	return ROWS[int(t.x)] + Vector2(t.y, t.y)
 
 ## Kafle ściany tła ze skałą z modułów (razem z kaflami skrzyń przy ścianie): `Level3D.build_level` nie stawia tu płyt (`set_skin`).
-## Po `Level3D.set_niches`, `set_strata` i `set_shells`.
+## Po `Shell3D.set_niches`, `set_strata` i `set_shells`.
 static func cells(front: Array, rows: Array) -> Dictionary:
 	var out := {}
 	if not on():
@@ -248,11 +252,11 @@ static func cells(front: Array, rows: Array) -> Dictionary:
 	var crates := _crates(rows)
 	for a: Dictionary in plan(front, rows):
 		for k: Vector2i in a["cells"]:
-			if Level3D.back_wall_at(rows, k.x, k.y) or crates.has(k):
+			if Shell3D.back_wall_at(rows, k.x, k.y) or crates.has(k):
 				out[k] = true
 	return out
 
-## Łaty gruntu w skale: kafle `#`, które `Level3D.strata_rock` ma za wierzch gruntu, bo nad nimi jest szyb albo fundament (podłoga szybu
+## Łaty gruntu w skale: kafle `#`, które `Shell3D.strata_rock` ma za wierzch gruntu, bo nad nimi jest szyb albo fundament (podłoga szybu
 ## wejściowego 1.1, strop pod studnią 1.2, ściana między salą a szybem 1.3). Przy skale z modeli brązowy prostokąt wyglądał jak dziura,
 ## więc grupa do PATCH_MAX kafli, która jej dotyka, też jest skałą. Większe grupy to prawdziwy grunt: rampa, skarpa, podłoga ceglanej galerii.
 static func patches(rows: Array, list: Array) -> Dictionary:
@@ -282,7 +286,7 @@ static func patches(rows: Array, list: Array) -> Dictionary:
 static func _ground(rows: Array, k: Vector2i) -> bool:
 	if k.y < 0 or k.y >= rows.size() or k.x < 0 or k.x >= (rows[k.y] as String).length():
 		return false
-	return Level3D._ch(rows, k.x, k.y) == "#" and not Level3D.rock_at(k.x, k.y)
+	return Level3D._ch(rows, k.x, k.y) == "#" and not Shell3D.rock_at(k.x, k.y)
 
 ## Kafle skrzyń z modelu: bryła dla fizyki, ale płytsza niż kafel — za nią widać ścianę tła.
 static func _crates(rows: Array) -> Dictionary:
@@ -380,21 +384,21 @@ static func _used(a: Dictionary, q: Rect2) -> bool:
 				return true
 	return false
 
-## Grafiti na skale: miejsca i losowanie jak na płaskiej ścianie (`Level3D.build_decals` przed skałą zapisuje je w `skin_decals`).
+## Grafiti na skale: miejsca i losowanie jak na płaskiej ścianie (`Decal3D.build_decals` przed skałą zapisuje je w `skin_decals`).
 static func build_graffiti(root: Node3D) -> void:
 	for d: Array in Level3D.skin_decals:
 		var n := _graffiti(String(d[0]), d[1])
 		root.add_child(n)
 		d.append(n)                                             # dla zmiany języka (`relocalize`)
 
-## Napis ze ściany tła rzutowany na relief (`xf`: kwadrat o boku 1 m z `Level3D.build_decals`).
+## Napis ze ściany tła rzutowany na relief (`xf`: kwadrat o boku 1 m z `Decal3D.build_decals`).
 static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 	var d := Decal.new()
 	d.name = "RockSkinDecal_" + nm
 	d.texture_albedo = graffiti_tex(nm)
 	d.size = Vector3(xf.basis.x.length(), DECAL_DEPTH, xf.basis.y.length())
-	d.upper_fade = Level3D.DECAL_FADE
-	d.lower_fade = Level3D.DECAL_FADE
+	d.upper_fade = Decal3D.DECAL_FADE
+	d.lower_fade = Decal3D.DECAL_FADE
 	d.normal_fade = 0.1                                          # na bokach brył farba słabnie, ale litery zostają całe
 	d.basis = Basis(Vector3.BACK, atan2(xf.basis.y.y, xf.basis.y.x) - PI * 0.5) * Basis(Vector3.RIGHT, PI * 0.5)   # rzut −Y dekala → −Z świata
 	if xf.basis.determinant() < 0.0:                             # znak odbity na ścianie (strzałka w lewo) odbija się też na skale
@@ -407,7 +411,7 @@ static func _graffiti(nm: String, xf: Transform3D) -> Decal:
 ## krew): komplet 13 napisów mieści się obok nich w 4096 × 2048 px, czyli w atlasie takim jak bez skały, dopiero przy 446 px. Przy 480 px atlas
 ## podwajał się w 1.2 i 1.3 (+43 MB). Na ścianie to nadal prawie 1 teksel na piksel kadru 4K.
 static func graffiti_tex(nm: String) -> Texture2D:
-	var path := Level3D.decal_path(nm)
+	var path := Decal3D.decal_path(nm)
 	if not _paint.has(path):
 		var src := load(path) as Texture2D
 		var img := src.get_image() if src != null else null
@@ -424,7 +428,7 @@ static func graffiti_tex(nm: String) -> Texture2D:
 		_paint[path] = tex
 	return _paint[path]
 
-## Zmiana języka w czasie gry: napisy na skale po polsku albo po angielsku (jak `Level3D.relocalize_decals` na płaskich ścianach).
+## Zmiana języka w czasie gry: napisy na skale po polsku albo po angielsku (jak `Decal3D.relocalize_decals` na płaskich ścianach).
 static func relocalize() -> void:
 	for d: Array in Level3D.skin_decals:
 		if d.size() > 2 and is_instance_valid(d[2]):
@@ -549,7 +553,7 @@ static func area_map(rows: Array, a: Dictionary, crates: Dictionary, niches: Arr
 					var tot := 2.0 - s_wall - s_open
 					if tot > 0.0001:
 						var at := p.x + p.y                            # wędrówka styku tak samo wzdłuż boku i wzdłuż stropu
-						var out := d[0] - wob * (0.7 * Level3D._vn1(at * 0.8, float(c0)) + 0.3 * Level3D._vn1(at * 2.6, float(c0) + 5.0))
+						var out := d[0] - wob * (0.7 * Liquid3D._vn1(at * 0.8, float(c0)) + 0.3 * Liquid3D._vn1(at * 2.6, float(c0) + 5.0))
 						var zo := Z_OPEN - OPEN_DROP * clampf(out / OPEN_OUT, 0.0, 1.0) - OPEN_DEEP * clampf(out / OPEN_OUT - 1.0, 0.0, 1.0)
 						var s := s_wall * s_open
 						z = lerpf((Z_WALL * (1.0 - s_wall) + zo * (1.0 - s_open)) / tot, zm, s)
@@ -580,8 +584,8 @@ static func sky_rows(rows: Array, a: Dictionary, crates: Dictionary, rock: Dicti
 	var tops: Dictionary = a["tops"]
 	var empty := func(c: int, r: int) -> bool:
 		var k := Vector2i(c, r)
-		return not rock.has(k) and not crates.has(k) and not Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not Level3D.niche_cells.has(k) \
-			and not in_zone(c, r) and not Level3D.back_wall_at(rows, c, r)
+		return not rock.has(k) and not crates.has(k) and not Level3D.is_solid_ch(Level3D._ch(rows, c, r)) and not Shell3D.niche_cells.has(k) \
+			and not in_zone(c, r) and not Shell3D.back_wall_at(rows, c, r)
 	var out := PackedInt32Array()
 	for c in range(int(a["c0"]) - PAD, int(a["c1"]) + PAD + 1):
 		var r := int(tops.get(clampi(c, int(a["c0"]), int(a["c1"])), int(a["r0"]) + 1))
@@ -594,7 +598,7 @@ static func sky_rows(rows: Array, a: Dictionary, crates: Dictionary, rock: Dicti
 
 ## Czy na ścianę tła poza obszarem skała z modeli może wejść postrzępionym brzegiem: płaska skała i tło strefy kopania; mur zostaje z prostym stykiem.
 static func _ragged(c: int, r: int) -> bool:
-	return Level3D.back_rock(c, r) or in_zone(c, r)
+	return Shell3D.back_rock(c, r) or in_zone(c, r)
 
 static func module_mesh(key: String) -> Mesh:
 	if not _meshes.has(key):

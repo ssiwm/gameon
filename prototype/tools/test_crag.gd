@@ -15,6 +15,8 @@ extends SceneTree
 ##     przed nim nisko, a na brzegach siatki chowa się pod grunt.
 ## godot --headless --path prototype -s tools/test_crag.gd      → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
 const Step3D := preload("res://scripts/step3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
@@ -270,7 +272,7 @@ func _heap() -> void:
 		_check(_rim(m).size() < 24, "odłamek %d: bryła otwarta (%d krawędzi), widać ją od środka" % [i, _rim(m).size() / 2])
 	for both: bool in [false, true]:
 		var size := Vector3(0.19, 2.25, 0.19)
-		var bb := Level3D.timber_broken(size, 7, both).get_aabb()
+		var bb := Timber3D.timber_broken(size, 7, both).get_aabb()
 		_check(bb.size.y > size.y * 0.85 and bb.end.y < size.y * 0.5 + 0.01 and bb.position.y > -size.y * 0.5 - 0.01 and maxf(bb.size.x, bb.size.z) < 0.21, "ułamana belka %s: %s" % [size, bb])
 
 func _falls() -> void:
@@ -315,7 +317,7 @@ func _falls() -> void:
 			var mesh: Mesh = null
 			if n is MultiMeshInstance3D:
 				mesh = (n as MultiMeshInstance3D).multimesh.mesh
-				xfs = Level3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh)
+				xfs = Forest3D.multimesh_xforms((n as MultiMeshInstance3D).multimesh)
 			else:
 				mesh = (n as MeshInstance3D).mesh
 			var pts := mesh.get_faces()

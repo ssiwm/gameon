@@ -95,7 +95,7 @@ const COLLAPSE := [[232, 25, 239, 33], [240, 23, 253, 30]]
 ## Co po nim zostaje (`falls3d.gd`, tylko widok): obryw pod ścianą, która zamknęła galerię, i skopana ziemia nad zasypanym wylotem rampy.
 const FALLS := {"walls": [["fall5", 232, 34]], "scar": [244, 253, 23]}
 
-## Strumień (kosmetyka, `Level3D.build_streams`): bród jest przejściem przez strumień, który wypływa z lasu w głębi i przecina płaszczyznę
+## Strumień (kosmetyka, `Liquid3D.build_streams`): bród jest przejściem przez strumień, który wypływa z lasu w głębi i przecina płaszczyznę
 ## gry — [kolumna od, kolumna do] ciągu wody na płaszczyźnie gry; tam niecka nie ma tylnego brzegu, a las i dno lasu robią miejsce korytu.
 const STREAMS := [[18, 26]]
 

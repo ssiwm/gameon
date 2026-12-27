@@ -1,6 +1,6 @@
 extends Node3D
 ## Woda areny Pijawki (tylko mapa ze znacznikiem „K”, czyli B1): wszystko, co boss robi z wodą. Czysty obraz, bez wpływu na symulację.
-##  - `LOOK`: kręgi, smuga płynięcia, sylwetka pod wodą, plusk, piana i krew liczone w shaderze tafli. Wstawia je `Level3D.liquid_top_code(true, true)`
+##  - `LOOK`: kręgi, smuga płynięcia, sylwetka pod wodą, plusk, piana i krew liczone w shaderze tafli. Wstawia je `Liquid3D.liquid_top_code(true, true)`
 ##    w taflę basenu, a ten skrypt w taflę fali. Woda na innych mapach dostaje shader bez tej części.
 ##  - fala przypływu: tafla od ściany do krawędzi przed graczami, przekrój wody od kamery i cienka zasłona przed postaciami. Woda nie świeci:
 ##    pokazuje to, co za nią, i zawiesinę w świetle sceny. Świeci tylko piana na linii wody i na brzegu, bo falę ma być widać także w ciemności.
@@ -49,7 +49,7 @@ const TIDE_RISE := 0.8                   ## /s: woda zapowiedzi wzbiera, a nie p
 const TIDE_DROP := 4.0                   ## /s: najszybszy spadek poziomu na obrazie (opadanie fali ma ok. 1,1 /s)
 const WARM_FRAMES := 12                  ## tyle pierwszych klatek fala, korona i ślad są w scenie z zerową siłą: karta przygotowuje potoki pod planszą wczytywania
 
-## Wspólna część shaderów. Wymaga `vn` i `h21i` z `Level3D.LIQUID_COMMON`.
+## Wspólna część shaderów. Wymaga `vn` i `h21i` z `Liquid3D.LIQUID_COMMON`.
 const LOOK := """
 uniform vec4 lx_a = vec4(0.0, 0.0, 1.0, 0.0);      // środek ciała x, z [m]; zwrot −1…1; faza falowania ciała
 uniform vec4 lx_b = vec4(0.0);                     // siła kręgów; faza kręgów; sylwetka 0…1; zapowiedź 0…1 (garb i bąble)
@@ -234,7 +234,7 @@ vec3 lx_albedo(vec3 wat, Lx o) {
 const FLARE_MURK := "vec3(1.0, 0.44, 0.22)"        ## × kolor wody: barwa światła flary (jak `flare.gd`)
 const RING_GLOW := "0.36, 0.47, 0.44"    ## kręgi mają słabe własne światło, bo w ciemności to jedyny ślad Pijawki (tak samo jasne jak obręcze do 1.7.1013)
 
-## Wstawki w kod tafli basenu (znaczniki w `Level3D.LIQUID_TOP`).
+## Wstawki w kod tafli basenu (znaczniki w `Liquid3D.LIQUID_TOP`).
 const POOL_IN := "Lx lx = lx_all(p);"
 const POOL_TILT := " + lx.tilt"
 const POOL_OUT := """

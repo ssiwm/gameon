@@ -11,7 +11,7 @@ extends SceneTree
 ## (4) przekrój budynku (F2b): kafle strefy tylko w stropie i podłodze z fundamentem (nigdy ściany w pasie gry ani strefy wydobycia),
 ##     element na płycie (nie w cieczy), kołnierz przed przodem przekroju, ≥ 1 m od belki pod stropem; plama okluzji i płytka;
 ##     nad torowiskiem drezyny element stoi na podsypce (płyta na wysokości dna koryta), pod dachem z blachy wisi pod płatwią,
-##     wyciek oleju w hali 1.2 (`Level3D.oil_spills`): plama w zasięgu płyty, przewrócona beczka na płycie przed niecką i niżej niż linia
+##     wyciek oleju w hali 1.2 (`Wetland3D.oil_spills`): plama w zasięgu płyty, przewrócona beczka na płycie przed niecką i niżej niż linia
 ##     podłogi w rzucie, stojące za płaszczyzną gry poza niecką, element nie stoi w plamie,
 ## (5) las (zestaw „forest”, F3): pnie sosny (martwe pnie i brzozy usunięte w 1.7.545), krzewy, paprocie i trawa; pas otwarty w pionie (przycięcie tylko
 ##     w poziomie, z zapasem OPEN_PAD), pień od podłoża (nasada pod nim, `ywin` na podłożu) nad górny brzeg kadru NORMAL, kępa na podłożu
@@ -29,6 +29,14 @@ extends SceneTree
 ##     nakładkę i ją oddają (cudza zostaje, modele z kartami liści bez niej), kurz jest cieniowany.
 ## godot --headless --path prototype -s tools/test_front.gd       → ma wypisać PASS
 const Level3D := preload("res://scripts/level3d.gd")
+const Atmos3D := preload("res://scripts/atmos3d.gd")
+const Decal3D := preload("res://scripts/decal3d.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const Liquid3D := preload("res://scripts/liquid3d.gd")
+const RockMat3D := preload("res://scripts/rockmat3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
+const Timber3D := preload("res://scripts/timber3d.gd")
+const Wetland3D := preload("res://scripts/wetland3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
@@ -118,30 +126,30 @@ func _check_surroundings() -> void:
 	for id: String in ["z1_m2", "z1_m3"]:
 		var c: Dictionary = (load("res://scripts/maps/%s.gd" % id) as Script).get_script_constant_map()
 		var rows: Array = Level3D.sky_edges(c["MAP"])
-		Level3D.set_streams(c.get("STREAMS", []))
-		Level3D.set_bogs([])
+		Liquid3D.set_streams(c.get("STREAMS", []))
+		Wetland3D.set_bogs([])
 		var count := {}
 		for with_bld: bool in [false, true]:
-			Level3D.set_shells(c["FRONT"], rows)
-			var blds: Array = Level3D.buildings
+			Shell3D.set_shells(c["FRONT"], rows)
+			var blds: Array = Shell3D.buildings
 			if not with_bld:
-				Level3D.buildings = []
+				Shell3D.buildings = []
 			var root := Node3D.new()
-			Level3D.forest_probe = true
-			Level3D.build_forest(root, rows)
-			Level3D.forest_probe = false
+			Forest3D.forest_probe = true
+			Forest3D.build_forest(root, rows)
+			Forest3D.forest_probe = false
 			root.free()
 			var bad: Array = []
-			for i in Level3D.forest_origins.size():
-				var o := Level3D.forest_origins[i]
-				var rad := Level3D.forest_crowns[i]
+			for i in Forest3D.forest_origins.size():
+				var o := Forest3D.forest_origins[i]
+				var rad := Forest3D.forest_crowns[i]
 				for b: Dictionary in blds:
 					if rad <= 0.0 or o.y > -float(b["r0"]) * Level3D.T + 0.5:
 						continue
 					var nx := clampf(o.x, float(b["c0"]) * Level3D.T, float(int(b["c1"]) + 1) * Level3D.T)
 					if Vector2(o.x - nx, o.z + Level3D.DEPTH_BACK + Building3D.EAVE).length() < rad:
 						bad.append("(%.1f, %.1f) promień %.1f" % [o.x, o.z, rad])
-			count[with_bld] = Level3D.forest_origins.size()
+			count[with_bld] = Forest3D.forest_origins.size()
 			if with_bld:
 				_check(bad.is_empty(), "%s: korony %d drzew w budynku: %s" % [id, bad.size(), ", ".join(bad.slice(0, 4))])
 			else:
@@ -163,11 +171,11 @@ func _check_surroundings() -> void:
 			fr.free()
 	_check(hits > 0, "bez odsuwania żadna korona nie wchodzi w budynek (test nic nie sprawdził)")
 	Front3D.prepare_ground([], [], [])
-	Level3D.set_shells([], [])
-	Level3D.set_streams([])
-	# wiatr: każdy kołysany materiał pierwszego planu idzie za `Level3D.set_wind`
-	var was: Vector2 = Level3D._wind
-	Level3D.set_wind(1.7, 0.4)
+	Shell3D.set_shells([], [])
+	Liquid3D.set_streams([])
+	# wiatr: każdy kołysany materiał pierwszego planu idzie za `Forest3D.set_wind`
+	var was: Vector2 = Forest3D._wind
+	Forest3D.set_wind(1.7, 0.4)
 	var swayed := 0
 	for key: String in Front3D._mats:
 		var m: ShaderMaterial = Front3D._mats[key]
@@ -176,7 +184,7 @@ func _check_surroundings() -> void:
 			swayed += 1
 			_check(is_equal_approx(float(m.get_shader_parameter("amp")), 1.7) and is_equal_approx(float(m.get_shader_parameter("lean")), 0.4), "karta „%s” nie słucha wiatru" % key)
 	_check(swayed > 0, "brak kołysanych kart pierwszego planu (test nic nie sprawdził)")
-	Level3D.set_wind(was.x, was.y)
+	Forest3D.set_wind(was.x, was.y)
 	# deszcz: kręgi w kałużach i mokra nakładka rekwizytów
 	var code: String = Level3D.wet_pass().shader.code
 	_check(code.count("rain_ripple(") == 2 and not code.contains("//RIPPLE") and not code.contains("FRONT_C") and not code.contains("TOL_C"), "mokry przebieg bez kręgów kropel albo ze znacznikiem")
@@ -217,9 +225,9 @@ func _check_surroundings() -> void:
 func _check_feet_index() -> void:
 	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
-	Level3D.set_streams(c1["STREAMS"])
-	Level3D.set_shells(c1["FRONT"], rows)
-	Level3D.set_bogs(rows)
+	Liquid3D.set_streams(c1["STREAMS"])
+	Shell3D.set_shells(c1["FRONT"], rows)
+	Wetland3D.set_bogs(rows)
 	Front3D.prepare_ground([], rows, [])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
@@ -247,7 +255,7 @@ func _check_feet_index() -> void:
 			bad_foot.append("(%.2f, %.2f) k %.2f" % [x, z, k])
 		var with_feet := Front3D._bump(x, z, zb, 0.0, 0.0, INF)
 		var full := Front3D._bump(x, z, zb)
-		var parts := Front3D._bump(x, z, zb, Front3D._mud_k(x, z), Front3D._bog_k(x, z), Level3D.front_stream_dist(x, z))
+		var parts := Front3D._bump(x, z, zb, Front3D._mud_k(x, z), Front3D._bog_k(x, z), Liquid3D.front_stream_dist(x, z))
 		if full != parts:
 			bad_k.append("(%.2f, %.2f) %.6f / %.6f" % [x, z, full, parts])
 		Front3D._feet = []
@@ -259,9 +267,9 @@ func _check_feet_index() -> void:
 	_check(bad_k.is_empty(), "_bump ze składnikami podanymi z zewnątrz inaczej niż bez nich w %d punktach: %s" % [bad_k.size(), ", ".join(bad_k.slice(0, 4))])
 	Front3D._feet = []
 	Front3D.prepare_ground([], rows, [])
-	Level3D.set_shells([], rows)
-	Level3D.set_streams([])
-	Level3D.set_bogs([])
+	Shell3D.set_shells([], rows)
+	Liquid3D.set_streams([])
+	Wetland3D.set_bogs([])
 
 
 ## Dwie postacie mijają kolejne słupy. Sprawdzamy maskę materiału po normalnej aktualizacji kamery, także przy starcie w OFF.
@@ -341,30 +349,30 @@ func _check_map(map_id: String, rows: Array, front: Array, skip: Array) -> void:
 		_check(bool(it["big"]), "%s: na LOW został mały element %s x %.1f" % [map_id, it["kind"], it["x"]])
 
 
-## Przekrój budynku (F2b, `Level3D.set_shells`): kafle strefy to lite kafle stropu (r0) i podłogi z fundamentem (od r1 w dół), nigdy
+## Przekrój budynku (F2b, `Shell3D.set_shells`): kafle strefy to lite kafle stropu (r0) i podłogi z fundamentem (od r1 w dół), nigdy
 ## ściany w pasie gry (wysunięte zasłaniałyby wrogów w rzucie) ani strefy wydobycia; element pierwszego planu stoi na płycie z betonu
 ## lub gruntu (nie w cieczy), z kołnierzem przed przodem przekroju, co najmniej 1 m od belek pod stropem (belka w warstwie świata)
 ## i nie przed stanowiskiem w pasie wpisu (`Front3D.STATION_CH` ± `STATION_PAD`; wygaszanie obejmuje tylko postacie).
 func _check_shell(map_id: String, rows: Array, front: Array, skip: Array, digs: Array) -> void:
-	Level3D.set_shells(front, rows, digs)
+	Shell3D.set_shells(front, rows, digs)
 	var shelled := front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)))
-	_check(shelled.is_empty() or not Level3D.shell_cells.is_empty(), map_id + ": wpis z przekrojem bez kafli przekroju")
+	_check(shelled.is_empty() or not Shell3D.shell_cells.is_empty(), map_id + ": wpis z przekrojem bez kafli przekroju")
 	# skała przekroju (UNDERGROUND_PLAN.md D2, od 1.7.621): płyty i kafle gruntu `#` w materiale skały, beton fundamentu budynku nie
-	for k: Vector2i in Level3D.shell_cells:
+	for k: Vector2i in Shell3D.shell_cells:
 		if String(rows[k.y]).substr(k.x, 1) == "#":
-			_check(Level3D.shell_rock(k.x, k.y) == (String(Level3D.shell_cells[k]) == ""), "%s %s: materiał płyty przekroju (skała tunelu / beton budynku)" % [map_id, k])
+			_check(Shell3D.shell_rock(k.x, k.y) == (String(Shell3D.shell_cells[k]) == ""), "%s %s: materiał płyty przekroju (skała tunelu / beton budynku)" % [map_id, k])
 	_check(String(Front3D.WALL_TEX["#"][0]) == "dig_rock", "ściany przekroju `#` nie w skale `dig_rock`")
 	if map_id == "z1_m1":
 		# podziemia 1.1 z przekrojem (U1): sztolnia, komora pod niecką, sala pod wieżą, dolna galeria; nic w strefie zawału rampy (D3)
 		for k: Vector2i in [Vector2i(60, 34), Vector2i(60, 30), Vector2i(105, 26), Vector2i(160, 29), Vector2i(225, 34), Vector2i(225, 28), Vector2i(230, 37), Vector2i(230, 43)]:
-			_check(Level3D.shell_cells.has(k), "1.1 %s: podziemia bez przekroju (UNDERGROUND_PLAN.md U1)" % k)
+			_check(Shell3D.shell_cells.has(k), "1.1 %s: podziemia bez przekroju (UNDERGROUND_PLAN.md U1)" % k)
 		var consts: Dictionary = (load("res://scripts/maps/z1_m1.gd") as GDScript).get_script_constant_map()
 		for q: Array in consts["COLLAPSE"]:
-			for k: Vector2i in Level3D.shell_cells:
+			for k: Vector2i in Shell3D.shell_cells:
 				_check(not (k.x >= int(q[0]) and k.x <= int(q[2]) and k.y >= int(q[1]) and k.y <= int(q[3])), "1.1 %s: przekrój w strefie zawału rampy" % k)
-	for k: Vector2i in Level3D.shell_cells:
+	for k: Vector2i in Shell3D.shell_cells:
 		var ch := String(rows[k.y]).substr(k.x, 1)
-		_check(ch in Level3D.SHELL_CH, "%s %s: kafel przekroju '%s' nie jest litym kaflem" % [map_id, k, ch])
+		_check(ch in Shell3D.SHELL_CH, "%s %s: kafel przekroju '%s' nie jest litym kaflem" % [map_id, k, ch])
 		for e: Dictionary in shelled:
 			if k.x >= int(e["c0"]) and k.x <= int(e["c1"]):
 				_check(k.y <= int(e["r0"]) or k.y >= int(e["r1"]), "%s %s: kafel przekroju w pasie gry (ściana wysunięta ku kamerze)" % [map_id, k])
@@ -378,8 +386,8 @@ func _check_shell(map_id: String, rows: Array, front: Array, skip: Array, digs: 
 		var c := int(floor(x / Level3D.T))
 		var r1 := roundi(-(it["clip"] as Vector4).z / Level3D.T)
 		var below := String(rows[r1]).substr(c, 1)
-		_check(Level3D.in_shell(c, r1) and not below in "O~m", "%s %s x %.1f: nie stoi na płycie przekroju ('%s')" % [map_id, it["kind"], x, below])
-		_check(float(it["z"]) + 0.45 < Level3D.SHELL_Z, "%s %s x %.1f: kołnierz wystaje przed przekrój" % [map_id, it["kind"], x])
+		_check(Shell3D.in_shell(c, r1) and not below in "O~m", "%s %s x %.1f: nie stoi na płycie przekroju ('%s')" % [map_id, it["kind"], x, below])
+		_check(float(it["z"]) + 0.45 < Shell3D.SHELL_Z, "%s %s x %.1f: kołnierz wystaje przed przekrój" % [map_id, it["kind"], x])
 		if bool(it["big"]):
 			for rx: float in ribs:
 				_check(absf(rx - x) >= 1.0, "%s %s x %.1f: %.2f m od belki pod stropem (x %.1f)" % [map_id, it["kind"], x, absf(rx - x), rx])
@@ -394,49 +402,49 @@ func _check_shell(map_id: String, rows: Array, front: Array, skip: Array, digs: 
 						_check(x < sx0 or x > sx1, "%s %s x %.1f: przed stanowiskiem '%s' (%d, %d)" % [map_id, it["kind"], x, String(rows[r]).substr(cc, 1), cc, r])
 	_check_walls(map_id, rows, digs)
 	_check_shallow(map_id, rows, digs)
-	Level3D.set_shells([], rows)
+	Shell3D.set_shells([], rows)
 
 
-## Płytki przekrój podziemi (`Level3D.shallow_band`, przegląd 2026-11-21; od 1.7.652 pierwszy plan pod ziemią wyłączony): w tunelach
+## Płytki przekrój podziemi (`Shell3D.shallow_band`, przegląd 2026-11-21; od 1.7.652 pierwszy plan pod ziemią wyłączony): w tunelach
 ## i kopalniach przed płaszczyzną gry nic — strop, ściany, nadproża, płyta podłogi i fundament bez skrzynki do SHELL_Z (`shell_skip`, kafle
 ## zostają w `shell_cells` / `shell_walls` dla materiału skały), przód strefy wydobycia na DEPTH_FRONT.
 func _check_shallow(map_id: String, rows: Array, digs: Array) -> void:
-	for k: Vector2i in Level3D.shell_skip:
-		_check(Level3D.shell_cells.has(k) or Level3D.shell_walls.has(k), "%s %s: pominięty kafel spoza przekroju" % [map_id, k])
-	for e: Dictionary in Level3D.shell_bands:
-		if not Level3D.shallow_band(e):
+	for k: Vector2i in Shell3D.shell_skip:
+		_check(Shell3D.shell_cells.has(k) or Shell3D.shell_walls.has(k), "%s %s: pominięty kafel spoza przekroju" % [map_id, k])
+	for e: Dictionary in Shell3D.shell_bands:
+		if not Shell3D.shallow_band(e):
 			continue
 		for c in range(int(e["c0"]), int(e["c1"]) + 1):
 			var top := Vector2i(c, int(e["r0"]))
-			_check(not Level3D.shell_cells.has(top) or Level3D.shell_skip.has(top), "%s %s: strop podziemi wysunięty do przekroju" % [map_id, top])
+			_check(not Shell3D.shell_cells.has(top) or Shell3D.shell_skip.has(top), "%s %s: strop podziemi wysunięty do przekroju" % [map_id, top])
 			if String(rows[top.y])[c] == "=":
-				_check(not Level3D._in_shell_band(c, top.y), "%s %s: krata stropu podziemi wysunięta do przekroju" % [map_id, top])
+				_check(not Shell3D._in_shell_band(c, top.y), "%s %s: krata stropu podziemi wysunięta do przekroju" % [map_id, top])
 			var fl := Vector2i(c, int(e["r1"]))                 # od 1.7.652 bez płyty podłogi i fundamentu (pierwszy plan pod ziemią wyłączony)
 			if String(rows[fl.y])[c] == "=":
-				_check(not Level3D._in_shell_band(c, fl.y), "%s %s: krata podłogi podziemi wysunięta do przekroju" % [map_id, fl])
-			for r in range(fl.y, fl.y + Level3D.SHELL_DOWN + 1):
+				_check(not Shell3D._in_shell_band(c, fl.y), "%s %s: krata podłogi podziemi wysunięta do przekroju" % [map_id, fl])
+			for r in range(fl.y, fl.y + Shell3D.SHELL_DOWN + 1):
 				var k := Vector2i(c, r)
-				_check(not Level3D.shell_cells.has(k) or Level3D.shell_skip.has(k), "%s %s: płyta podłogi albo fundament podziemi wysunięte do przekroju" % [map_id, k])
+				_check(not Shell3D.shell_cells.has(k) or Shell3D.shell_skip.has(k), "%s %s: płyta podłogi albo fundament podziemi wysunięte do przekroju" % [map_id, k])
 			var below := Vector2i(c, int(e["r1"]) + 1)          # fundament nad pasem gry niższego wpisu (szyb serwisowy 1.1): bez skrzynki
-			for e2: Dictionary in Level3D.shell_bands:
-				if e2 != e and c >= int(e2["c0"]) and c <= int(e2["c1"]) and int(e2["r0"]) > int(e["r1"]) and int(e2["r0"]) - int(e["r1"]) <= Level3D.SHELL_DOWN:
-					_check(not Level3D.shell_cells.has(below) or Level3D.shell_skip.has(below), "%s %s: fundament między kondygnacjami do przekroju" % [map_id, below])
+			for e2: Dictionary in Shell3D.shell_bands:
+				if e2 != e and c >= int(e2["c0"]) and c <= int(e2["c1"]) and int(e2["r0"]) > int(e["r1"]) and int(e2["r0"]) - int(e["r1"]) <= Shell3D.SHELL_DOWN:
+					_check(not Shell3D.shell_cells.has(below) or Shell3D.shell_skip.has(below), "%s %s: fundament między kondygnacjami do przekroju" % [map_id, below])
 			for r in range(int(e["r0"]) + 1, int(e["r1"])):
 				var k := Vector2i(c, r)
-				_check(not Level3D.shell_walls.has(k) or Level3D.shell_skip.has(k), "%s %s: ściana podziemi wysunięta do przekroju" % [map_id, k])
+				_check(not Shell3D.shell_walls.has(k) or Shell3D.shell_skip.has(k), "%s %s: ściana podziemi wysunięta do przekroju" % [map_id, k])
 		for z in digs:
 			if int(z[2]) >= int(e["c0"]) - 1 and int(z[0]) <= int(e["c1"]) + 1 and int(z[3]) > int(e["r0"]) and int(z[1]) < int(e["r1"]):
-				_check(is_equal_approx(Level3D.zone_front_z(int(z[0]), int(z[1]), int(z[2]), int(z[3])), Level3D.DEPTH_FRONT), "%s: strefa wydobycia %s przy podziemiach wysunięta" % [map_id, z])
-	for k: Vector2i in Level3D.shell_cells:
-		if Level3D.shell_skip.has(k):
+				_check(is_equal_approx(Shell3D.zone_front_z(int(z[0]), int(z[1]), int(z[2]), int(z[3])), Level3D.DEPTH_FRONT), "%s: strefa wydobycia %s przy podziemiach wysunięta" % [map_id, z])
+	for k: Vector2i in Shell3D.shell_cells:
+		if Shell3D.shell_skip.has(k):
 			continue
 		for z in digs:
-			var near := k.x >= int(z[0]) - Level3D.SHELL_DIG_CUT and k.x <= int(z[2]) + Level3D.SHELL_DIG_CUT and k.y >= int(z[1]) - 1 and k.y <= int(z[3]) + 1
+			var near := k.x >= int(z[0]) - Shell3D.SHELL_DIG_CUT and k.x <= int(z[2]) + Shell3D.SHELL_DIG_CUT and k.y >= int(z[1]) - 1 and k.y <= int(z[3]) + 1
 			var under := false                                   # fundament (pod wierszem podłogi) wpisu podziemi, nie podłoga wpisu niżej
 			var floor := false
-			for e: Dictionary in Level3D.shell_bands:
+			for e: Dictionary in Shell3D.shell_bands:
 				var inc := k.x >= int(e["c0"]) and k.x <= int(e["c1"])
-				under = under or (Level3D.shallow_band(e) and inc and k.y > int(e["r1"]))
+				under = under or (Shell3D.shallow_band(e) and inc and k.y > int(e["r1"]))
 				floor = floor or (inc and k.y == int(e["r1"]))
 			under = under and not floor
 			_check(not (near and under), "%s %s: fundament przekroju nachodzi w rzucie na strefę wydobycia %s" % [map_id, k, z])
@@ -448,49 +456,49 @@ func _stacked(e: Dictionary, front: Array) -> bool:
 	for c in range(int(e["c0"]), int(e["c1"]) + 1):
 		var hit := false
 		for o: Dictionary in front:
-			hit = hit or (o != e and bool(o.get("shell", false)) and c >= int(o["c0"]) and c <= int(o["c1"]) and int(o["r0"]) >= int(e["r1"]) and int(o["r0"]) <= int(e["r1"]) + Level3D.SHELL_DOWN)
+			hit = hit or (o != e and bool(o.get("shell", false)) and c >= int(o["c0"]) and c <= int(o["c1"]) and int(o["r0"]) >= int(e["r1"]) and int(o["r0"]) <= int(e["r1"]) + Shell3D.SHELL_DOWN)
 		if not hit:
 			return false
 	return true
 
 
-## Ściany przekroju (`Level3D.shell_walls`): lite ściany w pasie wpisu i nadproża między przekrojami o różnym stropie, wysunięte do
+## Ściany przekroju (`Shell3D.shell_walls`): lite ściany w pasie wpisu i nadproża między przekrojami o różnym stropie, wysunięte do
 ## przodu przekroju na osobnej warstwie `Front3D.LAYER_WALL` (z wygaszaniem, bez światła obrysu postaci). Tylko kafle ścian (`WALL_CH`),
 ## nigdy kafle płyt (`shell_cells`) ani strefa wydobycia; `occ` tnie część za płytą stropu i podłogi.
 func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
-	for k: Vector2i in Level3D.shell_walls:
+	for k: Vector2i in Shell3D.shell_walls:
 		var ch := String(rows[k.y]).substr(k.x, 1)
 		var entry := false                                   # kolumna wejścia budynku: cała wysokość pasa, także przed otworem
-		for e: Dictionary in Level3D.shell_bands:
-			entry = entry or (k.y > int(e["r0"]) and k.y < int(e["r1"]) and Level3D.shell_entry(e, k.x, rows))
-		_check(entry or ch in Level3D.WALL_CH, "%s %s: ściana przekroju na kaflu '%s'" % [map_id, k, ch])
-		_check(not Level3D.shell_cells.has(k), "%s %s: ściana przekroju na kaflu płyty" % [map_id, k])
+		for e: Dictionary in Shell3D.shell_bands:
+			entry = entry or (k.y > int(e["r0"]) and k.y < int(e["r1"]) and Shell3D.shell_entry(e, k.x, rows))
+		_check(entry or ch in Shell3D.WALL_CH, "%s %s: ściana przekroju na kaflu '%s'" % [map_id, k, ch])
+		_check(not Shell3D.shell_cells.has(k), "%s %s: ściana przekroju na kaflu płyty" % [map_id, k])
 		for z in digs:
 			_check(not (k.x >= int(z[0]) and k.x <= int(z[2]) and k.y >= int(z[1]) and k.y <= int(z[3])), "%s %s: ściana przekroju w strefie wydobycia" % [map_id, k])
 		# tylko kolumna lita na całą wysokość pasa: przy oknie, drzwiach albo przejściu ściana zostaje w płaszczyźnie gry
-		for e: Dictionary in Level3D.shell_bands:
+		for e: Dictionary in Shell3D.shell_bands:
 			if k.x >= int(e["c0"]) and k.x <= int(e["c1"]) and k.y > int(e["r0"]) and k.y < int(e["r1"]) and not entry:
 				for r in range(int(e["r0"]) + 1, int(e["r1"])):
 					var cr := String(rows[r]).substr(k.x, 1)
 					var dug := false
 					for z in digs:
 						dug = dug or (k.x >= int(z[0]) and k.x <= int(z[2]) and r >= int(z[1]) and r <= int(z[3]))
-					_check(cr in Level3D.WALL_CH or dug, "%s %s: ściana przekroju w kolumnie z otworem ('%s' w wierszu %d)" % [map_id, k, cr, r])
-		var w: Array = Level3D.shell_walls[k]
+					_check(cr in Shell3D.WALL_CH or dug, "%s %s: ściana przekroju w kolumnie z otworem ('%s' w wierszu %d)" % [map_id, k, cr, r])
+		var w: Array = Shell3D.shell_walls[k]
 		_check(String(w[0]) in Front3D.WALL_TEX, "%s %s: ściana bez tekstury ('%s')" % [map_id, k, w[0]])
 		var occ: Vector4 = w[1]
 		_check(occ.x > occ.y, "%s %s: pusty pas okluzji ściany" % [map_id, k])
 	for z in digs:
-		var zf := Level3D.zone_front_z(int(z[0]), int(z[1]), int(z[2]), int(z[3]))
-		_check(is_equal_approx(zf, Level3D.DEPTH_FRONT) or is_equal_approx(zf, Level3D.SHELL_Z), "%s: przód strefy wydobycia %.2f" % [map_id, zf])
+		var zf := Shell3D.zone_front_z(int(z[0]), int(z[1]), int(z[2]), int(z[3]))
+		_check(is_equal_approx(zf, Level3D.DEPTH_FRONT) or is_equal_approx(zf, Shell3D.SHELL_Z), "%s: przód strefy wydobycia %.2f" % [map_id, zf])
 	if map_id == "z1_m3":                          # kryjówka to budynki 3D (bez ścian przekroju z kafli)
-		_check(not Level3D.shell_walls.is_empty(), map_id + ": brak ścian przekroju")
+		_check(not Shell3D.shell_walls.is_empty(), map_id + ": brak ścian przekroju")
 		var root := Node3D.new()
 		get_root().add_child(root)
 		var n := Front3D.build_walls(root)
 		var nw := 0
-		for k: Vector2i in Level3D.shell_walls:
-			nw += int(not Level3D.shell_entry_cells.has(k) and not Level3D.shell_skip.has(k))
+		for k: Vector2i in Shell3D.shell_walls:
+			nw += int(not Shell3D.shell_entry_cells.has(k) and not Shell3D.shell_skip.has(k))
 		_check(n == 0 if nw == 0 else n > 0, "%s: build_walls zbudował %d skrzynek przy %d ścianach do wysunięcia" % [map_id, n, nw])
 		for c in root.find_children("*", "MultiMeshInstance3D", true, false):
 			var mmi := c as MultiMeshInstance3D
@@ -499,21 +507,21 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 				continue
 			_check(mmi.layers == Front3D.LAYER_WALL and mmi.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "%s: ściana %s ze złą warstwą albo z cieniem" % [map_id, mmi.name])
 		var nb := 0
-		for k: Vector2i in Level3D.shell_walls:
-			nb += int(not Level3D.shell_entry_cells.has(k))
+		for k: Vector2i in Shell3D.shell_walls:
+			nb += int(not Shell3D.shell_entry_cells.has(k))
 		_check(n <= nb, "%s: ściana wejścia budynku w warstwie pierwszego planu (ma być w świecie z fasadą)" % map_id)
 		root.free()
 	if map_id == "z1_m2":
 		# hala stacji 1.2 to budynek 3D (szkielet z cegłą): bramy na parterze i okna piętra po obu stronach, bez fasad wejść z kafli
-		_check(Level3D.shell_facades.is_empty(), "1.2: fasada z kafli przy budynku 3D (%s)" % [Level3D.shell_facades])
+		_check(Shell3D.shell_facades.is_empty(), "1.2: fasada z kafli przy budynku 3D (%s)" % [Shell3D.shell_facades])
 		_check_building(rows, "1.2 hala stacji", 66, 100, 18, 26, ["-1:gate", "1:gate", "-1:window", "1:window"])
 		_check_rail_occluders(rows, "1.2 hala stacji", 66, 21)
 		_check_cut_cols(rows, "1.2")
 		# pompownia: bramy parteru po obu stronach, strop piętra (wiersz 22) jako płyta 0,25 m z żebrami zamiast pudeł kafli 1,31 m, z otworem
 		# do wskoczenia na piętro (kol. 217–222) bez płyty
 		_check_building(rows, "1.2 pompownia", 216, 246, 16, 26, ["-1:gate", "1:gate"])
-		_check(Level3D.bld_cells.has(Vector2i(230, 22)) and not Level3D.bld_cells.has(Vector2i(219, 22)), "1.2 pompownia: kafle stropu piętra z pudłem albo otwór zamurowany")
-		for bb: Dictionary in Level3D.buildings:
+		_check(Shell3D.bld_cells.has(Vector2i(230, 22)) and not Shell3D.bld_cells.has(Vector2i(219, 22)), "1.2 pompownia: kafle stropu piętra z pudłem albo otwór zamurowany")
+		for bb: Dictionary in Shell3D.buildings:
 			if int(bb["c0"]) == 216:
 				var fl := 0
 				for xf: Transform3D in Building3D.parts(bb, rows)["slab"]:
@@ -523,8 +531,8 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 						_check(a2.position.x >= 223.0 * Level3D.T - 0.001, "1.2 pompownia: płyta stropu nad otworem (x %.2f)" % a2.position.x)
 				_check(fl == 1, "1.2 pompownia: %d płyt stropu piętra" % fl)
 	if map_id == "z1_m3":
-		_check(not Level3D.shell_walls.has(Vector2i(37, 29)), "1.3: ściana wejścia zasłania kratkę piwniczki")
-		_check(Level3D.shell_facades.is_empty(), "1.3: fasada z kafli przy budynku 3D (%s)" % [Level3D.shell_facades])
+		_check(not Shell3D.shell_walls.has(Vector2i(37, 29)), "1.3: ściana wejścia zasłania kratkę piwniczki")
+		_check(Shell3D.shell_facades.is_empty(), "1.3: fasada z kafli przy budynku 3D (%s)" % [Shell3D.shell_facades])
 		# posterunek: drzwi po obu stronach; Skład: bramy na parterze i okna piętra po obu stronach
 		_check_building(rows, "1.3 posterunek", 18, 36, 21, 26, ["-1:door", "1:door"])
 		_check_building(rows, "1.3 Skład", 112, 142, 18, 26, ["-1:gate", "1:gate", "-1:window", "1:window"])
@@ -536,15 +544,15 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 		var cel := 0
 		for c in range(32, 37):
 			for r in range(27, 30):
-				if Level3D.back_wall_at(rows, c, r):
+				if Shell3D.back_wall_at(rows, c, r):
 					cel += 1
-					_check(String(Level3D.bld_walls.get(Vector2i(c, r), "")) == "bunker", "1.3 piwniczka (%d, %d): ściana tylna nie w materiale posterunku" % [c, r])
+					_check(String(Shell3D.bld_walls.get(Vector2i(c, r), "")) == "bunker", "1.3 piwniczka (%d, %d): ściana tylna nie w materiale posterunku" % [c, r])
 			_check(Level3D._ch(rows, c, 30) == "C", "1.3 piwniczka kol. %d: podłoga nie z betonu „C”" % c)
 		_check(cel >= 10, "1.3 piwniczka: %d kafli ściany tylnej" % cel)
 		for r in range(27, 30):
 			_check(Level3D._ch(rows, 31, r) == "C", "1.3 piwniczka rząd %d: ściana zachodnia nie z betonu „C”" % r)
 		_check(Niches3D._building_wall({"c0": 33, "c1": 34, "r0": 27, "r1": 28}) != null, "1.3 piwniczka: wnęka bez materiału posterunku")
-		for k: Vector2i in Level3D.bld_walls:
+		for k: Vector2i in Shell3D.bld_walls:
 			_check(k.x >= 32 and k.x <= 37 and k.y > 26 and k.y < 30, "1.3: ściana w materiale budynku poza piwniczką (%s)" % k)
 	if map_id == "z1_hub":
 		_check_vault(rows)
@@ -552,9 +560,9 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 	if map_id == "z1_b1":
 		# hala Pijawki: jeden bunkier w skale (sprawdzenie budynków 2026-11-18 — do 1.7.612 bez wpisu, pudła skały i otwarty przód),
 		# bez słupów w płaszczyźnie przekroju (arena bossa), słupy także w basenie, strop z żebrami na całej długości
-		_check(Level3D.buildings.size() == 1, "B1: %d budynków 3D zamiast 1" % Level3D.buildings.size())
-		_check(Level3D.shell_walls.is_empty() and Level3D.shell_facades.is_empty(), "B1: ściany albo fasady przekroju z kafli przy budynku 3D")
-		for b: Dictionary in Level3D.buildings:
+		_check(Shell3D.buildings.size() == 1, "B1: %d budynków 3D zamiast 1" % Shell3D.buildings.size())
+		_check(Shell3D.shell_walls.is_empty() and Shell3D.shell_facades.is_empty(), "B1: ściany albo fasady przekroju z kafli przy budynku 3D")
+		for b: Dictionary in Shell3D.buildings:
 			_check_vault_one(rows, b, "B1 hala")
 			_check(not bool(b.get("cut_cols", true)), "B1: słupy w płaszczyźnie przekroju zasłaniają arenę")
 			_check((load("res://scripts/maps/z1_b1.gd") as Script).get_script_constant_map().get("MOONLIGHT", true) == false, "B1: księżyc świeci przez strop zakopanej hali")
@@ -574,17 +582,17 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 			_check((p["beam"] as Array).size() > 100, "B1: %d żeber i podciągów stropu" % (p["beam"] as Array).size())
 	if map_id == "z1_m3":
 		# 1.3: nadproże nad niskim tunelem obok sali (skała między stropem tunelu a stropem sali) to płyta świata, nie ściana pierwszego planu
-		_check(Level3D.shell_cells.has(Vector2i(91, 32)) and not Level3D.shell_walls.has(Vector2i(91, 32)), "1.3: nadproże nad tunelem 91–108 nie jest płytą przekroju")
+		_check(Shell3D.shell_cells.has(Vector2i(91, 32)) and not Shell3D.shell_walls.has(Vector2i(91, 32)), "1.3: nadproże nad tunelem 91–108 nie jest płytą przekroju")
 		# 1.3: strefa kopania przy zachodniej sali podziemi w płaszczyźnie gry — sala bez stropu i ścian przekroju (płytki przekrój podziemi)
-		_check(is_equal_approx(Level3D.zone_front_z(1, 31, 5, 39), Level3D.DEPTH_FRONT), "1.3: strefa wydobycia przy sali podziemi wysunięta do przekroju")
-		var zo := Level3D.zone_shell_occ(2, 36, 5, 39)                # przedłużenie strefy do przekroju (warstwa ścian) zasłaniane płytami pasa
-		_check(zo.x > zo.y and is_equal_approx(zo.z, Level3D.SHELL_Z), "1.3: przedłużenie strefy wydobycia bez okluzji stropu i podłogi")
-		var muds := Level3D.mud_spills(rows)
+		_check(is_equal_approx(Shell3D.zone_front_z(1, 31, 5, 39), Level3D.DEPTH_FRONT), "1.3: strefa wydobycia przy sali podziemi wysunięta do przekroju")
+		var zo := Shell3D.zone_shell_occ(2, 36, 5, 39)                # przedłużenie strefy do przekroju (warstwa ścian) zasłaniane płytami pasa
+		_check(zo.x > zo.y and is_equal_approx(zo.z, Shell3D.SHELL_Z), "1.3: przedłużenie strefy wydobycia bez okluzji stropu i podłogi")
+		var muds := Wetland3D.mud_spills(rows)
 		_check(muds.size() >= 2, "1.3: %d plam błota (start i hala)" % muds.size())
 		for sp: Dictionary in muds:
-			_check(int(sp["mode"]) == 1 and (sp["blobs"] as Array).size() == Level3D.OIL_BLOBS, "błoto: tryb albo liczba metakul (tablica w shaderze)")
+			_check(int(sp["mode"]) == 1 and (sp["blobs"] as Array).size() == Wetland3D.OIL_BLOBS, "błoto: tryb albo liczba metakul (tablica w shaderze)")
 			var zr: Vector2 = sp["zr"]
-			_check(zr.y <= Level3D.SHELL_Z and zr.x >= -Level3D.DEPTH_BACK, "błoto: plama poza płytą (z %.2f–%.2f)" % [zr.x, zr.y])
+			_check(zr.y <= Shell3D.SHELL_Z and zr.x >= -Level3D.DEPTH_BACK, "błoto: plama poza płytą (z %.2f–%.2f)" % [zr.x, zr.y])
 		# bagno startu (14–16, wiersz 26) pod gołym niebem: plama wychodzi na podłoże lasu, a podłoże pod nią jest płaskie i bez runa
 		var start: Array = muds.filter(func(sp: Dictionary) -> bool: return absf(float(sp["x0"]) - 14.0 * Level3D.T) < 0.5)
 		_check(start.size() == 1 and bool(start[0].get("open", false)) and (start[0]["zr"] as Vector2).y > Level3D.DEPTH_FRONT + 2.0, "1.3: bagno startu nie wychodzi na podłoże lasu")
@@ -594,15 +602,15 @@ func _check_walls(map_id: String, rows: Array, digs: Array) -> void:
 ## Trzcina rośnie tylko pod gołym niebem (1.7.931): pod dachem i w sztolni nie ma kęp, a więc i kryjówki (`level.gd _build_reed_cells`, ta sama reguła).
 func _check_reeds(map_id: String, rows: Array) -> void:
 	var root := Node3D.new()
-	Level3D.build_liquid_props(root, rows)
+	Wetland3D.build_liquid_props(root, rows)
 	var roof := {}
-	for p in Level3D.reed_spots:
+	for p in Wetland3D.reed_spots:
 		var c := floori(p.x / Level3D.T)
 		# wiersz brzegu: kępa stoi na jego wierzchu albo do pół kafla niżej, na dnie niecki
-		_check(not Level3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
+		_check(not Wetland3D._roofed(rows, c, floori(-p.y / Level3D.T + 0.1), roof), "%s: trzcina pod dachem (kolumna %d, y %.2f)" % [map_id, c, p.y])
 	# Kto stoi w trzcinie (view3d.gd `in_reeds`, kępy w przedziałach po metrze) — jak przegląd wszystkich kęp mapy.
 	var view: GDScript = load("res://scripts/view3d.gd")
-	var spots := Level3D.reed_spots
+	var spots := Wetland3D.reed_spots
 	var cells: Dictionary = view.reed_cells(spots)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = map_id.hash()
@@ -657,7 +665,7 @@ func _check_layers() -> void:
 	for other in [LAYER_WORLD, LAYER_ACTORS, Level3D.LAYER_FOREST, Level3D.LAYER_FAR, Niches3D.LAYER_NICHE, lf, Front3D.LAYER_WALL]:
 		_check(Front3D.LAYER_TREE & int(other) == 0, "LAYER_TREE nachodzi na warstwę %d" % other)
 	# balustrada antresoli (stopnie pionu kryjówki, Skład 1.3, hala 1.2) w obrazie graczy z testem głębi: gracz na pomoście jest za poręczą
-	_check(Level3D.RAIL_LAYER == Front3D.LAYER_WALL, "balustrada antresoli nie na LAYER_WALL — w obrazie świata wypada za graczem")
+	_check(Shell3D.RAIL_LAYER == Front3D.LAYER_WALL, "balustrada antresoli nie na LAYER_WALL — w obrazie świata wypada za graczem")
 	var root := Node3D.new()
 	get_root().add_child(root)
 	var front := [{"set": "station", "c0": 0, "c1": 120, "r0": 2, "r1": 10, "shell": true}, {"set": "tunnel", "c0": 0, "c1": 120, "r0": 30, "r1": 37}]
@@ -827,7 +835,7 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 	var verts := PackedVector3Array()
 	for p: MeshInstance3D in plates:
 		_check(p.layers == LAYER_WORLD and p.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "podłoże: warstwa albo cień")
-		_check(p.material_override == Level3D.terrain_cut_material(), "podłoże: inny materiał niż bryła gruntu")
+		_check(p.material_override == RockMat3D.terrain_cut_material(), "podłoże: inny materiał niż bryła gruntu")
 		bb = p.mesh.get_aabb() if bb.size == Vector3.ZERO else bb.merge(p.mesh.get_aabb())
 		verts.append_array(p.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	_check(bb.end.z >= float(Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]) - 0.01 and bb.position.z < Level3D.DEPTH_FRONT, "podłoże: nie sięga od bryły do %.0f m (%.2f..%.2f)" % [Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1], bb.position.z, bb.end.z])
@@ -862,10 +870,10 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 		if _proj(t.x, t.y, y_floor + 5.3, 20.2) > y_floor + 0.35:
 			bad += 1
 	_check(bad == 0, "trawa: %d kępek w rzucie wyżej niż stopy" % bad)
-	var wind0 := Level3D._wind
-	Level3D.set_wind(1.7, 0.4)
+	var wind0 := Forest3D._wind
+	Forest3D.set_wind(1.7, 0.4)
 	_check(is_equal_approx(float(Front3D._grass_mat.get_shader_parameter("amp")), 1.7), "trawa: set_wind nie dochodzi do kępek")
-	Level3D.set_wind(wind0.x, wind0.y)
+	Forest3D.set_wind(wind0.x, wind0.y)
 	# kamera pod powierzchnią (`SURF_FADE`; gracz na podłożu: kamera ok. 5,3 m nad nim) bez wierszy mapy: gaśnie cały pas — płyta i runo
 	# (węzły i maska kolumn), pnie przez maskę `gmask`; obie wersje okna zawału (1.1, 1.2) — `_check_collapse_patch`
 	var fm := Front3D._moon_mats[0] as ShaderMaterial
@@ -914,26 +922,26 @@ func _check_ground(root: Node3D, y_floor: float) -> void:
 ## niego nie przecina żadnej bryły z zestawu.
 func _check_rail_occluders(rows: Array, name: String, c0: int, deck_r: int) -> void:
 	var b: Dictionary = {}
-	for x: Dictionary in Level3D.buildings:
+	for x: Dictionary in Shell3D.buildings:
 		if int(x["c0"]) == c0:
 			b = x
 	if b.is_empty():
 		return
 	var occ := Building3D.rail_occluders(rows)
-	var y := -float(deck_r) * Level3D.T + Level3D.RAIL_H * 0.5
+	var y := -float(deck_r) * Level3D.T + Shell3D.RAIL_H * 0.5
 	var z := 0.6
 	var cols: Array = []
-	_check(Level3D.RAIL_LAYER == Front3D.LAYER_WALL, "%s: balustrada poza warstwą słupów przekroju — bez testu głębi z nimi" % name)
+	_check(Shell3D.RAIL_LAYER == Front3D.LAYER_WALL, "%s: balustrada poza warstwą słupów przekroju — bez testu głębi z nimi" % name)
 	for xf: Transform3D in Building3D.parts(b, rows)["cutcol"]:
 		var a := _box_aabb(xf)
-		if a.end.z >= Level3D.SHELL_Z - 0.01 and a.size.y > Level3D.T:
+		if a.end.z >= Shell3D.SHELL_Z - 0.01 and a.size.y > Level3D.T:
 			cols.append(a)
 	_check(not cols.is_empty(), "%s: brak słupów w płaszczyźnie przekroju" % name)
 	var near := 0
-	var xs := AABB(Vector3(float(c0) * Level3D.T, y - 1.0, -3.0), Vector3(float(int(b["c1"]) - c0 + 1) * Level3D.T, 2.0, 4.0)).grow(Level3D.RAIL_OCC_REACH)
+	var xs := AABB(Vector3(float(c0) * Level3D.T, y - 1.0, -3.0), Vector3(float(int(b["c1"]) - c0 + 1) * Level3D.T, 2.0, 4.0)).grow(Shell3D.RAIL_OCC_REACH)
 	for o: AABB in occ:
 		near += int(xs.intersects(o))
-	_check(near <= Level3D.RAIL_OCC_MAX, "%s: %d brył przy balustradzie > RAIL_OCC_MAX %d" % [name, near, Level3D.RAIL_OCC_MAX])
+	_check(near <= Shell3D.RAIL_OCC_MAX, "%s: %d brył przy balustradzie > RAIL_OCC_MAX %d" % [name, near, Shell3D.RAIL_OCC_MAX])
 	for a: AABB in cols:
 		var cx := a.get_center().x
 		var p := Vector3(cx, y, z)
@@ -948,7 +956,7 @@ func _check_rail_occluders(rows: Array, name: String, c0: int, deck_r: int) -> v
 ## Krycie słupa na sylwetce = MIN_A, poza miękkim brzegiem 1.
 func _check_cut_cols(rows: Array, tag: String) -> void:
 	var want := 0
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		var p := Building3D.parts(b, rows)
 		var cc: Array = p["cutcol"]
 		_check(bool(b.get("cut_cols", true)) == not cc.is_empty(), "%s: słupy przekroju niezgodne z cut_cols budynku %d" % [tag, int(b["c0"])])
@@ -957,7 +965,7 @@ func _check_cut_cols(rows: Array, tag: String) -> void:
 		for i in cc.size():
 			var a := _box_aabb(faces[i])
 			var ca := _box_aabb(cc[i])
-			_check(is_equal_approx(a.position.z, Level3D.SHELL_Z) and absf(a.size.z - Building3D.CUT) < 0.001 and a.position.is_equal_approx(Vector3(ca.position.x, ca.position.y, a.position.z))
+			_check(is_equal_approx(a.position.z, Shell3D.SHELL_Z) and absf(a.size.z - Building3D.CUT) < 0.001 and a.position.is_equal_approx(Vector3(ca.position.x, ca.position.y, a.position.z))
 				and is_equal_approx(a.size.x, ca.size.x) and is_equal_approx(a.size.y, ca.size.y), "%s: lico przekroju słupa poza obrysem albo SHELL_Z (%s)" % [tag, a])
 		for xf: Transform3D in cc:
 			for cu: Transform3D in p["cut"]:
@@ -968,7 +976,7 @@ func _check_cut_cols(rows: Array, tag: String) -> void:
 		for c in node.get_children():
 			var gi := c as GeometryInstance3D
 			if gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null:
-				_check((gi as MeshInstance3D).mesh.get_aabb().end.z < Level3D.SHELL_Z - Building3D.COL + 0.01 or String(gi.name) != "col",
+				_check((gi as MeshInstance3D).mesh.get_aabb().end.z < Shell3D.SHELL_Z - Building3D.COL + 0.01 or String(gi.name) != "col",
 					"%s: słup przekroju w warstwie świata (%s)" % [tag, gi.name])
 		node.free()
 	_check(want > 0, tag + ": brak słupów przekroju")
@@ -1009,10 +1017,10 @@ func _rail_blocked(p: Vector3, cam: Vector3, occ: Array) -> bool:
 
 func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: int, want: Array) -> void:
 	var b: Dictionary = {}
-	for x: Dictionary in Level3D.buildings:
+	for x: Dictionary in Shell3D.buildings:
 		if int(x["c0"]) == c0 and int(x["r0"]) == r0:
 			b = x
-	_check(not b.is_empty(), "%s: brak budynku 3D (są: %s)" % [name, Level3D.buildings])
+	_check(not b.is_empty(), "%s: brak budynku 3D (są: %s)" % [name, Shell3D.buildings])
 	if b.is_empty():
 		return
 	var doors := {}
@@ -1024,18 +1032,18 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 	var ks: Array = [Vector2i(c0, r0), Vector2i(cm, r0)]
 	for r in range(r0 + 1, r1):                              # mur ścian szczytowych (bez otworów i okien)
 		for c in [c0, c1]:
-			if Level3D._ch(rows, c, r) in Level3D.BLD_CH:
+			if Level3D._ch(rows, c, r) in Shell3D.BLD_CH:
 				ks.append(Vector2i(c, r))
 	_check(ks.size() > 3, "%s: ściany szczytowe bez muru w mapie" % name)
 	for k: Vector2i in ks:
-		_check(Level3D.bld_cells.has(k), "%s %s: kafel budynku 3D z pudłem kafla" % [name, k])
-		_check(not Level3D.shell_cells.has(k) and not Level3D.shell_walls.has(k) and not Level3D.shell_entry_cells.has(k), "%s %s: kafel budynku 3D w przekroju z kafli" % [name, k])
-	for run in Level3D.roof_runs(rows):
+		_check(Shell3D.bld_cells.has(k), "%s %s: kafel budynku 3D z pudłem kafla" % [name, k])
+		_check(not Shell3D.shell_cells.has(k) and not Shell3D.shell_walls.has(k) and not Shell3D.shell_entry_cells.has(k), "%s %s: kafel budynku 3D w przekroju z kafli" % [name, k])
+	for run in Timber3D.roof_runs(rows):
 		_check(not (int(run["r"]) == r0 and int(run["c0"]) <= c1 and int(run["c1"]) >= c0), "%s: dach z blachy na budynku 3D" % name)
-	_check(Level3D.shell_cells.has(Vector2i(cm, r1)), "%s: podłoga budynku bez płyty przekroju" % name)
+	_check(Shell3D.shell_cells.has(Vector2i(cm, r1)), "%s: podłoga budynku bez płyty przekroju" % name)
 	var p := Building3D.parts(b, rows)
 	var T := Level3D.T
-	var zc := Level3D.SHELL_Z
+	var zc := Shell3D.SHELL_Z
 	var yr := -float(r0) * T
 	var slab := false
 	var cuts: Array = p["cut"]
@@ -1077,7 +1085,7 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 	# słupy przy ścianie tylnej zasłaniają tło: za nimi bez dekali (napis ucięty słupem, przegląd budynków 2026-11-17), wnęka w murze
 	# budynku z materiałem jego ściany, nie z cegły (betonowy posterunek 1.3)
 	# (dekal tylko wtedy, gdy słup wchodzi w jego środek — przy znaczeniu całych kafli znikały prawie wszystkie napisy w halach)
-	Level3D.bld_col_spans.clear()
+	Shell3D.bld_col_spans.clear()
 	Building3D.mark_col_spans(b, rows)
 	var tall := 0
 	var free := 0
@@ -1088,10 +1096,10 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 			continue
 		tall += 1
 		var k := Vector2i(roundi(xf.origin.x / T) - 1, rm)     # dekal na dwa kafle, którego środek wypada na słupie
-		_check(Level3D._decal_hidden(k, 2, 1, "b"), "%s: dekal tła za słupem w %s" % [name, k])
+		_check(Decal3D._decal_hidden(k, 2, 1, "b"), "%s: dekal tła za słupem w %s" % [name, k])
 	for c in range(c0 + 1, c1):
-		free += int(not Level3D._decal_hidden(Vector2i(c, rm), 1, 1, "b"))
-	_check(tall == 0 or Level3D.bld_col_spans.size() == tall, "%s: słupy przy ścianie tylnej poza bld_col_spans (%d z %d)" % [name, Level3D.bld_col_spans.size(), tall])
+		free += int(not Decal3D._decal_hidden(Vector2i(c, rm), 1, 1, "b"))
+	_check(tall == 0 or Shell3D.bld_col_spans.size() == tall, "%s: słupy przy ścianie tylnej poza bld_col_spans (%d z %d)" % [name, Shell3D.bld_col_spans.size(), tall])
 	_check(free * 2 >= c1 - c0 - 1, "%s: za słupami zablokowana większość tła dla dekali (wolnych %d z %d kafli)" % [name, free, c1 - c0 - 1])
 	var wm: Variant = Niches3D._building_wall({"c0": cm, "c1": cm + 1, "r0": r0 + 1, "r1": r1 - 1})
 	_check(wm != null, "%s: wnęka w budynku bez materiału ściany budynku" % name)
@@ -1099,10 +1107,10 @@ func _check_building(rows: Array, name: String, c0: int, c1: int, r0: int, r1: i
 
 ## Drzwi do wyważenia w budynku 3D (uwaga z gry 2026-11-23, posterunek 1.3): otwór w murze to dokładnie światło ościeżnicy — mur zaczyna się
 ## nad nim na spodzie nadproża (bez pasa otworu nad ościeżnicą), w otworze nie ma stalowej ościeżnicy otworu ani muru, skrzydło sięga
-## nadproża; w kolumnie wejścia nie stoi filar „stopy ściany” (`Level3D.wall_feet`, betonowy blok za drzwiami).
+## nadproża; w kolumnie wejścia nie stoi filar „stopy ściany” (`Timber3D.wall_feet`, betonowy blok za drzwiami).
 func _check_door_fit(rows: Array, name: String, b: Dictionary) -> void:
-	for f: Dictionary in Level3D.wall_feet(rows):
-		_check(not Level3D.bld_cells.has(Vector2i(int(f["c"]), int(f["r"]) - 1)), "%s: filar stopy ściany w ścianie budynku 3D (kol. %d)" % [name, int(f["c"])])
+	for f: Dictionary in Timber3D.wall_feet(rows):
+		_check(not Shell3D.bld_cells.has(Vector2i(int(f["c"]), int(f["r"]) - 1)), "%s: filar stopy ściany w ścianie budynku 3D (kol. %d)" % [name, int(f["c"])])
 	var saved := Building3D.door_cols
 	Building3D.door_cols = {}
 	for o: Dictionary in b["open"]:
@@ -1149,7 +1157,7 @@ func _check_door_fit(rows: Array, name: String, b: Dictionary) -> void:
 ## (`crate_blocks`), słupy `w` w hali bez roli wieży, bez attyki nad dachem.
 func _check_shed(rows: Array, name: String, c0: int, c1: int, r0: int, r1: int) -> void:
 	var b: Dictionary = {}
-	for x: Dictionary in Level3D.buildings:
+	for x: Dictionary in Shell3D.buildings:
 		if int(x["c0"]) == c0 and int(x["r0"]) == r0:
 			b = x
 	if b.is_empty():
@@ -1168,7 +1176,7 @@ func _check_shed(rows: Array, name: String, c0: int, c1: int, r0: int, r1: int) 
 	for g: Dictionary in Level3D.crate_blocks(rows):
 		for c in range(int(g["c0"]), int(g["c1"]) + 1):
 			for r in range(int(g["r0"]), int(g["r1"]) + 1):
-				_check(not Level3D.bld_cells.has(Vector2i(c, r)), "%s: blok betonowy na kaflu budynku (%d, %d)" % [name, c, r])
+				_check(not Shell3D.bld_cells.has(Vector2i(c, r)), "%s: blok betonowy na kaflu budynku (%d, %d)" % [name, c, r])
 	var posts := 0
 	for run: Dictionary in Level3D.post_runs(rows):
 		if int(run["c"]) > c0 and int(run["c"]) < c1 and int(run["r0"]) > r0 and int(run["r1"]) <= r1:
@@ -1225,10 +1233,10 @@ func _check_hub_furniture(rows: Array) -> void:
 	_check(not (consts.get("NICHES", []) as Array).is_empty(), "kryjówka: brak wnęk")
 
 func _check_vault(rows: Array) -> void:
-	_check(Level3D.buildings.size() == 2, "kryjówka: %d budynków 3D zamiast 2 (parter i piwnica)" % Level3D.buildings.size())
-	_check(Level3D.shell_walls.is_empty() and Level3D.shell_facades.is_empty(), "kryjówka: ściany albo fasady przekroju z kafli przy budynkach 3D")
+	_check(Shell3D.buildings.size() == 2, "kryjówka: %d budynków 3D zamiast 2 (parter i piwnica)" % Shell3D.buildings.size())
+	_check(Shell3D.shell_walls.is_empty() and Shell3D.shell_facades.is_empty(), "kryjówka: ściany albo fasady przekroju z kafli przy budynkach 3D")
 	_check(Level3D.interior_ribs(rows).is_empty(), "kryjówka: żebra z kafli w budynku 3D (%s)" % [Level3D.interior_ribs(rows)])
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		_check_vault_one(rows, b, "kryjówka %d–%d r%d" % [int(b["c0"]), int(b["c1"]), int(b["r0"])])
 		# żebra stropu płytkie i kończą się przed przekrojem (1.7.932): pełne (1,06 m) stały przed ścianą rzędem czarnych końców jak zęby piły
 		var rib: Array = b.get("ribs", [])
@@ -1237,7 +1245,7 @@ func _check_vault(rows: Array) -> void:
 			var sz := xf.basis.get_scale()
 			if rib.size() == 3 and is_equal_approx(sz.x, float(rib[0])):
 				ribs += 1
-				_check(sz.y < 0.5 and xf.origin.z + sz.z * 0.5 < Level3D.SHELL_Z - 0.4, "kryjówka: żebro x %.2f — wysokość %.2f m, koniec z %.2f" % [xf.origin.x, sz.y, xf.origin.z + sz.z * 0.5])
+				_check(sz.y < 0.5 and xf.origin.z + sz.z * 0.5 < Shell3D.SHELL_Z - 0.4, "kryjówka: żebro x %.2f — wysokość %.2f m, koniec z %.2f" % [xf.origin.x, sz.y, xf.origin.z + sz.z * 0.5])
 		_check(ribs > 20, "kryjówka: %d żeber stropu" % ribs)
 		# mur z rzędów pudeł bez fazy krawędzi: faza na styku rzędów dawała ciemny rowek co kafel
 		var root := Node3D.new()
@@ -1255,7 +1263,7 @@ func _check_vault(rows: Array) -> void:
 ## słupy tylko w osiach `bays` i nie nad otworem podłogi (kafel podłogi musi być lity — także woda `~` w basenie B1).
 func _check_vault_one(rows: Array, b: Dictionary, tag: String) -> void:
 	var T := Level3D.T
-	var zc := Level3D.SHELL_Z
+	var zc := Shell3D.SHELL_Z
 	_check(String(b["kind"]) == "vault" and (b["open"] as Array).is_empty(), "%s: typ %s, otwory %s" % [tag, b["kind"], b["open"]])
 	var x0 := float(int(b["c0"])) * T
 	var x1 := float(int(b["c1"]) + 1) * T
@@ -1270,14 +1278,14 @@ func _check_vault_one(rows: Array, b: Dictionary, tag: String) -> void:
 			_check(xf.origin.z + sz.z * 0.5 <= zc + Building3D.CUT + 0.001, "%s: '%s' przed przekrojem" % [tag, key])
 			if key in ["slab", "beam", "col", "cutcol"]:
 				for c in range(int(floorf((xa + 0.001) / T)), int(ceilf((xb - 0.001) / T))):
-					var top := not Level3D._ch(rows, c, int(b["r0"])) in Level3D.WALL_CH and xf.origin.y > -float(int(b["r0"]) + 1) * T
+					var top := not Level3D._ch(rows, c, int(b["r0"])) in Shell3D.WALL_CH and xf.origin.y > -float(int(b["r0"]) + 1) * T
 					_check(not top, "%s: '%s' nad otworem stropu w kolumnie %d" % [tag, key, c])
 					if key in ["col", "cutcol"] and sz.y > 4.0:
-						_check(Level3D._ch(rows, c, int(b["r1"])) in Level3D.WALL_CH + "~", "%s: słup nad otworem podłogi w kolumnie %d" % [tag, c])
+						_check(Level3D._ch(rows, c, int(b["r1"])) in Shell3D.WALL_CH + "~", "%s: słup nad otworem podłogi w kolumnie %d" % [tag, c])
 			slabs += int(key == "slab")
 	var shafts := false
 	for c in range(int(b["c0"]), int(b["c1"]) + 1):
-		shafts = shafts or not Level3D._ch(rows, c, int(b["r0"])) in Level3D.WALL_CH
+		shafts = shafts or not Level3D._ch(rows, c, int(b["r0"])) in Shell3D.WALL_CH
 	_check(slabs >= (2 if shafts else 1), "%s: płyta stropu (%d kawałków, szyby: %s)" % [tag, slabs, shafts])
 	_check(not (p["cut"] as Array).is_empty() and not (p["col"] as Array).is_empty(), "%s: brak przekroju albo słupów" % tag)
 	# słupy tylko na granicach pomieszczeń z klucza "bays" (HUB_LAYOUT_PLAN.md), nie co Building3D.BAY
@@ -1328,7 +1336,7 @@ func _check_local_fade() -> void:
 ## Łatka zawału (COLLAPSE_LOAD_PLAN.md E2): dołek w kolumnach 60–66 (wiersze 26–29) zasypany w wierszach „po zawale”. Tryb 1 buduje całość
 ## z wierszy sprzed zawału, a płyty, runo i kępki kolumn okna kładzie do węzła wersji „przed”; tryb 2 — tylko okno z wierszy po zawale.
 ## Wspólna część nie ma niczego w oknie, obie wersje mają te same kawałki płyty, a podłoże obu wersji gaśnie pod powierzchnią.
-## Runo na bryle (`Level3D.build_undergrowth`): to samo dla kafli w oknie (`Level3D.patch_hit`).
+## Runo na bryle (`Forest3D.build_undergrowth`): to samo dla kafli w oknie (`Forest3D.patch_hit`).
 func _check_collapse_patch() -> void:
 	var T := Level3D.T
 	var mk := func(pit: bool) -> Array:
@@ -1355,7 +1363,7 @@ func _check_collapse_patch() -> void:
 			if not String(c.name) in names:
 				names.append(String(c.name))
 			if c is MultiMeshInstance3D:
-				for x: Transform3D in Level3D.multimesh_xforms((c as MultiMeshInstance3D).multimesh):
+				for x: Transform3D in Forest3D.multimesh_xforms((c as MultiMeshInstance3D).multimesh):
 					pts.append(x.origin)
 		names.sort()
 		pts.sort()
@@ -1404,7 +1412,7 @@ func _check_collapse_patch() -> void:
 			var mmi := c as MultiMeshInstance3D
 			if mmi == null or not String(c.name).begins_with("FrontGround_"):
 				continue
-			for x: Transform3D in Level3D.multimesh_xforms(mmi.multimesh):
+			for x: Transform3D in Forest3D.multimesh_xforms(mmi.multimesh):
 				var cc := floori(x.origin.x / T)
 				if cc >= 60 and cc <= 66:
 					out.x += 1
@@ -1436,23 +1444,23 @@ func _check_collapse_patch() -> void:
 	var ua := Node3D.new()
 	shared.add_child(ub)
 	shared.add_child(ua)
-	Level3D.patch_cols = Level3D.patch_window(before, after)
-	Level3D.patch_mode = 1
-	Level3D.patch_parent = ub
-	Level3D.build_undergrowth(shared, before)
-	Level3D.patch_mode = 2
-	Level3D.patch_parent = ua
-	Level3D.build_undergrowth(ua, after)
-	Level3D.patch_mode = 0
-	Level3D.patch_parent = null
-	Level3D.patch_cols = {}
+	Forest3D.patch_cols = Forest3D.patch_window(before, after)
+	Forest3D.patch_mode = 1
+	Forest3D.patch_parent = ub
+	Forest3D.build_undergrowth(shared, before)
+	Forest3D.patch_mode = 2
+	Forest3D.patch_parent = ua
+	Forest3D.build_undergrowth(ua, after)
+	Forest3D.patch_mode = 0
+	Forest3D.patch_parent = null
+	Forest3D.patch_cols = {}
 	var ug := func(n: Node) -> Vector3i:          # [w oknie na dnie dołka, w oknie na wierzchu, poza oknem]
 		var out := Vector3i.ZERO
 		for c in n.get_children():
 			var mmi := c as MultiMeshInstance3D
 			if mmi == null or not String(c.name).begins_with("Undergrowth_"):
 				continue
-			for x: Transform3D in Level3D.multimesh_xforms(mmi.multimesh):
+			for x: Transform3D in Forest3D.multimesh_xforms(mmi.multimesh):
 				var cc := floori(x.origin.x / T)
 				if cc >= 60 and cc <= 66:
 					if x.origin.y < -27.0 * T:
@@ -1495,7 +1503,7 @@ func _check_map_ground(map_id: String, rows: Array, front: Array, items: Array) 
 				var y := Front3D.ground_y((float(c) + fx) * T, Level3D.DEPTH_FRONT)
 				if y > -INF:
 					_check(y <= -float(top) * T + 0.001, "%s kolumna %d: podłoże %.2f m nad gruntem kolumny" % [map_id, c, y + float(top) * T])
-					y -= Level3D.hill_h((float(c) + fx) * T, 0.0, true)          # płyta pod pagórkiem przed schodkami (`_check_hills`)
+					y -= Forest3D.hill_h((float(c) + fx) * T, 0.0, true)          # płyta pod pagórkiem przed schodkami (`_check_hills`)
 					_check(absf(y + float(r) * T) < 0.001, "%s kolumna %d: podłoże %.2f m od gruntu kolumny od r1" % [map_id, c, y + float(r) * T])
 					if Level3D._ch(rows, cc, int(e["r1"])) == "-":   # właz z desek: płyta na powierzchni, nie w sztolni pod nim (1.1, 2026-11-10)
 						_check(absf(y + float(int(e["r1"])) * T) < 0.001, "%s kolumna %d: podłoże zjeżdża pod właz z desek (%.2f m)" % [map_id, c, y])
@@ -1506,12 +1514,12 @@ func _check_map_ground(map_id: String, rows: Array, front: Array, items: Array) 
 					# budynek na powierzchni: przed płytą podłogi przekroju grunt biegnie dalej (od SHELL_Z), na wysokości podłogi
 					# (przy brzegu może opadać jak podłoże przy szybie obok — na środku budynku leży na wysokości podłogi)
 					if absi(int(o["r1"]) - int(e["r1"])) <= 1:
-						var yb := Front3D.ground_y(x, Level3D.SHELL_Z)
-						var ym := Front3D.ground_y((float(o["c0"]) + float(o["c1"]) + 1.0) * 0.5 * T, Level3D.SHELL_Z + 0.5)
+						var yb := Front3D.ground_y(x, Shell3D.SHELL_Z)
+						var ym := Front3D.ground_y((float(o["c0"]) + float(o["c1"]) + 1.0) * 0.5 * T, Shell3D.SHELL_Z + 0.5)
 						_check(yb > -INF and yb <= -float(o["r1"]) * T + 0.01 and absf(ym + float(o["r1"]) * T) < 0.01,
 								"%s: brak gruntu przed przekrojem %s (x %.1f, y %.2f, środek %.2f)" % [map_id, o["set"], x, yb, ym])
 	# pnie i kępy: tylko na równym podłożu (nie na zboczu dołka przed szybem i rampą) i poza pominięciami wpisu (jaskinia, wieża, budynek)
-	Level3D.set_shells(front, rows)
+	Shell3D.set_shells(front, rows)
 	var root := Node3D.new()
 	get_root().add_child(root)
 	Front3D.build(root, front, [], false, rows)
@@ -1533,7 +1541,7 @@ func _check_map_ground(map_id: String, rows: Array, front: Array, items: Array) 
 		_check(n > 0, "%s: las bez elementów na podłożu" % map_id)
 	# podłoga tuneli i sal pod ziemią przed płytą przekroju: od SHELL_Z, płaska, nie wyżej niż najwyższa podłoga przekroju
 	# od 1.7.652 tylko pasy z budynkiem (`station`): w tunelach i kopalniach (`shallow_band`) przed płaszczyzną gry nic, także tej podłogi
-	var tun: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)) and String(e["set"]) != "bunker" and not Level3D.shallow_band(e) and not Front3D._on_surface.has(e) and not _stacked(e, front))
+	var tun: Array = front.filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)) and String(e["set"]) != "bunker" and not Shell3D.shallow_band(e) and not Front3D._on_surface.has(e) and not _stacked(e, front))
 	var floors: Array = root.get_children().filter(func(c: Node) -> bool: return String(c.name).begins_with("FrontFloor"))
 	if tun.is_empty():
 		_check(floors.is_empty(), "%s: podłoga przed przekrojem w podziemiach bez pierwszego planu" % map_id)
@@ -1544,25 +1552,25 @@ func _check_map_ground(map_id: String, rows: Array, front: Array, items: Array) 
 		_check(not floors.is_empty(), "%s: brak podłogi tunelu przed przekrojem" % map_id)
 		for c: Node in floors:
 			var bb := ((c as MeshInstance3D).mesh as ArrayMesh).get_aabb()
-			_check(bb.position.z >= Level3D.SHELL_Z - 0.05 and bb.end.z >= float(Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]) - 0.01 and bb.end.y <= ytop + 0.01,
+			_check(bb.position.z >= Shell3D.SHELL_Z - 0.05 and bb.end.z >= float(Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]) - 0.01 and bb.end.y <= ytop + 0.01,
 					"%s: podłoga tunelu z %.2f..%.2f, wierzch %.2f (podłoga %.2f)" % [map_id, bb.position.z, bb.end.z, bb.end.y, ytop])
 			# skała albo beton, nie grunt z trawą (UNDERGROUND_PLAN.md D2, od 1.7.622)
 			var fm := (c as MeshInstance3D).material_override
 			var tex := (fm as StandardMaterial3D).albedo_texture if fm is StandardMaterial3D else null
-			_check(fm == Level3D.rock_material() or (tex != null and not tex.resource_path.contains("terrain")), "%s: podłoga tunelu przed przekrojem z gruntu" % map_id)
+			_check(fm == RockMat3D.rock_material() or (tex != null and not tex.resource_path.contains("terrain")), "%s: podłoga tunelu przed przekrojem z gruntu" % map_id)
 	root.queue_free()
 	Front3D.prepare_ground([], rows, [])
 
 
-## Torowisko drezyny w strefie przekroju (`Level3D.in_trench`): płyta leży na wysokości dna koryta (pełna płyta zasłoniłaby szyny i koła),
+## Torowisko drezyny w strefie przekroju (`Shell3D.in_trench`): płyta leży na wysokości dna koryta (pełna płyta zasłoniłaby szyny i koła),
 ## więc element nad torowiskiem stoi na podsypce — dolna granica `ywin` o `TRENCH_D` niżej niż obok torowiska. Wpis `station` (tunele od 1.7.652 bez pierwszego planu).
 func _check_trench() -> void:
 	var root := Node3D.new()
 	get_root().add_child(root)
 	var T := Level3D.T
-	Level3D.rail_trench = {"row": 10, "c0": 0, "c1": 60}
+	Shell3D.rail_trench = {"row": 10, "c0": 0, "c1": 60}
 	Front3D.build(root, [{"set": "station", "c0": 0, "c1": 120, "r0": 2, "r1": 10, "shell": true}], [], false)
-	Level3D.rail_trench = {}
+	Shell3D.rail_trench = {}
 	var fr := root.get_node_or_null("Front")
 	var seen := [0, 0]
 	if fr != null:
@@ -1583,15 +1591,15 @@ func _check_trench() -> void:
 func _check_graffiti_pl() -> void:
 	var texts := ["g_dont_listen", "g_they_hear", "g_silence", "g_no_exit", "g_help", "g_run"]
 	for nm: String in texts:
-		_check(Level3D.decal_path(nm, "pl") == Level3D.DECAL_DIR + nm + "_pl.png" and Level3D.decal_path(nm, "en") == Level3D.DECAL_DIR + nm + ".png", "%s: brak polskiego wariantu napisu" % nm)
+		_check(Decal3D.decal_path(nm, "pl") == Decal3D.DECAL_DIR + nm + "_pl.png" and Decal3D.decal_path(nm, "en") == Decal3D.DECAL_DIR + nm + ".png", "%s: brak polskiego wariantu napisu" % nm)
 	for nm: String in ["g_patrol7", "g_47", "g_eye"]:
-		_check(Level3D.decal_path(nm, "pl") == Level3D.DECAL_DIR + nm + ".png", "%s: wariant polski bez napisu do tłumaczenia" % nm)
+		_check(Decal3D.decal_path(nm, "pl") == Decal3D.DECAL_DIR + nm + ".png", "%s: wariant polski bez napisu do tłumaczenia" % nm)
 	var loc0 := TranslationServer.get_locale()
 	TranslationServer.set_locale("pl")
 	var root := Node3D.new()
 	get_root().add_child(root)
 	var rows: Array = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()["MAP"]
-	Level3D.build_decals(root, rows)
+	Decal3D.build_decals(root, rows)
 	var n := 0
 	for c in root.get_children():
 		var nm := String(c.name).trim_prefix("Decals_")
@@ -1600,22 +1608,22 @@ func _check_graffiti_pl() -> void:
 			var mat := (c as MultiMeshInstance3D).material_override as StandardMaterial3D
 			_check(mat.albedo_texture.resource_path.ends_with("_pl.png"), "%s: po polsku angielski napis" % nm)
 			TranslationServer.set_locale("en")
-			Level3D.relocalize_decals()
+			Decal3D.relocalize_decals()
 			_check(not mat.albedo_texture.resource_path.ends_with("_pl.png"), "%s: po zmianie na angielski dalej polski napis" % nm)
 			TranslationServer.set_locale("pl")
-			Level3D.relocalize_decals()
+			Decal3D.relocalize_decals()
 			_check(mat.albedo_texture.resource_path.ends_with("_pl.png"), "%s: po powrocie do polskiego angielski napis" % nm)
 	_check(n >= 2, "1.2: %d napisów grafiti do sprawdzenia" % n)
 	TranslationServer.set_locale(loc0)
 	root.queue_free()
 
-## Ślady odbite lustrzanie (ujemna skala x w `MultiMesh`): kwadrat `Level3D.decal_quad` ma dla obu znaków skali dokładnie jedną ściankę
+## Ślady odbite lustrzanie (ujemna skala x w `MultiMesh`): kwadrat `Decal3D.decal_quad` ma dla obu znaków skali dokładnie jedną ściankę
 ## zwróconą do kamery, z normalną +Z. Zwykły QuadMesh po odbiciu nie ma żadnej — tak do 1.7.900 znikała ok. 1/3 śladów.
 func _check_mirrored_decals() -> void:
 	var plain := QuadMesh.new()
 	plain.size = Vector2.ONE
 	var old := plain.get_mesh_arrays()
-	var arr := Level3D.decal_quad().surface_get_arrays(0)
+	var arr := Decal3D.decal_quad().surface_get_arrays(0)
 	_check(is_equal_approx(_front_area(old, 1.0), 1.0) and is_zero_approx(_front_area(old, -1.0)), "QuadMesh: odbity ma mieć tył do kamery (założenie testu)")
 	for sx: float in [1.0, -1.0]:
 		_check(is_equal_approx(_front_area(arr, sx), 1.0), "ślad przy skali x %.0f: do kamery zwrócone %.2f m² zamiast 1" % [sx, _front_area(arr, sx)])
@@ -1637,13 +1645,13 @@ func _front_area(arr: Array, sx: float) -> float:
 func _check_stream() -> void:
 	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
-	Level3D.set_streams(c1["STREAMS"])
-	var st: Dictionary = Level3D.streams[0]
-	var hw_b := Level3D.pool_hw(st, -Level3D.DEPTH_BACK)
-	_check(is_equal_approx(Level3D.stream_hw(st, Level3D.DEPTH_BACK), hw_b), "strumień 1.1: przy bryle szerokość %.2f zamiast niecki %.2f" % [Level3D.stream_hw(st, Level3D.DEPTH_BACK), hw_b])
+	Liquid3D.set_streams(c1["STREAMS"])
+	var st: Dictionary = Liquid3D.streams[0]
+	var hw_b := Liquid3D.pool_hw(st, -Level3D.DEPTH_BACK)
+	_check(is_equal_approx(Liquid3D.stream_hw(st, Level3D.DEPTH_BACK), hw_b), "strumień 1.1: przy bryle szerokość %.2f zamiast niecki %.2f" % [Liquid3D.stream_hw(st, Level3D.DEPTH_BACK), hw_b])
 	var root := Node3D.new()
 	get_root().add_child(root)
-	Level3D.build_streams(root, rows)
+	Liquid3D.build_streams(root, rows)
 	var mi := root.get_node_or_null("Stream_0") as MeshInstance3D
 	_check(mi != null, "strumień 1.1: brak wstęgi")
 	if mi != null:
@@ -1654,19 +1662,19 @@ func _check_stream() -> void:
 		var worst := 0.0
 		for row in range(0, vs.size() / 9):
 			var w := absf(vs[row * 9 + 8].x - vs[row * 9].x)          # 9 wierzchołków w poprzek (`across`)
-			worst = maxf(worst, absf(cs[row * 9].g * w - Level3D.STREAM_BANK_M) - w / 255.0)   # kolor wierzchołka w 8 bitach
-		_check(worst < 0.005, "strumień 1.1: mokry brzeg różni się od %.1f m o %.2f m" % [Level3D.STREAM_BANK_M, worst])
+			worst = maxf(worst, absf(cs[row * 9].g * w - Liquid3D.STREAM_BANK_M) - w / 255.0)   # kolor wierzchołka w 8 bitach
+		_check(worst < 0.005, "strumień 1.1: mokry brzeg różni się od %.1f m o %.2f m" % [Liquid3D.STREAM_BANK_M, worst])
 		var w0 := absf(vs[8].x - vs[0].x)
-		_check(w0 <= 2.0 * (hw_b + Level3D.STREAM_BANK_M) + 0.01, "strumień 1.1: przy bryle wstęga %.1f m (wachlarz brzegu)" % w0)
+		_check(w0 <= 2.0 * (hw_b + Liquid3D.STREAM_BANK_M) + 0.01, "strumień 1.1: przy bryle wstęga %.1f m (wachlarz brzegu)" % w0)
 		# wstęga nad dnem lasu już ~0,2 m za bryłą (do 1.7.631 schodziła pod nie na 0,8 m: pas żwiru w poprzek koryta tuż za bryłą)
-		var ft := Level3D.forest_terrain(rows)
+		var ft := Forest3D.forest_terrain(rows)
 		var under := 0.0
 		for v in vs:
 			if -v.z >= Level3D.DEPTH_BACK + 0.2:
-				under = minf(under, v.y - Level3D.forest_ground_y(ft, v.x, -v.z))
+				under = minf(under, v.y - Forest3D.forest_ground_y(ft, v.x, -v.z))
 		_check(under >= 0.0, "strumień 1.1: wstęga %.3f m pod dnem lasu dalej niż 0,2 m za bryłą" % under)
 		# pierwszy rząd równo z tyłem bryły na poziomie tafli brodu (bez nakładki na taflę i bez szczeliny), brzeg pełny już przy bryle
-		var y_s := -23.0 * Level3D.T - Level3D.LIQUID_SINK
+		var y_s := -23.0 * Level3D.T - Liquid3D.LIQUID_SINK
 		var first := 0.0
 		for k in 9:
 			first = maxf(first, maxf(absf(vs[k].z + Level3D.DEPTH_BACK), absf(vs[k].y - y_s)))
@@ -1676,26 +1684,26 @@ func _check_stream() -> void:
 		# kontra księżyca na wstędze narasta od tyłu bryły (własne `light()`): tafla brodu jej nie dostaje — bez skoku jasności nocą
 		var code := (sm.shader as Shader).code if sm != null else ""
 		_check(code.contains("void light()") and code.contains("v_rimk"), "strumień 1.1: wstęga z pełną kontrą księżyca od tyłu bryły (brak `light()`)")
-		_check(not Level3D.stream_material(-0.55, 1.0).shader.code.contains("void light()"), "strumień 1.1: płycizna przed bryłą z własnym `light()`")
+		_check(not Liquid3D.stream_material(-0.55, 1.0).shader.code.contains("void light()"), "strumień 1.1: płycizna przed bryłą z własnym `light()`")
 		# zmarszczki z szumu gradientowego na obróconych siatkach (bez pasów i „kafli” siatki wzdłuż osi)
 		_check(code.contains("wgrad(") and not code.contains("vn(q) - 0.5"), "strumień 1.1: zmarszczki z wartości szumu na siatce wzdłuż osi")
 		# dno lasu: przedni rząd pod wstęgą poniżej tafli brodu (krawędź nie wystaje między taflą a wstęgą)
-		Level3D.build_forest_floor(root, rows)
+		Forest3D.build_forest_floor(root, rows)
 		var ff := root.get_node_or_null("ForestFloor") as MeshInstance3D
 		var high := -INF
 		var nunder := 0
 		if ff != null:
 			for v in (ff.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
-				if absf(v.z + Level3D.DEPTH_BACK) < 0.001 and absf(v.x - Level3D.stream_x(st, Level3D.DEPTH_BACK)) < hw_b:
+				if absf(v.z + Level3D.DEPTH_BACK) < 0.001 and absf(v.x - Liquid3D.stream_x(st, Level3D.DEPTH_BACK)) < hw_b:
 					high = maxf(high, v.y - y_s)
 					nunder += 1
 		_check(ff != null and nunder >= 3 and high < -0.01, "strumień 1.1: przedni rząd dna lasu pod korytem %.3f m nad taflą brodu (%d węzłów)" % [high, nunder])
 	var env_root := Node3D.new()
 	get_root().add_child(env_root)
-	Level3D.build_environment(env_root)
+	Atmos3D.build_environment(env_root)
 	var rim := env_root.find_child("MoonRim", true, false) as DirectionalLight3D
 	_check(rim != null and rim.light_specular == 0.0, "MoonRim z odbiciem: przepalona plama w nurcie strumienia")
-	Level3D.set_streams([])
+	Liquid3D.set_streams([])
 	root.queue_free()
 	env_root.queue_free()
 
@@ -1707,19 +1715,19 @@ func _check_front_stream() -> void:
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
 	var front: Array = c1["FRONT"]
 	var T := Level3D.T
-	Level3D.set_streams(c1["STREAMS"])
-	Level3D.set_shells(front, rows)
-	var st: Dictionary = Level3D.streams[0]
+	Liquid3D.set_streams(c1["STREAMS"])
+	Shell3D.set_shells(front, rows)
+	var st: Dictionary = Liquid3D.streams[0]
 	var zf := Level3D.DEPTH_FRONT
 	var z_end: float = Front3D.GROUND_Z[Front3D.GROUND_Z.size() - 1]
-	var hw_f := Level3D.pool_hw(st, zf)
-	_check(is_equal_approx(Level3D.front_stream_hw(st, zf), hw_f) and is_equal_approx(Level3D.front_stream_x(st, zf), float(st["x"])),
-			"koryto 1.1 przed bryłą: przy bryle %.2f m w x %.2f zamiast niecki %.2f w %.2f" % [Level3D.front_stream_hw(st, zf), Level3D.front_stream_x(st, zf), hw_f, float(st["x"])])
-	var hw_far := Level3D.front_stream_hw(st, z_end)
-	_check(hw_far >= Level3D.FRONT_STREAM_HW * 0.9 and hw_far <= Level3D.FRONT_STREAM_HW * 1.1, "koryto 1.1 przed bryłą: przy kamerze pół szerokości %.2f m" % hw_far)
-	var keep := Level3D.STREAM_BANK_M + 0.5
+	var hw_f := Liquid3D.pool_hw(st, zf)
+	_check(is_equal_approx(Liquid3D.front_stream_hw(st, zf), hw_f) and is_equal_approx(Liquid3D.front_stream_x(st, zf), float(st["x"])),
+			"koryto 1.1 przed bryłą: przy bryle %.2f m w x %.2f zamiast niecki %.2f w %.2f" % [Liquid3D.front_stream_hw(st, zf), Liquid3D.front_stream_x(st, zf), hw_f, float(st["x"])])
+	var hw_far := Liquid3D.front_stream_hw(st, z_end)
+	_check(hw_far >= Liquid3D.FRONT_STREAM_HW * 0.9 and hw_far <= Liquid3D.FRONT_STREAM_HW * 1.1, "koryto 1.1 przed bryłą: przy kamerze pół szerokości %.2f m" % hw_far)
+	var keep := Liquid3D.STREAM_BANK_M + 0.5
 	for it: Dictionary in Front3D.layout(front, c1.get("FRONT_SKIP", []), false, Front3D.blocked_x(front, rows)):
-		var d := Level3D.front_stream_dist(float(it["x"]), float(it["z"]))
+		var d := Liquid3D.front_stream_dist(float(it["x"]), float(it["z"]))
 		_check(d > keep, "koryto 1.1: %s x %.1f stoi %.2f m od wody" % [it["kind"], it["x"], d])
 	var root := Node3D.new()
 	get_root().add_child(root)
@@ -1733,12 +1741,12 @@ func _check_front_stream() -> void:
 		var cs: PackedColorArray = arr[Mesh.ARRAY_COLOR]
 		var across := 11
 		# przy niecce z bokami pierwszy rząd 4 cm w głąb nad taflą (inny viewport niż tafla — bez szczeliny na styku), drugi na przodzie bryły
-		var lap := 0.04 if Level3D.pool_sides_on() else 0.0
+		var lap := 0.04 if Liquid3D.pool_sides_on() else 0.0
 		_check(absf(vs[0].z - (zf - lap)) < 0.001 and absf(vs[vs.size() - 1].z - z_end) < 0.001, "koryto 1.1: wstęga od z %.2f do %.2f zamiast od przodu bryły do przodu płyty" % [vs[0].z, vs[vs.size() - 1].z])
 		if lap > 0.0:
 			_check(absf(vs[across].z - zf) < 0.001, "koryto 1.1: drugi rząd wstęgi w z %.2f zamiast na przodzie bryły" % vs[across].z)
 		var w0 := vs[across - 1].x - vs[0].x
-		_check(absf(w0 - 2.0 * (hw_f + Level3D.STREAM_BANK_M)) < 0.01, "koryto 1.1: przy bryle wstęga %.2f m (niecka z brzegami %.2f)" % [w0, 2.0 * (hw_f + Level3D.STREAM_BANK_M)])
+		_check(absf(w0 - 2.0 * (hw_f + Liquid3D.STREAM_BANK_M)) < 0.01, "koryto 1.1: przy bryle wstęga %.2f m (niecka z brzegami %.2f)" % [w0, 2.0 * (hw_f + Liquid3D.STREAM_BANK_M)])
 		var worst := 0.0
 		var flat := 0.0
 		for i in vs.size():
@@ -1762,18 +1770,18 @@ func _check_front_stream() -> void:
 			for i in mm.instance_count:
 				var o := ((c as Node3D).transform * mm.get_instance_transform(i)).origin
 				cover += 1
-				if Level3D.front_stream_dist(o.x, o.z) < 0.6:
+				if Liquid3D.front_stream_dist(o.x, o.z) < 0.6:
 					wet += 1
 		elif c is MeshInstance3D and not String(c.name).begins_with("FrontGround_plate"):
 			var o := (c as MeshInstance3D).global_transform * ((c as MeshInstance3D).get_aabb().get_center())
-			if Level3D.front_stream_dist(o.x, o.z) < 0.6:
+			if Liquid3D.front_stream_dist(o.x, o.z) < 0.6:
 				wet += 1
 	_check(cover > 0, "koryto 1.1: brak runa na płycie (test nic nie sprawdził)")
 	_check(wet == 0, "koryto 1.1: %d roślin, kamieni albo kłód w wodzie lub na wewnętrznym brzegu" % wet)
 	root.queue_free()
 	Front3D.prepare_ground([], rows, [])
-	Level3D.set_shells([], rows)
-	Level3D.set_streams([])
+	Shell3D.set_shells([], rows)
+	Liquid3D.set_streams([])
 
 ## Bagno przy korycie (uwaga z gry 2026-11-21): rekwizyty z ACCENTS na żadnej mapie nie stoją nad cieczą (1.1: skrzynka i kanister
 ## leżały na tafli brodu); błoto 1.1 (kol. 27–37) jest jednym bagnem ze strumieniem — w lesie, na bryle i przed bryłą pole bagna
@@ -1797,34 +1805,34 @@ func _check_bog() -> void:
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
 	var front: Array = c1["FRONT"]
 	var T := Level3D.T
-	Level3D.set_streams(c1["STREAMS"])
-	Level3D.set_shells(front, rows)
-	Level3D.set_bogs(rows)
-	_check(Level3D.bogs.size() == 1, "1.1: %d bagien przy korycie zamiast 1" % Level3D.bogs.size())
-	if Level3D.bogs.size() != 1:
-		Level3D.set_streams([])
+	Liquid3D.set_streams(c1["STREAMS"])
+	Shell3D.set_shells(front, rows)
+	Wetland3D.set_bogs(rows)
+	_check(Wetland3D.bogs.size() == 1, "1.1: %d bagien przy korycie zamiast 1" % Wetland3D.bogs.size())
+	if Wetland3D.bogs.size() != 1:
+		Liquid3D.set_streams([])
 		return
-	var b: Dictionary = Level3D.bogs[0]
+	var b: Dictionary = Wetland3D.bogs[0]
 	_check(float(b["s"]) > 0.0 and absf(float(b["x0"]) - 27.0 * T) < 0.01 and absf(float(b["xf"]) - 38.0 * T) < 0.01, "1.1: bagno nie z błota 27–37 na prawo od brodu")
 	var gaps: Array = []
-	var z := -Level3D.DEPTH_BACK - Level3D.BOG_BACK * 0.6
-	while z < Level3D.DEPTH_FRONT + Level3D.BOG_FRONT * 0.6:
-		var ch := Level3D.bog_chan(b, z)
-		if Level3D.bog_k(ch - 0.06, z) > 0.0:
+	var z := -Level3D.DEPTH_BACK - Wetland3D.BOG_BACK * 0.6
+	while z < Level3D.DEPTH_FRONT + Wetland3D.BOG_FRONT * 0.6:
+		var ch := Wetland3D.bog_chan(b, z)
+		if Wetland3D.bog_k(ch - 0.06, z) > 0.0:
 			gaps.append("z %.2f nad wodą" % z)
-		if Level3D.bog_k(ch + 1.2, z) < 0.5:
-			gaps.append("z %.2f bez styku z korytem (%.2f)" % [z, Level3D.bog_k(ch + 1.2, z)])
+		if Wetland3D.bog_k(ch + 1.2, z) < 0.5:
+			gaps.append("z %.2f bez styku z korytem (%.2f)" % [z, Wetland3D.bog_k(ch + 1.2, z)])
 		z += 0.25
 	_check(gaps.is_empty(), "1.1: bagno nie łączy się z korytem: %s" % ", ".join(gaps.slice(0, 6)))
 	for zz: float in [-Level3D.DEPTH_BACK + 0.3, -1.0, 0.8]:
-		_check(Level3D.bog_k(38.0 * T - 0.3, zz) > 0.5, "1.1: bagno w z %.1f nie sięga dalszego brzegu błota" % zz)
-	_check(Level3D.bog_k(38.0 * T, -Level3D.DEPTH_BACK - Level3D.BOG_BACK - 0.5) == 0.0 and Level3D.bog_k(38.0 * T, Level3D.DEPTH_FRONT + Level3D.BOG_FRONT + 0.5) == 0.0, "1.1: bagno bez końca w głąb albo ku kamerze")
-	var muds := Level3D.mud_spills(rows)
+		_check(Wetland3D.bog_k(38.0 * T - 0.3, zz) > 0.5, "1.1: bagno w z %.1f nie sięga dalszego brzegu błota" % zz)
+	_check(Wetland3D.bog_k(38.0 * T, -Level3D.DEPTH_BACK - Wetland3D.BOG_BACK - 0.5) == 0.0 and Wetland3D.bog_k(38.0 * T, Level3D.DEPTH_FRONT + Wetland3D.BOG_FRONT + 0.5) == 0.0, "1.1: bagno bez końca w głąb albo ku kamerze")
+	var muds := Wetland3D.mud_spills(rows)
 	_check(muds.any(func(sp: Dictionary) -> bool: return int(sp.get("bog", -1)) == 0), "1.1: plama błota 27–37 nie oznaczona jako bagno")
 	var root := Node3D.new()
 	get_root().add_child(root)
-	Level3D.build_oil_stains(root, muds)
-	Level3D.build_bogs(root, rows)
+	Wetland3D.build_oil_stains(root, muds)
+	Wetland3D.build_bogs(root, rows)
 	_check(root.get_children().all(func(n: Node) -> bool: return not String(n.name).begins_with("MudStain_")), "1.1: osobna plama MudStain nad bagnem")
 	var bm := root.get_node_or_null("Bog_0") as MeshInstance3D
 	var bf := root.get_node_or_null("BogForest_0") as MeshInstance3D
@@ -1832,28 +1840,28 @@ func _check_bog() -> void:
 	_check(bf != null and bf.layers & Level3D.LAYER_FOREST != 0, "1.1: brak plamy bagna w lesie (warstwa lasu)")
 	if bf != null:
 		var vs: PackedVector3Array = (bf.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-		var ft := Level3D.forest_terrain(rows)
+		var ft := Forest3D.forest_terrain(rows)
 		var low := 0.0
 		for v in vs:
 			if v.z < -Level3D.DEPTH_BACK - 0.6:
-				low = minf(low, v.y - Level3D.forest_ground_y(ft, v.x, -v.z) - 0.02)
+				low = minf(low, v.y - Forest3D.forest_ground_y(ft, v.x, -v.z) - 0.02)
 		_check(low >= 0.0, "1.1: plama bagna %.3f m pod dnem lasu" % low)
-	Level3D.forest_probe = true                                  # MultiMesh w headless nie trzyma transformacji — podstawy drzew z sondy
-	Level3D.build_forest(root, rows)
-	Level3D.forest_probe = false
+	Forest3D.forest_probe = true                                  # MultiMesh w headless nie trzyma transformacji — podstawy drzew z sondy
+	Forest3D.build_forest(root, rows)
+	Forest3D.forest_probe = false
 	var trees := 0
-	for o in Level3D.forest_origins:
-		if Level3D.bog_k(o.x, o.z) >= 0.25:
+	for o in Forest3D.forest_origins:
+		if Wetland3D.bog_k(o.x, o.z) >= 0.25:
 			trees += 1
 	_check(trees == 0, "1.1: %d drzew w bagnie" % trees)
-	_check(Level3D.forest_origins.size() > 100, "1.1: sonda lasu pusta (test drzew nic nie sprawdził)")
+	_check(Forest3D.forest_origins.size() > 100, "1.1: sonda lasu pusta (test drzew nic nie sprawdził)")
 	root.queue_free()
 	# rekwizyty płyty (kamienie, kłody, płot) tam, gdzie bez bagna: runo w bagnie odpada po losowaniach (`Front3D._wet_nobog_k`)
 	var props := {}
 	for nob in [true, false]:
-		var saved: Array = Level3D.bogs
+		var saved: Array = Wetland3D.bogs
 		if nob:
-			Level3D.bogs = []
+			Wetland3D.bogs = []
 		var pr := Node3D.new()
 		get_root().add_child(pr)
 		Front3D.build(pr, front, c1.get("FRONT_SKIP", []), false, rows)
@@ -1864,7 +1872,7 @@ func _check_bog() -> void:
 				got.append("%s@%.2f,%.2f" % [nm, (n as Node3D).position.x, (n as Node3D).position.z])
 		got.sort()
 		props[nob] = got
-		Level3D.bogs = saved
+		Wetland3D.bogs = saved
 		pr.free()
 	_check(props[true] == props[false] and (props[false] as Array).any(func(s: String) -> bool: return s.begins_with("FrontGround_fence_")),
 		"1.1: bagno przestawia rekwizyty płyty (bez: %d, z: %d) albo brak płotu" % [(props[true] as Array).size(), (props[false] as Array).size()])
@@ -1875,26 +1883,26 @@ func _check_bog() -> void:
 	var dry := 0                                                  # runo, kamienie i kłody płyty omijają `Front3D._wet_k` (MultiMesh w headless bez transformacji)
 	for zz in range(12, 46, 3):
 		for xx in range(int(26.0 * T), int(40.0 * T)):
-			if Level3D.bog_k(float(xx), float(zz) * 0.1) > 0.5 and Front3D._wet_k(float(xx), float(zz) * 0.1) < 0.99:
+			if Wetland3D.bog_k(float(xx), float(zz) * 0.1) > 0.5 and Front3D._wet_k(float(xx), float(zz) * 0.1) < 0.99:
 				dry += 1
 	_check(dry == 0, "1.1: %d punktów bagna na płycie, w których może rosnąć runo" % dry)
 	var bump := 0.0
 	for zz: float in [1.6, 2.2, 2.8]:
-		var xx := Level3D.bog_chan(b, zz) + 1.2
-		if Level3D.bog_k(xx, zz) > 0.99:
+		var xx := Wetland3D.bog_chan(b, zz) + 1.2
+		if Wetland3D.bog_k(xx, zz) > 0.99:
 			bump = maxf(bump, absf(Front3D.ground_y(xx, zz) - Front3D._span_at(xx)))
 	_check(bump < 0.001, "1.1: płyta pod bagnem nierówna o %.3f m" % bump)
 	fr.queue_free()
 	Front3D.prepare_ground([], rows, [])
-	Level3D.set_shells([], rows)
-	Level3D.set_streams([])
-	Level3D.set_bogs([])
+	Shell3D.set_shells([], rows)
+	Liquid3D.set_streams([])
+	Wetland3D.set_bogs([])
 	var c3: Dictionary = (load("res://scripts/maps/z1_m3.gd") as Script).get_script_constant_map()
-	Level3D.set_streams(c3.get("STREAMS", []))
-	Level3D.set_bogs(Level3D.sky_edges(c3["MAP"]))
-	_check(Level3D.bogs.is_empty(), "1.3: bagno bez strumienia")
-	Level3D.set_streams([])
-	Level3D.set_bogs([])
+	Liquid3D.set_streams(c3.get("STREAMS", []))
+	Wetland3D.set_bogs(Level3D.sky_edges(c3["MAP"]))
+	_check(Wetland3D.bogs.is_empty(), "1.3: bagno bez strumienia")
+	Liquid3D.set_streams([])
+	Wetland3D.set_bogs([])
 
 ## Pagórki ze schodków (przegląd spójności, pkt 2): piramidki stopni 1.1 i 1.2 wykryte (1.3 bez), zbocze za bryłą przy niej sięga
 ## wierzchu stopnia, przed bryłą nie wyżej niż stopy na stopniu (+0,12 m na metr od bryły), gładkie w x (bez pionowych ścianek między kolumnami),
@@ -1904,14 +1912,14 @@ func _check_hills() -> void:
 	var want := {"z1_m1": [Vector2i(85, 96), Vector2i(125, 135)], "z1_m2": [Vector2i(20, 27)], "z1_m3": []}
 	for m: String in want:
 		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
-		Level3D.set_hills(Level3D.sky_edges(cm["MAP"]))
+		Forest3D.set_hills(Level3D.sky_edges(cm["MAP"]))
 		var got: Array = []
-		for hl: Dictionary in Level3D.hills:
+		for hl: Dictionary in Forest3D.hills:
 			got.append(Vector2i(int(hl["c0"]), int(hl["c1"])))
 		_check(got == want[m], "pagórki %s: schodki %s zamiast %s" % [m, str(got), str(want[m])])
-		for hl: Dictionary in Level3D.hills:
+		for hl: Dictionary in Forest3D.hills:
 			var h: PackedFloat32Array = hl["h"]
-			var k0 := int(hl["c0"]) - Level3D.HILL_PAD
+			var k0 := int(hl["c0"]) - Forest3D.HILL_PAD
 			var hmax := 0.0
 			var fmax := 0.0
 			var over := 0.0
@@ -1921,18 +1929,18 @@ func _check_hills() -> void:
 				var hc := h[c - k0]
 				hmax = maxf(hmax, hc)
 				var xm := (float(c) + 0.5) * T
-				_check(absf(Level3D.hill_h(xm, 0.0, false) - hc) < 0.02, "pagórki %s kol. %d: zbocze za bryłą %.2f m zamiast wierzchu stopnia %.2f" % [m, c, Level3D.hill_h(xm, 0.0, false), hc])
+				_check(absf(Forest3D.hill_h(xm, 0.0, false) - hc) < 0.02, "pagórki %s kol. %d: zbocze za bryłą %.2f m zamiast wierzchu stopnia %.2f" % [m, c, Forest3D.hill_h(xm, 0.0, false), hc])
 			for i in (h.size() * 20):
 				var x := (float(k0) + float(i) / 20.0) * T
 				var c := int(floor(x / T))
 				var hc := h[c - k0] if c >= k0 and c - k0 < h.size() else 0.0
 				for d: float in [0.0, 0.5, 1.0, 2.0, 4.0]:
-					var f := Level3D.hill_h(x, d, true)
+					var f := Forest3D.hill_h(x, d, true)
 					over = maxf(over, f - (hc + 0.12 * d))
-					steep = maxf(steep, absf(Level3D.hill_h(x + 0.05, d, true) - f) / 0.05)
+					steep = maxf(steep, absf(Forest3D.hill_h(x + 0.05, d, true) - f) / 0.05)
 					if d == 0.0:
 						fmax = maxf(fmax, f)
-				tail = maxf(tail, maxf(Level3D.hill_h(x, 2.0 + hmax * 1.2, true), Level3D.hill_h(x, 2.0 + hmax * 1.2, false)))
+				tail = maxf(tail, maxf(Forest3D.hill_h(x, 2.0 + hmax * 1.2, true), Forest3D.hill_h(x, 2.0 + hmax * 1.2, false)))
 			_check(over < 0.01, "pagórki %s %d–%d: zbocze przed bryłą %.2f m ponad stopy na stopniu" % [m, hl["c0"], hl["c1"], over])
 			_check(steep < 10.0, "pagórki %s %d–%d: przed bryłą ścianka w x (nachylenie %.1f)" % [m, hl["c0"], hl["c1"], steep])
 			_check(fmax > 0.5 * hmax, "pagórki %s %d–%d: przed bryłą zbocze %.2f m przy schodkach %.2f m" % [m, hl["c0"], hl["c1"], fmax, hmax])
@@ -1940,10 +1948,10 @@ func _check_hills() -> void:
 	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
 	var front: Array = c1["FRONT"]
-	Level3D.set_shells(front, rows)
-	Level3D.set_hills(rows)
+	Shell3D.set_shells(front, rows)
+	Forest3D.set_hills(rows)
 	for it: Dictionary in Front3D.layout(front, c1.get("FRONT_SKIP", []), false, Front3D.blocked_x(front, rows)):
-		var hh := Level3D.hill_h(float(it["x"]), float(it["z"]) - Level3D.DEPTH_FRONT, true)
+		var hh := Forest3D.hill_h(float(it["x"]), float(it["z"]) - Level3D.DEPTH_FRONT, true)
 		_check(hh < 0.01, "pagórki 1.1: %s x %.1f stoi na zboczu (%.2f m)" % [it["kind"], it["x"], hh])
 	var root := Node3D.new()
 	get_root().add_child(root)
@@ -1959,11 +1967,11 @@ func _check_hills() -> void:
 			var mi := c as MeshInstance3D
 			var o := mi.global_transform * mi.get_aabb().get_center()
 			props += 1
-			_check(Level3D.hill_h(o.x, o.z - Level3D.DEPTH_FRONT, true) < 0.03, "pagórki 1.1: rekwizyt %s na zboczu (x %.1f)" % [nm, o.x])
+			_check(Forest3D.hill_h(o.x, o.z - Level3D.DEPTH_FRONT, true) < 0.03, "pagórki 1.1: rekwizyt %s na zboczu (x %.1f)" % [nm, o.x])
 	_check(n_hill == 2, "pagórki 1.1: %d siatek zbocza na płycie zamiast 2" % n_hill)
 	var forest := Node3D.new()
 	root.add_child(forest)
-	Level3D.build_forest_floor(forest, rows)
+	Forest3D.build_forest_floor(forest, rows)
 	var n_far := 0
 	for c in forest.get_children():
 		if String(c.name).begins_with("ForestHill_"):
@@ -1971,45 +1979,45 @@ func _check_hills() -> void:
 	_check(n_far == 2, "pagórki 1.1: %d siatek zbocza w lesie zamiast 2" % n_far)
 	root.queue_free()
 	Front3D.prepare_ground([], rows, [])
-	Level3D.set_shells([], rows)
-	Level3D.set_hills([])
+	Shell3D.set_shells([], rows)
+	Forest3D.set_hills([])
 
 ## Warstwa brudu (przegląd spójności, pkt 4): maski bez wielkich plam „kamuflażu” (średnie i największe krycie), wzór przesunięty
 ## inaczej na każdej mapie gry, przesunięcie trafia do przebiegów brudu z pamięci `make_pbr` (także tych sprzed zmiany mapy) i do shaderów
 ## stref wydobycia i pierwszego planu (globalny uniform `grime_ofs`).
-## Nadgryzione krawędzie czoła skały podziemi (`Level3D._erode_bits`, `_erode_fade`, `_rock_tile_mesh`, przegląd podziemi 2026-12-11):
+## Nadgryzione krawędzie czoła skały podziemi (`RockMat3D._erode_bits`, `_erode_fade`, `_rock_tile_mesh`, przegląd podziemi 2026-12-11):
 ## tylko od strony powietrza pod stropem, nie przy szybie otwartym do nieba; krawędź gaśnie przy bryle bez tej krawędzi (narożnik
 ## wewnętrzny), a nie przy powietrzu (narożnik zewnętrzny); siatka kafla zamknięta, ściany zwrócone na zewnątrz, plaster 0,4 m za czołem.
 func _check_erode() -> void:
-	var keep := [Level3D.rock_rects, Level3D.shell_cells, Level3D.shell_walls, Level3D.bld_cells, Level3D.rail_trench]
-	Level3D.rock_rects = []
-	Level3D.shell_cells = {}
-	Level3D.shell_walls = {}
-	Level3D.bld_cells = {}
-	Level3D.rail_trench = {}
+	var keep := [Shell3D.rock_rects, Shell3D.shell_cells, Shell3D.shell_walls, Shell3D.bld_cells, Shell3D.rail_trench]
+	Shell3D.rock_rects = []
+	Shell3D.shell_cells = {}
+	Shell3D.shell_walls = {}
+	Shell3D.bld_cells = {}
+	Shell3D.rail_trench = {}
 	var rows := ["............", "###########.", "###########.", "###########.", "############", "############",
 			"####...#####", "####...#####", "############", "############", "############"]
-	Level3D.set_strata(rows)
+	Shell3D.set_strata(rows)
 	var roof := {}
-	var bits := func(c: int, r: int) -> int: return Level3D._erode_bits(rows, c, r, roof)
-	_check(Level3D.rock_at(5, 8) and Level3D.rock_at(5, 5) and Level3D.rock_at(3, 6), "nadgryzienie: skała przekroju wokół tunelu niezaliczona do skały (warunek testu)")
+	var bits := func(c: int, r: int) -> int: return RockMat3D._erode_bits(rows, c, r, roof)
+	_check(Shell3D.rock_at(5, 8) and Shell3D.rock_at(5, 5) and Shell3D.rock_at(3, 6), "nadgryzienie: skała przekroju wokół tunelu niezaliczona do skały (warunek testu)")
 	_check(int(bits.call(5, 8)) == 1 and int(bits.call(5, 5)) == 2 and int(bits.call(3, 6)) == 8 and int(bits.call(7, 7)) == 4,
 			"nadgryzienie: krawędzie tunelu %d / %d / %d / %d zamiast 1 / 2 / 8 / 4" % [bits.call(5, 8), bits.call(5, 5), bits.call(3, 6), bits.call(7, 7)])
 	_check(int(bits.call(10, 2)) == 0 and int(bits.call(5, 1)) == 0, "nadgryzienie: krawędź przy szybie do nieba albo na powierzchni")
 	_check(int(bits.call(5, 9)) == 0 and int(bits.call(4, 6)) == 0, "nadgryzienie: kafel bez odsłoniętej krawędzi albo powietrze z bitami")
-	var f_in := Level3D._erode_fade(rows, 4, 8, 1, bits)        # podłoga przy lewej ścianie tunelu: narożnik wewnętrzny
-	var f_mid := Level3D._erode_fade(rows, 5, 8, 1, bits)
+	var f_in := RockMat3D._erode_fade(rows, 4, 8, 1, bits)        # podłoga przy lewej ścianie tunelu: narożnik wewnętrzny
+	var f_mid := RockMat3D._erode_fade(rows, 5, 8, 1, bits)
 	_check(f_in & 1 and not (f_in & 2) and f_mid == 0, "nadgryzienie: wygaszenie podłogi przy ścianie %d, w środku %d" % [f_in, f_mid])
-	var f_wall := Level3D._erode_fade(rows, 3, 6, 8, bits)       # lewa ściana tunelu: strop nad nią bez prawej krawędzi, dół ciągnie się dalej
+	var f_wall := RockMat3D._erode_fade(rows, 3, 6, 8, bits)       # lewa ściana tunelu: strop nad nią bez prawej krawędzi, dół ciągnie się dalej
 	_check(f_wall & 64 and not (f_wall & 128), "nadgryzienie: wygaszenie ściany tunelu %d zamiast 64" % f_wall)
-	Level3D.rock_rects = [[0, 0, 11, 10]]
+	Shell3D.rock_rects = [[0, 0, 11, 10]]
 	_check(int(bits.call(5, 8)) == 0, "nadgryzienie: płyta nawisu (`rock_rects`) z nadgryzioną krawędzią")
-	Level3D.rock_rects = keep[0]
-	Level3D.shell_cells = keep[1]
-	Level3D.shell_walls = keep[2]
-	Level3D.bld_cells = keep[3]
-	Level3D.rail_trench = keep[4]
-	var mesh := Level3D._rock_tile_mesh()
+	Shell3D.rock_rects = keep[0]
+	Shell3D.shell_cells = keep[1]
+	Shell3D.shell_walls = keep[2]
+	Shell3D.bld_cells = keep[3]
+	Shell3D.rail_trench = keep[4]
+	var mesh := RockMat3D._rock_tile_mesh()
 	var a := mesh.surface_get_arrays(0)
 	var vv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var nn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
@@ -2084,20 +2092,20 @@ func _check_grime() -> void:
 	_check(Front3D.SHADER.contains("wpos * 0.07 + grime_ofs") and is_equal_approx(Level3D.GRIME_SCALE, 0.07), "pierwszy plan: brud bez przesunięcia mapy albo inna skala")
 	Level3D.set_grime_offset("")
 
-## Warstwy gruntu (`Level3D.strata_rock`): wierzch kolumny to grunt `#`, nie wieża strażnicy 1.1 (kol. 218) ani płyta nawisu nad jaskinią
+## Warstwy gruntu (`Shell3D.strata_rock`): wierzch kolumny to grunt `#`, nie wieża strażnicy 1.1 (kol. 218) ani płyta nawisu nad jaskinią
 ## (kol. 170); grunt przy wierzchu zostaje gruntem, głębiej (STRATA_DEPTH kafli) i obok końca pomieszczenia za kratką 1.2 — skała.
 func _check_strata() -> void:
 	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = c1["MAP"]
-	Level3D.rock_rects = (load("res://scripts/cave3d.gd") as Script).rock_rects(c1["CAVES"])
-	Level3D.set_strata(rows)
-	_check(Level3D.strata_top[218] == 23 and Level3D.strata_top[170] == 23 and Level3D.strata_top[80] == 23, "1.1: wierzch kolumny przy wieży / pod nawisem / w lesie %d / %d / %d zamiast 23" % [Level3D.strata_top[218], Level3D.strata_top[170], Level3D.strata_top[80]])
-	_check(not Level3D.rock_at(80, 23) and not Level3D.rock_at(80, 25) and Level3D.rock_at(80, 26), "1.1: grunt przy wierzchu albo skała głębiej (kol. 80)")
-	Level3D.rock_rects = []
+	Shell3D.rock_rects = (load("res://scripts/cave3d.gd") as Script).rock_rects(c1["CAVES"])
+	Shell3D.set_strata(rows)
+	_check(Shell3D.strata_top[218] == 23 and Shell3D.strata_top[170] == 23 and Shell3D.strata_top[80] == 23, "1.1: wierzch kolumny przy wieży / pod nawisem / w lesie %d / %d / %d zamiast 23" % [Shell3D.strata_top[218], Shell3D.strata_top[170], Shell3D.strata_top[80]])
+	_check(not Shell3D.rock_at(80, 23) and not Shell3D.rock_at(80, 25) and Shell3D.rock_at(80, 26), "1.1: grunt przy wierzchu albo skała głębiej (kol. 80)")
+	Shell3D.rock_rects = []
 	var rows2: Array = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()["MAP"]
-	Level3D.set_strata(rows2)
-	_check(String(rows2[37]).substr(222, 1) == "#" and Level3D.rock_at(222, 37), "1.2: grunt obok końca pomieszczenia za kratką nie w skale")
-	Level3D.strata_top = PackedInt32Array()
+	Shell3D.set_strata(rows2)
+	_check(String(rows2[37]).substr(222, 1) == "#" and Shell3D.rock_at(222, 37), "1.2: grunt obok końca pomieszczenia za kratką nie w skale")
+	Shell3D.strata_top = PackedInt32Array()
 
 ## Ściana tła pod ziemią (przegląd spójności, pkt 2 — cegła w kieszeniach): w pasach przekroju `mine` i `tunnel` całe tło ze skały, szyb spod
 ## posterunku 1.3 skałą tylko poniżej betonu, tło na powierzchni i w budynkach (hale, kryjówka, B1) dalej murem; wnęka kratki w skale ma skalne
@@ -2108,22 +2116,22 @@ func _check_back_rock() -> void:
 		var cm: Dictionary = (load("res://scripts/maps/%s.gd" % m) as Script).get_script_constant_map()
 		var rows: Array = cm["MAP"]
 		var front: Array = cm.get("FRONT", [])
-		Level3D.set_shells(front, rows)
-		Level3D.set_strata(rows)
+		Shell3D.set_shells(front, rows)
+		Shell3D.set_strata(rows)
 		var rock := 0
 		var brick_in_band := 0
 		var built_rock := 0
 		for r in rows.size():
 			for c in (rows[0] as String).length():
-				if not Level3D.back_wall_at(rows, c, r):
+				if not Shell3D.back_wall_at(rows, c, r):
 					continue
-				var br := Level3D.back_rock(c, r)
+				var br := Shell3D.back_rock(c, r)
 				if br:
 					rock += 1
 				for e: Dictionary in front:
 					if not bool(e.get("shell", false)) or c < int(e["c0"]) or c > int(e["c1"]) or r < int(e["r0"]) or r > int(e["r1"]):
 						continue
-					if String(e["set"]) in ["tunnel", "mine"] and not br and not Level3D.bld_back.has(Vector2i(c, r)) and not Level3D.bld_walls.has(Vector2i(c, r)):
+					if String(e["set"]) in ["tunnel", "mine"] and not br and not Shell3D.bld_back.has(Vector2i(c, r)) and not Shell3D.bld_walls.has(Vector2i(c, r)):
 						var inside_station := false
 						for e2: Dictionary in front:
 							if bool(e2.get("shell", false)) and String(e2["set"]) in ["station", "bunker"] and c >= int(e2["c0"]) and c <= int(e2["c1"]) and r >= int(e2["r0"]) and r <= int(e2["r1"]):
@@ -2139,15 +2147,15 @@ func _check_back_rock() -> void:
 		elif m in want_rock:
 			_check(rock > 50, "%s: tylko %d kafli tła ze skały pod ziemią" % [m, rock])
 		if m == "z1_m3":
-			_check(Level3D.back_rock(40, 33) and Level3D.back_rock(40, 35), "1.3: szyb spod posterunku 3 kafle pod betonem z cegłą zamiast skały")
-			_check(not Level3D.back_rock(40, 27) and not Level3D.back_rock(40, 29) and not Level3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
-			_check(Level3D.back_rock(40, 31), "1.3: szyb między gruntem z ceglanym murem")
-			_check(not Level3D.back_rock(97, 30) and not Level3D.back_rock(154, 30), "1.3: szyb z betonu ze skałą zamiast muru")
+			_check(Shell3D.back_rock(40, 33) and Shell3D.back_rock(40, 35), "1.3: szyb spod posterunku 3 kafle pod betonem z cegłą zamiast skały")
+			_check(not Shell3D.back_rock(40, 27) and not Shell3D.back_rock(40, 29) and not Shell3D.back_rock(30, 23), "1.3: szyb w betonie albo wnętrze posterunku ze skałą")
+			_check(Shell3D.back_rock(40, 31), "1.3: szyb między gruntem z ceglanym murem")
+			_check(not Shell3D.back_rock(97, 30) and not Shell3D.back_rock(154, 30), "1.3: szyb z betonu ze skałą zamiast muru")
 			var mat := Niches3D._building_wall({"kind": "vent", "c0": 36, "c1": 36, "r0": 36, "r1": 36})
-			_check(mat == Level3D.rock_back_material(), "1.3: wnęka kratki w skalnym tunelu bez skalnych ścian (ton ściany tła)")
-	Level3D.set_shells([], [])
-	Level3D.strata_top = PackedInt32Array()
-	Level3D.solid_top = PackedInt32Array()
+			_check(mat == RockMat3D.rock_back_material(), "1.3: wnęka kratki w skalnym tunelu bez skalnych ścian (ton ściany tła)")
+	Shell3D.set_shells([], [])
+	Shell3D.strata_top = PackedInt32Array()
+	Shell3D.solid_top = PackedInt32Array()
 
 ## Grunt `#` z przekrojem ziemi (przegląd spójności, pkt 2 — raster kamyków na stopniach): wierzch ściółką `terrain` w tej samej skali
 ## co płyta pierwszego planu (bez szwu), boki ziemią `dig_dirt`, brud i mokry przebieg gruntu mapy; bryła gruntu w `build_level` go używa.
@@ -2157,8 +2165,8 @@ func _check_back_rock() -> void:
 func _check_pool_sides() -> void:
 	var c1: Dictionary = (load("res://scripts/maps/z1_m1.gd") as Script).get_script_constant_map()
 	var rows: Array = Level3D.sky_edges(c1["MAP"])
-	Level3D.set_streams(c1["STREAMS"])
-	var st: Dictionary = Level3D.streams[0]
+	Liquid3D.set_streams(c1["STREAMS"])
+	var st: Dictionary = Liquid3D.streams[0]
 	var cx := float(st["x"])
 	var hw := float(st["hw"])
 	var zb := -Level3D.DEPTH_BACK
@@ -2167,22 +2175,22 @@ func _check_pool_sides() -> void:
 	for z in [-0.06, 0.0, 0.06]:
 		var x := cx - hw
 		while x <= cx + hw:
-			worst = minf(worst, Level3D.pool_side_k(st, x, z))
+			worst = minf(worst, Liquid3D.pool_side_k(st, x, z))
 			x += 0.1
 	_check(worst > 0.999, "niecka 1.1: w pasie gry dno płytsze (mnożnik %.3f) — zmieniony przekrój brodu" % worst)
-	var hb := Level3D.pool_hw(st, zb)
-	var hf := Level3D.pool_hw(st, zf)
-	_check(hb < hw - 1.5 and hb > Level3D.STREAM_HW_FAR + 1.0, "niecka 1.1: przy tyle bryły pół szerokości %.2f m (brodu %.2f)" % [hb, hw])
-	_check(hf < hw - 1.5 and hf > Level3D.FRONT_STREAM_HW + 1.0, "niecka 1.1: przy przodzie bryły pół szerokości %.2f m (brodu %.2f)" % [hf, hw])
+	var hb := Liquid3D.pool_hw(st, zb)
+	var hf := Liquid3D.pool_hw(st, zf)
+	_check(hb < hw - 1.5 and hb > Liquid3D.STREAM_HW_FAR + 1.0, "niecka 1.1: przy tyle bryły pół szerokości %.2f m (brodu %.2f)" % [hb, hw])
+	_check(hf < hw - 1.5 and hf > Liquid3D.FRONT_STREAM_HW + 1.0, "niecka 1.1: przy przodzie bryły pół szerokości %.2f m (brodu %.2f)" % [hf, hw])
 	for z in [zb, -1.8, zf - 0.05]:
 		for sd in [-1.0, 1.0]:
-			var k := Level3D.pool_side_k(st, cx + sd * (hw - 0.5), z)
+			var k := Liquid3D.pool_side_k(st, cx + sd * (hw - 0.5), z)
 			_check(k < 0.001, "niecka 1.1: w z %.2f przy %s brzegu ciągu woda (mnożnik %.2f) — prosty bok" % [z, "lewym" if sd < 0.0 else "prawym", k])
 	# krawędź brodu w poprzek: z, w którym mnożnik spada do 0,5, różni się wzdłuż x (bez prostej linii)
 	var zc := PackedFloat32Array()
 	for dx in [4.9, 5.3, 5.7, 6.1]:
 		var z := -0.3
-		while z > zb and Level3D.pool_side_k(st, cx + dx, z) > 0.5:
+		while z > zb and Liquid3D.pool_side_k(st, cx + dx, z) > 0.5:
 			z -= 0.01
 		zc.append(z)
 	var span := 0.0
@@ -2195,14 +2203,14 @@ func _check_pool_sides() -> void:
 		var hi := -INF
 		var z: float = zr[0]
 		while z <= zr[1]:
-			var h := Level3D.pool_hw(st, z, 1.0)
+			var h := Liquid3D.pool_hw(st, z, 1.0)
 			lo = minf(lo, h)
 			hi = maxf(hi, h)
 			z += 0.02
 		_check(hi - lo > (0.1 if zr[0] < 0.0 else 0.02), "niecka 1.1: prosty bok w z %.2f..%.2f (pół szerokości %.2f..%.2f)" % [zr[0], zr[1], lo, hi])
 	var root := Node3D.new()
 	get_root().add_child(root)
-	Level3D.build_liquids(root, rows)
+	Liquid3D.build_liquids(root, rows)
 	var bed := root.get_node_or_null("LiquidBed_~_18_23") as MeshInstance3D
 	var top := root.get_node_or_null("LiquidTop_~_18_23") as MeshInstance3D
 	_check(bed != null and top != null, "niecka 1.1: brak dna albo tafli brodu")
@@ -2217,7 +2225,7 @@ func _check_pool_sides() -> void:
 				wet_dry = maxf(wet_dry, absf(v.y - y_top))
 		_check(n_dry > 20 and wet_dry < 0.001, "niecka 1.1: dno przy brzegu ciągu w głębi bryły %.3f m pod gruntem (%d wierzchołków)" % [wet_dry, n_dry])
 		# tył niecki ze strumieniem: ściana od dna do 1 cm pod taflą (bez szczeliny do tła spod dna lasu)
-		var sink := Level3D.LIQUID_SINK
+		var sink := Liquid3D.LIQUID_SINK
 		var wall := 0
 		for v in vs:
 			if absf(v.z - zb) < 0.001 and absf(v.x - cx) < 1.0 and absf(v.y - (y_top - sink - 0.01)) < 0.001:
@@ -2235,11 +2243,11 @@ func _check_pool_sides() -> void:
 		var bed_m := bed.material_override as ShaderMaterial
 		_check(bank != null and bpb.y == 1.0 and bank.next_pass != null and bed_m != null and float(bed_m.get_shader_parameter("grime_a")) > 0.0, "niecka 1.1: dno bez mokrego brzegu albo bez brudu gruntu")
 		# trzcina na suchym dnie przy linii wody, w głębi i przed pasem gry, nie w pasie gry
-		Level3D.build_liquid_props(root, rows)
+		Wetland3D.build_liquid_props(root, rows)
 		var shore := 0
-		for sp in Level3D.reed_spots:
+		for sp in Wetland3D.reed_spots:
 			# na suchym dnie (stare kępy płycizny przy brzegu ciągu stoją w wodzie z założenia)
-			if absf(sp.x - cx) < hw and sp.z > -Level3D.DEPTH_BACK and sp.z < Level3D.DEPTH_FRONT and Level3D.pool_side_k(st, sp.x, sp.z) <= 0.25:
+			if absf(sp.x - cx) < hw and sp.z > -Level3D.DEPTH_BACK and sp.z < Level3D.DEPTH_FRONT and Liquid3D.pool_side_k(st, sp.x, sp.z) <= 0.25:
 				shore += 1
 				_check(absf(sp.z) >= 0.55, "niecka 1.1: trzcina na brzegu w pasie gry (x %.2f, z %.2f)" % [sp.x, sp.z])
 		_check(shore >= 4, "niecka 1.1: %d kęp trzciny na brzegu brodu" % shore)
@@ -2251,11 +2259,11 @@ func _check_pool_sides() -> void:
 			_check(pb2.y == 0.0, "%s: zwykła niecka z bokami brodu" % c.name)
 	_check(other > 0, "niecka 1.1: brak zwykłych niecek do porównania")
 	root.queue_free()
-	Level3D.set_streams([])
+	Liquid3D.set_streams([])
 
 func _check_terrain_cut() -> void:
 	var base := Level3D.make_pbr("terrain", 0.30, Color(0.20, 0.17, 0.14), 0.97, 1.0, 1.0, false, "organic")
-	var m := Level3D.terrain_cut_material() as ShaderMaterial
+	var m := RockMat3D.terrain_cut_material() as ShaderMaterial
 	_check(m != null, "grunt: brak materiału z przekrojem ziemi")
 	if m == null:
 		return
@@ -2272,16 +2280,18 @@ func _check_terrain_cut() -> void:
 	# rozproszenie Burleya jak StandardMaterial3D dna lasu (shader własny w Godot 4.7 domyślnie liczy Lambertem — nocą wierzch ciemniejszy od dna)
 	_check(code.contains("diffuse_burley"), "grunt: przekrój bez diffuse_burley — wierzch bryły nocą ciemniejszy od dna lasu")
 	# runo na bryle: normalna w świecie ustawiana we fragment() (w vertex() obracała się z egzemplarzem, a tył karty dostawał ją odwróconą w dół)
-	var ug := Level3D.UNDERGROWTH_SHADER
+	var ug := Forest3D.UNDERGROWTH_SHADER
 	var ug_frag := ug.substr(ug.find("void fragment()"))
 	_check(ug_frag.contains("NORMAL = normalize((VIEW_MATRIX * vec4(") and not ug.substr(0, ug.find("void fragment()")).contains("NORMAL ="), "runo: normalna kart w vertex() — tył karty nocą czarny")
 	# trzcina przy cieczach i korycie: normalna ku kamerze pochylona ku górze, Burley i prześwit (pozioma normalna wstęgi — czarna sylwetka nocą)
-	var rd := Level3D.REED_SHADER
+	var rd := Wetland3D.REED_SHADER
 	_check(rd.contains("diffuse_burley") and rd.contains("up_k") and rd.contains("BACKLIGHT") and rd.substr(rd.find("void fragment()")).contains("NORMAL = "), "trzcina: bez normalnej ku górze, Burleya albo prześwitu — nocą czarna")
 	# skała, strefy kopania i ciecze z plamami: Burley jak StandardMaterial3D świata obok (Lambertem pod kątem do światła o 12–20% ciemniejsze)
-	var lv: Dictionary = (Level3D as Script).get_script_constant_map()
+	var lv := {}
+	for mod: Script in [Level3D, RockMat3D, Liquid3D, Wetland3D]:
+		lv.merge(mod.get_script_constant_map())
 	for nm: String in ["ROCK_SHADER", "WET_SHADER", "LIQUID_TOP", "LIQUID_FRONT", "LIQUID_DRIP", "POOL_BANK_SHADER", "STREAM_SHADER", "SPLAT_SHADER", "OIL_STAIN_SHADER"]:
-		_check(_render_mode(str(lv[nm])).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
+		_check(_render_mode(str(lv.get(nm, ""))).contains("diffuse_burley"), "Burley: %s liczy rozproszenie Lambertem — ciemniejszy od świata obok" % nm)
 	var dg: Dictionary = (load("res://scripts/dig_ground.gd") as Script).get_script_constant_map()
 	_check(_render_mode(str(dg["SHADER"])).contains("diffuse_burley"), "Burley: dig_ground SHADER liczy rozproszenie Lambertem — szew na brzegu strefy")
 	var v3 := FileAccess.get_file_as_string("res://scripts/view3d.gd")
@@ -2295,7 +2305,7 @@ func _check_terrain_cut() -> void:
 	var e3_sh := String((load("res://scripts/enemy3d.gd") as Script).get_script_constant_map().get("SHADER", ""))
 	_check(e3_sh.contains("SPECULAR =") and e3_sh.contains("void light()") and e3_sh.contains("_soft_add"), "enemy3d: brak ograniczenia połysku lub miękkiego barku świateł w shaderze wroga")
 	var tmp_env_n := Node3D.new()
-	var env_chk := Level3D.build_environment(tmp_env_n)
+	var env_chk := Atmos3D.build_environment(tmp_env_n)
 	_check(env_chk.glow_hdr_threshold > 1.0, "bloom świata: glow_hdr_threshold ≤ 1,0 daje białą poświatę na oświetlonej skórze")
 	tmp_env_n.free()
 	var vfx_sc := load("res://scripts/vfx.gd")
@@ -2330,13 +2340,13 @@ func _check_mine() -> void:
 	var front: Array = (consts["FRONT"] as Array).filter(func(e: Dictionary) -> bool: return bool(e.get("shell", false)))
 	var mine := front.filter(func(e: Dictionary) -> bool: return String(e["set"]) == "mine")
 	_check(mine.size() >= 10 and front.size() - mine.size() == 1, "1.1: %d z %d wpisów z przekrojem w zestawie mine" % [mine.size(), front.size()])
-	Level3D.set_shells(mine, rows)
+	Shell3D.set_shells(mine, rows)
 	var root := Node3D.new()
 	get_root().add_child(root)
 	Front3D.build(root, mine, [], false, rows)
 	var fr := root.get_node_or_null("Front")
 	_check(fr == null or fr.get_child_count() == 0, "1.1: elementy pierwszego planu w kopalni (%d)" % (0 if fr == null else fr.get_child_count()))
-	Level3D.set_shells([], rows)
+	Shell3D.set_shells([], rows)
 	root.queue_free()
 	for f in ["z1_m1.gd", "z1_m2.gd", "z1_m3.gd"]:
 		var c: Dictionary = (load("res://scripts/maps/" + f) as Script).get_script_constant_map()
@@ -2346,7 +2356,7 @@ func _check_mine() -> void:
 			_check(not bool(it["ug"]), "%s: element pierwszego planu pod ziemią %s x=%.1f" % [f, it["kind"], float(it["x"])])
 
 ## Hala stacji 1.2 jako budynek 3D (`building3d.gd`, od 1.7.529; wcześniej dach z blachy na płatwiach): nad pasem nie ma dachu z blachy
-## (`Level3D.roof_purlins` puste), a element pierwszego planu dochodzi do spodu płyty stropu (`Building3D.SLAB` pod górą kafla dachu), nie do
+## (`Timber3D.roof_purlins` puste), a element pierwszego planu dochodzi do spodu płyty stropu (`Building3D.SLAB` pod górą kafla dachu), nie do
 ## spodu żeber — między żebrami nad elementem prześwitywała ściana (piwnica kryjówki, uwaga z gry 2026-11-10).
 func _check_roof() -> void:
 	var consts: Dictionary = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()
@@ -2356,7 +2366,7 @@ func _check_roof() -> void:
 	if front.is_empty():
 		return
 	var e: Dictionary = front[0]
-	Level3D.set_shells(front, rows)
+	Shell3D.set_shells(front, rows)
 	var root := Node3D.new()
 	get_root().add_child(root)
 	Front3D.build(root, front, [], false, rows)
@@ -2373,7 +2383,7 @@ func _check_roof() -> void:
 			for o: Dictionary in front:                         # budynek elementu (hala stacji albo pompownia)
 				if cx >= int(o["c0"]) and cx <= int(o["c1"]):
 					e = o
-			_check(Level3D.roof_purlins(rows, cx, int(e["r0"])).is_empty(), "%s: dach z blachy nad budynkiem 3D" % mi.name)
+			_check(Timber3D.roof_purlins(rows, cx, int(e["r0"])).is_empty(), "%s: dach z blachy nad budynkiem 3D" % mi.name)
 			var yc := -float(int(e["r0"])) * Level3D.T - float((load("res://scripts/building3d.gd") as Script).get_script_constant_map()["SLAB"])
 			_check(absf((yw as Vector2).y - yc) < 0.001, "%s: góra %.3f m zamiast spodu stropu %.3f" % [mi.name, (yw as Vector2).y, yc])
 	_check(n > 0, "hala stacji: brak elementów pierwszego planu z przekrojem")
@@ -2383,7 +2393,7 @@ func _check_roof() -> void:
 			var mi := c as MeshInstance3D
 			var oc: Variant = mi.get_instance_shader_parameter("occ")
 			var yw: Variant = mi.get_instance_shader_parameter("ywin")
-			_check(oc is Vector4 and yw is Vector2 and absf((oc as Vector4).x - (yw as Vector2).y - 0.02) < 0.001 and (oc as Vector4).z >= Level3D.SHELL_Z - 0.001, "%s: brak zasłaniania stropem / dachem (occ %s, ywin %s)" % [mi.name, oc, yw])
+			_check(oc is Vector4 and yw is Vector2 and absf((oc as Vector4).x - (yw as Vector2).y - 0.02) < 0.001 and (oc as Vector4).z >= Shell3D.SHELL_Z - 0.001, "%s: brak zasłaniania stropem / dachem (occ %s, ywin %s)" % [mi.name, oc, yw])
 			var pl := mi.get_node_or_null("Plate") as MeshInstance3D
 			if pl != null:
 				_check(pl.get_instance_shader_parameter("occ") == oc, "%s: płytka bez zasłaniania (occ)" % mi.name)
@@ -2391,45 +2401,45 @@ func _check_roof() -> void:
 	var tun: Array = (consts["FRONT"] as Array).filter(func(t: Dictionary) -> bool: return String(t["set"]) == "tunnel")
 	for it: Dictionary in Front3D.layout(tun, [], false, Front3D.blocked_x(tun, rows)):
 		var cx := int(floorf(float(it["x"]) / Level3D.T))
-		_check(String(rows[int(tun[0]["r0"])]).substr(cx, 1) in Level3D.SHELL_CH, "tunel: %s x %.1f pod otworem w stropie" % [it["kind"], float(it["x"])])
-	Level3D.set_shells([], rows)
+		_check(String(rows[int(tun[0]["r0"])]).substr(cx, 1) in Shell3D.SHELL_CH, "tunel: %s x %.1f pod otworem w stropie" % [it["kind"], float(it["x"])])
+	Shell3D.set_shells([], rows)
 	root.queue_free()
 
-## Wyciek oleju (`Level3D.oil_spills`) w hali stacji 1.2: dane plamy i beczek oraz rura poza plamą.
+## Wyciek oleju (`Wetland3D.oil_spills`) w hali stacji 1.2: dane plamy i beczek oraz rura poza plamą.
 func _check_oil() -> void:
 	var consts: Dictionary = (load("res://scripts/maps/z1_m2.gd") as Script).get_script_constant_map()
 	var rows: Array = consts["MAP"]
 	var front: Array = (consts["FRONT"] as Array).filter(func(e: Dictionary) -> bool: return String(e["set"]) == "station")
-	Level3D.set_shells(front, rows)
-	var spills := Level3D.oil_spills(rows)
+	Shell3D.set_shells(front, rows)
+	var spills := Wetland3D.oil_spills(rows)
 	_check(spills.size() == 1, "hala 1.2: %d wycieków oleju zamiast 1" % spills.size())
 	for sp: Dictionary in spills:
 		var pit: Vector3 = sp["pit"]
 		var zr: Vector2 = sp["zr"]
-		_check((sp["blobs"] as Array).size() == Level3D.OIL_BLOBS, "wyciek: liczba metakul różna od OIL_BLOBS (tablica w shaderze)")
-		_check(zr.y <= Level3D.SHELL_Z and zr.x >= -Level3D.DEPTH_BACK, "wyciek: plama poza płytą (z %.2f–%.2f)" % [zr.x, zr.y])
+		_check((sp["blobs"] as Array).size() == Wetland3D.OIL_BLOBS, "wyciek: liczba metakul różna od OIL_BLOBS (tablica w shaderze)")
+		_check(zr.y <= Shell3D.SHELL_Z and zr.x >= -Level3D.DEPTH_BACK, "wyciek: plama poza płytą (z %.2f–%.2f)" % [zr.x, zr.y])
 		var lying := 0
 		for b: Dictionary in sp["barrels"]:
 			var p: Vector3 = b["pos"]
-			var c := (b["basis"] as Basis) * Vector3.UP * Level3D.OIL_BARREL_H * 0.5 + p     # środek beczki
-			var outside := c.x + Level3D.OIL_BARREL_R < pit.x or c.x - Level3D.OIL_BARREL_R > pit.y
+			var c := (b["basis"] as Basis) * Vector3.UP * Wetland3D.OIL_BARREL_H * 0.5 + p     # środek beczki
+			var outside := c.x + Wetland3D.OIL_BARREL_R < pit.x or c.x - Wetland3D.OIL_BARREL_R > pit.y
 			if bool(b["lying"]):
 				lying += 1
-				_check(c.z > Level3D.DEPTH_FRONT + Level3D.OIL_BARREL_R and c.z + Level3D.OIL_BARREL_R < Level3D.SHELL_Z, "wyciek: przewrócona beczka poza płytą przekroju (z %.2f)" % c.z)
+				_check(c.z > Level3D.DEPTH_FRONT + Wetland3D.OIL_BARREL_R and c.z + Wetland3D.OIL_BARREL_R < Shell3D.SHELL_Z, "wyciek: przewrócona beczka poza płytą przekroju (z %.2f)" % c.z)
 				_check(outside, "wyciek: przewrócona beczka nad niecką")
 				# rzut wierzchu beczki na płaszczyznę gry przy kamerze NORMAL (oko EYE_UP nad środkiem kadru, kadr nad podłogą): pod linią podłogi
 				var dist := 20.2
 				var eye_up := FRAME_H_NORMAL * 0.5 + 2.2
-				var top := 2.0 * Level3D.OIL_BARREL_R
-				_check(eye_up + (top - eye_up) * dist / (dist - (c.z + Level3D.OIL_BARREL_R)) < 0.05, "wyciek: przewrócona beczka wchodzi w pas gry")
+				var top := 2.0 * Wetland3D.OIL_BARREL_R
+				_check(eye_up + (top - eye_up) * dist / (dist - (c.z + Wetland3D.OIL_BARREL_R)) < 0.05, "wyciek: przewrócona beczka wchodzi w pas gry")
 			else:
-				_check(c.z + Level3D.OIL_BARREL_R < 0.0 and c.z - Level3D.OIL_BARREL_R > -Level3D.DEPTH_BACK + 0.3, "wyciek: stojąca beczka nie za płaszczyzną gry (z %.2f)" % c.z)
+				_check(c.z + Wetland3D.OIL_BARREL_R < 0.0 and c.z - Wetland3D.OIL_BARREL_R > -Level3D.DEPTH_BACK + 0.3, "wyciek: stojąca beczka nie za płaszczyzną gry (z %.2f)" % c.z)
 				_check(outside, "wyciek: stojąca beczka nad niecką")
 		_check(lying == 1, "wyciek: %d przewróconych beczek zamiast 1" % lying)
 		for it: Dictionary in Front3D.layout(front, [], false, Front3D.blocked_x(front, rows)):
 			var x := float(it["x"])
 			_check(x < (sp["xr"] as Vector2).x or x > (sp["xr"] as Vector2).y, "hala: %s x %.1f stoi w plamie oleju" % [it["kind"], x])
-	Level3D.set_shells([], rows)
+	Shell3D.set_shells([], rows)
 
 func _check_fade() -> void:
 	_check(is_equal_approx(Front3D.fade(0.0), Front3D.MIN_A), "fade na sylwetce ≠ MIN_A")

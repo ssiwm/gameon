@@ -10,6 +10,7 @@ extends RefCounted
 ## kruszy shader (szum, do ERODE i GABLE). Bez cienia: w kryjówce świeci na tę ścianę 13 lamp, a krawędź tynku ma krótki cień wypalony w teksturze.
 
 const Level3D := preload("res://scripts/level3d.gd")
+const Shell3D := preload("res://scripts/shell3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
@@ -33,10 +34,10 @@ const SEAM_OUT := 1.0                      ## m: bok `keep` bez cięcia (szew z 
 static func on() -> bool:
 	return not "--noplaster" in OS.get_cmdline_user_args() and ResourceLoader.exists(Rockskin3D.DIR + "rs_plaster_low_a.glb")
 
-## Ściany z ostatniego `Level3D.set_shells`: [{x0, x1 (m, między ścianami szczytowymi), y0 (m, podłoga), rows (kafle wysokości), shift, mirror}].
+## Ściany z ostatniego `Shell3D.set_shells`: [{x0, x1 (m, między ścianami szczytowymi), y0 (m, podłoga), rows (kafle wysokości), shift, mirror}].
 static func walls() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		if String(b["kind"]) == KIND:
 			out.append({"x0": float(int(b["c0"])) * Level3D.T + Building3D.WALL, "x1": float(int(b["c1"]) + 1) * Level3D.T - Building3D.WALL,
 					"y0": -float(int(b["r1"])) * Level3D.T, "rows": int(b["r1"]) - int(b["r0"]), "shift": float(SHIFT[out.size() % SHIFT.size()]),
@@ -95,13 +96,13 @@ static func prepare(rows: Array) -> void:
 	Level3D.plaster_rects = []
 	if not on():
 		return
-	for b: Dictionary in Level3D.buildings:
+	for b: Dictionary in Shell3D.buildings:
 		if String(b["kind"]) != KIND:
 			continue
 		Level3D.plaster_cut = CUT
 		Level3D.plaster_rects.append(Rect2i(int(b["c0"]), int(b["r0"]), int(b["c1"]) - int(b["c0"]) + 1, int(b["r1"]) - int(b["r0"])))
 		for c in range(int(b["c0"]), int(b["c1"]) + 1):
-			if Level3D.back_wall_at(rows, c, int(b["r0"])):
+			if Shell3D.back_wall_at(rows, c, int(b["r0"])):
 				Level3D.plaster_back[Vector2i(c, int(b["r0"]))] = true
 
 static func build(root: Node3D, rows: Array, niches: Array) -> void:

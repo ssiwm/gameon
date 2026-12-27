@@ -111,15 +111,16 @@ func _end() -> void:
 
 func _test_code() -> void:
 	var l3 := load("res://scripts/level3d.gd") as Script
-	var arena: String = l3.call("liquid_top_code", true, true)
-	var plain: String = l3.call("liquid_top_code", true)
+	var liquid := load("res://scripts/liquid3d.gd") as Script
+	var arena: String = liquid.call("liquid_top_code", true, true)
+	var plain: String = liquid.call("liquid_top_code", true)
 	var pool: Array = _w.get("_pool")
 	_ok(not pool.is_empty() and pool.all(func(m: ShaderMaterial) -> bool: return m.shader.code == arena), "tafla basenu B1 ma część bossa (%d materiałów)" % pool.size())
 	_ok(arena.contains("lx_all(p)") and arena.contains("lx_albedo(wat, lx)") and arena.contains("+ lx.tilt;") and not plain.contains("lx"), "shader wody bez bossa nie ma ani jednego jego parametru")
 	for id: String in ["z1_m1", "z1_m2", "z1_m3"]:
 		var rows: Array = (load("res://scripts/maps/%s.gd" % id) as Script).get_script_constant_map()["MAP"]
 		var tmp := Node3D.new()
-		l3.call("build_liquids", tmp, l3.call("sky_edges", rows))
+		liquid.call("build_liquids", tmp, l3.call("sky_edges", rows))
 		var water := tmp.get_children().filter(func(n: Node) -> bool: return String(n.name).begins_with("LiquidTop_~"))
 		_ok(not water.is_empty() and water.all(func(n: Node) -> bool: return ((n as MeshInstance3D).material_override as ShaderMaterial).shader.code == plain), "%s: woda bez części bossa (%d tafli)" % [id, water.size()])
 		tmp.free()
@@ -506,8 +507,7 @@ func _test_flare() -> void:
 	_ok(get_nodes_in_group("flares").size() == 2 and lit.call().is_empty(), "flara na brzegu i na wysokiej kładce nie rozjaśnia wody (%s)" % str(lit.call()))
 	for f in get_nodes_in_group("flares"):
 		f.free()
-	var l3 := load("res://scripts/level3d.gd") as Script
-	var arena: String = l3.call("liquid_top_code", true, true)
+	var arena: String = (load("res://scripts/liquid3d.gd") as Script).call("liquid_top_code", true, true)
 	_ok(arena.contains("ALBEDO * lx_flare(p, 0.0)") and ((_w.get_node("TideTop") as MeshInstance3D).material_override as ShaderMaterial).shader.code.contains("ALBEDO * lx_flare(p, h)"), "światło flary liczy tafla basenu i tafla fali")
 
 func _test_tide() -> void:
