@@ -548,6 +548,7 @@ scripts/
   level3d.gd        # bryła mapy z siatki kafli; materiały i części obok: rockmat3d.gd (skała, beton, grunt), timber3d.gd (dachy, wiaty, belki),
                     #   deck3d.gd (kładki i ich podparcie), shell3d.gd (przekrój przed graczem, bryły budynków), liquid3d.gd (woda, olej, błoto),
                     #   wetland3d.gd (plamy, bagno, trzcina), forest3d.gd (las), decal3d.gd (napisy, zacieki), atmos3d.gd (mgła, niebo, środowisko)
+  layers.gd         # nazwy warstw kolizji 2D i gotowe maski (te same nazwy w edytorze); liczb do masek nie wpisujemy (test_layers.gd)
   mission.gd        # pętla misji: cel → ekstrakcja → wynik (serwer + sync)
   level.gd          # mapa: siatka ASCII → TileSet/TileMapLayer, znaczniki postaci
   lights.gd         # światło: tekstury, materiał unshaded, „kogo oświetla latarka"

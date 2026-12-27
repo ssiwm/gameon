@@ -19,6 +19,7 @@ extends Control
 ##   full screen damage vignette; after-action report after extraction (result_screen.gd, RESULTS_PLAN.md) — the gameplay HUD fades out under it
 ## Adaptive music and the warning sting are driven from here (GDD §13).
 
+const Layers := preload("res://scripts/layers.gd")
 const WeaponInspect := preload("res://scripts/weapon_inspect.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -2022,7 +2023,7 @@ func _dig_marks(mk: Array) -> void:
 			var eye: Vector2 = _player.global_position + Vector2(0.0, -12.0)
 			var seen := false
 			for sp in z.sign_points():
-				if eye.distance_to(sp) <= DIG_SEEN_R and space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, sp, 1)).is_empty():
+				if eye.distance_to(sp) <= DIG_SEEN_R and space.intersect_ray(PhysicsRayQueryParameters2D.create(eye, sp, Layers.WORLD)).is_empty():
 					seen = true
 					break
 			if not seen:

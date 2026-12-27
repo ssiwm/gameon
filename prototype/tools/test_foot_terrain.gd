@@ -1,4 +1,5 @@
 extends SceneTree
+const Layers := preload("res://scripts/layers.gd")
 ## Stopy postaci 3D na nierównym gruncie (char3d.gd `terrain` / `_terrain_pose`): sonda gruntu jak z player.gd (`_foot_probe`), a model ma
 ## stać stopami na prawdziwym podłożu — zbocza i schody wykopane w strefach wydobycia (stopień 8 px), krawędź stopnia. Sprawdza:
 ##  1. płaski grunt: poza nóg i bioder taka sama jak bez sondy (nic się nie zmienia na zwykłej podłodze);
@@ -423,9 +424,9 @@ func _check_platforms() -> void:
 	check("niższa kładka 4 px pod stopami", absf(p._foot_probe(32.0) + 4.0) < 0.01)
 	p.position.y = 512.0
 	check("na górnej kładce", absf(p._foot_probe(0.0)) < 0.01)
-	p.set_collision_mask_value(p.PLATFORM_LAYER_BIT, false)
+	p.set_collision_mask_value(Layers.PLATFORM_BIT, false)
 	check("zeskok przez kładkę", absf(p._foot_probe(0.0) + 16.0) < 0.01)
-	p.set_collision_mask_value(p.PLATFORM_LAYER_BIT, true)
+	p.set_collision_mask_value(Layers.PLATFORM_BIT, true)
 	p.position = Vector2(112, 511.998)
 	p.view_offset = Vector2(-64, 16)
 	check("zdalny gracz na niższej kładce", absf(p._foot_probe(0.0)) < 0.01)

@@ -7,6 +7,7 @@ extends Node2D
 ##
 ## Stopy w (0, 0) = podłoga, środek kafla w poziomie; `rows` = wysokość w kaflach do stropu.
 
+const Layers := preload("res://scripts/layers.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Vfx := preload("res://scripts/vfx.gd")
@@ -137,7 +138,7 @@ func restore() -> void:
 func _set_body(on: bool) -> void:
 	if _body == null:
 		return
-	_body.collision_layer = Combat.LAYER_SUPPORT if on else 0
+	_body.collision_layer = Layers.SUPPORT if on else 0
 
 func _draw() -> void:
 	var h := TILE * float(rows)

@@ -21,6 +21,7 @@ extends Node2D
 ##
 ## Stopy w (0, 0) = dół elementu, środek kafla w poziomie; `rows` = wysokość w kaflach (level.gd liczy do sufitu).
 
+const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Ammo := preload("res://scripts/ammo.gd")
 const Vfx := preload("res://scripts/vfx.gd")
@@ -65,7 +66,7 @@ const MATERIALS := {
 	"sheet": {"hp": 150.0, "breaks": ["pick", "blast", "charge"], "n_hit": 2.5, "n_break": 6.0,
 		"hit_snd": ["impact_hard", 3, -3.0, 0.9], "break_snd": ["impact_hard", 3, 2.0, 0.6],
 		"debris": Color(0.38, 0.27, 0.2), "chips": 5, "dust": [0.3, 1.0], "mat": Mat.METAL, "chip": [Color(1.7, 1.65, 1.6), Color(0.3, 0.25, 0.22)]},
-	"grate": {"hp": 90.0, "breaks": ["pick", "blast"], "n_hit": 2.0, "n_break": 5.0, "layer": 128, "blasts": 1, "label": "Vent grate",
+	"grate": {"hp": 90.0, "breaks": ["pick", "blast"], "n_hit": 2.0, "n_break": 5.0, "layer": Layers.MOVE_ONLY, "blasts": 1, "label": "Vent grate",
 		"hit_snd": ["impact_hard", 3, -4.0, 1.1], "break_snd": ["impact_hard", 3, 0.0, 0.7],
 		"debris": Color(0.36, 0.25, 0.18), "chips": 6, "dust": [0.3, 1.0], "mat": Mat.METAL, "chip": [Color(1.7, 1.65, 1.6), Color(0.3, 0.25, 0.22)]},
 	"glass": {"hp": 5.0, "breaks": ["pick", "blade", "bullet", "pellet", "slug", "blast", "charge"], "n_hit": 1.0, "n_break": 3.0,
@@ -179,7 +180,7 @@ func _ready() -> void:
 			bands = bands_from_frac(hp / max_hp())
 		hp = _bands_sum(bands)
 	var body := StaticBody2D.new()
-	body.collision_layer = int(mat_def().get("layer", 1))
+	body.collision_layer = int(mat_def().get("layer", Layers.WORLD))
 	body.collision_mask = 0
 	var cs := CollisionShape2D.new()
 	var rs := RectangleShape2D.new()

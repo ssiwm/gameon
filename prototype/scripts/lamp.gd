@@ -5,6 +5,7 @@ extends Node2D
 ## gracza w jej świetle widzi Stalker (`Lights.lamp_lit_player`), ćmy krążą przy niej jak przy płomieniu (`enemy_moth.gd: nearest_light`).
 ## Wipe i punkt kontrolny zapalają ją z powrotem (`level._reset_breakables_rpc`), dołączający dostaje stłuczone (`send_state_to`).
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
@@ -51,7 +52,7 @@ func _ready() -> void:
 		var body := LampBody.new()
 		body.lamp = self
 		body.name = "Bulb"
-		body.collision_layer = 32
+		body.collision_layer = Layers.OBJECT
 		body.collision_mask = 0
 		body.add_to_group("shootables")
 		var cs := CollisionShape2D.new()

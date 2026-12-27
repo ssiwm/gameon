@@ -9,11 +9,11 @@ extends "res://scripts/enemy_behavior.gd"
 ## Głos (raport S1, etap 3): syk i klekot w poruszeniu (`present`, u każdego peera), wrzask w locie zasadzki, klekot przed ciosem i doskokiem
 ## (`windup_voice`); mocne trafienie na ziemi podrzuca go w krótkim odskoku (A4, HOP_UP).
 
+const Layers := preload("res://scripts/layers.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Lights := preload("res://scripts/lights.gd")
 
 const AMBUSH_DY_MAX := 220.0
-const DROP_MASK := 1 | 16    ## bryła i kładki (level.gd LAYER_SOLID | LAYER_PLATFORM) — na tym zatrzyma się spadający Skoczek
 const STIR_DX := 70.0        ## px w poziomie: strefa poruszenia (wcześniej zasadzka od razu w 36 px, bez sygnału)
 const STIR_TIME := 0.6       ## s poruszenia na normalnym poziomie; × trudność zapowiedzi, w granicach STIR_MIN…STIR_MAX
 const STIR_MIN := 0.5
@@ -266,7 +266,7 @@ func _floor_run(dir: float, dist: float) -> bool:
 	var x := 8.0
 	while x <= dist + 0.1:
 		var at: Vector2 = e.global_position + Vector2(dir * x, 0.0)
-		var q := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -4.0), at + Vector2(0.0, 6.0), DROP_MASK, [e.get_rid()])
+		var q := PhysicsRayQueryParameters2D.create(at + Vector2(0.0, -4.0), at + Vector2(0.0, 6.0), Layers.FLOOR, [e.get_rid()])
 		if space.intersect_ray(q).is_empty():
 			return false
 		x += 8.0
@@ -326,7 +326,7 @@ func ceiling_spot() -> float:
 	var top := feet.y - UP_RISE.y - 14.0 - 1.0
 	var spot := INF
 	for dx in [-4.0, 0.0, 4.0]:                    # strop nad całym ciałem: nie zaczepi się o krawędź kafla
-		var q := PhysicsRayQueryParameters2D.create(Vector2(feet.x + dx, feet.y - 2.0), Vector2(feet.x + dx, top), 1, [e.get_rid()])
+		var q := PhysicsRayQueryParameters2D.create(Vector2(feet.x + dx, feet.y - 2.0), Vector2(feet.x + dx, top), Layers.WORLD, [e.get_rid()])
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			return NAN
@@ -441,7 +441,7 @@ func lands_on(p: Node2D) -> bool:
 	var top: Vector2 = e.global_position + Vector2(0.0, 1.0)
 	var feet_y: float = p.global_position.y - 2.0
 	for end in [Vector2(top.x, feet_y), Vector2(p.global_position.x, feet_y)]:
-		var q := PhysicsRayQueryParameters2D.create(top, end, DROP_MASK, [e.get_rid()])
+		var q := PhysicsRayQueryParameters2D.create(top, end, Layers.FLOOR, [e.get_rid()])
 		if not Sight.first_hit(space, q).is_empty():
 			return false
 	return true

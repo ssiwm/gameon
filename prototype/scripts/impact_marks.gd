@@ -7,6 +7,7 @@ extends RefCounted
 ## normalną i ORM (tak działa `Decal`). Brak pliku (np. przed generacją) → `textures` zwraca pusty słownik, a widok 3D bierze dawną
 ## teksturę liczoną w GDScript.
 
+const Layers := preload("res://scripts/layers.gd")
 const DIR := "res://art/world3d/marks/"
 const HOLE_VARIANTS := 3
 const GRAZE_VARIANTS := 2
@@ -184,7 +185,7 @@ static func blast_marks(space: PhysicsDirectSpaceState2D, pos: Vector2, radius: 
 	for i in rays:
 		var a := TAU * (float(i) + 0.5) / float(rays) + PI * 0.5      # pierwszy promień prosto w dół (+y)
 		var d := Vector2(cos(a), sin(a))
-		var q := PhysicsRayQueryParameters2D.create(pos, pos + d * radius * BLAST_REACH, 1 | 16)
+		var q := PhysicsRayQueryParameters2D.create(pos, pos + d * radius * BLAST_REACH, Layers.FLOOR)
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			continue
@@ -227,7 +228,7 @@ static func pock_marks(space: PhysicsDirectSpaceState2D, pos: Vector2, radius: f
 			break
 		var a := rng.randf() * TAU
 		var d := Vector2(cos(a), sin(a))
-		var q := PhysicsRayQueryParameters2D.create(pos, pos + d * radius * 1.5, 1 | 16)
+		var q := PhysicsRayQueryParameters2D.create(pos, pos + d * radius * 1.5, Layers.FLOOR)
 		var hit := space.intersect_ray(q)
 		if hit.is_empty():
 			continue

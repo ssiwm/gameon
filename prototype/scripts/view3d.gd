@@ -13,6 +13,7 @@ extends Node2D
 ## jako światła 3D (do kilkunastu najbliższych). Pozostałe warstwy dynamiczne 2D (pociski, cząsteczki, rekwizyty, pickupy, HUD) zostają bez zmian.
 ## Kamera 3D jest dopasowana do Camera2D: płaszczyzna z = 0 pokrywa się z kadrem 2D (zoom, wstrząsy, „Camera zoom”).
 
+const Layers := preload("res://scripts/layers.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 const Atmos3D := preload("res://scripts/atmos3d.gd")
 const Decal3D := preload("res://scripts/decal3d.gd")
@@ -465,7 +466,7 @@ func setup(level: Node2D, players: Node2D) -> void:
 	if not get_tree().node_added.is_connected(_on_node_added):
 		get_tree().node_added.connect(_on_node_added)
 	_enemy_scan = true
-	_probe_q.collision_mask = 1
+	_probe_q.collision_mask = Layers.WORLD
 	_level = level
 	_players = players
 	name = "View3D"
@@ -2220,7 +2221,7 @@ func _spawn_dropped_mag(mag: Node3D, xf: Transform3D, p: Node2D) -> void:
 	# podłoga pod miejscem upadku (strzelec może być w skoku, na schodach albo przy krawędzi): 0,45 s lotu
 	var feet := Level3D.px_to_m(p.global_position)
 	var at := p.global_position + Vector2((mag.global_position.x + vel.x * 0.45 - feet.x) / PX, -10.0)
-	var hit := p.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(0.0, 600.0), 1 | 16))
+	var hit := p.get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(at, at + Vector2(0.0, 600.0), Layers.FLOOR))
 	var fl := Level3D.px_to_m(hit["position"] as Vector2).y if not hit.is_empty() else feet.y
 	_dropped_mags.append({"node": mag, "v": vel, "w": ang, "floor": fl, "t": 0.0, "bounces": 0, "p2": p.global_position})
 	while _dropped_mags.size() > DROPPED_MAG_MAX:
@@ -2711,7 +2712,7 @@ func _sync_enemies(delta: float) -> void:
 						var normal: Vector2 = hit["normal"]
 						ground[side] = {"height": height, "normal": Vector3(normal.x, -normal.y, 0.0)}
 			_probe_q.hit_from_inside = false
-			_probe_q.collision_mask = 1
+			_probe_q.collision_mask = Layers.WORLD
 		e.set("ground_profile", ground)
 		e.set("heed", info.get("heed", Vector3.ZERO))                     # śpiący „prawie usłyszał” hałas: głowa w stronę źródła (IDLE_PLAN.md A5)
 		e.call("pose", enemy_dt, anim, body.flip_h, md, float(body.frame) + body.frame_progress, nfr, lp, float(st["vy"]), int(info["sp"]), bool(info.get("alert", false)), vx_now, float(st.get("gd", 0.0)))      # faza kroku z przebytej drogi, także u obserwatora sieciowego
@@ -3032,7 +3033,7 @@ func _damp_cfg() -> Dictionary:
 
 func _damp_node() -> Node3D:
 	if _damp == null or not is_instance_valid(_damp):
-		_damp_q.collision_mask = 1
+		_damp_q.collision_mask = Layers.WORLD
 		_damp_q.hit_from_inside = true                                    # stopa w murze, przez który przenika: trafienie bez normalnej, więc bez śladu
 		_damp = StalkerWet.new()
 		_damp.name = "StalkerWet"
@@ -3360,7 +3361,7 @@ static func wake_strength(last: Array, x: float, fall: float, now: float, limp: 
 ## w ścianie stopnia, szuka co 2 px w obie strony, najdalej EDGE_FOOT_PX, najpierw ku ciału — gdy ciało jest już za krawędzią, grunt leży za nim.
 ## `dx` — przesunięcie stopy w m świata.
 const EDGE_FOOT_PX := 16
-const EDGE_MASK := 1 | 16 | 32               ## grunt, kładki jednokierunkowe (level.gd LAYER_PLATFORM), skrzynie i beczki — po wszystkich chodzi
+const EDGE_MASK := Layers.FLOOR | Layers.OBJECT               ## grunt, kładki jednokierunkowe (layers.gd PLATFORM), skrzynie i beczki — po wszystkich chodzi
 func _edge_foot(space: PhysicsDirectSpaceState2D, side: String, origin: Vector2, at: Vector3, ground: Dictionary) -> void:
 	var toward := 1.0 if at.x / PX >= origin.x else -1.0
 	for i in range(0, EDGE_FOOT_PX + 1, 2):
@@ -3383,7 +3384,7 @@ func _haul_at(src: Node2D) -> Vector2:
 			_probe_q.to = back + Vector2(0.0, HAUL_PX)
 			_probe_q.collision_mask = EDGE_MASK
 			var hit := src.get_world_2d().direct_space_state.intersect_ray(_probe_q)
-			_probe_q.collision_mask = 1
+			_probe_q.collision_mask = Layers.WORLD
 			return Vector2.INF if hit.is_empty() else hit["position"]
 	return Vector2.INF
 
@@ -8547,7 +8548,7 @@ func mark_blast(pos: Vector2, radius_px: float, frag := true) -> void:
 func mark_soot(pos: Vector2, width_px: float) -> void:
 	if _level == null or not (_level is Node2D):
 		return
-	var q := PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 24), 1 | 16)
+	var q := PhysicsRayQueryParameters2D.create(pos + Vector2(0, -4), pos + Vector2(0, 24), Layers.FLOOR)
 	var hit := (_level as Node2D).get_world_2d().direct_space_state.intersect_ray(q)
 	if hit.is_empty():
 		return
@@ -13642,7 +13643,7 @@ func _moth_fling(src: Node2D, at: Vector2, from: float, no: int) -> float:
 	if from == 0.0:
 		return 0.0
 	var want := -signf(from) * MOTH_FLING * lerpf(0.15, 1.0, fposmod(float(no) * 0.381966, 1.0)) / PX
-	var q := PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), 1)
+	var q := PhysicsRayQueryParameters2D.create(at, at + Vector2(want + signf(want) * 2.0, 0.0), Layers.WORLD)
 	q.hit_from_inside = true                                         # szkło w ścianie: żadnego odrzutu, także na drugą stronę cienkiej ściany
 	var hit := src.get_world_2d().direct_space_state.intersect_ray(q)
 	return (want if hit.is_empty() else signf(want) * maxf(absf((hit["position"] as Vector2).x - at.x) - 2.0, 0.0)) * PX
@@ -13677,7 +13678,7 @@ func _moth_roost(src: Node2D, own: float) -> Vector3:
 	var ys: Array[float] = []
 	for k in [0.0, 0.25, 0.5, 0.75, 1.0]:
 		var from := home + Vector2(x * k, 2.0)
-		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), 1))
+		var hit := space.intersect_ray(PhysicsRayQueryParameters2D.create(from, from - Vector2(0.0, 24.0), Layers.WORLD))
 		ys.append(float((hit["position"] as Vector2).y) if not hit.is_empty() else INF)
 	var same := 0
 	while same < 4 and is_equal_approx(ys[same + 1], ys[0]): same += 1

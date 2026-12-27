@@ -6,6 +6,7 @@ extends Node
 ## Mapa 1.3 (jak testy Stalkera). Testy fizyczne stawiają własną geometrię (podłoga i ściana jako `StaticBody2D` na warstwie 1) daleko poza mapą,
 ## żeby nic ze świata gry ich nie zakłócało. Wynik: linie [ENEMY-TEST] i kod wyjścia (0 = OK) — nadaje się do CI.
 
+const Layers := preload("res://scripts/layers.gd")
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const Enemy := preload("res://scripts/enemy.gd")
 const EnemyMotion := preload("res://scripts/enemy_motion.gd")
@@ -413,11 +414,11 @@ func _test_moth_swarm() -> void:
 	check("ćma: kula, ogień, wybuch, płomień i promień jej nie ranią", m0.alive and is_equal_approx(m0.hp, hp0) and float(m0._burn) == 0.0
 		and res_all.all(func(r) -> bool: return not bool((r as Dictionary).get("hit", false))), "hp %.1f burn %.1f" % [m0.hp, float(m0._burn)])
 	var c0: Vector2 = Combat.center_of(m0)
-	var rq := PhysicsRayQueryParameters2D.create(c0 + Vector2(-30.0, 0.0), c0 + Vector2(30.0, 0.0), Combat.LAYER_TARGET)
+	var rq := PhysicsRayQueryParameters2D.create(c0 + Vector2(-30.0, 0.0), c0 + Vector2(30.0, 0.0), Layers.SHOT_TARGET)
 	rq.collide_with_areas = true
 	var rh: Dictionary = m0.get_world_2d().direct_space_state.intersect_ray(rq)
 	var hit_moth: bool = not rh.is_empty() and (rh["collider"] == m0 or (rh["collider"] as Node).get_parent() == m0)
-	check("ćma: pocisk przez nią przelatuje (poza warstwą celów, także strefa trafień)", (int(m0.collision_layer) & Combat.LAYER_TARGET) == 0 and not hit_moth)
+	check("ćma: pocisk przez nią przelatuje (poza warstwą celów, także strefa trafień)", (int(m0.collision_layer) & Layers.SHOT_TARGET) == 0 and not hit_moth)
 	check("ćma: nie jest celem broni (is_threat — boty, naprowadzanie)", not m0.is_threat())
 
 	# cios wręcz przy latarce: maczeta zdejmuje kilka ćm naraz, pył najwyżej raz na cios
@@ -511,7 +512,7 @@ func _test_moth_swarm() -> void:
 	calm._beh._attach(player)
 	calm.reset_enemy()
 	check("ćma: po restarcie misji śpi, nie siedzi na latarce i przelatuje przez kładki", not calm.active and int(calm._sp) == 0
-		and int(calm._beh.net_bits()) == 0 and calm._beh._lt.is_empty() and not calm.get_collision_mask_value(Enemy.PLATFORM_BIT))
+		and int(calm._beh.net_bits()) == 0 and calm._beh._lt.is_empty() and not calm.get_collision_mask_value(Layers.PLATFORM_BIT))
 	calm.queue_free()
 
 	NoiseMgr.noise_added.disconnect(on_noise)
@@ -3540,7 +3541,7 @@ func _m2_slice(c0: int, r0: int) -> Dictionary:
 	geo.collision_layer = 1
 	geo.collision_mask = 0
 	var grates := StaticBody2D.new()
-	grates.collision_layer = level.LAYER_PLATFORM
+	grates.collision_layer = Layers.PLATFORM
 	grates.collision_mask = 0
 	for r in H:
 		for c in range(OC, OC + W):
@@ -6831,7 +6832,7 @@ func _test_skoczek_fight() -> void:
 		n.queue_free()
 	await get_tree().physics_frame
 
-## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa LAYER_PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.
+## Kładka jednokierunkowa jak `=` / `-` z mapy (level.gd: warstwa Layers.PLATFORM, deska 4 px pod wierzchem kafla), wierzch na `top`.
 func _plank(cx: float, top: float, w: float) -> StaticBody2D:
 	var b := StaticBody2D.new()
 	b.collision_layer = 16

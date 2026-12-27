@@ -12,6 +12,7 @@ extends Node2D
 ##
 ## Tempo skaluje Difficulty „dread" i Uwaga gracza. W trybie headless (testy) wyłączone.
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 
 const DEEP_DARK := 0.6          ## mnożnik ambientu na dnie podziemi
@@ -133,12 +134,12 @@ func _spawn_eyes(pl: Node2D) -> void:
 	for _i in 8:
 		var side := 1.0 if randf() < 0.5 else -1.0
 		var x := p.x + side * randf_range(EYES_MIN, EYES_MAX)
-		var floor_q := PhysicsRayQueryParameters2D.create(Vector2(x, p.y - 20.0), Vector2(x, p.y + 40.0), 1 | 16)
+		var floor_q := PhysicsRayQueryParameters2D.create(Vector2(x, p.y - 20.0), Vector2(x, p.y + 40.0), Layers.FLOOR)
 		var floor_hit := space.intersect_ray(floor_q)
 		if floor_hit.is_empty():
 			continue
 		var at := Vector2(x, floor_hit["position"].y - 30.0)
-		var wall_q := PhysicsRayQueryParameters2D.create(p + Vector2(0.0, -9.0), at, 1)
+		var wall_q := PhysicsRayQueryParameters2D.create(p + Vector2(0.0, -9.0), at, Layers.WORLD)
 		if not space.intersect_ray(wall_q).is_empty():
 			continue
 		_eyes.global_position = at

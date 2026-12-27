@@ -187,6 +187,10 @@ jobs:
           godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935 2>&1 | tee session-reset.log
           grep -a "\[SESSION-RESET\] ==== PASS" session-reset.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" session-reset.log
+      - name: Warstwy fizyki 2D (test_layers.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_layers.gd 2>&1 | tee layers.log
+          grep -a "\[LAYERS\] ==== PASS" layers.log
       - name: Zamykanie gry — własność węzłów i aktywne audio
         run: |
           set -o pipefail

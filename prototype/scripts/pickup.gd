@@ -22,6 +22,7 @@ extends Node2D
 ##   weapon  nie podnosi się samo: gracz naciska E (wymiana broni to decyzja, a nie
 ##           wypadek); serwer sprawdza odległość i przyznaje (level.gd)
 
+const Layers := preload("res://scripts/layers.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -161,7 +162,7 @@ func _unstick() -> void:
 			var pt := global_position + Vector2(sgn * float(step) * 2.0, -6.0)
 			var q := PhysicsPointQueryParameters2D.new()
 			q.position = pt
-			q.collision_mask = 1
+			q.collision_mask = Layers.WORLD
 			if space.intersect_point(q, 1).is_empty():
 				global_position.x += sgn * float(step) * 2.0
 				return
@@ -179,7 +180,7 @@ func apply_net_state(s: Array) -> void:
 	_landed = bool(s[6])
 
 func _find_floor(from: Vector2) -> float:
-	var q := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), from + Vector2(0, 200), 1 | 16)
+	var q := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), from + Vector2(0, 200), Layers.FLOOR)
 	var hit := get_world_2d().direct_space_state.intersect_ray(q)
 	return hit["position"].y if not hit.is_empty() else from.y
 
@@ -193,20 +194,20 @@ func _physics_process(delta: float) -> void:
 		var space := get_world_2d().direct_space_state
 		# ściana na drodze w poziomie: zatrzymaj się przed nią (wcześniej przedmiot wpadał w skałę i był nie do podniesienia)
 		if absf(_vel.x) > 0.01:
-			var hq := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), Vector2(next.x + signf(_vel.x) * 3.0, from.y - 6.0), 1)
+			var hq := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), Vector2(next.x + signf(_vel.x) * 3.0, from.y - 6.0), Layers.WORLD)
 			var hh := space.intersect_ray(hq)
 			if not hh.is_empty():
 				next.x = from.x
 				_vel.x = 0.0
 		# strop nad podskokiem (niski tunel w strefie wydobycia, D5): bez tego przedmiot wchodził w skałę i „lądował” na spodzie stropu
 		if _vel.y < 0.0:
-			var cq := PhysicsRayQueryParameters2D.create(Vector2(next.x, from.y - 6.0), Vector2(next.x, next.y - 7.0), 1)
+			var cq := PhysicsRayQueryParameters2D.create(Vector2(next.x, from.y - 6.0), Vector2(next.x, next.y - 7.0), Layers.WORLD)
 			if not space.intersect_ray(cq).is_empty():
 				next.y = from.y
 				_vel.y = 0.0
 		# podłoga pod nowym punktem (przy dryfie bywa inna niż pod punktem startu)
 		if _vel.y > 0.0:
-			var fq := PhysicsRayQueryParameters2D.create(Vector2(next.x, from.y - 4.0), Vector2(next.x, next.y + 1.0), 1 | 16)
+			var fq := PhysicsRayQueryParameters2D.create(Vector2(next.x, from.y - 4.0), Vector2(next.x, next.y + 1.0), Layers.FLOOR)
 			var fh := space.intersect_ray(fq)
 			if not fh.is_empty():
 				global_position = Vector2(roundf(next.x), fh["position"].y)         # lądowanie na pełnym pikselu

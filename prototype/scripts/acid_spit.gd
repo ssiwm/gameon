@@ -3,6 +3,7 @@ extends Node2D
 ## z parametrów startu (jak granat), więc nie jest synchronizowany; trafienie (1 HP) rozstrzyga serwer. Znika przy ścianie albo po trafieniu.
 ## Grupa „acid" — boty widzą go i robią unik (player.gd `_bot_dodge_acid`).
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 
@@ -30,7 +31,7 @@ func _physics_process(delta: float) -> void:
 	vel.y += GRAVITY * delta
 	var from := global_position
 	var to := from + vel * delta
-	var hit := get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, 1))
+	var hit := get_world_2d().direct_space_state.intersect_ray(PhysicsRayQueryParameters2D.create(from, to, Layers.WORLD))
 	if not hit.is_empty():
 		global_position = hit["position"]
 		_splash()

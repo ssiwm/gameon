@@ -37,9 +37,8 @@ extends Node2D
 const TILE := 16
 ## Warstwy fizyki: bryły na 1 (jak dawny World), kładki na 16 — pociski
 ## (maska 7) i promienie okluzji/linii strzału (maska 1) przez nie przechodzą.
-const LAYER_SOLID := 1
-const LAYER_PLATFORM := 16
 
+const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const Nav := preload("res://scripts/nav.gd")
@@ -581,7 +580,7 @@ func _spawn_vein_gate() -> void:
 	var r := vein_gate_rect()
 	var body := StaticBody2D.new()
 	body.name = "VeinGate"
-	body.collision_layer = LAYER_SOLID
+	body.collision_layer = Layers.WORLD
 	body.collision_mask = 0
 	body.position = r.get_center()
 	var cs := CollisionShape2D.new()
@@ -2912,7 +2911,7 @@ func spawn_placed(kind: String, pos: Vector2, dir: Vector2, shooter: int) -> voi
 	if not NoiseMgr.is_server():
 		return
 	var space := get_world_2d().direct_space_state
-	var fh := space.intersect_ray(PhysicsRayQueryParameters2D.create(pos, pos + Vector2(0, 40.0), 1 | 16))
+	var fh := space.intersect_ray(PhysicsRayQueryParameters2D.create(pos, pos + Vector2(0, 40.0), Layers.FLOOR))
 	var at: Vector2 = (fh["position"] as Vector2) + Vector2(0, -1) if not fh.is_empty() else pos
 	_placed_serial += 1
 	var n := "Placed%d" % _placed_serial
@@ -3441,10 +3440,10 @@ func _build_tileset() -> TileSet:
 	var ts := TileSet.new()
 	ts.tile_size = Vector2i(TILE, TILE)
 	ts.add_physics_layer()
-	ts.set_physics_layer_collision_layer(0, LAYER_SOLID)
+	ts.set_physics_layer_collision_layer(0, Layers.WORLD)
 	ts.set_physics_layer_collision_mask(0, 0)
 	ts.add_physics_layer()
-	ts.set_physics_layer_collision_layer(1, LAYER_PLATFORM)
+	ts.set_physics_layer_collision_layer(1, Layers.PLATFORM)
 	ts.set_physics_layer_collision_mask(1, 0)
 	ts.add_occlusion_layer()
 	ts.add_custom_data_layer()
