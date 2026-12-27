@@ -2890,11 +2890,11 @@ func _t_ammo_calibers() -> void:
 		wui._set_page(0)
 		wui._sel = 0
 		wui._refresh()
-		var rows: Array = wui._d_tiers.get_children().filter(func(n: Node) -> bool: return n is Button)
+		var rows: Array = wui._workbench._parts.get_children()
 		var clicked := false
 		if rows.size() > 2:
 			(rows[2] as Button).pressed.emit()
-			clicked = wui._opt == 2 and is_instance_valid(rows[2]) and wui._d_tiers.get_children().filter(func(n: Node) -> bool: return n is Button).size() == rows.size()
+			clicked = wui._opt == 2 and is_instance_valid(rows[2]) and wui._workbench._parts.get_child_count() == rows.size()
 		check("warsztat ARMS: kliknięcie wiersza części wybiera ją i przebudowuje listę (kursor %d, wierszy %d)" % [wui._opt, rows.size()], clicked)
 		# ława 3D (1.7.323): broń z częścią spod kursora, ta część świeci i wysuwa się z gniazda; na elemencie fabrycznym świecą fabryczne podzespoły.
 		# Bez czekania na klatki — gracz testu nie stoi przy ławie, więc panel sam by się zamknął; klatkę ławy wołamy ręcznie.

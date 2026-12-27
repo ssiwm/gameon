@@ -1453,7 +1453,14 @@ func _refresh() -> void:
 			_hint.text = StationKit.tape_text(_controls_hint())
 		# STATION_UX_PLAN.md S0 (D2a): po zbudowaniu treści żaden tekst karty, taśmy, komunikatu ani etykiet w świecie nie jest mniejszy niż
 		# StationKit.CARD_MIN_PT — widoki stanowisk budują wiersze z literałami 7–10 pt, filtr je podnosi
-		fonts_raised += StationKit.floor_fonts(self)
+		fonts_raised += StationKit.floor_fonts(self, StationKit.CARD_MIN_PT, _closed_pages())
+
+## Strony karty schowane przez `_refresh_body`. Tylko ona je pokazuje, a zaraz po niej idzie filtr fontów, więc nic nie wchodzi na ekran
+## z małym napisem; przeglądanie wszystkich ok. 800 kontrolek panelu co krok kursora trwało tyle, co reszta karty.
+func _closed_pages() -> Array:
+	var pages: Array = [_arms_body, _sup_body, _perk_body, _look_body, _dev_body].map(func(b: Control) -> Node: return b.get_parent())
+	pages.append(_workbench)
+	return pages.filter(func(p: Control) -> bool: return not p.visible)
 
 func _refresh_body() -> void:
 	if not _open:
@@ -1511,9 +1518,10 @@ func _refresh_body() -> void:
 	var arms := _arms_list()
 	if not arms.is_empty() and not arms.has(_sel):
 		_sel = _initial_selection()
-	for i in _tiles.size():
-		(_tiles[i] as Tile).visible = arms.has(i)
-		_refresh_tile(_tiles[i] as Tile, i == _sel)
+	if not immersive:                                        # ława ma własny stojak w `_workbench`, siatka kafli jest wtedy schowana
+		for i in _tiles.size():
+			(_tiles[i] as Tile).visible = arms.has(i)
+			_refresh_tile(_tiles[i] as Tile, i == _sel)
 	_refresh_detail(int(LIST[_sel]))
 
 func _refresh_supplies() -> void:

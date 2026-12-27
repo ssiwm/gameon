@@ -1496,12 +1496,16 @@ func _ui() -> void:
 	wc.loaded[Weapons.SPREAD12] = 1
 	ui._refresh()
 	check("porównanie używa amunicji z magazynka", ui._d_tag.text.contains(Ammo.name_of("12g", 1)))
-	var labels: Array = ui._d_stats.get_children().filter(func(c: Node) -> bool: return c is Label).map(func(c: Label) -> String: return c.text)
+	var card := func() -> Array:                            # napisy na widocznej karcie ewidencyjnej, bez dopisku oceny („Magazynek · Zysk”)
+		return ui._workbench._summary.find_children("*", "Label", true, false).map(func(c: Label) -> String: return c.text.get_slice(" · ", 0))
+	ui._workbench._toggle_details()                         # pełna tabela parametrów
+	var labels: Array = card.call()
 	var metrics: Array = ui._comparison_rows(wc.def_of(Weapons.SPREAD12)).map(func(row: Array) -> String: return String(row[0]))
 	check("porównanie zawiera dobycie, celność, przebicie, grzanie i masę zestawu", metrics.has(tr("Draw")) and metrics.has(tr("Spread")) and metrics.has(tr("Penetration")) and metrics.has(tr("Heating")) and labels.has(tr("Kit mass")))
 	check("otwarcie ławy pokazuje aktualny montaż i pełne statystyki", ui._opt == -1 and labels.has(tr("Damage")) and not ui._workbench._payload["preview"])
 	ui._pick_opt(ui._options(Weapons.SPREAD12).find({"slot": "feed", "id": "sp12_drum30"}))
-	labels = ui._d_stats.get_children().filter(func(c: Node) -> bool: return c is Label).map(func(c: Label) -> String: return c.text)
+	ui._workbench._toggle_details()
+	labels = card.call()
 	check("jawny podgląd pokazuje zmiany zamiast niezmienionych statystyk", labels.has(tr("Magazine")) and not labels.has(tr("Damage")) and ui._workbench._payload["preview"])
 	check("odblokowane części odróżnione od zamontowanych", ui._d_tag.text.contains(tr("  ·  UNLOCKED %d / %d") % [Scrap.parts_owned(Weapons.SPREAD12), Parts.of("spread12").size()]) and ui._d_tag.text.contains(tr("  ·  FITTED %d") % Parts.decode("spread12", Profile.fit_code(Weapons.SPREAD12)).size()))
 	check("długi panel mieści się w przewijanym korpusie", ui._arms_body.get_parent() is ScrollContainer)
@@ -3851,7 +3855,7 @@ func _bench_world() -> void:
 	st.sync(0.0)
 	ui._process(0.0)
 	var hot: Array = ui._workbench._hotspots.filter(func(h: Dictionary) -> bool: return String(h["slot"]) == "barrel")
-	if hot.is_empty() or (hot[0]["button"] as Button).get_parent() != ui._workbench._overlay or ui._workbench._overlay.get_parent() != ui._world_slots:
+	if hot.is_empty() or not ui._workbench._overlay.is_ancestor_of(hot[0]["button"]) or ui._workbench._overlay.get_parent() != ui._world_slots:
 		fails.append("etykiety gniazd nie na nakładce świata")
 	else:
 		(hot[0]["button"] as Button).pressed.emit()
@@ -4645,7 +4649,7 @@ func _bench_clarity() -> void:
 	check("C1: role — Lufa wyborowa %s, Długa lufa %s, fabryczna bez roli" % [mat.get("role"), lng.get("role")], String(mat.get("role", "")) == tr("accuracy").to_upper()
 		and String(lng.get("role", "")) == tr("range").to_upper() and String(fac.get("role", "x")) == "")
 	var row: Widgets.OrderRow = wb._parts.get_child((wb._payload["options"] as Array).find(mat))
-	check("C1: wiersz zamówienia z ramką roli", row.role_tag != null and row.role_tag.text == tr("accuracy").to_upper())
+	check("C1: wiersz zamówienia z ramką roli", row.role_tag.visible and row.role_tag.text == tr("accuracy").to_upper())
 	var k := Profile.kills("p64")
 	check("C2: meta bez wprawy i zabójstw (są kółka i kreski): %s" % wb._meta.text, not wb._meta.text.contains(tr_n("%d kill", "%d kills", k) % k)
 		and not wb._meta.text.contains(tr("Mastery %s") % ""))
@@ -4731,7 +4735,7 @@ func _bench_clarity() -> void:
 	for item in wb._hotspots:
 		if String(item["slot"]) == "barrel":
 			hb = item["button"]
-	check("C5: etykieta Lufy nad bronią z kropką „nowe” (Długa lufa nieoglądana)", hb != null and hb.get_node_or_null("NewDot") != null)
+	check("C5: etykieta Lufy nad bronią z kropką „nowe” (Długa lufa nieoglądana)", hb != null and (hb.get_node("NewDot") as Control).visible)
 	var chips: Array = wb._payload.get("chips", [])
 	var match_name := tr("Match barrel")
 	var match_rec: Array = (wb._payload["options"] as Array).filter(func(r: Dictionary) -> bool: return String(r["name"]) == match_name)

@@ -474,6 +474,9 @@ func _refresh_tile(t: Widgets.Tile, selected: bool) -> void:
 		t.state_label.text = tr("BUY AT THE BENCH")
 
 func _refresh_detail(w: int) -> void:
+	# ława pokazuje broń na karcie `_workbench`, a karta pozostałych stanowisk jest wtedy schowana: jej wiersze powstawały co krok kursora
+	# dla nikogo (ok. 16 ms na każdą zmianę części)
+	var listed: bool = ui._mode != "bench"
 	ui._service_skin(ui._mode in ["service", "lathe", "lab"])
 	ui._v_service.sync_tabs()
 	ui._action.disabled = false
@@ -548,9 +551,6 @@ func _refresh_detail(w: int) -> void:
 	if jobs != "":
 		ui._d_tag.text += "\n" + jobs
 	# statystyki: broń, jaką masz teraz, i ta sama z częścią spod kursora (złote wartości — zmiany względem bieżącego montażu)
-	for ch in ui._d_stats.get_children():
-		ui._d_stats.remove_child(ch)
-		ch.free()
 	var now_rows: Array = _comparison_rows(cur)
 	var next_rows: Array = _comparison_rows(preview) if preview != null else []
 	if next_rows.is_empty():
@@ -564,7 +564,10 @@ func _refresh_detail(w: int) -> void:
 		var noise: float = clampf(1.0 + Controller.MASS_NOISE * (next_mass - Controller.mass_ref()), Controller.MASS_NOISE_RANGE.x, Controller.MASS_NOISE_RANGE.y) if Settings.realistic_handling else 1.0
 		now_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(controller.mass_speed_mult() - 1.0) * 100.0, (controller.mass_noise_mult() - 1.0) * 100.0]])
 		next_rows.append([tr("Run speed / noise"), "%+.1f%% / %+.1f%%" % [(speed - 1.0) * 100.0, (noise - 1.0) * 100.0]])
-	for i in now_rows.size():
+	for ch in ui._d_stats.get_children():
+		ui._d_stats.remove_child(ch)
+		ch.free()
+	for i in (now_rows.size() if listed else 0):
 		var r: Array = now_rows[i]
 		# Podgląd części/zestawu zaczyna od rzeczywistych zmian. Pełna karta jest widoczna bez zmiany montażu.
 		if preview != null and i < next_rows.size() and String(next_rows[i][1]) == String(r[1]):
@@ -597,7 +600,7 @@ func _refresh_detail(w: int) -> void:
 		ui._d_tiers.remove_child(ch)
 		ch.queue_free()                  # wiersz może właśnie obsługiwać swoje kliknięcie (_pick_opt) — natychmiastowe free() jest wtedy błędem
 	var last_slot := ""
-	for i in ops.size():
+	for i in (ops.size() if listed else 0):
 		var op: Dictionary = ops[i]
 		var slot := String(op["slot"])
 		if slot != last_slot and ui._mode not in ["lathe", "lab"]:         # L2: tokarka i pracownia — gniazdo w wierszu części (karta krótsza o nagłówki)

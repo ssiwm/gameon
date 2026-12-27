@@ -431,13 +431,18 @@ static func _font_keys(c: Control) -> Array:
 
 ## D2a: jeden filtr po zbudowaniu karty — każdy rozmiar fontu kontrolki pod `root` mniejszy niż `min_pt` (nadpisanie albo domyślny z motywu)
 ## podnosi do `min_pt`. Nowe kontrolki kart dostają minimum same, bez pilnowania ok. 130 literałów 7–10 pt. Zwraca liczbę podniesionych
-## rozmiarów (test wypisuje ją, żeby nowe karty nie budowały się z założeniem 8 pt).
-static func floor_fonts(root: Node, min_pt := CARD_MIN_PT) -> int:
+## rozmiarów (test wypisuje ją, żeby nowe karty nie budowały się z założeniem 8 pt). `closed` — węzły, których teraz nie przegląda razem
+## z zawartością: schowane strony panelu, przejrzane przy otwarciu strony.
+static func floor_fonts(root: Node, min_pt := CARD_MIN_PT, closed: Array = []) -> int:
 	if root == null:
 		return 0
 	var raised := 0
-	var nodes: Array = [root] + root.find_children("*", "Control", true, false)
-	for n in nodes:
+	var todo: Array = [root]
+	while not todo.is_empty():
+		var n: Node = todo.pop_back()
+		if closed.has(n):
+			continue
+		todo.append_array(n.get_children())
 		var c := n as Control
 		if c == null:
 			continue

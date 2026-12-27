@@ -96,26 +96,33 @@ class CompareBar extends Control:
 class CompareRow extends HBoxContainer:
 	var bar: CompareBar
 	var value: Label
+	var _caption: Label
 	func _init(label: String, before: float, after: float, text: String, color: Color) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_theme_constant_override("separation", 6)
-		var l := Pen.typed(label, 8, UiTheme.INK_MUTED)
-		l.custom_minimum_size.x = 58
-		l.clip_text = true
-		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.size_flags_stretch_ratio = 0.9
-		add_child(l)
+		_caption = Pen.typed("", 8, UiTheme.INK_MUTED)
+		_caption.custom_minimum_size.x = 58
+		_caption.clip_text = true
+		_caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_caption.size_flags_stretch_ratio = 0.9
+		add_child(_caption)
 		bar = CompareBar.new()
-		bar.before = before
-		bar.after = after
-		bar.col = color
 		add_child(bar)
-		value = Pen.hand(text, 10, color)
+		value = Pen.hand("", 10, color)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.custom_minimum_size.x = 44
 		add_child(value)
+		put(label, before, after, text, color)
+	func put(label: String, before: float, after: float, text: String, color: Color) -> void:
+		_caption.text = label
+		bar.before = before
+		bar.after = after
+		bar.col = color
+		bar.queue_redraw()
+		value.text = text
+		Pen.tint(value, color)
 
 ## Kropka „nowe” (perk właśnie odblokowany, część, której gracz jeszcze nie oglądał) — kolor lampy z ciemnym obrysem.
 class NewDot extends Control:
@@ -674,12 +681,14 @@ class JobRow extends PanelContainer:
 ## Wiersz formularza: wydrukowana etykieta, kropkowana linia i wpis odręczny; `old` — poprzedni wpis, przekreślony.
 class FormRow extends HBoxContainer:
 	var value: Label
-	var old: Label
+	var old: Label                                          ## null, dopóki wiersz nie pokazał żadnego poprzedniego wpisu
+	var _caption: Label
 	func _init(label: String, text: String, color := UiTheme.INK, was := "") -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_theme_constant_override("separation", 4)
-		add_child(Pen.typed(label, 8, UiTheme.INK_MUTED))
+		_caption = Pen.typed("", 8, UiTheme.INK_MUTED)
+		add_child(_caption)
 		var dots := Control.new()
 		dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -690,13 +699,23 @@ class FormRow extends HBoxContainer:
 				dots.draw_rect(Rect2(x, dots.size.y - 5.0, 1.0, 1.0), Color(UiTheme.INK, 0.6))
 				x += 3.0)
 		add_child(dots)
-		if was != "":
-			old = Pen.hand(was, 10, UiTheme.INK_MUTED)
+		value = Pen.hand("", 10, color)
+		add_child(value)
+		put(label, text, color, was)
+	func put(label: String, text: String, color := UiTheme.INK, was := "") -> void:
+		_caption.text = label
+		if was != "" and old == null:
+			old = Pen.hand("", 10, UiTheme.INK_MUTED)
 			old.draw.connect(func() -> void:
 				old.draw_line(Vector2(-2.0, old.size.y * 0.6), Vector2(old.size.x + 2.0, old.size.y * 0.45), UiTheme.INK_COST, 1.4, true))
 			add_child(old)
-		value = Pen.hand(text, 10, color)
-		add_child(value)
+			move_child(old, value.get_index())
+		if old != null:
+			old.text = was
+			old.visible = was != ""
+		value.text = text
+		value.visible = true
+		Pen.tint(value, color)
 
 ## Krój druku (maszynopis Special Elite) i wpisu odręcznego (Caveat, `size` jak maszynopisu) atramentem na papierze.
 class Pen:
@@ -708,6 +727,10 @@ class Pen:
 		var l := UiTheme.ink(text, UiTheme.note_size(UiTheme.Note.SCRAWL, size), color)
 		l.add_theme_font_override("font", UiTheme.note_font(UiTheme.Note.SCRAWL))
 		return l
+	## Inny kolor napisu istniejącej kontrolki. Nadpisanie motywu przelicza jej rozmiar także wtedy, gdy kolor jest ten sam, stąd warunek.
+	static func tint(c: Control, color: Color) -> void:
+		if not c.has_theme_color_override("font_color") or c.get_theme_color("font_color") != color:
+			c.add_theme_color_override("font_color", color)
 	## Tło fiszki kartoteki (kafel broni na papierze, pracownia).
 	static func index_card(col: Color) -> StyleBoxFlat:
 		var b := StyleBoxFlat.new()
@@ -800,6 +823,10 @@ class SideTab extends Control:
 		lit = on
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	func set_lit(on: bool) -> void:
+		if on != lit:
+			lit = on
+			queue_redraw()
 	func _draw() -> void:
 		var b := StyleBoxFlat.new()
 		b.bg_color = UiTheme.PAPER_SEL if lit else TAB_PAPER
@@ -818,12 +845,73 @@ class SideTab extends Control:
 ## i „»”.
 class OrderRow extends Button:
 	var lit := false
-	var role_tag: Label                                     ## rola części (BENCH_CLARITY_PLAN.md C1): „CELNOŚĆ” w ramce obok nazwy; null — bez roli
+	var role_tag: Label                                     ## rola części (BENCH_CLARITY_PLAN.md C1): „CELNOŚĆ” w ramce obok nazwy; schowana — bez roli
+	var _line: HBoxContainer
+	var _no: Label
+	var _name: Label
+	var _notes: Array[Label] = []
+	var _status: Label
 	func _init(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool, role := "") -> void:
-		lit = on
 		focus_mode = Control.FOCUS_NONE
 		custom_minimum_size = Vector2(0, 19)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_line = HBoxContainer.new()
+		_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_line.add_theme_constant_override("separation", 6)
+		_line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_line.offset_left = 3
+		_line.offset_right = -3
+		add_child(_line)
+		_no = _cell(Pen.typed("", 8))
+		_no.custom_minimum_size.x = 12
+		_name = _cell(Pen.typed("", 8))
+		_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_name.size_flags_stretch_ratio = 1.1
+		_name.clip_text = true
+		_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		role_tag = _cell(Pen.typed("", 7, UiTheme.INK_MUTED))
+		role_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		role_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # już przetłumaczone („RANGE” to też klucz „STRZELNICA”)
+		var frame := StyleBoxFlat.new()
+		frame.bg_color = Color(0, 0, 0, 0)
+		frame.border_color = Color(UiTheme.INK_MUTED, 0.8)
+		frame.set_border_width_all(1)
+		frame.content_margin_left = 3
+		frame.content_margin_right = 3
+		role_tag.add_theme_stylebox_override("normal", frame)
+		_status = _cell(Pen.typed("", 8))
+		_light(on)
+		put(pos, name, notes, status, status_col, on, role)
+	## Wpisuje w wiersz inną pozycję zamówienia. Nic z poprzedniej nie zostaje: kolory, zmiany, rola i zaznaczenie ustawiane są od nowa.
+	func put(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool, role := "") -> void:
+		if on != lit:
+			_light(on)
+		_no.text = "»" if on else "%d." % pos
+		Pen.tint(_no, UiTheme.INK if on else UiTheme.INK_MUTED)
+		_name.text = name
+		role_tag.text = role
+		role_tag.visible = role != ""
+		while _notes.size() < notes.size():
+			var l := _cell(Pen.hand("", 8))
+			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			l.clip_text = true
+			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			_line.move_child(l, _status.get_index())
+			_notes.append(l)
+		for i in _notes.size():
+			_notes[i].visible = i < notes.size()
+			_notes[i].text = String(notes[i][0]) if i < notes.size() else ""
+			if i < notes.size():
+				Pen.tint(_notes[i], notes[i][1])
+		_status.text = status
+		Pen.tint(_status, status_col)
+	func _cell(l: Label) -> Label:
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.size_flags_vertical = Control.SIZE_FILL
+		_line.add_child(l)
+		return l
+	func _light(on: bool) -> void:
+		lit = on
 		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
 			if on:                                              # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
 				add_theme_stylebox_override(st, Cursor.box(true, false, 0.0, 0.0, 0.0))
@@ -833,40 +921,3 @@ class OrderRow extends Button:
 			b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
 			b.border_width_bottom = 1
 			add_theme_stylebox_override(st, b)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 6)
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 3
-		row.offset_right = -3
-		add_child(row)
-		var no := Pen.typed("»" if on else "%d." % pos, 8, UiTheme.INK if on else UiTheme.INK_MUTED)
-		no.custom_minimum_size.x = 12
-		row.add_child(no)
-		var nm := Pen.typed(name, 8)
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.size_flags_stretch_ratio = 1.1
-		nm.clip_text = true
-		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		row.add_child(nm)
-		if role != "":
-			role_tag = Pen.typed(role, 7, UiTheme.INK_MUTED)
-			role_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # już przetłumaczone („RANGE” to też klucz „STRZELNICA”)
-			var frame := StyleBoxFlat.new()
-			frame.bg_color = Color(0, 0, 0, 0)
-			frame.border_color = Color(UiTheme.INK_MUTED, 0.8)
-			frame.set_border_width_all(1)
-			frame.content_margin_left = 3
-			frame.content_margin_right = 3
-			role_tag.add_theme_stylebox_override("normal", frame)
-			row.add_child(role_tag)
-		for nt: Array in notes:
-			var l := Pen.hand(String(nt[0]), 8, nt[1])
-			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			l.clip_text = true
-			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			row.add_child(l)
-		row.add_child(Pen.typed(status, 8, status_col))
-		for l in row.get_children():
-			(l as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			(l as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER if l == role_tag else Control.SIZE_FILL
