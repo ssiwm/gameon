@@ -258,8 +258,12 @@ func _brood() -> void:
 	_check(await _until(func() -> bool: return _level.map_id == "z1_m2"), "zmiana mapy")
 	_check(not slow[0], "klient wczytywał ją o 4 s dłużej niż serwer")
 	var all := get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return e.get("_live_t") != null and e.get("alive") != false)
-	await create_timer(0.6).timeout
-	var old := all.filter(func(e: Node) -> bool: return e._live_t < 0.0).map(func(e: Node) -> String: return String(e.name))
-	_check(all.size() > 50 and old.is_empty(), "zaraz po wczytaniu mapy klient ma od serwera stan wszystkich wrogów i skrzyń (%d), bez %d: %s" % [all.size(), old.size(), str(old.slice(0, 6))])
+	# Zwykłe paczki są wyciszone (`_mute`), więc stan może przyjść tylko pakietem z potwierdzeniem. Zwykle trwa to ułamek sekundy, ale gdy klient
+	# wczytywał mapę tak długo, że bufor jego gniazda się przepełnił (Linux: ok. 280 paczek), ENet ponawia zgubione po kolei — do ok. 4 s.
+	var t0 := Time.get_ticks_msec()
+	var stale := func() -> Array: return all.filter(func(e: Node) -> bool: return e._live_t < 0.0).map(func(e: Node) -> String: return String(e.name))
+	await _until(func() -> bool: return stale.call().is_empty(), 10.0)
+	var old: Array = stale.call()
+	_check(all.size() > 50 and old.is_empty(), "po wczytaniu mapy klient ma od serwera stan wszystkich wrogów i skrzyń (%d) po %.1f s, bez %d: %s" % [all.size(), (Time.get_ticks_msec() - t0) / 1000.0, old.size(), str(old.slice(0, 6))])
 	_me.callsign = "ack2"
 	await create_timer(1.0).timeout
