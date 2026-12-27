@@ -468,7 +468,7 @@ static func _path_slot() -> bool:
 	_path_used += 1
 	return true
 
-## Liczniki do pomiarów (main.gd `_perf_run`): czas całego `_physics_process` wrogów, w tym `move_and_slide`.
+## Liczniki do pomiarów (dev/dev_perf.gd `_perf_run`): czas całego `_physics_process` wrogów, w tym `move_and_slide`.
 static var stat_usec := 0
 static var stat_slide_usec := 0
 static var stat_proc_usec := 0           ## dev (--perf): łączny czas `_process` wrogów w µs

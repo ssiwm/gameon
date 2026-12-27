@@ -3648,7 +3648,7 @@ func _plug_g5() -> void:
 		var hr: Rect2 = hatch.rect_px()
 		var cellar := Vector2((floorf(hr.get_center().x / 16.0) + 0.5) * 16.0, hr.position.y - 1.0)
 		var tunnel := Vector2.INF
-		for lp in main._plug_landings(hatch):
+		for lp in main.get_node("Dev").part("dev_maps")._plug_landings(hatch):
 			if String(lp[0]).ends_with("dół"):
 				tunnel = lp[1]
 		var l0 := _nav_len(cellar, tunnel)

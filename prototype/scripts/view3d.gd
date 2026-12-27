@@ -704,7 +704,7 @@ func release() -> void:
 	queue_free()
 
 ## Dev (--perf): łączny czas `_process` widoku 3D w µs — synchronizacja świata 3D z symulacją 2D to praca wątku głównego, której nie ma
-## w trybie headless (main.gd zeruje i dzieli przez liczbę klatek w wierszu [PERF]).
+## w trybie headless (dev/dev_perf.gd zeruje i dzieli przez liczbę klatek w wierszu [PERF]).
 static var stat_usec := 0
 static var stat_near := 0                ## dev (--perf): wrogowie w promieniu kamery, zliczani co klatkę
 static var stat_screen := 0              ## dev (--perf): z nich w kadrze
@@ -761,7 +761,7 @@ var _crowd_seen := []
 var _crowd_kept := false
 var _crowd_keep := false                 ## trwa `_tick`: przegląd wystarczy na całą klatkę
 
-## Dev (--perf): czas części `_tick` w µs (klucz = nazwa `_sync_*` bez przedrostka); main.gd drukuje najdroższe w wierszu [PERF-V3D].
+## Dev (--perf): czas części `_tick` w µs (klucz = nazwa `_sync_*` bez przedrostka); dev/dev_perf.gd drukuje najdroższe w wierszu [PERF-V3D].
 static var stat_parts := {}
 
 func _tp(part: String, t0: int) -> int:
@@ -11819,7 +11819,7 @@ func _item_ready(name: String) -> bool:
 func _load_now() -> bool:
 	return curtain_up() or (not curtain_enabled and not perf_live)
 
-static var perf_live := false              ## dev (main.gd `_perf_run`): trwa okno pomiaru — nowe modele przedmiotów wczytują się w tle
+static var perf_live := false              ## dev (dev/dev_perf.gd `_perf_run`): trwa okno pomiaru — nowe modele przedmiotów wczytują się w tle
 
 ## Egzemplarz modelu przedmiotu na warstwie świata; `glow` > 0 dodaje słabą emisję z koloru (przedmioty widoczne w ciemności).
 func _item_model(name: String, glow := 0.0) -> Node3D:

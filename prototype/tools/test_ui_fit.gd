@@ -3,7 +3,7 @@ extends RefCounted
 ## i sprawdza, czy żadna widoczna kontrolka nie wystaje w poziomie poza obszar, który ją przycina (przewijana lista, strona, karta),
 ## a karta — poza ekran. Polskie teksty są dłuższe: segmenty („OGRANICZONE”, „ADAPTACYJNY”) i opisy wypychały prawą kolumnę
 ## ustawień i opisy kodeksu poza kartę.
-##   godot --headless --path prototype -- --uifittest     → ostatni wiersz: PASS / FAIL (flaga w main.gd, bo menu potrzebuje autoloadów)
+##   godot --headless --path prototype -- --uifittest     → ostatni wiersz: PASS / FAIL (flaga w scripts/dev/dev_cmdline.gd, bo menu potrzebuje autoloadów)
 
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
