@@ -460,7 +460,9 @@ func _update_sprite() -> void:
 		if velocity.y < -1.0:
 			_c3_jumped = true
 	if c3d != null:
+		var t0 := Time.get_ticks_usec()
 		_update_char3d()
+		Char3D.stat_usec += Time.get_ticks_usec() - t0
 		return
 	if _spr_sheet != "" and not is_bot and Sprites.newchar == "tripo-hd-look":
 		_refresh_look_sprites()

@@ -327,6 +327,8 @@ const MAX_ACTIVE_RAGDOLLS := 4
 ## Najwięcej nowych ragdolli w jednej klatce (`Space.max_starts`): start to budowa i dopasowanie do skóry, ok. 3 ms na ciało w release.
 ## Wybuch kładący kilku wrogów naraz rozkłada starty na kolejne klatki — reszta pada klipem i dołącza w następnej z pchnięciem trafienia.
 const MAX_RAGDOLL_STARTS := 2
+## µs w klatce na szukanie miejsc ran (`Enemy3D.wound_budget`): po wybuchu w tłumie rany dochodzą przez kilka kolejnych klatek.
+const WOUND_BUDGET := 3000
 var _rag_space: EnemyRagdoll.Space     ## zwłoki 3D: kafle mapy (ściany, pomosty) i ciała do wzajemnych kolizji (`_corpse_space`)
 var _estate := {}                        ## id węzła wroga 2D → stan do wykrywania zdarzeń (żyje, błysk trafienia, zapowiedź ataku)
 var _fog_dens := 1.0                     ## gęstość bryły mgły względem bazowej (`_sync_weather`): MGŁA podnosi ją do ok. 10×
@@ -2374,6 +2376,7 @@ static func clash_z(gap: float) -> float:
 
 ## Wrogowie z modelem 3D: model stoi na pozycji węzła 2D, poza z nazwy animacji sprite'a (`Body`), sprite'y 2D są przezroczyste.
 func _sync_enemies(delta: float) -> void:
+	Enemy3D.wound_budget = WOUND_BUDGET
 	_moth_lamps.clear()
 	_moth_seats.clear()
 	_moth_clock += delta

@@ -197,6 +197,7 @@ func _run() -> void:
 		check(moved, kind + " torso driven by physics")
 		check(valid and stretch < 0.03 * e._model_h * e._scale, kind + " constraints stretch=%.3f" % stretch)
 		check(e._death_rest and e._dead_t <= e._settle_t() + Enemy.RAG_REST_MAX + 0.1, kind + " rests")
+		_flat_skin(e, kind)
 		e.revive()
 		e.pose(DT, "idle", false, Color.WHITE)
 		check(e._ragdoll == null, kind + " reset")
@@ -214,6 +215,7 @@ func _run() -> void:
 	_crowd_limit()
 	await _start_limit()
 	_gib_budget()
+	await _wound_turns()
 	var space := Ragdoll.Space.new()
 	var e1 := _spawn("slepiec", 0.0, space)
 	e1.die(1.0)
@@ -332,6 +334,63 @@ func _gib_budget() -> void:
 	check(got[0] == 11 and got[1] == 11 and got[2] == 11, "gibs: first deaths in a frame get all pieces")
 	check(got.back() == crowd and total <= budget + 12 * crowd, "gibs: crowd deaths past the frame budget get %d pieces" % crowd)
 	check(int(vfx.call("gib_budget", 1)) == 1, "gibs: never more than asked")
+
+## Zwarta otoczka (skin_hull.gd `Flat`) liczy to samo co `_hull_point` próbka po próbce, także w odwróconym układzie i z bronią pominiętą.
+func _flat_skin(e: Enemy, kind: String) -> void:
+	var worst := 0.0
+	for to: Transform3D in [e._sk.global_transform, Transform3D(Basis(Vector3(1.0, 2.0, 0.5).normalized(), 2.1), Vector3(3.0, -7.0, 40.0)) * e._sk.global_transform]:
+		var skin := e._skin_in(to)
+		var poses := {}
+		var heights := skin.heights(e._weapon_skin)
+		var low := INF
+		var picked := PackedInt32Array()
+		var low_picked := INF
+		for i in e._hull.size():
+			var p: Vector3 = to * e._hull_point(e._hull[i], poses)
+			worst = maxf(worst, p.distance_to(skin.at(i)))
+			if not e._weapon_skin.is_empty() and e._weapon_skin[i] == 1:
+				check(heights[i] == INF, kind + " flat hull skips the weapon")
+				continue
+			worst = maxf(worst, absf(p.y - heights[i]))
+			low = minf(low, p.y)
+			if i % 7 == 0:
+				picked.append(i)
+				low_picked = minf(low_picked, p.y)
+		worst = maxf(worst, maxf(absf(low - skin.lowest(e._weapon_skin)), absf(low_picked - skin.lowest_of(picked))))
+	check(e._hull.size() > 100 and worst < 0.00002, "%s flat hull equals the sampled one (%.6f m)" % [kind, worst])
+
+## Rany po wybuchu w tłumie (`wound_budget`): w jednej klatce tylko pierwsza, reszta po kolei w następnych; restart w trakcie czekania zostawia ciało czyste.
+func _wound_turns() -> void:
+	var pack: Array[Enemy] = []
+	for i in 4:
+		var e := _spawn("slepiec", i * 1.5, null)
+		e.track_hits({"hit_seq": 0, "hp_frac": 1.0, "alive": true})
+		pack.append(e)
+	var info := {"hit_seq": 1, "hp_frac": 0.5, "alive": true, "hit_at": Vector2(2.0, -14.0), "hit_zone": 0, "hit_from": 1.0}
+	var wounds := func() -> Array: return pack.map(func(e: Enemy) -> int: return e._pins.count())
+	await process_frame
+	for e in pack:
+		e.track_hits(info)
+	check(wounds.call() == [1, 1, 1, 1], "wounds: no budget, all at once %s" % str(wounds.call()))
+	for e in pack:
+		e._clear_pins()
+	Enemy.wound_budget = 1
+	info = info.duplicate()
+	info["hit_seq"] = 2
+	var steps := []
+	for f in 5:
+		await process_frame
+		if f == 2:
+			pack[3]._clear_pins()                 # restart misji, zanim rana doczekała się kolejki
+		for e in pack:
+			e.track_hits(info)
+		steps.append(wounds.call())
+	Enemy.wound_budget = 0
+	print("wounds in turn: ", steps)
+	check(steps == [[1, 0, 0, 0], [1, 1, 0, 0], [1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0]], "wounds: one a frame, none after a restart %s" % str(steps))
+	check(pack.all(func(e: Enemy) -> bool: return e.hit_reacts == 2), "wounds: reactions are never delayed")
+	for e in pack:
+		e.free()
 
 ## Własny szkielet (Żyła, vein_motion.gd): śmierć jest animowana, bez ragdolla i bez miejsca w limicie ciał; zwłoki osiadają, znikają
 ## w całości pod podłogą, a wskrzeszona wstaje w zwykłej pozie. Kształt zwłok, ścianę i posadzkę sprawdza test_vein_motion.gd.
