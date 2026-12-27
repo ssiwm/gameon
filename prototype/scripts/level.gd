@@ -2217,7 +2217,10 @@ func send_rest_to(peer_id: int) -> void:
 					rest[String(n.name)] = state
 	_rest_rpc.rpc_id(peer_id, map_id, rest)
 
-@rpc("authority", "call_remote", "reliable")
+## Własny kanał (1), osobno od reszty niezawodnych wywołań. Kto długo wczytuje mapę, nie odbiera paczek, a gdy bufor jego gniazda się przepełni
+## (Linux: ok. 280 małych paczek), ENet ponawia zgubione po kolei. We wspólnym kanale ten stan czekał za nimi i dochodził po 2–4 s zamiast od razu.
+## Kolejność między kanałami nie jest zachowana, ale nie jest potrzebna: `take_rest` porównuje znacznik czasu z tym, co już doszło.
+@rpc("authority", "call_remote", "reliable", 1)
 func _rest_rpc(id: String, rest: Dictionary) -> void:
 	if id != map_id:
 		return
