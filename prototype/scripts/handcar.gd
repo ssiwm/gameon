@@ -75,6 +75,7 @@ var _have_srv := false
 var _since_srv := 0.0                ## klient: s od ostatniego stanu z serwera (`_sync`)
 var _sync_t := 0.0
 var _net_rest := NetRest.new()         ## serwer: stojąca nadaje co kilka sekund
+var _live_t := -1.0                    ## klient: czas serwera ostatniego odebranego położenia
 var _noise_t := NOISE_EVERY
 var _t := 0.0
 var _wheel_a := 0.0                  ## rad: kąt kół (toczenie z drogi, z górnym limitem obrotów WHEEL_W_MAX)
@@ -425,7 +426,7 @@ func _server_tick(delta: float) -> void:
 	if _sync_t <= 0.0 and NoiseMgr.has_network():
 		_sync_t = SYNC_INTERVAL
 		if _net_rest.due([position.x, speed, power]):
-			_sync.rpc(position.x, speed, power)
+			_sync.rpc(position.x, speed, power, LagComp.snap_t())
 
 ## Klient jedzie „na teraz” z ostatniej prędkości i dociąga do położenia z serwera (8/s, skok przy SNAP_PX). Po przestoju hosta
 ## (HANDCAR_RIDE_PLAN.md E5) drezyna wyprzedzała serwerową o prędkość × przestój i korekta cofała ją wyraźnie wstecz, a z nią dźwignię
@@ -445,7 +446,8 @@ func _client_tick(delta: float) -> void:
 	position.x += step
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _sync(x: float, spd: float, pw: float) -> void:
+func _sync(x: float, spd: float, pw: float, t := -1.0) -> void:
+	_live_t = maxf(_live_t, t)
 	_x_srv = x
 	_have_srv = true
 	_since_srv = 0.0
@@ -457,10 +459,20 @@ func _sync_state(is_enabled: bool, is_arrived: bool, late := false) -> void:
 	_apply_state(is_enabled, is_arrived, late)
 
 ## Dołączający gracz: drezyna już zasilona albo u celu (level.gd `send_devices_to`). Do 1.7.1105 nie dostawał tego wcale, więc na 1.2 stał na pokładzie
-## i nie mógł pompować. Położenie dostaje w `_sync`, gdy tylko wczyta mapę (net_rest.gd).
+## i nie mógł pompować. Położenie dostaje, gdy tylko wczyta mapę (`rest_state`).
 func send_state_to(peer_id: int) -> void:
 	if NoiseMgr.is_server() and enabled:
 		_sync_state.rpc_id(peer_id, enabled, arrived, true)
+
+## Serwer: położenie dla gracza, który właśnie wczytał mapę (level.gd `send_rest_to`).
+func rest_state() -> Array:
+	return [position.x, speed, power, LagComp.snap_t()]
+
+## Klient: to położenie, o ile nie doszło już nowsze — od razu, bez dojeżdżania ze stacji.
+func take_rest(state: Array) -> void:
+	if float(state[3]) > _live_t:
+		callv("_sync", state)
+		position.x = _x_srv
 
 func _apply_state(is_enabled: bool, is_arrived: bool, late := false) -> void:
 	if is_enabled and not enabled and not late:

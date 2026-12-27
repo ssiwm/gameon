@@ -7,23 +7,18 @@ extends RefCounted
 ## Zmiana wychodzi od razu, w zwykłym rytmie nadawcy. Dłuższą przerwę między stanami zna bufor obrazu (net_snaps.gd `PAUSE`).
 ##
 ## Odstęp w spoczynku jest losowy, żeby obiekty mapy nie nadawały wszystkie w jednej klatce: zegar obrazu klienta (lag_comp.gd `note_snap`)
-## dostaje próbki równo przez cały czas. Kto wczytał mapę, na starcie misji albo w jej trakcie, nie czeka na swoją kolej — `refresh()`.
+## dostaje próbki równo przez cały czas. Kto wczytał mapę, na starcie misji albo w jej trakcie, nie czeka na swoją kolej: dostaje stan wszystkiego
+## naraz, z potwierdzeniem odbioru (level.gd `send_rest_to`). Do 1.7.1111 każdy obiekt nadawał mu wtedy jedną zwykłą paczkę, a ENet tuż po
+## wczytaniu mapy sam je odrzuca (ping skoczył, więc dławi zawodne pakiety): skrzynie i drezyna stały u dołączającego na starych miejscach do 4 s.
 
 const REPEAT := 3                      ## tyle razy powtórzony stan po ostatniej zmianie
 const REST := Vector2(1.0, 4.0)        ## s: pierwszy i najdłuższy odstęp paczek w spoczynku (podwaja się)
 const SPREAD := 0.3                    ## odstęp bywa krótszy o tyle
 
-static var _round := 0                 ## rośnie, gdy ktoś wczytał mapę: każdy obiekt wysyła wtedy swój stan jeszcze raz
-
 var _hash := 0
 var _same := -1                        ## ile razy z rzędu poszedł ten sam stan; −1 — jeszcze żaden
 var _gap := REST.x
 var _next := 0.0                       ## s czasu fizyki: kolejna paczka w spoczynku
-var _seen_round := 0
-
-## Serwer: ktoś właśnie wczytał mapę (main.gd `_map_shown_rpc`) — wszystko, co stoi, nadaje swój stan od razu.
-static func refresh() -> void:
-	_round += 1
 
 ## Czy wysłać stan teraz. `state` bez znacznika czasu (ten zmienia się zawsze); skrót zamiast porównania, bo NAN nie jest równy sobie.
 func due(state: Array) -> bool:
@@ -35,12 +30,9 @@ func due(state: Array) -> bool:
 		_gap = REST.x
 	elif _same < REPEAT:
 		_same += 1
-	elif _seen_round != _round:
-		_gap = REST.x
 	elif now < _next:
 		return false
 	else:
 		_gap = minf(_gap * 2.0, REST.y)
-	_seen_round = _round
 	_next = now + _gap * randf_range(1.0 - SPREAD, 1.0)
 	return true

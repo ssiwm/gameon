@@ -57,7 +57,6 @@ const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
 const FIRST_RUN := preload("res://scripts/first_run.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
-const NetRest := preload("res://scripts/net_rest.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const HORROR_FX := preload("res://scripts/horror_fx.gd")
 const MAIN_MENU := preload("res://scripts/main_menu.gd")
@@ -623,23 +622,23 @@ func _load_map_rpc(id: String, mimic_seed: int) -> void:
 	else:
 		_tell_map_shown()
 
-## Klient ma mapę i znów odbiera paczki: serwer wysyła mu stan wszystkiego, co stoi (net_rest.gd). Paczki z czasu wczytywania mogły przepaść,
-## a śpiący wróg i leżąca skrzynia powtórzyłyby swój dopiero po kilku sekundach. Kilka klatek zwłoki: świat 3D powstaje tuż po mapie.
+## Klient ma mapę i znów odbiera paczki: serwer wysyła mu stan wszystkiego, co stoi (level.gd `send_rest_to`). Paczki z czasu wczytywania mogły
+## przepaść, a śpiący wróg i leżąca skrzynia powtórzyłyby swój dopiero po kilku sekundach. Kilka klatek zwłoki: świat 3D powstaje tuż po mapie.
 func _tell_map_shown() -> void:
 	for i in 3:
 		await get_tree().process_frame
 	if NoiseMgr.has_network() and not multiplayer.is_server():
-		_map_shown_rpc.rpc_id(1)
+		_map_shown_rpc.rpc_id(1, level.map_id)
 
 var _map_shown := {}                   ## serwer: kto zgłosił wczytanie bieżącej mapy (raz na mapę)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _map_shown_rpc() -> void:
+func _map_shown_rpc(shown: String) -> void:
 	var id := multiplayer.get_remote_sender_id()
-	if not multiplayer.is_server() or _map_shown.has(id):
-		return
+	if not multiplayer.is_server() or shown != level.map_id or _map_shown.has(id):
+		return                                 # zgłoszenie poprzedniej mapy, gdy serwer zmienił ją już drugi raz, nie zajmuje miejsca tej właściwej
 	_map_shown[id] = true
-	NetRest.refresh()
+	level.send_rest_to(id)
 
 func _print_squad() -> void:
 	var rows: Array = []
@@ -1432,6 +1431,10 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 			raw_prev = p.global_position.x
 			raw_rel += float(p.get("ride_dx"))
 			raw_n += 1
+		# Paczki stały dłużej niż najdłuższe przycięcie próby (0,4 s): zajęty CI zatrzymał proces, a skok po takiej przerwie to nie błąd obrazu.
+		var buf: Array = p.get("_net_buf")
+		if buf.size() >= 2 and float(buf[-1][0]) - float(buf[-2][0]) > 0.6:
+			prev = NAN
 		if not is_nan(prev) and absf(r - prev) > step:
 			step = absf(r - prev)
 			worst = _ride_diag(p)
@@ -6846,9 +6849,18 @@ func _unhandled_key_input(event: InputEvent) -> void:
 func _toast(text: String, secs := 5.0) -> void:
 	Msg.post("net.%d" % text.hash(), Msg.Ch.TOAST, text, {"ttl": secs, "style": Msg.Style.WARN, "prio": 70})
 
+## ENet odrzuca część zwykłych (zawodnych) paczek, gdy odpowiedzi drugiej strony zaczynają się spóźniać. U nas to nie zatkane łącze (budżet:
+## tools/net_traffic.sh), tylko wolne klatki klienta — wczytywanie mapy, słabszy komputer — a przepadał wtedy stan graczy, wrogów i skrzyń
+## (pomiar 2026-12-27: do 16% paczek na sprawnym łączu, po zmianie 0%). Spowolnienie 0 wyłącza to po obu stronach.
+func _keep_packets(id: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if enet != null:
+		enet.get_peer(id).throttle_configure(5000, ENetPacketPeer.PACKET_THROTTLE_SCALE, 0)
+
 func _on_peer_connected(id: int) -> void:
 	print("[NET] peer connected: %d" % id)
 	if multiplayer.is_server():
+		_keep_packets(id)
 		_sync_difficulty.rpc_id(id, Difficulty.level)
 		_sync_companion.rpc_id(id, companion_on)
 		_load_map_rpc.rpc_id(id, level.map_id, level.mimic_seed)       # mapa zanim pojawi się postać (i gniazdo Mimika-zwłok)

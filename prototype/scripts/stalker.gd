@@ -167,6 +167,7 @@ var _windup_duration := 0.0
 var _view_windup_remaining := 0.0
 var _view_windup_duration := 0.0
 var _view_slow := false               ## klient: spowolnienie po kuli z `_sync` (bit 9 `state_bits`) — naparcie pod ogniem w widoku (ST1.1)
+var _live_t := -1.0                   ## klient: czas serwera ostatniego odebranego stanu
 var _synced := false                  ## klient: przyszła już pierwsza paczka `_sync` (wcześniej kontrakt widoku podaje liczniki i stan −1)
 var _visual_target_y := NAN
 var _grab_recovery_t := 0.0
@@ -1755,11 +1756,30 @@ func _send_state(delta: float) -> void:
 	if _net_timer > 0.0:
 		return
 	_net_timer = 0.05
-	var state := [global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, 0.0, pass_state,
-		state_bits(), seq_bits(), st_t if awake else 0.0, hit_at, Vector2(look.x, look.y), edge_pack()]      # czas snu nikogo nie obchodzi: rósł, więc śpiący nadawałby ciągle
+	var state := _state()
 	if _net_rest.due(state):
-		state[6] = LagComp.snap_t()
+		state[STATE_T] = LagComp.snap_t()
 		callv("rpc", [&"_sync"] + state)
+
+const STATE_T := 6
+
+## Stan dla klientów: argumenty `_sync` po kolei, bez czasu serwera (STATE_T).
+func _state() -> Array:
+	return [global_position, awake, winding, maxf(_windup, 0.0), _windup_duration, _grab_target_y(_windup_target) if winding else _visual_target_y, 0.0, pass_state,
+		state_bits(), seq_bits(), st_t if awake else 0.0, hit_at, Vector2(look.x, look.y), edge_pack()]      # czas snu nikogo nie obchodzi: rósł, więc śpiący nadawałby ciągle
+
+## Serwer: stan dla gracza, który właśnie wczytał mapę (level.gd `send_rest_to`).
+func rest_state() -> Array:
+	var state := _state()
+	state[STATE_T] = LagComp.snap_t()
+	return state
+
+## Klient: ten stan, o ile nie doszedł już nowszy — od razu na miejscu, bez drogi z bufora.
+func take_rest(state: Array) -> void:
+	if float(state[STATE_T]) > _live_t:
+		_live_t = float(state[STATE_T])
+		state[STATE_T] = -1.0
+		callv("_sync", state)
 
 ## Stan do sieci (ST0.2): bity 0–3 `st`, 4–5 `climb`, 6–7 `hit_from` + 1, 8 — jest cel wzroku, 9 — spowolnienie po kuli (ST1.1),
 ## 10–13 — klatki 1/60 s od `smash_seq` (do 15), 14–15 — `smash_move` (ST2.6), 16 — odchodzi (`leaving`, ST2.4), 17 — odpoczywa (`resting`, ST3.1),
@@ -1859,6 +1879,7 @@ static func _unwrap(cur: int, low8: int) -> int:
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, is_awake: bool, is_winding: bool, wind_remaining := 0.0, wind_duration := 0.0, target_y := NAN, t := -1.0, passing := Pass.IDLE,
 		bits := 0, seqs := 0, state_t := 0.0, new_hit_at := Vector2.ZERO, new_look := Vector2.ZERO, edge := PackedFloat32Array()) -> void:
+	_live_t = maxf(_live_t, t)
 	pass_state = passing
 	st = bits & 15
 	climb = (bits >> 4) & 3

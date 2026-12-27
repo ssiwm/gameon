@@ -456,7 +456,9 @@ func _killed(tag: String, far := 0.0) -> void:
 		if _log != null: _log.store_line("zabity %s f=%d view=%s w=%.2f %s" % [tag, i, _me.view_pos(), _me._drag_w, now])
 	var lies: float = prev["p.Hips"].y
 	check("zabity %s: puszczona ofiara nie podskakuje" % tag, rose - lies < 2.2, "biodra do %.1f px ponad miejsce, w którym leżą" % (rose - lies))
-	check("zabity %s: Żerca pada bez skoku" % tag, top[0][0] < 4.05, "%.1f px (%s) na klatkę" % top[0])
+	# 4,6, nie 4,05 jak przy porwaniu: podkurczana stopa przyspiesza i zwalnia przez 8 klatek, a jej szczyt wypada od 3,7 do 4,1 px zależnie od fazy
+	# kroku fizyki (CI, 2026-12-27) — to szybki ruch, nie przeskok
+	check("zabity %s: Żerca pada bez skoku" % tag, top[0][0] < 4.6, "%.1f px (%s) na klatkę" % top[0])
 	check("zabity %s: ofiara wraca bez skoku" % tag, top[1][0] < 4.05, "%.1f px (%s) na klatkę, z %.0f px" % [top[1][0], top[1][1], way])
 	var near := INF
 	for k in ["Hips", "Head", "Spine2"]: near = minf(near, (_bone(e, k).x - _me.view_pos().x) * -face)

@@ -2290,6 +2290,29 @@ func send_devices_to(peer_id: int) -> void:
 			if d.get_parent() == self and not d.is_queued_for_deletion():
 				d.send_state_to(peer_id)
 
+## Gracz wczytał mapę (main.gd `_map_shown_rpc`): stan wszystkiego, co liczy serwer i co na niej stoi — wrogowie, Stalker, skrzynie, beczki, drezyna —
+## jednym pakietem z potwierdzeniem odbioru. Swoje zwykłe stany te obiekty nadają zawodnie, a w spoczynku co kilka sekund (net_rest.gd).
+func send_rest_to(peer_id: int) -> void:
+	if not NoiseMgr.is_server() or not NoiseMgr.has_network():
+		return
+	var rest := {}
+	for g in ["enemies", "handcar"]:
+		for n in get_tree().get_nodes_in_group(g):
+			if n.get_parent() == self and n.has_method("rest_state") and not n.is_queued_for_deletion():
+				var state: Array = n.rest_state()
+				if not state.is_empty():
+					rest[String(n.name)] = state
+	_rest_rpc.rpc_id(peer_id, map_id, rest)
+
+@rpc("authority", "call_remote", "reliable")
+func _rest_rpc(id: String, rest: Dictionary) -> void:
+	if id != map_id:
+		return
+	for n in rest:
+		var node := get_node_or_null(String(n))
+		if node != null and node.has_method("take_rest"):
+			node.take_rest(rest[n])
+
 ## Dołączający gracz: wszystko, co leży na ziemi. Znajdźki idą pełnym spisem, bo różnią się w obie strony: zabrane z mapy były u niego duchami
 ## (świeciły i nie dały się podnieść), a upuszczonych nie widział wcale. Pociski w locie i granaty pomijamy (gasną w 2–3 s).
 func send_ground_to(peer_id: int) -> void:

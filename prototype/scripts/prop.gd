@@ -52,6 +52,7 @@ var _net_t := 0.0
 var _net_rest := NetRest.new()         ## serwer: leżąca bez ruchu nadaje co kilka sekund
 var _remote_pos := Vector2.ZERO
 var _remote_rot := 0.0
+var _live_t := -1.0                    ## klient: czas serwera ostatniego odebranego stanu
 var _snaps := NetSnaps.new()           ## klient: stany z serwera do płynnego obrazu (`_physics_process`)
 var _push_t := 0.0
 var _spr: Array = []
@@ -170,9 +171,20 @@ func _physics_process(delta: float) -> void:
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _sync(pos: Vector2, rot: float, t := -1.0) -> void:
+	_live_t = maxf(_live_t, t)
 	_remote_pos = pos
 	_remote_rot = rot
 	_snaps.push(t, pos, rot)
+
+## Serwer: stan dla gracza, który właśnie wczytał mapę (level.gd `send_rest_to`); rozbite i wybuchłe idą osobno (`send_state_to`).
+func rest_state() -> Array:
+	return [] if exploded else [global_position, rotation, LagComp.snap_t()]
+
+## Klient: ten stan, o ile nie doszedł już nowszy — od razu na miejscu, bez drogi z bufora.
+func take_rest(state: Array) -> void:
+	if float(state[2]) > _live_t:
+		_live_t = float(state[2])
+		_sync(state[0], state[1])
 
 # ---------------------------------------------------------------- popychanie
 

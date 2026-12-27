@@ -3,16 +3,17 @@ extends SceneTree
 ## który wchodzi później, ma zobaczyć to samo:
 ##  - 1.2 (`late`): uruchomiony generator, wyważony sejf, zasilona drezyna, która już odjechała od stacji, brak zabranych znajdziek, broń i łup
 ##    upuszczone na ziemię, mina, ogień, dym i flara — bez napisów o tym, co stało się przed jego wejściem; przesunięte skrzynie i beczki od razu
-##    na nowym miejscu, choć leżą i nadają rzadko (net_rest.gd);
+##    na nowym miejscu, choć ich zwykłe paczki nie dochodzą (`Mute`);
 ##  - ekran wyniku (`report`): kto wszedł po sukcesie, widzi raport drużyny, ale nie dostaje cudzej misji w swoim dzienniku ani wiersza XP,
 ##    a kto był w misji (`late`), ma ją zapisaną raz;
 ##  - B1 w Nocnym Dyżurze (`brood`): żywe Trzoski Pijawki z ich zdrowiem i mapa bez złomu — o trybie dowiaduje się już po jej wczytaniu, więc
 ##    do 1.7.1105 widział złom, którego w tym trybie nie ma; potem host zmienia mapę, a klient wczytuje ją dłużej niż on i zaraz po tym ma znać
-##    stan wszystkich wrogów, choć śpiący nadają co kilka sekund (main.gd `_tell_map_shown`).
+##    stan wszystkich wrogów, choć ich zwykłe paczki nie dochodzą (main.gd `_tell_map_shown`, level.gd `send_rest_to`).
 ## Host zapisuje oczekiwany stan do pliku PREFIKS_state.json i dopiero wtedy skrypt uruchamia klienta (log procesu jest buforowany). Klient potwierdza
 ## krok kryptonimem „ackN”, jak w test_leech_net.gd.
 ##   godot --headless --path prototype -s tools/test_late_net.gd -- --host --nobot --mission=z1_m2 --port=N --latesig=PREFIKS --autoquit=240
 ##   godot --headless --path prototype -s tools/test_late_net.gd -- --join=127.0.0.1 --port=N --laterole=late|report|brood --latesig=PREFIKS --autoquit=200
+const NetRest := preload("res://scripts/net_rest.gd")
 const TAKEN := ["MapCache0", "MapBattery0", "MapPile0"]      ## zabrane przed wejściem gracza
 const FAR := 300.0                                          ## s: ogień, dym i flara nie gasną w trakcie próby
 
@@ -23,6 +24,16 @@ var _level: Node2D
 var _players: Node
 var _me: Node2D
 var _mission: Node
+
+## Najgorsze łącze: żadna zwykła paczka obiektu nie dochodzi, bo ENet tuż po wczytaniu mapy odrzuca zawodne pakiety. Zostaje stan z potwierdzeniem.
+class Mute extends NetRest:
+	func due(_state: Array) -> bool:
+		return false
+
+func _mute() -> void:
+	for n in get_nodes_in_group("enemies") + get_nodes_in_group("handcar"):
+		if n.get("_net_rest") != null:
+			n._net_rest = Mute.new()
 
 func _initialize() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -146,6 +157,7 @@ func _host() -> void:
 	var after := _props()
 	var moved := after.keys().filter(func(n: String) -> bool: return absf(after[n][0] - before[n][0]) > 4.0).size()      # stojące przy ścianie wracają
 	_check(moved >= 5, "skrzynie i beczki przesunięte (%d z %d)" % [moved, after.size()])
+	_mute()
 	_tell({"props": after, "items": _items(), "car": car.position.x, "fires": _names("fire_patches"), "smoke": _names("smoke_clouds"), "flares": _names("flares"),
 		"placed": _names("placed")})
 	_check(await _until(_acked.bind(1), 120.0), "dołączający sprawdził mapę")
@@ -156,6 +168,9 @@ func _host() -> void:
 
 func _late() -> void:
 	var want := _told()
+	var link := (root.multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1)
+	_check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION) == 0.0 and link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE,
+		"ENet nie odrzuca zwykłych paczek, gdy klient wolno rysuje (main.gd `_keep_packets`)")
 	await create_timer(1.5).timeout                      # stan z `_on_peer_connected` i pierwsze paczki drezyny
 	_check(_level.map_id == "z1_m2", "mapa hosta")
 	_check(_level.get_node("Generator1").running and not _level.get_node("Generator2").running, "generator: uruchomiony pierwszy, drugi stoi")
@@ -221,6 +236,7 @@ func _host_brood() -> void:
 	_tell({"brood": got, "items": _items()})
 	_check(await _until(_acked.bind(1), 120.0), "dołączający sprawdził Trzoski")
 	current_scene._set_map("z1_m2")
+	_mute()
 	_check(await _until(_acked.bind(2), 60.0), "klient sprawdził nową mapę")
 
 func _brood() -> void:
@@ -232,8 +248,7 @@ func _brood() -> void:
 	for n in want:
 		var e := _level.get_node_or_null(String(n))
 		_check(e != null and e.alive and absf(float(e.hp) - float(want[n])) < 0.1 and e.active, "%s: żywy, czuwa, zdrowie %s (host %s)" % [n, str(e.hp) if e != null else "brak", str(want[n])])
-	# Zmiana mapy: serwer nadaje stan nowych wrogów, gdy klient na wolniejszym komputerze jeszcze ją wczytuje, a śpiący potem milczą
-	# kilka sekund (net_rest.gd).
+	# Zmiana mapy: serwer nadaje stan nowych wrogów, gdy klient na wolniejszym komputerze jeszcze ją wczytuje, a śpiący potem milczą.
 	var slow := [true]
 	_level.child_entered_tree.connect(func(_n: Node) -> void:
 		if slow[0] and _level.map_id == "z1_m2":
@@ -242,14 +257,9 @@ func _brood() -> void:
 	_me.callsign = "ack1"
 	_check(await _until(func() -> bool: return _level.map_id == "z1_m2"), "zmiana mapy")
 	_check(not slow[0], "klient wczytywał ją o 4 s dłużej niż serwer")
-	# Paczki z czasu wczytywania tu czekały w buforze, a w prawdziwej sieci część przepada. Liczy się więc stan nadany PO zgłoszeniu mapy:
-	# znacznik czasu serwera nowszy niż najświeższy, jaki klient miał, gdy ją zgłaszał.
-	for i in 5:
-		await process_frame
-	var all := get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return e.get("_live_t") != null and e.alive)
-	var newest: float = all.map(func(e: Node) -> float: return e._live_t).max()
+	var all := get_nodes_in_group("enemies").filter(func(e: Node) -> bool: return e.get("_live_t") != null and e.get("alive") != false)
 	await create_timer(0.6).timeout
-	var old := all.filter(func(e: Node) -> bool: return e._live_t < newest - 0.1).map(func(e: Node) -> String: return String(e.name))
-	_check(all.size() > 50 and old.is_empty(), "zaraz po wczytaniu mapy klient dostaje świeży stan wszystkich wrogów (%d), bez %d: %s" % [all.size(), old.size(), str(old.slice(0, 6))])
+	var old := all.filter(func(e: Node) -> bool: return e._live_t < 0.0).map(func(e: Node) -> String: return String(e.name))
+	_check(all.size() > 50 and old.is_empty(), "zaraz po wczytaniu mapy klient ma od serwera stan wszystkich wrogów i skrzyń (%d), bez %d: %s" % [all.size(), old.size(), str(old.slice(0, 6))])
 	_me.callsign = "ack2"
 	await create_timer(1.0).timeout
