@@ -136,6 +136,25 @@ func _run() -> void:
 		blinks.append(await _latency(fuse, 8))
 	fuse.free()
 	_ok(_good(blinks), "zapalnik miga w scenie (%s)" % _sum(blinks))
+	# łup po walce: szesnaście świecących znajdziek przy graczu nie gasi lampy ani latarki kolegi dalej w kadrze (limit MAX_LIGHTS)
+	var lv := get_first_node_in_group("level")
+	var was := get_nodes_in_group("pickups")
+	var mid := Vector2((_v.get("_cam_a") as Node3D).global_position.x / (1.8 / 22.0), _p.global_position.y)      # odległość liczy się od środka kadru
+	var side := signf(mid.x - _p.global_position.x + 0.01)
+	for i in 16:
+		lv.call("spawn_item", "scrap", 0, mid + Vector2(side * (30.0 + 4.0 * i), -8.0), 5)
+	var lamp: Node2D = lights.call("make_light", lights.call("radial"), 4.0, Color.WHITE, 0.6, false)
+	_p.get_parent().add_child(lamp)
+	lamp.global_position = mid + Vector2(-side * 190.0, -20.0)
+	await _frames(90)
+	var pile := get_nodes_in_group("pickups").filter(func(n: Node) -> bool: return not was.has(n) and n.get("_glow") != null)
+	var glowing := pile.filter(func(n: Node) -> bool: return _lit(n.get("_glow"))).size()
+	_ok(pile.size() == 16 and _lit(lamp), "łup w środku kadru (%d) nie gasi lampy w kadrze" % pile.size())
+	_ok(glowing >= 8, "znajdźki dalej świecą (%d)" % glowing)
+	lamp.free()
+	for n in pile:
+		n.queue_free()
+	await _frames(2)
 	var t0 := Time.get_ticks_usec()
 	for i in 200:
 		_v.call("_scan_lights")

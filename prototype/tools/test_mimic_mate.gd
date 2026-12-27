@@ -267,7 +267,10 @@ func _part_late() -> void:
 	_v.call("_drop_decoy", id)
 	_v._scan_t = 0.45
 	await _frames(3)
-	_ok(_aura_of(_dec()) != null, "światło pod nogami w 3 klatkach od powstania przebrania")
+	var dc := _dec()
+	var why := "brak przebrania" if dc == null else "światło włączone %s, moc %.3f, widoczne %s, od kamery %.0f px, świateł w widoku %d" % [
+		dc.aura.enabled, dc.aura.energy, dc.aura.is_visible_in_tree(), absf(dc.global_position.x - _v._cam_a.global_position.x / (1.8 / 22.0)), _v._lights.size()]
+	_ok(dc != null and _aura_of(dc) != null, "światło pod nogami w 3 klatkach od powstania przebrania (%s)" % why)
 	# snop: błysk oczu nie wyprzedza światła latarki
 	_v._scan_t = 0.45
 	beh._lit_t = 99.0
