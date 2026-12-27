@@ -3118,7 +3118,9 @@ func _perf_run(secs: float, col: int) -> void:
 	var kill_idx := 0                      # klatek przed wybuchem
 	var killed := Vector2i.ZERO            # zabici, wszyscy z --perfmobs
 	var kill_frames: Array[float] = []
+	var kill_cost: Array[Dictionary] = []  # `_perf_cost` na starcie, przy wybuchu i na końcu okna po nim
 	var kill_rag := -1                     # najwięcej ciał w ruchu naraz (enemy_ragdoll.gd `Space.active`; −1 — build bez licznika)
+	kill_cost.append(_perf_cost(perf_pass))
 	while Time.get_ticks_msec() < t_end:
 		await get_tree().process_frame
 		var now := Time.get_ticks_usec()
@@ -3128,12 +3130,15 @@ func _perf_run(secs: float, col: int) -> void:
 		if kill_at >= 0.0 and kill_t0 < 0 and Time.get_ticks_msec() - t_start >= int(kill_at * 1000.0):
 			kill_t0 = Time.get_ticks_msec()
 			kill_idx = times.size()
+			kill_cost.append(_perf_cost(perf_pass))
 			killed = _perf_kill()
 		elif kill_t0 >= 0 and Time.get_ticks_msec() - kill_t0 <= int(PERF_KILL_WINDOW * 1000.0):
 			kill_frames.append(times[times.size() - 1])
 			var space: Variant = v3d.get("_rag_space") if v3d != null else null
 			if space != null and (space as Object).has_method("active"):
 				kill_rag = maxi(kill_rag, int(space.call("active")))
+		elif kill_t0 >= 0 and kill_cost.size() == 2:
+			kill_cost.append(_perf_cost(perf_pass))
 		if drag and v3d != null and pf != null:
 			var dx := randf_range(-200.0, 200.0)
 			v3d.call("_drag_smear", pf.global_position + Vector2(dx, 0.0), pf.global_position + Vector2(dx + 16.0, 0.0))
@@ -3186,6 +3191,8 @@ func _perf_run(secs: float, col: int) -> void:
 			killed.x, killed.y, first, PERF_KILL_WINDOW, kill_frames.size(), k_avg, 1000.0 / maxf(k_avg, 0.001),
 			kill_frames[int(float(kill_frames.size()) * 0.95)] if not kill_frames.is_empty() else 0.0, kill_frames.back() if not kill_frames.is_empty() else 0.0,
 			b_avg, 1000.0 / maxf(b_avg, 0.001), str(kill_rag) if kill_rag >= 0 else "—"])
+		if kill_cost.size() == 3:
+			print("[PERF-KILL-COST] ms na klatkę przed → po: ", _perf_cost_diff(kill_cost))
 	times.sort()
 	var n := times.size()
 	var sum := 0.0
@@ -3217,6 +3224,24 @@ func _perf_run(secs: float, col: int) -> void:
 	if "--perfreport" in OS.get_cmdline_user_args():
 		await _perf_report(vps, v3d)
 	Audio.quit_game()
+
+## Dev (--perfkill): liczniki czasu w tej chwili (µs) — przebiegi `_process` i fizyki oraz części widoku 3D.
+func _perf_cost(perf_pass: Node) -> Dictionary:
+	var d: Dictionary = VIEW3D.stat_parts.duplicate()
+	d["_process"] = perf_pass.proc_usec
+	d["_physics"] = perf_pass.phys_usec
+	d["ragdolls"] = VIEW3D.Enemy3D.stat_rag_usec
+	d["frames"] = perf_pass.frames
+	return d
+
+## Średnie ms na klatkę przed wybuchem i po nim, od największej różnicy.
+func _perf_cost_diff(at: Array[Dictionary]) -> String:
+	var ms := func(k: String, i: int) -> float:
+		return float(int(at[i + 1].get(k, 0)) - int(at[i].get(k, 0))) / 1000.0 / float(maxi(int(at[i + 1]["frames"]) - int(at[i]["frames"]), 1))
+	var keys := at[2].keys()
+	keys.erase("frames")
+	keys.sort_custom(func(a: String, b: String) -> bool: return absf(ms.call(a, 1) - ms.call(a, 0)) > absf(ms.call(b, 1) - ms.call(b, 0)))
+	return "  ".join(keys.slice(0, 10).map(func(k: String) -> String: return "%s %.2f → %.2f" % [k, ms.call(k, 0), ms.call(k, 1)]))
 
 const PERF_KILL_WINDOW := 3.0              ## s po wybuchu --perfkill liczone osobno: upadek i zastygnięcie zwłok (ragdoll do ok. 2,7 s)
 

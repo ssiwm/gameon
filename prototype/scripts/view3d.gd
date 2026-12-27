@@ -3229,9 +3229,12 @@ const WAKE_NEAR := 20.0                  ## m od kamery: dalej kręgów nie wida
 
 ## Czy postać zostawia odciski w błocie i kręgi na wodzie: Ćma lata, gniazdo stoi, Pijawka płynie pod taflą (kręgi zdradzałyby gdzie), a Żyła
 ## ma własne rozbryzgi (VEIN_PLAN.md).
-## Rodzaj z kontraktu widoku jak w `_enemy_kind`: `nest.gd` i `boss.gd` nie mają pola `kind`.
+## Pytanie pada co klatkę dla każdego wroga na mapie, więc najpierw pole `kind`; pełny kontrakt widoku (`view_info`, ok. 10 µs) tylko dla
+## `nest.gd` i `boss.gd`, które go nie mają.
 static func _leaves_tracks(b: Node) -> bool:
-	var k = b.call("view_info").get("kind") if b.has_method("view_info") else b.get("kind")
+	var k = b.get("kind")
+	if k == null and b.has_method("view_info"):
+		k = b.call("view_info").get("kind")
 	return not str(k) in ["cma", "nest", "vein", "leech"]
 
 ## Kręgi na wodzie od nóg graczy i wrogów (kosmetyka lokalna jak `_sync_mud_prints`; wzór w `Level3D.WATER_LOOK`). Szybkość liczy się z obrazu,
