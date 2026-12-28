@@ -187,6 +187,11 @@ jobs:
           godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935 2>&1 | tee session-reset.log
           grep -a "\[SESSION-RESET\] ==== PASS" session-reset.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" session-reset.log
+      - name: Znak kierunku trafienia u hosta i klienta (test_hit_marks.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_hit_marks.gd -- --host --nobot --mission=z1_m1 --port=24949 --autoquit=300 2>&1 | tee hit_marks.log
+          grep -a "^\[HIT-MARKS\] PASS$" hit_marks.log
+          ! grep -aE "SCRIPT ERROR|Parse Error" hit_marks.log
       - name: Warstwy fizyki 2D (test_layers.gd)
         run: |
           godot --headless --path prototype -s tools/test_layers.gd 2>&1 | tee layers.log
