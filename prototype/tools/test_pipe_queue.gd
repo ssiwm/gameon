@@ -286,6 +286,20 @@ func _book(book: GDScript, warm: GDScript) -> void:
 			"sam kod ma własny wiersz, z pustą listą układów")
 	_check(b.lit_count("a") == lit and b.summary("a").ends_with("samych kodów 2"), "… i nie liczy się do limitu oświetlonych: %s" % b.summary("a"))
 	book._shared = null
+	# robiący spis: model, który gra ma już z poprzedniej mapy, trafia do spisu każdej następnej, zawsze z materiałami z pliku
+	var maker: Node = make.new()
+	maker.main = Node2D.new()
+	level.on_load = maker._loaded
+	for id: String in ["z1_m1", "z1_m2"]:
+		maker._map = id
+		maker._forget()
+		level.model_mesh("tree_pine_a")
+	level.on_load = Callable()
+	var kept: Array = ["z1_m1", "z1_m2"].map(func(id: String) -> Array: return (maker._book._maps.get(id, {}) as Dictionary).keys())
+	var own: Array = raw.slice(1).map(func(look: String) -> String: return look + book.RAW)
+	_check(not kept[0].is_empty() and kept[0] == kept[1] and kept[0].all(func(row: String) -> bool: return row in own), "model wspólny dla dwóch map stoi w spisie obu, z materiałami z pliku: %d i %d" % [kept[0].size(), kept[1].size()])
+	maker.main.free()
+	maker.free()
 
 func _surface_looks(mesh: Mesh, warm: GDScript) -> Array:
 	return range(mesh.get_surface_count()).map(func(i: int) -> String: return warm.look_one(mesh.surface_get_material(i)))

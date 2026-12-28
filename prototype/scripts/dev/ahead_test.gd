@@ -22,6 +22,8 @@ const PipeQueue := preload("res://scripts/pipe_queue.gd")
 const PipeBook := preload("res://scripts/pipe_book.gd")
 const PipeAhead := preload("res://scripts/pipe_ahead.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
+const Forest3D := preload("res://scripts/forest3d.gd")
+const Level3D := preload("res://scripts/level3d.gd")
 const LoadSlice := preload("res://scripts/load_slice.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
@@ -278,6 +280,7 @@ func _start() -> bool:
 	check("gracz i wróg bez shaderów nie wstrzymują pozostałych: stoją %s, czekają Wołek i gracz" % str(_models()),
 		on and _waits_at("warm0:wolek") and view.has_world() and not view._building and view._warm_stage == 0 and _models().size() >= 3 and not _models().has("wolek")
 		and _me().needs_model() and not view._rigs.has(_me()))
+	check("kroki budowy szły po kolei: cały las stanął przed mgłą koron z następnego", _trees_first())
 	before.append("z1_m1 warm0:player")
 	_let(before)
 	on = await _until(func() -> bool: return view._rigs.has(_me()) and view._rigs[_me()]["falls"], 60.0)
@@ -315,6 +318,13 @@ func _start() -> bool:
 	await _notice()
 	check("w misji nikt nie robi shaderów innych map %s" % str(_plan()), not _plan().any(func(id: String) -> bool: return id != "z1_m1" and id != CARDS))
 	return on
+
+## Czy krok „forest” skończył się, zanim ruszył następny („canopy_haze”): las oddaje klatki w połowie, więc bez `await` rósłby obok reszty budowy.
+func _trees_first() -> bool:
+	var meshes: Array = Forest3D.FOREST_MODELS.map(func(id: String) -> Mesh: return Level3D.model_mesh(id)[0])
+	var nodes: Array = view.world_root().get_children()
+	var trees: Array = range(nodes.size()).filter(func(i: int) -> bool: return nodes[i] is MultiMeshInstance3D and nodes[i].multimesh.mesh in meshes)
+	return not trees.is_empty() and trees[-1] < nodes.find_custom(func(n: Node) -> bool: return String(n.name).begins_with("CanopyHaze"))
 
 ## Plansza wisi, a karta nie rysuje pod nią świata.
 func _dark() -> bool:
