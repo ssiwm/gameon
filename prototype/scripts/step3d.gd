@@ -14,6 +14,8 @@ const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 const Crag3D := preload("res://scripts/crag3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const T := Level3D.T
 
 const KINDS := ["bank", "windfall", "tor", "boughs", "heat", "vein", "porch", "pole", "antenna"]
@@ -282,8 +284,7 @@ static func _mat(key: String) -> Material:
 			m = cm
 		"log_cut":                                  # przekrój piłą: słoje, ciemniejsza twardziel, pęknięcia promieniste, obrączka kory (`_cut_disc`)
 			var cm := ShaderMaterial.new()
-			var csh := Shader.new()
-			csh.code = LOG_CUT_SHADER
+			var csh := PipeWarm.shader(LOG_CUT_SHADER)
 			cm.shader = csh
 			m = cm
 		"soil":
@@ -294,8 +295,7 @@ static func _mat(key: String) -> Material:
 			m = RockMat3D.rock_material()
 			if m is ShaderMaterial:                     # granit pod gołym niebem: mech na wierzchach, spody ciemniejsze
 				var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
-				var sh := Shader.new()
-				sh.code = Level3D.with_grime(RockMat3D.rock_shader_code()).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK)
+				var sh := PipeWarm.shader(Level3D.with_grime(RockMat3D.rock_shader_code()).replace("\tALBEDO = col * COLOR.rgb;", OUTDOOR_ROCK))
 				sm.shader = sh
 				m = sm
 		"plank":                                   # deski i belki pomostów: UV ze słojami wzdłuż każdej z nich (`_wood_uv`)
@@ -346,8 +346,7 @@ static func _mat(key: String) -> Material:
 			m = Level3D.make_pbr("concrete", 0.33, Color(0.45, 0.45, 0.43), 0.95, 1.0, 1.0, false, "stone")
 		"vein", "vein_dark":                        # tkanka Żyły: ciemna, mokra, grzbiety żył z szumu i słaba, pulsująca poświata (`TISSUE_SHADER`)
 			var tm := ShaderMaterial.new()
-			var tsh := Shader.new()
-			tsh.code = TISSUE_SHADER
+			var tsh := PipeWarm.shader(TISSUE_SHADER)
 			tm.shader = tsh
 			if key == "vein":
 				tm.set_shader_parameter("base_col", Color(0.11, 0.04, 0.035))
@@ -1913,6 +1912,7 @@ static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 	_models = models                                        # głazy ze skanów (`_rock_scan`) trafiają do tych samych instancji co sosny
 	var sc := cells(rows, steps)
 	for e in steps:
+		await LoadSlice.breath()
 		var kind := String(e.get("kind", ""))
 		var ds := decks_of(rows, e)
 		match kind:
@@ -1939,6 +1939,7 @@ static func build(parent: Node3D, rows: Array, steps: Array) -> Node3D:
 			_:
 				push_warning("Step3D: nieznany rodzaj „%s”" % kind)
 	for key in sts:
+		await LoadSlice.breath()
 		var st: SurfaceTool = sts[key]
 		st.generate_tangents()
 		var mi := MeshInstance3D.new()

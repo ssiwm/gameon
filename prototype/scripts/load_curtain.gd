@@ -61,9 +61,9 @@ const LOAD_TIPS := [
 ## poradę i jest widoczny także przy wyłączonych poradach, bo bez niego pierwsze wczytanie wygląda na zawieszenie gry.
 const PREP := {
 	GfxReady.State.FIRST: ["FIRST LAUNCH",
-		"Your graphics card is preparing the game. It takes about a minute and happens only once. The picture may freeze for a few seconds."],
+		"Your graphics card is preparing the game. It takes about a minute and happens only once. The picture may stop for a moment."],
 	GfxReady.State.DRIVER: ["NEW GRAPHICS DRIVER",
-		"The card or its driver has changed, so the game is being prepared again. It takes about a minute. The picture may freeze for a few seconds."],
+		"The card or its driver has changed, so the game is being prepared again. It takes about a minute. The picture may stop for a moment."],
 }
 
 static var _last_tip := -1
@@ -89,6 +89,7 @@ var _info := {}
 var _up := false
 var _p := 0.0                         ## postęp zgłoszony (0–1, nie maleje)
 var _shown := 0.0                     ## postęp na skali (dogania `_p`)
+var _clock := 0                       ## ms: poprzednia klatka (`_process`)
 var _locked := false
 var _tween: Tween
 var _rx: Control                      ## dioda odbioru przy „CH-87”
@@ -405,11 +406,14 @@ func close(fade: bool) -> void:
 func is_up() -> bool:
 	return _up and visible
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
+	var t := Time.get_ticks_msec()                                 # z zegara: pod planszą `delta` nie nadąża za długimi klatkami (view3d.gd `_cap_physics`)
+	var dt := minf(float(t - _clock) / 1000.0, 0.25)
+	_clock = t
 	if not visible:
 		return
 	if _shown < _p:
-		_shown = minf(_p, _shown + maxf(delta, 0.0) * 1.6)        # między krokami budowy wskazówka dogania postęp
+		_shown = minf(_p, _shown + dt * 1.6)                       # między krokami budowy wskazówka dogania postęp
 		_set_dial()
 
 func _set_dial() -> void:

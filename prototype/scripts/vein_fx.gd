@@ -13,6 +13,7 @@ extends Node3D
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PX := Level3D.PX
 const FLOOR_Y := 0.03            ## m nad posadzką: tuż nad taflą wody w hali (−0,04 m i fale do 0,02 m)
 const Z_BACK := -2.02            ## m: podłoga hali od tylnej ściany…
@@ -330,8 +331,7 @@ func _node(nm: String, mesh: Mesh, mat: Material) -> MeshInstance3D:
 
 static func _shader_mat(code: String, key: String) -> ShaderMaterial:
 	if not _shaders.has(key):
-		var sh := Shader.new()
-		sh.code = code.replace("LIP_C", str(LIP))
+		var sh := PipeWarm.shader(code.replace("LIP_C", str(LIP)))
 		_shaders[key] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[key]

@@ -9,6 +9,8 @@ extends RefCounted
 ## podniesionym dołem posadzkę przyciemnia płat `under` (lampy wiszą przed plandekami, z = +1 m). Siatki zależą tylko od obrysu mebli i miejsca
 ## stanowiska, więc wszyscy gracze widzą tę samą plandekę, a kolejne wejścia do kryjówki biorą ją z pamięci.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const H := 1.08                             ## m — wierzch plandeki nad niskimi meblami (stół, ława)
 const CLEAR := 0.09                         ## m brezentu nad najwyższym punktem mebla (więcej niż zagięcia WRINKLE)
 const WRINKLE := 0.06                       ## m — zagięcia brezentu na wierzchu (szum w górę i w dół)
@@ -131,8 +133,7 @@ static func node(spans: Array, bx: Array, seed: int, layer := 1) -> Node3D:
 	un.mesh = pl
 	un.position = Vector3((float(bx[0]) + float(bx[1])) * 0.5, 0.004, (float(bx[2]) + float(bx[3])) * 0.5)
 	if _under_sh == null:
-		_under_sh = Shader.new()
-		_under_sh.code = UNDER_SHADER
+		_under_sh = PipeWarm.shader(UNDER_SHADER)
 	var sm := ShaderMaterial.new()
 	sm.shader = _under_sh
 	sm.set_shader_parameter("half_size", hs)

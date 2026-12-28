@@ -4,6 +4,8 @@ extends CanvasLayer
 ## w przestrzeni LMS, a utracona różnica (czerwień ↔ zieleń itd.) zostaje przesunięta do kanałów, które osoba rozróżnia.
 ## Wyłączone (OFF) nie dodaje przejścia, więc nic nie kosztuje.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear;
@@ -31,8 +33,7 @@ var _mat: ShaderMaterial
 
 func _ready() -> void:
 	layer = 100
-	var sh := Shader.new()
-	sh.code = SHADER
+	var sh := PipeWarm.shader(SHADER)
 	_mat = ShaderMaterial.new()
 	_mat.shader = sh
 	_rect = ColorRect.new()

@@ -11,6 +11,7 @@ extends RefCounted
 const Level3D := preload("res://scripts/level3d.gd")
 const Forest3D := preload("res://scripts/forest3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const T := Level3D.T
 
 const DEFAULTS := {
@@ -238,8 +239,7 @@ static func _add_mesh(parent: Node3D, name: String, v: PackedVector3Array, n: Pa
 
 static func _lamp(parent: Node3D, name: String, at: Vector3, size: float, col: Color, energy: float, mode: int) -> void:
 	if _lamp_sh == null:
-		_lamp_sh = Shader.new()
-		_lamp_sh.code = LAMP_SHADER
+		_lamp_sh = PipeWarm.shader(LAMP_SHADER)
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
 	var m := ShaderMaterial.new()

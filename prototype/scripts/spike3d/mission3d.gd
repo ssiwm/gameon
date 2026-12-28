@@ -373,7 +373,8 @@ func _build_forest() -> void:
 func _build_player() -> void:
 	_rig = Char3DScript.new()
 	_rig.name = "Rig"
-	add_child(_rig)                                   # Node2D pod Node3D: tylko nosiciel (SubViewport modelu jest wyłączany niżej)
+	_rig.own_picture = false
+	add_child(_rig)                                   # Node2D pod Node3D: tylko nosiciel
 	if not _rig.setup("male_scav", "m83"):
 		push_warning("spike3d: brak modelu postaci")
 		return
@@ -383,16 +384,10 @@ func _build_player() -> void:
 	# model i broń przenosimy ze świata podglądu do sceny gry; poza liczy dalej char3d.gd (`update`), światło daje scena
 	(_rig._char_node as Node).reparent(_actor, false)
 	(_rig._gun as Node).reparent(_actor, false)
-	if _rig._gun_n != null:
-		(_rig._gun_n as Node).queue_free()
-		_rig._gun_n = null
-	_rig._vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	_rig._vpn.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	if _rig._notifier != null:
 		_rig._notifier.queue_free()
 		_rig._notifier = null
 	_rig._on_screen = true
-	_rig._sprite.visible = false
 	for mi in _actor.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).layers = 1
 

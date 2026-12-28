@@ -4,6 +4,7 @@ extends RefCounted
 const Level3D := preload("res://scripts/level3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Wetland3D := preload("res://scripts/wetland3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## Materiał skały nawisów: kafle płyty (`rock_rects`) i wychodnia za nią (`cave3d.gd`) — ten sam, przekrój i bryła stykają się bez szwu.
 ## Skała jak strefy wydobycia, bez warstwy brudu (plamy jak kamuflaż na wielkich ścianach).
@@ -114,8 +115,7 @@ static func terrain_cut_material() -> Material:
 		return base
 	if _terrain_cut != null:
 		return _terrain_cut
-	var sh := Shader.new()
-	sh.code = Level3D.with_grime(TERRAIN_CUT_SHADER)
+	var sh := PipeWarm.shader(Level3D.with_grime(TERRAIN_CUT_SHADER))
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	var i := 0
@@ -163,8 +163,7 @@ static func rock_shader_code(patches := false) -> String:
 static func _two_scale(base: StandardMaterial3D, patches := false) -> ShaderMaterial:
 	var sh := _concrete_shader if patches else _rock_shader
 	if sh == null:
-		sh = Shader.new()
-		sh.code = Level3D.with_grime(rock_shader_code(patches))
+		sh = PipeWarm.shader(Level3D.with_grime(rock_shader_code(patches)))
 		if patches:
 			_concrete_shader = sh
 		else:

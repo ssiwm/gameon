@@ -909,6 +909,14 @@ func _on_quit() -> void:
 func _solo() -> bool:
 	return multiplayer.get_peers().is_empty()
 
+## Plansza wczytywania zasłania cały ekran (także klatki, w których main.gd dopiero na nią czeka).
+func under_curtain() -> bool:
+	var main := get_tree().current_scene
+	if main == null:
+		return false
+	var v3d := main.get_node_or_null("View3D")
+	return bool(main.get("_curtain_wait")) or (v3d != null and v3d.curtain_up())
+
 ## Nagłówek: tytuł mapy i czas misji (z węzłów sceny) albo „Changes are saved automatically.” przed grą.
 func _mission_line() -> String:
 	var lvl := get_tree().get_first_node_in_group("level")
@@ -1032,6 +1040,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if not event.is_action_pressed("pause"):
+		return
+	if not _open and under_curtain():
+		get_viewport().set_input_as_handled()       # menu otworzyłoby się pod planszą: niewidoczne, a z grą solo stanęłoby i wczytywanie
 		return
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.name == "ChatEdit":

@@ -7,6 +7,8 @@ extends Node3D
 ##  - mokry ślad na brzegach po fali, woda wylewająca się na brzeg, gdy uderzy tam drugi punkt zasadzki, i korona wody przy wynurzeniu.
 ## Stan przychodzi z `leech.gd` (`fx_state`, `surge_level`), węzeł prowadzi `view3d.gd` (`_sync_leech_fx`).
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const PX := 1.8 / 22.0                   ## m na piksel świata (jak Level3D.PX)
 const LAYER_WORLD := 1                   ## warstwy jak w view3d.gd
 const LAYER_ACTORS := 2
@@ -628,8 +630,7 @@ func setup(common: String, water: String, pool: Array, x0: float, x1: float, flo
 		_crowns.append([mi, CROWN_LIFE, CROWN_LIFE])
 
 func _part(nm: String, mesh: Mesh, kind: String, common: String, water: String, prio: int) -> MeshInstance3D:
-	var sh := Shader.new()
-	sh.code = tide_code(kind, common, water)
+	var sh := PipeWarm.shader(tide_code(kind, common, water))
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.render_priority = prio

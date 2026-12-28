@@ -1,0 +1,44 @@
+extends RefCounted
+## Shadery na zapas: dopóki gracz stoi w menu albo w kryjówce, kolejka (pipe_queue.gd) robi w tle te, których zażądają następne mapy
+## (pipe_book.gd). Przy pierwszym uruchomieniu gracz i tak wybiera wtedy postać i ustawia jasność, a każda sekunda menu skraca pierwszą
+## planszę: 1.1 po 30 s w menu wczytuje się w 20 s zamiast 41, po ok. 45 s jak na gotowej karcie (i9-11900KF, RTX 3080). Woła view3d.gd,
+## gdy żadna mapa się nie wczytuje.
+
+const PipeQueue := preload("res://scripts/pipe_queue.gd")
+const PipeBook := preload("res://scripts/pipe_book.gd")
+const PipeLooks := preload("res://scripts/pipe_looks.gd")
+const MenuForest := preload("res://scripts/menu_forest.gd")
+
+const EVERY := 0.5                               ## s: co tyle sprawdza, czy gracz nie zmienił planu
+
+static var _maps := []                           ## dla jakiej kolejności map już zamówiono
+static var _t := 0.0
+
+## Co klatkę w menu i w kryjówce. `main` — main.gd.
+static func tick(main: Node, delta: float) -> void:
+	_t -= delta
+	if _t > 0.0 or not PipeQueue.works():
+		return
+	_t = EVERY
+	if not NoiseMgr.has_network() and MenuForest.pending():
+		return                                        # las w menu ma pierwszeństwo: gracz właśnie na niego patrzy
+	var maps: Array = main.next_maps()
+	if maps == _maps:
+		return
+	_maps = maps
+	PipeQueue.feed(orders(maps), true)
+	if NoiseMgr.has_network():
+		PipeQueue.feed(PipeLooks.after_curtain(main.level), true)      # karty tej kryjówki dalej przed cudzymi mapami
+
+## Plansza wchodzi: shadery innych map nie kompilują się w trakcie misji. Menu i kryjówka zamówią resztę od nowa.
+static func pause() -> void:
+	_maps = []
+	PipeQueue.drop()
+
+## Wszystko, czego zażądają `maps`, w ich kolejności: pod planszą i po niej.
+static func orders(maps: Array) -> Array:
+	var out := []
+	for id: String in maps:
+		out.append_array(PipeBook.list(id))
+		out.append_array(PipeBook.later(id))
+	return out

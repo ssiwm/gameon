@@ -18,6 +18,7 @@ signal ready_to_show
 const L3D := preload("res://scripts/level3d.gd")
 const Forest3D := preload("res://scripts/forest3d.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")   ## materiały stali, drewna i lakieru (`material`)
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const W3D := "res://art/world3d/"
 const TREES := ["tree_pine_a", "tree_pine_b", "tree_pine_c", "tree_spruce_a", "tree_spruce_b", "tree_spruce_c"]
 const YOUNG := ["tree_spruce_young_a", "tree_spruce_young_b", "tree_spruce_young_c"]
@@ -222,6 +223,10 @@ static func shared(tree: SceneTree) -> SubViewport:
 static func supported() -> bool:
 	return DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() != "gl_compatibility" \
 			and not "--menu2d" in OS.get_cmdline_user_args()
+
+## Czy las dopiero powstaje albo właśnie wchodzi na ekran w miejsce stałego kadru (pipe_ahead.gd czeka z pracą w tle).
+static func pending() -> bool:
+	return supported() and not (is_instance_valid(_shared) and (_shared.shown or _shared._stage >= BUILT and _shared._users == 0))
 
 func _init() -> void:
 	own_world_3d = true
@@ -783,9 +788,8 @@ func _menu_mesh(mesh: Mesh, model: String) -> Mesh:
 		if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
 			var sm := (m as ShaderMaterial).duplicate() as ShaderMaterial
 			if _dark_sh == null:
-				_dark_sh = Shader.new()
-				_dark_sh.code = (m as ShaderMaterial).shader.code.replace("BACKLIGHT = vec3(0.55, 0.62, 0.5);", "BACKLIGHT = vec3(%.3f);" % BACKLIT) \
-						.replace("texture(tex, UV)", "texture(tex, UV, %.2f)" % NEEDLE_BIAS)
+				_dark_sh = PipeWarm.shader((m as ShaderMaterial).shader.code.replace("BACKLIGHT = vec3(0.55, 0.62, 0.5);", "BACKLIGHT = vec3(%.3f);" % BACKLIT) \
+						.replace("texture(tex, UV)", "texture(tex, UV, %.2f)" % NEEDLE_BIAS))
 			sm.shader = _dark_sh
 			sm.set_shader_parameter("scissor", NEEDLE_CUT)
 			dup.surface_set_material(si, sm)
@@ -800,8 +804,7 @@ func _build_fog() -> void:
 	fv.size = Vector3(160, 30, 220)
 	fv.position = Vector3(0, 6, -90)
 	_fog_mat = ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = FOG_SHADER
+	var sh := PipeWarm.shader(FOG_SHADER)
 	_fog_mat.shader = sh
 	_fog_mat.set_shader_parameter("cam", CAM_POS)
 	_fog_mat.set_shader_parameter("hut", STATION)
@@ -966,8 +969,7 @@ func _build_ground() -> void:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _ground_arrays)
 	_ground_arrays = []
 	var mat := ShaderMaterial.new()
-	mat.shader = Shader.new()
-	mat.shader.code = GROUND_SHADER
+	mat.shader = PipeWarm.shader(GROUND_SHADER)
 	for t in ["litter", "moss"]:
 		mat.set_shader_parameter(t, load(W3D + "menu/mk_%s_albedo.jpg" % t))
 		mat.set_shader_parameter(t + "_n", load(W3D + "menu/mk_%s_normal.jpg" % t))
@@ -1004,8 +1006,7 @@ func _make_mat(key: String) -> Material:
 	match key:
 		"fern":
 			var f := ShaderMaterial.new()
-			f.shader = Shader.new()
-			f.shader.code = FERN_SHADER
+			f.shader = PipeWarm.shader(FERN_SHADER)
 			f.set_shader_parameter("alb", load(W3D + "menu/mk_fern_albedo.png"))
 			f.set_shader_parameter("nrm", load(W3D + "menu/mk_fern_normal.jpg"))
 			return f

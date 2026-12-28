@@ -6,6 +6,8 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Liquid3D := preload("res://scripts/liquid3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Wetland3D := preload("res://scripts/wetland3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 
 ## Test (`tools/test_niches.gd`): przy `forest_probe` `build_forest` zapisuje podstawy wszystkich drzew po filtrze wnęk — w trybie headless
 ## MultiMesh nie przechowuje przekształceń egzemplarzy, więc test nie odczyta ich ze sceny.
@@ -309,7 +311,7 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	parent.add_child(edge)
 	set_hills(rows)
 	for i in hills.size():
-		var hm := hill_mesh(hills[i], false, func(x: float, d: float) -> float: return forest_ground_y(ft, x, d + Level3D.DEPTH_BACK))
+		var hm: ArrayMesh = await hill_mesh(hills[i], false, func(x: float, d: float) -> float: return forest_ground_y(ft, x, d + Level3D.DEPTH_BACK))
 		if hm == null:
 			continue
 		var hmi := MeshInstance3D.new()
@@ -482,6 +484,7 @@ static func hill_mesh(hl: Dictionary, front: bool, gy: Callable) -> ArrayMesh:
 	var ys := PackedFloat32Array()
 	ys.resize(nx * nd)
 	for j in nd:
+		await LoadSlice.breath()
 		for i in nx:
 			var x := xs[i]
 			var y: float = gy.call(x, ds[j])
@@ -489,6 +492,7 @@ static func hill_mesh(hl: Dictionary, front: bool, gy: Callable) -> ArrayMesh:
 				return null
 			ys[j * nx + i] = y - 0.03 * (1.0 - smoothstep(0.0, 0.08, hill_h(x, ds[j], front)))
 	for j in nd:
+		await LoadSlice.breath()
 		for i in nx:
 			var x := xs[i]
 			var e := 0.2
@@ -791,8 +795,7 @@ static var _wind := Vector2(0.5, 0.0)              ## ostatnie (amp, lean) — n
 
 static func _wind_mat(tex: Texture2D, tint: Color, unit_h: float, radial: float, scissor: float) -> ShaderMaterial:
 	if _wind_sh == null:
-		_wind_sh = Shader.new()
-		_wind_sh.code = WIND_SHADER
+		_wind_sh = PipeWarm.shader(WIND_SHADER)
 	var m := ShaderMaterial.new()
 	m.shader = _wind_sh
 	m.set_shader_parameter("tex", tex)
@@ -991,8 +994,7 @@ static func undergrowth_cards(parent: Node3D, xf: Dictionary, prefix: String, rn
 	arr[Mesh.ARRAY_INDEX] = idx
 	var card := ArrayMesh.new()
 	card.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var sh := Shader.new()
-	sh.code = UNDERGROWTH_SHADER
+	var sh := PipeWarm.shader(UNDERGROWTH_SHADER)
 	for k in xf:
 		var list: Array = xf[k]
 		if list.is_empty() or not ResourceLoader.exists(FOREST_DIR + k + ".png"):
@@ -1105,8 +1107,7 @@ static func build_front_edge(parent: Node3D, rows: Array) -> void:
 		var m := ArrayMesh.new()
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		meshes[kind[0]] = m
-	var sh := Shader.new()
-	sh.code = UNDERGROWTH_SHADER
+	var sh := PipeWarm.shader(UNDERGROWTH_SHADER)
 	for k in xf:
 		var list: Array = xf[k]
 		if list.is_empty() or not ResourceLoader.exists(FOREST_DIR + k + ".png"):

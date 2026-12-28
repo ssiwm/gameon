@@ -16,6 +16,7 @@ extends Node
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PipeQueue := preload("res://scripts/pipe_queue.gd")
 const PipeLooks := preload("res://scripts/pipe_looks.gd")
+const PipeBook := preload("res://scripts/pipe_book.gd")
 const PER_FRAME := 600                           ## tyle stojących już węzłów sprawdza w klatce (materiał i wygaszenie zmieniają się w grze)
 const QUICK := ["shading_mode", "transparency", "blend_mode", "cull_mode", "depth_draw_mode", "no_depth_test", "emission_enabled", "billboard_mode",
 	"vertex_color_use_as_albedo", "rim_enabled", "grow", "proximity_fade_enabled", "distance_fade_mode", "detail_enabled", "normal_enabled"]     ## przełączniki, które gra zmienia w locie: tani test, czy zapamiętany wygląd jest aktualny
@@ -39,6 +40,7 @@ var _under := true                               ## plansza w poprzedniej klatce
 func _ready() -> void:
 	process_priority = 4096                       # po wszystkich: materiały nowych węzłów są już przypisane
 	PipeQueue.forced = true
+	PipeBook._shared = PipeBook.new()             # spis map zamówiłby pod planszą to, czego brakuje w pipe_looks.gd
 	get_tree().node_added.connect(_added)
 	_scan(get_tree().root)
 
@@ -142,6 +144,8 @@ func _look(m: Material, under: bool, n: Node) -> String:
 	if not had.is_empty() and had[1] == quick:
 		return had[0]
 	var k := PipeWarm.look_one(m)
+	if _leaving(n):
+		return k
 	_looks[id] = [k, quick]
 	if m is BaseMaterial3D:
 		var refs: Array = _alive.get_or_add(k, [])
@@ -154,7 +158,7 @@ func _look(m: Material, under: bool, n: Node) -> String:
 
 func _seen(look: String, m: Material, fade: bool, n: Node, under: bool) -> void:
 	var key := look + (" ~" if fade else "")
-	if _known.has(key):
+	if _known.has(key) or _leaving(n):
 		return
 	_known[key] = true
 	var copy := false
@@ -167,6 +171,15 @@ func _seen(look: String, m: Material, fade: bool, n: Node, under: bool) -> void:
 			return
 	if not under and not PipeQueue.ordered(look, fade) and not _ordered_node(look):
 		_note("kopia" if copy else "nowy", key, n)
+
+## Węzeł znika z końcem klatki, zanim karta go narysuje. Stary model postaci po zmianie stroju wraca na tę chwilę do surowych materiałów z pliku
+## (char3d.gd `_clear_surface_overrides`), a strażnik trafiał na niego raz na kilka przebiegów `--contacttest` i zgłaszał zacięcie, którego nie ma.
+static func _leaving(n: Node) -> bool:
+	while n != null:
+		if n.is_queued_for_deletion():
+			return true
+		n = n.get_parent()
+	return false
 
 ## Czy kolejka dostała ten napis jako gotowy węzeł (funkcja w pipe_looks.gd).
 func _ordered_node(look: String) -> bool:

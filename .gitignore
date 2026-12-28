@@ -10,6 +10,8 @@ __pycache__/
 build/
 # skrót commita dla builda (tools/export_build.sh) — pakowany do eksportu, nie do repo
 prototype/build_stamp.txt
+# spis shaderów wszystkich map (scripts/pipe_book.gd) — robi go export_build.sh tuż przed eksportem
+prototype/pipe_book.json
 
 # źródła materiałów świata 3D: skany CC0 pobierane z ambientCG (tools/world_pbr_import.py) i wyniki generatorów — wynik trafia do prototype/art/world3d
 art_src/world_pbr/

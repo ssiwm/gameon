@@ -3,6 +3,8 @@ extends RefCounted
 ## Widać je tylko w świetle sceny, z każdej strony tak samo: snop latarki biegnie wzdłuż ekranu, więc zwykła kartka przodem do kamery
 ## zostawałaby w nim czarna. Po jednej siatce i jednym materiale na rodzaj (view3d.gd `_burst_mesh`), rozgrzewane pod planszą wczytywania.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const KINDS := ["moth_scale", "moth_scrap", "moth_haze"]
 const DOT := "shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled;
@@ -63,8 +65,7 @@ void light() {
 
 static func mesh(kind: String, billboard: String) -> QuadMesh:
 	var m := ShaderMaterial.new()
-	m.shader = Shader.new()
-	m.shader.code = SCRAP if kind == "moth_scrap" else DOT.replace("//BILLBOARD", billboard)
+	m.shader = PipeWarm.shader(SCRAP if kind == "moth_scrap" else DOT.replace("//BILLBOARD", billboard))
 	if kind != "moth_scrap":
 		m.set_shader_parameter("glint", 1.0 if kind == "moth_scale" else 0.0)
 	var q := QuadMesh.new()

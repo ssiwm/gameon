@@ -17,6 +17,8 @@ const Liquid3D := preload("res://scripts/liquid3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const T := Level3D.T
 
 const DIR := "res://art/world3d/rockskin/"
@@ -344,6 +346,7 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 	for a: Dictionary in list:
 		cut.append_array(holes(a, niches))
 	for j in list.size():
+		await LoadSlice.breath()
 		var a: Dictionary = list[j]
 		var tex := ImageTexture.create_from_image(area_map(rows, a, crates, niches, rock, paint))
 		var mx := float(int(a["c0"]) - PAD) * T
@@ -354,6 +357,7 @@ static func build(root: Node3D, rows: Array, front: Array, niches: Array) -> voi
 		var x1 := float(int(a["c1"]) + 1) * T + OPEN_OUT + OPEN_WOB
 		var mats := {}
 		for i in range(floori(x0 / MOD), floori(x1 / MOD) + 1):
+			await LoadSlice.breath()
 			var n := 0
 			while tier_span(n).x < _height(a, float(i) * MOD, float(i + 1) * MOD) or n == 0:
 				var t := tier(n)
@@ -387,6 +391,7 @@ static func _used(a: Dictionary, q: Rect2) -> bool:
 ## Grafiti na skale: miejsca i losowanie jak na płaskiej ścianie (`Decal3D.build_decals` przed skałą zapisuje je w `skin_decals`).
 static func build_graffiti(root: Node3D) -> void:
 	for d: Array in Level3D.skin_decals:
+		await LoadSlice.breath()                                # pierwszy raz na uruchomienie: napis z karty, rozpakowany i zmniejszony
 		var n := _graffiti(String(d[0]), d[1])
 		root.add_child(n)
 		d.append(n)                                             # dla zmiany języka (`relocalize`)
@@ -716,8 +721,7 @@ static func _beyond(p: Vector3, q: Rect2, e: int) -> float:
 
 static func _material(key: String, area: Texture2D, rect: Vector4) -> ShaderMaterial:
 	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
+		_shader = PipeWarm.shader(SHADER)
 	var m := ShaderMaterial.new()
 	m.shader = _shader
 	m.set_shader_parameter("alb_tex", load(DIR + "rs_%s_albedo.jpg" % key))

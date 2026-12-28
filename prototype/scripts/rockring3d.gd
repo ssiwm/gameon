@@ -20,6 +20,8 @@ const Level3D := preload("res://scripts/level3d.gd")
 const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const T := Level3D.T
 const DIR := Rockskin3D.DIR
 const COLS := Rockskin3D.COLS
@@ -285,7 +287,7 @@ static func build_fall(root: Node3D, segs: Array[Dictionary]) -> void:
 	var top := Node3D.new()
 	top.name = "RockFall"
 	root.add_child(top)
-	build_segs(top, segs)
+	await build_segs(top, segs)
 
 ## Łańcuchy krawędzi tego samego materiału: strop z bokami albo sama podłoga. `ph` — przesunięcie wzoru (m), jak w `Rockskin3D.areas`.
 ## `lips` — komórki obszarów, przy których podłodze są krawędzie szybów i włazów (`_lip`, tylko w `segments`). `lead` — krawędzie boków szybów (`shaft_cells`): łańcuch, który się od nich
@@ -484,7 +486,7 @@ static func _minus(b: Rect2, q: Rect2) -> Array[Rect2]:
 static func build(root: Node3D, rows: Array, front: Array) -> void:
 	if not on():
 		return
-	build_segs(root, segments(rows, front))
+	await build_segs(root, segments(rows, front))
 
 ## Moduły odcinków `segs` pod `root`.
 static func build_segs(root: Node3D, segs: Array[Dictionary]) -> void:
@@ -500,6 +502,7 @@ static func build_segs(root: Node3D, segs: Array[Dictionary]) -> void:
 		var bas := _basis(int(g["side"]))
 		var track: bool = g["mat"] == "T"
 		for i in range(floori((s0 - _over(int(g["e0"]))) / MOD), floori((s1 + _over(int(g["e1"]))) / MOD) + 1):
+			await LoadSlice.breath()
 			var key := strip + "_" + String(COLS[posmod(i, COLS.size())])
 			var part := parts(key)
 			if part.is_empty():
@@ -545,6 +548,7 @@ static func build_segs(root: Node3D, segs: Array[Dictionary]) -> void:
 				caps[at] = [PackedVector3Array(), PackedVector3Array(), PackedInt32Array()]
 			_cap(caps[at], part, xf, seg, float(CUT[strip]) * (-1.0 if int(g["side"]) == Side.FLOOR else 1.0))
 	for at: Vector3i in caps:
+		await LoadSlice.breath()
 		if not (caps[at][2] as PackedInt32Array).is_empty():
 			_cap_node(root, _cap_mesh(caps[at]), tile["C" if at.z == 1 else "R"], Transform3D.IDENTITY, "%d_%d_%d" % [at.x, at.y, at.z])
 
@@ -738,13 +742,11 @@ static func _steps_code() -> String:
 ## Materiał modułu z wypalonymi teksturami (także tor `track3d.gd` i posadzki `floor3d.gd`).
 static func material(key: String, strip: String, ends: bool) -> ShaderMaterial:
 	if not _shaders.has(ends):
-		var sh := Shader.new()
-		sh.code = SHADER.replace("//ENDS", "#define ENDS" if ends else "").replace("MITRE_C", str(MITRE))\
+		_shaders[ends] = PipeWarm.shader(SHADER.replace("//ENDS", "#define ENDS" if ends else "").replace("MITRE_C", str(MITRE))\
 				.replace("RAG_C", str(RAG)).replace("THROUGH_C", str(THROUGH)).replace("OVER_C", str(SEAM_OVER)) \
 				.replace("WALK_Z", "vec4(%.2f, %.2f, %.2f, %.2f)" % [WALK_Z.x, WALK_Z.y, WALK_Z.z, WALK_Z.w]).replace("PHASE_0", str(PHASE[0])).replace("PHASE_1", str(PHASE[1])).replace("//STEPS", _steps_code()) \
 				.replace("DECKX_C", "vec2(%.4f, %.4f)" % [DECK_HH + DECK_X.x, DECK_HH + DECK_X.y]).replace("DECKZ_C", "vec2(%.4f, %.4f)" % [DECK_Z.x, DECK_Z.y]) \
-				.replace("DECKFLAT_C", "%.4f" % DECK_FLAT).replace("FLAPZ_C", "vec2(%.4f, %.4f)" % [FLAP_Z.x, FLAP_Z.y])
-		_shaders[ends] = sh
+				.replace("DECKFLAT_C", "%.4f" % DECK_FLAT).replace("FLAPZ_C", "vec2(%.4f, %.4f)" % [FLAP_Z.x, FLAP_Z.y]))
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[ends]
 	m.set_shader_parameter("alb_tex", load(DIR + "rs_%s_albedo.jpg" % key))

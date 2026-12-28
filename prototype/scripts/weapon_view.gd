@@ -277,8 +277,7 @@ func update(delta: float, tint: Color, facing: float, squash_y: float) -> void:
 	_flash_t = maxf(0.0, _flash_t - delta)
 	_hit_t = maxf(0.0, _hit_t - delta)
 	_spark_t = maxf(0.0, _spark_t - delta)
-	# właściciel zna prawdziwy czas dobycia (broń mocy dobywa się szybciej), u zdalnych wynika z broni i zestawu
-	if _draw.step(player, ctrl.state_t if ctrl.is_owner() else Draw.secs_of(player.kit, d, ctrl.mastery_mult(d.id)), delta):
+	if _draw.step(player, _draw_secs(d), delta):
 		_draw_anim = 1.0
 	else:
 		_draw_anim = maxf(0.0, _draw_anim - delta / _draw.secs)
@@ -308,6 +307,16 @@ func update(delta: float, tint: Color, facing: float, squash_y: float) -> void:
 	_update_continuous(d, delta)
 	_fx.queue_redraw()
 
+## Czas dobycia: właściciel zna prawdziwy (broń mocy dobywa się szybciej), u zdalnych wynika z broni i zestawu.
+func _draw_secs(d: WeaponDef) -> float:
+	return ctrl.state_t if ctrl.is_owner() else Draw.secs_of(player.kit, d, ctrl.mastery_mult(d.id))
+
+## Nowy model postaci (player.gd `build_model`) od razu z bronią w dłoniach, na plecach i w kaburze, zanim policzy pierwszą pozę.
+func dress() -> void:
+	var d := Weapons.def(player.weapon)
+	_draw.step(player, _draw_secs(d), 0.0)
+	_update_gun(d)
+
 func muzzle_local(d: WeaponDef) -> Vector2:
 	if player.c3d != null:
 		return player.c3d.muzzle_px           # broń 3D (spike): wylot z modelu, nie z przesunięcia sprite'a
@@ -322,6 +331,11 @@ func _update_gun(d: WeaponDef) -> void:
 		_update_gun3d(d)
 		return
 	if not _sheet_ok or _gun == null:
+		return
+	if player.needs_model():
+		_gun.visible = false                                       # broń przyjdzie razem z modelem
+		if _glow != null:
+			_glow.visible = false
 		return
 	var swinging := _swing_t >= 0.0
 	var wd := Weapons.def(_swing_w) if swinging else d

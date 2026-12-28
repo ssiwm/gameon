@@ -73,6 +73,7 @@ func _make(p: Node) -> Dictionary:
 	var c3 = Char3D.new()
 	c3.name = "RangeOther_" + String(p.name)
 	c3.visible = false
+	c3.own_picture = false
 	view.add_child(c3)
 	if not c3.setup(look):
 		c3.queue_free()
@@ -81,10 +82,6 @@ func _make(p: Node) -> Dictionary:
 		c3.set_palette(int(src._palette))
 		c3.set_face(int(src._face_id))
 		c3.set_accessories(int(src._head_acc), int(src._back_acc))
-	for vp in [c3._vp, c3._vpn]:
-		if vp != null:
-			(vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
-	c3._sprite.visible = false
 	var actor := Node3D.new()
 	actor.name = "Other_" + String(p.name)
 	add_child(actor)
@@ -107,21 +104,14 @@ func _adopt(o: Dictionary) -> void:
 	if model != null and is_instance_valid(model) and (model as Node).get_parent() != actor:
 		(model as Node).reparent(actor, false)
 		for mi in (model as Node).find_children("*", "MeshInstance3D", true, false):
-			if (mi as MeshInstance3D).layers == 2:
-				(mi as MeshInstance3D).visible = false          # kopie z przebiegu normalnych sprite'a 2D
-			else:
-				(mi as MeshInstance3D).layers |= LAYER
+			(mi as MeshInstance3D).layers |= LAYER
 	for slot: String in Char3D.RIG_SLOTS:
 		var part = c3.get("_" + slot)
 		if part == null or not is_instance_valid(part) or (part as Node).get_parent() == actor:
 			continue
 		(part as Node).reparent(actor, false)
 		for mi in (part as Node).find_children("*", "MeshInstance3D", true, false) + ([part] if part is MeshInstance3D else []):
-			if (mi as MeshInstance3D).layers != 2:
-				(mi as MeshInstance3D).layers |= LAYER
-		var twin = c3.get("_" + slot + "_n")                    # kopia dla przebiegu normalnych (tylko broń i kilof)
-		if twin != null and is_instance_valid(twin):
-			(twin as Node3D).visible = false
+			(mi as MeshInstance3D).layers |= LAYER
 
 func _drive(p: Node, o: Dictionary, delta: float) -> void:
 	var c3 = o["c3"]

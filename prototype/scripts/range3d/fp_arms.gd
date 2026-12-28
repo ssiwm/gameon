@@ -36,6 +36,7 @@ func setup(host: Node, char_name: String, palette := 0) -> bool:
 	c3 = Char3D.new()
 	c3.name = "FpArmsRig"
 	c3.visible = false
+	c3.own_picture = false
 	host.add_child(c3)
 	if not c3.setup(char_name):
 		c3.queue_free()
@@ -44,17 +45,13 @@ func setup(host: Node, char_name: String, palette := 0) -> bool:
 	c3.set_palette(palette)
 	if c3._clips != null:
 		(c3._clips as AnimationTree).active = false             # pozę daje tylko IK poniżej
-	for vp in [c3._vp, c3._vpn]:
-		if vp != null:
-			(vp as SubViewport).render_target_update_mode = SubViewport.UPDATE_DISABLED
-	c3._sprite.visible = false
 	_model = c3._char_node
 	_model.reparent(self, false)
 	var sk: Skeleton3D = c3._sk
 	for mi in find_children("*", "MeshInstance3D", true, false):
 		var m := mi as MeshInstance3D
-		if m.layers == 2 or m.skin == null:
-			m.visible = false                                      # kopie przebiegu normalnych sprite'a 2D, sztywne dodatki (głowa, sprzęt)
+		if m.skin == null:
+			m.visible = false                                      # sztywne dodatki (głowa, sprzęt)
 		else:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_arms_only(m, sk)

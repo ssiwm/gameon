@@ -3,6 +3,8 @@ extends CanvasLayer
 ## (NoiseMgr.level) — oraz ostrzeżenie o stanie lokalnego gracza: przy niskim życiu obraz traci kolor, rogi czerwienieją i pulsują w rytmie tętna.
 ## Warstwa leży nad światem, pod HUD-em (UI), więc interfejs zostaje ostry. Jedno przejście shadera po całym ekranie; wyłącza je `--nofx`.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -73,8 +75,7 @@ var _dev_noise := -1.0               ## dev: --shotnoise=N (jak w hud.gd) — zr
 
 func _ready() -> void:
 	layer = 1
-	var sh := Shader.new()
-	sh.code = SHADER
+	var sh := PipeWarm.shader(SHADER)
 	_mat = ShaderMaterial.new()
 	_mat.shader = sh
 	_rect = ColorRect.new()

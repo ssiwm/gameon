@@ -5,6 +5,7 @@ extends RefCounted
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## Wnęki w tylnej ścianie (`niches3d.gd`, NICHES z danych mapy): kafle otworów (bez płyt ściany tła, pilastrów i dekali) i prostokąty x–z,
 ## w których las nie stawia drzew. Ustawia widok przed budową (`set_niches`, krok „level”); pusta lista = mapa bez wnęk.
@@ -528,8 +529,7 @@ static var _rail_shader: Shader
 ## zasłoniętych bryłami świata (`RAIL_SHADER`).
 static func rail_material() -> ShaderMaterial:
 	if _rail_shader == null:
-		_rail_shader = Shader.new()
-		_rail_shader.code = RAIL_SHADER
+		_rail_shader = PipeWarm.shader(RAIL_SHADER)
 	var m := ShaderMaterial.new()
 	m.shader = _rail_shader
 	var ap := Level3D.PBR_DIR + "metal_albedo.png"
