@@ -7,6 +7,7 @@ const Char3D := preload("res://scripts/char3d.gd")
 const Combat := preload("res://scripts/combat.gd")
 const DigMats := preload("res://scripts/dig_materials.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 
 var main: MAIN
@@ -485,7 +486,8 @@ func _hit_net_print(tag: String, p: Node2D) -> void:
 ## SMOOTH_PLAYER_WINDOW s ruchu bez przycięcia (jak u wroga: przerwa w paczkach albo klatka > SMOOTH_ENEMY_HITCH zaczyna okno od nowa)
 ## zapisuje co klatkę pozycję postaci hosta z sieci i widoczną, potem wypisuje: w jakiej części klatek ruchu obraz się przesunął (`moved`),
 ## 95. centyl prędkości obrazu (`p95`, skok co paczkę daje setki px/s), średnie opóźnienie obrazu za pozycją z sieci (`lag`, px) i to samo
-## dla pozycji z sieci (`raw_*`, dla porównania). Host sprawdza, że jego postać nie ma przesunięcia widoku.
+## dla pozycji z sieci (`raw_*`, dla porównania). Host sprawdza, że jego postać odstaje w obrazie od symulacji najwyżej
+## o krok fizyki (smooth_pos.gd), a nie o opóźnienie sieci.
 ## `--smoothnet=ride` (z1_m2): host jedzie drezyną i pompuje — patrz `_smooth_net_ride`; `--smoothnet=enemy`: wróg — `_smooth_net_enemy`.
 func _smooth_net_step(mode := "") -> void:
 	var server := false
@@ -515,6 +517,7 @@ func _smooth_net_step(mode := "") -> void:
 	if server:
 		await get_tree().create_timer(2.0).timeout              # klient wczytuje mapę i dostaje pierwsze paczki
 		var off_max := 0.0
+		var step_max := 0.0
 		for k in 8:
 			Input.action_press("move_right" if k % 2 == 0 else "move_left")
 			if k == 1:
@@ -523,8 +526,9 @@ func _smooth_net_step(mode := "") -> void:
 			while Time.get_ticks_msec() < t_end:
 				await get_tree().process_frame
 				off_max = maxf(off_max, (p.get("view_offset") as Vector2).length())
+				step_max = maxf(step_max, (p.get("velocity") as Vector2).length() / Engine.physics_ticks_per_second)
 			Input.action_release("move_right" if k % 2 == 0 else "move_left")
-		print("[SMOOTH-NET] host own_offset=%.2f" % off_max)
+		print("[SMOOTH-NET] host ok=%s own_offset=%.2f step=%.2f" % [str(off_max <= step_max + 0.05), off_max, step_max])
 		return
 	for _i in 80:                                               # host rusza
 		if absf(float(p.get("velocity").x)) > 50.0:
@@ -769,7 +773,7 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 		return
 	p.set("_net_buf", [[0.0, car.global_position + Vector2(dx - 6.36, -8.0), dx]])
 	p.set("_net_vf", -1)
-	var deck_error := absf((p.call("view_pos") as Vector2).x - car.global_position.x - dx)
+	var deck_error := absf((p.call("view_pos") as Vector2).x - SmoothPos.of(car).x - dx)
 	p.set("_net_buf", saved)
 	p.set("_net_vf", -1)
 	if deck_error > 0.01:
@@ -796,7 +800,7 @@ func _smooth_net_ride(p: Node2D, server: bool) -> void:
 		car_prev = cx
 		if float(car.speed) < 40.0:
 			continue
-		var r := (p.call("view_pos") as Vector2).x - cx
+		var r := (p.call("view_pos") as Vector2).x - SmoothPos.of(car).x      # względem pokładu, który widać (między krokami fizyki)
 		rel += r
 		if p.global_position.x != raw_prev:                    # świeża paczka: miejsce na pokładzie u właściciela (player.gd `ride_dx`)
 			raw_prev = p.global_position.x

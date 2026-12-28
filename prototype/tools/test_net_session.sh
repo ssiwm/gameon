@@ -22,7 +22,7 @@
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
 # 14. Płynny obraz zdalnego gracza: synchronizator podmienia pozycję co paczkę, obraz idzie z bufora stanów (player.gd view_pos) — u klienta
-#     ruch postaci hosta widać w prawie każdej klatce, bez skoków, także po celowym przycięciu hosta na 0,7 s; u hosta jego postać bez przesunięcia widoku; kolega na jadącej drezynie
+#     ruch postaci hosta widać w prawie każdej klatce, bez skoków, także po celowym przycięciu hosta na 0,7 s; u hosta jego postać odstaje od symulacji najwyżej o krok fizyki (smooth_pos.gd); kolega na jadącej drezynie
 #     (1.2) stoi na pokładzie tam, gdzie u nadawcy, a nie za nim.
 # 7. Ładowarka (BATTERY_PLAN.md B3): klient przy ładowarce B1 ładuje się u siebie, serwer widzi, że ładowarka pracuje.
 # 8. Zniszczenia (DESTRUCTION_PLAN.md D0–D3): rany ściany, deski ostrzelane kulami (HP i przestrzeliny, SHOOT_DESTRUCTION_PLAN.md S1), rozbicie,
@@ -352,7 +352,8 @@ grep -a -q "\[HIT-NET\] host post seq=4 from=1 kind=melee reacts=4" "$LOG/hit_ho
 echo "== płynny obraz zdalnego gracza =="
 # Synchronizator podmienia pozycję co paczkę (ok. 0,05 s) i nie interpoluje — obraz kolegi idzie z bufora stanów (player.gd view_pos).
 # Host chodzi w prawo i w lewo; klient co klatkę porównuje pozycję z sieci z widoczną: obraz ma się ruszać prawie w każdej klatce ruchu,
-# bez skoków ponad prędkość chodu (95. centyl ≤ 1,3 × prędkość z sieci) i z opóźnieniem do ćwierć sekundy drogi. Host: własna postać bez przesunięcia.
+# bez skoków ponad prędkość chodu (95. centyl ≤ 1,3 × prędkość z sieci) i z opóźnieniem do ćwierć sekundy drogi. Host: własna postać najwyżej o krok fizyki
+# za symulacją (smooth_pos.gd), a nie o opóźnienie sieci.
 godot --headless --path . -- --host --nobot --mission=z1_m1 --port=8983 --smoothnet --autoquit=34 >"$LOG/smooth_host.log" 2>&1 &
 HOST=$!
 sleep 3
@@ -360,7 +361,7 @@ godot --headless --path . -- --join=127.0.0.1 --port=8983 --smoothnet --autoquit
 wait $HOST
 grep -a -q "\[SMOOTH-NET\] client ok=true" "$LOG/smooth_client.log" && ok "klient: obraz kolegi płynny co klatkę ($(grep -a -o "moved=[0-9.]* p95=[0-9]*" "$LOG/smooth_client.log"))" \
 	|| fail "klient: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_client.log")"
-grep -a -q "\[SMOOTH-NET\] host own_offset=0.00" "$LOG/smooth_host.log" && ok "host: własna postać bez przesunięcia widoku" || fail "host: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_host.log")"
+grep -a -q "\[SMOOTH-NET\] host ok=true" "$LOG/smooth_host.log" && ok "host: własna postać najwyżej o krok fizyki za symulacją ($(grep -a -o "own_offset=[0-9.]* step=[0-9.]*" "$LOG/smooth_host.log"))" || fail "host: $(grep -a "\[SMOOTH-NET\]" "$LOG/smooth_host.log")"
 # drezyna 1.2: u klienta jedzie „na teraz”, obraz kolegi jest spóźniony — pasażer liczony względem drezyny stoi na pokładzie tam, gdzie u nadawcy
 godot --headless --path . -- --host --nobot --mission=z1_m2 --port=8984 --smoothnet=ride --autoquit=36 >"$LOG/smooth_ride_host.log" 2>&1 &
 HOST=$!
