@@ -85,6 +85,9 @@ var _comp_rids: Array[RID] = []     ## cele z historią: w trakcie dogonienia po
 ## Chwyt broni (dłoń strzelca). Ustawiany przed add_child: odcinek chwyt → wylot sprawdzamy przy starcie, więc wróg wtulony w strzelca
 ## (między dłonią a wylotem lufy) też dostaje kulę. INF = bez chwytu (tylko punkt wylotu, jak do 1.7.877).
 var grip := Vector2.INF
+## Ciało strzelca w chwili strzału (INF — nieznane). Strzał pada w kroku fizyki, zanim strzelec się ruszy: z różnicy między tym miejscem a widoczną
+## postacią view3d.gd wie, o ile przesunąć początek smugi, żeby wyszła z lufy, którą widać.
+var body_at := Vector2.INF
 ## Naboje naprowadzane: nazwa węzła wroga-celu w poziomie (wybrana przez strzelca, zatwierdzona przez serwer i rozesłana klientom), więc rakieta
 ## u każdego peera leci w ten sam cel. "" albo cel niedostępny u tego peera — wybór lokalny (`_acquire_target`).
 var target_name := ""

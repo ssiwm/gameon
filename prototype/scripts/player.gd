@@ -50,6 +50,7 @@ const Surfaces := preload("res://scripts/surfaces.gd")
 const Prop := preload("res://scripts/prop.gd")
 const HitDir := preload("res://scripts/hit_dir.gd")
 const BodyClash := preload("res://scripts/body_clash.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 var brain := BotBrain.new(self)   ## towarzysz AI (`_physics_process`, gdy `is_bot`)
 
 const MAX_HP := 3
@@ -263,6 +264,7 @@ var _facing := 1.0
 var _light_noise_t := 0.0
 var _aura: Lights.GameLight
 var _beam: Lights.GameLight
+var lamp_at := AURA_AT               ## px od stóp: szkło latarki bez przesunięcia obrazu (`view_offset`) — z niego symulacja sadza na niej ćmy (enemy_moth.gd `lamp_pos`)
 var _overlay: Node2D
 var _jump_buf := 0.0
 var _was_on_floor := true
@@ -349,6 +351,8 @@ func _ready() -> void:
 	add_to_group("players")
 	InputSetup.pad_missing_changed.connect(_on_pad_missing)
 	_spawn_point = position
+	_cam_home = _camera.position
+	_cam_at = _cam_home
 	_setup_lights()
 	call_deferred("_setup_local")
 	if "--torch" in OS.get_cmdline_user_args() and not is_bot:        # dev: start z włączoną latarką
@@ -357,7 +361,7 @@ func _ready() -> void:
 ## Światła postaci (każdy peer): aura 6 m, snop latarki 8 m, rozbłysk lufy.
 ## Etykiety i paski idą na nakładkę „unshaded" — w ciemności mają być czytelne.
 const AURA_COL := Color(1.0, 0.9, 0.78)
-const AURA_AT := Vector2(0, -9)        ## px: aura postaci na wysokości piersi (u zdalnej + `view_offset`)
+const AURA_AT := Vector2(0, -9)        ## px: aura postaci na wysokości piersi (+ `view_offset`)
 
 func _setup_lights() -> void:
 	_aura = Lights.make_light(Lights.radial(), Lights.BASE_M, AURA_COL, Lights.AURA_ENERGY, true)
@@ -535,6 +539,7 @@ var _hit_new := false                  ## w tej klatce przyszło nowe trafienie 
 var _hit_down := false                 ## … trafienie, które powaliło (albo trafienie leżącego): tylko kierunek ragdolla, bez reakcji sprężyny
 var hit_reacts := 0                    ## ile reakcji na trafienie pokazał ten peer dla tej postaci (testy sieci, także bez modelu 3D)
 var _c3_was_air := false
+var _c3_vy := 0.0                      ## px/s: prędkość pionowa z ostatniego kroku w locie — w kroku lądowania `velocity` jest już zerowa, a model jeszcze opada
 var _c3_air_vy := 0.0                  ## największa prędkość spadania w ostatnim locie (siła lądowania)
 var _c3_leapt := false                 ## ten lot zaczął się skokiem (`_c3_jumped` gaśnie już przy dotknięciu ziemi)
 var _c3_climbed := false               ## podciągnięcie już odegrane w tym locie
@@ -598,10 +603,11 @@ func _stepping_down() -> bool:
 	if _no_terrain or dead or grabbed or velocity.y < 0.0:
 		return false
 	var gap := INF
+	var seen := Vector2.ZERO if _is_remote else view_offset   # od widocznych stóp; u zdalnego prędkość i pozycja z jednej paczki
 	for dx in [-4.0, 0.0, 4.0]:                               # prostokąt ciała ma 10 px szerokości
-		var g := _ground_below(dx, 1.0, STEP_DOWN_PX)
+		var g := _ground_below(dx + seen.x, 1.0 - seen.y, STEP_DOWN_PX + seen.y)
 		if not is_nan(g):
-			gap = minf(gap, -g)
+			gap = minf(gap, -g - seen.y)
 	if gap <= 1.5:
 		return true                                           # stoi na gruncie: u zdalnego gracza zejście po skosie ma vy > 5, a to nie lot
 	return gap <= STEP_DOWN_PX and not _c3_jumped and _c3_air_t <= STEP_AIR_MAX
@@ -653,7 +659,7 @@ func _ground_normal() -> Vector2:
 	return Vector2.UP if h.is_empty() else h["normal"] as Vector2
 
 ## Sonda gruntu dla stóp modelu 3D (char3d.gd `terrain`): px w bok → px w górę względem stóp ciała albo NAN.
-## U zdalnej postaci od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniej paczki.
+## Od widocznych stóp (`view_offset`): model staje tam, gdzie go widać, a nie w pozycji z ostatniego kroku fizyki albo z ostatniej paczki.
 func _foot_probe(dx: float) -> float:
 	if _on_shell:
 		return view_offset.y
@@ -689,9 +695,9 @@ func _mantle_h(grounded: bool) -> float:
 	elif not bool(lvl.call("mantle_deck", cc, int(_mantle_top / 16.0))) or (grounded and (absf(global_position.y - _mantle_top) < 3.0 or global_position.y > _mantle_top + 9.0)):
 		_mantle_top = NAN                                      # zszedł w bok spod pomostu, stanął na nim albo spadł z powrotem pod niego
 		return NAN
-	return (global_position.y - _mantle_top) / Char3D.WP_PER_M          # px świata → m (22 px = 1,8 m, jak 16 px = 1 kafel 1,309 m)
+	return (global_position.y + view_offset.y - _mantle_top) / Char3D.WP_PER_M          # od widocznych stóp, bo tam stoi model; px świata → m (22 px = 1,8 m, jak 16 px = 1 kafel 1,309 m)
 
-## Postać 3D (dev): animacja z tego samego stanu co sprite'y, celowanie z aim_dir; broń trzymana IK-iem w obu dłoniach.
+## Postać 3D (dev): animacja z tego samego stanu co sprite'y, celowanie z `view_aim`; broń trzymana IK-iem w obu dłoniach.
 func _update_char3d() -> void:
 	var grounded := _anim_grounded() or _stepping_down()
 	var st := _char_anim()
@@ -712,7 +718,9 @@ func _update_char3d() -> void:
 		_c3_air_vy = 0.0
 		_c3_leapt = false
 	_c3_was_air = not grounded
-	c3d.air_vy = velocity.y if not grounded else 0.0
+	if not is_on_floor():
+		_c3_vy = velocity.y
+	c3d.air_vy = _c3_vy if not grounded else 0.0
 	# podciągnięcie na pomost (STEPS_PLAN.md S3): model wychodzi przed przednią krawędź, dłoń na krawędzi, wypchnięcie nad pokład
 	c3d.mantle_h = _mantle_h(grounded)
 	# podciągnięcie przez kratę `=`: wskakując od dołu (kafel kładki na wysokości stóp), wolna ręka podpiera się o krawędź
@@ -781,7 +789,7 @@ func _update_char3d() -> void:
 	var dface := drag_face()                       # ciągnięty za kostki: stopami do Żercy (sam obraz)
 	c3d.drag_lift = 1.0 if dface != 0.0 else 0.0
 	c3d.drag_turn = _drag_dir if dface != 0.0 else NAN
-	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, Vector2(_facing, 0.0) if pumps else aim_dir, absf(vx), not working and not pumps, _tint_color())     # przy stole i przy dźwigni broń odłożona
+	c3d.update(get_process_delta_time(), anim, dface if dface != 0.0 else _facing, Vector2(_facing, 0.0) if pumps else view_aim(), absf(vx), not working and not pumps, _tint_color())     # przy stole i przy dźwigni broń odłożona
 
 ## Pasażer drezyny (HANDCAR_RIDE_PLAN.md E4, sam obraz): pochylenie z przyspieszenia — w tył przy ruszaniu, w przód przy hamowaniu,
 ## do RIDE_LEAN_MAX° (pompujący nie, trzyma się dźwigni) — i krok wyrównujący przy szarpnięciu (dojazd do końca toru). Każdy peer liczy
@@ -915,13 +923,15 @@ func _on_synced() -> void:
 	if not is_bot and not is_multiplayer_authority():
 		get_tree().call_group("workshop_ui", "resend_act")
 
-## Płynny obraz zdalnych postaci (sam widok) ----------------------------------------------------------------------------------------
+## Płynny obraz postaci (sam widok) -------------------------------------------------------------------------------------------------
 ## Synchronizator podmienia `position` zdalnego gracza co paczkę (ok. 0,05 s) i niczego nie interpoluje: model, światła i plakietka stały
 ## kilka klatek i skakały o 5–10 px świata (w biegu ok. 40 px ekranu przy 1080p). Rozgrywka (trafienia, zasięgi, AI, interakcje) dalej czyta
 ## `global_position` z sieci; widok pokazuje `view_pos()` — tę samą drogę odtworzoną z bufora stanów na osi czasu nadawcy (`net_t`), spóźnioną
-## o odstęp paczek i ich rozrzut. Właściciel i serwer dla swojego bota: `view_pos()` = `global_position`, `view_offset` = 0.
+## o odstęp paczek i ich rozrzut. Właściciel i serwer dla swojego bota ruszają postać co krok fizyki: `view_pos()` to miejsce między dwoma ostatnimi
+## krokami (smooth_pos.gd), więc `view_offset` bywa niezerowy także u nich (bieg do 1,6 px, spadanie do 10 px). Bez tego przy obrazie szybszym niż
+## 60 kl./s stała i skakała cała scena, bo kamera jedzie z graczem. W kroku fizyki `view_pos()` = `global_position`.
 var net_t := 0.0                       ## s zegara właściciela w chwili stanu, `LagComp.snap_t()` (replikowane razem z pozycją, każda paczka)
-var view_offset := Vector2.ZERO        ## px: widoczna pozycja minus pozycja z sieci w tej klatce — przesuwa model, broń 2D, aurę i plakietkę
+var view_offset := Vector2.ZERO        ## px: widoczna pozycja minus pozycja z symulacji w tej klatce — przesuwa model, broń 2D, aurę, plakietkę i kamerę
 ## px: miejsce na pokładzie drezyny (x − x drezyny) u właściciela postaci albo NAN, gdy na niej nie stoi (HANDCAR_RIDE_PLAN.md E5).
 ## Właściciel liczy je przy każdym odczycie (synchronizator czyta je razem z `position`), odbiorca dostaje je w paczce. Drezyna u odbiorcy
 ## jedzie „na teraz” i po przycięciu hosta potrafi wyprzedzić serwerową o kilkadziesiąt px — miejsce liczone z niej skakało o tyle
@@ -933,7 +943,7 @@ var _net_buf: Array = []               ## [[net_t, pozycja, ride_dx], …] ostat
 var _net_off := NAN                    ## s: zegar lokalny − zegar nadawcy, z paczek, które doszły najszybciej
 var _net_jit := 0.0                    ## s: średnie spóźnienie paczki ponad najszybszą (rozrzut łącza)
 var _net_gap := 0.05                   ## s: średni odstęp stanów w czasie nadawcy
-var _net_vf := -1                      ## klatka, dla której policzono `_net_view`
+var _net_vf := -1                      ## klatka (osobno krok fizyki i obraz), dla której policzono `_net_view`
 var _net_view := Vector2.ZERO
 var _net_rt := NAN                     ## s zegara nadawcy, który pokazuje obraz — płynny (patrz `_net_render_t`)
 var _net_rt_at := 0.0                  ## s zegara lokalnego przy ostatnim liczeniu `_net_rt`
@@ -1014,6 +1024,7 @@ var _drag_still := 0.0                 ## s: Żerca stoi zwrócony inaczej niż 
 var _drag_prof := PackedFloat32Array() ## grunt pod ciałem z ostatniego kroku fizyki
 var _drag_prof_f := -1
 var _drag_prof_side := 0.0
+var _drag_prof_y := 0.0                ## px świata (y): stopy Żercy, od których liczy się `_drag_prof`
 var _drag_seen := Vector2.INF          ## px: ostatnia widoczna pozycja, zanim porwał
 var _drag_wait := INF                  ## s porwania bez widocznego porywacza (`DRAG_WAIT`)
 var _drag_from := Vector2.INF          ## px: skąd obraz wchodzi w ciągnięcie, gdy przy kostkach nie ma miejsca na Żercę
@@ -1052,17 +1063,19 @@ func _net_sample() -> void:
 func net_delay() -> float:
 	return clampf(_net_gap + 2.0 * _net_jit + 0.01, NET_DELAY.x, NET_DELAY.y)
 
-## Widoczna pozycja postaci (px świata). Zdalna: z bufora stanów, płynnie; właściciel: ta z symulacji. Liczona raz na klatkę, przy
-## pierwszym pytaniu — kolejność `_process` gracza i widoku 3D nie ma znaczenia (paczki dochodzą przed `_process`).
+## Widoczna pozycja postaci (px świata). Zdalna: z bufora stanów, płynnie; właściciel: między dwoma ostatnimi krokami fizyki. Liczona raz na klatkę,
+## przy pierwszym pytaniu — kolejność `_process` gracza i widoku 3D nie ma znaczenia (paczki dochodzą przed `_process`).
 ## Porwany przez Żercę: przy Żercy, za nim względem drogi (`_drag_step`).
 func view_pos() -> Vector2:
 	var p := _net_pos()
+	var sim := Engine.is_in_physics_frame()                # pytanie z kroku fizyki nie przesuwa obrazu
 	if not taken and _drag_w <= 0.0:
-		_drag_seen = p
-		_drag_wait = 0.0
+		if not sim:
+			_drag_seen = p
+			_drag_wait = 0.0
 		return p
 	var f := Engine.get_process_frames()
-	if f != _drag_vf:
+	if f != _drag_vf and not sim:
 		_drag_vf = f
 		_drag_step(get_process_delta_time())
 		if _drag_w <= 0.0: _drag_wait += get_process_delta_time()
@@ -1072,14 +1085,29 @@ func view_pos() -> Vector2:
 
 func _net_pos() -> Vector2:
 	if _net_buf.is_empty() or is_multiplayer_authority():
-		return global_position
-	var f := Engine.get_process_frames()
+		return SmoothPos.of(self)
+	# pasażer jedzie z drezyną, a ona w kroku fizyki i w obrazie stoi gdzie indziej (smooth_pos.gd), więc te dwa wyniki się nie mieszają
+	var f := Engine.get_process_frames() * 2 + int(Engine.is_in_physics_frame())
 	if f != _net_vf:
 		_net_vf = f
 		var car := _net_carrier()
 		var t := _net_render_t(Time.get_ticks_usec() / 1e6) if _net_buf.size() > 1 else net_t
-		_net_view = _net_at(t, car.global_position.x if car != null else NAN)
+		_net_view = _net_at(t, SmoothPos.of(car).x if car != null else NAN)
 	return _net_view
+
+## Kierunek celowania w obrazie: ręce, broń, snop latarki, promień i celownik. `aim_dir` zmienia się co krok fizyki, więc bez tego broń i snop
+## obracały się skokami 60 razy na sekundę, choć reszta obrazu jest płynna. Strzał i cała rozgrywka czytają `aim_dir`. U zdalnego gracza kierunek
+## przychodzi z paczką, a broń wygładza sprężyna char3d.gd.
+func view_aim() -> Vector2:
+	if _is_remote:
+		return aim_dir
+	var now := aim_dir.angle()
+	var seen := SmoothPos.turn(self, now)
+	return aim_dir if seen == now else Vector2.from_angle(seen)
+
+## Strzał: obraz od razu celuje tam, dokąd poleciała kula, więc błysk i smuga wychodzą z lufy na linii strzału (weapon_view.gd `_on_shot`).
+func snap_aim() -> void:
+	SmoothPos.snap_turn(self)
 
 ## Żerca, który ciągnie postać (tylko obraz; widok 3D obraca go ku ofierze), albo null.
 func drag_carrier() -> Node2D:
@@ -1161,7 +1189,7 @@ func _drag_step(dt: float) -> void:
 		return
 	_drag_back = 0.0
 	var body := car.get_node_or_null("Body") as Node2D
-	var cp: Vector2 = body.global_position if body != null else car.global_position
+	var cp := SmoothPos.of(body if body != null else car)      # to samo źródło co model Żercy (view3d.gd `_sync_enemies`): trzyma ofiarę za kostki
 	var face: float = car.call("server_face")
 	if _drag_want == 0.0 and not _drag_begin(car, cp, face):
 		return
@@ -1246,9 +1274,11 @@ func _drag_lay(car_y: float, dt: float) -> void:
 	var side := drag_away().x                         # w obrocie profil skraca się razem z cieniem ciała na płaszczyźnie gry
 	_drag_side = side
 	var pf := Engine.get_physics_frames()
-	if pf != _drag_prof_f or side != _drag_prof_side:                # grunt i Żerca zmieniają się co krok fizyki, nie co klatkę obrazu
+	# grunt zmienia się co krok fizyki, a wysokość Żercy w obrazie co klatkę, gdy skacze albo spada (smooth_pos.gd)
+	if pf != _drag_prof_f or side != _drag_prof_side or car_y != _drag_prof_y:
 		_drag_prof_f = pf
 		_drag_prof_side = side
+		_drag_prof_y = car_y
 		_drag_prof = _drag_profile(car_y, side)
 	var prof := _drag_prof
 	if is_nan(_drag_a):
@@ -1390,7 +1420,7 @@ func deck_dx(car: Node2D) -> float:
 		return global_position.x - car.global_position.x if car.aboard(self) else NAN
 	if _net_carrier() != car:
 		return NAN
-	return view_pos().x - car.global_position.x
+	return view_pos().x - SmoothPos.of(car).x
 
 ## Chwila na osi czasu nadawcy, którą pokazuje obraz. Cel (`now − _net_off − net_delay()`) zmienia się skokami z każdą paczką (nowe
 ## najszybsze przesunięcie, średnie rozrzutu i odstępu) — wprost dawał pojedyncze klatki o kilka px dalej albo cofnięte. Zegar obrazu idzie
@@ -1455,6 +1485,7 @@ func _setup_local() -> void:
 	_camera.enabled = local_human
 	if local_human:
 		_camera.make_current()
+		get_tree().physics_frame.connect(_camera_to_body)
 		_apply_cam_zoom()
 		Settings.changed.connect(_apply_cam_zoom)
 		_apply_level_bounds()
@@ -1544,7 +1575,21 @@ func _lock_camera_band() -> void:
 
 const ARENA_CAM_T := 0.6                ## s przejścia do kadru hali Żyły i z powrotem
 var _arena_k := 0.0                     ## 0 = zwykła kamera, 1 = kadr hali Żyły
-var _cam_home := Vector2.INF            ## pozycja kamery z player.tscn (nad głową), czytana przy pierwszym użyciu
+var _cam_home := Vector2.ZERO           ## pozycja kamery z player.tscn (nad głową)
+var _cam_at := Vector2.ZERO             ## cel kamery względem ciała 2D, bez przesunięcia obrazu: gracz, hala Żyły albo drużyna pod raportem
+
+## Kamera w celu `_cam_at` przesuniętym o `shift` (przesunięcie obrazu, `view_offset`). Musi ono być częścią celu, a nie `offset`: `offset` dochodzi
+## po ograniczeniu do granic mapy, więc przy krawędzi ruszałby stojącym kadrem. Sama zmiana `position` przelicza kadr dopiero później, a widok 3D,
+## celownik i paski nad postaciami czytają go jeszcze w tej klatce — stąd `force_update_scroll`.
+func _place_camera(shift: Vector2) -> void:
+	_camera.position = _cam_at + shift
+	_camera.force_update_scroll()
+
+## Początek kroku fizyki (sygnał drzewa, zanim cokolwiek się ruszy): kadr wraca nad ciało 2D. Celowanie myszą czyta z niego położenie kursora, więc
+## z kamerą obrazu ten sam ruch myszy dawałby inny strzał zależnie od liczby klatek na sekundę. W pauzie obraz stoi, więc kamera też.
+func _camera_to_body() -> void:
+	if _camera.enabled and not get_tree().paused:
+		_place_camera(Vector2.ZERO)
 
 ## Kamera areny (`VEIN_PLAN.md` §6.2, decyzja D2: stały kadr): w walce z Żyłą, gdy lokalny człowiek stoi w hali, kadr obejmuje całą halę —
 ## środek stały, zoom dopasowany do `arena_view` (najwyżej ustawienie gracza, ok. 1,5 przy NORMAL), przejście ARENA_CAM_T. Do 1.7.551 kamera
@@ -1554,15 +1599,13 @@ func _arena_camera(delta: float) -> void:
 	if lvl == null or not (lvl.arena_view as Rect2).has_area():
 		if _arena_k > 0.0:
 			_arena_k = 0.0
-			_camera.position = _cam_home
+			_cam_at = _cam_home
 			_apply_cam_zoom()
 		return
 	var mis := get_tree().get_first_node_in_group("mission")
 	var want := 1.0 if mis != null and mis.vein_fight() and lvl.in_vein_arena(global_position) else 0.0
 	if want == 0.0 and _arena_k == 0.0:
 		return
-	if not _cam_home.is_finite():
-		_cam_home = _camera.position
 	_arena_k = move_toward(_arena_k, want, delta / ARENA_CAM_T)
 	var view: Rect2 = lvl.arena_view
 	var base := Settings.cam_zoom()
@@ -1571,9 +1614,9 @@ func _arena_camera(delta: float) -> void:
 	var k := smoothstep(0.0, 1.0, _arena_k)
 	var z := lerpf(base, minf(base, fit), k)
 	_camera.zoom = Vector2(z, z)
-	_camera.position = _cam_home.lerp(view.get_center() - global_position, k)
+	_cam_at = _cam_home.lerp(view.get_center() - global_position, k)
 	if _arena_k <= 0.0:
-		_camera.position = _cam_home
+		_cam_at = _cam_home
 		_apply_cam_zoom()
 
 const RESULT_CAM_T := 6.5               ## s ruchu kamery nad drużynę pod raportem po akcji (RESULTS_PLAN.md §15 pomysł 1)
@@ -1595,12 +1638,10 @@ func _result_camera(delta: float) -> void:
 	if not on:
 		if _result_k >= 0.0:
 			_result_k = -1.0
-			_camera.position = _cam_home
+			_cam_at = _cam_home
 			_apply_cam_zoom()
 			_result_view_quality(Settings.cam_zoom())
 		return
-	if not _cam_home.is_finite():
-		_cam_home = _camera.position
 	var sum := Vector2.ZERO
 	var n := 0
 	for p in get_tree().get_nodes_in_group("players"):
@@ -1621,7 +1662,7 @@ func _result_camera(delta: float) -> void:
 	var z := Settings.cam_zoom() * lerpf(RESULT_CAM_ZOOM0, RESULT_CAM_ZOOM1, k)
 	_camera.zoom = Vector2(z, z)
 	var view_h := get_viewport_rect().size.y / maxf(z, 0.01)
-	_camera.position = _result_at + Vector2(0.0, -RESULT_CAM_FEET * view_h)
+	_cam_at = _result_at + Vector2(0.0, -RESULT_CAM_FEET * view_h)
 
 ## Rozdzielczość renderu postaci 3D wszystkich graczy w kadrze raportu (zbliżenie bez rozmycia) i powrót po raporcie.
 func _result_view_quality(zoom: float) -> void:
@@ -1646,6 +1687,7 @@ func _on_map_changed(_id: String) -> void:
 	_at_checkpoint = false
 	_spawn_point = lvl.spawn_for(display_id)
 	global_position = _spawn_point
+	SmoothPos.snap(self)
 	velocity = Vector2.ZERO
 	_apply_level_bounds()
 
@@ -1659,10 +1701,11 @@ func _process(delta: float) -> void:
 	_update_damage(delta)
 	_scream_ring = maxf(0.0, _scream_ring - delta)
 	if _camera.enabled:
-		_camera.offset = Feel.shake_offset() + view_offset          # u właściciela przesunięcie widoku jest tylko przy porwaniu: kamera jedzie z obrazem, nie z paczkami
+		_camera.offset = Feel.shake_offset()
 		_lock_camera_band()
 		_arena_camera(delta)
 		_result_camera(delta)
+		_place_camera(view_offset * (1.0 - smoothstep(0.0, 1.0, _arena_k)))        # w hali Żyły cel stoi w świecie, więc obraz gracza go nie przesuwa
 	if _is_remote or is_bot:
 		_update_footsteps_passive()
 	_update_lights()
@@ -1756,9 +1799,11 @@ func _clash(delta: float) -> void:
 		_clash_press = maxf(0.0, _clash_press - delta)
 		velocity.x = side * maxf(velocity.x * side, minf(maxf(0.0, -gap) * CLASH_PUSH_K, CLASH_PUSH))
 
-## Stoi na ziemi albo na grzbiecie wroga — dla animacji. Zdalny gracz: z replikowanej prędkości.
+## Stoi na ziemi albo na grzbiecie wroga — dla animacji, więc razem z obrazem (smooth_pos.gd). Zdalny gracz: z replikowanej prędkości.
 func _anim_grounded() -> bool:
-	return (is_on_floor() or _on_shell) if not _is_remote else absf(velocity.y) < 5.0
+	if _is_remote:
+		return absf(velocity.y) < 5.0
+	return _on_shell or SmoothPos.grounded(self)
 
 const PUSH_HOLD := 0.25              ## s: stan pchania trwa tyle po ostatnim styku (u klienta skrzynia z serwera odjeżdża skokami co 50 ms)
 const PUSH_MOVING := 12.0            ## px/s: szybciej (w stronę pchania) = rekwizyt jedzie, wolniej = sam napór
@@ -1833,13 +1878,14 @@ func _update_lights() -> void:
 	_aura.energy = Lights.AURA_ENERGY * (1.0 if not crouching else 0.75) * fl
 	_beam.enabled = flashlight and not dead
 	if not dead:                                               # także zgaszona: rój trzyma się szkła jeszcze chwilę (enemy_moth.gd CLING_LINGER) i siada na wiązce LR-7
-		_beam.rotation = aim_dir.angle()
+		_beam.rotation = view_aim().angle()
 		# latarka jest na broni: snop wychodzi z wylotu lufy modelu (postać 3D), inaczej z wysokości barku. Sam środek ciała (9 px nad stopami)
 		# dawał stożek z wysokości kolan — widać to we mgle i w widoku 3D. Tylko obraz: budzenie oświetlonych wrogów liczy się osobno.
 		if c3d != null and is_instance_valid(c3d) and c3d.ready_ok:
-			_beam.position = c3d.muzzle_px + view_offset
+			lamp_at = c3d.muzzle_px
 		else:
-			_beam.position = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0 + view_offset
+			lamp_at = Vector2(0.0, -9.0 if crouching else -14.0) + aim_dir * 4.0
+		_beam.position = lamp_at + view_offset
 	if _beam.enabled:
 		# lekkie drżenie snopu — latarka w ręku, nie reflektor; ćmy na szkle przygaszają i skracają snop; ruch dają ich cienie (moth_shade.gd),
 		# a jasność faluje powoli (do 1.7.1099 mrugała 14 razy na sekundę, do zera)
@@ -1941,6 +1987,7 @@ func _physics_process(delta: float) -> void:
 		_server_revive_tick(delta)
 	if _is_remote:
 		return
+	SmoothPos.mark_ground(self)
 	# Zegar stanu dla odbiorców: czas fizyki wyrównany do rzeczywistego, jak u wrogów. Sama suma `delta` zostawała w tyle o każdy zgubiony tik
 	# (klatka dłuższa niż 8 tików): po przycięciu właściciela obraz u kolegów przez kilka sekund przewidywał ruch i skakał co paczkę.
 	net_t = LagComp.snap_t()
@@ -2890,6 +2937,7 @@ func _respawn(hp_amount: int, quiet := false, bled := false) -> void:
 	if not is_bot and is_multiplayer_authority():
 		get_tree().call_group("hit_marks", "clear")      # odrodzenie i restart: znak trafienia sprzed nich pokazywałby pustkę
 	global_position = _respawn_at() if bled else _spawn_point
+	SmoothPos.snap(self)                 # także obok ciała, czyli bliżej niż próg przeniesienia: obraz nie sunie na miejsce
 	velocity = Vector2.ZERO
 	_invuln = 1.5
 	weapons.on_down()

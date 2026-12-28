@@ -18,6 +18,7 @@ const Weapons := preload("res://scripts/weapons.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Pickup := preload("res://scripts/pickup.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 
 const MOTH_SEEK_R := 420.0           ## z tej odległości ćma widzi światło
 const BURN_R := 8.0                  ## krąży przy płomieniu (flara, ogień) tak blisko — bez obrażeń, zabija tylko cios wręcz
@@ -144,6 +145,7 @@ func _restart_seen() -> void:
 		_restarts += 1
 		e._snaps.clear()
 		e.global_position = e._home
+		SmoothPos.snap(e)
 	_was_active = e.active
 	if e.active: _flew = e._remote_pos
 
@@ -173,7 +175,7 @@ static func lamp_pos(p: Node2D) -> Vector2:
 	var b = p.get("_beam")
 	if b != null and is_instance_valid(b) and (b as Node2D).is_inside_tree():
 		var feet: Vector2 = p.global_position if NoiseMgr.is_server() else p.view_pos()
-		return feet + (b as Node2D).position - (p.get("view_offset") as Vector2)
+		return feet + (p.get("lamp_at") as Vector2)
 	return p.global_position + Vector2(0, -14) + (p.get("aim_dir") as Vector2) * 4.0
 
 ## Czy latarka (albo wiązka LR-7) gracza świeci — tylko taką ćma może obsiąść.
@@ -439,6 +441,7 @@ func _moth_tick(delta: float) -> void:
 				e.active = false
 				e.velocity = Vector2.ZERO
 				e.global_position = e._home
+				SmoothPos.snap(e)                              # do 8 px naraz: cały ten skok nadrabia widok (view3d.gd `_moth_place`)
 				e._lose_t = 0.0
 				_last_pos = Vector2(INF, INF)
 				_sleep_sync = SLEEP_SYNC
