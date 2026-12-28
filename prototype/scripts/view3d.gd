@@ -2791,6 +2791,7 @@ func _sync_enemies(delta: float) -> void:
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
+		pose_ahead(info, NoiseMgr.is_server())
 		var seen := _vis_enemy(src, body)                                      # px: gdzie go widać (między krokami fizyki); po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
 		var pos := Level3D.px_to_m(seen)
 		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
@@ -3178,6 +3179,18 @@ func wall_surface(at: Vector2, air: float) -> String:
 ## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
 func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
+
+## Zegary pozy wroga odlicza krok fizyki, więc obraz dolicza im czas od niego (smooth_pos.gd `ahead`). Tutaj, a nie w `view_info`: z tego opisu serwer
+## układa też stan dla klientów i dołączającego (enemy.gd `_state`, director.gd `roamer_state`). Wyjście Łupacza ze skały i powrót po ciosie klient
+## odlicza sam co klatkę (enemy_mole.gd `present`).
+static func pose_ahead(info: Dictionary, server: bool) -> void:
+	var s := SmoothPos.ahead()
+	if info.has("windup_remaining"):
+		info["windup_remaining"] = maxf(float(info["windup_remaining"]) - s, 0.0)
+	if server and info.has("burrow_time"):
+		info["burrow_time"] = minf(float(info["burrow_time"]) + s, EnemyDefs.Mole.ENTRY_SECONDS)
+	if server and info.has("swipe_recovery"):
+		info["swipe_recovery"] = maxf(float(info["swipe_recovery"]) - s, 0.0)
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
 ## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy

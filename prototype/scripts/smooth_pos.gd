@@ -121,7 +121,7 @@ static func turn(n: Node, now: float) -> float:
 
 ## Liczba `now`, którą krok fizyki trzyma w zmiennej, a obraz zamienia na drogę w świecie (postęp krawędzi Stalkera, zanurzenie Żyły, czoło jej fali),
 ## wygładzona tak samo i zapisana przy węźle `n` pod nazwą `key`. Zmiana na krok mniejsza niż `lo` albo większa niż `hi` to nowy początek, a nie ruch.
-## Zegary póz (zapowiedź ciosu, przeładowanie) zostają surowe: cios przychodzi w swoim kroku, więc spóźniony zamach nadrabiałby go w tej klatce skokiem.
+## Zegarom póz (zapowiedź ciosu, przeładowanie) dolicza się `ahead`, bo spóźnione rozminęłyby się z ciosem.
 static func value(n: Node, key: StringName, now: float, lo: float, hi: float) -> float:
 	if Engine.is_in_physics_frame():
 		return now
@@ -141,6 +141,12 @@ static func value(n: Node, key: StringName, now: float, lo: float, hi: float) ->
 		v[1] = now
 		v[2] = step
 	return lerpf(float(v[0]), now, Engine.get_physics_interpolation_fraction())
+
+## Ile sekund symulacji minęło od ostatniego kroku fizyki do tej klatki. O tyle obraz posuwa zegar pozy, który odlicza krok fizyki (zamach, przeładowanie,
+## zapowiedź ciosu wroga): bez tego ciało płynie, a ręce stoją między krokami. Naprzód, a nie z krokiem opóźnienia jak pozycja: cios przychodzi w swoim
+## kroku, więc spóźniony zamach nadrabiałby go w tej klatce skokiem. Skala czasu jest bieżąca, taka jak w następnym kroku, więc stop-klatka nie cofa zamachu.
+static func ahead() -> float:
+	return 0.0 if Engine.is_in_physics_frame() else Engine.get_physics_interpolation_fraction() * Engine.time_scale / Engine.physics_ticks_per_second
 
 ## Węzeł właśnie przeniesiono, a nie przesunięto: obraz ma od razu stać na nowym miejscu. Potrzebne tylko tam, gdzie przeniesienie bywa krótsze niż
 ## SNAP_PX (odrodzenie obok ciała) — dłuższe poznaje `of`.

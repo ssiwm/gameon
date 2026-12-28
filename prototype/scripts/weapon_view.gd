@@ -16,6 +16,7 @@ const Vfx := preload("res://scripts/vfx.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
@@ -282,7 +283,9 @@ func update(delta: float, tint: Color, facing: float, squash_y: float) -> void:
 		_draw_anim = 1.0
 	else:
 		_draw_anim = maxf(0.0, _draw_anim - delta / _draw.secs)
-	_motion.sample(player.w_action, player.w_action_clock, 0.0 if ctrl.is_owner() else delta)
+	# zegar właściciela odlicza krok fizyki, więc obraz dolicza mu czas od niego; zdalny sam idzie między paczkami
+	var own: bool = ctrl.is_owner()
+	_motion.sample(player.w_action, player.w_action_clock + Vector2(0.0, SmoothPos.ahead() if own else 0.0), 0.0 if own else delta)
 	_swing_t = _motion.phase if _motion.action.y == Motion.MELEE and _motion.phase < 1.0 else -1.0
 	_reload_t = _motion.phase if _motion.action.y == Motion.RELOAD else -1.0
 	_reload_variant = _motion.action.w

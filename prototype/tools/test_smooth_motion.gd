@@ -9,6 +9,8 @@ extends SceneTree
 ##  - po spadku model ugina kolana dopiero, gdy obraz dotknie ziemi, a nie już w kroku, w którym stanęło na niej ciało; ziemię, na której ciało stało
 ##    tylko jeden krok (skok wciśnięty tuż przed nią), też musi poczuć;
 ##  - Stalker w skoku: jego biodra prowadzi w świecie postęp krawędzi, czyli liczba z kroku fizyki, a nie pozycja, i one też nie stają;
+##  - zegary póz (cios bronią białą, zamach wroga) idą w każdej klatce, a Łupacz wychodzący ze skały nie drga: jego model cofa się o tyle, o ile ciało
+##    w tym czasie przeszło;
 ##  - krok fizyki nie widzi wygładzania: `view_pos()`, smooth_pos.gd i kadr, z którego celuje mysz, oddają w nim położenie z symulacji.
 ## „symulacja: …” na końcu to odcisk położeń z pierwszych SIM_STEPS kroków. Obraz nie może na nie wpływać, więc ma być ten sam przy każdej liczbie
 ## klatek (tests.yml porównuje go między przebiegami).
@@ -105,6 +107,10 @@ func _run() -> void:
 		physics_frame.disconnect(_on_step)
 		await _pause()
 		await _leap(stalker)
+		stalker.visible = false
+		await _swing()
+		await _strike()
+		await _emerge()
 		_ok(_leaks.is_empty(), "krok fizyki widzi surowe położenia%s" % ("" if _leaks.is_empty() else ", a nie: %s" % _leaks))
 		print("[SMOOTH-MOTION] symulacja: %s" % _digest())
 	_end()
@@ -282,6 +288,49 @@ func _leap(st: Node2D) -> void:
 	physics_frame.disconnect(tick)
 	_ok(n > 30 and still <= n / 20, "skok Stalkera: biodra stoją %d z %d klatek" % [still, n])
 
+## Cios bronią białą: zegar akcji odlicza krok fizyki, a dłoń z bronią ma iść w każdej klatce. Tor znów nie jest jednostajny.
+func _swing() -> void:
+	_put(_p, FLAT)
+	for i in 30: await physics_frame
+	var body: Node = _v.call("player_model", _p)
+	(_p.get("weapons") as Node).call("try_melee")
+	await _moving("cios bronią białą, dłoń", _bone.bind(body, "RightHand"), func() -> bool: return (_p.get("w_action") as Vector4i).y == 1)      # 1: weapon_motion.gd MELEE
+
+## Zamach wroga: `_windup` ubywa tu ręcznie raz na krok, jak w jego symulacji.
+func _strike() -> void:
+	var e := await _foe_at("Butcher", "rzeznik", FLAT + Vector2(40, 0))
+	if e == null: return
+	e.set("active", true)
+	e.set("_windup_duration", 0.7)
+	e.set("_windup", 0.7)
+	e.set("winding", true)
+	var tick := func() -> void: e.set("_windup", float(e.get("_windup")) - 1.0 / 60.0)
+	physics_frame.connect(tick)
+	await _moving("zamach Rzeźnika, łapa", _bone.bind(_model_of(e), "RightHand"), func() -> bool: return float(e.get("_windup")) > 0.02)
+	physics_frame.disconnect(tick)
+	e.free()
+
+## Łupacz wychodzi ze skały: ciało jedzie w przód, a model cofa się w nim o resztę tej drogi, więc jego początek ma stać w miejscu.
+func _emerge() -> void:
+	var e := await _foe_at("Digger", "lupacz", FLAT + Vector2(60, 0))
+	if e == null: return
+	var beh: RefCounted = e.get("_beh")
+	beh.call("begin_entry", -1.0, 0.0)
+	e.set("active", true)
+	e.set_physics_process(true)
+	var tilt: Node3D = _model_of(e).get("_tilt")
+	for i in 40: await physics_frame                               # najszybszy jest w połowie wyjścia
+	var from := e.global_position.x
+	var xs: Array[float] = []
+	var to := Engine.get_physics_frames() + 40
+	while Engine.get_physics_frames() < to:
+		await process_frame
+		xs.append(_px(tilt))
+	var worst := 0.0
+	for i in range(1, xs.size()): worst = maxf(worst, absf(xs[i] - xs[i - 1]))
+	_ok(absf(e.global_position.x - from) > 5.0 and worst <= TOUCH, "wyjście Łupacza ze skały: ciało przeszło %.1f px, a model drga o %.3f px na klatkę" % [absf(e.global_position.x - from), worst])
+	e.free()
+
 # ---------------------------------------------------------------- krok fizyki
 
 ## Na początku każdego kroku, zanim cokolwiek się ruszy: ziarno losowań i kontrola, że rozgrywka nie widzi wygładzania.
@@ -385,6 +434,36 @@ func _record(steps: int, what: Dictionary) -> Dictionary:
 		await process_frame
 		for k in what: out[k].append((what[k] as Callable).call())
 	return out
+
+## Wróg tego rodzaju w miejscu `at`, bez własnej symulacji; wraca, gdy jego model stoi w kadrze.
+func _foe_at(n: String, kind: String, at: Vector2) -> Node2D:
+	_lvl.call("_add_enemy", n, kind, at)
+	var e: Node2D = _lvl.get_node(n)
+	e.set_physics_process(false)
+	for i in 3000:
+		await process_frame
+		var model := _model_of(e)
+		if model != null and model.visible and i > 30: return e
+	_ok(false, "model wroga %s stoi w scenie 3D" % kind)
+	return null
+
+## Ruch po własnym torze, póki trwa `on`: droga w każdej klatce jest podobna do średniej z obu sąsiednich. Nierówność to suma tych różnic przez całą
+## drogę: ruch skokami co krok fizyki ma 2,0 od 120 kl./s w górę (przy 75 tylko 0,5, więc tam go nie widać), a rozpędzający się zamach do ok. 0,6.
+func _moving(what: String, where: Callable, on: Callable) -> void:
+	var ds: Array[float] = []
+	var was := Vector3.INF
+	while bool(on.call()) and ds.size() < 1000:
+		await process_frame
+		var at: Vector3 = where.call()
+		if was.is_finite(): ds.append(at.distance_to(was))
+		was = at
+	var way := 0.0
+	var rough := 0.0
+	for i in ds.size():
+		way += ds[i]
+		if i > 0 and i < ds.size() - 1: rough += absf(ds[i] - (ds[i - 1] + ds[i + 1]) * 0.5)
+	rough /= maxf(way, 0.001)
+	_ok(ds.size() >= 8 and way > 5.0 and rough < 1.0, "%s: droga %.0f px w %d klatkach, nierówność %.2f" % [what, way, ds.size(), rough])
 
 ## Klatki wokół przeniesienia w kroku `n`: pierwsza sprzed niego, ostatnia kilka kroków po nim.
 func _record_jump(n: int, what: Callable, move: Callable) -> Array[float]:

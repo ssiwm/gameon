@@ -326,6 +326,7 @@ func is_threat() -> bool:
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info.
 func view_info() -> Dictionary:
+	var ahead := SmoothPos.ahead()
 	return {
 		"kind": "vein", "alive": state != State.DEAD, "state": state, "phase": phase,
 		"move": move, "atk": atk, "atk_side": atk_side, "winding": winding, "spitting": spitting,
@@ -334,8 +335,8 @@ func view_info() -> Dictionary:
 		"sp": 0, "flash": _flash > 0.0, "face": SmoothPos.value(self, &"face", _face_vis, -0.5, 0.5),
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
 		"hit_seq": _hit_seq, "hit_at": _hit_at,
-		"windup_left": maxf(_atk_t, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
-		"strike_t": _strike_t, "strike_side": _strike_side, "move_left": maxf(_move_t, 0.0), "move_dur": _move_dur,
+		"windup_left": maxf(_atk_t - ahead, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
+		"strike_t": _strike_t + ahead, "strike_side": _strike_side, "move_left": maxf(_move_t - ahead, 0.0), "move_dur": _move_dur,
 		"flinch": _flinch, "waiting": waiting, "deck": _deck_side(), "calm": Settings.reduce_fx,
 	}
 

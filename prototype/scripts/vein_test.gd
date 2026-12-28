@@ -837,6 +837,24 @@ func _clocks() -> void:
 				dur, t, left, str(back), int(vi["attack_seq"]) - seq, vi["attack_action"], vi["strike_side"]],
 				ok_start and not back and left <= tick * 2.0 + 0.001 and int(vi["attack_seq"]) == seq + 1 and String(vi["attack_action"]) == String(a[0])
 				and float(vi["strike_t"]) <= tick * 2.0 + 0.001 and float(vi["strike_side"]) == side and absf(t - dur) <= tick * 3.0)
+	# obraz idzie częściej niż krok fizyki, więc jego zegary mają iść razem z nim (smooth_pos.gd `ahead`); w samym kroku oddają surową wartość
+	_calm()
+	boss.move = boss.Move.UP
+	boss._begin(boss.Atk.SWEEP, boss.SWEEP_WINDUP, boss.global_position + Vector2(50.0, -8.0))
+	await get_tree().physics_frame
+	var raw_off := absf(float(boss.view_info()["windup_left"]) - float(boss._atk_t))
+	var between := 0
+	var late := 0.0
+	for i in 600:
+		await get_tree().process_frame
+		if int(boss.atk) == 0:
+			break
+		var since := Engine.get_physics_interpolation_fraction() * Engine.time_scale * tick
+		between += int(since > tick * 0.2)
+		late = maxf(late, absf(float(boss.view_info()["windup_left"]) - maxf(float(boss._atk_t) - since, 0.0)))
+	check("obraz zamachu idzie też między krokami fizyki: %d takich klatek, spóźnienie do %.4f s; w kroku różnica %.4f s" % [between, late, raw_off],
+		between > 0 and late < 0.001 and raw_off < 0.0001)
+	await _ticks(1)                                   # dalsze próby czytają zegary tak jak krok fizyki, czyli surowe
 	_calm()
 	boss.hp = hp0
 	boss._wave_t = -1.0
