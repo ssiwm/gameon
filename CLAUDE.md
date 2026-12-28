@@ -190,6 +190,7 @@ python prototype/tools/test_session_perf.py  # raport przestojów, awarii i bł�
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów i zegar karty z radiem (priorytet, duplikaty, czas…
+godot --headless --path prototype -s tools/test_translations.gd  # każdy tekst UI (`tr("…")` i podany wprost) ma polski wiersz w ui.csv
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
 godot --headless --path prototype -s tools/test_away_pause.gd  # pauza solo po utracie okna, rozłączeniu pada i pod nakładką Steam (away_pause.gd)
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)

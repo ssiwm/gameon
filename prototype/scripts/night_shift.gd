@@ -70,4 +70,4 @@ static func mod_names() -> String:
 	return " · ".join(out)
 
 static func title() -> String:
-	return "NIGHT SHIFT  %d / %d" % [stage, MISSIONS]
+	return TranslationServer.translate("NIGHT SHIFT  %d / %d") % [stage, MISSIONS]

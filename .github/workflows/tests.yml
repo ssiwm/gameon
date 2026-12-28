@@ -459,6 +459,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log
           grep -a "^PASS" messages.log
+      - name: Każdy tekst UI ma polski wiersz (test_translations.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_translations.gd 2>&1 | tee translations.log
+          grep -a "\[TR-TEST\] ==== PASS" translations.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" translations.log
       - name: Broń rozłożona na części (test_strip_view.gd)
         run: |
           godot --headless --path prototype -s tools/test_strip_view.gd 2>&1 | tee strip_view.log

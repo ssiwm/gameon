@@ -161,7 +161,7 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   `CAPTIONS` w `audio_manifest.gd` (priorytet 0 — kroki, łuski — pomijany).
 - **Lokalizacja** (`translations/ui.csv`, kolumny `keys` = tekst angielski i `pl`): statyczne napisy `Label` / `Button` tłumaczy silnik,
   sformatowane teksty przechodzą przez `tr()`. Nowy tekst UI: dopisz wiersz do CSV (po `godot --headless --path prototype --import`
-  powstaje `ui.pl.translation`). Poza tabelą są opisy bestiariusza / broni / sprzętu, ulepszenia, perki i wygląd.
+  powstaje `ui.pl.translation`). Tekst bez wiersza gracz widzi po angielsku — wyłapuje go `tools/test_translations.gd`.
 - **Wersja demo**: `Settings.DEMO` (domyślnie `true`) dodaje na ekranie końcowym misji zachętę do listy życzeń; po wpisaniu
   `Settings.STORE_URL` pojawia się klawisz [O] otwierający stronę sklepu. Lista kontrolna playtestu i publikacji: `PLAYTEST.md`.
 

@@ -595,7 +595,7 @@ static func _num(x: float) -> String:
 func _refresh_perks() -> void:
 	_head_put(perk_head)
 	var lp := Profile.level_progress()
-	level_label.text = UiTheme.num_text("LV %d  ·  %d / %d XP" % [Profile.level(), int(lp[0]), int(lp[1])])
+	level_label.text = UiTheme.num_text(tr("LV %d  ·  %d / %d XP") % [Profile.level(), int(lp[0]), int(lp[1])])
 	level_bar.frac = clampf(float(lp[0]) / maxf(1.0, float(lp[1])), 0.0, 1.0)
 	level_bar.queue_redraw()
 	next_label.text = next_unlock(Profile.level())

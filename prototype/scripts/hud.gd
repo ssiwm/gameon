@@ -997,7 +997,7 @@ func _update_squad_row(p: Node, row: Dictionary, delta: float) -> void:
 		(row["root"] as Control).modulate.a = 1.0
 		bar.visible = true
 		if p.taken:
-			txt = "TAKEN  %ds" % ceili(p.taken_t)
+			txt = tr("TAKEN  %ds") % ceili(p.taken_t)
 			col = Color(1.0, 0.45, 0.2)
 			bar.value = p.taken_t / 20.0
 			bar.fill = Color(1.0, 0.45, 0.2)
@@ -1617,7 +1617,7 @@ func _on_level_up(lv: int) -> void:
 
 func _drive_status() -> void:
 	var lp := Profile.level_progress()
-	_lv_label.text = "LV %d" % Profile.level()
+	_lv_label.text = tr("LV %d") % Profile.level()
 	_xp_txt.text = "%d/%d" % [int(lp[0]), int(lp[1])]
 	_run_xp_bar.value = float(lp[0]) / float(maxi(1, int(lp[1])))
 	_run_xp_bar.queue_redraw()
@@ -1702,7 +1702,7 @@ func _drive_weapons() -> void:
 				_ammo_res.text += "→" + Ammo.short_of(cal, t_next)
 		if mag <= 0 and res <= 0:
 			col = UiTheme.DANGER
-			note = "NO AMMO"
+			note = tr("NO AMMO")
 		elif mag <= maxi(1, int(cur.mag * 0.25)):
 			col = UiTheme.ACCENT if mag > 0 else UiTheme.DANGER
 	var jam: String = "" if wc.power_active() else wc.jammed(cur.id)

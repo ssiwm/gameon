@@ -30,7 +30,6 @@ const JOIN_TIMEOUT := 15.0
 const GAME_TAG := "deadair87"
 
 var lobby_id := 0
-var init_error := ""                       ## dlaczego Steam nie działa (pokazywane graczowi i w logu) — pusty, gdy wszystko gra
 var _steam: Object = null
 var _inited := false
 var _embedded := false
@@ -47,8 +46,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS        # nakładka pauzuje grę solo, a zaproszenia i jej zamknięcie mają dochodzić dalej
 	if not is_available():
 		set_process(false)
-		init_error = "GodotSteam plugin did not load — libgodotsteam*.dll and steam_api64.dll must sit next to the game .exe (Windows also needs the Visual C++ 2015-2022 x64 runtime)."
-		print("[STEAM] ", init_error)
+		print("[STEAM] GodotSteam plugin did not load")
 		return
 	# Inicjalizacja od razu: dopiero wtedy działają zaproszenia („Dołącz do gry" z listy znajomych).
 	if init_steam():
@@ -74,10 +72,8 @@ func init_steam() -> bool:
 			_init_reason = "%s, code %d" % [str(r2.get("verbal", "?")), int(r2.get("status", -1))]
 		_embedded = _has_arg("steamInit", "embed_callbacks")
 	if not ok:
-		init_error = "Steam did not start (%s) — is the Steam client running and logged in, and started BEFORE the game (same Windows user, not as administrator)?" % _init_reason
 		print("[STEAM] init failed: ", _init_reason)
 		return false
-	init_error = ""
 	_inited = true
 	_connect_signal("lobby_created", _on_lobby_created)
 	_connect_signal("lobby_joined", _on_lobby_joined)
@@ -109,7 +105,7 @@ func _process(delta: float) -> void:
 		if _wait <= 0.0 and _mode == "host" and lobby_id == 0:
 			_mode = ""
 			_drop_peer()
-			failed.emit("Steam lobby was not created in time — is Steam running?")
+			failed.emit(tr("Steam lobby was not created in time — is Steam running?"))
 	if _join_wait > 0.0 and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		_join_wait = 0.0                       # peer połączony, nawet jeśli sygnał lobby_joined nie przyszedł
 	if _join_wait > 0.0:
@@ -117,7 +113,7 @@ func _process(delta: float) -> void:
 		if _join_wait <= 0.0 and _mode == "join":
 			_mode = ""
 			_drop_peer()
-			failed.emit("Steam: joining the lobby timed out — check the lobby ID and that you are friends with the host.")
+			failed.emit(tr("Steam: joining the lobby timed out — check the lobby ID and that you are friends with the host."))
 
 # ---------------------------------------------------------------- host / join
 
@@ -126,25 +122,25 @@ func host() -> void:
 		return
 	_peer = ClassDB.instantiate("SteamMultiplayerPeer") as MultiplayerPeer
 	if _peer == null:
-		failed.emit("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?).")
+		failed.emit(tr("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?)."))
 		return
 	_mode = "host"
 	lobby_id = 0
 	_wait = LOBBY_TIMEOUT
 	_connect_peer_signals()
-	status.emit("Creating Steam lobby…")
+	status.emit(tr("Creating Steam lobby…"))
 	if _peer.has_method("create_lobby"):
 		_peer.call("create_lobby", LOBBY_FRIENDS_ONLY, MAX_MEMBERS)
 		hosting.emit(_peer)
 	elif _steam.has_method("createLobby"):
 		_steam.call("createLobby", LOBBY_FRIENDS_ONLY, MAX_MEMBERS)
 	else:
-		failed.emit("Steam: unsupported GodotSteam version (no lobby API).")
+		failed.emit(tr("Steam: unsupported GodotSteam version (no lobby API)."))
 
 func join(text: String) -> void:
 	var id := text.strip_edges().to_int()
 	if id <= 0:
-		failed.emit("Enter the Steam lobby ID (the host sees it after hosting).")
+		failed.emit(tr("Enter the Steam lobby ID (the host sees it after hosting)."))
 		return
 	join_lobby(id)
 
@@ -153,19 +149,19 @@ func join_lobby(id: int) -> void:
 		return
 	_peer = ClassDB.instantiate("SteamMultiplayerPeer") as MultiplayerPeer
 	if _peer == null:
-		failed.emit("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?).")
+		failed.emit(tr("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?)."))
 		return
 	_mode = "join"
 	_join_wait = JOIN_TIMEOUT
 	_connect_peer_signals()
-	status.emit("Joining Steam lobby %d…" % id)
+	status.emit(tr("Joining Steam lobby %d…") % id)
 	if _peer.has_method("connect_lobby"):
 		_peer.call("connect_lobby", id)
 		joining.emit(_peer)
 	elif _steam.has_method("joinLobby"):
 		_steam.call("joinLobby", id)           # dalej w _on_lobby_joined
 	else:
-		failed.emit("Steam: unsupported GodotSteam version (no lobby API).")
+		failed.emit(tr("Steam: unsupported GodotSteam version (no lobby API)."))
 
 ## Pływająca klawiatura ekranowa Steama (Steam Deck, Big Picture; START_FLOW_PLAN.md E7) nad polem `rect` (piksele okna) — pole zostaje
 ## widoczne. `numeric`: klawiatura cyfr (ID lobby). Zwraca true, gdy Steam ją pokazał; bez Steama albo na zwykłym pulpicie — false
@@ -181,17 +177,17 @@ func show_text_input(rect: Rect2, numeric := false) -> bool:
 ## prosto z pliku .exe zwykle go nie ma. Wtedy ID lobby jest w schowku i trzeba je wysłać znajomym (wklejają je i dają STEAM JOIN).
 func invite() -> String:
 	if not _inited or _steam == null:
-		return init_error if init_error != "" else "Steam is not initialized — start Steam before the game."
+		return _why_not()
 	if lobby_id == 0:
-		return "No Steam lobby — F2 works after STEAM HOST (IP games have no Steam invites)."
+		return tr("No Steam lobby — F2 works after STEAM HOST (IP games have no Steam invites).")
 	DisplayServer.clipboard_set(str(lobby_id))
 	var overlay_ok := true
 	if _steam.has_method("isOverlayEnabled"):
 		overlay_ok = bool(_steam.call("isOverlayEnabled"))
 	if not overlay_ok or not _steam.has_method("activateGameOverlayInviteDialog"):
-		return "Steam overlay unavailable (start the game from Steam / add it as a non-Steam game). Lobby ID %d copied — send it to friends: paste + STEAM JOIN." % lobby_id
+		return tr("Steam overlay unavailable (start the game from Steam / add it as a non-Steam game). Lobby ID %d copied — send it to friends: paste + STEAM JOIN.") % lobby_id
 	_steam.call("activateGameOverlayInviteDialog", lobby_id)
-	return "Invite dialog opened. Lobby ID %d copied (backup: friends paste it + STEAM JOIN)." % lobby_id
+	return tr("Invite dialog opened. Lobby ID %d copied (backup: friends paste it + STEAM JOIN).") % lobby_id
 
 func leave() -> void:
 	if _inited and lobby_id != 0 and _steam.has_method("leaveLobby"):
@@ -210,7 +206,7 @@ func _on_lobby_created(result: int, id: int) -> void:
 	if result != 1:                            # k_EResultOK
 		_mode = ""
 		_drop_peer()
-		failed.emit("Steam lobby failed (code %d)." % result)
+		failed.emit(tr("Steam lobby failed (code %d).") % result)
 		return
 	_on_lobby_ready(id)
 	# surowy P2P: transport zaczynamy dopiero, gdy lobby istnieje
@@ -225,7 +221,7 @@ func _on_lobby_ready(id: int) -> void:
 		_steam.call("setLobbyData", id, "game", GAME_TAG)
 	DisplayServer.clipboard_set(str(id))
 	lobby_ready.emit(id)
-	status.emit("Steam lobby %d (copied). Invite friends with the Steam overlay or send them the ID." % id)
+	status.emit(tr("Steam lobby %d (copied). Invite friends with the Steam overlay or send them the ID.") % id)
 
 func _on_lobby_joined(id: int, _permissions := 0, _locked := false, response := 1) -> void:
 	if _mode != "join":
@@ -234,7 +230,7 @@ func _on_lobby_joined(id: int, _permissions := 0, _locked := false, response := 
 		_mode = ""
 		_join_wait = 0.0
 		_drop_peer()
-		failed.emit("Could not join the Steam lobby (code %d)." % int(response))
+		failed.emit(tr("Could not join the Steam lobby (code %d).") % int(response))
 		return
 	lobby_id = id
 	_join_wait = 0.0
@@ -307,13 +303,16 @@ func _drop_peer() -> void:
 	_peer = null
 
 func _ensure_ready() -> bool:
+	if init_steam():
+		return true
+	failed.emit(_why_not())
+	return false
+
+## Dlaczego Steam nie działa — zdanie dla gracza, w chwili pokazania (język mógł się zmienić od startu gry). Dziennik ma swój wiersz `[STEAM]`.
+func _why_not() -> String:
 	if not is_available():
-		failed.emit(init_error if init_error != "" else "Steam is not available — GodotSteam plugin missing.")
-		return false
-	if not init_steam():
-		failed.emit(init_error)
-		return false
-	return true
+		return tr("GodotSteam plugin did not load — libgodotsteam*.dll and steam_api64.dll must sit next to the game .exe (Windows also needs the Visual C++ 2015-2022 x64 runtime).")
+	return tr("Steam did not start (%s) — is the Steam client running and logged in, and started BEFORE the game (same Windows user, not as administrator)?") % _init_reason
 
 func _connect_signal(sig: String, cb: Callable) -> void:
 	if _steam.has_signal(sig) and not _steam.is_connected(sig, cb):
