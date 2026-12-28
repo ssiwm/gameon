@@ -38,8 +38,8 @@ Flaga działa tylko z oknem (w trybie headless gra używa sprite'ów, więc `--m
   w Cycles do koloru, normalnych, ORM i emisji 2048² (2–11 tys. trójkątów, ok. 1 MB na broń). Projekty wzorowane na prawdziwych konstrukcjach,
   długości naturalne względem postaci 1,8 m (P-83 0,19 m, M-83 0,88 m, SPECTER-1 1,15 m). Początek układu modelu = nadgarstek dłoni tylnej.
   Stara droga (`prep_gun3d.py`, tabela w `prep_char3d_all.py --guns`) przycinała modele z Tripo do 2,5 tys. trójkątów.
-- Stal broni ma pełną metaliczność: w rękach odbija niewidoczne „niebo odbić" warstwy graczy (`view3d.gd`, `ACTOR_REFLECT`), na stojakach
-  kryjówki — sondę odbić z dwoma ekranami (`_add_rack_probe`); oglądana broń kołysze się i ma dwa własne reflektory.
+- Stal broni ma pełną metaliczność: w rękach odbija niewidoczne „niebo odbić" warstwy graczy (`view3d.gd`, `ACTOR_REFLECT`), a w gablotach
+  kryjówki świecą na nią lampy gabloty i dwa reflektory oględzin (sonda odbić ze stojaków usunięta w 1.7.1135: w gablotach nic nie dawała).
 
 ## Chwyt broni i punkty celowania (1.7.215)
 

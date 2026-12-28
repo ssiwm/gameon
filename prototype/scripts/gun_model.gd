@@ -122,7 +122,7 @@ static func new_map() -> void:
 	_map_n += 1
 
 ## Oddaje modele, o które nikt nie zapytał od `new_map`, i wszystko, co z nich powstało. Przejrzenie dwunastu broni na ławie zostawiało
-## 1,1 GB VRAM na całą następną misję (pomiar 1.7.1116). Wołać, gdy nowa mapa już stoi: broń graczy, wrogów i półek jest wtedy zapytana na
+## ok. 0,6 GB pamięci karty na całą następną misję. Wołać, gdy nowa mapa już stoi: broń graczy, wrogów i półek jest wtedy zapytana na
 ## nowo, więc zostaje tym samym zasobem i nic nie wczytuje się drugi raz. false — trwa wczytywanie albo cięcie w tle; sprzątanie musi
 ## poczekać, bo wynik trafiłby do wyrzuconego modelu.
 static func release_unused() -> bool:
