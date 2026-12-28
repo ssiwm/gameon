@@ -302,9 +302,9 @@ sprzed zawału (porównanie A/B).
 **Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3; czasy z 1.7.1125):** plansza misji 1.1 w eksporcie
 Windows (i9-11900KF + RTX 3080, 4K HIGH) stoi 14–15 s na gotowej karcie, a na nowym komputerze 41 s, gdy gracz od razu wciśnie START, i 20 s, gdy
 spędzi wcześniej 30 s w menu: sterownik karty kompiluje wtedy shadery wszystkich materiałów (niżej: „Shadery map z wyprzedzeniem”). Najwięcej
-zajmują modele wrogów (`warm0`) i pierwszy plan lasu (`front`). Pierwszy plan szuka pni lasu w indeksie po pasach x
-(`Front3D._feet_index`), a nierówność podłoża liczy raz na węzeł siatki (`_plate_mesh`) — nowe próbki podłoża w pętli po `_feet` wydłużą
-wczytywanie. Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;
+zajmują pierwsze modele wrogów (`warm0`), a potem przekrój terenu (`level`) i skała (`rock`), po ok. 1 s; rachunek pierwszego planu lasu idzie
+od 1.7.1126 w osobnym wątku (niżej).
+Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;
 pierwszy przebieg po zmianie shaderów albo eksporcie pominąć, `--verbose` podwaja czasy. Komputer testera odtwarza się pustym katalogiem
 użytkownika i plikiem exe (z paczką `.pck`) pod nową nazwą — sterownik trzyma pamięć osobno dla każdej nazwy.
 
@@ -347,6 +347,16 @@ plansza przestaje czekać (`PipeQueue.stuck`). Bez spisu, czyli w grze ze źród
 błędem: skompiluje go pierwsza klatka, która go potrzebuje. Ile oświetlonych shaderów wolno mieć jednej mapie, mówi `LIT_MAX` w
 `pipe_book_make.gd` (dziś 92–96 na misjach, 63 w B1, 68 w kryjówce): każdy to 1,5–4 s pracy sterownika na nowym komputerze, więc CI pilnuje, żeby ich
 nie przybywało bez decyzji.
+
+**Pierwszy plan liczony w tle (od 1.7.1126, `front_calc.gd`):** podłoże, runo, kępki trawy i sosny przed płaszczyzną gry to najdłuższy rachunek
+wczytywania (1.1: ok. 3 s). Pod planszą liczy go osobny wątek: `Front3D.start` rusza w kroku `liquids`, gdy przekrój, strumienie i bagna są już
+znane, i daje mu własne kopie danych mapy (`FrontCalc`), a krok `front` składa z gotowych liczb węzły, siatki i materiały w głównym wątku,
+porcjami. Wątek nie sięga do węzłów sceny ani do wspólnych tablic innych skryptów, bo główny zmienia je w tym samym czasie. To własny `Thread`,
+nie `WorkerThreadPool`: na nowym komputerze pula ma pełną kolejkę kompilacji shaderów. Wyjście do menu w połowie wczytywania kończy go od razu
+(`Front3D.stop`). Bez planszy (zrzuty, testy, `Front3D.build`) to samo dzieje się w jednym wywołaniu i daje ten sam wynik co do bajta; wersja
+„po zawale” zawsze powstaje w głównym wątku. Kolejność losowań (`rng`) jest częścią wyniku: stoją po niej runo, kamienie i kłody wszystkich map.
+Po zmianie w `front_calc.gd` albo `front3d.gd` uruchom `tools/test_front_thread.gd`; `-- --dump=PLIK` zapisuje opis pierwszego planu wszystkich
+map do porównania z inną wersją kodu.
 
 **Pierwszy kontakt bez zacięcia (od 1.7.1118, `pipe_queue.gd`, `pipe_warm.gd`, `pipe_looks.gd`):** sterownik kompiluje shader dopiero, gdy klatka
 pierwszy raz go rysuje, i ta klatka na niego czeka. Na nowym komputerze (eksport 1.7.1117, RTX 3080) obraz stał więc 3,1 s przy pierwszym otwarciu

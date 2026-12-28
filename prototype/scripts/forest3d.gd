@@ -311,7 +311,7 @@ static func build_forest_floor(parent: Node3D, rows: Array) -> void:
 	parent.add_child(edge)
 	set_hills(rows)
 	for i in hills.size():
-		var hm: ArrayMesh = await hill_mesh(hills[i], false, func(x: float, d: float) -> float: return forest_ground_y(ft, x, d + Level3D.DEPTH_BACK))
+		var hm: ArrayMesh = await hill_mesh(hills[i], func(x: float, d: float) -> float: return forest_ground_y(ft, x, d + Level3D.DEPTH_BACK))
 		if hm == null:
 			continue
 		var hmi := MeshInstance3D.new()
@@ -425,20 +425,33 @@ static func set_hills(rows: Array) -> void:
 ## kolumna + 0,12 m na metr: przody stopni chowa od dołu, bez pionowych ścianek między kolumnami (zrzut 2026-11-20: „żebra”);
 ## przy bryle nie wyżej niż wierzch własnego stopnia (stopy na stopniu widać, podłoże pod linią podłogi jak w `_check_map_ground`).
 static func hill_h(x: float, d: float, front: bool) -> float:
-	if hills.is_empty() or d < -0.05:
+	return hill_at(hills, x, d, front)
+
+## `hill_h` dla podanych pagórków (`front_calc.gd` liczy w wątku na własnej kopii). `memo`: słownik na wygładzenia, które nie zależą
+## od `d` — siatka zbocza pyta o to samo x w każdym rzędzie; null — bez pamięci.
+static func hill_at(list: Array, x: float, d: float, front: bool, memo: Variant = null) -> float:
+	if list.is_empty() or d < -0.05:
 		return 0.0
 	d = maxf(d, 0.0)
 	var cx := x / Level3D.T
-	for hl: Dictionary in hills:
+	for hl: Dictionary in list:
 		var h: PackedFloat32Array = hl["h"]
 		var k0 := int(hl["c0"]) - HILL_PAD
 		if cx < float(k0) or cx > float(k0 + h.size()):
 			continue
-		var s := _hill_smooth(h, k0, cx, (0.5 if front else 0.02) + 0.35 * d)
-		var len_m := 1.5 + _hill_smooth(h, k0, cx, 1.0)
-		var m := s * (1.0 - smoothstep(0.0, len_m, d))
+		var side := PackedFloat64Array()                       # [zasięg zbocza, najwyższe zbocze przy bryle (przód)]
+		if memo != null and memo.has(x):
+			side = memo[x]
+		else:
+			side.append(1.5 + _hill_smooth(h, k0, cx, 1.0))
+			side.append(minf(_hill_smooth(hl["e"], k0, cx, 0.4), _hill_smooth(h, k0, cx, 0.02)) if front else 0.0)
+			if memo != null:
+				memo[x] = side
+		if d >= side[0]:
+			return 0.0
+		var m := _hill_smooth(h, k0, cx, (0.5 if front else 0.02) + 0.35 * d) * (1.0 - smoothstep(0.0, side[0], d))
 		if front:
-			m = minf(m, minf(_hill_smooth(hl["e"], k0, cx, 0.4), _hill_smooth(h, k0, cx, 0.02)) + 0.12 * d)
+			m = minf(m, side[1] + 0.12 * d)
 		return maxf(m, 0.0)
 	return 0.0
 
@@ -455,10 +468,22 @@ static func _hill_smooth(h: PackedFloat32Array, k0: int, cx: float, sig: float) 
 		ws += w
 	return acc / ws
 
-## Siatka zbocza pagórka `hl`: rzędy HILL_ROWS od bryły (przed nią ku kamerze, za nią w głąb), w kolumnie 6 punktów — skrajne 1 cm od
-## granicy kolumn, więc przy bryle stopień jest pionowy. `gy(x, d)`: y gruntu z pagórkiem (płyta albo dno lasu); brzeg zbocza schodzi
-## 3 cm pod grunt (bez migotania z płytą i dnem lasu). Null, gdy pagórka tu nie ma.
-static func hill_mesh(hl: Dictionary, front: bool, gy: Callable) -> ArrayMesh:
+## Siatka zbocza pagórka `hl` w lesie za bryłą, rząd po rzędzie z oddechem między nimi (przed bryłą: `front_calc.gd`, w wątku).
+## `gy(x, d)`: y dna lasu z pagórkiem. Null, gdy pagórka tu nie ma.
+static func hill_mesh(hl: Dictionary, gy: Callable) -> ArrayMesh:
+	var m := hill_begin(hl, false)
+	var hh := func(x: float, d: float) -> float: return hill_h(x, d, false)
+	for j in (m["ds"] as PackedFloat32Array).size():
+		await LoadSlice.breath()
+		if not hill_row(m, j, gy, hh):
+			return null
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, hill_end(m))
+	return mesh
+
+## Początek siatki zbocza: rzędy HILL_ROWS od bryły (przed nią ku kamerze, za nią w głąb), w kolumnie 6 punktów — skrajne 1 cm od granicy
+## kolumn, więc przy bryle stopień jest pionowy. Dalej `hill_row` dla każdego rzędu „ds” i `hill_end`.
+static func hill_begin(hl: Dictionary, front: bool) -> Dictionary:
 	var h: PackedFloat32Array = hl["h"]
 	var k0 := int(hl["c0"]) - HILL_PAD
 	var xs := PackedFloat32Array()
@@ -473,54 +498,55 @@ static func hill_mesh(hl: Dictionary, front: bool, gy: Callable) -> ArrayMesh:
 		ds.append(d)
 		if d > 1.5 + hmax + 0.3:
 			break
-	var nx := xs.size()
-	var nd := ds.size()
-	var sgn := 1.0 if front else -1.0
-	var z0 := Level3D.DEPTH_FRONT - 0.04 if front else -Level3D.DEPTH_BACK
-	var verts := PackedVector3Array()
-	var nrms := PackedVector3Array()
+	return {"xs": xs, "ds": ds, "front": front, "v": PackedVector3Array(), "n": PackedVector3Array()}
+
+## Rząd `j` siatki `m`: `gy(x, d)` — y gruntu z pagórkiem (płyta albo dno lasu), `hh(x, d)` — samo zbocze; jego brzeg schodzi 3 cm pod grunt
+## (bez migotania z płytą i dnem lasu). false: nie ma tu gruntu, więc i siatki.
+static func hill_row(m: Dictionary, j: int, gy: Callable, hh: Callable) -> bool:
+	var xs: PackedFloat32Array = m["xs"]
+	var d: float = (m["ds"] as PackedFloat32Array)[j]
+	var sgn := 1.0 if bool(m["front"]) else -1.0
+	var z := (Level3D.DEPTH_FRONT - 0.04 if bool(m["front"]) else -Level3D.DEPTH_BACK) + sgn * d
+	var e := 0.2
+	var dm := maxf(d - e, 0.0)
+	var v: PackedVector3Array = m["v"]
+	var n: PackedVector3Array = m["n"]
+	for x in xs:
+		var y: float = gy.call(x, d)
+		if y == -INF:
+			return false
+		v.append(Vector3(x, y - 0.03 * (1.0 - smoothstep(0.0, 0.08, hh.call(x, d))), z))
+		var dydx: float = (float(gy.call(x + e, d)) - float(gy.call(x - e, d))) / (2.0 * e)
+		var dydd: float = (float(gy.call(x, d + e)) - float(gy.call(x, dm))) / (d + e - dm)
+		n.append(Vector3(-dydx, 1.0, -dydd * sgn).normalized())
+	m["v"] = v
+	m["n"] = n
+	return true
+
+## Tablice gotowej siatki zbocza.
+static func hill_end(m: Dictionary) -> Array:
+	var nx := (m["xs"] as PackedFloat32Array).size()
 	var cols_c := PackedColorArray()
+	cols_c.resize((m["v"] as PackedVector3Array).size())
+	cols_c.fill(Color(1.0, 1.0, 1.0))
 	var idx := PackedInt32Array()
-	var ys := PackedFloat32Array()
-	ys.resize(nx * nd)
-	for j in nd:
-		await LoadSlice.breath()
-		for i in nx:
-			var x := xs[i]
-			var y: float = gy.call(x, ds[j])
-			if y == -INF:
-				return null
-			ys[j * nx + i] = y - 0.03 * (1.0 - smoothstep(0.0, 0.08, hill_h(x, ds[j], front)))
-	for j in nd:
-		await LoadSlice.breath()
-		for i in nx:
-			var x := xs[i]
-			var e := 0.2
-			var dm := maxf(ds[j] - e, 0.0)
-			var dydx: float = (float(gy.call(x + e, ds[j])) - float(gy.call(x - e, ds[j]))) / (2.0 * e)
-			var dydd: float = (float(gy.call(x, ds[j] + e)) - float(gy.call(x, dm))) / (ds[j] + e - dm)
-			verts.append(Vector3(x, ys[j * nx + i], z0 + sgn * ds[j]))
-			nrms.append(Vector3(-dydx, 1.0, -dydd * sgn).normalized())
-			cols_c.append(Color(1.0, 1.0, 1.0))
-	for j in nd - 1:
+	for j in (m["ds"] as PackedFloat32Array).size() - 1:
 		for i in nx - 1:
 			var a := j * nx + i                                      # a, b: przy bryle; c, d: dalej od niej
 			var b := a + 1
 			var c := a + nx
 			var dd := c + 1
-			if front:
+			if bool(m["front"]):
 				idx.append_array(PackedInt32Array([a, b, c, b, dd, c]))
 			else:
 				idx.append_array(PackedInt32Array([a, c, b, c, dd, b]))
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = verts
-	arr[Mesh.ARRAY_NORMAL] = nrms
+	arr[Mesh.ARRAY_VERTEX] = m["v"]
+	arr[Mesh.ARRAY_NORMAL] = m["n"]
 	arr[Mesh.ARRAY_COLOR] = cols_c
 	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return mesh
+	return arr
 
 static func build_forest(parent: Node3D, rows: Array) -> void:
 	var ft := forest_terrain(rows)
@@ -890,8 +916,12 @@ static func patch_hit(c: int, r: int) -> bool:
 ## `MultiMesh` z listy przekształceń (i danych egzemplarza) jednym `buffer`: szybciej niż egzemplarz po egzemplarzu, a tryb headless
 ## (testy) pamięta tylko `buffer` — bez niego test nie widzi rozmieszczenia.
 static func fill_multimesh(mm: MultiMesh, xfs: Array, custom: Array = []) -> void:
-	var cd := mm.use_custom_data
-	var cl := mm.use_colors
+	mm.instance_count = xfs.size()
+	if not xfs.is_empty():
+		mm.buffer = multimesh_buffer(xfs, custom, mm.use_colors, mm.use_custom_data)
+
+## Bufor `MultiMesh`: 3 wiersze macierzy egzemplarza, potem kolor (`cl`, biały) i dane (`cd`).
+static func multimesh_buffer(xfs: Array, custom: Array = [], cl := false, cd := false) -> PackedFloat32Array:
 	var stride := 12 + (4 if cl else 0) + (4 if cd else 0)
 	var buf := PackedFloat32Array()
 	buf.resize(xfs.size() * stride)
@@ -910,9 +940,7 @@ static func fill_multimesh(mm: MultiMesh, xfs: Array, custom: Array = []) -> voi
 			var c: Color = custom[k] if k < custom.size() else Color(0.0, 0.0, 0.0, 1.0)
 			buf[i] = c.r; buf[i + 1] = c.g; buf[i + 2] = c.b; buf[i + 3] = c.a
 			i += 4
-	mm.instance_count = xfs.size()
-	if not xfs.is_empty():
-		mm.buffer = buf
+	return buf
 
 ## Przekształcenia egzemplarzy `MultiMesh` z `buffer` (test łatki zawału; headless pamięta tylko `buffer`).
 static func multimesh_xforms(mm: MultiMesh) -> Array:
