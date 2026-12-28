@@ -9,6 +9,10 @@ extends Node
 ## zasłania swoimi: silnik kompiluje je przy wczytaniu modelu. Shadery z treścią w skrypcie trafiają tu przez swoją treść, więc działają tylko
 ## te z `PipeWarm.shader`: osobny obiekt byłby dla silnika innym shaderem. Przy każdej parze zapisuje też układy siatek, które nią rysują, i kroki
 ## wczytywania, które jej potrzebują, w kolejności, w jakiej idą.
+##
+## Materiały, które gra poprawia w miejscu zaraz po wczytaniu modelu (igliwie i paprocie, `Level3D.model_mesh`), zapisuje też takie, jakie są
+## w pliku (`_loaded`). Nikt ich nie rysuje, ale `load()` na głównym wątku czeka na ich shader, a ten stoi w puli wątków za potokami poprzedniego
+## modelu: bez nich w spisie jedna klatka kroku „forest” trwała na nowym komputerze do 2,2 s.
 
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PipeBook := preload("res://scripts/pipe_book.gd")
@@ -17,12 +21,13 @@ const PipeQueue := preload("res://scripts/pipe_queue.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
+const Level3D := preload("res://scripts/level3d.gd")
 const WAIT_MS := 180000                          ## tyle czeka na planszę jednej mapy
 const FIRST := "env"                             ## co stanęło przed pierwszym krokiem, jest potrzebne razem z nim
 ## Ile oświetlonych par „shader, zwykły albo wygaszany” może potrzebować mapa, pod planszą i zaraz po niej. Na nowym komputerze każda to 1,5–4 s
 ## pracy sterownika, czyli dłuższa plansza pierwszego uruchomienia. Dziś jest ich o ok. 6 mniej, niż tu stoi. Gdy test tu padnie, sprawdź, czy
 ## nowy materiał nie może mieć wyglądu, który mapa już zna (te same przełączniki, ta sama treść shadera); jeśli nie, podnieś limit w tym samym PR.
-const LIT_MAX := {"z1_m1": 98, "z1_m2": 101, "z1_m3": 102, "z1_b1": 69, "z1_hub": 74}
+const LIT_MAX := {"z1_m1": 101, "z1_m2": 103, "z1_m3": 105, "z1_b1": 70, "z1_hub": 75}
 const LAST := "warm4"                            ## materiał, który węzeł dostał później niż w swoim kroku: mokry świat w deszczu, pogoda wchodzi na końcu
 
 var file := ""                                   ## `--pipebook=PLIK`
@@ -36,6 +41,7 @@ var _noted := {}                                 ## id węzłów, które stanę�
 var _order := []                                 ## kroki wszystkich map w kolejności wczytywania
 var _at := -1                                    ## najdalszy z nich na tej mapie
 var _own := {}                                   ## treść shadera spoza `PipeWarm.shader` → węzeł, który go ma
+var _raw := {}                                   ## model → `raw_looks`, zanim gra zmieniła jego materiały
 
 func _ready() -> void:
 	Profile.persist = false
@@ -43,6 +49,7 @@ func _ready() -> void:
 	Weather.dev_id = "storm"
 	process_priority = 4096                       # po wszystkich: materiały nowych węzłów są już przypisane
 	get_tree().node_added.connect(_added)
+	Level3D.on_load = _loaded
 	_map = String(main._start_map)
 	_run.call_deferred()
 
@@ -82,8 +89,9 @@ func _run() -> void:
 	print("[PIPE-BOOK] ==== %s: %s, %s ====" % ["FAIL" if not ok or over else "PASS", file, _book.summary("")])
 	Audio.quit_game(0 if ok else 1)                       # sam limit nie zatrzymuje eksportu: spis jest dobry, a o wzroście mówi CI
 
-## Rozgrzewki, które gra robi raz na uruchomienie, od nowa: spis każdej mapy ma być taki, jak gdyby gracz zaczął właśnie od niej.
+## Wczytania i rozgrzewki, które gra robi raz na uruchomienie, od nowa: spis każdej mapy ma być taki, jak gdyby gracz zaczął właśnie od niej.
 func _forget() -> void:
+	Level3D._model_cache.clear()
 	(load("res://scripts/view3d_rubble.gd") as GDScript)._kinds_done.clear()
 	(load("res://scripts/mimic_decoy.gd") as GDScript)._warmed.clear()
 
@@ -103,11 +111,33 @@ func _curtain(id: String) -> bool:
 	print("[PIPE-BOOK] FAIL %s: plansza %s" % [id, "nie zeszła" if up else "nie weszła"])
 	return false
 
+## Krok wczytywania, który właśnie trwa.
+func _now() -> String:
+	var view := main.get_node_or_null("View3D")
+	return view._step if view != null and view._step != "" else FIRST
+
+## Ten krok potrzebuje modelu `model`, a jego scena `root` właśnie przyszła z pliku. Na następnych mapach materiały są już poprawione, więc liczą się
+## te z pierwszego razu.
+func _loaded(model: String, root: Node) -> void:
+	if not _raw.has(model):
+		_raw[model] = raw_looks(root)
+	if _map != "":
+		for row: Array in _raw[model]:
+			_book.add(_map, row[0], false, _now(), false, row[1])
+
+## [wygląd, układ siatki] każdej powierzchni modelu z materiałem standardowym.
+static func raw_looks(root: Node) -> Array:
+	var out := []
+	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		for i in mi.mesh.get_surface_count():
+			if mi.mesh.surface_get_material(i) is BaseMaterial3D:
+				out.append([PipeWarm.look_one(mi.mesh.surface_get_material(i)), PipeWarm.layout_of(mi.mesh, i)])
+	return out
+
 func _added(n: Node) -> void:
 	if not n is Node3D:
 		return
-	var view := main.get_node_or_null("View3D")
-	var step: String = view._step if view != null and view._step != "" else FIRST
+	var step := _now()
 	_born.get_or_add(n.get_instance_id(), step)
 	if _map == "":
 		return

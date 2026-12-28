@@ -454,6 +454,7 @@ static func wet_pass() -> ShaderMaterial:
 ## Drzewa, kłoda i słup mają 100 jednostek wysokości / długości — skalę nadaje wywołujący.
 const MODEL_DIR := "res://art/items3d/"
 static var _model_cache := {}
+static var on_load := Callable()           ## dev (dev/pipe_book_make.gd): dostaje nazwę i scenę modelu, zanim gra zmieni jego materiały
 static func model_mesh(name: String) -> Array:
 	if _model_cache.has(name):
 		return _model_cache[name]
@@ -461,6 +462,8 @@ static func model_mesh(name: String) -> Array:
 	var path := MODEL_DIR + name + ".glb"
 	if ResourceLoader.exists(path) and not "--nomodels3d" in OS.get_cmdline_user_args():
 		var inst := (load(path) as PackedScene).instantiate()
+		if on_load.is_valid():
+			on_load.call(name, inst)
 		var found := inst.find_children("*", "MeshInstance3D", true, false)
 		if not found.is_empty():
 			var n := found[0] as Node3D

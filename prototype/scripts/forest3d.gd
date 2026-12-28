@@ -539,7 +539,7 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 	# Bez martwych pni i brzóz (1.7.545): gołe, jasne pnie między koronami (srebrzyste drewno, biała kora brzozy z liśćmi niewidocznymi nocą)
 	# czytały się w grze jak „badyle”.
 	var trees := {}                                       # model → [[Transform3D, Color], …]
-	for tk in FOREST_MODELS:                              # po kolei: z zimnego dysku wszystkie naraz wczytywały się 1,9 s w jednej klatce
+	for tk in FOREST_MODELS:                              # po kolei: na nowym komputerze `load()` czeka na shader każdego materiału z pliku
 		trees[tk] = []
 		Level3D.model_mesh(tk)
 		await LoadSlice.breath()

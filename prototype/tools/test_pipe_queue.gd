@@ -257,6 +257,19 @@ func _book(book: GDScript, warm: GDScript) -> void:
 			"wiersze stoją według kroków wczytywania, a nie w kolejności zebrania")
 	DirAccess.remove_absolute(path)
 	_check(not old.read(path), "bez pliku spis jest pusty")
+	# igliwie dostaje swój shader zaraz po wczytaniu modelu, ale `load()` czekał na ten z pliku: spis musi znać oba
+	var level: GDScript = load("res://scripts/level3d.gd")
+	var make: GDScript = load("res://scripts/dev/pipe_book_make.gd")
+	var raw := []
+	level.on_load = func(model: String, root: Node) -> void: raw.append_array([model] + make.raw_looks(root))
+	var tree: Mesh = level.model_mesh("tree_pine_a")[0]
+	level.model_mesh("tree_pine_a")
+	level.on_load = Callable()
+	_check(raw.size() == 1 + tree.get_surface_count() and raw[0] == "tree_pine_a", "spis dostaje model przy wczytaniu, raz (powierzchni: %d)" % (raw.size() - 1))
+	_check(raw.slice(1).all(func(r: Array) -> bool: return r[1] is int and not r[0] in _surface_looks(tree, warm)), "… z materiałami z pliku, zanim gra je zmieni")
+
+func _surface_looks(mesh: Mesh, warm: GDScript) -> Array:
+	return range(mesh.get_surface_count()).map(func(i: int) -> String: return warm.look_one(mesh.surface_get_material(i)))
 
 # ---------------------------------------------------------------- strażnik (--pipeguard)
 
