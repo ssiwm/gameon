@@ -28,6 +28,16 @@ class Team:
 	func _poll() -> Error:
 		return OK
 
+## Widok 3D w chwili, gdy sesja Steam już działa, a plansza i świat jeszcze nie powstały.
+class NoWorld:
+	extends Node
+	func curtain_up() -> bool:
+		return false
+	func has_world() -> bool:
+		return false
+	func shown_map() -> String:
+		return "menu"
+
 var _fails := 0
 var _main: Node
 var _pm: Control
@@ -269,6 +279,31 @@ func _coop() -> void:
 	_team.ids = PackedInt32Array()
 	await _frames()
 	_check("znowu solo przy otwartym menu: gra staje", _paused())
+	_team.ids = PackedInt32Array([2])
+	await _frames()
+	_main._curtain_wait = true
+	_team.ids = PackedInt32Array()
+	await _frames()
+	_check("ostatni kolega wyszedł pod planszą wczytywania: świat wczytuje się dalej", _pm.is_open() and not paused)
+	_main._curtain_wait = false
+	await _frames()
+	_check("plansza zeszła: gra staje", _paused())
+	_main._curtain_wait = true
+	_team.ids = PackedInt32Array([2])
+	await _frames()
+	_check("ktoś dołączył do zatrzymanej gry pod planszą: świat rusza", _pm.is_open() and not paused)
+	_main._curtain_wait = false
+	_team.ids = PackedInt32Array()
+	_pm.close()
+	var view := NoWorld.new()
+	view.name = "View3D"
+	_main.add_child(view)
+	_pm.open()
+	await _frames()
+	_check("sesja Steam ruszyła przy otwartych ustawieniach, świata jeszcze nie ma: wczytywanie nie staje", _pm.is_open() and not paused)
+	view.free()
+	await _frames()
+	_check("świat stoi: gra staje", _paused())
 	_pm.close()
 
 func _hub() -> void:
