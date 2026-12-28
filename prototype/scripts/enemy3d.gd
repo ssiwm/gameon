@@ -1277,8 +1277,8 @@ var _sole_samples: Dictionary = {}
 var _ground_cache: Dictionary = {}
 var _ceil_cache: Dictionary = {}        ## kesz sond `ceiling` na klatkę `pose()` (półkolumny 8 px, zawsze z limitem ≥ CEIL_PROBE)
 var _wall_cache: Dictionary = {}        ## kesz sond `wall` na klatkę `pose()` (dokładne pasy, zawsze z limitem ≥ 64 px)
-static var _sole_cache: Dictionary = {}
-## `_sole_samples` w zwartych tablicach (skin_hull.gd `Flat`), „rodzaj/łapa” → raz na sesję (`_sole_depth`).
+static var _sole_cache: Dictionary = {}         ## `_skin_key` → [`_sole_points`, `_sole_samples`]
+## `_sole_samples` w zwartych tablicach (skin_hull.gd `Flat`), „`_skin_key`/łapa” → raz na sesję (`_sole_depth`).
 static var _sole_flat_cache: Dictionary = {}
 var _hull: Array = []                        ## próbki otoczki skóry (śmierć: ciało nie wchodzi w podłogę)
 var _skin_flat: SkinHull.Flat                ## `_hull` w zwartych tablicach (`_skin_in`)
@@ -1931,12 +1931,18 @@ func _ground_y(side: String) -> float:
 	_ground_cache[side] = height
 	return height
 
+## Klucz tego, co zależy od siatki albo szkieletu (podeszwy, przeliczone klipy): rodzaj, a u Mimika, który chodzi w modelach graczy, plik modelu.
+## Wspólny klucz dawał każdemu strojowi stopy i krok tego, który stanął na mapie pierwszy: po mężczyźnie kobieta biegła z ciałem 10 cm obok.
+func _skin_key() -> String:
+	return _model.scene_file_path if data_role(kind) != "" else kind
+
 ## Rzeczywiste punkty skóry łapy, względem kości podporowej; uwzględniają inverse bind,
 ## także przesunięcie bind pose Trzoska. Obliczane raz na model, nie na klatkę.
 func _prepare_soles() -> void:
-	if _sole_cache.has(kind):
-		_sole_points = _sole_cache[kind][0]
-		_sole_samples = _sole_cache[kind][1]
+	var of := _skin_key()
+	if _sole_cache.has(of):
+		_sole_points = _sole_cache[of][0]
+		_sole_samples = _sole_cache[of][1]
 		return
 	var anchors := {}
 	if _spec.get("quad", false):
@@ -2061,7 +2067,7 @@ func _prepare_soles() -> void:
 					samples.append(skin_clouds[key][int(index)])
 		_sole_points[key] = points
 		_sole_samples[key] = samples
-	_sole_cache[kind] = [_sole_points, _sole_samples]
+	_sole_cache[of] = [_sole_points, _sole_samples]
 
 func _sole_floor(key: String, foot_basis: Basis) -> float:
 	var offset := 0.0
@@ -2081,7 +2087,7 @@ func _sole_penetration(key: String) -> float:
 ## m w świecie, ze znakiem: dodatnie — podeszwa pod gruntem, ujemne — nad nim.
 func _sole_depth(key: String) -> float:
 	if (_sole_samples.get(key, []) as Array).is_empty(): return 0.0
-	var ck := kind + "/" + key
+	var ck := _skin_key() + "/" + key
 	var skin: SkinHull.Flat = _sole_flat_cache.get(ck)
 	if skin == null:
 		skin = SkinHull.Flat.new(_sole_samples[key])
@@ -3992,7 +3998,7 @@ func setup(k: String, veiled := false) -> bool:
 		else:
 			_cset = walk_set if walk_set != "" else String(_spec.get("walk_clip", ""))
 			if _cset != "":
-				_tree = CharClips.build(_sk, k, false, _cset)
+				_tree = CharClips.build(_sk, _skin_key(), false, _cset)
 				if _tree != null:
 					_sk.get_parent().add_child(_tree)
 					_catt = bool(_spec.get("attack_clip", false)) and CharClips.has("attack", _cset) and CharClips.has("windup", _cset)

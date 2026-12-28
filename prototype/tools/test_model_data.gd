@@ -70,6 +70,7 @@ func _model(target: Array) -> void:
 	_check(target[1] == "player" or alien.is_empty(), "%s: odcisk zna pliki klipów, z których są dane %s" % [name, alien])
 	var full := _memory()
 	Bake.forget()
+	_shared(name, made["rows"])
 	if target[1] == "" or target[1] == "mimik" and target[0] == Enemy3D.model_file("mimik"):      # SPEC jest jeden na rodzaj, wspólny dla strojów Mimika
 		_narrow(name, target, made)
 	var was := ModelData.read(file)
@@ -108,6 +109,21 @@ func _from_file(name: String, target: Array, full: Dictionary) -> void:
 			bad.append("otoczka bez zwartych tablic")
 	var seen := ModelData._seen.values()
 	_check(seen == [""] and bad.is_empty(), "%s: model z pliku ma te same dane %s%s" % [name, "pliku nie czytał" if seen.is_empty() else str(seen), bad])
+
+var _first := {}                                 ## „pamięć[klucz]” → [model, wartość], u którego była pierwsza
+
+## Dwa modele z tym samym kluczem muszą mieć te same dane: drugi dostaje to, co odłożył pierwszy, a który jest pierwszy, zależy od tego, czyj
+## plik wątek wczyta wcześniej. Mimiki w sześciu strojach miały wspólny klucz podeszew i kroku, więc kobieta biegała krokiem mężczyzny.
+func _shared(name: String, rows: Array) -> void:
+	var bad := []
+	_os = OS.get_name()
+	for row: Array in rows:
+		var key := "%s[%s]" % [row[0], row[1]]
+		var was: Array = _first.get_or_add(key, [name, row[2]])
+		if was[0] != name and not _alike(was[1], row[2]):
+			bad.append("%s inne niż u %s" % [key, was[0]])
+	_check(bad.is_empty(), "%s: wspólny klucz z innym modelem to te same dane %s" % [name, bad])
+
 ## Wróg, któremu ze SPEC zostały tylko pola z odcisku. Każde inne może się zmienić bez nowego wypieku, więc danych zmieniać nie może.
 class Narrow extends "res://scripts/enemy3d.gd":
 	func _open_pins() -> void:
