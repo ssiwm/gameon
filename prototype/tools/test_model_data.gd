@@ -6,6 +6,7 @@ extends SceneTree
 ## wypieku, zobaczy tu FAIL z komendą. Do tego: plik od innego modelu gra odrzuca i liczy sama, a wczytywanie w tle nic nie gubi.
 
 const ModelData := preload("res://scripts/model_data.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 const Bake := preload("res://tools/bake_model_data.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
@@ -248,10 +249,12 @@ func _wrong_file(target: Array) -> void:
 ## Rozpakowanie, które wątek kończy dopiero na znak.
 class Slow extends ModelData.Decode:
 	var go := Semaphore.new()
+	var ran := false
 
 	func run() -> void:
 		go.wait()
 		super()
+		ran = true
 
 func _threads(target: Array) -> void:
 	var file := ModelData.file_of(target[0], target[1])
@@ -283,15 +286,15 @@ func _threads(target: Array) -> void:
 	_check(load(broken) != null, "po nieudanym wczytaniu w tle zwykły `load` czyta plik jeszcze raz")
 	DirAccess.remove_absolute(broken)
 	var slow := Slow.new(null)
-	slow.task = WorkerThreadPool.add_task(slow.run)
+	slow.task = BgWork.run(slow.run)
+	while BgWork._line.has(slow.task):                     # aż wątek zacznie: niezaczętą pracę `drain` porzuca
+		await process_frame
 	ModelData._held["wolny"] = slow
 	ModelData.let_go()
 	_check(ModelData._held.has("wolny"), "niechcianych danych nie wyrzuca, póki wątek je rozpakowuje")
 	slow.go.post()
 	ModelData.drain()
-	_check(slow.task < 0, "zamknięcie widoku czeka na rozpakowanie")
-	if slow.task >= 0:
-		slow.finish()
+	_check(slow.ran, "zamknięcie widoku czeka na rozpakowanie")
 	Bake.forget()
 	var paths := []
 	for t: Array in Bake.targets():
@@ -299,5 +302,6 @@ func _threads(target: Array) -> void:
 		paths += [t[0], ModelData.file_of(t[0], t[1])]
 	ModelData.let_go()                                     # wątek jeszcze czyta: nic nie czeka i nic nie ginie
 	ModelData.drain()
-	var left := paths.filter(func(p: String) -> bool: return ResourceLoader.load_threaded_get_status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE)
-	_check(ModelData._asked.is_empty() and ModelData._held.is_empty() and left.is_empty(), "zamknięcie widoku odbiera wszystkie zlecenia %s" % [left])
+	var left := paths.filter(func(p: String) -> bool: return BgWork.status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE)
+	_check(ModelData._asked.is_empty() and ModelData._held.is_empty() and left.is_empty() and BgWork._line.is_empty(),
+			"zamknięcie widoku porzuca wszystkie zlecenia %s" % [left])

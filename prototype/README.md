@@ -294,7 +294,7 @@ gra liczyła z siatki przy pierwszym egzemplarzu każdego modelu, 0,1–0,6 s na
 `male_scav_player_data.res`, `…_mimik_data.res`, `…_corpse_data.res`) i napełniają te same pamięci. Plik ma odcisk modelu (suma GLB, liczba
 wierzchołków, kości, spoczynek, SPEC, tabela klipów); gdy nie pasuje albo go nie ma, gra liczy jak dawniej i ostrzega w dzienniku. Po każdej
 przebudowie GLB wroga, postaci albo klipu, po imporcie: `godot --headless --path prototype -s tools/bake_model_data.gd` (`-- --check` tylko
-porównuje). Same modele czyta pod planszą wątek zasobów (`ask` na początku budowy świata), a budowa bierze model, gdy jest gotowy.
+porównuje). Same modele czyta pod planszą wątek w tle (`ask` na początku budowy świata, `bg_work.gd`), a budowa bierze model, gdy jest gotowy.
 Kolega, który dołącza w trakcie misji, pojawia się po wczytaniu stroju w tle (`look_prep.gd`), bez przestoju u pozostałych.
 
 **Zawał w widoku 3D (od 1.7.840, `docs/plans/COLLAPSE_LOAD_PLAN.md` E1–E2):** mapa z `COLLAPSE` (1.1, 1.2) buduje świat pod planszą raz, z wierszy sprzed
@@ -380,6 +380,17 @@ jednym naraz i tylko wtedy, gdy zostaje dość wolnych wątków.
 Sterownik płaci za każdą parę „obiekt Shader, zwykły albo wygaszany”, także przy tej samej treści, dlatego shader z treścią
 w skrypcie bierz z `PipeWarm.shader(TREŚĆ)`, a nie z `Shader.new()`. Nowa karta, efekt albo przedmiot, który pokazuje się dopiero w grze, potrzebuje
 wiersza w `pipe_looks.gd`: pilnuje tego `--contacttest`, a `--pipeguard[=PLIK]` z dowolnym innym testem widoku 3D wypisuje, czego na liście brakuje.
+
+**Wczytywanie i liczenie w tle, gdy gra już idzie (od 1.7.1134, `bg_work.gd`):** broń i części na ławie, stroje, przedmioty, grafiki komunikatów
+i wyposażenie strzelnicy wczytują się w tle; tak samo liczą się pocięte siatki broni i pomiary stroju. Wcześniej robiła to pula wątków silnika
+i na nowym komputerze to przez nią stawał obraz. Zadania niskiego priorytetu idą w niej najwyżej po cztery naraz, po kolei, a przez pierwsze minuty gry
+stoją przed nimi shadery. Odbiór zlecenia, którego nikt jeszcze nie zaczął, czeka, aż kolejka do niego dojdzie: model strzelnicy, który wczytuje się
+18 ms, zatrzymał klatkę na 2,4 s. `BgWork` ma własne wątki i własną kolejkę, a w niej tylko to, o co prosi gra. `request`, `status` i `take` działają jak
+w `ResourceLoader`, ale `take` nie czeka na kolejkę: czego nikt nie zaczął, wczytuje od razu. `drop` to rezygnacja, a `run`, `finish` i `stop` to samo
+dla liczenia. Pula silnika zostaje dla startu gry, dźwięków, jaskini pod planszą i samych shaderów; pilnuje tego `tools/test_bg_work.gd`.
+Wątek, który wczytuje model, czeka też na shader i potoki jego surowego materiału, nawet gdy gra zaraz ten materiał zmienia: broń rozłożona na części
+pokazywała się przez to po 4–8 s. Gdy takiego materiału nie ma pod planszą, potrzebuje zwykłego wiersza w `pipe_looks.gd`, a układy siatek z plików
+dokłada do spisu `pipe_book_make.gd` (`STATION_MODELS`). Brak wiersza `--contacttest` wypisuje jako „z pliku”.
 
 ## Sterowanie
 
@@ -568,6 +579,8 @@ godot --headless --path . --import
 **Ślady zawału z danych mapy (od 1.7.964):** `scripts/falls3d.gd` buduje je tylko w wersji świata „po zawale” (kroki `falls` i `patch` w `View3D._build_steps`), ze stałej `FALLS` w pliku mapy: „walls” — obryw `[układ, kolumna lica, wiersz podłogi]` pod ścianą, która zamknęła przejście (wyrobisko po lewej, cyfra w nazwie układu to wysokość w kaflach); „drops” — osypisko i odłamki na pomostach pod zasypanym otworem w stropie; „scar” — `[kolumna od, do, wiersz gruntu]` zasypanego wylotu na powierzchni. Modele `cr_fall5_a0` i `cr_fall3_a0` to układ `Fall` w `tools/rockskin/crag_layout.py`, generowany jak zawał w sztolni (`rock_gen.py --kind crag --layout fall5|fall3`, potem `rock_bake.py`); wał na powierzchni składa się z `heapdug` i `stones` w tonie ziemi. Skopana ziemia to siatka wysokości z kodu (`Falls3D.soil`): w pasie chodu najwyżej 4,5 cm, przed nim nisko, a brzeg wyznacza szum. Runo i rekwizyty łatki ustępują jej przez `Level3D.bare`. Dev `--nofalls` — bez śladów. Tylko widok.
 
 **Strzelnica FPP z modeli (od 1.7.962):** tunel z `scripts/range3d/range_view.gd` ubiera `range_dress.gd`. Ściany i posadzka to moduły kryjówki (`rs_plaster_low_*`, `rs_slabfloor_*`) z shaderem `SHELL`, który dokłada drobną fakturę w metrach (`rk_detail.png`), bo tu ogląda się je z metra. Wyposażenie to jeden plik `art/world3d/range/range_kit.glb` z częściami po nazwie (ok. 93 tys. trójkątów razem): buduje go `blender -b --factory-startup -P prototype/tools/range_kit.py`, a wymiary ławy, przegród, blach, szafy i kulochwytu czyta wprost ze stałych w `range_sim.gd`, `range_view.gd` i `range_locker.gd`, więc po ich zmianie wystarczy uruchomić generator. Materiał w pliku niesie tylko nazwę; teksturę, skalę w metrach i barwę daje tabela `MATS`, a kolor wierzchołków rozjaśnia przetarte krawędzie. Tekstury `rk_*` robi `python prototype/tools/range_tex.py --src=<katalog polyhaven/tex> [--only=nazwa,…]`: skany CC0 (źródła lokalnie w `art_src/world/polyhaven/tex/`) i proceduralne (wełna drzewna, worek, filc, piasek, ocynk, beton z szalunku, tarcza). Po generatorach zwykły cykl: `--import` → `tex_vram.py` → `--import`. Ślady po kulach to dekale z tych samych tekstur co na misji (`RangeDress.mark`, `ImpactMarks`): najwyżej 90 w tunelu i 12 na każdej blasze, plus 60 starych. Trafienia liczy dalej `range_sim.gd` na prostych bryłach; zgodność modeli z nimi sprawdza `--rangetest`.
+
+**Wejście na strzelnicę pod czernią (od 1.7.1134, `range_view.gd` `_drive_phase`):** gdy kamera dojeżdża do drzwi, w tle przygotowuje się tylko broń. Tunel powstaje w klatce po pełnej czerni i pod nią rysuje się pierwszy raz, a czerń schodzi po pierwszej spokojnej klatce (do 50 ms), najpóźniej po ośmiu. Wcześniej budował się zaraz po [E] i obraz stawał w połowie najazdu. Jedna długa klatka nie skraca też ściemniania ani rozjaśniania (`STEP_MAX`). Bez widoku kryjówki (testy headless) tunel powstaje od razu.
 
 **Jaskinia w wychodni 1.1 z tej samej skały** (`scripts/caveskin3d.gd`, plan liczy w tle `Cave3D.start`): tylna ściana z bokami, strop, dno i wnęka `b` w płycie to pasy z modułów ściany tuneli (`rs_a0…rs_d2`), więc bez nowych tekstur. Każdy pas ma mapę wielkiego reliefu z ostro ściętych brył (`_block`: filary, wykroty i ławice 0,5–1,8 m), a shader kładzie na nim rzeźbę modułu wzdłuż normalnej pasa; ściana skręca w narożnikach łukiem (`BEND`), a styki ze stropem i dnem to przenikanie dwóch nierównych skał. Mapa niesie też światło nieba (`_shade`): głębiej, pod stropem i w szczelinach ciemniej. Spód i końce płyty nawisu oraz krawędzie wnęki mają pasy `rockring3d.gd`, jak stropy tuneli. Dev `--norockskin` przywraca płaskie wnętrze.
 

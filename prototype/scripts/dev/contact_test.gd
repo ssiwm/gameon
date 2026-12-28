@@ -10,7 +10,7 @@ extends Node
 ## części, zaopatrzenie, stroje i naszywki, oględziny broni z gablot. Mapa misji (w burzy, znanej przed jej budową): każda pogoda, każda
 ## powierzchnia i materiał trafienia, wybuch, ogień, dym, kwas, szczątki, rzucane i stawiane przedmioty, znajdźki, flary, strzał z każdej broni
 ## każdym nabojem i z każdą częścią, wykopane całe strefy wydobycia, walka z każdym rodzajem wroga i jego śmierć, rozbite skrzynie i gniazda,
-## gracz pod powierzchnią (gasnące podłoże pierwszego planu). Strzelnicę obchodzi `--rangetest --pipeguard`.
+## gracz pod powierzchnią (gasnące podłoże pierwszego planu). Strzelnicę obchodzi `--rangetest --pipeguard` z tymi samymi flagami widoku.
 ## Na końcu to samo zamówienie jeszcze raz: kolejka nie bierze niczego drugi raz.
 ##
 ## Nowy efekt, który pokazuje się dopiero w grze: dopisz wywołanie tutaj, a brak wyglądu wytknie wiersz [PIPE-GUARD].

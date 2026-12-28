@@ -14,6 +14,7 @@ const HubDoor3D := preload("res://scripts/hubdoor3d.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 
 const DIR := "res://art/world3d/range/"
 const KIT := DIR + "range_kit.glb"
@@ -76,13 +77,13 @@ static func warm() -> void:
 		for s: String in ["albedo.jpg", "osn.png", "orm.jpg"]:
 			list.append(Rockskin3D.DIR + "rs_%s_%s" % [m, s])
 	for p: String in list:
-		if not _pending.has(p) and ResourceLoader.load_threaded_request(p) == OK:
+		if not _pending.has(p) and BgWork.request(p) == OK:
 			_pending[p] = true
 
 ## Zasób z dysku albo z wczytywania w tle (`warm`).
 static func res(path: String) -> Resource:
 	if _pending.erase(path):
-		return ResourceLoader.load_threaded_get(path)
+		return BgWork.take(path)
 	return load(path)
 
 static func mesh(name: String) -> Mesh:

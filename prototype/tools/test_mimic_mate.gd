@@ -4,6 +4,7 @@ extends "res://tools/test_mimic_decoy.gd"
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 [--part=name|death|leave|looks|late]
 const FALL_JUMP := 6.0       ## px na klatkę: opadające ciało porusza się szybciej niż wstające
 const ModelData := preload("res://scripts/model_data.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 
 func _plates() -> Array:
 	return _v._bars_layer.get_children().filter(func(n): return "_plates" in n)[0]._plates
@@ -247,7 +248,7 @@ func _slow_look(look: String, role: String, lying: bool) -> void:
 	beh._label_t = 1e12
 	await _frames(2)
 	var slow := Slow.new(load(file))
-	slow.task = WorkerThreadPool.add_task(slow.run)
+	slow.task = BgWork.run(slow.run)
 	ModelData._held[file] = slow
 	var body := func() -> Node3D: return _v._downed[_e.get_instance_id()][1] if lying else _foe()
 	var was: Node3D = body.call()
@@ -268,7 +269,7 @@ func _slow_reveal(look: String) -> void:
 	var path: String = beh.DOWNED_MODEL % look
 	var file := ModelData.file_of(path, "mimik")
 	var slow := Slow.new(load(file))
-	slow.task = WorkerThreadPool.add_task(slow.run)
+	slow.task = BgWork.run(slow.run)
 	ModelData._held[file] = slow
 	var was := _foe()
 	beh._label_model = path
@@ -315,17 +316,13 @@ func _part_looks() -> void:
 	await _slow_look("male_medic", "corpse", true)
 	# plik, który wątek właśnie czyta: budowa modelu czeka na następną klatkę, a nie na wątek
 	var fresh: String = beh.DOWNED_MODEL % "female_scav"
-	var turn := true
-	var busy := false
-	for i in 5:                                            # do skutku: wątek może skończyć między dwoma wierszami testu
-		ResourceLoader.load_threaded_request(fresh, "", false, ResourceLoader.CACHE_MODE_IGNORE)      # czyta plik od nowa, choć gra ma ten model
-		turn = _v._model_turn("corpse", fresh, "corpse")
-		busy = ResourceLoader.load_threaded_get_status(fresh) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
-		ResourceLoader.load_threaded_get(fresh)
-		if busy:
-			break
-	_ok(busy and not turn, "model, który wątek jeszcze czyta, nie powstaje w tej klatce")
+	var reading := BgWork.Job.new()                        # ręcznie: gra ma już ten model, więc prawdziwe zlecenie byłoby gotowe od razu
+	reading.users = 1
+	BgWork._files[fresh] = reading
+	_ok(not _v._model_turn("corpse", fresh, "corpse"), "model, który wątek jeszcze czyta, nie powstaje w tej klatce")
+	BgWork._store(reading, load(fresh))
 	_ok(_v._model_turn("corpse", fresh, "corpse"), "…a gdy skończy, powstaje od razu")
+	BgWork.drop(fresh)
 	# drugi Mimik obok: każdy ma swoje przebranie, a demaskacja jednego nie rusza drugiego
 	await _mode("stand")
 	var two: Node2D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()

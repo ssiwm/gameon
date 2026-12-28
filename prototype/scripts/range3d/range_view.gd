@@ -154,11 +154,15 @@ var _plate_mats: Array = []                   ## materiał tarczy każdej blachy
 var _targets: Node3D                          ## papierowa tarcza i ruchomy cel (range_targets.gd)
 var _locker: Node3D                           ## szafa z bronią: stojak w tunelu, karta zbrojowni i kamera przy szafie (range_locker.gd)
 var _others: Node3D                           ## inni gracze na sąsiednich stanowiskach (range_others.gd)
-enum Phase { IN, TUNNEL, OUT, BACK }
+enum Phase { IN, DARK, TUNNEL, OUT, BACK }
 const IN_T := 0.55                            ## s — najazd kamery kryjówki na drzwi (view3d.RP_TIME), ostatnie FADE_T to ściemnienie
 const FADE_T := 0.25                          ## s — wyłanianie się z czerni i gaśnięcie
+const STEP_MAX := 1.0 / 30.0                  ## s — najdłuższy krok przejścia: długa klatka nie przeskakuje ściemniania ani wyłaniania
+const CALM := 0.05                            ## s — tyle najwyżej trwa klatka tunelu, po której czerń może zejść…
+const DARK_MAX := 8                           ## … a najpóźniej po tylu klatkach (komputer, na którym każda jest długa)
 var _phase := Phase.IN
 var _pt := 0.0
+var _dark_n := 0                              ## klatki tunelu narysowane pod czernią
 var _black: ColorRect                         ## czerń przejścia (nad światem, pod HUD-em)
 var _vm_screen: TextureRect
 const VOICES := 8
@@ -178,6 +182,8 @@ var _msg_t := 0.0
 func setup(f: Node) -> void:
 	fp = f
 
+## Przy wejściu z kryjówki powstaje sama czerń, a tunel dopiero pod nią (`_drive_phase`, DARK): jego budowa i pierwsze rysowanie zajmują razem
+## 0,15–0,3 s i do 1.7.1133 obraz stał przez tyle zaraz po [E], w środku najazdu kamery na drzwi.
 func _ready() -> void:
 	layer = 1
 	var parent := get_parent()
@@ -187,6 +193,24 @@ func _ready() -> void:
 		if c != null:
 			idx = mini(idx, c.get_index())
 	parent.move_child(self, idx)                               # nad światem, pod pogodą, winietą i HUD-em
+	add_to_group("range_view")                                  # hud.gd: karty kryjówki schowane, dopóki tunel gaśnie
+	_black = ColorRect.new()
+	_black.color = Color(0, 0, 0, 0)
+	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_black)
+	_hub = get_tree().current_scene.get_node_or_null("View3D")
+	if _hub == null:                                            # testy bez widoku 3D: tunel od razu. Schowana kryjówka to co innego: poprzedni tunel
+		                                                        # jeszcze gaśnie ([E] dwa razy) i zaraz ją pokaże, więc schować ją trzeba po nim
+		_phase = Phase.TUNNEL
+		_enter_tunnel()
+
+## Tunel w miejsce kryjówki.
+func _enter_tunnel() -> void:
+	_build()
+	_hide_hub(true)
+
+func _build() -> void:
 	# render w pikselach okna (_fit_viewport), a nie w pikselach interfejsu: płótno ma 640×360 i jest skalowane do okna, więc
 	# SubViewportContainer ze `stretch` renderowałby świat w 640×360 i rozciągał go (rozmyty obraz)
 	_vp = SubViewport.new()
@@ -348,30 +372,24 @@ func _ready() -> void:
 	add_child(_hint)
 	fp.sim.plate_down.connect(_on_plate_down)
 	fp.sim.finished.connect(_on_finished)
-	add_to_group("range_view")                                  # hud.gd: karty kryjówki schowane, dopóki tunel gaśnie
-	_black = ColorRect.new()
-	_black.color = Color(0, 0, 0, 0)
-	_black.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_black.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_black)
-	_hub = get_tree().current_scene.get_node_or_null("View3D")
-	if _hub != null and (_hub as CanvasItem).visible:
-		_show_tunnel(false)                                     # najpierw najazd na drzwi w kryjówce (view3d._rp), potem czerń i tunel
-	else:
-		_phase = Phase.TUNNEL
-		_hide_hub(true)
+	move_child(_black, -1)
 
-## Koniec strzelnicy: tunel gaśnie do czerni, z niej wraca kryjówka (kamera odjeżdża od drzwi — view3d._rp), potem węzeł znika.
+## Koniec strzelnicy: tunel gaśnie do czerni, z niej wraca kryjówka (kamera odjeżdża od drzwi — view3d._rp), potem węzeł znika. Ciemność idzie
+## dalej od tej, która już jest; wyjście w trakcie najazdu tylko ją cofa, bo tunel jeszcze nie powstał.
 func release() -> void:
 	if _phase >= Phase.OUT:
+		return
+	fp = null
+	if _world == null:
+		_phase = Phase.BACK
+		_pt = FADE_T * (1.0 - _black.color.a)
 		return
 	_locker.hide_ui()
 	if _fp_arms != null:
 		_fp_arms.release()
 		_fp_arms = null
-	fp = null
 	_phase = Phase.OUT
-	_pt = 0.0
+	_pt = FADE_T * _black.color.a
 
 ## Tunel gaśnie po wyjściu (kryjówka jeszcze schowana).
 func fading_out() -> bool:
@@ -384,18 +402,23 @@ func _show_tunnel(on: bool) -> void:
 	if not on:
 		_optic.visible = false
 
-## Przejście kryjówka ↔ tunel: IN najazd na drzwi (ostatnie FADE_T to ściemnienie), TUNNEL wyłania się z czerni, OUT gaśnie, BACK
-## kryjówka wyłania się z czerni. Zwraca true, gdy węzeł kończy (BACK minął).
+## Przejście kryjówka ↔ tunel: IN najazd na drzwi (ostatnie FADE_T to ściemnienie), DARK pełna czerń, pod którą tunel powstaje i rysuje się
+## pierwszy raz, TUNNEL wyłania się z czerni, OUT gaśnie, BACK kryjówka wyłania się z czerni. Zwraca true, gdy węzeł kończy (BACK minął).
 func _drive_phase(delta: float) -> bool:
-	_pt += delta
+	_pt += minf(delta, STEP_MAX)
 	match _phase:
 		Phase.IN:
 			_black.color.a = clampf((_pt - (IN_T - FADE_T)) / FADE_T, 0.0, 1.0)
 			if _pt >= IN_T:
-				_hide_hub(true)
-				_show_tunnel(true)
-				_phase = Phase.TUNNEL
-				_pt = 0.0
+				_phase = Phase.DARK
+		Phase.DARK:                                             # klatka z pełną czernią jest już na ekranie, więc budowa jej nie zatrzymuje
+			if _world == null:
+				_enter_tunnel()
+			else:
+				_dark_n += 1
+				if delta <= CALM or _dark_n >= DARK_MAX:
+					_phase = Phase.TUNNEL
+					_pt = 0.0
 		Phase.TUNNEL:
 			_black.color.a = clampf(1.0 - _pt / FADE_T, 0.0, 1.0)
 		Phase.OUT:
@@ -442,6 +465,10 @@ func _process(delta: float) -> void:
 	if _drive_phase(delta) or _phase >= Phase.OUT:
 		return
 	if fp == null or not is_instance_valid(fp):
+		return
+	if _world == null:                                            # najazd na drzwi: sama broń przygotowuje się w tle
+		var w = fp.player.weapons
+		_gun_ready(w.cur().id, w.fit_of(w.cur().id))
 		return
 	_fit_viewport()
 	_cam.fov = Settings.fp_fov()                                  # kąt widzenia tunelu z ustawień (menu pauzy w trakcie strzelania); ręce mają stały VM_FOV
@@ -525,7 +552,7 @@ func _sync_gun() -> bool:
 			if int(id) >= 0 and not _gun_ready(int(id), wc.fit_of(int(id))):
 				break
 		return true
-	if (_gun != null or _phase == Phase.IN) and not _gun_ready(d.id, fit):
+	if _gun != null and not _gun_ready(d.id, fit):
 		return false
 	if _gun_sig.get_slice(":", 0) != key:                         # poza przeładowania poprzedniej broni nie przechodzi na nową
 		_rl_w = 0.0
@@ -880,7 +907,7 @@ func muzzle_world() -> Vector3:
 ## Strzał przerywający ładowanie po jednym naboju albo zaraz po usunięciu zacięcia (fp_mode.gd, przed policzeniem toru): broń od razu wraca
 ## z pozy przeładowania, żeby błysk, łuska i granat wyszły z wylotu na linii celowania.
 func before_shot() -> void:
-	if _rl_w <= 0.0:
+	if _world == null or _rl_w <= 0.0:
 		return
 	_rl_w = 0.0
 	_rl_b = 0.0
@@ -889,7 +916,7 @@ func before_shot() -> void:
 	_pose_gun(0.0)
 
 func on_shot(d: WeaponDef, hits: Array) -> void:
-	if d.is_continuous():
+	if _world == null or d.is_continuous():
 		return                                                   # promień / płomień: obraz co klatkę z range_sim (range_special.gd), bez odrzutu i błysku na krok
 	var wp: Dictionary = Char3D.WEAPON_POSE.get(String(d.key), {})
 	var kb := float(wp.get("body", 1.0)) * (0.55 if fp.braced() else 1.0)
