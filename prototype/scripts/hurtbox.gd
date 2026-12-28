@@ -68,6 +68,14 @@ static func set_height(body: Node, height: float) -> void:
 	r.size = Vector2(r.size.x, height)
 	cs.position = Vector2(0.0, -height * 0.5)
 
+## Strefa `size` px stojąca na stopach celu, względem jego początku układu — taka jak w `add` i `set_area`.
+static func standing(size: Vector2) -> Rect2:
+	return Rect2(-size.x * 0.5, -size.y, size.x, size.y)
+
+## Strefa `zone` celu stojącego w `at` do kompensacji opóźnienia (lag_comp.gd), z 1 px luzu na zaokrąglenie czasu; pusta zostaje pusta.
+static func lag_box(at: Vector2, zone: Rect2) -> Rect2:
+	return Rect2(at + zone.position, zone.size).grow(1.0) if zone.has_area() else Rect2()
+
 ## Wyłączenia zapytania: do RID-ów ciał dokłada RID-y ich stref (wróg już przebity albo przewinięty nie trafia drugi raz strefą).
 static func with_areas(ex: Array[RID]) -> Array[RID]:
 	if _area_of.is_empty():
