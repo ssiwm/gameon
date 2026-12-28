@@ -88,7 +88,7 @@ var _drawn := -1                                 ## `Engine.get_frames_drawn()`,
 
 ## Zamówienie w tle: lista [co, wygaszany, układy siatek] albo samo „co”: treść shadera, wygląd materiału standardowego („std …”,
 ## PipeWarm.look_one), gotowy Material (z następnymi przebiegami) albo funkcja (nie lambda: rozpoznaje ją nazwa), która zwraca węzeł 3D
-## (Label3D). Bez układów: sam `PipeWarm.PLAIN`. `front` — przed wszystkim, co już czeka.
+## (Label3D). Bez układów: sam `PipeWarm.PLAIN`; pusta lista układów: sam kod shadera, bez potoków. `front` — przed wszystkim, co już czeka.
 static func feed(list: Array, front := false) -> void:
 	if works():
 		_get_node()._add(_orders(list), front)
@@ -162,7 +162,7 @@ static func _orders(list: Array) -> Array[Dictionary]:
 		elif what is Callable:
 			out.append({"key": _key(String((what as Callable).get_method()), fade), "fade": fade, "make": what})
 		else:
-			out.append({"key": _key(what, fade), "fade": fade, "what": what, "layouts": layouts})
+			out.append({"key": _key(what, fade) + ("^" if layouts.is_empty() else ""), "fade": fade, "what": what, "layouts": layouts})
 	return out
 
 ## Wspólny shader (PipeWarm.shader) rozpoznaje jego treść, więc zamówienie przez materiał i przez treść to jedno.

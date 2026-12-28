@@ -6,14 +6,16 @@ extends RefCounted
 ## wszystkich shaderów, więc zapisany w Gicie byłby nieaktualny po każdej zmianie jednego z nich. Bez pliku (gra ze źródeł) nic się nie psuje:
 ## `list` jest pusta i karta kompiluje wszystko pod planszą, jak dawniej.
 ##
-## Wiersz mapy to „#N” (N-ta treść shadera z `codes`) albo wygląd materiału standardowego (PipeWarm.look_one); „~” na końcu: wygaszany.
+## Wiersz mapy to „#N” (N-ta treść shadera z `codes`) albo wygląd materiału standardowego (PipeWarm.look_one); „~” na końcu: wygaszany,
+## „^”: potrzebny sam kod, bo nikt nim nie rysuje (`add_raw`).
 ## Przy wierszu stoją kroki wczytywania (view3d.gd `_step`), które go używają. Pierwszy z nich decyduje o kolejności kompilacji (`sort_steps`),
 ## a na nowym komputerze każdy krok budowy świata czeka na wszystkie swoje shadery (`part`). Osobno (`later`) to, co na tej mapie pokaże się
 ## dopiero po zejściu planszy (pipe_looks.gd). Układy siatek (PipeWarm.layout_of), na których stoi dany shader, są wspólne dla wszystkich map:
 ## kolejka robi parę raz, od razu ze wszystkimi.
 
 const PATH := "res://pipe_book.json"
-const VERSION := 5
+const VERSION := 6
+const RAW := "^"
 const MAPS := ["z1_m1", "z1_m2", "z1_m3", "z1_b1", "z1_hub"]
 
 static var _shared: RefCounted = null            ## spis z `PATH`, wczytany raz
@@ -47,11 +49,19 @@ func add(map_id: String, what: String, fade: bool, step := "", after := false, l
 		_at[what] = _codes.size()
 		_codes.append(what)
 	var key := _key(what)
-	var steps: Array = ((_later if after else _maps).get_or_add(map_id, {}) as Dictionary).get_or_add(key + ("~" if fade else ""), [])
-	if step != "" and not steps.has(step):
-		steps.append(step)
+	_note(_later if after else _maps, map_id, key + ("~" if fade else ""), step)
 	if layout != 0 and not (_layouts.get_or_add(key, []) as Array).has(layout):
 		(_layouts[key] as Array).append(layout)
+
+## Materiał standardowy z pliku modelu, który krok `step` wczytuje, a gra zaraz potem zmienia na inny. Nikt nim nie rysuje, ale `load()` na głównym
+## wątku czeka na kod jego shadera.
+func add_raw(map_id: String, look: String, step: String) -> void:
+	_note(_maps, map_id, look + RAW, step)
+
+func _note(all: Dictionary, map_id: String, row: String, step: String) -> void:
+	var steps: Array = (all.get_or_add(map_id, {}) as Dictionary).get_or_add(row, [])
+	if step != "" and not steps.has(step):
+		steps.append(step)
 
 func _key(what: String) -> String:
 	return what if is_look(what) else "#%d" % int(_at.get(what, -1))
@@ -84,8 +94,8 @@ static func is_look(what: String) -> bool:
 static func lit(what: String) -> bool:
 	return not what.contains("shading_mode=0") if is_look(what) else what.contains("shader_type spatial") and not what.contains("unshaded")
 
-## Wiersze mapy ([co, wygaszany] i układy siatek, jeśli są w spisie) w kolejności kompilacji: po krokach, a w kroku od oświetlonych,
-## najdłuższych. `only` — z jednego kroku.
+## Wiersze mapy ([co, wygaszany] i układy siatek, jeśli są w spisie; pusta lista układów: sam kod) w kolejności kompilacji: po krokach, a w kroku
+## od oświetlonych, najdłuższych. `only` — z jednego kroku.
 func rows(map_id: String, after := false, only := "*") -> Array:
 	var all: Dictionary = (_later if after else _maps).get(map_id, {})
 	var groups := {}
@@ -97,6 +107,9 @@ func rows(map_id: String, after := false, only := "*") -> Array:
 	for step: String in groups:
 		var part_rows := []
 		for key: String in groups[step]:
+			if key.ends_with(RAW):
+				part_rows.append([key.trim_suffix(RAW), false, []])
+				continue
 			var k := key.trim_suffix("~")
 			part_rows.append([_codes[int(k.substr(1))] if k.begins_with("#") else k, key.ends_with("~")] + ([_layouts[k]] if _layouts.has(k) else []))
 		var dear := part_rows.filter(func(r: Array) -> bool: return lit(r[0]))
@@ -138,13 +151,14 @@ func lit_count(map_id: String) -> int:
 func _bright(rows_of_map: Dictionary) -> Array:
 	return rows_of_map.keys().filter(func(key: String) -> bool:
 		var k := key.trim_suffix("~")
-		return lit(_codes[int(k.substr(1))] if k.begins_with("#") else k))
+		return not key.ends_with(RAW) and lit(_codes[int(k.substr(1))] if k.begins_with("#") else k))
 
-## Ile par ma mapa (`""` — wszystkie razem), ile z nich jest oświetlonych i ile mają razem układów siatek.
+## Ile par ma mapa (`""` — wszystkie razem), ile z nich jest oświetlonych i ile mają razem układów siatek; osobno te, z których potrzebny jest sam kod.
 func summary(map_id: String) -> String:
 	var all := {}
 	for id: String in _maps:
 		if map_id == "" or id == map_id:
 			all.merge(_maps[id])
 	var layouts: int = all.keys().reduce(func(n: int, key: String) -> int: return n + (_layouts.get(key.trim_suffix("~"), []) as Array).size(), 0)
-	return "%d par „shader, zwykły albo wygaszany”, oświetlonych %d, układów siatek %d" % [all.size(), _bright(all).size(), layouts]
+	var raw := all.keys().filter(func(key: String) -> bool: return key.ends_with(RAW)).size()
+	return "%d par „shader, zwykły albo wygaszany”, oświetlonych %d, układów siatek %d, samych kodów %d" % [all.size() - raw, _bright(all).size(), layouts, raw]

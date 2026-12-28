@@ -11,8 +11,8 @@ extends Node
 ## wczytywania, które jej potrzebują, w kolejności, w jakiej idą.
 ##
 ## Materiały, które gra poprawia w miejscu zaraz po wczytaniu modelu (igliwie i paprocie, `Level3D.model_mesh`), zapisuje też takie, jakie są
-## w pliku (`_loaded`). Nikt ich nie rysuje, ale `load()` na głównym wątku czeka na ich shader, a ten stoi w puli wątków za potokami poprzedniego
-## modelu: bez nich w spisie jedna klatka kroku „forest” trwała na nowym komputerze do 2,2 s.
+## w pliku (`_loaded`). Nikt ich nie rysuje, ale `load()` na głównym wątku czeka na kod ich shadera, a ten stoi w puli wątków za potokami poprzedniego
+## modelu: bez nich w spisie jedna klatka kroku „forest” trwała na nowym komputerze do 2,2 s. Potoków kolejka im nie robi (dokładały do planszy 2 s).
 
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PipeBook := preload("res://scripts/pipe_book.gd")
@@ -27,7 +27,7 @@ const FIRST := "env"                             ## co stanęło przed pierwszym
 ## Ile oświetlonych par „shader, zwykły albo wygaszany” może potrzebować mapa, pod planszą i zaraz po niej. Na nowym komputerze każda to 1,5–4 s
 ## pracy sterownika, czyli dłuższa plansza pierwszego uruchomienia. Dziś jest ich o ok. 6 mniej, niż tu stoi. Gdy test tu padnie, sprawdź, czy
 ## nowy materiał nie może mieć wyglądu, który mapa już zna (te same przełączniki, ta sama treść shadera); jeśli nie, podnieś limit w tym samym PR.
-const LIT_MAX := {"z1_m1": 101, "z1_m2": 103, "z1_m3": 105, "z1_b1": 70, "z1_hub": 75}
+const LIT_MAX := {"z1_m1": 98, "z1_m2": 101, "z1_m3": 102, "z1_b1": 69, "z1_hub": 74}
 const LAST := "warm4"                            ## materiał, który węzeł dostał później niż w swoim kroku: mokry świat w deszczu, pogoda wchodzi na końcu
 
 var file := ""                                   ## `--pipebook=PLIK`
@@ -122,16 +122,16 @@ func _loaded(model: String, root: Node) -> void:
 	if not _raw.has(model):
 		_raw[model] = raw_looks(root)
 	if _map != "":
-		for row: Array in _raw[model]:
-			_book.add(_map, row[0], false, _now(), false, row[1])
+		for look: String in _raw[model]:
+			_book.add_raw(_map, look, _now())
 
-## [wygląd, układ siatki] każdej powierzchni modelu z materiałem standardowym.
+## Wyglądy materiałów standardowych modelu.
 static func raw_looks(root: Node) -> Array:
 	var out := []
 	for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
 		for i in mi.mesh.get_surface_count():
 			if mi.mesh.surface_get_material(i) is BaseMaterial3D:
-				out.append([PipeWarm.look_one(mi.mesh.surface_get_material(i)), PipeWarm.layout_of(mi.mesh, i)])
+				out.append(PipeWarm.look_one(mi.mesh.surface_get_material(i)))
 	return out
 
 func _added(n: Node) -> void:

@@ -266,7 +266,16 @@ func _book(book: GDScript, warm: GDScript) -> void:
 	level.model_mesh("tree_pine_a")
 	level.on_load = Callable()
 	_check(raw.size() == 1 + tree.get_surface_count() and raw[0] == "tree_pine_a", "spis dostaje model przy wczytaniu, raz (powierzchni: %d)" % (raw.size() - 1))
-	_check(raw.slice(1).all(func(r: Array) -> bool: return r[1] is int and not r[0] in _surface_looks(tree, warm)), "… z materiałami z pliku, zanim gra je zmieni")
+	_check(raw.slice(1).all(func(look: String) -> bool: return look.begins_with("std") and not look in _surface_looks(tree, warm)), "… z materiałami z pliku, zanim gra je zmieni")
+	var lit: int = b.lit_count("a")
+	b.add_raw("a", "std", "bryła")                              # ten sam wygląd rysuje się dopiero w kroku „przód”
+	b.add_raw("a", "std", "bryła")
+	b.add_raw("a", "std cull_mode=2", "przód")
+	book._shared = b
+	_check(book.part("a", "bryła").count(["std", false, []]) == 1 and book.part("a", "przód").has(["std", false]) and book.part("a", "przód").has(["std cull_mode=2", false, []]),
+			"sam kod ma własny wiersz, z pustą listą układów")
+	_check(b.lit_count("a") == lit and b.summary("a").ends_with("samych kodów 2"), "… i nie liczy się do limitu oświetlonych: %s" % b.summary("a"))
+	book._shared = null
 
 func _surface_looks(mesh: Mesh, warm: GDScript) -> Array:
 	return range(mesh.get_surface_count()).map(func(i: int) -> String: return warm.look_one(mesh.surface_get_material(i)))
@@ -337,6 +346,8 @@ func _order(queue: GDScript, warm: GDScript) -> void:
 	_check(queue.ordered(code, true) and queue.ordered(code, false) and not queue.ordered("std transparency=1", false), "pamięta, co było zamówione")
 	var orders: Array = queue._orders([[code, true, pair], code])
 	_check(queue._layouts(orders[0]) == pair and queue._layouts(orders[1]) == [warm.PLAIN], "zamówienie niesie układy siatek, bez nich zwykły")
+	var bare: Array = queue._orders([["std grow=1", false, []], ["std grow=1", false]])
+	_check(queue._layouts(bare[0]).is_empty() and bare[0]["key"] != bare[1]["key"], "sam kod shadera to osobne zamówienie: potoki tego samego wyglądu nadal da się zamówić")
 	for i in 30:
 		await process_frame
 	_check(queue.left() == 6, "pod planszą kolejka stoi: %d" % queue.left())
