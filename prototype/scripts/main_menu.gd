@@ -42,6 +42,10 @@ const DRAWER_H := 91.0
 const FOOT_H := 53.0
 const SQUAD_H := 131.0
 
+## Paczka z `export_build.sh --debug` ma dopisek przy wersji w stopce, żeby nikt nie pomylił jej ze zwykłą. Gra ze źródeł też jest debug, ale bez
+## dopisku: robimy z niej zrzuty i nagrania. Przestawia to tylko --uifittest.
+static var debug_package := OS.is_debug_build() and not OS.has_feature("editor")
+
 ## Który wpis otworzył lobby.gd: "host" (odprawa kampanii), "join" (DOŁĄCZ) albo "night" (odprawa Nocnego Dyżuru). Czyta go main.gd.
 var entry := ""
 
@@ -455,6 +459,10 @@ func _build_footer() -> void:
 	var ver := W.mono("v" + SessionLog.build(), 12, Color("7d7a6d"), 0.06)
 	ver.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	left.add_child(ver)
+	if debug_package:
+		var tag := W.mono("debug", 12, UiTheme.ACCENT, 0.06)
+		tag.position.y = 17.0                # pod wersją: w tym samym wierszu nie mieściło się już zdanie po awarii (_show_note), a w tej paczce widać je najczęściej
+		ver.add_child(tag)
 	_ticker = Ticker.new()
 	_ticker.mouse_entered.connect(_show_quote.bind(true))
 	_ticker.mouse_exited.connect(_show_quote.bind(false))
