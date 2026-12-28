@@ -85,7 +85,10 @@ const PriestFx := preload("res://scripts/priest_fx.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PipeQueue := preload("res://scripts/pipe_queue.gd")
+const PipeBook := preload("res://scripts/pipe_book.gd")
+const PipeAhead := preload("res://scripts/pipe_ahead.gd")
 const PipeLooks := preload("res://scripts/pipe_looks.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 
 const PX := Level3D.PX
 const FOV := 40.0
@@ -235,6 +238,7 @@ var world_builds := 0                   ## ile razy świat powstał od zera (tes
 ## budowa idzie w następnej klatce, a plansza znika po CURTAIN_FRAMES klatkach i CURTAIN_HOLD s od budowy (doczytują się wtedy modele).
 const CURTAIN_FRAMES := 3
 const CURTAIN_HOLD := 0.3
+const CURTAIN_SETTLE := 0.6             ## … a po grze solo, która pod planszą stała (`_hold_sim`): tyle ma świat, żeby się ułożyć, zanim go widać
 var _curtain: LoadCurtain = null        ## plansza wczytywania (load_curtain.gd: treść i rysowanie; tu — kiedy wchodzi i schodzi)
 var _curtain_key := ""                  ## klucz geometrii, dla której wisi zasłona (budowa w następnej klatce)
 var _curtain_frames := 0
@@ -253,40 +257,58 @@ var _load_tick := 0                     ## Time.get_ticks_usec() poprzedniej kla
 ## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
 ## `-s`) i w sesji (widok włączony w trakcie gry) świat buduje się od razu, jak dawniej.
 var _hold := false
-## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki nie stanie cały.
-## Rysowany czeka w każdej klatce na shadery wszystkiego, co właśnie doszło; nierysowany zostawia je wątkom w tle i czeka raz, na końcu.
-## 1.1 na nowym komputerze: 31 s zamiast 39–42 s, najdłuższa klatka 4,1 s zamiast 6 s. Na gotowej karcie nic nie daje (0,1–0,9 s dłużej),
-## więc tylko wtedy, gdy plansza mówi o przygotowaniu karty.
+## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki nie stoi cały,
+## a kolejka nie zrobi wszystkich shaderów. Rysowany czeka w każdej klatce na shadery tego, co właśnie doszło; nierysowany zostawia je wątkom
+## w tle. Pierwszy obraz świata zleca też silnikowi „szybsze” wersje potoków, ok. 15 s pracy, za którą w tej samej kolejce puli stoi wczytywanie
+## modeli: gdy przychodził przed końcem budowy, plansza czekała na nie o tyle dłużej (pomiar 2026-12-28), także na mapie, której shadery kolejka
+## zdążyła zrobić w menu. Na gotowej karcie nic nie daje (0,1–0,9 s dłużej), więc tylko wtedy, gdy karta tej mapy jeszcze nie rysowała.
 var _blind := false
 var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_curtain` ("" = dowolna zmiana mapy)
-## Postęp planszy (START_FLOW_PLAN.md E2): względny koszt kroków `_build_steps` w procentach budowy — mediana udziału z pomiaru
-## `[V3D-BUILD]` (`--verbose`, i9 + RTX 3080, okno 1280×720, 2026-12-09) na 1.1, 1.2, 1.3, B1 i w kryjówce. Krok spoza listy waży 1;
-## najlżejsze ważą co najmniej 0,3, żeby wskazówka drgnęła po każdym kroku. Kroki budowy to PROG_BUILD planszy, etapy rozgrzewki
-## `_warm_stage` (w pomiarze tyle co budowa: modele wrogów, przedmiotów, stanowisk) — do PROG_WARM, reszta to trzymanie planszy (CURTAIN_HOLD).
-const STEP_W := {"front": 31.0, "level": 24.0, "liquids": 8.0, "liquid_props": 8.0, "niches": 4.5, "decals": 3.0, "oil_spills": 3.0,
-	"deco": 2.6, "ground_fog": 1.8, "front_edge": 1.7, "steps": 1.6, "undergrowth": 1.5, "forest_floor": 1.4, "backdrop": 1.4,
-	"wade_veils": 1.1, "flash_shade": 1.0, "canopy_haze": 0.9, "forest": 0.5, "streams": 0.5, "frames": 0.3, "fog_volumes": 0.3, "caves": 0.3,
-	"level_after": 3.0, "patch": 1.0}
+## Postęp planszy (START_FLOW_PLAN.md E2): względny koszt kroków `_build_steps` w procentach budowy — średni udział z pomiaru `[V3D-BUILD]`
+## (`--verbose`, i9-11900KF, 2026-12-28) na 1.1, 1.2, 1.3, B1 i w kryjówce. Krok spoza listy waży STEP_MIN, żeby wskazówka drgnęła i po nim.
+## Kroki budowy to PROG_BUILD planszy, etapy rozgrzewki `_warm_stage` (modele wrogów, przedmiotów, stanowisk) — do PROG_WARM, reszta to
+## trzymanie planszy (CURTAIN_HOLD).
+const STEP_W := {"level": 28.0, "front": 28.0, "rock": 19.0, "niches": 5.0, "steps": 4.0, "forest": 3.0, "deco": 3.0, "oil_spills": 1.5,
+	"decals": 1.3, "forest_floor": 1.2, "liquids": 1.0, "caves": 1.0, "undergrowth": 0.7, "level_after": 5.0, "patch": 1.5}
+const STEP_MIN := 0.3
 const PROG_BUILD := Vector2(0.03, 0.6)
 const PROG_WARM := 0.97
+const PROG_LATER := 0.99                 ## … a czekanie na shadery, których brakło w spisie (`_feed_later`), do tego; 1,0 to już sygnał
+const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 37 z 41 s, a po 30 s w menu 8 z 20 s
+var _load_f := 0.0                       ## postęp samej budowy (`_load_progress`)
 var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
 var _curtain_shot_n := 0
 ## Bez zasłony przy przebiegach, które robią obraz po stałym czasie: zrzuty (`--shot*`, `--view3dsave*`, narzędzia `-s tools/…`),
 ## pomiary `--perf*` i nagrania Movie Maker (`--write-movie`, trailer/capture.sh) — plansza trafiłaby do kadru albo pomiaru.
 static var curtain_enabled := _curtain_allowed()
-## Budowa świata nowej mapy pod planszą idzie krokami (`_build_steps`) — po jednym na klatkę, więc okno odbiera komunikaty systemu
-## między krokami (wcześniej 4–8 s w jednej klatce: Windows mógł oznaczyć grę jako „Nie odpowiada”). W tym czasie reszta `_tick` czeka.
+## Budowa świata nowej mapy pod planszą idzie krokami (`_build_steps`), a w długich krokach porcjami (load_slice.gd): klatka oddana
+## po ok. 0,1 s pracy (wcześniej 4–8 s w jednej: Windows mógł oznaczyć grę jako „Nie odpowiada”). W tym czasie reszta `_tick` czeka.
 var _building := false
-## Pierwsze klatki po budowie (plansza dalej wisi): ciężkie synchronizacje tworzą wtedy wszystkie modele naraz (1.1: wrogowie 1,5 s
-## + przedmioty 1 s; kryjówka: stanowiska 2,4 s + przedmioty 1,4 s + bronie 0,8 s), więc wchodzą po jednej grupie na klatkę.
-## −1 = zwykła klatka; 0…WARM_LAST = numer etapu (`_tick` kończy klatkę po grupie z tym numerem).
+## Etapy po budowie (plansza dalej wisi): ciężkie synchronizacje tworzyłyby wszystkie modele naraz (1.1: wrogowie 1,5 s + przedmioty 1 s;
+## kryjówka: stanowiska 2,4 s + przedmioty 1,4 s + bronie 0,8 s), więc wchodzą po jednej grupie, a w grupie tyle, na ile starcza klatki
+## (`turn`). −1 = zwykła klatka; 0…WARM_LAST = numer etapu (`_tick` kończy klatkę po grupie z tym numerem).
 const WARM_LAST := 4
 var _warm_stage := -1
-## Shadery, które gra pokaże dopiero później (pipe_looks.gd), kompiluje w tle kolejka (pipe_queue.gd): dostaje je, gdy świat stoi, a rusza po
-## zejściu planszy. Na procesorze, który nie ma na to wolnych wątków, plansza pierwszego uruchomienia czeka, aż skończy (`_queue_wait`).
-var _queue_fed := true
-var _queue_wait := false
-signal _build_frame                     ## co klatkę obrazu, gdy trwa budowa; zwolniony węzeł nie wznowi już budowy (sygnał nie przyjdzie)
+var _made := 0                           ## etap: modele zbudowane w tej klatce …
+var _left := 0                           ## … i te, które czekają na następną
+var _made_sum := 0                       ## zbudowane od początku etapu
+## Shadery świata (pipe_book.gd) kompiluje kolejka (pipe_queue.gd) równolegle z budową, a plansza czeka, aż skończy. Razem z nimi idą te, które gra
+## pokaże dopiero później (pipe_looks.gd). Kompilowane już w grze zostawiały na nowym komputerze 25–33 kl./s przez pierwsze 4 s misji, a na gotowej
+## karcie szły po jednym przez jej pierwsze 3 s.
+var _queue_fed := true                   ## świat stoi i kolejka dostała też to, czego brakło w spisie (`_feed_later`)
+var _book: Array = []                    ## shadery tej mapy: idą do kolejki, gdy karta narysuje już planszę (`_book_frame`), która potrzebuje własnych
+var _book_map := ""                      ## … której: plansza przechodzi czasem od razu na następną
+var _book_frame := 0
+## Krok wczytywania, który właśnie powstaje („env”, „level” … „flash_shade”, „warm0”, „warm0:wolek” … „warm4”, „late:cma”): według niego układa
+## się spis (pipe_book_make.gd). Na nowym komputerze każdy krok czeka na swoje shadery (`_step_ready`). Świat, który je wyprzedzał, sam zlecał
+## je silnikowi, setki zadań naraz, a fizyka gry stała w kolejce do tej samej puli wątków: klatki pod planszą trwały do 13 s.
+var _step := ""
+var _step_keys := {}                     ## krok → na co czeka
+var _step_waits := false                 ## krok czeka na kolejkę: cały procesor dla niej
+var _held := false                       ## gra solo stoi cała (`_hold_sim`)
+var _frozen := false                     ## u klienta sam silnik fizyki (`_freeze_physics`)
+var _physics_cap := 0                    ## limit kroków fizyki na klatkę sprzed planszy (`_cap_physics`); 0 — bez zmian
+signal _build_frame                     ## co klatkę obrazu; zwolniony węzeł nie wznowi już budowy (sygnał nie przyjdzie)
 
 static func _curtain_allowed() -> bool:
 	for a in OS.get_cmdline_user_args():
@@ -455,6 +477,7 @@ var _item_pending := {}                  ## nazwa przedmiotu → ścieżka: mode
 var _items := {}                         ## id sprite'a przedmiotu HD → [Sprite2D, MeshInstance3D, materiał, z, ukryte węzły 2D]
 var _cache_piles := {}                   ## id sprite'a skrzyni z mapy → klucze broni, z których zbudowano jej stertę (_build_cache_pile)
 var _scan_t := 0.0
+const SPAWN_BURST := 1.5                ## s po budowie mapy: jej wrogowie powstają od razu, bez limitu na klatkę
 var _spawn_burst_until := 2.0           ## s `_life`: do tej chwili modele wrogów powstają bez limitu (start widoku, nowa mapa)
 var _life := 0.0
 var _saved := false
@@ -623,6 +646,12 @@ func _notification(what: int) -> void:
 		Rockskin3D.relocalize()
 
 func _exit_tree() -> void:
+	_hold_sim(false)
+	_freeze_physics(false)                             # stan silnika, a nie sceny: następna też ma mieć fizykę
+	_cap_physics(false)
+	PipeAhead.pause()
+	PipeQueue.let_go()                                 # sesja skończyła się pod planszą: menu nie dokańcza jej mapy na pełnych obrotach
+	LoadSlice.stop()
 	_free_bars()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
 	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
@@ -723,8 +752,11 @@ static var stat_near := 0                ## dev (--perf): wrogowie w promieniu k
 static var stat_screen := 0              ## dev (--perf): z nich w kadrze
 
 func _process(delta: float) -> void:
-	PipeQueue.hold = curtain_up() and not _queue_wait
-	PipeQueue.rush = _queue_wait
+	LoadSlice.wake()
+	PipeQueue.hold = curtain_up() and not _queue_fed
+	if not _book.is_empty() and (Engine.get_frames_drawn() > _book_frame or not DisplayServer.window_can_draw()):      # zminimalizowane okno i headless nic nie rysują
+		PipeQueue.hurry(_book)
+		_book = []
 	if _load_t0 != 0:
 		_load_frame_mark()
 	if _curtain_shot != "" and curtain_up() and _curtain.progress() >= 0.5:
@@ -734,8 +766,7 @@ func _process(delta: float) -> void:
 			print("[CURTAIN-SHOT] %s (%.0f%%)" % [_curtain_shot, _curtain.progress() * 100.0])
 			_curtain_shot = ""
 			Audio.quit_game()
-	if _building:
-		_build_frame.emit()
+	_build_frame.emit()                                   # porcja budowy świata (load_slice.gd)
 	var t0 := Time.get_ticks_usec()
 	var before: Dictionary = stat_parts.duplicate() if OS.is_stdout_verbose() else {}
 	var warm_before := _warm_stage
@@ -807,12 +838,16 @@ func _tick(delta: float) -> void:
 				_saved = true
 				_vp_bg.get_texture().get_image().save_png(ar.substr("--view3dsavebg=".length()))
 	if _hold:
+		PipeAhead.tick(get_parent(), delta)
 		return                                            # menu / lobby bez sesji: świat powstanie dopiero dla mapy sesji (E1)
 	_tick_curtain(delta)
+	if not curtain_up() and String(_level.get("objective")) == "hub":
+		PipeAhead.tick(get_parent(), delta)
 	rubble3d._destr_warm_sync()
 	var tp := Time.get_ticks_usec()
 	_sync_camera()
-	_front_tick(delta)
+	if not _building:                                     # pierwszy plan w połowie budowy nie ma jeszcze czego wygaszać
+		_front_tick(delta)
 	tp = _tp("camera", tp)
 	_geo_t -= delta
 	var pre := _curtain_key == PRE_CURTAIN_KEY and curtain_up()
@@ -821,24 +856,22 @@ func _tick(delta: float) -> void:
 		_sync_geometry()
 		tp = _tp("geometry", tp)
 		if _curtain_key != _geo_key and curtain_up():
-			if _curtain_key == PRE_CURTAIN_KEY:
+			if _curtain_key == PRE_CURTAIN_KEY and not _building:      # dopóki powstaje poprzedni świat, nowej mapy i tak nikt nie sprawdza
 				_pre_curtain_t -= delta
-				if _pre_curtain_t <= 0.0:                 # zmiana mapy nie przyszła: plansza schodzi
-					_curtain.close(false)
-					_curtain_key = _geo_key
-					_pre_map = ""
-					_load_t0 = 0
-					if _geo_key == "" and not NoiseMgr.has_network():
-						_hold_world()                         # sesja nie ruszyła: z powrotem menu bez świata
+				if _pre_curtain_t <= 0.0:
+					_give_up_curtain()
 			return                                        # klatka zasłony: lekka, żeby plansza pojawiła się od razu (wrogowie i przedmioty w następnej)
 	if _building:
 		return                                            # świat nowej mapy jeszcze się buduje (kroki pod planszą)
 	var warm := _warm_stage
 	if warm >= 0:
-		_warm_stage = warm + 1 if warm < WARM_LAST else -1
-		if curtain_up():
-			_curtain.set_progress(lerpf(PROG_BUILD.y, PROG_WARM, float(warm + 1) / float(WARM_LAST + 1)))
-	_sync_decoys(delta)
+		if not _step_ready("warm%d" % warm):
+			return
+		_step = "warm%d" % warm
+		_made = 0
+		_left = 0
+	if _sync_player_models():
+		_sync_decoys(delta)
 	_sync_rigs()
 	tp = _tp("rigs", tp)
 	_sync_enemies(delta)
@@ -848,6 +881,9 @@ func _tick(delta: float) -> void:
 	_sweep_decoys()
 	tp = _tp("enemies", tp)
 	if warm == 0:
+		_step_waits = _left > 0 and _made == 0
+		_spawn_burst_until = _life + SPAWN_BURST
+		_stage_end(_made > 0)                                 # jeszcze raz, aż nic nie dojdzie: przebranie Mimika powstaje klatkę po nim
 		return
 	_sync_reeds(delta)
 	tp = _tp("reeds", tp)
@@ -867,6 +903,7 @@ func _tick(delta: float) -> void:
 	_sync_interact_mark(delta)
 	tp = _tp("items", tp)
 	if warm == 1:
+		_stage_end()
 		return
 	_build_rails()
 	_sync_drawn()
@@ -879,11 +916,13 @@ func _tick(delta: float) -> void:
 	hub3d._sync_hub_props()
 	tp = _tp("hub_props", tp)
 	if warm == 2:
+		_stage_end()
 		return
 	hub3d._sync_station_props()
 	hub3d._sync_station_state(delta)
 	tp = _tp("station_props", tp)
 	if warm == 3:
+		_stage_end()
 		return
 	_sync_world_notes()
 	tp = _tp("world_notes", tp)
@@ -959,12 +998,15 @@ func _tick(delta: float) -> void:
 	_atlas_warm_sync()
 	tp = _tp("lights", tp)
 	_sway_lamps(delta)
+	if warm == WARM_LAST:
+		_stage_end()
 
 ## `_atlas_warm` znika po ATLAS_WARM_FRAMES klatkach, w których kamera świata ma już środowisko (mgła powstała przy istniejącym atlasie).
+## Liczą się tylko klatki, w których świat się rysuje: pod planszą pierwszego uruchomienia światło znikało, zanim karta je zobaczyła.
 func _atlas_warm_sync() -> void:
 	if _atlas_warm == null:
 		return
-	if _cam_a.environment != null:
+	if _cam_a.environment != null and not _blind:
 		_atlas_warm_frames += 1
 	if _atlas_warm_frames >= ATLAS_WARM_FRAMES:
 		_atlas_warm.queue_free()
@@ -1278,9 +1320,22 @@ func _show_curtain(key: String) -> void:
 		_curtain = LoadCurtain.new()
 		add_child(_curtain)
 	var map_id := _pre_map if key == PRE_CURTAIN_KEY else key.get_slice(":", 0)
-	var info := LoadCurtain.info_for(map_id if map_id != "" else String(_level.get("map_id")), _level, get_parent())
-	var first := GfxReady.state(String(info["map"])) != GfxReady.State.READY
-	if first and not _hold:
+	PipeAhead.pause()
+	if map_id != _book_map:
+		PipeQueue.let_go()                                # druga zmiana mapy pod tą samą planszą: na shadery tamtej nikt już nie czeka
+	_book_map = map_id
+	_book_frame = Engine.get_frames_drawn()
+	_queue_fed = false
+	_step_keys = {}
+	var here := map_id if map_id != "" else String(_level.get("map_id"))
+	var fresh := GfxReady.state(here) != GfxReady.State.READY
+	var all := PipeAhead.orders([map_id])
+	if PipeQueue.done(all) or GfxReady.prepared(map_id):
+		GfxReady.done(map_id)                             # kolejka zdążyła w menu, teraz albo poprzednim razem: bez „pierwszego uruchomienia”
+	var info := LoadCurtain.info_for(here, _level, get_parent())
+	var first := GfxReady.state(here) != GfxReady.State.READY
+	_book = all if PipeQueue.works() else []              # tryb zgodności: kolejka nic nie zrobi
+	if fresh and not _hold:
 		_set_blind(true)
 	if _curtain.is_up():
 		_curtain.set_info(info)                           # plansza przed zmianą mapy przechodzi na klucz mapy: postęp zostaje
@@ -1292,11 +1347,15 @@ func _show_curtain(key: String) -> void:
 		_load_t0 = Time.get_ticks_usec()
 		_load_from = "menu" if _geo_key == "" else _geo_key.get_slice(":", 0)
 		_load_steps = {}
+		_load_f = 0.0
+		_step = ""
 		_load_after = 0.0
 		_load_first = first
 		_load_pipes = pipelines()
 		_load_frame = 0
 		_load_tick = _load_t0
+	elif first:
+		_load_first = true                                # druga mapa pod tą samą planszą: poprzednią karta znała, tej nie
 	if OS.is_stdout_verbose():
 		print("[LOAD-CURTAIN] on (%s)" % key.get_slice(":", 0))
 
@@ -1318,6 +1377,21 @@ func pre_curtain(map_id := "") -> void:
 	_geo_t = 0.0
 
 const PRE_CURTAIN_KEY := "pending"
+
+## Mapa, na którą czekała plansza, nie przyszła (PRE_CURTAIN_MAX): plansza schodzi i wszystko wraca do stanu sprzed niej.
+func _give_up_curtain() -> void:
+	_curtain.close(false)
+	_curtain_key = _geo_key
+	_pre_map = ""
+	_book = []
+	_book_map = ""
+	_load_t0 = 0
+	PipeQueue.let_go()
+	_tick_curtain(0.0)                                    # bez planszy: gra, fizyka i rysowanie świata ruszają
+	if _geo_key != "":
+		_feed_later()                                     # kolejka porzuciła też to, co ta mapa miała jeszcze pokazać
+	elif not NoiseMgr.has_network():
+		_hold_world()                                     # sesja nie ruszyła: z powrotem menu bez świata
 
 ## Plansza zasłania obraz i trwa wczytywanie (bez przenikania przy zejściu) — hitch_test, dziennik sesji, wczytywanie modeli od razu.
 func curtain_up() -> bool:
@@ -1344,6 +1418,97 @@ func _draw_world(on: bool) -> void:
 	_vp_bg.render_target_update_mode = mode
 	_vp_fg.render_target_update_mode = mode
 
+## Gra solo stoi cała, dopóki plansza pierwszego uruchomienia czeka na shadery. To najdłuższe czekanie w grze (na nowym komputerze ok. minuty),
+## a świat pod planszą żył dalej: mijał czas misji, przychodzili wrogowie i gracz potrafił zginąć, zanim cokolwiek zobaczył. Sam widok liczy
+## się dalej, bo to on ten świat buduje. Pauza zatrzymuje też silnik fizyki (`_freeze_physics`: dlaczego to ważne dla kompilacji).
+func _hold_sim(on: bool) -> void:
+	if on:
+		_held = true
+		process_mode = Node.PROCESS_MODE_ALWAYS           # przed pauzą: cząsteczki i animacje widoku mają jej nie zauważyć
+		get_tree().paused = true                          # co klatkę: zamykane menu ustawień zdejmuje pauzę
+	elif _held:
+		_held = false
+		_curtain_left = maxf(_curtain_left, CURTAIN_SETTLE)
+		if not PipeQueue.closed:                          # zamykana gra stoi do końca (audio_director.gd `quit_game`)
+			get_tree().paused = false
+		process_mode = Node.PROCESS_MODE_INHERIT
+
+## … a u klienta sam silnik fizyki: jego gra idzie u hosta. Każdy krok fizyki oddaje pracę tej samej puli wątków co kompilacja i czeka na nią
+## w głównym wątku; po dłuższej klatce silnik robi ich osiem pod rząd. Ruch postaci liczy się dalej (`move_and_slide` pyta przestrzeń
+## wprost), stoją tylko bryły sztywne i strefy.
+func _freeze_physics(on: bool) -> void:
+	if _frozen == on:
+		return
+	_frozen = on
+	PhysicsServer2D.set_active(not on)
+
+## Pod planszą jeden krok fizyki na klatkę. Po dłuższej klatce silnik nadrabia ich osiem pod rząd, a świat i tak się dopiero buduje: kosztowało
+## to do 30 ms w każdej klatce wczytywania. Skraca też `delta` w `_process`, więc plansza liczy czas z zegara (load_curtain.gd).
+func _cap_physics(on: bool) -> void:
+	if on == (_physics_cap > 0):
+		return
+	if on:
+		_physics_cap = Engine.max_physics_steps_per_frame
+		Engine.max_physics_steps_per_frame = 1
+	else:
+		Engine.max_physics_steps_per_frame = _physics_cap
+		_physics_cap = 0
+
+## Serwer z graczami: jego symulacja idzie dla nich dalej, choć on sam jeszcze wczytuje.
+func _hosts_others() -> bool:
+	return NoiseMgr.has_network() and multiplayer.is_server() and not multiplayer.get_peers().is_empty()
+
+## Czy karta ma już shadery kroku `step` (pipe_book.gd). Pyta o to budowa świata pod planszą pierwszego uruchomienia; na gotowej karcie, bez
+## spisu i gdy sterownik stoi, nikt na nic nie czeka.
+func _step_ready(step: String) -> bool:
+	_step_waits = false
+	if not _blind or not curtain_up() or PipeQueue.stuck():
+		return true
+	if not _step_keys.has(step):
+		_step_keys[step] = PipeQueue.keys(PipeBook.part(_curtain_key.get_slice(":", 0), step))
+	_step_waits = not _book.is_empty() or PipeQueue.waits(_step_keys[step])
+	return not _step_waits
+
+## Koniec grupy etapu: następny etap albo jeszcze raz ten sam, gdy coś z niego czeka na swoją kolej (`more`: także bez tego).
+func _stage_end(more := false) -> void:
+	more = more or _left > 0
+	_made_sum += _made
+	if curtain_up():
+		var part := _made_sum / float(maxi(_made_sum + _left, 1)) if more else 1.0
+		_load_progress(lerpf(PROG_BUILD.y, PROG_WARM, (_warm_stage + part) / float(WARM_LAST + 1)))
+	if more:
+		return
+	_made_sum = 0
+	_warm_stage = _warm_stage + 1 if _warm_stage < WARM_LAST else -1
+
+## Czy rzecz, której jeszcze nie ma (przedmiot, stanowisko, gablota), może powstać w tej klatce. Pod planszą po kolei: dopóki starcza czasu
+## klatki, zawsze co najmniej jedna. W grze zawsze.
+func turn() -> bool:
+	if _warm_stage < 0:
+		return true
+	if _made > 0 and LoadSlice.due():
+		_left += 1
+		return false
+	_made += 1
+	return true
+
+## … a model wroga albo ciała (`what`) na nowym komputerze dopiero wtedy, gdy karta ma jego shadery (inne nie czekają na spóźniony).
+func _model_turn(what: String) -> bool:
+	if _warm_stage != 0:
+		return true
+	if not _step_ready("warm0:" + what):
+		_left += 1
+		return false
+	if not turn():
+		return false
+	_step = "warm0:" + what
+	return true
+
+## Model stoi: co powstanie potem w tej klatce, nie jest już jego (spis shaderów).
+func _model_done() -> void:
+	if _warm_stage == 0:
+		_step = "warm0"
+
 func _set_blind(on: bool) -> void:
 	if _blind == on:
 		return
@@ -1363,21 +1528,35 @@ func has_world() -> bool:
 
 ## Zasłona znika dopiero, gdy geometria tej mapy już stoi i minęło kilka lekkich klatek (czas liczony bez klatki budowy).
 func _tick_curtain(delta: float) -> void:
-	if not curtain_up():
+	var up := curtain_up()
+	var built: bool = up and _geo_key == _curtain_key and not (_building or _warm_stage >= 0 or rubble3d._warm_next_kind() or not _guns_ready)
+	var alone := up and not _hosts_others()
+	var waits := alone and _blind
+	var solo := NoiseMgr.has_network() and multiplayer.is_server()
+	_step_waits = _step_waits and up
+	_cap_physics(alone)
+	_hold_sim(waits and solo)
+	_freeze_physics(waits and not solo)
+	PipeQueue.alone = waits and (built or _step_waits)        # świat stoi albo czeka: cały procesor dla kolejki
+	if _step_waits:
+		_load_progress(_load_f)                           # wskazówka idzie dalej razem z kolejką
+	if not up:
+		LoadSlice.stop()                                  # w grze nic się nie odkłada na następną klatkę
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
+	if not built:
 		return
-	if _geo_key != _curtain_key or _building or _warm_stage >= 0 or rubble3d._warm_next_kind() or not _guns_ready:
+	if not _queue_fed and (PipeQueue.urgent() == 0 and _book.is_empty() or PipeQueue.stuck()):
+		_queue_fed = true
+		_feed_later()
+	if PipeQueue.urgent() + _book.size() > 0 and not PipeQueue.stuck():      # klatka rysowanego świata czekałaby na wszystko, czego kolejka jeszcze nie zrobiła
+		if _queue_fed:
+			_curtain.set_progress(lerpf(PROG_WARM, PROG_LATER, PipeQueue.progress()))
+		else:
+			_load_progress(PROG_WARM)
 		return
 	if _blind:
-		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
-		return
-	if not _queue_fed:
-		_queue_fed = true
-		PipeQueue.feed(PipeLooks.after_curtain(_level), true)
-		_queue_wait = _load_first and PipeQueue.blocks()
-	if _queue_wait:
-		_queue_wait = PipeQueue.left() > 0
-		return
+		_set_blind(false)
+		return                                            # ta klatka rysuje pierwszy obraz świata, dopiero po niej „SYGNAŁ” i zejście
 	_curtain.set_progress(1.0)                            # świat stoi, modele weszły: sygnał złapany, plansza trzyma CURTAIN_HOLD
 	_curtain_frames -= 1
 	_curtain_left -= minf(delta, 0.05)
@@ -1390,6 +1569,22 @@ func _tick_curtain(delta: float) -> void:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--loadshot="):
 				_load_shot(a.substr("--loadshot=".length()))
+
+## Zamówienia na później, których plansza jeszcze nie zrobiła, bo brakło ich w spisie (gra ze źródeł nie ma go wcale). Na nowym komputerze ona też
+## na nie czeka.
+func _feed_later() -> void:
+	var later := PipeBook.later(_curtain_key.get_slice(":", 0)) + PipeLooks.after_curtain(_level)
+	if _load_first and curtain_up() and not PipeQueue.stuck():
+		PipeQueue.hurry(later)
+	else:
+		PipeQueue.feed(later, true)
+
+## Postęp planszy: budowa świata `f`. Na nowym komputerze QUEUE_SHARE drogi wskazówki to shadery, które kolejka kompiluje obok niej, a na gotowym
+## świat nie wyprzedza ich o więcej, niż trwa chwila.
+func _load_progress(f: float) -> void:
+	_load_f = maxf(_load_f, f)
+	var q := lerpf(PROG_BUILD.x, PROG_WARM, PipeQueue.progress())
+	_curtain.set_progress(lerpf(_load_f, q, QUEUE_SHARE) if _load_first else minf(_load_f, q))
 
 ## Potoki (pipeline), które karta skompilowała od startu gry, ze wszystkich źródeł. Liczba zależy od tego, co scena wymaga, a nie od pamięci
 ## shaderów sterownika: nowy komputer ma ich tyle samo, tylko dłużej na nie czeka. Tryb zgodności i headless zwracają 0.
@@ -1453,10 +1648,13 @@ func _sync_geometry() -> void:
 		_show_curtain(key)
 		_geo_t = 0.0                                      # budowa w następnej klatce — ta jeszcze narysuje planszę
 		return
+	if not _step_ready("env"):
+		_geo_t = 0.0
+		return
+	_step = "env"
 	_geo_key = key
 	_span_map = ""
 	_new_geo()
-	rubble3d._warm_destruction("hitfx")                            # odpryski i ślady po kulach (D4) pod planszą, nie przy pierwszym strzale
 	_rebuild_geometry(rows, curtain_enabled)
 
 ## Klucz wersji świata: mapa, wiersze i drezyna (koryto toru, `_rail_span`).
@@ -1528,10 +1726,19 @@ func _free_buried(rows0: Array) -> void:
 		if Level3D.is_solid_ch(Level3D._ch(_rows, c, r)) and not Level3D.is_solid_ch(Level3D._ch(rows0, c, r)):
 			n.queue_free()
 
-## Środowisko, kamery i świat mapy od zera. `spread`: kroki świata po jednym na klatkę (pod planszą wczytywania); bez planszy (zrzuty,
-## pomiary, nagrania) — wszystko w tej klatce, jak dawniej.
+## Środowisko, kamery i świat mapy od zera. `spread`: porcjami, klatka po klatce (pod planszą wczytywania); bez planszy (zrzuty, pomiary,
+## nagrania) — wszystko w tej klatce, jak dawniej.
 func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	_building = spread
+	if spread:
+		LoadSlice.start(_build_frame)
+	else:
+		LoadSlice.stop()
+	LoadSlice.begin()
+	_end_patch()                                          # po budowie przerwanej w połowie (wyjście do menu) została łatka tamtej mapy
+	Falls3D.finish()
+	await rubble3d._warm_destruction("hitfx")             # odpryski i ślady po kulach (D4) pod planszą, nie przy pierwszym strzale
+	await LoadSlice.breath()
 	var amb: Color = _level.get("ambient") if _level.get("ambient") != null else Color(0.0245, 0.0266, 0.0406)
 	var hub := String(_level.get("objective")) == "hub"
 	Atmos3D.build_environment(_geo, amb, not hub, Settings.quality_idx)
@@ -1553,6 +1760,9 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	env_b.fog_enabled = false
 	_cam_b.environment = env_b
 	_apply_brightness()
+	if _load_t0 != 0:
+		_load_steps["env"] = LoadSlice.spent_ms()
+	await LoadSlice.breath()
 	# mapa z zawałem w danych: świat raz, z wierszy sprzed zawału, i obie wersje tego, co zawał zmienia (kafle, podłoże i runo w oknie
 	# zawału — COLLAPSE_LOAD_PLAN.md E2); wersja niewidoczna stoi bez przetwarzania. Także wtedy, gdy zawał już był (gracz dołączył po
 	# nim): powrót do mapy sprzed zawału też ma być gotowy
@@ -1596,9 +1806,12 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 			if i == 1:
 				v["rows"] = pair["rows_after"]
 			_worlds[keys[i]] = v
+	while spread and not _step_ready("bursts"):
+		await _build_frame
+	_step = "bursts"                                      # osobny krok spisu: przebiegi i cząstki poniżej nie należą do ostatniego kroku budowy
 	world_builds += 1
 	_use_world(key)
-	_spawn_burst_until = _life + 1.5                      # nowa mapa: wrogowie mapy powstają razem z nią (pod planszą, zaraz po świecie)
+	_spawn_burst_until = _life + SPAWN_BURST              # nowa mapa: wrogowie mapy powstają razem z nią (pod planszą, zaraz po świecie)
 	# po jednym niewidocznym obłoczku zwykłym i cieniowanym przy budowie mapy: wariant shadera cząstek powstaje przy pierwszym użyciu materiału
 	# (9–18 ms), a wspólny materiał (`_burst_material`) trzyma go do końca sesji — pierwszy pyłek przy ciosie w rój ćm nie zacina klatki
 	for sh in [false, true]:
@@ -1607,9 +1820,9 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "gore", "shaded": true})      # bryzgi z jego brzucha
 	_warm_canvas(hub)
 	PipeWarm.fog_ready()
-	_queue_fed = not spread
 	if spread:
 		_warm_stage = 0
+		_made_sum = 0
 		rubble3d._warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
 	_building = false
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
@@ -1668,24 +1881,26 @@ func _build_world(root: Node3D, rows: Array, hub: bool, spread := false, prog :=
 	var steps := _build_steps(root, rows, hub, pair)
 	var total := 0.0
 	for step in steps:
-		total += float(STEP_W.get(step[0], 1.0))
+		total += float(STEP_W.get(step[0], STEP_MIN))
 	var done := 0.0
 	var after_ms := 0.0
 	for step in steps:
-		var t0 := Time.get_ticks_usec()
-		(step[1] as Callable).call()
-		var ms := (Time.get_ticks_usec() - t0) / 1000.0
+		while spread and not _step_ready(step[0]):
+			await _build_frame
+		_step = step[0]
+		LoadSlice.begin()
+		await (step[1] as Callable).call()
+		var ms := LoadSlice.spent_ms()
 		if verbose:
 			print("[V3D-BUILD] %s %.0f ms" % [step[0], ms])
 		if String(step[0]) in AFTER_STEPS:
 			after_ms += ms
 		elif _load_t0 != 0:
 			_load_steps[step[0]] = float(_load_steps.get(step[0], 0.0)) + ms
-		done += float(STEP_W.get(step[0], 1.0))
+		done += float(STEP_W.get(step[0], STEP_MIN))
 		if spread and prog.x >= 0.0 and curtain_up():
-			_curtain.set_progress(lerpf(prog.x, prog.y, done / maxf(total, 0.001)))
-		if spread:
-			await _build_frame                             # klatka obrazu między krokami: plansza stoi, system widzi żywe okno
+			_load_progress(lerpf(prog.x, prog.y, done / maxf(total, 0.001)))
+		await LoadSlice.breath()                           # krótkie kroki mieszczą się po kilka w klatce
 	var mud: Array = []
 	var water: Array = []
 	for mi in root.get_children():
@@ -1790,8 +2005,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	# tło (D2): z wierszy po zawale; `--bgbefore` — z wierszy sprzed zawału (dev, porównanie A/B)
 	var rows_bg: Array = rows if "--bgbefore" in OS.get_cmdline_user_args() else rows_after
 	var steps := [
-		["level", func() -> void: _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
-		["niches", func() -> void: Niches3D.build(root, rows, niches, Settings.quality_idx)],
+		["level", func() -> void: await _level_step(pair["before"] if paired else root, rows, trench, niches, caves, front, nat_steps)],
+		["niches", func() -> void: await Niches3D.build(root, rows, niches, Settings.quality_idx)],
 		["frames", func() -> void:
 			var wt: Dictionary = _level.get("watchtower") if _level != null and _level.get("watchtower") != null else {}
 			if not Watchtower3D.disabled() and not wt.is_empty():
@@ -1801,7 +2016,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 			Backdrop3D.build_frames(root, rows)],
 		["steps", func() -> void:
 			Crag3D.trim(nat_steps, caves, (Heap3D.SETS if rubble3d._has_rubble_zone() else []) + Falls3D.sets(falls))
-			Step3D.build(root, rows, nat_steps)],
+			await Step3D.build(root, rows, nat_steps)],
 		["liquids", func() -> void:
 			Liquid3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
 			Wetland3D.set_bogs(rows)
@@ -1811,17 +2026,17 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["decals", func() -> void:
 			Shell3D.decal_skip = hub3d._decal_skip()
 			Decal3D.build_decals(root, rows, roundi(float(_level.get("underground_y")) * PX / Level3D.T))],
-		["undergrowth", func() -> void: _with_patch(pair, 1, func() -> void: Forest3D.build_undergrowth(root, rows))],
-		["front_edge", func() -> void: _with_patch(pair, 1, func() -> void: Forest3D.build_front_edge(root, rows))],
+		["undergrowth", func() -> void: await _with_patch(pair, 1, func() -> void: Forest3D.build_undergrowth(root, rows))],
+		["front_edge", func() -> void: await _with_patch(pair, 1, func() -> void: Forest3D.build_front_edge(root, rows))],
 		["deco", func() -> void: _build_deco(root)],
-		["oil_spills", func() -> void: _build_oil_spills(root, rows)],
+		["oil_spills", func() -> void: await _build_oil_spills(root, rows)],
 		["fog_volumes", func() -> void: Atmos3D.build_fog_volumes(root, rows, 0.02 if hub else 0.035)],
 		["front", func() -> void:
 			var ents: Array = []                           # wejścia stref wydobycia: pierwszy plan ich nie zasłania (DIG_ENTRANCE_PLAN.md E4)
 			if _level.has_method("dig_zones"):
 				for dz in _level.dig_zones():
 					ents.append_array(dz.entrances())          # zawał (G5): oba czoła
-			_with_patch(pair, 1, func() -> void: Front3D.build(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents)))
+			await _with_patch(pair, 1, func() -> void: await Front3D.build_slices(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents)))
 			Front3D.build_walls(root)                      # ściany przekroju do SHELL_Z (F3; poza ustawieniem „Foreground”)
 			Front3D.build_cut_cols(root, rows)             # słupy przekroju budynków 3D: gasną na sylwetkach jak ściany przekroju
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
@@ -1831,13 +2046,14 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	]
 	if Rockskin3D.on():                                     # skała z modeli; raz na mapę, ściany po zawale dokłada `_level_step` (`test_rockring.gd`)
 		steps.insert(steps.find_custom(func(s: Array) -> bool: return s[0] == "decals") + 1, ["rock", func() -> void:
-			Rockskin3D.build(root, rows, front, niches)        # ściana tła; po dekalach, bo pod napisami jest równiejsza
-			Rockskin3D.build_graffiti(root)
-			Rockring3D.build(root, rows, front)])              # strop, boki, podłoga i krawędź przekroju
+			await Rockskin3D.build(root, rows, front, niches)  # ściana tła; po dekalach, bo pod napisami jest równiejsza
+			await Rockskin3D.build_graffiti(root)
+			await LoadSlice.breath()
+			await Rockring3D.build(root, rows, front)])        # strop, boki, podłoga i krawędź przekroju
 	if not hub:
 		steps.append_array([
 			["forest_floor", func() -> void:
-				Forest3D.build_forest_floor(root, rows_bg)
+				await Forest3D.build_forest_floor(root, rows_bg)
 				if _level.get("map_id") == "z1_m1":
 					# Chłodna plama na skraju polany pokazuje drogę do brodu. Tylko oprawa.
 					var rim := OmniLight3D.new()
@@ -1861,7 +2077,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
 					root.add_child(bank)],
 			["streams", func() -> void: Liquid3D.build_streams(root, rows_bg)],
-			["forest", func() -> void: Forest3D.build_forest(root, rows_bg)],
+			["forest", func() -> void: await Forest3D.build_forest(root, rows_bg)],
 			["canopy_haze", func() -> void: Atmos3D.build_canopy_haze(root, rows_bg)],
 			["backdrop", func() -> void: Backdrop3D.build(root, rows_bg, _level.get("backdrop") if _level.get("backdrop") != null else [])],
 			["ground_fog", func() -> void: Atmos3D.build_ground_fog(root, rows_bg)],
@@ -1870,14 +2086,14 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 	if paired:
 		var ra: Node3D = pair["after"]
 		steps.append_array([
-			["level_after", func() -> void: _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
+			["level_after", func() -> void: await _level_step(ra, rows_after, trench, niches, caves, front, nat_steps, rows)],
 			["falls", func() -> void: Falls3D.build(ra, falls, _timber_mat(View3DRubble.SUPPORT_TINT))],
 			["patch", func() -> void:
 				Falls3D.start(falls)                                # skopana ziemia: runo i rekwizyty łatki jej ustępują
-				_with_patch(pair, 2, func() -> void:
+				await _with_patch(pair, 2, func() -> void:
 					Forest3D.build_undergrowth(ra, rows_after)
 					Forest3D.build_front_edge(ra, rows_after)
-					Front3D.build(ra, front, front_skip, Settings.quality_idx == 0, rows_after))
+					await Front3D.build_slices(ra, front, front_skip, Settings.quality_idx == 0, rows_after, []))
 				Falls3D.build_scar(ra, falls, rows_after, _timber_mat(View3DRubble.SUPPORT_TINT))
 				Falls3D.finish()
 				pair["front_after"] = Front3D.world_state()],
@@ -1900,11 +2116,15 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Shell3D.rail_trench = trench                           # `Rockring3D` omija koryto torów; `build_level` ustawia to samo
 	var digs: Array = _level.get("_dig_defs") if _level != null and _level.get("_dig_defs") != null else []
 	var falls: Array = _level.get("collapse_rects") if _level != null and _level.get("collapse_rects") != null else []
+	await LoadSlice.breath()
 	Rockskin3D.prepare(rows_rock, front, digs, falls)
+	await LoadSlice.breath()
 	var boxes := Rockring3D.boxes(rows_rock, front)
+	await LoadSlice.breath()
 	Floor3D.prepare(rows, boxes)                           # posadzki hal: beton pod nimi kończy się niżej
 	Plaster3D.prepare(rows)                                # tynk kryjówki i B1: mur za nim stoi głębiej
 	LogStep3D.prepare(rows, boxes)                         # stopnie z kłód: kafel stopnia cofnięty za lico, kafel pod nim w pełnej skrzynce
+	await LoadSlice.breath()
 	var fall: Array[Dictionary] = []                       # wersja po zawale: ściany, które zamknął zawał, z modułów jak reszta pasów
 	if not is_same(rows, rows_rock):
 		fall = Rockring3D.fall_segments(rows_rock, rows, front)
@@ -1915,12 +2135,18 @@ func _level_step(root: Node3D, rows: Array, trench: Dictionary, niches: Array, c
 	Timber3D.loose_decks = {}
 	for q: Vector3i in loose:
 		Timber3D.loose_decks[Vector2i(q.x, q.z)] = true
-	Level3D.build_level(root, rows, trench)
+	await LoadSlice.breath()
+	await Level3D.build_level(root, rows, trench)
+	await LoadSlice.breath()
 	LeechPlanks.build(root, rows, loose)
-	Rockring3D.build_fall(root, fall)
+	await Rockring3D.build_fall(root, fall)
+	await LoadSlice.breath()
 	Building3D.build(root, rows)
+	await LoadSlice.breath()
 	Floor3D.build(root, rows)
+	await LoadSlice.breath()
 	Plaster3D.build(root, rows, niches)
+	await LoadSlice.breath()
 	LogStep3D.build(root, rows)
 
 ## Łatka zawału (E2): `f` buduje w trybie `mode` (1 — cała mapa z oknem pod `pair.before`, 2 — samo okno pod `pair.after`); bez `pair`
@@ -1934,7 +2160,10 @@ func _with_patch(pair: Dictionary, mode: int, f: Callable) -> void:
 		Front3D.patch_mode = mode
 		Front3D.patch_parent = vr
 		Front3D.patch_rows = pair["rows_after"]
-	f.call()
+	await f.call()
+	_end_patch()
+
+func _end_patch() -> void:
 	Forest3D.patch_mode = 0
 	Forest3D.patch_parent = null
 	Forest3D.patch_cols = {}
@@ -1962,6 +2191,19 @@ func _apply_geo_state(st: Dictionary) -> void:
 	_wade = Wetland3D.wade_map(_rows)
 
 # ---------------------------------------------------------------- gracze (modele 3D)
+
+## Modele graczy (player.gd `build_model`). Fałsz: któryś jeszcze czeka na swoją kolej, więc udawany gracz też, bo przejmuje jego strój.
+func _sync_player_models() -> bool:
+	var all := true
+	for p in _players.get_children():
+		if not p.has_method("needs_model") or p.is_queued_for_deletion() or not p.needs_model():      # obok graczy może tu stać efekt (światło, krąg wybuchu)
+			continue
+		if not _model_turn("player"):
+			all = false
+			continue
+		p.build_model()
+		_model_done()
+	return all
 
 ## Mimik przed demaskacją jako gracz: model, światło i cień z `_sync_rigs`. Demaskację przejmuje `_sync_enemies` (stojący)
 ## albo `_sync_downed` (powalony); niczyj udawany gracz znika na końcu klatki (`_sweep_decoys`).
@@ -1998,6 +2240,8 @@ func _sync_decoys(delta: float) -> void:
 		if bool(vi.get("as_corpse", false)) or bool(vi.get("hidden", false)):
 			continue
 		if d == null:
+			if not _model_turn("decoy"):
+				continue
 			d = MimicDecoy.new()
 			add_child(d)
 			if not d.setup(n, lie, vi.get("mate"), int(vi.get("mate_id", 0))):
@@ -2005,6 +2249,7 @@ func _sync_decoys(delta: float) -> void:
 				_mimics.erase(id)
 				continue
 			_decoys[id] = d
+			_model_done()
 			lights_changed()                       # światło pod nogami od razu, nie po przeglądzie co 0,5 s
 		d.step(vi, delta, _rigs.has(d), absf((n as Node2D).global_position.x * PX - cam_x) < DECOY_NEAR_M, me.distance_to((n as Node2D).global_position), _life < _spawn_burst_until)
 
@@ -2074,16 +2319,15 @@ func _sync_rigs() -> void:
 		if model_now != null and is_instance_valid(model_now) and (model_now as Node).get_parent() != actor:
 			(model_now as Node).reparent(actor, false)
 			for mi in (model_now as Node).find_children("*", "MeshInstance3D", true, false):
-				var m := mi as MeshInstance3D
-				if m.layers == 2:
-					m.visible = false                          # kopie z przebiegu normalnych sprite'a 2D
-				else:
-					m.layers = LAYER_ACTORS
+				(mi as MeshInstance3D).layers = LAYER_ACTORS
 			rig["model"] = model_now
 			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
-			_ready_to_fall(p, c3)                         # nowy wygląd: otoczka powalonego od razu, razem z budową modelu
+			rig["falls"] = false
+		if not rig["falls"] and turn():               # otoczka powalonego razem z budową modelu (zwykle pod planszą), nie przy pierwszym upadku w walce
+			_ready_to_fall(p, c3)
+			rig["falls"] = true
 		# Części, które Char3D buduje we własnym świecie i wymienia w grze: broń w dłoniach, kilof (B1), broń na plecaku, kabura i pistolet,
-		# rekwizyt w dłoni, pas nośny (pola `_<nazwa>`, dla broni i kilofa też kopia do normalnych `_<nazwa>_n`) — przepinane do aktora z kopiami cienia
+		# rekwizyt w dłoni, pas nośny (pola `_<nazwa>`) — przepinane do aktora z kopiami cienia
 		for slot: String in Char3D.RIG_SLOTS:
 			var part = c3.get("_" + slot)
 			if part == null or not is_instance_valid(part) or (part as Node).get_parent() == actor:
@@ -2093,9 +2337,6 @@ func _sync_rigs() -> void:
 				(mi as MeshInstance3D).layers = LAYER_ACTORS
 			rig[slot] = part
 			rig["casts"].append_array(ShadowCasts.add(part, LAYER_ACTORS, LAYER_WORLD))
-			var twin = c3.get("_" + slot + "_n")
-			if twin != null and is_instance_valid(twin):
-				(twin as Node3D).visible = false
 		# na drezynie: tor leży w korycie przed peronem, a pokład jest równo z peronem — pasażer przesuwa się tylko na oś toru (ku kamerze)
 		var want_lift := 0.0
 		for hc in get_tree().get_nodes_in_group("handcar"):
@@ -2170,21 +2411,10 @@ func _make_rig(p: Node, c3: Node) -> void:
 	model.reparent(actor, false)
 	if gun != null:
 		gun.reparent(actor, false)
-	# kopie siatek z warstwy normalnych (przebieg normalnych sprite'a 2D) chowamy; siatki modelu i broni przenosimy na warstwę graczy
 	for mi in actor.find_children("*", "MeshInstance3D", true, false):
-		var m := mi as MeshInstance3D
-		if m.layers == 2:
-			m.visible = false
-		else:
-			m.layers = LAYER_ACTORS
-	if c3._gun_n != null:
-		c3._gun_n.visible = false
-	c3._vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	c3._vpn.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	c3._sprite.visible = false
+		(mi as MeshInstance3D).layers = LAYER_ACTORS
 	# cień gracza w świecie: kopie siatek „tylko cień” w warstwie świata (lampy z cieniem świecą tylko na nią) — `shadow_casts.gd`
-	_rigs[p] = {"actor": actor, "model": model, "gun": gun, "root": root, "casts": ShadowCasts.add(actor, LAYER_ACTORS, LAYER_WORLD)}
-	_ready_to_fall(p, c3)                         # otoczka skóry ragdolla powalonego teraz (zwykle pod planszą), nie przy pierwszym upadku w walce
+	_rigs[p] = {"actor": actor, "model": model, "gun": gun, "root": root, "casts": ShadowCasts.add(actor, LAYER_ACTORS, LAYER_WORLD), "falls": false}
 
 ## Otoczka ragdolla modelu gracza (`prepare_rag_hull`). Stojący udawany gracz nie upada: po demaskacji ciało przejmuje model wroga.
 func _ready_to_fall(p: Node, c3: Node) -> void:
@@ -2212,16 +2442,7 @@ func _release_rig(p) -> void:
 				(part as Node).reparent(root, false)
 		if is_instance_valid(root):
 			for mi in root.find_children("*", "MeshInstance3D", true, false):
-				var m := mi as MeshInstance3D
-				if not m.visible and m.layers == 2:
-					m.visible = true
-				elif m.layers == LAYER_ACTORS:
-					m.layers = 1
-		c3._vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		c3._vpn.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		c3._sprite.visible = true
-		if c3._gun_n != null:
-			c3._gun_n.visible = true
+				(mi as MeshInstance3D).layers = 1
 	if is_instance_valid(rig["actor"]):
 		(rig["actor"] as Node).queue_free()
 
@@ -2463,7 +2684,7 @@ func _sync_enemies(delta: float) -> void:
 	_crate_grips.clear()
 	# model wroga kosztuje ok. 10–20 ms (scena GLB, szkielet, materiały): przy budowie mapy wszystkie naraz, w grze (finał 1.1 wypuszcza
 	# 6 wrogów w jednej klatce, gniazda, wędrowcy) najwyżej ENEMY_MODELS_PER_FRAME na klatkę
-	var budget := 1000 if _life < _spawn_burst_until else ENEMY_MODELS_PER_FRAME
+	var budget := 1000 if _life < _spawn_burst_until else ENEMY_MODELS_PER_FRAME      # pod planszą liczy się czas klatki (`turn`)
 	# grupy przeglądamy tylko, gdy coś mogło przybyć (`_on_node_added`) albo model czeka w kolejce, plus zapas co ENEMY_RESCAN_EVERY klatek:
 	# co klatkę było to ok. 0,5 ms w walce (127 węzłów, skrzynie i beczki bez modelu sprawdzane za każdym razem)
 	var scan := _enemy_scan or Engine.get_process_frames() % ENEMY_RESCAN_EVERY == 0
@@ -2483,7 +2704,7 @@ func _sync_enemies(delta: float) -> void:
 			for c in n.get_children():
 				if c is AnimatedSprite2D:
 					(c as AnimatedSprite2D).self_modulate = Color(1, 1, 1, 0)
-			if budget <= 0:
+			if budget <= 0 or not _model_turn(k):
 				_enemy_scan = true
 				continue                                  # model w następnej klatce (sprite 2D już przezroczysty)
 			budget -= 1
@@ -2517,6 +2738,7 @@ func _sync_enemies(delta: float) -> void:
 			e.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
 			_world.add_child(e)
 			_enemies[id] = [n, e]
+			_model_done()
 			if k == "mimik":
 				_mimics[id] = n
 	var cam_x := _cam_a.global_position.x
@@ -4118,11 +4340,11 @@ func _build_oil_spills(root: Node3D, rows: Array) -> void:
 		return
 	var smi := src[0] as MeshInstance3D
 	var base := _local_xf(smi, inst)
-	var sh := Shader.new()
-	sh.code = OIL_BARREL_OVERLAY
+	var sh := PipeWarm.shader(OIL_BARREL_OVERLAY)
 	var n := 0
 	for sp: Dictionary in spills:
 		for b: Dictionary in sp["barrels"]:
+			await LoadSlice.breath()
 			var mi := MeshInstance3D.new()
 			mi.name = "OilBarrel_%d" % n
 			n += 1
@@ -4691,6 +4913,8 @@ func _sync_guns() -> void:
 			continue
 		if not _load_now() and not GunModel.is_ready(path):
 			continue                                               # broń / część pierwszy raz w sesji: model w tle, stanie za kilka klatek
+		if not turn():
+			continue
 		var model := GunModel.scene(path).instantiate() as Node3D
 		var is_mag := String(n.get("kind")) == "mag"
 		if is_mag:                                                 # upuszczony magazynek: z modelu broni zostaje tylko podzespół `__mag`
@@ -4924,7 +5148,7 @@ func _cab_gun(key: String) -> Node3D:
 ## gabloty, a pusty hak (broń wzięta) pokazuje jaśniejszy ślad broni na filcu.
 func _sync_cabinets(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("cabinets"):
-		if n is Node2D and not (n as Node).is_queued_for_deletion() and not _cabinets.has(n.get_instance_id()):
+		if n is Node2D and not (n as Node).is_queued_for_deletion() and not _cabinets.has(n.get_instance_id()) and turn():
 			_cabinets[n.get_instance_id()] = _build_cabinet(n as Node2D)
 	var held := {}                                             # gablota → rzędy, w których wisi broń
 	for pk in get_tree().get_nodes_in_group("pickups"):
@@ -5951,8 +6175,7 @@ func _sync_weapon_fx() -> void:
 			var hzq := QuadMesh.new()
 			hzq.size = Vector2.ONE
 			haze.mesh = hzq
-			var hsh := Shader.new()
-			hsh.code = HAZE_SHADER
+			var hsh := PipeWarm.shader(HAZE_SHADER)
 			var hzm := ShaderMaterial.new()
 			hzm.shader = hsh
 			haze.material_override = hzm
@@ -7869,8 +8092,7 @@ func _sync_mine_dust() -> void:
 		if not (on or (can and fs is Array and not (fs as Array).is_empty())):
 			return
 		for i in 2:
-			var sh := Shader.new()
-			sh.code = MINE_DUST_SHADER.replace("//STREAK", "#define STREAK" if i == 1 else "")
+			var sh := PipeWarm.shader(MINE_DUST_SHADER.replace("//STREAK", "#define STREAK" if i == 1 else ""))
 			var mat := ShaderMaterial.new()
 			mat.shader = sh
 			var p := CPUParticles3D.new()
@@ -8010,10 +8232,11 @@ func _sync_corpses() -> void:
 	var budget := 1000 if _life < _spawn_burst_until else ENEMY_MODELS_PER_FRAME
 	if Engine.get_process_frames() % ENEMY_RESCAN_EVERY == 0 or _life < _spawn_burst_until:
 		for n in get_tree().get_nodes_in_group("corpses"):
-			if n.is_queued_for_deletion() or _corpses.has(n.get_instance_id()) or budget <= 0:
+			if n.is_queued_for_deletion() or _corpses.has(n.get_instance_id()) or budget <= 0 or not _model_turn("corpse"):
 				continue
 			budget -= 1
 			var c := Corpse3D.new()
+			_world.add_child(c)
 			var fl := -1.0 if bool(n.flip) else 1.0
 			var fake: bool = n.get("mimic") != null
 			if not c.build(String(n.outfit), String(n.pose), hash(String(n.name)) & 0x7fffffff, fl, fake):
@@ -8025,8 +8248,8 @@ func _sync_corpses() -> void:
 			c.set_searched(bool(n.searched))
 			_set_layer(c, LAYER_WORLD)
 			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
-			_world.add_child(c)
 			_corpses[n.get_instance_id()] = [n, c, null if fake else _corpse_stain(at, fl, bool(n.get("fed")))]       # Mimik-zwłoki bez plamy krwi (M5, sygnał 1)
+			_model_done()
 	var cam_x := _cam_a.global_position.x
 	for id in _corpses.keys():
 		var pr: Array = _corpses[id]
@@ -8100,9 +8323,12 @@ func _sync_downed() -> void:
 			c.queue_free()                                      # restart misji: ciało po wstaniu jest już bez sprzętu
 			c = null
 		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
+			if not _model_turn("corpse"):
+				continue
 			if c != null:
 				c.queue_free()
 			c = Corpse3D.new()
+			_world.add_child(c)
 			var fl := -1.0 if float(n.get("_facing")) < 0.0 else 1.0         # serwer po demaskacji obraca go w tę stronę (enemy_mimic.gd `_down_flip`)
 			if not c.call("build", model, "downed", hash(String(n.name)) & 0x7fffffff, fl, true, false):
 				c.free()
@@ -8113,8 +8339,8 @@ func _sync_downed() -> void:
 			c.position = Vector3(at.x, at.y, CORPSE_Z)
 			_set_layer(c, LAYER_WORLD)
 			c.eye_light_layers(LAYER_WORLD, LAYER_ACTORS)
-			_world.add_child(c)
 			_wear_mate(c, vi)
+			_model_done()
 			pr[1] = c
 			pr[2] = model
 		if c == null:
@@ -8387,7 +8613,8 @@ func _sync_items() -> void:
 		var nm := String(sp.get_meta("hd_name", ""))
 		if not _item_ready("ammo" if nm == "cache" else nm):
 			continue                                  # model w drodze (wątek wczytywania) — postawimy go w jednej z następnych klatek
-		_make_item(sp)
+		if turn():
+			_make_item(sp)
 	for id in _items.keys():
 		var it: Array = _items[id]
 		var src_v = it[0]
@@ -8948,7 +9175,7 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 ## Wersja 2D zostaje (fizyka, trafienia), tylko jest przezroczysta.
 func _sync_props(delta: float) -> void:
 	for n in get_tree().get_nodes_in_group("props"):
-		if n is Node2D and not n.is_queued_for_deletion() and not _props.has(n.get_instance_id()):
+		if n is Node2D and not n.is_queued_for_deletion() and not _props.has(n.get_instance_id()) and turn():
 			var kind := String(n.get("kind"))
 			var px: Node3D = _item_model(kind)                 # bryła z potoku przedmiotów (ta sama co sprite 2D); bez pliku — bryła zastępcza
 			if px != null:

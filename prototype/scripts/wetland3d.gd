@@ -6,6 +6,7 @@ const Level3D := preload("res://scripts/level3d.gd")
 const Forest3D := preload("res://scripts/forest3d.gd")
 const Liquid3D := preload("res://scripts/liquid3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## Rekwizyty cieczy (po `build_liquids`): rozchlapane krople, trzcina (przy wodzie i błocie, nie przy oleju) i patyki przy brzegu, bąble gazu w oleju i błocie.
 ## Wszystko deterministyczne z ziarna mapy; `--noliquidprops` wyłącza. Dynamiczne rozbryzgi od kroków: `view3d.gd` (`_splash_update`).
@@ -507,8 +508,7 @@ static func bog_k_one(b: Dictionary, x: float, z: float) -> float:
 
 ## Materiał plamy bagna `bi`: kształt błota z `mud_spills` (płaty przy bokach i przed niecką) + pole bagna z wierzchołków (mode 2).
 static func bog_material(rows: Array, bi: int) -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + Liquid3D.OIL_LOOK).replace("BOG_F_C", str(BOG_F))
+	var sh := PipeWarm.shader(OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + Liquid3D.OIL_LOOK).replace("BOG_F_C", str(BOG_F)))
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	for sp: Dictionary in mud_spills(rows):
@@ -635,8 +635,7 @@ static func build_bogs(parent: Node3D, rows: Array) -> void:
 static func build_oil_stains(parent: Node3D, spills: Array) -> void:
 	if spills.is_empty():
 		return
-	var sh := Shader.new()
-	sh.code = OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + Liquid3D.OIL_LOOK).replace("BOG_F_C", str(BOG_F))
+	var sh := PipeWarm.shader(OIL_STAIN_SHADER.replace("//COMMON", PROP_COMMON + Liquid3D.OIL_LOOK).replace("BOG_F_C", str(BOG_F)))
 	for i in spills.size():
 		var sp: Dictionary = spills[i]
 		if int(sp.get("bog", -1)) >= 0:
@@ -729,8 +728,7 @@ void fragment() {
 static func build_wade_veils(parent: Node3D, rows: Array, layer: int) -> void:
 	if "--noliquids" in OS.get_cmdline_user_args():
 		return
-	var sh := Shader.new()
-	sh.code = WADE_VEIL_SHADER
+	var sh := PipeWarm.shader(WADE_VEIL_SHADER)
 	var zf := Level3D.DEPTH_FRONT + 0.02
 	var zb := -0.9                                             # za modelami graczy (płaszczyzna gry z = 0, drezyna wysuwa ich ku kamerze)
 	# [odcień, widoczność tuż pod taflą, zanik] wg rodzaju: błoto, olej, woda
@@ -856,10 +854,8 @@ static func build_liquid_props(parent: Node3D, rows: Array) -> void:
 	var runs := _liquid_runs(rows)
 	var zf := Level3D.DEPTH_FRONT
 	var zb := -Level3D.DEPTH_BACK
-	var splat_shader := Shader.new()
-	splat_shader.code = SPLAT_SHADER.replace("//COMMON", PROP_COMMON)
-	var reed_shader := Shader.new()
-	reed_shader.code = REED_SHADER
+	var splat_shader := PipeWarm.shader(SPLAT_SHADER.replace("//COMMON", PROP_COMMON))
+	var reed_shader := PipeWarm.shader(REED_SHADER)
 
 	# ---------------- kałuże usunięte w 1.7.931: stały zawsze, także pod dachem i bez deszczu, i wyglądały jak cienie bez przedmiotu (w deszczu
 	# kałuże pod gołym niebem rysuje WET_SHADER). Losowania zostają, żeby trzcina i patyki dalej rosły na swoich miejscach

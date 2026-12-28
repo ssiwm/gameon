@@ -35,6 +35,8 @@ func _sync_launch_doors() -> void:
 			continue
 		var d = _launch_doors.get(n.get_instance_id())
 		if d == null:
+			if not _view.turn():
+				continue
 			d = _build_launch_door(n as Node2D)
 			_launch_doors[n.get_instance_id()] = d
 		var st := clampi(int(n.get("state")), 0, 2)
@@ -221,6 +223,8 @@ func _sync_range_doors() -> void:
 			continue
 		var d = _range_doors.get(n.get_instance_id())
 		if d == null:
+			if not _view.turn():
+				continue
 			d = _build_range_door(n as Node2D)
 			_range_doors[n.get_instance_id()] = d
 		var busy := false
@@ -347,6 +351,8 @@ func _sync_hub_props() -> void:
 			continue
 		var d = _hub_props3d.get(n.get_instance_id())
 		if d == null:
+			if not _view.turn():
+				continue
 			d = _build_hub_prop(n as Node2D)
 			_hub_props3d[n.get_instance_id()] = d
 		var t := float(Time.get_ticks_msec()) * 0.001
@@ -384,7 +390,7 @@ func _sync_station_props() -> void:
 		if not is_instance_valid(_station_props3d[id]):
 			_station_props3d.erase(id)
 	for n in get_tree().get_nodes_in_group("station_props"):
-		if not (n is Node2D) or _view._geo_key == "" or _station_props3d.has(n.get_instance_id()):
+		if not (n is Node2D) or _view._geo_key == "" or _station_props3d.has(n.get_instance_id()) or not _view.turn():
 			continue
 		var root := Node3D.new()
 		root.name = "StationProps_" + String(n.name)

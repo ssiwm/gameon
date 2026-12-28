@@ -16,6 +16,8 @@ extends RefCounted
 ## kula wokół całej postaci (spłaszczona w głąb), z obrysem od kąta patrzenia i jaśniejszym pasem na podłodze; trafienie rozchodzi się
 ## po niej kręgiem, a koniec ochrony rozbija ją na odłamki.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const SONAR_SHADER := """
 shader_type spatial;
 render_mode blend_add, unshaded, depth_draw_never, depth_test_disabled, cull_front, fog_disabled, shadows_disabled;
@@ -215,8 +217,7 @@ static var _scream_sh: Shader
 static var _xray_sh: Shader
 
 static func _shader(code: String) -> Shader:
-	var sh := Shader.new()
-	sh.code = code
+	var sh := PipeWarm.shader(code)
 	return sh
 
 ## Kula fali (siatka o promieniu 1 — skalę ustawia `place`) z materiałem sonaru albo krzyku.

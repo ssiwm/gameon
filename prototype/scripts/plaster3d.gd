@@ -15,6 +15,7 @@ const Building3D := preload("res://scripts/building3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Track3D := preload("res://scripts/track3d.gd")
 const Niches3D := preload("res://scripts/niches3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const MOD := 8.0                           ## m: długość modułu
 const ROWS := 5                            ## kafle: wysokość modułu
@@ -145,8 +146,7 @@ static var _shaders := {}
 
 static func material(key: String, clip: bool) -> ShaderMaterial:
 	if not _shaders.has(clip):
-		var sh := Shader.new()
-		sh.code = SHADER.replace("//CLIP", "#define CLIP" if clip else "")
+		var sh := PipeWarm.shader(SHADER.replace("//CLIP", "#define CLIP" if clip else ""))
 		_shaders[clip] = sh
 	var m := ShaderMaterial.new()
 	m.shader = _shaders[clip]

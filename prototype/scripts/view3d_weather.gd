@@ -10,6 +10,7 @@ const Dread := preload("res://scripts/dread.gd")
 const WeatherClock := preload("res://scripts/weather_clock.gd")
 const Backdrop3D := preload("res://scripts/backdrop3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe części
 
@@ -405,8 +406,7 @@ func _rain_mats() -> Array:
 
 func _make_rain() -> void:
 	var big := AABB(Vector3(-120.0, -90.0, -40.0), Vector3(240.0, 180.0, 80.0))
-	var rsh := Shader.new()
-	rsh.code = RAIN_SHADER
+	var rsh := PipeWarm.shader(RAIN_SHADER)
 	for spec in RAIN_PLANES:
 		var p := GPUParticles3D.new()
 		p.name = "Rain_%s" % String(spec[0])
@@ -449,15 +449,13 @@ func _make_rain() -> void:
 	_view._rain_splash.amount_ratio = 0.0
 	_view._rain_splash.lifetime = 0.3
 	_view._rain_splash.visibility_aabb = big
-	var psh := Shader.new()
-	psh.code = SPLASH_PROCESS
+	var psh := PipeWarm.shader(SPLASH_PROCESS)
 	var ppm := ShaderMaterial.new()
 	ppm.shader = psh
 	_view._rain_splash.process_material = ppm
 	var sq := QuadMesh.new()
 	sq.size = SPLASH_SIZE
-	var ssh := Shader.new()
-	ssh.code = RAIN_SHADER.replace("//BILLBOARD", RAIN_BILLBOARD)
+	var ssh := PipeWarm.shader(RAIN_SHADER.replace("//BILLBOARD", RAIN_BILLBOARD))
 	var smt := ShaderMaterial.new()
 	smt.shader = ssh
 	smt.set_shader_parameter("splash_band", 0.5)          # plusk tylko tuż nad gruntem swojej kolumny
@@ -493,8 +491,7 @@ func _make_rain() -> void:
 	_view._leaves.process_material = lpm
 	var lq := QuadMesh.new()
 	lq.size = Vector2(0.06, 0.09)
-	var lsh := Shader.new()
-	lsh.code = LEAF_SHADER
+	var lsh := PipeWarm.shader(LEAF_SHADER)
 	var lm := ShaderMaterial.new()
 	lm.shader = lsh
 	lq.material = lm

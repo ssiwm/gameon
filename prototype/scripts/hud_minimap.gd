@@ -6,6 +6,7 @@ extends Control
 ## (filarem gry jest słuch). Znaczniki (cel, wyjście, koledzy, powaleni) z dystansem w metrach; spoza okna przyklejają się do krawędzi.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const TILE := 16.0                ## px świata na kafel (level.TILE)
 const PX := 8                     ## piksele tekstury na kafel
@@ -59,8 +60,7 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	custom_minimum_size = Vector2(HALF_COLS * 2.0 * TILE_U, ROWS * TILE_U)
 	_mat = ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = SHADER
+	var sh := PipeWarm.shader(SHADER)
 	_mat.shader = sh
 	_map_layer = Control.new()
 	_map_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE

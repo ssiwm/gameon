@@ -850,6 +850,16 @@ jobs:
           godot --headless --path prototype -s tools/test_pipe_queue.gd 2>&1 | tee shots/pipe-queue.log
           grep -a "\[PIPE-QUEUE-TEST\] PASS$" shots/pipe-queue.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" shots/pipe-queue.log
+      - name: Shadery na zapas od menu do misji (--aheadtest) i spis shaderów wszystkich map (--pipebook)
+        run: |                             # spis robi do paczki export_build.sh; tu próba, że powstaje, że żaden shader ze skryptu nie omija PipeWarm.shader i że mapy mieszczą się w limicie shaderów
+          timeout 900 godot --headless --path prototype -- --nobot --view3dheadless --char3dheadless --aheadtest --port=24941 --autoquit=800 > shots/ahead.log 2>&1 || true
+          grep -a -E "AHEAD-TEST|SCRIPT ERROR|Parse Error" shots/ahead.log
+          grep -a -q "\[AHEAD-TEST\] ==== PASS" shots/ahead.log
+          if grep -a -q -E "SCRIPT ERROR|Parse Error" shots/ahead.log; then exit 1; fi
+          timeout 1200 godot --headless --path prototype -- --host --nobot --mission=z1_m1 --view3dheadless --char3dheadless --port=24942 --pipebook="$PWD/shots/pipe_book.json" --autoquit=1100 > shots/pipe-book.log 2>&1 || true
+          grep -a -E "PIPE-BOOK|Shader spoza|oświetlonych shaderów|SCRIPT ERROR|Parse Error" shots/pipe-book.log
+          grep -a -q "\[PIPE-BOOK\] ==== PASS" shots/pipe-book.log
+          if grep -a -q -E "SCRIPT ERROR|Parse Error" shots/pipe-book.log; then exit 1; fi
       - name: Obraz 3D pod xvfb (zrzut z każdej mapy)
         # Jedyny krok, który wykonuje kod widoku 3D (view3d.gd, level3d.gd, enemy3d.gd, char3d.gd) — testy headless nic nie rysują.
         # Na razie nie blokuje PR-ów: krok nie był jeszcze uruchomiony na runnerze (REVIEW_PLAN.md R7).

@@ -254,7 +254,7 @@ Każde friendly fire to zdarzenie `ff` ze strzelcem i ofiarą (`shooter`, `shoot
 
 **Kosmetyka trafień i pula obłoczków (`--fxtest`, od 1.7.500, `DESTRUCTION_PLAN.md` D4):** `godot --path prototype -- --host --nobot --mission=z1_m2 --fxtest [--fxshots=KATALOG --view3dlit] --autoquit=170` (okno — w headless nie ma widoku 3D; z `override.cfg` na osobny katalog użytkownika): pula emiterów obłoczków (`view3d.spawn_burst`, `BURST_POOL`) pod serią 600 trafień i po przerwie, koszt wywołania z puli i nowego emitera (mediana), odpryski wg powierzchni (bryłki, drzazgi, pył, iskry), cztery rodzaje śladów po kulach, pył ze stropu po wybuchu (pod litym stropem, pod dachem z blachy, pod gołym niebem), chwiejąca się lampa misji (model, poświata, światło 3D; światło 2D w miejscu, powrót do spoczynku), najdłuższa klatka pierwszej serii trafień i wybuchu, cykl życia śladów (`IMPACT_MARKS_PLAN.md` E0: przegroda bez dekala, ślad na wykopanej skale strefy znika, punkt kontrolny bossa zostawia ślady, wipe i zmiana mapy je zdejmują), pomiar budżetu śladów (elementy klastrowane w kadrze i czas GPU świata przy 160 / 300 / 500 śladach, informacja) i wygląd śladów E1–E3 (tekstura generatora z normalną i ORM, owal pod 45°, rysa przy płaskim trafieniu, seria w jeden punkt powiększa ślad, gniazdo śrutu, odprysk na czole bryły, osmalenie granatu na podłodze i ścianie, żar gaśnie, dziobaki odłamków tylko z odłamkami, wybuch w powietrzu bez osmalenia, sadza pod plamą ognia); linie `[FX-TEST]`, ma wypisać PASS. `--fxshots` zapisuje kadry `hit_*`, `after_*`, `ceiling_dust`, `lamp_sway`, `e0_marks_grid`, `e0_marks_scorch`, `e1_wall`, `e1_floor`, `e2_blast`, `e2_blast_cold`, `e3_soot`. `--fxonly=marks` — tylko sekcje śladów (6–7); `--fxat=x,y` — gracz w tym punkcie mapy przed sekcją 7 (np. tunel 1.2: `--fxat=4456,815`). Test logiki śladów bez okna: `godot --headless --path prototype -s tools/test_impact_marks.gd` (rodzaj z kafla, kaliber, kąt, warianty, scalanie, limity, komplet tekstur, osmalenie w pokoju testowym, dziobaki), ma wypisać `[IMPACT-MARKS] PASS`. Tekstury śladów: `python prototype/tools/gen_impact_marks.py [--preview=KATALOG]` (potem import, `tools/tex_vram.py` i import jeszcze raz). Na main 1.7.653 trzy stare sprawdzenia padają także bez zmian śladów (kompilacje potoków przy pierwszej serii, pył ze stropu, daleki wybuch a lampa).
 
-**Wersja buildu** (`config/version` w `project.godot` + skrót commita) jest w stopce menu głównego i w każdym `mission_start`. Eksport dla graczy rób przez `tools/export_build.sh [Windows|Linux]`: zapisuje skrót commita do builda i odmawia eksportu bez dźwięku z nagrań (`audio_licensed/`; `--allow-synth` wymusza).
+**Wersja buildu** (`config/version` w `project.godot` + skrót commita) jest w stopce menu głównego i w każdym `mission_start`. Eksport dla graczy rób przez `tools/export_build.sh [Windows|Linux]`: zapisuje skrót commita do builda, robi spis shaderów map (`pipe_book.json`, ok. 1 min; bez niego pierwsze wczytanie na nowym komputerze trwa dłużej i zatrzymuje obraz) i odmawia eksportu bez dźwięku z nagrań (`audio_licensed/`; `--allow-synth` wymusza).
 
 ## Uruchomienie
 
@@ -278,11 +278,11 @@ gdy jeszcze ich nie było (`Settings.brightness_calibrated`, `Voice.asked`), wi�
 kreator postaci (nowy profil), potem menu z fokusem na GRAJ; menu i kreator czekają pod spodem ukryte. Zrzut:
 `tools/shot_ui.gd --screen=firstrun --step=0|1|2|3` (3 = kalibracja mikrofonu bez wejścia).
 
-**Wczytywanie mapy (od 1.7.397, krokami od 1.7.399):** najpierw rysuje się czarna plansza „LOADING…” (`view3d._show_curtain`), potem
-świat 3D buduje się krokami po jednym na klatkę (`_build_steps`: teren, kratownice, ciecze, dekale, runo, dekoracje, mgła, las, tło), a po nim
-w kolejnych klatkach wchodzą grupy modeli (`_warm_stage`: wrogowie → przedmioty → rekwizyty kryjówki → stanowiska → bronie). Najdłuższa
-klatka spadła z 4–8 s do ok. 1–2 s (i9 + RTX 3080, z `--verbose`), więc okno nie „zawiesza się” dla systemu. Bez planszy i krokami nie
-przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
+**Wczytywanie mapy (od 1.7.397, krokami od 1.7.399, porcjami od 1.7.1125):** najpierw rysuje się plansza (`view3d._show_curtain`), potem
+świat 3D buduje się krokami (`_build_steps`: teren, kratownice, ciecze, dekale, runo, dekoracje, mgła, las, tło), a po nim
+wchodzą grupy modeli (`_warm_stage`: wrogowie → przedmioty → rekwizyty kryjówki → stanowiska → bronie). Budowa oddaje klatkę co ok. 0,1 s:
+długi krok woła `await LoadSlice.breath()` między porcjami (`load_slice.gd`), a modeli powstaje w klatce tyle, ile się zmieści (`turn`).
+Najdłuższa klatka spadła z 4–8 s do ok. 0,5–0,8 s (i9 + RTX 3080), więc okno nie „zawiesza się” dla systemu. Bez planszy i bez porcji przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
 jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`; `--loadshot=PLIK` — zrzut 1 s po zejściu planszy i koniec.
 
 **Zawał w widoku 3D (od 1.7.840, `docs/plans/COLLAPSE_LOAD_PLAN.md` E1–E2):** mapa z `COLLAPSE` (1.1, 1.2) buduje świat pod planszą raz, z wierszy sprzed
@@ -299,10 +299,10 @@ pod planszą. `MultiMesh` runa, kępek i dekali wypełnia `Level3D.fill_multimes
 Test: `--collapseviewtest` (bez okna: `--view3dheadless` tworzy widok 3D i pogodę także w trybie headless); dev `--bgbefore` — tło z wierszy
 sprzed zawału (porównanie A/B).
 
-**Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3):** plansza w eksporcie Windows (i9-11900KF + RTX 3080,
-4K HIGH, kolejne uruchomienie): 1.1 8,9–9,5 s, 1.2 9,6–10,0 s, 1.3 8,2–8,3 s, kryjówka 3,0–3,2 s; ze źródeł o ok. 1–2 s więcej. Najwięcej zajmują
-modele wrogów (`warm0`: 1,8–3,1 s) i pierwszy plan lasu (`front`, 1.1: 2,6 s). **Pierwsze wczytanie na nowym komputerze to ok. 30 s na każdej
-z misji i ok. 20 s w kryjówce**: sterownik karty kompiluje wtedy potoki wszystkich materiałów, z przerwami 4–7 s. Pierwszy plan szuka pni lasu w indeksie po pasach x
+**Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3; czasy z 1.7.1125):** plansza misji 1.1 w eksporcie
+Windows (i9-11900KF + RTX 3080, 4K HIGH) stoi 14–15 s na gotowej karcie, a na nowym komputerze 41 s, gdy gracz od razu wciśnie START, i 20 s, gdy
+spędzi wcześniej 30 s w menu: sterownik karty kompiluje wtedy shadery wszystkich materiałów (niżej: „Shadery map z wyprzedzeniem”). Najwięcej
+zajmują modele wrogów (`warm0`) i pierwszy plan lasu (`front`). Pierwszy plan szuka pni lasu w indeksie po pasach x
 (`Front3D._feet_index`), a nierówność podłoża liczy raz na węzeł siatki (`_plate_mesh`) — nowe próbki podłoża w pętli po `_feet` wydłużą
 wczytywanie. Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;
 pierwszy przebieg po zmianie shaderów albo eksporcie pominąć, `--verbose` podwaja czasy. Komputer testera odtwarza się pustym katalogiem
@@ -321,17 +321,41 @@ Nocny Dyżur od 9 s), u każdego gracza osobno; do 1.7.1101 liczyła 6 s od star
 
 **Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `docs/plans/FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
 kompiluje shadery od zera, więc plansza w miejscu porady mówi „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY” (`LoadCurtain.PREP`, także
-przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem i wczytane mapy; misja po samej kryjówce to nadal pierwszy
-raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Przy takim wczytaniu świat pod planszą nie jest rysowany do
-końca budowy (`view3d._blind`): 1.1 na nowym komputerze 29–31 s zamiast 39–42 s. Testy: `tools/test_gfx_ready.gd`, `--collapseviewtest`,
-`--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
+przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem, wczytane mapy i te, których shadery to wydanie gry ma już
+gotowe; misja po samej kryjówce to nadal pierwszy raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Testy:
+`tools/test_gfx_ready.gd`, `--aheadtest`, `--collapseviewtest`, `--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
+
+**Shadery map z wyprzedzeniem (od 1.7.1125, `pipe_book.gd`, `pipe_ahead.gd`, `pipe_queue.gd`):** paczka zawiera spis shaderów, których każda
+mapa potrzebuje pod planszą i zaraz po niej (`pipe_book.json`; robi go `tools/export_build.sh` flagą `--pipebook`, plik jest poza repo). W menu
+i w kryjówce kolejka kompiluje według niego następną mapę, po jednym shaderze i tylko na wolnych wątkach procesora. Robi to raz na wydanie gry
+i kartę (`GfxReady.prepared`): potem sterownik ma te shadery na dysku, a powtarzanie pracy przy każdym uruchomieniu niczego nie skracało i przez
+pierwsze 18 s w kryjówce co ósma klatka trwała ponad 25 ms. Pod planszą bierze resztę naraz, razem z shaderami, które gra pokaże później
+(trafienia, wybuch, karty stanowisk z `pipe_looks.gd`). Wersję wygaszaną silnik robi tylko dla węzła w rysowanym widoku, więc jej wzorzec staje
+w osobnym widoku kolejki, 16 × 16 px z pustym światem. Na nowym komputerze (plansza „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
+
+- krok budowy świata czeka na swoje shadery, a nie na wszystkie (`view3d._step_ready`), tak samo model każdego rodzaju wroga (`_model_turn`);
+- świat rysuje się dopiero cały i z gotowymi shaderami (`_blind`). Wcześniejszy pierwszy obraz zlecał silnikowi „szybsze” wersje potoków, a za
+  nimi stało w tej samej puli wątków wczytywanie modeli: plansza czekała na nie 10–15 s dłużej. Tak samo jest, gdy kolejka zdążyła w menu i plansza
+  o przygotowaniu karty już nie mówi;
+- gra solo stoi cała: czas misji, wrogowie i gracz (`_hold_sim`). U klienta stoi sam silnik fizyki (`_freeze_physics`), bo jego gra idzie
+  u hosta. Host z graczami nie staje.
+
+Pod każdą planszą silnik robi najwyżej jeden krok fizyki na klatkę (`_cap_physics`), a Esc nie otwiera menu, którego nie widać. Zmiana mapy pod
+planszą i wyjście z sesji porzucają zamówienia, na które nikt już nie czeka (`PipeQueue.let_go`). Gdy żaden shader nie jest gotowy przez 45 s,
+plansza przestaje czekać (`PipeQueue.stuck`). Bez spisu, czyli w grze ze źródeł, i w trybie zgodności kroki na nic nie czekają; spis do prób robi
+`--pipebook=prototype/pipe_book.json`. Po zmianie shadera mapy spis z następnego eksportu jest znów aktualny, a brakujący w nim shader nie jest
+błędem: skompiluje go pierwsza klatka, która go potrzebuje. Ile oświetlonych shaderów wolno mieć jednej mapie, mówi `LIT_MAX` w
+`pipe_book_make.gd` (dziś 92–96 na misjach, 63 w B1, 68 w kryjówce): każdy to 1,5–4 s pracy sterownika na nowym komputerze, więc CI pilnuje, żeby ich
+nie przybywało bez decyzji.
 
 **Pierwszy kontakt bez zacięcia (od 1.7.1118, `pipe_queue.gd`, `pipe_warm.gd`, `pipe_looks.gd`):** sterownik kompiluje shader dopiero, gdy klatka
 pierwszy raz go rysuje, i ta klatka na niego czeka. Na nowym komputerze (eksport 1.7.1117, RTX 3080) obraz stał więc 3,1 s przy pierwszym otwarciu
 prasy, 3,0 s przy pierwszym podglądzie części na ławie, 3,4–4,5 s przy montażu, 4,6 s przy wejściu na strzelnicę i po ok. 2 s przy pierwszych
-trafieniach i wybuchu na 1.1. Teraz wszystko, co pokazuje się dopiero po zejściu planszy, stoi na liście `pipe_looks.gd` i kompiluje się w tle zaraz po
-jej zejściu: po jednym shaderze naraz i tylko wtedy, gdy zostaje dość wolnych wątków, więc gra idzie płynnie. Na procesorze poniżej 8 wątków plansza
-czeka na całą kolejkę. Sterownik płaci za każdą parę „obiekt Shader, zwykły albo wygaszany”, także przy tej samej treści, dlatego shader z treścią
+trafieniach i wybuchu na 1.1. Teraz wszystko, co pokazuje się dopiero po zejściu planszy, stoi na liście `pipe_looks.gd`. Plansza pierwszego
+uruchomienia czeka, aż te shadery będą gotowe (od 1.7.1125; wcześniej kompilowały się przez pierwsze sekundy misji, a gra schodziła do 25–33 kl./s),
+a na gotowej karcie robi je przy okazji. Te, których nie ma w spisie map (gra ze źródeł nie ma go wcale), idą w tle zaraz po zejściu planszy: po
+jednym naraz i tylko wtedy, gdy zostaje dość wolnych wątków.
+Sterownik płaci za każdą parę „obiekt Shader, zwykły albo wygaszany”, także przy tej samej treści, dlatego shader z treścią
 w skrypcie bierz z `PipeWarm.shader(TREŚĆ)`, a nie z `Shader.new()`. Nowa karta, efekt albo przedmiot, który pokazuje się dopiero w grze, potrzebuje
 wiersza w `pipe_looks.gd`: pilnuje tego `--contacttest`, a `--pipeguard[=PLIK]` z dowolnym innym testem widoku 3D wypisuje, czego na liście brakuje.
 

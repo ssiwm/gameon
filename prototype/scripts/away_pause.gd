@@ -81,8 +81,7 @@ func _may_pause() -> bool:
 	var m: Node = main.get("mission") if main != null else null
 	if m == null or m.phase == Mission.Phase.SUCCESS or m.phase == Mission.Phase.FAILED:
 		return false                           # raport z misji: świat i tak stoi w miejscu
-	var v3d := main.get_node_or_null("View3D")
-	if bool(main.get("_curtain_wait")) or (v3d != null and v3d.curtain_up()):
+	if _menu.under_curtain():
 		return false                           # plansza wczytywania, także z wprowadzeniem do misji 1.1
 	if _station_card() != null:
 		return false

@@ -473,6 +473,23 @@ func campaign_start_map() -> String:
 	var nxt := _campaign_furthest() + 1
 	return String(level.CAMPAIGN[nxt if nxt < level.CAMPAIGN.size() else 0])
 
+## Mapy, od których może zacząć sesja z menu: jedna albo pula Nocnego Dyżuru, z której `_begin_hosting` losuje.
+func _start_maps() -> Array:
+	if _start_map != "":
+		return [_start_map]
+	if _lobby.start_in_hub:
+		return ["z1_hub"]
+	return level.SHIFT_POOL if NightShift.selected else [campaign_start_map()]
+
+## Wszystkie mapy gry od tej, którą gracz najpewniej zaraz zobaczy: z menu — start sesji, z kryjówki — cel z tablicy odpraw. W tej kolejności
+## karta przygotowuje je na zapas (pipe_ahead.gd).
+func next_maps() -> Array:
+	var out: Array = [after_hub] if NoiseMgr.has_network() and after_hub != "" else _start_maps().duplicate()
+	for id: String in [campaign_start_map(), "z1_hub"] + level.CAMPAIGN:      # po misji drużyna wraca do kryjówki
+		if not out.has(id):
+			out.append(id)
+	return out
+
 ## Gracz przy tablicy odpraw w kryjówce przełącza cel wyjścia na kolejną odblokowaną misję (serwer rozstrzyga i rozsyła w mission._sync).
 func request_brief_cycle() -> void:
 	if not NoiseMgr.has_network() or NoiseMgr.is_server():
@@ -892,7 +909,8 @@ func _begin_hosting(where: String) -> void:
 		for m in level.CAMPAIGN:             # zapis sprzed 1.7.392: postęp kampanii z ukończonych misji profilu hosta (jednorazowo)
 			if Profile.completed.has(String(m)):
 				Scrap.add_cleared(String(m))
-	var first_map: String = _start_map if _start_map != "" else ("z1_hub" if _lobby.start_in_hub else (_shift_map() if NightShift.selected else campaign_start_map()))
+	var starts := _start_maps()
+	var first_map := String(starts[0]) if starts.size() == 1 else _shift_map()
 	if first_map == "z1_hub" and after_hub == "":
 		after_hub = campaign_start_map()             # start w kryjówce z lobby: odprawa, „Depart” i plansza wczytywania („dalej: …”) znają pierwszą misję
 	var v3d := get_node_or_null("View3D")

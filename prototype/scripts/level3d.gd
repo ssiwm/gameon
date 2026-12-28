@@ -10,6 +10,8 @@ const Liquid3D := preload("res://scripts/liquid3d.gd")
 const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Forest3D := preload("res://scripts/forest3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const PX := 1.8 / 22.0
 const TILE := 16.0
 const T := TILE * PX
@@ -411,8 +413,7 @@ static func _wet_code(code: String) -> String:
 
 static func wet_prop_pass() -> ShaderMaterial:
 	if _wet_prop_pass == null:
-		var sh := Shader.new()
-		sh.code = _wet_code(WET_PROP_SHADER)
+		var sh := PipeWarm.shader(_wet_code(WET_PROP_SHADER))
 		_wet_prop_pass = ShaderMaterial.new()
 		_wet_prop_pass.shader = sh
 		_wet_prop_pass.render_priority = 1
@@ -443,8 +444,7 @@ static var _wet_pass: ShaderMaterial
 
 static func wet_pass() -> ShaderMaterial:
 	if _wet_pass == null:
-		var sh := Shader.new()
-		sh.code = _wet_code(WET_SHADER.replace("//RIPPLE", Liquid3D.RAIN_RIPPLE))
+		var sh := PipeWarm.shader(_wet_code(WET_SHADER.replace("//RIPPLE", Liquid3D.RAIN_RIPPLE)))
 		_wet_pass = ShaderMaterial.new()
 		_wet_pass.shader = sh
 		_wet_pass.render_priority = 1
@@ -454,6 +454,7 @@ static func wet_pass() -> ShaderMaterial:
 ## Drzewa, kłoda i słup mają 100 jednostek wysokości / długości — skalę nadaje wywołujący.
 const MODEL_DIR := "res://art/items3d/"
 static var _model_cache := {}
+static var on_load := Callable()           ## dev (dev/pipe_book_make.gd): dostaje nazwę i scenę modelu, zanim gra zmieni jego materiały
 static func model_mesh(name: String) -> Array:
 	if _model_cache.has(name):
 		return _model_cache[name]
@@ -461,6 +462,8 @@ static func model_mesh(name: String) -> Array:
 	var path := MODEL_DIR + name + ".glb"
 	if ResourceLoader.exists(path) and not "--nomodels3d" in OS.get_cmdline_user_args():
 		var inst := (load(path) as PackedScene).instantiate()
+		if on_load.is_valid():
+			on_load.call(name, inst)
 		var found := inst.find_children("*", "MeshInstance3D", true, false)
 		if not found.is_empty():
 			var n := found[0] as Node3D
@@ -1172,6 +1175,7 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	var zc := (DEPTH_FRONT - DEPTH_BACK) * 0.5
 	Shell3D.set_strata(rows)
 	for r in nrows:
+		await LoadSlice.breath()
 		for c in cols:
 			var ch := _ch(rows, c, r)
 			if ch == "C" and is_roof_cell(rows, c, r):
@@ -1263,11 +1267,15 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	var dry: Array = (groups["#"] as Array).map(func(x: Transform3D) -> Color:
 			return RockMat3D._ground_dry(rows, int(floor(x.origin.x / T)), int(floor(-x.origin.y / T)), droof))
 	for k in groups:
+		await LoadSlice.breath()
 		_multimesh(parent, box, groups[k], mats[k], true, rock_seams if k == "R" else (dry if k == "#" else []))
 		_build_caps(parent, caps[k], mats[k])
 	_multimesh(parent, RockMat3D._rock_tile_mesh(), rock_er, mats["R"], true, rock_er_cd)
+	await LoadSlice.breath()
 	_build_shell(parent, rows, box, mats, crate_cells, slabs)
+	await LoadSlice.breath()
 	_build_facades(parent, box, mats)
+	await LoadSlice.breath()
 	var wbox := BoxMesh.new()
 	wbox.size = Vector3(T, T, 0.3)
 	_multimesh(parent, wbox, walls, make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"), false)
@@ -1321,12 +1329,14 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	if not _multimodel(parent, "post", beams):
 		_multimesh(parent, pc, posts, make_pbr("post", 0.9, Color(0.20, 0.14, 0.09), 1.0, 1.0, 1.0, false, "organic"))
 	Timber3D.build_timber(parent, "Ledgers", ledgers, Timber3D.TIMBER_POST)
+	await LoadSlice.breath()
 	Timber3D._build_roofs(parent, rows, mats["roof"], make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"),
 			make_pbr("plank", 0.8, Color(0.34, 0.24, 0.14), 0.9, 1.0, 1.0, false, "organic"), make_pbr("wall", BRICK_PER_M, Color(0.20, 0.20, 0.22), 0.95, 1.0, 1.0, false, "stone"))
 	Timber3D._build_wall_feet(parent, rows, mats["C"])
 	if not crate_cells.is_empty() and not _build_crates(parent, rows):
 		push_warning("Level3D: brak modelu skrzyni — bloki M bez geometrii")
 	_build_ribs(parent, rows, mats["C"])
+	await LoadSlice.breath()
 	var plb := BoxMesh.new()
 	plb.size = Vector3(T, 0.22, 1.3)
 	# krata z modelu: poziome ciągi kafli dzielone na równe odcinki (ok. 3 kafle), co drugi obrócony o 180° dla odmiany; góra pokładu
@@ -1392,5 +1402,6 @@ static func build_level(parent: Node3D, rows: Array, trench := {}) -> Dictionary
 	var pm := Timber3D.build_timber(parent, "PlankDecks", planks)
 	if pm != null:
 		pm.set_meta("runs", plank_runs)
+	await LoadSlice.breath()
 	Deck3D._build_deck_supports(parent, rows, make_pbr("metal", 0.40, Color(0.28, 0.30, 0.34), 0.6, 1.0, 0.7, false, "rust"))
 	return marks

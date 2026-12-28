@@ -36,6 +36,7 @@ const TESTS := {
 	"--geodetest": ["GeodeTest", "res://scripts/geode_test.gd"],
 	"--enemytest": ["EnemyTest", "res://scripts/enemy_test.gd"],
 	"--contacttest": ["ContactTest", "res://scripts/dev/contact_test.gd"],
+	"--aheadtest": ["AheadTest", "res://scripts/dev/ahead_test.gd"],
 }
 ## Testy sieci: flaga `--X=S` → krok w dev_net.gd po S sekundach od startu.
 const NET_STEPS := {
@@ -86,6 +87,8 @@ func before_session(args: PackedStringArray) -> void:
 	_net_steps(args)
 	if args.has("--pipeguard") or _has_value(args, "--pipeguard") or args.has("--contacttest"):
 		part("pipe_guard").file = _value(args, "--pipeguard")                                     # wyglądy, które karta skompiluje dopiero w grze
+	if _has_value(args, "--pipebook"):
+		part("pipe_book_make").file = _value(args, "--pipebook")                                  # spis shaderów wszystkich map (eksport, pipe_book.gd)
 	for a in args:
 		if a == "--newworld":
 			Sprites.newworld = true                                                                # teren i tła HD (art/world/)
@@ -117,8 +120,8 @@ func before_session(args: PackedStringArray) -> void:
 			load("res://scripts/char3d.gd").charset = a.substr("--charset=".length())              # dev: zestaw modeli postaci (mpfb — domyślny, tripo — stare stylizowane) — porównania
 		if a == "--noclips":
 			load("res://scripts/char_clips.gd").enabled = false                                    # dev: bez klipów animacji postaci (same pozy z kodu) — porównania
-		if a == "--char3d":
-			Sprites.char3d = true                                                                  # dev (spike): postać 3D w czasie rzeczywistym zamiast arkuszy
+		if a in ["--char3d", "--char3dheadless"]:
+			Sprites.char3d = true                                                                  # dev: modele 3D graczy; `--char3dheadless` także w testach bez okna (char3d.gd `available`)
 		if a == "--newgun":
 			Sprites.newgun = true                                                                  # dev: sprite HD broni (gunhd_*.png)
 		if a == "--newchar" or a.begins_with("--newchar="):

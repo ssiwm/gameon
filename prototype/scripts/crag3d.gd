@@ -6,6 +6,7 @@ extends RefCounted
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const T := Level3D.T
 
 const DIR := "res://art/world3d/crag/"
@@ -95,8 +96,7 @@ static func bounds(set_name: String, at: Vector3, mirror := false) -> AABB:
 static func _material(key: String) -> ShaderMaterial:
 	if not _mats.has(key):
 		if _shader == null:
-			_shader = Shader.new()
-			_shader.code = SHADER
+			_shader = PipeWarm.shader(SHADER)
 		var under := ["heap", "stones", "fall"].any(func(p: String) -> bool: return key.begins_with(p))      # spod ziemi (`Heap3D`, `Falls3D`)
 		var m := ShaderMaterial.new()
 		m.shader = _shader

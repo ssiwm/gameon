@@ -166,6 +166,9 @@ nazwy przycisków (menu zmieniło się w 1.7.825).
   Na nowym komputerze 39,1–43,9 s wobec 35,7–37,5 s, karta pracuje 11,5 ms na klatkę zamiast 9,7 i zajmuje ok. 400 MB więcej.
 - **Przygotowanie w tle w menu.** Katalog materiałów 1.1 (124 kombinacje, 0,4 MB) wczytany w menu działa: 1.1 po nim 13,7 s. Ale trwa 26 s,
   a menu zacina się wtedy klatkami po 0,3–1,9 s. Razem nie krócej niż od razu 1.1.
+  **Od 1.7.1125 wróciło w innej postaci** (`pipe_ahead.gd`). Klatki stały, bo silnik wrzucał wszystkie potoki naraz do wspólnej puli wątków, a menu
+  czekało w niej za nimi. Teraz kolejka zamawia po jednym shaderze i zostawia wolne wątki. Zatrzymań już nie ma: połowa klatek
+  menu trwa do 17 ms, co dwudziesta ponad 30 ms, najdłuższa 35–66 ms (i9-11900KF, RTX 3080).
 - **Dołączenie gotowych potoków do gry.** Są ważne tylko dla jednej karty i wersji sterownika.
 - **Więcej wątków na kompilację** (`threading/worker_pool/low_priority_thread_ratio` 0,9 zamiast 0,3): 40,7 s wobec 39–42 s, bez zysku.
 - **Czekanie z rysowaniem świata, aż licznik potoków stanie na 30 klatek:** 31,4–32,2 s wobec 30,7–31,1 s bez czekania, najdłuższa klatka ta sama.

@@ -11,6 +11,7 @@ extends Control
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
 const Atmos3D := preload("res://scripts/atmos3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 signal closed
 
@@ -172,8 +173,7 @@ func _build_card() -> SubViewport:
 	Atmos3D.apply_grade(_env, Settings.exposure_mult())
 	cam.environment = _env
 	vp.add_child(cam)
-	var sh := Shader.new()
-	sh.code = EYE_SHADER
+	var sh := PipeWarm.shader(EYE_SHADER)
 	for i in LEVELS.size():
 		var q := MeshInstance3D.new()
 		var qm := QuadMesh.new()

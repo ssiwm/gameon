@@ -7,6 +7,8 @@ extends RefCounted
 ## Arkusze HD 2D: `playerhd3h_<płeć>[_<strój>]` (tylko płeć i strój); paleta, głowa i plecy dotyczą modelu 3D (char3d.gd).
 ## Stroje, nakrycia i palety odblokowuje poziom profilu.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const GENDERS := ["male", "female"]
 const OUTFITS := ["scavenger", "hazmat", "medic"]
 const OUTFIT_NAMES := {"scavenger": "SCAVENGER '87", "hazmat": "HAZMAT TECH", "medic": "FIELD MEDIC"}
@@ -197,8 +199,7 @@ static func portrait_material(c: int) -> ShaderMaterial:
 	if p <= 0 or p >= PALETTES.size():
 		return null
 	var d: Dictionary = PALETTES[p]
-	var sh := Shader.new()
-	sh.code = PORTRAIT_SHADER
+	var sh := PipeWarm.shader(PORTRAIT_SHADER)
 	var sm := ShaderMaterial.new()
 	sm.shader = sh
 	sm.set_shader_parameter("hue_target", float(d["hue"]))

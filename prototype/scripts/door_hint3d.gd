@@ -9,6 +9,7 @@ extends Node3D
 ## i wyłamuje bryłę urobku; gaśnie, gdy ktoś w strefie kopał (`done`), i wraca po resecie strefy (wipe, punkt kontrolny).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const PERIOD := 2.6                         ## s: jedna pętla akcji
 const TINT := Color(1.0, 0.72, 0.30)        ## bursztyn podpowiedzi (jak znaczniki celu na HUD-zie)
@@ -52,8 +53,7 @@ static var _shader: Shader
 ## po odbudowie drzwi); jeden egzemplarz — widok 3D rozgrzewa go pod planszą (`_warm_destruction("door_*")`).
 static func shader() -> Shader:
 	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
+		_shader = PipeWarm.shader(SHADER)
 	return _shader
 
 func _ready() -> void:

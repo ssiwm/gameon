@@ -9,6 +9,7 @@ const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Wetland3D := preload("res://scripts/wetland3d.gd")
 const LeechWater := preload("res://scripts/leech_water.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## Ciecze i błoto jako zagłębienia o profilu przekroju, a nie prostokątne kafle o innym kolorze. Dla ciągu kafli powstaje:
 ##  - bryła gruntu pod nieckę (siatka z profilem: łagodnie opadające brzegi, nierówne dno), jej front z kamery widać jako przekrój;
@@ -602,8 +603,7 @@ void fragment() {
 static func pool_bank_material(params: Array) -> Material:
 	var base := RockMat3D.terrain_cut_material().duplicate() as Material
 	var bank := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = _pool_consts(POOL_BANK_SHADER.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF))
+	var sh := PipeWarm.shader(_pool_consts(POOL_BANK_SHADER.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF)))
 	bank.shader = sh
 	for sp in params:
 		bank.set_shader_parameter(sp[0], sp[1])
@@ -701,13 +701,12 @@ static func front_stream_dist(x: float, z: float) -> float:
 ## `shallow` 0..1: płycizna z widocznym dnem i jaśniejszy brzeg — przed bryłą kamera patrzy na wodę z góry, ciemna tafla nie odbija
 ## nieba jak w lesie pod kątem i koryto było nocą czarną wstęgą (zrzuty 2026-11-20).
 static func stream_material(flow: float, shallow := 0.0) -> ShaderMaterial:
-	var sh := Shader.new()
-	sh.code = STREAM_SHADER.replace("//COMMON", LIQUID_COMMON).replace("//RIPPLE", RAIN_RIPPLE).replace("DEPTH_BACK_C", str(Level3D.DEPTH_BACK)).replace("BANK_IN_C", str(STREAM_BANK_IN)).replace("RIPPLE_TILT_C", str(RIPPLE_TILT))
+	var code := STREAM_SHADER.replace("//COMMON", LIQUID_COMMON).replace("//RIPPLE", RAIN_RIPPLE).replace("DEPTH_BACK_C", str(Level3D.DEPTH_BACK)).replace("BANK_IN_C", str(STREAM_BANK_IN)).replace("RIPPLE_TILT_C", str(RIPPLE_TILT))
 	if shallow == 0.0 and pool_sides_on():
 		var md := Atmos3D.MOON_DIR.normalized()
-		sh.code = sh.code.replace("//LIGHT", STREAM_LIGHT.replace("RIM_L_C", "vec3(%f, %f, %f)" % [md.x, md.y, md.z]))
+		code = code.replace("//LIGHT", STREAM_LIGHT.replace("RIM_L_C", "vec3(%f, %f, %f)" % [md.x, md.y, md.z]))
 	var m := ShaderMaterial.new()
-	m.shader = sh
+	m.shader = PipeWarm.shader(code)
 	m.set_shader_parameter("flow", flow)
 	m.set_shader_parameter("shallow", shallow)
 	m.set_shader_parameter("bank_face", 1.0 if pool_sides_on() else 0.0)
@@ -957,8 +956,7 @@ static func build_streams(parent: Node3D, rows: Array) -> void:
 		arr2[Mesh.ARRAY_INDEX] = ri
 		var am2 := ArrayMesh.new()
 		am2.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr2)
-		var rsh := Shader.new()
-		rsh.code = Wetland3D.REED_SHADER
+		var rsh := PipeWarm.shader(Wetland3D.REED_SHADER)
 		var rm := ShaderMaterial.new()
 		rm.shader = rsh
 		var reeds := MeshInstance3D.new()
@@ -985,14 +983,10 @@ static func build_liquids(parent: Node3D, rows: Array) -> void:
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var kinds := {"m": 0, "O": 1, "~": 2}
-	var top_sh := Shader.new()
-	top_sh.code = liquid_top_code(false)
-	var water_sh := Shader.new()
-	water_sh.code = liquid_top_code(true, rows.any(func(r: String) -> bool: return r.contains("K")))      # „K”: arena Pijawki (B1)
-	var front_sh := Shader.new()
-	front_sh.code = _pool_consts(LIQUID_FRONT.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF))
-	var drip_sh := Shader.new()
-	drip_sh.code = LIQUID_DRIP.replace("//COMMON", LIQUID_COMMON)
+	var top_sh := PipeWarm.shader(liquid_top_code(false))
+	var water_sh := PipeWarm.shader(liquid_top_code(true, rows.any(func(r: String) -> bool: return r.contains("K"))))      # „K”: arena Pijawki (B1)
+	var front_sh := PipeWarm.shader(_pool_consts(LIQUID_FRONT.replace("//COMMON", LIQUID_COMMON).replace("//SURF", LIQUID_SURF)))
+	var drip_sh := PipeWarm.shader(LIQUID_DRIP.replace("//COMMON", LIQUID_COMMON))
 	var roof := {}
 	var zf := Level3D.DEPTH_FRONT
 	var zb := -Level3D.DEPTH_BACK

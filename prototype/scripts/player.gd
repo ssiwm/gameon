@@ -256,7 +256,8 @@ var squash := Vector2.ONE
 var _prev_vy := 0.0
 var _splash_t := 0.0
 var _spr: Array = []            ## [ciało, glow] — AnimatedSprite2D (sprites.gd)
-var c3d: Node2D                 ## postać 3D (char3d.gd) zamiast _spr, gdy Sprites.char3d (dev)
+var c3d: Node2D                 ## postać 3D (char3d.gd) zamiast _spr, gdy Sprites.char3d; buduje ją widok 3D (`needs_model`)
+var _char3d_ok := true          ## model tej postaci dał się wczytać
 var _spr_scale := 1.0           ## skala rysowania arkusza (2× gęstość pikseli → 0,5); mnoży ściśnięcie (squash)
 var _facing := 1.0
 var _light_noise_t := 0.0
@@ -395,29 +396,46 @@ func _wanted_sheet() -> String:
 	return Sprites.bot_sheet() if is_bot else Sprites.player_sheet(display_id, look)
 
 func _setup_sprites() -> void:
-	if Sprites.char3d and Char3D.available():
-		Char3D.set_quality(Settings.quality_idx)           # jakość postaci 3D = „Effects quality”
-		c3d = Char3D.new()
-		c3d.name = "Char3D"
-		c3d.life_seed = display_id * 7919 + (1 if is_bot else 0)   # oddech na postoju: ten sam u wszystkich peerów, różny między graczami
-		add_child(c3d)
-		if c3d.setup(_char3d_name()):
-			var lc0 := _look_code()
-			c3d.set_palette(Look.palette_of(lc0) if not is_bot else 0)
-			c3d.set_face(Look.face_of(lc0) if not is_bot else (display_id % Look.FACES.size()))
-			c3d.set_accessories(Look.head_of(lc0) if not is_bot else 0, Look.back_of(lc0) if not is_bot else 0)
-			_apply_view_quality()
-			Settings.changed.connect(_apply_view_quality)
-			get_window().size_changed.connect(_apply_view_quality)
-			return
-		c3d.queue_free()
-		c3d = null
+	if needs_model():
+		if not Settings.view3d_active():
+			build_model()                                  # testy bez widoku 3D: nikt inny go nie zbuduje
+		return
 	var sheet := _wanted_sheet()
 	if not Sprites.has(sheet):
 		return
 	_spr_sheet = sheet
 	_spr = Sprites.attach(self, sheet)
 	_spr_scale = Sprites.scale_of(sheet)
+
+## Czy postać czeka na model 3D. Buduje go widok (view3d.gd `_sync_player_models`): pod planszą w kolejce razem z wrogami, gdy karta ma
+## już jego shadery, a w trakcie misji od razu. Budowany przy wejściu gracza zatrzymywał na nowym komputerze menu na 1,6–2,4 s po START.
+func needs_model() -> bool:
+	return c3d == null and _char3d_ok and Sprites.char3d and Char3D.available()
+
+## Model postaci z bronią i sprzętem, od razu w pozie z tej klatki.
+func build_model() -> void:
+	Char3D.set_quality(Settings.quality_idx)               # jakość postaci 3D = „Effects quality”
+	c3d = Char3D.new()
+	c3d.name = "Char3D"
+	c3d.life_seed = display_id * 7919 + (1 if is_bot else 0)   # oddech na postoju: ten sam u wszystkich peerów, różny między graczami
+	c3d.own_picture = false                                # rysuje go widok 3D
+	add_child(c3d)
+	if not c3d.setup(_char3d_name()):
+		c3d.queue_free()
+		c3d = null
+		_char3d_ok = false
+		_setup_sprites()
+		return
+	var lc := _look_code()
+	c3d.set_palette(Look.palette_of(lc) if not is_bot else 0)
+	c3d.set_face(Look.face_of(lc) if not is_bot else (display_id % Look.FACES.size()))
+	c3d.set_accessories(Look.head_of(lc) if not is_bot else 0, Look.back_of(lc) if not is_bot else 0)
+	_apply_view_quality()
+	Settings.changed.connect(_apply_view_quality)
+	get_window().size_changed.connect(_apply_view_quality)
+	if view != null:
+		view.dress()
+		_update_char3d()
 
 ## Zmiana wyglądu w trakcie gry (warsztat albo replikacja): wymiana warstw sprite'a.
 func _refresh_look_sprites() -> void:

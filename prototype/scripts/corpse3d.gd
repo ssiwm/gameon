@@ -104,8 +104,16 @@ const BEND_MAX := {"ForeArm": 145.0, "Leg": 150.0}   ## °: największe zgięcie
 const UNBEND_MAX := 55.0                         ## °: o ile ciężar rozprostowuje łokieć albo kolano (sztywnieje — noga w bok nie prostuje się do końca)
 var _drape_parts := {}                           ## kość → indeksy próbek otoczki jej części skóry (cache na model)
 
+## Leży, więc nie stawia stóp i nie sięga dłońmi: podeszwy i zestawy dłoni (enemy3d.gd `setup`) z gęstej siatki człowieka to 0,4 s na darmo.
+func _prepare_soles() -> void:
+	pass
+
+func _prepare_clip_sets() -> void:
+	pass
+
 ## Buduje model w stroju `out` (klucz OUTFITS albo ścieżka `res://…glb` — model gracza, M9) i ułożeniu `pose`; `flip` = −1 leży głową
 ## w drugą stronę (i drugim bokiem do kamery); `faded` — wyblakły, przybrudzony strój (zwłoki), bez niego świeży (powalony kolega).
+## Najpierw do drzewa, potem `build`: poza nim każdy odczyt pozy kości liczy cały szkielet od nowa (układanie ciała 0,23 s zamiast ok. 0,05 s).
 func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, faded := true) -> bool:
 	mimic = is_mimic
 	var own := out.begins_with("res://") and ResourceLoader.exists(out)
@@ -129,7 +137,10 @@ func build(out: String, pose: String, s: int, flip := 1.0, is_mimic := false, fa
 	if faded:
 		for sm in _mats:
 			(sm as ShaderMaterial).set_shader_parameter("mod", Vector4(MOD.r, MOD.g, MOD.b, 1.0))
-	_bake()
+	if is_inside_tree():
+		_rebake()
+	else:
+		_bake()
 	if mimic:
 		_spec = _spec.duplicate()
 		_spec["wounds"] = SPEC["mimik"]["wounds"]
@@ -518,7 +529,8 @@ func end_rise() -> void:
 		e.scale = Vector3.ONE
 	_bake()
 
-## Zbudowane przed wejściem do drzewa: skóra nie dostała zmiany pozy (szkielet odświeża ją dopiero w drzewie) — wypiekamy jeszcze raz.
+## Zbudowane przed wejściem do drzewa (narzędzia, testy): skóra nie dostała zmiany pozy (szkielet odświeża ją dopiero w drzewie) — wypiekamy
+## jeszcze raz.
 func _ready() -> void:
 	if _sk != null:
 		_rebake.call_deferred()

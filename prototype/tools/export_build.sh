@@ -30,6 +30,13 @@ echo "Build: $(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)+$stamp
 
 mkdir -p "$OUT"
 godot --headless --path . --import
+# Spis shaderów wszystkich map (scripts/pipe_book.gd, od 1.7.1125): z nim gra kompiluje je w menu i równolegle z budową świata, bez niego pierwsze
+# wczytanie na nowym komputerze staje na kilka sekund w kilku miejscach. Zależy od treści każdego shadera, więc powstaje przy każdym eksporcie
+# od nowa, bez okna (ok. 1,5 minuty). Port losowy: na domyślnym może właśnie stać gra albo test.
+rm -f pipe_book.json
+godot --headless --path . -- --host --nobot --port=$((20000 + RANDOM % 20000)) --mission=z1_m1 --view3dheadless --char3dheadless \
+  --pipebook=pipe_book.json --autoquit=900 || { echo "Spis shaderów się nie udał — powód wyżej, w wierszach [PIPE-BOOK] i WARNING"; exit 1; }
+[ -s pipe_book.json ] || { echo "Nie powstał pipe_book.json (spis shaderów)"; exit 1; }
 # Shader Baker (export_presets.cfg `shader_baker/enabled`, od 1.7.825, START_FLOW_PLAN.md E3) działa tylko przy eksporcie z oknem:
 # `--headless` po cichu go pomija (paczka bez wypieczonych shaderów). Bez ekranu (np. CI): HEADLESS_EXPORT=1 — build bez bakera.
 if [ "${HEADLESS_EXPORT:-0}" = "1" ]; then

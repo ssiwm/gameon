@@ -67,6 +67,7 @@ func _finish() -> void:
 
 func run(m: Node) -> void:
 	main = m
+	process_mode = Node.PROCESS_MODE_ALWAYS              # pod planszą pierwszego uruchomienia gra solo stoi (view3d.gd `_hold_sim`)
 	level = m.level
 	GfxReady.path = "user://test_gfx_ready.cfg"          # plik gracza nietknięty
 	GfxReady.fake_key = "karta testowa"

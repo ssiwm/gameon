@@ -8,6 +8,7 @@ extends RefCounted
 ## Urobek (view3d_dig.gd `_draw_spoil`, MultiMesh) bierze wagi z INSTANCE_CUSTOM (`spoil = true`).
 
 const Level3D := preload("res://scripts/level3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 ## nazwa zestawu PBR → kafli na metr. Żwir 0,35 (do 1.7.651: 0,8): skan 512 px na 1,25 m dawał kamyki ok. 1 px w kadrze — czoło strefy
 ## w snopie latarki było gładką beżową plamą bez tekstury (1.2, skrytka za zamurowaniem; uwaga z gry 2026-11-22), teraz grube ziarno.
@@ -113,8 +114,7 @@ static func material(spoil: bool) -> Material:
 		if not ResourceLoader.exists(Level3D.PBR_DIR + String(s[0]) + "_albedo.png"):
 			return null
 	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = Level3D.with_grime(SHADER)
+		_shader = PipeWarm.shader(Level3D.with_grime(SHADER))
 	var m := ShaderMaterial.new()
 	m.shader = _shader
 	var per := Vector4.ZERO

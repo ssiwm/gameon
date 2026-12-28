@@ -16,6 +16,7 @@ extends RefCounted
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const T := Level3D.T
 const MOD := Rockskin3D.MOD
 
@@ -594,8 +595,7 @@ static func _rubble(parent: Node3D, sf: Dictionary, nm: String) -> void:
 
 static func _material(sf: Dictionary, key: String, tex: Texture2D) -> ShaderMaterial:
 	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
+		_shader = PipeWarm.shader(SHADER)
 	var img: Image = sf["img"]
 	var o: Vector2 = sf["o"]
 	var m := ShaderMaterial.new()

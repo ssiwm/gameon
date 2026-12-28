@@ -1,8 +1,8 @@
 extends Node2D
-## Postać 3D renderowana w czasie rzeczywistym do tekstury (`--char3d`, patrz CHAR3D_SPIKE.md).
+## Postać 3D (`--char3d`, patrz CHAR3D_SPIKE.md): model z rigiem Mixamo (art/char3d/<płeć>_<strój>.glb, tools/prep_char3d.py), poza i broń w dłoniach.
 ##
-## Model z rigiem Mixamo (art/char3d/<płeć>_<strój>.glb, tools/prep_char3d.py) żyje w małym SubViewport z kamerą
-## ortogonalną patrzącą z boku; wynik wyświetla zwykły Sprite2D (obrys robi shader, oświetlenie 2D robi gra).
+## W grze i na strzelnicy model stoi w widoku 3D (view3d.gd `_make_rig`, range3d/). Podglądy w kartach i narzędzia zrzutów rysują go same
+## (`own_picture`): mały SubViewport z kamerą ortogonalną patrzącą z boku i zwykły Sprite2D (obrys robi shader, oświetlenie 2D robi gra).
 ## Pozy łączą klipy lokomocji i walki z Blendera oraz końcowe dwukostkowe IK rąk i nóg; broń (art/char3d/gun_<klucz>.glb, chwyty w .json)
 ## leży w dłoniach przy KAŻDYM kącie celowania, animacji, broni i wyglądzie. Przeładowanie, dobycie i cios to ruch broni
 ## (ten sam co w weapon_view) plus lewa dłoń sięgająca do magazynka. Czyta tylko stan zreplikowany w graczu — poza nic
@@ -500,6 +500,10 @@ var _rim: DirectionalLight3D
 var _canvas_tex: CanvasTexture
 ## Podgląd postaci w menu (warsztat, lobby): zawsze pełna jakość, bez mapy normalnych (brak świateł 2D), własny `ss`, obrót kamery.
 var preview := false
+## Czy postać rysuje własny obrazek (`_vp`, przebieg normalnych, sprite): podglądy w kartach i narzędzia zrzutów. W grze jej model stoi w widoku
+## 3D (view3d.gd `_make_rig`, range3d/), więc obrazka nikt by nie zobaczył. Do 1.7.1124 rysował się mimo to od pojawienia się gracza, aż świat
+## stanął, i na nowym komputerze kompilował swoje shadery w środku klatki: plansza stała 7–8 s. Ustaw przed `setup`.
+var own_picture := true
 var preview_ss := 12
 var view_yaw := VIEW_YAW_DEG                 ## stopnie; w podglądzie kręci się „na stole obrotowym”
 var _damage := 0.0                           ## 0..1 obrażenia (krew w materiale i pochylenie tułowia)
@@ -1421,7 +1425,7 @@ var _ss_now := 0
 func apply_view(zoom: float, win_h: float) -> void:
 	_last_zoom = zoom
 	_last_h = win_h
-	if preview:
+	if preview or not own_picture:
 		return
 	if _vp != null and _rev != quality_rev:
 		_rev = quality_rev
@@ -1454,11 +1458,11 @@ func setup(char_name := DEFAULT_CHAR, gun_key := DEFAULT_GUN) -> bool:
 	_ss_now = _q_ss()
 	_vp = SubViewport.new()
 	_vp.name = "Vp"
-	_vp.size = Vector2i(int(FRAME_WP.x) * _ss_now, int(FRAME_WP.y) * _ss_now)
+	_vp.size = Vector2i(int(FRAME_WP.x) * _ss_now, int(FRAME_WP.y) * _ss_now) if own_picture else Vector2i(2, 2)
 	_vp.transparent_bg = true
 	_vp.own_world_3d = true
 	_vp.msaa_3d = Viewport.MSAA_2X if _q_msaa() else Viewport.MSAA_DISABLED
-	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if own_picture else SubViewport.UPDATE_DISABLED
 	add_child(_vp)
 	_root3d = Node3D.new()
 	_vp.add_child(_root3d)
@@ -1469,13 +1473,35 @@ func setup(char_name := DEFAULT_CHAR, gun_key := DEFAULT_GUN) -> bool:
 	_cam.near = 0.5
 	_cam.far = 20.0
 	_cam.cull_mask = 1
+	_root3d.add_child(_cam)
+	_sprite = Sprite2D.new()
+	_sprite.name = "Body3D"
+	_sprite.position = Vector2(0.0, -CAM_Y * WP_PER_M)
+	_sprite.visible = own_picture
+	add_child(_sprite)
+	if own_picture:
+		_build_picture()
+	# poza ekranem nie renderujemy viewportu (koszt rośnie z liczbą postaci, a zdalni gracze bywają daleko)
+	_notifier = VisibleOnScreenNotifier2D.new()
+	_notifier.rect = Rect2(-FRAME_WP.x * 0.5, -CAM_Y * WP_PER_M - FRAME_WP.y * 0.5, FRAME_WP.x, FRAME_WP.y)
+	_notifier.screen_entered.connect(func(): _set_on_screen(true))
+	_notifier.screen_exited.connect(func(): _set_on_screen(false))
+	add_child(_notifier)
+
+	if not set_look(char_name):
+		return false
+	set_gun(gun_key)
+	ready_ok = true
+	return true
+
+## Światła, przebieg normalnych i sprite własnego obrazka (`own_picture`).
+func _build_picture() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.62, 0.64, 0.72)
 	env.ambient_light_energy = 0.7
 	_cam.environment = env
-	_root3d.add_child(_cam)
 	_sun = DirectionalLight3D.new()
 	_sun.basis = Basis.looking_at(Vector3(-0.35, -0.75, -0.55), Vector3.UP)
 	_sun.light_energy = 1.05
@@ -1498,41 +1524,23 @@ func setup(char_name := DEFAULT_CHAR, gun_key := DEFAULT_GUN) -> bool:
 	fill.light_color = Color(0.6, 0.7, 1.0)
 	_root3d.add_child(fill)
 
-	_sprite = Sprite2D.new()
-	_sprite.name = "Body3D"
-	_build_normal_pass()                                     # zawsze zbudowany; poziom jakości tylko go włącza / wyłącza (apply_quality)
 	_canvas_tex = CanvasTexture.new()
 	_canvas_tex.diffuse_texture = _vp.get_texture()
-	_canvas_tex.normal_texture = _vpn.get_texture() if _q_normals() else null
 	_sprite.texture = _canvas_tex
-	_vpn.render_target_update_mode = SubViewport.UPDATE_ALWAYS if _q_normals() else SubViewport.UPDATE_DISABLED
 	_sprite.scale = Vector2.ONE / float(_ss_now)
-	_sprite.position = Vector2(0.0, -CAM_Y * WP_PER_M)
 	_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if preview:
+		return                                             # podgląd w karcie (szafka) bez obrysu — w powiększeniu był grubą obwódką — i bez normalnych
+	_build_normal_pass()                                     # zawsze zbudowany; poziom jakości tylko go włącza / wyłącza (apply_quality)
+	_canvas_tex.normal_texture = _vpn.get_texture() if normals else null
+	_vpn.render_target_update_mode = SubViewport.UPDATE_ALWAYS if normals else SubViewport.UPDATE_DISABLED
 	var mat := ShaderMaterial.new()
 	mat.shader = shader_of(OUTLINE_SHADER)
 	mat.set_shader_parameter("width", 0.5 * _ss_now)      # obrys 0,5 piksela świata niezależnie od ss
-	if not preview:
-		_sprite.material = mat                             # podgląd w karcie (szafka) bez obrysu — w powiększeniu był grubą obwódką
-	add_child(_sprite)
-	# poza ekranem nie renderujemy viewportu (koszt rośnie z liczbą postaci, a zdalni gracze bywają daleko)
-	_notifier = VisibleOnScreenNotifier2D.new()
-	_notifier.rect = Rect2(-FRAME_WP.x * 0.5, -CAM_Y * WP_PER_M - FRAME_WP.y * 0.5, FRAME_WP.x, FRAME_WP.y)
-	_notifier.screen_entered.connect(func(): _set_on_screen(true))
-	_notifier.screen_exited.connect(func(): _set_on_screen(false))
-	add_child(_notifier)
-
-	if not set_look(char_name):
-		return false
-	set_gun(gun_key)
-	ready_ok = true
-	return true
+	_sprite.material = mat
 
 func _q_msaa() -> bool:
 	return true if preview else msaa
-
-func _q_normals() -> bool:
-	return false if preview else normals
 
 func _q_shadows() -> bool:
 	return true if preview else shadows
@@ -1553,17 +1561,17 @@ func _set_on_screen(v: bool) -> void:
 	_on_screen = v
 	if _gear_sim != null:
 		_gear_sim.active = v                                      # poza ekranem sprężyny ekwipunku nie liczą
+	if not own_picture:
+		return
 	var mode := SubViewport.UPDATE_ALWAYS if v else SubViewport.UPDATE_DISABLED
 	_vp.render_target_update_mode = mode
 	if _vpn != null:
-		_vpn.render_target_update_mode = mode if _q_normals() else SubViewport.UPDATE_DISABLED
+		_vpn.render_target_update_mode = mode if normals else SubViewport.UPDATE_DISABLED
 
 ## Przełącza elementy zależne od poziomu jakości na działającej postaci (MSAA, mapa normalnych dla świateł 2D, cienie, rim) i
 ## przelicza rozdzielczość renderu z nowym limitem `ss`.
 func apply_quality() -> void:
-	if _vp == null:
-		return
-	if preview:
+	if _vp == null or preview or not own_picture:
 		return                                                 # podgląd ma stałą, pełną jakość
 	var m := Viewport.MSAA_2X if msaa else Viewport.MSAA_DISABLED
 	_vp.msaa_3d = m

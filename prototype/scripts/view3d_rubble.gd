@@ -19,6 +19,7 @@ const MothFx := preload("res://scripts/moth_fx.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 
 var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe części
 
@@ -881,6 +882,8 @@ func _fracture_meshes(mat_id: String) -> Array:
 			inner.albedo_color = Color(1.35, 1.05, 0.9)          # świeży przełom: jaśniejszy i cieplejszy niż ściana z brudem
 		inner.normal_scale = 0.5
 		var inst := (load(path) as PackedScene).instantiate()
+		if Level3D.on_load.is_valid():
+			Level3D.on_load.call(path.get_file().get_basename(), inst)
 		for n in inst.find_children("chunk_*", "MeshInstance3D", true, false):
 			var msh := ((n as MeshInstance3D).mesh as ArrayMesh).duplicate() as ArrayMesh
 			for si in msh.get_surface_count():
@@ -961,6 +964,7 @@ func _warm_destruction(mat_id: String) -> void:
 		# D4: bryłki i drzazgi trafień (cieniowany materiał z kolorem wierzchołków), cieniowany obłoczek pyłu i tekstury śladów po kulach
 		# (liczone w GDScript, ok. 2–4 ms każda; w atlasie dekali) — inaczej pierwszy strzał w daną powierzchnię przycina
 		for kind in ["chip", "splinter", "shaded", "gore"]:               # ten sam rodzaj węzła co obłoczek (instancje z kolorem), nie zwykła siatka
+			await LoadSlice.breath()
 			var wp := CPUParticles3D.new()
 			wp.mesh = _view._burst_mesh(kind, {"shaded": true})
 			wp.amount = 1
@@ -976,7 +980,7 @@ func _warm_destruction(mat_id: String) -> void:
 			wp.scale_amount_curve = _view._chip_scale_curve() if kind != "shaded" else null
 			wp.layers = VIEW.LAYER_ACTORS
 			wp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_destr_warm.add_child(wp)
+			_destr_warm_root().add_child(wp)
 		for kind: String in MothFx.KINDS:                                 # łuski i strzępy zabitej Ćmy: w warstwie świata
 			var mp := CPUParticles3D.new()
 			mp.mesh = _view._burst_mesh(kind, {})
@@ -990,13 +994,15 @@ func _warm_destruction(mat_id: String) -> void:
 			mp.anim_offset_max = 1.0
 			mp.layers = VIEW.LAYER_WORLD
 			mp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			_destr_warm.add_child(mp)
+			_destr_warm_root().add_child(mp)
 		for srf in ["concrete", "dirt", "wood", "metal"]:
+			await LoadSlice.breath()
 			var dcl := Decal.new()
 			dcl.texture_albedo = View3DMarks._hole_tex_for(srf)
 			dcl.size = Vector3(0.002, 0.002, 0.002)
-			_destr_warm.add_child(dcl)
+			_destr_warm_root().add_child(dcl)
 		for nm in ImpactMarks.all_names():                    # tekstury śladów z generatora (E1–E2) trafiają do atlasu dekali pod planszą
+			await LoadSlice.breath()
 			var tx: Dictionary = ImpactMarks.textures(nm)
 			if tx.is_empty():
 				continue
@@ -1006,13 +1012,13 @@ func _warm_destruction(mat_id: String) -> void:
 			wd.texture_orm = tx.get("orm")
 			wd.texture_emission = tx.get("emission")
 			wd.size = Vector3(0.002, 0.002, 0.002)
-			_destr_warm.add_child(wd)
+			_destr_warm_root().add_child(wd)
 		var wet := StalkerWet.water(1)                        # krople i ślina Stalkera (STALKER_PLAN.md ST5.3)
 		wet.multimesh.set_instance_transform(0, Transform3D(tiny, Vector3.ZERO))
 		wet.multimesh.set_instance_color(0, StalkerWet.WATER)
 		wet.multimesh.visible_instance_count = 1
 		wet.layers = VIEW.LAYER_WORLD
-		_destr_warm.add_child(wet)
+		_destr_warm_root().add_child(wet)
 		# fala krzyku i alarmu, sonar, bańka Podsłuchacza, prześwietlenie skanera: pierwszy krzyk wroga w grze kosztował 20–30 ms klatki
 		var xray := _view._cab_box(_destr_warm, Vector3.ONE, Vector3.ZERO, Pulse3D.make_xray(VIEW.SCAN_CALM))
 		for pm: MeshInstance3D in [Pulse3D.make_wave(true, VIEW.LAYER_WORLD), Pulse3D.make_wave(false, VIEW.LAYER_WORLD), Pulse3D.make_shield(VIEW.LAYER_WORLD), xray]:
@@ -1093,13 +1099,18 @@ var _warm_kinds: Array = []                 ## rodzaje wrogów czekające na roz
 static var _kinds_done := {}                ## rodzaje już rozgrzane w tym uruchomieniu gry (scena, dane skóry i shader zostają w pamięci)
 
 ## Wróg rodzaju, którego nie było na mapie od startu, zatrzymywał obraz na 0,05–0,4 s: wczytanie modelu, dane skóry i shader w jednej klatce.
-## Pod planszą powstaje po jednym modelu na klatkę, kilkumilimetrowy przed kamerą świata, i znika razem z nią (`_destr_warm_drop`).
-## Na końcu, gdy na mapie jest Mimik, także jego przebranie (`MimicDecoy.warm`). True: ta klatka zbudowała model, plansza czeka.
+## Pod planszą powstaje po jednym modelu na klatkę, kilkumilimetrowy przed kamerą świata, i znika razem z nią (`_destr_warm_drop`); na nowym
+## komputerze najpierw ten, którego shadery są już gotowe. Na końcu, gdy na mapie jest Mimik, także jego przebranie (`MimicDecoy.warm`).
+## True: ta klatka zbudowała model albo na niego czeka, a plansza na nią.
 func _warm_next_kind() -> bool:
-	while not _warm_kinds.is_empty():
-		var k := String(_warm_kinds.pop_front())
+	for k: String in _warm_kinds.duplicate():
 		if _kinds_done.has(k) or not Enemy3D.has_model(k):
+			_warm_kinds.erase(k)
 			continue
+		if not _view._step_ready("late:" + k):
+			continue
+		_view._step = "late:" + k
+		_warm_kinds.erase(k)
 		_kinds_done[k] = true
 		var e := Enemy3D.new()
 		e.life_seed = 87
@@ -1111,7 +1122,14 @@ func _warm_next_kind() -> bool:
 		e.call("pose", 0.016, "idle", true, Color.WHITE, 0.0, 1, true, 0.0, 0, false, 0.0)      # reszta danych powstaje dopiero przy pierwszej pozie
 		e.transform.basis = Basis.from_scale(Vector3.ONE * 0.004)
 		return true
-	return not _view._mimics.is_empty() and MimicDecoy.warm(_view)
+	if not _warm_kinds.is_empty():
+		return true
+	if _view._mimics.is_empty():
+		return false
+	if not _view._step_ready("late:decoy"):
+		return true
+	_view._step = "late:decoy"
+	return MimicDecoy.warm(_view)
 
 func _destr_warm_root() -> Node3D:
 	if _destr_warm == null:

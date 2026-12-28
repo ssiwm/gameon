@@ -10,6 +10,8 @@ extends RefCounted
 ##
 ## „Wygląd” to przełączniki materiału standardowego, od których zależy jego shader („std cull_mode=2 normal_enabled=1”). Tekstury, barwy
 ## i liczby nie mają znaczenia. `look_one` czyta go z materiału, `parse_look` robi z niego materiał.
+##
+## „Układ” to liczba: format powierzchni siatki i jej rodzaj (trójkąty, punkty), od których zależy potok gotowego shadera (`layout_of`).
 
 const UNIFORM_ONLY := ["render_priority", "metallic_texture_channel", "ao_texture_channel", "refraction_texture_channel",
 	"heightmap_min_layers", "heightmap_max_layers", "heightmap_flip_tangent", "heightmap_flip_binormal"]     ## liczby całkowite i przełączniki materiału, które idą do shadera jako dane
@@ -17,7 +19,8 @@ const UNIFORM_ONLY := ["render_priority", "metallic_texture_channel", "ao_textur
 static var _switches := {}                       ## przełączniki materiału standardowego, od których zależy jego shader → wartość domyślna
 static var _slim := {}                           ## wygląd → materiał bez tekstur
 static var _shaders := {}                        ## treść → Shader
-static var _dot: ArrayMesh = null                ## siatka wzorca
+static var _dots := {}                           ## układy → siatka wzorca
+static var _blanks := {}                         ## układ → `blank`
 static var fog: FogMaterial = null               ## `fog_ready`
 
 # ---------------------------------------------------------------- shadery z treścią w skrypcie
@@ -29,10 +32,6 @@ static func shader(code: String) -> Shader:
 		sh.code = code
 		_shaders[code] = sh
 	return _shaders[code]
-
-## Shader zbudowany poza `shader` (kolejka w tle) staje się wspólnym obiektem swojej treści, chyba że gra ma już własny.
-static func adopt(sh: Shader) -> Shader:
-	return _shaders.get_or_add(sh.code, sh)
 
 ## Wspólny obiekt treści `code` albo null, gdy gra jeszcze go nie potrzebowała.
 static func made(code: String) -> Shader:
@@ -114,20 +113,22 @@ static func fog_ready() -> void:
 
 # ---------------------------------------------------------------- węzły
 
-## Wszystkie materiały, którymi rysuje się węzeł: powierzchnie, nakładka i ich następne przebiegi.
-static func materials(gi: GeometryInstance3D) -> Array[Material]:
-	var mesh: Mesh = null
+## Siatka węzła albo null.
+static func mesh_of(gi: GeometryInstance3D) -> Mesh:
 	if gi is MeshInstance3D or gi is CPUParticles3D:
-		mesh = gi.get("mesh")
-	elif gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
-		mesh = (gi as MultiMeshInstance3D).multimesh.mesh
-	elif gi is GPUParticles3D:
-		mesh = (gi as GPUParticles3D).draw_pass_1
+		return gi.get("mesh")
+	if gi is MultiMeshInstance3D and (gi as MultiMeshInstance3D).multimesh != null:
+		return (gi as MultiMeshInstance3D).multimesh.mesh
+	return (gi as GPUParticles3D).draw_pass_1 if gi is GPUParticles3D else null
+
+## Wszystkie materiały, którymi rysuje się węzeł: powierzchnie, nakładka i ich następne przebiegi. `only` — tylko tej powierzchni.
+static func materials(gi: GeometryInstance3D, only := -1) -> Array[Material]:
+	var mesh := mesh_of(gi)
 	var out: Array[Material] = []
 	if mesh == null:
 		return out
 	var first: Array[Material] = [gi.material_overlay]
-	for i in mesh.get_surface_count():
+	for i in ([only] if only >= 0 else range(mesh.get_surface_count())):
 		first.append((gi as MeshInstance3D).get_active_material(i) if gi is MeshInstance3D
 				else (gi.material_override if gi.material_override != null else mesh.surface_get_material(i)))
 	for m in first:
@@ -138,19 +139,55 @@ static func materials(gi: GeometryInstance3D) -> Array[Material]:
 	return out
 
 ## Wzorzec dla karty: trójkąt z materiałem `m`; `fade` — wygaszany (`transparency` > 0 to osobna wersja shadera).
-static func sample(m: Material, fade := false) -> MeshInstance3D:
-	if _dot == null:
-		var a := []
-		a.resize(Mesh.ARRAY_MAX)
-		a[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-0.5, -0.4, 0.0), Vector3(0.0, 0.5, 0.0), Vector3(0.5, -0.4, 0.0)])
-		a[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
-		a[Mesh.ARRAY_TANGENT] = PackedFloat32Array([1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1])
-		a[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2(0, 0), Vector2(0.5, 1), Vector2(1, 0)])
-		_dot = ArrayMesh.new()
-		_dot.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+static func sample(m: Material, fade := false, layouts := [PLAIN]) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = _dot
+	mi.mesh = dot(layouts)
 	mi.material_override = m
 	mi.transparency = 0.5 if fade else 0.0        # przed wejściem do sceny: silnik wybiera wersję, gdy węzeł powstaje
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
+
+# ---------------------------------------------------------------- układy siatek
+
+const _SKIN := Mesh.ARRAY_FORMAT_BONES | Mesh.ARRAY_FORMAT_WEIGHTS
+const _NO_LAYOUT := Mesh.ARRAY_FORMAT_INDEX | Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE | Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | Mesh.ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY     ## części formatu bez znaczenia dla potoku
+const PLAIN := (Mesh.ARRAY_FORMAT_VERTEX | Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_TEX_UV
+		| RenderingServer.ARRAY_FLAG_FORMAT_CURRENT_VERSION) * 8 + Mesh.PRIMITIVE_TRIANGLES      ## układ kul, brył i napisów z silnika
+
+## Układ powierzchni `i`. Siatki z kośćmi i kształtami silnik rysuje z przeliczonej kopii, która nie jest spakowana, więc przy spakowanych
+## to osobny układ, a przy zwykłych ten sam.
+static func layout_of(mesh: Mesh, i: int) -> int:
+	var am := mesh as ArrayMesh
+	if am == null:
+		return PLAIN
+	var f: int = am.surface_get_format(i) & ~_NO_LAYOUT
+	if f & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES == 0:
+		f &= ~_SKIN
+	elif am.get_blend_shape_count() > 0:
+		f |= _SKIN
+	return f * 8 + am.surface_get_primitive_type(i)
+
+## Dane powierzchni o układzie `layout` dla `RenderingServer.mesh_create_from_surfaces`: trzy punkty z samych zer, bo nikt ich nie rysuje.
+static func blank(layout: int) -> Dictionary:
+	if not _blanks.has(layout):
+		var f := layout >> 3
+		var d := {"primitive": layout & 7, "format": f, "vertex_count": 3, "aabb": AABB(Vector3.ONE * -0.5, Vector3.ONE)}
+		for part: Array in [
+				["vertex_data", RenderingServer.mesh_surface_get_format_vertex_stride(f, 3) + RenderingServer.mesh_surface_get_format_normal_tangent_stride(f, 3)],
+				["attribute_data", RenderingServer.mesh_surface_get_format_attribute_stride(f, 3)],
+				["skin_data", RenderingServer.mesh_surface_get_format_skin_stride(f, 3)]]:
+			if part[1] > 0:
+				var bytes := PackedByteArray()
+				bytes.resize(3 * int(part[1]))
+				d[part[0]] = bytes
+		_blanks[layout] = d
+	return _blanks[layout]
+
+## Siatka wzorca: po jednym trójkącie na układ.
+static func dot(layouts := [PLAIN]) -> ArrayMesh:
+	var key := str(layouts)
+	if not _dots.has(key):
+		var am := ArrayMesh.new()
+		am.set("_surfaces", layouts.map(blank))
+		_dots[key] = am
+	return _dots[key]

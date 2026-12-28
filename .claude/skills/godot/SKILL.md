@@ -76,7 +76,7 @@ Zanim dodasz nowy stan globalny, sprawdź istniejące 16 autoloadów:
   prototype/tools/export_build.sh Windows          # lub Linux; --allow-synth bez audio_licensed/
   prototype/tools/package_build.sh Windows         # paczka ZIP dla testerów
   ```
-  Dlaczego: skrypt zapisuje `build_stamp.txt` (weryfikacja zgodności buildu w sieci), pilnuje obecności `audio_licensed/`, eksportuje z oknem (bo `--headless` po cichu pomija **Shader Baker**) i przywraca `project.godot` sprzed zapisu edytora (`HEADLESS_EXPORT=1` tylko w środowisku bez ekranu).
+  Dlaczego: skrypt zapisuje `build_stamp.txt` (weryfikacja zgodności buildu w sieci), pilnuje obecności `audio_licensed/`, robi spis shaderów map (`pipe_book.json`, od 1.7.1125 — bez niego pierwsze wczytanie na nowym komputerze staje na sekundy), eksportuje z oknem (bo `--headless` po cichu pomija **Shader Baker**) i przywraca `project.godot` sprzed zapisu edytora (`HEADLESS_EXPORT=1` tylko w środowisku bez ekranu).
 - Pełna mapa testów (`-s tools/test_*.gd`, flagi `--*test`, `test_weapons.sh`, `test_cabinets.sh`, `test_net_session.sh`) i procedury QA: skill `gameon-qa` oraz `prototype/TESTS.md`.
 - Przy zmianie mechaniki zaktualizuj `README.md` / `GDD.md` / `WEAPONS.md`; PR zmieniający grę podbija `config/version` w `prototype/project.godot` i dopisuje wiersz w `CHANGELOG.md`.
 

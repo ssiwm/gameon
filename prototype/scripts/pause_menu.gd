@@ -909,6 +909,21 @@ func _on_quit() -> void:
 func _solo() -> bool:
 	return multiplayer.get_peers().is_empty()
 
+## Plansza wczytywania zasłania cały ekran (także klatki, w których main.gd dopiero na nią czeka).
+func under_curtain() -> bool:
+	var main := get_tree().current_scene
+	if main == null:
+		return false
+	var v3d := main.get_node_or_null("View3D")
+	return bool(main.get("_curtain_wait")) or (v3d != null and v3d.curtain_up())
+
+## Świat mapy stoi i go widać, więc menu może go zatrzymać. Wcześniej pauza zatrzymałaby samo wczytywanie (view3d.gd składa świat w `_process`):
+## pod planszą i w chwili, gdy sesja Steam już działa, a plansza dopiero się pokaże (main.gd `_on_steam_hosting` sprawdza to co 0,1 s).
+func _world_shown() -> bool:
+	var main := get_tree().current_scene
+	var v3d := main.get_node_or_null("View3D") if main != null else null
+	return not under_curtain() and (v3d == null or v3d.has_world())
+
 ## Nagłówek: tytuł mapy i czas misji (z węzłów sceny) albo „Changes are saved automatically.” przed grą.
 func _mission_line() -> String:
 	var lvl := get_tree().get_first_node_in_group("level")
@@ -964,7 +979,7 @@ func open() -> void:
 	var online := NoiseMgr.has_network()
 	_fill_header()
 	_quit_t = 0.0
-	get_tree().paused = online and _solo()
+	get_tree().paused = online and _solo() and _world_shown()
 	Settings.block_game_input(true)
 	_focus_before = get_viewport().gui_get_focus_owner()
 	_yield_focus(true)
@@ -998,8 +1013,8 @@ func _process(delta: float) -> void:
 		_quit_t -= delta
 		if _quit_t <= 0.0:
 			_quit.text = tr("QUIT GAME")
-	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi
-	if _open and NoiseMgr.has_network() and get_tree().paused != _solo():
+	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi (gdy już go widać)
+	if _open and NoiseMgr.has_network() and get_tree().paused != _solo() and (get_tree().paused or _world_shown()):
 		get_tree().paused = _solo()
 		_set_chip()
 
@@ -1032,6 +1047,9 @@ func _input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 	if not event.is_action_pressed("pause"):
+		return
+	if not _open and under_curtain():
+		get_viewport().set_input_as_handled()       # menu otworzyłoby się pod planszą: niewidoczne, a z grą solo stanęłoby i wczytywanie
 		return
 	var fo := get_viewport().gui_get_focus_owner()
 	if fo != null and fo.name == "ChatEdit":

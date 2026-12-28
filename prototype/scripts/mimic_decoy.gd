@@ -64,6 +64,7 @@ func setup(mimic: Node2D, lie: bool, mate: Node, pick: int) -> bool:
 	global_position = mimic.global_position
 	c3d = Char3D.new()
 	c3d.visible = false                                        # rysuje go widok 3D
+	c3d.own_picture = false
 	c3d.life_seed = hash(String(mimic.name)) & 0x7fffffff
 	add_child(c3d)
 	var o: Node2D = _char_of(mate)
@@ -96,6 +97,7 @@ static func warm(view: Node) -> bool:
 			continue
 		var c := Char3D.new()
 		c.visible = false
+		c.own_picture = false
 		view.add_child(c)
 		_warmed[look] = null
 		if c.setup(look):

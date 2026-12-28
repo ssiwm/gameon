@@ -25,6 +25,7 @@ const VeinSkin := preload("res://scripts/vein_skin.gd")
 const LeechSkin := preload("res://scripts/leech_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const DIR := "res://art/enemy3d/"
 const PRE := "mixamorig_"
 const BACK_LAMP_RANGE := 1.6               ## m: lampa górnicza na skorupie Łupacza oświetla tylko jego grzbiet i najbliższy chodnik
@@ -1284,9 +1285,6 @@ var _hull_key := ""                          ## klucz pamięci otoczki (`_prepar
 var _floor_cand := PackedInt32Array()         ## indeksy próbek `_hull` przy gruncie z ostatniego pełnego przebiegu (_floor_penetration)
 var _floor_t := 0.0                           ## s do następnego pełnego przebiegu otoczki w _floor_penetration
 var _floor_seen := -1.0                       ## `_t` ostatniego wywołania _floor_penetration (przerwa = kandydaci nieaktualni)
-## Kod shadera → Shader wspólny dla wszystkich egzemplarzy (rodzaj deformacji, przezroczystość, culling). Dawniej każdy wróg dostawał
-## własny Shader z tym samym kodem — Godot kompilował go od nowa (8 wariantów SceneForwardClustered), ok. 60 ms na wroga przy pojawieniu się.
-static var _shader_cache: Dictionary = {}
 ## Ścieżka modelu → PackedScene trzymana przez sesję: egzemplarze nie trzymają sceny, więc każdy wróg wypuszczony w grze (finał 1.1, gniazda)
 ## czytał GLB z dysku od nowa.
 static var _scene_cache: Dictionary = {}
@@ -1947,12 +1945,31 @@ func _prepare_soles() -> void:
 	if anchors.is_empty(): return
 	var clouds := {}
 	var skin_clouds := {}
-	for key in anchors: clouds[key] = []
-	for key in anchors: skin_clouds[key] = []
+	var to_anchor := {}
+	for key in anchors:
+		clouds[key] = []
+		skin_clouds[key] = []
+		to_anchor[key] = _sk.get_bone_global_rest(anchors[key]).affine_inverse()
 	for node in _model.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.skin == null or mi.mesh == null: continue
 		var xf := _transform_under(_sk, _model).affine_inverse() * _transform_under(mi, _model)
+		# Kość wiązania, jej poza i stopa, do której należy — raz na wiązanie. Większość wierzchołków (tułów, ręce, głowa) odpada na pierwszym
+		# spojrzeniu; liczenie każdego z nich kosztowało 0,1–0,3 s na rodzaj przy każdym wczytaniu mapy.
+		var bind_bone := PackedInt32Array()
+		var bind_rest: Array[Transform3D] = []
+		var bind_keys: Array[Array] = []
+		var on_foot := PackedByteArray()
+		for bind in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(bind)
+			if bone < 0: bone = _sk.find_bone(mi.skin.get_bind_name(bind))
+			bind_bone.append(bone)
+			bind_rest.append(_sk.get_bone_global_rest(bone) * mi.skin.get_bind_pose(bind) if bone >= 0 else Transform3D.IDENTITY)
+			var name := String(_sk.get_bone_name(bone)) if bone >= 0 else ""
+			bind_keys.append(anchors.keys().filter(func(key: String) -> bool:
+				return name.begins_with(key) and (name.ends_with("Limb_3") or name.ends_with("Limb_4")) if _spec.get("quad", false) else key in name and ("Foot" in name or "Toe" in name)))
+			on_foot.append(int(not bind_keys[bind].is_empty()))
+		if not on_foot.has(1): continue
 		for surface in mi.mesh.get_surface_count():
 			var arrays := mi.mesh.surface_get_arrays(surface)
 			if arrays[Mesh.ARRAY_BONES] == null: continue
@@ -1961,29 +1978,28 @@ func _prepare_soles() -> void:
 			var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 			var per := bones.size() / vertices.size()
 			for vertex in vertices.size():
-				var point := Vector3.ZERO
+				var first := vertex * per
 				var support := {}
+				for index in range(first, first + per):
+					if on_foot[bones[index]] == 0 or weights[index] < 0.0001: continue
+					for key in bind_keys[bones[index]]: support[key] = float(support.get(key, 0.0)) + weights[index]
+				if support.is_empty() or support.values().max() < 0.4: continue
+				var at := xf * vertices[vertex]
+				var point := Vector3.ZERO
 				var skin_sample := []
-				for slot in per:
-					var index := vertex * per + slot
-					var weight := weights[index]
-					if weight < 0.0001: continue
-					var bone := mi.skin.get_bind_bone(bones[index])
-					if bone < 0: bone = _sk.find_bone(mi.skin.get_bind_name(bones[index]))
-					if bone < 0: continue
-					point += _sk.get_bone_global_rest(bone) * mi.skin.get_bind_pose(bones[index]) * (xf * vertices[vertex]) * weight
-					skin_sample.append([bone, mi.skin.get_bind_pose(bones[index]) * (xf * vertices[vertex]), weight])
-					var name := String(_sk.get_bone_name(bone))
-					for key in anchors:
-						var match_foot: bool = (name.begins_with(key) and (name.ends_with("Limb_3") or name.ends_with("Limb_4"))) if _spec.get("quad", false) else (key in name and ("Foot" in name or "Toe" in name))
-						if match_foot: support[key] = float(support.get(key, 0.0)) + weight
+				for index in range(first, first + per):
+					var bind := bones[index]
+					if weights[index] < 0.0001 or bind_bone[bind] < 0: continue
+					point += bind_rest[bind] * at * weights[index]
+					skin_sample.append([bind_bone[bind], mi.skin.get_bind_pose(bind) * at, weights[index]])
 				for key in support:
 					if support[key] >= 0.4:
-						clouds[key].append(_sk.get_bone_global_rest(anchors[key]).affine_inverse() * point)
+						clouds[key].append(to_anchor[key] * point)
 						skin_clouds[key].append(skin_sample)
 	# Otoczka z 26 skrajnych punktów zachowuje palce i piętę bez kosztu całej siatki.
 	for key in clouds:
 		if (clouds[key] as Array).is_empty(): continue
+		var cloud := PackedVector3Array(clouds[key])
 		var points := []
 		var samples := []
 		var selected := []
@@ -1992,27 +2008,30 @@ func _prepare_soles() -> void:
 				for z in [-1.0, 0.0, 1.0]:
 					var direction := Vector3(x, y, z)
 					if direction == Vector3.ZERO: continue
-					var best: Vector3 = clouds[key][0]
 					var best_index := 0
-					for index in (clouds[key] as Array).size():
-						var point: Vector3 = clouds[key][index]
-						if point.dot(direction) > best.dot(direction):
-							best = point
+					var best_dot := cloud[0].dot(direction)
+					for index in cloud.size():
+						var dot := cloud[index].dot(direction)
+						if dot > best_dot:
+							best_dot = dot
 							best_index = index
+					var best := cloud[best_index]
 					if not best in points:
 						points.append(best)
 						samples.append(skin_clouds[key][best_index])
 						selected.append(best_index)
 		# Dolna powierzchnia zawiera też punkty o mieszanych wagach piszczeli i palców.
 		# Po zgięciu nogi skrajny punkt skóry nie musi być skrajnym punktem rest pose.
-		var bottom := range((clouds[key] as Array).size())
+		var bottom := range(cloud.size())
 		var rest_basis := _sk.get_bone_global_rest(anchors[key]).basis
-		bottom.sort_custom(func(a: int, b: int) -> bool: return (rest_basis * (clouds[key][a] as Vector3)).y < (rest_basis * (clouds[key][b] as Vector3)).y)
+		var heights := PackedFloat32Array()
+		for point in cloud: heights.append((rest_basis * point).y)
+		bottom.sort_custom(func(a: int, b: int) -> bool: return heights[a] < heights[b])
 		# Gęste UV dają wiele kopii tego samego punktu. Limit dotyczy
 		# pozycji geometrycznych, aby 64 próbki obejmowały całą podeszwę.
 		var bottom_positions: Dictionary = {}
 		for index in bottom:
-			var position_key := Vector3i(((clouds[key][index] as Vector3) * 100000.0).round())
+			var position_key := Vector3i((cloud[index] * 100000.0).round())
 			if bottom_positions.has(position_key): continue
 			bottom_positions[position_key] = true
 			if not index in selected:
@@ -2025,8 +2044,8 @@ func _prepare_soles() -> void:
 			var low := Vector2(INF, INF)
 			var high := Vector2(-INF, -INF)
 			var projected: Array[Vector3] = []
-			for point in clouds[key]:
-				var pos: Vector3 = rest_basis * (point as Vector3)
+			for point in cloud:
+				var pos := rest_basis * point
 				projected.append(pos)
 				low = low.min(Vector2(pos.x, pos.z))
 				high = high.max(Vector2(pos.x, pos.z))
@@ -2746,7 +2765,6 @@ void fragment() {
 	ALBEDO = col.rgb * (smoothstep(0.46, 0.22, d) * gain + 0.35 * pow(max(1.0 - d, 0.0), 2.0));
 	ALPHA = col.a * face;
 }"
-static var _glint_shader: Shader
 const EYE_SET := 0.006                       ## m: punkt oka tyle pod powierzchnią gałki (`human_eyes`)
 const HOLD_GLOW := 0.6                       ## obwódka i światło oczu Mimika w chwycie i przez całą przemianę
 const RUN_GLOW := 0.35                       ## …i w pogoni: w ciemności widać dłonie i nogi, nie same oczy; zamach świeci mocniej (HOLD_GLOW)
@@ -4185,11 +4203,7 @@ func _prepare_materials(veiled: bool) -> void:
 			elif cull == BaseMaterial3D.CULL_FRONT: modes.append("cull_front")
 			var full := code.replace("//RENDER", "render_mode " + ", ".join(modes) + ";" if not modes.is_empty() else "")
 			full = full.replace("//WOUNDFN", wound_fn if bleeds else "").replace("//WOUNDFRAG", wound_frag if bleeds else "")
-			if not _shader_cache.has(full):
-				var sh := Shader.new()
-				sh.code = full
-				_shader_cache[full] = sh
-			shaders[key] = _shader_cache[full]
+			shaders[key] = PipeWarm.shader(full)
 		var sm := ShaderMaterial.new()
 		sm.shader = shaders[key]
 		# Maska HSV jest bezpieczna tylko dla palet z odrębnym kolorem oczu;
@@ -7850,15 +7864,12 @@ func back_point() -> Vector3:
 
 ## Połysk jednego oka (`side` −1 / 1), wspólny dla modelu wroga i leżącego ciała (corpse3d.gd).
 static func make_glint(side: float) -> MeshInstance3D:
-	if _glint_shader == null:
-		_glint_shader = Shader.new()
-		_glint_shader.code = GLINT_SHADER
 	var mi := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * GLINT_HALF * 2.0
 	mi.mesh = quad
 	var sm := ShaderMaterial.new()
-	sm.shader = _glint_shader
+	sm.shader = PipeWarm.shader(GLINT_SHADER)
 	sm.set_shader_parameter("bias", GLINT_BIAS)
 	sm.set_shader_parameter("facing", GLINT_FACE)
 	sm.set_shader_parameter("gain", GLINT_LIT)

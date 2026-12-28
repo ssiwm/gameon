@@ -26,6 +26,7 @@ const Timber3D := preload("res://scripts/timber3d.gd")
 const Wetland3D := preload("res://scripts/wetland3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 
 const LAYER_FRONT := 256                   ## warstwa wizualna pierwszego planu (bit 9); kamera świata jej nie widzi
 const LAYER_WALL := 512                    ## ściany przekroju (`build_walls`): widzi je kamera graczy, oświetlają lampy i latarka, ale nie kontra postaci (jasny pas boku ściany w ciemności)
@@ -536,8 +537,7 @@ static func _tex(path: String) -> Texture2D:
 static func _shader(two_sided := false) -> Shader:
 	if _shaders.has(two_sided):
 		return _shaders[two_sided]
-	var sh := Shader.new()
-	sh.code = SHADER.replace("cull_back", "cull_disabled") if two_sided else SHADER
+	var sh := PipeWarm.shader(SHADER.replace("cull_back", "cull_disabled") if two_sided else SHADER)
 	_shaders[two_sided] = sh
 	return sh
 
@@ -1379,10 +1379,15 @@ static func _xr(g: Dictionary) -> Array:
 
 
 ## Buduje elementy pod `parent` (węzeł „Front”). Zwraca liczbę elementów. Łatka zawału: `patch_mode` (1 — z podziałem okna, 2 — samo okno
-## z wierszy po zawale; wtedy zwraca 0).
+## z wierszy po zawale; wtedy zwraca 0). Wszystko w tej klatce; pod planszą wczytywania widok woła `build_slices`.
 static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array = [], digs: Array = []) -> int:
+	return build_slices.call(parent, front, skip, low, rows, digs)
+
+
+## To samo w porcjach (load_slice.gd): na 1.1 to najdłuższy krok wczytywania, ok. 3 s.
+static func build_slices(parent: Node3D, front: Array, skip: Array, low: bool, rows: Array, digs: Array) -> int:
 	if patch_mode == 2:
-		_build_patch(parent, front, rows)
+		await _build_patch(parent, front, rows)
 		return 0
 	_root = null
 	_ground = []
@@ -1418,6 +1423,7 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 	_world_plants = not Level3D.model_mesh(String(FERN_MODELS[0])).is_empty() and not "--frontplants" in OS.get_cmdline_user_args()
 	_clumps = []
 	for it: Dictionary in items:
+		await LoadSlice.breath()
 		var clip: Vector4 = it["clip"]
 		if _world_plants and bool((SETS[it["set"]] as Dictionary).get("open", false)):
 			var kd := String(it["kind"])
@@ -1509,7 +1515,7 @@ static func build(parent: Node3D, front: Array, skip: Array, low: bool, rows: Ar
 		m.set_shader_parameter("haze", 0.0 if "--nohaze" in OS.get_cmdline_user_args() else FOREST_HAZE)
 		m.set_shader_parameter("haze_col", HAZE_COL)
 		m.set_shader_parameter("soft", 0.0 if "--nofrontsoft" in OS.get_cmdline_user_args() else FOREST_SOFT)
-	_build_ground(parent, rows)
+	await _build_ground(parent, rows)
 	_build_floors(parent, front, rows)
 	return items.size()
 
@@ -1522,7 +1528,7 @@ static func _build_patch(parent: Node3D, front: Array, rows: Array) -> void:
 	var feet := _feet
 	prepare_ground(front, rows, [])
 	_feet = feet
-	_build_ground(parent, rows)
+	await _build_ground(parent, rows)
 
 
 ## Podłoże wpisów otwartych (`_ground`) i płaskie miejsca pod elementami lasu (`_feet`) — przed budową elementów (stoją na `ground_y`).
@@ -1975,6 +1981,7 @@ static func _build_ground(parent: Node3D, rows: Array) -> void:
 		var ys: PackedFloat32Array = g["ys"]
 		var i := 0
 		while i < ys.size():
+			await LoadSlice.breath()
 			var j := mini(i + GROUND_CHUNK, ys.size())
 			# kawałek w oknie łatki: jego kolumny albo sąsiednie (ściana boku idzie do wierzchu sąsiada) zmienia zawał
 			var hit := false
@@ -2011,11 +2018,14 @@ static func _build_ground(parent: Node3D, rows: Array) -> void:
 				_gchunks_shared.append(_gchunks[-1])
 				_gchunk_top_shared.append(top)
 			i = j
-	_ground_cover(parent)
+	await _ground_cover(parent)
 	if not only:
 		_build_front_stream(parent)
-		_build_bogs(parent, rows)
-		_build_hills(parent, mat)
+		await LoadSlice.breath()
+		await _build_bogs(parent, rows)
+		await LoadSlice.breath()
+		await _build_hills(parent, mat)
+		await LoadSlice.breath()
 	var nodes: Array = parent.get_children()
 	if split:
 		nodes.append_array(patch_parent.get_children())
@@ -2110,8 +2120,8 @@ static func _build_front_stream(parent: Node3D) -> void:
 const BOG_LIFT := 0.01
 
 ## Najwyższy wierzch płyty w oczku jej siatki wokół (x, z): węzły co pół kafla w x i w rzędach GROUND_Z (pierwszy rząd przy przodzie bryły
-## z GROUND_LIFT); −INF bez płyty.
-static func _plate_top(x: float, z: float) -> float:
+## z GROUND_LIFT); −INF bez płyty. `memo`: wysokości węzłów policzone w tej samej budowie (sąsiednie punkty plamy mają wspólne oczka).
+static func _plate_top(x: float, z: float, memo := {}) -> float:
 	var h := Level3D.T * 0.5
 	var xa := floorf(x / h) * h
 	var zs: Array = [Level3D.DEPTH_FRONT]
@@ -2124,7 +2134,10 @@ static func _plate_top(x: float, z: float) -> float:
 	var best := ground_y(x, z)
 	for zz: float in [float(zs[j]), float(zs[mini(j + 1, zs.size() - 1)])]:
 		for xx: float in [xa, xa + h]:
-			var y := ground_y(xx, zz)
+			var at := Vector2(xx, zz)
+			if not memo.has(at):
+				memo[at] = ground_y(xx, zz)
+			var y: float = memo[at]
 			if y > -INF:
 				best = maxf(best, y + (GROUND_LIFT if zz == Level3D.DEPTH_FRONT else 0.0))
 	return best
@@ -2133,10 +2146,12 @@ static func _build_bogs(parent: Node3D, rows: Array) -> void:
 	for bi in Wetland3D.bogs.size():
 		var b: Dictionary = Wetland3D.bogs[bi]
 		var mat := Wetland3D.bog_material(rows, bi)
+		var memo := {}
+		await LoadSlice.breath()
 		var am := Wetland3D.bog_mesh(b, Array(mat.get_shader_parameter("blobs")), Level3D.DEPTH_FRONT, Level3D.DEPTH_FRONT + Wetland3D.BOG_FRONT + 0.4,
 			func(x: float, z: float) -> float:
-				var y := _plate_top(x, z)
-				return y + BOG_LIFT if y > -INF and ground_y(x, z) > -INF else -INF)
+				var y := _plate_top(x, z, memo) if ground_y(x, z) > -INF else -INF
+				return y + BOG_LIFT if y > -INF else -INF)
 		if am == null:
 			continue
 		var mi := MeshInstance3D.new()
@@ -2153,7 +2168,7 @@ static func _build_bogs(parent: Node3D, rows: Array) -> void:
 ## (runo i kępy stają na zboczu). Bez pagórka na płycie (przekrój, tunel) — nic.
 static func _build_hills(parent: Node3D, mat: Material) -> void:
 	for i in Forest3D.hills.size():
-		var hm := Forest3D.hill_mesh(Forest3D.hills[i], true, func(x: float, d: float) -> float: return ground_y(x, Level3D.DEPTH_FRONT - 0.04 + d))
+		var hm: ArrayMesh = await Forest3D.hill_mesh(Forest3D.hills[i], true, func(x: float, d: float) -> float: return ground_y(x, Level3D.DEPTH_FRONT - 0.04 + d))
 		if hm == null:
 			continue
 		var mi := MeshInstance3D.new()
@@ -2349,7 +2364,9 @@ static func _ground_cover(parent: Node3D) -> void:
 		var x1: float = sp[2]
 		var zf: float = float(g["z0"]) + 0.04            # przód bryły albo płyty podłogi przekroju
 		var z0 := zf + 0.15
-		for _n in int((x1 - x0) * (GROUND_GRASS_M if models else GROUND_GRASS)):
+		for i in int((x1 - x0) * (GROUND_GRASS_M if models else GROUND_GRASS)):
+			if i % 64 == 0:
+				await LoadSlice.breath()
 			var x := rng.randf_range(x0, x1)
 			var z := z0 + (z1 - z0) * pow(rng.randf(), 1.3)
 			if _in_foot(x, z) or _span_y(g, x) < float(g["base"]) - 0.3 or _wet_nobog_k(x, z) > 0.55 or _bare(x, z):
@@ -2388,7 +2405,7 @@ static func _ground_cover(parent: Node3D) -> void:
 	if not only:
 		tuft_tops = PackedVector2Array()
 	if models:
-		_grass_tufts(parent, rng, z1)
+		await _grass_tufts(parent, rng, z1)
 	var k := 0
 	for sp: Array in spans:
 		var g: Dictionary = sp[0]
@@ -2553,7 +2570,9 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 		var x0: float = sp[1]
 		var x1: float = sp[2]
 		var zf: float = float(g["z0"]) + 0.04
-		for _n in int((x1 - x0) * maxf(z1 - zf, 0.0) * TUFTS_M2):
+		for i in int((x1 - x0) * maxf(z1 - zf, 0.0) * TUFTS_M2):
+			if i % 64 == 0:
+				await LoadSlice.breath()
 			var x := rng.randf_range(x0, x1)
 			var z := rng.randf_range(zf + 0.1, z1)
 			var n := noise.get_noise_2d(x, z) * 0.5 + 0.5
@@ -2584,8 +2603,7 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 			tuft_tops.append(Vector2(y + h, z))
 	if _grass_mat == null:
 		_grass_mat = ShaderMaterial.new()
-		var sh := Shader.new()
-		sh.code = GRASS_SHADER
+		var sh := PipeWarm.shader(GRASS_SHADER)
 		_grass_mat.shader = sh
 		Forest3D._wind_models.append(_grass_mat)
 	_grass_mat.set_shader_parameter("amp", Forest3D._wind.x)
@@ -2593,6 +2611,7 @@ static func _grass_tufts(parent: Node3D, rng: RandomNumberGenerator, z1: float) 
 	for part in [[chunks, parent], [chunks_win, patch_parent]]:
 		var chs: Dictionary = part[0]
 		for c: int in chs:
+			await LoadSlice.breath()
 			var list: Array = chs[c]
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -2651,8 +2670,7 @@ static func _sway_mat(name: String) -> Material:
 	if src == null or src.roughness_texture == null:
 		return null
 	var m := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = SWAY_SHADER
+	var sh := PipeWarm.shader(SWAY_SHADER)
 	m.shader = sh
 	m.set_shader_parameter("albedo_tex", src.albedo_texture)
 	m.set_shader_parameter("normal_tex", src.normal_texture)

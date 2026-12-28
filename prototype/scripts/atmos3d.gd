@@ -5,6 +5,7 @@ extends RefCounted
 const Level3D := preload("res://scripts/level3d.gd")
 const Forest3D := preload("res://scripts/forest3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const FOG_SHADER := """
 shader_type spatial;
@@ -52,8 +53,7 @@ static func build_ground_fog(parent: Node3D, rows: Array) -> void:
 		return
 	var mask: PackedByteArray = ft["mask"]
 	var cols := mask.size()
-	var sh := Shader.new()
-	sh.code = FOG_SHADER
+	var sh := PipeWarm.shader(FOG_SHADER)
 	var layers := [[-3.2, 0.55, 3.4], [-6.5, 0.5, 4.2], [-12.0, 0.45, 5.4], [-20.0, 0.4, 6.8]]       # z, gęstość, wysokość
 	for li in layers.size():
 		var spec: Array = layers[li]
@@ -170,8 +170,7 @@ static func build_flash_shade(parent: Node3D, rows: Array) -> void:
 	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var sh := Shader.new()
-	sh.code = FLASH_SHADE_SHADER
+	var sh := PipeWarm.shader(FLASH_SHADE_SHADER)
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	var mi := MeshInstance3D.new()
@@ -209,8 +208,7 @@ static func build_canopy_haze(parent: Node3D, rows: Array) -> void:
 	if ft.is_empty():
 		return
 	var cols := (ft["y"][0] as PackedFloat32Array).size()
-	var sh := Shader.new()
-	sh.code = HAZE_SHADER
+	var sh := PipeWarm.shader(HAZE_SHADER)
 	for li in HAZE_LAYERS.size():
 		var depth := float(HAZE_LAYERS[li][0])
 		var x0 := -Forest3D.FOREST_FLOOR_MARGIN
@@ -397,8 +395,7 @@ static func build_fog_volumes(parent: Node3D, rows: Array, density := 0.035) -> 
 	fv.size = Vector3(float(cols) * Level3D.T + 40.0, float(nrows) * Level3D.T + 30.0, 12.5)
 	fv.position = Vector3(float(cols) * Level3D.T * 0.5, -float(nrows) * Level3D.T * 0.5, -4.75)
 	if _fog_volume_shader == null:
-		_fog_volume_shader = Shader.new()
-		_fog_volume_shader.code = FOG_VOLUME_SHADER
+		_fog_volume_shader = PipeWarm.shader(FOG_VOLUME_SHADER)
 	var fm := ShaderMaterial.new()
 	fm.shader = _fog_volume_shader
 	fm.set_shader_parameter("density", density)
@@ -422,8 +419,7 @@ static func build_environment(parent: Node3D,ambient := Color(0.0245, 0.0266, 0.
 	var env := Environment.new()
 	var sky := Sky.new()
 	var sm := ShaderMaterial.new()
-	var ssh := Shader.new()
-	ssh.code = SKY_SHADER
+	var ssh := PipeWarm.shader(SKY_SHADER)
 	sm.shader = ssh
 	sky.sky_material = sm
 	sm.set_shader_parameter("moon_dir", MOON_DIR.normalized())

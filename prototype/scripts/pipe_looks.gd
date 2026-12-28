@@ -100,6 +100,10 @@ static func range3d() -> Array:
 		GLOW + " vertex_color_use_as_albedo=1 billboard_mode=3",
 	]
 
+## Zamówienia mapy, które są węzłem z funkcji: spis (pipe_book.gd) zna tylko treści shaderów i wyglądy materiałów.
+static func nodes(map_id: String) -> Array:
+	return [label_shaded] if map_id == "z1_hub" else []
+
 ## Napis oświetlany lampami, czytelny pod kątem (range_dress.gd `text`): materiał napisu buduje sam silnik.
 static func label_shaded() -> Label3D:
 	var l := Label3D.new()

@@ -11,6 +11,7 @@ const RockMat3D := preload("res://scripts/rockmat3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const Timber3D := preload("res://scripts/timber3d.gd")
 const Building3D := preload("res://scripts/building3d.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const T := Level3D.T
 
 const LAYER_NICHE := 128                    ## warstwa wizualna brył wnęk (oprócz warstwy świata): tylko ją oświetlają światła wnęk
@@ -163,6 +164,7 @@ static func build(parent: Node3D, rows: Array, entries: Array, quality := 2) -> 
 	if entries.is_empty():
 		return
 	for i in entries.size():
+		await LoadSlice.breath()
 		var d := entries[i] as Dictionary
 		_wall_mat = _building_wall(d)
 		_rec = Level3D.plaster_cut if plastered(d) else 0.0
