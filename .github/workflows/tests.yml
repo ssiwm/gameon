@@ -412,6 +412,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_front.gd 2>&1 | tee front.log
           grep -a "^PASS" front.log
+      - name: Pierwszy plan liczony w tle (test_front_thread.gd)
+        run: |
+          timeout 600 godot --headless --path prototype -s tools/test_front_thread.gd 2>&1 | tee front_thread.log
+          grep -a "^\[FRONT-THREAD\] PASS$" front_thread.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" front_thread.log
       - name: Czoło strefy wydobycia (test_dig_face.gd)
         run: |
           godot --headless --path prototype -s tools/test_dig_face.gd 2>&1 | tee dig_face.log

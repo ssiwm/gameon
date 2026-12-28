@@ -87,6 +87,7 @@ godot --headless --path prototype -s tools/test_world_finish.gd  # wykończenie 
 godot --headless --path prototype -s tools/test_steps.gd  # pomosty z natury (STEPS_PLAN.md, step3d.gd)
 godot --headless --path prototype -s tools/test_watchtower.gd  # strażnica 1.1 (TOWER_PLAN.md, watchtower3d.gd)
 godot --headless --path prototype -s tools/test_front.gd  # pierwszy plan przed płaszczyzną gry…
+godot --headless --path prototype -s tools/test_front_thread.gd  # pierwszy plan liczony w tle (front_calc.gd, `Front3D.start`): na 1.1 w obu wersjach zawału i na 1.2 wątek daje co do bajta to samo, co jedno wywołanie; wyjście w połowie liczenia i składania, mapa zmieniona od startu wątku; `-- --dump=PLIK`: opis pierwszego planu wszystkich map do porównania z inną wersją kodu
 godot --path prototype --script tools/shot_front_assets.gd -- --out=C:/tmp/front_assets […]  # zrzut każdego assetu pierwszego planu osobno… — okno, override.cfg
 godot --headless --path prototype -s tools/test_hub_camera.gd  # kamera przekroju kryjówki (HUB_LAYOUT_PLAN.md E3)
 godot --headless --path prototype -s tools/test_dig_face.gd  # czoło strefy wydobycia od strony powietrza mapy…

@@ -669,7 +669,7 @@ i tunelami”, „dodaj kompletne ściany (te, gdzie się wchodzi do budynku i w
 - **Podłoga pod ziemią:** tunele i sale pod powierzchnią (wpisy z przekrojem bez podłogi na powierzchni, bez kryjówki — piętra jedno nad
   drugim) dostają płytę od `SHELL_Z` do 16 m (`Front3D._build_floors`, węzły `FrontFloor`): płaska, materiał większości kafli podłogi
   (beton tunelu drezyny 1.2, skała tuneli 1.3 i piwniczki), bez runa i bez wygaszania — spod ziemi widać ją zamiast ciemnego przodu
-  fundamentu, a z kamery nad powierzchnią zasłania ją płyta lasu. Siatka płyty jest wspólna (`_plate_mesh`).
+  fundamentu, a z kamery nad powierzchnią zasłania ją płyta lasu. Siatka płyty jest wspólna (`FrontCalc.plate_arrays`).
 - **Ściany wejścia:** skrajna kolumna budynku (`station`, `bunker`) bez sąsiedniego przekroju na tej wysokości, z kawałkiem ściany albo okna
   nad drzwiami (`Level3D.shell_entry`), dostaje ścianę przekroju (`shell_walls`, beton) na całą wysokość pasa, także przed otworem —
   budynek to zamknięta bryła jak podłoga i strop. Wcześniej taka kolumna zostawała w płaszczyźnie gry, bo sam wysunięty kawałek nad drzwiami
