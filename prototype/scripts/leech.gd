@@ -15,8 +15,11 @@ const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const HitDir := preload("res://scripts/hit_dir.gd")
+const LagHistory := preload("res://scripts/lag_history.gd")
+const Hurtbox := preload("res://scripts/hurtbox.gd")
 
 enum Mode { SUB, WIND, UP, GRAB }         ## zanurzona / zapowiedź zasadzki / wynurzona / trzyma ofiarę (QTE drużyny)
+enum Seen { DARK = 1, LIT, UP }            ## jak ją widać, więc ile bierze z trafienia: w ciemnej wodzie, w świetle flary, wynurzona
 
 ## 1.7.70: 600 → 900 → 5000 (walka z 900 HP trwała ~35 s; symulacja --leechsim zakładała duet z 77 efektywnymi DPS ≈ 130 s).
 ## 1.7.398: 5000 → 2000. Dzienniki sesji: 13 podejść, 13 wipe'ów (11 na EASY), wipe po 42–120 s, a drużyna zadawała przez całe
@@ -180,6 +183,7 @@ var _show := 0.0                           ## wygładzone ujawnienie 0..1 (rysow
 var _light: Lights.GameLight
 var _shape: CollisionShape2D
 var _rect := RectangleShape2D.new()
+var _hist := LagHistory.new()              ## serwer: miejsce, strefa trafień i `Seen` (kompensacja opóźnienia)
 var _ripple_t := 0.0
 var _spr: Array = []                       ## [ciało, glow] z arkusza leech; puste = rysunek zastępczy (_draw_body)
 var _face_left := false
@@ -294,6 +298,19 @@ func _set_hitbox(up: bool) -> void:
 	if _shape.position != r.get_center():
 		_shape.position = r.get_center()
 
+func _hurt_zone() -> Rect2:
+	return Rect2(_shape.position - _rect.size * 0.5, _rect.size)
+
+func _seen_now() -> int:
+	return Seen.UP if surfaced_now() else (Seen.LIT if revealed else Seen.DARK)
+
+## Prostokąt trafień Pijawki tak, jak było ją widać w chwili `at` (serwer, lag_comp.gd): wynurzona ma strefę ciała, zanurzona — grzbiet pod
+## taflą. Martwej strzał sprzed śmierci już nie sięga.
+func lag_rect(at: float) -> Rect2:
+	if state == State.DEAD:
+		return Rect2()
+	return Hurtbox.lag_box(_hist.place(at, global_position), _hist.zone(LagComp.state_t(at), _hurt_zone()))
+
 # ---------------------------------------------------------------- misja (serwer)
 
 ## HP bossa dla `humans` ludzi w drużynie na bieżącym poziomie trudności (EASY ×0,7, HARD ×1,4) — jedno miejsce, testowalne.
@@ -375,6 +392,7 @@ func reset_enemy() -> void:
 	position.x = home_x
 	_x_srv = home_x
 	_set_hitbox(false)
+	_hist.clear()
 	visible = true
 	_gone = false
 	_stop_warn()
@@ -407,6 +425,8 @@ func _physics_process(delta: float) -> void:
 		_tick_surge(delta)
 	elif surge_state == "fall":
 		_tick_surge_fall(delta)
+	if LagComp.recording():
+		_hist.note(global_position, _hurt_zone(), _seen_now())
 	_track_swim(delta)
 	_net_t -= delta
 	if _net_t <= 0.0:
@@ -860,38 +880,42 @@ func _release(success: bool) -> void:
 func surfaced_now() -> bool:
 	return mode == Mode.UP or mode == Mode.GRAB
 
+## Strzał klienta liczy się według chwili, w której ją widział (`info["seen"]`): wynurzona wtedy bierze pełne obrażenia, choć już nurkuje, ale
+## nic, co się na serwerze skończyło (chwyt, wynurzenie), przez to nie wraca.
 func take_hit(info: Dictionary) -> Dictionary:
 	if not NoiseMgr.is_server():
 		return {}
-	var surfaced := surfaced_now()
+	var seen := _hist.mark(LagComp.state_t(float(info["seen"])), _seen_now()) if info.has("seen") else _seen_now()
+	var surfaced := seen == Seen.UP
 	var before := hp
 	_push = int(signf((info.get("dir", Vector2.ZERO) as Vector2).x))
 	if surfaced and info.has("pos"):
-		_hit_at = (info["pos"] as Vector2) - global_position
+		_hit_at = _hist.on_body(info, global_position) - global_position
 	if mode == Mode.GRAB and _grab_victim != null and String(info.get("type", "")) == "melee" and int(info.get("shooter", -1)) == int(_grab_victim.player_id):
 		_grab_dmg += float(info["amount"]) * (GRAB_MELEE_MULT - 1.0)       # cios chwyconego liczy się podwójnie (reszta w _hit)
-	_hit(float(info["amount"]), surfaced)
+	_hit(float(info["amount"]), surfaced, seen == Seen.LIT)
 	return {"hit": true, "dealt": before - hp, "killed": state == State.DEAD,
-		"mat": Arsenal.Mat.FLESH if (surfaced or revealed) else Arsenal.Mat.WATER}
+		"mat": Arsenal.Mat.WATER if seen == Seen.DARK else Arsenal.Mat.FLESH}
 
 func take_bullet_dir(from_pos: Vector2, dmg: float, dir: Vector2) -> void:
 	if NoiseMgr.is_server():
 		_push = int(signf(dir.x))
 		_hit_at = from_pos - global_position
-		_hit(dmg, mode == Mode.UP or mode == Mode.GRAB)
+		_hit(dmg, surfaced_now(), revealed)
 
 func take_bullet(from_pos: Vector2, dmg: float = 8.0) -> void:
 	if NoiseMgr.is_server():
 		_push = int(signf(global_position.x - from_pos.x))
 		_hit_at = from_pos - global_position
-		_hit(dmg, mode == Mode.UP or mode == Mode.GRAB)
+		_hit(dmg, surfaced_now(), revealed)
 
-func _hit(dmg: float, surfaced: bool) -> void:
+## `surfaced`, `lit` — jak widział ją strzelec: wynurzoną albo zanurzoną w świetle flary.
+func _hit(dmg: float, surfaced: bool, lit := false) -> void:
 	if state != State.AWAKE:
 		return
 	if not surfaced:
-		dmg *= LIT_MULT if revealed else SUB_MULT
-	else:
+		dmg *= LIT_MULT if lit else SUB_MULT
+	elif surfaced_now():                                   # trafiona wynurzona, która już nurkuje: pełne obrażenia, ale bez reakcji ciała
 		_hits += 1
 		_on_hit_flash()
 		if mode == Mode.GRAB:

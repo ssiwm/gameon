@@ -15,6 +15,7 @@ extends RefCounted
 ##   heavy    ciężki efekt (strzelba, wybuch)  silent  nie budzi i nie hałasuje
 ##   pull     linka (ulepszenie SINEW-6): px/s, z jaką trafiony wróg leci ku strzelcowi
 ##   execute  ułamek HP, poniżej którego cios białą bronią zabija na miejscu (ulepszenie maczety)
+##   seen     chwila (zegar LagComp), w której strzelec-klient widział cel; tylko trafienie z kompensacją opóźnienia, na żywo klucza nie ma
 
 const Layers := preload("res://scripts/layers.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -114,7 +115,7 @@ static func apply_and_report(target: Node, info: Dictionary) -> Dictionary:
 
 ## Ślad promienia z przebiciem. Zwraca:
 ##   end    gdzie promień się kończy (ściana, limit przebić albo zasięg)
-##   hits   [{collider, pos, normal, dist}] — cele w kolejności od lufy
+##   hits   [{collider, pos, normal, dist}] — cele w kolejności od lufy; z kompensacją opóźnienia także `seen` (jak w `info`)
 ##   wall   true, jeśli zatrzymała go ściana
 ##   wall_pos / wall_normal  punkt i normalna ściany (gdy wall)
 ##   barriers [{node, pos, rid}] — przegrody (breakable.gd) na drodze bez dziury: przebite (`wall_px`) i ta, która zatrzymała promień (ostatnia,
@@ -149,7 +150,7 @@ static func trace(space: PhysicsDirectSpaceState2D, from: Vector2, dir: Vector2,
 			var lim: Vector2 = cur + dir * left if hit.is_empty() else hit["position"]
 			var eh := LagComp.enemy_hit(cur, lim, rewind, ex)
 			if not eh.is_empty() and (hit.is_empty() or cur.distance_to(eh["pos"]) <= cur.distance_to(hit["position"])):
-				hit = {"collider": eh["node"], "position": eh["pos"], "normal": -dir, "rid": (eh["node"] as CollisionObject2D).get_rid()}
+				hit = {"collider": eh["node"], "position": eh["pos"], "normal": -dir, "rid": (eh["node"] as CollisionObject2D).get_rid(), "seen": eh["seen"]}
 		if hit.is_empty():
 			break
 		var collider: Object = hit["collider"]
@@ -187,7 +188,10 @@ static func trace(space: PhysicsDirectSpaceState2D, from: Vector2, dir: Vector2,
 			out["wall_pos"] = p
 			out["wall_normal"] = n
 			return out
-		(out["hits"] as Array).append({"collider": collider, "pos": p, "normal": n, "dist": (p - from).length()})
+		var row := {"collider": collider, "pos": p, "normal": n, "dist": (p - from).length()}
+		if hit.has("seen"):
+			row["seen"] = hit["seen"]
+		(out["hits"] as Array).append(row)
 		ex.append(hit["rid"])
 		targets_hit += 1
 		if targets_hit > pierce:

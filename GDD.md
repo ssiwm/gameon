@@ -602,7 +602,7 @@ Cisza radiowa (brak minimapy), Przeciążenie (Uwaga 50 start), Głód amunicji 
 ## 12. Multiplayer i architektura
 
 - **Host-authoritative**, 1–4 graczy, Steam P2P + relay (fallback).
-- Tickrate 20 Hz (co stoi bez zmian, nadaje co kilka sekund — `net_rest.gd`; kto wczytał mapę, dostaje stan wszystkiego jednym pakietem z potwierdzeniem, na własnym kanale — `level.gd` `send_rest_to`; pomiar i budżet łącza: `tools/net_traffic.sh`); predykcja ruchu po stronie klienta; server-authoritative hit detection z lag compensation 150 ms.
+- Tickrate 20 Hz (co stoi bez zmian, nadaje co kilka sekund — `net_rest.gd`; kto wczytał mapę, dostaje stan wszystkiego jednym pakietem z potwierdzeniem, na własnym kanale — `level.gd` `send_rest_to`; pomiar i budżet łącza: `tools/net_traffic.sh`); predykcja ruchu po stronie klienta; server-authoritative hit detection z lag compensation 150 ms. Strzał klienta (pocisk i szyna) trafia w cel tam, gdzie klient go widział: obejmuje wszystkich wrogów, Stalkera, Żyłę i Pijawkę, a stan celu (pod wodą, pod podłogą, w murze, śpiący) liczy się z tej samej chwili. Nie obejmuje gniazd i lamp (stoją w miejscu), skrzyń i beczek (prawie zawsze leżą) ani wybuchu, promienia, płomienia i ciosu wręcz. Limit 150 ms mieści opóźnienie obrazu klienta (~60 ms) i RTT do ~90 ms; przy wyższym pingu wyrównanie jest niepełne i cel trzeba lekko wyprzedzać (`prototype/WEAPONS.md` §40).
 - **Reconnect:** okno 2 min, postać czeka jako „down" w miejscu rozłączenia.
 - **Voice:** Steam Voice API (proximity + push-to-talk), VAD lokalnie (bez wysyłania audio na serwer gry).
 - **Drop-in/drop-out** między misjami; odprawa hosta (start, trudność, towarzysz AI, dostęp) — od 1.7.825 zamiast lobby z formularzem.

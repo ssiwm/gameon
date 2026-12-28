@@ -29,6 +29,7 @@ extends "res://scripts/boss_base.gd"
 ## Symulacja TYLKO na serwerze; klienci dostają stan przez _sync i _event.
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
+const LagHistory := preload("res://scripts/lag_history.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Sprites := preload("res://scripts/sprites.gd")
@@ -38,6 +39,7 @@ const SessionLog := preload("res://scripts/session_log.gd")
 const HitDir := preload("res://scripts/hit_dir.gd")
 
 enum Atk { NONE, LASH, SPIT, SWEEP }
+enum Zone { NONE, BODY, HUMP }           ## co z niej wystaje do trafienia: nic, wynurzona, oświetlony garb w przejściu
 ## Ruch w hali (`VEIN_PLAN.md` §7, E2): wynurzona walczy w gardzieli, potem zanurza się i przechodzi pod podłogą do innej.
 ##   UP      wynurzona — seria ataków (3, w fazie 2+ 4) albo do FIGHT_MAX s, potem SINK; „ból” skraca serię
 ##   ROAR    ryk po wynurzeniu, paszcza otwarta (pełne obrażenia) — nagroda za ustawienie się przed wynurzeniem
@@ -228,6 +230,7 @@ var _hit_seq := 0                     ## licznik trafień dla widoku 3D (B8); kl
 var _hit_at := Vector2.ZERO           ## punkt ostatniego trafienia względem stóp Żyły (px)
 var _light: Lights.GameLight
 var _overlay: Node2D
+var _hist := LagHistory.new()         ## serwer: miejsce i `Zone` (kompensacja opóźnienia)
 var _spr: Array = []                  ## [cialo, glow] z arkusza vein; puste = rysunek zastepczy z kolek
 
 func _init() -> void:
@@ -299,6 +302,22 @@ func _tick_hump(delta: float) -> void:
 ## Czy da się ją trafić: wynurzona, w ryku albo w trakcie zanurzania (pod podłogą i w zapowiedzi wynurzenia — nie).
 func _hittable() -> bool:
 	return state == State.AWAKE and (move == Move.UP or move == Move.ROAR or move == Move.SINK)
+
+## Co z niej wystaje teraz: garb tylko w przejściu i oświetlony, pod podłogą i w zapowiedzi wynurzenia nic.
+func _zone() -> int:
+	if state == State.AWAKE and move == Move.TRAVEL and hump_lit:
+		return Zone.HUMP
+	return Zone.BODY if _hittable() else Zone.NONE
+
+static func _zone_rect(z: int) -> Rect2:
+	return Rect2() if z == Zone.NONE else Hurtbox.standing(HUMP_SIZE if z == Zone.HUMP else HURT_SIZE)
+
+## Prostokąt trafień Żyły tak, jak było ją widać w chwili `at` (serwer, lag_comp.gd); pusty — nie do trafienia. Garb znika razem z podłogą, pod
+## którą wchodzi, więc liczy się `Zone` z chwili strzału, a nie bieżąca. Martwa nie wstaje do strzału sprzed śmierci.
+func lag_rect(at: float) -> Rect2:
+	if state != State.AWAKE:
+		return Rect2()
+	return Hurtbox.lag_box(_hist.place(at, global_position), _zone_rect(_hist.mark(LagComp.state_t(at), _zone())))
 
 ## Zagrożenie dla botów i Dyrektora tylko nad podłogą — pod nią boty nie marnują amunicji.
 func is_threat() -> bool:
@@ -425,6 +444,7 @@ func reset_enemy() -> void:
 	waiting = false
 	position = _home
 	_remote_pos = _home
+	_hist.clear()
 	move = Move.UP
 	sink = 0.0
 	_sink_vis = 0.0
@@ -483,6 +503,8 @@ func _physics_process(delta: float) -> void:
 			_tick_face(delta)
 	elif state == State.DORMANT and waiting:
 		_tick_wait(delta)
+	if LagComp.recording():
+		_hist.note(global_position, Rect2(), _zone())
 	_tick_sink_vis(delta, sink)
 	_face_vis = face
 	_tick_spits(delta)
@@ -1106,25 +1128,30 @@ func take_hit(info: Dictionary) -> Dictionary:
 	var pos: Vector2 = info["pos"]
 	var blast := String(info.get("type", "")) == "blast"
 	var from_above := not blast and dir.y > ARMOR_DOWN and pos.y < global_position.y - 26.0
-	var armored := (state != State.AWAKE or from_above or not maw_open) and not (move == Move.TRAVEL and hump_lit)
+	# strzał klienta: garb albo całe ciało według chwili, w której je widział (`lag_rect`); paszcza i pancerz według stanu bieżącego
+	var zone := _hist.mark(LagComp.state_t(float(info["seen"])), _zone()) if info.has("seen") else _zone()
+	var armored := (state != State.AWAKE or from_above or not maw_open) and zone != Zone.HUMP
 	var amount := float(info["amount"])
 	if int(info.get("pellets", 1)) > 1:
 		amount *= PELLET_MULT
 	var before := hp
-	_hit(pos, amount, from_above, false, BLAST_CLOSED_MULT if blast else CLOSED_MULT)
+	_hit(_hist.on_body(info, global_position), amount, from_above, false, BLAST_CLOSED_MULT if blast else CLOSED_MULT, zone)
 	if before > hp:
 		_dmg_by.append([_sim_t, int(info.get("shooter", -1)), before - hp])
 	return {"hit": true, "dealt": before - hp, "killed": state == State.DEAD,
 		"mat": Arsenal.Mat.ARMOR if armored else Arsenal.Mat.FLESH}
 
-func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mult := CLOSED_MULT) -> void:
+## `zone` — w co trafił strzał (`Zone`); −1: w to, co wystaje teraz.
+func _hit(from_pos: Vector2, dmg: float, from_above: bool, fx := true, closed_mult := CLOSED_MULT, zone := -1) -> void:
 	if state != State.AWAKE:
 		if state == State.DORMANT and fx and _sim_t - _dormant_snd_t >= 0.15:
 			_dormant_snd_t = _sim_t
 			_event.rpc("dormant_ricochet")
 		return
-	var hump := move == Move.TRAVEL and hump_lit
-	if not _hittable() and not hump:
+	if zone < 0:
+		zone = _zone()
+	var hump := zone == Zone.HUMP
+	if zone == Zone.NONE:
 		return                                    # pod podłogą (przejście bez światła, zapowiedź wynurzenia) — nic jej nie sięga
 	var soft_hit := false
 	if hump:

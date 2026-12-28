@@ -782,3 +782,45 @@ Przegląd zachowania, obrazu, fizyki i dźwięku pocisków. Obrażenia, zasięgi
 | **Trafienia** | kula w blachę: brzęk `impact_metal` zamiast świstu rykoszetu (kula w blasze zostaje; prawdziwe odbicie ma własny dźwięk), beton bez losowego rykoszetu; śrut gra jeden dźwięk trafienia na krok fizyki (`HEAVY_SND_MS`, wcześniej każda śrucina); rodziny bez odstępu głosów dostały wpisy (`wood_hit`, `step_water`, `shell_ricochet`) — śrut w deski grał 5–8 głosów naraz | `vfx.gd`, `audio_director.gd` (`VOICE`) |
 
 Testy: `--weapontest` (`_t_projectile_audit`, `_t_grenade_roll`, `_t_homing_target`, bełt z linką w `_t_bolt`).
+
+## 40. Strzał klienta w przeszłość: kogo obejmuje i gdzie się kończy
+
+Klient widzi cel spóźniony (pół RTT i ~60 ms wygładzania obrazu), a jego strzał dochodzi do serwera po kolejnej połowie RTT. Serwer cofa więc
+cele o RTT + opóźnienie obrazu strzelca, najwyżej o 150 ms (`lag_comp.gd` `MAX_REWIND`), i dopiero w tych miejscach sprawdza trafienie. Ściany,
+drzwi i deski liczą się na bieżąco. Strzał hosta i bota nie jest cofany.
+
+| Cel | Cofany | Dlaczego |
+|---|---|---|
+| Wrogowie (`enemy.gd`), także Mimik, Żerca i Łupacz | tak | ukryty Żerca i Łupacz w skale w chwili strzału — kula przelatuje; w skale teraz — skała go kryje |
+| Stalker | tak | miejsce i wysokość strefy (schyla się pod skałą); śpiący wtedy albo teraz nie obrywa |
+| Żyła | tak | miejsce i to, co wystawało: całe ciało albo oświetlony garb; otwarta paszcza i pancerz liczą się na bieżąco |
+| Pijawka | tak | miejsce, strefa i mnożnik: wynurzona 100%, w świetle flary 40%, w ciemnej wodzie 5% — według chwili strzału |
+| Gniazda, klosze lamp | nie | nie ruszają się, a zniszczone znikają od razu |
+| Skrzynie i beczki | nie | prawie zawsze leżą; pchnięta (45 px/s) przejeżdża w 150 ms ok. 7 px, czyli połowę swojej szerokości. Rzucona przez Wołka obraca się w locie. Drezyna wozi tylko graczy |
+| Wybuch, promień LR-7, płomień HKM-9, cios wręcz | nie | wybuch rani tych, którzy stoją przy nim, gdy wybucha; promień i płomień działają ciągle, a cios ma krótki zasięg |
+
+- **Co się już skończyło, nie wraca.** Martwy, uśpiony Stalker i boss po restarcie misji nic nie dostają. Pijawka trafiona tuż przed zanurzeniem
+  bierze pełne obrażenia, ale nurkuje dalej bez szarpnięcia i głosu, a trafienie sprzed puszczenia ofiary nie dolicza się do chwytu, który już
+  się skończył. Paszcza Żyły musi być otwarta, gdy strzał dochodzi: klient traci tak do 150 ms na końcu okna, za to trafia od pierwszej chwili.
+- **Miejsce i stan mają różny wiek.** Obraz klienta wygładza ruch (miejsce sprzed ~60 ms), ale stan z paczki (wynurzona, obudzony, światło)
+  pokazuje od razu, więc serwer szuka stanu o 50 ms świeższego niż miejsca (`LagComp.state_t`). Kto wychodzi ze schowania gdzie indziej, niż
+  się schował (Stalker po pobudce, Łupacz chwytający spod ziemi), nie obrywa w starym miejscu: tam musi być widoczny także w chwili, z której
+  pochodzi miejsce (`lag_history.gd` `shown`). Bez tego kule klienta przez 50 ms po pobudce zatrzymywały się na pustym legowisku i spowalniały Stalkera.
+- **Powyżej ~90 ms RTT wyrównanie jest niepełne.** Z limitu 150 ms opóźnienie obrazu zabiera ~60 ms (odstęp paczek 50 ms + 10 ms, a na
+  nierównym łączu więcej: podwójny rozrzut), więc na sieć zostaje ~90 ms. Przy 150 ms RTT brakuje 60 ms: Stalker (do ~100 px/s) jest wtedy
+  ok. 6 px dalej, niż widać, czyli przy krawędzi swojej strefy (14 px). Wyższy limit oznaczałby trafienia zza rogu, za którym cel dawno zniknął.
+- **Koszt.** Zapis to jeden wpis na cel i tik (`lag_history.gd`: bufor 36 wpisów, bez przydziałów pamięci w trakcie), i tylko wtedy, gdy w sesji
+  jest klient. Solo i sam host nie zapisują nic. Drogi jest sam strzał: ze SPREAD-12 to ok. 50 odcinków toru, a na 1.2 jest 116 celów. O przeszłość
+  pytamy więc tylko cele do 256 px od odcinka (`lag_comp.gd` `REACH`) — dalej w 150 ms nic nie zdąży odejść. Taki strzał zajmuje tam hostowi
+  6–7 ms (mediana, build edytorowy), a przy pytaniu wszystkich 17–25 ms, więcej niż klatka przy 60 FPS.
+
+Pomiar z 2026-12-28 (dwa procesy, przekaźnik UDP z opóźnieniem, klient strzela z góry w Stalkera idącego 88 px/s tam, gdzie go widzi, po 100 kul):
+
+| Opóźnienie sieci tam i z powrotem | trafienia bez cofania Stalkera | trafienia z cofaniem |
+|---|---|---|
+| 30 ms | 79 | 100 |
+| 90 ms | 50–59 | 98–100 |
+| 150 ms | 32 | 81–84 |
+
+Testy: `tools/test_lag_targets.gd` (kula i szyna z cofnięciem i bez, ukrycie, śmierć, ściana, restart), `--weapontest` (interpolacja), `--enemytest`
+(Mimik, Łupacz), `tools/test_devourer.gd` (ukryty Żerca), `tools/test_weapons.sh` (prawdziwy klient).

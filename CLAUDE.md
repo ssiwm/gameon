@@ -72,6 +72,7 @@ godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku
 godot --headless --path prototype -s tools/test_boot_scripts.gd  # zwykły start nie wczytuje testów ani scripts/dev/ (1.7.1115)
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
 godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
+godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
 godot --headless --path prototype -s tools/test_proportions.gd  # hitboxy kontra modele, meble i znajdźki w…

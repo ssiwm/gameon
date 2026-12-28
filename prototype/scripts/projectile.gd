@@ -81,7 +81,7 @@ static var whizz_count := 0           ## licznik świstów (testy headless)
 static var last_pass_key := ""        ## ostatni dźwięk przelotu: whizz_1/2/3, flyby_1/2 (testy headless)
 static var dud_count := 0             ## licznik nieuzbrojonych granatów, które trafiły bez wybuchu (testy headless)
 var lag := 0.0                      ## s kompensacji opóźnienia (serwer, strzał klienta) — patrz lag_comp.gd
-var _comp_rids: Array[RID] = []     ## wrogowie z historią: w trakcie dogonienia pomijamy ich ciała fizyczne
+var _comp_rids: Array[RID] = []     ## cele z historią: w trakcie dogonienia pomijamy ich ciała fizyczne
 ## Chwyt broni (dłoń strzelca). Ustawiany przed add_child: odcinek chwyt → wylot sprawdzamy przy starcie, więc wróg wtulony w strzelca
 ## (między dłonią a wylotem lufy) też dostaje kulę. INF = bez chwytu (tylko punkt wylotu, jak do 1.7.877).
 var grip := Vector2.INF
@@ -239,7 +239,7 @@ func _sweep(from: Vector2, to: Vector2, rewind := -1.0) -> bool:
 			var lim: Vector2 = to if hit.is_empty() else hit["position"]
 			var eh := LagComp.enemy_hit(cur, lim, rewind, _skip)
 			if not eh.is_empty() and (hit.is_empty() or cur.distance_to(eh["pos"]) <= cur.distance_to(hit["position"])):
-				hit = {"collider": eh["node"], "position": eh["pos"], "normal": -direction, "rid": (eh["node"] as CollisionObject2D).get_rid()}
+				hit = {"collider": eh["node"], "position": eh["pos"], "normal": -direction, "rid": (eh["node"] as CollisionObject2D).get_rid(), "seen": eh["seen"]}
 		if hit.is_empty():
 			global_position = to
 			return false
@@ -271,7 +271,7 @@ func _sweep(from: Vector2, to: Vector2, rewind := -1.0) -> bool:
 					continue
 				_finish(p)
 				return true
-			var res := _hit_target(node, p, at_dist)
+			var res := _hit_target(node, p, at_dist, float(hit.get("seen", -1.0)))
 			if bool(res.get("hit", false)):
 				if bool(res.get("pass", false)) and _def.blast_radius <= 0.0:
 					_skip.append(hit["rid"])         # cel przepuszczający pociski (wynik `pass`): pocisk leci dalej
@@ -395,9 +395,12 @@ func _ricochet(p: Vector2, n: Vector2) -> bool:
 func sticks_on_hit() -> bool:
 	return bool(_def.sticks)
 
-func _hit_target(node: Node, p: Vector2, at_dist: float) -> Dictionary:
+## `seen` ≥ 0: trafienie w dawną pozycję celu, z chwili, którą widział strzelec (`LagComp.enemy_hit`).
+func _hit_target(node: Node, p: Vector2, at_dist: float, seen := -1.0) -> Dictionary:
 	var dmg: float = float(_def.damage) * float(_def.falloff(at_dist)) * float(_def.boost_damage(_vel.length())) * _energy
 	var info := Combat.make_info(weapon, dmg, p, direction, shooter_id, "bullet", build)
+	if seen >= 0.0:
+		info["seen"] = seen
 	var res := Combat.apply(node, info)
 	Combat.report(info, res)
 	return res
@@ -498,14 +501,14 @@ func _check_grip() -> bool:
 			var lim: Vector2 = to if hit.is_empty() else hit["position"]
 			var eh := LagComp.enemy_hit(cur, lim, LagComp.now() - lag, _skip)
 			if not eh.is_empty() and (hit.is_empty() or cur.distance_to(eh["pos"]) <= cur.distance_to(hit["position"])):
-				hit = {"collider": eh["node"], "position": eh["pos"], "rid": (eh["node"] as CollisionObject2D).get_rid()}
+				hit = {"collider": eh["node"], "position": eh["pos"], "rid": (eh["node"] as CollisionObject2D).get_rid(), "seen": eh["seen"]}
 		if hit.is_empty():
 			return false
 		var node := hit["collider"] as Node
 		var p: Vector2 = hit["position"]
 		cur = p
 		if node != null and node.is_in_group("enemies"):
-			if _origin_enemy(node, p, hit["rid"]):
+			if _origin_enemy(node, p, hit["rid"], float(hit.get("seen", -1.0))):
 				return true
 			continue
 		_skip.append(hit["rid"])                                # klosz lampy, stempel przy dłoni: lot zaczyna się za nimi
@@ -515,14 +518,14 @@ func _check_grip() -> bool:
 
 ## Wróg przy starcie (`_check_origin`, `_check_grip`): ta sama decyzja co w locie (`_sweep`) — przelot, przebicie, ładunek, niewypał, bełt
 ## w ostatnim celu. Kopia kosmetyczna leci dalej tam, gdzie kula serwera przebija. Zwraca true, gdy pocisk się skończył.
-func _origin_enemy(node: Node, p: Vector2, rid: RID) -> bool:
+func _origin_enemy(node: Node, p: Vector2, rid: RID, seen := -1.0) -> bool:
 	_skip.append(rid)
 	if not authoritative:
 		if _def.pen > 0.0 and _def.blast_radius <= 0.0 and _pass_through(node):
 			return false
 		_finish(p)
 		return true
-	var res := _hit_target(node, p, 0.0)
+	var res := _hit_target(node, p, 0.0, seen)
 	if not bool(res.get("hit", false)):
 		return false                                              # martwy, nietykalny — przelot
 	if bool(res.get("pass", false)) and _def.blast_radius <= 0.0:

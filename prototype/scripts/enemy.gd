@@ -14,6 +14,7 @@ const KINDS := EnemyDefs.DEFS
 
 const Lights := preload("res://scripts/lights.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
+const LagHistory := preload("res://scripts/lag_history.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
@@ -80,7 +81,6 @@ const LIGHT_LURE_R := 360.0          ## ciekawość Trzosków: flara w tym promi
 const PATROL_RADIUS := 600.0
 const PATROL_MAX_AGE := 90.0
 const ALARM_JITTER := 0.2        ## s losowego opóźnienia odpowiedzi na alarm (F3.8), żeby wataha nie ruszała w tej samej klatce
-const HISTORY_S := 0.5            ## historia pozycji do kompensacji opóźnienia (lag_comp.gd)
 const SCREAM_LURE_R := 400.0     ## krzyk GRACZA (voice.gd, GDD §8.2) przyciąga wrogów w 25 m
 
 @export var kind := "trzosek"
@@ -193,7 +193,7 @@ var _repath := 0.0
 var _path_goal := Vector2.ZERO
 var _drop_t := 0.0
 var _blocked := false         ## następny krok grafu to skok, którego nie potrafi
-var _hist: Array[Vector4] = []  ## czas, x, y i wysokość strefy trafień z ostatnich HISTORY_S s (serwer)
+var _hist := LagHistory.new()   ## miejsce, strefa trafień i widoczność (1 — widać) z ostatniej pół sekundy (serwer)
 var _flee_src := Vector2.ZERO ## od czego ucieka w panice (ZERO = od gracza)
 var _sp := 0                  ## Wołek: 0 nic, 1 zapowiedź szarży, 2 szarża, 3 zapowiedź rzutu, 4 ogłuszony po uderzeniu, 5 hamowanie po szarży (enemy_bruiser.gd)
 var _poise := 0.0             ## równowaga (`poise` w enemy_defs, Wołek): kule bez mocnego ogłuszenia napełniają kubełek obrażeniami po pancerzu, wycieka `leak`/s (serwer)
@@ -824,36 +824,20 @@ func hear_scream(pos: Vector2) -> void:
 ## --- kompensacja opóźnienia (lag_comp.gd) ----------------------------------
 
 func _record_history() -> void:
-	var t := LagComp.now()
-	_hist.append(Vector4(t, global_position.x, global_position.y, _hurt_h()))
-	while _hist.size() > 2 and _hist[0].x < t - HISTORY_S:
-		_hist.pop_front()
+	if LagComp.recording():
+		_hist.note(global_position, Hurtbox.standing(_hit_shape.size), int(not _beh.is_hidden()))
 
-## Prostokąt trafień wroga tak, jak stał w chwili `at_time` (interpolacja z historii).
+## Czy strzelec, który widział wroga w chwili `at`, miał go ukrytego (`is_hidden` zachowania).
+func was_hidden(at: float) -> bool:
+	return not _hist.shown(at, int(not _beh.is_hidden()))
+
+## Prostokąt trafień wroga tak, jak stał w chwili `at_time` (lag_history.gd); pusty — nie do trafienia.
 func lag_rect(at_time: float) -> Rect2:
-	if _beh.lag_gone(at_time):
+	if not alive or _beh.lag_gone(at_time):
 		return Rect2()
-	var p := global_position
-	var height := _hurt_h()
-	var n := _hist.size()
-	if n > 0 and at_time < _hist[n - 1].x:
-		var first := _hist[0]
-		if at_time <= first.x:
-			p = Vector2(first.y, first.z)
-			height = first.w
-		else:
-			for i in range(n - 1, 0, -1):
-				var a := _hist[i - 1]
-				var b := _hist[i]
-				if at_time >= a.x:
-					var k := inverse_lerp(a.x, b.x, at_time)
-					p = Vector2(lerpf(a.y, b.y, k), lerpf(a.z, b.z, k))
-					height = lerpf(a.w, b.w, k)
-					break
 	var size: Vector2 = _beh.lag_size(at_time)
-	if size == Vector2.ZERO:
-		size = Vector2(_hit_shape.size.x, height)
-	return Rect2(p.x - size.x * 0.5 - 1.0, p.y - size.y - 1.0, size.x + 2.0, size.y + 2.0)
+	return Hurtbox.lag_box(_hist.place(at_time, global_position),
+		Hurtbox.standing(size) if size != Vector2.ZERO else _hist.zone(at_time, Hurtbox.standing(_hit_shape.size)))
 
 ## Mnożnik prędkości wynikający z powierzchni pod stopami (surfaces.gd).
 func _surface_speed() -> float:

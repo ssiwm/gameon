@@ -5,11 +5,19 @@ extends Node
 ## + interpolacja), a jego strzał dociera do serwera po kolejnej połowie RTT. Serwer, trafiając
 ## w aktualne pozycje, „pudłuje" w cel, który klient wyraźnie trafił.
 ##
-## Rozwiązanie (rewind): wrogowie zapisują historię pozycji (enemy.gd `_hist`, 0,5 s). Gdy serwer
+## Rozwiązanie (rewind): cele zapisują, gdzie stały i jaką miały strefę trafień (lag_history.gd, 0,5 s). Gdy serwer
 ## przyjmuje strzał klienta, liczy `rewind_for(peer)` = RTT + opóźnienie obrazu klienta (maks.
 ## MAX_REWIND), a pocisk „dogania" czas strzału: leci tyle sekund krokami po STEP, testując
-## trafienia w pozycje wrogów SPRZED rewind s (prostokąty z historii), ściany liczy zwykły promień.
+## trafienia w cele SPRZED rewind s (prostokąty z historii), ściany liczy zwykły promień.
 ## Po dogonieniu leci dalej w czasie rzeczywistym. Ten sam mechanizm obsługuje szynę (hitscan).
+##
+## Kogo obejmuje: każdy cel z metodą `lag_rect` — wrogowie (enemy.gd), Stalker, Żyła (boss.gd) i Pijawka (leech.gd). Gniazda i kloszy lamp nie,
+## bo się nie ruszają. Skrzyń i beczek też nie: prawie zawsze leżą, a pchnięta (45 px/s) przejeżdża przez 0,15 s pół swojej szerokości; rzucona
+## przez Wołka obraca się w locie, więc prostokąt z historii kłamałby bardziej niż jej bryła. Wybuch, promień, płomień i cios liczą się na żywo.
+##
+## Ukrycie i odsłonięcie rozstrzyga chwila, którą widział strzelec (`info["seen"]` w trafieniu z cofnięciem): zanurzony, uśpiony albo pod podłogą
+## wtedy — kula przelatuje; odsłonięty wtedy, a schowany teraz — obrywa jak odsłonięty. Reguły walki zostają bieżące (paszcza Żyły, pancerz,
+## fala i chwyt), a stanu, który serwer już zamknął, strzał nie cofa: martwy, uśpiony Stalker i Łupacz w skale nic nie dostają.
 ##
 ## RTT mierzy serwer sam (ping → pong), więc klient nie może go zawyżyć. Opóźnienie obrazu podaje klient
 ## w odpowiedzi na ping (`view_lag`); serwer przycina je do VIEW_DELAY.y, a całość i tak do MAX_REWIND.
@@ -22,6 +30,7 @@ extends Node
 const MAX_REWIND := 0.15           ## s — twardy limit kompensacji (GDD §12: 150 ms)
 const INTERP_DELAY := 0.05         ## s — opóźnienie obrazu klienta, zanim poda własne (`_pong`)
 const STEP := 1.0 / 60.0           ## s — krok dogonienia pocisku
+const REACH := 256.0               ## px od toru strzału: dalszy cel przez MAX_REWIND nie zdążył od niego odejść, nawet spadając (620 px/s) po zacięciu hosta
 const PING_EVERY := 0.5
 const RTT_SMOOTH := 0.3            ## EMA: nowa próbka ma taką wagę
 
@@ -32,6 +41,15 @@ var _t_ping := 0.0
 ## Czas serwera (s). Wszystkie znaczniki historii używają tego samego zegara.
 static func now() -> float:
 	return Time.get_ticks_msec() / 1000.0
+
+## Czy cele mają zapisywać historię: serwer, który zmierzył choć jednego klienta. Bez klientów nikt o nią nie pyta.
+func recording() -> bool:
+	return not _rtt.is_empty()
+
+## Chwila, z której pochodzi STAN celu widziany razem z jego miejscem z chwili `at`. Stan (wynurzona, obudzony, pod podłogą) klient przyjmuje od
+## razu z paczką, a miejsce pokazuje spóźnione o opóźnienie obrazu, więc stan na ekranie jest nowszy — co najmniej o VIEW_DELAY.x.
+static func state_t(at: float) -> float:
+	return at + VIEW_DELAY.x
 
 ## Ile sekund cofnąć świat dla strzału tego peera (0 = bez kompensacji).
 func rewind_for(peer_id: int) -> float:
@@ -173,7 +191,7 @@ func view_lag() -> float:
 
 # ---------------------------------------------------------------- trafienia w przeszłość
 
-## Wrogowie z historią pozycji (enemy.gd) — ich fizyczne ciała pomijamy podczas kompensacji.
+## Cele z historią (`lag_rect`) — ich fizyczne ciała pomijamy podczas kompensacji.
 func rewound_rids() -> Array[RID]:
 	var out: Array[RID] = []
 	for e in get_tree().get_nodes_in_group("enemies"):
@@ -181,13 +199,15 @@ func rewound_rids() -> Array[RID]:
 			out.append(e.get_rid())
 	return out
 
-## Najbliższy wróg trafiony odcinkiem [from, to] w pozycji z chwili `at_time`.
-## → {} albo {node, pos, dist}. `skip` = RID-y już trafionych (przebicie).
+## Najbliższy cel trafiony odcinkiem [from, to] w pozycji z chwili `at_time`. `lag_rect` pusty: martwy albo wtedy nie do trafienia. O przeszłość
+## pytamy tylko cele w pobliżu (REACH): jeden strzał ze śrutówki to ok. 50 takich odcinków, a na 1.2 jest ponad 100 wrogów.
+## → {} albo {node, pos, dist, seen}. `skip` = RID-y już trafionych (przebicie).
 func enemy_hit(from: Vector2, to: Vector2, at_time: float, skip: Array) -> Dictionary:
 	var best := {}
 	var best_d := INF
+	var near := Rect2(from, Vector2.ZERO).expand(to).grow(REACH)
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if not is_instance_valid(e) or not e.has_method("lag_rect") or not e.alive:
+		if not is_instance_valid(e) or not e.has_method("lag_rect") or not near.has_point((e as Node2D).global_position):
 			continue
 		if skip.has(e.get_rid()):
 			continue
@@ -197,7 +217,7 @@ func enemy_hit(from: Vector2, to: Vector2, at_time: float, skip: Array) -> Dicti
 		var d := from.distance_to(h["pos"])
 		if d < best_d:
 			best_d = d
-			best = {"node": e, "pos": h["pos"], "dist": d}
+			best = {"node": e, "pos": h["pos"], "dist": d, "seen": at_time}
 	return best
 
 ## Odcinek vs prostokąt (metoda płyt). Zwraca {pos} punktu wejścia albo {} gdy nie przecina.

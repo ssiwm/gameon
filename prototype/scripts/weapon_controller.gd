@@ -1365,6 +1365,8 @@ func _server_rail(d: WeaponDef, muzzle: Vector2, dir: Vector2, shooter: int, lag
 		for h in tr["hits"]:
 			var info := Combat.make_info(d.id, d.damage, h["pos"], dir, shooter, "rail", d.build)
 			info["heavy"] = true
+			if h.has("seen"):
+				info["seen"] = h["seen"]
 			Combat.apply_and_report(h["collider"], info)
 		var broke := false
 		for b in tr["barriers"]:

@@ -503,6 +503,11 @@ func may_attack() -> bool:
 func immune(_info: Dictionary) -> bool:
 	return is_hidden()
 
+## Strzał klienta liczony w chwilę, gdy Łupacz siedział jeszcze w skale, przelatuje: kieszeń otwiera się razem z nim, a ściany się nie cofają, więc
+## kula posłana w lite czoło trafiałaby w niego za nim. Odwrotnie (widoczny wtedy, w skale teraz) rozstrzyga `immune`.
+func lag_gone(at: float) -> bool:
+	return e.was_hidden(at)
+
 ## Serwer: strefa, w której Łupacz ma się zanurzyć teraz, albo null. Tylko na podłożu albo w tunelu (wisi na pazurach — `gripping`, bez podłogi
 ## pod sobą; LUPACZ_PLAN.md L6 §2), poza ciosem, w samej strefie.
 func _wants_under(went_idle := false):
