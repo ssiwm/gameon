@@ -328,11 +328,13 @@ raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. T
 **Shadery map z wyprzedzeniem (od 1.7.1125, `pipe_book.gd`, `pipe_ahead.gd`, `pipe_queue.gd`):** paczka zawiera spis shaderów, których każda
 mapa potrzebuje pod planszą i zaraz po niej (`pipe_book.json`; robi go `tools/export_build.sh` flagą `--pipebook`, plik jest poza repo). W menu
 i w kryjówce kolejka kompiluje według niego następną mapę, po jednym shaderze i tylko na wolnych wątkach procesora. Pod planszą bierze resztę
-naraz, a na nowym komputerze (plansza „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
+naraz, razem z shaderami, które gra pokaże później (trafienia, wybuch, karty stanowisk z `pipe_looks.gd`). Wersję wygaszaną silnik robi tylko dla
+węzła w rysowanym widoku, więc jej wzorzec staje w osobnym widoku kolejki, 16 × 16 px z pustym światem. Na nowym komputerze (plansza „PIERWSZE
+URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
 
 - krok budowy świata czeka na swoje shadery, a nie na wszystkie (`view3d._step_ready`), tak samo model każdego rodzaju wroga (`_model_turn`);
-- świat zaczyna się rysować, gdy kolejka skończy jego shadery, nawet jeśli reszta jeszcze powstaje (`_blind`);
-- plansza schodzi dopiero z gotowymi shaderami, które gra pokaże później (`_feed_later`: trafienia, wybuch, karty stanowisk z `pipe_looks.gd`);
+- świat rysuje się dopiero cały i z gotowymi shaderami (`_blind`). Wcześniejszy pierwszy obraz zlecał silnikowi „szybsze” wersje potoków, a za
+  nimi stało w tej samej puli wątków wczytywanie modeli: plansza czekała na nie 10–15 s dłużej;
 - gra solo stoi cała: czas misji, wrogowie i gracz (`_hold_sim`). U klienta stoi sam silnik fizyki (`_freeze_physics`), bo jego gra idzie
   u hosta. Host z graczami nie staje.
 
@@ -348,8 +350,9 @@ nie przybywało bez decyzji.
 pierwszy raz go rysuje, i ta klatka na niego czeka. Na nowym komputerze (eksport 1.7.1117, RTX 3080) obraz stał więc 3,1 s przy pierwszym otwarciu
 prasy, 3,0 s przy pierwszym podglądzie części na ławie, 3,4–4,5 s przy montażu, 4,6 s przy wejściu na strzelnicę i po ok. 2 s przy pierwszych
 trafieniach i wybuchu na 1.1. Teraz wszystko, co pokazuje się dopiero po zejściu planszy, stoi na liście `pipe_looks.gd`. Plansza pierwszego
-uruchomienia czeka, aż te shadery będą gotowe (od 1.7.1125; wcześniej kompilowały się przez pierwsze sekundy misji, a gra schodziła do 25–33 kl./s).
-Na gotowej karcie idą w tle zaraz po zejściu planszy: po jednym naraz i tylko wtedy, gdy zostaje dość wolnych wątków, razem ułamek sekundy.
+uruchomienia czeka, aż te shadery będą gotowe (od 1.7.1125; wcześniej kompilowały się przez pierwsze sekundy misji, a gra schodziła do 25–33 kl./s),
+a na gotowej karcie robi je przy okazji. Te, których nie ma w spisie map (gra ze źródeł nie ma go wcale), idą w tle zaraz po zejściu planszy: po
+jednym naraz i tylko wtedy, gdy zostaje dość wolnych wątków.
 Sterownik płaci za każdą parę „obiekt Shader, zwykły albo wygaszany”, także przy tej samej treści, dlatego shader z treścią
 w skrypcie bierz z `PipeWarm.shader(TREŚĆ)`, a nie z `Shader.new()`. Nowa karta, efekt albo przedmiot, który pokazuje się dopiero w grze, potrzebuje
 wiersza w `pipe_looks.gd`: pilnuje tego `--contacttest`, a `--pipeguard[=PLIK]` z dowolnym innym testem widoku 3D wypisuje, czego na liście brakuje.

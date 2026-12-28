@@ -7,11 +7,12 @@ extends Node
 ##    i reszta. Zmiana planu przestawia kolejkę.
 ## 2. START na nowym komputerze: kolejka porzuca inne mapy, każdy krok wczytywania czeka na wszystkie swoje shadery (także te, które zamówił
 ##    dla innego kroku), a gracz albo wróg, którego shaderów brakuje, nie wstrzymuje pozostałych. Gra solo przez cały ten czas stoi (zegar
-##    misji, reżyser, gracz), Esc nie otwiera menu pod planszą, a gdy dołączy kolega, gra rusza. Plansza schodzi dopiero po ostatnim shaderze
-##    mapy i po tych, które gra pokaże później. Potem fizyka działa, gracz stoi na ziemi, a w misji nikt nie robi shaderów innych map.
+##    misji, reżyser, gracz), Esc nie otwiera menu pod planszą, a gdy dołączy kolega, gra rusza. Karta rysuje świat dopiero po ostatnim
+##    shaderze mapy, po tych, które gra pokaże później, i po tych, których brakło w spisie. Potem plansza schodzi, fizyka działa, gracz stoi
+##    na ziemi, a w misji nikt nie robi shaderów innych map.
 ## 3. Kryjówka: najpierw jej karty, potem misja z tablicy odpraw. Zmiana celu przestawia kolejkę.
 ## 4. Wyjście na mapę, której shadery są już gotowe: bez „pierwszego uruchomienia” i bez czekania.
-## 5. Kolejka, która skończyła przed światem: reszta świata powstaje już rysowana, a shadery na później idą pod planszą.
+## 5. Kolejka, która skończyła przed światem: świat pokazuje się i tak dopiero cały.
 ## 6. Druga zmiana mapy pod tą samą planszą i mapa, która nie przyszła: kolejka porzuca cudze shadery, gra rusza tam, gdzie stała.
 ## 7. Koniec sesji w połowie wczytywania: menu dostaje sprawną fizykę, wolną kolejkę i od nowa ułożony plan, a następna sesja się wczytuje.
 ## Spis map jest zmyślony (kilka krótkich shaderów na mapę), a roboty kolejki kończą się dopiero, gdy pozwoli na to `_let`, więc wynik nie zależy
@@ -31,7 +32,7 @@ const STEPS := {"env": 1, "level": 2, "front": 2, "warm0:player": 1, "warm0:wole
 const BOTH := ["front", "warm0:trzosek"]         ## … a tych dwóch używa jeszcze jeden, wspólny
 const CARDS := "karty"                           ## cudze zamówienia (pipe_looks.gd): karty kryjówki, efekty misji
 const LOAD_MAX := 170.0                          ## s: najdłuższe wczytywanie w teście (runner CI)
-const CREW := 8                                  ## wątków załogi: roboty czekają na `_let`, więc jeden (procesor z 4 wątkami) stanąłby na pierwszej wstrzymanej
+const CREW := 10                                 ## wątków załogi: `_let` wstrzymuje naraz do ośmiu robót, więc zostają dwa na te, którym wolno się skończyć
 
 ## Drużyna na papierze dla samego widoku 3D: pyta on `multiplayer` tylko o to, czy u hosta ktoś jest.
 class Team extends MultiplayerAPIExtension:
@@ -92,7 +93,8 @@ func run(m: Node) -> void:
 				book.add(id, CODE % [id, step, i], false, step)
 		for step: String in BOTH:
 			book.add(id, CODE % [id, "wspólny", 0], false, step)
-		book.add(id, CODE % [id, "potem", 0], false, "", true)
+		for fade: bool in [false, true]:
+			book.add(id, CODE % [id, "potem", 0], fade, "", true)
 	PipeBook._shared = book
 	_go.call_deferred()
 
@@ -158,12 +160,16 @@ static func _tag(code: String) -> String:
 func _items() -> Array:
 	return PipeQueue._node._items if is_instance_valid(PipeQueue._node) else []
 
+## Ile shaderów, na które czeka plansza, ma jeszcze zrobić załoga. Wygaszany robi sama kolejka, gdy tylko załoga weźmie ostatnią robotę.
+func _crew_left() -> int:
+	return _items().filter(func(e: Dictionary) -> bool: return e["urgent"] and not PipeQueue._posed(e)).size()
+
 ## Czyje shadery czekają w kolejce, w tej kolejności.
 func _plan() -> Array:
 	var out := []
 	for e: Dictionary in _items():
-		if e["stage"] != PipeQueue.Stage.WAITING:
-			continue                                      # zaczęte w poprzednim planie kończy się w swojej kolejności
+		if e["stage"] != PipeQueue.Stage.WAITING or e.has("make"):
+			continue                                      # zaczęte w poprzednim planie kończy się w swojej kolejności; napis kryjówki nie ma treści
 		var id := _tag(String(e.get("what", ""))).get_slice(" ", 0)
 		if not out.has(id):
 			out.append(id)
@@ -227,7 +233,7 @@ func _menu() -> void:
 	check("menu bez świata i bez planszy", not view.has_world() and not view.curtain_up())
 
 func _start() -> bool:
-	var all := PipeBook.list("z1_m1").size()
+	var all := PipeAhead.orders(["z1_m1"]).size()
 	main._start_map = "z1_m1"                             # postęp z zapisu komputera nic tu nie zmieni
 	main.host_game()
 	var up := await _until(func() -> bool: return view.curtain_up() and PipeQueue.urgent() > 0, 20.0)
@@ -261,9 +267,9 @@ func _start() -> bool:
 	check("po nich powstają następne kroki, aż do tego, którego shaderów jeszcze nie ma, wskazówka %.2f → %.2f" % [p0, view._curtain.progress()],
 		on and _waits_at("front") and view._building and view._load_steps.has("level") and not view._load_steps.has("front") and float(view._curtain.progress()) > p0)
 	_let(["z1_m1 env", "z1_m1 level", "z1_m1 front"])
-	await _until(func() -> bool: return PipeQueue.urgent() == all - 5, 20.0)
+	await _until(func() -> bool: return _crew_left() == all - 6, 20.0)      # bez pięciu zrobionych i wygaszanego
 	await _frames(40)
-	check("krok czeka też na shader wspólny z innym krokiem (%d w kolejce)" % PipeQueue.urgent(), PipeQueue.urgent() == all - 5 and _waits_at("front") and not view._load_steps.has("front"))
+	check("krok czeka też na shader wspólny z innym krokiem (%d w kolejce)" % _crew_left(), _crew_left() == all - 6 and _waits_at("front") and not view._load_steps.has("front"))
 	var before := ["z1_m1 env", "z1_m1 level", "z1_m1 front", "z1_m1 wspólny"]
 	_let(before)
 	on = await _until(_waits_at.bind("warm0:wolek"), LOAD_MAX)
@@ -282,24 +288,36 @@ func _start() -> bool:
 	check("Wołek stoi, z modeli na później czeka tylko Łupacz %s" % str(view.rubble3d._warm_kinds), on and _models().has("wolek") and view._warm_stage < 0 and view._step_waits and view.curtain_up())
 	before.append("z1_m1 late")
 	_let(before)
-	on = await _until(func() -> bool: return view.rubble3d._warm_kinds.is_empty() and PipeQueue.urgent() == 1, LOAD_MAX)
+	on = await _until(func() -> bool: return view.rubble3d._warm_kinds.is_empty() and _crew_left() == 2, LOAD_MAX)
 	await _frames(40)
-	check("cały świat stoi, a plansza czeka na ostatni shader (%d)" % PipeQueue.urgent(), on and view.curtain_up() and view._blind and PipeQueue.alone)
+	check("cały świat stoi, a plansza czeka na ostatnie shadery (%d)" % _crew_left(), on and _dark() and PipeQueue.alone)
 	before.append("z1_m1 reszta")
 	_let(before)
-	on = await _until(func() -> bool: return not view._blind, 20.0)
+	on = await _until(func() -> bool: return _crew_left() == 1, 20.0)
 	await _frames(40)
-	check("świat jest już rysowany, a plansza czeka na to, co gra pokaże później (%d), wskazówka %.2f" % [PipeQueue.urgent(), view._curtain.progress()],
-		on and view.curtain_up() and PipeQueue.urgent() > 1 and PipeQueue.alone and float(view._curtain.progress()) >= view.PROG_WARM and float(view._curtain.progress()) < 1.0)
+	check("także na te, które gra pokaże później (%d): karta nie rysuje jeszcze świata" % _crew_left(), on and _crew_left() == 1 and _dark() and PipeQueue.alone)
+	check("wygaszany jest już gotowy: powstał w widoku kolejki, bez rysowania świata", PipeQueue.done([[CODE % ["z1_m1", "potem", 0], true]]))
+	_let(["z1_m1"])
+	on = await _until(func() -> bool: return PipeQueue.done(PipeAhead.orders(["z1_m1"])) and PipeQueue.urgent() > 0, 20.0)
+	await _frames(40)
+	check("i na te, których brakło w spisie (%d), wskazówka %.2f" % [PipeQueue.urgent(), view._curtain.progress()],
+		on and _dark() and PipeQueue.urgent() > 1 and PipeQueue.alone and float(view._curtain.progress()) >= view.PROG_WARM and float(view._curtain.progress()) < 1.0)
 	check("przez całe to czekanie gra stała: zegar misji, reżyser, gracz %s" % str(sim), _sim() == sim and get_tree().paused)
+	check("światło, które zakłada mapę cieni, czeka na pierwszy obraz świata", view._atlas_warm != null)
 	_let(["z1_m1", CARDS])
+	on = await _until(func() -> bool: return not view._blind, LOAD_MAX)
+	check("dopiero po nich karta rysuje świat, jeszcze pod planszą", on and view.curtain_up() and PipeQueue.urgent() == 0 and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
-	check("po nich schodzi, mapa zapamiętana jako gotowa", on and view._load_first and GfxReady.state("z1_m1") == GfxReady.State.READY)
+	check("plansza schodzi, mapa zapamiętana jako gotowa", on and view._load_first and view._atlas_warm == null and GfxReady.state("z1_m1") == GfxReady.State.READY)
 	check("gracz stoi już na ziemi, z misji minęła chwila (%.1f s)" % (main.mission.elapsed - float(sim[0])), _me().is_on_floor() and main.mission.elapsed - float(sim[0]) < 3.0)
 	await _world_moves("START")
 	await _notice()
 	check("w misji nikt nie robi shaderów innych map %s" % str(_plan()), not _plan().any(func(id: String) -> bool: return id != "z1_m1" and id != CARDS))
 	return on
+
+## Plansza wisi, a karta nie rysuje pod nią świata.
+func _dark() -> bool:
+	return view.curtain_up() and view._blind and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_DISABLED
 
 ## Po zejściu planszy silnik fizyki znów liczy: bryła spada, a gracz stoi na ziemi.
 func _world_moves(what: String) -> void:
@@ -354,13 +372,11 @@ func _early() -> void:
 	main._restart_mission(true, "z1_hub")
 	await _until(func() -> bool: return view.curtain_up(), 20.0)
 	check("nowy shader w spisie: znów pierwsze wczytanie, bez rysowania świata", view._load_first and view._blind)
-	var on := await _until(func() -> bool: return not view._blind, LOAD_MAX)
-	await _frames(1)
-	var early: bool = view._building
-	check("kolejka skończyła przed światem: reszta powstaje już rysowana, a shadery na później idą pod planszą, także wygaszane",
-		on and early and view.curtain_up() and not PipeQueue.hold and not PipeQueue.alone and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_ALWAYS
-		and PipeQueue.ordered(CODE % ["z1_hub", "potem", 99], true))
+	var on := await _until(func() -> bool: return view._building and PipeQueue.urgent() == 0 and view._book.is_empty(), LOAD_MAX)
+	check("kolejka skończyła przed światem, także wygaszane na później: karta świata jeszcze nie rysuje", on and _dark() and PipeQueue.done(PipeAhead.orders(["z1_hub"])))
 	LoadSlice.work_ms = LoadSlice.WORK_MS
+	on = await _until(func() -> bool: return not view._blind, LOAD_MAX)
+	check("pokazuje się dopiero cały", on and view.curtain_up() and not view._building and view._warm_stage < 0 and view.rubble3d._warm_kinds.is_empty())
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi, mapa zapamiętana jako gotowa", on and String(main.level.map_id) == "z1_hub" and GfxReady.state("z1_hub") == GfxReady.State.READY)
 	await _world_moves("kolejka przed światem")

@@ -9,9 +9,8 @@ extends RefCounted
 ## Wiersz mapy to „#N” (N-ta treść shadera z `codes`) albo wygląd materiału standardowego (PipeWarm.look_one); „~” na końcu: wygaszany.
 ## Przy wierszu stoją kroki wczytywania (view3d.gd `_step`), które go używają. Pierwszy z nich decyduje o kolejności kompilacji (`sort_steps`),
 ## a na nowym komputerze każdy krok budowy świata czeka na wszystkie swoje shadery (`part`). Osobno (`later`) to, co na tej mapie pokaże się
-## dopiero po zejściu planszy (pipe_looks.gd). Wersje wygaszane potrzebują rysowanej sceny, więc w menu ich nie ma: zamawia je dopiero plansza
-## (view3d.gd `_feed_later`). Układy siatek (PipeWarm.layout_of), na których stoi dany shader, są wspólne dla wszystkich map: kolejka robi parę
-## raz, od razu ze wszystkimi.
+## dopiero po zejściu planszy (pipe_looks.gd). Układy siatek (PipeWarm.layout_of), na których stoi dany shader, są wspólne dla wszystkich map:
+## kolejka robi parę raz, od razu ze wszystkimi.
 
 const PATH := "res://pipe_book.json"
 const VERSION := 5
@@ -33,9 +32,9 @@ static func list(map_id: String) -> Array:
 static func part(map_id: String, step: String) -> Array:
 	return _book().rows(map_id, false, step)
 
-## … i to, co dojdzie potem; `faded` — także wersje wygaszane.
-static func later(map_id: String, faded := false) -> Array:
-	return _book().rows(map_id, true).filter(func(r: Array) -> bool: return faded or not r[1])
+## … i to, co dojdzie potem.
+static func later(map_id: String) -> Array:
+	return _book().rows(map_id, true)
 
 static func _book() -> RefCounted:
 	if _shared == null:

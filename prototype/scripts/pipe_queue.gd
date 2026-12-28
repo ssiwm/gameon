@@ -11,14 +11,18 @@ extends Node
 ##   (PipeWarm.layout_of) z tym samym shaderem to już ok. 10 ms, więc zamówienie jest jedno na parę. Układy, które zna spis, robi od razu:
 ##   świat pokazuje się cały naraz i pierwsza klatka czekała na sto takich drobiazgów 0,6 s;
 ## - siatka z materiałem utworzona w wątku (`mesh_create_from_surfaces`) zleca wszystkie potoki tej pary i czeka na nie. Nic nie trzeba
-##   rysować. Wersję wygaszaną silnik robi tylko dla węzła w scenie, więc na nią staje niewidoczny wzorzec daleko od kamer;
+##   rysować. Wersję wygaszaną silnik robi tylko dla węzła w scenie i dopiero, gdy rysuje jakikolwiek widok 3D. Staje na nią wzorzec we własnym
+##   widoku kolejki, 16 × 16 px z pustym światem (`_show`), więc powstaje i w menu, i pod planszą, która świata jeszcze nie rysuje;
 ## - jeden shader to kilka zadań w puli wątków silnika. Kilka shaderów naraz zajmowało ją całą, a klatka, która też potrzebuje puli, stała
 ##   0,3–4 s. W tle następny rusza więc dopiero, gdy sonda (`Probe`) naliczy dość wolnych wątków (`need`). Pod planszą, dopóki świat się
 ##   buduje, zostaje `spare` wolnych: tej samej puli używają siatki jaskiń i wczytywane modele;
 ## - pula bierze zadania po kolei, bez pierwszeństwa. Nawet gdy plansza tylko czeka, następny shader rusza więc dopiero, gdy poprzednie są
 ##   już w robocie (`_room`): cała załoga naraz ustawiała 60 zadań w kolejce, każdy shader był gotowy po 8–10 s i świat stał bez pracy;
 ## - materiał powstaje dopiero, gdy silnik skończył SPIR-V shadera (`_settle`): wcześniej czekałby na nie główny wątek. Pod planszą z tego
-##   samego powodu najpierw idzie SPIR-V wszystkich shaderów (2–3 s), a potem ich potoki (`_take`). Pomieszane blokowały grę na 18 s.
+##   samego powodu najpierw idzie SPIR-V wszystkich shaderów (2–3 s), a potem ich potoki (`_take`). Pomieszane blokowały grę na 18 s;
+## - o potokach wzorca silnik nie zawiadamia. Są gotowe, gdy od jego narysowania każdy wątek puli był choć raz wolny (`_settled`): pula bierze
+##   zadania po kolei, więc wątek, który ma czas na sondę, skończył to, co wtedy robił. Czekanie, aż wolne będą wszystkie naraz, trwało na nowym
+##   komputerze 8 s dłużej: po pierwszym obrazie świata silnik przez ok. 15 s robi na kilku wątkach „szybsze” wersje potoków.
 
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
@@ -29,7 +33,8 @@ const MIN_THREADS := 8                           ## przy mniejszej puli w tle ro
 const PIPES := 5                                 ## najwięcej potoków jednego shadera
 const CLOSE_MS := 250                            ## tyle zamykanie czeka na pulę, zanim da znać (`close`)
 const STUCK_MS := 45000                          ## tyle bez żadnego gotowego shadera: sterownik stoi i plansza przestaje na niego czekać (`stuck`)
-const FAR := Vector3(0.0, 9000.0, 0.0)           ## tu stoją wzorce: poza zasięgiem kamer i świateł
+const CALM_MS := 8000                            ## tyle spokoju wystarcza wzorcom, gdy ktoś trzyma jeden albo dwa wątki puli na stałe (`_settled`)
+const BEHIND := Vector3(0.0, 0.0, 100.0)         ## tu stoją wzorce: za plecami kamery ich widoku, więc karta nic nie rysuje
 
 enum Stage { WAITING, LOADING, LOADED, BUILDING, SHOWN }      ## czeka · wątek wczytuje shader · wczytany · wątek czeka na potoki · wzorzec stoi
 enum Box { SHADER, MATERIAL, LOOK, PARTS }       ## `box` wpisu: shader z treścią albo materiał standardowy i wygląd, z którego robi go wątek; siatki wzorca
@@ -48,6 +53,7 @@ signal emptied                                   ## wszystko skompilowane
 
 var _items: Array[Dictionary] = []               ## niegotowe, w kolejności kompilacji: {key, fade, stage, urgent, jobs, left} i co: `what`, `shader` albo `make`
 var _samples: Array[Node3D] = []
+var _studio: SubViewport = null                  ## widok, w którym stoją (`_show`); znika z ostatnim zamówieniem
 var _total := 0                                  ## zamówień od ostatniego opróżnienia
 var _t0 := 0                                     ## ms: początek tej partii
 var _urgent := 0                                 ## ile z `hurry` jeszcze nie jest gotowe
@@ -55,7 +61,7 @@ var _urgent_all := 0
 var _urgent_t0 := 0
 var _moved := 0                                  ## ms: kiedy kolejka ostatnio coś skończyła albo dostała pilne zamówienie
 var _batch := 0                                  ## numer partii z `hurry`: robota porzuconej (`let_go`) nie liczy się do postępu następnej
-var _steps := 0                                  ## zrobione i wszystkie roboty załogi dla tej partii (wczytanie i potoki osobno): `progress`
+var _steps := 0                                  ## zrobione i wszystkie roboty dla tej partii (wczytanie i potoki albo wzorzec osobno): `progress`
 var _steps_all := 0
 var _threads := OS.get_processor_count()
 
@@ -73,8 +79,10 @@ var _spirv := Semaphore.new()                    ## wolne miejsca z `SPIRV_AT_ON
 var _door := Mutex.new()                         ## wątki załogi pytają o miejsce w puli po kolei (`_room`)
 
 var _probe: Probe = null                         ## sonda w toku (główny wątek)
-var _calm := 0                                   ## ile sond z rzędu zastało pulę wolną
-var _drawn := -1                                 ## `Engine.get_frames_drawn()`, gdy stanął wzorzec: silnik zleca jego potoki dopiero, gdy rysuje
+var _probe_after := false                        ## … ruszyła, gdy ostatni wzorzec był już narysowany, więc stoi w kolejce puli za jego potokami
+var _rested := {}                                ## wątki puli, które takie sondy zastały wolne, odkąd ten wzorzec stanął
+var _busy_at := 0                                ## ms: kiedy stanął albo kiedy sonda ostatnio zastała zajęte więcej niż dwa wątki
+var _drawn := -1                                 ## `Engine.get_frames_drawn()`, gdy stanął: silnik zleca jego potoki dopiero, gdy rysuje (`_caught_up`)
 
 # ---------------------------------------------------------------- zamówienia
 
@@ -85,8 +93,8 @@ static func feed(list: Array, front := false) -> void:
 	if works():
 		_get_node()._add(_orders(list), front)
 
-## Zamówienie, na które czeka plansza: rusza od razu na całej załodze, także to, co czekało w tle. Wersje wygaszane i węzły z funkcji potrzebują
-## rysowanej sceny, więc idą zwykłą drogą, tylko pierwsze, i `urgent` ich nie liczy.
+## Zamówienie, na które czeka plansza: rusza od razu na całej załodze, także to, co czekało w tle. Wersje wygaszane i węzły z funkcji (wzorce)
+## stają na końcu, gdy załoga rozdała już wszystkie potoki: miejsce w puli zajmuje ten, kto pierwszy, a na resztę czeka budowa świata.
 static func hurry(list: Array) -> void:
 	if works() and not closed:
 		_get_node()._rush(_orders(list))
@@ -99,9 +107,9 @@ static func urgent() -> int:
 static func progress() -> float:
 	return 1.0 if urgent() == 0 else minf(float(_node._steps) / maxi(_node._steps_all, 1), 1.0)
 
-## Klucze zamówień z listy dla `waits`: pilnych (jak w `hurry`: bez wygaszanych i węzłów z funkcji) albo wszystkich (`posed`).
-static func keys(list: Array, posed := false) -> Array:
-	return _orders(list).filter(func(o: Dictionary) -> bool: return posed or not _posed(o)).map(func(o: Dictionary) -> String: return o["key"])
+## Klucze zamówień z listy dla `waits`, bez wzorców: te stają na końcu, a krok budowy świata ma na nie nie czekać.
+static func keys(list: Array) -> Array:
+	return _orders(list).filter(func(o: Dictionary) -> bool: return not _posed(o)).map(func(o: Dictionary) -> String: return o["key"])
 
 ## Czy któreś z zamówień o tych kluczach jeszcze czeka albo się kompiluje.
 static func waits(want: Array) -> bool:
@@ -224,7 +232,7 @@ func _rush(orders: Array[Dictionary]) -> void:
 	var batch: Array[Dictionary] = []
 	for o in orders:
 		var e: Variant = _seen.get(o["key"])
-		if e is Dictionary and not e["urgent"] and not _posed(e):
+		if e is Dictionary and not e["urgent"]:
 			e["urgent"] = true
 			if _urgent == 0:
 				_batch += 1
@@ -234,13 +242,15 @@ func _rush(orders: Array[Dictionary]) -> void:
 				_steps_all = 0
 			_urgent += 1
 			_urgent_all += 1
-			if e["stage"] == Stage.WAITING or e["stage"] == Stage.LOADED:      # wczytywany dostanie potoki w `_collect`
+			_steps_all += int(_posed(e))                      # to, co robi załoga, dolicza `_push`
+			if e["stage"] == Stage.WAITING or e["stage"] == Stage.LOADED and not _posed(e):      # wczytywany dostanie potoki w `_collect`
 				batch.append(e)
 	for e in batch:
 		if e["stage"] == Stage.WAITING:
 			_push(e, false)
 	for e in batch:
-		_push(e, true)
+		if not _posed(e):
+			_push(e, true)
 
 func _drop() -> void:
 	for e in _items.duplicate():
@@ -279,49 +289,75 @@ func _process(_delta: float) -> void:
 	if _items.is_empty():
 		_finish()
 		return
-	if hold or _drawn == Engine.get_frames_drawn() and DisplayServer.get_name() != "headless":
+	if hold and _samples.is_empty() and not _tail():
 		return
 	if _probe != null:
 		if not _probe.done():
 			return
 		var free := _probe.count()
-		_calm = _calm + 1 if free >= _threads - 2 else 0
-		if free >= need(_threads) and _next():
+		if free < _threads - 2:
+			_busy_at = Time.get_ticks_msec()
+		if _probe_after:
+			_rested.merge(_probe._hits)
+			if not _samples.is_empty() and _settled():
+				_clear_samples()
+		if (alone or free >= (spare(_threads) + 2 if _urgent > 0 else need(_threads))) and _next():
 			_probe = null
 			return
 	_probe = Probe.new(_threads)
+	_probe_after = _caught_up()
 
-## Jeden krok naprzód: najpierw potoki tego, co wczytane, potem następny shader na zapas. Fałsz — nie ma nic do zrobienia.
+## Jeden krok naprzód: najpierw potoki tego, co wczytane, potem następny shader na zapas. Pod planszą, która buduje świat (`hold`), tylko wzorce,
+## na które ona czeka. Fałsz — nie ma nic do zrobienia.
 func _next() -> bool:
 	var waiting := {}
 	var ahead := 0
 	var loading := false
-	var posed := true                                 # zostały same wzorce
 	for e in _items:
+		if hold and not e["urgent"]:
+			continue
 		match int(e["stage"]):
 			Stage.LOADED:
-				if _posed(e):
-					_show(e)
-				else:
+				if not _posed(e):
 					_push(e, true)
-				return true
+					return true
+				if _caught_up() and (not e["urgent"] or _tail()):
+					_show(e)
+					return true
 			Stage.LOADING:
 				loading = true
 				ahead += 1
 			Stage.WAITING:
 				if waiting.is_empty():
 					waiting = e
-		posed = posed and e["stage"] == Stage.SHOWN
 	if not waiting.is_empty() and not loading and ahead < AHEAD:
 		_push(waiting, false)
 		return true
-	if posed and _calm >= 5:                          # pula od kilku sond pusta: wzorce też są gotowe; znikają dopiero teraz, bo zwolnienie
-		for s in _samples:                            # w trakcie kompilacji czeka na jej koniec
-			s.queue_free()
-		_samples.clear()
-		for e in _items.duplicate():
-			_done(e)
 	return false
+
+## Czy z pilnych zostały już tylko wzorce: załoga ma w rękach wszystkie swoje roboty.
+func _tail() -> bool:
+	_mx.lock()
+	var taken := _loads.is_empty() and _builds.is_empty()
+	_mx.unlock()
+	return taken and _items.any(func(e: Dictionary) -> bool: return e["urgent"] and e["stage"] == Stage.LOADED)
+
+## Czy ostatni wzorzec jest już narysowany. Zminimalizowane okno nic nie rysuje: następny czeka, a reszta kolejki idzie dalej.
+func _caught_up() -> bool:
+	return _drawn != Engine.get_frames_drawn() or DisplayServer.get_name() == "headless"
+
+## Czy wzorce mają już swoje potoki: każdy wątek puli był od ostatniego z nich choć raz wolny.
+func _settled() -> bool:
+	return _rested.size() >= _threads or Time.get_ticks_msec() - _busy_at > CALM_MS
+
+## Znikają dopiero teraz, bo zwolnienie w trakcie kompilacji czeka na jej koniec.
+func _clear_samples() -> void:
+	for s in _samples:
+		s.queue_free()
+	_samples.clear()
+	for e in _items.duplicate():
+		if e["stage"] == Stage.SHOWN:
+			_done(e)
 
 func _done(e: Dictionary) -> void:
 	_items.erase(e)
@@ -329,24 +365,40 @@ func _done(e: Dictionary) -> void:
 	_moved = Time.get_ticks_msec()
 	if e["urgent"]:
 		_urgent -= 1
+		_steps += int(_posed(e))
 		if _urgent == 0:
 			print("[PIPE-QUEUE] pod planszą %d shaderów, %.1f s" % [_urgent_all, (Time.get_ticks_msec() - _urgent_t0) / 1000.0])
 
 func _finish() -> void:
 	set_process(false)
 	_dismiss()
+	if _studio != null:
+		_studio.queue_free()
+		_studio = null
 	if _total > 0:
 		print("[PIPE-QUEUE] gotowe %d shaderów, %.1f s" % [_total, (Time.get_ticks_msec() - _t0) / 1000.0])
 	_total = 0
 	emptied.emit()
 
+## Wzorzec staje w widoku kolejki, a ten rysuje się raz, z końcem tej klatki: silnik zleca wtedy potoki węzłów, które doszły do scen od ostatniego
+## rysowania 3D.
 func _show(e: Dictionary) -> void:
+	if _studio == null:
+		_studio = SubViewport.new()
+		_studio.name = "Studio"
+		_studio.size = Vector2i(16, 16)
+		_studio.own_world_3d = true
+		_studio.add_child(Camera3D.new())
+		add_child(_studio)
 	var s: Node3D = (e["make"] as Callable).call() if e.has("make") else PipeWarm.sample(_material(e["box"]), e["fade"], _layouts(e))
-	s.position = FAR
-	add_child(s)
+	s.position = BEHIND
+	_studio.add_child(s)
+	_studio.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_samples.append(s)
 	e["stage"] = Stage.SHOWN
 	_drawn = Engine.get_frames_drawn()
+	_rested.clear()
+	_busy_at = Time.get_ticks_msec()
 
 static func _layouts(e: Dictionary) -> Array:
 	return e.get("layouts", [PipeWarm.PLAIN])
@@ -508,7 +560,7 @@ func _collect() -> void:
 				_forget(e)
 				continue
 			e["stage"] = Stage.LOADED
-			if e["urgent"]:
+			if e["urgent"] and not _posed(e):
 				_push(e, true)
 
 ## Załoga bez roboty kończy pracę.

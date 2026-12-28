@@ -39,6 +39,7 @@ static func pause() -> void:
 static func orders(maps: Array) -> Array:
 	var out := []
 	for id: String in maps:
-		out.append_array(PipeBook.list(id))
-		out.append_array(PipeBook.later(id))
+		var rows := PipeBook.list(id)
+		if not rows.is_empty():                           # gra ze źródeł nie ma spisu
+			out.append_array(rows + PipeBook.later(id) + PipeLooks.nodes(id))
 	return out

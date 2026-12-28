@@ -4,8 +4,9 @@ extends SceneTree
 ## Tabela wyglądów czyta się w obie strony (literówka albo inna kolejność przełączników zamawiałaby shader, którego gra nie używa), nic nie jest
 ## zamawiane dwa razy, plansza wstrzymuje pracę w tle, a własne zamówienia dostaje pierwsze i na całej załodze. Spis shaderów map wraca z pliku
 ## taki sam, z układami siatek i w kolejności kompilacji, a wzorzec układu ma takie dane jak prawdziwa siatka. Żaden skrypt gry nie tworzy
-## shadera obok `PipeWarm.shader`. Plansza, która zeszła bez świata albo przeszła na inną mapę, porzuca swoje zamówienia, a załoga robi
-## następne. Zamknięcie gry porzuca resztę.
+## shadera obok `PipeWarm.shader`. Wersje wygaszane stają na końcu, we własnym widoku kolejki, i czekają na wątek, który może jeszcze robić ich
+## potoki. Plansza, która zeszła bez świata albo przeszła na inną mapę, porzuca swoje zamówienia, a załoga robi następne. Zamknięcie gry
+## porzuca resztę.
 ## Czy tabela obejmuje wszystko, co gra pokazuje: `--contacttest`. Cała droga z menu przez planszę do kryjówki i misji: `--aheadtest`.
 
 const FRAMES := 3000                             ## tyle klatek ma kolejka na przerobienie próbnej listy
@@ -44,8 +45,10 @@ func _run() -> void:
 	_jobs(queue)
 	queue.forced = true
 	await _order(queue, warm)
+	await _settling(queue)
 	queue.dry = true
 	await _rush(queue)
+	await _last(queue)
 	await _letting_go(queue)
 	await _closing(queue)
 	print("[PIPE-QUEUE-TEST] %s" % ("PASS" if _fail == 0 else "FAIL (%d)" % _fail))
@@ -229,7 +232,7 @@ func _book(book: GDScript, warm: GDScript) -> void:
 	_check(b.save(path) == OK and c.read(path) and c.rows("a") == rows and c.rows("b") == [[long, false]], "spis wraca z pliku taki sam")
 	_check(c.rows("a", true) == [["std rim_enabled=1", false], ["std rim_enabled=1", true]] and c.rows("b", true).is_empty() and c.rows("obca").is_empty(), "osobno to, co przyjdzie po planszy")
 	book._shared = c
-	_check(book.later("a") == [["std rim_enabled=1", false]] and book.later("a", true) == c.rows("a", true), "wygaszane dopiero pod planszą, w menu nie")
+	_check(book.later("a") == c.rows("a", true), "na później także wersje wygaszane")
 	book._shared = null
 	var colour: int = warm.PLAIN + Mesh.ARRAY_FORMAT_COLOR * 8
 	b.add("a", short, false, "bryła", false, warm.PLAIN)
@@ -331,26 +334,56 @@ func _order(queue: GDScript, warm: GDScript) -> void:
 	var done := [false]
 	queue._node.emptied.connect(func() -> void: done[0] = true, CONNECT_ONE_SHOT)
 	queue.hold = false
-	var most := 0
-	var faces := {}
+	var stood := {}                               # wzorce, które stały: id → ile powierzchni (napis: 0)
+	var apart := true
 	var n := 0
 	while not done[0] and n < FRAMES:
 		n += 1
-		most = maxi(most, queue._node.get_child_count())
-		for s in queue._node.get_children():
-			if s is MeshInstance3D:
-				faces[s.mesh.get_surface_count()] = true
+		for s: Node3D in queue._node._samples:
+			stood[s.get_instance_id()] = (s as MeshInstance3D).mesh.get_surface_count() if s is MeshInstance3D else 0
+			apart = apart and s.get_world_3d() != root.find_world_3d() and s.get_viewport().get_camera_3d() != null
 		await process_frame
 	await process_frame
 	_check(done[0] and queue.left() == 0 and queue.done(list), "lista przerobiona po %d klatkach" % n)
-	_check(most == 3 and queue._node.get_child_count() == 0, "wzorce tylko dla wygaszanych i napisów, na końcu znikają (%d)" % most)
-	_check(faces.size() == 2 and faces.has(1) and faces.has(2), "wzorzec ma tyle powierzchni, ile układów w zamówieniu %s" % str(faces.keys()))
+	_check(stood.size() == 3 and queue._node.get_child_count() == 0, "wzorce tylko dla wygaszanych i napisów, na końcu znikają (%d)" % stood.size())
+	_check(apart and not stood.is_empty(), "stoją we własnym widoku kolejki, z kamerą i osobnym światem")
+	_check(stood.values().has(0) and stood.values().has(1) and stood.values().has(2), "wzorzec ma tyle powierzchni, ile układów w zamówieniu %s" % str(stood.values()))
 	_check(warm.kept("std rim_enabled=1") != null and warm.made(code) != null, "gotowe shadery zostają w pamięci gry")
 
 static func _label() -> Label3D:
 	var l := Label3D.new()
 	l.text = "87"
 	return l
+
+## Wątek zajęty, odkąd stanął wzorzec, może właśnie robić jego potok: wzorzec czeka na każdy, choćby reszta puli stała wolna.
+func _settling(queue: GDScript) -> void:
+	var go := Semaphore.new()
+	var busy := WorkerThreadPool.add_task(go.wait, true, "zajęty wątek")
+	var look := ["std rim_enabled=1 refraction_enabled=1", true]
+	queue.hold = true
+	queue.hurry([look])
+	_check(queue.urgent() == 1, "wygaszany zamówiony pod planszą też jest pilny (%d)" % queue.urgent())
+	for i in 60:
+		await process_frame
+	_check(queue.urgent() == 1 and queue._node._samples.size() == 1, "przy jednym zajętym wątku wzorzec stoi dalej")
+	go.post()
+	WorkerThreadPool.wait_for_task_completion(busy)
+	await _until(func() -> bool: return queue.urgent() == 0)
+	_check(queue.done([look]) and queue._node._samples.is_empty(), "a gdy ten skończył, jest gotowy")
+	if OS.get_processor_count() > 2:                 # dwa wątki z dwóch to cała pula
+		busy = WorkerThreadPool.add_task(go.wait, true, "wątek zajęty na stałe")
+		look = ["std rim_enabled=1 refraction_enabled=1 emission_enabled=1", true]
+		queue.hurry([look])
+		await _until(func() -> bool: return queue._node._samples.size() == 1)
+		for i in 10:
+			await process_frame
+		queue._node._busy_at -= queue.CALM_MS
+		await _until(func() -> bool: return queue.urgent() == 0)
+		_check(queue.done([look]), "ktoś trzyma wątek na stałe: po %d s spokoju na pozostałych wzorzec nie czeka dalej" % (queue.CALM_MS / 1000))
+		go.post()
+		WorkerThreadPool.wait_for_task_completion(busy)
+	queue.hold = false
+	await _until_empty(queue)
 
 # ---------------------------------------------------------------- zamówienia planszy (prawdziwe wątki, które nic nie kompilują)
 
@@ -364,8 +397,9 @@ func _rush(queue: GDScript) -> void:
 		await process_frame
 	_check(queue.left() == 7 and queue._node._crew.is_empty(), "praca w tle czeka na zejście planszy")
 	var batch := _codes(3, 40)
-	queue.hurry(batch + [["std rim_enabled=1 emission_enabled=1", true]])
-	_check(queue.urgent() == 37 and not queue.done(batch) and queue.progress() < 0.5, "pilne: co czekało w tle i nowe, bez wygaszanych (%d)" % queue.urgent())
+	var faded := ["std rim_enabled=1 emission_enabled=1", true]
+	queue.hurry(batch + [faded])
+	_check(queue.urgent() == 38 and not queue.done(batch) and queue.progress() < 0.5, "pilne: co czekało w tle i nowe, razem z wygaszanym (%d)" % queue.urgent())
 	var part: Array = queue.keys(batch.slice(0, 2) + [["std rim_enabled=1 emission_enabled=1", true], _label])
 	_check(part.size() == 2 and queue.waits(part) and not queue.waits([]), "krok wczytywania czeka na swoje pilne, bez wygaszanych i napisów (%d)" % part.size())
 	queue._node._moved = Time.get_ticks_msec() - queue.STUCK_MS - 1
@@ -380,10 +414,10 @@ func _rush(queue: GDScript) -> void:
 		back = back or queue.progress() < p
 		p = queue.progress()
 		await process_frame
-	_check(queue.urgent() == 0 and queue.done(batch) and queue.progress() == 1.0, "zamówienie planszy gotowe po %d klatkach, wątków %d" % [n, crew])
+	_check(queue.urgent() == 0 and queue.done(batch + [faded]) and queue.progress() == 1.0, "zamówienie planszy gotowe po %d klatkach, wątków %d" % [n, crew])
 	_check(not queue.waits(part) and not queue.stuck(), "krok ma swoje shadery, a kolejka ruszyła")
 	_check(crew == mini(37, queue.crew_max(OS.get_processor_count())) and not back, "na całej załodze, a postęp się nie cofa")
-	_check(queue.left() == 5 and not queue.done(_codes(0, 6)), "reszta z tła nadal czeka: %d" % queue.left())
+	_check(queue.left() == 4 and not queue.done(_codes(0, 6)), "reszta z tła nadal czeka: %d" % queue.left())
 	queue.hurry(batch)
 	_check(queue.urgent() == 0, "gotowych nie robi drugi raz")
 	queue.hold = false
@@ -418,6 +452,30 @@ func _rush(queue: GDScript) -> void:
 	queue.hold = false
 	await _until_empty(queue)
 
+## Wzorce stają pod planszą dopiero, gdy załoga rozdała już wszystkie potoki: na tamte czeka budowa świata, na wzorce nikt przed jej końcem.
+func _last(queue: GDScript) -> void:
+	var open := [false]
+	queue.gate = func(_box: Array, build: bool) -> bool: return not build or open[0]
+	var most: int = queue.crew_max(OS.get_processor_count())
+	var some := _codes(400, 400 + most + 5)
+	var look := ["std rim_enabled=1 clearcoat_enabled=1 refraction_enabled=1", true]
+	queue.hold = true
+	queue.alone = true
+	queue.hurry([look] + some)
+	await _until(func() -> bool: return queue._node._builds.size() == 5)      # tyle potoków czeka na wątek załogi
+	for i in 20:
+		await process_frame
+	_check(queue.urgent() == some.size() + 1 and queue._node._samples.is_empty(), "wygaszany stoi za potokami, których załoga jeszcze nie wzięła")
+	open[0] = true
+	await _until(func() -> bool: return not queue._node._samples.is_empty())
+	_check(queue.urgent() > 0 and queue._node._samples.size() == 1 and queue._node._builds.is_empty(), "a potem staje pod tą samą planszą")
+	await _until(func() -> bool: return queue.urgent() == 0)
+	_check(queue.done(some + [look]) and queue.progress() == 1.0, "i razem z nim kończy się całe zamówienie")
+	queue.gate = Callable()
+	queue.hold = false
+	queue.alone = false
+	await _until_empty(queue)
+
 ## Plansza zeszła bez świata, sesja się skończyła albo pod tą samą planszą wczytuje się już inna mapa.
 func _letting_go(queue: GDScript) -> void:
 	var open := {"spirv": true, "potoki": false}          # co wątki mogą teraz skończyć
@@ -428,8 +486,8 @@ func _letting_go(queue: GDScript) -> void:
 	queue.hold = true
 	queue.alone = true
 	queue.hurry(a + [["std rim_enabled=1 emission_enabled=1 clearcoat_enabled=1", true]])
-	await _until(func() -> bool: return queue._node._builds.size() == a.size() - most and queue._node._steps == a.size())      # wszystkie SPIR-V, załoga stoi na potokach
-	_check(queue.urgent() == a.size() and absf(queue.progress() - 0.5) < 0.01, "przed porzuceniem: SPIR-V zrobione, na potoki czeka %d, postęp %.2f" % [queue.urgent(), queue.progress()])
+	await _until(func() -> bool: return queue._node._builds.size() == a.size() - most and queue._node._steps == a.size() + 1)      # wszystkie SPIR-V, załoga stoi na potokach
+	_check(queue.urgent() == a.size() + 1 and absf(queue.progress() - 0.5) < 0.01, "przed porzuceniem: SPIR-V zrobione, na potoki czeka %d, postęp %.2f" % [queue.urgent(), queue.progress()])
 	queue.let_go()
 	var going: int = queue.left()
 	_check(queue.urgent() == 0 and queue.progress() == 1.0 and not queue.hold and not queue.alone and going == most and not queue.ordered(a[-1], false),

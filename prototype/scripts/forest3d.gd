@@ -523,6 +523,9 @@ static func hill_mesh(hl: Dictionary, front: bool, gy: Callable) -> ArrayMesh:
 	return mesh
 
 static func build_forest(parent: Node3D, rows: Array) -> void:
+	var ft := forest_terrain(rows)
+	if ft.is_empty():
+		return
 	var nrows := rows.size()
 	var cols: int = (rows[0] as String).length() if nrows > 0 else 0
 	var rng := RandomNumberGenerator.new()
@@ -536,16 +539,15 @@ static func build_forest(parent: Node3D, rows: Array) -> void:
 	# Bez martwych pni i brzóz (1.7.545): gołe, jasne pnie między koronami (srebrzyste drewno, biała kora brzozy z liśćmi niewidocznymi nocą)
 	# czytały się w grze jak „badyle”.
 	var trees := {}                                       # model → [[Transform3D, Color], …]
-	for tk in FOREST_MODELS:
+	for tk in FOREST_MODELS:                              # po kolei: z zimnego dysku wszystkie naraz wczytywały się 1,9 s w jednej klatce
 		trees[tk] = []
+		Level3D.model_mesh(tk)
+		await LoadSlice.breath()
 	var have_spruce := not Level3D.model_mesh("tree_spruce_a").is_empty() and not Level3D.model_mesh("tree_spruce_b").is_empty() and not Level3D.model_mesh("tree_spruce_c").is_empty()
 	var have_pine := not Level3D.model_mesh("tree_pine_a").is_empty() and not Level3D.model_mesh("tree_pine_b").is_empty() and not Level3D.model_mesh("tree_pine_c").is_empty()
 	var have_young := not Level3D.model_mesh("tree_spruce_young_a").is_empty() and not Level3D.model_mesh("tree_spruce_young_b").is_empty() 			and not Level3D.model_mesh("tree_spruce_young_c").is_empty()
 	var yrng := RandomNumberGenerator.new()               # osobne losowanie: podrost nie przesuwa reszty lasu
 	yrng.seed = 0x5A9
-	var ft := forest_terrain(rows)
-	if ft.is_empty():
-		return
 	set_hills(rows)
 	var first := parent.get_child_count()
 	_wind_cards.clear()

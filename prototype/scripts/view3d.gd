@@ -257,10 +257,10 @@ var _load_tick := 0                     ## Time.get_ticks_usec() poprzedniej kla
 ## plansza przed zmianą mapy (`pre_curtain`, host) albo mapa od serwera (`want_world`, klient). Bez planszy (zrzuty, pomiary, narzędzia
 ## `-s`) i w sesji (widok włączony w trakcie gry) świat buduje się od razu, jak dawniej.
 var _hold := false
-## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki kolejka nie zrobi
-## jego shaderów (bez spisu: dopóki nie stanie cały). Rysowany czeka w każdej klatce na shadery wszystkiego, co właśnie doszło; nierysowany
-## zostawia je wątkom w tle. Rysowanie wraca od razu po kolejce, bo pierwszy obraz świata też kosztuje (niebo, tonowanie, układy siatek, szybsze
-## wersje potoków w tle): im mniej wtedy stoi, tym krótsza ta klatka, a reszta dochodzi po trochu. Na gotowej karcie nic nie daje
+## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki nie stoi cały,
+## a kolejka nie zrobi wszystkich shaderów. Rysowany czeka w każdej klatce na shadery tego, co właśnie doszło; nierysowany zostawia je wątkom
+## w tle. Pierwszy obraz świata zleca też silnikowi „szybsze” wersje potoków, ok. 15 s pracy, za którą w tej samej kolejce puli stoi wczytywanie
+## modeli: gdy przychodził przed końcem budowy, plansza czekała na nie o tyle dłużej (pomiar 2026-12-28). Na gotowej karcie nic nie daje
 ## (0,1–0,9 s dłużej), więc tylko wtedy, gdy plansza mówi o przygotowaniu karty.
 var _blind := false
 var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_curtain` ("" = dowolna zmiana mapy)
@@ -273,7 +273,7 @@ const STEP_W := {"level": 28.0, "front": 28.0, "rock": 19.0, "niches": 5.0, "ste
 const STEP_MIN := 0.3
 const PROG_BUILD := Vector2(0.03, 0.6)
 const PROG_WARM := 0.97
-const PROG_LATER := 0.99                 ## … a czekanie na shadery, które gra pokaże później (`_queue_wait`), do tego; 1,0 to już sygnał
+const PROG_LATER := 0.99                 ## … a czekanie na shadery, których brakło w spisie (`_feed_later`), do tego; 1,0 to już sygnał
 const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 37 z 41 s, a po 30 s w menu 8 z 20 s
 var _load_f := 0.0                       ## postęp samej budowy (`_load_progress`)
 var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
@@ -292,15 +292,13 @@ var _warm_stage := -1
 var _made := 0                           ## etap: modele zbudowane w tej klatce …
 var _left := 0                           ## … i te, które czekają na następną
 var _made_sum := 0                       ## zbudowane od początku etapu
-## Shadery świata (pipe_book.gd) kompiluje kolejka (pipe_queue.gd) równolegle z budową, a plansza czeka, aż skończy. Te, które gra pokaże dopiero
-## później (pipe_looks.gd), dostaje zaraz potem (`_feed_later`). Plansza pierwszego uruchomienia czeka także na nie (`_queue_wait`: na co):
-## kompilowane już w grze przez pierwsze 4 s misji zostawiały 25–33 kl./s. Na gotowej karcie to ułamek sekundy w tle.
-var _queue_fed := true                   ## … i jeszcze raz, gdy świat stoi: to już zrobione
-var _queue_wait: Array = []
+## Shadery świata (pipe_book.gd) kompiluje kolejka (pipe_queue.gd) równolegle z budową, a plansza czeka, aż skończy. Razem z nimi idą te, które gra
+## pokaże dopiero później (pipe_looks.gd). Kompilowane już w grze zostawiały na nowym komputerze 25–33 kl./s przez pierwsze 4 s misji, a na gotowej
+## karcie szły po jednym przez jej pierwsze 3 s.
+var _queue_fed := true                   ## świat stoi i kolejka dostała też to, czego brakło w spisie (`_feed_later`)
 var _book: Array = []                    ## shadery tej mapy: idą do kolejki, gdy karta narysuje już planszę (`_book_frame`), która potrzebuje własnych
 var _book_map := ""                      ## … której: plansza przechodzi czasem od razu na następną
 var _book_frame := 0
-var _booked := false                     ## ta mapa jest w spisie
 ## Krok wczytywania, który właśnie powstaje („env”, „level” … „flash_shade”, „warm0”, „warm0:wolek” … „warm4”, „late:cma”): według niego układa
 ## się spis (pipe_book_make.gd). Na nowym komputerze każdy krok czeka na swoje shadery (`_step_ready`). Świat, który je wyprzedzał, sam zlecał
 ## je silnikowi, setki zadań naraz, a fizyka gry stała w kolejce do tej samej puli wątków: klatki pod planszą trwały do 13 s.
@@ -755,7 +753,7 @@ static var stat_screen := 0              ## dev (--perf): z nich w kadrze
 
 func _process(delta: float) -> void:
 	LoadSlice.wake()
-	PipeQueue.hold = curtain_up() and not _queue_fed and (_blind or not _load_first)
+	PipeQueue.hold = curtain_up() and not _queue_fed
 	if not _book.is_empty() and (Engine.get_frames_drawn() > _book_frame or not DisplayServer.window_can_draw()):      # zminimalizowane okno i headless nic nie rysują
 		PipeQueue.hurry(_book)
 		_book = []
@@ -1004,10 +1002,11 @@ func _tick(delta: float) -> void:
 		_stage_end()
 
 ## `_atlas_warm` znika po ATLAS_WARM_FRAMES klatkach, w których kamera świata ma już środowisko (mgła powstała przy istniejącym atlasie).
+## Liczą się tylko klatki, w których świat się rysuje: pod planszą pierwszego uruchomienia światło znikało, zanim karta je zobaczyła.
 func _atlas_warm_sync() -> void:
 	if _atlas_warm == null:
 		return
-	if _cam_a.environment != null:
+	if _cam_a.environment != null and not _blind:
 		_atlas_warm_frames += 1
 	if _atlas_warm_frames >= ATLAS_WARM_FRAMES:
 		_atlas_warm.queue_free()
@@ -1325,16 +1324,15 @@ func _show_curtain(key: String) -> void:
 	if map_id != _book_map:
 		PipeQueue.let_go()                                # druga zmiana mapy pod tą samą planszą: na shadery tamtej nikt już nie czeka
 	_book_map = map_id
-	_queue_wait = []
-	_book = PipeBook.list(map_id) if PipeQueue.works() else []      # tryb zgodności: kolejka nic nie zrobi, świat ma się pokazać dopiero cały
-	_booked = not _book.is_empty()
 	_book_frame = Engine.get_frames_drawn()
 	_queue_fed = false
 	_step_keys = {}
-	if PipeQueue.done(_book):
+	var all := PipeAhead.orders([map_id])
+	if PipeQueue.done(all):
 		GfxReady.done(map_id)                             # kolejka zdążyła w menu: bez „pierwszego uruchomienia”
 	var info := LoadCurtain.info_for(map_id if map_id != "" else String(_level.get("map_id")), _level, get_parent())
 	var first := GfxReady.state(String(info["map"])) != GfxReady.State.READY
+	_book = all if PipeQueue.works() else []              # tryb zgodności: kolejka nic nie zrobi
 	if first and not _hold:
 		_set_blind(true)
 	if _curtain.is_up():
@@ -1529,7 +1527,7 @@ func _tick_curtain(delta: float) -> void:
 	var up := curtain_up()
 	var built: bool = up and _geo_key == _curtain_key and not (_building or _warm_stage >= 0 or rubble3d._warm_next_kind() or not _guns_ready)
 	var alone := up and not _hosts_others()
-	var waits := alone and (_blind or not _queue_wait.is_empty())
+	var waits := alone and _blind
 	var solo := NoiseMgr.has_network() and multiplayer.is_server()
 	_step_waits = _step_waits and up
 	_cap_physics(alone)
@@ -1541,24 +1539,20 @@ func _tick_curtain(delta: float) -> void:
 	if not up:
 		LoadSlice.stop()                                  # w grze nic się nie odkłada na następną klatkę
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
-	var compiled := PipeQueue.urgent() == 0 and _book.is_empty()
-	if _blind and _curtain_key != PRE_CURTAIN_KEY and (compiled and _booked or built and (compiled or PipeQueue.stuck())):
-		_set_blind(false)
-		_feed_later()
-		return                                            # ta klatka rysuje pierwszy obraz świata, dopiero po niej „SYGNAŁ” i zejście
 	if not built:
 		return
-	if _queue_wait.is_empty() and not compiled and not PipeQueue.stuck():      # klatka rysowanego świata czekałaby na wszystko, czego kolejka jeszcze nie zrobiła
-		_load_progress(PROG_WARM)
-		return
-	if not _queue_fed:
+	if not _queue_fed and (PipeQueue.urgent() == 0 and _book.is_empty() or PipeQueue.stuck()):
 		_queue_fed = true
 		_feed_later()
-	if not _queue_wait.is_empty():
-		if PipeQueue.waits(_queue_wait) and not PipeQueue.stuck():
+	if PipeQueue.urgent() + _book.size() > 0 and not PipeQueue.stuck():      # klatka rysowanego świata czekałaby na wszystko, czego kolejka jeszcze nie zrobiła
+		if _queue_fed:
 			_curtain.set_progress(lerpf(PROG_WARM, PROG_LATER, PipeQueue.progress()))
-			return
-		_queue_wait = []
+		else:
+			_load_progress(PROG_WARM)
+		return
+	if _blind:
+		_set_blind(false)
+		return                                            # ta klatka rysuje pierwszy obraz świata, dopiero po niej „SYGNAŁ” i zejście
 	_curtain.set_progress(1.0)                            # świat stoi, modele weszły: sygnał złapany, plansza trzyma CURTAIN_HOLD
 	_curtain_frames -= 1
 	_curtain_left -= minf(delta, 0.05)
@@ -1572,12 +1566,12 @@ func _tick_curtain(delta: float) -> void:
 			if a.begins_with("--loadshot="):
 				_load_shot(a.substr("--loadshot=".length()))
 
-## Zamówienia na później: ze spisu, bo część z nich (podłoże pierwszego planu) powstaje dopiero razem ze światem, i te z pipe_looks.gd.
+## Zamówienia na później, których plansza jeszcze nie zrobiła, bo brakło ich w spisie (gra ze źródeł nie ma go wcale). Na nowym komputerze ona też
+## na nie czeka.
 func _feed_later() -> void:
-	var later := PipeBook.later(_curtain_key.get_slice(":", 0), true) + PipeLooks.after_curtain(_level)
-	if _load_first and curtain_up() and not PipeQueue.stuck():
+	var later := PipeBook.later(_curtain_key.get_slice(":", 0)) + PipeLooks.after_curtain(_level)
+	if _blind and curtain_up() and not PipeQueue.stuck():
 		PipeQueue.hurry(later)
-		_queue_wait = PipeQueue.keys(later, true)
 	else:
 		PipeQueue.feed(later, true)
 
@@ -2079,7 +2073,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 					bank.position = Level3D.px_to_m(Vector2(34.5 * 16.0, 19.0 * 16.0 - 20.0)) + Vector3(0, 0, -2.0)
 					root.add_child(bank)],
 			["streams", func() -> void: Liquid3D.build_streams(root, rows_bg)],
-			["forest", func() -> void: Forest3D.build_forest(root, rows_bg)],
+			["forest", func() -> void: await Forest3D.build_forest(root, rows_bg)],
 			["canopy_haze", func() -> void: Atmos3D.build_canopy_haze(root, rows_bg)],
 			["backdrop", func() -> void: Backdrop3D.build(root, rows_bg, _level.get("backdrop") if _level.get("backdrop") != null else [])],
 			["ground_fog", func() -> void: Atmos3D.build_ground_fog(root, rows_bg)],

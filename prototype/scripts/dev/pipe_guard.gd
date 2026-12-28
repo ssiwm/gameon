@@ -117,7 +117,7 @@ func _check(n: Node, under: bool) -> void:
 			_seen("mgła " + _look(fm, under, n), fm, false, n, under)
 		return
 	if n is Label3D or n is Sprite3D:
-		_seen(_label(n), null, false, n, under or n.get_parent() == PipeQueue._node)
+		_seen(_label(n), null, false, n, under or is_instance_valid(PipeQueue._node) and PipeQueue._node.is_ancestor_of(n))
 		return
 	for m in PipeWarm.materials(n):
 		_seen(_look(m, under, n), m, (n as GeometryInstance3D).transparency > 0.0, n, under)
