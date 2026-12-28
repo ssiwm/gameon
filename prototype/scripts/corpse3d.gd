@@ -355,7 +355,7 @@ func _lay_braid() -> void:
 ## Poza z klipu upadku gracza w chwili `t` (od zresetowanej pozy).
 func _down_at(t: float) -> void:
 	if not _down_of.has(model_path):
-		_down_of[model_path] = CharClips.clip("down", _sk)
+		_down_of[model_path] = CharClips.clip(String(_spec["lie_clip"]), _sk)
 	var anim: Animation = _down_of[model_path]
 	if anim == null:
 		return

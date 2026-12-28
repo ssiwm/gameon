@@ -18,7 +18,7 @@ const BAKE := "godot --headless --path prototype -s tools/bake_model_data.gd"
 ## Pola SPEC, od których zależą dane; reszta (chód, światło, dźwięk) nie unieważnia pliku. Nowe pole czytane przy liczeniu danych dopisz tutaj.
 ## „pack” to wymiary stroju gracza (char3d.gd PACK_FIT).
 const SPEC_KEYS := ["model", "fit", "fit_mesh", "scale", "human", "quad", "crawler", "body_motion", "deform", "rig", "hull", "tail", "grip", "duck", "chain_uv",
-	"eye_bone", "eye_off", "death_floor", "pack"]
+	"eye_bone", "eye_off", "death_floor", "hears", "lie_clip", "pack"]
 const WOUND_KEYS := ["plates", "flexed", "skinned", "step", "skip", "skip_ball", "face", "spare", "apart"]
 ## Tablice siatki w danych ran: do pliku nie idą, bo zajmują kilka razy więcej niż reszta, a z siatki to jeden odczyt (enemy3d.gd `_wound_data`).
 const MESH_KEYS := ["rest", "uv", "bones", "weights", "tri_idx", "ats"]
@@ -160,16 +160,19 @@ static func print_of(model: String, node: Node, sk: Skeleton3D, spec: Dictionary
 		part["blade"] = [spec["death_blade"].get("surface"), (spec["death_blade"] as Dictionary).has("rest_lean")]
 	var tables := {}
 	var sums := {}
+	var files := [CharClips.FLAT_REF]                         # klipy, z których są dane; samo odniesienie stóp niczego nie daje
+	if spec.has("lie_clip"):
+		files.append(spec["lie_clip"])
 	for set_name: String in clips:
 		tables[set_name] = CharClips.SETS[set_name]
+		files += (tables[set_name] as Dictionary).values().map(func(c: Dictionary) -> String: return c["file"])
 	if OS.has_feature("editor"):
 		sums[model] = _source_sum(model)
 		if spec.has("hull"):                                 # otoczka z osobnego pliku tekstowego (Rzeźnik); końce wierszy zależą od systemu
 			sums[spec["hull"]] = FileAccess.get_file_as_string(spec["hull"]).replace("\r\n", "\n").md5_text()
-		for set_name: String in clips:
-			for file: String in [CharClips.FLAT_REF] + (tables[set_name] as Dictionary).values().map(func(c: Dictionary) -> String: return c["file"]):
-				if not sums.has(CharClips.DIR + file + ".glb"):
-					sums[CharClips.DIR + file + ".glb"] = _source_sum(CharClips.DIR + file + ".glb")
+		for file: String in (files if files.size() > 1 else []):
+			if not sums.has(CharClips.DIR + file + ".glb"):
+				sums[CharClips.DIR + file + ".glb"] = _source_sum(CharClips.DIR + file + ".glb")
 	return {"siatki": meshes, "kości": names, "rodzice i wiązania": links, "spoczynek": poses, "obrysy": boxes, "SPEC": part, "klipy": tables, "pliki": sums}
 
 ## Suma md5 pliku źródłowego zapisana przy imporcie; w zbudowanej grze jej nie ma.

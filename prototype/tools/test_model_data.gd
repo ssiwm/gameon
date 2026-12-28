@@ -11,6 +11,7 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
+const CharClips := preload("res://scripts/char_clips.gd")
 const PROBE := "stalker"                         ## model do prób odrzucania i wczytywania w tle
 const DIRS := ["res://art/enemy3d", "res://art/char3d", "res://art/char3d/mpfb"]
 
@@ -58,12 +59,19 @@ func _strays(all: Array) -> void:
 func _model(target: Array) -> void:
 	var name := Bake.name_of(target)
 	var file := ModelData.file_of(target[0], target[1])
+	if target[1] != "player":                              # pusta pamięć klipów pokaże, z których są dane; gracz bierze całą tabelę, która jest w odcisku
+		CharClips._src.clear()
+		CharClips._flat.clear()
 	var made := Bake.take(root, target)
 	if made.is_empty():
 		_check(false, "%s: model się nie zbudował" % name)
 		return
+	var alien := CharClips._src.keys().filter(func(f: String) -> bool: return not (made["print"]["pliki"] as Dictionary).has(CharClips.DIR + f + ".glb"))
+	_check(target[1] == "player" or alien.is_empty(), "%s: odcisk zna pliki klipów, z których są dane %s" % [name, alien])
 	var full := _memory()
 	Bake.forget()
+	if target[1] == "" or target[1] == "mimik" and target[0] == Enemy3D.model_file("mimik"):      # SPEC jest jeden na rodzaj, wspólny dla strojów Mimika
+		_narrow(name, target, made)
 	var was := ModelData.read(file)
 	_os = was.get("os", OS.get_name())
 	var why := Bake.compare(was, made)
@@ -100,6 +108,43 @@ func _from_file(name: String, target: Array, full: Dictionary) -> void:
 			bad.append("otoczka bez zwartych tablic")
 	var seen := ModelData._seen.values()
 	_check(seen == [""] and bad.is_empty(), "%s: model z pliku ma te same dane %s%s" % [name, "pliku nie czytał" if seen.is_empty() else str(seen), bad])
+## Wróg, któremu ze SPEC zostały tylko pola z odcisku. Każde inne może się zmienić bez nowego wypieku, więc danych zmieniać nie może.
+class Narrow extends "res://scripts/enemy3d.gd":
+	func _open_pins() -> void:
+		var cut := {}
+		for key: String in _spec:
+			if key in ModelData.SPEC_KEYS or key == "death_blade":
+				cut[key] = _spec[key]
+			elif key == "wounds":
+				cut[key] = {}
+				for part: String in _spec[key]:
+					if part in ModelData.WOUND_KEYS:
+						cut[key][part] = _spec[key][part]
+		_spec = cut
+		super()
+
+	func _prepare_materials(veiled: bool) -> void:
+		if data_role(kind) != "":                          # shader wroga bez pól wyglądu się nie skompiluje, a danych nie liczy; u postaci zaznacza też, że to człowiek
+			super(veiled)
+
+func _narrow(name: String, target: Array, made: Dictionary) -> void:
+	_os = OS.get_name()
+	ModelData.on = false
+	var e := Narrow.new()
+	e.model_path = target[0] if target[1] != "" else ""
+	e.setup(target[2], Enemy3D.veiled_kind(target[2]))
+	ModelData.on = true
+	var got := {}
+	for row: Array in ModelData.rows_of(ModelData.caches(e.skin_caches())):
+		got["%s[%s]" % [row[0], row[1]]] = row[2]
+	e.free()
+	Bake.forget()
+	var bad := []                                          # czego przycięty nie liczy (pysk, klipy chodu), o to nikt go nie zapytał; różnić się nie może nic
+	for row: Array in made["rows"]:
+		var key := "%s[%s]" % [row[0], row[1]]
+		if got.has(key) and not _alike(got[key], row[2]):
+			bad.append(key)
+	_check(bad.is_empty() and not got.is_empty(), "%s: pola SPEC spoza odcisku nie zmieniają danych %s" % [name, bad])
 
 ## Wszystkie pamięci danych; same słowniki, bo `forget` je czyści, a wartości zostają.
 func _memory() -> Dictionary:

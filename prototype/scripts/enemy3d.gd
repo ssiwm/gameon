@@ -3445,6 +3445,7 @@ var _chips := Vector3.ZERO                 ## przesunięcie bioder z klipu wzgl�
 ## poza leżenia wypiekana raz przy budowie. Mimik udający zwłoki (M5) używa tej samej pozy i materiału.
 const PROP_SPEC := {
 	"corpse": {"no_heed": true, "model": "res://art/char3d/mpfb/male_scav.glb", "fit": ["height", 22.0], "fit_mesh": "body", "frame_h": 28.0, "cycle": 0.8, "human": true, "scale": 1.0,
+		"lie_clip": "down",                   # klip upadku gracza: jego koniec to poza leżenia (corpse3d.gd)
 		"prof": {"lean": 3.0, "lean_walk": 7.0, "hy": 0.21, "hz": 0.80, "stride": 0.24, "sleep_lean": 3.0}},
 }
 
