@@ -206,19 +206,18 @@ func _wrong_file(target: Array) -> void:
 	var made := Bake.take(root, target)
 	var full := _memory()
 	_os = OS.get_name()                                    # oba egzemplarze liczy ten sam komputer
-	for what: String in ["inny model", "stary zapis", "brak pliku"]:
+	for what: String in ["inny model", "stary zapis", "uszkodzony", "brak pliku"]:
 		Bake.forget()
-		var res := Resource.new()
+		var other: Dictionary = made["print"].duplicate(true)      # stary i uszkodzony są od tego modelu, więc sam odcisk ich nie zatrzyma
 		if what == "inny model":
-			var other: Dictionary = made["print"].duplicate(true)
 			other["siatki"][0][2] += 1
-			res.set_meta("format", ModelData.FORMAT)
-			res.set_meta("os", OS.get_name())
-			res.set_meta("print", var_to_bytes(other))
-			res.set_meta("rows", var_to_bytes([["soles", full["soles"].keys()[0], ["nie ten model"]]]))
-			res.set_meta("things", [])
-		elif what == "stary zapis":
-			res.set_meta("format", ModelData.FORMAT - 1)
+		var rows := var_to_bytes([["soles", full["soles"].keys()[0], ["nie ten model"]]])
+		var res := Resource.new()
+		res.set_meta("format", ModelData.FORMAT - int(what == "stary zapis"))
+		res.set_meta("os", OS.get_name())
+		res.set_meta("print", var_to_bytes(other))
+		res.set_meta("rows", rows if what != "uszkodzony" else rows.slice(0, rows.size() / 2))
+		res.set_meta("things", [])
 		var job := ModelData.Decode.new(res if what != "brak pliku" else null)
 		job.run()
 		ModelData._held[file] = job                   # tak samo podaje plik wątek
@@ -229,6 +228,14 @@ func _wrong_file(target: Array) -> void:
 			"%s: gra liczy z siatki (%s)" % [what, ModelData._seen.get(file, "przyjęty")])
 
 # ---------------------------------------------------------------- wczytywanie w tle
+
+## Rozpakowanie, które wątek kończy dopiero na znak.
+class Slow extends ModelData.Decode:
+	var go := Semaphore.new()
+
+	func run() -> void:
+		go.wait()
+		super()
 
 func _threads(target: Array) -> void:
 	var file := ModelData.file_of(target[0], target[1])
@@ -259,9 +266,22 @@ func _threads(target: Array) -> void:
 	ResourceSaver.save(Resource.new(), broken)
 	_check(load(broken) != null, "po nieudanym wczytaniu w tle zwykły `load` czyta plik jeszcze raz")
 	DirAccess.remove_absolute(broken)
+	var slow := Slow.new(null)
+	slow.task = WorkerThreadPool.add_task(slow.run)
+	ModelData._held["wolny"] = slow
+	ModelData.let_go()
+	_check(ModelData._held.has("wolny"), "niechcianych danych nie wyrzuca, póki wątek je rozpakowuje")
+	slow.go.post()
+	ModelData.drain()
+	_check(slow.task < 0, "zamknięcie widoku czeka na rozpakowanie")
+	if slow.task >= 0:
+		slow.finish()
 	Bake.forget()
+	var paths := []
 	for t: Array in Bake.targets():
 		ModelData.ask(t[0], t[1])
+		paths += [t[0], ModelData.file_of(t[0], t[1])]
 	ModelData.let_go()                                     # wątek jeszcze czyta: nic nie czeka i nic nie ginie
 	ModelData.drain()
-	_check(ModelData._asked.is_empty() and ModelData._held.is_empty(), "zamknięcie widoku odbiera wszystkie zlecenia")
+	var left := paths.filter(func(p: String) -> bool: return ResourceLoader.load_threaded_get_status(p) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE)
+	_check(ModelData._asked.is_empty() and ModelData._held.is_empty() and left.is_empty(), "zamknięcie widoku odbiera wszystkie zlecenia %s" % [left])
