@@ -203,9 +203,16 @@ func _free() -> bool:
 
 var _cap := Engine.max_physics_steps_per_frame
 
+## Gra uruchomiona znowu na tym samym komputerze: proces nie zna żadnego shadera, a plik stanu karty został.
+func _next_launch() -> void:
+	PipeQueue._seen = {}
+	PipeAhead._plan = []
+	await _notice()
+
 ## Znów nowy komputer: `id` ma `n` shaderów, których karta jeszcze nie widziała.
 func _new_card(id: String, n: int) -> Array:
 	DirAccess.remove_absolute(GfxReady.path)
+	PipeAhead._maps = []                                  # skończona właśnie kolejka nie dopisze do nowego pliku mapy, która ma nowe shadery
 	var out := range(n).map(func(i: int) -> String: return CODE % [id, "env", 1000 + i])
 	for what: String in out:
 		PipeBook._shared.add(id, what, false, "env")
@@ -367,6 +374,18 @@ func _depart() -> void:
 	_let([""])
 	var on := await _until(func() -> bool: return PipeQueue.left() == 0, LOAD_MAX)
 	check("kolejka zrobiła w kryjówce wszystkie mapy", on and PipeBook.MAPS.all(func(id: String) -> bool: return PipeQueue.done(PipeBook.list(id))))
+	await _notice()
+	check("… i plik karty to pamięta", PipeBook.MAPS.all(func(id: String) -> bool: return GfxReady.prepared(id)))
+	_let([], false)
+	await _next_launch()
+	check("następne uruchomienie: kryjówka niczego nie robi od nowa (w kolejce %d)" % _items().size(), _items().is_empty())
+	var was := GfxReady.version
+	GfxReady.version = was + ".nowsza"
+	await _next_launch()
+	check("nowe wydanie gry: wszystko jeszcze raz %s" % str(_plan()), _plan() == [CARDS, "z1_b1", "z1_m1", "z1_hub", "z1_m2", "z1_m3"])
+	GfxReady.version = was
+	_let([""])
+	await _until(func() -> bool: return PipeQueue.left() == 0, LOAD_MAX)
 	DirAccess.remove_absolute(GfxReady.path)              # znów nowy komputer, tylko że shadery są gotowe
 	check("bez pliku karta uchodzi za nową", GfxReady.state("z1_b1") == GfxReady.State.FIRST)
 	main._restart_mission(true, "z1_b1")

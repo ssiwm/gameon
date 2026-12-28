@@ -1330,8 +1330,8 @@ func _show_curtain(key: String) -> void:
 	var here := map_id if map_id != "" else String(_level.get("map_id"))
 	var fresh := GfxReady.state(here) != GfxReady.State.READY
 	var all := PipeAhead.orders([map_id])
-	if PipeQueue.done(all):
-		GfxReady.done(map_id)                             # kolejka zdążyła w menu: bez „pierwszego uruchomienia”
+	if PipeQueue.done(all) or GfxReady.prepared(map_id):
+		GfxReady.done(map_id)                             # kolejka zdążyła w menu, teraz albo poprzednim razem: bez „pierwszego uruchomienia”
 	var info := LoadCurtain.info_for(here, _level, get_parent())
 	var first := GfxReady.state(here) != GfxReady.State.READY
 	_book = all if PipeQueue.works() else []              # tryb zgodności: kolejka nic nie zrobi

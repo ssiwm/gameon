@@ -321,16 +321,17 @@ Nocny Dyżur od 9 s), u każdego gracza osobno; do 1.7.1101 liczyła 6 s od star
 
 **Pierwsze uruchomienie (od 1.7.846, `gfx_ready.gd`, `docs/plans/FIRST_LAUNCH_PLAN.md` E2):** na nowym komputerze i po zmianie karty albo sterownika karta
 kompiluje shadery od zera, więc plansza w miejscu porady mówi „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY” (`LoadCurtain.PREP`, także
-przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem i wczytane mapy; misja po samej kryjówce to nadal pierwszy
-raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Testy: `tools/test_gfx_ready.gd`, `--aheadtest`,
-`--collapseviewtest`, `--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
+przy wyłączonych poradach). `user://gfx_ready.cfg` pamięta kartę ze sterownikiem, wczytane mapy i te, których shadery to wydanie gry ma już
+gotowe; misja po samej kryjówce to nadal pierwszy raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. Testy:
+`tools/test_gfx_ready.gd`, `--aheadtest`, `--collapseviewtest`, `--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
 
 **Shadery map z wyprzedzeniem (od 1.7.1125, `pipe_book.gd`, `pipe_ahead.gd`, `pipe_queue.gd`):** paczka zawiera spis shaderów, których każda
 mapa potrzebuje pod planszą i zaraz po niej (`pipe_book.json`; robi go `tools/export_build.sh` flagą `--pipebook`, plik jest poza repo). W menu
-i w kryjówce kolejka kompiluje według niego następną mapę, po jednym shaderze i tylko na wolnych wątkach procesora. Pod planszą bierze resztę
-naraz, razem z shaderami, które gra pokaże później (trafienia, wybuch, karty stanowisk z `pipe_looks.gd`). Wersję wygaszaną silnik robi tylko dla
-węzła w rysowanym widoku, więc jej wzorzec staje w osobnym widoku kolejki, 16 × 16 px z pustym światem. Na nowym komputerze (plansza „PIERWSZE
-URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
+i w kryjówce kolejka kompiluje według niego następną mapę, po jednym shaderze i tylko na wolnych wątkach procesora. Robi to raz na wydanie gry
+i kartę (`GfxReady.prepared`): potem sterownik ma te shadery na dysku, a powtarzanie pracy przy każdym uruchomieniu niczego nie skracało i przez
+pierwsze 18 s w kryjówce co ósma klatka trwała ponad 25 ms. Pod planszą bierze resztę naraz, razem z shaderami, które gra pokaże później
+(trafienia, wybuch, karty stanowisk z `pipe_looks.gd`). Wersję wygaszaną silnik robi tylko dla węzła w rysowanym widoku, więc jej wzorzec staje
+w osobnym widoku kolejki, 16 × 16 px z pustym światem. Na nowym komputerze (plansza „PIERWSZE URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
 
 - krok budowy świata czeka na swoje shadery, a nie na wszystkie (`view3d._step_ready`), tak samo model każdego rodzaju wroga (`_model_turn`);
 - świat rysuje się dopiero cały i z gotowymi shaderami (`_blind`). Wcześniejszy pierwszy obraz zlecał silnikowi „szybsze” wersje potoków, a za
