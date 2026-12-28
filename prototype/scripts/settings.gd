@@ -86,6 +86,7 @@ var ui_idx := 1
 var cam_idx := 1                       ## zbliżenie kamery: WIDE / NORMAL / CLOSE (CAM_ZOOM) — większe postacie kosztem pola widzenia
 var hints_on := true
 var interact_mark := true               ## znacznik celu [E] nad obiektem (interact_mark.gd, INTERACT_KEY_PLAN.md)
+var hit_marks := true                   ## znak kierunku trafienia wokół postaci (hit_marks.gd)
 ## AI towarzysz (NOBOT_PLAN.md): host może grać bez bota — sam (upadek = wykrwawienie i powrót na start, druga śmierć w próbie = wipe)
 ## albo w dwie osoby. Decyduje host; zmiana tylko w lobby i w kryjówce (`Main.companion_editable`). Dev: `--nobot` (bez zapisu).
 var ai_companion := true
@@ -370,6 +371,10 @@ func toggle_hints() -> void:
 
 func toggle_interact_mark() -> void:
 	interact_mark = not interact_mark
+	_commit()
+
+func toggle_hit_marks() -> void:
+	hit_marks = not hit_marks
 	_commit()
 
 func set_ai_companion(on: bool) -> void:
@@ -676,6 +681,7 @@ func _load_global() -> void:
 			cam_idx = clampi(int(a.get_slice("=", 1)), 0, CAM_NAMES.size() - 1)
 	hints_on = bool(cf.get_value("game", "hints", true))
 	interact_mark = bool(cf.get_value("game", "interact_mark", true))
+	hit_marks = bool(cf.get_value("game", "hit_marks", true))
 	ai_companion = bool(cf.get_value("game", "ai_companion", true))
 	last_join_ip = String(cf.get_value("net", "last_join_ip", ""))
 	fullscreen = bool(cf.get_value("game", "fullscreen", false))
@@ -725,6 +731,7 @@ func _save() -> void:
 	cf.set_value("game", "cam", cam_idx)
 	cf.set_value("game", "hints", hints_on)
 	cf.set_value("game", "interact_mark", interact_mark)
+	cf.set_value("game", "hit_marks", hit_marks)
 	cf.set_value("game", "ai_companion", ai_companion if _ai_saved == null else bool(_ai_saved))
 	cf.set_value("net", "last_join_ip", last_join_ip)
 	cf.set_value("game", "fullscreen", fullscreen)

@@ -22,6 +22,7 @@ const FIRST_RUN := preload("res://scripts/first_run.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
 const HORROR_FX := preload("res://scripts/horror_fx.gd")
+const HIT_MARKS := preload("res://scripts/hit_marks.gd")
 const MAIN_MENU := preload("res://scripts/main_menu.gd")
 const OPERATORS_SCREEN := preload("res://scripts/operators_screen.gd")
 const CHAT := preload("res://scripts/chat.gd")
@@ -132,6 +133,10 @@ func _ready() -> void:
 		hfx.name = "HorrorFx"
 		add_child(hfx)
 		move_child(hfx, $UI.get_index())
+	# znak kierunku trafienia: nad obrazem horroru, a pod paskami nad postaciami (widok 3D wstawia je później, tuż przed UI)
+	var marks := HIT_MARKS.new()
+	add_child(marks)
+	move_child(marks, $UI.get_index())
 
 ## Włącza / wyłącza widok 3D (view3d.gd) zgodnie z ustawieniem; węzeł dostaje poziom i kontener graczy, zwalnia się z przywróceniem 2D.
 func _apply_view3d() -> void:

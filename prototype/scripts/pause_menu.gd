@@ -321,6 +321,8 @@ func _build_settings(scroll: ScrollContainer) -> void:
 		"Short hints about controls and the rules of the world, during play and on loading screens.")
 	_toggle(left, tr("Interaction highlight"), func() -> bool: return Settings.interact_mark, Settings.toggle_interact_mark,
 		"Marks the object you will use with [{interact}].")
+	_toggle(left, tr("Hit direction"), func() -> bool: return Settings.hit_marks, Settings.toggle_hit_marks,
+		"When you take damage, a red arc around your character shows where it came from. Two chevrons: from outside the screen.")
 	_seg(left, tr("Sneak key"), ["HOLD", "TOGGLE"], func() -> int: return 1 if Settings.crouch_toggle else 0,
 		func(i: int) -> void:
 			if (i == 1) != Settings.crouch_toggle:

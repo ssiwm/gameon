@@ -560,6 +560,14 @@ func _aim_world() -> Vector2:
 	var d := Weapons.def(player.weapon)
 	return ctrl.muzzle_pos(player.aim_dir, d) + player.aim_dir * CROSS_DIST       # na torze pocisku (wylot rozgrywki), nie od animowanej lufy
 
+## Środek celownika w świecie (px). Podrzut trzyma go na torze uniesionej lufy (tam poleci kula), a kursor zostaje — widać, ile ściągnąć w dół.
+func cross_world() -> Vector2:
+	var aim_w := _aim_world()
+	if player.aim_by_mouse and ctrl.climb > 0.05:
+		var mz: Vector2 = ctrl.muzzle_pos(player.aim_dir, Weapons.def(player.weapon))
+		return mz + player.aim_dir * mz.distance_to(aim_w)
+	return aim_w
+
 ## Promień ramion celownika (px świata): prawdziwy stożek rozrzutu w odległości celownika od wylotu (`WeaponDef.cone_radius`),
 ## nie mniej niż odstęp, w którym widać kropkę środka. Wcześniej promień był stały (3 + 1,1 px na stopień), więc z kursorem daleko
 ## celownik obiecywał 2× ciaśniejsze skupienie niż prawdziwe, a tuż przy postaci — szersze.
@@ -568,12 +576,8 @@ static func spread_radius(d: WeaponDef, extra_deg: float, dist: float, scale := 
 
 func _draw_crosshair(d: WeaponDef) -> void:
 	var k := CROSS_SCALE
-	var aim_w := _aim_world()
-	var cursor := aim_w
-	if player.aim_by_mouse and ctrl.climb > 0.05:
-		# podrzut: celownik na torze uniesionej lufy (tam poleci kula), kursor zostaje — widać, ile ściągnąć w dół
-		var mz: Vector2 = ctrl.muzzle_pos(player.aim_dir, d)
-		aim_w = mz + player.aim_dir * mz.distance_to(cursor)
+	var cursor := _aim_world()
+	var aim_w := cross_world()
 	var at := aim_w - player.global_position
 	var r := spread_radius(d, ctrl.spread_extra(d), ctrl.muzzle_pos(player.aim_dir, d).distance_to(aim_w), k)
 	var w := maxf(1.0 * k, 0.8)            ## grubość linii nie schodzi poniżej ~1 px sprite'a
