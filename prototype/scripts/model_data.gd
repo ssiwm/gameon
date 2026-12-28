@@ -308,6 +308,11 @@ static func is_ready(model: String, role := "") -> bool:
 			_take(path)
 	return not _held.has(file) or (_held[file] as Decode).done()
 
+## Czy wątek właśnie czyta model albo jego dane, ktokolwiek o nie poprosił (`ask`, look_prep.gd przez `GunModel`).
+static func loading(model: String, role := "") -> bool:
+	return [model, file_of(model, role)].any(func(path: String) -> bool:
+		return ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS)
+
 ## Odbiera skończone zlecenie. Nieudane też: nieodebrane zostaje w silniku i każdy późniejszy `load` dostałby je zamiast nowej próby.
 static func _take(path: String) -> void:
 	_asked.erase(path)

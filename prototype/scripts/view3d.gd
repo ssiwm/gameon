@@ -1512,10 +1512,11 @@ func turn() -> bool:
 	return true
 
 ## … a model wroga albo ciała (`what`) na nowym komputerze dopiero wtedy, gdy karta ma jego shadery (inne nie czekają na spóźniony), a na każdym,
-## gdy wątek wczytał jego plik `model` z danymi roli `role` (model_data.gd).
+## gdy wątek wczytał jego plik `model` z danymi roli `role` (model_data.gd). W grze od razu, chyba że wątek właśnie ten plik czyta: zwykłe
+## wczytanie zatrzymałoby klatkę do końca jego pracy.
 func _model_turn(what: String, model: String, role := "") -> bool:
 	if _warm_stage != 0:
-		return true
+		return _warm_stage > 0 or not ModelData.loading(model, role)
 	if not _step_ready("warm0:" + what) or not ModelData.is_ready(model, role):
 		_left += 1
 		return false
@@ -1523,6 +1524,20 @@ func _model_turn(what: String, model: String, role := "") -> bool:
 		return false
 	_step = "warm0:" + what
 	return true
+
+## Czy Mimik może się przebrać w model `model` bez zatrzymania klatki (`roles` — role danych, które ten model weźmie). Dopóki wątek je czyta,
+## zostaje w poprzednim stroju, a zdemaskowany w tym czasie (`masked`) już w nim walczy: `st` pamięta, na co czekał. Pod planszą czeka `_model_turn`.
+func _redress_ready(model: String, roles: Array, st := {}, masked := true) -> bool:
+	if _warm_stage >= 0:
+		return true
+	if not masked and String(st.get("waits", "")) == model:
+		return false
+	var ok := true
+	for role: String in roles:
+		ok = ModelData.is_ready(model, role) and ok
+	if masked:
+		st["waits"] = "" if ok else model
+	return ok
 
 ## Pliki modeli, które staną na tej mapie, wątek zasobów czyta już w trakcie budowy świata. Kto pojawi się później, dostanie swój w `_model_turn`,
 ## a na nowym komputerze wszyscy: model z materiałami kazałby wątkowi kompilować shadery obok kolejki.
@@ -2854,7 +2869,8 @@ func _sync_enemies(delta: float) -> void:
 		pose_ahead(info, NoiseMgr.is_server())
 		var seen := _vis_enemy(src, body)                                      # px: gdzie go widać (między krokami fizyki); po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
 		var pos := Level3D.px_to_m(seen)
-		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
+		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")) \
+				and _redress_ready(_enemy_file(src, String(info["kind"])), ["mimik"], st, bool(info.get("disguised", false))):
 			e.queue_free()                                                     # Mimik zmienił przebranie (co-op ↔ solo, M9; dołączający przed pierwszą paczką): model od nowa w tym stroju
 			_enemies.erase(id)
 			_estate.erase(id)
@@ -8446,7 +8462,8 @@ func _sync_downed() -> void:
 		if c != null and lying and (bool(c.get("liked")) or bool(c.get("fallen"))):
 			c.queue_free()                                      # restart misji: ciało po wstaniu jest już bez sprzętu
 			c = null
-		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
+		if String(pr[2]) != "!" + model and (c == null or lying and model != String(pr[2]) \
+				and _redress_ready(_corpse_file(model), ["corpse", "mimik"])):      # także w połowie wstawania: dołączający nie widział go leżącego
 			if not _model_turn("corpse", _corpse_file(model), "corpse"):
 				continue
 			if c != null:
