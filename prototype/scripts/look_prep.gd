@@ -175,6 +175,8 @@ class Measure:
 			CharClips.store("player|" + who, clips)
 		tree = CharClips.build(sk, who)
 		if tree != null:
+			for mi in scene.find_children("*", "MeshInstance3D"):      # krok mierzą same kości, a surowe materiały z pliku karta zaczęłaby kompilować
+				mi.free()
 			sk.get_parent().add_child(tree)
 			(scene as Node3D).visible = false
 			(Engine.get_main_loop() as SceneTree).root.add_child(scene)      # AnimationTree poza drzewem sceny nie rusza kości

@@ -8829,7 +8829,7 @@ func _target_box(n: Node, delta: float) -> Rect2:
 	var boxes := []
 	for mi in _imark_meshes:
 		var m := mi as MeshInstance3D
-		if m.mesh != null and m.is_visible_in_tree():
+		if m.mesh != null and m.is_inside_tree() and m.is_visible_in_tree():      # tace laboratorium zdejmują stare części klatkę przed zwolnieniem
 			boxes.append(m.global_transform * m.get_aabb())
 	return InteractMark.project_box(boxes, _cam_a.global_position)
 
