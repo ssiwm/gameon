@@ -11,7 +11,7 @@ extends Node
 ##    shaderze mapy, po tych, które gra pokaże później, i po tych, których brakło w spisie. Potem plansza schodzi, fizyka działa, gracz stoi
 ##    na ziemi, a w misji nikt nie robi shaderów innych map.
 ## 3. Kryjówka: najpierw jej karty, potem misja z tablicy odpraw. Zmiana celu przestawia kolejkę.
-## 4. Wyjście na mapę, której shadery są już gotowe: bez „pierwszego uruchomienia” i bez czekania.
+## 4. Wyjście na mapę, której shadery są już gotowe: bez „pierwszego uruchomienia” i bez czekania, ale i ten świat pokazuje się dopiero cały.
 ## 5. Kolejka, która skończyła przed światem: świat pokazuje się i tak dopiero cały.
 ## 6. Druga zmiana mapy pod tą samą planszą i mapa, która nie przyszła: kolejka porzuca cudze shadery, gra rusza tam, gdzie stała.
 ## 7. Koniec sesji w połowie wczytywania: menu dostaje sprawną fizykę, wolną kolejkę i od nowa ułożony plan, a następna sesja się wczytuje.
@@ -359,7 +359,11 @@ func _depart() -> void:
 	check("bez pliku karta uchodzi za nową", GfxReady.state("z1_b1") == GfxReady.State.FIRST)
 	main._restart_mission(true, "z1_b1")
 	await _until(func() -> bool: return view.curtain_up(), 20.0)
-	check("wyjście na mapę zrobioną na zapas: bez „pierwszego uruchomienia”, świat od razu", view.curtain_up() and not view._load_first and not view._blind and PipeQueue.urgent() == 0)
+	check("wyjście na mapę zrobioną na zapas: bez „pierwszego uruchomienia” i bez czekania", view.curtain_up() and not view._load_first and PipeQueue.urgent() == 0)
+	on = await _until(func() -> bool: return view._building and String(main.level.map_id) == "z1_b1", LOAD_MAX)
+	check("… ale karta rysuje ten świat dopiero cały", on and _dark())
+	on = await _until(func() -> bool: return not view._blind, LOAD_MAX)
+	check("… i jeszcze pod planszą", on and view.curtain_up() and not view._building and view._warm_stage < 0)
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi", on and String(main.level.map_id) == "z1_b1")
 	await _world_moves("wyjście")

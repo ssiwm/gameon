@@ -260,8 +260,8 @@ var _hold := false
 ## Pierwsze wczytanie na tym komputerze (gfx_ready.gd, FIRST_LAUNCH_PLAN.md E2): świat pod planszą nie jest rysowany, dopóki nie stoi cały,
 ## a kolejka nie zrobi wszystkich shaderów. Rysowany czeka w każdej klatce na shadery tego, co właśnie doszło; nierysowany zostawia je wątkom
 ## w tle. Pierwszy obraz świata zleca też silnikowi „szybsze” wersje potoków, ok. 15 s pracy, za którą w tej samej kolejce puli stoi wczytywanie
-## modeli: gdy przychodził przed końcem budowy, plansza czekała na nie o tyle dłużej (pomiar 2026-12-28). Na gotowej karcie nic nie daje
-## (0,1–0,9 s dłużej), więc tylko wtedy, gdy plansza mówi o przygotowaniu karty.
+## modeli: gdy przychodził przed końcem budowy, plansza czekała na nie o tyle dłużej (pomiar 2026-12-28), także na mapie, której shadery kolejka
+## zdążyła zrobić w menu. Na gotowej karcie nic nie daje (0,1–0,9 s dłużej), więc tylko wtedy, gdy karta tej mapy jeszcze nie rysowała.
 var _blind := false
 var _pre_map := ""                      ## mapa, na którą czeka plansza `pre_curtain` ("" = dowolna zmiana mapy)
 ## Postęp planszy (START_FLOW_PLAN.md E2): względny koszt kroków `_build_steps` w procentach budowy — średni udział z pomiaru `[V3D-BUILD]`
@@ -1327,13 +1327,15 @@ func _show_curtain(key: String) -> void:
 	_book_frame = Engine.get_frames_drawn()
 	_queue_fed = false
 	_step_keys = {}
+	var here := map_id if map_id != "" else String(_level.get("map_id"))
+	var fresh := GfxReady.state(here) != GfxReady.State.READY
 	var all := PipeAhead.orders([map_id])
 	if PipeQueue.done(all):
 		GfxReady.done(map_id)                             # kolejka zdążyła w menu: bez „pierwszego uruchomienia”
-	var info := LoadCurtain.info_for(map_id if map_id != "" else String(_level.get("map_id")), _level, get_parent())
-	var first := GfxReady.state(String(info["map"])) != GfxReady.State.READY
+	var info := LoadCurtain.info_for(here, _level, get_parent())
+	var first := GfxReady.state(here) != GfxReady.State.READY
 	_book = all if PipeQueue.works() else []              # tryb zgodności: kolejka nic nie zrobi
-	if first and not _hold:
+	if fresh and not _hold:
 		_set_blind(true)
 	if _curtain.is_up():
 		_curtain.set_info(info)                           # plansza przed zmianą mapy przechodzi na klucz mapy: postęp zostaje

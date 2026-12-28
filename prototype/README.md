@@ -334,7 +334,8 @@ URUCHOMIENIE” albo „NOWY STEROWNIK KARTY”):
 
 - krok budowy świata czeka na swoje shadery, a nie na wszystkie (`view3d._step_ready`), tak samo model każdego rodzaju wroga (`_model_turn`);
 - świat rysuje się dopiero cały i z gotowymi shaderami (`_blind`). Wcześniejszy pierwszy obraz zlecał silnikowi „szybsze” wersje potoków, a za
-  nimi stało w tej samej puli wątków wczytywanie modeli: plansza czekała na nie 10–15 s dłużej;
+  nimi stało w tej samej puli wątków wczytywanie modeli: plansza czekała na nie 10–15 s dłużej. Tak samo jest, gdy kolejka zdążyła w menu i plansza
+  o przygotowaniu karty już nie mówi;
 - gra solo stoi cała: czas misji, wrogowie i gracz (`_hold_sim`). U klienta stoi sam silnik fizyki (`_freeze_physics`), bo jego gra idzie
   u hosta. Host z graczami nie staje.
 
