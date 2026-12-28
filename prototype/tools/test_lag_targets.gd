@@ -63,6 +63,7 @@ func _run() -> void:
 		_block(Vector2(75.0, -60.0), Vector2(30.0, 160.0))              # mur między starym miejscem a GONE
 		_wall = _block(Vector2(-48.0, -60.0), Vector2(6.0, 160.0))
 		await _clients()
+		_seen_both()
 		_near_only()
 		await _stalker()
 		await _vein()
@@ -145,16 +146,55 @@ func _old_place(a: Callable, b: Callable, score: Callable) -> float:
 
 # ---------------------------------------------------------------- próby
 
+func _client(on: bool) -> void:
+	if on:
+		_lag._rtt[PEER] = 0.09
+		_lag._view_lag[PEER] = 0.06
+	else:
+		_lag.forget(PEER)
+
 func _clients() -> void:
 	var s := _add((load("res://scenes/stalker.tscn") as PackedScene).instantiate(), "LagAlone")
+	var v := _add((load("res://scenes/boss.tscn") as PackedScene).instantiate(), "LagAloneVein")
+	var l := _add((load("res://scripts/leech.gd") as GDScript).new(), "LagAloneLeech")
+	var e := _enemy("LagAloneMole", "lupacz")
+	var tick := func(x: float) -> void:
+		_st_pose(s, x, true)
+		v._physics_process(STEP)
+		l._physics_process(STEP)
+		e._record_history()
+	var kept := func() -> Array: return [s, v, l, e].map(_records)
 	for i in 3:
 		await physics_frame
-		_st_pose(s, 0.0, true)
-	check("bez klientów nikt nie zapisuje historii", _records(s) == 0, str(_records(s)))
-	_lag._rtt[PEER] = 0.09
-	_lag._view_lag[PEER] = 0.06
+		tick.call(0.0)
+	check("bez klientów nikt nie zapisuje historii", kept.call() == [0, 0, 0, 0], str(kept.call()))
+	_client(true)
 	check("strzał klienta cofa świat o 150 ms, strzał hosta wcale", is_equal_approx(_lag.rewind_for(PEER), 0.15) and _lag.rewind_for(1) == 0.0)
-	s.queue_free()
+	for i in 3:
+		await physics_frame
+		tick.call(0.0)
+	var some: Array = kept.call()
+	_client(false)
+	for i in 3:
+		await physics_frame
+		tick.call(GONE)
+	check("klient jest — zapisują wszyscy, jedyny klient wyszedł — nikt", some.min() > 0 and kept.call() == some, "%s, potem %s" % [some, kept.call()])
+	await create_timer(0.6).timeout
+	_client(true)
+	tick.call(GONE)
+	check("następny klient nie trafia w miejsca z czasu poprzedniego", _records(s) == 1 and (s.lag_rect(_lag.now() - 0.1) as Rect2).has_point(s.global_position))
+	for t: Node in [s, v, l, e]:
+		t.queue_free()
+
+## Cel widać, gdy pokazuje go i stan z ekranu, i chwila, z której pochodzi miejsce: tuż po schowaniu i tuż po wyjściu kula przelatuje.
+func _seen_both() -> void:
+	var h: RefCounted = (load("res://scripts/lag_history.gd") as GDScript).new()      # nie `preload`: skrypt woła LagComp, a autoloady wstają po teście
+	for i in 21:                                             # co 0,01 s: widoczny, od 10,05 ukryty, od 10,15 znów widoczny
+		h.add(10.0 + 0.01 * i, Vector2.ZERO, Rect2(), 0 if i >= 5 and i < 15 else 1)
+	var ahead: float = _lag.state_t(0.0)
+	check("cel widać tylko, gdy pokazuje go i stan z ekranu, i chwila miejsca",
+		h.shown(10.045 - ahead) and not h.shown(10.075 - ahead) and h.mark(10.075 - ahead, 1) == 1
+		and not h.shown(10.145) and h.mark(_lag.state_t(10.145), 1) == 1 and h.shown(10.155))
 
 ## Śrut to ok. 50 odcinków na strzał, więc przeszłości celów z drugiego końca mapy serwer nie liczy.
 func _near_only() -> void:
@@ -252,6 +292,15 @@ func _vein() -> void:
 	check("Żyła: wynurzona wtedy, a teraz już pod podłogą — obrywa w zamkniętą paszczę (5%)", is_equal_approx(d, full * v.CLOSED_MULT), "%.2f z %.2f" % [d, full])
 	d = await _try(dark, up, hurt, 20.0)
 	check("Żyła: pod podłogą w chwili strzału — kula przelatuje, choć już wystaje", d == 0.0, "%.2f" % d)
+	var since := [0.0]                     # chwila wynurzenia; próba powtórzona po zacięciu liczy ją od nowa
+	var sunk := func() -> void:
+		dark.call()
+		since[0] = 0.0
+	var risen := func() -> void:
+		up.call()
+		since[0] = _lag.now() if since[0] == 0.0 else since[0]
+	await _swap(sunk, risen)
+	check("Żyła: stan z ekranu jest o 50 ms świeższy od miejsca", (v.lag_rect(since[0] - 0.03) as Rect2).has_area() and not (v.lag_rect(since[0] - 0.08) as Rect2).has_area())
 	d = await _try(hump, heave, hurt, 7.0)
 	check("Żyła: oświetlony garb liczy się z chwili strzału (20%), choć światło już zgasło", is_equal_approx(d, full * v.HUMP_MULT), "%.2f z %.2f" % [d, full])
 	d = await _try(hump, up, hurt, 40.0)
@@ -338,12 +387,17 @@ func _untouched(t: Node2D) -> bool:
 			return false
 	return true
 
-func _mole() -> void:
+## Zwykły wróg na placu; historię zapisuje wtedy, gdy próba tego zażąda.
+func _enemy(n: String, kind: String) -> Node2D:
 	var lvl := get_first_node_in_group("level")
-	lvl._add_enemy("LagMole", "lupacz", _yard.global_position)
-	var e: Node2D = lvl.get_node("LagMole")
+	lvl._add_enemy(n, kind, _yard.global_position)
+	var e: Node2D = lvl.get_node(n)
 	e.set_physics_process(false)
 	e.set_process(false)
+	return e
+
+func _mole() -> void:
+	var e := _enemy("LagMole", "lupacz")
 	e.hp = MANY
 	var hurt := func() -> float: return MANY - float(e.hp)
 	var pose := func(x: float, sp: int) -> void:
@@ -360,4 +414,6 @@ func _mole() -> void:
 	check("Łupacz: na wierzchu wtedy, w skale teraz — skała go kryje", await _try(out, under, hurt, 8.0) == 0.0)
 	check("Łupacz: chwytający spod ziemi gdzie indziej nie obrywa tam, gdzie się zanurzył",
 		await _old_place(under, pose.bind(GONE, e._beh.SP_GRAB), hurt) == 0.0 and await _old_place(out, out_gone, hurt) > 0.0)
+	e.reset_enemy()
+	check("Łupacz: restart misji czyści historię", _records(e) == 0 and e.get("_hist") != null)
 	e.queue_free()

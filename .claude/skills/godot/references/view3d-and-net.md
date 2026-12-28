@@ -44,7 +44,7 @@ Zdefiniowane w `[shader_globals]`:
 - Uwierzytelnienie wersji (`SceneMultiplayer`): klient porównuje `config/version` + `build_stamp.txt`; niezgodny build jest odrzucany przed wejściem (test `--fakebuild=X` w `tools/test_net_session.sh`).
 - Autorytet:
   - węzeł gracza z `MultiplayerSynchronizer` (20 Hz): autorytet klienta, ale obraz zdalnego gracza idzie z bufora interpolacji `player.gd view_pos()` (50–250 ms);
-  - świat, wrogowie, pociski, obrażenia, łup, interakcje: **serwer** (`multiplayer.is_server()`). Kompensacja opóźnienia do 150 ms w `lag_comp.gd` (historia pozycji wrogów 0,5 s).
+  - świat, wrogowie, pociski, obrażenia, łup, interakcje: **serwer** (`multiplayer.is_server()`). Kompensacja opóźnienia do 150 ms w `lag_comp.gd`: kula i szyna klienta trafiają cel tam, gdzie go widział. Obejmuje każdy cel z metodą `lag_rect` (wrogowie, Stalker, Żyła, Pijawka); miejsce, strefę trafień i stan z ostatniej 0,5 s trzyma `lag_history.gd`. Nowy cel do strzelania, który się rusza, dokłada zapis (`_hist.note` w tiku serwera), `lag_rect` i `_hist.clear()` w `reset_enemy`; test: `tools/test_lag_targets.gd`.
 - `@rpc("any_peer"|"authority", "call_local"|"call_remote", "reliable"|"unreliable"|"unreliable_ordered", channel)`: identyczne sygnatury i ścieżki węzłów u wszystkich peerów; w handlerach `any_peer` po stronie serwera zawsze sprawdzaj `multiplayer.get_remote_sender_id()`.
 - Lokalne testy sieciowe:
   - `bash prototype/tools/test_weapons.sh`
