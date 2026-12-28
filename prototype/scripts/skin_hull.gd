@@ -19,9 +19,11 @@ var _cand := PackedInt32Array()             ## indeksy próbek przy gruncie z os
 var _full_t := 0.0                          ## s do następnego pełnego przebiegu
 
 
-func _init(hull: Array = []) -> void:
+## `skin` i `mains`: zwarta postać i główne kości tych próbek, gdy ktoś policzył je wcześniej (char3d.gd).
+func _init(hull: Array = [], skin: Flat = null, main_bones := PackedInt32Array()) -> void:
 	samples = hull
-	_skin = flat(hull)
+	_skin = skin if skin != null else flat(hull)
+	_sample_mains = main_bones
 
 
 ## Kości-liście postaci gracza (ANIM_QUALITY_PLAN.md A5: skręt rąk, sprężyny ekwipunku) → rodzic. Nie mają własnej otoczki: ich wagi liczą się
@@ -55,12 +57,16 @@ static func mains_for(cache_key: String, hull: Array, sk: Skeleton3D) -> PackedI
 	var cached: PackedInt32Array = _mains.get(cache_key, PackedInt32Array())
 	if cached.size() == hull.size() and not hull.is_empty():
 		return cached
+	_mains[cache_key] = mains_of(hull, sk)
+	return _mains[cache_key]
+
+
+static func mains_of(hull: Array, sk: Skeleton3D) -> PackedInt32Array:
 	var owners := owner_map(sk)
 	var out := PackedInt32Array()
 	out.resize(hull.size())
 	for i in hull.size():
 		out[i] = main_of(hull[i], owners)
-	_mains[cache_key] = out
 	return out
 
 
@@ -261,8 +267,13 @@ static func transform_under(node: Node3D, ancestor: Node3D) -> Transform3D:
 ## upadku, jak próbki podeszwy. Pamięć pod `cache_key` (rodzaj, plik modelu, pominięte siatki) — raz na model w sesji.
 ## skip: nazwy siatek bez otoczki (plecak, sakwy — zwłoki i powalony opierają się ciałem); stride: co który wierzchołek.
 static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride: int, cache_key: String) -> Array:
-	if _cache.has(cache_key):
-		return _cache[cache_key]
+	if not _cache.has(cache_key):
+		_cache[cache_key] = measure(model, sk, model.find_children("*", "MeshInstance3D", true, false).filter(func(mi: Node) -> bool: return not skip.has(String(mi.name))), stride)
+	return _cache[cache_key]
+
+
+## Sama otoczka siatek `parts`, bez pamięci. Z tablicami siatek odczytanymi wcześniej (`read`: siatka → tablice powierzchni) może iść w wątku.
+static func measure(model: Node3D, sk: Skeleton3D, parts: Array, stride: int, read := {}) -> Array:
 	var directions: Array[Vector3] = []
 	for x in [-1.0, 0.0, 1.0]:
 		for y in [-1.0, 0.0, 1.0]:
@@ -278,9 +289,8 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 	var best := {}                               ## kość → [PackedFloat32Array iloczynów, Array [siatka, powierzchnia, wierzchołek]]
 	var owner_of := owner_map(sk)
 	var meshes := []
-	for node in model.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		if mi.skin == null or mi.mesh == null or skip.has(String(mi.name)): continue
+	for mi: MeshInstance3D in parts:
+		if mi.skin == null or mi.mesh == null: continue
 		var xf := transform_under(sk, model).affine_inverse() * transform_under(mi, model)
 		var bind_bone := PackedInt32Array()
 		var bind_rest: Array[Transform3D] = []
@@ -291,7 +301,7 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 			bind_rest.append((sk.get_bone_global_rest(bone) if bone >= 0 else Transform3D.IDENTITY) * mi.skin.get_bind_pose(bind) * xf)
 		var surfaces := []
 		for surface in mi.mesh.get_surface_count():
-			var arrays := mi.mesh.surface_get_arrays(surface)
+			var arrays: Array = read[mi.mesh][surface] if read.has(mi.mesh) else mi.mesh.surface_get_arrays(surface)
 			surfaces.append(arrays)
 			if arrays[Mesh.ARRAY_BONES] == null: continue
 			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -350,7 +360,6 @@ static func build(model: Node3D, sk: Skeleton3D, skip: PackedStringArray, stride
 				if weights[index] < 0.0001 or bind_bone[bones[index]] < 0: continue
 				sample.append([bind_bone[bones[index]], mi.skin.get_bind_pose(bones[index]) * ((meshes[at.x][1] as Transform3D) * vertices[at.z]), weights[index]])
 			hull.append(sample)
-	_cache[cache_key] = hull
 	return hull
 
 
@@ -443,10 +452,7 @@ func reset() -> void:
 ## Główna kość każdej próbki (`points_in`) — liczona raz na otoczkę.
 func mains(sk: Skeleton3D) -> PackedInt32Array:
 	if _sample_mains.size() != samples.size():
-		var owners := owner_map(sk)
-		_sample_mains.resize(samples.size())
-		for i in samples.size():
-			_sample_mains[i] = main_of(samples[i], owners)
+		_sample_mains = mains_of(samples, sk)
 	return _sample_mains
 
 

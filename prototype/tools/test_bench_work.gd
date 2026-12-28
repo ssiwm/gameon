@@ -7,7 +7,7 @@ extends SceneTree
 ##  - zmiana broni na ławie składa ją raz, w imadle; karta nie składa własnej;
 ##  - broń spoza pamięci wczytuje się w tle: do tego czasu w imadle stoi poprzednia;
 ##  - nowy strój i dodatek przymierza się w tle, podgląd szafki trzyma do tego czasu poprzedni; potem założenie go niczego nie wczytuje ani
-##    nie mierzy;
+##    nie mierzy, także na postaci w świecie, która ma jeszcze otoczkę ragdolla, broń na plecach i kaburę;
 ##  - złom kupiony przez kolegę (`Scrap.changed`) odświeża otwartą kartę;
 ##  - art/char3d/gun_points.json zgadza się z modelami.
 ##   godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --port=24947
@@ -231,6 +231,7 @@ func _run() -> void:
 	node_added.connect(_added)
 	await _bench()
 	await _stations()
+	await _world_look()
 	await _locker()
 	_ui.close()
 	node_added.disconnect(_added)
@@ -311,7 +312,8 @@ func _bench() -> void:
 			if absent:
 				cold += 1
 				await process_frame
-				if state.bench_gun_node() != old or not _in_vise.is_empty():
+				var prepared: bool = _guns._prepared.keys().any(func(sig: String) -> bool: return sig.begins_with(_guns.DIR + key + "["))
+				if not prepared and (state.bench_gun_node() != old or not _in_vise.is_empty()):       # małą broń wątek potrafi wczytać jeszcze w tej klatce
 					jumped.append(key)
 			for f in 900:
 				await process_frame
@@ -325,7 +327,7 @@ func _bench() -> void:
 				bad.append("%s (przejście %d): w imadle %s, złożone na karcie %s, w świecie %s, nowe kontrolki %s" % [key, lap + 1, held != "", _on_card, _in_vise, _new.slice(0, 4)])
 	view._gun_warm_t = 0.0
 	_ok(guns >= 20 and bad.is_empty(), "ława, zmiana broni: %d zmian, każda składa broń raz, w imadle; drugie przejście bez nowych kontrolek %s" % [guns, bad.slice(0, 4)])
-	_ok(cold >= 6 and jumped.is_empty(), "ława, broń spoza pamięci: w klatce wyboru w imadle stoi poprzednia i nic się nie składa (%d broni) %s" % [cold, jumped])
+	_ok(cold >= 6 and jumped.is_empty(), "ława, broń spoza pamięci: do końca wczytywania w tle w imadle stoi poprzednia i nic się nie składa (%d broni) %s" % [cold, jumped])
 
 	_ui._set_page(1)
 	await _frames(5)
@@ -377,6 +379,76 @@ func _stations() -> void:
 		await _walk(name + ", części LR-7", _opts(), lists)
 		await _clicks(name, _ui._d_tiers, "opt", func() -> int: return _ui._opt)
 		await _walk(name + ", bronie", _tabs(), lists)
+
+## Zmiana stroju na postaci w świecie (`player.look`, tak samo przychodzi z sieci strój kolegi). Każdy strój ma też inną twarz.
+func _world_look() -> void:
+	var body: GDScript = load("res://scripts/char3d.gd")
+	var look: GDScript = load("res://scripts/look.gd")
+	var hulls: GDScript = load("res://scripts/skin_hull.gd")
+	var had: int = _p.look
+	var late: Array = []
+	var stuck: Array = []
+	var faces: Array = []
+	var differ: Array = []
+	var was_face: int = _p.c3d._face_id
+	var looks := [look.code(1, 2, 0, 0, 0, 1), look.code(0, 1, 0, 0, 0, 2), look.code(1, 0, 0, 0, 0, 3)]
+	for code: int in looks:
+		var who := String(body.char_name_for(look.gender_id(code), look.outfit_id(code)))
+		var old := String(_p.c3d._char_name)
+		var old_face: String = body.face_path(who, was_face)
+		var loaded := ResourceLoader.has_cached(old_face)
+		var known: Array = []                                     # pomiary, które były w pamięci w klatce przed założeniem
+		_p.look = code
+		for i in 1800:
+			known = _measures(body, hulls)
+			await process_frame
+			if String(_p.c3d._char_name) != old:
+				break
+		await _frames(5)
+		if String(_p.c3d._char_name) != who or _p.c3d._face_id != look.face_of(code):
+			stuck.append("%s (jest %s)" % [who, _p.c3d._char_name])
+			continue
+		for m: String in _measures(body, hulls):
+			if not m in known:
+				late.append(m)
+		if old_face != "" and not loaded and ResourceLoader.has_cached(old_face):
+			faces.append(old_face)
+		was_face = look.face_of(code)
+		# to samo zmierzone na postaci w świecie, z jej kopiami siatek do cienia i do normalnych
+		for what: String in body.FITS:
+			var here: Variant = body.measure(what, _p.c3d._sk, _p.c3d._char_node, who)
+			var kept: Variant = body._fits[who][what]
+			if str(here[0] if what == "hull" else here) != str(kept[0] if what == "hull" else kept):
+				differ.append("%s %s" % [who, what])
+		var strides: Dictionary = body._strides
+		var kept_strides := strides.duplicate()
+		for key: String in kept_strides:
+			if key.begins_with(who + "|"):
+				strides.erase(key)
+		for ws: Dictionary in body.missing_gaits(who):
+			body.measure_stride(_p.c3d._sk, _p.c3d._clips, who, ws)
+			var key: String = body._stride_key(who, ws)
+			if kept_strides.get(key, []).is_empty() or not _near(strides[key], kept_strides[key]):
+				differ.append("krok %s: %s, z tła %s" % [key, strides[key], kept_strides.get(key)])
+	_ok(stuck.is_empty() and late.is_empty(), "strój na postaci w świecie: %d założone, żadnego pomiaru w klatce założenia ani po niej %s %s" % [looks.size(), stuck, late.slice(0, 6)])
+	_ok(faces.is_empty(), "strój na postaci w świecie: nowy model nie wczytuje twarzy poprzedniego %s" % [faces])
+	_ok(differ.is_empty(), "strój na postaci w świecie: pomiary z tła takie same jak z modelu na postaci %s" % [differ])
+	_p.look = had
+	for i in 1800:
+		await process_frame
+		if _p.c3d._char_name == body.char_name_for(look.gender_id(had), look.outfit_id(had)):
+			break
+
+static func _near(a: Array, b: Array) -> bool:
+	return a.size() == b.size() and range(a.size()).all(func(i: int) -> bool: return absf(a[i] - b[i]) < 0.001)
+
+## Wszystko, co postacie zmierzyły dotąd raz na strój.
+func _measures(body: GDScript, hulls: GDScript) -> Array:
+	var out: Array = ["otoczki: %d" % hulls._flats.size()]
+	out.append_array(body._strides.keys())
+	for who: String in body._fits:
+		out.append_array(body._fits[who].keys().map(func(what: String) -> String: return who + " " + what))
+	return out
 
 func _locker() -> void:
 	await _station("locker_station", "locker", 2)

@@ -1,14 +1,16 @@
 extends RefCounted
-## Zmiana stroju postaci bez przestoju (szafka w Kryjówce, kolega przy szafce, dołączający z innym wyglądem). `Char3D.set_look` wczytuje model,
-## mierzy dłonie i punkty ubrania z siatek i przelicza klipy na nowy szkielet: pierwszy raz 450–800 ms, każdy następny ponad 100 ms, bo model
-## poprzedniego stroju wypadał z pamięci. Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz teksturę twarzy wczytuje wątek
-## zasobów, siatki czyta główny wątek po jednej na klatkę, resztę liczy wątek roboczy. Do tego czasu postać zostaje w poprzednim wyglądzie.
+## Zmiana stroju postaci bez przestoju (szafka w Kryjówce, kolega przy szafce, dołączający z innym wyglądem). `Char3D.set_look` i pierwsza
+## poza wczytują model, mierzą go (`Char3D.FITS`), przeliczają klipy na nowy szkielet i mierzą ich krok: pierwszy raz 450–800 ms, każdy
+## następny ponad 100 ms, bo model poprzedniego stroju wypadał z pamięci. Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz
+## teksturę twarzy wczytuje wątek zasobów, siatki czyta i kroki mierzy główny wątek po STEP_MS na klatkę, resztę liczą wątki robocze.
+## Do tego czasu postać zostaje w poprzednim wyglądzie.
 
 const Char3D := preload("res://scripts/char3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Look := preload("res://scripts/look.gd")
 const FORGET := 30                           ## klatek bez pytania, po których model niezałożonego stroju wypada z pamięci
+const STEP_MS := 3.0                         ## ms na klatkę: praca `Measure` na głównym wątku (zawsze co najmniej jedna siatka albo jeden krok)
 
 static var _jobs := {}                       ## nazwa modelu → Measure w toku
 static var _faces := {}                      ## tekstura twarzy → Texture2D albo null (wczytuje się)
@@ -24,7 +26,7 @@ static func dress(c: Char3D, code: int) -> bool:
 	var changed: bool = who != c._char_name or face != c._face_id or head != c._head_acc or back != c._back_acc
 	if changed and not is_ready(code):
 		return false
-	c.set_look(who)
+	c.set_look(who, face, head, back)
 	c.set_palette(Look.palette_of(code))
 	c.set_face(face)
 	c.set_accessories(head, back)
@@ -47,7 +49,7 @@ static func is_ready(code: int) -> bool:
 	_asked[path] = Engine.get_process_frames()
 	if not GunModel.is_ready(path):
 		return false
-	if not Char3D.is_measured(who):
+	if _jobs.has(who) or not Char3D.is_measured(who):            # ostatni pomiar też domyka praca, inaczej jej scena zostałaby w drzewie
 		if not _jobs.has(who):
 			_jobs[who] = Measure.new(who, GunModel.scene(path))
 		if not (_jobs[who] as Measure).step():
@@ -94,18 +96,20 @@ static func drain() -> void:
 			ResourceLoader.load_threaded_get(path)
 	_faces.clear()
 
-## Pomiary jednego stroju, które `set_look` weźmie potem z pamięci Char3D.
+## Pomiary jednego stroju, które postać weźmie potem z pamięci Char3D i CharClips.
 class Measure:
 	var who := ""
 	var scene: Node
 	var sk: Skeleton3D
 	var todo: Array = []                         ## siatki do odczytania
 	var read := {}                               ## siatka → tablice jej powierzchni
-	var srcs := {}
-	var task := -1
-	var hands := {}
-	var braid: Array = []
+	var fits := {}                               ## brakujące pomiary z Char3D.FITS → wynik
+	var srcs := {}                               ## klipy do przeliczenia (CharClips.sources); puste — już są
 	var clips: Array = []
+	var gaits: Array = []                        ## mieszanki klipów, których krok trzeba jeszcze zmierzyć
+	var tree: AnimationTree
+	var task := -1                               ## grupa dwóch zadań `_measure`
+	var kept := false                            ## `_measure` skończone i odłożone; zostały kroki
 	var _frame := -1
 
 	func _init(char_name: String, model: PackedScene) -> void:
@@ -115,10 +119,14 @@ class Measure:
 		if sk == null:
 			return
 		Char3D.pin_stray_roots(sk)
-		todo = Char3D.measured_meshes(sk, scene, who)
-		srcs = CharClips.sources()
+		sk.get_bone_global_rest(0)                                # przelicza spoczynek teraz: potem oba zadania tylko go czytają
+		for what: String in Char3D.missing_fits(who):
+			fits[what] = null
+		if not CharClips.is_built(who):
+			srcs = CharClips.sources()
+		todo = Char3D.measured_meshes(scene)
 
-	## Krok na klatkę, ile by razy w niej wołać: odczyt siatki czeka na kartę graficzną, więc idzie po jednej. true — pomiary są w pamięci.
+	## Krok na klatkę, ile by razy w niej wołać. true — pomiary są w pamięci.
 	func step() -> bool:
 		if sk == null:                                            # model bez szkieletu: `set_look` sam go odrzuci
 			drop()
@@ -126,34 +134,56 @@ class Measure:
 		if _frame == Engine.get_process_frames():
 			return false
 		_frame = Engine.get_process_frames()
-		if not todo.is_empty():
-			var mesh: Mesh = todo.pop_back()
-			read[mesh] = range(mesh.get_surface_count()).map(func(s: int) -> Array: return mesh.surface_get_arrays(s))
-		elif task < 0:
-			task = WorkerThreadPool.add_task(_measure)
-		elif WorkerThreadPool.is_task_completed(task):
-			WorkerThreadPool.wait_for_task_completion(task)
-			task = -1
-			Char3D.keep_measured(who, hands, braid)
-			CharClips.store("player|" + who, clips)
+		var until := Time.get_ticks_usec() + int(STEP_MS * 1000.0)
+		if task >= 0:
+			if WorkerThreadPool.is_group_task_completed(task):
+				_keep()
+		elif not kept:
+			while not todo.is_empty():
+				var mesh: Mesh = todo.pop_back()
+				read[mesh] = range(mesh.get_surface_count()).map(func(s: int) -> Array: return mesh.surface_get_arrays(s))
+				if Time.get_ticks_usec() > until:
+					return false
+			task = WorkerThreadPool.add_group_task(_measure, 2)
+		elif not gaits.is_empty():
+			while not gaits.is_empty() and Time.get_ticks_usec() < until:
+				Char3D.measure_stride(sk, tree, who, gaits.pop_back())
+		else:
 			drop()
 			return true
 		return false
 
-	func _measure() -> void:
-		hands = Char3D.hands_of(sk, scene, read)
-		if Char3D.BRAID_FIT.has(who):
-			braid = Char3D.braid_cloths_of(sk, read)
-		clips = CharClips.library(sk, srcs)
+	## 0 — klipy, 1 — pomiary z siatek: trwają podobnie długo i niczego sobie nie zmieniają.
+	func _measure(part: int) -> void:
+		if part == 1:
+			for what: String in fits:
+				fits[what] = Char3D.measure(what, sk, scene, who, read)
+		elif not srcs.is_empty():
+			clips = CharClips.library(sk, srcs)
+
+	func _keep() -> void:
+		WorkerThreadPool.wait_for_group_task_completion(task)
+		task = -1
+		kept = true
+		read.clear()
+		Char3D.keep_fits(who, fits)
+		if not clips.is_empty():
+			CharClips.store("player|" + who, clips)
+		tree = CharClips.build(sk, who)
+		if tree != null:
+			sk.get_parent().add_child(tree)
+			(scene as Node3D).visible = false
+			(Engine.get_main_loop() as SceneTree).root.add_child(scene)      # AnimationTree poza drzewem sceny nie rusza kości
+			gaits = Char3D.missing_gaits(who)
 
 	func resting() -> bool:
-		return task < 0 or WorkerThreadPool.is_task_completed(task)
+		return task < 0 or WorkerThreadPool.is_group_task_completed(task)
 
 	func drop() -> void:
 		if task >= 0:
-			WorkerThreadPool.wait_for_task_completion(task)
+			WorkerThreadPool.wait_for_group_task_completion(task)
 			task = -1
-		if scene != null:
-			scene.free()
+		if is_instance_valid(scene):
+			scene.queue_free()                                    # nie `free`: przy zamykaniu gry korzeń drzewa nie odda dziecka w trakcie własnego zwalniania
 		scene = null
 		sk = null
