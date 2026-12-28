@@ -1532,6 +1532,4 @@ func save_progress(path := "") -> void:
 	cfg.set_value("dig", "ver", DIG_VER)
 	if cfg.has_section_key("workshop", "levels"):
 		cfg.erase_section_key("workshop", "levels")             # przeniesione do części (migracja w load_progress)
-	if not SaveFile.write(cfg, path):
-		# stan zostaje w pamięci i wejdzie do pliku przy następnym zapisie kampanii; gracz ma wiedzieć, zanim wyjdzie z gry
-		Msg.post("save.failed", Msg.Ch.TOAST, tr(SaveFile.notice()), {"style": Msg.Style.DANGER, "ttl": 6.0, "prio": 90, "icon": "glyph:warn"})
+	SaveFile.write(cfg, path)

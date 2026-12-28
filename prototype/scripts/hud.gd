@@ -50,6 +50,7 @@ const HudIcon := preload("res://scripts/hud_icon.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const MusicDirector := preload("res://scripts/music_director.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const SaveFile := preload("res://scripts/save_file.gd")
 
 ## HUD o kolejne 30% mniejszy (0,8 → 0,56) po przebudowie na układ bez ramek; razem z mnożnikiem SMALL / NORMAL / LARGE (celownik ma własne CROSS_SCALE).
 const UI_SCALE := 0.56
@@ -434,6 +435,7 @@ var _game_nodes: Array = []           ## karty HUD-u rozgrywki — gasną pod ra
 var _ws_aside := false                ## karta stanowiska z boku, kamera na stole (R1): karty HUD-u gasną zamiast ściemnienia ekranu
 var _tier_nodes: Array = []           ## … z nich te, którym _drive_tiers co klatkę ustawia własną alfę
 var _hud_hidden := false
+var _save_told := false               ## komunikat o niezapisanym postępie już poszedł, drugi (zapis znów działa) jeszcze nie
 var _captions := Captions.new()       ## napisy dla dźwięków (ustawienie „Sound captions”)
 var _cap_card: PanelContainer
 var _chat: Node                       ## węzeł Chat (main.gd; tworzony po HUD-zie, więc wiązany leniwie)
@@ -1494,6 +1496,7 @@ func _process(delta: float) -> void:
 	_drive_hint(delta)
 	_drive_captions(delta)
 	_drive_chat(delta)
+	_drive_save()
 	_drive_tiers(delta)
 	_drive_controls()
 	_drive_report_fade()
@@ -2624,12 +2627,27 @@ func _style_of(col: Color) -> int:
 ## zasłaniają kartę: zegar biegnie dalej, żeby karta nie wracała w środku akcji.
 func _drive_title_card(delta: float, m: Node, covered: bool) -> void:
 	var lvl := get_tree().get_first_node_in_group("level")
-	var v3d: Node = get_tree().current_scene.get_node_or_null("View3D")
-	var curtain: bool = v3d != null and v3d.curtain_up()
 	var secs := func() -> float: return TitleClock.read_time("\n".join(_title_card(lvl)["lines"]), NightShift.active)
-	var show_card := _title_clock.tick(0.0 if get_tree().paused else delta, String(lvl.get("map_id")) if lvl != null else "", curtain, m.banner_visible(), secs)
+	var show_card := _title_clock.tick(0.0 if get_tree().paused else delta, String(lvl.get("map_id")) if lvl != null else "", _curtain_up(), m.banner_visible(), secs)
 	if show_card and not covered and m.phase == Mission.Phase.OBJECTIVE:
 		_post_title(lvl)
+
+func _curtain_up() -> bool:
+	var v3d: Node = get_tree().current_scene.get_node_or_null("View3D")
+	return v3d != null and v3d.curtain_up()
+
+## Postęp nie zapisuje się mimo ponawiania (save_file.gd): jeden komunikat, i drugi, gdy na dysku jest już wszystko. Pod planszą wczytywania
+## i raportem toastów nie widać, więc oba czekają. HUD powstaje na nowo z każdą sesją — w następnej przypomni jeszcze raz.
+func _drive_save() -> void:
+	if SaveFile.stuck() == _save_told or _hud_hidden or _curtain_up():
+		return
+	_save_told = not _save_told
+	if _save_told:
+		Msg.post("save.failed", Msg.Ch.TOAST, tr("Progress isn't being saved"), {"sub": tr("Free up some disk space and don't quit. The game keeps trying."),
+			"style": Msg.Style.DANGER, "ttl": 12.0, "prio": 90, "icon": "glyph:warn"})
+	else:
+		Msg.withdraw("save.failed")
+		Msg.post("save.ok", Msg.Ch.TOAST, tr("Progress saved again"), {"sub": tr("Everything is on the disk now."), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 80, "icon": "glyph:check"})
 
 ## Treść karty tytułowej startu misji: tytuł, linie radia i jedna linia pogody; w Nocnym Dyżurze zasady serii.
 ## Cel misji zostaje w karcie celu (bez powtórzeń).

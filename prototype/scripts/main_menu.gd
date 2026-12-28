@@ -62,6 +62,7 @@ var _ticker: Ticker
 var _quote: Label
 var _hints: Control
 var _quit_t := 0.0
+var _save_seen := ""                  ## `SaveFile.notice()` z ostatniej klatki: zapis pada albo wraca także wtedy, gdy gracz patrzy na menu
 var _steam_on := false
 var _pending: Card                    ## karta czekająca na DRAWER_DELAY (mysz)
 var _pending_t := 0.0
@@ -660,6 +661,9 @@ func _process(delta: float) -> void:
 		visible = false                  # sesja ruszyła inną drogą niż PLAY (zaproszenie Steam, dołączenie) — menu nie może zostać na wierzchu
 	if not visible:
 		return
+	if SaveFile.notice() != _save_seen:
+		_save_seen = SaveFile.notice()
+		_refresh()
 	if _pending != null:
 		_pending_t -= delta
 		if _pending_t <= 0.0:
