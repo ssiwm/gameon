@@ -12,6 +12,7 @@ extends Node
 ##    na ziemi, a w misji nikt nie robi shaderów innych map.
 ## 3. Kryjówka: najpierw jej karty, potem misja z tablicy odpraw. Zmiana celu przestawia kolejkę.
 ## 4. Wyjście na mapę, której shadery są już gotowe: bez „pierwszego uruchomienia” i bez czekania, ale i ten świat pokazuje się dopiero cały.
+##    Tablica wyników i dym generatora z tamtej mapy znikają razem z nią.
 ## 5. Kolejka, która skończyła przed światem: świat pokazuje się i tak dopiero cały.
 ## 6. Druga zmiana mapy pod tą samą planszą (także w połowie budowy pierwszej) i mapa, która nie przyszła: kolejka porzuca cudze shadery, gra rusza tam, gdzie stała.
 ## 7. Koniec sesji w połowie wczytywania: menu dostaje sprawną fizykę, wolną kolejkę i od nowa ułożony plan, a następna sesja się wczytuje.
@@ -29,6 +30,8 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const ModelData := preload("res://scripts/model_data.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
+const Generator := preload("res://scripts/generator.gd")
+const Sprites := preload("res://scripts/sprites.gd")
 const MARK := "// próba "
 const CODE := "shader_type spatial;\n" + MARK + "%s %s %d\nvoid fragment() { ALBEDO = vec3(0.5); }\n"
 ## Krok wczytywania → ile ma własnych shaderów. Na „reszta” nie czeka żaden krok, tylko sama plansza.
@@ -90,6 +93,7 @@ func run(m: Node) -> void:
 	PipeQueue.dry = true
 	PipeQueue.gate = _may
 	PipeQueue.crew = CREW
+	Sprites.newitem = true                                # jak w oknie; bez grafiki HD tablica wyników i generator nie mają nic w 3D
 	var book := PipeBook.new()
 	for id: String in PipeBook.MAPS:
 		for step: String in STEPS:
@@ -390,6 +394,12 @@ func _depart() -> void:
 	await _until(func() -> bool: return PipeQueue.left() == 0, LOAD_MAX)
 	DirAccess.remove_absolute(GfxReady.path)              # znów nowy komputer, tylko że shadery są gotowe
 	check("bez pliku karta uchodzi za nową", GfxReady.state("z1_b1") == GfxReady.State.FIRST)
+	var gen: Node2D = Generator.new()                     # pracuje, jak na 1.2
+	gen.name = "GenTest"
+	gen.running = true
+	main.level.add_child(gen)
+	await _frames(3)
+	var fx := _map_fx()
 	var left_at := Engine.get_process_frames()
 	main._restart_mission(true, "z1_b1")
 	await _until(func() -> bool: return view.curtain_up(), 20.0)
@@ -401,7 +411,12 @@ func _depart() -> void:
 	check("… i jeszcze pod planszą", on and view.curtain_up() and not view._building and view._warm_stage < 0)
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi", on and String(main.level.map_id) == "z1_b1")
+	check("tablica wyników i dym generatora zostały w kryjówce %s → %s" % [fx, _map_fx()], fx == [1, 1] and _map_fx() == [0, 0])
 	await _world_moves("wyjście")
+
+## Ile widok 3D trzyma tablic wyników (każda ma własny widok z kredą) i dymów generatora.
+func _map_fx() -> Array:
+	return [view.find_children("ResultsChalk*", "SubViewport", false, false).size(), view._world.find_children("*Smoke*", "CPUParticles3D", false, false).size()]
 
 func _early() -> void:
 	DirAccess.remove_absolute(GfxReady.path)

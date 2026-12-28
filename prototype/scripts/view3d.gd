@@ -696,10 +696,7 @@ func release() -> void:
 			(h2 as CanvasItem).self_modulate = Color.WHITE
 	_hid2d.clear()
 	for id in _worldfx.keys():
-		for wn in _worldfx[id]["nodes"]:
-			if is_instance_valid(wn):
-				(wn as Node).queue_free()
-	_worldfx.clear()
+		_drop_world_fx(id)
 	for id in _nestfx.keys():
 		if is_instance_valid(_nestfx[id][1]):
 			(_nestfx[id][1] as Node).queue_free()
@@ -7571,6 +7568,9 @@ func _dot(im: ImmediateMesh, c: Vector3, r: float, col: Color) -> void:
 ##  - latarnia drezyny, diody min i ładunków, oczy w mroku (`dread.gd`) — świecące punkty,
 ##  - tablica wyników: kreda rysowana przez `results_wall.gd` do tekstury i położona na powierzchni tablicy (bierze światło lamp).
 func _sync_world_fx(delta: float) -> void:
+	for id in _worldfx.keys():
+		if not is_instance_valid(_worldfx[id]["src"]):       # generator i tablica z poprzedniej mapy: ich dym i tekstura kredy zostawały do końca sesji
+			_drop_world_fx(id)
 	if _dots_mi == null:
 		var dm := _add_mat()
 		dm.albedo_texture = _soft()
@@ -7696,10 +7696,7 @@ func _sync_world_fx(delta: float) -> void:
 		_hide2d(ov)
 		var id: int = rw.get_instance_id()
 		if _worldfx.has(id) and not is_instance_valid(_worldfx[id]["nodes"][1]):
-			for wn in _worldfx[id]["nodes"]:
-				if is_instance_valid(wn):
-					(wn as Node).queue_free()
-			_worldfx.erase(id)
+			_drop_world_fx(id)
 		if not _worldfx.has(id):
 			var rect := Rect2(-56.0, -64.0, 112.0, 58.0)       # pole tablicy w px świata (jak w `_draw_content`)
 			var k := 8.0
@@ -7751,6 +7748,12 @@ func _sync_world_fx(delta: float) -> void:
 			var vp2 := wf["nodes"][0] as SubViewport
 			(vp2.get_child(0) as Node2D).queue_redraw()
 			vp2.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+func _drop_world_fx(id: int) -> void:
+	for wn in _worldfx[id]["nodes"]:
+		if is_instance_valid(wn):
+			(wn as Node).queue_free()
+	_worldfx.erase(id)
 
 ## Skala ściany wyników (`results_wall.gd` SCALE; 1 bez stałej).
 func _rw_scale(rw: Node) -> float:
