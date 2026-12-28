@@ -619,7 +619,7 @@ const SMOOTH_ENEMY_SETTLE := 30         ## tików fizyki (0,5 s) po przycięciu,
 func _smooth_net_enemy(server: bool) -> void:
 	var names: Array = []
 	for n in get_tree().get_nodes_in_group("enemies"):
-		if n.has_method("lag_rect") and n.get("_snaps") != null and bool(n.get("alive")) and str(n.get("kind")) != "cma":
+		if n.has_method("lag_rect") and n.get("_snaps") != null and n.get("alive") == true and str(n.get("kind")) not in ["cma", "leech"]:
 			names.append(String(n.name))
 	names.sort()
 	var e: Node2D = null

@@ -34,12 +34,14 @@ extends CharacterBody2D
 
 const Layers := preload("res://scripts/layers.gd")
 const Hurtbox := preload("res://scripts/hurtbox.gd")
+const LagHistory := preload("res://scripts/lag_history.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
-const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")
+const HURT_H := 54.0                         ## px: wysokość strefy trafień = model (enemy3d.gd SPEC „fit")…
+const HURT_W := 14.0                         ## …a szerokość jak ciało ruchu
 ## Schylenie pod litą skałą (STALKER_PLAN.md ST4.1, decyzja D3 a): w korytarzu na 3 kafle (48 px) pochyla głowę i barki, najwyżej o DUCK,
 ## a strefa trafień schodzi razem z nimi. Przez kładki, kraty i wszystko, co niższe, dalej przenika.
 const DUCK := 10.0                           ## px: najwięcej, o ile obniża głowę (= enemy3d.gd SPEC `duck`)
@@ -297,6 +299,8 @@ var _clock := 0.0                      ## s symulacji serwera od wczytania mapy
 var _beam_frame := -1                  ## klatka obrazu ostatniego sprawdzenia snopu latarki (`_beam`)
 var _beam_by: Node2D = null
 var _duck_at := Vector2.INF            ## miejsce ostatniego pomiaru stropu (`_duck_tick`)
+var _hurt_h := HURT_H                  ## px: wysokość strefy trafień po ostatnim pomiarze
+var _hist := LagHistory.new()          ## serwer: miejsce, strefa trafień i czy nie spał (kompensacja opóźnienia)
 var _duck_t := 0.0
 ## Telemetria zamachu (ST0.3): stan celu na starcie zapowiedzi i jego reakcja, dopisywane do `swing_hit` / `swing_miss`.
 var _sw := {}
@@ -304,7 +308,7 @@ var _sw := {}
 func _ready() -> void:
 	add_to_group("enemies")
 	add_to_group("stalker")
-	Hurtbox.add(self, 14.0, HURT_H)                           # strefa trafień na wysokość modelu (54 px), ciało ruchu 30 px
+	Hurtbox.add(self, HURT_W, HURT_H)                         # strefa trafień na wysokość modelu (54 px), ciało ruchu 30 px
 	target_pos = global_position
 	_remote_pos = global_position
 	_home = global_position
@@ -415,6 +419,7 @@ func reset_enemy() -> void:
 	st = St.DORMANT                       # liczniki zdarzeń zostają: widok porównuje je z ostatnio widzianymi
 	st_t = 0.0
 	visible = false
+	_hist.clear()
 	_drop_path()
 	_forget_leave()
 	_in_wall = 0
@@ -528,6 +533,8 @@ func _physics_process(delta: float) -> void:
 	_tick_poise(delta)                                        # po ruchu: pełny kubełek rzuca go na kolana w tej samej klatce, w której kończy się zamach albo krawędź
 	_duck_tick(delta)
 	_resolve_state(delta, noise)
+	if LagComp.recording():
+		_hist.note(global_position, _hurt_zone(), int(awake))
 	visible = awake
 	_update_audio(delta, awake, noise)
 	_redraw()
@@ -1120,7 +1127,19 @@ func _duck_tick(delta: float) -> void:
 		var lim := HURT_H + 2.0
 		var room := minf(headroom_at(0.0, lim), minf(headroom_at(-6.5, lim), headroom_at(6.5, lim)))
 		low = clampf(HURT_H - room, 0.0, DUCK)
-	Hurtbox.set_height(self, HURT_H - low)
+	_hurt_h = HURT_H - low
+	Hurtbox.set_height(self, _hurt_h)
+
+func _hurt_zone() -> Rect2:
+	return Hurtbox.standing(Vector2(HURT_W, _hurt_h))
+
+## Prostokąt trafień Stalkera tak, jak stał w chwili `at` (serwer, lag_comp.gd); pusty — nie do trafienia. Śpiącego teraz strzał już nie sięga,
+## choćby strzelec jeszcze go widział: zasnął, odszedł z kadru albo wszedł w mur i to spotkanie jest skończone. Śpiącego wtedy też nie — nikt go
+## nie widział. W trakcie wchodzenia w mur i wychodzenia z niego obrywa ta część, która wystaje: resztę zasłania ściana.
+func lag_rect(at: float) -> Rect2:
+	if not awake or _hist.mark(LagComp.state_t(at), 1) == 0:
+		return Rect2()
+	return Hurtbox.lag_box(_hist.place(at, global_position), _hist.zone(at, _hurt_zone()))
 
 ## Tempo marszu (px/s): `base` × trudność, po kuli wolniej, w wodzie i błocie hamuje go jak gracza (GDD §8.5).
 func _pace(base: float, lvl: Node) -> float:
@@ -1687,7 +1706,7 @@ func take_hit(info: Dictionary) -> Dictionary:
 	if not NoiseMgr.is_server() or not awake:
 		return {}
 	var dir: Vector2 = info.get("dir", Vector2.ZERO)
-	_note_hit(-signf(dir.x) if absf(dir.x) > 0.2 else 0.0, info.get("pos", global_position))      # `dir` biegnie od strzelca do Stalkera
+	_note_hit(-signf(dir.x) if absf(dir.x) > 0.2 else 0.0, _hist.on_body(info, global_position))      # `dir` biegnie od strzelca do Stalkera
 	_slow = HIT_SLOW_TIME
 	var type := String(info.get("type", "bullet"))
 	_add_poise(float(info.get("amount", 0.0)) * (POISE_FIRE if type == "fire" else 1.0), type == "bullet")
