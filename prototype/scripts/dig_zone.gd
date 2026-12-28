@@ -2085,6 +2085,7 @@ func _hit_rpc(key: String, at: Vector2, out: Vector2, mat: int, tool: int, ring:
 	if by >= 0 and by == NoiseMgr.local_id():
 		Feel.kick(out * (2.6 if hard else 1.4) * k)                 # narzędzie odbija od ściany w stronę bijącego
 		Feel.shake((1.4 if hard else 0.7) * k)
+		Feel.rumble("dig", (1.0 if hard else 0.6) * minf(k, 1.0))
 		if pick and hard:
 			Feel.hitstop(0.035)
 

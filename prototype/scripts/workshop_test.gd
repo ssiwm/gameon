@@ -5136,6 +5136,16 @@ func _service_card() -> void:
 	check("szafka K2 (D9): noszony strój bez „załóż”, taśma: %s" % hint_l, not lv.look_can_act() and ui._l_action.modulate.a == 0.0
 		and ui._l_action.mouse_filter == Control.MOUSE_FILTER_IGNORE
 		and not hint_l.contains(tr("%s wear") % ui._cap("menu_accept", false)) and hint_l.contains(tr("%s perks") % ui._cap("menu_tab", false)))
+	var before := [ui._look_face, ui._look_head, ui._look_back]
+	for id in ["menu_inspect", "menu_alt", "menu_details"]:
+		ui._input(_key_event(id, true))
+	var after := [ui._look_face, ui._look_head, ui._look_back]
+	check("szafka K2: twarz, głowa i plecy bez myszy (%s → %s), klawisze na taśmie" % [before, after], after == [(before[0] + 1) % Look.FACES.size(),
+		(before[1] + 1) % Look.HEADS.size(), (before[2] + 1) % Look.BACKS.size()] and hint_l.contains(tr("%s face") % ui._cap("menu_inspect", false)))
+	ui._look_face = before[0]
+	ui._look_head = before[1]
+	ui._look_back = before[2]
+	ui._refresh()
 	var worn_sel: int = ui._look_sel
 	lv._select_look(Look.OUTFITS.find("hazmat") * ui.COLS + 1)  # zgłoszenie z gry: kobieta / technik hazmat / kolor standardowy
 	for i in 4:                                                 # układ karty liczy `_process`

@@ -351,6 +351,8 @@ func _test_moth_swarm() -> void:
 	check("ćma: przed nurkowaniem zapowiedź (winding)", wound)
 	check("ćma: rój obsiada latarkę (%d ćm po %.1f s)" % [player.moth_cover, t], int(player.moth_cover) >= 2)
 	await get_tree().create_timer(0.3).timeout
+	player._moth_cover_t = 0.0                                 # liczy się co chwilę: świeża liczba z tej samej klatki co `sat` niżej
+	player._update_moth_cover()
 	var cover: int = player.moth_cover
 	check("ćma: przesłonięty snop krótszy i ciemniejszy (×%.2f, zasięg %.0f px)" % [player.beam_mult, player._beam.range_px],
 		is_equal_approx(player.beam_mult, 1.0 - Player.MOTH_BEAM_CUT * float(cover)) and player._beam.range_px < Lights.FLASHLIGHT_M * Lights.PX_PER_M - 1.0)

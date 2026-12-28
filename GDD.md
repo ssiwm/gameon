@@ -102,7 +102,7 @@ trudniejsze z założenia mapy, a nie ze skalowania z postępem (skaluje tylko N
 | Zmiana broni | 1 / 2 / 3, kółko myszy | Y (następna) |
 | Przeładowanie | R | R3 |
 | Tryb ognia (seria M-83) | B | D-pad ↓ |
-| Rodzaj amunicji (następny magazynek) | Z | — (do przypisania) |
+| Rodzaj amunicji (następny magazynek) | Z | przytrzymaj D-pad ↓ |
 | Cios (maczeta; przy murze, kratce, gruzie i stemplu sam bierze kilof) | V / PPM | X |
 | Kilof (w każdej chwili; od 1.7.495) | C | — (z kontekstu ciosu) |
 | Przedmiot (granat, mina, apteczka…) / zmiana przedmiotu | lewy Alt (rzut przy puszczeniu; Alt+Tab nie rzuca) / X | RB / D-pad ↑ |
@@ -111,6 +111,10 @@ trudniejsze z założenia mapy, a nie ze skalowania z postępem (skaluje tylko N
 | Interakcja / dźwiganie (jeden cel naraz, od 1.7.691) | E | B |
 | Oględziny broni | H | — (Classic: przytrzymaj B przy broni) |
 | **Krzyk** (także mikrofon, jeśli włączony) | G | LT |
+| Dziennik komunikatów i porad | N | przytrzymaj Back (View) |
+
+Pad wibruje przy strzałach, ciosach i wybuchach (ustawienie „Wibracje pada”: pełne / słabe / wyłączone); w menu i na stanowiskach lewy
+drążek działa jak D-pad.
 
 Tabela opisuje stan gry; źródłem prawdy jest rejestr `prototype/scripts/actions.gd`, a gracz może zmienić przypisania w ustawieniach.
 

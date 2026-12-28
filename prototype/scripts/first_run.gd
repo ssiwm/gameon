@@ -139,6 +139,7 @@ func _footer() -> Control:
 	_next.custom_minimum_size.x = 170
 	_next.pressed.connect(_on_next)
 	row.add_child(_next)
+	W.focus_row([_skip, _back, _next])
 	return _pad(row, 26, 14, 26, 14)
 
 ## Pasek kroków: numer (czerwony) i nazwa; bieżący — jasny tekst i czerwona kreska pod spodem.
@@ -265,7 +266,12 @@ func _finish() -> void:
 func _input(event: InputEvent) -> void:
 	if _done:
 		return
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+	if event is InputEventJoypadButton and event.is_action_pressed("ui_cancel"):
+		if step > 0:                                  # B na padzie to „wstecz”, nie „pomiń wszystko” jak Esc
+			Audio.play("ui_click", Audio.BUS_UI, -10.0)
+			_show_step(step - 1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
 		_skip_rest()
 		get_viewport().set_input_as_handled()
 	elif _bright != null and event.is_action_pressed("ui_accept") and get_viewport().gui_get_focus_owner() == _bright.get("_slider"):

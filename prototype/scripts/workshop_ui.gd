@@ -286,6 +286,7 @@ var _v_fx = CardFx.new(self)          # efekty karty: portfel, udana operacja, p
 
 func _ready() -> void:
 	add_to_group("workshop_ui")
+	add_to_group("stick_menu")
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shade = StationScrim.new()
@@ -1139,6 +1140,14 @@ func _transpose(step: int) -> int:
 		return step * COLS
 	return signi(step) if absi(step) == COLS else step
 
+## Lewy drążek pada prowadzi zaznaczenie otwartej karty (input_setup.gd, grupa „stick_menu”).
+func stick_open() -> bool:
+	return _open
+
+## Przytrzymany drążek powtarza kroki po wierszach i po siatce zaopatrzenia; zakładki i gniazda (poziomo) idą po jednym na wychylenie.
+func stick_repeats(dir: Vector2i) -> bool:
+	return dir.y != 0 or _strip_on or (_page == 1 and _mode not in ["press", "pyro"])
+
 ## Akcja menu z pociągnięcia spustu jako zdarzenie (LT / RT = 1 / 2 przy D6a); widoki czytają je przez `is_action_pressed` jak klawisz.
 func _trigger_event(action: String) -> InputEventAction:
 	var a := InputEventAction.new()
@@ -1149,10 +1158,13 @@ func _trigger_event(action: String) -> InputEventAction:
 func _input(event: InputEvent) -> void:
 	# S1 (D6a): spust pada daje akcję menu tylko przy wciśnięciu (zbocze); stan spustów liczy się także przy zamkniętym panelu
 	var trig := Actions.menu_trigger(event, _trig_down)
+	if _open and (event is InputEventJoypadButton or event is InputEventJoypadMotion) and Actions.pad_device >= 0 and event.device != Actions.pad_device:
+		get_viewport().set_input_as_handled()              # akcje cudzego pada wycina input_setup.gd (`_bind_panel`); tu odpada „dowolny przycisk” (montaż, oględziny)
+		return
 	if trig != "":
 		event = _trigger_event(trig)
-	# I4: każdy klawisz, przycisk pada albo klik kończy montaż na ławie od razu
-	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton or trig != ""
+	# I4: każdy klawisz, przycisk pada albo klik kończy montaż na ławie od razu; InputEventAction — spust albo krok lewego drążka
+	var press := event is InputEventKey or event is InputEventJoypadButton or event is InputEventMouseButton or event is InputEventAction
 	if _open and press and event.is_pressed() and not event.is_echo() and _guide.visible:
 		if event is InputEventMouseButton or event.is_action_pressed("menu_accept") or event.is_action_pressed("menu_back"):
 			_guide.dismiss()                               # E7: [ENTER] / [ESC] / klik zamyka kartę „Jak ulepszać broń”, reszta czeka
@@ -1181,7 +1193,7 @@ func _input(event: InputEvent) -> void:
 			_refresh()
 		get_viewport().set_input_as_handled()
 		return
-	if not _open or not (event is InputEventKey or event is InputEventJoypadButton or trig != "") or not event.is_pressed() or event.is_echo():
+	if not _open or not (event is InputEventKey or event is InputEventJoypadButton or event is InputEventAction) or not event.is_pressed() or event.is_echo():
 		return
 	if (_strip_on or (work_mode() and _strip() != null)) and event.is_action_pressed("menu_details"):
 		StripLabels.StripView.names_on = not StripLabels.StripView.names_on      # [V] — nazwy części
@@ -1736,7 +1748,7 @@ func _world_inspect(delta: float, on: bool) -> void:
 		if k0 > 0.0:
 			gun.transform = _insp_base
 		return
-	var pad := Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
+	var pad := Actions.pad_look()
 	if pad.length() > 0.25:
 		_insp_yaw = wrapf(_insp_yaw + pad.x * 2.2 * delta, -PI, PI)
 		_insp_pitch = clampf(_insp_pitch + pad.y * 1.6 * delta, -1.0, 1.0)

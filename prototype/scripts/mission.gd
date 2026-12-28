@@ -1232,9 +1232,11 @@ func _event(kind: String) -> void:
 			Audio.play("radio_beep", Audio.BUS_UI, -6.0)          # muzyka: uderzenie i odwrót na siatce (E4), bez stingera
 		"rumble":
 			Feel.shake(4.0)
+			Feel.rumble("quake", 0.7)
 			Audio.play("quake", Audio.BUS_UI, -6.0)
 		"collapse":
 			Feel.shake(7.0)
+			Feel.rumble("quake")
 			Feel.hitstop(0.08)
 			Audio.play("collapse", Audio.BUS_UI, -3.0)
 		"shift_over":

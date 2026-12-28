@@ -39,6 +39,7 @@ var steam_name := Callable()
 
 var _root: Control
 var _grid: GridContainer
+var _foot: HBoxContainer
 var _cards: Array = []
 var _focus_id := ""
 var _new_btn: Button
@@ -111,6 +112,7 @@ class Card extends PanelContainer:
 	signal pressed
 	var id := ""
 	var active := false
+	var marked := false                ## tej postaci dotyczą przyciski pod listą, gdy fokus jest już na nich
 	func _init() -> void:
 		focus_mode = Control.FOCUS_ALL
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -130,8 +132,8 @@ class Card extends PanelContainer:
 		var UT := preload("res://scripts/ui_theme.gd")
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = UT.TILE_BG_SEL if has_focus() else Color(0.043, 0.047, 0.043, 0.92)
-		sb.border_color = UT.DANGER if has_focus() else (UT.TEXT if active else UT.LINE)
-		sb.set_border_width_all(2 if has_focus() or active else 1)
+		sb.border_color = UT.DANGER if has_focus() or marked else (UT.TEXT if active else UT.LINE)
+		sb.set_border_width_all(2 if has_focus() or active or marked else 1)
 		sb.content_margin_left = 12
 		sb.content_margin_right = 14
 		sb.content_margin_top = 12
@@ -199,6 +201,7 @@ func _ready() -> void:
 	foot.position = Vector2(88, 640)
 	foot.add_theme_constant_override("separation", 16)
 	_root.add_child(foot)
+	_foot = foot
 	_new_btn = _button(foot, "NEW OPERATOR", "primary", func() -> void: _open_dialog("new", ""))
 	_rename_btn = _button(foot, "RENAME", "", func() -> void:
 		if _focus_id != "" and Characters.has(_focus_id):
@@ -301,13 +304,19 @@ func _rebuild() -> void:
 		free.pressed.connect(func() -> void: _open_dialog("new", ""))
 		_grid.add_child(free)
 		_cards.append(free)
+	# w górę z pierwszego rzędu → przyciski pod listą: droga w dół prowadzi przez drugi rząd i zmieniałaby zaznaczoną postać
+	for i in mini(_grid.columns, _cards.size()):
+		(_cards[i] as Card).focus_neighbor_top = (_cards[i] as Card).get_path_to(_rename_btn)
+	_mark_target()
 	_new_btn.disabled = Characters.count() >= Characters.MAX
 	_undo_btn.visible = Characters.can_undo()
-	if not _dlg.visible:
-		if focus_card != null:
-			focus_card.call_deferred("grab_focus")
-		elif not _cards.is_empty():
-			_cards[0].call_deferred("grab_focus")
+	if focus_card != null or not _cards.is_empty():
+		_focus_card.call_deferred(focus_card if focus_card != null else _cards[0])
+
+## Fokus na karcie, o ile w tej samej klatce nie otworzyło się nad nią okno (kreator przy pierwszym uruchomieniu).
+func _focus_card(card: Control) -> void:
+	if is_instance_valid(card) and card.is_inside_tree() and not _dlg.visible and not _act.visible:
+		card.grab_focus()
 
 func _card(sm: Dictionary) -> Card:
 	var card := Card.new()
@@ -341,8 +350,23 @@ func _card(sm: Dictionary) -> Card:
 		var tag := _line(tr("ACTIVE"), UiTheme.OK)
 		v.add_child(tag)
 	card.pressed.connect(func() -> void: _pick(card.id))
-	card.focus_entered.connect(func() -> void: _focus_id = card.id)
+	card.focus_entered.connect(func() -> void:
+		_focus_id = card.id
+		_mark_target())
 	return card
+
+## Ramka na karcie, której dotyczą ZMIEŃ NAZWĘ, RESETUJ i USUŃ — na padzie fokus jest wtedy na przycisku, nie na karcie.
+func _mark_target() -> void:
+	for c: Card in _cards:
+		if c.marked != (c.id != "" and c.id == _focus_id):
+			c.marked = not c.marked
+			c._restyle()
+
+## Okno nad listą przejmuje też fokus: bez tego D-pad schodził z niego na karty i przyciski pod przyciemnieniem.
+func _hold_focus() -> void:
+	var modal := _dlg.visible or (_act != null and _act.visible)
+	for c: Control in [_grid, _foot]:
+		c.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if modal else Control.FOCUS_BEHAVIOR_INHERITED
 
 func _line(text: String, col: Color) -> Label:
 	var l := W.mono(text, 12, col, 0.06)
@@ -391,7 +415,9 @@ func _build_dialog() -> void:
 	_dlg_dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	_root.add_child(_dlg_dim)
 	_dlg = PanelContainer.new()
-	_dlg.visibility_changed.connect(func() -> void: _dlg_dim.visible = _dlg.visible)
+	_dlg.visibility_changed.connect(func() -> void:
+		_dlg_dim.visible = _dlg.visible
+		_hold_focus())
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color("0b0c0b")
 	sb.border_color = UiTheme.TEXT
@@ -456,7 +482,6 @@ func _build_dialog() -> void:
 	_dlg_face_row.add_child(flbl)
 	for fi in Look.FACES.size():
 		var fb := Button.new()
-		fb.focus_mode = Control.FOCUS_NONE
 		fb.custom_minimum_size = Vector2(38, 22)
 		fb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		fb.pressed.connect(func() -> void:
@@ -508,8 +533,14 @@ func _mark_face() -> void:
 		sb.bg_color = Look.FACES[fi]["swatch"] as Color
 		sb.border_color = Color("f1ecdc") if fi == _face else UiTheme.LINE
 		sb.set_border_width_all(2 if fi == _face else 1)
-		for st in ["normal", "hover", "pressed", "focus"]:
+		for st in ["normal", "hover", "pressed"]:
 			fb.add_theme_stylebox_override(st, sb)
+		var ring := StyleBoxFlat.new()                # fokus obok próbki, nie na niej: ramka wybranej twarzy zostaje widoczna
+		ring.draw_center = false
+		ring.border_color = UiTheme.DANGER
+		ring.set_border_width_all(2)
+		ring.set_expand_margin_all(4.0)
+		fb.add_theme_stylebox_override("focus", ring)
 	for g in _gender_pics.size():
 		(_gender_pics[g] as Portrait).set_code(Look.code(g, 0, 0, 0, 0, _face))
 
@@ -582,7 +613,9 @@ func _build_action() -> void:
 	_act.add_theme_stylebox_override("panel", sb)
 	_act.custom_minimum_size = Vector2(680, 0)
 	_act.position = Vector2(300, 120)
-	_act.visibility_changed.connect(func() -> void: _dlg_dim.visible = _act.visible or _dlg.visible)
+	_act.visibility_changed.connect(func() -> void:
+		_dlg_dim.visible = _act.visible or _dlg.visible
+		_hold_focus())
 	_root.add_child(_act)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 14)

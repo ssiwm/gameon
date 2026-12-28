@@ -2687,6 +2687,7 @@ func _cave_rpc(id: String, wall_name: String, fx: bool) -> void:
 			var dist := (pl as Node2D).global_position.distance_to(rc.get_center())
 			if dist < 420.0:
 				Feel.shake(6.0 if dist < 160.0 else 3.0)
+				Feel.rumble("quake", 1.0 if dist < 160.0 else 0.5)
 
 ## Serwer (G4): zawał (strefa „^” albo strop strefy wydobycia) zasypał `n` wrogów — napis „Zasypani: N” u ludzi w pobliżu: pułapka
 ## ze stempla ma pokazać, że zadziałała.

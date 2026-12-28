@@ -381,7 +381,8 @@ func _pick_slot(si: int) -> void:
 	ui._perk_slot = si
 	ui._refresh()
 
-## Klawisze WYGLĄDU (D9): W / S strój, A / D kolor, 1 / 2 sylwetka. Zwraca true, gdy klawisz coś zrobił.
+## Klawisze WYGLĄDU (D9): W / S strój, A / D kolor, 1 / 2 sylwetka, a twarz, głowa i plecy — każde na swoim klawiszu, kolejna w kółko
+## (wcześniej tylko myszą, więc na padzie poza zasięgiem). Zwraca true, gdy klawisz coś zrobił.
 func look_key(event: InputEvent) -> bool:
 	var o: int = ui._look_sel / ui.COLS
 	if event.is_action_pressed("menu_up") or event.is_action_pressed("menu_down"):
@@ -395,6 +396,15 @@ func look_key(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("menu_slot_1") or event.is_action_pressed("menu_slot_2"):
 		_select_gender(0 if event.is_action_pressed("menu_slot_1") else 1)
+		return true
+	if event.is_action_pressed("menu_inspect"):
+		_select_face((ui._look_face + 1) % Look.FACES.size())
+		return true
+	if event.is_action_pressed("menu_alt"):
+		_step_head(1)
+		return true
+	if event.is_action_pressed("menu_details"):
+		_step_back(1)
 		return true
 	return false
 
@@ -733,6 +743,9 @@ func hint(pad: bool) -> String:
 		parts.append(StationKit.tape_entry("switch", tr("%s build") % nums))
 		if look_can_act():
 			parts.append(StationKit.tape_entry("act", tr("%s wear") % ui._cap("menu_accept", pad)))
+		parts.append(StationKit.tape_entry("extra", tr("%s face") % ui._cap("menu_inspect", pad)))
+		parts.append(StationKit.tape_entry("extra", tr("%s head") % ui._cap("menu_alt", pad)))
+		parts.append(StationKit.tape_entry("extra", tr("%s pack") % ui._cap("menu_details", pad)))
 		parts.append(StationKit.tape_entry("pages", tr("%s perks") % ui._cap("menu_tab", pad)))
 	else:
 		parts.append(StationKit.tape_entry("rows", tr("%s perk") % ud))

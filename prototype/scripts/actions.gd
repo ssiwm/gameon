@@ -122,6 +122,13 @@ const JOY_NAMES := {
 	JOY_BUTTON_LEFT_STICK: "L3", JOY_BUTTON_RIGHT_STICK: "R3", JOY_BUTTON_BACK: "View", JOY_BUTTON_START: "Menu",
 	JOY_BUTTON_DPAD_UP: "D-Pad ↑", JOY_BUTTON_DPAD_DOWN: "D-Pad ↓", JOY_BUTTON_DPAD_LEFT: "D-Pad ←", JOY_BUTTON_DPAD_RIGHT: "D-Pad →",
 }
+## Akcje bez miejsca na padzie: przycisk tej z lewej przytrzymany przez HOLD_S s wywołuje tę z prawej. Krótkie naciśnięcie działa jak dotąd,
+## tylko przy puszczeniu (`input_setup.gd _track_hold`). Własny przycisk pada przypisany prawej akcji wyłącza przytrzymanie. Obie lewe akcje
+## znoszą zwłokę: rodzaj ognia i gotowość w kryjówce; w trakcie misji View sam nic nie robi.
+## Bez przycisku zostają: `help` (na padzie menu pauzy → STEROWANIE), `chat` (klawiatura ekranowa w walce nie ma sensu), `weapon_prev`
+## (trzy sloty: poprzedni = dwa razy następny) i `tool` (cios przy ścianie sam bierze kilof).
+const PAD_HOLDS := {"firemode": "ammo_type", "restart": "journal"}
+
 const ARROWS := [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN]
 
 const DEV_AUTO := -1                 ## urządzenie wg ostatniego użycia (`pad_mode`)
@@ -152,6 +159,19 @@ static func register() -> void:
 			InputMap.add_action(id)
 		_write_input_map(id)
 		InputMap.action_set_deadzone(id, float(DEFS[id].get("deadzone", 0.5)))
+	_register_ui()
+
+## Wbudowane `ui_*` Godota sterują fokusem kontrolek (menu główne, lobby, menu pauzy). Na padzie mają tylko D-pad i lewy drążek:
+## bez A i B żaden przycisk z fokusem nie reagował na pada. Osie drążka znikają — kroki z powtarzaniem daje `input_setup.gd`.
+static func _register_ui() -> void:
+	for pair in [["ui_accept", JOY_BUTTON_A], ["ui_cancel", JOY_BUTTON_B], ["ui_close_dialog", JOY_BUTTON_B]]:      # okna dialogowe mają własne „zamknij”
+		var e := _event_of({"type": "joy", "button": pair[1]})
+		if not InputMap.action_has_event(pair[0], e):
+			InputMap.action_add_event(pair[0], e)
+	for id in ["ui_left", "ui_right", "ui_up", "ui_down"]:
+		for e in InputMap.action_get_events(id):
+			if e is InputEventJoypadMotion:
+				InputMap.action_erase_event(id, e)
 
 ## Autoload Settings (null, zanim powstanie: `register()` woła InputSetup przed nim).
 static func _settings() -> Node:
@@ -182,7 +202,8 @@ static func _default_list(id: String) -> Array:
 static func _write_input_map(id: String) -> void:
 	var evs: Array = []
 	for b in _binds.get(id, []):
-		evs.append(_event_of(b))
+		if String(b["type"]) != "joy" or pad_hold(id) == "":
+			evs.append(_event_of(b))
 	var st := _settings()
 	if st != null and st.blocked and blockable().has(id):
 		st._stash[id] = evs
@@ -304,7 +325,33 @@ static func text(id: String, first_only := false, device := DEV_AUTO) -> String:
 			names.append(n)
 		if first_only:
 			break
+	if names.is_empty() and _device_for([id], device) == DEV_PAD:
+		var base := hold_base(id)
+		if base != "":
+			return TranslationServer.translate("Hold %s") % text(base, true, DEV_PAD)
 	return " / ".join(names) if not names.is_empty() else "—"
+
+## Akcja główna, której przytrzymany przycisk pada wywołuje `id`, albo "" (`id` ma własny przycisk pada albo nie ma pary).
+static func hold_base(id: String) -> String:
+	for base: String in PAD_HOLDS:
+		if PAD_HOLDS[base] == id and _list(id, true).is_empty() and _joy_button(base) >= 0:
+			return base
+	return ""
+
+## Akcja pod przytrzymaniem przycisku pada akcji `base`, albo "" — wtedy `base` działa zwyczajnie, przy wciśnięciu.
+static func pad_hold(base: String) -> String:
+	var id := String(PAD_HOLDS.get(base, ""))
+	return id if id != "" and hold_base(id) == base else ""
+
+static func uses_button(id: String, button: int) -> bool:
+	return _list(id, true).any(func(b: Dictionary) -> bool: return String(b["type"]) == "joy" and int(b["button"]) == button)
+
+## Pierwszy przycisk pada akcji; −1, gdy ma sam spust albo nic (spustu nie przytrzymujemy: to oś z własnym progiem).
+static func _joy_button(id: String) -> int:
+	for b in _list(id, true):
+		if String(b["type"]) == "joy":
+			return int(b["button"])
+	return -1
 
 ## Krótka nazwa pierwszego klawisza wersalikami do nawiasów w podpowiedziach: `[E]`, `[ENTER]`, `[L-ALT]`, `[RT]`.
 static func key(id: String) -> String:
@@ -380,9 +427,16 @@ static func bound(id: String, device := DEV_AUTO) -> bool:
 ## Oględziny przytrzymaniem interakcji (INTERACT_PLAN.md I4): gracz na padzie, a `inspect_weapon` nie ma przycisku pada (profil Classic) —
 ## krótkie [B] bierze broń, przytrzymanie przez INSPECT_HOLD_S otwiera oględziny.
 const INSPECT_HOLD_S := 0.4
+const HOLD_S := INSPECT_HOLD_S           ## to samo przytrzymanie w `PAD_HOLDS`
 
 static func inspect_by_hold() -> bool:
 	return pad_mode and not bound("inspect_weapon")
+
+## Wychylenie prawego drążka pada, na którym gra gracz (obracanie broni na ławie i części w oględzinach); zero bez pada.
+static func pad_look() -> Vector2:
+	if pad_device < 0:
+		return Vector2.ZERO
+	return Vector2(Input.get_joy_axis(pad_device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad_device, JOY_AXIS_RIGHT_Y))
 
 ## Progi spustu jako przycisku menu: wciśnięty od TRIG_ON, puszczony dopiero poniżej TRIG_OFF (histereza — drżący spust nie klika dwa razy).
 const TRIG_ON := 0.6
@@ -435,7 +489,7 @@ static func sheet() -> Array:
 		["%s / %s" % [text("throw", true), text("throw_next", true)], "Use item / switch item"],
 		[text("flashlight"), "Flashlight — light is noise"],
 		[TranslationServer.translate("Hold %s") % text("interact"), "Take weapon / revive"],
-		[text("help"), "Controls on / off"],
+		[text("help") if bound("help") else text("pause"), "Controls on / off" if bound("help") else "Pause menu, with all controls"],
 		[text("chat"), "Team chat"],
 		[text("journal"), "Journal (messages and tips)"],
 		[text("steam_invite"), "Steam invite (host)"],
@@ -636,6 +690,9 @@ static func apply_plan(plan: Dictionary, persist := true) -> Dictionary:
 	for id in checked.changed:
 		Input.action_release(id)
 		_write_input_map(id)
+	for base: String in PAD_HOLDS:                  # przycisk drugiej akcji włącza albo wyłącza przytrzymanie pierwszej
+		if not base in checked.changed and PAD_HOLDS[base] in checked.changed:
+			_write_input_map(base)
 	_notify(persist)
 	return plan
 

@@ -576,6 +576,7 @@ func _set_map(id: String) -> void:
 func _load_map_rpc(id: String, mimic_seed: int) -> void:
 	if id != level.map_id:
 		level.mimic_seed = mimic_seed
+	Feel.rumble_stop()                   # wczytywanie zatrzymuje klatki, a z nimi mikser wibracji
 	level.load_map(id)
 	var v3d := get_node_or_null("View3D")
 	if v3d != null:
@@ -768,6 +769,7 @@ func _reset_session() -> void:
 	_session_ended = true
 	_log_quit("leave")
 	Audio.stop_all()
+	Feel.rumble_stop()
 	if steam != null:
 		steam.leave()
 	# Postacie znikają ze świata, zanim zniknie peer: wyjście z menu pauzy przychodzi przed krokiem fizyki, a przeładowanie sceny

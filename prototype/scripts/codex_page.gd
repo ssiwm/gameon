@@ -46,6 +46,20 @@ var _tip: Label
 var _access: Label
 var _tiers: VBoxContainer                  ## lista ulepszeń broni (3 poziomy: zainstalowany / następny / dalszy)
 var _sel := -1
+var _dscroll: ScrollContainer
+var _scroll_y := 0.0                       ## położenie z ułamkiem: ScrollContainer trzyma całe piksele
+const SCROLL_PX := 320.0                   ## px/s przewijania szczegółów prawym drążkiem pada przy pełnym wychyleniu
+
+## Szczegóły nie mają kontrolek z fokusem, więc na padzie przewija je prawy drążek (jak karty stanowisk).
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	var y := Actions.pad_look().y
+	if absf(y) > 0.3 and _dscroll != null:
+		_scroll_y = clampf(_scroll_y + y * SCROLL_PX * delta, 0.0, _dscroll.get_v_scroll_bar().max_value)
+		_dscroll.scroll_vertical = int(_scroll_y)
+	elif _dscroll != null:
+		_scroll_y = _dscroll.scroll_vertical
 
 func setup(entries: Array) -> void:
 	_entries = entries
@@ -55,6 +69,7 @@ func setup(entries: Array) -> void:
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(LIST_W, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true                       # pad i klawiatura schodzą po wpisach poniżej widocznej części listy
 	add_child(scroll)
 	var list := VBoxContainer.new()
 	list.add_theme_constant_override("separation", 1)
@@ -100,6 +115,7 @@ func setup(entries: Array) -> void:
 	dscroll.custom_minimum_size = Vector2(DETAIL_W + 8.0, 0)
 	dscroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(dscroll)
+	_dscroll = dscroll
 	dscroll.add_child(detail)
 	_portrait = Portrait.new()
 	_portrait.custom_minimum_size = Vector2(0, PORTRAIT_H)

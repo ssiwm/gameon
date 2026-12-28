@@ -251,8 +251,10 @@ func _sync_motion() -> void:
 
 func _ready() -> void:
 	player = get_parent() as CharacterBody2D
+	add_to_group("stick_menu")
 	Arsenal.rounds_granted.connect(_on_rounds_granted)
 	Arsenal.weapon_hit.connect(_on_weapon_hit)
+	Arsenal.hit_confirmed.connect(_on_hit_confirmed)
 	reset()
 
 ## Stopień wprawy gracza z bronią `w` (0..5; bot — 0).
@@ -288,6 +290,12 @@ func _on_weapon_hit(kind: int, w: int, rank := 0) -> void:
 	if lvl > 0:
 		Msg.post("mastery.%s" % key, Msg.Ch.TOAST, tr("%s  ·  MASTERY %s") % [String(Weapons.def(w).name), ROMAN[lvl]],
 			{"sub": tr("Reload, draw and recoil −%d%%") % int(round(MASTERY_STEP * 100.0 * float(lvl))), "style": Msg.Style.SUCCESS, "ttl": 5.0, "prio": 75, "icon": "hud:%s" % key})
+
+## Własny cios trafił w cokolwiek (wróg, skrzynia, deski): impuls w padzie. Potwierdzenie przychodzi z serwera w trakcie zamachu, a w zamachu
+## nie da się strzelić, więc stan MELEE wystarcza za rodzaj trafienia.
+func _on_hit_confirmed(_kind: int, _pos: Vector2) -> void:
+	if state == State.MELEE and player != null and not player.is_bot and is_owner():
+		Feel.rumble("hit")
 
 # ---------------------------------------------------------------- dostęp
 
@@ -1048,6 +1056,7 @@ func _handle_continuous(d: WeaponDef, held: bool) -> void:
 			_start_fault(d, "overheat", OVERHEAT_PAUSE)       # zużyte ogniwo przegrzewa się: wiązka gaśnie na chwilę
 		recoil = maxf(recoil, 0.25)
 		Feel.shake(d.shake)
+		Feel.rumble_shot(d.shake)
 		if range_sink != null:                                   # strzelnica: krok promienia / płomienia w tunelu 3D (range_sim.gd)
 			range_sink.range_shot(d, randi(), 0.0)
 		shot.emit(d.id)
@@ -1122,9 +1131,10 @@ func _fire_shot(d: WeaponDef) -> void:
 		charge = 0.0
 		state = State.READY
 	if range_sink != null:
-		# strzelnica: dźwięk i odrzut modelu jak zwykle, kula leci w tunelu 3D (bez pocisku 2D, efektów w kryjówce i pchnięcia postaci)
+		# strzelnica: dźwięk, wibracja pada i odrzut modelu jak zwykle, kula leci w tunelu 3D (bez pocisku 2D, efektów w kryjówce i pchnięcia postaci)
 		recoil = 1.0
 		Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
+		Feel.rumble_shot(d.shake)
 		range_sink.range_shot(d, seed, extra)
 		shot.emit(d.id)
 		if d.sfx_cycle != "":
@@ -1166,6 +1176,7 @@ func _own_shot_fx(d: WeaponDef, muzzle: Vector2, dir: Vector2) -> void:
 	recoil = 1.0
 	Audio.play_variant(d.shot_sfx(), d.shot_sfx_count(), Audio.BUS_WEAPONS, d.sfx_vol, d.sfx_pitch)
 	Feel.shake(d.shake)
+	Feel.rumble_shot(d.shake)
 	if d.cam_kick > 0.0:
 		Feel.kick(-dir * d.cam_kick)
 	if d.kick > 0.0:
@@ -1902,13 +1913,13 @@ func _tick_inspect() -> void:
 	if it == null or it.is_queued_for_deletion() or not it.in_reach(player):
 		return
 	if inspect_item != null and inspect_item.has_meta("cabinet"):
-		if Input.is_action_just_pressed("move_up") or Input.is_action_just_pressed("menu_up"):
+		if _menu_step("up"):
 			_cycle_cabinet(-1)
-		elif Input.is_action_just_pressed("move_down") or Input.is_action_just_pressed("menu_down"):
+		elif _menu_step("down"):
 			_cycle_cabinet(1)
-		elif Input.is_action_just_pressed("move_left"):
+		elif _menu_step("left"):
 			_switch_cabinet(-1)
-		elif Input.is_action_just_pressed("move_right"):
+		elif _menu_step("right"):
 			_switch_cabinet(1)
 	if inspect_item != null:
 		# [1] / [2] na karcie zbrojowni (ARMORY_CLARITY_PLAN.md D5): „[1] Weź za M-83” — broń do wzięcia trafia od razu do tego slotu;
@@ -1937,6 +1948,18 @@ func _tick_inspect() -> void:
 		_pad_look_t = 0.0
 	elif use:
 		_try_pickup(it)
+
+## Krok po gablotach w kierunku `way`: klawisze ruchu albo menu. Na padzie samo menu — D-pad i kroki lewego drążka (input_setup.gd), bo oś
+## ruchu wciska się już przy 0,3 wychylenia i nie zna powtórzeń.
+func _menu_step(way: String) -> bool:
+	return Input.is_action_just_pressed("menu_" + way) or (not Actions.pad_mode and Input.is_action_just_pressed("move_" + way))
+
+## Lewy drążek pada prowadzi oględziny gabloty: bronie z powtarzaniem, sąsiednia gablota po jednym kroku na wychylenie.
+func stick_open() -> bool:
+	return inspect_item != null and is_instance_valid(inspect_item) and inspect_item.has_meta("cabinet") and not Settings.blocked
+
+func stick_repeats(dir: Vector2i) -> bool:
+	return dir.y != 0
 
 ## Czy [1] / [2] w oględzinach od razu bierze `it` (D5): broń główna, odblokowana, której gracz jeszcze nie ma.
 func _slot_key_takes(it: Node2D) -> bool:

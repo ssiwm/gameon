@@ -53,6 +53,7 @@ func _on_pad_missing(missing: bool) -> void:
 
 ## Nakładka Steam (steam_net.gd `overlay_toggled`).
 func on_overlay(active: bool) -> void:
+	Feel.overlay_open = active               # w kooperacji gra idzie dalej, ale pada ma teraz nakładka
 	if active:
 		_leave(OVERLAY)
 	else:

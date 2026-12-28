@@ -151,10 +151,24 @@ static func style_button(b: Button, kind: String, font_size := 22) -> void:
 	b.add_theme_constant_override("outline_size", 0)
 	b.custom_minimum_size.y = 46
 
-## Pole tekstowe w stylu deski: ciemne tło, ramka, mono; fokus podświetla ramkę.
+## Kontrolki jednego rzędu (stopka, pole z przyciskiem): lewo i prawo na padzie idą po kolei. Bez tego Godot szuka zaznaczenia najbliższego
+## w linii prostej, więc do przycisku na końcu szerokiego rzędu często nie da się dojść. Ukryte po drodze Godot przeskakuje sam.
+static func focus_row(row: Array) -> void:
+	for i in range(1, row.size()):
+		var a: Control = row[i - 1]
+		var b: Control = row[i]
+		a.focus_neighbor_right = a.get_path_to(b)
+		b.focus_neighbor_left = b.get_path_to(a)
+
 ## Pole tekstowe na padzie (Steam Deck, START_FLOW_PLAN.md E7): gdy gracz z padem zaczyna edycję pola (A na polu z fokusem),
 ## Steam pokazuje pływającą klawiaturę ekranową nad nim (`steam_net.gd show_text_input`). Z myszą / klawiaturą albo bez Steama nic.
 static func pad_text_input(e: LineEdit, numeric := false) -> void:
+	# LineEdit wraca do edycji tylko Enterem i kliknięciem: po zejściu z pola D-padem A musi zacząć ją (i pokazać klawiaturę) od nowa
+	e.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventJoypadButton and event.is_action_pressed("ui_accept"):
+			e.accept_event()
+			e.unedit()
+			e.edit())
 	e.editing_toggled.connect(func(on: bool) -> void:
 		if not on or not Actions.pad_mode or not e.is_inside_tree():
 			return
@@ -164,6 +178,7 @@ static func pad_text_input(e: LineEdit, numeric := false) -> void:
 			var xf := e.get_viewport().get_final_transform() * e.get_global_transform_with_canvas()
 			sn.call("show_text_input", xf * Rect2(Vector2.ZERO, e.size), numeric))
 
+## Pole tekstowe w stylu deski: ciemne tło, ramka, mono; fokus podświetla ramkę.
 static func style_edit(e: LineEdit, font_size := 16) -> void:
 	var n := _box(Color("0d0e0c"), UiTheme.LINE2)
 	var f := _box(Color("0d0e0c"), UiTheme.TEXT)
