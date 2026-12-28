@@ -565,7 +565,7 @@ var _sidearm_mats: Array = []
 var _sidearm_wear := 0.0
 var _holster: Node3D                         ## kabura udowa: zostaje na udzie po dobyciu pistoletu
 var _holster_look := ""                      ## postać, na której udo dopasowano opaski kabury
-var _holster_pin := []                       ## miejsca na stroju, po których idzie pasek kabury: pas biodrowy i nogawka pod nim (`_outfit_pins`)
+var _holster_pin := []                       ## miejsca na stroju, po których idzie pasek kabury: pas biodrowy i nogawka pod nim (`_strap_points`)
 var _loop_out := Vector3.BACK                ## kierunek od pasa na zewnątrz w miejscu szlufki (osie jak w `_pinned`)
 var _holster_leg_inv := Basis.IDENTITY       ## spoczynkowa baza `RightUpLeg` (mocowanie kabury do uda)
 var _gun_box := AABB()                       ## wymiary trzymanej broni w jej układzie
@@ -587,6 +587,8 @@ var _sprite: Sprite2D
 var _notifier: VisibleOnScreenNotifier2D
 var _root3d: Node3D
 var _char_node: Node
+var _next: Fitting                           ## strój składany przed założeniem (`prepare_look`)
+var _shed: Array = []                        ## węzły zdjętych modeli do zwolnienia, dzieci po rodzicach (`_drop_shed`)
 var _char_name := ""
 var _sk: Skeleton3D
 var _gun: Node3D
@@ -610,11 +612,10 @@ var _stand_w := 0.0                          ## udział korekty postoju; wygasza
 var _arm_len := {}                           ## długości [ramię, przedramię] (m)
 var _arm_hinge := {}                         ## strona → [oś zgięcia łokcia w układzie kości ramienia, … przedramienia] (z pozy spoczynkowej); brak = ręka prosta w spoczynku
 var _hand_rel := {}                          ## strona → orientacja dłoni względem przedramienia w spoczynku (do podziału skrętu nadgarstka)
-var _hand := {}                              ## strona → {"fix": Basis, "len": m, "thick": m}: układ anatomiczny dłoni zmierzony z siatki (_measure_hands)
+var _hand := {}                              ## strona → {"fix": Basis, "len": m, "thick": m}: układ anatomiczny dłoni zmierzony z siatki (`hands_of`)
 var _fing := {}                              ## strona → [[kość, obrót spoczynkowy, oś zgięcia w układzie kości, człon 1–3, kciuk?], …] (_measure_fingers)
 var _thumb_out := 0.0                        ## 0..1: lewy kciuk wyprostowany i odwiedziony (THUMB_OUT)
 var _curl := {"Left": 0.0, "Right": 0.0}     ## zacisk palców w tej klatce (0 = jak w spoczynku, 1 = pełny chwyt); ustawiają go pozy rąk
-static var _hand_cache := {}                 ## nazwa modelu → to samo (pomiar raz na model)
 var _face := 1.0                             ## −1..1: zwrot w trakcie obrotu (1 = w prawo, −1 = w lewo); w połowie postać stoi przodem do kamery
 var _turn_on := false                       ## zwrot na postoju w toku (A3a): stopy stoją w świecie, potem dostawiane po kolei
 var _turn_tail := 0.0                       ## s od końca obrotu modelu (dostawianie stóp)
@@ -1091,7 +1092,6 @@ const RAG_HIT_KICK := 0.5                    ## m/s: pchnięcie trafienia leżą
 const RAG_HIT_T := 0.4                       ## s: trafienie najwyżej tyle przed upadkiem wyznacza jego kierunek
 const DOWN_TURN_T := 0.3                     ## s: obrót trafionego od tyłu ku źródłu w pierwszej fazie upadku (klip pada na plecy)
 const RAG_FALL_X := [0.45, 0.9]              ## m od stóp w stronę upadku: tu musi być podpora (bez uskoku), inaczej pada w drugą stronę
-const RAG_GEAR := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R"]   ## siatki bez otoczki skóry (= corpse3d.gd GEAR)
 var ragdoll_on := true                       ## false = sam klip upadku (porównania, testy)
 var rag_space: Ragdoll.Space                 ## wspólna przestrzeń ciał widoku 3D (view3d.gd): kafle mapy i zwłoki; null — sam grunt
 var _rag: Ragdoll
@@ -1636,15 +1636,12 @@ func _normal_material_for(mi: MeshInstance3D) -> Material:
 
 ## Materiały modelu pod światła gry i paletę kolorów: shader z kolorem, normalnymi, roughness i AO z modelu, bez metaliczności
 ## (bez sondy odbić metal byłby czarny). Obiekty bez StandardMaterial3D zostają, jak były.
-func _prepare_materials(root: Node) -> void:
-	_pal_mats.clear()
-	_skin_mats.clear()
-	_hair_mats.clear()
+func _prepare_materials(f: Fitting) -> void:
 	# skóra ciała ma ten sam shader co strój. Do 1.7.844 miała `SSS_STRENGTH` (Q5), a jeden taki materiał każe Godotowi skompilować drugi
 	# wariant potoków każdego materiału w grze: wczytywanie trwało dwa razy dłużej. Efektu nie było widać — postacie rysują viewporty
 	# z przezroczystym tłem, w których silnik SSS wyłącza (FIRST_LAUNCH_PLAN.md E1; strażnik: tools/test_pipeline_features.gd)
 	var shaders := palette_shaders()
-	for n in root.find_children("*", "MeshInstance3D", true, false):
+	for n in f.model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
 			continue
@@ -1653,17 +1650,12 @@ func _prepare_materials(root: Node) -> void:
 			var sm := palette_material(src, shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
-				_pal_mats.append(sm)
+				f.pal_mats.append(sm)
 				var role := material_role(String(src.resource_name), mi.name)
 				if role == 1:
-					_skin_mats.append([sm, src.albedo_texture])
+					f.skin_mats.append([sm, src.albedo_texture])
 				elif role == 3 and not mi.name.to_lower().begins_with("eyelash"):
-					_hair_mats.append([sm, src.albedo_color])
-	_apply_palette()
-	_apply_face()
-	_apply_damage()
-	_apply_wounds()
-	_apply_env_fx()
+					f.hair_mats.append([sm, src.albedo_color])
 
 ## Shadery palety: [strój i skóra, karty włosów / brwi / rzęs]. Karty (w GLB przycinanie alfa) mają ten sam shader z odrzucaniem
 ## przezroczystych tekseli i obie strony karty. `code` — kod shadera palety: Enemy3D dokleja do niego sygnały wroga przebranego Mimika
@@ -1733,15 +1725,23 @@ func set_face(f: int) -> void:
 	_face_id = nf
 	_apply_face()
 
+## Tekstura skóry twarzy `face` dla modelu `char_name`; "" — zostaje ta z modelu.
+static func face_path(char_name: String, face: int) -> String:
+	if face <= 0 or face >= Look.FACES.size():
+		return ""
+	var fid := String(Look.FACES[face]["id"])
+	for who in [char_name, "female" if char_name.begins_with("female") else "male"]:
+		var path := "res://art/char3d/faces/skin_%s_%s.webp" % [who, fid]
+		if ResourceLoader.exists(path):
+			return path
+	return ""
+
 func _apply_face() -> void:
 	if _skin_mats.is_empty() and _hair_mats.is_empty():
 		return
 	var fd: Dictionary = Look.FACES[clampi(_face_id, 0, Look.FACES.size() - 1)]
-	var sex := "female" if _char_name.begins_with("female") else "male"
-	var fid := String(fd["id"])
-	var cpath := "res://art/char3d/faces/skin_%s_%s.webp" % [_char_name, fid]
-	var fpath := cpath if ResourceLoader.exists(cpath) else ("res://art/char3d/faces/skin_%s_%s.webp" % [sex, fid])
-	var ftex: Texture2D = load(fpath) as Texture2D if (_face_id > 0 and ResourceLoader.exists(fpath)) else null
+	var fpath := face_path(_char_name, _face_id)
+	var ftex: Texture2D = load(fpath) as Texture2D if fpath != "" else null
 	for entry in _skin_mats:
 		var sm := entry[0] as ShaderMaterial
 		if is_instance_valid(sm):
@@ -1799,6 +1799,13 @@ func set_gun_wear(w: float) -> void:
 		return
 	_gun_wear = nw
 	_sync_gun_surface()
+
+## Stan postaci na nowych materiałach (strój, dodatki): kolor, krew, urobek i wilgoć.
+func _apply_state() -> void:
+	_apply_palette()
+	_apply_damage()
+	_apply_wounds()
+	_apply_env_fx()
 
 func _apply_env_fx() -> void:
 	for m in _all_shader_mats():
@@ -1985,15 +1992,17 @@ func _clear_accessories() -> void:
 	_acc_back_n = null
 	_acc_mats.clear()
 
-func _spawn_acc(path: String, shaders: Array) -> Array:
-	if path == "" or not ResourceLoader.exists(path) or _sk == null:
+## Dodatek pod szkieletem `sk`: [węzeł, jego kopia do normalnych]. Materiały dopisuje do `mats`.
+func _spawn_acc(path: String, sk: Skeleton3D, mats: Array) -> Array:
+	if path == "" or not ResourceLoader.exists(path):
 		return [null, null]
 	var inst := (load(path) as PackedScene).instantiate() as Node3D
 	if inst == null:
 		return [null, null]
+	var shaders := palette_shaders()
 	var holder := Node3D.new()
 	holder.add_child(inst)
-	_sk.add_child(holder)
+	sk.add_child(holder)
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -2002,7 +2011,7 @@ func _spawn_acc(path: String, shaders: Array) -> Array:
 			var sm := palette_material(mi.mesh.surface_get_material(i), shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
-				_acc_mats.append(sm)
+				mats.append(sm)
 	var norm_h: Node3D = null
 	if _camn != null:
 		norm_h = Node3D.new()
@@ -2013,33 +2022,35 @@ func _spawn_acc(path: String, shaders: Array) -> Array:
 				var mi := n as MeshInstance3D
 				mi.layers = 2
 				mi.material_override = _normal_mat
-			_sk.add_child(norm_h)
+			sk.add_child(norm_h)
 	return [holder, norm_h]
 
-func _rebuild_accessories() -> void:
-	_clear_accessories()
-	if _sk == null:
-		return
-	var shaders := palette_shaders()
-	var h_pair := _spawn_acc(Look.head_model_path(_head_acc), shaders)
-	_acc_head_node = h_pair[0]
-	_acc_head_n = h_pair[1]
-	var b_pair := _spawn_acc(Look.back_model_path(_back_acc), shaders)
-	_acc_back_node = b_pair[0]
-	_acc_back_n = b_pair[1]
-	if _back_acc == 3 and _acc_back_node != null:
+## Dodatki na głowę i plecy (Look.HEADS, Look.BACKS) pod szkieletem `sk`: [głowa, jej kopia do normalnych, plecy, kopia].
+func _make_accessories(sk: Skeleton3D, head: int, back: int, mats: Array) -> Array:
+	var made := _spawn_acc(Look.head_model_path(head), sk, mats) + _spawn_acc(Look.back_model_path(back), sk, mats)
+	if back == 3 and made[2] != null:
 		# wspornik modelu jest pod szelkę plecaka; na pasie biodrowym latarnię trzyma szlufka
-		for h: Node3D in [_acc_back_node, _acc_back_n]:
+		for h: Node3D in [made[2], made[3]]:
 			if h == null:
 				continue
 			var mount := h.find_child("mount_strap", true, false) as Node3D
 			if mount != null:
 				mount.visible = false
-		_acc_back_node.add_child(Props.belt_loop())
-	_apply_palette()
-	_apply_damage()
-	_apply_wounds()
-	_apply_env_fx()
+		(made[2] as Node3D).add_child(Props.belt_loop())
+	return made
+
+func _take_accessories(made: Array) -> void:
+	_acc_head_node = made[0]
+	_acc_head_n = made[1]
+	_acc_back_node = made[2]
+	_acc_back_n = made[3]
+
+func _rebuild_accessories() -> void:
+	_clear_accessories()
+	if _sk == null:
+		return
+	_take_accessories(_make_accessories(_sk, _head_acc, _back_acc, _acc_mats))
+	_apply_state()
 	_pose_accessories()
 
 func _pose_accessories() -> void:
@@ -2101,22 +2112,18 @@ func _pose_accessories() -> void:
 		if _acc_back_n != null and is_instance_valid(_acc_back_n):
 			_acc_back_n.transform = xf
 
-static var _pins := {}                       ## „postać [punkty]" → lista [punkt munduru w spoczynku, kości, wagi, normalna]
-
 ## Punkty na prawym boku munduru (spoczynek: x, y) z wagami jego skóry: oporządzenie przypięte do pasa i do nogawki idzie z ciałem w każdej pozie.
-func _outfit_pins(pts: Array) -> Array:
-	var key := "%s %s" % [_char_name, pts]
-	if _pins.has(key):
-		return _pins[key]
+## Lista [punkt munduru w spoczynku, kości, wagi, normalna].
+static func _outfit_pins(sk: Skeleton3D, pts: Array, read := {}) -> Array:
 	var out := []
 	var span := Rect2(pts[0], Vector2.ZERO)
 	for p: Vector2 in pts:
-		out.append([Vector3(p.x, p.y, 0.0), [_b["Hips"]], [1.0], Vector3.BACK])
+		out.append([Vector3(p.x, p.y, 0.0), [sk.find_bone(PRE + "Hips")], [1.0], Vector3.BACK])
 		span = span.expand(p)
 	span = span.grow(0.05)
-	var mi := _sk.get_parent().find_child("outfit", true, false) as MeshInstance3D
+	var mi := sk.get_parent().find_child("outfit", true, false) as MeshInstance3D
 	for s in (mi.mesh.get_surface_count() if mi != null and mi.skin != null else 0):
-		var a := mi.mesh.surface_get_arrays(s)
+		var a := _surface_of(mi.mesh, s, read)
 		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 		var ids: PackedInt32Array = a[Mesh.ARRAY_INDEX]
 		var n := (a[Mesh.ARRAY_BONES] as PackedInt32Array).size() / maxi(v.size(), 1)
@@ -2142,12 +2149,11 @@ func _outfit_pins(pts: Array) -> Array:
 				var bones := []
 				for bind: int in part:
 					var bi := mi.skin.get_bind_bone(bind)
-					bones.append(bi if bi >= 0 else _sk.find_bone(mi.skin.get_bind_name(bind)))
+					bones.append(bi if bi >= 0 else sk.find_bone(mi.skin.get_bind_name(bind)))
 				var nrm := Vector3.ZERO
 				for c in 3:
 					nrm += (a[Mesh.ARRAY_NORMAL][ids[t + c]] as Vector3) * bc[c]
 				out[i] = [hit, bones, part.values(), nrm.normalized()]
-	_pins[key] = out
 	return out
 
 ## Punkt z `_outfit_pins` w bieżącej pozie; osie jak w spoczynku (y w górę, z na zewnątrz prawego boku).
@@ -2173,7 +2179,7 @@ const LANTERN_X := -0.088                    ## m: za osią biodra
 const LANTERN_OUT := 0.046                   ## m: od pasa do osi latarni (żeby korpus nie wchodził w udo)
 
 func _place_lantern() -> void:
-	var belt := _pinned(_outfit_pins([Vector2(LANTERN_X, float(_pack_fit()["belt_y"]))])[0])
+	var belt := _pinned(_fit("lantern")[0])
 	var b := belt.basis
 	var at := belt.origin + b.z * LANTERN_OUT
 	var fwd := Vector3(b.x.x, 0.0, b.x.z)
@@ -2225,36 +2231,144 @@ static func pin_stray_roots(sk: Skeleton3D, to: String = PRE + "Spine2") -> void
 		sk.set_bone_rest(i, local)
 		sk.set_bone_pose(i, local)
 
-## Wymiana modelu postaci (wygląd z warsztatu, replikowany `player.look`). Zwraca false, gdy brak pliku.
-func set_look(char_name: String) -> bool:
-	if char_name == _char_name and _sk != null:
-		return true
+## Plik modelu postaci w używanym zestawie; "" — nie ma takiego.
+static func look_path(char_name: String) -> String:
 	var path := DIR + char_name + ".glb"
 	if charset != "" and charset != "tripo" and ResourceLoader.exists(DIR + charset + "/" + char_name + ".glb"):
 		path = DIR + charset + "/" + char_name + ".glb"
-	if not ResourceLoader.exists(path):
+	return path if ResourceLoader.exists(path) else ""
+
+## Strój złożony, zanim postać go założy: węzły i materiały modelu. Miary kości, kolor, twarz i krew dostaje w `set_look`.
+class Fitting:
+	const STEPS := 3
+	var look: Array                              ## [postać, dodatek na głowę, dodatek na plecy]
+	var step := 0                                ## zrobione kroki `_compose`
+	var warm := false                            ## drzewo klipów policzyło już pierwszą pozę
+	var model: Node3D
+	var sk: Skeleton3D
+	var clips: AnimationTree
+	var pal_mats: Array = []                     ## jak `_pal_mats`, `_skin_mats`, `_hair_mats` i `_acc_mats`
+	var skin_mats: Array = []
+	var hair_mats: Array = []
+	var acc_mats: Array = []
+	var acc: Array = []                          ## `_make_accessories`
+
+	func _init(of: Array) -> void:
+		look = of
+
+## Krok składania stroju we własnym świecie postaci; false — nie ma takiego modelu.
+func _compose(f: Fitting) -> bool:
+	match f.step:
+		0:
+			var path := look_path(f.look[0])
+			if path == "":
+				return false
+			f.model = (load(path) as PackedScene).instantiate()
+			f.sk = f.model.find_child("Skeleton3D", true, false)
+			if f.sk == null:
+				f.model.free()
+				return false
+			pin_stray_roots(f.sk)
+			var mouth := f.model.find_child("mouth", true, false) as MeshInstance3D
+			if mouth != null:                                     # widać je tylko w krzyku: bez kopii do normalnych i bez cienia
+				mouth.visible = false
+				mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_prepare_materials(f)
+			_root3d.add_child(f.model)
+		1:
+			if _camn != null:
+				_normal_clones(f.model, true)
+			f.acc = _make_accessories(f.sk, f.look[1], f.look[2], f.acc_mats)
+		2:
+			f.clips = CharClips.build(f.sk, f.look[0], clips_raw)
+			if f.clips != null:
+				f.sk.get_parent().add_child(f.clips)
+	f.step += 1
+	return true
+
+## Składa strój obok noszonego, krok na klatkę (look_prep.gd); true — `set_look` tylko go założy. Złożony naraz, w klatce założenia, zatrzymywał
+## obraz na 8–10 ms. Model stoi schowany tam, gdzie noszony: do aktora w widoku 3D zabiera go view3d.gd (`next_model`), a drzewo klipów rusza
+## dopiero na miejscu, bo przepięcie do innego rodzica zaczyna je od nowa.
+func prepare_look(char_name: String, head: int, back: int) -> bool:
+	if char_name == _char_name:
+		return true
+	if _next != null and (_next.look != [char_name, head, back] or not is_instance_valid(_next.model)):
+		_leave_next()
+	if _next == null:
+		_next = Fitting.new([char_name, head, back])
+	if next_model() != null and _next.model.get_parent() != _char_node.get_parent():
 		return false
-	var scene: Node = (load(path) as PackedScene).instantiate()
-	var sk: Skeleton3D = scene.find_child("Skeleton3D", true, false)
-	if sk == null:
-		scene.free()
+	if _next.step < Fitting.STEPS:
+		if _compose(_next):
+			_next.model.visible = false
+			return false
+		_next = null                                              # nie ma takiego modelu: `set_look` go odrzuci
+	elif not _next.warm:
+		_next.warm = true
+		if _next.clips != null and CharClips.has("idle"):
+			CharClips.drive(_next.clips, {"idle": 1.0}, 0.0, 0.0, {})
+			_next.sk.reset_bone_poses()                             # z tej pozy startuje strój złożony na miejscu; z innej powalony upadłby inaczej
 		return false
+	return true
+
+## Model, który postać zaraz założy, z wszystkimi siatkami; null — nie ma takiego.
+func next_model() -> Node3D:
+	return _next.model if _next != null and _next.step >= 2 and is_instance_valid(_next.model) else null
+
+func _leave_next() -> void:
+	if _next != null and is_instance_valid(_next.model):
+		_take_off(_next.model)
+	_next = null
+
+func _take_off(model: Node3D) -> void:
+	model.visible = false
+	_shed.append(model)
+	_shed.append_array(model.find_children("*", "", true, false))
+
+const SHED_MS := 1.0                         ## ms na klatkę na zwalnianie zdjętych modeli
+
+## Zwalnia zdjęte modele po kawałku: naraz, z siatkami i teksturami, których nikt inny nie nosi, to 2–3 ms w klatce założenia nowego stroju.
+func _drop_shed() -> void:
+	var until := Time.get_ticks_usec() + int(SHED_MS * 1000.0)
+	while not _shed.is_empty() and Time.get_ticks_usec() < until:
+		var n: Variant = _shed.pop_back()
+		if is_instance_valid(n):
+			_clear_surface_overrides(n)
+			(n as Node).free()
+
+## Wymiana modelu postaci (wygląd z warsztatu, replikowany `player.look`). Zwraca false, gdy brak pliku. Bez `prepare_look` wczytuje, mierzy
+## i składa model na miejscu; w trakcie gry stroje zmienia look_prep.gd, który robi to wcześniej. Nowy model od razu dostaje podaną twarz
+## i dodatki: z twarzą poprzedniego stroju wczytywałby plik, którego nikt nie przygotował i który zaraz potem byłby zbędny.
+func set_look(char_name: String, face := _face_id, head := _head_acc, back := _back_acc) -> bool:
+	if char_name == _char_name and _sk != null:
+		_leave_next()                                             # wrócił do noszonego, zanim nowy był gotowy
+		return true
+	var f := _next if _next != null and _next.look == [char_name, head, back] and is_instance_valid(_next.model) else Fitting.new([char_name, head, back])
+	while f.step < Fitting.STEPS:
+		if not _compose(f):
+			return false
+	if f != _next:
+		_leave_next()
+	_next = null
 	if _char_node != null:
-		_clear_surface_overrides(_char_node)
-		_char_node.queue_free()
-	_char_node = scene
-	_acc_head_node = null
-	_acc_back_node = null
-	_acc_head_n = null
-	_acc_back_n = null
-	_acc_mats.clear()
+		_take_off(_char_node)
+	f.model.visible = true
+	_char_node = f.model
+	_sk = f.sk
+	_clips = f.clips
+	_pal_mats = f.pal_mats
+	_skin_mats = f.skin_mats
+	_hair_mats = f.hair_mats
+	_acc_mats = f.acc_mats
+	_take_accessories(f.acc)
 	_rag = null                                                     # nowy szkielet: ragdoll i otoczka od nowa (leżący — bez pchnięcia)
 	_char_name = char_name
+	_face_id = face
+	_head_acc = head
+	_back_acc = back
 	_grip_depth_offset = 0.0
-	_sk = sk
-	pin_stray_roots(sk)
-	_prepare_materials(scene)
-	_root3d.add_child(scene)
+	_apply_state()
+	_apply_face()
 	_b.clear()
 	for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot",
 			"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand"]:
@@ -2308,19 +2422,14 @@ func set_look(char_name: String) -> bool:
 	_arm_last.clear()                                              # numery kości z poprzedniego szkieletu
 	_arm_snap_t = -1.0
 	_posed = false
-	_measure_hands(scene)
+	_hand = _fit("hands")
 	_measure_fingers()
 	_setup_braid()
 	_add_gear_springs()
-	_clips = CharClips.build(_sk, char_name, clips_raw)
-	if _clips != null:
-		_sk.get_parent().add_child(_clips)
 	_clip_w = 0.0
 	_origin_x = _sk.get_bone_global_rest(_b["Hips"]).origin.x
 	_ankle_y = _sk.get_bone_global_rest(_b["RightFoot"]).origin.y
 	_place_cameras()
-	if _camn != null:
-		_normal_clones(scene, true)
 	_acc_head_inv = _sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse() if _b.has("Head") and int(_b["Head"]) >= 0 else Basis.IDENTITY
 	_acc_back_inv = _sk.get_bone_global_rest(_b["Spine2"]).basis.orthonormalized().inverse() if _b.has("Spine2") and int(_b["Spine2"]) >= 0 else Basis.IDENTITY
 	_holster_leg_inv = _sk.get_bone_global_rest(_b["RightUpLeg"]).basis.orthonormalized().inverse() if _b.has("RightUpLeg") and int(_b["RightUpLeg"]) >= 0 else Basis.IDENTITY
@@ -2333,8 +2442,8 @@ func set_look(char_name: String) -> bool:
 		_gear_bag_bone = -1
 		_gear_bag_inv = Basis.IDENTITY
 		_gear_bag_sp2_off = Vector3.ZERO
-	_setup_face(scene)
-	_rebuild_accessories()
+	_setup_face(_char_node)
+	_pose_accessories()
 	return true
 
 ## Mimika P2: indeksy 6 kluczy kształtu (ciało, brwi, rzęsy, a sam krzyk także wnętrze ust i pasek hełmu; + kopie normalnych) oraz lokalne osie obrotu kości gałek ocznych (`eye_L`/`eye_R`).
@@ -2342,12 +2451,9 @@ func _setup_face(scene: Node) -> void:
 	_face_meshes.clear()
 	_eye_rest.clear()
 	_mouth = scene.find_child("mouth", true, false) as MeshInstance3D
-	if _mouth != null:
-		_mouth.visible = false
-		_mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for n in scene.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi.mesh == null or mi.get_blend_shape_count() <= 0:
+		if mi.mesh == null or mi.get_blend_shape_count() <= 0 or mi.has_meta("shadow_cast"):      # kopie cienia ma już model złożony przed założeniem
 			continue
 		var idx := {}
 		for k in ["blink", "scream", "pain", "squint", "breath", "brow_furrow"]:
@@ -2557,7 +2663,6 @@ const BRAID_FIT := {
 		"rim": [Vector3(-0.165, 1.558, 0.0), Vector3(-0.158, 1.558, 0.045), Vector3(-0.140, 1.558, 0.068), Vector3(-0.110, 1.558, 0.092), Vector3(-0.080, 1.562, 0.103), Vector3(-0.050, 1.583, 0.109), Vector3(0.0, 1.622, 0.102)],
 		"tip": Vector3(-0.034, -0.096, -0.001), "head": [Vector3(-0.025, 1.660, 0.0), 0.125]},
 }
-static var _braid_cloths := {}               ## postać → [prawa, lewa strona]: punkty z `_cloth_points`
 var _braid := []                             ## [[kość, kierunek odcinka w spoczynku (układ głowy), długość, układ kości w spoczynku (jw.)]]; pusto = warkocz sztywno za głową
 var _braid_line := PackedVector3Array()      ## kierunki odcinków; pusto = ułożyć od nowa
 var _braid_bob := Vector3.ZERO               ## m: koniec wahadła i jego prędkość
@@ -2584,23 +2689,23 @@ func _setup_braid() -> void:
 		if i + 1 < chain.size():
 			seg = _sk.get_bone_global_rest(chain[i + 1]).origin - _sk.get_bone_global_rest(chain[i]).origin
 		_braid.append([chain[i], inv * seg.normalized(), seg.length() * BRAID_SIZE, inv * _sk.get_bone_global_rest(chain[i]).basis.orthonormalized()])
-	if not _braid_cloths.has(_char_name):
-		_braid_cloths[_char_name] = [_braid_cloth(1.0), _braid_cloth(-1.0)]
+	_fit("braid")                                                 # pomiar razem z modelem, nie w pierwszym ruchu głowy
 
-## Punkty warkocza na wierzchu ubrania po jednej stronie.
-func _braid_cloth(side: float) -> Array:
-	var area := BRAID_AREA if side > 0.0 else AABB(BRAID_AREA.position * Vector3(1.0, 1.0, -1.0) - Vector3(0.0, 0.0, BRAID_AREA.size.z), BRAID_AREA.size)
-	return _cloth_points(BRAID_CLOTH, area, Vector3(-1.0, 1.0, side), BRAID_GRAIN)
+## Punkty warkocza na wierzchu ubrania: [prawa strona, lewa].
+static func braid_cloths_of(sk: Skeleton3D, read := {}) -> Array:
+	return [1.0, -1.0].map(func(side: float) -> Array:
+		var area := BRAID_AREA if side > 0.0 else AABB(BRAID_AREA.position * Vector3(1.0, 1.0, -1.0) - Vector3(0.0, 0.0, BRAID_AREA.size.z), BRAID_AREA.size)
+		return _cloth_points(sk, BRAID_CLOTH, area, Vector3(-1.0, 1.0, side), BRAID_GRAIN, read))
 
 ## Punkty siatek `names` w obszarze `area` spoczynku, zwrócone ku `away`, co `grain` metrów, z wagami skóry: najpierw te najdalej od środka ciała,
 ## więc szelka ma pierwszeństwo przed kurtką. Zwraca [liczba punktów, [[kość, punkty w jej układzie, ich numery, wagi]]].
-func _cloth_points(names: Array, area: AABB, away: Vector3, grain: float) -> Array:
+static func _cloth_points(sk: Skeleton3D, names: Array, area: AABB, away: Vector3, grain: float, read := {}) -> Array:
 	var parts := []
 	var order := []
 	for nm in names:
-		var mi := _sk.get_parent().find_child(nm, true, false) as MeshInstance3D
+		var mi := sk.get_parent().find_child(nm, true, false) as MeshInstance3D
 		for s in (mi.mesh.get_surface_count() if mi != null and mi.skin != null else 0):
-			var a := mi.mesh.surface_get_arrays(s)
+			var a := _surface_of(mi.mesh, s, read)
 			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var normal: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
 			for i in v.size():
@@ -2628,7 +2733,7 @@ func _cloth_points(names: Array, area: AABB, away: Vector3, grain: float) -> Arr
 				var skin: Skin = part[3]
 				var bind: int = part[1][k]
 				var bi := skin.get_bind_bone(bind)
-				bi = bi if bi >= 0 else _sk.find_bone(skin.get_bind_name(bind))
+				bi = bi if bi >= 0 else sk.find_bone(skin.get_bind_name(bind))
 				var own: Array = bones.get_or_add(bi, [bi, PackedVector3Array(), PackedInt32Array(), PackedFloat32Array()])
 				own[1].append(skin.get_bind_pose(bind) * p)
 				own[2].append(kept.size())
@@ -2638,7 +2743,7 @@ func _cloth_points(names: Array, area: AABB, away: Vector3, grain: float) -> Arr
 
 ## Punkty ubrania pod warkoczem w układzie `frame` (x — wzdłuż zwisu, y — ku kamerze, z — od płaszczyzny warkocza).
 func _braid_under(frame: Transform3D) -> PackedVector3Array:
-	return _cloth_at(_braid_cloths[_char_name][0 if _braid_side >= 0.0 else 1], frame)
+	return _cloth_at(_fit("braid")[0 if _braid_side >= 0.0 else 1], frame)
 
 ## Punkty z `_cloth_points` w bieżącej pozie, w układzie `frame`.
 func _cloth_at(cloth: Array, frame: Transform3D) -> PackedVector3Array:
@@ -3041,7 +3146,6 @@ const TOOL_SWING := Vector2(1.2, 5.0)        ## rad/s: tempo opadania trzonka na
 var _tool_turn := 0.0                        ## rad: wychylenie trzonka od pleców
 const SEAT_AREA := AABB(Vector3(-0.32, 0.60, -0.20), Vector3(0.32, 0.46, 0.40))      ## pośladki i tył ud w spoczynku
 const SEAT_GRAIN := 0.04
-static var _seat_cloths := {}                ## postać → punkty munduru z SEAT_AREA (`_cloth_points`)
 
 ## Kilof przytroczony dwiema taśmami do prawej strony plecaka / butli, głowica płasko, równolegle do pleców.
 func _place_back_tool(delta: float) -> void:
@@ -3103,9 +3207,7 @@ func _clear_seat(xf: Transform3D, out: Vector3, delta: float) -> Transform3D:
 	var side := along.cross(out).normalized()
 	var turn := 0.0
 	if (_gp(_b["RightUpLeg"]).origin - held - along * 0.33).dot(out) > -TOOL_NEAR:
-		if not _seat_cloths.has(_char_name):
-			_seat_cloths[_char_name] = _cloth_points(["outfit"], SEAT_AREA, Vector3.LEFT, SEAT_GRAIN)
-		for p in _cloth_at(_seat_cloths[_char_name], Transform3D(Basis(along, side.cross(along), side), held).affine_inverse()):
+		for p in _cloth_at(_fit("seat"), Transform3D(Basis(along, side.cross(along), side), held).affine_inverse()):
 			var gap := TOOL_GAP * TOOL_GAP - p.z * p.z
 			if gap > 0.0 and p.x > 0.05:
 				var far := Vector2(p.x, p.y).length()
@@ -3130,16 +3232,19 @@ func _in_hands(key: String) -> bool:
 static func _long_gun(key: String) -> bool:
 	return key != "" and key != "p64" and key != "maczeta" and key != "kilof"
 
-func _holster_xform(rest := false) -> Transform3D:
+func _holster_xform() -> Transform3D:
 	# sztywno w układzie kości uda, więc kabura nie obraca się przy głębokim zgięciu biodra (podciąganie na pomost)
-	var up_gp := _sk.get_bone_global_rest(_b["RightUpLeg"]) if rest else _gp(_b["RightUpLeg"])
-	var leg_b := up_gp.basis.orthonormalized() * _holster_leg_inv
+	var up_gp := _gp(_b["RightUpLeg"])
+	return _holster_at(up_gp.origin, up_gp.basis.orthonormalized() * _holster_leg_inv, _pack_fit())
+
+## Kabura na udzie, którego staw biodrowy jest w `hip`, a obrót względem spoczynku to `leg_b`. `size` — wiersz PACK_FIT.
+static func _holster_at(hip: Vector3, leg_b: Basis, size: Dictionary) -> Transform3D:
 	var bx := (leg_b * Vector3.DOWN).normalized()
 	var by := (leg_b * Vector3.RIGHT).normalized()
 	var bz := bx.cross(by).normalized()
 	by = bz.cross(bx).normalized()
-	var side_r: float = float(_pack_fit()["thigh_r"]) - 0.004
-	var pos := up_gp.origin + leg_b * Vector3(0.006, -0.155, side_r)
+	var side_r: float = float(size["thigh_r"]) - 0.004
+	var pos := hip + leg_b * Vector3(0.006, -0.155, side_r)
 	var basis := Basis(bx, by, bz)
 	return Transform3D(basis, pos - basis * Vector3(0.068, 0.148, 0.0))
 
@@ -3174,14 +3279,7 @@ func _place_sidearm() -> void:
 		_holster = Props.holster(_pack_fit())
 		_root3d.add_child(_holster)
 		_holster_look = _char_name
-		# szlufka na pasie, a pod nią punkty nogawki, po których schodzi pasek
-		var eye := _holster_xform(true) * Props.HOLSTER_EYE
-		var top := Vector2(float(_pack_fit()["belt_x"]), float(_pack_fit()["belt_y"]))
-		var pts := [top, top - Vector2(0.012, 0.0), top + Vector2(0.012, 0.0)]
-		for i in range(1, Props.DROP_SEG):
-			var mid := (top + Vector2(0.0, Props.LOOP_END)).lerp(Vector2(eye.x, eye.y), float(i) / Props.DROP_SEG)
-			pts.append_array([mid - Vector2(STRAP_SIDE, 0.0), mid + Vector2(STRAP_SIDE, 0.0)])
-		_holster_pin = _outfit_pins(pts)
+		_holster_pin = _fit("holster")
 		var turn: Vector3 = _holster_pin[2][0] - _holster_pin[1][0]              # jak pas skręca w tym miejscu
 		_loop_out = Vector3(-turn.z, 0.0, turn.x).normalized()
 	var xf := _holster_xform()
@@ -3192,6 +3290,16 @@ func _place_sidearm() -> void:
 
 const LOOP_TILT := 0.6                        ## rad: najdalej o tyle szlufka przechyla się na pasie za paskiem
 const STRAP_SIDE := 0.018                     ## m: o tyle przed paskiem i za nim leżą punkty nogawki
+
+## Miejsca paska kabury na boku munduru (spoczynek: x, y): szlufka na pasie, a pod nią punkty nogawki, po których schodzi.
+static func _strap_points(sk: Skeleton3D, size: Dictionary) -> Array:
+	var eye := _holster_at(sk.get_bone_global_rest(sk.find_bone(PRE + "RightUpLeg")).origin, Basis.IDENTITY, size) * Props.HOLSTER_EYE
+	var top := Vector2(float(size["belt_x"]), float(size["belt_y"]))
+	var pts := [top, top - Vector2(0.012, 0.0), top + Vector2(0.012, 0.0)]
+	for i in range(1, Props.DROP_SEG):
+		var mid := (top + Vector2(0.0, Props.LOOP_END)).lerp(Vector2(eye.x, eye.y), float(i) / Props.DROP_SEG)
+		pts.append_array([mid - Vector2(STRAP_SIDE, 0.0), mid + Vector2(STRAP_SIDE, 0.0)])
+	return pts
 
 ## Pasek nośny kabury: napięty od szlufki na pasie biodrowym do ucha kabury i oparty na nogawce (punkty `_holster_pin`: szlufka, dwa obok niej
 ## na pasie, potem pary po obu stronach paska) — przy zgiętym biodrze leży na materiale, a fałdę przechodzi górą. Szlufka przechyla się za nim,
@@ -3281,7 +3389,7 @@ func _show_lash(gun: Node3D, on: bool, over := 0.0) -> void:
 ## Siatka taśm broni `key` leżącej w `rel` (układ plecaka): każdy koniec dochodzi do ściany plecaka pod nim, a taśma bez plecaka pod spodem
 ## przesuwa się wzdłuż broni. Gdy broń wszędzie wystaje poza plecak, koniec taśmy zawija się pod nią do najbliższego miejsca na ścianie.
 func _lash_mesh(key: String, rel: Transform3D, reach: float) -> Mesh:
-	var wall := _pack_wall()
+	var wall: Dictionary = _fit("wall")
 	var at := []
 	for l: Array in LASH[key]:
 		var best := []
@@ -3308,19 +3416,18 @@ func _lash_mesh(key: String, rel: Transform3D, reach: float) -> Mesh:
 	return Props.lash_mesh(at) if not at.is_empty() else null
 
 const WALL_CELL := 0.015                     ## m
-static var _pack_walls := {}                 ## postać → {komórka (y, z) układu plecaka: x tylnej ściany plecaka / torby / butli}
+const WALL_PARTS := ["backpack", "medbag", "airtank"]
 
-func _pack_wall() -> Dictionary:
-	if _pack_walls.has(_char_name):
-		return _pack_walls[_char_name]
+## Tył plecaka / torby / butli: {komórka (y, z) układu plecaka: x tylnej ściany}.
+static func _pack_wall(sk: Skeleton3D, read := {}) -> Dictionary:
 	var wall := {}
-	var o := _sk.get_bone_global_rest(_b["Spine2"]).origin
-	for nm in ["backpack", "medbag", "airtank"]:
-		var mi := _sk.get_parent().find_child(nm, true, false) as MeshInstance3D
+	var o := sk.get_bone_global_rest(sk.find_bone(PRE + "Spine2")).origin
+	for nm in WALL_PARTS:
+		var mi := sk.get_parent().find_child(nm, true, false) as MeshInstance3D
 		if mi == null:
 			continue
 		for s in mi.mesh.get_surface_count():
-			var a := mi.mesh.surface_get_arrays(s)
+			var a := _surface_of(mi.mesh, s, read)
 			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
 			for t in range(0, ix.size(), 3):
@@ -3339,7 +3446,6 @@ func _pack_wall() -> Dictionary:
 						if u >= -0.02 and w >= -0.02 and u + w <= 1.02:
 							var cell := Vector2i(cy, cz)
 							wall[cell] = minf(float(wall.get(cell, INF)), u * p0.x + w * p1.x + (1.0 - u - w) * p2.x)
-	_pack_walls[_char_name] = wall
 	return wall
 
 ## Broń długa na plecach (weapon_view.gd): ta z ekwipunku, której gracz nie ma w dłoniach. "" — brak.
@@ -4274,35 +4380,21 @@ func _reach_clavicle(side: String, target: Vector3, w: float, max_deg := 16.0) -
 ## Układ anatomiczny dłoni z siatki i kości palców modelu: zbiera wierzchołki całej dłoni WRAZ Z PALCAMI (`Hand` + 15 kości `Hand*1..3`,
 ## dzięki czemu długość dłoni `len` nie jest ucięta do śródręcza!). Gdy szkielet ma kości palców Mixamo, kierunek śródręcza `fwd` i płaszczyznę
 ## grzbietu `back` wyznacza anatomiczny trójkąt kości `(Hand → Middle1, Index1 − Pinky1)` bez przechyłu od kciuka (zero „połamanych nadgarstków”).
-func _measure_hands(scene: Node) -> void:
-	if _hand_cache.has(_char_name):
-		_hand = _hand_cache[_char_name]
-		return
+static func hands_of(sk: Skeleton3D, scene: Node, read := {}) -> Dictionary:
 	var out := {}
 	for side in ["Left", "Right"]:
-		var hb: int = _b[side + "Hand"]
-		var rest := _sk.get_bone_global_rest(hb)
+		var rest := sk.get_bone_global_rest(sk.find_bone(PRE + side + "Hand"))
 		var wrist := rest.origin
 		var pts := PackedVector3Array()
 		var hand_prefix: String = PRE + String(side) + "Hand"
-		for n in scene.find_children("*", "MeshInstance3D", true, false):
+		for n in scene.find_children("*", "MeshInstance3D"):        # bez kopii do normalnych i cienia: powstają w kodzie i nie mają właściciela
 			var mi := n as MeshInstance3D
-			if mi.skin == null or mi.mesh == null or mi.layers == 2:
-				continue
-			var hand_binds := {}
-			for j in mi.skin.get_bind_count():
-				var bn := String(mi.skin.get_bind_name(j))
-				if bn == "":
-					var bi := mi.skin.get_bind_bone(j)
-					if bi >= 0:
-						bn = _sk.get_bone_name(bi)
-				if bn == _sk.get_bone_name(hb) or bn.begins_with(hand_prefix):
-					hand_binds[j] = true
+			var hand_binds := _hand_binds(sk, mi, hand_prefix)
 			if hand_binds.is_empty():
 				continue
-			var xf := _xf_under(_sk, scene).affine_inverse() * _xf_under(mi, scene)
+			var xf := _xf_under(sk, scene).affine_inverse() * _xf_under(mi, scene)
 			for si in mi.mesh.get_surface_count():
-				var arr := mi.mesh.surface_get_arrays(si)
+				var arr := _surface_of(mi.mesh, si, read)
 				var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 				if arr[Mesh.ARRAY_BONES] == null or vs.is_empty():
 					continue
@@ -4316,18 +4408,18 @@ func _measure_hands(scene: Node) -> void:
 							wsum += ws[v * per + k]
 					if wsum > 0.5:
 						pts.append(xf * vs[v])
-		var fwd := (wrist - _sk.get_bone_global_rest(_b[side + "ForeArm"]).origin).normalized()      # zapas: dłoń jako przedłużenie przedramienia
+		var fwd := (wrist - sk.get_bone_global_rest(sk.find_bone(PRE + side + "ForeArm")).origin).normalized()      # zapas: dłoń jako przedłużenie przedramienia
 		var back := Vector3.UP
 		var length := 0.18
 		var thick := 0.03
-		var i_m1 := _sk.find_bone(hand_prefix + "Middle1")
-		var i_i1 := _sk.find_bone(hand_prefix + "Index1")
-		var i_p1 := _sk.find_bone(hand_prefix + "Pinky1")
+		var i_m1 := sk.find_bone(hand_prefix + "Middle1")
+		var i_i1 := sk.find_bone(hand_prefix + "Index1")
+		var i_p1 := sk.find_bone(hand_prefix + "Pinky1")
 		var has_bone_frame := i_m1 >= 0 and i_i1 >= 0 and i_p1 >= 0
 		if has_bone_frame:
-			var m1 := _sk.get_bone_global_rest(i_m1).origin
-			var i1 := _sk.get_bone_global_rest(i_i1).origin
-			var p1 := _sk.get_bone_global_rest(i_p1).origin
+			var m1 := sk.get_bone_global_rest(i_m1).origin
+			var i1 := sk.get_bone_global_rest(i_i1).origin
+			var p1 := sk.get_bone_global_rest(i_p1).origin
 			var bf := m1 - wrist
 			var lat := i1 - p1
 			if bf.length() > 0.01 and lat.length() > 0.01:
@@ -4365,8 +4457,75 @@ func _measure_hands(scene: Node) -> void:
 			if thumb.x < 0.0:
 				back = -back
 		out[side] = {"fix": Basis(fwd, back, fwd.cross(back)).inverse() * rest.basis.orthonormalized(), "len": length, "thick": thick, "n": pts.size(), "f": fwd, "b": back}
-	_hand_cache[_char_name] = out
-	_hand = out
+	return out
+
+## Powiązania skóry siatki `mi` z kośćmi dłoni o przedrostku `prefix` (`Hand` i palce): numer → true.
+static func _hand_binds(sk: Skeleton3D, mi: MeshInstance3D, prefix: String) -> Dictionary:
+	var out := {}
+	if mi.skin == null or mi.mesh == null:
+		return out
+	for j in mi.skin.get_bind_count():
+		var bn := String(mi.skin.get_bind_name(j))
+		if bn == "":
+			var bi := mi.skin.get_bind_bone(j)
+			if bi >= 0:
+				bn = sk.get_bone_name(bi)
+		if bn.begins_with(prefix):
+			out[j] = true
+	return out
+
+## Tablice powierzchni `s` siatki: z `read` (look_prep.gd odczytał je wcześniej, bo wątek nie może pytać karty graficznej) albo prosto z siatki.
+static func _surface_of(mesh: Mesh, s: int, read: Dictionary) -> Array:
+	return read[mesh][s] if read.has(mesh) else mesh.surface_get_arrays(s)
+
+## Pomiary stroju z siatek i spoczynku kości (`measure`), wspólne dla wszystkich postaci w tym stroju. W trakcie gry liczy je w tle look_prep.gd,
+## zanim strój wejdzie na postać: robione na miejscu, w klatce założenia, zatrzymywały obraz na ok. 150 ms. Nowy pomiar dopisz tutaj, nie
+## do osobnej pamięci, inaczej ten przestój wróci.
+const FITS := ["hands", "braid", "seat", "wall", "holster", "lantern", "hull"]
+static var _fits := {}                       ## postać → {nazwa z FITS → wynik `measure`}
+
+## Pomiar `what` stroju tej postaci; brakujący (postać z wczytywania mapy, testy) powstaje na miejscu.
+func _fit(what: String) -> Variant:
+	var mine: Dictionary = _fits.get_or_add(_char_name, {})
+	if not mine.has(what):
+		mine[what] = measure(what, _sk, _char_node, _char_name)
+	return mine[what]
+
+## Jeden pomiar z FITS dla modelu `scene` stroju `char_name`. Z tablicami siatek w `read` (siatka → tablice powierzchni) nie pyta o nic karty
+## graficznej ani pamięci wspólnych, więc może iść w wątku; wynik odkłada `keep_fits`.
+static func measure(what: String, sk: Skeleton3D, scene: Node, char_name: String, read := {}) -> Variant:
+	var size: Dictionary = PACK_FIT.get(char_name, PACK_FIT["male_scav"])
+	match what:
+		"hands":
+			return hands_of(sk, scene, read)
+		"braid":
+			return braid_cloths_of(sk, read) if BRAID_FIT.has(char_name) else []
+		"seat":
+			return _cloth_points(sk, ["outfit"], SEAT_AREA, Vector3.LEFT, SEAT_GRAIN, read)
+		"wall":
+			return _pack_wall(sk, read)
+		"holster":
+			return _outfit_pins(sk, _strap_points(sk, size), read)
+		"lantern":
+			return _outfit_pins(sk, [Vector2(LANTERN_X, float(size["belt_y"]))], read)
+		"hull":
+			return _rag_hull_of(sk, scene, read)
+	return null
+
+## Siatki modelu `scene`, z których powstają pomiary z FITS.
+static func measured_meshes(scene: Node) -> Array:
+	return scene.find_children("*", "MeshInstance3D").map(func(mi: MeshInstance3D) -> Mesh: return mi.mesh)
+
+## Wszystko, co postać mierzy raz na strój, jest już w pamięci: FITS, klipy i kroki.
+static func is_measured(char_name: String) -> bool:
+	return missing_fits(char_name).is_empty() and CharClips.is_built(char_name) and missing_gaits(char_name).is_empty()
+
+static func missing_fits(char_name: String) -> Array:
+	return FITS.filter(func(what: String) -> bool: return not (_fits.get(char_name, {}) as Dictionary).has(what))
+
+## Odkłada gotowe pomiary. Te, które już są, zostają: postać w tym stroju z nich korzysta.
+static func keep_fits(char_name: String, made: Dictionary) -> void:
+	(_fits.get_or_add(char_name, {}) as Dictionary).merge(made)
 
 ## Kości palców (modele MPFB/Meshy mają po trzy człony na palec i kciuk): 4 palce zginają się ku wnętrzu dłoni (`-back`),
 ## a kciuk w naturalnym przeciwstawieniu — w skos przez dłoń ku palcom (`-back` + `-lat`), zamiast kłaść się płasko w bok.
@@ -4809,6 +4968,8 @@ func _turn_foot(side: String, target: Vector3) -> Vector3:
 func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.0, armed := true, tint := Color.WHITE) -> void:
 	if not ready_ok:
 		return
+	if _posed and not _shed.is_empty():                           # nie w klatce założenia
+		_drop_shed()
 	_shares_set = false                                           # wagi póz zmieni dopiero `_pose_body`
 	_time += delta
 	_pose_dt = delta
@@ -5097,56 +5258,80 @@ func _stride_of(st: String, jog := -1.0) -> Array:
 	var ws := {st: 1.0}
 	var name := st
 	if jog >= 0.0:                                                # mieszanka sprintu i truchtu: zmieszane klipy mają inny tor stopy niż każdy z osobna
-		ws = {"run": 1.0 - jog, "run_jog": jog} if jog > 0.0 else {"run": 1.0}
+		ws = _jog_mix(jog)
 		name = "run~%.2f" % jog
 	if _stride_c.has(name):
 		return _stride_c[name]
 	if _clips == null or not clips_on or not CharClips.enabled or not _posed:
 		return []
-	var key := _char_name
 	for w in ws:
 		if not CharClips.has(w):
 			return []
-		key += "|%s=%.2f" % [CharClips.file_key(w), float(ws[w])]
+	var key := _stride_key(_char_name, ws)
 	if not _strides.has(key):
-		var keep: Array = []
-		for i in _sk.get_bone_count():
-			keep.append([_sk.get_bone_pose_position(i), _sk.get_bone_pose_rotation(i)])
-		var tr := {"Left": [], "Right": []}
-		for k in STRIDE_SAMPLES:
-			_sk.reset_bone_poses()
-			CharClips.drive(_clips, ws, float(k) / STRIDE_SAMPLES, 0.0, {})
-			for side in tr:
-				(tr[side] as Array).append(_gp(_b[side + "Foot"]).origin)
-		for i in _sk.get_bone_count():
-			_sk.set_bone_pose_position(i, keep[i][0])
-			_sk.set_bone_pose_rotation(i, keep[i][1])
-		var speeds := 0.0
-		var n := 0
-		var mid := {}
-		for side in tr:
-			var pts: Array = tr[side]
-			var lo_x := INF
-			var hi_x := -INF
-			var ys: Array = []
-			for q: Vector3 in pts:
-				ys.append(q.y)
-				lo_x = minf(lo_x, q.x)
-				hi_x = maxf(hi_x, q.x)
-			ys.sort()
-			var low: float = ys[STRIDE_SAMPLES / 10]                     # podłoże kroku: 10. percentyl (krótki dołek przy lądowaniu nie zawęża podpory)
-			mid[side] = (lo_x + hi_x) * 0.5
-			for k in STRIDE_SAMPLES:
-				var a: Vector3 = pts[k]
-				var b: Vector3 = pts[(k + 1) % STRIDE_SAMPLES]
-				if a.y <= low + 0.02 and b.y <= low + 0.02:
-					speeds += absf(b.x - a.x) * STRIDE_SAMPLES
-					n += 1
-		_strides[key] = [speeds / n, mid["Left"], mid["Right"]] if n > 0 else []
-		_gait_ev[key] = _contact_events(tr, speeds / n if name == "run_back" and n > 0 else 0.0)
+		measure_stride(_sk, _clips, _char_name, ws)
 	_stride_c[name] = _strides[key]
 	_gait_ev_c[name] = _gait_ev.get(key, {})
 	return _stride_c[name]
+
+static func _jog_mix(jog: float) -> Dictionary:
+	return {"run": 1.0 - jog, "run_jog": jog} if jog > 0.0 else {"run": 1.0}
+
+static func _stride_key(char_name: String, ws: Dictionary) -> String:
+	var key := char_name
+	for w in ws:
+		key += "|%s=%.2f" % [CharClips.file_key(w), float(ws[w])]
+	return key
+
+## Mieszanki klipów (stan → waga), których krok postać mierzy razem z pierwszą pozą, a ten strój jeszcze go nie ma.
+static func missing_gaits(char_name: String) -> Array:
+	var out := []
+	for k in (roundi(1.0 / JOG_MIX_STEP) + 1 if CharClips.has("run_jog") else 1):
+		out.append(_jog_mix(k * JOG_MIX_STEP))
+	for st in ["run_back", "run_limp", "crouch_walk", "crouch_back"]:
+		out.append({st: 1.0})
+	return out.filter(func(ws: Dictionary) -> bool:
+		return ws.keys().all(func(st: String) -> bool: return CharClips.has(st)) and not _strides.has(_stride_key(char_name, ws)))
+
+## Mierzy krok mieszanki `ws` drzewem klipów `clips` na szkielecie `sk` i odkłada go w `_strides` i `_gait_ev`. Tylko na głównym wątku (węzły
+## grafu klipów są wspólne dla wszystkich postaci) i w drzewie sceny (poza nim AnimationTree nie rusza kości i krok wychodzi pusty).
+static func measure_stride(sk: Skeleton3D, clips: AnimationTree, char_name: String, ws: Dictionary) -> void:
+	var key := _stride_key(char_name, ws)
+	var keep: Array = []
+	for i in sk.get_bone_count():
+		keep.append([sk.get_bone_pose_position(i), sk.get_bone_pose_rotation(i)])
+	var tr := {"Left": [], "Right": []}
+	for k in STRIDE_SAMPLES:
+		sk.reset_bone_poses()
+		CharClips.drive(clips, ws, float(k) / STRIDE_SAMPLES, 0.0, {})
+		for side in tr:
+			(tr[side] as Array).append(sk.get_bone_global_pose(sk.find_bone(PRE + side + "Foot")).origin)
+	for i in sk.get_bone_count():
+		sk.set_bone_pose_position(i, keep[i][0])
+		sk.set_bone_pose_rotation(i, keep[i][1])
+	var speeds := 0.0
+	var n := 0
+	var mid := {}
+	for side in tr:
+		var pts: Array = tr[side]
+		var lo_x := INF
+		var hi_x := -INF
+		var ys: Array = []
+		for q: Vector3 in pts:
+			ys.append(q.y)
+			lo_x = minf(lo_x, q.x)
+			hi_x = maxf(hi_x, q.x)
+		ys.sort()
+		var low: float = ys[STRIDE_SAMPLES / 10]                     # podłoże kroku: 10. percentyl (krótki dołek przy lądowaniu nie zawęża podpory)
+		mid[side] = (lo_x + hi_x) * 0.5
+		for k in STRIDE_SAMPLES:
+			var a: Vector3 = pts[k]
+			var b: Vector3 = pts[(k + 1) % STRIDE_SAMPLES]
+			if a.y <= low + 0.02 and b.y <= low + 0.02:
+				speeds += absf(b.x - a.x) * STRIDE_SAMPLES
+				n += 1
+	_strides[key] = [speeds / n, mid["Left"], mid["Right"]] if n > 0 else []
+	_gait_ev[key] = _contact_events(tr, speeds / n if ws.has("run_back") and n > 0 else 0.0)
 
 ## Podpora każdej stopy w cyklu klipu kroku (tor stopy z `_stride_of`, próbki co 1/STRIDE_SAMPLES fazy): najdłuższy ciągły odcinek,
 ## w którym stopa stoi przy podłożu kroku (`stand` > 0: m na cykl, klip grany wstecz — bez chwil, w których but dojeżdża jeszcze do miejsca). Strona → [faza początku, faza końca (po podporze), x stopy na początku, x na końcu] albo {}.
@@ -6275,16 +6460,17 @@ func _rag_start(anim: String, delta: float) -> void:
 func prepare_rag_hull() -> void:
 	if _char_node == null or not is_instance_valid(_char_node) or _sk == null:
 		return
-	var key := _char_node.scene_file_path + "/" + _char_name
-	if _rag_hull != null and _rag_hull_key == key:
+	if _rag_hull != null and _rag_hull_key == _char_name:
 		return
-	var skip_mesh := PackedStringArray(RAG_GEAR)
-	for mi in _char_node.find_children("*", "MeshInstance3D", true, false):
-		if (mi as MeshInstance3D).layers == 2:
-			skip_mesh.append(String(mi.name))                 # kopie z przebiegu normalnych (`_normal_clones`), także plecaka
-	_rag_hull = SkinHull.new(SkinHull.build(_char_node as Node3D, _sk, skip_mesh, 2, "char3d:" + key))
-	_rag_hull_key = key
-	_rag_hull.mains(_sk)
+	var made: Array = _fit("hull")
+	_rag_hull = SkinHull.new(made[0], made[1], made[2])
+	_rag_hull_key = _char_name
+
+## [próbki otoczki, ich zwarta postać, główne kości]. Razem z plecakiem i sakwami: powalony leży na plecaku, a bez niego w otoczce wszedłby
+## nim 12–20 cm w ziemię. Kopie siatek do normalnych i cienia powstają w kodzie, więc nie mają właściciela i tu nie wchodzą.
+static func _rag_hull_of(sk: Skeleton3D, scene: Node, read: Dictionary) -> Array:
+	var hull := SkinHull.measure(scene as Node3D, sk, scene.find_children("*", "MeshInstance3D"), 2, read)
+	return [hull, SkinHull.Flat.new(hull), SkinHull.mains_of(hull, sk)]
 
 ## Największy uskok pod linią upadku (m): podpora w RAG_FALL_X od stóp w stronę `dir` (x świata).
 func _fall_drop(dir: float) -> float:

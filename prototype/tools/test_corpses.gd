@@ -18,6 +18,7 @@ extends SceneTree
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const Glint := preload("res://tools/glint_check.gd")
+const PlayerRag := preload("res://tools/test_player_ragdoll.gd")
 const MAPS := ["z1_m1", "z1_m2", "z1_m3"]
 const FLOOR := "#CM-="
 const AIR := ".bwF"
@@ -212,7 +213,8 @@ func _downed_view() -> void:
 	await process_frame
 
 ## Warkocz Mimika udającego powaloną koleżankę leży jak u żywej postaci na końcu klipu upadku i ma tę samą wielkość, także na początku
-## wstawania. `--braids` wypisuje wiersze DOWNED_BRAID (corpse3d.gd) z żywej postaci.
+## wstawania. `--braids` wypisuje wiersze DOWNED_BRAID (corpse3d.gd) z żywej postaci. Żywa postać ma tu otoczkę bez plecaka (`bare_hull`);
+## w grze leży na plecaku, wyżej niż Mimik, i jej warkocz układa się inaczej.
 func _downed_braid() -> void:
 	var bad: Array = []
 	for look in ["female_scav", "female_medic"]:
@@ -221,6 +223,7 @@ func _downed_braid() -> void:
 			var p := Char3D.new()
 			root.add_child(p)
 			p.setup(look, "m83")
+			PlayerRag.bare_hull(p)
 			p._set_on_screen(true)
 			for i in 180:
 				p.update(1.0 / 60.0, "down", flip, Vector2(flip, 0.0), 0.0)

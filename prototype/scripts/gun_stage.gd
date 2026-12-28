@@ -16,7 +16,6 @@ signal slot_clicked(slot: String)
 ## Dźwięk przedmiotu przy stole (zdjęcie podzespołu, zamek, suchy strzał): panel kieruje go do `_station_sound` — w świecie, słyszy drużyna.
 signal foley(key: String, variants: int, vol_db: float, pitch: float)
 var reduced_motion := false
-static var _bounds_cache: Dictionary = {}
 
 const MAX_PX := Vector2i(1600, 640)           ## górna granica rozdzielczości sceny (renderujemy w pikselach ekranu prostokąta, nie w 640×360 interfejsu)
 const CAM_DIST := 4.6
@@ -53,7 +52,13 @@ var _dragging := false
 var _drag_distance := 0.0
 var _view: TextureRect
 var _pivot: Node3D
-var _model: Node3D
+## Model powstaje dopiero, gdy ktoś o niego zapyta: widoczny podgląd, klik w gniazdo, test. Na wszystkich stanowiskach podgląd jest schowany
+## (broń leży w świecie), a budowany przy każdej zmianie broni i części, z teksturami 4K, kosztował 5–45 ms.
+var _model: Node3D:
+	get:
+		_build_shown()
+		return _model
+var _asked: Array = []                        ## [klucz broni, nacięcia, głębokie, część, gniazdo] z `show_gun`, jeszcze bez modelu
 var _lamp: SpotLight3D
 var _rim: OmniLight3D
 var _glow: ShaderMaterial
@@ -61,7 +66,10 @@ var _sig := ""                                ## co pokazujemy (broń, części,
 var _fit_key := ""                            ## broń i proporcje, dla których liczono kadr (kadr stały dla broni — nie skacze przy zmianie części)
 var _fit_k := 1.0
 var _fit_c := Vector3.ZERO
-var _hl: Array = []                           ## węzły podświetlone (część albo fabryczne podzespoły gniazda)
+var _hl: Array = []:                          ## węzły podświetlone (część albo fabryczne podzespoły gniazda)
+	get:
+		_build_shown()
+		return _hl
 var _hl_dir := Vector3.ZERO
 var _pull := 0.0
 var _locked := false
@@ -129,10 +137,12 @@ func _ready() -> void:
 ## Brud na broni: 0 — czysta, 1 — zaniedbana (stan 0 %).
 func set_dirt(x: float) -> void:
 	_dirt_amount = clampf(x, 0.0, 1.0)
-	_apply_dirt()
+	if _asked.is_empty():                                    # `_build_shown` nałoży go sam
+		_apply_dirt()
 
 ## Zdejmuje broń: scena zamkniętej karty nie trzyma jej tekstur. Następne `show_gun` buduje model od nowa.
 func clear() -> void:
+	_asked = []
 	if is_instance_valid(_model):
 		_model.queue_free()
 	_model = null
@@ -154,6 +164,24 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 	_locked = locked
 	_weapon = w
 	_ids = ids.duplicate()
+	_asked = [key, nt, deep, hl_part, hl_slot]
+	if not same_gun:
+		_yaw = 0.0
+		_pitch = 0.0
+		_idle = 9.0
+		_camera.position = Vector3(0, 0, CAM_DIST)
+
+## Buduje to, o co prosił ostatni `show_gun`.
+func _build_shown() -> void:
+	if _asked.is_empty():
+		return
+	var key := String(_asked[0])
+	var nt := int(_asked[1])
+	var deep := int(_asked[2])
+	var hl_part := String(_asked[3])
+	var hl_slot := String(_asked[4])
+	var ids := _ids
+	_asked = []
 	var model_sig := "%s|%s|%d|%d" % [key, ",".join(ids), nt, deep]
 	if model_sig != _model_sig:
 		_model_sig = model_sig
@@ -187,11 +215,6 @@ func show_gun(w: int, ids: Array, hl_part: String, hl_slot: String, locked: bool
 	var slot := hl_slot if hl_slot != "" else String(Parts.get_part(hl_part).get("slot", ""))
 	_hl_dir = PULL_DIR.get(slot, Vector3.ZERO)
 	_pull = 0.0
-	if not same_gun:
-		_yaw = 0.0
-		_pitch = 0.0
-		_idle = 9.0
-		_camera.position = Vector3(0, 0, CAM_DIST)
 
 ## Gniazda z istniejących części i metadanych hides, także gdy zamontowana część ukryła fabryczny mesh (mount_job.gd).
 func _slot_targets(root: Node3D, key: String, id: String, slot: String) -> Array:
@@ -202,14 +225,40 @@ func _slot_anchor(slot: String) -> Vector3:
 	var p := slot_point(_model, String(Weapons.def(_weapon).key), _ids, slot)
 	return p if p.is_finite() else _fit_c
 
-static var _points := {}                      ## „broń|części|gniazdo” → punkt (siatkę przegląda się raz)
+## Obrysy broni i punkty gniazd policzone z góry (tools/bake_gun_points.gd): {bounds: {broń: [x, y, z, dx, dy, dz]}, points: {„broń|części|gniazdo”:
+## [x, y, z]}}. Liczone w grze wczytywały wszystkie części broni i odczytywały jej siatki z karty graficznej w klatce zmiany broni na ławie
+## (320 ms przy pierwszym obejrzeniu, 37 ms przy każdym nowym zestawie części). Brak wpisu — liczy z modelu jak dawniej.
+const BAKED := "res://art/char3d/gun_points.json"
+static var _points := {}                      ## „broń|części|gniazdo” → punkt
+static var _bounds := {}                      ## klucz broni → obrys (`stable_bounds`)
+static var _baked := false
+
+static func _read_baked() -> void:
+	_baked = true
+	if not FileAccess.file_exists(BAKED):
+		return
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(BAKED))
+	for sig: String in data["points"]:
+		var p: Array = data["points"][sig]
+		_points[sig] = Vector3(p[0], p[1], p[2])
+	for key: String in data["bounds"]:
+		var b: Array = data["bounds"][key]
+		_bounds[key] = AABB(Vector3(b[0], b[1], b[2]), Vector3(b[3], b[4], b[5]))
+
+static func point_sig(key: String, ids: Array, slot: String) -> String:
+	return "%s|%s|%s" % [key, ",".join(ids), slot]
 
 ## To samo dla dowolnego modelu broni `model` (`GunModel.build`) z częściami `ids` — także broni w imadle ławy (workshop_ui.gd
 ## `_world_anchor`); INF — model bez siatek.
 static func slot_point(model: Node3D, key: String, ids: Array, slot: String) -> Vector3:
-	var sig := "%s|%s|%s" % [key, ",".join(ids), slot]
-	if _points.has(sig):
-		return _points[sig]
+	if not _baked:
+		_read_baked()
+	var sig := point_sig(key, ids, slot)
+	if not _points.has(sig):
+		_points[sig] = measure_point(model, key, ids, slot)
+	return _points[sig]
+
+static func measure_point(model: Node3D, key: String, ids: Array, slot: String) -> Vector3:
 	var points := PackedVector3Array()
 	for mesh in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mesh as MeshInstance3D
@@ -248,7 +297,6 @@ static func slot_point(model: Node3D, key: String, ids: Array, slot: String) -> 
 				if slot == "optic":
 					anchor.y = top
 				break
-	_points[sig] = anchor
 	return anchor
 
 func _slot_id(ids: Array, slot: String) -> String:
@@ -332,10 +380,16 @@ func _apply_fit() -> void:
 	_model.scale = Vector3.ONE * _fit_k
 	_model.position = -_fit_c * _fit_k
 
-## Części na ramie mają niezależne obwiednie; wylot zależy też od wybranej lufy. Badamy wszystkie takie pary.
+## Obrys broni `key` fabrycznej i z każdą częścią — kadr nie zależy od montażu.
 static func stable_bounds(key: String) -> AABB:
-	if _bounds_cache.has(key):
-		return _bounds_cache[key]
+	if not _baked:
+		_read_baked()
+	if not _bounds.has(key):
+		_bounds[key] = measure_bounds(key)
+	return _bounds[key]
+
+## Części na ramie mają niezależne obwiednie; wylot zależy też od wybranej lufy. Badamy wszystkie takie pary.
+static func measure_bounds(key: String) -> AABB:
 	var sets: Array = [[]]
 	for part in Parts.of(key):
 		if GunModel.has_model(String(part["id"])):
@@ -351,7 +405,6 @@ static func stable_bounds(key: String) -> AABB:
 		box = bound if first else box.merge(bound)
 		first = false
 		probe.free()
-	_bounds_cache[key] = box
 	return box
 
 ## Obrys węzła `n` (z dziećmi) w układzie `root` — podzespół modelu broni (etykiety czynności stołu konserwacji, K5).

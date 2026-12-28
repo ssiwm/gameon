@@ -18,14 +18,21 @@ const SupplyArt := preload("res://scripts/station_supply_art.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, kafle, etykiety
 var role: Label                          ## Z2: ława — jedno zdanie, co przedmiot robi (pod tytułem karty)
 var form: VBoxContainer                  ## Z2: ława — wiersze formularza (zapas drużyny, na misję, użycie, hałas)
+var form_rows: RowPool                   ## wiersze `form` (ława i stół pirotechniczny)
+var cmp_rows: RowPool                    ## wiersze `ui._s_cmp`: słupki prasy „zwykły → ten nabój”
+var order_rows: RowPool                  ## wiersze `press_rows`
+var fuse_btns: Array[Button] = []        ## zapalnik: przycisk na każdą długość
+var fuse_kind := ""                      ## przedmiot, którego zapalnik pokazują `fuse_btns`
 var stock_bar                            ## Z2: kropki zapasu z kropką „po zakupie” w wierszu ZAPAS DRUŻYNY
 var text_rule: Control                   ## kreska nad opisem — na ławie znika razem z opisem
 var item_labels: Control                 ## Z5: nakładka etykiet przedmiotów na blacie ławy (pełny ekran, bez skali karty)
 var item_btns := {}                      ## Z5: rodzaj → etykieta nad przedmiotem
+var _label_rows: RowPool                 ## etykiety w `item_labels`
 var _item_lines: Array = []              ## Z5: [[punkt na przedmiocie, dół etykiety]]
 var _item_sig := ""
 # PRESS_CLARITY_PLAN.md P1: karta prasy jak pracownia — zakładki kalibrów nad kartką, nagłówek z zajętymi miejscami prasy, wiersz na nabój
@@ -127,14 +134,6 @@ func _build_supplies() -> HBoxContainer:
 		tab.set_meta("group", String(g[0]))
 		tab.pressed.connect(pick_group.bind(String(g[0])))
 		pyro_tabs.add_child(tab)
-	ui._dies = PanelContainer.new()                         # prasa: matryce (miejsca na partie) pionowo po prawej
-	ui._dies.add_theme_stylebox_override("panel", UiTheme.panel_box())
-	ui._dies.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	ui._dies_list = VBoxContainer.new()
-	ui._dies_list.add_theme_constant_override("separation", 6)
-	ui._dies_list.custom_minimum_size.x = 104
-	ui._dies.add_child(ui._dies_list)
-	body.add_child(ui._dies)
 	return body
 
 ## Półka regału prasy dla kalibru `cal`: podpis kalibru nad półką, rząd pudełek, deska pod spodem.
@@ -165,7 +164,6 @@ func _arrange_supplies() -> void:
 	ui._shelves.visible = false                            # P1 (D1): bez regału — wiersze naboi na kartce
 	ui._notch.visible = false
 	ui._crate.visible = false                              # pirotechnika (P1): bez skrzyni — wiersze przedmiotów na kartce
-	ui._dies.visible = false                               # D3: stan prasy w nagłówku, partie w świecie
 	ui._sup_left.visible = not tabbed
 	press_col.visible = tabbed
 	press_tabs.visible = press
@@ -186,7 +184,7 @@ func _arrange_supplies() -> void:
 	for n in [ui._s_vu, ui._s_cmp]:
 		if n.get_parent() != ui._s_main:
 			n.reparent(ui._s_main)
-			ui._s_main.move_child(n, ui._s_stats.get_index() + (1 if n == ui._s_vu else 3))
+			ui._s_main.move_child(n, form.get_index() + (1 if n == ui._s_vu else 3))
 	ui._s_text.custom_minimum_size.x = ui.DETAIL_W
 	ui._s_main.custom_minimum_size.x = ui.DETAIL_W
 	ui._s_main.size_flags_horizontal = Control.SIZE_EXPAND_FILL if tabbed else Control.SIZE_FILL     # P1: treść na całą szerokość kartki
@@ -267,6 +265,7 @@ func _build_supply_detail() -> Control:
 	press_rows.add_theme_constant_override("separation", 0)
 	press_rows.visible = false
 	v.add_child(press_rows)
+	order_rows = RowPool.new(press_rows)
 	press_more = Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
 	press_more.visible = false
 	v.add_child(press_more)
@@ -277,11 +276,7 @@ func _build_supply_detail() -> Control:
 	form = VBoxContainer.new()
 	form.add_theme_constant_override("separation", 2)
 	v.add_child(form)
-	ui._s_stats = GridContainer.new()
-	ui._s_stats.columns = 3
-	ui._s_stats.add_theme_constant_override("h_separation", 10)
-	ui._s_stats.add_theme_constant_override("v_separation", 1)
-	v.add_child(ui._s_stats)
+	form_rows = RowPool.new(form)
 	ui._s_vu = HBoxContainer.new()                           # VU-metr hałasu (§5a): ta sama skala co w HUD
 	ui._s_vu.add_theme_constant_override("separation", 8)
 	v.add_child(ui._s_vu)
@@ -294,11 +289,12 @@ func _build_supply_detail() -> Control:
 	ui._s_vu_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui._s_vu_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ui._s_vu.add_child(ui._s_vu_text)
-	for box in ["_s_fuse", "_s_cmp", "_s_queue"]:
+	for box in ["_s_fuse", "_s_cmp"]:
 		var c = VBoxContainer.new()
 		c.add_theme_constant_override("separation", 3)
 		v.add_child(c)
 		ui.set(box, c)
+	cmp_rows = RowPool.new(ui._s_cmp)
 	ui._s_blast = SupplyArt.BlastDiagram.new()               # pirotechnika: schemat działania w skali (za zapalnikiem)
 	v.add_child(ui._s_blast)
 	v.move_child(ui._s_blast, ui._s_fuse.get_index() + 1)
@@ -321,7 +317,14 @@ func _build_supply_detail() -> Control:
 
 ## Rodzaj z prasy (amunicja specjalna bez 40 mm) / ze stołu pirotechnicznego (granaty, miny, ładunki, 40 mm) — jak `_sup_in_mode`.
 func _is_press_kind(k: String) -> bool:
-	return Throwables.is_ammo(k) and String(Ammo.from_kind(k).get("cal", "")) != "40mm"
+	return Throwables.is_ammo(k) and _cal_of(k) != "40mm"
+
+static var _cals := {}                       ## rodzaj amunicji → jej kaliber; dane stałe, a pyta o nie każdy krok i każda klatka karty
+
+static func _cal_of(k: String) -> String:
+	if not _cals.has(k):
+		_cals[k] = String(Ammo.from_kind(k).get("cal", ""))
+	return _cals[k]
 
 func _is_pyro_kind(k: String) -> bool:
 	var m = String(Throwables.KINDS[k]["mode"])
@@ -487,45 +490,53 @@ func _set_fuse(k: String, ni: int) -> void:
 ## PYRO_CLARITY_PLAN.md D4: zapalnik jednym wierszem formularza — „ZAPALNIK (DRUŻYNA)” i trzy czasy, wybrany obwiedziony; klawisze 1 / 2
 ## są na taśmie. Dawniej pokrętło, lista pozycji z nazwami, lont i zdanie o ustawieniu drużyny.
 func _fill_fuse(k: String) -> void:
-	ui._clear_children(ui._s_fuse)
 	ui._s_fuse.visible = ui._mode == "pyro" and Throwables.FUSES.has(k)
 	if not ui._s_fuse.visible:
 		return
+	var opts: Array = Throwables.FUSES[k]
+	if fuse_btns.size() != opts.size():
+		_build_fuse(opts.size())
+	fuse_kind = k
+	for i in opts.size():
+		var sel := i == Scrap.fuse_index(k)
+		var b: Button = fuse_btns[i]
+		b.text = UiTheme.num_text("%.1f s" % float(opts[i]))
+		b.set_meta("sel", sel)
+		Widgets.Cursor.dress(b, Widgets.Cursor.row(sel, 1.0, 0.0, 0.0, 4.0), UiTheme.INK if sel else UiTheme.INK_MUTED)     # S0 (U3): jak wybrany wiersz
+
+func _build_fuse(count: int) -> void:
+	ui._clear_children(ui._s_fuse)
+	fuse_btns.clear()
 	var row := Widgets.FormRow.new("FUSE (SQUAD)", "")
 	row.set_meta("key", "fuse")
 	row.value.visible = false
 	ui._s_fuse.add_child(row)
-	var opts: Array = Throwables.FUSES[k]
-	for i in opts.size():
-		var sel := i == Scrap.fuse_index(k)
+	for i in count:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		b.text = UiTheme.num_text("%.1f s" % float(opts[i]))
 		b.add_theme_font_override("font", UiTheme.whisper_font())
 		b.add_theme_font_size_override("font_size", 9)
 		b.add_theme_constant_override("outline_size", 0)
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(c, UiTheme.INK if sel else UiTheme.INK_MUTED)
-		for st in ["normal", "hover", "pressed", "focus"]:
-			b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover", 1.0, 0.0, 0.0, 4.0))     # S0 (U3): jak wybrany wiersz
-		b.set_meta("sel", sel)
-		b.pressed.connect(_set_fuse.bind(k, i))
+		b.pressed.connect(_pick_fuse.bind(i))
 		row.add_child(b)
+		fuse_btns.append(b)
+
+func _pick_fuse(i: int) -> void:
+	_set_fuse(fuse_kind, i)
 
 ## Z2: karta ławy — każda informacja raz. Pod tytułem rola (`role` w throwables.gd), formularz: ZAPAS DRUŻYNY „teraz → po zakupie”
 ## z kropkami, NA MISJĘ (darmowy przydział słowami), UŻYCIE (klawisz z rejestru akcji i czas), HAŁAS — tylko przedmiot, który hałasuje
 ## (SOWA). Bez miniatury (jest w zakładce), bez „nazwa · rodzaj” i bez długiego opisu (zostaje w kodeksie). Prasa i pirotechnika bez zmian.
 func _fill_bench_form(k: String) -> void:
 	var bench = ui._mode == "bench"
-	ui._clear_children(form)
 	stock_bar = null
 	role.visible = bench
-	form.visible = bench
-	ui._s_tag.visible = not bench
-	ui._s_stats.visible = not bench
-	ui._s_text.visible = not bench
-	text_rule.visible = not bench
+	ui._s_tag.visible = false
+	if ui._mode != "pyro":                                   # stół pirotechniczny ustawia je sam: dwa przełączenia w jednym odświeżeniu to dwa przeliczenia karty
+		form.visible = bench
+		ui._s_text.visible = not bench
+		text_rule.visible = not bench
 	if not bench:
 		return
 	var d: Dictionary = Throwables.KINDS[k]
@@ -534,72 +545,52 @@ func _fill_bench_form(k: String) -> void:
 	var maxn = int(d["max"])
 	var after = mini(maxn, have + 1)
 	var stock_text = ("%d → %d / %d" % [have, after, maxn]) if have < maxn else ("%d / %d" % [have, maxn])
-	var row = Widgets.FormRow.new("SQUAD STOCK", UiTheme.num_text(stock_text))
-	stock_bar = Widgets.StockBar.new()
+	var row: Widgets.FormRow = form_rows.take(&"stock", _new_stock_row)
+	row.put("SQUAD STOCK", UiTheme.num_text(stock_text))
+	stock_bar = row.get_meta("bar")
 	stock_bar.maxn = maxn
 	stock_bar.have = have
 	stock_bar.after = after if have < maxn else -1
 	stock_bar.custom_minimum_size.x = float(maxn) * 9.0 - 2.0
-	stock_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(stock_bar)
-	row.move_child(stock_bar, 1)                              # kropki zaraz za etykietą, liczby na końcu wiersza
-	row.set_meta("key", "stock")
-	form.add_child(row)
+	stock_bar.queue_redraw()
 	var queued = Scrap.ordered(k) * Throwables.box_of(k) + int(Scrap.deliveries.get(k, 0))
 	if have + queued >= maxn:                                   # Z3 (D3): komplet — słowami pod zapasem, pieczątka KOMPLET na karcie
-		var full = Widgets.Pen.hand(tr("the squad cannot carry more"), 10, UiTheme.INK_MUTED)
-		full.set_meta("key", "full")
-		form.add_child(full)
+		(form_rows.take(&"full", _new_full_note) as Label).text = tr("the squad cannot carry more")
 	var issue = int(d["issue"])
-	var free = Widgets.FormRow.new("PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
-	free.set_meta("key", "issue")
-	form.add_child(free)
+	_entry("issue", "PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
 	var key = "[%s]" % Throwables.key_name().to_upper()
 	var t = float(d.get("time", 0.0))
 	var secs = ("%d s" % roundi(t)) if is_equal_approx(t, roundf(t)) else ("%.1f s" % t)
 	var use_text = tr("%s · scans for %s") % [key, secs] if k == "scanner" else tr("hold %s · %s") % [key, secs]
-	var use = Widgets.FormRow.new("USE", UiTheme.num_text(use_text))
-	use.set_meta("key", "use")
-	form.add_child(use)
+	_entry("use", "USE", UiTheme.num_text(use_text))
 	if d.has("noise"):
-		var noise = Widgets.FormRow.new("NOISE", UiTheme.num_text(Codex.noise_text(k)))
-		noise.set_meta("key", "noise")
-		form.add_child(noise)
+		_entry("noise", "NOISE", UiTheme.num_text(Codex.noise_text(k)))
 	if Scrap.enabled() and have + queued < maxn:                # Z3: złom „teraz → po zakupie”; za mało — ile brakuje
 		var price = ui._sup_price(k)
 		var short = price - Scrap.bank
-		var scrap = Widgets.FormRow.new("SCRAP", UiTheme.num_text(tr("%d · %d missing") % [Scrap.bank, short] if short > 0 else "%d → %d" % [Scrap.bank, Scrap.bank - price]),
+		_entry("scrap", "SCRAP", UiTheme.num_text(tr("%d · %d missing") % [Scrap.bank, short] if short > 0 else "%d → %d" % [Scrap.bank, Scrap.bank - price]),
 			UiTheme.INK_COST if short > 0 else UiTheme.INK)
-		scrap.set_meta("key", "scrap")
-		form.add_child(scrap)
 
-## Prasa: co nabój zmienia względem zwykłego tego kalibru (modyfikatory ammo.gd) — wartość i ocena słowem, kolor tylko ją wzmacnia.
-func _fill_ammo_cmp(k: String) -> void:
-	ui._clear_children(ui._s_cmp)
-	var rows = _ammo_rows(k)
-	ui._s_cmp.visible = not rows.is_empty()
-	if rows.is_empty():
-		return
-	ui._s_cmp.add_child(UiTheme.ink(tr("VS. STANDARD ROUND"), 7, UiTheme.INK_MUTED))
-	var grid = GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 1)
-	ui._s_cmp.add_child(grid)
-	for r in rows:
-		var kind = int(r[2])
-		var col = UiTheme.INK_GAIN if kind > 0 else (UiTheme.INK_COST if kind < 0 else UiTheme.INK)
-		grid.add_child(UiTheme.ink(tr(String(r[0])), 9, UiTheme.INK_MUTED))
-		if ui._mode == "press":
-			# etykieta partii (ST-03): pasek od zera — zysk w prawo, koszt w lewo — i wartość ze znakiem ▲▼ (kolor tylko wzmacnia)
-			var bar = SupplyArt.CmpBar.new()
-			bar.value = float(kind) * (float(r[3]) if r.size() > 3 else 0.3)
-			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			grid.add_child(bar)
-			grid.add_child(UiTheme.ink(("▲ " if kind > 0 else ("▼ " if kind < 0 else "")) + UiTheme.num_text(String(r[1])), 9, col))
-			continue
-		grid.add_child(UiTheme.ink(UiTheme.num_text(String(r[1])), 9, col))
-		grid.add_child(UiTheme.ink((tr("Gain") if kind > 0 else (tr("Cost") if kind < 0 else "")).to_lower(), 7, col))
+## Wpis formularza karty o kluczu `key` (testy szukają wiersza po nim).
+func _entry(key: String, label: String, text: String, col := UiTheme.INK) -> void:
+	var row: Widgets.FormRow = form_rows.take(&"entry", ui._v_bench._new_entry)
+	row.put(label, text, col)
+	row.set_meta("key", key)
+
+func _new_stock_row() -> Widgets.FormRow:
+	var row := Widgets.FormRow.new("", "")
+	var bar := Widgets.StockBar.new()
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(bar)
+	row.move_child(bar, 1)                                    # kropki zaraz za etykietą, liczby na końcu wiersza
+	row.set_meta("bar", bar)
+	row.set_meta("key", "stock")
+	return row
+
+func _new_full_note() -> Label:
+	var l := Widgets.Pen.hand("", 10, UiTheme.INK_MUTED)
+	l.set_meta("key", "full")
+	return l
 
 ## Wiersze porównania naboju `k` z nabojem zwykłym: [etykieta, zmiana, ocena −1 / 0 / 1]. Granaty 40 mm to inny ładunek, nie wariant — bez porównania.
 func _ammo_rows(k: String) -> Array:
@@ -641,71 +632,24 @@ func _ammo_rows(k: String) -> Array:
 		out.append([String(spec[0]), text, int(signf(sgn) * float(spec[1])), clampf(absf(sgn) if String(m[1]) != "set" else 0.5, 0.1, 1.0)])
 	return out
 
-## Prasa: miejsca na partie — zajęte z nazwą naboju, wolne puste (dawniej wiersz „1 z 3 partii”).
-func _fill_press_queue() -> void:
-	ui._clear_children(ui._s_queue)
-	ui._s_queue.visible = false                             # od E2 partie stoją na matrycach w kolumnie po prawej (_fill_dies)
-	_fill_dies()
-
-## Prasa (ST-03): matryce pionowo po prawej — zajęta pokazuje nabój i „po udanej misji”, wolna jest pusta.
-func _fill_dies() -> void:
-	ui._clear_children(ui._dies_list)
-	if ui._mode != "press":
-		return
-	ui._dies_list.add_child(UiTheme.mono(UiTheme.label(tr("DIES"), 8, UiTheme.MUTED)))
-	for i in Scrap.PRESS_SLOTS:
-		var filled = i < Scrap.orders.size()
-		var row = HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
-		var die = SupplyArt.FuseDial.new()                  # matryca: okrągłe gniazdo, zajęte ze wskazówką w kolorze lampy
-		die.count = 1
-		die.index = 0
-		die.custom_minimum_size = Vector2(26, 26)
-		die.modulate = Color.WHITE if filled else Color(0.5, 0.5, 0.5)
-		die.set_meta("filled", filled)
-		row.add_child(die)
-		var col = VBoxContainer.new()
-		col.add_theme_constant_override("separation", -2)
-		col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		col.add_child(UiTheme.label(String(Throwables.KINDS[String(Scrap.orders[i])]["name"]) if filled else tr("free"), 9, UiTheme.TEXT if filled else UiTheme.MUTED))
-		col.add_child(UiTheme.label(tr("after a successful mission") if filled else "—", 7, UiTheme.MUTED))
-		row.add_child(col)
-		ui._dies_list.add_child(row)
-
 func _refresh_supplies() -> void:
 	var kinds = ui._supply_kinds()
+	var here := _sup_list()
 	for i in ui._sup_tiles.size():
 		var t = ui._sup_tiles[i]
 		var sel = i == ui._sup_sel
-		t.set_lit(sel)
 		var k = String(kinds[i])
-		t.visible = _sup_in_mode(k)
+		t.visible = here.has(i)
 		var have = Arsenal.get_throwable(k)
-		var price = ui._sup_price(k)
-		t.price_label.text = ("%d" % price) + (("  +%d" % Scrap.ordered(k)) if Scrap.ordered(k) > 0 else "")
-		(t.icon_node as ItemIcon).set_item(k, Color.WHITE if have > 0 or Scrap.bank >= price else Color(0.6, 0.64, 0.68))
-		t.name_label.add_theme_color_override("font_color", UiTheme.ACCENT if sel else UiTheme.TEXT)
-		t.price_label.add_theme_color_override("font_color", ui.GOLD if Scrap.bank >= price else UiTheme.DANGER)
 		t.bar.have = Throwables.units(k, have)
-		t.bar.queue_redraw()
-		if t.has_meta("tab"):                                # ława: zakładka kartoteki — wybrana wysunięta, zapas w linii stanu
-			var tab: Widgets.SideTab = t.get_meta("tab")
-			if tab.lit != sel:
-				tab.lit = sel
-				tab.queue_redraw()
-			t.name_label.add_theme_color_override("font_color", UiTheme.INK)
-			t.state_label.text = "%d / %d" % [t.bar.have, t.bar.maxn]
-			t.state_label.add_theme_color_override("font_color", UiTheme.INK_COST if have <= 0 else UiTheme.INK_MUTED)
-		elif t.icon_node is SupplyArt.BoxFace:                 # pudełko na półce: okienka = pudełka przy sobie, cena na desce
-			(t.icon_node as SupplyArt.BoxFace).stock = t.bar.have
-			t.icon_node.queue_redraw()
-		elif _is_pyro_kind(k):                               # przegroda skrzyni: napis atramentem na pasku, licznik w rogu
-			t.name_label.add_theme_color_override("font_color", UiTheme.INK)
-			t.name_label.add_theme_constant_override("outline_size", 0)
-			t.price_label.add_theme_color_override("font_color", UiTheme.INK_PRICE if Scrap.bank >= price else UiTheme.INK_COST)
-			t.price_label.add_theme_constant_override("outline_size", 0)
-			t.state_label.text = "%d/%d" % [Throwables.units(k, have), t.bar.maxn]
-			t.state_label.add_theme_color_override("font_color", UiTheme.TEXT if have > 0 else UiTheme.MUTED)
+		if ui._mode != "bench" or not t.visible:
+			continue                                         # prasa i stół pirotechniczny (P1): kafle schowane, wybór pokazują wiersze kartki
+		t.set_lit(sel)
+		(t.icon_node as ItemIcon).set_item(k, Color.WHITE if have > 0 or Scrap.bank >= ui._sup_price(k) else Color(0.6, 0.64, 0.68))
+		(t.get_meta("tab") as Widgets.SideTab).set_lit(sel)       # zakładka kartoteki — wybrana wysunięta, zapas w linii stanu
+		Widgets.Pen.tint(t.name_label, UiTheme.INK)
+		t.state_label.text = "%d / %d" % [t.bar.have, t.bar.maxn]
+		Widgets.Pen.tint(t.state_label, UiTheme.INK_COST if have <= 0 else UiTheme.INK_MUTED)
 	# Z1: dwa krótkie wiersze pod listą zamiast akapitu
 	ui._sup_note.text = (tr("Grenades, mines, 40 mm → pyrotechnics table") + "\n" + tr("Special ammo → reloading press")) if ui._mode == "bench" else ""
 	ui._sup_note.visible = ui._sup_note.text != ""
@@ -720,33 +664,13 @@ func _refresh_supplies() -> void:
 	if Throwables.is_ammo(k2):
 		ui._s_title.text = tr(String(d["full"]))               # pełna nazwa naboju zamiast skrótu z kafla („7.62 HOT” → „7.62×39 ładunek wzmocniony”)
 		ui._s_tag.text = "%s  ·  %s" % [String(d["name"]), tr(mode)]
-	for ch in ui._s_stats.get_children():
-		ui._s_stats.remove_child(ch)
-		ch.free()
-	var rows: Array = [["Carried", "%d / %d" % [have2, maxn]], ["Issued free", tr("%d per mission") % int(d["issue"]) if int(d["issue"]) > 0 else "—"]]
-	if Throwables.is_ammo(k2):
-		var ct = Ammo.from_kind(k2)
-		var users: Array = []
-		for wd in Weapons.defs():
-			if String(wd.caliber) == String(ct.get("cal", "")):
-				users.append(String(wd.name))
-		rows = [["Carried", tr("%d / %d rounds") % [have2, maxn]], ["Box", tr("%d rounds") % Throwables.box_of(k2)], ["Fits", ", ".join(users)]]
-	elif (d.has("noise") or k2 in ["frag", "charge"]) and ui._mode != "pyro":
-		rows.append(["Noise", Codex.noise_text(k2)])                       # przy stole pirotechnicznym hałas pokazuje VU-metr
-	if Throwables.FUSES.has(k2) and ui._mode != "pyro":
-		rows.append(["Fuse", "%.1f s" % Scrap.fuse_of(k2)])              # przy stole pirotechnicznym zapalnik ma własny przełącznik
-	for r in rows:
-		ui._s_stats.add_child(UiTheme.ink(tr(String(r[0])), 9, UiTheme.INK_MUTED))
-		ui._s_stats.add_child(UiTheme.ink(UiTheme.num_text(tr(String(r[1]))), 9))
-		ui._s_stats.add_child(Control.new())
 	if ui._mode == "bench":
 		_fill_noise(k2)                                          # prasa i pirotechnika: hałas wierszem (D4 / D5), bez VU
+	form_rows.begin()
 	_fill_bench_form(k2)
 	_fill_fuse(k2)
 	_fill_blast(k2)
-	_fill_ammo_cmp(k2)
 	ui._notch.target = ui._sup_tiles[ui._sup_sel]
-	_fill_press_queue()
 	_fill_press(k2)
 	ui._s_text.text = tr(String(d["note"]))
 	var summary = "" if ui._mode in ["press", "pyro"] else ui._queue_summary()    # P4 / pirotechnika P5: bez spisu kolejek całego warsztatu
@@ -755,6 +679,7 @@ func _refresh_supplies() -> void:
 	if Throwables.is_ammo(k2):
 		ui._s_text.text += "\n" + tr("[%s] in the field picks the ammo type for the next magazine.") % Actions.key("ammo_type")
 	_fill_pyro(k2)
+	form_rows.end()
 	_present_action(k2)
 
 ## Z3: zakup z dolnego paska akcji jak w ARMS (to samo miejsce i ta sama wysokość) — cena w przycisku; brak złomu: ile brakuje i pasek postępu
@@ -826,24 +751,24 @@ func _buy_selected_supply() -> void:
 func _sup_list() -> Array:
 	var out: Array = []
 	var kinds = ui._supply_kinds()
+	var tabs := press_shown_cals() if ui._mode == "press" else (pyro_shown_groups() if ui._mode == "pyro" else [])
 	for i in kinds.size():
-		if _sup_in_mode(String(kinds[i])):
+		if _sup_in_mode(String(kinds[i]), tabs):
 			out.append(i)
 	return out
 
-## Czy rodzaj `k` należy do stanowiska: prasa — amunicja specjalna bez 40 mm, pirotechnika — granaty, miny, ładunki i 40 mm, ława — narzędzia.
-func _sup_in_mode(k: String) -> bool:
+## Czy rodzaj `k` należy do stanowiska: prasa — amunicja specjalna bez 40 mm, pirotechnika — granaty, miny, ładunki i 40 mm, ława —
+## narzędzia. `tabs` — zakładki karty: kalibry prasy albo grupy stołu pirotechnicznego.
+func _sup_in_mode(k: String, tabs: Array) -> bool:
 	if k == "cleankit" and Settings.reliability_mult() <= 0.0:
 		return false                                       # bez zużycia zestaw nic nie robi (player.gd: _tick_cleankit)
-	var m := String(Throwables.KINDS[k]["mode"])
-	var forty := Throwables.is_ammo(k) and String(Ammo.from_kind(k).get("cal", "")) == "40mm"
 	match ui._mode:
 		"press":
-			return Throwables.is_ammo(k) and not forty and press_shown_cals().has(String(Ammo.from_kind(k).get("cal", "")))
+			return _is_press_kind(k) and tabs.has(_cal_of(k))
 		"pyro":                                        # PYRO_CLARITY_PLAN.md D2: 40 mm tylko z zakładką (wyrzutnia albo partia)
-			return m == "throw" or m == "place" or (forty and pyro_shown_groups().has("40mm"))
+			return _is_pyro_kind(k) and tabs.has(pyro_group(k))
 		_:
-			return m == "use"
+			return String(Throwables.KINDS[k]["mode"]) == "use"
 
 func _on_order_result(kind: String, ok: bool, reason: String) -> void:
 	if not ui._open:
@@ -910,6 +835,7 @@ func build_item_labels() -> void:
 		for l: Array in _item_lines:
 			Widgets.draw_label_line(item_labels, l[0], l[1]))
 	ui.add_child(item_labels)
+	_label_rows = RowPool.new(item_labels)
 
 ## Z5 (co klatkę, workshop_ui.gd `_process`): przedmioty zakładki ZAOPATRZENIE ławy na blacie przed imadłem (wybrany świeci, bez poświaty
 ## przy „Reduce effects”), nad nimi etykiety „NAZWA  zapas / max” — wybrana w kolorze lampy, czerwona kropka przy zapasie 0, klik wybiera
@@ -940,21 +866,13 @@ func sync_items() -> void:
 		sig += "|%s:%d" % [k, Arsenal.get_throwable(k)]
 	if sig != _item_sig:
 		_item_sig = sig
-		for b in item_btns.values():
-			(b as Node).queue_free()
 		item_btns.clear()
+		_label_rows.begin()
 		for k in kinds:
 			var have := Arsenal.get_throwable(k)
-			var b := Button.new()
-			b.focus_mode = Control.FOCUS_NONE
-			b.text = "%s  %d / %d" % [tr(String(Throwables.KINDS[k]["name"])), Throwables.units(k, have), Throwables.units(k, int(Throwables.KINDS[k]["max"]))]
-			Widgets.world_label(b, k == sel)
-			b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-			Widgets.label_dot(b, have <= 0)
-			b.set_meta("kind", k)
-			b.pressed.connect(ui._select_supply.bind(all_k.find(k)))
-			item_labels.add_child(b)
-			item_btns[k] = b
+			var text := "%s  %d / %d" % [tr(String(Throwables.KINDS[k]["name"])), Throwables.units(k, have), Throwables.units(k, int(Throwables.KINDS[k]["max"]))]
+			item_btns[k] = Widgets.put_label(_label_rows, text, k == sel, ui._select_supply.bind(all_k.find(k)), have <= 0)
+		_label_rows.end()
 	# etykiety w rzędzie nad przedmiotami, w kolejności blatu (= kolejność listy), bez nachodzenia, w pasie obok karty
 	var items: Array = []
 	var top := INF
@@ -974,7 +892,7 @@ func sync_items() -> void:
 	for it in items:
 		var b: Button = it["b"]
 		b.size = b.get_combined_minimum_size()
-		Widgets.label_dot(b, b.has_node("AlertDot") and b.get_node("AlertDot").visible)     # kropka na prawym górnym rogu po zmianie rozmiaru
+		Widgets.label_dot(b, Widgets.has_dot(b))                 # kropka na prawym górnym rogu po zmianie rozmiaru
 		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), left, maxf(left, right - b.size.x))
 		b.position = Vector2(x, y)
 		prev = x + b.size.x
@@ -1058,17 +976,15 @@ func _accept_verb(k: String) -> String:
 func press_cals() -> Array:
 	var out: Array = []
 	for k in ui._supply_kinds():
-		if _is_press_kind(String(k)):
-			var cal := String(Ammo.from_kind(String(k)).get("cal", ""))
-			if not out.has(cal):
-				out.append(cal)
+		if _is_press_kind(String(k)) and not out.has(_cal_of(String(k))):
+			out.append(_cal_of(String(k)))
 	return out
 
 ## Naboje kalibru `cal` z prasy w kolejności listy zaopatrzenia.
 func press_kinds(cal: String) -> Array:
 	var out: Array = []
 	for k in ui._supply_kinds():
-		if _is_press_kind(String(k)) and String(Ammo.from_kind(String(k)).get("cal", "")) == cal:
+		if _is_press_kind(String(k)) and _cal_of(String(k)) == cal:
 			out.append(String(k))
 	return out
 
@@ -1120,40 +1036,51 @@ func press_name(k: String) -> String:
 ## stanem, słupki „zwykły → ten nabój” (D4), opis i [Z]. Bez okienek zapasu, wskaźnika hałasu, „nazwa · rodzaj” i spisu kolejek warsztatu.
 func _fill_press(k: String) -> void:
 	var on: bool = ui._mode == "press"
-	for n in [press_head, press_sub, press_rows, press_more]:
-		(n as Control).visible = on
-	ui._s_title.custom_minimum_size.y = 32.0 if on else 0.0     # miejsce na pieczątkę ZAMÓWIONO obok nazwy kalibru
+	ui._s_title.custom_minimum_size.y = 32.0 if ui._mode != "bench" else 0.0     # miejsce na pieczątkę ZAMÓWIONO obok nazwy kalibru
 	ui._s_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	if not on:
+		ui._s_cmp.visible = false
+	if ui._mode == "pyro":                                   # te same wiersze wypełnia `_fill_pyro`
+		return
+	for n in [press_head, press_sub, press_rows]:
+		(n as Control).visible = on
+	if not on:
+		press_more.visible = false
 		return
 	var cal := String(Ammo.from_kind(k).get("cal", ""))
 	press_head.put(tr("AMMUNITION ORDER CARD"), tr("Press %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS])
 	ui._s_title.text = String(Ammo.CALIBERS.get(cal, {}).get("name", cal))
-	ui._s_tag.visible = false
-	ui._s_stats.visible = false
 	ui._s_vu.visible = false
 	var users := _cal_users(cal)
 	if users.is_empty():
 		users = _cal_users(cal, false)
 	press_sub.text = tr("For %s  ·  box of %d rounds") % [" / ".join(users), Throwables.box_of(k)]
-	ui._clear_children(press_rows)
 	var all: Array = ui._supply_kinds()
+	order_rows.begin()
 	for kk in press_kinds(cal):
-		press_rows.add_child(_press_row(kk, all.find(kk), kk == k))
+		_press_row(kk, all.find(kk), kk == k)
+	order_rows.end()
 	press_more.text = _press_more()
 	press_more.visible = press_more.text != ""
 	_press_bars(k)
 	_sync_press_tabs(cal)
 
 ## Wiersz naboju na kartce (jak wiersz części pracowni): nazwa, zapas w pudełkach, jeden stan; wybrany na zakreślonym pasku, klik wybiera.
-func _press_row(k: String, idx: int, sel: bool) -> Button:
+func _press_row(k: String, idx: int, sel: bool) -> void:
 	var tail := press_tail(k)
 	var d: Dictionary = Throwables.KINDS[k]
 	var stock := tr("%d / %d boxes") % [Throwables.units(k, Arsenal.get_throwable(k)), Throwables.units(k, int(d["max"]))]
-	return _paper_row(k, idx, sel, "%s  ·  %s   —   %s" % [press_name(k), UiTheme.num_text(stock), tail[0]], tail[1])
+	_paper_row(k, idx, sel, "%s  ·  %s   —   %s" % [press_name(k), UiTheme.num_text(stock), tail[0]], tail[1])
 
 ## Wiersz na kartce prasy i stołu pirotechnicznego: tekst w kolorze stanu, wybrany na zakreślonym pasku, klik wybiera rodzaj `k`.
-func _paper_row(k: String, idx: int, sel: bool, text: String, col: Color) -> Button:
+func _paper_row(k: String, idx: int, sel: bool, text: String, col: Color) -> void:
+	var b: Button = order_rows.take(&"round", _new_paper_row)
+	b.set_meta("kind", k)
+	b.set_meta("index", idx)
+	b.text = text
+	Widgets.Cursor.dress(b, Widgets.Cursor.row(sel), Widgets.row_ink(col, sel))      # STATION_UX_PLAN.md S0 (U3): jeden kursor wiersza
+
+func _new_paper_row() -> Button:
 	var b := Button.new()
 	b.flat = false                                           # S0 (U3): płaski przycisk nie rysuje stylu — kursor (i dawna plama) były niewidoczne
 	b.focus_mode = Control.FOCUS_NONE
@@ -1161,15 +1088,12 @@ func _paper_row(k: String, idx: int, sel: bool, text: String, col: Color) -> But
 	b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	b.add_theme_font_size_override("font_size", 9)
 	b.add_theme_constant_override("outline_size", 0)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, Widgets.row_ink(col, sel))
-	b.text = text
 	b.custom_minimum_size = Vector2(ui.DETAIL_W, 0)
-	for st in ["normal", "hover", "pressed", "focus"]:
-		b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover"))      # STATION_UX_PLAN.md S0 (U3): jeden kursor wiersza
-	b.set_meta("kind", k)
-	b.pressed.connect(ui._select_supply.bind(idx))
+	b.pressed.connect(_pick_paper_row.bind(b))
 	return b
+
+func _pick_paper_row(b: Button) -> void:
+	ui._select_supply(int(b.get_meta("index")))
 
 ## D2: „+4 naboje 12/70 — kup SPREAD-12 przy ławie” — kalibry bez zakładki; "" — wszystkie mają zakładkę.
 func _press_more() -> String:
@@ -1199,21 +1123,14 @@ func _cal_line(cal: String, n: int) -> String:
 ## D4: najwyżej PRESS_BARS największych zmian względem zwykłego naboju tego kalibru jako słupki (jak tokarka i pracownia, „dłuższy =
 ## lepiej”); zmiana bez skali (brak trzasku, jedna kula, nowy efekt) wpisem.
 func _press_bars(k: String) -> void:
-	ui._clear_children(ui._s_cmp)
 	var rows := press_cmp(k)
 	ui._s_cmp.visible = not rows.is_empty()
-	if rows.is_empty():
-		return
-	var legend := Widgets.Pen.typed("│ %s   ▬ %s   · %s" % [tr("standard round"), tr("this round"), tr("longer = better")], 7, UiTheme.INK_MUTED)
-	legend.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	ui._s_cmp.add_child(legend)
-	for c: Dictionary in _press_pick_bars(rows):
-		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
-		if bool(c.get("bool", false)):
-			ui._s_cmp.add_child(Widgets.FormRow.new(String(c["label"]), String(c["text"]), col))
-			continue
-		var fr: Vector2 = ui._workbench.bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-		ui._s_cmp.add_child(Widgets.CompareRow.new(String(c["label"]), fr.x, fr.y, String(c["text"]), col))
+	cmp_rows.begin()
+	if not rows.is_empty():
+		(cmp_rows.take(&"legend", ui._v_bench._new_legend) as Label).text = "│ %s   ▬ %s   · %s" % [tr("standard round"), tr("this round"), tr("longer = better")]
+		for c: Dictionary in _press_pick_bars(rows):
+			ui._v_bench.put_change(cmp_rows, c, UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK))
+	cmp_rows.end()
 
 ## Wybór słupków: największy zysk i największy koszt zawsze (magnum: +15% obrażeń obok zużycia broni), reszta wg wielkości zmiany; kolejność
 ## jak w `rows` (od największej).
@@ -1368,13 +1285,8 @@ func _fill_pyro(k: String) -> void:
 	var d: Dictionary = Throwables.KINDS[k]
 	press_head.visible = true
 	press_head.put(tr("PYROTECHNICS ISSUE CARD"), tr("Press %d / %d") % [Scrap.orders.size(), Scrap.PRESS_SLOTS] if forty else "")
-	ui._s_title.custom_minimum_size.y = 32.0                  # miejsce na pieczątkę KOMPLET / ZAMÓWIONO obok nazwy
-	ui._s_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ui._s_title.text = tr(String(d["full"]))
-	ui._s_tag.visible = false
-	ui._s_stats.visible = false
 	ui._s_vu.visible = false
-	role.visible = false
 	press_sub.visible = true
 	if forty:
 		var users := _cal_users("40mm")
@@ -1383,22 +1295,19 @@ func _fill_pyro(k: String) -> void:
 		press_sub.text = tr("For %s  ·  box of %d rounds") % [" / ".join(users), Throwables.box_of(k)]
 	else:
 		press_sub.text = tr(String(d.get("role", "")))
-	ui._clear_children(press_rows)
 	press_rows.visible = true
 	var all: Array = ui._supply_kinds()
+	order_rows.begin()
 	for kk in pyro_kinds(g):
-		press_rows.add_child(_pyro_row(kk, all.find(kk), kk == k))
+		_pyro_row(kk, all.find(kk), kk == k)
+	order_rows.end()
 	press_more.text = _pyro_more()
 	press_more.visible = press_more.text != ""
 	form.visible = not forty
 	if not forty:
 		var issue := int(d["issue"])
-		var free := Widgets.FormRow.new("PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
-		free.set_meta("key", "issue")
-		form.add_child(free)
-		var noise := Widgets.FormRow.new("NOISE", UiTheme.num_text(Codex.noise_text(k)))
-		noise.set_meta("key", "noise")
-		form.add_child(noise)
+		_entry("issue", "PER MISSION", tr("%d free every mission") % issue if issue > 0 else tr("nothing free — purchase only"))
+		_entry("noise", "NOISE", UiTheme.num_text(Codex.noise_text(k)))
 	var text := ""
 	if forty:
 		var ct := Ammo.from_kind(k)
@@ -1410,13 +1319,14 @@ func _fill_pyro(k: String) -> void:
 	_sync_pyro_tabs(g)
 
 ## Wiersz przedmiotu: nazwa, zapas (przedmioty w sztukach, 40 mm w pudełkach), jeden stan; wybrany na zakreślonym pasku, klik wybiera.
-func _pyro_row(k: String, idx: int, sel: bool) -> Button:
+func _pyro_row(k: String, idx: int, sel: bool) -> void:
 	if Throwables.is_ammo(k):
-		return _press_row(k, idx, sel)
+		_press_row(k, idx, sel)
+		return
 	var tail := pyro_tail(k)
 	var d: Dictionary = Throwables.KINDS[k]
 	var stock := "%d / %d" % [Arsenal.get_throwable(k), int(d["max"])]
-	return _paper_row(k, idx, sel, "%s  ·  %s   —   %s" % [tr(String(d["name"])), UiTheme.num_text(stock), tail[0]], tail[1])
+	_paper_row(k, idx, sel, "%s  ·  %s   —   %s" % [tr(String(d["name"])), UiTheme.num_text(stock), tail[0]], tail[1])
 
 ## D2: „+3 naboje 40 mm — kup WRATH-4 przy ławie”, gdy zakładki 40 MM nie ma; "" — jest.
 func _pyro_more() -> String:

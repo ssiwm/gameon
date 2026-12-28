@@ -7,11 +7,13 @@ extends SceneTree
 ##  (3) kierunek: trafiony od tyłu obraca się ku źródłu, z przodu — nie; głowa po stronie przeciwnej do źródła; (4) ściana 0,6 m za
 ##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
 ##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
-##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
+##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości, a strój
+##  złożony wcześniej (`prepare_look`) leży jak złożony na miejscu i na własnej otoczce skóry;
 ##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip, pierwsza klatka upadku bez budowy otoczki skóry (`prepare_rag_hull`); (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
 ##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
 ##  (12) kolana ragdolla jak zawiasy we wszystkich scenach (enemy_ragdoll.gd `_solve_knees`, char3d.gd `_align_knees`): bez przeprostu,
 ##       bez wygięcia w bok i skrętu kolana, stopa skręcona względem goleni najwyżej ANKLE_TWIST + RAG_ANKLE_SLACK (tools/test_knee_hinge.gd).
+## Otoczka skóry jest tu bez plecaka i sakw (`bare_hull`), inaczej niż w grze.
 const Char3D := preload("res://scripts/char3d.gd")
 const Enemy := preload("res://scripts/enemy3d.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
@@ -36,6 +38,7 @@ const LEG_UP_Y := 0.4            ## m: stopa wyżej niż tyle nad gruntem — no
 const LEG_PEAK_TOL := 0.08       ## m: szczyt stopy ragdolla najwyżej tyle ponad szczyt klipu (bez tłumienia nóg 0,88 przy 0,68 m)
 const LEG_UP_TOL := 0.25         ## s: noga w górze najwyżej tyle dłużej niż w klipie (z tłumieniem ok. 0,2 s — tułów kołysze się na łopatkach;
                                  ## bez tłumienia nóg ok. 0,36 s)
+const GEAR := ["backpack", "gear", "canteen", "medbag", "pouch_L", "pouch_R"]     ## siatki pominięte w otoczce (`bare_hull`)
 const COST_FALL := 3.0           ## ms na klatkę ponad sam klip: upadek (lokalnie ok. 1 ms; zapas na wolniejszy runner CI)
 const COST_IDLE := 0.3           ## ms na klatkę ponad sam klip: uśpione ciało tylko powtarza ułożenie (lokalnie ok. 0,05 ms)
 const COST_FIRST := 20.0         ## ms ponad sam klip: pierwsza klatka upadku z otoczką gotową od budowy aktora (lokalnie ok. 4 ms; z budową
@@ -49,6 +52,7 @@ var _knee_lo := INF                  ## ° najmniejsze zgięcie kolana w ragdoll
 var _knee_hi := Vector3.ZERO         ## ° największe: wygięcie w bok, skręt kolana, skręt stopy
 var _knee_at := ["", "", "", ""]
 var _scene := ""
+static var _bare := {}               ## postać → próbki otoczki z `bare_hull`
 
 func check(ok: bool, label: String) -> void:
 	print("[PLAYER-RAG] %s  %s" % ["PASS" if ok else "FAIL", label])
@@ -81,9 +85,10 @@ class Rig:
 	var actor: Node3D
 
 ## Postać pod aktorem jak w view3d.gd `_make_rig`.
-func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav") -> Rig:
+func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav", life := -1) -> Rig:
 	var r := Rig.new()
 	r.c = Char3D.new()
+	r.c.life_seed = life
 	root.add_child(r.c)
 	r.c.setup(look, "m83")
 	r.c.ragdoll_on = rag
@@ -92,9 +97,21 @@ func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav") ->
 	root.add_child(r.actor)
 	r.c._char_node.reparent(r.actor, false)
 	r.actor.position = Vector3(x, 0.0, 0.0)
+	bare_hull(r.c)
 	for f in 30:
 		_frame(r, "idle", 1.0)
 	return r
+
+## Otoczka samego ciała. W grze ma jeszcze plecak i sakwy (char3d.gd `_rag_hull_of`): powalony leży na plecaku, więc biodra kończą o 9–15 cm
+## wyżej niż w klipie, w którym plecy leżą na ziemi. Progi tego testu mierzą odległość ragdolla od klipu, dlatego podstawia ciało bez ekwipunku.
+## Tak samo test_corpses.gd: Mimik udający powalonego leży w pozie z klipu.
+static func bare_hull(c: Char3D) -> void:
+	var look: String = c._char_name
+	if not _bare.has(look):
+		var parts: Array = c._char_node.find_children("*", "MeshInstance3D").filter(func(mi: Node) -> bool: return not String(mi.name) in GEAR)
+		_bare[look] = SkinHull.measure(c._char_node, c._sk, parts, 2)
+	c._rag_hull = SkinHull.new(_bare[look])
+	c._rag_hull_key = look
 
 func _frame(r: Rig, anim: String, facing: float) -> void:
 	r.c.update(DT, anim, facing, Vector2(facing, 0.0), 0.0)
@@ -154,7 +171,7 @@ var deepest_bone := ""
 ## Najgłębsze wejście skóry za lico `face` w stronę `dir` (świat, ponad gruntem).
 func _skin_past(r: Rig, face: float, dir: float) -> float:
 	var sk: Skeleton3D = r.c._sk
-	var hull: SkinHull = r.c._rag_hull                # skóra bez ekwipunku i kopii przebiegu normalnych (char3d.gd `_rag_start`)
+	var hull: SkinHull = r.c._rag_hull                # skóra bez ekwipunku i kopii przebiegu normalnych (`bare_hull`)
 	var deepest := -INF
 	var poses := {}
 	var owners := SkinHull.owner_map(sk)
@@ -175,7 +192,7 @@ func _torso(r: Rig) -> Vector3:
 
 func _run() -> void:
 	await process_frame
-	for scene in ["_flat", "_direction", "_wall", "_ledge", "_corpse", "_transitions"]:
+	for scene in ["_flat", "_direction", "_wall", "_ledge", "_corpse", "_transitions", "_dressed_down"]:
 		_scene = scene.trim_prefix("_")
 		call(scene)
 	check(_knee_lo >= Knee.FLEX_MIN, "kolana ragdolla bez przeprostu: zgięcie od %.1f° (%s)" % [_knee_lo, _knee_at[0]])
@@ -201,9 +218,11 @@ func _flat() -> void:
 	_free(clip)
 	check(clip_jump <= ARM_JUMP, "upadek: ręce bez skoku przy chowaniu broni (%.3f m)" % clip_jump)
 	var r := _spawn(0.0, null)
+	r.c._rag_hull = null
 	t0 = Time.get_ticks_usec()
 	r.c.prepare_rag_hull()                # jak view3d.gd `_make_rig`: otoczka skóry przy budowie aktora, nie w klatce upadku
 	var prep_ms := (Time.get_ticks_usec() - t0) / 1000.0
+	bare_hull(r.c)
 	var hull: SkinHull = r.c._rag_hull
 	t0 = Time.get_ticks_usec()
 	var jump := _run_anim(r, "down", 150)
@@ -295,8 +314,7 @@ func _wall() -> void:
 	for rag in [false, true]:
 		var r := _spawn(WALL_FACE, space, rag)
 		_run_anim(r, "down", 240)
-		if not rag:
-			r.c._rag_hull = SkinHull.new(SkinHull.build(r.c._char_node, r.c._sk, PackedStringArray(Char3D.RAG_GEAR), 2, "test-clip"))
+
 		deep[rag] = _skin_past(r, 0.0, -1.0)
 		if verbose:
 			print("  ściana (ragdoll %s): %.3f m, %s" % [rag, deep[rag], deepest_bone])
@@ -418,6 +436,7 @@ func _transitions() -> void:
 	check(drag_jump <= 0.06, "porwanie: bez skoku kości (%.3f m)" % drag_jump)
 	# wymiana modelu w trakcie leżenia
 	r.c.set_look("female_scav")
+	bare_hull(r.c)
 	var look_jump := _run_anim(r, "down", 30)
 	check(r.c._rag != null and r.c._rag != back and r.c._rag._soft == null, "wymiana modelu: nowy ragdoll")
 	if verbose:
@@ -428,3 +447,29 @@ func _transitions() -> void:
 	check(r.c._rag == null, "wstawanie: ragdoll wygaszony")
 	check(up_jump <= clip_up + JUMP_TOL, "wstawanie bez skoku kości: %.3f m (klip %.3f)" % [up_jump, clip_up])
 	_free(r)
+
+## (8): powalony w stroju złożonym wcześniej, po kroku (look_prep.gd `dress`), leży co do bitu tak jak w stroju złożonym na miejscu.
+func _dressed_down() -> void:
+	var lies: Array = []
+	for early in [false, true]:
+		var r := _spawn(0.0, null, true, "male_scav", 7)
+		_run_anim(r, "down", 20)
+		var steps := 0
+		while early and steps < 20 and not r.c.prepare_look("female_medic", 1, 1):
+			steps += 1
+			if r.c.next_model() != null and r.c.next_model().get_parent() != r.actor:       # jak view3d.gd `_sync_rigs`
+				r.c.next_model().reparent(r.actor, false)
+		r.c.set_look("female_medic", 1, 1, 1)
+		if r.c._char_node.get_parent() != r.actor:
+			r.c._char_node.reparent(r.actor, false)
+		var poses: Array = []
+		for f in 40:
+			_frame(r, "down", 1.0)
+			for b in r.c._sk.get_bone_count():
+				poses.append(r.c._sk.get_bone_global_pose(b))
+		var skin: SkinHull = r.c._rag_hull
+		var mine := SkinHull.measure(r.c._char_node, r.c._sk, r.c._char_node.find_children("*", "MeshInstance3D"), 2)     # jak char3d.gd `_rag_hull_of`
+		lies.append([steps, r.c._rag != null, poses, skin != null and not mine.is_empty() and skin.samples == mine])
+		_free(r)
+	check(lies[1][0] >= 4 and lies[0][1] and lies[1][1] and lies[0][2] == lies[1][2], "strój złożony po kroku (%d kroków): powalony leży tak samo jak w złożonym na miejscu" % lies[1][0])
+	check(lies[0][3] and lies[1][3], "powalony po zmianie stroju leży na otoczce skóry nowego stroju, nie poprzedniego (na miejscu %s, po kroku %s)" % [lies[0][3], lies[1][3]])

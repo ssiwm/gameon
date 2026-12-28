@@ -190,7 +190,6 @@ func _warm_looks() -> void:
 	var decoy := load("res://scripts/mimic_decoy.gd")
 	var chars := load("res://scripts/char3d.gd")
 	var pulse := load("res://scripts/pulse3d.gd")
-	var hulls := load("res://scripts/skin_hull.gd")
 	_ok(pulse._scream_sh != null and pulse._shield_sh != null and pulse._xray_sh != null, "fala krzyku, bańka i prześwietlenie gotowe razem z mapą")
 	var n := 0
 	while _v.rubble3d._warm_next_kind() and n < 20:
@@ -199,7 +198,7 @@ func _warm_looks() -> void:
 	var want := ["male_scav", String(_bot.c3d._char_name)]
 	_ok(n < 20 and want.all(func(k: String) -> bool: return decoy._warmed.get(k) is PackedScene), "rozgrzane przebrania: solo i kolegi %s" % [decoy._warmed.keys()])
 	var shaders := _skin_shaders()
-	var skins: Array = hulls._cache.keys()
+	var skins: Array = chars._fits.keys().filter(func(k: String) -> bool: return chars._fits[k].has("hull"))
 	await _mode("downed")
 	_ok(_dec().c3d._rag_hull != null, "leżące przebranie z otoczką ragdolla")
 	await _mode("stand")
@@ -208,7 +207,7 @@ func _warm_looks() -> void:
 	root.add_child(spare)
 	spare.setup("male_scav")
 	_ok(_skin_shaders() == shaders and shaders > 0, "nowa postać bez nowych shaderów (%d)" % shaders)
-	var more: Array = hulls._cache.keys().filter(func(k: Variant) -> bool: return String(k).begins_with("char3d:") and not k in skins)
+	var more: Array = chars._fits.keys().filter(func(k: String) -> bool: return chars._fits[k].has("hull") and not k in skins)
 	_ok(more.is_empty(), "przebranie bez liczenia otoczki od nowa %s" % [more])
 	spare.queue_free()
 

@@ -17,6 +17,7 @@ const Widgets := preload("res://scripts/stations/station_widgets.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const Actions := preload("res://scripts/actions.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 
 ## Zakładki teczki szafki: [strona panelu, napis]
 const TABS := [[2, "PERKS"], [3, "LOOK"]]
@@ -52,6 +53,8 @@ var slot_rows: Array = []                ## dwa wiersze slotów (Button)
 var perk_rows: Array = []                ## osiem wierszy perków (Button z PerkIcon)
 var role: Label                          ## jedno zdanie roli wybranego perku
 var effects: VBoxContainer               ## wiersze skutku (Widgets.FormRow)
+var effect_rows: RowPool
+var _label_rows: RowPool                 ## etykiety w `world_labels`
 var outfit_rows: Array = []              ## trzy wiersze strojów
 var build_btns: Array = []               ## SYLWETKA: M / K
 var face_btns: Array = []                ## TWARZ: próbki karnacji (P3, niezależne od stroju)
@@ -131,24 +134,35 @@ func _row(cb: Callable, indent := 0.0) -> Button:
 
 static func _dress_row(b: Button, text: String, col: Color, sel: bool, framed := false) -> void:
 	b.text = text
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, col)
 	var indent := float(b.get_meta("indent", 0.0))
-	for st in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
-		var sb: StyleBox = StyleBoxEmpty.new()
-		if sel and framed:                                    # wybrany slot: ramka atramentu (D3), lista perków — pasek lampy
-			var fr := StyleBoxFlat.new()
-			fr.bg_color = UiTheme.PAPER_SEL
-			fr.border_color = UiTheme.INK
-			fr.set_border_width_all(2)
-			sb = fr
-		else:                                                 # sam pasek lampy ginął na papierze (QA K1): wspólny kursor (STATION_UX_PLAN.md S0)
-			b.add_theme_stylebox_override(st, Widgets.row_box(sel, st == "hover", indent))
-			continue
-		sb.content_margin_top = 1.0
-		sb.content_margin_bottom = 1.0
-		sb.content_margin_left = 2.0 + indent
-		b.add_theme_stylebox_override(st, sb)
+	# wybrany slot: ramka atramentu (D3); lista perków i strojów: wspólny kursor (STATION_UX_PLAN.md S0), bo sam pasek lampy ginął na papierze
+	Widgets.Cursor.dress(b, _frame_boxes(indent) if sel and framed else Widgets.Cursor.row(sel, indent), col)
+
+static var _boxes := {}                                      ## opis → zestaw ramek (Widgets.Cursor), wspólny dla przycisków karty
+
+static func _frame_boxes(indent: float) -> Dictionary:
+	var key := ["slot", indent]
+	if not _boxes.has(key):
+		var fr := StyleBoxFlat.new()
+		fr.bg_color = UiTheme.PAPER_SEL
+		fr.border_color = UiTheme.INK
+		fr.set_border_width_all(2)
+		fr.content_margin_top = 1.0
+		fr.content_margin_bottom = 1.0
+		fr.content_margin_left = 2.0 + indent
+		_boxes[key] = Widgets.Cursor.both(fr, fr)
+	return _boxes[key]
+
+## Próbka karnacji albo koloru: wybrana w grubszej ramce atramentu.
+static func _dress_swatch(b: Button, bg: Color, on: bool) -> void:
+	var key := ["swatch", bg, on]
+	if not _boxes.has(key):
+		var box := StyleBoxFlat.new()
+		box.bg_color = bg
+		box.border_color = UiTheme.INK if on else Color(UiTheme.PAPER_EDGE, 0.9)
+		box.set_border_width_all(2 if on else 1)
+		_boxes[key] = Widgets.Cursor.both(box, box)
+	Widgets.Cursor.dress(b, _boxes[key], UiTheme.INK)
 
 ## Zakładka PERKI (K1, D1–D4): nagłówek, poziom, dwa sloty, lista perków, rola i skutek wybranego. Przycisk akcji (`_p_action`) stoi pod
 ## kartką, w pasku akcji panelu.
@@ -199,6 +213,7 @@ func _build_perks() -> HBoxContainer:
 	effects = VBoxContainer.new()
 	effects.add_theme_constant_override("separation", 0)
 	v.add_child(effects)
+	effect_rows = RowPool.new(effects)
 	ui._p_action = Button.new()
 	ui._p_action.focus_mode = Control.FOCUS_NONE
 	ui._p_action.add_theme_font_size_override("font_size", 10)
@@ -265,6 +280,7 @@ func _build_look() -> HBoxContainer:
 		var pb := Button.new()
 		pb.focus_mode = Control.FOCUS_NONE
 		pb.custom_minimum_size = SWATCH
+		pb.add_theme_font_size_override("font_size", 7)
 		pb.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		pb.pressed.connect(_select_palette.bind(pi))
 		pal.add_child(pb)
@@ -611,18 +627,16 @@ func _refresh_perks() -> void:
 		var id := String(b.get_meta("perk"))
 		var st := perk_state(id)
 		var unlocked := Profile.is_unlocked(id)
-		_dress_row(b, "%s   —   %s" % [tr(Perks.display_name(id)), String(st[0])], UiTheme.INK if unlocked else UiTheme.INK_MUTED, i == ui._perk_sel)
-		if not unlocked:                                       # stan zablokowanego w kolorze stanu, nazwa przygaszona
-			for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				b.add_theme_color_override(c, st[1])
+		_dress_row(b, "%s   —   %s" % [tr(Perks.display_name(id)), String(st[0])], UiTheme.INK if unlocked else st[1], i == ui._perk_sel)      # zablokowany w kolorze stanu
 		(b.get_meta("icon") as PerkIcon).set_perk(id, Color.WHITE if unlocked else Color(0.55, 0.55, 0.5, 0.7))
 	var id2 := String(Perks.ORDER[ui._perk_sel])
 	role.text = tr(String(PERK_ROLE.get(id2, "")))
-	ui._clear_children(effects)
+	effect_rows.begin()
 	for r: Array in perk_effects(id2):
-		var fr := Widgets.FormRow.new(String(r[0]), String(r[1]))
+		var fr: Widgets.FormRow = effect_rows.take(&"effect", ui._v_bench._new_entry)
+		fr.put(String(r[0]), String(r[1]))
 		fr.set_meta("key", String(r[0]))
-		effects.add_child(fr)
+	effect_rows.end()
 	var at := _perk_slot_of(id2)
 	var can := perk_can_act()
 	_hold_place(ui._p_action, can)                            # D4: zablokowany perk albo zamknięty slot — bez przycisku, powód w wierszu
@@ -654,41 +668,23 @@ func _refresh_look() -> void:
 		var worn := Look.outfit_of(Profile.look) == o
 		var state := tr("worn") if worn else (tr("available") if ok else tr("from lv %d") % Look.unlock_level(c))
 		var col := UiTheme.INK_GAIN if worn else (UiTheme.INK if ok else UiTheme.INK_MUTED)
-		_dress_row(outfit_rows[o], "%s   —   %s" % [tr(String(Look.OUTFIT_NAMES[Look.OUTFITS[o]])), state], UiTheme.INK if ok else UiTheme.INK_MUTED, o == outfit)
-		if not ok or worn:
-			for cc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-				(outfit_rows[o] as Button).add_theme_color_override(cc, col)
+		_dress_row(outfit_rows[o], "%s   —   %s" % [tr(String(Look.OUTFIT_NAMES[Look.OUTFITS[o]])), state], col, o == outfit)
 	for g in build_btns.size():
 		_dress_toggle(build_btns[g], g == gender)
 	for fi in face_btns.size():
-		var fb := face_btns[fi] as Button
-		var fd: Dictionary = Look.FACES[fi]
-		var fbox := StyleBoxFlat.new()
-		fbox.bg_color = fd["swatch"] as Color
-		fbox.border_color = UiTheme.INK if fi == ui._look_face else Color(UiTheme.PAPER_EDGE, 0.9)
-		fbox.set_border_width_all(2 if fi == ui._look_face else 1)
-		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-			fb.add_theme_stylebox_override(st, fbox)
+		_dress_swatch(face_btns[fi], Look.FACES[fi]["swatch"], fi == ui._look_face)
 	for pi in pal_btns.size():
 		var pb := pal_btns[pi] as Button
 		var d: Dictionary = Look.PALETTES[pi]
 		var locked := lvl < int(d["level"])
-		var pbox := StyleBoxFlat.new()
-		pbox.bg_color = (d["swatch"] as Color) if not locked else (d["swatch"] as Color).lerp(UiTheme.PAPER_SEL, 0.65)
-		pbox.border_color = UiTheme.INK if pi == ui._look_pal else Color(UiTheme.PAPER_EDGE, 0.9)
-		pbox.set_border_width_all(2 if pi == ui._look_pal else 1)
-		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-			pb.add_theme_stylebox_override(st, pbox)
+		_dress_swatch(pb, (d["swatch"] as Color) if not locked else (d["swatch"] as Color).lerp(UiTheme.PAPER_SEL, 0.65), pi == ui._look_pal)
 		pb.text = str(int(d["level"])) if locked else ""      # zablokowany kolor: numer poziomu na próbce
-		pb.add_theme_font_size_override("font_size", 7)
-		for fc in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			pb.add_theme_color_override(fc, UiTheme.INK)
 	var h_lv := Look.head_level(ui._look_head)
 	head_val.text = tr(Look.head_name(ui._look_head)) + ("" if lvl >= h_lv else " · " + tr("from lv %d") % h_lv)
-	head_val.add_theme_color_override("font_color", UiTheme.INK if lvl >= h_lv else UiTheme.INK_MUTED)
+	Widgets.Pen.tint(head_val, UiTheme.INK if lvl >= h_lv else UiTheme.INK_MUTED)
 	var b_lv := Look.back_level(ui._look_back)
 	back_val.text = tr(Look.back_name(ui._look_back)) + ("" if lvl >= b_lv else " · " + tr("from lv %d") % b_lv)
-	back_val.add_theme_color_override("font_color", UiTheme.INK if lvl >= b_lv else UiTheme.INK_MUTED)
+	Widgets.Pen.tint(back_val, UiTheme.INK if lvl >= b_lv else UiTheme.INK_MUTED)
 	var c2 := _selected_look()
 	vw.call("set_code", c2)
 	vw.modulate = Color.WHITE if _look_ok(c2) else Color(0.55, 0.55, 0.55)
@@ -710,16 +706,19 @@ static func _hold_place(b: Button, on: bool) -> void:
 	b.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 
 static func _dress_toggle(b: Button, on: bool) -> void:
-	for st in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = UiTheme.PAPER_SEL if on else (Color(UiTheme.PAPER_SEL, 0.4) if st == "hover" else Color(0, 0, 0, 0))
-		sb.border_color = UiTheme.INK if on else Color(UiTheme.PAPER_EDGE, 0.9)
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 6.0
-		sb.content_margin_right = 6.0
-		b.add_theme_stylebox_override(st, sb)
-	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-		b.add_theme_color_override(c, UiTheme.INK if on else UiTheme.INK_MUTED)
+	var key := ["toggle", on]
+	if not _boxes.has(key):
+		_boxes[key] = Widgets.Cursor.both(_toggle_box(on, false), _toggle_box(on, true))
+	Widgets.Cursor.dress(b, _boxes[key], UiTheme.INK if on else UiTheme.INK_MUTED)
+
+static func _toggle_box(on: bool, hover: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = UiTheme.PAPER_SEL if on else (Color(UiTheme.PAPER_SEL, 0.4) if hover else Color(0, 0, 0, 0))
+	sb.border_color = UiTheme.INK if on else Color(UiTheme.PAPER_EDGE, 0.9)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	return sb
 
 ## Wiersz wybranej pozycji (efekt udanej operacji, card_fx.gd).
 func sel_row() -> Control:
@@ -771,6 +770,7 @@ func build_world_labels() -> void:
 		for l: Array in _world_lines:
 			Widgets.draw_label_line(world_labels, l[0], l[1]))
 	ui.add_child(world_labels)
+	_label_rows = RowPool.new(world_labels)
 
 ## Wybór karty dla szafki w świecie (co klatkę, workshop_ui.gd `_process`): na PERKACH wybrany slot świeci, na WYGLĄDZIE wybrany strój
 ## wisi z przodu i świeci; etykiety „SLOT 1 · WETERAN” nad naszywkami albo nazwa stroju nad nim. Zamknięty panel — szafka pokazuje
@@ -796,21 +796,14 @@ func sync_world() -> void:
 	var sig := str(want)
 	if sig != _world_sig:
 		_world_sig = sig
-		for b in _world_btns:
-			(b as Node).queue_free()
 		_world_btns.clear()
+		_label_rows.begin()
 		for w: Array in want:
-			var b := Button.new()
-			b.focus_mode = Control.FOCUS_NONE
+			var b := Widgets.put_label(_label_rows, String(w[0]), bool(w[2]), _pick_slot.bind(int(w[3])) if int(w[3]) >= 0 else Callable())
 			b.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-			b.text = String(w[0])
-			Widgets.world_label(b, bool(w[2]))
-			b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
 			b.set_meta("slot", int(w[3]))
-			if int(w[3]) >= 0:
-				b.pressed.connect(_pick_slot.bind(int(w[3])))
-			world_labels.add_child(b)
 			_world_btns.append(b)
+		_label_rows.end()
 	var band: Vector2 = ui.focus_band()
 	var left: float = band.x * ui.size.x + 8.0
 	var right: float = band.y * ui.size.x - 8.0

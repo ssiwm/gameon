@@ -8,6 +8,7 @@ const VuMeter := preload("res://scripts/vu_meter.gd")
 const StationNoise := preload("res://scripts/station_noise.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 const Upgrades := preload("res://scripts/upgrades.gd")
 
 signal weapon_selected(index: int)
@@ -64,6 +65,12 @@ var anchor_of: Callable
 var _middle: VBoxContainer             ## kolumna: nagłówek, podgląd, gniazda, zamówienie
 var _paper: PanelContainer             ## karta ewidencyjna broni — w trybie świata pod zamówieniem (wąska karta, B1)
 var _payload: Dictionary = {}
+var _rack_rows: RowPool
+var _slot_rows: RowPool
+var _spot_rows: RowPool
+var _chip_rows: RowPool
+var _part_rows: RowPool
+var _summary_rows: RowPool
 var _rack_signature := ""
 var _slot_signature := ""
 var _part_signature := ""
@@ -161,6 +168,7 @@ func _ready() -> void:
 	_rack.add_theme_constant_override("separation", 3)
 	_rack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rack_scroll.add_child(_rack)
+	_rack_rows = RowPool.new(_rack)
 	# miejsce na suwak stojaka zarezerwowane zawsze — przy pełnej zbrojowni (WSZYSTKIE) karta nie poszerza się o suwak
 	rack_box.custom_minimum_size.x = maxf(98.0, 94.0 + _rack_scroll.get_v_scroll_bar().get_combined_minimum_size().x + 2.0)
 	var middle := VBoxContainer.new()
@@ -202,9 +210,20 @@ func _ready() -> void:
 	_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	stage.add_child(_overlay)
+	var spots := Control.new()                             # etykiety gniazd; znaczniki zmian leżą nad nimi
+	spots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	spots.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_overlay.add_child(spots)
+	_spot_rows = RowPool.new(spots)
+	_chips = VBoxContainer.new()
+	_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_chips.add_theme_constant_override("separation", 3)
+	_overlay.add_child(_chips)
+	_chip_rows = RowPool.new(_chips)
 	_slots = HBoxContainer.new()
 	_slots.add_theme_constant_override("separation", 2)
 	middle.add_child(_slots)
+	_slot_rows = RowPool.new(_slots)
 	var order := PanelContainer.new()                     # druk zamówienia: wiersze części wybranego gniazda
 	order.add_theme_stylebox_override("panel", _paper_box())
 	order.size_flags_vertical = Control.SIZE_FILL         # C2: wysokość wg liczby wierszy (_present_parts), resztę dostaje karta
@@ -220,6 +239,7 @@ func _ready() -> void:
 	_parts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_parts.add_theme_constant_override("separation", 0)
 	_part_scroll.add_child(_parts)
+	_part_rows = RowPool.new(_parts)
 	var paper := PanelContainer.new()
 	_paper = paper
 	paper.custom_minimum_size.x = 165
@@ -307,6 +327,7 @@ func _ready() -> void:
 	_summary.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_summary.add_theme_constant_override("separation", 4)
 	pad.add_child(_summary)
+	_summary_rows = RowPool.new(_summary)
 	_details = _button(tr("All parameters"), _toggle_details)
 	_secondary(_details)
 	card.add_child(_details)
@@ -356,14 +377,6 @@ func stamp_fitted() -> void:
 	stamp.tilt = -5.0
 	stamp.play(tr("FITTED"))
 
-## Przycisk jako boczna zakładka kartoteki: tło rysuje SideTab (pod napisami), styl przycisku przezroczysty.
-func _as_tab(b: Button, lit: bool) -> void:
-	Widgets.side_tab(b, lit)                                       # ten sam szablon co lista przedmiotów zaopatrzenia (SUPPLY_CLARITY_PLAN.md §2a)
-
-## Napis gniazda na macie jak szablon malarski: ciemne pole z jasną ramką, wybrane w kolorze lampy.
-func _as_stencil(b: Button, selected: bool) -> void:
-	Widgets.world_label(b, selected)                               # SUPPLY_CLARITY_PLAN.md Z5: ten sam szablon co konserwacja i zaopatrzenie
-
 func _scroll(parent: Control) -> ScrollContainer:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -387,7 +400,8 @@ func _button(text: String, callback: Callable) -> Button:
 		box.content_margin_bottom = 3
 		b.add_theme_stylebox_override(state_name, box)
 	b.add_theme_color_override("font_disabled_color", UiTheme.MUTED)        # wyłączony = stan („oglądasz”), musi dać się przeczytać
-	b.pressed.connect(callback)
+	if callback.is_valid():
+		b.pressed.connect(callback)
 	return b
 
 ## Przycisk drugiego rzędu na karcie ewidencyjnej (STATION_UX_PLAN.md S3.4): papier z obwódką atramentu zamiast ciemnego pełnego paska,
@@ -425,11 +439,6 @@ func _new_dot(at: Vector2) -> Control:
 	d.position = at
 	d.size = Vector2(6, 6)
 	return d
-
-func _clear(node: Node) -> void:
-	for child in node.get_children():
-		node.remove_child(child)
-		child.queue_free()
 
 func present(data: Dictionary) -> void:
 	_payload = data
@@ -483,30 +492,43 @@ func _present_rack() -> void:
 	if sig == _rack_signature:
 		return
 	_rack_signature = sig
-	_clear(_rack)
+	_rack_rows.begin()
 	for record in records:
 		if not _show_all and not bool(record["carried"]):
 			continue
-		var b := _button("", func(): weapon_selected.emit(int(record["index"])))
-		b.custom_minimum_size = Widgets.TAB_SIZE                      # podpis stanu nie dotyka dolnej ramki
-		_as_tab(b, bool(record["selected"]))                          # zakładka kartoteki (E4; dawniej zawieszka na haku)
-		var icon := GunIcon.new()
-		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		icon.position = Vector2(4, 4)
-		icon.size = Vector2(86, 22)
-		icon.set_gun(int(record["row"]), record["color"], Color.WHITE)
-		b.add_child(icon)
-		var label := UiTheme.ink(String(record["name"]), 9, UiTheme.INK)
-		label.position = Widgets.TAB_NAME
-		b.add_child(label)
-		var status := UiTheme.ink(String(record["status"]), 7, UiTheme.INK_MUTED)
-		status.position = Widgets.TAB_STATE
-		b.add_child(status)
-		icon.position = Widgets.TAB_ICON.position
-		icon.size = Widgets.TAB_ICON.size
-		if bool(record.get("new", false)):
-			b.add_child(_new_dot(Vector2(b.custom_minimum_size.x - 10.0, 3.0)))       # broń ma część, której gracz jeszcze nie oglądał
-		_rack.add_child(b)
+		var b := _rack_rows.take(&"tab", _make_tab) as Button
+		b.set_meta("index", int(record["index"]))
+		(b.get_meta("tab") as Widgets.SideTab).set_lit(bool(record["selected"]))
+		(b.get_meta("icon") as GunIcon).set_gun(int(record["row"]), record["color"], Color.WHITE)
+		(b.get_meta("name") as Label).text = String(record["name"])
+		(b.get_meta("status") as Label).text = String(record["status"])
+		(b.get_meta("dot") as Control).visible = bool(record.get("new", false))       # broń ma część, której gracz jeszcze nie oglądał
+	_rack_rows.end()
+
+## Broń na stojaku: zakładka kartoteki (E4; dawniej zawieszka na haku), ten sam szablon co lista przedmiotów zaopatrzenia
+## (SUPPLY_CLARITY_PLAN.md §2a).
+func _make_tab() -> Button:
+	var b := _button("", Callable())
+	b.pressed.connect(func(): weapon_selected.emit(int(b.get_meta("index"))))
+	b.custom_minimum_size = Widgets.TAB_SIZE                      # podpis stanu nie dotyka dolnej ramki
+	Widgets.side_tab(b, false)
+	var icon := GunIcon.new()
+	icon.position = Widgets.TAB_ICON.position
+	icon.size = Widgets.TAB_ICON.size
+	b.add_child(icon)
+	b.set_meta("icon", icon)
+	var label := UiTheme.ink("", 9, UiTheme.INK)
+	label.position = Widgets.TAB_NAME
+	b.add_child(label)
+	b.set_meta("name", label)
+	var status := UiTheme.ink("", 7, UiTheme.INK_MUTED)
+	status.position = Widgets.TAB_STATE
+	b.add_child(status)
+	b.set_meta("status", status)
+	var dot := _new_dot(Vector2(b.custom_minimum_size.x - 10.0, 3.0))
+	b.add_child(dot)
+	b.set_meta("dot", dot)
+	return b
 
 func _present_slots() -> void:
 	var slots: Array = _payload["slots"]
@@ -514,10 +536,9 @@ func _present_slots() -> void:
 	if sig == _slot_signature:
 		return
 	_slot_signature = sig
-	_clear(_slots)
-	_clear(_overlay)
+	_slot_rows.begin()
+	_spot_rows.begin()
 	_hotspots.clear()
-	_chips = null                                                     # była w nakładce — zbuduje ją `_present_chips`
 	_sets.visible = slots.any(func(s: Dictionary) -> bool: return String(s["id"]) == "preset")
 	for i in slots.size():
 		var slot: Dictionary = slots[i]
@@ -526,52 +547,62 @@ func _present_slots() -> void:
 		if preset:                                                    # C4: zestawy to przycisk przy nazwie broni, nie kafel gniazda
 			_sets.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
 			continue
-		var b := _slot_tile(i, slot, selected)
-		_slots.add_child(b)
-		var hotspot := _button("%d %s" % [i + 1, String(slot["short"]).to_upper()], func(): slot_selected.emit(String(slot["id"])))
-		hotspot.custom_minimum_size = Vector2(20, 18)
-		_as_stencil(hotspot, selected)                                # gniazdo jako szablon na macie (ST-01)
-		if world:
+		_put_slot_tile(_slot_rows.take(&"tile", _make_slot_tile) as Button, i, slot, selected)
+		var hotspot := _spot_rows.take(&"spot", _make_hotspot) as Button
+		hotspot.set_meta("slot", String(slot["id"]))
+		hotspot.text = "%d %s" % [i + 1, String(slot["short"]).to_upper()]
+		if hotspot.get_meta("lit", not selected) != selected:
+			Widgets.world_label(hotspot, selected)                    # SUPPLY_CLARITY_PLAN.md Z5: ten sam szablon co konserwacja i zaopatrzenie
+		if world and hotspot.get_theme_font_size("font_size") != Widgets.LABEL_FONT:
 			hotspot.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)     # nad bronią w świecie — nakładka bez skali karty
-		hotspot.add_theme_color_override("font_color", UiTheme.ACCENT if selected else UiTheme.TEXT)
-		if bool(slot.get("new", false)):                              # C5: kropka „nowe” także na etykiecie gniazda nad bronią
-			var dot := Widgets.NewDot.new()
-			dot.name = "NewDot"
-			dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-			dot.position = Vector2(-4.0, -3.0)
-			hotspot.add_child(dot)
-		_overlay.add_child(hotspot)
+		(hotspot.get_node("NewDot") as Control).visible = bool(slot.get("new", false))      # C5: kropka „nowe” także na etykiecie gniazda nad bronią
 		_hotspots.append({"button": hotspot, "slot": slot["id"], "index": i})
+	_slot_rows.end()
+	_spot_rows.end()
+
+## Etykieta gniazda nad bronią: szablon malarski (ST-01), ciemne pole z jasną ramką, wybrana w kolorze lampy.
+func _make_hotspot() -> Button:
+	var b := _button("", Callable())
+	b.pressed.connect(func(): slot_selected.emit(String(b.get_meta("slot"))))
+	b.custom_minimum_size = Vector2(20, 18)
+	var dot := Widgets.NewDot.new()
+	dot.name = "NewDot"
+	dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	dot.position = Vector2(-4.0, -3.0)
+	b.add_child(dot)
+	return b
 
 ## Znaczniki zmian przy etykiecie wybranego gniazda (C5; dane `chips` z bench_view): ciemne pola z ramką w kolorze oceny, jak etykiety.
 func _present_chips() -> void:
 	var chips: Array = _payload.get("chips", []) if world else []
-	if _chips == null or not is_instance_valid(_chips):
-		_chips = VBoxContainer.new()
-		_chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_chips.add_theme_constant_override("separation", 3)
-		_overlay.add_child(_chips)
-	_clear(_chips)
+	_chip_rows.begin()
 	_chips_want = not chips.is_empty()
 	_chips.visible = _chips_want
 	for d: Array in chips:
 		var k := int(d[2])
 		var col: Color = UiTheme.OK if k > 0 else (UiTheme.DANGER if k < 0 else UiTheme.TEXT)
-		var l := UiTheme.ink(("▲ " if k > 0 else ("▼ " if k < 0 else "")) + "%s %s" % [d[1], d[0]], 13, col)
-		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.02, 0.02, 0.02, 0.8)
-		sb.border_color = col
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 5
-		sb.content_margin_right = 5
-		l.add_theme_stylebox_override("normal", sb)
-		_chips.add_child(l)
+		var l := _chip_rows.take(&"chip", _make_chip) as Label
+		l.text = ("▲ " if k > 0 else ("▼ " if k < 0 else "")) + "%s %s" % [d[1], d[0]]
+		Widgets.Pen.tint(l, col)
+		(l.get_theme_stylebox("normal") as StyleBoxFlat).border_color = col
+	_chip_rows.end()
 	_chips.reset_size()
 
+func _make_chip() -> Label:
+	var l := UiTheme.ink("", 13)
+	l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.02, 0.02, 0.02, 0.8)
+	sb.set_border_width_all(1)
+	sb.content_margin_left = 5
+	sb.content_margin_right = 5
+	l.add_theme_stylebox_override("normal", sb)
+	return l
+
 ## Kafel gniazda (C4): numer i nazwa, pod spodem zamontowana część, w rogu „kupione / wszystkie” albo kropka „nowe”.
-func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
-	var b := _button("", func(): slot_selected.emit(String(slot["id"])))
+func _make_slot_tile() -> Button:
+	var b := _button("", Callable())
+	b.pressed.connect(func(): slot_selected.emit(String(b.get_meta("slot"))))
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.custom_minimum_size.y = SLOT_TILE_H
 	b.clip_contents = true
@@ -586,36 +617,51 @@ func _slot_tile(i: int, slot: Dictionary, selected: bool) -> Button:
 	var head := HBoxContainer.new()
 	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(head)
-	var nm := UiTheme.ink("%d %s" % [i + 1, String(slot["short"]).to_upper()], 8, UiTheme.ACCENT if selected else UiTheme.TEXT)
+	var nm := UiTheme.ink("", 8, UiTheme.TEXT)
 	nm.add_theme_font_override("font", UiTheme.heading_font())
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	nm.clip_text = true
 	nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS         # S0: długa nazwa gniazda przy 11 pt („1 MAGAZYNEK” + „nowe”) — z wielokropkiem
 	nm.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	head.add_child(nm)
-	var corner := UiTheme.ink(tr("new") if bool(slot.get("new", false)) else "", 7, UiTheme.ACCENT)
+	b.set_meta("name", nm)
+	var corner := UiTheme.ink("", 7, UiTheme.ACCENT)
 	corner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	corner.visible = corner.text != ""
 	head.add_child(corner)
 	var nodes := SlotNodes.new()                           # E6: węzły opcji w kolorach etapów zamiast „kupione / wszystkie”
 	nodes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	nodes.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	nodes.set_stages(slot.get("nodes", []))
 	head.add_child(nodes)
 	b.set_meta("nodes", nodes)
-	var fit := UiTheme.ink(String(slot["fitted"]), 7, UiTheme.MUTED)
+	var fit := UiTheme.ink("", 7, UiTheme.MUTED)
 	fit.clip_text = true
 	fit.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	fit.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	box.add_child(fit)
 	b.set_meta("fitted", fit)
 	b.set_meta("corner", corner)
-	if selected:
-		var sb: StyleBoxFlat = (b.get_theme_stylebox("normal") as StyleBoxFlat).duplicate()
-		sb.border_color = UiTheme.ACCENT
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
+	b.set_meta("lit", false)
+	var plain := b.get_theme_stylebox("normal") as StyleBoxFlat
+	var lit: StyleBoxFlat = plain.duplicate()
+	lit.border_color = UiTheme.ACCENT
+	b.set_meta("boxes", {false: [plain, b.get_theme_stylebox("hover")], true: [lit, lit]})
 	return b
+
+func _put_slot_tile(b: Button, i: int, slot: Dictionary, selected: bool) -> void:
+	b.set_meta("slot", String(slot["id"]))
+	var nm: Label = b.get_meta("name")
+	nm.text = "%d %s" % [i + 1, String(slot["short"]).to_upper()]
+	Widgets.Pen.tint(nm, UiTheme.ACCENT if selected else UiTheme.TEXT)
+	var corner: Label = b.get_meta("corner")
+	corner.text = tr("new")
+	corner.visible = bool(slot.get("new", false))
+	(b.get_meta("nodes") as SlotNodes).set_stages(slot.get("nodes", []))
+	(b.get_meta("fitted") as Label).text = String(slot["fitted"])
+	if bool(b.get_meta("lit")) != selected:
+		b.set_meta("lit", selected)
+		var boxes: Array = b.get_meta("boxes")[selected]
+		b.add_theme_stylebox_override("normal", boxes[0])
+		b.add_theme_stylebox_override("hover", boxes[1])
 
 func _present_parts() -> void:
 	var records: Array = _payload["options"]
@@ -625,7 +671,8 @@ func _present_parts() -> void:
 	if sig == _part_signature:
 		return
 	_part_signature = sig
-	_clear(_parts)
+	_part_rows.begin()
+	var pos := 0
 	_part_scroll.custom_minimum_size.y = ORDER_ROW_H * clampi(records.size(), 1, ORDER_ROWS)
 	for record in records:
 		var notes: Array = []
@@ -636,13 +683,22 @@ func _present_parts() -> void:
 			var sign := "▲ " if int(delta[2]) > 0 else ("▼ " if int(delta[2]) < 0 else "")
 			notes.append([sign + "%s %s" % [delta[1], delta[0]],
 				UiTheme.INK_GAIN if int(delta[2]) > 0 else (UiTheme.INK_COST if int(delta[2]) < 0 else UiTheme.INK_MUTED)])
-		var b := Widgets.OrderRow.new(_parts.get_child_count() + 1, String(record["name"]), notes, String(record["status"]),
-			UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED, int(record["index"]) == int(_payload["option"]), String(record.get("role", "")))
-		b.pressed.connect(func(): option_selected.emit(int(record["index"])))
-		if bool(record.get("new", false)):
-			b.add_child(_new_dot(Vector2(14.0, 2.0)))
-		_parts.add_child(b)
+		pos += 1
+		var b := _part_rows.take(&"part", _make_part) as Widgets.OrderRow
+		b.set_meta("index", int(record["index"]))
+		b.put(pos, String(record["name"]), notes, String(record["status"]), UiTheme.INK_GAIN if bool(record["fitted"]) else UiTheme.INK_MUTED,
+			int(record["index"]) == int(_payload["option"]), String(record.get("role", "")))
+		(b.get_meta("dot") as Control).visible = bool(record.get("new", false))
+	_part_rows.end()
 	call_deferred("_reveal_part")
+
+func _make_part() -> Widgets.OrderRow:
+	var b := Widgets.OrderRow.new(0, "", [], "", UiTheme.INK_MUTED, false)
+	b.pressed.connect(func(): option_selected.emit(int(b.get_meta("index"))))
+	var dot := _new_dot(Vector2(14.0, 2.0))
+	b.add_child(dot)
+	b.set_meta("dot", dot)
+	return b
 
 func _reveal_part() -> void:
 	if not is_visible_in_tree():
@@ -655,56 +711,67 @@ func _reveal_part() -> void:
 				_part_scroll.ensure_control_visible(row)
 
 func _present_summary() -> void:
-	_clear(_summary)
+	_summary_rows.begin()
 	var bars: Array = _payload.get("bars", [])
 	if not _show_details and not bars.is_empty():
 		_present_bars(bars)
 	else:
 		_present_rows()
-	var desc := _ink(String(_payload.get("description_full", _payload["description"]) if _show_details else _payload["description"]), 8)
-	desc.add_theme_font_override("font", UiTheme.whisper_font())
-	desc.custom_minimum_size.x = CARD_ROW_W
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_summary.add_child(desc)
+	(_summary_rows.take(&"text", _make_text) as Label).text = String(_payload.get("description_full", _payload["description"]) if _show_details else _payload["description"])
 	if bool(_payload.get("buy_note", false)):                                   # C3: eksperyment nic nie kosztuje — kupiona część zostaje
-		var note := _ink(tr("Bought parts stay yours: swapping back later is free."), 7)
-		note.add_theme_color_override("font_color", UiTheme.INK_GAIN)
-		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		note.custom_minimum_size.x = CARD_ROW_W
-		_summary.add_child(note)
+		_note(tr("Bought parts stay yours: swapping back later is free."), UiTheme.INK_GAIN)
 	if _show_details:                                                           # to, co dawniej było w dymkach: skąd liczby i premia wprawy
 		var melee := bool(_payload.get("melee", false))
-		var how := _ink(tr("Configuration only. Handling also depends on the edge and mastery.") if melee
-			else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery."), 7)
-		how.add_theme_color_override("font_color", UiTheme.INK_MUTED)
-		how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		how.custom_minimum_size.x = CARD_ROW_W
-		_summary.add_child(how)
+		_note(tr("Configuration only. Handling also depends on the edge and mastery.") if melee
+			else tr("Configuration + loaded ammo. Handling also depends on wear, heat and mastery."), UiTheme.INK_MUTED)
 		if int(_payload.get("mastery", 0)) > 0:
-			var mb := _ink(tr("Each mastery level: reload, draw and recoil −2%%. Now: −%d%%.") % int(_payload.get("mastery_bonus", 0)), 7)
-			mb.add_theme_color_override("font_color", UiTheme.INK_MUTED)
-			mb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			mb.custom_minimum_size.x = CARD_ROW_W
-			_summary.add_child(mb)
+			_note(tr("Each mastery level: reload, draw and recoil −2%%. Now: −%d%%.") % int(_payload.get("mastery_bonus", 0)), UiTheme.INK_MUTED)
+	_summary_rows.end()
 	_details.text = (tr("Main changes") if _show_details else tr("All parameters")) + " · " + Actions.text("menu_details")
 	_scroll_hint.text = tr("Scroll card: %s") % Actions.cluster(["menu_scroll_up", "menu_scroll_down"], " / ")
+
+## Opis części na karcie ewidencyjnej.
+func _make_text() -> Label:
+	var l := _ink("", 8)
+	l.add_theme_font_override("font", UiTheme.whisper_font())
+	l.custom_minimum_size.x = CARD_ROW_W
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return l
+
+## Drobny dopisek pod opisem.
+func _note(text: String, col: Color) -> void:
+	var l := _summary_rows.take(&"note", func() -> Label:
+		var made := _ink("", 7)
+		made.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		made.custom_minimum_size.x = CARD_ROW_W
+		return made) as Label
+	l.text = text
+	Widgets.Pen.tint(l, col)
+
+func _form(label: String, text: String, col: Color, was := "") -> Widgets.FormRow:
+	var row := _summary_rows.take(&"form", func() -> Widgets.FormRow: return Widgets.FormRow.new("", "")) as Widgets.FormRow
+	row.put(label, text, col, was)
+	return row
 
 ## Słupki porównania (BENCH_CLARITY_PLAN.md C3): najwyżej BARS zmian największych, znacznik = przed (teraz / fabryczna), wypełnienie = po
 ## (po zamianie / twoja broń), zawsze „dłuższy = lepiej”; zmiana bez kierunku (tryb ognia) jako wpis tekstowy.
 func _present_bars(bars: Array) -> void:
 	var legend: Array = _payload.get("legend", ["", ""])
-	var key := Widgets.Pen.typed("│ %s   ▬ %s   · %s" % [legend[0], legend[1], tr("longer = better")], 7, UiTheme.INK_MUTED)
-	key.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_summary.add_child(key)
+	var key := _summary_rows.take(&"legend", func() -> Label:
+		var l := Widgets.Pen.typed("", 7, UiTheme.INK_MUTED)
+		l.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		return l) as Label
+	key.text = "│ %s   ▬ %s   · %s" % [legend[0], legend[1], tr("longer = better")]
 	for c: Dictionary in bars.slice(0, BARS):
 		var col := UiTheme.INK_GAIN if int(c["kind"]) > 0 else (UiTheme.INK_COST if int(c["kind"]) < 0 else UiTheme.INK)
 		if bool(c.get("bool", false)):
-			_summary.add_child(Widgets.FormRow.new(String(c["label"]), String(c["text"]), col))
+			_form(String(c["label"]), String(c["text"]), col)
 			continue
 		var fr := bar_fracs(float(c["a"]), float(c["b"]), bool(c["lower"]))
-		_summary.add_child(Widgets.CompareRow.new(String(c["label"]), fr.x, fr.y, String(c["text"]), col))
+		var row := _summary_rows.take(&"bar", func() -> Widgets.CompareRow: return Widgets.CompareRow.new("", 0.0, 0.0, "", UiTheme.INK)) as Widgets.CompareRow
+		row.put(String(c["label"]), fr.x, fr.y, String(c["text"]), col)
 	if bars.size() > BARS:
-		_summary.add_child(_ink(tr("+%d more · %s all") % [bars.size() - BARS, Actions.text("menu_details")], 7))
+		(_summary_rows.take(&"more", _ink.bind("", 7)) as Label).text = tr("+%d more · %s all") % [bars.size() - BARS, Actions.text("menu_details")]
 
 ## Długości słupka przed / po (0..0.85, lepsza wartość = 0.85): „dłuższy = lepiej” także dla pól, w których mniej znaczy lepiej.
 static func bar_fracs(a: float, b: float, lower: bool) -> Vector2:
@@ -735,31 +802,34 @@ func _present_rows() -> void:
 		if changed and kind != 0:
 			col = UiTheme.INK_GAIN if kind > 0 else UiTheme.INK_COST
 		if changed:                                                    # zmiana: stary wpis przekreślony, nowy obok
-			var cap := Widgets.Pen.typed(caption, 8)
-			cap.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			cap.custom_minimum_size.x = CARD_ROW_W
-			_summary.add_child(cap)
-			var entry := Widgets.FormRow.new("", UiTheme.num_text(String(row[2])), col, UiTheme.num_text(String(row[1])))
-			if entry.get_combined_minimum_size().x <= CARD_ROW_W:
-				_summary.add_child(entry)
-				continue
-			entry.free()                                                # długie wpisy („+0,6 → +1,5 na strzał”): stary i nowy w osobnych wierszach
-			var old_row := Widgets.FormRow.new("", "", col, UiTheme.num_text(String(row[1])))
-			old_row.value.visible = false
-			_summary.add_child(old_row)
-			_summary.add_child(Widgets.FormRow.new("", UiTheme.num_text(String(row[2])), col))
+			var cap := _summary_rows.take(&"caption", func() -> Label:
+				var l := Widgets.Pen.typed("", 8)
+				l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+				l.custom_minimum_size.x = CARD_ROW_W
+				return l) as Label
+			cap.text = caption
+			var entry := _form("", UiTheme.num_text(String(row[2])), col, UiTheme.num_text(String(row[1])))
+			if entry.get_combined_minimum_size().x > CARD_ROW_W:        # długie wpisy („+0,6 → +1,5 na strzał”): stary i nowy w osobnych wierszach
+				entry.put("", "", col, UiTheme.num_text(String(row[1])))
+				entry.value.visible = false
+				_form("", UiTheme.num_text(String(row[2])), col)
 			continue
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 4)
-		var caption_label := Widgets.Pen.typed(caption, 8, UiTheme.INK_MUTED)
-		caption_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		caption_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		line.add_child(caption_label)
-		line.add_child(Widgets.Pen.hand(UiTheme.num_text(String(row[1])), 10, col))
-		_summary.add_child(line)
+		var line := _summary_rows.take(&"line", _make_line)
+		(line.get_child(0) as Label).text = caption
+		(line.get_child(1) as Label).text = UiTheme.num_text(String(row[1]))
 	if not _show_details and changes.size() > 4:
 		var more := changes.size() - 4
-		_summary.add_child(_ink(tr_n("%d more change in parameters", "%d more changes in parameters", more) % more, 8))      # formy mnogie: translations/plural.csv
+		(_summary_rows.take(&"changes", _ink.bind("", 8)) as Label).text = tr_n("%d more change in parameters", "%d more changes in parameters", more) % more      # formy mnogie: translations/plural.csv
+
+func _make_line() -> HBoxContainer:
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 4)
+	var caption := Widgets.Pen.typed("", 8, UiTheme.INK_MUTED)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.add_child(caption)
+	line.add_child(Widgets.Pen.hand("", 10, UiTheme.INK))
+	return line
 
 ## Podpowiedź o przewijaniu karty tylko wtedy, gdy karta się przewija (C2). Pokazana zabiera wysokość, więc przewijanie trwa dalej;
 ## schowana tylko bez przepełnienia — bez migania na granicy.
@@ -871,8 +941,6 @@ func _world_hotspots() -> void:
 
 ## Znaczniki zmian (C5) obok etykiety wybranego gniazda, w tym samym rzędzie; przy prawej krawędzi nakładki — po lewej stronie etykiety.
 func _place_chips(area: Vector2) -> void:
-	if _chips == null or not is_instance_valid(_chips):
-		return
 	_chips.visible = false
 	if not _chips_want or felt_tag:
 		return

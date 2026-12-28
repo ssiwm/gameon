@@ -403,23 +403,8 @@ static func build(sk: Skeleton3D, key: String, raw := false, set_name := "player
 	key = set_name + "|" + key
 	if raw:
 		key += "|raw"
-	var tab: Dictionary = SETS[set_name]
 	if not _libs.has(key):
-		var lib := AnimationLibrary.new()
-		var anims: Array = []
-		var means := {}
-		for st in tab:
-			var src := _source(st, set_name)
-			if src.is_empty():
-				continue
-			var a := _retarget(src, sk, 1.0 if raw else float((tab[st] as Dictionary).get("upper", 1.0)), (tab[st] as Dictionary).get("calm_legs", []))
-			lib.add_animation(StringName(st), a)
-			anims.append(a)
-			means[st] = float(a.get_meta("hips_mean", 0.0))
-		if not anims.is_empty():
-			lib.add_animation(&"rest", _rest_anim(sk, anims))
-		_libs[key] = lib if not anims.is_empty() else null
-		_means[key] = means
+		store(key, library(sk, sources(set_name), raw, set_name))
 	if _libs[key] == null:
 		return null
 	var tree := AnimationTree.new()
@@ -433,6 +418,42 @@ static func build(sk: Skeleton3D, key: String, raw := false, set_name := "player
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	tree.active = true
 	return tree
+
+## Klipy postaci gracza są już przeliczone na szkielet modelu `char_name`.
+static func is_built(char_name: String) -> bool:
+	return _libs.has("player|" + char_name)
+
+## Klipy źródłowe zestawu: stan → dane z `_load` (wczytane z plików raz na sesję), razem z odniesieniem stóp.
+static func sources(set_name := "player") -> Dictionary:
+	var out := {}
+	for st in SETS[set_name]:
+		var src := _source(st, set_name)
+		if not src.is_empty():
+			out[st] = src
+	if not out.is_empty():
+		_flat_ref()
+	return out
+
+## Klipy `srcs` przeliczone na szkielet `sk`: [AnimationLibrary albo null, stan → średnie pionowe przesunięcie bioder]. Liczy tylko z podanych
+## danych, więc może iść w wątku (look_prep.gd); wynik odkłada `store` na głównym.
+static func library(sk: Skeleton3D, srcs: Dictionary, raw := false, set_name := "player") -> Array:
+	var tab: Dictionary = SETS[set_name]
+	var lib := AnimationLibrary.new()
+	var anims: Array = []
+	var means := {}
+	for st in srcs:
+		var a := _retarget(srcs[st], sk, 1.0 if raw else float((tab[st] as Dictionary).get("upper", 1.0)), (tab[st] as Dictionary).get("calm_legs", []))
+		lib.add_animation(StringName(st), a)
+		anims.append(a)
+		means[st] = float(a.get_meta("hips_mean", 0.0))
+	if anims.is_empty():
+		return [null, means]
+	lib.add_animation(&"rest", _rest_anim(sk, anims))
+	return [lib, means]
+
+static func store(key: String, made: Array) -> void:
+	_libs[key] = made[0]
+	_means[key] = made[1]
 
 ## Poprawka kołysania (m, do dodania do pionu bioder po `drive`): zdejmuje część odchylenia bioder od średniej klipu wg `bounce` z CLIPS.
 ## hips_up = bieżące pionowe przesunięcie bioder względem spoczynku (po zmieszaniu klipów).

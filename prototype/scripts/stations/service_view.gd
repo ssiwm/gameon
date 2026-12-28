@@ -17,6 +17,7 @@ const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 
 const RED := preload("res://scripts/note_palette.gd").STATION_RED               ## czerwony ołówek: zalecenie i ostrzeżenia (pismo odręczne, duże)
 
@@ -31,6 +32,7 @@ const LABEL_KINDS := {"clean": ["bolt", "action", "pump"], "barrel": ["barrel", 
 var _anchor_cache := {}                  ## "klucz|montaż" → {"body": AABB, "pts": {id: Vector3}} w układzie modelu broni
 var labels: Control                      ## nakładka etykiet (dziecko panelu)
 var label_btns := {}                     ## id czynności → Button
+var _label_rows: RowPool
 var _label_sig := ""
 var _label_lines: Array = []             ## [[punkt na broni, dół etykiety]]
 
@@ -81,15 +83,9 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	if not adv.is_empty():                                   # zalecenie odręcznie, od „warto” czerwonym ołówkiem
 		# K2: przy sprawnej broni bez wpisu (mówi to pieczątka „SPRAWNA”); pusta linia trzyma miejsce — karta nie skacze
 		var idle := int(adv["level"]) < 0
-		var al := Widgets.Pen.hand(" " if idle else String(adv["text"]), 11, RED if int(adv["level"]) >= 1 else UiTheme.INK)
-		al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		# wysokość odbitej pieczątki „SPRAWNA” (stoi w tej linii), ale co najmniej dwa wiersze zalecenia: przy minimum tekstu kart
-		# (STATION_UX_PLAN.md S0) węższa kolumna zawija je na dwa i karta brudnej broni była wyższa od czystej
-		var lh := al.get_theme_font("font").get_height(al.get_theme_font_size("font_size")) + float(al.get_theme_constant("line_spacing"))
-		al.custom_minimum_size = Vector2(ui.DETAIL_W, maxf(34.0, ceilf(lh * 2.0)))
-		al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		al.set_meta("advice", true)
-		ui._d_panel.add_child(al)
+		var al: Label = ui._v_bench.panel_rows.take(&"advice", _new_advice)
+		al.text = " " if idle else String(adv["text"])
+		Widgets.Pen.tint(al, RED if int(adv["level"]) >= 1 else UiTheme.INK)
 	var cap = Profile.clean_cap(key)
 	var ct = Profile.clean_time(key)
 	var bw = Profile.part_wear(key, "barrel")
@@ -106,7 +102,7 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 	var j1 := _odds(after_c) if after_c >= 0.0 else j0
 	rc.effect.text = (tr("jams %s") if jams else tr("faults %s")) % (_odds_text(j0) + (" → " + _odds_text(j1) if j1 != j0 else ""))
 	if j0 > 0.0:
-		rc.effect.add_theme_color_override("font_color", RED)
+		Widgets.Pen.tint(rc.effect, RED)
 	if ct > 0.0:
 		rc.action.text = tr("%d s · no scrap") % ceili(ct)
 	else:
@@ -124,60 +120,77 @@ func _fill_service_panel(base: RefCounted, cur: RefCounted) -> void:
 		else:
 			r.effect.text = tr("cleans to %d%%") % int(cap) + (" → 100%" if due and cap < 99.5 else "")
 		if wear >= Profile.SERVICE_URGENT:
-			r.effect.add_theme_color_override("font_color", RED)
+			Widgets.Pen.tint(r.effect, RED)
 		if due:
 			var cost := int(Scrap.SERVICE_COST[part])
 			r.action.text = tr("%d scrap") % cost
 			if Scrap.enabled() and Scrap.bank < cost:
-				r.action.add_theme_color_override("font_color", UiTheme.INK_COST)
+				Widgets.Pen.tint(r.action, UiTheme.INK_COST)
 		else:
 			_quiet(r.action, tr("replace below %d%%") % int(round(due_h * 100.0)))   # K5: bez prób, które serwer odrzuci jako „early”
+
+func _new_advice() -> Label:
+	var al := Widgets.Pen.hand("", 11)
+	al.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# wysokość odbitej pieczątki „SPRAWNA” (stoi w tej linii), ale co najmniej dwa wiersze zalecenia: przy minimum tekstu kart
+	# (STATION_UX_PLAN.md S0) węższa kolumna zawija je na dwa i karta brudnej broni była wyższa od czystej
+	var lh := al.get_theme_font("font").get_height(al.get_theme_font_size("font_size")) + float(al.get_theme_constant("line_spacing"))
+	al.custom_minimum_size = Vector2(ui.DETAIL_W, maxf(34.0, ceilf(lh * 2.0)))
+	al.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	al.set_meta("advice", true)
+	return al
 
 ## Czynność, której teraz nie ma po co robić (czysta, ostra, część przed progiem): szary druk.
 func _quiet(l: Label, text: String) -> void:
 	l.text = text
-	l.add_theme_color_override("font_color", UiTheme.INK_MUTED)
+	Widgets.Pen.tint(l, UiTheme.INK_MUTED)
 
 ## Wiersz czynności `id` na karcie: pasek „teraz → po”, wybrany obwiedziony, klik wybiera (`_pick_opt`).
 func _job(id: String, title: String, now: float, after: float, zones: Array, mark: float, cur_id: String, ops: Array) -> Widgets.JobRow:
-	var r := Widgets.JobRow.new()
-	r.job = id
-	r.title.text = title
-	r.bar.value = now
-	r.bar.after = after
-	r.bar.zones = zones
-	r.bar.mark = mark
-	r.bar.col = RED if (id == "clean" and now * 100.0 < Controller.JAM_FROM) else UiTheme.INK
-	r.set_lit(cur_id == id)
-	var oi: int = ops.find({"slot": "service", "id": id})
-	r.gui_input.connect(func(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and oi >= 0:
-			ui._pick_opt(oi))
-	ui._d_panel.add_child(r)
+	var r: Widgets.JobRow = ui._v_bench.panel_rows.take(&"job", _new_job)
+	r.put(id, title, now, after, zones, mark, RED if (id == "clean" and now * 100.0 < Controller.JAM_FROM) else UiTheme.INK, cur_id == id)
+	r.set_meta("opt", ops.find({"slot": "service", "id": id}))
 	ui._jobs[id] = r
 	return r
+
+func _new_job() -> Widgets.JobRow:
+	var r := Widgets.JobRow.new()
+	r.gui_input.connect(_job_input.bind(r))
+	return r
+
+func _job_input(ev: InputEvent, r: Widgets.JobRow) -> void:
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and int(r.get_meta("opt")) >= 0:
+		ui._pick_opt(int(r.get_meta("opt")))
 
 ## K2 (SERVICE_CLARITY_PLAN.md): nazwa broni i jej stan w jednym wierszu — stan pada na karcie raz (czerwonym poniżej progu zacięć,
 ## po czyszczeniu z przekreślonym starym wpisem). Zastępuje tytuł karty i wiersz meta ławy; broń biała — sama nazwa (ostrze ma pasek).
 func _name_row(base: RefCounted, cond: float) -> void:
 	ui._d_title.visible = false
 	var key := String(base.key)
+	var blade: bool = base.is_melee()
+	var row: Control = ui._v_bench.panel_rows.take(&"blade" if blade else &"gun", _new_name_row.bind(blade))
+	(row.get_meta("name") as Label).text = String(base.name)
+	if blade:
+		return
+	var was := "%d%%" % int(ui._svc_old[key]) if ui._svc_old.has(key) and int(ui._svc_old[key]) != int(cond) else ""
+	(row.get_meta("cond") as Widgets.FormRow).put(tr("Condition"), "%d%%" % int(cond), RED if cond < Controller.JAM_FROM else UiTheme.INK, was)
+
+func _new_name_row(blade: bool) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var nm := UiTheme.heading(String(base.name), 16, UiTheme.INK)
+	var nm := UiTheme.heading("", 16, UiTheme.INK)
 	nm.add_theme_constant_override("outline_size", 0)
 	nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(nm)
 	row.set_meta("name", nm)
-	if not base.is_melee():
-		var was := "%d%%" % int(ui._svc_old[key]) if ui._svc_old.has(key) and int(ui._svc_old[key]) != int(cond) else ""
-		var fr := Widgets.FormRow.new(tr("Condition"), "%d%%" % int(cond), RED if cond < Controller.JAM_FROM else UiTheme.INK, was)
+	if not blade:
+		var fr := Widgets.FormRow.new("", "")
 		fr.size_flags_horizontal = Control.SIZE_SHRINK_END
 		fr.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(fr)
 		row.set_meta("cond", fr)
-	ui._d_panel.add_child(row)
+	return row
 
 ## K2: sprawna broń (nic do zrobienia) — sama pieczątka „SPRAWNA”, stała, i bez przycisku (miejsce zostaje, karta nie skacze).
 ## Gdy jest co robić, stała pieczątka schodzi (odbita na chwilę po czyszczeniu gaśnie sama).
@@ -263,6 +276,8 @@ func _print_skin() -> void:
 	if not form.is_empty():
 		ui._svc_head.put(tr(String(form[0])), String(form[1]))
 	for l: Label in [ui._d_tag, ui._d_text]:
+		if l.has_theme_font_override("font") != form.is_empty():
+			continue                                         # już w tym kroju
 		if not form.is_empty():
 			l.add_theme_font_override("font", UiTheme.whisper_font())
 		else:
@@ -431,6 +446,7 @@ func build_labels() -> void:
 		for l: Array in _label_lines:
 			Widgets.draw_label_line(labels, l[0], l[1]))             # Z5: wspólny szablon etykiet w świecie
 	ui.add_child(labels)
+	_label_rows = RowPool.new(labels)
 
 func hide_labels() -> void:
 	if labels != null:
@@ -553,25 +569,14 @@ func sync_labels() -> void:
 		sig += "%s|%s|%s|%s|%s;" % [id, r.title.text, r.value.text, r.lit, _urgent(key, id)]
 	if sig != _label_sig:
 		_label_sig = sig
-		for b in label_btns.values():
-			(b as Node).queue_free()
 		label_btns.clear()
-		for id in ui._jobs:
+		_label_rows.begin()
+		for id in ui._jobs:                                      # Z5: wspólny szablon etykiet w świecie; kropka przy pilnej jak róg zakładki
 			var r = ui._jobs[id]
-			var now := int(round(r.bar.value * 100.0))
-			var b := Button.new()
-			b.focus_mode = Control.FOCUS_NONE
-			b.text = "%s  %d%%" % [r.title.text, now]
-			Widgets.world_label(b, r.lit)                        # Z5: wspólny szablon etykiet w świecie (ARMS, konserwacja, zaopatrzenie)
-			b.add_theme_font_size_override("font_size", Widgets.LABEL_FONT)
-			b.set_meta("urgent", _urgent(key, id))
-			if bool(b.get_meta("urgent")):                       # czerwona kropka przy pilnej (jak róg zakładki)
-				Widgets.label_dot(b, true, "UrgentDot")
 			var oi: int = ops.find({"slot": "service", "id": id})
-			if oi >= 0:
-				b.pressed.connect(ui._pick_opt.bind(oi))
-			labels.add_child(b)
-			label_btns[id] = b
+			label_btns[id] = Widgets.put_label(_label_rows, "%s  %d%%" % [r.title.text, int(round(r.bar.value * 100.0))], r.lit,
+				ui._pick_opt.bind(oi) if oi >= 0 else Callable(), _urgent(key, id))
+		_label_rows.end()
 	# rząd nad bronią: wg położenia na broni, bez nachodzenia, w pasie obok karty
 	var items: Array = []
 	var top := INF
@@ -589,9 +594,7 @@ func sync_labels() -> void:
 	for it in items:
 		var b: Button = it["b"]
 		b.size = b.get_combined_minimum_size()
-		var dot := b.get_node_or_null("UrgentDot") as Control
-		if dot != null:
-			dot.position = Vector2(b.size.x - 1.0, 1.0)              # na prawym górnym rogu etykiety
+		Widgets.label_dot(b, Widgets.has_dot(b))                 # kropka na prawym górnym rogu po zmianie rozmiaru
 		var x := clampf(maxf((it["a"] as Vector2).x - b.size.x * 0.5, prev + 10.0), 8.0, maxf(8.0, right - b.size.x))
 		b.position = Vector2(x, y)
 		prev = x + b.size.x

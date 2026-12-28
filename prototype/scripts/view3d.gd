@@ -59,6 +59,7 @@ const GunModel := preload("res://scripts/gun_model.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CharProps := preload("res://scripts/char_props.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const LookPrep := preload("res://scripts/look_prep.gd")
 const Parts := preload("res://scripts/parts.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Interact := preload("res://scripts/interact.gd")
@@ -657,6 +658,7 @@ func _exit_tree() -> void:
 	PipeQueue.let_go()                                 # sesja skończyła się pod planszą: menu nie dokańcza jej mapy na pełnych obrotach
 	LoadSlice.stop()
 	_free_bars()
+	LookPrep.drain()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
 	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	Front3D.stop()                                     # … i dla pierwszego planu, gdy gracz wychodzi w połowie wczytywania
@@ -2336,14 +2338,25 @@ func _sync_rigs() -> void:
 		var rig: Dictionary = _rigs[p]
 		var actor: Node3D = rig["actor"]
 		c3.rag_space = _corpse_space()             # ragdoll powalonego (PLAYER_RAGDOLL_PLAN.md): ściany i pomosty z kafli mapy, zwłoki wrogów
-		var model_now = c3._char_node                      # zmiana wyglądu (warsztat): Char3D buduje nowy model w swoim świecie — przepinamy go do aktora
-		if model_now != null and is_instance_valid(model_now) and (model_now as Node).get_parent() != actor:
-			(model_now as Node).reparent(actor, false)
-			for mi in (model_now as Node).find_children("*", "MeshInstance3D", true, false):
+		var model_now = c3._char_node
+		for model in [model_now, c3.next_model()]:         # zmiana wyglądu (warsztat): Char3D buduje nowy model w swoim świecie — przepinamy go do aktora, zwykle jeszcze schowany
+			if model == null or not is_instance_valid(model) or (model as Node).get_parent() == actor:
+				continue
+			(model as Node).reparent(actor, false)
+			for mi in (model as Node).find_children("*", "MeshInstance3D", true, false):
 				(mi as MeshInstance3D).layers = LAYER_ACTORS
+			rig["casts"].append_array(ShadowCasts.add(model, LAYER_ACTORS, LAYER_WORLD))
+		if not is_same(rig["model"], model_now):
 			rig["model"] = model_now
-			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
 			rig["falls"] = false
+		for acc in [c3._acc_head_node, c3._acc_back_node]:      # sam dodatek zmieniony na modelu, który już tu stoi (szafka, Mimik biorący strój innego kolegi)
+			if acc == null or not is_instance_valid(acc) or acc.has_meta("in_view"):
+				continue
+			acc.set_meta("in_view", true)
+			for mi in (acc as Node).find_children("*", "MeshInstance3D", true, false):
+				if not mi.has_meta("shadow_cast"):
+					(mi as MeshInstance3D).layers = LAYER_ACTORS
+			rig["casts"].append_array(ShadowCasts.add(acc, LAYER_ACTORS, LAYER_WORLD))
 		if not rig["falls"] and turn():               # otoczka powalonego razem z budową modelu (zwykle pod planszą), nie przy pierwszym upadku w walce
 			_ready_to_fall(p, c3)
 			rig["falls"] = true
@@ -8824,7 +8837,7 @@ func _target_box(n: Node, delta: float) -> Rect2:
 	var boxes := []
 	for mi in _imark_meshes:
 		var m := mi as MeshInstance3D
-		if m.mesh != null and m.is_visible_in_tree():
+		if m.mesh != null and m.is_inside_tree() and m.is_visible_in_tree():      # tace laboratorium zdejmują stare części klatkę przed zwolnieniem
 			boxes.append(m.global_transform * m.get_aabb())
 	return InteractMark.project_box(boxes, _cam_a.global_position)
 

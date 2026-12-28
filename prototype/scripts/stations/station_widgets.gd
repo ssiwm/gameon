@@ -7,6 +7,8 @@ const UiTheme := preload("res://scripts/ui_theme.gd")
 const Look := preload("res://scripts/look.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Char3D := preload("res://scripts/char3d.gd")
+const LookPrep := preload("res://scripts/look_prep.gd")
+const RowPool := preload("res://scripts/stations/row_pool.gd")
 const GOLD := Color(0.95, 0.8, 0.4)
 
 ## Moneta złomu (8×8).
@@ -96,26 +98,33 @@ class CompareBar extends Control:
 class CompareRow extends HBoxContainer:
 	var bar: CompareBar
 	var value: Label
+	var _caption: Label
 	func _init(label: String, before: float, after: float, text: String, color: Color) -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_theme_constant_override("separation", 6)
-		var l := Pen.typed(label, 8, UiTheme.INK_MUTED)
-		l.custom_minimum_size.x = 58
-		l.clip_text = true
-		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		l.size_flags_stretch_ratio = 0.9
-		add_child(l)
+		_caption = Pen.typed("", 8, UiTheme.INK_MUTED)
+		_caption.custom_minimum_size.x = 58
+		_caption.clip_text = true
+		_caption.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_caption.size_flags_stretch_ratio = 0.9
+		add_child(_caption)
 		bar = CompareBar.new()
-		bar.before = before
-		bar.after = after
-		bar.col = color
 		add_child(bar)
-		value = Pen.hand(text, 10, color)
+		value = Pen.hand("", 10, color)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		value.custom_minimum_size.x = 44
 		add_child(value)
+		put(label, before, after, text, color)
+	func put(label: String, before: float, after: float, text: String, color: Color) -> void:
+		_caption.text = label
+		bar.before = before
+		bar.after = after
+		bar.col = color
+		bar.queue_redraw()
+		value.text = text
+		Pen.tint(value, color)
 
 ## Kropka „nowe” (perk właśnie odblokowany, część, której gracz jeszcze nie oglądał) — kolor lampy z ciemnym obrysem.
 class NewDot extends Control:
@@ -149,31 +158,13 @@ class CardTile extends Button:
 	func set_lit(on: bool) -> void:
 		lit = on
 		var sbox: StyleBox = (box_lit if on else box_normal) if box_normal != null else UiTheme.tile_box("selected" if on else "normal")
-		for st in ["normal", "pressed", "focus"]:
-			add_theme_stylebox_override(st, sbox)
+		if get_theme_stylebox("normal") != sbox:
+			for st in ["normal", "pressed", "focus"]:
+				add_theme_stylebox_override(st, sbox)
 		if icon_node != null:
 			icon_node.self_modulate = Color.WHITE if on or paper else Color(0.6, 0.58, 0.55)
 		queue_redraw()
-	## Kafel jako fiszka kartoteki na papierze (pracownia, E4): wybrana w kolorze kartki z kreską atramentu po lewej; false — zwykły kafel.
-	var paper := false
-	func set_paper(on: bool) -> void:
-		if on == paper:
-			return
-		paper = on
-		box_normal = Pen.index_card(TAB_PAPER) if on else null
-		box_lit = Pen.index_card(UiTheme.PAPER_SEL) if on else null
-		var hov: StyleBox = Pen.index_card(TAB_PAPER.lightened(0.12)) if on else UiTheme.tile_box("hover")
-		add_theme_stylebox_override("hover", hov)
-		if icon_node != null:
-			icon_node.queue_redraw()
-		for l: Label in [name_label, state_label]:
-			if not l.has_meta("outline"):
-				l.set_meta("outline", l.get_theme_constant("outline_size"))
-			l.add_theme_constant_override("outline_size", 0 if on else int(l.get_meta("outline")))
-			if on:
-				l.add_theme_font_override("font", UiTheme.whisper_font())
-			else:
-				l.remove_theme_font_override("font")
+	var paper := false                    ## zakładka kartoteki na papierze: bez plamy lampy i bez przygaszania miniatury
 	func _draw() -> void:
 		if paper:
 			if lit:                                               # znacznik wyboru poza kolorem
@@ -198,33 +189,10 @@ class CardTile extends Button:
 		bar.custom_minimum_size.x = w
 		bar.position = Vector2(custom_minimum_size.x - 6.0 - w, custom_minimum_size.y - 19.0)
 
-## Kafel broni w siatce stanowiska: stan zależny od stanowiska (stan techniczny, ostrze, części) albo miejsce zakupu.
+## Kafel broni w siatce stanowiska. Siatka jest schowana na każdym stanowisku (listę broni niosą zakładki teczki), kafel mówi tylko,
+## które bronie stanowisko obsługuje.
 class Tile extends CardTile:
 	var weapon := 0
-	var marks: ServiceMarks
-
-## Stół konserwacji, kafel broni: dwie ikonki części eksploatacyjnych przy prawej krawędzi — lufa (rura z wylotem) i sprężyny (zygzak).
-## Stan 0 — ukryta, 1 — do wymiany (złoto), 2 — pilna (czerwień). Same wymiany: stan czyszczenia mówi linia STAN.
-class ServiceMarks extends Control:
-	var barrel := 0
-	var springs := 0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(30, 9)
-		size = custom_minimum_size
-	func _col(state: int) -> Color:
-		return UiTheme.DANGER if state >= 2 else Color(0.95, 0.8, 0.4)          # złoto jak GOLD panelu
-	func _draw() -> void:
-		if barrel > 0:
-			var c := _col(barrel)
-			draw_rect(Rect2(0, 3, 11, 3), c)                          # rura lufy
-			draw_rect(Rect2(10, 2, 2, 5), c)                          # wylot
-		if springs > 0:
-			var c2 := _col(springs)
-			var pts := PackedVector2Array()
-			for i in 7:
-				pts.append(Vector2(17.0 + i * 2.0, 1.0 if i % 2 == 0 else 8.0))
-			draw_polyline(pts, c2, 1.5)
 
 ## Kropki zapasu drużyny: `have` wypełnionych z `maxn` (jak kwadraciki poziomu ulepszeń broni).
 class StockBar extends Control:
@@ -312,7 +280,7 @@ class Look3DView extends Control:
 	var _c3d: Node2D
 	var _holder: Node2D
 	var _t := 0.0
-	var _name := ""
+	var _worn := -1                                   ## kod założonego wyglądu; różny od `code`, póki nowy się wczytuje
 
 	func _init() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -340,26 +308,31 @@ class Look3DView extends Control:
 
 	func set_code(c: int) -> void:
 		code = c
-		var nm := Char3D.char_name_for(Look.gender_id(c), Look.outfit_id(c))
+		_dress()
+
+	## Zakłada wybrany wygląd, gdy jest w pamięci (look_prep.gd); do tego czasu na stole obrotowym stoi poprzedni.
+	func _dress() -> void:
 		if _c3d == null:
+			if not LookPrep.is_ready(code):
+				return
 			_c3d = Char3D.new()
 			_c3d.preview = true
 			_c3d.preview_ss = _want_ss()
 			_holder.add_child(_c3d)
-			if not _c3d.setup(nm):
+			if not _c3d.setup(Char3D.char_name_for(Look.gender_id(code), Look.outfit_id(code))):
 				_c3d.queue_free()
 				_c3d = null
+				_worn = code                                    # bez modelu: nie próbować co klatkę
 				return
-			_name = nm
-		elif nm != _name:
-			_c3d.set_look(nm)
-			_name = nm
-		_c3d.set_palette(Look.palette_of(c))
-		_c3d.set_face(Look.face_of(c))
-		_c3d.set_accessories(Look.head_of(c), Look.back_of(c))
+		if LookPrep.dress(_c3d, code):
+			_worn = code
 
 	func _process(delta: float) -> void:
-		if _c3d == null or not is_visible_in_tree():
+		if not is_visible_in_tree():
+			return
+		if _worn != code:
+			_dress()
+		if _c3d == null:
 			return
 		_t += delta
 		_c3d.set_view_yaw(fmod(_t * 28.0, 360.0))
@@ -472,6 +445,38 @@ static func row_ink(col: Color, sel: bool) -> Color:
 
 ## Kursor wiersza dla klas wewnętrznych (OrderRow) — statyczne funkcje skryptu nie są z nich widoczne.
 class Cursor:
+	const STATES: Array[String] = ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]
+	const INKS: Array[String] = ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]
+	static var _rows := {}                                  ## [wybrany, marginesy] → zestaw stylów
+	## Ramki wiersza dla wszystkich stanów przycisku; jeden zestaw na wszystkie wiersze o tych marginesach.
+	static func row(sel: bool, left := 2.0, top := 1.0, bottom := 1.0, right := 0.0) -> Dictionary:
+		var key := [sel, left, top, bottom, right]
+		if not _rows.has(key):
+			_rows[key] = both(box(sel, false, left, top, bottom, right), box(sel, true, left, top, bottom, right))
+		return _rows[key]
+	## Zestaw z ramki zwykłej i ramki pod kursorem myszy.
+	static func both(plain: StyleBox, hover: StyleBox) -> Dictionary:
+		var out := {}
+		for st in STATES:
+			out[st] = hover if st == "hover" else plain
+		return out
+	## Ubiera przycisk w zestaw ramek i kolor napisu. Każde nadpisanie motywu przelicza przycisk od nowa, także na tę samą wartość, a wiersz
+	## ma ich dziesięć: te bez zmian są pomijane, reszta idzie jedną paczką.
+	static func dress(b: Button, boxes: Dictionary, ink: Color) -> void:
+		var new_boxes := not is_same(b.get_meta(&"worn_boxes", {}), boxes)
+		var new_ink: bool = b.get_meta(&"worn_ink", Color(0, 0, 0, 0)) != ink
+		if not new_boxes and not new_ink:
+			return
+		b.begin_bulk_theme_override()
+		if new_boxes:
+			b.set_meta(&"worn_boxes", boxes)
+			for st: String in boxes:
+				b.add_theme_stylebox_override(st, boxes[st])
+		if new_ink:
+			b.set_meta(&"worn_ink", ink)
+			for c in INKS:
+				b.add_theme_color_override(c, ink)
+		b.end_bulk_theme_override()
 	static func box(sel: bool, hover: bool, left := 2.0, top := 1.0, bottom := 1.0, right := 0.0) -> StyleBox:
 		var sb: StyleBox
 		if sel or hover:
@@ -519,26 +524,28 @@ class FolderTab extends Button:
 		add_theme_font_size_override("font_size", 8)
 		add_theme_constant_override("outline_size", 0)
 		custom_minimum_size = Vector2(60, 20)
+	static var _looks := {}                                 ## wybrana → zestaw ramek, wspólny dla wszystkich zakładek
 	func set_lit(on: bool) -> void:
 		lit = on
-		for st in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
-			var b := StyleBoxFlat.new()
-			b.bg_color = UiTheme.PAPER if on else (TAB_PAPER.lightened(0.12) if st == "hover" else TAB_PAPER)
-			b.border_color = UiTheme.PAPER_EDGE
-			b.border_width_left = 1
-			b.border_width_right = 1
-			b.border_width_top = 1
-			b.border_width_bottom = 0 if on else 1
-			b.corner_radius_top_left = 5
-			b.corner_radius_top_right = 5
-			b.content_margin_left = 8
-			b.content_margin_right = 8
-			b.content_margin_top = 3
-			b.content_margin_bottom = 2
-			add_theme_stylebox_override(st, b)
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_hover_pressed_color"]:
-			add_theme_color_override(c, UiTheme.INK)
+		if not _looks.has(on):
+			_looks[on] = Cursor.both(_box(on, false), _box(on, true))
+		Cursor.dress(self, _looks[on], UiTheme.INK)
 		queue_redraw()
+	static func _box(on: bool, hover: bool) -> StyleBoxFlat:
+		var b := StyleBoxFlat.new()
+		b.bg_color = UiTheme.PAPER if on else (TAB_PAPER.lightened(0.12) if hover else TAB_PAPER)
+		b.border_color = UiTheme.PAPER_EDGE
+		b.border_width_left = 1
+		b.border_width_right = 1
+		b.border_width_top = 1
+		b.border_width_bottom = 0 if on else 1
+		b.corner_radius_top_left = 5
+		b.corner_radius_top_right = 5
+		b.content_margin_left = 8
+		b.content_margin_right = 8
+		b.content_margin_top = 3
+		b.content_margin_bottom = 2
+		return b
 	func _draw() -> void:
 		if urgent:                                                # czerwony róg jak naklejka „pilne”
 			draw_colored_polygon(PackedVector2Array([Vector2(size.x - 9.0, 1.0), Vector2(size.x - 1.0, 1.0), Vector2(size.x - 1.0, 9.0)]), UiTheme.INK_COST)
@@ -647,15 +654,34 @@ class JobRow extends PanelContainer:
 		l.text = "0% → 0%"
 		l.custom_minimum_size.y = l.get_minimum_size().y
 		l.text = t
+	static var _looks := {}                                 ## wybrany → tło, wspólne dla wszystkich wierszy
 	func set_lit(on: bool) -> void:
 		lit = on
-		var b := StyleBoxFlat.new()
-		b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER, 0.0)
-		b.set_content_margin_all(4)
-		b.content_margin_left = 10
-		b.content_margin_right = 10
-		add_theme_stylebox_override("panel", b)
+		if not _looks.has(on):
+			var b := StyleBoxFlat.new()
+			b.bg_color = UiTheme.PAPER_SEL if on else Color(UiTheme.PAPER, 0.0)
+			b.set_content_margin_all(4)
+			b.content_margin_left = 10
+			b.content_margin_right = 10
+			_looks[on] = b
+		if get_theme_stylebox("panel") != _looks[on]:
+			add_theme_stylebox_override("panel", _looks[on])
 		queue_redraw()
+	## Wpisuje w wiersz inną czynność. Nic z poprzedniej nie zostaje: pasek staje od razu na nowej wartości, a skutek i cena wracają do zwykłego
+	## druku (czerwień i szary druk nakłada karta).
+	func put(id: String, caption: String, now: float, after: float, zones: Array, mark: float, ink: Color, on: bool) -> void:
+		job = id
+		title.text = caption
+		bar.value = now
+		bar.after = after
+		bar.zones = zones
+		bar.mark = mark
+		bar.col = ink
+		bar._shown = -1.0
+		bar.queue_redraw()
+		Pen.tint(effect, UiTheme.INK_MUTED)
+		Pen.tint(action, UiTheme.INK_PRICE)
+		set_lit(on)
 	func _draw() -> void:
 		if lit:
 			pencil_box(self, size)
@@ -674,12 +700,14 @@ class JobRow extends PanelContainer:
 ## Wiersz formularza: wydrukowana etykieta, kropkowana linia i wpis odręczny; `old` — poprzedni wpis, przekreślony.
 class FormRow extends HBoxContainer:
 	var value: Label
-	var old: Label
+	var old: Label                                          ## null, dopóki wiersz nie pokazał żadnego poprzedniego wpisu
+	var _caption: Label
 	func _init(label: String, text: String, color := UiTheme.INK, was := "") -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		add_theme_constant_override("separation", 4)
-		add_child(Pen.typed(label, 8, UiTheme.INK_MUTED))
+		_caption = Pen.typed("", 8, UiTheme.INK_MUTED)
+		add_child(_caption)
 		var dots := Control.new()
 		dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		dots.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -690,13 +718,23 @@ class FormRow extends HBoxContainer:
 				dots.draw_rect(Rect2(x, dots.size.y - 5.0, 1.0, 1.0), Color(UiTheme.INK, 0.6))
 				x += 3.0)
 		add_child(dots)
-		if was != "":
-			old = Pen.hand(was, 10, UiTheme.INK_MUTED)
+		value = Pen.hand("", 10, color)
+		add_child(value)
+		put(label, text, color, was)
+	func put(label: String, text: String, color := UiTheme.INK, was := "") -> void:
+		_caption.text = label
+		if was != "" and old == null:
+			old = Pen.hand("", 10, UiTheme.INK_MUTED)
 			old.draw.connect(func() -> void:
 				old.draw_line(Vector2(-2.0, old.size.y * 0.6), Vector2(old.size.x + 2.0, old.size.y * 0.45), UiTheme.INK_COST, 1.4, true))
 			add_child(old)
-		value = Pen.hand(text, 10, color)
-		add_child(value)
+			move_child(old, value.get_index())
+		if old != null:
+			old.text = was
+			old.visible = was != ""
+		value.text = text
+		value.visible = true
+		Pen.tint(value, color)
 
 ## Krój druku (maszynopis Special Elite) i wpisu odręcznego (Caveat, `size` jak maszynopisu) atramentem na papierze.
 class Pen:
@@ -708,15 +746,10 @@ class Pen:
 		var l := UiTheme.ink(text, UiTheme.note_size(UiTheme.Note.SCRAWL, size), color)
 		l.add_theme_font_override("font", UiTheme.note_font(UiTheme.Note.SCRAWL))
 		return l
-	## Tło fiszki kartoteki (kafel broni na papierze, pracownia).
-	static func index_card(col: Color) -> StyleBoxFlat:
-		var b := StyleBoxFlat.new()
-		b.bg_color = col
-		b.border_color = UiTheme.PAPER_EDGE
-		b.set_border_width_all(1)
-		b.border_width_bottom = 2
-		b.set_corner_radius_all(2)
-		return b
+	## Inny kolor napisu istniejącej kontrolki. Nadpisanie motywu przelicza jej rozmiar także wtedy, gdy kolor jest ten sam, stąd warunek.
+	static func tint(c: Control, color: Color) -> void:
+		if not c.has_theme_color_override("font_color") or c.get_theme_color("font_color") != color:
+			c.add_theme_color_override("font_color", color)
 
 ## Nagłówek druku: nazwa formularza maszynopisem i numer po prawej (`title`, `code` — etykiety).
 class FormHead extends HBoxContainer:
@@ -742,25 +775,53 @@ const LABEL_PIN := Color(0.93, 0.69, 0.3)
 const LABEL_THICK := 1.6
 
 static func world_label(b: Button, selected: bool) -> void:
+	if not _label_boxes.has(selected):
+		_label_boxes[selected] = [0.62, 0.78].map(func(dark: float) -> StyleBoxFlat:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = Color(0.02, 0.02, 0.02, dark)
+			sb.border_color = UiTheme.ACCENT if selected else Color(UiTheme.TEXT, 0.7)
+			sb.set_border_width_all(1)
+			sb.content_margin_left = 5
+			sb.content_margin_right = 5
+			return sb)
+	b.begin_bulk_theme_override()
 	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.02, 0.02, 0.02, 0.78 if st == "hover" else 0.62)
-		sb.border_color = UiTheme.ACCENT if selected else Color(UiTheme.TEXT, 0.7)
-		sb.set_border_width_all(1)
-		sb.content_margin_left = 5
-		sb.content_margin_right = 5
-		b.add_theme_stylebox_override(st, sb)
+		b.add_theme_stylebox_override(st, _label_boxes[selected][int(st == "hover")])
 	b.add_theme_font_override("font", UiTheme.heading_font())
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, UiTheme.ACCENT if selected else UiTheme.TEXT)
+	b.end_bulk_theme_override()
 	b.set_meta("lit", selected)
 
-## Czerwona kropka alarmu na etykiecie w świecie (węzeł `node_name`); `on` = false chowa. Położenie: prawy górny róg (`place_dot`).
-static func label_dot(b: Button, on: bool, node_name := "AlertDot") -> void:
-	var dot := b.get_node_or_null(node_name) as Control
+static var _label_boxes := {}                ## wybrana? → [tło zwykłe, tło z najechaniem], wspólne dla wszystkich etykiet
+
+## Następna etykieta nakładki `rows` nad stanowiskiem: napis, kolor lampy przy wybranej, czerwona kropka przy `alert`, a klik woła `pick`.
+## Zmiana wyboru gasi jedną etykietę i zapala drugą; budowanie całego rzędu od nowa kosztowało tyle, co krok karty.
+static func put_label(rows: RowPool, text: String, lit: bool, pick := Callable(), alert := false) -> Button:
+	var b := rows.take(&"label", _new_label) as Button
+	b.text = text
+	if bool(b.get_meta("lit", not lit)) != lit:
+		world_label(b, lit)
+	b.set_meta("pick", pick)
+	label_dot(b, alert)
+	return b
+
+static func _new_label() -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", LABEL_FONT)
+	b.pressed.connect(func() -> void:
+		var pick: Callable = b.get_meta("pick")
+		if pick.is_valid():
+			pick.call())
+	return b
+
+## Czerwona kropka alarmu na etykiecie w świecie; `on` = false chowa. Położenie: prawy górny róg.
+static func label_dot(b: Button, on: bool) -> void:
+	var dot := b.get_node_or_null("AlertDot") as Control
 	if dot == null and on:
 		dot = Control.new()
-		dot.name = node_name
+		dot.name = "AlertDot"
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		dot.draw.connect(func() -> void:
 			dot.draw_circle(Vector2.ZERO, 5.0, Color(0, 0, 0, 0.7))
@@ -769,6 +830,10 @@ static func label_dot(b: Button, on: bool, node_name := "AlertDot") -> void:
 	if dot != null:
 		dot.visible = on
 		dot.position = Vector2(b.size.x - 1.0, 1.0)
+
+## Czy etykieta ma zapaloną kropkę alarmu.
+static func has_dot(b: Button) -> bool:
+	return b.has_node("AlertDot") and (b.get_node("AlertDot") as Control).visible
 
 ## Linia od etykiety (`to`) do punktu na modelu (`anchor`) z kropką w punkcie.
 static func draw_label_line(ci: CanvasItem, anchor: Vector2, to: Vector2, thick := LABEL_THICK) -> void:
@@ -800,6 +865,10 @@ class SideTab extends Control:
 		lit = on
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	func set_lit(on: bool) -> void:
+		if on != lit:
+			lit = on
+			queue_redraw()
 	func _draw() -> void:
 		var b := StyleBoxFlat.new()
 		b.bg_color = UiTheme.PAPER_SEL if lit else TAB_PAPER
@@ -818,55 +887,82 @@ class SideTab extends Control:
 ## i „»”.
 class OrderRow extends Button:
 	var lit := false
-	var role_tag: Label                                     ## rola części (BENCH_CLARITY_PLAN.md C1): „CELNOŚĆ” w ramce obok nazwy; null — bez roli
+	var role_tag: Label                                     ## rola części (BENCH_CLARITY_PLAN.md C1): „CELNOŚĆ” w ramce obok nazwy; schowana — bez roli
+	var _line: HBoxContainer
+	var _no: Label
+	var _name: Label
+	var _notes: Array[Label] = []
+	var _status: Label
 	func _init(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool, role := "") -> void:
-		lit = on
 		focus_mode = Control.FOCUS_NONE
 		custom_minimum_size = Vector2(0, 19)
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
-			if on:                                              # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
-				add_theme_stylebox_override(st, Cursor.box(true, false, 0.0, 0.0, 0.0))
-				continue
-			var b := StyleBoxFlat.new()
-			b.bg_color = Color(UiTheme.PAPER_SEL, 0.55 if st == "hover" else 0.0)
-			b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
-			b.border_width_bottom = 1
-			add_theme_stylebox_override(st, b)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 6)
-		row.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		row.offset_left = 3
-		row.offset_right = -3
-		add_child(row)
-		var no := Pen.typed("»" if on else "%d." % pos, 8, UiTheme.INK if on else UiTheme.INK_MUTED)
-		no.custom_minimum_size.x = 12
-		row.add_child(no)
-		var nm := Pen.typed(name, 8)
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		nm.size_flags_stretch_ratio = 1.1
-		nm.clip_text = true
-		nm.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		row.add_child(nm)
-		if role != "":
-			role_tag = Pen.typed(role, 7, UiTheme.INK_MUTED)
-			role_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # już przetłumaczone („RANGE” to też klucz „STRZELNICA”)
-			var frame := StyleBoxFlat.new()
-			frame.bg_color = Color(0, 0, 0, 0)
-			frame.border_color = Color(UiTheme.INK_MUTED, 0.8)
-			frame.set_border_width_all(1)
-			frame.content_margin_left = 3
-			frame.content_margin_right = 3
-			role_tag.add_theme_stylebox_override("normal", frame)
-			row.add_child(role_tag)
-		for nt: Array in notes:
-			var l := Pen.hand(String(nt[0]), 8, nt[1])
+		_line = HBoxContainer.new()
+		_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_line.add_theme_constant_override("separation", 6)
+		_line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_line.offset_left = 3
+		_line.offset_right = -3
+		add_child(_line)
+		_no = _cell(Pen.typed("", 8))
+		_no.custom_minimum_size.x = 12
+		_name = _cell(Pen.typed("", 8))
+		_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_name.size_flags_stretch_ratio = 1.1
+		_name.clip_text = true
+		_name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		role_tag = _cell(Pen.typed("", 7, UiTheme.INK_MUTED))
+		role_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		role_tag.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED     # już przetłumaczone („RANGE” to też klucz „STRZELNICA”)
+		var frame := StyleBoxFlat.new()
+		frame.bg_color = Color(0, 0, 0, 0)
+		frame.border_color = Color(UiTheme.INK_MUTED, 0.8)
+		frame.set_border_width_all(1)
+		frame.content_margin_left = 3
+		frame.content_margin_right = 3
+		role_tag.add_theme_stylebox_override("normal", frame)
+		_status = _cell(Pen.typed("", 8))
+		_light(on)
+		put(pos, name, notes, status, status_col, on, role)
+	## Wpisuje w wiersz inną pozycję zamówienia. Nic z poprzedniej nie zostaje: kolory, zmiany, rola i zaznaczenie ustawiane są od nowa.
+	func put(pos: int, name: String, notes: Array, status: String, status_col: Color, on: bool, role := "") -> void:
+		if on != lit:
+			_light(on)
+		_no.text = "»" if on else "%d." % pos
+		Pen.tint(_no, UiTheme.INK if on else UiTheme.INK_MUTED)
+		_name.text = name
+		role_tag.text = role
+		role_tag.visible = role != ""
+		while _notes.size() < notes.size():
+			var l := _cell(Pen.hand("", 8))
 			l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			l.clip_text = true
 			l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-			row.add_child(l)
-		row.add_child(Pen.typed(status, 8, status_col))
-		for l in row.get_children():
-			(l as Label).vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			(l as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER if l == role_tag else Control.SIZE_FILL
+			_line.move_child(l, _status.get_index())
+			_notes.append(l)
+		for i in _notes.size():
+			_notes[i].visible = i < notes.size()
+			_notes[i].text = String(notes[i][0]) if i < notes.size() else ""
+			if i < notes.size():
+				Pen.tint(_notes[i], notes[i][1])
+		_status.text = status
+		Pen.tint(_status, status_col)
+	func _cell(l: Label) -> Label:
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.size_flags_vertical = Control.SIZE_FILL
+		_line.add_child(l)
+		return l
+	static var _boxes := {}                                 ## zaznaczony → [zwykła, pod kursorem]; ramki wspólne dla wszystkich wierszy
+	func _light(on: bool) -> void:
+		lit = on
+		if _boxes.is_empty():
+			var picked := Cursor.box(true, false, 0.0, 0.0, 0.0)      # STATION_UX_PLAN.md S0 (U3): wybrany jak każdy wiersz kart — kreska i ramka atramentu
+			var plain: Array = [0.0, 0.55].map(func(a: float) -> StyleBoxFlat:
+				var b := StyleBoxFlat.new()
+				b.bg_color = Color(UiTheme.PAPER_SEL, a)
+				b.border_color = Color(UiTheme.PAPER_EDGE, 0.7)
+				b.border_width_bottom = 1
+				return b)
+			_boxes = {true: [picked, picked], false: plain}
+		for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+			add_theme_stylebox_override(st, _boxes[on][1 if st == "hover" else 0])

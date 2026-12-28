@@ -88,22 +88,6 @@ class Notch extends Control:
 		draw_colored_polygon(PackedVector2Array([Vector2(x - 8, size.y + 1), Vector2(x, 0), Vector2(x + 8, size.y + 1)]), UiTheme.PAPER)
 		draw_polyline(PackedVector2Array([Vector2(x - 8, size.y), Vector2(x, 0), Vector2(x + 8, size.y)]), UiTheme.PAPER_EDGE, 1.0)
 
-## Pasek porównania z nabojem zwykłym od zera: kreska zera na środku, zysk w prawo, koszt w lewo (kolor wzmacnia znak ▲▼ obok).
-class CmpBar extends Control:
-	var value := 0.0                         ## -1..1
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(90, 9)
-	func _draw() -> void:
-		var mid := size.x * 0.5
-		draw_rect(Rect2(0, 2, size.x, size.y - 4), Color(0, 0, 0, 0.14))
-		var w := clampf(absf(value), 0.06, 1.0) * mid
-		if value >= 0.0:
-			draw_rect(Rect2(mid, 2, w, size.y - 4), UiTheme.INK_GAIN)
-		else:
-			draw_rect(Rect2(mid - w, 2, w, size.y - 4), UiTheme.INK_COST)
-		draw_rect(Rect2(mid - 0.5, 0, 1.5, size.y), UiTheme.INK)
-
 ## Pokrętło zapalnika: tarcza z kreskami pozycji, wskazówka na wybranej (pad: klawisze pozycji obracają pokrętło).
 class FuseDial extends Control:
 	var count := 3

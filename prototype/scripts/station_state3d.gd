@@ -335,7 +335,7 @@ func sync(delta: float) -> void:
 	var s := signature(mode) + "#" + _worker_sig()
 	if s == sig:
 		_swap = 0.0
-	elif not _lift_old(delta):
+	elif not _vise_waits() and not _lift_old(delta):
 		sig = s
 		_rebuild()
 	if spin != null and is_instance_valid(spin):
@@ -366,9 +366,20 @@ func _near_textures() -> void:
 	var gun := bench_gun_node()
 	if gun == null or gun.has_meta(NearGun.DONE):
 		return
-	var g := bench_gun(worker())
-	if not g.is_empty():
-		NearGun.sync(gun, String(g[0]))
+	NearGun.sync(gun, String(gun.get_meta("key")))
+
+## Ława: broń wybrana na karcie, której nikt nie ma przy sobie, wczytuje się w tle, a w imadle zostaje przez ten czas poprzednia. Wczytanie
+## na miejscu zatrzymywało grę w klatce wyboru: model 15–20 ms, w oknie z teksturami do 110 ms. Montaż rusza od razu, bo jego chwilę
+## liczy zegar czynności, a obie części leżały przed nim na filcu.
+func _vise_waits() -> bool:
+	var p := worker() if mode == "bench" else null
+	if p == null or not MountJob.parse_act(String(p.get("station_act"))).is_empty():
+		return false
+	var g := bench_gun(p)
+	if g.is_empty():
+		return false
+	var key := String(g[0])
+	return not GunModel.prepare(key, g[1], func(gun: Node3D) -> void: PartsPose.new().bind(gun, key))
 
 ## Podmiana broni na stole (E2): stara unosi się przez SWAP_TIME / 2, dopiero potem wchodzi nowa. Zwraca true, póki stara jeszcze schodzi.
 func _lift_old(delta: float) -> bool:
@@ -1044,6 +1055,7 @@ func _build_worker_vise(p: Node2D) -> bool:
 	var top := _at(0, BENCH_TOP)
 	gun.position = top - Vector3(box.get_center().x, box.position.y - 0.012, box.get_center().z)
 	gun.name = "WorkerGun"
+	gun.set_meta("key", String(g[0]))
 	holder.add_child(gun)
 	_start_mount(p, gun, String(g[0]))
 	_place_preview()
@@ -1515,6 +1527,8 @@ func _fill_lockers() -> void:
 		var grp := hung.get_node_or_null("L%d" % i) as Node3D
 		if grp != null and sig == String(_locker_sigs[i]) and (_kits[i] == null or is_instance_valid(_kits[i])):
 			continue
+		if grp != null and not _jackets(d).all(func(g: String) -> bool: return GunModel.is_ready(ITEMS % ("hung_" + g))):
+			continue                                       # kurtka drugiej sylwetki wczytuje się w tle, do tego czasu wiszą poprzednie
 		_locker_sigs[i] = sig
 		var vis := grp.visible if grp != null else false
 		if grp != null:
@@ -1550,17 +1564,16 @@ func _locker_data(i: int) -> Dictionary:
 func _fill_locker(i: int, grp: Node3D, d: Dictionary) -> void:
 	var c := int(d["look"])
 	var outfit := Look.outfit_id(c)
-	var gender := Look.gender_id(c)
 	var pick := bool(d["pick"])
 	var sel: Node3D = null
 	var others: Array = []
 	var rod := _at(0, Vector3(LOCKER_X0 + (float(i) + 0.5) * LOCKER_W, ROD.x, ROD.y))
 	# kurtki: noszony / wybrany strój z przodu (HUNG_SLOTS[1]), drugi z tyłu; przy hazmacie obie kurtki z tyłu
 	var order: Array = ["medic", "scavenger"] if outfit == "scavenger" else ["scavenger", "medic"]
+	var jackets := _jackets(d)
 	for s in order.size():
 		var o := String(order[s])
-		var g := String(HUNG_JACKET[o]) % gender if o == "medic" else String(HUNG_JACKET[o])
-		var j := _hung(g)
+		var j := _hung(jackets[0 if o == "scavenger" else 1])
 		if j == null:
 			continue
 		var bb := _mesh_box(j)
@@ -1597,11 +1610,14 @@ func _fill_locker(i: int, grp: Node3D, d: Dictionary) -> void:
 	_overlay(sel, null)                                  # wybrany strój bez poświaty: rim na kapturze i dole kurtki bielał w plamy (QA K3)
 	_door_kit(i, d)
 
+## Kurtki w szafce o danych `d` (`_locker_data`): scavengera i medyka tej sylwetki.
+static func _jackets(d: Dictionary) -> Array:
+	return [String(HUNG_JACKET["scavenger"]), String(HUNG_JACKET["medic"]) % Look.gender_id(int(d["look"]))]
+
 ## Kurtka `g` z art/items3d/hung_<g>.glb (null — brak modelu).
 func _hung(g: String) -> Node3D:
 	var path := ITEMS % ("hung_" + g)
-	var ps := load(path) as PackedScene if ResourceLoader.exists(path) else null
-	return ps.instantiate() as Node3D if ps != null else null
+	return GunModel.scene(path).instantiate() as Node3D if ResourceLoader.exists(path) else null
 
 static func _overlay(n: Node3D, m: Material) -> void:
 	if n == null:
