@@ -57,6 +57,10 @@ narastania Uwagi.
 | Słabszy sprzęt testera (MEDIUM, 75%) | nie mierzono | ≥ 45 FPS | dzienniki testerów (E3 W4) |
 | Sesje z osobami z zewnątrz w §23.3 | 0 | ≥ 5, w tym 3 co-op i 1 czteroosobowa przez internet | GDD §23.3 |
 
+Paczka debug (`export_build.sh --debug`) nie liczy się do celów z tej tabeli ani do sesji bez awarii (E7 D3). Jest do łapania błędów: ma wolniejsze
+skrypty i gra dalej tam, gdzie zwykła by się wyłączyła. Raporty poznają jej dzienniki po polu `system.debug`: `fun_report.py` je pomija,
+a `session_perf.py` pokazuje osobno.
+
 ## 3. Etapy
 
 ### E0 — zamrożenie i pomiar
@@ -139,8 +143,8 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
   (`voice.gd`, `lobby.gd`, `ui.csv`). Nadal opt-in, ale zadany wprost, a nie schowany w lobby — to hak gry (GDD §8.2, §17).
 - **P2 — gra na ustawieniach nowego gracza:** autor przechodzi 3 razy 1.1 → B1 z botem, CLASSIC, zużyciem OFF i na EASY (kopia
   `settings.cfg` przed i przywrócenie po). Od listopada wszystkie próby były bez bota i z REALISTIC — to nie ta gra, którą dostanie tester.
-- **P3 — build:** `tools/export_build.sh Windows` i `tools/package_build.sh Windows` z kompletem `audio_licensed/`, sprawdzenie na
-  komputerze bez Godota (`PLAYTEST.md` §1).
+- **P3 — build:** `tools/export_build.sh Windows --both` i `tools/package_build.sh Windows --both` z kompletem `audio_licensed/`, sprawdzenie na
+  komputerze bez Godota (`PLAYTEST.md` §1). Testerzy grają na zwykłej paczce; debug czeka na kogoś, komu gra sama się wyłącza.
 - **P4 — `PLAYTEST.md`:** dzienniki od wszystkich uczestników (W4), pytania o Stalkera („czy bałeś się jego ciosu?”), Q („kiedy go
   użyłeś?”) i maczetę, ustawienie mikrofonu z P1 zamiast ręcznego MED.
 - **P5 — Steam (poza kodem, robi autor):** własne App ID zamiast 480 i strona sklepu (§17: „Steam page od dnia 1”). Playtest może się odbyć
@@ -163,7 +167,8 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
   1.1–1.2. Reguła: stanowisko otwierane bez akcji w ponad połowie wizyt albo nieotwierane wcale → chowamy w demie.
 - **D2 — tożsamość co-opu,** tylko jeśli sesje co-op pokażą, że drużyna nie musi się porozumiewać: dwa najtańsze gadżety ról z GDD §3 —
   podniesienie z dystansu (Igła) i skaner ciszy (Sowa; przedmiot `scanner` już jest). Inaczej odkładamy.
-- **D3 — droga do Gate 0:** pozostałe 15 z 20 playtestów i 10 kolejnych sesji czteroosobowych bez awarii (§16.5).
+- **D3 — droga do Gate 0:** pozostałe 15 z 20 playtestów i 10 kolejnych sesji czteroosobowych bez awarii (§16.5),
+  w których cała czwórka gra na zwykłej paczce.
 - **D4 — demo na Next Fest 14–21 czerwca 2027** (decyzja autora z 2026-12-28; gra może wystąpić tylko w jednej edycji). Zakres dema z D1 zamykamy
   w lutym, demo idzie do sprawdzenia do 10 maja, najpóźniej 24 maja. Jeśli cele z §2 dalej nie padają, przed 24 maja wycofujemy zapis i
   przechodzimy na październik. Pełny kalendarz: `prototype/STEAM_RELEASE.md`.

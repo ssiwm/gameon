@@ -10,10 +10,15 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       na Windows w Git Bash `python3` to alias Microsoft Store — używaj `python`). Paczka dla testerów: `tools/package_build.sh Windows`.
       Skrypt odmawia eksportu bez nagrań: build z samej syntezy brzmi inaczej, a groza Stalkera stoi na dźwięku — wszyscy
       uczestnicy muszą dostać ten sam zestaw. Sprawdź build na komputerze, na którym nie ma Godota ani repozytorium.
+- [ ] Paczka debug w zapasie: dopisz `--both` w obu poleceniach (`tools/export_build.sh Windows --both`, `tools/package_build.sh Windows --both`),
+      a obok zwykłej powstanie druga, z „debug” w nazwie. Testerzy grają na zwykłej. Debug daj temu, komu gra sama się wyłącza: zwykła po błędzie
+      skryptu potrafi zniknąć bez słowa, a debug zapisuje w dzienniku plik i wiersz błędu i zwykle gra dalej. Ma ten sam numer i wspólne zapisy,
+      więc ta osoba może grać dalej z resztą. **Płynność i „10 sesji czteroosobowych bez awarii” (GDD §16.5) liczą się tylko na zwykłej**: debug ma
+      wolniejsze skrypty i nie wyłącza się tam, gdzie zwykła by padła. Sesja, w której choć jedna osoba gra na debug, do tej dziesiątki nie wchodzi.
 - [ ] Uruchom eksport: menu → host → cała misja → ekran wyniku → [ENTER] → druga misja. Zero błędów w konsoli.
 - [ ] Włącz nagrywanie ekranu **z dźwiękiem i mikrofonem** (OBS). Reakcje graczy są ważniejsze od ich opinii.
 - [ ] Zapisz wersję buildu ze stopki menu głównego (np. `1.7.397+abc1234`; ta sama trafia do dziennika sesji). Od 1.7.396 gra sama
-      odrzuca dołączenie z innym buildem (komunikat w lobby) — wszyscy muszą mieć tę samą paczkę.
+      odrzuca dołączenie z innym buildem (komunikat w lobby) — wszyscy muszą mieć ten sam numer. Paczka debug ma pod nim napis „debug”.
 - [ ] Poziom trudności: nowy gracz (bez zapisanego wyboru) zaczyna od 1.7.423 na **EASY**. Gra zapamiętuje ostatni wybór,
       więc na komputerze, na którym ktoś już grał, sprawdź poziom w menu głównym hosta.
 - [ ] **Mikrofon:** gra przy pierwszym starcie sama pyta o mikrofon (od 1.7.825 krok 3/3 panelu GETTING READY / PRZYGOTOWANIE po
@@ -107,7 +112,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       Ustawienie w grze sprawdziliśmy na jednym komputerze, dlatego plan Windows zostaje w instrukcji.
 - [ ] Po sesji `python tools/session_perf.py --dir KATALOG`: kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
       szybkości (0% — ustawienie wyłączone albo gra w tle). Do odbioru `GATE0_PLAN.md` §2 licz sesje z wątkiem albo na planie
-      „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą.
+      „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą. Dzienniki z paczki debug raport
+      pokazuje niżej, pod nagłówkiem „Dzienniki debug”: do odbioru się nie liczą, ale ich błędy są na końcu, w „Awariach i błędach”.
 - [ ] 1080p i 1440p: HUD czytelny? (menu pauzy → HUD size: L, jeśli za mały).
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
@@ -145,7 +151,7 @@ Demo idzie na Steam Next Fest 14–21 czerwca 2027. Terminy: `STEAM_RELEASE.md`,
 Wypełnij tabelę w GDD §23.3 (data, osoby, moment nudy, moment strachu, wniosek → zmiana) i dopiero wtedy zaplanuj kolejne prace.
 Do wniosków dołącz liczby z dziennika sesji: trafienia Stalkera w ludzi na misję, źródła upadków, czas faz, użycia Q, udział broni
 w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --gate0 --by-map` (z `prototype/`, katalog
-z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
+z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2; dzienniki z paczki debug pomija i pisze, ile ich było. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
 
 ## Karta obserwacji U3–U6 od 1.7.885
 
