@@ -15,6 +15,13 @@ const PEER := 99                         ## klient, którego nie ma: sam zmierzo
 const STEP := 1.0 / 60.0
 const MANY := 1.0e6
 
+## Cel, który tylko liczy pytania o swoją przeszłość.
+class Asked extends CharacterBody2D:
+	var n := 0
+	func lag_rect(_at: float) -> Rect2:
+		n += 1
+		return Rect2()
+
 var _fail := 0
 var _n := 0
 var _lag: Node
@@ -56,6 +63,7 @@ func _run() -> void:
 		_block(Vector2(75.0, -60.0), Vector2(30.0, 160.0))              # mur między starym miejscem a GONE
 		_wall = _block(Vector2(-48.0, -60.0), Vector2(6.0, 160.0))
 		await _clients()
+		_near_only()
 		await _stalker()
 		await _vein()
 		await _leech()
@@ -147,6 +155,21 @@ func _clients() -> void:
 	_lag._view_lag[PEER] = 0.06
 	check("strzał klienta cofa świat o 150 ms, strzał hosta wcale", is_equal_approx(_lag.rewind_for(PEER), 0.15) and _lag.rewind_for(1) == 0.0)
 	s.queue_free()
+
+## Śrut to ok. 50 odcinków na strzał, więc przeszłości celów z drugiego końca mapy serwer nie liczy.
+func _near_only() -> void:
+	var near := Asked.new()
+	var far := Asked.new()
+	for t: Asked in [near, far]:
+		t.add_to_group("enemies")
+		_yard.add_child(t)
+	near.position = Vector2(GONE, 0.0)
+	far.position = Vector2(1000.0, 0.0)
+	var at := _yard.global_position + Vector2(MUZZLE, -20.0)
+	_lag.enemy_hit(at, at + Vector2(40.0, 0.0), _lag.now() - 0.1, [])
+	check("strzał klienta pyta o przeszłość tylko cele w pobliżu toru", near.n == 1 and far.n == 0, "%d, %d" % [near.n, far.n])
+	near.free()
+	far.free()
 
 ## Stalker przytrzymany na kolanach (nie idzie) albo śpiący, w `x` px od starego miejsca; `low` — schylony jak pod stropem 44 px nad podłogą
 ## (strop mierzy z kafli mapy, których na placu nie ma, więc wynik pomiaru wpisuje próba).

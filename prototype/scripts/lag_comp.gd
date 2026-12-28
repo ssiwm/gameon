@@ -30,6 +30,7 @@ extends Node
 const MAX_REWIND := 0.15           ## s — twardy limit kompensacji (GDD §12: 150 ms)
 const INTERP_DELAY := 0.05         ## s — opóźnienie obrazu klienta, zanim poda własne (`_pong`)
 const STEP := 1.0 / 60.0           ## s — krok dogonienia pocisku
+const REACH := 256.0               ## px od toru strzału: dalszy cel przez MAX_REWIND nie zdążył od niego odejść, nawet spadając (620 px/s) po zacięciu hosta
 const PING_EVERY := 0.5
 const RTT_SMOOTH := 0.3            ## EMA: nowa próbka ma taką wagę
 
@@ -198,13 +199,15 @@ func rewound_rids() -> Array[RID]:
 			out.append(e.get_rid())
 	return out
 
-## Najbliższy cel trafiony odcinkiem [from, to] w pozycji z chwili `at_time`. `lag_rect` pusty: martwy albo wtedy nie do trafienia.
+## Najbliższy cel trafiony odcinkiem [from, to] w pozycji z chwili `at_time`. `lag_rect` pusty: martwy albo wtedy nie do trafienia. O przeszłość
+## pytamy tylko cele w pobliżu (REACH): jeden strzał ze śrutówki to ok. 50 takich odcinków, a na 1.2 jest ponad 100 wrogów.
 ## → {} albo {node, pos, dist, seen}. `skip` = RID-y już trafionych (przebicie).
 func enemy_hit(from: Vector2, to: Vector2, at_time: float, skip: Array) -> Dictionary:
 	var best := {}
 	var best_d := INF
+	var near := Rect2(from, Vector2.ZERO).expand(to).grow(REACH)
 	for e in get_tree().get_nodes_in_group("enemies"):
-		if not is_instance_valid(e) or not e.has_method("lag_rect"):
+		if not is_instance_valid(e) or not e.has_method("lag_rect") or not near.has_point((e as Node2D).global_position):
 			continue
 		if skip.has(e.get_rid()):
 			continue

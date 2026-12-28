@@ -810,7 +810,9 @@ drzwi i deski liczą się na bieżąco. Strzał hosta i bota nie jest cofany.
   nierównym łączu więcej: podwójny rozrzut), więc na sieć zostaje ~90 ms. Przy 150 ms RTT brakuje 60 ms: Stalker (do ~100 px/s) jest wtedy
   ok. 6 px dalej, niż widać, czyli przy krawędzi swojej strefy (14 px). Wyższy limit oznaczałby trafienia zza rogu, za którym cel dawno zniknął.
 - **Koszt.** Zapis to jeden wpis na cel i tik (`lag_history.gd`: bufor 36 wpisów, bez przydziałów pamięci w trakcie), i tylko wtedy, gdy w sesji
-  jest klient. Solo i sam host nie zapisują nic.
+  jest klient. Solo i sam host nie zapisują nic. Drogi jest sam strzał: ze SPREAD-12 to ok. 50 odcinków toru, a na 1.2 jest 116 celów. O przeszłość
+  pytamy więc tylko cele do 256 px od odcinka (`lag_comp.gd` `REACH`) — dalej w 150 ms nic nie zdąży odejść. Taki strzał zajmuje tam hostowi
+  6–7 ms (mediana, build edytorowy), a przy pytaniu wszystkich 17–25 ms, więcej niż klatka przy 60 FPS.
 
 Pomiar z 2026-12-28 (dwa procesy, przekaźnik UDP z opóźnieniem, klient strzela z góry w Stalkera idącego 88 px/s tam, gdzie go widzi, po 100 kul):
 
