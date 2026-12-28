@@ -688,12 +688,19 @@ static func front_stream_hw(st: Dictionary, z: float) -> float:
 
 ## Odległość (m) punktu (x, z przed płaszczyzną gry) od wody koryta przed bryłą: ujemna w wodzie, INF bez strumieni albo za bryłą.
 static func front_stream_dist(x: float, z: float) -> float:
+	return stream_dist_of(streams, x, z) if front_stream_on() else INF
+
+static func front_stream_on() -> bool:
 	if _front_stream_off < 0:
 		_front_stream_off = 1 if "--nofrontstream" in OS.get_cmdline_user_args() else 0
-	if z < Level3D.DEPTH_FRONT - 0.05 or _front_stream_off == 1:
+	return _front_stream_off == 0
+
+## `front_stream_dist` dla podanych strumieni: `front_calc.gd` liczy w wątku na własnej kopii.
+static func stream_dist_of(list: Array, x: float, z: float) -> float:
+	if z < Level3D.DEPTH_FRONT - 0.05:
 		return INF
 	var best := INF
-	for st in streams:
+	for st in list:
 		best = minf(best, absf(x - front_stream_x(st, z)) - front_stream_hw(st, z))
 	return best
 

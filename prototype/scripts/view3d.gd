@@ -655,6 +655,7 @@ func _exit_tree() -> void:
 	_free_bars()
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
 	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
+	Front3D.stop()                                     # … i dla pierwszego planu, gdy gracz wychodzi w połowie wczytywania
 	for nm in _item_pending.keys():
 		_item_scene(String(nm))                            # to samo dla modeli przedmiotów
 
@@ -2020,6 +2021,8 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["liquids", func() -> void:
 			Liquid3D.set_streams(_level.get("streams") if _level.get("streams") != null else [])
 			Wetland3D.set_bogs(rows)
+			# pierwszy plan liczy się w wątku od chwili, gdy woda i bagna mapy są znane; węzły składa z tego krok „front”
+			await _with_patch(pair, 1, func() -> void: await Front3D.start(front, front_skip, Settings.quality_idx == 0, rows, _front_digs()))
 			Liquid3D.build_liquids(root, rows)],
 		["liquid_props", func() -> void: Wetland3D.build_liquid_props(root, rows)],
 		["wade_veils", func() -> void: Wetland3D.build_wade_veils(root, rows, LAYER_ACTORS)],
@@ -2032,11 +2035,7 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 		["oil_spills", func() -> void: await _build_oil_spills(root, rows)],
 		["fog_volumes", func() -> void: Atmos3D.build_fog_volumes(root, rows, 0.02 if hub else 0.035)],
 		["front", func() -> void:
-			var ents: Array = []                           # wejścia stref wydobycia: pierwszy plan ich nie zasłania (DIG_ENTRANCE_PLAN.md E4)
-			if _level.has_method("dig_zones"):
-				for dz in _level.dig_zones():
-					ents.append_array(dz.entrances())          # zawał (G5): oba czoła
-			await _with_patch(pair, 1, func() -> void: await Front3D.build_slices(root, front, front_skip, Settings.quality_idx == 0, rows, Front3D.dig_blocks(ents)))
+			await _with_patch(pair, 1, func() -> void: await Front3D.build_slices(root, front, front_skip, Settings.quality_idx == 0, rows, _front_digs()))
 			Front3D.build_walls(root)                      # ściany przekroju do SHELL_Z (F3; poza ustawieniem „Foreground”)
 			Front3D.build_cut_cols(root, rows)             # słupy przekroju budynków 3D: gasną na sylwetkach jak ściany przekroju
 			Front3D.apply_settings(Settings.front_idx, Settings.quality_idx == 0)
@@ -2099,6 +2098,14 @@ func _build_steps(root: Node3D, rows: Array, hub: bool, pair := {}) -> Array:
 				pair["front_after"] = Front3D.world_state()],
 		])
 	return steps
+
+## Wejścia stref wydobycia: pierwszy plan ich nie zasłania (DIG_ENTRANCE_PLAN.md E4).
+func _front_digs() -> Array:
+	var ents: Array = []
+	if _level.has_method("dig_zones"):
+		for dz in _level.dig_zones():
+			ents.append_array(dz.entrances())              # zawał (G5): oba czoła
+	return Front3D.dig_blocks(ents)
 
 ## Kafle mapy z `rows` pod `root` i stan statyczny, z którego korzystają dalsze kroki (wnęki, przekrój, pomosty, strażnica, drzwi).
 ## `rows_rock` — siatka, z której powstała skała z modeli (`rock`): przy wersji „po zawale” wiersze sprzed zawału, bo skała jest jedna dla obu;

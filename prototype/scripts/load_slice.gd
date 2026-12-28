@@ -30,6 +30,10 @@ static func wake() -> void:
 	_from = Time.get_ticks_usec()
 	_mark = _from
 
+## Porcje włączone: świat powstaje pod planszą.
+static func on() -> bool:
+	return _budget > 0
+
 ## Praca na tę klatkę wyczerpana.
 static func due() -> bool:
 	return _budget > 0 and Time.get_ticks_usec() - _from > _budget
@@ -37,6 +41,12 @@ static func due() -> bool:
 ## Oddaje klatkę, gdy praca na nią jest wyczerpana.
 static func breath() -> void:
 	if not due():
+		return
+	await idle()
+
+## Oddaje klatkę bez pytania o budżet: krok czeka na swój wątek (`Front3D._take`). Czekanie nie liczy się do czasu kroku.
+static func idle() -> void:
+	if _budget <= 0:
 		return
 	_done += Time.get_ticks_usec() - _mark
 	await _frame

@@ -421,7 +421,7 @@ const BOG_SHORE := 1.4                     ## m od linii wody koryta: pas, w kt�
 static var bogs: Array = []
 
 ## Bagna mapy z ciągów błota pod gołym niebem tuż przy ciągu wody ze strumieniem (`streams`): {si — strumień, s — strona (+1: błoto na prawo
-## od wody), xf — dalszy brzeg błota, x0, x1, y — wierzch gruntu, seed}. Po `set_streams`, przed budową plam i lasu.
+## od wody), st — ten strumień, xf — dalszy brzeg błota, x0, x1, y — wierzch gruntu, seed}. Po `set_streams`, przed budową plam i lasu.
 static func set_bogs(rows: Array) -> void:
 	bogs = []
 	if Liquid3D.streams.is_empty() or "--nobog" in OS.get_cmdline_user_args():
@@ -446,7 +446,7 @@ static func set_bogs(rows: Array) -> void:
 			elif x1 <= ww + 0.01 and ww - x1 <= BOG_GAP:
 				s = -1.0
 			if s != 0.0:
-				bogs.append({"si": si, "s": s, "xf": x1 if s > 0.0 else x0, "x0": x0, "x1": x1, "y": float(run["y_top"]), "seed": float(run["seed"])})
+				bogs.append({"si": si, "st": st, "s": s, "xf": x1 if s > 0.0 else x0, "x0": x0, "x1": x1, "y": float(run["y_top"]), "seed": float(run["seed"])})
 				break
 
 ## Indeks bagna ciągu błota zaczynającego się w x0 (−1: zwykłe błoto).
@@ -458,11 +458,11 @@ static func bog_of(x0: float) -> int:
 
 ## x linii wody koryta po stronie bagna w punkcie z (m świata; ujemne w głąb).
 static func bog_chan(b: Dictionary, z: float) -> float:
-	var st: Dictionary = Liquid3D.streams[int(b["si"])]
+	var st: Dictionary = b["st"]
 	var s: float = b["s"]
 	if z < -Level3D.DEPTH_BACK:
 		return Liquid3D.stream_x(st, -z) + s * Liquid3D.stream_hw(st, -z)
-	if z > Level3D.DEPTH_FRONT and Liquid3D.front_stream_dist(float(st["x"]), z) != INF:
+	if z > Level3D.DEPTH_FRONT and Liquid3D.front_stream_on():
 		return Liquid3D.front_stream_x(st, z) + s * Liquid3D.front_stream_hw(st, z)
 	return float(st["x"]) + s * Liquid3D.pool_hw(st, clampf(z, -Level3D.DEPTH_BACK, Level3D.DEPTH_FRONT), s)
 
@@ -475,11 +475,13 @@ static func _bog_t(z: float) -> float:
 	return 0.0
 
 ## x dalszego brzegu bagna w z: przy bryle za dalszym brzegiem błota, w głąb i ku kamerze cofa się ku korytu, falisty.
-static func bog_far(b: Dictionary, z: float) -> float:
+## `ch`: `bog_chan` w tym z, gdy wołający już je policzył.
+static func bog_far(b: Dictionary, z: float, ch := NAN) -> float:
 	var s: float = b["s"]
 	var sd: float = b["seed"]
 	var t := _bog_t(z)
-	var ch := bog_chan(b, z)
+	if is_nan(ch):
+		ch = bog_chan(b, z)
 	var near := float(b["xf"]) + s * 0.5
 	var far := lerpf(near, ch + s * 1.6, pow(t, 1.25))
 	var wob := 1.1 * (Liquid3D._vn1(z * 0.33, sd) - 0.5) + 0.45 * (Liquid3D._vn1(z * 1.05, sd + 7.0) - 0.5)
@@ -487,8 +489,12 @@ static func bog_far(b: Dictionary, z: float) -> float:
 
 ## Pole bagna 0..1 w punkcie (x, z świata): 1 w bagnie, 0 w wodzie koryta i na suchym gruncie (łagodne brzegi; drobny brzeg robi shader).
 static func bog_k(x: float, z: float) -> float:
+	return bog_k_of(bogs, x, z)
+
+## `bog_k` dla podanych bagien: `front_calc.gd` liczy w wątku na własnej kopii.
+static func bog_k_of(list: Array, x: float, z: float) -> float:
 	var best := 0.0
-	for b: Dictionary in bogs:
+	for b: Dictionary in list:
 		best = maxf(best, bog_k_one(b, x, z))
 	return best
 
@@ -496,11 +502,20 @@ static func bog_k_one(b: Dictionary, x: float, z: float) -> float:
 	var t := _bog_t(z)
 	if t >= 1.0:
 		return 0.0
+	var ch := bog_chan(b, z)
+	if float(b["s"]) * (x - ch) < -0.05:
+		return 0.0                                          # woda koryta: dalszy brzeg niepotrzebny
+	return _bog_field(b, x, t, ch, bog_far(b, z, ch))
+
+## Pole bagna w rzędzie o udziale głębi `t`, brzegu koryta `ch` i dalszym brzegu `far` (siatka plamy ma je raz na rząd).
+static func _bog_field(b: Dictionary, x: float, t: float, ch: float, far: float) -> float:
+	if t >= 1.0:
+		return 0.0
 	var s: float = b["s"]
-	var u := s * (x - bog_chan(b, z))
+	var u := s * (x - ch)
 	if u < -0.05:
 		return 0.0
-	var v := s * (bog_far(b, z) - x)
+	var v := s * (far - x)
 	if v < -0.9:
 		return 0.0
 	var te := t + 0.32 * (Liquid3D._vn1(x * 0.42, float(b["seed"]) + 3.0) - 0.5) + 0.12 * (Liquid3D._vn1(x * 1.3, float(b["seed"]) + 9.0) - 0.5)   # koniec bagna falisty w x
@@ -521,17 +536,30 @@ static func bog_material(rows: Array, bi: int) -> ShaderMaterial:
 	mat.set_shader_parameter("pit_b", -Level3D.DEPTH_BACK + Liquid3D.SHORE_BACK + 0.2)
 	return mat
 
-## Siatka plamy bagna `b` w pasie z ∈ [za, zb] po gruncie `yfn(x, z)` (−INF: bez gruntu): COLOR.a = `bog_k_one`; tylko oczka, w których
-## pole bagna albo płaty błota (`blobs`) coś rysują. null, gdy pusto.
+## Siatka plamy bagna `b` (`bog_arrays`); null, gdy pusto.
 static func bog_mesh(b: Dictionary, blobs: Array, za: float, zb: float, yfn: Callable) -> ArrayMesh:
+	var arr := bog_arrays(b, blobs, za, zb, yfn)
+	if arr.is_empty():
+		return null
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return am
+
+## Tablice siatki plamy w pasie z ∈ [za, zb] po gruncie `yfn(x, z)` (−INF: bez gruntu): COLOR.a = `bog_k_one`; tylko oczka, w których
+## pole bagna albo płaty błota (`blobs`) coś rysują. Pusta tablica, gdy nic.
+static func bog_arrays(b: Dictionary, blobs: Array, za: float, zb: float, yfn: Callable) -> Array:
 	var s: float = b["s"]
 	var nz := maxi(int(ceil((zb - za) / BOG_STEP)), 1)
 	var xa := INF
 	var xb := -INF
+	var chs := PackedFloat64Array()                          # brzegi w rzędach: ta sama linia dla wszystkich x
+	var fas := PackedFloat64Array()
 	for j in nz + 1:
 		var z := lerpf(za, zb, float(j) / float(nz))
 		var ch := bog_chan(b, z)
-		var fa := bog_far(b, z)
+		var fa := bog_far(b, z, ch)
+		chs.append(ch)
+		fas.append(fa)
 		xa = minf(xa, minf(ch, fa + s * 1.0) if s > 0.0 else minf(ch - 0.2, fa - 1.0))
 		xb = maxf(xb, maxf(ch + 0.2, fa + 1.0) if s > 0.0 else maxf(ch, fa + 1.0))
 	for bl: Vector4 in blobs:                                    # płaty błota z `mud_spills` w tym pasie
@@ -547,16 +575,18 @@ static func bog_mesh(b: Dictionary, blobs: Array, za: float, zb: float, yfn: Cal
 	live.resize((nx + 1) * (nz + 1))
 	for j in nz + 1:
 		var z := lerpf(za, zb, float(j) / float(nz))
+		var t := _bog_t(z)
+		var ch := chs[j]
 		for i in nx + 1:
 			var x := lerpf(xa, xb, float(i) / float(nx))
-			var k := bog_k_one(b, x, z)
+			var k := _bog_field(b, x, t, ch, fas[j])
 			var f := k
 			for bl: Vector4 in blobs:
 				var d := Vector2((x - bl.x) / maxf(bl.z, 0.01), (z - bl.y) / maxf(bl.w, 0.01))
 				f += exp(-d.dot(d) * 1.6)
 			var y: float = yfn.call(x, z)
 			var n := j * (nx + 1) + i
-			var cu := 1.0 - smoothstep(0.0, BOG_SHORE, s * (x - bog_chan(b, z)))
+			var cu := 1.0 - smoothstep(0.0, BOG_SHORE, s * (x - ch))
 			# 0: bez gruntu, 1: grunt bez plamy, 2: plama
 			live[n] = 0 if y == -INF else (2 if f > 0.01 else 1)
 			verts[n] = Vector3(x, y if y > -INF else 0.0, z)
@@ -571,7 +601,7 @@ static func bog_mesh(b: Dictionary, blobs: Array, za: float, zb: float, yfn: Cal
 				continue
 			idx.append_array(PackedInt32Array([a, c, a + 1, a + 1, c, c + 1]))
 	if idx.is_empty():
-		return null
+		return []
 	var nrms := PackedVector3Array()
 	nrms.resize(verts.size())
 	nrms.fill(Vector3.UP)
@@ -581,9 +611,7 @@ static func bog_mesh(b: Dictionary, blobs: Array, za: float, zb: float, yfn: Cal
 	arr[Mesh.ARRAY_NORMAL] = nrms
 	arr[Mesh.ARRAY_COLOR] = cols
 	arr[Mesh.ARRAY_INDEX] = idx
-	var am := ArrayMesh.new()
-	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	return am
+	return arr
 
 ## Najwyższy węzeł siatki dna lasu (`build_forest_floor`: co T w x od −FOREST_FLOOR_MARGIN, w głąb węzły FOREST_KNOTS i pół drogi
 ## między nimi) w oczku wokół (x, głębokość d) — plama po `forest_ground_y` przecinałaby trójkąty dna na zboczach.
