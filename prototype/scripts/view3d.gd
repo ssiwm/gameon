@@ -2349,6 +2349,14 @@ func _sync_rigs() -> void:
 		if not is_same(rig["model"], model_now):
 			rig["model"] = model_now
 			rig["falls"] = false
+		for acc in [c3._acc_head_node, c3._acc_back_node]:      # sam dodatek zmieniony na modelu, który już tu stoi (szafka, Mimik biorący strój innego kolegi)
+			if acc == null or not is_instance_valid(acc) or acc.has_meta("in_view"):
+				continue
+			acc.set_meta("in_view", true)
+			for mi in (acc as Node).find_children("*", "MeshInstance3D", true, false):
+				if not mi.has_meta("shadow_cast"):
+					(mi as MeshInstance3D).layers = LAYER_ACTORS
+			rig["casts"].append_array(ShadowCasts.add(acc, LAYER_ACTORS, LAYER_WORLD))
 		if not rig["falls"] and turn():               # otoczka powalonego razem z budową modelu (zwykle pod planszą), nie przy pierwszym upadku w walce
 			_ready_to_fall(p, c3)
 			rig["falls"] = true

@@ -468,6 +468,20 @@ func _world_look() -> void:
 	_ok(wrong.is_empty(), "strój na postaci w świecie: kolor, twarz i dodatki nowego, krew, rany, urobek i wilgoć poprzedniego, każda siatka z kopią cienia (niezgodności %d) %s" % [wrong.size(), wrong.slice(0, 6)])
 	_ok(differ.is_empty(), "strój na postaci w świecie: pomiary z tła takie same jak z modelu na postaci %s" % [differ])
 	_ok(left.is_empty(), "strój na postaci w świecie: po założeniu w drzewie gry nie zostaje scena pomiarowa %s" % [left])
+	# same dodatki, a potem sam kolor i sama twarz: ten sam model stoi dalej w świecie
+	wrong.clear()
+	for code: int in [look.code(1, 0, 3, 3, 4, 3), look.code(1, 0, 3, 3, 1, 3), look.code(1, 0, 3, 3, 1, 1)]:
+		var model: Node = _p.c3d._char_node
+		_p.look = code
+		for i in 1800:
+			_rig()["wade_wet"] = 1.0
+			await process_frame
+			if [_p.c3d._head_acc, _p.c3d._back_acc, _p.c3d._palette, _p.c3d._face_id] == [look.head_of(code), look.back_of(code), look.palette_of(code), look.face_of(code)]:
+				break
+		wrong.append_array(_faults(code))
+		if _p.c3d._char_node != model:
+			wrong.append("nowy model przy tym samym stroju")
+	_ok(wrong.is_empty(), "strój na postaci w świecie: same dodatki, sam kolor i sama twarz zmienione na tym samym modelu, dodatki w warstwie graczy z kopiami cienia (niezgodności %d) %s" % [wrong.size(), wrong.slice(0, 6)])
 	# przymiarka porzucona w trakcie pomiaru kroków: jej praca i scena w drzewie znikają, gdy nikt już o ten strój nie pyta
 	var gone := String(body.char_name_for(look.gender_id(looks[0]), look.outfit_id(looks[0])))
 	var last := String(body.char_name_for(look.gender_id(had), look.outfit_id(had)))
