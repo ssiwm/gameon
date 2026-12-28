@@ -35,6 +35,7 @@ const Sight := preload("res://scripts/sight.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const HitDir := preload("res://scripts/hit_dir.gd")
 
@@ -325,16 +326,17 @@ func is_threat() -> bool:
 
 ## Kontrakt widoku (view3d.gd) — patrz enemy.gd: view_info.
 func view_info() -> Dictionary:
+	var ahead := SmoothPos.ahead()
 	return {
 		"kind": "vein", "alive": state != State.DEAD, "state": state, "phase": phase,
 		"move": move, "atk": atk, "atk_side": atk_side, "winding": winding, "spitting": spitting,
-		"maw_open": maw_open, "stunned": stunned, "sink": _sink_vis, "hump_lit": hump_lit,
+		"maw_open": maw_open, "stunned": stunned, "sink": _seen_sink(), "hump_lit": hump_lit,
 		"hp_frac": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
-		"sp": 0, "flash": _flash > 0.0, "face": _face_vis,
+		"sp": 0, "flash": _flash > 0.0, "face": SmoothPos.value(self, &"face", _face_vis, -0.5, 0.5),
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
 		"hit_seq": _hit_seq, "hit_at": _hit_at,
-		"windup_left": maxf(_atk_t, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
-		"strike_t": _strike_t, "strike_side": _strike_side, "move_left": maxf(_move_t, 0.0), "move_dur": _move_dur,
+		"windup_left": maxf(_atk_t - ahead, 0.0) if atk != Atk.NONE else 0.0, "windup_dur": _atk_dur, "windup_turn": _atk_turn,
+		"strike_t": _strike_t + ahead, "strike_side": _strike_side, "move_left": maxf(_move_t - ahead, 0.0), "move_dur": _move_dur,
 		"flinch": _flinch, "waiting": waiting, "deck": _deck_side(), "calm": Settings.reduce_fx,
 	}
 
@@ -1674,11 +1676,16 @@ func _animate_sprite(t: float, awake: bool) -> void:
 	if glow != null:
 		glow.modulate = Color(1.0, 0.8, 0.7).lerp(Color(1.4, 0.7, 0.6), 0.5 * (phase - 1)) if awake else Color(0.7, 0.7, 0.7)
 
+## Zanurzenie w obrazie, między krokami fizyki. Z niego liczy się i głębokość modelu, i jego zwrot przodem do kamery (`vein_motion.gd`).
+func _seen_sink() -> float:
+	return SmoothPos.value(self, &"sink", _sink_vis, -0.2, 0.2)
+
 ## Zanurzona: obraz (i model 3D za nim) schodzi pod podłogę. Drżenia są w kościach modelu (`vein_motion.gd`).
 func _place_body() -> void:
+	var depth := view_depth(_seen_sink())
 	for l in _spr:
 		if l != null:
-			l.position = Vector2(0.0, view_depth(_sink_vis))
+			l.position = Vector2(0.0, depth)
 
 ## Żar paszczy, zapowiedzi ciosów, falę i wynurzenie rysuje widok 3D (vein_fx.gd).
 func _draw_overlay(_ov: Node2D) -> void:

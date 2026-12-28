@@ -16,6 +16,7 @@ const Vfx := preload("res://scripts/vfx.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const CleanJob := preload("res://scripts/clean_job.gd")
 const MountJob := preload("res://scripts/mount_job.gd")
@@ -236,6 +237,7 @@ func _on_shot(w: int) -> void:
 	_shot_strength = 0.65 if player.crouching else 1.0
 	if w == Weapons.CIEGNO6:
 		_bolts.shot(ctrl.fit_of(w))
+	player.snap_aim()
 	if player.c3d != null:
 		player.c3d.shot_fired()                                    # zwrot modelu kończy się w klatce strzału (ANIM_QUALITY_PLAN.md A3a)
 	if d.flash_size > 0.0:
@@ -281,7 +283,9 @@ func update(delta: float, tint: Color, facing: float, squash_y: float) -> void:
 		_draw_anim = 1.0
 	else:
 		_draw_anim = maxf(0.0, _draw_anim - delta / _draw.secs)
-	_motion.sample(player.w_action, player.w_action_clock, 0.0 if ctrl.is_owner() else delta)
+	# zegar właściciela odlicza krok fizyki, więc obraz dolicza mu czas od niego; zdalny sam idzie między paczkami
+	var own: bool = ctrl.is_owner()
+	_motion.sample(player.w_action, player.w_action_clock + Vector2(0.0, SmoothPos.ahead() if own else 0.0), 0.0 if own else delta)
 	_swing_t = _motion.phase if _motion.action.y == Motion.MELEE and _motion.phase < 1.0 else -1.0
 	_reload_t = _motion.phase if _motion.action.y == Motion.RELOAD else -1.0
 	_reload_variant = _motion.action.w
@@ -535,8 +539,9 @@ func _update_continuous(d: WeaponDef, delta: float) -> void:
 		flame_vmax = d.range_px * 2.1
 		flame_spread = d.arc_deg * 0.75
 	if firing and d.kind == WeaponDef.Kind.BEAM:
-		var tr: Dictionary = ctrl.beam_trace(d, player.aim_dir)        # ten sam ślad co obrażenia na serwerze
-		_beam_end = tr["end"] - global_position                 # względem tego węzła: u zdalnego gracza stoi on przy widocznej postaci (player.gd view_offset)
+		var aim: Vector2 = player.view_aim()
+		var tr: Dictionary = ctrl.beam_trace(d, aim, player.view_offset)        # ten sam ślad co obrażenia na serwerze, od widocznej lufy
+		_beam_end = tr["end"] - global_position                 # względem tego węzła: stoi on przy widocznej postaci (player.gd view_offset)
 		_beam_wall = bool(tr["wall"])
 		_beam_normal = tr["wall_normal"]
 		_beam_light.enabled = true
@@ -546,9 +551,9 @@ func _update_continuous(d: WeaponDef, delta: float) -> void:
 			_spark_t = 0.07
 			var parent: Node = player._fx_root()
 			if _beam_wall:
-				Vfx.sparks(parent, tr["end"], player.aim_dir)
+				Vfx.sparks(parent, tr["end"], aim)
 			elif not (tr["hits"] as Array).is_empty():
-				Vfx.burst(parent, tr["end"], d.tracer_color, 3, 20.0, 60.0, -player.aim_dir, 70.0, 100.0, 0.2, Vector2(1.0, 1.6), true)
+				Vfx.burst(parent, tr["end"], d.tracer_color, 3, 20.0, 60.0, -aim, 70.0, 100.0, 0.2, Vector2(1.0, 1.6), true)
 	else:
 		_beam_light.enabled = false
 
@@ -568,18 +573,22 @@ func _draw_fx() -> void:
 
 # ---------------------------------------------------------------- celownik (tylko lokalny człowiek)
 
+## Miejsce celownika w kadrze, który widać (kursor albo tor pocisku od widocznej postaci).
 func _aim_world() -> Vector2:
 	if player.aim_by_mouse:
 		return player.get_global_mouse_position()
-	var d := Weapons.def(player.weapon)
-	return ctrl.muzzle_pos(player.aim_dir, d) + player.aim_dir * CROSS_DIST       # na torze pocisku (wylot rozgrywki), nie od animowanej lufy
+	return _seen_muzzle(Weapons.def(player.weapon)) + player.view_aim() * CROSS_DIST       # na torze pocisku (wylot rozgrywki), nie od animowanej lufy
+
+## Wylot rozgrywki (poza nominalna) przy widocznej postaci.
+func _seen_muzzle(d: WeaponDef) -> Vector2:
+	return ctrl.muzzle_pos(player.view_aim(), d) + player.view_offset
 
 ## Środek celownika w świecie (px). Podrzut trzyma go na torze uniesionej lufy (tam poleci kula), a kursor zostaje — widać, ile ściągnąć w dół.
 func cross_world() -> Vector2:
 	var aim_w := _aim_world()
 	if player.aim_by_mouse and ctrl.climb > 0.05:
-		var mz: Vector2 = ctrl.muzzle_pos(player.aim_dir, Weapons.def(player.weapon))
-		return mz + player.aim_dir * mz.distance_to(aim_w)
+		var mz := _seen_muzzle(Weapons.def(player.weapon))
+		return mz + player.view_aim() * mz.distance_to(aim_w)
 	return aim_w
 
 ## Promień ramion celownika (px świata): prawdziwy stożek rozrzutu w odległości celownika od wylotu (`WeaponDef.cone_radius`),
@@ -592,8 +601,8 @@ func _draw_crosshair(d: WeaponDef) -> void:
 	var k := CROSS_SCALE
 	var cursor := _aim_world()
 	var aim_w := cross_world()
-	var at := aim_w - player.global_position
-	var r := spread_radius(d, ctrl.spread_extra(d), ctrl.muzzle_pos(player.aim_dir, d).distance_to(aim_w), k)
+	var at := aim_w - global_position                       # ten węzeł stoi przy widocznej postaci, a kadr 2D jedzie z nią
+	var r := spread_radius(d, ctrl.spread_extra(d), _seen_muzzle(d).distance_to(aim_w), k)
 	var w := maxf(1.0 * k, 0.8)            ## grubość linii nie schodzi poniżej ~1 px sprite'a
 	var col := Color(1, 1, 1, 0.85)
 	var mag: int = ctrl.mag_of(d.id)
@@ -607,7 +616,7 @@ func _draw_crosshair(d: WeaponDef) -> void:
 		_fx.draw_line(at + dir * r, at + dir * (r + 2.6 * k), col, w)
 	_fx.draw_circle(at, 0.7 * k, col)
 	if cursor.distance_to(aim_w) > 1.5 * k:
-		_fx.draw_circle(cursor - player.global_position, 0.6 * k, Color(col, col.a * 0.45))
+		_fx.draw_circle(cursor - global_position, 0.6 * k, Color(col, col.a * 0.45))
 	if ctrl.braced:
 		# oparcie: podpórka pod celownikiem (półka z dwiema nóżkami)
 		var by := r + 3.5 * k

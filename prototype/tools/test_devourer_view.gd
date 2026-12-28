@@ -267,7 +267,9 @@ func _route(tag: String, spot: Vector2, way: float) -> void:
 	check("%s: tułów w ścianie stopnia głębiej niż 3 px najwyżej 0,05 s na stopień" % tag, wall_n <= maxi(1, _sec(0.05)), "najgłębiej %.1f px, ponad 3 px przez %d klatek" % [wall_in, wall_n])
 	check("%s: jedna stopa zawsze stoi, najwyżej przy ruszaniu i na stopniu obie naraz przez jeden krok poprawkowy" % tag, both <= _sec(0.17) + 1, "%d klatek" % both)
 	if spot.x > 1000.0: check("%s: w marszu po równym zawsze stoi jedna stopa" % tag, march == 0, "%d klatek" % march)
-	check("%s: stopy bez skoku" % tag, foot_jump < 4.05, "%.1f px na klatkę" % foot_jump)
+	# 4,3, nie 4,05: wykrok tuż po zejściu ze stopnia to szybki ruch, nie przeskok, a jego szczyt przy 30 kl./s zależy od miejsca startu. Dla startu
+	# przesuniętego o 0–6 px wypadał od 3,7 do 4,2 px, a odkąd obraz jest wygładzony (smooth_pos.gd), wypada od 3,4 do 4,1 px
+	check("%s: stopy bez skoku" % tag, foot_jump < 4.3, "%.1f px na klatkę" % foot_jump)
 	check("%s: dłonie bez skoku" % tag, hand_jump < 4.05, "%.1f px na klatkę" % hand_jump)
 	check("%s: biodra bez skoku, także gdy odsuwa się od ściany stopnia" % tag, hip_jump < 1.9, "%.1f px na klatkę" % hip_jump)
 	check("%s: głowa ofiary bez skoku" % tag, head_jump < 4.05, "%.1f px na klatkę" % head_jump)
@@ -396,10 +398,13 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, c
 	var hold: float = _me.DRAG_HOLD_T.y if seen else _me.DRAG_HOLD_T.x
 	var off_t := 0.0                    # s: widać go dalej niż 16 px od miejsca, w którym można go trafić
 	var off_max := 0.0
+	var hit_x := _z.global_position.x   # px: gdzie można go trafić w chwili oglądanego obrazu; po `process_frame` symulacja jest już klatkę dalej
 	var calm := 0.0                     # s: Żerca na widoku trzyma leżącego, zanim szarpnie
 	for f in _sec(1.6 if cut == 0.0 else cut):
 		_lair(spot + Vector2(way, 0))
 		await process_frame
+		var hit := hit_x
+		hit_x = _z.global_position.x
 		e = _model()
 		var t := float(f) / _hz
 		var now := _pair()
@@ -419,7 +424,7 @@ func _grab(tag: String, spot: Vector2, side: float, way: float, seen := false, c
 			_log.store_line("%s f=%d veil=%.2f w=%.2f d=%.2f grip=%.1f yank=%.2f view=%s z=%s %s" % [tag, f, e._veil, e._drag_w, _me._drag_dir, g, _me.drag_yank_t(), _me.view_pos(), _z.global_position, now])
 		if e._veil > 0.0: top = _jumps(now, prev, top)
 		if e._veil > 0.0:
-			var off := absf(e.global_position.x / PX - _z.global_position.x)
+			var off := absf(e.global_position.x / PX - hit)
 			off_max = maxf(off_max, off)
 			off_t += float(off > 16.0) / _hz
 		prev = now

@@ -1261,6 +1261,7 @@ func _spawn_projectiles(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, 
 	for dd in Weapons.pellet_dirs(d, dir, seed, extra):
 		var p := Projectile.new()
 		p.launch(d.id, muzzle, dd, shooter, auth, lag, d.build)
+		p.body_at = player.global_position
 		p.grip = grip
 		p.target_name = tgt
 		p.shadow = auth and lag > 0.0
@@ -1443,8 +1444,9 @@ func _physics_process(delta: float) -> void:
 
 ## Ślad wiązki (LR-7) od wylotu lufy — jeden dla obrażeń (serwer) i obrazu (weapon_view.gd), więc promień kończy się tam,
 ## gdzie naprawdę rani. Wcześniej serwer liczył go od środka tułowia, a obraz od animowanej lufy modelu.
-func beam_trace(d: WeaponDef, dir: Vector2) -> Dictionary:
-	return Combat.trace(player.get_world_2d().direct_space_state, muzzle_pos(dir, d), dir, d.range_px, int(d.pierce), 0.0, [player.get_rid()])
+## `seen`: przesunięcie widocznej postaci (`view_offset`), tylko dla obrazu.
+func beam_trace(d: WeaponDef, dir: Vector2, seen := Vector2.ZERO) -> Dictionary:
+	return Combat.trace(player.get_world_2d().direct_space_state, muzzle_pos(dir, d) + seen, dir, d.range_px, int(d.pierce), 0.0, [player.get_rid()])
 
 ## Koniec płomienia (albo mur, w który uderza) rzutowany w dół na podłogę — tam zostaje ogień.
 func _drop_fire_patch(d: WeaponDef, space: PhysicsDirectSpaceState2D, origin: Vector2, dir: Vector2) -> void:

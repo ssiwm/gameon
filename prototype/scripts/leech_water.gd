@@ -7,6 +7,7 @@ extends Node3D
 ##  - mokry ślad na brzegach po fali, woda wylewająca się na brzeg, gdy uderzy tam drugi punkt zasadzki, i korona wody przy wynurzeniu.
 ## Stan przychodzi z `leech.gd` (`fx_state`, `surge_level`), węzeł prowadzi `view3d.gd` (`_sync_leech_fx`).
 
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const PX := 1.8 / 22.0                   ## m na piksel świata (jak Level3D.PX)
@@ -905,7 +906,7 @@ func _flares(px0: float, px1: float, top: float) -> PackedVector4Array:
 		var n := all[j] as Node2D
 		if n == null or n.is_queued_for_deletion():
 			continue
-		var pos := n.global_position
+		var pos := SmoothPos.of(n)
 		var h := (top - pos.y) * PX
 		var over := maxf(h - top_at(pos.x), 0.0)           # nad taflą fali liczy się od niej: na dnie pod nią świeci z głębi
 		if pos.x < px0 or pos.x > px1 or h < -1.0 or over > FLARE_H:

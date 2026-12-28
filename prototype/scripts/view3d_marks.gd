@@ -10,6 +10,7 @@ const Decal3D := preload("res://scripts/decal3d.gd")
 const Shell3D := preload("res://scripts/shell3d.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const Front3D := preload("res://scripts/front3d.gd")
 
 var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe części
@@ -535,8 +536,11 @@ func _sync_casings() -> void:
 			continue
 		var b := cs[0] as RigidBody2D
 		var mi := cs[1] as Node3D
-		mi.position = Level3D.px_to_m(b.global_position) + Vector3(0.0, -float(mi.get_meta("drop", 0.0)) - _sink_step(mi, b), 0.35 + float(cs[2]) * 0.3)
-		mi.rotation = Vector3(float(cs[2]), 0.0, -b.global_rotation + (float(cs[3]) if cs.size() > 3 else PI * 0.5))       # łuska: walec wzdłuż osi łuski 2D; szczątek: płasko
+		var lies := b.sleeping                                     # leżące (dziesiątki łusek) już się nie ruszają
+		var at := b.global_position if lies else SmoothPos.of(b)
+		var turn := b.global_rotation if lies else SmoothPos.angle(b)
+		mi.position = Level3D.px_to_m(at) + Vector3(0.0, -float(mi.get_meta("drop", 0.0)) - _sink_step(mi, b), 0.35 + float(cs[2]) * 0.3)
+		mi.rotation = Vector3(float(cs[2]), 0.0, -turn + (float(cs[3]) if cs.size() > 3 else PI * 0.5))       # łuska: walec wzdłuż osi łuski 2D; szczątek: płasko
 		if cs.size() > 5 and float(mi.get_meta("sink", 0.0)) > 0.0:
 			if not mi.visible:                                 # bryła utonęła w basenie Pijawki: znika, a nie wraca jako gruz na tafli
 				mi.queue_free()

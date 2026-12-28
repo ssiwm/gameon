@@ -12,6 +12,7 @@ extends SceneTree
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Nav := preload("res://scripts/nav.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const MOVES := [Climb.Move.MANTLE, Climb.Move.THROUGH, Climb.Move.LEAP, Climb.Move.LOWER]
 const EDGE_OFF := 2.0                  ## px: tyle ciało klienta (droga z migawek co 50 ms) może zejść z toru planu
 const SWING_AGE := 0.1                 ## s: zamach u hosta zaczął się tyle przed wysłaniem paczki
@@ -239,7 +240,7 @@ func _watch_edges(st: Node2D, level: Node) -> void:
 		if u < float(r["u1"]) - 0.0001:
 			r["back"] = int(r["back"]) + 1
 		r["u1"] = u
-		r["off"] = maxf(float(r["off"]), st.global_position.distance_to(e.at(u)))
+		r["off"] = maxf(float(r["off"]), SmoothPos.of(st).distance_to(e.at(u)))      # postęp z `view_info` leży między krokami fizyki, więc ciało też
 		return false)
 	_check(ended, "klient widzi krawędzie: %s" % ", ".join(PackedStringArray(seen.keys().map(func(m: int) -> String: return Climb.MOVE_NAMES[m]))))
 	for m: int in seen:

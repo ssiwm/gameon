@@ -16,6 +16,7 @@ const RangeView := preload("res://scripts/range3d/range_view.gd")
 const WeaponDef := preload("res://scripts/weapon_def.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 
 const SENS := 0.0022                  ## rad na piksel ruchu myszy
 const PAD_SENS := 2.4                 ## rad/s przy wychyleniu drążka do końca
@@ -318,8 +319,10 @@ func _tick_locker_parts() -> void:
 	elif Input.is_action_just_pressed("menu_accept"):
 		locker_try()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var want := not _blocked()
+	if want:
+		_stick_look(delta)
 	if DisplayServer.get_name() != "headless":
 		var cap := Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
 		if want and not cap:
@@ -334,6 +337,12 @@ func _input(event: InputEvent) -> void:
 ## Ruch myszy o `rel` pikseli: czułość i odwrócona oś Y z ustawień (menu pauzy → FIRST PERSON).
 func mouse_look(rel: Vector2) -> void:
 	look(-rel.x * SENS * Settings.fp_sens(), -rel.y * SENS * Settings.fp_sens() * _y_sign())
+
+## Drążek obraca widok co klatkę, jak mysz. W kroku fizyki (do 1.7.1117) cały obraz obracał się najwyżej 60 razy na sekundę, po 2,3° naraz.
+func _stick_look(delta: float) -> void:
+	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	if stick.length() > 0.0:
+		look(-stick.x * PAD_SENS * Settings.fp_sens() * delta, -stick.y * PAD_SENS * Settings.fp_sens() * _y_sign() * delta)
 
 ## Odwrócona oś Y z ustawień (Settings.fp_invert_y): ruch w górę pochyla w dół.
 func _y_sign() -> float:
@@ -360,9 +369,6 @@ func tick(delta: float) -> void:
 	if Input.is_action_just_pressed("range_locker") and Engine.get_physics_frames() != _enter_frame:
 		toggle_locker()
 		return
-	var stick := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
-	if stick.length() > 0.0:
-		look(-stick.x * PAD_SENS * Settings.fp_sens() * delta, -stick.y * PAD_SENS * Settings.fp_sens() * _y_sign() * delta)
 	if Input.is_action_just_pressed("move_left"):
 		_reset_brace()
 		station = maxi(0, station - 1)
@@ -387,17 +393,22 @@ func tick(delta: float) -> void:
 	if Input.is_action_just_pressed("interact") and Engine.get_physics_frames() != _enter_frame:   # [E] wejścia przy drzwiach nie wychodzi od razu
 		leave.call_deferred()
 
-## Oko w świecie strzelnicy (m).
+## Oko w świecie strzelnicy (m). Przejście i przyklęk idą krokiem fizyki, więc obraz stoi między krokami (smooth_pos.gd), a strzał dostaje surowe miejsce.
 func eye() -> Vector3:
-	return Vector3(x, lerpf(RangeSim.EYE_STAND, RangeSim.EYE_BRACE, brace_t), RangeSim.EYE_Z)
+	var low := SmoothPos.value(self, &"brace", brace_t, -0.2, 0.2)
+	return Vector3(SmoothPos.value(self, &"x", x, -0.1, 0.1), lerpf(RangeSim.EYE_STAND, RangeSim.EYE_BRACE, low), RangeSim.EYE_Z)
+
+## Postęp przyrządów (`ads_t`) w obrazie.
+func ads_view() -> float:
+	return SmoothPos.value(self, &"ads", ads_t, -0.2, 0.2)
 
 ## Uniesienie lufy od podrzutu (rad) — kamera i linia strzału idą razem z nim.
 func climb_rad() -> float:
 	return deg_to_rad(float(player.weapons.climb))
 
-## Kierunek patrzenia (−z bazy) z bieżącym podrzutem — kamera.
+## Kierunek patrzenia (−z bazy) z bieżącym podrzutem — kamera. Podrzut opada płynnie, a w górę skacze od razu, razem ze strzałem.
 func view_basis() -> Basis:
-	return Basis.from_euler(Vector3(pitch + climb_rad(), yaw, 0.0), EULER_ORDER_YXZ)
+	return Basis.from_euler(Vector3(pitch + SmoothPos.value(self, &"climb", climb_rad(), -0.1, 0.0), yaw, 0.0), EULER_ORDER_YXZ)
 
 ## Kierunek strzału: podrzut sprzed tego strzału.
 func shot_basis() -> Basis:

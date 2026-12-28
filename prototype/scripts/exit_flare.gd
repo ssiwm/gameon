@@ -152,6 +152,10 @@ func _exit_tree() -> void:
 
 # ---------------------------------------------------------------- rysowanie
 
+## Miejsce kropki nad głową, tam gdzie gracza widać (player.gd `view_pos`): surowa pozycja skacze co krok fizyki, a u kolegi co paczkę z sieci.
+func _over_head(p: Node2D) -> Vector2:
+	return to_local(p.call("view_pos")) + Vector2(0.0, -36.0)
+
 ## Znaczniki interfejsu: kropki nad głowami graczy, których brakuje w strefie. Flara, płomień, słup światła, dym i pierścień postępu
 ## są w scenie 3D (view3d.gd: _sync_fires).
 func _draw() -> void:
@@ -168,7 +172,7 @@ func _draw() -> void:
 		for p in humans:
 			if not p.dead and _inside(p):
 				continue
-			var head: Vector2 = to_local(p.global_position) + Vector2(0.0, -36.0)
+			var head := _over_head(p)
 			var pc: Color = Color(1.0, 0.35, 0.3) if p.dead else p.call("_body_color")
 			var pulse := 0.65 + 0.35 * sin(_t * 6.0)
 			draw_circle(head, 2.8, Color(pc, 0.18 * pulse))

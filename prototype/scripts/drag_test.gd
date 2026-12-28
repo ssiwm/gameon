@@ -12,6 +12,7 @@ extends "res://scripts/stalker_test.gd"
 
 const ENEMY_SCENE := preload("res://scenes/enemy.tscn")
 const Defs := preload("res://scripts/enemy_defs.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 
 func check(label: String, ok: bool) -> void:
 	total += 1
@@ -88,8 +89,8 @@ func _drag(ground: Dictionary) -> void:
 		t += fdt
 		var v: Vector2 = player.view_pos()
 		if t > 0.8:
-			var zb := z.get_node("Body") as Node2D                     # widoczna pozycja Żercy (model 3D stoi tam)
-			var gap := (zb.global_position.x - v.x) * signf(z._facing)
+			var zb := z.get_node("Body") as Node2D                     # model 3D Żercy stoi tam, gdzie go widać: między krokami fizyki
+			var gap := (SmoothPos.of(zb).x - v.x) * signf(z._facing)
 			gap_min = minf(gap_min, gap)
 			gap_max = maxf(gap_max, gap)
 			face_ok = face_ok and player.drag_face() == signf(z._facing)

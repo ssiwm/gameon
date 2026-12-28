@@ -662,6 +662,15 @@ jobs:
           godot --headless --fixed-fps 60 --path prototype -s tools/test_flash_light.gd -- --host --nobot --mission=z1_m2 --view3dheadless --port=24927 --autoquit=300 2>&1 | tee flash_light.log
           grep -a "^\[FLASH-LIGHT\] PASS$" flash_light.log
           ! grep -a "SCRIPT ERROR" flash_light.log
+      - name: Płynny obraz przy 60, 75 i 144 klatkach — postać, kamera, wróg, skrzynia, drezyna; symulacja bez zmian (test_smooth_motion.gd)
+        run: |
+          set -o pipefail
+          for f in 60 75 144; do
+            godot --headless --fixed-fps $f --path prototype -s tools/test_smooth_motion.gd -- --host --nobot --mission=z1_m2 --view3dheadless --char3d --char3dheadless --port=24943 2>&1 | tee smooth_motion$f.log
+            grep -a "^\[SMOOTH-MOTION\] PASS$" smooth_motion$f.log
+            if grep -a "SCRIPT ERROR" smooth_motion$f.log; then exit 1; fi
+          done
+          test "$(grep -ah "symulacja:" smooth_motion60.log smooth_motion75.log smooth_motion144.log | sort -u | wc -l)" = 1
       - name: Poślizg stóp w pętlach kroku (test_foot_slip.gd)
         run: |
           godot --headless --path prototype -s tools/test_foot_slip.gd 2>&1 | tee foot_slip.log

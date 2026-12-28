@@ -48,6 +48,7 @@ const ResultScreen := preload("res://scripts/result_screen.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const MimicDecoy := preload("res://scripts/mimic_decoy.gd")
 const GaitSpeed := preload("res://scripts/gait_speed.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const ShadowCasts := preload("res://scripts/shadow_casts.gd")
@@ -475,6 +476,7 @@ var _item_tuned := {}                    ## nazwy modeli z już dostrojonymi mat
 var _item_scenes := {}                   ## nazwa przedmiotu → PackedScene modelu 3D albo null
 var _item_pending := {}                  ## nazwa przedmiotu → ścieżka: model wczytuje się w tle (`_item_ready`)
 var _items := {}                         ## id sprite'a przedmiotu HD → [Sprite2D, MeshInstance3D, materiał, z, ukryte węzły 2D]
+var _item_hosts := {}                    ## id sprite'a → znajdźka, flara albo drezyna, z którą ten przedmiot się rusza (reszta stoi w miejscu)
 var _cache_piles := {}                   ## id sprite'a skrzyni z mapy → klucze broni, z których zbudowano jej stertę (_build_cache_pile)
 var _scan_t := 0.0
 const SPAWN_BURST := 1.5                ## s po budowie mapy: jej wrogowie powstają od razu, bez limitu na klatkę
@@ -728,6 +730,7 @@ func release() -> void:
 			if is_instance_valid(hid[k]):
 				(hid[k] as CanvasItem).visible = true
 	_items.clear()
+	_item_hosts.clear()
 	for p in _rigs.keys():
 		_release_rig(p)
 	_rigs.clear()
@@ -1080,7 +1083,7 @@ func _sync_camera() -> void:
 		_fp_last = _fp_player
 		_fp_item = _fp_player.weapons.inspect_item
 	if fe > 0.0 and _fp_last != null and is_instance_valid(_fp_last):
-		var eye := Level3D.px_to_m(_fp_last.global_position) + Vector3(0.0, FP_EYE_M, FP_Z)
+		var eye := Level3D.px_to_m(_vis_pos(_fp_last)) + Vector3(0.0, FP_EYE_M, FP_Z)
 		if _fp_item != null and is_instance_valid(_fp_item) and _fp_item.has_meta("cab_x"):
 			# gablota: kamera na wprost gabloty, na wysokości jej środka — cała gablota w kadrze (jak na zdjęciach-wzorach)
 			eye = Level3D.px_to_m(Vector2(float(_fp_item.get_meta("cab_x")), (_fp_item as Node2D).global_position.y + 2.0)) + Vector3(0.0, CAB_H * 0.52, FP_Z)
@@ -1949,7 +1952,7 @@ func _front_tick(delta: float) -> void:
 		if d is Dictionary and (d as Dictionary).has("size"):
 			sz = (d as Dictionary)["size"]
 			sz.y = maxf(sz.y, float((d as Dictionary).get("hurt_h", 0.0)))
-		var g3 := n2.global_position
+		var g3 := SmoothPos.of(n2)
 		now[n2.get_instance_id()] = Vector4(g3.x * PX, -(g3.y - sz.y * 0.5) * PX, sz.x * 0.5 * PX + Front3D.ENEMY_PAD, sz.y * 0.5 * PX + Front3D.ENEMY_PAD)
 	var step := delta / Front3D.FADE_T
 	for id in now.keys():
@@ -2350,7 +2353,7 @@ func _sync_rigs() -> void:
 			if (not is_nan(float(p.deck_dx(hc))) if p.has_method("deck_dx") else hc.aboard(p)):   # zdalny gracz: według właściciela (player.gd `ride_dx`)
 				want_lift = TRACK_ZC
 		rig["lift"] = lerpf(float(rig.get("lift", 0.0)), want_lift, 0.25)
-		var vis := _vis_pos(p)                     # zdalny gracz: pozycja wygładzona między paczkami sieci (player.gd view_pos)
+		var vis := _vis_pos(p)                     # między krokami fizyki, a zdalny gracz — z bufora paczek (player.gd `view_pos`)
 		rig["wade"] = _wade_step(float(rig.get("wade", 0.0)), vis)
 		var w_cur := float(rig.get("wade_wet", 0.0))
 		var w_want := clampf(float(rig["wade"]) / 0.16, 0.0, 1.0)
@@ -2788,7 +2791,9 @@ func _sync_enemies(delta: float) -> void:
 		var st: Dictionary = _estate.get(id, {"alive": true, "wind": false, "py": NAN, "vy": 0.0})
 		st["off_dt"] = 0.0
 		var info: Dictionary = src.call("view_info")                          # kontrakt widoku (enemy.gd: view_info) — wszystkie rodzaje z modelem go mają
-		var pos := Level3D.px_to_m(body.global_position if body != null else src.global_position)      # po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
+		pose_ahead(info, NoiseMgr.is_server())
+		var seen := _vis_enemy(src, body)                                      # px: gdzie go widać (między krokami fizyki); po `view_info`: Ćma u klienta wraca w nim po restarcie do gniazda
+		var pos := Level3D.px_to_m(seen)
 		if info.has("outfit_model") and bool(info["alive"]) and String(info["outfit_model"]) != String(e.get_meta("outfit", "")):
 			e.queue_free()                                                     # Mimik zmienił przebranie (co-op ↔ solo, M9; dołączający przed pierwszą paczką): model od nowa w tym stroju
 			_enemies.erase(id)
@@ -2905,7 +2910,7 @@ func _sync_enemies(delta: float) -> void:
 		var sp_v2 = float(st.get("vx", 0.0))
 		var moth := kd == "cma"                                        # rój to dziesiątki modeli: bez brodzenia, kroków i podpór stóp, których nie ma
 		var wades: bool = not moth and kd != "nest" and kd != "vein" and kd != "leech"
-		st["wade"] = _wade_step(float(st.get("wade", 0.0)), src.global_position) if wades else 0.0
+		st["wade"] = _wade_step(float(st.get("wade", 0.0)), seen) if wades else 0.0
 		if kd == "stalker":
 			e.set("climb_sink", float(st["wade"]))
 		# kontakt z graczem (`clash_gap`, enemy_mole.gd): modele wrogów stoją 0,3 m przed płaszczyzną gry i z bliska łapa mijała nogę gracza.
@@ -2916,12 +2921,12 @@ func _sync_enemies(delta: float) -> void:
 			var run := signf(pos.x - e.position.x)
 			st["cz"] = e.call("lane_step", info, pos.x, _lane_ground(src.global_position, run), bool(info.get("arcing", false)) and _post_near(src.global_position))
 			if alive and on_screen and float(st["cz"]) > ENEMY_Z:
-				_front_lane.append(Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z))
+				_front_lane.append(Vector3(seen.x, seen.y, float(st["cz"]) - ENEMY_Z))
 		elif kd == "nest":
 			if not st.has("cz"):
 				st["cz"] = nest_z(src, get_tree().get_nodes_in_group("boss"))
 			if float(st["cz"]) > ENEMY_Z and (alive or float(e.get("_dead_t")) < NEST_FRONT_S):
-				_front_nest = Vector3(src.global_position.x, src.global_position.y, float(st["cz"]) - ENEMY_Z)
+				_front_nest = Vector3(seen.x, seen.y, float(st["cz"]) - ENEMY_Z)
 		else:
 			st["cz"] = lerpf(float(st.get("cz", ENEMY_Z)), clash_z(float(info.get("clash_gap", INF))), 1.0 - exp(-10.0 * enemy_dt))
 		var desired := pos + Vector3(0.0, -float(st["wade"]) - float(e.call("death_drop")), float(st["cz"]))     # brodzenie: tafla (warstwa świata) sama zakrywa zanurzone nogi; zwłoki spadają
@@ -2939,7 +2944,7 @@ func _sync_enemies(delta: float) -> void:
 		else:
 			e.position = desired
 		if wades and on_screen:
-			_splash_update(e, src.global_position, sp_v2, LAYER_WORLD, float(st["wade"]))
+			_splash_update(e, seen, sp_v2, LAYER_WORLD, float(st["wade"]))
 		var sf := body.sprite_frames
 		var anim: StringName = info.get("anim", body.animation)      # rodzaj może podać stan, którego arkusz 2D nie ma (szarża Ślepca: „run”)
 		var nfr := sf.get_frame_count(anim) if sf != null and sf.has_animation(anim) else 1
@@ -2952,13 +2957,12 @@ func _sync_enemies(delta: float) -> void:
 		if info.has("skin"):                                              # Pijawka: zakrwawienie skóry od fazy zostaje przy trafieniu, w zapowiedzi i po śmierci
 			md = Color(info["skin"] as Color, md.a)
 		# prędkość pionowa z przesunięcia (u klientów węzeł wroga ma tylko pozycję): skok / spadanie → poza lotu w modelu 3D
-		var ypx := body.global_position.y if body != null else src.global_position.y
+		var ypx := seen.y
 		var vy_now := 0.0
 		if not is_nan(float(st["py"])) and enemy_dt > 0.0 and enemy_dt < 0.1:
 			vy_now = (ypx - float(st["py"])) / enemy_dt
 		st["py"] = ypx
-		var xpx := body.global_position.x if body != null else src.global_position.x
-		var vx_now := 0.0 if moth else GaitSpeed.update(st, xpx, enemy_dt)      # z drogi między krokami symulacji, nie z jednej klatki obrazu (gait_speed.gd)
+		var vx_now := 0.0 if moth else GaitSpeed.update(st, seen.x, enemy_dt)      # z drogi, którą widać: stopy trzymają się gruntu pod modelem (gait_speed.gd)
 		st["vx"] = lerpf(float(st.get("vx", 0.0)), vx_now, 0.5)
 		st["vy"] = lerpf(float(st["vy"]), vy_now, 0.45)
 		_estate[id] = st
@@ -3175,6 +3179,18 @@ func wall_surface(at: Vector2, air: float) -> String:
 ## Deski pod `feet` (px): pazury na drewnie brzmią inaczej niż na betonie (`EnemyFx.climb`).
 func _wood_at(feet: Vector2) -> bool:
 	return _level != null and _level.has_method("surface_at") and String(_level.call("surface_at", feet)) == "wood"
+
+## Zegary pozy wroga odlicza krok fizyki, więc obraz dolicza im czas od niego (smooth_pos.gd `ahead`). Tutaj, a nie w `view_info`: z tego opisu serwer
+## układa też stan dla klientów i dołączającego (enemy.gd `_state`, director.gd `roamer_state`). Wyjście Łupacza ze skały i powrót po ciosie klient
+## odlicza sam co klatkę (enemy_mole.gd `present`).
+static func pose_ahead(info: Dictionary, server: bool) -> void:
+	var s := SmoothPos.ahead()
+	if info.has("windup_remaining"):
+		info["windup_remaining"] = maxf(float(info["windup_remaining"]) - s, 0.0)
+	if server and info.has("burrow_time"):
+		info["burrow_time"] = minf(float(info["burrow_time"]) + s, EnemyDefs.Mole.ENTRY_SECONDS)
+	if server and info.has("swipe_recovery"):
+		info["swipe_recovery"] = maxf(float(info["swipe_recovery"]) - s, 0.0)
 
 ## Czy w tej klatce zaczął się cios: rosnący licznik `attack_seq`, a bez niego koniec zapowiedzi. Rzeźnik (`cleave`), którego model powstał już po
 ## ciosie, nie odgrywa go od nowa (licznika nie ma jeszcze w `st`): bez tego ostrze biło w grunt drugi raz. Tak samo cios z dala (`near`): bez pozy
@@ -3453,12 +3469,14 @@ func _sync_reeds(delta: float) -> void:
 			var b := n as Node2D
 			if b == null or grp == "players" and not b.is_visible_in_tree() or absf(b.global_position.x * PX - cam_x) > 34.0 or b.get("dead") == true:
 				continue
+			var fz := 0.0 if grp == "players" else 0.3
+			var id := b.get_instance_id()
+			if grp == "enemies" and not _reed_push.has(id) and not in_reeds(_reed_cells, Level3D.px_to_m(b.global_position), fz):
+				continue                                     # prawie wszyscy: z dala od trzciny nie ma po co liczyć, gdzie ich widać
 			var feet := Level3D.px_to_m(_vis_pos(b))
 			if absf(feet.x - cam_x) > 30.0:
 				continue
-			var fz := 0.0 if grp == "players" else 0.3
 			var inside := in_reeds(_reed_cells, feet, fz)
-			var id := b.get_instance_id()
 			if not inside and not _reed_push.has(id):
 				continue                                     # nie dotyka trzciny i nie dotykał: nic do wygaszenia
 			seen[id] = true
@@ -3584,7 +3602,7 @@ func _sync_wakes() -> void:
 			var b := n as Node2D
 			if b == null or grp == "players" and not b.is_visible_in_tree() or absf(b.global_position.x * PX - cam_x) > WAKE_NEAR + 4.0:
 				continue
-			var feet := _vis_pos(b)
+			var feet := _vis_pos(b) if grp == "players" else b.global_position      # krąg zostaje tam, gdzie powstał; u zdalnego gracza to miejsce, w którym go widać
 			var x := Level3D.px_to_m(feet).x
 			if absf(x - cam_x) > WAKE_NEAR or not _leaves_tracks(b):
 				continue
@@ -3710,10 +3728,34 @@ func _drag_feet(src: Node) -> Array:
 		return out
 	return []
 
-## Widoczna pozycja postaci (px): u zdalnego gracza wygładzona z bufora stanów (`player.gd` `view_pos()`), inaczej pozycja z symulacji.
-## Tylko do rysowania — rozgrywka zostaje przy `global_position`.
+## Widoczna pozycja węzła 2D (px) w tej klatce. Gracz i udawany gracz mają własną (`view_pos`: zdalny z bufora stanów, ciągnięty przy Żercy),
+## pocisk też (`vis_pos`), reszta stoi między dwoma ostatnimi krokami fizyki (smooth_pos.gd). Tylko do rysowania rzeczy w ruchu: rozgrywka,
+## zasięgi, progi odległości i dźwięki zostają przy `global_position`.
 static func _vis_pos(n: Node2D) -> Vector2:
-	return n.call("view_pos") if n.has_method("view_pos") else n.global_position
+	if n.has_method("view_pos"):
+		return n.call("view_pos")
+	return n.call("vis_pos") if n.has_method("vis_pos") else SmoothPos.of(n)
+
+## To samo dla wroga: płynna droga węzła i przesunięcie samego obrazu (`Body` stoi w stopach, tylko Pijawka dopływa nim po puszczeniu ofiary).
+static func _vis_enemy(src: Node2D, body: Node2D) -> Vector2:
+	return SmoothPos.of(src) + (body.global_position - src.global_position if body != null else Vector2.ZERO)
+
+## O ile obraz węzła odstaje w tej klatce od symulacji (px). O tyle samo przesuwa się to, co stoi względem niego: światło, znacznik broni, płomień.
+static func _vis_shift(n: Node2D) -> Vector2:
+	return _vis_pos(n) - n.global_position
+
+## Grupy rzeczy, które rusza krok fizyki i które wożą światła albo modele przedmiotów.
+const MOVERS: Array[StringName] = [&"enemies", &"pickups", &"flares", &"handcar", &"projectiles", &"grenades", &"acid"]
+
+## Rzecz z MOVERS, z którą jedzie `n` (ona sama albo najbliższy przodek). Null: `n` stoi w miejscu albo idzie za graczem, a to, co gracz ma przy
+## sobie, player.gd przesuwa razem z nim (`view_offset`; tak samo udawany gracz).
+static func _mover_of(n: Node) -> Node2D:
+	while n != null and not n.has_method("view_pos"):
+		for g in MOVERS:
+			if n.is_in_group(g):
+				return n as Node2D
+		n = n.get_parent()
+	return null
 
 func _wade_step(cur: float, feet_px: Vector2) -> float:
 	var want := Wetland3D.wade_at(_wade, feet_px)
@@ -3888,8 +3930,9 @@ func _make_proj(n: Node2D) -> void:
 	_world.add_child(root)
 	n.self_modulate = Color(1, 1, 1, 0)
 	# strzał gracza brodzącego w cieczy: jego model (i lufa) stoi niżej niż w symulacji; na stopniu i przy krawędzi model stoi na gruncie obok
-	# stóp ciała 2D (char3d.gd `ground_m`, `ground_x_m`); model zdalnego gracza stoi tam, gdzie go widać (`_vis_pos`, kilka px za pozycją
-	# z ostatniej paczki) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca na prawdziwy tor (trafienia liczy serwer z toru symulacji)
+	# stóp ciała 2D (char3d.gd `ground_m`, `ground_x_m`); model stoi tam, gdzie go widać (`_vis_pos`: zdalny kilka px za pozycją z ostatniej paczki,
+	# własny do kroku fizyki od miejsca, z którego padł strzał, `body_at`) — smuga wychodzi z widocznej lufy i na pierwszych metrach lotu wraca
+	# na prawdziwy tor (trafienia liczy serwer z toru symulacji)
 	var drop := 0.0
 	var stand := Vector3.ZERO
 	var vis_off := Vector2.ZERO
@@ -3897,7 +3940,8 @@ func _make_proj(n: Node2D) -> void:
 		if not is_instance_valid(p) or int(p.get("player_id")) != int(n.get("shooter_id")) or (p as Node2D).global_position.distance_to(n.get("origin")) >= 40.0:
 			continue
 		drop = float(_rigs[p].get("wade", 0.0))
-		vis_off = _vis_pos(p) - (p as Node2D).global_position
+		var from: Vector2 = n.get("body_at")
+		vis_off = _vis_pos(p) - (from if from.is_finite() else (p as Node2D).global_position)
 		var c3 = p.get("c3d")
 		stand = Vector3(float(c3.ground_x_m), float(c3.ground_m), 0.0) if c3 != null else Vector3.ZERO
 	_proj[n.get_instance_id()] = [n, root, Level3D.px_to_m(vis_off) + stand + Vector3(0.0, -drop, 0.0)]
@@ -3945,7 +3989,7 @@ func _sync_projectiles() -> void:
 			continue
 		var s2 := src as Node2D
 		# pozycja między krokami fizyki (projectile.gd `vis_pos`): przy obrazie szybszym niż 60 Hz pocisk nie skacze co krok
-		var at2: Vector2 = s2.call("vis_pos") if s2.has_method("vis_pos") else s2.global_position
+		var at2 := _vis_pos(s2)
 		var off := _shot_off(s2, pr[2], at2)
 		if px.has_meta("trace"):
 			var tr: Array = px.get_meta("trace")
@@ -5023,7 +5067,7 @@ func _sync_guns() -> void:
 		var pv := g[1] as Node3D
 		pv.visible = sp.is_visible_in_tree()
 		if not bool(g[4]):
-			pv.position = Level3D.px_to_m(sp.global_position) + Vector3(0.0, 0.0, float(g[3]))
+			pv.position = Level3D.px_to_m(sp.global_position + _vis_shift(g[0] as Node2D)) + Vector3(0.0, 0.0, float(g[3]))
 			continue
 		var in_cab := (g[0] as Node).has_meta("cabinet")         # broń w gablocie świeci LED-ami gabloty (stojaki z lampą usunięte — D12)
 		if _geo_key != "" and (_rack_probe == null or not is_instance_valid(_rack_probe)):
@@ -5966,7 +6010,7 @@ func _sync_fires() -> void:
 			var pv = src.get("_pv")
 			if pv != null and is_instance_valid(pv):
 				tip = src.global_transform * ((pv as Node2D).position + Vector2(0.0, -ItemsHd.body_wp("flare").y * 0.25).rotated((pv as Node2D).rotation))
-			fire.position = Level3D.px_to_m(tip) + Vector3(0.0, 0.0, -0.2)
+			fire.position = Level3D.px_to_m(tip + _vis_shift(src)) + Vector3(0.0, 0.0, -0.2)
 			# model tuby (z `_sync_items`) ma inne proporcje niż sprite — płomień siedzi na czubku modelu, nie w punkcie wyliczonym ze sprite'a
 			if pv != null and is_instance_valid(pv):
 				for ch in (pv as Node).get_children():
@@ -6196,7 +6240,7 @@ func _sync_weapon_fx() -> void:
 		var gun := rig["gun"] as Node3D
 		var dead := bool(p.get("dead"))
 		var muzzle: Vector3 = gun.global_transform * (c3._gun_info["muzzle"] as Vector3)
-		var aim2: Vector2 = p.get("aim_dir")
+		var aim2: Vector2 = p.call("view_aim") if p.has_method("view_aim") else p.get("aim_dir")      # jak lufa w obrazie
 		var aim := Vector3(aim2.x, -aim2.y, 0.0).normalized()
 		var d = wv.Weapons.def(p.get("weapon"))
 		# rozbłysk
@@ -6486,7 +6530,7 @@ func _sync_burning() -> void:
 			var fade := clampf(float(src.get("life")) / 0.8, 0.0, 1.0)
 			node.scale = Vector3(1.0, lerpf(0.3, 1.0, fade), 1.0)
 		elif kind == "host":
-			node.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
+			node.position = Level3D.px_to_m(_vis_pos(src) + Vector2(0.0, -4.0)) + Vector3(0.0, 0.0, 0.35 + (_nest_lift(id) if src.is_in_group("nests") else 0.0))      # (gniazdo: w jego osi)
 			if node.has_meta("lick"):
 				var body = (_enemies[id] as Array)[1] if _enemies.has(id) else null
 				if is_instance_valid(body):
@@ -6924,7 +6968,7 @@ func _sync_globs(delta: float) -> void:
 				g3.queue_free()
 			_globs.erase(id)
 			continue
-		g3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(0.0, 0.0, 0.3)
+		g3.position = Level3D.px_to_m(_vis_pos(src as Node2D)) + Vector3(0.0, 0.0, 0.3)
 		if g3.has_meta("off"):                       # plwocina Żyły wylatuje z gardła modelu i w 0,15 s schodzi na tor liczony przez serwer
 			var life := float(g3.get_meta("life", 0.0)) + delta
 			g3.set_meta("life", life)
@@ -6979,9 +7023,10 @@ func _sync_boulders(delta: float) -> void:
 		var off: Vector3 = b3.get_meta("off", Vector3.ZERO)
 		var kxy := 1.0 - smoothstep(0.0, BOULDER_BLEND.x, age)
 		var kz := 1.0 - smoothstep(0.0, BOULDER_BLEND.y, age)
-		b3.position = Level3D.px_to_m((src as Node2D).global_position) + Vector3(off.x * kxy, off.y * kxy, 0.3 + off.z * kz)
-		b3.rotation.z -= 0.25 * (1.0 if (src as Node2D).get("vel").x >= 0.0 else -1.0) * 0.5
-		b3.rotation.x += 0.1
+		b3.position = Level3D.px_to_m(_vis_pos(src as Node2D)) + Vector3(off.x * kxy, off.y * kxy, 0.3 + off.z * kz)
+		var turn := delta * 60.0                              # obrót na sekundę ten sam przy każdej częstości klatek
+		b3.rotation.z -= 0.125 * (1.0 if (src as Node2D).get("vel").x >= 0.0 else -1.0) * turn
+		b3.rotation.x += 0.1 * turn
 
 ## Różnica: kamień w prawej dłoni Wołka, który właśnie rzucił (najbliższy, do 0,6 m) − miejsce narodzin głazu; bez takiego Wołka zero.
 func _boulder_hand_offset(at: Vector3) -> Vector3:
@@ -7125,7 +7170,7 @@ func _sync_leech_fx(delta: float) -> void:
 					(k as Node).queue_free()
 			_leechfx.erase(id)
 			continue
-		var base := Level3D.px_to_m((b as Node2D).global_position)
+		var base := Level3D.px_to_m(_vis_pos(b as Node2D))
 		root.position = base
 		var drop_phase := 0.0
 		if b.spit_mark.is_finite():
@@ -7513,7 +7558,7 @@ func _sync_world_fx(delta: float) -> void:
 			continue
 		var on: bool = hc.get("enabled") == true
 		var hcol := Color(1.0, 0.85, 0.5) if on else Color(0.5, 0.15, 0.12)
-		var hpos := Level3D.px_to_m((hc as Node2D).global_position + (hc.LANTERN as Vector2)) + Vector3(0.0, -Level3D.TRENCH_D, TRACK_ZC + 0.17)      # tuż przed soczewką latarni modelu (drezyna stoi w korycie)
+		var hpos := Level3D.px_to_m(_vis_pos(hc as Node2D) + (hc.LANTERN as Vector2)) + Vector3(0.0, -Level3D.TRENCH_D, TRACK_ZC + 0.17)      # tuż przed soczewką latarni modelu (drezyna stoi w korycie)
 		_dot(im, hpos, (2.2 if on else 1.6) * PX, Color(hcol.r, hcol.g, hcol.b, 0.38 if on else 0.25))      # poświata ledwie większa od soczewki (Ø 0,17 m), obudowa 0,3 m zostaje widoczna
 		_dot(im, hpos + Vector3(0.0, 0.0, 0.01), 0.9 * PX, hcol)
 	# --- miny i ładunki: dioda
@@ -7704,7 +7749,6 @@ func _sync_enemy_rings() -> void:
 		if not (dfn is Dictionary):
 			continue                                               # Stalker, Żyła, Pijawka, gniazda — nie krzyczą jak zwykli wrogowie
 		var id := n.get_instance_id()
-		var pos := (n as Node2D).global_position
 		var size: Vector2 = (dfn as Dictionary)["size"]
 		var rv = n.get("_ring")
 		if rv != null and float(rv) > 0.0:
@@ -7717,7 +7761,7 @@ func _sync_enemy_rings() -> void:
 				from = _shield_height(n as Node2D, size) * SHIELD_R + ALARM_GAP      # Podsłuchacz: fala rusza od brzegu bańki, sylwetki nie zasłania
 				reach += from
 			var r := from + (reach - from) * (1.0 - pow(1.0 - k, 2.2)) if from > 8.0 * PX else from + reach * (1.0 - pow(1.0 - k, 2.2))
-			Pulse3D.place(mi, Level3D.px_to_m(pos + Vector2(0.0, -size.y * 0.7)), r, reach + 0.8,
+			Pulse3D.place(mi, Level3D.px_to_m(_vis_pos(n) + Vector2(0.0, -size.y * 0.7)), r, reach + 0.8,
 				{"tint": ALARM_TINT, "fade": pow(1.0 - k, 1.2), "width": 0.22 + 0.3 * k, "distort": 0.0 if calm else 0.7})
 		var bk := String((dfn as Dictionary).get("behavior", ""))
 		if bk != "listener" and bk != "priest" or not n.has_method("view_info"):
@@ -7743,6 +7787,7 @@ func _sync_enemy_rings() -> void:
 		var tele := float(info.get("tele", 0.0))
 		if tele > 0.0:
 			seen_tele[id] = true
+			var pos := _vis_pos(n)
 			var tm := _fx_pool(_telefx, id, func() -> MeshInstance3D: return Pulse3D.make_wave(false, LAYER_WORLD))
 			var tr := tele * PX
 			var tp := 0.5 + 0.5 * sin(now * 20.0)
@@ -7751,7 +7796,7 @@ func _sync_enemy_rings() -> void:
 				{"tint": TELE_TINT, "max_r": tr, "width": 0.3, "edge": 0.75 + 0.25 * tp, "fade": 1.0, "lines": 0.0, "ground": 1.0, "feet": Level3D.px_to_m(pos).y})
 		var pair: Array = _enemies.get(id, [])
 		if bk == "priest" and pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
-			_priest_fx.priest(im, pair[1], info, _heal_aim, Level3D.px_to_m(pos).y, now, calm)
+			_priest_fx.priest(im, pair[1], info, _heal_aim, Level3D.px_to_m(_vis_pos(n)).y, now, calm)
 	_priest_fx.shards(im, dt, _priest_resets, calm)
 	_priest_fx.end(im)
 	_fx_sweep(_alarmfx, seen_alarm)
@@ -7790,7 +7835,7 @@ func _heal_aim(id: int) -> Variant:
 	var pair: Array = _enemies.get(id, [])
 	if pair.size() > 1 and is_instance_valid(pair[1]) and (pair[1] as Node3D).visible:
 		return (pair[1] as Node3D).global_position + Vector3(0.0, half * PX, 0.0)
-	return Level3D.px_to_m((n as Node2D).global_position + Vector2(0.0, -half))
+	return Level3D.px_to_m(_vis_pos(n as Node2D) + Vector2(0.0, -half))
 
 func _priest_resets(id: int) -> int:
 	var n = instance_from_id(id) if is_instance_id_valid(id) else null
@@ -7817,7 +7862,7 @@ const SHIELD_Z_M := 1.0                  ## półoś bańki w głąb [m]: pełna
 func _place_shield(mi: MeshInstance3D, src: Node2D, size: Vector2, s: float, fade: float, burst := 0.0) -> void:
 	var h := _shield_height(src, size)
 	var r := h * SHIELD_R
-	mi.position = Level3D.px_to_m(src.global_position) + Vector3(0.0, h * 0.5, 0.0)
+	mi.position = Level3D.px_to_m(_vis_pos(src)) + Vector3(0.0, h * 0.5, 0.0)
 	mi.scale = Vector3(r, r, minf(r, SHIELD_Z_M)) * s
 	var m := mi.material_override as ShaderMaterial
 	m.set_shader_parameter("tint", SHIELD_TINT)
@@ -7944,7 +7989,7 @@ func _sync_scanner() -> void:
 	if _sonar == null:
 		_sonar = Pulse3D.make_wave(false, LAYER_WORLD)
 		_world.add_child(_sonar)
-	var c := Level3D.px_to_m(sv.call("center"))
+	var c := Level3D.px_to_m(sv.call("seen_center"))
 	var reach := float(sv.call("range_px")) * PX
 	var pulse := float(sv.call("pulse"))
 	var fade := float(sv.call("fade"))
@@ -7965,7 +8010,7 @@ func _sync_scanner() -> void:
 			continue
 		var sz: Vector2 = t["size"]
 		var col := SCAN_HOT if hot else SCAN_CALM
-		var foot := Level3D.px_to_m(n.global_position)
+		var foot := Level3D.px_to_m(_vis_pos(n))
 		var ping := _scan_ping(foot + Vector3(0.0, sz.y * PX * 0.5, 0.0), c, front)
 		Pulse3D.add_box(_scan_mk, foot, Vector3(sz.x * PX, sz.y * PX, 0.5),
 			Color(col, (0.12 + 0.25 * ping) * fade), Color(col, (0.55 + 0.4 * ping) * fade))
@@ -8288,7 +8333,7 @@ func _sync_corpses() -> void:
 			c.set("mimic_echo", float(vi.get("echo", 0.0)) if c.visible else 0.0)    # echo krzyku (M8): ciało drga
 			if rise >= 0.0 and c.visible:
 				c.call("rise", rise, float(vi.get("since_reveal", 0.0)))           # wstaje „wstecz” (M7), potem widać model wroga
-				var to := Level3D.px_to_m((mm as Node2D).global_position)      # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
+				var to := Level3D.px_to_m(_vis_pos(mm as Node2D))      # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
 				c.position = Vector3(to.x, to.y, lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise)))
 			elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 				c.call("end_rise")
@@ -8354,7 +8399,7 @@ func _sync_downed() -> void:
 			continue
 		if rise >= 0.0 and _decoy_shown(id):
 			var d: Node = _decoys[id]
-			c.position = Level3D.px_to_m(n.global_position)
+			c.position = Level3D.px_to_m(_vis_pos(n))
 			c.call("lie_like", _free_gear(d))                   # wstaje z pozy, w której leżał udawany kolega, w jego stroju
 			_drop_decoy(id)
 		c.visible = absf(c.position.x - cam_x) < CORPSE_CULL_M and not _decoy_shown(id)
@@ -8362,12 +8407,12 @@ func _sync_downed() -> void:
 		c.set("mimic_echo", float(vi.get("echo", 0.0)) if c.visible else 0.0)
 		if rise >= 0.0 and c.visible:
 			c.call("rise", rise, float(vi.get("since_reveal", 0.0)))
-			var to := Level3D.px_to_m(n.global_position)        # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
+			var to := Level3D.px_to_m(_vis_pos(n))              # odrzut w trakcie wstawania przesuwa ciało razem ze strefą trafień
 			c.position = Vector3(to.x, to.y, 0.0 if bool(c.get("liked")) else lerpf(CORPSE_Z, 0.0, smoothstep(0.0, 1.0, rise)))
 		elif rise < 0.0 and float(c.get("rise_u")) >= 0.0:
 			c.call("end_rise")                                  # restart misji w połowie wstawania: znów leży, bez pozy i światła przemiany
 		if rise < 0.0:
-			var home := Level3D.px_to_m(n.global_position)      # co klatkę: klient po restarcie wraca do domu płynnie, nie w jednej klatce
+			var home := Level3D.px_to_m(_vis_pos(n))            # co klatkę: klient po restarcie wraca do domu płynnie, nie w jednej klatce
 			c.position = Vector3(home.x, home.y, CORPSE_Z)
 		c.call("track_rise", vi, rise >= 0.0)
 
@@ -8622,6 +8667,9 @@ func _sync_items() -> void:
 			continue                                  # model w drodze (wątek wczytywania) — postawimy go w jednej z następnych klatek
 		if turn():
 			_make_item(sp)
+			var host := _mover_of(sp)
+			if host != null and not host.is_in_group("grenades"):      # znacznik granatu leży już między krokami (grenade.gd `_apply_pivot`)
+				_item_hosts[sp.get_instance_id()] = host
 	for id in _items.keys():
 		var it: Array = _items[id]
 		var src_v = it[0]
@@ -8630,6 +8678,7 @@ func _sync_items() -> void:
 			if is_instance_valid(mi):
 				mi.queue_free()
 			_items.erase(id)
+			_item_hosts.erase(id)
 			_cache_piles.erase(id)
 			continue
 		var sp := src_v as ItemsHd.ItemMark
@@ -8643,6 +8692,12 @@ func _sync_items() -> void:
 				_build_cache_pile(mi, keys, float(sp.get_meta("hd_dark", 0.0)) * 0.35)
 		var xf := sp.global_transform
 		var sc := xf.get_scale()
+		if _item_hosts.has(id):                                # przedmiot w ruchu: tam, gdzie go widać między krokami fizyki
+			var host: Node2D = _item_hosts[id]
+			if host.is_in_group("pickups"):
+				xf.origin += _vis_shift(host)
+			else:                                              # flara i drezyna: koła, dźwignia i tuba obracają się w kroku fizyki, każda wokół siebie
+				xf = Transform2D(SmoothPos.angle(sp), sc, 0.0, SmoothPos.of(sp))
 		if bool(it[5]):                                        # model 3D: początek w stopach sprite'a, jednostka modelu = piksel świata
 			var k := absf(sc.x) * ItemsHd.ppw(String(sp.get_meta("hd_name", ""))) * PX * float(ITEM_SCALE.get(String(sp.get_meta("hd_name", "")), 1.0))
 			var fl := -1.0 if (sp.flip_h != (xf.determinant() < 0.0)) else 1.0
@@ -8800,7 +8855,7 @@ func _sync_loot_glints() -> void:
 		q.visible = k > 0.01 and pk.is_visible_in_tree()
 		if not q.visible:
 			continue
-		q.position = Level3D.px_to_m(pk.global_position + Vector2(0.0, -LOOT_GLINT_UP)) + Vector3(0.0, 0.0, LOOT_GLINT_Z)
+		q.position = Level3D.px_to_m(_vis_pos(pk) + Vector2(0.0, -LOOT_GLINT_UP)) + Vector3(0.0, 0.0, LOOT_GLINT_Z)
 		q.rotation.z = t * 0.8
 		q.scale = Vector3.ONE * (0.08 + 0.28 * k)
 		for m in g[3]:
@@ -9220,8 +9275,11 @@ func _sync_props(delta: float) -> void:
 		if wr != bool(px.get_meta("wreck", false)):
 			_set_wreck(pr, wr)
 		px.visible = s2.visible or wr
-		px.position = Level3D.px_to_m(s2.global_position) + Vector3(0.0, 0.0, PROP_Z)      # na drodze gracza: przeszkoda, przez którą się skacze i na której się stoi
-		px.rotation = Vector3(0.0, float(px.get_meta("yaw", 0.0)), -s2.global_rotation + float(px.get_meta("tilt", 0.0)))
+		var lies := (s2 as RigidBody2D).sleeping and not (s2 as RigidBody2D).freeze      # leży, jak prawie wszystkie; u klienta (`freeze`) rusza ją sieć
+		var at := s2.global_position if lies else SmoothPos.of(s2)
+		var turn := s2.global_rotation if lies else SmoothPos.angle(s2)
+		px.position = Level3D.px_to_m(at) + Vector3(0.0, 0.0, PROP_Z)      # na drodze gracza: przeszkoda, przez którą się skacze i na której się stoi
+		px.rotation = Vector3(0.0, float(px.get_meta("yaw", 0.0)), -turn + float(px.get_meta("tilt", 0.0)))
 		_crate_hold(id, px, s2, delta)
 
 ## Skrzynia w dłoniach Wołka (W5, etap 4 — raport Wolek-AAA L5). Chwyt (`_crate_grips`, zapowiedź rzutu): od klatki chwytu klipu `throw` (CRATE_LIFT)
@@ -9568,7 +9626,7 @@ func _scan_lights() -> void:
 				l3a.layers = LAYER_WORLD | LAYER_ACTORS
 				_world.add_child(l3a)
 			_world.add_child(l3)
-			_lights[id] = [li, l3, l3a, is_aura, is_pickup]
+			_lights[id] = [li, l3, l3a, is_aura, is_pickup, 0, null]      # dwa ostatnie: rodzic światła i rzecz, z którą ono jedzie (`_light_shift`)
 	for id in _lights.keys():
 		if not keep.has(id):
 			var pair: Array = _lights[id]
@@ -9749,16 +9807,21 @@ func _moth_place(e: Node3D, src: Node2D, st: Dictionary, info: Dictionary, at: V
 	var reset := int(info.get("reset", 0))
 	var fresh := reset != int(st.get("moth_reset", reset))
 	st["moth_reset"] = reset
-	# symulacja rusza ćmę co krok fizyki, więc przy szybszym obrazie jej ruch przychodzi całym krokiem w jednej klatce
-	var frames := maxf(dt * 60.0, 1.0)
-	var fly := float(info.get("fly", 0.0)) * maxf(dt, 1.0 / 60.0) + 1.0
+	# cel jest płynny (smooth_pos.gd), więc to, co wolno mu przebyć, jest proporcjonalne do czasu klatki
+	var frames := dt * 60.0
+	var v := float(info.get("fly", 0.0))
+	var was := float(st.get("moth_v", v))
+	st["moth_v"] = v
+	if v > 0.0 and was > v:
+		v = lerpf(v, was, 1.0 / maxf(frames, 1.0))                   # zwolniła: obraz jest krok za symulacją, więc pierwszy krok klatki pokazuje jeszcze szybszy lot
+	var fly := v * dt + minf(frames, 1.0)
 	var moved := step.length()
 	if fresh:
 		rest = Vector3.ZERO                                          # restart misji: od razu u siebie
 		st.erase("moth_glow")
 		e.set("moth_lamp", Vector4.ZERO)
 		e.set("moth_snap", true)
-	elif moved > maxf(MOTH_JUMP_PX * minf(frames, 1.5), fly) * PX:
+	elif moved > maxf(MOTH_JUMP_PX * clampf(frames, 1.0, 1.5), fly) * PX:
 		rest = rest - step if moved < 4.0 else Vector3.ZERO
 		moved = 0.0
 	if rest != Vector3.ZERO:
@@ -9924,6 +9987,14 @@ func _moth_shade(id: int, p: Node2D, l3: Light3D, d: Vector3) -> void:
 static func omni_fog_energy(aura: bool, pickup: bool) -> float:
 	return AURA_FOG_ENERGY if aura else (PICKUP_FOG_ENERGY if pickup else OMNI_FOG_ENERGY)
 
+## Światło jedzie w obrazie razem z tym, na czym wisi (wróg w ogniu, latarnia drezyny, flara, pocisk, znajdźka), a nie z krokami fizyki (px).
+func _light_shift(pair: Array) -> Vector2:
+	var par := (pair[0] as Node).get_parent()
+	if par.get_instance_id() != int(pair[5]):                  # nowe światło albo oddane komu innemu (mimic_decoy.gd `hand_aura`)
+		pair[5] = par.get_instance_id()
+		pair[6] = _mover_of(par)
+	return _vis_shift(pair[6]) if pair[6] != null else Vector2.ZERO
+
 func _sync_lights() -> void:
 	var hub := _level != null and String(_level.get("objective")) == "hub"
 	for id in _lights.keys():
@@ -9945,7 +10016,7 @@ func _sync_lights() -> void:
 		var beam_fog := BEAM_FOG_ENERGY if _old_torch else lerpf(TORCH_FOG_ENERGY, TORCH_FOG_DENSE, 1.0 if hub else _fog_wx)
 		l3.light_volumetric_fog_energy = (beam_fog if l3 is SpotLight3D else omni_fog_energy(bool(pair[3]), pair.size() > 4 and bool(pair[4]))) * fog_k
 		var rng_px := li.range_px
-		var gp := li.global_position
+		var gp := li.global_position + _light_shift(pair)
 		var pick := pair.size() > 4 and bool(pair[4])
 		var lz := PICKUP_GLOW_Z if pick else 1.0
 		if li.get_parent() != null and (li.get_parent() as Node).is_in_group("handcar"):

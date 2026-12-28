@@ -37,6 +37,7 @@ const Hurtbox := preload("res://scripts/hurtbox.gd")
 const LagHistory := preload("res://scripts/lag_history.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const Climb := preload("res://scripts/stalker_climb.gd")
 const Lair := preload("res://scripts/stalker_lair.gd")
 const Motion := preload("res://scripts/enemy_motion.gd")
@@ -336,6 +337,8 @@ func view_info() -> Dictionary:
 	var known := srv or _synced
 	var edge := _edge if srv else _edge_shown
 	var edge_u := _edge_u if srv else _edge_shown_u
+	if edge != null:
+		edge_u = SmoothPos.value(self, &"edge_u", edge_u, 0.0, 0.2)      # biodra, stopy i dłonie idą po nim w świecie, więc między krokami fizyki jak pozycja
 	var acting := edge != null and edge.acting(edge_u)
 	var loud := awake and not leaving and NoiseMgr.level >= HUNT_NOISE and st != St.SEARCH
 	return {"kind": "stalker", "alive": true, "winding": winding, "sp": 0, "flash": false, "attack_seq": visual_attack_seq,
