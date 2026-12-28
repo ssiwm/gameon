@@ -1,5 +1,6 @@
 """Raport przestojów, awarii i błędów (session_perf.py): suma i tabela map bez wierszy z `cause`, zmiana mapy w trakcie klatki osobno od
-miejsc w misji, błąd z miejscem w kodzie i mapą, stare dzienniki bez tych zdarzeń."""
+miejsc w misji, błąd z miejscem w kodzie i mapą, stare dzienniki bez tych zdarzeń. Płynność z gry debug (paczka debug, źródła) osobno od zwykłej,
+a błędy ze wszystkich dzienników razem."""
 import contextlib
 import io
 import json
@@ -19,8 +20,8 @@ def report(rows, causes=False):
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(json.dumps(r) for r in [{"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, *rows]) + "\n{\"t\":1.0,\"ev\":\"fre")
         watch = []
-        build, maps = sp.read_session(path, [], watch)
-    assert build == "1.7.2000+abc"
+        system, maps = sp.read_session(path, [], watch)
+    assert system["build"] == "1.7.2000+abc"
     known = any("max_t" in r for group in maps.values() for r in group)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
@@ -86,6 +87,47 @@ class Trouble(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("wspólny", text)
         self.assertIn("crash_x.log (wspólny z drugą grą)", report([dict(crash, shared=True)]))
+
+
+class DebugJournals(unittest.TestCase):
+    # dziennik → pola w wierszu `system`; każdy ma próbkę 10–40 ms, wczytanie 1–4 s, przestój 1–4 s i błąd w swoim pliku
+    KINDS = {"stary": {}, "zwykła": {"debug": False, "source": False}, "debug": {"debug": True, "source": False}, "źródła": {"debug": True, "source": True}}
+
+    def journals(self, *names):
+        """Raport z linii poleceń dla tych dzienników, pocięty na części: [zwykła gra, debug]; obie razem z „Awariami i błędami” na końcu."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, name in enumerate(self.KINDS, 1):
+                if name not in names:
+                    continue
+                rows = [{"t": 0.0, "ev": "system", "build": "1.7.2000+" + name, **self.KINDS[name]},
+                        {"ev": "load", "map": "z1_m1", "s": float(i)},
+                        {"ev": "perf", "map": "z1_m1", "fps": 60.0, "p95": 10.0 * i, "max": 50.0, "max_t": 3.0, "spikes": 0, "gpu": 5.0},
+                        {"t": 9.0, "ev": "freeze", "map": "z1_m1", "ms": 1000 * i, "n": 1},
+                        {"t": 9.0, "ev": "error", "kind": "script", "text": HP, "file": "res://scripts/%s.gd" % name, "line": i, "func": "_f", "n": 1, "map": "z1_m1"}]
+                with open(os.path.join(tmp, "2027-01-1%d_18-00-00.jsonl" % i), "w", encoding="utf-8") as f:
+                    f.write("\n".join(json.dumps(r) for r in rows))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                sp.main(["--dir", tmp])
+        return out.getvalue().split("=== Dzienniki debug")
+
+    def test_apart(self):
+        plain, debug = self.journals(*self.KINDS)
+        self.assertEqual([x.split()[1] for x in plain.splitlines() if x.startswith("2027")], ["1.7.2000+stary", "1.7.2000+zwykła"])
+        self.assertEqual([x.split()[1] for x in debug.splitlines() if x.startswith("2027")], ["1.7.2000+debug", "1.7.2000+źródła"])
+        self.assertIn("(z paczki debug: 1, ze źródeł: 1)", debug)
+        self.assertIn(": 2, łącznie 3.0 s", plain)                          # przestoje 1 + 2 s, a w drugiej części 3 + 4 s
+        self.assertIn(": 2, łącznie 7.0 s", debug)
+        self.assertEqual([line(part, "? ×2").split()[2] for part in (plain, debug)], ["1.50", "3.50"])       # mediana wczytywania
+        self.assertNotIn("Awarie i błędy", plain)
+        for name in self.KINDS:
+            self.assertIn("błąd ×1", line(debug.split("Awarie i błędy")[1], "scripts/%s.gd" % name))
+
+    def test_one_kind(self):
+        self.assertEqual(len(self.journals("stary", "zwykła")), 1)          # bez dzienników debug raport wygląda jak dawniej
+        top, debug = self.journals("źródła")
+        self.assertEqual(top, "")
+        self.assertIn("1.7.2000+źródła", debug)
 
 
 if __name__ == "__main__":

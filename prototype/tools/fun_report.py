@@ -21,6 +21,9 @@ GATE0_PLAN.md E0 (od 1.7.812):
   --gate0    karta celów z GATE0_PLAN.md §2 z PASS / FAIL (grupa „po” — `--split` albo `--since` wyznacza, od którego buildu liczymy);
              mniej niż MIN_N prób na miarę = „mało danych”. Płynność ocenia osobno `tools/session_perf.py`.
 
+Dzienniki z paczki debug (`system.debug` bez `system.source`) nie wchodzą do żadnej liczby: ta paczka jest do łapania błędów, a próg „10 sesji
+czteroosobowych bez awarii” i reszta Gate 0 dotyczą zwykłej. Ile ich pominięto, mówi ostatni wiersz. Gra ze źródeł liczy się jak dotąd.
+
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
                                                   [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
   --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
@@ -57,8 +60,9 @@ def rate(n, d):
 
 
 def load(args):
-    """Pliki → lista sesji: {file, attempts: [{start, end, events: [...]}]}; zdarzenia między mission_start a mission_end należą do próby."""
-    sessions = []
+    """Pliki → lista sesji: {file, attempts: [{start, end, events: [...]}]}; zdarzenia między mission_start a mission_end należą do próby.
+    Druga wartość: ile dzienników z paczki debug pominięto."""
+    sessions, debug = [], 0
     for path in session_dirs.logs(args.dir):
         name = os.path.basename(path)
         if args.since and name[:10] < args.since:
@@ -71,6 +75,9 @@ def load(args):
             except ValueError:
                 continue
             ev = e.get("ev")
+            if ev == "system" and e.get("debug") and not e.get("source"):      # pierwszy wiersz pliku
+                debug += 1
+                break
             if ev == "mission_start":
                 cur = {"start": e, "end": None, "events": []}
             elif ev == "mission_end" and cur is not None:
@@ -82,7 +89,7 @@ def load(args):
                 cur["events"].append(e)
         if attempts:
             sessions.append({"file": name, "attempts": attempts})
-    return sessions
+    return sessions, debug
 
 
 def keep(a, args):
@@ -569,7 +576,7 @@ def main(argv=None):
     if not any(os.path.isdir(d) for d in args.dir):
         print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
         return 1
-    sessions = load(args)
+    sessions, debug = load(args)
     split = ver(args.split)
     rep = report(sessions, split)
     print_report(rep)
@@ -582,6 +589,8 @@ def main(argv=None):
         rows = gate0(after, coop_sessions([s for s in later if s["attempts"]]))
         rep["gate0"] = [{"name": r[0], "value": r[1], "target": r[2], "n": r[3], "verdict": r[4]} for r in rows]
         print_gate0(rows)
+    if debug:
+        print("\nPominięte dzienniki z paczki debug: %d (liczy się tylko zwykła paczka)" % debug)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)

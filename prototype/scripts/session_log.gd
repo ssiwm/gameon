@@ -68,7 +68,9 @@ extends RefCounted
 ##   hub_station_end s, who, station, time (s przy stanowisku), first_act (s do pierwszej akcji: zakup, montaż, zamówienie, czyszczenie,
 ##                  perk, wygląd; -1 — nic) — zamknięty panel stanowiska (od 1.7.702, WORKSHOP_IMMERSION_PLAN.md R5); raport: hub_moves
 ##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap, cpu_awake
-##                  (od 1.7.886: ustawienie „Full CPU speed”) — raz na plik, przy jego otwarciu
+##                  (od 1.7.886: ustawienie „Full CPU speed”), debug (true — paczka z `export_build.sh --debug` albo gra ze źródeł: skrypty są w nich
+##                  wolniejsze, więc raporty nie liczą takiej płynności razem ze zwykłą paczką), source (true — gra ze źródeł); starsze dzienniki
+##                  nie mają obu pól — raz na plik, przy jego otwarciu
 ##   perf           map („menu” poza sesją, od 1.7.461; wcześniej domyślna mapa spod menu), fps, avg, p50, p95, p99 (od 1.7.461), max (ms klatki),
 ##                  spikes (klatki > PERF_SPIKE_MS), gpu (ms GPU viewportów widoku 3D), up (s od startu gry); raport: tools/session_perf.py
 ##                  Od 1.7.462 także główny wątek: v3d (ms skryptu widoku 3D), rcpu (ms CPU renderu), proc i phys (ms, średnie z sekundowych szczytów
@@ -220,7 +222,7 @@ static func build() -> String:
 	if _build == "":
 		var stamp := ""
 		if OS.has_feature("editor"):
-			# ze źródeł zawsze git: build_stamp.txt zostaje w drzewie po eksporcie (package_build.sh go czyta) i przypinał stary commit (1.7.435)
+			# ze źródeł zawsze git: build_stamp.txt zostaje w drzewie po eksporcie i przypinał stary commit (1.7.435)
 			var out: Array = []
 			if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 and not out.is_empty():
 				stamp = String(out[0]).strip_edges()
@@ -249,7 +251,8 @@ static func _open() -> bool:
 	print("[SESSION] log: %s" % ProjectSettings.globalize_path(path))
 	RunMark.note({"log": path.get_file()})
 	var mem := OS.get_memory_info()
-	var row := {"t": 0.0, "ev": "system", "build": build(), "gpu": RenderingServer.get_video_adapter_name(), "gpu_vendor": RenderingServer.get_video_adapter_vendor(),
+	var row := {"t": 0.0, "ev": "system", "build": build(), "debug": OS.is_debug_build(), "source": OS.has_feature("editor"),
+		"gpu": RenderingServer.get_video_adapter_name(), "gpu_vendor": RenderingServer.get_video_adapter_vendor(),
 		"cpu": OS.get_processor_name(), "threads": OS.get_processor_count(), "ram_gb": snappedf(float(mem.get("physical", 0)) / 1073741824.0, 0.1),
 		"os": OS.get_name(), "screen": xy(Vector2(DisplayServer.screen_get_size())), "window": xy(Vector2(DisplayServer.window_get_size())),
 		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],

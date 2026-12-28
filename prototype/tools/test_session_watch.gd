@@ -6,7 +6,8 @@ extends SceneTree
 ## awarii i kopię logu silnika (całą, także gdy druga gra zabrała plik w trakcie), żywy drugi proces nic, uszkodzony nie robi błędu; `error` —
 ## jeden wiersz na różny błąd, z licznikiem, także z innego wątku; paczka — da się otworzyć, ma komplet, nie ma danych osobowych i przeżywa
 ## przebudowę menu oraz zamknięcie gry w trakcie pakowania.
-## Na końcu prawdziwa gra w osobnym procesie: zgłasza podłożoną awarię i po czystym wyjściu nie zostawia własnego znacznika.
+## Na końcu prawdziwa gra w osobnym procesie: zgłasza podłożoną awarię, w wierszu `system` mówi, że to gra debug ze źródeł (raporty liczą
+## płynność takich dzienników osobno), i po czystym wyjściu nie zostawia własnego znacznika.
 ##   godot --headless --path prototype -s tools/test_session_watch.gd     → ostatni wiersz: [WATCH-TEST] PASS / FAIL
 ## „ERROR: [WATCH-TEST] …” w logu jest celowe: sprawdza, że logger naprawdę wisi na silniku.
 
@@ -610,6 +611,8 @@ func _real_game() -> void:
 	var logs := _list(dir).filter(func(f: String) -> bool: return f.ends_with(".jsonl"))
 	var crash := _file_rows(dir + "/" + logs[0], "crash_prev") if logs.size() == 1 else []
 	_check("gra zgłasza awarię poprzedniego uruchomienia w nowym dzienniku", crash.size() == 1 and crash[0]["build"] == "old" and crash[0]["phase"] == "EXTRACT", str(crash))
+	var system := _file_rows(dir + "/" + logs[0], "system") if logs.size() == 1 else []
+	_check("wiersz system: gra debug, ze źródeł", system.size() == 1 and system[0].get("debug") == true and system[0].get("source") == true, str(system))
 	var left := _list(dir).filter(func(f: String) -> bool: return f.begins_with("run_"))
 	_check("czyste wyjście z gry nie zostawia znacznika", code == 0 and logs.size() == 1 and left.is_empty(), "kod %d, %s" % [code, str(_list(dir))])
 	if code != 0 or logs.size() != 1:

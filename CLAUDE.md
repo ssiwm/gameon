@@ -196,7 +196,7 @@ godot --headless --path prototype -s tools/test_user_dir.gd  # stały folder zap
 python prototype/tools/test_session_dirs.py  # raporty bez `--dir` czytają dzienniki z obu folderów gry, nowego i starego (session_dirs.py)
 godot --headless --path prototype -s tools/test_save_file.gd  # trwały zapis plików gracza (save_file.gd): plik tymczasowy i kopia `.bak`, uszkodzony / pusty / brakujący / zajęty plik, nieudany zapis, dwa okna gry, lista postaci z folderów, profil i kampania
 godot --headless --path prototype -s tools/test_session_watch.gd  # dziennik sesji: przestoje obrazu (`freeze`), awaria poprzedniego uruchomienia (run_mark.gd), błędy (error_tap.gd), paczka „ZGŁOŚ PROBLEM” (report_pack.gd)
-python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py)
+python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py); płynność z dzienników debug osobno
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów i zegar karty z radiem (priorytet, duplikaty, czas…
@@ -218,7 +218,7 @@ godot --headless --path prototype -- --host --port=8952 --workshoptest --autoqui
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --host --mission=z1_m1 --nobot --port=19886 --autoquit=120
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --join=127.0.0.1 --mission=z1_m1 --nobot --port=19886 --autoquit=120
 # Oba procesy [HUNT-NET] PASS. Sprawdza hałas przed celem, alarm, Q klienta, jeden ratunek, pamięć miejsca i odwrót; u klienta stan zamachu i licznik przerwań z `_sync` (STALKER_PLAN.md ST0.2) kula i spowolnienie (ST1), krawędzie i zamach w drzwi (ST2c), wyjście ze ściany i odejście bez alarmu (ST2b), naparcie, klęk i odejście z pełną groźbą mimo hałasu (ST3).
-python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0, łuk spotkań Stalkera (ST0.3, ST3)
+python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0, łuk spotkań Stalkera (ST0.3, ST3); dzienniki z paczki debug poza Gate 0
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 godot --headless --path prototype -s tools/test_menu_stick.gd  # drążek jako kierunki w menu i na stanowiskach, przytrzymania D-pad ↓ / View, drugi pad przy karcie, gablocie i szafie strzelnicy (menu_stick.gd)
 godot --headless --path prototype -s tools/test_pad_focus.gd  # każdy ekran samym padem: zaznaczenie na starcie, dojście do każdego przycisku, B wraca

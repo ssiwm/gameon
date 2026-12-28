@@ -5,8 +5,8 @@ extends Logger
 ## a wiersze odbiera (`drain`) i zapisuje wątek główny raz na klatkę. Powtórki tego samego błędu tylko podbijają licznik: gra, która sypie
 ## błędem co klatkę, dostaje w dzienniku kilka wierszy, nie tysiące. Zapętlić się nie da — błąd samego zapisu to też jeden wpis z licznikiem.
 ##
-## W wersji release silnik nie zgłasza błędów GDScriptu wcale (gdscript_vm.cpp, `DEBUG_ENABLED`), więc u testerów są tu tylko błędy silnika
-## i `push_error`, bez miejsca w skrypcie.
+## W wersji release silnik nie zgłasza błędów GDScriptu wcale (gdscript_vm.cpp, `DEBUG_ENABLED`), więc w zwykłej paczce są tu tylko błędy silnika
+## i `push_error`, bez miejsca w skrypcie. Wszystkie, z plikiem i wierszem, ma gra ze źródeł i paczka debug (export_build.sh --debug).
 
 const LIMIT := 50                        ## różnych błędów w sesji; dalsze liczy wspólny wpis `more`
 const TEXT_MAX := 300
