@@ -287,6 +287,7 @@ var _v_fx = CardFx.new(self)          # efekty karty: portfel, udana operacja, p
 func _ready() -> void:
 	add_to_group("workshop_ui")
 	add_to_group("stick_menu")
+	add_to_group("gun_cards")
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_shade = StationScrim.new()
@@ -931,6 +932,12 @@ func _card_right() -> bool:
 
 func _on_left_range() -> void:
 	close()
+
+## Zmiana mapy (view3d.gd `_release_guns`): zamknięta karta nie trzyma ostatnio oglądanej broni.
+func drop_guns() -> void:
+	if not _open:
+		_workbench.stage.clear()
+		_legacy_stage.clear()
 
 func close() -> void:
 	if not _open:

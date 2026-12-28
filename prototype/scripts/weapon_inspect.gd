@@ -58,6 +58,7 @@ var _cabinet := false                         ## oglądana broń wisi w gablocie
 
 func _ready() -> void:
 	add_to_group("weapon_inspect")
+	add_to_group("gun_cards")
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# --- tło: rozmycie i przyciemnienie wszystkiego, co pod spodem (świat i HUD)
@@ -195,6 +196,13 @@ func close() -> void:
 		Input.mouse_mode = _prev_mouse
 		cursor_shown = false
 	_open = false
+
+## Zmiana mapy (view3d.gd `_release_guns`): zamknięte oględziny nie trzymają ostatnio oglądanej broni.
+func drop_guns() -> void:
+	if not _open and _model != null and is_instance_valid(_model):
+		_model.queue_free()
+		_model = null
+		_key = ""
 
 ## Broń na ziemi w oględzinach pokazujemy taką, jaką ma ten gracz: z jego częściami (model — gun_model.gd). Gablota — bez modelu przed oczami.
 func _fill_model(wid: int, gun_key: String) -> void:

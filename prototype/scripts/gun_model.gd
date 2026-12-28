@@ -47,15 +47,18 @@ static func muzzle(base_muzzle: Vector3, ids: Array) -> Vector3:
 		add += float(part_info(String(id)).get("muzzle_add", 0.0))
 	return barrel_muzzle(base_muzzle, ids) + Vector3(add, 0.0, 0.0)
 
-## Model bazowy broni: wczytany raz na sesję i trzymany. Dawniej po wipe nowa postać wczytywała broń od nowa (stara zwolniła ostatnią
+## Model bazowy broni: wczytany raz i trzymany. Dawniej po wipe nowa postać wczytywała broń od nowa (stara zwolniła ostatnią
 ## referencję, więc model wypadał z cache'u zasobów) — przestój do 110 ms w chwili odrodzenia (pomiar --perf 2026-10-23: gun_ciegno6, gun_kilof).
-## Trzymane są tylko bronie i części użyte w sesji. Broń z ekwipunku graczy i jej zamontowane części wczytują się w tle (`warm`, view3d
+## Trzymane są tylko bronie i części użyte na tej mapie (`release_unused`). Broń z ekwipunku graczy i jej zamontowane części wczytują się w tle (`warm`, view3d
 ## co sekundę), zanim pierwszy raz trafią do ręki — maczeta przy pierwszym cięciu w misji to był przestój 50 ms (pomiar --perf 2026-10-23,
 ## z1_m3), lufa RPK i bęben M-83 na starcie misji 143 ms (2026-10-26).
 static var _scenes := {}
 static var _pending := {}            ## ścieżka → true: zlecenie ResourceLoader.load_threaded_request czeka na odbiór
+static var _map_n := 0               ## która mapa z kolei (`new_map`)
+static var _used := {}               ## ścieżka modelu → `_map_n` z chwili ostatniego zapytania o niego
 
 static func scene(path: String) -> PackedScene:
+	_used[path] = _map_n
 	if not _scenes.has(path):
 		if _pending.has(path):
 			_pending.erase(path)
@@ -66,6 +69,7 @@ static func scene(path: String) -> PackedScene:
 
 ## Zleca wczytanie modelu w tle (nic, jeśli już jest albo jest w drodze).
 static func warm(path: String) -> void:
+	_used[path] = _map_n
 	if _scenes.has(path) or _pending.has(path) or not ResourceLoader.exists(path):
 		return
 	if ResourceLoader.load_threaded_request(path) == OK:
@@ -74,6 +78,7 @@ static func warm(path: String) -> void:
 ## Czy model jest już w pamięci. Jeśli nie, zleca wczytanie w tle i odbiera je, gdy wątek skończy — widok 3D stawia broń leżącą na ziemi
 ## dopiero wtedy (pierwsza broń LR-7 z ziemi to był przestój 170 ms, --hitchtest 2026-10-31). Nieudane zlecenie: true (scene() wczyta zwykłym load()).
 static func is_ready(path: String) -> bool:
+	_used[path] = _map_n
 	if _scenes.has(path):
 		return true
 	warm(path)
@@ -116,7 +121,39 @@ static func poll() -> void:
 static func pending() -> bool:
 	return not _pending.is_empty() or not _jobs.is_empty()
 
-static var _prepared := {}               ## broń z częściami → [ostatnie z jej cięć albo null, materiały dobudowanych części]
+## Zaczyna liczyć zapytania dla nowej mapy. Od teraz to, o co nikt nie zapyta, jest do oddania.
+static func new_map() -> void:
+	_map_n += 1
+
+## Oddaje modele, o które nikt nie zapytał od `new_map`, i wszystko, co z nich powstało. Przejrzenie dwunastu broni na ławie zostawiało
+## 1,1 GB VRAM na całą następną misję (pomiar 1.7.1116). Wołać, gdy nowa mapa już stoi: broń graczy, wrogów i półek jest wtedy zapytana na
+## nowo, więc zostaje tym samym zasobem i nic nie wczytuje się drugi raz. false — trwa wczytywanie albo cięcie w tle; sprzątanie musi
+## poczekać, bo wynik trafiłby do wyrzuconego modelu.
+static func release_unused() -> bool:
+	if pending():
+		return false
+	for sig in _prepared.keys():
+		if _prepared[sig][2] != _map_n:
+			_prepared.erase(sig)
+	for made: Dictionary in [_cuts, _plain]:
+		for src: Mesh in made.keys():
+			if not in_use(src):
+				made.erase(src)
+	for path in _used.keys():
+		if _used[path] != _map_n:
+			_used.erase(path)
+			_scenes.erase(path)
+	return true
+
+## Czy siatka albo materiał należy do modelu, o który ktoś zapytał na tej mapie.
+static func in_use(res: Resource) -> bool:
+	return _used.get(_model_of(res)) == _map_n
+
+## Plik modelu, z którego pochodzi siatka albo materiał. Kawałek z `cut` nie ma swojej ścieżki, więc niesie ją w metadanych.
+static func _model_of(res: Resource) -> String:
+	return String(res.get_meta(&"model")) if res.has_meta(&"model") else res.resource_path.get_slice("::", 0)
+
+static var _prepared := {}               ## broń z częściami → [ostatnie z jej cięć albo null, materiały dobudowanych części, `_map_n` ostatniego pytania, ścieżki modeli]
 
 ## Przygotowuje broń, zanim trafi do ręki: model i części wczytuje w tle, a potem składa próbny egzemplarz, żeby zlecić cięcie siatek, które
 ## robi `build` i `bind` (mechanizm danego widoku). Wołać, aż zwróci true — wtedy zmiana na tę broń niczego już nie wczytuje ani nie tnie.
@@ -130,9 +167,10 @@ static func prepare(key: String, ids: Array, bind: Callable, src_dir := DIR) -> 
 			path = DIR + "gun_%s.glb" % key
 			if not ResourceLoader.exists(path):
 				return true
-		var ready := is_ready(path)
-		for id in ids:
-			ready = is_ready(DIR + "gunpart_%s.glb" % id) and ready
+		var paths: Array = [path] + ids.map(func(id) -> String: return DIR + "gunpart_%s.glb" % id)
+		var ready := true
+		for p: String in paths:
+			ready = is_ready(p) and ready
 		if not ready or not _jobs.is_empty():                    # próbne egzemplarze po jednym, żeby nie stanęły w jednej klatce
 			return false
 		_ahead = true
@@ -144,8 +182,12 @@ static func prepare(key: String, ids: Array, bind: Callable, src_dir := DIR) -> 
 				mats.append(mi.get_active_material(s))
 		gun.free()
 		_ahead = false
-		_prepared[sig] = [null if _jobs.is_empty() else _jobs.back(), mats]
-	return not _jobs.has(_prepared[sig][0])
+		_prepared[sig] = [null if _jobs.is_empty() else _jobs.back(), mats, _map_n, paths]
+	var made: Array = _prepared[sig]
+	made[2] = _map_n
+	for p: String in made[3]:
+		_used[p] = _map_n
+	return not _jobs.has(made[0])
 
 ## Odbiera wszystkie zlecenia wczytywania w tle (czeka na wątki). Przy zamykaniu gry: zlecenie nieodebrane przed wyjściem zostaje
 ## w ResourceLoaderze („ObjectDB instances leaked at exit”), a `poll` woła widok 3D, który po `Audio.quit_game` (pauza) już nie biegnie.
@@ -408,7 +450,7 @@ static func _xf_in(n: Node3D, root: Node) -> Transform3D:
 		up = up.get_parent()
 	return xf
 
-static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz na sesję)
+static var _cuts := {}                   ## siatka modelu → jej części z `cut` (rozcięcie raz, dopóki model jest w pamięci)
 static var _plain := {}                  ## siatki pocięte od razu, bez poziomów LOD: `prepare` tnie je jeszcze raz w tle, dla następnych egzemplarzy
 static var _jobs: Array[Cut] = []        ## cięcia zlecone przez `prepare`, po jednym naraz (`poll`)
 static var _ahead := false               ## `prepare` składa próbny egzemplarz: `cut` tylko zleca pracę i oddaje puste siatki
@@ -425,6 +467,8 @@ static func cut(src: Mesh, count: int, part_of: Callable, tight := false, paint 
 			if queued.src == src:
 				return queued.out
 	var job := Cut.new(src, count, part_of, tight, paint)
+	for m: ArrayMesh in job.out:
+		m.set_meta(&"model", _model_of(src))
 	var far := not src.resource_path.contains("/fp/")            # modele z bliska (FPP) rysują się zawsze w pełnej gęstości
 	if _ahead:
 		job.lods = far

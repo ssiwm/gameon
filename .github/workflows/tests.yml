@@ -469,6 +469,11 @@ jobs:
           godot --headless --path prototype -s tools/test_strip_view.gd 2>&1 | tee strip_view.log
           grep -a "^PASS" strip_view.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" strip_view.log
+      - name: Pamięć modeli broni przy zmianie mapy — zwolnione po ławie, broń graczy ta sama (test_gun_memory.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_gun_memory.gd -- --host --mission=z1_hub --view3dheadless --char3dheadless --port=24946 2>&1 | tee gun_memory.log
+          grep -a "\[GUN-MEMORY\] PASS$" gun_memory.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" gun_memory.log
       - name: Licznik FPS i próbki płynności w dzienniku (test_fps.gd)
         run: |
           godot --headless --path prototype -s tools/test_fps.gd 2>&1 | tee fps.log

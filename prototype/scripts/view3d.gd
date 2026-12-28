@@ -392,6 +392,8 @@ var _cabinets := {}                      ## id gabloty (cabinet.gd) → {node, r
 var _guns := {}                          ## id pickupu z bronią → [pickup, Node3D przegub modelu, sprite 2D, z]
 var _gun_warm_t := 0.0                   ## s do następnego przeglądu ekwipunku graczy (_warm_loadouts)
 var _guns_ready := false                 ## broń graczy wczytana i pocięta (plansza wczytywania na to czeka)
+var _gun_map := ""                       ## mapa, dla której GunModel liczy zapytania o modele (`new_map`)
+var _gun_sweep := false                  ## modele broni z poprzedniej mapy czekają na zwolnienie (`_release_guns`; plansza na to czeka)
 var _casings := {}                       ## id ciała łuski 2D → [RigidBody2D, MeshInstance3D, losowe odchylenie]
 var _rain: Array = []                   ## deszcz 3D: plany bliski, środkowy i daleki (GPUParticles3D, `RAIN_PLANES`)
 var _ws_lamps := {}                      ## id warsztatu → lampa nad nim (Node3D w geometrii mapy)
@@ -823,6 +825,13 @@ func _tick(delta: float) -> void:
 	if _level == null or not is_instance_valid(_level):
 		return
 	SessionLog.frame(delta, shown_map(), curtain_up())
+	var map_id := String(_level.get("map_id"))
+	if map_id != _gun_map:                                # restart tej samej mapy niczego nie zwalnia
+		_gun_map = map_id
+		_gun_sweep = true
+		GunModel.new_map()
+		_guns_ready = false
+		_gun_warm_t = 0.0                                 # ekwipunek graczy zapytany od razu na nowo
 	_gun_warm_t -= delta
 	if _gun_warm_t <= 0.0:
 		_guns_ready = _warm_loadouts()
@@ -1002,6 +1011,8 @@ func _tick(delta: float) -> void:
 	_atlas_warm_sync()
 	tp = _tp("lights", tp)
 	_sway_lamps(delta)
+	if _gun_sweep and _guns_ready and _geo_key.begins_with(_gun_map + ":"):      # `_world_key`: stoi już świat tej mapy
+		_release_guns()
 	if warm == WARM_LAST:
 		_stage_end()
 
@@ -1533,7 +1544,7 @@ func has_world() -> bool:
 ## Zasłona znika dopiero, gdy geometria tej mapy już stoi i minęło kilka lekkich klatek (czas liczony bez klatki budowy).
 func _tick_curtain(delta: float) -> void:
 	var up := curtain_up()
-	var built: bool = up and _geo_key == _curtain_key and not (_building or _warm_stage >= 0 or rubble3d._warm_next_kind() or not _guns_ready)
+	var built: bool = up and _geo_key == _curtain_key and not (_building or _warm_stage >= 0 or rubble3d._warm_next_kind() or not _guns_ready or _gun_sweep)
 	var alone := up and not _hosts_others()
 	var waits := alone and _blind
 	var solo := NoiseMgr.has_network() and multiplayer.is_server()
@@ -5160,6 +5171,18 @@ func _warm_loadouts() -> bool:
 				var parts: Array = Parts.decode(key, int(wc.fit_of(int(id)))) if wc.has_method("fit_of") else []
 				done = GunModel.prepare(key, parts, func(g: Node3D) -> void: PartsPose.new().bind(g, key)) and done
 	return done
+
+## Nowa mapa stoi, a jej wrogowie, łup i półki mają już swoje modele: broń, której nikt na niej nie ma, wychodzi z pamięci
+## (GunModel.release_unused). Ekwipunek pyta jeszcze raz, bo gracz mógł dojść albo zmienić broń po ostatnim przeglądzie.
+func _release_guns() -> void:
+	_guns_ready = _warm_loadouts()
+	if not _guns_ready:
+		_gun_warm_t = 0.0
+		return
+	get_tree().call_group("gun_cards", "drop_guns")
+	if GunModel.release_unused():
+		PartsPose.release_unused()
+		_gun_sweep = false
 
 ## Skala renderu świata z ustawień (Settings.RENDER_SCALE_LIST): poniżej 100% viewport świata skaluje FSR 1. Warstwa graczy zostaje
 ## w pełnej rozdzielczości — postacie są małe na ekranie i rozmyłyby się pierwsze, a kosztują ok. 0,7 ms GPU w 4K.

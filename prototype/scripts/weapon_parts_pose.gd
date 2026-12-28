@@ -1047,7 +1047,13 @@ static func _factory_mesh(gun: Node3D, component: String) -> Mesh:
 	model.free()
 	return mesh
 
-static var _skinned := {}                        ## [materiał z modelu, położenie w układzie broni] → siatka z `_add_skinned` (liczona raz na sesję)
+static var _skinned := {}                        ## [materiał z modelu, położenie w układzie broni] → siatka z `_add_skinned` (liczona raz, dopóki model jest w pamięci)
+
+## Po GunModel.release_unused: dobudowane kawałki zwolnionych modeli trzymałyby ich tekstury.
+static func release_unused() -> void:
+	for key: Array in _skinned.keys():
+		if not GunModel.in_use(key[0]):
+			_skinned.erase(key)
 
 ## Dobudowany kawałek w teksturze modelu `like`: `uv_of` (punkt w układzie broni, UV kształtu) wskazuje miejsce w tej teksturze.
 static func _add_skinned(to: Node3D, shape: PrimitiveMesh, at: Transform3D, like: MeshInstance3D, uv_of: Callable) -> void:
