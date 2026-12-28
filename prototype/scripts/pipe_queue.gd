@@ -186,6 +186,11 @@ static func need(threads: int) -> int:
 static func spare(threads: int) -> int:
 	return clampi(threads / 4, 1, 4)
 
+## Ile wolnych wątków z `threads` musi być pod planszą, żeby ruszyły następne pilne potoki: dwa dla nich i `spare` dla budowy świata. Procesor z dwoma
+## wątkami nigdy nie ma trzech wolnych: plansza czekała na każdej mapie, aż kolejka uzna, że stoi (`STUCK_MS`).
+static func room(threads: int) -> int:
+	return mini(spare(threads) + 2, maxi(threads - 1, 1))
+
 ## Najwięcej wątków załogi.
 static func crew_max(threads: int) -> int:
 	return crew if crew > 0 else clampi(threads - 3, 1, 13)
@@ -301,7 +306,7 @@ func _process(_delta: float) -> void:
 			_rested.merge(_probe._hits)
 			if not _samples.is_empty() and _settled():
 				_clear_samples()
-		if (alone or free >= (spare(_threads) + 2 if _urgent > 0 else need(_threads))) and _next():
+		if (alone or free >= (room(_threads) if _urgent > 0 else need(_threads))) and _next():
 			_probe = null
 			return
 	_probe = Probe.new(_threads)
@@ -497,7 +502,7 @@ func _room() -> bool:
 	OS.delay_msec(3)
 	var free := Probe.new(_threads).count()
 	_door.unlock()
-	return alone or free >= spare(_threads) + 2
+	return alone or free >= room(_threads)
 
 ## W wątku. Materiał dla shadera z treścią powstaje tu i zaraz znika, standardowy zostaje w `box`. Następne układy siatek dopiero po pierwszym:
 ## sterownik ma już wtedy gotowy shader i nie kompiluje go w kilku wątkach naraz.

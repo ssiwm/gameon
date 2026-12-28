@@ -199,6 +199,9 @@ func _pace(queue: GDScript) -> void:
 	_check(need == [1, 3, 5, 7, 7, 8, 16], "wolne wątki przed następnym shaderem w tle: %s" % str(need))
 	var spare := SIZES.map(func(n: int) -> int: return queue.spare(n))
 	_check(spare == [1, 1, 1, 2, 3, 4, 4], "tyle wątków pod planszą zostaje dla budowy świata: %s" % str(spare))
+	var room := SIZES.map(func(n: int) -> int: return queue.room(n))
+	_check(room == [1, 3, 3, 4, 5, 6, 6] and range(1, 33).all(func(n: int) -> bool: return queue.room(n) <= maxi(n - 1, 1)),
+			"tyle wolnych wątków wystarcza pilnym potokom, nigdy więcej, niż procesor może mieć: %s" % str(room))
 	var crew := SIZES.map(func(n: int) -> int: return queue.crew_max(n))
 	_check(crew == [1, 1, 3, 5, 9, 13, 13], "załoga pod planszą: %s" % str(crew))
 
