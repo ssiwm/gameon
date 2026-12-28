@@ -166,9 +166,7 @@ godot --headless --path prototype --editor --import
 godot --headless --path prototype -s tools/bake_enemy_motion.gd
 godot --headless --path prototype -s tools/test_enemy_motion.gd
 godot --headless --path prototype -s tools/audit_enemy_assets.gd -- --out=/tmp/enemy-assets.json
-python3 prototype/tools/test_enemy_motion_proxy.py
-godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-server
-godot --headless --path prototype -s tools/test_enemy_motion_network.gd -- --motion-client --motion-port=19074
+bash prototype/tools/test_enemy_motion_network.sh
 godot --headless --path prototype -- --host --enemytest --autoquit=240
 godot --headless --path prototype -- --host --stalkertest --autoquit=300
 godot --path prototype -s tools/shot_enemy_motion.gd -- --dir=/tmp/enemy-film
@@ -176,7 +174,7 @@ godot --path prototype -s tools/bench_enemy_motion.gd -- --count=36 --out=/tmp/e
 godot --path prototype -s tools/shot_enemies.gd -- --mission=z1_m2 --dir=/tmp/enemy-map --reveal
 ```
 
-Relay, serwer i klient działają jednocześnie: serwer na 18974, relay na 19074. Relay wprowadza 75 ms w każdą stronę oraz stratę co 13. datagramu po zestawieniu połączenia. Test sprawdza zapowiedź, stan podłoża, punkt kontaktu, typ działania, trzy niezawodne zdarzenia oraz wysokość i kierunek chwytu Stalkera, także po spóźnionym zdarzeniu ze starszym numerem.
+Relay, serwer i klient działają jednocześnie: serwer na 18974, relay na 18975. Relay wprowadza 75 ms w każdą stronę oraz stratę co 13. datagramu po zestawieniu połączenia, a drugi atak Wołka gubi zawsze dwa razy z rzędu. Serwer przechodzi do następnego etapu dopiero, gdy klient potwierdzi poprzedni, więc strata wydłuża test, ale nie zlewa dwóch zdarzeń w jedną klatkę. Test sprawdza zapowiedź, stan podłoża, punkt kontaktu, typ działania, trzy niezawodne zdarzenia oraz wysokość i kierunek chwytu Stalkera, także po spóźnionym zdarzeniu ze starszym numerem.
 
 Regresja modeli obejmuje 14 rodzajów, 30/60/120 kl./s, prędkości 0/0,25/1/1,5, długości kości, podparcie, obrót, kontakt przy różnych długościach zapowiedzi, przerwanie, skok, lądowanie, śmierć i powrót do życia. Audyt siatek dodatkowo sprawdza bindy, sumy wag i wszystkie wierzchołki regionu stóp w wybranych sekwencjach przy tych samych FPS; tolerancja zagłębiania wynosi 2,5 cm. Nie jest to test każdej kolizji całej skóry.
 
