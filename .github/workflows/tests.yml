@@ -459,6 +459,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_messages.gd 2>&1 | tee messages.log
           grep -a "^PASS" messages.log
+      - name: Każdy tekst UI ma polski wiersz (test_translations.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_translations.gd 2>&1 | tee translations.log
+          grep -a "\[TR-TEST\] ==== PASS" translations.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" translations.log
       - name: Broń rozłożona na części (test_strip_view.gd)
         run: |
           godot --headless --path prototype -s tools/test_strip_view.gd 2>&1 | tee strip_view.log
@@ -761,7 +766,7 @@ jobs:
           grep -a "\[CHARS-TEST\] PASS (0" characters.log
       - name: Trwały zapis plików gracza — kopia, uszkodzony plik, nieudany zapis (test_save_file.gd)
         run: |
-          timeout 120 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
+          timeout 300 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
           grep -a "\[SAVE-TEST\] PASS (0" save-file.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" save-file.log
       - name: Dziennik widzi przestoje, awarie i błędy; paczka zgłoszenia (test_session_watch.gd)

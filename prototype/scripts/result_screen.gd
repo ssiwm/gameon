@@ -1779,8 +1779,8 @@ func _drive_counters() -> void:
 		var lv := Profile.level_of(shown)
 		var lo := Profile.xp_for_level(lv)
 		var hi := Profile.xp_for_level(lv + 1)
-		_lv_lo.text = "LV %d" % lv
-		_lv_hi.text = "LV %d" % (lv + 1)
+		_lv_lo.text = tr("LV %d") % lv
+		_lv_hi.text = tr("LV %d") % (lv + 1)
 		_xp_bar.value = float(shown - lo) / float(maxi(1, hi - lo)) if bool(xd["ready"]) else 0.0
 		var fl := 0.0
 		if not _skipped:

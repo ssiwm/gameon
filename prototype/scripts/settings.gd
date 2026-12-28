@@ -759,10 +759,6 @@ func _save() -> void:
 	cf.set_value("game", "brightness_calibrated", brightness_calibrated)
 	cf.set_value("game", "locale", locale_idx)
 	Actions.save_to(cf)
-	# zapis sprzed postaci: po migracji (characters.gd) klucze gracza są już w player.cfg; headless nie migruje, więc nie może ich też skasować
-	if Characters.active_id != "":
-		for k in Characters.PLAYER_KEYS:
-			if cf.has_section_key(k[0], k[1]):
-				cf.erase_section_key(k[0], k[1])
+	# kluczy gracza sprzed postaci (Characters.PLAYER_KEYS) tu nie ruszamy: zabiera je migracja, a ta mogła zostać odłożona do następnego startu
 	SaveFile.write(cf, SAVE_PATH)
 	_save_player()

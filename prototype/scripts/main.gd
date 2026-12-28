@@ -885,7 +885,7 @@ func host_game() -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
-		_lobby.set_status("Could not host on port %d (%s)" % [port, error_string(err)], true)
+		_lobby.set_status(tr("Could not host on port %d (%s)") % [port, error_string(err)], true)
 		return
 	multiplayer.multiplayer_peer = peer
 	_begin_hosting("port %d" % port)
@@ -940,7 +940,7 @@ func _on_steam_hosting(peer: MultiplayerPeer) -> void:
 		waited += 0.1
 	if peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
 		multiplayer.multiplayer_peer = null
-		_lobby.set_status("Steam lobby did not start in time.", true)
+		_lobby.set_status(tr("Steam lobby did not start in time."), true)
 		return
 	_begin_hosting("Steam lobby %d" % steam.lobby_id)
 
@@ -948,17 +948,17 @@ func _on_steam_joining(peer: MultiplayerPeer) -> void:
 	if NoiseMgr.has_network():
 		return
 	multiplayer.multiplayer_peer = peer
-	_lobby.set_status("Connecting via Steam…")
+	_lobby.set_status(tr("Connecting via Steam…"))
 	Audio.play("radio_beep", Audio.BUS_UI, -10.0)
 
 func join_game(ip: String) -> void:
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
 	if err != OK:
-		_lobby.set_status("Could not connect (%s)" % error_string(err), true)
+		_lobby.set_status(tr("Could not connect (%s)") % error_string(err), true)
 		return
 	multiplayer.multiplayer_peer = peer
-	_lobby.set_status("Connecting to %s…" % ip)
+	_lobby.set_status(tr("Connecting to %s…") % ip)
 	Audio.play("radio_beep", Audio.BUS_UI, -10.0)
 
 
@@ -1066,7 +1066,7 @@ func _start_ambience() -> void:
 
 func _on_connection_failed() -> void:
 	_lobby.enter("join")
-	_lobby.set_status("Connection failed — check the IP and that the host is running.", true)
+	_lobby.set_status(tr("Connection failed — check the IP and that the host is running."), true)
 	_lobby.visible = true
 	multiplayer.multiplayer_peer = null
 

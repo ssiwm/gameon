@@ -632,14 +632,12 @@ func _notification(what: int) -> void:
 func save_path() -> String:
 	return Characters.file(SAVE_FILE)
 
-## Każdy zapis niesie cały profil, więc gasi też odroczony (`_cond_dirty`). Nieudany (save_file.gd) wraca do kolejki: następna próba
-## najdalej za COND_SAVE_EVERY s albo przy wyjściu z gry.
+## Każdy zapis niesie cały profil, więc gasi też odroczony (`_cond_dirty`). Nieudany zostawia go w kolejce (zegar COND_SAVE_EVERY i wyjście z gry):
+## save_file.gd ponawia sam, ale porzuca treść, gdy ten sam plik zapisze drugie okno gry — wtedy wraca stąd, z pamięci.
 func save() -> void:
 	var path := save_path() if persist else ""
 	_cond_save_t = 0.0
 	_cond_dirty = path != "" and not save_to(path)
-	if _cond_dirty and is_inside_tree():       # przy zamykaniu gry (PREDELETE) autoload komunikatów może już nie istnieć
-		Msg.post("save.failed", Msg.Ch.TOAST, tr(SaveFile.notice()), {"style": Msg.Style.DANGER, "ttl": 6.0, "prio": 90, "icon": "glyph:warn"})
 
 ## Wybór części w gnieździe broni `key` (montaż prywatny gracza). `id` = "" — element fabryczny.
 func set_fit(key: String, slot: String, id: String) -> void:
