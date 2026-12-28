@@ -1,9 +1,10 @@
 extends RefCounted
-## Zmiana stroju postaci bez przestoju (szafka w Kryjówce, kolega przy szafce, dołączający z innym wyglądem). `Char3D.set_look` i pierwsza
-## poza wczytują model, mierzą go (`Char3D.FITS`), przeliczają klipy na nowy szkielet i mierzą ich krok: pierwszy raz 450–800 ms, każdy
-## następny ponad 100 ms, bo model poprzedniego stroju wypadał z pamięci. Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz
-## teksturę twarzy wczytuje wątek zasobów, siatki czyta i kroki mierzy główny wątek po STEP_MS na klatkę, resztę liczą wątki robocze.
-## Do tego czasu postać zostaje w poprzednim wyglądzie.
+## Zmiana stroju postaci bez przestoju (szafka w Kryjówce, kolega przy szafce, dołączający z innym wyglądem). Strój zakładany na miejscu
+## (`Char3D.set_look` i pierwsza poza) wczytuje model, mierzy go (`Char3D.FITS`), przelicza klipy na nowy szkielet i mierzy ich krok:
+## 400–580 ms w jednej klatce za pierwszym razem i ok. 120 ms za każdym następnym, bo model poprzedniego stroju wypadał z pamięci.
+## Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz teksturę twarzy wczytuje wątek zasobów, siatki czyta i kroki mierzy
+## główny wątek po STEP_MS na klatkę, resztę liczą wątki robocze, a zmierzony strój składa się schowany przy noszonym, krok na klatkę
+## (`Char3D.prepare_look`). Do tego czasu postać zostaje w poprzednim wyglądzie, a klatka założenia trwa tyle co sąsiednie.
 
 const Char3D := preload("res://scripts/char3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
@@ -15,6 +16,7 @@ const STEP_MS := 3.0                         ## ms na klatkę: praca `Measure` n
 static var _jobs := {}                       ## nazwa modelu → Measure w toku
 static var _faces := {}                      ## tekstura twarzy → Texture2D albo null (wczytuje się)
 static var _asked := {}                      ## ścieżka modelu albo tekstury → klatka ostatniego pytania
+static var _tidied := -1                     ## klatka założenia stroju albo ostatniego `_forget` po nim; −1 — nic do oddania
 
 ## Ubiera `c` w wygląd `code` (look.gd): strój, twarz, kolor i dodatki naraz. Wołać co klatkę; false — strój się wczytuje, na postaci
 ## zostaje poprzedni.
@@ -24,14 +26,17 @@ static func dress(c: Char3D, code: int) -> bool:
 	var head := clampi(Look.head_of(code), 0, Look.HEADS.size() - 1)
 	var back := clampi(Look.back_of(code), 0, Look.BACKS.size() - 1)
 	var changed: bool = who != c._char_name or face != c._face_id or head != c._head_acc or back != c._back_acc
-	if changed and not is_ready(code):
+	if changed and not (is_ready(code) and c.prepare_look(who, head, back)):
 		return false
 	c.set_look(who, face, head, back)
 	c.set_palette(Look.palette_of(code))
 	c.set_face(face)
 	c.set_accessories(head, back)
+	var now := Engine.get_process_frames()
 	if changed:
-		_forget()
+		_tidied = now
+	elif _tidied < now and (_tidied >= 0 or not _jobs.is_empty()):
+		_tidied = now if _forget() else -1
 	return true
 
 ## Wygląd `code` da się założyć bez czekania. Jeśli nie, posuwa przygotowanie o krok.
@@ -67,24 +72,23 @@ static func _skin_ready(path: String) -> bool:
 		_faces[path] = ResourceLoader.load_threaded_get(path)
 	return true
 
-## Oddaje modele i twarze strojów, które ktoś tylko przejrzał. Założone trzyma postać, a ostatnio pytane zostają: podgląd w szafce i postać
-## w świecie zakładają ten sam strój w różnych chwilach.
-static func _forget() -> void:
+## Oddaje jeden model albo twarz stroju, który ktoś tylko przejrzał; false — nie ma już czego. Założone trzyma postać, a ostatnio pytane
+## zostają: podgląd w szafce i postać w świecie zakładają ten sam strój w różnych chwilach.
+static func _forget() -> bool:
+	var old := func(path: String) -> bool: return Engine.get_process_frames() - int(_asked[path]) >= FORGET
 	for who: String in _jobs.keys():
-		var job: Measure = _jobs[who]
-		if Engine.get_process_frames() - int(_asked[Char3D.look_path(who)]) >= FORGET and job.resting():
-			job.drop()
-			_jobs.erase(who)
+		if old.call(Char3D.look_path(who)):
+			if (_jobs[who] as Measure).resting():                 # inaczej jeszcze liczy: wróci tu w następnej klatce
+				(_jobs[who] as Measure).drop()
+				_jobs.erase(who)
+			return true
 	for path: String in _asked.keys():
-		if Engine.get_process_frames() - int(_asked[path]) < FORGET:
-			continue
-		if _faces.get(path) != null:
+		if old.call(path) and (_faces.get(path) != null or GunModel._scenes.has(path)):      # inaczej jeszcze się wczytuje
 			_faces.erase(path)
-		elif GunModel._scenes.has(path):
 			GunModel._scenes.erase(path)
-		else:
-			continue                                                # jeszcze się wczytuje
-		_asked.erase(path)
+			_asked.erase(path)
+			return true
+	return false
 
 ## Kończy prace w tle przed zamknięciem widoku (view3d.gd, jak `GunModel.drain`).
 static func drain() -> void:

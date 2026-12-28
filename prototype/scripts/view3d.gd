@@ -2338,13 +2338,16 @@ func _sync_rigs() -> void:
 		var rig: Dictionary = _rigs[p]
 		var actor: Node3D = rig["actor"]
 		c3.rag_space = _corpse_space()             # ragdoll powalonego (PLAYER_RAGDOLL_PLAN.md): ściany i pomosty z kafli mapy, zwłoki wrogów
-		var model_now = c3._char_node                      # zmiana wyglądu (warsztat): Char3D buduje nowy model w swoim świecie — przepinamy go do aktora
-		if model_now != null and is_instance_valid(model_now) and (model_now as Node).get_parent() != actor:
-			(model_now as Node).reparent(actor, false)
-			for mi in (model_now as Node).find_children("*", "MeshInstance3D", true, false):
+		var model_now = c3._char_node
+		for model in [model_now, c3.next_model()]:         # zmiana wyglądu (warsztat): Char3D buduje nowy model w swoim świecie — przepinamy go do aktora, zwykle jeszcze schowany
+			if model == null or not is_instance_valid(model) or (model as Node).get_parent() == actor:
+				continue
+			(model as Node).reparent(actor, false)
+			for mi in (model as Node).find_children("*", "MeshInstance3D", true, false):
 				(mi as MeshInstance3D).layers = LAYER_ACTORS
+			rig["casts"].append_array(ShadowCasts.add(model, LAYER_ACTORS, LAYER_WORLD))
+		if not is_same(rig["model"], model_now):
 			rig["model"] = model_now
-			rig["casts"].append_array(ShadowCasts.add(model_now, LAYER_ACTORS, LAYER_WORLD))
 			rig["falls"] = false
 		if not rig["falls"] and turn():               # otoczka powalonego razem z budową modelu (zwykle pod planszą), nie przy pierwszym upadku w walce
 			_ready_to_fall(p, c3)

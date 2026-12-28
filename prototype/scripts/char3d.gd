@@ -587,6 +587,8 @@ var _sprite: Sprite2D
 var _notifier: VisibleOnScreenNotifier2D
 var _root3d: Node3D
 var _char_node: Node
+var _next: Fitting                           ## strój składany przed założeniem (`prepare_look`)
+var _shed: Array = []                        ## węzły zdjętych modeli do zwolnienia, dzieci po rodzicach (`_drop_shed`)
 var _char_name := ""
 var _sk: Skeleton3D
 var _gun: Node3D
@@ -1634,15 +1636,12 @@ func _normal_material_for(mi: MeshInstance3D) -> Material:
 
 ## Materiały modelu pod światła gry i paletę kolorów: shader z kolorem, normalnymi, roughness i AO z modelu, bez metaliczności
 ## (bez sondy odbić metal byłby czarny). Obiekty bez StandardMaterial3D zostają, jak były.
-func _prepare_materials(root: Node) -> void:
-	_pal_mats.clear()
-	_skin_mats.clear()
-	_hair_mats.clear()
+func _prepare_materials(f: Fitting) -> void:
 	# skóra ciała ma ten sam shader co strój. Do 1.7.844 miała `SSS_STRENGTH` (Q5), a jeden taki materiał każe Godotowi skompilować drugi
 	# wariant potoków każdego materiału w grze: wczytywanie trwało dwa razy dłużej. Efektu nie było widać — postacie rysują viewporty
 	# z przezroczystym tłem, w których silnik SSS wyłącza (FIRST_LAUNCH_PLAN.md E1; strażnik: tools/test_pipeline_features.gd)
 	var shaders := palette_shaders()
-	for n in root.find_children("*", "MeshInstance3D", true, false):
+	for n in f.model.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
 			continue
@@ -1651,17 +1650,12 @@ func _prepare_materials(root: Node) -> void:
 			var sm := palette_material(src, shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
-				_pal_mats.append(sm)
+				f.pal_mats.append(sm)
 				var role := material_role(String(src.resource_name), mi.name)
 				if role == 1:
-					_skin_mats.append([sm, src.albedo_texture])
+					f.skin_mats.append([sm, src.albedo_texture])
 				elif role == 3 and not mi.name.to_lower().begins_with("eyelash"):
-					_hair_mats.append([sm, src.albedo_color])
-	_apply_palette()
-	_apply_face()
-	_apply_damage()
-	_apply_wounds()
-	_apply_env_fx()
+					f.hair_mats.append([sm, src.albedo_color])
 
 ## Shadery palety: [strój i skóra, karty włosów / brwi / rzęs]. Karty (w GLB przycinanie alfa) mają ten sam shader z odrzucaniem
 ## przezroczystych tekseli i obie strony karty. `code` — kod shadera palety: Enemy3D dokleja do niego sygnały wroga przebranego Mimika
@@ -1805,6 +1799,13 @@ func set_gun_wear(w: float) -> void:
 		return
 	_gun_wear = nw
 	_sync_gun_surface()
+
+## Stan postaci na nowych materiałach (strój, dodatki): kolor, krew, urobek i wilgoć.
+func _apply_state() -> void:
+	_apply_palette()
+	_apply_damage()
+	_apply_wounds()
+	_apply_env_fx()
 
 func _apply_env_fx() -> void:
 	for m in _all_shader_mats():
@@ -1991,15 +1992,17 @@ func _clear_accessories() -> void:
 	_acc_back_n = null
 	_acc_mats.clear()
 
-func _spawn_acc(path: String, shaders: Array) -> Array:
-	if path == "" or not ResourceLoader.exists(path) or _sk == null:
+## Dodatek pod szkieletem `sk`: [węzeł, jego kopia do normalnych]. Materiały dopisuje do `mats`.
+func _spawn_acc(path: String, sk: Skeleton3D, mats: Array) -> Array:
+	if path == "" or not ResourceLoader.exists(path):
 		return [null, null]
 	var inst := (load(path) as PackedScene).instantiate() as Node3D
 	if inst == null:
 		return [null, null]
+	var shaders := palette_shaders()
 	var holder := Node3D.new()
 	holder.add_child(inst)
-	_sk.add_child(holder)
+	sk.add_child(holder)
 	for n in inst.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null:
@@ -2008,7 +2011,7 @@ func _spawn_acc(path: String, shaders: Array) -> Array:
 			var sm := palette_material(mi.mesh.surface_get_material(i), shaders, mi.name)
 			if sm != null:
 				mi.set_surface_override_material(i, sm)
-				_acc_mats.append(sm)
+				mats.append(sm)
 	var norm_h: Node3D = null
 	if _camn != null:
 		norm_h = Node3D.new()
@@ -2019,33 +2022,35 @@ func _spawn_acc(path: String, shaders: Array) -> Array:
 				var mi := n as MeshInstance3D
 				mi.layers = 2
 				mi.material_override = _normal_mat
-			_sk.add_child(norm_h)
+			sk.add_child(norm_h)
 	return [holder, norm_h]
 
-func _rebuild_accessories() -> void:
-	_clear_accessories()
-	if _sk == null:
-		return
-	var shaders := palette_shaders()
-	var h_pair := _spawn_acc(Look.head_model_path(_head_acc), shaders)
-	_acc_head_node = h_pair[0]
-	_acc_head_n = h_pair[1]
-	var b_pair := _spawn_acc(Look.back_model_path(_back_acc), shaders)
-	_acc_back_node = b_pair[0]
-	_acc_back_n = b_pair[1]
-	if _back_acc == 3 and _acc_back_node != null:
+## Dodatki na głowę i plecy (Look.HEADS, Look.BACKS) pod szkieletem `sk`: [głowa, jej kopia do normalnych, plecy, kopia].
+func _make_accessories(sk: Skeleton3D, head: int, back: int, mats: Array) -> Array:
+	var made := _spawn_acc(Look.head_model_path(head), sk, mats) + _spawn_acc(Look.back_model_path(back), sk, mats)
+	if back == 3 and made[2] != null:
 		# wspornik modelu jest pod szelkę plecaka; na pasie biodrowym latarnię trzyma szlufka
-		for h: Node3D in [_acc_back_node, _acc_back_n]:
+		for h: Node3D in [made[2], made[3]]:
 			if h == null:
 				continue
 			var mount := h.find_child("mount_strap", true, false) as Node3D
 			if mount != null:
 				mount.visible = false
-		_acc_back_node.add_child(Props.belt_loop())
-	_apply_palette()
-	_apply_damage()
-	_apply_wounds()
-	_apply_env_fx()
+		(made[2] as Node3D).add_child(Props.belt_loop())
+	return made
+
+func _take_accessories(made: Array) -> void:
+	_acc_head_node = made[0]
+	_acc_head_n = made[1]
+	_acc_back_node = made[2]
+	_acc_back_n = made[3]
+
+func _rebuild_accessories() -> void:
+	_clear_accessories()
+	if _sk == null:
+		return
+	_take_accessories(_make_accessories(_sk, _head_acc, _back_acc, _acc_mats))
+	_apply_state()
 	_pose_accessories()
 
 func _pose_accessories() -> void:
@@ -2233,39 +2238,137 @@ static func look_path(char_name: String) -> String:
 		path = DIR + charset + "/" + char_name + ".glb"
 	return path if ResourceLoader.exists(path) else ""
 
-## Wymiana modelu postaci (wygląd z warsztatu, replikowany `player.look`). Zwraca false, gdy brak pliku. Wczytuje i mierzy model na miejscu;
-## w trakcie gry stroje zmienia look_prep.gd, który robi to wcześniej w tle. Nowy model od razu dostaje podaną twarz i dodatki: z twarzą
-## poprzedniego stroju wczytywałby plik, którego nikt nie przygotował i który zaraz potem byłby zbędny.
+## Strój złożony, zanim postać go założy: węzły i materiały modelu. Miary kości, kolor, twarz i krew dostaje w `set_look`.
+class Fitting:
+	const STEPS := 3
+	var look: Array                              ## [postać, dodatek na głowę, dodatek na plecy]
+	var step := 0                                ## zrobione kroki `_compose`
+	var warm := false                            ## drzewo klipów policzyło już pierwszą pozę
+	var model: Node3D
+	var sk: Skeleton3D
+	var clips: AnimationTree
+	var pal_mats: Array = []                     ## jak `_pal_mats`, `_skin_mats`, `_hair_mats` i `_acc_mats`
+	var skin_mats: Array = []
+	var hair_mats: Array = []
+	var acc_mats: Array = []
+	var acc: Array = []                          ## `_make_accessories`
+
+	func _init(of: Array) -> void:
+		look = of
+
+## Krok składania stroju we własnym świecie postaci; false — nie ma takiego modelu.
+func _compose(f: Fitting) -> bool:
+	match f.step:
+		0:
+			var path := look_path(f.look[0])
+			if path == "":
+				return false
+			f.model = (load(path) as PackedScene).instantiate()
+			f.sk = f.model.find_child("Skeleton3D", true, false)
+			if f.sk == null:
+				f.model.free()
+				return false
+			pin_stray_roots(f.sk)
+			var mouth := f.model.find_child("mouth", true, false) as MeshInstance3D
+			if mouth != null:                                     # widać je tylko w krzyku: bez kopii do normalnych i bez cienia
+				mouth.visible = false
+				mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_prepare_materials(f)
+			_root3d.add_child(f.model)
+		1:
+			if _camn != null:
+				_normal_clones(f.model, true)
+			f.acc = _make_accessories(f.sk, f.look[1], f.look[2], f.acc_mats)
+		2:
+			f.clips = CharClips.build(f.sk, f.look[0], clips_raw)
+			if f.clips != null:
+				f.sk.get_parent().add_child(f.clips)
+	f.step += 1
+	return true
+
+## Składa strój obok noszonego, krok na klatkę (look_prep.gd); true — `set_look` tylko go założy. Złożony naraz, w klatce założenia, zatrzymywał
+## obraz na 8–10 ms. Model stoi schowany tam, gdzie noszony: do aktora w widoku 3D zabiera go view3d.gd (`next_model`), a drzewo klipów rusza
+## dopiero na miejscu, bo przepięcie do innego rodzica zaczyna je od nowa.
+func prepare_look(char_name: String, head: int, back: int) -> bool:
+	if char_name == _char_name:
+		return true
+	if _next != null and (_next.look != [char_name, head, back] or not is_instance_valid(_next.model)):
+		_leave_next()
+	if _next == null:
+		_next = Fitting.new([char_name, head, back])
+	if next_model() != null and _next.model.get_parent() != _char_node.get_parent():
+		return false
+	if _next.step < Fitting.STEPS:
+		if _compose(_next):
+			_next.model.visible = false
+			return false
+		_next = null                                              # nie ma takiego modelu: `set_look` go odrzuci
+	elif not _next.warm:
+		_next.warm = true
+		if _next.clips != null and CharClips.has("idle"):
+			CharClips.drive(_next.clips, {"idle": 1.0}, 0.0, 0.0, {})
+			_next.sk.reset_bone_poses()                             # z tej pozy startuje strój złożony na miejscu; z innej powalony upadłby inaczej
+		return false
+	return true
+
+## Model, który postać zaraz założy, z wszystkimi siatkami; null — nie ma takiego.
+func next_model() -> Node3D:
+	return _next.model if _next != null and _next.step >= 2 and is_instance_valid(_next.model) else null
+
+func _leave_next() -> void:
+	if _next != null and is_instance_valid(_next.model):
+		_take_off(_next.model)
+	_next = null
+
+func _take_off(model: Node3D) -> void:
+	model.visible = false
+	_shed.append(model)
+	_shed.append_array(model.find_children("*", "", true, false))
+
+const SHED_MS := 1.0                         ## ms na klatkę na zwalnianie zdjętych modeli
+
+## Zwalnia zdjęte modele po kawałku: naraz, z siatkami i teksturami, których nikt inny nie nosi, to 2–3 ms w klatce założenia nowego stroju.
+func _drop_shed() -> void:
+	var until := Time.get_ticks_usec() + int(SHED_MS * 1000.0)
+	while not _shed.is_empty() and Time.get_ticks_usec() < until:
+		var n: Variant = _shed.pop_back()
+		if is_instance_valid(n):
+			_clear_surface_overrides(n)
+			(n as Node).free()
+
+## Wymiana modelu postaci (wygląd z warsztatu, replikowany `player.look`). Zwraca false, gdy brak pliku. Bez `prepare_look` wczytuje, mierzy
+## i składa model na miejscu; w trakcie gry stroje zmienia look_prep.gd, który robi to wcześniej. Nowy model od razu dostaje podaną twarz
+## i dodatki: z twarzą poprzedniego stroju wczytywałby plik, którego nikt nie przygotował i który zaraz potem byłby zbędny.
 func set_look(char_name: String, face := _face_id, head := _head_acc, back := _back_acc) -> bool:
 	if char_name == _char_name and _sk != null:
+		_leave_next()                                             # wrócił do noszonego, zanim nowy był gotowy
 		return true
-	var path := look_path(char_name)
-	if path == "":
-		return false
-	var scene: Node = (load(path) as PackedScene).instantiate()
-	var sk: Skeleton3D = scene.find_child("Skeleton3D", true, false)
-	if sk == null:
-		scene.free()
-		return false
+	var f := _next if _next != null and _next.look == [char_name, head, back] and is_instance_valid(_next.model) else Fitting.new([char_name, head, back])
+	while f.step < Fitting.STEPS:
+		if not _compose(f):
+			return false
+	if f != _next:
+		_leave_next()
+	_next = null
 	if _char_node != null:
-		_clear_surface_overrides(_char_node)
-		_char_node.queue_free()
-	_char_node = scene
-	_acc_head_node = null
-	_acc_back_node = null
-	_acc_head_n = null
-	_acc_back_n = null
-	_acc_mats.clear()
+		_take_off(_char_node)
+	f.model.visible = true
+	_char_node = f.model
+	_sk = f.sk
+	_clips = f.clips
+	_pal_mats = f.pal_mats
+	_skin_mats = f.skin_mats
+	_hair_mats = f.hair_mats
+	_acc_mats = f.acc_mats
+	_take_accessories(f.acc)
 	_rag = null                                                     # nowy szkielet: ragdoll i otoczka od nowa (leżący — bez pchnięcia)
 	_char_name = char_name
 	_face_id = face
 	_head_acc = head
 	_back_acc = back
 	_grip_depth_offset = 0.0
-	_sk = sk
-	pin_stray_roots(sk)
-	_prepare_materials(scene)
-	_root3d.add_child(scene)
+	_apply_state()
+	_apply_face()
 	_b.clear()
 	for n in ["Hips", "Spine", "Spine1", "Spine2", "Neck", "Head", "LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot",
 			"LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder", "RightArm", "RightForeArm", "RightHand"]:
@@ -2323,15 +2426,10 @@ func set_look(char_name: String, face := _face_id, head := _head_acc, back := _b
 	_measure_fingers()
 	_setup_braid()
 	_add_gear_springs()
-	_clips = CharClips.build(_sk, char_name, clips_raw)
-	if _clips != null:
-		_sk.get_parent().add_child(_clips)
 	_clip_w = 0.0
 	_origin_x = _sk.get_bone_global_rest(_b["Hips"]).origin.x
 	_ankle_y = _sk.get_bone_global_rest(_b["RightFoot"]).origin.y
 	_place_cameras()
-	if _camn != null:
-		_normal_clones(scene, true)
 	_acc_head_inv = _sk.get_bone_global_rest(_b["Head"]).basis.orthonormalized().inverse() if _b.has("Head") and int(_b["Head"]) >= 0 else Basis.IDENTITY
 	_acc_back_inv = _sk.get_bone_global_rest(_b["Spine2"]).basis.orthonormalized().inverse() if _b.has("Spine2") and int(_b["Spine2"]) >= 0 else Basis.IDENTITY
 	_holster_leg_inv = _sk.get_bone_global_rest(_b["RightUpLeg"]).basis.orthonormalized().inverse() if _b.has("RightUpLeg") and int(_b["RightUpLeg"]) >= 0 else Basis.IDENTITY
@@ -2344,8 +2442,8 @@ func set_look(char_name: String, face := _face_id, head := _head_acc, back := _b
 		_gear_bag_bone = -1
 		_gear_bag_inv = Basis.IDENTITY
 		_gear_bag_sp2_off = Vector3.ZERO
-	_setup_face(scene)
-	_rebuild_accessories()
+	_setup_face(_char_node)
+	_pose_accessories()
 	return true
 
 ## Mimika P2: indeksy 6 kluczy kształtu (ciało, brwi, rzęsy, a sam krzyk także wnętrze ust i pasek hełmu; + kopie normalnych) oraz lokalne osie obrotu kości gałek ocznych (`eye_L`/`eye_R`).
@@ -2353,9 +2451,6 @@ func _setup_face(scene: Node) -> void:
 	_face_meshes.clear()
 	_eye_rest.clear()
 	_mouth = scene.find_child("mouth", true, false) as MeshInstance3D
-	if _mouth != null:
-		_mouth.visible = false
-		_mouth.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for n in scene.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or mi.get_blend_shape_count() <= 0:
@@ -4873,6 +4968,8 @@ func _turn_foot(side: String, target: Vector3) -> Vector3:
 func update(delta: float, anim: String, facing: float, aim: Vector2, speed := 0.0, armed := true, tint := Color.WHITE) -> void:
 	if not ready_ok:
 		return
+	if _posed and not _shed.is_empty():                           # nie w klatce założenia
+		_drop_shed()
 	_shares_set = false                                           # wagi póz zmieni dopiero `_pose_body`
 	_time += delta
 	_pose_dt = delta

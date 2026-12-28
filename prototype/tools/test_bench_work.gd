@@ -7,7 +7,8 @@ extends SceneTree
 ##  - zmiana broni na ławie składa ją raz, w imadle; karta nie składa własnej;
 ##  - broń spoza pamięci wczytuje się w tle: do tego czasu w imadle stoi poprzednia;
 ##  - nowy strój i dodatek przymierza się w tle, podgląd szafki trzyma do tego czasu poprzedni; potem założenie go niczego nie wczytuje ani
-##    nie mierzy, także na postaci w świecie, która ma jeszcze otoczkę ragdolla, broń na plecach i kaburę;
+##    nie mierzy, także na postaci w świecie, która ma jeszcze otoczkę ragdolla, broń na plecach i kaburę; jej model jest wtedy już złożony,
+##    a po przełączaniu strojów szybszym niż składanie zostaje jeden;
 ##  - złom kupiony przez kolegę (`Scrap.changed`) odświeża otwartą kartę;
 ##  - art/char3d/gun_points.json zgadza się z modelami.
 ##   godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --port=24947
@@ -385,11 +386,17 @@ func _world_look() -> void:
 	var body: GDScript = load("res://scripts/char3d.gd")
 	var look: GDScript = load("res://scripts/look.gd")
 	var hulls: GDScript = load("res://scripts/skin_hull.gd")
+	var prep: GDScript = load("res://scripts/look_prep.gd")
 	var had: int = _p.look
 	var late: Array = []
 	var stuck: Array = []
 	var faces: Array = []
 	var differ: Array = []
+	var built: Array = []
+	var left: Array = []
+	var fresh: Array = []                                         # węzły, które weszły do drzewa od ostatniej klatki
+	var note := func(n: Node) -> void: fresh.append(n)
+	node_added.connect(note)
 	var was_face: int = _p.c3d._face_id
 	var looks := [look.code(1, 2, 0, 0, 0, 1), look.code(0, 1, 0, 0, 0, 2), look.code(1, 0, 0, 0, 0, 3)]
 	for code: int in looks:
@@ -401,13 +408,19 @@ func _world_look() -> void:
 		_p.look = code
 		for i in 1800:
 			known = _measures(body, hulls)
+			fresh.clear()
 			await process_frame
 			if String(_p.c3d._char_name) != old:
 				break
+		var late_meshes := fresh.filter(func(n: Variant) -> bool: return is_instance_valid(n) and n is MeshInstance3D and _p.c3d._char_node.is_ancestor_of(n)).size()
+		if late_meshes > 0:
+			built.append("%s: %d siatek" % [who, late_meshes])
 		await _frames(5)
 		if String(_p.c3d._char_name) != who or _p.c3d._face_id != look.face_of(code):
 			stuck.append("%s (jest %s)" % [who, _p.c3d._char_name])
 			continue
+		if not prep._jobs.is_empty() or _loose() > 0:
+			left.append("%s: prace %s, sceny %d" % [who, prep._jobs.keys(), _loose()])
 		for m: String in _measures(body, hulls):
 			if not m in known:
 				late.append(m)
@@ -416,6 +429,9 @@ func _world_look() -> void:
 		was_face = look.face_of(code)
 		# to samo zmierzone na postaci w świecie, z jej kopiami siatek do cienia i do normalnych
 		for what: String in body.FITS:
+			if not body._fits[who].has(what):                     # postać zmierzy to dopiero, gdy będzie jej potrzebne: w trakcie gry
+				late.append("%s %s: brak" % [who, what])
+				continue
 			var here: Variant = body.measure(what, _p.c3d._sk, _p.c3d._char_node, who)
 			var kept: Variant = body._fits[who][what]
 			if str(here[0] if what == "hull" else here) != str(kept[0] if what == "hull" else kept):
@@ -430,14 +446,50 @@ func _world_look() -> void:
 			var key: String = body._stride_key(who, ws)
 			if kept_strides.get(key, []).is_empty() or not _near(strides[key], kept_strides[key]):
 				differ.append("krok %s: %s, z tła %s" % [key, strides[key], kept_strides.get(key)])
+	node_added.disconnect(note)
 	_ok(stuck.is_empty() and late.is_empty(), "strój na postaci w świecie: %d założone, żadnego pomiaru w klatce założenia ani po niej %s %s" % [looks.size(), stuck, late.slice(0, 6)])
+	_ok(built.is_empty(), "strój na postaci w świecie: w klatce założenia siatki modelu, dodatków i kopii cienia już stoją %s" % [built])
 	_ok(faces.is_empty(), "strój na postaci w świecie: nowy model nie wczytuje twarzy poprzedniego %s" % [faces])
 	_ok(differ.is_empty(), "strój na postaci w świecie: pomiary z tła takie same jak z modelu na postaci %s" % [differ])
+	_ok(left.is_empty(), "strój na postaci w świecie: po założeniu w drzewie gry nie zostaje scena pomiarowa %s" % [left])
+	# przymiarka porzucona w trakcie pomiaru kroków: jej praca i scena w drzewie znikają, gdy nikt już o ten strój nie pyta
+	var gone := String(body.char_name_for(look.gender_id(looks[0]), look.outfit_id(looks[0])))
+	var last := String(body.char_name_for(look.gender_id(had), look.outfit_id(had)))
 	_p.look = had
+	await _worn(last)
+	body._fits.erase(gone)
+	for key: String in body._strides.keys():
+		if key.begins_with(gone + "|"):
+			body._strides.erase(key)
+	_p.look = looks[0]
+	var half := false
 	for i in 1800:
 		await process_frame
-		if _p.c3d._char_name == body.char_name_for(look.gender_id(had), look.outfit_id(had)):
+		half = prep._jobs.has(gone) and prep._jobs[gone].kept
+		if half:
 			break
+	_p.look = had
+	await _frames(prep.FORGET + 10)
+	_ok(half and prep._jobs.is_empty() and _loose() == 0, "strój na postaci w świecie: porzucona przymiarka znika razem ze sceną pomiarową (złapana w połowie: %s, prace %s, sceny %d)" % [half, prep._jobs.keys(), _loose()])
+	# strój zmieniany szybciej, niż się składa: na postaci zostaje ostatni, a po porzuconych nic
+	for i in 60:
+		_p.look = looks[i % looks.size()]
+		await _frames(1 + i % 8)
+	_p.look = had
+	await _worn(last)
+	var bodies: Array = [_p.c3d._char_node.get_parent(), _p.c3d._root3d].map(func(n: Node) -> int: return n.find_children("Skeleton3D", "Skeleton3D", true, false).size())
+	_ok(_p.c3d._char_name == last and bodies == [1, 0] and _p.c3d._char_node.visible, "strój na postaci w świecie: po szybkim przełączaniu stoi ostatni, bez modeli po porzuconych (%s, szkielety %s)" % [_p.c3d._char_name, bodies])
+
+## Czeka, aż gracz ma na sobie strój `who`, a po poprzednim i po porzuconych nic nie zostało.
+func _worn(who: String) -> void:
+	for i in 1800:
+		await process_frame
+		if _p.c3d._char_name == who and _p.c3d._next == null and _p.c3d._shed.is_empty():
+			return
+
+## Modele leżące luzem w korzeniu drzewa: sceny, na których look_prep.gd mierzy kroki.
+func _loose() -> int:
+	return root.get_children().filter(func(n: Node) -> bool: return n is Node3D).size()
 
 static func _near(a: Array, b: Array) -> bool:
 	return a.size() == b.size() and range(a.size()).all(func(i: int) -> bool: return absf(a[i] - b[i]) < 0.001)

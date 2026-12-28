@@ -7,7 +7,8 @@ extends SceneTree
 ##  (3) kierunek: trafiony od tyłu obraca się ku źródłu, z przodu — nie; głowa po stronie przeciwnej do źródła; (4) ściana 0,6 m za
 ##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
 ##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
-##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości;
+##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości, a strój
+##  złożony wcześniej (`prepare_look`) leży jak złożony na miejscu;
 ##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip, pierwsza klatka upadku bez budowy otoczki skóry (`prepare_rag_hull`); (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
 ##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
 ##  (12) kolana ragdolla jak zawiasy we wszystkich scenach (enemy_ragdoll.gd `_solve_knees`, char3d.gd `_align_knees`): bez przeprostu,
@@ -84,9 +85,10 @@ class Rig:
 	var actor: Node3D
 
 ## Postać pod aktorem jak w view3d.gd `_make_rig`.
-func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav") -> Rig:
+func _spawn(x: float, space: Ragdoll.Space, rag := true, look := "male_scav", life := -1) -> Rig:
 	var r := Rig.new()
 	r.c = Char3D.new()
+	r.c.life_seed = life
 	root.add_child(r.c)
 	r.c.setup(look, "m83")
 	r.c.ragdoll_on = rag
@@ -189,7 +191,7 @@ func _torso(r: Rig) -> Vector3:
 
 func _run() -> void:
 	await process_frame
-	for scene in ["_flat", "_direction", "_wall", "_ledge", "_corpse", "_transitions"]:
+	for scene in ["_flat", "_direction", "_wall", "_ledge", "_corpse", "_transitions", "_dressed_down"]:
 		_scene = scene.trim_prefix("_")
 		call(scene)
 	check(_knee_lo >= Knee.FLEX_MIN, "kolana ragdolla bez przeprostu: zgięcie od %.1f° (%s)" % [_knee_lo, _knee_at[0]])
@@ -444,3 +446,26 @@ func _transitions() -> void:
 	check(r.c._rag == null, "wstawanie: ragdoll wygaszony")
 	check(up_jump <= clip_up + JUMP_TOL, "wstawanie bez skoku kości: %.3f m (klip %.3f)" % [up_jump, clip_up])
 	_free(r)
+
+## (8): powalony w stroju złożonym wcześniej, po kroku (look_prep.gd `dress`), leży co do bitu tak jak w stroju złożonym na miejscu.
+func _dressed_down() -> void:
+	var lies: Array = []
+	for early in [false, true]:
+		var r := _spawn(0.0, null, true, "male_scav", 7)
+		_run_anim(r, "down", 20)
+		var steps := 0
+		while early and steps < 20 and not r.c.prepare_look("female_medic", 1, 1):
+			steps += 1
+			if r.c.next_model() != null and r.c.next_model().get_parent() != r.actor:       # jak view3d.gd `_sync_rigs`
+				r.c.next_model().reparent(r.actor, false)
+		r.c.set_look("female_medic", 1, 1, 1)
+		if r.c._char_node.get_parent() != r.actor:
+			r.c._char_node.reparent(r.actor, false)
+		var poses: Array = []
+		for f in 40:
+			_frame(r, "down", 1.0)
+			for b in r.c._sk.get_bone_count():
+				poses.append(r.c._sk.get_bone_global_pose(b))
+		lies.append([steps, r.c._rag != null, poses])
+		_free(r)
+	check(lies[1][0] >= 4 and lies[0][1] and lies[1][1] and lies[0][2] == lies[1][2], "strój złożony po kroku (%d kroków): powalony leży tak samo jak w złożonym na miejscu" % lies[1][0])
