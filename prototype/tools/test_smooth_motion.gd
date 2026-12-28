@@ -115,12 +115,21 @@ func _run() -> void:
 		await _range()
 		_ok(_leaks.is_empty(), "krok fizyki widzi surowe położenia%s" % ("" if _leaks.is_empty() else ", a nie: %s" % _leaks))
 		print("[SMOOTH-MOTION] symulacja: %s" % _digest())
+		await _leave()
 	_end()
 
 func _end() -> void:
 	_ok(_errors.list.is_empty(), "bez błędów skryptów%s" % ("" if _errors.list.is_empty() else ": " + "; ".join(_errors.list.slice(0, 5))))
 	print("[SMOOTH-MOTION] %s" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	root.get_node("Audio").quit_game(1 if _fails > 0 else 0)
+
+## Wyjście z sesji w klatce o kilku krokach fizyki: stara scena jest już poza drzewem, a jeszcze nie usunięta (main.gd `_reset_session`).
+func _leave() -> void:
+	var before := _errors.list.size()
+	root.remove_child(_m)
+	for i in 3: await physics_frame
+	_ok(_errors.list.size() == before, "wyjście z sesji: krok fizyki po zdjęciu świata nie daje błędów skryptu")
+	_m.free()
 
 ## Bieg od startu mapy: najpierw kadr stoi przy krawędzi, a postać biegnie, potem jadą razem.
 func _run_and_camera() -> void:

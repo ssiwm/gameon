@@ -1587,8 +1587,9 @@ func _place_camera(shift: Vector2) -> void:
 
 ## Początek kroku fizyki (sygnał drzewa, zanim cokolwiek się ruszy): kadr wraca nad ciało 2D. Celowanie myszą czyta z niego położenie kursora, więc
 ## z kamerą obrazu ten sam ruch myszy dawałby inny strzał zależnie od liczby klatek na sekundę. W pauzie obraz stoi, więc kamera też.
+## Po wyjściu z sesji stara scena czeka poza drzewem na usunięcie do końca klatki, a gdy klatka ma więcej kroków, sygnał jeszcze do niej przychodzi.
 func _camera_to_body() -> void:
-	if _camera.enabled and not get_tree().paused:
+	if is_inside_tree() and _camera.enabled and not get_tree().paused:
 		_place_camera(Vector2.ZERO)
 
 ## Kamera areny (`VEIN_PLAN.md` §6.2, decyzja D2: stały kadr): w walce z Żyłą, gdy lokalny człowiek stoi w hali, kadr obejmuje całą halę —
