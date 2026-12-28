@@ -11,6 +11,7 @@ extends SceneTree
 ##  - Stalker w skoku: jego biodra prowadzi w świecie postęp krawędzi, czyli liczba z kroku fizyki, a nie pozycja, i one też nie stają;
 ##  - zegary póz (cios bronią białą, zamach wroga) idą w każdej klatce, a Łupacz wychodzący ze skały nie drga: jego model cofa się o tyle, o ile ciało
 ##    w tym czasie przeszło;
+##  - strzelnica z oczu gracza: przejście między stanowiskami, przyrządy, opadanie podrzutu, obrót drążkiem i ręce przy przeładowaniu;
 ##  - krok fizyki nie widzi wygładzania: `view_pos()`, smooth_pos.gd i kadr, z którego celuje mysz, oddają w nim położenie z symulacji.
 ## „symulacja: …” na końcu to odcisk położeń z pierwszych SIM_STEPS kroków. Obraz nie może na nie wpływać, więc ma być ten sam przy każdej liczbie
 ## klatek (tests.yml porównuje go między przebiegami).
@@ -111,6 +112,7 @@ func _run() -> void:
 		await _swing()
 		await _strike()
 		await _emerge()
+		await _range()
 		_ok(_leaks.is_empty(), "krok fizyki widzi surowe położenia%s" % ("" if _leaks.is_empty() else ", a nie: %s" % _leaks))
 		print("[SMOOTH-MOTION] symulacja: %s" % _digest())
 	_end()
@@ -331,6 +333,53 @@ func _emerge() -> void:
 	_ok(absf(e.global_position.x - from) > 5.0 and worst <= TOUCH, "wyjście Łupacza ze skały: ciało przeszło %.1f px, a model drga o %.3f px na klatkę" % [absf(e.global_position.x - from), worst])
 	e.free()
 
+## Strzelnica z oczu gracza. Okna nie ma, więc widok tunelu powstaje tu ręcznie (range_view.gd); `eye`, `view_basis` i `ads_view` to jego kamera.
+func _range() -> void:
+	var fp: Node = (load("res://scripts/range3d/fp_mode.gd") as Script).call("enter", _p)
+	for i in 5: await physics_frame
+	var eye := func() -> float: return (fp.call("eye") as Vector3).x * 100.0
+	var yaw := func() -> float: return rad_to_deg(float(fp.get("yaw")))
+	var climb := func() -> float: return rad_to_deg((fp.call("view_basis") as Basis).get_euler(EULER_ORDER_YXZ).x)
+	var ads := func() -> float: return float(fp.call("ads_view")) * 100.0
+	Input.action_press("move_left")
+	for i in 3: await physics_frame
+	Input.action_release("move_left")
+	_even("strzelnica, przejście w lewo (cm)", (await _record_live(20, {"x": eye}))["x"])
+	Input.action_press("aim_right")
+	for i in 2: await physics_frame
+	_even("strzelnica, obrót drążkiem (°)", (await _record_live(14, {"x": yaw}))["x"])
+	Input.action_release("aim_right")
+	Input.action_press("aim_sights")
+	await physics_frame
+	_even("strzelnica, broń do oka (%)", (await _record_live(4, {"x": ads}))["x"])
+	Input.action_release("aim_sights")
+	var wc: Node = _p.get("weapons")
+	wc.set("climb", 6.0)
+	for i in 2: await physics_frame
+	_even("strzelnica, opadanie podrzutu (°)", (await _record_live(8, {"x": climb}))["x"])
+	var view: Node = (load("res://scripts/range3d/range_view.gd") as Script).new()
+	view.call("setup", fp)
+	_m.add_child(view)
+	var mag: Node3D = null                                         # magazynek w modelu broni (fp_rig.gd)
+	for i in 3000:
+		await process_frame
+		var mags: Array = (view.get("_rig") as Node).get("_part_mags")
+		if i > 10 and not mags.is_empty():
+			mag = mags[0]
+			break
+	if mag == null:
+		_ok(false, "broń z magazynkiem stoi na strzelnicy")
+		return
+	(wc.get("mags") as Dictionary)[(wc.call("cur") as RefCounted).get("id")] = 0
+	wc.call("try_reload")
+	var u := func() -> float: return float(wc.call("reload_progress"))
+	while bool(wc.call("is_reloading")) and u.call() < 0.12: await process_frame
+	await _moving("strzelnica, pusty magazynek wysuwany z broni", func() -> Vector3: return mag.position * 100.0,
+			func() -> bool: return bool(wc.call("is_reloading")) and u.call() < 0.22, "cm")
+	view.queue_free()
+	fp.call("leave")
+	for i in 3: await physics_frame
+
 # ---------------------------------------------------------------- krok fizyki
 
 ## Na początku każdego kroku, zanim cokolwiek się ruszy: ziarno losowań i kontrola, że rozgrywka nie widzi wygładzania.
@@ -435,6 +484,18 @@ func _record(steps: int, what: Dictionary) -> Dictionary:
 		for k in what: out[k].append((what[k] as Callable).call())
 	return out
 
+## To samo po odcisku symulacji, gdy `_step` już stoi. Dwa pierwsze kroki przepadają: pierwsze pytanie oddaje surową wartość (smooth_pos.gd).
+func _record_live(steps: int, what: Dictionary) -> Dictionary:
+	var out := {}
+	for k in what: out[k] = [] as Array[float]
+	var from := Engine.get_physics_frames() + 2
+	while Engine.get_physics_frames() < from + steps:
+		await process_frame
+		for k in what:
+			var at: float = (what[k] as Callable).call()
+			if Engine.get_physics_frames() >= from: out[k].append(at)
+	return out
+
 ## Wróg tego rodzaju w miejscu `at`, bez własnej symulacji; wraca, gdy jego model stoi w kadrze.
 func _foe_at(n: String, kind: String, at: Vector2) -> Node2D:
 	_lvl.call("_add_enemy", n, kind, at)
@@ -449,7 +510,7 @@ func _foe_at(n: String, kind: String, at: Vector2) -> Node2D:
 
 ## Ruch po własnym torze, póki trwa `on`: droga w każdej klatce jest podobna do średniej z obu sąsiednich. Nierówność to suma tych różnic przez całą
 ## drogę: ruch skokami co krok fizyki ma 2,0 od 120 kl./s w górę (przy 75 tylko 0,5, więc tam go nie widać), a rozpędzający się zamach do ok. 0,6.
-func _moving(what: String, where: Callable, on: Callable) -> void:
+func _moving(what: String, where: Callable, on: Callable, unit := "px") -> void:
 	var ds: Array[float] = []
 	var was := Vector3.INF
 	while bool(on.call()) and ds.size() < 1000:
@@ -463,7 +524,7 @@ func _moving(what: String, where: Callable, on: Callable) -> void:
 		way += ds[i]
 		if i > 0 and i < ds.size() - 1: rough += absf(ds[i] - (ds[i - 1] + ds[i + 1]) * 0.5)
 	rough /= maxf(way, 0.001)
-	_ok(ds.size() >= 8 and way > 5.0 and rough < 1.0, "%s: droga %.0f px w %d klatkach, nierówność %.2f" % [what, way, ds.size(), rough])
+	_ok(ds.size() >= 8 and way > 5.0 and rough < 1.0, "%s: droga %.0f %s w %d klatkach, nierówność %.2f" % [what, way, unit, ds.size(), rough])
 
 ## Klatki wokół przeniesienia w kroku `n`: pierwsza sprzed niego, ostatnia kilka kroków po nim.
 func _record_jump(n: int, what: Callable, move: Callable) -> Array[float]:

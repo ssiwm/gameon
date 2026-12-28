@@ -23,6 +23,7 @@ const RangeOthers := preload("res://scripts/range3d/range_others.gd")
 const RangeOptic := preload("res://scripts/range3d/range_optic.gd")
 const RangeDress := preload("res://scripts/range3d/range_dress.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const OPTIC_IN := Vector2(0.8, 0.97)          ## postęp przyrządów, w którym model broni z optyką gaśnie, a nakładka optyki wchodzi (range_optic.gd)
 const GUN_BASIS := Basis(Vector3(0, 0, -1), Vector3(0, 1, 0), Vector3(1, 0, 0))   ## układ broni (x lufa, y góra, z prawo) → kamera (−z w przód)
 
@@ -659,6 +660,11 @@ static func recoil_step(rec: Vector3, vel: Vector3, delta: float, k := REC_K, c 
 		left -= dt
 	return [rec, vel]
 
+## Postęp przeładowania w tej klatce. Odlicza go krok fizyki, a broń z bliska widać też między krokami (smooth_pos.gd `ahead`).
+func _reload_u() -> float:
+	var wc = fp.player.weapons
+	return clampf(wc.reload_progress() + SmoothPos.ahead() / maxf(wc._rl_total, 0.05), 0.0, 1.0) if wc.is_reloading() else 0.0
+
 ## Położenie broni w kadrze: biodro albo przyrządy, odrzut, przeładowanie i usuwanie zacięcia (proste ruchy do szpica).
 func _pose_gun(delta: float) -> void:
 	if _gun == null:
@@ -673,20 +679,21 @@ func _pose_gun(delta: float) -> void:
 	var look := Vector2(float(fp.yaw), float(fp.pitch))
 	var w := (look - _last_look) / maxf(delta, 0.001)
 	_last_look = look
-	var k_ads := 1.0 - 0.65 * float(fp.ads_t)
+	var ads: float = fp.ads_view()
+	var k_ads := 1.0 - 0.65 * ads
 	var tgt := (-w * SWAY_LAG * k_ads).limit_length(SWAY_MAX)
 	_sway = _sway.lerp(tgt, 1.0 - exp(-SWAY_RATE * delta))
 	# odrzut: sprężyna z tłumieniem (cofnięcie, uniesienie, skręt)
 	var rs := recoil_step(_rec, _rec_v, delta)
 	_rec = rs[0]
 	_rec_v = rs[1]
-	var breath := sin(_life * 1.45) * (1.0 - 0.85 * float(fp.ads_t))
+	var breath := sin(_life * 1.45) * (1.0 - 0.85 * ads)
 	var grip: Vector3 = _info.get("grip", Vector3.ZERO)
 	var muzzle: Vector3 = _info.get("muzzle", Vector3(0.6, 0.1, 0.0))
 	var sight := Vector3(grip.x, _top_y + SIGHT_CLEAR, 0.0)
 	var pistol := float(_info.get("length", 1.0)) < 0.45
 	var gb := GUN_BASIS
-	var t := float(fp.ads_t)
+	var t := ads
 	t = t * t * (3.0 - 2.0 * t)
 	var ads_z: float = ADS_GRIP_Z_PISTOL if pistol else (SIGHTS.get(String(_info.get("key", "")), {}) as Dictionary).get("eye", ADS_GRIP_Z)
 	if pistol and _rig != null and String(_rig.key) != "":
@@ -697,7 +704,7 @@ func _pose_gun(delta: float) -> void:
 	var tilt: float = ap[1]
 	var o := hip_o.lerp(ads_o, t)
 	var optic := String(_info.get("sight_optic", ""))
-	var ko := smoothstep(OPTIC_IN.x, OPTIC_IN.y, float(fp.ads_t)) if optic != "" else 0.0
+	var ko := smoothstep(OPTIC_IN.x, OPTIC_IN.y, ads) if optic != "" else 0.0
 	_vm_screen.modulate = Color.WHITE
 	_vm_fade(1.0 - ko)                              # zamknięta tuba z bliska zasłoniłaby cel: obraz przez optykę zamiast modelu
 	_optic.show_optic(optic, ko)
@@ -712,7 +719,7 @@ func _pose_gun(delta: float) -> void:
 	_clear_was = rl and wc.clearing
 	var clip_rl: bool = rl and not wc.clearing and _rig != null and String(_rig.key) != ""
 	if rl and not clip_rl and (_rig == null or ARMS_FALLBACK):       # ręce zapasowe: broń schodzi w dół kadru (klip przeładowania sam porusza bronią, fp_grip.py)
-		dip = sin(clampf(wc.reload_progress(), 0.0, 1.0) * PI)
+		dip = sin(_reload_u() * PI)
 		roll = (-0.5 if wc.clearing else 0.45) * dip
 	rot = Basis(Vector3.UP, _sway.x + _rec.z) * rot * Basis(Vector3.FORWARD, roll + _rec.z * 0.6) * Basis(Vector3.RIGHT, _sway.y + _rec.y - 0.35 * dip + breath * 0.004) \
 		* Basis(Vector3.RIGHT, -tilt * t)                         # przy przyrządach linia szczerbinka → muszka w osi kamery (ads_pose)
@@ -731,11 +738,11 @@ func _pose_gun(delta: float) -> void:
 	if _fp_arms != null:
 		_fp_arms.visible = not rigged
 	if rigged:
-		_rig.animate(clip_rl, _rl_empty, wc.reload_progress(), t)
+		_rig.animate(clip_rl, _rl_empty, _reload_u(), t)
 		_rig.rounds = int(wc.mag_of(wc.cur().id))
 		_rig.tick_parts(delta, bool(wc.firing) or (Input.is_action_pressed("fire") and not wc.is_reloading()))
 		if clip_rl:                                              # dźwięki mechaniki w klatkach klipu (zatrzask, magazynek, suwadło)
-			var u: float = wc.reload_progress()
+			var u: float = _reload_u()
 			for e in _rig.events(_rl_empty):
 				if float(e[0]) > _rl_u and float(e[0]) <= u:
 					Audio.play_variant(String(e[1]), 3, Audio.BUS_WEAPONS, -6.0, randf_range(0.97, 1.03))
@@ -751,7 +758,7 @@ func _pose_gun(delta: float) -> void:
 				_pump_t = -1.0
 		# zegar akcji nie cofa się przy przeładowaniu taktycznym (REALISTIC dodaje czas po wyjęciu magazynka)
 		var ck: Vector2 = fp.player.w_action_clock
-		var rl_u := clampf(ck.y / maxf(ck.x, 0.05), 0.0, 1.0) if rl else -1.0
+		var rl_u := clampf((ck.y + SmoothPos.ahead()) / maxf(ck.x, 0.05), 0.0, 1.0) if rl else -1.0
 		_rig.rounds = int(wc.mag_of(wc.cur().id))
 		_rig.charge = float(wc.charge)
 		_rig.tick_parts(delta, bool(wc.firing) or (Input.is_action_pressed("fire") and not wc.is_reloading()), rl_u, _rl_empty, bool(wc.clearing), _pump_t)
@@ -768,7 +775,7 @@ func _pose_gun(delta: float) -> void:
 			(a as Node3D).visible = false
 		return
 	if _fp_arms != null:
-		_fp_arms.pose(xf, String(wc.cur().key), _info, _rear_x, wc.reload_progress() if wc.is_reloading() else -1.0, bool(wc.clearing))
+		_fp_arms.pose(xf, String(wc.cur().key), _info, _rear_x, _reload_u() if wc.is_reloading() else -1.0, bool(wc.clearing))
 		return
 	var rh := xf * (grip + Vector3(0.0, -0.01, 0.0))
 	var lh := xf * (_info.get("hold", grip + Vector3(0.3, 0.05, 0.0)) as Vector3 + Vector3(0.0, -0.035, 0.0))
@@ -786,7 +793,7 @@ func _pose_gun(delta: float) -> void:
 func _pose_reload(delta: float, on: bool) -> void:
 	var wc = fp.player.weapons
 	var d: WeaponDef = wc.cur()
-	var u: float = clampf(wc.reload_progress(), 0.0, 1.0) if on else 0.0
+	var u := _reload_u() if on else 0.0
 	var hold: bool = on and (u < RL_RELEASE or (d.reload_per_round and not wc.clearing))
 	_rl_w = move_toward(_rl_w, 1.0 if hold else 0.0, delta / (RL_IN if hold else RL_OUT))
 	if on:
