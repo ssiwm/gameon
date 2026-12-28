@@ -18,6 +18,7 @@ signal hosting(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod mult
 signal joining(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod multiplayer (klient)
 signal lobby_ready(id: int)                ## lobby istnieje — można zapraszać
 signal invite_join(id: int)                ## znajomy zaprosił / „Dołącz do gry" z listy znajomych
+signal overlay_toggled(active: bool)       ## nakładka Steam otwarta / zamknięta (gra solo staje: away_pause.gd)
 signal status(text: String)
 signal failed(text: String)
 
@@ -43,6 +44,7 @@ static func is_available() -> bool:
 	return Engine.has_singleton("Steam") and ClassDB.class_exists("SteamMultiplayerPeer")
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS        # nakładka pauzuje grę solo, a zaproszenia i jej zamknięcie mają dochodzić dalej
 	if not is_available():
 		set_process(false)
 		init_error = "GodotSteam plugin did not load — libgodotsteam*.dll and steam_api64.dll must sit next to the game .exe (Windows also needs the Visual C++ 2015-2022 x64 runtime)."
@@ -80,6 +82,7 @@ func init_steam() -> bool:
 	_connect_signal("lobby_created", _on_lobby_created)
 	_connect_signal("lobby_joined", _on_lobby_joined)
 	_connect_signal("join_requested", _on_join_requested)
+	_connect_signal("overlay_toggled", _on_overlay_toggled)
 	if _steam.has_method("initRelayNetworkAccess"):
 		_steam.call("initRelayNetworkAccess")   # relay Steam (P2P bez otwierania portów)
 	print("[STEAM] initialized (app %d), user %s" % [APP_ID, str(_steam.call("getPersonaName")) if _steam.has_method("getPersonaName") else "?"])
@@ -259,6 +262,9 @@ func _on_peer_lobby_joined(_a: Variant = 0, _b: Variant = 0) -> void:
 
 func _on_join_requested(id: int, _friend := 0) -> void:
 	invite_join.emit(id)
+
+func _on_overlay_toggled(active: bool, _user_initiated := false, _app_id := 0) -> void:
+	overlay_toggled.emit(active)
 
 # ---------------------------------------------------------------- start przez zaproszenie
 

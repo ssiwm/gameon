@@ -6,7 +6,8 @@ extends Control
 ## Współrzędne w pikselach referencyjnego ekranu 1280×720: korzeń jest skalowany tak, żeby 1 jednostka = 1 piksel makiety.
 ## Gra solo (żaden zdalny gracz) jest naprawdę zatrzymywana. W kooperacji świat idzie dalej — host jest autorytetem,
 ## a zatrzymanie go zamroziłoby kolegów — i menu mówi to wprost. Na czas menu akcje gry są wycięte z InputMap
-## (Settings.block_game_input), więc klik w przycisk nie strzela.
+## (Settings.block_game_input), więc klik w przycisk nie strzela. Solo menu otwiera się też samo, gdy gracz odejdzie od gry
+## (utrata okna, rozłączony pad, nakładka Steam): away_pause.gd.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
@@ -15,6 +16,7 @@ const Codex := preload("res://scripts/codex.gd")
 const CodexPage := preload("res://scripts/codex_page.gd")
 const BrightnessScreen := preload("res://scripts/brightness_screen.gd")
 const ReportButton := preload("res://scripts/report_button.gd")
+const AwayPause := preload("res://scripts/away_pause.gd")
 
 signal leave_requested               ## „LEAVE SESSION": main.gd kończy sesję i wraca do ekranu startowego
 
@@ -50,6 +52,7 @@ var _quit_t := 0.0                   ## >0: QUIT czeka na potwierdzenie
 var _refreshers: Array[Callable] = []
 var _rebind_list: VBoxContainer
 var _rebind_msg: Label
+var _rebind_family := ""             ## rodzina pada, której nazwy przycisków pokazuje lista przypisań
 var _pending_plan := {}
 var _confirm_controls: ConfirmationDialog
 var _profile_label: Label
@@ -58,6 +61,7 @@ var _center: CenterContainer         ## cała karta — po zmianie języka budow
 var _built_locale := ""
 var _desc_bar: Control               ## pasek opisu pod ustawieniami (E6) — tylko na karcie SETTINGS
 var _desc_text: RichTextLabel
+var away: AwayPause                  ## pauza bez udziału gracza (utrata okna, pad, nakładka Steam)
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
@@ -76,7 +80,13 @@ func _ready() -> void:
 	Settings.changed.connect(_refresh)
 	Voice.changed.connect(_refresh)
 	Settings.bindings_changed.connect(_fill_rebind)
-	InputSetup.device_changed.connect(func(_pad: bool) -> void: _fill_rebind())
+	InputSetup.device_changed.connect(func(_pad: bool) -> void:
+		if Actions.pad_family != _rebind_family:          # lista zależy tylko od nazw przycisków; przebudowa zabiera fokus spod pada
+			_fill_rebind())
+	InputSetup.pad_missing_changed.connect(func(_missing: bool) -> void: _set_chip())
+	away = AwayPause.new()
+	away.name = "Away"
+	add_child(away)
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	_refresh()
 
@@ -342,6 +352,8 @@ func _build_settings(scroll: ScrollContainer) -> void:
 	_seg(left, tr("Language"), Settings.LOCALE_NAMES, func() -> int: return Settings.locale_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.locale_idx, Settings.cycle_locale, i, 2),
 		"Interface language; it changes at once.")
+	_toggle(left, tr("Pause when the window loses focus"), func() -> bool: return Settings.focus_pause, Settings.toggle_focus_pause,
+		"Solo: switching to another window opens the pause menu. A disconnected controller and the Steam overlay always pause a solo game.")
 
 	right.add_child(W.section(tr("DISPLAY")))
 	_toggle(right, tr("Fullscreen  (%s)") % Actions.text("fullscreen"), func() -> bool: return Settings.fullscreen, Settings.toggle_fullscreen,
@@ -615,6 +627,7 @@ func _build_controls(page: VBoxContainer) -> void:
 func _fill_rebind() -> void:
 	if not _cap.is_empty():
 		return # zmiana urządzenia podczas oczekiwania nie anuluje przechwytywania
+	_rebind_family = Actions.pad_family
 	for c in _rebind_list.get_children():
 		_rebind_list.remove_child(c)
 		c.queue_free()
@@ -834,6 +847,8 @@ func _set_chip() -> void:
 		c.queue_free()
 	if not NoiseMgr.has_network():
 		return
+	if InputSetup.pad_missing:
+		_chip_holder.add_child(W.chip(tr("CONTROLLER DISCONNECTED"), UiTheme.DANGER, UiTheme.BLOOD_LINE))
 	if _solo():
 		_chip_holder.add_child(W.chip(tr("SOLO · THE GAME IS PAUSED"), UiTheme.TEXT, UiTheme.LINE2))
 	else:
@@ -850,6 +865,9 @@ func _fill_header() -> void:
 	var sn := _steam_net()
 	_copy_id.visible = online and sn != null and int(sn.get("lobby_id")) != 0       # tylko w sesji ze Steamowym lobby
 	_quit.text = tr("QUIT GAME")
+
+func is_open() -> bool:
+	return _open
 
 func open() -> void:
 	if _open:
@@ -887,12 +905,16 @@ func _process(delta: float) -> void:
 		_quit_t -= delta
 		if _quit_t <= 0.0:
 			_quit.text = tr("QUIT GAME")
-	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć
-	if _open and get_tree().paused and not _solo():
-		get_tree().paused = false
+	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi
+	if _open and NoiseMgr.has_network() and get_tree().paused != _solo():
+		get_tree().paused = _solo()
 		_set_chip()
 
 func _input(event: InputEvent) -> void:
+	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle
+	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion):
+		get_viewport().set_input_as_handled()
+		return
 	if _confirm_controls.visible:
 		return
 	if _open and _capture_event(event):

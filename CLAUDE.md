@@ -185,6 +185,7 @@ godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów i zegar karty z radiem (priorytet, duplikaty, czas…
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
+godot --headless --path prototype -s tools/test_away_pause.gd  # pauza solo po utracie okna, rozłączeniu pada i pod nakładką Steam (away_pause.gd)
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)
 godot --headless --path prototype -s tools/test_note_contrast.gd  # kontrast i jasność papieru notatek (ciemna…
 godot --headless --path prototype -s tools/test_strip_view.gd [-- --gun=p64|m83|spread12|srut8|gniew4|sokol6|widmo1|lr7|hkm9|ciegno6|maczeta|kilof] [--only=slots]  # broń rozłożona na części przy czyszczeniu, oględzinach i wymianie części na ławie, maczeta i kilof także przy ostrzeniu (STRIP_VIEW_PLAN.md): złożenie, kadr i podpisy EN/PL w 4 proporcjach, fazy, przerwanie, zestawy części, krawędź

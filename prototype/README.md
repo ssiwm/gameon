@@ -78,6 +78,14 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   sprawdza, że każdy wiersz ma opis i mieści się w 2 liniach po angielsku i po polsku. Zrzut: `tools/shot_ui.gd --screen=pause --descrow=N`.
   Ustawienia zapisują się w `user://settings.cfg`. W trybie solo gra jest zatrzymana; w kooperacji świat idzie dalej (menu to mówi)
   i klawisze gry są wyłączone na czas menu. Nawigacja: mysz, strzałki / D-pad + A, B zamyka, LB / RB przełączają zakładki.
+- **Gra solo sama staje, gdy gracza nie ma** (`away_pause.gd`; bot towarzysz się nie liczy): utrata okna (ustawienie „Pause when the window
+  loses focus” / „Pauza po utracie okna”, SYSTEM, domyślnie włączone), rozłączenie pada, którym gracz właśnie grał, i nakładka Steam
+  otwierają zwykłe menu pauzy. Powrót niczego sam nie wznawia. Pod planszą wczytywania, na raporcie z misji i przy otwartym stanowisku
+  kryjówki menu nie wchodzi; pojawi się potem tylko wtedy, gdy gracza dalej nie ma. W kooperacji gra idzie dalej: rozłączony pad
+  puszcza wszystko, co trzymał, i zostaje komunikat „Kontroler odłączony” (w menu — znacznik w nagłówku), aż pad wróci albo gracz
+  sięgnie po klawiaturę lub mysz. Pada wciśniętego przy nieaktywnym oknie zapauzowana gra nie słucha. Nie działa w testach headless,
+  przy `--write-movie`, `-s` / `--script` oraz z flagami `--shot*`, `--perf*`, `--autoquit*` i kończącymi się na `shot`, `shots` albo
+  `test` (`AwayPause.allowed_env`).
 - **Klawiatura ekranowa Steama (od 1.7.825, `START_FLOW_PLAN.md` E7):** pola tekstowe IP i ID lobby w DOŁĄCZ oraz kryptonim w kreatorze
   postaci (`W.pad_text_input`) przy edycji z pada (A na polu) wołają `steam_net.gd show_text_input` → `Steam.showFloatingGamepadTextInput`
   (ID lobby — klawiatura cyfr): na Steam Decku i w Big Picture pływająca klawiatura nad polem, które zostaje widoczne. Z myszą / klawiaturą
@@ -581,6 +589,7 @@ scripts/
   lobby.gd          # ODPRAWA (start, trudność, towarzysz AI, dostęp, START) i DOŁĄCZ (Steam, IP, ID lobby)
   settings.gd       # autoload Settings: głośność, wstrząsy, rozmiar HUD, podpowiedzi, pełny ekran (user://settings.cfg), flaga DEMO
   pause_menu.gd     # menu pauzy (Esc/P): ustawienia + ściąga sterowania; solo zatrzymuje grę, w koopie świat idzie dalej
+  away_pause.gd     # solo: menu pauzy po utracie okna, rozłączeniu używanego pada i pod nakładką Steam; w koopie komunikat o padzie
   codex.gd          # kodeks w menu pauzy: opisy i wskazówki wrogów/broni + statystyki z kodu
   codex_page.gd     # widok kodeksu: lista + portret + statystyki (bestiariusz i bronie)
   gun_icon.gd       # miniatura broni z gun_icons.png 64×24 (HUD), rysowana ostro

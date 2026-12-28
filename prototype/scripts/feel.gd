@@ -66,5 +66,12 @@ func _process(delta: float) -> void:
 		Engine.time_scale = 1.0
 		_hitstop_until_ms = 0
 
+## Pauza w trakcie hitstopu: ten węzeł staje razem z drzewem, więc spowolnienie trwałoby przez całe menu (wejście karty, odliczanie
+## potwierdzenia wyjścia).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PAUSED and _hitstop_until_ms > 0:
+		Engine.time_scale = 1.0
+		_hitstop_until_ms = 0
+
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0

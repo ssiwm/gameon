@@ -209,7 +209,7 @@ func run() -> void:
 	var capture_button := Button.new()
 	pm.add_child(capture_button)
 	pm._start_capture("journal", A.DEV_PAD, capture_button, -1)
-	root.get_node("InputSetup")._input(axis_event(JOY_AXIS_LEFT_X))
+	root.get_node("InputSetup").track(axis_event(JOY_AXIS_LEFT_X))
 	check("zmiana urządzenia nie anuluje capture", not pm._cap.is_empty())
 	pm._capture_event(axis_event(JOY_AXIS_LEFT_X))
 	check("ruch drążka nie kończy capture", not pm._cap.is_empty())
