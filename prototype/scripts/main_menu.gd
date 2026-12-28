@@ -25,6 +25,7 @@ const Look := preload("res://scripts/look.gd")
 const Ops := preload("res://scripts/operators_screen.gd")
 const Actions := preload("res://scripts/actions.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
+const RunMark := preload("res://scripts/run_mark.gd")
 const QUIT_CONFIRM_S := 3.0
 const DRAWER_DELAY := 0.12            ## s: kursor musi chwilę zostać na karcie, zanim szuflada zmieni treść (pad i klawiatura — od razu)
 
@@ -68,7 +69,8 @@ var _pending_t := 0.0
 var _focus_last: Control              ## ostatni element z fokusem — dźwięk ruchu raz na element
 var _quiet := false                   ## fokus ustawiany z kodu (otwarcie menu) — bez dźwięku
 var _hints_pad := false
-var _save_note := ""                  ## kłopot z plikiem zapisu pokazany w stopce (save_file.gd `notice`); "" = stopka z cytatem jak zwykle
+var _crash_noted := false              ## stopka policzona z awarią poprzedniego uruchomienia (gaśnie po spakowaniu zgłoszenia, także pod otwartymi ustawieniami)
+var _save_note := ""                  ## kłopot z plikiem zapisu (save_file.gd `notice`) albo awaria poprzedniego uruchomienia (run_mark.gd) pokazane w stopce; "" = stopka z cytatem jak zwykle
 
 ## Rysowanie tekstu z zapisem: co narysowano, najmniejszy rozmiar i napisy szersze niż dostępne miejsce (`avail`, domyślnie `max_w`)
 ## — sprawdza je --uifittest (tools/test_ui_fit.gd), bo tekst rysowany w _draw nie ma własnego prostokąta.
@@ -644,13 +646,19 @@ func _refresh() -> void:
 	_player.portrait.set_code(Profile.look)
 	_player.queue_redraw()
 	_join.queue_redraw()
+	_show_note()
+
+func _show_note() -> void:
+	_crash_noted = RunMark.crashed
 	# kłopot z plikiem zapisu zajmuje miejsce cytatu i nie gaśnie: gracz ma go zobaczyć bez najeżdżania na stopkę. Wskaźnik „ostatni
 	# komunikat" ustępuje mu miejsca — całe zdanie nie mieściło się obok niego (po polsku zostawało „Zapis uszkodzony — wczytano …")
-	var note := SaveFile.notice()
-	if note != _save_note:
+	# W tym samym miejscu, spokojnym kolorem: poprzednie uruchomienie się nie zamknęło, a logi da się spakować (run_mark.gd). Zapis jest ważniejszy.
+	var broken := SaveFile.notice()
+	var note := broken if broken != "" else RunMark.notice()
+	if note != _save_note or note != "":                    # to samo zdanie też: język mógł się zmienić w ustawieniach
 		_save_note = note
 		_quote.text = tr(note)
-		_quote.add_theme_color_override("font_color", UiTheme.DANGER if note != "" else Color("bdb8a6"))
+		_quote.add_theme_color_override("font_color", UiTheme.DANGER if broken != "" else Color("bdb8a6"))
 		_ticker.visible = note == ""
 		_show_quote(false)
 		_layout()
@@ -687,6 +695,8 @@ func _process(delta: float) -> void:
 			if _pending.has_focus():
 				_drawer.show_card(_pending, Settings.fx_mult() > 0.0)
 			_pending = null
+	if RunMark.crashed != _crash_noted:
+		_show_note()
 	if Actions.pad_mode != _hints_pad:
 		_build_hints()
 		_layout()

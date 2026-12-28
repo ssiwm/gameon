@@ -787,8 +787,7 @@ func _tp(part: String, t0: int) -> int:
 func _tick(delta: float) -> void:
 	if _level == null or not is_instance_valid(_level):
 		return
-	# bez sesji sieciowej widać menu główne albo lobby, a `_level` to tylko domyślna mapa pod spodem
-	SessionLog.frame(delta, String(_level.get("map_id")) if NoiseMgr.has_network() else "menu", curtain_up())
+	SessionLog.frame(delta, shown_map(), curtain_up())
 	_gun_warm_t -= delta
 	if _gun_warm_t <= 0.0:
 		_guns_ready = _warm_loadouts()
@@ -1350,6 +1349,13 @@ func _set_blind(on: bool) -> void:
 		return
 	_blind = on
 	_draw_world(not on and not _hold)
+
+## Mapa, którą gracz ma przed sobą (dziennik sesji). „menu” także po połączeniu, dopóki mapa sesji nie przyszła: na ekranie jest wtedy lobby,
+## a `_level` trzyma pod nim tylko mapę domyślną. Pod planszą przed zmianą mapy — ta, na którą plansza czeka.
+func shown_map() -> String:
+	if not is_instance_valid(_level) or not NoiseMgr.has_network() or _hold:
+		return "menu"
+	return _pre_map if _curtain_key == PRE_CURTAIN_KEY and _pre_map != "" and curtain_up() else String(_level.get("map_id"))
 
 ## Czy świat 3D jakiejś mapy już stoi (main._begin_hosting: plansza także dla mapy domyślnej, gdy świata nie ma).
 func has_world() -> bool:

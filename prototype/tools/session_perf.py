@@ -14,8 +14,14 @@ mają osobny wiersz „mapa *”, żeby nie zawyżały mediany.
 Od 1.7.886 kolumna „rdzeń”: w ilu procentach klatek pracował wątek pełnego taktowania procesora (ustawienie „Full CPU speed”,
 pole `spin`); „-” to plik sprzed tej wersji. Sesji z 0% i 100% nie zestawiaj jak równych — na planie zasilania, który oszczędza
 energię, różnią się czasem klatki nawet dwukrotnie.
+Od 1.7.1119 sekcja „Przestoje obrazu”: zdarzenia `freeze` (klatka ≥ 200 ms poza planszą wczytywania) — ile, łącznie sekund, per mapa,
+i najdłuższe z miejscem, fazą, panelem, potokami GPU skompilowanymi w tej klatce i przyrostem pamięci karty. „menu→z1_m2” to przestój przy
+zmianie mapy, zanim pojawiła się plansza — nie miejsce w misji. Wiersze z `cause` (Alt+Tab,
+uśpiony komputer, pierwszy obraz po starcie…) są policzone osobno i nie wchodzą do sumy; `--causes` dopisuje je do listy najdłuższych —
+przydaje się po pomiarze w oknie uruchomionym ze skryptu, które zwykle nie jest aktywne i dostaje `bg`. Pod nią „Awarie i błędy”: `crash_prev`
+i `error` ze wszystkich wybranych plików; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie miejsce w silniku.
 
-Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse]
+Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse] [--causes]
   --dir     katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
   --build   tylko buildy zaczynające się od tego tekstu
   --since   tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
@@ -32,13 +38,15 @@ SAMPLE_S = 10.0
 SMOOTH_P95_MS = 18.5    # 60 Hz z zapasem na pojedyncze nierówne klatki
 SLOW_FPS = 45.0
 MOUSE_MOVING = 5        # zdarzeń/s: poniżej tego próbka liczy się jako „bez ruchu myszy”
+LONGEST = 10            # tyle najdłuższych przestojów z opisem
 
 
 def default_dir():
     return os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
 
 
-def read_session(path, loads=None):
+def read_session(path, loads=None, watch=None):
+    """Build i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev (z polem `journal`: nazwa dziennika)."""
     build, maps = "?", {}
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -52,6 +60,8 @@ def read_session(path, loads=None):
                 maps.setdefault(row.get("map", "?"), []).append(row)
             elif loads is not None and row.get("ev") in ("boot", "load"):
                 loads.append(row)
+            elif watch is not None and row.get("ev") in ("freeze", "error", "crash_prev"):
+                watch.append(dict(row, journal=os.path.basename(path)[:19]))
     return build, maps
 
 
@@ -103,6 +113,73 @@ def print_loads(loads):
         print("%-14s %4d %7.2f %7.2f %7.2f  %-22s %s" % (name, len(rows), statistics.median(secs), pct(secs, 0.75), max(secs), src_s[:22], top_s))
 
 
+def place(r):
+    """Mapa przestoju; przy zmianie mapy w trakcie klatki „skąd→dokąd”."""
+    return ("%s→" % r["from"] if r.get("from") else "") + r.get("map", "?")
+
+
+def print_freezes(watch, known, causes=False):
+    """Sekcja „Przestoje obrazu”. `known`: wśród plików są takie, które umieją zapisać freeze (brak wierszy znaczy wtedy „nie było”)."""
+    rows = [r for r in watch if r["ev"] == "freeze"]
+    if not rows:
+        print("\nPrzestoje obrazu: %s" % ("ani jednej klatki ≥ 200 ms" if known else "brak danych (pliki sprzed 1.7.1119 albo bez próbek perf)"))
+        return
+    game = [r for r in rows if not r.get("cause")]
+    print("\nPrzestoje obrazu (klatki ≥ 200 ms poza planszą): %d, łącznie %.1f s" % (len(game), sum(r.get("ms", 0) for r in game) / 1000.0))
+    odd = {}
+    for r in rows:
+        if r.get("cause"):
+            odd[r["cause"]] = odd.get(r["cause"], 0) + 1
+    if odd:
+        print("poza sumą (cause): " + ", ".join("%s ×%d" % kv for kv in sorted(odd.items(), key=lambda kv: -kv[1])))
+    listed = rows if causes else game
+    if not listed:
+        return
+    by_map = {}
+    for r in game:
+        by_map.setdefault(place(r), []).append(r["ms"])
+    if by_map:
+        print("%-14s %4s %8s %8s %8s" % ("mapa", "n", "suma s", "med. ms", "maks. ms"))
+    for name, ms in sorted(by_map.items(), key=lambda kv: -sum(kv[1])):
+        print("%-14s %4d %8.1f %8.0f %8.0f" % (name, len(ms), sum(ms) / 1000.0, statistics.median(ms), max(ms)))
+    print("najdłuższe:")
+    for r in sorted(listed, key=lambda r: -r["ms"])[:LONGEST]:
+        parts = ["%s %s" % (k, r[k]) for k in ("cause", "during") if r.get(k)]
+        if r.get("pos"):
+            parts.append("poz. %d,%d" % tuple(r["pos"][:2]))
+        if r.get("phase"):
+            parts.append(r["phase"])
+        if r.get("panel"):
+            parts.append("panel %s" % r["panel"])
+        pipes = r.get("pipes") or {}
+        parts.append("potoki " + (" ".join("%s %d" % (k, v) for k, v in sorted(pipes.items(), key=lambda kv: -kv[1])) if pipes else "0"))
+        for key, fmt in (("vram", "VRAM %+d MB"), ("nodes", "węzły %+d"), ("v3d", "v3d %d ms"), ("render", "rysowanie %d ms")):
+            if r.get(key):
+                parts.append(fmt % r[key])
+        print("  %6.0f ms  %-19s t=%-7s %-8s %s" % (r["ms"], r["journal"], r.get("t", "?"), place(r), ", ".join(parts)))
+
+
+def print_trouble(watch):
+    """Sekcja „Awarie i błędy”: crash_prev i error; błąd ma w dzienniku kilka wierszy z rosnącym licznikiem, liczy się największy."""
+    crashes = [r for r in watch if r["ev"] == "crash_prev"]
+    errors = {}
+    for r in watch:
+        if r["ev"] == "error":
+            key = tuple(r.get(k) for k in ("journal", "kind", "text", "file", "line", "engine"))
+            if key not in errors or r.get("n", 0) >= errors[key].get("n", 0):
+                errors[key] = r
+    if not crashes and not errors:
+        return
+    print("\nAwarie i błędy")
+    for r in crashes:
+        print("  awaria  %-19s build %s, mapa %s %s, po %s s, %s, log %s%s" % (r.get("log") or "(dziennik nieznany)", r.get("build") or "?", r.get("map") or "?",
+              r.get("phase") or "", r.get("up", "?"), r.get("how", "?"), r.get("engine_log", "brak"), " (wspólny z drugą grą)" if r.get("shared") else ""))
+    for r in sorted(errors.values(), key=lambda r: -r.get("n", 0)):
+        where = "%s:%s %s" % (r["file"].replace("res://", ""), r.get("line", "?"), r.get("func", "")) if r.get("file") else ""
+        print("  błąd ×%-5d %-19s %-6s %s  %s%s" % (r.get("n", 0), r["journal"], r.get("map", "?"), where, (r.get("text") or "")[:160],
+              "  [%s]" % r["engine"] if r.get("engine") else ""))
+
+
 def verdict(fps, p95):
     if fps < SLOW_FPS:
         return "WOLNO"
@@ -146,6 +223,7 @@ def main():
     ap.add_argument("--since", default="")
     ap.add_argument("--last", type=int, default=10)
     ap.add_argument("--split-mouse", action="store_true")
+    ap.add_argument("--causes", action="store_true", help="pokaż też przestoje z polem cause (Alt+Tab, okno w tle…)")
     args = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -161,12 +239,17 @@ def main():
     num = lambda v, fmt: fmt % v if v is not None else "-"
     shown = 0
     loads = []
+    watch = []
+    known = False
     for path in files:
         file_loads = []
-        build, maps = read_session(path, file_loads)
+        file_watch = []
+        build, maps = read_session(path, file_loads, file_watch)
         if not build.startswith(args.build):
             continue
         loads.extend(file_loads)
+        watch.extend(file_watch)
+        known = known or any("max_t" in r for rows in maps.values() for r in rows)
         for name, rows in maps.items():
             groups = {name: rows}
             if args.split_mouse:
@@ -184,6 +267,8 @@ def main():
     if shown == 0:
         print("brak próbek perf w %s" % args.dir)
     print_loads(loads)
+    print_freezes(watch, known, args.causes)
+    print_trouble(watch)
 
 
 if __name__ == "__main__":

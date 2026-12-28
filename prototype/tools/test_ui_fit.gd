@@ -7,6 +7,8 @@ extends RefCounted
 
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
+const RunMark := preload("res://scripts/run_mark.gd")
+const ReportButton := preload("res://scripts/report_button.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
 const Codex := preload("res://scripts/codex.gd")
@@ -106,6 +108,7 @@ func run(host: Node) -> int:
 			_check_tab(pm, loc, t)
 			if t == 0:
 				await _desc_bar_checks(pm, loc, tree)
+				await _report_checks(pm, loc, tree)
 			if t == 1 or t == 2 or t == 5:
 				# każdy wpis kodeksu: opisy i statystyki zmieniają szerokość
 				var page: Node = pm.page_of(t)
@@ -425,6 +428,56 @@ func _operators_checks(host: Node) -> void:
 	_rm_tree(ROOT)
 	Characters.use_root(Characters.ROOT)
 
+## „ZGŁOŚ PROBLEM” (report_button.gd) na dole nawigacji: przed pakowaniem, po udanym (nazwa pliku ma 40 znaków bez spacji) i po nieudanym
+## mieści się w kolumnie i nie rozpycha karty; klawiatura i pad dochodzą do niego strzałką w dół z ostatniej zakładki i wracają.
+func _report_checks(pm: Control, loc: String, tree: SceneTree) -> void:
+	var before := _fails
+	var box: Control = null
+	for n in pm._card.find_children("*", "VBoxContainer", true, false):
+		if n.get_script() == ReportButton:
+			box = n
+	if box == null:
+		_fail("%s menu pauzy: brak przycisku zgłoszenia problemu" % loc)
+		return
+	var card: Vector2 = pm._card.size
+	var last: Control = pm._nav.back()
+	var btn: Button = box.button
+	if (btn.text == "REPORT A PROBLEM") == (loc == "pl"):
+		_fail("%s menu pauzy: przycisk zgłoszenia „%s”" % [loc, btn.text])
+	for state in ["przed", "gotowe", "błąd"]:
+		if state != "przed":
+			box.show_result({"ok": state == "gotowe", "path": "user://reports/DeadAir87_report_2026-12-27_23-59-59.zip"})
+		for _f in 3:
+			await tree.process_frame
+		if pm._card.size != card or pm._nav[0].size.x > 196.0 + SLACK or box.size.x > 168.0 + SLACK:
+			_fail("%s zgłoszenie (%s) rozpycha menu: karta %s → %s, kolumna %.0f px" % [loc, state, card, pm._card.size, pm._nav[0].size.x])
+		var gap := box.get_global_rect().position.y - last.get_global_rect().end.y
+		if gap < 0.0 or box.say.get_line_count() != box.say.get_visible_line_count():
+			_fail("%s zgłoszenie (%s): wchodzi na zakładki albo podpis jest ucięty (odstęp %.0f px)" % [loc, state, gap])
+	if last.find_valid_focus_neighbor(SIDE_BOTTOM) != btn or btn.find_valid_focus_neighbor(SIDE_TOP) != last:
+		_fail("%s zgłoszenie: strzałki nie prowadzą z ostatniej zakładki do przycisku i z powrotem" % loc)
+	if _fails == before:
+		print("[UI-FIT] PASS  %s zgłoszenie problemu: przycisk i podpis (przed, gotowe, błąd) w kolumnie nawigacji, fokus dochodzi" % loc)
+
+
+## Zdanie po awarii poprzedniego uruchomienia (run_mark.gd) mieści się w stopce menu głównego w całości i gaśnie po spakowaniu zgłoszenia.
+func _crash_note_check(m: Control, tag: String, tree: SceneTree) -> void:
+	RunMark.crashed = true
+	for _f in 3:
+		await tree.process_frame
+	var q: Label = m._quote
+	var need := q.get_theme_font("font").get_string_size(q.text, HORIZONTAL_ALIGNMENT_LEFT, -1, q.get_theme_font_size("font_size")).x
+	if q.text != TranslationServer.translate(RunMark.notice()) or q.modulate.a < 1.0:
+		_fail("%s menu główne: stopka po awarii pokazuje „%s” (%.1f)" % [tag, q.text, q.modulate.a])
+	elif need > q.size.x:
+		_fail("%s menu główne: zdanie po awarii ma %.0f px, stopka %.0f px" % [tag, need, q.size.x])
+	RunMark.crashed = false
+	for _f in 2:
+		await tree.process_frame
+	if m._save_note != "" or not m._ticker.visible:
+		_fail("%s menu główne: zdanie po awarii zostaje po spakowaniu zgłoszenia" % tag)
+
+
 ## Menu główne (MAIN_MENU_PLAN.md §7) po angielsku i po polsku w 1280×720, 1920×1080, 2560×1440 i 1280×800 (SubViewport w tym
 ## rozmiarze): tekst rysowany w kartach mieści się (Painted.clipped) przy fokusie na każdym elemencie, nic nie wychodzi poza ekran,
 ## strefy na siebie nie wchodzą, tekst ≥ 12 px, w spoczynku ≤ 70 słów. Raz: siatka fokusu dochodzi do 8 elementów, akcje wysyłają
@@ -451,6 +504,7 @@ func _main_menu_checks(host: Node) -> void:
 				await tree.process_frame
 				_menu_clipped(m, "%s, fokus %s" % [tag, _menu_name(n)])
 			_menu_bounds(m, tag, Rect2(Vector2.ZERO, Vector2(sz)))
+			await _crash_note_check(m, tag, tree)
 			if sz == MENU_SIZES[0]:
 				m.focus_first()
 				await tree.process_frame
