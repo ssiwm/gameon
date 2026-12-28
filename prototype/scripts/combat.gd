@@ -20,6 +20,7 @@ const Layers := preload("res://scripts/layers.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Sight := preload("res://scripts/sight.gd")
@@ -352,7 +353,7 @@ static func explode(tree: SceneTree, pos: Vector2, radius: float, damage: float,
 			continue
 		var hp: Vector2 = p.hurt_point(pos)
 		if hp.distance_to(pos) <= radius * 0.9 and clear_line((p as Node2D).get_world_2d().direct_space_state, pos, hp):
-			p.deliver_hit(1, pos, "blast")
+			p.deliver_hit(1, pos, "blast", false, "", HitDir.from_point(p, pos))
 
 ## Czy wybuch w `pos` sięga wroga `n`: ściana nie może stać między wybuchem a środkiem sylwetki albo jej górą
 ## (wróg za niską przeszkodą, wystający głową, nadal obrywa).

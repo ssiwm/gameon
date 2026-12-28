@@ -65,7 +65,7 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   --out=PLIK.png`. Pomijany w headless i przy starcie z `--host` / `--join` / `--steam-*`. **Esc / Start** otwiera menu ustawień także
   przed grą; w sesji **LEAVE SESSION** wraca do ekranu startowego (`Main.leave_session`).
 - **Esc / P / Start** — menu pauzy: głośność (suwaki: ogólna, muzyka, otoczenie, pogoda, efekty), wstrząsy kamery (FULL / HALF / OFF), wibracje pada (FULL / WEAK / OFF), klawisz
-  skradania (HOLD / TOGGLE), obsługa broni (REALISTIC — podrzut przy myszy, oparcie, gorąca lufa i dwa przeładowania, CLASSIC — dawny rozrzut serii i dopełnianie magazynka; `WEAPONS.md` §20–22), niezawodność broni (OFF / STANDARD / VETERAN — zużycie i zacięcia, `WEAPONS.md` §24), podpowiedzi, mikrofon (krzyk), **obraz bez restartu** (rozmiar okna, V-Sync, limit klatek, jakość efektów
+  skradania (HOLD / TOGGLE), obsługa broni (REALISTIC — podrzut przy myszy, oparcie, gorąca lufa i dwa przeładowania, CLASSIC — dawny rozrzut serii i dopełnianie magazynka; `WEAPONS.md` §20–22), niezawodność broni (OFF / STANDARD / VETERAN — zużycie i zacięcia, `WEAPONS.md` §24), podpowiedzi, kierunek trafienia, mikrofon (krzyk), **obraz bez restartu** (rozmiar okna, V-Sync, limit klatek, jakość efektów
   LOW / MEDIUM / HIGH, efekty pogody, **jasność** ±1 EV z ekranem kalibracji), pełny ekran (też F11), **dostępność** („Reduce effects” — bez wstrząsów, aberracji, pulsu
   tętna i migotania, kropel i mokrych śladów Stalkera; napisy dźwięków; filtr widzenia barw: protanopia / deuteranopia / tritanopia) i **język** (ENGLISH / POLSKI; zmiana przebudowuje
   menu od razu w nowym języku; przy pierwszym starcie bez zapisu ustawień — język systemu, od 1.7.397). **Pierwszy start bez zapisu
@@ -122,6 +122,12 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
 - **HUD** (`hud.gd`): wskaźnik hałasu to analogowy VU-metr (strefy CALM / UNEASY / HUNTED z progów `NoiseMgr`); jeden komunikat naraz
   (ostrzeżenie o hałasie > nota > podpowiedź); karta celu i dane sesji przygasają po 4 s spokoju; ściemnienie HUD-u pod raportem
   i warsztatem.
+- **Kierunek trafienia** (`hit_marks.gd`, `hit_dir.gd`): łuk z ostrzem wokół widocznej postaci lokalnego gracza, po stronie źródła obrażeń; dwa groty
+  = źródło poza kadrem. Kąt i odległość liczy serwer w chwili ciosu (`Player.deliver_hit`, `deliver_chip`) i dopisuje je do trafienia jako jedną
+  liczbę (dwa bajty). Domyślnie to kierunek od stóp postaci do `from_pos`; pocisk, wybuch i spadający Skoczek podają własny punkt argumentem `dir`,
+  ciosy spod podłogi i spod wody (Pijawka, Żyła, Łupacz) idą przez `HitDir.from_under`, a `HitDir.NONE` znaczy trafienie bez kierunku. Warstwa
+  `HitMarks` leży nad obrazem horroru i pod paskami nad postaciami, [E] i HUD-em, przy celowniku blednie. Opcja „Hit direction”
+  (`Settings.hit_marks`), przy „Reduce effects” bez wyskoku. Zrzuty w oknie: `tools/shot_hit_marks.gd`.
 - **Raport po akcji** (od 1.7.436, `result_screen.gd`, `RESULTS_PLAN.md`) zamiast karty wyniku: HUD rozgrywki gaśnie, a raport odsłania się
   w ok. 5 s — tytuł, pieczątki celów z nagrodą („za co”: cel główny, poboczny, bez upadków, po cichu; nieosiągnięte przekreślone),
   licznik złomu drużyny z rozbiciem na łup i premie, licznik XP z paskiem poziomu i awansem („Odblokowano: …”), drużyna z wyróżnieniami
@@ -599,6 +605,8 @@ scripts/
   enemy.gd          # Trzosek / Wołek (symulacja na serwerze)
   stalker.gd        # AI stalkera (symulacja na serwerze)
   hud.gd            # HUD (EN, skala 0,7): hałas z progami, serca, ładunki Q, broń, latarka, cel, boss, podpowiedzi, winieta, wynik
+  hit_marks.gd      # znak kierunku trafienia wokół postaci lokalnego gracza
+  hit_dir.gd        # kierunek i odległość źródła trafienia w dwóch bajtach (liczy serwer)
   lobby.gd          # ODPRAWA (start, trudność, towarzysz AI, dostęp, START) i DOŁĄCZ (Steam, IP, ID lobby)
   settings.gd       # autoload Settings: głośność, wstrząsy, rozmiar HUD, podpowiedzi, pełny ekran (user://settings.cfg), flaga DEMO
   pause_menu.gd     # menu pauzy (Esc/P): ustawienia + ściąga sterowania; solo zatrzymuje grę, w koopie świat idzie dalej

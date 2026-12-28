@@ -12,6 +12,7 @@ extends "res://scripts/enemy_behavior.gd"
 const Layers := preload("res://scripts/layers.gd")
 const Sight := preload("res://scripts/sight.gd")
 const Lights := preload("res://scripts/lights.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 const AMBUSH_DY_MAX := 220.0
 const STIR_DX := 70.0        ## px w poziomie: strefa poruszenia (wcześniej zasadzka od razu w 36 px, bez sygnału)
@@ -49,6 +50,7 @@ var stir_t := -1.0           ## s od początku poruszenia; < 0 — wisi spokojni
 var stir_dur := 0.0
 var letgo_t := -1.0          ## s do oderwania stóp; < 0 — dłonie trzymają
 var drop_x := NAN            ## x, do którego poprawia lot (gracz w chwili puszczenia; bez zasadzki — pion)
+var _drop_y := NAN           ## y, z którego puścił strop — stamtąd przyszło trafienie przy lądowaniu (znak kierunku w HUD)
 var _lost_t := 0.0
 var _calm_t := 0.0
 var _stir_bit := false       ## klient: poruszenie z migawki serwera
@@ -134,6 +136,7 @@ func on_wake() -> void:
 		drop_attack = true
 		e.winding = true
 		e.velocity = Vector2(0.0, 40.0)
+		_drop_y = e.global_position.y
 		if is_nan(drop_x):
 			drop_x = e.global_position.x
 		stir_t = -1.0
@@ -365,8 +368,10 @@ func returns_home() -> bool:
 
 ## Skoczek lądujący na graczu: 2 obrażenia, łoskot (hałas) i pył; potem ugięcie na czterech łapach (LAND_HOLD). Trafiony gracz — przodem do niego (A3).
 func land_hit() -> void:
+	var from_y: float = e.global_position.y if is_nan(_drop_y) else _drop_y
 	drop_attack = false
 	drop_x = NAN
+	_drop_y = NAN
 	e.winding = false
 	strikes = 0
 	_land()
@@ -375,7 +380,7 @@ func land_hit() -> void:
 			var dx: float = p.global_position.x - e.global_position.x
 			if absf(dx) > 0.5:
 				e._facing = signf(dx)
-			p.deliver_hit(e._scaled_damage(2), e.global_position, e.kind)
+			p.deliver_hit(e._scaled_damage(2), e.global_position, e.kind, false, "", HitDir.from_feet(p, Vector2(e.global_position.x, from_y)))
 			break
 	e.visual_attack()
 	NoiseMgr.add_noise(5.0, e.global_position, "enemy")

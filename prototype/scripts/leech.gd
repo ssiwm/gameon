@@ -14,6 +14,7 @@ const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 enum Mode { SUB, WIND, UP, GRAB }         ## zanurzona / zapowiedź zasadzki / wynurzona / trzyma ofiarę (QTE drużyny)
 
@@ -517,7 +518,7 @@ func _surge_wave_hit() -> void:
 		if p.dead or p.is_queued_for_deletion() or p.grabbed:
 			continue
 		if in_surge_zone(p.global_position) and p.global_position.y > surf_y - SURGE_H and p.global_position.y <= surf_y + POOL_FLOOR_TOL:
-			p.deliver_hit(1, Vector2(p.global_position.x, surf_y), "leech")
+			p.deliver_hit(1, Vector2(p.global_position.x, surf_y), "leech", false, "", HitDir.NONE)      # fala zalewa z każdej strony
 	for f in get_tree().get_nodes_in_group("flares"):
 		if is_instance_valid(f) and in_surge_zone((f as Node2D).global_position) and (f as Node2D).global_position.y > surf_y - SURGE_H:
 			f.life = minf(f.life, 0.2)
@@ -735,7 +736,7 @@ func _surface() -> void:
 			continue
 		if _strike_hits(p, global_position.x):
 			var survives: bool = p.hp > 1                 # HP sprzed ugryzienia: u zdalnego gracza trafienie dochodzi z opóźnieniem, więc po nim `hp` jeszcze się nie zmieni
-			p.deliver_hit(1, global_position, "leech")
+			p.deliver_hit(1, global_position, "leech", false, "", HitDir.from_under(p, global_position))
 			var d := absf(p.global_position.x - global_position.x) + (0.0 if not p.is_bot else 6.0)     # człowiek ma pierwszeństwo przy remisie
 			if d < bitten_d:
 				bitten_d = d
@@ -752,7 +753,8 @@ func _surface() -> void:
 			if p.dead or p.is_queued_for_deletion() or p == victim:
 				continue
 			if _strike_hits(p, second_x):
-				p.deliver_hit(1, Vector2(second_x, surf_y), "leech")
+				var at := Vector2(second_x, surf_y)
+				p.deliver_hit(1, at, "leech", false, "", HitDir.from_under(p, at))
 		_event.rpc("surface2", 0, false, second_x)
 		second_x = -1.0
 	if victim != null and not victim.dead:
@@ -842,7 +844,7 @@ func _release(success: bool) -> void:
 	if victim != null and is_instance_valid(victim):
 		victim.deliver_grab(false, Vector2.ZERO)
 		if not success:
-			victim.deliver_hit(99, global_position, "leech", true)        # wciągnięta pod wodę: down (można podnieść); omija niewrażliwość po trafieniu
+			victim.deliver_hit(99, global_position, "leech", true, "", HitDir.from_under(victim, global_position))        # wciągnięta pod wodę: down (można podnieść); omija niewrażliwość po trafieniu
 	mode = Mode.SUB
 	_set_hitbox(false)
 	_cd = float(GRAB_CD[ph]) * (FURY_TIMING if _fury() else 1.0) * _dmul()

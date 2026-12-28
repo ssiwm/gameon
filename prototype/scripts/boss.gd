@@ -35,6 +35,7 @@ const Sprites := preload("res://scripts/sprites.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 enum Atk { NONE, LASH, SPIT, SWEEP }
 ## Ruch w hali (`VEIN_PLAN.md` §7, E2): wynurzona walczy w gardzieli, potem zanurza się i przechodzi pod podłogą do innej.
@@ -199,7 +200,7 @@ var _spit_target := Vector2.ZERO
 ## Gdzie spadnie plwocina (stopy celu, rzutowane na podłogę/kładkę) od początku zapowiedzi do rozbryzgu; INF = brak. Synchronizowane —
 ## widok 3D rysuje tu znacznik (opinia testera 2026-10-29: kule trudno uniknąć, bo nie widać, gdzie spadną).
 var spit_mark := Vector2.INF
-var _spits: Array[Dictionary] = []    ## serwer: {id, pos, vel, floor_y}
+var _spits: Array[Dictionary] = []    ## serwer: {id, start, pos, vel, floor_y}
 var _spit_serial := 0
 var _wave_r := -1.0                   ## serwer: promień fali ogona (<0 = brak)
 var _wave_hit := {}
@@ -719,7 +720,7 @@ func _emerge_hit() -> void:
 			continue
 		var d: Vector2 = p.global_position - position
 		if absf(d.x) <= EMERGE_R and absf(d.y) < 4.0:
-			p.deliver_hit(1, position, "vein")
+			p.deliver_hit(1, position, "vein", false, "", HitDir.from_under(p, position))
 			SessionLog.event("vein", {"what": "emerge_hit", "who": String(p.name), "bot": bool(p.is_bot)})
 
 func _log_emerge() -> void:
@@ -940,7 +941,7 @@ func _launch_spit(target: Vector2) -> void:
 	var vel := (target - start - Vector2(0, 0.5 * SPIT_GRAVITY * t * t)) / t
 	var floor_y := spit_mark.y if spit_mark.is_finite() else target.y + 8.0
 	_spit_serial += 1
-	_spits.append({"id": _spit_serial, "pos": start, "vel": vel, "floor_y": floor_y})
+	_spits.append({"id": _spit_serial, "start": start, "pos": start, "vel": vel, "floor_y": floor_y})
 	_spit_fx.rpc(_spit_serial, start, vel, floor_y, _step)
 
 func _tick_spits(delta: float) -> void:
@@ -955,7 +956,7 @@ func _tick_spits(delta: float) -> void:
 		var hit := false
 		for p in get_tree().get_nodes_in_group("players"):
 			if not p.dead and p.hurt_point(sp.pos).distance_to(sp.pos) <= SPIT_HIT_R:
-				p.deliver_hit(1, sp.pos, "vein")
+				p.deliver_hit(1, sp.pos, "vein", false, "", HitDir.from_point(p, sp.start))
 				hit = true
 				break
 		var plat: Vector2 = SpitGlob.hit_platform(lvl, prev, sp.pos, sp.vel.y, float(sp.get("floor_y", INF))) if not hit else Vector2.INF

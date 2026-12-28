@@ -48,6 +48,7 @@ const AIR_ACCEL := 650.0       ## kontrola w powietrzu
 const FALL_MULT := 1.35        ## grawitacja przy opadaniu
 const Surfaces := preload("res://scripts/surfaces.gd")
 const Prop := preload("res://scripts/prop.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 const BodyClash := preload("res://scripts/body_clash.gd")
 var brain := BotBrain.new(self)   ## towarzysz AI (`_physics_process`, gdy `is_bot`)
 
@@ -2868,6 +2869,8 @@ func _respawn(hp_amount: int, quiet := false, bled := false) -> void:
 	grab_ground = false
 	bleed_left = 0.0
 	revive_progress = 0.0
+	if not is_bot and is_multiplayer_authority():
+		get_tree().call_group("hit_marks", "clear")      # odrodzenie i restart: znak trafienia sprzed nich pokazywałby pustkę
 	global_position = _respawn_at() if bled else _spawn_point
 	velocity = Vector2.ZERO
 	_invuln = 1.5
@@ -3050,12 +3053,13 @@ func _from_server() -> bool:
 
 ## Lekkie trafienie ułamkiem HP (głaz Wołka, 0,5): HP gracza są całkowite, więc ułamek zbiera się w `chip`; gdy sięgnie 1, zamienia się w zwykłe trafienie.
 ## Niewrażliwość po lekkim trafieniu jest krótsza niż po zwykłym.
-func deliver_chip(amount: float, from_pos: Vector2, source := "") -> void:
+func deliver_chip(amount: float, from_pos: Vector2, source := "", dir := HitDir.AUTO) -> void:
 	last_hit_source = source
+	var code := _hit_code(from_pos, dir)
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_chip(amount, from_pos)
+		apply_chip(amount, from_pos, code)
 	else:
-		apply_chip.rpc_id(get_multiplayer_authority(), amount, from_pos)
+		apply_chip.rpc_id(get_multiplayer_authority(), amount, from_pos, code)
 
 ## Rodzaj trafienia dla reakcji modelu 3D (A1) ze źródła ciosu — rozstrzyga serwer w `deliver_hit`.
 static func hit_kind_for(source: String, force := false) -> String:
@@ -3084,6 +3088,18 @@ func _track_hit() -> void:
 		if _hit_new:
 			hit_reacts += 1
 
+## Kierunek trafienia dla znaku w HUD (hit_dir.gd), liczony na serwerze. `dir` podaje źródło, któremu `from_pos` nie wystarcza: pocisk ma tam miejsce
+## uderzenia zamiast rzutu, wybuch jest punktem w powietrzu, cios spod wody ma tam jej powierzchnię, a fala zalewa z każdej strony. Bot znaku nie ma.
+func _hit_code(from_pos: Vector2, dir: int) -> int:
+	if is_bot:
+		return HitDir.NONE
+	return HitDir.from_feet(self, from_pos) if dir == HitDir.AUTO else dir
+
+## Znak kierunku u właściciela postaci (hit_marks.gd). `part` — ile z życia, które miał przed ciosem, zabrało trafienie.
+func _mark_hit(code: int, part: float) -> void:
+	if not is_bot and code > HitDir.NONE:
+		get_tree().call_group("hit_marks", "add", code, clampf(part, 0.0, 1.0))
+
 ## Właściciel przyjął trafienie: następna reakcja modelu 3D u wszystkich (A1).
 func _note_hit(from_pos: Vector2, kind: String) -> void:
 	var dx := from_pos.x - global_position.x
@@ -3092,14 +3108,15 @@ func _note_hit(from_pos: Vector2, kind: String) -> void:
 	hit_seq += 1
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_chip(amount: float, from_pos: Vector2) -> void:
+func apply_chip(amount: float, from_pos: Vector2, code := HitDir.NONE) -> void:
 	if not is_multiplayer_authority() or dead or _invuln > 0.0 or not _from_server() or amount <= 0.0:
 		return
 	chip += amount
 	if chip >= 1.0 - 0.001:
 		chip = maxf(0.0, chip - 1.0)
-		apply_hit(1, from_pos, false, "bullet")             # stłuczenie zamienione w serce: jedna reakcja, w apply_hit
+		apply_hit(1, from_pos, false, "bullet", code)       # stłuczenie zamienione w serce: jedna reakcja, w apply_hit
 		return
+	_mark_hit(code, amount / maxf(hp, 1.0))
 	_invuln = CHIP_INVULN
 	_note_hit(from_pos, "chip")
 	_flash = 0.15
@@ -3220,18 +3237,21 @@ func hurt_point(pos: Vector2) -> Vector2:
 ## `source`: kto zadaje cios (rodzaj wroga, "stalker", "blast"…) — serwer zapamiętuje go dla dziennika sesji.
 ## `force`: cios omija niewrażliwość po trafieniu (kara za nieudane QTE Pijawki nie może zniknąć, bo chwilę wcześniej ugryzł trzosek).
 ## `kind_override`: rodzaj reakcji postaci zamiast `hit_kind_for(source)` (szarża Wołka — „blast”, a dziennik nadal pisze „wolek”).
-func deliver_hit(amount: int, from_pos: Vector2, source := "", force := false, kind_override := "") -> void:
+## `dir`: skąd przyszło trafienie (hit_dir.gd), gdy nie wystarcza kierunek ku `from_pos`.
+func deliver_hit(amount: int, from_pos: Vector2, source := "", force := false, kind_override := "", dir := HitDir.AUTO) -> void:
 	last_hit_source = source
 	var kind := kind_override if kind_override != "" else hit_kind_for(source, force)        # szarża Wołka: źródło „wolek” w dzienniku, reakcja jak na wybuch
+	var code := _hit_code(from_pos, dir)
 	if not NoiseMgr.has_network() or is_multiplayer_authority():
-		apply_hit(amount, from_pos, force, kind)
+		apply_hit(amount, from_pos, force, kind, code)
 	else:
-		apply_hit.rpc_id(get_multiplayer_authority(), amount, from_pos, force, kind)
+		apply_hit.rpc_id(get_multiplayer_authority(), amount, from_pos, force, kind, code)
 
 @rpc("any_peer", "call_remote", "reliable")
-func apply_hit(amount: int, _from_pos: Vector2, force := false, kind := "melee") -> void:
+func apply_hit(amount: int, _from_pos: Vector2, force := false, kind := "melee", code := HitDir.NONE) -> void:
 	if not is_multiplayer_authority() or dead or (_invuln > 0.0 and not force) or not _from_server() or amount <= 0:
 		return
+	_mark_hit(code, float(amount) / maxf(hp, 1.0))
 	hp -= amount
 	_note_hit(_from_pos, kind)
 	_invuln = INVULN_AFTER_HIT

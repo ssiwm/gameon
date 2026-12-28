@@ -16,6 +16,7 @@ extends Control
 ##   bottom-right gear as four 3D models: LURE (Q), FLARE (F), selected item (ALT), flashlight (L, battery line); count and key under each
 ##   centre      messages (message_view.gd): alerts, toasts, title card, tips; wipe
 ##   bottom      krótkie podpowiedzi dla nowych graczy, F1 otwiera pełną ściągę
+##   around body hit direction arcs for the local player, only after a hit — own layer under the HUD (hit_marks.gd)
 ##   full screen damage vignette; after-action report after extraction (result_screen.gd, RESULTS_PLAN.md) — the gameplay HUD fades out under it
 ## Adaptive music and the warning sting are driven from here (GDD §13).
 
