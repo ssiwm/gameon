@@ -252,6 +252,13 @@ func _threads(target: Array) -> void:
 	ModelData.let_go()
 	_check(ModelData._held.is_empty(), "po zejściu planszy nic nie trzyma scen modeli")
 	_check(ModelData.is_ready("res://art/enemy3d/nie_ma.glb"), "brak modelu nie zatrzymuje budowy")
+	var broken := "user://model_data_test.res"
+	FileAccess.open(broken, FileAccess.WRITE).store_string("to nie jest zasób")
+	while not ModelData.is_ready(broken):
+		await process_frame
+	ResourceSaver.save(Resource.new(), broken)
+	_check(load(broken) != null, "po nieudanym wczytaniu w tle zwykły `load` czyta plik jeszcze raz")
+	DirAccess.remove_absolute(broken)
 	Bake.forget()
 	for t: Array in Bake.targets():
 		ModelData.ask(t[0], t[1])

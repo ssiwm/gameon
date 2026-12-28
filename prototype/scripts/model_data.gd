@@ -303,15 +303,15 @@ static func is_ready(model: String, role := "") -> bool:
 	var file := file_of(model, role)
 	for path: String in [model, file]:
 		if _asked.has(path):
-			var st := ResourceLoader.load_threaded_get_status(path)
-			if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				return false
-			_take(path, st == ResourceLoader.THREAD_LOAD_LOADED)
+			_take(path)
 	return not _held.has(file) or (_held[file] as Decode).done()
 
-static func _take(path: String, good: bool) -> void:
+## Odbiera skończone zlecenie. Nieudane też: nieodebrane zostaje w silniku i każdy późniejszy `load` dostałby je zamiast nowej próby.
+static func _take(path: String) -> void:
 	_asked.erase(path)
-	var res := ResourceLoader.load_threaded_get(path) if good else null
+	var res := ResourceLoader.load_threaded_get(path)
 	if res is PackedScene:
 		_held[path] = res
 	elif res != null:
@@ -326,7 +326,7 @@ static func let_go() -> void:
 		return
 	for path: String in _asked.keys():
 		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			_take(path, true)
+			_take(path)
 	for path: String in _held.keys():
 		if Engine.get_process_frames() - int(_wanted.get(path, -KEEP)) >= KEEP and (not _held[path] is Decode or (_held[path] as Decode).done()):
 			_held.erase(path)
@@ -334,7 +334,7 @@ static func let_go() -> void:
 ## Widok się zamyka: odbiera wszystko i czeka na wątki. Nieodebrane zlecenie zostaje w ResourceLoaderze i wycieka przy wyjściu (jak `GunModel.drain`).
 static func drain() -> void:
 	for path: String in _asked.keys():
-		_take(path, true)
+		_take(path)
 	for path: String in _held:
 		if _held[path] is Decode:
 			(_held[path] as Decode).finish()
