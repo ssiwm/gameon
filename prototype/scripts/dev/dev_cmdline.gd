@@ -35,6 +35,7 @@ const TESTS := {
 	"--tapetest": ["TapeTest", "res://scripts/tape_test.gd"],
 	"--geodetest": ["GeodeTest", "res://scripts/geode_test.gd"],
 	"--enemytest": ["EnemyTest", "res://scripts/enemy_test.gd"],
+	"--contacttest": ["ContactTest", "res://scripts/dev/contact_test.gd"],
 }
 ## Testy sieci: flaga `--X=S` → krok w dev_net.gd po S sekundach od startu.
 const NET_STEPS := {
@@ -83,6 +84,8 @@ static func _has_value(args: PackedStringArray, p: String) -> bool:
 ## Przed hostowaniem: kroki testów sieci (liczą czas od startu procesu), podmiany grafiki i pogody, mapa testu.
 func before_session(args: PackedStringArray) -> void:
 	_net_steps(args)
+	if args.has("--pipeguard") or _has_value(args, "--pipeguard") or args.has("--contacttest"):
+		part("pipe_guard").file = _value(args, "--pipeguard")                                     # wyglądy, które karta skompiluje dopiero w grze
 	for a in args:
 		if a == "--newworld":
 			Sprites.newworld = true                                                                # teren i tła HD (art/world/)

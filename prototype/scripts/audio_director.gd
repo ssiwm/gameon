@@ -47,6 +47,7 @@ const Surfaces := preload("res://scripts/surfaces.gd")
 const Weather := preload("res://scripts/weather.gd")
 const Manifest := preload("res://scripts/audio_manifest.gd")
 const Sight := preload("res://scripts/sight.gd")
+const PipeQueue := preload("res://scripts/pipe_queue.gd")
 
 const BUS_MUSIC := "Music"
 const BUS_AMB := "Ambience"
@@ -460,10 +461,16 @@ func quit_game(exit_code := 0) -> void:
 	var release_at := Time.get_ticks_usec() + SHUTDOWN_DRAIN_USEC
 	while Time.get_ticks_usec() < release_at:
 		await get_tree().process_frame
+	await PipeQueue.close(_leave_screen)
 	if trace:
 		print("[AUDIO-SHUTDOWN] finish elapsed_ms=", (Time.get_ticks_usec() - started) / 1000.0, " since_mix=", AudioServer.get_time_since_last_mix(), " cache=", _cache.size())
 	get_tree().quit.call_deferred(exit_code)
 
+
+## Karta kompiluje jeszcze shadery z ostatniej minuty (pierwsze uruchomienie: do 16 s): okno znika od razu, a proces kończy się po cichu.
+func _leave_screen() -> void:
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MINIMIZED)
 
 ## Zamykanie audio: stop + zwolnienie referencji do strumieni, potem free()
 ## pętli. _exit_tree jest zabezpieczeniem, zwykłe wyjście korzysta z quit_game.

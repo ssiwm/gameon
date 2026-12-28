@@ -5,6 +5,8 @@ extends ColorRect
 ## ziarnisty obraz z podświetloną siatką. Wzmocnienie noktowizora samo dopasowuje się do jasności pola widzenia (na oświetlonym torze słabnie).
 ## Celownik to interfejs, więc wyjątek od zasady „tylko 3D”.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const SHADER := """
 shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, repeat_disable, filter_linear_mipmap;
@@ -83,10 +85,8 @@ var _mat: ShaderMaterial
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)                # przed dodaniem do warstwy (jak obraz tunelu): w _ready rozmiar zostawał 0
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sh := Shader.new()
-	sh.code = SHADER
 	_mat = ShaderMaterial.new()
-	_mat.shader = sh
+	_mat.shader = PipeWarm.shader(SHADER)
 	material = _mat
 	visible = false
 

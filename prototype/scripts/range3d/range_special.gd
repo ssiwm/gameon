@@ -5,6 +5,7 @@ extends Node3D
 ## co klatkę z położeniem wylotu lufy.
 
 const RangeSim := preload("res://scripts/range3d/range_sim.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const MUZZLE_BLEND := 0.12            ## s — tor pocisku zaczyna się w oku (linia strzału); obraz przechodzi od wylotu lufy w tym czasie
 const RAIL_T := 0.45                  ## s — gaśnięcie śladu szyny
 const FRESH := 0.15                   ## s — promień i płomień widać tyle po ostatnim kroku ognia (krok co 0,1 s)
@@ -503,10 +504,8 @@ func _jet_mesh() -> MeshInstance3D:
 		for s in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
 			st.set_uv(Vector2(float(i + int(s[0])) / 10.0, float(s[1])))
 			st.add_vertex(Vector3(float(i + int(s[0])) / 10.0, 0.0, 0.0))
-	var sh := Shader.new()
-	sh.code = JET_SHADER
 	_jet_mat = ShaderMaterial.new()
-	_jet_mat.shader = sh
+	_jet_mat.shader = PipeWarm.shader(JET_SHADER)
 	var mi := MeshInstance3D.new()
 	mi.mesh = st.commit()
 	mi.material_override = _jet_mat

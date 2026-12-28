@@ -10,6 +10,8 @@ extends RefCounted
 ##  - stalowa rama fabrycznego okna ze szprosami, parapet, jedna szybka zabita deską.
 ## Tylko obraz (warstwa świata, bez cienia); koszt: jeden prostokąt na ekranie.
 
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+
 const PANES := Vector2i(8, 4)              ## szybki w poziomie / pionie (stalowe okno fabryczne)
 const BAR_W := 0.035                       ## m: szerokość szprosu
 const H := 2.0                             ## m: wysokość przeszklenia
@@ -362,9 +364,7 @@ static func build(root: Node3D, w: float, box: Callable, mk_mat: Callable, world
 	var qm := QuadMesh.new()
 	qm.size = Vector2(w, H)
 	var gm := ShaderMaterial.new()
-	var sh := Shader.new()
-	sh.code = SHADER
-	gm.shader = sh
+	gm.shader = PipeWarm.shader(SHADER)
 	gm.set_shader_parameter("size", Vector2(w, H))
 	gm.set_shader_parameter("panes", Vector2(PANES))
 	var gmi := MeshInstance3D.new()

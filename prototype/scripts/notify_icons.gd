@@ -13,6 +13,7 @@ extends RefCounted
 ## Bez klucza: tabela przedrostków id (PREFIX), a na końcu znak wg stylu (STYLE_GLYPH) — nowe `Msg.post` bez `icon` nie psuje widoku.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const NotifyIcons := preload("res://scripts/notify_icons.gd")   ## własny skrypt — klasy wewnętrzne wołają przez niego funkcje statyczne
 
 const Keys := preload("res://scripts/notify_keys.gd")
@@ -90,14 +91,7 @@ void fragment() {
 	COLOR = vec4(o, oa) * COLOR;
 }
 """
-static var _shader: Shader
 static var _lamp: GradientTexture2D
-
-static func _get_shader() -> Shader:
-	if _shader == null:
-		_shader = Shader.new()
-		_shader.code = SHADER
-	return _shader
 
 ## „Lampa” pod przedmiotem: jaśniejszy środek kafelka (ciemne części broni nie giną na ciemnym tle).
 static func _get_lamp() -> GradientTexture2D:
@@ -206,7 +200,7 @@ class _Img extends Control:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 		var mat := ShaderMaterial.new()
-		mat.shader = NotifyIcons._get_shader()
+		mat.shader = PipeWarm.shader(SHADER)
 		material = mat
 		_apply()
 	func _apply() -> void:

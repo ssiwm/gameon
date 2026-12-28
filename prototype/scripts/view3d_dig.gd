@@ -15,6 +15,7 @@ const DigGround := preload("res://scripts/dig_ground.gd")
 const DigEntrance3D := preload("res://scripts/dig_entrance3d.gd")
 const Rockskin3D := preload("res://scripts/rockskin3d.gd")
 const Front3D := preload("res://scripts/front3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe części
 
@@ -99,6 +100,7 @@ func _sync_dig_zones() -> void:
 					_view._geo.add_child(ssh)
 					shell.append([smi, ssh])
 			_build_dig_sign(z, zf)
+			PipeWarm.shader(DIG_DUST_SHADER).get_rid()                     # mgła kompiluje się, gdy powstaje jej shader: pod planszą, nie przy pierwszym ciosie
 			var ver := PackedInt32Array()
 			ver.resize(mis.size())
 			ver.fill(-1)
@@ -325,11 +327,8 @@ func dig_dust(z: Node2D, at: Vector2, mat: int, k: float) -> void:
 		var fv := FogVolume.new()
 		fv.name = "DigDust"
 		fv.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
-		if _dust_shader == null:
-			_dust_shader = Shader.new()
-			_dust_shader.code = DIG_DUST_SHADER
 		var fm := ShaderMaterial.new()
-		fm.shader = _dust_shader
+		fm.shader = PipeWarm.shader(DIG_DUST_SHADER)
 		fm.set_shader_parameter("glow", DIG_DUST_GLOW)
 		fm.set_shader_parameter("cone", DIG_DUST_CONE)
 		fm.set_shader_parameter("range", DIG_DUST_RANGE)
@@ -377,7 +376,6 @@ void fog() {
 	EMISSION = col * glow * min(lit, 1.5);
 }
 """
-static var _dust_shader: Shader
 
 ## Latarki graczy na tę klatkę: [pozycje (xyz, w = siła × bateria), kierunki], najwyżej 4.
 func _dust_torches() -> Array:

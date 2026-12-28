@@ -18,6 +18,7 @@ const MimicDecoy := preload("res://scripts/mimic_decoy.gd")
 const MothFx := preload("res://scripts/moth_fx.gd")
 const Heap3D := preload("res://scripts/heap3d.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe części
 
@@ -26,13 +27,10 @@ var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe
 ## Maska uszkodzeń zniszczalnego elementu (`damage_mask.gd`) jako `material_overlay` modelu: plamy z serwera odciskane przy każdej nowej paczce.
 func _damage_overlay(n: Node, mi: MeshInstance3D, w_m: float, h_m: float) -> Dictionary:
 	var chip: Array = n.call("mat_def").get("chip", [Color(1.6, 1.35, 1.2), Color(0.3, 0.24, 0.22)])
-	if _view._damage_shader == null:
-		_view._damage_shader = Shader.new()
-		_view._damage_shader.code = DamageMask.OVERLAY_SHADER
 	var img := DamageMask.create(w_m, h_m)
 	var tex := ImageTexture.create_from_image(img)
 	var sm := ShaderMaterial.new()
-	sm.shader = _view._damage_shader
+	sm.shader = PipeWarm.shader(DamageMask.OVERLAY_SHADER)
 	sm.set_shader_parameter("mask", tex)
 	sm.set_shader_parameter("half_size", Vector2(w_m, h_m) * 0.5)
 	sm.set_shader_parameter("fresh", Vector3((chip[0] as Color).r, (chip[0] as Color).g, (chip[0] as Color).b))
@@ -1105,7 +1103,7 @@ func _warm_next_kind() -> bool:
 		_kinds_done[k] = true
 		var e := Enemy3D.new()
 		e.life_seed = 87
-		if not e.setup(k, k == "stalker"):
+		if not e.setup(k, Enemy3D.veiled_kind(k)):
 			e.free()
 			continue
 		_view._set_layer(e, VIEW.LAYER_WORLD)
@@ -1133,6 +1131,7 @@ func _destr_warm_sync() -> void:
 
 func _destr_warm_drop() -> void:
 	if _destr_warm != null and is_instance_valid(_destr_warm):
+		PipeWarm.hold(_destr_warm)
 		_destr_warm.queue_free()
 	_destr_warm = null
 

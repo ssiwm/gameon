@@ -1933,7 +1933,7 @@ func _wake_rpc(key: String, stage: int, at: Vector2, kind: String) -> void:
 			callout = EnemyDefs.voice(kind, "attack")
 		else:                                                          # z jego gardła: ból, śmierć i zejście pod ziemię ten pisk urywają
 			for e in tree.get_nodes_in_group("enemies"):
-				if String(e.get("kind")) == kind and bool(e.get("alive")) and at.distance_to((e as Node2D).global_position) < BURST_NEAR:
+				if str(e.get("kind")) == kind and bool(e.get("alive")) and at.distance_to((e as Node2D).global_position) < BURST_NEAR:
 					owner_id = e.get_instance_id()
 		if not callout.is_empty():
 			Audio.play_variant_at(callout[0], callout[1], at, Audio.BUS_WORLD, -2.0, 0.95 * float(callout[3]), 0.06, owner_id)

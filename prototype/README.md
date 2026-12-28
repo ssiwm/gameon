@@ -293,6 +293,15 @@ raz, gracz sprzed 1.7.846 z co najmniej 5 minutami gry komunikatu nie zobaczy. P
 końca budowy (`view3d._blind`): 1.1 na nowym komputerze 29–31 s zamiast 39–42 s. Testy: `tools/test_gfx_ready.gd`, `--collapseviewtest`,
 `--uifittest`. Żeby zobaczyć komunikat u siebie: usuń ten plik z katalogu QA i użyj postaci z krótkim czasem gry.
 
+**Pierwszy kontakt bez zacięcia (od 1.7.1118, `pipe_queue.gd`, `pipe_warm.gd`, `pipe_looks.gd`):** sterownik kompiluje shader dopiero, gdy klatka
+pierwszy raz go rysuje, i ta klatka na niego czeka. Na nowym komputerze (eksport 1.7.1117, RTX 3080) obraz stał więc 3,1 s przy pierwszym otwarciu
+prasy, 3,0 s przy pierwszym podglądzie części na ławie, 3,4–4,5 s przy montażu, 4,6 s przy wejściu na strzelnicę i po ok. 2 s przy pierwszych
+trafieniach i wybuchu na 1.1. Teraz wszystko, co pokazuje się dopiero po zejściu planszy, stoi na liście `pipe_looks.gd` i kompiluje się w tle zaraz po
+jej zejściu: po jednym shaderze naraz i tylko wtedy, gdy zostaje dość wolnych wątków, więc gra idzie płynnie. Na procesorze poniżej 8 wątków plansza
+czeka na całą kolejkę. Sterownik płaci za każdą parę „obiekt Shader, zwykły albo wygaszany”, także przy tej samej treści, dlatego shader z treścią
+w skrypcie bierz z `PipeWarm.shader(TREŚĆ)`, a nie z `Shader.new()`. Nowa karta, efekt albo przedmiot, który pokazuje się dopiero w grze, potrzebuje
+wiersza w `pipe_looks.gd`: pilnuje tego `--contacttest`, a `--pipeguard[=PLIK]` z dowolnym innym testem widoku 3D wypisuje, czego na liście brakuje.
+
 ## Sterowanie
 
 | Akcja | Klawisz | Pad |

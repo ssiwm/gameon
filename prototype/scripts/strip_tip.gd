@@ -107,7 +107,6 @@ void fragment() {
 	EMISSION = vec3(1.0, 0.55, 0.18) * glow * 0.5 * (0.02 + 0.35 * fres) + vec3(0.55, 0.42, 0.15) * oil * (0.004 + 0.05 * fres);
 }
 """
-static var _tip_shader: Shader
 
 var runs := 2                                 ## ile szpiców obrabia teraz tarcza
 
@@ -115,13 +114,10 @@ func material(n: String, src: Material) -> Material:
 	var b := src as BaseMaterial3D
 	if b == null or not data.has(n):
 		return src
-	if _tip_shader == null:
-		_tip_shader = Shader.new()
-		_tip_shader.code = TIP_SHADER
 	var m: ShaderMaterial = mats.get(n)
 	if m == null:
 		m = ShaderMaterial.new()
-		m.shader = _tip_shader
+		m.shader = PipeWarm.shader(TIP_SHADER)
 		m.set_shader_parameter("tip", float(data[n]["tip"]))
 		m.set_shader_parameter("both", int(data[n]["tips"]) > 1)
 		mats[n] = m

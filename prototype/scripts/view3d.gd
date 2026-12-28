@@ -83,6 +83,9 @@ const Front3D := preload("res://scripts/front3d.gd")
 const WorldBars := preload("res://scripts/world_bars.gd")
 const PriestFx := preload("res://scripts/priest_fx.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const PipeQueue := preload("res://scripts/pipe_queue.gd")
+const PipeLooks := preload("res://scripts/pipe_looks.gd")
 
 const PX := Level3D.PX
 const FOV := 40.0
@@ -279,6 +282,10 @@ var _building := false
 ## −1 = zwykła klatka; 0…WARM_LAST = numer etapu (`_tick` kończy klatkę po grupie z tym numerem).
 const WARM_LAST := 4
 var _warm_stage := -1
+## Shadery, które gra pokaże dopiero później (pipe_looks.gd), kompiluje w tle kolejka (pipe_queue.gd): dostaje je, gdy świat stoi, a rusza po
+## zejściu planszy. Na procesorze, który nie ma na to wolnych wątków, plansza pierwszego uruchomienia czeka, aż skończy (`_queue_wait`).
+var _queue_fed := true
+var _queue_wait := false
 signal _build_frame                     ## co klatkę obrazu, gdy trwa budowa; zwolniony węzeł nie wznowi już budowy (sygnał nie przyjdzie)
 
 static func _curtain_allowed() -> bool:
@@ -289,7 +296,6 @@ static func _curtain_allowed() -> bool:
 	return not (engine_args.has("-s") or engine_args.has("--script") or engine_args.has("--write-movie"))
 var _rows: Array = []                    ## wiersze bieżącej mapy (rozbryzgi od kroków: rodzaj cieczy pod stopami)
 var _splash := {}                        ## id węzła (gracz / wróg) → CPUParticles3D rozbryzgu
-var _drop_shaders := {}                  ## [billboard, cieniowany] → Shader kropel z podłogą (`DROP_SHADER`)
 var _reeds_mat: ShaderMaterial           ## materiał trzciny przy cieczach (`Wetland3D.build_liquid_props`): uginanie przy przechodzących
 var _reed_push := {}                     ## id postaci / wroga → wygładzona siła uginania 0..1
 var _rustle_t := {}                      ## id → s do następnego szelestu
@@ -438,11 +444,9 @@ var _wind_push := Vector3.ZERO           ## przyspieszenie boczne dymu od wiatru
 static var dev_bolt := false             ## dev (--shotbolt): kanał pioruna stale widoczny przy `--shotflash` (zrzuty)
 var _sky_drift := Vector2.ZERO           ## przesunięcie chmur nieba (narasta z wiatrem pogody, `SKY_WIND`)
 var _blood: Array = []                   ## kałuże krwi: [MeshInstance3D, promień docelowy, promień bieżący, wiek]
-var _blood_shader: Shader
 var _burn := {}                          ## id węzła 2D (plama ognia, płonące ciało, chmura dymu) → [węzeł, Node3D, rodzaj, koniec]
 var _fires := {}                         ## id flary 2D → [węzeł, Node3D ognia, rodzaj, pierścień strefy albo null]
 var _drawn := {}                         ## id węzła rysowanego kodem (radiostacja, mur) → [węzeł 2D, Node3D]
-var _damage_shader: Shader = null        ## wspólna nakładka masek uszkodzeń (`damage_mask.gd`)
 var _span: Array = []                    ## trasa drezyny (_rail_span)
 var _span_map := ""
 var _item_tuned := {}                    ## nazwy modeli z już dostrojonymi materiałami
@@ -719,6 +723,8 @@ static var stat_near := 0                ## dev (--perf): wrogowie w promieniu k
 static var stat_screen := 0              ## dev (--perf): z nich w kadrze
 
 func _process(delta: float) -> void:
+	PipeQueue.hold = curtain_up() and not _queue_wait
+	PipeQueue.rush = _queue_wait
 	if _load_t0 != 0:
 		_load_frame_mark()
 	if _curtain_shot != "" and curtain_up() and _curtain.progress() >= 0.5:
@@ -1359,6 +1365,13 @@ func _tick_curtain(delta: float) -> void:
 	if _blind:
 		_set_blind(false)                                 # ta klatka czeka na resztę shaderów, dopiero po niej „SYGNAŁ” i zejście
 		return
+	if not _queue_fed:
+		_queue_fed = true
+		PipeQueue.feed(PipeLooks.after_curtain(_level), true)
+		_queue_wait = _load_first and PipeQueue.blocks()
+	if _queue_wait:
+		_queue_wait = PipeQueue.left() > 0
+		return
 	_curtain.set_progress(1.0)                            # świat stoi, modele weszły: sygnał złapany, plansza trzyma CURTAIN_HOLD
 	_curtain_frames -= 1
 	_curtain_left -= minf(delta, 0.05)
@@ -1586,11 +1599,35 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 		spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "shaded": sh})
 	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "streak"})      # iskry z płyty Łupacza
 	spawn_burst(Vector2.ZERO, {"amount": 1, "life": 0.05, "color": Color(0.0, 0.0, 0.0, 0.0), "mesh": "gore", "shaded": true})      # bryzgi z jego brzucha
+	_warm_canvas(hub)
+	PipeWarm.fog_ready()
+	_queue_fed = not spread
 	if spread:
 		_warm_stage = 0
 		rubble3d._warm_kinds = _level.late_kinds() if _level.has_method("late_kinds") else []
 	_building = false
 	_geo_t = 0.0                                          # w trakcie budowy klucz mógł się zmienić (zawał, inna mapa) — sprawdź od razu
+
+## Shadery interfejsu, które gracz zobaczy dopiero w grze (PipeLooks.canvas): po kropce 1 × 1 px pod planszą, raz na uruchomienie.
+static var _canvas_done := {}
+
+func _warm_canvas(hub: bool) -> void:
+	if not curtain_up():
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = _curtain.layer - 1
+	add_child(layer)
+	for code in PipeLooks.canvas(hub):
+		if _canvas_done.has(code):
+			continue
+		_canvas_done[code] = true
+		var dot := ColorRect.new()
+		dot.size = Vector2.ONE
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.material = ShaderMaterial.new()
+		(dot.material as ShaderMaterial).shader = PipeWarm.shader(code)
+		layer.add_child(dot)
+	get_tree().create_timer(0.2).timeout.connect(layer.queue_free)
 
 ## Statyczne listy builders (materiały wiatru kart lasu i runa, materiały konstrukcji tła pod mgłę, punkty trzcin, napisy na ścianach,
 ## pierwszy plan). Mapa z zawałem: wspólne dla obu wersji poza stanem podłoża pierwszego planu (`Front3D.world_state`); runo obu wersji
@@ -2455,7 +2492,7 @@ func _sync_enemies(delta: float) -> void:
 			elif outfit.begins_with("res://") and ResourceLoader.exists(outfit):
 				e.model_path = outfit                               # Mimik jako powalony kolega wstaje w modelu kolegi (M9)
 			e.set_meta("outfit", outfit)
-			if not e.setup(k, k == "stalker" or (Enemy3D.SPEC.get(k, {}) as Dictionary).has("veil")):
+			if not e.setup(k, Enemy3D.veiled_kind(k)):
 				e.free()
 				_enemies[id] = [n, null]                  # bez modelu nic nie widać (wszystkie rodzaje mają modele)
 				continue
@@ -3475,14 +3512,12 @@ const DROP_BILLBOARD := "MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0
 	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));
 	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);"
 
+static func drop_code(billboard: bool, shaded: bool) -> String:
+	return DROP_SHADER.replace("//MODE", "" if shaded else ", unshaded").replace("//BILLBOARD", DROP_BILLBOARD if billboard else "")
+
 func _drop_material(billboard: bool, shaded: bool, floor_y: float) -> ShaderMaterial:
-	var key := Vector2i(int(billboard), int(shaded))
-	if not _drop_shaders.has(key):
-		var sh := Shader.new()
-		sh.code = DROP_SHADER.replace("//MODE", "" if shaded else ", unshaded").replace("//BILLBOARD", DROP_BILLBOARD if billboard else "")
-		_drop_shaders[key] = sh
 	var m := ShaderMaterial.new()
-	m.shader = _drop_shaders[key]
+	m.shader = PipeWarm.shader(drop_code(billboard, shaded))
 	m.set_shader_parameter("floor_y", floor_y)
 	return m
 
@@ -6241,7 +6276,7 @@ func mirror_burning(host: Node2D, seconds: float) -> void:
 		_burn[id][3] = _life + seconds
 		return
 	var nest := host.is_in_group("nests")
-	var mole := String(host.get("kind")) == "lupacz"
+	var mole := str(host.get("kind")) == "lupacz"           # gniazdo nie ma pola `kind`
 	var f := _make_fire_line(1.5, 0.8) if nest else _make_fire_line(MOLE_FIRE.x, MOLE_FIRE.y, Color(1.0, 0.36, 0.08)) if mole else _make_fire_line(0.6, 0.75)
 	if mole:
 		_lick_fire(f)
@@ -7949,6 +7984,9 @@ void fragment() {
 	}
 }
 """
+static func blood_code() -> String:
+	return BLOOD_SHADER.replace("//COMMON", Wetland3D.PROP_COMMON)
+
 const BLOOD_MAX := 110                      ## limit kałuż i smug ciągnięcia (najstarsze znikają)
 const BLOOD_MERGE_M := 0.45                 ## bliższe plamy zlewają się w jedną, większą kałużę
 const BLOOD_MAX_R := 0.75                   ## największy promień kałuży [m]
@@ -8101,11 +8139,8 @@ func _corpse_stain(at: Vector3, flip: float, fed := false) -> MeshInstance3D:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(2.0, 2.0)
 	mi.mesh = pm
-	if _blood_shader == null:
-		_blood_shader = Shader.new()
-		_blood_shader.code = BLOOD_SHADER.replace("//COMMON", Wetland3D.PROP_COMMON)
 	var sm := ShaderMaterial.new()
-	sm.shader = _blood_shader
+	sm.shader = PipeWarm.shader(blood_code())
 	sm.set_shader_parameter("seed", fmod(at.x * 7.31, 40.0))
 	sm.set_shader_parameter("wet", 0.8 if fed else 0.0)
 	sm.set_shader_parameter("fade", 0.8)
@@ -8142,10 +8177,7 @@ func mirror_blood(pos: Vector2, radius: float, acid := false) -> void:
 	pm.size = Vector2(2.0, 2.0)
 	mi.mesh = pm
 	var sm := ShaderMaterial.new()
-	if _blood_shader == null:
-		_blood_shader = Shader.new()
-		_blood_shader.code = BLOOD_SHADER.replace("//COMMON", Wetland3D.PROP_COMMON)
-	sm.shader = _blood_shader
+	sm.shader = PipeWarm.shader(blood_code())
 	sm.set_shader_parameter("seed", randf() * 40.0)
 	sm.set_shader_parameter("is_acid", acid)
 	sm.set_shader_parameter("acid", 1.0 if acid else 0.0)
@@ -8194,10 +8226,7 @@ func _drag_smear(a: Vector2, b: Vector2) -> void:
 	pm.size = Vector2(2.0, 2.0)
 	mi.mesh = pm
 	var sm := ShaderMaterial.new()
-	if _blood_shader == null:
-		_blood_shader = Shader.new()
-		_blood_shader.code = BLOOD_SHADER.replace("//COMMON", Wetland3D.PROP_COMMON)
-	sm.shader = _blood_shader
+	sm.shader = PipeWarm.shader(blood_code())
 	sm.set_shader_parameter("seed", randf() * 40.0)
 	mi.material_override = sm
 	mi.layers = LAYER_WORLD
@@ -9370,22 +9399,17 @@ func _sync_actor_light(delta: float) -> void:
 		var deep = _level.get("depth_mult") if _level != null and not _flat_aura else null
 		env.ambient_light_energy = ACTOR_AMBIENT * lerpf(ACTOR_AMB_INDOOR, 1.0, _actor_sky) * (float(deep) if deep != null else 1.0)
 
-static var _contact_shader: Shader = null
-
 ## Plama styku pod stopami gracza w warstwie świata (ten sam shader co plama pod rurą przekroju, `Front3D.CONTACT_SHADER`).
 func _actor_contact(rig: Dictionary, p: Node, actor: Node3D) -> void:
 	var blob = rig.get("contact")
 	if blob == null or not is_instance_valid(blob):
-		if _contact_shader == null:
-			_contact_shader = Shader.new()
-			_contact_shader.code = Front3D.CONTACT_SHADER
 		var q := PlaneMesh.new()
 		q.size = ACTOR_CONTACT_SIZE
 		var mi := MeshInstance3D.new()
 		mi.name = "Contact_" + String(p.name)
 		mi.mesh = q
 		var m := ShaderMaterial.new()
-		m.shader = _contact_shader
+		m.shader = PipeWarm.shader(Front3D.CONTACT_SHADER)
 		mi.material_override = m
 		mi.layers = LAYER_WORLD
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
