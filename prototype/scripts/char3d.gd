@@ -2453,7 +2453,7 @@ func _setup_face(scene: Node) -> void:
 	_mouth = scene.find_child("mouth", true, false) as MeshInstance3D
 	for n in scene.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if mi.mesh == null or mi.get_blend_shape_count() <= 0:
+		if mi.mesh == null or mi.get_blend_shape_count() <= 0 or mi.has_meta("shadow_cast"):      # kopie cienia ma już model złożony przed założeniem
 			continue
 		var idx := {}
 		for k in ["blink", "scream", "pain", "squint", "breath", "brow_furrow"]:

@@ -578,8 +578,8 @@ func _faults(code: int) -> Array:
 			if mat.get_shader_parameter("mat_role") == 1 and skin != "" and mat.get_shader_parameter("albedo_tex").resource_path != skin:
 				out.append("%s: skóra %s zamiast %s" % [mi.name, mat.get_shader_parameter("albedo_tex").resource_path, skin])
 	for face: Array in c._face_meshes:
-		if not is_instance_valid(face[0]) or not c._char_node.is_ancestor_of(face[0]):
-			out.append("mimika liczona na %s" % face[0])
+		if not is_instance_valid(face[0]) or not c._char_node.is_ancestor_of(face[0]) or face[0].has_meta("shadow_cast"):
+			out.append("mimika liczona też na %s" % face[0])
 	return out
 
 ## Czeka, aż gracz ma na sobie strój `who`, a po poprzednim i po porzuconych nic nie zostało.
