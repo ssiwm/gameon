@@ -1354,6 +1354,8 @@ func _show_curtain(key: String) -> void:
 		_load_pipes = pipelines()
 		_load_frame = 0
 		_load_tick = _load_t0
+	elif first:
+		_load_first = true                                # druga mapa pod tą samą planszą: poprzednią karta znała, tej nie
 	if OS.is_stdout_verbose():
 		print("[LOAD-CURTAIN] on (%s)" % key.get_slice(":", 0))
 
@@ -1572,7 +1574,7 @@ func _tick_curtain(delta: float) -> void:
 ## na nie czeka.
 func _feed_later() -> void:
 	var later := PipeBook.later(_curtain_key.get_slice(":", 0)) + PipeLooks.after_curtain(_level)
-	if _blind and curtain_up() and not PipeQueue.stuck():
+	if _load_first and curtain_up() and not PipeQueue.stuck():
 		PipeQueue.hurry(later)
 	else:
 		PipeQueue.feed(later, true)

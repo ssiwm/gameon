@@ -269,6 +269,7 @@ func _start() -> bool:
 	await _frames(40)
 	check("po nich powstają następne kroki, aż do tego, którego shaderów jeszcze nie ma, wskazówka %.2f → %.2f" % [p0, view._curtain.progress()],
 		on and _waits_at("front") and view._building and view._load_steps.has("level") and not view._load_steps.has("front") and float(view._curtain.progress()) > p0)
+	LoadSlice._budget = 1                                  # µs: odtąd budowa oddaje klatkę w każdym miejscu, w którym może, także w środku lasu
 	_let(["z1_m1 env", "z1_m1 level", "z1_m1 front"])
 	await _until(func() -> bool: return _crew_left() == all - 6, 20.0)      # bez pięciu zrobionych i wygaszanego
 	await _frames(40)
