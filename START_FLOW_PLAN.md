@@ -130,7 +130,8 @@ porada ≤ 2 linie); dev `--curtainshot=PLIK` (zrzut w połowie budowy) w CI obo
   „≤ 2 s od zniknięcia ekranu startowego” jest spełnione, ale sam ekran startowy trwa ok. 6 s: to start silnika i wczytanie skryptów
   autoloadów z łańcuchami `preload` (`autoload_s` ≈ 5,9 s; z kodu źródłowego ok. 12–13 s). Na 1.1 ok. 8 s zajmuje sam krok `front`
   (`Front3D.build`, także na ciepło — to CPU, nie shadery), kolejne 2 s `warm0`. Oba to osobne zadania wydajnościowe (dozwolone w R0),
-  poza tym planem: profil łańcucha `preload` autoloadów i budowy pierwszego planu.
+  poza tym planem: profil łańcucha `preload` autoloadów i budowy pierwszego planu. (Zrobione po audycie kodu z 2026-12-27: pierwszy obraz
+  gry od razu po starcie silnika — `boot.gd`, 1.7.1127; wczytywanie map — `docs/plans/FIRST_LAUNCH_PLAN.md`.)
 
 ### E4 — ODPRAWA i DOŁĄCZ zamiast lobby (2–3 dni)
 
@@ -206,7 +207,7 @@ klawiatura wyskakuje przy rozpoczęciu edycji z pada (`LineEdit.editing_toggled`
 
 ## 7. Kryteria akceptacji
 
-Stan 1.7.825: 1 — tak (menu 0,4–0,7 s po `main._ready`, E3; sam ekran startowy ok. 6 s to osobne zadanie); 3–6 — `--uifittest`
+Stan 1.7.825: 1 — tak (menu 0,4–0,7 s po `main._ready`, E3; sam ekran startowy ok. 6 s to osobne zadanie, od 1.7.1127 zastępuje go `boot.gd`); 3–6 — `--uifittest`
 (plansza, odprawa, menu, PRZYGOTOWANIE); 7 — `test_net_session.sh`; 8 — bez zmian w rozgrywce i protokole, zapis tylko `net/last_join_ip`.
 
 - [ ] Menu interaktywne **≤ 2 s** od zniknięcia ekranu startowego Godota (`boot.menu_s`, sprzęt autora); dziś ok. 8 s.
