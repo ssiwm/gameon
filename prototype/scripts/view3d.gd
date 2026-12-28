@@ -2198,7 +2198,7 @@ func _apply_geo_state(st: Dictionary) -> void:
 func _sync_player_models() -> bool:
 	var all := true
 	for p in _players.get_children():
-		if p.is_queued_for_deletion() or not p.needs_model():
+		if not p.has_method("needs_model") or p.is_queued_for_deletion() or not p.needs_model():      # obok graczy może tu stać efekt (światło, krąg wybuchu)
 			continue
 		if not _model_turn("player"):
 			all = false
