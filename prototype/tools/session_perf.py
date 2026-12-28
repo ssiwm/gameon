@@ -14,7 +14,7 @@ mają osobny wiersz „mapa *”, żeby nie zawyżały mediany.
 Od 1.7.886 kolumna „rdzeń”: w ilu procentach klatek pracował wątek pełnego taktowania procesora (ustawienie „Full CPU speed”,
 pole `spin`); „-” to plik sprzed tej wersji. Sesji z 0% i 100% nie zestawiaj jak równych — na planie zasilania, który oszczędza
 energię, różnią się czasem klatki nawet dwukrotnie.
-Od 2026-12-27 sekcja „Przestoje obrazu”: zdarzenia `freeze` (klatka ≥ 200 ms poza planszą wczytywania) — ile, łącznie sekund, per mapa,
+Od 1.7.1119 sekcja „Przestoje obrazu”: zdarzenia `freeze` (klatka ≥ 200 ms poza planszą wczytywania) — ile, łącznie sekund, per mapa,
 i najdłuższe z miejscem, fazą, panelem, potokami GPU skompilowanymi w tej klatce i przyrostem pamięci karty. „menu→z1_m2” to przestój przy
 zmianie mapy, zanim pojawiła się plansza — nie miejsce w misji. Wiersze z `cause` (Alt+Tab,
 uśpiony komputer, pierwszy obraz po starcie…) są policzone osobno i nie wchodzą do sumy; `--causes` dopisuje je do listy najdłuższych —
@@ -122,7 +122,7 @@ def print_freezes(watch, known, causes=False):
     """Sekcja „Przestoje obrazu”. `known`: wśród plików są takie, które umieją zapisać freeze (brak wierszy znaczy wtedy „nie było”)."""
     rows = [r for r in watch if r["ev"] == "freeze"]
     if not rows:
-        print("\nPrzestoje obrazu: %s" % ("ani jednej klatki ≥ 200 ms" if known else "brak danych (pliki sprzed 2026-12-27 albo bez próbek perf)"))
+        print("\nPrzestoje obrazu: %s" % ("ani jednej klatki ≥ 200 ms" if known else "brak danych (pliki sprzed 1.7.1119 albo bez próbek perf)"))
         return
     game = [r for r in rows if not r.get("cause")]
     print("\nPrzestoje obrazu (klatki ≥ 200 ms poza planszą): %d, łącznie %.1f s" % (len(game), sum(r.get("ms", 0) for r in game) / 1000.0))

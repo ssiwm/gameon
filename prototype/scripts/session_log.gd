@@ -79,12 +79,12 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
 ##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
-##                  Od 2026-12-27 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
+##                  Od 1.7.1119 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
 ##                  brak w menu, przed wejściem postaci i gdy w tej klatce zmieniła się mapa). Od tej samej wersji `max` i `spikes` nie liczą
 ##                  pauzy jako jednej długiej klatki
 ##                  — próbka co PERF_EVERY s, także w kryjówce i u klienta (od 1.7.367): klient pisze własny plik z samymi wierszami system, boot,
 ##                  load, perf, freeze, error i crash_prev, bo wydajność jest jego sprzętu, a reszta dziennika to symulacja hosta
-##   freeze         (od 2026-12-27) obraz stał co najmniej FREEZE_MS poza planszą wczytywania; wiersz powstaje od razu, `t` i `up` (s od startu gry)
+##   freeze         (od 1.7.1119) obraz stał co najmniej FREEZE_MS poza planszą wczytywania; wiersz powstaje od razu, `t` i `up` (s od startu gry)
 ##                  to koniec przestoju. ms, n (który w sesji, najwyżej FREEZE_LIMIT), map, from (poprzednia mapa, gdy zmieniła się w tej klatce — obraz stał
 ##                  między mapami, więc bez phase i pos), phase (jak w `phase`, w kryjówce HUB), pos (lokalny gracz),
 ##                  panel (otwarte stanowisko, `pause`, a poza sesją ekran menu), pipes (potoki GPU skompilowane w tej klatce: canvas / mesh /
@@ -95,10 +95,10 @@ extends RefCounted
 ##                  komputer), boot (pierwszy obraz po starcie), scene (powrót z sesji do menu); mają osobny limit FREEZE_ODD_LIMIT.
 ##                  `during` (focus / bg / size) zamiast `cause`: okno zmieniło się w trakcie, ale co najmniej pół klatki zjadła zmierzona praca gry
 ##                  (v3d albo rysowanie z kompilacją potoków) — to zacięcie, a Alt+Tab bywa tylko reakcją gracza na nie
-##   error          (od 2026-12-27) kind (script / shader / engine / more — wspólny wpis ponad limit różnych błędów), text, file, line, func, n (ile razy
+##   error          (od 1.7.1119) kind (script / shader / engine / more — wspólny wpis ponad limit różnych błędów), text, file, line, func, n (ile razy
 ##                  dotąd), map (przy tym powtórzeniu), engine (miejsce w silniku, gdy file i line wskazują skrypt, który go wywołał) — jeden wiersz
 ##                  na różny błąd, kolejne przy 10., 100.… powtórce i przy wyjściu (error_tap.gd)
-##   crash_prev     (od 2026-12-27) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą), up (s gry, z dokładnością
+##   crash_prev     (od 1.7.1119) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą), up (s gry, z dokładnością
 ##                  do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok dzienników), shared (true: dalsza część tej kopii jest wspólna
 ##                  z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik wypisał ślad, przy `shared` może być drugiej gry / cut — log
 ##                  się urywa: proces zabity, brak prądu albo awaria w wersji release) (run_mark.gd)
@@ -754,7 +754,7 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 	if not enabled or _open_failed:
 		return
 	# `delta` silnik przycina do max_physics_steps_per_frame (8 kroków fizyki ≈ 133 ms przy 60 Hz), więc przestój 0,5 s zapisywał się jako
-	# ok. 133–150 ms (dziennik do 1.7.389). Długą klatkę liczy zegar z tick(), krótszą delta. Do 2026-12-27 zegar chodził od poprzedniego
+	# ok. 133–150 ms (dziennik do 1.7.389). Długą klatkę liczy zegar z tick(), krótszą delta. Do 1.7.1118 zegar chodził od poprzedniego
 	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta.
 	var ms := delta * 1000.0
 	if _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
