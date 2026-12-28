@@ -20,6 +20,7 @@ const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 const Combat := preload("res://scripts/combat.gd")
 const Breakable := preload("res://scripts/breakable.gd")
 
@@ -160,7 +161,7 @@ func _physics_process(delta: float) -> void:
 		thrown_t = maxf(0.0, thrown_t - delta)
 		for p in get_tree().get_nodes_in_group("players"):
 			if not p.dead and p.hurt_point(global_position).distance_to(global_position) < 11.0:
-				p.deliver_hit(1, global_position, "prop")
+				p.deliver_hit(1, global_position, "prop", false, "", HitDir.from_point(p, _throw_pos))
 				thrown_t = 0.0
 				break
 	_net_t -= delta
@@ -299,7 +300,7 @@ func explode() -> void:
 			Combat.apply(bn, info)
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.dead and p.hurt_point(pos).distance_to(pos) <= BLAST_R:
-			p.deliver_hit(1, pos, "prop")
+			p.deliver_hit(1, pos, "prop", false, "", HitDir.from_point(p, pos))
 	_explode_fx.rpc(pos, _floor_below(global_position))
 
 ## `at` — gdzie leży wrak (podłoże pod beczką, liczone na serwerze: w reakcji łańcuchowej beczka wybucha w locie).

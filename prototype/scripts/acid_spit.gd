@@ -6,17 +6,20 @@ extends Node2D
 const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 const GRAVITY := 520.0
 const HIT_R := 9.0
 const LIFE := 3.0
 
 var vel := Vector2.ZERO
+var _start := Vector2.ZERO        ## skąd wyleciał — tam znak trafienia odsyła gracza
 var _t := 0.0
 var _light: Lights.GameLight
 
 func _ready() -> void:
 	add_to_group("acid")
+	_start = global_position
 	z_index = 3
 	material = Lights.unshaded()
 	_light = Lights.make_light(Lights.radial(), 1.5, Color(0.55, 1.0, 0.35), 0.8, false)
@@ -44,7 +47,7 @@ func _physics_process(delta: float) -> void:
 			continue
 		if p.hurt_point(global_position).distance_to(global_position) <= HIT_R + 3.0:
 			if NoiseMgr.is_server():
-				p.deliver_hit(1, global_position, "acid")
+				p.deliver_hit(1, global_position, "acid", false, "", HitDir.from_point(p, _start))
 			_splash()
 			return
 

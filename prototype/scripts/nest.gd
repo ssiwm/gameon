@@ -18,6 +18,7 @@ const Hurtbox := preload("res://scripts/hurtbox.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Sprites := preload("res://scripts/sprites.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 
 const MAX_HP := 60.0
 ## Hałas zniszczenia (GDD §8.1): pękające gniazdo budzi okolicę — to cena celu.
@@ -162,7 +163,7 @@ func _chip_near(amount: float, source: String) -> void:
 		if pp == null or not is_instance_valid(pp) or bool(pp.get("dead")):
 			continue
 		if (pp.global_position + Vector2(0.0, -9.0)).distance_to(c) <= SCORCH_R:
-			pp.deliver_chip(amount, c, source)
+			pp.deliver_chip(amount, c, source, HitDir.from_point(pp, c))
 
 ## Bryzg kwasu przy pęknięciu (serwer, BURST_AT po zniszczeniu): kto stoi w zasięgu SCORCH_R, dostaje ACID_CHIP. Nabrzmiewanie modelu przez
 ## BURST_AT to zapowiedź — kto od razu odskoczy, wychodzi cało. Reset misji w tym czasie (gniazdo znów żywe) odwołuje bryzg.

@@ -128,6 +128,7 @@ const Layers := preload("res://scripts/layers.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const BodyClash := preload("res://scripts/body_clash.gd")
 const LampTokens := preload("res://scripts/lamp_tokens.gd")
+const HitDir := preload("res://scripts/hit_dir.gd")
 ## vfx.gd i session_log.gd (autoloady w ciele) ładowane w chwili użycia — patrz `_autoload`.
 const VFX_PATH := "res://scripts/vfx.gd"
 const SESSION_LOG_PATH := "res://scripts/session_log.gd"
@@ -709,7 +710,7 @@ func _grab_hit(v: Node2D) -> void:
 	log_s.note_mole("hits")
 	log_s.note_mole("dmg", float(n))
 	_grab_dealt += n
-	v.deliver_hit(n, e.global_position, e.kind, true)
+	v.deliver_hit(n, e.global_position, e.kind, true, "", HitDir.from_under(v, e.global_position))      # nad gruntem jest sam łeb
 
 ## Trzyma chwyconego; po GRAB_S s drugi cios i puszcza. Powalony wypada z chwytu.
 func _tick_grab(delta: float) -> void:
