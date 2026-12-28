@@ -182,6 +182,13 @@ jobs:
           godot --headless --path prototype -s tools/test_boot_scripts.gd 2>&1 | tee boot-scripts.log
           grep -a "\[BOOT-SCRIPTS\] ==== PASS" boot-scripts.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" boot-scripts.log
+      - name: Pierwszy obraz gotowej paczki (test_boot_scene.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_boot_scene.gd 2>&1 | tee boot-scene.log
+          grep -a "\[BOOT\] ==== PASS" boot-scene.log
+          godot --headless --path prototype -s tools/test_boot_scene.gd -- --quit 2>&1 | tee boot-quit.log
+          grep -a "\[BOOT\] ==== PASS" boot-quit.log
+          if grep -a -E "SCRIPT ERROR|Parse Error|handle_crash" boot-scene.log boot-quit.log; then exit 1; fi
       - name: Koniec sesji sprząta stan z cudzej gry (test_session_reset.gd)
         run: |
           godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935 2>&1 | tee session-reset.log

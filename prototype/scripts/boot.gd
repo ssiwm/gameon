@@ -1,0 +1,62 @@
+extends Control
+## Pierwszy obraz gry w gotowej paczce (project.godot `run/main_scene.template`): tło, tytuł i muzyka menu zaraz po starcie silnika. Scenę główną
+## z ok. 290 skryptami wczytuje w tym czasie wątek. Do 1.7.1126 przez całe to wczytywanie (ok. 6 s) stała nieruchoma plansza silnika, a okno nie
+## odpowiadało systemowi (audyt kodu z 2026-12-27, punkt 6).
+##
+## Przejścia do menu nie widać: tło i tytuł to te same węzły w tych samych miejscach (menu_backdrop.gd, menu_title.gd), a mgła, najazd, migotanie
+## i muzyka idą dalej. Klatka, w której powstaje scena główna, trwa ok. 1–2 s, dlatego tytuł przybiera wygląd z menu już przed nią: w tym czasie
+## stoi gotowy obraz, a nie impuls w pół drogi. Potem dochodzi reszta menu.
+##
+## Uruchomienie ze źródeł, narzędzia i testy idą prosto do `main.tscn`; ten ekran ze źródeł: `godot --path prototype res://scenes/boot.tscn`.
+## Skrypt ma zostać lekki: wszystko, co wczyta przez `preload`, opóźnia pierwszy obraz (`tools/test_boot_scene.gd`).
+
+const Backdrop := preload("res://scripts/menu_backdrop.gd")
+const Title := preload("res://scripts/menu_title.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
+const SessionLog := preload("res://scripts/session_log.gd")
+const MAIN := "res://scenes/main.tscn"
+
+## Bez okna scena główna wczytuje się wprost: sterownik obrazu `headless` nie znosi zasobów tworzonych w dwóch wątkach naraz.
+static var threaded := DisplayServer.get_name() != "headless"
+
+var _scene: Backdrop
+var _root: Control                   ## treść w jednostkach makiety, jak w main_menu.gd
+var _title: Title
+
+func _ready() -> void:
+	if not threaded or ResourceLoader.load_threaded_request(MAIN, "PackedScene") != OK:
+		set_process(false)
+		get_tree().change_scene_to_file.call_deferred(MAIN)
+		return
+	theme = UiTheme.get_theme()
+	_scene = Backdrop.new()
+	add_child(_scene)
+	_root = Control.new()
+	add_child(_root)
+	_title = Title.new()
+	_title.tuning = true
+	_root.add_child(_title)
+	get_viewport().size_changed.connect(_fit)
+	_fit()
+	Audio.music_set_menu(true)
+
+func _fit() -> void:
+	var vp := get_viewport_rect().size
+	size = vp
+	_root.scale = Vector2.ONE * minf(vp.x / 1280.0, vp.y / 720.0)
+	_scene.fit(vp)
+
+func _process(_delta: float) -> void:
+	if Engine.get_frames_drawn() > 0:
+		SessionLog.mark("boot_s")
+	var state := ResourceLoader.load_threaded_get_status(MAIN)
+	if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	if _title.tuning:
+		_title.tuning = false                                  # scena główna wchodzi klatkę później
+		return
+	set_process(false)
+	if state == ResourceLoader.THREAD_LOAD_LOADED:
+		get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(MAIN))
+	else:
+		get_tree().change_scene_to_file(MAIN)                  # wątek zawiódł: jeszcze raz wprost, z błędem w logu silnika

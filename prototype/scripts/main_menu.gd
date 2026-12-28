@@ -18,6 +18,7 @@ signal operators_requested           ## ekran OPERATORZY (operators_screen.gd, P
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
 const Scene := preload("res://scripts/menu_stage.gd")
+const Title := preload("res://scripts/menu_title.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const Level := preload("res://scripts/level.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
@@ -29,7 +30,7 @@ const RunMark := preload("res://scripts/run_mark.gd")
 const QUIT_CONFIRM_S := 3.0
 const DRAWER_DELAY := 0.12            ## s: kursor musi chwilę zostać na karcie, zanim szuflada zmieni treść (pad i klawiatura — od razu)
 
-const MX := 61.0                     ## margines boczny
+const MX := Title.AT.x               ## margines boczny
 const COL_W := 480.0                 ## lista destynacji i szuflada
 const SIDE_W := 253.0                ## prawa kolumna
 const CARD_Y := 283.0
@@ -45,8 +46,7 @@ var entry := ""
 
 var _scene: Control
 var _root: Control                   ## treść w jednostkach makiety
-var _title: Label
-var _title_box: Control
+var _title_box: Control              ## menu_title.gd: ustawia się sam, tam gdzie na pierwszym obrazie gry
 var _cards: Array[Card] = []
 var _last_card: Card
 var _drawer: Drawer
@@ -62,7 +62,6 @@ var _ticker: Ticker
 var _quote: Label
 var _hints: Control
 var _quit_t := 0.0
-var _t := 0.0
 var _steam_on := false
 var _pending: Card                    ## karta czekająca na DRAWER_DELAY (mysz)
 var _pending_t := 0.0
@@ -310,7 +309,8 @@ func _ready() -> void:
 	add_child(_scene)
 	_root = Control.new()
 	add_child(_root)
-	_build_title()
+	_title_box = Title.new()
+	_root.add_child(_title_box)
 	_build_cards()
 	_build_side()
 	_build_footer()
@@ -344,7 +344,6 @@ func _layout() -> void:
 	var w := _root.size.x
 	var h := _root.size.y
 	var side_x := w - MX - SIDE_W
-	_title_box.position = Vector2(MX, 23.0)
 	_player.position = Vector2(side_x, 43.0)
 	_squad.position = Vector2(side_x, CARD_Y + CARD_H[0] + CARD_H[1] + CARD_H[2] + GAP * 2.0 - SQUAD_H)
 	_foot.position = Vector2(0, h - FOOT_H)
@@ -358,34 +357,6 @@ func _layout() -> void:
 		if (ch as Control).visible:
 			x += (ch as Control).get_combined_minimum_size().x + 18.0
 	_quote.custom_minimum_size.x = maxf(0.0, _hints.position.x - x - 24.0)
-
-func _build_title() -> void:
-	_title_box = VBoxContainer.new()
-	_title_box.add_theme_constant_override("separation", 2)
-	_title_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_root.add_child(_title_box)
-	_title_box.add_child(W.mono("DON'T MAKE A SOUND", 13, UiTheme.MUTED, 0.34))
-	_title = W.stencil("DEAD AIR", 132, Color("d9d4c3"), 0.01, HORIZONTAL_ALIGNMENT_LEFT, 900)
-	_title.custom_minimum_size = Vector2(520, 96)
-	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_title_box.add_child(_title)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	var yr := W.stencil("'87", 64, UiTheme.DANGER, 0.0, HORIZONTAL_ALIGNMENT_LEFT, 900)
-	yr.add_theme_color_override("font_outline_color", Color(UiTheme.DANGER, 0.35))
-	yr.add_theme_constant_override("outline_size", 6)
-	row.add_child(yr)
-	var rule := Control.new()
-	rule.custom_minimum_size = Vector2(200, 1)
-	rule.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	rule.draw.connect(func() -> void:
-		rule.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(200, 0), Vector2(200, 1), Vector2(0, 1)]),
-			PackedColorArray([UiTheme.DANGER, Color(UiTheme.DANGER, 0.0), Color(UiTheme.DANGER, 0.0), UiTheme.DANGER])))
-	row.add_child(rule)
-	var ns := W.mono("NO SIGNAL", 12, UiTheme.MUTED, 0.2)
-	ns.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(ns)
-	_title_box.add_child(row)
 
 ## Trzy destynacje jedna pod drugą i szuflada pod nimi.
 func _build_cards() -> void:
@@ -705,7 +676,3 @@ func _process(delta: float) -> void:
 		if _quit_t <= 0.0:
 			_quit.label = "QUIT"
 			_layout()
-	# tytuł lekko „migocze" — rzadkie, krótkie zaniki; „Reduce effects" wyłącza to razem z resztą
-	_t += delta
-	var dip := 0.6 if (Settings.fx_mult() > 0.0 and (fmod(_t, 7.3) < 0.09 or (fmod(_t, 11.9) > 11.7 and fmod(_t, 0.07) < 0.035))) else 1.0
-	_title.modulate.a = dip

@@ -44,6 +44,10 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
 
 ## Menu główne, ustawienia, podpowiedzi (demo)
 
+- **Pierwszy obraz gry** (od 1.7.1127, `boot.gd`): gotowa paczka zaczyna od `scenes/boot.tscn` (project.godot `run/main_scene.template`): tło,
+  tytuł i temat menu są na ekranie zaraz po starcie silnika, a scenę główną z ok. 290 skryptami wczytuje wątek; w tym czasie
+  po linii pod tytułem przechodzi impuls. Menu przejmuje ten sam kadr i tytuł w tej samej chwili ruchu, więc przejścia nie widać. Uruchomienie ze źródeł, narzędzia
+  i testy idą prosto do `main.tscn`; podgląd ze źródeł: `godot --path . res://scenes/boot.tscn`.
 - **Ekran startowy „FIELD TERMINAL”** (od 1.7.447, `main_menu.gd`, `MAIN_MENU_PLAN.md`): tło to żywa scena 3D (od 1.7.599,
   `menu_forest.gd` w osobnym świecie, wyświetla ją `menu_stage.gd`): nocny las z mgłą płynącą z wiatrem, wąska mokra ścieżka do radiostacji
   z oświetlonym oknem i masztem z pulsującymi światłami w prześwicie przecinki, księżyc za stacją (promienie w mgle), powolny najazd kamery;
@@ -602,7 +606,9 @@ Artysta może podmienić PNG w `art/` zachowując układ z `art/sprites.json` (r
 ```
 scripts/
   input_setup.gd    # autoload: rejestruje akcje wejściowe (woła Actions.register)
-  main_menu.gd      # ekran startowy: kampania / Nocny Dyżur / operatorzy, szuflada szczegółów, łączność drużyny; menu_stage.gd — tło (key art)
+  boot.gd           # pierwszy obraz gotowej paczki: tło i tytuł menu, a scena główna wczytuje się w wątku
+  main_menu.gd      # ekran startowy: kampania / Nocny Dyżur / operatorzy, szuflada szczegółów, łączność drużyny; menu_stage.gd — tło (żywa scena),
+                    #   menu_backdrop.gd — nieruchomy kadr, menu_title.gd — tytuł (oba wspólne z boot.gd)
   colorblind_fx.gd  # filtr widzenia barw nad całym obrazem; captions.gd — napisy dźwięków
   actions.gd        # rejestr akcji: id → klawisze/mysz, które akcje wycina menu pauzy, ściąga sterowania i `{id}` w podpowiedziach — nazwy klawiszy nie wpisujemy ręcznie
   noise_manager.gd  # autoload: autorytatywny hałas + ładunek Przesterowania
@@ -676,7 +682,7 @@ scripts/
   # grafika i postacie: char3d.gd (postać 3D w czasie rzeczywistym, patrz CHAR3D_SPIKE.md), gib_art.gd — szczątki HD, horror_fx.gd — gradacja, winieta, ziarno
   maps/             # dane map (siatka ASCII): z1_hub (kryjówka), z1_m1 „Zaginiony Patrol”, z1_m2 „Przerwa w Nadawaniu”, z1_m3 „Gniazdo”, z1_b1 „Pijawka”, t_mine (mapa testowa zawału: niskie przejście ze stemplem, poza kampanią), t_dig (mapa testowa stref wydobycia D5: ziemia, skała z żyłą i żwir pod halą, poza kampanią)
 scenes/
-  main.tscn  player.tscn  bot_companion.tscn  stalker.tscn  enemy.tscn  nest.tscn  boss.tscn
+  boot.tscn  main.tscn  player.tscn  bot_companion.tscn  stalker.tscn  enemy.tscn  nest.tscn  boss.tscn
 tools/
   bake_audio.py  audio_dsp.py   # generowanie ścieżek audio
   bake_hybrid.py audio_lib_fetch.py audio_ab.py   # dźwięk ze źródeł nagranych i wygenerowanych, odsłuch A/B (AUDIO.md §4)

@@ -94,6 +94,7 @@ const ROUTE_SMOOTH := 8.0             ## 1/s: jak szybko pętla pozycyjna przesu
 const ONESHOT_POOL := 32
 const POSITIONAL_POOL := 28
 const SHUTDOWN_DRAIN_USEC := 100000
+const MAIN_SCENE := "res://scenes/main.tscn"
 const MAX_DISTANCE := 1600.0
 ## Bliska i daleka wersja tej samej rodziny (`<broń>_shot` → `<broń>_far`, `explosion` → `explosion_far`) przenikają się
 ## wg odległości od słuchacza: do FAR_START gra sama bliska, od FAR_FULL sama daleka (stała moc pomiędzy).
@@ -428,7 +429,7 @@ func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	get_tree().root.close_requested.connect(quit_game)
 	if DisplayServer.get_name() != "headless":
-		_warm_all()
+		_warm_all.call_deferred()                    # po pierwszej scenie: wątki biorą zlecenia po kolei, a menu czeka na scenę główną (boot.gd)
 
 
 func _exit_tree() -> void:
@@ -461,11 +462,19 @@ func quit_game(exit_code := 0) -> void:
 	var release_at := Time.get_ticks_usec() + SHUTDOWN_DRAIN_USEC
 	while Time.get_ticks_usec() < release_at:
 		await get_tree().process_frame
+	# Okno zamknięte na pierwszym obrazie (boot.gd): wątek kompiluje jeszcze skrypty sceny głównej i silnik nie może ich zwolnić w połowie.
+	if _main_loading():
+		_leave_screen()
+		while _main_loading():
+			await get_tree().process_frame
 	await PipeQueue.close(_leave_screen)
 	if trace:
 		print("[AUDIO-SHUTDOWN] finish elapsed_ms=", (Time.get_ticks_usec() - started) / 1000.0, " since_mix=", AudioServer.get_time_since_last_mix(), " cache=", _cache.size())
 	get_tree().quit.call_deferred(exit_code)
 
+
+func _main_loading() -> bool:
+	return ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
 
 ## Karta kompiluje jeszcze shadery z ostatniej minuty (pierwsze uruchomienie: do 16 s): okno znika od razu, a proces kończy się po cichu.
 func _leave_screen() -> void:

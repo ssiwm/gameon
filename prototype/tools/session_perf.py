@@ -80,8 +80,8 @@ def print_loads(loads):
     boots = [r["menu_s"] for r in loads if r.get("ev") == "boot" and "menu_s" in r]
     if boots:
         print("%-14s %4d %7.2f %7.2f %7.2f  %-22s" % ("boot → menu", len(boots), statistics.median(boots), pct(boots, 0.75), max(boots), "start procesu"))
-    # etapy startu (od 1.7.825): autoloady i main._ready — reszta do menu_s to budowa menu i pierwsza klatka
-    for key, label in (("autoload_s", "  → autoloady"), ("main_s", "  → main._ready")):
+    # etapy startu (od 1.7.825): autoloady, pierwszy obraz gry (od 1.7.1127, gotowa paczka) i main._ready — reszta do menu_s to budowa menu
+    for key, label in (("autoload_s", "  → autoloady"), ("boot_s", "  → 1. obraz"), ("main_s", "  → main._ready")):
         vals = [r[key] for r in loads if r.get("ev") == "boot" and key in r]
         if vals:
             print("%-14s %4d %7.2f %7.2f %7.2f  %-22s" % (label, len(vals), statistics.median(vals), pct(vals, 0.75), max(vals), "start procesu"))
