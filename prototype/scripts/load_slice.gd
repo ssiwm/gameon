@@ -7,6 +7,7 @@ extends RefCounted
 ## Poza budową pod planszą (testy, zrzuty, łatki w grze) porcje są wyłączone i funkcja kończy się w tej samej klatce, jak zwykła.
 
 const WORK_MS := 100                             ## praca na klatkę: sama plansza kosztuje 10–25 ms, więc krótsze porcje wydłużałyby wczytywanie o jedną trzecią
+static var work_ms := WORK_MS                    ## … a test, który patrzy na świat w połowie budowy, zmniejsza ją: na szybkim komputerze kryjówka stoi po jednej porcji
 
 static var _frame := Signal()                    ## klatka obrazu (view3d.gd `_build_frame`): wznawia budowę
 static var _budget := 0                          ## µs pracy na klatkę; 0 — porcje wyłączone
@@ -14,10 +15,10 @@ static var _from := 0                            ## µs: początek pracy w tej k
 static var _mark := 0                            ## µs: początek pracy kroku w tej klatce
 static var _done := 0                            ## µs: praca kroku w poprzednich klatkach
 
-## Budowa rusza: `frame` przychodzi co klatkę, `ms` to praca na klatkę. `stop` musi przyjść także po budowie przerwanej w połowie.
-static func start(frame: Signal, ms: int) -> void:
+## Budowa rusza: `frame` przychodzi co klatkę. `stop` musi przyjść także po budowie przerwanej w połowie.
+static func start(frame: Signal) -> void:
 	_frame = frame
-	_budget = ms * 1000
+	_budget = work_ms * 1000
 	wake()
 
 static func stop() -> void:

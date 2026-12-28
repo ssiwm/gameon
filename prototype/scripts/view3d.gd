@@ -1733,7 +1733,7 @@ func _free_buried(rows0: Array) -> void:
 func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	_building = spread
 	if spread:
-		LoadSlice.start(_build_frame, LoadSlice.WORK_MS)
+		LoadSlice.start(_build_frame)
 	else:
 		LoadSlice.stop()
 	LoadSlice.begin()

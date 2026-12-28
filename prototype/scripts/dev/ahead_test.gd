@@ -21,6 +21,7 @@ const PipeQueue := preload("res://scripts/pipe_queue.gd")
 const PipeBook := preload("res://scripts/pipe_book.gd")
 const PipeAhead := preload("res://scripts/pipe_ahead.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
+const LoadSlice := preload("res://scripts/load_slice.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const MARK := "// próba "
@@ -349,15 +350,17 @@ func _early() -> void:
 	DirAccess.remove_absolute(GfxReady.path)
 	PipeBook._shared.add("z1_hub", CODE % ["z1_hub", "env", 99], false, "env")      # ten jeden jest nowy: karta znów „dopiero przygotowuje obraz”
 	PipeBook._shared.add("z1_hub", CODE % ["z1_hub", "potem", 99], true, "", true)
+	LoadSlice.work_ms = 1                                  # świat po kawałku: cała kryjówka mieści się czasem w jednej zwykłej porcji
 	main._restart_mission(true, "z1_hub")
 	await _until(func() -> bool: return view.curtain_up(), 20.0)
 	check("nowy shader w spisie: znów pierwsze wczytanie, bez rysowania świata", view._load_first and view._blind)
 	var on := await _until(func() -> bool: return not view._blind, LOAD_MAX)
-	var early: bool = view._building                      # mała kryjówka stoi po dwóch, trzech klatkach budowy, więc od razu
 	await _frames(1)
+	var early: bool = view._building
 	check("kolejka skończyła przed światem: reszta powstaje już rysowana, a shadery na później idą pod planszą, także wygaszane",
 		on and early and view.curtain_up() and not PipeQueue.hold and not PipeQueue.alone and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_ALWAYS
 		and PipeQueue.ordered(CODE % ["z1_hub", "potem", 99], true))
+	LoadSlice.work_ms = LoadSlice.WORK_MS
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi, mapa zapamiętana jako gotowa", on and String(main.level.map_id) == "z1_hub" and GfxReady.state("z1_hub") == GfxReady.State.READY)
 	await _world_moves("kolejka przed światem")
