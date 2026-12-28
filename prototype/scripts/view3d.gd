@@ -856,7 +856,7 @@ func _tick(delta: float) -> void:
 		_sync_geometry()
 		tp = _tp("geometry", tp)
 		if _curtain_key != _geo_key and curtain_up():
-			if _curtain_key == PRE_CURTAIN_KEY:
+			if _curtain_key == PRE_CURTAIN_KEY and not _building:      # dopóki powstaje poprzedni świat, nowej mapy i tak nikt nie sprawdza
 				_pre_curtain_t -= delta
 				if _pre_curtain_t <= 0.0:
 					_give_up_curtain()

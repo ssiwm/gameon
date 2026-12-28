@@ -13,7 +13,7 @@ extends Node
 ## 3. Kryjówka: najpierw jej karty, potem misja z tablicy odpraw. Zmiana celu przestawia kolejkę.
 ## 4. Wyjście na mapę, której shadery są już gotowe: bez „pierwszego uruchomienia” i bez czekania, ale i ten świat pokazuje się dopiero cały.
 ## 5. Kolejka, która skończyła przed światem: świat pokazuje się i tak dopiero cały.
-## 6. Druga zmiana mapy pod tą samą planszą i mapa, która nie przyszła: kolejka porzuca cudze shadery, gra rusza tam, gdzie stała.
+## 6. Druga zmiana mapy pod tą samą planszą (także w połowie budowy pierwszej) i mapa, która nie przyszła: kolejka porzuca cudze shadery, gra rusza tam, gdzie stała.
 ## 7. Koniec sesji w połowie wczytywania: menu dostaje sprawną fizykę, wolną kolejkę i od nowa ułożony plan, a następna sesja się wczytuje.
 ## Spis map jest zmyślony (kilka krótkich shaderów na mapę), a roboty kolejki kończą się dopiero, gdy pozwoli na to `_let`, więc wynik nie zależy
 ## od szybkości komputera. Wynik: linie [AHEAD-TEST] i kod wyjścia (0 = OK).
@@ -106,6 +106,7 @@ func _go() -> void:
 			if await _hub():
 				await _depart()
 				await _early()
+				await _twice()
 				await _no_map()
 				await _leave()
 	else:
@@ -384,6 +385,25 @@ func _early() -> void:
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi, mapa zapamiętana jako gotowa", on and String(main.level.map_id) == "z1_hub" and GfxReady.state("z1_hub") == GfxReady.State.READY)
 	await _world_moves("kolejka przed światem")
+
+## Druga mapa przychodzi, gdy świat pierwszej jeszcze powstaje (wolny komputer kolegi, host już wychodzi dalej): plansza wisi bez przerwy aż do tej
+## drugiej, choćby reszta tamtej budowy trwała dłużej niż cierpliwość planszy (view3d.gd PRE_CURTAIN_MAX).
+func _twice() -> void:
+	LoadSlice.work_ms = 1
+	main._restart_mission(true, "z1_m1")
+	var on := await _until(func() -> bool: return view._building and String(main.level.map_id) == "z1_m1", LOAD_MAX)
+	main._restart_mission(true, "z1_hub")
+	on = await _until(func() -> bool: return view._curtain_key == view.PRE_CURTAIN_KEY, 10.0) and on and view._building
+	view._pre_curtain_t = 0.01
+	var bare := [0]
+	on = await _until(func() -> bool:
+		bare[0] += int(not view.curtain_up())
+		return String(view._geo_key).begins_with("z1_hub:") and not view._building, LOAD_MAX) and on
+	LoadSlice.work_ms = LoadSlice.WORK_MS
+	check("druga mapa w połowie budowy pierwszej: plansza wisi bez przerwy, aż stanie jej świat (klatek bez planszy: %d)" % bare[0], on and bare[0] == 0)
+	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
+	check("… i schodzi dopiero na niej", on and String(main.level.map_id) == "z1_hub" and view.has_world())
+	await _world_moves("dwie mapy naraz")
 
 ## Plansza wisi, a mapa się zmienia drugi raz albo nie przychodzi wcale (serwer ją zapowiedział i nie wysłał).
 func _no_map() -> void:
