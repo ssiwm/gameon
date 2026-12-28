@@ -373,7 +373,8 @@ func _range() -> void:
 	var mag: Node3D = null                                         # magazynek w modelu broni (fp_rig.gd)
 	for i in 3000:
 		await process_frame
-		var mags: Array = (view.get("_rig") as Node).get("_part_mags")
+		var rig := view.get("_rig") as Node                          # tunel powstaje dopiero pod czernią przejścia
+		var mags: Array = rig.get("_part_mags") if rig != null else []
 		if i > 10 and not mags.is_empty():
 			mag = mags[0]
 			break

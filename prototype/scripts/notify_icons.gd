@@ -15,6 +15,7 @@ extends RefCounted
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const NotifyIcons := preload("res://scripts/notify_icons.gd")   ## własny skrypt — klasy wewnętrzne wołają przez niego funkcje statyczne
+const BgWork := preload("res://scripts/bg_work.gd")
 
 const Keys := preload("res://scripts/notify_keys.gd")
 const GLYPHS := Keys.GLYPHS
@@ -43,26 +44,13 @@ static var _pending := {}             ## ścieżka → true (żądanie w toku)
 
 ## Tekstura, gdy już wczytana; inaczej zgłasza wczytanie w tle i zwraca null (kafelek pyta co klatkę). Pierwszy toast w walce nie przycina klatki.
 static func tex(path: String) -> Texture2D:
-	if _tex.has(path):
-		return _tex[path]
-	if not _pending.has(path):
-		if ResourceLoader.has_cached(path):
-			_tex[path] = load(path)
-			return _tex[path]
-		if ResourceLoader.load_threaded_request(path, "Texture2D") != OK:
-			_tex[path] = load(path)
-			return _tex[path]
-		_pending[path] = true
-		return null
-	var st := ResourceLoader.load_threaded_get_status(path)
-	if st == ResourceLoader.THREAD_LOAD_LOADED:
-		_pending.erase(path)
-		_tex[path] = ResourceLoader.load_threaded_get(path)
-		return _tex[path]
-	if st == ResourceLoader.THREAD_LOAD_FAILED or st == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
-		_pending.erase(path)
-		_tex[path] = null
-	return null
+	if not _tex.has(path):
+		if not _pending.has(path) and BgWork.request(path) == OK:
+			_pending[path] = true
+		if BgWork.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			return null
+		_tex[path] = BgWork.take(path) if _pending.erase(path) else load(path)
+	return _tex[path]
 
 # ---------------------------------------------------------------- kafelek
 

@@ -23,6 +23,9 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Level3D := preload("res://scripts/level3d.gd")
 const WAIT_MS := 180000                          ## tyle czeka na planszę jednej mapy
+## Modele, które stanowiska kryjówki wczytują dopiero w grze (bg_work.gd). Materiałów z tych plików nikt nie rysuje, ale obcy wątek czeka w `load()`
+## na wszystkie ich potoki, więc w spisie muszą być ich układy siatek. Same wyglądy stoją w `PipeLooks.hub`.
+const STATION_MODELS := "res://art/char3d/strip/"
 const FIRST := "env"                             ## co stanęło przed pierwszym krokiem, jest potrzebne razem z nim
 ## Ile oświetlonych par „shader, zwykły albo wygaszany” może potrzebować mapa, pod planszą i zaraz po niej. Na nowym komputerze każda to 1,5–4 s
 ## pracy sterownika, czyli dłuższa plansza pierwszego uruchomienia. Dziś jest ich o ok. 6 mniej, niż tu stoi. Gdy test tu padnie, sprawdź, czy
@@ -74,6 +77,8 @@ func _run() -> void:
 		for o: Dictionary in PipeQueue._orders(PipeLooks.after_curtain(main.level)):
 			if o.has("what"):
 				_book.add(id, o["what"], o["fade"], "", true)
+		if id == "z1_hub":
+			_station_models(id)
 		var lit := _book.lit_count(id)
 		print("[PIPE-BOOK] %s: %s; oświetlonych razem z tym, co pokaże się po planszy: %d, limit %d" % [id, _book.summary(id), lit, LIT_MAX[id]])
 		if lit > int(LIT_MAX[id]):
@@ -88,6 +93,16 @@ func _run() -> void:
 	ok = ok and _own.is_empty()
 	print("[PIPE-BOOK] ==== %s: %s, %s ====" % ["FAIL" if not ok or over else "PASS", file, _book.summary("")])
 	Audio.quit_game(0 if ok else 1)                       # sam limit nie zatrzymuje eksportu: spis jest dobry, a o wzroście mówi CI
+
+func _station_models(id: String) -> void:
+	for f in ResourceLoader.list_directory(STATION_MODELS):
+		if not f.ends_with(".glb"):
+			continue
+		var root := (load(STATION_MODELS + f) as PackedScene).instantiate()
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			for i in mi.mesh.get_surface_count():
+				_book.add(id, PipeWarm.look_one(mi.mesh.surface_get_material(i)), false, "", true, PipeWarm.layout_of(mi.mesh, i))
+		root.free()
 
 ## Wczytania i rozgrzewki, które gra robi raz na uruchomienie, od nowa: spis każdej mapy ma być taki, jak gdyby gracz zaczął właśnie od niej.
 func _forget() -> void:

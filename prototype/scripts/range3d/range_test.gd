@@ -276,6 +276,9 @@ func _t_scene(fp: Node) -> void:
 	view.name = "RangeViewTest"
 	view.setup(fp)
 	main.add_child(view)
+	if view._world == null:                                      # z prawdziwym widokiem kryjówki (`--view3dheadless`) tunel powstałby dopiero pod czernią
+		view._phase = RangeView.Phase.TUNNEL
+		view._enter_tunnel()
 	await get_tree().process_frame
 	var tg: RangeTargets = view._targets
 	var loc := TranslationServer.get_locale()
@@ -333,6 +336,82 @@ func _t_scene(fp: Node) -> void:
 	fp.locker_choice = was[1]
 	view.fp = null
 	view.queue_free()
+	await get_tree().process_frame
+
+## Wejście z kryjówki, klatka po klatce: tunel powstaje dopiero po klatce z pełną czernią, długie klatki budowy zostają pod nią i nie skracają
+## wyłaniania się, a wyjście w trakcie najazdu cofa samo ściemnienie. Bez `--view3dheadless` kryjówkę zastępuje pusty węzeł o tej samej nazwie.
+func _t_enter(fp: Node) -> void:
+	var hub: CanvasItem = main.get_node_or_null("View3D")
+	var fake := hub == null
+	if fake:
+		hub = Node2D.new()
+		hub.name = "View3D"
+		main.add_child(hub)
+	var step := 1.0 / 60.0
+	var enter := func() -> Node:
+		var v := RangeView.new()
+		v.setup(fp)
+		main.add_child(v)
+		v.set_process(false)                                      # klatki podaje test
+		return v
+	var view: Node = enter.call()
+	var early := 0
+	var frames := 0
+	while view._phase == RangeView.Phase.IN and frames < 100:
+		view._process(step)
+		frames += 1
+		early += int(view._world != null or not hub.visible)
+	var dark: bool = is_equal_approx(view._black.color.a, 1.0) and view._world == null
+	view._process(step)
+	var built: bool = view._world != null and not hub.visible and view._gun != null and view._phase == RangeView.Phase.DARK
+	view._process(0.3)
+	view._process(0.12)
+	var held: bool = view._phase == RangeView.Phase.DARK and is_equal_approx(view._black.color.a, 1.0)
+	view._process(step)
+	view._process(0.3)
+	var shown: float = 1.0 - view._black.color.a
+	check("wejście: najazd %d klatek bez tunelu (za wcześnie %d), potem czerń (%s), tunel z bronią pod nią (%s), dwie długie klatki dalej pod nią (%s), następna odsłania %d%%" % [frames, early, dark, built, held, roundi(shown * 100.0)],
+		early == 0 and frames >= 30 and dark and built and held and shown > 0.0 and shown < 0.3)
+	for i in 30:
+		view._process(step)
+	view.release()
+	for i in 100:
+		if view.is_queued_for_deletion():
+			break
+		view._process(step)
+	check("wyjście: kryjówka wraca, węzeł tunelu znika", hub.visible and view.is_queued_for_deletion())
+	view = enter.call()
+	view.on_shot(fp.player.weapons.cur(), [])                    # spust w trakcie najazdu: nie ma jeszcze czego rysować
+	view.before_shot()
+	while view._black.color.a < 0.5:
+		view._process(step)
+	var was: float = view._black.color.a
+	view.release()
+	var jump := 0.0
+	for i in 100:
+		if view.is_queued_for_deletion():
+			break
+		view._process(step)
+		jump = maxf(jump, absf(view._black.color.a - was))
+		was = view._black.color.a
+	check("wyjście w trakcie najazdu: samo ściemnienie się cofa (skok do %.2f), kryjówka cały czas widoczna, tunelu nie było" % jump, jump < 0.08 and was < 0.08 and hub.visible and view._world == null
+		and view.is_queued_for_deletion())
+	view = enter.call()
+	while view._phase != RangeView.Phase.TUNNEL:
+		view._process(step)
+	view.release()
+	for i in 5:
+		view._process(step)
+	var again: Node = enter.call()                               # [E] drugi raz, gdy pierwszy tunel jeszcze gaśnie
+	for i in 100:
+		if not view.is_queued_for_deletion():
+			view._process(step)
+		again._process(step)
+	check("wyjście i od razu wejście: drugi tunel widoczny, kryjówka pod nim schowana", view.is_queued_for_deletion() and again._phase == RangeView.Phase.TUNNEL
+		and is_zero_approx(again._black.color.a) and not hub.visible)
+	again.queue_free()
+	if fake:
+		hub.free()                                               # od razu: HUD co klatkę pyta węzeł „View3D” o planszę
 	await get_tree().process_frame
 
 ## Przyrządy celownicze: przy pełnym celowaniu szczerbinka i muszka modelu (gun_<klucz>.json z gun_proc.py) leżą na osi kamery (x = y = 0,
@@ -804,6 +883,7 @@ func _t_compare() -> void:
 		and txt.contains(TranslationServer.translate("difference %+.1f MOA") % (float(fp.sim.paper_group()["moa"]) - float(pg.get("moa", 0.0)))))
 	info(txt.replace("\n", "  |  "))
 	await _t_scene(fp)
+	await _t_enter(fp)
 	Settings.realistic_handling = real0
 	wc._barrel[Weapons.M83] = 0.0
 	fp.sim.paper_holes.clear()

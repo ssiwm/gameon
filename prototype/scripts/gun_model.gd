@@ -10,6 +10,7 @@ extends RefCounted
 
 const DIR := "res://art/char3d/"
 const Parts := preload("res://scripts/parts.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 
 static var _pinfo: Dictionary = {}
 
@@ -53,16 +54,15 @@ static func muzzle(base_muzzle: Vector3, ids: Array) -> Vector3:
 ## co sekundę), zanim pierwszy raz trafią do ręki — maczeta przy pierwszym cięciu w misji to był przestój 50 ms (pomiar --perf 2026-10-23,
 ## z1_m3), lufa RPK i bęben M-83 na starcie misji 143 ms (2026-10-26).
 static var _scenes := {}
-static var _pending := {}            ## ścieżka → true: zlecenie ResourceLoader.load_threaded_request czeka na odbiór
+static var _pending := {}            ## ścieżka → true: zlecenie `BgWork.request` czeka na odbiór
 static var _map_n := 0               ## która mapa z kolei (`new_map`)
 static var _used := {}               ## ścieżka modelu → `_map_n` z chwili ostatniego zapytania o niego
 
 static func scene(path: String) -> PackedScene:
 	_used[path] = _map_n
 	if not _scenes.has(path):
-		if _pending.has(path):
-			_pending.erase(path)
-			_scenes[path] = ResourceLoader.load_threaded_get(path) as PackedScene       # czeka na wątek, jeśli jeszcze wczytuje
+		if _pending.erase(path):
+			_scenes[path] = BgWork.take(path) as PackedScene
 		if _scenes.get(path) == null:
 			_scenes[path] = load(path) as PackedScene
 	return _scenes[path]
@@ -72,7 +72,7 @@ static func warm(path: String) -> void:
 	_used[path] = _map_n
 	if _scenes.has(path) or _pending.has(path) or not ResourceLoader.exists(path):
 		return
-	if ResourceLoader.load_threaded_request(path) == OK:
+	if BgWork.request(path) == OK:
 		_pending[path] = true
 
 ## Czy model jest już w pamięci. Jeśli nie, zleca wczytanie w tle i odbiera je, gdy wątek skończy — widok 3D stawia broń leżącą na ziemi
@@ -82,14 +82,16 @@ static func is_ready(path: String) -> bool:
 	if _scenes.has(path):
 		return true
 	warm(path)
-	if not _pending.has(path):
-		return true
-	var st := ResourceLoader.load_threaded_get_status(path)
-	if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	return not _pending.has(path) or _receive(path)
+
+## Odbiera model, który wątek skończył wczytywać. Po nieudanym wczytaniu próbuje jeszcze `scene`.
+static func _receive(path: String) -> bool:
+	if BgWork.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return false
 	_pending.erase(path)
-	if st == ResourceLoader.THREAD_LOAD_LOADED:
-		_scenes[path] = ResourceLoader.load_threaded_get(path) as PackedScene
+	var model := BgWork.take(path) as PackedScene
+	if model != null:
+		_scenes[path] = model
 	return true
 
 static var _poll_frame := -1
@@ -102,21 +104,15 @@ static func poll() -> void:
 		return
 	_poll_frame = Engine.get_process_frames()
 	if not _jobs.is_empty():
-		if _jobs[0].task < 0:
+		if _jobs[0].task == null:
 			for job in _jobs:
-				job.task = WorkerThreadPool.add_task(job.split.bind(job.read()))
-		elif WorkerThreadPool.is_task_completed(_jobs[0].task) and _jobs[0].write():
+				job.task = BgWork.run(job.split.bind(job.read()))
+		elif BgWork.done(_jobs[0].task) and _jobs[0].write():
 			var job: Cut = _jobs.pop_front()
-			WorkerThreadPool.wait_for_task_completion(job.task)
 			if not _cuts.has(job.src) or _plain.erase(job.src):   # broń mogła trafić do ręki wcześniej
 				_cuts[job.src] = job.out
-	for path in _pending.keys():
-		var st := ResourceLoader.load_threaded_get_status(String(path))
-		if st == ResourceLoader.THREAD_LOAD_LOADED:
-			_pending.erase(path)
-			_scenes[path] = ResourceLoader.load_threaded_get(String(path)) as PackedScene
-		elif st != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			_pending.erase(path)
+	for path: String in _pending.keys():
+		_receive(path)
 
 static func pending() -> bool:
 	return not _pending.is_empty() or not _jobs.is_empty()
@@ -189,20 +185,17 @@ static func prepare(key: String, ids: Array, bind: Callable, src_dir := DIR) -> 
 		_used[p] = _map_n
 	return not _jobs.has(made[0])
 
-## Odbiera wszystkie zlecenia wczytywania w tle (czeka na wątki). Przy zamykaniu gry: zlecenie nieodebrane przed wyjściem zostaje
-## w ResourceLoaderze („ObjectDB instances leaked at exit”), a `poll` woła widok 3D, który po `Audio.quit_game` (pauza) już nie biegnie.
+## Widok 3D się zamyka, a tylko on woła `poll`: niedokończone wczytywanie i cięcie przepada.
 static func drain() -> void:
 	for job in _jobs:
-		if job.task >= 0:
-			WorkerThreadPool.wait_for_task_completion(job.task)
+		if job.task != null:
+			BgWork.stop(job.task)
 	_jobs.clear()
 	_plain.clear()
 	_prepared.clear()
-	for path in _pending.keys():
-		_pending.erase(path)
-		var ps := ResourceLoader.load_threaded_get(String(path)) as PackedScene
-		if ps != null:
-			_scenes[path] = ps
+	for path: String in _pending:
+		BgWork.drop(path)
+	_pending.clear()
 
 ## Składa model broni `key` z częściami `ids` (Parts.decode). `base_muzzle` = wylot fabryczny (Char3D.gun_info). `notches` — nacięcia na kolbie
 ## (historia broni, GUNSMITH_PLAN §7.4), z czego `deep` głębokich (bossowie). `src_dir` — katalog modelu bazowego (strzelnica FPP: `fp/` z
@@ -488,7 +481,7 @@ class Cut:
 	const LOD_TRIS := 1000               ## trójkątów: mniejsza część zostaje bez LOD
 	var src: Mesh
 	var out: Array = []                  ## gotowe części
-	var task := -1                       ## zadanie `split` w tle
+	var task: BgWork.Job                 ## `split` w tle
 	var lods := false                    ## duże części dostają poziomy LOD jak siatki z importu (kilkadziesiąt ms, więc tylko w tle)
 	var _part_of: Callable
 	var _tight := false

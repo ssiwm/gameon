@@ -171,6 +171,8 @@ nazwy przycisków (menu zmieniło się w 1.7.825).
   menu trwa do 17 ms, co dwudziesta ponad 30 ms, najdłuższa 35–66 ms (i9-11900KF, RTX 3080).
 - **Dołączenie gotowych potoków do gry.** Są ważne tylko dla jednej karty i wersji sterownika.
 - **Więcej wątków na kompilację** (`threading/worker_pool/low_priority_thread_ratio` 0,9 zamiast 0,3): 40,7 s wobec 39–42 s, bez zysku.
+  W 1.7.1133 sprawdzone 0,75: „szybsze” wersje potoków są gotowe po 6 s gry zamiast ok. 10, ale klatki trwają w tym czasie 45–53 ms
+  zamiast 23–25.
 - **Czekanie z rysowaniem świata, aż licznik potoków stanie na 30 klatek:** 31,4–32,2 s wobec 30,7–31,1 s bez czekania, najdłuższa klatka ta sama.
 
 ## 7. PR-y

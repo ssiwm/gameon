@@ -9,7 +9,9 @@ extends Node
 ## planszy każda nowa para „wygląd, zwykły albo wygaszany (~)” to wiersz [PIPE-GUARD]:
 ##   nowy    — nie było go pod planszą ani w kolejce;
 ##   kopia   — ta sama treść shadera w nowym obiekcie Shader (dla silnika osobne potoki): użyj `PipeWarm.shader`;
-##   wraca   — wariant materiału standardowego zniknął z ostatnim materiałem, który go używał, i powstaje drugi raz.
+##   wraca   — wariant materiału standardowego zniknął z ostatnim materiałem, który go używał, i powstaje drugi raz;
+##   z pliku — materiał modelu, który gra zasłania swoim: nikt go nie rysuje, ale wczytanie modelu w tle czeka na jego potoki, a gracz widzi
+##             model o kilka sekund później. Potrzebuje takiego samego wiersza jak wygląd, który widać.
 ## Układ wierzchołków i wygładzanie krawędzi widoku nie mają znaczenia: kosztują ok. 10 ms (pipe_queue.gd).
 ## Na końcu wiersz z liczbą, a z `=PLIK` także lista w JSON.
 
@@ -30,6 +32,7 @@ var _known := {}                                 ## klucz → true
 var _codes := {}                                 ## treść shadera i wygaszanie → true
 var _alive := {}                                 ## wygląd materiału standardowego → [WeakRef materiałów, które go mają]
 var _looks := {}                                 ## id materiału → [wygląd, stan QUICK]
+var _meshes := {}                                ## id siatki z pliku modelu → true: jej własne materiały są sprawdzone
 var _fresh: Array[Node] = []                     ## węzły dodane w tej klatce
 var _all: Array = []                             ## WeakRef-y wszystkich węzłów z siatką albo własnym materiałem 2D
 var _at := 0
@@ -54,7 +57,7 @@ func report() -> void:
 	if _t == -2.0:
 		return
 	print("[PIPE-GUARD] po planszy: %d (%s), znanych: %d%s" % [late.size(),
-		", ".join(["nowy", "kopia", "wraca"].map(func(k: String) -> String: return "%s %d" % [k, late.filter(func(d: Dictionary) -> bool: return d["rodzaj"] == k).size()])),
+		", ".join(["nowy", "kopia", "wraca", "z pliku"].map(func(k: String) -> String: return "%s %d" % [k, late.filter(func(d: Dictionary) -> bool: return d["rodzaj"] == k).size()])),
 		_known.size() - late.size(), "" if _t >= 0.0 else " — plansza nie zeszła, nic nie zmierzono"])
 	if file != "":
 		var f := FileAccess.open(file, FileAccess.WRITE)
@@ -121,6 +124,25 @@ func _check(n: Node, under: bool) -> void:
 		return
 	for m in PipeWarm.materials(n):
 		_seen(_look(m, under, n), m, (n as GeometryInstance3D).transparency > 0.0, n, under)
+	_of_file(n, under)
+
+## Własne materiały siatki z pliku modelu, każdej raz.
+func _of_file(n: Node, under: bool) -> void:
+	var mesh := PipeWarm.mesh_of(n)
+	if mesh == null or _meshes.has(mesh.get_instance_id()) or not mesh.resource_path.contains(".glb::"):
+		return
+	_meshes[mesh.get_instance_id()] = true
+	for i in mesh.get_surface_count():
+		var m := mesh.surface_get_material(i)
+		if not m is BaseMaterial3D:
+			continue
+		var look := PipeWarm.look_one(m)
+		var key := "plik " + look
+		if _known.has(look) or _known.has(key):
+			continue
+		_known[key] = true
+		if not under and not PipeQueue.ordered(look, false):
+			_note("z pliku", look, n)
 
 ## Napis i obrazek w świecie: materiał buduje silnik z ich przełączników.
 static func _label(n: Node) -> String:

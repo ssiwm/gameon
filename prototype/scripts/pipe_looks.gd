@@ -8,7 +8,8 @@ extends RefCounted
 ## innego testu daje `--pipeguard` (scripts/dev/pipe_guard.gd).
 ##
 ## Wiersz (PipeQueue.feed): treść shadera albo wygląd materiału standardowego — przełączniki różne od domyślnych (PipeWarm.look_one). Wersja
-## wygaszana (`transparency` węzła > 0) to osobne zamówienie: [co, true]. Kolejność to kolejność kompilacji: najpierw to, do czego gracz ma
+## wygaszana (`transparency` węzła > 0) to osobne zamówienie: [co, true]. Materiał z pliku modelu, który gra zasłania swoim, też ma tu wiersz: nikt
+## nim nie rysuje, ale wczytanie modelu w tle czeka na wszystkie jego potoki. Kolejność to kolejność kompilacji: najpierw to, do czego gracz ma
 ## najbliżej i co kosztuje najwięcej.
 
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
@@ -72,7 +73,8 @@ static func hub() -> Array:
 	var out := [
 		GUN, stage.GLOW_SHADER, clean.DIRT_SHADER,                                     # broń na karcie ławy
 		[ITEM, true], ["std", true], [CRATE, true], [GUN, true],                       # przygaszone, zanim się je zamówi: pudełko na prasie, część w laboratorium
-		strip.STEEL_SHADER, strip.SOOT_SHADER, strip.SHEET_SHADER, clean.OIL_SHADER,   # broń rozłożona na części
+		"std cull_mode=2 vertex_color_use_as_albedo=1",                                # broń rozłożona na części: materiał z pliku modelu, na który czeka wczytanie
+		strip.STEEL_SHADER, strip.SOOT_SHADER, strip.SHEET_SHADER, clean.OIL_SHADER,
 		(load("res://scripts/strip_blade.gd") as GDScript).SHADER, (load("res://scripts/strip_tip.gd") as GDScript).TIP_SHADER,      # maczeta i kilof
 		"std transparency=1 emission_enabled=1",                                       # laboratorium
 		"std blend_mode=3 shading_mode=0",

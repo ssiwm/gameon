@@ -8,10 +8,11 @@ extends RefCounted
 ## więc dane w pliku i z siatki są te same (pilnuje `tools/test_model_data.gd`). Bez pliku albo z plikiem od innego modelu (`print_of`) gra liczy
 ## jak dawniej i ostrzega w dzienniku.
 ##
-## Wczytywanie z wyprzedzeniem (`ask`, `is_ready`): model i jego dane czyta wątek zasobów, a budowa czeka na nie bez zatrzymywania klatki.
+## Wczytywanie z wyprzedzeniem (`ask`, `is_ready`): model i jego dane czyta wątek w tle (bg_work.gd), a budowa czeka na nie bez zatrzymywania klatki.
 
 const SkinHull := preload("res://scripts/skin_hull.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 
 const FORMAT := 1                            ## zmiana znaczenia danych w pliku: stare pliki przestają pasować
 const BAKE := "godot --headless --path prototype -s tools/bake_model_data.gd"
@@ -88,11 +89,11 @@ static func write(file: String, print_now: Dictionary, rows: Array) -> Error:
 	res.set_meta("things", things)
 	return ResourceSaver.save(res, file, ResourceSaver.FLAG_COMPRESS)
 
-## Rozpakowanie jednego pliku; z `ask` w wątku roboczym, bo kilkadziesiąt tysięcy małych tablic to do 40 ms.
+## Rozpakowanie jednego pliku; z `ask` w tle, bo kilkadziesiąt tysięcy małych tablic to do 40 ms.
 class Decode:
 	var res: Resource
 	var data := {}
-	var task := -1
+	var task: BgWork.Job
 
 	func _init(file: Resource) -> void:
 		res = file
@@ -106,14 +107,11 @@ class Decode:
 			data = {"print": was, "rows": rows + (res.get_meta("things") as Array), "os": res.get_meta("os")}
 
 	func done() -> bool:
-		if task >= 0 and WorkerThreadPool.is_task_completed(task):
-			finish()
-		return task < 0
+		return task == null or BgWork.done(task)
 
 	func finish() -> void:
-		if task >= 0:
-			WorkerThreadPool.wait_for_task_completion(task)
-		task = -1
+		if task != null:
+			BgWork.finish(task)
 
 # ---------------------------------------------------------------- odcisk modelu
 
@@ -284,7 +282,7 @@ static func _wounds_out(v: Dictionary) -> Dictionary:
 
 const KEEP := 30                             ## klatek bez pytania, po których w grze wypada to, czego żaden model nie wziął
 static var _wanted := {}                     ## plik → klatka ostatniego pytania
-static var _asked := {}                      ## plik → true: wątek zasobów go czyta
+static var _asked := {}                      ## plik → true: zlecenie `BgWork.request` czeka na odbiór
 static var _held := {}                       ## plik → to, co czeka na model: scena (`load` dostaje ją od razu, póki ktoś ją trzyma) albo Decode
 
 ## Zleca wczytanie modelu i jego danych w tle. Bez skutku, gdy już są albo są w drodze.
@@ -293,7 +291,7 @@ static func ask(model: String, role := "") -> void:
 		_wanted[path] = Engine.get_process_frames()
 		if _asked.has(path) or _held.has(path) or _seen.has(path) or ResourceLoader.has_cached(path) or not ResourceLoader.exists(path):
 			continue
-		if ResourceLoader.load_threaded_request(path) == OK:
+		if BgWork.request(path) == OK:
 			_asked[path] = true
 
 ## Czy budowa modelu może wziąć go od razu. Nie wolno prosić o plik, który wątek jeszcze czyta: w oknie wątek czeka na potoki materiałów,
@@ -303,7 +301,7 @@ static func is_ready(model: String, role := "") -> bool:
 	var file := file_of(model, role)
 	for path: String in [model, file]:
 		if _asked.has(path):
-			if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			if BgWork.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 				return false
 			_take(path)
 	return not _held.has(file) or (_held[file] as Decode).done()
@@ -311,17 +309,17 @@ static func is_ready(model: String, role := "") -> bool:
 ## Czy wątek właśnie czyta model albo jego dane, ktokolwiek o nie poprosił (`ask`, look_prep.gd przez `GunModel`).
 static func loading(model: String, role := "") -> bool:
 	return [model, file_of(model, role)].any(func(path: String) -> bool:
-		return ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS)
+		return BgWork.status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS)
 
-## Odbiera skończone zlecenie. Nieudane też: nieodebrane zostaje w silniku i każdy późniejszy `load` dostałby je zamiast nowej próby.
+## Odbiera skończone zlecenie.
 static func _take(path: String) -> void:
 	_asked.erase(path)
-	var res := ResourceLoader.load_threaded_get(path)
+	var res := BgWork.take(path)
 	if res is PackedScene:
 		_held[path] = res
 	elif res != null:
 		var job := Decode.new(res)
-		job.task = WorkerThreadPool.add_task(job.run)
+		job.task = BgWork.run(job.run)
 		_held[path] = job
 
 ## Co klatkę w grze: modele, które stoją na mapie, trzymają same siebie, a niechciane od KEEP klatek wypadają z pamięci. Tego, co wątek jeszcze
@@ -330,18 +328,19 @@ static func let_go() -> void:
 	if _asked.is_empty() and _held.is_empty():
 		return
 	for path: String in _asked.keys():
-		if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if BgWork.status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			_take(path)
 	for path: String in _held.keys():
 		if Engine.get_process_frames() - int(_wanted.get(path, -KEEP)) >= KEEP and (not _held[path] is Decode or (_held[path] as Decode).done()):
 			_held.erase(path)
 
-## Widok się zamyka: odbiera wszystko i czeka na wątki. Nieodebrane zlecenie zostaje w ResourceLoaderze i wycieka przy wyjściu (jak `GunModel.drain`).
+## Widok się zamyka: praca w tle przepada (jak `GunModel.drain`).
 static func drain() -> void:
-	for path: String in _asked.keys():
-		_take(path)
+	for path: String in _asked:
+		BgWork.drop(path)
 	for path: String in _held:
-		if _held[path] is Decode:
-			(_held[path] as Decode).finish()
+		if _held[path] is Decode and _held[path].task != null:
+			BgWork.stop(_held[path].task)
+	_asked.clear()
 	_held.clear()
 	_wanted.clear()

@@ -56,6 +56,7 @@ const MothShade := preload("res://scripts/moth_shade.gd")
 const MothFx := preload("res://scripts/moth_fx.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 const ModelData := preload("res://scripts/model_data.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CharProps := preload("res://scripts/char_props.gd")
@@ -277,7 +278,7 @@ const STEP_MIN := 0.3
 const PROG_BUILD := Vector2(0.03, 0.6)
 const PROG_WARM := 0.97
 const PROG_LATER := 0.99                 ## … a czekanie na shadery, których brakło w spisie (`_feed_later`), do tego; 1,0 to już sygnał
-const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 37 z 41 s, a po 30 s w menu 8 z 20 s
+const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 39 z 41 s, a po 30 s w menu 10–15 z 12–17 s
 var _load_f := 0.0                       ## postęp samej budowy (`_load_progress`)
 var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
 var _curtain_shot_n := 0
@@ -659,13 +660,13 @@ func _exit_tree() -> void:
 	PipeQueue.let_go()                                 # sesja skończyła się pod planszą: menu nie dokańcza jej mapy na pełnych obrotach
 	LoadSlice.stop()
 	_free_bars()
-	LookPrep.drain()
-	ModelData.drain()                                  # to samo dla modeli postaci i wrogów
-	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
-	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
-	Front3D.stop()                                     # … i dla pierwszego planu, gdy gracz wychodzi w połowie wczytywania
-	for nm in _item_pending.keys():
-		_item_scene(String(nm))                            # to samo dla modeli przedmiotów
+	LookPrep.drain()                                   # praca w tle, której nikt już nie odbierze: stroje …
+	ModelData.drain()                                  # … modele postaci i wrogów
+	GunModel.drain()                                   # … broń
+	for path: String in _item_pending.values():
+		BgWork.drop(path)                                  # … przedmioty
+	Cave3D.finish()                                    # … siatki jaskini
+	Front3D.stop()                                     # … i pierwszy plan, gdy gracz wychodzi w połowie wczytywania
 
 func release() -> void:
 	Vfx.view3d = null
@@ -1536,7 +1537,7 @@ func _redress_ready(model: String, roles: Array, st := {}, masked := true) -> bo
 		st["waits"] = "" if ok else model
 	return ok
 
-## Pliki modeli, które staną na tej mapie, wątek zasobów czyta już w trakcie budowy świata. Kto pojawi się później, dostanie swój w `_model_turn`,
+## Pliki modeli, które staną na tej mapie, wątek w tle czyta już w trakcie budowy świata. Kto pojawi się później, dostanie swój w `_model_turn`,
 ## a gdy karta dopiero przygotowuje obraz, wszyscy: model z materiałami kazałby wątkowi kompilować shadery obok kolejki.
 func _ask_models() -> void:
 	if _load_first:
@@ -8960,7 +8961,7 @@ func _item_scene(name: String) -> PackedScene:
 		var ps: PackedScene = null
 		if _item_pending.has(name):
 			_item_pending.erase(name)
-			ps = ResourceLoader.load_threaded_get(path) as PackedScene       # czeka na wątek, jeśli jeszcze wczytuje
+			ps = BgWork.take(path) as PackedScene
 		if ps == null and ResourceLoader.exists(path) and not "--noitems3d" in OS.get_cmdline_user_args():
 			ps = load(path) as PackedScene
 		_item_scenes[name] = ps
@@ -8974,10 +8975,10 @@ func _item_ready(name: String) -> bool:
 		return true
 	var path := ITEM3D_DIR + name + ".glb"
 	if not _item_pending.has(name):
-		if not ResourceLoader.exists(path) or "--noitems3d" in OS.get_cmdline_user_args() or ResourceLoader.load_threaded_request(path) != OK:
-			return true                                        # bez modelu albo bez wątku: `_item_scene` rozstrzygnie od razu
+		if "--noitems3d" in OS.get_cmdline_user_args() or BgWork.request(path) != OK:
+			return true                                        # bez modelu: `_item_scene` rozstrzygnie od razu
 		_item_pending[name] = path
-	return ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
+	return BgWork.status(path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
 
 ## Modele wczytywać od razu (w tej klatce): pod planszą wczytywania albo tam, gdzie planszy nie ma (zrzuty, pomiary, nagrania).
 ## W oknie pomiaru --perf (`perf_live`) jak w grze — w tle: łup z wybuchu w tłumie (--perfkill) wczytywany w wątku gry dokładał
