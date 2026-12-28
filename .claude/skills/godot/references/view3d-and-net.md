@@ -18,7 +18,7 @@ W Forward+ włączenie niektórych funkcji powoduje kompilację dodatkowego wari
 - `TAA` (`use_taa = true`), `FSR 2 / MetalFX` (`SCALING_3D_MODE_FSR2` itp.)
 - `SDFGI`, `VoxelGI`, `LightmapGI`
 - cienie 32-bitowe (`*_16_bits = false`)
-- `ReflectionProbe`, `SSAO / SSIL / SSR`
+- `ReflectionProbe` (działa dopiero, gdy pierwsza sonda wejdzie w kadr: drugi wariant wszystkich materiałów i atlas na 64 sondy, ok. 0,5 GB pamięci karty do końca sesji; od 1.7.1135 gra nie ma żadnej), `SSAO / SSIL / SSR`
 - `msaa_3d` — dodatkowo `_vp_bg` i `_vp_fg` muszą mieć **identyczne** MSAA.
 
 Jeśli dodasz nowe użycie (lub usuniesz istniejące z `ALLOW`), zaktualizuj `ALLOW` w `tools/test_pipeline_features.gd` i zmierz czas ładowania 1.1. Nieużywany wpis w `ALLOW` też powoduje FAIL.

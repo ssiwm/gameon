@@ -10,6 +10,8 @@ extends SceneTree
 const DIRS := ["res://scripts", "res://scenes", "res://art", "res://shaders"]
 const EXT := ["gd", "gdshader", "gdshaderinc", "tscn", "tres", "material"]
 ## funkcja → [wzorzec, przykład, który musi pasować (wzorzec, który niczego nie łapie, nie pilnuje niczego)]
+## Sonda odbić działa z opóźnieniem: wariant dla wszystkich materiałów powstaje dopiero, gdy pierwsza sonda wejdzie w kadr, a razem z nim
+## atlas na 64 sondy, ok. 0,5 GB pamięci karty do końca gry. Jedna sonda gablot robiła to do 1.7.1134 przy przypadkowym powrocie do kryjówki.
 const RULES := {
 	"SSS (osobny bufor połysku)": ["SSS_STRENGTH|SSS_TRANSMITTANCE|subsurf_scatter_enabled\\s*=\\s*true", "\tSSS_STRENGTH = 0.3;"],
 	"TAA (wektory ruchu)": ["use_taa\\s*=\\s*true", "vp.use_taa = true"],
@@ -24,9 +26,6 @@ const RULES := {
 }
 ## Użycia z powodem; wpis, którego już nie ma w kodzie, też jest błędem (lista ma mówić prawdę).
 const ALLOW := {
-	"sonda odbić": {
-		"res://scripts/view3d.gd": "odbicia na broni w stojakach kryjówki, renderowana raz",
-	},
 	"SSAO / SSIL / SSR (bufor normalnych)": {
 		"res://scripts/atmos3d.gd": "SSAO wszędzie, SSIL na HIGH — wygląd świata, koszt zmierzony",
 		"res://scripts/menu_forest.gd": "tło menu: odbicia na mokrej ścieżce i SSAO",

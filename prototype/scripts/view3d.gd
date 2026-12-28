@@ -160,8 +160,6 @@ const ACTOR_HDRI_MISSION := "res://art/world3d/hdri/kloppenheim_07.hdr"         
 const ACTOR_HDRI_HUB := "res://art/world3d/hdri/debris_basement_corridor.hdr"   ## Poly Haven „Debris Basement Corridor": betonowa piwnica
 const ACTOR_SKY_MEAN := 0.34               ## średnia luminancja dawnego nieba proceduralnego (po sferze): HDRI o średniej 1 × ta wartość × `ACTOR_REFLECT` = ta sama jasność odbić
 const ACTOR_REFLECT := 0.22                ## jasność „nieba odbić" warstwy graczy: tyle światła odbija stal trzymanej broni (nie więcej niż widać postać)
-const LAYER_REFL := 8                      ## znacznik: broń na stojaku przyjmuje odbicia z sondy kryjówki (reflection_mask)
-const LAYER_CARD := 16                     ## ekrany odbić widziane tylko przez sondę (żadna kamera ich nie rysuje)
 const ACTOR_LIGHT := 1.0                   ## mnożnik świateł pomocniczych graczy (kontra, wypełnienie, obrys)
 const AURA_RANGE_M := 2.6                   ## zasięg aury gracza na terenie w widoku 3D [m] (w 2D: 6 m)
 const PROP_Z := 0.0                         ## oś skrzyń i beczek: płaszczyzna gry (postacie stoją na nich i przez nie skaczą)
@@ -429,7 +427,6 @@ var _strip_dof: CameraAttributesPractical ## głębia ostrości przy broni rozł
 var _sp_light: SpotLight3D               ## lampa robocza nad stołem — zapala się z najazdem
 var _ws_ui: Node                         ## panel stanowisk (grupa „workshop_ui”)
 const SP_LIGHT := 0.8                    ## jasność lampy roboczej przy pełnym najeździe
-var _rack_probe: ReflectionProbe         ## sonda odbić przy stojakach kryjówki
 var _dots_mi: MeshInstance3D             ## świecące punkty (lampki, diody, oczy w mroku) i znaczniki na podłodze — jedna siatka
 var _hid2d: Array = []                   ## węzły 2D schowane przez `self_modulate` (do przywrócenia w widoku 2D)
 var _worldfx := {}                       ## id obiektu → {"src", "nodes": [węzły 3D], …} (dym generatora, tablica wyników)
@@ -5051,7 +5048,7 @@ func _sync_guns() -> void:
 		var first := true
 		for mn in model.find_children("*", "MeshInstance3D", true, false):
 			var mi := mn as MeshInstance3D
-			mi.layers = LAYER_WORLD | (LAYER_REFL if on_rack else 0)
+			mi.layers = LAYER_WORLD
 			var bb := _local_xf(mi, model) * mi.get_aabb()
 			box = bb if first else box.merge(bb)
 			first = false
@@ -5060,7 +5057,7 @@ func _sync_guns() -> void:
 					var sm := mi.mesh.surface_get_material(si) as StandardMaterial3D
 					if sm == null:
 						continue
-					if on_rack:                                    # stojak ma sondę odbić: pełny metal (jak broń w rękach)
+					if on_rack:                                    # gablota ma własne światła: pełny metal (jak broń w rękach)
 						sm.metallic = 1.0
 						sm.metallic_specular = 0.5
 					else:                                          # łup leży w ciemności bez odbić — pełny metal byłby czarny, więc własna kopia materiału
@@ -5144,8 +5141,6 @@ func _sync_guns() -> void:
 			pv.position = Level3D.px_to_m(sp.global_position + _vis_shift(g[0] as Node2D)) + Vector3(0.0, 0.0, float(g[3]))
 			continue
 		var in_cab := (g[0] as Node).has_meta("cabinet")         # broń w gablocie świeci LED-ami gabloty (stojaki z lampą usunięte — D12)
-		if _geo_key != "" and (_rack_probe == null or not is_instance_valid(_rack_probe)):
-			_rack_probe = _add_rack_probe()
 		# oględziny: oglądana broń kołysze się wokół pionu i lekko pochyla — odblaski wędrują po stali; reszta leży oparta o deskę
 		var sway := smoothstep(0.0, 1.0, _fp) if g[0] == _fp_item else 0.0
 		var tt := Time.get_ticks_msec() * 0.001
@@ -5730,58 +5725,6 @@ static func _actor_reflection_sky(hub := false) -> Sky:
 	sky.sky_material = sm
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	return sky
-
-## Sonda odbić przy stojakach kryjówki: stal broni na półkach odbija pokój (lampy, mur) i dwa niewidoczne dla kamer ekrany — ciepły od strony
-## widza z jaśniejszymi pasami i chłodniejszy pod stropem. Działa tylko na broń ze stojaków (`LAYER_REFL`), nie zmienia reszty sceny.
-func _add_rack_probe() -> ReflectionProbe:
-	var lo := Vector3(INF, INF, INF)
-	var hi := Vector3(-INF, -INF, -INF)
-	for g in _guns.values():
-		if bool(g[4]) and is_instance_valid(g[1]):
-			lo = lo.min((g[1] as Node3D).position)
-			hi = hi.max((g[1] as Node3D).position)
-	if lo.x == INF:
-		return null
-	var mid := Vector3((lo.x + hi.x) * 0.5, (lo.y + hi.y) * 0.5 + 0.5, RACK_GUN_Z + 0.8)
-	var span := hi.x - lo.x + 5.0
-	var probe := ReflectionProbe.new()
-	probe.name = "RackProbe"
-	probe.update_mode = ReflectionProbe.UPDATE_ONCE
-	probe.size = Vector3(span, 5.0, 6.0)
-	probe.position = mid
-	probe.interior = true
-	probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
-	probe.cull_mask = LAYER_WORLD | LAYER_CARD
-	probe.reflection_mask = LAYER_REFL
-	probe.layers = LAYER_WORLD
-	_geo.add_child(probe)
-	# ekran od strony widza: ciepłe światło pokoju z kilkoma jaśniejszymi pasami (okna / lampy), ekran górny: chłodniejsza poświata stropu
-	var grad := Gradient.new()
-	grad.offsets = PackedFloat32Array([0.0, 0.18, 0.22, 0.34, 0.38, 0.6, 0.64, 0.78, 0.82, 1.0])
-	grad.colors = PackedColorArray([Color(0.05, 0.04, 0.03), Color(0.10, 0.08, 0.06), Color(0.9, 0.78, 0.6), Color(0.9, 0.78, 0.6), Color(0.12, 0.10, 0.08),
-			Color(0.08, 0.07, 0.06), Color(0.75, 0.68, 0.58), Color(0.75, 0.68, 0.58), Color(0.10, 0.08, 0.06), Color(0.04, 0.035, 0.03)])
-	var gt := GradientTexture2D.new()
-	gt.gradient = grad
-	gt.width = 256
-	gt.height = 8
-	for spec in [[Vector3(0.0, 0.4, 2.6), Vector3(0.0, PI, 0.0), Vector2(span, 3.4), 2.6], [Vector3(0.0, 2.2, 0.6), Vector3(PI * 0.5, 0.0, 0.0), Vector2(span, 3.0), 1.4]]:
-		var card := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = spec[2]
-		card.mesh = qm
-		var cm := StandardMaterial3D.new()
-		cm.albedo_color = Color.BLACK
-		cm.emission_enabled = true
-		cm.emission_texture = gt
-		cm.emission_energy_multiplier = float(spec[3])
-		cm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		card.material_override = cm
-		card.layers = LAYER_CARD
-		card.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		card.position = mid + (spec[0] as Vector3)
-		card.rotation = spec[1]
-		_geo.add_child(card)
-	return probe
 
 ## Światła oględzin: ciepłe kluczowe z lewej od strony widza i chłodna kontra znad broni — przy kołysaniu przesuwają odblaski po krawędziach.
 ## Stanowisko, na które patrzy otwarty panel (workshop_ui.gd `focus_station`), albo null.
