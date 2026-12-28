@@ -703,6 +703,7 @@ func _handle_cmdline() -> void:
 func _setup_main_menu(pause_menu: Control) -> void:
 	_lobby.settings_requested.connect(pause_menu.open_settings)
 	if DisplayServer.get_name() == "headless" or not _lobby.visible or NoiseMgr.has_network():
+		Audio.music_set_menu(false)              # sesja z linii poleceń: temat menu gra od pierwszego obrazu (boot.gd), a menu, które go wycisza, nie powstaje
 		return
 	var menu: Control = MAIN_MENU.new()
 	menu.name = "MainMenu"

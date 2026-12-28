@@ -104,6 +104,7 @@ extends RefCounted
 ##                  się urywa: proces zabity, brak prądu albo awaria w wersji release) (run_mark.gd)
 ##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
 ##                  autoload_s — do wejścia autoloadów (start silnika, wczytanie i kompilacja skryptów autoloadów z ich preloadami),
+##                  boot_s — do pierwszego obrazu gry, czyli tła i tytułu menu (boot.gd, od 1.7.1127; tylko gotowa paczka),
 ##                  main_s — do `main._ready` (reszta skryptów i scena główna); raz na proces, każdy peer (od 1.7.825, START_FLOW_PLAN.md E0/E3)
 ##   load           map, from (poprzednia mapa albo „menu”), s (od wejścia planszy do jej zejścia), top (trzy najdroższe kroki budowy
 ##                  `_build_steps` / etapy rozgrzewki „warmN” → ms) — jedno wczytywanie mapy, każdy peer (od 1.7.825, E0); raport: tools/session_perf.py
