@@ -803,7 +803,9 @@ drzwi i deski liczą się na bieżąco. Strzał hosta i bota nie jest cofany.
   bierze pełne obrażenia, ale nurkuje dalej bez szarpnięcia i głosu, a trafienie sprzed puszczenia ofiary nie dolicza się do chwytu, który już
   się skończył. Paszcza Żyły musi być otwarta, gdy strzał dochodzi: klient traci tak do 150 ms na końcu okna, za to trafia od pierwszej chwili.
 - **Miejsce i stan mają różny wiek.** Obraz klienta wygładza ruch (miejsce sprzed ~60 ms), ale stan z paczki (wynurzona, obudzony, światło)
-  pokazuje od razu, więc serwer szuka stanu o 50 ms świeższego niż miejsca (`LagComp.state_t`).
+  pokazuje od razu, więc serwer szuka stanu o 50 ms świeższego niż miejsca (`LagComp.state_t`). Kto wychodzi ze schowania gdzie indziej, niż
+  się schował (Stalker po pobudce, Łupacz chwytający spod ziemi), nie obrywa w starym miejscu: tam musi być widoczny także w chwili, z której
+  pochodzi miejsce (`lag_history.gd` `shown`). Bez tego kule klienta przez 50 ms po pobudce zatrzymywały się na pustym legowisku i spowalniały Stalkera.
 - **Powyżej ~90 ms RTT wyrównanie jest niepełne.** Z limitu 150 ms opóźnienie obrazu zabiera ~60 ms (odstęp paczek 50 ms + 10 ms, a na
   nierównym łączu więcej: podwójny rozrzut), więc na sieć zostaje ~90 ms. Przy 150 ms RTT brakuje 60 ms: Stalker (do ~100 px/s) jest wtedy
   ok. 6 px dalej, niż widać, czyli przy krawędzi swojej strefy (14 px). Wyższy limit oznaczałby trafienia zza rogu, za którym cel dawno zniknął.

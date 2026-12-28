@@ -126,6 +126,15 @@ func _host_try(a: Callable, b: Callable, score: Callable, h: float, w := Weapons
 	await _swap(a, b)
 	return await _shot(score, h, _lag.rewind_for(1), w)
 
+## Ile razy cel obrywa w starym miejscu: szyna prosto w dół przez jego stopy z każdym cofnięciem od 10 do 150 ms, wszystkie w jednej klatce.
+func _old_place(a: Callable, b: Callable, score: Callable) -> float:
+	await _swap(a, b)
+	var before := float(score.call())
+	for i in 15:
+		_wc._server_fire(_yard.global_position + Vector2(0.0, -90.0), Vector2.DOWN, Weapons.WIDMO1, 0, 0.0, 1, true, 0.01 * (i + 1))
+	await _frames(2)
+	return float(score.call()) - before
+
 # ---------------------------------------------------------------- próby
 
 func _clients() -> void:
@@ -171,6 +180,9 @@ func _stalker() -> void:
 	check("Stalker: ściana zatrzymuje kulę klienta", await _try(here, gone, hits, 30.0, Weapons.M83, true) == 0.0)
 	check("Stalker: śpiący w chwili strzału nie obrywa, choć już wstał", await _try(asleep, here, hits, 30.0) == 0.0)
 	check("Stalker: zasnął, zanim strzał doszedł — nic go nie budzi", await _try(here, asleep, hits, 30.0) == 0.0 and not s.awake)
+	# pobudka przenosi go z legowiska (Lair.wake): za mur albo o parę kroków w głąb ściany, w której spał
+	check("Stalker: obudzony gdzie indziej nie obrywa tam, gdzie spał", await _old_place(asleep, gone, hits) == 0.0
+		and await _old_place(asleep, _st_pose.bind(s, 26.0, true), hits) == 0.0 and await _old_place(here, gone, hits) > 0.0)
 	var low := _st_pose.bind(s, 0.0, true, true)
 	check("Stalker: nad schylonym w chwili strzału kula przelatuje, choć już się wyprostował", await _try(low, here, hits, 50.0) == 0.0
 		and await _try(here, low, hits, 50.0) == 1.0)
@@ -323,4 +335,6 @@ func _mole() -> void:
 	check("Łupacz: na wierzchu trafiony tam, gdzie był", await _try(out, out_gone, hurt, 8.0) > 0.0)
 	check("Łupacz: w skale w chwili strzału — kula przelatuje, choć już wyszedł", await _try(under, out, hurt, 8.0) == 0.0)
 	check("Łupacz: na wierzchu wtedy, w skale teraz — skała go kryje", await _try(out, under, hurt, 8.0) == 0.0)
+	check("Łupacz: chwytający spod ziemi gdzie indziej nie obrywa tam, gdzie się zanurzył",
+		await _old_place(under, pose.bind(GONE, e._beh.SP_GRAB), hurt) == 0.0 and await _old_place(out, out_gone, hurt) > 0.0)
 	e.queue_free()

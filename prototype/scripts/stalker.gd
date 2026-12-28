@@ -1135,9 +1135,10 @@ func _hurt_zone() -> Rect2:
 
 ## Prostokąt trafień Stalkera tak, jak stał w chwili `at` (serwer, lag_comp.gd); pusty — nie do trafienia. Śpiącego teraz strzał już nie sięga,
 ## choćby strzelec jeszcze go widział: zasnął, odszedł z kadru albo wszedł w mur i to spotkanie jest skończone. Śpiącego wtedy też nie — nikt go
-## nie widział. W trakcie wchodzenia w mur i wychodzenia z niego obrywa ta część, która wystaje: resztę zasłania ściana.
+## nie widział, a pobudka zwykle przenosi go z legowiska (`_wake`). W trakcie wchodzenia w mur i wychodzenia z niego obrywa ta część, która
+## wystaje: resztę zasłania ściana.
 func lag_rect(at: float) -> Rect2:
-	if not awake or _hist.mark(LagComp.state_t(at), 1) == 0:
+	if not awake or not _hist.shown(at):
 		return Rect2()
 	return Hurtbox.lag_box(_hist.place(at, global_position), _hist.zone(at, _hurt_zone()))
 

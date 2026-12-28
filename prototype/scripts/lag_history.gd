@@ -68,6 +68,12 @@ func mark(at: float, now: int) -> int:
 	var i := _find(at)
 	return now if i < 0 else _mark[i]
 
+## Czy strzelec widział cel tam, gdzie ten stał w chwili `at`; `now` — czy widać go teraz (1 / 0). Musi go pokazywać i stan z ekranu
+## (`LagComp.state_t`), i chwila, z której pochodzi miejsce: pobudka Stalkera i chwyt Łupacza spod ziemi przenoszą cel razem z odsłonięciem, a tam,
+## gdzie był schowany, nikt go nie widział.
+func shown(at: float, now := 1) -> bool:
+	return mark(LagComp.state_t(at), now) != 0 and mark(at, now) != 0
+
 ## Punkt trafienia przeniesiony na ciało tam, gdzie cel stoi teraz (`now`): rana wypada w miejscu, w które trafił strzelec.
 func on_body(info: Dictionary, now: Vector2) -> Vector2:
 	var p: Vector2 = info.get("pos", now)

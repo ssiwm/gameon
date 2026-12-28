@@ -829,7 +829,7 @@ func _record_history() -> void:
 
 ## Czy strzelec, który widział wroga w chwili `at`, miał go ukrytego (`is_hidden` zachowania).
 func was_hidden(at: float) -> bool:
-	return _hist.mark(LagComp.state_t(at), int(not _beh.is_hidden())) == 0
+	return not _hist.shown(at, int(not _beh.is_hidden()))
 
 ## Prostokąt trafień wroga tak, jak stał w chwili `at_time` (lag_history.gd); pusty — nie do trafienia.
 func lag_rect(at_time: float) -> Rect2:
