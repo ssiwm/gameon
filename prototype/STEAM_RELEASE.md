@@ -11,7 +11,7 @@ protypu/testów (App ID 480) do **własnej aplikacji Steam** i wysyłki builda p
 
 ## Faza 0 — co już masz w repo (sprawdź przed startem)
 
-- [x] Wtyczka **GodotSteam 4.23** w `prototype/addons/godotsteam/` (win64 + linux64, `SteamMultiplayerPeer`).
+- [x] Wtyczka **GodotSteam 4.24** w `prototype/addons/godotsteam/` (win64 + linux64, `SteamMultiplayerPeer`).
 - [x] Wrapper sieci: `prototype/scripts/steam_net.gd` (lobby, `+connect_lobby`, overlay F2).
 - [x] Presety eksportu: `prototype/export_presets.cfg` → Windows i Linux.
 - [ ] **Własny App ID** (obecnie `480`) — Faza 2 poniżej.
@@ -26,6 +26,36 @@ Narzędzia do zainstalowania na komputerze buildowym:
 
 ---
 
+## Kalendarz — demo na Steam Next Fest w czerwcu 2027
+
+**Decyzja autora (2026-12-28): Next Fest 14–21 czerwca 2027.** Gra może wystąpić tylko w jednej edycji, więc to jedyne podejście. Edycja lutowa 2027
+jest odwołana, następna po czerwcu jest zapowiedziana na październik 2027. Early Access rusza po festiwalu, czyli **najwcześniej 21 czerwca 2027**.
+Godziny Valve podaje w czasie pacyficznym letnim (PDT); czas polski to 9 godzin więcej.
+
+| Do kiedy | Co | Kto |
+|---|---|---|
+| styczeń 2027 | Konto Steamworks: dane, podatki, bank, tożsamość (Valve sprawdza 15–30 dni) i opłata 100 USD za aplikację. Od opłaty do pierwszej premiery musi minąć 21 dni | autor |
+| styczeń 2027 | Playtesty z osobami z zewnątrz (`GATE0_PLAN.md` E6), na paczce z App ID 480 albo na kluczach Steam Playtest | autor |
+| luty 2027 | Decyzje po playtestach (`GATE0_PLAN.md` E7): co wchodzi do dema i co w nim chowamy; własny App ID w grze (Faza 2) | autor + kod |
+| marzec 2027 | Strona sklepu publiczna („Coming soon”): kapsuły, zwiastun, zrzuty, opis PL i EN (Faza 3). Im wcześniej, tym więcej list życzeń; sprawdzenie strony trwa 1–5 dni. W marcu Valve robi też rozmowę na żywo z pytaniami o festiwal | autor |
+| **25 kwietnia, 23:59 PDT** (26 kwietnia, 8:59) | **Koniec zapisów.** Zapisuje się gra, nie demo. Strona sklepu musi już być publiczna, a materiały aktualne: z nich Valve wybiera gry do zwiastuna festiwalu | autor |
+| 3 maja | Valve pobiera zwiastuny ze stron zgłoszonych gier | — |
+| 10 maja | Demo i strona sklepu wysłane do sprawdzenia, jeśli demo ma być w pokazie dla prasy | autor + kod |
+| **24 maja** | Ostatni dzień na wysłanie wszystkiego, co wymagane, do sprawdzenia | autor + kod |
+| 3 czerwca, 10:00 PDT (19:00) | Pokaz dla prasy | — |
+| **14 czerwca, 10:00 PDT** (19:00) | Demo musi być już włączone. Start festiwalu | autor |
+| 21 czerwca, 10:00 PDT (19:00) | Koniec festiwalu; od tej chwili wolno wydać grę | — |
+
+**Punkt odwrotu.** Zapis można cofnąć na stronie zgłoszenia przed startem festiwalu i wtedy gra zachowuje prawo do październikowej edycji. Dlatego przed 24 maja
+trzeba uczciwie odpowiedzieć na jedno pytanie: czy demo przeszło cele Gate 0 (`GATE0_PLAN.md` §2) na sesjach z osobami z zewnątrz? Jeśli nie, przenosimy się na
+październik zamiast spalić jedyną szansę.
+
+Źródła (sprawdzone 2026-12-28): [Next Fest, czerwiec 2027](https://partner.steamgames.com/doc/marketing/upcoming_events/nextfest/june_2027),
+[zasady Next Fest](https://partner.steamgames.com/doc/marketing/upcoming_events/nextfest), [Steam Direct](https://partner.steamgames.com/steamdirect),
+[Steam Playtest](https://partner.steamgames.com/doc/features/playtest). Daty mogą się przesunąć: przed każdym terminem zajrzyj na stronę edycji.
+
+---
+
 ## Faza 1 — konto Steamworks + Steam Direct (formalności)
 
 1. Wejdź na <https://partner.steamgames.com/> i zaloguj się kontem Steam (tym samym, którym wydajesz grę).
@@ -35,8 +65,10 @@ Narzędzia do zainstalowania na komputerze buildowym:
    - **zwrot** po osiągnięciu **1000 USD** przychodu z aplikacji,
    - podajasz **konto bankowe** (do wypłat), dane podatnika (formularz W-8BEN / W-9),
    - **weryfikacja wieku** (selfie z dokumentem) oraz weryfikacja tożsamości firmy.
-4. Poczekaj na akceptację (zazwyczaj kilka dni do ~2 tygodni). Do czasu akceptacji nie możesz
+4. Poczekaj na akceptację: sprawdzenie danych, podatków i tożsamości trwa **15–30 dni**. Do czasu akceptacji nie możesz
    utworzyć aplikacji.
+5. Od opłaty za aplikację do jej pierwszej premiery musi minąć **21 dni**, a strona sklepu i build przechodzą sprawdzenie
+   (1–5 dni). Terminy, które z tego wynikają, są w kalendarzu wyżej.
 
 > Bez Steam Direct nie dostaniesz własnego App ID — gra wtedy działa tylko na testowym 480.
 
@@ -80,8 +112,8 @@ W Steamworks → **Store Page → Basic Info** przygotuj obowiązkowe elementy (
 - [ ] **Cena** (GDD: 9.99 USD), data premiery (nawet wstępna), linki społeczności (Discord).
 - [ ] **Film na YouTube** + link do press-kitu (PL/EN).
 
-> **Wishlisty od dnia 1.** Cel z GDD §17.3: 10–15k wishlist przed EA. Demo (Strefa I) na
-> **Steam Next Fest** — 2 festiwale przed premierą.
+> **Wishlisty od dnia 1.** Cel z GDD §17.3: 10–15k wishlist przed EA. Demo na **Steam Next Fest** w czerwcu 2027 — jeden
+> festiwal, bo gra może wystąpić tylko raz. Strona musi być publiczna przed końcem zapisów, 25 kwietnia (kalendarz wyżej).
 
 ---
 
@@ -172,6 +204,10 @@ cp prototype/addons/godotsteam/linux64/*.so prototype/build/linux/
    - gałąź `beta` / `playtest` → zamknięte testy (tu świetnie sprawdzi się obecny App ID 480,
      zanim dostaniesz własny).
 
+   Do testów z obcymi wygodniejszy jest **Steam Playtest**: osobna, darmowa aplikacja podpięta pod grę, bez recenzji i bez wpływu
+   na listy życzeń. Klucze do niej można rozdawać, zanim strona sklepu jest publiczna, a zaproszenia (funkcja próbna Valve) pozwalają
+   testerowi dobrać znajomych do drużyny.
+
 5. **Test:** zainstaluj grę przez Steam na czystym koncie testowym, sprawdź start, lobby Steam,
    zaproszenia (F2), relay — u siebie, potem u znajomego z innej sieci.
 
@@ -199,7 +235,7 @@ Proponowane proste osiągnięcia bazujące na istniejących systemach (hałas, S
   na Decku (najlepsza opcja, bez nakładu Proton).
 - Zweryfikuj zgodność: w Steamworks **Decky** lub zwykły test na Steam Decku. Upewnij się, że:
   - sterowanie padakiem działa (mapowanie w Godot — sprawdź akcje pad w `actions.gd`),
-  - `GL Compatibility` (używany renderer) działa pod Protonem/Linux (zazwyczaj tak),
+  - `Forward+` (Vulkan, używany renderer) działa natywnie na Linuksie i pod Protonem, a karta trzyma 60 kl./s,
   - tekst jest czytelny przy małym oknie (HUD ma skalę — sprawdź `hud.gd`).
 
 ---
@@ -208,7 +244,8 @@ Proponowane proste osiągnięcia bazujące na istniejących systemach (hałas, S
 
 - [ ] Steam Direct opłacony, konto bankowe + podatki zweryfikowane.
 - [ ] Własny App ID podmieniony w `steam_net.gd` (`APP_ID`) i `steam_appid.txt`.
-- [ ] Strona sklepowa kompletna i widoczna ≥2 tyg. przed premierą.
+- [ ] Strona sklepowa kompletna i widoczna ≥2 tyg. przed premierą, a dla Next Fest przed 25 kwietnia 2027.
+- [ ] Gra zapisana na Next Fest (do 25 kwietnia 2027), demo i strona wysłane do sprawdzenia (do 10 maja, najpóźniej 24 maja).
 - [ ] Build Windows + Linux wyeksportowany, biblioteki `*.dll`/`*.so` obok binarki.
 - [ ] `steam_appid.txt` **wykluczony** z depotów (lub usunięty z folderu paczki).
 - [ ] Upload przez SteamPipe zakończony, build ustawiony na `default`.

@@ -126,11 +126,16 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 
 ## 6. Strona Steam (potrzebna do publikacji dema)
 
-- [ ] Opłata Steam Direct (100 USD, zwracana po 1000 USD przychodu) + weryfikacja podatkowa / bankowa.
+Demo idzie na Steam Next Fest 14–21 czerwca 2027. Terminy: `STEAM_RELEASE.md`, „Kalendarz”.
+
+- [ ] Opłata Steam Direct (100 USD, zwracana po 1000 USD przychodu) + weryfikacja podatkowa / bankowa i tożsamości (15–30 dni) —
+      zacznij w styczniu 2027.
 - [ ] Trailer 15–30 s: pierwsze sekundy = cisza, hałas, krzyk. Zrzuty ekranu min. 5. Grafiki kapsuły w wymaganych rozmiarach.
 - [ ] Opis zawiera zdanie o mikrofonie: „Opcjonalny krzyk do mikrofonu — dźwięk przetwarzany lokalnie, nigdy nie nagrywany
       ani wysyłany."
-- [ ] Ocena wiekowa (horror, przemoc). Tagi. Strona „Coming Soon" publiczna ≥ 2 tygodnie przed premierą dema.
+- [ ] Ocena wiekowa (horror, przemoc). Tagi. Strona „Coming Soon" publiczna przed końcem zapisów na Next Fest (25 kwietnia 2027),
+      najlepiej już w marcu.
+- [ ] Zapis gry na Next Fest do 25 kwietnia 2027; demo i strona wysłane do sprawdzenia do 10 maja (z pokazem dla prasy), najpóźniej 24 maja.
 - [ ] Po uzyskaniu adresu strony: wpisz go w `scripts/settings.gd` → `STORE_URL` (ekran końcowy dema pokaże [O] Open the Steam page).
 - [ ] Nowy App ID w `steam_appid.txt`; `Settings.DEMO := false` w pełnej wersji (ukrywa zachętę do listy życzeń).
 

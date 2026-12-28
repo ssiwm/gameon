@@ -143,8 +143,9 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
   komputerze bez Godota (`PLAYTEST.md` §1).
 - **P4 — `PLAYTEST.md`:** dzienniki od wszystkich uczestników (W4), pytania o Stalkera („czy bałeś się jego ciosu?”), Q („kiedy go
   użyłeś?”) i maczetę, ustawienie mikrofonu z P1 zamiast ręcznego MED.
-- **P5 — Steam (decyzja autora, poza kodem):** własne App ID zamiast 480 i strona sklepu (§17: „Steam page od dnia 1”, warunek Steam
-  Playtest i Next Fest). Playtest może się odbyć bez tego (paczka + ENet / Steam 480), ale wishlisty nie rosną.
+- **P5 — Steam (poza kodem, robi autor):** własne App ID zamiast 480 i strona sklepu (§17: „Steam page od dnia 1”). Playtest może się odbyć
+  bez tego (paczka + ENet / Steam 480, a z własnym App ID także klucze Steam Playtest, jeszcze przed publiczną stroną), ale wishlisty nie
+  rosną, a Next Fest wymaga publicznej strony przed 25 kwietnia 2027. Formalności trwają 15–30 dni, więc konto trzeba założyć w styczniu.
 
 ### E6 — playtest
 
@@ -162,7 +163,10 @@ kontrolne), §7.4, `BATTERY_PLAN.md`.
   1.1–1.2. Reguła: stanowisko otwierane bez akcji w ponad połowie wizyt albo nieotwierane wcale → chowamy w demie.
 - **D2 — tożsamość co-opu,** tylko jeśli sesje co-op pokażą, że drużyna nie musi się porozumiewać: dwa najtańsze gadżety ról z GDD §3 —
   podniesienie z dystansu (Igła) i skaner ciszy (Sowa; przedmiot `scanner` już jest). Inaczej odkładamy.
-- **D3 — droga do Gate 0:** pozostałe 15 z 20 playtestów i 10 kolejnych sesji czteroosobowych bez awarii (§16.5); demo na Next Fest po P5.
+- **D3 — droga do Gate 0:** pozostałe 15 z 20 playtestów i 10 kolejnych sesji czteroosobowych bez awarii (§16.5).
+- **D4 — demo na Next Fest 14–21 czerwca 2027** (decyzja autora z 2026-12-28; gra może wystąpić tylko w jednej edycji). Zakres dema z D1 zamykamy
+  w lutym, demo idzie do sprawdzenia do 10 maja, najpóźniej 24 maja. Jeśli cele z §2 dalej nie padają, przed 24 maja wycofujemy zapis i
+  przechodzimy na październik. Pełny kalendarz: `prototype/STEAM_RELEASE.md`.
 
 ### H — higiena (równolegle, PR-y bez numeru wersji)
 
@@ -193,8 +197,9 @@ H — w tle, w przerwach
 | E3 | 10–18.12 (równolegle) |
 | E4 | 16–19.12 |
 | E5 | 19–22.12 |
-| E6 | 23.12–6.01 (święta — okno na sesje ze znajomymi) |
-| E7 | od 7.01 |
+| E6 | styczeń 2027 (zmiana z 2026-12-22; pierwotnie 23.12–6.01) |
+| E7 | luty 2027 |
+| Next Fest (D4) | zapisy do 25.04, demo do sprawdzenia do 10.05 (ostatecznie 24.05), festiwal 14–21.06.2027 |
 
 Każdy PR zmieniający grę podbija `config/version` i dopisuje wiersz do `CHANGELOG.md` (CLAUDE.md, „Zasady”); mechanika opisana w GDD,
 README albo WEAPONS.md — aktualizacja w tym samym PR.
