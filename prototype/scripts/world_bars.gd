@@ -13,6 +13,7 @@ extends Control
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const ResultScreen := preload("res://scripts/result_screen.gd")
 const Interact := preload("res://scripts/interact.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 
 const SHOW_S := 4.0                 ## s widoczności paska wroga po ostatnim trafieniu
 const FADE_S := 0.6                 ## s gaśnięcia
@@ -113,7 +114,7 @@ func _enemy(src: Node2D, model, id: int, delta: float, cx: Transform2D, zoom: fl
 	var alive: bool = bs["alive"]
 	var dn: Dictionary = bs.get("down", {})
 	if not dn.is_empty() and alive and not Settings.dev_nohud:
-		_plates.append({"pos": cx * src.global_position, "zoom": zoom, "st": dn, "mine": Interact.held_subject(src)})     # Mimik jako powalony kolega (MIMIC_PLAN.md M9): plakietka leżącego gracza
+		_plates.append({"pos": cx * SmoothPos.of(src), "zoom": zoom, "st": dn, "mine": Interact.held_subject(src)})     # Mimik jako powalony kolega (MIMIC_PLAN.md M9): plakietka leżącego gracza
 		return
 	if bool(bs["elite"]) and alive and on_screen and not bool(s["seen"]):
 		s["seen"] = true
@@ -154,14 +155,14 @@ func _player(p: Node2D, cx: Transform2D, zoom: float) -> void:
 	var u := PLATE_SCALE * zoom
 	if bool(ps["dead"]):
 		# leżąca postać: napisy jak dotąd nad punktem stóp (model leży, czubek głowy jest przy ziemi)
-		_plates.append({"pos": cx * (p.call("view_pos") as Vector2), "zoom": zoom, "st": ps, "mine": Interact.held_subject(p)})   # widoczna pozycja (u zdalnego gracza wygładzona)
+		_plates.append({"pos": cx * (p.call("view_pos") as Vector2), "zoom": zoom, "st": ps, "mine": Interact.held_subject(p)})   # tam, gdzie go widać
 		return
 	var c3 = view.call("player_model", p)
 	var top := Vector2(NAN, NAN)
 	if c3 != null:
 		top = _head_top(c3)
 	if is_nan(top.x):
-		top = cx * (p.global_position + Vector2(0.0, float(ps["top"])))
+		top = cx * ((p.call("view_pos") as Vector2) + Vector2(0.0, float(ps["top"])))
 	_plates.append({"pos": top, "u": u, "st": ps})
 
 ## Ekranowy punkt nad głową modelu gracza (Char3D); NAN, gdy model niegotowy.
@@ -186,7 +187,7 @@ func _anchor(e: Node3D, src: Node2D, h_px: float, cx: Transform2D) -> Vector2:
 		var top := _mesh_top(rig["meshes"])
 		if not is_inf(top):
 			return view.call("screen_point", Vector3(e.global_position.x, top, e.global_position.z))
-	return cx * (src.global_position + Vector2(0.0, -h_px))
+	return cx * (SmoothPos.of(src) + Vector2(0.0, -h_px))
 
 ## Czubek modelu w bieżącej pozie, rzutowany na ekran: najwyższa z kości `bones` (pusta lista = cały szkielet) plus odległość czubka
 ## siatki od nich w spoczynku. W poziomie bliżej tej kości niż korzenia modelu (pasek nad głową, ale pochylona głowa nie ściąga go całkiem z tułowia).

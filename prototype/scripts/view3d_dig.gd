@@ -384,8 +384,8 @@ func _dust_torches() -> Array:
 	for pl in get_tree().get_nodes_in_group("players"):
 		if pos.size() >= 4 or not (pl is Node2D) or not bool(pl.get("flashlight")) or bool(pl.get("dead")):
 			continue
-		var o := Level3D.px_to_m((pl as Node2D).global_position + Vector2(0.0, -14.0))
-		var aim: Vector2 = pl.get("aim_dir")
+		var o := Level3D.px_to_m(pl.view_pos() + Vector2(0.0, -14.0))          # jak snop w obrazie
+		var aim: Vector2 = pl.view_aim()
 		pos.append(Vector4(o.x, o.y, 0.0, float(pl.get("beam_mult"))))   # słabnąca bateria — słabszy snop
 		var ax := Vector3(aim.x, -aim.y, 0.0).normalized()
 		dir.append(Vector4(ax.x, ax.y, ax.z, 0.0))

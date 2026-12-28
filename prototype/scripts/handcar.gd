@@ -18,6 +18,7 @@ extends AnimatableBody2D
 
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const ItemsHd := preload("res://scripts/items_hd.gd")
 const Interact := preload("res://scripts/interact.gd")
 const WorkState := preload("res://scripts/work_state.gd")
@@ -175,8 +176,10 @@ func lever_angle() -> float:
 	return sin(TAU * ride_x() / STROKE_PX) * LEVER_AMP
 
 ## Środek drążka rączki po stronie `side` (−1 zachód, +1 wschód) w px świata 2D. W 3D leży DECK_TOP px niżej (drezyna w korycie).
+## W klatce obrazu tam, gdzie widać model dźwigni (między krokami fizyki, view3d.gd `_sync_items`), bo na nim leżą dłonie pompującego.
 func handle_point(side: int) -> Vector2:
-	return global_position + LEVER_PIVOT + Vector2(float(signi(side)) * GRIP.x, GRIP.y).rotated(lever_angle())
+	var a := SmoothPos.angle(_hd_lever) if _hd_lever != null else lever_angle()
+	return SmoothPos.of(self) + LEVER_PIVOT + Vector2(float(signi(side)) * GRIP.x, GRIP.y).rotated(a)
 
 ## Drążek rączki względem stóp `feet` (px świata 2D), tak jak stoi w widoku 3D: x wzdłuż toru, y w górę nad stopami (px).
 func handle_rel(side: int, feet: Vector2) -> Vector2:

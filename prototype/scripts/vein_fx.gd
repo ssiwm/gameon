@@ -13,6 +13,7 @@ extends Node3D
 
 const Level3D := preload("res://scripts/level3d.gd")
 const Vfx := preload("res://scripts/vfx.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const PX := Level3D.PX
 const FLOOR_Y := 0.03            ## m nad posadzką: tuż nad taflą wody w hali (−0,04 m i fale do 0,02 m)
@@ -372,7 +373,7 @@ func sync(delta: float, model: Node3D, clip: Vector2) -> void:
 		return
 	visible = true
 	_t += delta
-	position = Level3D.px_to_m(boss.global_position)
+	position = Level3D.px_to_m(SmoothPos.of(boss))      # jak model bestii: w przejściu pod podłogą jedzie między krokami fizyki
 	var move := int(info["move"])
 	var pts: Dictionary = model.call("vein_points") if model != null and is_instance_valid(model) and model.has_method("vein_points") else {}
 	if _seq < 0:
@@ -461,10 +462,13 @@ func _tick_sweep(delta: float, info: Dictionary, clip: Vector2) -> void:
 	var g := _progress(info) if wind else 1.0
 	var far := float(boss.SWEEP_RANGE) * PX
 	var edge := _wave_reach() * PX
-	var lim := Vector2(maxf(-edge, (clip.x - boss.global_position.x) * PX), minf(edge, (clip.y - boss.global_position.x) * PX))
+	var at_x := SmoothPos.of(boss).x                # granice hali względem tego węzła, który stoi w tym samym miejscu (`sync`)
+	var lim := Vector2(maxf(-edge, (clip.x - at_x) * PX), minf(edge, (clip.y - at_x) * PX))
 	_show_mark("sweep", wind, delta, {"span": lim, "grow": g} if wind else {})
 	_swell = move_toward(_swell, smoothstep(0.1, 1.0, g) if wind else 0.0, delta / (0.12 if wind else 0.2))
 	var wt := float(boss._wave_t)
+	if wt >= 0.0:
+		wt = SmoothPos.value(boss, &"wave", wt, 0.0, 0.1)      # zegar fali bije w kroku fizyki: bez tego czoło skakałoby po 4 px
 	var speed := float(boss.SWEEP_SPEED) * PX
 	if wt >= 0.0:
 		_front = 24.0 * PX + wt * speed

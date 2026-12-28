@@ -2,12 +2,13 @@ extends RefCounted
 ## Prędkość pozioma wroga dla tempa kroku w widoku 3D (view3d.gd → `Enemy3D.pose(horizontal_speed)`), liczona z drogi w przesuwnym
 ## oknie WINDOW, a nie z jednej klatki obrazu.
 ##
-## Symulacja przesuwa wrogów w krokach fizyki (60 Hz). Gdy obraz idzie szybciej (limit 120 / 144 / 240 kl./s albo bez limitu), w części
-## klatek pozycja stoi, a w następnej skacze o cały krok. Dawne |Δx| / dt z jednej klatki dawało więc na przemian 0 (model przełączał się
-## na „idle” — przy 144 kl./s waga klipu biegu Trzoska spadała do 0,01 i wilk sunął w pozie stojącej) i 2,4× prędkości (galop przy
-## stępie). Różnica pozycji w oknie kilku kroków fizyki nie ma zer ani skoków i wybiera w modelu stęp / galop oraz postój; ruch tam
-## i z powrotem w obrębie okna znosi się zamiast dodawać. Faza kroku idzie osobno z drogi w danej klatce (`st["gd"]` →
-## `Enemy3D.pose(step_px)`), więc łapy nadążają za ruchem dokładnie przy każdym FPS, także przy ruszaniu i zawracaniu.
+## Widok podaje drogę, którą widać: między krokami fizyki (smooth_pos.gd). Dopóki brał surową pozycję, przy obrazie szybszym niż 60 Hz
+## w części klatek stała, a w następnej skakała o cały krok, i |Δx| / dt z jednej klatki dawało na przemian 0 (model przełączał się na
+## „idle” — przy 144 kl./s waga klipu biegu Trzoska spadała do 0,01 i wilk sunął w pozie stojącej) i 2,4× prędkości (galop przy stępie).
+## Okno zostaje: u klienta paczka z sieci dalej potrafi przyspieszyć albo cofnąć wroga na krok lub dwa. Różnica pozycji w oknie kilku kroków
+## nie ma zer ani skoków i wybiera w modelu stęp / galop oraz postój; ruch tam i z powrotem w obrębie okna znosi się zamiast dodawać.
+## Faza kroku idzie osobno z drogi w danej klatce (`st["gd"]` → `Enemy3D.pose(step_px)`), więc łapy nadążają za ruchem dokładnie przy
+## każdym FPS, także przy ruszaniu i zawracaniu.
 
 const WINDOW := 0.1                ## s: okno różnicy pozycji (6 kroków fizyki); po tylu sekundach bez ruchu prędkość spada do zera
 const JUMP := 48.0                 ## px: większy skok pozycji naraz to przeniesienie (odrodzenie, punkt kontrolny), nie bieg

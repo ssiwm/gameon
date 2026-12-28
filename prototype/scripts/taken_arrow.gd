@@ -31,7 +31,7 @@ func _process(delta: float) -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.taken or p == me or p.is_queued_for_deletion() or p.taken_hidden():
 			continue
-		var s: Vector2 = (ct * (p.global_position as Vector2)) / sc
+		var s: Vector2 = (ct * (p.view_pos() as Vector2)) / sc      # tam, gdzie go widać: przy Żercy
 		if Rect2(Vector2.ZERO, size).grow(-EDGE).has_point(s):
 			continue                                  # ofiara w kadrze: bez strzałki
 		var d := s - c

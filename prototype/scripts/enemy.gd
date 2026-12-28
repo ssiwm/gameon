@@ -18,6 +18,7 @@ const LagHistory := preload("res://scripts/lag_history.gd")
 const Throwables := preload("res://scripts/throwables.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const NetRest := preload("res://scripts/net_rest.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const SmokeCloud := preload("res://scripts/smoke_cloud.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Weapons := preload("res://scripts/weapons.gd")
@@ -402,6 +403,7 @@ func reset_enemy() -> void:
 		_home = _feed_spot                     # dom mógł się przenieść (`_return_home`: utknięcie) — jedzący wraca do ciała
 		_facing = _feed_dir
 	global_position = _home
+	SmoothPos.snap(self)                   # restart to przeniesienie, także o parę px: obraz od razu stoi w domu
 	_remote_pos = _home
 	_set_alive(true)
 	_ai_t = 0.0
@@ -539,6 +541,7 @@ func _phys_tick(delta: float) -> void:
 		_lod_dt += delta
 		_ai_t += delta
 		return
+	SmoothPos.mark_ground(self)                  # dopiero tu: śpiący daleko stoją, więc ich ziemia się nie zmienia (zapis dla wszystkich 128 na 1.2 to 0,16 ms na krok)
 	_tick_server(delta + _lod_dt)
 	_lod_dt = 0.0
 	_ai_t += delta
@@ -2023,7 +2026,7 @@ func _state() -> Array:
 	var info := view_info()
 	_sent_t = maxf(LagComp.snap_t(), _sent_t)          # wyrównanie zegara potrafi się cofnąć o kilka ms (lag_comp.gd)
 	return [global_position, hp, active, alive, winding, _sp, _ai, _facing, float(info["windup_remaining"]), float(info["windup_duration"]),
-		bool(info["grounded"]), _beh.net_bits(), hit_seq, hit_from, _sent_t, hit_zone, hit_at]
+		is_on_floor(), _beh.net_bits(), hit_seq, hit_from, _sent_t, hit_zone, hit_at]
 
 ## Śmierć u klienta: ten sam stan co `_sync`, ale z potwierdzeniem odbioru. Idzie innym kanałem, więc żywy stan sprzed śmierci może dojść po niej.
 @rpc("authority", "call_remote", "reliable")
@@ -2103,6 +2106,7 @@ func _sync(pos: Vector2, new_hp: float, is_active: bool, is_alive: bool, is_wind
 		_set_alive(true)
 		global_position = pos
 		_snaps.clear()                    # ożywiony (restart): od razu w nowym miejscu, bez drogi od miejsca śmierci
+		SmoothPos.snap(self)
 	if _beh.hides_body():
 		apply_hidden()
 	if new_face != 0.0:
@@ -2159,7 +2163,7 @@ func view_info() -> Dictionary:
 		d["windup_duration"] = _view_windup_duration
 	d["attack_seq"] = visual_attack_seq
 	d["attack_action"] = visual_attack_action
-	d["grounded"] = is_on_floor() if NoiseMgr.is_server() else _view_grounded
+	d["grounded"] = (is_on_floor() if _asleep_far else SmoothPos.grounded(self)) if NoiseMgr.is_server() else _view_grounded      # ląduje razem z obrazem
 	d["heed"] = Vector3(_heed_pos.x - global_position.x, _heed_pos.y - global_position.y, 1.0 if _heed_t > 0.0 else 0.0)
 	d["rest"] = _ai == Ai.SLEEP or _ai == Ai.LISTEN or _ai == Ai.RETURN       # bez celu i śladu: widok może położyć czuwającego (TRZOSEK_REST_PLAN.md T1)
 	d["feed"] = feeding()                                                    # T2: klip `eat` zamiast siadu i leżenia

@@ -13,6 +13,7 @@ const Enemy3D := preload("res://scripts/enemy3d.gd")
 const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Player := preload("res://scripts/player.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 
 const AIM_DOWN := 55.0          ## °: lufa pod poziomem — żaden gracz tak nie stoi z bronią (GDD §7.1)
 const LIT_BREATH := 2.4         ## oddech w snopie względem gracza w spoczynku
@@ -53,6 +54,10 @@ func max_hp() -> int:
 
 func deck_dx(_car: Node) -> float:
 	return NAN
+
+## Widoczna pozycja, jak u gracza. `step` stawia go co klatkę obrazu już między krokami fizyki, więc nie wolno wygładzać jej drugi raz.
+func view_pos() -> Vector2:
+	return global_position
 
 func _anim_grounded() -> bool:
 	return _grounded
@@ -140,7 +145,7 @@ func ready_to_show() -> bool:
 ## Klatka przebrania. `vi` — `view_info` Mimika, `rigged` — model stoi już w świecie widoku, `near` — może być w kadrze, `far_px` — odległość
 ## lokalnego gracza.
 func step(vi: Dictionary, delta: float, rigged: bool, near: bool, far_px: float, burst := false) -> void:
-	global_position = src.global_position
+	global_position = SmoothPos.of(src)
 	aura.energy = Lights.AURA_ENERGY * Lights.flicker_mult()
 	# strój idzie za imieniem (`mate_id`), więc zmieniają się razem. Kolega, który wyszedł z gry, nie zabiera go: przebranie zostaje
 	_grounded = bool(vi.get("grounded", true))

@@ -25,6 +25,10 @@ func active() -> bool:
 func center() -> Vector2:
 	return player.global_position + Vector2(0, -CENTER_UP)
 
+## Ten sam punkt tam, gdzie widać gracza: stąd rozchodzi się fala w obrazie. Kogo skaner pokazuje, liczy się od `center`.
+func seen_center() -> Vector2:
+	return player.view_pos() + Vector2(0, -CENTER_UP)
+
 ## Zasięg [px].
 func range_px() -> float:
 	return float(Throwables.KINDS["scanner"]["range"])

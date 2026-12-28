@@ -24,6 +24,7 @@ extends Node2D
 
 const Layers := preload("res://scripts/layers.gd")
 const Sprites := preload("res://scripts/sprites.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Weapons := preload("res://scripts/weapons.gd")
 const Parts := preload("res://scripts/parts.gd")
@@ -178,6 +179,10 @@ func apply_net_state(s: Array) -> void:
 	global_position = s[4]
 	_vel = s[5]
 	_landed = bool(s[6])
+
+## Gdzie ją widać w tej klatce (view3d.gd `_vis_pos`): w podskoku i w locie na ziemię między krokami fizyki. Leżąca się nie rusza, więc nie pyta.
+func vis_pos() -> Vector2:
+	return global_position if _landed else SmoothPos.of(self)
 
 func _find_floor(from: Vector2) -> float:
 	var q := PhysicsRayQueryParameters2D.create(from + Vector2(0, -6), from + Vector2(0, 200), Layers.FLOOR)

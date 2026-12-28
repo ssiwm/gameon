@@ -12,6 +12,7 @@ extends "res://scripts/boss_base.gd"
 const Layers := preload("res://scripts/layers.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Sprites := preload("res://scripts/sprites.gd")
+const SmoothPos := preload("res://scripts/smooth_pos.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const NetSnaps := preload("res://scripts/net_snaps.gd")
 const HitDir := preload("res://scripts/hit_dir.gd")
@@ -139,7 +140,8 @@ var grab_progress := 0.0                   ## 0..1: ile z wymaganych obrażeń d
 var grab_time_left := 0.0
 var _grab_victim: Node2D = null            ## serwer
 var _bite_id := 0                          ## player_id ugryzionego w tym wynurzeniu, po którego sięga paszcza (0 — nikt)
-var _bite_at := Vector2.INF                ## …i jego ostatnie miejsce na nogach, px
+var _bite_at := Vector2.INF                ## …i jego ostatnie miejsce na nogach, px: tam kończy się strefa trafień szyi
+var _bite_seen := Vector2.INF              ## …i to samo miejsce w obrazie (między krokami fizyki): tam sięga paszcza modelu
 var _grab_dmg := 0.0
 var second_x := -1.0                       ## faza 3: drugi punkt zasadzki (px; < 0 = brak) — zapowiedź na wodzie, ugryzienie bez chwytu
 var _minions: Array[Node] = []             ## serwer: Trzoski z brzegów (żywe)
@@ -236,17 +238,21 @@ func view_info() -> Dictionary:
 ## Ofiara, po którą sięga wynurzona Pijawka: jej stopy, px w przód i w górę od tafli. Sięga tylko po gracza, którego serwer naprawdę ugryzł
 ## (`_bite_id` ze zdarzenia), i idzie za nim przez LUNGE_HOLD s, póki jest w zasięgu szyi; kto uskoczył, przed tym paszcza kłapie w miejscu zasadzki.
 ## W chwycie zawsze `_grab_dx` przed nią (`_begin_grab`). Vector2.INF — nie ma po kogo sięgać.
-func _view_aim() -> Vector2:
+## `sim`: dla strefy trafień (`_set_hitbox`), od miejsc z symulacji, więc bez różnicy od częstości klatek; bez tego — dla obrazu.
+func _view_aim(sim := false) -> Vector2:
 	if mode == Mode.GRAB:
 		return Vector2(_grab_dx(), 0.0)
 	if mode != Mode.UP or _anim != "strike" or _bite_id == 0:
 		return Vector2.INF
 	for p in get_tree().get_nodes_in_group("players"):
 		if int(p.player_id) == _bite_id and not p.dead and (_anim_t < LUNGE_HOLD or not _bite_at.is_finite()):
-			_bite_at = p.view_pos()                                      # powalony ugryzieniem albo zbiegły: paszcza kończy tam, gdzie był
+			_bite_seen = p.view_pos()                                    # powalony ugryzieniem albo zbiegły: paszcza kończy tam, gdzie był
+			_bite_at = p.global_position if p.is_multiplayer_authority() else _bite_seen
 	if not _bite_at.is_finite():
 		return Vector2.INF
-	var d := Vector2((_bite_at.x - global_position.x) * (-1.0 if _face_left else 1.0), surf_y - _bite_at.y)
+	var to := _bite_at if sim else _bite_seen
+	var from := global_position.x if sim else SmoothPos.of(self).x
+	var d := Vector2((to.x - from) * (-1.0 if _face_left else 1.0), surf_y - to.y)
 	return d if d.x > -AIM_BEHIND and d.x < AIM_AHEAD and d.y > -20.0 and d.y < AIM_UP else Vector2.INF
 
 ## Ile basenu jest za Pijawką stojącą w `x` i przed nią (px, w jej zwrocie; do tyłu ujemne).
@@ -272,9 +278,10 @@ func above_water() -> bool:
 func heading() -> float:
 	return _swim_dir
 
-## Gdzie widać ciało (px): po uwolnieniu ofiary cofa się skokiem, a obraz dopływa (`_shift`); kręgi i sylwetka idą z obrazem.
+## Gdzie widać ciało (px): między krokami fizyki, jak model, a po uwolnieniu ofiary cofa się skokiem i obraz dopływa (`_shift`); kręgi i sylwetka
+## idą z obrazem.
 func fx_x() -> float:
-	return global_position.x + _shift
+	return SmoothPos.of(self).x + _shift
 
 func body_center() -> Vector2:
 	return global_position + Vector2(0, -8 if mode == Mode.SUB else -16)
@@ -286,7 +293,7 @@ func _set_hitbox(up: bool) -> void:
 	if up:
 		r.position.x += _base_push(BASE_GRAB if mode == Mode.GRAB else BASE_X)
 		if mode == Mode.GRAB or _anim == "strike":
-			var aim := _view_aim()
+			var aim := _view_aim(true)
 			var mouth := (aim.x if aim.is_finite() else LUNGE_X + _base_push(BASE_X)) - (maxf(0.0, _anim_t - LUNGE_HOLD) * LUNGE_BACK if mode != Mode.GRAB else 0.0)
 			r.size.x = maxf(r.size.x, mouth + MOUTH_PAD - r.position.x)
 		elif _anim == "spit" and absf(_anim_t - SPIT_RELEASE - 0.1) < 0.2:       # wyrzut kwasu wysuwa paszczę tam, skąd kwas leci
@@ -390,6 +397,7 @@ func reset_enemy() -> void:
 	phase = 1
 	revealed = false
 	position.x = home_x
+	SmoothPos.snap(self)
 	_x_srv = home_x
 	_set_hitbox(false)
 	_hist.clear()
@@ -871,6 +879,7 @@ func _release(success: bool) -> void:
 	if success:
 		global_position.x = clampf(global_position.x + (60.0 if randf() < 0.5 else -60.0), pool_x0, pool_x1)    # cofa się po dostaniu w pysk
 		_shift = old_x - global_position.x
+		SmoothPos.snap(self)                                         # cały skok bierze `_shift`; krótszego od progu `of` wygładzałby drugi raz
 	_event.rpc("released" if success else "dragged")
 
 # ---------------------------------------------------------------- obrażenia
@@ -1054,6 +1063,7 @@ func _client_tick(delta: float) -> void:
 		global_position.x = _snaps.pos(Vector2(_x_srv, 0.0)).x      # droga z bufora stanów (net_snaps.gd); przyciąganie 14/s szło zrywami
 		if _retreat_t > 0.0 and absf(global_position.x - x0) > SHIFT_STEP:
 			_shift += x0 - global_position.x                         # cofnięcie po uwolnieniu: ciało dojeżdża płynnie, jak u serwera
+			SmoothPos.snap(self)
 
 ## `at`: miejsce drugiego punktu zasadzki (px) — stan z `second_x` potrafi przyjść po zdarzeniu albo je wyprzedzić.
 ## `who`: przy wynurzeniu `player_id` ugryzionego, po którego sięga paszcza (0 — nikt), przy śmierci 1, gdy ginie nad wodą. `secs`: ile s zapowiedzi zostało do ciosu.
