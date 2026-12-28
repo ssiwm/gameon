@@ -196,6 +196,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_layers.gd 2>&1 | tee layers.log
           grep -a "\[LAYERS\] ==== PASS" layers.log
+      - name: Strzał klienta w przeszłość — Stalker, Żyła, Pijawka i Łupacz (test_lag_targets.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957 2>&1 | tee lag-targets.log
+          grep -a "\[LAG-TARGETS\] ==== PASS" lag-targets.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" lag-targets.log
       - name: Zamykanie gry — własność węzłów i aktywne audio
         run: |
           set -o pipefail
