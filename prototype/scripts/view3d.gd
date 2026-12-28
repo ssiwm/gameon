@@ -1540,9 +1540,9 @@ func _redress_ready(model: String, roles: Array, st := {}, masked := true) -> bo
 	return ok
 
 ## Pliki modeli, które staną na tej mapie, wątek zasobów czyta już w trakcie budowy świata. Kto pojawi się później, dostanie swój w `_model_turn`,
-## a na nowym komputerze wszyscy: model z materiałami kazałby wątkowi kompilować shadery obok kolejki.
+## a gdy karta dopiero przygotowuje obraz, wszyscy: model z materiałami kazałby wątkowi kompilować shadery obok kolejki.
 func _ask_models() -> void:
-	if _blind:
+	if _load_first:
 		return
 	for p in _players.get_children():
 		if p.has_method("needs_model") and p.needs_model():
