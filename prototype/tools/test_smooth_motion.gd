@@ -141,13 +141,14 @@ func _run_and_camera() -> void:
 	_even("bieg przy krawędzi mapy: postać", edge["postać"])
 	_still("bieg przy krawędzi mapy: kadr", edge["kamera"])
 	await _at(66)
-	var run := await _record(42, {"postać": _me, "kamera": _view, "aura": _light.bind(_p.get("_aura"))})
+	var run := await _record(42, {"postać": _me, "kamera": _view, "aura": _light.bind(_p.get("_aura")), "kropka": _dot})
 	await _at(110)
 	Input.action_release("move_right")
 	_even("bieg: postać", run["postać"])
 	_even("bieg: kamera", run["kamera"])
 	_touch("postać w kadrze", run["postać"], run["kamera"])
 	_touch("aura przy postaci", run["aura"], run["postać"])
+	_touch("kropka nad głową, gdy gracza brakuje przy wyjściu", run["kropka"], run["postać"])
 
 ## Trzosek idzie sam, z własnym AI, do stojącego gracza. Rusza już w kadrze: za kadrem widok ustawia wroga co czwartą klatkę.
 func _march() -> void:
@@ -435,6 +436,11 @@ func _me() -> float:
 
 func _view() -> float:
 	return _px(_v.get("_cam_a"))
+
+## Znacznik gracza, którego brakuje w strefie wyjścia (exit_flare.gd `_draw`).
+func _dot() -> float:
+	var flare := get_first_node_in_group("exit_flares") as Node2D
+	return flare.to_global(flare.call("_over_head", _p)).x
 
 func _model_of(enemy: Node2D) -> Node3D:
 	var pair: Array = (_v.get("_enemies") as Dictionary).get(enemy.get_instance_id(), [])
