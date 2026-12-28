@@ -1,6 +1,7 @@
 extends SceneTree
 ## Zapisuje otoczkę ciała wroga (skin_hull.gd `build`) do pliku ze SPEC `hull`. Gra liczy na niej zwłoki i schylanie, więc poprawki wyglądu siatki
-## nie zmieniają ruchu. Uruchamiaj tylko przy nowym szkielecie albo kształcie ciała; potem pełny `test_rzeznik_skin.gd` i `test_enemy_motion.gd`.
+## nie zmieniają ruchu. Uruchamiaj tylko przy nowym szkielecie albo kształcie ciała; potem `bake_model_data.gd`, pełny `test_rzeznik_skin.gd`
+## i `test_enemy_motion.gd`.
 ##   godot --headless --path prototype -s tools/bake_enemy_hull.gd -- --kind=rzeznik [--model=res://…glb]
 const Enemy := preload("res://scripts/enemy3d.gd")
 

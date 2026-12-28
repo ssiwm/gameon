@@ -2,14 +2,16 @@ extends RefCounted
 ## Zmiana stroju postaci bez przestoju (szafka w Kryjówce, kolega przy szafce, dołączający z innym wyglądem). Strój zakładany na miejscu
 ## (`Char3D.set_look` i pierwsza poza) wczytuje model, mierzy go (`Char3D.FITS`), przelicza klipy na nowy szkielet i mierzy ich krok:
 ## 400–580 ms w jednej klatce za pierwszym razem i ok. 120 ms za każdym następnym, bo model poprzedniego stroju wypadał z pamięci.
-## Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz teksturę twarzy wczytuje wątek zasobów, siatki czyta i kroki mierzy
-## główny wątek po STEP_MS na klatkę, resztę liczą wątki robocze, a zmierzony strój składa się schowany przy noszonym, krok na klatkę
-## (`Char3D.prepare_look`). Do tego czasu postać zostaje w poprzednim wyglądzie, a klatka założenia trwa tyle co sąsiednie.
+## Tu to samo dzieje się wcześniej: modele stroju i dodatków oraz teksturę twarzy wczytuje wątek zasobów, pomiary, klipy i kroki są w pliku
+## obok modelu (model_data.gd), a zmierzony strój składa się schowany przy noszonym, krok na klatkę (`Char3D.prepare_look`). Do tego czasu
+## postać zostaje w poprzednim wyglądzie, a klatka założenia trwa tyle co sąsiednie. Czego w pliku nie ma, liczy `Measure`: siatki czyta
+## i kroki mierzy główny wątek po STEP_MS na klatkę, resztę wątki robocze.
 
 const Char3D := preload("res://scripts/char3d.gd")
 const CharClips := preload("res://scripts/char_clips.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Look := preload("res://scripts/look.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 const FORGET := 30                           ## klatek bez pytania, po których model niezałożonego stroju wypada z pamięci
 const STEP_MS := 3.0                         ## ms na klatkę: praca `Measure` na głównym wątku (zawsze co najmniej jedna siatka albo jeden krok)
 
@@ -56,7 +58,9 @@ static func is_ready(code: int) -> bool:
 		return false
 	if _jobs.has(who) or not Char3D.is_measured(who):            # ostatni pomiar też domyka praca, inaczej jej scena zostałaby w drzewie
 		if not _jobs.has(who):
-			_jobs[who] = Measure.new(who, GunModel.scene(path))
+			if ModelData.is_ready(path, "player"):
+				_jobs[who] = Measure.new(who, GunModel.scene(path))      # egzemplarz modelu i dane z pliku to praca na całą klatkę
+			return false
 		if not (_jobs[who] as Measure).step():
 			return false
 		_jobs.erase(who)
@@ -123,6 +127,11 @@ class Measure:
 		if sk == null:
 			return
 		Char3D.pin_stray_roots(sk)
+		Char3D.prime_look(who, scene, sk)
+		if Char3D.is_measured(who):                               # wszystko było w pliku
+			scene.free()
+			sk = null
+			return
 		sk.get_bone_global_rest(0)                                # przelicza spoczynek teraz: potem oba zadania tylko go czytają
 		for what: String in Char3D.missing_fits(who):
 			fits[what] = null
@@ -132,7 +141,7 @@ class Measure:
 
 	## Krok na klatkę, ile by razy w niej wołać. true — pomiary są w pamięci.
 	func step() -> bool:
-		if sk == null:                                            # model bez szkieletu: `set_look` sam go odrzuci
+		if sk == null:                                            # wszystko było w pliku albo model bez szkieletu: `set_look` sam go odrzuci
 			drop()
 			return true
 		if _frame == Engine.get_process_frames():

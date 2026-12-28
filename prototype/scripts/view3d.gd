@@ -56,6 +56,7 @@ const MothShade := preload("res://scripts/moth_shade.gd")
 const MothFx := preload("res://scripts/moth_fx.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 const PartsPose := preload("res://scripts/weapon_parts_pose.gd")
 const CharProps := preload("res://scripts/char_props.gd")
 const Char3D := preload("res://scripts/char3d.gd")
@@ -659,6 +660,7 @@ func _exit_tree() -> void:
 	LoadSlice.stop()
 	_free_bars()
 	LookPrep.drain()
+	ModelData.drain()                                  # to samo dla modeli postaci i wrogów
 	GunModel.drain()                                   # wczytywanie broni w tle odebrane przed zamknięciem (inaczej wyciek przy wyjściu)
 	Cave3D.finish()                                    # to samo dla siatek jaskini liczonych w tle
 	Front3D.stop()                                     # … i dla pierwszego planu, gdy gracz wychodzi w połowie wczytywania
@@ -1509,17 +1511,46 @@ func turn() -> bool:
 	_made += 1
 	return true
 
-## … a model wroga albo ciała (`what`) na nowym komputerze dopiero wtedy, gdy karta ma jego shadery (inne nie czekają na spóźniony).
-func _model_turn(what: String) -> bool:
+## … a model wroga albo ciała (`what`) na nowym komputerze dopiero wtedy, gdy karta ma jego shadery (inne nie czekają na spóźniony), a na każdym,
+## gdy wątek wczytał jego plik `model` z danymi roli `role` (model_data.gd).
+func _model_turn(what: String, model: String, role := "") -> bool:
 	if _warm_stage != 0:
 		return true
-	if not _step_ready("warm0:" + what):
+	if not _step_ready("warm0:" + what) or not ModelData.is_ready(model, role):
 		_left += 1
 		return false
 	if not turn():
 		return false
 	_step = "warm0:" + what
 	return true
+
+## Pliki modeli, które staną na tej mapie, wątek zasobów czyta już w trakcie budowy świata. Kto pojawi się później, dostanie swój w `_model_turn`,
+## a na nowym komputerze wszyscy: model z materiałami kazałby wątkowi kompilować shadery obok kolejki.
+func _ask_models() -> void:
+	if _blind:
+		return
+	for p in _players.get_children():
+		if p.has_method("needs_model") and p.needs_model():
+			ModelData.ask(Char3D.look_path(p._char3d_name()), "player")
+	for g in ["enemies", "roamers", "boss", "nests"]:
+		for n in get_tree().get_nodes_in_group(g):
+			var k := _enemy_kind(n) if n is Node2D else ""
+			if k != "":
+				ModelData.ask(_enemy_file(n, k), Enemy3D.data_role(k))
+	for n in get_tree().get_nodes_in_group("corpses"):
+		ModelData.ask(_corpse_file(String(n.outfit)), "corpse")
+	for k: String in (_level.late_kinds() if _level.has_method("late_kinds") else []):
+		if Enemy3D.has_model(k):
+			ModelData.ask(Enemy3D.model_file(k), Enemy3D.data_role(k))
+
+## Strój zwłok albo model kolegi (`outfit`: klucz Corpse3D.OUTFITS lub ścieżka) → plik modelu.
+func _corpse_file(outfit: String) -> String:
+	return outfit if outfit.begins_with("res://") else String(Corpse3D.OUTFITS.get(outfit, Corpse3D.OUTFITS["patrol"]))
+
+## Mimik ma strój zwłok albo kolegi, reszta własny model rodzaju.
+func _enemy_file(n: Node, k: String) -> String:
+	var outfit := String((n.call("view_info") as Dictionary).get("outfit_model", "")) if k == "mimik" and n.has_method("view_info") else ""
+	return _corpse_file(outfit) if outfit != "" else Enemy3D.model_file(k)
 
 ## Model stoi: co powstanie potem w tej klatce, nie jest już jego (spis shaderów).
 func _model_done() -> void:
@@ -1559,6 +1590,7 @@ func _tick_curtain(delta: float) -> void:
 		_load_progress(_load_f)                           # wskazówka idzie dalej razem z kolejką
 	if not up:
 		LoadSlice.stop()                                  # w grze nic się nie odkłada na następną klatkę
+		ModelData.let_go()
 		_set_blind(false)                                 # plansza zeszła bez świata (zmiana mapy nie przyszła)
 	if not built:
 		return
@@ -1749,6 +1781,7 @@ func _rebuild_geometry(rows: Array, spread: bool) -> void:
 	_building = spread
 	if spread:
 		LoadSlice.start(_build_frame)
+		_ask_models()
 	else:
 		LoadSlice.stop()
 	LoadSlice.begin()
@@ -2221,7 +2254,9 @@ func _sync_player_models() -> bool:
 	for p in _players.get_children():
 		if not p.has_method("needs_model") or p.is_queued_for_deletion() or not p.needs_model():      # obok graczy może tu stać efekt (światło, krąg wybuchu)
 			continue
-		if not _model_turn("player"):
+		if _warm_stage < 0 and not p.is_bot and not p.is_multiplayer_authority() and not LookPrep.is_ready(p._look_code()):
+			continue                                              # kolega dołączył w trakcie misji: jego strój wczytuje się w tle
+		if not _model_turn("player", Char3D.look_path(p._char3d_name()), "player"):
 			all = false
 			continue
 		p.build_model()
@@ -2263,7 +2298,8 @@ func _sync_decoys(delta: float) -> void:
 		if bool(vi.get("as_corpse", false)) or bool(vi.get("hidden", false)):
 			continue
 		if d == null:
-			if not _model_turn("decoy"):
+			var o := MimicDecoy._char_of(vi.get("mate")) if vi.get("mate") != null else null
+			if not _model_turn("decoy", Char3D.look_path(String(o._char_name) if o != null else MimicDecoy.LONER), "player"):
 				continue
 			d = MimicDecoy.new()
 			add_child(d)
@@ -2738,7 +2774,7 @@ func _sync_enemies(delta: float) -> void:
 			for c in n.get_children():
 				if c is AnimatedSprite2D:
 					(c as AnimatedSprite2D).self_modulate = Color(1, 1, 1, 0)
-			if budget <= 0 or not _model_turn(k):
+			if budget <= 0 or not _model_turn(k, _enemy_file(n, k), Enemy3D.data_role(k)):
 				_enemy_scan = true
 				continue                                  # model w następnej klatce (sprite 2D już przezroczysty)
 			budget -= 1
@@ -8320,7 +8356,7 @@ func _sync_corpses() -> void:
 	var budget := 1000 if _life < _spawn_burst_until else ENEMY_MODELS_PER_FRAME
 	if Engine.get_process_frames() % ENEMY_RESCAN_EVERY == 0 or _life < _spawn_burst_until:
 		for n in get_tree().get_nodes_in_group("corpses"):
-			if n.is_queued_for_deletion() or _corpses.has(n.get_instance_id()) or budget <= 0 or not _model_turn("corpse"):
+			if n.is_queued_for_deletion() or _corpses.has(n.get_instance_id()) or budget <= 0 or not _model_turn("corpse", _corpse_file(String(n.outfit)), "corpse"):
 				continue
 			budget -= 1
 			var c := Corpse3D.new()
@@ -8411,7 +8447,7 @@ func _sync_downed() -> void:
 			c.queue_free()                                      # restart misji: ciało po wstaniu jest już bez sprzętu
 			c = null
 		if (c == null or lying and model != String(pr[2])) and String(pr[2]) != "!" + model:      # także w połowie wstawania: dołączający nie widział go leżącego
-			if not _model_turn("corpse"):
+			if not _model_turn("corpse", _corpse_file(model), "corpse"):
 				continue
 			if c != null:
 				c.queue_free()

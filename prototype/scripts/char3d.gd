@@ -59,6 +59,7 @@ const RIG_SLOTS := ["gun", "tool", "stowed", "holster", "sidearm", "hand_prop"]
 const CombatMotion := preload("res://art/char3d/anim/combat_motion.gd")
 const Ragdoll := preload("res://scripts/enemy_ragdoll.gd")
 const SkinHull := preload("res://scripts/skin_hull.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 static var _combat_motion: Dictionary = CombatMotion.CURVES
 
@@ -2269,6 +2270,7 @@ func _compose(f: Fitting) -> bool:
 				f.model.free()
 				return false
 			pin_stray_roots(f.sk)
+			prime_look(f.look[0], f.model, f.sk)
 			var mouth := f.model.find_child("mouth", true, false) as MeshInstance3D
 			if mouth != null:                                     # widać je tylko w krzyku: bez kopii do normalnych i bez cienia
 				mouth.visible = false
@@ -4484,7 +4486,16 @@ static func _surface_of(mesh: Mesh, s: int, read: Dictionary) -> Array:
 const FITS := ["hands", "braid", "seat", "wall", "holster", "lantern", "hull"]
 static var _fits := {}                       ## postać → {nazwa z FITS → wynik `measure`}
 
-## Pomiar `what` stroju tej postaci; brakujący (postać z wczytywania mapy, testy) powstaje na miejscu.
+## Pamięci stroju, które zwykle napełnia plik obok modelu (model_data.gd). Nową pamięć „raz na strój” dopisz tutaj.
+static func skin_caches() -> Dictionary:
+	return {"fits": _fits, "strides": _strides, "gaits": _gait_ev}
+
+## Pomiary, klipy i kroki stroju `char_name` z pliku; `scene`, `sk` — świeży egzemplarz modelu po `pin_stray_roots`. Czego w pliku nie ma,
+## policzy `_fit`, `_stride_of` albo look_prep.gd.
+static func prime_look(char_name: String, scene: Node, sk: Skeleton3D) -> void:
+	ModelData.prime(look_path(char_name), "player", scene, sk, {"pack": PACK_FIT.get(char_name)}, ["player"], skin_caches())
+
+## Pomiar `what` stroju tej postaci; brakujący (model bez pliku z pomiarami, testy) powstaje na miejscu.
 func _fit(what: String) -> Variant:
 	var mine: Dictionary = _fits.get_or_add(_char_name, {})
 	if not mine.has(what):

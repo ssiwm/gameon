@@ -73,7 +73,13 @@ Po zapisaniu nowego lub przebudowanego modelu do `prototype/art/*3d/`:
    godot --headless --path prototype --import
    python prototype/tools/tex_vram.py --check
    ```
-3. **Weryfikacja w Godocie** (dobierz do kategorii modelu):
+3. **Dane skóry** (wróg, postać gracza, klip z `art/char3d/anim/`; po imporcie, bo liczą się z zaimportowanej siatki):
+   ```bash
+   godot --headless --path prototype -s tools/bake_model_data.gd
+   ```
+   Zacommituj zmienione `*_data.res` razem z GLB. Bez tego gra liczy te dane od nowa przy każdym wczytaniu, a CI obleje `test_model_data.gd`.
+   Rzeźnik po zmianie szkieletu albo kształtu ciała: najpierw `bake_enemy_hull.gd`.
+4. **Weryfikacja w Godocie** (dobierz do kategorii modelu):
    - wrogowie: `godot --headless --path prototype -s tools/audit_enemy_assets.gd`, `test_enemy_motion.gd`, `test_proportions.gd`, `clip_audit.gd -- --check`,
    - postacie/animacje: `test_proportions.gd`, `test_twist_bones.gd`, `test_combat_motion.gd`, `test_foot_slip.gd`,
    - broń: `test_aim_points.gd`, `test_weapon_grips.gd`,

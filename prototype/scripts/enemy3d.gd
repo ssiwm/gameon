@@ -24,6 +24,7 @@ const MoleSkin := preload("res://scripts/mole_skin.gd")
 const VeinSkin := preload("res://scripts/vein_skin.gd")
 const LeechSkin := preload("res://scripts/leech_skin.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
 const DIR := "res://art/enemy3d/"
@@ -3861,11 +3862,28 @@ func _curl_claws(delta: float, w_walk: float, w_wind: float, w_att: float, w_sle
 		_sk.set_bone_pose_rotation(int(c[0]), (c[1] as Quaternion) * Quaternion(c[5] as Vector3, minf(ang, float(c[6]))))
 
 static func has_model(k: String) -> bool:
-	return SPEC.has(k) and ResourceLoader.exists(String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb")))
+	return SPEC.has(k) and ResourceLoader.exists(model_file(k))
+
+static func model_file(k: String) -> String:
+	return String((SPEC[k] as Dictionary).get("model", DIR + k + ".glb"))
 
 ## Rodzaj, który wyłania się z mroku (`setup` z `veiled`): ma własny shader, więc gra i rozgrzewka pod planszą pytają o to tutaj.
 static func veiled_kind(k: String) -> bool:
 	return k == "stalker" or (SPEC.get(k, {}) as Dictionary).has("veil")
+
+## Model gracza w roli wroga albo zwłok: jeden plik modelu służy kilku rolom, więc dane skóry ma osobno na każdą (model_data.gd `file_of`).
+static func data_role(k: String) -> String:
+	return k if bool((SPEC.get(k, PROP_SPEC.get(k, {})) as Dictionary).get("human", false)) else ""
+
+## Pamięci danych skóry, które `setup` liczy raz na model, a zwykle dostaje z pliku (model_data.gd). Nowa taka pamięć dochodzi tutaj.
+func skin_caches() -> Dictionary:
+	return {"soles": _sole_cache, "clips": _clip_cache, "wounds": _wound_cache, "blade": _blade_points, "weapon": _weapon_cache, "grip": _grip_cache,
+		"eyes": _eyes_of, "glints": _glints_of, "muzzle": _muzzle_cache, "vein": VeinSkin._skin_cache}
+
+## Dane skóry z pliku, zanim cokolwiek o nie zapyta (`mp` — plik modelu).
+func _prime_skin(mp: String) -> void:
+	var walk := walk_set if walk_set != "" else String(_spec.get("walk_clip", ""))
+	ModelData.prime(mp, data_role(kind), _model, _sk, _spec, [walk] if walk != "" else [], skin_caches())
 
 ## Buduje model. veiled: ciało wyłania się z mroku z `mod.a` (Stalker, VEIL_FRAG) — bez tego `mod.a` nic nie zmienia.
 func setup(k: String, veiled := false) -> bool:
@@ -3905,6 +3923,7 @@ func setup(k: String, veiled := false) -> bool:
 		_add_springs()
 		if not _is_non_mixamo():                         # „Claw_L” Żyły to szpon jej własnego szkieletu, nie palec dłoni
 			_find_claws()
+		_prime_skin(mp)
 	_mesh = mis[0]
 	_mesh.lod_bias = float(_spec.get("lod", 1.0))
 	for mi in mis:
@@ -4990,14 +5009,14 @@ func _bare_lean() -> float:
 var _hull_mask := 0                          ## maska rozbitych płyt, dla której jest `_hull`
 const BREAK_CELL := 0.004                    ## m modelu: tak dokładnie próbka otoczki odnajduje swój wierzchołek
 const BREAK_MOVED := 0.01                    ## m modelu: o tyle przesunięty wierzchołek odpadł razem z bryłą
-## Miejsca wszystkich wierzchołków w każdym z siedmiu kształtów (0 — pancerz cały). Raz na model.
-func _break_data(out: Dictionary, verts: PackedVector3Array) -> void:
+## Miejsca wszystkich wierzchołków w każdym z siedmiu kształtów (0 — pancerz cały); [] — siatka nie ma kształtów płyt.
+func _break_shapes(verts: PackedVector3Array) -> Array:
 	var mesh := _mesh.mesh as ArrayMesh
 	var names := []
 	for i in mesh.get_blend_shape_count():
 		names.append(String(mesh.get_blend_shape_name(i)))
 	if range(1, 8).any(func(m: int) -> bool: return not names.has("break%d" % m)):
-		return
+		return []
 	var ats := [verts]
 	var shapes := []
 	for s in mesh.get_surface_count():
@@ -5007,6 +5026,13 @@ func _break_data(out: Dictionary, verts: PackedVector3Array) -> void:
 		for s in shapes.size():
 			at.append_array((shapes[s] as Array)[names.find("break%d" % m)][Mesh.ARRAY_VERTEX])
 		ats.append(at)
+	return ats
+
+## Dane pękania płyt. Raz na model.
+func _break_data(out: Dictionary, verts: PackedVector3Array) -> void:
+	var ats := _break_shapes(verts)
+	if ats.is_empty():
+		return
 	out["ats"] = ats
 	out["xf"] = _transform_under(_sk, _model).affine_inverse() * _transform_under(_mesh, _model)
 	out["broken"] = [[], [], [], [], [], [], [], []]
@@ -6771,9 +6797,9 @@ func _skin_hold(data: Dictionary, uv: Vector2) -> Array:
 ## `chain_uv` (łańcuchy Rzeźnika): leżą nad skórą, bliżej kamery, więc rana przypinała się do ogniwa zamiast do ciała.
 func _wound_data() -> Dictionary:
 	var of := "human|" + _model.scene_file_path if _human else kind      # wstający nosi model zwłok albo kolegi, więc próbki są osobne dla modelu
-	if _wound_cache.has(of):
-		return _wound_cache[of]
-	var out := {}
+	var out: Dictionary = _wound_cache.get(of, {})
+	if _wound_cache.has(of) and not out.has("late"):
+		return out
 	var mesh := _mesh.mesh
 	var skin := _mesh.skin
 	if mesh == null or skin == null or mesh.get_surface_count() < 1:
@@ -6784,6 +6810,26 @@ func _wound_data() -> Dictionary:
 	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
 	var bones: PackedInt32Array = arr[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arr[Mesh.ARRAY_WEIGHTS]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	var surf := PackedInt32Array()                 # powierzchnia wierzchołka: Łupacz (`wounds.plates`) ma płyty osobno, reszta tylko pierwszą
+	surf.resize(verts.size())
+	if bool((_spec.get("wounds", {}) as Dictionary).get("plates", false)):
+		for s in range(1, mesh.get_surface_count()):
+			var more := mesh.surface_get_arrays(s)
+			var from := surf.size()
+			verts.append_array(more[Mesh.ARRAY_VERTEX])
+			uvs.append_array(more[Mesh.ARRAY_TEX_UV])
+			bones.append_array(more[Mesh.ARRAY_BONES])
+			weights.append_array(more[Mesh.ARRAY_WEIGHTS])
+			surf.resize(verts.size())
+			for i in range(from, verts.size()):
+				surf[i] = s
+	if out.has("late"):                            # próbki z pliku (model_data.gd): z siatki dochodzą tylko tablice, których plik nie powtarza
+		var own := {"rest": verts, "uv": uvs, "bones": bones, "weights": weights, "tri_idx": idx}
+		for key: String in out["late"]:
+			out[key] = own[key] if own.has(key) else _break_shapes(verts)
+		out.erase("late")
+		return out
 	var sewn := _human_sewn(arr) if _human else PackedInt32Array()
 	var under := _human_gear(arr, sewn) if _human else {}
 	var bag := []
@@ -6799,19 +6845,6 @@ func _wound_data() -> Dictionary:
 		_wound_cache[of] = out
 		return out
 	var nb := bones.size() / verts.size()
-	var surf := PackedInt32Array()                 # powierzchnia wierzchołka: Łupacz (`wounds.plates`) ma płyty osobno, reszta tylko pierwszą
-	surf.resize(verts.size())
-	if bool((_spec.get("wounds", {}) as Dictionary).get("plates", false)):
-		for s in range(1, mesh.get_surface_count()):
-			var more := mesh.surface_get_arrays(s)
-			var from := surf.size()
-			verts.append_array(more[Mesh.ARRAY_VERTEX])
-			uvs.append_array(more[Mesh.ARRAY_TEX_UV])
-			bones.append_array(more[Mesh.ARRAY_BONES])
-			weights.append_array(more[Mesh.ARRAY_WEIGHTS])
-			surf.resize(verts.size())
-			for i in range(from, verts.size()):
-				surf[i] = s
 	var groups := {}
 	var steel: Rect2 = _spec.get("chain_uv", Rect2())
 	var flexed := bool((_spec.get("wounds", {}) as Dictionary).get("flexed", false))
@@ -6909,7 +6942,6 @@ func _wound_data() -> Dictionary:
 			if local[k].distance_squared_to(c) < local[mid].distance_squared_to(c):
 				mid = k
 		binds.append([bone, Transform3D.IDENTITY, local, guv, c, rad, bp, PackedInt32Array(groups[g]), mid, out_n, 0 if dense else g.y])
-	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
 	var a3 := 0.0
 	var a2 := 0.0
 	for t in range(0, idx.size() - 2, 3 * 7):
@@ -6930,6 +6962,8 @@ func _wound_data() -> Dictionary:
 		if not grid.has(key):
 			grid[key] = []
 		(grid[key] as Array).append(i)
+	for key in grid:
+		grid[key] = PackedInt32Array(grid[key])        # zwarte: tysiące małych tablic czytają się z pliku kilka razy dłużej
 	out = {"binds": binds, "uv_m": uv_m, "cell": cell, "grid": grid, "rest": verts, "uv": uvs}
 	if not bag.is_empty():
 		out["bag"] = bag

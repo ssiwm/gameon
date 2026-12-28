@@ -296,6 +296,12 @@ jobs:
           godot --headless --path prototype -s tools/test_standing_legs.gd 2>&1 | tee standing.log
           grep -a "^PASS standing legs" standing.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|ERROR:|FAIL standing" standing.log
+      - name: Dane skóry modeli z plików — jak z siatki, odcisk, wczytywanie w tle (test_model_data.gd)
+        run: |
+          set -o pipefail
+          timeout 420 godot --headless --path prototype -s tools/test_model_data.gd 2>&1 | tee model-data.log
+          grep -a "^\[MODEL-DATA\] PASS$" model-data.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" model-data.log
       - name: Animacje wrogów — tempo, podparcie i śmierć
         run: |
           set -o pipefail

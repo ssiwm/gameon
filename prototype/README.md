@@ -289,6 +289,14 @@ długi krok woła `await LoadSlice.breath()` między porcjami (`load_slice.gd`),
 Najdłuższa klatka spadła z 4–8 s do ok. 0,5–0,8 s (i9 + RTX 3080), więc okno nie „zawiesza się” dla systemu. Bez planszy i bez porcji przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
 jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`; `--loadshot=PLIK` — zrzut 1 s po zejściu planszy i koniec.
 
+**Dane skóry modeli (`scripts/model_data.gd`):** otoczkę ciała, podeszwy, próbki ran, zestawy dłoni i głowy, pomiary stroju i klipy przeliczone na szkielet
+gra liczyła z siatki przy pierwszym egzemplarzu każdego modelu, 0,1–0,6 s na model. Teraz leżą w plikach obok GLB (`wolek_data.res`,
+`male_scav_player_data.res`, `…_mimik_data.res`, `…_corpse_data.res`) i napełniają te same pamięci. Plik ma odcisk modelu (suma GLB, liczba
+wierzchołków, kości, spoczynek, SPEC, tabela klipów); gdy nie pasuje albo go nie ma, gra liczy jak dawniej i ostrzega w dzienniku. Po każdej
+przebudowie GLB wroga, postaci albo klipu, po imporcie: `godot --headless --path prototype -s tools/bake_model_data.gd` (`-- --check` tylko
+porównuje). Same modele czyta pod planszą wątek zasobów (`ask` na początku budowy świata), a budowa bierze model, gdy jest gotowy.
+Kolega, który dołącza w trakcie misji, pojawia się po wczytaniu stroju w tle (`look_prep.gd`), bez przestoju u pozostałych.
+
 **Zawał w widoku 3D (od 1.7.840, `docs/plans/COLLAPSE_LOAD_PLAN.md` E1–E2):** mapa z `COLLAPSE` (1.1, 1.2) buduje świat pod planszą raz, z wierszy sprzed
 zawału, w węźle `World`; w nim leżą też dwie wersje tego, co zawał zmienia: `CollapseBefore` i `CollapseAfter` (od 1.7.841). Każda wersja ma kafle
 mapy w całości (`level`, ok. 0,2–0,3 s) i okno zawału: runo i krawędź przekroju w kaflach, w których zawał coś zmienia (`Level3D.patch_cols`,

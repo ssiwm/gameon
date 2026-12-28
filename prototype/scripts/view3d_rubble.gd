@@ -12,6 +12,7 @@ const DamageMask := preload("res://scripts/damage_mask.gd")
 const ImpactMarks := preload("res://scripts/impact_marks.gd")
 const Vfx := preload("res://scripts/vfx.gd")
 const Enemy3D := preload("res://scripts/enemy3d.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 const StalkerWet := preload("res://scripts/stalker_wet.gd")
 const VeinFx := preload("res://scripts/vein_fx.gd")                  ## Żyła: zapowiedzi, fala, wynurzenie i żar paszczy
 const MimicDecoy := preload("res://scripts/mimic_decoy.gd")
@@ -1107,7 +1108,7 @@ func _warm_next_kind() -> bool:
 		if _kinds_done.has(k) or not Enemy3D.has_model(k):
 			_warm_kinds.erase(k)
 			continue
-		if not _view._step_ready("late:" + k):
+		if not _view._step_ready("late:" + k) or not ModelData.is_ready(Enemy3D.model_file(k), Enemy3D.data_role(k)):
 			continue
 		_view._step = "late:" + k
 		_warm_kinds.erase(k)

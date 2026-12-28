@@ -93,7 +93,21 @@ static var _flat := {}                       ## kość stopy / palców → globa
 static var _orders := {}                     ## zestaw → klipy w kolejności grafu: [stan, ścieżka wagi, ścieżka czasu, długość (s), czy pętla kroku, phase0, scrub albo null, hold albo null, additive, rev]
 
 static func has(state: String, set_name := "player") -> bool:
-	return enabled and not _source(state, set_name).is_empty()
+	return enabled and _has_file(state, set_name)
+
+## Czy stan ma klip — bez wczytywania pliku: przeliczone klipy bywają gotowe (model_data.gd) i źródła nie są potrzebne.
+static func _has_file(state: String, set_name: String) -> bool:
+	if not (SETS[set_name] as Dictionary).has(state):
+		return false
+	var o := _override(state)
+	var file := String(o[0]) if not o.is_empty() else String(SETS[set_name][state]["file"])
+	if _src.has(file):
+		return not (_src[file] as Dictionary).is_empty()
+	if not _files.has(file):
+		_files[file] = ResourceLoader.exists(DIR + file + ".glb")
+	return _files[file]
+
+static var _files := {}                      ## plik klipu → czy istnieje (`_has_file`)
 
 ## Parametr klipu danego stanu z tabeli zestawu (np. "drop").
 static func param(state: String, key: String, default: float, set_name := "player") -> float:
@@ -350,7 +364,8 @@ static func _rest_anim(sk: Skeleton3D, like: Array) -> Animation:
 	return o
 
 ## Wspólny graf zestawu: rest → mix_<stan> ← seek_<stan> ← klip, po kolei dla każdego klipu; wynik ostatniego miksu idzie na wyjście.
-static func _blend_tree(set_name: String) -> AnimationNodeBlendTree:
+## `lib`: klipy przeliczone na którykolwiek model (długości są te same co w źródłach).
+static func _blend_tree(set_name: String, lib: AnimationLibrary) -> AnimationNodeBlendTree:
 	if _blends.has(set_name):
 		return _blends[set_name]
 	var tab: Dictionary = SETS[set_name]
@@ -363,7 +378,7 @@ static func _blend_tree(set_name: String) -> AnimationNodeBlendTree:
 	_blend.add_node(&"rest", n_rest)
 	var prev := &"rest"
 	for st in tab:
-		if _source(st, set_name).is_empty():
+		if not lib.has_animation(StringName(st)):
 			continue
 		var na := AnimationNodeAnimation.new()
 		na.animation = StringName(st)
@@ -391,7 +406,7 @@ static func _blend_tree(set_name: String) -> AnimationNodeBlendTree:
 		_blend.connect_node(StringName("mix_" + st), 1, StringName("seek_" + st))
 		prev = StringName("mix_" + st)
 		_order.append([st, StringName("parameters/mix_%s/%s" % [st, "add_amount" if additive else "blend_amount"]), StringName("parameters/seek_%s/seek_request" % st),
-				(_source(st, set_name)["anim"] as Animation).length, bool(c.get("step", false)), float(c.get("phase0", 0.0)), c.get("scrub"), c.get("hold"), additive or upper_only,
+				lib.get_animation(StringName(st)).length, bool(c.get("step", false)), float(c.get("phase0", 0.0)), c.get("scrub"), c.get("hold"), additive or upper_only,
 				bool(c.get("rev", false)) or (not _override(st).is_empty() and bool(_override(st)[1]))])
 	_blend.connect_node(&"output", 0, prev)
 	return _blend
@@ -413,7 +428,7 @@ static func build(sk: Skeleton3D, key: String, raw := false, set_name := "player
 	tree.set_meta("raw", raw)
 	tree.set_meta("set", set_name)
 	tree.add_animation_library(&"", _libs[key])
-	tree.tree_root = _blend_tree(set_name)
+	tree.tree_root = _blend_tree(set_name, _libs[key])
 	tree.root_node = NodePath("..")
 	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 	tree.active = true
