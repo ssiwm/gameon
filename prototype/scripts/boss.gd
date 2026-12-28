@@ -330,7 +330,7 @@ func view_info() -> Dictionary:
 	return {
 		"kind": "vein", "alive": state != State.DEAD, "state": state, "phase": phase,
 		"move": move, "atk": atk, "atk_side": atk_side, "winding": winding, "spitting": spitting,
-		"maw_open": maw_open, "stunned": stunned, "sink": _sink_vis, "hump_lit": hump_lit,
+		"maw_open": maw_open, "stunned": stunned, "sink": _seen_sink(), "hump_lit": hump_lit,
 		"hp_frac": clampf(hp / maxf(max_hp, 1.0), 0.0, 1.0),
 		"sp": 0, "flash": _flash > 0.0, "face": SmoothPos.value(self, &"face", _face_vis, -0.5, 0.5),
 		"attack_seq": _atk_seq, "attack_action": _atk_action,
@@ -1676,9 +1676,13 @@ func _animate_sprite(t: float, awake: bool) -> void:
 	if glow != null:
 		glow.modulate = Color(1.0, 0.8, 0.7).lerp(Color(1.4, 0.7, 0.6), 0.5 * (phase - 1)) if awake else Color(0.7, 0.7, 0.7)
 
-## Zanurzona: obraz (i model 3D za nim) schodzi pod podłogę, między krokami fizyki jak cała reszta obrazu. Drżenia są w kościach modelu (`vein_motion.gd`).
+## Zanurzenie w obrazie, między krokami fizyki. Z niego liczy się i głębokość modelu, i jego zwrot przodem do kamery (`vein_motion.gd`).
+func _seen_sink() -> float:
+	return SmoothPos.value(self, &"sink", _sink_vis, -0.2, 0.2)
+
+## Zanurzona: obraz (i model 3D za nim) schodzi pod podłogę. Drżenia są w kościach modelu (`vein_motion.gd`).
 func _place_body() -> void:
-	var depth := view_depth(SmoothPos.value(self, &"sink", _sink_vis, -0.2, 0.2))
+	var depth := view_depth(_seen_sink())
 	for l in _spr:
 		if l != null:
 			l.position = Vector2(0.0, depth)

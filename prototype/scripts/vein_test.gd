@@ -854,6 +854,17 @@ func _clocks() -> void:
 		late = maxf(late, absf(float(boss.view_info()["windup_left"]) - maxf(float(boss._atk_t) - since, 0.0)))
 	check("obraz zamachu idzie też między krokami fizyki: %d takich klatek, spóźnienie do %.4f s; w kroku różnica %.4f s" % [between, late, raw_off],
 		between > 0 and late < 0.001 and raw_off < 0.0001)
+	# schodząc pod podłogę, model odwraca się przodem do kamery według zanurzenia, więc i ono idzie w obrazie między krokami (`_seen_sink`)
+	_calm()
+	boss._set_move(boss.Move.SINK, boss.SINK_T)
+	var dips := 0
+	while int(boss.move) == int(boss.Move.SINK) and boss._sink_vis < 0.8:
+		await get_tree().process_frame
+		dips += int(boss._sink_vis > 0.1 and float(boss.view_info()["sink"]) < boss._sink_vis - 0.001)
+	boss._set_move(boss.Move.UP, 0.0)
+	boss.sink = 0.0
+	boss._sink_vis = 0.0
+	check("zanurzenie w obrazie idzie też między krokami fizyki (%d takich klatek)" % dips, dips > 0)
 	await _ticks(1)                                   # dalsze próby czytają zegary tak jak krok fizyki, czyli surowe
 	_calm()
 	boss.hp = hp0
