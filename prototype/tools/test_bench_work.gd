@@ -8,7 +8,8 @@ extends SceneTree
 ##  - broń spoza pamięci wczytuje się w tle: do tego czasu w imadle stoi poprzednia;
 ##  - nowy strój i dodatek przymierza się w tle, podgląd szafki trzyma do tego czasu poprzedni; potem założenie go niczego nie wczytuje ani
 ##    nie mierzy, także na postaci w świecie, która ma jeszcze otoczkę ragdolla, broń na plecach i kaburę; jej model jest wtedy już złożony,
-##    a po przełączaniu strojów szybszym niż składanie zostaje jeden;
+##    a po przełączaniu strojów szybszym niż składanie zostaje jeden; nowy strój przejmuje stan poprzedniego (krew, rany, urobek, wilgoć),
+##    ma swój kolor, twarz i dodatki, warstwę graczy i po jednej kopii cienia, a w żadnej klatce nie widać dwóch naraz;
 ##  - złom kupiony przez kolegę (`Scrap.changed`) odświeża otwartą kartę;
 ##  - art/char3d/gun_points.json zgadza się z modelami.
 ##   godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot --mission=z1_hub --view3dheadless --char3dheadless --port=24947
@@ -17,6 +18,7 @@ extends SceneTree
 const LIMIT := 600.0                      ## s; błąd skryptu przerywa `_run` bez wyniku, więc test sam kończy się po tym czasie
 ## Pola rysowane bez motywu: słupki, kropki, zaznaczenie.
 const DRAWN := ["value", "after", "before", "mark", "col", "zones", "have", "maxn", "lit", "frac"]
+const STATE := {"damage": 0.6, "soil": 0.8, "rain_wet": 0.7}              ## krew, urobek i deszcz na postaci w świecie: ma je przejąć każdy nowy strój
 
 var _fails := 0
 var _m: Node
@@ -381,7 +383,7 @@ func _stations() -> void:
 		await _clicks(name, _ui._d_tiers, "opt", func() -> int: return _ui._opt)
 		await _walk(name + ", bronie", _tabs(), lists)
 
-## Zmiana stroju na postaci w świecie (`player.look`, tak samo przychodzi z sieci strój kolegi). Każdy strój ma też inną twarz.
+## Zmiana stroju na postaci w świecie (`player.look`, tak samo przychodzi z sieci strój kolegi). Każdy strój ma też inne dodatki, kolor i twarz.
 func _world_look() -> void:
 	var body: GDScript = load("res://scripts/char3d.gd")
 	var look: GDScript = load("res://scripts/look.gd")
@@ -394,31 +396,44 @@ func _world_look() -> void:
 	var differ: Array = []
 	var built: Array = []
 	var left: Array = []
+	var wrong: Array = []
 	var fresh: Array = []                                         # węzły, które weszły do drzewa od ostatniej klatki
 	var note := func(n: Node) -> void: fresh.append(n)
 	node_added.connect(note)
 	var was_face: int = _p.c3d._face_id
-	var looks := [look.code(1, 2, 0, 0, 0, 1), look.code(0, 1, 0, 0, 0, 2), look.code(1, 0, 0, 0, 0, 3)]
+	var looks := [look.code(1, 2, 1, 3, 2, 1), look.code(0, 1, 3, 1, 3, 2), look.code(1, 0, 2, 2, 4, 3)]
+	_p.c3d.set_damage(STATE["damage"], 3.7)
+	_p.c3d.set_soil(STATE["soil"], Color(0.4, 0.3, 0.2))
+	_p.c3d.set_rain_wet(STATE["rain_wet"])
+	_p.c3d.hit(1.0, "bullet")
+	_p.c3d.hit(-1.0, "melee")
 	for code: int in looks:
 		var who := String(body.char_name_for(look.gender_id(code), look.outfit_id(code)))
 		var old := String(_p.c3d._char_name)
 		var old_face: String = body.face_path(who, was_face)
 		var loaded := ResourceLoader.has_cached(old_face)
 		var known: Array = []                                     # pomiary, które były w pamięci w klatce przed założeniem
+		var most := 0                                             # modeli widocznych w jednej klatce
 		_p.look = code
 		for i in 1800:
 			known = _measures(body, hulls)
 			fresh.clear()
+			_rig()["wade_wet"] = 1.0                              # nogawki schną co klatkę
 			await process_frame
+			most = maxi(most, _shown())
 			if String(_p.c3d._char_name) != old:
 				break
 		var late_meshes := fresh.filter(func(n: Variant) -> bool: return is_instance_valid(n) and n is MeshInstance3D and _p.c3d._char_node.is_ancestor_of(n)).size()
 		if late_meshes > 0:
 			built.append("%s: %d siatek" % [who, late_meshes])
+		var first := _faults(code)                                # to, co narysowała klatka założenia
 		await _frames(5)
 		if String(_p.c3d._char_name) != who or _p.c3d._face_id != look.face_of(code):
 			stuck.append("%s (jest %s)" % [who, _p.c3d._char_name])
 			continue
+		if most != 1:
+			wrong.append("%s: modeli widocznych naraz %d" % [who, most])
+		wrong.append_array(first.map(func(t: String) -> String: return who + " " + t))
 		if not prep._jobs.is_empty() or _loose() > 0:
 			left.append("%s: prace %s, sceny %d" % [who, prep._jobs.keys(), _loose()])
 		for m: String in _measures(body, hulls):
@@ -450,6 +465,7 @@ func _world_look() -> void:
 	_ok(stuck.is_empty() and late.is_empty(), "strój na postaci w świecie: %d założone, żadnego pomiaru w klatce założenia ani po niej %s %s" % [looks.size(), stuck, late.slice(0, 6)])
 	_ok(built.is_empty(), "strój na postaci w świecie: w klatce założenia siatki modelu, dodatków i kopii cienia już stoją %s" % [built])
 	_ok(faces.is_empty(), "strój na postaci w świecie: nowy model nie wczytuje twarzy poprzedniego %s" % [faces])
+	_ok(wrong.is_empty(), "strój na postaci w świecie: kolor, twarz i dodatki nowego, krew, rany, urobek i wilgoć poprzedniego, każda siatka z kopią cienia (niezgodności %d) %s" % [wrong.size(), wrong.slice(0, 6)])
 	_ok(differ.is_empty(), "strój na postaci w świecie: pomiary z tła takie same jak z modelu na postaci %s" % [differ])
 	_ok(left.is_empty(), "strój na postaci w świecie: po założeniu w drzewie gry nie zostaje scena pomiarowa %s" % [left])
 	# przymiarka porzucona w trakcie pomiaru kroków: jej praca i scena w drzewie znikają, gdy nikt już o ten strój nie pyta
@@ -471,14 +487,100 @@ func _world_look() -> void:
 	_p.look = had
 	await _frames(prep.FORGET + 10)
 	_ok(half and prep._jobs.is_empty() and _loose() == 0, "strój na postaci w świecie: porzucona przymiarka znika razem ze sceną pomiarową (złapana w połowie: %s, prace %s, sceny %d)" % [half, prep._jobs.keys(), _loose()])
+	# powrót do noszonego stroju, gdy nowy jest w połowie składania
+	var begun := 0
+	var kept_on: Array = []
+	for at in [1, 2, 3]:
+		_p.look = looks[1]
+		for i in 1800:
+			await process_frame
+			if _p.c3d._next != null and _p.c3d._next.step >= at:
+				begun += 1
+				break
+		_p.look = had
+		await _frames(2)
+		if _p.c3d._next != null:
+			kept_on.append("po kroku %d nadal składany" % at)
+			_p.c3d._leave_next()
+		await _worn(last)
+		if _bodies() != [1, 0]:
+			kept_on.append("po kroku %d szkielety %s" % [at, _bodies()])
+	_ok(begun == 3 and kept_on.is_empty() and _p.c3d._char_name == last, "strój na postaci w świecie: powrót do noszonego w połowie składania nowego nie zostawia po nim modelu (złapany %d razy) %s" % [begun, kept_on])
 	# strój zmieniany szybciej, niż się składa: na postaci zostaje ostatni, a po porzuconych nic
 	for i in 60:
 		_p.look = looks[i % looks.size()]
 		await _frames(1 + i % 8)
 	_p.look = had
 	await _worn(last)
-	var bodies: Array = [_p.c3d._char_node.get_parent(), _p.c3d._root3d].map(func(n: Node) -> int: return n.find_children("Skeleton3D", "Skeleton3D", true, false).size())
-	_ok(_p.c3d._char_name == last and bodies == [1, 0] and _p.c3d._char_node.visible, "strój na postaci w świecie: po szybkim przełączaniu stoi ostatni, bez modeli po porzuconych (%s, szkielety %s)" % [_p.c3d._char_name, bodies])
+	_ok(_p.c3d._char_name == last and _bodies() == [1, 0] and _p.c3d._char_node.visible, "strój na postaci w świecie: po szybkim przełączaniu stoi ostatni, bez modeli po porzuconych (%s, szkielety %s)" % [_p.c3d._char_name, _bodies()])
+
+## Postać gracza w widoku 3D (view3d.gd `_rigs`).
+func _rig() -> Dictionary:
+	return _m.get_node("View3D")._rigs[_p]
+
+## Szkielety u aktora w świecie i w świecie samej postaci (tu składa się nowy strój).
+func _bodies() -> Array:
+	return [_p.c3d._char_node.get_parent(), _p.c3d._root3d].map(func(n: Node) -> int: return n.find_children("Skeleton3D", "Skeleton3D", true, false).size())
+
+## Modele postaci, które widać w świecie.
+func _shown() -> int:
+	return _rig()["actor"].get_children().filter(func(n: Node) -> bool: return n is Node3D and n.visible and n.find_child("Skeleton3D", true, false) != null).size()
+
+## Co na postaci w świecie nie zgadza się z wyglądem `code` albo ze stanem STATE.
+func _faults(code: int) -> Array:
+	var look: GDScript = load("res://scripts/look.gd")
+	var body: GDScript = load("res://scripts/char3d.gd")
+	var c: Node = _p.c3d
+	var out: Array = []
+	for acc: Array in [[c._acc_head_node, look.head_model_path(look.head_of(code))], [c._acc_back_node, look.back_model_path(look.back_of(code))]]:
+		var file := String(acc[0].get_child(0).scene_file_path) if acc[0] != null else ""
+		if file != acc[1]:
+			out.append("dodatek „%s” zamiast „%s”" % [file, acc[1]])
+	var casts := {}                                               # siatka → ile ma kopii cienia
+	for pair: Array in _rig()["casts"]:
+		if is_instance_valid(pair[0]) and is_instance_valid(pair[1]) and pair[1].layers == 1:
+			casts[pair[0]] = int(casts.get(pair[0], 0)) + 1
+	var pal: Dictionary = look.PALETTES[look.palette_of(code)]
+	var want := {"hue_target": pal["hue"], "sat_mul": pal["sat"], "val_mul": pal["val"], "wade_wet": c._wade_wet}
+	want.merge(STATE)
+	if c._wade_wet < 0.3 or c._wounds.size() != 2:
+		out.append("nogawki %.2f, ran %d" % [c._wade_wet, c._wounds.size()])
+	var skin := String(body.face_path(c._char_name, look.face_of(code)))
+	var meshes: Array = c._char_node.find_children("*", "MeshInstance3D", true, false)
+	for slot: String in body.RIG_SLOTS:                           # broń w dłoniach i na plecach, kabura z pistoletem, kilof, rekwizyt
+		var part: Variant = c.get("_" + slot)
+		if is_instance_valid(part):
+			meshes.append_array(part.find_children("*", "MeshInstance3D", true, false) + ([part] if part is MeshInstance3D else []))
+	if c._holster == null or c._stowed == null or c._holster_look != c._char_name:
+		out.append("kabura %s dopasowana do „%s”, broń na plecach %s" % [c._holster, c._holster_look, c._stowed])
+	var hung: bool = body.GEAR_SPRINGS.keys().any(func(n: String) -> bool: return c._sk.find_bone(n) >= 0)
+	if hung != (c._gear_sim != null and c._gear_sim.get_parent() == c._sk):
+		out.append("wiszący ekwipunek %s, sprężyny %s" % [hung, c._gear_sim])
+	for mi: MeshInstance3D in meshes:
+		if mi.has_meta("shadow_cast"):
+			continue
+		if mi.layers != 2:
+			out.append("%s: warstwa %d" % [mi.name, mi.layers])
+		if mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and casts.get(mi, 0) != 1:
+			out.append("%s: kopii cienia %d" % [mi.name, casts.get(mi, 0)])
+		for i in mi.get_surface_override_material_count():
+			var mat := mi.get_surface_override_material(i) as ShaderMaterial
+			if mat == null:
+				continue
+			for key: String in want:
+				var have: Variant = mat.get_shader_parameter(key)
+				if have == null or not is_equal_approx(have, want[key]):
+					out.append("%s: %s %s zamiast %s" % [mi.name, key, have, want[key]])
+			for k in 4:
+				var spot: Variant = mat.get_shader_parameter("wound_%d" % k)
+				if spot == null or not is_equal_approx(spot.w, c._wounds[k].w if k < c._wounds.size() else 0.0):
+					out.append("%s: rana %d %s" % [mi.name, k, spot])
+			if mat.get_shader_parameter("mat_role") == 1 and skin != "" and mat.get_shader_parameter("albedo_tex").resource_path != skin:
+				out.append("%s: skóra %s zamiast %s" % [mi.name, mat.get_shader_parameter("albedo_tex").resource_path, skin])
+	for face: Array in c._face_meshes:
+		if not is_instance_valid(face[0]) or not c._char_node.is_ancestor_of(face[0]):
+			out.append("mimika liczona na %s" % face[0])
+	return out
 
 ## Czeka, aż gracz ma na sobie strój `who`, a po poprzednim i po porzuconych nic nie zostało.
 func _worn(who: String) -> void:

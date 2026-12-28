@@ -8,7 +8,7 @@ extends SceneTree
 ##  plecami: skóra przed licem (sam klip wchodzi w mur); (5) uskok za plecami — pada na podporę; wąski słup — uwięź przy ciele 2D;
 ##  (6) zwłoki wroga pod plecami: styk z ciałem, wyżej niż na gruncie, bez wnikania kul; (7) trafienie leżącego budzi ciało i pcha je
 ##  z dala od źródła; (8) wstawanie, porwanie przez Żercę (wyjście i powrót leżącego ragdolla) i wymiana modelu bez skoku kości, a strój
-##  złożony wcześniej (`prepare_look`) leży jak złożony na miejscu;
+##  złożony wcześniej (`prepare_look`) leży jak złożony na miejscu i na własnej otoczce skóry;
 ##  (9) koszt klatki w upadku i uśpionego ciała ponad sam klip, pierwsza klatka upadku bez budowy otoczki skóry (`prepare_rag_hull`); (10) sam klip: ręce przechodzą z chwytu broni do klipu i z powrotem bez skoku (G3);
 ##  (11) wymach nogi przy lądowaniu na plecach (tłumienie nóg, char3d.gd RAG_LEG_ZETA): stopa nie wyżej i nie dłużej w górze niż w klipie.
 ##  (12) kolana ragdolla jak zawiasy we wszystkich scenach (enemy_ragdoll.gd `_solve_knees`, char3d.gd `_align_knees`): bez przeprostu,
@@ -467,6 +467,9 @@ func _dressed_down() -> void:
 			_frame(r, "down", 1.0)
 			for b in r.c._sk.get_bone_count():
 				poses.append(r.c._sk.get_bone_global_pose(b))
-		lies.append([steps, r.c._rag != null, poses])
+		var skin: SkinHull = r.c._rag_hull
+		var mine := SkinHull.measure(r.c._char_node, r.c._sk, r.c._char_node.find_children("*", "MeshInstance3D"), 2)     # jak char3d.gd `_rag_hull_of`
+		lies.append([steps, r.c._rag != null, poses, skin != null and not mine.is_empty() and skin.samples == mine])
 		_free(r)
 	check(lies[1][0] >= 4 and lies[0][1] and lies[1][1] and lies[0][2] == lies[1][2], "strój złożony po kroku (%d kroków): powalony leży tak samo jak w złożonym na miejscu" % lies[1][0])
+	check(lies[0][3] and lies[1][3], "powalony po zmianie stroju leży na otoczce skóry nowego stroju, nie poprzedniego (na miejscu %s, po kroku %s)" % [lies[0][3], lies[1][3]])
