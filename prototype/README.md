@@ -286,7 +286,7 @@ kreator postaci (nowy profil), potem menu z fokusem na GRAJ; menu i kreator czek
 świat 3D buduje się krokami (`_build_steps`: teren, kratownice, ciecze, dekale, runo, dekoracje, mgła, las, tło), a po nim
 wchodzą grupy modeli (`_warm_stage`: wrogowie → przedmioty → rekwizyty kryjówki → stanowiska → bronie). Budowa oddaje klatkę co ok. 0,1 s:
 długi krok woła `await LoadSlice.breath()` między porcjami (`load_slice.gd`), a modeli powstaje w klatce tyle, ile się zmieści (`turn`).
-Najdłuższa klatka spadła z 4–8 s do ok. 0,5–0,8 s (i9 + RTX 3080), więc okno nie „zawiesza się” dla systemu. Bez planszy i bez porcji przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
+Najdłuższa klatka spadła z 4–8 s do ok. 1 s (pierwszy obraz całego świata; i9 + RTX 3080), więc okno nie „zawiesza się” dla systemu. Bez planszy i bez porcji przy zrzutach (`--shot*`, `--view3dsave*`, `-s tools/…`), pomiarach `--perf*` i nagraniach `--write-movie` — tam wszystko w jednej klatce,
 jak dawniej. Dev: `--verbose` → `[LOAD-CURTAIN] on/off`, `[V3D-BUILD] krok ms`; `--loadshot=PLIK` — zrzut 1 s po zejściu planszy i koniec.
 
 **Dane skóry modeli (`scripts/model_data.gd`):** otoczkę ciała, podeszwy, próbki ran, zestawy dłoni i głowy, pomiary stroju i klipy przeliczone na szkielet
@@ -311,9 +311,9 @@ pod planszą. `MultiMesh` runa, kępek i dekali wypełnia `Level3D.fill_multimes
 Test: `--collapseviewtest` (bez okna: `--view3dheadless` tworzy widok 3D i pogodę także w trybie headless); dev `--bgbefore` — tło z wierszy
 sprzed zawału (porównanie A/B).
 
-**Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3; czasy z 1.7.1125):** plansza misji 1.1 w eksporcie
-Windows (i9-11900KF + RTX 3080, 4K HIGH) stoi 14–15 s na gotowej karcie, a na nowym komputerze 41 s, gdy gracz od razu wciśnie START, i 20 s, gdy
-spędzi wcześniej 30 s w menu: sterownik karty kompiluje wtedy shadery wszystkich materiałów (niżej: „Shadery map z wyprzedzeniem”). Najwięcej
+**Ile trwa wczytywanie i jak je mierzyć (1.7.846, `docs/plans/FIRST_LAUNCH_PLAN.md` E3; czasy z 1.7.1133):** plansza misji 1.1 w eksporcie
+Windows (i9-11900KF + RTX 3080, okno 960 × 540) stoi 7 s na gotowej karcie, a na nowym komputerze 41 s, gdy gracz od razu wciśnie START,
+12–17 s po 30 s w menu i 7–8 s po minucie: sterownik karty kompiluje wtedy shadery wszystkich materiałów (niżej: „Shadery map z wyprzedzeniem”). Najwięcej
 zajmują pierwsze modele wrogów (`warm0`), a potem przekrój terenu (`level`) i skała (`rock`), po ok. 1 s; rachunek pierwszego planu lasu idzie
 od 1.7.1126 w osobnym wątku (niżej).
 Pomiar: w oknie, z `override.cfg` na osobny katalog użytkownika, `--host --nobot --mission=ID --autoquit=65`, wiersz `[LOAD]`;

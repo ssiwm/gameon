@@ -1,8 +1,8 @@
 extends RefCounted
 ## Shadery na zapas: dopóki gracz stoi w menu albo w kryjówce, kolejka (pipe_queue.gd) robi w tle te, których zażądają następne mapy
 ## (pipe_book.gd). Przy pierwszym uruchomieniu gracz i tak wybiera wtedy postać i ustawia jasność, a każda sekunda menu skraca pierwszą
-## planszę: 1.1 po 30 s w menu wczytuje się w 20 s zamiast 41, po ok. 45 s jak na gotowej karcie (i9-11900KF, RTX 3080). Woła view3d.gd,
-## gdy żadna mapa się nie wczytuje.
+## planszę: 1.1 po 30 s w menu wczytuje się w 12–17 s zamiast 41, a po minucie w 7–8 s, jak na gotowej karcie (i9-11900KF, RTX 3080, 1.7.1133).
+## Woła view3d.gd, gdy żadna mapa się nie wczytuje.
 ## Raz na wydanie gry i kartę: mapy, których shadery sterownik ma już na dysku (`GfxReady.prepared`), kolejka pomija.
 
 const PipeQueue := preload("res://scripts/pipe_queue.gd")

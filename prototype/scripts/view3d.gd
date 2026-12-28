@@ -277,7 +277,7 @@ const STEP_MIN := 0.3
 const PROG_BUILD := Vector2(0.03, 0.6)
 const PROG_WARM := 0.97
 const PROG_LATER := 0.99                 ## … a czekanie na shadery, których brakło w spisie (`_feed_later`), do tego; 1,0 to już sygnał
-const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 37 z 41 s, a po 30 s w menu 8 z 20 s
+const QUEUE_SHARE := 0.65                ## pierwsze wczytanie 1.1: kolejka shaderów trwa 39 z 41 s, a po 30 s w menu 10–15 z 12–17 s
 var _load_f := 0.0                       ## postęp samej budowy (`_load_progress`)
 var _curtain_shot := ""                 ## dev (--curtainshot=PLIK): zrzut planszy w połowie budowy i koniec (CI obok --loadshot)
 var _curtain_shot_n := 0
