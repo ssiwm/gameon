@@ -32,6 +32,8 @@ const GEAR := ["backpack", "chest_rig", "gear", "canteen", "medbag", "pouch_L", 
 const SIDE_DROP := {"patrol": {"outfit": [Vector3(-0.0539, 0.9602, -0.2191)]}}
 const SIDE_DROP_TOL := 0.05                      ## m: dopuszczalna odległość środka bryły od wpisu w SIDE_DROP
 static var _drop_cache := {}                     ## klucz (plik, siatka) → ArrayMesh bez zdjętych brył
+static var _kept_of := {}                        ## ten sam klucz → na powierzchnię zakresy indeksów, które zostają [od, do, …]; [] — nic nie odpada
+static var _down_of := {}                        ## model → klip upadku przeliczony na jego szkielet
 const POSES := ["back", "side", "curl", "downed"]  ## ułożenia (wariant pozy z klipu upadku; „downed” — sam klip, jak powalony gracz, M9)
 const DOWN_T := 1.65                             ## s: koniec klipu upadku (char_clips.gd „down”, `scrub`)
 const MOD := Color(0.78, 0.76, 0.72)             ## wyblakły, przybrudzony strój (ten sam u Mimika-zwłok, M5)
@@ -111,6 +113,17 @@ func _prepare_soles() -> void:
 func _prepare_clip_sets() -> void:
 	pass
 
+## Mimik-zwłoki mają rany stojącego Mimika w tym samym stroju.
+func _prime_skin(mp: String) -> void:
+	super(mp)
+	if mimic:
+		ModelData.prime(mp, "mimik", _model, _sk, SPEC["mimik"], [SPEC["mimik"]["walk_clip"]], skin_caches())
+
+func skin_caches() -> Dictionary:
+	var out := super()
+	out.merge({"kept": _kept_of, "down": _down_of, "arcs": _arc_of})
+	return out
+
 ## Buduje model w stroju `out` (klucz OUTFITS albo ścieżka `res://…glb` — model gracza, M9) i ułożeniu `pose`; `flip` = −1 leży głową
 ## w drugą stronę (i drugim bokiem do kamery); `faded` — wyblakły, przybrudzony strój (zwłoki), bez niego świeży (powalony kolega).
 ## Najpierw do drzewa, potem `build`: poza nim każdy odczyt pozy kości liczy cały szkielet od nowa (układanie ciała 0,23 s zamiast ok. 0,05 s).
@@ -168,7 +181,9 @@ func _drop_islands(parts: Dictionary) -> void:
 			continue
 		var key := model_path + ":" + String(mi.name)
 		if not _drop_cache.has(key):
-			_drop_cache[key] = _without_islands(mi.mesh, parts[String(mi.name)])
+			if not _kept_of.has(key):
+				_kept_of[key] = _kept_ranges(mi.mesh, parts[String(mi.name)])
+			_drop_cache[key] = _without_islands(mi.mesh, _kept_of[key])
 		if _drop_cache[key] != null:
 			mi.mesh = _drop_cache[key]
 			changed = true
@@ -176,9 +191,9 @@ func _drop_islands(parts: Dictionary) -> void:
 		hull_skip.append("~side_drop")                            # inny klucz pamięci otoczek: ta sama siatka bez brył
 		_hull = []
 
-## Kopia siatki bez trójkątów brył, których środek obrysu leży przy którymś z `centers`; null, gdy nic nie pasuje.
-static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
-	var out := ArrayMesh.new()
+## Zakresy indeksów każdej powierzchni bez trójkątów brył, których środek obrysu leży przy którymś z `centers`; [], gdy nic nie pasuje.
+static func _kept_ranges(mesh: Mesh, centers: Array) -> Array:
+	var out := []
 	var hit := false
 	for surface in mesh.get_surface_count():
 		var arrays := mesh.surface_get_arrays(surface)
@@ -216,17 +231,33 @@ static func _without_islands(mesh: Mesh, centers: Array) -> Mesh:
 			for want in centers:
 				if c.distance_to(want as Vector3) < SIDE_DROP_TOL:
 					drop[r] = true
-		if not drop.is_empty():
-			hit = true
-			var keep := PackedInt32Array()
-			for t in range(0, idx.size(), 3):
-				if not drop.has(int(root.call(idx[t]))):
-					keep.append_array([idx[t], idx[t + 1], idx[t + 2]])
-			arrays[Mesh.ARRAY_INDEX] = keep
+		hit = hit or not drop.is_empty()
+		var kept := PackedInt32Array()
+		for t in range(0, idx.size(), 3):
+			if drop.has(int(root.call(idx[t]))):
+				continue
+			if kept.is_empty() or kept[-1] != t:
+				kept.append_array([t, t])
+			kept[-1] = t + 3
+		out.append(kept)
+	return out if hit else []
+
+## Kopia siatki tylko z tymi zakresami indeksów (`_kept_ranges`); null, gdy zostaje cała.
+static func _without_islands(mesh: Mesh, kept: Array) -> Mesh:
+	if kept.is_empty():
+		return null
+	var out := ArrayMesh.new()
+	for surface in mesh.get_surface_count():
+		var arrays := mesh.surface_get_arrays(surface)
+		var idx: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var keep := PackedInt32Array()
+		for k in range(0, (kept[surface] as PackedInt32Array).size(), 2):
+			keep.append_array(idx.slice(kept[surface][k], kept[surface][k + 1]))
+		arrays[Mesh.ARRAY_INDEX] = keep
 		var fmt: int = (mesh as ArrayMesh).surface_get_format(surface) if mesh is ArrayMesh else 0
 		out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, fmt & Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS)
 		out.surface_set_material(surface, mesh.surface_get_material(surface))
-	return out if hit else null
+	return out
 
 ## Mimik-zwłoki: połysk oczu w snopie i oddech po BREATH_AFTER s ciągłego światła; w ciemności wstrzymuje oddech i gasi połysk.
 func _process(delta: float) -> void:
@@ -323,7 +354,9 @@ func _lay_braid() -> void:
 
 ## Poza z klipu upadku gracza w chwili `t` (od zresetowanej pozy).
 func _down_at(t: float) -> void:
-	var anim := CharClips.clip("down", _sk)
+	if not _down_of.has(model_path):
+		_down_of[model_path] = CharClips.clip(String(_spec["lie_clip"]), _sk)
+	var anim: Animation = _down_of[model_path]
 	if anim == null:
 		return
 	for k in anim.get_track_count():

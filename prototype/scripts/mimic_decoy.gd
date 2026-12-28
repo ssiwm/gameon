@@ -14,6 +14,7 @@ const Corpse3D := preload("res://scripts/corpse3d.gd")
 const Lights := preload("res://scripts/lights.gd")
 const Player := preload("res://scripts/player.gd")
 const SmoothPos := preload("res://scripts/smooth_pos.gd")
+const ModelData := preload("res://scripts/model_data.gd")
 
 const AIM_DOWN := 55.0          ## °: lufa pod poziomem — żaden gracz tak nie stoi z bronią (GDD §7.1)
 const LIT_BREATH := 2.4         ## oddech w snopie względem gracza w spoczynku
@@ -100,6 +101,8 @@ static func warm(view: Node) -> bool:
 	for look: String in looks:
 		if _warmed.has(look):
 			continue
+		if not ModelData.is_ready(Char3D.look_path(look), "player"):
+			return true
 		var c := Char3D.new()
 		c.visible = false
 		c.own_picture = false

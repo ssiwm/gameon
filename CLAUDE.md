@@ -16,6 +16,9 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
 - Hook `.claude/hooks/gd-check.sh` po edycji `.gd` uruchamia projekt headless i ostrzega o błędach skryptów — traktuj ostrzeżenie poważnie.
 - Nowe albo przebudowane modele GLB (`art/*3d/`): po imporcie headless uruchom `python tools/tex_vram.py` i zaimportuj jeszcze raz — import bez edytora
   zostawia wyciągnięte tekstury bez kompresji VRAM (ok. 4× więcej pamięci wideo); CI sprawdza to przez `tex_vram.py --check`.
+- Po przebudowie GLB wroga albo postaci, klipu ruchu (`art/char3d/anim/`) i po zmianie kodu, który liczy otoczki, rany, podeszwy albo zestawy
+  dłoni, uruchom po imporcie `tools/bake_model_data.gd` i zacommituj pliki `*_data.res`. Bez tego gra ostrzega w dzienniku i liczy je z siatki
+  (0,1–0,6 s na model), a CI oblewa `test_model_data.gd`. Nową pamięć „raz na model” dopisz do `skin_caches` w tym samym skrypcie.
 - Nowy `.gd` tworzy `.gd.uid` — commituj oba. `.godot/` i `build/` są w `.gitignore`.
 - Grafikę i audio generują skrypty Pythona w `prototype/tools/` — edytuj generatory, nie wynikowe pliki.
 - Autoloady i `static var` przeżywają koniec sesji (scena ładuje się od nowa, one nie). Stan, który dochodzi z sieci albo zmienia się w misji, zeruj
@@ -76,6 +79,8 @@ godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`la
 godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
+godot --headless --path prototype -s tools/bake_model_data.gd [-- --only=wolek,male_scav_player] [--check]  # dane skóry modeli wrogów, zwłok i graczy do plików `*_data.res` obok GLB (model_data.gd); po każdej przebudowie GLB postaci, wroga albo klipu
+godot --headless --path prototype -s tools/test_model_data.gd  # pliki `*_data.res` co do bitu jak z siatki, zły plik odrzucony, wczytywanie modeli w tle
 godot --headless --path prototype -s tools/test_proportions.gd  # hitboxy kontra modele, meble i znajdźki w…
 godot --headless --path prototype -s tools/test_player_faces.gd  # P0–P3 postaci gracza: shader PBR, wizjer hazmatu, 6 morphów + oczy, karnacje/portrety, dodatki HEADS/BACKS, zużycie broni i rany kierunkowe
 godot --headless --path prototype -s tools/test_loot_rarity.gd  # klasy rzadkości znajdziek (DIG_LOOT_PLAN.md K6…

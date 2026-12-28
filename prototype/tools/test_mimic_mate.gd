@@ -3,6 +3,7 @@ extends "res://tools/test_mimic_decoy.gd"
 ## wstawania, głowa w wysokości strefy trafień, resztki sprzętu po restarcie, imię i strój po wyjściu kolegi z gry, inne modele kolegi, dwa Mimiki.
 ##   godot --headless --fixed-fps 60 --path prototype -s tools/test_mimic_mate.gd -- --host --mission=z1_m2 --mimicseed=5 --mimicdowned=0 --view3dheadless --char3dheadless --port=24928 [--part=name|death|leave|looks|late]
 const FALL_JUMP := 6.0       ## px na klatkę: opadające ciało porusza się szybciej niż wstające
+const ModelData := preload("res://scripts/model_data.gd")
 
 func _plates() -> Array:
 	return _v._bars_layer.get_children().filter(func(n): return "_plates" in n)[0]._plates
@@ -211,6 +212,77 @@ func _warm_looks() -> void:
 	_ok(more.is_empty(), "przebranie bez liczenia otoczki od nowa %s" % [more])
 	spare.queue_free()
 
+## Model wroga, którym Mimik stanie po demaskacji.
+func _foe() -> Node3D:
+	var pr: Array = _v._enemies.get(_e.get_instance_id(), [null, null])
+	return pr[1]
+
+## Czeka, aż ten model (`lying`: leżące ciało) ma strój `path`: czyta go wątek, więc liczba klatek zależy od komputera.
+func _dressed(path: String, lying := false) -> bool:
+	var until := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < until:
+		var pr: Array = _v._downed.get(_e.get_instance_id(), [null, null, ""])
+		if String(pr[2]) == path if lying else _foe() != null and String(_foe().get_meta("outfit", "")) == path:
+			return true
+		await _frames(1)
+	return false
+
+## Dane, które wątek rozpakowuje dopiero po `open`. Najdłużej 5 s, żeby kod, który czeka na nie w klatce, dał błąd, a nie zawieszony test.
+class Slow extends ModelData.Decode:
+	var open := false
+
+	func run() -> void:
+		var until := Time.get_ticks_msec() + 5000
+		while not open and Time.get_ticks_msec() < until:
+			OS.delay_msec(5)
+		super()
+
+## Nowy strój w środku misji, którego dane wątek jeszcze czyta: Mimik zostaje w starym i obraz nie staje, a potem zmienia się od razu.
+func _slow_look(look: String, role: String, lying: bool) -> void:
+	var beh: Object = _e._beh
+	var path: String = beh.DOWNED_MODEL % look
+	var file := ModelData.file_of(path, role)
+	var name := "%s (%s)" % [look, "leży" if lying else "stoi"]
+	_gap = 200.0                                           # bliżej niż DOWNED_CLEAR_PX: dalej Mimik sam zmienia tryb i imię
+	beh._label_t = 1e12
+	await _frames(2)
+	var slow := Slow.new(load(file))
+	slow.task = WorkerThreadPool.add_task(slow.run)
+	ModelData._held[file] = slow
+	var body := func() -> Node3D: return _v._downed[_e.get_instance_id()][1] if lying else _foe()
+	var was: Node3D = body.call()
+	beh._label_model = path
+	var kept := true
+	for i in 10:
+		await _frames(1)
+		kept = kept and is_instance_valid(was) and body.call() == was and not was.is_queued_for_deletion() and _bodies().size() == 1
+	_ok(kept and not slow.open and _v._warm_stage < 0, "%s: póki wątek czyta strój, zostaje poprzednie ciało" % name)
+	slow.open = true
+	var on := await _dressed(path, lying)
+	await _frames(2)
+	_ok(on and body.call() != was and _bodies().size() == 1, "%s: potem jedno ciało w nowym stroju" % name)
+
+## Zdemaskowany, zanim wątek przeczytał nowy strój: walczy w tym, w czym go widać, i nic go nie podmienia w połowie przemiany.
+func _slow_reveal(look: String) -> void:
+	var beh: Object = _e._beh
+	var path: String = beh.DOWNED_MODEL % look
+	var file := ModelData.file_of(path, "mimik")
+	var slow := Slow.new(load(file))
+	slow.task = WorkerThreadPool.add_task(slow.run)
+	ModelData._held[file] = slow
+	var was := _foe()
+	beh._label_model = path
+	await _frames(2)
+	var r: Array = await _reveal(12)
+	slow.open = true
+	var then: Array = await _reveal(40, false)
+	_ok(r[0].is_empty() and then[0].is_empty() and then[2] == was and then[1][0] <= JUMP, "%s: zdemaskowany, gdy wątek czytał strój, walczy w poprzednim %s %s" % [look, r[0] + then[0], then[1]])
+	_e.call("reset_enemy")
+	await _frames(4)                                       # restart wybiera imię i strój od nowa
+	beh._label_t = 1e12
+	beh._label_model = path
+	_ok(await _dressed(path), "%s: po restarcie misji ma nowy strój" % look)
+
 func _part_looks() -> void:
 	var beh: Object = _e._beh
 	await _warm_looks()
@@ -225,6 +297,7 @@ func _part_looks() -> void:
 		beh._label_t = 1e12
 		beh._label_model = beh.DOWNED_MODEL % look[0]
 		await _frames(50)
+		_ok(await _dressed(beh._label_model), "%s: model wroga w stroju kolegi, zanim ktoś podejdzie" % look[0])
 		_gap = 90.0
 		await _frames(20)
 		var d := _dec()
@@ -235,6 +308,24 @@ func _part_looks() -> void:
 		_ok(r[0].is_empty() and r[1][0] <= JUMP and r[3] <= SWING and want.keys().all(func(k): return same.get(k) == want[k]), "%s: przemiana w jednym ciele i w tym samym stroju %s" % [look[0], r[1]])
 		_e.call("reset_enemy")
 		await _frames(4)
+	await _mode("stand")
+	await _slow_look("female_medic", "mimik", false)
+	await _slow_reveal("male_hazmat")
+	await _mode("downed")
+	await _slow_look("male_medic", "corpse", true)
+	# plik, który wątek właśnie czyta: budowa modelu czeka na następną klatkę, a nie na wątek
+	var fresh: String = beh.DOWNED_MODEL % "female_scav"
+	var turn := true
+	var busy := false
+	for i in 5:                                            # do skutku: wątek może skończyć między dwoma wierszami testu
+		ResourceLoader.load_threaded_request(fresh, "", false, ResourceLoader.CACHE_MODE_IGNORE)      # czyta plik od nowa, choć gra ma ten model
+		turn = _v._model_turn("corpse", fresh, "corpse")
+		busy = ResourceLoader.load_threaded_get_status(fresh) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
+		ResourceLoader.load_threaded_get(fresh)
+		if busy:
+			break
+	_ok(busy and not turn, "model, który wątek jeszcze czyta, nie powstaje w tej klatce")
+	_ok(_v._model_turn("corpse", fresh, "corpse"), "…a gdy skończy, powstaje od razu")
 	# drugi Mimik obok: każdy ma swoje przebranie, a demaskacja jednego nie rusza drugiego
 	await _mode("stand")
 	var two: Node2D = (load("res://scenes/enemy.tscn") as PackedScene).instantiate()

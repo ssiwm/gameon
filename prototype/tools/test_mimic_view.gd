@@ -126,6 +126,11 @@ class ClientPeer extends MultiplayerPeerExtension:
 	func _close() -> void:
 		pass
 
+## Strój modelu wroga, który wstanie; „?”, póki go nie ma.
+func _outfit() -> String:
+	var foe: Node = ((_v.get("_enemies") as Dictionary).get(_e.get_instance_id(), [null, null]) as Array)[1]
+	return String(foe.get_meta("outfit", "?")) if foe != null else "?"
+
 func _place() -> void:
 	_p.set("hp", _p.get("MAX_HP"))
 	_p.set("velocity", Vector2.ZERO)
@@ -165,10 +170,14 @@ func _run() -> void:
 		var worn := []
 		for mode in ["stand", "corpse"]:
 			_e.get("_beh").call("_set_mode", mode, false)
+			var until := Time.get_ticks_msec() + 20000               # strój, którego na mapie jeszcze nie było, czyta wątek (view3d.gd `_redress_ready`)
 			for i in 16:
 				_place()
 				await process_frame
-			worn.append(String(((_v.get("_enemies") as Dictionary)[_e.get_instance_id()][1] as Node).get_meta("outfit", "?")))
+			while _outfit() != String(_e.call("view_info")["outfit_model"]) and Time.get_ticks_msec() < until:
+				_place()
+				await process_frame
+			worn.append(_outfit())
 		_ok(worn == ["res://art/char3d/mpfb/male_scav.glb", String((_e.get("_beh").get("corpse") as Node).get("outfit"))] and worn[1] != "", "zmiana przebrania zmienia strój modelu, który wstanie %s" % str(worn))
 	# restart misji w połowie wstawania: znów leży jedno ciało, bez światła, obwódki i pozy przemiany (uwaga 5 krytyka)
 	var lay_x: float = (_bodies()[0] as Node3D).position.x
