@@ -79,7 +79,7 @@ func run(m: Node) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS               # gra solo stoi pod planszą, a test ma na nią patrzeć
 	Profile.persist = false
 	Scrap.persist = false
-	GfxReady.path = "user://test_gfx_ready.cfg"          # plik gracza nietknięty
+	GfxReady.path = "user://test_ahead_ready.cfg"         # plik gracza nietknięty
 	GfxReady.fake_key = "karta testowa"
 	DirAccess.remove_absolute(GfxReady.path)
 	PipeQueue.forced = true
