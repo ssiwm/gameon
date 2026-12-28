@@ -169,8 +169,12 @@ func _host() -> void:
 func _late() -> void:
 	var want := _told()
 	var link := (root.multiplayer.multiplayer_peer as ENetMultiplayerPeer).get_peer(1)
-	_check(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION) == 0.0 and link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE,
-		"ENet nie odrzuca zwykłych paczek, gdy klient wolno rysuje (main.gd `_keep_packets`)")
+	# Spowolnienie 0 przychodzi od hosta przed mapą. Udział wysyłanych paczek, który ENet zdążył obniżyć jeszcze przed nim, wraca do pełnego
+	# dopiero z następną odpowiedzią hosta w zwykłym czasie, więc dostaje chwilę (na zajętej maszynie CI bywał tu jeszcze niższy).
+	var slowing := link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE_DECELERATION)
+	var full := await _until(func() -> bool: return link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE) == ENetPacketPeer.PACKET_THROTTLE_SCALE, 12.0)
+	_check(full and slowing == 0.0, "ENet nie odrzuca zwykłych paczek, gdy klient wolno rysuje (main.gd `_keep_packets`): wysyła %d z %d, spowolnienie %d" % [
+		link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE), ENetPacketPeer.PACKET_THROTTLE_SCALE, slowing])
 	await create_timer(1.5).timeout                      # stan z `_on_peer_connected` i pierwsze paczki drezyny
 	_check(_level.map_id == "z1_m2", "mapa hosta")
 	_check(_level.get_node("Generator1").running and not _level.get_node("Generator2").running, "generator: uruchomiony pierwszy, drugi stoi")
