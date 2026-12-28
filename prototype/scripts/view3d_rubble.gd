@@ -882,6 +882,8 @@ func _fracture_meshes(mat_id: String) -> Array:
 			inner.albedo_color = Color(1.35, 1.05, 0.9)          # świeży przełom: jaśniejszy i cieplejszy niż ściana z brudem
 		inner.normal_scale = 0.5
 		var inst := (load(path) as PackedScene).instantiate()
+		if Level3D.on_load.is_valid():
+			Level3D.on_load.call(path.get_file().get_basename(), inst)
 		for n in inst.find_children("chunk_*", "MeshInstance3D", true, false):
 			var msh := ((n as MeshInstance3D).mesh as ArrayMesh).duplicate() as ArrayMesh
 			for si in msh.get_surface_count():

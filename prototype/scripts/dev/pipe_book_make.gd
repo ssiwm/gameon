@@ -10,7 +10,7 @@ extends Node
 ## te z `PipeWarm.shader`: osobny obiekt byłby dla silnika innym shaderem. Przy każdej parze zapisuje też układy siatek, które nią rysują, i kroki
 ## wczytywania, które jej potrzebują, w kolejności, w jakiej idą.
 ##
-## Materiały, które gra poprawia w miejscu zaraz po wczytaniu modelu (igliwie i paprocie, `Level3D.model_mesh`), zapisuje też takie, jakie są
+## Materiały, które gra poprawia w miejscu zaraz po wczytaniu modelu (igliwie i paprocie, `Level3D.model_mesh`; odłamki pre-fraktury), zapisuje też takie, jakie są
 ## w pliku (`_loaded`). Nikt ich nie rysuje, ale `load()` na głównym wątku czeka na kod ich shadera, a ten stoi w puli wątków za potokami poprzedniego
 ## modelu: bez nich w spisie jedna klatka kroku „forest” trwała na nowym komputerze do 2,2 s. Potoków kolejka im nie robi (dokładały do planszy 2 s).
 
@@ -92,7 +92,9 @@ func _run() -> void:
 ## Wczytania i rozgrzewki, które gra robi raz na uruchomienie, od nowa: spis każdej mapy ma być taki, jak gdyby gracz zaczął właśnie od niej.
 func _forget() -> void:
 	Level3D._model_cache.clear()
-	(load("res://scripts/view3d_rubble.gd") as GDScript)._kinds_done.clear()
+	var rubble := load("res://scripts/view3d_rubble.gd") as GDScript
+	rubble._kinds_done.clear()
+	rubble._frac_cache.clear()
 	(load("res://scripts/mimic_decoy.gd") as GDScript)._warmed.clear()
 
 ## Do zejścia planszy mapy `id`; fałsz, gdy nie przyszła.

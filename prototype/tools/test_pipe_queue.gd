@@ -267,6 +267,13 @@ func _book(book: GDScript, warm: GDScript) -> void:
 	level.on_load = func(model: String, root: Node) -> void: raw.append_array([model] + make.raw_looks(root))
 	var tree: Mesh = level.model_mesh("tree_pine_a")[0]
 	level.model_mesh("tree_pine_a")
+	var own := raw.duplicate()
+	raw.clear()
+	var rubble: Node = load("res://scripts/view3d_rubble.gd").new()
+	rubble._fracture_meshes("brick")
+	rubble.free()
+	_check(raw.size() > 1 and raw[0] == "fracture_brick", "… także odłamki, które same podmieniają materiały (view3d_rubble.gd): %s" % str(raw.slice(0, 2)))
+	raw.assign(own)
 	level.on_load = Callable()
 	_check(raw.size() == 1 + tree.get_surface_count() and raw[0] == "tree_pine_a", "spis dostaje model przy wczytaniu, raz (powierzchni: %d)" % (raw.size() - 1))
 	_check(raw.slice(1).all(func(look: String) -> bool: return look.begins_with("std") and not look in _surface_looks(tree, warm)), "… z materiałami z pliku, zanim gra je zmieni")
