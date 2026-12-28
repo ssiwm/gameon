@@ -77,6 +77,7 @@ godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogow
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_boot_scripts.gd  # zwykły start nie wczytuje testów ani scripts/dev/ (1.7.1115)
 godot --headless --path prototype -s tools/test_boot_scene.gd [-- --quit]  # pierwszy obraz gotowej paczki (boot.gd, 1.7.1127): lekki, scena główna w wątku, menu przejmuje tło, tytuł i muzykę w tym samym miejscu i chwili; `--quit`: okno zamknięte w trakcie wczytywania
+bash prototype/tools/test_export_build.sh  # eksport i paczki ZIP bez prawdziwego Godota: zwykła, `--debug` i `--both`, argumenty, foldery, nazwy, numer buildu
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
 godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
 godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
