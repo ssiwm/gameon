@@ -1005,6 +1005,9 @@ func _menu_bounds(m: Control, tag: String, vp: Rect2) -> void:
 		"podpowiedzi": (m._hints as Control).get_global_rect()}
 	for c in m._cards:
 		zones["karta " + String(c.title)] = (c as Control).get_global_rect()
+	for l: Label in m.find_children("*", "Label", true, false):
+		if l.text == "debug":                   # wisi pod numerem wersji, 1–2 px nad krawędzią ekranu
+			zones["dopisek „debug”"] = l.get_global_rect()
 	for z in zones:
 		if not vp.encloses((zones[z] as Rect2).grow(-SLACK)):
 			_fail("%s menu główne: %s %s poza ekranem %s" % [tag, z, zones[z], vp])
