@@ -83,9 +83,16 @@ func _run() -> void:
 		await process_frame
 	_main()._sync_difficulty(own_level)
 	arsenal.reserve = empty.duplicate()
+	var slog: GDScript = load("res://scripts/session_log.gd")   # nie autoload, ale liczniki próby też ma statyczne
+	slog.enabled = true
+	slog._in_mission = true
+	slog.note_shot(1, "m83", slog.AIM_PAD)
+	slog.enabled = false                                  # sam licznik wystarczy: bez pliku dziennika i znacznika pracy
+	var counted: bool = not slog._aim.is_empty() and not slog._weapons.is_empty()
 	old = _main()
 	old.leave_session()
 	await _wait_reload(old)
+	_check("strzały z dziennika poprzedniej sesji zniknęły, próba zamknięta", counted and slog._aim.is_empty() and slog._weapons.is_empty() and not slog._in_mission)
 	_main().host_game()
 	for i in 30:
 		await process_frame
