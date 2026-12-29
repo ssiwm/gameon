@@ -90,6 +90,8 @@ def load(args):
             except ValueError:
                 continue
             ev = e.get("ev")
+            if ev == "system" and e.get("debug") and not e.get("source"):
+                break                                 # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
             if ev == "mission_start":
                 cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": []}
             elif ev == "mission_end" and cur is not None:

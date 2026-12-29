@@ -58,8 +58,8 @@ narastania Uwagi.
 | Sesje z osobami z zewnątrz w §23.3 | 0 | ≥ 5, w tym 3 co-op i 1 czteroosobowa przez internet | GDD §23.3 |
 
 Paczka debug (`export_build.sh --debug`) nie liczy się do celów z tej tabeli ani do sesji bez awarii (E7 D3). Jest do łapania błędów: ma wolniejsze
-skrypty i gra dalej tam, gdzie zwykła by się wyłączyła. Raporty poznają jej dzienniki po polach `system.debug` i `system.source`: `fun_report.py` je pomija,
-a `session_perf.py` pokazuje osobno.
+skrypty i gra dalej tam, gdzie zwykła by się wyłączyła. Raporty poznają jej dzienniki po polach `system.debug` i `system.source`: `fun_report.py`,
+`session_progress.py` i `leech_report.py` je pomijają, a `session_perf.py` pokazuje osobno.
 
 ## 3. Etapy
 
