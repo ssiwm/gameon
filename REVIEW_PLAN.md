@@ -138,7 +138,9 @@ nie dla grozy.
 
 **Stan:** krok CI jest dopisany (`tests.yml`, zrzut z pięciu map + artefakt), ale z `continue-on-error`, bo nie był jeszcze
 uruchomiony na runnerze — po pierwszym zielonym przebiegu trzeba tę linię usunąć, żeby krok blokował PR-y. Lokalnie flaga
-`--shot` działa (zrzut 1.2 z okna: 1,8 MB). Pomiar na słabszym sprzęcie zostaje do zrobienia.
+`--shot` działa (zrzut 1.2 z okna: 1,8 MB). Pomiar na słabszym sprzęcie zostaje do zrobienia. Od 2026-12-29 kartę z osobną pamięcią gra mierzy
+sama przy pierwszym uruchomieniu i dobiera do niej grafikę (`gpu_probe.gd`), a dziennik zestawia przewidywany koszt misji z prawdziwym, więc
+pierwsze sesje na słabszych kartach sprawdzą ten przelicznik. Zintegrowana grafika i Steam Deck dalej mają stałą regułę MEDIUM 75% bez pomiaru.
 
 ## 4. Decyzje do podjęcia
 
