@@ -183,7 +183,7 @@ func _reset_checks() -> void:
 		int(ra["xp"]) == 0 and int(ra["bank"]) == 0 and int(ra["perks"]) == 0 and not FileAccess.file_exists(c.dir_of(a) + "player.cfg")
 		and float(ra["play_time"]) < 1.0 and String(ra["name"]) == "Sowa" and int(ra["look"]) == 9)
 	c.undo()
-	_check("cofnij reset postaci: XP %d, czas %.0f s" % [int(c.summary(a)["xp"]), float(c.summary(a)["play_time"])], int(c.summary(a)["xp"]) == 2918 and is_equal_approx(float(c.summary(a)["play_time"]), 3600.0))
+	_check("cofnij reset postaci: XP %d, czas %.0f s" % [int(c.summary(a)["xp"]), float(c.summary(a)["play_time"])], int(c.summary(a)["xp"]) == 2918 and absf(float(c.summary(a)["play_time"]) - 3600.0) < 60.0)      # aktywna: dochodzi czas tej sesji
 
 	# usunięcie aktywnej: aktywna zostaje inna, folder znika, Cofnij przywraca na to samo miejsce i jako aktywną
 	_check("przed usunięciem aktywna jest pierwsza", c.active_id == a)

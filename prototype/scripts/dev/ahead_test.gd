@@ -290,6 +290,7 @@ func _start() -> bool:
 	var before := ["z1_m1 env", "z1_m1 level", "z1_m1 front", "z1_m1 wspólny"]
 	_let(before)
 	on = await _until(_waits_at.bind("warm0:wolek"), LOAD_MAX)
+	await _until(func() -> bool: return _models().size() >= 3, 20.0)      # na zajętym komputerze 40 klatek nie starcza na trzy modele
 	await _frames(40)
 	check("gracz i wróg bez shaderów nie wstrzymują pozostałych: stoją %s, czekają Wołek i gracz" % str(_models()),
 		on and _waits_at("warm0:wolek") and view.has_world() and not view._building and view._warm_stage == 0 and _models().size() >= 3 and not _models().has("wolek")
