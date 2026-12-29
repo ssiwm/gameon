@@ -10,7 +10,8 @@ extends RefCounted
 ##                  także xp, level, perks, look — profil właściciela replikowany przez player.prof_xp), workshop (stan zapisu hosta), hub_seconds,
 ##                  mic (od 1.7.812, GATE0_PLAN.md E0: OFF / LOW / MED / HIGH / NO MIC — mikrofon hosta; ten sam klucz ma wiersz `system`)
 ##   phase          phase (OBJECTIVE / BOSS / EXTRACT / SUCCESS / FAILED)
-##   down           who, bot, source (rodzaj wroga / stalker / vein / leech / acid / blast / prop), noise, weapon, pos, phase
+##   down           who, bot, source (rodzaj wroga / stalker / vein / leech / acid / blast / prop), noise, weapon, pos, phase, aim (mouse / pad / keys —
+##                  czym człowiek celował przy ostatnim strzale; brak u bota, przed pierwszym strzałem i w starszych dziennikach)
 ##   revive         who, bot, after (s leżenia)
 ##   bleed_out      who, bot (wykrwawienie: powrót na start misji)
 ##   stalker        what (awake / asleep / swing_hit / swing_miss / close_call — ucieczka o włos od 1.7.401 / pass_in / pass_out — przechodzący
@@ -111,7 +112,8 @@ extends RefCounted
 ##   load           map, from (poprzednia mapa albo „menu”), s (od wejścia planszy do jej zejścia), top (trzy najdroższe kroki budowy
 ##                  `_build_steps` / etapy rozgrzewki „warmN” → ms) — jedno wczytywanie mapy, każdy peer (od 1.7.825, E0); raport: tools/session_perf.py
 ## Wipe w kampanii kończy próbę wierszem mission_end, po którym idzie mission_start z kolejnym numerem próby.
-## `weapons`: klucz broni → {shots, noise, dmg, kills}; `noise`: źródło → {n, sum} (strzały pod kluczem `shot`; od 1.7.402 świat ma znaczniki
+## `weapons`: klucz broni → {shots, noise, dmg, kills, hits}; hits — strzały ludzi i botów, które trafiły wroga, liczone jak w `players[id].aim` (brak
+## w starszych dziennikach i przy broni bez takich strzałów, np. maczecie i HKM-9). `noise`: źródło → {n, sum} (strzały pod kluczem `shot`; od 1.7.402 świat ma znaczniki
 ## `enemy` — po limicie budżetu, `alarm`, `boss`, `nest`, `generator`, `handcar`, `prop`, `wall`, od 1.7.403 `strongbox` zamiast wspólnego `world`).
 ## `mission_end.silent` (od 1.7.403): cichy cel dotrzymany — Uwaga < 60 przez cały cel główny (FUN_PLAN.md P2.1).
 ## `mission_end.dig` (od 1.7.601, DIG_LOOT_PLAN.md K0): strefa → hits, clink, cracks, blasts, claw, s, ore, finds, first_hit, first_find,
@@ -120,6 +122,17 @@ extends RefCounted
 ## cracks_chain (najdłuższa seria ciosów w szczelinę, G3).
 ## `players[id]` (od 1.7.391): oprócz name, kills, downs, revived, dmg także `kinds` (rodzaj wroga → zabójstwa) i `xp_kills` (XP za te zabójstwa) — P0.1, P0.3;
 ## od 1.7.401 (FUN_PLAN.md P0.5) `revives` (podniesienia kolegów), `escapes` (ucieczki o włos), `lures` (udane Q), `noise` (własny hałas gracza).
+## `players[id].aim` (starsze dzienniki go nie mają): celność człowieka osobno dla każdego sposobu celowania, żeby porównać pada z myszą:
+## {mouse / pad / keys → {s, shots, hits, weak, kills, dmg, guns: klucz broni → te same pola}}; bot nie ma wpisu.
+##   mouse — kursor; pad — prawy drążek, a gdy jest puszczony, kierunek ruchu; keys — kierunek ruchu z klawiatury, kiedy mysz nie celuje.
+##   shots — naboje przyjęte przez serwer; hits — strzały, które trafiły wroga, więc śrut, przebicie, odłamki i kasety jednego strzału dają najwyżej
+##   jedno trafienie; weak — z tego w głowę albo w odsłonięty brzuch i łeb Łupacza (wybuch nigdy); kills, dmg — zadane samym strzałem, bez dopalania.
+##   s — sekundy walki: czas od poprzedniego strzału gracza, najwyżej AIM_GAP_MS. Marsz, łup i kryjówka go nie rozmywają, a długie celowanie się liczy.
+##   Wiązka LR-7: strzał = tik 0,1 s, czyli jedna jednostka ogniwa, tak jak w `weapons[…].shots`.
+##   Strzałem nie jest cios, granat ręczny, mina, ładunek, pułapka, płomień HKM-9 ani nabój dymny i oświetlający (nie celują we wroga).
+##   Bossowie, gniazda i Stalker nie dają `weak`: nie mają głowy, a otwarta paszcza Żyły i wynurzenie Pijawki to dobra chwila, nie miejsce.
+##   Pudłem jest trafienie w kolegę, skrzynię, beczkę, lampę, szybę i deski; trafieniem — także w gniazdo oraz w Stalkera i płytę Łupacza, choć ich nie rani.
+##   Strzał w Ćmę to zawsze pudło (rani ją tylko cios), a wybuch obok Żyły uśpionej albo schowanej pod podłogą to trafienie bez obrażeń.
 ## `mission_end.items` (od 1.7.467): rodzaj przedmiotu → liczba użyć w tej próbie (te same rodzaje co zdarzenie `item`).
 ## `mission_start.elites` i `mission_end.elites` (od 1.7.466): [{kind, src, pos, hp, max_hp, woke}] — elity na mapie, także przeżyłe.
 ## `mission_end.director` (od 1.7.466): run (s fazy celu), relax, breath, stress, groups (s blokady odliczania, mogą się nakładać), open (s odliczania), spawns, no_spot.
@@ -133,6 +146,16 @@ extends RefCounted
 
 const DIR := "user://sessions"
 const PHASES := ["OBJECTIVE", "BOSS", "EXTRACT", "SUCCESS", "FAILED"]
+const AIMS := ["mouse", "pad", "keys"] ## sposoby celowania w dzienniku; indeks idzie siecią (weapon_controller._aim_request)
+const AIM_MOUSE := 0
+const AIM_PAD := 1
+const AIM_KEYS := 2
+const AIM_GAP_MS := 5000               ## najdłuższa przerwa między strzałami liczona jako walka: mieści każde przeładowanie, nie mieści marszu do następnej grupy
+const AIM_ZERO := {"s": 0.0, "shots": 0, "hits": 0, "weak": 0, "kills": 0, "dmg": 0.0}
+const SHOTS_KEPT := 1024               ## tyle ostatnich strzałów pamięta, czy już trafiły; czterech graczy ogniem ciągłym zużywa je w ok. 20 s, a pocisk leci najwyżej kilka
+const SHOT_AIM := 3                    ## bajt strzału w `_shots`: sposób celowania + 1 (0 — bot albo nieznany)…
+const SHOT_HIT := 4                    ## …czy już trafił…
+const SHOT_WEAK := 8                   ## …i czy już trafił w słaby punkt
 const POS_EVERY := 3.0                 ## s między próbkami pozycji graczy (zdarzenie `pos`): ok. 120 B na gracza, 10 min w duecie ≈ 50 KB
 const HUB_POS_EVERY := 1.0             ## s między próbkami pozycji w kryjówce (`hub_pos`): ok. 40 B na gracza, pobyt 100 s w duecie ≈ 8 KB
 const PERF_EVERY := 10.0               ## s między próbkami wydajności (zdarzenie `perf`): ok. 130 B, godzina gry ≈ 47 KB
@@ -154,8 +177,13 @@ static var _in_mission := false
 static var _hub_t0 := -1               ## ms zegara silnika przy wejściu do kryjówki (hub_start); -1 = drużyna nie jest w kryjówce
 static var _t0 := 0                    ## ms zegara silnika w chwili startu misji
 static var _noise := {}                ## źródło → [liczba zdarzeń, suma Uwagi]
-static var _weapons := {}              ## klucz broni → {shots, noise, dmg, kills}
+static var _weapons := {}              ## klucz broni → {shots, noise, dmg, kills}, a po strzale z note_shot także hits
 static var _dmg_by := {}               ## id gracza → {klucz broni → obrażenia}
+static var _aim := {}                  ## id gracza → {sposób celowania → {klucz broni → AIM_ZERO}}
+static var _aim_last := {}             ## id gracza → ms zegara silnika przy jego ostatnim strzale
+static var _shot := 0                  ## numer ostatniego strzału; pocisk niesie swój, żeby kilka trafień liczyło się raz
+static var _shot_from := 0             ## strzały do tego numeru padły przed tą próbą
+static var _shots := PackedByteArray() ## pierścień SHOTS_KEPT bajtów (SHOT_*)
 static var _scrap_drop := 0            ## złom wyrzucony przez wrogów i bossa w tej próbie (podniesiony czy nie)
 static var _battery := {}              ## baterie w tej próbie: dropped / picked / empty (mission_end.battery)
 static var _items := {}                ## rodzaj przedmiotu → użycia w tej próbie (mission_end.items)
@@ -282,6 +310,11 @@ static func mission_start(data: Dictionary) -> void:
 	_in_mission = true
 	_hub_t0 = -1
 	_t0 = Time.get_ticks_msec()
+	_clear_counters()
+	row.merge(data)
+	_write("mission_start", row)
+
+static func _clear_counters() -> void:
 	_noise = {}
 	_weapons = {}
 	_dmg_by = {}
@@ -292,8 +325,16 @@ static func mission_start(data: Dictionary) -> void:
 	_mole = {}
 	_kills_by = {}
 	_xp_by = {}
-	row.merge(data)
-	_write("mission_start", row)
+	_aim = {}
+	_aim_last = {}
+	_shot_from = _shot                 # pocisk z poprzedniej próby, który jeszcze leci, nie trafia w nowej
+	_shots.resize(SHOTS_KEPT)
+
+## Koniec sesji (main._reset_autoloads): liczniki poprzedniej nie przechodzą do następnej, choć skrypt żyje dalej. Plik zostaje ten sam.
+static func reset_session() -> void:
+	_in_mission = false
+	_hub_t0 = -1
+	_clear_counters()
 
 static func mission_end(data: Dictionary) -> void:
 	if not active() or not _in_mission:
@@ -305,6 +346,8 @@ static func mission_end(data: Dictionary) -> void:
 	for k in _weapons:
 		var w: Dictionary = _weapons[k]
 		weapons[k] = {"shots": int(w["shots"]), "noise": snappedf(float(w["noise"]), 0.1), "dmg": roundi(float(w["dmg"])), "kills": int(w["kills"])}
+		if w.has("hits"):
+			weapons[k]["hits"] = int(w["hits"])
 	var row := data.duplicate()
 	row["weapons"] = weapons
 	row["noise"] = noise
@@ -319,6 +362,9 @@ static func mission_end(data: Dictionary) -> void:
 		if players.has(id):
 			(players[id] as Dictionary)["kinds"] = (_kills_by[id] as Dictionary).duplicate()
 			(players[id] as Dictionary)["xp_kills"] = int(_xp_by.get(id, 0))
+	for id in _aim:
+		if players.has(id):
+			(players[id] as Dictionary)["aim"] = _aim_summary(_aim[id])
 	var scrap: Dictionary = row.get("scrap", {})
 	scrap["dropped"] = _scrap_drop
 	row["scrap"] = scrap
@@ -404,6 +450,79 @@ static func note_kill(shooter: int, kind: String, xp: int) -> void:
 		_kills_by[shooter] = {}
 	_kills_by[shooter][kind] = int((_kills_by[shooter] as Dictionary).get(kind, 0)) + 1
 	_xp_by[shooter] = int(_xp_by.get(shooter, 0)) + xp
+
+## Strzał gracza `shooter` z broni `key`, przyjęty przez serwer; `aim` — sposób celowania (AIM_*, -1: bot albo jeszcze nieznany).
+## Zwraca numer, który pocisk oddaje przy trafieniu (note_shot_hit); 0 — tego strzału nie liczymy.
+static func note_shot(shooter: int, key: String, aim: int) -> int:
+	if not recording():
+		return 0
+	var w := _weapon(key)
+	if not w.has("hits"):
+		w["hits"] = 0
+	_shot += 1
+	_shots[_shot % SHOTS_KEPT] = aim + 1
+	if aim >= 0:
+		var now := Time.get_ticks_msec()
+		var g := _aim_gun(shooter, aim, key)
+		g["shots"] = int(g["shots"]) + 1
+		g["s"] = float(g["s"]) + float(mini(now - int(_aim_last.get(shooter, now - AIM_GAP_MS)), AIM_GAP_MS)) / 1000.0
+		_aim_last[shooter] = now
+	return _shot
+
+## Strzał `nr` trafił wroga (combat.apply); `weak` — w słaby punkt. Trafienia i słabe punkty raz na strzał, obrażenia i zabójstwa za każdym razem.
+static func note_shot_hit(nr: int, shooter: int, key: String, weak: bool, dealt: float, killed: bool) -> void:
+	if not recording() or nr <= maxi(_shot_from, _shot - SHOTS_KEPT):
+		return
+	if killed and dealt <= 0.0:
+		return                             # zwłoki bossa: przyjmują kule i za każdym razem odpowiadają „zabity”
+	var i := nr % SHOTS_KEPT
+	var was := _shots[i]
+	_shots[i] = was | SHOT_HIT | (SHOT_WEAK if weak else 0)
+	var hit := 0 if was & SHOT_HIT else 1
+	var w := _weapon(key)
+	w["hits"] = int(w.get("hits", 0)) + hit
+	var aim := (was & SHOT_AIM) - 1
+	if aim < 0:
+		return
+	var g := _aim_gun(shooter, aim, key)
+	g["hits"] = int(g["hits"]) + hit
+	if weak and not was & SHOT_WEAK:
+		g["weak"] = int(g["weak"]) + 1
+	if killed:
+		g["kills"] = int(g["kills"]) + 1
+	g["dmg"] = float(g["dmg"]) + dealt
+
+static func _aim_gun(shooter: int, aim: int, key: String) -> Dictionary:
+	if not _aim.has(shooter):
+		_aim[shooter] = {}
+	var modes: Dictionary = _aim[shooter]
+	if not modes.has(aim):
+		modes[aim] = {}
+	var guns: Dictionary = modes[aim]
+	if not guns.has(key):
+		guns[key] = AIM_ZERO.duplicate()
+	return guns[key]
+
+## Celność jednego gracza do `mission_end`: sposób celowania → liczniki razem i osobno dla każdej broni (`guns`).
+static func _aim_summary(modes: Dictionary) -> Dictionary:
+	var out := {}
+	for aim in modes:
+		var all := AIM_ZERO.duplicate()
+		var guns := {}
+		for key in modes[aim]:
+			var g: Dictionary = modes[aim][key]
+			for f in all:
+				all[f] += g[f]
+			guns[key] = _aim_rounded(g)
+		out[AIMS[aim]] = _aim_rounded(all)
+		out[AIMS[aim]]["guns"] = guns
+	return out
+
+static func _aim_rounded(g: Dictionary) -> Dictionary:
+	var row := g.duplicate()
+	row["s"] = snappedf(float(g["s"]), 0.1)
+	row["dmg"] = roundi(float(g["dmg"]))
+	return row
 
 ## Zdarzenie spoza próby misji (zakupy w kryjówce, raport XP po mission_end): pisze, gdy dziennik jest aktywny, z zegarem ściennym.
 static func note(ev: String, data := {}) -> void:
@@ -904,10 +1023,4 @@ static func reset_for_test() -> void:
 	_file = null
 	path = ""
 	_open_failed = false
-	_in_mission = false
-	_hub_t0 = -1
-	_noise = {}
-	_weapons = {}
-	_dmg_by = {}
-	_dig = {}
-	_mole = {}
+	reset_session()

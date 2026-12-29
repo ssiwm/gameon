@@ -28,6 +28,7 @@ const Throwables := preload("res://scripts/throwables.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Interact := preload("res://scripts/interact.gd")
 const Actions := preload("res://scripts/actions.gd")
+const SessionLog := preload("res://scripts/session_log.gd")
 
 enum State { READY, DRAW, RELOAD, CHARGE, MELEE }
 
@@ -185,6 +186,8 @@ var sim_press := false
 ## Licznik strzałów przyjętych przez serwer (test limitu tempa).
 var srv_shots := 0
 var srv_last_build := -1          ## kod `build` ostatniego strzału przyjętego przez serwer od tego gracza (po sanityzacji części) — test sieci
+var srv_aim := -1                 ## serwer: czym gracz celuje (SessionLog.AIM_*), do celności w dzienniku; -1 — bot albo człowiek przed pierwszym strzałem
+var _aim_sent := -1               ## właściciel: sposób celowania, który serwer już zna (`_report_aim`)
 
 var _heat: Dictionary = {}
 var _barrel: Dictionary = {}      ## id broni → temperatura lufy 0..1 (każda broń swoja; schowana stygnie tak samo)
@@ -1059,6 +1062,8 @@ func _handle_continuous(d: WeaponDef, held: bool) -> void:
 		Feel.rumble_shot(d.shake)
 		if range_sink != null:                                   # strzelnica: krok promienia / płomienia w tunelu 3D (range_sim.gd)
 			range_sink.range_shot(d, randi(), 0.0)
+		else:
+			_report_aim()
 		shot.emit(d.id)
 
 func _handle_rail(d: WeaponDef, held: bool, delta: float) -> void:
@@ -1142,6 +1147,7 @@ func _fire_shot(d: WeaponDef) -> void:
 		return
 	_own_shot_fx(d, muzzle, dir)
 	var tgt := _homing_pick(d, muzzle, dir)
+	_report_aim()
 	if NoiseMgr.is_server():
 		_server_fire(muzzle, dir, d.id, seed, extra, player.player_id, true, 0.0, d.build, tgt)
 	else:
@@ -1150,6 +1156,26 @@ func _fire_shot(d: WeaponDef) -> void:
 	shot.emit(d.id)
 	if d.sfx_cycle != "":
 		_schedule_cycle(d, muzzle, dir)
+
+## Właściciel, tuż przed strzałem: czym celuje (celność myszy i pada w dzienniku sesji). Do serwera idzie tylko zmiana, jednym pewnym wywołaniem
+## tym samym kanałem co `_fire_request`, więc dociera przed strzałem, którego dotyczy.
+func _report_aim() -> void:
+	var mode: int = player.aim_mode()
+	if mode == _aim_sent:
+		return
+	_aim_sent = mode
+	if NoiseMgr.is_server():
+		srv_aim = mode
+	else:
+		_aim_request.rpc_id(1, mode)
+
+## Serwer: sposób celowania zgłasza tylko właściciel postaci, a nieznana wartość niczego nie zmienia.
+@rpc("any_peer", "call_remote", "reliable")
+func _aim_request(mode: int) -> void:
+	if not NoiseMgr.is_server() or player == null or multiplayer.get_remote_sender_id() != player.player_id:
+		return
+	if mode >= 0 and mode < SessionLog.AIMS.size():
+		srv_aim = mode
 
 ## Strzał bota: M-83 bez kosztu amunicji, tempo ×1,8 (dyscyplina ognia w player.gd).
 func bot_fire(dir: Vector2) -> bool:
@@ -1249,9 +1275,9 @@ func _homing_check(d: WeaponDef, muzzle: Vector2, tgt: String) -> String:
 ## peerze, który nie zna dokładnej pozy strzelca, chwyt leży na linii strzału w odległości dłoń–wylot (nie dalej niż długość broni).
 ## Serwer przy strzale klienta z kompensacją (`lag` > 0): kopia autorytatywna jest cieniem (dogania czas strzału bez obrazu i dźwięku), a host
 ## dostaje drugą, kosmetyczną kopię od lufy w czasie rzeczywistym — widzi i słyszy cały lot jak klienci. Zwraca nazwę celu naprowadzania
-## pierwszego pocisku ("" bez celu), którą serwer rozsyła klientom.
+## pierwszego pocisku ("" bez celu), którą serwer rozsyła klientom. `nr` — numer strzału do dziennika (SessionLog.note_shot), jeden dla całego śrutu.
 func _spawn_projectiles(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, extra: float, shooter: int, auth: bool, lag := 0.0,
-		tgt := "") -> String:
+		tgt := "", nr := 0) -> String:
 	var scene := get_tree().current_scene
 	var ht := _hand_tip(dir, d)
 	var hand: Vector2 = ht[0]
@@ -1261,6 +1287,7 @@ func _spawn_projectiles(d: WeaponDef, muzzle: Vector2, dir: Vector2, seed: int, 
 	for dd in Weapons.pellet_dirs(d, dir, seed, extra):
 		var p := Projectile.new()
 		p.launch(d.id, muzzle, dd, shooter, auth, lag, d.build)
+		p.shot = nr
 		p.body_at = player.global_position
 		p.grip = grip
 		p.target_name = tgt
@@ -1324,13 +1351,14 @@ func _server_fire(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float
 		tgt := "") -> void:
 	var d := Weapons.def_build(w, build)
 	srv_shots += 1
+	var nr := SessionLog.note_shot(shooter, d.key, srv_aim) if d.payload == "" else 0        # dym i flara lecą w miejsce, nie we wroga
 	Lights.add_flash(muzzle, d.flash_light, player)
 	var used := ""
 	match d.kind:
 		WeaponDef.Kind.RAIL:
-			_server_rail(d, muzzle, dir, shooter, lag)
+			_server_rail(d, muzzle, dir, shooter, lag, nr)
 		_:
-			used = _spawn_projectiles(d, muzzle, dir, seed, extra, shooter, true, lag, tgt)
+			used = _spawn_projectiles(d, muzzle, dir, seed, extra, shooter, true, lag, tgt, nr)
 	if not own_fx_done:
 		_remote_shot_fx(d, muzzle, dir)
 	if NoiseMgr.has_network():
@@ -1350,7 +1378,7 @@ func _fire_remote(muzzle: Vector2, dir: Vector2, w: int, seed: int, extra: float
 
 ## Szyna: trafienie natychmiastowe, przebija wszystkich (i opcjonalnie cienką ścianę).
 ## Serwer rysuje tor u siebie; strzelec-klient narysował go sam w predykcji, reszta dostaje RPC.
-func _server_rail(d: WeaponDef, muzzle: Vector2, dir: Vector2, shooter: int, lag := 0.0) -> void:
+func _server_rail(d: WeaponDef, muzzle: Vector2, dir: Vector2, shooter: int, lag := 0.0, nr := 0) -> void:
 	var space := player.get_world_2d().direct_space_state
 	# lag > 0: trafiamy wrogów w pozycjach sprzed `lag` s (szyna jest natychmiastowa — jeden test w przeszłość)
 	# przegrody na drodze dostają `rail` (SHOOT_DESTRUCTION_PLAN.md S1); rozbita przegroda, która zatrzymała promień, przepuszcza go dalej —
@@ -1366,6 +1394,7 @@ func _server_rail(d: WeaponDef, muzzle: Vector2, dir: Vector2, shooter: int, lag
 		for h in tr["hits"]:
 			var info := Combat.make_info(d.id, d.damage, h["pos"], dir, shooter, "rail", d.build)
 			info["heavy"] = true
+			info["shot"] = nr
 			if h.has("seen"):
 				info["seen"] = h["seen"]
 			Combat.apply_and_report(h["collider"], info)
@@ -1428,9 +1457,10 @@ func _physics_process(delta: float) -> void:
 	if report:
 		_srv_fx_t = FX_REPORT_EVERY
 	if d.kind == WeaponDef.Kind.BEAM:
+		var nr := SessionLog.note_shot(player.player_id, d.key, srv_aim)                                                # wiązka: strzał = tik
 		var tr := beam_trace(d, dir)
 		for h in tr["hits"]:
-			_continuous_hit(d, h["collider"], h["pos"], dir, "beam", report, d.damage * d.falloff(float(h["dist"])))   # wiązka słabnie z dystansem
+			_continuous_hit(d, h["collider"], h["pos"], dir, "beam", report, d.damage * d.falloff(float(h["dist"])), nr)   # wiązka słabnie z dystansem
 	else:
 		for t in Combat.in_cone(get_tree(), space, origin, dir, d.range_px, d.arc_deg):
 			var c := Combat.center_of(t)
@@ -1462,9 +1492,10 @@ func _drop_fire_patch(d: WeaponDef, space: PhysicsDirectSpaceState2D, origin: Ve
 		return
 	lvl.spawn_fire_patch((floor_hit["position"] as Vector2) + Vector2(0.0, -1.0), d.id, player.player_id, d.patch_life)
 
-func _continuous_hit(d: WeaponDef, target: Node, pos: Vector2, dir: Vector2, type: String, report: bool, amount := -1.0) -> void:
+func _continuous_hit(d: WeaponDef, target: Node, pos: Vector2, dir: Vector2, type: String, report: bool, amount := -1.0, nr := 0) -> void:
 	var info := Combat.make_info(d.id, d.damage if amount < 0.0 else amount, pos, dir, player.player_id, type, d.build)
 	info["heavy"] = false
+	info["shot"] = nr
 	var res := Combat.apply(target, info)
 	if report:
 		Combat.report(info, res)
