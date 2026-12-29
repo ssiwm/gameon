@@ -6,8 +6,9 @@
 # 3. Nieznany argument: kod 2 i podpowiedź, bez uruchamiania czegokolwiek.
 # 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą.
 # 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; ten sam commit ma zawsze ten sam numer;
-#    nieudanego eksportu nie da się spakować.
+#    nieudanego eksportu nie da się spakować, folderu z override.cfg z prób też nie.
 set -u
+unset HEADLESS_EXPORT EXPORT_FAILS          # ustawione u autora zmieniłyby polecenia, które test porównuje
 cd "$(dirname "$0")/.."
 BOX="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/dead_air_export.XXXXXX")" && pwd)"          # /c/…, nie C:/…: dwukropek rozciąłby PATH
 trap 'rm -rf "$BOX"' EXIT
@@ -87,6 +88,8 @@ grep -q "^Użycie: .*--debug.*--both" "$BOX/out.txt" && [ $code -eq 2 ] && ok "p
 run --allow-synth
 game --debug; code=$?
 grep -q "export_build.sh Windows --debug" "$BOX/out.txt" && [ $code -eq 1 ] && ok "brak eksportu debug: podaje polecenie" || fail "brak eksportu debug: kod $code, $(cat "$BOX/out.txt")"
+touch ../build/windows/override.cfg; game; code=$?; rm ../build/windows/override.cfg
+same "override.cfg z prób obok gry: paczka nie powstaje" "$code $(ls ../build | grep zip)" "1 "
 EXPORT_FAILS=1 bash tools/export_build.sh --both --allow-synth >"$BOX/out.txt" 2>&1; code=$?
 same "nieudany eksport: kod błędu, project.godot jak przed eksportem" "$code $(git status --porcelain -- project.godot)" "1 "
 game; code=$?

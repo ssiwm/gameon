@@ -27,6 +27,7 @@ for build in $BUILDS; do
   DIR=../build/$TAG$SUFFIX
   [ -f "$DIR/$BIN" ] || { echo "Brak $DIR/$BIN — najpierw tools/export_build.sh $HINT"; exit 1; }
   [ -f "$DIR.version" ] || { echo "Brak $DIR.version (numer buildu) — eksportuj skryptem tools/export_build.sh $HINT"; exit 1; }
+  [ ! -f "$DIR/override.cfg" ] || { echo "W $DIR został override.cfg z prób — usuń go, bo gra testera pisałaby zapisy i dzienniki gdzie indziej"; exit 1; }
   VERSION="$(tr -d '\r\n' < "$DIR.version")"
   cp steam_appid.txt "$DIR/"
   OUT="../build/dead-air-87_${VERSION}_${TAG}${SUFFIX}.zip"

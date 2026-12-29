@@ -68,7 +68,9 @@ for build in $BUILDS; do
   else
     # edytor z oknem zapisuje project.godot po swojemu (kolejność sekcji, usunięte wartości domyślne) — przywracamy plik sprzed eksportu
     cp project.godot "$OUT/.project.godot.bak"
+    trap 'mv "$OUT/.project.godot.bak" project.godot' EXIT      # przerwany eksport też go oddaje; inaczej następny miałby w numerze „-dirty”
     godot --path . "--export-$build" "$PRESET" "${to[@]}" || code=$?
+    trap - EXIT
     cmp -s project.godot "$OUT/.project.godot.bak" || cp "$OUT/.project.godot.bak" project.godot
     rm -f "$OUT/.project.godot.bak"
   fi
