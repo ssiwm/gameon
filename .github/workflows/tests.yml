@@ -489,6 +489,11 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_window_fit.gd 2>&1 | tee window_fit.log
           grep -a "^PASS" window_fit.log
+      - name: Grafika dobrana do karty przy pierwszym uruchomieniu (test_gfx_fit.gd)
+        run: |
+          godot --headless --path prototype -s tools/test_gfx_fit.gd 2>&1 | tee gfx_fit.log
+          grep -a "^PASS" gfx_fit.log
+          if grep -a -E "SCRIPT ERROR|Parse Error" gfx_fit.log; then exit 1; fi
       - name: Zegar pogody — fronty, wiatr, błyskawice (test_weather_clock.gd)
         run: |
           godot --headless --path prototype -s tools/test_weather_clock.gd 2>&1 | tee weather_clock.log

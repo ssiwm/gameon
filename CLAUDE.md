@@ -215,6 +215,7 @@ godot --headless --path prototype -s tools/test_bench_work.gd -- --host --nobot 
 godot --headless --path prototype -s tools/test_fps.gd  # licznik FPS (tekst, kolory, kiedy go nie ma) i…
 godot --headless --path prototype -s tools/test_cpu_awake.gd  # wątek pełnego taktowania procesora („Full CPU speed”): kiedy pracuje, start i stop, `spin` w dzienniku
 godot --headless --path prototype -s tools/test_window_fit.gd  # okno na ekranach 1366×768 … 4K i drugim monitorze
+godot --headless --path prototype -s tools/test_gfx_fit.gd  # grafika dobrana do karty przy pierwszym uruchomieniu (gpu_probe.gd): wybór ustawień z pomiaru i ekranu, kogo się nie mierzy, pierwszeństwo gracza i zapisu, pola `gfx_*` dziennika, `--gpufit`
 godot --headless --path prototype -- --uifittest  # menu pauzy (ustawienia, kodeks z archiwum taśm…
 godot --headless --path prototype -- --host --rangetest --view3dheadless --char3dheadless --pipeguard --autoquit=300  # strzelnica FPP, modele wyposażenia w wymiarach symulacji i napisy w polach tablic (range_dress.gd, 1.7.962), tunel dopiero pod czernią przejścia, `[PIPE-GUARD] po planszy: 0` (1.7.1134)
 godot --headless --path prototype -- --host --port=8952 --workshoptest --autoquit=90  # warsztat i karty stanowisk, w tym czytelność kart (STATION_UX_PLAN.md S0), gramatyka klawiszy (S1), `cue` / wydatki drużyny (S2) i porządki kart (S3)
