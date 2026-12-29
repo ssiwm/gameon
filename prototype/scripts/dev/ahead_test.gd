@@ -246,7 +246,7 @@ func _menu() -> void:
 		main._lobby.mode = c[3]
 		await _notice()
 		check("menu, %s: %s" % [c[0], str(_plan())], _plan() == c[4])
-	check("menu bez świata i bez planszy", not view.has_world() and not view.curtain_up())
+	check("menu bez świata, bez jego nienarysowanego obrazu i bez planszy", not view.has_world() and not view._spr_bg.visible and not view._spr_fg.visible and not view.curtain_up())
 
 func _start() -> bool:
 	var all := PipeAhead.orders(["z1_m1"]).size()
@@ -324,7 +324,8 @@ func _start() -> bool:
 	check("światło, które zakłada mapę cieni, czeka na pierwszy obraz świata", view._atlas_warm != null)
 	_let(["z1_m1", CARDS])
 	on = await _until(func() -> bool: return not view._blind, LOAD_MAX)
-	check("dopiero po nich karta rysuje świat, jeszcze pod planszą", on and view.curtain_up() and PipeQueue.urgent() == 0 and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+	check("dopiero po nich karta rysuje świat, jeszcze pod planszą", on and view.curtain_up() and PipeQueue.urgent() == 0 and view._vp_bg.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+		and view._spr_bg.visible and view._spr_fg.visible)
 	on = await _until(func() -> bool: return not view.curtain_up(), LOAD_MAX)
 	check("plansza schodzi, mapa zapamiętana jako gotowa", on and view._load_first and view._atlas_warm == null and GfxReady.state("z1_m1") == GfxReady.State.READY)
 	check("gracz stoi już na ziemi, z misji minęła chwila (%.1f s)" % (main.mission.elapsed - float(sim[0])), _me().is_on_floor() and main.mission.elapsed - float(sim[0]) < 3.0)
