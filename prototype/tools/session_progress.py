@@ -1,9 +1,9 @@
 """Raport progresji z dziennika sesji (PROGRESSION_PLAN.md P0.5).
 
-Czyta pliki `user://sessions/*.jsonl` (session_log.gd; podkatalogi, np. `_perf_test`, pomija) i wypisuje to, czego plan potrzebuje
-do strojenia progresji: tempo kampanii (misje na sesję, najdalsza mapa, wipe'y na sukces), złom i XP na udaną misję i na minutę
-wg mapy, poziomy i perki graczy, zakupy w kryjówce (`hub_buy`), próbki, udział broni w zabójstwach i Nocny Dyżur. Na końcu
-sygnały ostrzegawcze z progami z PROGRESSION_PLAN.md §4.
+Czyta pliki `user://sessions/*.jsonl` (session_log.gd) i wypisuje to, czego plan potrzebuje do strojenia progresji: tempo
+kampanii (misje na sesję, najdalsza mapa, wipe'y na sukces), złom i XP na udaną misję i na minutę wg mapy, poziomy i perki
+graczy, zakupy w kryjówce (`hub_buy`), próbki, udział broni w zabójstwach i Nocny Dyżur. Na końcu sygnały ostrzegawcze
+z progami z PROGRESSION_PLAN.md §4.
 
 Sekcja „Niszczenie” (DESTRUCTION_PLAN.md „Pomiar po wdrożeniu”): zdarzenia `break`, `crate`, `lamp`, `window`, `barricade`, `support`
 i `cave` (od 1.7.485–1.7.492; `break` od 1.7.493) — ile prób w ogóle coś niszczy, czym i kto (gracze / wrogowie), łup ze skrzyń,

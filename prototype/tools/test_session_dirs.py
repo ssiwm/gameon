@@ -90,18 +90,19 @@ class SessionDirs(unittest.TestCase):
         write(os.path.join(play, "P1", "sessions"), "2027-01-10", "1.7.2001", "GTX 1060")
         write(zipped, "2027-01-10", "1.7.2001", "GTX 1060", cut=-40)      # paczka zrobiona w trakcie gry: krótszy ten sam dziennik
         write(os.path.join(play, "P2"), "2027-01-10", "1.7.2001", "RTX 3050")
+        typed = play + "//"                                               # ukośnik dopisuje Tab w Git Bashu; na Linuksie szkodził dopiero podwójny
         for tool in REPORTS.keys() - {"session_perf.py"}:                         # tam wiersze zaczynają się od osoby
             with self.subTest(tool):
-                self.assertEqual(self.count(tool, "--dir", play), 2)
-        text = self.run_tool("session_perf.py", "--dir", play).stdout
+                self.assertEqual(self.count(tool, "--dir", typed), 2)
+        text = self.run_tool("session_perf.py", "--dir", typed).stdout
         self.assertEqual(re.findall(r"^(P\d/\S+) (?:GTX|RTX) \d+: LOW", text, re.M), ["P1/2027-01-10_18-00-00", "P2/2027-01-10_18-00-00"])
         self.assertEqual(re.findall(r"^(P\d/\S+) +1\.7\.2001 +z1_b1", text, re.M), ["P1/2027-01-10_18-00-00", "P2/2027-01-10_18-00-00"])
         self.assertEqual(session_dirs.logs([play])[0], os.path.join(play, "P1", "sessions", "2027-01-10_18-00-00.jsonl"))
 
     def test_nothing(self):
         play = os.path.join(self.env["APPDATA"], "playtest")
-        os.makedirs(play)
-        open(os.path.join(play, "DeadAir87_report_2027-01-10_18-20-00.zip"), "wb").close()
+        os.makedirs(os.path.join(play, "P1"))
+        open(os.path.join(play, "P1", "DeadAir87_report_2027-01-10_18-20-00.zip"), "wb").close()
         for tool in REPORTS:
             for folder, zipped in ((play, True), (play + "2", False)):            # nierozpakowana paczka; folder, którego nie ma
                 with self.subTest(tool, folder=folder):

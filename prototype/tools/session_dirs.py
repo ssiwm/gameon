@@ -20,8 +20,8 @@ def default_dirs():
 
 
 def add_dir(parser):
-    """Opcja `--dir KATALOG`; `args.dir` to zawsze lista katalogów."""
-    parser.add_argument("--dir", type=lambda d: [d], default=default_dirs(), help="katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry)")
+    """Opcja `--dir KATALOG`; `args.dir` to zawsze lista katalogów, bez ukośnika na końcu (dopisuje go Tab w Git Bashu, a `label` go nie zna)."""
+    parser.add_argument("--dir", type=lambda d: [os.path.normpath(d)], default=default_dirs(), help="katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry)")
 
 
 def names(dirs):

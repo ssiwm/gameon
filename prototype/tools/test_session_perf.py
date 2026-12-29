@@ -14,14 +14,14 @@ import session_perf as sp
 HP = "Invalid access to property or key 'hp' on a base object of type 'Nil'."
 
 
-def report(rows, causes=False):
-    """Tekst obu sekcji dla dziennika z takimi zdarzeniami."""
+def report(rows, causes=False, name=""):
+    """Tekst obu sekcji dla dziennika z takimi zdarzeniami; `name`: jak nazywa go raport."""
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "2027-01-10_18-00-00.jsonl")
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(json.dumps(r) for r in [{"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, *rows]) + "\n{\"t\":1.0,\"ev\":\"fre")
         watch = []
-        system, maps = sp.read_session(path, [], watch)
+        system, maps = sp.read_session(path, [], watch, name=name)
     assert system["build"] == "1.7.2000+abc"
     known = any("max_t" in r for group in maps.values() for r in group)
     out = io.StringIO()
@@ -88,6 +88,8 @@ class Trouble(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("wspólny", text)
         self.assertIn("crash_x.log (wspólny z drugą grą)", report([dict(crash, shared=True)]))
+        for log, name in ((crash["log"], "P2/2027-01-09_10-00-00.jsonl "), ("", "P2/(dziennik nieznany) ")):      # drugi: gra padła na pierwszym obrazie
+            self.assertIn(name, line(report([dict(crash, log=log)], name="P2/2027-01-10_18-00-00"), "awaria"))
 
 
 class DebugJournals(unittest.TestCase):

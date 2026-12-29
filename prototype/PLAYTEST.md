@@ -52,7 +52,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       Każda osoba dostaje podfolder, np. `playtesty\sesja1\P2\`. Wrzuć do niego jej katalog `sessions` albo **rozpakowany** ZIP z ZGŁOŚ PROBLEM
       (ma tylko 5 najnowszych dzienników i te z awarii). `KATALOG` w poleceniach niżej to folder jednej sesji albo `playtesty` z wszystkimi:
       raporty czytają podfoldery, a gdy ktoś przysłał i katalog, i ZIP, ten sam dziennik liczą raz. W raporcie płynności i w sekcji o celności
-      przed nazwą dziennika stoi podfolder, więc widać, czyj to komputer.
+      przed nazwą dziennika stoi podfolder, więc widać, czyj to komputer. W katalogu i w ZIP-ie są też dzienniki z wcześniejszych dni, dlatego
+      polecenia mają `--since` z dniem sesji (przy kilku sesjach: z dniem pierwszej).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
@@ -149,7 +150,7 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
       Opcje zasilania, czasem pod „Pokaż plany dodatkowe”), a gdy go nie ma — Ustawienia → System → Zasilanie → Tryb zasilania →
       „Najlepsza wydajność” (tego trybu nie mierzyliśmy). Zapisz w karcie sesji plan albo tryb każdego komputera.
       Ustawienie w grze sprawdziliśmy na jednym komputerze, dlatego plan Windows zostaje w instrukcji.
-- [ ] Po sesji `python tools/session_perf.py --dir KATALOG --last 0` (`--last 0`, bo sam z siebie bierze tylko 10 najnowszych dzienników, a każde
+- [ ] Po sesji `python tools/session_perf.py --dir KATALOG --since RRRR-MM-DD --last 0` (`--last 0`, bo sam z siebie bierze tylko 10 najnowszych dzienników, a każde
       uruchomienie gry to osobny plik): kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
       szybkości (0% — ustawienie wyłączone albo gra w tle). Do odbioru `GATE0_PLAN.md` §2 licz sesje z wątkiem albo na planie
       „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą. Dzienniki z paczki debug raport
@@ -196,8 +197,8 @@ Demo idzie na Steam Next Fest 14–21 czerwca 2027. Terminy: `STEAM_RELEASE.md`,
 
 Wypełnij tabelę w GDD §23.3 (data, osoby, moment nudy, moment strachu, wniosek → zmiana) i dopiero wtedy zaplanuj kolejne prace.
 Do wniosków dołącz liczby z dziennika sesji: trafienia Stalkera w ludzi na misję, źródła upadków, czas faz, użycia Q, udział broni
-w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --gate0 --by-map` (z `prototype/`, katalog
-z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2; dzienniki z paczki debug pomija i pisze, ile ich było. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
+w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --since RRRR-MM-DD --gate0 --by-map` (z `prototype/`,
+katalog z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2; dzienniki z paczki debug pomija i pisze, ile ich było. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
 
 ## Karta obserwacji U3–U6 od 1.7.885
 

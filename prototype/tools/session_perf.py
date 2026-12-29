@@ -182,7 +182,8 @@ def print_trouble(watch):
         return
     print("\nAwarie i błędy")
     for r in crashes:
-        print("  awaria  %-19s build %s, mapa %s %s, po %s s, %s, log %s%s" % (r.get("log") or "(dziennik nieznany)", r.get("build") or "?", r.get("map") or "?",
+        name = "/".join([*r["journal"].split("/")[:-1], r.get("log") or "(dziennik nieznany)"])       # osoba z dziennika, który awarię zgłosił
+        print("  awaria  %-19s build %s, mapa %s %s, po %s s, %s, log %s%s" % (name, r.get("build") or "?", r.get("map") or "?",
               r.get("phase") or "", r.get("up", "?"), r.get("how", "?"), r.get("engine_log", "brak"), " (wspólny z drugą grą)" if r.get("shared") else ""))
     for r in sorted(errors.values(), key=lambda r: -r.get("n", 0)):
         where = "%s:%s %s" % (r["file"].replace("res://", ""), r.get("line", "?"), r.get("func", "")) if r.get("file") else ""
