@@ -31,7 +31,7 @@ oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
-  --dir          katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
+  --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build        tylko buildy zaczynające się od tego tekstu
   --since        tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --difficulty   EASY / NORMAL / HARD
@@ -39,12 +39,13 @@ Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--buil
   --json PLIK    zapisz raport także jako JSON
 """
 import argparse
-import glob
 import json
 import os
 import statistics
 import sys
 from collections import Counter, defaultdict
+
+import session_dirs
 
 CAMPAIGN = ["z1_m1", "z1_m2", "z1_m3", "z1_b1"]          # level.gd CAMPAIGN
 WRECK_EVENTS = ("break", "crate", "lamp", "window", "barricade", "support", "cave", "dig_find", "dig_fall")   # DESTRUCTION_PLAN.md, dziennik sesji
@@ -65,11 +66,6 @@ def build_version(build):
 LEVEL_STEPS = (50, 100)                                    # profile.gd STEP_BASE, STEP_PER_LEVEL
 
 
-def default_dir():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
-
-
 def xp_for_level(n):
     return sum(LEVEL_STEPS[0] + LEVEL_STEPS[1] * k for k in range(1, n))
 
@@ -81,7 +77,7 @@ def med(values):
 def load(args):
     """Pliki → lista sesji: {file, attempts: [...], buys: [...]} w kolejności zapisu."""
     sessions = []
-    for path in sorted(glob.glob(os.path.join(args.dir, "*.jsonl"))):
+    for path in session_dirs.logs(args.dir):
         name = os.path.basename(path)
         if args.since and name[:10] < args.since:
             continue
@@ -704,7 +700,7 @@ def print_destruction(d):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dir", default=default_dir())
+    session_dirs.add_dir(ap)
     ap.add_argument("--build", default="")
     ap.add_argument("--since", default="")
     ap.add_argument("--difficulty", default="")
@@ -715,8 +711,8 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    if not os.path.isdir(args.dir):
-        print("Brak katalogu z dziennikami: %s" % args.dir, file=sys.stderr)
+    if not any(os.path.isdir(d) for d in args.dir):
+        print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
         return 1
     rep = report(load(args))
     print_report(rep)

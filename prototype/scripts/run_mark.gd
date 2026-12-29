@@ -78,7 +78,7 @@ static func _collect(dir: String) -> Array[Dictionary]:
 		if not (f.begins_with("run_") and f.ends_with(".json")):
 			continue
 		var pid := f.trim_prefix("run_").trim_suffix(".json").to_int()
-		if _alive(pid):
+		if alive(pid):
 			continue
 		var base := "crash_%s_%d" % [Time.get_datetime_string_from_system().replace("T", "_").replace(":", "-"), pid]
 		var json := "%s/%s.json" % [dir, base]
@@ -96,7 +96,7 @@ static func _collect(dir: String) -> Array[Dictionary]:
 ## Linux: czy pod numerem `pid` działa gra, czyli ten sam plik programu. Nazwa pliku, nie cała ścieżka: gracz może mieć dwie kopie gry na jednym
 ## katalogu zapisu. Własny numer w cudzym znaczniku zostaje po poprzednim uruchomieniu (kontenery numerują procesy od nowa).
 ## Windows: zawsze false — rozstrzyga blokada pliku.
-static func _alive(pid: int) -> bool:
+static func alive(pid: int) -> bool:
 	if OS.get_name() == "Windows" or pid == OS.get_process_id():
 		return false
 	var me := _exe_of("self")

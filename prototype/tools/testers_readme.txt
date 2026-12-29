@@ -59,7 +59,7 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
 - Gra zawiesiła się albo sama się zamknęła? Uruchom ją jeszcze raz i zrób plik tak samo. Będzie w nim ślad
   po tej awarii.
 - Gra w ogóle się nie uruchamia? Wyślij foldery „sessions" i „logs" z miejsca
-  %APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\
+  %APPDATA%\DeadAir87\
   (wklej tę ścieżkę w pasek adresu Eksploratora). W tych plikach może być nazwa użytkownika Windows.
 - Plan albo tryb zasilania Windows, na którym grałeś, i czy laptop był podłączony do zasilacza.
 - Opis błędu: co robiłeś, co się stało, ilu było graczy i kto był hostem.

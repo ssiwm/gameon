@@ -111,6 +111,11 @@ static func exists(path: String) -> bool:
 static func locked(path: String) -> bool:
 	return _open(ConfigFile.new(), path) == _LOCKED
 
+## Plik albo jego kopia jest, ale w żadnym nie ma czego odczytać. Samo pytanie: gracz nie dostaje o tym zdania w `notice`.
+static func broken(path: String) -> bool:
+	var got := [_parse(ConfigFile.new(), path), _parse(ConfigFile.new(), path + BAK)]
+	return got.has(_BROKEN) and not got.has(_GOOD) and got[0] != _LOCKED
+
 ## Czy zapis `path` czeka w pamięci. Plik zmieniony albo założony od nieudanej próby zapisało drugie okno gry na tym samym profilu: jego wersja
 ## jest nowsza i zostaje, zaległa przepada. Kto trzyma swój stan w pamięci (profil), zapisze go potem jeszcze raz sam.
 static func waiting(path: String) -> bool:
@@ -182,6 +187,21 @@ static func erase_all(paths: Array) -> bool:
 ## Zmiana nazwy pliku albo folderu, która czeka na jego zwolnienie.
 static func move(from: String, to: String) -> bool:
 	return _rename(from, to, MOVE_TRIES)
+
+## Kopia pliku z kontrolą długości: na pełnym dysku końcówka przepada dopiero przy zamykaniu pliku, a `copy_absolute` oddaje wtedy OK.
+static func copy(from: String, to: String) -> bool:
+	return DirAccess.copy_absolute(from, to) == OK and FileAccess.get_size(to) == FileAccess.get_size(from)
+
+## Kasuje folder z całą zawartością. Bez cofania: folder, który ma zniknąć cały albo wcale, najpierw zmienia nazwę (`move`).
+static func remove_tree(path: String) -> void:
+	var d := DirAccess.open(path)
+	if d == null:
+		return
+	for f in d.get_files():
+		d.remove(f)
+	for sub in d.get_directories():
+		remove_tree(path.path_join(sub))
+	DirAccess.remove_absolute(path.trim_suffix("/"))
 
 ## Zdanie dla gracza o najpoważniejszym kłopocie z zapisem od startu gry ("" = wszystko w porządku). Po angielsku — pokazujący woła `tr()`.
 static func notice() -> String:

@@ -9,8 +9,9 @@ cd "$(dirname "$0")/.."
 OUT="${1:?katalog na zrzuty}"
 PRE="${2:-dig}"
 shift 2 2>/dev/null || shift $#
-if ! grep -q "custom_user_dir" override.cfg 2>/dev/null; then
-  echo "Brak prototype/override.cfg z config/use_custom_user_dir — gra w oknie zapisałaby prawdziwy profil." >&2
+# sam własny folder nic nie znaczy: ma go też prawdziwy profil (project.godot, scripts/user_dir.gd)
+if ! grep "custom_user_dir_name" override.cfg 2>/dev/null | grep -qvi '"DeadAir87"'; then
+  echo "Brak prototype/override.cfg z osobnym config/custom_user_dir_name — gra w oknie zapisałaby prawdziwy profil." >&2
   exit 2
 fi
 mkdir -p "$OUT"

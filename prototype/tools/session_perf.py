@@ -22,27 +22,24 @@ przydaje się po pomiarze w oknie uruchomionym ze skryptu, które zwykle nie jes
 i `error` ze wszystkich wybranych plików; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie miejsce w silniku.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse] [--causes]
-  --dir     katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
+  --dir     katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build   tylko buildy zaczynające się od tego tekstu
   --since   tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --last    tylko N najnowszych plików (domyślnie 10; 0 = wszystkie)
 """
 import argparse
-import glob
 import json
 import os
 import statistics
 import sys
+
+import session_dirs
 
 SAMPLE_S = 10.0
 SMOOTH_P95_MS = 18.5    # 60 Hz z zapasem na pojedyncze nierówne klatki
 SLOW_FPS = 45.0
 MOUSE_MOVING = 5        # zdarzeń/s: poniżej tego próbka liczy się jako „bez ruchu myszy”
 LONGEST = 10            # tyle najdłuższych przestojów z opisem
-
-
-def default_dir():
-    return os.path.join(os.environ.get("APPDATA", ""), "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
 
 
 def read_session(path, loads=None, watch=None):
@@ -218,7 +215,7 @@ def summarize(rows):
 
 def main():
     ap = argparse.ArgumentParser(description="Raport płynności z dziennika sesji")
-    ap.add_argument("--dir", default=default_dir())
+    session_dirs.add_dir(ap)
     ap.add_argument("--build", default="")
     ap.add_argument("--since", default="")
     ap.add_argument("--last", type=int, default=10)
@@ -228,7 +225,7 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
-    files = sorted(glob.glob(os.path.join(args.dir, "*.jsonl")))
+    files = session_dirs.logs(args.dir)
     if args.since:
         files = [p for p in files if os.path.basename(p)[:10] >= args.since]
     if args.last > 0:
@@ -265,7 +262,7 @@ def main():
                     num(s["v3d"], "%.1f"), num(s["rcpu"], "%.1f"), num(s["proc"], "%.1f"), num(s["phys"], "%.1f"), num(s["steps"], "%.2f"), num(s["mouse"], "%.0f"), num(s["awake"], "%.1f"), num(s["onscreen"], "%.1f"), num(s["spin"], "%.0f%%"), s["verdict"]))
                 shown += 1
     if shown == 0:
-        print("brak próbek perf w %s" % args.dir)
+        print("brak próbek perf w %s" % session_dirs.names(args.dir))
     print_loads(loads)
     print_freezes(watch, known, args.causes)
     print_trouble(watch)

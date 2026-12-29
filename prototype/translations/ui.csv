@@ -2604,6 +2604,7 @@
 "Progress can't be saved — check the disk","Nie można zapisać postępu — sprawdź dysk"
 "Save file damaged — part of progress lost","Zapis uszkodzony — część postępu przepadła"
 "Save file damaged — backup restored","Zapis uszkodzony — wczytano kopię zapasową"
+"Your old saves couldn't be copied. Restart the game to try again","Stare zapisy się nie skopiowały. Uruchom grę ponownie"
 "The game didn't close properly. See SETTINGS → REPORT A PROBLEM","Gra zamknęła się awaryjnie. USTAWIENIA → ZGŁOŚ PROBLEM"
 "FACE","TWARZ"
 "FAIR","JASNA"

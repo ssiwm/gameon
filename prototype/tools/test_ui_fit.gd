@@ -8,6 +8,7 @@ extends RefCounted
 const PauseMenu := preload("res://scripts/pause_menu.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
 const RunMark := preload("res://scripts/run_mark.gd")
+const UserDir := preload("res://scripts/user_dir.gd")
 const ReportButton := preload("res://scripts/report_button.gd")
 const Tapes := preload("res://scripts/tapes.gd")
 const OperatorsScreen := preload("res://scripts/operators_screen.gd")
@@ -460,22 +461,30 @@ func _report_checks(pm: Control, loc: String, tree: SceneTree) -> void:
 		print("[UI-FIT] PASS  %s zgłoszenie problemu: przycisk i podpis (przed, gotowe, błąd) w kolumnie nawigacji, fokus dochodzi" % loc)
 
 
-## Zdanie po awarii poprzedniego uruchomienia (run_mark.gd) mieści się w stopce menu głównego w całości i gaśnie po spakowaniu zgłoszenia.
-func _crash_note_check(m: Control, tag: String, tree: SceneTree) -> void:
+## Zdania w stopce menu głównego mieszczą się w całości: po awarii poprzedniego uruchomienia (run_mark.gd; gaśnie po spakowaniu zgłoszenia) i o starych
+## zapisach, które nie doszły (user_dir.gd; ważniejsze, więc zajmuje jego miejsce).
+func _footer_note_checks(m: Control, tag: String, tree: SceneTree) -> void:
 	RunMark.crashed = true
-	for _f in 3:
-		await tree.process_frame
-	var q: Label = m._quote
-	var need := q.get_theme_font("font").get_string_size(q.text, HORIZONTAL_ALIGNMENT_LEFT, -1, q.get_theme_font_size("font_size")).x
-	if q.text != TranslationServer.translate(RunMark.notice()) or q.modulate.a < 1.0:
-		_fail("%s menu główne: stopka po awarii pokazuje „%s” (%.1f)" % [tag, q.text, q.modulate.a])
-	elif need > q.size.x:
-		_fail("%s menu główne: zdanie po awarii ma %.0f px, stopka %.0f px" % [tag, need, q.size.x])
+	await _footer_note(m, RunMark.notice(), "%s menu główne, stopka po awarii" % tag, tree)
+	UserDir.missing.assign(["settings.cfg"])
+	m._show_note()
+	await _footer_note(m, UserDir.notice(), "%s menu główne, stopka bez starych zapisów" % tag, tree)
+	UserDir.missing.clear()
 	RunMark.crashed = false
 	for _f in 2:
 		await tree.process_frame
 	if m._save_note != "" or not m._ticker.visible:
 		_fail("%s menu główne: zdanie po awarii zostaje po spakowaniu zgłoszenia" % tag)
+
+func _footer_note(m: Control, want: String, tag: String, tree: SceneTree) -> void:
+	for _f in 3:
+		await tree.process_frame
+	var q: Label = m._quote
+	var need := q.get_theme_font("font").get_string_size(q.text, HORIZONTAL_ALIGNMENT_LEFT, -1, q.get_theme_font_size("font_size")).x
+	if want == "" or q.text != TranslationServer.translate(want) or q.modulate.a < 1.0:
+		_fail("%s: pokazuje „%s” (%.1f)" % [tag, q.text, q.modulate.a])
+	elif need > q.size.x:
+		_fail("%s: zdanie ma %.0f px, miejsca jest %.0f px" % [tag, need, q.size.x])
 
 
 ## Menu główne (MAIN_MENU_PLAN.md §7) po angielsku i po polsku w 1280×720, 1920×1080, 2560×1440 i 1280×800 (SubViewport w tym
@@ -504,7 +513,7 @@ func _main_menu_checks(host: Node) -> void:
 				await tree.process_frame
 				_menu_clipped(m, "%s, fokus %s" % [tag, _menu_name(n)])
 			_menu_bounds(m, tag, Rect2(Vector2.ZERO, Vector2(sz)))
-			await _crash_note_check(m, tag, tree)
+			await _footer_note_checks(m, tag, tree)
 			if sz == MENU_SIZES[0]:
 				m.focus_first()
 				await tree.process_frame

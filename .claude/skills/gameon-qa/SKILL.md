@@ -30,7 +30,7 @@ W logu nie może być `SCRIPT ERROR`, `Parse Error`, `ERROR:` ani `Leaked instan
 
 ## 2. Bezpieczne uruchamianie z oknem (`override.cfg` QA)
 
-**Każde uruchomienie bez `--headless`** (`tools/shot_*.gd`, `--shot=`, `--ekeyshots=`, `--notifyshots=`, `workbench_qa.gd`, `shutdown_render_qa.gd`) wczytuje i zapisuje `settings.cfg` / profil gracza!
+**Każde uruchomienie bez `--headless`** (`tools/shot_*.gd`, `--shot=`, `--ekeyshots=`, `--notifyshots=`, `workbench_qa.gd`, `shutdown_render_qa.gd`) wczytuje i zapisuje `settings.cfg` / profil gracza! Prawdziwy profil leży w `%APPDATA%\DeadAir87` (Linux: `~/.local/share/DeadAir87`), a pierwszy start w oknie kopiuje tam jeszcze zapisy starszych wersji gry (`user_dir.gd`).
 
 1. **Przed uruchomieniem** utwórz tymczasowy `prototype/override.cfg`:
    ```ini
@@ -38,9 +38,13 @@ W logu nie może być `SCRIPT ERROR`, `Parse Error`, `ERROR:` ani `Leaked instan
    config/use_custom_user_dir=true
    config/custom_user_dir_name="DeadAir87_QA"
    ```
+   Nazwa musi być **inna niż `DeadAir87`**. Własny folder ma teraz także zwykła gra (`project.godot`), więc ani samo
+   `use_custom_user_dir=true`, ani kopia projektu z inną `config/name` nie chroni profilu. Skrypt, który tego pilnuje, pyta `UserDir.is_home()`.
 2. **Uruchamiaj zrzuty sekwencyjnie** (równoległe instancje na tym samym katalogu użytkownika powodują pojawienie się ekranu kalibracji jasności zamiast sceny).
 3. Jeśli testujesz pod xvfb / bez GPU, dodaj `--rendering-driver opengl3`.
 4. **Po zakończeniu usuń `prototype/override.cfg`** — nie jest w `.gitignore` i nie wolno go commitować!
+
+Edytor i `--import` pomijają `override.cfg`: zapisów nie czytają, ale zakładają w prawdziwym folderze pusty `objectdb_snapshots/`. Próba prawdziwego startu (bez `override.cfg`) tylko z podmienionym `APPDATA` (Linux: `XDG_DATA_HOME`), bo ta zmienna przenosi cały `user://` razem ze starym folderem gry; najpierw sprawdź to skryptem `-s` z `print(OS.get_user_data_dir())`.
 
 ## 3. Raport FUN i Gate 0
 

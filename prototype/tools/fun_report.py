@@ -23,24 +23,21 @@ GATE0_PLAN.md E0 (od 1.7.812):
 
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
                                                   [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
+  --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --split        pierwszy build grupy „po” (porównanie numerów wersji, część po „+” pomijana)
   --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia)
 """
 import argparse
-import glob
 import json
 import os
 import statistics
 import sys
 from collections import Counter, defaultdict
 
+import session_dirs
+
 BANDS = [("<40", 0, 40), ("40-59", 40, 60), ("60-79", 60, 80), ("80-99", 80, 100), ("100", 100, 101)]
 POS_EVERY = 3.0                                           # session_log.gd POS_EVERY
-
-
-def default_dir():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
 
 
 def ver(build):
@@ -62,7 +59,7 @@ def rate(n, d):
 def load(args):
     """Pliki → lista sesji: {file, attempts: [{start, end, events: [...]}]}; zdarzenia między mission_start a mission_end należą do próby."""
     sessions = []
-    for path in sorted(glob.glob(os.path.join(args.dir, "*.jsonl"))):
+    for path in session_dirs.logs(args.dir):
         name = os.path.basename(path)
         if args.since and name[:10] < args.since:
             continue
@@ -555,7 +552,7 @@ def print_report(rep):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dir", default=default_dir())
+    session_dirs.add_dir(ap)
     ap.add_argument("--split", default="1.7.401")
     ap.add_argument("--since", default="")
     ap.add_argument("--difficulty", default="")
@@ -569,8 +566,8 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    if not os.path.isdir(args.dir):
-        print("Brak katalogu z dziennikami: %s" % args.dir, file=sys.stderr)
+    if not any(os.path.isdir(d) for d in args.dir):
+        print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
         return 1
     sessions = load(args)
     split = ver(args.split)

@@ -7,6 +7,8 @@ extends Node
 ## Kolejność i aktywna postać w `index.cfg`. Pierwszy na liście autoloadów: Settings, Scrap, Profile i Difficulty biorą ścieżki z `file()`.
 ## `<id>` to losowy hex, nie kryptonim — zmiana nazwy nie przenosi folderu.
 ##
+## Zanim cokolwiek przeczyta, `_ready` sprowadza zapisy ze starego folderu gry (user_dir.gd): reszta autoloadów czyta pliki dopiero po nim.
+##
 ## Migracja (D6): zapis sprzed 1.7.426 — `user://profile.cfg`, `user://progress.cfg` i klucze gracza w `user://settings.cfg` — przechodzi do
 ## postaci nr 1 (z `needs_name`, kreator kryptonimu to etap E3); oryginały zostają w `user://backup_characters_migration/`. Świeża instalacja
 ## też dostaje postać nr 1. Testy headless nie dotykają zapisu (`persist`); test magazynu: tools/test_characters.gd (osobny katalog `use_root`).
@@ -17,6 +19,7 @@ extends Node
 signal changed                        ## inna aktywna postać albo zmiana listy / kryptonimu (menu odświeża kartę i panel)
 
 const SaveFile := preload("res://scripts/save_file.gd")
+const UserDir := preload("res://scripts/user_dir.gd")
 
 const ROOT := "user://characters/"
 const LEGACY_DIR := "user://"
@@ -32,6 +35,8 @@ const TRASH_KEEP := 3
 const RESTORE_PREFIX := "_restore_"   ## foldery tymczasowe `_restore_<id>`, `_restore_<id>_old` — istnieją tylko w trakcie undo() i _rm_character()
 ## Klucze gracza przeniesione z settings.cfg do player.cfg postaci (D5): [sekcja, klucz].
 const PLAYER_KEYS := [["game", "seen_tips"], ["game", "difficulty"], ["shift", "best_cleared"], ["shift", "best_time"], ["range", "board"]]
+## Klucze, które mają wartość także u postaci, którą nikt nie grał: wersja zapisu, obejrzane rzeczy i porady, trudność wybrana w menu.
+const IDLE_KEYS := ["fits_version", "seen", "seen_tips", "difficulty"]
 
 var persist := DisplayServer.get_name() != "headless"      ## testy headless nie ruszają prawdziwego zapisu
 var root := ROOT
@@ -51,7 +56,9 @@ func _ready() -> void:
 		if a.begins_with("--callsign="):
 			_override_name = a.substr("--callsign=".length())
 	if persist:
+		UserDir.begin()                               # zapisy ze starego folderu gry muszą być na miejscu, zanim ktokolwiek je przeczyta
 		ensure_ready()
+		UserDir.finish()
 
 func _process(_delta: float) -> void:
 	SaveFile.tick()
@@ -74,7 +81,9 @@ func ensure_ready(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> void:
 		migrate_legacy(legacy_dir, backup_dir)
 	if not _order.has(active_id):
 		active_id = String(_order[0])
-		_save_index()
+		# postać, która dojdzie ze starego folderu gry dopiero przy następnym starcie, ma na zapisanej liście swoje miejsce i dalej jest tam aktywna
+		if UserDir.missing.is_empty():
+			_save_index()
 	_set_meta(active_id, "last_played", int(Time.get_unix_time_from_system()))
 	active_name = String(meta(active_id)["name"])
 	_start_ms = Time.get_ticks_msec()
@@ -85,14 +94,14 @@ func ensure_ready(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> void:
 ## oryginał najpierw kopiuje do `backup_dir`. Zwraca id nowej postaci.
 ## Kolejność na dysku: pliki postaci, jej meta, lista, a na końcu znikają oryginały. Nieudany zapis zatrzymuje wszystko, co po nim: ta sesja gra
 ## na postępie z pamięci (save_file.gd), a jeśli do wyjścia nic nie wejdzie, następne uruchomienie przeniesie oryginały jeszcze raz.
-## Oryginał, którego nie da się otworzyć, wyglądałby na pusty, więc cała migracja czeka wtedy do następnego startu (`_legacy_waits`), a ta sesja gra
-## pustą postacią.
+## Oryginał, którego nie da się otworzyć albo który nie przyszedł jeszcze ze starego folderu gry (user_dir.gd), wyglądałby na pusty, więc cała migracja
+## czeka wtedy do następnego startu (`_legacy_waits`), a ta sesja gra pustą postacią.
 func migrate_legacy(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> String:
 	legacy_dir = legacy_dir.trim_suffix("/") + "/"
 	backup_dir = backup_dir.trim_suffix("/") + "/"
-	var shut := (LEGACY_FILES + ["settings.cfg"]).filter(func(f: String) -> bool: return SaveFile.locked(legacy_dir + f))
+	var shut := (LEGACY_FILES + ["settings.cfg"]).filter(func(f: String) -> bool: return UserDir.missing.has(f) or SaveFile.locked(legacy_dir + f))
 	if not shut.is_empty():
-		print("[CHARS] migracja odłożona do następnego startu, inny program trzyma: %s" % ", ".join(shut))
+		print("[CHARS] migracja odłożona do następnego startu, nie da się odczytać: %s" % ", ".join(shut))
 		return create("", true) if _order.is_empty() else ""
 	_drop_blank()                         # postać z odłożonej migracji, której gracz nie zdążył nazwać
 	var id := _new_id()
@@ -103,7 +112,7 @@ func migrate_legacy(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> Strin
 		if not FileAccess.file_exists(src):
 			continue
 		DirAccess.make_dir_recursive_absolute(backup_dir)
-		if _copy_file(src, backup_dir + f):
+		if SaveFile.copy(src, backup_dir + f):
 			done.append(src)
 		var cf := ConfigFile.new()
 		SaveFile.read(cf, src)
@@ -119,7 +128,7 @@ func migrate_legacy(legacy_dir := LEGACY_DIR, backup_dir := BACKUP_DIR) -> Strin
 	var keys := not player.get_sections().is_empty()
 	if keys:
 		DirAccess.make_dir_recursive_absolute(backup_dir)
-		_copy_file(legacy_dir + "settings.cfg", backup_dir + "settings.cfg")
+		SaveFile.copy(legacy_dir + "settings.cfg", backup_dir + "settings.cfg")
 		SaveFile.write(player, dir_of(id) + "player.cfg")
 		files.append(dir_of(id) + "player.cfg")
 	active_id = id
@@ -374,19 +383,19 @@ func undo() -> bool:
 	var dir := dir_of(id).trim_suffix("/")
 	var staged := root + RESTORE_PREFIX + id
 	var aside := root + RESTORE_PREFIX + id + "_old"
-	_rm_tree(staged)
-	_rm_tree(aside)
+	SaveFile.remove_tree(staged)
+	SaveFile.remove_tree(aside)
 	if not _copy_tree(copy, staged):
-		_rm_tree(staged)
+		SaveFile.remove_tree(staged)
 		return false
 	if DirAccess.dir_exists_absolute(dir) and DirAccess.rename_absolute(dir, aside) != OK:
-		_rm_tree(staged)
+		SaveFile.remove_tree(staged)
 		return false
 	if DirAccess.rename_absolute(staged, dir) != OK:
 		DirAccess.rename_absolute(aside, dir)            # przywrócona kopia nie weszła — bieżący folder wraca na miejsce
-		_rm_tree(staged)
+		SaveFile.remove_tree(staged)
 		return false
-	_rm_tree(aside)
+	SaveFile.remove_tree(aside)
 	SaveFile.forget(dir_of(id))
 	if not _order.has(id):
 		_drop_blank()                                    # pusta postać utworzona po usunięciu ostatniej znika razem z cofnięciem
@@ -412,7 +421,7 @@ func _backup(op: String, id: String) -> Dictionary:
 		_save_profile()
 	var copy := root + TRASH + "%s_%d_%s/" % [id, int(Time.get_unix_time_from_system()), op]
 	if not SaveFile.flush(dir_of(id)) or not DirAccess.dir_exists_absolute(dir_of(id)) or not _copy_tree(dir_of(id), copy):
-		_rm_tree(copy)
+		SaveFile.remove_tree(copy)
 		return {}
 	return {"op": op, "id": id, "copy": copy, "index": _order.find(id), "was_active": id == active_id, "name": String(meta(id)["name"])}
 
@@ -426,7 +435,7 @@ func _set_undo(copy: Dictionary) -> void:
 	dirs.sort_custom(func(a: String, b: String) -> bool: return int(a.split("_")[1]) > int(b.split("_")[1]) if a.split("_").size() > 2 and b.split("_").size() > 2 else a > b)
 	for i in range(TRASH_KEEP, dirs.size()):
 		if root + TRASH + String(dirs[i]) + "/" != String(copy["copy"]):
-			_rm_tree(root + TRASH + String(dirs[i]))
+			SaveFile.remove_tree(root + TRASH + String(dirs[i]))
 
 func _after_change(id: String) -> void:
 	if id == active_id:
@@ -443,14 +452,10 @@ static func _copy_tree(src: String, dst: String) -> bool:
 		return false
 	var ok := true
 	for f in d.get_files():
-		ok = _copy_file(src.path_join(f), dst.path_join(f)) and ok
+		ok = SaveFile.copy(src.path_join(f), dst.path_join(f)) and ok
 	for sub in d.get_directories():
 		ok = _copy_tree(src.path_join(sub), dst.path_join(sub)) and ok
 	return ok
-
-## Kopia pliku z kontrolą długości: na pełnym dysku końcówka przepada dopiero przy zamykaniu pliku, a `copy_absolute` oddaje wtedy OK.
-static func _copy_file(src: String, dst: String) -> bool:
-	return DirAccess.copy_absolute(src, dst) == OK and FileAccess.get_size(dst) == FileAccess.get_size(src)
 
 ## Kasuje folder postaci razem z zapisami, które jeszcze do niego nie weszły. false — któryś plik trzyma inny program i postać zostaje cała.
 ## Folder najpierw jednym ruchem zmienia nazwę: usuwanie po pliku, przerwane w połowie, zostawiałoby resztę postaci, a `_adopt_folders` wciągnąłby
@@ -458,28 +463,39 @@ static func _copy_file(src: String, dst: String) -> bool:
 func _rm_character(id: String) -> bool:
 	var dir := dir_of(id).trim_suffix("/")
 	var aside := root + RESTORE_PREFIX + id + "_old"
-	_rm_tree(aside)
+	SaveFile.remove_tree(aside)
 	if DirAccess.dir_exists_absolute(dir) and not SaveFile.move(dir, aside):
 		return false
 	SaveFile.forget(dir_of(id))
-	_rm_tree(aside)
+	SaveFile.remove_tree(aside)
 	return true
 
 ## Pusta postać, której gracz nie nazwał ani nią nie grał, ustępuje przywróconej: powstała tylko po to, żeby lista nie była pusta.
 func _drop_blank() -> void:
 	for id: String in _order.duplicate():
-		if bool(meta(id)["needs_name"]) and not SaveFile.exists(dir_of(id) + "profile.cfg") and _rm_character(id):
+		if bool(meta(id)["needs_name"]) and not _played(id) and _rm_character(id):
 			_order.erase(id)
 
-static func _rm_tree(path: String) -> void:
-	var d := DirAccess.open(path)
-	if d == null:
-		return
-	for f in d.get_files():
-		d.remove(f)
-	for sub in d.get_directories():
-		_rm_tree(path.path_join(sub))
-	DirAccess.remove_absolute(path.trim_suffix("/"))
+## Czy postać ma cokolwiek do stracenia. Sam plik profilu o tym nie mówi: gra zapisuje go przy wyjściu także wtedy, gdy gracz widział tylko menu.
+func _played(id: String) -> bool:
+	if SaveFile.exists(dir_of(id) + "progress.cfg"):
+		return true
+	for f: String in ["profile.cfg", "player.cfg"]:
+		var cf := ConfigFile.new()
+		var got := SaveFile.read(cf, dir_of(id) + f)
+		if got != SaveFile.LOADED and got != SaveFile.MISSING:
+			return true                         # nie wiadomo, co było w uszkodzonym pliku
+		for s in cf.get_sections():
+			for k in cf.get_section_keys(s):
+				if not k in IDLE_KEYS and not _is_nothing(cf.get_value(s, k)):
+					return true
+	return false
+
+## Zero, pusty tekst, pusta lista albo lista samych takich (nieobsadzone miejsca na perki).
+static func _is_nothing(v: Variant) -> bool:
+	if v is Array:
+		return v.all(_is_nothing)
+	return not v
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_PREDELETE:
@@ -513,7 +529,8 @@ func _load_index() -> void:
 	_adopt_folders()
 
 ## Foldery postaci spoza listy wracają na nią w kolejności założenia (do MAX), zamiast zniknąć z menu z całym postępem: lista przepadła (brak albo
-## uszkodzony `index.cfg`) albo nie weszła na dysk po założeniu postaci. Gdy przepadła cała, aktywna zostaje ostatnio grana.
+## uszkodzony `index.cfg`), nie weszła na dysk po założeniu postaci albo foldery doszły ze starego folderu gry dopiero teraz (user_dir.gd). Pusta postać
+## z sesji, która ich nie widziała, ustępuje im miejsca. Gdy lista przepadła cała, aktywna zostaje ostatnio grana.
 func _adopt_folders() -> void:
 	var d := DirAccess.open(root)
 	if d == null:
@@ -527,6 +544,8 @@ func _adopt_folders() -> void:
 		if String(cf.get_value("character", "id", sub)) == sub:                 # inne `id` ma kopia folderu zrobiona ręcznie
 			found.append(meta(sub))
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["created"]) < int(b["created"]) or (int(a["created"]) == int(b["created"]) and String(a["id"]) < String(b["id"])))
+	if not found.is_empty():
+		_drop_blank()
 	found = found.slice(0, maxi(0, MAX - _order.size()))
 	if found.is_empty():
 		return
