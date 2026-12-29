@@ -1224,11 +1224,12 @@ func _build_controls() -> void:
 	_controls_panel.resized.connect(_center_controls)
 	_controls_panel.minimum_size_changed.connect(func() -> void: _controls_panel.size.y = 0.0)
 	_refresh_controls()
-	var refresh_keys := func() -> void:
-		_refresh_gear_keys()
-		_refresh_controls()
-	InputSetup.device_changed.connect(func(_pad: bool) -> void: refresh_keys.call())
-	Settings.bindings_changed.connect(refresh_keys)
+	InputSetup.device_changed.connect(_refresh_keys.unbind(1))        # metoda, nie lambda: połączenie znika razem z HUD-em po powrocie do menu
+	Settings.bindings_changed.connect(_refresh_keys)
+
+func _refresh_keys() -> void:
+	_refresh_gear_keys()
+	_refresh_controls()
 
 func _center_controls() -> void:
 	_controls_panel.position = (size - _controls_panel.size) * 0.5

@@ -24,6 +24,17 @@ func _wait_reload(old: Node) -> void:
 			break
 	await process_frame
 
+## Ilu słuchaczy ma każdy sygnał, który przeżywa scenę (autoloady, okno, drzewo, sieć). Lambda bez `self` nie znika razem z węzłem, który ją podłączył:
+## po każdej sesji zostaje o jedną więcej i woła funkcje skasowanego ekranu.
+func _listeners() -> Dictionary:
+	var out := {}
+	for o: Object in [self, root, root.multiplayer] + root.get_children():
+		if o == _main():
+			continue
+		for s in o.get_signal_list():
+			out["%s.%s" % [o.get("name") if o is Node else o.get_class(), s.name]] = o.get_signal_connection_list(s.name).size()
+	return out
+
 func _run() -> void:
 	change_scene_to_file("res://scenes/main.tscn")
 	while _main() == null or not _main().is_node_ready():
@@ -81,6 +92,7 @@ func _run() -> void:
 	_main().host_game()
 	for i in 30:
 		await process_frame
+	var heard := _listeners()
 	_main()._sync_difficulty(own_level)
 	arsenal.reserve = empty.duplicate()
 	var slog: GDScript = load("res://scripts/session_log.gd")   # nie autoload, ale liczniki próby też ma statyczne
@@ -98,5 +110,9 @@ func _run() -> void:
 		await process_frame
 	_check("druga własna sesja zaczyna z pełną pulą naboi", arsenal.reserve == full)
 	_check("trudność wybrana przez hosta zostaje (%d)" % difficulty.level, difficulty.level == own_level)
+	var now := _listeners()
+	var left := now.keys().filter(func(s: String) -> bool: return now[s] != heard.get(s, 0))
+	_check("w drugiej sesji nikt z pierwszej nie słucha już sygnałów autoloadów %s" % ", ".join(left.map(func(s: String) -> String:
+		return "%s: %d zamiast %d" % [s, now[s], heard.get(s, 0)])), left.is_empty())
 	print("[SESSION-RESET] ==== %s ====" % ("PASS" if _fails == 0 else "FAIL (%d)" % _fails))
 	quit(0 if _fails == 0 else 1)
