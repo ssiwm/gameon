@@ -765,7 +765,10 @@ func _desc_bar_checks(pm: Control, loc: String, tree: SceneTree) -> void:
 func _first_run_checks(host: Node) -> void:
 	var tree := host.get_tree()
 	var before := _fails
-	var keep := [Settings.brightness_calibrated, Voice.asked, Voice.enabled, Voice.sens]
+	var keep := [Settings.brightness_calibrated, Voice.asked, Voice.enabled, Voice.sens, Settings.quality_idx, Settings.render_scale_idx, Settings.gfx_pick]
+	Settings.quality_idx = 1                                           # grafika dobrana do karty (gpu_probe.gd): najdłuższe zdanie w kroku 1
+	Settings.render_scale_idx = Settings.RENDER_SCALE_LIST.find(0.85)
+	Settings.gfx_pick = Settings.gfx_name()
 	for loc in LOCALES:
 		TranslationServer.set_locale(loc)
 		for sz in [MENU_SIZES[0], MENU_SIZES[3]]:
@@ -807,6 +810,9 @@ func _first_run_checks(host: Node) -> void:
 				var want_focus: Control = null
 				if variant == "access":
 					want_focus = fr._next
+					var card: String = {"en": "Graphics matched to your card: MEDIUM, render scale 85%.", "pl": "Grafika dobrana do twojej karty: ŚREDNIA, skala renderu 85%."}[loc]
+					if fr._card == null or not fr._card.is_visible_in_tree() or fr._card.text != card:
+						_fail("%s: brak zdania „%s”" % [tag, card])
 				elif variant == "bright":
 					want_focus = fr._bright._slider
 				if want_focus != null and not want_focus.has_focus():
@@ -839,15 +845,26 @@ func _first_run_checks(host: Node) -> void:
 	svp2.add_child(fr3)
 	await tree.process_frame
 	var veteran_ok: bool = fr3.steps == ["access"] and fr3._next.text == "FINISH" and not fr3._back.visible
+	TranslationServer.set_locale("pl")                                 # język zmieniony w tym samym kroku: złożone zdanie też
+	await tree.process_frame
+	var card_pl: bool = fr3._card.text.begins_with("Grafika dobrana")
+	TranslationServer.set_locale("en")
+	Settings.gfx_pick = ""                                             # grafika gracza albo stała reguła: bez zdania
+	var fr4: Control = FirstRun.new()
+	svp2.add_child(fr4)
+	var card_none: bool = fr4._card == null
 	svp2.queue_free()
 	await tree.process_frame
 	Settings.brightness_calibrated = bool(keep[0])
 	Voice.asked = bool(keep[1])
 	Voice.set_enabled(bool(keep[2]))
 	Voice.sens = int(keep[3])
-	if not (on_bright and next_ok and skip_ok and veteran_ok):
-		_fail("PRZYGOTOWANIE: krok jasności %s, DALEJ zapisuje kalibrację %s, POMIŃ %s, tylko krok 1 dla gracza po kalibracji %s" % [
-			str(on_bright), str(next_ok), str(skip_ok), str(veteran_ok)])
+	Settings.quality_idx = int(keep[4])
+	Settings.render_scale_idx = int(keep[5])
+	Settings.gfx_pick = String(keep[6])
+	if not (on_bright and next_ok and skip_ok and veteran_ok and card_pl and card_none):
+		_fail("PRZYGOTOWANIE: krok jasności %s, DALEJ zapisuje kalibrację %s, POMIŃ %s, tylko krok 1 dla gracza po kalibracji %s, zdanie o grafice po zmianie języka %s, bez doboru brak zdania %s" % [
+			str(on_bright), str(next_ok), str(skip_ok), str(veteran_ok), str(card_pl), str(card_none)])
 	if _fails == before:
 		print("[UI-FIT] PASS  PRZYGOTOWANIE (pierwszy start): EN/PL × 1280×720, 1280×800 — dostępność, jasność, mikrofon (pytanie i kalibracja) w desce, ≥ %d px, fokus; DALEJ / POMIŃ zapisują stan" % MENU_MIN_PX)
 

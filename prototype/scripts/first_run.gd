@@ -32,6 +32,7 @@ var _next: Button
 var _page: Control                   ## treść bieżącego kroku (przebudowywana przy zmianie kroku — teksty w wybranym języku)
 var _bright: Control
 var _mic: Control
+var _card: Label                     ## krok 1: grafika dobrana do karty
 var _done := false
 
 func _ready() -> void:
@@ -236,11 +237,26 @@ func _access_page() -> Control:
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 10
 	box.add_child(gap)
+	if Settings.gfx_pick != "" and Settings.gfx_pick == Settings.gfx_name():
+		_card = W.body(_card_note(), 15, UiTheme.TEXT)
+		_card.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		box.add_child(_card)
 	var d := W.body("Reduce effects turns off screen shake, flicker and storm flashes. Captions show important sounds as text. If you mix up some colors, set Color vision: game signals will be easier to tell apart. You can change everything later in Settings.", 15, UiTheme.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d.custom_minimum_size.x = DECK_W - 52.0
 	box.add_child(d)
 	return box
+
+## Co gra dobrała do karty graficznej (gpu_probe.gd). Gdzie to zmienić, mówi zdanie pod spodem.
+func _card_note() -> String:
+	var what := tr(Settings.QUALITY_NAMES[Settings.quality_idx])
+	if Settings.render_scale_idx > 0:
+		what = tr("%s, render scale %d%%") % [what, roundi(Settings.render_scale() * 100.0)]
+	return tr("Graphics matched to your card: %s.") % what
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_TRANSLATION_CHANGED and is_instance_valid(_card):
+		_card.text = _card_note()                     # język zmienia się w tym samym kroku, a złożony napis nie przetłumaczy się sam
 
 func _on_next() -> void:
 	Audio.play("ui_confirm", Audio.BUS_UI, -8.0)
