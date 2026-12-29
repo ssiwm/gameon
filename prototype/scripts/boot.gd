@@ -3,6 +3,10 @@ extends Control
 ## z ok. 290 skryptami wczytuje w tym czasie wątek. Do 1.7.1126 przez całe to wczytywanie (ok. 6 s) stała nieruchoma plansza silnika, a okno nie
 ## odpowiadało systemowi (audyt kodu z 2026-12-27, punkt 6).
 ##
+## Wątek jest własny (bg_work.gd), nie z puli silnika. W puli każde `preload` sceny w skrypcie (gracz, wróg, boss) to osobne zadanie. Gdy zaczął
+## je inny wątek puli, czekał na blokadę skryptów, a ten, który ją trzymał, czekał na scenę: gra zostawała na tym obrazie na zawsze (2026-12-29:
+## 6 startów z 22 na dwóch wątkach procesora i 1 z 77 na szesnastu).
+##
 ## Przejścia do menu nie widać: tło i tytuł to te same węzły w tych samych miejscach (menu_backdrop.gd, menu_title.gd), a mgła, najazd, migotanie
 ## i muzyka idą dalej. Klatka, w której powstaje scena główna, trwa ok. 1–2 s, dlatego tytuł przybiera wygląd z menu już przed nią: w tym czasie
 ## stoi gotowy obraz, a nie impuls w pół drogi. Potem dochodzi reszta menu.
@@ -14,6 +18,7 @@ const Backdrop := preload("res://scripts/menu_backdrop.gd")
 const Title := preload("res://scripts/menu_title.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 const MAIN := "res://scenes/main.tscn"
 
 ## Bez okna scena główna wczytuje się wprost: sterownik obrazu `headless` nie znosi zasobów tworzonych w dwóch wątkach naraz.
@@ -24,7 +29,7 @@ var _root: Control                   ## treść w jednostkach makiety, jak w mai
 var _title: Title
 
 func _ready() -> void:
-	if not threaded or ResourceLoader.load_threaded_request(MAIN, "PackedScene") != OK:
+	if not threaded or BgWork.request(MAIN) != OK:
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(MAIN)
 		return
@@ -49,7 +54,7 @@ func _fit() -> void:
 func _process(_delta: float) -> void:
 	if Engine.get_frames_drawn() > 0:
 		SessionLog.mark("boot_s")
-	var state := ResourceLoader.load_threaded_get_status(MAIN)
+	var state := BgWork.status(MAIN)
 	if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		return
 	if _title.tuning:
@@ -57,6 +62,6 @@ func _process(_delta: float) -> void:
 		return
 	set_process(false)
 	if state == ResourceLoader.THREAD_LOAD_LOADED:
-		get_tree().change_scene_to_packed(ResourceLoader.load_threaded_get(MAIN))
+		get_tree().change_scene_to_packed(BgWork.take(MAIN))
 	else:
 		get_tree().change_scene_to_file(MAIN)                  # wątek zawiódł: jeszcze raz wprost, z błędem w logu silnika

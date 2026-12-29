@@ -48,6 +48,7 @@ const Weather := preload("res://scripts/weather.gd")
 const Manifest := preload("res://scripts/audio_manifest.gd")
 const Sight := preload("res://scripts/sight.gd")
 const PipeQueue := preload("res://scripts/pipe_queue.gd")
+const BgWork := preload("res://scripts/bg_work.gd")
 
 const BUS_MUSIC := "Music"
 const BUS_AMB := "Ambience"
@@ -429,7 +430,7 @@ func _ready() -> void:
 	get_tree().set_auto_accept_quit(false)
 	get_tree().root.close_requested.connect(quit_game)
 	if DisplayServer.get_name() != "headless":
-		_warm_all.call_deferred()                    # po pierwszej scenie: wątki biorą zlecenia po kolei, a menu czeka na scenę główną (boot.gd)
+		_warm_all.call_deferred()                    # po pierwszej scenie: pierwszeństwo mają pierwszy obraz i scena główna (boot.gd)
 
 
 func _exit_tree() -> void:
@@ -474,7 +475,7 @@ func quit_game(exit_code := 0) -> void:
 
 
 func _main_loading() -> bool:
-	return ResourceLoader.load_threaded_get_status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
+	return BgWork.status(MAIN_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
 
 ## Karta kompiluje jeszcze shadery z ostatniej minuty (pierwsze uruchomienie: do 16 s): okno znika od razu, a proces kończy się po cichu.
 func _leave_screen() -> void:
