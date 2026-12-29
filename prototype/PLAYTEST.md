@@ -143,7 +143,8 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
       Opcje zasilania, czasem pod „Pokaż plany dodatkowe”), a gdy go nie ma — Ustawienia → System → Zasilanie → Tryb zasilania →
       „Najlepsza wydajność” (tego trybu nie mierzyliśmy). Zapisz w karcie sesji plan albo tryb każdego komputera.
       Ustawienie w grze sprawdziliśmy na jednym komputerze, dlatego plan Windows zostaje w instrukcji.
-- [ ] Po sesji `python tools/session_perf.py --dir KATALOG`: kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
+- [ ] Po sesji `python tools/session_perf.py --dir KATALOG --last 0` (`--last 0`, bo sam z siebie bierze tylko 10 najnowszych dzienników, a każde
+      uruchomienie gry to osobny plik): kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
       szybkości (0% — ustawienie wyłączone albo gra w tle). Do odbioru `GATE0_PLAN.md` §2 licz sesje z wątkiem albo na planie
       „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą. Dzienniki z paczki debug raport
       pokazuje niżej, pod nagłówkiem „Dzienniki debug”: do odbioru się nie liczą, ale ich błędy są na końcu, w „Awariach i błędach”.

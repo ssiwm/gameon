@@ -291,7 +291,8 @@ def main(argv=None):
     files = session_dirs.logs(args.dir)
     if args.since:
         files = [p for p in files if os.path.basename(p)[:10] >= args.since]
-    if args.last > 0:
+    if 0 < args.last < len(files):
+        print("pominięte starsze dzienniki: %d (--last 0 = wszystkie)\n" % (len(files) - args.last))
         files = files[-args.last:]
 
     plain, debug, cards, sources = [], [], [], 0

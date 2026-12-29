@@ -54,7 +54,7 @@ narastania Uwagi.
 | Najniższa bateria w próbie (mediana) / puste na próbę | 59% / 0,08 | 25–40% / ≤ 0,3 | `fun_report.py` |
 | Misje na RTX 3080 (rozdzielczość autora) | 35–50 FPS, p95 30–50 ms | ≥ 58 FPS, p95 ≤ 18,5 ms, ≤ 5 przestojów/min | `session_perf.py` |
 | Menu | ~2900 wywołań, 40–55 FPS | ≤ 800 wywołań, PŁYNNIE | `session_perf.py` |
-| Słabszy sprzęt testera (MEDIUM, 75%) | nie mierzono | ≥ 45 FPS | dzienniki testerów (E3 W4) |
+| Słabszy sprzęt testera (grafika, którą dobrała gra) | nie mierzono | ≥ 45 FPS | dzienniki testerów (E3 W4) |
 | Sesje z osobami z zewnątrz w §23.3 | 0 | ≥ 5, w tym 3 co-op i 1 czteroosobowa przez internet | GDD §23.3 |
 
 Paczka debug (`export_build.sh --debug`) nie liczy się do celów z tej tabeli ani do sesji bez awarii (E7 D3). Jest do łapania błędów: ma wolniejsze
@@ -122,8 +122,8 @@ Ograniczenie jest po stronie CPU (GPU świata 6–10 ms), więc najpierw pomiar,
 - **W4 — słabszy sprzęt:** każdy egzemplarz gry (także klient) pisze `system` i `perf`, więc dzienniki testerów dają pomiar na ich
   sprzęcie. W `PLAYTEST.md`: zbierać `sessions/` od **wszystkich** uczestników, nie tylko od hosta.
 
-Limit czasu: ok. tydzień. Jeśli cele z §2 nie padną, playtest i tak się odbywa, a testerzy dostają w PLAYTEST.md zalecenie
-„Effects quality: MEDIUM”.
+Limit czasu: ok. tydzień. Jeśli cele z §2 nie padną, playtest i tak się odbywa, a testerzy dostają w PLAYTEST.md zalecenie:
+„Effects quality” o szczebel niżej, niż wybrała gra (od 1.7.1141 sama dobiera grafikę do karty).
 
 ### E4 — krzywa i zasoby (D7, D8, D9)
 
@@ -222,6 +222,6 @@ README albo WEAPONS.md — aktualizacja w tym samym PR.
 |---|---|
 | Stalker po S1 + S3 karze zamiast straszyć | wipe'y na sukces 1.2 ≤ 0,6; mnożniki trudności; najpierw cofamy S1 |
 | Maczeta po E2 za słaba na watahę 1.1 | wipe'y na sukces 1.1 ≤ 0,15; M1 do 25 przed cofnięciem M2 |
-| Przyczyny przestojów rozproszone, E3 się przeciąga | limit tygodnia; playtest z zaleceniem MEDIUM |
+| Przyczyny przestojów rozproszone, E3 się przeciąga | limit tygodnia; playtest z zaleceniem: jakość o szczebel niżej, niż wybrała gra |
 | Pomiary autora ≠ nowi gracze | cele z §2 sprawdzane drugi raz w E6 na danych testerów (`--min-humans 2`) |
 | Trudno zebrać 4 osoby przez internet | sesja czteroosobowa może być ostatnia z pięciu; reszta nie czeka |

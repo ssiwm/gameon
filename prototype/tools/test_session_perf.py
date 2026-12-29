@@ -1,6 +1,6 @@
 """Raport przestojów, awarii i błędów (session_perf.py): suma i tabela map bez wierszy z `cause`, zmiana mapy w trakcie klatki osobno od
 miejsc w misji, błąd z miejscem w kodzie i mapą, stare dzienniki bez tych zdarzeń. Płynność z gry debug (paczka debug, źródła) osobno od zwykłej,
-a błędy ze wszystkich dzienników razem. Grafika dobrana do karty: przewidywany i zmierzony czas karty z próbek misji, zmiana ustawień przez gracza,
+a błędy ze wszystkich dzienników razem. Raport mówi, ile starszych dzienników pominął. Grafika dobrana do karty: przewidywany i zmierzony czas karty z próbek misji, zmiana ustawień przez gracza,
 karta zintegrowana bez pomiaru."""
 import contextlib
 import io
@@ -129,6 +129,31 @@ class DebugJournals(unittest.TestCase):
         top, debug = self.journals("źródła")
         self.assertEqual(top, "")
         self.assertIn("1.7.2000+źródła", debug)
+
+
+class Last(unittest.TestCase):
+    def shown(self, count, *flags):
+        """Pierwszy wiersz raportu z tylu dzienników i które z nich są w tabeli."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(1, count + 1):
+                rows = [{"t": 0.0, "ev": "system", "build": "1.7.2000"}, {"ev": "perf", "map": "z1_m1", "fps": 60.0, "p95": 10.0, "max": 50.0, "spikes": 0, "gpu": 5.0}]
+                with open(os.path.join(tmp, "2027-01-%02d_18-00-00.jsonl" % i), "w", encoding="utf-8") as f:
+                    f.write("\n".join(json.dumps(r) for r in rows))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                sp.main(["--dir", tmp, *flags])
+        lines = out.getvalue().splitlines()
+        return lines[0], [int(x[8:10]) for x in lines if x.startswith("2027")]
+
+    def test_skipped(self):
+        first, days = self.shown(13)
+        self.assertEqual((first, days), ("pominięte starsze dzienniki: 3 (--last 0 = wszystkie)", list(range(4, 14))))
+
+    def test_all(self):
+        for count, flags in ((13, ("--last", "0")), (10, ())):
+            first, days = self.shown(count, *flags)
+            self.assertNotIn("pominięte", first)
+            self.assertEqual(days, list(range(1, count + 1)))
 
 
 class Cards(unittest.TestCase):
