@@ -58,6 +58,12 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
   Są w nim nazwy podzespołów komputera, ustawienia gry i przebieg misji.
 - Gra zawiesiła się albo sama się zamknęła? Uruchom ją jeszcze raz i zrób plik tak samo. Będzie w nim ślad
   po tej awarii.
+- Zamyka się znowu? Napisz do nas i poproś o wersję debug (osobny zip z „debug" w nazwie). Rozpakuj ją do
+  osobnego folderu i zagraj na niej tę samą misję. Ta wersja działa wolniej, ale gdy trafi na błąd, zapisuje,
+  gdzie się zdarzył, i zwykle gra dalej, zamiast się zamknąć. Po grze zrób plik ze zgłoszeniem tak samo,
+  a potem wróć do zwykłej wersji. Zapisy i ustawienia są wspólne dla obu wersji, więc nic nie stracisz. Możesz
+  też grać z osobami, które mają zwykłą wersję o tym samym numerze. Wersję debug poznasz po napisie „debug"
+  pod numerem wersji na dole menu głównego.
 - Gra w ogóle się nie uruchamia? Wyślij foldery „sessions" i „logs" z miejsca
   %APPDATA%\DeadAir87\
   (wklej tę ścieżkę w pasek adresu Eksploratora). W tych plikach może być nazwa użytkownika Windows.

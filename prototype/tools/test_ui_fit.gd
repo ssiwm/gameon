@@ -18,6 +18,7 @@ const Nest := preload("res://scripts/nest.gd")
 const Leech := preload("res://scripts/leech.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
 const MainMenu := preload("res://scripts/main_menu.gd")
+const SessionLog := preload("res://scripts/session_log.gd")
 const Lobby := preload("res://scripts/lobby.gd")
 const MicScreen := preload("res://scripts/mic_screen.gd")
 const FirstRun := preload("res://scripts/first_run.gd")
@@ -491,12 +492,24 @@ func _footer_note(m: Control, want: String, tag: String, tree: SceneTree) -> voi
 ## rozmiarze): tekst rysowany w kartach mieści się (Painted.clipped) przy fokusie na każdym elemencie, nic nie wychodzi poza ekran,
 ## strefy na siebie nie wchodzą, tekst ≥ 12 px, w spoczynku ≤ 70 słów. Raz: siatka fokusu dochodzi do 8 elementów, akcje wysyłają
 ## swoje sygnały (bez drugiego kliknięcia WYJŚCIA i bez przełącznika AI — ten zapisuje ustawienia), DOŁĄCZ bez Steama, szuflada
-## (od razu z klawiatury, po opóźnieniu pod kursorem, „Reduce effects”), podpowiedzi pada. Najdłuższy kryptonim (16 × „W”).
+## (od razu z klawiatury, po opóźnieniu pod kursorem, „Reduce effects”), podpowiedzi pada. Najdłuższy kryptonim (16 × „W”) i stopka z dopiskiem
+## paczki debug.
 func _main_menu_checks(host: Node) -> void:
 	var tree := host.get_tree()
 	var keep_name: String = Characters._override_name
 	Characters._override_name = "WWWWWWWWWWWWWWWW"
 	var before := _fails
+	var keep_debug: bool = MainMenu.debug_package
+	var foot := []
+	for debug: bool in [keep_debug, true]:
+		MainMenu.debug_package = debug
+		var probe: Control = MainMenu.new()
+		host.add_child(probe)
+		var labels := probe.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		foot.append([labels.has("v" + SessionLog.build()), labels.has("debug")])
+		probe.free()
+	if foot != [[true, false], [true, true]]:
+		_fail("menu główne: [wersja, dopisek „debug”] w stopce zwykłej gry i paczki debug: %s" % str(foot))
 	for loc in LOCALES:
 		TranslationServer.set_locale(loc)
 		for sz in MENU_SIZES:
@@ -528,8 +541,9 @@ func _main_menu_checks(host: Node) -> void:
 			svp.queue_free()
 			await tree.process_frame
 	Characters._override_name = keep_name
+	MainMenu.debug_package = keep_debug
 	if _fails == before:
-		print("[UI-FIT] PASS  menu główne: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — tekst w kartach, ekran, strefy, ≥ %d px" % MENU_MIN_PX)
+		print("[UI-FIT] PASS  menu główne: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — tekst w kartach, ekran, strefy, ≥ %d px, „debug” w stopce tylko w paczce debug" % MENU_MIN_PX)
 
 
 ## ODPRAWA i DOŁĄCZ (lobby.gd, START_FLOW_PLAN.md E4): każdy wpis (host, night, join, rozwinięte ZAAWANSOWANE) w EN i PL na 4 ekranach —
@@ -991,6 +1005,9 @@ func _menu_bounds(m: Control, tag: String, vp: Rect2) -> void:
 		"podpowiedzi": (m._hints as Control).get_global_rect()}
 	for c in m._cards:
 		zones["karta " + String(c.title)] = (c as Control).get_global_rect()
+	for l: Label in m.find_children("*", "Label", true, false):
+		if l.text == "debug":                   # wisi pod numerem wersji, 1–2 px nad krawędzią ekranu
+			zones["dopisek „debug”"] = l.get_global_rect()
 	for z in zones:
 		if not vp.encloses((zones[z] as Rect2).grow(-SLACK)):
 			_fail("%s menu główne: %s %s poza ekranem %s" % [tag, z, zones[z], vp])

@@ -119,16 +119,20 @@ W Steamworks → **Store Page → Basic Info** przygotuj obowiązkowe elementy (
 
 ## Faza 4 — build produkcyjny
 
-Presety są gotowe w `export_presets.cfg`. Eksportujesz z wiersza poleceń (na komputerze z
-zainstalowanymi szablonami 4.7.2):
+Presety są gotowe w `export_presets.cfg`. Eksportujesz skryptem (na komputerze z zainstalowanymi
+szablonami 4.7.2), nie gołym `godot --export-release`: skrypt pilnuje nagrań, wypieku shaderów
+i numeru buildu.
 
 ```bash
-# Windows x64  →  prototype/build/windows/dead-air-87.exe  (+ .pck)
-godot --headless --path prototype --export-release "Windows"
+# Windows x64  →  build/windows/dead-air-87.exe  (+ .pck)
+prototype/tools/export_build.sh Windows
 
-# Linux x64    →  prototype/build/linux/dead-air-87.x86_64  (+ .pck)
-godot --headless --path prototype --export-release "Linux"
+# Linux x64    →  build/linux/dead-air-87.x86_64  (+ .pck)
+prototype/tools/export_build.sh Linux
 ```
+
+Do sklepu idzie **zwykła** paczka. Przełącznik `--debug` robi drugą, w `build/windows-debug/`: jest dla
+testera, któremu gra sama się wyłącza, ma wolniejsze skrypty i do depotu się nie nadaje.
 
 `embed_pck=false`, więc `.pck` leży obok binarki — **wysyłaj cały folder, nie sam `.exe`**.
 
@@ -143,10 +147,10 @@ Gra potrzebuje **obok binarii** (nie w podfolderze!) natywnych bibliotek GodotSt
 
 ```bash
 # po eksporcie Windows — skopiuj biblioteki obok .exe
-cp prototype/addons/godotsteam/win64/*.dll prototype/build/windows/
+cp prototype/addons/godotsteam/win64/*.dll build/windows/
 
 # dla Linux analogicznie (.so obok binarki)
-cp prototype/addons/godotsteam/linux64/*.so prototype/build/linux/
+cp prototype/addons/godotsteam/linux64/*.so build/linux/
 ```
 
 - **Windows wymaga też** zainstalowanego **Visual C++ 2015–2022 x64 Redistributable** — gra
@@ -182,7 +186,7 @@ cp prototype/addons/godotsteam/linux64/*.so prototype/build/linux/
    "DepotBuild"
    {
        "DepotID" "1234561"
-       "ContentRoot" "C:\path\to\prototype\build\windows\"   // pliki do wysłania
+       "ContentRoot" "C:\path\to\gameon\build\windows\"   // pliki do wysłania (nie windows-debug)
        "FileMapping"
        {
            "LocalPath" "*"      // wszystko z ContentRoot
@@ -296,6 +300,7 @@ docelowa nie jest wydana. Ustal to z pomocą Steamworks przed premierą dema.
 - [ ] Strona sklepowa kompletna i widoczna ≥2 tyg. przed premierą, a dla Next Fest przed 25 kwietnia 2027.
 - [ ] Gra zapisana na Next Fest (do 25 kwietnia 2027), demo i strona wysłane do sprawdzenia (do 10 maja, najpóźniej 24 maja).
 - [ ] Build Windows + Linux wyeksportowany, biblioteki `*.dll`/`*.so` obok binarki.
+- [ ] W depotach jest zwykła paczka (`build/windows`, `build/linux`), nie debug (`…-debug`).
 - [ ] `steam_appid.txt` **wykluczony** z depotów (lub usunięty z folderu paczki).
 - [ ] Upload przez SteamPipe zakończony, build ustawiony na `default`.
 - [ ] Test instalacji ze Steam na czystym koncie (start, lobby, overlay F2, relay).

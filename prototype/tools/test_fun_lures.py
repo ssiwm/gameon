@@ -1,7 +1,13 @@
-"""Regresja U4 i łuku spotkań Stalkera (STALKER_PLAN.md ST0.3). Nowe próby z botem, archiwum bez pól wykonawcy, czuwania i spotkania."""
+"""Regresja U4 i łuku spotkań Stalkera (STALKER_PLAN.md ST0.3). Nowe próby z botem, archiwum bez pól wykonawcy, czuwania i spotkania.
+Dziennik z paczki debug nie wchodzi do karty Gate 0, a raport mówi, ile ich pominął; gra ze źródeł i starsze dzienniki liczą się jak dotąd."""
+import contextlib
+import io
+import json
+import os
+import tempfile
 import unittest
 
-from fun_report import arc_verdicts, awake_minutes, encounters, lure_report, miss_cause, stalker_arc, stalker_episodes
+from fun_report import arc_verdicts, awake_minutes, encounters, lure_report, main, miss_cause, stalker_arc, stalker_episodes
 
 
 def st(t, what, **kw):
@@ -26,6 +32,36 @@ class Lures(unittest.TestCase):
     def test_unknown(self):
         self.assertIsNone(lure_report([{"events": [{"ev": "overcharge"}]}])["human_per_attempt"])
         self.assertEqual(lure_report([{"events": []}])["human_per_attempt"], 0)
+
+
+class DebugJournals(unittest.TestCase):
+    def gate0(self, *systems):
+        """Karta Gate 0 dla dzienników z takimi polami w wierszu `system`; w każdym jedna próba czterech ludzi."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for i, system in enumerate(systems):
+                rows = [{"t": 0.0, "ev": "system", "build": "1.7.2000+abc", **system},
+                        {"t": 0.0, "ev": "mission_start", "build": "1.7.2000+abc", "map": "z1_m2", "humans": 4},
+                        {"t": 300.0, "ev": "mission_end", "result": "success", "time": 300.0}]
+                with open(os.path.join(tmp, "2027-01-1%d_18-00-00.jsonl" % i), "w", encoding="utf-8") as f:
+                    f.write("\n".join(json.dumps(r) for r in rows))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["--dir", tmp, "--gate0"]), 0)
+        text = out.getvalue()
+        four = [x for x in text.splitlines() if "Sesje czteroosobowe" in x]
+        return int(four[0].split()[2]), text
+
+    def test_skipped(self):
+        package, source = {"debug": True, "source": False}, {"debug": True, "source": True}
+        four, text = self.gate0({}, {"debug": False, "source": False}, source, package, package)
+        self.assertEqual(four, 3)
+        self.assertIn("PO: 3 prób w 3 plikach", text)
+        self.assertIn("Pominięte dzienniki z paczki debug: 2 ", text)
+
+    def test_nothing_skipped(self):
+        four, text = self.gate0({}, {"debug": False, "source": False})
+        self.assertEqual(four, 2)
+        self.assertNotIn("Pominięte", text)
 
 
 class StalkerArc(unittest.TestCase):

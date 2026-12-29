@@ -77,6 +77,7 @@ godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogow
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_boot_scripts.gd  # zwykły start nie wczytuje testów ani scripts/dev/ (1.7.1115)
 godot --headless --path prototype -s tools/test_boot_scene.gd [-- --quit]  # pierwszy obraz gotowej paczki (boot.gd, 1.7.1127): lekki, scena główna w wątku, menu przejmuje tło, tytuł i muzykę w tym samym miejscu i chwili; `--quit`: okno zamknięte w trakcie wczytywania
+bash prototype/tools/test_export_build.sh  # eksport i paczki ZIP bez prawdziwego Godota: zwykła, `--debug` i `--both`, argumenty, foldery, nazwy, numer buildu
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
 godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
 godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
@@ -195,7 +196,7 @@ godot --headless --path prototype -s tools/test_user_dir.gd  # stały folder zap
 python prototype/tools/test_session_dirs.py  # raporty bez `--dir` czytają dzienniki z obu folderów gry, nowego i starego (session_dirs.py)
 godot --headless --path prototype -s tools/test_save_file.gd  # trwały zapis plików gracza (save_file.gd): plik tymczasowy i kopia `.bak`, uszkodzony / pusty / brakujący / zajęty plik, nieudany zapis, dwa okna gry, lista postaci z folderów, profil i kampania
 godot --headless --path prototype -s tools/test_session_watch.gd  # dziennik sesji: przestoje obrazu (`freeze`), awaria poprzedniego uruchomienia (run_mark.gd), błędy (error_tap.gd), paczka „ZGŁOŚ PROBLEM” (report_pack.gd)
-python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py)
+python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py); płynność z dzienników debug osobno
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów i zegar karty z radiem (priorytet, duplikaty, czas…
@@ -217,7 +218,7 @@ godot --headless --path prototype -- --host --port=8952 --workshoptest --autoqui
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --host --mission=z1_m1 --nobot --port=19886 --autoquit=120
 godot --headless --path prototype -s tools/test_hunt_net.gd -- --join=127.0.0.1 --mission=z1_m1 --nobot --port=19886 --autoquit=120
 # Oba procesy [HUNT-NET] PASS. Sprawdza hałas przed celem, alarm, Q klienta, jeden ratunek, pamięć miejsca i odwrót; u klienta stan zamachu i licznik przerwań z `_sync` (STALKER_PLAN.md ST0.2) kula i spowolnienie (ST1), krawędzie i zamach w drzwi (ST2c), wyjście ze ściany i odejście bez alarmu (ST2b), naparcie, klęk i odejście z pełną groźbą mimo hałasu (ST3).
-python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0, łuk spotkań Stalkera (ST0.3, ST3)
+python prototype/tools/test_fun_lures.py  # ludzie, boty, stare logi, mianownik Gate 0, łuk spotkań Stalkera (ST0.3, ST3); dzienniki z paczki debug poza Gate 0
 godot --headless --path prototype -s tools/test_input_bindings.gd  # wiązania klawiszy, konteksty, zamiany, menu pada stanowisk (S1), nazwy View / Menu (S3)
 godot --headless --path prototype -s tools/test_menu_stick.gd  # drążek jako kierunki w menu i na stanowiskach, przytrzymania D-pad ↓ / View, drugi pad przy karcie, gablocie i szafie strzelnicy (menu_stick.gd)
 godot --headless --path prototype -s tools/test_pad_focus.gd  # każdy ekran samym padem: zaznaczenie na starcie, dojście do każdego przycisku, B wraca

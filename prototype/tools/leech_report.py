@@ -29,6 +29,8 @@ def attempts(path):
         except ValueError:
             continue
         ev = r.get("ev")
+        if ev == "system" and r.get("debug") and not r.get("source"):
+            break                                            # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
         if ev == "mission_start":
             cur = {"start": r, "end": None, "downs": [], "flares": 0, "file": os.path.basename(path)} if r.get("map") == "z1_b1" else None
             if cur is not None:

@@ -18,8 +18,11 @@ Od 1.7.1119 sekcja „Przestoje obrazu”: zdarzenia `freeze` (klatka ≥ 200 ms
 i najdłuższe z miejscem, fazą, panelem, potokami GPU skompilowanymi w tej klatce i przyrostem pamięci karty. „menu→z1_m2” to przestój przy
 zmianie mapy, zanim pojawiła się plansza — nie miejsce w misji. Wiersze z `cause` (Alt+Tab,
 uśpiony komputer, pierwszy obraz po starcie…) są policzone osobno i nie wchodzą do sumy; `--causes` dopisuje je do listy najdłuższych —
-przydaje się po pomiarze w oknie uruchomionym ze skryptu, które zwykle nie jest aktywne i dostaje `bg`. Pod nią „Awarie i błędy”: `crash_prev`
-i `error` ze wszystkich wybranych plików; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie miejsce w silniku.
+przydaje się po pomiarze w oknie uruchomionym ze skryptu, które zwykle nie jest aktywne i dostaje `bg`.
+Dzienniki debug (`system.debug`: paczka z `export_build.sh --debug` albo gra ze źródeł) mają wolniejsze skrypty, więc dostają te same sekcje osobno,
+pod własnym nagłówkiem, i nie wchodzą do liczb zwykłej paczki. Starszy dziennik nie ma tego pola i liczy się jak dotąd.
+Na końcu „Awarie i błędy”: `crash_prev` i `error` ze wszystkich wybranych plików, także debug; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie
+miejsce w silniku.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse] [--causes]
   --dir     katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
@@ -43,8 +46,9 @@ LONGEST = 10            # tyle najdłuższych przestojów z opisem
 
 
 def read_session(path, loads=None, watch=None):
-    """Build i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev (z polem `journal`: nazwa dziennika)."""
-    build, maps = "?", {}
+    """Wiersz `system` i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev (z polem `journal`: nazwa
+    dziennika)."""
+    system, maps = {}, {}
     with open(path, encoding="utf-8") as f:
         for line in f:
             try:
@@ -52,14 +56,14 @@ def read_session(path, loads=None, watch=None):
             except ValueError:
                 continue
             if row.get("ev") == "system":
-                build = row.get("build", "?")
+                system = row
             elif row.get("ev") == "perf":
                 maps.setdefault(row.get("map", "?"), []).append(row)
             elif loads is not None and row.get("ev") in ("boot", "load"):
                 loads.append(row)
             elif watch is not None and row.get("ev") in ("freeze", "error", "crash_prev"):
                 watch.append(dict(row, journal=os.path.basename(path)[:19]))
-    return build, maps
+    return system, maps
 
 
 def pct(values, q):
@@ -213,39 +217,14 @@ def summarize(rows):
     }
 
 
-def main():
-    ap = argparse.ArgumentParser(description="Raport płynności z dziennika sesji")
-    session_dirs.add_dir(ap)
-    ap.add_argument("--build", default="")
-    ap.add_argument("--since", default="")
-    ap.add_argument("--last", type=int, default=10)
-    ap.add_argument("--split-mouse", action="store_true")
-    ap.add_argument("--causes", action="store_true", help="pokaż też przestoje z polem cause (Alt+Tab, okno w tle…)")
-    args = ap.parse_args()
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-
-    files = session_dirs.logs(args.dir)
-    if args.since:
-        files = [p for p in files if os.path.basename(p)[:10] >= args.since]
-    if args.last > 0:
-        files = files[-args.last:]
-
+def print_smoothness(journals, args):
+    """Tabela sesji i map, „Wczytywanie” i „Przestoje obrazu” dla podanych dzienników (nazwa, build, próbki per mapa, loads, watch)."""
     print("%-16s %-18s %-13s %5s %5s %6s %6s %7s %7s %5s %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
         "sesja", "build", "mapa", "min", "FPS", "p95", "1%low", "max ms", "prz/min", "GPU", "świat", "okno", "rys.", "v3d", "rcpu", "proc^", "phys^", "kroki", "mysz", "obudz", "kadr", "rdzeń", "ocena"))
     num = lambda v, fmt: fmt % v if v is not None else "-"
     shown = 0
-    loads = []
-    watch = []
     known = False
-    for path in files:
-        file_loads = []
-        file_watch = []
-        build, maps = read_session(path, file_loads, file_watch)
-        if not build.startswith(args.build):
-            continue
-        loads.extend(file_loads)
-        watch.extend(file_watch)
+    for journal, build, maps, _, _ in journals:
         known = known or any("max_t" in r for rows in maps.values() for r in rows)
         for name, rows in maps.items():
             groups = {name: rows}
@@ -257,15 +236,50 @@ def main():
                     continue
                 s = summarize(items)
                 print("%-16s %-18s %-13s %5.1f %5.1f %6.1f %6s %7.0f %7.1f %5.1f %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
-                    os.path.basename(path)[:16], build, label, s["min"], s["fps"], s["p95"], num(s["low1"], "%.0f"), s["max"], s["spikes"], s["gpu"],
+                    journal, build, label, s["min"], s["fps"], s["p95"], num(s["low1"], "%.0f"), s["max"], s["spikes"], s["gpu"],
                     num(s["gpu_w"], "%.1f"), num(s["gpu_ui"], "%.1f"), num(s["draws"], "%.0f"),
                     num(s["v3d"], "%.1f"), num(s["rcpu"], "%.1f"), num(s["proc"], "%.1f"), num(s["phys"], "%.1f"), num(s["steps"], "%.2f"), num(s["mouse"], "%.0f"), num(s["awake"], "%.1f"), num(s["onscreen"], "%.1f"), num(s["spin"], "%.0f%%"), s["verdict"]))
                 shown += 1
     if shown == 0:
         print("brak próbek perf w %s" % session_dirs.names(args.dir))
-    print_loads(loads)
-    print_freezes(watch, known, args.causes)
-    print_trouble(watch)
+    print_loads([r for *_, loads, _ in journals for r in loads])
+    print_freezes([r for *_, watch in journals for r in watch], known, args.causes)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Raport płynności z dziennika sesji")
+    session_dirs.add_dir(ap)
+    ap.add_argument("--build", default="")
+    ap.add_argument("--since", default="")
+    ap.add_argument("--last", type=int, default=10)
+    ap.add_argument("--split-mouse", action="store_true")
+    ap.add_argument("--causes", action="store_true", help="pokaż też przestoje z polem cause (Alt+Tab, okno w tle…)")
+    args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
+    files = session_dirs.logs(args.dir)
+    if args.since:
+        files = [p for p in files if os.path.basename(p)[:10] >= args.since]
+    if args.last > 0:
+        files = files[-args.last:]
+
+    plain, debug, sources = [], [], 0
+    for path in files:
+        loads, watch = [], []
+        system, maps = read_session(path, loads, watch)
+        build = system.get("build", "?")
+        if not build.startswith(args.build):
+            continue
+        (debug if system.get("debug") else plain).append((os.path.basename(path)[:16], build, maps, loads, watch))
+        sources += 1 if system.get("source") else 0
+    if plain or not debug:
+        print_smoothness(plain, args)
+    if debug:
+        print("%s=== Dzienniki debug (z paczki debug: %d, ze źródeł: %d) — skrypty są w nich wolniejsze, płynność ocenia się na zwykłej paczce"
+              % ("\n" if plain else "", len(debug) - sources, sources))
+        print_smoothness(debug, args)
+    print_trouble([r for *_, watch in plain + debug for r in watch])
 
 
 if __name__ == "__main__":
