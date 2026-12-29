@@ -957,6 +957,21 @@ func _take_shot(path: String, col: int, delay: float = 1.5, depart := false, fli
 		print("[SHOT] sekwencja %d klatek: %s" % [seq_n, path])
 		Audio.quit_game()
 		return
+	if "--shotcvd" in OS.get_cmdline_user_args():
+		# dev: --shotcvd — ten sam kadr w każdym trybie „Color vision” (PLIK_0.png bez filtra … PLIK_3.png), kilka klatek jeden po drugim
+		var shots: Array[Image] = []
+		for m in Settings.COLORBLIND_NAMES.size():
+			Settings.colorblind_idx = m
+			Settings.changed.emit()
+			for i in 3:
+				await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			shots.append(get_viewport().get_texture().get_image())
+		for m in shots.size():
+			shots[m].save_png(path.replace(".png", "_%d.png" % m))
+		print("[SHOT] tryby „Color vision” 0–%d: %s" % [shots.size() - 1, path])
+		Audio.quit_game()
+		return
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(path)
 	print("[SHOT] %s (%dx%d)" % [path, img.get_width(), img.get_height()])

@@ -15,6 +15,8 @@ const HandRelease := preload("res://scripts/hand_release.gd")
 
 const SHADOW_FLARES := 2            ## tyle flar naraz rzuca cienie (kolejne świecą bez nich)
 const FLARE_LIFE := 25.0
+const COL := Color(1.0, 0.42, 0.2)            ## barwa światła flary z ręki i ze spadochronu
+const CHUTE_COL := Color(1.0, 0.82, 0.62)
 const GRAVITY := 520.0
 const LURE_EVERY := 0.5
 const WATER_LIFE := 8.0           ## flara, która spadła do wody (basen areny Pijawki), gaśnie po tylu s — cień trzeba oświetlać stale
@@ -55,7 +57,7 @@ func _ready() -> void:
 	# (zmierzone: 5 flar ≈ +0,7 ms przy 40 wrogach), a z daleka różnicy nie widać
 	if chute:
 		life = CHUTE_LIFE
-	_light = Lights.make_light(Lights.radial(), 13.0 if chute else 8.0, Color(1.0, 0.82, 0.62) if chute else Color(1.0, 0.42, 0.2), 1.8 if chute else 1.5,
+	_light = Lights.make_light(Lights.radial(), 13.0 if chute else 8.0, CHUTE_COL if chute else COL, 1.8 if chute else 1.5,
 		get_tree().get_nodes_in_group("flares").size() <= SHADOW_FLARES)
 	add_child(_light)
 	if Sprites.newitem and ItemsHd.has("flare"):
