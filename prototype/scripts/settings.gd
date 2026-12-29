@@ -108,6 +108,7 @@ var first_run := false                 ## nie było zapisanych ustawień, więc 
 var gfx_wait := false                  ## karta właśnie się mierzy (boot.gd); zapis ustawień czeka na wynik (`fit_graphics`)
 var gfx_ref := 0.0                     ## wynik pomiaru: ms sceny odniesienia (gpu_probe.gd); 0 — nie było go
 var gfx_pick := ""                     ## co gra dobrała do karty (`gfx_name`); „” — nic
+var gfx_start := false                 ## jakość i skala to jeszcze stała reguła z pierwszego uruchomienia: nie ma wyniku pomiaru, a gracz ich nie ruszał
 var mono_audio := false                ## bez panoramy w dźwięku pozycyjnym (osoby z jednostronnym słuchem)
 var captions := false                  ## napisy dla dźwięków (HUD, captions.gd)
 var show_fps := true                   ## licznik FPS w prawym górnym rogu (fps_overlay.gd)
@@ -309,11 +310,13 @@ func toggle_fp_invert_y() -> void:
 func cycle_quality() -> void:
 	quality_idx = (quality_idx + 1) % QUALITY_NAMES.size()
 	gfx_wait = false                       # wybór gracza wygrywa z pomiarem karty
+	gfx_start = false
 	_commit()
 
 func cycle_render_scale() -> void:
 	render_scale_idx = (render_scale_idx + 1) % RENDER_SCALE_LIST.size()
 	gfx_wait = false
+	gfx_start = false
 	_commit()
 
 func render_scale() -> float:
@@ -564,6 +567,7 @@ func fit_graphics(ref_ms: float) -> void:
 		render_scale_idx = RENDER_SCALE_LIST.find(step[1])
 		gfx_ref = ref_ms
 		gfx_pick = gfx_name()
+		gfx_start = false
 		print("[GPU] %s: scena odniesienia %.2f ms, ekran %d × %d → %s (w misji do %.1f ms)" % [RenderingServer.get_video_adapter_name(), ref_ms, px.x, px.y, gfx_pick,
 			GpuProbe.mission_ms(ref_ms, quality_idx, render_scale(), px)])
 	_commit()
@@ -687,9 +691,14 @@ func _save_player() -> void:
 	cf.set_value("range", "board", range_board)
 	SaveFile.write(cf, path)
 
+## Czy w pliku ustawień jest co wczytać (do `cf`). Pusty albo nieczytelny, bez kopii, znaczy pierwsze uruchomienie, tak samo jak brak pliku: komputer
+## zgasł zaraz po pierwszym zapisie. Plik zajęty przez inny program — nie: w środku są ustawienia gracza.
+static func _read_saved(cf: ConfigFile, path: String) -> bool:
+	return SaveFile.read(cf, path) != SaveFile.MISSING and (not cf.get_sections().is_empty() or not SaveFile.broken(path))
+
 func _load_global() -> void:
 	var cf := ConfigFile.new()
-	if not is_test_run() and SaveFile.read(cf, SAVE_PATH) != SaveFile.MISSING:
+	if not is_test_run() and _read_saved(cf, SAVE_PATH):
 		_from_file(cf)
 		return
 	locale_idx = system_locale_idx(OS.get_locale_language())
@@ -702,6 +711,7 @@ func _load_global() -> void:
 		return
 	ui_idx = first_run_ui(_screen().y)
 	first_run = true
+	gfx_start = true
 	if adapter == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
 		gfx_pick = gfx_name()
 
@@ -761,11 +771,15 @@ func _from_file(cf: ConfigFile) -> void:
 func _save() -> void:
 	if is_test_run() or gfx_wait:
 		return
-	var cf := ConfigFile.new()
-	SaveFile.read(cf, SAVE_PATH)
-	_to_file(cf)
-	SaveFile.write(cf, SAVE_PATH)
+	_save_global(SAVE_PATH)
 	_save_player()
+
+func _save_global(path: String) -> void:
+	var cf := ConfigFile.new()
+	SaveFile.read(cf, path)
+	_to_file(cf)
+	if SaveFile.write(cf, path) and first_run:
+		DirAccess.remove_absolute(GpuProbe.MARK)            # przy zapisanych ustawieniach nikt nie mierzy, a po ich skasowaniu znów wolno
 
 func _to_file(cf: ConfigFile) -> void:
 	for kind in volume:
@@ -792,8 +806,9 @@ func _to_file(cf: ConfigFile) -> void:
 	cf.set_value("fp", "sens", fp_sens_idx)
 	cf.set_value("fp", "brace_toggle", fp_brace_toggle)
 	cf.set_value("fp", "invert_y", fp_invert_y)
-	cf.set_value("game", "quality", quality_idx)
-	cf.set_value("game", "render_scale", render_scale_idx)
+	if not (gfx_start and cf.has_section_key("gfx", "pick")):       # druga gra włączona w trakcie pomiaru nie mierzy, więc nie rusza tego, co dobrała pierwsza
+		cf.set_value("game", "quality", quality_idx)
+		cf.set_value("game", "render_scale", render_scale_idx)
 	if gfx_pick != "":
 		cf.set_value("gfx", "ref_ms", gfx_ref)
 		cf.set_value("gfx", "pick", gfx_pick)

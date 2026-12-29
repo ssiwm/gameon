@@ -3,7 +3,8 @@ extends SceneTree
 ## wychodzi najładniejsze ustawienie, które mieści się w budżecie (RTX 3080 aż do 4K HIGH 100%, każda słabsza co najwyżej to samo, każdy szczebel
 ## drabiny tańszy od poprzedniego), a wynik bez sensu niczego nie zmienia; liczy się najszybszy odcinek pomiaru; karta zintegrowana, OpenGL, gra bez
 ## okna i gra, która w trakcie pomiaru padła, zostają przy stałej regule; wybór gracza w trakcie pomiaru i zapisane ustawienia wygrywają
-## z pomiarem; las pod menu w pełnej wersji tylko na karcie, która go utrzyma; pola dziennika; flaga `--gpufit`.
+## z pomiarem; druga gra włączona w trakcie pomiaru nie nadpisuje jego wyniku; pusty plik ustawień to pierwsze uruchomienie; las pod menu w pełnej
+## wersji tylko na karcie, która go utrzyma; pola dziennika; flaga `--gpufit`.
 ##   godot --headless --path prototype -s tools/test_gfx_fit.gd     → ostatni wiersz: PASS / FAIL
 
 const LOG_DIR := "user://_test_gfx_fit"
@@ -32,6 +33,8 @@ func _run() -> void:
 	_mark(probe)
 	_player(probe, settings)
 	_saved(settings)
+	_two_games(probe, settings)
+	_empty_file(settings)
 	_menu(probe, settings)
 	_journal(probe, settings)
 	_dev(probe, settings)
@@ -138,6 +141,7 @@ func _reset(settings: Node, wait: bool) -> void:
 	settings.gfx_ref = 0.0
 	settings.gfx_pick = ""
 	settings.gfx_wait = wait
+	settings.gfx_start = false
 
 func _player(probe: GDScript, settings: Node) -> void:
 	probe.screen = Vector2i(1920, 1080)
@@ -184,6 +188,80 @@ func _saved(settings: Node) -> void:
 	_reset(settings, false)
 	settings._from_file(cf)
 	_check("następne uruchomienie pamięta wynik, wybór gry i zmianę gracza", settings.gfx_ref == 7.5 and settings.gfx_pick == "MEDIUM 75%" and settings.gfx_name() == "LOW")
+
+## Dwie gry naraz przy pierwszym uruchomieniu (host i klient na jednym komputerze). Druga widzi znacznik pierwszej, więc nie mierzy, a zapisuje te same
+## ustawienia: jej HIGH 100% nie może wejść w miejsce tego, co dobrała pierwsza.
+func _two_games(probe: GDScript, settings: Node) -> void:
+	var path := LOG_DIR + "/settings.cfg"
+	var saves: GDScript = load("res://scripts/save_file.gd")
+	var saved := func() -> String:
+		var cf := ConfigFile.new()
+		cf.load(path)
+		return "%s %s %s" % [cf.get_value("game", "quality"), cf.get_value("game", "render_scale"), cf.get_value("gfx", "pick", "-")]
+	DirAccess.make_dir_recursive_absolute(LOG_DIR)
+	settings.first_run = true
+	var mark := FileAccess.open(probe.MARK, FileAccess.WRITE)
+	mark.close()
+	var fresh := func() -> void:
+		_reset(settings, false)
+		settings.gfx_start = true
+	fresh.call()
+	settings._save_global(path)
+	_check("pierwszy zapis kasuje znacznik po przerwanym pomiarze, więc po skasowaniu ustawień gra zmierzy od nowa", saved.call() == "2 0 -" and not FileAccess.file_exists(probe.MARK))
+	_reset(settings, true)
+	settings.gfx_start = true
+	probe.screen = Vector2i(1920, 1080)
+	settings.fit_graphics(RTX_3080 * 15.0)
+	probe.screen = Vector2i.ZERO
+	settings._save_global(path)
+	var fitted: String = saved.call()
+	fresh.call()
+	settings.captions = not settings.captions
+	settings._save_global(path)
+	var other := ConfigFile.new()
+	other.load(path)
+	_check("druga gra zapisuje swoje ustawienia, a dobranej grafiki nie rusza (%s)" % saved.call(), fitted == "0 0 LOW" and saved.call() == fitted
+		and other.get_value("game", "captions") == settings.captions)
+	settings.captions = not settings.captions
+	for by: Array in [["cycle_quality", "1 0 LOW"], ["cycle_render_scale", "2 2 LOW"]]:
+		fresh.call()
+		settings.call(by[0])
+		settings.call(by[0])
+		settings._save_global(path)
+		_check("… chyba że gracz sam ją w niej zmienił (%s: %s)" % [by[0], saved.call()], saved.call() == by[1])
+	_reset(settings, true)
+	settings.gfx_start = true
+	settings.fit_graphics(RTX_3080)
+	settings._save_global(path)
+	_check("obie zmierzyły kartę naraz: w pliku są grafika i wybór tej samej gry (%s)" % saved.call(), saved.call() == "2 0 HIGH")
+	settings.first_run = false
+	_reset(settings, false)
+	saves.erase(path)
+	DirAccess.remove_absolute(LOG_DIR)
+
+## Komputer zgasł zaraz po pierwszym zapisie: na dysku został plik bez treści (0 B albo same zera), a kopii jeszcze nie ma.
+func _empty_file(settings: Node) -> void:
+	var path := LOG_DIR + "/settings.cfg"
+	var saves: GDScript = load("res://scripts/save_file.gd")
+	DirAccess.make_dir_recursive_absolute(LOG_DIR)
+	var reads := func(main: Variant, copy: Variant) -> bool:      # null — pliku nie ma
+		for pair: Array in [[path, main], [path + saves.BAK, copy]]:
+			DirAccess.remove_absolute(pair[0])
+			if pair[1] != null:
+				var f := FileAccess.open(pair[0], FileAccess.WRITE)
+				f.store_buffer(pair[1])
+				f.close()
+		saves.reset_for_test()
+		return settings._read_saved(ConfigFile.new(), path)
+	var none := PackedByteArray()
+	var zeros := PackedByteArray()
+	zeros.resize(300)
+	var volume := "[game]\nvol_master=0.35\n".to_utf8_buffer()
+	_check("pusty plik ustawień bez kopii to pierwsze uruchomienie, tak samo jak brak pliku", not reads.call(none, null) and not reads.call(zeros, null) and not reads.call(null, null))
+	_check("plik gracza, choćby z jednym kluczem, i dobra kopia pustego to ustawienia", reads.call(volume, null) and reads.call(none, volume) and reads.call(null, volume))
+	saves.erase(path)
+	saves.reset_for_test()
+	DirAccess.remove_absolute(LOG_DIR)
 
 # ---------------------------------------------------------------- las pod menu
 
