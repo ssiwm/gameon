@@ -202,6 +202,9 @@ func _seg_row(box: VBoxContainer, label: String, options: Array, idx: int, pick:
 	r.add_child(l)
 	var s := W.Segmented.new()
 	s.setup(options)
+	# na brzegach wiersza zaznaczenie staje: jedno „w lewo” za dużo szło na POMIŃ, a tam A zamyka całe przygotowanie
+	s._buttons[0].focus_neighbor_left = NodePath(".")
+	s._buttons[-1].focus_neighbor_right = NodePath(".")
 	s.set_index(idx)
 	s.selected.connect(func(i: int) -> void:
 		pick.call(i)
