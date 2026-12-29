@@ -88,6 +88,7 @@ const WorldBars := preload("res://scripts/world_bars.gd")
 const PriestFx := preload("res://scripts/priest_fx.gd")
 const Pulse3D := preload("res://scripts/pulse3d.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const ExitFlare := preload("res://scripts/exit_flare.gd")
 const PipeQueue := preload("res://scripts/pipe_queue.gd")
 const PipeBook := preload("res://scripts/pipe_book.gd")
 const PipeAhead := preload("res://scripts/pipe_ahead.gd")
@@ -5944,7 +5945,7 @@ func _sync_fires() -> void:
 	for n in get_tree().get_nodes_in_group("exit_flares"):
 		if _fires.has(n.get_instance_id()) or not (n is Node2D):
 			continue
-		var col: Color = n.call("_flare_col")
+		var col := ExitFlare.col()
 		var f2 := _make_fire(col, 0.85)
 		_world.add_child(f2)
 		var ring := MeshInstance3D.new()
@@ -6068,6 +6069,7 @@ func _sync_fires() -> void:
 			var fl := float(src.get("_flick")) if src.get("_flick") != null else 1.0
 			fire.position = Level3D.px_to_m(src.global_position + Vector2(0.0, -13.0)) + Vector3(0.0, 0.0, 0.05)
 			fire.scale = Vector3.ONE * lerpf(0.8, 1.15, clampf(fl, 0.7, 1.2) - 0.2)
+			var fcol := ExitFlare.col()                               # co klatkę: gracz może przełączyć „Color vision” w trakcie misji
 			var ring := fr[3] as MeshInstance3D
 			ring.visible = on
 			if on:
@@ -6077,8 +6079,7 @@ func _sync_fires() -> void:
 				var r := lerpf(0.4, rx + 0.3, ph)
 				ring.position = Level3D.px_to_m(src.global_position) + Vector3(0.0, 0.03, 0.0)
 				ring.scale = Vector3(r, 1.0, r * 0.55)
-				(ring.material_override as StandardMaterial3D).albedo_color.a = 0.5 * (1.0 - ph)
-			var fcol: Color = src.call("_flare_col")
+				(ring.material_override as StandardMaterial3D).albedo_color = Color(fcol, 0.5 * (1.0 - ph))
 			var shaft := fire.get_node("Shaft") as MeshInstance3D
 			var sh_h := 9.0 * fl
 			_span_quad(shaft, Vector3(0.0, 0.2, -0.1), Vector3(0.0, sh_h, -0.1), 1.5)
@@ -7507,6 +7508,8 @@ func _dot(im: ImmediateMesh, c: Vector3, r: float, col: Color) -> void:
 		im.surface_set_color(col)
 		im.surface_add_vertex(c + Vector3((u * 2.0 - 1.0) * r, (v * 2.0 - 1.0) * r, 0.0))
 
+const GEN_LAMP := [Color(0.95, 0.22, 0.18), Color(1.0, 0.7, 0.2), Color(0.35, 1.0, 0.45)]      ## lampka generatora: stoi (wolny błysk) / rozruch (szybki) / pracuje (stałe światło)
+
 ## Drobne elementy świata rysowane dotąd na płaskiej nakładce — teraz w scenie 3D (stan czytany z ich skryptów, rysunek 2D chowany):
 ##  - lampka generatora (czerwona / bursztynowa przy rozruchu / zielona, gdy pracuje) i spaliny z tłumika,
 ##  - latarnia drezyny, diody min i ładunków, oczy w mroku (`dread.gd`) — świecące punkty,
@@ -7573,7 +7576,7 @@ func _sync_world_fx(delta: float) -> void:
 		var run: bool = g.get("running") == true
 		var busy: bool = not run and g.work.rising()                 # rozruch trwa; cofający się postęp to znów wolna czerwona lampka
 		var blink := 0.5 + 0.5 * sin(gt * (14.0 if busy else 3.0))
-		var gcol := Color(0.35, 1.0, 0.45) if run else (Color(1.0, 0.7, 0.2, 0.5 + 0.5 * blink) if busy else Color(0.95, 0.22, 0.18, 0.55 + 0.45 * blink))
+		var gcol: Color = GEN_LAMP[2] if run else (Color(GEN_LAMP[1], 0.5 + 0.5 * blink) if busy else Color(GEN_LAMP[0], 0.55 + 0.45 * blink))
 		var hs := float(g.HD_SCALE)
 		var gpos := Level3D.px_to_m((g as Node2D).global_position + Vector2(-4.0, -11.4) * hs)
 		if (g as Node2D).is_visible_in_tree():
@@ -9180,7 +9183,7 @@ func _make_item(sp: ItemsHd.ItemMark) -> void:
 			tip.mesh = ts
 			var tm := StandardMaterial3D.new()
 			tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			var fc := Color(0.55, 0.92, 1.0) if Settings.colorblind_idx != 0 else Color(0.4, 1.0, 0.5)
+			var fc := ExitFlare.col()
 			tm.albedo_color = Color(fc.r * 1.8, fc.g * 1.8, fc.b * 1.8)
 			tip.material_override = tm
 			tip.position = Vector3(0.0, 8.4, 0.0)

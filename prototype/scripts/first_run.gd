@@ -1,6 +1,6 @@
 extends Control
 ## PRZYGOTOWANIE — pierwsze uruchomienie w jednym panelu (START_FLOW_PLAN.md E5, od 1.7.825) zamiast osobnych ekranów jasności
-## i mikrofonu: 1 JĘZYK I DOSTĘPNOŚĆ (język, napisy dźwięków, ograniczenie efektów, rozmiar HUD — dostępność na samym początku, XAG),
+## i mikrofonu: 1 JĘZYK I DOSTĘPNOŚĆ (język, napisy dźwięków, ograniczenie efektów, widzenie barw, rozmiar HUD — dostępność na samym początku, XAG),
 ## 2 JASNOŚĆ (brightness_screen.gd osadzony), 3 MIKROFON (mic_screen.gd osadzony: pytanie, potem miernik). DALEJ / WSTECZ, Esc albo
 ## POMIŃ = reszta kroków na ustawieniach domyślnych (jasność bez zmian, mikrofon wyłączony) i bez ponownego pytania. Kroki jasności
 ## i mikrofonu pojawiają się tylko, gdy ich jeszcze nie było (`Settings.brightness_calibrated`, `Voice.asked`) — gracz sprzed 1.7.825
@@ -202,6 +202,9 @@ func _seg_row(box: VBoxContainer, label: String, options: Array, idx: int, pick:
 	r.add_child(l)
 	var s := W.Segmented.new()
 	s.setup(options)
+	# na brzegach wiersza zaznaczenie staje: jedno „w lewo” za dużo szło na POMIŃ, a tam A zamyka całe przygotowanie
+	s._buttons[0].focus_neighbor_left = NodePath(".")
+	s._buttons[-1].focus_neighbor_right = NodePath(".")
 	s.set_index(idx)
 	s.selected.connect(func(i: int) -> void:
 		pick.call(i)
@@ -224,13 +227,16 @@ func _access_page() -> Control:
 	_seg_row(box, "Reduce effects", ["ON", "OFF"], 0 if Settings.reduce_fx else 1, func(i: int) -> void:
 		if (i == 0) != Settings.reduce_fx:
 			Settings.toggle_reduce_fx())
+	_seg_row(box, "Color vision", Settings.COLORBLIND_NAMES, Settings.colorblind_idx, func(i: int) -> void:
+		while Settings.colorblind_idx != i:
+			Settings.cycle_colorblind())
 	_seg_row(box, "HUD size", ["S", "M", "L"], Settings.ui_idx, func(i: int) -> void:
 		while Settings.ui_idx != i:
 			Settings.cycle_ui())
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 10
 	box.add_child(gap)
-	var d := W.body("Reduce effects turns off screen shake, flicker and storm flashes. Captions show important sounds as text. You can change everything later in Settings.", 15, UiTheme.MUTED)
+	var d := W.body("Reduce effects turns off screen shake, flicker and storm flashes. Captions show important sounds as text. If you mix up some colors, set Color vision: game signals will be easier to tell apart. You can change everything later in Settings.", 15, UiTheme.MUTED)
 	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	d.custom_minimum_size.x = DECK_W - 52.0
 	box.add_child(d)

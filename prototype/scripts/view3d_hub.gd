@@ -22,10 +22,14 @@ var _view: VIEW               ## właściciel: wspólny stan widoku i pozostałe
 # ---------------------------------------------------------------- drzwi wyjścia z kryjówki
 
 const LD_STATE_COLORS := [Color(0.95, 0.16, 0.10), Color(1.0, 0.62, 0.12), Color(0.35, 1.0, 0.45)]   ## lampa ON AIR: nikt / część drużyny / wszyscy gotowi
-var _launch_doors := {}                   ## id węzła drzwi (launch_door.gd) → {root, mat, light}
+const LAMP_W := 0.8                       ## szerokość lampy ON AIR [m], dzielona na pola: jedno na człowieka
+const LAMP_GAP := 0.05
+const LAMP_IDLE := 0.35                   ## żar pola, którego gracz jeszcze nie jest gotowy; zapalone pulsuje między nim a 3 i nigdy nie jest ciemniejsze
+var _launch_doors := {}                   ## id węzła drzwi (launch_door.gd) → {root, lamp, laid, light, …}
 
-## Drzwi bunkrowe na końcu strefy startu: rama i skrzydło w tylnej ścianie, lampa ON AIR nad nimi (kolor = gotowość drużyny)
-## i pasy ostrzegawcze na podłodze strefy. Odtwarzane po przebudowie geometrii mapy (korzeń wisi w `_geo`).
+## Drzwi bunkrowe na końcu strefy startu: rama i skrzydło w tylnej ścianie, lampa ON AIR nad nimi i pasy ostrzegawcze na podłodze strefy.
+## Gotowość drużyny widać na lampie bez rozróżniania barw: zapalonych pól jest tyle, ilu gotowych, a światło pulsuje, dopóki na kogoś czeka,
+## i świeci równo, gdy trwa odliczanie. Odtwarzane po przebudowie geometrii mapy (korzeń wisi w `_geo`).
 func _sync_launch_doors() -> void:
 	for id in _launch_doors.keys():
 		if not is_instance_valid((_launch_doors[id] as Dictionary)["root"]):
@@ -43,11 +47,22 @@ func _sync_launch_doors() -> void:
 		var cancel := float(n.get("cancel"))
 		var col: Color = (LD_STATE_COLORS[st] as Color).lerp(LD_STATE_COLORS[0], clampf(cancel * 2.0, 0.0, 1.0))
 		var t := float(Time.get_ticks_msec()) * 0.001
-		var pulse := 0.55 + 0.45 * sin(t * 8.0) if st == 1 else (0.8 + 0.2 * sin(t * 6.0) if st == 2 else 1.0)
-		var mat := d["mat"] as StandardMaterial3D
-		mat.albedo_color = col
-		mat.emission = col
-		mat.emission_energy_multiplier = 3.0 * pulse
+		var pulse := 0.55 + 0.45 * sin(t * 8.0) if st == 1 else 1.0
+		var total := clampi(int(n.get("total")), 1, 4)
+		var ready_n := int(n.get("ready_n"))
+		var lamp: Array = d["lamp"]
+		var w := (LAMP_W + LAMP_GAP) / float(total) - LAMP_GAP
+		for i in lamp.size():
+			var lmi: MeshInstance3D = lamp[i]["mi"]
+			if int(d["laid"]) != total:                    # ktoś dołączył albo wyszedł
+				lmi.visible = i < total
+				lmi.scale.x = w
+				lmi.position.x = (w - LAMP_W) * 0.5 + float(i) * (w + LAMP_GAP)
+			var lm: StandardMaterial3D = lamp[i]["mat"]
+			lm.albedo_color = col if i < ready_n else LD_STATE_COLORS[0]
+			lm.emission = lm.albedo_color
+			lm.emission_energy_multiplier = lerpf(LAMP_IDLE, 3.0, pulse) if i < ready_n else LAMP_IDLE
+		d["laid"] = total
 		var lt := d["light"] as OmniLight3D
 		lt.light_color = col
 		lt.light_energy = 1.6 * pulse + 2.0 * cancel
@@ -62,8 +77,6 @@ func _sync_launch_doors() -> void:
 		spot.light_color = col
 		spot.light_energy = float([0.0, 1.2, 2.6][st]) * pulse + 2.0 * cancel
 		# sloty graczy: jedno pole na człowieka, zapalone u gotowych
-		var total := clampi(int(n.get("total")), 1, 4)
-		var ready_n := int(n.get("ready_n"))
 		var slots: Array = d["slots"]
 		for i in slots.size():
 			var sm: StandardMaterial3D = slots[i]["mat"]
@@ -115,11 +128,12 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	var foot := Level3D.px_to_m(n.global_position)
 	root.position = Vector3(foot.x, foot.y, 0.0)
 	HubDoor3D.build(root, "launch", VIEW.LAYER_WORLD)                                        # ościeżnica w murze, skrzydło z kołem zamka
-	var lamp_mat := StandardMaterial3D.new()
-	lamp_mat.emission_enabled = true
-	lamp_mat.albedo_color = LD_STATE_COLORS[0]
-	lamp_mat.emission = LD_STATE_COLORS[0]
-	_ld_box(root, Vector3(0.8, 0.24, 0.1), Vector3(0.0, 3.25, -1.74), lamp_mat)         # lampa ON AIR nad drzwiami
+	var lamp: Array = []                              # lampa ON AIR nad drzwiami: pola rozkłada _sync_launch_doors, gdy zna liczbę ludzi
+	for i in 4:
+		var lm := StandardMaterial3D.new()
+		lm.emission_enabled = true
+		lamp.append({"mat": lm, "mi": _ld_box(root, Vector3(1.0, 0.24, 0.1), Vector3(0.0, 3.25, -1.74), lm)})
+	_ld_box(root, Vector3(LAMP_W + 0.12, 0.36, 0.09), Vector3(0.0, 3.25, -1.765), _hp_mat(Color(0.03, 0.03, 0.03), 0.0, 0.85))      # ciemna obudowa: bez niej pola zlewają się ze sobą i ze ścianą, którą oświetlają
 	var light := OmniLight3D.new()
 	light.omni_range = 5.5
 	light.light_volumetric_fog_energy = 0.8
@@ -206,7 +220,7 @@ func _build_launch_door(n: Node2D) -> Dictionary:
 	if font != null:
 		sign_l.font = font
 	root.add_child(sign_l)
-	return {"root": root, "mat": lamp_mat, "light": light, "pad": pad_mat, "curtain": curtain_mat, "spot": spot, "slots": slots, "count": count}
+	return {"root": root, "lamp": lamp, "laid": 0, "light": light, "pad": pad_mat, "curtain": curtain_mat, "spot": spot, "slots": slots, "count": count}
 
 # ---------------------------------------------------------------- strzelnica FPP (range_door.gd)
 

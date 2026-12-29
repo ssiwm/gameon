@@ -3699,6 +3699,9 @@ func _world_mount() -> void:
 		fails.append("start: tryb pracy %s, act %s" % [str(ui.work_mode()), String(player.station_act)])
 	if Profile.fitted("m83", "feed") != "m83_drum75":
 		fails.append("stan profilu nie zapisany przed ruchem")
+	var notes: Array = ui._strip_notes["new"]                    # bęben: większy magazynek, wolniejsze przeładowanie; ocenę ma być widać po znaku, nie tylko po barwie
+	if notes.map(func(n: Array) -> String: return String(n[0]).left(2)) != ["▲ ", "▼ "]:
+		fails.append("dopiski przy wymianie bez znaku zysku i kosztu: %s" % str(notes))
 	st.sync(0.0)
 	var mt = st.mount
 	if mt == null:

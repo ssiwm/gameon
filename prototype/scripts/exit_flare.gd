@@ -16,6 +16,9 @@ const Vfx := preload("res://scripts/vfx.gd")
 
 const STAKE_X := [-34.0, -24.0, -13.0, 13.0, 24.0, 34.0]      ## położenia kołków na granicy strefy (px od flary; EXIT_RADIUS_X = 34)
 const LOOP_ID := "exit_flare"
+const COL := Color(0.4, 1.0, 0.5)
+## Barwa flary przy włączonym „Color vision”: zieleń nawet po filtrze myli się z ciepłym światłem (flara spadochronowa, latarnia drezyny), cyjan nie.
+const COL_CVD := Color(0.55, 0.92, 1.0)
 
 var _m: Node2D                       ## misja
 var _light: Lights.GameLight
@@ -41,9 +44,9 @@ func setup(mission: Node2D) -> void:
 
 # ---------------------------------------------------------------- stan
 
-func _flare_col() -> Color:
-	# filtr „Color vision” zmienia całą paletę — przy nim flara przechodzi na cyjan-biel, który zostaje czytelny dla wszystkich trzech wad
-	return Color(0.55, 0.92, 1.0) if Settings.colorblind_idx != 0 else Color(0.4, 1.0, 0.5)
+## Barwa światła, płomienia i kołków; model, smugę i pierścień rysuje w niej view3d.gd.
+static func col() -> Color:
+	return COL_CVD if Settings.colorblind_idx != 0 else COL
 
 func _humans() -> Array:
 	var out: Array = []
@@ -81,7 +84,7 @@ func _process(delta: float) -> void:
 	if _m.finale and Settings.fx_mult() > 0.0:
 		shake = clampf(Feel.shake_offset().length() * 0.05, 0.0, 0.4)
 	_light.energy = (0.95 + 0.25 * prog) * _flick * (1.0 - shake)
-	_light.color = _flare_col().lerp(Color(0.85, 1.0, 0.9), 0.35 * prog)
+	_light.color = col().lerp(Color(0.85, 1.0, 0.9), 0.35 * prog)
 	for st in _stakes:
 		var s := st as Node2D
 		var ph: float = s.get_meta("phase")

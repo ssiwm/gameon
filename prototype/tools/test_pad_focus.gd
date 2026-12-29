@@ -184,6 +184,7 @@ func _first_run() -> void:
 		if i == 0:
 			await _press(JOY_BUTTON_B)
 			_check("przygotowanie: B na pierwszym kroku nic nie pomija", is_instance_valid(fr) and fr.step == 0 and not voice.asked)
+			await _rows(fr)
 		if i < 2:
 			fr._on_next()
 	await _press(JOY_BUTTON_B)
@@ -191,6 +192,21 @@ func _first_run() -> void:
 	fr.free()
 	st.brightness_calibrated = true
 	voice.asked = true
+
+## Wiersze pierwszego kroku: w bok zaznaczenie nie wychodzi z wiersza. Jedno „w lewo” za dużo stawiało je na POMIŃ, a tam A zamyka całe
+## przygotowanie i gra już o nic nie pyta.
+func _rows(fr: Control) -> void:
+	var rows := fr.find_children("*", "PanelContainer", true, false).filter(func(n: Node) -> bool: return "_buttons" in n)
+	var out: Array = []
+	for i in rows.size():
+		for button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			rows[i]._buttons[rows[i].index].grab_focus()
+			for _n in 6:
+				await _press(button)
+			if _owner() == null or not rows[i].is_ancestor_of(_owner()):
+				out.append("wiersz %d, %s: %s" % [i + 1, "w lewo" if button == JOY_BUTTON_DPAD_LEFT else "w prawo", _name(_owner()) if _owner() != null else "BRAK"])
+	_check("przygotowanie: w bok zaznaczenie zostaje w wierszu (%d wierszy)%s" % [rows.size(), "" if out.is_empty() else "; ucieka %s" % [out]],
+		rows.size() == 5 and out.is_empty())
 
 func _lobby() -> void:
 	var lobby: Control = _main._lobby

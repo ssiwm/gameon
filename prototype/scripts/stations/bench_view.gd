@@ -923,7 +923,8 @@ func swap_notes(w: int, before: int, after: int) -> Dictionary:
 	var b := Weapons.def_build(w, Weapons.build_of(ammo_type, after))
 	var rows: Array = []
 	for c in _top_changes(Upgrades.without_trivial(_field_changes(key, a, b))):
-		rows.append(["%s %s" % [c[0], c[1]], UiTheme.OK if int(c[2]) > 0 else (UiTheme.DANGER if int(c[2]) < 0 else UiTheme.MUTED)])
+		var k := int(c[2])
+		rows.append([("▲ " if k > 0 else ("▼ " if k < 0 else "")) + "%s %s" % [c[0], c[1]], UiTheme.OK if k > 0 else (UiTheme.DANGER if k < 0 else UiTheme.MUTED)])
 	return {"new": rows, "old": [[tr("coming off"), UiTheme.MUTED]]}
 
 ## Największy zysk i największy koszt z listy `_field_changes` jako [parametr, różnica, ocena]; bez ocen — pierwsza zmiana.

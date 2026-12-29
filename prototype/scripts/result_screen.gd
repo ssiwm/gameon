@@ -94,7 +94,7 @@ const SND := {
 	"levelup": ["ui_levelup", -4.0], "skip": ["ui_confirm", -8.0], "record": ["radio_beep", -10.0],
 	"radio": ["ui_radio_rx", -8.0], "toggle": ["ui_click", -10.0],
 }
-## Kolory slotów graczy — te same co w HUD (hud.gd SLOT_COLORS, kurtki postaci).
+## Kolory slotów graczy — te same bierze stąd HUD (hud.gd SLOT_COLORS).
 const SLOT_COLORS := [Color(0.91, 0.62, 0.22), Color(0.25, 0.72, 0.85), Color(0.86, 0.28, 0.36), Color(0.45, 0.80, 0.30)]
 
 ## Przebieg misji (P2): rodzaj zdarzenia → [znak, kolor]. Kolejność = legenda.

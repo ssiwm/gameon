@@ -26,6 +26,7 @@ const HAND := Vector2(13, 14)         ## dłoń w klatce broni 72×28 w pikselac
 const FLASH_TIME := 0.055
 const CALM_FLASH := 0.3                    ## światło strzału z „Ogranicz efekty”: bez migania całego kadru w serii
 const HIT_TIME := 0.2
+const CONFIRM_COL := [Color(1, 1, 1), Color(1.0, 0.85, 0.3), Color(1.0, 0.25, 0.2), Color(0.65, 0.65, 0.7)]      ## hitmarker wg Arsenal.Confirm; rodzaj widać też po długości ramion i słychać
 const CROSS_DIST := 72.0              ## px od wylotu, gdy celujesz klawiaturą
 ## Rozmiar celownika (promień, ramiona, łuki, hitmarker i grubość linii) względem wersji 1.6: −30%.
 ## Skaluje całość razem, więc proporcje między rozrzutem, ciepłem i przeładowaniem zostają.
@@ -644,19 +645,15 @@ func _draw_crosshair(d: WeaponDef) -> void:
 	# hitmarker
 	if _hit_t > 0.0:
 		var t := _hit_t / HIT_TIME
-		var hcol := Color(1, 1, 1, t)
+		var hcol := Color(CONFIRM_COL[_hit_kind], t)
 		var gap := (3.0 + (1.0 - t) * 2.0) * k
 		var ln := 3.0 * k
 		match _hit_kind:
 			Arsenal.Confirm.CRIT:
-				hcol = Color(1.0, 0.85, 0.3, t)
 				ln = 4.0 * k
 			Arsenal.Confirm.KILL:
-				hcol = Color(1.0, 0.25, 0.2, t)
 				ln = 5.0 * k
 				gap = (4.0 + (1.0 - t) * 3.0) * k
-			Arsenal.Confirm.ARMOR:
-				hcol = Color(0.65, 0.65, 0.7, t)
 		for sx in [-1.0, 1.0]:
 			for sy in [-1.0, 1.0]:
 				var dir := Vector2(sx, sy).normalized()

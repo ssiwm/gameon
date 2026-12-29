@@ -823,6 +823,11 @@ jobs:
           timeout 120 godot --headless --path prototype -s tools/test_brightness.gd 2>&1 | tee brightness.log
           grep -a "^PASS$" brightness.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" brightness.log
+      - name: Filtr „Color vision” na parach kolorów z gry (test_colorblind.gd)
+        run: |
+          timeout 120 godot --headless --path prototype -s tools/test_colorblind.gd 2>&1 | tee colorblind.log
+          grep -a "^PASS$" colorblind.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" colorblind.log
       - name: Żaden test nie zgłosił błędu skryptu
         run: |                             # błąd przerywa funkcję testu, a test i tak kończy się PASS (tak było w test_front.gd)
           if grep -a -A4 -E "SCRIPT ERROR|SHADER ERROR" ./*.log; then exit 1; fi
@@ -960,6 +965,11 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" godot --path prototype --rendering-driver opengl3 -s tools/test_controls_render.gd -- --controls-shot="$PWD/shots/controls-pl.png" 2>&1 | tee shots/controls.log
           grep -a "PASS controls render" shots/controls.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL controls render" shots/controls.log
+      - name: Shader filtra „Color vision” i znaki na rzucie mapy (test_colorblind.gd z obrazem)
+        run: |
+          timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" godot --path prototype --rendering-driver opengl3 -s tools/test_colorblind.gd 2>&1 | tee shots/colorblind.log
+          grep -a "^PASS$" shots/colorblind.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error|SHADER ERROR" shots/colorblind.log
       - name: Zrzuty jako artefakt
         if: always()
         uses: actions/upload-artifact@v4

@@ -27,6 +27,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic` w wierszach `system` i `mission_start`, od 1.7.812).
       Na komputerze, na którym ktoś już grał, pytanie się nie pojawi — wtedy sprawdź stan w ustawieniach („Microphone scream”).
       Krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
+- [ ] **Widzenie barw:** zapytaj każdego testera, czy myli kolory, np. czerwony z zielonym (zdarza się u ok. 1 na 12 mężczyzn i 1 na 200
+      kobiet). Jeśli tak, niech sam wybierze tryb „Widzenie barw” na pierwszym kroku PRZYGOTOWANIA albo w ustawieniach. Zapisz w karcie
+      sesji rodzaj zaburzenia (jeśli go zna) i wybrany tryb; dziennik sesji tego nie notuje. Nie mów mu, co w grze różni się kolorem.
 - [ ] Język: przy pierwszym starcie gra bierze język systemu (od 1.7.397: polski Windows → POLSKI). Zanotuj, w jakim języku grał tester.
 - [ ] Zakres: kampania to 1.1 → 1.2 → 1.3 → boss B1. Od 1.7.815 B1 ma punkt kontrolny co fazę (wipe → Pijawka od początku fazy, z HP
       na jej progu), a na EASY nie leczy się pod wodą. Do 1.7.397 **B1 Pijawka nie została pokonana w żadnej sesji autora** (13 podejść,
@@ -58,6 +61,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - Na koniec 3 pytania o kopanie (`DIG_FUN_PLAN.md` G0–G5), też bez sugerowania: (10) czy kopałeś — co cię do tego skłoniło, a co
   zniechęciło? (11) czy wiedziałeś, co oznacza trzeszczenie stropu i co wtedy zrobić? (12) gdy coś zaczęło drapać za ścianą — kopałeś dalej,
   przeczekałeś czy uciekłeś, i dlaczego? Ocena kopania 1–5 („kopanie było przyjemne”) — cel: ≥ 3 / 5 testerów.
+- Testerowi, który myli kolory (§1), jeszcze 3 pytania: (13) który tryb „Widzenie barw” wybrałeś i czy został włączony do końca — dlaczego?
+  (14) czy było w grze coś, co dało się rozróżnić tylko po kolorze? Co? (15) czy obraz z tym trybem wyglądał naturalnie?
+  Ocena trybu 1–5 („pomógł mi odróżnić sygnały”), osobno za każdy tryb, którego próbował.
 
 ## 3. Co obserwować (znacznik czasu przy każdej uwadze)
 

@@ -1317,11 +1317,11 @@ func objective_text() -> String:
 					return tr("Keep pumping — the exit is %d m ahead") % int(absf(car.global_position.x - exit_pos.x) / 16.0)
 				return tr("Get to the handcar   %s %d m") % ["←" if cdx < 0.0 else "→", int(absf(cdx) / 16.0)]
 			if me == null:
-				return "Reach the green flare"
+				return "Reach the exit flare"
 			var dx := exit_pos.x - me.global_position.x
 			if _in_exit(me.global_position):
 				return "At the flare"
-			return tr("Reach the green flare   %s %d m") % ["←" if dx < 0.0 else "→", int(absf(dx) / 16.0)]
+			return tr("Reach the exit flare   %s %d m") % ["←" if dx < 0.0 else "→", int(absf(dx) / 16.0)]
 	return ""
 
 func objective_hint() -> String:
