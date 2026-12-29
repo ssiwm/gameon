@@ -902,10 +902,9 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		return
 	# `delta` silnik przycina do max_physics_steps_per_frame (8 kroków fizyki ≈ 133 ms przy 60 Hz), więc przestój 0,5 s zapisywał się jako
 	# ok. 133–150 ms (dziennik do 1.7.389). Długą klatkę liczy zegar z tick(), krótszą delta. Do 1.7.1118 zegar chodził od poprzedniego
-	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta. Pierwsza
-	# klatka po starcie też nie: zegar chodzi od boot.gd, więc jest w niej budowa sceny głównej (1–2 s), a czas startu ma osobne zdarzenie `boot`.
+	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta.
 	var ms := delta * 1000.0
-	if _map != "" and _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
+	if _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
 		ms = _gap_ms
 	_first_view = _map == ""
 	var moved := _map != map_id
@@ -916,6 +915,8 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		var b := _marks.duplicate()
 		b["menu_s"] = snappedf(float(Time.get_ticks_msec()) / 1000.0, 0.01)
 		_write("boot", b)
+	if _first_view:
+		return                                  # w tej klatce powstaje scena główna (1–2 s): czas startu ma zdarzenie `boot`, a nie próbka
 	if loading:
 		_load_t += ms / 1000.0
 		_perf_t += ms / 1000.0

@@ -142,6 +142,13 @@ func _mark(probe: GDScript) -> void:
 	node._finish()
 	_check("… albo wcześniej, z końcem pomiaru", not FileAccess.file_exists(probe.MARK) and _can(probe))
 	node.free()
+	node = probe.new()
+	root.add_child(node)
+	var scan := FileAccess.open(probe.MARK, FileAccess.READ)      # antywirus: na Windows otwartego pliku nie da się skasować
+	node.free()
+	scan.close()
+	_check("znacznik, którego nie dało się skasować, nie udaje awarii", _can(probe))
+	DirAccess.remove_absolute(probe.MARK)
 
 ## Drugi proces z `_second_game`: gra w trakcie pomiaru. Kończy ją test, a gdyby sam padł, to ona po minucie.
 func _measure() -> void:
@@ -221,8 +228,8 @@ func _saved(settings: Node) -> void:
 	settings._from_file(cf)
 	_check("następne uruchomienie pamięta wynik, wybór gry i zmianę gracza", settings.gfx_ref == 7.5 and settings.gfx_pick == "MEDIUM 75%" and settings.gfx_name() == "LOW")
 
-## Dwie gry naraz przy pierwszym uruchomieniu (host i klient na jednym komputerze) zapisują te same ustawienia. Obie mierzą kartę, a gdy drugiej się nie
-## uda, jej HIGH 100% nie może wejść w miejsce tego, co dobrała pierwsza.
+## Dwie gry naraz przy pierwszym uruchomieniu (host i klient na jednym komputerze) zapisują te same ustawienia. Obie mierzą kartę, a obowiązuje wynik
+## tej, która zapisała go pierwsza, razem z tym, co gracz zdążył w niej zmienić.
 func _two_games(probe: GDScript, settings: Node) -> void:
 	var path := LOG_DIR + "/settings.cfg"
 	var saves: GDScript = load("res://scripts/save_file.gd")
@@ -243,7 +250,7 @@ func _two_games(probe: GDScript, settings: Node) -> void:
 	_reset(settings, true)
 	settings.gfx_start = true
 	probe.screen = Vector2i(1920, 1080)
-	settings.fit_graphics(RTX_3080 * 15.0)
+	settings.fit_graphics(RTX_3080 * 15.0, path)
 	probe.screen = Vector2i.ZERO
 	settings._save_global(path)
 	var fitted: String = saved.call()
@@ -261,11 +268,20 @@ func _two_games(probe: GDScript, settings: Node) -> void:
 		settings.call(by[0])
 		settings._save_global(path)
 		_check("… chyba że gracz sam ją w niej zmienił (%s: %s)" % [by[0], saved.call()], saved.call() == by[1])
+	other.load(path)
+	other.set_value("game", "vol_master", 0.35)
+	saves.write(other, path)
+	var loud: float = settings.volume["master"]
 	_reset(settings, true)
 	settings.gfx_start = true
-	settings.fit_graphics(RTX_3080)
+	settings.fit_graphics(RTX_3080, path)
+	_check("druga kończy pomiar, gdy gracz zmienił już w pierwszej skalę i głośność: przejmuje je (%s, %.2f)" % [settings.gfx_name(), settings.volume["master"]],
+		settings.gfx_name() == "HIGH 75%" and settings.gfx_pick == "LOW" and is_equal_approx(settings.volume["master"], 0.35) and not settings.gfx_start)
 	settings._save_global(path)
-	_check("obie zmierzyły kartę naraz: w pliku są grafika i wybór tej samej gry (%s)" % saved.call(), saved.call() == "2 0 HIGH")
+	other.load(path)
+	_check("… i niczego w pliku nie cofa (%s)" % saved.call(), saved.call() == "2 2 LOW" and is_equal_approx(other.get_value("game", "vol_master"), 0.35))
+	settings.volume["master"] = loud
+	settings._apply_volume("master")
 	settings.first_run = false
 	_reset(settings, false)
 	saves.erase(path)
@@ -327,7 +343,7 @@ func _rows(settings: Node, change: Callable) -> Array[Dictionary]:
 	SessionLog.reset_for_test()
 	SessionLog._write("boot", {})                            # plik otwiera się przy pierwszym wierszu
 	change.call()
-	for i in ceili(SessionLog.PERF_EVERY / 0.02) + 1:
+	for i in ceili(SessionLog.PERF_EVERY / 0.02) + 2:       # pierwsza klatka po starcie do próbki nie wchodzi
 		SessionLog.frame(0.02, "z1_m2")
 	var path: String = SessionLog.path
 	SessionLog.reset_for_test()

@@ -556,10 +556,12 @@ func _commit() -> void:
 
 ## Wynik pomiaru karty z pierwszego uruchomienia (gpu_probe.gd): najładniejsze ustawienie, z którym nawet duża walka zmieści się w 60 kl./s na tym ekranie.
 ## 0 — karty nie dało się zmierzyć, zostaje `first_run_graphics`. Gracz, który w tym czasie sam wybrał jakość albo skalę, zostaje przy swoim.
-func fit_graphics(ref_ms: float) -> void:
+func fit_graphics(ref_ms: float, path := SAVE_PATH) -> void:
 	if not gfx_wait:
 		return
 	gfx_wait = false
+	if gfx_start and _other_game_fitted(path):
+		return
 	var px := gfx_screen()
 	var step := GpuProbe.pick(ref_ms, px)
 	if not step.is_empty():
@@ -571,6 +573,18 @@ func fit_graphics(ref_ms: float) -> void:
 		print("[GPU] %s: scena odniesienia %.2f ms, ekran %d × %d → %s (w misji do %.1f ms)" % [RenderingServer.get_video_adapter_name(), ref_ms, px.x, px.y, gfx_pick,
 			GpuProbe.mission_ms(ref_ms, quality_idx, render_scale(), px)])
 	_commit()
+
+## Druga gra włączona przy pierwszym uruchomieniu zmierzyła tę samą kartę wcześniej i zapisała ustawienia, a gracz mógł już coś w niej zmienić: ta je
+## przejmuje, zamiast nadpisać.
+func _other_game_fitted(path: String) -> bool:
+	var cf := ConfigFile.new()
+	if not _read_saved(cf, path) or not cf.has_section_key("gfx", "pick"):
+		return false
+	_from_file(cf)
+	gfx_start = false
+	_apply_all()
+	changed.emit()
+	return true
 
 ## Ekran, do którego dobiera się grafikę: ten z oknem gry, bo pełny ekran włącza się potem jednym klawiszem.
 static func gfx_screen() -> Vector2i:

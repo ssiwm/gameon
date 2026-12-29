@@ -149,8 +149,10 @@ func _freezes() -> void:
 	_begin("freeze")
 	await process_frame
 	OS.delay_msec(300)                          # powstaje scena główna
-	await _frames(1, "z1_m2")
-	_check("klatka, w której powstała scena główna, nie liczy się do próbki perf", SessionLog._ft.size() == 1 and SessionLog._ft[0] < 100.0, str(SessionLog._ft))
+	await process_frame
+	_view.map = "z1_m2"
+	SessionLog.frame(0.133, "z1_m2")            # tyle najwyżej podaje silnik
+	_check("klatka, w której powstała scena główna, nie wchodzi do próbki perf", SessionLog._ft.is_empty() and SessionLog._perf_t == 0.0, str(SessionLog._ft))
 	await _long(260, "z1_m2")
 	var boot := _rows("freeze")
 	_check("pierwszy obraz po starcie: wiersz z cause = boot", boot.size() == 1 and boot[0].get("cause") == "boot", str(boot))

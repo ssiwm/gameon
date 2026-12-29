@@ -35,6 +35,7 @@ const HOLD_MS := 8000                  ## tyle najwyżej czeka na wynik gotowa s
 ## Leży na dysku tylko w trakcie pomiaru, a gra, która mierzy, trzyma go otwarty. Zastany bez właściciela znaczy, że poprzedni pomiar skończył się awarią
 ## (sterownik, reset karty; `_crashed`). Bez tego gra, która przed końcem pomiaru nie zapisuje ustawień, mierzyłaby od nowa i padała przy każdym starcie.
 const MARK := "user://gpu_probe.tmp"
+const DONE := " done"                   ## dopisek na końcu pomiaru, gdyby znacznika nie dało się skasować (antywirus właśnie go czyta)
 
 ## Ustawienia od najładniejszego do najtańszego: [jakość efektów (Settings.quality_idx), skala renderu]. Ostatnie dostaje każda słabsza karta.
 const LADDER := [[2, 1.0], [2, 0.85], [1, 1.0], [1, 0.85], [1, 0.75], [0, 1.0]]
@@ -83,9 +84,9 @@ static func _crashed() -> bool:
 	var f := FileAccess.open(MARK, FileAccess.READ)
 	if f == null:
 		return false
-	var pid := f.get_as_text().to_int()
+	var text := f.get_as_text()
 	f.close()
-	if RunMark.alive(pid) or DirAccess.remove_absolute(MARK) != OK:
+	if text.ends_with(DONE) or RunMark.alive(text.to_int()) or DirAccess.remove_absolute(MARK) != OK:
 		return false
 	FileAccess.open(MARK, FileAccess.WRITE)                  # wraca na miejsce: obowiązuje do pierwszego zapisu ustawień
 	return true
@@ -124,6 +125,7 @@ func _exit_tree() -> void:
 ## Pomiar skończony albo przerwany przez gracza (boot.gd: `Audio.quitting`): następnym razem wolno mierzyć.
 func unmark() -> void:
 	if _hold != null:
+		_hold.store_string(DONE)
 		_hold = null
 		DirAccess.remove_absolute(MARK)
 
