@@ -590,7 +590,7 @@ def main(argv=None):
         rep["gate0"] = [{"name": r[0], "value": r[1], "target": r[2], "n": r[3], "verdict": r[4]} for r in rows]
         print_gate0(rows)
     if debug:
-        print("\nPominięte dzienniki z paczki debug: %d (liczy się tylko zwykła paczka)" % debug)
+        print("\nPominięte dzienniki z paczki debug: %d (ta paczka jest do łapania błędów, nie do liczb)" % debug)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)
