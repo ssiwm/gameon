@@ -11,6 +11,7 @@ extends Node
 
 const BgWork := preload("res://scripts/bg_work.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
+const RunMark := preload("res://scripts/run_mark.gd")
 
 const SIZE := Vector2i(1280, 720)      ## obraz odniesienia, niezależnie od okna i ekranu
 const WORK_MS := 11.0                  ## tyle ma pracować karta w jednej klatce: ok. 65% klatki przy 60 Hz
@@ -31,8 +32,8 @@ const LOST_MS := 100.0
 const MIN_MS := 2500
 const MAX_MS := 8000
 const HOLD_MS := 8000                  ## tyle najwyżej czeka na wynik gotowa scena główna (`holds`)
-## Leży na dysku tylko w trakcie pomiaru. Zastany na starcie znaczy, że poprzedni skończył się awarią (sterownik, reset karty). Bez tego gra, która
-## przed końcem pomiaru nie zapisuje ustawień, mierzyłaby od nowa i padała przy każdym starcie.
+## Leży na dysku tylko w trakcie pomiaru, a gra, która mierzy, trzyma go otwarty. Zastany bez właściciela znaczy, że poprzedni pomiar skończył się awarią
+## (sterownik, reset karty; `_crashed`). Bez tego gra, która przed końcem pomiaru nie zapisuje ustawień, mierzyłaby od nowa i padała przy każdym starcie.
 const MARK := "user://gpu_probe.tmp"
 
 ## Ustawienia od najładniejszego do najtańszego: [jakość efektów (Settings.quality_idx), skala renderu]. Ostatnie dostaje każda słabsza karta.
@@ -66,13 +67,28 @@ var _at := PackedInt32Array()          ## … i ich chwile (ms od pierwszego rys
 var _t0 := 0
 var _asked := 0                        ## od kiedy czeka na wynik scena główna
 var _over := false
+var _hold: FileAccess                  ## znacznik otwarty przez cały pomiar
 
 ## Czy grafikę dobiera się tu z pomiaru. Gdzie nie, zostaje stała reguła (Settings.first_run_graphics).
 static func works() -> bool:
 	return fake or RenderingServer.get_rendering_device() != null and measurable(RenderingServer.get_video_adapter_type(), RenderingServer.get_current_rendering_method())
 
 static func measurable(adapter: int, method: String) -> bool:
-	return method == "forward_plus" and not adapter in [RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, RenderingDevice.DEVICE_TYPE_CPU] and not FileAccess.file_exists(MARK)
+	return method == "forward_plus" and not adapter in [RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU, RenderingDevice.DEVICE_TYPE_CPU] and not _crashed()
+
+## Czy poprzedni pomiar skończył się awarią. Znacznik gry, która jeszcze działa, tego nie znaczy: to druga gra na tym komputerze. Ta mierzy wtedy sama,
+## bo tamtą gracz może zamknąć, zanim zapisze wynik. Czy właściciel żyje, poznaje się jak w run_mark.gd: Windows nie pozwala skasować otwartego
+## pliku, a na Linuksie rozstrzyga numer procesu.
+static func _crashed() -> bool:
+	var f := FileAccess.open(MARK, FileAccess.READ)
+	if f == null:
+		return false
+	var pid := f.get_as_text().to_int()
+	f.close()
+	if RunMark.alive(pid) or DirAccess.remove_absolute(MARK) != OK:
+		return false
+	FileAccess.open(MARK, FileAccess.WRITE)                  # wraca na miejsce: obowiązuje do pierwszego zapisu ustawień
+	return true
 
 ## Przewidywany czas karty na klatkę (ms) w największej walce w najdroższym miejscu misji, gdy scenę odniesienia robi ona w `ref_ms`, a obraz ma
 ## `px` pikseli.
@@ -97,11 +113,19 @@ static func pick(ref_ms: float, px: Vector2i) -> Array:
 	return LADDER[-1]
 
 func _ready() -> void:
-	FileAccess.open(MARK, FileAccess.WRITE)
+	_hold = FileAccess.open(MARK, FileAccess.WRITE)
+	if _hold != null:
+		_hold.store_string(str(OS.get_process_id()))
+		_hold.flush()
 
-## Koniec pomiaru razem z tym ekranem albo gracz zamknął grę: następnym razem wolno mierzyć.
 func _exit_tree() -> void:
-	DirAccess.remove_absolute(MARK)
+	unmark()
+
+## Pomiar skończony albo przerwany przez gracza (boot.gd: `Audio.quitting`): następnym razem wolno mierzyć.
+func unmark() -> void:
+	if _hold != null:
+		_hold = null
+		DirAccess.remove_absolute(MARK)
 
 func _process(_delta: float) -> void:
 	_frames += 1
@@ -149,6 +173,7 @@ func _burst() -> void:
 func _finish() -> void:
 	_over = true
 	set_process(false)
+	unmark()
 	if verbose:
 		for i in range(0, _ms.size(), WINDOW):
 			print("[GPU] %4d ms: %.3f" % [_at[i], best(_ms.slice(i, i + WINDOW))])

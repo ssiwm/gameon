@@ -95,6 +95,9 @@ func _run() -> void:
 	var settings := root.get_node("Settings")
 	var probe: Node = boot._probe
 	_check("pierwsze uruchomienie: karta się mierzy, a zapis ustawień czeka na wynik", probe != null and settings.gfx_wait)
+	var measuring := FileAccess.file_exists(GpuProbe.MARK)
+	audio.quitting.emit()                                    # tylko sygnał, test idzie dalej: zamykana gra żyje jeszcze kilka sekund, a gracz może ją zabić
+	_check("gracz zamyka grę w trakcie pomiaru: jego znacznik znika od razu", measuring and not FileAccess.file_exists(GpuProbe.MARK))
 	_check("gra ma znacznik pracy od pierwszego obrazu: %s" % [_run_mark()], _run_mark().get("phase") == "BOOT")
 	if probe != null:
 		probe._ms.resize(GpuProbe.WINDOW)
@@ -111,6 +114,7 @@ func _run() -> void:
 	var says := PackedStringArray()
 	var music := true
 	var early := false
+	var alive := {}
 	while is_instance_valid(boot) and boot.is_inside_tree():
 		frames += 1
 		longest = maxi(longest, Time.get_ticks_usec() - last)
@@ -125,12 +129,14 @@ func _run() -> void:
 		music = music and audio._menu_on
 		fitted = settings.gfx_pick != "" and not settings.gfx_wait
 		early = early or settings.gfx_wait and not _journal().is_empty()
+		alive[_run_mark().get("s", 0)] = true
 		await process_frame
 	var clock: float = backdrop.clock
 	_check("scena główna wczytana w wątku: %d klatek w %.1f s, najdłuższa %.0f ms" % [frames, (Time.get_ticks_msec() - t0) / 1000.0, longest / 1000.0], frames >= 30)
 	_check("impuls idzie po linii w każdej klatce wczytywania (%d z %d)" % [moved, frames], moved >= frames - 2)
 	_check("tuż przed sceną główną tytuł ma wygląd z menu: %s" % " → ".join(says), says == PackedStringArray(["TUNING…", "NO SIGNAL"]))
 	_check("temat menu gra od pierwszego obrazu", music)
+	_check("przed menu znacznik pracy daje co sekundę znak życia, więc zgłoszona awaria ma prawdziwy czas gry: %s" % [alive.keys()], alive.size() >= 3)
 	_check("grafika dobrana (%s) przed sceną główną" % settings.gfx_pick, fitted and is_equal_approx(settings.gfx_ref, 7.0) and settings.gfx_pick == settings.gfx_name()
 		and settings.quality_idx == GpuProbe.pick(7.0, settings.gfx_screen())[0])
 	while root.get_node_or_null("Main") == null or not root.get_node("Main").is_node_ready():

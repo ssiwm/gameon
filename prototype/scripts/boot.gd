@@ -56,6 +56,7 @@ func _ready() -> void:
 	if Settings.gfx_wait:
 		_probe = GpuProbe.new()
 		_probe.measured.connect(Settings.fit_graphics)
+		Audio.quitting.connect(_probe.unmark)                  # proces żyje potem jeszcze kilka sekund, aż wątek skończy, a gracz może go zabić
 		add_child(_probe)
 
 func _fit() -> void:

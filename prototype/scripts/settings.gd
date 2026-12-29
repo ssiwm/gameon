@@ -806,7 +806,7 @@ func _to_file(cf: ConfigFile) -> void:
 	cf.set_value("fp", "sens", fp_sens_idx)
 	cf.set_value("fp", "brace_toggle", fp_brace_toggle)
 	cf.set_value("fp", "invert_y", fp_invert_y)
-	if not (gfx_start and cf.has_section_key("gfx", "pick")):       # druga gra włączona w trakcie pomiaru nie mierzy, więc nie rusza tego, co dobrała pierwsza
+	if not (gfx_start and cf.has_section_key("gfx", "pick")):       # druga otwarta gra zdążyła dobrać grafikę i zapisać, a tej pomiar się nie udał: jej wynik zostaje
 		cf.set_value("game", "quality", quality_idx)
 		cf.set_value("game", "render_scale", render_scale_idx)
 	if gfx_pick != "":

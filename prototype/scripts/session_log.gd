@@ -713,7 +713,10 @@ static func tick() -> void:
 	if Time.get_ticks_msec() >= _state_ms or _loading != _state_loading:
 		_state_ms = Time.get_ticks_msec() + 1000
 		_state_loading = _loading
-		RunMark.note({"map": _where(), "phase": "LOADING" if _loading else _phase()})
+		var state := {"map": _where(), "phase": "LOADING" if _loading else _phase()}
+		if _map == "":
+			state["s"] = Time.get_ticks_msec() / 1000               # przed pierwszym frame() nie ma jeszcze próbek `perf`: czas awarii bierze się z tego znaku życia
+		RunMark.note(state)
 
 const _PIPES := ["canvas", "mesh", "surface", "draw", "spec"]      ## kolejność jak w _counters
 
@@ -899,9 +902,10 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		return
 	# `delta` silnik przycina do max_physics_steps_per_frame (8 kroków fizyki ≈ 133 ms przy 60 Hz), więc przestój 0,5 s zapisywał się jako
 	# ok. 133–150 ms (dziennik do 1.7.389). Długą klatkę liczy zegar z tick(), krótszą delta. Do 1.7.1118 zegar chodził od poprzedniego
-	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta.
+	# frame(), więc przycięcie tuż po pauzie zapisywało całą pauzę jako jedną klatkę. Uśpiony komputer nie jest klatką: zostaje delta. Pierwsza
+	# klatka po starcie też nie: zegar chodzi od boot.gd, więc jest w niej budowa sceny głównej (1–2 s), a czas startu ma osobne zdarzenie `boot`.
 	var ms := delta * 1000.0
-	if _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
+	if _map != "" and _gap_ms > 0.0 and _gap_ms < SLEEP_MS and maxf(ms, _gap_ms) >= 120.0:
 		ms = _gap_ms
 	_first_view = _map == ""
 	var moved := _map != map_id

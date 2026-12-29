@@ -3,8 +3,8 @@ extends SceneTree
 ## wychodzi najładniejsze ustawienie, które mieści się w budżecie (RTX 3080 aż do 4K HIGH 100%, każda słabsza co najwyżej to samo, każdy szczebel
 ## drabiny tańszy od poprzedniego), a wynik bez sensu niczego nie zmienia; liczy się najszybszy odcinek pomiaru; karta zintegrowana, OpenGL, gra bez
 ## okna i gra, która w trakcie pomiaru padła, zostają przy stałej regule; wybór gracza w trakcie pomiaru i zapisane ustawienia wygrywają
-## z pomiarem; druga gra włączona w trakcie pomiaru nie nadpisuje jego wyniku; pusty plik ustawień to pierwsze uruchomienie; las pod menu w pełnej
-## wersji tylko na karcie, która go utrzyma; pola dziennika; flaga `--gpufit`.
+## z pomiarem; druga gra włączona w trakcie pomiaru (prawdziwy drugi proces) mierzy sama, a gdy jej się nie uda, nie nadpisuje wyniku pierwszej; pusty
+## plik ustawień to pierwsze uruchomienie; las pod menu w pełnej wersji tylko na karcie, która go utrzyma; pola dziennika; flaga `--gpufit`.
 ##   godot --headless --path prototype -s tools/test_gfx_fit.gd     → ostatni wiersz: PASS / FAIL
 
 const LOG_DIR := "user://_test_gfx_fit"
@@ -20,7 +20,7 @@ func _check(name: String, ok: bool) -> void:
 		_fails += 1
 
 func _initialize() -> void:
-	_run.call_deferred()
+	(_measure if "--measure" in OS.get_cmdline_user_args() else _run).call_deferred()
 
 ## Dopiero po starcie: te skrypty używają autoloadów, których przy kompilacji skryptu `-s` jeszcze nie ma (stąd load, nie preload).
 func _run() -> void:
@@ -39,6 +39,7 @@ func _run() -> void:
 	_journal(probe, settings)
 	_dev(probe, settings)
 	_material(probe)
+	await _second_game(probe)
 	print("%s (%d błędów)" % ["PASS" if _fails == 0 else "FAIL", _fails])
 	quit(0 if _fails == 0 else 1)
 
@@ -120,12 +121,14 @@ func _who(probe: GDScript, settings: Node) -> void:
 	_check("zanim jest wynik: zintegrowana MEDIUM 75%, reszta HIGH 100%", settings.first_run_graphics(RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU) == [1, settings.RENDER_SCALE_LIST.find(0.75)]
 		and settings.first_run_graphics(RenderingDevice.DEVICE_TYPE_DISCRETE_GPU) == [2, 0])
 
-## Awaria w trakcie pomiaru nie może wracać przy każdym starcie: póki pomiar trwa, na dysku leży znacznik, a zastany znacznik wyklucza następny.
+func _can(probe: GDScript) -> bool:
+	return probe.measurable(RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "forward_plus")
+
+## Znacznik na dysku leży dokładnie tyle, ile trwa pomiar.
 func _mark(probe: GDScript) -> void:
-	var can := func() -> bool: return probe.measurable(RenderingDevice.DEVICE_TYPE_DISCRETE_GPU, "forward_plus")
 	var node: Node = probe.new()
 	root.add_child(node)
-	_check("gra padła w trakcie pomiaru: następny start już nie mierzy", FileAccess.file_exists(probe.MARK) and not can.call())
+	var lies := FileAccess.file_exists(probe.MARK)
 	node._process(0.0)
 	var early := node._job != null
 	node._process(0.0)
@@ -133,7 +136,36 @@ func _mark(probe: GDScript) -> void:
 	if node._job != null:
 		load("res://scripts/bg_work.gd").stop(node._job)
 	node.free()
-	_check("pomiar skończony albo okno zamknięte: znacznika nie ma", not FileAccess.file_exists(probe.MARK) and can.call())
+	_check("znacznik leży w trakcie pomiaru, a znika razem z tym ekranem", lies and not FileAccess.file_exists(probe.MARK) and _can(probe))
+	node = probe.new()
+	root.add_child(node)
+	node._finish()
+	_check("… albo wcześniej, z końcem pomiaru", not FileAccess.file_exists(probe.MARK) and _can(probe))
+	node.free()
+
+## Drugi proces z `_second_game`: gra w trakcie pomiaru. Kończy ją test, a gdyby sam padł, to ona po minucie.
+func _measure() -> void:
+	var node: Node = load("res://scripts/gpu_probe.gd").new()
+	root.add_child(node)
+	node.set_process(false)
+	create_timer(60.0).timeout.connect(quit)
+
+## Awaria w trakcie pomiaru nie może wracać przy każdym starcie, więc znacznik po niej wyklucza następny pomiar. Znacznik gry, która działa, nie:
+## tę gracz może zamknąć, zanim zapisze wynik, i słaba karta zostałaby na zawsze przy HIGH 100%.
+func _second_game(probe: GDScript) -> void:
+	var pid := OS.create_process(OS.get_executable_path(), ["--headless", "--path", ProjectSettings.globalize_path("res://"), "-s", "res://tools/test_gfx_fit.gd", "--", "--measure"])
+	var until := Time.get_ticks_msec() + 60000
+	while not FileAccess.file_exists(probe.MARK) and Time.get_ticks_msec() < until:
+		await create_timer(0.1).timeout
+	await create_timer(0.3).timeout
+	_check("druga gra właśnie mierzy: ta mierzy sama, a znacznik tamtej zostaje", OS.is_process_running(pid) and FileAccess.file_exists(probe.MARK) and _can(probe)
+		and FileAccess.file_exists(probe.MARK))
+	OS.kill(pid)
+	until = Time.get_ticks_msec() + 20000
+	while _can(probe) and Time.get_ticks_msec() < until:      # system zwalnia plik chwilę po śmierci procesu
+		await create_timer(0.1).timeout
+	_check("tamta padła w trakcie pomiaru: następny start już nie mierzy, kolejny też nie", not _can(probe) and not _can(probe) and FileAccess.file_exists(probe.MARK))
+	DirAccess.remove_absolute(probe.MARK)
 
 func _reset(settings: Node, wait: bool) -> void:
 	settings.quality_idx = 2
@@ -189,8 +221,8 @@ func _saved(settings: Node) -> void:
 	settings._from_file(cf)
 	_check("następne uruchomienie pamięta wynik, wybór gry i zmianę gracza", settings.gfx_ref == 7.5 and settings.gfx_pick == "MEDIUM 75%" and settings.gfx_name() == "LOW")
 
-## Dwie gry naraz przy pierwszym uruchomieniu (host i klient na jednym komputerze). Druga widzi znacznik pierwszej, więc nie mierzy, a zapisuje te same
-## ustawienia: jej HIGH 100% nie może wejść w miejsce tego, co dobrała pierwsza.
+## Dwie gry naraz przy pierwszym uruchomieniu (host i klient na jednym komputerze) zapisują te same ustawienia. Obie mierzą kartę, a gdy drugiej się nie
+## uda, jej HIGH 100% nie może wejść w miejsce tego, co dobrała pierwsza.
 func _two_games(probe: GDScript, settings: Node) -> void:
 	var path := LOG_DIR + "/settings.cfg"
 	var saves: GDScript = load("res://scripts/save_file.gd")
@@ -220,7 +252,7 @@ func _two_games(probe: GDScript, settings: Node) -> void:
 	settings._save_global(path)
 	var other := ConfigFile.new()
 	other.load(path)
-	_check("druga gra zapisuje swoje ustawienia, a dobranej grafiki nie rusza (%s)" % saved.call(), fitted == "0 0 LOW" and saved.call() == fitted
+	_check("druga gra bez wyniku pomiaru zapisuje swoje ustawienia, a dobranej grafiki nie rusza (%s)" % saved.call(), fitted == "0 0 LOW" and saved.call() == fitted
 		and other.get_value("game", "captions") == settings.captions)
 	settings.captions = not settings.captions
 	for by: Array in [["cycle_quality", "1 0 LOW"], ["cycle_render_scale", "2 2 LOW"]]:
