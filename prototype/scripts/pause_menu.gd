@@ -411,7 +411,7 @@ func _build_settings(scroll: ScrollContainer) -> void:
 	_toggle(right, tr("Mono audio"), func() -> bool: return Settings.mono_audio, Settings.toggle_mono_audio,
 		"The same sound in both ears: for one headphone or hearing on one side.")
 	_drop(right, tr("Color vision"), func() -> String: return Settings.COLORBLIND_NAMES[Settings.colorblind_idx], Settings.cycle_colorblind,
-		"Color filter for protanopia, deuteranopia or tritanopia.")
+		"Shifts the colors so that game signals differ more. PROTANOPIA: red looks dark, close to green. DEUTERANOPIA (most common): green looks like red. TRITANOPIA: blue looks like green. With a mild form the gain is small.")
 
 func _gap() -> Control:
 	var c := Control.new()
