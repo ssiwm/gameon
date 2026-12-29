@@ -30,7 +30,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Nowy gracz (bez zapisu ustawień) zaczyna od obsługi broni CLASSIC i bez zacięć (od 1.7.398, GDD §16.0a). Gdy tester sam włączy
       REALISTIC albo zacięcia w ustawieniach — zanotuj kiedy i dlaczego. Na zintegrowanej karcie gra startuje w MEDIUM i 75%.
 - [ ] Gracze mają słuchawki. Bez nich cały filar „dźwięk jako groza" przepada.
-- [ ] Dziennik sesji pisze się sam (`%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj ten katalog
+- [ ] Dziennik sesji pisze się sam (`%APPDATA%\DeadAir87\sessions\`; starsze wersje gry pisały do
+      `%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj ten katalog
       **od wszystkich uczestników**, nie tylko od hosta: host ma przebieg misji, a każdy egzemplarz (także klient) zapisuje `system`
       i `perf` — wydajność na sprzęcie testera (`GATE0_PLAN.md` E3 W4; raport `python tools/session_perf.py`). Dołącz nagranie — jest w nim źródło każdego upadku, Uwaga, zamachy Stalkera i statystyki broni (README, „Dziennik sesji”).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),

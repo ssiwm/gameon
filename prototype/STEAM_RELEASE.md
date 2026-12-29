@@ -229,6 +229,55 @@ Proponowane proste osiągnięcia bazujące na istniejących systemach (hałas, S
 - „Ktoś to słyszy" — obudź Stalkera strzałem SPECTER-1.
 - „Matka" — pokonaj Żyłę (boss).
 
+## Faza 6a — chmura Steam: postacie na każdym komputerze
+
+Gra nie potrzebuje do tego kodu: Steam sam kopiuje wskazany folder przed startem i po wyjściu (Auto-Cloud). Ustawia się to w Steamworks
+App Admin na stronie **Steam Cloud Settings**; opis Valve: <https://partner.steamgames.com/doc/features/cloud>.
+
+Folder zapisów jest stały i nie zależy od nazwy gry (`prototype/scripts/user_dir.gd`). Do chmury idzie **tylko podfolder `characters`**:
+
+| System | Folder gry | Do chmury |
+|---|---|---|
+| Windows | `%APPDATA%\DeadAir87` | `characters\` |
+| Linux, Steam Deck | `$XDG_DATA_HOME/DeadAir87`, a gdy zmiennej nie ma, `~/.local/share/DeadAir87` | `characters/` |
+
+1. **Limity na gracza:** 10 MB (`Byte quota per user` = 10485760) i 500 plików (`Number of files allowed per user`). Komplet 6 postaci z kopiami
+   i koszem to ok. 100 plików i kilkaset KB.
+2. **Root Paths** — jeden wiersz. Systemu nie zawężaj: Valve ostrzega, że zapisy przypisane do jednego systemu nie przejdą później na inny.
+
+   | Root | Subdirectory | Pattern | OS | Recursive |
+   |---|---|---|---|---|
+   | `WinAppDataRoaming` | `DeadAir87/characters` | `*` | `[Cross-Platform]` | tak |
+
+3. **Root Overrides** — jeden wiersz, żeby Linux i Steam Deck używały tych samych plików:
+
+   | Original Root | OS | New Root | Add/Replace Path | Replace Path |
+   |---|---|---|---|---|
+   | `WinAppDataRoaming` | Linux | `LinuxXdgDataHome` | puste | nie |
+
+   Większość systemów nie ustawia `$XDG_DATA_HOME`. Gra bierze wtedy `~/.local/share`, a opis Valve nie mówi, co robi Steam. Sprawdź to w punkcie 5.
+   Gdy Steam nie znajdzie plików, wpisz `New Root` = `LinuxHome`, `Add/Replace Path` = `.local/share/DeadAir87/characters`, `Replace Path` = tak.
+4. **Save** na dole strony, potem **Publish**.
+5. **Próba** na koncie, które ma grę:
+   - otwórz `steam://open/console`, wpisz `testappcloudpaths <App ID>` i `set_spew_level 4 4`,
+   - zagraj, wyjdź i sprawdź w konsoli, że poszły pliki z `characters`,
+   - uruchom grę na drugim komputerze i na Decku: mają być te same postacie,
+   - na końcu `testappcloudpaths 0` i `set_spew_level 0 0`. Kłopoty opisuje `logs\cloud_log.txt` w folderze Steama.
+
+**Dlaczego tylko `characters`.** Leżą w nim: lista postaci (`index.cfg`), a dla każdej kryptonim, daty i czas gry (`character.cfg`), profil z XP, perkami
+i wyglądem (`profile.cfg`), kampania ze złomem (`progress.cfg`), obejrzane porady, trudność i rekordy (`player.cfg`), do tego kopie `.bak` i kosz
+`_trash`. Nic z tego nie zależy od komputera (sprawdzone 2026-12-28). Reszta zostaje na miejscu:
+
+- `settings.cfg` — grafika, rozdzielczość, klawisze, mikrofon, ostatni adres IP. Valve: „Avoid machine-specific configurations such as video settings”.
+- `old_saves.cfg` — znacznik, że ten komputer skopiował już zapisy ze starego folderu gry. Na każdym komputerze jest inny stary folder.
+- `gfx_ready.cfg`, `sessions/`, `logs/`, `reports/`, pamięć shaderów — dotyczą jednego komputera.
+
+Steam zakłada w folderze własny plik `steam_autocloud.vdf`; gra go pomija. Nowe pole zależne od sprzętu wpisuj do `settings.cfg`, nigdy do plików postaci.
+
+**Demo i pełna gra** zapisują na dysku w tym samym folderze, więc na jednym komputerze postacie z dema są w pełnej grze od razu. Chmurę dwóch App ID
+łączy pole `Shared cloud APP ID` (0 = wyłączone). Opis Valve nie mówi, w której aplikacji je wypełnić, i ostrzega, że nie zadziała, dopóki aplikacja
+docelowa nie jest wydana. Ustal to z pomocą Steamworks przed premierą dema.
+
 ## Faza 7 — Steam Deck i Proton
 
 - Preset **Linux** masz — Steam automatycznie rozpozna wersję Linuksową i uruchomi ją natywnie
@@ -251,6 +300,7 @@ Proponowane proste osiągnięcia bazujące na istniejących systemach (hałas, S
 - [ ] Upload przez SteamPipe zakończony, build ustawiony na `default`.
 - [ ] Test instalacji ze Steam na czystym koncie (start, lobby, overlay F2, relay).
 - [ ] *(Opcjonalnie)* Osiągnięcia dodane w panelu i wywoływane w grze.
+- [ ] Chmura Steam ustawiona (faza 6a) i sprawdzona na dwóch komputerach.
 - [ ] *(Opcjonalnie)* Steam Deck — zweryfikowana zgodność.
 
 ---
@@ -261,6 +311,7 @@ Proponowane proste osiągnięcia bazujące na istniejących systemach (hałas, S
 |---|---|---|
 | App ID (kod) | `prototype/scripts/steam_net.gd` | `const APP_ID := 480` → własny |
 | App ID (test) | `prototype/steam_appid.txt` | `480` → własny (usuń z paczki!) |
-| Nazwa gry | `prototype/project.godot` | `config/name="Dead Air '87 Prototype"` → finalna |
+| Nazwa gry | `prototype/project.godot` | `config/name="Dead Air '87 Prototype"` → finalna. Zapisy graczy od niej nie zależą |
+| Folder zapisów | `prototype/project.godot` | `config/custom_user_dir_name="DeadAir87"` — **nie zmieniać**: gracze straciliby postacie, a chmura ścieżkę |
 | Wersja/demo | `prototype/scripts/settings.gd` | `DEMO` / `STORE_URL` ustaw pod wydanie |
 | Export | `prototype/export_presets.cfg` | presety Windows/Linux gotowe |

@@ -779,6 +779,12 @@ jobs:
         run: |
           godot --headless --path prototype -s tools/test_characters.gd 2>&1 | tee characters.log
           grep -a "\[CHARS-TEST\] PASS (0" characters.log
+      - name: Stały folder zapisów i kopia ze starego przy pierwszym starcie, raporty z obu folderów (test_user_dir.gd, test_session_dirs.py)
+        run: |
+          python3 prototype/tools/test_session_dirs.py
+          timeout 300 godot --headless --path prototype -s tools/test_user_dir.gd 2>&1 | tee user-dir.log
+          grep -a "\[USERDIR-TEST\] PASS (0" user-dir.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" user-dir.log
       - name: Trwały zapis plików gracza — kopia, uszkodzony plik, nieudany zapis (test_save_file.gd)
         run: |
           timeout 300 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
