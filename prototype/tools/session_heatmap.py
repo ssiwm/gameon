@@ -9,7 +9,7 @@ Logi sprzed PR #348 (dziennik bez pozycji) nie mają `pos` ani `objective` — z
 
 Użycie (z prototype/): python tools/session_heatmap.py [--dir KATALOG] [--out KATALOG] [--map z1_m1] [--build 1.7.27]
                                                      [--difficulty NORMAL] [--mode campaign] [--bots] [--scale 6]
-  --dir         katalog z plikami .jsonl (domyślnie %APPDATA%/Godot/app_userdata/Dead Air '87 Prototype/sessions)
+  --dir         katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --out         katalog na obrazy <mapa>_heat.png (domyślnie build/heatmap; bez obrazów: --no-images)
   --map         tylko te mapy (można powtórzyć)
   --build       tylko buildy zaczynające się od tego tekstu (np. 1.7.27 = 1.7.270–1.7.279)
@@ -18,13 +18,14 @@ Użycie (z prototype/): python tools/session_heatmap.py [--dir KATALOG] [--out K
   --json PLIK   zapisz raport także jako JSON
 """
 import argparse
-import glob
 import json
 import os
 import re
 import statistics
 import sys
 from collections import Counter, defaultdict
+
+import session_dirs
 
 try:
     from PIL import Image, ImageDraw, ImageFilter
@@ -47,11 +48,6 @@ DOWN_COL = {"stalker": (170, 80, 255), "trzosek": (255, 70, 50), "vein": (255, 2
 OBJ_CHARS = {"F": "tag", "G": "generator", "N": "nest", "B": "boss", "K": "boss", "H": "stash"}
 
 
-def default_dir():
-    base = os.environ.get("APPDATA") or os.path.expanduser("~/.local/share")
-    return os.path.join(base, "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
-
-
 def load_map(map_id):
     """Siatka ASCII i rząd podziemi z danych mapy (None, gdy mapy nie ma)."""
     path = os.path.join(ROOT, "scripts", "maps", map_id + ".gd")
@@ -65,10 +61,10 @@ def load_map(map_id):
     return {"rows": rows, "underground": int(ug.group(1)) if ug else 999, "title": title.group(1) if title else map_id}
 
 
-def read_attempts(directory):
+def read_attempts(dirs):
     """Podejścia: od `mission_start` do `mission_end` (albo końca pliku / następnego startu) z ich zdarzeniami."""
     attempts = []
-    for f in sorted(glob.glob(os.path.join(directory, "*.jsonl"))):
+    for f in session_dirs.logs(dirs):
         cur = None
         for line in open(f, encoding="utf-8", errors="replace"):
             try:
@@ -256,7 +252,7 @@ def render_map(map_id, atts, mp, args):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--dir", default=default_dir())
+    session_dirs.add_dir(ap)
     ap.add_argument("--out", default=os.path.join(ROOT, "build", "heatmap"))
     ap.add_argument("--map", action="append")
     ap.add_argument("--build")
@@ -269,15 +265,15 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")      # konsola Windows (cp1250) psuła polskie znaki
-    if not os.path.isdir(args.dir):
-        print("Brak katalogu sesji: %s" % args.dir)
+    if not any(os.path.isdir(d) for d in args.dir):
+        print("Brak katalogu sesji: %s" % session_dirs.names(args.dir))
         return 1
     attempts = [a for a in read_attempts(args.dir) if keep(a, args)]
     by_map = defaultdict(list)
     for a in attempts:
         by_map[str(a["start"].get("map", "?"))].append(a)
     if not by_map:
-        print("Brak podejść pasujących do filtrów w %s" % args.dir)
+        print("Brak podejść pasujących do filtrów w %s" % session_dirs.names(args.dir))
         return 1
     images = not args.no_images and Image is not None
     if images:

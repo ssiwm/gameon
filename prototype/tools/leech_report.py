@@ -4,17 +4,16 @@ Dla każdej próby na mapie z1_b1: wersja, poziom trudności, ludzie i boty, cza
 upadki wg źródła (`down.source`: leech — zasadzka i chwyt, acid — kwas, trzosek — przyzwane, …) i zużyte flary. Na końcu suma:
 ile upadków dał kwas, a ile zasadzka — od tego zależy, czy osłony przeciw kwasowi (W6-1) mają sens.
 
-    python tools/leech_report.py                       # domyślny katalog dziennika gry (Windows: %APPDATA%/Godot/app_userdata/...)
+    python tools/leech_report.py                       # dzienniki z obu folderów gry, nowego i sprzed zmiany (session_dirs.py)
     python tools/leech_report.py --dir KATALOG --since 2026-11-23 --build 1.7.66
 """
 import argparse
 import collections
-import glob
 import json
 import os
 import sys
 
-DEFAULT_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Godot", "app_userdata", "Dead Air '87 Prototype", "sessions")
+import session_dirs
 
 
 def attempts(path):
@@ -50,13 +49,12 @@ def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) psuła polskie znaki
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--dir", default=DEFAULT_DIR)
+    session_dirs.add_dir(ap)
     ap.add_argument("--since", default="", help="najwcześniejsza data pliku dziennika (RRRR-MM-DD)")
     ap.add_argument("--build", default="", help="tylko wersje zaczynające się od tego napisu")
     a = ap.parse_args(argv)
-    files = sorted(glob.glob(os.path.join(a.dir, "*.jsonl")))
     rows = []
-    for f in files:
+    for f in session_dirs.logs(a.dir):
         if a.since and os.path.basename(f)[:10] < a.since:
             continue
         for at in attempts(f):
@@ -64,7 +62,7 @@ def main(argv=None):
                 continue
             rows.append(at)
     if not rows:
-        print("Brak prób B1 w %s (filtry: since=%s build=%s)" % (a.dir, a.since or "-", a.build or "-"))
+        print("Brak prób B1 w %s (filtry: since=%s build=%s)" % (session_dirs.names(a.dir), a.since or "-", a.build or "-"))
         return 1
     total = collections.Counter()
     human = collections.Counter()
