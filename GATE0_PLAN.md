@@ -122,8 +122,8 @@ Ograniczenie jest po stronie CPU (GPU świata 6–10 ms), więc najpierw pomiar,
 - **W4 — słabszy sprzęt:** każdy egzemplarz gry (także klient) pisze `system` i `perf`, więc dzienniki testerów dają pomiar na ich
   sprzęcie. W `PLAYTEST.md`: zbierać `sessions/` od **wszystkich** uczestników, nie tylko od hosta.
 
-Limit czasu: ok. tydzień. Jeśli cele z §2 nie padną, playtest i tak się odbywa, a testerzy dostają w PLAYTEST.md zalecenie:
-„Effects quality” o szczebel niżej, niż wybrała gra (od 1.7.1141 sama dobiera grafikę do karty).
+Limit czasu: ok. tydzień. Jeśli cele z §2 nie padną, playtest i tak się odbywa. Grafikę dobiera gra (od 1.7.1141) i nikt jej za testera nie zmienia,
+bo ten cel mierzy właśnie jej wybór. Gdy obraz się przycina, tester sam obniża „Effects quality” i mówi nam o tym (`prototype/PLAYTEST.md` §1).
 
 ### E4 — krzywa i zasoby (D7, D8, D9)
 
@@ -222,6 +222,6 @@ README albo WEAPONS.md — aktualizacja w tym samym PR.
 |---|---|
 | Stalker po S1 + S3 karze zamiast straszyć | wipe'y na sukces 1.2 ≤ 0,6; mnożniki trudności; najpierw cofamy S1 |
 | Maczeta po E2 za słaba na watahę 1.1 | wipe'y na sukces 1.1 ≤ 0,15; M1 do 25 przed cofnięciem M2 |
-| Przyczyny przestojów rozproszone, E3 się przeciąga | limit tygodnia; playtest z zaleceniem: jakość o szczebel niżej, niż wybrała gra |
+| Przyczyny przestojów rozproszone, E3 się przeciąga | limit tygodnia; playtest na grafice, którą dobrała gra |
 | Pomiary autora ≠ nowi gracze | cele z §2 sprawdzane drugi raz w E6 na danych testerów (`--min-humans 2`) |
 | Trudno zebrać 4 osoby przez internet | sesja czteroosobowa może być ostatnia z pięciu; reszta nie czeka |

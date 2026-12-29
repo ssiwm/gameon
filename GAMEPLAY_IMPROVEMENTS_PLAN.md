@@ -230,7 +230,7 @@ poniższe raporty na wydzielonym zbiorze logów testerów. Zachować podział na
 ```powershell
 python tools/fun_report.py --dir KATALOG --gate0 --by-map
 python tools/fun_report.py --dir KATALOG --gate0 --by-map --min-humans 2
-python tools/session_perf.py --dir KATALOG
+python tools/session_perf.py --dir KATALOG --last 0
 ```
 
 ## U6 · P2 · Decyzje o balansie po sesjach

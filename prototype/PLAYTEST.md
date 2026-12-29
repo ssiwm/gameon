@@ -42,11 +42,17 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       (zintegrowana karta: zawsze MEDIUM i 75%). Pierwszy raz uruchom ją więc na ekranie, na którym tester zagra, bez nagrywania i bez innych
       programów, które używają karty. Nie poprawiaj tych ustawień za testera. Zapisz w karcie sesji: model karty graficznej, rozdzielczość
       ekranu, co wybrała gra (mówi o tym krok 1 PRZYGOTOWANIA, potem ustawienia → OBRAZ) i czy tester sam to zmienił — na co i dlaczego.
+      Na komputerze ze starszą wersją gry zostają tamte ustawienia i pomiaru nie ma. Żeby gra zmierzyła kartę, uruchom nową wersję raz, zamknij ją
+      i skasuj w `%APPDATA%\DeadAir87` pliki `settings.cfg` i `settings.cfg.bak`; PRZYGOTOWANIE też pokaże się wtedy od nowa.
 - [ ] Gracze mają słuchawki. Bez nich cały filar „dźwięk jako groza" przepada.
 - [ ] Dziennik sesji pisze się sam (`%APPDATA%\DeadAir87\sessions\`; starsze wersje gry pisały do
-      `%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj ten katalog
-      **od wszystkich uczestników**, nie tylko od hosta: host ma przebieg misji, a każdy egzemplarz (także klient) zapisuje `system`
-      i `perf` — wydajność na sprzęcie testera (`GATE0_PLAN.md` E3 W4; raport `python tools/session_perf.py`). Dołącz nagranie — jest w nim źródło każdego upadku, Uwaga, zamachy Stalkera i statystyki broni (README, „Dziennik sesji”).
+      `%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji zbierz dzienniki **od wszystkich uczestników**, nie tylko
+      od hosta: host ma przebieg misji (źródło każdego upadku, Uwaga, zamachy Stalkera, statystyki broni; README, „Dziennik sesji”), a każdy
+      egzemplarz, także klient, zapisuje `system` i `perf`, czyli wydajność na sprzęcie testera (`GATE0_PLAN.md` E3 W4). Dołącz nagranie.
+      Każda osoba dostaje podfolder, np. `playtesty\sesja1\P2\`. Wrzuć do niego jej katalog `sessions` albo **rozpakowany** ZIP z ZGŁOŚ PROBLEM
+      (ma tylko 5 najnowszych dzienników i te z awarii). `KATALOG` w poleceniach niżej to folder jednej sesji albo `playtesty` z wszystkimi:
+      raporty czytają podfoldery, a gdy ktoś przysłał i katalog, i ZIP, ten sam dziennik liczą raz. W raporcie płynności i w sekcji o celności
+      przed nazwą dziennika stoi podfolder, więc widać, czyj to komputer.
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
@@ -160,8 +166,11 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
       kryjówka ok. 20 s** (sterownik karty kompiluje shadery, obraz staje na 4–7 s, więc „Nie odpowiada” może mignąć; na słabszym sprzęcie
       dłużej). Wyraźnie dłużej = zapisz sprzęt i dziennik; w raporcie takie wczytania mają gwiazdkę przy mapie.
 - [ ] Czy przy pierwszym wczytaniu na planszy był komunikat „PIERWSZE URUCHOMIENIE” i czy tester go zauważył, czy myślał, że gra się zawiesiła?
-- [ ] Komputer, na którym gra jeszcze nie działała: przed sesją wejdź raz do 1.1, poczekaj na zejście planszy i zamknij grę z menu. Jeśli
-      tester instaluje grę sam, uprzedź go, że pierwsze wczytanie trwa do ok. minuty (mówi o tym też CZYTAJ.txt), i zapisz czas z dziennika.
+- [ ] Komputer, na którym gra jeszcze nie działała: przed sesją wejdź raz do 1.1, poczekaj na zejście planszy, zapisz czas wczytania i zamknij grę
+      z menu. Potem skasuj w `%APPDATA%\DeadAir87` pliki `settings.cfg` i `settings.cfg.bak` oraz foldery `characters` i `sessions`. Bez tego
+      tester nie zobaczy PRZYGOTOWANIA z pytaniem o mikrofon, dostanie Twoją postać i grafikę zmierzoną na rozgrzewce, a Twoja próba wejdzie
+      do raportów. Resztę plików zostaw: to one skracają pierwsze wczytanie. **Nie rób tego tam, gdzie ktoś już grał**, bo skasujesz jego postacie.
+- [ ] Jeśli tester instaluje grę sam, uprzedź go, że pierwsze wczytanie trwa do ok. minuty (mówi o tym też CZYTAJ.txt), i zapisz czas z dziennika.
 - [ ] Menu pauzy (Esc / P): ustawienia zapisują się po restarcie; Esc w lobby nic nie robi; w solo gra się zatrzymuje,
       w koopie idzie dalej.
 - [ ] Mikrofon: czułość LOW/MED/HIGH u kogoś z innym mikrofonem; „NO MIC" gdy brak urządzenia (ekran pierwszego startu pokazuje wtedy
