@@ -71,7 +71,9 @@ extends RefCounted
 ##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap, cpu_awake
 ##                  (od 1.7.886: ustawienie „Full CPU speed”), debug (true — paczka z `export_build.sh --debug` albo gra ze źródeł: skrypty są w nich
 ##                  wolniejsze, więc raporty nie liczą takiej płynności razem ze zwykłą paczką), source (true — gra ze źródeł); starsze dzienniki
-##                  nie mają obu pól — raz na plik, przy jego otwarciu
+##                  nie mają obu pól — raz na plik, przy jego otwarciu. Gdy grafikę dobrała gra przy pierwszym uruchomieniu (gpu_probe.gd), także
+##                  w następnych sesjach: gfx_pick (co wybrała, np. „MEDIUM 85%”), gfx_own (gracz ma już coś innego) i gfx_ref (ms sceny
+##                  odniesienia na tej karcie; brak na zintegrowanej, której się nie mierzy)
 ##   perf           map („menu” poza sesją, od 1.7.461; wcześniej domyślna mapa spod menu), fps, avg, p50, p95, p99 (od 1.7.461), max (ms klatki),
 ##                  spikes (klatki > PERF_SPIKE_MS), gpu (ms GPU viewportów widoku 3D), up (s od startu gry); raport: tools/session_perf.py
 ##                  Od 1.7.462 także główny wątek: v3d (ms skryptu widoku 3D), rcpu (ms CPU renderu), proc i phys (ms, średnie z sekundowych szczytów
@@ -82,6 +84,8 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
 ##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
+##                  gfx (np. „LOW”): jakość i skala renderu, tylko gdy gracz zmienił je po otwarciu pliku (inne niż w `system`); gfx_est: ile ms karty ma
+##                  zająć przy tych ustawieniach i tym oknie największa walka w najdroższym miejscu misji (tylko z gfx_ref; porównuj z `gpu` + `gpu_ui`)
 ##                  Od 1.7.1119 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
 ##                  brak w menu, przed wejściem postaci i gdy w tej klatce zmieniła się mapa). Od tej samej wersji `max` i `spikes` nie liczą
 ##                  pauzy jako jednej długiej klatki
@@ -165,6 +169,7 @@ const FREEZE_LIMIT := 200              ## wierszy `freeze` w sesji; dalsze wida�
 const FREEZE_ODD_LIMIT := 50           ## osobno wierszy z `cause`: Alt+Tab nie może zjeść miejsca na prawdziwe zacięcia
 const SLEEP_MS := 30000.0              ## dłuższa przerwa to uśpiony komputer, nie klatka
 const FOCUS_NEAR_US := 2000000         ## zmiana fokusu albo rozmiaru okna do 2 s przed klatką tłumaczy jej długość
+const GpuProbe := preload("res://scripts/gpu_probe.gd")
 const RunMark := preload("res://scripts/run_mark.gd")
 const ErrorTap := preload("res://scripts/error_tap.gd")
 
@@ -192,6 +197,7 @@ static var _mole := {}                 ## Łupacz w tej próbie: rises / emerges
 static var _kills_by := {}             ## id gracza → {rodzaj wroga → zabójstwa} (tylko zabójstwa dające XP: ludzie)
 static var _xp_by := {}                ## id gracza → XP za zabójstwa w tej próbie
 static var _build := ""
+static var _gfx := ""                  ## jakość i skala renderu z wiersza `system`; „” — pliku jeszcze nie ma
 static var _ft := PackedFloat32Array()  ## ms klatek od ostatniej próbki `perf`
 static var _gpu := 0.0                 ## suma ms GPU obserwowanych viewportów od ostatniej próbki
 static var _gpu_each := PackedFloat64Array()  ## suma ms GPU każdego obserwowanego viewportu osobno (gpu_w, gpu_a)
@@ -286,6 +292,11 @@ static func _open() -> bool:
 		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
 		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "cpu_awake": Settings.cpu_awake, "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
 		"mic": Voice.log_state()}                                                            # GATE0_PLAN.md E0: kto grał z mikrofonem
+	_gfx = Settings.gfx_name()
+	if Settings.gfx_pick != "":
+		row.merge({"gfx_pick": Settings.gfx_pick, "gfx_own": Settings.gfx_pick != _gfx})
+	if Settings.gfx_ref > 0.0:
+		row["gfx_ref"] = snappedf(Settings.gfx_ref, 0.001)
 	_file.store_line(JSON.stringify(row))
 	return true
 
@@ -956,6 +967,10 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		"draws": roundi(_draws / float(n)), "prims": roundi(_prims / float(n) / 1000.0),
 		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
 		"spin": snappedf(minf(float(spin_frames) / float(n), 1.0), 0.01)})
+	if _gfx != "" and Settings.gfx_name() != _gfx:
+		row["gfx"] = Settings.gfx_name()
+	if Settings.gfx_ref > 0.0:
+		row["gfx_est"] = snappedf(GpuProbe.mission_ms(Settings.gfx_ref, Settings.quality_idx, Settings.render_scale(), DisplayServer.window_get_size()), 0.1)
 	if not _max_pos.is_empty():
 		row["max_pos"] = _max_pos
 	if _load_t > 0.0:
@@ -1021,6 +1036,7 @@ static func reset_for_test() -> void:
 	_state_ms = 0
 	_max_ms = 0.0
 	_file = null
+	_gfx = ""
 	path = ""
 	_open_failed = false
 	reset_session()

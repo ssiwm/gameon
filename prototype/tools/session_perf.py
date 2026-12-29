@@ -23,6 +23,10 @@ Dzienniki debug (`system.debug`: paczka z `export_build.sh --debug` albo gra ze 
 pod własnym nagłówkiem, i nie wchodzą do liczb zwykłej paczki. Starszy dziennik nie ma tego pola i liczy się jak dotąd.
 Na końcu „Awarie i błędy”: `crash_prev` i `error` ze wszystkich wybranych plików, także debug; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie
 miejsce w silniku.
+Sekcja „Grafika dobrana do karty” (pola `gfx_*`, gpu_probe.gd) ma wiersz na sesję: wynik pomiaru karty przy pierwszym uruchomieniu, co gra wybrała,
+czy gracz to zmienił i ile ms na klatkę miała zająć karta w największej walce w najdroższym miejscu misji, a ile zajmowała. Zmierzone p95 wyraźnie
+powyżej przewidywanego (ponad 10%) znaczy, że na tej karcie przelicznik (`COST` w gpu_probe.gd) jest za niski; nie dotyczy to kart, które kończą
+klatkę w kilka ms, bo zwalniają wtedy zegary i ten sam obraz trwa u nich dłużej.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse] [--causes]
   --dir     katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
@@ -45,9 +49,9 @@ MOUSE_MOVING = 5        # zdarzeń/s: poniżej tego próbka liczy się jako „b
 LONGEST = 10            # tyle najdłuższych przestojów z opisem
 
 
-def read_session(path, loads=None, watch=None):
+def read_session(path, loads=None, watch=None, cards=None):
     """Wiersz `system` i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev (z polem `journal`: nazwa
-    dziennika)."""
+    dziennika), `cards` — wiersz `system` sesji, której grafikę dobrała gra, z próbkami z misji (`perf`)."""
     system, maps = {}, {}
     with open(path, encoding="utf-8") as f:
         for line in f:
@@ -57,8 +61,12 @@ def read_session(path, loads=None, watch=None):
                 continue
             if row.get("ev") == "system":
                 system = row
+                if cards is not None and "gfx_pick" in row:
+                    cards.append(dict(row, journal=os.path.basename(path)[:16], perf=[]))
             elif row.get("ev") == "perf":
                 maps.setdefault(row.get("map", "?"), []).append(row)
+                if cards and row.get("map") not in ("menu", "z1_hub"):
+                    cards[-1]["perf"].append(row)
             elif loads is not None and row.get("ev") in ("boot", "load"):
                 loads.append(row)
             elif watch is not None and row.get("ev") in ("freeze", "error", "crash_prev"):
@@ -181,6 +189,28 @@ def print_trouble(watch):
               "  [%s]" % r["engine"] if r.get("engine") else ""))
 
 
+def print_cards(cards):
+    """Sekcja „Grafika dobrana do karty”: przewidywany i zmierzony czas karty przy ustawieniach, z którymi sesja trwała najdłużej."""
+    if not cards:
+        return
+    print("\nGrafika dobrana do karty (ms karty na klatkę w misjach)")
+    for c in cards:
+        start = c["quality"] + ("" if c["render_scale"] > 0.999 else " %.0f%%" % (c["render_scale"] * 100.0))
+        used = [r.get("gfx", start) for r in c["perf"]]
+        own = [name for name in dict.fromkeys([start] + used) if name != c["gfx_pick"]]
+        text = "%-16s %s: " % (c["journal"], c.get("gpu", "?"))
+        if "gfx_ref" in c:
+            text += "scena odniesienia %.2f ms → " % c["gfx_ref"]
+        text += c["gfx_pick"] + (", gracz zmienił na %s" % ", ".join(own) if own else ", gracz zostawił")
+        most = max(used, key=used.count) if used else ""
+        rows = [r for r, name in zip(c["perf"], used) if name == most and "gfx_est" in r]
+        if rows:
+            ms = [r["gpu"] + r.get("gpu_ui", 0.0) for r in rows]
+            text += "; %s: przewidywane do %.1f, zmierzone mediana %.1f, p95 %.1f (%d próbek)" % (
+                most, statistics.median(r["gfx_est"] for r in rows), statistics.median(ms), pct(ms, 0.95), len(rows))
+        print(text)
+
+
 def verdict(fps, p95):
     if fps < SLOW_FPS:
         return "WOLNO"
@@ -264,14 +294,15 @@ def main(argv=None):
     if args.last > 0:
         files = files[-args.last:]
 
-    plain, debug, sources = [], [], 0
+    plain, debug, cards, sources = [], [], [], 0
     for path in files:
-        loads, watch = [], []
-        system, maps = read_session(path, loads, watch)
+        loads, watch, picked = [], [], []
+        system, maps = read_session(path, loads, watch, picked)
         build = system.get("build", "?")
         if not build.startswith(args.build):
             continue
         (debug if system.get("debug") else plain).append((os.path.basename(path)[:16], build, maps, loads, watch))
+        cards.extend(picked)
         sources += 1 if system.get("source") else 0
     if plain or not debug:
         print_smoothness(plain, args)
@@ -279,6 +310,7 @@ def main(argv=None):
         print("%s=== Dzienniki debug (z paczki debug: %d, ze źródeł: %d) — skrypty są w nich wolniejsze, płynność ocenia się na zwykłej paczce"
               % ("\n" if plain else "", len(debug) - sources, sources))
         print_smoothness(debug, args)
+    print_cards(cards)
     print_trouble([r for *_, watch in plain + debug for r in watch])
 
 
