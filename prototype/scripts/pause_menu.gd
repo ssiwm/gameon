@@ -380,12 +380,12 @@ func _build_settings(scroll: ScrollContainer) -> void:
 		"Keeps one processor core busy during play, so that power saving does not slow the game down between frames. Uses more power: turn it off on battery. Impact on performance: high when the system saves power.")
 	_seg(right, tr("Effects quality"), ["LOW", "MED", "HIGH"], func() -> int: return Settings.quality_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.quality_idx, Settings.cycle_quality, i, 3),
-		"Particles, chromatic aberration and weather effects. Impact on performance: medium.")
+		"Shadows, fog, weather, particles and the resolution of the 3D world (MED 75%, LOW 50%). Lower it first when the game runs slowly; part of the change shows on the next map. Impact on performance: very high.")
 	_drop(right, tr("Render scale"), func() -> String:
 			var sc := Settings.render_scale()
 			return "100%" if sc >= 0.999 else "%d%% (FSR)" % roundi(sc * 100.0),
 		Settings.cycle_render_scale,
-		"Draws the 3D world at a lower resolution and sharpens it with FSR; menus and HUD stay sharp. Impact on performance: high.")
+		"Lowers only the resolution of the 3D world, on top of Effects quality, and sharpens it with FSR; menus and HUD stay sharp. For when you are just a few frames short. Impact on performance: high.")
 	_seg(right, tr("HUD size"), ["S", "M", "L"], func() -> int: return Settings.ui_idx,
 		func(i: int) -> void: _to_idx(func() -> int: return Settings.ui_idx, Settings.cycle_ui, i, 3),
 		"Size of the HUD and menus.")

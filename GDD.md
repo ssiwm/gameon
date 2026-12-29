@@ -662,7 +662,7 @@ Cisza radiowa (brak minimapy), Przeciążenie (Uwaga 50 start), Głód amunicji 
 - Model: premium, **zero MTX**.
 - DLC po 1.0: kosmetyki (skiny oddziału, retro filtry), soundtrack, artbook. Nigdy nie dzielimy map ani broni.
 - Demo: Strefa I (bez zapisu postępu) — konwersja na wishlistę.
-- Wymagania: karta z Vulkanem albo D3D12 dla pełnego obrazu 3D; na słabszym sprzęcie „Render scale” 75 % lub mniej (FSR 1, od 1.7.389) albo „Effects quality: LOW” (widoku 2D już nie ma). Minimalna konfiguracja nie jest jeszcze zmierzona (pomiar tylko na RTX 3080).
+- Wymagania: karta z Vulkanem albo D3D12 (widoku 2D już nie ma), 4 GB pamięci karty (licznik silnika w grze na HIGH: do 2,2 GB w 1080p i 3,6 GB w 4K). „Effects quality” i „Render scale” (FSR 1) gra dobiera przy pierwszym uruchomieniu sama: mierzy kartę i bierze najładniejsze ustawienie, które utrzyma 60 kl./s na jej ekranie (`gpu_probe.gd`, README „Grafika dobrana do karty”). Szacunek dla 60 kl./s w 1080p, także w największej walce: **minimum** ok. 19% wydajności RTX 3080, na LOW (klasa GTX 1650); **zalecane** ok. 37%, na HIGH (klasa RTX 2060 / GTX 1080). To przeliczenie z pomiarów na RTX 3080: na słabszej karcie nikt tego jeszcze nie sprawdził, zrobią to dzienniki z playtestów (`tools/session_perf.py`).
 
 ---
 

@@ -659,16 +659,13 @@ func _handle_cmdline() -> void:
 		Sprites.char3d = true                                 # postacie to zawsze modele 3D
 		Sprites.newworld = true
 	for a in args:
-		if a.begins_with("--sessionlog="):               # dziennik sesji także w headless, do wskazanego katalogu (testy)
-			SessionLog.enabled = true
-			SessionLog.dir = a.substr("--sessionlog=".length())
-		elif a == "--nobot":
+		if a == "--nobot":
 			Settings.override_ai_companion(false)         # dev / testy: gra bez AI towarzysza, bez zapisu ustawień (NOBOT_PLAN.md); przed --host
 		elif a.begins_with("--port="):
 			port = a.substr("--port=".length()).to_int()
 		elif a.begins_with("--mission="):
 			_start_map = a.substr("--mission=".length())
-	SessionLog.start()                                # po `--sessionlog=`, przed sesją z `--host`: awaria poprzedniej gry, przestoje, błędy
+	SessionLog.start()                                # przed sesją z `--host`: awaria poprzedniej gry, przestoje, błędy (gotowa paczka zaczęła już w boot.gd)
 	var dev: Node = null
 	if not args.is_empty():
 		dev = load("res://scripts/dev/dev_cmdline.gd").new()

@@ -71,7 +71,9 @@ extends RefCounted
 ##   system         gpu, gpu_vendor, cpu, threads, ram_gb, os, screen, window, fullscreen, quality, render_scale, vsync, fps_cap, cpu_awake
 ##                  (od 1.7.886: ustawienie „Full CPU speed”), debug (true — paczka z `export_build.sh --debug` albo gra ze źródeł: skrypty są w nich
 ##                  wolniejsze, więc raporty nie liczą takiej płynności razem ze zwykłą paczką), source (true — gra ze źródeł); starsze dzienniki
-##                  nie mają obu pól — raz na plik, przy jego otwarciu
+##                  nie mają obu pól — raz na plik, przy jego otwarciu. Gdy grafikę dobrała gra przy pierwszym uruchomieniu (gpu_probe.gd), także
+##                  w następnych sesjach: gfx_pick (co wybrała, np. „MEDIUM 85%”), gfx_own (gracz ma już coś innego) i gfx_ref (ms sceny
+##                  odniesienia na tej karcie; brak na zintegrowanej, której się nie mierzy)
 ##   perf           map („menu” poza sesją, od 1.7.461; wcześniej domyślna mapa spod menu), fps, avg, p50, p95, p99 (od 1.7.461), max (ms klatki),
 ##                  spikes (klatki > PERF_SPIKE_MS), gpu (ms GPU viewportów widoku 3D), up (s od startu gry); raport: tools/session_perf.py
 ##                  Od 1.7.462 także główny wątek: v3d (ms skryptu widoku 3D), rcpu (ms CPU renderu), proc i phys (ms, średnie z sekundowych szczytów
@@ -82,6 +84,8 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
 ##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
+##                  gfx (np. „LOW”): jakość i skala renderu, tylko gdy gracz zmienił je po otwarciu pliku (inne niż w `system`); gfx_est: ile ms karty ma
+##                  zająć przy tych ustawieniach i tym oknie największa walka w najdroższym miejscu misji (tylko z gfx_ref; porównuj z `gpu` + `gpu_ui`)
 ##                  Od 1.7.1119 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
 ##                  brak w menu, przed wejściem postaci i gdy w tej klatce zmieniła się mapa). Od tej samej wersji `max` i `spikes` nie liczą
 ##                  pauzy jako jednej długiej klatki
@@ -101,10 +105,11 @@ extends RefCounted
 ##   error          (od 1.7.1119) kind (script / shader / engine / more — wspólny wpis ponad limit różnych błędów), text, file, line, func, n (ile razy
 ##                  dotąd), map (przy tym powtórzeniu), engine (miejsce w silniku, gdy file i line wskazują skrypt, który go wywołał) — jeden wiersz
 ##                  na różny błąd, kolejne przy 10., 100.… powtórce i przy wyjściu (error_tap.gd)
-##   crash_prev     (od 1.7.1119) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą), up (s gry, z dokładnością
-##                  do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok dzienników), shared (true: dalsza część tej kopii jest wspólna
-##                  z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik wypisał ślad, przy `shared` może być drugiej gry / cut — log
-##                  się urywa: proces zabity, brak prądu albo awaria w wersji release) (run_mark.gd)
+##   crash_prev     (od 1.7.1119) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą, BOOT — na pierwszym
+##                  obrazie gry, zanim powstało menu), up (s gry, z dokładnością do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok
+##                  dzienników), shared (true: dalsza część tej kopii jest wspólna z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik
+##                  wypisał ślad, przy `shared` może być drugiej gry / cut — log się urywa: proces zabity, brak prądu albo awaria w wersji release)
+##                  (run_mark.gd)
 ##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
 ##                  autoload_s — do wejścia autoloadów (start silnika, wczytanie i kompilacja skryptów autoloadów z ich preloadami),
 ##                  boot_s — do pierwszego obrazu gry, czyli tła i tytułu menu (boot.gd, od 1.7.1127; tylko gotowa paczka),
@@ -165,6 +170,7 @@ const FREEZE_LIMIT := 200              ## wierszy `freeze` w sesji; dalsze wida�
 const FREEZE_ODD_LIMIT := 50           ## osobno wierszy z `cause`: Alt+Tab nie może zjeść miejsca na prawdziwe zacięcia
 const SLEEP_MS := 30000.0              ## dłuższa przerwa to uśpiony komputer, nie klatka
 const FOCUS_NEAR_US := 2000000         ## zmiana fokusu albo rozmiaru okna do 2 s przed klatką tłumaczy jej długość
+const GpuProbe := preload("res://scripts/gpu_probe.gd")
 const RunMark := preload("res://scripts/run_mark.gd")
 const ErrorTap := preload("res://scripts/error_tap.gd")
 
@@ -192,6 +198,7 @@ static var _mole := {}                 ## Łupacz w tej próbie: rises / emerges
 static var _kills_by := {}             ## id gracza → {rodzaj wroga → zabójstwa} (tylko zabójstwa dające XP: ludzie)
 static var _xp_by := {}                ## id gracza → XP za zabójstwa w tej próbie
 static var _build := ""
+static var _gfx := ""                  ## jakość i skala renderu z wiersza `system`; „” — pliku jeszcze nie ma
 static var _ft := PackedFloat32Array()  ## ms klatek od ostatniej próbki `perf`
 static var _gpu := 0.0                 ## suma ms GPU obserwowanych viewportów od ostatniej próbki
 static var _gpu_each := PackedFloat64Array()  ## suma ms GPU każdego obserwowanego viewportu osobno (gpu_w, gpu_a)
@@ -204,6 +211,7 @@ static var _boot_logged := false         ## zdarzenie `boot` już zapisane w tym
 static var _marks := {}                  ## etap startu → s od startu procesu (mark), dopisywane do zdarzenia `boot`
 static var _started := false           ## start() już był: znacznik pracy, przestoje i błędy działają (raz na proces, scena się przeładowuje)
 static var _tap: ErrorTap
+static var _prev: Array[Dictionary] = []  ## awarie poprzednich uruchomień, które czekają na swój wiersz `crash_prev`
 static var _tick_us := 0               ## zegar przy poprzednim sygnale process_frame (tick)
 static var _gap_ms := 0.0              ## dokładny czas od poprzedniego process_frame; 0 — nieznany
 static var _drawn_us := 0              ## koniec rysowania w tej klatce (0 — nie było)
@@ -286,6 +294,11 @@ static func _open() -> bool:
 		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
 		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "cpu_awake": Settings.cpu_awake, "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
 		"mic": Voice.log_state()}                                                            # GATE0_PLAN.md E0: kto grał z mikrofonem
+	_gfx = Settings.gfx_name()
+	if Settings.gfx_pick != "":
+		row.merge({"gfx_pick": Settings.gfx_pick, "gfx_own": Settings.gfx_pick != _gfx})
+	if Settings.gfx_ref > 0.0:
+		row["gfx_ref"] = snappedf(Settings.gfx_ref, 0.001)
 	_file.store_line(JSON.stringify(row))
 	return true
 
@@ -613,16 +626,20 @@ static func note_item(kind: String, p: Node2D) -> void:
 
 # ---------------------------------------------------------------- start i koniec procesu (host i klient)
 
-## Raz na proces, z main._ready po odczytaniu flag: awaria poprzedniego uruchomienia, znacznik tego, błędy i przestoje. Bez dziennika
-## (tryb headless bez `--sessionlog=`) nic nie robi.
+## Raz na proces, w gotowej paczce od pierwszego obrazu (boot.gd), bez niego z main._ready: awaria poprzedniego uruchomienia, znacznik tego, błędy
+## i przestoje. Bez dziennika (tryb headless bez `--sessionlog=`) nic nie robi.
 static func start() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sessionlog="):               # dziennik sesji także w headless, do wskazanego katalogu (testy)
+			enabled = true
+			dir = a.trim_prefix("--sessionlog=")
 	var tree := Engine.get_main_loop() as SceneTree
 	if _started or not enabled or tree == null:
 		return
 	_started = true
 	var up := float(Time.get_ticks_msec()) / 1000.0
-	var prev := RunMark.begin(dir, {"pid": OS.get_process_id(), "build": build(), "start": Time.get_datetime_string_from_system(),
-		"unix": roundi(Time.get_unix_time_from_system() - up), "map": "menu", "phase": ""})
+	_prev = RunMark.begin(dir, {"pid": OS.get_process_id(), "build": build(), "start": Time.get_datetime_string_from_system(),
+		"unix": roundi(Time.get_unix_time_from_system() - up), "map": "menu", "phase": _phase()})
 	_tap = ErrorTap.new()
 	OS.add_logger(_tap)
 	tree.process_frame.connect(tick)
@@ -634,8 +651,6 @@ static func start() -> void:
 	tree.root.tree_exiting.connect(finish)
 	RenderingServer.frame_pre_draw.connect(_on_draw)
 	RenderingServer.frame_post_draw.connect(_on_drawn)
-	for row in prev:
-		_write_own("crash_prev", row)
 
 ## Koniec procesu: korzeń drzewa wychodzi przy każdym czystym zamknięciu (menu, okno, `--autoquit`, goły `quit()`), więc brak tego wywołania
 ## znaczy awarię. Funkcja podpięta do RenderingServer dłużej niż do tej chwili wywracała silnik przy zamykaniu.
@@ -658,7 +673,11 @@ static func finish() -> void:
 	tree.root.tree_exiting.disconnect(finish)
 	RunMark.finish()
 
+## Awarie poprzednich uruchomień i błędy tego.
 static func _write_errors(map: String, all := false) -> void:
+	for row in _prev:
+		_write_own("crash_prev", row)
+	_prev.clear()
 	for row in _tap.drain(map, all):
 		_write_own("error", row)
 
@@ -689,12 +708,15 @@ static func tick() -> void:
 	_drawing_us = 0
 	_drawn_us = 0
 	_awake_us = 0
-	if _tap.waiting():
+	if (_tap.waiting() or not _prev.is_empty()) and not Settings.gfx_wait:      # pierwszy wiersz otwiera plik, a jego `system` ma już znać wynik pomiaru karty
 		_write_errors(_where())
 	if Time.get_ticks_msec() >= _state_ms or _loading != _state_loading:
 		_state_ms = Time.get_ticks_msec() + 1000
 		_state_loading = _loading
-		RunMark.note({"map": _where(), "phase": "LOADING" if _loading else _phase()})
+		var state := {"map": _where(), "phase": "LOADING" if _loading else _phase()}
+		if _map == "":
+			state["s"] = Time.get_ticks_msec() / 1000               # przed pierwszym frame() nie ma jeszcze próbek `perf`: czas awarii bierze się z tego znaku życia
+		RunMark.note(state)
 
 const _PIPES := ["canvas", "mesh", "surface", "draw", "spec"]      ## kolejność jak w _counters
 
@@ -827,6 +849,8 @@ static func _where() -> String:
 
 static func _phase() -> String:
 	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	if scene != null and scene.scene_file_path == "res://scenes/boot.tscn":
+		return "BOOT"
 	var m: Variant = scene.get("mission") if scene != null and _where() != "menu" else null
 	if not m is Node:
 		return ""
@@ -891,6 +915,8 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		var b := _marks.duplicate()
 		b["menu_s"] = snappedf(float(Time.get_ticks_msec()) / 1000.0, 0.01)
 		_write("boot", b)
+	if _first_view:
+		return                                  # w tej klatce powstaje scena główna (1–2 s): czas startu ma zdarzenie `boot`, a nie próbka
 	if loading:
 		_load_t += ms / 1000.0
 		_perf_t += ms / 1000.0
@@ -956,6 +982,10 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		"draws": roundi(_draws / float(n)), "prims": roundi(_prims / float(n) / 1000.0),
 		"vram": roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
 		"spin": snappedf(minf(float(spin_frames) / float(n), 1.0), 0.01)})
+	if _gfx != "" and Settings.gfx_name() != _gfx:
+		row["gfx"] = Settings.gfx_name()
+	if Settings.gfx_ref > 0.0:
+		row["gfx_est"] = snappedf(GpuProbe.mission_ms(Settings.gfx_ref, Settings.quality_idx, Settings.render_scale(), DisplayServer.window_get_size()), 0.1)
 	if not _max_pos.is_empty():
 		row["max_pos"] = _max_pos
 	if _load_t > 0.0:
@@ -1021,6 +1051,7 @@ static func reset_for_test() -> void:
 	_state_ms = 0
 	_max_ms = 0.0
 	_file = null
+	_gfx = ""
 	path = ""
 	_open_failed = false
 	reset_session()

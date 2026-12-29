@@ -524,9 +524,6 @@ func setup(level: Node2D, players: Node2D) -> void:
 		if a.begins_with("--curtainshot="):
 			_curtain_shot = a.substr("--curtainshot=".length())
 	_hold = curtain_enabled and not NoiseMgr.has_network()
-	if _hold:
-		_vp_bg.render_target_update_mode = SubViewport.UPDATE_DISABLED     # menu i lobby zasłaniają obraz: pusty świat nie musi się rysować
-		_vp_fg.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_apply_render_scale()
 	Settings.changed.connect(_apply_render_scale)
 	_world = Node3D.new()
@@ -602,6 +599,7 @@ func setup(level: Node2D, players: Node2D) -> void:
 	_spr_fg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_spr_fg.material = Lights.unshaded()                      # bez mnożenia przez CanvasModulate „ciemności” 2D (3D ma własne światło)
 	add_child(_spr_fg)
+	_draw_world(not _hold)                                    # menu i lobby zasłaniają obraz: pusty świat nie musi się rysować
 	# paski życia i plakietki nad postaciami: osobna warstwa ekranu nad efektami obrazu (winieta, aberracja), tuż pod HUD-em
 	_bars_layer = CanvasLayer.new()
 	_bars_layer.name = "WorldBars"
@@ -1428,10 +1426,14 @@ func _hold_world() -> void:
 	_hold = true
 	_draw_world(false)
 
+## Razem z rysowaniem znikają same obrazy: nienarysowany pokazuje to, co zostało w pamięci karty po czymś innym. PRZYGOTOWANIE chowa menu, więc
+## po pomiarze karty (gpu_probe.gd) w rogu za panelem widać było kawałek tekstury sceny odniesienia.
 func _draw_world(on: bool) -> void:
 	var mode := SubViewport.UPDATE_ALWAYS if on else SubViewport.UPDATE_DISABLED
 	_vp_bg.render_target_update_mode = mode
 	_vp_fg.render_target_update_mode = mode
+	_spr_bg.visible = on
+	_spr_fg.visible = on
 
 ## Gra solo stoi cała, dopóki plansza pierwszego uruchomienia czeka na shadery. To najdłuższe czekanie w grze (na nowym komputerze ok. minuty),
 ## a świat pod planszą żył dalej: mijał czas misji, przychodzili wrogowie i gracz potrafił zginąć, zanim cokolwiek zobaczył. Sam widok liczy

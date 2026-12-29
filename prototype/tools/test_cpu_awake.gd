@@ -93,7 +93,7 @@ func _run() -> void:
 	SessionLog.reset_for_test()
 	var was: bool = settings.cpu_awake
 	settings.cpu_awake = true
-	for i in 600:
+	for i in 601:                                           # pierwsza klatka po starcie do próbki nie wchodzi
 		SessionLog.frame(0.01667, "z1_m2")
 		if i < 300:
 			SessionLog.spin_frames += 1

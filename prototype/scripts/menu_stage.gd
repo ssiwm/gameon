@@ -5,6 +5,7 @@ extends "res://scripts/menu_backdrop.gd"
 ## w `FADE_S`. „Reduce effects" zatrzymuje ruch (scena: mgła, światła, kamera; kadr: najazd i mgła).
 
 const MenuForest := preload("res://scripts/menu_forest.gd")
+const GpuProbe := preload("res://scripts/gpu_probe.gd")
 const FADE_S := 1.2                    ## przenikanie kadru w żywą scenę
 const RENDER_SCALE := [0.6, 0.75, 0.85] ## skala renderu sceny wg jakości (LOW / MEDIUM / HIGH) względem pikseli okna; mgła i noc są miękkie
 const RENDER_LINES := [720, 1080, 1440] ## … i najwięcej wierszy obrazu, żeby okno 4K nie płaciło za pełną rozdzielczość
@@ -27,7 +28,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	if MenuForest.supported():
-		_forest = MenuForest.shared(get_tree())
+		_forest = MenuForest.shared(get_tree(), full_forest(Settings.gfx_screen()))
 		_live.texture = _forest.get_texture()
 		_live.visible = true
 		if bool(_forest.get("shown")):
@@ -54,6 +55,14 @@ func _fit_forest() -> void:
 static func render_scale(lines: float, quality: int) -> float:
 	var q := clampi(quality, 0, RENDER_SCALE.size() - 1)
 	return minf(float(RENDER_SCALE[q]), float(RENDER_LINES[q]) / maxf(lines, 1.0))
+
+## Pełne sosny i cienie księżyca, od MEDIUM. Dopóki obowiązuje grafika dobrana przez grę (gpu_probe.gd), dostaje je tylko karta, która utrzyma z nimi
+## 60 kl./s: przy zwykłych rozmiarach ekranu taki las jest droższy od misji. Kto wybrał jakość sam, ma las według niej.
+static func full_forest(screen: Vector2i) -> bool:
+	var q := int(Settings.quality_idx)
+	if q == 0 or Settings.gfx_ref <= 0.0 or Settings.gfx_pick != Settings.gfx_name():
+		return q > 0
+	return GpuProbe.menu_ms(Settings.gfx_ref, render_scale(screen.y, q), screen) <= GpuProbe.BUDGET_MS
 
 func _set_active(on: bool) -> void:
 	if _forest == null or on == _active or not is_instance_valid(_forest):

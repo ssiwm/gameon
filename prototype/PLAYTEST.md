@@ -37,7 +37,11 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       symulacja przy 20 DPS: EASY ok. 1,5 min, NORMAL ok. 1,8 min, realnie ok. 2× dłużej). Zanotuj czas walki i liczbę podejść;
       dziennik zapisuje HP bossa przy każdym wipe'ie (`mission_end.boss`, raport `fun_report.py`).
 - [ ] Nowy gracz (bez zapisu ustawień) zaczyna od obsługi broni CLASSIC i bez zacięć (od 1.7.398, GDD §16.0a). Gdy tester sam włączy
-      REALISTIC albo zacięcia w ustawieniach — zanotuj kiedy i dlaczego. Na zintegrowanej karcie gra startuje w MEDIUM i 75%.
+      REALISTIC albo zacięcia w ustawieniach — zanotuj kiedy i dlaczego.
+- [ ] **Grafika:** przy pierwszym uruchomieniu gra mierzy kartę i sama wybiera jakość efektów i skalę renderu do ekranu, na którym stoi okno
+      (zintegrowana karta: zawsze MEDIUM i 75%). Pierwszy raz uruchom ją więc na ekranie, na którym tester zagra, bez nagrywania i bez innych
+      programów, które używają karty. Nie poprawiaj tych ustawień za testera. Zapisz w karcie sesji: model karty graficznej, rozdzielczość
+      ekranu, co wybrała gra (mówi o tym krok 1 PRZYGOTOWANIA, potem ustawienia → OBRAZ) i czy tester sam to zmienił — na co i dlaczego.
 - [ ] Gracze mają słuchawki. Bez nich cały filar „dźwięk jako groza" przepada.
 - [ ] Dziennik sesji pisze się sam (`%APPDATA%\DeadAir87\sessions\`; starsze wersje gry pisały do
       `%APPDATA%\Godot\app_userdata\Dead Air '87 Prototype\sessions\`). Po sesji skopiuj ten katalog
@@ -139,10 +143,14 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
       Opcje zasilania, czasem pod „Pokaż plany dodatkowe”), a gdy go nie ma — Ustawienia → System → Zasilanie → Tryb zasilania →
       „Najlepsza wydajność” (tego trybu nie mierzyliśmy). Zapisz w karcie sesji plan albo tryb każdego komputera.
       Ustawienie w grze sprawdziliśmy na jednym komputerze, dlatego plan Windows zostaje w instrukcji.
-- [ ] Po sesji `python tools/session_perf.py --dir KATALOG`: kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
+- [ ] Po sesji `python tools/session_perf.py --dir KATALOG --last 0` (`--last 0`, bo sam z siebie bierze tylko 10 najnowszych dzienników, a każde
+      uruchomienie gry to osobny plik): kolumna „rdzeń” mówi, w ilu procentach klatek pracował wątek pełnej
       szybkości (0% — ustawienie wyłączone albo gra w tle). Do odbioru `GATE0_PLAN.md` §2 licz sesje z wątkiem albo na planie
       „Wysoka wydajność” i zapisz, które to były; sesji z 0% na planie domyślnym nie mieszaj z resztą. Dzienniki z paczki debug raport
       pokazuje niżej, pod nagłówkiem „Dzienniki debug”: do odbioru się nie liczą, ale ich błędy są na końcu, w „Awariach i błędach”.
+- [ ] W tym samym raporcie sekcja „Grafika dobrana do karty”: ile ms na klatkę karta miała pracować według gry, a ile pracowała naprawdę, i czy
+      gracz zmienił ustawienia. Koszt misji zmierzyliśmy tylko na RTX 3080, więc każda słabsza karta z osobną pamięcią jest tu sprawdzianem.
+      Wyników po kilka ms nie licz: mocna karta zwalnia wtedy zegary i nad tym samym obrazem pracuje dłużej, niż potrafi.
 - [ ] 1080p i 1440p: HUD czytelny? (menu pauzy → HUD size: L, jeśli za mały).
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
@@ -197,7 +205,7 @@ Nie wliczaj do tych sesji automatycznych prób ENet ani pomiarów wydajności.
 | S5 | 4 osoby przez Steam P2P | — |
 
 **Zapis na osobę.** Użyj oznaczeń P1–P4. Zanotuj język, klawiaturę lub pada, nowy profil i doświadczenie z grą,
-a dla komputera zasilanie: zasilacz czy bateria oraz plan albo tryb zasilania Windows.
+a dla komputera kartę graficzną, rozdzielczość ekranu, grafikę wybraną przez grę i zasilanie: zasilacz czy bateria oraz plan albo tryb zasilania Windows.
 Dla każdej obserwacji zapisz czas od startu misji, sytuację, decyzję i źródło pomocy.
 
 | Odcinek | Obserwacja | Czas, decyzja i pomoc |

@@ -56,7 +56,7 @@ func _run() -> void:
 	SessionLog.enabled = true
 	SessionLog.dir = LOG_DIR
 	SessionLog.reset_for_test()
-	for i in 10:
+	for i in 11:                                            # pierwsza klatka po starcie do próbki nie wchodzi
 		SessionLog.frame(0.040, "menu")
 	SessionLog.v3d_us = 1200000
 	SessionLog.mouse_events = 300

@@ -75,6 +75,7 @@ const UI_MULT := [0.72, 0.85, 1.0]
 const BRIGHTNESS_EV := [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0]
 const BRIGHTNESS_DEFAULT := 4
 const Actions := preload("res://scripts/actions.gd")
+const GpuProbe := preload("res://scripts/gpu_probe.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
 
 var volume := {"master": 1.0, "music": 1.0, "ambience": 1.0, "weather": 1.0, "sfx": 1.0}
@@ -101,8 +102,13 @@ var fp_fov_idx := FP_FOV_DEFAULT       ## widok z oczu: indeks FP_FOV_LIST
 var fp_sens_idx := FP_SENS_DEFAULT     ## widok z oczu: indeks FP_SENS_LIST
 var fp_brace_toggle := false          ## osobny tryb oparcia na strzelnicy: HOLD domyślnie, TOGGLE opcjonalnie
 var fp_invert_y := false               ## widok z oczu: ruch myszy / drążka w górę pochyla w dół
-var quality_idx := 2                   ## LOW / MEDIUM / HIGH — cząsteczki, aberracja, efekty pogody
+var quality_idx := 2                   ## LOW / MEDIUM / HIGH — rozdzielczość świata 3D (view3d.gd `_res_scale`), cienie, mgła, las, pogoda, cząsteczki
 var render_scale_idx := 0              ## indeks RENDER_SCALE_LIST (0 = 100%)
+var first_run := false                 ## nie było zapisanych ustawień, więc grafikę dobiera gra
+var gfx_wait := false                  ## karta właśnie się mierzy (boot.gd); zapis ustawień czeka na wynik (`fit_graphics`)
+var gfx_ref := 0.0                     ## wynik pomiaru: ms sceny odniesienia (gpu_probe.gd); 0 — nie było go
+var gfx_pick := ""                     ## co gra dobrała do karty (`gfx_name`); „” — nic
+var gfx_start := false                 ## jakość i skala to jeszcze stała reguła z pierwszego uruchomienia: nie ma wyniku pomiaru, a gracz ich nie ruszał
 var mono_audio := false                ## bez panoramy w dźwięku pozycyjnym (osoby z jednostronnym słuchem)
 var captions := false                  ## napisy dla dźwięków (HUD, captions.gd)
 var show_fps := true                   ## licznik FPS w prawym górnym rogu (fps_overlay.gd)
@@ -303,10 +309,14 @@ func toggle_fp_invert_y() -> void:
 
 func cycle_quality() -> void:
 	quality_idx = (quality_idx + 1) % QUALITY_NAMES.size()
+	gfx_wait = false                       # wybór gracza wygrywa z pomiarem karty
+	gfx_start = false
 	_commit()
 
 func cycle_render_scale() -> void:
 	render_scale_idx = (render_scale_idx + 1) % RENDER_SCALE_LIST.size()
+	gfx_wait = false
+	gfx_start = false
 	_commit()
 
 func render_scale() -> float:
@@ -544,6 +554,46 @@ func _commit() -> void:
 	_save()
 	changed.emit()
 
+## Wynik pomiaru karty z pierwszego uruchomienia (gpu_probe.gd): najładniejsze ustawienie, z którym nawet duża walka zmieści się w 60 kl./s na tym ekranie.
+## 0 — karty nie dało się zmierzyć, zostaje `first_run_graphics`. Gracz, który w tym czasie sam wybrał jakość albo skalę, zostaje przy swoim.
+func fit_graphics(ref_ms: float, path := SAVE_PATH) -> void:
+	if not gfx_wait:
+		return
+	gfx_wait = false
+	if gfx_start and _other_game_fitted(path):
+		return
+	var px := gfx_screen()
+	var step := GpuProbe.pick(ref_ms, px)
+	if not step.is_empty():
+		quality_idx = int(step[0])
+		render_scale_idx = RENDER_SCALE_LIST.find(step[1])
+		gfx_ref = ref_ms
+		gfx_pick = gfx_name()
+		gfx_start = false
+		print("[GPU] %s: scena odniesienia %.2f ms, ekran %d × %d → %s (w misji do %.1f ms)" % [RenderingServer.get_video_adapter_name(), ref_ms, px.x, px.y, gfx_pick,
+			GpuProbe.mission_ms(ref_ms, quality_idx, render_scale(), px)])
+	_commit()
+
+## Druga gra włączona przy pierwszym uruchomieniu zmierzyła tę samą kartę wcześniej i zapisała ustawienia, a gracz mógł już coś w niej zmienić: ta je
+## przejmuje, zamiast nadpisać.
+func _other_game_fitted(path: String) -> bool:
+	var cf := ConfigFile.new()
+	if not _read_saved(cf, path) or not cf.has_section_key("gfx", "pick"):
+		return false
+	_from_file(cf)
+	gfx_start = false
+	_apply_all()
+	changed.emit()
+	return true
+
+## Ekran, do którego dobiera się grafikę: ten z oknem gry, bo pełny ekran włącza się potem jednym klawiszem.
+static func gfx_screen() -> Vector2i:
+	return _screen() if GpuProbe.screen == Vector2i.ZERO else GpuProbe.screen
+
+## Jakość i skala renderu jednym napisem: „HIGH”, „MEDIUM 85%”.
+func gfx_name() -> String:
+	return QUALITY_NAMES[quality_idx] + ("" if render_scale_idx == 0 else " %d%%" % roundi(render_scale() * 100.0))
+
 # ---------------------------------------------------------------- blokada wejścia (menu pauzy)
 
 func block_game_input(on: bool) -> void:
@@ -591,9 +641,9 @@ func save_range_board(board: Array) -> void:
 static func system_locale_idx(os_lang: String) -> int:
 	return maxi(LOCALES.find(os_lang.substr(0, 2).to_lower()), 0)
 
-## Grafika przy pierwszym starcie (brak zapisu ustawień): na zintegrowanej karcie (laptop) MEDIUM i 75% rozdzielczości świata zamiast
-## HIGH i 100% — pierwsze minuty playtestu nie mogą iść w kilku klatkach na sekundę (pomiaru na słabszym sprzęcie wciąż nie ma,
-## REVIEW_PLAN R7). Zwraca [quality_idx, render_scale_idx]; zapis gracza ma pierwszeństwo.
+## Grafika przy pierwszym starcie (brak zapisu ustawień), zanim zmierzy się karta: na zintegrowanej (laptop) MEDIUM i 75% rozdzielczości świata
+## zamiast HIGH i 100%. Reguła jest ostateczna, gdy pomiaru nie ma: na zintegrowanej, w OpenGL, w uruchomieniu ze źródeł. Na pozostałych poprawia ją
+## `fit_graphics`. Zwraca [quality_idx, render_scale_idx]; zapis gracza ma pierwszeństwo.
 static func first_run_graphics(adapter: int) -> Array:
 	if adapter == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
 		return [1, RENDER_SCALE_LIST.find(0.75)]
@@ -613,9 +663,9 @@ static func first_run_ui(screen_h: int, saved := -1) -> int:
 		return clampi(saved, 0, UI_NAMES.size() - 1)
 	return 2 if screen_h > 0 and screen_h <= FIRST_RUN_UI_MAX_H else 1
 
-## Wysokość ekranu, na którym stoi okno gry (px; 0 — nieznana).
-static func _screen_h() -> int:
-	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()).y
+## Ekran, na którym stoi okno gry (px; 0 — nieznany).
+static func _screen() -> Vector2i:
+	return DisplayServer.screen_get_size(DisplayServer.window_get_current_screen())
 
 func _load() -> void:
 	_load_global()
@@ -655,17 +705,31 @@ func _save_player() -> void:
 	cf.set_value("range", "board", range_board)
 	SaveFile.write(cf, path)
 
+## Czy w pliku ustawień jest co wczytać (do `cf`). Pusty albo nieczytelny, bez kopii, znaczy pierwsze uruchomienie, tak samo jak brak pliku: komputer
+## zgasł zaraz po pierwszym zapisie. Plik zajęty przez inny program — nie: w środku są ustawienia gracza.
+static func _read_saved(cf: ConfigFile, path: String) -> bool:
+	return SaveFile.read(cf, path) != SaveFile.MISSING and (not cf.get_sections().is_empty() or not SaveFile.broken(path))
+
 func _load_global() -> void:
 	var cf := ConfigFile.new()
-	if is_test_run() or SaveFile.read(cf, SAVE_PATH) == SaveFile.MISSING:
-		locale_idx = system_locale_idx(OS.get_locale_language())
-		var gfx := first_run_graphics(RenderingServer.get_video_adapter_type())
-		quality_idx = int(gfx[0])
-		render_scale_idx = int(gfx[1])
-		cpu_awake = first_run_cpu_awake(OS.get_processor_count())
-		if not is_test_run():                                   # testy headless zostają przy NORMAL (stałe układy)
-			ui_idx = first_run_ui(_screen_h())
+	if not is_test_run() and _read_saved(cf, SAVE_PATH):
+		_from_file(cf)
 		return
+	locale_idx = system_locale_idx(OS.get_locale_language())
+	var adapter := RenderingServer.get_video_adapter_type()
+	var gfx := first_run_graphics(adapter)
+	quality_idx = int(gfx[0])
+	render_scale_idx = int(gfx[1])
+	cpu_awake = first_run_cpu_awake(OS.get_processor_count())
+	if is_test_run():                                           # testy headless zostają przy NORMAL (stałe układy)
+		return
+	ui_idx = first_run_ui(_screen().y)
+	first_run = true
+	gfx_start = true
+	if adapter == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU:
+		gfx_pick = gfx_name()
+
+func _from_file(cf: ConfigFile) -> void:
 	for kind in volume:
 		# otoczenie miało kiedyś wspólny suwak z muzyką: zapis sprzed rozdzielenia daje mu tę samą wartość
 		var fallback: float = float(cf.get_value("game", "vol_music", 1.0)) if kind == "ambience" else 1.0
@@ -674,7 +738,7 @@ func _load_global() -> void:
 	rumble_idx = clampi(int(cf.get_value("game", "rumble", 0)), 0, RUMBLE_NAMES.size() - 1)
 	weather_fx_idx = clampi(int(cf.get_value("game", "weather_fx", WEATHER_FX_REDUCED)), 0, WEATHER_FX_NAMES.size() - 1)
 	front_idx = clampi(int(cf.get_value("game", "foreground", 0)), 0, FRONT_NAMES.size() - 1)
-	ui_idx = first_run_ui(_screen_h(), int(cf.get_value("game", "ui", -1)))     # stary plik bez klucza: jak pierwszy start
+	ui_idx = first_run_ui(_screen().y, int(cf.get_value("game", "ui", -1)))     # stary plik bez klucza: jak pierwszy start
 	cam_idx = clampi(int(cf.get_value("game", "cam", 1)), 0, CAM_NAMES.size() - 1)
 	for a in OS.get_cmdline_user_args():                    # dev (spike F2b): --camidx=N wymusza WIDE / NORMAL / CLOSE na zrzucie
 		if a.begins_with("--camidx="):
@@ -697,6 +761,8 @@ func _load_global() -> void:
 	fp_invert_y = bool(cf.get_value("fp", "invert_y", false))
 	quality_idx = clampi(int(cf.get_value("game", "quality", 2)), 0, QUALITY_NAMES.size() - 1)
 	render_scale_idx = clampi(int(cf.get_value("game", "render_scale", 0)), 0, RENDER_SCALE_LIST.size() - 1)
+	gfx_ref = float(cf.get_value("gfx", "ref_ms", 0.0))
+	gfx_pick = String(cf.get_value("gfx", "pick", ""))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--renderscale="):                 # dev: skala renderu w procentach (pomiar --perf), bez zmiany zapisu, dopóki gracz nie zmieni ustawień
 			var want := float(a.substr("--renderscale=".length())) / 100.0
@@ -717,10 +783,19 @@ func _load_global() -> void:
 	Actions.load_from(cf)
 
 func _save() -> void:
-	if is_test_run():
+	if is_test_run() or gfx_wait:
 		return
+	_save_global(SAVE_PATH)
+	_save_player()
+
+func _save_global(path: String) -> void:
 	var cf := ConfigFile.new()
-	SaveFile.read(cf, SAVE_PATH)
+	SaveFile.read(cf, path)
+	_to_file(cf)
+	if SaveFile.write(cf, path) and first_run:
+		DirAccess.remove_absolute(GpuProbe.MARK)            # przy zapisanych ustawieniach nikt nie mierzy, a po ich skasowaniu znów wolno
+
+func _to_file(cf: ConfigFile) -> void:
 	for kind in volume:
 		cf.set_value("game", "vol_" + kind, volume[kind])
 	cf.set_value("game", "shake", shake_idx)
@@ -745,8 +820,12 @@ func _save() -> void:
 	cf.set_value("fp", "sens", fp_sens_idx)
 	cf.set_value("fp", "brace_toggle", fp_brace_toggle)
 	cf.set_value("fp", "invert_y", fp_invert_y)
-	cf.set_value("game", "quality", quality_idx)
-	cf.set_value("game", "render_scale", render_scale_idx)
+	if not (gfx_start and cf.has_section_key("gfx", "pick")):       # druga otwarta gra zdążyła dobrać grafikę i zapisać, a tej pomiar się nie udał: jej wynik zostaje
+		cf.set_value("game", "quality", quality_idx)
+		cf.set_value("game", "render_scale", render_scale_idx)
+	if gfx_pick != "":
+		cf.set_value("gfx", "ref_ms", gfx_ref)
+		cf.set_value("gfx", "pick", gfx_pick)
 	cf.set_value("game", "reduce_fx", reduce_fx)
 	cf.set_value("game", "captions", captions)
 	cf.set_value("game", "show_fps", show_fps)
@@ -760,5 +839,3 @@ func _save() -> void:
 	cf.set_value("game", "locale", locale_idx)
 	Actions.save_to(cf)
 	# kluczy gracza sprzed postaci (Characters.PLAYER_KEYS) tu nie ruszamy: zabiera je migracja, a ta mogła zostać odłożona do następnego startu
-	SaveFile.write(cf, SAVE_PATH)
-	_save_player()

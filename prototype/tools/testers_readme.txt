@@ -16,6 +16,9 @@ Dziękujemy za pomoc w testach. To wczesna wersja gry: co-op dla 1–4 osób.
   Ustawienia → System → Zasilanie → Tryb zasilania → „Najlepsza wydajność". Na planie domyślnym procesor zwalnia
   i gra potrafi się przycinać. W ustawieniach gry (OBRAZ) nie zmieniaj opcji „Pełna szybkość procesora";
   wyłącz ją tylko wtedy, gdy grasz na baterii.
+- GRAFIKA: przy pierwszym uruchomieniu gra mierzy kartę graficzną i sama dobiera ustawienia; zdanie o tym jest na pierwszym
+  ekranie. Uruchom ją wtedy na ekranie, na którym zagrasz, i zamknij inne programy, które używają karty. Jeśli obraz mimo to się
+  przycina, zmniejsz w ustawieniach (OBRAZ) „Jakość efektów" i napisz nam o tym.
 - PIERWSZE WCZYTANIE trwa dłużej, zwykle do minuty: karta graficzna przygotowuje grę. Obraz może stanąć
   na kilka sekund, a Windows może napisać „Nie odpowiada" — poczekaj, nie zamykaj gry. Następnym razem
   mapa wczyta się w kilkanaście sekund. Tak samo jest po aktualizacji sterownika karty.

@@ -147,7 +147,12 @@ func _freezes() -> void:
 	current_scene = scene
 	SessionLog.fake_counters = func() -> PackedInt64Array: return _pipes.duplicate()
 	_begin("freeze")
-	await _frames(1, "z1_m2")
+	await process_frame
+	OS.delay_msec(300)                          # powstaje scena główna
+	await process_frame
+	_view.map = "z1_m2"
+	SessionLog.frame(0.133, "z1_m2")            # tyle najwyżej podaje silnik
+	_check("klatka, w której powstała scena główna, nie wchodzi do próbki perf", SessionLog._ft.is_empty() and SessionLog._perf_t == 0.0, str(SessionLog._ft))
 	await _long(260, "z1_m2")
 	var boot := _rows("freeze")
 	_check("pierwszy obraz po starcie: wiersz z cause = boot", boot.size() == 1 and boot[0].get("cause") == "boot", str(boot))

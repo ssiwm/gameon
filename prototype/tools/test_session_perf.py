@@ -1,6 +1,7 @@
 """Raport przestojów, awarii i błędów (session_perf.py): suma i tabela map bez wierszy z `cause`, zmiana mapy w trakcie klatki osobno od
 miejsc w misji, błąd z miejscem w kodzie i mapą, stare dzienniki bez tych zdarzeń. Płynność z gry debug (paczka debug, źródła) osobno od zwykłej,
-a błędy ze wszystkich dzienników razem."""
+a błędy ze wszystkich dzienników razem. Raport mówi, ile starszych dzienników pominął. Grafika dobrana do karty: przewidywany i zmierzony czas karty z próbek misji, zmiana ustawień przez gracza,
+karta zintegrowana bez pomiaru."""
 import contextlib
 import io
 import json
@@ -128,6 +129,68 @@ class DebugJournals(unittest.TestCase):
         top, debug = self.journals("źródła")
         self.assertEqual(top, "")
         self.assertIn("1.7.2000+źródła", debug)
+
+
+class Last(unittest.TestCase):
+    def shown(self, count, *flags):
+        """Pierwszy wiersz raportu z tylu dzienników i które z nich są w tabeli."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(1, count + 1):
+                rows = [{"t": 0.0, "ev": "system", "build": "1.7.2000"}, {"ev": "perf", "map": "z1_m1", "fps": 60.0, "p95": 10.0, "max": 50.0, "spikes": 0, "gpu": 5.0}]
+                with open(os.path.join(tmp, "2027-01-%02d_18-00-00.jsonl" % i), "w", encoding="utf-8") as f:
+                    f.write("\n".join(json.dumps(r) for r in rows))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                sp.main(["--dir", tmp, *flags])
+        lines = out.getvalue().splitlines()
+        return lines[0], [int(x[8:10]) for x in lines if x.startswith("2027")]
+
+    def test_skipped(self):
+        first, days = self.shown(13)
+        self.assertEqual((first, days), ("pominięte starsze dzienniki: 3 (--last 0 = wszystkie)", list(range(4, 14))))
+
+    def test_all(self):
+        for count, flags in ((13, ("--last", "0")), (10, ())):
+            first, days = self.shown(count, *flags)
+            self.assertNotIn("pominięte", first)
+            self.assertEqual(days, list(range(1, count + 1)))
+
+
+class Cards(unittest.TestCase):
+    SYSTEM = {"t": 0.0, "ev": "system", "build": "1.7.2000+abc", "gpu": "GTX 1060", "quality": "MEDIUM", "render_scale": 0.85,
+        "gfx_pick": "MEDIUM 85%", "gfx_own": False, "gfx_ref": 5.6}
+    PERF = [{"ev": "perf", "map": "z1_m1", "gpu": 9.0 + i, "gpu_ui": 0.5, "gfx_est": 13.2} for i in range(5)]
+
+    def lines(self, system, perf):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "2027-01-10_18-00-00.jsonl")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(json.dumps(r) for r in [system, *perf]))
+            cards = []
+            sp.read_session(path, cards=cards)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sp.print_cards(cards)
+        return [x for x in out.getvalue().splitlines() if x.startswith("2027")]
+
+    def test_kept(self):
+        menu = {"ev": "perf", "map": "menu", "gpu": 99.0, "gpu_ui": 0.5, "gfx_est": 13.2}
+        text = self.lines(self.SYSTEM, [menu, *self.PERF])
+        self.assertEqual(text, ["2027-01-10_18-00 GTX 1060: scena odniesienia 5.60 ms → MEDIUM 85%, gracz zostawił; "
+            "MEDIUM 85%: przewidywane do 13.2, zmierzone mediana 11.5, p95 13.5 (5 próbek)"])
+
+    def test_changed(self):
+        low = [dict(r, gfx="LOW", gfx_est=6.0, gpu=5.0) for r in self.PERF + self.PERF]
+        text = self.lines(self.SYSTEM, self.PERF + low)[0]
+        self.assertIn("gracz zmienił na LOW; LOW: przewidywane do 6.0, zmierzone mediana 5.5", text)
+        text = self.lines(dict(self.SYSTEM, quality="HIGH", render_scale=1.0, gfx_own=True), self.PERF)[0]
+        self.assertIn("gracz zmienił na HIGH; HIGH: przewidywane", text)
+
+    def test_not_measured(self):
+        card = {k: v for k, v in self.SYSTEM.items() if k != "gfx_ref"}
+        rows = [{k: v for k, v in r.items() if k != "gfx_est"} for r in self.PERF]
+        self.assertEqual(self.lines(card, rows), ["2027-01-10_18-00 GTX 1060: MEDIUM 85%, gracz zostawił"])
+        self.assertEqual(self.lines({"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, self.PERF), [])
 
 
 if __name__ == "__main__":
