@@ -1,6 +1,6 @@
 extends RefCounted
-## Praca w tle, gdy gra już idzie, na własnych wątkach: wczytywanie modeli i tekstur (`request`, `status`, `take`, `drop` — jak w `ResourceLoader`)
-## i liczenie (`run`, `done`, `finish`, `stop`). Wołać tylko z głównego wątku.
+## Praca w tle na własnych wątkach: wczytywanie sceny głównej (boot.gd), modeli i tekstur (`request`, `status`, `take`, `drop` — jak
+## w `ResourceLoader`) i liczenie (`run`, `done`, `finish`, `stop`). Wołać tylko z głównego wątku.
 ##
 ## Pula silnika się do tego nie nadaje. `load_threaded_request` i `WorkerThreadPool.add_task` dają zadania niskiego priorytetu: naraz idą najwyżej
 ## cztery, po kolei, a na nowym komputerze przez pierwsze minuty stoją przed nimi potoki shaderów. `load_threaded_get` czeka, aż kolejka

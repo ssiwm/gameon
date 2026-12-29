@@ -15,8 +15,9 @@ const CLIPS := "res://art/char3d/mpfb/male_scav_player_data.res"      ## wczytan
 const GUNS := "res://art/char3d/"
 const WAIT_MS := 20000                       ## tyle najwyżej czeka na jedną rzecz
 const PROMPT_MS := 3000                      ## tyle najwyżej trwa to, co ma stać się od razu: na wolnym komputerze samo wczytanie modelu to 0,5 s
-## Kto może korzystać z puli silnika: start gry i menu, dźwięki (wszystkie zlecone na starcie), krok pod planszą i sama kolejka shaderów.
-const ENGINE_POOL := ["boot.gd", "menu_forest.gd", "audio_director.gd", "cave3d.gd", "pipe_queue.gd", "bg_work.gd"]
+## Kto może korzystać z puli silnika: las pod menu, dźwięki (wszystkie zlecone na starcie), krok pod planszą i sama kolejka shaderów. Nic z tego nie
+## ma skryptów: scena ze skryptami potrafi tam zawiesić grę (boot.gd).
+const ENGINE_POOL := ["menu_forest.gd", "audio_director.gd", "cave3d.gd", "pipe_queue.gd", "bg_work.gd"]
 
 var _fails := 0
 var _reader := Reader.new()

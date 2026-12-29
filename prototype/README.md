@@ -397,7 +397,10 @@ i na nowym komputerze to przez nią stawał obraz. Zadania niskiego priorytetu i
 stoją przed nimi shadery. Odbiór zlecenia, którego nikt jeszcze nie zaczął, czeka, aż kolejka do niego dojdzie: model strzelnicy, który wczytuje się
 18 ms, zatrzymał klatkę na 2,4 s. `BgWork` ma własne wątki i własną kolejkę, a w niej tylko to, o co prosi gra. `request`, `status` i `take` działają jak
 w `ResourceLoader`, ale `take` nie czeka na kolejkę: czego nikt nie zaczął, wczytuje od razu. `drop` to rezygnacja, a `run`, `finish` i `stop` to samo
-dla liczenia. Pula silnika zostaje dla startu gry, dźwięków, jaskini pod planszą i samych shaderów; pilnuje tego `tools/test_bg_work.gd`.
+dla liczenia. Pula silnika zostaje dla lasu pod menu, dźwięków, jaskini pod planszą i samych shaderów; pilnuje tego `tools/test_bg_work.gd`.
+Scenę główną na pierwszym obrazie (`boot.gd`) też wczytuje `BgWork`. W puli silnika skrypt, który robi `preload` sceny, zlecał ją osobnym zadaniem,
+a gdy zaczął je inny wątek, oba czekały na siebie nawzajem i gra zostawała na pierwszym obrazie na zawsze (2026-12-29: 6 startów z 22 na dwóch wątkach
+procesora i 1 z 77 na szesnastu).
 Wątek, który wczytuje model, czeka też na shader i potoki jego surowego materiału, nawet gdy gra zaraz ten materiał zmienia: broń rozłożona na części
 pokazywała się przez to po 4–8 s. Gdy takiego materiału nie ma pod planszą, potrzebuje zwykłego wiersza w `pipe_looks.gd`, a układy siatek z plików
 dokłada do spisu `pipe_book_make.gd` (`STATION_MODELS`). Brak wiersza `--contacttest` wypisuje jako „z pliku”.

@@ -28,7 +28,8 @@ W katalogu głównym leżą plany w toku; zamknięte (wszystkie etapy wdrożone)
   pokazaniu na 1–4 s (sterownik kompiluje każdy obiekt Shader osobno). Pilnuje tego `--contacttest`.
 - Wczytywanie i liczenie w tle, gdy gra już idzie, zlecaj w `prototype/scripts/bg_work.gd` (`BgWork.request` / `take`, `run` / `finish`), nie przez
   `ResourceLoader.load_threaded_request` ani `WorkerThreadPool`: na nowym komputerze kolejkę silnika przez pierwsze minuty zajmują shadery,
-  a odbiór zlecenia, którego nikt nie zaczął, zatrzymał obraz na 2,4 s. Pilnuje tego `test_bg_work.gd`.
+  a odbiór zlecenia, którego nikt nie zaczął, zatrzymał obraz na 2,4 s. Scena ze skryptami potrafi w niej zawiesić grę na zawsze (`boot.gd`).
+  Pilnuje tego `test_bg_work.gd`.
 - Maski i warstwy fizyki bierz z `prototype/scripts/layers.gd` (`Layers.FLOOR`, `Layers.WALL`…), nie z liczb.
 - Gameplay w sieci rozstrzyga serwer (pociski, obrażenia); klient robi predykcję i rysuje. Nie dodawaj logiki bez walidacji serwera.
 - Zmieniasz mechanikę → zaktualizuj `README.md` / `GDD.md` / `WEAPONS.md`, jeśli ją opisują. PR, który zmienia grę, podbija `config/version`

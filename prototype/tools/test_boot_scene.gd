@@ -7,11 +7,13 @@ extends SceneTree
 ##   godot --headless --path prototype -s tools/test_boot_scene.gd -- --quit    → okno zamknięte w trakcie wczytywania: gra czeka na wątek i kończy się czysto
 const BOOT := "res://scenes/boot.tscn"
 const MAIN := "res://scenes/main.tscn"
+const BgWork := preload("res://scripts/bg_work.gd")
 const LIGHT_KB := 120
 
 var _fails := 0
 var _quit_part := false
 var _main_came := false
+var _main_loaded := false
 
 func _check(what: String, ok: bool) -> void:
 	print("[BOOT] %s %s" % ["ok  " if ok else "FAIL", what])
@@ -103,16 +105,17 @@ func _run() -> void:
 
 func _close_early() -> void:
 	node_added.connect(func(n: Node) -> void: _main_came = _main_came or n.scene_file_path == MAIN)
+	root.tree_exiting.connect(func() -> void: _main_loaded = BgWork.status(MAIN) == ResourceLoader.THREAD_LOAD_LOADED)      # zaraz po tym BgWork zapomina zlecenia
 	await _open()
 	await process_frame
-	_check("okno zamknięte w trakcie wczytywania", ResourceLoader.load_threaded_get_status(MAIN) == ResourceLoader.THREAD_LOAD_IN_PROGRESS)
+	_check("okno zamknięte w trakcie wczytywania", BgWork.status(MAIN) == ResourceLoader.THREAD_LOAD_IN_PROGRESS)
 	root.get_node("Audio").quit_game()
 
 ## Sprawdzane na samym końcu, gdy drzewa sceny już nie ma: silnik zwalnia zaraz skrypty.
 func _finalize() -> void:
 	if _quit_part:
 		_check("gra poczekała na wątek i nie otworzyła już sceny głównej",
-			ResourceLoader.load_threaded_get_status(MAIN) == ResourceLoader.THREAD_LOAD_LOADED and not _main_came)
+			_main_loaded and not _main_came)
 		_end()
 
 func _end() -> void:
