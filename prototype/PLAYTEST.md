@@ -92,6 +92,28 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Kryjówka: czy gracze zauważają skrzynki i bronie? Czy [Enter] hosta nie pojawia się za wcześnie (klient czeka)?
 - [ ] Kampania: [Enter] po 1.2 → kryjówka → 1.3 (zmiana mapy u klienta bez zawieszenia), po 1.3 → kryjówka → boss B1 → kryjówka → znowu 1.1.
 
+## 3c. Pad i mysz: czy pad potrzebuje wspomagania celowania?
+
+Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osobno dla myszy i pada, więc o wspomaganiu można rozmawiać na liczbach.
+
+- [ ] Co najmniej dwie osoby przechodzą tę samą misję dwa razy: raz padem, raz myszą. Ta sama trudność i te same bronie (najlepiej jedna główna,
+      np. M-83; bez FALCON-6, którego rakiety same skręcają do celu, i bez LR-7, bo tam 100 „strzałów” to 10 s wiązki).
+- [ ] W ustawieniach Obsługa broni: KLASYCZNA (domyślna). W REALISTYCZNEJ seria z myszy podrzuca lufę, a z pada nie, więc raport mierzyłby też odrzut.
+- [ ] Jedna osoba zaczyna od pada, druga od myszy, bo za drugim razem misja jest już znana.
+- [ ] Host nie zamyka gry między przebiegami (powrót do menu nie szkodzi), a w co-opie każdy zachowuje swój numer P1–P4. Dziennik nie zna osób,
+      tylko plik i numer, więc inaczej raport pokaże tę samą osobę w dwóch wierszach i sam ich nie porówna.
+- [ ] Urządzenia nie trzeba przełączać w ustawieniach gry. Pad w zwykłym układzie: gdy Steam Input zamienia drążek albo gładzik na mysz, gra
+      i dziennik widzą mysz.
+- [ ] Z `prototype/`: `python tools/fun_report.py --dir KATALOG --since RRRR-MM-DD`, sekcja „Celność: mysz i pad”. Najważniejsze są ostatnie wiersze,
+      „Pad wobec myszy na tych samych broniach”, osobno dla każdej osoby; „razem” porównuje tam każdego tylko z nim samym. Tabele wyżej mieszają
+      w „razem” ludzi, którzy strzelają różnie. „Za mało strzałów” (mniej niż 100 jedną z metod) znaczy, że trzeba grać dalej, a nie że różnicy
+      nie ma. Udana misja 1.1 solo to zwykle ok. 260 strzałów z M-83.
+- [ ] **Próg:** o wspomaganiu warto rozmawiać, gdy u co najmniej dwóch osób pad ma najwyżej **70%** celności myszy **i** mniej zabójstw na minutę walki.
+      Przy 100 strzałach na metodę sam przypadek potrafi pokazać 71% komuś, kto obiema trafia tak samo, więc liczy się dopiero większa strata,
+      powtórzona u drugiej osoby i widoczna też w zabójstwach (inaczej gracz nadrabia ją odległością albo bronią).
+- [ ] Zapytaj też grających padem: „Kiedy nie mogłeś trafić, choć wiedziałeś, gdzie jest wróg?”. Liczby nie powiedzą, czy przeszkadza celowanie,
+      czy widoczność.
+
 ## 4. Sieć (osobny test, 2 komputery w różnych sieciach)
 
 - [ ] Steam P2P: host + klient przez internet (własny App ID — `steam_appid.txt`; 480 działa tylko do testów).
