@@ -23,6 +23,7 @@ const NightShift := preload("res://scripts/night_shift.gd")
 const Weather := preload("res://scripts/weather.gd")
 const HORROR_FX := preload("res://scripts/horror_fx.gd")
 const HIT_MARKS := preload("res://scripts/hit_marks.gd")
+const UserDir := preload("res://scripts/user_dir.gd")
 const MAIN_MENU := preload("res://scripts/main_menu.gd")
 const OPERATORS_SCREEN := preload("res://scripts/operators_screen.gd")
 const CHAT := preload("res://scripts/chat.gd")
@@ -729,8 +730,9 @@ func _setup_main_menu(pause_menu: Control) -> void:
 	ops.closed.connect(func() -> void:
 		menu.visible = true)
 	# pierwsze uruchomienie: PRZYGOTOWANIE na wierzchu, kreator i menu dopiero po nim (pod panelem łapałyby fokus strzałek / pada)
+	# Gracz, którego zapisy nie doszły ze starego folderu gry, nie jest nowy: od razu widzi menu ze zdaniem, co się stało (user_dir.gd `notice`).
 	var fr := _first_run_setup()
-	if Characters.active_id != "" and bool(Characters.meta(Characters.active_id)["needs_name"]):
+	if Characters.active_id != "" and bool(Characters.meta(Characters.active_id)["needs_name"]) and UserDir.notice() == "":
 		menu.visible = false
 		if fr != null:
 			fr.closed.connect(ops.open_creator_first_run)
@@ -756,7 +758,7 @@ func _setup_main_menu(pause_menu: Control) -> void:
 ## Pierwsze uruchomienie: PRZYGOTOWANIE (first_run.gd, START_FLOW_PLAN.md E5) — język i dostępność, jasność, mikrofon w jednym panelu;
 ## po nim kreator postaci (nowy profil), a po kreatorze menu z fokusem na GRAJ. Raz: potem wszystko w ustawieniach. Zwraca panel albo null.
 func _first_run_setup() -> Control:
-	if (Settings.brightness_calibrated and Voice.asked) or Settings.is_test_run() or not is_inside_tree():
+	if (Settings.brightness_calibrated and Voice.asked) or Settings.is_test_run() or not is_inside_tree() or UserDir.notice() != "":
 		return null
 	var fr: Control = FIRST_RUN.new()
 	fr.name = "FirstRun"

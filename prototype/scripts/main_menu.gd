@@ -27,6 +27,7 @@ const Ops := preload("res://scripts/operators_screen.gd")
 const Actions := preload("res://scripts/actions.gd")
 const SaveFile := preload("res://scripts/save_file.gd")
 const RunMark := preload("res://scripts/run_mark.gd")
+const UserDir := preload("res://scripts/user_dir.gd")
 const QUIT_CONFIRM_S := 3.0
 const DRAWER_DELAY := 0.12            ## s: kursor musi chwilę zostać na karcie, zanim szuflada zmieni treść (pad i klawiatura — od razu)
 
@@ -624,8 +625,11 @@ func _show_note() -> void:
 	_crash_noted = RunMark.crashed
 	# kłopot z plikiem zapisu zajmuje miejsce cytatu i nie gaśnie: gracz ma go zobaczyć bez najeżdżania na stopkę. Wskaźnik „ostatni
 	# komunikat" ustępuje mu miejsca — całe zdanie nie mieściło się obok niego (po polsku zostawało „Zapis uszkodzony — wczytano …")
+	# Tak samo zapisy, które nie doszły ze starego folderu gry (user_dir.gd): bez tego zdania gracz widziałby tylko nowego, pustego operatora.
 	# W tym samym miejscu, spokojnym kolorem: poprzednie uruchomienie się nie zamknęło, a logi da się spakować (run_mark.gd). Zapis jest ważniejszy.
 	var broken := SaveFile.notice()
+	if broken == "":
+		broken = UserDir.notice()
 	var note := broken if broken != "" else RunMark.notice()
 	if note != _save_note or note != "":                    # to samo zdanie też: język mógł się zmienić w ustawieniach
 		_save_note = note
