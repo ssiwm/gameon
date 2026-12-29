@@ -105,10 +105,11 @@ extends RefCounted
 ##   error          (od 1.7.1119) kind (script / shader / engine / more — wspólny wpis ponad limit różnych błędów), text, file, line, func, n (ile razy
 ##                  dotąd), map (przy tym powtórzeniu), engine (miejsce w silniku, gdy file i line wskazują skrypt, który go wywołał) — jeden wiersz
 ##                  na różny błąd, kolejne przy 10., 100.… powtórce i przy wyjściu (error_tap.gd)
-##   crash_prev     (od 1.7.1119) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą), up (s gry, z dokładnością
-##                  do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok dzienników), shared (true: dalsza część tej kopii jest wspólna
-##                  z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik wypisał ślad, przy `shared` może być drugiej gry / cut — log
-##                  się urywa: proces zabity, brak prądu albo awaria w wersji release) (run_mark.gd)
+##   crash_prev     (od 1.7.1119) poprzednie uruchomienie nie zamknęło się czysto: build, start, map, phase (LOADING — pod planszą, BOOT — na pierwszym
+##                  obrazie gry, zanim powstało menu), up (s gry, z dokładnością do próbki `perf`), log (jego dziennik), engine_log (kopia logu silnika obok
+##                  dzienników), shared (true: dalsza część tej kopii jest wspólna z drugą grą uruchomioną w trakcie na tym komputerze), how (crash — silnik
+##                  wypisał ślad, przy `shared` może być drugiej gry / cut — log się urywa: proces zabity, brak prądu albo awaria w wersji release)
+##                  (run_mark.gd)
 ##   boot           menu_s — s od startu procesu do pierwszej klatki interfejsu bez planszy wczytywania (menu albo pierwsze uruchomienie);
 ##                  autoload_s — do wejścia autoloadów (start silnika, wczytanie i kompilacja skryptów autoloadów z ich preloadami),
 ##                  boot_s — do pierwszego obrazu gry, czyli tła i tytułu menu (boot.gd, od 1.7.1127; tylko gotowa paczka),
@@ -210,6 +211,7 @@ static var _boot_logged := false         ## zdarzenie `boot` już zapisane w tym
 static var _marks := {}                  ## etap startu → s od startu procesu (mark), dopisywane do zdarzenia `boot`
 static var _started := false           ## start() już był: znacznik pracy, przestoje i błędy działają (raz na proces, scena się przeładowuje)
 static var _tap: ErrorTap
+static var _prev: Array[Dictionary] = []  ## awarie poprzednich uruchomień, które czekają na swój wiersz `crash_prev`
 static var _tick_us := 0               ## zegar przy poprzednim sygnale process_frame (tick)
 static var _gap_ms := 0.0              ## dokładny czas od poprzedniego process_frame; 0 — nieznany
 static var _drawn_us := 0              ## koniec rysowania w tej klatce (0 — nie było)
@@ -624,16 +626,20 @@ static func note_item(kind: String, p: Node2D) -> void:
 
 # ---------------------------------------------------------------- start i koniec procesu (host i klient)
 
-## Raz na proces, z main._ready po odczytaniu flag: awaria poprzedniego uruchomienia, znacznik tego, błędy i przestoje. Bez dziennika
-## (tryb headless bez `--sessionlog=`) nic nie robi.
+## Raz na proces, w gotowej paczce od pierwszego obrazu (boot.gd), bez niego z main._ready: awaria poprzedniego uruchomienia, znacznik tego, błędy
+## i przestoje. Bez dziennika (tryb headless bez `--sessionlog=`) nic nie robi.
 static func start() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--sessionlog="):               # dziennik sesji także w headless, do wskazanego katalogu (testy)
+			enabled = true
+			dir = a.trim_prefix("--sessionlog=")
 	var tree := Engine.get_main_loop() as SceneTree
 	if _started or not enabled or tree == null:
 		return
 	_started = true
 	var up := float(Time.get_ticks_msec()) / 1000.0
-	var prev := RunMark.begin(dir, {"pid": OS.get_process_id(), "build": build(), "start": Time.get_datetime_string_from_system(),
-		"unix": roundi(Time.get_unix_time_from_system() - up), "map": "menu", "phase": ""})
+	_prev = RunMark.begin(dir, {"pid": OS.get_process_id(), "build": build(), "start": Time.get_datetime_string_from_system(),
+		"unix": roundi(Time.get_unix_time_from_system() - up), "map": "menu", "phase": _phase()})
 	_tap = ErrorTap.new()
 	OS.add_logger(_tap)
 	tree.process_frame.connect(tick)
@@ -645,8 +651,6 @@ static func start() -> void:
 	tree.root.tree_exiting.connect(finish)
 	RenderingServer.frame_pre_draw.connect(_on_draw)
 	RenderingServer.frame_post_draw.connect(_on_drawn)
-	for row in prev:
-		_write_own("crash_prev", row)
 
 ## Koniec procesu: korzeń drzewa wychodzi przy każdym czystym zamknięciu (menu, okno, `--autoquit`, goły `quit()`), więc brak tego wywołania
 ## znaczy awarię. Funkcja podpięta do RenderingServer dłużej niż do tej chwili wywracała silnik przy zamykaniu.
@@ -669,7 +673,11 @@ static func finish() -> void:
 	tree.root.tree_exiting.disconnect(finish)
 	RunMark.finish()
 
+## Awarie poprzednich uruchomień i błędy tego.
 static func _write_errors(map: String, all := false) -> void:
+	for row in _prev:
+		_write_own("crash_prev", row)
+	_prev.clear()
 	for row in _tap.drain(map, all):
 		_write_own("error", row)
 
@@ -700,7 +708,7 @@ static func tick() -> void:
 	_drawing_us = 0
 	_drawn_us = 0
 	_awake_us = 0
-	if _tap.waiting():
+	if (_tap.waiting() or not _prev.is_empty()) and not Settings.gfx_wait:      # pierwszy wiersz otwiera plik, a jego `system` ma już znać wynik pomiaru karty
 		_write_errors(_where())
 	if Time.get_ticks_msec() >= _state_ms or _loading != _state_loading:
 		_state_ms = Time.get_ticks_msec() + 1000
@@ -838,6 +846,8 @@ static func _where() -> String:
 
 static func _phase() -> String:
 	var scene := (Engine.get_main_loop() as SceneTree).current_scene
+	if scene != null and scene.scene_file_path == "res://scenes/boot.tscn":
+		return "BOOT"
 	var m: Variant = scene.get("mission") if scene != null and _where() != "menu" else null
 	if not m is Node:
 		return ""

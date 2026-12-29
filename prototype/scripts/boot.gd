@@ -12,7 +12,7 @@ extends Control
 ## stoi gotowy obraz, a nie impuls w pół drogi. Potem dochodzi reszta menu.
 ##
 ## Przy pierwszym uruchomieniu gra mierzy tu też kartę graficzną i dobiera do niej ustawienia (gpu_probe.gd): las pod menu i kolejka shaderów powstają
-## już pod wybraną jakość.
+## już pod wybraną jakość. Dziennik sesji rusza razem z tym obrazem, żeby awaria w trakcie pomiaru albo wczytywania też zostawiła ślad (run_mark.gd).
 ##
 ## Uruchomienie ze źródeł, narzędzia i testy idą prosto do `main.tscn`; ten ekran ze źródeł: `godot --path prototype res://scenes/boot.tscn`.
 ## Skrypt ma zostać lekki: wszystko, co wczyta przez `preload`, opóźnia pierwszy obraz (`tools/test_boot_scene.gd`).
@@ -40,6 +40,8 @@ func _ready() -> void:
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(MAIN)
 		return
+	Settings.gfx_wait = Settings.first_run and GpuProbe.works()
+	SessionLog.start()                                         # po zleceniu wątku: przy wyjściu znacznik pracy ma zniknąć dopiero wtedy, gdy wątek skończy
 	theme = UiTheme.get_theme()
 	_scene = Backdrop.new()
 	add_child(_scene)
@@ -51,8 +53,7 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit)
 	_fit()
 	Audio.music_set_menu(true)
-	if Settings.first_run and GpuProbe.works():
-		Settings.gfx_wait = true
+	if Settings.gfx_wait:
 		_probe = GpuProbe.new()
 		_probe.measured.connect(Settings.fit_graphics)
 		add_child(_probe)
