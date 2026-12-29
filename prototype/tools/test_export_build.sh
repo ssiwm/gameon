@@ -5,7 +5,7 @@
 # 2. --debug i --allow-synth w dowolnej kolejności, osobny folder; --both: jeden import i jeden spis shaderów, project.godot jak przed eksportem.
 # 3. Nieznany argument: kod 2 i podpowiedź, bez uruchamiania czegokolwiek.
 # 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą.
-# 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów.
+# 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; nieudanego eksportu nie da się spakować.
 set -u
 cd "$(dirname "$0")/.."
 BOX="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/dead_air_export.XXXXXX")" && pwd)"          # /c/…, nie C:/…: dwukropek rozciąłby PATH
@@ -28,6 +28,7 @@ while [ $# -gt 0 ]; do
     --pipebook=*) echo '{}' >"${1#--pipebook=}" ;;
     --export-*)
       out="${3:-$(awk -F'"' -v p="$2" '/^name=/ { n = $2 } /^export_path=/ && n == p { print $2 }' export_presets.cfg)}"
+      [ -z "${EXPORT_FAILS:-}" ] || exit 1
       echo "$1" >"$out" && echo pck >"${out%.*}.pck" || exit 1 ;;
   esac
   shift
@@ -85,6 +86,12 @@ grep -q "^Użycie: .*--debug.*--both" "$BOX/out.txt" && [ $code -eq 2 ] && ok "p
 run --allow-synth
 game --debug; code=$?
 grep -q "export_build.sh Windows --debug" "$BOX/out.txt" && [ $code -eq 1 ] && ok "brak eksportu debug: podaje polecenie" || fail "brak eksportu debug: kod $code, $(cat "$BOX/out.txt")"
+EXPORT_FAILS=1 bash tools/export_build.sh --both --allow-synth >"$BOX/out.txt" 2>&1; code=$?
+same "nieudany eksport: kod błędu, project.godot jak przed eksportem" "$code $(git status --porcelain -- project.godot)" "1 "
+game; code=$?
+same "… i bez paczki ze starym numerem" "$code $(ls ../build | grep zip)" "1 "
+
+run --allow-synth
 mv ../build ../build_a; echo b >scripts/a.gd; commit -am B
 B="$(git rev-parse --short HEAD)"
 run --debug --allow-synth; mv ../build_a/windows* ../build/

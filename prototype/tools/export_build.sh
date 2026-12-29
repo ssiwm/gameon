@@ -57,17 +57,20 @@ for build in $BUILDS; do
     to=("$OUT/$BIN")
   fi
   mkdir -p "$OUT"
+  rm -f "$OUT.version"                   # nieudany eksport zostaje bez numeru, więc package_build.sh go nie spakuje
+  code=0
   # Shader Baker (export_presets.cfg `shader_baker/enabled`, od 1.7.825, START_FLOW_PLAN.md E3) działa tylko przy eksporcie z oknem:
   # `--headless` po cichu go pomija (paczka bez wypieczonych shaderów). Bez ekranu (np. CI): HEADLESS_EXPORT=1 — build bez bakera.
   if [ "${HEADLESS_EXPORT:-0}" = "1" ]; then
-    godot --headless --path . "--export-$build" "$PRESET" "${to[@]}"
+    godot --headless --path . "--export-$build" "$PRESET" "${to[@]}" || code=$?
   else
     # edytor z oknem zapisuje project.godot po swojemu (kolejność sekcji, usunięte wartości domyślne) — przywracamy plik sprzed eksportu
     cp project.godot "$OUT/.project.godot.bak"
-    godot --path . "--export-$build" "$PRESET" "${to[@]}"
+    godot --path . "--export-$build" "$PRESET" "${to[@]}" || code=$?
     cmp -s project.godot "$OUT/.project.godot.bak" || cp "$OUT/.project.godot.bak" project.godot
     rm -f "$OUT/.project.godot.bak"
   fi
+  [ $code -eq 0 ] || { echo "Eksport się nie udał ($PRESET, $build), kod $code — powód wyżej"; exit $code; }
   # numer dla package_build.sh, obok folderu: build_stamp.txt nadpisuje każdy eksport, a zwykła i debug mogą być z różnych commitów
   echo "$VERSION" > "$OUT.version"
   echo "Gotowe: $OUT"
