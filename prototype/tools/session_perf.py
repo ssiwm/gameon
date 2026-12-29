@@ -29,7 +29,7 @@ powyżej przewidywanego (ponad 10%) znaczy, że na tej karcie przelicznik (`COST
 klatkę w kilka ms, bo zwalniają wtedy zegary i ten sam obraz trwa u nich dłużej.
 
 Użycie (z prototype/): python tools/session_perf.py [--dir KATALOG] [--build 1.7.46] [--since 2026-11-01] [--last 10] [--split-mouse] [--causes]
-  --dir     katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
+  --dir     katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build   tylko buildy zaczynające się od tego tekstu
   --since   tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --last    tylko N najnowszych plików (domyślnie 10; 0 = wszystkie)
@@ -49,11 +49,12 @@ MOUSE_MOVING = 5        # zdarzeń/s: poniżej tego próbka liczy się jako „b
 LONGEST = 10            # tyle najdłuższych przestojów z opisem
 
 
-def read_session(path, loads=None, watch=None, cards=None):
-    """Wiersz `system` i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev (z polem `journal`: nazwa
-    dziennika), `cards` — wiersz `system` sesji, której grafikę dobrała gra, z próbkami z misji (`perf`)."""
+def read_session(path, loads=None, watch=None, cards=None, name=""):
+    """Wiersz `system` i próbki `perf` per mapa. `loads` zbiera zdarzenia boot / load, `watch` — freeze, error i crash_prev, `cards` — wiersz `system`
+    sesji, której grafikę dobrała gra, z próbkami z misji (`perf`). `watch` i `cards` mają pole `journal`: `name` albo nazwę pliku."""
     system, maps = {}, {}
-    with open(path, encoding="utf-8") as f:
+    name = name or os.path.splitext(os.path.basename(path))[0]
+    with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
             try:
                 row = json.loads(line)
@@ -62,7 +63,7 @@ def read_session(path, loads=None, watch=None, cards=None):
             if row.get("ev") == "system":
                 system = row
                 if cards is not None and "gfx_pick" in row:
-                    cards.append(dict(row, journal=os.path.basename(path)[:16], perf=[]))
+                    cards.append(dict(row, journal=name, perf=[]))
             elif row.get("ev") == "perf":
                 maps.setdefault(row.get("map", "?"), []).append(row)
                 if cards and row.get("map") not in ("menu", "z1_hub"):
@@ -70,7 +71,7 @@ def read_session(path, loads=None, watch=None, cards=None):
             elif loads is not None and row.get("ev") in ("boot", "load"):
                 loads.append(row)
             elif watch is not None and row.get("ev") in ("freeze", "error", "crash_prev"):
-                watch.append(dict(row, journal=os.path.basename(path)[:19]))
+                watch.append(dict(row, journal=name))
     return system, maps
 
 
@@ -198,7 +199,7 @@ def print_cards(cards):
         start = c["quality"] + ("" if c["render_scale"] > 0.999 else " %.0f%%" % (c["render_scale"] * 100.0))
         used = [r.get("gfx", start) for r in c["perf"]]
         own = [name for name in dict.fromkeys([start] + used) if name != c["gfx_pick"]]
-        text = "%-16s %s: " % (c["journal"], c.get("gpu", "?"))
+        text = "%s %s: " % (c["journal"], c.get("gpu", "?"))
         if "gfx_ref" in c:
             text += "scena odniesienia %.2f ms → " % c["gfx_ref"]
         text += c["gfx_pick"] + (", gracz zmienił na %s" % ", ".join(own) if own else ", gracz zostawił")
@@ -249,8 +250,9 @@ def summarize(rows):
 
 def print_smoothness(journals, args):
     """Tabela sesji i map, „Wczytywanie” i „Przestoje obrazu” dla podanych dzienników (nazwa, build, próbki per mapa, loads, watch)."""
-    print("%-16s %-18s %-13s %5s %5s %6s %6s %7s %7s %5s %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
-        "sesja", "build", "mapa", "min", "FPS", "p95", "1%low", "max ms", "prz/min", "GPU", "świat", "okno", "rys.", "v3d", "rcpu", "proc^", "phys^", "kroki", "mysz", "obudz", "kadr", "rdzeń", "ocena"))
+    wide = max([19] + [len(j[0]) for j in journals])
+    print("%-*s %-18s %-13s %5s %5s %6s %6s %7s %7s %5s %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
+        wide, "sesja", "build", "mapa", "min", "FPS", "p95", "1%low", "max ms", "prz/min", "GPU", "świat", "okno", "rys.", "v3d", "rcpu", "proc^", "phys^", "kroki", "mysz", "obudz", "kadr", "rdzeń", "ocena"))
     num = lambda v, fmt: fmt % v if v is not None else "-"
     shown = 0
     known = False
@@ -265,8 +267,8 @@ def print_smoothness(journals, args):
                 if not items:
                     continue
                 s = summarize(items)
-                print("%-16s %-18s %-13s %5.1f %5.1f %6.1f %6s %7.0f %7.1f %5.1f %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
-                    journal, build, label, s["min"], s["fps"], s["p95"], num(s["low1"], "%.0f"), s["max"], s["spikes"], s["gpu"],
+                print("%-*s %-18s %-13s %5.1f %5.1f %6.1f %6s %7.0f %7.1f %5.1f %5s %5s %5s %5s %5s %6s %6s %5s %5s %5s %5s %5s  %s" % (
+                    wide, journal, build, label, s["min"], s["fps"], s["p95"], num(s["low1"], "%.0f"), s["max"], s["spikes"], s["gpu"],
                     num(s["gpu_w"], "%.1f"), num(s["gpu_ui"], "%.1f"), num(s["draws"], "%.0f"),
                     num(s["v3d"], "%.1f"), num(s["rcpu"], "%.1f"), num(s["proc"], "%.1f"), num(s["phys"], "%.1f"), num(s["steps"], "%.2f"), num(s["mouse"], "%.0f"), num(s["awake"], "%.1f"), num(s["onscreen"], "%.1f"), num(s["spin"], "%.0f%%"), s["verdict"]))
                 shown += 1
@@ -298,11 +300,12 @@ def main(argv=None):
     plain, debug, cards, sources = [], [], [], 0
     for path in files:
         loads, watch, picked = [], [], []
-        system, maps = read_session(path, loads, watch, picked)
+        name = session_dirs.label(path, args.dir)
+        system, maps = read_session(path, loads, watch, picked, name)
         build = system.get("build", "?")
         if not build.startswith(args.build):
             continue
-        (debug if system.get("debug") else plain).append((os.path.basename(path)[:16], build, maps, loads, watch))
+        (debug if system.get("debug") else plain).append((name, build, maps, loads, watch))
         cards.extend(picked)
         sources += 1 if system.get("source") else 0
     if plain or not debug:

@@ -176,7 +176,7 @@ class Cards(unittest.TestCase):
     def test_kept(self):
         menu = {"ev": "perf", "map": "menu", "gpu": 99.0, "gpu_ui": 0.5, "gfx_est": 13.2}
         text = self.lines(self.SYSTEM, [menu, *self.PERF])
-        self.assertEqual(text, ["2027-01-10_18-00 GTX 1060: scena odniesienia 5.60 ms → MEDIUM 85%, gracz zostawił; "
+        self.assertEqual(text, ["2027-01-10_18-00-00 GTX 1060: scena odniesienia 5.60 ms → MEDIUM 85%, gracz zostawił; "
             "MEDIUM 85%: przewidywane do 13.2, zmierzone mediana 11.5, p95 13.5 (5 próbek)"])
 
     def test_changed(self):
@@ -189,7 +189,7 @@ class Cards(unittest.TestCase):
     def test_not_measured(self):
         card = {k: v for k, v in self.SYSTEM.items() if k != "gfx_ref"}
         rows = [{k: v for k, v in r.items() if k != "gfx_est"} for r in self.PERF]
-        self.assertEqual(self.lines(card, rows), ["2027-01-10_18-00 GTX 1060: MEDIUM 85%, gracz zostawił"])
+        self.assertEqual(self.lines(card, rows), ["2027-01-10_18-00-00 GTX 1060: MEDIUM 85%, gracz zostawił"])
         self.assertEqual(self.lines({"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, self.PERF), [])
 
 

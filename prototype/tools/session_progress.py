@@ -31,7 +31,7 @@ oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
-  --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
+  --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build        tylko buildy zaczynające się od tego tekstu
   --since        tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --difficulty   EASY / NORMAL / HARD
@@ -713,9 +713,6 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    if not any(os.path.isdir(d) for d in args.dir):
-        print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
-        return 1
     rep = report(load(args))
     print_report(rep)
     if args.json:
