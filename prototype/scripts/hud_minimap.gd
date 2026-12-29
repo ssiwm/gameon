@@ -4,6 +4,7 @@ extends Control
 ## na kafel: wypełnienie bryły, jasna krawędź od góry, ciemniejsze boki, kładki jako linia, tło wnętrz); zawał i rozbite ściany
 ## przerysowują ją, gdy zmieni się siatka. Mgła to maska 1 piksel = 1 kafel, odsłaniana wokół każdego gracza. Wrogów tu nie ma
 ## (filarem gry jest słuch). Znaczniki (cel, wyjście, koledzy, powaleni) z dystansem w metrach; spoza okna przyklejają się do krawędzi.
+## Rodzaj znacznika widać po kształcie, nie tylko po kolorze: cel i kolega to romb, wyjście pusty romb, strefa kwadrat, powalony krzyżyk.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const PipeWarm := preload("res://scripts/pipe_warm.gd")
@@ -270,6 +271,9 @@ func _draw_marks() -> void:
 				_mark_layer.draw_arc(s, r + 7.0 * (1.0 - col.a), 0.0, TAU, 16, col, 1.0, true)
 		elif kind == "exit":
 			_mark_layer.draw_polyline(PackedVector2Array([dia[0], dia[1], dia[2], dia[3], dia[0]]), col, 1.2, true)
+		elif kind == "down":                               # krzyżyk jak na ekranie wyniku: czerwony romb wyglądał tak samo jak zdrowy P3
+			_mark_layer.draw_line(s - Vector2(r, r), s + Vector2(r, r), col, 2.0, true)
+			_mark_layer.draw_line(s - Vector2(r, -r), s + Vector2(r, -r), col, 2.0, true)
 		else:
 			_mark_layer.draw_colored_polygon(dia, col)
 		var d := wp - player_pos

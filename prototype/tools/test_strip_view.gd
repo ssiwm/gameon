@@ -409,7 +409,7 @@ func _swap_tags(v: StripView, labels: Control, what: String) -> void:
 			labels.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 			labels.size = size
 			var fr := v.frame(size.x / size.y)
-			labels.present(v, fr, "X", {v.swap_old: [["schodzi", Color.WHITE]], v.swap_new: [["Dobycie −0,08 s", Color.WHITE], ["Promień rozbłysku +40%", Color.WHITE]]})
+			labels.present(v, fr, "X", {v.swap_old: [["schodzi", Color.WHITE]], v.swap_new: [["▲ Dobycie −0,08 s", Color.WHITE], ["▼ Promień rozbłysku +40%", Color.WHITE]]})
 			var list: Array = labels.layout()
 			for n in [v.swap_old, v.swap_new].filter(func(m: String) -> bool: return m != ""):
 				check("%s %dx%d %s: podpis „%s”" % [what, size.x, size.y, lang, n], list.any(func(l: Dictionary) -> bool: return l["id"] == n))
