@@ -17,7 +17,7 @@ Projekt: `prototype/` (Godot **4.7.2**, renderer **Forward+** z fallbackiem Open
    ```
 4. **Nowy plik `.gd` → powstaje `.gd.uid`.** Commituj oba; przy usuwaniu/przenoszeniu skryptu usuń lub przenieś `.uid`. `.godot/` i `build/` są w `.gitignore`.
 5. **Nowe/zmienione zasoby (`.glb`, tekstury 3D, `ui.csv`, audio):** uruchom `godot --headless --path prototype --import`. Dla modeli i tekstur w `art/*3d/` dodatkowo obowiązuje kompresja VRAM: `--import` → `python tools/tex_vram.py` → `--import` (CI sprawdza `tex_vram.py --check`).
-6. **Komendy bez `--headless` otwierają okno i zapisują profil gracza** — uruchamiaj je wyłącznie z tymczasowym `prototype/override.cfg` QA (osobny `custom_user_dir_name`, usuń po pracy; szczegóły w skillu `gameon-qa`).
+6. **Komendy bez `--headless` otwierają okno i zapisują profil gracza** — uruchamiaj je wyłącznie z tymczasowym `prototype/override.cfg` QA (`custom_user_dir_name` inne niż `DeadAir87`, usuń po pracy; szczegóły w skillu `gameon-qa`).
 7. **Buduj węzły w kodzie**, nie ręcznie w `.tscn` (`config_version=5`, 4.6+ nie ma `load_steps` i dodaje unikalne ID — nie „sprzątaj” diffów `.tscn`).
 
 ## GDScript 2 — konwencje projektu i zmiany 4.6/4.7

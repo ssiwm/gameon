@@ -12,6 +12,7 @@ extends SceneTree
 const Weapons := preload("res://scripts/weapons.gd")
 const Motion := preload("res://scripts/weapon_motion.gd")
 const Parts := preload("res://scripts/parts.gd")
+const UserDir := preload("res://scripts/user_dir.gd")
 const CELL := Vector2i(640, 360)
 const KICK_S := 0.033            ## s od strzału — tuż po tylnym położeniu zamka (fp_rig.gd CYCLE_BACK), broń bez łuski
 const CASE_S := 0.013            ## s lotu łuski do kadru `_kick`: już obok okna, a zamek jeszcze z tyłu
@@ -32,8 +33,9 @@ func _initialize() -> void:
 			_keys = a.substr(10).split(",", false)
 		elif a == "--ally":
 			_ally = true
-	if _out == "" or not OS.get_cmdline_user_args().has("--host") or not bool(ProjectSettings.get_setting("application/config/use_custom_user_dir", false)):
-		push_error("shot_range_game: potrzebne --host --out=KATALOG i override.cfg QA (config/use_custom_user_dir=true)")
+	if _out == "" or not OS.get_cmdline_user_args().has("--host") or UserDir.is_home():
+		push_error("shot_range_game: potrzebne --host --out=KATALOG i override.cfg QA (własny config/custom_user_dir_name, nie „%s”)" % UserDir.NAME)
+		root.get_node("Characters").set("persist", false)      # autoloady wstają dopiero po tej funkcji: odmowa zrobiłaby pierwszy start na prawdziwym profilu
 		quit(1)
 		return
 	DirAccess.make_dir_recursive_absolute(_out)
