@@ -745,7 +745,7 @@ Twarde progi, żeby nie palić miesięcy pracy na „a może się uda".
 ### 16.6 Roadmapa (post gate)
 | Etap | Warunek | Zawartość |
 |------|------|-----------|
-| **EA launch** | Gate 0 | Strefa I, Endless, AI towarzysz, Kryjówka z warsztatem (§16.0a) |
+| **EA launch** | Gate 0, najwcześniej po Next Fest (21.06.2027) | Strefa I, Endless, AI towarzysz, Kryjówka z warsztatem (§16.0a) |
 | Update 1 | Gate 1 ✓ | Strefa II + Przesterowanie loadouty + Koszmar Tygodnia |
 | Update 2 | sprzedaż ≥12k | Strefa III + drugi typ stalkera |
 | Update 3 | sprzedaż ≥20k | Strefy IV–VI + finał + 3 zakończenia |
@@ -773,7 +773,8 @@ Pierwotny GDD ustawiał $12.99 na podstawie „$10–20 daje 1,9x lift". To był
 1. **Steam page od dnia 1** (devlogi, GIFy) — cel: 3k wishlist przed gameplay reveal.
 2. **Klipy „scream moments"** — TikTok/Shorts/Reels; hasło: „gra, która słyszy twój krzyk".
 3. **Klucze dla streamerów horror co-op** (największa dźwignia) — dzień premiery EA.
-4. **Demo na Steam Next Fest** — 2 festiwale przed EA.
+4. **Demo na Steam Next Fest: 14–21 czerwca 2027** (decyzja 2026-12-28) — jeden festiwal, bo gra może wystąpić tylko raz; zapisy z publiczną
+   stroną sklepu do 25 kwietnia 2027, EA po festiwalu. Terminy i punkt odwrotu: `prototype/STEAM_RELEASE.md`, „Kalendarz”.
 5. **Discord + playtesty** — zamknięte bety co 2 miesiące (zbieranie feedbacku o VAD).
 6. **Press kit** — polski i angielski; festiwale (Pixel Heaven, Game Arena).
 
