@@ -190,8 +190,8 @@ var _trail := PackedFloat32Array()   ## x osi ścieżki co `TRAIL_DZ` m wzdłuż
 var _hills := FastNoiseLite.new()
 var _humps := FastNoiseLite.new()
 var _plan_task := -1                 ## siatka terenu i rozmieszczenie drzew i roślin liczą się w wątku (`_plan`, ok. 0,5 s)
-var _full_pines := true              ## sosny z pełnym igliwiem (40–45 tys. trójkątów, przed LOD): od jakości MEDIUM
-var _shadows := true                 ## cienie księżyca: od jakości MEDIUM (LOW: ok. −1 ms GPU, promienie w mgle słabsze)
+var _full_pines := true              ## sosny z pełnym igliwiem (40–45 tys. trójkątów, przed LOD): od jakości MEDIUM (menu_stage.gd `full_forest`)
+var _shadows := true                 ## cienie księżyca: razem z nimi (bez cieni ok. −1 ms GPU, promienie w mgle słabsze)
 var _queue: Array = []               ## [model, cień, [[miejsce, wysokość, obrót, odcień]…]] — paczki do postawienia, z wątku
 var _ground_arrays: Array = []
 var _patches: Image                  ## szum kęp mchu, błota i kałuż (`GROUND_SHADER.noise`), też z wątku
@@ -212,10 +212,10 @@ var _users := 0
 var shown := false                   ## scena gotowa do pokazania (po `ready_to_show`)
 var frozen := false                  ## czas stoi (zrzut tła zastępczego `tools/menu_forest_shot.gd`)
 
-## Wspólna kopia sceny (menu główne i lobby pokazują ten sam las). Pierwsze wywołanie zaczyna wczytywanie modeli.
-static func shared(tree: SceneTree) -> SubViewport:
+## Wspólna kopia sceny (menu główne i lobby pokazują ten sam las). Pierwsze wywołanie zaczyna wczytywanie modeli. `full` — z pełnymi sosnami i cieniami.
+static func shared(tree: SceneTree, full: bool) -> SubViewport:
 	if _shared == null or not is_instance_valid(_shared):
-		_shared = (load("res://scripts/menu_forest.gd") as GDScript).new()
+		_shared = (load("res://scripts/menu_forest.gd") as GDScript).new(full)
 		tree.root.add_child.call_deferred(_shared)
 	return _shared
 
@@ -228,7 +228,7 @@ static func supported() -> bool:
 static func pending() -> bool:
 	return supported() and not (is_instance_valid(_shared) and (_shared.shown or _shared._stage >= BUILT and _shared._users == 0))
 
-func _init() -> void:
+func _init(full := int(Settings.quality_idx) > 0) -> void:
 	own_world_3d = true
 	transparent_bg = false
 	msaa_3d = Viewport.MSAA_DISABLED
@@ -238,8 +238,8 @@ func _init() -> void:
 	_rng.seed = SEED
 	_plant_rng.seed = SEED * 10
 	_setup_terrain()
-	_full_pines = int(Settings.quality_idx) > 0
-	_shadows = _full_pines
+	_full_pines = full
+	_shadows = full
 	_plan_task = WorkerThreadPool.add_task(_plan, false, "menu: teren i rozmieszczenie lasu")
 	var files: Array = [KIT]
 	for n in TREES + YOUNG + (NEAR_PINES if _full_pines else []) + GRASS + NETTLE + SHRUB + LITTER:

@@ -11,6 +11,9 @@ extends Control
 ## i muzyka idą dalej. Klatka, w której powstaje scena główna, trwa ok. 1–2 s, dlatego tytuł przybiera wygląd z menu już przed nią: w tym czasie
 ## stoi gotowy obraz, a nie impuls w pół drogi. Potem dochodzi reszta menu.
 ##
+## Przy pierwszym uruchomieniu gra mierzy tu też kartę graficzną i dobiera do niej ustawienia (gpu_probe.gd): las pod menu i kolejka shaderów powstają
+## już pod wybraną jakość.
+##
 ## Uruchomienie ze źródeł, narzędzia i testy idą prosto do `main.tscn`; ten ekran ze źródeł: `godot --path prototype res://scenes/boot.tscn`.
 ## Skrypt ma zostać lekki: wszystko, co wczyta przez `preload`, opóźnia pierwszy obraz (`tools/test_boot_scene.gd`).
 
@@ -18,6 +21,7 @@ const Backdrop := preload("res://scripts/menu_backdrop.gd")
 const Title := preload("res://scripts/menu_title.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const SessionLog := preload("res://scripts/session_log.gd")
+const GpuProbe := preload("res://scripts/gpu_probe.gd")
 const BgWork := preload("res://scripts/bg_work.gd")
 const MAIN := "res://scenes/main.tscn"
 
@@ -27,8 +31,11 @@ static var threaded := DisplayServer.get_name() != "headless"
 var _scene: Backdrop
 var _root: Control                   ## treść w jednostkach makiety, jak w main_menu.gd
 var _title: Title
+var _probe: GpuProbe = null          ## pomiar karty, tylko przy pierwszym uruchomieniu
 
 func _ready() -> void:
+	if not OS.get_cmdline_user_args().is_empty():
+		load("res://scripts/dev/dev_gpu.gd").apply()           # zanim wątek zacznie czytać skrypty: potem `load` stoi tu, aż skończy
 	if not threaded or BgWork.request(MAIN) != OK:
 		set_process(false)
 		get_tree().change_scene_to_file.call_deferred(MAIN)
@@ -44,6 +51,11 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_fit)
 	_fit()
 	Audio.music_set_menu(true)
+	if Settings.first_run and GpuProbe.works():
+		Settings.gfx_wait = true
+		_probe = GpuProbe.new()
+		_probe.measured.connect(Settings.fit_graphics)
+		add_child(_probe)
 
 func _fit() -> void:
 	var vp := get_viewport_rect().size
@@ -55,7 +67,7 @@ func _process(_delta: float) -> void:
 	if Engine.get_frames_drawn() > 0:
 		SessionLog.mark("boot_s")
 	var state := BgWork.status(MAIN)
-	if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	if state == ResourceLoader.THREAD_LOAD_IN_PROGRESS or _probe != null and _probe.holds():
 		return
 	if _title.tuning:
 		_title.tuning = false                                  # scena główna wchodzi klatkę później

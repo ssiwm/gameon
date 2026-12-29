@@ -30,6 +30,7 @@ const ALLOW := {
 		"res://scripts/atmos3d.gd": "SSAO wszędzie, SSIL na HIGH — wygląd świata, koszt zmierzony",
 		"res://scripts/menu_forest.gd": "tło menu: odbicia na mokrej ścieżce i SSAO",
 		"res://scripts/range3d/range_view.gd": "SSAO w tunelu strzelnicy",
+		"res://scripts/gpu_probe.gd": "scena odniesienia karty: koszt jak w misji; pierwsze wczytanie 1.1 na nowym komputerze 43 s i 485 potoków, bez niej 46 s i 477",
 	},
 	"MSAA widoku świata": {
 		"res://project.godot": "domyślne MSAA okna, 2X jak świat",
@@ -41,6 +42,7 @@ const ALLOW := {
 		"res://scripts/weapon_inspect.gd": "oględziny broni 4X",
 		"res://scripts/range3d/range_view.gd": "strzelnica FPP 4X: przyrządy celownicze z bliska",
 		"res://scripts/dev/dev_perf.gd": "pomiar kosztu GPU (`--perf`), tylko dev",
+		"res://scripts/gpu_probe.gd": "scena odniesienia karty 2X jak świat (wczytywanie 1.1 jak wyżej)",
 	},
 }
 const WORLD_MSAA := ["_vp_bg", "_vp_fg"]     ## viewporty widoku świata (view3d.gd): różne MSAA = dwa zestawy potoków całej mapy
