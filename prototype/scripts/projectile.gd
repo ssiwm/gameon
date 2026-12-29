@@ -57,6 +57,7 @@ var weapon := 0
 var ammo := 0                        ## typ naboju (ammo.gd) — ta sama kula u serwera i klientów
 var build := 0                       ## części strzelca i typ naboju (Weapons.build_of)
 var shooter_id := 1
+var shot := 0                        ## serwer: numer strzału do celności w dzienniku (SessionLog.note_shot), wspólny dla całego śrutu; 0 — nie liczymy
 var authoritative := true
 var direction := Vector2.RIGHT
 var origin := Vector2.ZERO          ## punkt wylotu (smuga nie sięga za lufę)
@@ -404,6 +405,7 @@ func _hit_target(node: Node, p: Vector2, at_dist: float, seen := -1.0) -> Dictio
 	var info := Combat.make_info(weapon, dmg, p, direction, shooter_id, "bullet", build)
 	if seen >= 0.0:
 		info["seen"] = seen
+	info["shot"] = shot
 	var res := Combat.apply(node, info)
 	Combat.report(info, res)
 	return res
@@ -669,7 +671,7 @@ func _detonate(at: Vector2, normal: Vector2) -> void:
 	if authoritative:
 		# środek wybuchu 2 px przed powierzchnią: linia wzroku do celów (combat.gd `blast_reaches`) nie zaczyna się w murze
 		var c := at + (normal.normalized() * 2.0 if normal.length() > 0.1 else Vector2.ZERO)
-		Combat.explode(get_tree(), c, float(_def.blast_radius), float(_def.blast_damage), shooter_id, weapon)
+		Combat.explode(get_tree(), c, float(_def.blast_radius), float(_def.blast_damage), shooter_id, weapon, false, false, "", shot)
 		if int(_def.cluster) > 0:
 			_scatter_cluster(at)
 	_finish(at)
@@ -681,11 +683,12 @@ func _scatter_cluster(at: Vector2) -> void:
 	var dmg := float(_def.blast_damage) * CLUSTER_DAMAGE
 	var sid := shooter_id
 	var w := weapon
+	var nr := shot
 	for i in int(_def.cluster):
 		var side := -1.0 if i % 2 == 0 else 1.0
 		var pos := at + Vector2(side * (CLUSTER_SPREAD + 10.0 * float(i / 2)), -6.0)
 		tree.create_timer(0.12 * float(i + 1)).timeout.connect(func() -> void:
-			Combat.explode(tree, pos, r, dmg, sid, w, true))
+			Combat.explode(tree, pos, r, dmg, sid, w, true, false, "", nr))
 
 ## Bełt zostaje w świecie jako skrzynka z 1 nabojem (GDD §6.1: „bełt do odzysku”) — raz, tam, gdzie się zatrzymał. Do 1.7.877 bełt
 ## przebijający wroga (część „Barbed tether”, przebicie +1) zostawiał znajdźkę w nim i drugą przy ścianie / na końcu zasięgu.

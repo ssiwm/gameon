@@ -62,6 +62,7 @@ func _enter_tree() -> void:
 func _reset_autoloads() -> void:
 	for a: Node in [NoiseMgr, Director, LagComp, Msg, Difficulty, Arsenal, Scrap]:
 		a.call("reset_session")
+	SessionLog.reset_session()                     # nie autoload, ale jego liczniki też są statyczne
 
 func _ready() -> void:
 	SessionLog.mark("main_s")                      # skrypty sceny głównej wczytane (zdarzenie `boot`, START_FLOW_PLAN.md E3)

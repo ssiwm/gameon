@@ -12,6 +12,13 @@ pierwszy build z pakietem P0). Dla każdej grupy liczy to, co FUN_PLAN.md §1 zm
   broń       udział największej broni w zabójstwach, skrzynie mocy (`power`) na próbę
   nagrody    cichy cel (`mission_end.silent`) wg mapy, sejfy (`strongbox`) na próbę, suma ucieczek / wabików / podniesień z `players`
 
+Pod obiema grupami jest jedna sekcja z wszystkich wczytanych prób:
+  celność    mysz, pad i klawisze (`mission_end.players[].aim`, `down.aim`) na gracza i razem: strzały, celność, trafienia w słaby punkt, zabójstwa
+             na minutę walki, upadki; to samo dla broni użytych i myszą, i padem oraz pad wobec myszy na tych samych broniach. Miary dopiero od
+             AIM_MIN_SHOTS strzałów. Gracz to „plik P<n>”, bo dziennik nie zna osób; gdy jest ich więcej niż AIM_ROWS, tabela pokazuje
+             tylko dzienniki, w których ktoś celował padem (`--since` zawęża ją do playtestu, `--json` ma wszystkich). Co jest strzałem,
+             trafieniem i walką — nagłówek session_log.gd; jak porównać pada z myszą — PLAYTEST.md
+
 Pola P0 są w dzienniku od 1.7.401, P1 od 1.7.402, P2 od 1.7.403 — starsze próby dają tylko część raportu (puste pola = brak danych).
 
 GATE0_PLAN.md E0 (od 1.7.812):
@@ -477,6 +484,60 @@ def coop_sessions(sessions):
     return {"coop": coop, "four": four}
 
 
+AIM_MODES = {"mouse": "mysz", "pad": "pad", "keys": "klawisze"}      # session_log.gd AIMS
+AIM_ALL = "razem"
+AIM_MIN_SHOTS = 100                                       # przy tylu strzałach i celności 40% sam przypadek daje ok. ±10 punktów procentowych
+AIM_MIN_HITS = 20                                         # udział słabych punktów liczy się z trafień, nie ze strzałów
+AIM_ROWS = 20                                             # tylu graczy w tabeli; cały katalog autora to kilkudziesięciu na miesiąc, prawie zawsze z myszą
+
+
+def aim_row(c):
+    """Liczniki jednego sposobu celowania → miary; poniżej AIM_MIN_SHOTS strzałów miar nie ma (None), zostają same liczby."""
+    enough = c["shots"] >= AIM_MIN_SHOTS
+    return {"shots": c["shots"], "fight_min": round(c["s"] / 60.0, 1),
+            "accuracy": rate(c["hits"], c["shots"]) if enough else None, "weak_share": rate(c["weak"], c["hits"]) if enough and c["hits"] >= AIM_MIN_HITS else None,
+            "kills_per_min": rate(c["kills"], c["s"] / 60.0) if enough else None}
+
+
+def aim_same(rows):
+    """Pad wobec myszy na tych samych broniach (1 = tak samo): trafienia i zabójstwa pada podzielone przez to, ile dałaby mysz tą samą liczbą
+    strzałów i sekund walki z każdej broni, więc inny zestaw broni nie zmienia wyniku. Liczą się bronie z AIM_MIN_SHOTS strzałami na obu."""
+    used, got, want = set(), Counter(), Counter()
+    for gun, by in rows:
+        m, p = by["mouse"], by["pad"]
+        if min(m["shots"], p["shots"]) < AIM_MIN_SHOTS:
+            continue
+        used.add(gun)
+        got.update(hits=p["hits"], kills=p["kills"])
+        want.update(hits=p["shots"] * m["hits"] / m["shots"], kills=p["s"] * m["kills"] / (m["s"] or 1.0))
+    return {"guns": sorted(used), "accuracy": rate(got["hits"], want["hits"]), "kills_per_min": rate(got["kills"], want["kills"])}
+
+
+def aim_report(sessions):
+    """Celność ludzi wg sposobu celowania: {gracz albo „razem”: {modes, guns, pad_vs_mouse}}; pusta, gdy dzienniki nie mają tych pól."""
+    sums = defaultdict(lambda: defaultdict(lambda: defaultdict(Counter)))                      # gracz → broń ("" — wszystkie) → sposób → liczniki
+    for s in sessions:
+        for a in s["attempts"]:
+            rows = [(e.get("who"), "", e["aim"], {"downs": 1}) for e in a["events"] if e.get("ev") == "down" and e.get("aim")]
+            for p in (a["end"].get("players") or {}).values():
+                for mode, m in (p.get("aim") or {}).items():
+                    for gun, c in {"": m, **m.get("guns", {})}.items():
+                        rows.append((p.get("name"), gun, mode, {k: v for k, v in c.items() if k != "guns"}))
+            for who, gun, mode, c in rows:
+                for name in ("%s %s" % (os.path.splitext(s["file"])[0], who), AIM_ALL):
+                    sums[name][gun][mode].update(c)
+    out = {}
+    for name, guns in sums.items():
+        total = guns.pop("")
+        out[name] = {"modes": {m: {**aim_row(total[m]), "downs": total[m]["downs"]} for m in AIM_MODES if m in total}}
+        out[name]["guns"] = {g: {m: aim_row(by[m]) for m in AIM_MODES if m in by} for g, by in sorted(guns.items())}
+        out[name]["pad_vs_mouse"] = aim_same(guns.items())
+    if out:
+        # razem: pad każdego gracza tylko wobec jego własnej myszy; z sumy strzałów wychodziłaby różnica między ludźmi, nie między padem a myszą
+        out[AIM_ALL]["pad_vs_mouse"] = aim_same([row for name, guns in sums.items() if name != AIM_ALL for row in guns.items()])
+    return out
+
+
 def pct(v):
     return None if v is None else "%d%%" % round(100 * v)
 
@@ -557,6 +618,46 @@ def print_report(rep):
               % (rw["silent_kept"], rw["strongboxes"], rw["strongboxes_per_attempt"], rw["players"]))
 
 
+def print_aim(rep):
+    print("\n== Celność: mysz i pad (tylko ludzie; miary od %d strzałów)" % AIM_MIN_SHOTS)
+    if not rep:
+        print("   brak danych: te dzienniki nie zapisują jeszcze, czym gracz celuje")
+        return
+
+    def row(name, mode, r):
+        few = r["accuracy"] is None
+        shown = "za mało strzałów" if few else "%8s %12s %15s" % (pct(r["accuracy"]), "—" if r["weak_share"] is None else pct(r["weak_share"]), r["kills_per_min"])
+        print("   %-24s %-9s %8d %37s %12s %8s" % (name, AIM_MODES[mode], r["shots"], shown, r["fight_min"], r.get("downs", "")))
+
+    print("   %-24s %-9s %8s %8s %12s %15s %12s %8s" % ("gracz", "czym", "strzały", "celność", "słaby punkt", "zabójstwa/min", "walka (min)", "upadki"))
+    names = sorted(n for n in rep if n != AIM_ALL)
+    if len(names) > AIM_ROWS:
+        pads = {n.rsplit(" ", 1)[0] for n in names if "pad" in rep[n]["modes"]}
+        names = [n for n in names if n.rsplit(" ", 1)[0] in pads]
+    names.append(AIM_ALL)
+    for name in names:
+        for mode, r in rep[name]["modes"].items():
+            row(name, mode, r)
+    if len(names) < len(rep):
+        print("   Tylko w „razem”: gracze z dzienników, w których nikt nie celował padem (%d)." % (len(rep) - len(names)))
+    both = {g: by for g, by in rep[AIM_ALL]["guns"].items() if "mouse" in by and "pad" in by}
+    if not both:
+        print("   Nie ma czego porównać: żadna broń nie strzelała i myszą, i padem.")
+        return
+    print("   Broń użyta i myszą, i padem (wszyscy razem):")
+    for gun, by in both.items():
+        row(gun, "mouse", by["mouse"])
+        row(gun, "pad", by["pad"])
+    print("   Pad wobec myszy na tych samych broniach, każdy wobec siebie (100% = tak samo):")
+    for name in names:
+        if "mouse" in rep[name]["modes"] and "pad" in rep[name]["modes"]:
+            v = rep[name]["pad_vs_mouse"]
+            said = "celność %s, zabójstwa na minutę walki %s (%s)" % (pct(v["accuracy"]) or "—", pct(v["kills_per_min"]) or "—", ", ".join(v["guns"]))
+            if not v["guns"]:
+                said = "nikt nie oddał obiema metodami po %d strzałów z tej samej broni" % AIM_MIN_SHOTS if name == AIM_ALL else "za mało strzałów z tej samej broni"
+            print("   %-24s %s" % (name, said))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     session_dirs.add_dir(ap)
@@ -580,6 +681,8 @@ def main(argv=None):
     split = ver(args.split)
     rep = report(sessions, split)
     print_report(rep)
+    rep["aim"] = aim_report(sessions)
+    print_aim(rep["aim"])
     after = [a for s in sessions for a in s["attempts"] if ver(a["start"].get("build", "")) >= split]
     if args.by_map:
         rep["by_map"] = by_map(after)

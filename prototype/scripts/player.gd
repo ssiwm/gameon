@@ -3484,6 +3484,14 @@ static func pick_aim(cur: Vector2, stick: Vector2, keys: Vector2, mouse: bool, t
 		return [Vector2.from_angle(snappedf(keys.angle(), TAU / 8.0)), false]
 	return [cur, false]
 
+## Czym właściciel teraz celuje (SessionLog.AIM_*), do celności w dzienniku. Pad to także strzał bez wychylonego drążka: celuje wtedy kierunek ruchu.
+func aim_mode() -> int:
+	if aim_by_mouse:
+		return SessionLog.AIM_MOUSE
+	if Actions.pad_mode or Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down") != Vector2.ZERO:
+		return SessionLog.AIM_PAD
+	return SessionLog.AIM_KEYS
+
 ## Tryb celowania po zdarzeniu wejścia: ruch myszy albo jej przycisk włącza tryb myszy, spust z klawiatury i pad go wyłączają
 ## (gracz klawiaturowy strzela klawiszem, myszowy — przyciskiem myszy, więc spust rozstrzyga, kto celuje).
 static func aim_mode_after(mouse: bool, event: InputEvent) -> bool:

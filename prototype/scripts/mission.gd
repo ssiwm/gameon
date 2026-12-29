@@ -727,10 +727,13 @@ func _log_down(p: Node2D) -> void:
 	if not p.is_bot:
 		mark("down", p)
 	var w := int(p.weapon)
-	SessionLog.event("down", {"who": "P%d" % int(p.display_id), "bot": bool(p.is_bot),
+	var row := {"who": "P%d" % int(p.display_id), "bot": bool(p.is_bot),
 		"source": String(p.last_hit_source) if String(p.last_hit_source) != "" else "unknown", "noise": roundi(NoiseMgr.level),
 		"weapon": String(Weapons.base_def(w).key) if Weapons.is_valid(w) else "", "pos": SessionLog.xy(p.global_position),
-		"phase": SessionLog.PHASES[phase]})
+		"phase": SessionLog.PHASES[phase]}
+	if int(p.weapons.srv_aim) >= 0:
+		row["aim"] = SessionLog.AIMS[p.weapons.srv_aim]
+	SessionLog.event("down", row)
 
 ## Wstał po wykrwawieniu (odrodzony na starcie z jednym sercem), a nie podniesiony na miejscu.
 func _bled_out(p: Node2D) -> bool:

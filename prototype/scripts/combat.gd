@@ -16,6 +16,7 @@ extends RefCounted
 ##   pull     linka (ulepszenie SINEW-6): px/s, z jaką trafiony wróg leci ku strzelcowi
 ##   execute  ułamek HP, poniżej którego cios białą bronią zabija na miejscu (ulepszenie maczety)
 ##   seen     chwila (zegar LagComp), w której strzelec-klient widział cel; tylko trafienie z kompensacją opóźnienia, na żywo klucza nie ma
+##   shot     numer strzału do celności w dzienniku (SessionLog.note_shot); brak albo 0 — to nie strzał (cios, mina, ogień)
 
 const Layers := preload("res://scripts/layers.gd")
 const EnemyDefs := preload("res://scripts/enemy_defs.gd")
@@ -49,10 +50,12 @@ static func apply(target: Node, info: Dictionary) -> Dictionary:
 	# trafienie w głowę: punkt trafienia w górnej części sylwetki (tylko pociski i cięcia)
 	var cm: float = info.get("crit_mult", 1.0)
 	var t: String = info.get("type", "bullet")
-	if cm > 1.0 and (t == "bullet" or t == "rail") and target.has_method("head_y"):
-		if (info["pos"] as Vector2).y <= float(target.call("head_y")) and (not target.has_method("head_at") or bool(target.call("head_at", info["pos"]))):
-			info["amount"] = float(info["amount"]) * cm
-			info["crit"] = true
+	var nr := int(info.get("shot", 0))
+	var aimed := t == "bullet" or t == "rail" or (t == "beam" and nr > 0)
+	var head := aimed and (cm > 1.0 or nr > 0) and _in_head(target, info["pos"])        # dziennik liczy głowy także broniom bez mnożnika
+	if head and cm > 1.0 and t != "beam":
+		info["amount"] = float(info["amount"]) * cm
+		info["crit"] = true
 	if target.has_method("take_hit"):
 		var r: Variant = target.call("take_hit", info)
 		if r is Dictionary:
@@ -72,8 +75,16 @@ static func apply(target: Node, info: Dictionary) -> Dictionary:
 		# historia broni (GUNSMITH_PLAN §7.4): boss = 2, elita = 1 — nacięcie na kolbie broni strzelca
 		res["rank"] = 2 if target.is_in_group("boss") else (1 if EnemyDefs.is_elite(String(target.get("kind")) if target.get("kind") != null else "") else 0)
 	if bool(res["hit"]):
-		SessionLog.note_damage(int(info.get("shooter", -1)), source_key(info), float(res["dealt"]), bool(res["killed"]))
+		var shooter := int(info.get("shooter", -1))
+		var key := source_key(info)
+		SessionLog.note_damage(shooter, key, float(res["dealt"]), bool(res["killed"]))
+		if nr > 0 and target.is_in_group("enemies") and not target.is_in_group("props"):        # skrzynie i beczki też są w „enemies”
+			SessionLog.note_shot_hit(nr, shooter, key, head or (aimed and bool(info.get("soft", false))), float(res["dealt"]), bool(res["killed"]))
 	return res
+
+static func _in_head(target: Node, at: Vector2) -> bool:
+	return target.has_method("head_y") and at.y <= float(target.call("head_y")) \
+		and (not target.has_method("head_at") or bool(target.call("head_at", at)))
 
 ## Klucz źródła obrażeń do dziennika sesji i statystyk elit: `src` (granat ręczny „frag”), inaczej klucz broni, inaczej „other”.
 static func source_key(info: Dictionary) -> String:
@@ -289,8 +300,9 @@ static func in_cone(tree: SceneTree, space: PhysicsDirectSpaceState2D, origin: V
 ## ale wybuch tak — filar 3). Hałas = N_GRENADE, więc granat jest też wabikiem.
 ## Ściana (warstwa świata) zasłania przed wybuchem wrogów i graczy — jak przed ciosem i płomieniem (`in_cone`);
 ## zamurowane przejścia (`breakables`) są same przeszkodą i obrywają bez sprawdzania linii.
+## `shot` — numer strzału, z którego jest wybuch (granat z broni; granat ręczny, mina i ładunek: 0).
 static func explode(tree: SceneTree, pos: Vector2, radius: float, damage: float, shooter: int, w: int,
-		silent_for_noise := false, demolition := false, src := "") -> void:
+		silent_for_noise := false, demolition := false, src := "", shot := 0) -> void:
 	if not NoiseMgr.is_server():
 		return
 	if not silent_for_noise:
@@ -316,6 +328,7 @@ static func explode(tree: SceneTree, pos: Vector2, radius: float, damage: float,
 		var info := make_info(w, damage * f, c, away, shooter, "blast")
 		if src != "":
 			info["src"] = src                                     # źródło w dzienniku: granat ręczny pożycza odrzut WRATH-4, nie jego statystyki
+		info["shot"] = shot
 		info["knock"] = d.knock * f
 		info["stun"] = d.stun * f
 		info["heavy"] = true

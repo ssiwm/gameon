@@ -81,6 +81,8 @@ bash prototype/tools/test_export_build.sh  # eksport i paczki ZIP bez prawdziweg
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
 godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
 godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
+godot --headless --path prototype -s tools/test_aim_log.gd -- --host --mission=z1_m1 --port=24961  # celność myszy i pada w dzienniku (`session_log.gd` `note_shot`): strzał, nie trafienie, bot, restart; klienta uruchamia sam
+python prototype/tools/test_fun_aim.py  # sekcja „Celność: mysz i pad” (`fun_report.py`): miary, próg strzałów, te same bronie, stare dzienniki
 godot --headless --path prototype -s tools/test_audio_loops.gd  # pętle dźwięku na całej długości i bez QOA…
 godot --headless --path prototype -s tools/test_aim_points.gd  # wylot pocisku
 godot --headless --path prototype -s tools/bake_model_data.gd [-- --only=wolek,male_scav_player] [--check]  # dane skóry modeli wrogów, zwłok i graczy do plików `*_data.res` obok GLB (model_data.gd); po każdej przebudowie GLB postaci, wroga albo klipu
