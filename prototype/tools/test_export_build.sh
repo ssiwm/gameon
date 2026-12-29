@@ -5,7 +5,8 @@
 # 2. --debug i --allow-synth w dowolnej kolejności, osobny folder; --both: jeden import i jeden spis shaderów, project.godot jak przed eksportem.
 # 3. Nieznany argument: kod 2 i podpowiedź, bez uruchamiania czegokolwiek.
 # 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą.
-# 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; nieudanego eksportu nie da się spakować.
+# 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; ten sam commit ma zawsze ten sam numer;
+#    nieudanego eksportu nie da się spakować.
 set -u
 cd "$(dirname "$0")/.."
 BOX="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/dead_air_export.XXXXXX")" && pwd)"          # /c/…, nie C:/…: dwukropek rozciąłby PATH
@@ -41,7 +42,7 @@ export PATH="$BOX/bin:$PATH" GODOT_LOG="$BOX/godot.log"
 cd "$BOX/repo/game" || exit 1
 commit() { git -c user.name=test -c user.email=test@localhost -c commit.gpgsign=false commit -q "$@"; }
 git init -q .. && git config core.autocrlf false && echo a >scripts/a.gd && git add -A . && commit -m A
-A="$(git rev-parse --short HEAD)"
+A="$(git rev-parse HEAD | cut -c1-9)"
 VER="$(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)"
 
 run() { rm -rf ../build "$GODOT_LOG"; bash tools/export_build.sh "$@" >"$BOX/out.txt" 2>&1; }          # eksport od zera, polecenia w GODOT_LOG
@@ -92,8 +93,11 @@ game; code=$?
 same "… i bez paczki ze starym numerem" "$code $(ls ../build | grep zip)" "1 "
 
 run --allow-synth
+git config core.abbrev 12; bash tools/export_build.sh --debug --allow-synth >/dev/null 2>&1; git config --unset core.abbrev
+same "debug dorobiona później z tego samego commita: ten sam numer, choć git skraca już inaczej" "$(cat ../build/windows-debug.version)" "$(cat ../build/windows.version)"
+rm -rf ../build/windows-debug*
 mv ../build ../build_a; echo b >scripts/a.gd; commit -am B
-B="$(git rev-parse --short HEAD)"
+B="$(git rev-parse HEAD | cut -c1-9)"
 run --debug --allow-synth; mv ../build_a/windows* ../build/
 game --both || fail "package_build.sh --both: $(cat "$BOX/out.txt")"
 same "dwie paczki, każda z numerem swojego eksportu" "$(ls ../build | grep zip)" "$(printf '%s\n' "dead-air-87_$VER+${A}_windows.zip" "dead-air-87_$VER+${B}_windows-debug.zip" | sort)"

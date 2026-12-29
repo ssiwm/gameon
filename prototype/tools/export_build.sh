@@ -34,7 +34,9 @@ if [ "$n" -eq 0 ] && [ "$ALLOW_SYNTH" -eq 0 ]; then
 fi
 echo "Dźwięk: $n plików z nagrań"
 
-stamp=$(git rev-parse --short HEAD)
+# stała długość skrótu, ta sama co w session_log.gd: samo --short rośnie razem z repozytorium, więc paczka debug dorobiona później z tego samego
+# commita miałaby inny numer niż rozdana zwykła i gra odrzuciłaby połączenie
+stamp=$(git rev-parse --short=9 HEAD)
 git diff --quiet HEAD -- scripts scenes project.godot || stamp="$stamp-dirty"
 echo "$stamp" > build_stamp.txt
 VERSION="$(grep -m1 '^config/version=' project.godot | cut -d'"' -f2)+$stamp"

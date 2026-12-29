@@ -13,7 +13,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Paczka debug w zapasie: dopisz `--both` w obu poleceniach (`tools/export_build.sh Windows --both`, `tools/package_build.sh Windows --both`),
       a obok zwykłej powstanie druga, z „debug” w nazwie. Testerzy grają na zwykłej. Debug daj temu, komu gra sama się wyłącza: zwykła po błędzie
       skryptu potrafi zniknąć bez słowa, a debug zapisuje w dzienniku plik i wiersz błędu i zwykle gra dalej. Ma ten sam numer i wspólne zapisy,
-      więc ta osoba może grać dalej z resztą. **Płynność i „10 sesji czteroosobowych bez awarii” (GDD §16.5) liczą się tylko na zwykłej**: debug ma
+      więc ta osoba może grać dalej z resztą. Robisz ją dopiero na prośbę? Eksportuj z tego samego commita co rozdaną paczkę (skrót jest w jej
+      numerze), inaczej gra odrzuci połączenie. **Płynność i „10 sesji czteroosobowych bez awarii” (GDD §16.5) liczą się tylko na zwykłej**: debug ma
       wolniejsze skrypty i nie wyłącza się tam, gdzie zwykła by padła. Sesja, w której choć jedna osoba gra na debug, do tej dziesiątki nie wchodzi.
 - [ ] Uruchom eksport: menu → host → cała misja → ekran wyniku → [ENTER] → druga misja. Zero błędów w konsoli.
 - [ ] Włącz nagrywanie ekranu **z dźwiękiem i mikrofonem** (OBS). Reakcje graczy są ważniejsze od ich opinii.

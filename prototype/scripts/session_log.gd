@@ -217,14 +217,14 @@ static func recording() -> bool:
 	return active() and _in_mission
 
 ## Wersja buildu: `config/version` z project.godot + skrót commita. Eksport dostaje skrót z pliku `build_stamp.txt`
-## (tools/export_build.sh), gra uruchomiona ze źródeł pyta gita. Ta sama wartość jest w stopce menu głównego.
+## (tools/export_build.sh, ta sama długość), gra uruchomiona ze źródeł pyta gita. Ta sama wartość jest w stopce menu głównego.
 static func build() -> String:
 	if _build == "":
 		var stamp := ""
 		if OS.has_feature("editor"):
 			# ze źródeł zawsze git: build_stamp.txt zostaje w drzewie po eksporcie i przypinał stary commit (1.7.435)
 			var out: Array = []
-			if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short", "HEAD"], out) == 0 and not out.is_empty():
+			if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "--short=9", "HEAD"], out) == 0 and not out.is_empty():
 				stamp = String(out[0]).strip_edges()
 		elif FileAccess.file_exists("res://build_stamp.txt"):
 			stamp = FileAccess.get_file_as_string("res://build_stamp.txt").strip_edges()

@@ -613,6 +613,8 @@ func _real_game() -> void:
 	_check("gra zgłasza awarię poprzedniego uruchomienia w nowym dzienniku", crash.size() == 1 and crash[0]["build"] == "old" and crash[0]["phase"] == "EXTRACT", str(crash))
 	var system := _file_rows(dir + "/" + logs[0], "system") if logs.size() == 1 else []
 	_check("wiersz system: gra debug, ze źródeł", system.size() == 1 and system[0].get("debug") == true and system[0].get("source") == true, str(system))
+	var number := str(system[0].get("build")) if system.size() == 1 else ""
+	_check("skrót commita ma tyle znaków co w paczce (export_build.sh)", not number.contains("+") or number.get_slice("+", 1).length() == 9, number)
 	var left := _list(dir).filter(func(f: String) -> bool: return f.begins_with("run_"))
 	_check("czyste wyjście z gry nie zostawia znacznika", code == 0 and logs.size() == 1 and left.is_empty(), "kod %d, %s" % [code, str(_list(dir))])
 	if code != 0 or logs.size() != 1:
