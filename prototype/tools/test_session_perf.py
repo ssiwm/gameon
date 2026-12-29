@@ -14,14 +14,14 @@ import session_perf as sp
 HP = "Invalid access to property or key 'hp' on a base object of type 'Nil'."
 
 
-def report(rows, causes=False):
-    """Tekst obu sekcji dla dziennika z takimi zdarzeniami."""
+def report(rows, causes=False, name=""):
+    """Tekst obu sekcji dla dziennika z takimi zdarzeniami; `name`: jak nazywa go raport."""
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "2027-01-10_18-00-00.jsonl")
         with open(path, "w", encoding="utf-8") as f:
             f.write("\n".join(json.dumps(r) for r in [{"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, *rows]) + "\n{\"t\":1.0,\"ev\":\"fre")
         watch = []
-        system, maps = sp.read_session(path, [], watch)
+        system, maps = sp.read_session(path, [], watch, name=name)
     assert system["build"] == "1.7.2000+abc"
     known = any("max_t" in r for group in maps.values() for r in group)
     out = io.StringIO()
@@ -88,6 +88,8 @@ class Trouble(unittest.TestCase):
             self.assertIn(part, text)
         self.assertNotIn("wspólny", text)
         self.assertIn("crash_x.log (wspólny z drugą grą)", report([dict(crash, shared=True)]))
+        for log, name in ((crash["log"], "P2/2027-01-09_10-00-00.jsonl "), ("", "P2/(dziennik nieznany) ")):      # drugi: gra padła na pierwszym obrazie
+            self.assertIn(name, line(report([dict(crash, log=log)], name="P2/2027-01-10_18-00-00"), "awaria"))
 
 
 class DebugJournals(unittest.TestCase):
@@ -176,7 +178,7 @@ class Cards(unittest.TestCase):
     def test_kept(self):
         menu = {"ev": "perf", "map": "menu", "gpu": 99.0, "gpu_ui": 0.5, "gfx_est": 13.2}
         text = self.lines(self.SYSTEM, [menu, *self.PERF])
-        self.assertEqual(text, ["2027-01-10_18-00 GTX 1060: scena odniesienia 5.60 ms → MEDIUM 85%, gracz zostawił; "
+        self.assertEqual(text, ["2027-01-10_18-00-00 GTX 1060: scena odniesienia 5.60 ms → MEDIUM 85%, gracz zostawił; "
             "MEDIUM 85%: przewidywane do 13.2, zmierzone mediana 11.5, p95 13.5 (5 próbek)"])
 
     def test_changed(self):
@@ -189,7 +191,7 @@ class Cards(unittest.TestCase):
     def test_not_measured(self):
         card = {k: v for k, v in self.SYSTEM.items() if k != "gfx_ref"}
         rows = [{k: v for k, v in r.items() if k != "gfx_est"} for r in self.PERF]
-        self.assertEqual(self.lines(card, rows), ["2027-01-10_18-00 GTX 1060: MEDIUM 85%, gracz zostawił"])
+        self.assertEqual(self.lines(card, rows), ["2027-01-10_18-00-00 GTX 1060: MEDIUM 85%, gracz zostawił"])
         self.assertEqual(self.lines({"t": 0.0, "ev": "system", "build": "1.7.2000+abc"}, self.PERF), [])
 
 

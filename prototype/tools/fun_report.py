@@ -33,7 +33,7 @@ czteroosobowych bez awarii” i reszta Gate 0 dotyczą zwykłej. Ile ich pomini�
 
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
                                                   [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
-  --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
+  --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --split        pierwszy build grupy „po” (porównanie numerów wersji, część po „+” pomijana)
   --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia)
 """
@@ -95,7 +95,7 @@ def load(args):
             elif cur is not None and ev not in ("perf", "system"):
                 cur["events"].append(e)
         if attempts:
-            sessions.append({"file": name, "attempts": attempts})
+            sessions.append({"file": session_dirs.label(path, args.dir), "attempts": attempts})
     return sessions, debug
 
 
@@ -524,7 +524,7 @@ def aim_report(sessions):
                     for gun, c in {"": m, **m.get("guns", {})}.items():
                         rows.append((p.get("name"), gun, mode, {k: v for k, v in c.items() if k != "guns"}))
             for who, gun, mode, c in rows:
-                for name in ("%s %s" % (os.path.splitext(s["file"])[0], who), AIM_ALL):
+                for name in ("%s %s" % (s["file"], who), AIM_ALL):
                     sums[name][gun][mode].update(c)
     out = {}
     for name, guns in sums.items():
@@ -674,9 +674,6 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    if not any(os.path.isdir(d) for d in args.dir):
-        print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
-        return 1
     sessions, debug = load(args)
     split = ver(args.split)
     rep = report(sessions, split)

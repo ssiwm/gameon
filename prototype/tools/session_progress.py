@@ -1,9 +1,9 @@
 """Raport progresji z dziennika sesji (PROGRESSION_PLAN.md P0.5).
 
-Czyta pliki `user://sessions/*.jsonl` (session_log.gd; podkatalogi, np. `_perf_test`, pomija) i wypisuje to, czego plan potrzebuje
-do strojenia progresji: tempo kampanii (misje na sesję, najdalsza mapa, wipe'y na sukces), złom i XP na udaną misję i na minutę
-wg mapy, poziomy i perki graczy, zakupy w kryjówce (`hub_buy`), próbki, udział broni w zabójstwach i Nocny Dyżur. Na końcu
-sygnały ostrzegawcze z progami z PROGRESSION_PLAN.md §4.
+Czyta pliki `user://sessions/*.jsonl` (session_log.gd) i wypisuje to, czego plan potrzebuje do strojenia progresji: tempo
+kampanii (misje na sesję, najdalsza mapa, wipe'y na sukces), złom i XP na udaną misję i na minutę wg mapy, poziomy i perki
+graczy, zakupy w kryjówce (`hub_buy`), próbki, udział broni w zabójstwach i Nocny Dyżur. Na końcu sygnały ostrzegawcze
+z progami z PROGRESSION_PLAN.md §4.
 
 Sekcja „Niszczenie” (DESTRUCTION_PLAN.md „Pomiar po wdrożeniu”): zdarzenia `break`, `crate`, `lamp`, `window`, `barricade`, `support`
 i `cave` (od 1.7.485–1.7.492; `break` od 1.7.493) — ile prób w ogóle coś niszczy, czym i kto (gracze / wrogowie), łup ze skrzyń,
@@ -31,7 +31,7 @@ oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
-  --dir          katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
+  --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build        tylko buildy zaczynające się od tego tekstu
   --since        tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --difficulty   EASY / NORMAL / HARD
@@ -713,9 +713,6 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    if not any(os.path.isdir(d) for d in args.dir):
-        print("Brak katalogu z dziennikami: %s" % session_dirs.names(args.dir), file=sys.stderr)
-        return 1
     rep = report(load(args))
     print_report(rep)
     if args.json:

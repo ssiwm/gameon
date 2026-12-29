@@ -9,7 +9,7 @@ Logi sprzed PR #348 (dziennik bez pozycji) nie mają `pos` ani `objective` — z
 
 Użycie (z prototype/): python tools/session_heatmap.py [--dir KATALOG] [--out KATALOG] [--map z1_m1] [--build 1.7.27]
                                                      [--difficulty NORMAL] [--mode campaign] [--bots] [--scale 6]
-  --dir         katalog z plikami .jsonl (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
+  --dir         katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --out         katalog na obrazy <mapa>_heat.png (domyślnie build/heatmap; bez obrazów: --no-images)
   --map         tylko te mapy (można powtórzyć)
   --build       tylko buildy zaczynające się od tego tekstu (np. 1.7.27 = 1.7.270–1.7.279)
@@ -265,9 +265,6 @@ def main(argv=None):
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")      # konsola Windows (cp1250) psuła polskie znaki
-    if not any(os.path.isdir(d) for d in args.dir):
-        print("Brak katalogu sesji: %s" % session_dirs.names(args.dir))
-        return 1
     attempts = [a for a in read_attempts(args.dir) if keep(a, args)]
     by_map = defaultdict(list)
     for a in attempts:

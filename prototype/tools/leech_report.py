@@ -20,7 +20,7 @@ def attempts(path):
     """Próby B1 z jednego pliku dziennika: lista słowników {start, end, downs, flares}."""
     out = []
     cur = None
-    for line in open(path, encoding="utf-8"):
+    for line in open(path, encoding="utf-8", errors="replace"):
         line = line.strip()
         if not line:
             continue

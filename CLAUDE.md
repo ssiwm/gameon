@@ -196,7 +196,7 @@ godot --path prototype --script tools/shot_mimic_morph.gd -- --out=C:/tmp/mimic_
 godot --path prototype --script tools/shot_corpses.gd -- --out=C:/tmp/corpses.png […]  # stykówka zwłok — okno, override.cfg
 godot --headless --path prototype -s tools/test_characters.gd  # postacie
 godot --headless --path prototype -s tools/test_user_dir.gd  # stały folder zapisów `DeadAir87` i kopia ze starego przy pierwszym starcie (user_dir.gd): postacie, kosz, ustawienia, zapis sprzed postaci, start przerwany i zabity, zajęte pliki, brak prądu, kilka gier naraz, stary folder bez zmian
-python prototype/tools/test_session_dirs.py  # raporty bez `--dir` czytają dzienniki z obu folderów gry, nowego i starego (session_dirs.py)
+python prototype/tools/test_session_dirs.py  # raporty bez `--dir` czytają dzienniki z obu folderów gry, nowego i starego, a z `--dir` także z podfolderów osób (session_dirs.py)
 godot --headless --path prototype -s tools/test_save_file.gd  # trwały zapis plików gracza (save_file.gd): plik tymczasowy i kopia `.bak`, uszkodzony / pusty / brakujący / zajęty plik, nieudany zapis, dwa okna gry, lista postaci z folderów, profil i kampania
 godot --headless --path prototype -s tools/test_session_watch.gd  # dziennik sesji: przestoje obrazu (`freeze`), awaria poprzedniego uruchomienia (run_mark.gd), błędy (error_tap.gd), paczka „ZGŁOŚ PROBLEM” (report_pack.gd)
 python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py); płynność z dzienników debug osobno
