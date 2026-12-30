@@ -14,7 +14,7 @@ const PAD := "pad"
 const OVERLAY := "overlay"
 
 var allowed := false                 ## w tym przebiegu gra w ogóle reaguje na nieobecność (`allowed_env`); test ustawia sam
-var window_lost := false             ## okno gry nie jest aktywne, a ustawienie „Pauza po utracie okna” działa (menu pauzy pomija wtedy pada)
+var window_lost := false             ## okno gry nie jest aktywne (menu pauzy pomija wtedy pada, patrz `_input`)
 var _away := {}                      ## powody, które jeszcze nie otworzyły menu
 var _menu: Control
 
@@ -26,9 +26,10 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if allowed and Settings.focus_pause:
+		if allowed:
 			window_lost = true
-			_leave(FOCUS)
+			if Settings.focus_pause:
+				_leave(FOCUS)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		window_lost = false
 		_away.erase(FOCUS)

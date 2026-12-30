@@ -959,7 +959,7 @@ func _mission_line() -> String:
 func _set_chip() -> void:
 	for c in _chip_holder.get_children():
 		c.queue_free()
-	if not NoiseMgr.has_network():
+	if not NoiseMgr.in_session():
 		return
 	if InputSetup.pad_missing:
 		_chip_holder.add_child(W.chip(tr("CONTROLLER DISCONNECTED"), UiTheme.DANGER, UiTheme.BLOOD_LINE))
@@ -970,7 +970,7 @@ func _set_chip() -> void:
 
 ## Teksty zależne od stanu gry: tytuł (PAUSED / SETTINGS), misja i czas, chip, przyciski stopki.
 func _fill_header() -> void:
-	var online := NoiseMgr.has_network()
+	var online := NoiseMgr.in_session()
 	_title.text = tr("PAUSED") if online else tr("SETTINGS")
 	_sub.text = _mission_line() if online else tr("Changes are saved automatically.")
 	_set_chip()
@@ -1009,6 +1009,7 @@ func ask(title: String, text: String, yes: String, no: String, done: Callable) -
 	_center.visible = false
 	_ask = CenterContainer.new()
 	_ask.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.set_meta("own_screen", true)               # drążek trzymany od menu musi najpierw wrócić (input_setup.gd): stałby na drugiej odpowiedzi
 	add_child(_ask)
 	var card := PanelContainer.new()
 	card.custom_minimum_size.x = ASK_W
@@ -1087,7 +1088,7 @@ func open() -> void:
 		return
 	_open = true
 	visible = true
-	var online := NoiseMgr.has_network()
+	var online := NoiseMgr.in_session()
 	_fill_header()
 	_quit_t = 0.0
 	get_tree().paused = online and _solo() and world_shown()
@@ -1106,6 +1107,8 @@ func close() -> void:
 	if not _open:
 		return
 	_open = false
+	if calibrating():
+		_bright._cancel()
 	_drop_ask()
 	_cancel_capture()
 	_pending_plan = {}
@@ -1121,19 +1124,23 @@ func close() -> void:
 	Audio.play("ui_click", Audio.BUS_UI, -10.0)
 
 func _process(delta: float) -> void:
+	if _open and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		_prev_mouse = Input.mouse_mode                 # ktoś pod menu oddał kursor (karta oględzin, nowa postać gracza): dostanie go, gdy menu zejdzie
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _quit_t > 0.0:
 		_quit_t -= delta
 		if _quit_t <= 0.0:
 			_quit.text = tr("QUIT GAME")
 	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi (gdy już go widać)
-	if _open and NoiseMgr.has_network() and get_tree().paused != _solo() and (get_tree().paused or world_shown()):
+	if _open and NoiseMgr.in_session() and get_tree().paused != _solo() and (get_tree().paused or world_shown()):
 		get_tree().paused = _solo()
 		_set_chip()
 
 func _input(event: InputEvent) -> void:
-	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle. Na pytanie nie odpowiada także
-	# w drużynie, gdzie gra nie stoi, i pod nakładką Steam: tam gracz zwykle przyjmuje zaproszenie, a [B] zamyka jej okno.
-	var elsewhere: bool = (away.window_lost or Feel.overlay_open) if _ask != null else (away.window_lost and get_tree().paused)
+	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle, chyba że gracz wyłączył pauzę po
+	# utracie okna, bo gra padem w tle. Na pytanie nie odpowiada nigdy, także w drużynie, gdzie gra nie stoi, i pod nakładką Steam: tam
+	# gracz zwykle przyjmuje zaproszenie, a [B] zamyka jej okno.
+	var elsewhere: bool = (away.window_lost or Feel.overlay_open) if _ask != null else (away.window_lost and Settings.focus_pause and get_tree().paused)
 	if _open and elsewhere and (event is InputEventJoypadButton or event is InputEventJoypadMotion
 			or event is InputEventAction):                    # kroki drążka wysyła input_setup.gd jako akcje
 		get_viewport().set_input_as_handled()

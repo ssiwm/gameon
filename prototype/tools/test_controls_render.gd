@@ -1,5 +1,5 @@
 extends SceneTree
-## Rzeczywisty panel sterowania: klawiatura, pad, fokus, lokalizacja i widoczność kolumn.
+## Rzeczywisty panel sterowania: klawiatura, pad, fokus, kursor nad otwartym menu, lokalizacja i widoczność kolumn.
 ## xvfb-run godot --path prototype --rendering-driver opengl3 -s tools/test_controls_render.gd -- --controls-shot=/tmp/controls.png
 const A := preload("res://scripts/actions.gd")
 var failed := 0
@@ -26,7 +26,13 @@ func run() -> void:
 	TranslationServer.set_locale("pl")
 	var panel: Control = load("res://scripts/pause_menu.gd").new()
 	root.add_child(panel)
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN          # jak w grze: celownik zamiast kursora
 	panel.open()
+	check("menu pokazuje kursor", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN          # pod menu zamknęła się karta oględzin broni i oddała kursor grze
+	await process_frame
+	await process_frame
+	check("kursor zostaje widoczny, dopóki stoi menu", Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	panel._show_tab(6)
 	for frame in 12:
 		await process_frame
@@ -60,6 +66,8 @@ func run() -> void:
 			var image := root.get_texture().get_image()
 			check("zapis zrzutu", image.save_png(arg.trim_prefix("--controls-shot=")) == OK)
 	panel.close()
+	check("po zamknięciu menu wraca tryb kursora z gry", Input.mouse_mode == Input.MOUSE_MODE_HIDDEN)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	panel.queue_free()
 	print("%s controls render: %d checks, %d errors" % ["PASS" if failed == 0 else "FAIL", total, failed])
 	quit.call_deferred(0 if failed == 0 else 1)

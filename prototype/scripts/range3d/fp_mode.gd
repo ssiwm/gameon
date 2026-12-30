@@ -45,6 +45,7 @@ var dev_ads := false                  ## dev `--rangeads`: przyrządy bez PPM (z
 var dev_ads_t := -1.0                 ## dev `--rangeads=T`: stały postęp przyrządów 0..1 (zrzuty przejścia), < 0 — wyłączone
 var door: Node = null                 ## range_door.gd, przez które gracz wszedł: wynik przebiegu idzie przez nie do serwera; zniknięcie drzwi
                                       ## (inna mapa) kończy strzelnicę
+var _by_door := false                 ## gracz wszedł przez drzwi; dev `--range3d` ich nie ma
 var _enter_frame := -1                ## krok fizyki wejścia (to samo naciśnięcie [E] przy drzwiach nie może od razu wyjść)
 var pb_new := false                   ## ostatni ukończony przebieg to nowy rekord osobisty tej broni (tablica w tunelu)
 var paper_pb_new := false             ## ostatnia pełna grupa na papierze to nowy rekord osobisty
@@ -354,7 +355,9 @@ func look(dyaw: float, dpitch: float) -> void:
 
 ## Wołane przez gracza co krok fizyki zamiast zwykłego sterowania (player._range_brain).
 func tick(delta: float) -> void:
-	if door != null and not is_instance_valid(door):
+	if is_instance_valid(door):
+		_by_door = true
+	elif _by_door:                                             # nie `door != null`: zwolniony obiekt równa się null
 		leave.call_deferred()                                  # drzwi zniknęły z mapą (wyjście z kryjówki, restart)
 		return
 	sim.tick(delta)

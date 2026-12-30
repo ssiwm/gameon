@@ -18,8 +18,8 @@ func _process(delta: float) -> void:
 	if _t > 0.0:
 		return
 	_t = PERIOD
-	if not NoiseMgr.has_network() or NoiseMgr.safe_zone:
-		return
+	if not NoiseMgr.has_network() or NoiseMgr.safe_zone or get_parent()._find_local_player() == null:
+		return                      # bez postaci nikt nikogo nie spotkał: u dołączającego stoi mapa domyślna, dopóki nie przyjdzie mapa hosta
 	var vp := get_viewport()
 	var rect := vp.get_visible_rect().grow(-MARGIN)
 	var xf := vp.get_canvas_transform()

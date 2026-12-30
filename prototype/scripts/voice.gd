@@ -163,7 +163,7 @@ func _stop_mic() -> void:
 func _process(delta: float) -> void:
 	cooldown = maxf(0.0, cooldown - delta)
 	if _bar != null:
-		var show := enabled and status == "ON" and NoiseMgr.has_network()
+		var show := enabled and status == "ON" and NoiseMgr.in_session()
 		_bar.visible = show
 		if show:
 			_bar.queue_redraw()

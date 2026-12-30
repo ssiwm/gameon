@@ -614,8 +614,8 @@ func _lobby_checks(host: Node) -> void:
 		print("[UI-FIT] PASS  odprawa i dołącz: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — kampania, Nocny Dyżur, DOŁĄCZ (z ZAAWANSOWANE), Steam wyłączony / bez plików / połączony: deska na ekranie, ≥ %d px, opis ≤ 3 linie, fokus START / IP" % MENU_MIN_PX)
 
 
-## Zaproszenie Steam (steam_invite.gd): pytanie w trakcie gry, pasek „zaproszenie czeka” na każdym ekranie i powód nieudanego dołączenia w DOŁĄCZ,
-## najwyżej w dwóch liniach, bo tyle miejsca ma tam status.
+## Zaproszenie Steam (steam_invite.gd): pytanie w trakcie gry, pasek „zaproszenie czeka” na każdym ekranie, powód nieudanego dołączenia w DOŁĄCZ
+## i nieudanego lobby w ODPRAWIE, najwyżej w dwóch liniach, bo tyle miejsca ma tam status.
 func _invite_checks(host: Node) -> void:
 	var tree := host.get_tree()
 	var before := _fails
@@ -627,7 +627,7 @@ func _invite_checks(host: Node) -> void:
 	var net: Node = SteamNet.new()
 	for loc in LOCALES:
 		TranslationServer.set_locale(loc)
-		var fixed := [SteamNet.NO_LINK, SteamNet.SILENT, Main.NO_CHECK]
+		var fixed := [SteamNet.NO_LINK, SteamNet.SILENT, Main.NO_CHECK, SteamNet.NO_LOBBY]
 		var reasons: Array = fixed.map(tr) + [2, 3, 4, 7, 10, 11].map(net._refusal)
 		for i in fixed.size():
 			if loc == "pl" and reasons[i] == fixed[i]:
@@ -661,21 +661,22 @@ func _invite_checks(host: Node) -> void:
 			var lb: Control = Lobby.new()
 			svp.add_child(lb)
 			lb.set_steam_available(true)
-			lb.enter("join")
 			lb._adv_box.visible = true
-			lb._fit()
-			for text: String in reasons:
-				lb.set_status(text, true)
-				for _f in 2:
-					await tree.process_frame
-				var st: Label = lb._statuses[-1]
-				if st.get_line_count() > 2 or not vp.encloses((lb._join as Control).get_global_rect().grow(-SLACK)):
-					_fail("%s: powód w DOŁĄCZ ma %d linie albo wypycha deskę: %s" % [tag, st.get_line_count(), st.text.left(80)])
+			for entry in ["join", "host"]:
+				lb.enter(entry)
+				var st: Label = lb._statuses[-1 if entry == "join" else 0]
+				var deck: Control = lb._join if entry == "join" else lb._brief
+				for text: String in reasons:
+					lb.set_status(text, true)
+					for _f in 2:
+						await tree.process_frame
+					if st.get_line_count() > 2 or not vp.encloses(deck.get_global_rect().grow(-SLACK)):
+						_fail("%s: powód w %s ma %d linie albo wypycha deskę: %s" % [tag, "DOŁĄCZ" if entry == "join" else "ODPRAWIE", st.get_line_count(), st.text.left(80)])
 			svp.queue_free()
 			await tree.process_frame
 	net.free()
 	if _fails == before:
-		print("[UI-FIT] PASS  zaproszenie Steam: EN/PL — osiem pytań w widoku gry, pasek i powód w DOŁĄCZ (≤ 2 linie) na 4 ekranach")
+		print("[UI-FIT] PASS  zaproszenie Steam: EN/PL — osiem pytań w widoku gry, pasek i powód w DOŁĄCZ i ODPRAWIE (≤ 2 linie) na 4 ekranach")
 
 
 ## Pytanie stoi na miejscu menu pauzy, które ma stałą skalę: mierzone w widoku gry, bo w większym karta zajęłaby mniejszą część ekranu niż u gracza.

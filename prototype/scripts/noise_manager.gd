@@ -155,6 +155,11 @@ func is_server() -> bool:
 func has_remote_peers() -> bool:
 	return has_network() and not _api().get_peers().is_empty()
 
+## Gracz jest już w grze. U klienta dopiero, gdy host go wpuścił: połączenie (`has_network`) jest wcześniej, a na ekranie stoi wtedy jeszcze DOŁĄCZ.
+## Dla HUD-u, menu i sterowania; reguły gry pytają o `has_network` i `is_server`.
+func in_session() -> bool:
+	return has_network() and (_api().is_server() or not _api().get_peers().is_empty())
+
 func local_id() -> int:
 	if not has_network():
 		return 1

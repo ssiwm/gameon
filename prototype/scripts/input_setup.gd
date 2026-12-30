@@ -229,8 +229,8 @@ func _focus_screen() -> Node:
 		if w.visible and w.has_focus():
 			win = w                                         # okno potwierdzenia nad menu
 	var c: Node = win.gui_get_focus_owner()
-	if c == null or not (c as Control).is_visible_in_tree() or (NoiseMgr.has_network() and not Settings.blocked):
+	if c == null or not (c as Control).is_visible_in_tree() or (NoiseMgr.in_session() and not Settings.blocked):
 		return null
-	while c.get_parent() is Control:
+	while c.get_parent() is Control and not c.has_meta("own_screen"):
 		c = c.get_parent()
 	return c

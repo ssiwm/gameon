@@ -188,6 +188,17 @@ func _mission() -> void:
 	_check("po puszczeniu prowadzi fokus, także przy zatrzymanej grze", paused and _drive() == ["ui_up"])
 	_tilt(0.0, 0.0)
 	_drive()
+	_tilt(-1.0, 0.0)
+	_drive()
+	pm.ask("STEAM INVITE", "Leave this game and join the squad?", "JOIN", "STAY", func(_yes: bool) -> void: pass)
+	_check("pytanie na miejscu menu przy trzymanym drążku: zaznaczenie zostaje na ZOSTAŃ", _drive(0.5).is_empty() and _drive(0.5).is_empty()
+		and root.gui_get_focus_owner().text == "STAY")
+	_tilt(0.0, 0.0)
+	_drive()
+	_tilt(-1.0, 0.0)
+	_check("… a nowe wychylenie je przesuwa", _drive() == ["ui_left"] and root.gui_get_focus_owner().text == "JOIN")
+	_tilt(0.0, 0.0)
+	_drive()
 	pm.close()
 
 func _button(button: int, down: bool) -> void:

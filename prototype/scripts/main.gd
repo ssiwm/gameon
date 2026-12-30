@@ -685,7 +685,7 @@ func _handle_cmdline() -> void:
 		dev.before_session(args)
 	var autoquit := -1.0
 	for a in args:
-		if _invite.waiting() and a in ["--host", "--steam-host"]:
+		if _invite.waiting() and a.ends_with("-host"):          # --host, --steam-host
 			continue                                      # gracz skończył poprzednią sesję, żeby dołączyć do kolegi
 		if a == "--host":
 			host_game()
@@ -837,12 +837,12 @@ func _log_quit(how: String) -> void:
 		mission.log_end("quit", how)
 
 ## Widok DOŁĄCZ na wierzchu, także gdy gracz był w menu głównym.
-func _show_join() -> void:
+func _show_join(invited := false) -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
 	if not _lobby.visible or _lobby.view != _lobby.View.JOIN:      # gracz już na nim jest: zaznaczenie i wpisane ID zostają
-		_lobby.enter("join")
+		_lobby.enter("join", invited)
 	_lobby.visible = true
 
 ## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
@@ -948,6 +948,7 @@ var _departing := false              ## wyjście z kryjówki zaplanowane (odrocz
 ## Wspólny koniec startu hosta (ENet i Steam): UI, ambient, nowa misja, gracz hosta.
 func _begin_hosting(where: String) -> void:
 	_lobby.visible = false
+	$UI/PauseMenu.close()                # ustawienia otwarte, gdy lobby Steam jeszcze powstawało: zostałyby nad grą, a po nich strzałka zamiast celownika
 	Audio.play("mission_start", Audio.BUS_UI, -8.0)
 	print("[NET] difficulty: %s" % Difficulty.level_name())
 	companion_on = Settings.ai_companion
@@ -1007,17 +1008,23 @@ func _on_steam_joining(peer: MultiplayerPeer) -> void:
 func join_invite(id: int) -> void:
 	_cancel_join()
 	$UI/PauseMenu.close()                       # ustawienia otwarte nad menu
-	_show_join()
+	_show_join(true)
 	steam.join_lobby(id)
 
 ## Połączony, ale host jeszcze sprawdza wersję: to dalej próba dołączenia, a nie gra.
 func being_checked() -> bool:
-	return NoiseMgr.has_network() and not multiplayer.is_server() and multiplayer.get_peers().is_empty()
+	return NoiseMgr.has_network() and not NoiseMgr.in_session()
+
+## Koniec próby, gdy host sprawdza wersję. Dla silnika to już sesja, więc scena ładuje się od nowa.
+func stop_check() -> void:
+	if steam.current_lobby() != 0:
+		print("[STEAM] join stopped by the player")
+	leave_session()
 
 ## Koniec trwającego łączenia, przez Steama i po IP (WSTECZ, nowe zaproszenie). Wcześniej po WSTECZ próba szła dalej pod menu.
 func _cancel_join() -> void:
-	if NoiseMgr.has_network():
-		leave_session()                          # `being_checked`
+	if being_checked():
+		stop_check()
 		return
 	steam.cancel()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
@@ -1119,6 +1126,8 @@ func _on_peer_disconnected(id: int) -> void:
 	LagComp.forget(id)
 	level.forget_weapon_kit(id)
 	if not multiplayer.is_server():
+		if id == 1 and not _resetting:      # przez Steama host znika między odpytaniami silnika, a ten zgłasza to dopiero w następnej klatce
+			_end_session.call_deferred("host_lost", tr("Disconnected from the host."))      # do tego czasu gość liczyłby świat jak serwer
 		return              # postać wychodzącego usuwa serwer, a MultiplayerSpawner rozsyła to klientom; własne queue_free u klienta wyprzedzało
 		                    # ten despawn i silnik zgłaszał „on_despawn_receive … ERR_UNAUTHORIZED” u każdego, kto został w sesji
 	var p := _players.get_node_or_null(str(id))
@@ -1129,6 +1138,7 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	_lobby.visible = false
+	$UI/PauseMenu.close()                        # jak w `_begin_hosting`
 	_start_ambience()
 	print("[NET] connected as peer %d" % multiplayer.get_unique_id())
 

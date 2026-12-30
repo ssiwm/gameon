@@ -980,7 +980,7 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1024x720x24" godot --path prototype --rendering-driver opengl3 -s tools/test_gun_preview_render.gd 2>&1 | tee shots/gun-preview.log
           grep -a "PASS gun preview render" shots/gun-preview.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL gun preview render" shots/gun-preview.log
-      - name: Menu sterowania — widoczność, fokus i polska lokalizacja
+      - name: Menu sterowania — widoczność, fokus, kursor i polska lokalizacja
         run: |
           set -o pipefail
           command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }

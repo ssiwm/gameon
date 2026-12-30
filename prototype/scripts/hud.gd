@@ -1474,7 +1474,8 @@ func _drive_report_fade() -> void:
 
 func _process(delta: float) -> void:
 	_drive_music(delta)
-	var in_session := NoiseMgr.has_network()
+	_player = _find_local_player()
+	var in_session := NoiseMgr.in_session() and (_player != null or _session_t > 0.0)      # u klienta z jego postacią: wcześniej stoi mapa domyślna
 	visible = in_session and not Settings.dev_nohud
 	if not in_session:
 		_session_t = 0.0
@@ -1485,7 +1486,6 @@ func _process(delta: float) -> void:
 	_session_t += delta
 	_blink += delta
 	_hit_flash = maxf(0.0, _hit_flash - delta * 1.8)
-	_player = _find_local_player()
 
 	_drive_noise()
 	_drive_warning()
@@ -1510,7 +1510,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("help") and visible and _controls_available():
 		_controls_open = not _controls_open
 		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("journal") and NoiseMgr.has_network():
+	elif event.is_action_pressed("journal") and NoiseMgr.in_session():
 		_journal.set_open(not _journal.open)
 		get_viewport().set_input_as_handled()
 	elif _journal.open and event.is_action_pressed("pause"):

@@ -71,6 +71,7 @@ var _steam_id: LineEdit
 var _steam_join: Button
 var _statuses: Array[Label] = []
 var _backs: Array[Button] = []
+var _invited := false                 ## DOŁĄCZ otworzyło zaproszenie, a nie gracz
 var _settings_btns: Array[Button] = []
 var _steam_on := false
 var _steam_files := true
@@ -448,13 +449,13 @@ func _show_view(v: int) -> void:
 func _focus_view() -> void:
 	if not is_inside_tree() or not visible:
 		return
-	if view == View.JOIN:
+	if view == View.JOIN and not _invited:
 		_ip.grab_focus()
 		_ip.select_all()
-	elif not _go.disabled:
+	elif view == View.BRIEFING and not _go.disabled:
 		_go.grab_focus()
-	else:
-		(_backs[0] if _backs[0].visible else _settings_btns[0]).grab_focus()      # START zablokowany (klient): pad nie zostaje bez zaznaczenia
+	else:                                            # pad nie zostaje bez zaznaczenia: START zablokowany (klient) albo gra już dołącza z zaproszenia
+		(_backs[view] if _backs[view].visible else _settings_btns[view]).grab_focus()
 
 ## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
 func _unhandled_input(event: InputEvent) -> void:
@@ -475,7 +476,9 @@ func set_back_enabled(on: bool) -> void:
 		s.visible = not on
 
 ## Wejście z menu głównego: "host" (kampania) / "night" (Nocny Dyżur) → ODPRAWA z fokusem na START; "join" → DOŁĄCZ z fokusem na polu IP.
-func enter(which: String) -> void:
+## `invited`: DOŁĄCZ po zaproszeniu, fokus na WSTECZ. W polu IP Enter porzuciłby zaproszenie, a pad od razu otwierał klawiaturę ekranową Steama.
+func enter(which: String, invited := false) -> void:
+	_invited = invited
 	set_status("")
 	if which == "join":
 		_ip.text = Settings.last_join_ip

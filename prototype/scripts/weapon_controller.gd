@@ -1965,6 +1965,8 @@ func _tick_inspect() -> void:
 			if _slot_key_takes(inspect_item):
 				_try_pickup(inspect_item)
 				return
+	if Settings.blocked:
+		return                                                 # menu stanęło między naciśnięciem a tym krokiem fizyki (patrz Interact.pressed)
 	var inspect := Input.is_action_just_pressed("inspect_weapon")
 	var use := Input.is_action_just_pressed("interact")
 	if inspect_item != null:

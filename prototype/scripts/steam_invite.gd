@@ -37,7 +37,7 @@ func accept(id: int) -> void:
 		return
 	_lobby = id
 	if main.being_checked():
-		main.leave_session()                     # poprzednia próba ustępuje bez pytania; połączy się nowa scena
+		main.stop_check()                        # poprzednia próba ustępuje bez pytania; połączy się nowa scena
 		return
 	step()
 
@@ -64,9 +64,6 @@ func step() -> void:
 	main.join_invite(id)
 
 func _way() -> int:
-	var peer := multiplayer.multiplayer_peer
-	if peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
-		return Way.LOADING                       # host właśnie zniknął: za chwilę nowa scena, a w tej został jego świat
 	if NoiseMgr.has_network():
 		if not menu.world_shown() or menu.away.me() == null:
 			return Way.LOADING
