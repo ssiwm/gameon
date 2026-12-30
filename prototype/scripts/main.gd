@@ -836,15 +836,15 @@ func _log_quit(how: String) -> void:
 	if NoiseMgr.is_server() and SessionLog.recording() and mission != null:
 		mission.log_end("quit", how)
 
-## Widok DOŁĄCZ na wierzchu, także gdy gracz był w menu głównym.
-func _show_join(invited := false) -> void:
+## Widok DOŁĄCZ na wierzchu, także gdy gracz był w menu głównym. `lobby` — numer lobby Steam, do którego gra zaraz dołączy.
+func _show_join(lobby := 0) -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
 	if not _lobby.visible or _lobby.view != _lobby.View.JOIN:      # gracz już na nim jest: wpisany adres i ID zostają
-		_lobby.enter("join", invited)
-	elif invited:
-		_lobby.leave_ip()
+		_lobby.enter("join", lobby != 0)
+	elif lobby != 0:
+		_lobby.joins(lobby)
 	_lobby.visible = true
 
 ## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
@@ -1010,7 +1010,7 @@ func _on_steam_joining(peer: MultiplayerPeer) -> void:
 func join_invite(id: int) -> void:
 	_cancel_join()
 	$UI/PauseMenu.close()                       # ustawienia otwarte nad menu
-	_show_join(true)
+	_show_join(id)
 	steam.join_lobby(id)
 
 ## Połączony, ale host jeszcze sprawdza wersję: to dalej próba dołączenia, a nie gra.

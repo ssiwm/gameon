@@ -1224,6 +1224,19 @@ func _t_practice() -> void:
 	check("zapas bez zmian (%d → %d)" % [res0, Arsenal.get_reserve(Weapons.M83, wc.ammo_of(Weapons.M83))], Arsenal.get_reserve(Weapons.M83, wc.ammo_of(Weapons.M83)) == res0)
 	var mags_on_map := get_tree().get_nodes_in_group("pickups").filter(func(it: Node) -> bool: return it.get("kind") == "mag")
 	check("magazynek z resztkami nie ląduje w kryjówce (%d)" % mags_on_map.size(), mags_on_map.is_empty())
+	var rel := int(Settings.reliability_idx)
+	Settings.reliability_idx = 1                                  # STANDARD: na misji każdy strzał zużywa broń
+	Profile.cond.clear()
+	for w: int in [Weapons.M83, Weapons.LR7]:                     # pociski i ogień ciągły mają w kontrolerze osobne drogi
+		wc.range_take(w)
+		await get_tree().create_timer(wc.cur().draw_time + 0.4).timeout
+		var shots: int = fp.shots_fired
+		wc.sim_fire = true
+		await get_tree().create_timer(0.5).timeout
+		wc.sim_fire = false
+		check("niezawodność STANDARD: %s na strzelnicy strzela (%d) i się nie zużywa (%s)" % [wc.cur().name, fp.shots_fired - shots, str(Profile.cond)],
+			int(wc.cur().id) == w and fp.shots_fired > shots and Profile.cond.is_empty())
+	Settings.reliability_idx = rel
 	fp.leave()
 	await _frames(2)
 

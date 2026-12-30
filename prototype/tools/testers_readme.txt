@@ -40,7 +40,8 @@ A) Przez Steam (przez internet, bez ustawiania routera)
      sama, zwykle w kilka sekund, i pokaże „● STEAM". Nie uruchamiaj gry jako administrator: Steam jej wtedy
      nie obsłuży.
    - Wszyscy gracze są znajomymi hosta na Steamie. Kto nie jest, dodaje się wcześniej (w Steamie: Znajomi →
-     Dodaj znajomego).
+     Dodaj znajomego). Z konta, na którym wydano mniej niż 5 dolarów, Steam nie pozwala wysłać takiego
+     zaproszenia. Wtedy wysyła je host.
    - Host: w odprawie „Dostęp" ustawia na ZNAJOMI (STEAM) i klika START. W grze naciska F2 (zaproszenie
      znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.
    - Pozostali: przyjmują zaproszenie w Steamie (przychodzi od hosta na czacie znajomych) albo wybierają DOŁĄCZ,

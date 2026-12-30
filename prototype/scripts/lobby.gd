@@ -459,6 +459,12 @@ func _focus_view() -> void:
 	else:
 		(_backs[0] if _backs[0].visible else _settings_btns[0]).grab_focus()      # START zablokowany (klient): pad nie zostaje bez zaznaczenia
 
+## Pad działa też w tle, a gracz mógł przyjąć zaproszenie padem w oknie Steama albo w jego nakładce: tamte przyciski nie przerywają dołączania.
+func _input(event: InputEvent) -> void:
+	if visible and _invited and (event is InputEventJoypadButton or event is InputEventJoypadMotion or event is InputEventAction) \
+			and (Feel.overlay_open or $"../PauseMenu".away.window_lost):
+		get_viewport().set_input_as_handled()
+
 ## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
 func _unhandled_input(event: InputEvent) -> void:
 	if not visible or not _backs[0].visible:
@@ -492,10 +498,11 @@ func enter(which: String, invited := false) -> void:
 	_fit()
 	_focus_view.call_deferred()
 
-## Zaproszenie przyszło, gdy DOŁĄCZ już stało: fokus schodzi tylko z wiersza IP, a wpisany adres i numer lobby zostają.
-func leave_ip() -> void:
+## Gra dołącza do lobby `id`, a DOŁĄCZ już stało: fokus zostaje tylko przy numerze tego lobby, bo Enter na adresie IP, na WSTECZ i na innym
+## numerze przerwałby próbę. Wpisane rzeczy zostają.
+func joins(id: int) -> void:
 	_invited = true
-	if _ip.has_focus() or _ip_join.has_focus():
+	if not (_steam_id.has_focus() or _steam_join.has_focus()) or _steam_id.text.strip_edges().to_int() != id:
 		_focus_view()
 
 func set_status(text: String, is_error: bool = false) -> void:

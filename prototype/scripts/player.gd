@@ -2291,7 +2291,7 @@ func _gear_tick(delta: float) -> bool:
 			if Input.is_action_just_pressed("throw"):
 				_throw_armed = true
 			elif Input.is_action_just_released("throw"):
-				if _throw_armed:
+				if _throw_armed and not Settings.blocked:                      # klawisz puściło menu albo pytanie (`block_game_input`), nie gracz
 					_throw_item(kind)
 				_throw_armed = false
 			return false

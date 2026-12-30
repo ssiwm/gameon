@@ -1054,7 +1054,8 @@ func _handle_continuous(d: WeaponDef, held: bool) -> void:
 		var heat := heat_of(d.id)
 		NoiseMgr.add_noise(d.noise(heat), player.global_position, "shot:" + d.key)       # wiązka się grzeje: hałas rośnie z czasem ciągłego ognia (LR-7)
 		_heat[d.id] = minf(1.0, heat + d.heat_gain)
-		_wear_shot(d)
+		if not practice:
+			_wear_shot(d)
 		if String(d.fault) == "overheat" and (_take_sim_fault("overheat") or randf() < fault_chance(d) * FAULT_TICK):
 			_start_fault(d, "overheat", OVERHEAT_PAUSE)       # zużyte ogniwo przegrzewa się: wiązka gaśnie na chwilę
 		recoil = maxf(recoil, 0.25)

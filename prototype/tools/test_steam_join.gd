@@ -454,15 +454,22 @@ func _from_menu() -> void:
 	await _frames()
 	_tap(KEY_ENTER)
 	_check("[Enter] po zaproszeniu nie przerywa dołączania: zaznaczone jest ZAAWANSOWANE", _on_adv() and _steam.is_joining() and _lobby._adv_box.visible, root.gui_get_focus_owner())
+	for away: Array in [[_pm.away, "window_lost", "w oknie Steama"], [root.get_node("Feel"), "overlay_open", "w nakładce Steam"]]:
+		away[0].set(away[1], true)
+		for b: int in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_A, JOY_BUTTON_B]:
+			_pad(b)
+		_check("pad użyty %s: strzałka, [A] i [B] nie przerywają dołączania" % away[2], _on_adv() and _steam.is_joining(), [root.gui_get_focus_owner(), _said()])
+		away[0].set(away[1], false)
 	_joined(LOBBY)
 	var p := _peer() as P2P
 	_check("lobby wpuściło: połączenie z jego właścicielem", p.calls == [["client", HOST, 0]] and _api_peer() == p and _join_says("Connecting via Steam…", false), _said())
 	_link(1)
 	_link(2)
+	_joined(0, 5)
 	await _frames()
-	_check("łączenie trwa: ani komunikatu, ani końca próby", _steam.is_joining() and _client.hung_up.is_empty() and _join_says("Connecting via Steam…", false), _said())
-	_lobby.back_requested.emit()
-	_check("WSTECZ: próba przerwana, menu wraca", _clean() and _menu.visible and not _lobby.visible and _client.left == [LOBBY])
+	_check("łączenie trwa, także gdy przyjdzie odmowa bez numeru lobby: ani komunikatu, ani końca próby", _steam.is_joining() and _client.hung_up.is_empty() and _join_says("Connecting via Steam…", false), _said())
+	_pad(JOY_BUTTON_B)
+	_check("WSTECZ, tu [B] na padzie w oknie gry: próba przerwana, menu wraca", _clean() and _menu.visible and not _lobby.visible and _client.left == [LOBBY])
 	_pm.open_settings()
 	_invite(OTHER)
 	_check("zaproszenie przy otwartych ustawieniach: ustawienia zamknięte, DOŁĄCZ na wierzchu",
@@ -487,15 +494,23 @@ func _from_menu() -> void:
 	_check("puste ID lobby: zdanie, bez próby", _join_says("Enter the Steam lobby ID (the host sees it after hosting).") and not _steam.is_joining(), _said())
 	await _frames()                                       # `enter` zaznacza pole IP dopiero po chwili
 	_check("DOŁĄCZ otwarte przez gracza, także po wcześniejszych zaproszeniach: zaznaczone pole IP", root.gui_get_focus_owner() == _lobby._ip, root.gui_get_focus_owner())
+	_pm.away.window_lost = true
+	_pad(JOY_BUTTON_DPAD_DOWN)
+	_check("…a pad w tle działa na nim jak na innych ekranach", _on_adv(), root.gui_get_focus_owner())
+	_pm.away.window_lost = false
 	_lobby._ip.text = "192.0.2.7"
-	for at: Control in [_lobby._ip, _lobby._ip_join]:
-		at.grab_focus()
+	_lobby._steam_id.text = str(OTHER)
+	for at: Array in [[_lobby._ip, "polu IP"], [_lobby._ip_join, "DOŁĄCZ obok pola IP"], [_lobby._backs[1], "WSTECZ"], [_lobby._steam_id, "polu z numerem innego lobby"], [_lobby._steam_join, "DOŁĄCZ obok niego"]]:
+		_lobby._adv_box.visible = true
+		(at[0] as Control).grab_focus()
 		_invite(LOBBY)
 		await _frames()
 		_tap(KEY_ENTER)
-		_check("zaproszenie przy zaznaczonym %s: [Enter] nie łączy z wpisanym adresem, a adres zostaje" % ["polu IP" if at == _lobby._ip else "DOŁĄCZ obok pola IP"],
-			_steam.is_joining() and _lobby._ip.text == "192.0.2.7", [_steam.is_joining(), root.gui_get_focus_owner()])
+		_check("zaproszenie przy zaznaczonym %s: [Enter] nie przerywa dołączania, a wpisane rzeczy zostają" % at[1], _steam.is_joining() and _steam._want == LOBBY
+			and _lobby.visible and _lobby._ip.text == "192.0.2.7" and _lobby._steam_id.text == str(OTHER), [_steam.is_joining(), _steam._want, root.gui_get_focus_owner()])
 		_steam.cancel()
+		_lobby.visible = true
+		_menu.visible = false
 	_lobby._adv_box.visible = false
 	_lobby._adv.pressed.emit()
 	_lobby._steam_id.text = str(LOBBY)
@@ -907,6 +922,15 @@ func _tap(code: int) -> void:
 		root.push_input(e)
 
 
+## Wciśnięcie i puszczenie przycisku pada w oknie gry.
+func _pad(button: int) -> void:
+	for down: bool in [true, false]:
+		var e := _pad_b()
+		e.button_index = button
+		e.pressed = down
+		root.push_input(e)
+
+
 func _pad_b() -> InputEventJoypadButton:
 	var e := InputEventJoypadButton.new()
 	e.button_index = JOY_BUTTON_B
@@ -978,6 +1002,7 @@ func _in_game() -> void:
 	_check("klawisz F2 w grze bez lobby Steam: mówi, że zakłada się je w odprawie, przed startem",
 		_toast("This game has no Steam lobby. To open one, set Access to FRIENDS (STEAM) in the briefing before you start."))
 	await _pads(LOOT)
+	await _held_throw()
 	_pm.open()
 	var row := Button.new()
 	_pm._start_capture("jump", 0, row)
@@ -1117,6 +1142,29 @@ func _pads(text: String) -> void:
 	_button("STAY").pressed.emit()
 
 
+## Przedmiot leci, gdy gracz puści klawisz, a menu i pytanie puszczają go za niego. W drużynie, bo solo świat pod nimi stoi.
+func _held_throw() -> void:
+	var bank: Node = root.get_node("Arsenal")
+	var kind: String = bank.selected_throwable()
+	var had: int = bank.get_throwable(kind)
+	var got: Array = []
+	_squad([2])
+	for cover: Callable in [_pm.open, _invite.bind(LOBBY)]:
+		Input.action_press("throw")
+		await _steps()
+		got.append(_me()._throw_armed)
+		cover.call()
+		await _steps()
+		got.append(bank.get_throwable(kind))
+		if _pm.asking():
+			_button("STAY").pressed.emit()
+		else:
+			_pm.close()
+	_squad([])
+	await _frames()
+	_check("granat przygotowany do rzutu, gdy w drużynie staje menu pauzy albo pytanie: zostaje w zapasie", had > 0 and got == [true, had, true, had] and _running(), [kind, had, got])
+
+
 func _toast(text: String) -> bool:
 	return root.get_node("Msg").live("net.%d" % text.hash()).get("text", "") == text
 
@@ -1125,6 +1173,11 @@ func _toast(text: String) -> bool:
 func _f2() -> void:
 	set_multiplayer(_team, _steam.get_path())              # `_team` jest tu jeszcze klientem
 	_check("F2 u klienta bez lobby Steam: może je założyć tylko host", _steam.invite() == "This squad has no Steam lobby. Only the host can open one.")
+	_steam.lobby_id = LOBBY
+	_invite(LOBBY)
+	_check("zaproszenie do drużyny, w której gość już jest: jedno zdanie, bez pytania", not _pm.asking() and _toast(ALREADY))
+	root.get_node("Msg").withdraw("net.%d" % ALREADY.hash())
+	_steam.lobby_id = 0
 	set_multiplayer(null, _steam.get_path())
 	_team.me = 1
 	_squad([])
@@ -1132,7 +1185,7 @@ func _f2() -> void:
 	_steam.lobby_id = LOBBY
 	_check("F2 z lobby: okno zaproszeń Steama", _steam.invite().begins_with("Invite dialog opened.") and _client.invited == [LOBBY])
 	_invite(LOBBY)
-	_check("zaproszenie do własnej drużyny: jedno zdanie, bez pytania", not _pm.asking() and _toast(ALREADY))
+	_check("zaproszenie do własnej drużyny u hosta: tak samo", not _pm.asking() and _toast(ALREADY))
 	_client.owner = 0
 	_check("Steam usunął hosta z lobby: F2 nie zaprasza do lobby, którego nie ma", _steam.invite().begins_with("This game has no Steam lobby.") and _client.invited == [LOBBY])
 	_client.owner = HOST
