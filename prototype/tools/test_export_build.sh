@@ -4,7 +4,8 @@
 # 1. Zwykły eksport: te same polecenia co przed paczką debug i nic poza jej folderem.
 # 2. --debug i --allow-synth w dowolnej kolejności, osobny folder; --both: jeden import i jeden spis shaderów, project.godot jak przed eksportem.
 # 3. Nieznany argument: kod 2 i podpowiedź, bez uruchamiania czegokolwiek.
-# 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą.
+# 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą; LICENCJE.txt z całym
+#    tekstem każdego pliku licencji z repo, a gdy któregoś brakuje, paczka nie powstaje.
 # 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; ten sam commit ma zawsze ten sam numer;
 #    nieudanego eksportu nie da się spakować, folderu z override.cfg z prób też nie.
 set -u
@@ -20,6 +21,8 @@ same() { if [ "$2" = "$3" ]; then ok "$1"; else fail "$1"; printf -- '--- jest\n
 mkdir -p "$BOX/bin" "$BOX/repo/game/tools" "$BOX/repo/game/scripts" "$BOX/repo/game/scenes" "$BOX/repo/game/audio_licensed"
 cp project.godot export_presets.cfg steam_appid.txt "$BOX/repo/game/"
 cp tools/export_build.sh tools/package_build.sh tools/testers_readme.txt "$BOX/repo/game/tools/"
+LICENSES="art/char3d/mpfb/CREDITS.md art/char3d/anim/CREDITS.md tools/licenses/Godot.txt addons/godotsteam/license.md $(ls art/fonts/OFL.txt art/fonts/licenses/*.txt)"
+for f in $LICENSES; do mkdir -p "$BOX/repo/game/$(dirname "$f")"; cp "$f" "$BOX/repo/game/$f"; done
 command -v python >/dev/null 2>&1 || { printf '#!/bin/sh\nexec python3 "$@"\n' >"$BOX/bin/python"; chmod +x "$BOX/bin/python"; }
 cat >"$BOX/bin/godot" <<'EOF'
 #!/usr/bin/env bash
@@ -94,6 +97,8 @@ EXPORT_FAILS=1 bash tools/export_build.sh --both --allow-synth >"$BOX/out.txt" 2
 same "nieudany eksport: kod błędu, project.godot jak przed eksportem" "$code $(git status --porcelain -- project.godot)" "1 "
 game; code=$?
 same "… i bez paczki ze starym numerem" "$code $(ls ../build | grep zip)" "1 "
+run --allow-synth; mv addons/godotsteam/license.md "$BOX/license.md"; game; code=$?; mv "$BOX/license.md" addons/godotsteam/license.md
+same "brak pliku licencji: paczka nie powstaje" "$code $(ls ../build | grep zip)" "1 "
 
 run --allow-synth
 git config core.abbrev 12; bash tools/export_build.sh --debug --allow-synth >/dev/null 2>&1; git config --unset core.abbrev
@@ -104,7 +109,7 @@ B="$(git rev-parse HEAD | cut -c1-9)"
 run --debug --allow-synth; mv ../build_a/windows* ../build/
 game --both || fail "package_build.sh --both: $(cat "$BOX/out.txt")"
 same "dwie paczki, każda z numerem swojego eksportu" "$(ls ../build | grep zip)" "$(printf '%s\n' "dead-air-87_$VER+${A}_windows.zip" "dead-air-87_$VER+${B}_windows-debug.zip" | sort)"
-python -X utf8 - "$VER" >"$BOX/zip.txt" <<'EOF'
+python -X utf8 - "$VER" $LICENSES >"$BOX/zip.txt" <<'EOF'
 import glob
 import sys
 import zipfile
@@ -117,12 +122,16 @@ for path in sorted(glob.glob("../build/*.zip"), key=lambda p: "debug" in p):
         head = z.read(folder + "/CZYTAJ.txt").decode("utf-8-sig").splitlines()
         number = path.split("_")[1]
         print("debug na górze" if "WERSJA DEBUG" in head[0] else "zwykła", sum(number in line for line in head) >= 3)
+        licenses = z.read(folder + "/LICENCJE.txt").decode("utf-8-sig").replace("\r\n", "\n")
+        print("bez licencji:", [f for f in sys.argv[2:] if open(f, encoding="utf-8").read().strip() not in licenses])
 EOF
-same "zawartość paczek: osobne foldery, ta sama nazwa gry, instrukcja z numerem" "$(cat "$BOX/zip.txt")" "\
-dead-air-87/CZYTAJ.txt dead-air-87/dead-air-87.exe dead-air-87/dead-air-87.pck dead-air-87/steam_appid.txt --export-release
+same "zawartość paczek: osobne foldery, ta sama nazwa gry, instrukcja z numerem, wszystkie licencje" "$(cat "$BOX/zip.txt")" "\
+dead-air-87/CZYTAJ.txt dead-air-87/LICENCJE.txt dead-air-87/dead-air-87.exe dead-air-87/dead-air-87.pck dead-air-87/steam_appid.txt --export-release
 zwykła True
-dead-air-87-debug/CZYTAJ.txt dead-air-87-debug/dead-air-87.exe dead-air-87-debug/dead-air-87.pck dead-air-87-debug/steam_appid.txt --export-debug
-debug na górze True"
+bez licencji: []
+dead-air-87-debug/CZYTAJ.txt dead-air-87-debug/LICENCJE.txt dead-air-87-debug/dead-air-87.exe dead-air-87-debug/dead-air-87.pck dead-air-87-debug/steam_appid.txt --export-debug
+debug na górze True
+bez licencji: []"
 same "presety bez dead-air-87.console.exe (Godot robi go tylko paczce debug)" "$(grep -c '^debug/export_console_wrapper=0' export_presets.cfg)" "$(grep -c '^\[preset\.[0-9]*\.options\]' export_presets.cfg)"
 
 [ $rc -eq 0 ] && echo "[EXPORT-TEST] PASS" || echo "[EXPORT-TEST] FAIL"

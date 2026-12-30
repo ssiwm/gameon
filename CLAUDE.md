@@ -78,7 +78,7 @@ godot --headless --path prototype -- --host --enemytest --autoquit=300  # wrogow
 godot --headless --path prototype -s tools/test_sound_grid.gd  # droga dźwięku po mapie
 godot --headless --path prototype -s tools/test_boot_scripts.gd  # zwykły start nie wczytuje testów ani scripts/dev/ (1.7.1115)
 godot --headless --path prototype -s tools/test_boot_scene.gd [-- --quit]  # pierwszy obraz gotowej paczki (boot.gd, 1.7.1127): lekki, scena główna w wątku, menu przejmuje tło, tytuł i muzykę w tym samym miejscu i chwili, znacznik pracy od pierwszego obrazu; `--quit`: okno zamknięte w trakcie wczytywania
-bash prototype/tools/test_export_build.sh  # eksport i paczki ZIP bez prawdziwego Godota: zwykła, `--debug` i `--both`, argumenty, foldery, nazwy, numer buildu
+bash prototype/tools/test_export_build.sh  # eksport i paczki ZIP bez prawdziwego Godota: zwykła, `--debug` i `--both`, argumenty, foldery, nazwy, numer buildu, LICENCJE.txt
 godot --headless --path prototype -s tools/test_session_reset.gd -- --port=24935  # koniec sesji: autoloady bez stanu z cudzej gry (`reset_session`)
 godot --headless --path prototype -s tools/test_layers.gd  # warstwy fizyki (`layers.gd`): sceny, edytor, bez masek wpisanych liczbą
 godot --headless --path prototype -s tools/test_lag_targets.gd -- --host --nobot --mission=z1_b1 --port=24957  # strzał klienta w przeszłość (`lag_comp.gd`, `lag_history.gd`): Stalker, Żyła, Pijawka, Łupacz — kula i szyna, ukrycie, śmierć, ściana
@@ -207,7 +207,7 @@ godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikat
 godot --headless --path prototype -s tools/test_translations.gd  # każdy tekst UI (`tr("…")` i podany wprost) ma polski wiersz w ui.csv
 godot --path prototype -- --host --nobot --mission=z1_m1 --lang=pl --notifyshots=KATALOG  # zrzuty komunikatów z grafiką… — okno, override.cfg
 godot --headless --path prototype -s tools/test_away_pause.gd  # pauza solo po utracie okna, rozłączeniu pada i pod nakładką Steam (away_pause.gd)
-godot --headless --path prototype -s tools/test_steam_state.gd  # lobby pokazuje prawdziwy stan Steama, a Steam włączony po starcie gry łączy się sam (steam_net.gd)
+godot --headless --path prototype -s tools/test_steam_state.gd  # menu i lobby pokazują prawdziwy stan Steama, a Steam włączony po starcie gry łączy się sam (steam_net.gd)
 godot --headless --path prototype -s tools/test_voice.gd  # głos gracza wg płci (VOICE_MOCAP_PLAN.md A2–A3)
 godot --headless --path prototype -s tools/test_note_contrast.gd  # kontrast i jasność papieru notatek (ciemna…
 godot --headless --path prototype -s tools/test_colorblind.gd  # filtr „Color vision” (colorblind_fx.gd): pary kolorów z gry w oku z zaburzeniem, szarości, jasność; po zmianie koloru, który coś znaczy; macierze: tools/colorblind_fit.py

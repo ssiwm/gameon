@@ -289,7 +289,6 @@ func _freezes() -> void:
 	view.free()
 
 
-## Klatka, w której silnik rysuje przez `ms`.
 ## Klient nie ma wiersza `mission_start`, a jego `system` powstaje, zanim gracz odpowie na pytanie o mikrofon: odpowiedź widać w próbkach `perf`.
 func _changed_setup() -> void:
 	var voice := root.get_node("Voice")
@@ -311,8 +310,18 @@ func _changed_setup() -> void:
 	settings.fps_idx = keep[3]
 	_check("perf: mikrofon i limit klatek tylko wtedy, gdy są inne niż w wierszu system", seen == [["", false, false], ["HIGH", true, false], ["", false, false]]
 		and _rows("system")[0]["mic"] == "OFF", str(seen))
+	var was: Dictionary = SessionLog._setup          # okna i vsync bez ekranu nie przełączymy: inny jest wiersz `system`, a nie gra
+	SessionLog._setup = {"window": [1, 1], "fullscreen": not was["fullscreen"], "vsync": "?", "fps_cap": -1, "cpu_awake": not was["cpu_awake"], "mic": "?"}
+	SessionLog._perf_t = SessionLog.PERF_EVERY
+	await _frames(1, "z1_m2")
+	var all: Dictionary = _rows("perf").back()
+	var want: Dictionary = JSON.parse_string(JSON.stringify(was))          # w dzienniku liczby są ułamkami
+	_check("perf: każde pole, które gracz może zmienić po starcie", want.keys().all(func(k: String) -> bool: return SessionLog._setup.has(k) and all.get(k) == want[k]),
+		str(want) + " " + str(all))
+	SessionLog._setup = was
 
 
+## Klatka, w której silnik rysuje przez `ms`.
 func _draw_for(ms: int) -> void:
 	SessionLog._on_draw()
 	OS.delay_msec(ms)

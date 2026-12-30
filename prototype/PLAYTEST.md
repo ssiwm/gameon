@@ -59,7 +59,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       `session_perf.py` napisze „awaria?” z samego znacznika `run_….json`. Misja urwana awarią nie ma w dzienniku końca, więc nie wchodzi do liczb:
       `fun_report.py` i `session_progress.py` wypisują takie próby na końcu i trzeba je doliczyć ręcznie do wniosków.
       **Pulpit przy zamykaniu gry:** 29.12.2026 na komputerze autora pulpit Windows (`dwm.exe`) padał, gdy znikało okno gry; po restarcie już nie,
-      a przyczyny nie udało się ustalić. CZYTAJ.txt pyta o to każdego testera: zapisz odpowiedź obok modelu karty i wersji sterownika (`system` w dzienniku).
+      a przyczyny nie udało się ustalić. CZYTAJ.txt pyta o to każdego testera: zapisz odpowiedź obok modelu karty (`system` w dzienniku) i wersji
+      sterownika (`GPU driver` w `info.txt` w ZIP-ie z ZGŁOŚ PROBLEM; w samym katalogu `sessions` jej nie ma).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
