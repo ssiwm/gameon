@@ -22,7 +22,8 @@ przydaje się po pomiarze w oknie uruchomionym ze skryptu, które zwykle nie jes
 Dzienniki debug (`system.debug`: paczka z `export_build.sh --debug` albo gra ze źródeł) mają wolniejsze skrypty, więc dostają te same sekcje osobno,
 pod własnym nagłówkiem, i nie wchodzą do liczb zwykłej paczki. Starszy dziennik nie ma tego pola i liczy się jak dotąd.
 Na końcu „Awarie i błędy”: `crash_prev` i `error` ze wszystkich wybranych plików, także debug; błąd ma mapę, plik z wierszem i funkcją, a w nawiasie
-miejsce w silniku.
+miejsce w silniku. Awarię zgłasza dopiero następne uruchomienie gry, więc gdy go nie było, w folderze zostaje znacznik `run_<pid>.json` (run_mark.gd)
+i raport wypisuje go jako „awaria?”: tak samo wygląda gra, która działała, gdy ktoś kopiował folder.
 Sekcja „Grafika dobrana do karty” (pola `gfx_*`, gpu_probe.gd) ma wiersz na sesję: wynik pomiaru karty przy pierwszym uruchomieniu, co gra wybrała,
 czy gracz to zmienił i ile ms na klatkę miała zająć karta w największej walce w najdroższym miejscu misji, a ile zajmowała. Zmierzone p95 wyraźnie
 powyżej przewidywanego (ponad 10%) znaczy, że na tej karcie przelicznik (`COST` w gpu_probe.gd) jest za niski; nie dotyczy to kart, które kończą
@@ -169,8 +170,26 @@ def print_freezes(watch, known, causes=False):
         print("  %6.0f ms  %-19s t=%-7s %-8s %s" % (r["ms"], r["journal"], r.get("t", "?"), place(r), ", ".join(parts)))
 
 
-def print_trouble(watch):
-    """Sekcja „Awarie i błędy”: crash_prev i error; błąd ma w dzienniku kilka wierszy z rosnącym licznikiem, liczy się największy."""
+def left_marks(args, crashes):
+    """Znaczniki pracy gry, których żadne następne uruchomienie nie zamieniło na `crash_prev`: (nazwa z osobą, ostatni stan)."""
+    known = {(r["journal"].rpartition("/")[0], r.get("start")) for r in crashes}      # folder osoby skopiowany drugi raz, już po ponownym starcie
+    marks = []
+    for path in session_dirs.files(args.dir, "run_*.json"):
+        name, state = session_dirs.label(path, args.dir), {}
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    state = json.loads(line)
+                except ValueError:
+                    continue
+        start = state.get("start", "")
+        if not state.get("done") and (name.rpartition("/")[0], start) not in known and start[:10] >= args.since and state.get("build", "?").startswith(args.build):
+            marks.append((name, state))
+    return marks
+
+
+def print_trouble(watch, marks=()):
+    """Sekcja „Awarie i błędy”: crash_prev, znaczniki z `left_marks` i error; błąd ma w dzienniku kilka wierszy z rosnącym licznikiem, liczy się największy."""
     crashes = [r for r in watch if r["ev"] == "crash_prev"]
     errors = {}
     for r in watch:
@@ -178,13 +197,16 @@ def print_trouble(watch):
             key = tuple(r.get(k) for k in ("journal", "kind", "text", "file", "line", "engine"))
             if key not in errors or r.get("n", 0) >= errors[key].get("n", 0):
                 errors[key] = r
-    if not crashes and not errors:
+    if not crashes and not errors and not marks:
         return
     print("\nAwarie i błędy")
     for r in crashes:
         name = "/".join([*r["journal"].split("/")[:-1], r.get("log") or "(dziennik nieznany)"])       # osoba z dziennika, który awarię zgłosił
         print("  awaria  %-19s build %s, mapa %s %s, po %s s, %s, log %s%s" % (name, r.get("build") or "?", r.get("map") or "?",
               r.get("phase") or "", r.get("up", "?"), r.get("how", "?"), r.get("engine_log", "brak"), " (wspólny z drugą grą)" if r.get("shared") else ""))
+    for name, r in marks:
+        print("  awaria? %-19s build %s, mapa %s %s, start %s, dziennik %s: gra padła i nikt jej już nie włączył albo działała, gdy kopiowano folder" % (
+            name, r.get("build", "?"), r.get("map", "?"), r.get("phase", ""), r.get("start", "?"), r.get("log", "nieznany")))
     for r in sorted(errors.values(), key=lambda r: -r.get("n", 0)):
         where = "%s:%s %s" % (r["file"].replace("res://", ""), r.get("line", "?"), r.get("func", "")) if r.get("file") else ""
         print("  błąd ×%-5d %-19s %-6s %s  %s%s" % (r.get("n", 0), r["journal"], r.get("map", "?"), where, (r.get("text") or "")[:160],
@@ -316,7 +338,8 @@ def main(argv=None):
               % ("\n" if plain else "", len(debug) - sources, sources))
         print_smoothness(debug, args)
     print_cards(cards)
-    print_trouble([r for *_, watch in plain + debug for r in watch])
+    trouble = [r for *_, watch in plain + debug for r in watch]
+    print_trouble(trouble, left_marks(args, [r for r in trouble if r["ev"] == "crash_prev"]))
 
 
 if __name__ == "__main__":
