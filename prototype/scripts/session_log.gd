@@ -84,6 +84,8 @@ extends RefCounted
 ##                  próbki). Skok `gpu` bez zmiany draws / prims / vram wskazuje obce obciążenie karty (inny program), nie scenę gry
 ##                  Od 1.7.886 spin: część klatek próbki (0–1), w których pracował wątek pełnego taktowania procesora (cpu_awake.gd);
 ##                  0 przy wyłączonym ustawieniu, w tle i w menu — takich próbek nie porównuj z resztą bez tego pola
+##                  window, fullscreen, vsync, fps_cap, cpu_awake, mic (od 1.7.1142): tylko te, które są już inne niż w `system`. Ten wiersz powstaje
+##                  przy pierwszym obrazie menu, więc przy pierwszym uruchomieniu nie zna jeszcze odpowiedzi gracza na pytanie o mikrofon
 ##                  gfx (np. „LOW”): jakość i skala renderu, tylko gdy gracz zmienił je po otwarciu pliku (inne niż w `system`); gfx_est: ile ms karty ma
 ##                  zająć przy tych ustawieniach i tym oknie największa walka w najdroższym miejscu misji (tylko z gfx_ref; porównuj z `gpu` + `gpu_ui`)
 ##                  Od 1.7.1119 max_t (chwila najdłuższej klatki próbki, w tych samych sekundach co `t`) i max_pos (gdzie stał wtedy lokalny gracz;
@@ -199,6 +201,7 @@ static var _kills_by := {}             ## id gracza → {rodzaj wroga → zabój
 static var _xp_by := {}                ## id gracza → XP za zabójstwa w tej próbie
 static var _build := ""
 static var _gfx := ""                  ## jakość i skala renderu z wiersza `system`; „” — pliku jeszcze nie ma
+static var _setup := {}                ## to, co z tego wiersza gracz może zmienić później (_setup_now); „{}” — pliku jeszcze nie ma
 static var _ft := PackedFloat32Array()  ## ms klatek od ostatniej próbki `perf`
 static var _gpu := 0.0                 ## suma ms GPU obserwowanych viewportów od ostatniej próbki
 static var _gpu_each := PackedFloat64Array()  ## suma ms GPU każdego obserwowanego viewportu osobno (gpu_w, gpu_a)
@@ -271,6 +274,10 @@ static func build() -> String:
 static func xy(v: Vector2) -> Array:
 	return [roundi(v.x), roundi(v.y)]
 
+static func _setup_now() -> Dictionary:
+	return {"window": xy(Vector2(DisplayServer.window_get_size())), "fullscreen": Settings.fullscreen, "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
+		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "cpu_awake": Settings.cpu_awake, "mic": Voice.log_state()}      # mic: GATE0_PLAN.md E0, kto grał z mikrofonem
+
 static func _open() -> bool:
 	DirAccess.make_dir_recursive_absolute(dir)
 	var base := "%s/%s" % [dir, Time.get_datetime_string_from_system().replace("T", "_").replace(":", "-")]
@@ -290,10 +297,11 @@ static func _open() -> bool:
 	var row := {"t": 0.0, "ev": "system", "build": build(), "debug": OS.is_debug_build(), "source": OS.has_feature("editor"),
 		"gpu": RenderingServer.get_video_adapter_name(), "gpu_vendor": RenderingServer.get_video_adapter_vendor(),
 		"cpu": OS.get_processor_name(), "threads": OS.get_processor_count(), "ram_gb": snappedf(float(mem.get("physical", 0)) / 1073741824.0, 0.1),
-		"os": OS.get_name(), "screen": xy(Vector2(DisplayServer.screen_get_size())), "window": xy(Vector2(DisplayServer.window_get_size())),
-		"fullscreen": Settings.fullscreen, "quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(), "vsync": Settings.VSYNC_NAMES[Settings.vsync_idx],
-		"fps_cap": Settings.FPS_LIST[Settings.fps_idx], "cpu_awake": Settings.cpu_awake, "char": Characters.active_id,       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
-		"mic": Voice.log_state()}                                                            # GATE0_PLAN.md E0: kto grał z mikrofonem
+		"os": OS.get_name(), "screen": xy(Vector2(DisplayServer.screen_get_size())),
+		"quality": Settings.QUALITY_NAMES[Settings.quality_idx], "render_scale": Settings.render_scale(),
+		"char": Characters.active_id}       # anonimowy id postaci (PROFILES_PLAN.md D2), nie kryptonim
+	_setup = _setup_now()
+	row.merge(_setup)
 	_gfx = Settings.gfx_name()
 	if Settings.gfx_pick != "":
 		row.merge({"gfx_pick": Settings.gfx_pick, "gfx_own": Settings.gfx_pick != _gfx})
@@ -984,6 +992,10 @@ static func frame(delta: float, map_id: String, loading := false) -> void:
 		"spin": snappedf(minf(float(spin_frames) / float(n), 1.0), 0.01)})
 	if _gfx != "" and Settings.gfx_name() != _gfx:
 		row["gfx"] = Settings.gfx_name()
+	var now := _setup_now()
+	for k: String in _setup:
+		if now[k] != _setup[k]:
+			row[k] = now[k]
 	if Settings.gfx_ref > 0.0:
 		row["gfx_est"] = snappedf(GpuProbe.mission_ms(Settings.gfx_ref, Settings.quality_idx, Settings.render_scale(), DisplayServer.window_get_size()), 0.1)
 	if not _max_pos.is_empty():
@@ -1052,6 +1064,7 @@ static func reset_for_test() -> void:
 	_max_ms = 0.0
 	_file = null
 	_gfx = ""
+	_setup = {}
 	path = ""
 	_open_failed = false
 	reset_session()

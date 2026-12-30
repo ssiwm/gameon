@@ -236,6 +236,7 @@ func _freezes() -> void:
 	await _frames(1, "z1_m3")
 	perf = _rows("perf").back()
 	_check("perf: najdłuższa klatka ze zmianą mapy nie ma miejsca", float(perf.get("max", 0)) >= 399.0 and not perf.has("max_pos"), str(perf))
+	await _changed_setup()
 
 	# limit: tyle przestojów nie zmieści się w teście, więc cofamy zegar poprzedniej klatki
 	for i in SessionLog.FREEZE_LIMIT + 10:
@@ -289,6 +290,29 @@ func _freezes() -> void:
 
 
 ## Klatka, w której silnik rysuje przez `ms`.
+## Klient nie ma wiersza `mission_start`, a jego `system` powstaje, zanim gracz odpowie na pytanie o mikrofon: odpowiedź widać w próbkach `perf`.
+func _changed_setup() -> void:
+	var voice := root.get_node("Voice")
+	var settings := root.get_node("Settings")
+	var keep := [voice.enabled, voice.status, voice.sens, settings.fps_idx]
+	var seen := []
+	for on: bool in [false, true, false]:
+		voice.enabled = on or keep[0]
+		voice.status = "ON"
+		voice.sens = 2
+		settings.fps_idx = keep[3] if not on else (keep[3] + 1) % settings.FPS_LIST.size()
+		SessionLog._perf_t = SessionLog.PERF_EVERY
+		await _frames(1, "z1_m2")
+		var perf: Dictionary = _rows("perf").back()
+		seen.append([perf.get("mic", ""), perf.has("fps_cap"), perf.has("window")])
+	voice.enabled = keep[0]
+	voice.status = keep[1]
+	voice.sens = keep[2]
+	settings.fps_idx = keep[3]
+	_check("perf: mikrofon i limit klatek tylko wtedy, gdy są inne niż w wierszu system", seen == [["", false, false], ["HIGH", true, false], ["", false, false]]
+		and _rows("system")[0]["mic"] == "OFF", str(seen))
+
+
 func _draw_for(ms: int) -> void:
 	SessionLog._on_draw()
 	OS.delay_msec(ms)
