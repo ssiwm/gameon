@@ -299,6 +299,8 @@ docelowa nie jest wydana. Ustal to z pomocą Steamworks przed premierą dema.
 - [ ] Gra zapisana na Next Fest (do 25 kwietnia 2027), demo i strona wysłane do sprawdzenia (do 10 maja, najpóźniej 24 maja).
 - [ ] Build Windows + Linux wyeksportowany, biblioteki `*.dll`/`*.so` obok binarki.
 - [ ] W depotach jest zwykła paczka (`build/windows`, `build/linux`), nie debug (`…-debug`).
+- [ ] Autorzy i licencje są w depocie (`LICENCJE.txt`: dziś robi go tylko `package_build.sh`, prosto do ZIP-a) i wyjaśniona jest licencja hełmu M1951 (`jaldmic_m1951_72`): oficjalna
+      paczka MakeHuman hats04 podaje CC BY, a nagłówek pliku AGPL3 (wygląda na domyślny tekst starego eksportera). Potwierdzić u autora albo wymienić hełm.
 - [ ] `steam_appid.txt` **wykluczony** z depotów (lub usunięty z folderu paczki).
 - [ ] Upload przez SteamPipe zakończony, build ustawiony na `default`.
 - [ ] Test instalacji ze Steam na czystym koncie (start, lobby, overlay F2, relay).

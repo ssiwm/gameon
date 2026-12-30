@@ -1,3 +1,4 @@
+Special Elite: Copyright (c) 2010 by Brian J. Bonislawsky DBA Astigmatic (AOETI). All rights reserved. Available under the Apache 2.0 licence.
 
                                  Apache License
                            Version 2.0, January 2004

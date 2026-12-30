@@ -30,7 +30,8 @@ Pola XP / poziomu / perków (`xp`, `level`, `perks` w `mission_start.equipment`,
 oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część raportu (wyniki, czasy, złom od 1.7.347).
 
 Minuty do poziomu, złom w banku i próbki należą do zapisu hosta, więc w katalogu z kilkoma sesjami każdy host ma własny wiersz (poznaje się go po
-postaci, nie po folderze). Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
+postaci, nie po folderze), liczony ze wszystkich jego prób, także tych, które `--difficulty` i `--min-humans` pomijają w reszcie raportu.
+Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
@@ -78,13 +79,13 @@ def med(values):
 
 
 def load(args):
-    """Pliki → (lista sesji {host, attempts: [...], buys: [...]} w kolejności zapisu, próby bez końca, dzienniki z paczki debug)."""
-    sessions, torn, debug = [], [], []
+    """Pliki → (lista sesji {attempts: [...], buys: [...]} w kolejności zapisu, hosty z ich próbami, próby bez końca, dzienniki z paczki debug)."""
+    sessions, hosts, torn, debug = [], {}, [], []
     for path in session_dirs.logs(args.dir):
         if args.since and os.path.basename(path)[:10] < args.since:
             continue
         journal = session_dirs.label(path, args.dir)
-        char = ""
+        folder, char = journal.rpartition("/")[0], ""
         cur = None
         attempts, buys, hints, hub = [], [], [], []
         last_success = None
@@ -101,7 +102,7 @@ def load(args):
                     break                             # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
                 char = e.get("char", "")
             if ev == "mission_start":
-                cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": [], "pos": []}
+                cur = {"start": e, "char": e.get("char") or char, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": [], "pos": []}
             elif ev == "mission_end" and cur is not None:
                 cur["end"] = e
                 before, clock = clock, float(e.get("time", 0))
@@ -134,12 +135,15 @@ def load(args):
                 hub[-1]["stations"].append(e)
             elif ev == "hub_station_end" and hub:
                 hub[-1].setdefault("ends", []).append(e)
+        for a in attempts:
+            if str(a["start"].get("build", "")).startswith(args.build):
+                hosts.setdefault(a["char"] or (folder,), {"folder": folder, "char": a["char"], "attempts": []})["attempts"].append(a)
         attempts = [a for a in attempts if keep(a, args)]
         if attempts or buys or hub:
-            sessions.append({"host": (journal.rpartition("/")[0], char), "attempts": attempts, "buys": buys, "hints": hints, "hub": hub})
+            sessions.append({"attempts": attempts, "buys": buys, "hints": hints, "hub": hub})
         if cur is not None and keep(cur, args) and build_version(cur["start"].get("build", "")) >= session_dirs.QUIT_SINCE:
             torn.append((journal, cur["start"].get("map"), cur["humans"], max([float(e.get("t", 0.0)) for e in cur["pos"]], default=0.0)))
-    return sessions, torn, debug
+    return sessions, hosts, torn, debug
 
 
 def keep(a, args):
@@ -153,20 +157,13 @@ def keep(a, args):
     return a["humans"] >= args.min_humans
 
 
-def host_rows(sessions):
+def host_rows(hosts):
     """Minuty misji do kolejnych poziomów, złom w banku i próbki osobno dla każdego hosta: to liczby z jego zapisu. Host to postać, bo jej dzienniki leżą
     czasem w folderach kilku sesji albo w katalogu i rozpakowanym ZIP-ie naraz. Starsze dzienniki, bez postaci, dzieli folder osoby."""
-    hosts, places = defaultdict(list), {}
-    for s in sessions:
-        key = s["host"][1] or s["host"]
-        hosts[key].extend(s["attempts"])
-        places.setdefault(key, s["host"])
-    folders = Counter(folder for folder, _ in places.values())
+    folders = Counter(h["folder"] for h in hosts.values())
     rows = {}
-    for key, attempts in hosts.items():
-        if not attempts:
-            continue
-        folder, char = places[key]
+    for h in hosts.values():
+        folder, char, attempts = h["folder"], h["char"], h["attempts"]
         minutes, reached, had = 0.0, {}, 0
         for a in attempts:                                 # wszystkie próby, także przegrane
             for e in a["start"].get("equipment", []):
@@ -184,7 +181,7 @@ def host_rows(sessions):
     return rows
 
 
-def report(sessions):
+def report(sessions, hosts):
     rep = {}
     attempts = [a for s in sessions for a in s["attempts"]]
     campaign = [a for a in attempts if a["start"].get("mode") == "campaign"]
@@ -246,7 +243,7 @@ def report(sessions):
     rep["profile"] = {"level_at_start": dict(sorted(lv.items())), "perk_rate_l2": round(sum(perk_ok) / len(perk_ok), 2) if perk_ok else None,
                       "two_perks_rate_l4": round(sum(perk2_ok) / len(perk2_ok), 2) if perk2_ok else None,
                       "curve": {n: xp_for_level(n) for n in range(2, 11)}}
-    rep["hosts"] = host_rows(sessions)
+    rep["hosts"] = host_rows(hosts)
 
     # --- kryjówka: zakupy, odmowy, saldo
     buys = [b for s in sessions for b in s["buys"]]
@@ -749,8 +746,8 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    sessions, torn, debug = load(args)
-    rep = report(sessions)
+    sessions, hosts, torn, debug = load(args)
+    rep = report(sessions, hosts)
     print_report(rep)
     session_dirs.print_skipped(torn, debug)
     if args.json:

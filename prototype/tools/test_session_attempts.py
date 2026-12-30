@@ -147,6 +147,22 @@ class Progress(unittest.TestCase):
             files = {"sesja1/P1/2027-01-10_18-00-00.jsonl": self.host(char, (1, 0, {}), (2, 5, {})), "sesja2/P1/2027-01-12_18-00-00.jsonl": self.host(char, (3, 9, {}))}
             self.assertEqual({k: v["minutes_to_level"] for k, v in run(session_progress, files)[1]["hosts"].items()}, rows)
 
+    def test_two_characters(self):
+        """Gracz założył w menu drugą postać już po wierszu `system`: każda próba należy do postaci, która w niej grała."""
+        plays = lambda char: {"start": {"char": char}}
+        text, rep = run(session_progress, {"P1/2027-01-10_18-00-00.jsonl": self.host("aa", (5, 900, plays("aa")), (1, 0, plays("bb")), (2, 40, plays("bb")))})
+        self.assertEqual({k: (v["minutes_to_level"], v["bank_first_last"]) for k, v in rep["hosts"].items()},
+                         {"P1 postać aa": ({}, [900, 900]), "P1 postać bb": ({"2": 5.0}, [0, 40])}, text)
+
+    def test_filtered_out(self):
+        """Host grał we dwoje, godzinę sam i znów we dwoje: `--min-humans` i `--difficulty` wybierają próby do tabel map, ale nie skracają mu drogi do poziomu."""
+        both = {"crews": ((100, 2, 0),), "start": {"difficulty": "HARD"}}
+        files = {"2027-01-10_18-00-00.jsonl": self.host("aa", (1, 0, both), (1, 0, {"time": 3000.0}), (6, 0, both))}
+        for flags in (("--min-humans", "2"), ("--difficulty", "HARD")):
+            text, rep = run(session_progress, files, *flags)
+            self.assertEqual((rep["maps"]["z1_m1"]["attempts"], [v["minutes_to_level"]["6"] for v in rep["hosts"].values()]), (2, [55.0]), text)
+        self.assertEqual(run(session_progress, files, "--build", "1.7.1999")[1]["hosts"], {})
+
     def test_checkpoint_clock(self):
         """Powrót do punktu kontrolnego bossa nie zeruje zegara misji: 10 minut do śmierci i 2 minuty po niej to 12 minut, nie 22."""
         back = {"result": "wipe", "time": 720.0, "nr": 2, "start": {"checkpoint": "boss"}}

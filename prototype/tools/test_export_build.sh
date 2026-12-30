@@ -5,7 +5,7 @@
 # 2. --debug i --allow-synth w dowolnej kolejności, osobny folder; --both: jeden import i jeden spis shaderów, project.godot jak przed eksportem.
 # 3. Nieznany argument: kod 2 i podpowiedź, bez uruchamiania czegokolwiek.
 # 4. Paczki: „debug” w nazwie i osobny folder w środku, ta sama nazwa gry, zdanie na górze CZYTAJ.txt, bez wersji z konsolą; LICENCJE.txt z całym
-#    tekstem każdego pliku licencji z repo, a gdy któregoś brakuje, paczka nie powstaje.
+#    tekstem plików licencji wypisanych niżej (LICENSES); bez pliku, który package_build.sh zna z nazwy, paczka nie powstaje.
 # 5. Numer w nazwie jest z eksportu, który leży w folderze, także gdy zwykła i debug są z różnych commitów; ten sam commit ma zawsze ten sam numer;
 #    nieudanego eksportu nie da się spakować, folderu z override.cfg z prób też nie.
 set -u
@@ -21,7 +21,9 @@ same() { if [ "$2" = "$3" ]; then ok "$1"; else fail "$1"; printf -- '--- jest\n
 mkdir -p "$BOX/bin" "$BOX/repo/game/tools" "$BOX/repo/game/scripts" "$BOX/repo/game/scenes" "$BOX/repo/game/audio_licensed"
 cp project.godot export_presets.cfg steam_appid.txt "$BOX/repo/game/"
 cp tools/export_build.sh tools/package_build.sh tools/testers_readme.txt "$BOX/repo/game/tools/"
-LICENSES="art/char3d/mpfb/CREDITS.md art/char3d/anim/CREDITS.md tools/licenses/Godot.txt addons/godotsteam/license.md $(ls art/fonts/OFL.txt art/fonts/licenses/*.txt)"
+LICENSES="art/char3d/mpfb/CREDITS.md art/char3d/anim/CREDITS.md tools/licenses/Godot.txt addons/godotsteam/license.md art/fonts/OFL.txt
+  art/fonts/licenses/LICENSE-SpecialElite-Apache2.txt art/fonts/licenses/OFL-BigShoulders.txt art/fonts/licenses/OFL-Caveat.txt
+  art/fonts/licenses/OFL-IBMPlexMono.txt art/fonts/licenses/OFL-IBMPlexSansCondensed.txt art/fonts/licenses/OFL-VT323.txt"          # z nazwy: brak pliku ma być widać
 for f in $LICENSES; do mkdir -p "$BOX/repo/game/$(dirname "$f")"; cp "$f" "$BOX/repo/game/$f"; done
 command -v python >/dev/null 2>&1 || { printf '#!/bin/sh\nexec python3 "$@"\n' >"$BOX/bin/python"; chmod +x "$BOX/bin/python"; }
 cat >"$BOX/bin/godot" <<'EOF'

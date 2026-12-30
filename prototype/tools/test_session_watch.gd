@@ -80,6 +80,7 @@ func _run() -> void:
 	_rm_tree(BASE)
 	ProjectSettings.set_setting(RunMark.LOG_SETTING, BASE + "/logs/godot.log")      # tylko w tym procesie: log silnika podkłada test
 	await _freezes()
+	_who_played()
 	await _errors()
 	_marks()
 	await _live_process()
@@ -319,6 +320,19 @@ func _changed_setup() -> void:
 	_check("perf: każde pole, które gracz może zmienić po starcie", want.keys().all(func(k: String) -> bool: return SessionLog._setup.has(k) and all.get(k) == want[k]),
 		str(want) + " " + str(all))
 	SessionLog._setup = was
+
+
+## Postać można założyć albo zmienić w menu już po wierszu `system`: próba ma tę, która w niej gra.
+func _who_played() -> void:
+	_begin("who")
+	var chars := root.get_node("Characters")
+	var keep: String = chars.active_id
+	for id: String in ["aa", "bb"]:
+		chars.active_id = id
+		SessionLog.mission_start({})
+	chars.active_id = keep
+	var seen := _rows("mission_start").map(func(r: Dictionary) -> String: return str(r.get("char", "?")))
+	_check("mission_start: postać, która gra w tej próbie", seen == ["aa", "bb"], str(seen))
 
 
 ## Klatka, w której silnik rysuje przez `ms`.

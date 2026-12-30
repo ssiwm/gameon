@@ -8,7 +8,8 @@ extends RefCounted
 ## Zdarzenia (`ev`), każde z `t` = sekundy od startu misji (przed pierwszą misją: od startu gry):
 ##   mission_start  build, audio, map, kind, difficulty, mode, attempt, humans, bots, weather, equipment (ludzie: who, kit, fits, mass, a od 1.7.391
 ##                  także xp, level, perks, look — profil właściciela replikowany przez player.prof_xp), workshop (stan zapisu hosta), hub_seconds,
-##                  mic (od 1.7.812, GATE0_PLAN.md E0: OFF / LOW / MED / HIGH / NO MIC — mikrofon hosta; ten sam klucz ma wiersz `system`)
+##                  mic (od 1.7.812, GATE0_PLAN.md E0: OFF / LOW / MED / HIGH / NO MIC — mikrofon hosta; ten sam klucz ma wiersz `system`),
+##                  char (od 1.7.1142: id postaci hosta; `system` ma postać z włączenia gry, a w menu można założyć albo wybrać inną)
 ##   phase          phase (OBJECTIVE / BOSS / EXTRACT / SUCCESS / FAILED)
 ##   down           who, bot, source (rodzaj wroga / stalker / vein / leech / acid / blast / prop), noise, weapon, pos, phase, aim (mouse / pad / keys —
 ##                  czym człowiek celował przy ostatnim strzale; brak u bota, przed pierwszym strzałem i w starszych dziennikach)
@@ -327,7 +328,7 @@ static func _write(ev: String, data: Dictionary) -> void:
 static func mission_start(data: Dictionary) -> void:
 	if not active():
 		return
-	var row := {"clock": Time.get_datetime_string_from_system(), "build": build(), "mic": Voice.log_state()}      # build() pyta gita — przed startem zegara
+	var row := {"clock": Time.get_datetime_string_from_system(), "build": build(), "mic": Voice.log_state(), "char": Characters.active_id}      # build() pyta gita — przed startem zegara
 	_in_mission = true
 	_hub_t0 = -1
 	_t0 = Time.get_ticks_msec()
