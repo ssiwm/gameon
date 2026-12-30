@@ -235,6 +235,12 @@ jobs:
           timeout 180 godot --headless --path prototype -s tools/test_away_pause.gd 2>&1 | tee away_pause.log
           grep -a "\[AWAY-PAUSE\] PASS$" away_pause.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" away_pause.log
+      - name: Lobby pokazuje prawdziwy stan Steama i łączy się, gdy gracz włączy go po starcie gry (test_steam_state.gd)
+        run: |
+          set -o pipefail
+          timeout 180 godot --headless --path prototype -s tools/test_steam_state.gd 2>&1 | tee steam_state.log
+          grep -a "\[STEAM-TEST\] PASS (0" steam_state.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" steam_state.log
       - name: Pad — drążek w menu i na stanowiskach, przytrzymania (test_menu_stick.gd)
         run: |
           set -o pipefail
@@ -797,12 +803,13 @@ jobs:
           timeout 300 godot --headless --path prototype -s tools/test_save_file.gd 2>&1 | tee save-file.log
           grep -a "\[SAVE-TEST\] PASS (0" save-file.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" save-file.log
-      - name: Dziennik widzi przestoje, awarie i błędy; paczka zgłoszenia, raporty z dziennika (test_session_watch.gd, test_session_perf.py, test_fun_lures.py)
+      - name: Dziennik widzi przestoje, awarie i błędy; paczka zgłoszenia, raporty z dziennika (test_session_watch.gd, test_session_perf.py, test_session_attempts.py, test_fun_lures.py)
         run: |
           timeout 300 godot --headless --path prototype -s tools/test_session_watch.gd 2>&1 | tee session-watch.log
           grep -a "\[WATCH-TEST\] PASS (0" session-watch.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" session-watch.log
           python3 prototype/tools/test_session_perf.py
+          python3 prototype/tools/test_session_attempts.py
           python3 prototype/tools/test_fun_lures.py
       - name: Menu pauzy mieści się po angielsku i po polsku (--uifittest)
         run: |
