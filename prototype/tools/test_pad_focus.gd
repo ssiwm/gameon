@@ -276,5 +276,18 @@ func _pause() -> void:
 	await _screen("kalibracja jasności", _ui.get_child(_ui.get_child_count() - 1))
 	await _press(JOY_BUTTON_B)
 	_check("jasność: B wraca do menu pauzy", pm.is_open() and _owner() == pm._resume)
+	# pytanie na miejscu karty menu (zaproszenie Steam): B i Start to „zostań”
+	var said: Array = []
+	for button in [JOY_BUTTON_B, JOY_BUTTON_START]:
+		pm.ask("STEAM INVITE", "Leave this game and join the squad?", "JOIN", "STAY", func(yes: bool) -> void: said.append(yes))
+		if button == JOY_BUTTON_B:
+			await _screen("pytanie na miejscu menu pauzy", pm._ask)
+		await _press(button)
+	_check("pytanie: B i Start zostawiają w grze, menu pauzy wraca z zaznaczeniem (%s)" % [said], said == [false, false] and pm.is_open() and _owner() == pm._resume)
+	pm.ask("STEAM INVITE", "Leave this game and join the squad?", "JOIN", "STAY", func(yes: bool) -> void: said.append(yes))
+	await _press(JOY_BUTTON_DPAD_LEFT)
+	await _press(JOY_BUTTON_A)
+	_check("pytanie: w lewo i A to DOŁĄCZ, menu schodzi", said == [false, false, true] and not pm.is_open())
+	pm.open()
 	await _press(JOY_BUTTON_B)
 	_check("menu pauzy: B wznawia grę", not pm.is_open() and not paused)

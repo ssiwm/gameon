@@ -7,7 +7,8 @@ extends Control
 ## Gra solo (żaden zdalny gracz) jest naprawdę zatrzymywana. W kooperacji świat idzie dalej — host jest autorytetem,
 ## a zatrzymanie go zamroziłoby kolegów — i menu mówi to wprost. Na czas menu akcje gry są wycięte z InputMap
 ## (Settings.block_game_input), więc klik w przycisk nie strzela. Solo menu otwiera się też samo, gdy gracz odejdzie od gry
-## (utrata okna, rozłączony pad, nakładka Steam): away_pause.gd.
+## (utrata okna, rozłączony pad, nakładka Steam): away_pause.gd. Na miejscu karty menu może stanąć pytanie z dwoma przyciskami (`ask`,
+## zaproszenie Steam): gra stoi albo idzie dalej tak samo jak przy menu.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
@@ -33,6 +34,7 @@ const DESC_PX := 14                  ## pasek opisu ustawień (E6): rozmiar teks
 const DESC_LINES := 2
 const DESC_BAR_H := 46.0
 const DESC_IDLE := "Select a setting to see what it changes."
+const ASK_W := 620.0
 
 var _pages: Array[Control] = []
 var _nav: Array = []
@@ -63,6 +65,10 @@ var _built_locale := ""
 var _desc_bar: Control               ## pasek opisu pod ustawieniami (E6) — tylko na karcie SETTINGS
 var _desc_text: RichTextLabel
 var away: AwayPause                  ## pauza bez udziału gracza (utrata okna, pad, nakładka Steam)
+var _ask: Control                    ## pytanie na miejscu karty menu (`ask`); null — nikt nie pyta
+var _ask_done := Callable()
+var _ask_alone := false              ## menu otworzyło samo pytanie: „nie” wraca prosto do gry
+var _bright: Control                 ## kalibracja jasności nad menu
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
@@ -885,12 +891,16 @@ func _steam_net() -> Node:
 func open_brightness() -> void:
 	var from := get_viewport().gui_get_focus_owner()
 	var bs := BrightnessScreen.new()
+	_bright = bs
 	get_parent().add_child(bs)                      # rodzeństwo za menu: dostaje wejście pierwsze (Esc zamyka kalibrację, nie pauzę)
 	_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	bs.closed.connect(func() -> void:
 		_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 		if _open:
 			(from if is_instance_valid(from) and from.is_visible_in_tree() else _resume).grab_focus())
+
+func calibrating() -> bool:
+	return is_instance_valid(_bright) and not _bright.is_queued_for_deletion()
 
 ## Menu główne / lobby: otwiera menu w trybie ustawień (bez sesji).
 func open_settings() -> void:
@@ -919,7 +929,7 @@ func under_curtain() -> bool:
 
 ## Świat mapy stoi i go widać, więc menu może go zatrzymać. Wcześniej pauza zatrzymałaby samo wczytywanie (view3d.gd składa świat w `_process`):
 ## pod planszą i w chwili, gdy sesja Steam już działa, a plansza dopiero się pokaże (main.gd `_on_steam_hosting` sprawdza to co 0,1 s).
-func _world_shown() -> bool:
+func world_shown() -> bool:
 	var main := get_tree().current_scene
 	var v3d := main.get_node_or_null("View3D") if main != null else null
 	return not under_curtain() and (v3d == null or v3d.has_world())
@@ -971,6 +981,79 @@ func _yield_focus(on: bool) -> void:
 		if n is Control and n != self:
 			(n as Control).focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
 
+func asking() -> bool:
+	return _ask != null
+
+## Pytanie do gracza: otwiera menu, a na miejscu jego karty stawia `title`, `text` i przyciski `yes` / `no`. Zaznaczone jest `no`, Esc i B znaczą
+## to samo: gracz mógł właśnie walczyć i trzymać klawisz. `done` dostaje odpowiedź, gdy menu już zeszło.
+func ask(title: String, text: String, yes: String, no: String, done: Callable) -> void:
+	_drop_ask()
+	_ask_alone = not _open
+	_ask_done = done
+	if _open:
+		_cancel_capture()
+		_pending_plan = {}
+		_confirm_controls.hide()
+	else:
+		open()
+	_center.visible = false
+	_ask = CenterContainer.new()
+	_ask.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_ask)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = ASK_W
+	card.add_theme_stylebox_override("panel", _card.get_theme_stylebox("panel"))
+	_ask.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	card.add_child(col)
+	col.add_child(_ask_part(W.stencil(title, 34, UiTheme.TEXT, 0.06, HORIZONTAL_ALIGNMENT_LEFT, 900), 16, 12))
+	col.add_child(W.hairline())
+	var body := W.body(text, 18, UiTheme.TEXT)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.custom_minimum_size.x = ASK_W - 52.0
+	col.add_child(_ask_part(body, 20, 22))
+	col.add_child(W.hairline())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var buttons: Array[Button] = []
+	for answer: bool in [true, false]:
+		var b := Button.new()
+		b.text = yes if answer else no
+		W.style_button(b, "primary" if answer else "secondary", 24 if answer else 22)
+		b.pressed.connect(_answer.bind(answer))
+		row.add_child(b)
+		buttons.append(b)
+	W.focus_row(buttons)
+	col.add_child(_ask_part(row, 14, 14))
+	buttons[1].grab_focus()
+	UiTheme.fade_in(card)
+
+func _ask_part(c: Control, top: int, bottom: int) -> MarginContainer:
+	var m := MarginContainer.new()
+	for side: Array in [["left", 26], ["right", 26], ["top", top], ["bottom", bottom]]:
+		m.add_theme_constant_override("margin_" + String(side[0]), int(side[1]))
+	m.add_child(c)
+	return m
+
+func _answer(yes: bool) -> void:
+	var done := _ask_done
+	if yes or _ask_alone:
+		close()
+	else:
+		_drop_ask()
+		_resume.grab_focus()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0)
+	done.call(yes)
+
+func _drop_ask() -> void:
+	if _ask == null:
+		return
+	_ask.queue_free()
+	_ask = null
+	_ask_done = Callable()
+	_center.visible = true
+
 func open() -> void:
 	if _open:
 		return
@@ -979,7 +1062,7 @@ func open() -> void:
 	var online := NoiseMgr.has_network()
 	_fill_header()
 	_quit_t = 0.0
-	get_tree().paused = online and _solo() and _world_shown()
+	get_tree().paused = online and _solo() and world_shown()
 	Settings.block_game_input(true)
 	_focus_before = get_viewport().gui_get_focus_owner()
 	_yield_focus(true)
@@ -995,6 +1078,7 @@ func close() -> void:
 	if not _open:
 		return
 	_open = false
+	_drop_ask()
 	_cancel_capture()
 	_pending_plan = {}
 	_confirm_controls.hide()
@@ -1014,7 +1098,7 @@ func _process(delta: float) -> void:
 		if _quit_t <= 0.0:
 			_quit.text = tr("QUIT GAME")
 	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi (gdy już go widać)
-	if _open and NoiseMgr.has_network() and get_tree().paused != _solo() and (get_tree().paused or _world_shown()):
+	if _open and NoiseMgr.has_network() and get_tree().paused != _solo() and (get_tree().paused or world_shown()):
 		get_tree().paused = _solo()
 		_set_chip()
 
@@ -1023,6 +1107,11 @@ func _input(event: InputEvent) -> void:
 	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion
 			or event is InputEventAction):                    # kroki drążka wysyła input_setup.gd jako akcje
 		get_viewport().set_input_as_handled()
+		return
+	if _ask != null:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+			_answer(false)
+			get_viewport().set_input_as_handled()
 		return
 	if _confirm_controls.visible:
 		return

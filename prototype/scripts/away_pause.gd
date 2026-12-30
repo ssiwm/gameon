@@ -46,7 +46,7 @@ func _on_pad_missing(missing: bool) -> void:
 	if not missing:
 		_away.erase(PAD)
 		return
-	var ws := _station_card()
+	var ws := station_card()
 	if ws != null:
 		ws._say(tr("Controller disconnected"), UiTheme.DANGER)          # komunikaty HUD-u są pod kartą
 	_leave(PAD)
@@ -83,15 +83,14 @@ func _may_pause() -> bool:
 		return false                           # raport z misji: świat i tak stoi w miejscu
 	if _menu.under_curtain():
 		return false                           # plansza wczytywania, także z wprowadzeniem do misji 1.1
-	if _station_card() != null:
-		return false
-	for p in get_tree().get_nodes_in_group("players"):
-		if not p.is_bot and p.is_multiplayer_authority():
-			return true
-	return false                               # postać jeszcze nie weszła do świata
+	return station_card() == null and in_world()
+
+## Postać gracza weszła już do świata.
+func in_world() -> bool:
+	return get_tree().get_nodes_in_group("players").any(func(p: Node) -> bool: return not p.is_bot and p.is_multiplayer_authority())
 
 ## Otwarta karta stanowiska kryjówki albo null.
-func _station_card() -> Node:
+func station_card() -> Node:
 	var ws := get_tree().get_first_node_in_group("workshop_ui")
 	return ws if ws != null and ws.is_open() else null
 

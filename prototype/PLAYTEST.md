@@ -149,7 +149,12 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
 
 ## 4. Sieć (osobny test, 2 komputery w różnych sieciach)
 
-- [ ] Steam P2P: host + klient przez internet (własny App ID — `steam_appid.txt`; 480 działa tylko do testów).
+- [ ] Steam P2P: host + klient przez internet, dwa komputery i dwa konta Steam będące znajomymi (własny App ID — `steam_appid.txt`; 480 działa tylko
+      do testów). Do 1.7.1143 nikt tego nie sprawdził na prawdziwym Steamie: testy go udają.
+- [ ] Zaproszenie Steam przyjęte: z menu głównego; w trakcie własnej misji (pytanie: raz ZOSTAŃ, raz DOŁĄCZ); przed końcem PRZYGOTOWANIA (pasek
+      u góry, gra dołącza sama po wyborze kryptonimu); przez kogoś, kto gra już w innej drużynie. Osobno: wklejone ID lobby.
+- [ ] Nieudane dołączenie: host wychodzi z gry tuż po wysłaniu zaproszenia; ID lobby wkleja ktoś, kto nie jest znajomym hosta. Na ekranie DOŁĄCZ ma być
+      powód, a w `logs/` obu graczy wiersze `[STEAM]`.
 - [ ] Opóźnienie 50–150 ms (np. klient na VPN / hotspot): strzały trafiają, wrogowie nie „skaczą".
 - [ ] Dołączenie w środku misji (znane ograniczenie GDD §19 poz. 23 — sprawdź, jak bardzo przeszkadza).
 - [ ] Host wychodzi w trakcie gry: klient wraca do lobby z komunikatem „Rozłączono z hostem” (od 1.7.396 czysta scena, wyjście z lobby Steam).

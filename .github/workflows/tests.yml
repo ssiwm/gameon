@@ -241,6 +241,12 @@ jobs:
           timeout 180 godot --headless --path prototype -s tools/test_steam_state.gd 2>&1 | tee steam_state.log
           grep -a "\[STEAM-TEST\] PASS (0" steam_state.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" steam_state.log
+      - name: Dołączanie przez Steama i zaproszenia, także w trakcie gry (test_steam_join.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_steam_join.gd 2>&1 | tee steam_join.log
+          grep -a "\[STEAM-JOIN\] PASS$" steam_join.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" steam_join.log
       - name: Funkcje statyczne nie noszą nazw metod silnika (test_static_names.gd)
         run: |
           set -o pipefail

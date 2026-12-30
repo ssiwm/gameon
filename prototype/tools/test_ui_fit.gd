@@ -27,6 +27,8 @@ const HubSigns := preload("res://scripts/hub_signs.gd")
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Actions := preload("res://scripts/actions.gd")
 const LoadCurtain := preload("res://scripts/load_curtain.gd")
+const SteamInvite := preload("res://scripts/steam_invite.gd")
+const SteamNet := preload("res://scripts/steam_net.gd")
 const GfxReady := preload("res://scripts/gfx_ready.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
 const CURTAIN_SIZES := [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080)]
@@ -183,6 +185,7 @@ func run(host: Node) -> int:
 	await _operators_checks(host)
 	await _main_menu_checks(host)
 	await _lobby_checks(host)
+	await _invite_checks(host)
 	await _mic_screen_checks(host)
 	await _first_run_checks(host)
 	await _hud_controls_checks(host)
@@ -608,6 +611,85 @@ func _lobby_checks(host: Node) -> void:
 	NightShift.selected = keep_sel
 	if _fails == before:
 		print("[UI-FIT] PASS  odprawa i dołącz: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — kampania, Nocny Dyżur, DOŁĄCZ (z ZAAWANSOWANE), Steam wyłączony / bez plików / połączony: deska na ekranie, ≥ %d px, opis ≤ 3 linie, fokus START / IP" % MENU_MIN_PX)
+
+
+## Zaproszenie Steam (steam_invite.gd): pytanie w trakcie gry i pasek „zaproszenie czeka” na każdym ekranie, a powód nieudanego dołączenia w DOŁĄCZ
+## najwyżej w dwóch liniach, bo tyle miejsca ma tam status.
+func _invite_checks(host: Node) -> void:
+	var tree := host.get_tree()
+	var before := _fails
+	var texts: Array = RegEx.create_from_string(r'tr\("([^"]+)"\)').search_all(FileAccess.get_file_as_string("res://scripts/steam_invite.gd")).map(func(m: RegExMatch) -> String: return m.get_string(1))
+	var questions: Array = texts.filter(func(t: String) -> bool: return t.contains("?"))
+	var waiting: Array = texts.filter(func(t: String) -> bool: return t.begins_with("Steam invite waiting"))
+	if questions.size() != 5 or waiting.size() != 2:
+		_fail("zaproszenie Steam: w skrypcie %d pytań i %d tekstów paska" % [questions.size(), waiting.size()])
+	var net: Node = SteamNet.new()
+	for loc in LOCALES:
+		TranslationServer.set_locale(loc)
+		var reasons: Array = [tr(SteamNet.NO_LINK)] + [2, 3, 4, 7].map(net._refusal)
+		if loc == "pl" and reasons[0] == SteamNet.NO_LINK:
+			_fail("zaproszenie Steam: brak polskiego zdania o połączeniu z hostem")
+		for sz in MENU_SIZES:
+			var svp := SubViewport.new()
+			svp.size = sz
+			host.add_child(svp)
+			var tag := "%s %dx%d zaproszenie" % [loc, sz.x, sz.y]
+			var vp := Rect2(Vector2.ZERO, Vector2(sz))
+			var pm: Control = PauseMenu.new()
+			svp.add_child(pm)
+			for q: String in questions:
+				pm.ask(tr("STEAM INVITE"), tr(q), tr("JOIN"), tr("STAY"), func(_yes: bool) -> void: pass)
+				for _f in 2:
+					await tree.process_frame
+				var card: Control = pm._ask.get_child(0)
+				var cr := card.get_global_rect()
+				if not vp.encloses(cr.grow(-SLACK)):
+					_fail("%s: karta pytania %s poza ekranem %s" % [tag, cr, vp])
+				for n in card.find_children("*", "Control", true, false):
+					var c := n as Control
+					if not cr.grow(SLACK).encloses(c.get_global_rect()):
+						_fail("%s: %s %s wychodzi poza kartę pytania %s" % [tag, _desc(c), c.get_global_rect(), cr])
+					if c is Label and (c as Label).get_line_count() > 3:
+						_fail("%s: pytanie ma %d linii (limit 3): %s" % [tag, (c as Label).get_line_count(), _desc(c)])
+				pm.close()
+			pm.queue_free()
+			var inv: Node = SteamInvite.new()
+			inv.set_process(false)
+			inv.main = Node2D.new()
+			var ui := Control.new()
+			ui.name = "UI"
+			inv.main.add_child(ui)
+			svp.add_child(inv.main)
+			svp.add_child(inv)
+			inv._show_bar(true)
+			var bar: Control = inv._bar
+			var br := bar.get_global_rect()
+			if not vp.encloses(br.grow(-SLACK)) or absf(br.get_center().x - vp.get_center().x) > 1.0:
+				_fail("%s: pasek %s nie stoi pośrodku u góry ekranu %s" % [tag, br, vp])
+			for text: String in waiting:
+				inv._bar_text.text = tr(text)
+				if bar.get_combined_minimum_size().x * bar.scale.x > sz.x * 0.9:
+					_fail("%s: pasek szerszy niż ekran: %s" % [tag, tr(text)])
+			inv.main.queue_free()
+			inv.queue_free()
+			var lb: Control = Lobby.new()
+			svp.add_child(lb)
+			lb.set_steam_available(true)
+			lb.enter("join")
+			lb._adv_box.visible = true
+			lb._fit()
+			for text: String in reasons:
+				lb.set_status(text, true)
+				for _f in 2:
+					await tree.process_frame
+				var st: Label = lb._statuses[-1]
+				if st.get_line_count() > 2 or not vp.encloses((lb._join as Control).get_global_rect().grow(-SLACK)):
+					_fail("%s: powód w DOŁĄCZ ma %d linie albo wypycha deskę: %s" % [tag, st.get_line_count(), st.text.left(80)])
+			svp.queue_free()
+			await tree.process_frame
+	net.free()
+	if _fails == before:
+		print("[UI-FIT] PASS  zaproszenie Steam: EN/PL × 4 ekrany — pięć pytań i pasek na ekranie, powód w DOŁĄCZ ≤ 2 linie")
 
 
 func _lobby_behaviour(lb: Control, tree: SceneTree) -> void:

@@ -64,6 +64,7 @@ func _run() -> void:
 	_check("scena główna: menu i lobby pokazują prawdziwy stan Steama (połączony: %s)" % _steam.is_online(), _shows(_steam.is_online()) and _lobby._steam_files)
 	_steam._steam = _client
 	_steam._inited = false
+	_steam._up = false                                  # Steam działający na tym komputerze odpowiedział już przy starcie sceny
 	_lobby.set_steam_available(false)
 	_menu.set_steam_available(false)
 	_steam.came_online.connect(func() -> void: _online += 1)

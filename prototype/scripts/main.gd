@@ -17,6 +17,7 @@ const SessionLog := preload("res://scripts/session_log.gd")
 const MISSION_SCRIPT := preload("res://scripts/mission.gd")
 const DREAD := preload("res://scripts/dread.gd")
 const STEAM_NET := preload("res://scripts/steam_net.gd")
+const STEAM_INVITE := preload("res://scripts/steam_invite.gd")
 const PAUSE_MENU := preload("res://scripts/pause_menu.gd")
 const FIRST_RUN := preload("res://scripts/first_run.gd")
 const NightShift := preload("res://scripts/night_shift.gd")
@@ -37,7 +38,7 @@ var wipe_left := 0.0
 var mission: Node2D
 ## Steam (opcjonalnie, steam_net.gd): lobby i transport przez GodotSteam.
 var steam: Node
-
+var _invite: Node                    ## przyjęte zaproszenie Steam (steam_invite.gd): kiedy dołączyć i o co najpierw zapytać
 
 
 
@@ -98,11 +99,17 @@ func _ready() -> void:
 	_lobby.steam_join_requested.connect(steam.join)
 	steam.hosting.connect(_on_steam_hosting)
 	steam.joining.connect(_on_steam_joining)
-	steam.invite_join.connect(func(id: int) -> void: steam.join_lobby(id))
+	_invite = STEAM_INVITE.new()
+	_invite.name = "SteamInvite"
+	_invite.main = self
+	_invite.menu = pause_menu
+	add_child(_invite)
+	steam.invite_join.connect(_invite.accept)
 	steam.overlay_toggled.connect(pause_menu.away.on_overlay)
 	steam.status.connect(func(t: String) -> void: _lobby.set_status(t))
 	steam.failed.connect(func(t: String) -> void: _lobby.set_status(t, true))
 	_lobby.join_requested.connect(join_game)
+	_lobby.back_requested.connect(_cancel_join)
 	# Ambient startuje dopiero przy sesji — w lobby grałby na pustce.
 	_lobby.host_requested.connect(func() -> void: Audio.play("ui_confirm", Audio.BUS_UI, -8.0))
 	_lobby.join_requested.connect(func(_ip: String) -> void: Audio.play("ui_click", Audio.BUS_UI, -8.0))
@@ -114,6 +121,7 @@ func _ready() -> void:
 	_setup_main_menu(pause_menu)
 	if _drop_note != "":
 		_show_drop_note()
+	_invite.step()                                            # zaproszenie, dla którego gracz właśnie skończył poprzednią sesję
 	if DisplayServer.get_name() != "headless":
 		var cbfx := COLORBLIND_FX.new()                       # filtr dla osób z zaburzeniami widzenia barw (ustawienie „Color vision”), nad całym obrazem
 		cbfx.name = "ColorblindFx"
@@ -709,6 +717,10 @@ func _setup_main_menu(pause_menu: Control) -> void:
 	if DisplayServer.get_name() == "headless" or not _lobby.visible or NoiseMgr.has_network():
 		Audio.music_set_menu(false)              # sesja z linii poleceń: temat menu gra od pierwszego obrazu (boot.gd), a menu, które go wycisza, nie powstaje
 		return
+	_build_main_menu(pause_menu)
+
+## Osobno, bo test_steam_join.gd stawia to samo menu bez okna.
+func _build_main_menu(pause_menu: Control) -> void:
 	var menu: Control = MAIN_MENU.new()
 	menu.name = "MainMenu"
 	$UI.add_child(menu)
@@ -731,7 +743,8 @@ func _setup_main_menu(pause_menu: Control) -> void:
 		menu.visible = false
 		ops.open())
 	ops.closed.connect(func() -> void:
-		menu.visible = true)
+		menu.visible = true
+		_invite.step())
 	# pierwsze uruchomienie: PRZYGOTOWANIE na wierzchu, kreator i menu dopiero po nim (pod panelem łapałyby fokus strzałek / pada)
 	# Gracz, którego zapisy nie doszły ze starego folderu gry, nie jest nowy: od razu widzi menu ze zdaniem, co się stało (user_dir.gd `notice`).
 	var fr := _first_run_setup()
@@ -818,13 +831,17 @@ func _log_quit(how: String) -> void:
 	if NoiseMgr.is_server() and SessionLog.recording() and mission != null:
 		mission.log_end("quit", how)
 
-## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
-func _show_drop_note() -> void:
+## Widok DOŁĄCZ na wierzchu, także gdy gracz był w menu głównym.
+func _show_join() -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
 	_lobby.enter("join")
 	_lobby.visible = true
+
+## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
+func _show_drop_note() -> void:
+	_show_join()
 	_lobby.set_status(_drop_note, true)
 	print("[NET] po końcu sesji: sieć=%s graczy=%d lobby=%s powód=%s" % [str(NoiseMgr.has_network()), _players.get_child_count(), str(_lobby.visible), _drop_reason])
 	_drop_note = ""
@@ -887,6 +904,7 @@ func _on_peer_auth_failed(id: int) -> void:
 func host_game() -> void:
 	if NoiseMgr.has_network():
 		return
+	steam.leave()                                # lobby, na które Steam jeszcze nie odpowiedział
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
@@ -943,8 +961,10 @@ func _on_steam_hosting(peer: MultiplayerPeer) -> void:
 	while peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED and waited < 10.0:
 		await get_tree().create_timer(0.1).timeout
 		waited += 0.1
+	if multiplayer.multiplayer_peer != peer:
+		return                                  # gracz tymczasem przerwał albo zaczął coś innego
 	if peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
-		multiplayer.multiplayer_peer = null
+		steam.leave()
 		_lobby.set_status(tr("Steam lobby did not start in time."), true)
 		return
 	_begin_hosting("Steam lobby %d" % steam.lobby_id)
@@ -956,7 +976,24 @@ func _on_steam_joining(peer: MultiplayerPeer) -> void:
 	_lobby.set_status(tr("Connecting via Steam…"))
 	Audio.play("radio_beep", Audio.BUS_UI, -10.0)
 
+## Zaproszenie Steam poza sesją: DOŁĄCZ pokazuje, co się dzieje, a potem ewentualny powód. Wcześniej jedno i drugie szło na schowany ekran.
+func join_invite(id: int) -> void:
+	_cancel_join()
+	$UI/PauseMenu.close()                       # ustawienia otwarte nad menu
+	_show_join()
+	steam.join_lobby(id)
+
+## Koniec trwającego łączenia, przez Steama i po IP (WSTECZ, nowe zaproszenie). Wcześniej po WSTECZ próba szła dalej pod menu.
+func _cancel_join() -> void:
+	if NoiseMgr.has_network():
+		leave_session()                          # połączony, ale host jeszcze sprawdza wersję
+		return
+	steam.leave()
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		multiplayer.multiplayer_peer = null
+
 func join_game(ip: String) -> void:
+	steam.leave()                                # próba przez Steama ustępuje tej, którą gracz właśnie wybrał
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
 	if err != OK:
@@ -1070,9 +1107,11 @@ func _start_ambience() -> void:
 	Audio.start_loop("amb_forest", Audio.BUS_AMB, -13.0)
 
 func _on_connection_failed() -> void:
-	_lobby.enter("join")
+	if steam.is_joining():
+		steam.link_failed()
+		return
+	_show_join()
 	_lobby.set_status(tr("Connection failed — check the IP and that the host is running."), true)
-	_lobby.visible = true
 	multiplayer.multiplayer_peer = null
 
 func _on_server_disconnected() -> void:

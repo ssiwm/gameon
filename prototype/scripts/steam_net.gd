@@ -14,6 +14,9 @@ extends Node
 ## klasa „SteamMultiplayerPeer" są wołane dynamicznie, a argumenty metod dobierane po nazwach.
 ## Obsługujemy dwa warianty peera: ze wbudowanym lobby (create_lobby / connect_lobby) oraz
 ## surowy P2P (create_host / create_client + lobby przez Steam.createLobby / joinLobby).
+##
+## Próba założenia lobby albo dołączenia kończy się zawsze: sesją, przerwaniem (`leave`) albo zdaniem dla gracza (`failed`) i powodem w logu
+## (`_give_up`). Każdy etap po obu stronach zostawia wiersz `[STEAM]` — bez nazw i numerów kont, z ostatnimi cyframi ID lobby.
 
 signal hosting(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod multiplayer (host)
 signal joining(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod multiplayer (klient)
@@ -29,8 +32,16 @@ const MAX_MEMBERS := 4
 const LOBBY_FRIENDS_ONLY := 1              ## ELobbyType::k_ELobbyTypeFriendsOnly
 const LOBBY_TIMEOUT := 10.0
 const JOIN_TIMEOUT := 15.0
+## s na połączenie z hostem po wejściu do lobby. Steam rezygnuje po ok. 10 s i podaje powód (`_on_link_changed`), ale GodotSteam 4.24 nie mówi
+## o tym silnikowi: jego peer zostaje w stanie „łączę” na zawsze. Zapas na ponowne próby wtyczki (BAD_CERT).
+const LINK_TIMEOUT := 25.0
 const RETRY_S := 3.0
 const GAME_TAG := "deadair87"
+const NO_LINK := "Steam could not connect you to the host. Check that the host is still in the game, then try again."
+## ESteamNetworkingConnectionState do logu; od LINK_ENDED połączenia już nie ma.
+const LINK_STATES := ["none", "connecting", "finding a route", "connected", "closed by the other side", "failed"]
+const LINK_ENDED := 4
+const BAD_CERT := 4003                     ## k_ESteamNetConnectionEnd_Remote_BadCert: wtyczka sama próbuje jeszcze raz
 
 var lobby_id := 0
 var _steam: Object = null
@@ -45,7 +56,10 @@ static var _misses := 0
 var _peer: MultiplayerPeer = null
 var _mode := ""                            ## "host" | "join" | ""
 var _wait := 0.0                           ## s do uznania, że lobby się nie utworzy
-var _join_wait := 0.0                      ## s do uznania, że dołączenie się nie powiodło
+var _join_wait := 0.0                      ## s do uznania, że bieżący etap dołączania (wejście do lobby, potem połączenie z hostem) się nie powiódł
+var _want := 0                             ## lobby, do którego dołączamy
+var _link_end := ""                        ## powód zerwania połączenia z hostem, zanim powstała sesja; próbę kończy `_process`, nie callback Steama
+static var _up := false                    ## Steam odpowiedział już w tym procesie: scena ładuje się od nowa po każdej sesji, a drugi init to błąd w logu
 
 ## Czy wtyczka się wczytała, czyli czy paczka gry jest cała. Czy Steam naprawdę działa, mówi `is_online`.
 static func is_available() -> bool:
@@ -71,8 +85,11 @@ func init_steam() -> bool:
 		return false
 	if _steam == null:
 		_steam = Engine.get_singleton("Steam")
-	var ok := false
-	if _steam.has_method("steamInitEx"):
+	var first := not _up
+	var ok := _up
+	if _up:
+		_embedded = _has_arg("steamInitEx" if _steam.has_method("steamInitEx") else "steamInit", "embed_callbacks")
+	elif _steam.has_method("steamInitEx"):
 		var r: Variant = _call_named("steamInitEx", {"app_id": APP_ID, "embed_callbacks": true, "retrieve_stats": false})
 		ok = r is Dictionary and int(r.get("status", -1)) == 0           # k_ESteamAPIInitResult_OK
 		if r is Dictionary:
@@ -90,13 +107,16 @@ func init_steam() -> bool:
 			print("[STEAM] init failed: ", _init_reason)
 		return false
 	_inited = true
+	_up = true
 	_connect_signal("lobby_created", _on_lobby_created)
 	_connect_signal("lobby_joined", _on_lobby_joined)
 	_connect_signal("join_requested", _on_join_requested)
 	_connect_signal("overlay_toggled", _on_overlay_toggled)
-	if _steam.has_method("initRelayNetworkAccess"):
-		_steam.call("initRelayNetworkAccess")   # relay Steam (P2P bez otwierania portów)
-	print("[STEAM] initialized (app %d)" % APP_ID)          # bez nazwy gracza: ten wiersz trafia do zgłoszeń od testerów
+	_connect_signal("network_connection_status_changed", _on_link_changed)
+	if first:
+		if _steam.has_method("initRelayNetworkAccess"):
+			_steam.call("initRelayNetworkAccess")   # relay Steam (P2P bez otwierania portów)
+		print("[STEAM] initialized (app %d)" % APP_ID)          # bez nazwy gracza: ten wiersz trafia do zgłoszeń od testerów
 	came_online.emit()
 	return true
 
@@ -134,31 +154,32 @@ func _process(delta: float) -> void:
 	if _wait > 0.0:
 		_wait -= delta
 		if _wait <= 0.0 and _mode == "host" and lobby_id == 0:
-			_mode = ""
-			_drop_peer()
-			failed.emit(tr("Steam lobby was not created in time — is Steam running?"))
-	if _join_wait > 0.0 and _peer != null and _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		_join_wait = 0.0                       # peer połączony, nawet jeśli sygnał lobby_joined nie przyszedł
-	if _join_wait > 0.0:
-		_join_wait -= delta
-		if _join_wait <= 0.0 and _mode == "join":
-			_mode = ""
-			_drop_peer()
-			failed.emit(tr("Steam: joining the lobby timed out — check the lobby ID and that you are friends with the host."))
+			_give_up(tr("Steam lobby was not created in time — is Steam running?"), "no lobby after %d s" % int(LOBBY_TIMEOUT))
+	if not is_joining():
+		return
+	if _peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:      # nawet jeśli sygnał lobby_joined nie przyszedł
+		_join_wait = 0.0
+		print("[STEAM] connected to the host")
+		return
+	if _link_end != "":
+		_give_up(tr(NO_LINK), _link_end)
+		return
+	_join_wait -= delta
+	if _join_wait <= 0.0:
+		if lobby_id == 0:
+			_give_up(tr("Steam: joining the lobby timed out — check the lobby ID and that you are friends with the host."), "no answer about the lobby in %d s" % int(JOIN_TIMEOUT))
+		else:
+			_give_up(tr(NO_LINK), "no answer from the host in %d s" % int(LINK_TIMEOUT))
 
 # ---------------------------------------------------------------- host / join
 
 func host() -> void:
-	if not _ensure_ready():
+	if _mode == "host" and _wait > 0.0:
+		return                                 # drugi START, zanim Steam odpowiedział: powstałyby dwa lobby
+	if not _begin("host"):
 		return
-	_peer = ClassDB.instantiate("SteamMultiplayerPeer") as MultiplayerPeer
-	if _peer == null:
-		failed.emit(tr("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?)."))
-		return
-	_mode = "host"
-	lobby_id = 0
 	_wait = LOBBY_TIMEOUT
-	_connect_peer_signals()
+	print("[STEAM] creating a lobby")
 	status.emit(tr("Creating Steam lobby…"))
 	if _peer.has_method("create_lobby"):
 		_peer.call("create_lobby", LOBBY_FRIENDS_ONLY, MAX_MEMBERS)
@@ -166,7 +187,7 @@ func host() -> void:
 	elif _steam.has_method("createLobby"):
 		_steam.call("createLobby", LOBBY_FRIENDS_ONLY, MAX_MEMBERS)
 	else:
-		failed.emit(tr("Steam: unsupported GodotSteam version (no lobby API)."))
+		_give_up(tr("Steam: unsupported GodotSteam version (no lobby API)."), "no lobby API")
 
 func join(text: String) -> void:
 	var id := text.strip_edges().to_int()
@@ -176,15 +197,11 @@ func join(text: String) -> void:
 	join_lobby(id)
 
 func join_lobby(id: int) -> void:
-	if not _ensure_ready():
+	if not _begin("join"):
 		return
-	_peer = ClassDB.instantiate("SteamMultiplayerPeer") as MultiplayerPeer
-	if _peer == null:
-		failed.emit(tr("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?)."))
-		return
-	_mode = "join"
+	_want = id
 	_join_wait = JOIN_TIMEOUT
-	_connect_peer_signals()
+	print("[STEAM] joining lobby %s" % _tail(id))
 	status.emit(tr("Joining Steam lobby %d…") % id)
 	if _peer.has_method("connect_lobby"):
 		_peer.call("connect_lobby", id)
@@ -192,7 +209,39 @@ func join_lobby(id: int) -> void:
 	elif _steam.has_method("joinLobby"):
 		_steam.call("joinLobby", id)           # dalej w _on_lobby_joined
 	else:
-		failed.emit(tr("Steam: unsupported GodotSteam version (no lobby API)."))
+		_give_up(tr("Steam: unsupported GodotSteam version (no lobby API)."), "no lobby API")
+
+## Trwa dołączanie: gra czeka na lobby albo na połączenie z hostem.
+func is_joining() -> bool:
+	return _mode == "join" and _join_wait > 0.0 and _peer != null
+
+## Lobby, w którym gra jest albo do którego właśnie wchodzi; 0 — żadne.
+func current_lobby() -> int:
+	return lobby_id if lobby_id != 0 else _want
+
+## Silnik sam zgłosił nieudane połączenie (main.gd `_on_connection_failed`).
+func link_failed() -> void:
+	_give_up(tr(NO_LINK), _link_end if _link_end != "" else "connection failed")
+
+## Początek próby. Poprzednia (drugie zaproszenie, drugie DOŁĄCZ) najpierw się zamyka: jej peer trzyma port P2P, więc następny by nie powstał.
+func _begin(mode: String) -> bool:
+	if not init_steam():
+		failed.emit(_why_not())
+		return false
+	leave()
+	_mode = mode
+	_peer = ClassDB.instantiate("SteamMultiplayerPeer") as MultiplayerPeer
+	if _peer == null:
+		_give_up(tr("Steam: SteamMultiplayerPeer could not be created (wrong GodotSteam version?)."), "no SteamMultiplayerPeer")
+		return false
+	_connect_peer_signals()
+	return true
+
+## Koniec próby bez sesji: miejsce w lobby i peer zwolnione, zdanie dla gracza, powód do logu.
+func _give_up(text: String, why: String) -> void:
+	print("[STEAM] %s failed: %s" % [_mode, why])
+	leave()
+	failed.emit(text)
 
 ## Pływająca klawiatura ekranowa Steama (Steam Deck, Big Picture; START_FLOW_PLAN.md E7) nad polem `rect` (piksele okna) — pole zostaje
 ## widoczne. `numeric`: klawiatura cyfr (ID lobby). Zwraca true, gdy Steam ją pokazał; bez Steama albo na zwykłym pulpicie — false
@@ -210,7 +259,7 @@ func invite() -> String:
 	if not _inited or _steam == null:
 		return _why_not()
 	if lobby_id == 0:
-		return tr("No Steam lobby — F2 works after STEAM HOST (IP games have no Steam invites).")
+		return tr("This game has no Steam lobby. Set Access to FRIENDS (STEAM) in BRIEFING.")
 	DisplayServer.clipboard_set(str(lobby_id))
 	var overlay_ok := true
 	if _steam.has_method("isOverlayEnabled"):
@@ -224,26 +273,37 @@ func leave() -> void:
 	if _inited and lobby_id != 0 and _steam.has_method("leaveLobby"):
 		_steam.call("leaveLobby", lobby_id)
 	lobby_id = 0
+	_want = 0
 	_mode = ""
 	_wait = 0.0
 	_join_wait = 0.0
+	_link_end = ""
 	_drop_peer()
 
 # ---------------------------------------------------------------- callbacki Steam
 
 func _on_lobby_created(result: int, id: int) -> void:
-	if _mode != "host":
+	if _mode != "host" or lobby_id != 0:
+		if result == 1 and id != lobby_id:
+			_leave_stray(id)
 		return
 	if result != 1:                            # k_EResultOK
-		_mode = ""
-		_drop_peer()
-		failed.emit(tr("Steam lobby failed (code %d).") % result)
+		_give_up(tr("Steam lobby failed (code %d).") % result, "lobby refused, code %d" % result)
 		return
 	_on_lobby_ready(id)
 	# surowy P2P: transport zaczynamy dopiero, gdy lobby istnieje
 	if _peer != null and _peer.has_method("create_host") and not _peer.has_method("create_lobby"):
-		_peer.call("create_host", 0)
+		var err: int = _peer.call("create_host", 0)
+		if err != OK:
+			_give_up(tr("Steam lobby failed (code %d).") % err, "create_host: %s" % error_string(err))
+			return
 		hosting.emit(_peer)
+
+## Spóźniona odpowiedź na próbę, którą gracz przerwał: bez wyjścia zostałby w tym lobby i zajmował w nim miejsce.
+func _leave_stray(id: int) -> void:
+	print("[STEAM] late answer, leaving lobby %s" % _tail(id))
+	if _steam.has_method("leaveLobby"):
+		_steam.call("leaveLobby", id)
 
 func _on_lobby_ready(id: int) -> void:
 	lobby_id = id
@@ -251,25 +311,56 @@ func _on_lobby_ready(id: int) -> void:
 	if _steam.has_method("setLobbyData"):
 		_steam.call("setLobbyData", id, "game", GAME_TAG)
 	DisplayServer.clipboard_set(str(id))
+	print("[STEAM] lobby %s ready" % _tail(id))
 	lobby_ready.emit(id)
 	status.emit(tr("Steam lobby %d (copied). Invite friends with the Steam overlay or send them the ID.") % id)
 
+## Ten sygnał dostaje też host po założeniu własnego lobby, bywa że przed `lobby_created`.
 func _on_lobby_joined(id: int, _permissions := 0, _locked := false, response := 1) -> void:
-	if _mode != "join":
+	if _mode != "join" or id != _want:
+		if _mode != "host" and int(response) == 1 and id != lobby_id:
+			_leave_stray(id)
+		return
+	if lobby_id != 0 or not is_joining():
 		return
 	if int(response) != 1:                     # k_EChatRoomEnterResponseSuccess
-		_mode = ""
-		_join_wait = 0.0
-		_drop_peer()
-		failed.emit(tr("Could not join the Steam lobby (code %d).") % int(response))
+		_give_up(_refusal(int(response)), "lobby refused, code %d" % int(response))
 		return
 	lobby_id = id
-	_join_wait = 0.0
+	_join_wait = LINK_TIMEOUT
+	print("[STEAM] in the lobby, connecting to the host")
 	# peer z wbudowanym lobby podłączył się sam (connect_lobby); surowy P2P łączymy z właścicielem
-	if _peer != null and _peer.has_method("create_client") and not _peer.has_method("connect_lobby"):
+	if _peer.has_method("create_client") and not _peer.has_method("connect_lobby"):
 		var lobby_owner := int(_steam.call("getLobbyOwner", id))
-		_peer.call("create_client", lobby_owner, 0)
+		var err: int = _peer.call("create_client", lobby_owner, 0)
+		if err != OK:
+			_give_up(tr(NO_LINK), "create_client: %s" % error_string(err))
+			return
 		joining.emit(_peer)
+
+## Odmowa wejścia do lobby (EChatRoomEnterResponse) — zdanie dla gracza.
+func _refusal(code: int) -> String:
+	match code:
+		2:                                      # lobby już nie istnieje
+			return tr("This Steam lobby is gone — the host may have left the game. Ask for a new invite.")
+		3, 10, 11:                              # brak dostępu; blokada między graczami, w jedną albo w drugą stronę
+			return tr("Steam did not let you into this lobby — it is open to the host's friends. Ask the host for an invite.")
+		4:
+			return tr("The squad is full (%d players). If you have just lost the connection, try again in a few seconds.") % MAX_MEMBERS
+	return tr("Could not join the Steam lobby (code %d).") % code
+
+## Każda zmiana połączenia P2P u hosta i u klienta: jedyny ślad, dlaczego ktoś nie wszedł albo wypadł z gry. Opis od Steama (`debug_description`)
+## zostaje poza logiem, bo ma w sobie numery kont.
+func _on_link_changed(handle: int, info: Dictionary, _old := 0) -> void:
+	var state := int(info.get("connection_state", 0))
+	if state <= 0 or state >= LINK_STATES.size():
+		return
+	var why := ""
+	if state >= LINK_ENDED:
+		why = ", code %d (%s)" % [int(info.get("end_reason", 0)), str(info.get("end_debug", ""))]
+		if is_joining() and lobby_id != 0 and int(info.get("end_reason", 0)) != BAD_CERT:
+			_link_end = "link %s%s" % [LINK_STATES[state], why]
+	print("[STEAM] link %d %s%s" % [handle, LINK_STATES[state], why])
 
 ## Peer z wbudowanym lobby sam zgłasza utworzenie/dołączenie — nie polegamy tylko na sygnałach
 ## singletona Steam (te mogą nie przyjść, gdy lobby zakłada peer). Liczba argumentów sygnału
@@ -284,10 +375,12 @@ func _on_peer_lobby_created(a: Variant = 0, b: Variant = 0) -> void:
 		_on_lobby_ready(id)
 
 func _on_peer_lobby_joined(_a: Variant = 0, _b: Variant = 0) -> void:
-	if _mode == "join":
-		_join_wait = 0.0
+	if is_joining() and lobby_id == 0:
+		lobby_id = _want
+		_join_wait = LINK_TIMEOUT
 
 func _on_join_requested(id: int, _friend := 0) -> void:
+	print("[STEAM] invite accepted, lobby %s" % _tail(id))
 	invite_join.emit(id)
 
 func _on_overlay_toggled(active: bool, _user_initiated := false, _app_id := 0) -> void:
@@ -307,7 +400,7 @@ func _check_launch_args() -> void:
 	var args := OS.get_cmdline_args() + OS.get_cmdline_user_args()
 	for i in args.size():
 		if args[i] == "+connect_lobby" and i + 1 < args.size():
-			invite_join.emit(args[i + 1].to_int())
+			_on_join_requested(args[i + 1].to_int())
 			return
 
 # ---------------------------------------------------------------- pomocnicze
@@ -329,15 +422,17 @@ func _connect_peer_signals() -> void:
 		_peer.connect("lobby_joined", _on_peer_lobby_joined)
 
 func _drop_peer() -> void:
-	if _peer != null and _peer.has_method("close"):
+	if _peer == null:
+		return
+	if multiplayer.multiplayer_peer == _peer and _peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		multiplayer.multiplayer_peer = null     # zanim peer się zamknie: inaczej silnik zgłosiłby jeszcze nieudane połączenie po IP
+	if _peer.has_method("close"):
 		_peer.call("close")
 	_peer = null
 
-func _ensure_ready() -> bool:
-	if init_steam():
-		return true
-	failed.emit(_why_not())
-	return false
+## Koniec ID lobby do logu: łączy wiersze hosta i klienta, a pełny numer i tak zasłania paczka zgłoszenia (report_pack.gd).
+static func _tail(id: int) -> String:
+	return "…%04d" % (id % 10000)
 
 ## Dlaczego Steam nie działa — zdanie dla gracza, w chwili pokazania (język mógł się zmienić od startu gry). Dziennik ma swój wiersz `[STEAM]`.
 func _why_not() -> String:
