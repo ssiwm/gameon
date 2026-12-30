@@ -43,6 +43,7 @@
 # 18. Ćma na latarce klienta (tools/test_moth_net.gd, raport Cma-AAA etap 1): rój trzyma się szkła biegnącego klienta, `moth_cover` takie samo u hosta,
 #     klienta i dołączającego, a po wyjściu klienta ćmy odlatują.
 # 15. Kto pracuje (INTERACT_KEY_PLAN.md „Praca w co-op”): stany „ja”, „kolega” i „cofa się” przy wspólnym generatorze u hosta i klienta.
+# 21. Śmierć całej drużyny: klient, który wstaje chwilę po starcie nowej próby, nie dostaje w niej dodatkowego upadku.
 # 3. Czterech ludzi: numery P1–P4 (bot nie zabiera numeru, P5 się nie pojawia, piątemu host odmawia i ten wraca do lobby z powodem); klienci wychodzą po kolei, a ci, którzy zostają, nie dostają
 #    błędu silnika `on_despawn_receive … ERR_UNAUTHORIZED` (postać wychodzącego usuwa tylko serwer).
 # Wymaga `godot` w PATH i zaimportowanego projektu (godot --headless --path . --import).
@@ -108,6 +109,16 @@ echo "== wyjście z sesji w kryjówce =="
 godot --headless --path . -- --host --mission=z1_hub --leavetest --port=8965 --autoquit=20 >"$LOG/leave.log" 2>&1
 grep -a -q "\[LEAVE-TEST\] PASS" "$LOG/leave.log" && ok "po wyjściu scena od nowa, host hostuje ponownie" || fail "wyjście z sesji: brak PASS"
 [ "$(grep -a -c "No multiplayer peer is assigned" "$LOG/leave.log")" -eq 0 ] && ok "wyjście bez błędów „No multiplayer peer” (stanowiska, broń)" || fail "wyjście z sesji: $(grep -a -c "No multiplayer peer is assigned" "$LOG/leave.log") × „No multiplayer peer”"
+
+echo "== śmierć całej drużyny =="
+# klient wstaje w swojej grze, więc na początku nowej próby u hosta jeszcze leży: to nie jest nowy upadek ani podniesienie (mission.gd _reset_downs)
+godot --headless --path . -- --host --nobot --mission=z1_m2 --port=8984 --wipetest=16 --autoquit=28 >"$LOG/wipe_host.log" 2>&1 &
+HOST=$!
+sleep 4
+godot --headless --path . -- --join=127.0.0.1 --port=8984 --autoquit=22 >"$LOG/wipe_client.log" 2>&1
+wait $HOST
+grep -a -q "\[TEST\] restart po wipe: PASS (upadki 2 → 2, podniesienia 0)" "$LOG/wipe_host.log" \
+	&& ok "nowa próba: dwa upadki, żadnego dodatkowego" || fail "upadki po śmierci drużyny: $(grep -a "restart po wipe" "$LOG/wipe_host.log")"
 
 echo "== kryptonimy =="
 # host i pierwszy klient mają ten sam kryptonim (drugi dostaje „(2)”), drugi klient wysyła śmieci w nazwie (czyszczenie na każdym peerze)

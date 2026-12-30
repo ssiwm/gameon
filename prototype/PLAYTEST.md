@@ -24,7 +24,8 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       więc na komputerze, na którym ktoś już grał, sprawdź poziom w menu głównym hosta.
 - [ ] **Mikrofon:** gra przy pierwszym starcie sama pyta o mikrofon (od 1.7.825 krok 3/3 panelu GETTING READY / PRZYGOTOWANIE po
       języku i dostępności oraz jasności: pytanie, po TURN ON miernik z progiem, czułość i próbny krzyk; SKIP / Esc = mikrofon wyłączony).
-      **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic` w wierszach `system` i `mission_start`, od 1.7.812).
+      **Nie podpowiadaj odpowiedzi** — wybór to wynik testu (dziennik: `mic` w `mission_start` hosta; u pozostałych w ostatnim wierszu
+      `perf`, a gdy go tam nie ma, w `system`).
       Na komputerze, na którym ktoś już grał, pytanie się nie pojawi — wtedy sprawdź stan w ustawieniach („Microphone scream”).
       Krzyk działa też klawiszem G (od 1.7.423 uczy go podpowiedź).
 - [ ] **Widzenie barw:** zapytaj każdego testera, czy myli kolory, np. czerwony z zielonym (zdarza się u ok. 1 na 12 mężczyzn i 1 na 200
@@ -54,6 +55,12 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       raporty czytają podfoldery, a gdy ktoś przysłał i katalog, i ZIP, ten sam dziennik liczą raz. W raporcie płynności i w sekcji o celności
       przed nazwą dziennika stoi podfolder, więc widać, czyj to komputer. W katalogu i w ZIP-ie są też dzienniki z wcześniejszych dni, dlatego
       polecenia mają `--since` z dniem sesji (przy kilku sesjach: z dniem pierwszej).
+      **Gra komuś padła?** Niech włączy ją jeszcze raz, zanim skopiujesz jego folder: awarię opisuje dopiero następne uruchomienie. Bez niego
+      `session_perf.py` napisze „awaria?” z samego znacznika `run_….json`. Misja urwana awarią nie ma w dzienniku końca, więc nie wchodzi do liczb:
+      `fun_report.py` i `session_progress.py` wypisują takie próby na końcu i trzeba je doliczyć ręcznie do wniosków.
+      **Pulpit przy zamykaniu gry:** 29.12.2026 na komputerze autora pulpit Windows (`dwm.exe`) padał, gdy znikało okno gry; po restarcie już nie,
+      a przyczyny nie udało się ustalić. CZYTAJ.txt pyta o to każdego testera: zapisz odpowiedź obok modelu karty (`system` w dzienniku) i wersji
+      sterownika (`GPU driver` w `info.txt` w ZIP-ie z ZGŁOŚ PROBLEM; w samym katalogu `sessions` jej nie ma).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
@@ -198,7 +205,8 @@ Demo idzie na Steam Next Fest 14–21 czerwca 2027. Terminy: `STEAM_RELEASE.md`,
 Wypełnij tabelę w GDD §23.3 (data, osoby, moment nudy, moment strachu, wniosek → zmiana) i dopiero wtedy zaplanuj kolejne prace.
 Do wniosków dołącz liczby z dziennika sesji: trafienia Stalkera w ludzi na misję, źródła upadków, czas faz, użycia Q, udział broni
 w obrażeniach i w Uwadze. Karta celów Gate 0: `python tools/fun_report.py --dir KATALOG --since RRRR-MM-DD --gate0 --by-map` (z `prototype/`,
-katalog z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2; dzienniki z paczki debug pomija i pisze, ile ich było. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
+katalog z dziennikami od wszystkich uczestników) — PASS / FAIL dla każdego celu z `GATE0_PLAN.md` §2; dzienniki z paczki debug pomija i podaje ich nazwy. Sesja co-op to taka, w której co najmniej
+2 osoby grały w jednej próbie razem przez 2 minuty (w krótszej niż 4 minuty: przez jej połowę); liczą się też osoby, które dołączyły w trakcie. Pytania, na które sesja ma odpowiedzieć, są w `REVIEW_PLAN.md` (etap R6).
 
 ## Karta obserwacji U3–U6 od 1.7.885
 

@@ -80,6 +80,7 @@ func _run() -> void:
 	_rm_tree(BASE)
 	ProjectSettings.set_setting(RunMark.LOG_SETTING, BASE + "/logs/godot.log")      # tylko w tym procesie: log silnika podkłada test
 	await _freezes()
+	_who_played()
 	await _errors()
 	_marks()
 	await _live_process()
@@ -236,6 +237,7 @@ func _freezes() -> void:
 	await _frames(1, "z1_m3")
 	perf = _rows("perf").back()
 	_check("perf: najdłuższa klatka ze zmianą mapy nie ma miejsca", float(perf.get("max", 0)) >= 399.0 and not perf.has("max_pos"), str(perf))
+	await _changed_setup()
 
 	# limit: tyle przestojów nie zmieści się w teście, więc cofamy zegar poprzedniej klatki
 	for i in SessionLog.FREEZE_LIMIT + 10:
@@ -286,6 +288,51 @@ func _freezes() -> void:
 	view._curtain.free()
 	view._level.free()
 	view.free()
+
+
+## Klient nie ma wiersza `mission_start`, a jego `system` powstaje, zanim gracz odpowie na pytanie o mikrofon: odpowiedź widać w próbkach `perf`.
+func _changed_setup() -> void:
+	var voice := root.get_node("Voice")
+	var settings := root.get_node("Settings")
+	var keep := [voice.enabled, voice.status, voice.sens, settings.fps_idx]
+	var seen := []
+	for on: bool in [false, true, false]:
+		voice.enabled = on or keep[0]
+		voice.status = "ON"
+		voice.sens = 2
+		settings.fps_idx = keep[3] if not on else (keep[3] + 1) % settings.FPS_LIST.size()
+		SessionLog._perf_t = SessionLog.PERF_EVERY
+		await _frames(1, "z1_m2")
+		var perf: Dictionary = _rows("perf").back()
+		seen.append([perf.get("mic", ""), perf.has("fps_cap"), perf.has("window")])
+	voice.enabled = keep[0]
+	voice.status = keep[1]
+	voice.sens = keep[2]
+	settings.fps_idx = keep[3]
+	_check("perf: mikrofon i limit klatek tylko wtedy, gdy są inne niż w wierszu system", seen == [["", false, false], ["HIGH", true, false], ["", false, false]]
+		and _rows("system")[0]["mic"] == "OFF", str(seen))
+	var was: Dictionary = SessionLog._setup          # okna i vsync bez ekranu nie przełączymy: inny jest wiersz `system`, a nie gra
+	SessionLog._setup = {"window": [1, 1], "fullscreen": not was["fullscreen"], "vsync": "?", "fps_cap": -1, "cpu_awake": not was["cpu_awake"], "mic": "?"}
+	SessionLog._perf_t = SessionLog.PERF_EVERY
+	await _frames(1, "z1_m2")
+	var all: Dictionary = _rows("perf").back()
+	var want: Dictionary = JSON.parse_string(JSON.stringify(was))          # w dzienniku liczby są ułamkami
+	_check("perf: każde pole, które gracz może zmienić po starcie", want.keys().all(func(k: String) -> bool: return SessionLog._setup.has(k) and all.get(k) == want[k]),
+		str(want) + " " + str(all))
+	SessionLog._setup = was
+
+
+## Postać można założyć albo zmienić w menu już po wierszu `system`: próba ma tę, która w niej gra.
+func _who_played() -> void:
+	_begin("who")
+	var chars := root.get_node("Characters")
+	var keep: String = chars.active_id
+	for id: String in ["aa", "bb"]:
+		chars.active_id = id
+		SessionLog.mission_start({})
+	chars.active_id = keep
+	var seen := _rows("mission_start").map(func(r: Dictionary) -> String: return str(r.get("char", "?")))
+	_check("mission_start: postać, która gra w tej próbie", seen == ["aa", "bb"], str(seen))
 
 
 ## Klatka, w której silnik rysuje przez `ms`.

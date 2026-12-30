@@ -565,7 +565,7 @@ func _on_quit() -> void:
 	_quit.label = "CLICK AGAIN TO QUIT"
 	_layout()
 
-func set_steam_available(on: bool) -> void:
+func set_steam_available(on: bool, _files := true) -> void:
 	_steam_on = on
 	_refresh()
 

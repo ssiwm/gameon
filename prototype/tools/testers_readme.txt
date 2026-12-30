@@ -9,6 +9,8 @@ Dziękujemy za pomoc w testach. To wczesna wersja gry: co-op dla 1–4 osób.
 - Uruchom dead-air-87.exe.
 - Windows może pokazać okno „System Windows ochronił ten komputer" (plik nie jest podpisany):
   kliknij „Więcej informacji", potem „Uruchom mimo to".
+- Przy pierwszym START Zapora Windows zapyta o dostęp do sieci, także wtedy, gdy grasz sam. Kliknij „Zezwól"
+  („Zezwalaj na dostęp"): bez tego koledzy nie dołączą do ciebie po adresie IP.
 - Wymagania: Windows 10 albo 11 (64-bit), karta graficzna z obsługą Vulkan albo DirectX 12.
 - Graj w słuchawkach — dźwięk jest częścią rozgrywki.
 - PŁYNNOŚĆ: laptop podłącz do zasilacza. W Windows wybierz plan zasilania „Wysoka wydajność" (Panel sterowania →
@@ -22,7 +24,8 @@ Dziękujemy za pomoc w testach. To wczesna wersja gry: co-op dla 1–4 osób.
   „Jakość efektów" i napisz nam o tym.
 - PIERWSZE WCZYTANIE trwa dłużej, zwykle do minuty: karta graficzna przygotowuje grę. Obraz może stanąć
   na kilka sekund, a Windows może napisać „Nie odpowiada" — poczekaj, nie zamykaj gry. Następnym razem
-  mapa wczyta się w kilkanaście sekund. Tak samo jest po aktualizacji sterownika karty.
+  mapa wczyta się w kilkanaście sekund. Tak samo jest po aktualizacji sterownika karty. Dlatego przed pierwszą
+  wspólną grą wczytaj misję sam (KAMPANIA, potem START): kogoś, komu obraz stoi za długo, gra rozłącza z hostem.
 
 2. GRA W SIECI
 --------------
@@ -32,20 +35,25 @@ Host wybiera w menu głównym KAMPANIA. Pozostali wybierają DOŁĄCZ (ramka „
 Są dwa sposoby połączenia:
 
 A) Przez Steam (przez internet, bez ustawiania routera)
-   - Każdy ma uruchomionego i zalogowanego Steama.
+   - Każdy włącza Steama i loguje się, najlepiej przed uruchomieniem gry. Pusta kropka „○ STEAM" w ramce
+     „Łączność drużyny" znaczy, że gra nie jest połączona ze Steamem. Włącz go i zaloguj się, a gra połączy się
+     sama, zwykle w kilka sekund, i pokaże „● STEAM". Nie uruchamiaj gry jako administrator: Steam jej wtedy
+     nie obsłuży.
    - Wszyscy gracze są znajomymi hosta na Steamie.
    - Host: w odprawie „Dostęp" ustawia na ZNAJOMI (STEAM) i klika START. W grze naciska F2 (zaproszenie
      znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.
    - Pozostali: przyjmują zaproszenie w Steamie albo wybierają DOŁĄCZ, rozwijają ZAAWANSOWANE, wklejają
-     ID lobby i klikają DOŁĄCZ (STEAM).
+     ID lobby i klikają DOŁĄCZ (STEAM). Gra musi być już włączona: Steam sam jej nie uruchomi.
    - W Steamie gra jest widoczna jako „Spacewar" (testowy identyfikator) — to normalne.
 
 B) Po adresie IP (sieć lokalna albo wspólny VPN)
-   - Host: w odprawie „Dostęp" zostaje na TYLKO JA / LAN, potem START. Przy pierwszym uruchomieniu
-     Zapora Windows zapyta o dostęp do sieci — zezwól.
+   - Host: w odprawie „Dostęp" zostaje na TYLKO JA / LAN, potem START.
    - Pozostali: DOŁĄCZ, w polu „Dołącz po IP (LAN)" adres IP hosta (np. 192.168.0.12) i przycisk DOŁĄCZ.
    - Gra używa portu 8910 (UDP). Przez internet bez Steama host musi przekierować ten port
      na routerze albo wszyscy muszą być w jednej sieci VPN.
+
+Koledzy i wrogowie nagle stanęli w miejscu? Urwało się połączenie z hostem albo gra mu się zamknęła. Poczekaj do pół
+minuty: gra sama wróci do ekranu DOŁĄCZ i napisze, co się stało. Potem możesz dołączyć jeszcze raz.
 
 3. STEROWANIE
 -------------
@@ -58,6 +66,7 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
   1. W menu głównym otwórz USTAWIENIA, a w trakcie gry naciśnij Esc.
   2. Na dole po lewej kliknij ZGŁOŚ PROBLEM i poczekaj kilka sekund.
   3. Otworzy się folder z zaznaczonym plikiem DeadAir87_report_….zip. Dołącz ten plik do wiadomości.
+  Zrób go po każdej wspólnej grze: obejmuje tylko pięć ostatnich uruchomień i te, po których gra padła.
   Gra niczego sama nie wysyła. W pliku nie ma adresów IP, kont Steam ani nazwy użytkownika Windows.
   Są w nim nazwy podzespołów komputera, ustawienia gry i przebieg misji.
 - Gra zawiesiła się albo sama się zamknęła? Uruchom ją jeszcze raz i zrób plik tak samo. Będzie w nim ślad
@@ -72,6 +81,7 @@ F1 w grze pokazuje listę klawiszy. Zmienisz je w ustawieniach, w zakładce STER
   %APPDATA%\DeadAir87\
   (wklej tę ścieżkę w pasek adresu Eksploratora). W tych plikach może być nazwa użytkownika Windows.
 - Plan albo tryb zasilania Windows, na którym grałeś, i czy laptop był podłączony do zasilacza.
+- Czy przy zamykaniu gry pulpit Windows mignął, zrobił się czarny albo zniknął na chwilę pasek zadań?
 - Opis błędu: co robiłeś, co się stało, ilu było graczy i kto był hostem.
   Zrzut ekranu albo nagranie bardzo pomagają.
 - Kilka zdań o postępie (każdy gracz):

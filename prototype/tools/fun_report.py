@@ -29,13 +29,17 @@ GATE0_PLAN.md E0 (od 1.7.812):
              mniej niż MIN_N prób na miarę = „mało danych”. Płynność ocenia osobno `tools/session_perf.py`.
 
 Dzienniki z paczki debug (`system.debug` bez `system.source`) nie wchodzą do żadnej liczby: ta paczka jest do łapania błędów, a próg „10 sesji
-czteroosobowych bez awarii” i reszta Gate 0 dotyczą zwykłej. Ile ich pominięto, mówi ostatni wiersz. Gra ze źródeł liczy się jak dotąd.
+czteroosobowych bez awarii” i reszta Gate 0 dotyczą zwykłej. Które pominięto, mówi koniec raportu. Gra ze źródeł liczy się jak dotąd.
+Tam są też próby bez końca, czyli najczęściej urwane awarią, i liczba za krótkich. Przegrana (`wipe`) liczy się zawsze, nawet po pół minuty.
+
+Ilu ludzi grało w próbie, mówią próbki `pos`, a nie samo `mission_start` (session_dirs.py `crew`): pierwszą misję sesji host zaczyna sam.
 
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
                                                   [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
   --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --split        pierwszy build grupy „po” (porównanie numerów wersji, część po „+” pomijana)
-  --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia)
+  --min-humans   tylko próby, w których grało razem co najmniej tylu ludzi
+  --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia), poza przegranymi
 """
 import argparse
 import json
@@ -47,7 +51,8 @@ from collections import Counter, defaultdict
 import session_dirs
 
 BANDS = [("<40", 0, 40), ("40-59", 40, 60), ("60-79", 60, 80), ("80-99", 80, 100), ("100", 100, 101)]
-POS_EVERY = 3.0                                           # session_log.gd POS_EVERY
+COUNTS = ("escapes", "lures", "revives", "saves")          # `mission_end.players`: gra liczy je od początku misji, przez wszystkie próby
+ENDS = {"success": "udane", "quit": "przerwane"}
 
 
 def ver(build):
@@ -67,15 +72,17 @@ def rate(n, d):
 
 
 def load(args):
-    """Pliki → lista sesji: {file, attempts: [{start, end, events: [...]}]}; zdarzenia między mission_start a mission_end należą do próby.
-    Druga wartość: ile dzienników z paczki debug pominięto."""
-    sessions, debug = [], 0
+    """Pliki → lista sesji: {file, attempts: [{start, end, events: [...], humans, bots, counts}]}; zdarzenia między mission_start a mission_end należą
+    do próby. Druga wartość to pominięte: `debug` — dzienniki z paczki debug, `torn` — próby bez końca (session_dirs.print_skipped), `short` — wyniki
+    za krótkich."""
+    sessions, skipped = [], {"debug": [], "torn": [], "short": Counter()}
     for path in session_dirs.logs(args.dir):
         name = os.path.basename(path)
         if args.since and name[:10] < args.since:
             continue
+        journal = session_dirs.label(path, args.dir)
         cur = None
-        attempts = []
+        attempts, before = [], {}
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
@@ -83,31 +90,41 @@ def load(args):
                 continue
             ev = e.get("ev")
             if ev == "system" and e.get("debug") and not e.get("source"):      # pierwszy wiersz pliku
-                debug += 1
+                skipped["debug"].append(journal)
                 break
             if ev == "mission_start":
                 cur = {"start": e, "end": None, "events": []}
+                if int(e.get("attempt", 1)) <= 1:
+                    before = {}
             elif ev == "mission_end" and cur is not None:
                 cur["end"] = e
+                players = e.get("players") or {}
+                cur["counts"] = {k: sum(max(0, int(p.get(k, 0)) - int(before.get(i, {}).get(k, 0))) for i, p in players.items()) for k in COUNTS}
+                before = players
                 if keep(cur, args):
-                    attempts.append(cur)
+                    if e.get("result") == "wipe" or float(e.get("time", 0)) >= args.min_time:
+                        attempts.append(cur)
+                    else:
+                        skipped["short"][e.get("result")] += 1
                 cur = None
             elif cur is not None and ev not in ("perf", "system"):
                 cur["events"].append(e)
         if attempts:
-            sessions.append({"file": session_dirs.label(path, args.dir), "attempts": attempts})
-    return sessions, debug
+            sessions.append({"file": journal, "attempts": attempts})
+        if cur is not None and keep(cur, args) and ver(cur["start"].get("build", "")) >= session_dirs.QUIT_SINCE:
+            skipped["torn"].append((journal, cur["start"].get("map"), cur["humans"], max([float(e.get("t", 0)) for e in cur["events"]], default=0.0)))
+    return sessions, skipped
 
 
 def keep(a, args):
-    s, e = a["start"], a["end"]
+    """Czy próba przechodzi filtry; przy okazji dostaje skład (`humans`, `bots`)."""
+    s = a["start"]
+    a["humans"], a["bots"] = session_dirs.crew(s, [e for e in a["events"] if e.get("ev") == "pos"])
     if s.get("mode") not in (None, "campaign") or s.get("kind") == "hub":
-        return False
-    if float(e.get("time", 0)) < args.min_time:
         return False
     if args.difficulty and s.get("difficulty") != args.difficulty:
         return False
-    return int(s.get("humans", 1)) >= args.min_humans
+    return a["humans"] >= args.min_humans
 
 
 def awake_minutes(a):
@@ -336,13 +353,9 @@ def group_report(attempts, n_sessions):
             silent[m][0] += 1
             silent[m][1] += 1 if a["end"]["silent"] else 0
     boxes = sum(1 for a in attempts for e in a["events"] if e.get("ev") == "strongbox")
-    pl = Counter()
-    for a in attempts:
-        for p in (a["end"].get("players") or {}).values():
-            for k in ("escapes", "lures", "revives", "saves"):
-                pl[k] += int(p.get(k, 0))
+    pl = {k: sum(a["counts"][k] for a in attempts) for k in COUNTS}
     r["rewards"] = {"silent_kept": {m: "%d/%d" % (v[1], v[0]) for m, v in sorted(silent.items())},
-                    "strongboxes": boxes, "strongboxes_per_attempt": rate(boxes, len(attempts)), "players": dict(pl)}
+                    "strongboxes": boxes, "strongboxes_per_attempt": rate(boxes, len(attempts)), "players": pl}
     # --- latarka i baterie (BATTERY_PLAN.md B0, od 1.7.450): próbki pos ludzi z `bat`, liczniki mission_end.battery
     lamp_on, low, samples, mins = 0, 0, 0, []
     for a in attempts:
@@ -478,7 +491,7 @@ def gate0(attempts, sessions_coop):
 def coop_sessions(sessions):
     coop = four = 0
     for s in sessions:
-        h = max(int(a["start"].get("humans", 1)) for a in s["attempts"])
+        h = max(a["humans"] for a in s["attempts"])
         coop += 1 if h >= 2 else 0
         four += 1 if h >= 4 else 0
     return {"coop": coop, "four": four}
@@ -618,10 +631,10 @@ def print_report(rep):
               % (rw["silent_kept"], rw["strongboxes"], rw["strongboxes_per_attempt"], rw["players"]))
 
 
-def print_aim(rep):
+def print_aim(rep, attempts):
     print("\n== Celność: mysz i pad (tylko ludzie; miary od %d strzałów)" % AIM_MIN_SHOTS)
     if not rep:
-        print("   brak danych: te dzienniki nie zapisują jeszcze, czym gracz celuje")
+        print("   brak danych: te dzienniki nie zapisują jeszcze, czym gracz celuje" if attempts else "   brak prób")
         return
 
     def row(name, mode, r):
@@ -674,12 +687,12 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    sessions, debug = load(args)
+    sessions, skipped = load(args)
     split = ver(args.split)
     rep = report(sessions, split)
     print_report(rep)
     rep["aim"] = aim_report(sessions)
-    print_aim(rep["aim"])
+    print_aim(rep["aim"], sum(len(s["attempts"]) for s in sessions))
     after = [a for s in sessions for a in s["attempts"] if ver(a["start"].get("build", "")) >= split]
     if args.by_map:
         rep["by_map"] = by_map(after)
@@ -689,8 +702,10 @@ def main(argv=None):
         rows = gate0(after, coop_sessions([s for s in later if s["attempts"]]))
         rep["gate0"] = [{"name": r[0], "value": r[1], "target": r[2], "n": r[3], "verdict": r[4]} for r in rows]
         print_gate0(rows)
-    if debug:
-        print("\nPominięte dzienniki z paczki debug: %d (ta paczka jest do łapania błędów, nie do liczb)" % debug)
+    if skipped["short"]:
+        print("\nPróby krótsze niż %.0f s, niepoliczone: %d (%s); przegrane liczą się zawsze" % (
+            args.min_time, sum(skipped["short"].values()), ", ".join("%s %d" % (ENDS.get(k, k), n) for k, n in skipped["short"].most_common())))
+    session_dirs.print_skipped(skipped["torn"], skipped["debug"])
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)

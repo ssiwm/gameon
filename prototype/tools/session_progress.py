@@ -29,6 +29,10 @@ Od 1.7.869 `hub_station.cue` (STATION_UX_PLAN.md S2): `station_cue` — otwarcia
 Pola XP / poziomu / perków (`xp`, `level`, `perks` w `mission_start.equipment`, wiersz `xp`, `players[id].kinds` i `xp_kills`)
 oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część raportu (wyniki, czasy, złom od 1.7.347).
 
+Minuty do poziomu, złom w banku i próbki należą do zapisu hosta, więc w katalogu z kilkoma sesjami każdy host ma własny wiersz (poznaje się go po
+postaci, nie po folderze), liczony ze wszystkich jego prób, także tych, które `--difficulty` i `--min-humans` pomijają w reszcie raportu.
+Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
+
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
   --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
@@ -75,27 +79,35 @@ def med(values):
 
 
 def load(args):
-    """Pliki → lista sesji: {file, attempts: [...], buys: [...]} w kolejności zapisu."""
-    sessions = []
+    """Pliki → (lista sesji {attempts: [...], buys: [...]} w kolejności zapisu, hosty z ich próbami, próby bez końca, dzienniki z paczki debug)."""
+    sessions, hosts, torn, debug = [], {}, [], []
     for path in session_dirs.logs(args.dir):
-        name = os.path.basename(path)
-        if args.since and name[:10] < args.since:
+        if args.since and os.path.basename(path)[:10] < args.since:
             continue
+        journal = session_dirs.label(path, args.dir)
+        folder, char = journal.rpartition("/")[0], ""
         cur = None
         attempts, buys, hints, hub = [], [], [], []
         last_success = None
+        clock = 0.0                                       # `time` poprzedniej próby
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
             except ValueError:
                 continue
             ev = e.get("ev")
-            if ev == "system" and e.get("debug") and not e.get("source"):
-                break                                 # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
+            if ev == "system":
+                if e.get("debug") and not e.get("source"):
+                    debug.append(journal)
+                    break                             # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
+                char = e.get("char", "")
             if ev == "mission_start":
-                cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": []}
+                cur = {"start": e, "char": e.get("char") or char, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": [], "pos": []}
             elif ev == "mission_end" and cur is not None:
                 cur["end"] = e
+                before, clock = clock, float(e.get("time", 0))
+                # zegar misji biegnie dalej po powrocie do punktu kontrolnego bossa (mission.gd on_checkpoint), więc `time` zawiera też poprzednie próby
+                cur["minutes"] = (clock - (before if cur["start"].get("checkpoint") else 0.0)) / 60.0
                 attempts.append(cur)
                 last_success = cur if e.get("result") == "success" else None
                 cur = None
@@ -109,6 +121,8 @@ def load(args):
                 cur["dig"].append(e)
             elif cur is not None and ((ev == "stalker" and e.get("what") == "awake") or (ev == "elite" and e.get("what") == "wake")):
                 cur["wakes"].append(float(e.get("t", 0.0)))
+            elif ev == "pos" and cur is not None:
+                cur["pos"].append(e)
             elif ev == "hub_buy":
                 buys.append(e)
             elif ev == "hint":
@@ -121,22 +135,53 @@ def load(args):
                 hub[-1]["stations"].append(e)
             elif ev == "hub_station_end" and hub:
                 hub[-1].setdefault("ends", []).append(e)
+        for a in attempts:
+            if str(a["start"].get("build", "")).startswith(args.build):
+                hosts.setdefault(a["char"] or (folder,), {"folder": folder, "char": a["char"], "attempts": []})["attempts"].append(a)
         attempts = [a for a in attempts if keep(a, args)]
         if attempts or buys or hub:
-            sessions.append({"file": name, "attempts": attempts, "buys": buys, "hints": hints, "hub": hub})
-    return sessions
+            sessions.append({"attempts": attempts, "buys": buys, "hints": hints, "hub": hub})
+        if cur is not None and keep(cur, args) and build_version(cur["start"].get("build", "")) >= session_dirs.QUIT_SINCE:
+            torn.append((journal, cur["start"].get("map"), cur["humans"], max([float(e.get("t", 0.0)) for e in cur["pos"]], default=0.0)))
+    return sessions, hosts, torn, debug
 
 
 def keep(a, args):
+    """Czy próba przechodzi filtry; przy okazji dostaje skład (`humans`, `bots`)."""
     s = a["start"]
+    a["humans"], a["bots"] = session_dirs.crew(s, a["pos"])
     if args.build and not str(s.get("build", "")).startswith(args.build):
         return False
     if args.difficulty and s.get("difficulty") != args.difficulty:
         return False
-    return int(s.get("humans", 1)) >= args.min_humans
+    return a["humans"] >= args.min_humans
 
 
-def report(sessions):
+def host_rows(hosts):
+    """Minuty misji do kolejnych poziomów, złom w banku i próbki osobno dla każdego hosta: to liczby z jego zapisu. Host to postać, bo jej dzienniki leżą
+    czasem w folderach kilku sesji albo w katalogu i rozpakowanym ZIP-ie naraz. Starsze dzienniki, bez postaci, dzieli folder osoby."""
+    folders = Counter(h["folder"] for h in hosts.values())
+    rows = {}
+    for h in hosts.values():
+        folder, char, attempts = h["folder"], h["char"], h["attempts"]
+        minutes, reached, had = 0.0, {}, 0
+        for a in attempts:                                 # wszystkie próby, także przegrane
+            for e in a["start"].get("equipment", []):
+                if int(e.get("who", 0)) == 1 and "level" in e:
+                    had = had or int(e["level"])           # tyle miał już na początku dzienników: nie wiadomo, po ilu minutach
+                    for n in range(had + 1, int(e["level"]) + 1):
+                        reached.setdefault(n, round(minutes, 1))
+            minutes += a["minutes"]
+        shops = [a["start"]["workshop"] for a in attempts if a["start"].get("mode") == "campaign" and "workshop" in a["start"]]
+        bank = [int(w["bank"]) for w in shops]
+        samples = [int(w.get("samples", 0)) for w in shops]
+        name = " ".join(x for x in (folder, "postać %s" % (char or "?") if folders[folder] > 1 else "") if x) or "(ten komputer)"
+        rows[name] = {"first_level": had, "minutes_to_level": reached, "bank_first_last": [bank[0], bank[-1]] if bank else None, "bank_max": max(bank) if bank else None,
+                      "samples_last": samples[-1] if samples else None, "samples_max": max(samples) if samples else None}
+    return rows
+
+
+def report(sessions, hosts):
     rep = {}
     attempts = [a for s in sessions for a in s["attempts"]]
     campaign = [a for a in attempts if a["start"].get("mode") == "campaign"]
@@ -174,7 +219,7 @@ def report(sessions):
                 kinds.update(p.get("kinds", {}))
         xp_total = (med(xp_mission) or 0) + (med(xp_kills) or 0) if xp_mission else None
         # od 1.7.400 (NOBOT_PLAN.md): próby bez bota — host wyłączył towarzysza albo w sesji nie było bota (3+ ludzi)
-        nobot = [a for a in rows if a["start"].get("ai_companion") is False or int(a["start"].get("bots", 1)) == 0]
+        nobot = [a for a in rows if a["start"].get("ai_companion") is False or a["bots"] == 0]
         split = {}
         for name, part in (("z botem", [a for a in rows if a not in nobot]), ("bez bota", nobot)):
             if part:
@@ -195,18 +240,10 @@ def report(sessions):
     lv = Counter(int(e["level"]) for e in eq)
     perk_ok = [bool(e.get("perks")) for e in eq if int(e["level"]) >= 2]
     perk2_ok = [len(e.get("perks", [])) >= 2 for e in eq if int(e["level"]) >= 4]
-    # minuty misji (wszystkie próby) do kolejnych poziomów gracza 1 (host: ten sam profil we wszystkich plikach)
-    minutes, reached = 0.0, {}
-    for a in attempts:
-        for e in a["start"].get("equipment", []):
-            if int(e.get("who", 0)) == 1 and "level" in e:
-                for n in range(2, int(e["level"]) + 1):
-                    reached.setdefault(n, round(minutes, 1))
-        minutes += float(a["end"].get("time", 0)) / 60.0
     rep["profile"] = {"level_at_start": dict(sorted(lv.items())), "perk_rate_l2": round(sum(perk_ok) / len(perk_ok), 2) if perk_ok else None,
                       "two_perks_rate_l4": round(sum(perk2_ok) / len(perk2_ok), 2) if perk2_ok else None,
-                      "host_minutes_to_level": reached,
                       "curve": {n: xp_for_level(n) for n in range(2, 11)}}
+    rep["hosts"] = host_rows(hosts)
 
     # --- kryjówka: zakupy, odmowy, saldo
     buys = [b for s in sessions for b in s["buys"]]
@@ -215,19 +252,12 @@ def report(sessions):
     for b in ok:
         spent[b.get("kind", "?")] += int(b.get("cost", 0))
     visits = [a["start"] for a in campaign if "hub_seconds" in a["start"]]
-    bank = [int(a["start"]["workshop"]["bank"]) for a in campaign if "workshop" in a["start"]]
     rep["hub"] = {"operations": len(buys), "ok": len(ok), "poor_rate": round(sum(1 for b in buys if b.get("reason") == "poor") / len(buys), 2) if buys else None,
                   "reasons": dict(Counter(b.get("reason") for b in buys if not b.get("ok"))),
                   "spent_by_kind": dict(spent), "count_by_kind": dict(Counter(b.get("kind") for b in ok)),
-                  "hub_seconds_median": med([float(v["hub_seconds"]) for v in visits]), "visits": len(visits),
-                  "bank_first_last": [bank[0], bank[-1]] if bank else None, "bank_max": max(bank) if bank else None}
+                  "hub_seconds_median": med([float(v["hub_seconds"]) for v in visits]), "visits": len(visits)}
 
     rep["hub_moves"] = hub_moves([v for s in sessions for v in s.get("hub", [])])
-
-    # --- próbki i badania
-    samples = [int(a["start"]["workshop"].get("samples", 0)) for a in campaign if "workshop" in a["start"]]
-    rep["samples"] = {"bank_last": samples[-1] if samples else None, "bank_max": max(samples) if samples else None,
-                      "research_ok": sum(1 for b in ok if b.get("kind") == "research")}
 
     # --- broń
     wk = Counter()
@@ -304,7 +334,7 @@ def hub_moves(visits):
             "spots_top": [["%d×%d" % k, n] for k, n in spots.most_common(8)],
             "stations": dict(stations.most_common()),
             # R5 (od 1.7.702): mediana czasu przy stanowisku i do pierwszej akcji, ile otwarć bez żadnej akcji
-            "station_time": {st: {"median_s": med(v), "first_act_median_s": med(first[st]) if first[st] else None,
+            "station_time": {st: {"n": len(v), "median_s": med(v), "first_act_median_s": med(first[st]) if first[st] else None,
                                   "no_act_rate": round(idle[st] / len(v), 2)} for st, v in sorted(stay.items())},
             # S2 (od 1.7.869): otwarcia i udział otwarć bez akcji wg stanu napisu przy podejściu
             "station_cue": {st: {c: {"opens": n, "no_act_rate": round(cue_idle[(st, c)] / n, 2)}
@@ -605,9 +635,9 @@ def warnings(rep):
     w = (m.get("z1_m3") or {}).get("wipes_per_success")
     if w and w > 3:
         out.append("1.3: %.1f wipe'ów na sukces" % w)
-    six = rep["profile"]["host_minutes_to_level"].get(6)
-    if six is not None and six < 60:
-        out.append("L6 (ostatnie odblokowanie) po %.0f min misji — §2.3, P2.2" % six)
+    six = [h["minutes_to_level"][6] for h in rep["hosts"].values() if h["first_level"] == 1 and 6 in h["minutes_to_level"]]
+    if six and min(six) < 60:
+        out.append("L6 (ostatnie odblokowanie) po %.0f min misji — §2.3, P2.2" % min(six))
     pr = rep["profile"]["perk_rate_l2"]
     if pr is not None and pr < 0.6:
         out.append("perk założony tylko w %.0f%% startów z L ≥ 2" % (pr * 100))
@@ -617,9 +647,9 @@ def warnings(rep):
     hs = rep["hub"]["hub_seconds_median"]
     if hs and hs > 180:
         out.append("mediana czasu w kryjówce %.0f s > 180 s" % hs)
-    s = rep["samples"]
-    if s["bank_max"] and s["bank_max"] >= 3 and s["research_ok"] == 0:
-        out.append("próbki w banku (do %d), a badań 0 — §2.4, P1.3" % s["bank_max"])
+    most = max([h["samples_max"] or 0 for h in rep["hosts"].values()], default=0)
+    if most >= 3 and "research" not in rep["hub"]["count_by_kind"]:
+        out.append("próbki w banku (do %d), a badań 0 — §2.4, P1.3" % most)
     ts = rep["weapons"]["top_share"]
     if ts and ts > 0.7:
         out.append("jedna broń ma %.0f%% zabójstw" % (ts * 100))
@@ -653,16 +683,19 @@ def print_report(rep):
     p = rep["profile"]
     print("\n== Profil: poziomy na starcie prób %s" % p["level_at_start"])
     print("   perk przy L ≥ 2: %s;  dwa perki przy L ≥ 4: %s" % (p["perk_rate_l2"], p["two_perks_rate_l4"]))
-    print("   gracz 1 (host) — minuty misji do poziomu: %s" % p["host_minutes_to_level"])
+    for name, r in rep["hosts"].items():
+        since = " (licząc od L%d, na którym zaczynają się dzienniki)" % r["first_level"] if r["first_level"] > 1 else ""
+        print("   host %s: minuty misji do poziomu %s%s;  złom w banku na starcie pierwszej i ostatniej próby %s, najwyżej %s;  próbki na starcie ostatniej %s, najwyżej %s" % (
+            name, r["minutes_to_level"], since, r["bank_first_last"], r["bank_max"], r["samples_last"], r["samples_max"]))
     h = rep["hub"]
     print("\n== Kryjówka: %d wizyt, mediana %s s; operacje %d (udane %d), odrzucone za brak złomu %s" % (h["visits"], h["hub_seconds_median"], h["operations"], h["ok"], h["poor_rate"]))
     print("   wydany złom wg rodzaju: %s" % h["spent_by_kind"])
     print("   liczba zakupów: %s;  odmowy: %s" % (h["count_by_kind"], h["reasons"]))
-    print("   bank (pierwsza / ostatnia próba): %s, najwyżej %s" % (h["bank_first_last"], h["bank_max"]))
-    sm = rep["samples"]
-    print("\n== Próbki: w banku %s (najwyżej %s), udane badania %d" % (sm["bank_last"], sm["bank_max"], sm["research_ok"]))
+    for st, r in rep["hub_moves"]["station_time"].items():
+        print("   stanowisko %-8s otwarć %d, mediana %s s, do pierwszej akcji %s s, zamknięte bez akcji %.0f%%" % (
+            st, r["n"], r["median_s"], "—" if r["first_act_median_s"] is None else r["first_act_median_s"], 100 * r["no_act_rate"]))
     w = rep["weapons"]
-    print("== Broń: zabójstwa %s;  największy udział %s;  kupione bronie %s" % (w["kills"], w["top_share"], w["bought"]))
+    print("\n== Broń: zabójstwa %s;  największy udział %s;  kupione bronie %s" % (w["kills"], w["top_share"], w["bought"]))
     print("== Nocny Dyżur: %d prób" % rep["night_shift"]["attempts"])
     print("== Przedmioty: %s (prób z danymi: %d)" % (rep["items"]["total"], rep["items"]["attempts_with_data"]))
     print("== Podpowiedzi pokazane: %s" % rep["hints"])
@@ -713,8 +746,10 @@ def main(argv=None):
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    rep = report(load(args))
+    sessions, hosts, torn, debug = load(args)
+    rep = report(sessions, hosts)
     print_report(rep)
+    session_dirs.print_skipped(torn, debug)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:
             json.dump(rep, f, ensure_ascii=False, indent=1)

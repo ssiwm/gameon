@@ -17,7 +17,7 @@ import session_dirs
 
 
 def attempts(path):
-    """Próby B1 z jednego pliku dziennika: lista słowników {start, end, downs, flares}."""
+    """Próby B1 z jednego pliku dziennika: lista słowników {start, end, downs, flares, pos}."""
     out = []
     cur = None
     for line in open(path, encoding="utf-8", errors="replace"):
@@ -32,7 +32,7 @@ def attempts(path):
         if ev == "system" and r.get("debug") and not r.get("source"):
             break                                            # paczka debug, jak w fun_report.py: jest do łapania błędów, nie do liczb
         if ev == "mission_start":
-            cur = {"start": r, "end": None, "downs": [], "flares": 0, "file": os.path.basename(path)} if r.get("map") == "z1_b1" else None
+            cur = {"start": r, "end": None, "downs": [], "flares": 0, "pos": [], "file": os.path.basename(path)} if r.get("map") == "z1_b1" else None
             if cur is not None:
                 out.append(cur)
         elif cur is None:
@@ -41,6 +41,8 @@ def attempts(path):
             cur["downs"].append(r)
         elif ev == "item" and r.get("what") == "flare":
             cur["flares"] += 1
+        elif ev == "pos":
+            cur["pos"].append(r)
         elif ev == "mission_end":
             cur["end"] = r
             cur = None
@@ -77,7 +79,7 @@ def main(argv=None):
         boss = e.get("boss") or {}
         wins += 1 if e.get("result") == "success" else 0
         print("%s  %-14s %-6s ludzie %s boty %s  próba %s  %5.0f s  %-7s  boss %s/%s faza %s  flary %d  upadki: %s" % (
-            at["file"][:16], str(s.get("build", "?"))[:14], s.get("difficulty", "?"), s.get("humans", "?"), s.get("bots", "?"),
+            at["file"][:16], str(s.get("build", "?"))[:14], s.get("difficulty", "?"), *session_dirs.crew(s, at["pos"]),
             s.get("attempt", "?"), float(e.get("time", 0.0)), e.get("result", "—"), boss.get("hp", "?"), boss.get("max_hp", "?"),
             boss.get("phase", "?"), at["flares"], ", ".join("%s %d" % kv for kv in src.most_common()) or "brak"))
     n = sum(total.values())

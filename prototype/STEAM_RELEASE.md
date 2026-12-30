@@ -153,11 +153,9 @@ cp prototype/addons/godotsteam/win64/*.dll build/windows/
 cp prototype/addons/godotsteam/linux64/*.so build/linux/
 ```
 
-- **Windows wymaga też** zainstalowanego **Visual C++ 2015–2022 x64 Redistributable** — gra
-  sprawdza to i pokazuje jasny komunikat, jeśli brakuje (`steam_net.gd:48`). Valve zwykle dba
-  o ten runtime, ale przy własnym zipie/instalatorze dołóż go.
-- Sprawdź logikę braku Steama: bez klienta/pluginu gra ma działać dalej na ENet (przyciski
-  Steam w lobby wyszarzone) — wrapper to już obsługuje (`SteamNet.is_available()`).
+- Visual C++ Redistributable nie jest potrzebny: wtyczka i `steam_api64.dll` go nie używają.
+- Sprawdź logikę braku Steama: bez klienta albo wtyczki gra ma działać dalej na ENet, a DOSTĘP
+  i ID lobby w lobby są zablokowane (`SteamNet.is_online()`; brak samych plików: `is_available()`).
 
 ## Faza 5 — SteamPipe: wysyłka builda do Steam
 
@@ -301,6 +299,8 @@ docelowa nie jest wydana. Ustal to z pomocą Steamworks przed premierą dema.
 - [ ] Gra zapisana na Next Fest (do 25 kwietnia 2027), demo i strona wysłane do sprawdzenia (do 10 maja, najpóźniej 24 maja).
 - [ ] Build Windows + Linux wyeksportowany, biblioteki `*.dll`/`*.so` obok binarki.
 - [ ] W depotach jest zwykła paczka (`build/windows`, `build/linux`), nie debug (`…-debug`).
+- [ ] Autorzy i licencje są w depocie (`LICENCJE.txt`: dziś robi go tylko `package_build.sh`, prosto do ZIP-a) i wyjaśniona jest licencja hełmu M1951 (`jaldmic_m1951_72`): oficjalna
+      paczka MakeHuman hats04 podaje CC BY, a nagłówek pliku AGPL3 (wygląda na domyślny tekst starego eksportera). Potwierdzić u autora albo wymienić hełm.
 - [ ] `steam_appid.txt` **wykluczony** z depotów (lub usunięty z folderu paczki).
 - [ ] Upload przez SteamPipe zakończony, build ustawiony na `default`.
 - [ ] Test instalacji ze Steam na czystym koncie (start, lobby, overlay F2, relay).
