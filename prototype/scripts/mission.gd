@@ -103,6 +103,7 @@ var shift_record := false     ## seria właśnie pobiła lokalny rekord
 var _sync_t := 0.0
 var _exit_fx: Node2D
 var _was_dead := {}          # nazwa gracza -> bool (liczenie upadków, serwer)
+var _rising := {}            # nazwa gracza -> true: po restarcie próby jeszcze leży u serwera (_reset_downs)
 var _down_at := {}           # nazwa gracza -> [czas misji, pozycja] w chwili upadku (dziennik sesji)
 var _logged_phase := -1      # ostatnia faza zapisana w dzienniku sesji
 var _hub_at := -1             ## początek przygotowań drużyny, do pomiarów warsztatu
@@ -567,7 +568,7 @@ func on_checkpoint() -> void:
 	phase = Phase.BOSS
 	extract_progress = 0.0
 	attempts += 1
-	_was_dead.clear()
+	_reset_downs()
 	stalker_woke = false
 	_arena_engaged = false
 	_arena_t = -1.0
@@ -702,9 +703,22 @@ func _record_result() -> void:
 	var stealth := (1 if side_done() else 0) if has_side() else -1
 	RunLog.add(id, title, elapsed, downs, attempts, stealth, Scrap.last_gain)
 
+## Nowa próba liczy upadki od zera. Klienta stawia na nogi jego własna gra (player.request_full_reset), więc u serwera leży on jeszcze przez czas
+## drogi sieciowej w obie strony. To nie jest nowy upadek ani podniesienie: liczy się dopiero to, co zdarzy się po wstaniu.
+func _reset_downs() -> void:
+	_was_dead.clear()
+	_rising.clear()
+	for p in get_tree().get_nodes_in_group("players"):
+		if p.dead:
+			_rising[p.name] = true
+
 ## Upadki ludzi (statystyka). Liczone na serwerze z replikowanego `dead`; „revived” = wstał po upadku.
 func _track_downs() -> void:
 	for p in get_tree().get_nodes_in_group("players"):
+		if _rising.has(p.name):
+			if p.dead:
+				continue
+			_rising.erase(p.name)
 		var was: bool = _was_dead.get(p.name, false)
 		var live := phase != Phase.SUCCESS and phase != Phase.FAILED
 		if p.dead and not was and live:
@@ -1165,7 +1179,7 @@ func on_restart(new_run: bool) -> void:
 		player_stats = {}
 	else:
 		attempts += 1
-	_was_dead.clear()
+	_reset_downs()
 	stalker_woke = false
 	batteries = 0
 	_checkpoint.clear()

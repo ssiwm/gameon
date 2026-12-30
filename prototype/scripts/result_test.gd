@@ -14,6 +14,7 @@ extends Node
 ## 5. Rekordy osobiste (Profile.map_best): pierwsze przejście, lepszy czas, gorszy czas, zapis i odczyt.
 ## 6. Mieszczenie: 1 i 4 graczy, angielski i polski, trzy skale UI — panel na ekranie, żaden napis nie wystaje.
 ## 7. Wejście: akcja w pierwszych INPUT_LOCK s nic nie robi; pierwsze naciśnięcie pomija, drugie (host) — od razu następna misja.
+## 10. Śmierć całej drużyny: klient, który u serwera jeszcze leży, nie dostaje w nowej próbie upadku ani podniesienia (mission.gd `_reset_downs`).
 ## 9. Scena (S3): kamera lokalnego gracza odjeżdża pod raportem i wraca po zmianie mapy, sylwetka Stalkera tylko po udanej misji
 ##    z przebudzonym Stalkerem (poza Nocnym Dyżurem), `showing()` przy otwartym raporcie, kolumny skrótu nie wchodzą na nieśmiertelniki.
 ## 8. Skrót i Szczegóły (RESULTS_PLAN.md §15): nagłówek bez „AFTER-ACTION REPORT”, podpis tylko przy bossie i w Nocnym Dyżurze,
@@ -50,6 +51,7 @@ func run(m: Node) -> void:
 	_model_checks()
 	_workshop_checks()
 	_record_checks()
+	_down_checks()
 	await _live_checks()
 	await _sequence_checks()
 	await _late_xp_checks()
@@ -229,6 +231,29 @@ func _record_checks() -> void:
 	Profile.map_best = keep_best
 	Profile.completed = keep_done
 	Profile.xp = keep_xp
+
+# ---------------------------------------------------------------- 10. upadki po śmierci całej drużyny
+
+## Klient po restarcie próby jeszcze chwilę leży u serwera, bo wstaje w swojej grze. Udaje go tu postać hosta: `on_restart` bez `request_full_reset`.
+## Wszystko w jednej klatce, żeby własny krok misji niczego nie policzył pomiędzy.
+func _down_checks() -> void:
+	var m: Node = main.mission
+	var p: Node = main.get_node("Players").get_node("1")
+	for restart: Callable in [m.on_restart.bind(false), m.on_checkpoint, m.on_restart.bind(true)]:
+		var seen := []
+		p.dead = true
+		m._track_downs()
+		var fell: int = m.downs
+		restart.call()
+		var base: int = m.downs                          # nowa misja zeruje licznik, nowa próba zostawia go
+		for dead: bool in [true, true, false, false, true, false]:
+			p.dead = dead
+			m._track_downs()
+			seen.append([m.downs - base, int(m._stat(p)["revived"])])
+		check("po restarcie (%s) liczy się dopiero upadek i wstanie po pierwszym wstaniu: %s" % [restart.get_method(), seen],
+			fell == 1 and seen.map(func(s: Array) -> int: return s[0]) == [0, 0, 0, 0, 1, 1]
+			and seen.map(func(s: Array) -> int: return s[1] - seen[0][1]) == [0, 0, 0, 0, 0, 1])
+		m.on_restart(true)
 
 # ---------------------------------------------------------------- 2. na żywo
 

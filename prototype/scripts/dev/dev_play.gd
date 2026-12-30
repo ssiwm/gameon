@@ -69,6 +69,7 @@ func _wipe_test(delay: float) -> void:
 	await get_tree().create_timer(0.5).timeout
 	print("[TEST] wipe: all_down=%s wipe_left=%.1f trzosek1_alive=%s noise=%.0f" % [
 		str(main._all_down()), main.wipe_left, str(victim.alive if victim else null), NoiseMgr.level])
+	var fell: int = main.mission.downs
 	await get_tree().create_timer(MAIN.WIPE_DELAY + 0.5).timeout
 	var states := []
 	for c in main._players.get_children():
@@ -76,6 +77,12 @@ func _wipe_test(delay: float) -> void:
 	print("[TEST] after restart: %s | trzosek1_alive=%s noise=%.0f charges=%d attempt=%d" % [
 		", ".join(states), str(victim.alive if victim else null), NoiseMgr.level, NoiseMgr.overcharge_charges,
 		main.mission.attempts])
+	# klient wstaje u serwera chwilę po starcie nowej próby (mission.gd _reset_downs): bez dodatkowego upadku i bez podniesienia
+	var raised := 0
+	for st: Dictionary in main.mission.player_stats.values():
+		raised += int(st["revived"])
+	print("[TEST] restart po wipe: %s (upadki %d → %d, podniesienia %d)" % ["PASS" if main.mission.downs == fell and raised == 0 else "FAIL",
+		fell, main.mission.downs, raised])
 
 ## Test pętli misji: niszczy gniazda, sprawdza otwarcie ekstrakcji i bonus Q,
 ## przenosi ludzi (tylko hosta — jego autorytet) do flary, czeka na sukces,
