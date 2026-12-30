@@ -14,7 +14,7 @@ const PAD := "pad"
 const OVERLAY := "overlay"
 
 var allowed := false                 ## w tym przebiegu gra w ogóle reaguje na nieobecność (`allowed_env`); test ustawia sam
-var window_lost := false             ## okno gry nie jest aktywne, a ustawienie „Pauza po utracie okna” działa (menu pauzy pomija wtedy pada)
+static var window_lost := false      ## okno gry nie jest aktywne: menu pauzy i DOŁĄCZ pomijają wtedy pada; `static`, bo scena ładuje się od nowa także w tle
 var _away := {}                      ## powody, które jeszcze nie otworzyły menu
 var _menu: Control
 
@@ -26,8 +26,8 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if allowed and Settings.focus_pause:
-			window_lost = true
+		window_lost = allowed
+		if Settings.focus_pause:
 			_leave(FOCUS)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		window_lost = false
@@ -46,7 +46,7 @@ func _on_pad_missing(missing: bool) -> void:
 	if not missing:
 		_away.erase(PAD)
 		return
-	var ws := _station_card()
+	var ws := station_card()
 	if ws != null:
 		ws._say(tr("Controller disconnected"), UiTheme.DANGER)          # komunikaty HUD-u są pod kartą
 	_leave(PAD)
@@ -83,15 +83,22 @@ func _may_pause() -> bool:
 		return false                           # raport z misji: świat i tak stoi w miejscu
 	if _menu.under_curtain():
 		return false                           # plansza wczytywania, także z wprowadzeniem do misji 1.1
-	if _station_card() != null:
-		return false
+	return station_card() == null and me() != null
+
+## Postać gracza; null — jeszcze nie weszła do świata.
+func me() -> Node:
 	for p in get_tree().get_nodes_in_group("players"):
 		if not p.is_bot and p.is_multiplayer_authority():
-			return true
-	return false                               # postać jeszcze nie weszła do świata
+			return p
+	return null
+
+## Zamyka oględziny broni i gabloty. true — było co zamknąć; kursor myszy oddaje dopiero następna klatka HUD-u.
+func close_inspect() -> bool:
+	var p := me()
+	return p != null and p.weapons != null and p.weapons.close_inspect()
 
 ## Otwarta karta stanowiska kryjówki albo null.
-func _station_card() -> Node:
+func station_card() -> Node:
 	var ws := get_tree().get_first_node_in_group("workshop_ui")
 	return ws if ws != null and ws.is_open() else null
 

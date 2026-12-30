@@ -877,7 +877,7 @@ static func _panel() -> String:
 	var ui := tree.current_scene.get_node_or_null("UI") if tree.current_scene != null else null
 	if ui == null:
 		return ""
-	var screens := {"PauseMenu": "pause" if NoiseMgr.has_network() else "settings", "FirstRun": "first_run", "OperatorsScreen": "operators", "Lobby": "lobby",
+	var screens := {"PauseMenu": "pause" if NoiseMgr.in_session() else "settings", "FirstRun": "first_run", "OperatorsScreen": "operators", "Lobby": "lobby",
 		"MainMenu": "main_menu"}
 	for n in screens:
 		var c := ui.get_node_or_null(n) as CanvasItem

@@ -71,6 +71,7 @@ var _steam_id: LineEdit
 var _steam_join: Button
 var _statuses: Array[Label] = []
 var _backs: Array[Button] = []
+var _invited := false                 ## DOŁĄCZ otworzyło zaproszenie, a nie gracz
 var _settings_btns: Array[Button] = []
 var _steam_on := false
 var _steam_files := true
@@ -302,7 +303,7 @@ func _build_join() -> Control:
 	col.add_child(W.hairline())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
-	col.add_child(_pad(body, 26, 16, 26, 0))
+	col.add_child(_pad(body, 26, 16, 26, 6))
 
 	body.add_child(W.section(tr("STEAM INVITE")))
 	var inv := _rich(16, UiTheme.TEXT, 0.0)
@@ -448,13 +449,21 @@ func _show_view(v: int) -> void:
 func _focus_view() -> void:
 	if not is_inside_tree() or not visible:
 		return
-	if view == View.JOIN:
+	if view == View.JOIN and _invited:
+		_adv.grab_focus()
+	elif view == View.JOIN:
 		_ip.grab_focus()
 		_ip.select_all()
 	elif not _go.disabled:
 		_go.grab_focus()
 	else:
 		(_backs[0] if _backs[0].visible else _settings_btns[0]).grab_focus()      # START zablokowany (klient): pad nie zostaje bez zaznaczenia
+
+## Pad działa też w tle, a gracz mógł przyjąć zaproszenie padem w oknie Steama albo w jego nakładce: tamte przyciski nie przerywają dołączania.
+func _input(event: InputEvent) -> void:
+	if visible and _invited and (event is InputEventJoypadButton or event is InputEventJoypadMotion or event is InputEventAction) \
+			and (Feel.overlay_open or $"../PauseMenu".away.window_lost):
+		get_viewport().set_input_as_handled()
 
 ## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
 func _unhandled_input(event: InputEvent) -> void:
@@ -475,7 +484,9 @@ func set_back_enabled(on: bool) -> void:
 		s.visible = not on
 
 ## Wejście z menu głównego: "host" (kampania) / "night" (Nocny Dyżur) → ODPRAWA z fokusem na START; "join" → DOŁĄCZ z fokusem na polu IP.
-func enter(which: String) -> void:
+## `invited`: DOŁĄCZ po zaproszeniu, fokus na ZAAWANSOWANE. W polu IP i na WSTECZ [Enter] i [A] przerwałyby dołączanie, tu tylko rozwijają wiersz.
+func enter(which: String, invited := false) -> void:
+	_invited = invited
 	set_status("")
 	if which == "join":
 		_ip.text = Settings.last_join_ip
@@ -486,6 +497,13 @@ func enter(which: String) -> void:
 		_show_view(View.BRIEFING)
 	_fit()
 	_focus_view.call_deferred()
+
+## Gra dołącza do lobby `id`, a DOŁĄCZ już stało: fokus zostaje tylko przy numerze tego lobby, bo Enter na adresie IP, na WSTECZ i na innym
+## numerze przerwałby próbę. Wpisane rzeczy zostają.
+func joins(id: int) -> void:
+	_invited = true
+	if not (_steam_id.has_focus() or _steam_join.has_focus()) or _steam_id.text.strip_edges().to_int() != id:
+		_focus_view()
 
 func set_status(text: String, is_error: bool = false) -> void:
 	for s in _statuses:

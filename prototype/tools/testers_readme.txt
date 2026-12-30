@@ -39,11 +39,18 @@ A) Przez Steam (przez internet, bez ustawiania routera)
      „Łączność drużyny" znaczy, że gra nie jest połączona ze Steamem. Włącz go i zaloguj się, a gra połączy się
      sama, zwykle w kilka sekund, i pokaże „● STEAM". Nie uruchamiaj gry jako administrator: Steam jej wtedy
      nie obsłuży.
-   - Wszyscy gracze są znajomymi hosta na Steamie.
+   - Wszyscy gracze są znajomymi hosta na Steamie. Kto nie jest, dodaje się wcześniej (w Steamie: Znajomi →
+     Dodaj znajomego). Z konta, na którym wydano mniej niż 5 dolarów, Steam nie pozwala wysłać takiego
+     zaproszenia. Wtedy wysyła je host.
    - Host: w odprawie „Dostęp" ustawia na ZNAJOMI (STEAM) i klika START. W grze naciska F2 (zaproszenie
      znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.
-   - Pozostali: przyjmują zaproszenie w Steamie albo wybierają DOŁĄCZ, rozwijają ZAAWANSOWANE, wklejają
-     ID lobby i klikają DOŁĄCZ (STEAM). Gra musi być już włączona: Steam sam jej nie uruchomi.
+   - Pozostali: przyjmują zaproszenie w Steamie (przychodzi od hosta na czacie znajomych) albo wybierają DOŁĄCZ,
+     rozwijają ZAAWANSOWANE, wklejają ID lobby i klikają DOŁĄCZ (STEAM). Gra musi być już włączona: Steam sam
+     jej nie uruchomi.
+   - W trakcie własnej gry zaproszenie też można przyjąć: gra powie, co przepadnie, i zapyta, czy ją przerwać.
+     Przy pierwszym uruchomieniu dokończ PRZYGOTOWANIE i wybierz kryptonim, a gra dołączy sama.
+   - Dołączanie może potrwać do minuty. Jeśli się nie uda, powód będzie na ekranie DOŁĄCZ. Spróbujcie jeszcze
+     raz, a potem ty i host zróbcie plik ze zgłoszeniem (punkt 4): jest w nim powód, który podał Steam.
    - W Steamie gra jest widoczna jako „Spacewar" (testowy identyfikator) — to normalne.
 
 B) Po adresie IP (sieć lokalna albo wspólny VPN)

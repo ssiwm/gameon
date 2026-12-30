@@ -175,7 +175,15 @@ func _focus() -> void:
 	_window(false)
 	await _frames()
 	_check("ustawienie wyłączone: utrata okna nic nie robi", not _settings.focus_pause and _running())
+	_pm.open()
+	_pm._input(_pad_button(JOY_BUTTON_START))
+	_check("… a menu otwarte padem w tle słucha pada: gracz sam wybrał grę przy nieaktywnym oknie", _running())
+	_pm.ask("STEAM INVITE", "Leave this game and join the squad?", "JOIN", "STAY", func(_yes: bool) -> void: pass)
+	_pm._input(_pad_button(JOY_BUTTON_START))
+	_check("… ale na pytanie z zaproszenia nie odpowiada: gracz właśnie jest w oknie Steama", _pm.asking())
 	_window(true)
+	_pm._input(_pad_button(JOY_BUTTON_START))
+	_check("… dopiero w oknie gry", _running() and not _pm.asking())
 	_settings.toggle_focus_pause()
 
 ## Inny pełny ekran już stoi: menu czeka, aż zniknie, i wchodzi tylko, gdy gracza dalej nie ma.

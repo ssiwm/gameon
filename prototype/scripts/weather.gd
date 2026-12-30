@@ -50,10 +50,6 @@ static func active_id() -> String:
 		return dev_id
 	return current if KINDS.has(current) else ""
 
-static func reset_state() -> void:
-	forecast = "clear"
-	current = ""
-
 # ---------------------------------------------------------------- mnożniki (łączone w NightShift.*)
 
 static func _f(key: String, default: float) -> float:

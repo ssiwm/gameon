@@ -241,6 +241,17 @@ jobs:
           timeout 180 godot --headless --path prototype -s tools/test_steam_state.gd 2>&1 | tee steam_state.log
           grep -a "\[STEAM-TEST\] PASS (0" steam_state.log
           ! grep -a -E "SCRIPT ERROR|Parse Error" steam_state.log
+      - name: Dołączanie przez Steama i zaproszenia, także w trakcie gry (test_steam_join.gd)
+        run: |
+          set -o pipefail
+          timeout 240 godot --headless --path prototype -s tools/test_steam_join.gd 2>&1 | tee steam_join.log
+          grep -a "\[STEAM-JOIN\] PASS$" steam_join.log
+          ! grep -a -E "SCRIPT ERROR|Parse Error" steam_join.log
+      - name: Funkcje statyczne nie noszą nazw metod silnika (test_static_names.gd)
+        run: |
+          set -o pipefail
+          timeout 60 godot --headless --path prototype -s tools/test_static_names.gd 2>&1 | tee static_names.log
+          grep -a "\[STATIC-NAMES\] PASS" static_names.log
       - name: Pad — drążek w menu i na stanowiskach, przytrzymania (test_menu_stick.gd)
         run: |
           set -o pipefail
@@ -969,7 +980,7 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1024x720x24" godot --path prototype --rendering-driver opengl3 -s tools/test_gun_preview_render.gd 2>&1 | tee shots/gun-preview.log
           grep -a "PASS gun preview render" shots/gun-preview.log
           ! grep -a -E "SCRIPT ERROR|Parse Error|FAIL gun preview render" shots/gun-preview.log
-      - name: Menu sterowania — widoczność, fokus i polska lokalizacja
+      - name: Menu sterowania — widoczność, fokus, kursor i polska lokalizacja
         run: |
           set -o pipefail
           command -v xvfb-run >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }

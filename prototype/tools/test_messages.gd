@@ -37,6 +37,9 @@ func _title_clock_checks() -> void:
 	_check("karta radia: po 4 s planszy stoi pełne 13 s", absf(_title_seconds(c, "z1_m1", 4.0, 13.0) - 13.0) < 0.25)
 	_check("karta radia: plansza 30 s (pierwsze uruchomienie) — nadal 13 s", absf(_title_seconds(c, "z1_m2", 30.0, 13.0) - 13.0) < 0.25)
 	_check("karta radia: dołączenie w 300. s misji — też 13 s", absf(_title_seconds(TitleClock.new(), "z1_m1", 4.0, 13.0, 300.0) - 13.0) < 0.25)
+	var late := TitleClock.new()
+	late.tick(0.1, "z1_m1", false, true, func() -> float: return 13.0)      # gość: mapa i postać już są, plansza wchodzi klatkę później
+	_check("karta radia: dołączenie, gdy mapa wyprzedziła planszę — też 13 s", absf(_title_seconds(late, "z1_m1", 4.0, 13.0, 300.0) - 13.0) < 0.25)
 	_check("karta radia: plansza w środku misji na tej samej mapie jej nie przywraca", is_zero_approx(_title_seconds(c, "z1_m2", 2.0, 13.0, 300.0)))
 	_check("karta radia: bez planszy dawna zasada (pierwsze 6 s)", absf(_title_seconds(TitleClock.new(), "z1_m1", 0.0, 13.0) - 6.0) < 0.25)
 	c.reset()

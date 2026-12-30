@@ -7,7 +7,8 @@ extends Control
 ## Gra solo (żaden zdalny gracz) jest naprawdę zatrzymywana. W kooperacji świat idzie dalej — host jest autorytetem,
 ## a zatrzymanie go zamroziłoby kolegów — i menu mówi to wprost. Na czas menu akcje gry są wycięte z InputMap
 ## (Settings.block_game_input), więc klik w przycisk nie strzela. Solo menu otwiera się też samo, gdy gracz odejdzie od gry
-## (utrata okna, rozłączony pad, nakładka Steam): away_pause.gd.
+## (utrata okna, rozłączony pad, nakładka Steam): away_pause.gd. Na miejscu karty menu może stanąć pytanie z dwoma przyciskami (`ask`,
+## zaproszenie Steam): gra stoi albo idzie dalej tak samo jak przy menu.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const W := preload("res://scripts/ui_widgets.gd")
@@ -33,6 +34,8 @@ const DESC_PX := 14                  ## pasek opisu ustawień (E6): rozmiar teks
 const DESC_LINES := 2
 const DESC_BAR_H := 46.0
 const DESC_IDLE := "Select a setting to see what it changes."
+const ASK_W := 620.0
+const OVER_HUD := 20                 ## `z_index` nad kartami HUD-u (najwyższa ma 11); klik i tak trafia najpierw do menu
 
 var _pages: Array[Control] = []
 var _nav: Array = []
@@ -63,12 +66,19 @@ var _built_locale := ""
 var _desc_bar: Control               ## pasek opisu pod ustawieniami (E6) — tylko na karcie SETTINGS
 var _desc_text: RichTextLabel
 var away: AwayPause                  ## pauza bez udziału gracza (utrata okna, pad, nakładka Steam)
+var _ask: Control                    ## pytanie na miejscu karty menu (`ask`); null — nikt nie pyta
+var _ask_done := Callable()
+var _ask_alone := false              ## menu otworzyło samo pytanie: „nie” wraca prosto do gry
+var _ask_text: Label
+var _ask_pad: Control                ## znacznik „pad rozłączony”; ten z nagłówka menu jest razem z kartą schowany
+var _bright: Control                 ## kalibracja jasności nad menu
 
 func _ready() -> void:
 	theme = UiTheme.get_theme()
 	process_mode = Node.PROCESS_MODE_ALWAYS       # menu działa także przy zatrzymanym drzewie (solo)
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	visible = false
+	z_index = OVER_HUD
 	get_viewport().size_changed.connect(_fit)
 	Settings.changed.connect(_fit)
 	_fit()
@@ -84,7 +94,10 @@ func _ready() -> void:
 	InputSetup.device_changed.connect(func(_pad: bool) -> void:
 		if Actions.pad_family != _rebind_family:          # lista zależy tylko od nazw przycisków; przebudowa zabiera fokus spod pada
 			_fill_rebind())
-	InputSetup.pad_missing_changed.connect(func(_missing: bool) -> void: _set_chip())
+	InputSetup.pad_missing_changed.connect(func(missing: bool) -> void:
+		_set_chip()
+		if _ask != null:
+			_ask_pad.visible = missing)
 	away = AwayPause.new()
 	away.name = "Away"
 	add_child(away)
@@ -885,12 +898,17 @@ func _steam_net() -> Node:
 func open_brightness() -> void:
 	var from := get_viewport().gui_get_focus_owner()
 	var bs := BrightnessScreen.new()
+	_bright = bs
+	bs.z_index = z_index
 	get_parent().add_child(bs)                      # rodzeństwo za menu: dostaje wejście pierwsze (Esc zamyka kalibrację, nie pauzę)
 	_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	bs.closed.connect(func() -> void:
 		_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 		if _open:
 			(from if is_instance_valid(from) and from.is_visible_in_tree() else _resume).grab_focus())
+
+func calibrating() -> bool:
+	return is_instance_valid(_bright) and not _bright.is_queued_for_deletion()
 
 ## Menu główne / lobby: otwiera menu w trybie ustawień (bez sesji).
 func open_settings() -> void:
@@ -919,7 +937,7 @@ func under_curtain() -> bool:
 
 ## Świat mapy stoi i go widać, więc menu może go zatrzymać. Wcześniej pauza zatrzymałaby samo wczytywanie (view3d.gd składa świat w `_process`):
 ## pod planszą i w chwili, gdy sesja Steam już działa, a plansza dopiero się pokaże (main.gd `_on_steam_hosting` sprawdza to co 0,1 s).
-func _world_shown() -> bool:
+func world_shown() -> bool:
 	var main := get_tree().current_scene
 	var v3d := main.get_node_or_null("View3D") if main != null else null
 	return not under_curtain() and (v3d == null or v3d.has_world())
@@ -941,7 +959,7 @@ func _mission_line() -> String:
 func _set_chip() -> void:
 	for c in _chip_holder.get_children():
 		c.queue_free()
-	if not NoiseMgr.has_network():
+	if not NoiseMgr.in_session():
 		return
 	if InputSetup.pad_missing:
 		_chip_holder.add_child(W.chip(tr("CONTROLLER DISCONNECTED"), UiTheme.DANGER, UiTheme.BLOOD_LINE))
@@ -952,7 +970,7 @@ func _set_chip() -> void:
 
 ## Teksty zależne od stanu gry: tytuł (PAUSED / SETTINGS), misja i czas, chip, przyciski stopki.
 func _fill_header() -> void:
-	var online := NoiseMgr.has_network()
+	var online := NoiseMgr.in_session()
 	_title.text = tr("PAUSED") if online else tr("SETTINGS")
 	_sub.text = _mission_line() if online else tr("Changes are saved automatically.")
 	_set_chip()
@@ -971,15 +989,109 @@ func _yield_focus(on: bool) -> void:
 		if n is Control and n != self:
 			(n as Control).focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED if on else Control.FOCUS_BEHAVIOR_INHERITED
 
+func asking() -> bool:
+	return _ask != null
+
+## Pytanie do gracza: otwiera menu, a na miejscu jego karty stawia `title`, `text` i przyciski `yes` / `no`. Zaznaczone jest `no`, Esc i B znaczą
+## to samo: gracz mógł właśnie walczyć i trzymać klawisz. `done` dostaje odpowiedź, gdy pytania już nie ma.
+func ask(title: String, text: String, yes: String, no: String, done: Callable) -> void:
+	_drop_ask()
+	_ask_alone = not _open
+	_ask_done = done
+	if _open:
+		if not _cap.is_empty():
+			_cancel_capture()
+			_rebind_msg.text = tr("Cancelled.")
+		_pending_plan = {}
+		_confirm_controls.hide()
+	else:
+		open()
+	_center.visible = false
+	_ask = CenterContainer.new()
+	_ask.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_ask.set_meta("own_screen", true)               # drążek trzymany od menu musi najpierw wrócić (input_setup.gd): stałby na drugiej odpowiedzi
+	add_child(_ask)
+	var card := PanelContainer.new()
+	card.custom_minimum_size.x = ASK_W
+	card.add_theme_stylebox_override("panel", _card.get_theme_stylebox("panel"))
+	_ask.add_child(card)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	card.add_child(col)
+	var head := HBoxContainer.new()
+	var name_label := W.stencil(title, 34, UiTheme.TEXT, 0.06, HORIZONTAL_ALIGNMENT_LEFT, 900)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	_ask_pad = W.chip(tr("CONTROLLER DISCONNECTED"), UiTheme.DANGER, UiTheme.BLOOD_LINE)
+	_ask_pad.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ask_pad.visible = InputSetup.pad_missing
+	head.add_child(_ask_pad)
+	col.add_child(_ask_part(head, 16, 12))
+	col.add_child(W.hairline())
+	_ask_text = W.body(text, 18, UiTheme.TEXT)
+	_ask_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ask_text.custom_minimum_size.x = ASK_W - 52.0
+	col.add_child(_ask_part(_ask_text, 20, 22))
+	col.add_child(W.hairline())
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var buttons: Array[Button] = []
+	for answer: bool in [true, false]:
+		var b := Button.new()
+		b.text = yes if answer else no
+		W.style_button(b, "primary" if answer else "secondary", 24 if answer else 22)
+		b.pressed.connect(_answer.bind(answer))
+		row.add_child(b)
+		buttons.append(b)
+	W.focus_row(buttons)
+	col.add_child(_ask_part(row, 14, 14))
+	buttons[1].grab_focus()
+	UiTheme.fade_in(card)
+
+func _ask_part(c: Control, top: int, bottom: int) -> MarginContainer:
+	var m := MarginContainer.new()
+	for side: Array in [["left", 26], ["right", 26], ["top", top], ["bottom", bottom]]:
+		m.add_theme_constant_override("margin_" + String(side[0]), int(side[1]))
+	m.add_child(c)
+	return m
+
+## Nowa treść stojącego pytania.
+func reword(text: String) -> void:
+	_ask_text.text = text
+
+func _answer(yes: bool) -> void:
+	var done := _ask_done
+	unask(yes)
+	done.call(yes)
+
+## Pytanie schodzi z ekranu; samo z siebie nie jest to odpowiedź. Menu otwarte przed nim wraca, chyba że `all`.
+func unask(all := false) -> void:
+	if _ask == null:
+		return
+	if all or _ask_alone:
+		close()
+	else:
+		_drop_ask()
+		_resume.grab_focus()
+		Audio.play("ui_click", Audio.BUS_UI, -10.0)
+
+func _drop_ask() -> void:
+	if _ask == null:
+		return
+	_ask.queue_free()
+	_ask = null
+	_ask_done = Callable()
+	_center.visible = true
+
 func open() -> void:
 	if _open:
 		return
 	_open = true
 	visible = true
-	var online := NoiseMgr.has_network()
+	var online := NoiseMgr.in_session()
 	_fill_header()
 	_quit_t = 0.0
-	get_tree().paused = online and _solo() and _world_shown()
+	get_tree().paused = online and _solo() and world_shown()
 	Settings.block_game_input(true)
 	_focus_before = get_viewport().gui_get_focus_owner()
 	_yield_focus(true)
@@ -995,6 +1107,9 @@ func close() -> void:
 	if not _open:
 		return
 	_open = false
+	if calibrating():
+		_bright._cancel()
+	_drop_ask()
 	_cancel_capture()
 	_pending_plan = {}
 	_confirm_controls.hide()
@@ -1009,20 +1124,33 @@ func close() -> void:
 	Audio.play("ui_click", Audio.BUS_UI, -10.0)
 
 func _process(delta: float) -> void:
+	if _open and Input.mouse_mode != Input.MOUSE_MODE_VISIBLE:
+		_prev_mouse = Input.mouse_mode                 # ktoś pod menu oddał kursor (karta oględzin, nowa postać gracza): dostanie go, gdy menu zejdzie
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _quit_t > 0.0:
 		_quit_t -= delta
 		if _quit_t <= 0.0:
 			_quit.text = tr("QUIT GAME")
 	# ktoś dołączył do zatrzymanej gry solo — świat musi ruszyć; ostatni kolega wyszedł przy otwartym menu — znów stoi (gdy już go widać)
-	if _open and NoiseMgr.has_network() and get_tree().paused != _solo() and (get_tree().paused or _world_shown()):
+	if _open and NoiseMgr.in_session() and get_tree().paused != _solo() and (get_tree().paused or world_shown()):
 		get_tree().paused = _solo()
 		_set_chip()
 
 func _input(event: InputEvent) -> void:
-	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle
-	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion
+	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle, chyba że gracz wyłączył pauzę po
+	# utracie okna, bo gra padem w tle. Na pytanie nie odpowiada nigdy, także w drużynie, gdzie gra nie stoi, i pod nakładką Steam: tam
+	# gracz zwykle przyjmuje zaproszenie, a [B] zamyka jej okno.
+	var elsewhere: bool = (away.window_lost or Feel.overlay_open) if _ask != null else (away.window_lost and Settings.focus_pause and get_tree().paused)
+	if _open and elsewhere and (event is InputEventJoypadButton or event is InputEventJoypadMotion
 			or event is InputEventAction):                    # kroki drążka wysyła input_setup.gd jako akcje
 		get_viewport().set_input_as_handled()
+		return
+	if _ask != null:
+		if event.is_echo():
+			get_viewport().set_input_as_handled()   # klawisz trzymany od przed pytaniem: strzałka przeniosłaby zaznaczenie na drugą odpowiedź
+		elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+			_answer(false)
+			get_viewport().set_input_as_handled()
 		return
 	if _confirm_controls.visible:
 		return
@@ -1057,11 +1185,9 @@ func _input(event: InputEvent) -> void:
 	var ws := get_tree().get_first_node_in_group("workshop_ui")
 	if ws != null and ws.is_open():
 		return                                  # Esc zamyka panel warsztatu (workshop_ui.gd), nie otwiera pauzy
-	if not _open:
-		for p in get_tree().get_nodes_in_group("players"):
-			if not p.is_bot and p.is_multiplayer_authority() and p.weapons != null and p.weapons.close_inspect():
-				get_viewport().set_input_as_handled()      # Esc / Start zamyka oględziny broni i gabloty, nie otwiera pauzy
-				return
+	if not _open and away.close_inspect():
+		get_viewport().set_input_as_handled()      # Esc / Start zamyka oględziny broni i gabloty, nie otwiera pauzy
+		return
 	if _open:
 		close()
 	else:

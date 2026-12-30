@@ -12,7 +12,8 @@ const MIN_S := 6.0
 const MIN_SHIFT_S := 9.0              ## Nocny Dyżur: zasady serii (jak w `mission.banner_visible`)
 const MAX_S := 14.0                   ## dłużej karta zasłaniałaby grę; radio każdej mapy musi się w tym zmieścić (test)
 
-var _map := ""                        ## mapa, dla której karta już wisiała albo czeka na zejście planszy
+var _map := ""                        ## mapa, przy której ostatnio stała plansza: jej karta już wisiała albo czeka na zejście planszy.
+                                      ## Zapamiętana przed planszą zabierałaby kartę temu, kto dołącza w trakcie: mapę ma klatkę wcześniej
 var _armed := false
 var _left := 0.0
 
@@ -33,7 +34,6 @@ func tick(delta: float, map_id: String, curtain: bool, fresh: bool, secs: Callab
 	if _armed:
 		_armed = false
 		_left = float(secs.call())
-	_map = map_id
 	if _left > 0.0:
 		_left -= maxf(delta, 0.0)
 		return true

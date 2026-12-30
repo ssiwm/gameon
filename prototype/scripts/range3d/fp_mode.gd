@@ -6,7 +6,7 @@ extends Node
 ##
 ## Sterowanie: mysz (albo prawy drążek) rozgląda się, A/D przechodzą między stanowiskami, przytrzymany [Shift] to przyklęk z bronią na blacie
 ## ławy (oparcie: mniejszy podrzut i rozrzut jak w grze), PPM celuje przez przyrządy (tylko obraz — linia strzału to zawsze środek ekranu),
-## [E] wychodzi. Podrzut broni (`wc.climb`, w °) unosi kamerę; ściąga się go myszą jak w grze.
+## [E] wychodzi, start misji też (`player.full_reset`). Podrzut broni (`wc.climb`, w °) unosi kamerę; ściąga się go myszą jak w grze.
 ##
 ## Szafa z bronią ([F], `range_locker`): każda broń palna gry do ręki bez kosztów, tylko na strzelnicy. Zestaw z wejścia (bronie, magazynki, typy
 ## naboi, zacięcia, lufy) zapisuje `weapon_controller.range_snapshot` i przy wyjściu przywraca go `range_restore` — gracz wychodzi z tym, z czym wszedł.
@@ -43,8 +43,7 @@ var x := 0.0                          ## m — bieżące położenie oczu w popr
 var shots_fired := 0
 var dev_ads := false                  ## dev `--rangeads`: przyrządy bez PPM (zrzuty)
 var dev_ads_t := -1.0                 ## dev `--rangeads=T`: stały postęp przyrządów 0..1 (zrzuty przejścia), < 0 — wyłączone
-var door: Node = null                 ## range_door.gd, przez które gracz wszedł: wynik przebiegu idzie przez nie do serwera; zniknięcie drzwi
-                                      ## (inna mapa) kończy strzelnicę
+var door: Node = null                 ## range_door.gd, przez które gracz wszedł: wynik przebiegu idzie przez nie do serwera (dev `--range3d` ich nie ma)
 var _enter_frame := -1                ## krok fizyki wejścia (to samo naciśnięcie [E] przy drzwiach nie może od razu wyjść)
 var pb_new := false                   ## ostatni ukończony przebieg to nowy rekord osobisty tej broni (tablica w tunelu)
 var paper_pb_new := false             ## ostatnia pełna grupa na papierze to nowy rekord osobisty
@@ -121,7 +120,8 @@ func _exit_tree() -> void:
 		player.in_range = false
 		player.weapons.range_sink = null
 		player.weapons.practice = false
-		player.weapons.range_restore(_kit)
+		if multiplayer.has_multiplayer_peer():                 # po wyjściu z sesji peera już nie ma, a postać i jej broń znikają razem ze sceną
+			player.weapons.range_restore(_kit)
 	if view != null and is_instance_valid(view):
 		view.release()
 		view = null
@@ -354,9 +354,6 @@ func look(dyaw: float, dpitch: float) -> void:
 
 ## Wołane przez gracza co krok fizyki zamiast zwykłego sterowania (player._range_brain).
 func tick(delta: float) -> void:
-	if door != null and not is_instance_valid(door):
-		leave.call_deferred()                                  # drzwi zniknęły z mapą (wyjście z kryjówki, restart)
-		return
 	sim.tick(delta)
 	shot_climb = float(player.weapons.climb)
 	if _paused():

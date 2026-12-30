@@ -34,7 +34,9 @@ static func roll(n: int) -> Array:
 	var count: int = MODS_PER_MISSION[clampi(n - 1, 0, MODS_PER_MISSION.size() - 1)]
 	return pool.slice(0, count)
 
-static func reset_state() -> void:
+## Koniec serii: gracz wyszedł z sesji. Nie `reset_state`, bo tak nazywa się metoda Resource i to ją wołał main.gd: do 1.7.1142 kampania zaczęta
+## po Nocnym Dyżurze szła dalej jako Dyżur, bez złomu i bez zaliczenia misji (tools/test_static_names.gd).
+static func end_run() -> void:
 	active = false
 	stage = 1
 	mods = []

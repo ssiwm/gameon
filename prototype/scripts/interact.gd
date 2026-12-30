@@ -197,9 +197,10 @@ static func current(from: Node) -> Dictionary:
 static func is_target(n: Node) -> bool:
 	return n != null and target(n) == n
 
-## [E] wciśnięte w tej klatce i dotyczy `n` (oferta możliwa).
+## [E] wciśnięte w tej klatce i dotyczy `n` (oferta możliwa). Naciśnięcie czeka na krok fizyki, a menu otwarte przed nim wycina akcje gry
+## (Settings.block_game_input): akcja bez zdarzeń nie należy już do gry i karta stanowiska otworzyłaby się pod menu.
 static func pressed(n: Node) -> bool:
-	return is_target(n) and bool(_offer.get("ok", false)) and Input.is_action_just_pressed("interact")
+	return is_target(n) and bool(_offer.get("ok", false)) and Input.is_action_just_pressed("interact") and not InputMap.action_get_events("interact").is_empty()
 
 ## [E] trzymane i dotyczy `n` (oferta możliwa; cel trzymany nie zmienia się do puszczenia).
 static func held(n: Node) -> bool:
