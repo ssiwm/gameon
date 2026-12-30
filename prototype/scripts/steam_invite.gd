@@ -29,22 +29,33 @@ func _process(_delta: float) -> void:
 func accept(id: int) -> void:
 	if id <= 0:
 		return
-	if not get_window().has_focus():
+	if is_inside_tree() and not get_window().has_focus():      # poza drzewem scena stoi, gdy właśnie ładuje się nowa: ta odbierze `_lobby`
 		get_window().request_attention()         # przyjęte w oknie Steama: ikona gry na pasku zadań mruga
 	if id == main.steam.current_lobby():
-		if NoiseMgr.has_network():
+		if NoiseMgr.has_network() and not main.being_checked():
 			main._toast(tr("You are already in this squad."))
 		return
 	_lobby = id
+	if main.being_checked():
+		main.leave_session()                     # poprzednia próba ustępuje bez pytania; połączy się nowa scena
+		return
 	step()
+
+## Czeka na odpowiedź gracza albo na nową scenę, która dołączy.
+func waiting() -> bool:
+	return _lobby != 0
 
 func step() -> void:
 	var way: int = _way() if _lobby != 0 and not main._resetting else Way.LOADING
 	_show_bar(way == Way.SCREEN)
 	if way != Way.FREE:
+		if _lobby != 0:
+			menu.unask()                             # drużyna ruszyła na misję przy otwartym pytaniu: wróci, gdy zejdzie plansza
 		return
 	if NoiseMgr.has_network():
-		if not menu.asking():
+		if menu.asking():
+			menu.reword(_question())                 # ktoś właśnie wszedł do gry albo z niej wyszedł
+		elif not menu.away.close_inspect():
 			main.get_node("UI/HUD").drop_chat()      # pole czatu trzyma tę samą blokadę wejścia co menu
 			menu.ask(tr("STEAM INVITE"), _question(), tr("JOIN"), tr("STAY"), _answered)
 		return
@@ -53,8 +64,11 @@ func step() -> void:
 	main.join_invite(id)
 
 func _way() -> int:
+	var peer := multiplayer.multiplayer_peer
+	if peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return Way.LOADING                       # host właśnie zniknął: za chwilę nowa scena, a w tej został jego świat
 	if NoiseMgr.has_network():
-		if not menu.world_shown() or not menu.away.in_world():
+		if not menu.world_shown() or menu.away.me() == null:
 			return Way.LOADING
 		return Way.SCREEN if menu.calibrating() or menu.away.station_card() != null else Way.FREE
 	for screen: String in ["FirstRun", "OperatorsScreen"]:
@@ -63,24 +77,30 @@ func _way() -> int:
 			return Way.SCREEN
 	return Way.SCREEN if menu.calibrating() else Way.FREE
 
-## Pytanie mówi, co gracz traci: u hosta kończy się gra całej drużyny, w misji solo przepada łup, a w Nocnym Dyżurze cała niedokończona seria.
+## Pytanie mówi, co przepadnie: zaliczenie misji i łup, w Nocnym Dyżurze cała niedokończona seria, a u hosta gra całej drużyny. Łup i rekord
+## Dyżuru ma host, więc klient traci tylko zaliczenie misji.
 func _question() -> String:
-	if not multiplayer.is_server():
-		return tr("Leave this squad and join the other one?")
-	if not multiplayer.get_peers().is_empty():
-		return tr("Leave and join the other squad? You are the host, so this game ends for everyone in it.")
 	var m: Node = main.mission
+	var over: bool = m.kind == "hub" or m.phase == Mission.Phase.SUCCESS or m.phase == Mission.Phase.FAILED
+	if not multiplayer.is_server():
+		if over:
+			return tr("Leave this squad and join the other one?")
+		return tr("Leave this squad and join the other one? This mission will not count for you.")
+	var solo := multiplayer.get_peers().is_empty()
 	if NightShift.active and m.phase != Mission.Phase.FAILED and not m.shift_complete():
-		return tr("Stop the Night Shift and join the squad? This run will not count.")
-	if m.kind == "hub" or m.phase == Mission.Phase.SUCCESS or m.phase == Mission.Phase.FAILED:
-		return tr("Leave this game and join the squad?")
-	return tr("Stop this mission and join the squad? It will not count, and the loot you have collected will be lost.")
+		return tr("Stop the Night Shift and join the squad? This run will not count.") if solo \
+			else tr("Leave and join the other squad? You are the host, so the Night Shift ends for everyone and this run will not count.")
+	if over:
+		return tr("Leave this game and join the squad?") if solo else tr("Leave and join the other squad? You are the host, so this game ends for everyone in it.")
+	return tr("Stop this mission and join the squad? It will not count, and the loot you have collected will be lost.") if solo \
+		else tr("Leave and join the other squad? You are the host, so this mission ends for everyone. It will not count, and the loot will be lost.")
 
 func _answered(yes: bool) -> void:
 	if yes:
 		main.leave_session()                     # dalej `step()` nowej sceny
 	else:
 		_lobby = 0
+		print("[STEAM] invite declined")
 
 ## Pasek nad wszystkim, co gracz ma teraz na ekranie. Tekst co klatkę: język zmienia się w pierwszym kroku PRZYGOTOWANIA.
 func _show_bar(on: bool) -> void:

@@ -545,6 +545,7 @@ func _pack() -> void:
 	_put(dir + "/crash_2025-01-02_12-00-00_7.json", '{"log":"2025-01-02_10-00-00.jsonl"}\n')
 	_put(dir + "/crash_2025-01-02_12-00-00_7.log", "log awarii /home/Kowalski/.local\n")
 	_put(BASE + "/logs/godot.log", "[STEAM] initialized (app 480), user Nick Gracza\n[NET] hosting on Steam lobby 109775241234567890\npeer 76561198012345678 192.168.1.77:8910\n"
+		+ "WARNING: Rejected invalid peer ID claim from Steam ID 76561198012345678.\n"
 		+ "via 83.12.200.5, 2001:db8:0:0:0:0:0:1 fe80::1 GPU driver 32.0.15.6094 build 1.7.1117 10:11:12\n"
 		+ "[SESSION] log: C:/Users/O'Brien/AppData/x\nC:\\Users\\O'Brien\nD:/Users/Chris' PC/x\n")
 	var holes := FileAccess.open(BASE + "/logs/godot2025-01-01T10.00.00.log", FileAccess.WRITE)      # dwie gry w jednym logu zostawiają zera

@@ -35,6 +35,7 @@ const DESC_LINES := 2
 const DESC_BAR_H := 46.0
 const DESC_IDLE := "Select a setting to see what it changes."
 const ASK_W := 620.0
+const OVER_HUD := 20                 ## `z_index` nad kartami HUD-u (najwyższa ma 11); klik i tak trafia najpierw do menu
 
 var _pages: Array[Control] = []
 var _nav: Array = []
@@ -68,6 +69,8 @@ var away: AwayPause                  ## pauza bez udziału gracza (utrata okna, 
 var _ask: Control                    ## pytanie na miejscu karty menu (`ask`); null — nikt nie pyta
 var _ask_done := Callable()
 var _ask_alone := false              ## menu otworzyło samo pytanie: „nie” wraca prosto do gry
+var _ask_text: Label
+var _ask_pad: Control                ## znacznik „pad rozłączony”; ten z nagłówka menu jest razem z kartą schowany
 var _bright: Control                 ## kalibracja jasności nad menu
 
 func _ready() -> void:
@@ -75,6 +78,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS       # menu działa także przy zatrzymanym drzewie (solo)
 	set_anchors_preset(Control.PRESET_TOP_LEFT)
 	visible = false
+	z_index = OVER_HUD
 	get_viewport().size_changed.connect(_fit)
 	Settings.changed.connect(_fit)
 	_fit()
@@ -90,7 +94,10 @@ func _ready() -> void:
 	InputSetup.device_changed.connect(func(_pad: bool) -> void:
 		if Actions.pad_family != _rebind_family:          # lista zależy tylko od nazw przycisków; przebudowa zabiera fokus spod pada
 			_fill_rebind())
-	InputSetup.pad_missing_changed.connect(func(_missing: bool) -> void: _set_chip())
+	InputSetup.pad_missing_changed.connect(func(missing: bool) -> void:
+		_set_chip()
+		if _ask != null:
+			_ask_pad.visible = missing)
 	away = AwayPause.new()
 	away.name = "Away"
 	add_child(away)
@@ -892,6 +899,7 @@ func open_brightness() -> void:
 	var from := get_viewport().gui_get_focus_owner()
 	var bs := BrightnessScreen.new()
 	_bright = bs
+	bs.z_index = z_index
 	get_parent().add_child(bs)                      # rodzeństwo za menu: dostaje wejście pierwsze (Esc zamyka kalibrację, nie pauzę)
 	_center.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	bs.closed.connect(func() -> void:
@@ -985,13 +993,15 @@ func asking() -> bool:
 	return _ask != null
 
 ## Pytanie do gracza: otwiera menu, a na miejscu jego karty stawia `title`, `text` i przyciski `yes` / `no`. Zaznaczone jest `no`, Esc i B znaczą
-## to samo: gracz mógł właśnie walczyć i trzymać klawisz. `done` dostaje odpowiedź, gdy menu już zeszło.
+## to samo: gracz mógł właśnie walczyć i trzymać klawisz. `done` dostaje odpowiedź, gdy pytania już nie ma.
 func ask(title: String, text: String, yes: String, no: String, done: Callable) -> void:
 	_drop_ask()
 	_ask_alone = not _open
 	_ask_done = done
 	if _open:
-		_cancel_capture()
+		if not _cap.is_empty():
+			_cancel_capture()
+			_rebind_msg.text = tr("Cancelled.")
 		_pending_plan = {}
 		_confirm_controls.hide()
 	else:
@@ -1007,12 +1017,20 @@ func ask(title: String, text: String, yes: String, no: String, done: Callable) -
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 0)
 	card.add_child(col)
-	col.add_child(_ask_part(W.stencil(title, 34, UiTheme.TEXT, 0.06, HORIZONTAL_ALIGNMENT_LEFT, 900), 16, 12))
+	var head := HBoxContainer.new()
+	var name_label := W.stencil(title, 34, UiTheme.TEXT, 0.06, HORIZONTAL_ALIGNMENT_LEFT, 900)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(name_label)
+	_ask_pad = W.chip(tr("CONTROLLER DISCONNECTED"), UiTheme.DANGER, UiTheme.BLOOD_LINE)
+	_ask_pad.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_ask_pad.visible = InputSetup.pad_missing
+	head.add_child(_ask_pad)
+	col.add_child(_ask_part(head, 16, 12))
 	col.add_child(W.hairline())
-	var body := W.body(text, 18, UiTheme.TEXT)
-	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body.custom_minimum_size.x = ASK_W - 52.0
-	col.add_child(_ask_part(body, 20, 22))
+	_ask_text = W.body(text, 18, UiTheme.TEXT)
+	_ask_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ask_text.custom_minimum_size.x = ASK_W - 52.0
+	col.add_child(_ask_part(_ask_text, 20, 22))
 	col.add_child(W.hairline())
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 12)
@@ -1036,15 +1054,25 @@ func _ask_part(c: Control, top: int, bottom: int) -> MarginContainer:
 	m.add_child(c)
 	return m
 
+## Nowa treść stojącego pytania.
+func reword(text: String) -> void:
+	_ask_text.text = text
+
 func _answer(yes: bool) -> void:
 	var done := _ask_done
-	if yes or _ask_alone:
+	unask(yes)
+	done.call(yes)
+
+## Pytanie schodzi z ekranu; samo z siebie nie jest to odpowiedź. Menu otwarte przed nim wraca, chyba że `all`.
+func unask(all := false) -> void:
+	if _ask == null:
+		return
+	if all or _ask_alone:
 		close()
 	else:
 		_drop_ask()
 		_resume.grab_focus()
 		Audio.play("ui_click", Audio.BUS_UI, -10.0)
-	done.call(yes)
 
 func _drop_ask() -> void:
 	if _ask == null:
@@ -1103,13 +1131,17 @@ func _process(delta: float) -> void:
 		_set_chip()
 
 func _input(event: InputEvent) -> void:
-	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle
-	if _open and away.window_lost and get_tree().paused and (event is InputEventJoypadButton or event is InputEventJoypadMotion
+	# Pad działa też przy nieaktywnym oknie: przycisk wciśnięty dla innego programu nie zamyka pauzy w tle. Na pytanie nie odpowiada także
+	# w drużynie, gdzie gra nie stoi, i pod nakładką Steam: tam gracz zwykle przyjmuje zaproszenie, a [B] zamyka jej okno.
+	var elsewhere: bool = (away.window_lost or Feel.overlay_open) if _ask != null else (away.window_lost and get_tree().paused)
+	if _open and elsewhere and (event is InputEventJoypadButton or event is InputEventJoypadMotion
 			or event is InputEventAction):                    # kroki drążka wysyła input_setup.gd jako akcje
 		get_viewport().set_input_as_handled()
 		return
 	if _ask != null:
-		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+		if event.is_echo():
+			get_viewport().set_input_as_handled()   # klawisz trzymany od przed pytaniem: strzałka przeniosłaby zaznaczenie na drugą odpowiedź
+		elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
 			_answer(false)
 			get_viewport().set_input_as_handled()
 		return
@@ -1146,11 +1178,9 @@ func _input(event: InputEvent) -> void:
 	var ws := get_tree().get_first_node_in_group("workshop_ui")
 	if ws != null and ws.is_open():
 		return                                  # Esc zamyka panel warsztatu (workshop_ui.gd), nie otwiera pauzy
-	if not _open:
-		for p in get_tree().get_nodes_in_group("players"):
-			if not p.is_bot and p.is_multiplayer_authority() and p.weapons != null and p.weapons.close_inspect():
-				get_viewport().set_input_as_handled()      # Esc / Start zamyka oględziny broni i gabloty, nie otwiera pauzy
-				return
+	if not _open and away.close_inspect():
+		get_viewport().set_input_as_handled()      # Esc / Start zamyka oględziny broni i gabloty, nie otwiera pauzy
+		return
 	if _open:
 		close()
 	else:

@@ -302,7 +302,7 @@ func _build_join() -> Control:
 	col.add_child(W.hairline())
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 8)
-	col.add_child(_pad(body, 26, 16, 26, 0))
+	col.add_child(_pad(body, 26, 16, 26, 6))
 
 	body.add_child(W.section(tr("STEAM INVITE")))
 	var inv := _rich(16, UiTheme.TEXT, 0.0)

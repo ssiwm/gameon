@@ -7,7 +7,7 @@ func _initialize() -> void:
 	var built := {}
 	for m in ClassDB.class_get_method_list("GDScript"):
 		built[m["name"]] = true
-	var decl := RegEx.create_from_string("(?m)^static func (\\w+)")
+	var decl := RegEx.create_from_string("(?m)^\\s*static func (\\w+)")
 	var dirs: Array[String] = ["res://scripts", "res://tools"]
 	var seen := 0
 	var bad := 0

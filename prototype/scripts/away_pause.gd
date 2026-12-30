@@ -83,11 +83,19 @@ func _may_pause() -> bool:
 		return false                           # raport z misji: świat i tak stoi w miejscu
 	if _menu.under_curtain():
 		return false                           # plansza wczytywania, także z wprowadzeniem do misji 1.1
-	return station_card() == null and in_world()
+	return station_card() == null and me() != null
 
-## Postać gracza weszła już do świata.
-func in_world() -> bool:
-	return get_tree().get_nodes_in_group("players").any(func(p: Node) -> bool: return not p.is_bot and p.is_multiplayer_authority())
+## Postać gracza; null — jeszcze nie weszła do świata.
+func me() -> Node:
+	for p in get_tree().get_nodes_in_group("players"):
+		if not p.is_bot and p.is_multiplayer_authority():
+			return p
+	return null
+
+## Zamyka oględziny broni i gabloty. true — było co zamknąć; kursor myszy oddaje dopiero następna klatka HUD-u.
+func close_inspect() -> bool:
+	var p := me()
+	return p != null and p.weapons != null and p.weapons.close_inspect()
 
 ## Otwarta karta stanowiska kryjówki albo null.
 func station_card() -> Node:

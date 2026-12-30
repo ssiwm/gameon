@@ -44,10 +44,10 @@ A) Przez Steam (przez internet, bez ustawiania routera)
      znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.
    - Pozostali: przyjmują zaproszenie w Steamie albo wybierają DOŁĄCZ, rozwijają ZAAWANSOWANE, wklejają
      ID lobby i klikają DOŁĄCZ (STEAM). Gra musi być już włączona: Steam sam jej nie uruchomi.
-   - W trakcie własnej misji zaproszenie też można przyjąć: gra zapyta, czy ją przerwać. Przy pierwszym
-     uruchomieniu dokończ PRZYGOTOWANIE i wybierz kryptonim, a gra dołączy sama.
-   - Nie udało się dołączyć? Powód jest na ekranie DOŁĄCZ. Spróbujcie jeszcze raz, a potem ty i host zróbcie
-     plik ze zgłoszeniem (punkt 4): jest w nim powód, który podał Steam.
+   - W trakcie własnej gry zaproszenie też można przyjąć: gra powie, co przepadnie, i zapyta, czy ją przerwać.
+     Przy pierwszym uruchomieniu dokończ PRZYGOTOWANIE i wybierz kryptonim, a gra dołączy sama.
+   - Dołączanie może potrwać do minuty. Jeśli się nie uda, powód będzie na ekranie DOŁĄCZ. Spróbujcie jeszcze
+     raz, a potem ty i host zróbcie plik ze zgłoszeniem (punkt 4): jest w nim powód, który podał Steam.
    - W Steamie gra jest widoczna jako „Spacewar" (testowy identyfikator) — to normalne.
 
 B) Po adresie IP (sieć lokalna albo wspólny VPN)

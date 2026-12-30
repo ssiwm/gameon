@@ -153,8 +153,11 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
       do testów). Do 1.7.1143 nikt tego nie sprawdził na prawdziwym Steamie: testy go udają.
 - [ ] Zaproszenie Steam przyjęte: z menu głównego; w trakcie własnej misji (pytanie: raz ZOSTAŃ, raz DOŁĄCZ); przed końcem PRZYGOTOWANIA (pasek
       u góry, gra dołącza sama po wyborze kryptonimu); przez kogoś, kto gra już w innej drużynie. Osobno: wklejone ID lobby.
-- [ ] Nieudane dołączenie: host wychodzi z gry tuż po wysłaniu zaproszenia; ID lobby wkleja ktoś, kto nie jest znajomym hosta. Na ekranie DOŁĄCZ ma być
-      powód, a w `logs/` obu graczy wiersze `[STEAM]`.
+- [ ] **Trzy osoby naraz przez Steama:** czy goście widzą nawzajem swój ruch i strzały, a nie tylko hosta. Do 1.7.1142 host tego między nimi nie przekazywał.
+- [ ] Dołączenie, gdy host właśnie wczytuje mapę (przycisk „Dołącz do gry” na liście znajomych): gość wchodzi albo dostaje powód, a gra hosta działa dalej.
+- [ ] Nieudane dołączenie: host wychodzi z gry tuż po wysłaniu zaproszenia; ID lobby wkleja ktoś, kto nie jest znajomym hosta; piąta osoba przy pełnej
+      drużynie. Na ekranie DOŁĄCZ ma być powód, a w `logs/` obu graczy wiersze `[STEAM]`. Zapisz kody z wierszy `lobby refused, code …`: według
+      dokumentacji Steama każda odmowa ma kod 5, i tylko prawdziwa próba powie, czy dokładniejsze zdania gry (pełna drużyna, brak dostępu) w ogóle się pokażą.
 - [ ] Opóźnienie 50–150 ms (np. klient na VPN / hotspot): strzały trafiają, wrogowie nie „skaczą".
 - [ ] Dołączenie w środku misji (znane ograniczenie GDD §19 poz. 23 — sprawdź, jak bardzo przeszkadza).
 - [ ] Host wychodzi w trakcie gry: klient wraca do lobby z komunikatem „Rozłączono z hostem” (od 1.7.396 czysta scena, wyjście z lobby Steam).

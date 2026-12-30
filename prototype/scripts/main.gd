@@ -63,6 +63,7 @@ func _enter_tree() -> void:
 func _reset_autoloads() -> void:
 	for a: Node in [NoiseMgr, Director, LagComp, Msg, Difficulty, Arsenal, Scrap]:
 		a.call("reset_session")
+	Settings.block_game_input(false)               # sesja skończona przy otwartym czacie: bez tego w następnej postać nie słuchała klawiszy
 	SessionLog.reset_session()                     # nie autoload, ale jego liczniki też są statyczne
 
 func _ready() -> void:
@@ -87,6 +88,7 @@ func _ready() -> void:
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 	var sm := multiplayer as SceneMultiplayer
 	sm.auth_callback = _on_peer_auth
+	sm.auth_timeout = 0.0                          # czas liczy gra: AUTH_SEC
 	sm.peer_authenticating.connect(_on_peer_authenticating)
 	sm.peer_authentication_failed.connect(_on_peer_auth_failed)
 	Audio.quitting.connect(_log_quit.bind("exit"))
@@ -683,6 +685,8 @@ func _handle_cmdline() -> void:
 		dev.before_session(args)
 	var autoquit := -1.0
 	for a in args:
+		if _invite.waiting() and a in ["--host", "--steam-host"]:
+			continue                                      # gracz skończył poprzednią sesję, żeby dołączyć do kolegi
 		if a == "--host":
 			host_game()
 		elif a.begins_with("--join=") and not _session_ended:
@@ -753,6 +757,7 @@ func _build_main_menu(pause_menu: Control) -> void:
 		if fr != null:
 			fr.closed.connect(ops.open_creator_first_run)
 		else:
+			ops.visible = true                         # od razu: na kreator czeka też zaproszenie, z którego Steam uruchomił grę
 			ops.open_creator_first_run.call_deferred()
 	elif fr != null:
 		menu.visible = false
@@ -836,7 +841,8 @@ func _show_join() -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
-	_lobby.enter("join")
+	if not _lobby.visible or _lobby.view != _lobby.View.JOIN:      # gracz już na nim jest: zaznaczenie i wpisane ID zostają
+		_lobby.enter("join")
 	_lobby.visible = true
 
 ## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).
@@ -861,6 +867,9 @@ func net_build() -> String:
 ## Host przy pełnej drużynie dopisuje do builda SQUAD_FULL i nie dopuszcza peera: klient wraca do lobby z powodem. Do 1.7.1071 port przyjmował
 ## `MAX_PLAYERS` klientów, a host liczy się osobno, więc wchodził piąty gracz (P5 w kolorze P1).
 func _on_peer_authenticating(id: int) -> void:
+	get_tree().create_timer(AUTH_SEC).timeout.connect(_auth_expired.bind(id, multiplayer.multiplayer_peer.get_instance_id()))
+	if not multiplayer.is_server() and id != 1:
+		return                  # obcy gracz, którego Steam połączył z klientem zamiast z hostem: rozłączy go `_auth_expired`
 	var note := net_build()
 	if multiplayer.is_server():
 		if _admitted.size() >= MAX_PLAYERS - 1:
@@ -871,9 +880,16 @@ func _on_peer_authenticating(id: int) -> void:
 	(multiplayer as SceneMultiplayer).send_auth(id, note.to_utf8_buffer())
 
 const SQUAD_FULL := "\nfull"
+## s na sprawdzenie wersji. Limit silnika (`auth_timeout`, 3 s) jest wyłączony, bo po nim silnik rozłącza w pętli po liście sprawdzanych, a peer
+## GodotSteam 4.24 od razu kasuje z niej wpis: gdy gość stanął na 4 s, gra padała hostowi (na udawanym Steamie 6 razy na 20). Nasz jest dłuższy,
+## bo ten, kto akurat wczytuje mapę, też stoi.
+const AUTH_SEC := 15.0
+const NO_CHECK := "The host did not finish the version check. It may still be loading, may have left, or may be running a different build. Try again."
 var _admitted := {}                 ## host: klienci w grze i w trakcie sprawdzania wersji
 
 func _on_peer_auth(id: int, data: PackedByteArray) -> void:
+	if not multiplayer.is_server() and id != 1:
+		return
 	var theirs := data.get_string_from_utf8()
 	var full := theirs.ends_with(SQUAD_FULL)
 	theirs = theirs.trim_suffix(SQUAD_FULL)
@@ -889,22 +905,32 @@ func _on_peer_auth(id: int, data: PackedByteArray) -> void:
 	print("[NET] version mismatch: peer %d has %s, local %s" % [id, theirs, net_build()])
 	if multiplayer.is_server():
 		_admitted.erase(id)
-		return                  # bez complete_auth peer odpada po auth_timeout; powód pokazuje klient
+		return                  # bez complete_auth peer odpada po AUTH_SEC; powód pokazuje klient
 	_end_session.call_deferred("version", tr("Version mismatch — the host has %s, you have %s. Everyone needs the same build.") % [theirs, net_build()])
 
-## Peer nie przeszedł sprawdzenia w czasie `auth_timeout`: po stronie klienta to host, który nic nie wysłał (build sprzed sprawdzenia
-## wersji) albo odrzucił nas po swojej stronie.
+## Druga strona milczy przez AUTH_SEC. `disconnect_peer` z SceneMultiplayer nie nadaje `peer_authentication_failed`, stąd wywołanie wprost.
+func _auth_expired(id: int, peer: int) -> void:
+	if _resetting:
+		return
+	var sm := multiplayer as SceneMultiplayer
+	if sm.multiplayer_peer == null or sm.multiplayer_peer.get_instance_id() != peer or not sm.get_authenticating_peers().has(id):
+		return
+	sm.disconnect_peer(id)
+	_on_peer_auth_failed(id)
+
+## Peer nie przeszedł sprawdzenia: minął czas albo połączenie się urwało. Po stronie klienta to host, który stoi (wczytuje mapę), wyszedł, odrzucił
+## nas po swojej stronie albo ma build sprzed sprawdzania wersji.
 func _on_peer_auth_failed(id: int) -> void:
 	print("[NET] authentication failed: peer %d" % id)
 	_admitted.erase(id)
-	if multiplayer.is_server() or _resetting:
+	if multiplayer.is_server() or _resetting or id != 1:
 		return
-	_end_session.call_deferred("auth", tr("The host did not pass the version check — it may be running a different build."))
+	_end_session.call_deferred("auth", tr(NO_CHECK))
 
 func host_game() -> void:
 	if NoiseMgr.has_network():
 		return
-	steam.leave()                                # lobby, na które Steam jeszcze nie odpowiedział
+	steam.cancel()                               # lobby, na które Steam jeszcze nie odpowiedział
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_server(port, MAX_PLAYERS)
 	if err != OK:
@@ -964,6 +990,7 @@ func _on_steam_hosting(peer: MultiplayerPeer) -> void:
 	if multiplayer.multiplayer_peer != peer:
 		return                                  # gracz tymczasem przerwał albo zaczął coś innego
 	if peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		print("[STEAM] host failed: no connection after 10 s")
 		steam.leave()
 		_lobby.set_status(tr("Steam lobby did not start in time."), true)
 		return
@@ -983,17 +1010,22 @@ func join_invite(id: int) -> void:
 	_show_join()
 	steam.join_lobby(id)
 
+## Połączony, ale host jeszcze sprawdza wersję: to dalej próba dołączenia, a nie gra.
+func being_checked() -> bool:
+	return NoiseMgr.has_network() and not multiplayer.is_server() and multiplayer.get_peers().is_empty()
+
 ## Koniec trwającego łączenia, przez Steama i po IP (WSTECZ, nowe zaproszenie). Wcześniej po WSTECZ próba szła dalej pod menu.
 func _cancel_join() -> void:
 	if NoiseMgr.has_network():
-		leave_session()                          # połączony, ale host jeszcze sprawdza wersję
+		leave_session()                          # `being_checked`
 		return
-	steam.leave()
+	steam.cancel()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer = null
 
 func join_game(ip: String) -> void:
-	steam.leave()                                # próba przez Steama ustępuje tej, którą gracz właśnie wybrał
+	steam.cancel()                               # próba przez Steama ustępuje tej, którą gracz właśnie wybrał
+	multiplayer.multiplayer_peer = null          # poprzedni adres też, nawet gdy nowego nie da się otworzyć
 	var peer := ENetMultiplayerPeer.new()
 	var err := peer.create_client(ip, port)
 	if err != OK:
