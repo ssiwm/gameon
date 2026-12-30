@@ -49,7 +49,7 @@ narastania Uwagi.
 | Wipe'y na sukces, 1.2 (bezpiecznik) | 0,33 | ≤ 0,6 | `session_progress.py` |
 | Udział maczety w obrażeniach, każda mapa | do 45% | ≤ 25% | `mission_end.players[].dmg` (E0) |
 | Wipe'y na sukces, 1.1 (bezpiecznik) | 0,09 | ≤ 0,15 | `session_progress.py` |
-| B1: wipe'y na sukces / czas walki | 3,0 / — | ≤ 1,5 / 3–5 min | `session_progress.py`, `leech_report.py` |
+| B1: wipe'y na sukces / czas walki (bez powtórzonych faz) | 3,0 / — | ≤ 1,5 / 3–5 min | `session_progress.py`, `leech_report.py` |
 | 1.2: złom na minutę | 24,2 | ≥ 26 | `session_progress.py` |
 | Najniższa bateria w próbie (mediana) / puste na próbę | 59% / 0,08 | 25–40% / ≤ 0,3 | `fun_report.py` |
 | Misje na RTX 3080 (rozdzielczość autora) | 35–50 FPS, p95 30–50 ms | ≥ 58 FPS, p95 ≤ 18,5 ms, ≤ 5 przestojów/min | `session_perf.py` |

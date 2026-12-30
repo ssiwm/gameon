@@ -17,6 +17,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       numerze), inaczej gra odrzuci połączenie. **Płynność i „10 sesji czteroosobowych bez awarii” (GDD §16.5) liczą się tylko na zwykłej**: debug ma
       wolniejsze skrypty i nie wyłącza się tam, gdzie zwykła by padła. Sesja, w której choć jedna osoba gra na debug, do tej dziesiątki nie wchodzi.
 - [ ] Uruchom eksport: menu → host → cała misja → ekran wyniku → [ENTER] → druga misja. Zero błędów w konsoli.
+- [ ] Wiadomość do testerów z linkiem do paczki. CZYTAJ.txt nie podaje adresu, na który mają odesłać plik z ZGŁOŚ PROBLEM, więc musi być w niej.
+      Dopisz też, żeby przed grą włączyli Steama i zalogowali się, a na angielskim Windows: gra startuje po angielsku, język zmienia się na
+      pierwszym ekranie (GETTING READY).
 - [ ] Włącz nagrywanie ekranu **z dźwiękiem i mikrofonem** (OBS). Reakcje graczy są ważniejsze od ich opinii.
 - [ ] Zapisz wersję buildu ze stopki menu głównego (np. `1.7.397+abc1234`; ta sama trafia do dziennika sesji). Od 1.7.396 gra sama
       odrzuca dołączenie z innym buildem (komunikat w lobby) — wszyscy muszą mieć ten sam numer. Paczka debug ma pod nim napis „debug”.
@@ -35,8 +38,9 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
 - [ ] Zakres: kampania to 1.1 → 1.2 → 1.3 → boss B1. Od 1.7.815 B1 ma punkt kontrolny co fazę (wipe → Pijawka od początku fazy, z HP
       na jej progu), a na EASY nie leczy się pod wodą. Do 1.7.397 **B1 Pijawka nie została pokonana w żadnej sesji autora** (13 podejść,
       także na EASY); od 1.7.398 ma 2000 HP zamiast 5000, a od 1.7.423 — po kolejnych 6 przegranych próbach EASY — 1300 (EASY 910;
-      symulacja przy 20 DPS: EASY ok. 1,5 min, NORMAL ok. 1,8 min, realnie ok. 2× dłużej). Zanotuj czas walki i liczbę podejść;
-      dziennik zapisuje HP bossa przy każdym wipe'ie (`mission_end.boss`, raport `fun_report.py`).
+      symulacja przy 20 DPS: EASY ok. 1,5 min, NORMAL ok. 1,8 min, realnie ok. 2× dłużej). Podejścia, HP bossa przy każdym wipe'ie i czas
+      walki są w dzienniku (`python tools/leech_report.py --dir KATALOG --since RRRR-MM-DD`). Wygrana od punktu kontrolnego to droga do niego
+      i to ostatnie podejście: powtórzone fazy się nie liczą. Ten sam czas bierze `fun_report.py --gate0`.
 - [ ] Nowy gracz (bez zapisu ustawień) zaczyna od obsługi broni CLASSIC i bez zacięć (od 1.7.398, GDD §16.0a). Gdy tester sam włączy
       REALISTIC albo zacięcia w ustawieniach — zanotuj kiedy i dlaczego.
 - [ ] **Grafika:** przy pierwszym uruchomieniu gra mierzy kartę i sama wybiera jakość efektów i skalę renderu do ekranu, na którym stoi okno
@@ -58,12 +62,17 @@ decydują o priorytetach przed jakąkolwiek nową zawartością.
       **Gra komuś padła?** Niech włączy ją jeszcze raz, zanim skopiujesz jego folder: awarię opisuje dopiero następne uruchomienie. Bez niego
       `session_perf.py` napisze „awaria?” z samego znacznika `run_….json`. Misja urwana awarią nie ma w dzienniku końca, więc nie wchodzi do liczb:
       `fun_report.py` i `session_progress.py` wypisują takie próby na końcu i trzeba je doliczyć ręcznie do wniosków.
+      Próbnego wczytania misji (CZYTAJ.txt prosi o nie przed wspólną grą) oba raporty nie liczą, tylko podają, ile ich było. Dla
+      `session_progress.py` to misja z początku dziennika, z której host wyszedł przed upływem 60 s (`--min-time`), gdy był sam; po przegranej,
+      po wygranej i z kolegami takie wyjście jest przerwaną próbą. `fun_report.py` pomija każde wyjście przed upływem 60 s. Próba przegrana liczy się
+      w obu zawsze, nawet po pół minuty.
       **Pulpit przy zamykaniu gry:** 29.12.2026 na komputerze autora pulpit Windows (`dwm.exe`) padał, gdy znikało okno gry; po restarcie już nie,
       a przyczyny nie udało się ustalić. CZYTAJ.txt pyta o to każdego testera: zapisz odpowiedź obok modelu karty (`system` w dzienniku) i wersji
       sterownika (`GPU driver` w `info.txt` w ZIP-ie z ZGŁOŚ PROBLEM; w samym katalogu `sessions` jej nie ma).
       Od 1.7.397 dziennik zapisuje też misje przerwane wyjściem z gry (`"result":"quit"`) i każde friendly fire ze strzelcem (`"ev":"ff"`),
       a od 1.7.467 zużyte przedmioty (`"ev":"item"`: flary, granaty, miny, apteczki, skaner).
       Raport: `python tools/session_progress.py --dir KATALOG --since RRRR-MM-DD` (mapy, przerwane próby, kryjówka, perki, broń).
+      Same sesje co-op: dopisz `--min-humans 2`, tak samo w `fun_report.py`.
 
 ## 2. Zasady sesji
 
@@ -169,10 +178,11 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
 - [ ] Wczytywanie mapy: plansza z kanałem radiowym misji (od 1.7.825) — ile trwa u testera (dziennik sesji: zdarzenie `load`,
       raport `tools/session_perf.py`, sekcja „Wczytywanie”) i czy Windows pokazuje „Nie odpowiada”. Od 1.7.399 świat buduje się krokami
       (najdłuższa klatka ok. 1–2 s na i9 + RTX 3080 zamiast 4–8 s), więc „Nie odpowiada” nie powinno się już pojawić. Punkt odniesienia
-      (eksport Windows 1.7.846, i9-11900KF + RTX 3080, `docs/plans/FIRST_LAUNCH_PLAN.md` E3): menu po ok. 7 s od startu procesu, przy
-      kolejnych uruchomieniach 1.1 ok. 9 s, 1.2 ok. 10 s, 1.3 ok. 8 s, kryjówka ok. 3 s. **Pierwszy raz na danym komputerze: misja ok. 30 s,
-      kryjówka ok. 20 s** (sterownik karty kompiluje shadery, obraz staje na 4–7 s, więc „Nie odpowiada” może mignąć; na słabszym sprzęcie
-      dłużej). Wyraźnie dłużej = zapisz sprzęt i dziennik; w raporcie takie wczytania mają gwiazdkę przy mapie.
+      (i9-11900KF + RTX 3080, paczka 1.7.1142): menu po 9–10 s od startu procesu, przy kolejnych uruchomieniach 1.1 ok. 8 s, 1.2 ok. 10 s,
+      1.3 ok. 8 s, B1 ok. 4 s, kryjówka ok. 3 s (1.7.846). **Pierwszy raz na danym komputerze** sterownik karty kompiluje shadery, także wtedy, gdy
+      gracz jest jeszcze w menu: wczytanie 1.1 trwa **40–45 s, gdy START pada od razu, 12–17 s po pół minuty w menu, 7–8 s po minucie** (1.7.1133, najdłuższa
+      klatka ok. 1 s), a kryjówka ok. 20 s (1.7.846). Na słabszym sprzęcie dłużej. Wyraźnie dłużej = zapisz sprzęt i dziennik; w raporcie takie
+      wczytania mają gwiazdkę przy mapie.
 - [ ] Czy przy pierwszym wczytaniu na planszy był komunikat „PIERWSZE URUCHOMIENIE” i czy tester go zauważył, czy myślał, że gra się zawiesiła?
 - [ ] Komputer, na którym gra jeszcze nie działała: przed sesją wejdź raz do 1.1, poczekaj na zejście planszy, zapisz czas wczytania i zamknij grę
       z menu. Potem skasuj w `%APPDATA%\DeadAir87` pliki `settings.cfg` i `settings.cfg.bak` oraz foldery `characters` i `sessions`. Bez tego

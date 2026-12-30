@@ -260,6 +260,8 @@ Krok 1 PRZYGOTOWANIA mówi, co wyszło. Zmiana jakości albo skali w ustawieniac
 
 **Przerwane misje i friendly fire (od 1.7.397):** wyjście z gry albo LEAVE SESSION hosta w trakcie misji zamyka ją w dzienniku wierszem
 `mission_end` z `"result": "quit"`, `how` (`exit` / `leave`) i fazą — `tools/session_progress.py` liczy je w kolumnie „przerw” (także po wipe'ie).
+Próbne wczytanie misji (początek dziennika, host sam, wyjście przed upływem 60 s — `--min-time`) jest tylko w liczbie pod tabelami; liczą się z niego
+same podpowiedzi, bo gra pokazuje każdą raz na postać.
 Każde friendly fire to zdarzenie `ff` ze strzelcem i ofiarą (`shooter`, `shooter_bot`, `victim`, `victim_bot`; najwyżej raz na 0,6 s na ofiarę).
 
 **Celność myszy i pada:** `mission_end.players[id].aim` dzieli strzały człowieka na mysz (`mouse`), pada (`pad`)
