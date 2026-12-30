@@ -3,8 +3,8 @@
 Czyta pliki `user://sessions/*.jsonl` (session_log.gd) i dzieli próby misji na dwie grupy po numerze buildu (`--split`, domyślnie 1.7.401 —
 pierwszy build z pakietem P0). Dla każdej grupy liczy to, co FUN_PLAN.md §1 zmierzył przed zmianami (D1–D8) i czego §5 wymaga po nich:
 
-  Uwaga      udział czasu w pasmach (< 40, 40–59, 60–79, 80–99, 100) z próbek `pos`, mediana czasu do pierwszego ≥ 60, oddechy (`peak`)
-             na próbę, udział hałasu wrogów (`noise.enemy`) w całej Uwadze
+  Uwaga      udział czasu w pasmach (< 40, 40–59, 60–79, 80–99, 100) z próbek `pos`, mediana czasu od startu mapy do pierwszego ≥ 60,
+             oddechy (`peak`) na próbę, udział hałasu wrogów (`noise.enemy`) w całej Uwadze
   Stalker    minuty obudzonego Stalkera, ucieczki o włos (`close_call`) na minutę, udział Stalkera w upadkach ludzi
   Q          użycia na próbę, udział udanych (nie zwietrzałych), udział użytych przy obudzonym Stalkerze
   wyniki     sukcesy / próby wg mapy i trudności, próby od punktu kontrolnego (`mission_start.checkpoint`) i ich sukcesy, próby na sesję,
@@ -33,13 +33,15 @@ czteroosobowych bez awarii” i reszta Gate 0 dotyczą zwykłej. Które pominię
 Tam są też próby bez końca, czyli najczęściej urwane awarią, i liczba za krótkich. Przegrana (`wipe`) liczy się zawsze, nawet po pół minuty.
 
 Ilu ludzi grało w próbie, mówią próbki `pos`, a nie samo `mission_start` (session_dirs.py `crew`): pierwszą misję sesji host zaczyna sam.
+Czas udanej walki i złom na minutę liczą się z czasu przejścia (session_dirs.py `Clock`): wygrana od punktu kontrolnego bossa to droga do niego i ta
+jedna próba, bez przegranych podejść pomiędzy.
 
 Użycie (z prototype/): python tools/fun_report.py [--dir KATALOG] [--split 1.7.401] [--since 2026-10-27] [--difficulty NORMAL]
                                                   [--min-humans 1] [--min-time 60] [--json PLIK] [--by-map] [--gate0]
   --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --split        pierwszy build grupy „po” (porównanie numerów wersji, część po „+” pomijana)
   --min-humans   tylko próby, w których grało razem co najmniej tylu ludzi
-  --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia), poza przegranymi
+  --min-time     pomija próby krótsze niż tyle sekund (testy, natychmiastowe wyjścia, także zaraz po powrocie do bossa), poza przegranymi
 """
 import argparse
 import json
@@ -81,14 +83,14 @@ def load(args):
         if args.since and name[:10] < args.since:
             continue
         journal = session_dirs.label(path, args.dir)
-        cur = None
+        cur, clock = None, session_dirs.Clock()
         attempts, before = [], {}
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
             except ValueError:
                 continue
-            ev = e.get("ev")
+            ev, times = e.get("ev"), clock.row(e)
             if ev == "system" and e.get("debug") and not e.get("source"):      # pierwszy wiersz pliku
                 skipped["debug"].append(journal)
                 break
@@ -97,12 +99,12 @@ def load(args):
                 if int(e.get("attempt", 1)) <= 1:
                     before = {}
             elif ev == "mission_end" and cur is not None:
-                cur["end"] = e
+                cur["end"], (own, cur["whole"]) = e, times
                 players = e.get("players") or {}
                 cur["counts"] = {k: sum(max(0, int(p.get(k, 0)) - int(before.get(i, {}).get(k, 0))) for i, p in players.items()) for k in COUNTS}
                 before = players
                 if keep(cur, args):
-                    if e.get("result") == "wipe" or float(e.get("time", 0)) >= args.min_time:
+                    if e.get("result") == "wipe" or (own if e.get("result") == "quit" else cur["whole"]) >= args.min_time:
                         attempts.append(cur)
                     else:
                         skipped["short"][e.get("result")] += 1
@@ -290,7 +292,7 @@ def group_report(attempts, n_sessions):
                     bands[name] += 1
             if n >= 60 and seen is None:
                 seen = float(e.get("t", 0))
-        if seen is not None:
+        if seen is not None and not a["start"].get("checkpoint"):              # próba od punktu kontrolnego zaczyna się w środku walki z bossem
             first60.append(seen)
     tot = sum(bands.values())
     noise_all, noise_enemy = 0.0, 0.0
@@ -409,9 +411,9 @@ def map_report(attempts):
     succ = [a for a in attempts if a["end"].get("result") == "success"]
     per_min = []
     for a in succ:
-        sc, t = a["end"].get("scrap"), float(a["end"].get("time", 0))
-        if sc and t > 0:
-            per_min.append((int(sc.get("loot", 0)) + int(sc.get("bonus", 0))) / (t / 60.0))
+        sc = a["end"].get("scrap")
+        if sc and a["whole"] > 0:
+            per_min.append((int(sc.get("loot", 0)) + int(sc.get("bonus", 0))) / (a["whole"] / 60.0))
     mins, empty, bat_n = [], 0, 0
     for a in attempts:
         lo = {}
@@ -436,7 +438,7 @@ def map_report(attempts):
             "human_downs": len(downs), "stalker_downs": sum(1 for d in downs if d.get("source") == "stalker"),
             "stalker_down_share": rate(sum(1 for d in downs if d.get("source") == "stalker"), len(downs)),
             "dmg_share": dict(list(shares.items())[:4]), "melee_dmg_share": shares.get(MELEE_KEY, 0.0) if shares else None,
-            "scrap_per_min_median": med(per_min), "success_time_median_s": med([float(a["end"].get("time", 0)) for a in succ]),
+            "scrap_per_min_median": med(per_min), "success_time_median_s": med([a["whole"] for a in succ]),
             "battery_min_median": med(mins) if mins else None, "battery_empty_per_attempt": rate(empty, bat_n),
             "stalker_arc": stalker_arc(attempts)}
 

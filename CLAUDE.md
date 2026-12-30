@@ -200,7 +200,7 @@ python prototype/tools/test_session_dirs.py  # raporty bez `--dir` czytają dzie
 godot --headless --path prototype -s tools/test_save_file.gd  # trwały zapis plików gracza (save_file.gd): plik tymczasowy i kopia `.bak`, uszkodzony / pusty / brakujący / zajęty plik, nieudany zapis, dwa okna gry, lista postaci z folderów, profil i kampania
 godot --headless --path prototype -s tools/test_session_watch.gd  # dziennik sesji: przestoje obrazu (`freeze`), awaria poprzedniego uruchomienia (run_mark.gd), błędy (error_tap.gd), paczka „ZGŁOŚ PROBLEM” (report_pack.gd)
 python prototype/tools/test_session_perf.py  # raport przestojów, awarii i błędów (session_perf.py); płynność z dzienników debug osobno
-python prototype/tools/test_session_attempts.py  # które próby liczą raporty i ilu ludzi w nich grało: pierwsza misja co-op, próby urwane i krótkie, liczniki po śmierci drużyny, każdy host osobno, „awaria?” z samego znacznika
+python prototype/tools/test_session_attempts.py  # które próby liczą raporty, ilu ludzi w nich grało i ile trwały: pierwsza misja co-op, próby urwane i krótkie, próbne wczytania, liczniki po śmierci drużyny, czas po powrocie do punktu kontrolnego bossa, każdy host osobno, „awaria?” z samego znacznika
 godot --headless --path prototype -s tools/test_interact.gd  # cel interakcji [E] (INTERACT_PLAN.md, interact.gd), napis przy podejściu do stanowisk (STATION_UX_PLAN.md S2)
 godot --path prototype -- --host --nobot --mission=z1_hub --lang=pl --ekeyshots=KATALOG […]  # zrzuty stanów znacznika [E] / [H] / [B] nad obiektem… — okno, override.cfg
 godot --headless --path prototype -s tools/test_messages.gd  # arbiter komunikatów i zegar karty z radiem (priorytet, duplikaty, czas…

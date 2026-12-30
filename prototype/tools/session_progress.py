@@ -31,15 +31,20 @@ oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część
 
 Minuty do poziomu, złom w banku i próbki należą do zapisu hosta, więc w katalogu z kilkoma sesjami każdy host ma własny wiersz (poznaje się go po
 postaci, nie po folderze), liczony ze wszystkich jego prób, także tych, które `--difficulty` i `--min-humans` pomijają w reszcie raportu.
-Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
+Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Czas udanej próby i wszystko „na minutę” liczy się z czasu przejścia
+(`Clock` tamże): wygrana od punktu kontrolnego bossa to droga do niego i ta jedna próba, bez przegranych podejść pomiędzy.
+
+Do tabel nie wchodzi próbne wczytanie, o które CZYTAJ.txt prosi testerów przed wspólną grą: misja z początku dziennika, z której host wyszedł w pierwszej
+minucie, gdy był sam. Na końcu: liczba takich misji, niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
-                                                      [--min-humans 2] [--json PLIK]
+                                                      [--min-humans 2] [--min-time 60] [--json PLIK]
   --dir          katalog z plikami .jsonl, także w podfolderach (domyślnie oba foldery gry, nowy i sprzed zmiany: session_dirs.py)
   --build        tylko buildy zaczynające się od tego tekstu
   --since        tylko pliki z datą w nazwie od tego dnia (RRRR-MM-DD)
   --difficulty   EASY / NORMAL / HARD
   --min-humans   tylko próby z co najmniej tyloma ludźmi (np. 2 = sesje co-op z testerami)
+  --min-time     krótsza misja z początku dziennika, opuszczona przez samego hosta, to próbne wczytanie (0: liczą się wszystkie)
   --json PLIK    zapisz raport także jako JSON
 """
 import argparse
@@ -79,23 +84,24 @@ def med(values):
 
 
 def load(args):
-    """Pliki → (lista sesji {attempts: [...], buys: [...]} w kolejności zapisu, hosty z ich próbami, próby bez końca, dzienniki z paczki debug)."""
-    sessions, hosts, torn, debug = [], {}, [], []
+    """Pliki → (lista sesji {attempts: [...], buys: [...]} w kolejności zapisu, hosty z ich próbami, próby bez końca, dzienniki z paczki debug, liczba
+    próbnych wczytań)."""
+    sessions, hosts, torn, debug, warmups = [], {}, [], [], 0
     for path in session_dirs.logs(args.dir):
         if args.since and os.path.basename(path)[:10] < args.since:
             continue
         journal = session_dirs.label(path, args.dir)
         folder, char = journal.rpartition("/")[0], ""
-        cur = None
+        cur, clock = None, session_dirs.Clock()
+        kills_xp, kinds = Counter(), Counter()            # z całego przejścia misji: gra zeruje te liczniki także po powrocie do punktu kontrolnego
         attempts, buys, hints, hub = [], [], [], []
         last_success = None
-        clock = 0.0                                       # `time` poprzedniej próby
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
             except ValueError:
                 continue
-            ev = e.get("ev")
+            ev, times = e.get("ev"), clock.row(e)
             if ev == "system":
                 if e.get("debug") and not e.get("source"):
                     debug.append(journal)
@@ -103,11 +109,17 @@ def load(args):
                 char = e.get("char", "")
             if ev == "mission_start":
                 cur = {"start": e, "char": e.get("char") or char, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": [], "pos": []}
+                if not e.get("checkpoint"):
+                    kills_xp, kinds = Counter(), Counter()
             elif ev == "mission_end" and cur is not None:
-                cur["end"] = e
-                before, clock = clock, float(e.get("time", 0))
-                # zegar misji biegnie dalej po powrocie do punktu kontrolnego bossa (mission.gd on_checkpoint), więc `time` zawiera też poprzednie próby
-                cur["minutes"] = (clock - (before if cur["start"].get("checkpoint") else 0.0)) / 60.0
+                cur["end"], (own, cur["whole"]) = e, times
+                cur["minutes"] = own / 60.0
+                cur["warmup"] = warmup(cur, args) and all(a["warmup"] for a in attempts)       # tylko zanim host zagra cokolwiek innego
+                for i, p in (e.get("players") or {}).items():
+                    if "xp_kills" in p:
+                        kills_xp[i] += int(p["xp_kills"])
+                        kinds.update(p.get("kinds", {}))
+                cur["xp_kills"], cur["kinds"] = list(kills_xp.values()), Counter(kinds)
                 attempts.append(cur)
                 last_success = cur if e.get("result") == "success" else None
                 cur = None
@@ -139,11 +151,20 @@ def load(args):
             if str(a["start"].get("build", "")).startswith(args.build):
                 hosts.setdefault(a["char"] or (folder,), {"folder": folder, "char": a["char"], "attempts": []})["attempts"].append(a)
         attempts = [a for a in attempts if keep(a, args)]
-        if attempts or buys or hub:
-            sessions.append({"attempts": attempts, "buys": buys, "hints": hints, "hub": hub})
+        played = [a for a in attempts if not a["warmup"]]
+        warmups += len(attempts) - len(played)
+        if attempts or buys or hub:                       # samo próbne wczytanie też: każdą podpowiedź gra pokazuje raz na postać
+            sessions.append({"attempts": played, "buys": buys, "hints": hints, "hub": hub})
         if cur is not None and keep(cur, args) and build_version(cur["start"].get("build", "")) >= session_dirs.QUIT_SINCE:
             torn.append((journal, cur["start"].get("map"), cur["humans"], max([float(e.get("t", 0.0)) for e in cur["pos"]], default=0.0)))
-    return sessions, hosts, torn, debug
+    hosts = {k: h for k, h in hosts.items() if not all(a["warmup"] for a in h["attempts"])}      # kto tylko próbnie wczytał misję, nie był hostem
+    return sessions, hosts, torn, debug, warmups
+
+
+def warmup(a, args):
+    """Host był sam i wyszedł przed upływem `--min-time`. Z kolegami albo po innej próbie to już decyzja drużyny i właśnie takie wyjścia raport ma pokazać."""
+    alone = session_dirs.crew(a["start"], a["pos"])[0] <= 1
+    return alone and a["end"].get("result") == "quit" and float(a["end"].get("time", 0)) < args.min_time
 
 
 def keep(a, args):
@@ -193,7 +214,7 @@ def report(sessions, hosts):
         done = [CAMPAIGN.index(a["start"]["map"]) for a in s["attempts"] if a["start"].get("map") in CAMPAIGN]
         if done:
             furthest[CAMPAIGN[max(done)]] += 1
-    rep["sessions"] = {"files": len(sessions), "attempts_per_session_median": med(per_session),
+    rep["sessions"] = {"files": sum(1 for s in sessions if s["attempts"] or s["buys"] or s["hub"]), "attempts_per_session_median": med(per_session),
                        "first_map": dict(Counter(s["attempts"][0]["start"].get("map") for s in sessions if s["attempts"])),
                        "furthest_map": dict(furthest)}
 
@@ -206,17 +227,15 @@ def report(sessions, hosts):
         succ = [a for a in rows if a["end"].get("result") == "success"]
         wipes = [a for a in rows if a["end"].get("result") == "wipe"]
         quits = [a for a in rows if a["end"].get("result") == "quit"]       # od 1.7.397: drużyna wyszła w trakcie (how: exit / leave)
-        t = [float(a["end"].get("time", 0)) for a in succ]
+        t = [a["whole"] for a in succ]
         banked = [int(a["end"]["scrap"].get("loot", 0)) + int(a["end"]["scrap"].get("bonus", 0)) for a in succ if "scrap" in a["end"]]
-        per_min = [b / (float(a["end"]["time"]) / 60.0) for a, b in zip([a for a in succ if "scrap" in a["end"]], banked) if float(a["end"].get("time", 0)) > 0]
+        per_min = [b / (a["whole"] / 60.0) for a, b in zip([a for a in succ if "scrap" in a["end"]], banked) if a["whole"] > 0]
         xp_mission, xp_kills, kinds = [], [], Counter()
         for a in succ:
             for x in a["xp"]:
                 xp_mission.append(int(x.get("mission", 0)))
-            for p in (a["end"].get("players") or {}).values():
-                if "xp_kills" in p:
-                    xp_kills.append(int(p["xp_kills"]))
-                kinds.update(p.get("kinds", {}))
+            xp_kills += a["xp_kills"]
+            kinds.update(a["kinds"])
         xp_total = (med(xp_mission) or 0) + (med(xp_kills) or 0) if xp_mission else None
         # od 1.7.400 (NOBOT_PLAN.md): próby bez bota — host wyłączył towarzysza albo w sesji nie było bota (3+ ludzi)
         nobot = [a for a in rows if a["start"].get("ai_companion") is False or a["bots"] == 0]
@@ -740,15 +759,18 @@ def main(argv=None):
     ap.add_argument("--since", default="")
     ap.add_argument("--difficulty", default="")
     ap.add_argument("--min-humans", type=int, default=1)
+    ap.add_argument("--min-time", type=float, default=60.0)
     ap.add_argument("--json", default="")
     args = ap.parse_args(argv)
     try:
         sys.stdout.reconfigure(encoding="utf-8")         # konsola Windows (cp1250) nie zna „≥”
     except (AttributeError, ValueError):
         pass
-    sessions, hosts, torn, debug = load(args)
+    sessions, hosts, torn, debug, warmups = load(args)
     rep = report(sessions, hosts)
     print_report(rep)
+    if warmups:
+        print("\nPróbne wczytania (host sam, wyszedł przed upływem %.0f s, zanim zagrał cokolwiek innego), niepoliczone w tabelach: %d" % (args.min_time, warmups))
     session_dirs.print_skipped(torn, debug)
     if args.json:
         with open(args.json, "w", encoding="utf-8") as f:

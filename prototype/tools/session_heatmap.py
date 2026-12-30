@@ -65,21 +65,21 @@ def read_attempts(dirs):
     """Podejścia: od `mission_start` do `mission_end` (albo końca pliku / następnego startu) z ich zdarzeniami."""
     attempts = []
     for f in session_dirs.logs(dirs):
-        cur = None
+        cur, clock = None, session_dirs.Clock()
         for line in open(f, encoding="utf-8", errors="replace"):
             try:
                 ev = json.loads(line)
             except ValueError:
                 continue
-            kind = ev.get("ev")
+            kind, times = ev.get("ev"), clock.row(ev)
             if kind == "mission_start":
                 if cur is not None:
                     attempts.append(cur)
-                cur = {"file": os.path.basename(f), "start": ev, "end": None, "pos": [], "objective": [], "down": [], "phase": []}
+                cur = {"file": os.path.basename(f), "start": ev, "base": clock.base, "end": None, "pos": [], "objective": [], "down": [], "phase": []}
             elif cur is None:
                 continue
             elif kind == "mission_end":
-                cur["end"] = ev
+                cur["end"], cur["whole"] = ev, times[1]
                 attempts.append(cur)
                 cur = None
             elif kind in ("pos", "objective", "down", "phase"):
@@ -125,19 +125,17 @@ def fmt_s(x):
 def report_map(map_id, atts, mp, args):
     """Raport jednej mapy: słownik (do JSON) + wiersze tekstu."""
     res = Counter(str((a["end"] or {}).get("result", "bez końca")) for a in atts)
-    times = [float(a["end"]["time"]) for a in atts if a["end"] and a["end"].get("result") == "success"]
+    times = [a["whole"] for a in atts if a["end"] and a["end"].get("result") == "success"]           # bez przegranych podejść do bossa (session_dirs.py Clock)
     lines = ["== %s %s: podejść %d (%s)" % (map_id, mp["title"] if mp else "", len(atts), ", ".join("%s %d" % kv for kv in res.most_common()))]
     lines.append("   czas udanej misji: mediana %s, zakres %s–%s" % (fmt_s(median(times)), fmt_s(min(times) if times else None), fmt_s(max(times) if times else None)))
     # czas do kolejnych celów: mediana po podejściach, osobno dla każdego rodzaju celu w kolejności zaliczania
     legs = defaultdict(list)
     for a in atts:
-        prev = 0.0
-        order = Counter()
+        # Próba od punktu kontrolnego ma już za sobą drogę do niego. Na 1.3 ten punkt to ostatnie gniazdo, czyli poprzedni cel, a na B1 tylko faza bossa.
+        prev = a["base"] if a["start"].get("checkpoint") == "boss" else 0.0
         for ev in sorted(a["objective"], key=lambda e: float(e.get("t", 0.0))):
-            what = str(ev.get("what"))
-            order[what] += 1
-            t = float(ev.get("t", 0.0))
-            legs[(what, order[what])].append((t, t - prev))
+            t = a["base"] + float(ev.get("t", 0.0))
+            legs[(str(ev.get("what")), int(ev.get("n", 1)))].append((t, t - prev))
             prev = t
     leg_rows = []
     if legs:

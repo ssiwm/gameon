@@ -1,5 +1,5 @@
 """Wspólna część raportów z dziennika sesji (fun_report, leech_report, session_heatmap, session_perf, session_progress): skąd biorą pliki, ilu ludzi
-grało w próbie (`crew`) i czego raport nie policzył (`print_skipped`).
+grało w próbie (`crew`), ile trwało przejście misji (`Clock`) i czego raport nie policzył (`print_skipped`).
 
 Gra pisze dzienniki do stałego folderu `DeadAir87` (scripts/user_dir.gd). Starsze wersje pisały do folderu z nazwy projektu i tamte dzienniki tam
 zostały: gra kopiuje do nowego folderu tylko zapisy gracza. Bez `--dir` raport czyta więc oba katalogi naraz.
@@ -11,7 +11,9 @@ import os
 import statistics
 import sys
 
-TOGETHER = 40                                             # próbek `pos`, jedna co 3 s: 2 minuty wspólnej gry
+POS_EVERY = 3.0                                           # s gry między próbkami `pos` (session_log.gd)
+WIPE_DELAY = 3.0                                          # s gry od śmierci drużyny do powrotu (main.gd): zegar misji biegnie, choć nikt nie gra
+TOGETHER = 40                                             # próbek `pos`: 2 minuty wspólnej gry
 LISTED = 10                                               # tyle pominiętych prób i dzienników z nazwy; w katalogu autora jest ich więcej
 QUIT_SINCE = (1, 7, 397)                                  # od tej wersji wyjście w trakcie misji pisze `mission_end`; wcześniej jego brak to nie awaria
 
@@ -67,6 +69,45 @@ def crew(start, samples):
         return int(start.get("humans", 1)), int(start.get("bots", 1))
     humans = sorted((h for h, _ in seen), reverse=True)[min(TOGETHER, (len(seen) + 1) // 2) - 1]
     return humans, statistics.median_low([b for h, b in seen if h == humans])
+
+
+class Clock:
+    """Ile trwała próba, a ile całe przejście misji. Po śmierci drużyny w walce z bossem gra wraca do punktu kontrolnego, ale zegar misji
+    (`mission_end.time`) biegnie dalej, więc wygrana po takim powrocie zawiera też przegrane podejścia. `row` dostaje wiersze dziennika po kolei, a przy
+    `mission_end` zwraca (own, whole):
+      own    sekundy samej tej próby
+      whole  sekundy przejścia bez powtórzonych fragmentów: droga do punktu kontrolnego (`base`) i próba, która od niego ruszyła
+    W próbie od startu mapy oba są równe `time`. Drogę do punktu mierzy zegar `t`, a jego wydłużają też pauzy i długie klatki. Dlatego między dwoma
+    wierszami dziennika nigdy nie liczy się więcej niż POS_EVERY: po tylu sekundach gry byłaby następna próbka `pos`."""
+
+    def __init__(self):
+        self.point, self.t, self.time, self.base, self.whole = None, 0.0, 0.0, 0.0, 0.0
+        self.since, self.reached = {}, {}                  # punkt kontrolny → s gry od niego w tej próbie; → s przejścia, po których drużyna do niego doszła
+
+    def row(self, e):
+        ev, t = e.get("ev"), float(e.get("t", 0))
+        if ev == "mission_start":
+            self.point, self.since = e.get("checkpoint"), {}
+            if not self.point:                             # nowa misja: punkty z poprzedniej nie obowiązują
+                self.whole, self.reached = 0.0, {}
+            # O punkcie zdobytym już po śmierci drużyny (dobił granat w locie) dziennik milczy: droga do niego to całe przejście do tej śmierci.
+            self.base = self.reached.setdefault(self.point, self.whole)
+        if ev not in ("pos", "phase", "checkpoint", "mission_end"):
+            return None
+        step = min(t - self.t, POS_EVERY)
+        self.t, self.since = t, {k: s + step for k, s in self.since.items()}
+        if ev == "checkpoint":                             # B1: Pijawka weszła w fazę 2 albo 3
+            self.since["phase%s" % e.get("phase")] = 0.0
+        elif ev == "phase" and e.get("phase") == "BOSS":   # 1.3: Żyła się budzi
+            self.since["boss"] = 0.0
+        if ev != "mission_end":
+            return None
+        time = float(e.get("time", 0))
+        own = time - self.time - WIPE_DELAY if self.point else time
+        whole = self.base + own
+        self.time, self.whole = time, whole
+        self.reached.update({k: whole - s for k, s in self.since.items()})
+        return own, whole
 
 
 def print_skipped(torn, debug):
