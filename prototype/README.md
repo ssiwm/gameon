@@ -100,8 +100,8 @@ Co-op horror run-and-gun (retro Contra) w Godot 4.7 (Forward+). Rozgrywka to sym
   otwierają zwykłe menu pauzy. Powrót niczego sam nie wznawia. Pod planszą wczytywania, na raporcie z misji i przy otwartym stanowisku
   kryjówki menu nie wchodzi; pojawi się potem tylko wtedy, gdy gracza dalej nie ma. W kooperacji gra idzie dalej: rozłączony pad
   puszcza wszystko, co trzymał, i zostaje komunikat „Kontroler odłączony” (w menu — znacznik w nagłówku), aż pad wróci albo gracz
-  sięgnie po klawiaturę lub mysz. Pada wciśniętego przy nieaktywnym oknie zapauzowana gra nie słucha, chyba że gracz wyłączył to
-  ustawienie, żeby grać padem w tle. Na pytanie z zaproszenia Steam pad w tle nie odpowiada nigdy. Nie działa w testach headless,
+  sięgnie po klawiaturę lub mysz. Pada wciśniętego przy nieaktywnym oknie zapauzowana gra nie słucha, chyba że gracz wyłączył
+  „Pauzę po utracie okna”, żeby grać padem w tle. Na pytanie z zaproszenia Steam pad w tle nie odpowiada nigdy. Nie działa w testach headless,
   przy `--write-movie`, `-s` / `--script` oraz z flagami `--shot*`, `--perf*`, `--autoquit*` i kończącymi się na `shot`, `shots` albo
   `test` (`AwayPause.allowed_env`).
 - **Klawiatura ekranowa Steama (od 1.7.825, `START_FLOW_PLAN.md` E7):** pola tekstowe IP i ID lobby w DOŁĄCZ oraz kryptonim w kreatorze
@@ -238,7 +238,7 @@ Instalacja (raz):
 - `SceneMultiplayer.auth_timeout` musi zostać na 0. Po tym limicie silnik rozłącza w pętli po liście sprawdzanych, a peer Steama od razu kasuje z niej wpis: użycie zwolnionej pamięci, gra pada (na udawanym peerze 6 razy na 20, gdy gość stanął na 4 s). Dłuższy limit tylko odsuwa awarię. Czas liczy `main.gd` `_auth_expired` i rozłącza przez `SceneMultiplayer.disconnect_peer`.
 - Stan peera zmienia się w callbackach Steama, a nie w `poll()`: host bywa już rozłączony, zanim silnik zgłosi `server_disconnected`. Bez połączenia `NoiseMgr.is_server()` jest prawdą i gość liczyłby świat jak serwer, więc jego sesję kończy wcześniejsze `peer_disconnected(1)` (`main.gd` `_on_peer_disconnected`).
 - Klient też nasłuchuje i przyjąłby obcego. Gra mu tego zabrania (`refuse_new_connections`, dopiero po `create_client`, bo ono to zeruje), a gracza innego niż host (id 1), który mimo to się połączy, ignoruje i po limicie rozłącza.
-- Numer połączenia peer poznaje dopiero z callbacku „connecting”. Zamknięty wcześniej zostawia połączenie bez właściciela, a host odmawia przez nie następnemu aż do wyłączenia gry. Takie połączenie zamyka gra (`steam_net.gd` `_on_link_changed`).
+- Numer połączenia peer poznaje dopiero z callbacku „connecting”. Zamknięty wcześniej zostawia połączenie bez właściciela, a dopóki ono trwa, Steam nie pozwala temu graczowi połączyć się drugi raz z tym samym hostem (`create_client` zwraca błąd u gościa, host o tym nie wie). Takie połączenie zamyka gra (`steam_net.gd` `_on_link_changed`).
 
 API GodotSteam różni się między wersjami, więc wrapper dobiera argumenty po nazwach i obsługuje dwa warianty peera (wbudowane lobby `create_lobby`/`connect_lobby` oraz surowe `create_host`/`create_client`). Wtyczka ładuje się, a sygnatury API zgadzają się z wrapperem (sprawdzone sondą w Godot 4.7.2); w grze działa wariant surowego P2P. Nie testowano z działającym klientem Steam (`tools/test_steam_join.gd` udaje go i łączy dwie gry po ENecie) — pierwszy test: dwa komputery i dwa konta Steam będące znajomymi.
 

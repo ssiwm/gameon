@@ -67,6 +67,13 @@ func run() -> void:
 			check("zapis zrzutu", image.save_png(arg.trim_prefix("--controls-shot=")) == OK)
 	panel.close()
 	check("po zamknięciu menu wraca tryb kursora z gry", Input.mouse_mode == Input.MOUSE_MODE_HIDDEN)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE         # menu staje nad otwartą kartą oględzin
+	panel.open()
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN          # a ta zamyka się pod nim
+	await process_frame
+	await process_frame
+	panel.close()
+	check("po menu, pod którym zamknęły się oględziny, wraca celownik", Input.mouse_mode == Input.MOUSE_MODE_HIDDEN)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	panel.queue_free()
 	print("%s controls render: %d checks, %d errors" % ["PASS" if failed == 0 else "FAIL", total, failed])

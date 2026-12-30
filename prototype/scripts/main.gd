@@ -841,8 +841,10 @@ func _show_join(invited := false) -> void:
 	var menu := $UI.get_node_or_null("MainMenu")
 	if menu != null:
 		menu.visible = false
-	if not _lobby.visible or _lobby.view != _lobby.View.JOIN:      # gracz już na nim jest: zaznaczenie i wpisane ID zostają
+	if not _lobby.visible or _lobby.view != _lobby.View.JOIN:      # gracz już na nim jest: wpisany adres i ID zostają
 		_lobby.enter("join", invited)
+	elif invited:
+		_lobby.leave_ip()
 	_lobby.visible = true
 
 ## Po przeładowaniu sceny: widok DOŁĄCZ z powodem końca sesji zamiast ekranu startowego (START_FLOW_PLAN.md E4).

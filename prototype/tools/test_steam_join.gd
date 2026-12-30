@@ -339,6 +339,10 @@ func _said() -> String:
 	return "„%s”, lobby %s" % [_lobby._statuses[-1].text, _lobby.is_visible_in_tree()]
 
 
+func _on_adv() -> bool:
+	return root.gui_get_focus_owner() == _lobby._adv and _lobby._adv.is_visible_in_tree()
+
+
 ## Próba się skończyła i nic po niej nie zostało.
 func _clean() -> bool:
 	return not _steam.is_joining() and _steam.current_lobby() == 0 and _steam._peer == null and not (_api_peer() is P2P) and (_peer() as P2P).shut > 0
@@ -448,8 +452,8 @@ func _from_menu() -> void:
 	_invite(LOBBY)
 	_check("to samo zaproszenie drugi raz: bez drugiej próby", _client.asked == [LOBBY] and _client.peers.size() == 1)
 	await _frames()
-	var on := root.gui_get_focus_owner() as Button
-	_check("zaznaczone WSTECZ, a nie pole IP: Enter nie porzuca zaproszenia, a pad nie otwiera klawiatury ekranowej", on != null and on.text == "BACK" and on.is_visible_in_tree(), on)
+	_tap(KEY_ENTER)
+	_check("[Enter] po zaproszeniu nie przerywa dołączania: zaznaczone jest ZAAWANSOWANE", _on_adv() and _steam.is_joining() and _lobby._adv_box.visible, root.gui_get_focus_owner())
 	_joined(LOBBY)
 	var p := _peer() as P2P
 	_check("lobby wpuściło: połączenie z jego właścicielem", p.calls == [["client", HOST, 0]] and _api_peer() == p and _join_says("Connecting via Steam…", false), _said())
@@ -463,12 +467,16 @@ func _from_menu() -> void:
 	_invite(OTHER)
 	_check("zaproszenie przy otwartych ustawieniach: ustawienia zamknięte, DOŁĄCZ na wierzchu",
 		_client.asked == [LOBBY, OTHER] and not root.get_node("Settings").blocked and _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
+	await _frames()
+	_check("…z tym samym zaznaczeniem", _on_adv(), root.gui_get_focus_owner())
 	_to_menu()
 	_menu.visible = false
 	_lobby.visible = true
 	_lobby.enter("host")
 	_invite(OTHER)
 	_check("zaproszenie w odprawie: widok DOŁĄCZ", _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
+	await _frames()
+	_check("…z tym samym zaznaczeniem", _on_adv(), root.gui_get_focus_owner())
 	_to_menu()
 	_client.join_requested.emit(0, 0)
 	_check("zaproszenie bez numeru lobby: nic", not _steam.is_joining() and _menu.visible)
@@ -478,6 +486,17 @@ func _from_menu() -> void:
 	_lobby.steam_join_requested.emit("")
 	_check("puste ID lobby: zdanie, bez próby", _join_says("Enter the Steam lobby ID (the host sees it after hosting).") and not _steam.is_joining(), _said())
 	await _frames()                                       # `enter` zaznacza pole IP dopiero po chwili
+	_check("DOŁĄCZ otwarte przez gracza, także po wcześniejszych zaproszeniach: zaznaczone pole IP", root.gui_get_focus_owner() == _lobby._ip, root.gui_get_focus_owner())
+	_lobby._ip.text = "192.0.2.7"
+	for at: Control in [_lobby._ip, _lobby._ip_join]:
+		at.grab_focus()
+		_invite(LOBBY)
+		await _frames()
+		_tap(KEY_ENTER)
+		_check("zaproszenie przy zaznaczonym %s: [Enter] nie łączy z wpisanym adresem, a adres zostaje" % ["polu IP" if at == _lobby._ip else "DOŁĄCZ obok pola IP"],
+			_steam.is_joining() and _lobby._ip.text == "192.0.2.7", [_steam.is_joining(), root.gui_get_focus_owner()])
+		_steam.cancel()
+	_lobby._adv_box.visible = false
 	_lobby._adv.pressed.emit()
 	_lobby._steam_id.text = str(LOBBY)
 	_lobby._steam_join.grab_focus()
@@ -503,27 +522,15 @@ func _refused() -> void:
 		_joined(LOBBY, row[0])
 		_check("lobby odmawia (kod %d): %s" % row, _join_says(row[1]) and _clean() and _logged("join failed: lobby refused, code %d" % row[0]), _said())
 		_to_menu()
-	_steam._asks.clear()                                  # wcześniejsze próby test zostawił bez odpowiedzi
 	_invite(LOBBY)
 	_joined(0, 5)
 	_check("odmowa bez numeru lobby: powód od razu, a nie po czasie", _join_says(REFUSED % 5) and _clean(), _said())
-	_to_menu()
-	_invite(LOBBY)
-	_invite(OTHER)
-	_joined(0, 2)
-	_check("…a gdy przyszła na próbę, którą gracz już przerwał: następna idzie dalej", _steam.is_joining() and _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
-	_joined(0, 2)
-	_check("…do swojej odpowiedzi", _join_says(GONE) and _clean(), _said())
 	_to_menu()
 	_invite(LOBBY)
 	_steam._process(_steam.JOIN_TIMEOUT * 0.9)
 	_check("Steam milczy krócej niż limit: gra czeka", _steam.is_joining())
 	_steam._process(_steam.JOIN_TIMEOUT * 0.2)
 	_check("Steam nie odpowiada o lobby: powód na ekranie i w logu", _join_says(TIMED_OUT) and _clean() and _logged("join failed: no answer about the lobby in 15 s"), _said())
-	_to_menu()
-	_invite(OTHER)
-	_joined(0, 5)
-	_check("…a odmowa bez numeru lobby dotyczy potem następnej próby, a nie tej, na którą nikt nie odpowiedział", _join_says(REFUSED % 5) and _clean(), _said())
 	_to_menu()
 
 
@@ -585,7 +592,11 @@ func _stopped() -> void:
 	_enter()
 	_lobby.back_requested.emit()
 	_link(1)
-	_check("WSTECZ, zanim wtyczka poznała numer połączenia: zamyka je gra, bo host odmawiałby przez nie następnemu", _client.hung_up == [7], _client.hung_up)
+	_check("WSTECZ, zanim wtyczka poznała numer połączenia: zamyka je gra, bo Steam nie dałby już tej grze połączyć się z tym hostem", _client.hung_up == [7], _client.hung_up)
+	_invite(OTHER)
+	_link(1)
+	_check("…także wtedy, gdy następna próba dopiero czeka na lobby", _client.hung_up == [7, 7] and _steam.is_joining(), _client.hung_up)
+	_to_menu()
 	# po IP: próbę widać w silniku, więc WSTECZ musi ją zdjąć tak samo
 	_menu.play_requested.emit()
 	_lobby.enter("join")
@@ -628,6 +639,7 @@ func _linked() -> P2P:
 
 
 func _version_check() -> void:
+	_bind()                                               # nowa scena po WSTECZ; muzykę menu puszcza menu główne
 	var sm := _main.multiplayer as SceneMultiplayer
 	_check("limit silnika na sprawdzenie wersji wyłączony (z peerem Steama wywraca grę), a nasz dłuższy: wczytujący mapę stoi parę sekund",
 		sm.auth_timeout == 0.0 and _main.AUTH_SEC >= 10.0 and _main.AUTH_SEC <= 20.0, [sm.auth_timeout, _main.AUTH_SEC])
@@ -641,9 +653,25 @@ func _version_check() -> void:
 		hud._unhandled_input(e)
 	_check("host sprawdza wersję: czat i dziennik gry się nie otwierają, a drążek pada dalej prowadzi zaznaczenie na DOŁĄCZ",
 		not hud._chat_edit.visible and not hud._journal.open and root.get_node("InputSetup")._focus_screen() != null, [hud._chat_edit.visible, hud._journal.open, root.gui_get_focus_owner()])
+	var audio := root.get_node("Audio")
+	var voice := root.get_node("Voice")
+	audio._enabled = true                                 # bez okna gra ma dźwięk wyłączony, a mikrofon bez paska
+	voice._build_bar()
+	voice.enabled = true
+	voice.status = "ON"
 	_pm.open()
-	_check("…a Esc otwiera ustawienia, a nie pauzę gry, której jeszcze nie ma", _pm._title.text == "SETTINGS" and not _pm._leave.visible and not paused, _pm._title.text)
+	await _frames()
+	voice._process(0.0)
+	_check("…a Esc otwiera ustawienia, a nie pauzę gry, której jeszcze nie ma", _pm._title.text == "SETTINGS" and not _pm._leave.visible, _pm._title.text)
+	var seen := [paused, _pm._chip_holder.get_child_count(), (load("res://scripts/session_log.gd") as GDScript)._panel(), audio._menu_on, voice._bar.visible]
+	_check("…świat nie staje, nie ma znacznika SOLO ani paska mikrofonu, gra dalej muzyka menu, a dziennik sesji nazywa ten ekran ustawieniami",
+		seen == [false, 0, "settings", true, false], seen)
 	_pm.close()
+	voice.enabled = false
+	voice.status = "OFF"
+	voice._bar.get_parent().free()
+	audio.music_set_menu(false)
+	audio._enabled = false
 	p.peer_connected.emit(55)
 	sm.auth_callback.call(55, _main.net_build().to_utf8_buffer())
 	Engine.time_scale = 40.0
@@ -664,16 +692,27 @@ func _version_check() -> void:
 	_check("host wyszedł w trakcie sprawdzania wersji: ten sam powód, a nie „Rozłączono z hostem”", _join_says(NO_CHECK) and not _steam.is_joining(), _said())
 	p = await _linked()
 	p.peer_connected.emit(1)
+	p.disconnect_peer(1, true)
+	_invite(OTHER)
+	await _reloaded()
+	_check("zaproszenie w tej samej chwili, w której zniknął host: dołącza nowa scena, a nie ta, która zaraz zniknie",
+		_client.asked[-1] == OTHER and _client.left[-1] != OTHER and _steam.is_joining() and _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
+	_check("…z zaznaczeniem poza polem IP, choć DOŁĄCZ otworzył koniec tamtej sesji", _on_adv(), root.gui_get_focus_owner())
+	_steam.cancel()
+	p = await _linked()
+	p.peer_connected.emit(1)
 	_invite(LOBBY)
 	_check("to samo zaproszenie w trakcie sprawdzania wersji: gra czeka dalej i nie mówi, że gracz już jest w drużynie",
 		not _toast(ALREADY) and p.shut == 0 and _join_says("Connecting via Steam…", false), _said())
 	_main._auth_expired(1, _main.get_instance_id())
 	_check("licznik poprzedniej próby nie kończy następnej: host ma zawsze ten sam numer", p.gone.is_empty())
+	var from := _ear.steam().size()
 	_invite(OTHER)
 	var at_once := p.shut > 0
 	await _reloaded()
-	_check("inne zaproszenie w trakcie sprawdzania wersji: tamta próba od razu ustępuje, gra prosi o nowe lobby",
-		at_once and _client.left[-1] == LOBBY and _client.asked[-1] == OTHER and _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
+	_check("inne zaproszenie w trakcie sprawdzania wersji: tamta próba od razu ustępuje, z wierszem w logu, a gra prosi o nowe lobby",
+		at_once and _client.left[-1] == LOBBY and _client.asked[-1] == OTHER and _join_says("Joining Steam lobby %d…" % OTHER, false)
+		and _ear.steam().slice(from).has("[STEAM] join stopped by the player"), [_said(), _ear.steam().slice(from)])
 	_steam.cancel()
 	p = await _linked()
 	p.peer_connected.emit(1)
@@ -861,6 +900,13 @@ func _key(code: int, echo := false) -> InputEventKey:
 	return e
 
 
+func _tap(code: int) -> void:
+	for down: bool in [true, false]:
+		var e := _key(code)
+		e.pressed = down
+		root.push_input(e)
+
+
 func _pad_b() -> InputEventJoypadButton:
 	var e := InputEventJoypadButton.new()
 	e.button_index = JOY_BUTTON_B
@@ -980,6 +1026,8 @@ func _in_game() -> void:
 	_button("STAY").pressed.emit()
 	var me := _me()
 	me.remove_from_group("players")
+	await _frames()
+	_check("postać znika na chwilę w trakcie gry: HUD zostaje", hud.visible)
 	hud._session_t = 0.0                                  # jak u gościa: host go wpuścił, a jego mapa i postać są jeszcze w drodze
 	_invite(LOBBY)
 	await _frames()
@@ -1017,6 +1065,7 @@ func _in_game() -> void:
 	_f2()
 	await _hub(LEAVE, ENDS)
 	shift.active = true
+	load("res://scripts/range3d/fp_mode.gd").enter(_me())      # czeka na drużynę na strzelnicy: wyjście stamtąd bez błędów w logu
 	_invite(OTHER)
 	_button("JOIN").pressed.emit()
 	await _reloaded()

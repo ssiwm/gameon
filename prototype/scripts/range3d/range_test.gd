@@ -36,6 +36,18 @@ const Upgrades := preload("res://scripts/upgrades.gd")
 const ArmoryView := preload("res://scripts/stations/armory_view.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
 
+## Kryjówka bez `--view3dheadless`: tyle z view3d.gd, ile czyta range_view.gd.
+class Hub:
+	extends Node2D
+	var _blind := false
+	var _vp_bg := SubViewport.new()
+	var _vp_fg := SubViewport.new()
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			_vp_bg.free()
+			_vp_fg.free()
+
 var main: Node2D
 var player: CharacterBody2D
 var door: Node2D
@@ -344,7 +356,7 @@ func _t_enter(fp: Node) -> void:
 	var hub: CanvasItem = main.get_node_or_null("View3D")
 	var fake := hub == null
 	if fake:
-		hub = Node2D.new()
+		hub = Hub.new()
 		hub.name = "View3D"
 		main.add_child(hub)
 	var step := 1.0 / 60.0
@@ -379,7 +391,17 @@ func _t_enter(fp: Node) -> void:
 		if view.is_queued_for_deletion():
 			break
 		view._process(step)
-	check("wyjście: kryjówka wraca, węzeł tunelu znika", hub.visible and view.is_queued_for_deletion())
+	var drawn := func(mode: int) -> bool: return hub._vp_bg.render_target_update_mode == mode and hub._vp_fg.render_target_update_mode == mode
+	check("wyjście: kryjówka wraca, węzeł tunelu znika", hub.visible and drawn.call(SubViewport.UPDATE_ALWAYS) and view.is_queued_for_deletion())
+	view = enter.call()
+	while view._phase != RangeView.Phase.TUNNEL:
+		view._process(step)
+	hub._blind = true                                             # misja na mapę, której ta karta jeszcze nie rysowała
+	view.release()
+	while not view.is_queued_for_deletion():
+		view._process(step)
+	check("wyjście pod planszą pierwszego wczytania: świat dalej nierysowany, aż stanie cały", hub.visible and drawn.call(SubViewport.UPDATE_DISABLED))
+	hub._blind = false
 	view = enter.call()
 	view.on_shot(fp.player.weapons.cur(), [])                    # spust w trakcie najazdu: nie ma jeszcze czego rysować
 	view.before_shot()
@@ -1229,9 +1251,14 @@ func _t_leave() -> void:
 	check("podpowiedź klawiszy gaśnie po %.0f s, bo leży na tablicach" % RangeView.HINT_S, RangeView.hint_alpha(1.0) == 1.0 and RangeView.hint_alpha(RangeView.HINT_S + 1.0) == 0.0)
 	check("[E] wychodzi: zwykłe strzelanie wraca", player.fp == null and wc.range_sink == null and not wc.practice and not is_instance_valid(fp) and not player.in_range)
 	fp = _enter()
-	fp.door = Node.new()
 	await _frames(2)
-	check("drzwi stoją: gracz zostaje na strzelnicy", player.fp == fp and player.in_range)
-	fp.door.free()
-	await _frames(3)
-	check("drzwi zniknęły z mapą (drużyna ruszyła na misję): gracz sam wychodzi", player.fp == null and wc.range_sink == null and not player.in_range)
+	var own: Array = wc.loadout.duplicate()
+	var rel := int(Settings.reliability_idx)
+	Settings.reliability_idx = 1                                  # STANDARD: odrodzenie zużywa broń w rękach
+	Profile.cond.clear()
+	wc.range_take(Weapons.SOKOL6)
+	player.full_reset(true, true)
+	check("drużyna rusza na misję: strzelnica się kończy, wraca własna broń i to ona się zużywa, a nie ta z szafy (%s)" % str(Profile.cond),
+		player.fp == null and wc.range_sink == null and not player.in_range and wc.loadout == own and not own.has(Weapons.SOKOL6)
+		and Profile.cond.keys() == [String(wc.cur().key)])
+	Settings.reliability_idx = rel

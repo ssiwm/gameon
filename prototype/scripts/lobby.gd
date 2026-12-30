@@ -449,13 +449,15 @@ func _show_view(v: int) -> void:
 func _focus_view() -> void:
 	if not is_inside_tree() or not visible:
 		return
-	if view == View.JOIN and not _invited:
+	if view == View.JOIN and _invited:
+		_adv.grab_focus()
+	elif view == View.JOIN:
 		_ip.grab_focus()
 		_ip.select_all()
-	elif view == View.BRIEFING and not _go.disabled:
+	elif not _go.disabled:
 		_go.grab_focus()
-	else:                                            # pad nie zostaje bez zaznaczenia: START zablokowany (klient) albo gra już dołącza z zaproszenia
-		(_backs[view] if _backs[view].visible else _settings_btns[view]).grab_focus()
+	else:
+		(_backs[0] if _backs[0].visible else _settings_btns[0]).grab_focus()      # START zablokowany (klient): pad nie zostaje bez zaznaczenia
 
 ## Pad: B (ui_cancel bez pauzy) wraca do menu głównego. Esc otwiera ustawienia jak w menu (pause_menu.gd łapie go wcześniej).
 func _unhandled_input(event: InputEvent) -> void:
@@ -476,7 +478,7 @@ func set_back_enabled(on: bool) -> void:
 		s.visible = not on
 
 ## Wejście z menu głównego: "host" (kampania) / "night" (Nocny Dyżur) → ODPRAWA z fokusem na START; "join" → DOŁĄCZ z fokusem na polu IP.
-## `invited`: DOŁĄCZ po zaproszeniu, fokus na WSTECZ. W polu IP Enter porzuciłby zaproszenie, a pad od razu otwierał klawiaturę ekranową Steama.
+## `invited`: DOŁĄCZ po zaproszeniu, fokus na ZAAWANSOWANE. W polu IP i na WSTECZ [Enter] i [A] przerwałyby dołączanie, tu tylko rozwijają wiersz.
 func enter(which: String, invited := false) -> void:
 	_invited = invited
 	set_status("")
@@ -489,6 +491,12 @@ func enter(which: String, invited := false) -> void:
 		_show_view(View.BRIEFING)
 	_fit()
 	_focus_view.call_deferred()
+
+## Zaproszenie przyszło, gdy DOŁĄCZ już stało: fokus schodzi tylko z wiersza IP, a wpisany adres i numer lobby zostają.
+func leave_ip() -> void:
+	_invited = true
+	if _ip.has_focus() or _ip_join.has_focus():
+		_focus_view()
 
 func set_status(text: String, is_error: bool = false) -> void:
 	for s in _statuses:

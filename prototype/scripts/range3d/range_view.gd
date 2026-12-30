@@ -445,7 +445,8 @@ func _hide_hub(on: bool) -> void:
 	if _hub == null or not is_instance_valid(_hub):
 		return
 	(_hub as CanvasItem).visible = not on
-	var mode := SubViewport.UPDATE_DISABLED if on else SubViewport.UPDATE_ALWAYS
+	# drużyna ruszyła na mapę, której ta karta jeszcze nie rysowała: rysowanie włączy samo view3d.gd, gdy świat stanie (`_blind`)
+	var mode := SubViewport.UPDATE_DISABLED if on or _hub.get("_blind") == true else SubViewport.UPDATE_ALWAYS
 	for vp in [_hub.get("_vp_bg"), _hub.get("_vp_fg")]:
 		if vp != null:
 			(vp as SubViewport).render_target_update_mode = mode

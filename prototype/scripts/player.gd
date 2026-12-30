@@ -2959,6 +2959,8 @@ func _respawn_at() -> Vector2:
 
 ## Restart po wipe (wszyscy leżą): pełne zdrowie w punkcie startu. `quiet` = bez dźwięku odrodzenia (wejście do kryjówki).
 func full_reset(keep_loadout := false, quiet := false) -> void:
+	if fp != null:
+		fp.leave()                  # drużyna rusza: koniec strzelnicy, zanim odrodzenie zużyje broń w rękach (z szafy zamiast własnej)
 	_stop_revive()
 	_server_patient = null
 	_second_used = false            # „Second chance" — raz na misję

@@ -26,10 +26,9 @@ func _ready() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		if allowed:
-			window_lost = true
-			if Settings.focus_pause:
-				_leave(FOCUS)
+		window_lost = allowed
+		if Settings.focus_pause:
+			_leave(FOCUS)
 	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		window_lost = false
 		_away.erase(FOCUS)

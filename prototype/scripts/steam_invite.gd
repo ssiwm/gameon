@@ -32,7 +32,7 @@ func accept(id: int) -> void:
 	if is_inside_tree() and not get_window().has_focus():      # poza drzewem scena stoi, gdy właśnie ładuje się nowa: ta odbierze `_lobby`
 		get_window().request_attention()         # przyjęte w oknie Steama: ikona gry na pasku zadań mruga
 	if id == main.steam.current_lobby():
-		if NoiseMgr.has_network() and not main.being_checked():
+		if NoiseMgr.in_session():
 			main._toast(tr("You are already in this squad."))
 		return
 	_lobby = id
@@ -64,6 +64,9 @@ func step() -> void:
 	main.join_invite(id)
 
 func _way() -> int:
+	var peer := multiplayer.multiplayer_peer
+	if peer != null and peer.get_connection_status() == MultiplayerPeer.CONNECTION_DISCONNECTED:
+		return Way.LOADING                       # host właśnie zniknął: za chwilę nowa scena, a w tej został jego świat
 	if NoiseMgr.has_network():
 		if not menu.world_shown() or menu.away.me() == null:
 			return Way.LOADING
