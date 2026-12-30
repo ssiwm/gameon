@@ -4,7 +4,7 @@ extends Node
 ## Gra działa bez tego — jeśli wtyczki GodotSteam nie ma (albo Steam nie jest uruchomiony),
 ## przyciski Steam w lobby są wyszarzone, a ENet (host / IP) działa jak dotąd. Cała logika
 ## sieciowa gry stoi na MultiplayerPeer, więc podmieniamy tylko peera (main.gd).
-## Steam włączony dopiero po starcie gry: gra poza sesją sprawdza to co RETRY_S i łączy się sama.
+## Steam włączony dopiero po starcie gry: gra poza sesją sprawdza to co RETRY_S i łączy się sama. Gdy działa, ale odmawia, próby są coraz rzadsze.
 ##
 ## Do rozwoju i testów używamy App ID 480 („Spacewar", publiczny identyfikator testowy Valve):
 ## lobby, zaproszenia i relay działają bez opłat; testerzy muszą mieć Steama i być znajomymi
@@ -39,6 +39,9 @@ var _embedded := false
 var _init_reason := "no answer from Steam"
 var _told := ""                            ## powód już wypisany w logu
 var _retry_wait := RETRY_S
+## Nieudane próby `_retry` od startu gry, przez wszystkie sceny. Każda gubi w bibliotece Steama ok. 8 MB, a po ok. 525 proces staje (zmierzone na 4.24),
+## więc następna czeka o RETRY_S dłużej: 49 prób w godzinę zamiast 1200.
+static var _misses := 0
 var _peer: MultiplayerPeer = null
 var _mode := ""                            ## "host" | "join" | ""
 var _wait := 0.0                           ## s do uznania, że lobby się nie utworzy
@@ -109,8 +112,13 @@ func _retry(delta: float) -> void:
 	if _retry_wait > 0.0 or NoiseMgr.has_network():
 		return
 	_retry_wait = RETRY_S
-	if bool(_steam.call("isSteamRunning")) and init_steam():
+	if not bool(_steam.call("isSteamRunning")):
+		return
+	if init_steam():
 		_check_launch_args()
+	else:
+		_misses += 1
+		_retry_wait = RETRY_S * _misses
 
 func _process(delta: float) -> void:
 	if not _inited:

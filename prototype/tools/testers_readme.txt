@@ -36,7 +36,9 @@ Są dwa sposoby połączenia:
 
 A) Przez Steam (przez internet, bez ustawiania routera)
    - Każdy włącza Steama i loguje się, najlepiej przed uruchomieniem gry. Pusta kropka „○ STEAM" w ramce
-     „Łączność drużyny" znaczy, że Steam nie działa. Włącz go, a gra połączy się sama i pokaże „● STEAM".
+     „Łączność drużyny" znaczy, że gra nie jest połączona ze Steamem. Włącz go i zaloguj się, a gra połączy się
+     sama, zwykle w kilka sekund, i pokaże „● STEAM". Nie uruchamiaj gry jako administrator: Steam jej wtedy
+     nie obsłuży.
    - Wszyscy gracze są znajomymi hosta na Steamie.
    - Host: w odprawie „Dostęp" ustawia na ZNAJOMI (STEAM) i klika START. W grze naciska F2 (zaproszenie
      znajomych). Jeśli okno Steama się nie otworzy, ID lobby jest już w schowku — wyślij je pozostałym.

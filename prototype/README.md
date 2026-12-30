@@ -218,7 +218,7 @@ Karta **NOCNY DYŻUR** w menu głównym otwiera odprawę dyżuru (od 1.7.825; wc
 
 ## Steam (opcjonalnie): lobby, zaproszenia, relay
 
-Gra łączy się przez ENet (IP) jak dotąd, a **Steam** jest dodatkowym transportem — bez konfiguracji routera, z zaproszeniami od znajomych i relayem Valve (graczom z różnych krajów nie trzeba otwierać portów). Kod: `scripts/steam_net.gd`. Wtyczka **GodotSteam 4.24 (GDExtension, Godot 4.4+)** leży w `addons/godotsteam/` (tylko Linux x64 + Windows x64) i zawiera już `SteamMultiplayerPeer` — **nie dodawaj** osobnego addonu steam-multiplayer-peer, bo klasy się dublują. Bez Steama wiersz DOSTĘP w odprawie zostaje na TYLKO JA / LAN (zablokowany, z podpisem), a ID lobby w DOŁĄCZ jest wyłączone; reszta gry działa normalnie. Steama można włączyć po starcie gry: dopóki nie trwa sesja, gra sprawdza to co 3 s i łączy się sama. Gdy w paczce brakuje bibliotek Steama, DOŁĄCZ mówi o tym osobno.
+Gra łączy się przez ENet (IP) jak dotąd, a **Steam** jest dodatkowym transportem — bez konfiguracji routera, z zaproszeniami od znajomych i relayem Valve (graczom z różnych krajów nie trzeba otwierać portów). Kod: `scripts/steam_net.gd`. Wtyczka **GodotSteam 4.24 (GDExtension, Godot 4.4+)** leży w `addons/godotsteam/` (tylko Linux x64 + Windows x64) i zawiera już `SteamMultiplayerPeer` — **nie dodawaj** osobnego addonu steam-multiplayer-peer, bo klasy się dublują. Bez Steama wiersz DOSTĘP w odprawie zostaje na TYLKO JA / LAN (zablokowany, z podpisem), a ID lobby w DOŁĄCZ jest wyłączone; reszta gry działa normalnie. Steama można włączyć po starcie gry: dopóki nie trwa sesja, gra sprawdza to co 3 s i łączy się sama. Gdy Steam działa, ale odmawia (nikt się nie zalogował, gra uruchomiona jako administrator), pyta coraz rzadziej. Gdy w paczce brakuje bibliotek Steama, DOŁĄCZ mówi o tym osobno.
 
 Instalacja (raz):
 1. Wtyczka jest już w repo. Aktualizacja: gałąź `gdextension-plugin` na codeberg.org/godotsteam/godotsteam (GitHub jest zarchiwizowany), skopiuj `addons/godotsteam/`.
@@ -235,7 +235,7 @@ prototype/tools/export_build.sh Windows --both     # -> build/windows/ i build/w
 prototype/tools/package_build.sh Windows --both    # -> build/dead-air-87_<wersja>+<commit>_windows.zip i …_windows-debug.zip
 ```
 
-Presety są w `export_presets.cfg` (szablony eksportu 4.7.2 muszą być zainstalowane). ZIP ma cały folder gry (`.pck`, biblioteki, `steam_appid.txt`) i instrukcję dla testera (`tools/testers_readme.txt` → `CZYTAJ.txt`). Testerzy dostają zwykłą paczkę; po co druga, mówi „Paczka debug” niżej. Każdy tester: Steam uruchomiony i zalogowany, wszyscy muszą być **znajomymi na Steamie** z hostem. Host: GRAJ → odprawa z DOSTĘPEM ZNAJOMI (STEAM) → START, potem F2 albo wysłanie ID lobby; reszta: „Dołącz do gry” albo DOŁĄCZ → ZAAWANSOWANE → ID + STEAM JOIN. W Steamie tester widnieje jako grający w „Spacewar”.
+Presety są w `export_presets.cfg` (szablony eksportu 4.7.2 muszą być zainstalowane). ZIP ma cały folder gry (`.pck`, biblioteki, `steam_appid.txt`), instrukcję dla testera (`tools/testers_readme.txt` → `CZYTAJ.txt`) i `LICENCJE.txt` z autorami i licencjami. Testerzy dostają zwykłą paczkę; po co druga, mówi „Paczka debug” niżej. Każdy tester: Steam uruchomiony i zalogowany, wszyscy muszą być **znajomymi na Steamie** z hostem. Host: GRAJ → odprawa z DOSTĘPEM ZNAJOMI (STEAM) → START, potem F2 albo wysłanie ID lobby; reszta: „Dołącz do gry” albo DOŁĄCZ → ZAAWANSOWANE → ID + STEAM JOIN. W Steamie tester widnieje jako grający w „Spacewar”.
 
 ## Dziennik sesji (playtesty)
 

@@ -93,8 +93,7 @@ func _ready() -> void:
 	steam = STEAM_NET.new()
 	steam.name = "SteamNet"
 	add_child(steam)
-	_lobby.set_steam_available(steam.is_online(), STEAM_NET.is_available())
-	steam.came_online.connect(_lobby.set_steam_available.bind(true))
+	_show_steam(_lobby)
 	_lobby.steam_host_requested.connect(steam.host)
 	_lobby.steam_join_requested.connect(steam.join)
 	steam.hosting.connect(_on_steam_hosting)
@@ -698,6 +697,11 @@ func _handle_cmdline() -> void:
 		await get_tree().create_timer(autoquit).timeout
 		Audio.quit_game()
 
+## Stan Steama w lobby i w menu głównym: teraz i wtedy, gdy Steam połączy się później.
+func _show_steam(screen: Control) -> void:
+	screen.set_steam_available(steam.is_online(), STEAM_NET.is_available())
+	steam.came_online.connect(screen.set_steam_available.bind(true))
+
 ## Menu główne przed lobby (PLAY → lobby z BACK, SETTINGS → ustawienia z menu pauzy). Pomijane przy starcie z linii poleceń
 ## (--host / --join / --steam-*) i w trybie headless — wtedy lobby jest pierwszym ekranem jak dotąd.
 func _setup_main_menu(pause_menu: Control) -> void:
@@ -711,8 +715,7 @@ func _setup_main_menu(pause_menu: Control) -> void:
 	$UI.move_child(menu, _lobby.get_index() + 1)
 	_lobby.visible = false
 	_lobby.set_back_enabled(true)
-	menu.set_steam_available(steam.is_online())
-	steam.came_online.connect(menu.set_steam_available.bind(true))
+	_show_steam(menu)
 	menu.play_requested.connect(func() -> void:
 		menu.visible = false
 		_lobby.visible = true

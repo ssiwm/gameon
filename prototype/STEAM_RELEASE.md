@@ -153,11 +153,9 @@ cp prototype/addons/godotsteam/win64/*.dll build/windows/
 cp prototype/addons/godotsteam/linux64/*.so build/linux/
 ```
 
-- **Windows wymaga też** zainstalowanego **Visual C++ 2015–2022 x64 Redistributable** — gra
-  sprawdza to i pokazuje jasny komunikat, jeśli brakuje (`steam_net.gd:48`). Valve zwykle dba
-  o ten runtime, ale przy własnym zipie/instalatorze dołóż go.
-- Sprawdź logikę braku Steama: bez klienta/pluginu gra ma działać dalej na ENet (przyciski
-  Steam w lobby wyszarzone) — wrapper to już obsługuje (`SteamNet.is_available()`).
+- Visual C++ Redistributable nie jest potrzebny: wtyczka i `steam_api64.dll` go nie używają.
+- Sprawdź logikę braku Steama: bez klienta albo wtyczki gra ma działać dalej na ENet, a DOSTĘP
+  i ID lobby w lobby są zablokowane (`SteamNet.is_online()`; brak samych plików: `is_available()`).
 
 ## Faza 5 — SteamPipe: wysyłka builda do Steam
 

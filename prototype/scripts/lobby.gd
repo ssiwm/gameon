@@ -37,8 +37,9 @@ const SAFE_ROOM_HINT := "Safe room: start in the hideout — swap guns, read the
 const NIGHT_HINT := "Night Shift: five missions in a row, each harder, with random modifiers. A squad wipe ends the run."
 const STEAM_INVITE_HINT := "Friends join through a Steam invite: press {steam_invite} once you are in the game."
 const LAN_HINT := "Friends on your network join with your IP address (JOIN → JOIN BY IP)."
-## Bez Steama: stan w DOŁĄCZ i podpis pod DOSTĘP — gdy Steam jest wyłączony i gdy paczce gry brakuje jego plików.
-const STEAM_OFF := ["○ STEAM NOT RUNNING — start Steam and log in; the game will connect by itself.", "Steam is not running — friends can join over LAN only."]
+## Bez Steama: stan w DOŁĄCZ i podpis pod DOSTĘP — gdy Steam jest wyłączony, niezalogowany albo odmawia, i gdy paczce gry brakuje jego plików.
+const STEAM_OFF := ["○ STEAM NOT CONNECTED — start Steam and log in; the game will connect by itself. Do not run the game as administrator.",
+	"Steam is not connected — friends can join over LAN only."]
 const STEAM_NO_FILES := ["○ STEAM FILES MISSING — unpack the ZIP again and check your antivirus quarantine.", "Steam files are missing — friends can join over LAN only."]
 
 ## Wybrany tryb startu hosta (main.gd czyta przy hostowaniu): kampania, kryjówka albo Nocny Dyżur.
