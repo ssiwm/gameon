@@ -112,10 +112,10 @@ grep -a -q "\[LEAVE-TEST\] PASS" "$LOG/leave.log" && ok "po wyjściu scena od no
 
 echo "== śmierć całej drużyny =="
 # klient wstaje w swojej grze, więc na początku nowej próby u hosta jeszcze leży: to nie jest nowy upadek ani podniesienie (mission.gd _reset_downs)
-godot --headless --path . -- --host --nobot --mission=z1_m2 --port=8984 --wipetest=16 --autoquit=24 >"$LOG/wipe_host.log" 2>&1 &
+godot --headless --path . -- --host --nobot --mission=z1_m2 --port=8984 --wipetest=16 --autoquit=28 >"$LOG/wipe_host.log" 2>&1 &
 HOST=$!
 sleep 4
-godot --headless --path . -- --join=127.0.0.1 --port=8984 --autoquit=18 >"$LOG/wipe_client.log" 2>&1
+godot --headless --path . -- --join=127.0.0.1 --port=8984 --autoquit=22 >"$LOG/wipe_client.log" 2>&1
 wait $HOST
 grep -a -q "\[TEST\] restart po wipe: PASS (upadki 2 → 2, podniesienia 0)" "$LOG/wipe_host.log" \
 	&& ok "nowa próba: dwa upadki, żadnego dodatkowego" || fail "upadki po śmierci drużyny: $(grep -a "restart po wipe" "$LOG/wipe_host.log")"

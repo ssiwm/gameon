@@ -239,21 +239,27 @@ func _record_checks() -> void:
 func _down_checks() -> void:
 	var m: Node = main.mission
 	var p: Node = main.get_node("Players").get_node("1")
+	var first: int = p._down_seq
 	for restart: Callable in [m.on_restart.bind(false), m.on_checkpoint, m.on_restart.bind(true)]:
-		var seen := []
-		p.dead = true
-		m._track_downs()
-		var fell: int = m.downs
-		restart.call()
-		var base: int = m.downs                          # nowa misja zeruje licznik, nowa próba zostawia go
-		for dead: bool in [true, true, false, false, true, false]:
-			p.dead = dead
+		for case: Array in [
+				["liczy się dopiero upadek i wstanie po pierwszym wstaniu", [[true, 0], [true, 0], [false, 0], [false, 0], [true, 1], [false, 1]], [0, 0, 0, 0, 1, 1], [0, 0, 0, 0, 0, 1]],
+				["nowy numer upadku liczy się, choć wstania nie było widać", [[true, 0], [true, 1], [true, 1], [false, 1]], [0, 1, 1, 1], [0, 0, 0, 1]]]:
+			var seen := []
+			p.dead = true
 			m._track_downs()
-			seen.append([m.downs - base, int(m._stat(p)["revived"])])
-		check("po restarcie (%s) liczy się dopiero upadek i wstanie po pierwszym wstaniu: %s" % [restart.get_method(), seen],
-			fell == 1 and seen.map(func(s: Array) -> int: return s[0]) == [0, 0, 0, 0, 1, 1]
-			and seen.map(func(s: Array) -> int: return s[1] - seen[0][1]) == [0, 0, 0, 0, 0, 1])
-		m.on_restart(true)
+			var fell: int = m.downs
+			restart.call()
+			var base: int = m.downs                          # nowa misja zeruje licznik, nowa próba zostawia go
+			for step: Array in case[1]:                      # [leży, numer upadku]
+				p.dead = step[0]
+				p._down_seq = first + step[1]
+				m._track_downs()
+				seen.append([m.downs - base, int(m._stat(p)["revived"])])
+			check("po restarcie (%s) %s: %s" % [restart.get_method(), case[0], seen],
+				fell == 1 and seen.map(func(s: Array) -> int: return s[0]) == case[2]
+				and seen.map(func(s: Array) -> int: return s[1] - seen[0][1]) == case[3])
+			p._down_seq = first
+			m.on_restart(true)
 
 # ---------------------------------------------------------------- 2. na żywo
 

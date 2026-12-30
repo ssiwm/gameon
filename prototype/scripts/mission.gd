@@ -103,7 +103,7 @@ var shift_record := false     ## seria właśnie pobiła lokalny rekord
 var _sync_t := 0.0
 var _exit_fx: Node2D
 var _was_dead := {}          # nazwa gracza -> bool (liczenie upadków, serwer)
-var _rising := {}            # nazwa gracza -> true: po restarcie próby jeszcze leży u serwera (_reset_downs)
+var _rising := {}            # nazwa gracza -> numer upadku (player.gd _down_seq), z którego po restarcie próby jeszcze u serwera nie wstał (_reset_downs)
 var _down_at := {}           # nazwa gracza -> [czas misji, pozycja] w chwili upadku (dziennik sesji)
 var _logged_phase := -1      # ostatnia faza zapisana w dzienniku sesji
 var _hub_at := -1             ## początek przygotowań drużyny, do pomiarów warsztatu
@@ -704,19 +704,20 @@ func _record_result() -> void:
 	RunLog.add(id, title, elapsed, downs, attempts, stealth, Scrap.last_gain)
 
 ## Nowa próba liczy upadki od zera. Klienta stawia na nogi jego własna gra (player.request_full_reset), więc u serwera leży on jeszcze przez czas
-## drogi sieciowej w obie strony. To nie jest nowy upadek ani podniesienie: liczy się dopiero to, co zdarzy się po wstaniu.
+## drogi sieciowej w obie strony. To nie jest nowy upadek ani podniesienie: liczy się dopiero to, co zdarzy się po wstaniu. Nowy numer upadku znaczy,
+## że wstał i padł znowu, zanim dotarła choć jedna paczka ze wstaniem.
 func _reset_downs() -> void:
 	_was_dead.clear()
 	_rising.clear()
 	for p in get_tree().get_nodes_in_group("players"):
 		if p.dead:
-			_rising[p.name] = true
+			_rising[p.name] = int(p._down_seq)
 
 ## Upadki ludzi (statystyka). Liczone na serwerze z replikowanego `dead`; „revived” = wstał po upadku.
 func _track_downs() -> void:
 	for p in get_tree().get_nodes_in_group("players"):
 		if _rising.has(p.name):
-			if p.dead:
+			if p.dead and int(p._down_seq) == int(_rising[p.name]):
 				continue
 			_rising.erase(p.name)
 		var was: bool = _was_dead.get(p.name, false)

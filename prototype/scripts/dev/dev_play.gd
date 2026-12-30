@@ -66,11 +66,13 @@ func _wipe_test(delay: float) -> void:
 	NoiseMgr.add_noise(50.0, Vector2(400, 200))
 	for c in main._players.get_children():
 		c.deliver_hit(99, c.global_position, "test")
-	await get_tree().create_timer(0.5).timeout
+	await _until(func() -> bool: return main.wipe_left > 0.0)          # klient pada w swojej grze, host widzi to po drodze sieciowej w obie strony
 	print("[TEST] wipe: all_down=%s wipe_left=%.1f trzosek1_alive=%s noise=%.0f" % [
 		str(main._all_down()), main.wipe_left, str(victim.alive if victim else null), NoiseMgr.level])
 	var fell: int = main.mission.downs
-	await get_tree().create_timer(MAIN.WIPE_DELAY + 0.5).timeout
+	await _until(func() -> bool: return main.wipe_left <= 0.0, MAIN.WIPE_DELAY + 1.0)
+	await _until(func() -> bool: return main._players.get_children().all(func(c: Node) -> bool: return not c.dead))
+	await get_tree().create_timer(0.3).timeout
 	var states := []
 	for c in main._players.get_children():
 		states.append("%s hp=%d dead=%s" % [c.name, c.hp, str(c.dead)])
@@ -83,6 +85,13 @@ func _wipe_test(delay: float) -> void:
 		raised += int(st["revived"])
 	print("[TEST] restart po wipe: %s (upadki %d → %d, podniesienia %d)" % ["PASS" if main.mission.downs == fell and raised == 0 else "FAIL",
 		fell, main.mission.downs, raised])
+
+## Czeka na warunek najwyżej `seconds`; gdy się nie spełni, wynik testu pokaże stan z tej chwili.
+func _until(what: Callable, seconds := 3.0) -> void:
+	for i in int(seconds / 0.05):
+		if what.call():
+			return
+		await get_tree().create_timer(0.05).timeout
 
 ## Test pętli misji: niszczy gniazda, sprawdza otwarcie ekstrakcji i bonus Q,
 ## przenosi ludzi (tylko hosta — jego autorytet) do flary, czeka na sukces,
