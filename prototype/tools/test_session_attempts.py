@@ -1,7 +1,7 @@
-"""Które próby liczą raporty z dziennika sesji i ilu ludzi w nich grało (session_dirs.py, fun_report.py, session_progress.py, session_perf.py):
-pierwsza misja sesji zaczyna się od samego hosta, a koledzy dołączają w trakcie; próba bez końca i za krótka jest wypisana, a nie pominięta bez słowa;
-przegrana liczy się zawsze; liczniki graczy rosną przez kolejne próby misji i nie dodają się drugi raz; każdy host ma własny poziom i bank;
-znacznik pracy gry, której nikt nie włączył ponownie, jest w „Awariach i błędach”."""
+"""Które próby liczą raporty z dziennika sesji i ilu ludzi w nich grało (session_dirs.py, fun_report.py, session_progress.py, leech_report.py,
+session_perf.py): pierwsza misja sesji zaczyna się od samego hosta, a koledzy dołączają w trakcie; próba bez końca i za krótka jest wypisana, a nie
+pominięta bez słowa; przegrana liczy się zawsze; liczniki graczy i zegar misji rosną przez kolejne próby i nie dodają się drugi raz; każdy host ma własny
+poziom i bank, także gdy jego dzienniki leżą w kilku folderach; znacznik pracy gry, której nikt nie włączył ponownie, jest w „Awariach i błędach”."""
 import contextlib
 import io
 import json
@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 import fun_report
+import leech_report
 import session_dirs
 import session_perf
 import session_progress
@@ -38,16 +39,16 @@ def attempt(result="success", time=300.0, crews=((100, 1, 1),), nr=1, start=(), 
 
 
 def run(tool, files, *flags):
-    """(tekst, dane) raportu z tych plików; `files`: ścieżka → wiersze."""
+    """(tekst, dane) raportu z tych plików; `files`: ścieżka → wiersze albo gotowa treść."""
     with tempfile.TemporaryDirectory() as tmp:
         for name, rows in files.items():
             path = os.path.join(tmp, *name.split("/"))
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
-                f.write("\n".join(json.dumps(r) for r in rows) + "\n")
+                f.write(rows if isinstance(rows, str) else "\n".join(json.dumps(r) for r in rows) + "\n")
         data, out = os.path.join(tmp, "raport.json"), io.StringIO()
         with contextlib.redirect_stdout(out):
-            tool.main(["--dir", tmp, *flags, *(() if tool is session_perf else ("--json", data))])
+            tool.main(["--dir", tmp, *flags, *(("--json", data) if tool in (fun_report, session_progress) else ())])
         rep = {}
         if os.path.exists(data):
             with open(data, encoding="utf-8") as f:
@@ -68,6 +69,10 @@ class Crew(unittest.TestCase):
     def test_visitor(self):
         """Kolega zajrzał na pół minuty do długiej misji: to dalej gra solo."""
         self.assertEqual(session_dirs.crew(self.START, pos(((60, 1, 1), (10, 2, 1), (60, 1, 1)))), (1, 1))
+
+    def test_two_minutes(self):
+        """W długiej misji kolega nie musi grać połowy czasu, wystarczą 2 minuty."""
+        self.assertEqual(session_dirs.crew(self.START, pos(((100, 1, 1), (45, 2, 0)))), (2, 0))
 
     def test_short(self):
         """W próbie krótszej niż 4 minuty wystarczy połowa: dwie minuty razem nie miałyby się gdzie zmieścić."""
@@ -108,19 +113,56 @@ class FunReport(unittest.TestCase):
         text, rep = run(fun_report, {"2027-01-10_18-00-00.jsonl": journal(
             attempt("wipe", 200.0, players=lures(2)), attempt(nr=2, players=lures(3)), attempt(players=lures(4)))})
         self.assertEqual(rep["after"]["rewards"]["players"]["lures"], 7, text)
+        with_friend = lambda n, nr: attempt("wipe", crews=((100, 2, 0),), nr=nr, players=lures(n))
+        rows = journal(with_friend(2, 1), attempt("wipe", nr=2, players=lures(3)), with_friend(5, 3))       # w drugiej próbie host grał sam
+        self.assertEqual(run(fun_report, {"2027-01-10_18-00-00.jsonl": rows}, "--min-humans", "2")[1]["after"]["rewards"]["players"]["lures"], 4)
+
+
+class LeechReport(unittest.TestCase):
+    def test_joined_later(self):
+        text, _ = run(leech_report, {"2027-01-10_18-00-00.jsonl": journal(attempt(crews=((5, 1, 1), (60, 3, 0)), start={"map": "z1_b1"}))})
+        self.assertIn("ludzie 3 boty 0", text)
 
 
 class Progress(unittest.TestCase):
+    @staticmethod
+    def host(char, *tries):
+        """Dziennik hosta z tą postacią; `tries`: (poziom na starcie, złom w banku, reszta pól próby)."""
+        return journal(*(attempt(**dict(more, start={"equipment": [{"who": 1, "level": level}], "workshop": {"bank": bank, "samples": 0}, **more.get("start", {})}))
+                         for level, bank, more in tries), system=dict(SYSTEM, char=char))
+
     def test_hosts(self):
         """Trzy osoby hostowały na zmianę: poziomy i złom każdej z jej własnego zapisu; poziom sprzed pierwszego dziennika nie ma minuty."""
-        def host(char, first, last, bank):
-            at = lambda lv, scrap: attempt(start={"equipment": [{"who": 1, "level": lv}], "workshop": {"bank": scrap, "samples": 0}})
-            return journal(at(first, 0), at(last, bank), system=dict(SYSTEM, char=char))
-        text, rep = run(session_progress, {"P1/2027-01-10_18-00-00.jsonl": host("aa", 1, 3, 70), "P2/2027-01-11_18-00-00.jsonl": host("bb", 1, 2, 20),
-                                           "P3/2027-01-12_18-00-00.jsonl": host("cc", 6, 7, 500)})
+        text, rep = run(session_progress, {"P1/2027-01-10_18-00-00.jsonl": self.host("aa", (1, 0, {}), (3, 70, {})),
+                                           "P2/2027-01-11_18-00-00.jsonl": self.host("bb", (1, 0, {}), (2, 20, {})),
+                                           "P3/2027-01-12_18-00-00.jsonl": self.host("cc", (6, 0, {}), (7, 500, {}))})
         self.assertEqual({k: (v["minutes_to_level"], v["bank_first_last"]) for k, v in rep["hosts"].items()},
                          {"P1": ({"2": 5.0, "3": 5.0}, [0, 70]), "P2": ({"2": 5.0}, [0, 20]), "P3": ({"7": 5.0}, [0, 500])}, text)
-        self.assertNotIn("L6", text)
+        self.assertIn("{7: 5.0} (licząc od L6,", text)
+        self.assertNotIn("L6 (ostatnie", text)
+
+    def test_host_in_folders(self):
+        """Ta sama osoba w folderach dwóch sesji to jeden host; dzienniki bez postaci dzieli folder."""
+        for char, rows in (("aa", {"sesja1/P1": {"2": 5.0, "3": 10.0}}), ("", {"sesja1/P1": {"2": 5.0}, "sesja2/P1": {}})):
+            files = {"sesja1/P1/2027-01-10_18-00-00.jsonl": self.host(char, (1, 0, {}), (2, 5, {})), "sesja2/P1/2027-01-12_18-00-00.jsonl": self.host(char, (3, 9, {}))}
+            self.assertEqual({k: v["minutes_to_level"] for k, v in run(session_progress, files)[1]["hosts"].items()}, rows)
+
+    def test_checkpoint_clock(self):
+        """Powrót do punktu kontrolnego bossa nie zeruje zegara misji: 10 minut do śmierci i 2 minuty po niej to 12 minut, nie 22."""
+        back = {"result": "wipe", "time": 720.0, "nr": 2, "start": {"checkpoint": "boss"}}
+        text, rep = run(session_progress, {"2027-01-10_18-00-00.jsonl": self.host("aa", (1, 0, {"result": "wipe", "time": 600.0}), (1, 0, back), (2, 0, {}))})
+        self.assertEqual([v["minutes_to_level"] for v in rep["hosts"].values()], [{"2": 12.0}], text)
+
+    def test_last_unlock(self):
+        """„L6 po N min” tylko u hosta, którego dzienniki zaczynają się na L1: u innych nie wiadomo, ile grał wcześniej."""
+        for first, warned in ((1, True), (5, False)):
+            text, _ = run(session_progress, {"2027-01-10_18-00-00.jsonl": self.host("aa", (first, 0, {}), (6, 0, {}))})
+            self.assertEqual("L6 (ostatnie odblokowanie) po 5 min" in text, warned, text)
+
+    def test_min_humans(self):
+        files = {"2027-01-10_18-00-00.jsonl": journal(attempt(crews=((5, 1, 1), (100, 2, 0))), attempt())}
+        text, rep = run(session_progress, files, "--min-humans", "2")
+        self.assertEqual((rep["maps"]["z1_m1"]["attempts"], list(rep["maps"]["z1_m1"]["bot_split"])), (1, ["bez bota"]), text)
 
     def test_skipped(self):
         text, _ = run(session_progress, {"P1/2027-01-10_18-00-00.jsonl": journal(attempt(), attempt(None)),
@@ -152,10 +194,18 @@ class LeftMarks(unittest.TestCase):
         self.assertEqual(self.marks(mark=[*self.MARK, dict(self.MARK[-1], done=True)]), [])
 
     def test_copied_twice(self):
-        """Folder skopiowany przed ponownym włączeniem gry i po nim: awarię opisuje już `crash_prev`."""
+        """Folder skopiowany przed ponownym włączeniem gry i po nim, także do folderu następnej sesji: awarię opisuje już `crash_prev`."""
         crash = {"t": 0.0, "ev": "crash_prev", "how": "cut", "up": 60, **self.MARK[-1]}
-        rows = self.marks(extra={"P2/sessions/2027-01-10_19-00-00.jsonl": [SYSTEM, crash]})
-        self.assertEqual([x.split()[0] for x in rows], ["awaria"])
+        for folder in ("P2/sessions", "sesja2/P2"):
+            rows = self.marks(extra={folder + "/2027-01-10_19-00-00.jsonl": [SYSTEM, crash]})
+            self.assertEqual([x.split()[0] for x in rows], ["awaria"])
+
+    def test_damaged(self):
+        """Zanik prądu zostawia pusty znacznik: filtry go nie chowają, a awaria innej osoby bez opisu to nie ta sama awaria."""
+        lost = {"t": 0.0, "ev": "crash_prev", "how": "cut", "build": "", "start": "", "map": "", "phase": "", "log": ""}
+        for mark in ('{"build": "1.7', "0\n", "\0" * 300):
+            rows = self.marks("--since", "2027-01-10", "--build", "1.7", mark=mark, extra={"P3/2027-01-10_19-00-00.jsonl": [SYSTEM, lost]})
+            self.assertEqual(sorted(x.split()[0] for x in rows), ["awaria", "awaria?"])
 
 
 if __name__ == "__main__":

@@ -29,8 +29,8 @@ Od 1.7.869 `hub_station.cue` (STATION_UX_PLAN.md S2): `station_cue` — otwarcia
 Pola XP / poziomu / perków (`xp`, `level`, `perks` w `mission_start.equipment`, wiersz `xp`, `players[id].kinds` i `xp_kills`)
 oraz `hub_buy` są w dzienniku od 1.7.391 — starsze pliki dają tylko część raportu (wyniki, czasy, złom od 1.7.347).
 
-Minuty do poziomu, złom w banku i próbki należą do zapisu hosta, więc w katalogu z kilkoma sesjami każdy host ma własny wiersz. Ilu ludzi i botów grało
-w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
+Minuty do poziomu, złom w banku i próbki należą do zapisu hosta, więc w katalogu z kilkoma sesjami każdy host ma własny wiersz (poznaje się go po
+postaci, nie po folderze). Ilu ludzi i botów grało w próbie, mówią próbki `pos` (session_dirs.py `crew`). Na końcu są niepoliczone próby bez końca i pominięte dzienniki z paczki debug.
 
 Użycie (z prototype/): python tools/session_progress.py [--dir KATALOG] [--build 1.7.39] [--since 2026-10-27] [--difficulty NORMAL]
                                                       [--min-humans 2] [--json PLIK]
@@ -88,6 +88,7 @@ def load(args):
         cur = None
         attempts, buys, hints, hub = [], [], [], []
         last_success = None
+        clock = 0.0                                       # `time` poprzedniej próby
         for line in open(path, encoding="utf-8", errors="replace"):
             try:
                 e = json.loads(line)
@@ -103,6 +104,9 @@ def load(args):
                 cur = {"start": e, "end": None, "xp": [], "wreck": [], "wakes": [], "dig": [], "pos": []}
             elif ev == "mission_end" and cur is not None:
                 cur["end"] = e
+                before, clock = clock, float(e.get("time", 0))
+                # zegar misji biegnie dalej po powrocie do punktu kontrolnego bossa (mission.gd on_checkpoint), więc `time` zawiera też poprzednie próby
+                cur["minutes"] = (clock - (before if cur["start"].get("checkpoint") else 0.0)) / 60.0
                 attempts.append(cur)
                 last_success = cur if e.get("result") == "success" else None
                 cur = None
@@ -150,15 +154,19 @@ def keep(a, args):
 
 
 def host_rows(sessions):
-    """Minuty misji do kolejnych poziomów, złom w banku i próbki osobno dla każdego hosta, czyli folderu osoby i jej postaci: to liczby z jego zapisu."""
-    hosts = defaultdict(list)
+    """Minuty misji do kolejnych poziomów, złom w banku i próbki osobno dla każdego hosta: to liczby z jego zapisu. Host to postać, bo jej dzienniki leżą
+    czasem w folderach kilku sesji albo w katalogu i rozpakowanym ZIP-ie naraz. Starsze dzienniki, bez postaci, dzieli folder osoby."""
+    hosts, places = defaultdict(list), {}
     for s in sessions:
-        hosts[s["host"]].extend(s["attempts"])
-    folders = Counter(folder for folder, _ in hosts)
+        key = s["host"][1] or s["host"]
+        hosts[key].extend(s["attempts"])
+        places.setdefault(key, s["host"])
+    folders = Counter(folder for folder, _ in places.values())
     rows = {}
-    for (folder, char), attempts in hosts.items():
+    for key, attempts in hosts.items():
         if not attempts:
             continue
+        folder, char = places[key]
         minutes, reached, had = 0.0, {}, 0
         for a in attempts:                                 # wszystkie próby, także przegrane
             for e in a["start"].get("equipment", []):
@@ -166,12 +174,12 @@ def host_rows(sessions):
                     had = had or int(e["level"])           # tyle miał już na początku dzienników: nie wiadomo, po ilu minutach
                     for n in range(had + 1, int(e["level"]) + 1):
                         reached.setdefault(n, round(minutes, 1))
-            minutes += float(a["end"].get("time", 0)) / 60.0
+            minutes += a["minutes"]
         shops = [a["start"]["workshop"] for a in attempts if a["start"].get("mode") == "campaign" and "workshop" in a["start"]]
         bank = [int(w["bank"]) for w in shops]
         samples = [int(w.get("samples", 0)) for w in shops]
         name = " ".join(x for x in (folder, "postać %s" % (char or "?") if folders[folder] > 1 else "") if x) or "(ten komputer)"
-        rows[name] = {"minutes_to_level": reached, "bank_first_last": [bank[0], bank[-1]] if bank else None, "bank_max": max(bank) if bank else None,
+        rows[name] = {"first_level": had, "minutes_to_level": reached, "bank_first_last": [bank[0], bank[-1]] if bank else None, "bank_max": max(bank) if bank else None,
                       "samples_last": samples[-1] if samples else None, "samples_max": max(samples) if samples else None}
     return rows
 
@@ -630,7 +638,7 @@ def warnings(rep):
     w = (m.get("z1_m3") or {}).get("wipes_per_success")
     if w and w > 3:
         out.append("1.3: %.1f wipe'ów na sukces" % w)
-    six = [h["minutes_to_level"][6] for h in rep["hosts"].values() if 6 in h["minutes_to_level"]]
+    six = [h["minutes_to_level"][6] for h in rep["hosts"].values() if h["first_level"] == 1 and 6 in h["minutes_to_level"]]
     if six and min(six) < 60:
         out.append("L6 (ostatnie odblokowanie) po %.0f min misji — §2.3, P2.2" % min(six))
     pr = rep["profile"]["perk_rate_l2"]
@@ -679,8 +687,9 @@ def print_report(rep):
     print("\n== Profil: poziomy na starcie prób %s" % p["level_at_start"])
     print("   perk przy L ≥ 2: %s;  dwa perki przy L ≥ 4: %s" % (p["perk_rate_l2"], p["two_perks_rate_l4"]))
     for name, r in rep["hosts"].items():
-        print("   host %s: minuty misji do poziomu %s;  złom w banku na starcie pierwszej i ostatniej próby %s, najwyżej %s;  próbki na starcie ostatniej %s, najwyżej %s" % (
-            name, r["minutes_to_level"], r["bank_first_last"], r["bank_max"], r["samples_last"], r["samples_max"]))
+        since = " (licząc od L%d, na którym zaczynają się dzienniki)" % r["first_level"] if r["first_level"] > 1 else ""
+        print("   host %s: minuty misji do poziomu %s%s;  złom w banku na starcie pierwszej i ostatniej próby %s, najwyżej %s;  próbki na starcie ostatniej %s, najwyżej %s" % (
+            name, r["minutes_to_level"], since, r["bank_first_last"], r["bank_max"], r["samples_last"], r["samples_max"]))
     h = rep["hub"]
     print("\n== Kryjówka: %d wizyt, mediana %s s; operacje %d (udane %d), odrzucone za brak złomu %s" % (h["visits"], h["hub_seconds_median"], h["operations"], h["ok"], h["poor_rate"]))
     print("   wydany złom wg rodzaju: %s" % h["spent_by_kind"])

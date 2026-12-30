@@ -172,18 +172,21 @@ def print_freezes(watch, known, causes=False):
 
 def left_marks(args, crashes):
     """Znaczniki pracy gry, których żadne następne uruchomienie nie zamieniło na `crash_prev`: (nazwa z osobą, ostatni stan)."""
-    known = {(r["journal"].rpartition("/")[0], r.get("start")) for r in crashes}      # folder osoby skopiowany drugi raz, już po ponownym starcie
+    known = {(r.get("log") or "", r.get("start")) for r in crashes}      # ta sama awaria z folderu skopiowanego drugi raz, już po ponownym starcie
     marks = []
     for path in session_dirs.files(args.dir, "run_*.json"):
         name, state = session_dirs.label(path, args.dir), {}
         with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
                 try:
-                    state = json.loads(line)
+                    row = json.loads(line)
                 except ValueError:
                     continue
-        start = state.get("start", "")
-        if not state.get("done") and (name.rpartition("/")[0], start) not in known and start[:10] >= args.since and state.get("build", "?").startswith(args.build):
+                state = row if isinstance(row, dict) else state
+        start, build = state.get("start", ""), state.get("build", "")           # po zaniku prądu znacznik bywa pusty, a awaria i tak była
+        if state.get("done") or (start and (state.get("log", ""), start) in known):
+            continue
+        if (not start or start[:10] >= args.since) and (not build or build.startswith(args.build)):
             marks.append((name, state))
     return marks
 
