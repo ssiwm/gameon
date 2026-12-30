@@ -1236,6 +1236,13 @@ func _t_practice() -> void:
 		wc.sim_fire = false
 		check("niezawodność STANDARD: %s na strzelnicy strzela (%d) i się nie zużywa (%s)" % [wc.cur().name, fp.shots_fired - shots, str(Profile.cond)],
 			int(wc.cur().id) == w and fp.shots_fired > shots and Profile.cond.is_empty())
+		wc.practice = false
+		wc.sim_fire = true
+		await get_tree().create_timer(0.3).timeout
+		wc.sim_fire = false
+		wc.practice = true
+		check("…a ostrą amunicją się zużywa (%s)" % str(Profile.cond), Profile.cond.has(String(wc.cur().key)))
+		Profile.cond.clear()
 	Settings.reliability_idx = rel
 	fp.leave()
 	await _frames(2)

@@ -458,7 +458,9 @@ func _from_menu() -> void:
 		away[0].set(away[1], true)
 		for b: int in [JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_A, JOY_BUTTON_B]:
 			_pad(b)
-		_check("pad użyty %s: strzałka, [A] i [B] nie przerywają dołączania" % away[2], _on_adv() and _steam.is_joining(), [root.gui_get_focus_owner(), _said()])
+		root.get_node("InputSetup")._tap("ui_down")           # krok drążka
+		await _frames()
+		_check("pad użyty %s: strzałka, drążek, [A] i [B] nie przerywają dołączania" % away[2], _on_adv() and _steam.is_joining(), [root.gui_get_focus_owner(), _said()])
 		away[0].set(away[1], false)
 	_joined(LOBBY)
 	var p := _peer() as P2P
@@ -707,12 +709,16 @@ func _version_check() -> void:
 	_check("host wyszedł w trakcie sprawdzania wersji: ten sam powód, a nie „Rozłączono z hostem”", _join_says(NO_CHECK) and not _steam.is_joining(), _said())
 	p = await _linked()
 	p.peer_connected.emit(1)
+	_pm.away.window_lost = true                           # gracz jest cały czas w oknie Steama
 	p.disconnect_peer(1, true)
 	_invite(OTHER)
 	await _reloaded()
 	_check("zaproszenie w tej samej chwili, w której zniknął host: dołącza nowa scena, a nie ta, która zaraz zniknie",
 		_client.asked[-1] == OTHER and _client.left[-1] != OTHER and _steam.is_joining() and _join_says("Joining Steam lobby %d…" % OTHER, false), _said())
 	_check("…z zaznaczeniem poza polem IP, choć DOŁĄCZ otworzył koniec tamtej sesji", _on_adv(), root.gui_get_focus_owner())
+	_pad(JOY_BUTTON_DPAD_DOWN)
+	_check("…a pad używany w oknie Steama nie działa na nim także po przeładowaniu sceny w tle", _on_adv() and _steam.is_joining(), [_pm.away.window_lost, root.gui_get_focus_owner()])
+	_pm.away.window_lost = false
 	_steam.cancel()
 	p = await _linked()
 	p.peer_connected.emit(1)

@@ -149,17 +149,21 @@ Gra nie wspomaga celowania padem. Dziennik hosta liczy strzały i trafienia osob
 
 ## 4. Sieć (osobny test, 2 komputery w różnych sieciach)
 
+Większość punktów zrobią dwie osoby. Tam, gdzie jest „3 konta” albo „5 kont”, trzeba tylu graczy naraz, każdy z własnym komputerem i kontem Steam.
+
 - [ ] Steam P2P: host + klient przez internet, dwa komputery i dwa konta Steam będące znajomymi (własny App ID — `steam_appid.txt`; 480 działa tylko
       do testów). Do 1.7.1143 nikt tego nie sprawdził na prawdziwym Steamie: testy go udają.
 - [ ] Zaproszenie Steam przyjęte: z menu głównego; w trakcie własnej misji (pytanie: raz ZOSTAŃ, raz DOŁĄCZ); przed końcem PRZYGOTOWANIA (pasek
-      u góry, gra dołącza sama po wyborze kryptonimu); przez kogoś, kto gra już w innej drużynie. Osobno: wklejone ID lobby.
-- [ ] **Trzy osoby naraz przez Steama:** czy goście widzą nawzajem swój ruch i strzały, a nie tylko hosta. Do 1.7.1142 host tego między nimi nie przekazywał.
+      u góry, gra dołącza sama po wyborze kryptonimu); przez kogoś, kto gra już w innej drużynie (3 konta). Osobno: wklejone ID lobby.
+- [ ] **Trzy osoby naraz przez Steama (3 konta):** czy goście widzą nawzajem swój ruch i strzały, a nie tylko hosta. Do 1.7.1142 host tego między nimi nie
+      przekazywał.
 - [ ] Dołączenie, gdy host właśnie wczytuje mapę (przycisk „Dołącz do gry” na liście znajomych): gość wchodzi albo dostaje powód, a gra hosta działa dalej.
 - [ ] Nieudane dołączenie: host wychodzi z gry tuż po wysłaniu zaproszenia; ID lobby wkleja ktoś, kto nie jest znajomym hosta; piąta osoba przy pełnej
-      drużynie. Na ekranie DOŁĄCZ ma być powód, a w `logs/` obu graczy wiersze `[STEAM]`. Zapisz kody z wierszy `lobby refused, code …`: według
+      drużynie (5 kont). Na ekranie DOŁĄCZ ma być powód, a w `logs/` obu graczy wiersze `[STEAM]`. Zapisz kody z wierszy `lobby refused, code …`: według
       dokumentacji Steama każda odmowa ma kod 5, i tylko prawdziwa próba powie, czy dokładniejsze zdania gry (pełna drużyna, brak dostępu) w ogóle się pokażą.
 - [ ] Opóźnienie 50–150 ms (np. klient na VPN / hotspot): strzały trafiają, wrogowie nie „skaczą".
-- [ ] Dołączenie w środku misji (znane ograniczenie GDD §19 poz. 23 — sprawdź, jak bardzo przeszkadza).
+- [ ] Dołączenie w środku misji: gość widzi to samo co drużyna (zabrane i upuszczone przedmioty, generatory, sejfy, drezyna; od 1.7.1106), a dopóki cel misji
+      nie jest wykonany, także kartę z odprawą radiową (od 1.7.1143). Każdą różnicę zapisz jako błąd.
 - [ ] Host wychodzi w trakcie gry: klient wraca do lobby z komunikatem „Rozłączono z hostem” (od 1.7.396 czysta scena, wyjście z lobby Steam).
 - [ ] Klient ze starszym/innym buildem: komunikat o innej wersji w lobby, host nie tworzy mu postaci.
 - [ ] Rozłączenie klienta i ponowne dołączenie.

@@ -14,7 +14,7 @@ const PAD := "pad"
 const OVERLAY := "overlay"
 
 var allowed := false                 ## w tym przebiegu gra w ogóle reaguje na nieobecność (`allowed_env`); test ustawia sam
-var window_lost := false             ## okno gry nie jest aktywne (menu pauzy pomija wtedy pada, patrz `_input`)
+static var window_lost := false      ## okno gry nie jest aktywne: menu pauzy i DOŁĄCZ pomijają wtedy pada; `static`, bo scena ładuje się od nowa także w tle
 var _away := {}                      ## powody, które jeszcze nie otworzyły menu
 var _menu: Control
 
