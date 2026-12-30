@@ -4,6 +4,7 @@ extends Node
 ## Gra działa bez tego — jeśli wtyczki GodotSteam nie ma (albo Steam nie jest uruchomiony),
 ## przyciski Steam w lobby są wyszarzone, a ENet (host / IP) działa jak dotąd. Cała logika
 ## sieciowa gry stoi na MultiplayerPeer, więc podmieniamy tylko peera (main.gd).
+## Steam włączony dopiero po starcie gry: gra poza sesją sprawdza to co RETRY_S i łączy się sama.
 ##
 ## Do rozwoju i testów używamy App ID 480 („Spacewar", publiczny identyfikator testowy Valve):
 ## lobby, zaproszenia i relay działają bez opłat; testerzy muszą mieć Steama i być znajomymi
@@ -16,6 +17,7 @@ extends Node
 
 signal hosting(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod multiplayer (host)
 signal joining(peer: MultiplayerPeer)      ## peer gotowy do podpięcia pod multiplayer (klient)
+signal came_online                         ## Steam odpowiedział: od teraz działają lobby i zaproszenia
 signal lobby_ready(id: int)                ## lobby istnieje — można zapraszać
 signal invite_join(id: int)                ## znajomy zaprosił / „Dołącz do gry" z listy znajomych
 signal overlay_toggled(active: bool)       ## nakładka Steam otwarta / zamknięta (gra solo staje: away_pause.gd)
@@ -27,6 +29,7 @@ const MAX_MEMBERS := 4
 const LOBBY_FRIENDS_ONLY := 1              ## ELobbyType::k_ELobbyTypeFriendsOnly
 const LOBBY_TIMEOUT := 10.0
 const JOIN_TIMEOUT := 15.0
+const RETRY_S := 3.0
 const GAME_TAG := "deadair87"
 
 var lobby_id := 0
@@ -34,13 +37,19 @@ var _steam: Object = null
 var _inited := false
 var _embedded := false
 var _init_reason := "no answer from Steam"
+var _told := ""                            ## powód już wypisany w logu
+var _retry_wait := RETRY_S
 var _peer: MultiplayerPeer = null
 var _mode := ""                            ## "host" | "join" | ""
 var _wait := 0.0                           ## s do uznania, że lobby się nie utworzy
 var _join_wait := 0.0                      ## s do uznania, że dołączenie się nie powiodło
 
+## Czy wtyczka się wczytała, czyli czy paczka gry jest cała. Czy Steam naprawdę działa, mówi `is_online`.
 static func is_available() -> bool:
 	return Engine.has_singleton("Steam") and ClassDB.class_exists("SteamMultiplayerPeer")
+
+func is_online() -> bool:
+	return _inited
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS        # nakładka pauzuje grę solo, a zaproszenia i jej zamknięcie mają dochodzić dalej
@@ -57,7 +66,8 @@ func init_steam() -> bool:
 		return true
 	if not is_available():
 		return false
-	_steam = Engine.get_singleton("Steam")
+	if _steam == null:
+		_steam = Engine.get_singleton("Steam")
 	var ok := false
 	if _steam.has_method("steamInitEx"):
 		var r: Variant = _call_named("steamInitEx", {"app_id": APP_ID, "embed_callbacks": true, "retrieve_stats": false})
@@ -72,7 +82,9 @@ func init_steam() -> bool:
 			_init_reason = "%s, code %d" % [str(r2.get("verbal", "?")), int(r2.get("status", -1))]
 		_embedded = _has_arg("steamInit", "embed_callbacks")
 	if not ok:
-		print("[STEAM] init failed: ", _init_reason)
+		if _told != _init_reason:
+			_told = _init_reason
+			print("[STEAM] init failed: ", _init_reason)
 		return false
 	_inited = true
 	_connect_signal("lobby_created", _on_lobby_created)
@@ -81,7 +93,8 @@ func init_steam() -> bool:
 	_connect_signal("overlay_toggled", _on_overlay_toggled)
 	if _steam.has_method("initRelayNetworkAccess"):
 		_steam.call("initRelayNetworkAccess")   # relay Steam (P2P bez otwierania portów)
-	print("[STEAM] initialized (app %d), user %s" % [APP_ID, str(_steam.call("getPersonaName")) if _steam.has_method("getPersonaName") else "?"])
+	print("[STEAM] initialized (app %d)" % APP_ID)          # bez nazwy gracza: ten wiersz trafia do zgłoszeń od testerów
+	came_online.emit()
 	return true
 
 ## Nazwa gracza na Steamie (pierwsza propozycja kryptonimu w kreatorze postaci, PROFILES_PLAN.md D2); "" bez Steama.
@@ -90,8 +103,18 @@ func persona_name() -> String:
 		return ""
 	return String(_steam.call("getPersonaName"))
 
+## Tylko poza sesją: wczytanie Steama zatrzymuje obraz na chwilę. Raz połączony zostaje połączony, także gdy gracz potem wyłączy Steama.
+func _retry(delta: float) -> void:
+	_retry_wait -= delta
+	if _retry_wait > 0.0 or NoiseMgr.has_network():
+		return
+	_retry_wait = RETRY_S
+	if bool(_steam.call("isSteamRunning")) and init_steam():
+		_check_launch_args()
+
 func _process(delta: float) -> void:
 	if not _inited:
+		_retry(delta)
 		return
 	if not _embedded and _steam.has_method("run_callbacks"):
 		_steam.call("run_callbacks")
@@ -311,8 +334,8 @@ func _ensure_ready() -> bool:
 ## Dlaczego Steam nie działa — zdanie dla gracza, w chwili pokazania (język mógł się zmienić od startu gry). Dziennik ma swój wiersz `[STEAM]`.
 func _why_not() -> String:
 	if not is_available():
-		return tr("GodotSteam plugin did not load — libgodotsteam*.dll and steam_api64.dll must sit next to the game .exe (Windows also needs the Visual C++ 2015-2022 x64 runtime).")
-	return tr("Steam did not start (%s) — is the Steam client running and logged in, and started BEFORE the game (same Windows user, not as administrator)?") % _init_reason
+		return tr("GodotSteam plugin did not load — libgodotsteam*.dll and steam_api64.dll must sit next to the game .exe. Unpack the ZIP again and check your antivirus quarantine.")
+	return tr("Steam is not connected (%s). Start Steam and log in on the same Windows account, not as administrator — the game connects in the main menu.") % _init_reason
 
 func _connect_signal(sig: String, cb: Callable) -> void:
 	if _steam.has_signal(sig) and not _steam.is_connected(sig, cb):

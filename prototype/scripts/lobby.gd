@@ -37,6 +37,9 @@ const SAFE_ROOM_HINT := "Safe room: start in the hideout — swap guns, read the
 const NIGHT_HINT := "Night Shift: five missions in a row, each harder, with random modifiers. A squad wipe ends the run."
 const STEAM_INVITE_HINT := "Friends join through a Steam invite: press {steam_invite} once you are in the game."
 const LAN_HINT := "Friends on your network join with your IP address (JOIN → JOIN BY IP)."
+## Bez Steama: stan w DOŁĄCZ i podpis pod DOSTĘP — gdy Steam jest wyłączony i gdy paczce gry brakuje jego plików.
+const STEAM_OFF := ["○ STEAM NOT RUNNING — start Steam and log in; the game will connect by itself.", "Steam is not running — friends can join over LAN only."]
+const STEAM_NO_FILES := ["○ STEAM FILES MISSING — unpack the ZIP again and check your antivirus quarantine.", "Steam files are missing — friends can join over LAN only."]
 
 ## Wybrany tryb startu hosta (main.gd czyta przy hostowaniu): kampania, kryjówka albo Nocny Dyżur.
 var mode: int = Mode.CAMPAIGN
@@ -69,6 +72,7 @@ var _statuses: Array[Label] = []
 var _backs: Array[Button] = []
 var _settings_btns: Array[Button] = []
 var _steam_on := false
+var _steam_files := true
 var _start_pick := 1                 ## START W: 0 kryjówka, 1 misja (domyślnie misja — jak dawny tryb CAMPAIGN)
 
 func _ready() -> void:
@@ -252,7 +256,7 @@ func _build_briefing() -> Control:
 		_access.set_index(i)
 		_refresh()
 		Audio.play("ui_click", Audio.BUS_UI, -10.0))
-	_access_note = W.mono("Steam is not running — friends can join over LAN only.", 12, UiTheme.MUTED)
+	_access_note = W.mono(STEAM_OFF[1], 12, UiTheme.MUTED)
 	_access_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_access_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_access_note.custom_minimum_size.x = DECK_W - 52.0          # zawijany tekst bez szerokości liczyłby wysokość po literze
@@ -410,7 +414,9 @@ func _refresh() -> void:
 		lines.append("%s — %s" % [head, _keys(brief)] if brief != "" else head)
 	lines.append(_keys(tr(STEAM_INVITE_HINT if (_access.index == 1 and _steam_on) else LAN_HINT)))
 	_desc.text = "\n".join(lines)
-	_steam_state.text = tr("● STEAM CONNECTED") if _steam_on else tr("○ STEAM NOT RUNNING — start the game from Steam to accept invites.")
+	var off: Array = STEAM_OFF if _steam_files else STEAM_NO_FILES
+	_access_note.text = off[1]
+	_steam_state.text = tr("● STEAM CONNECTED") if _steam_on else tr(off[0])
 	_steam_state.add_theme_color_override("font_color", UiTheme.OK if _steam_on else UiTheme.MUTED)
 
 ## Tekst z `{akcja}` → klawisz z rejestru akcji w ramce (BBCode), jak porady na planszy wczytywania.
@@ -485,10 +491,11 @@ func set_status(text: String, is_error: bool = false) -> void:
 		s.text = text
 		s.add_theme_color_override("font_color", UiTheme.DANGER if is_error else UiTheme.MUTED)
 
-## Steam działa tylko z wtyczką GodotSteam i uruchomionym klientem Steam: bez niego DOSTĘP zostaje na TYLKO JA / LAN (zablokowany,
-## z podpisem), a DOŁĄCZ pokazuje stan i blokuje ID lobby. LAN działa zawsze.
-func set_steam_available(on: bool) -> void:
+## Steam działa tylko z wtyczką GodotSteam (`files`) i uruchomionym klientem Steam: bez niego DOSTĘP zostaje na TYLKO JA / LAN (zablokowany,
+## z podpisem), a DOŁĄCZ pokazuje stan i blokuje ID lobby. LAN działa zawsze. Steam może się połączyć przy otwartej desce, więc jej wysokość liczy się od nowa.
+func set_steam_available(on: bool, files := true) -> void:
 	_steam_on = on
+	_steam_files = files
 	if not on:
 		_access.set_index(0)
 	_access.set_locked(not on or _diff.locked)
@@ -496,6 +503,7 @@ func set_steam_available(on: bool) -> void:
 	_steam_join.disabled = not on
 	_steam_id.editable = on
 	_refresh()
+	_fit()
 
 ## Klient nie wybiera trudności ani trybu — ustala je host (main.gd rozsyła wybór).
 func lock_difficulty() -> void:

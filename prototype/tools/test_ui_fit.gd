@@ -546,7 +546,8 @@ func _main_menu_checks(host: Node) -> void:
 		print("[UI-FIT] PASS  menu główne: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — tekst w kartach, ekran, strefy, ≥ %d px, „debug” w stopce tylko w paczce debug" % MENU_MIN_PX)
 
 
-## ODPRAWA i DOŁĄCZ (lobby.gd, START_FLOW_PLAN.md E4): każdy wpis (host, night, join, rozwinięte ZAAWANSOWANE) w EN i PL na 4 ekranach —
+## ODPRAWA i DOŁĄCZ (lobby.gd, START_FLOW_PLAN.md E4): każdy wpis (host, night, join, rozwinięte ZAAWANSOWANE) i stan Steama (wyłączony, bez plików,
+## połączony przy otwartej desce) w EN i PL na 4 ekranach —
 ## deska na ekranie, kontrolki w desce, ≥ 12 px, opis ≤ 3 linie; fokus na START / polu IP; akcje: START → host albo Steam wg DOSTĘPU,
 ## START W → kryjówka, Nocny Dyżur zaznacza NightShift.selected, puste IP nie łączy, adres trafia do Settings.last_join_ip.
 func _lobby_checks(host: Node) -> void:
@@ -564,11 +565,16 @@ func _lobby_checks(host: Node) -> void:
 			svp.add_child(lb)
 			lb.set_back_enabled(true)
 			var vp := Rect2(Vector2.ZERO, Vector2(sz))
-			for entry in ["host", "night", "join", "join+adv"]:
+			for entry in ["host", "night", "join", "join+adv", "host+nofiles", "join+nofiles", "host+steam", "join+steam"]:
+				lb.set_steam_available(false)
+				lb._adv_box.visible = false
 				lb.enter(String(entry).get_slice("+", 0))
-				if String(entry).ends_with("+adv"):
-					lb._adv_box.visible = true
-					lb._fit()
+				match String(entry).get_slice("+", 1):
+					"adv":
+						lb._adv_box.visible = true
+						lb._fit()
+					"nofiles": lb.set_steam_available(false, false)
+					"steam": lb.set_steam_available(true)
 				for _f in 3:
 					await tree.process_frame
 				var tag := "%s %dx%d odprawa/dołącz %s" % [loc, sz.x, sz.y, entry]
@@ -594,7 +600,6 @@ func _lobby_checks(host: Node) -> void:
 				var want_focus: Control = lb._ip if String(entry).begins_with("join") else lb._go
 				if entry != "join+adv" and not want_focus.has_focus():
 					_fail("%s: fokus nie na %s" % [tag, _desc(want_focus)])
-			lb._adv_box.visible = false
 			if loc == "en" and sz == MENU_SIZES[0]:
 				await _lobby_behaviour(lb, tree)
 			svp.queue_free()
@@ -602,7 +607,7 @@ func _lobby_checks(host: Node) -> void:
 	Settings.last_join_ip = keep_ip
 	NightShift.selected = keep_sel
 	if _fails == before:
-		print("[UI-FIT] PASS  odprawa i dołącz: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — kampania, Nocny Dyżur, DOŁĄCZ (z ZAAWANSOWANE): deska na ekranie, ≥ %d px, opis ≤ 3 linie, fokus START / IP" % MENU_MIN_PX)
+		print("[UI-FIT] PASS  odprawa i dołącz: EN/PL × 1280×720, 1920×1080, 2560×1440, 1280×800 — kampania, Nocny Dyżur, DOŁĄCZ (z ZAAWANSOWANE), Steam wyłączony / bez plików / połączony: deska na ekranie, ≥ %d px, opis ≤ 3 linie, fokus START / IP" % MENU_MIN_PX)
 
 
 func _lobby_behaviour(lb: Control, tree: SceneTree) -> void:
@@ -622,6 +627,7 @@ func _lobby_behaviour(lb: Control, tree: SceneTree) -> void:
 	lb._start.selected.emit(1)
 	# Steam: DOSTĘP ZNAJOMI → steam_host_requested
 	lb.set_steam_available(true)
+	locked_ok = locked_ok and not lb._access.locked and not lb._access_note.visible
 	lb._access.selected.emit(1)
 	var desc_steam: String = lb._desc.get_parsed_text()
 	lb._go.emit_signal("pressed")
