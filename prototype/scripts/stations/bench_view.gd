@@ -1332,15 +1332,19 @@ func _act() -> void:
 			ui._say(tr("No schematic — research it at the lab first."), UiTheme.MUTED)
 		return
 	if ui._mode == "lab":
-		if Scrap.schematics.has(id) or Scrap.lathe.has(id):
-			ui._say(tr("Already researched — make it on the lathe downstairs."), UiTheme.MUTED)
-			return
-		if Scrap.has_part(id):
-			ui._say(tr("Already known — fit it at the workshop bench."), UiTheme.MUTED)
-		elif Scrap.research.has(id):
-			ui._say(tr("Being researched — ready after the next mission."), UiTheme.MUTED)
-		else:
-			Scrap.request_research(id)
+		match Upgrades.stage(id):
+			Upgrades.Stage.MACHINING:
+				ui._say(tr("On the lathe — ready after the next mission."), UiTheme.MUTED)
+			Upgrades.Stage.QUEUED:
+				ui._say(tr("The lathe takes it when a slot is free") + ".", UiTheme.MUTED)
+			Upgrades.Stage.SCHEMATIC:
+				ui._say(tr("Already researched — make it on the lathe downstairs."), UiTheme.MUTED)
+			Upgrades.Stage.OWNED, Upgrades.Stage.FITTED:
+				ui._say(tr("Already known — fit it at the workshop bench."), UiTheme.MUTED)
+			Upgrades.Stage.RESEARCH:
+				ui._say(tr("Being researched — ready after the next mission."), UiTheme.MUTED)
+			_:
+				Scrap.request_research(id)
 		return
 	if id != "" and not Scrap.has_part(id):
 		if Scrap.is_lab_part(id) and not Scrap.found.has(id):

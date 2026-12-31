@@ -16,6 +16,7 @@ const GunStage := preload("res://scripts/gun_stage.gd")
 const StationShot := preload("res://scripts/station_shot.gd")
 const GunModel := preload("res://scripts/gun_model.gd")
 const Parts := preload("res://scripts/parts.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
 const Char3D := preload("res://scripts/char3d.gd")
 const RowPool := preload("res://scripts/stations/row_pool.gd")
 
@@ -303,17 +304,12 @@ func sync_tabs() -> void:
 		ui._set_act(CleanJob.gun_act(int(ui.LIST[ui._sel])))
 
 ## Zakładka tokarki z czerwonym rogiem: szlifierka — ostrze do naostrzenia; tokarka — schemat części tej broni czeka na zlecenie.
-## Pracownia (LAB_CLARITY_PLAN.md P1): część, którą da się zbadać teraz (próbek dość, wolne stanowisko).
+## Pracownia (LAB_CLARITY_PLAN.md P1): część, którą da się zlecić teraz — wolne miejsce, dość próbek i złomu na całe zlecenie (badanie i toczenie).
 func _lathe_urgent(w: int) -> bool:
 	var key := String(Weapons.def(w).key)
 	if ui._mode == "lab":
-		if Scrap.research.size() >= Scrap.LAB_SLOTS:
-			return false
-		for p in Parts.of(key):
-			var pid := String(p["id"])
-			if not (Scrap.has_part(pid) or Scrap.schematics.has(pid) or Scrap.research.has(pid) or Scrap.lathe.has(pid) or Scrap.found.has(pid)) 					and Scrap.samples >= Scrap.research_cost(pid).x:
-				return true
-		return false
+		return Scrap.research.size() < Scrap.LAB_SLOTS and Parts.of(key).any(func(p: Dictionary) -> bool:
+			return Upgrades.stage(String(p["id"])) == Upgrades.Stage.ORDER)
 	if ui._grind:
 		return Profile.sharpen_time(key) > 0.0
 	for p in Parts.of(key):

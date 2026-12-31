@@ -546,7 +546,8 @@ const GUIDE_KEY := "guide:upgrades"
 static var guide_in_tests := false
 ## Krótki opis etapu (słownik karty i kodeksu), w kolejności Stage.
 const STAGE_HELP := ["the weapon itself is locked — unlock it at the bench first", "pay scrap at the bench — the part is the squad's at once",
-	"the lab can study it: samples and scrap, then the lathe", "not enough scrap or samples yet", "brought back from a mission — the lab can study it",
+	"the lab can study it: samples and scrap, then the lathe", "not enough scrap or samples yet",
+	"picked up on a mission — the squad's after extraction; a special-weapon part gives a schematic",
 	"the lab studies it during the next mission", "the lathe takes it by itself after the research", "a drawing for the lathe — pay scrap to make it",
 	"the lathe makes it during the next mission", "ready — fit it at the bench", "on your weapon"]
 ## Kolejność słownika: droga części od zakupu do montażu, na końcu stany „nie teraz”.

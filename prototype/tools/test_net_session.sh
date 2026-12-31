@@ -18,6 +18,8 @@
 #     u hosta z własnego zegara, nowa część w gnieździe, stara na filcu.
 #     Ostrzenie na szlifierce (LATHE_CLARITY_PLAN.md L4): maczeta klienta na tarczy u hosta i dołączającego, iskry po rozruchu, pętla
 #     dźwięku przy tarczy, po przerwaniu cisza.
+# 22. Dwóch graczy przy jednym stanowisku (tools/test_station_net.gd): w imadle, na stole konserwacji i przy tarczy szlifierki każdy widzi swoją
+#     pracę, a kto przy stanowisku nie pracuje — kolegi; host pierwszy przy stole, klient dochodzi i odchodzi.
 # 6. Bateria 4,5 V (BATTERY_PLAN.md): klient z 20% baterii bierze baterię z ziemi — rozstrzyga serwer, dolicza właściciel.
 # 12. Trafienia (ANIM_QUALITY_PLAN.md A1): hit_seq, hit_from i hit_kind u hosta, klienta i dołączającego; seria sojusznika = jedna reakcja,
 #     dołączający bez reakcji na trafienia sprzed wejścia.
@@ -329,6 +331,16 @@ sleep 3
 godot --headless --path . -- --join=127.0.0.1 --port=8982 --mountnet=work --autoquit=13 >"$LOG/mount_a.log" 2>&1
 wait $HOST
 grep -a -q -E "watch end phase1s=0\.[1-4][0-9] done=true seated=true felt=true acts=2 same=true" "$LOG/mount_host.log" 	&& ok "host: montaż klienta na ławie w świecie — postęp z własnego zegara, nowa część w gnieździe, stara na filcu, station_act na start i koniec" 	|| fail "host: $(grep -a "MOUNT-NET" "$LOG/mount_host.log") / klient: $(grep -a "MOUNT-NET" "$LOG/mount_a.log")"
+
+echo "== dwóch graczy przy jednym stanowisku =="
+# Do 1.7.1145 na stole leżała broń pierwszego z listy graczy: drugi ulepszał swoją, patrząc na cudzą, bez etykiet gniazd i bez ruchu montażu
+godot --headless --path . -s tools/test_station_net.gd -- --host --nobot --mission=z1_hub --port=8986 --autoquit=180 >"$LOG/table_host.log" 2>&1 &
+HOST=$!
+sleep 3
+godot --headless --path . -s tools/test_station_net.gd -- --join=127.0.0.1 --nobot --port=8986 --autoquit=170 >"$LOG/table_client.log" 2>&1
+wait $HOST
+grep -a -q "\[STATION-NET2\] PASS$" "$LOG/table_host.log" && ok "host: przy stole z kolegą cały czas ma swoją pracę" || fail "host: wspólne stanowisko ($(grep -a "\[STATION-NET2\] FAIL" "$LOG/table_host.log" | tr '\n' ';'))"
+grep -a -q "\[STATION-NET2\] PASS$" "$LOG/table_client.log" && ok "klient: na ławie, stole konserwacji i szlifierce swoja broń, z boku — hosta" || fail "klient: wspólne stanowisko ($(grep -a "\[STATION-NET2\] FAIL" "$LOG/table_client.log" | tr '\n' ';'))"
 
 echo "== bateria 4,5 V =="
 # BATTERY_PLAN.md B1: serwer rozstrzyga podniesienie po replikowanym `bat_pct` klienta, a baterię dolicza właściciel postaci (RPC apply_battery);
