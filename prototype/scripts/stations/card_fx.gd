@@ -3,7 +3,6 @@ extends RefCounted
 ## zdarzenia Kryjówki na karcie (pukanie do D-7 — STATION_CARDS_PLAN.md §5; od R2 błysk w świecie, na karcie napis). Wydzielone z workshop_ui.gd
 ## bez zmiany zachowania; `ui` to panel, który woła te funkcje przez funkcje o tych samych nazwach.
 
-
 var ui                                   ## panel stanowisk (workshop_ui.gd): stan, etykiety, karta
 
 func _init(panel: Control) -> void:
@@ -78,7 +77,7 @@ func _on_knock(d7: Node2D) -> void:
 			me = p
 	var left := me != null and d7.global_position.x < me.global_position.x
 	# D2a: preparaty w słojach na biurku pracowni zwracają się w stronę stukania (LAB_CLARITY_PLAN.md P3 — dawniej rysunek słojów w karcie)
-	var st = ui._station.get_meta("state3d") if ui._open and ui._mode == "lab" and ui._station != null and is_instance_valid(ui._station) 		and ui._station.has_meta("state3d") else null
+	var st = ui._bench_state() if ui._open and ui._mode == "lab" else null
 	if st != null:
 		st.hear(-1.0 if left else 1.0)
 	# napis dźwięku po stronie drzwi, nad kartą — nie zmienia układu karty (wiersz komunikatów zostaje dla wyników operacji)

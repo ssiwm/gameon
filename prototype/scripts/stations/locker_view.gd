@@ -229,7 +229,7 @@ func _build_look() -> HBoxContainer:
 	look_box = VBoxContainer.new()
 	look_box.add_theme_constant_override("separation", 0)
 	v.add_child(look_box)
-	look_view = ui.LookView.new()                             # podgląd 2D z arkusza; model 3D na żywo dochodzi w _refresh_look
+	look_view = Widgets.LookView.new()                             # podgląd 2D z arkusza; model 3D na żywo dochodzi w _refresh_look
 	look_view.anim = "idle"
 	look_view.custom_minimum_size = Vector2(0, 150)
 	look_box.add_child(look_view)
@@ -652,7 +652,7 @@ func _refresh_look() -> void:
 	var lvl := Profile.level()
 	var use3d := Sprites.char3d and Char3D.available()
 	if use3d and look_view3 == null:
-		look_view3 = ui.Look3DView.new()
+		look_view3 = Widgets.Look3DView.new()
 		look_view3.custom_minimum_size = Vector2(0, 134)
 		look_box.add_child(look_view3)
 		ui._l_view3 = look_view3
@@ -697,7 +697,6 @@ func _refresh_look() -> void:
 	ui._l_action.text = tr("Equip")
 	_sync_tabs()
 
-## Przełącznik na papierze (SYLWETKA): wybrany w ramce atramentu.
 ## Pasek akcji szafki: niemożliwa czynność chowa przycisk, ale zostawia jego miejsce — karta nie zmienia wysokości przy wyborze
 ## noszonego stroju albo zablokowanego perku (wysokość `tall` rośnie tylko przy pierwszym pokazaniu paska).
 static func _hold_place(b: Button, on: bool) -> void:
@@ -705,6 +704,7 @@ static func _hold_place(b: Button, on: bool) -> void:
 	b.modulate.a = 1.0 if on else 0.0
 	b.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 
+## Przełącznik na papierze (SYLWETKA): wybrany w ramce atramentu.
 static func _dress_toggle(b: Button, on: bool) -> void:
 	var key := ["toggle", on]
 	if not _boxes.has(key):

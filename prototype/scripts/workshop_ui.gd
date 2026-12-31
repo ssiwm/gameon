@@ -1,7 +1,4 @@
 extends Control
-const Controller := preload("res://scripts/weapon_controller.gd")
-const Upgrades := preload("res://scripts/upgrades.gd")
-const UpgradeGuide := preload("res://scripts/stations/upgrade_guide.gd")
 ## Wspólny panel siedmiu stanowisk: broń i części, konserwacja, prasa, pirotechnika, pracownia, tokarka oraz szafki.
 ## Lista broni odpowiada operacjom stanowiska; szczegóły porównują bieżący montaż z podglądem i pokazują pracę drużyny.
 ## Odblokowania i złom są wspólne, montaż prywatny; zakupy i dostawy rozstrzyga serwer (scrap.gd).
@@ -11,26 +8,17 @@ const UpgradeGuide := preload("res://scripts/stations/upgrade_guide.gd")
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Weapons := preload("res://scripts/weapons.gd")
-const Codex := preload("res://scripts/codex.gd")
 const Parts := preload("res://scripts/parts.gd")
 const Throwables := preload("res://scripts/throwables.gd")
+const Upgrades := preload("res://scripts/upgrades.gd")
+const UpgradeGuide := preload("res://scripts/stations/upgrade_guide.gd")
 const ItemIcon := preload("res://scripts/item_icon.gd")
-const PerkIcon := preload("res://scripts/perk_icon.gd")
-const Perks := preload("res://scripts/perks.gd")
-const GunIcon := preload("res://scripts/gun_icon.gd")
 const GunStage := preload("res://scripts/gun_stage.gd")
 const GunsmithPanel := preload("res://scripts/gunsmith_panel.gd")
 const Look := preload("res://scripts/look.gd")
-const Sprites := preload("res://scripts/sprites.gd")
-const Char3D := preload("res://scripts/char3d.gd")
 const Actions := preload("res://scripts/actions.gd")
-const Ammo := preload("res://scripts/ammo.gd")
-const WeaponDefinition := preload("res://scripts/weapon_def.gd")
 const StationKit := preload("res://scripts/station_kit.gd")
-const StationNoise := preload("res://scripts/station_noise.gd")
 const VuMeter := preload("res://scripts/vu_meter.gd")
-const SupplyArt := preload("res://scripts/station_supply_art.gd")
-const NotePaletteRef := preload("res://scripts/note_palette.gd")
 const SupplyView := preload("res://scripts/stations/supply_view.gd")
 const ServiceView := preload("res://scripts/stations/service_view.gd")
 const LabView := preload("res://scripts/stations/lab_view.gd")
@@ -38,7 +26,14 @@ const LockerView := preload("res://scripts/stations/locker_view.gd")
 const CardFx := preload("res://scripts/stations/card_fx.gd")
 const BenchView := preload("res://scripts/stations/bench_view.gd")
 const DevBoard := preload("res://scripts/stations/dev_board.gd")
-const LabArt := preload("res://scripts/station_lab_art.gd")
+const Widgets := preload("res://scripts/stations/station_widgets.gd")
+const WorkBar := preload("res://scripts/stations/work_bar.gd")
+const StripLabels := preload("res://scripts/stations/strip_labels.gd")
+const StationShot := preload("res://scripts/station_shot.gd")
+const MountJob := preload("res://scripts/mount_job.gd")
+const CleanJob := preload("res://scripts/clean_job.gd")
+const GunModel := preload("res://scripts/gun_model.gd")
+const PipeWarm := preload("res://scripts/pipe_warm.gd")
 
 const GOLD := Color(0.95, 0.8, 0.4)
 const COLS := 2
@@ -72,28 +67,8 @@ const STATION_SOUNDS := {"bench": ["mech_mag_in", 3], "service": ["mech_bolt_fwd
 	"lab": ["reload_cell", 2], "lathe": ["mech_bolt_back", 2], "locker": ["velcro", 2]}     # szafka: naszywka na rzep (I6)
 ## Pracownia i tokarka: droga części broni specjalnej od próbek do montażu.
 const LAB_STEPS := ["SAMPLES", "RESEARCH", "SCHEMATIC", "LATHE", "BENCH"]
-## Gniazda nazwane inaczej niż wspólne SLOT_NAMES — od E0 planu ulepszeń w parts.gd (Parts.slot_name).
-const SLOT_LABELS := Parts.SLOT_LABELS
 ## Kolejność siatki: bronie od początku, potem do kupienia za złom, na końcu zablokowane do późniejszych stref.
 const LIST := [Weapons.M83, Weapons.SPREAD12, Weapons.P64, Weapons.LR7, Weapons.HKM9, Weapons.SRUT8, Weapons.GNIEW4, Weapons.WIDMO1, Weapons.SOKOL6, Weapons.CIEGNO6, Weapons.MACZETA, Weapons.KILOF]
-
-## Kontrolki kart (stations/station_widgets.gd) — aliasy, żeby panel, widoki i testy pisały `Tile`, `ui.Tile` jak dawniej.
-const Widgets := preload("res://scripts/stations/station_widgets.gd")
-const Coin := Widgets.Coin
-const TierBar := Widgets.TierBar
-const PaperBar := Widgets.PaperBar
-const NewDot := Widgets.NewDot
-const CardTile := Widgets.CardTile
-const Tile := Widgets.Tile
-const StockBar := Widgets.StockBar
-const LevelBar := Widgets.LevelBar
-const LookView := Widgets.LookView
-const Look3DView := Widgets.Look3DView
-const LookPortrait := Widgets.LookPortrait
-const LookTile := Widgets.LookTile
-const PerkTile := Widgets.PerkTile
-const SupplyTile := Widgets.SupplyTile
-const StationScrim := Widgets.StationScrim
 
 var _open := false
 var _stale := false                   ## dane się zmieniły, karta przeliczy się na końcu klatki (`_refresh_soon`)
@@ -120,13 +95,6 @@ const CARD_MAX_W := 0.64               ## R1.4: karta przy stanowisku z ujęciem
 const CARD_MAX_W_BENCH := 0.4          ## BENCH_WORLD_PLAN.md B1: karta ARMS z boku — broń w imadle w szerszym pasie obok
 const BENCH_CARD_W := 570.0            ## stała szerokość karty ARMS (przed skalą): ta sama dla każdej broni, treść się w niej mieści
 const CARD_EDGE := 24.0                ## odstęp karty z boku od krawędzi ekranu
-const StationShot := preload("res://scripts/station_shot.gd")
-const WorkBar := preload("res://scripts/stations/work_bar.gd")
-const StripLabels := preload("res://scripts/stations/strip_labels.gd")
-const MountJob := preload("res://scripts/mount_job.gd")
-const CleanJob := preload("res://scripts/clean_job.gd")
-const GunModel := preload("res://scripts/gun_model.gd")
-const PipeWarm := preload("res://scripts/pipe_warm.gd")
 var _title: Label
 var _sup_sel := 0
 var _arms_body: HBoxContainer
@@ -248,7 +216,7 @@ var _bank_shown := -1                 ## kwota w portfelu na ekranie (odlicza do
 var _wallet_tween: Tween
 var _workbench: GunsmithPanel
 var _legacy_stage: GunStage
-var _shade: StationScrim              ## tło pod kartą: winieta z wolnym pasem na stół albo pełna zasłona (R1.3)
+var _shade: Widgets.StationScrim              ## tło pod kartą: winieta z wolnym pasem na stół albo pełna zasłona (R1.3)
 ## I2: przenikanie karty ławy ARMS pod koniec najazdu kamery na filc — od tej części StationShot.TIME karta zaczyna wchodzić
 const REVEAL_FROM := 0.6
 var _reveal_t := 0.0                  ## s od otwarcia (przenikanie karty ławy)
@@ -286,7 +254,7 @@ func _ready() -> void:
 	add_to_group("gun_cards")
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_shade = StationScrim.new()
+	_shade = Widgets.StationScrim.new()
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(_shade)
 	_card = PanelContainer.new()
@@ -445,7 +413,7 @@ func _make_shelf(cal: String) -> Control:
 	return _v_supply._make_shelf(cal)
 func _arrange_supplies() -> void:
 	_v_supply._arrange_supplies()
-func _make_supply_tile(kd: String, idx: int) -> SupplyTile:
+func _make_supply_tile(kd: String, idx: int) -> Widgets.SupplyTile:
 	return _v_supply._make_supply_tile(kd, idx)
 func _build_supply_detail() -> Control:
 	return _v_supply._build_supply_detail()
@@ -453,9 +421,9 @@ func _is_press_kind(k: String) -> bool:
 	return _v_supply._is_press_kind(k)
 func _is_pyro_kind(k: String) -> bool:
 	return _v_supply._is_pyro_kind(k)
-func _make_box_tile(kd: String, idx: int) -> SupplyTile:
+func _make_box_tile(kd: String, idx: int) -> Widgets.SupplyTile:
 	return _v_supply._make_box_tile(kd, idx)
-func _make_bay_tile(kd: String, idx: int) -> SupplyTile:
+func _make_bay_tile(kd: String, idx: int) -> Widgets.SupplyTile:
 	return _v_supply._make_bay_tile(kd, idx)
 func _look_code(i: int) -> int:
 	return _v_locker._look_code(i)
@@ -657,13 +625,13 @@ func _scroll_body(body: Control) -> ScrollContainer:
 
 # ---------------------------------------------------------------- zakładka ARMS (stations/bench_view.gd)
 
-func _make_tile(w: int, idx: int) -> Tile:
+func _make_tile(w: int, idx: int) -> Widgets.Tile:
 	return _v_bench._make_tile(w, idx)
-func _dress_tile(t: CardTile, icon: Control, title: String) -> void:
+func _dress_tile(t: Widgets.CardTile, icon: Control, title: String) -> void:
 	_v_bench._dress_tile(t, icon, title)
-func _add_price(t: CardTile) -> void:
+func _add_price(t: Widgets.CardTile) -> void:
 	_v_bench._add_price(t)
-func _add_bar(t: CardTile, bar: Control) -> void:
+func _add_bar(t: Widgets.CardTile, bar: Control) -> void:
 	_v_bench._add_bar(t, bar)
 func _build_detail() -> Control:
 	return _v_bench._build_detail()
@@ -675,8 +643,6 @@ func _slot_label(key: String, slot: String) -> String:
 	return _v_bench._slot_label(key, slot)
 func _comparison_rows(d: RefCounted) -> Array:
 	return _v_bench._comparison_rows(d)
-func _paper_bar(label: String, frac: float, value: String, col: Color, cap := -1.0) -> void:
-	_v_bench._paper_bar(label, frac, value, col, cap)
 func _first_pick() -> String:
 	return _v_bench._first_pick()
 func _first_part_opt() -> int:
@@ -816,7 +782,9 @@ func work_mode() -> bool:
 ## E5: montaż pokazuje ława w świecie — broń z modelem (od B4 także biała), stanowisko z ujęciem pracy (`shot.work`), ruch włączony (także przełącznik
 ## „Animacje” karty ARMS); inaczej cięcie (B4): broń w imadle od razu z nową częścią.
 func world_mount_ok(w: int) -> bool:
-	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) and (_station.get("shot") as Dictionary).has("work") 		and Weapons.is_valid(w) and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) 		and _local_player() != null
+	return Settings.fx_mult() > 0.0 and not (_workbench != null and _workbench.stage.reduced_motion) and _station != null and is_instance_valid(_station) \
+		and (_station.get("shot") as Dictionary).has("work") and Weapons.is_valid(w) \
+		and ResourceLoader.exists(GunModel.DIR + "gun_%s.glb" % String(Weapons.def(w).key)) and _local_player() != null
 
 ## Montaż zatwierdzony (stan profilu już zapisany): karta zjeżdża, kamera dojeżdża do imadła, ława w świecie zdejmuje starą część
 ## i osadza nową (station_state3d.gd, mount_table.gd); koledzy widzą to samo z `station_act`. Komunikat i pieczątka — po powrocie karty.
@@ -1320,6 +1288,7 @@ func _arms_list() -> Array:
 	return _v_bench._arms_list()
 func _initial_selection() -> int:
 	return _v_bench._initial_selection()
+## Akcja na wybranej broni: kup broń (zablokowana), a odblokowanej — kup część pod kursorem, zamontuj ją albo wróć do fabrycznej.
 func _act() -> void:
 	if _page == 1:
 		_buy_selected_supply()                              # Z3: pasek akcji na zakładce zaopatrzenia kupuje / zamawia / odbiera
@@ -1342,14 +1311,11 @@ func _dress_lab_lathe(w: int, o: Dictionary) -> void:
 	_v_lab._dress_lab_lathe(w, o)
 func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 	_v_lab._dress_lathe(w, o, key, part)
-func _recolor_printout(root: Node) -> void:
-	_v_lab._recolor_printout(root)
 func _service_skin(on: bool) -> void:
 	_v_service._service_skin(on)
 func _fill_lab_chain(key: String, slot: String, id: String) -> void:
 	_v_lab._fill_lab_chain(key, slot, id)
 
-## Akcja na wybranej broni: kup broń (zablokowana), a odblokowanej — kup część pod kursorem, zamontuj ją albo wróć do fabrycznej.
 ## Pierwsza akcja w otwartym panelu (R5): zapamiętuje chwilę tylko raz na otwarcie.
 func _note_act() -> void:
 	if _open and _first_act_ms < 0:
@@ -1525,19 +1491,19 @@ func _refresh_body() -> void:
 		_sel = _initial_selection()
 	if not immersive:                                        # ława ma własny stojak w `_workbench`
 		for i in _tiles.size():
-			(_tiles[i] as Tile).visible = arms.has(i)
+			(_tiles[i] as Widgets.Tile).visible = arms.has(i)
 	_refresh_detail(int(LIST[_sel]))
 
 func _refresh_supplies() -> void:
 	_v_supply._refresh_supplies()
 
-## Jawne oględziny nie oznaczają wyboru fabrycznego elementu do montażu.
 func _connection_lost() -> void:
 	_pending_part.clear()
 	_buying = -1
 	if _open:
 		close()
 
+## Jawne oględziny nie oznaczają wyboru fabrycznego elementu do montażu.
 func _inspect() -> void:
 	var was := _opt
 	_opt = -1

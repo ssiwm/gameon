@@ -221,7 +221,6 @@ func _slot_nodes(key: String, slot: String) -> Array:
 		out.append(Upgrades.stage(String(p["id"])))
 	return out
 
-## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
 ## Tokarka (LATHE_CLARITY_PLAN.md D1–D2): zakładka SZLIFIERKA — ostrze kupionej broni białej (przy włączonym zużyciu); TOKARKA — części
 ## kupionej broni specjalnej. Niekupione bronie nie mają zakładki — liczy je jedna linijka pod wierszami części (`_lathe_more`).
 func _lathe_ops(w: int, grind: bool) -> Array:
@@ -306,6 +305,7 @@ func _lathe_more() -> String:
 		bits.append(tr("+%d to buy at the bench") % buy)
 	return "  ·  ".join(bits)
 
+## Stan wspólnej pracy, także gdy panel pokazuje inną broń.
 func _queue_summary(skip_batches := false) -> String:
 	var lines: Array[String] = []
 	if Profile.target != "":                                     # E4: cel postaci pierwszym wierszem tablicy zadań
@@ -384,28 +384,11 @@ func _penetration_text(d: RefCounted) -> String:
 		parts.append(tr_n("+%d target", "+%d targets", d.pierce) % d.pierce)          # formy mnogie: translations/plural.csv
 	return " · ".join(parts) if not parts.is_empty() else "—"
 
-## Wiersz z paskiem na papierowej karcie: etykieta, pasek, napis wartości.
-func _paper_bar(label: String, frac: float, value: String, col: Color, cap := -1.0) -> void:
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 6)
-	var l := UiTheme.ink(label, 9, UiTheme.INK_MUTED)
-	l.custom_minimum_size.x = 84
-	h.add_child(l)
-	var bar := Widgets.PaperBar.new()
-	bar.custom_minimum_size.x = 90
-	bar.frac = frac
-	bar.cap = cap
-	bar.col = col
-	h.add_child(bar)
-	var v := UiTheme.ink(UiTheme.num_text(value), 9, col, HORIZONTAL_ALIGNMENT_RIGHT)
-	v.custom_minimum_size.x = 100
-	h.add_child(v)
-	ui._d_panel.add_child(h)
-
 ## Część polecana na pierwszy zakup: dopóki drużyna nie ma żadnej, ława pokazuje jedną konkretną rzecz zamiast całego katalogu (WORKSHOP_PLAN.md §6). "" = nic nie polecamy.
 func _first_pick() -> String:
 	return ui.FIRST_PICK if ui._mode == "bench" and Scrap.parts.is_empty() and Scrap.is_unlocked(Weapons.M83) else ""
 
+## Kursor na pierwszej części (nie na elemencie fabrycznym) — po wyborze broni widać od razu, co można kupić.
 func _first_part_opt() -> int:
 	if ui._mode == "bench":
 		if _first_pick() != "" and int(ui.LIST[ui._sel]) == Weapons.M83:
@@ -441,7 +424,6 @@ func _save_preset() -> void:
 	ui._say(tr("Current fit saved as set %d.") % (int(o["id"]) + 1), UiTheme.OK)
 	ui._refresh()
 
-## Krótki opis zestawu: nazwy części (bez fabrycznych), „factory", gdy same fabryczne, „—" dla pustego.
 func _refresh_detail(w: int) -> void:
 	# ława pokazuje broń na karcie `_workbench`, a karta pozostałych stanowisk jest wtedy schowana: jej wiersze powstawały co krok kursora
 	# dla nikogo (ok. 16 ms na każdą zmianę części)
@@ -745,7 +727,6 @@ func _save_current_preset() -> void:
 func _present_committed(w: int, before: int) -> void:
 	var key := String(Weapons.def(w).key)
 	var after := Profile.fit_code(w)
-	var stage: GunStage = ui._workbench.stage
 	if before != after and ui._mode == "bench" and ui._page == 0 and int(ui.LIST[ui._sel]) == w and ui.world_mount_ok(w):
 		ui._opt = -1
 		ui._refresh()
@@ -868,8 +849,7 @@ func _present_bench(w: int, cur: RefCounted, preview: RefCounted, now_rows: Arra
 		description = _lead(description)                                  # C3: jedno zdanie z opisu części (pełny w podpowiedzi)
 		# D11 (UPGRADES_CLARITY_PLAN.md E2): klasa wymiany nad zdaniem, drobne minusy (masa, dobycie) zwinięte w jednym wierszu
 		var minor := Upgrades.trivial_text(Upgrades.part_changes(id))
-		description = Upgrades.trade_label(Upgrades.trade_class(id)) + (("  ·  " + tr("minor: %s") % minor) if minor != "" else "") + "
-" + description
+		description = Upgrades.trade_label(Upgrades.trade_class(id)) + (("  ·  " + tr("minor: %s") % minor) if minor != "" else "") + "\n" + description
 	if id != "" and part_slot != "preset" and not GunStage.GunModel.has_model(id):
 		description += "\n" + tr("Internal modification · compare its effects on the card.")
 	# C3: słupki „teraz / po zamianie” (podgląd części) albo „fabryczna / twoja broń” (bez podglądu, broń z częściami)
@@ -1028,7 +1008,6 @@ func _change_kind(metric: String, before: RefCounted, after: RefCounted) -> int:
 		return int(signf(a + b)) if a * b >= 0 else 0
 	return 0
 
-## Kolumna szczegółów na papierze (jak karta ławy): marginesy karty, napisy atramentem (UiTheme.ink).
 ## Stan dźwigni akcji (StationKit.action_boxes): `st` "ready" / "wait" / "busy" / "collect" ("" — z `disabled`), `price` > złomu = brak złomu.
 func _act_state(b: Button, st: String, price: int) -> void:
 	b.set_meta("st", st)
@@ -1052,6 +1031,7 @@ func _dress_action(b: Button) -> void:
 		b.add_theme_color_override(c, boxes["fg"])
 	b.add_theme_constant_override("outline_size", 0)
 
+## Kolumna szczegółów na papierze (jak karta ławy): marginesy karty, napisy atramentem (UiTheme.ink).
 func _paper(inner: Control) -> PanelContainer:
 	var paper := PanelContainer.new()
 	paper.add_theme_stylebox_override("panel", UiTheme.paper_box())
@@ -1229,7 +1209,6 @@ func _select(i: int) -> void:
 		return
 	ui._refresh()
 
-## Kursor na pierwszej części (nie na elemencie fabrycznym) — po wyborze broni widać od razu, co można kupić.
 ## Siatka i nawigacja korzystają z tej samej listy rzeczywistych opcji stanowiska.
 func _arms_list() -> Array:
 	var out: Array = []

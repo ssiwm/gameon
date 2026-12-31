@@ -209,7 +209,7 @@ func _make_supply_tile(kd: String, idx: int):
 ## TAB_*): miniatura, nazwa atramentem, zapas w linii stanu. Cena jest w pasku akcji; kropki zapasu i moneta zostają ukryte dla kodu odświeżania.
 func _make_tab_tile(kd: String, idx: int):
 	var data: Dictionary = Throwables.KINDS[kd]
-	var t = ui.SupplyTile.new()
+	var t = Widgets.SupplyTile.new()
 	t.kind = kd
 	t.custom_minimum_size = Widgets.TAB_SIZE
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL          # na szerokość kolumny jak zakładki stojaka ARMS
@@ -234,7 +234,7 @@ func _make_tab_tile(kd: String, idx: int):
 	ui._add_price(t)
 	t.coin.visible = false
 	t.price_label.visible = false
-	var bar = ui.StockBar.new()
+	var bar = Widgets.StockBar.new()
 	bar.maxn = Throwables.units(kd, int(data["max"]))
 	ui._add_bar(t, bar)
 	bar.visible = false
@@ -334,7 +334,7 @@ func _is_pyro_kind(k: String) -> bool:
 ## cena na krawędzi półki. Wybór = światło lampy (bez ramki).
 func _make_box_tile(kd: String, idx: int):
 	var data: Dictionary = Throwables.KINDS[kd]
-	var t = ui.SupplyTile.new()
+	var t = Widgets.SupplyTile.new()
 	t.kind = kd
 	t.custom_minimum_size = Vector2(86, 74)
 	var face = SupplyArt.BoxFace.new()
@@ -349,7 +349,7 @@ func _make_box_tile(kd: String, idx: int):
 	ui._add_price(t)
 	t.coin.position = Vector2(8, 60)
 	t.price_label.position = Vector2(20, 57)
-	var bar = ui.StockBar.new()                            # zapas: okienka na pudełku (wskaźnik kafla ukryty, zostaje dla kodu odświeżania)
+	var bar = Widgets.StockBar.new()                            # zapas: okienka na pudełku (wskaźnik kafla ukryty, zostaje dla kodu odświeżania)
 	bar.maxn = face.stock_max
 	ui._add_bar(t, bar)
 	bar.visible = false
@@ -368,7 +368,7 @@ func _make_box_tile(kd: String, idx: int):
 ## nazwa i cena na pasku jak napis na przegrodzie.
 func _make_bay_tile(kd: String, idx: int):
 	var data: Dictionary = Throwables.KINDS[kd]
-	var t = ui.SupplyTile.new()
+	var t = Widgets.SupplyTile.new()
 	t.kind = kd
 	t.custom_minimum_size = Vector2(98, 96)
 	var ic = ItemIcon.new()
@@ -391,7 +391,7 @@ func _make_bay_tile(kd: String, idx: int):
 	t.coin.visible = false
 	t.price_label.position = Vector2(66, 76)
 	t.price_label.add_theme_font_size_override("font_size", 9)
-	var bar = ui.StockBar.new()
+	var bar = Widgets.StockBar.new()
 	bar.maxn = Throwables.units(kd, int(data["max"]))
 	ui._add_bar(t, bar)
 	bar.visible = false

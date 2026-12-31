@@ -1,7 +1,6 @@
 extends RefCounted
 ## Kontrolki kart stanowisk (WORKSHOP_IMMERSION_PLAN.md R0.3): moneta złomu, paski, kafle broni, zaopatrzenia, perków i wyglądu,
-## podgląd postaci. Wydzielone z workshop_ui.gd bez zmian; panel trzyma do nich aliasy (`const Tile := Widgets.Tile`), więc widoki
-## stanowisk i testy sięgają po nie jak dawniej (`ui.Tile`).
+## podgląd postaci. Panel, widoki stanowisk i testy sięgają po nie przez `const Widgets := preload(…)`.
 
 const UiTheme := preload("res://scripts/ui_theme.gd")
 const Look := preload("res://scripts/look.gd")
@@ -219,25 +218,6 @@ class StockBar extends Control:
 			else:
 				draw_rect(r, Color(UiTheme.BONE_DIM, 0.8), false, 1.0)
 
-## Pasek poziomu profilu: wypełnienie = postęp XP w bieżącym poziomie.
-class LevelBar extends Control:
-	var frac := 0.0
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		custom_minimum_size = Vector2(0, 7)
-		size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	func _draw() -> void:
-		if UiTheme.hd_on():
-			UiTheme.pill(self, Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.07, 0.9), true)
-			if frac > 0.0:
-				UiTheme.pill(self, Rect2(1, 1, maxf(size.y - 2.0, (size.x - 2.0) * frac), size.y - 2.0), Color(0.55, 0.8, 1.0), true)
-			UiTheme.pill(self, Rect2(Vector2.ZERO, size), Color(UiTheme.BONE_DIM, 0.8), false)
-			return
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.05, 0.07, 0.9))
-		draw_rect(Rect2(Vector2.ZERO, size), Color(UiTheme.BONE_DIM, 0.8), false, 1.0)
-		draw_rect(Rect2(1, 1, maxf(0.0, (size.x - 2.0) * frac), size.y - 2.0), Color(0.55, 0.8, 1.0))
-
-## Kafel perku w siatce: miniatura + nazwa + stan (poziom odblokowania / założony / dostępny).
 ## Podgląd postaci z arkusza HD (256×384 na klatkę): animowany (bieg/idle) w kafelku i w szczegółach zakładki LOOK. Arkusz ładowany leniwie (z mipmapami).
 class LookView extends Control:
 	var code := 0
@@ -337,35 +317,6 @@ class Look3DView extends Control:
 		_t += delta
 		_c3d.set_view_yaw(fmod(_t * 28.0, 360.0))
 		_c3d.update(delta, "idle", 1.0, Vector2(1.0, 0.0), 0.0, true, Color.WHITE)
-
-## Kafel stroju (wyższy — postać na całą wysokość).
-## Miniatura stroju z renderu modelu 3D (tools/bake_look_portraits.gd → art/portraits/look_<płeć>_<strój>.png), stopami na dole kafla.
-class LookPortrait extends Control:
-	var tex: Texture2D
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	func set_code(c: int) -> void:
-		var path := Look.portrait_path(c)
-		tex = load(path) as Texture2D if ResourceLoader.exists(path) else null
-		material = Look.portrait_material(c)
-		queue_redraw()
-	func _draw() -> void:
-		if tex == null:
-			return
-		var ts := tex.get_size()
-		var s := minf(size.x / ts.x, size.y / ts.y)
-		var w := ts * s
-		draw_texture_rect(tex, Rect2(Vector2((size.x - w.x) * 0.5, size.y - w.y), w), false)
-
-## Kafel stroju (wyższy — postać na całą wysokość).
-class LookTile extends CardTile:
-	var code := 0
-	var view: Control
-
-## Kafel perku: stan (założony / dostępny / poziom odblokowania).
-class PerkTile extends CardTile:
-	var perk := ""
 
 ## Kafel zaopatrzenia: cena z monetą w linii stanu, kropki = zapas drużyny.
 class SupplyTile extends CardTile:

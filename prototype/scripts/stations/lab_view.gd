@@ -182,18 +182,6 @@ func _dress_lathe(w: int, o: Dictionary, key: String, part: bool) -> void:
 static func _schematic_ready(id: String) -> bool:
 	return Scrap.schematics.has(id) or Scrap.lathe.has(id) or Scrap.has_part(id)
 
-## Napisy pod wydrukiem / rysunkiem: kolory atramentu na papierze zamienione na kolory wydruku (zielony na ciemnym).
-func _recolor_printout(root: Node) -> void:
-	var p = LabArt.printout()
-	var map = {UiTheme.INK: p["ink"], UiTheme.INK_MUTED: p["dim"], UiTheme.INK_GAIN: p["ink"], UiTheme.INK_COST: Color("e3b46e"), UiTheme.INK_PRICE: p["dim"]}
-	for n in root.find_children("*", "Control", true, false):
-		if n is Label or n is Button:
-			var c := n as Control
-			if c.has_theme_color_override("font_color"):
-				var col = c.get_theme_color("font_color")
-				if map.has(col):
-					c.add_theme_color_override("font_color", map[col])
-
 ## Pracownia / tokarka: droga części broni specjalnej PRÓBKI › BADANIE › SCHEMAT › TOKARKA › ŁAWA — zrobione kroki zielone, bieżący z paskiem,
 ## pod spodem jedno zdanie, co dalej (dawniej trzeba było to wyczytać z nawiasów przy częściach).
 func _fill_lab_chain(key: String, slot: String, id: String) -> void:
@@ -561,13 +549,10 @@ func _lathe_hint(pad: bool) -> String:
 
 ## Taśma sterowania pracowni i tokarki (workshop_ui.gd `_controls_hint` wybiera widok stanowiska).
 func hint(pad: bool) -> String:
-	var nav = ui._nav_cap(pad)
-	if ui._mode == "lathe":
-		return _lathe_hint(pad)
-	return _lab_hint(pad, nav)
+	return _lathe_hint(pad) if ui._mode == "lathe" else _lab_hint(pad)
 
 ## Taśma pracowni (LAB_CLARITY_PLAN.md P1, P11): [ENTER] tylko przy części, którą da się zbadać; geody tylko, gdy są.
-func _lab_hint(pad: bool, _nav: String) -> String:
+func _lab_hint(pad: bool) -> String:
 	var parts: Array = [StationKit.tape_entry("rows", tr("%s part") % (ui._cap("menu_up", pad) + " / " + ui._cap("menu_down", pad)))]
 	if ui._action != null and ui._action.visible and not ui._action.disabled and ui._action.modulate.a > 0.5 and String(ui._action.get_meta("st", "")) == "ready":
 		parts.append(StationKit.tape_entry("act", tr("%s order") % ui._cap("menu_accept", pad)))
